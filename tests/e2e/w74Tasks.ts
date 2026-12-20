@@ -83,6 +83,15 @@ export async function pixelReady(page: Page): Promise<void> {
   await expect(page.getByRole('region', { name: '정리 선택과 AI 추천' })).toBeVisible()
 }
 
+export const pictureTools = (page: Page) => page.getByRole('toolbar', { name: '그림 도구' })
+
 export async function compareOn(page: Page): Promise<void> {
-  await touchWorkspace(page).getByRole('combobox', { name: '비교 방식' }).selectOption('wipe')
+  await pictureTools(page).getByRole('button', { name: '밀어 보기', exact: true }).click()
+}
+
+export async function touchSplit(page: Page, mode: 'split' | '1x' = 'split'): Promise<void> {
+  const tools = pictureTools(page)
+  await tools.getByRole('button', { name: /^견줄 그림 ·/ }).click()
+  await tools.getByRole('combobox', { name: '다른 비교 방식' }).selectOption(mode)
+  await page.keyboard.press('Escape')
 }

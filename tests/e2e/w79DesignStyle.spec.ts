@@ -15,7 +15,7 @@ import { STYLE_RUN_IPC, type StyleEdit } from '../../src/shared/styles'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { toTaskScreen, waitForTaskScreen } from './stageScreen'
 import { openStage } from './w82Tabs'
-import { button, DESIGN_PICTURES, launchTaskApp, openPage, pythonPath, shot, workDir } from './w74Tasks'
+import { button, DESIGN_PICTURES, launchTaskApp, openPage, pictureTools, pythonPath, shot, workDir } from './w74Tasks'
 
 // W79 묶음 F · pxui · 디자인 고르기의 한 시안 흐름(시안 고르기 → 남길 특징 → 이미지 개선 → 픽셀화 → 받기)과 픽셀 손질의 화풍:
 // 남길 특징, 이미지 개선(잠금, 그만두기, 실패, 받기·버리기, 건너뛰기), 단계마다 앞 그림과 비교, 픽셀화(목표 크기, 진행, 그만두기,
@@ -357,16 +357,18 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
       await expect(take).toBeEnabled()
 
       await page.setViewportSize({ width: 1024, height: 960 })
-      const comparison = page.getByLabel('비교 방식')
-      await comparison.selectOption('겹쳐 보기')
+      const tools = pictureTools(page)
+      await tools.getByRole('button', { name: '겹쳐 보기', exact: true }).click()
       const layers = await pictures.locator('.dw-overlay .dw-fit-layer').evaluateAll((imgs) => imgs.map((img) => {
         const r = img.getBoundingClientRect()
         return [r.x, r.y, r.width, r.height]
       }))
       expect(layers).toHaveLength(2)
       expect(layers[0]).toEqual(layers[1])
-      await expect(page.getByLabel('투명도')).toBeVisible()
-      await comparison.selectOption('나란히')
+      await tools.getByRole('button', { name: /^견줄 그림 ·/ }).click()
+      await expect(tools.getByLabel('투명도')).toBeVisible()
+      await tools.getByLabel('비교 방식').selectOption('나란히')
+      await page.keyboard.press('Escape')
       await expect(pictures.locator('figure')).toHaveCount(2)
       await expect(page.getByLabel('투명도')).toHaveCount(0)
       await shot(page, 'f04-side')

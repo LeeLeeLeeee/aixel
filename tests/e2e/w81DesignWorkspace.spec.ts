@@ -19,7 +19,7 @@ import { RUN_IPC } from '../../src/shared/runs'
 import { PIXEL_CHARACTER_BASE, type StageTarget } from '../../src/shared/stages'
 import { STYLE_RUN_IPC, type StyleEdit, type StyleRedrawRequest } from '../../src/shared/styles'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
-import { BLUE, RED, button, cellOf, DESIGN_PICTURES, launchTaskApp, openPage, pythonPath, spirit, spiritImage, workDir } from './w74Tasks'
+import { BLUE, RED, button, cellOf, DESIGN_PICTURES, launchTaskApp, openPage, pictureTools, pythonPath, spirit, spiritImage, touchSplit, workDir } from './w74Tasks'
 import { openStage } from './w82Tabs'
 
 const next = (page: Page) => page.locator('.ws-next')
@@ -60,12 +60,13 @@ test('작업 화면에서 시안 비교, 개선 중단과 늦은 응답, 픽셀�
         ipcMain.handle(channels.cancelRedraw, () => ({ ok: true }))
       }, STYLE_RUN_IPC)
       await choose(page)
-      const compare = page.getByLabel('비교 방식')
-      await compare.selectOption('번갈아 보기')
-      await expect(page.locator('.dw-canvas img')).toHaveAttribute('alt', '시안 1')
+      const tools = pictureTools(page)
+      await tools.getByRole('button', { name: /^견줄 그림 ·/ }).click()
+      await tools.getByLabel('비교 방식').selectOption('번갈아 보기')
+      await expect(page.locator('.dw-pictures img')).toHaveAttribute('alt', '시안 1')
       await button(page, '그림 바꾸기').click()
-      await expect(page.locator('.dw-canvas img')).toHaveAttribute('alt', '시안 2')
-      await compare.selectOption('밀어 보기')
+      await expect(page.locator('.dw-pictures img')).toHaveAttribute('alt', '시안 2')
+      await tools.getByRole('button', { name: '밀어 보기', exact: true }).click()
       await expect(page.getByRole('slider', { name: '밀기' })).toBeVisible()
       await next(page).click()
       await expect(page.getByRole('region', { name: '남길 특징' })).toBeVisible()
@@ -139,7 +140,7 @@ test('작업 화면에서 시안 비교, 개선 중단과 늦은 응답, 픽셀�
         engine: { tool: 'codex', model: 'gpt-6.2-sol', effort: 'high' }, progress: '손질 1/1'
       })
       await expect(next(page)).toHaveText('받기 · 픽셀 손질로', { timeout: 60_000 })
-      await expect(page.getByLabel('비교 방식')).toHaveValue('밀어 보기')
+      await expect(tools.getByRole('button', { name: '밀어 보기', exact: true })).toHaveAttribute('aria-pressed', 'true')
       const wipe = page.getByRole('slider', { name: '밀기' })
       await expect(wipe).toHaveValue('50')
       await wipe.press('ArrowRight')
@@ -170,7 +171,7 @@ test('작업 화면에서 시안 비교, 개선 중단과 늦은 응답, 픽셀�
       const openPrevious = async (result: string) => {
         await button(page, '결과 더').click()
         await button(page, '이전 결과 열기').click()
-        await expect(page.locator('.dw-canvas img')).toHaveAttribute('src', result)
+        await expect(page.locator('.dw-pictures img')).toHaveAttribute('src', result)
         await next(page).click()
       }
       await resize(first.targetSize.width + 8)
@@ -655,7 +656,7 @@ test('아이템을 받은 픽셀화 결과로 2판, 게임 크기 미리보기�
       await openStage(page, /^디자인 1판$/)
       await expect(state(page)).toHaveText('디자인 1판')
       await openStage(page, /^디자인 2판$/)
-      await expect(page.locator('.dw-canvas img')).toHaveAttribute('src', view.confirmed['2'].src)
+      await expect(page.locator('.dw-pictures img')).toHaveAttribute('src', view.confirmed['2'].src)
     } finally {
       await app.close()
     }
@@ -706,7 +707,7 @@ async function checkTouchResult(choice: 'picks' | 'all') {
       await button(page, '픽셀 손질로 돌아가기').click()
       const clash = page.getByRole('region', { name: '겹친 칸' })
       await expect(clash).toContainText('겹친 칸 1개', { timeout: 30_000 })
-      await page.getByLabel('비교 방식').selectOption('split')
+      await touchSplit(page)
       const pictureCell = (label: string) =>
         page.locator('.pic-half', { hasText: label }).locator('img.px').evaluate(async (img: HTMLImageElement, { x, y }) => {
           await img.decode()
@@ -720,7 +721,9 @@ async function checkTouchResult(choice: 'picks' | 'all') {
           return a === 0 ? null : '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')
         }, cell)
       await expect.poll(() => pictureCell('지금 작업본')).toBe(BLUE)
-      await page.getByLabel('비교 기준').selectOption('request')
+      const comparison = pictureTools(page)
+      await comparison.getByRole('button', { name: /^견줄 그림 ·/ }).click()
+      await comparison.getByRole('button', { name: '요청 당시', exact: true }).click()
       await expect.poll(() => pictureCell('요청 당시')).toBe(RED)
       const label = choice === 'picks' ? '고른 대로 받은 뒤' : '모두 덮어쓴 뒤'
       await page.getByLabel('받은 뒤 그림').selectOption(choice)

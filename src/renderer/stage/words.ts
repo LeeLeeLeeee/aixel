@@ -691,3 +691,13 @@ export const mapWords = {
   base: (version?: number) => '기준 그림 · ' + (version ? version + '판' : '작업본'),
   reference: '참고 시안', stop: '멈추기', stopping: '멈추는 중'
 }
+
+export const canvasWords = {
+  toolbar: '그림 도구', compare: '비교', off: '끔', wipe: '밀어 보기', overlay: '겹쳐 보기',
+  target: '견줄 그림', version: '판', draft: '작업본', noTarget: '없음',
+  restore: '이 판으로 새 작업본', records: '안에 남은 기록', pastRuns: '지난 실행',
+  beforeReview: '고치기 전', base: (version: number) => `기준 그림 ${version}판`,
+  features: '특징 상자', review: '검토 표시', boundary: '부위 경계', model: '모형', joints: '관절 점',
+  parts: '부위 색', hidden: '가려진 픽셀', preview: '미리 보기', game: '게임 크기',
+  design: '시안', basePicture: '기준 그림', jointPreview: '모형과 손질 그림', flex: '꺾어 보기'
+} as const

@@ -13,7 +13,7 @@ import { readCandidates } from '../../src/core/stages/state'
 import { openNewAsset } from './newAsset'
 import { waitForTaskScreen } from './stageScreen'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
-import { button, DESIGN_PICTURES, launchTaskApp, openPage, pythonPath, workDir } from './w74Tasks'
+import { button, DESIGN_PICTURES, launchTaskApp, openPage, pictureTools, pythonPath, workDir } from './w74Tasks'
 import { backToLibrary, lnFixture } from './w74LnFixture'
 import { openStage } from './w82Tabs'
 
@@ -149,7 +149,7 @@ test('시안 지우개로 새 시안을 더하고, 다시 요청 줄 실행 대�
       await expect(next(page)).toHaveText('픽셀화 요청')
       await next(page).click()
       await expect(next(page)).toHaveText('받기 · 픽셀 손질로', { timeout: 60_000 })
-      await expect(page.getByLabel('비교 방식')).toHaveValue('밀어 보기')
+      await expect(pictureTools(page).getByRole('button', { name: '밀어 보기', exact: true })).toHaveAttribute('aria-pressed', 'true')
       const fitBox = page.locator('.dw-fit[data-aligned]')
       await expect(fitBox).toBeVisible()
       const read = await page.evaluate((value) => window.aixelDesignRedraw.read(value), target)

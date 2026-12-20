@@ -1,3 +1,5 @@
+import { canvasWords } from './words'
+import type { CanvasBarProps } from '../workspace/CanvasBar'
 import { CharacterStageFrame } from './CharacterStageFrame'
 import { SampleRoom } from '../workspace/tiles/SampleRoom'
 import { reconnectingWords, runEndWords } from '../workspace/runEndWords'
@@ -458,6 +460,10 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const [hoveredPart, setHoveredPart] = useState<string | null>(null)
   // M47: the picture opens alone; a comparison shows once the user picks a way to compare (or a version to compare with).
   const [compareOn, setCompareOn] = useState(false)
+  const [compareOff, setCompareOff] = useState(false)
+  const [canvasVersion, setCanvasVersion] = useState<number | null>(null)
+  const [reviewMarks, setReviewMarks] = useState(true)
+  const [modelGuide, setModelGuide] = useState(true)
   const [folderError, setFolderError] = useState<string | null>(null)
   const [opacity, setOpacity] = useState(50)
   const [modelOpacity, setModelOpacity] = useState(50)
@@ -1105,13 +1111,13 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const mode = compareMode === '1x' && (!pixel02 || splitOnly) || compareMode === 'wipe' && splitOnly ? 'split' : compareMode
   // A run waiting to be judged and a changed earlier stage are comparisons by nature; the rest wait to be asked for.
   const pairOptional = !inReview && !upstreamShown && !(waiting && stripShown)
-  const pairWanted = !pairOptional || compareOn || compareWith !== null
+  const pairWanted = (!mapped || !compareOff) && (!pairOptional || compareOn || compareWith !== null)
   const sameDraft = sameAsLatest && compare?.kind === 'version' && compare.version === latest?.version
   const versionComparison = hasPair && pairWanted && !painting && !upstreamShown && !cleanupReview
     && (stripShown || scenePlayer || pairOptional && !sameDraft) ? compare : null
   const singleModel = !upstreamShown && !inReview && !picking && !painting
     && (!ordinaryPair || !pairWanted || sameDraft && pairOptional) ? stage.model : undefined
-  const singleOverlay = singleModel ? () => (
+  const singleOverlay = singleModel && modelGuide ? () => (
     <img className="px pic-model-guide" src={singleModel.guide} alt="" draggable={false} style={{ opacity: modelOpacity / 100 }} />
   ) : shownOverlay
   const singleSource = singleModel?.picture ?? finishedShown
@@ -1131,7 +1137,11 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   }
   const overlayOpacity = mode === 'overlay' && pairWanted ? opacity : undefined
   const pair = (props: Omit<React.ComponentProps<typeof PicturePair>, 'backdrop' | 'mode' | 'opacity'>): React.JSX.Element => (
-    <PicturePair {...props} mode={mode} opacity={opacity} backdrop={backdrop} />
+    mapped && !pairWanted
+      ? <Single src={props.after} label={props.afterLabel} marks={reviewMarks ? props.marks : []}
+          backdrop={backdrop} paint={null} overlay={props.afterOverlay} />
+      : <PicturePair {...props} marks={!mapped || reviewMarks ? props.marks : []}
+          mode={mode} opacity={opacity} backdrop={backdrop} />
   )
   const align01 = (sourceStageId: string | undefined, pixel: string | null): string | null => (
     pixel02 && sourceStageId === '01-design' && stage.kindPanel?.panel !== 'tileset' ? pixel : null
@@ -1156,7 +1166,54 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         } : undefined} />
     )
   }
+  const archive = mapped ? stage.versions.find(({ version }) => version === canvasVersion) : undefined
+  const currentCompare = (next: CompareMode | null): void => {
+    setCompareOff(next === null)
+    setCompareOn(next !== null)
+    if (next !== null) {
+      setCompareMode(next)
+      setCanvasVersion(null)
+    }
+  }
+  const pastRuns = runs.filter((entry) => entry.target.stageId === stage.def.id && isEnded(entry)
+    && entry.task?.kind !== 'motionDraft' && entry.task?.kind !== 'check'
+    && entry.runId !== run?.runId && entry.runId !== stopped?.runId && !batch.some(({ runId }) => runId === entry.runId))
+  const canvasBar: CanvasBarProps = {
+    comparison: {
+      mode: pairWanted && hasPair && !archive ? mode : null, available: hasPair && !archive,
+      setMode: currentCompare, splitOnly, shortcut: stage.def.id === '01-design' || stage.def.id === '04-touch',
+      target: inReview ? canvasWords.beforeReview : compare ? compareLabel : canvasWords.noTarget,
+      targets: inReview ? undefined : [
+        ...(startedFrom ? [{ id: 'input', label: refText(startedFrom, labels) ?? '입력 그림',
+          on: compare?.kind === 'input', run: () => { setCompareOff(false); setCompareWith({ kind: 'input' }) } }] : []),
+        ...[...stage.versions].reverse().map(({ version }) => ({
+          id: String(version), label: `${version}판`, on: compare?.kind === 'version' && compare.version === version,
+          run: () => { setCompareOff(false); setCompareWith({ kind: 'version', version }) }
+        }))
+      ],
+      options: <><button className="ws-btn" type="button" disabled={!hasPair || !!archive} onClick={() => currentCompare('split')}>나란히</button>
+        {pixel02 && <button className="ws-btn" type="button" disabled={!hasPair || !!archive} onClick={() => currentCompare('1x')}>1배로 보기</button>}
+        <OpacityControl value={opacity} onChange={setOpacity} visible={pairWanted && mode === 'overlay'} /></>
+    },
+    versions: {
+      label: archive ? `${archive.version}판` : stage.draft ? canvasWords.draft : latest ? `${latest.version}판` : canvasWords.draft,
+      items: [
+        { id: 'draft', label: canvasWords.draft, on: !archive, run: () => setCanvasVersion(null) },
+        ...[...stage.versions].reverse().map(({ version, preview }) => ({
+          id: String(version), label: `${version}판`, on: version === canvasVersion,
+          disabledWhy: preview ? null : '이 판의 그림 없음', run: () => setCanvasVersion(version)
+        }))
+      ],
+      pastRuns: <PastRuns runs={pastRuns} inCanvasBar />
+    },
+    displays: [
+      ...(inReview || chosen ? [{ id: 'marks', label: canvasWords.review, on: reviewMarks, run: () => setReviewMarks(!reviewMarks) }] : []),
+      ...(singleModel ? [{ id: 'guide', label: canvasWords.model, on: modelGuide, run: () => setModelGuide(!modelGuide) }] : [])
+    ]
+  }
   const picture = (() => {
+    if (archive) return <Single src={archive.preview} label={`${archive.version}판`} marks={[]} backdrop={backdrop} paint={null} />
+
     if (stage.def.candidates) {
       return <Candidates stage={stage} redos={designRedos} backdrop={backdrop} onPick={(id) => void pickCandidate(id)} disabled={p.busy || kindDesign.why !== null} />
     }
@@ -2050,6 +2107,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           if (!stage.kindPanel?.layered) p.onEditor(stage.def.id, graph.method)
         }} onSent={p.onGraphChanged} /> : null}
       <CharacterStageFrame root={root} onLibrary={p.onLibrary} state={chip?.text ?? shownTitle} note={stage.heldWhy}
+        canvasBar={mapped ? canvasBar : undefined}
         bar={<>
           <details className="ws-internal-stages">
             <summary className="ws-btn">{mapWords.internal}</summary>
@@ -2064,7 +2122,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           spot: { frameId: check.frameId ?? undefined, cells: check.cells }
         }])}
         selectedCheck={checks.selected} onCheck={({ id }) => selectCheck(id)}
-        next={onEditor ? { id: 'editor', label: editLabel, disabledWhy: p.busy ? '작업 중' : editWhy, run: onEditor } : null} legacy={<>
+        next={onEditor ? { id: 'editor', label: editLabel, disabledWhy: archive ? '작업본으로 돌아가기 먼저' : p.busy ? '작업 중' : editWhy, run: onEditor } : null} legacy={<>
       <TopBar crumbs={[{ label: '라이브러리', onClick: p.onLibrary }, { label: p.assetName }]} root={root} />
       <div className="asset-line">
         <span className="asset-name">{p.assetName}</span>
@@ -2180,8 +2238,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
                 <span className="hint pic-compare-target" title={compareTargetLabel} style={ordinaryPair && compare ? undefined : { visibility: 'hidden' }}>
                   {compareTargetLabel}
                 </span>
-                <CompareControls available={hasPair} active={pairWanted ? mode : null} splitOnly={splitOnly}
-                  hideWipe={stripShown || scenePlayer} pixel={pixel02} onPick={pickMode} />
+                {!mapped && <CompareControls available={hasPair} active={pairWanted ? mode : null} splitOnly={splitOnly}
+                  hideWipe={stripShown || scenePlayer} pixel={pixel02} onPick={pickMode} />}
                 <button type="button" className="btn btn-sm" disabled={!canMarkDiff || !pairWanted} aria-pressed={canMarkDiff && pairWanted && showDiff}
                   onClick={() => setShowDiff((on) => !on)}>다른 픽셀 보기</button>
                 <span className="hint">배경</span>
@@ -2307,9 +2365,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           {action}
           {run && going && bodySideRun ? <RunCard run={run} scope={runScope(run)} reason={runReason(run)} log={log} now={now} onCancel={() => void cancel()} /> : null}
           {graph.finish && <FinishSetting root={root} assetId={assetId} view={graph.finish} onSaved={p.onGraphChanged} setMessage={p.setMessage} />}
-          <PastRuns runs={runs.filter((entry) => entry.target.stageId === stage.def.id && isEnded(entry)
-            && entry.task?.kind !== 'motionDraft' && entry.task?.kind !== 'check'
-            && entry.runId !== run?.runId && entry.runId !== stopped?.runId && !batch.some(({ runId }) => runId === entry.runId))} />
+          {!mapped && <PastRuns runs={pastRuns} />}
           {pictureSet ? (
             <section className="card">
               <p className="hint">입력용 그림 세트</p>

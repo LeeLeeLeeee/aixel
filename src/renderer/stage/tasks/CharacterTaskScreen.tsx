@@ -1,3 +1,6 @@
+import type { CanvasBarProps } from '../../workspace/CanvasBar'
+import { PastRuns } from './TaskPieces'
+import { canvasWords } from '../words'
 import { CharacterStageContext } from '../../workspace/assets/CharacterStage'
 import { CharacterStageFrame } from '../CharacterStageFrame'
 import { DesignMannequinReference } from './DesignMannequinReference'
@@ -143,6 +146,7 @@ export function CharacterTaskScreen(p: TaskScreenProps): React.JSX.Element {
 
 function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.ReactNode; runs: RunView[]; labels: Map<string, string>; styleLine: React.ReactNode; dialogs: React.ReactNode }): React.JSX.Element {
   const { root, assetId, view, taskId, task, frame, runs, labels } = p
+  const mapped = !!useContext(CharacterStageContext)?.map
   const [message, setMessage] = useState<string | null>(p.note)
   useEffect(() => setMessage(p.note), [p.note])
   const [viewed, setViewed] = useState<number | null>(null)
@@ -165,7 +169,7 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
   const stopped = ended?.state === 'failed' ? ended : null
   const canceled = ended?.state === 'canceled' ? `${workerLabel(ended.worker)} · 실행 ${ended.number}` : null
   const inTask = view.stages.filter(({ def }) => task.stageIds.includes(def.id))
-  const kind: TaskActionKind = taskActionKind({
+  const kind: TaskActionKind = mapped && viewed !== null ? 'old-version' : taskActionKind({
     task, viewing: viewed, run, stopped: stopped !== null, saveError: failed, ...taskActionFlags(taskId, view, inTask)
   })
   const words = taskActionWords(kind, {
@@ -204,7 +208,7 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
   )) : null
   const representative = view.stages.find(({ def }) => def.id === task.representativeStageId) ?? null
   // Before the task bodies (B5, B6) draw their own pictures: the draft against the newest version, or a picked record.
-  const viewingOld = viewed !== null && shown !== latest
+  const viewingOld = viewed !== null && (mapped || shown !== latest)
   const after = recordPicture ? { name: recordPicture.label, src: recordPicture.src }
     : viewingOld || !representative?.draft ? { name: shown ? `${TASK_NAMES[taskId]} ${shown.representative.version}판` : '작업본', src: shown?.representative.preview ?? null }
       : { name: '작업본', src: representative.draft.preview }
@@ -230,15 +234,32 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
         : message}</p>
     </>
   )
+  const viewVersion = (version: number | null): void => {
+    setRecordPicture(null)
+    setRestoreAsked(false)
+    setViewed(version)
+  }
   const records = (
     <TaskRecords task={task} stages={view.stages} runs={runs} labels={labels} shown={shown} viewing={viewed}
       onView={(stageId, version, src) => setRecordPicture({ src, label: `${labels.get(stageId) ?? stageId} ${version === null ? '작업본' : `${version}판`}` })}
-      onViewVersion={(version) => {
-        setRecordPicture(null)
-        setRestoreAsked(false)
-        setViewed(version)
-      }} />
+      onViewVersion={viewVersion} />
   )
+  const versions: CanvasBarProps['versions'] = {
+    label: recordPicture?.label ?? (viewed !== null ? `${viewed}판` : representative?.draft ? canvasWords.draft
+      : latest ? `${latest.representative.version}판` : canvasWords.draft),
+    items: [
+      { id: 'draft', label: canvasWords.draft, on: viewed === null && !recordPicture, run: () => viewVersion(null) },
+      ...[...task.versions].reverse().map(({ representative: { version, preview } }) => ({
+        id: `version-${version}`, label: `${version}판`, on: version === viewed && !recordPicture,
+        disabledWhy: preview ? null : '이 판의 그림 없음', run: () => viewVersion(version)
+      })),
+      { id: 'restore', label: canvasWords.restore, disabledWhy: kind !== 'old-version' ? '판을 먼저 골라 주세요' : taskBusy || run ? '작업 중' : null,
+        run: () => setRestoreAsked(true) }
+    ],
+    records,
+    pastRuns: <PastRuns inCanvasBar runs={runs.filter((entry) => isEnded(entry) && task.stageIds.includes(entry.target.stageId)
+      && entry.runId !== ended?.runId)} />
+  }
   const nextTask = view.tasks[view.tasks.findIndex(({ id }) => id === taskId) + 1] ?? null
   // 리뷰 5: 실행 취소 here too; a 「둘 다」 request stops both AIs.
   const runStage = run ? view.stages.find(({ def }) => def.id === run.target.stageId) ?? null : null
@@ -301,7 +322,8 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
       <div className="app task-screen" data-method={view.graph.method} data-stage={p.stageId}>
         <DesignTask workspace={{
           assetName: p.assetName, onLibrary: p.onLibrary, onClassic: () => p.onClassic?.(p.stageId),
-          settings: p.styleLine, dialogs: p.dialogs, note: failed ?? message,
+          settings: p.styleLine, dialogs: p.dialogs, note: failed ?? message, versions,
+          basePicture: view.stages.find(({ def }) => def.id === '04-touch')?.versions.at(-1)?.preview,
           taskLinks: view.tasks.filter(({ id }) => id !== taskId).map((other) => ({
             id: other.id, label: TASK_NAMES[other.id], status: taskLatest(other) ? '끝' : '남음', open: () => p.onStage(taskEntryStage(other, view))
           }))
@@ -338,36 +360,40 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
           checkMarks={checks.marks} busy={taskBusy} setBusy={setBusy} setMessage={setMessage} setPixelStartedAt={setPixelStartedAt} setFailed={setFailed} reload={p.reload}
           // W74 wfix-d (W4-05): like 자세 확인, the editor goes back to this task screen and names it.
           onEditor={(stageId, method) => p.onEditor(stageId, method, undefined, undefined, true)} onClassic={p.onClassic}
-          onConfirmed={p.onPixelConfirmed} checks={checks.node} records={records} />
+          onConfirmed={p.onPixelConfirmed} checks={checks.node} records={mapped ? undefined : records} versions={versions} />
       </div>
     )
   }
   if (taskId === 'pose' && !viewingOld && !recordPicture) {
     return (
       <div className="app task-screen" data-method={view.graph.method} data-stage={p.stageId}>
-        <CharacterStageFrame root={root} onLibrary={p.onLibrary} state={words.chip.text} legacy={frame}>
+        <CharacterStageFrame root={root} onLibrary={p.onLibrary} state={words.chip.text} legacy={frame} canvasBar={{ versions }}>
         <PoseTask root={root} assetId={assetId} method={view.graph.method} task={task} view={view} run={run} compare={compare}
           checkMarks={checks.marks} busy={taskBusy} setBusy={setBusy} setMessage={setMessage} setFailed={setFailed} reload={p.reload}
           onEditor={(stageId, method, note, start) => p.onEditor(stageId, method, note, start, true)} onClassic={p.onClassic}
           onOpenBody={p.onOpenBody} recheck={{ stageId: checkStage.def.id, ready: checks.recheckReady, run: checks.runCheck }}
-          head={head} checks={checks.node} records={records} side={side} action={action} />
+          head={head} checks={checks.node} records={mapped ? null : records} side={side} action={action} />
         </CharacterStageFrame>
       </div>
     )
   }
   return (
     <div className="app task-screen" data-method={view.graph.method} data-stage={p.stageId}>
-      <CharacterStageFrame root={root} onLibrary={p.onLibrary} state={words.chip.text} legacy={frame}>
+      <CharacterStageFrame root={root} onLibrary={p.onLibrary} state={words.chip.text} legacy={frame}
+        canvasBar={{ versions, comparison: { mode: compare.mode, setMode: (mode) => compare.setMode?.(mode), shortcut: taskId === 'design' || taskId === 'pixel',
+          available: !!before?.src && !!after.src, target: before?.name ?? canvasWords.noTarget } }}
+        next={restoreAsked && viewed !== null ? { id: 'restore', label: `보관하고 ${viewed}판에서 다시 시작`,
+          disabledWhy: taskBusy || run ? '작업 중' : null, run: () => void restore(viewed) } : null}>
       <div className="task-body">
         <main className="task-main">
           {head}
           <div className="task-picture">
             <TaskPicture compare={compare} before={before?.src ?? null} after={after.src} beforeName={before?.name ?? ''} afterName={after.name} diff={diff} marks={checks.marks} />
           </div>
-          <TaskCompareBar compare={compare} missing={before ? null : '비교할 그림 없음'}
+          <TaskCompareBar compare={compare} showModes={!mapped} missing={before ? null : '비교할 그림 없음'}
             line={before ? taskCompareLine(compare.mode, before.name, after.name, diff?.length ?? null) : '비교할 그림 없음'} />
           {checks.node}
-          {records}
+          {!mapped && records}
         </main>
         <aside className="task-side">
           {action(null)}

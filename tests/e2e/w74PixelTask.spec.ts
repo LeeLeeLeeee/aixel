@@ -21,7 +21,7 @@ import { savePixelHandoff } from '../../src/core/stages/pixelHandoff'
 import { saveStageArtifacts, versionRef } from '../../src/core/stages/state'
 import { toStageScreen, toTaskScreen } from './stageScreen'
 import { pauseIpc, prepareFakeAi, prepareTaskFixture } from './taskFixture'
-import { BLUE, button, cellOf, compareOn, DESIGN_PICTURES, launchTaskApp, openPage, pixelReady, pythonPath, RED, shot, spirit, spiritImage, touchWorkspace, workDir } from './w74Tasks'
+import { BLUE, button, cellOf, compareOn, DESIGN_PICTURES, launchTaskApp, openPage, pictureTools, pixelReady, pythonPath, RED, shot, spirit, spiritImage, touchSplit, touchWorkspace, workDir } from './w74Tasks'
 
 const [DESIGN, PIXEL, CLEAN, TOUCH] = PIXEL_CHARACTER_BASE
 const [JOINTS, PARTS] = RIG_STAGES
@@ -33,10 +33,7 @@ async function expectTouchVersion(asset: AssetHandle, version: number): Promise<
 }
 
 async function openPixelRecords(page: Page): Promise<void> {
-  const dialog = page.getByRole('dialog', { name: '편집 기록' })
-  if (!(await dialog.isVisible())) await button(page, '편집 기록').click()
-  const summary = dialog.locator('summary', { hasText: '안에 남은 기록' })
-  if (await summary.isVisible()) await summary.click()
+  await pictureTools(page).getByRole('button', { name: /^판 ·/ }).click()
 }
 
 // W74 화면 시험 다시 짜기 · 픽셀 손질 (test-plan.md P02–P09). Each check starts from its own library.
@@ -121,28 +118,29 @@ test('P02a 픽셀 손질 비교: 처음엔 그림 하나, 밀어 보기, 겹쳐 
       const page = await openPage(app)
       await button(page, '정령').click()
       await pixelReady(page)
-      const compare = page.getByRole('combobox', { name: '비교 방식' })
-      const pic = page.locator('.dw-touch-canvas')
-      await expect(compare).toHaveValue('')
+      const compare = pictureTools(page).getByRole('group', { name: '비교', exact: true })
+      const comparison = (name: string) => compare.getByRole('button', { name, exact: true })
+      const pic = page.locator('.dw-touch-canvas > .pic')
+      await expect(comparison('끔')).toHaveAttribute('aria-pressed', 'true')
       await expect(pic.locator('img.px')).toHaveCount(1)
       const control = await compare.boundingBox()
       const canvas = await pic.boundingBox()
 
-      await compare.selectOption('wipe')
+      await comparison('밀어 보기').click()
       await expect(pic.locator('.pic-line')).toBeVisible()
       await expect(pic.locator('.pic-tag-left')).toHaveText('왼쪽 · 원본 · 게임 크기로 바꾼 그대로')
       await expect(pic.locator('.pic-tag-right')).toHaveText('오른쪽 · 기준 그림 · 작업본')
       await fixDot(page, 1)
       await expect(pic.locator('.pic-cell-marks').first()).toBeVisible()
 
-      await compare.selectOption('overlay')
+      await comparison('겹쳐 보기').click()
       await expect(pic.locator('.pic-line')).toHaveCount(0)
       await expect(pic.locator('.pic-tag-left')).toHaveText('아래 · 원본 · 게임 크기로 바꾼 그대로')
       await expect(pic.locator('.pic-layer').nth(1)).toHaveCSS('opacity', '0.6')
       await shot(page, 'p02a-overlay')
 
-      for (const mode of ['split', '1x']) {
-        await compare.selectOption(mode)
+      for (const mode of ['split', '1x'] as const) {
+        await touchSplit(page, mode)
         await expect(pic.locator('.pic-half')).toHaveCount(2)
         const floors = await pic.locator('.pic-half img').evaluateAll((images) =>
           images.map((image) => Math.round(image.getBoundingClientRect().bottom)))
@@ -152,7 +150,7 @@ test('P02a 픽셀 손질 비교: 처음엔 그림 하나, 밀어 보기, 겹쳐 
         expect(await pic.boundingBox()).toEqual(canvas)
       }
       await shot(page, 'p02a-split')
-      await compare.selectOption('')
+      await comparison('끔').click()
       await expect(pic.locator('img.px')).toHaveCount(1)
       await expect(pic.locator('.pic-half')).toHaveCount(0)
       expect(await compare.boundingBox()).toEqual(control)
@@ -504,7 +502,7 @@ async function clashCase(name: string, choice: ClashChoice) {
       await back.click()
       await pixelReady(page)
       await compareOn(page)
-      await page.getByRole('combobox', { name: '비교 방식' }).selectOption('split')
+      await touchSplit(page)
       expect(await Promise.all(PAINTED.map(([x, y]) => touchCell(x, y)))).toEqual([BLUE, BLUE, BLUE])
 
       // The advice removes both dots: they clash with the painted cells, (9, 9) does not.
@@ -675,7 +673,7 @@ test('P05 확정 뒤 새 디자인: 고친 칸 버리고 처음부터 다시 →
     const draft = await touch.readDraft().catch(() => null)
     if (draft) expect(await cellOf(asset, draft.document, 6, 6)).toBeNull()
     await compareOn(page)
-    await page.getByRole('combobox', { name: '비교 방식' }).selectOption('split')
+    await touchSplit(page)
     await expect.poll(() => pictureCell(page, '기준 그림 · 작업본', 6, 6)).toBeNull()
     expect((await touch.latestVersion())?.version).toBe(1)
   })
@@ -849,7 +847,7 @@ test('P07 픽셀 손질 옛 판 보기·돌아가기·다시 시작 그만두기
     try {
       const page = await openPage(app)
       const status = page.getByRole('region', { name: '정리 선택과 AI 추천' }).getByRole('status').first()
-      const records = page.locator('.task-records')
+      const records = pictureTools(page).getByRole('group', { name: '판', exact: true })
       await button(page, '정령').click()
       await pixelReady(page)
       // 1판 keeps both dots, 2판 removes dot 1, and the draft after it removes dot 2 as well.
@@ -880,8 +878,9 @@ test('P07 픽셀 손질 옛 판 보기·돌아가기·다시 시작 그만두기
       // Again, with 다시 시작 asked and called off (the records fold up again on the way back).
       if (!(await records.getByRole('button', { name: /^1판/ }).isVisible())) await openPixelRecords(page)
       await records.getByRole('button', { name: /^1판/ }).click()
-      await button(page, '이 판에서 다시 시작…').click()
-      await expect(button(page, '보관하고 1판에서 다시 시작')).toBeVisible()
+      await openPixelRecords(page)
+      await records.getByRole('button', { name: '이 판으로 새 작업본' }).click()
+      await expect(page.locator('.ws-next').filter({ hasText: '보관하고 1판에서 다시 시작' })).toBeVisible()
       await button(page, '그만두기').click()
       await expect(button(page, '작업본으로 돌아가기')).toBeEnabled()
       expect(await savedState(asset, stages)).toEqual(saved)
@@ -1154,7 +1153,7 @@ test('fix11 손질 실행 결과 그림이 겹친 칸 선택을 따른다', asyn
     const back = await paintInEditor(page, asset, [[20, 25]], 'task')
     await back.click()
     await expect(page.locator('.ws-state')).toContainText('결과 받기 대기', { timeout: 60_000 })
-    await page.getByRole('combobox', { name: '비교 방식' }).selectOption('split')
+    await touchSplit(page)
     const clash = page.getByRole('region', { name: '겹친 칸' })
     await expect(clash.locator('h3')).toHaveText('겹친 칸 1개')
     const label = '고른 대로 받은 뒤'

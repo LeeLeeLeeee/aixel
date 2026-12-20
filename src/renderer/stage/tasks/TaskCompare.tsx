@@ -21,6 +21,7 @@ import { useStageChecks } from '../useStageChecks'
  */
 export interface TaskCompare {
   mode: CompareMode | null
+  setMode?: (mode: CompareMode | null) => void
   pick: (mode: CompareMode) => void
   diff: boolean
   toggleDiff: () => void
@@ -35,7 +36,7 @@ export function useTaskCompare(start: CompareMode | null = 'wipe'): TaskCompare 
   const [opacity, setOpacity] = useState(60)
   const backdrop = useCanvasBackground()
   return {
-    mode, pick: (next) => setMode((now) => nextCompareMode(now, next)),
+    mode, setMode, pick: (next) => setMode((now) => nextCompareMode(now, next)),
     diff: diff && mode !== null, toggleDiff: () => setDiff((on) => !on),
     opacity, setOpacity, backdrop
   }
@@ -81,11 +82,12 @@ export function CompareBackground({ value }: { value: CanvasBackground }): React
 }
 
 /** The toolbar keeps each control in place when the comparison is off or a picture is missing. */
-export function TaskCompareBar({ compare, missing, pixel = true, showBackground = true, line, diffLabel }: {
+export function TaskCompareBar({ compare, missing, pixel = true, showBackground = true, showModes = true, line, diffLabel }: {
   compare: TaskCompare
   missing: string | null
   pixel?: boolean
   showBackground?: boolean
+  showModes?: boolean
   line?: string | null
   diffLabel?: string
 }): React.JSX.Element {
@@ -105,11 +107,13 @@ export function TaskCompareBar({ compare, missing, pixel = true, showBackground 
           <span className="hint task-compare-now">배경 · <span className="strong">{CANVAS_BACKGROUNDS[backdrop]}</span></span>
           <CompareBackground value={backdrop} />
         </> : null}
-        <span className="hint">비교</span>
-        <div className="seg" role="group" aria-label="비교 방식">
-          <button type="button" aria-pressed={mode === 'wipe'} disabled={!available} onClick={() => pick('wipe')}>밀어 보기 · {mode === 'wipe' ? '켬' : '끔'}</button>
-          <button type="button" aria-pressed={mode === 'overlay'} disabled={!available} onClick={() => pick('overlay')}>겹쳐 보기 · {mode === 'overlay' ? '켬' : '끔'}</button>
-        </div>
+        {showModes && <>
+          <span className="hint">비교</span>
+          <div className="seg" role="group" aria-label="비교 방식">
+            <button type="button" aria-pressed={mode === 'wipe'} disabled={!available} onClick={() => pick('wipe')}>밀어 보기 · {mode === 'wipe' ? '켬' : '끔'}</button>
+            <button type="button" aria-pressed={mode === 'overlay'} disabled={!available} onClick={() => pick('overlay')}>겹쳐 보기 · {mode === 'overlay' ? '켬' : '끔'}</button>
+          </div>
+        </>}
         <div className="seg">
           <button type="button" aria-pressed={diff} disabled={mode === null} onClick={toggleDiff}>
             {diffLabel ?? '다른 픽셀 보기'}<span aria-hidden={diffLabel === undefined}> · {diff ? '켬' : '끔'}</span>

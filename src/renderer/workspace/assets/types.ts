@@ -1,3 +1,5 @@
+import type { StageVersionRow } from '../../../shared/stages'
+import type { RunView } from '../../../shared/runs'
 import type { ReactNode } from 'react'
 import type { WorkspaceCheck, WorkspaceCommand, WorkspaceCrumbMenu, CharacterNavigation } from '../contract'
 import type { TimelineRow } from '../timeline/types'
@@ -23,6 +25,13 @@ export interface CharacterSlots extends CharacterNavigation {
   }
   crumbMenus: WorkspaceCrumbMenu[]
   task: string
+  canvasSources?: {
+    base?: StageVersionRow
+    versions: StageVersionRow[]
+    runs: RunView[]
+    rigPreview?: string | null
+    motion: boolean
+  }
   poseView?: 'joints' | 'parts' | 'pose'
   legacyRig?: boolean
   /** Replaces the editor's next action; undefined keeps the editor's (판 확정 under `commitLabel`). */

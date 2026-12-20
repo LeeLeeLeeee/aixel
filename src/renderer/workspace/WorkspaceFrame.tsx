@@ -11,6 +11,7 @@ import { CANVAS_BACKGROUNDS, setCanvasBackground, useCanvasBackground, type Canv
 import { useBlocksIssue } from './assets/blocks/useBlocks'
 import { StepMap } from './assets/StepMap'
 import { mapWords } from '../stage/words'
+import { CanvasBar, type CanvasBarProps } from './CanvasBar'
 import './workspace.css'
 
 /** W82: true while the timeline takes its 180 under the tools, so a kind folds its last tool group into one button. */
@@ -37,6 +38,7 @@ export function WorkspaceFrame(props: CharacterNavigation & {
   task?: string
   /** Tool values and view toggles of the second line, between 「하는 일」 and the state. */
   bar?: React.ReactNode
+  canvasBar?: CanvasBarProps
   /** Width of the widest tool arrangement in this stage, including gaps. */
   toolWidth?: number
   /** Measure the tool row when its controls depend on the current result or source label. */
@@ -119,6 +121,7 @@ export function WorkspaceFrame(props: CharacterNavigation & {
   const canvasBackground = p.showCanvasBackground ? background : undefined
   const issue = useBlocksIssue(p.next?.id === 'retry-blocks' ? null : p.root)
   const character = !!(p.map && p.todo)
+  const canvasBar = character ? p.canvasBar : undefined
   const timeline = p.timeline ?? null
   const rightWidth = p.palette === null ? 0 : WORKSPACE_SIZE[p.right === 'list' ? 'list' : p.right === 'wide' ? 'wide' : 'palette']
   const blocks = p.checks?.filter((c) => c.level === 'block').length ?? 0
@@ -172,9 +175,10 @@ export function WorkspaceFrame(props: CharacterNavigation & {
       </ToolsFolded.Provider>
       {asset && open?.startsWith('add:') && <CharacterAdd key={open} asset={asset} step={open.slice(4)} close={() => setOpen(null)} />}
       <section className="ws-canvas" aria-label="그림" data-canvas-background={canvasBackground}>
-        {character && p.bar ? <>
-          <div className="ws-bar ws-character-tools" role="toolbar" aria-label={mapWords.tools}><div className="ws-bar-tools">{p.bar}</div></div>
-          <div className="ws-character-picture">{p.canvas}</div>
+        {character && (canvasBar || p.bar) ? <>
+          {canvasBar && <CanvasBar {...canvasBar} />}
+          {p.bar && <div className="ws-bar ws-character-tools" role="toolbar" aria-label={mapWords.tools}><div className="ws-bar-tools">{p.bar}</div></div>}
+          <div className={canvasBar && p.bar ? "ws-character-picture ws-character-picture-two" : "ws-character-picture"}>{p.canvas}</div>
         </> : p.canvas}
         {open === 'checks' && p.checks ? (
           <div className="ws-pop" role="dialog" aria-label="검사 목록" data-ws-menu>

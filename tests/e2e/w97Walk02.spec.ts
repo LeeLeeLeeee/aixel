@@ -11,7 +11,7 @@ import { readDesignRedraw } from '../../src/core/stages/designRedraw'
 import { readCandidates } from '../../src/core/stages/state'
 import { createStyleDraft, publishStyleDraft, putStyleImages } from '../../src/core/styles'
 import { backToLibrary, button, lnFixture } from './w74LnFixture'
-import { DESIGN_PICTURES, pythonPath } from './w74Tasks'
+import { DESIGN_PICTURES, pictureTools, pythonPath } from './w74Tasks'
 import { currentStage, expectStepStatus, openStage } from './w82Tabs'
 
 const shot = (page: Page, name: string) => {
@@ -87,11 +87,13 @@ test('W97 02 시안에서 토리의 픽셀 그림 받기', async () => {
         await expect(candidate(3)).toBeVisible({ timeout: 60_000 })
         await candidate(3).click()
         await expect(candidate(3)).toHaveAttribute('aria-pressed', 'true')
-        const compare = page.getByLabel('비교 방식')
-        await compare.selectOption('밀어 보기')
+        const tools = pictureTools(page)
+        await tools.getByRole('button', { name: '밀어 보기', exact: true }).click()
         await expect(page.getByRole('slider', { name: '밀기' })).toBeVisible()
         await shot(page, '01-다시-요청한-시안')
-        await compare.selectOption('나란히')
+        await tools.getByRole('button', { name: /^견줄 그림 ·/ }).click()
+        await tools.getByLabel('비교 방식').selectOption('나란히')
+        await page.keyboard.press('Escape')
       })
 
       await test.step('「시안」 → 「시안 지우개」', async () => {

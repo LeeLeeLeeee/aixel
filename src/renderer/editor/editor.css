@@ -1624,3 +1624,12 @@
 .ed-part-shapes .ws-dialog-row { justify-content: space-between; }
 
 .ws-dialog.ed-part-palette { width: min(390px, calc(100% - 16px)); }
+
+.ed-ws-archived { align-self: center; margin: auto; max-width: 100%; max-height: 100%; object-fit: contain; }
+.ed-ws-preview-picture { max-width: min(280px, 65%); }
+.ed-ws-preview-picture > img { display: block; max-width: 100%; max-height: 200px; margin: 4px auto 0; }
+.ed-ws-game-scales { display: flex; gap: 6px; }
+.ed-ws-game-scales figure { margin: 3px 0 0; }
+.ed-ws-game-scales figure > div { display: grid; place-items: center; background: #292929; overflow: auto; }
+.ed-ws-game-scales img { display: block; max-width: none; }
+.ed-ws-game-scales figcaption { font-size: 11px; }
