@@ -470,7 +470,29 @@ export interface PoseOverride extends PoseReview {
   cutCleanup?: { id: string; cells: number }[]
 }
 
+export interface PolishView {
+  width: number
+  height: number
+  shadow: string
+  frames: {
+    id: string
+    key: boolean
+    checks: Record<string, number>
+    notices: string[]
+    received: boolean
+    hand: boolean
+    stale: boolean
+    before: string
+    draft: string
+    raw: string
+    after: string
+    changed: string
+    hidden: string
+  }[]
+}
+
 export interface MotionView extends MotionSummary {
+  polish?: PolishView
   outlineRequired?: boolean
   rigRefresh?: RigStageId | 'source'
   /** M14b: set while 「마무리」 is on; the cut previews stay as drawn and the screen finishes them for 「마무리 후」. */

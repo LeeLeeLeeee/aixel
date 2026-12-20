@@ -28,7 +28,7 @@ async function setup(n: number) {
   const plan: PolishPlan = {
     action: '걷기', direction: 'se', loop: true, raw, shaded: raw, reference: image,
     info: { body: { bone: 'pelvis' } }, allowed: { body: [DARK, RED] },
-    cuts: raw.frames.map(({ id }, i) => ({ id, key: i % 2 === 0, pose: image, anchors: [], rear: [], feet: {}, support: [] }))
+    cuts: raw.frames.map(({ id }, i) => ({ id, key: i % 2 === 0, poseHash: 'test', pose: image, anchors: [], rear: [], feet: {}, support: [] }))
   }
   const keys = new KeyRing()
   const job = { cuts: raw.frames.map(f => f.id) }

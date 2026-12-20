@@ -20,6 +20,7 @@ export interface PolishCut extends MotionTargets {
   id: string
   key: boolean
   pose: BlobRef
+  poseHash: string
   anchors: Point[]
   rear: string[]
 }

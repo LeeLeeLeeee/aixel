@@ -1,5 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { polishView } from '../../core/stages/motionPolishView'
+import type { PolishState } from '../../core/stages/motionPolishState'
 import { isEffectFrameRun, readCleanFields, type AnyRunView, type RunAcceptRequest, type RunActResult, type RunResult, type RunRigSnapshot, type RunStartRequest, type RunTileRepairRequest, type RunTarget, type RunView } from '../../shared/runs'
 import type { StageCheck } from '../../shared/stages'
 import { isMotionStage } from '../../shared/motions'
@@ -500,6 +502,9 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     const before = motion && !frameId ? mineDraft?.document ?? base : base
     return {
       ...empty,
+      ...(motion && view.task.kind === 'stage' && view.task.polish && {
+        polish: await polishView(stage, await readJson(join(l.workDir, 'polish-result.json')) as PolishState, aiDraft.document)
+      }),
       ...await readEffectDrawing(l, input, empty.draftHash, aiDraft.document, cmp.aiCells),
       ...await repairView(view, repair, base),
       ...(fitWarnings?.length && { drawnFitWarnings: fitWarnings }),

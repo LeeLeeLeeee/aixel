@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
-import type { MannequinFit } from '../../src/shared/mannequin'
+import { applyDepthShade, depthShade } from '../../src/core/methods/pixel/depthShade'
+import { posedModel } from '../../src/shared/mannequinModel'
+import type { MannequinFit, MannequinPose } from '../../src/shared/mannequin'
 import { sha256 } from '../../src/core/hash'
 import { parsePixelDocument, type PixelDocument } from '../../src/core/methods/pixel/document'
 import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from '../../src/core/methods/pixel/render'
@@ -11,10 +13,11 @@ import { importPicture } from '../../src/core/importPicture'
 import { motionLayerDraft, motionParts, motionRigReference, motionShadow } from '../../src/core/stages/motionLayers'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
-import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { blankImage, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { motionResultChecks, type MotionTargets } from '../../src/core/stages/motionResultChecks'
 
 interface Sample extends MotionTargets {
+  pose?: MannequinPose
   name: string
   palette: string[]
   layers: Record<string, number[]>
@@ -126,4 +129,16 @@ it('몸통에 묶인 골반을 찾고 컷마다 가린 층과 그 부위의 색�
   const result = motionResultChecks(second, { feet: {}, support: [] }, first[0].image, doc.palette)
   expect(result.checks.중심).toBe(0)
   expect(result.hiddenProps).toEqual(['bag'])
+})
+
+it('5차 정면 걷기 3번과 7번의 뒷다리가 서로 바뀐다', () => {
+  for (const [n, side] of [[3, 'r'], [7, 'l']] as const) {
+    const sample = samples.find(s => s.name === 'front/walk/' + n)!
+    const rear = depthShade(fit, posedModel(fit, sample.pose, 'none'))
+    expect([...rear].filter(id => id.startsWith('foot_'))).toEqual(['foot_' + side])
+    const legs = blankImage(2, 1)
+    for (const x of [0, 1]) setPixel(legs, x, 0, RED)
+    applyDepthShade(legs, rear, ['leg_l_up', 'leg_r_up'], new Map(), [], [DARK, RED])
+    expect([pixelAt(legs, 0, 0), pixelAt(legs, 1, 0)]).toEqual(side === 'r' ? [RED, DARK] : [DARK, RED])
+  }
 })

@@ -409,7 +409,7 @@ describe('runner: one run, one AI draft', () => {
         const pose = body.cels.f1.image
         const { result } = await runMotionPolish({
           action: '걷기', direction: 'se', loop: true, reference: pose, raw, shaded: raw,
-          cuts: [{ id: 'f1', key: true, pose, anchors: [], feet: {}, support: [], rear: [] }],
+          cuts: [{ id: 'f1', key: true, poseHash: 'test', pose, anchors: [], feet: {}, support: [], rear: [] }],
           info: { body: { bone: 'pelvis' } }, allowed: { body: [RED, DARK] }
         }, raw, { cuts: ['f1'] }, { ...live, asset: prepared.asset, stageId: '04-touch', resourceRoot: process.cwd(), shade: async doc => doc })
         return result

@@ -15,8 +15,16 @@ import { rigDrawOrder } from '../methods/pixel/render'
 import { draftModelPlan, probeDocument } from './modelMotion'
 import { buildRigMotion, MODEL_MOTION_NOTICES } from './rigMotion'
 import { rigLayer } from './rigStages'
+import type { PlacedPart } from './motionLayers'
 
-export async function draftPictures(asset: AssetHandle, setup: PixelDocument | undefined, fit: MannequinFit, doc: MotionDoc, amount: number, options: { resourceRoot: string; pythonPath?: string }) {
+export interface DraftPlacement {
+  frames: ReturnType<typeof projectMotion>
+  document: PixelDocument
+  placements: Map<string, PlacedPart[]>
+  dy: number
+}
+
+export async function draftPictures(asset: AssetHandle, setup: PixelDocument | undefined, fit: MannequinFit, doc: MotionDoc, amount: number, options: { resourceRoot: string; pythonPath?: string }, capture?: (draft: DraftPlacement) => void) {
   const frames = projectMotion(fit, doc, amount)
   const warnings = frames.map(f => f.warnings)
   if (!setup) {
@@ -46,6 +54,7 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
     const checks: VisibleCut[] = []
     const { legs, hands } = limbRoles(frames[0].model)
     const pictures: string[] = []
+    const captured = new Map<string, PlacedPart[]>()
     for (const [i, frame] of frames.entries()) {
       const rear = depthShade(fit, frame.model)
       const flat = blankImage(width, height)
@@ -53,6 +62,8 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
       const coverage = new Map<string, Set<number>>()
       const visible: Record<string, number> = {}
       const placements = rigDrawOrder([...parts.keys()], layer.frames[doc.cuts[i].id])
+      const placed: PlacedPart[] = []
+      if (capture) captured.set(doc.cuts[i].id, placed)
       for (const place of placements) {
         const part = parts.get(place.partId)!
         const shape = layer.shapes.find(s => s.id === place.shapeId)!
@@ -69,6 +80,7 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
           x = Math.floor(foot.screen.x) - sole[Math.floor(sole.length / 2)] % image.width
           y = Math.floor(foot.screen.y) - row
         }
+        if (capture) placed.push({ ...place, x, y, bone: part, image })
         paste(flat, image, x, y, place.swap)
         const opaque = coverage.get(part) ?? new Set<number>()
         coverage.set(part, opaque)
@@ -92,6 +104,7 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
       pictures.push(`data:image/png;base64,${encodePng(flat).toString('base64')}`)
     }
     visibleChecks(checks, doc.loop).forEach((issues, i) => warnings[i].push(...issues))
+    capture?.({ document, frames, placements: captured, dy })
     return { warnings, pictures }
   } finally {
     await rm(folder, { recursive: true, force: true })

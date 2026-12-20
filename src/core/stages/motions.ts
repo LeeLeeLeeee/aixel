@@ -8,6 +8,8 @@ import { checkIsOff, checkKeyOf } from '../../shared/checkSettings'
 import { isMotionStage, isPictureRigIssue, MOTION_REVIEW_CHECK, reviewNoWords, type ModelSource, type MotionKind, type MotionList, type MotionMeasurement, type MotionPicture, type MotionPlan, type MotionRequest, type MotionReviewIssue, type MotionView, type PoseOverride, type PoseReview, type RigMotionIssue } from '../../shared/motions'
 import { CONFIRM_REASON_LIMIT } from '../../shared/tileKinds'
 import { planStaleCuts, type AiMotionPlan } from '../../shared/motionPlan'
+import { readPolish } from './motionPolishState'
+import { polishView } from './motionPolishView'
 import { plannedFill } from './plannedFill'
 import { handEditedCuts, planChecks, planGround, planWithDraftTimes } from './plannedMotion'
 import { DIRECTION_WORDS, directionPartsLabel, directionPartsStage, type Direction, type RigMotionPlan } from '../../shared/rig'
@@ -305,7 +307,8 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
   const generation = await motionGeneration(stage, draft)
   const draftHash = draft ? documentHash(draft.document) : null
   const review = draftHash ? await readMotionReview(stage, draftHash, used) : null
-  const rig = (generation?.kind ?? settings.plan.kind) === 'rig'
+  const polished = draft && settings.model ? await readPolish(stage) : null
+  const rig = !polished && (generation?.kind ?? settings.plan.kind) === 'rig'
   const rigFailures = draft && rig ? await readRigMotionChecks(stage, draft.document, used, off, onCheckSkipped) : undefined
   const layer = draft && settings.model ? findRigLayer(draft.document) : null
   // W71: a drawn motion's cut states and pose pictures (4-2), and what stops confirming it (3-2).
@@ -321,7 +324,7 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
   const aiPlan = settings.aiPlan && planWithDraftTimes(settings.aiPlan, draft?.document ?? null)
   const stale = aiPlan && draft ? planStaleCuts(aiPlan, settings.request.loop) : []
   const plannedChecks = aiPlan && draft ? await planChecks(asset, stage, settings, draft, stale) : []
-  const handCuts = aiPlan && draft ? await handEditedCuts(stage, draft, draft.document.frames.map(({ id }) => id)) : []
+  const handCuts = (aiPlan || polished) && draft ? await handEditedCuts(stage, draft, draft.document.frames.map(({ id }) => id)) : []
   const saved = aiPlan && draft ? await plannedFill(asset, stage, settings, draft, handCuts) : undefined
   const fill = saved && ('reason' in saved ? saved : { runId: saved.fill.runId, frameIds: saved.send, kept: saved.kept, unverifiedRegions: saved.fill.unverifiedRegions })
   // W99 k4 리뷰 14: a 기준 판 whose feet were not found sends its lowest row as the floor, for a person to check.
@@ -376,6 +379,7 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
   const planBones = settings.plan.kind === 'rig' && !settings.model
     ? findRigLayer(planDocument)?.skeleton?.bones.map(({ id, parent }) => ({ id, parent })) : undefined
   return {
+    ...(polished && draft && { polish: await polishView(stage, polished, draft.document, handCuts, settings) }),
     ...(model && { model }),
     ...(handConflicts.length > 0 && { handConflicts }),
     ...(handCarried && { handCarried }),
@@ -398,7 +402,7 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
     reference,
     planReference: planDocument === usedDocument ? reference : await imageUrl(planDocument),
     ...(planBones && { planBones }),
-    draftHash, frames, versions, review, producer: await motionProducer(stage, draft),
+    draftHash, frames, versions, review, producer: polished?.tool ?? await motionProducer(stage, draft),
     needsSourceChoice,
     canRetryDraw: !!draft && !needsSourceChoice && sameSource(used, settings.source) && settings.plan.kind === 'draw' &&
       (generation?.kind ?? settings.plan.kind) === 'draw' && !(await exists(retryPath(stage, used))),

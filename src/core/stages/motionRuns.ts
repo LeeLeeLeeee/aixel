@@ -46,10 +46,14 @@ import {
   readDrawnResult, writeDrawnFiles, type DrawnRun
 } from './drawnCuts'
 import { checkMotionCuts } from './motionCheck'
-import { isPlanned, readPlanRules } from './plannedMotion'
+import { polishPlan, shadeMotionCut } from './motionPolishPlan'
+import { runMotionPolish, type PolishOptions, type PolishPlan } from './motionPolish'
+import { readPolish, recordPolish, savePolish, type PolishState } from './motionPolishState'
+import { handEditedCuts, isPlanned, readPlanRules } from './plannedMotion'
 import { acceptPlannedRun, completePlannedCli, preparePlannedCli, preparePlannedDraw, recordPlannedNotes, type PlannedLive, type PlannedRun, type RunPicturePixels } from './plannedRuns'
 
 interface MotionRunSnapshot {
+  polish?: PolishPlan
   motion: true
   settings: MotionSettings
   target: RunStartRequest['target']
@@ -168,6 +172,19 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
     const snapshot: PreparedMotionRun = {
       motion: true, asset, stage, settings, target, task, worker, draft, inputs, latestAtStart, generationKind,
       aiDraft: null, prompt: guide, resourceRoot, pythonPath: options.pythonPath ?? 'python3'
+    }
+    if (task.kind === 'stage' && task.polish) {
+      if (!tool || !settings.model) throw new Error('키를 확정한 동작에서 Claude 또는 Codex를 골라 주세요.')
+      const { cuts, overwriteHand } = task.polish
+      if (draft && !await readPolish(stage)) throw new Error('기존 작업본을 다듬기 초안으로 바꿀 수 없습니다.')
+      if (draft && !overwriteHand && (await handEditedCuts(stage, draft, cuts)).some(id => cuts.includes(id))) {
+        throw new Error('손질한 컷이 있습니다. 다시 다듬으려면 「손질한 컷도」를 켜 주세요.')
+      }
+      const plan = await polishPlan(asset, settings, snapshot)
+      if (!cuts.length || plan.cuts.filter(c => cuts.includes(c.id)).length !== cuts.length) throw new Error('다듬을 컷을 다시 골라 주세요.')
+      if (!draft) await savePolish(stage, recordPolish(null, plan, [], plan.raw, plan.shaded, undefined))
+      const initial = draft ?? await stage.createDraft(plan.shaded, 'human', { inputs, startedFrom: inputs[0] })
+      return { ...snapshot, polish: plan, draft: initial, aiDraft: { from: 'draft' } }
     }
     if (task.kind === 'motionPlan') {
       if (!settings.aiPlan || settings.aiPlan.state !== 'planning') throw new Error('계획을 기다리는 동작이 아닙니다. 컷 줄에서 계획을 고쳐 주세요.')
@@ -723,7 +740,18 @@ async function assertMotionStart(prepared: PreparedMotionRun): Promise<void> {
   if (hashJson(current) !== hashJson(prepared.draft)) throw new Error('실행 중에 손질본이 바뀌어 결과를 넣지 않았습니다.')
 }
 
-export async function withMotionAcceptance<T>(prepared: PreparedMotionRun, accept: () => Promise<T>, guard?: () => void): Promise<T> {
+export async function polishMotion(prepared: PreparedMotionRun, options: Pick<PolishOptions, 'keys' | 'runId' | 'folder' | 'signal' | 'progress' | 'edit'>) {
+  const { asset, stage, task, polish, draft, resourceRoot, worker } = prepared
+  if (!polish || !draft || task.kind !== 'stage' || !task.polish) throw new Error('다듬을 동작을 다시 열어 주세요.')
+  const { raw, result } = await runMotionPolish(polish, draft.document, task.polish, {
+    ...options, asset, resourceRoot, stageId: stage.stageId, shade: (doc, cut) => shadeMotionCut(asset, polish.info, doc, cut)
+  })
+  const state = recordPolish(await readPolish(stage), polish, task.polish.cuts, raw, result, workerTool(worker) ?? undefined)
+  await writeJsonAtomic(join(options.folder, 'polish-result.json'), state)
+  return result
+}
+
+export async function withMotionAcceptance<T>(prepared: PreparedMotionRun, accept: () => Promise<T>, guard?: () => void, runId?: string): Promise<T> {
   if (prepared.aiDraft?.from !== 'draft') throw new Error('동작 결과를 가져오는 방법을 찾을 수 없습니다')
   return graphLock(prepared.asset, async () => {
     guard?.()
@@ -731,6 +759,13 @@ export async function withMotionAcceptance<T>(prepared: PreparedMotionRun, accep
     const current = await prepared.stage.hasDraft() ? await prepared.stage.readDraft() : null
     if (hashJson(current?.origin ?? null) !== hashJson(prepared.draft?.origin ?? null)) {
       throw new Error('작업본의 시작 판이 바뀌었습니다. 다시 실행해 주세요')
+    }
+    if (prepared.polish && runId && prepared.task.kind === 'stage' && prepared.task.polish) {
+      const state = await readJson(join(prepared.asset.dir, 'runs', runId, 'work', 'polish-result.json')) as PolishState
+      const result = await accept()
+      await writeJsonAtomic(producerPath(prepared.stage, runId), { tool: state.tool, taken: prepared.task.polish.cuts })
+      await savePolish(prepared.stage, state)
+      return result
     }
     // The draft's original generator still owns the cut plan and review provenance after a cell edit.
     return accept()
