@@ -1,3 +1,4 @@
+import { skipCleanResult } from './skipClean'
 import { canvasWords } from './words'
 import type { CanvasBarProps } from '../workspace/CanvasBar'
 import { CharacterStageFrame } from './CharacterStageFrame'
@@ -904,11 +905,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const skipClean = async (): Promise<void> => {
     if (p.busy || going) return
     await once(async () => {
-      if (run && waiting) {
-        const dropped = await window.aixelRuns.discardRun(run.runId)
-        if (!dropped.ok) return p.setMessage(dropped.error)
-      }
-      const r = await window.aixelStages.skipClean(target)
+      const r = await skipCleanResult(target, waiting ? run?.runId : undefined)
       p.applyStage(r, stage.def.id)
       if (!r.ok) return
       // W74 wfix 25: 정리 is done, so the screen goes on to 손질 and says what happened.

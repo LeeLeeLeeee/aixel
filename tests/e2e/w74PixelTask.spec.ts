@@ -372,7 +372,7 @@ test('P03a 정리 후보와 외곽선 색 고르기, 모두 그대로 두기, �
       await shot(page, 'p03a-picked')
 
       // All reset, then: dot 2 removed, dot 1 painted the outline colour.
-      await button(page, '모두 그대로 두기 · 정리 없이 넘기기').click()
+      await button(page, '모두 그대로 두기').click()
       await expect(status).toHaveText('0개 후보 고침 · 바뀐 픽셀 0개')
       if (!(await review.getByLabel('이 색 쓰기').isChecked())) await review.getByLabel('이 색 쓰기').click()
       await expect(review.getByLabel('이 색 쓰기')).toBeChecked()
@@ -404,6 +404,52 @@ test('P03a 정리 후보와 외곽선 색 고르기, 모두 그대로 두기, �
 // P03b · t2-05 (cleanupReview:24 새 추천 경로, 회귀 W2-04): advice for 떨어진 점 only. The first answer leaves one
 // out and is not taken; asked again, it arrives; nothing changes until 「AI 추천 적용」, which fixes the three dots alone;
 // then the check card and 「할 일」 agree.
+test('B16a 정리 없이 넘기기는 대기 결과를 버리고 최신 픽셀 판을 쓴다', async () => {
+  test.skip(!pythonPath, 'AIXEL_TEST_PYTHON: the candidates are the app cleanup script')
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('b16a-skip')
+  try {
+    const { asset, target } = await rimmedSpirit(fixture.library.root, true)
+    await setGoal(target(TOUCH), 'stand')
+    const pixelStore = new StageStore<PixelDocument>(asset, PIXEL)
+    await pixelStore.commitVersion('human')
+    const app = await launchTaskApp(fixture.userData, fixture.library.root)
+    try {
+      const page = await openPage(app)
+      const clean = target(CLEAN)
+      const started = await page.evaluate((target) => window.aixelRuns.startRun({
+        target, task: { kind: 'stage' }, worker: { type: 'app', job: 'script', name: '정리' }, seenDraftHash: null
+      }), clean)
+      if (!started.ok) throw new Error(started.error)
+      await expect.poll(() => page.evaluate(async (id) => {
+        const read = await window.aixelRuns.runResult(id)
+        return read.ok && !!read.result
+      }, started.run.runId)).toBe(true)
+      const latest = await pixelStore.commitVersion('human')
+      await saveStageArtifacts(await stageContext(target(PIXEL)), latest.document, { checks: [], proposals: [] })
+      await button(page, '정령').click()
+      await toTaskScreen(page, '픽셀 손질')
+      await expect(button(page, '정리 결과 보기')).toBeEnabled({ timeout: 20_000 })
+      await button(page, '정리 결과 보기').click()
+      const review = page.getByRole('region', { name: '정리 결과 검토' })
+      await expect(review).toContainText('요청 때 1판 → 최신 픽셀 2판')
+      await expect(review).toContainText('기다리는 정리 결과는 버립니다')
+      await new StageStore<PixelDocument>(asset, TOUCH).createDraft(latest.document, 'human')
+      const before = await touchHash(asset)
+      await button(page, '정리 없이 넘기기').click()
+      await expect(review).toBeHidden()
+      await expect(button(page, '정리 결과 보기')).toHaveCount(0)
+      const cleanStore = new StageStore<PixelDocument>(asset, CLEAN)
+      await expect.poll(async () => (await cleanStore.latestVersion())?.inputs).toMatchObject([{ stageId: PIXEL, version: 2 }])
+      expect(await touchHash(asset)).toBe(before)
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await fixture.dispose()
+  }
+})
+
 test('B10 이미 실행한 03 정리 결과를 손질에서 열고 선택한 칸을 받는다', async () => {
   test.skip(!pythonPath, 'AIXEL_TEST_PYTHON: the candidates are the app cleanup script')
   registerBuiltinMethods()
@@ -444,6 +490,7 @@ test('B10 이미 실행한 03 정리 결과를 손질에서 열고 선택한 칸
       await button(page, /^실행 \d+ 정리 결과 보기$/).click()
       await expect(review.getByRole('heading', { name: /^정리 후보/ })).toBeVisible()
       await expect(review.getByRole('button', { name: '결과 버리기' })).toHaveCount(0)
+      await expect(button(page, '정리 없이 넘기기')).toHaveCount(0)
       await expect(button(page, '받기 · 손질로')).toHaveCount(0)
       await button(page, '손질로 돌아가기').click()
       await expect(review).toBeHidden()

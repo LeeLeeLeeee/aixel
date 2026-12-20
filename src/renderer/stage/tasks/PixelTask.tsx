@@ -1,3 +1,4 @@
+import { skipCleanResult } from '../skipClean'
 import { CharacterStageContext } from '../../workspace/assets/CharacterStage'
 import type { CanvasBarProps } from '../../workspace/CanvasBar'
 import { useCanvasStillPreview } from '../../workspace/CanvasPreview'
@@ -268,6 +269,33 @@ export function PixelTask(p: {
     setFocus(null)
     setActionError(null)
   }
+  const pixelVersion = pixelStage?.versions.at(-1)?.version
+  const requested = (cleanReview?.plan.source.inputs ?? cleanRun?.inputs)?.find(({ stageId }) => stageId === PIXEL)?.version
+  const cleaning = p.runs.some((entry) => entry.target.stageId === CLEAN && (entry.state === 'running' || entry.state === 'queued'))
+  const skipClean = async (): Promise<void> => {
+    if (busy || cleaning || cleanReadOnly) return
+    setBusy(true)
+    try {
+      const result = await skipCleanResult({ root, assetId, stageId: CLEAN }, cleanRun?.runId)
+      if (!result.ok) return setActionError(result.error)
+      closeClean()
+      setShowCleanup(false)
+      setMessage(`정리 ${result.stage.versions.at(-1)?.version}판 확정`)
+    } catch (error) {
+      setActionError(errorText(error))
+    } finally {
+      p.reload()
+      setBusy(false)
+    }
+  }
+  const skipButton = mapped && pixelVersion && !cleanReadOnly ? <>
+    <button type="button" className="ws-btn" disabled={busy || cleaning} onClick={() => void skipClean()}>정리 없이 넘기기</button>
+    <span className="hint">
+      {requested && requested < pixelVersion ? `요청 때 ${requested}판 → ` : ''}최신 픽셀 {pixelVersion}판을 정리 판으로 확정합니다.
+      {cleanRun && ' 기다리는 정리 결과는 버립니다.'}
+      {cleaning && ' 정리 실행 중'}
+    </span>
+  </> : null
   const updateClean = async (operation: 'accept' | 'discard' | CleanupOverrides): Promise<void> => {
     if (!cleanRun || cleanRun.runId !== cleanRunId || busy) return
     if (operation !== 'discard' && (!cleanResult || !cleanReview || cleanRead.reading)) return
@@ -604,6 +632,7 @@ export function PixelTask(p: {
                 <button type="button" className="ws-btn" onClick={closeClean}>손질로 돌아가기</button>
                 <button type="button" className="ws-btn" disabled={busy} onClick={() => void updateClean('discard')}>결과 버리기</button>
               </>}
+              {skipButton}
               {p.onClassic && <button type="button" className="ws-btn" onClick={() => p.onClassic?.(CLEAN)}>정리 단계 화면</button>}
             </div>
             {cleanReview ? <CleanupReviewCard key={shownClean.runId} review={cleanReview} groups={cleanupGroups(cleanReview.plan)}
@@ -616,6 +645,7 @@ export function PixelTask(p: {
           {mapped && !viewingClean && showCleanup && cleanup ? <section className="dw-cleanup-review" aria-label="정리 후보 검토">
             <div className="run-actions">
               <button type="button" className="ws-btn" data-ws-menu onClick={() => setCheckSettings((n) => n + 1)}>검사 설정</button>
+              {skipButton}
               <button type="button" className="ws-btn" onClick={() => { setShowCleanup(false); setFocus(null) }}>손질로 돌아가기</button>
             </div>
             {cleanup}
