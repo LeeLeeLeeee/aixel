@@ -22,7 +22,8 @@ function cellsInSelection(selection: Rect | null, width: number, height: number)
   return cells
 }
 
-export function EditorRun({ target, stage, run, docHash, canvas, layer, selection, onStarted }: {
+export function EditorRun({ character, target, stage, run, docHash, canvas, layer, selection, onStarted }: {
+  character: boolean
   target: EditorTarget
   stage: StageView | null
   run: RunView | null
@@ -101,7 +102,7 @@ export function EditorRun({ target, stage, run, docHash, canvas, layer, selectio
         {selectedLayer ? `고른 곳 ${cells.length}픽셀 · 지금 컷 · ${selectedLayer.name} 레이어 · ${tool}` : `범위: ${scopeText(stage, task, null, tool)}`}
       </p> : null}
       <RunChoiceFields pick={pick} />
-      {reference ? <RegionReferenceToggle kind={reference} omitted={omitReference} setOmitted={setOmitReference} /> : null}
+      {reference ? <RegionReferenceToggle character={character} kind={reference} omitted={omitReference} setOmitted={setOmitReference} /> : null}
       <div className="run-actions">
         <button type="button" className="btn btn-sm" disabled={!!why || busy} onClick={() => void send()}>다시 요청</button>
       </div>

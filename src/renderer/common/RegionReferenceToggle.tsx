@@ -1,6 +1,8 @@
+import { mapWords } from '../stage/words'
 import type { RegionReferenceKind } from '../../shared/stages'
 
-export function RegionReferenceToggle({ kind, omitted, setOmitted }: {
+export function RegionReferenceToggle({ character, kind, omitted, setOmitted }: {
+  character?: boolean
   kind: RegionReferenceKind
   omitted: boolean
   setOmitted: (omitted: boolean) => void
@@ -8,7 +10,7 @@ export function RegionReferenceToggle({ kind, omitted, setOmitted }: {
   return (
     <label className="cleanup-toggle">
       <input type="checkbox" checked={!omitted} onChange={(event) => setOmitted(!event.target.checked)} />
-      참고 · {kind === 'improved' ? '개선한 시안' : '확정한 시안'}
+      {character && kind === 'improved' ? mapWords.reference : <>참고 · {kind === 'improved' ? '개선한 시안' : '확정한 시안'}</>}
     </label>
   )
 }

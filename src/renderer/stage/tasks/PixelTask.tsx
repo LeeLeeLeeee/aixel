@@ -1,3 +1,4 @@
+import { mapWords } from '../words'
 import { useEffect, useRef, useState } from 'react'
 import type { CharacterTasksResult, CharacterTasksView, CharacterTaskTarget, CharacterTaskView, PixelConfirmNext, PixelTaskAction, PixelTaskView } from '../../../shared/characterTasks'
 import type { RunView } from '../../../shared/runs'
@@ -234,7 +235,7 @@ export function PixelTask(p: {
     : clash ? { name: '내 작업본', src: clash.beforePreview } : { name: sourceName, src: touchOnly ? null : pixel?.sourcePreview ?? null }
   const after = upstream ? { name: UPSTREAM_AFTER, src: upstream.afterPreview }
     : clash ? { name: aiClash ? (runMerge ? (all ? '모두 덮어쓴 뒤' : '고른 대로 받은 뒤') : `다시 요청한 결과 · 실행 ${touchRun?.number ?? ''}`) : '고친 후보를 넣은 그림', src: runMerge ? runPicture : clash.afterPreview }
-      : touchOnly ?? { name: '최종 작업본', src: pixel?.finalPreview ?? null }
+      : touchOnly ?? { name: mapWords.base(), src: pixel?.finalPreview ?? null }
   const diff = useTaskDiff(before.src, after.src)
   useEffect(() => {
     setBase('current')

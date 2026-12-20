@@ -12,7 +12,7 @@ import { IconButton } from '../../../common/IconButton'
 import { useRunChoice } from '../../../common/RunChoice'
 import { useAssetRuns } from '../../../common/TopBar'
 import { recutWords } from '../../../stage/tasks/PoseTask'
-import type { WorkspaceCheck, WorkspaceCommand, WorkspaceTaskGroup } from '../../contract'
+import type { WorkspaceCheck, WorkspaceCommand, CharacterNavigation } from '../../contract'
 import { assetViewOf } from '../../place'
 import { WorkspaceFrame } from '../../WorkspaceFrame'
 import { ToolGroup, ToolSep, type WorkspaceTool } from '../../WorkspaceTools'
@@ -48,7 +48,7 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send }
   assetId: string
   onLibrary: () => void
   /** The 단계 탭 with `current` as 지금 (the character's own tabs and menus). */
-  tasks: (current: BlocksStage) => WorkspaceTaskGroup[]
+  tasks: (current: BlocksStage) => CharacterNavigation
   /** 받기 끝: the pose work copies changed; the character reads its tasks again and goes on to 관절. */
   onAccepted: (recut: boolean) => void
   /** 리뷰 9: the 「보내기」 box opened from the tabs, shown beside the blocks with its own next action. */
@@ -552,7 +552,7 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send }
         disabledWhy: running ? RUNNING_WHY : candidate ? CANDIDATE_WHY : null,
         items: view.directions.map((x) => ({ id: x.direction, label: `${DIRECTION_WORDS[x.direction]} · ${dirWords(x)}`, on: x.direction === d.direction, run: () => setDir(x.direction) }))
       }] : undefined}
-      tasks={tasks(stage)}
+      {...tasks(stage)}
       bar={bar}
       state={state}
       next={send ? send.next : next}

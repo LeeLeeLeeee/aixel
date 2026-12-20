@@ -503,3 +503,54 @@
   background: #171717;
   box-shadow: 0 8px 24px rgb(0 0 0 / 50%);
 }
+
+/* W100 픽셀 캐릭터. 지도 칸은 묶음 메뉴로 접지 않는다. */
+.ws-character {
+  grid-template-rows: 40px 48px 52px minmax(0, 1fr) 180px 40px;
+  grid-template-areas:
+    'top top top'
+    'map map map'
+    'todo todo todo'
+    'tools canvas palette'
+    'timeline timeline timeline'
+    'status status status';
+}
+.ws-character.ws-no-timeline { grid-template-rows: 40px 48px 52px minmax(0, 1fr) 0 40px; }
+.ws-character .ws-side { top: 140px; }
+.ws-map, .ws-todo { display: flex; align-items: center; min-width: 0; padding: 0 12px; border-bottom: 1px solid #262626; }
+.ws-map { grid-area: map; gap: 6px; overflow-x: auto; }
+.ws-map .ws-tabs { padding-left: 0; }
+.ws-group-label {
+  display: flex; align-items: center; align-self: stretch; margin-right: 2px; padding: 0 7px 0 9px;
+  border-right: 1px solid #262626; color: #8f8f8f; font-size: 11px; font-weight: 600;
+}
+.ws-map .ws-tab { position: relative; }
+.ws-map .ws-tab-word { font-weight: 700; }
+.ws-map [data-status='끝'] .ws-tab-word { color: #6ee7a8; }
+.ws-map [data-status='지금'] .ws-tab-word, .ws-spin { color: var(--ws-orange); }
+.ws-map [data-status='필요'] .ws-tab-word { color: #fff; }
+.ws-map [data-status='추천'] .ws-tab-word { color: #7cc8ff; }
+.ws-map [data-status='선택'] .ws-tab-word { color: #8f8f8f; }
+.ws-map [data-locked='true'] { cursor: not-allowed; }
+.ws-map [data-locked='true'] .ws-tab-name { color: #737373; }
+.ws-map [data-status='해당 없음'] :is(.ws-tab-word, .ws-tab-name) { color: #525252; }
+.ws-dot { position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: #fbbf24; }
+.ws-spin { display: inline-block; margin-right: 2px; animation: ws-spin 1.5s linear infinite; }
+@keyframes ws-spin { to { transform: rotate(360deg); } }
+.ws-todo { grid-area: todo; gap: 8px; }
+.ws-todo-text { flex: 1; min-width: 0; color: #d4d4d4; white-space: nowrap; }
+.ws-todo-text > div:first-child { display: flex; align-items: baseline; gap: 10px; margin-bottom: 2px; }
+.ws-todo-text strong { font-size: 14px; color: #fff; }
+.ws-todo-text span, .ws-todo-done { overflow: hidden; text-overflow: ellipsis; }
+.ws-todo-text span b { color: #7cc8ff; }
+.ws-todo-warn { color: #fbbf24; }
+.ws-todo-done { font-size: 12px; color: #a3a3a3; }
+.ws-todo-done b { font-weight: 600; color: #d4d4d4; }
+.ws-character .ws-state { width: auto; max-width: 270px; }
+.ws-character .ws-state[data-tone='warn'] { color: #fbbf24; }
+.ws-character .ws-state[data-tone='block'] { color: #ff8a8a; }
+.ws-character .ws-next { width: auto; min-width: 150px; padding: 0 16px; }
+.ws-character .ws-blocked { background: #3a2222; color: #ff8a8a; }
+.ws-character-tools { height: 52px; }
+.ws-character-tools .ws-bar-tools { overflow-x: auto; }
+.ws-character-picture { position: absolute; inset: 52px 0 0; }

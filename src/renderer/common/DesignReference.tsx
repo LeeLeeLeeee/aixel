@@ -1,3 +1,4 @@
+import { mapWords } from '../stage/words'
 import { useEffect, useRef, useState, type PointerEvent, type RefObject } from 'react'
 import type { DesignReference as Picture } from '../../shared/stages'
 import './designReference.css'
@@ -18,7 +19,7 @@ function readLayout(key: string): Layout {
   }
 }
 
-export function useDesignReference(target: Target, screen?: string) {
+export function useDesignReference(target: Target, screen?: string, character = false) {
   const { root, assetId, stageId } = target
   const key = 'aixel:design-reference:' + JSON.stringify([root, assetId, screen ?? stageId ?? '04-touch'])
   const [saved, setSaved] = useState(() => ({ key, layout: readLayout(key) }))
@@ -59,7 +60,7 @@ export function useDesignReference(target: Target, screen?: string) {
   }, [address, root, assetId, stageId, layout.open])
 
   return {
-    layout, arranging, picture: current?.picture ?? null,
+    character, layout, arranging, picture: current?.picture ?? null,
     status: !layout.open ? null : !current ? '시안 읽는 중' : current.error ? '시안을 읽을 수 없음' : current.picture ? null : '고른 시안 없음',
     setArranging(value: boolean) { setArrangingKey(value ? key : null) },
     setLayout(next: Layout) {
@@ -171,6 +172,7 @@ export function DesignReferenceWindow({ control, host, viewport, art, flip = fal
   const y = clamp(layout.y ?? 10, hostHeight - height)
   const title = 24
   const scale = Math.min(width / paneWidth, Math.max(0, height - title) / paneHeight)
+  const pictureName = picture.kind !== 'improved' ? '고른 시안' : control?.character ? mapWords.reference : '개선한 시안'
   const fit = framing === undefined ? picture.fit : framing
   const start = (event: PointerEvent<HTMLButtonElement>, resize: boolean) => {
     if (!arranging || event.button !== 0 || drag.current) return
@@ -202,7 +204,7 @@ export function DesignReferenceWindow({ control, host, viewport, art, flip = fal
   return <div ref={panelRef} className={`reference-window${arranging ? ' reference-arranging' : ''}`}
     role="region" aria-label="시안 창" style={{ left: x, top: y, width, height }}>
     <button type="button" className="reference-drag" tabIndex={arranging ? 0 : -1} aria-label="시안 창 옮기기" onPointerDown={(event) => start(event, false)}
-      onPointerMove={move} onLostPointerCapture={end}>{picture.kind === 'improved' ? '개선한 시안' : '고른 시안'}</button>
+      onPointerMove={move} onLostPointerCapture={end}>{pictureName}</button>
     <div className="reference-viewport" style={{ width: paneWidth * scale, height: paneHeight * scale }}>
       <div className="reference-art" style={{
         left: space.x * scale, top: space.y * scale, width: space.width * scale, height: space.height * scale,
@@ -214,7 +216,7 @@ export function DesignReferenceWindow({ control, host, viewport, art, flip = fal
               left: `${fit.result.x * 100}%`, top: `${fit.result.y * 100}%`,
               width: `${fit.result.width * 100}%`, height: `${fit.result.height * 100}%`
             } : undefined}>
-              <img src={picture.src} alt={index ? '' : picture.kind === 'improved' ? '개선한 시안' : '고른 시안'} draggable={false} style={fit ? {
+              <img src={picture.src} alt={index ? '' : pictureName} draggable={false} style={fit ? {
                 left: `${-fit.source.x / fit.source.width * 100}%`, top: `${-fit.source.y / fit.source.height * 100}%`,
                 width: `${100 / fit.source.width}%`, height: `${100 / fit.source.height}%`
               } : undefined} />

@@ -178,7 +178,7 @@ export function Editor({
 }): React.JSX.Element {
   const { issueCell, frameId, partId: initialPartId, guideGroupId, guideProblemCells, retryGuideCut, tool: initialTool, showHidden: initialShowHidden } = start ?? {}
   const reference = useDesignReference(target, character?.poseView === 'parts' ? 'rig-parts' :
-    character?.poseView === 'pose' ? 'rig-pose' : undefined)
+    character?.poseView === 'pose' ? 'rig-pose' : undefined, !!character?.map)
   const [view, setView] = useState<EditorView | null>(null)
   const [openError, setOpenError] = useState<{ text: string; detail?: string } | null>(null)
   const [note, setNote] = useState<Note | null>(null)
@@ -1765,6 +1765,7 @@ export function Editor({
       viewMenu={viewMenu}
       showCanvasBackground
       task={layerPaint ? '레이어 그림' : character?.task ?? plainStage(view.stageLabel)}
+      map={layerPaint ? undefined : character?.map} todo={layerPaint ? undefined : character?.todo}
       tasks={layerPaint ? [] : character?.tasks ?? [{ tasks: taskRows.length ? taskRows : [{ id: 'now', label: plainStage(view.stageLabel), status: '지금', current: true }] }]}
       toolWidth={partStage ? 640 : undefined}
       measureTools={character?.measureTools}
@@ -1857,7 +1858,7 @@ export function Editor({
         {!comparing && target.stageId?.startsWith('motion-') && character ? <MotionEditorRun target={{ ...target, stageId: target.stageId }} docHash={view.docHash} canvas={view}
           layer={active} selection={selection} checked={checked} fitWarnings={character.redoFitWarnings} ask={null}
           onStarted={(text) => setNote({ text, refused: false })} /> : null}
-        {onStage && !layerPaint && !comparing ? (target.stageId?.startsWith('motion-') ? null : <EditorRun target={target} stage={touch} run={touchRun} docHash={view.docHash} canvas={view} layer={active} selection={selection}
+        {onStage && !layerPaint && !comparing ? (target.stageId?.startsWith('motion-') ? null : <EditorRun character={!!character?.map} target={target} stage={touch} run={touchRun} docHash={view.docHash} canvas={view} layer={active} selection={selection}
           onStarted={(text) => setNote({ text, refused: false })} />) : null}
         {runText ? <span className="ws-bar-note">{runText}</span> : null}
       </>}

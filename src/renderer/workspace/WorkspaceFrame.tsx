@@ -1,9 +1,11 @@
 import { createContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { IconButton, useTip } from '../common/IconButton'
 import { TopBar, type Crumb } from '../common/TopBar'
-import { menuStatus, stageTabs, tabStatus, WORKSPACE_SIZE, type WorkspaceCheck, type WorkspaceCommand, type WorkspaceCrumbMenu, type WorkspaceRow, type WorkspaceTask, type WorkspaceTaskGroup } from './contract'
+import { menuStatus, stageTabs, tabStatus, WORKSPACE_SIZE, type WorkspaceCheck, type WorkspaceCommand, type WorkspaceCrumbMenu, type WorkspaceRow, type WorkspaceTask, type WorkspaceTaskGroup, type CharacterNavigation } from './contract'
 import { CANVAS_BACKGROUNDS, setCanvasBackground, useCanvasBackground, type CanvasBackground } from '../editor/canvasDisplay'
 import { useBlocksIssue } from './assets/blocks/useBlocks'
+import { StepMap } from './assets/StepMap'
+import { mapWords } from '../stage/words'
 import './workspace.css'
 
 /** W82: true while the timeline takes its 180 under the tools, so a kind folds its last tool group into one button. */
@@ -14,7 +16,7 @@ export const ToolsFolded = createContext(false)
  * menus, and the check list and edit history open at the canvas's bottom left. The timeline is there only when the
  * screen has time (cuts, layers, part rows with playback); without it the picture takes its 180.
  */
-export function WorkspaceFrame(p: {
+export function WorkspaceFrame(p: CharacterNavigation & {
   root: string | null
   crumbs: Crumb[]
   /** F: menus right after the path, one per choice (「걷기 ▾」, 「오른쪽 ▾」). */
@@ -28,8 +30,6 @@ export function WorkspaceFrame(p: {
   showCanvasBackground?: boolean
   /** The 묶음 단추's name when the current group has no title. */
   task?: string
-  /** 단계 탭: the group holding the current task. 단계 7개 이상이면 묶음 단추가 모든 단계를 연다(결정 4). */
-  tasks: WorkspaceTaskGroup[]
   /** Tool values and view toggles of the second line, between 「하는 일」 and the state. */
   bar?: React.ReactNode
   /** Width of the widest tool arrangement in this stage, including gaps. */
@@ -99,6 +99,7 @@ export function WorkspaceFrame(p: {
   const background = useCanvasBackground()
   const canvasBackground = p.showCanvasBackground ? background : undefined
   const issue = useBlocksIssue(p.next?.id === 'retry-blocks' ? null : p.root)
+  const character = !!(p.map && p.todo)
   const timeline = p.timeline ?? null
   const rightWidth = p.palette === null ? 0 : WORKSPACE_SIZE[p.right === 'list' ? 'list' : p.right === 'wide' ? 'wide' : 'palette']
   const blocks = p.checks?.filter((c) => c.level === 'block').length ?? 0
@@ -110,7 +111,7 @@ export function WorkspaceFrame(p: {
     </div>
   ) : null
   return (
-    <div className={['ws', p.palette === null ? 'ws-no-palette' : '', timeline === null ? 'ws-no-timeline' : '', p.side ? 'ws-side-open' : ''].filter(Boolean).join(' ')}
+    <div className={['ws', character ? 'ws-character' : '', p.palette === null ? 'ws-no-palette' : '', timeline === null ? 'ws-no-timeline' : '', p.side ? 'ws-side-open' : ''].filter(Boolean).join(' ')}
       style={{ '--ws-right': `${rightWidth}px` } as React.CSSProperties}>
       <div className="ws-top">
         <TopBar crumbs={p.crumbs} root={p.root} localWork={p.localWork} after={p.crumbMenus?.map((m) => (
@@ -127,7 +128,13 @@ export function WorkspaceFrame(p: {
           {menu('view', '보기', p.viewMenu, canvasBackground)}
         </TopBar>
       </div>
-      <div className={p.measureTools ? 'ws-bar ws-bar-measured' : 'ws-bar'} role="toolbar" aria-label="단계와 도구 값">
+      {p.map && p.todo ? <StepMap key={p.todo.current} map={p.map} todo={p.todo} state={p.state} detail={p.stateDetail}
+        next={p.next} showBlock={() => {
+          const first = p.checks?.find((check) => check.level === 'block')
+          if (!first) return
+          setOpen('checks')
+          if (first.spot) p.onCheck?.(first)
+        }} /> : <div className={p.measureTools ? 'ws-bar ws-bar-measured' : 'ws-bar'} role="toolbar" aria-label="단계와 도구 값">
         <StageTabs groups={p.tasks} fallback={p.task} toolWidth={p.toolWidth ?? 0} measureTools={p.measureTools}
           open={open === 'task'} toggle={() => toggle('task')} done={() => setOpen(null)} />
         <div className="ws-bar-tools">{p.bar}</div>
@@ -137,12 +144,15 @@ export function WorkspaceFrame(p: {
             {p.next.label}
           </button>
         ) : <span className="ws-next-space" />}
-      </div>
+      </div>}
       <ToolsFolded.Provider value={timeline !== null}>
         <nav className="ws-tools" aria-label="도구">{p.tools}</nav>
       </ToolsFolded.Provider>
       <section className="ws-canvas" aria-label="그림" data-canvas-background={canvasBackground}>
-        {p.canvas}
+        {character && p.bar ? <>
+          <div className="ws-bar ws-character-tools" role="toolbar" aria-label={mapWords.tools}><div className="ws-bar-tools">{p.bar}</div></div>
+          <div className="ws-character-picture">{p.canvas}</div>
+        </> : p.canvas}
         {open === 'checks' && p.checks ? (
           <div className="ws-pop" role="dialog" aria-label="검사 목록" data-ws-menu>
             <ul className="ws-check-list">

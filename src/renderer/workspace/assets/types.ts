@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import type { WorkspaceCheck, WorkspaceCommand, WorkspaceCrumbMenu, WorkspaceTaskGroup } from '../contract'
+import type { WorkspaceCheck, WorkspaceCommand, WorkspaceCrumbMenu, CharacterNavigation } from '../contract'
 import type { TimelineRow } from '../timeline/types'
 
 /** Where the editor's canvas stands, for a picture drawn over it (a run's candidate on its cut). */
@@ -15,7 +15,7 @@ export interface CanvasAt {
  * W81 F: what a character's work screen puts into the editor's frame. The editor keeps its canvas, tools, palette and
  * edits; the character gives the path's choices (동작 ▾ · 방향 ▾), its tasks, the one next action and the send box.
  */
-export interface CharacterSlots {
+export interface CharacterSlots extends CharacterNavigation {
   planOrder?: {
     queue: { current: Promise<void> }
     run: <T>(action: () => Promise<T>, history?: boolean) => Promise<T>
@@ -25,7 +25,6 @@ export interface CharacterSlots {
   task: string
   poseView?: 'joints' | 'parts' | 'pose'
   legacyRig?: boolean
-  tasks: WorkspaceTaskGroup[]
   /** Replaces the editor's next action; undefined keeps the editor's (판 확정 under `commitLabel`). */
   next?: WorkspaceCommand | null
   /** The editor's 「판 확정」 under the kind's own name (「걷기 확정」). */
