@@ -82,13 +82,14 @@ export function CompareBackground({ value }: { value: CanvasBackground }): React
 }
 
 /** The toolbar keeps each control in place when the comparison is off or a picture is missing. */
-export function TaskCompareBar({ compare, missing, pixel = true, showBackground = true, showModes = true, line, diffLabel }: {
+export function TaskCompareBar({ compare, missing, pixel = true, showBackground = true, showModes = true, showDiff = true, line, diffLabel }: {
   compare: TaskCompare
   missing: string | null
   pixel?: boolean
   showBackground?: boolean
   showModes?: boolean
   line?: string | null
+  showDiff?: boolean
   diffLabel?: string
 }): React.JSX.Element {
   const { pick, toggleDiff, opacity, setOpacity, backdrop } = compare
@@ -114,11 +115,11 @@ export function TaskCompareBar({ compare, missing, pixel = true, showBackground 
             <button type="button" aria-pressed={mode === 'overlay'} disabled={!available} onClick={() => pick('overlay')}>겹쳐 보기 · {mode === 'overlay' ? '켬' : '끔'}</button>
           </div>
         </>}
-        <div className="seg">
+        {showDiff && <div className="seg">
           <button type="button" aria-pressed={diff} disabled={mode === null} onClick={toggleDiff}>
             {diffLabel ?? '바뀐 칸만'}<span aria-hidden={diffLabel === undefined}> · {diff ? '켬' : '끔'}</span>
           </button>
-        </div>
+        </div>}
         <details className="compare-more" ref={menu} open={available && open} onToggle={(e) => setOpen(available && e.currentTarget.open)}>
           <summary className={sideBySide ? 'btn btn-sm btn-primary' : 'btn btn-sm'}
             aria-disabled={!available} onClick={(e) => { if (!available) e.preventDefault() }}>{sideBySide ? SIDE_BY_SIDE_LABELS[sideBySide] : '더 보기'}</summary>

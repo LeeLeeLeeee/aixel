@@ -3,7 +3,7 @@ import type { CharacterTasksView, CharacterTaskView, PoseTaskView } from '../../
 import type { PoseRecutKind } from '../../stage/tasks/PoseFirst'
 import type { RunView } from '../../../shared/runs'
 import { guideCutPicture, guideInk, guidePair, guideQuestionLines, guideStopLines, RecutButtons, PoseGuideList, PoseLayers, poseStages, type GuideComparison } from '../../stage/tasks/PoseTask'
-import { TaskCompareBar, TaskPicture, useTaskCompare, useTaskDiff } from '../../stage/tasks/TaskCompare'
+import { TaskCompareBar, TaskPicture, useTaskCompare } from '../../stage/tasks/TaskCompare'
 import { TaskRecords } from '../../stage/tasks/TaskRecords'
 import { usePopClose } from '../../stage/usePopClose'
 
@@ -30,24 +30,29 @@ export function GuideReview({ view, task, pose, runs, last, busy, decide, close 
   const [hidden, setHidden] = useState(false)
   const [selected, setSelected] = useState<string>()
   const focus = groups.find(group => group.id === selected)?.parts[0]
-  const [record, setRecord] = useState<string | null>(null)
+  const [inner, setInner] = useState<string | null>(null)
   const [version, setVersion] = useState<number | null>(null)
-  const shown = task.versions.find(row => row.representative.version === version) ?? task.versions.at(-1) ?? null
+  const shown = (version === null ? task.versions.at(-1) : task.versions.find(row => row.representative.version === version)) ?? null
   const compare = useTaskCompare(conflict ? 'overlay' : 'wipe')
-  const diff = useTaskDiff(before.src, after.src)
+  const record = inner ?? (version === null ? null : shown?.representative.preview)
+  const showCurrent = (fences: boolean): void => {
+    setVersion(null)
+    setInner(null)
+    setOutline(fences)
+  }
   const stopped = pose.guideStatus === '멈춤'
   const fences = stopped || (outline && groups.length > 0)
   return <div className="ws-pop ed-guide-review" ref={box} data-ws-menu role="dialog" aria-label="울타리 비교와 자르기 기록">
     <div className="ws-pop-foot">
-      {groups.length > 0 && <button type="button" className="ws-btn" aria-pressed={!record && fences} onClick={() => { setRecord(null); setOutline(true) }}>그린 울타리</button>}
+      {groups.length > 0 && <button type="button" className="ws-btn" aria-pressed={!record && fences} onClick={() => showCurrent(true)}>그린 울타리</button>}
       {groups.length > 0 && fences && !record && <button type="button" className="ws-btn" aria-pressed={hidden}
         onClick={() => setHidden(!hidden)}>울타리만 끄기</button>}
       <button type="button" className="ws-btn" aria-pressed={!record && !fences} disabled={stopped || !after.src}
-        onClick={() => { setRecord(null); setOutline(false) }}>{conflict ? '새로 자른 부위 비교' : '자른 결과'}</button>
+        onClick={() => showCurrent(false)}>{conflict ? '새로 자른 부위 비교' : '자른 결과'}</button>
       <span>{stopped ? guideStopLines(pose, parts?.body).join(' · ') : pose.guideStatus}</span>
       <button type="button" className="ws-btn" onClick={close}>닫기</button>
     </div>
-    {pose.recut && <div className="ws-pop-foot">
+    {pose.recut && !record && <div className="ws-pop-foot">
       <div>{guideQuestionLines(pose.recut).map(text => <div key={text}>{text}</div>)}</div>
       <RecutButtons ask={pose.recut} busy={busy} onDecide={decide} />
     </div>}
@@ -58,17 +63,17 @@ export function GuideReview({ view, task, pose, runs, last, busy, decide, close 
           views={{ model: false, parts: true, joints: false, hidden: false }} label="그린 울타리" fences={pose.guides}
           focus={focus} fenceOn={!hidden} fenceProblems={pose.guideProblems} backdrop={compare.backdrop} />
         : <>
-          <TaskCompareBar compare={compare} missing={before.src ? null : '비교할 그림 없음'} showBackground={false} diffLabel="바뀐 칸만"
+          <TaskCompareBar compare={compare} missing={before.src ? null : '비교할 그림 없음'} showBackground={false} showDiff={false}
             line={before.src ? `${before.name} ↔ ${after.name}` : null} />
           <div className="task-picture"><TaskPicture compare={compare} before={before.src} after={after.src}
-            beforeName={before.name} afterName={after.name} diff={diff} /></div>
+            beforeName={before.name} afterName={after.name} diff={null} /></div>
         </>}
       {groups.length > 0 && <PoseGuideList pose={pose} body={parts?.body} locked={!!pose.guideAction} previous={applied?.counts}
         ink={guideInk(parts, pose, groups)} selected={fences && !record && !hidden ? selected : undefined}
-        onSelect={id => { setSelected(id); setRecord(null); setOutline(true); setHidden(false) }} />}
+        onSelect={id => { setSelected(id); showCurrent(true); setHidden(false) }} />}
       <TaskRecords task={task} stages={view.stages} runs={runs} labels={new Map(view.stages.map(({ def }) => [def.id, def.label]))}
-        shown={shown} viewing={version} onView={(_stage, _version, preview) => setRecord(preview)}
-        onViewVersion={value => { setVersion(value); setRecord(null) }} />
+        pictureVersions shown={shown} viewing={version} onView={(_stage, _version, preview) => setInner(preview)}
+        onViewVersion={value => { setVersion(value); setInner(null) }} />
     </div>
   </div>
 }
