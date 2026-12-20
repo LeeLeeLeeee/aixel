@@ -1,4 +1,5 @@
 {
+  "generationLimit": 1,
   "maxCuts": 16,
   "minMs": 20,
   "maxMs": 2000,

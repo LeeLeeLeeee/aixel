@@ -547,7 +547,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
   async function acceptUnderlay(l: L, { asset, prepared, view, request, guard }: StageAcceptance<P>, ai: PixelDocument): Promise<RunActResult> {
     const selection = l.record.request.editorSelection
     const source = selection ? '고른 곳만 다시'
-      : view.task.kind === 'redo' && view.task.redo.kind === 'painted' ? '칠한 곳만 다시' : 'AI에게 다시 요청'
+      : view.task.kind === 'redo' && view.task.redo.kind === 'painted' ? '칠한 곳만 다시' : '다시 요청 · AI'
     const ctx = { blobs: asset.blobs }
     const frameId = selection?.frameId ?? ai.frames[0].id
     const png = encodePng(await renderFrame(ai, ctx, frameId, PREVIEW_KINDS, true))

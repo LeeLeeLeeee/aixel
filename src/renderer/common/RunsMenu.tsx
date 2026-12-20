@@ -3,12 +3,14 @@ import { isMotionStage, type MotionAction } from '../../shared/motions'
 import { reconnectingWords, resolvedCodexFailure, RUN_END_WORDS, runEndWords } from '../workspace/runEndWords'
 import { isAssetRun, isBodySketchTarget, type AnyRunView, type RunQueueView, type RunView } from '../../shared/runs'
 import type { StageView } from '../../shared/stages'
+import { runDestination } from './runQueue'
 import { usePopClose } from '../stage/usePopClose'
+import { aiRun, waitText, waitWords } from '../workspace/runWaitWords'
 import { elapsedText, queueText, workerLabel } from '../stage/words'
 
 /** U2 (27): what the top bar's run list needs from the app: the screen a run belongs to, and names to show. */
 export interface RunNav {
-  open: (entry: Pick<RunView, 'target'> & { showResult?: boolean }) => void
+  open: (entry: Pick<RunView, 'target'> & { showResult?: boolean; blockCandidate?: boolean }) => void
   actions: MotionAction[]
   /** M28: a body sketch run opens the library's 몸 틀 card at that sketch. */
   openSketch: (sketchId: string) => void
@@ -116,8 +118,11 @@ export function RunsMenu({ root, queue, localWork }: { root: string | null; queu
   const close = useCallback(() => setOpen(false), [])
   usePopClose(open, menu, close, true)
   const [now, setNow] = useState(Date.now())
-  const actions = nav?.actions ?? noActions
+  const pending = queue?.pending ?? []
+  const resultKeys = new Set(pending.map(targetKey))
+  const actions = (nav?.actions ?? noActions).filter((a) => a.kind !== 'waiting' || !resultKeys.has(assetStageKey(a.target)))
   const active = queue ? [...queue.running, ...queue.waiting] : []
+  const focus = active.filter(isAssetRun).find(aiRun)
   const recentTargets = new Set(active.map(targetKey))
   const recentFailures = queue?.recent.filter((run) => {
     const key = targetKey(run)
@@ -125,38 +130,40 @@ export function RunsMenu({ root, queue, localWork }: { root: string | null; queu
     recentTargets.add(key)
     return run.state === 'failed' && !!run.failure?.codexIssue
   }) ?? []
-  const stages = useRunStages(root, [...recentFailures, ...(open ? active : [])].filter(isAssetRun).map(({ target }) => target))
+  const stages = useRunStages(root, [...recentFailures, ...(open ? [...active, ...pending] : focus ? [focus] : [])].filter(isAssetRun).map(({ target }) => target))
   const failed = recentFailures.filter((run) => !isAssetRun(run) ||
     !resolvedCodexFailure(run, stages.get(assetStageKey(run.target))?.committedAt))
-  const runs = [...active, ...failed]
+  const runs = [...active, ...pending, ...failed]
   useEffect(() => {
-    if (!open) return
+    if (!open && !focus) return
     setNow(Date.now())
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
-  }, [open])
+  }, [open, focus?.runId])
   useEffect(() => {
     if (!runs.length && !actions.length) setOpen(false)
   }, [runs.length, actions.length])
-  const activity = !active.length && localWork ? localWork : queue ? queueText(queue.running.length, queue.waiting.length) : ''
+  const activity = pending.length ? waitWords.pending(pending.length)
+    : focus ? waitText(focus, now, stages.get(assetStageKey(focus.target))?.label ?? '')
+    : !active.length && localWork ? localWork : queue ? queueText(queue.running.length, queue.waiting.length) : ''
   const needsAction = actions.length + failed.length
   const actionText = needsAction ? `조치 ${needsAction}개` : ''
-  const text = needsAction && !active.length && !localWork ? actionText : [activity, actionText].filter(Boolean).join(' · ')
+  const text = needsAction && !pending.length && !active.length && !localWork ? actionText : [activity, actionText].filter(Boolean).join(' · ')
   if (!nav || (!runs.length && !actions.length)) return <span className="top-runs">{text}</span>
   return (
     <span className="top-runs" ref={menu}>
-      <button type="button" className="btn btn-sm" aria-expanded={open} onClick={() => setOpen(!open)}>{text} {open ? '▴' : '▾'}</button>
+      <button type="button" className={pending.length ? 'btn btn-sm run-pending' : 'btn btn-sm'} aria-expanded={open} onClick={() => setOpen(!open)}>{text} {open ? '▴' : '▾'}</button>
       {open ? (
         <ul className="runs-menu" aria-label="도는 실행">
           {runs.map((run) => {
             const asset = isAssetRun(run) ? run.target : null
-            const here = !!asset && nav.current?.assetId === asset.assetId && nav.current.stageId === asset.stageId
-            const status = run.state === 'failed' ? runEndWords('failed', run) : run.state === 'queued' ? '기다리는 중'
+            const here = run.state !== 'done' && !!asset && nav.current?.assetId === asset.assetId && nav.current.stageId === asset.stageId
+            const status = run.state === 'done' ? RUN_END_WORDS.waiting : run.state === 'failed' ? runEndWords('failed', run) : run.state === 'queued' ? '기다리는 중'
               : `${reconnectingWords(run) ?? '실행 중'} · ${elapsedText(run.startedAt, now)}`
             const go = (): void => {
               setOpen(false)
               if (isBodySketchTarget(run.target)) nav.openSketch(run.target.bodySketch.sketchId)
-              else if (isAssetRun(run)) nav.open(run)
+              else if (isAssetRun(run)) nav.open(runDestination(run))
             }
             return (
               <li key={run.runId}>

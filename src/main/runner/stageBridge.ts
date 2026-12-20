@@ -80,6 +80,7 @@ export interface StageBridge<P extends PreparedRun = PreparedRun, S extends Scri
     prompt: string; write?: boolean; imagesOnly?: boolean; textOnly?: boolean; images?: string[]; command?: string[]; repeatOnce?: boolean; reviewGroups?: { prompt: string; images: string[] }[]; withMcp?: boolean
     /** A drawing run: how many PNGs it leaves as `out/candidate-1.png` … (an agy run's pictures are copied there). */
     draws?: number
+    generationLimit?: number
   } | null>
   completeStageCli?(prepared: P, runDir: string, message: string | null, guard: () => void, first?: string | null, runId?: string, note?: (text: string) => void,
     /** The run's stop and a progress line, for work done after the CLI answered (W99 k4: the shared pixel step). */

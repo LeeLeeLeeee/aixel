@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { CharacterTasksView } from '../../src/shared/characterTasks'
 import type { PickInfo } from '../../src/shared/motions'
-import type { RunView } from '../../src/shared/runs'
+import { runNeedsLogin, type RunView } from '../../src/shared/runs'
 import { touchStageId } from '../../src/renderer/editor/StagePanels'
 import { DRAWN_FIT_STOP } from '../../src/shared/motions'
-import { directionsToDraw, liveStop, motionRunEnd, pressEnd, pressResult, runEndWhy } from '../../src/renderer/workspace/assets/motionRunEnd'
+import { directionsToDraw, liveStop, motionRunEnd, pressEnd, pressResult, pressRun, pressStopStage, runEndWhy, stillAtMotionStart } from '../../src/renderer/workspace/assets/motionRunEnd'
 import { RUN_END_WORDS } from '../../src/renderer/workspace/runEndWords'
 
 type Job = PickInfo['jobs'][number]
@@ -31,6 +31,44 @@ function job(patch: Partial<Job> = {}): Job {
 }
 
 describe('W89 a1 · 캐릭터 작업 화면의 실행 끝 상태', () => {
+  it('새 동작 화면은 고른 이름과 방향의 실행만 보여 주고, 이어 만들기는 중단된 실행을 찾는다', () => {
+    const active = job({ running: true })
+    const running = run('live', west, { state: 'running', decision: null })
+    const failed = run('login', east, { state: 'failed', decision: null, failure: { reason: 'not logged in', detail: null } })
+    const runs = [running, run('later', east), failed]
+    expect(pressRun(active, '걷기', 'w', runs)).toBeUndefined()
+    expect(pressRun(active, active.name, 'e', runs)).toBeUndefined()
+    expect(pressRun(active, active.name, 'w', runs)).toBe(running)
+    const stopped = job({ stop: { stageId: east, text: '로그인 실패', at: 'now', runId: failed.runId } })
+    expect(pressRun(stopped, stopped.name, 'e', runs)).toBe(failed)
+    expect(runNeedsLogin(pressRun(stopped, stopped.name, 'e', runs))).toBe(true)
+    expect(pressRun(stopped, stopped.name, null, runs)).toBeUndefined()
+  })
+
+  it('keeps the motion the person opened while the start request was delayed', () => {
+    const newMotion = { kind: 'new', name: '쓰러짐' }
+    expect(stillAtMotionStart(newMotion, newMotion, null, null)).toBe(true)
+    const otherMotion = { kind: 'motion', name: '걷기', stageId: west }
+    expect(stillAtMotionStart(newMotion, otherMotion, null, null)).toBe(false)
+    expect(stillAtMotionStart(newMotion, newMotion, null, 'e')).toBe(false)
+  })
+
+  it('selects the later failed direction after the base direction has finished', () => {
+    const failed = run('login', east, { state: 'failed', failure: { reason: 'not logged in', detail: null } })
+    const runs = [failed, run('built', base, { decision: 'accepted' })]
+    const stopped = job({ stop: { stageId: east, text: '실패', at: 'now', runId: failed.runId } })
+    const direction = pressStopStage(stopped, runs)
+    expect(direction).toEqual({ dir: 'e', stageId: east })
+    expect(runNeedsLogin(pressRun(stopped, stopped.name, direction?.dir ?? null, runs))).toBe(true)
+  })
+
+  it('ignores past authentication failures and generation counts for a stop before the run starts', () => {
+    const prior = run('old', east, { state: 'failed', failure: { reason: 'not logged in', detail: null } })
+    prior.progress.generation = { count: 2, limit: 1 }
+    const stopped = job({ stop: { stageId: east, text: '계획 검사', at: 'now' } })
+    expect(pressRun(stopped, stopped.name, 'e', [prior])).toBeUndefined()
+  })
+
   it('1 · 멈춘 만들기의 결과는 그 만들기가 멈춘 실행으로만 찾고, 상태는 그 결과를 따른다', () => {
     const stopped = job({ stop: { stageId: east, text: `오른쪽 · 컷 그리기 멈춤: ${DRAWN_FIT_STOP}`, at: 'now', runId: 'r-east' } })
     const runs = [run('r-east', east), run('r-west', west, { baseHash: 'h2' }), run('r-base', base, { decision: 'accepted' })]

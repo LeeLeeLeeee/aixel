@@ -537,7 +537,7 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
         await cuts.nth(2).click()
         const runOptions = page.getByRole('dialog', { name: 'AI에게 다시 요청' })
         const editorScope = runOptions.getByRole('combobox', { name: '범위' })
-        await button('AI에게 다시 요청').click()
+        await button('다시 요청 · AI').click()
         await expect(editorScope.locator('option:checked')).toHaveText('현재 컷 3')
         await capture('04-current-cut-toolbar')
         await editorScope.selectOption('all')
@@ -559,7 +559,7 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
         const edited = (await store.readDraft()).document
         const editedPixels = await pixelsOf(asset, edited, selected)
         await page.getByRole('checkbox', { name: '컷 3 고르기', exact: true }).check()
-        await button('AI에게 다시 요청').click()
+        await button('다시 요청 · AI').click()
         await expect(editorScope.locator('option:checked')).toHaveText('고른 컷 3')
         await page.keyboard.press('Escape')
         await (await edit('고른 컷만 다시 요청')).click()
@@ -569,7 +569,7 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
         await overwrite.click()
         await expect(state).toContainText('고른 컷 3')
         await page.getByRole('textbox', { name: '고칠 곳과 이유' }).fill('머리 위 튀어나온 픽셀 정리')
-        await expect(next).toHaveText('다시 요청 · 1컷')
+        await expect(next).toHaveText('다시 요청 · 1컷 · AI')
         const size = page.viewportSize()!
         await page.setViewportSize({ width: 1280, height: size.height })
         await workScope.focus()

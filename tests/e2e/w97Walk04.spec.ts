@@ -212,7 +212,7 @@ test('W97 04 덩어리와 마네킹으로 몸의 초안 만들기', async () => 
         await direction.click()
         await expect(menu).toContainText('뒤집음 ·')
         await menu.getByRole('menuitemcheckbox').filter({ hasText: '옮기기 전' }).first().click()
-        await control('이 방향에 옮기기').click()
+        await control('이 방향에 옮기기 · AI').click()
         await expect.poll(async () => (await view(quarter.assetId)).directions.some((d) => d.state === 'transferred'), { timeout: 60_000 }).toBe(true)
         await tools.getByRole('button', { name: '덩어리 칠하기 · 덮어 칠함' }).click()
         const d = (await view(quarter.assetId)).directions.find((row) => row.state === 'transferred')!

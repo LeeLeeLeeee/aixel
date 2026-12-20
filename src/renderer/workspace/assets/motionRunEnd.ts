@@ -4,7 +4,30 @@ import { DIRECTIONS_STAGE, type Direction } from '../../../shared/rig'
 import type { RunView } from '../../../shared/runs'
 import type { RunEnd } from '../runEndWords'
 
+export function stillAtMotionStart<T>(origin: T, current: T, startedDir: Direction | null, currentDir: Direction | null): boolean {
+  return origin === current && startedDir === currentDir
+}
+
 type Job = PickInfo['jobs'][number]
+
+/** A press may span several directions. Only the displayed stage owns its clock, warning and login help. */
+export function pressRun(job: Job | null, name: string, dir: Direction | null, runs: readonly RunView[]): RunView | undefined {
+  if (job?.name !== name) return
+  const stageId = job.stages.find((s) => s.dir === dir)?.stageId
+  if (!stageId) return
+  const stage = runs.filter((r) => r.target.stageId === stageId)
+  const live = stage.find((r) => r.state === 'running' || r.state === 'queued')
+  if (job.running) return live
+  const stop = job.stop
+  if (stop?.stageId !== stageId || !stop.runId) return
+  return stage.find((r) => r.runId === stop.runId)
+}
+
+export function pressStopStage(job: Job | null | undefined, runs: readonly RunView[]): Job['stages'][number] | undefined {
+  if (!job) return
+  const stop = liveStop(job, runs)
+  return stop ? job.stages.find((stage) => stage.stageId === stop.stageId) : undefined
+}
 
 /** The drawing a press stopped on and left to take: its stage run is done and waits on 받기 or 버리기. */
 export interface LeftResult {

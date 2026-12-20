@@ -47,7 +47,7 @@ import { createAiDraft, openAiDraft, removeAiDraft } from '../../core/aiDraft'
 import { assertCurrentMethodRun, setMethodRun, withMethodRunLock } from '../../core/ai/methodAccess'
 import type { KeyRing } from '../../core/ai/keys'
 import { openAsset, type AssetHandle } from '../../core/asset'
-import { finishTransfer } from '../../core/stages/blocks'
+import { finishTransfer, pendingBlockRun } from '../../core/stages/blocks'
 import { launchBlockJob, finishBlockJob } from '../../core/stages/blockJob'
 import { exists, readJson, writeFileAtomic, writeJsonAtomic } from '../../core/fsx'
 import { libraryPaths, openLibrary } from '../../core/library'
@@ -174,6 +174,7 @@ interface Live<P, S> {
   saveFailed?: 'backed-up' | 'unsaved'
   onSaveFailed?: () => void
   pendingSave?: Promise<void>
+  observedGeneration?: RunView['progress']['generation']
   busy: boolean
   ended: Promise<void>
   resolveEnded: () => void
@@ -400,8 +401,16 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     if (l.ending && record !== l.ending) return Promise.resolve()
     const file = join(l.folder, 'run.json')
     // Queue writes so a progress update cannot rename over the terminal record.
-    const data = JSON.stringify(record, null, 2) + '\n'
-    const pending = (l.pendingSave ?? Promise.resolve()).catch(() => undefined).then(() => writeFileAtomic(file, data))
+    const generation = l.observedGeneration
+    const snapshot = generation ? { ...record, view: { ...record.view, progress: { ...record.view.progress, generation } } } : record
+    const data = JSON.stringify(snapshot, null, 2) + '\n'
+    const pending = (l.pendingSave ?? Promise.resolve()).catch(() => undefined).then(async () => {
+      await writeFileAtomic(file, data)
+      // Reads and unrelated progress events must only see counts already on disk.
+      if (!generation) return
+      l.record.view.progress = { ...l.record.view.progress, generation }
+      if (record !== l.record) record.view.progress = { ...record.view.progress, generation }
+    })
     l.pendingSave = pending
     return pending
   }
@@ -1285,7 +1294,9 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         void finishProcess(l, choice.tool, stageCli?.repeatOnce && first === undefined ? startProcess : undefined,
           groupReviews ? JSON.stringify(answers) : first, groupReviews?.length)
       }
-      const read = createLineReader(choice.tool)
+      const limit = stageCli?.generationLimit
+      const generations = new Set<string>()
+      const read = createLineReader(choice.tool, limit ? stageCli?.command : undefined)
       const effort = runEffort(choice)
       const what = [choice.account && `계정 ${choice.account}`, choice.model && `모델 ${choice.model}`, effort && `깊이 ${effort}`].filter(Boolean).join(' · ')
       note(l, `${RUN_TOOL_LABELS[choice.tool]}를 시작합니다.${what ? ` (${what})` : ''}`)
@@ -1297,6 +1308,15 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         if (spec.design && !output.imageModeration && events.some(({ error, end }) => error !== undefined || end?.ok === false) &&
             imageModerationBlocked(line)) output.imageModeration = line
         for (const e of events) {
+          if (limit && e.generationId && !generations.has(e.generationId)) {
+            generations.add(e.generationId)
+            l.observedGeneration = { count: generations.size, limit }
+            void save(l).then(() => {
+              if (!l.ending && !ended(l.record.view.state)) emit(l)
+            }, (error: unknown) => {
+              note(l, `그림 생성 횟수를 저장하지 못했습니다. ${errorText(error)}`)
+            })
+          }
           if (e.session) agy?.sessions.add(e.session)
           if (e.end && !output.end?.forced) {
             output.end = e.end
@@ -1434,7 +1454,10 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     if (l.ending || ended(l.record.view.state)) return
     // The running view keeps its queue slot until the terminal snapshot reaches disk.
     const endedAt = now()
-    const progress = { ...l.record.view.progress, lastLine: oneLine(line, 300), lastLineAt: endedAt }
+    const progress = {
+      ...l.record.view.progress, lastLine: oneLine(line, 300), lastLineAt: endedAt,
+      ...(l.observedGeneration && { generation: l.observedGeneration })
+    }
     const terminal: RunRecord = {
       ...l.record, view: { ...l.record.view, stopping: false, ahead: null, endedAt, progress, ...patch }
     }
@@ -1848,6 +1871,12 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     await load(root)
     const mine = libraryRuns(root)
     const byNumber = (a: Live<P, S>, b: Live<P, S>): number => b.record.view.number - a.record.view.number
+    const results = mine.map((l) => l.record.view).filter(isAssetRun)
+      .filter((run) => run.state === 'done' && run.worker.type === 'cli')
+    const blockAssets = new Map(results.filter((r) => r.task.kind === 'blocks' && !r.task.transfer)
+      .map(({ target }) => [target.assetId, target]))
+    // An asset may have been removed or its candidate may be unreadable. Keep the other results available.
+    const candidates = new Set(await Promise.all([...blockAssets.values()].map((target) => pendingBlockRun(target).catch(() => null))))
     return {
       limit: limits.cli + limits.app,
       running: mine.filter((l) => l.record.view.state === 'running').map((l) => l.record.view),
@@ -1855,6 +1884,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         .filter((l) => l.record.view.state === 'queued')
         .sort(startOrder)
         .map((l) => l.record.view),
+      pending: results.filter((run) => run.decision === 'waiting' || candidates.has(run.runId))
+        .sort((a, b) => b.number - a.number),
       recent: mine
         .filter((l) => ended(l.record.view.state))
         .sort(byNumber)

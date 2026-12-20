@@ -155,7 +155,7 @@ async function writeMotionReference(resourceRoot: string, folder: string, image:
 }
 
 /** The CLI request a planned run makes (the runner's `prepareStageCli` answer). */
-export interface PlannedCli { prompt: string; write?: boolean; imagesOnly?: boolean; images?: string[]; command?: string[]; draws?: number; repeatOnce?: boolean; withMcp?: boolean }
+export interface PlannedCli { prompt: string; write?: boolean; imagesOnly?: boolean; images?: string[]; command?: string[]; draws?: number; generationLimit?: number; repeatOnce?: boolean; withMcp?: boolean }
 
 export async function preparePlannedCli(prepared: PlannedPrepared, folder: string): Promise<PlannedCli> {
   const { settings } = prepared
@@ -198,6 +198,7 @@ export async function preparePlannedCli(prepared: PlannedPrepared, folder: strin
   const [guide, config] = template.split('<!-- feature-board')
   if (!config) throw new Error('동작 시트의 부분 그림판 규칙이 없습니다.')
   const rules = JSON.parse(config.split('-->')[0])
+  const { generationLimit } = readPlanRules(prepared.resourceRoot)
   const board = join(folder, 'reference-01.png')
   const rig = base.document.layers.find((layer) => layer.kind === 'rig-part')
   const parts = rig?.parts.map(({ id, anchor }) => ({ id, anchor })) ?? []
@@ -217,7 +218,7 @@ export async function preparePlannedCli(prepared: PlannedPrepared, folder: strin
   const { request } = settings
   const names = (files: string[]): string => files.map((file) => basename(file)).join(', ')
   const prompt = [
-    guide.trim(), '',
+    guide.trim().replace('{{generationLimit}}', String(generationLimit)), '',
     `확정한 기준 그림 ${base.image.width}×${base.image.height} · 부분 그림판에 특징별로 확대`,
     `등록 색 ${base.document.palette.join(', ')}`,
     run.features?.length ? `남길 특징(참고) ${JSON.stringify(run.features)}` : '',
@@ -236,12 +237,12 @@ export async function preparePlannedCli(prepared: PlannedPrepared, folder: strin
   if (tool === 'claude') {
     await writeFile(join(folder, 'generation-references.txt'), references.map((file) => basename(file)).join('\n') + '\n')
   }
-  if (tool === 'agy') return { imagesOnly: false, write: true, draws: 1, prompt: `${prompt}\n\n${agyDrawSteps(1, references)}` }
+  if (tool === 'agy') return { imagesOnly: false, write: true, generationLimit, draws: 1, prompt: `${prompt}\n\n${agyDrawSteps(1, references)}` }
   return {
-    imagesOnly: false, write: true,
+    imagesOnly: false, write: true, generationLimit,
     images: tool === 'codex' ? references : undefined,
     command: tool === 'claude' ? command : undefined,
-    prompt: tool === 'claude' ? `${prompt}\n이번 실행에서는 "${command[0]}" "${folder}" 1 명령을 한 번 실행하세요.` : `${prompt}\n내장 image_gen을 사용해 첨부 참조로 직접 그립니다.`
+    prompt: tool === 'claude' ? `${prompt}\n이번 실행에서는 "${command[0]}" "${folder}" 1 명령을 ${generationLimit}번까지 실행하세요.` : `${prompt}\n내장 image_gen을 사용해 첨부 참조로 직접 그립니다.`
   }
 }
 

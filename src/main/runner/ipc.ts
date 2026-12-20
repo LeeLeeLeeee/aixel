@@ -3,7 +3,7 @@ import { BrowserWindow, ipcMain } from 'electron'
 import { blocks } from '../../core/stages/blocks'
 import type { BlockTarget, BlockRequests } from '../../shared/blocks'
 import { openStage } from '../../core/stages'
-import { RUN_IPC, type RunAcceptRequest, type RunAcceptResult, type RunStartRequest, type RunCleanupPreviewRequest, type RunTileRepairRequest } from '../../shared/runs'
+import { RUN_IPC, type AnyRunView, type RunAcceptRequest, type RunAcceptResult, type RunStartRequest, type RunCleanupPreviewRequest, type RunTileRepairRequest } from '../../shared/runs'
 import { configureStageRuns, getStageRunOptions, notifyStageChanged } from '../stages'
 import { configureRunBridge, runService, stagesBridge } from './service'
 import { BODY_SKETCH_IPC, type BodySketchRerunRequest, type BodySketchStartRequest } from '../../shared/bodySketchRuns'
@@ -18,6 +18,11 @@ const errorText = (error: unknown): string => (error instanceof Error ? error.me
 export function registerRunIpc(): void {
   configureRunBridge(stagesBridge(getStageRunOptions, notifyStageChanged))
   const runs = runService()
+  const sendRun = (run: AnyRunView): void => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.webContents.isDestroyed()) win.webContents.send(RUN_IPC.changed, run)
+    }
+  }
   const saveFailure = '덩어리 저장 실패'
   // A rejected invoke never reached the normal { ok: false } reply handler.
   ipcMain.on('blocks:save-failed', (_event, target: BlockTarget, raw: string) => {
@@ -33,6 +38,9 @@ export function registerRunIpc(): void {
       try {
         const value = await blocks(runs, await getStageRunOptions(), target, method, req)
         if (method === 'accept' && !value.candidate) notifyStageChanged(target)
+        const resolved = (method === 'accept' || method === 'discard') && !value.candidate && req && 'runId' in req
+        const run = resolved && runs.get(req.runId)
+        if (run) sendRun(run)
         return { ok: true, value }
       } catch (error) {
         return { ok: false, error: errorText(error) }
@@ -89,9 +97,7 @@ export function registerRunIpc(): void {
   ipcMain.handle(VALUE_CANDIDATES_IPC.latest, (_e, root: string, assetId: string) => values.latest(root, assetId))
   runs.onChanged((run) => {
     if (run.state === 'failed') errorsChanged()
-    for (const win of BrowserWindow.getAllWindows()) {
-      if (!win.webContents.isDestroyed()) win.webContents.send(RUN_IPC.changed, run)
-    }
+    sendRun(run)
   })
 }
 

@@ -7,7 +7,8 @@ import { settingByKey } from '../../shared/checkSettings'
 import type { RigRunJob, RunView } from '../../shared/runs'
 import type { StageGraph, StageResult, StageTarget, StageView } from '../../shared/stages'
 import { RunLoginHelp } from '../common/RunLoginHelp'
-import { RunChoiceFields, saveTool, type useRunChoice } from '../common/RunChoice'
+import { usualTime } from '../workspace/runWaitWords'
+import { RunButton, RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { AiNote, cleanAiNote } from './AiNote'
 import { RigQualityCard } from './Cards'
 import type { useCheckSettings } from './CheckSettings'
@@ -66,19 +67,14 @@ export function useRigActions({
     ? `실행 ${reviewRun.number} 검토 실패 · ${reviewRun.failure?.reason ?? '까닭을 남기지 않았습니다.'}${reviewRun.failure?.detail ? ` · ${reviewRun.failure.detail}` : ''}`
     : null
   const pickedTool = pickedWorker.choice.tool
-  // agy does not review: with agy picked, the review goes to the model that did not draw (Codex unless Codex drew).
-  const reviewTool = pickedTool === 'agy' ? reviewer?.type === 'cli' && reviewer.choice.tool === 'codex' ? 'claude' : 'codex'
-    : reviewer?.type === 'cli' && reviewer.choice.tool === pickedTool
-    ? pickedTool === 'claude' ? 'codex' : 'claude'
-    : pickedTool
-  // The account and model picked here belong to the picked tool; the other model reviews with its own CLI defaults.
-  const reviewChoice = reviewTool === pickedTool ? pickedWorker.choice : { tool: reviewTool, account: null, model: null, effort: null }
+  const review = useRunChoice('none', null, { ...target, exclude: reviewer?.type === 'cli' ? reviewer.choice.tool : null })
+  const reviewTime = usualTime(runs, 'check', stage.def.id)
   const pickedLook = checks.chosen?.check.id.startsWith('look-') && checks.chosen.check.amount !== '지난 결과' ? checks.chosen.check : null
   const partsToDraw = hiddenParts.filter((id) => stage.partIds?.includes(id))
   // Keep the status slot beside each action.
   const rigBusyWhy = runLockWhy(going, waiting, '단계') ?? (busy ? '처리 중' : null)
   const poseFinish = stage.kindPanel?.finish?.kind === 'poses' ? stage.kindPanel.finish : null
-  const poseLookWhy = rigBusyWhy ?? (!poseFinish || WEAPON_POSES.some((pose) => !poseFinish.poses[pose].grip || !poseFinish.poses[pose].tip)
+  const poseLookWhy = rigBusyWhy ?? review.why ?? (!poseFinish || WEAPON_POSES.some((pose) => !poseFinish.poses[pose].grip || !poseFinish.poses[pose].tip)
     ? '네 자세의 잡는 점·끝점 필요' : null)
   const drawWhy = rigBusyWhy ?? (!partsToDraw.length ? '부위 선택 필요' : partsToDraw.length > 9 ? '한 번에 부위 9개까지' : null)
   const lookPart = pickedLook?.text.split(' · ')[0] ?? ''
@@ -90,7 +86,7 @@ export function useRigActions({
   // Until the setting is read the review may be off: hold the button (M19b review 1).
   const reviewReadWhy = reviewKey && !checkSettings.view
     ? checkSettings.error ? `검사 설정 읽기 실패 · ${checkSettings.error}` : '검사 설정 읽는 중' : null
-  const reviewWhy = rigBusyWhy ?? reviewOffWhy ?? reviewReadWhy
+  const reviewWhy = rigBusyWhy ?? review.why ?? reviewOffWhy ?? reviewReadWhy
   const fixWhy = rigBusyWhy ?? reviewOffWhy ?? reviewReadWhy
   const currentRequest = request && request.hash === stage.draft?.documentHash
     && (request.job === 'draw-hidden' || pickedLook?.id === request.checkId && !reviewOffWhy) ? request : null
@@ -184,9 +180,8 @@ export function useRigActions({
     <>
       {posesStage && stage.draft ? (
         <div className="rig-actions">
-          <button type="button" className="btn btn-sm" disabled={poseLookWhy !== null} onClick={() => void checks.runCheck(reviewChoice)}>
-            자세 검토 요청 · {workerLabel({ type: 'cli', choice: { tool: reviewTool, account: null, model: null, effort: null } })}
-          </button>
+          <RunButton pick={review} label="자세 검토 요청" usual={reviewTime} generations={0}
+            disabled={!!poseLookWhy} onClick={() => void checks.runCheck(review.choice)} />
           <p tabIndex={reviewFailed ? 0 : undefined} className={!poseLookWhy && reviewFailed ? 'hint hint-warn stage-review-status' : 'hint stage-review-status'}>{poseLookWhy ?? reviewFailed}</p>
           <div className="stage-review-login">{reviewRun && <RunLoginHelp key={reviewRun.runId} run={reviewRun} />}</div>
           {reviewRun?.state === 'done' && reviewRun.message ? (
@@ -207,9 +202,8 @@ export function useRigActions({
         </div>
       ) : (traits.parts || traits.directions) && stage.draft ? (
         <div className="rig-actions">
-          <button type="button" className="btn btn-sm" disabled={reviewWhy !== null} onClick={() => void checks.runCheck(reviewChoice)}>
-            {traits.parts ? '부위 검토 요청' : '방향 검토 요청'} · {workerLabel({ type: 'cli', choice: { tool: reviewTool, account: null, model: null, effort: null } })}
-          </button>
+          <RunButton pick={review} label={traits.parts ? '부위 검토 요청' : '방향 검토 요청'} usual={reviewTime} generations={0}
+            disabled={!!reviewWhy} onClick={() => void checks.runCheck(review.choice)} />
           <p tabIndex={reviewFailed ? 0 : undefined} className={!reviewWhy && reviewFailed ? 'hint hint-warn stage-review-status' : 'hint stage-review-status'}>{reviewWhy ?? reviewFailed}</p>
           <div className="stage-review-login">{reviewRun && <RunLoginHelp key={reviewRun.runId} run={reviewRun} />}</div>
         </div>

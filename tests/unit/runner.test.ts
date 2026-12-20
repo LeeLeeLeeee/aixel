@@ -8,6 +8,7 @@ import { KeyRing } from '../../src/core/ai/keys'
 import { startAiHttpServer, type AiHttpServer } from '../../src/core/ai/mcp'
 import { callTool, toolsFor } from '../../src/core/ai/tools'
 import { openAsset } from '../../src/core/asset'
+import * as fsx from '../../src/core/fsx'
 import { importPicture } from '../../src/core/importPicture'
 import { libraryPaths, type Library } from '../../src/core/library'
 import type { CellsChange } from '../../src/core/methods/pixel/cells'
@@ -169,6 +170,56 @@ function request(s: Setup, tool: 'claude' | 'codex', seen: string | null, task: 
 }
 
 describe('runner: one run, one AI draft', () => {
+  it('logs a failed count save and publishes the new count only after a write succeeds', async () => {
+    const s = await setup()
+    const { runner, changes } = await makeRunner({
+      bridge: { ...defaultBridge, prepareStageCli: async () => ({ prompt: '시험', generationLimit: 1 }) }
+    })
+    const gate = join(await tempDir(), 'continue')
+    const image = (id: string) => ({ type: 'item.completed', item: { type: 'tool_call', tool: 'image_generation', id, status: 'completed' } })
+    process.env.FAKE_PLAN = JSON.stringify({
+      codexEvents: [{ event: image('first') }, { waitForFile: gate, event: image('second') }],
+      holdMs: 20_000
+    })
+    const write = fsx.writeFileAtomic
+    let releaseSave: () => void = () => undefined
+    const saveGate = new Promise<void>((resolve) => { releaseSave = resolve })
+    let savingSecond = false
+    const spy = vi.spyOn(fsx, 'writeFileAtomic').mockImplementation(async (file, data) => {
+      if (file.endsWith('/run.json')) {
+        const count = JSON.parse(String(data)).view?.progress?.generation?.count
+        if (count === 1) throw new Error('시험용 저장 오류')
+        if (count === 2) {
+          savingSecond = true
+          await saveGate
+        }
+      }
+      return write(file, data)
+    })
+    try {
+      const reply = await runner.start(request(s, 'codex', await hashOf(s.stage)))
+      if (!reply.ok) throw new Error(reply.error)
+      const { runId } = reply.run
+      const folder = join(s.stage.asset.dir, 'runs', runId)
+      await vi.waitFor(async () => {
+        expect(await readFile(join(folder, 'activity.log'), 'utf8'))
+          .toContain('그림 생성 횟수를 저장하지 못했습니다. 시험용 저장 오류')
+      }, { timeout: 5000 })
+      await writeFile(gate, '')
+      await vi.waitFor(() => expect(savingSecond).toBe(true))
+      expect(changes.every((run) => run.progress.generation === undefined)).toBe(true)
+      expect(runner.get(runId)?.progress.generation).toBeUndefined()
+      expect(JSON.parse(await readFile(join(folder, 'run.json'), 'utf8')).view.progress.generation).toBeUndefined()
+      releaseSave()
+      await vi.waitFor(() => expect(changes.at(-1)?.progress.generation).toEqual({ count: 2, limit: 1 }))
+      expect(JSON.parse(await readFile(join(folder, 'run.json'), 'utf8')).view.progress.generation).toEqual({ count: 2, limit: 1 })
+    } finally {
+      releaseSave()
+      await runner.stopAll('시험 끝')
+      spy.mockRestore()
+    }
+  })
+
   it.each([
     [{ type: 'error', message: 'Selected model is at capacity. Please try a different model.' }, 'modelCapacity'],
     [{ type: 'turn.failed', error: { message: 'Rate limit exceeded' } }, 'rateLimited'],
@@ -985,6 +1036,7 @@ describe('runner: owners, overlapping starts, decisions cut short (review)', () 
     const spawnedAt = Date.now()
     await rewrite(s, started.run.runId, (record) => {
       record.view.state = 'running'
+      record.view.progress.generation = { count: 2, limit: 1 }
       record.owner = { pid: child.pid, processStartedAt: spawnedAt, runner: 'elsewhere' }
     })
     const ai = openAiDraft(s.stage.asset, '04-touch', started.run.runId)
@@ -994,7 +1046,10 @@ describe('runner: owners, overlapping starts, decisions cut short (review)', () 
     const exited = new Promise((r) => child.once('exit', r))
     child.kill('SIGKILL')
     await exited
-    expect((await later.assetRuns(s.lib.root, s.assetId))[0]).toMatchObject({ state: 'failed', failure: { reason: '앱이 꺼져 실행이 끝난 것을 확인하지 못했습니다.' } })
+    expect((await later.assetRuns(s.lib.root, s.assetId))[0]).toMatchObject({
+      state: 'failed', failure: { reason: '앱이 꺼져 실행이 끝난 것을 확인하지 못했습니다.' },
+      progress: { generation: { count: 2, limit: 1 } }
+    })
     expect(await ai.hasDraft()).toBe(false)
   })
 

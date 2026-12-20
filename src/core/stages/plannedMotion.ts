@@ -42,13 +42,14 @@ type AssetTarget = Omit<StageTarget, 'stageId'>
 export type { PlanCheck }
 
 export interface PlanRules extends AiPlanLimits {
+  generationLimit: number
   /** How far (cells) a cut's height may differ from the 기준 그림's before it is noted. */
   heightTolerance: number
   /** How far (cells) a grounded cut's lowest painted row may be from the 기준's floor row before it is noted. */
   footTolerance: number
 }
 
-const RULE_KEYS = ['maxCuts', 'minMs', 'maxMs', 'maxPoseText', 'heightTolerance', 'footTolerance'] as const
+const RULE_KEYS = ['generationLimit', 'maxCuts', 'minMs', 'maxMs', 'maxPoseText', 'heightTolerance', 'footTolerance'] as const
 
 export function readPlanRules(resourceRoot: string): PlanRules {
   const file = readRuleFile(resourceRoot, 'motionPlan.json', '동작 계획 규칙')
@@ -56,7 +57,7 @@ export function readPlanRules(resourceRoot: string): PlanRules {
   let raw: unknown
   try { raw = JSON.parse(file.text) } catch { raw = null }
   const record = raw && typeof raw === 'object' ? raw as Record<string, unknown> : null
-  if (!record || RULE_KEYS.some((key) => typeof record[key] !== 'number' || !Number.isInteger(record[key]) || (record[key] as number) < 0) ||
+  if (!record || record.generationLimit === 0 || RULE_KEYS.some((key) => typeof record[key] !== 'number' || !Number.isInteger(record[key]) || (record[key] as number) < 0) ||
       (record.maxCuts as number) < 1 || (record.minMs as number) > (record.maxMs as number)) {
     throw new Error('동작 계획 규칙 파일의 형식이 올바르지 않습니다.')
   }

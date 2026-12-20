@@ -56,7 +56,7 @@
   text-overflow: ellipsis;
 }
 .ws-next, .ws-next-space { flex: none; width: 150px; height: 36px; }
-.ws-next {
+.ws-next, .run-primary {
   border: 0;
   border-radius: 8px;
   background: var(--ws-orange);
@@ -564,3 +564,5 @@
 .ws-character-tools { height: 52px; }
 .ws-character-tools .ws-bar-tools { overflow-x: auto; }
 .ws-character-picture { position: absolute; inset: 52px 0 0; }
+
+.run-primary { height: 36px; }

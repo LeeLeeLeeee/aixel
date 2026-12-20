@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { PaintRunAcceptRequest, PaintRunDetail, PaintRunResult } from '../../shared/paint'
 import type { PaintEditorTarget } from '../../shared/paintEditor'
 import type { RunView } from '../../shared/runs'
-import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
+import { RunButton, saveTool, useRunChoice } from '../common/RunChoice'
 import { StepChips } from '../common/StepChips'
 
 export function useRedrawResult(runId: string | null, hash: string | null) {
@@ -42,7 +42,7 @@ export function PaintRedraw({ target, run, hash, blocked, smaller, busy, result,
   const [open, setOpen] = useState(false)
   const [reason, setReason] = useState('')
   const [featherPx, setFeather] = useState(0)
-  const pick = useRunChoice('none', run?.worker.type === 'cli' ? run.worker.choice : null)
+  const pick = useRunChoice('none', run?.worker.type === 'cli' ? run.worker.choice : null, target)
   const going = run?.state === 'queued' || run?.state === 'running'
   const waiting = run?.state === 'done' && run.decision === 'waiting'
   const why = busy ? '작업본 저장 중' : blocked ?? pick.why ??
@@ -69,14 +69,13 @@ export function PaintRedraw({ target, run, hash, blocked, smaller, busy, result,
         })} /> : <p className="hint">{resultError ?? '다시 그린 그림 읽는 중'}</p>}
       </>}
     </> : <>
-      <button className="btn" type="button" aria-expanded={open} disabled={busy || !!blocked} onClick={() => setOpen(!open)}>AI에게 다시 요청</button>
+      <RunButton pick={pick} className="btn" expanded={open} disabled={busy || !!blocked} onClick={() => setOpen(!open)} label="다시 요청" />
       <p className="hint pe-reason">{busy ? '작업본 저장 중' : blocked ?? run?.failure?.reason ?? ''}</p>
       {open && <div className="pe-fields">
         <label>수정 이유 <textarea rows={2} value={reason} onChange={(e) => setReason(e.currentTarget.value)} /></label>
         <StepChips stacked label="가장자리 섞기" value={featherPx} onPick={setFeather}
           steps={[{ value: 0, text: '섞지 않기' }, { value: 4, text: '좁게' }, { value: 12, text: '보통' }, { value: 32, text: '넓게' }]} />
-        <RunChoiceFields pick={pick} />
-        <button className="btn-primary" type="button" disabled={!!why} onClick={() => void perform(async () => {
+        <RunButton pick={pick} label="다시 그리기" className="btn-primary" disabled={!!why} onClick={() => void perform(async () => {
           if (why || !hash) return
           const answer = await window.aixelRuns.startRun({
             target, seenDraftHash: hash, worker: { type: 'cli', choice: pick.choice },
@@ -85,7 +84,7 @@ export function PaintRedraw({ target, run, hash, blocked, smaller, busy, result,
           if (!answer.ok) throw new Error(answer.error)
           saveTool(pick.choice.tool)
           setOpen(false)
-        })}>다시 그리기</button>
+        })} />
         <p className="hint pe-reason">{why ?? (smaller ? '줄여 그린 뒤 키움' : '마스크 안만 다시 그림')}</p>
       </div>}
     </>}

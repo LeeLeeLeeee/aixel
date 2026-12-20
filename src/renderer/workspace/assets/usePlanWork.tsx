@@ -18,14 +18,14 @@ const messageOf = (error: unknown): string =>
   (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '')
 
 /** The plan's limits from `resources/rules/motionPlan.json` (via preload); null with why when the file cannot be read. */
-export function planLimits(): { limits: AiPlanLimits } | { error: string } {
+export function planLimits(): { limits: AiPlanLimits; generationLimit: number } | { error: string } {
   const file = window.aixelMotions.planRules
   if ('error' in file) return file
   try {
     const raw = JSON.parse(file.text) as Record<string, unknown>
     const keys = ['maxCuts', 'minMs', 'maxMs', 'maxPoseText'] as const
-    if (keys.some((key) => typeof raw[key] !== 'number')) throw new Error()
-    return { limits: Object.fromEntries(keys.map((key) => [key, raw[key]])) as unknown as AiPlanLimits }
+    if (typeof raw.generationLimit !== 'number' || !Number.isInteger(raw.generationLimit) || raw.generationLimit < 1 || keys.some((key) => typeof raw[key] !== 'number')) throw new Error()
+    return { generationLimit: raw.generationLimit, limits: Object.fromEntries(keys.map((key) => [key, raw[key]])) as unknown as AiPlanLimits }
   } catch {
     return { error: '동작 계획 규칙 파일의 형식이 올바르지 않습니다.' }
   }
@@ -55,6 +55,7 @@ export interface PlanWorkArgs {
 
 export interface PlanWork {
   planned: boolean
+  generationLimit?: number
   /** Planned and not drawn yet (the first sheet is still to come or waiting to be taken). */
   firstDrawing: boolean
   /** Before the first drawing: the plan as the timeline, and the 기준 그림 with the selected cut's words over it. */
@@ -324,7 +325,7 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
   } else if (plan && redraw.length) {
     state = `확인 필요 · 다시 그릴 컷 ${redraw.length}`
   }
-  return { planned: true, firstDrawing: !drawn, timeline, overlay, rows: drawn ? rows : [], bar, next, state, checks, redraw, saves, order, saveError: queue.error }
+  return { planned: true, generationLimit: 'limits' in rules ? rules.generationLimit : undefined, firstDrawing: !drawn, timeline, overlay, rows: drawn ? rows : [], bar, next, state, checks, redraw, saves, order, saveError: queue.error }
 }
 
 /** A cut's 자세 글: typed freely, saved when it is left (Enter leaves it). */

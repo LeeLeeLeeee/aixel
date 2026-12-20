@@ -81,7 +81,7 @@ test('걷기 검사에서 접점 알림을 대체하고 해당 컷만 다시 요
       await expect(cut.filter({ hasText: '발 접점' })).toHaveCount(0)
       await swaps.filter({ hasText: `컷 ${n}` }).click()
       await expect(dialog).toBeHidden()
-      await expect(page.locator('.ws-next')).toHaveText('다시 요청 · 1컷')
+      await expect(page.locator('.ws-next')).toHaveText('다시 요청 · 1컷 · AI')
       await expect(page.locator('.ws-next')).toBeEnabled()
       await expect(page.locator('select[aria-label="범위"] option:checked')).toHaveText(`고른 컷 ${n}`)
       await expect(reason).toHaveValue(n === 4 ? /왼발/ : /오른발/)

@@ -481,7 +481,7 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
     items, heldItems, values: valuesBar, timeline, overlay, checks, state: shortState, stateDetail: state, name, trying: !!tryRun,
     words: card ? ` · ${count}컷${card.doc.loop === false ? '' : ' · 반복'}` : '',
     next: openDraft ? { id: 'open-draft', label: `「${openDraft.name}」 초안 열기`, run: () => a.onOpenDraft(openDraft.stageId), disabledWhy: a.busy }
-      : { id: 'make', label: plans ? '계획 요청' : `${name || '동작'} 만들기`, run: () => void build(), disabledWhy: plans ? planWhyNow : buildWhy },
+      : { id: 'make', aiTask: plans ? 'motionPlan' : 'stage', label: plans ? '계획 요청' : `${name || '동작'} 만들기`, run: () => void build(), disabledWhy: plans ? planWhyNow : buildWhy },
     openEditor,
     buildModel: plans ? { id: 'build-model', label: '모형 자세 그대로 만들기(예전 방식)', run: () => void build(true), disabledWhy: openDraft ? '이미 있는 이름' : buildWhy } : null
   }
@@ -534,7 +534,7 @@ function planOnlySource(a: MotionSourceArgs, plan: NonNullable<PickInfo['planOnl
       <input className="ws-input ms-name" aria-label="만들 동작 이름" title="만들 동작 이름" maxLength={80} value={name} readOnly={!!a.buildingName} onChange={(e) => setNameOverride(e.target.value)} />
     </div>,
     timeline: null, overlay: undefined, checks: [], state, name, trying: false, words: entry.loop ? ' · 반복' : '',
-    next: { id: 'make', label: '계획 요청', run: () => void request(), disabledWhy: why },
+    next: { id: 'make', aiTask: 'motionPlan', label: '계획 요청', run: () => void request(), disabledWhy: why },
     openEditor: modelFirst('open-editor', '동작 편집기에서 열기'),
     buildModel: modelFirst('build-model', '모형 자세 그대로 만들기(예전 방식)')
   }

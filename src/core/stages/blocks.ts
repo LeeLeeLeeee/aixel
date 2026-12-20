@@ -305,6 +305,23 @@ export async function finishTransfer(asset: AssetHandle, job: string, runId: str
   })
 }
 
+// A completed block run already saved its answer. The book records whether the person still has to take it.
+export async function pendingBlockRun(target: BlockTarget): Promise<string | null> {
+  const asset = await stageAsset(target)
+  // Avoid rendering all directions for assets with no outstanding candidate.
+  const dir = blocksDir(asset)
+  for (const name of await readdir(dir)) {
+    const file = join(dir, name, 'book.json')
+    if (!await exists(file) || !(await readJson(file) as Book).pending) continue
+    const { book, view } = await load(asset)
+    if (book.pending?.hash !== view.hash) return null
+    const { runId } = book.pending
+    const { candidate } = await readJson(jobFile(asset, runId)) as BlockResult
+    return candidate ? runId : null
+  }
+  return null
+}
+
 export async function blocks(runs: Runs, options: Partial<RigCalculationOptions>, target: BlockTarget,
   method: keyof BlockRequests, req?: BlockRequests[keyof BlockRequests]): Promise<BlockView> {
   const initial = await stageAsset(target)

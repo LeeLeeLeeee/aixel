@@ -29,12 +29,11 @@ test('W99 k4: 모형이 없는 캐릭터도 계획을 받아 그림까지 만든
 
     await page.getByRole('textbox', { name: '이름으로 찾기' }).fill('톨')
     await page.getByRole('row').filter({ has: button('톨') }).getByRole('button', { name: '톨', exact: true }).click()
-    // 모형이 없으면 캐릭터는 자세 자리에서 열리고, 동작은 단계 메뉴의 「첫 동작 만들기」로 간다.
-    await expect(currentStage(page)).toHaveText('자세', { timeout: 15_000 })
-    await openStage(page, '첫 동작 만들기')
+    await expect(currentStage(page)).toHaveText('부위', { timeout: 15_000 })
+    await page.getByRole('button', { name: '＋ 동작', exact: true }).click()
     await expectNewMotion(page, 15_000)
     await expect(state).toContainText('모형 없이 AI 계획으로 · 걷기')
-    await expect(next).toHaveText('계획 요청')
+    await expect(next).toHaveText('계획 요청 · AI')
     await expect(next).toBeEnabled()
 
     // The 모형 ways are there but say why when picked: 예전 방식, 방향별, 잡는 팔.
@@ -96,16 +95,16 @@ for (const model of [false, true]) test(`W99 k4: ${model ? '모형' : '기준 �
   await open(async (page) => {
     await page.getByRole('textbox', { name: '이름으로 찾기' }).fill('톨')
     await page.getByRole('button', { name: '톨', exact: true }).click()
-    await expect(page.locator('.ws-task')).toBeVisible()
-    await openStage(page, model ? '첫 동작 만들기' : /^동작$/)
+    if (model) await page.getByRole('button', { name: '＋ 동작', exact: true }).click()
+    else await openStage(page, /^동작$/)
     if (!model) {
       // The mock checks the actual CLI attachments before returning a sheet.
       await planAndDraw(page, '걷기')
       await expect(page.locator('.wt-cut')).toHaveCount(8)
       return
     }
-    await expect(page.locator('.ws-next')).toHaveText('계획 요청')
+    await expect(page.locator('.ws-next')).toHaveText('계획 요청 · AI')
     await page.locator('.ws-next').click()
-    await expect(page.locator('.ws-next')).toHaveText('그림 만들기', { timeout: 60_000 })
+    await expect(page.locator('.ws-next')).toHaveText('그림 만들기 · AI', { timeout: 60_000 })
   })
 })

@@ -7,7 +7,7 @@ import { DIRECTIONS_STAGE } from '../../shared/rig'
 import type { RunTask, RunView, RunWorker } from '../../shared/runs'
 import type { CellPoint, RedoRequest, StageView } from '../../shared/stages'
 import { RegionReferenceToggle } from '../common/RegionReferenceToggle'
-import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
+import { RunButton, RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { useAssetRuns } from '../common/TopBar'
 import { clearMotionRedoDraft, getMotionRedoRules, motionRedoDraftKey, motionRedoReason, readMotionRedoDraft, saveMotionRedoDraft } from '../stage/motionRedoReason'
 import { usePopClose } from '../stage/usePopClose'
@@ -40,7 +40,7 @@ export function EditorRun({ character, target, stage, run, docHash, canvas, laye
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const sending = useRef(false)
-  const pick = useRunChoice()
+  const pick = useRunChoice('none', null, character ? target : undefined)
   const worker: RunWorker = { type: 'cli', choice: pick.choice }
   const { width, height, frameId } = canvas
   const canPick = stage && !stage.def.candidates && stage.kindPanel?.firstCut !== frameId &&
@@ -86,7 +86,7 @@ export function EditorRun({ character, target, stage, run, docHash, canvas, laye
   }
 
   return (
-    <RunForm open={open} setOpen={setOpen} onOpen={() => { setPickedOnly(true); setOmitReference(false) }}>
+    <RunForm pick={character ? pick : undefined} open={open} setOpen={setOpen} onOpen={() => { setPickedOnly(true); setOmitReference(false) }}>
       <label className="field-label" htmlFor="ed-run-reason">고칠 이유</label>
       <textarea id="ed-run-reason" className="input textarea" value={reason} onChange={(e) => setReason(e.target.value)} />
       {cells.length ? (
@@ -101,10 +101,11 @@ export function EditorRun({ character, target, stage, run, docHash, canvas, laye
       {stage ? <p className="strong scope-line">
         {selectedLayer ? `고른 곳 ${cells.length}픽셀 · 지금 컷 · ${selectedLayer.name} 레이어 · ${tool}` : `범위: ${scopeText(stage, task, null, tool)}`}
       </p> : null}
-      <RunChoiceFields pick={pick} />
+      {!character && <RunChoiceFields pick={pick} />}
       {reference ? <RegionReferenceToggle character={character} kind={reference} omitted={omitReference} setOmitted={setOmitReference} /> : null}
       <div className="run-actions">
-        <button type="button" className="btn btn-sm" disabled={!!why || busy} onClick={() => void send()}>다시 요청</button>
+        {character ? <RunButton pick={pick} disabled={!!why || busy} onClick={() => void send()} label="다시 요청" /> :
+          <button type="button" className="btn btn-sm" disabled={!!why || busy} onClick={() => void send()}>다시 요청</button>}
       </div>
       <p className={error || why ? 'hint hint-warn why-slot' : 'hint why-slot'} role="status">{error ?? why ?? (busy ? '보내는 중…' : '')}</p>
     </RunForm>
@@ -138,7 +139,7 @@ export function MotionEditorRun({ target, docHash, canvas, layer, selection, che
   /** W71 4-4 3: 「손질한 컷도 다시 그리기」, off each time the box opens. */
   const [overwrite, setOverwrite] = useState(false)
   const sending = useRef(false)
-  const pick = useRunChoice()
+  const pick = useRunChoice('none', null, target)
   const run = useAssetRuns(root, assetId).find((item) => item.target.stageId === stageId)
   const askSeq = ask?.seq
   useEffect(() => {
@@ -228,7 +229,7 @@ export function MotionEditorRun({ target, docHash, canvas, layer, selection, che
   }
 
   return (
-    <RunForm open={open} setOpen={setOpen} onOpen={() => { setScope('cuts'); setAsked(null); setOverwrite(false) }}>
+    <RunForm pick={pick} open={open} setOpen={setOpen} onOpen={() => { setScope('cuts'); setAsked(null); setOverwrite(false) }}>
       {drawn && !selectedLayer ? (
         <>
           <p className="hint">{asked ? DRAWN_CUTS_TEXT : 'AI가 자세 그림을 보고 컷을 다시 그립니다. 결과는 동작 화면에서 지금 그림과 견줘 보고 받습니다.'}</p>
@@ -263,20 +264,20 @@ export function MotionEditorRun({ target, docHash, canvas, layer, selection, che
           {cells.length ? <option value="painted">고른 곳만</option> : null}
         </select>
       </label>
-      <RunChoiceFields pick={pick} />
       {motion ? <p className="strong">범위: {selectedLayer
         ? `고른 곳 ${cells.length}픽셀 · 컷 ${cut} · ${selectedLayer.name} 레이어`
         : `${scope === 'all' ? '모든 컷' : cutsLabel} ${numbers.length ? numbers.join(', ') : '없음'}`}</p> : null}
       <div className="settings-foot">
         <span className="hint" role="status">{(motion ? error : null) ?? redoProblem ?? why ?? (busy ? '보내는 중…' : '')}</span>
         {back && (waiting || noCuts) ? <button type="button" className="btn btn-sm" onClick={back.go}>{back.label}</button> : null}
-        <button type="button" className="btn btn-sm" disabled={!!why || busy} onClick={() => void send()}>다시 요청</button>
+        <RunButton pick={pick} disabled={!!why || busy} onClick={() => void send()} label="다시 요청" />
       </div>
     </RunForm>
   )
 }
 
-function RunForm({ open, setOpen, onOpen, children }: {
+function RunForm({ open, setOpen, onOpen, children, pick }: {
+  pick?: ReturnType<typeof useRunChoice>
   open: boolean
   setOpen: (open: boolean) => void
   onOpen: () => void
@@ -284,14 +285,14 @@ function RunForm({ open, setOpen, onOpen, children }: {
 }): React.JSX.Element {
   const box = useRef<HTMLDivElement>(null)
   usePopClose(open, box, () => setOpen(false), true)
+  const toggle = (): void => {
+    if (!open) onOpen()
+    setOpen(!open)
+  }
   return (
     <div ref={box}>
-      <button type="button" className="btn btn-sm" aria-expanded={open} onClick={() => {
-        if (!open) onOpen()
-        setOpen(!open)
-      }}>
-        AI에게 다시 요청
-      </button>
+      {pick ? <RunButton pick={pick} label="다시 요청" expanded={open} onClick={toggle} />
+        : <button type="button" className="btn btn-sm" aria-expanded={open} onClick={toggle}>AI에게 다시 요청</button>}
       {open ? <div className="settings ed-run-form" role="dialog" aria-label="AI에게 다시 요청">{children}</div> : null}
     </div>
   )

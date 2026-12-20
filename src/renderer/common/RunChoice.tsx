@@ -1,5 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { modelProblem, RUN_TOOLS, RUN_TOOL_LABELS, type RunChoice, type RunTool } from '../../shared/runs'
+import { waitWords } from '../workspace/runWaitWords'
+import './runButton.css'
 import { useStageSettings } from './StageSettings'
 
 const KEY = 'aixel.runTool'
@@ -26,19 +28,31 @@ function fromChoice(from: RunChoice | null): ChoiceOverrides {
   return from ? { [from.tool]: { account: from.account ?? '', model: from.model ?? '', effort: from.effort } } : {}
 }
 
+const preferenceEvent = 'aixel-run-choice'
+function subscribeChoice(notify: () => void): () => void {
+  window.addEventListener(preferenceEvent, notify)
+  return () => window.removeEventListener(preferenceEvent, notify)
+}
+
+type CharacterChoice = { root: string; assetId: string; exclude?: RunTool | null }
+
 /**
  * `from`: the choice of the run this one follows (다시 요청 keeps the account, model and effort picked first). It is taken when
  * it changes; picking by hand afterwards wins until the next run.
  */
-export function useRunChoice(agy: AgyOffer = 'none', from: RunChoice | null = null) {
+export function useRunChoice(agy: AgyOffer = 'none', from: RunChoice | null = null, scope?: CharacterChoice) {
+  const key = scope ? `${KEY}:${scope.root}|${scope.assetId}` : null
+  const saved = useSyncExternalStore(subscribeChoice, () => key && localStorage.getItem(key))
+  const preference: { tool: RunTool; overrides: ChoiceOverrides } | null = saved ? JSON.parse(saved) : null
   const { settings, error } = useStageSettings()
   const [toolPick, setTool] = useState<RunTool | null>(() => {
     if (from) return from.tool
+    if (scope) return null
     const last = localStorage.getItem(KEY)
     return RUN_TOOLS.find((t) => t === last) ?? null
   })
   const [bothPicked, setBoth] = useState(() => localStorage.getItem(BOTH_KEY) !== '0')
-  const [overrides, setOverrides] = useState<ChoiceOverrides>(() => fromChoice(from))
+  const [local, setOverrides] = useState<ChoiceOverrides>(() => fromChoice(from))
   const fromKey = from ? `${from.tool}/${from.account ?? ''}/${from.model ?? ''}/${from.effort ?? ''}` : ''
   useEffect(() => {
     if (!from) return
@@ -46,10 +60,12 @@ export function useRunChoice(agy: AgyOffer = 'none', from: RunChoice | null = nu
     setOverrides(fromChoice(from))
   }, [fromKey])
   const agyOn = agy !== 'none' && settings?.agyDraw === true
-  const tools: RunTool[] = agyOn ? ['codex', 'agy', 'claude'] : ['claude', 'codex']
+  const offered: RunTool[] = agyOn ? ['codex', 'agy', 'claude'] : ['claude', 'codex']
+  const tools = offered.filter((t) => t !== scope?.exclude)
+  const overrides = from || !preference ? local : preference.overrides
   const both = agyOn && agy === 'pair' && bothPicked
-  const tool = toolPick ?? settings?.defaultTool ?? 'codex'
-  const shownTool = both ? 'codex' : tools.includes(tool) ? tool : 'codex'
+  const tool = (from ? toolPick : preference?.tool ?? toolPick) ?? settings?.defaultTool ?? 'codex'
+  const shownTool = both ? 'codex' : tools.includes(tool) ? tool : tools[0]
   const defaults = shownTool === 'agy' ? null : settings?.runDefaults[shownTool]
   const accounts = shownTool === 'agy' ? [] : settings?.accounts[shownTool] ?? []
   const account = overrides[shownTool]?.account ?? defaults?.account ?? ''
@@ -58,11 +74,21 @@ export function useRunChoice(agy: AgyOffer = 'none', from: RunChoice | null = nu
   const why = !settings ? error ?? '실행 설정 읽는 중'
     : account && !accounts.some((item) => item.name === account) ? '계정 폴더 없음'
       : modelProblem(choice.model)
-  const change = (values: { account?: string; model?: string }): void =>
-    setOverrides((current) => ({ ...current, [shownTool]: { ...current[shownTool], ...values } }))
+  const remember = (tool: RunTool, overrides: ChoiceOverrides): void => {
+    if (!key) return
+    localStorage.setItem(key, JSON.stringify({ tool, overrides }))
+    window.dispatchEvent(new Event(preferenceEvent))
+  }
+  const change = (values: { account?: string; model?: string }): void => {
+    const updated = { ...overrides, [shownTool]: { ...overrides[shownTool], ...values } }
+    setOverrides(updated)
+    remember(shownTool, updated)
+  }
   const pickTool = (value: RunTool | 'both'): void => {
     setBoth(value === 'both')
-    if (value !== 'both') setTool(value)
+    if (value === 'both') return
+    setTool(value)
+    remember(value, overrides)
   }
   return { choice, tools, accounts, model, why, ready: settings !== null, setTool: pickTool, change, both, offerBoth: agyOn && agy === 'pair' }
 }
@@ -128,4 +154,38 @@ export function RunChoiceFields({ pick, toolLabel = '실행할 AI', toolId }: {
       <RunAccountFields pick={pick} />
     </div>
   )
+}
+
+export function RunButton({ pick, label, className = 'btn btn-sm', disabled, onClick, usual, generations, expanded, blocked, title }: {
+  pick: ReturnType<typeof useRunChoice>
+  label: string
+  className?: string
+  disabled?: boolean
+  onClick: () => void
+  usual?: string | null
+  generations?: number
+  title?: string
+  blocked?: boolean
+  expanded?: boolean
+}): React.JSX.Element {
+  const cost = [usual, generations === undefined ? null : waitWords.generations(generations)].filter(Boolean).join(' · ')
+  return <span className="run-split">
+    <button type="button" className={className} disabled={disabled} title={title} aria-expanded={expanded} onClick={onClick}>{blocked ? label : waitWords.button(label)}</button>
+    <RunPopover label={waitWords.choose} className={className} arrow>
+      <RunChoiceFields pick={pick} />
+      <p className="hint">{waitWords.remembered}</p>
+      {cost && <p>{cost}</p>}
+      {pick.why && <p className="hint hint-warn">{pick.why}</p>}
+    </RunPopover>
+  </span>
+}
+
+export function RunPopover({ label, className, arrow, children }: {
+  label: string; className: string; arrow?: boolean; children: ReactNode
+}): React.JSX.Element {
+  const id = useId()
+  return <>
+    <button type="button" className={arrow ? className.replace('ws-next', 'run-primary') + ' run-arrow' : className} popoverTarget={id} aria-label={label}>{arrow ? '▾' : label}</button>
+    <div id={id} popover="auto" className="run-options" aria-label={label}>{children}</div>
+  </>
 }

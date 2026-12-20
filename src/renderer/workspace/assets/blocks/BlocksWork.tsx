@@ -9,7 +9,9 @@ import type { PoseRecutAsk, PoseRecutDecision } from '../../../../shared/charact
 import { DIRECTION_WORDS, type Direction } from '../../../../shared/rig'
 import { RUN_TOOL_LABELS } from '../../../../shared/runs'
 import { IconButton } from '../../../common/IconButton'
-import { useRunChoice } from '../../../common/RunChoice'
+import { MANNEQUIN_STAGE } from '../../../../shared/mannequin'
+import { usualTime } from '../../runWaitWords'
+import { RunButton, useRunChoice } from '../../../common/RunChoice'
 import { useAssetRuns } from '../../../common/TopBar'
 import { recutWords } from '../../../stage/tasks/PoseTask'
 import type { WorkspaceCheck, WorkspaceCommand, CharacterNavigation } from '../../contract'
@@ -66,7 +68,7 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send }
   const setNote = useCallback((text: string) => setNoteText(text), [])
   const runs = useAssetRuns(root, assetId)
   const data = useBlocks(root, assetId, runs)
-  const runChoice = useRunChoice()
+  const runChoice = useRunChoice('none', null, { root, assetId })
   const { view } = data
   const [dir, setDir] = useState<Direction | null>(null)
   // 리뷰 4: a candidate belongs to the direction it was asked from; the screen stays there until it is taken or put away.
@@ -403,11 +405,12 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send }
     state = busy ?? `빈 곳 0 · 겹침 ${overlapCount}`
     const why = mirror ? `${d.mirrorOf ? DIRECTION_WORDS[d.mirrorOf] : '원본'} 방향에서 요청` : !isBase && view.directions[0].check.empty.length ? '기준 방향의 빈 곳 먼저'
       : busy ?? runChoice.why ?? (data.saving ? '저장 중' : null)
-    next = { id: 'request', label: failed && askedRun?.task.kind === 'blocks' ? '다시 요청' : '관절·부위 요청', run: () => void request(), disabledWhy: why }
+    next = { id: 'request', ai: runChoice, aiTask: 'blocks', label: failed && askedRun?.task.kind === 'blocks' ? '다시 요청' : '관절·부위 요청', run: () => void request(), disabledWhy: why }
   }
   if (failed && !running && !candidate && !data.saveError) state = failed.state === 'canceled' ? '그만둠 · 덩어리 그대로' : `요청 실패 · ${failed.failure?.reason ?? '이유 없음'}`
 
   // ── 둘째 줄 ──
+  const aiOptions = { pick: runChoice, className: 'ws-btn', usual: usualTime(runs, 'blocks', MANNEQUIN_STAGE), generations: 0 }
   const transferWhy = editWhy ?? data.saveError ?? (view.directions[0].check.empty.length ? '기준 방향의 빈 곳 먼저' : runChoice.why)
   let bar: React.ReactNode
   if (running) {
@@ -428,7 +431,7 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send }
         <button key={kind} type="button" className="ws-btn" disabled={!!busy} onClick={() => void accept({ kind, sourceHash: recut.sourceHash })}>{label}</button>
       )) : <>
         <button type="button" className="ws-btn" disabled={!!busy} onClick={() => void discard()}>버리기</button>
-        <IconButton icon="wand" label="관절·부위 다시 요청" tip="below" disabledWhy={busy}
+        <RunButton {...aiOptions} label="관절·부위 다시 요청" disabled={!!busy || !!runChoice.why}
           onClick={() => void (async () => { if (await discard()) await request() })()} />
       </>}
     </>
@@ -454,7 +457,7 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send }
       {d.state === 'stale' || (d.state === 'transferred' && d.touched) ? (
         <button type="button" className="ws-btn" disabled={!!transferWhy} title={transferWhy ?? undefined} onClick={() => setOverwrite(true)}>다시 옮기기</button>
       ) : d.state === 'waiting' ? (
-        <button type="button" className="ws-btn" disabled={!!transferWhy} title={transferWhy ?? undefined} onClick={() => void transfer(false)}>이 방향에 옮기기</button>
+        <RunButton {...aiOptions} label="이 방향에 옮기기" disabled={!!transferWhy} title={transferWhy ?? undefined} onClick={() => void transfer(false)} />
       ) : null}
     </>
   }
@@ -595,7 +598,7 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send }
             <div className="bk-small">{DIRECTION_WORDS[d.direction]}에 직접 칠한 덩어리를 기준 방향에서 다시 옮긴 것으로 바꿈</div>
             <div className="bk-pop-foot">
               <button type="button" className="ws-btn ws-btn-quiet" onClick={() => setOverwrite(false)}>그만두기</button>
-              <button type="button" className="ws-btn" onClick={() => void transfer(true)}>덮어쓰고 옮기기</button>
+              <RunButton {...aiOptions} label="덮어쓰고 옮기기" disabled={!!transferWhy} onClick={() => void transfer(true)} />
             </div>
           </div>
         ) : null}

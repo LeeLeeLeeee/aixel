@@ -10,7 +10,7 @@ import { templatesFor, type MotionTemplate } from '../../../shared/motionTemplat
 import { DIRECTIONS_STAGE, directionPartsStage, type Direction } from '../../../shared/rig'
 import { Editor, type MotionCutEditor } from '../../editor/Editor'
 import { saveTool, useRunChoice } from '../../common/RunChoice'
-import { RUN_TOOL_LABELS, type RunTool, type RunView, type RunWorker } from '../../../shared/runs'
+import { RUN_TOOL_LABELS, type RunView, type RunWorker } from '../../../shared/runs'
 import { MODEL_FIRST, TEMPLATE_BUILD } from '../../../shared/motions'
 import { drawingRetries, paintedCutIndex } from './motionDrawing'
 import type { TodoFocus } from '../../../shared/characterTodos'
@@ -27,7 +27,7 @@ import type { TimelineRow } from '../timeline/types'
 import { SendBox } from './SendBox'
 import { usePoseWork } from './usePoseWork'
 import { reconnectingWords, RUN_END_WORDS, runEndWords } from '../runEndWords'
-import { directionsToDraw, liveStop, motionRunEnd, pressEnd, pressResult, runEndWhy, type LeftResult } from './motionRunEnd'
+import { directionsToDraw, liveStop, motionRunEnd, pressEnd, pressResult, pressRun, pressStopStage, runEndWhy, stillAtMotionStart, type LeftResult } from './motionRunEnd'
 import { usePlanWork } from './usePlanWork'
 import { useMotionSource, type MotionMaking } from './MotionSource'
 import { BlocksWork, type BlocksStage } from './blocks/BlocksWork'
@@ -186,9 +186,9 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   /** Bumped after a confirm or a build so the editor opens the stage again. */
   const [opened, setOpened] = useState(0)
   /** The motion a 「○○ 만들기」 started: opened when its build is done. */
-  const [building, setBuilding] = useState<{ name: string; dir: Direction | null; resuming: boolean } | null>(null)
+  const [building, setBuilding] = useState<{ name: string; dir: Direction | null } | null>(null)
   /** The AI that draws the new motion's cuts, as on the old 「이 캐릭터에 만들기」. */
-  const runChoice = useRunChoice()
+  const runChoice = useRunChoice('none', null, { root, assetId })
   const runs = useAssetRuns(root, assetId)
   /** The runs as now, for answers that come after the render they were asked in (the build's settling). */
   const runsNow = useRef(runs)
@@ -330,17 +330,19 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     return () => { live = false; clearTimeout(timer) }
   }, [poseDraft])
   // 리뷰 3: an edit refused after its editor closed is said on the place shown now.
+  const selection = useRef({ place, dir })
+  selection.current = { place, dir }
   const placeRef = useRef('')
   placeRef.current = place ? placeKey(place) : ''
   const onLost = useCallback((text: string) => setNoteAt({ text: `떠난 화면의 편집 저장 안 됨 · ${text}`, at: placeRef.current }), [])
   // As on the motion screen: the picture review goes to the other model than the one that drew the cuts.
   const builder = motion?.producer ?? null
-  const checkTool: RunTool = builder === 'claude' ? 'codex' : builder === 'codex' ? 'claude' : runChoice.choice.tool === 'agy' ? 'codex' : runChoice.choice.tool
+  const reviewChoice = useRunChoice('none', null, { root, assetId, exclude: builder })
   const review = async (): Promise<void> => {
     if (!motionStage || !motion?.draftHash) return
     setBusy('그림 검토 요청 중')
     try {
-      const worker = { type: 'cli' as const, choice: { tool: checkTool, model: null, account: null, effort: null } }
+      const worker = { type: 'cli' as const, choice: reviewChoice.choice }
       const answer = await window.aixelRuns.startRun({ target: { root, assetId, stageId: motionStage }, task: { kind: 'check', question: '그림만 보고 동작 검토' }, worker, seenDraftHash: motion.draftHash })
       if (!answer.ok) throw new Error(answer.error)
     } catch (e) {
@@ -556,11 +558,10 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   }, [place, root, assetId])
 
   // While a motion is being made, read again every second; open it when its build is done.
-  const job = building ? read?.list.pick?.jobs.find((j) => j.name === building.name) ?? null : null
   // A press going on that this screen did not start (it was left meanwhile, or 「그래도 만들기」 went on with it).
   const goingName = read?.list.pick?.jobs.find((j) => j.running)?.name ?? null
   useEffect(() => {
-    if (goingName && !building) setBuilding({ name: goingName, dir, resuming: true })
+    if (goingName && !building) setBuilding({ name: goingName, dir })
   }, [goingName, !building])
   const settleBuilding = (next: Read | null): void => {
     const done = building && next?.list.pick?.jobs.find((j) => j.name === building.name)
@@ -572,7 +573,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     // W89 a1: the drawing the press stopped on (its 크기·잘림 check) opens on its direction, the candidate over its cuts:
     // only from the place waiting on the press (리뷰 2). A motion being edited stays; the screen shown says it.
     const result = pressResult(done, runsNow.current)
-    const waitingPlace = /^(?:new|resume):/.test(placeRef.current)
+    const waitingPlace = placeRef.current === `new:${done.name}` || placeRef.current === `resume:${done.name}`
     if (result && !waitingPlace) {
       if (placeRef.current !== result.stageId) {
         const where = directions.find((d) => d.dir === result.dir)?.label ?? '기준 방향'
@@ -589,6 +590,12 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     if (boundary) {
       setDir(boundary.dir)
       return setPlace({ kind: 'new', name: building.name, resume: true, stageId: boundary.stageId })
+    }
+    const stopped = pressStopStage(done, runsNow.current)
+    if (stopped) {
+      setDir(stopped.dir)
+      const refused = done.steps?.some((step) => step.stageId === stopped.stageId && step.refused)
+      return setPlace(refused ? { kind: 'motion', stageId: stopped.stageId } : { kind: 'new', name: done.name, resume: true })
     }
     if (made?.refused) setDir(made.dir)
     if (made?.state === 'built' || made?.refused) setPlace({ kind: 'motion', stageId: made.stageId })
@@ -671,11 +678,14 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   const goingNow = read?.list.pick?.jobs.find((j) => j.running) ?? null
   const source = useMotionSource({
     root, assetId, list: read?.list ?? null, motions: read?.list.motions ?? [], seed: place?.kind === 'new' ? place.name : '걷기', dir, cleanup,
-    busy, buildingName: place?.kind === 'new' ? building?.name ?? goingNow?.name ?? null : null, setBusy, setNote: (text) => setNote(text),
+    busy, buildingName: place?.kind === 'new' && place.name === (building?.name ?? goingNow?.name) ? place.name : null, setBusy, setNote: (text) => setNote(text),
     makeWhy: poseReading ? '자세 읽는 중' : !poseConfirmedNow ? '자세 확정 먼저' : goingNow ? `「${goingNow.name}」 만드는 중` : busy ?? runChoice.why,
     planWhy: goingNow ? `「${goingNow.name}」 만드는 중` : busy ?? runChoice.why,
     runWorker: () => { saveTool(runChoice.choice.tool); return { type: 'cli', choice: runChoice.choice } },
-    onBuilding: (name, resuming) => setBuilding({ name, dir, resuming }),
+    onBuilding: (name, resuming) => {
+      setBuilding({ name, dir })
+      if (stillAtMotionStart(place, selection.current.place, dir, selection.current.dir)) setPlace({ kind: 'new', name, resume: resuming })
+    },
     onOpenDraft: (stageId) => {
       if (!read) return
       setSendOpen(false)
@@ -684,14 +694,21 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     },
     onResume: (name) => {
       setSendOpen(false)
-      const result = pressResult(read?.list.pick?.jobs.find((j) => j.name === name), runs)
+      const job = read?.list.pick?.jobs.find((j) => j.name === name)
+      const result = pressResult(job, runs)
       if (result) return openResult(result)
-      const refused = read?.list.pick?.jobs.find((j) => j.name === name)?.steps?.find((step) => step.refused)
-      if (refused) setDir(refused.dir)
+      const refused = job?.steps?.find((step) => step.refused)
+      const stopped = refused ?? pressStopStage(job, runs)
+      if (stopped) setDir(stopped.dir)
       setPlace(refused ? { kind: 'motion', stageId: refused.stageId } : { kind: 'new', name, resume: true })
     },
     onPick: (name) => { setSendOpen(false); setPlace({ kind: 'new', name }) },
-    onPlanned: (stageId) => { setSendOpen(false); setDir(null); setPlace({ kind: 'motion', stageId }) },
+    onPlanned: (stageId) => {
+      if (!stillAtMotionStart(place, selection.current.place, dir, selection.current.dir)) return
+      setSendOpen(false)
+      setDir(null)
+      setPlace({ kind: 'motion', stageId })
+    },
     here: place?.kind === 'new' && !place.resume && !sendOpen, making,
     reload: load, onOpenDoc: (id, now) => { saveTool(runChoice.choice.tool); onOpenDoc(id, now) }
   })
@@ -732,8 +749,9 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   const dirLabel = directions.find((d) => d.dir === shownDir)?.label ?? '기준 방향'
   const going = list.pick?.jobs.find((j) => j.running) ?? null
 
-  const resuming = place.kind === 'new' && place.resume && building?.resuming && job?.name === place.name ? job : null
-  const continuing = resuming ?? (place.kind === 'new' && place.resume ? unfinishedJob(list, place.name) : null)
+  const job = place.kind === 'new' && going?.name === place.name ? going : null
+  const continuing = place.kind === 'new' && place.resume ? job ?? unfinishedJob(list, place.name) : null
+  const selectedRun = place.kind === 'new' ? pressRun(continuing ?? job, place.name, shownDir, runs) : undefined
   const pathBase = currentBase ?? (continuing ? motionIn(list, continuing.name, null) : null)
   const pathJob = list.pick?.jobs.find((j) => j.name === pathBase?.name)
   const draftMotion = (current ?? pathBase)?.canDiscard ? current ?? pathBase : null
@@ -788,7 +806,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       saveTool(runChoice.choice.tool)
       const started = await window.aixelMotions.resumePick({ root, assetId }, name, { type: 'cli', choice: runChoice.choice }, replan)
       if (!started) return
-      setBuilding({ name: started.job.name, dir: direction, resuming: true })
+      setBuilding({ name: started.job.name, dir: direction })
       setNote(`「${started.job.name}」 이어서 만드는 중`)
       await load()
     } catch (e) {
@@ -942,9 +960,13 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       open: motionCurrent ? undefined : motionOpen?.open, disabledWhy: motionCurrent ? null : motionOpen?.disabledWhy ?? null }
   }, [{ title: '동작', tasks: motionRows }])
   const navigation = (blocks?: BlocksStage): CharacterNavigation => {
-    if (!mapped) return { tasks: legacyTabs(blocks) }
+    if (!mapped) return {
+      tasks: legacyTabs(blocks),
+      todo: !sendOpen && selectedRun ? { current: 'new', keyboardTarget, run: selectedRun } : undefined
+    }
     const running = new Set(runs.filter((r) => r.state === 'running' || r.state === 'queued')
-      .map((r) => r.task.kind === 'blocks' && !r.task.transfer ? JOINTS : r.target.stageId))
+      .map((r) => r.task.kind === 'blocks' ? r.task.transfer ? MANNEQUIN_STAGE : JOINTS
+        : r.target.stageId === MANNEQUIN_STAGE && r.worker.type === 'cli' ? JOINTS : r.target.stageId))
     if (going) running.add(motions.find((m) => m.name === going.name)?.stageId ?? 'new')
     for (const m of list.motions) {
       if (!m.direction || !running.has(m.stageId)) continue
@@ -967,10 +989,16 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     const touch = tab('pixel')
     if (touch) actions.set('touch', touch)
     const name = place.kind === 'new' && !sendOpen ? mapWords.newMotion(source?.name || place.name) : undefined
+    const relevant = motionStage ? stageRuns : runs.filter((r) => {
+      if (place.kind === 'new') return r === selectedRun
+      if (blocks) return r.task.kind === 'blocks' && !!r.task.transfer === (blocks === 'blocks')
+      return (current === 'joints' || current === 'pose') && r.target.stageId === MANNEQUIN_STAGE && r.task.kind !== 'blocks'
+    })
+    const run = sendOpen ? undefined : relevant.find((r) => r.state === 'running' || r.state === 'queued') ?? relevant[0]
     return { tasks: [], goal: { value: goal, set: async (value) => {
       await window.aixelMotions.setGoal({ root, assetId }, value)
       await load()
-    } }, todo: { current, name, keyboardTarget, running: motionStage && !sendOpen ? !!motionRun : undefined }, map: map.map((s) => {
+    } }, todo: { current, name, keyboardTarget, run, history: runs, running: place.kind === 'new' && !sendOpen ? !!job : motionStage && !sendOpen ? !!motionRun : undefined }, map: map.map((s) => {
       const action = actions.get(s.id)
       const lock = action?.disabledWhy ? s.kind === 'new' ? mapWords.bodyFirst : s.group === 'body' ? mapWords.modelFirst : action.disabledWhy : null
       const lockedWhy = s.id === current ? null : s.add ? mapWords.absent : lock ?? s.lockedWhy ?? (action?.open ? null : mapWords.touchFirst)
@@ -997,7 +1025,6 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     const result = job?.running ? null : pressResult(left, runs)
     const end = job?.running ? null : pressEnd(left, runs)
     const stoppedRun = left?.stop?.runId ? runs.find(({ runId }) => runId === left.stop?.runId) : null
-    const retrying = job?.running && runs.find((run) => reconnectingWords(run) && job.stages.some(({ stageId }) => stageId === run.target.stageId))
     const blocked = left?.steps?.filter((step) => step.loop?.length === 2) ?? []
     const boundary = blocked.find((step) => step.stageId === (place.stageId ?? left?.stop?.stageId)) ?? blocked[0]
     const replan = boundary?.replan
@@ -1017,14 +1044,10 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       ? { id: 'resume', label: end === 'failed' || end === 'canceled' ? '다시 요청' : `${place.name} 이어서 만들기`, run: () => void resumeMaking(place.name),
         disabledWhy: poseReading ? '자세 읽는 중' : going ? `「${going.name}」 만드는 중` : !canResume(list, left) ? '이어서 만들 방향 없음 · 동작 화면에서 확인' : source?.trying ? '시험 중' : busy ?? runChoice.why }
       : source?.next ?? { id: 'make', label: '동작 만들기', run: () => undefined, disabledWhy: list.pick?.why ?? '이 몸에 맞는 동작 없음' })
-    const aiPick = <select className="ws-input ms-ai" aria-label="컷을 그릴 AI" value={runChoice.choice.tool} onChange={(e) => {
-      const tool = runChoice.tools.find((x) => x === e.target.value)
-      if (tool) runChoice.setTool(tool)
-    }}>{runChoice.tools.map((tool) => <option key={tool} value={tool}>{tool === 'codex' ? 'Codex' : tool === 'claude' ? 'Claude' : tool}</option>)}</select>
     slots = {
       crumbMenus, ...navigation(),
       task: pathBase ? '동작 이어서 만들기' : motions.length ? '새 동작 만들기' : '첫 동작 만들기',
-      state: job?.running ? reconnectingWords(retrying || null) ?? `${job.name} 만드는 중` : boundary ? RUN_END_WORDS.checkStopped : end ? runEndWords(end, stoppedRun) : left ? stopWords(left, directions, runs) : !canPlan ? '자세 확정 전' : source?.state ?? `자세 확정 · 동작 ${motions.length}`,
+      state: job?.running ? reconnectingWords(selectedRun ?? null) ?? `${job.name} 만드는 중` : boundary ? RUN_END_WORDS.checkStopped : end ? runEndWords(end, stoppedRun) : left ? stopWords(left, directions, runs) : !canPlan ? '자세 확정 전' : source?.state ?? `자세 확정 · 동작 ${motions.length}`,
       stateDetail: !job?.running && !boundary && !end && !left && poseConfirmed ? source?.stateDetail : undefined,
       note: resultWords ?? (boundary ? `${boundary.label} · ${boundary.text}` : end && left ? stopWords(left, directions, runs) : null),
       noteKey: end && left ? `press:${left.name}:${end}:${left.stop?.at ?? ''}` : null,
@@ -1049,7 +1072,6 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
           <button type="button" className="ws-btn" aria-pressed={cleanup} title="새 컷의 이어진 테두리와 튀어나온 픽셀 정리"
             onClick={() => setCleanup(!cleanup)}>{cleanup ? '✓' : ''}자동 정리</button>
         </>}
-        {aiPick}
         {draftMotion && <button type="button" className="ws-btn" disabled={!!discardWhy} title={discardWhy ?? undefined} onClick={() => void discardDraft()}>초안 버리기</button>}
       </div>,
       timeline: left || !source ? null : source.timeline,
@@ -1254,10 +1276,6 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
           </div>}
         {handCuts.length ? <button type="button" className="ws-btn" aria-pressed={ask.overwrite} onClick={() => setAsk({ ...ask, overwrite: !ask.overwrite })}>
           {ask.overwrite ? '✓' : ''}손질한 컷도</button> : null}
-        <select className="ws-input" aria-label="다시 그릴 AI" value={runChoice.choice.tool} onChange={(e) => {
-          const tool = runChoice.tools.find((x) => x === e.target.value)
-          if (tool) runChoice.setTool(tool)
-        }}>{runChoice.tools.map((tool) => <option key={tool} value={tool}>{RUN_TOOL_LABELS[tool]}</option>)}</select>
         <button type="button" className="ws-btn" onClick={() => setAsk(null)}>그만두기</button>
       </> : motionRun ? <>
         {cleanupButton}
@@ -1312,7 +1330,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
         id: 'stop', label: mapWords.stop, disabledWhy: motionRun.stopping ? mapWords.stopping : busy,
         run: () => void (pressed ? stopMaking(pressed.name) : cancel(motionRun.runId))
       } : plan.next ?? (motionRun.task.kind === 'redo' ? { id: 'take', label: '받기', run: () => undefined, disabledWhy: words }
-        : { id: 'review', label: `${RUN_TOOL_LABELS[checkTool]}에게 검토 요청`, run: () => undefined, disabledWhy: words })
+        : { id: 'review', label: '검토 요청', ai: reviewChoice, aiTask: 'check', run: () => undefined, disabledWhy: words })
       slots.state = motionRun.task.kind === 'redo' && motionRun.task.fillFrom ? words : reconnectingWords(motionRun) ?? plan.state ?? words
     } else if (waitingRun) {
       slots.next = { id: 'take', label: '받기', run: () => void take(), disabledWhy: takeWhy }
@@ -1367,7 +1385,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       slots.note = runEndWhy(ended.run)
       slots.noteKey = `${ended.run.runId}:${ended.end}`
     } else if (needsFrames && shownView) {
-      slots.next = { id: 'build', label: upstream ? '새 기준으로 만들기' : '동작 만들기', disabledWhy: buildWhy ?? (shownView.plan.kind === 'hold' ? null : runChoice.why),
+      slots.next = { id: 'build', ...(shownView.plan.kind !== 'hold' && !shownView.model?.template && { ai: runChoice, aiTask: 'stage' as const }), label: upstream ? '새 기준으로 만들기' : '동작 만들기', disabledWhy: buildWhy ?? (shownView.plan.kind === 'hold' ? null : runChoice.why),
         run: () => void motionAct('만들기 보내는 중', () => startStage(shownView)) }
       slots.state = !upstream ? '컷 만들기 필요' : !keptHand.length ? '새 기준 컷 만들기 전'
         : `새 기준 컷 만들기 전 · 손질한 컷 ${cutWords(keptHand)} ${rebaseHand ? '덮어 그림' : '그대로 둠'}`
@@ -1388,7 +1406,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
         run: () => void motionAct('이어서 만드는 중', () => startStage(shownView, retryCuts)) }
       slots.state = `빈 컷 ${retryCuts.length}`
     } else if (why && /검토/.test(why)) {
-      slots.next = { id: 'review', label: `${RUN_TOOL_LABELS[checkTool]}에게 검토 요청`, run: () => void review(), disabledWhy: busy }
+      slots.next = { id: 'review', label: '검토 요청', ai: reviewChoice, aiTask: 'check', run: () => void review(), disabledWhy: busy ?? reviewChoice.why }
       slots.state = lastFailure ? `그림 검토 실패 · ${lastFailure}` : why
     } else if (why && fresh?.draftHash && !fresh.confirmedSame) {
       // Something stops 「○○ 확정」: picture notes can be left on record; anything else is found in the check list.
@@ -1397,6 +1415,11 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     } else if (fresh?.confirmedSame && fresh.version !== null) {
       slots.state = `${fresh.name} ${fresh.version}판 확정`
     }
+  }
+  if (slots.next && ['make', 'replan', 'resume', 'ask', 'draw', 'plan-again', 'rereview', 'retry'].includes(slots.next.id)) {
+    const aiTask = slots.next.aiTask ?? (slots.next.id === 'ask' ? 'redo' : slots.next.id === 'plan-again' ? 'motionPlan' : 'stage')
+    const generations = aiTask === 'redo' || aiTask === 'stage' ? plan.generationLimit : undefined
+    slots.next = { ...slots.next, ai: runChoice, aiTask, generations }
   }
   if (place.kind === 'new') slots.side = sendBox
   if (note && note.at === placeKey(place) && !live) slots.state = note.text
