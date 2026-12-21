@@ -5,7 +5,7 @@ import {
   STYLE_TEST_LIMIT, type AssetStyleSelection, type AssetStyleSnapshot, type LibraryStyle, type StyleDeleteResult, type StyleDraft, type StyleEdit,
   type StyleImageRef, type StyleListItem, type StyleRef, type StyleTarget, type StyleTestResult, type StyleUsage
 } from '../shared/styles'
-import type { AssetHandle } from './asset'
+import { configurationNumbers, configurationRoot, type AssetHandle } from './asset'
 import { BlobStore } from './blobs'
 import { readJson, writeJsonAtomic, type WriteHooks } from './fsx'
 import { canonicalJson, sha256 } from './hash'
@@ -758,9 +758,11 @@ export async function pinAssetStyle(asset: AssetHandle, input: StyleRef): Promis
 /** Roll back a new pin if the request failed to publish. Call while still holding the style lock. */
 export async function discardUnpublishedAssetStyle(asset: AssetHandle, snapshotId: string): Promise<void> {
   const path = snapshotPath(asset, snapshotId)
-  for (const name of requests) {
-    const raw = await optionalJson(join(asset.dir, name))
-    if (raw !== undefined && asRecord(raw, '에셋 요청').styleSnapshotId === snapshotId) return
+  for (const number of configurationNumbers(asset.meta)) {
+    for (const name of requests) {
+      const raw = await optionalJson(join(configurationRoot(asset, number), name))
+      if (raw !== undefined && asRecord(raw, '에셋 요청').styleSnapshotId === snapshotId) return
+    }
   }
   await rm(path, { force: true })
 }
@@ -774,7 +776,7 @@ async function readSnapshot(asset: AssetHandle, snapshotId: string): Promise<Ass
 export async function readAssetStyleSnapshot(asset: AssetHandle, snapshotId?: string): Promise<AssetStyleSnapshot | null> {
   if (snapshotId !== undefined) return readSnapshot(asset, snapshotId)
   for (const name of requests) {
-    const raw = await optionalJson(join(asset.dir, name))
+    const raw = await optionalJson(join(configurationRoot(asset), name))
     if (raw === undefined) continue
     const request = asRecord(raw, '에셋 요청')
     if (request.styleRef === undefined || request.styleRef === null) continue

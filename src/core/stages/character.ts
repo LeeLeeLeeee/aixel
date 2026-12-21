@@ -1,3 +1,4 @@
+import { configurationRoot } from '../asset'
 import { readInitialPose } from '../../shared/initialPose'
 import { readFile, realpath } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
@@ -458,13 +459,13 @@ export async function characterMannequinReference(asset: AssetHandle, enabled?: 
 }
 
 export async function writeCharacterSpec(asset: AssetHandle, spec: CharacterSpec): Promise<void> {
-  await writeJsonAtomic(join(asset.dir, 'character-request.json'), spec)
+  await writeJsonAtomic(join(configurationRoot(asset), 'character-request.json'), spec)
 }
 
 export async function readSavedCharacterSpec(asset: AssetHandle): Promise<CharacterSpec | null> {
   const kind = await readTileRequest(asset) ?? await readKindRequest(asset)
   if (kind) return { request: kind.request, profile: kind.profile, defaults: kind.defaults, references: kind.references }
-  const path = join(asset.dir, 'character-request.json')
+  const path = join(configurationRoot(asset), 'character-request.json')
   return await exists(path) ? await readJson(path) as CharacterSpec : null
 }
 

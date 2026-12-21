@@ -54,6 +54,7 @@ export interface RunTarget {
   root: string
   assetId: string
   stageId: StageId
+  rigConfiguration?: number
 }
 
 /** M28: a library run with no asset, drawing a body sketch (`src/shared/bodySketchRuns.ts`). */

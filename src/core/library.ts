@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
 import { mkdir, readdir } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
-import type { AssetHandle } from './asset'
+import { configurationRoot, type AssetHandle } from './asset'
 import { wordJosa } from '../shared/korean'
 import type { AssetPaletteState } from '../shared/palettes'
 import { gameLabel } from '../shared/stages'
@@ -141,7 +141,7 @@ export async function assetProfileState(asset: AssetHandle): Promise<ProfileStat
   let snapshot: GameProfile | null = null
   let ownPalette = false
   for (const name of ['character-request.json', 'kind-request.json']) {
-    const request = join(asset.dir, name)
+    const request = join(configurationRoot(asset), name)
     if (!(await exists(request))) continue
     try {
       const raw = asRecord(await readJson(request), name)

@@ -1,3 +1,5 @@
+import { configurationRoot } from '../asset'
+
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -193,7 +195,7 @@ export async function confirmDesignTask(
       if (saved) await rememberConfirmedRedraw(ctx.asset, saved.version, input.candidate.id, redraw)
     }
     if (!saved) throw new Error('확정된 디자인 판을 읽지 못했습니다.')
-    await rememberSize(ctx.asset.dir, saved.version, conversionRequest)
+    await rememberSize(configurationRoot(ctx.asset), saved.version, conversionRequest)
     const ref = versionRef(ctx.asset, saved)
     try {
       await handPixel(ctx, ref, converted, pixel, guard, redraw ? redraw.referenceFit : previewReferenceFit(converted, input.candidate.blob))
@@ -274,7 +276,7 @@ export async function pixelFromDesign(target: CharacterTaskTarget, options: Prep
     if (pixel?.origin?.pending) throw new Error('픽셀 실행 결과를 먼저 처리해 주세요.')
     if (pixel) throw new Error('픽셀 원본이 이미 있습니다.')
     guard()
-    await rememberSize(ctx.asset.dir, saved.version, request)
+    await rememberSize(configurationRoot(ctx.asset), saved.version, request)
     const designLayer = saved.document.layers.find((layer) => layer.kind === 'reference')
     const fit = redraw ? redraw.referenceFit : designLayer && previewReferenceFit(converted, designLayer.image.hash)
     await handPixel(ctx, versionRef(ctx.asset, saved), converted, null, guard, fit)

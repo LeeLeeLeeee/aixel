@@ -1,3 +1,4 @@
+import { configurationRoot } from '../asset'
 import { join } from 'node:path'
 import { defaultMotions, type MotionDoc } from '../../shared/mannequinMotion'
 import { motionFileNameBad } from '../../shared/motions'
@@ -30,7 +31,7 @@ interface Look {
   copies: PoseCopy[]
   exaggeration: Partial<Record<Direction, number>>
 }
-const path = (asset: AssetHandle) => join(asset.dir, 'motion-look.json')
+const path = (asset: AssetHandle) => join(configurationRoot(asset), 'motion-look.json')
 export async function lookOf(asset: AssetHandle): Promise<Look> {
   const saved = await exists(path(asset)) ? await readJson(path(asset)) as Partial<Look> : {}
   return { copies: [], exaggeration: {}, ...saved }

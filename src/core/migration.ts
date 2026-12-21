@@ -13,7 +13,7 @@ import type {
   MigrationReleaseRequest, MigrationSurveyRequest, MigrationSurveyResult
 } from '../shared/migration'
 import { MIGRATION_DRAFT_MARKER } from '../shared/migration'
-import { assetPaths, openAsset, type AssetHandle } from './asset'
+import { assetPaths, configurationRoot, openAsset, type AssetHandle } from './asset'
 import { recordExported, writeExportBundle, type ExportJson, type PendingExport } from './exportBundle'
 import { exists, readJson, writeJsonAtomic } from './fsx'
 import { hashJson, sha256 } from './hash'
@@ -367,7 +367,7 @@ const sameHashes = (a: Record<string, string>, b: Record<string, string>): boole
 
 async function headsOf(asset: AssetHandle): Promise<MigrationPreparedHead[]> {
   const out: MigrationPreparedHead[] = []
-  for (const stageId of await folders(join(asset.dir, 'stages'))) {
+  for (const stageId of await folders(join(configurationRoot(asset), 'stages'))) {
     const store = new StageStore(asset, stageId)
     const latest = await store.latestVersion()
     if (latest) out.push({ state: 'confirmed', stageId, version: latest.version })

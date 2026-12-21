@@ -5,7 +5,7 @@ import {
   type PaletteColorUsage, type PaletteDeleteResult, type PaletteEdit, type PaletteListItem, type PaletteSavePreview, type PaletteUsage
 } from '../shared/palettes'
 import { DIRECTIONS_STAGE } from '../shared/rig'
-import { openAsset, type AssetHandle } from './asset'
+import { configurationNumbers, configurationRoot, openAsset, type AssetHandle } from './asset'
 import { readJson, writeFileAtomic, writeJsonAtomic, type WriteHooks } from './fsx'
 import { asArray, asInt, asRecord, asString } from './json'
 import { libraryPaths, listAssetIds, listProfiles, type Library } from './library'
@@ -175,7 +175,7 @@ export async function savePalette(lib: Library, id: string, edit: PaletteEdit, h
 }
 
 export async function readAssetPalette(asset: AssetHandle): Promise<AssetPaletteSnapshot | null> {
-  return readRequestPalette(asset.dir)
+  return readRequestPalette(configurationRoot(asset))
 }
 
 async function readRequestPalette(dir: string): Promise<AssetPaletteSnapshot | null> {
@@ -224,10 +224,15 @@ async function readPaletteUses(lib: Library): Promise<Map<string, PaletteUsage>>
     })
   }
   for (const assetId of assetIds) {
-    const palette = await readRequestPalette(libraryPaths.asset(lib.root, assetId))
-    if (palette?.paletteId === undefined) continue
     const asset = await openAsset(lib, assetId).catch(() => null)
-    usageFor(uses, palette.paletteId).assets.push({ assetId, name: asset?.meta.name ?? assetId, version: palette.version, colors: palette.colors, ...(asset?.meta.profile ? { gameId: asset.meta.profile.gameId } : {}) })
+    const folders = asset ? configurationNumbers(asset.meta).map(number => configurationRoot(asset, number)) : [libraryPaths.asset(lib.root, assetId)]
+    const used = new Set<string>()
+    for (const folder of folders) {
+      const palette = await readRequestPalette(folder)
+      if (palette?.paletteId === undefined || used.has(palette.paletteId)) continue
+      used.add(palette.paletteId)
+      usageFor(uses, palette.paletteId).assets.push({ assetId, name: asset?.meta.name ?? assetId, version: palette.version, colors: palette.colors, ...(asset?.meta.profile ? { gameId: asset.meta.profile.gameId } : {}) })
+    }
   }
   return uses
 }
