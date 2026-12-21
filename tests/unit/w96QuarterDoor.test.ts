@@ -3,7 +3,7 @@
  * the front sides low, 05 checks them on the wall set's turnable rooms, and one send publishes a prop bundle per frame
  * with `exitWallHeight` (docs/contracts/w96-box-door.md 「쿼터뷰」).
  */
-import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { openAsset, type AssetHandle } from '../../src/core/asset'
@@ -202,12 +202,32 @@ describe.skipIf(!pythonPath)('W96 쿼터뷰 문틀 벌 흐름', () => {
     const stage = new StageStore<PixelDocument>(asset, '05-door')
     const version = (await stage.readVersion(1))!
     const mark = join(stage.dir, 'exported', 'v1.json')
+    const proof = join(d.lib.root, 'exports', '.door-sets', d.asset.meta.assetId + '.json')
+    const originalMark = await readFile(mark)
+    const savedProof = await readFile(proof)
+    expect(JSON.parse(savedProof.toString('utf8'))).toMatchObject({
+      version: 1, libraryId: d.lib.info.libraryId, assetId: d.asset.meta.assetId, exportVersion: 1
+    })
+    expect(JSON.parse(savedProof.toString('utf8')).cells.sort()).toEqual(published)
+
+    // When the last step fails, both the previously sent stage and all cell directories roll back.
+    await rename(proof, proof + '.saved')
+    await mkdir(join(proof, 'blocked'), { recursive: true })
+    const doorSettings = d.settings as Extract<TileKindSettings, { kind: 'door' }>
+    await expect(publishDoorSet(d.lib, asset, stage, version, doorSettings)).rejects.toThrow()
+    expect(await readFile(mark)).toEqual(originalMark)
+    for (const id of published) {
+      expect(JSON.parse(await readFile(join(d.lib.root, 'exports', id, 'export.json'), 'utf8')).exportVersion, id).toBe(1)
+    }
+    await rm(proof, { recursive: true })
+    await rename(proof + '.saved', proof)
+
     await rm(mark, { force: true })
     await mkdir(join(mark, 'blocked'), { recursive: true })
     await expect(publishDoorSet(d.lib, asset, stage, version, d.settings as Extract<TileKindSettings, { kind: 'door' }>)).rejects.toThrow()
     const names = await readdir(join(d.lib.root, 'exports'))
-    expect(names.filter((name) => name.startsWith('.'))).toEqual([])
-    expect(names.length).toBe(18)
+    expect(names.filter((name) => name.startsWith('.'))).toEqual(['.door-sets'])
+    expect(names.filter((name) => !name.startsWith('.'))).toHaveLength(18)
     for (const id of doorCellIds(d.asset.meta.assetId, 'quarter')) {
       expect(JSON.parse(await readFile(join(d.lib.root, 'exports', id, 'export.json'), 'utf8')).exportVersion, id).toBe(1)
     }
@@ -225,7 +245,7 @@ describe.skipIf(!pythonPath)('W96 쿼터뷰 문틀 벌 흐름', () => {
     }
     await d.through('05-door')
     expect(await sendToGame(d.lib, d.asset.meta.assetId, 1, { resourceRoot: process.cwd(), pythonPath })).toMatchObject({ exportVersion: 2 })
-    const published = (await readdir(exportsDir)).sort()
+    const published = (await readdir(exportsDir)).filter((name) => !name.startsWith('.')).sort()
     expect(published).toHaveLength(12)
     for (const id of lockedIds) expect(published).not.toContain(id)
     for (const id of published) {

@@ -283,6 +283,13 @@ test('11. 벽 세트와 문틀 벌로 방 입구 만들기', async ({}, testInfo
           const states = ['closed', 'open', 'locked']
           const pictures = new Map<string, Buffer>()
           const publishedIds = (await published()).sort()
+          const first = JSON.parse(await readFile(join(fixture.bundleDir(publishedIds[0]), 'export.json'), 'utf8'))
+          const proofPath = join(fixture.library.root, 'exports', '.door-sets', first.doorSet.assetId + '.json')
+          await expect.poll(() => readFile(proofPath, 'utf8').then(value => JSON.parse(value), () => null)).toMatchObject({
+            version: 1, libraryId: first.libraryId, assetId: first.doorSet.assetId, exportVersion: first.exportVersion
+          })
+          const proof = JSON.parse(await readFile(proofPath, 'utf8'))
+          expect([...proof.cells].sort()).toEqual(publishedIds)
           for (const id of publishedIds) {
             const dir = fixture.bundleDir(id)
             const manifest = JSON.parse(await readFile(join(dir, 'export.json'), 'utf8'))

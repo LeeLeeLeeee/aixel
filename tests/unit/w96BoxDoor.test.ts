@@ -174,7 +174,7 @@ describe.skipIf(!pythonPath)('W96 문틀 벌 흐름', () => {
     await d.confirm('05-door')
 
     expect(await sendToGame(d.lib, d.asset.meta.assetId, 1, { resourceRoot: process.cwd(), pythonPath })).toMatchObject({ exportVersion: 1 })
-    const exports = await readdir(join(d.lib.root, 'exports'))
+    const exports = (await readdir(join(d.lib.root, 'exports'))).filter((name) => !name.startsWith('.'))
     expect(exports).not.toContain(d.asset.meta.assetId)
     expect(await lastExport(d.lib, d.asset.meta.assetId)).toMatchObject({ exportVersion: 1 })
     for (const [side, label] of [['up', '위'], ['down', '아래'], ['side', '왼쪽'], ['side-right', '오른쪽']] as const) {

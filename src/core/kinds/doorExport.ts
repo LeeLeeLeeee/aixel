@@ -3,12 +3,12 @@
  * bundle in `exports/<cell id>/`, the same files a W95 door frame prop has. The door set itself has no bundle folder.
  */
 import { createHash, randomBytes } from 'node:crypto'
-import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { PropJson } from '../../shared/kinds'
 import { DOOR_SIDE_LABELS, DOOR_STATE_LABELS, DOOR_STATES, doorCell, doorFrames, type DoorSettings, type DoorSide, type DoorState, type DoorWallHeight, type TileKindSettings } from '../../shared/tileKinds'
 import { saveAssetMeta, type AssetHandle } from '../asset'
-import { exists, readJson, writeJsonAtomic } from '../fsx'
+import { exists, readJson, writeFileAtomic, writeJsonAtomic } from '../fsx'
 import { sha256 } from '../hash'
 import { libraryPaths, type Library } from '../library'
 import type { PixelDocument } from '../methods/pixel/document'
@@ -79,9 +79,8 @@ export function quarterDoorPlacement(size: number) {
  * Publishes the cells of `version` (the door set's confirmed 05) under one export version and removes the bundles of
  * cells this version no longer has (잠김 left out on a later send), as one change: every cell is written to a temp
  * folder first; then the old bundles (the cells written and the cells dropped) are moved aside and the new ones moved in,
- * and only when every move went and the asset's export version and the version's sent mark are written does it drop the
- * old bundles. On a failure at any of these steps the moves are undone, the export version goes back, the library keeps
- * the bundles it had, and the version is not marked, so the send can be tried again.
+ * then writes the asset's export version and the stage's sent mark. The library proof is written last, so Workbench
+ * can use the cell list only once the whole set is published. A failed send restores the previous bundles and marks.
  */
 export async function publishDoorSet(lib: Library, asset: AssetHandle, stage: StageStore, version: VersionFile<PixelDocument>,
   settings: Extract<TileKindSettings, { kind: 'door' }>) {
@@ -102,6 +101,12 @@ export async function publishDoorSet(lib: Library, asset: AssetHandle, stage: St
   const exportedAt = new Date().toISOString()
   const root = libraryPaths.exports(lib.root)
   await mkdir(root, { recursive: true })
+  const sentMark = join(stage.dir, 'exported', `v${version.version}.json`)
+  const previousMark = await readFile(sentMark).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return undefined
+    throw error
+  })
+  let wroteSentMark = false
   const run = randomBytes(4).toString('hex')
   const cells: { id: string; tmp: string; exportJson: Record<string, unknown> }[] = []
   const moved: { id: string; aside: string | null; placed: boolean }[] = []
@@ -149,10 +154,21 @@ export async function publishDoorSet(lib: Library, asset: AssetHandle, stage: St
     }
     asset.meta.lastExportVersion = exportVersion
     await saveAssetMeta(asset)
-    await writeJsonAtomic(join(stage.dir, 'exported', `v${version.version}.json`), { exportVersion, documentHash: version.documentHash })
+    await writeJsonAtomic(sentMark, { exportVersion, documentHash: version.documentHash })
+    wroteSentMark = true
+    const assetId = asset.meta.assetId.toLowerCase()
+    await writeJsonAtomic(join(root, '.door-sets', assetId + '.json'), {
+      version: 1, libraryId: lib.info.libraryId, assetId, exportVersion, cells: publishedIds
+    })
   } catch (error) {
     // When even the undo fails, an earlier mark of this version would say it is sent: it goes, so the send can be tried again.
-    await undoDoorMoves(lib, moved).catch(() => rm(join(stage.dir, 'exported', `v${version.version}.json`), { force: true }))
+    try {
+      await undoDoorMoves(lib, moved)
+      if (wroteSentMark && previousMark) await writeFileAtomic(sentMark, previousMark)
+      if (wroteSentMark && !previousMark) await rm(sentMark, { force: true })
+    } catch {
+      await rm(sentMark, { force: true }).catch(() => undefined)
+    }
     await Promise.all(cells.map(({ tmp }) => rm(tmp, { recursive: true, force: true })))
     if (asset.meta.lastExportVersion !== lastExportVersion) {
       asset.meta.lastExportVersion = lastExportVersion
