@@ -174,7 +174,7 @@ describe.skipIf(!pythonPath)('W96 문틀 벌 흐름', () => {
     await d.confirm('05-door')
 
     expect(await sendToGame(d.lib, d.asset.meta.assetId, 1, { resourceRoot: process.cwd(), pythonPath })).toMatchObject({ exportVersion: 1 })
-    const exports = await readdir(join(d.lib.root, 'exports'))
+    const exports = (await readdir(join(d.lib.root, 'exports'))).filter((name) => !name.startsWith('.'))
     expect(exports).not.toContain(d.asset.meta.assetId)
     expect(await lastExport(d.lib, d.asset.meta.assetId)).toMatchObject({ exportVersion: 1 })
     for (const [side, label] of [['up', '위'], ['down', '아래'], ['side', '왼쪽'], ['side-right', '오른쪽']] as const) {
@@ -183,6 +183,7 @@ describe.skipIf(!pythonPath)('W96 문틀 벌 흐름', () => {
         const manifest = JSON.parse(await readFile(join(dir, 'export.json'), 'utf8'))
         expect(manifest).toMatchObject({ version: 2, kind: 'prop', exportVersion: 1, name: `돌문 · ${label} ${word}`,
           assetId: doorCellId(d.asset.meta.assetId, side, state), doorSet: { assetId: d.asset.meta.assetId, side, state } })
+        expect([...(manifest.doorSet.cells ?? [])].sort()).toEqual([...exports].sort())
         expect(Object.keys(manifest.files).sort()).toEqual(['asset.json', 'prop.json', 'prop.png'])
         expect(JSON.parse(await readFile(join(dir, 'prop.json'), 'utf8'))).toEqual({
           footprint: [1, 1], tileSize: T, anchor: [T / 2, T], collision: { x: 0, y: T - 2, width: T, height: 2 },
@@ -195,7 +196,7 @@ describe.skipIf(!pythonPath)('W96 문틀 벌 흐름', () => {
     }
   }, 240_000)
 
-  it('보낼 때 이 판에 없는 칸의 묶음은 지워져 gw가 빠짐으로 안다', async () => {
+  it('보낼 때 잠김 칸은 이전 묶음과 새 셀 목록에서 빠진다', async () => {
     const d = await doorSet(['closed', 'open'])
     const locked = join(d.lib.root, 'exports', doorCellId(d.asset.meta.assetId, 'up', 'locked'))
     await mkdir(locked, { recursive: true })
@@ -205,7 +206,12 @@ describe.skipIf(!pythonPath)('W96 문틀 벌 흐름', () => {
     expect(await sendToGame(d.lib, d.asset.meta.assetId, 1, { resourceRoot: process.cwd(), pythonPath })).toMatchObject({ exportVersion: 4 })
     const exports = new Set(await readdir(join(d.lib.root, 'exports')))
     expect(exports.has(doorCellId(d.asset.meta.assetId, 'up', 'locked'))).toBe(false)
-    expect(doorCellIds(d.asset.meta.assetId).filter((id) => exports.has(id))).toHaveLength(8)
+    const published = doorCellIds(d.asset.meta.assetId).filter((id) => exports.has(id)).sort()
+    expect(published).toHaveLength(8)
+    for (const id of published) {
+      const manifest = JSON.parse(await readFile(join(d.lib.root, 'exports', id, 'export.json'), 'utf8'))
+      expect([...(manifest.doorSet.cells ?? [])].sort()).toEqual(published)
+    }
   }, 240_000)
 
   it('리뷰 2: 보내다 중간에 막히면 전에 보낸 칸이 그대로 남고 보냄 표식이 없어 다시 보낼 수 있다', async () => {

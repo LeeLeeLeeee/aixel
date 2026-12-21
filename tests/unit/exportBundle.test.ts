@@ -346,11 +346,15 @@ describe('W93 문틀 보내기', () => {
   } as const
   const directed = { exitSide: 'up', exitState: 'locked', exitSet: 'stone_door' } as const
 
-  it.each([{}, directed])('문틀 설정을 prop.json에 저장합니다 (%j)', async (exit) => {
+  it.each([
+    ['top-down', {}],
+    ['top-down', directed],
+    ['side', { exitSide: 'side', exitState: 'locked', exitSet: 'side_door' }]
+  ] as const)('문틀 설정을 prop.json에 저장합니다 (%s, %j)', async (view, exit) => {
     const lib = await tempLibrary()
     const { asset } = await createKindAsset({
       root: lib.root, name: '돌 문틀', request: '회색 돌 문틀', gameId: null,
-      settings: { kind: 'prop', prop: { ...prop, ...exit } }
+      settings: { kind: 'prop', prop: { ...prop, view, ...exit } }
     })
     const image = blankImage(16, 16)
     setPixel(image, 8, 14, RED)
@@ -364,6 +368,7 @@ describe('W93 문틀 보내기', () => {
     const { dir } = await writeExportBundle(lib, asset.meta.assetId)
     const value = JSON.parse(await readFile(join(dir, 'prop.json'), 'utf8'))
     expect(value).toEqual({ footprint: [1, 1], tileSize: 16, anchor: [8, 16], collision, exitFrame: true, ...exit })
+    expect(JSON.parse(await readFile(join(dir, 'export.json'), 'utf8'))).not.toHaveProperty('doorSet')
   })
 
   it('위에서 본 문틀의 3칸 높이와 저장된 틀린 기준점을 막습니다', async () => {

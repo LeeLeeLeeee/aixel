@@ -3,7 +3,7 @@
  * the front sides low, 05 checks them on the wall set's turnable rooms, and one send publishes a prop bundle per frame
  * with `exitWallHeight` (docs/contracts/w96-box-door.md 「쿼터뷰」).
  */
-import { mkdir, readdir, readFile, rm } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { openAsset, type AssetHandle } from '../../src/core/asset'
@@ -19,7 +19,7 @@ import { pixelDocument } from '../../src/core/stages/pictures'
 import type { RunStartRequest } from '../../src/shared/runs'
 import type { StageCheck, StageTarget, StageView } from '../../src/shared/stages'
 import {
-  BOX_WALL_MATERIAL_SLOT, DOOR_LEAF_SLOT, DOOR_WALL_SLOT, QUARTER_DOOR_FRAMES, doorCanvas, tileKindSettingsProblem, type TileKindSettings
+  BOX_WALL_MATERIAL_SLOT, DOOR_LEAF_SLOT, DOOR_WALL_SLOT, QUARTER_DOOR_FRAMES, doorCanvas, tileKindSettingsProblem, type DoorState, type TileKindSettings
 } from '../../src/shared/tileKinds'
 import { tempDir, tempLibrary } from './helpers'
 
@@ -86,7 +86,7 @@ function stages(lib: Library, asset: AssetHandle) {
 }
 
 /** A quarter box wall set (two variants) through 05, and a gold leaf material. */
-async function quarterDoorSet() {
+async function quarterDoorSet(states: DoorState[] = ['closed', 'open', 'locked']) {
   const lib = await tempLibrary()
   const wallMaterial = await material(lib, '돌', [stone([170, 80, 70], 1), stone([80, 150, 90], 2)])
   const wallSettings: TileKindSettings = { kind: 'wall', wall: { view: 'quarter', shape: 'box', tileSize: T, variants: 2, actor: null,
@@ -98,7 +98,7 @@ async function quarterDoorSet() {
   const wallRef = { assetId: wall.meta.assetId, stageId: '05-wall', version: version.version, hash: version.documentHash }
   const leaf = await material(lib, '금빛 나무', [stone([190, 160, 70], 5)])
   const settings: TileKindSettings = { kind: 'door', door: { view: 'quarter', tileSize: T, wall: wall.meta.assetId,
-    leaf: leaf.asset.meta.assetId, states: ['closed', 'open', 'locked'], exitSet: 'stone_gate' } }
+    leaf: leaf.asset.meta.assetId, states, exitSet: 'stone_gate' } }
   const { asset } = await createKindAsset({ root: lib.root, name: '돌문', request: '돌문', gameId: null, settings,
     assetInputs: [{ slot: DOOR_WALL_SLOT, assetId: wall.meta.assetId, version: wallRef },
       { slot: DOOR_LEAF_SLOT, assetId: leaf.asset.meta.assetId, version: leaf.ref }] })
@@ -176,12 +176,14 @@ describe.skipIf(!pythonPath)('W96 쿼터뷰 문틀 벌 흐름', () => {
     await d.confirm('05-door')
 
     expect(await sendToGame(d.lib, d.asset.meta.assetId, 1, { resourceRoot: process.cwd(), pythonPath })).toMatchObject({ exportVersion: 1 })
-    expect((await readdir(join(d.lib.root, 'exports'))).filter((name) => !name.startsWith('.')).length).toBe(18)
+    const published = (await readdir(join(d.lib.root, 'exports'))).filter((name) => !name.startsWith('.')).sort()
+    expect(published).toHaveLength(18)
     for (const { side, height } of QUARTER_DOOR_FRAMES) {
       for (const state of ['closed', 'open', 'locked'] as const) {
         const dir = join(d.lib.root, 'exports', doorCellId(d.asset.meta.assetId, side, state, height))
         const manifest = JSON.parse(await readFile(join(dir, 'export.json'), 'utf8'))
         expect(manifest).toMatchObject({ kind: 'prop', exportVersion: 1, doorSet: { side, state, height } })
+        expect([...(manifest.doorSet.cells ?? [])].sort()).toEqual(published)
         expect(manifest.name.includes('낮게')).toBe(height === 'low')
         expect(JSON.parse(await readFile(join(dir, 'prop.json'), 'utf8'))).toEqual({
           footprint: [1, 1], tileSize: T, ...quarterDoorPlacement(T),
@@ -200,16 +202,55 @@ describe.skipIf(!pythonPath)('W96 쿼터뷰 문틀 벌 흐름', () => {
     const stage = new StageStore<PixelDocument>(asset, '05-door')
     const version = (await stage.readVersion(1))!
     const mark = join(stage.dir, 'exported', 'v1.json')
+    const proof = join(d.lib.root, 'exports', '.door-sets', d.asset.meta.assetId + '.json')
+    const originalMark = await readFile(mark)
+    const savedProof = await readFile(proof)
+    expect(JSON.parse(savedProof.toString('utf8'))).toMatchObject({
+      version: 1, libraryId: d.lib.info.libraryId, assetId: d.asset.meta.assetId, exportVersion: 1
+    })
+    expect(JSON.parse(savedProof.toString('utf8')).cells.sort()).toEqual(published)
+
+    // When the last step fails, both the previously sent stage and all cell directories roll back.
+    await rename(proof, proof + '.saved')
+    await mkdir(join(proof, 'blocked'), { recursive: true })
+    const doorSettings = d.settings as Extract<TileKindSettings, { kind: 'door' }>
+    await expect(publishDoorSet(d.lib, asset, stage, version, doorSettings)).rejects.toThrow()
+    expect(await readFile(mark)).toEqual(originalMark)
+    for (const id of published) {
+      expect(JSON.parse(await readFile(join(d.lib.root, 'exports', id, 'export.json'), 'utf8')).exportVersion, id).toBe(1)
+    }
+    await rm(proof, { recursive: true })
+    await rename(proof + '.saved', proof)
+
     await rm(mark, { force: true })
     await mkdir(join(mark, 'blocked'), { recursive: true })
     await expect(publishDoorSet(d.lib, asset, stage, version, d.settings as Extract<TileKindSettings, { kind: 'door' }>)).rejects.toThrow()
     const names = await readdir(join(d.lib.root, 'exports'))
-    expect(names.filter((name) => name.startsWith('.'))).toEqual([])
-    expect(names.length).toBe(18)
+    expect(names.filter((name) => name.startsWith('.'))).toEqual(['.door-sets'])
+    expect(names.filter((name) => !name.startsWith('.'))).toHaveLength(18)
     for (const id of doorCellIds(d.asset.meta.assetId, 'quarter')) {
       expect(JSON.parse(await readFile(join(d.lib.root, 'exports', id, 'export.json'), 'utf8')).exportVersion, id).toBe(1)
     }
     expect(asset.meta.lastExportVersion).toBe(1)
     expect((await openAsset(d.lib, d.asset.meta.assetId)).meta.lastExportVersion).toBe(1)
+  }, 300_000)
+  it('잠김을 빼면 높은 칸과 낮은 칸 모두 새 셀 목록에서 빠진다', async () => {
+    const d = await quarterDoorSet(['closed', 'open'])
+    const lockedIds = QUARTER_DOOR_FRAMES.map(({ side, height }) => doorCellId(d.asset.meta.assetId, side, 'locked', height))
+    const exportsDir = join(d.lib.root, 'exports')
+    for (const id of lockedIds) {
+      const dir = join(exportsDir, id)
+      await mkdir(dir, { recursive: true })
+      await writeFile(join(dir, 'export.json'), JSON.stringify({ exportVersion: 1 }))
+    }
+    await d.through('05-door')
+    expect(await sendToGame(d.lib, d.asset.meta.assetId, 1, { resourceRoot: process.cwd(), pythonPath })).toMatchObject({ exportVersion: 2 })
+    const published = (await readdir(exportsDir)).filter((name) => !name.startsWith('.')).sort()
+    expect(published).toHaveLength(12)
+    for (const id of lockedIds) expect(published).not.toContain(id)
+    for (const id of published) {
+      const manifest = JSON.parse(await readFile(join(exportsDir, id, 'export.json'), 'utf8'))
+      expect([...(manifest.doorSet.cells ?? [])].sort()).toEqual(published)
+    }
   }, 300_000)
 })
