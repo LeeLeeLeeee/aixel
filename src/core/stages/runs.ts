@@ -10,7 +10,7 @@ import { execFile } from 'node:child_process'
 import { openBodyPlan, startBodyPlan } from '../bodyPlanLibrary'
 import { characterView, partsSourceProblem, partsText, readPartsSource } from '../partsToBody'
 import { drawPoseGuidePng, mannequinDesignRule, standardDesignPoseRule } from '../methods/pixel/mannequin'
-import { readAssetStyleImage, readAssetStyleSnapshot } from '../styles'
+import { readAssetStyleImage, readAssetStyleSnapshot, withStyleLock } from '../styles'
 import { IMAGE_GEN_REFERENCE_LIMIT, STYLE_REFERENCE_RULE, styleDescription, styleReferenceSheet, type CandidateDesignStyle } from './stylePrompts'
 import { assetBodyPlan, bodyPlanFor } from '../../shared/bodyPlan'
 import { lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
@@ -169,6 +169,24 @@ export async function withFittedModel(ctx: StageContext, inputs: InputRef[]): Pr
   throw new Error(`손질 ${touch.version}판에 맞춘 확정 모형이 없습니다. 모형 단계에서 손질 ${touch.version}판에 맞춰 확정한 뒤 실행해 주세요`)
 }
 
+// Called under graphLock after validating the run. Keep style edits and all kind-specific fields.
+async function saveFirstDesignRequest(ctx: StageContext, text: string): Promise<string> {
+  if (typeof text !== 'string' || !text.trim()) throw new Error('요청 글을 적어 주세요.')
+  if (ctx.id !== DESIGN) throw new Error('디자인 단계에서만 요청 글을 고칠 수 있습니다.')
+  const request = text.trim()
+  const { asset } = ctx
+  return withStyleLock(asset.lib, async () => {
+    const file = join(asset.dir, asset.meta.kind === 'character' ? 'character-request.json' : 'kind-request.json')
+    const saved = asRecord(await readJson(file), '에셋 요청')
+    if (saved.request === request) return request
+    if ((await readCandidates(asset)).length || await store(ctx).latestVersion()) {
+      throw new Error('첫 시안을 받기 전에만 요청 글을 고칠 수 있습니다.')
+    }
+    await writeJsonAtomic(file, { ...saved, request })
+    return request
+  })
+}
+
 export async function prepareStageRun(request: RunStartRequest, options: PrepareStageOptions = {}): Promise<PreparedStageRun> {
   const { task } = request
   // Before the target is read: a request for a missing asset is refused with this, not a missing file.
@@ -246,6 +264,9 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
     }
     const { scope, editableCuts } = runScopeFor(ctx, task, start, run)
     const design = start.design && { ...start.design, ...await designStyle(ctx.asset, task) }
+    if (task.kind === 'stage' && task.design?.request !== undefined) {
+      spec.request = await saveFirstDesignRequest(ctx, task.design.request)
+    }
     const prompt = stagePrompt(ctx, { guide, spec, tile, design, task, reason, rigScope })
     return {
       asset: ctx.asset, ctx, target: request.target, task, worker: run.worker, draft, baseDocument: start.baseDocument, aiDraft: start.aiDraft,

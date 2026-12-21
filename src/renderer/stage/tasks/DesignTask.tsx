@@ -291,7 +291,7 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
   const pickedWorker = useRunChoice('pair', lastChoice)
   const firstRun = candidates.length === 0 && stage.versions.length === 0
   const requestForm: RedoForm = !firstRun && !picked ? { ...form, kind: 'restart' } : form
-  const runTask = firstRun ? firstTask(stage, form.count) : redoTask(stage, requestForm)
+  const runTask = firstRun ? firstTask(stage, form.count, form.designRequest) : redoTask(stage, requestForm)
   const worker = workerFor(stage.def, pickedWorker.choice)
   const scope = scopeText(stage, runTask, null, workerLabel(worker))
   const sendWhy = busy === 'sending' ? '보내는 중입니다…' : refreshing ? '작업본을 읽는 중입니다…'
@@ -441,8 +441,10 @@ export function DesignTask(p: Parameters<typeof useDesignTask>[0] & {
   const d = useDesignTask(p)
   return <DesignWorkspace {...p.workspace} root={p.root} assetId={p.assetId} stage={p.stage} runs={p.runs}
     flow={d.improve} busy={d.locked} onPick={(id) => void d.choose(id)} handoff={p.onPixel}
-    request={{ first: d.firstRun, count: d.form.count, setCount: (count) => d.setForm({ ...d.form, count }), reason: d.form.reason,
-      setReason: (reason) => d.setForm({ ...d.form, reason }), restart: d.form.kind === 'restart' || !p.stage.design?.pickedId,
+    request={{ first: d.firstRun, count: d.form.count, setCount: (count) => d.setForm({ ...d.form, count }),
+      text: d.firstRun ? d.form.designRequest ?? p.stage.designRequest ?? '' : d.form.reason,
+      setText: (text) => d.setForm({ ...d.form, [d.firstRun ? 'designRequest' : 'reason']: text }),
+      restart: d.form.kind === 'restart' || !p.stage.design?.pickedId,
       setRestart: (restart) => d.setForm({ ...d.form, kind: restart ? 'restart' : 'reason' }),
       worker: d.pick, scope: d.scope, send: () => void d.send(), why: d.sendWhy }}
     confirm={{ id: 'confirm', label: '현재 그림으로 디자인 확정', disabledWhy: d.confirmWhy ?? (d.locked || !d.confirmHash ? '확정할 수 없음' : null),
