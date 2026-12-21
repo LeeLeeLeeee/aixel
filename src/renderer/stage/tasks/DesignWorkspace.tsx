@@ -12,7 +12,7 @@ import type { CanvasBarProps } from '../../workspace/CanvasBar'
 import { pictureShortcutBlocked, WorkspaceFrame } from '../../workspace/WorkspaceFrame'
 import { RUN_END_WORDS } from '../../workspace/runEndWords'
 import type { WorkspaceCommand, WorkspaceTask } from '../../workspace/contract'
-import { canvasWords, designNotice, isEnded, ro } from '../words'
+import { canvasWords, designBatch, designNotice, isEnded, ro, workerLabel } from '../words'
 import { ErrorDetail, SideBySideToggle, styleWord } from './DesignRedraw'
 import type { useDesignImprove } from './DesignImprove'
 import { improveStateWord, pixelizeStateWord, type StepPicture } from './DesignPixelize'
@@ -76,6 +76,17 @@ function provenance(candidate: DesignCandidate | undefined): string {
   if (!candidate) return ''
   if (candidate.tool === 'asset') return candidate.note ?? candidate.assetInputs?.map((input) => `${input.source.name} ${input.version}판`).join(' · ') ?? ''
   return `시안 ${candidate.number}`
+}
+
+function designIssue(run: RunView, showTool: boolean) {
+  const { failure } = run
+  const filtered = failure?.imageModeration || failure?.code === 'image-moderation' ||
+    (failure?.code === 'result-missing' && savedImageModerationBlocked(failure.detail ?? ''))
+  const reason = filtered ? IMAGE_MODERATION_REASON : failure?.reason ?? run.cancelReason
+  const detail = !filtered && failure?.code === 'result-missing' && failure.detail !== reason ? failure.detail : null
+  const label = workerLabel(run.worker)
+  const named = (text?: string | null) => showTool && text && !text.startsWith(label) ? `${label} · ${text}` : text
+  return { reason: named(reason), detail: named(detail) }
 }
 
 export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
@@ -259,11 +270,10 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     }
     const why = request.why ?? (request.first && !request.text.trim() ? '요청 글을 적어 주세요.' : null)
     const requestLabel = request.first ? '시안 요청' : '시안 다시 요청'
-    const failure = latest?.failure
+    const batch = designBatch(stage, designRuns)
+    const results = batch.length ? batch : latest ? [latest] : []
     const failed = latest?.state === 'failed'
     const canceled = latest?.state === 'canceled'
-    const filtered = failed && (failure?.imageModeration || failure?.code === 'image-moderation' ||
-      (failure?.code === 'result-missing' && savedImageModerationBlocked(failure.detail ?? '')))
     next = running ? action('요청 중', idle, '시안 요청 중')
       : makingRequest ? action('시안 요청 보내기', () => { request.send(); setMakingRequest(false) }, why ?? (p.busy ? '작업 중' : null))
         : failed || canceled ? action('다시 요청', showRequest, p.busy ? '작업 중' : null)
@@ -272,8 +282,10 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     state = running ? active.some((run) => run.stopping) ? '그만두는 중' : '시안 요청 중'
       : failed ? RUN_END_WORDS.failed : canceled ? RUN_END_WORDS.canceled
         : picked ? `시안 ${picked.number} 고름` : candidates.length ? `시안 ${candidates.length}장` : '시안 없음'
-    detail = filtered ? IMAGE_MODERATION_REASON : failure?.reason ?? latest?.cancelReason ?? designNotice(stage, p.runs) ?? detail
-    const failureDetail = !filtered && failure?.code === 'result-missing' && failure.detail !== detail ? failure.detail : null
+    const issues = results.filter(run => run.state === 'failed' || run.state === 'canceled')
+      .map(run => designIssue(run, batch.length > 0))
+    detail = [designNotice(stage, designRuns), ...issues.map(issue => issue.reason)].filter(Boolean).join(' / ') || detail
+    const failureDetail = issues.map(issue => issue.detail).filter(Boolean).join(' / ')
     bar = (
       <>
         {makingRequest ? (
@@ -339,6 +351,9 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
       : picked && secondary ? pair(picture(picked), picture(secondary))
         : secondary && candidates[1] ? pair(picture(secondary), picture(candidates[1])) : null)
       : <div className="dw-empty"><strong>{state}</strong>{detail ? <ErrorDetail text={detail} detail={failureDetail} /> : null}</div>
+    if (candidates.length && detail && (failureDetail || (batch.length && issues.length))) {
+      canvas = <><ErrorDetail text={detail} detail={failureDetail} />{canvas}</>
+    }
   } else if (step === '남길 특징') {
     next = action('이미지 개선', () => { open('이미지 개선'); void improve.start() }, improve.why)
     bar = (

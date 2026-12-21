@@ -1632,7 +1632,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     ? (file: string) => note(l, `중단 뒤 out/${file}을 읽을 수 없어 시안 후보에서 뺐습니다. 파일은 그대로 남겼습니다.`)
     : undefined
 
-  const finishMethod = async (l: AssetLive<P, S>, method: MethodRecord, answer: string | null) => {
+  const finishMethod = async (l: AssetLive<P, S>, method: MethodRecord, answer: string | null, tool: RunTool, generations: number) => {
     const { view } = l.record
     const { runId, target } = view
     const asset = await openTarget(target)
@@ -1665,6 +1665,9 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       method.completion = complete?.detail
       l.record.candidateIds = complete?.candidateIds ?? []
       if (method.generation) view.progress.done = complete?.candidateIds?.length ?? method.generation.count
+      if (target.stageId === '01-design' && complete?.candidateIds?.length === 0) {
+        return finishWithoutCandidates(l, tool, '시안', answer, generations)
+      }
       await finishDone(l, [complete?.message, method.warning, answer].filter(Boolean).join('\n') || null, l.record.aiDraft ? 'waiting' : 'accepted')
     })
   }
@@ -1766,7 +1769,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         if (l.cancelRequested) return await finishCanceled(l)
         return await finishDone(l, '덩어리 결과를 준비했습니다.', 'accepted')
       }
-      if (l.record.method) return await finishMethod(l, l.record.method, answer)
+      if (l.record.method) return await finishMethod(l, l.record.method, answer, toolId, generations)
       if (view.target.stageId === '01-design' && request.task.kind !== 'check' && opts.bridge.readDesignOutputs && opts.bridge.appendDesignCandidates && l.prepared) {
         const outputs = await opts.bridge.readDesignOutputs(l.prepared, l.workDir, unreadableDesign(l))
         const fromCandidate = request.task.kind === 'redo' ? request.task.design?.fromCandidate ?? undefined : undefined

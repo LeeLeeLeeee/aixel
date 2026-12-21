@@ -743,6 +743,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const cleanupTask = redoTask(stage, form)
   const cleanupScope = scopeText(stage, cleanupTask,
     input && form.kind === 'restart' ? `${input.label} ${form.inputVersion ?? input.versions.at(-1) ?? '?'}판` : null, workerLabel(worker))
+  const [designStart, setDesignStart] = useState<string | null>(null)
   const send = async (requested: RunTask = requestTask, scriptInput?: number, mode?: 'cleanup' | 'grid-retry'): Promise<void> => {
     const band = requested.kind === 'redo' && requested.design?.band === true
     const recalculateCleanup = mode === 'cleanup'
@@ -759,6 +760,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         ...(pinned !== null ? { inputVersion: pinned } : {})
       })
       if (!started.ok) return p.setMessage(started.error)
+      if (stage.def.candidates) setDesignStart(started.message)
       p.setMessage(directionStage ? null : started.message)
       setChosenDirections(null)
       setForm({ ...EMPTY_FORM, kind: form.kind === 'painted' ? baseKind : form.kind, count: form.count })
@@ -1074,7 +1076,11 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     : stageChip(stage, run, stages, runs)
   const shownTitle = titleLine(situation)
   const notice = designNotice(stage, runs)
-  const shownMessage = messageLine(situation, p.message ?? notice ?? null, runs)
+  // A second AI that couldn't start has no card. Keep that message alongside the first AI's result.
+  const stageMessage = notice && p.message && p.message === designStart
+    ? batch.length ? notice : `${notice} / ${p.message}`
+    : p.message ?? notice
+  const shownMessage = messageLine(situation, stageMessage ?? null, runs)
 
   // ── 그림 ──
   const resultMarks: Mark[] = [
@@ -2071,7 +2077,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     return <><TileWorkspace materialRedoReason={stage.def.id === MATERIAL_FINISH_STAGE ? p.materialRedoReason : undefined}
       edgeRun={edgeRun} opening={p.opening} key={stage.def.id} target={target} name={p.assetName} kind={kind} stage={stage} stages={stages}
       busy={p.busy || (!!result?.tileRepair && review.reading)} going={going} waiting={waiting} result={result} next={command} failed={failed}
-      message={tileSendError ?? p.message ?? notice ?? coverWords} onLibrary={p.onLibrary} onStage={p.onStage}
+      message={tileSendError ?? stageMessage ?? coverWords} onLibrary={p.onLibrary} onStage={p.onStage}
       onClassic={p.onClassic ? () => p.onClassic?.(stage.def.id) : undefined} onMakeDoorSet={p.onCreateDoorSet}
       onPick={(id) => void pickCandidate(id)} onEdit={(changed) => p.applyStage({ ok: true, stage: changed, message: null }, stage.def.id)}
       candidate={result?.tileRepair ? { view: result.tileRepair.work, onPaint: repairTile,

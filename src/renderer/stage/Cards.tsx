@@ -953,6 +953,7 @@ export function DesignBatchCard({ runs }: { runs: RunView[] }): React.JSX.Elemen
             <p className="design-batch-line" role="status">
               <strong>{run.worker.type === 'cli' ? RUN_TOOL_LABELS[run.worker.choice.tool] : run.worker.name}</strong> · 실행 {run.number} · {state(run)}
             </p>
+            {run.progress.designNotice && <p className="hint hint-warn" tabIndex={0}>{run.progress.designNotice}</p>}
             {run.state === 'failed' ? (
               <>
                 <p className="hint" tabIndex={0}>이유: {run.failure?.reason ?? '까닭을 남기지 않았습니다.'}{run.failure?.detail ? ` (${run.failure.detail})` : ''}</p>
