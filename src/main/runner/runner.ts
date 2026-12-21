@@ -52,7 +52,7 @@ import { finishTransfer, pendingBlockRun } from '../../core/stages/blocks'
 import { launchBlockJob, finishBlockJob } from '../../core/stages/blockJob'
 import { exists, readJson, writeFileAtomic, writeJsonAtomic } from '../../core/fsx'
 import { libraryPaths, openLibrary } from '../../core/library'
-import { claimRun, releaseRun, type RunClaim } from '../../core/runClaims'
+import { claimRun, releaseRun, renewClaim, withRunClaims, type RunClaim } from '../../core/runClaims'
 import { documentHash, StageStore } from '../../core/stage'
 import { scriptCleanupReview, type CleanupJudge } from '../../core/stages/cleanupReview'
 import { drawnJob } from '../../core/stages/drawnCuts'
@@ -69,6 +69,7 @@ import { methodContext, prepareMethod, registeredRuns, verifyMethodInputs, type 
 import { newOwner, ownerAlive, parseOwner, type RunOwner } from './owner'
 import { createRunResults, type RunResultRecord, type RunResultSource } from './runResults'
 import { MotionReviewReadError } from '../../core/stages/motionRuns'
+import { motionStageId } from '../../core/stages/motions'
 import { paintedArea, type PreparedRun, type ScriptResult, type StageBridge } from './stageBridge'
 
 export interface RunnerOptions<P extends PreparedRun, S extends ScriptResult> {
@@ -116,6 +117,8 @@ export interface Runner {
   assetRuns(root: string, assetId: string): Promise<RunView[]>
   /** Whether a start that claimed a stage (`runClaims`) may still be going: not yet listed in `assetRuns`. */
   startsGoing(claims: readonly RunClaim[]): Promise<boolean>
+  /** review-runrace 1: work on a stage that is not a run (a rig build) holds a claim on it while it goes. */
+  withStageClaim<T>(target: RunTarget, work: () => Promise<T>): Promise<T>
   /**
    * issues-final 35: the fit warnings of the motion stage's newest drawn candidate not taken (waiting or discarded),
    * from its run notes, when it was drawn on the draft `draftHash`. Empty when it was drawn on another state.
@@ -136,7 +139,9 @@ export interface Runner {
 }
 
 const RECORD_VERSION = 1
-const CLAIM_STALE_MS = 10 * 60_000
+/** A claim's lease: its holder renews it while it holds it, and one not renewed for this long was left behind. */
+const CLAIM_LEASE_MS = 60_000
+const CLAIM_RENEW_MS = 15_000
 const OUTPUT_MAX = 10 * 1024 * 1024
 const LINE_MAX = 64 * 1024
 const MEMORY_LINES = 500
@@ -469,8 +474,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   /** Per library: the read of its run records under way (one at a time). */
   const loading = new Map<string, Promise<void>>()
   let closing = false
-  /** Starts holding a claim on their stage (`runClaims`) and not yet listed in `runs`. */
-  const claiming = new Set<string>()
+  /** Starts and other work holding a claim on their stage (`runClaims`), by claim id: a start is not listed in `runs` yet. */
+  const claiming = new Map<string, Promise<unknown>>()
   const owner = newOwner((runId) => {
     if (claiming.has(runId)) return true
     const l = runs.get(runId)
@@ -840,9 +845,11 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
           !o.foreign && !ended(o.record.view.state) && o.record.method &&
           (!o.record.method.review || !!o.record.method.generation) && sameTarget(o.record.view.target, target)
         ) : []
-        await save(l)
-        if (publishes) await setMethodRun(opened, stageId, runId)
-        runs.set(runId, l)
+        await underClaims(target, async () => {
+          await save(l)
+          if (publishes) await setMethodRun(opened, stageId, runId)
+          runs.set(runId, l)
+        })
         return before
       })
       note(l, `실행 ${number}${josa(number, '을', '를')} 대기열에 넣었습니다.`)
@@ -887,23 +894,47 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
 
   /**
    * issues-final 34: from before it prepares until its run is saved, a start holds a claim on its stage, so 「초안 버리기」
-   * (which decides under the same lock) does not remove the stage it is about to use. Let go however the start ends.
+   * (which decides under the same lock) does not remove the stage it is about to use. The claim is a lease, renewed
+   * while held; let go however the work ends (a file that cannot be removed is cleared by the next discard).
    */
-  const claimed = async (target: RunTarget, runId: string, work: () => Promise<RunActResult>): Promise<RunActResult> => {
+  const holdClaim = <T>(target: RunTarget, id: string, work: () => Promise<T>): Promise<T> => {
     const assetDir = libraryPaths.asset(target.root, target.assetId)
-    claiming.add(runId)
-    try {
+    const claim = (): RunClaim => ({ runId: id, stageId: target.stageId, owner, at: now() })
+    const going = (async () => {
+      await claimRun(assetDir, claim())
+      const renew = setInterval(() => { renewClaim(assetDir, claim()).catch(() => undefined) }, CLAIM_RENEW_MS)
+      renew.unref?.()
       try {
-        await claimRun(assetDir, { runId, stageId: target.stageId, owner, at: now() })
-      } catch (error) {
-        return refuse(errorText(error))
+        return await work()
+      } finally {
+        clearInterval(renew)
+        for (let tries = 0; tries < 3; tries++) {
+          if (await releaseRun(assetDir, id).then(() => true, () => false)) break
+          await sleep(100)
+        }
       }
-      return await work()
-    } finally {
-      claiming.delete(runId)
-      await releaseRun(assetDir, runId).catch(() => undefined)
-    }
+    })()
+    claiming.set(id, going)
+    return going.finally(() => claiming.delete(id))
   }
+
+  const claimed = async (target: RunTarget, runId: string, work: () => Promise<RunActResult>): Promise<RunActResult> =>
+    holdClaim(target, runId, work).catch((error: unknown) => refuse(errorText(error)))
+
+  /**
+   * review-runrace 2, 8: a start writes into its stage and lists its run under the claims lock, and only while the app
+   * is not closing and the stage is still there: a start whose claim was taken as left behind while the motion was
+   * discarded stops here instead of making the stage again.
+   */
+  const underClaims = <T>(target: RunTarget, work: () => Promise<T>): Promise<T> =>
+    withRunClaims(libraryPaths.asset(target.root, target.assetId), async () => {
+      if (closing) throw new Error('앱을 닫는 중입니다.')
+      if (isMotionStage(target.stageId) &&
+          !Object.values((await openTarget(target)).meta.motions).some((id) => motionStageId(id) === target.stageId)) {
+        throw new Error('동작 초안이 지워져 실행을 시작하지 않았습니다.')
+      }
+      return work()
+    })
 
   const startStage = async (request: RunStartRequest, runId: string, companionOf?: string, sheetFrom?: Live<P, S>): Promise<RunActResult> => {
     const { target } = request
@@ -957,7 +988,12 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         !doc.layers.some((layer) => layer.id === selection.layerId && layer.visible && (layer.kind === 'pixel' || layer.kind === 'fx')))) {
         return refuse('선택한 컷과 그림 레이어를 다시 확인해 주세요')
       }
-      baseHash = await createAiDraft(prepared.asset, target.stageId, runId, doc)
+      try {
+        baseHash = await underClaims(target, () => createAiDraft(prepared.asset, target.stageId, runId, doc))
+      } catch (error) {
+        await removeAiDraft(prepared.asset, target.stageId, runId).catch(() => undefined)
+        return refuse(errorText(error))
+      }
       aiDraft = openAiDraft(prepared.asset, target.stageId, runId).stageId
     }
     const number = await nextNumber(root)
@@ -974,13 +1010,14 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     // Runs another process holds are left to it. On 01 a run cuts only its own AI's (M12e: Codex and agy draw side by side).
     const sameDrawer = (o: Live<P, S>): boolean => target.stageId !== '01-design' ||
       (o.record.request.worker.type === 'cli' && request.worker.type === 'cli' && o.record.request.worker.choice.tool === request.worker.choice.tool)
-    const before =
+    const superseded = (): Live<P, S>[] =>
       request.task.kind === 'check'
         ? []
         : libraryRuns(root).filter(
-            (o) => !o.foreign && !ended(o.record.view.state) && o.record.view.task.kind !== 'check' && sameTarget(o.record.view.target, target) && sameDrawer(o) &&
+            (o) => o !== l && !o.foreign && !ended(o.record.view.state) && o.record.view.task.kind !== 'check' && sameTarget(o.record.view.target, target) && sameDrawer(o) &&
               sideKind(o.record.view.task) === sideKind(request.task)
           )
+    let before: Live<P, S>[] = []
     if (task.kind === 'redo' && task.fillFrom && libraryRuns(root).some((o) => isAssetLive(o) && sameTarget(o.record.view.target, target) &&
         (!ended(o.record.view.state) || o.record.view.decision === 'waiting'))) {
       await rm(folder, { recursive: true, force: true })
@@ -997,10 +1034,21 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       return refuse('이전 정리 결과를 처리하는 중입니다. 처리한 뒤 다시 실행해 주세요')
     }
     for (const old of waiting) old.busy = true
-    runs.set(runId, l)
     try {
-      if (opts.bridge.serializePreparedRun) await writeJsonAtomic(join(folder, 'prepared.json'), opts.bridge.serializePreparedRun(prepared))
-      await save(l)
+      try {
+        await underClaims(target, async () => {
+          // Picked in the same step that lists this run: of two starts that overlap, the later cuts the earlier.
+          before = superseded()
+          runs.set(runId, l)
+          if (opts.bridge.serializePreparedRun) await writeJsonAtomic(join(folder, 'prepared.json'), opts.bridge.serializePreparedRun(prepared))
+          await save(l)
+        })
+      } catch (error) {
+        // review-runrace 9: a run whose record was not saved is not left queued in memory.
+        runs.delete(runId)
+        await Promise.allSettled([rm(folder, { recursive: true, force: true }), ...(aiDraft ? [removeAiDraft(prepared.asset, target.stageId, runId)] : [])])
+        return refuse(errorText(error))
+      }
       for (const old of waiting) await decide(old, 'discarded', '정리를 다시 요청해 이전 결과와 선택을 버렸습니다.')
     } finally {
       for (const old of waiting) old.busy = false
@@ -2127,14 +2175,14 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     }
   }
 
-  // In this process a claim is going exactly while its start is (`claiming`, through the owner). Another process's
-  // claim counts while that process lives, up to a limit no start takes: each lock it waits on gives up within a
-  // minute, so a claim older than this was left by a start that ended without removing it.
+  // In this process a claim is going exactly while its work is (`claiming`, through the owner). Another process's claim
+  // counts while that process lives and keeps renewing it; one not renewed within the lease was left behind (a start
+  // that goes on after that checks its stage again before it writes, `underClaims`).
   const startsGoing = async (claims: readonly RunClaim[]): Promise<boolean> => {
     for (const claim of claims) {
       const by = parseOwner(claim.owner)
       if (!by) continue
-      if (by.pid !== process.pid && Date.now() - Date.parse(claim.at) > CLAIM_STALE_MS) continue
+      if (by.pid !== process.pid && Date.now() - Date.parse(claim.at) > CLAIM_LEASE_MS) continue
       if (await ownerAlive(by, claim.runId)) return true
     }
     return false
@@ -2206,6 +2254,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   return {
     start,
     startsGoing,
+    withStageClaim: (target, work) => holdClaim({ ...target, root: resolve(target.root) }, `work-${newRunId()}`, work),
     redoFitWarnings,
     retry,
     cancel,
@@ -2259,15 +2308,17 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     stopAll(reason) {
       closing = true
       const active = [...runs.values()].filter((l) => !l.foreign && !ended(l.record.view.state))
-      if (!active.length) return undefined
-      return Promise.allSettled(active.map(async (l) => {
+      // review-runrace 8: starts and other claimed work still going; a start lists no run once closing (`underClaims`).
+      const holding = [...claiming.values()].map((going) => going.catch(() => undefined))
+      if (!active.length && !holding.length) return undefined
+      return Promise.allSettled([...holding, ...active.map(async (l) => {
         if (!l.publishing && !l.ending) return cancel(l.record.view.runId, reason, true)
         if (!l.saveFailed) await Promise.race([l.ended, new Promise<void>(resolve => { l.onSaveFailed = resolve })])
         if (l.saveFailed === 'unsaved') {
           await writeJsonAtomic(join(l.folder, 'ending.json'), l.ending)
           l.saveFailed = 'backed-up'
         }
-      }))
+      })])
         .then((results) => {
           for (const result of results) if (result.status === 'rejected') throw result.reason
         })

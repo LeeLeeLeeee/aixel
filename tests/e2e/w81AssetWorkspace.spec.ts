@@ -1660,7 +1660,7 @@ test('W91/W92 동작: 빠진 컷을 다시 받고 선택·전체 요청 글을 �
     await writeFile(cli, (await readFile(cli, 'utf8')).replace(copy,
       `${copy}\n  while [ -f "${hold}" ]; do sleep 0.2; done\n  "$AIXEL_TEST_PYTHON" "${script}" "$dir" || exit 1`))
 
-    await open(async (page) => {
+    await open(async (page, app) => {
       const next = page.locator('.ws-next')
       await page.getByRole('button', { name: '톨', exact: true }).first().click()
       await expectNewMotion(page)
@@ -1829,10 +1829,31 @@ test('W91/W92 동작: 빠진 컷을 다시 받고 선택·전체 요청 글을 �
       await expect.poll(async () => (await readRuns()).find(({ runId, task }) => task.kind === 'redo' && runId !== pickedRun?.runId)?.task)
         .toMatchObject({ redo: { kind: 'cuts', frameIds: ['c1', 'c2', 'c3', 'c4', 'c5', 'c6'], reason: editedFull } })
       await expect(page.getByText(/3번 컷 · 받은 시트에서 그림이 칸 가장자리에 닿았습니다/).first()).toBeVisible({ timeout: 120_000 })
+      // review-runrace 4: while the discarded candidate's warnings are being read, the request waits for them.
+      await app.evaluate(({ ipcMain }) => {
+        const name = 'runs:redo-fit-warnings'
+        const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => unknown> })._invokeHandlers
+        const original = handlers.get(name)!
+        ipcMain.removeHandler(name)
+        ipcMain.handle(name, async (...args: unknown[]) => {
+          await new Promise<void>((resolve) => ipcMain.once('test-release-fit', () => resolve()))
+          return original(...args)
+        })
+        ipcMain.once('test-restore-fit', () => {
+          ipcMain.removeHandler(name)
+          ipcMain.handle(name, original)
+        })
+      })
       await page.getByRole('button', { name: '버리기', exact: true }).click()
       await expect(page.locator('.ws-state')).toContainText('후보를 버림')
       await full.click()
       await scope.selectOption('all')
+      await expect(dialog.getByRole('status')).toHaveText('맞춤 경고 읽는 중')
+      await expect(dialog.getByRole('button', { name: '다시 요청 · AI', exact: true })).toBeDisabled()
+      await app.evaluate(({ ipcMain }) => {
+        ipcMain.emit('test-restore-fit')
+        ipcMain.emit('test-release-fit')
+      })
       await expect(fullReason).toHaveValue(/컷 3: 받은 시트에서 그림이 칸 가장자리에 닿았습니다, 원본 시트 칸 가장자리에 투명 여백을 두게/)
       await full.click()
       // issues-final 35: the discarded candidate's warnings are read from its run, so the screen opened again asks them too.

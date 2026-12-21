@@ -9,7 +9,7 @@ import type { CellPoint, RedoRequest, StageView } from '../../shared/stages'
 import { RegionReferenceToggle } from '../common/RegionReferenceToggle'
 import { RunButton, RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { useAssetRuns } from '../common/TopBar'
-import { clearMotionRedoDraft, getMotionRedoRules, loadMotionRedoDrafts, motionRedoDraftKey, motionRedoReason, readMotionRedoDraft, saveMotionRedoDraft } from '../stage/motionRedoReason'
+import { clearMotionRedoDraft, getMotionRedoRules, loadMotionRedoDrafts, motionRedoDraftKey, motionRedoDraftsState, motionRedoReason, motionRedoSaveProblem, onMotionRedoDrafts, readMotionRedoDraft, saveMotionRedoDraft } from '../stage/motionRedoReason'
 import { usePopClose } from '../stage/usePopClose'
 import { redoBlock, scopeText, workerLabel } from '../stage/words'
 
@@ -112,7 +112,7 @@ export function EditorRun({ character, target, stage, run, docHash, canvas, laye
   )
 }
 
-export function MotionEditorRun({ target, docHash, canvas, layer, selection, checked, fitWarnings, ask, onStarted, back }: {
+export function MotionEditorRun({ target, docHash, canvas, layer, selection, checked, fitWarnings, readWhy, ask, onStarted, back }: {
   target: EditorTarget & { stageId: string }
   docHash: string
   canvas: Pick<EditorView, 'width' | 'height' | 'frameId'>
@@ -120,6 +120,8 @@ export function MotionEditorRun({ target, docHash, canvas, layer, selection, che
   selection: Rect | null
   checked: readonly string[]
   fitWarnings?: readonly string[]
+  /** review-runrace 4: the motion screen's reason to wait (its candidate warnings not read yet), or null. */
+  readWhy?: string | null
   /** W71 4-3: the pose section's 「다시 그리기」 opens this box with its cuts; a new `seq` opens it again. */
   ask?: (DrawAsk & { seq: number }) | null
   onStarted: (message: string) => void
@@ -132,12 +134,11 @@ export function MotionEditorRun({ target, docHash, canvas, layer, selection, che
   const [scope, setScope] = useState<'cuts' | 'all' | 'painted'>('cuts')
   const [motion, setMotion] = useState<MotionView | null>(null)
   const [, refreshReason] = useState(0)
-  // issues-final 35: the words written before the app started again.
-  useEffect(() => {
-    let live = true
-    void loadMotionRedoDrafts(root, assetId, stageId).then(() => { if (live) refreshReason((n) => n + 1) })
-    return () => { live = false }
-  }, [root, assetId, stageId])
+  // issues-final 35: the words written before the app started again (read again when the box opens after a failure).
+  useEffect(() => onMotionRedoDrafts(() => refreshReason((n) => n + 1)), [])
+  useEffect(() => { void loadMotionRedoDrafts(root, assetId, stageId) }, [root, assetId, stageId, open])
+  const draftsState = motionRedoDraftsState(root, assetId, stageId)
+  const saveProblem = motionRedoSaveProblem()
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   /** W71: the cuts a 「다시 그리기」 button put in; null when the box was opened by its own button. */
@@ -202,7 +203,9 @@ export function MotionEditorRun({ target, docHash, canvas, layer, selection, che
         : noCuts ? '동작 화면에서 컷 만들기 먼저'
           : motion.draftHash !== docHash ? '편집기의 작업본이 바뀌었습니다. 저장이 끝난 뒤 다시 열어 주세요.'
             : !selectedLayer && !frames.length ? hand.length ? '손질한 컷만 · 「손질한 컷도 다시 그리기」 켜기' : '다시 그릴 컷 없음'
-              : (selectedLayer || !rig) && !reason.trim() ? '고칠 곳과 이유 먼저' : pick.why
+              : draftsState === 'loading' ? '저장한 글 읽는 중' : draftsState === 'failed' ? '저장한 글을 읽지 못함 · 다시 열기'
+                : readWhy ? readWhy
+                  : (selectedLayer || !rig) && !reason.trim() ? '고칠 곳과 이유 먼저' : pick.why
 
   const send = async (): Promise<void> => {
     if (!motion || why || sending.current) return
@@ -220,7 +223,7 @@ export function MotionEditorRun({ target, docHash, canvas, layer, selection, che
         ...(selectedLayer ? { editorSelection: { frameId, layerId: selectedLayer.id } } : {})
       })
       if (!started.ok) return setError(started.error)
-      clearMotionRedoDraft(reasonKey)
+      await clearMotionRedoDraft(reasonKey)
       setOpen(false)
       const scope = selectedLayer ? `컷 ${cut}의 고른 곳` : `컷 ${numbers.join(', ')}`
       onStarted(started.message ?? (drawn && !selectedLayer
@@ -275,6 +278,7 @@ export function MotionEditorRun({ target, docHash, canvas, layer, selection, che
         : `${scope === 'all' ? '모든 컷' : cutsLabel} ${numbers.length ? numbers.join(', ') : '없음'}`}</p> : null}
       <div className="settings-foot">
         <span className="hint" role="status">{(motion ? error : null) ?? redoProblem ?? why ?? (busy ? '보내는 중…' : '')}</span>
+        {saveProblem ? <span className="hint hint-warn" role="alert">고칠 까닭을 저장하지 못해 다시 저장하는 중 · {saveProblem}</span> : null}
         {back && (waiting || noCuts) ? <button type="button" className="btn btn-sm" onClick={back.go}>{back.label}</button> : null}
         <RunButton pick={pick} disabled={!!why || busy} onClick={() => void send()} label="다시 요청" />
       </div>

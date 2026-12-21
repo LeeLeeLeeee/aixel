@@ -5,7 +5,9 @@ import { withStageLock } from './stageLock'
 
 // issues-final 34: a run start claims its stage before it prepares and lets go once its run record is saved (or the
 // start gave up). Removing a stage looks at the claims under the same lock, so it never deletes a stage a start that
-// is not listed yet is about to use, and a start made after the removal finds no stage.
+// is not listed yet is about to use, and a start made after the removal finds no stage. A start also writes into the
+// stage (its AI draft) and lists its run under the same lock, after checking the stage is still there, so a start
+// whose claim was taken as left behind stops instead of making the removed stage again.
 
 export interface RunClaim {
   runId: string
@@ -27,6 +29,12 @@ export async function claimRun(assetDir: string, claim: RunClaim): Promise<void>
     await mkdir(claimsDir(assetDir), { recursive: true })
     await writeJsonAtomic(join(claimsDir(assetDir), `${claim.runId}.json`), claim)
   })
+}
+
+/** The holder's renewal of its claim (a lease: a claim not renewed for a while is taken as left behind). */
+export async function renewClaim(assetDir: string, claim: RunClaim): Promise<void> {
+  const path = join(claimsDir(assetDir), `${claim.runId}.json`)
+  if (await exists(path)) await writeJsonAtomic(path, claim)
 }
 
 export async function releaseRun(assetDir: string, runId: string): Promise<void> {

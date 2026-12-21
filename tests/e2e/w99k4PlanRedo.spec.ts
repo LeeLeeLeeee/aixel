@@ -165,6 +165,18 @@ test('W99 k4 리뷰: 새 흐름에서 다시 그리기, 결과 대기 중 편집
   await test.step('다시 열어도 고친 계획과 다시 그릴 컷이 그대로', async () => {
     await open(async (page, app) => {
       const next = page.locator('.ws-next')
+      // review-runrace 3: the stored words are read slowly; the request waits for them.
+      await app.evaluate(({ ipcMain }) => {
+        const name = 'motions:read-redo-drafts'
+        const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => unknown> })._invokeHandlers
+        const original = handlers.get(name)!
+        ipcMain.removeHandler(name)
+        ipcMain.handleOnce(name, async (...args: unknown[]) => {
+          await new Promise<void>((resolve) => ipcMain.once('test-release-drafts', () => resolve()))
+          ipcMain.handle(name, original)
+          return original(...args)
+        })
+      })
       await page.getByRole('textbox', { name: '이름으로 찾기' }).fill('톨')
       await page.getByRole('row').filter({ has: page.getByRole('button', { name: '톨', exact: true }) }).getByRole('button', { name: '톨', exact: true }).click()
       await expectMotion(page, '걷기', 30_000)
@@ -174,7 +186,13 @@ test('W99 k4 리뷰: 새 흐름에서 다시 그리기, 결과 대기 중 편집
       await shot(page, '03-reopened')
       // issues-final 35: the words written for the redraw before the app was closed are back.
       await next.click()
+      // Blocked: the button shows 「막힌 곳 보기」, and pressing it says why.
+      await expect(next).toHaveText('막힌 곳 보기')
+      await next.click()
+      await expect(page.getByText('저장한 글 읽는 중').first()).toBeVisible()
+      await app.evaluate(({ ipcMain }) => ipcMain.emit('test-release-drafts'))
       await expect(page.getByRole('textbox', { name: '고칠 곳과 이유', exact: true })).toHaveValue(/^발끝을 세워 주세요/)
+      await expect(next).toHaveText('다시 요청 · 1컷 · AI')
       await page.getByRole('button', { name: '그만두기', exact: true }).click()
       await expect(next).toHaveText('다시 그리기 · 1컷')
 

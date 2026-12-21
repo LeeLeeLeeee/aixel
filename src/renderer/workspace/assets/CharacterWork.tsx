@@ -23,7 +23,7 @@ import { drawingRetries, paintedCutIndex } from './motionDrawing'
 import type { TodoFocus } from '../../../shared/characterTodos'
 import { useAssetRuns } from '../../common/TopBar'
 import { motionConfirmWhy, splitCells } from '../../stage/motionChecks'
-import { clearMotionRedoDraft, getMotionRedoRules, loadMotionRedoDrafts, motionRedoDraftKey, motionRedoReason, readMotionRedoDraft, saveMotionRedoDraft } from '../../stage/motionRedoReason'
+import { clearMotionRedoDraft, getMotionRedoRules, loadMotionRedoDrafts, motionRedoDraftKey, motionRedoDraftsState, motionRedoReason, motionRedoSaveProblem, onMotionRedoDrafts, readMotionRedoDraft, saveMotionRedoDraft } from '../../stage/motionRedoReason'
 import { useRunReview } from '../../stage/useRunReview'
 import { OpacityControl } from '../../common/OpacityControl'
 import { isMotionStage, isPictureRigIssue } from '../../../shared/motions'
@@ -292,12 +292,9 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
   const [ask, setAsk] = useState<{ frameIds: string[]; reason?: string; overwrite: boolean; all?: boolean; current?: boolean; followSelection?: boolean } | null>(null)
   const [, refreshAskReason] = useState(0)
   const askKey = (frameIds: string[]): string => motionRedoDraftKey(root, assetId, motionStage, frameIds)
-  // issues-final 35: the words written before the app started again.
-  useEffect(() => {
-    let live = true
-    void loadMotionRedoDrafts(root, assetId, motionStage).then(() => { if (live) refreshAskReason((n) => n + 1) })
-    return () => { live = false }
-  }, [root, assetId, motionStage])
+  // issues-final 35: the words written before the app started again (read again when 다시 요청 opens after a failure).
+  useEffect(() => onMotionRedoDrafts(() => refreshAskReason((n) => n + 1)), [])
+  useEffect(() => { void loadMotionRedoDrafts(root, assetId, motionStage) }, [root, assetId, motionStage, !!ask])
   const [checksSeq, setChecksSeq] = useState(0)
   const followRedoSelection = useCallback((frameIds: string[], current: boolean) => {
     setAsk((previous) => previous?.followSelection && (previous.current !== current
@@ -327,15 +324,22 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
   // discard before the candidate was read, or the app started again, keeps them. They count only when that candidate was
   // drawn on the draft shown now: one made while a cut was changed does not ask its warnings again.
   const fitKey = motionStage && draft ? JSON.stringify([root, assetId, motionStage, draft, stageRuns.map(({ runId, state, decision }) => [runId, state, decision])]) : null
-  const [fitRead, setFitRead] = useState<{ key: string; warnings: string[] } | null>(null)
+  const [fitRead, setFitRead] = useState<{ key: string; warnings?: string[]; error?: string } | null>(null)
   useEffect(() => {
     if (!motionStage || !draft || !fitKey) return
     let live = true
-    window.aixelRuns.redoFitWarnings({ root, assetId, stageId: motionStage }, draft)
-      .then((warnings) => { if (live) setFitRead({ key: fitKey, warnings }) }, () => undefined)
+    window.aixelRuns.redoFitWarnings({ root, assetId, stageId: motionStage }, draft).then(
+      (warnings) => { if (live) setFitRead({ key: fitKey, warnings }) },
+      (e: unknown) => { if (live) setFitRead({ key: fitKey, error: messageOf(e) }) })
     return () => { live = false }
-  }, [fitKey])
+  }, [fitKey, !!ask])
   const redoFitWarnings = fitRead?.key === fitKey ? fitRead.warnings : undefined
+  // review-runrace 3, 4: a request waits for the stored words and the candidate's warnings its words are made from.
+  const draftsState = motionRedoDraftsState(root, assetId, motionStage)
+  const redoReadWhy = draftsState === 'loading' ? '저장한 글 읽는 중' : draftsState === 'failed' ? '저장한 글을 읽지 못함 · 다시 열기'
+    : fitKey && fitRead?.key !== fitKey ? '맞춤 경고 읽는 중'
+      : fitRead?.error ? `맞춤 경고를 읽지 못함 · 다시 열기 (${fitRead.error})` : null
+  const redoSaveProblem = motionRedoSaveProblem()
   /** W99 k4 리뷰 1: an AI-planned motion made again on a new 기준 paints over the person's painted cuts only when asked. */
   const [rebaseHand, setRebaseHand] = useState(false)
   const [copy, setCopy] = useState<{ dir: Direction; name: string } | null>(null)
@@ -447,7 +451,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
       })
       if (!answer.ok) throw new Error(answer.error)
       if (fillFrom) return
-      clearMotionRedoDraft(askKey(frameIds))
+      await clearMotionRedoDraft(askKey(frameIds))
       setAsk(null)
       setNote(`컷 ${motion.frames.flatMap(({ id }, i) => frameIds.includes(id) ? [i + 1] : []).join(', ')} 다시 요청 보냄`)
     } catch (e) {
@@ -1419,7 +1423,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
     const askReason = ask && fresh && !turnedMotion
       ? readMotionRedoDraft(askKey(sentCuts), fresh.frames) ?? (!ask.all && sentCuts.length === ask.frameIds.length ? ask.reason : undefined)
         ?? (redoRules && 'rules' in redoRules ? motionRedoReason(fresh, sentCuts, redoRules.rules, redoFitWarnings) : '') : ''
-    const askWhy = !fresh?.draftHash ? '동작 읽는 중' : motionRun ? '실행 중' : waitingRun ? '받기 또는 버리기 먼저'
+    const askWhy = !fresh?.draftHash ? '동작 읽는 중' : motionRun ? '실행 중' : waitingRun ? '받기 또는 버리기 먼저' : redoReadWhy ? redoReadWhy
       : !sentCuts.length ? (handCuts.length ? '손질한 컷만 · 「손질한 컷도」 켜기' : '다시 그릴 컷 없음')
         : fresh.plan.kind !== 'rig' && !fresh.aiPlan && !askReason.trim() ? '고칠 곳과 이유 먼저' : busy ?? runChoice.why
     const result = waitingRun && !candidate.reading ? candidate.result : null
@@ -1526,6 +1530,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
       onRedoSelection: ask?.followSelection ? followRedoSelection : undefined,
       measureTools: !!ask,
       redoFitWarnings,
+      redoReadWhy,
       overlay: result?.afterPreview ? (at) => {
         // No cuts yet: the first built cut over the 부위 picture.
         const index = noCuts ? 0 : paintedCutIndex((fresh ?? motion)?.frames ?? [], at.frameId)
@@ -1557,6 +1562,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
           </div>}
         {handCuts.length ? <button type="button" className="ws-btn" aria-pressed={ask.overwrite} onClick={() => setAsk({ ...ask, overwrite: !ask.overwrite })}>
           {ask.overwrite ? '✓' : ''}손질한 컷도</button> : null}
+        {redoSaveProblem ? <span className="wa-bar-text" role="alert">글 저장 안 됨 · 다시 저장하는 중 ({redoSaveProblem})</span> : null}
         <button type="button" className="ws-btn" onClick={() => setAsk(null)}>그만두기</button>
       </> : motionRun ? <>
         {cleanupButton}

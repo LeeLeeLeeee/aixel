@@ -116,6 +116,7 @@ void app.whenReady().then(registerEffectTemplateIpc)
 
 // AI runs (M2): one queue for CLI runs and in-app jobs.
 import { registerRunIpc, stopRuns } from './runner/ipc'
+import { pendingRedoDrafts } from '../core/stages/redoDrafts'
 void app.whenReady().then(registerRunIpc)
 const QUIT_DEADLINE_MS = 10_000
 let runsStopped = false
@@ -143,7 +144,9 @@ app.on('before-quit', (event) => {
     deadlinePassed = true
     finishQuit()
   }, QUIT_DEADLINE_MS)
-  const stopping = stopRuns()
+  // review-runrace 7: redo request words still being written finish before the app goes.
+  const waits = [stopRuns(), pendingRedoDrafts()].filter((wait): wait is Promise<void> => wait !== undefined)
+  const stopping = waits.length ? Promise.all(waits).then(() => undefined) : undefined
   runsStopped = !stopping
   void stopping?.catch((error: unknown) => console.warn('실행을 멈추지 못했습니다', error)).finally(() => {
     runsStopped = true

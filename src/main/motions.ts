@@ -92,7 +92,7 @@ export function registerMotionsIpc(): void {
     return true
   })
   ipcMain.handle(MOTIONS_IPC.readRedoDrafts, (_event, target: StageTarget) => readRedoDrafts(target))
-  ipcMain.handle(MOTIONS_IPC.saveRedoDraft, (_event, target: StageTarget, key: string, draft: StoredRedoDraft | null) => saveRedoDraft(target, key, draft))
+  ipcMain.handle(MOTIONS_IPC.saveRedoDraft, (_event, target: StageTarget, key: string, draft: StoredRedoDraft | null, at: number) => saveRedoDraft(target, key, draft, at))
   ipcMain.handle(MOTIONS_IPC.switchPicture, (_event, target: StageTarget, seenDraftHash: string | null) => switchMotionPicture(target, seenDraftHash))
   ipcMain.handle(MOTIONS_IPC.stopPick, (_event, target: Omit<StageTarget, 'stageId'>, name: string) =>
     stopPickMotion(target, name))
@@ -174,7 +174,9 @@ export function registerMotionsIpc(): void {
     return { ...answer, view: await openMotion(target) }
   })
   ipcMain.handle(MOTIONS_IPC.attachShort, async (_event, target: StageTarget, skipCutCleanup?: boolean) => {
-    await attachShortShapes(target, await python(), skipCutCleanup)
+    // review-runrace 1: a rig build outside the run queue holds a claim so 「초안 버리기」 waits for it.
+    const settings = await python()
+    await runService().withStageClaim(target, () => attachShortShapes(target, settings, skipCutCleanup))
     return openMotion(target)
   })
   // 「그래도 짓기」 is a person's choice on the app screen: only this handler calls it (no AI tool, no CLI command).

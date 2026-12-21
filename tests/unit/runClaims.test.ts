@@ -2,9 +2,10 @@ import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { chmod, mkdir, readdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KeyRing } from '../../src/core/ai/keys'
 import { openAsset, saveAssetMeta } from '../../src/core/asset'
+import * as fsx from '../../src/core/fsx'
 import { exists, writeJsonAtomic } from '../../src/core/fsx'
 import { importPicture } from '../../src/core/importPicture'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
@@ -36,7 +37,7 @@ async function motionAsset() {
   return { lib, assetId, stageId, stage }
 }
 
-async function makeRunner(prepareGate?: { reached: () => void; open: Promise<void> }): Promise<Runner> {
+async function makeRunner(prepareGate?: { reached: () => void; open: Promise<void>; after?: boolean }): Promise<Runner> {
   await chmod(FAKE, 0o755)
   return createRunner({
     // Nothing is launched: every run stays queued.
@@ -44,6 +45,12 @@ async function makeRunner(prepareGate?: { reached: () => void; open: Promise<voi
     bridge: {
       ...defaultBridge,
       prepare: async (request) => {
+        if (prepareGate?.after) {
+          const prepared = await defaultBridge.prepare(request)
+          prepareGate.reached()
+          await prepareGate.open
+          return prepared
+        }
         prepareGate?.reached()
         await prepareGate?.open
         return defaultBridge.prepare(request)
@@ -67,6 +74,10 @@ const checkRuns = (runner: Runner, root: string, assetId: string) => async (_nam
     throw new Error('동작을 만드는 중입니다. 실행을 마치거나 그만둔 뒤 버려 주세요')
   }
 }
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
 
 const claimFiles = async (root: string, assetId: string): Promise<string[]> => {
   const dir = join(libraryPaths.asset(root, assetId), '.run-claims')
@@ -128,19 +139,126 @@ describe('실행 시작과 동작 초안 버리기', () => {
     }
   })
 
-  it('다른 프로세스의 것은 그 프로세스가 살아 있고 오래되지 않았을 때만 시작 중으로 본다', async () => {
+  it('다른 프로세스의 것은 그 프로세스가 살아 있고 갱신이 끊기지 않았을 때만 시작 중으로 본다', async () => {
     const runner = await makeRunner()
     const other = spawn('sleep', ['30'])
     try {
       const owner = { pid: other.pid!, processStartedAt: Date.now(), runner: randomUUID() }
       const claim = (minutesAgo: number) => ({ runId: 'other-run', stageId: 'motion-x', owner, at: new Date(Date.now() - minutesAgo * 60_000).toISOString() })
       expect(await runner.startsGoing([claim(0)])).toBe(true)
-      expect(await runner.startsGoing([claim(11)])).toBe(false)
+      // A claim its holder stopped renewing (a lease) was left behind, even with the holder alive.
+      expect(await runner.startsGoing([claim(2)])).toBe(false)
       other.kill()
       await new Promise((done) => other.once('exit', done))
       expect(await runner.startsGoing([claim(0)])).toBe(false)
     } finally {
       other.kill()
+      await runner.stopAll('시험 끝')
+    }
+  })
+
+  // review-runrace 2: a start whose claim was taken as left behind (its lease ran out) and that goes on after the
+  // motion was discarded does not write into the removed stage or list a run.
+  it('준비를 마치고 멈춘 사이 초안이 지워지면 AI 작업본도 실행도 만들지 않는다', async () => {
+    const { lib, assetId, stageId, stage } = await motionAsset()
+    let reached: () => void = () => undefined
+    const atPrepared = new Promise<void>((done) => { reached = done })
+    let open: () => void = () => undefined
+    const runner = await makeRunner({ reached, open: new Promise<void>((done) => { open = done }), after: true })
+    try {
+      const starting = runner.start(redo(lib.root, assetId, stageId))
+      await atPrepared
+      // Another process that took the claim as left behind.
+      await discardMotionDraft({ root: lib.root, assetId, stageId }, async () => undefined)
+      open()
+      expect(await starting).toMatchObject({ ok: false })
+      expect(await exists(stage.dir)).toBe(false)
+      expect(await runner.assetRuns(lib.root, assetId)).toEqual([])
+    } finally {
+      open()
+      await runner.stopAll('시험 끝')
+    }
+  })
+
+  // review-runrace 1: work that is not a run (a rig build) holds a claim the same way.
+  it('실행이 아닌 짓기도 잡아 두는 동안 초안을 버리지 않는다', async () => {
+    const { lib, assetId, stageId, stage } = await motionAsset()
+    const runner = await makeRunner()
+    try {
+      let finish: () => void = () => undefined
+      let begun: () => void = () => undefined
+      const started = new Promise<void>((done) => { begun = done })
+      const building = runner.withStageClaim({ root: lib.root, assetId, stageId }, async () => {
+        begun()
+        await new Promise<void>((done) => { finish = done })
+        return 'built'
+      })
+      await started
+      await expect(discardMotionDraft({ root: lib.root, assetId, stageId }, checkRuns(runner, lib.root, assetId))).rejects.toThrow('동작을 만드는 중')
+      expect(await exists(stage.dir)).toBe(true)
+      finish()
+      expect(await building).toBe('built')
+      await discardMotionDraft({ root: lib.root, assetId, stageId }, checkRuns(runner, lib.root, assetId))
+      expect(await exists(stage.dir)).toBe(false)
+    } finally {
+      await runner.stopAll('시험 끝')
+    }
+  })
+
+  // review-runrace 8: closing the app waits for a start still preparing, and that start lists no run.
+  it('앱을 닫으면 준비 중인 시작을 기다리고 실행을 등록하지 않는다', async () => {
+    const { lib, assetId, stageId } = await motionAsset()
+    let reached: () => void = () => undefined
+    const atPrepare = new Promise<void>((done) => { reached = done })
+    let open: () => void = () => undefined
+    const runner = await makeRunner({ reached, open: new Promise<void>((done) => { open = done }) })
+    const starting = runner.start(redo(lib.root, assetId, stageId))
+    await atPrepare
+    let stopped = false
+    const stopping = Promise.resolve(runner.stopAll('앱 닫기')).then(() => { stopped = true })
+    await new Promise((done) => setTimeout(done, 50))
+    expect(stopped).toBe(false)
+    open()
+    await stopping
+    expect(await starting).toMatchObject({ ok: false, error: '앱을 닫는 중입니다.' })
+    expect(await runner.assetRuns(lib.root, assetId)).toEqual([])
+    expect(await claimFiles(lib.root, assetId)).toEqual([])
+  })
+
+  // review-runrace 9: a run record that cannot be saved leaves no run in memory and no AI draft.
+  it('실행 기록을 저장하지 못하면 실행과 AI 작업본을 남기지 않는다', async () => {
+    const { lib, assetId, stageId, stage } = await motionAsset()
+    const runner = await makeRunner()
+    const write = fsx.writeFileAtomic
+    const spy = vi.spyOn(fsx, 'writeFileAtomic').mockImplementation(async (file, data) => {
+      if (String(file).endsWith('/run.json')) throw new Error('시험용 저장 오류')
+      return write(file, data)
+    })
+    try {
+      expect(await runner.start(redo(lib.root, assetId, stageId))).toMatchObject({ ok: false })
+      spy.mockRestore()
+      expect(await runner.assetRuns(lib.root, assetId)).toEqual([])
+      expect(await exists(join(stage.dir, 'ai'))).toBe(false)
+      await discardMotionDraft({ root: lib.root, assetId, stageId }, checkRuns(runner, lib.root, assetId))
+      expect(await exists(stage.dir)).toBe(false)
+    } finally {
+      spy.mockRestore()
+      await runner.stopAll('시험 끝')
+    }
+  })
+
+  // review-runrace 10: a claim file that could not be removed is cleared by the next discard that finds it left behind.
+  it('지우지 못하고 남은 claim은 다음 버리기에서 정리한다', async () => {
+    const { lib, assetId, stageId } = await motionAsset()
+    const runner = await makeRunner()
+    const asset = await openAsset(lib, assetId)
+    const left = { runId: 'gone-run', stageId, owner: { pid: process.pid, processStartedAt: 0, runner: randomUUID() }, at: new Date().toISOString() }
+    await mkdir(join(asset.dir, '.run-claims'), { recursive: true })
+    await writeJsonAtomic(join(asset.dir, '.run-claims', 'gone-run.json'), left)
+    try {
+      await discardMotionDraft({ root: lib.root, assetId, stageId }, checkRuns(runner, lib.root, assetId))
+      expect(await claimFiles(lib.root, assetId)).toEqual([])
+    } finally {
       await runner.stopAll('시험 끝')
     }
   })

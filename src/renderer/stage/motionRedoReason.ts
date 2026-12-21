@@ -125,8 +125,11 @@ export function motionRedoReason(motion: RedoFindings, frameIds: readonly string
 }
 
 type FrameIds = readonly { id: string }[]
-type Draft = { text: string; cutIds: Map<number, string> }
+/** `at`: when the person wrote it (ms), so a later save wins over an earlier one from any window. */
+type Draft = { text: string; cutIds: Map<number, string>; at: number }
 const motionRedoDrafts = new Map<string, Draft>()
+/** When each removed request's words were removed (sent), for the same ordering. */
+const removedAt = new Map<string, number>()
 
 // issues-final 35: what a person wrote is also kept in the motion's stage folder (main `redoDrafts`), so it is there
 // after the app starts again. This map is what the screens read; a motion's stored words are read into it once.
@@ -135,8 +138,14 @@ const redoStore = (): RedoStore | undefined => typeof window === 'undefined' ? u
 /** Keys written or cleared since the app started: the stored words do not replace them. */
 const touched = new Set<string>()
 const loads = new Map<string, Promise<void>>()
-/** A key being written; `again` when it changed meanwhile and the newest words are to be written after. */
-const saving = new Map<string, 'once' | 'again'>()
+const loaded = new Set<string>()
+const loadFailed = new Set<string>()
+/** review-runrace 6: requests whose last save failed (shown to the person) and are written again a little later. */
+const saveFailures = new Map<string, string>()
+const retries = new Map<string, ReturnType<typeof setTimeout>>()
+const RETRY_MS = 2000
+const listeners = new Set<() => void>()
+const changed = (): void => { for (const listener of listeners) listener() }
 
 /** The stage and the request's own part of a key (cuts, area), as `motionRedoDraftKey` made it. */
 function keyParts(key: string): { target: StageTarget | null; request: string } {
@@ -144,52 +153,77 @@ function keyParts(key: string): { target: StageTarget | null; request: string } 
   return { target: stageId ? { root, assetId, stageId } : null, request: JSON.stringify(request) }
 }
 
-function persist(key: string): void {
+const scopeOf = (root: string, assetId: string, stageId: string): string => JSON.stringify([root, assetId, stageId])
+
+/**
+ * Sends the request's words as they are now (or their removal), each change at once: main writes the newest of those
+ * waiting and drops older ones. A failure is shown and the newest words are sent again.
+ */
+function persist(key: string): Promise<void> {
   const store = redoStore()
   const { target, request } = keyParts(key)
-  if (!store || !target) return
-  if (saving.has(key)) {
-    saving.set(key, 'again')
-    return
-  }
-  saving.set(key, 'once')
-  void (async () => {
-    try {
-      do {
-        saving.set(key, 'once')
-        const draft = motionRedoDrafts.get(key)
-        await store.saveRedoDraft(target, request, draft
-          ? { text: draft.text, cuts: Object.fromEntries([...draft.cutIds].map(([number, id]) => [String(number), id])) }
-          : null)
-      } while (saving.get(key) === 'again')
-    } catch {
-      // The words stay on the screen; the next change writes them again.
-    } finally {
-      saving.delete(key)
-    }
-  })()
+  if (!store || !target) return Promise.resolve()
+  clearTimeout(retries.get(key))
+  retries.delete(key)
+  const draft = motionRedoDrafts.get(key)
+  const at = draft?.at ?? removedAt.get(key) ?? Date.now()
+  return store.saveRedoDraft(target, request, draft
+    ? { text: draft.text, cuts: Object.fromEntries([...draft.cutIds].map(([number, id]) => [String(number), id])) }
+    : null, at).then(() => {
+    if (!saveFailures.delete(key)) return
+    changed()
+  }, (error: unknown) => {
+    saveFailures.set(key, error instanceof Error ? error.message : String(error))
+    changed()
+    retries.set(key, setTimeout(() => { void persist(key) }, RETRY_MS))
+  })
 }
 
 /** Reads the motion's stored words once; resolves when they can be read with `readMotionRedoDraft`. */
 export function loadMotionRedoDrafts(root: string, assetId: string, stageId: string | null): Promise<void> {
   const store = redoStore()
   if (!store || !stageId) return Promise.resolve()
-  const scope = JSON.stringify([root, assetId, stageId])
+  const scope = scopeOf(root, assetId, stageId)
   const known = loads.get(scope)
   if (known) return known
+  loadFailed.delete(scope)
   const loading = store.readRedoDrafts({ root, assetId, stageId }).then((stored) => {
     for (const [request, { text, cuts }] of Object.entries(stored)) {
       const parts = JSON.parse(request) as unknown
       if (!Array.isArray(parts)) continue
       const key = JSON.stringify([root, assetId, stageId, ...parts])
       if (touched.has(key)) continue
-      motionRedoDrafts.set(key, { text, cutIds: new Map(Object.entries(cuts).map(([number, id]) => [Number(number), id])) })
+      motionRedoDrafts.set(key, { text, cutIds: new Map(Object.entries(cuts).map(([number, id]) => [Number(number), id])), at: 0 })
     }
-  }).catch(() => {
+    loaded.add(scope)
+  }, () => {
     loads.delete(scope)
-  })
+    loadFailed.add(scope)
+  }).finally(changed)
   loads.set(scope, loading)
+  changed()
   return loading
+}
+
+/**
+ * review-runrace 3: whether the motion's stored words are read. Until then a request is not sent (its words could
+ * replace the person's stored ones unseen); after a failure, reading again (`loadMotionRedoDrafts`) is offered.
+ */
+export function motionRedoDraftsState(root: string, assetId: string, stageId: string | null): 'ready' | 'loading' | 'failed' {
+  if (!redoStore() || !stageId) return 'ready'
+  const scope = scopeOf(root, assetId, stageId)
+  return loaded.has(scope) ? 'ready' : loadFailed.has(scope) ? 'failed' : 'loading'
+}
+
+/** The first request whose words could not be saved, with why; null when every save went through. */
+export function motionRedoSaveProblem(): string | null {
+  return saveFailures.values().next().value ?? null
+}
+
+/** Calls `listener` when a load or a save's outcome changes (for the screens to read the state again). */
+export function onMotionRedoDrafts(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
 }
 
 export const motionRedoDraftKey = (root: string, assetId: string, stageId: string | null, frameIds: readonly string[],
@@ -199,9 +233,10 @@ export const motionRedoDraftKey = (root: string, assetId: string, stageId: strin
 export function saveMotionRedoDraft(key: string, text: string, frames: FrameIds, frameIds: readonly string[]): void {
   const cutIds = new Map<number, string>()
   frames.forEach(({ id }, index) => { if (frameIds.includes(id)) cutIds.set(index + 1, id) })
-  motionRedoDrafts.set(key, { text, cutIds })
+  motionRedoDrafts.set(key, { text, cutIds, at: Date.now() })
+  removedAt.delete(key)
   touched.add(key)
-  persist(key)
+  void persist(key)
 }
 
 export function readMotionRedoDraft(key: string, frames: FrameIds): string | undefined {
@@ -213,8 +248,10 @@ export function readMotionRedoDraft(key: string, frames: FrameIds): string | und
   })
 }
 
-export function clearMotionRedoDraft(key: string): void {
+/** review-runrace 7: resolves once the removal is on disk (or its failure is shown and will be tried again). */
+export function clearMotionRedoDraft(key: string): Promise<void> {
   motionRedoDrafts.delete(key)
+  removedAt.set(key, Date.now())
   touched.add(key)
-  persist(key)
+  return persist(key)
 }

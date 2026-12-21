@@ -276,6 +276,9 @@ export async function buildPastMotionReview(
       })
       return resumePick(target, job.name, options)
     }, '자세 그림 짓는 중')
-  } else await buildPastPoseReview(target, input, options, onProgress)
+  } else {
+    // review-runrace 1: the build writes into the motion's stage; it holds a claim so 「초안 버리기」 waits for it.
+    await runService().withStageClaim(target, () => buildPastPoseReview(target, input, options, onProgress))
+  }
   return openMotion(target)
 }

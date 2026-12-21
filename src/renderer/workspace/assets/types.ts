@@ -104,4 +104,6 @@ export interface CharacterSlots extends CharacterNavigation {
   measureTools?: boolean
   /** The current or just discarded candidate's fit findings, for the same draft. */
   redoFitWarnings?: readonly string[]
+  /** review-runrace 3, 4: why a redo request waits (stored words or the candidate's warnings not read yet), or null. */
+  redoReadWhy?: string | null
 }

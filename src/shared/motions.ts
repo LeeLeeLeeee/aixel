@@ -713,8 +713,8 @@ export interface AixelMotionsApi {
   discardDraft(target: StageTarget): Promise<boolean>
   /** issues-final 35: the redo request words a person wrote on this motion, by request key (kept in its stage folder). */
   readRedoDrafts(target: StageTarget): Promise<Record<string, StoredRedoDraft>>
-  /** Keeps one request's words, or removes them (null). */
-  saveRedoDraft(target: StageTarget, key: string, draft: StoredRedoDraft | null): Promise<void>
+  /** Keeps one request's words written at `at` (ms), or marks them removed (null); an older save than the kept one is dropped. */
+  saveRedoDraft(target: StageTarget, key: string, draft: StoredRedoDraft | null, at: number): Promise<void>
   /** M11d-2 「이 컷만 지어 보기」. */
   tryCut(target: AssetTarget, doc: MotionDoc, cut: number, dir: Direction | null, skipCutCleanup?: boolean): Promise<PickTry>
   /** M11d-2 「키 편집으로 열기」: a template's motion as a library draft; its id. */
