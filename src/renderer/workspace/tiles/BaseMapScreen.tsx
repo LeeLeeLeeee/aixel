@@ -10,7 +10,9 @@ import { WorkspaceFrame } from '../WorkspaceFrame'
 import { ToolGroup, ToolSep } from '../WorkspaceTools'
 import { BaseMapCanvas, type BaseLayer, type BaseMapTool, type BaseStroke, type DecoClip } from './BaseMapCanvas'
 import { SizeWindow } from './TestMapScreen'
-import { mapSavesOf, retryInLine, saveInLine } from './mapSaves'
+import { mapSavesOf, resolveInLine, retryInLine, saveInLine } from './mapSaves'
+import { reapplyBaseMap } from './mapReapply'
+import { SaveRecovery } from './SaveRecovery'
 import './testMap.css'
 
 type Props = {
@@ -92,7 +94,7 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
         setSaveFailed(line.failed)
         return setView({ ...data, map: line.latest })
       }
-      line.saved = data.map.revision
+      line.base = data.map
       line.latest = data.map
       setView(data)
     }, (cause: unknown) => { if (live) setError(cause instanceof Error ? cause.message : String(cause)) })
@@ -110,7 +112,7 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
     void Promise.all(Object.entries(decoUrls).map(async ([id, url]) => [id, await loadImage(url)] as const))
       .then((pairs) => { if (live) setDecoPictures(new Map(pairs)) }, (cause: Error) => setError(cause.message))
     return () => { live = false }
-  }, [Object.keys(decoUrls).join()])
+  }, [view?.decoPictures])
 
   const map = view?.map
   const T = view?.tileSize ?? 32
@@ -121,17 +123,22 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
     if (!changed) return
     line.latest = changed
     setView((shown) => shown && { ...shown, map: changed })
-    saveInLine(line, changed, (file) => window.aixelStages.saveBaseMap(p.target, file), saveState)
+    saveInLine(line, changed, send, saveState)
   }
   const saveState = (busy: boolean, failed: string | null): void => {
     setSaving(busy)
     setSaveFailed(failed)
   }
-  const retrySave = (): void => retryInLine(line, async () => {
+  const send = (file: BaseMapFile) => window.aixelStages.saveBaseMap(p.target, file, line.base!)
+  const retrySave = (): void => retryInLine(line, send, saveState)
+  const resolveSave = (reapply: boolean): void => resolveInLine(line, async () => {
     const data = await window.aixelStages.readBaseMap(p.target)
     if (!data) throw new Error('이 에셋에는 바탕 시험 맵이 없습니다.')
-    return data.map.revision
-  }, (file) => window.aixelStages.saveBaseMap(p.target, file), saveState)
+    return data
+  }, reapply ? reapplyBaseMap : null, (next, fresh) => {
+    setRatio(null)
+    setView({ ...fresh, map: next })
+  }, send, saveState)
   const noVariants = view && !view.variants.length ? '재질 마무리에 변형이 아직 없음' : null
   const lockedWhy = p.lockedWhy ?? noVariants ?? (!map ? '바탕 시험 맵을 읽는 중' : null)
   const fitScale = map ? Math.max(0.1, Math.min((space.width - 32) / (map.cols * T), (space.height - 32) / (map.rows * T))) : 1
@@ -295,7 +302,7 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
     : mode === 'base' ? { id: 'to-deco', label: '장식으로', run: () => goMode('deco') }
     : mode === 'deco' ? { id: 'to-send', label: '보내기로', run: () => goMode('send') }
     : { id: 'confirm', label: '바탕 · 장식 확정', disabledWhy: lockedWhy ?? (confirmed ? '이미 확정함 · 바꾸면 다시 확정' : null),
-      run: () => save((file) => ({ ...file, confirmed: { at: new Date().toISOString(), revision: line.saved } })) }
+      run: () => save((file) => ({ ...file, confirmed: { at: new Date().toISOString(), revision: line.base?.revision ?? 0 } })) }
   const tools = mode === 'send' ? null : <>
     <ToolGroup tools={mode === 'base'
       ? [pickTool('stamp', 'brush', '무늬 찍기', 'B', true), pickTool('pin', 'anchor', '고정 칸', 'P', true), pickTool('erase', 'eraser', '지우개 · 메인 무늬로', 'E', true)]
@@ -338,7 +345,10 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
     </div>}
     tools={tools}
     right={mode === 'send' ? undefined : 'wide'}
-    palette={mode === 'base' ? baseRight : mode === 'deco' ? decoRight : null}
+    palette={mode === 'send' && !saveFailed ? null : <>
+      {saveFailed && <SaveRecovery reason={saveFailed} busy={saving || !!p.lockedWhy} resolve={resolveSave} />}
+      {mode === 'base' ? baseRight : mode === 'deco' ? decoRight : null}
+    </>}
     canvas={canvas}
     checks={null}
     undo={{ id: 'undo', label: '되돌리기', key: '⌘Z', disabledWhy: mode === 'send' ? '보내기에서는 되돌리지 않음' : lockedWhy ?? (map?.undo.length ? null : '되돌릴 것 없음'), run: () => save(baseUndo) }}
