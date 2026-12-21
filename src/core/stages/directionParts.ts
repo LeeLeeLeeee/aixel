@@ -47,6 +47,7 @@ function heightAboveHead(fit: MannequinFit, model: PosedModel, picture: Rgba): n
   for (let y = 0; y < head.top; y++) {
     const row = y * picture.width
     for (let x = head.left; x <= head.right; x++) {
+      // If a limb crosses above the head, count only art beyond that nearer silhouette edge.
       if (mask.cells[row + x]) return Math.max(0, y - artTop)
       if (picture.data[(row + x) * 4 + 3]) artTop = Math.min(artTop, y)
     }
