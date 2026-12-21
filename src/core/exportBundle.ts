@@ -14,7 +14,7 @@ import { asInt, asRecord, asString } from './json'
 import { kindExporter } from './kinds/export'
 import { publishDoorSet } from './kinds/doorExport'
 import { checkedGameId, exportTargetId, gameExportDir } from './gameExport'
-import { directionDefaults } from './stages/character'
+import { directionDefaults, readCharacterSpec } from './stages/character'
 import { libraryPaths, readProfile, type Library } from './library'
 import { getMethod, type MethodExport } from './method'
 import { BASE_PICTURE, motionFrames } from './methods/pixel'
@@ -101,6 +101,7 @@ export interface ExportJson extends KindExportFields {
   /** Path inside the bundle → SHA-256 (lowercase hex). Every file but export.json. */
   files: Record<string, string>
   targetProfile?: { gameId: string; version: number }
+  creationHeight?: number
   profile: { gameId: string; version: number } | null
   rig: MethodExport['rig']
   /** M14b: the 「마무리」 drawn over the pictures; absent when off. */
@@ -569,7 +570,19 @@ export async function checkGameTarget(asset: AssetHandle, selection: Awaited<Ret
   const profile = await readProfile(asset.lib, checkedGameId(gameId))
   if (profile.gameId !== gameId) throw new Error('받는 게임의 프로필 ID가 다릅니다.')
   selection.expectedVersions.targetProfile = { gameId, version: profile.version }
-  const camera = selection.directions?.document.directions?.set ?? characterViewpoint(await directionDefaults(asset), asset.meta).camera
+  const spec = await readCharacterSpec(asset)
+  const { bodySize } = await bundleBodySize(asset)
+  const original = spec.profile
+  const creationHeight = bodySize?.personHeight ?? (original && original.gameId === asset.meta.profile?.gameId &&
+    original.version === asset.meta.profile.version ? original.referenceHeight : null)
+  if (creationHeight) selection.expectedVersions.creationHeight = creationHeight
+  const defaults = await directionDefaults(asset, spec)
+  const set = selection.directions?.document.directions?.set
+  if ((!set && !defaults.camera && defaults.view === 'top' && !asset.meta.directionSet) || (!profile.camera && profile.view === 'top')) {
+    selection.blockers.push('시점 미확인 · 캐릭터의 방향이나 받는 게임의 프로필에서 탑뷰와 쿼터뷰를 구분한 뒤 보내 주세요.')
+    return
+  }
+  const camera = set ?? characterViewpoint(defaults, asset.meta).camera
   const target = profile.camera ?? (profile.view === 'top' ? 'top-down' : 'side')
   if (camera !== target) {
     selection.blockers.push('시점이 다릅니다 (' + camera + ' → ' + target + '). 받는 게임의 시점에 맞춰 기준 그림과 방향을 다시 만들어 주세요.')
@@ -583,7 +596,7 @@ export async function checkGameTarget(asset: AssetHandle, selection: Awaited<Ret
     if (!file.path.endsWith('.png')) continue
     const picture = decodePng(file.bytes)
     if (file.path === BASE_PICTURE + '.png') box = opaqueBox(picture)
-    if (!palette.size) continue
+    if (profile.palette === null) continue
     for (let y = 0; y < picture.height; y++) for (let x = 0; x < picture.width; x++) {
       const color = pixelAt(picture, x, y)?.slice(0, 7)
       if (color && !palette.has(color)) outside.add(color)
@@ -591,11 +604,10 @@ export async function checkGameTarget(asset: AssetHandle, selection: Awaited<Ret
   }
   if (outside.size) selection.blockers.push('받는 게임의 팔레트 밖 색 ' + outside.size + '개 (' + [...outside].slice(0, 4).join(', ') + '). 그림에서 이 색을 바꿔 주세요.')
   if (!box || !profile.referenceHeight) return
-  const { bodySize } = await bundleBodySize(asset)
   const height = box.bottom - box.top + 1
   const measured = bodySize?.measure === 'length' ? Math.max(height, box.right - box.left + 1) : height
   const ratio = bodySize?.times ?? (out.rig.body === 'quadruped' ? 0.5 : 1)
-  const scale = bodySize?.personHeight === profile.referenceHeight ? 1 : profile.referenceHeight * ratio / measured
+  const scale = creationHeight ? profile.referenceHeight / creationHeight : profile.referenceHeight * ratio / measured
   return '처음 가져올 때 표시 배율 제안 ' + Number(scale.toFixed(4)) + '배' +
     (Number.isInteger(scale) ? '' : ' · 정수배가 아니어서 픽셀이 고르지 않게 보일 수 있습니다.')
 }
@@ -614,7 +626,11 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
   if (expected && expected.baseStageId !== stage.stageId) {
     throw new Error(`${EXPORT_PLAN_CHANGED}기준 그림 단계가 바뀌었습니다. 화면을 보고 다시 보내 주세요.`)
   }
-  if (stage.stageId === PARTS) await finishPending(lib, asset, new StageStore(asset, method.exportStage).dir)
+  // The export stage can switch in either direction between publication and restart.
+  if (asset.meta.kind === 'character' && method.id === 'pixel') {
+    const other = stage.stageId === PARTS ? method.exportStage : PARTS
+    await finishPending(lib, asset, new StageStore(asset, other).dir)
+  }
   await finishPending(lib, asset, stage.dir)
   const version = only === undefined ? await stage.latestVersion() : await stage.readVersion(only)
   if (!version) throw new Error(`확정한 판이 없어 내보낼 수 없습니다(${stage.stageId} 단계). 먼저 확정해 주세요`)
@@ -712,7 +728,7 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
   const migration = options?.migration
   const finalDir = migration?.dir ?? gameExportDir(lib.root, assetId, target)
   if (target) await mkdir(dirname(finalDir), { recursive: true })
-  const exportVersion = migration?.exportVersion ?? Math.max(asset.meta.lastExportVersion, await publishedVersion(finalDir)) + 1
+  const exportVersion = migration?.exportVersion ?? (await lastPublishedVersion(asset)) + 1
   const files = [{ path: 'asset.json', bytes: Buffer.from(`${JSON.stringify(out.assetJson, null, 2)}\n`) }, ...out.files]
 
   const tmpDir = join(libraryPaths.exports(lib.root), `.tmp-${assetId}-${randomBytes(4).toString('hex')}`)
@@ -742,6 +758,7 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
       files: hashes,
       profile: asset.meta.profile,
       ...(target && { targetProfile: selection?.expectedVersions.targetProfile }),
+      ...(selection?.expectedVersions.creationHeight && { creationHeight: selection.expectedVersions.creationHeight }),
       // M14b: the 「마무리」 the pictures went out with; absent when off (as every bundle before it).
       ...(finishOn(asset.meta.finish) && { finish: asset.meta.finish }),
       ...await bundleBodySize(asset),
@@ -816,6 +833,18 @@ async function finishPending(lib: Library, asset: AssetHandle, stageDir: string)
   const pending = await pendingExport(lib, asset.meta.assetId, stageDir)
   if (pending) return markExported(asset, stageDir, pending)
   await rm(pendingPath(stageDir), { force: true })
+}
+
+// The published folders survive even if the local pending note was lost.
+async function lastPublishedVersion(asset: AssetHandle): Promise<number> {
+  const { lib, meta } = asset
+  const legacy = await publishedVersion(libraryPaths.export(lib.root, meta.assetId))
+  const root = join(lib.root, 'exports-by-game')
+  const last = Math.max(meta.lastExportVersion, legacy)
+  if (meta.kind !== 'character' || !await exists(root)) return last
+  const games = (await readdir(root, { withFileTypes: true })).filter(entry => entry.isDirectory() && !entry.name.startsWith('.'))
+  const versions = await Promise.all(games.map(entry => publishedVersion(join(root, entry.name, meta.assetId))))
+  return Math.max(last, ...versions)
 }
 
 export async function publishedVersion(dir: string): Promise<number> {
