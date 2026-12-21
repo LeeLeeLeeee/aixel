@@ -76,10 +76,10 @@ describe('W83 qmap 쿼터뷰 맵 칠하기', () => {
       const id = asset.meta.assetId
       const first = (await readTestMap(lib.root, id))!
       expect(first).toMatchObject({ quarter: true, tileSize: 32, edge: null, lower: { empty: true } })
-      const saved = await saveTestMap(lib.root, id, testMapChanged(first.map, testMapWith(first.map, [0, 17, 18], 1)))
+      const saved = await saveTestMap(lib.root, id, testMapChanged(first.map, testMapWith(first.map, [0, 17, 18], 1)), first.map)
       expect(saved.revision).toBe(1)
       const values = { ...proposedEdge(32), wobble: 70 }
-      await saveEdgeShape(lib.root, id, { schemaVersion: 1, revision: 0, values, brush: {} })
+      await saveEdgeShape(lib.root, id, { schemaVersion: 1, revision: 0, values, brush: {} }, null)
       const again = (await readTestMap(lib.root, id))!
       expect(again.map.cells.slice(0, 19)).toBe('1000000000000000011')
       expect(again.edge).toEqual({ values, brush: {} })

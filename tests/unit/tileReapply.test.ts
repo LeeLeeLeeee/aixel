@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { cellKey, pixelChanges } from '../../src/renderer/workspace/tiles/pixelChanges'
 import { reapplyBaseMap, reapplyShape, reapplyTestMap, type ShapeSave } from '../../src/renderer/workspace/tiles/mapReapply'
 import { baseChanged, baseUndo, emptyBaseMap } from '../../src/shared/tileBaseMap'
 import { proposedEdge } from '../../src/shared/tileEdgeShape'
@@ -31,4 +32,18 @@ it('같은 경계 조각에서도 고친 픽셀만 합치고 고정점이 달라
   const fresh = { ...base, revision: 2, brush: { 1: '.1.0' } }
   expect(reapplyShape(base, mine, fresh).brush).toEqual({ 1: '..10' })
   expect(() => reapplyShape(base, mine, { ...fresh, values: { ...base.values, anchor: 15 } })).toThrow('대상이 바뀌어')
+})
+
+it('마지막 색이 처음과 다른 조각·칸만 다시 적용하고 되돌리기는 다른 판에 보내지 않는다', () => {
+  const dark = { x: 1, y: 1, color: '#222222' }
+  const light = { ...dark, color: '#eeeeee' }
+  const last = { kind: 'paint' as const, cut: 'p2', cells: [light] }
+  const before = { [cellKey('p1', dark)]: dark.color, [cellKey('p2', dark)]: dark.color }
+  expect(pixelChanges([
+    { kind: 'paint', cut: 'p1', cells: [light] },
+    { kind: 'paint', cut: 'p2', cells: [{ ...light, color: '#555555' }] },
+    { kind: 'paint', cut: 'p1', cells: [dark] }, last
+  ], before)).toEqual([last])
+  expect(() => pixelChanges([{ kind: 'undo' }], before)).toThrow('칠하기만')
+  expect(() => pixelChanges([last], {})).toThrow('처음 칠한 판')
 })

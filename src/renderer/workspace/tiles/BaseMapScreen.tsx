@@ -112,7 +112,7 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
     void Promise.all(Object.entries(decoUrls).map(async ([id, url]) => [id, await loadImage(url)] as const))
       .then((pairs) => { if (live) setDecoPictures(new Map(pairs)) }, (cause: Error) => setError(cause.message))
     return () => { live = false }
-  }, [Object.keys(decoUrls).join()])
+  }, [view?.decoPictures])
 
   const map = view?.map
   const T = view?.tileSize ?? 32
@@ -129,13 +129,16 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
     setSaving(busy)
     setSaveFailed(failed)
   }
-  const send = (file: BaseMapFile) => window.aixelStages.saveBaseMap(p.target, file)
+  const send = (file: BaseMapFile) => window.aixelStages.saveBaseMap(p.target, file, line.base!)
   const retrySave = (): void => retryInLine(line, send, saveState)
   const resolveSave = (reapply: boolean): void => resolveInLine(line, async () => {
     const data = await window.aixelStages.readBaseMap(p.target)
     if (!data) throw new Error('이 에셋에는 바탕 시험 맵이 없습니다.')
-    return data.map
-  }, reapply ? reapplyBaseMap : null, (next) => setView((shown) => shown && { ...shown, map: next }), send, saveState)
+    return data
+  }, reapply ? reapplyBaseMap : null, (next, fresh) => {
+    setRatio(null)
+    setView({ ...fresh, map: next })
+  }, send, saveState)
   const noVariants = view && !view.variants.length ? '재질 마무리에 변형이 아직 없음' : null
   const lockedWhy = p.lockedWhy ?? noVariants ?? (!map ? '바탕 시험 맵을 읽는 중' : null)
   const fitScale = map ? Math.max(0.1, Math.min((space.width - 32) / (map.cols * T), (space.height - 32) / (map.rows * T))) : 1

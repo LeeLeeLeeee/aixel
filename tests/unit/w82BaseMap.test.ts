@@ -162,17 +162,18 @@ describe('W82 T3 저장 · 재질 폴더', () => {
       await writeFile(png, encodePng(stone))
       const { picture } = await importBaseDeco(lib.root, asset.meta.assetId, png)
       const next = baseChanged(first.map, { pins: { 4: 2 }, decos: [deco('gravel', { picture })], deco: { 7: 'gravel' } })
-      const saved = await saveBaseMap(lib.root, asset.meta.assetId, next)
+      const saved = await saveBaseMap(lib.root, asset.meta.assetId, next, first.map)
       expect(saved.revision).toBe(1)
       expect(JSON.parse(await readFile(join(asset.dir, BASE_MAP_FILE), 'utf8'))).toMatchObject({ pins: { 4: 2 }, deco: { 7: 'gravel' } })
       expect(Object.keys((await readBaseMap(lib.root, asset.meta.assetId))!.decoPictures)).toEqual(['gravel'])
-      await expect(saveBaseMap(lib.root, asset.meta.assetId, next)).rejects.toThrow('다른 곳에서 바뀌었습니다')
+      await expect(saveBaseMap(lib.root, asset.meta.assetId, next, first.map)).rejects.toThrow('다른 곳에서 바뀌었습니다')
       // Two saves from the same revision at once: one is kept, the other is turned down (never both written).
-      const twice = await Promise.allSettled([1, 2].map((n) => saveBaseMap(lib.root, asset.meta.assetId, baseChanged(saved, { seed: saved.seed + n }))))
+      await expect(saveBaseMap(lib.root, asset.meta.assetId, saved, { ...saved, seed: saved.seed + 1 })).rejects.toThrow('다른 곳에서 바뀌었습니다')
+      const twice = await Promise.allSettled([1, 2].map((n) => saveBaseMap(lib.root, asset.meta.assetId, baseChanged(saved, { seed: saved.seed + n }), saved)))
       expect(twice.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected'])
       const kept = twice.find((r) => r.status === 'fulfilled') as PromiseFulfilledResult<{ seed: number }>
       expect(JSON.parse(await readFile(join(asset.dir, BASE_MAP_FILE), 'utf8')).seed).toBe(kept.value.seed)
-      await expect(saveBaseMap(lib.root, asset.meta.assetId, { ...saved, decos: [deco('gravel')] })).rejects.toThrow('장식 그림이 없습니다')
+      await expect(saveBaseMap(lib.root, asset.meta.assetId, { ...saved, decos: [deco('gravel')] }, saved)).rejects.toThrow('장식 그림이 없습니다')
     } finally {
       await rm(dir, { recursive: true, force: true })
     }

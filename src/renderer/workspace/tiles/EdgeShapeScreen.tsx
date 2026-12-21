@@ -264,7 +264,7 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
     setSaveFailed(failed)
   }
   const send = async ({ stored, ...file }: ShapeSave) => {
-    const reply = await window.aixelStages.saveEdgeShape(p.target, file, !stored, line.base?.stored ? line.base : undefined)
+    const reply = await window.aixelStages.saveEdgeShape(p.target, file, !stored, line.base?.stored ? line.base : null)
     return reply.ok ? { ok: true as const, map: { ...reply.map, stored } } : reply
   }
   const apply = (next: Shape): void => {
@@ -294,9 +294,9 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
   const resolveSave = (reapply: boolean): void => resolveInLine(line, async () => {
     const read = await window.aixelStages.readEdgeShape(p.target)
     if (!read) throw new Error('이 타일셋에는 경계 모양이 없습니다.')
-    return shapeOf(read)
+    return { map: shapeOf(read) }
   }, reapply ? reapplyShape : null, (next, fresh) => {
-    history.undo = reapply ? [fresh] : []
+    history.undo = reapply ? [fresh.map] : []
     history.redo = []
     setShape(next)
     setDraft(null)

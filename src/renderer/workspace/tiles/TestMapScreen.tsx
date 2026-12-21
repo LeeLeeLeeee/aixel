@@ -247,13 +247,13 @@ export function TestMapScreen(p: Props): React.JSX.Element {
     setSaving(busy)
     setSaveFailed(failed)
   }
-  const send = (file: TestMapFile) => window.aixelStages.saveTestMap(p.target, file)
+  const send = (file: TestMapFile) => window.aixelStages.saveTestMap(p.target, file, line.base!)
   const retrySave = (): void => retryInLine(line, send, saveState)
   const resolveSave = (reapply: boolean): void => resolveInLine(line, async () => {
     const data = await window.aixelStages.readTestMap(p.target)
     if (!data) throw new Error('이 타일셋에는 시험 맵이 없습니다.')
-    return data.map
-  }, reapply ? reapplyTestMap : null, (next) => setView((shown) => shown && { ...shown, map: next }), send, saveState)
+    return data
+  }, reapply ? reapplyTestMap : null, (next, fresh) => setView({ ...fresh, map: next }), send, saveState)
   const lockedWhy = p.lockedWhy ?? (!map ? '시험 맵을 읽는 중' : null)
 
   const fitScale = size ? Math.max(0.1, Math.min((space.width - 32) / size.width, (space.height - 32) / size.height)) : 1

@@ -80,7 +80,7 @@ export async function askEdge(target: Pick<StageTarget, 'root' | 'assetId'>, ban
   const shape = await readEdgeShape(target.root, target.assetId)
   if (shape && !shape.file) {
     const values = withEdgeSideDefaults(proposedEdge(tileset.tileSize), shape.side, shape.palette)
-    await saveEdgeShape(target.root, target.assetId, { schemaVersion: 1, revision: 0, values, brush: {} })
+    await saveEdgeShape(target.root, target.assetId, { schemaVersion: 1, revision: 0, values, brush: {} }, null)
   }
   const edge = await liveEdge(asset, tileset, band)
   const design = { ...target, stageId: DESIGN }

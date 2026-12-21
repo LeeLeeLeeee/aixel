@@ -253,7 +253,7 @@ for (const { view, label } of CASES) {
       const island = decodePng(Buffer.from((await readStage(target)).design!.candidates.find(({ id }) => id === base)!.preview!.split(',')[1], 'base64'))
       if (view === 'side') {
         const shape = (await readEdgeShape(root, target.assetId))!.file!
-        await removeEdgeShape(root, target.assetId, shape.revision)
+        await removeEdgeShape(root, target.assetId, shape.revision, shape)
       }
       const big = blankImage(island.width * 4, island.height * 4)
       for (let y = 0; y < big.height; y++) for (let x = 0; x < big.width; x++) {

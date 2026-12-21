@@ -52,19 +52,20 @@ export async function readEdgeShape(root: string, assetId: string): Promise<Tile
 }
 
 // Undoing the first save removes the file. Another shape can then have the same revision as the old one.
-async function checkBase(asset: AssetHandle, request: NonNullable<Awaited<ReturnType<typeof edgeRequest>>>, revision: number, base?: TileEdgeFile): Promise<void> {
+async function checkBase(asset: AssetHandle, request: NonNullable<Awaited<ReturnType<typeof edgeRequest>>>, revision: number, base: TileEdgeFile | null): Promise<void> {
   const current = await readFile(asset, gridOf(request.tileset))
   const conflict = '경계 모양이 다른 곳에서 바뀌었습니다. 다시 열어 주세요.'
   if ((current?.revision ?? 0) !== revision) throw new Error(conflict)
-  if (!base) return
+  if (!current && base === null && revision === 0) return
+  if (!base || base.revision !== revision) throw new Error(conflict)
   if (!current || canonicalJson(current.brush) !== canonicalJson(base.brush)) throw new Error(conflict)
   const values = withEdgeSideDefaults(current.values, edgeHasSidePaint(request.tileset), request.palette)
   // Compare persisted JSON. Optional side values cleared to undefined are omitted on disk.
-  if (canonicalJson(values) !== canonicalJson(base.values)) throw new Error(conflict)
+  if (canonicalJson(values) !== canonicalJson(withEdgeSideDefaults(base.values, edgeHasSidePaint(request.tileset), request.palette))) throw new Error(conflict)
 }
 
 /** Saves `next` when the file on disk is still at `next.revision` (no file = 0); the saved file is one revision on. */
-export async function saveEdgeShape(root: string, assetId: string, next: TileEdgeFile, base?: TileEdgeFile): Promise<TileEdgeFile> {
+export async function saveEdgeShape(root: string, assetId: string, next: TileEdgeFile, base: TileEdgeFile | null): Promise<TileEdgeFile> {
   const asset = await openAsset(await openLibrary(root), assetId)
   const request = await edgeRequest(asset)
   if (!request) throw new Error('경계 모양은 16조각 타일셋에만 있습니다.')
@@ -83,7 +84,7 @@ export async function saveEdgeShape(root: string, assetId: string, next: TileEdg
 }
 
 /** Undo the first save only while that revision is still current. */
-export async function removeEdgeShape(root: string, assetId: string, revision: number, base?: TileEdgeFile): Promise<void> {
+export async function removeEdgeShape(root: string, assetId: string, revision: number, base: TileEdgeFile | null): Promise<void> {
   const asset = await openAsset(await openLibrary(root), assetId)
   const request = await edgeRequest(asset)
   if (!request) throw new Error('경계 모양은 16조각 타일셋에만 있습니다.')

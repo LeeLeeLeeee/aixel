@@ -62,20 +62,21 @@ export function retryInLine<F extends { revision: number }>(line: MapSaves<F>, s
   line.queue = untilSaved(line.queue.then(() => line.failed && line.latest ? sendLatest(line, line.latest, send, state) : undefined))
 }
 
-export function resolveInLine<F extends { revision: number }>(line: MapSaves<F>, read: () => Promise<F>,
-  merge: ((base: F, mine: F, fresh: F) => F) | null, show: (next: F, fresh: F) => void,
+export function resolveInLine<F extends { revision: number }, V extends { map: F }>(line: MapSaves<F>, read: () => Promise<V>,
+  merge: ((base: F, mine: F, fresh: F) => F) | null, show: (next: F, fresh: V) => void,
   send: (file: F) => Promise<SaveReply<F>>, state: SaveState): void {
   line.queue = untilSaved(line.queue.then(async () => {
     if (!line.failed || !line.base || !line.latest) return
     const mine = line.latest
     state(true, line.failed)
     try {
-      const fresh = await read()
+      const view = await read()
+      const fresh = view.map
       if (mine !== line.latest) return state(false, line.failed)
       const next = merge ? merge(line.base, mine, fresh) : fresh
       line.base = fresh
       line.latest = next
-      show(next, fresh)
+      show(next, view)
       if (merge) return sendLatest(line, next, send, state)
       line.failed = null
     } catch (cause) {

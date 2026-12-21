@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import * as state from '../../src/core/stages/state'
+import { describe, expect, it, vi } from 'vitest'
 import materialPattern from '../../resources/rules/materialPattern.json'
 import wallRules from '../../resources/rules/wallRules.json'
 import { sha256 } from '../../src/core/hash'
@@ -213,7 +214,17 @@ it('기존 재질의 줄눈을 첫 획에 고정하고 되돌리기와 다시 �
     editTileWorkspace(target, documentHash((await store.readDraft()).document), change)
   const paint = (x: number, y: number, color = dark) => edit({ kind: 'paint', cut, cells: [{ x, y, color }] })
   const pinned = { [cut]: [8 * 16 + 5, 8 * 16 + 6, 8 * 16 + 7] }
-  await paint(2, 4)
+  const original = state.viewStage
+  const view = vi.spyOn(state, 'viewStage').mockImplementationOnce(async (...args) => {
+    expect(existsSync(resolve(asset.dir, '.stage-graph-lock'))).toBe(false)
+    return original(...args)
+  })
+  try {
+    const result = await paint(2, 4)
+    expect(result.savedHash).toBe(documentHash((await store.readDraft()).document))
+  } finally {
+    view.mockRestore()
+  }
   expect((await store.readDraft()).document.tileMortar).toEqual(pinned)
   await edit({ kind: 'undo' })
   expect((await store.readDraft()).document.tileMortar).toBeUndefined()

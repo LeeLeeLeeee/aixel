@@ -2,6 +2,7 @@ import { isBoxWall } from '../shared/tileKinds'
 import { CodedError } from '../core/errorCauses'
 import { libraryExitSets } from '../core/kinds/exitSets'
 import { captureError, handleErrorIpc } from './errorJournal'
+import { readPendingTiles, savePendingTiles } from '../core/stages/pendingTiles'
 import { editTileWorkspace, readTileWorkspace } from '../core/stages/tileWorkspace'
 import { readTestMap, saveTestMap, testMapUnderlays } from '../core/kinds/tileTestMap'
 import { readEdgeShape, removeEdgeShape, saveEdgeShape } from '../core/kinds/tileEdgeShape'
@@ -11,7 +12,7 @@ import type { TileEdgeFile } from '../shared/tileEdgeShape'
 import type { TestMapFile } from '../shared/tileTestMap'
 import { importBaseDeco, readBaseMap, saveBaseMap } from '../core/kinds/tileBaseMap'
 import type { BaseMapFile } from '../shared/tileBaseMap'
-import type { TileWorkspaceEdit } from '../shared/tileWorkspace'
+import type { PendingTileEdits, TileWorkspaceEdit } from '../shared/tileWorkspace'
 import { confirmDesignTask, previewDesign, previewKindDesign } from '../core/stages/designPreview'
 import { actDesignRedraw, readDesignRedraw, readDesignReference } from '../core/stages/designRedraw'
 import { actPixelTask, confirmPixelTask, requestTaskCleanupAdvice } from '../core/stages/taskCleanup'
@@ -771,6 +772,10 @@ export function registerStageIpc(): void {
       return { ok: false, error: messageOf(error) }
     }
   })
+  handleErrorIpc(STAGE_IPC.readPendingTiles, '보관한 획 불러오기', 'read-failed', async (_event, target: StageTarget) =>
+    readPendingTiles(await stageAsset(target)))
+  handleErrorIpc(STAGE_IPC.savePendingTiles, '타일 편집 보관', 'ipc-rejected', async (_event, target: StageTarget, previous: PendingTileEdits | null, next: PendingTileEdits | null) =>
+    savePendingTiles(await stageAsset(target), previous, next))
   handleErrorIpc(STAGE_IPC.readTileWorkspace, '작업 불러오기', 'read-failed', async (_event, target: StageTarget) =>
     readTileWorkspace(target, { resourceRoot: app.getAppPath(), pythonPath: (await getSettings()).pythonPath }))
   ipcMain.handle(STAGE_IPC.confirmPendingClose, async ({ sender }, names: string[], stored: boolean) => {
@@ -784,9 +789,9 @@ export function registerStageIpc(): void {
     return response === 1
   })
   handleErrorIpc(STAGE_IPC.readTestMap, '시험 맵 불러오기', 'read-failed', (_event, target: StageTarget) => readTestMap(target.root, target.assetId))
-  ipcMain.handle(STAGE_IPC.saveTestMap, async (_event, target: StageTarget, map: TestMapFile) => {
+  ipcMain.handle(STAGE_IPC.saveTestMap, async (_event, target: StageTarget, map: TestMapFile, base: TestMapFile) => {
     try {
-      return { ok: true, map: await saveTestMap(target.root, target.assetId, map) }
+      return { ok: true, map: await saveTestMap(target.root, target.assetId, map, base) }
     } catch (error) {
       captureError(error)
       return { ok: false, error: messageOf(error) }
@@ -794,7 +799,7 @@ export function registerStageIpc(): void {
   })
   handleErrorIpc(STAGE_IPC.listTestMapUnderlays, '바탕 재질 불러오기', 'read-failed', (_event, target: StageTarget) => testMapUnderlays(target.root, target.assetId))
   handleErrorIpc(STAGE_IPC.readEdgeShape, '경계 모양 불러오기', 'read-failed', (_event, target: StageTarget) => readEdgeShape(target.root, target.assetId))
-  ipcMain.handle(STAGE_IPC.saveEdgeShape, async (_event, target: StageTarget, file: TileEdgeFile, remove?: boolean, base?: TileEdgeFile) => {
+  ipcMain.handle(STAGE_IPC.saveEdgeShape, async (_event, target: StageTarget, file: TileEdgeFile, remove: boolean, base: TileEdgeFile | null) => {
     try {
       if (remove === true) {
         await removeEdgeShape(target.root, target.assetId, file.revision, base)
@@ -850,9 +855,9 @@ export function registerStageIpc(): void {
   ipcMain.handle(STAGE_IPC.acceptEdgeResult, (_event, target: StageTarget, id: string) =>
     edgeReply(async () => ({ view: await acceptEdgeResult(target, id, await getStageRunOptions(), edgeGuard(target), edgeRunStage) })))
   handleErrorIpc(STAGE_IPC.readBaseMap, '바탕 시험 맵 불러오기', 'read-failed', (_event, target: StageTarget) => readBaseMap(target.root, target.assetId))
-  ipcMain.handle(STAGE_IPC.saveBaseMap, async (_event, target: StageTarget, map: BaseMapFile) => {
+  ipcMain.handle(STAGE_IPC.saveBaseMap, async (_event, target: StageTarget, map: BaseMapFile, base: BaseMapFile) => {
     try {
-      return { ok: true, map: await saveBaseMap(target.root, target.assetId, map) }
+      return { ok: true, map: await saveBaseMap(target.root, target.assetId, map, base) }
     } catch (error) {
       captureError(error)
       return { ok: false, error: messageOf(error) }
