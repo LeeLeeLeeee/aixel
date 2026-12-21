@@ -1,5 +1,5 @@
 import { Vector3 } from 'three'
-import { cameraFor, type PartMask, type PosedModel } from '../../../shared/mannequinModel'
+import { cameraFor, surfaceDepth, type PartMask, type PosedModel } from '../../../shared/mannequinModel'
 import { otherSidePart, type MannequinFit } from '../../../shared/mannequin'
 import { limbEnd } from '../../../shared/bodyMotion'
 import { pixelAt, setPixel, type Rgba } from '../../png'
@@ -54,6 +54,36 @@ export function orderLimbEnds(layers: DraftLayer[], { template }: PosedModel, ma
     const [layer] = layers.splice(from, 1)
     layers.splice(front, 0, layer)
     indexLayers()
+  }
+}
+
+/** Restore a vanished end when the model exposes it. The raised layer keeps
+ * its cells behind surfaces that genuinely cover it in the projection. */
+export function restoreModelExposure<T extends DraftLayer>(layers: T[], fit: MannequinFit, model: PosedModel, mask: PartMask,
+  hide: (layer: T, cells: Set<number>) => void) {
+  let depth: ReturnType<typeof surfaceDepth> | undefined
+  for (const [, , end] of limbRoles(model).limbs) {
+    const from = layers.findLastIndex(layer => layer.part === end)
+    const owner = mask.parts.indexOf(end) + 1
+    if (from < 0 || !owner) continue
+    const cells = layers[from].cells
+    if (!cells.some(j => mask.cells[j] === owner)) continue
+    const above = layers.slice(from + 1)
+    const covers = above.map(layer => new Set(layer.cells))
+    const top = cells.map(j => covers.findLastIndex(cover => cover.has(j)))
+    if (top.includes(-1)) continue
+    const through = Math.max(...cells.flatMap((j, i) => mask.cells[j] === owner ? [top[i]] : []))
+    const crossed = covers.slice(0, through + 1)
+    depth ??= surfaceDepth(fit, model, mask.width)
+    const depthAt = depth
+    const hidden = new Set(cells.filter(j => {
+      const at = depthAt(end, j)
+      return Number.isFinite(at) && crossed.some((cover, i) =>
+        cover.has(j) && depthAt(above[i].part, j) < at - 1e-9)
+    }))
+    const [layer] = layers.splice(from, 1)
+    if (hidden.size) hide(layer, hidden)
+    layers.splice(from + through + 1, 0, layer)
   }
 }
 

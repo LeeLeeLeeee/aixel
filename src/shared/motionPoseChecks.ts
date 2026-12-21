@@ -1,9 +1,9 @@
 import limits from '../../resources/rules/motionPose.json'
 import { bodyPlanFor } from './bodyPlan'
-import { motionForBody, motionGround, motionPose } from './bodyMotion'
+import { limbEnd, motionForBody, motionGround, motionPose } from './bodyMotion'
 import { footContact, placeContact } from './footLock'
 import type { MannequinFit } from './mannequin'
-import { cameraFor, surfaceDepth, posedModel, toScreen, type PartMask, type PosedModel } from './mannequinModel'
+import { cameraFor, partMask, projectJoints, surfaceDepth, posedModel, toScreen, type PartMask, type PosedModel } from './mannequinModel'
 import { plantedParts, poseProblem, type MotionDoc } from './mannequinMotion'
 import { exaggeratedPose } from './motionExaggerate'
 import { basisOf } from './motionTemplates'
@@ -67,6 +67,65 @@ export function projectMotion(fit: MannequinFit, doc: MotionDoc, amount?: number
     }
   }
   return frames
+}
+
+/** Compare the authored focal limb's visible silhouette, relative to the body.
+ * A limb fully behind the body in this view is ordinary occlusion. */
+export function focalSilhouette(fit: MannequinFit, doc: MotionDoc, frames: ReturnType<typeof projectMotion>, width: number, height: number) {
+  const hit = doc.hit
+  if (!hit || frames.length < 2) return
+  const index = doc.cuts.findIndex(cut => cut.id === hit.cutId)
+  const frame = frames[index]
+  const chain = frame?.model.template.chains[hit.chain]
+  if (!chain) return
+  const end = limbEnd(frame.model.template, chain[1])
+  if (!end) return
+  const endShape = ({ model }: typeof frame) => {
+    const mask = partMask(fit, model, width, height)
+    const owner = mask.parts.indexOf(end) + 1
+    const rootId = model.template.parts.find(part => !part.parent)?.id
+    const root = projectJoints(fit, model).find(p => p.kind === 'joint' && p.part === rootId)
+    if (!root || !owner) return { size: 0, x: 0, y: 0, cells: [] }
+    let x = 0, y = 0
+    const cells: number[] = []
+    mask.cells.forEach((part, j) => {
+      if (part !== owner) return
+      cells.push(j)
+      x += j % width - root.x
+      y += Math.floor(j / width) - root.y
+    })
+    const size = cells.length
+    return { size, x: size ? x / size : 0, y: size ? y / size : 0, cells }
+  }
+  const shape = endShape(frame)
+  if (!shape.size) return
+  // Compare within one visible end width, with one cell for raster rounding.
+  const neighbors = [
+    { index: index > 1 ? 0 : -1, label: '첫 컷' },
+    { index: index > 0 ? index - 1 : doc.loop ? frames.length - 1 : -1, label: '앞 컷' },
+    { index: index < frames.length - 1 ? index + 1 : doc.loop ? 0 : -1, label: '다음 컷' }
+  ]
+  const seen = new Set<number>()
+  const similar = neighbors.flatMap(({ index: other, label }) => {
+    if (other < 0 || seen.has(other)) return []
+    seen.add(other)
+    const compared = endShape(frames[other])
+    if (!compared.size) return []
+    const largest = Math.max(shape.size, compared.size)
+    const areaRatio = Math.min(shape.size, compared.size) / largest
+    const close = Math.hypot(compared.x - shape.x, compared.y - shape.y) <= Math.max(2, 2 * Math.sqrt(largest / Math.PI) + 1)
+    return close && areaRatio >= 0.4 ? [label] : []
+  })
+  if (similar.length) return { index, warning: `핵심 컷 실루엣 변화가 작음 · ${partLabel(end)} · ${similar.join('·')}과 비슷함` }
+  const { model } = frame
+  const parents = new Map(model.template.parts.map(part => [part.id, part.parent]))
+  const body: string[] = []
+  for (let parent = parents.get(chain[0]); parent; parent = parents.get(parent)) body.push(parent)
+  const depth = surfaceDepth(fit, model, width)
+  const againstBody = shape.cells.filter(j => body.some(id => Number.isFinite(depth(id, j)))).length
+  if (againstBody > shape.size / 2) {
+    return { index, warning: `핵심 컷 실루엣 변화가 작음 · ${partLabel(end)} · 몸 윤곽 안에 겹침` }
+  }
 }
 
 export interface VisibleCut {
