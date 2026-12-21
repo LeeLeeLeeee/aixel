@@ -9,6 +9,9 @@ import { openLibraryDoc, readLibraryVersion } from '../../src/core/mannequinLibr
 import { openAsset } from '../../src/core/asset'
 import { readCharacterSpec, writeCharacterSpec } from '../../src/core/stages/character'
 import { tallCopy } from './w81AssetFixture'
+import { requirePrereqs } from './prereqs'
+
+requirePrereqs('onboarding')
 
 for (const camera of ['side', 'top-down', 'quarter'] as const) {
   test(`B7c · ${camera} · 걷기 사본 열기`, async () => {

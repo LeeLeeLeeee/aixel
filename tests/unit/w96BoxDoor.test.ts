@@ -5,6 +5,9 @@
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 /** 리뷰 2, 6: a move the test makes fail (a full disk, a folder it may not move), the rest goes through. */
 const blocked = vi.hoisted(() => ({ move: null as null | ((from: string, to: string) => boolean) }))

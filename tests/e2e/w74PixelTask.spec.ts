@@ -23,6 +23,9 @@ import { saveStageArtifacts, versionRef } from '../../src/core/stages/state'
 import { toTaskScreen } from './stageScreen'
 import { pauseIpc, prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { BLUE, button, cellOf, compareOn, DESIGN_PICTURES, launchTaskApp, openPage, pictureTools, pixelReady, pythonPath, RED, shot, spirit, spiritImage, touchSplit, touchWorkspace, workDir } from './w74Tasks'
+import { requirePrereqs } from './prereqs'
+
+requirePrereqs('python')
 
 const [DESIGN, PIXEL, CLEAN, TOUCH] = PIXEL_CHARACTER_BASE
 const [JOINTS, PARTS] = RIG_STAGES

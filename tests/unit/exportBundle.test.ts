@@ -1,6 +1,5 @@
 import { access, readdir, readFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
-import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { describe, expect, it } from 'vitest'
@@ -23,6 +22,7 @@ import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { propCanvas } from '../../src/shared/kinds'
 import type { HeldArm } from '../../src/shared/heldArm'
+import { gwFile, requirePrereqs } from '../testPrereqs'
 
 async function confirmedAsset(palette = [DARK, RED]) {
   const lib = await tempLibrary()
@@ -498,12 +498,13 @@ describe('게임에 보내기 (M3)', () => {
   })
 })
 
-const GW_IMPORT = resolve(process.cwd(), '../game-workbench/app/src/main/assets/aixelImport.ts')
+const { gw } = requirePrereqs('gw', 'python')
+const GW_IMPORT = gwFile(gw ?? '', 'app/src/main/assets/aixelImport.ts')
 const TOO_FEW_COLORS = '그림에 쓴 색이 한 가지라 게임이 이 묶음을 받지 않습니다. 색을 하나 더 써서 다시 확정한 뒤 보내 주세요.'
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 
 describe('한 색 그림 보내기 (M19e, M21 W1)', () => {
-  it('leaves the production palette out of asset.json, and game-workbench installs the bundle', async () => {
+  it.skipIf(!gw)('leaves the production palette out of asset.json, and game-workbench installs the bundle', async () => {
     const lib = await tempLibrary()
     const settings = { kind: 'prop', prop: {
       footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 0, view: 'side',
@@ -524,7 +525,6 @@ describe('한 색 그림 보내기 (M19e, M21 W1)', () => {
     const bundle = join(lib.root, 'exports', asset.meta.assetId)
     expect(JSON.parse(await readFile(join(bundle, 'asset.json'), 'utf8'))).toEqual({ version: 1, kind: 'prop' })
 
-    if (!existsSync(GW_IMPORT)) return
     const { importAixelBundle } = await import(/* @vite-ignore */ GW_IMPORT) as {
       importAixelBundle: (dir: string, game: string) => Promise<{ status: string }>
     }

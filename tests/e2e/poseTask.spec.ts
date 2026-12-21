@@ -22,6 +22,9 @@ import { openTaskMotion, toStageScreen, toTaskScreen } from './stageScreen'
 import { backToLibrary, button, expectHitHeight, lnFixture, onboarding } from './w74LnFixture'
 import { currentStage, expectNewMotion } from './w82Tabs'
 import { colorsOf } from '../fixtures/rigCharacter'
+import { requirePrereqs } from './prereqs'
+
+requirePrereqs('python', 'onboarding')
 
 // W74 2차 B6p: 자세 확인 on the task screen. 첫 진입 → 모형 편집기에 갔다가 「자세 확인으로 돌아가기」 → 처음 모형 그대로
 // 쓰기 (앱이 관절과 부위를 계산) → 자세 확인 확정. AIXEL_E2E_SHOTS: save screenshots.

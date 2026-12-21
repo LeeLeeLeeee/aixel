@@ -17,6 +17,9 @@ import { versionRef } from '../../src/core/stages/state'
 import { actPixelTask, confirmPixelTask, requestTaskCleanupAdvice } from '../../src/core/stages/taskCleanup'
 import { PIXEL_CHARACTER_BASE } from '../../src/shared/stages'
 import { RED, tempLibrary } from './helpers'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const [DESIGN, PIXEL, CLEAN, TOUCH] = PIXEL_CHARACTER_BASE
 const BLUE = '#0044cc'

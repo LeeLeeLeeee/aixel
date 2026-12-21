@@ -16,6 +16,9 @@ import { waitForTaskScreen } from './stageScreen'
 import { prepareTaskFixture, writeTestSettings } from './taskFixture'
 import { backToLibrary, button, lnFixture } from './w74LnFixture'
 import { DESIGN_PICTURES } from './w74Tasks'
+import { requirePrereqs } from './prereqs'
+
+requirePrereqs('python')
 
 async function shot(page: Page, name: string): Promise<void> {
   if (process.env.AIXEL_E2E_SHOTS) {

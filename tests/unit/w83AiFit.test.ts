@@ -8,6 +8,9 @@ import { blit, resize } from '../../src/core/methods/paint/runPixels'
 import { blankImage, decodePng, encodePng } from '../../src/core/png'
 import type { TilesetSettings, TileView } from '../../src/shared/tileKinds'
 import { tempDir } from './helpers'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const run = promisify(execFile)
 const python = process.env.AIXEL_TEST_PYTHON!

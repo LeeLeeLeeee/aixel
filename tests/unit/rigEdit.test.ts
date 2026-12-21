@@ -36,6 +36,9 @@ import { activePoseInputs, POSE_TASK_CONFIRM_WHY, resolvePoseRigInputs } from '.
 import { BODY_EXAMPLES } from '../../src/shared/bodyPlan'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const LIGHT = '#f0c09a'
 

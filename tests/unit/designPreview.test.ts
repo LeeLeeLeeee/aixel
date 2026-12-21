@@ -16,6 +16,9 @@ import { actPixelTask, confirmPixelTask } from '../../src/core/stages/taskCleanu
 import { confirmStage, unpickCandidate } from '../../src/core/stages/state'
 import { PIXEL_CHARACTER_BASE } from '../../src/shared/stages'
 import { tempDir, tempLibrary } from './helpers'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const [DESIGN, PIXEL, , TOUCH] = PIXEL_CHARACTER_BASE
 const options = { pythonPath: process.env.AIXEL_TEST_PYTHON! }

@@ -15,6 +15,9 @@ import type { AssetOutputChoice } from '../../src/shared/assetInputs'
 import { STAGE_SETUP_IPC } from '../../src/shared/stageSetup'
 import { button, lnFixture } from './w74LnFixture'
 import { currentStage, openStage } from './w82Tabs'
+import { requirePrereqs } from './prereqs'
+
+requirePrereqs('python')
 
 const T = 16
 

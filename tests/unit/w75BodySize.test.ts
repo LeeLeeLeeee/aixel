@@ -21,6 +21,9 @@ import { openAsset } from '../../src/core/asset'
 import { writeExportBundle } from '../../src/core/exportBundle'
 import { importPicture } from '../../src/core/importPicture'
 import { StageStore } from '../../src/core/stage'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 // W75 size (W75real-07): 누운 몸(물개)은 사람 키 48칸이 아니라 몸길이를 사람 키의 배수로 맞춘다. 사람형, 네발, 몸 틀
 // 없는 캐릭터와 이미 만든 캐릭터는 그대로다.

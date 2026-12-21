@@ -14,6 +14,9 @@ import { confirmMotion, createMotion, findMotions, openMotion, poseOverridesPath
 import { basisOf, defaultValues, templateById, templateMotion } from '../../src/shared/motionTemplates'
 import { quarterBiped } from '../fixtures/quarterBiped'
 import { tempLibrary } from './helpers'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const options = { resourceRoot: resolve(__dirname, '../..'), pythonPath }

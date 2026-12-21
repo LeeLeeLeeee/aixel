@@ -25,6 +25,9 @@ import { appWithRules, pauseIpc, writeTestSettings } from './taskFixture'
 import { SWING_PLAN, tallCopy, WALK_PLAN_6 } from './w81AssetFixture'
 import { openSheetSource, currentStage, expectMotion, openStage } from './w82Tabs'
 import { planAndDraw } from './stageScreen'
+import { requirePrereqs } from './prereqs'
+
+requirePrereqs('onboarding', 'python')
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: true })
 // W99 k4: an AI-planned motion's cuts are added, deleted and moved in the plan (the cut row's buttons).

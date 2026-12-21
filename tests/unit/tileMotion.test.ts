@@ -7,6 +7,9 @@ import { pixelDocument } from '../../src/core/stages/pictures'
 import { tilesetIslandCanvas, type TileMotion, type TilesetSettings } from '../../src/shared/tileKinds'
 import { tileMotionCut, tileMotionDurations, tileMotionUv } from '../../src/shared/tileMotion'
 import { tempDir, tempLibrary } from './helpers'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const patternColours = [[10, 20, 30], [50, 60, 70], [90, 100, 110]] as const

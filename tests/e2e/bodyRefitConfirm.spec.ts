@@ -8,6 +8,9 @@ import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { prepareRefitCopy } from './refitFixture'
 import { tallCopy } from './w81AssetFixture'
 import { currentStage, openStage } from './w82Tabs'
+import { requirePrereqs } from './prereqs'
+
+requirePrereqs('onboarding', 'python')
 
 test('몸을 처음부터 다시 맞추고 새 손질 판에 연결해 확정한다', async () => {
   test.setTimeout(120_000)

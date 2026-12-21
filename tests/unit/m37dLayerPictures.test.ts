@@ -8,6 +8,9 @@ import type { LayerPictureRequest } from '../../src/shared/layered/pictureReques
 import { layeredFromTemplate } from '../../src/shared/layered/templates'
 import type { LayeredDoc } from '../../src/shared/layered/types'
 import { DARK, RED, tempDir } from './helpers'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const doc: LayeredDoc = {
   version: 1, canvas: { width: 8, height: 6 },

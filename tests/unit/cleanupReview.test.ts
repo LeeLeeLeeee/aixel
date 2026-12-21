@@ -15,6 +15,9 @@ import { stagesBridge } from '../../src/main/runner/service'
 import type { CleanupPlan, RunResult, RunStartRequest, RunTask } from '../../src/shared/runs'
 import { PIXEL_CHARACTER_BASE, type StageView } from '../../src/shared/stages'
 import { RED, tempDir, tempLibrary } from './helpers'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const [DESIGN, PIXEL, CLEAN] = PIXEL_CHARACTER_BASE
 const pythonPath = process.env.AIXEL_TEST_PYTHON

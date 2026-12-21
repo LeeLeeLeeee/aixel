@@ -11,6 +11,9 @@ import type { KindSettings } from '../../src/shared/kinds'
 import type { DesignRedrawView } from '../../src/shared/stages'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { button, DESIGN_PICTURES, launchTaskApp, openPage, pythonPath, shot, workDir } from './w74Tasks'
+import { requirePrereqs } from './prereqs'
+
+requirePrereqs('python')
 
 // W80 묶음 2 · 아이템 · 소품 · 그림 이펙트의 디자인 단계에 캐릭터의 한 시안 흐름(시안 고르기 → 남길 특징 → 이미지 개선 → 픽셀화 →
 // 받기)이 붙는다: 목표는 종류의 설정에서 온 글자(바꾸기 없음), 받기는 픽셀화 결과로 시안을 확정하고 픽셀 단계로, 결과 없이

@@ -24,6 +24,9 @@ import type { KindSettings } from '../../src/shared/kinds'
 import type { StageTarget } from '../../src/shared/stages'
 import { DARK, RED, tempDir, tempLibrary } from './helpers'
 import { EditorSession } from '../../src/main/editorService'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const item = (held: boolean, madeFor: string | null = null): KindSettings => ({ kind: 'item', item: { size: 32, held, madeFor } })
 const prop: KindSettings = {

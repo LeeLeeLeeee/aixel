@@ -10,6 +10,9 @@ import type { PartGuides } from '../../src/shared/partGuides'
 import { PYTHON_TOOLS_NEEDED, PYTHON_TOOLS_NEXT } from '../../src/shared/stageSetup'
 import { NO_PROFILE_DEFAULTS } from '../../src/shared/stages'
 import { tempDir } from './helpers'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 

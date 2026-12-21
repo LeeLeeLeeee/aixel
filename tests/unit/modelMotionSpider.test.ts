@@ -7,6 +7,9 @@ import { probeRigPlan } from '../../src/core/stages/rigMotion'
 import { rigLayer } from '../../src/core/stages/rigStages'
 import { sketchSpider } from '../fixtures/sketchSpider'
 import { tempDir, tempLibrary } from './helpers'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 

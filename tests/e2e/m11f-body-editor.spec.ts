@@ -14,6 +14,9 @@ import { pixelDocument } from '../../src/core/stages/pictures'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { fitWithin } from '../../src/shared/mannequinModel'
 import { buildMotionSource, openTaskMotion, reviewBuiltMotion, sendBuiltMotion, toStageScreen } from './stageScreen'
+import { requirePrereqs } from './prereqs'
+
+requirePrereqs('python')
 
 // M11f 끝난 상태를 앱에서: 사람이 네발에서 몸 틀을 시작해 꼬리 마디와 날개(막 포함)를 더하고, 사슬과 좌우 접기 조절값을
 // 만들고, 잘못된 사슬은 글로 거절받고, 되돌리기와 다시 하기를 쓰고 확정한다. 그 틀로 만든 캐릭터는 모형 → 05 → 06을

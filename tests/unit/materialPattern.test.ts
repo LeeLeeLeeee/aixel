@@ -8,6 +8,9 @@ import { materialThatGetsDenseAt8, spacedDots } from '../materialPatternFixture'
 import { runTilePython, tilePySpec } from '../../src/core/kinds/tileRun'
 import type { BoxWallSettings } from '../../src/shared/tileKinds'
 import boxWallRules from '../../resources/rules/boxWallRules.json'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 function checks(size: number, cluster: number) {
   const image = blankImage(size, size)

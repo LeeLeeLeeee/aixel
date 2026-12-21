@@ -14,6 +14,9 @@ import { pixelDocument } from '../../src/core/stages/pictures'
 import { versionRef } from '../../src/core/stages/state'
 import { parseRegionAnswer, pixelizationPrompt } from '../../src/main/picturePixels'
 import { picturePixelsExample, type PicturePixelsInput } from '../../src/shared/picturePixels'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const box = (x: number, y: number, width: number, height: number) => ({ x: x / 64, y: y / 64, width: width / 64, height: height / 64 })
 const rect = (x: number, y: number, w: number, h: number) => [[x, y], [x+w, y], [x+w, y+h], [x, y+h]].map((p) => p.map((n) => n / 64))

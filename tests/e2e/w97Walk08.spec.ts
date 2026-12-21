@@ -15,6 +15,9 @@ import { EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE, PROP_LAYERS_STAGE } from '../
 import { BODY_KINDS, renderFrame } from '../../src/core/methods/pixel/render'
 import { backToLibrary, button, lnFixture } from './w74LnFixture'
 import { currentStage, openStage } from './w82Tabs'
+import { requirePrereqs } from './prereqs'
+
+requirePrereqs('python')
 
 test('8. 토리의 동작을 보며 불꽃 이펙트 만들기', async ({}, testInfo) => {
   test.setTimeout(180_000)

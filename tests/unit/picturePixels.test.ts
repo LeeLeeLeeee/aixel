@@ -8,6 +8,9 @@ import { expect, it } from 'vitest'
 import { resultChecks } from '../../src/core/stages/plannedMotion'
 import { blankImage, encodePng, pixelAt } from '../../src/core/png'
 import { mergePictureEdit, parsePictureRegions, processPicture } from '../../src/core/stages/picturePixels'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 it('keeps only registered recolors inside opaque face or hand cells', () => {
   const draft = blankImage(6, 1)

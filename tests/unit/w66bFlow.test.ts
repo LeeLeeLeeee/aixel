@@ -25,6 +25,9 @@ import {
 } from '../../src/renderer/stage/stageModel'
 import { useStageChecks } from '../../src/renderer/stage/useStageChecks'
 import { DARK, RED, tempDir, tempLibrary } from './helpers'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 // W66b: the flows the person got stuck on while making 톨 (W66 user-findings, verify-v2).
 

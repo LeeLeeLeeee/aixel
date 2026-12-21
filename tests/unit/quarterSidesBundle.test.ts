@@ -13,6 +13,9 @@ import { pixelDocument } from '../../src/core/stages/pictures'
 import { QUARTER_SIDE_DEFAULTS } from '../../src/shared/quarterSides'
 import { TILESET_FINISH_STAGE, type TilesetSettings } from '../../src/shared/tileKinds'
 import { finishBeforeTempCleanup, tempLibrary } from './helpers'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const settings: TilesetSettings = {

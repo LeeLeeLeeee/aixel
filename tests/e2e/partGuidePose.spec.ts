@@ -10,6 +10,9 @@ import { readCharacterTasks } from '../../src/core/stages/characterTasks'
 import { CHARACTER_TASK_IPC, type CharacterTasksResult, type PosePrepareRequest, type PoseTaskView } from '../../src/shared/characterTasks'
 import { toTaskScreen } from './stageScreen'
 import { button, lnFixture, onboarding } from './w74LnFixture'
+import { requirePrereqs } from './prereqs'
+
+requirePrereqs('python', 'onboarding')
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const soldierId = 'b5a4151c-9944-4dde-be3b-ee7cdc84c614'

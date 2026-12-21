@@ -5,6 +5,9 @@ import { join } from 'node:path'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { createLibrary } from '../../src/core/library'
 import { appWithRules, prepareTaskFixture } from './taskFixture'
+import { requirePrereqs } from './prereqs'
+
+requirePrereqs('python')
 
 // M32: 처음 쓰는 사람의 Python에 Pillow나 NumPy가 없으면 라이브러리 위 줄에 안내와 설정으로 가는 단추가 나온다.
 test('그림 도구가 없는 Python이면 안내를 보이고 설정을 연다', async () => {
@@ -45,8 +48,8 @@ test('그림 도구가 없는 Python이면 안내를 보이고 설정을 연다'
       await expect(settings.getByRole('button', { name: '다시 검사' })).toBeVisible()
       await settings.getByRole('button', { name: '다시 검사' }).click()
       await expect(settings.getByRole('status')).toContainText('Python을 찾지 못했습니다')
-      const python = process.env.AIXEL_TEST_PYTHON
-      if (!python) return
+      // Declared above: without it the run stops first, or skips this file when told to.
+      const python = process.env.AIXEL_TEST_PYTHON!
       // A Python with the tools, saved in 설정: the notice goes away once the settings close.
       const path = settings.getByLabel('Python 파일 위치')
       await expect(path).toBeVisible()

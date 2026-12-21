@@ -7,6 +7,9 @@ import { StageStore } from '../../src/core/stage'
 import { tallCopy } from './w81AssetFixture'
 import { openSheetSource, currentStage, expectNewMotion } from './w82Tabs'
 import { planAndDraw } from './stageScreen'
+import { requirePrereqs } from './prereqs'
+
+requirePrereqs('onboarding')
 
 // W99 k4 (사용자 결정): the new way (계획 요청 → 컷 줄 → 그림 만들기) opens with a confirmed 기준 그림 only. A character
 // without a confirmed 모형 still plans and draws; the ways that need the 모형 say 「모형을 먼저 맞춰 주세요」 when picked.

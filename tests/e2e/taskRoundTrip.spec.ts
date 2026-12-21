@@ -12,6 +12,9 @@ import { blankImage, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { seedTouch } from '../fixtures/rigCharacter'
 import { toTaskScreen } from './stageScreen'
+import { requirePrereqs } from './prereqs'
+
+requirePrereqs('python')
 
 test('B16b: 지도 시안과 보내기를 오가고 좁은 화면에서 설정 알림을 읽는다', async () => {
   registerBuiltinMethods()

@@ -20,6 +20,9 @@ import { toStageScreen } from './stageScreen'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { button, launchTaskApp, openPage, pythonPath, workDir } from './w74Tasks'
 import { currentStage, openStage as showStage } from './w82Tabs'
+import { requirePrereqs } from './prereqs'
+
+requirePrereqs('python')
 
 const cli: RunWorker = { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: null } }
 const item = { kind: 'item', item: { size: 16, held: false, madeFor: null } } as const

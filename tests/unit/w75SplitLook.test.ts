@@ -10,6 +10,9 @@ import { PARTS } from '../../src/core/stages/character'
 import { prepareRigLook } from '../../src/core/stages/rigLook'
 import { prepareStageRun } from '../../src/core/stages/runs'
 import { quarterBiped } from '../fixtures/quarterBiped'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 // W75 리뷰: the other model's review checks the parts again and its checks replace the stage's; without the model
 // 「모형보다 넓은 부위」 dropped out of them, and a part only that check stopped could be confirmed without a reason.

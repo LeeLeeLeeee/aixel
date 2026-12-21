@@ -16,6 +16,9 @@ import { button, DESIGN_PICTURES } from './w74Tasks'
 import { lnFixture } from './w74LnFixture'
 import { tallCopy } from './w81AssetFixture'
 import { expectNewMotion } from './w82Tabs'
+import { requirePrereqs } from './prereqs'
+
+requirePrereqs('onboarding')
 
 const shots = process.env.AIXEL_E2E_SHOTS
 const shot = async (page: Page, name: string) => {

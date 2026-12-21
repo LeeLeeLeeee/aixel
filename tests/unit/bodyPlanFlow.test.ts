@@ -23,6 +23,9 @@ import { DIRECTIONS_STAGE, withFlips } from '../../src/shared/rig'
 import { libraryBaseline } from '../fixtures/libraryBaseline'
 import { colorsOf, confirmTestFit, confirmTestStage, runTestRigStage, seedTouch } from '../fixtures/rigCharacter'
 import { tempLibrary } from './helpers'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 // M11b 끝난 상태: 여섯 몸마다 04 = 모형 가이드 그림인 캐릭터가 모형 → 05 → 06 → 07(ne) → 08 부위(ne)까지 확정되고,
 // 사용자 틀 v2를 확정해도 v1 캐릭터는 다시 열기, 08, 내보내기에서 v1을 읽는다.

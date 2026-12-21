@@ -22,6 +22,10 @@ import { openTaskSend, planAndDraw } from './stageScreen'
 import { lnFixture, tab } from './w74LnFixture'
 import { SWING_PLAN, tallCopy, WALK_PLAN_6 } from './w81AssetFixture'
 import { openSheetSource, currentStage, expectMotion, openStage } from './w82Tabs'
+import { requirePrereqs } from './prereqs'
+import { gwFile } from '../testPrereqs'
+
+const workbench = requirePrereqs('onboarding', 'gw', 'gw-app')
 
 const gameId = 'w97-tori-test'
 const gameName = '토리 시험 게임'
@@ -251,11 +255,10 @@ test('9. aixel에서 확인하고 게임에 보내기', async ({}, testInfo) => 
 
 test('9. game-workbench에서 톨 선택해 받기', async ({}, testInfo) => {
   test.setTimeout(120_000)
-  const workbenchRoot = process.env.W97_WORKBENCH ?? join(process.cwd(), '..', '..', '..', 'game-workbench')
+  test.skip(!workbench.gw || !workbench['gw-app'], 'game-workbench 저장소·앱 빌드가 없어 건너뜀(AIXEL_TEST_SKIP_MISSING)')
+  const workbenchRoot = workbench.gw!
   const workbenchApp = join(workbenchRoot, 'app')
-  const project = join(workbenchRoot, 'examples', 'sprite-lab', 'project.godot')
-  test.skip(!existsSync(project), `game-workbench 시험 프로젝트 견본이 없습니다: ${project}. W97_WORKBENCH로 저장소 경로를 지정할 수 있습니다.`)
-  test.skip(!existsSync(join(workbenchApp, 'out', 'main', 'index.js')), `가져오기에 필요한 game-workbench 앱 빌드가 없습니다: ${workbenchApp}`)
+  const project = gwFile(workbenchRoot, 'examples/sprite-lab/project.godot')
   const { fixture, assetId } = await tallCopy('W97 게임에서 받기')
   const temp = dirname(fixture.userData)
   try {
