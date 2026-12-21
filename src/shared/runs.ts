@@ -601,6 +601,8 @@ export interface AixelRunsApi {
   runQueue(root: string): Promise<RunQueueView>
   /** Runs of one asset, newest first. */
   assetRuns(root: string, assetId: string): Promise<RunView[]>
+  /** issues-final 35: the newest drawn candidate's fit warnings (waiting or discarded) when it was drawn on `draftHash`. */
+  redoFitWarnings(target: RunTarget, draftHash: string): Promise<string[]>
   batchRuns(root: string, runIds: string[]): Promise<RunView[]>
   runLog(runId: string): Promise<RunLog | null>
   onRunChanged(listener: (run: AnyRunView) => void): () => void
@@ -617,6 +619,7 @@ export const RUN_IPC = {
   discard: 'runs:discard',
   queue: 'runs:queue',
   assetRuns: 'runs:asset',
+  redoFitWarnings: 'runs:redo-fit-warnings',
   batchRuns: 'runs:batch',
   log: 'runs:log',
   changed: 'runs:changed'

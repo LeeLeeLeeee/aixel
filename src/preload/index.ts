@@ -52,6 +52,7 @@ const runsApi: AixelRunsApi = {
   discardRun: (runId) => ipcRenderer.invoke(RUN_IPC.discard, runId) as Promise<RunActResult>,
   runQueue: (root) => ipcRenderer.invoke(RUN_IPC.queue, root) as Promise<RunQueueView>,
   assetRuns: (root, assetId) => ipcRenderer.invoke(RUN_IPC.assetRuns, root, assetId) as Promise<RunView[]>,
+  redoFitWarnings: (target, draftHash) => ipcRenderer.invoke(RUN_IPC.redoFitWarnings, target, draftHash) as Promise<string[]>,
   batchRuns: (root, runIds) => ipcRenderer.invoke(RUN_IPC.batchRuns, root, runIds),
   runLog: (runId) => ipcRenderer.invoke(RUN_IPC.log, runId) as Promise<RunLog | null>,
   onRunChanged: (listener) => {

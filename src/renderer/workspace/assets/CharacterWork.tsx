@@ -323,11 +323,19 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
     localStorage.removeItem(readErrorKey)
     localStorage.removeItem(receiveKey)
   }
-  const [discardedFit, setDiscardedFit] = useState<{ stageId: string; draftHash: string; warnings: string[] } | null>(null)
-  const pendingFit = waitingRun && !candidate.reading && candidate.result?.draftHash === draft
-    ? candidate.result.drawnFitWarnings : undefined
-  const redoFitWarnings = waitingRun ? pendingFit
-    : discardedFit?.stageId === motionStage && discardedFit.draftHash === draft ? discardedFit.warnings : undefined
+  // issues-final 35: the newest drawn candidate's fit warnings are read from its run (kept in the stage folder), so a
+  // discard before the candidate was read, or the app started again, keeps them. They count only when that candidate was
+  // drawn on the draft shown now: one made while a cut was changed does not ask its warnings again.
+  const fitKey = motionStage && draft ? JSON.stringify([root, assetId, motionStage, draft, stageRuns.map(({ runId, state, decision }) => [runId, state, decision])]) : null
+  const [fitRead, setFitRead] = useState<{ key: string; warnings: string[] } | null>(null)
+  useEffect(() => {
+    if (!motionStage || !draft || !fitKey) return
+    let live = true
+    window.aixelRuns.redoFitWarnings({ root, assetId, stageId: motionStage }, draft)
+      .then((warnings) => { if (live) setFitRead({ key: fitKey, warnings }) }, () => undefined)
+    return () => { live = false }
+  }, [fitKey])
+  const redoFitWarnings = fitRead?.key === fitKey ? fitRead.warnings : undefined
   /** W99 k4 리뷰 1: an AI-planned motion made again on a new 기준 paints over the person's painted cuts only when asked. */
   const [rebaseHand, setRebaseHand] = useState(false)
   const [copy, setCopy] = useState<{ dir: Direction; name: string } | null>(null)
@@ -512,10 +520,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
   const discard = async (): Promise<void> => {
     if (!waitingRun || busy) return
     const answer = await window.aixelRuns.discardRun(waitingRun.runId)
-    if (answer.ok) {
-      clearReceiveErrors()
-      setDiscardedFit(pendingFit?.length && motionStage && draft ? { stageId: motionStage, draftHash: draft, warnings: pendingFit } : null)
-    }
+    if (answer.ok) clearReceiveErrors()
     setNote(answer.ok ? '후보를 버림' : answer.error)
   }
 

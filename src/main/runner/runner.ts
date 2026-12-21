@@ -55,6 +55,8 @@ import { libraryPaths, openLibrary } from '../../core/library'
 import { claimRun, releaseRun, type RunClaim } from '../../core/runClaims'
 import { documentHash, StageStore } from '../../core/stage'
 import { scriptCleanupReview, type CleanupJudge } from '../../core/stages/cleanupReview'
+import { drawnJob } from '../../core/stages/drawnCuts'
+import type { PixelDocument } from '../../core/methods/pixel/document'
 import { withStageLock } from '../../core/stageLock'
 import { prepareAgyPixelization } from './agy'
 import { completePictures, PictureRecoveryError } from './pictureFiles'
@@ -114,6 +116,11 @@ export interface Runner {
   assetRuns(root: string, assetId: string): Promise<RunView[]>
   /** Whether a start that claimed a stage (`runClaims`) may still be going: not yet listed in `assetRuns`. */
   startsGoing(claims: readonly RunClaim[]): Promise<boolean>
+  /**
+   * issues-final 35: the fit warnings of the motion stage's newest drawn candidate not taken (waiting or discarded),
+   * from its run notes, when it was drawn on the draft `draftHash`. Empty when it was drawn on another state.
+   */
+  redoFitWarnings(target: RunTarget, draftHash: string): Promise<string[]>
   batchRuns(root: string, runIds: string[]): Promise<RunView[]>
   log(runId: string): Promise<RunLog | null>
   get(runId: string): AnyRunView | null
@@ -2133,6 +2140,18 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     return false
   }
 
+  const redoFitWarnings = async (target: RunTarget, draftHash: string): Promise<string[]> => {
+    if (!isMotionStage(target.stageId) || !opts.bridge.motionFitWarnings) return []
+    const root = resolve(target.root)
+    await load(root)
+    const last = libraryRuns(root).filter((l) => isAssetLive(l) && sameTarget(l.record.view.target, { ...target, root }) &&
+      l.record.view.state === 'done' && drawnJob(l.record.view.task) !== null)
+      .sort((a, b) => b.record.view.number - a.record.view.number)[0]
+    const view = last?.record.view
+    if (!view || (view.decision !== 'waiting' && view.decision !== 'discarded') || view.baseHash !== draftHash) return []
+    return opts.bridge.motionFitWarnings(new StageStore<PixelDocument>(await openTarget(target), target.stageId), view.runId)
+  }
+
   const assetRuns = async (root: string, assetId: string): Promise<RunView[]> => {
     await load(root)
     return libraryRuns(root)
@@ -2187,6 +2206,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   return {
     start,
     startsGoing,
+    redoFitWarnings,
     retry,
     cancel,
     result,
