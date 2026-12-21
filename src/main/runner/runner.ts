@@ -2262,8 +2262,16 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     await load(root)
     const mine = libraryRuns(root)
     const byNumber = (a: Live<P, S>, b: Live<P, S>): number => b.record.view.number - a.record.view.number
-    const results = mine.map((l) => l.record.view).filter(isAssetRun)
-      .filter((run) => run.state === 'done' && run.worker.type === 'cli')
+    const assetRuns = mine.map((l) => l.record.view).filter(isAssetRun)
+    const latestDesign = new Map<string, RunView>()
+    for (const run of assetRuns) {
+      if (run.target.stageId !== '01-design') continue
+      const id = run.target.assetId
+      if (run.number > (latestDesign.get(id)?.number ?? 0)) latestDesign.set(id, run)
+    }
+    const designFailures = Object.fromEntries([...latestDesign].flatMap(([id, run]) =>
+      run.state === 'failed' && run.endedAt ? [[id, run.endedAt]] : []))
+    const results = assetRuns.filter((run) => run.state === 'done' && run.worker.type === 'cli')
     const blockAssets = new Map(results.filter((r) => r.task.kind === 'blocks' && !r.task.transfer)
       .map(({ target }) => [target.assetId, target]))
     // An asset may have been removed or its candidate may be unreadable. Keep the other results available.
@@ -2275,6 +2283,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         .filter((l) => l.record.view.state === 'queued')
         .sort(startOrder)
         .map((l) => l.record.view),
+      designFailures,
       pending: results.filter((run) => run.decision === 'waiting' || candidates.has(run.runId))
         .sort((a, b) => b.number - a.number),
       recent: mine

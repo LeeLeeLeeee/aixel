@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+from time import process_time
 from pathlib import Path
 
 import numpy as np
@@ -44,6 +45,79 @@ class PicturePixels(unittest.TestCase):
         dark = (final[..., :3].mean(2) < 60) & (final[..., 3] == 255)
         for x in [27, 31]:
             self.assertGreaterEqual(dark[cut["y"]+17:cut["y"]+21, cut["x"]+x:cut["x"]+x+2].sum(), 3)
+
+    def test_area_uses_locally_supported_colors_and_keeps_a_thin_stroke(self):
+        source = np.full((16, 16, 4), 255, np.uint8)
+        source[..., :3] = 232
+        source[0, :, :3] = 20
+        source[4:6, [0, 3], :3] = 20
+        source[8:12, :2, :3] = 20
+        source[8:, 12:, 3] = 0
+        cut = dict(regions=[])
+        spec = dict(kind="motion", rules=RULES, draftMethod="area")
+        colors = ["#141414", "#6b6b6b", "#acacac", "#e8e8e8"]
+        draft, _, _, _ = pp.sample_cell(spec, cut, source, np.zeros(source.shape[:2]), colors,
+                                        dict(method="area"), 1, 4, 4)
+        self.assertTrue((draft[0, :, :3] == 20).all())
+        self.assertEqual(tuple(draft[1, 0, :3]), (232, 232, 232))
+        self.assertIn(tuple(draft[2, 0, :3]), [(20,)*3, (232,)*3])
+        self.assertEqual(draft[3, 3, 3], 0)
+
+    def test_area_does_not_break_a_thick_band_at_a_stepped_edge(self):
+        source = np.full((8, 8, 4), 255, np.uint8)
+        source[3:7, :4, :3] = 0
+        source[4:, 4:, :3] = 0
+        draft = np.array([[[255]*4, [255]*4], [[0, 0, 0, 255], [0, 0, 0, 255]]], np.uint8)
+        pp.keep_area_colors(source, draft)
+        np.testing.assert_array_equal(draft[..., 0], [[255, 255], [0, 0]])
+
+    def test_area_preserves_one_pixel_lines_between_eight_pixel_footprints(self):
+        source = np.full((32, 32, 4), 255, np.uint8)
+        source[11, :, :3] = 0
+        source[19, [2, 5, 12, 13], :3] = 0
+        draft = np.full((4, 4, 4), 255, np.uint8)
+        pp.keep_area_colors(source, draft)
+        np.testing.assert_array_equal(draft[..., 0], [[255]*4, [0]*4, [255]*4, [255]*4])
+
+    def test_area_batches_large_image_color_counts(self):
+        source = np.full((1024, 1024, 4), 255, np.uint8)
+        source[:, 1::2, :3] = 100
+        draft = np.full((512, 512, 4), 255, np.uint8)
+        start = process_time()
+        pp.keep_area_colors(source, draft)
+        self.assertLess(process_time() - start, .8)
+
+    def test_area_uses_exact_box_bounds_for_fractional_scale(self):
+        source = np.full((1, 13, 4), 255, np.uint8)
+        source[0, 6, :3] = 240  # BOX rounds this source column out of both footprints.
+        draft = np.full((1, 6, 4), 255, np.uint8)
+        draft[0, 3, :3] = 240
+        pp.keep_area_colors(source, draft)
+        np.testing.assert_array_equal(draft, 255)
+
+    def test_reference_includes_one_and_two_pixel_accents(self):
+        reference = np.zeros((64, 64, 4), np.uint8)
+        reference[8:56, 20:44] = [34, 51, 68, 255]
+        reference[23, 27, :3] = 255
+        reference[23, 35:37, :3] = 255
+        reference[36:38, 31:33, :3] = 255
+        result = self.run_sheet(reference, palette=dict(colors=["#223344", "#ffffff"]))
+        self.assertEqual(sorted(c["minCount"] for c in result["cuts"][0]["accentChecks"]), [1, 1, 2])
+
+    def test_reference_accent_stays_at_the_face_when_the_tail_extends(self):
+        reference = np.zeros((64, 64, 4), np.uint8)
+        reference[8:56, 20:44] = [34, 51, 68, 255]
+        reference[28:30, 30:32, :3] = 255
+        moved = reference.copy()
+        moved[43:45, 8:20] = [34, 51, 68, 255]
+        result = self.run_sheet(moved, source=reference, palette=dict(colors=["#223344", "#ffffff"]))
+        cut = result["cuts"][0]
+        image = np.array(Image.open(cut["draft"]))
+        ys, xs = np.where((image == 255).all(2))
+        [check] = cut["accentChecks"]
+        self.assertTrue(len(xs) > 0)
+        self.assertTrue(np.all((check["left"] <= xs) & (xs < check["right"]) &
+                               (check["top"] <= ys) & (ys < check["bottom"])), (check, xs, ys))
 
     def test_color_collision_and_bounded_extraction(self):
         a = np.zeros((64, 64, 4), np.uint8)

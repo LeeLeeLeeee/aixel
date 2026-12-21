@@ -13,8 +13,9 @@ import { createPalette, readPalette, readPaletteFile } from '../../src/core/pale
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { sendToGame } from '../../src/core/sendToGame'
 import { StageStore } from '../../src/core/stage'
-import { confirmStage, createCharacter, openStage } from '../../src/core/stages'
+import { appendDesignCandidates, confirmStage, createCharacter, openStage, pickCandidate } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
+import type { RunStartRequest, RunView } from '../../src/shared/runs'
 import type { PaintDocument, PaintStageId } from '../../src/shared/paint'
 import { SCENE_STAGES, type SceneDocument } from '../../src/shared/scene'
 import { openNewAsset } from './newAsset'
@@ -628,3 +629,98 @@ test('L14 상태를 읽은 뒤 이름순에서 내 차례 우선 정렬로 한 �
     await fixture.dispose()
   }
 })
+
+test('같은 이름의 캐릭터 시안을 선택 상태와 마지막 저장 시각으로 구별한다', async () => {
+  const fixture = await lnFixture('같은 이름 시안')
+  try {
+    const { root } = fixture.library
+    const create = () => createCharacter(root, { name: '소라', request: '기사', gameId: null })
+    const { asset: failed } = await create()
+    const { asset: picked } = await create()
+    const target = (assetId: string) => ({ root, assetId, stageId: '01-design' })
+    const at = '2026-12-19T08:15:00.000Z'
+    const saved = '2026-12-20T09:21:00.000Z'
+    const request: RunStartRequest = { target: target(failed.meta.assetId), task: { kind: 'stage' }, seenDraftHash: null,
+      worker: { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: null } } }
+    const view: RunView = { runId: 'design-failed', number: 1, target: request.target, task: request.task, worker: request.worker,
+      state: 'failed', stopping: false, ahead: null, queuedAt: at, startedAt: at, endedAt: at, message: null,
+      progress: { done: null, total: null, lastLine: '', lastLineAt: null }, failure: { reason: '시안 실행 시험 실패', detail: null },
+      cancelReason: null, decision: null, baseHash: null, refused: [], lateResultRefused: false }
+    const runDir = join(failed.dir, 'runs', view.runId)
+    await mkdir(runDir, { recursive: true })
+    await writeJsonAtomic(join(runDir, 'run.json'), { version: 1, view, request, aiDraft: null, fresh: false, candidateIds: [], owner: null })
+    await writeJsonAtomic(join(root, 'runs.json'), { last: view.number })
+    const image = blankImage(48, 48)
+    for (let y = 5; y < 43; y++) for (let x = 12; x < 36; x++) setPixel(image, x, y, colors[0])
+    const [candidate] = await appendDesignCandidates(target(picked.meta.assetId), [{ bytes: encodePng(image) }])
+    await pickCandidate(target(picked.meta.assetId), candidate.id)
+    await utimes(join(picked.dir, 'stages', '01-design', 'draft.json'), new Date(saved), new Date(saved))
+
+    await fixture.run(async (page) => {
+      const sameName = row(page, '소라')
+      await expect(sameName).toHaveCount(2)
+      const nameCells = sameName.locator('td:nth-child(2)')
+      await expect(nameCells.filter({ hasText: '시안 실패' }).locator('time')).toHaveAttribute('datetime', at)
+      await expect(nameCells.filter({ hasText: '시안 선택함' }).locator('time')).toHaveAttribute('datetime', saved)
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+for (const scenario of ['confirmed', 'new failure', 'same minute'] as const) {
+  test(`캐릭터 시안 목록 표시 · ${scenario}`, async () => {
+    const fixture = await lnFixture('시안 저장 순서')
+    try {
+      const { root } = fixture.library
+      const firstTime = '2026-12-20T09:21:01.000Z'
+      const secondTime = '2026-12-20T09:21:59.000Z'
+      const image = blankImage(48, 48)
+      for (let y = 5; y < 43; y++) for (let x = 12; x < 36; x++) setPixel(image, x, y, colors[0])
+      const bytes = encodePng(image)
+      async function picked(name: string, savedAt: string) {
+        const { asset } = await createCharacter(root, { name, request: '기사', gameId: null })
+        const target = { root, assetId: asset.meta.assetId, stageId: '01-design' }
+        const [candidate] = await appendDesignCandidates(target, [{ bytes }])
+        await pickCandidate(target, candidate.id)
+        await utimes(join(asset.dir, 'stages', '01-design', 'draft.json'), new Date(savedAt), new Date(savedAt))
+        return { asset, target }
+      }
+      const first = await picked('소라', firstTime)
+      let confirmedAt: string | undefined
+      let failedAt: string | undefined
+      if (scenario === 'same minute') {
+        await picked('소라', secondTime)
+      } else {
+        const version = await new StageStore(first.asset, '01-design').commitVersion('human')
+        confirmedAt = version.committedAt
+        if (scenario === 'new failure') {
+          failedAt = new Date(Date.parse(confirmedAt) + 60_000).toISOString()
+          const request: RunStartRequest = { target: first.target, task: { kind: 'stage' }, seenDraftHash: null,
+            worker: { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: null } } }
+          const view: RunView = { runId: 'later-failure', number: 1, target: request.target, task: request.task, worker: request.worker,
+            state: 'failed', stopping: false, ahead: null, queuedAt: failedAt, startedAt: failedAt, endedAt: failedAt, message: null,
+            progress: { done: null, total: null, lastLine: '', lastLineAt: null }, failure: { reason: '새 시안 실패', detail: null },
+            cancelReason: null, decision: null, baseHash: null, refused: [], lateResultRefused: false }
+          const runDir = join(first.asset.dir, 'runs', view.runId)
+          await mkdir(runDir, { recursive: true })
+          await writeJsonAtomic(join(runDir, 'run.json'), { version: 1, view, request, aiDraft: null, fresh: false, candidateIds: [], owner: null })
+          await writeJsonAtomic(join(root, 'runs.json'), { last: view.number })
+        }
+      }
+
+      await fixture.run(async (page) => {
+        const names = row(page, '소라').locator('td:nth-child(2)')
+        if (scenario === 'same minute') {
+          await expect(names.locator(`time[datetime="${firstTime}"]`)).toHaveText(/:01$/)
+          await expect(names.locator(`time[datetime="${secondTime}"]`)).toHaveText(/:59$/)
+          return
+        }
+        await expect(names).toContainText(failedAt ? '시안 실패' : '디자인 확정')
+        await expect(names.locator('time')).toHaveAttribute('datetime', failedAt ?? confirmedAt!)
+      })
+    } finally {
+      await fixture.dispose()
+    }
+  })
+}

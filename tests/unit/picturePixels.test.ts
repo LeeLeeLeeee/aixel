@@ -5,6 +5,7 @@ import { parseRegionAnswer } from '../../src/main/picturePixels'
 import { parseStyleFeatures } from '../../src/core/stages/stylePrompts'
 import { picturePixelsExample, type PictureRegion } from '../../src/shared/picturePixels'
 import { expect, it } from 'vitest'
+import { resultChecks } from '../../src/core/stages/plannedMotion'
 import { blankImage, encodePng, pixelAt } from '../../src/core/png'
 import { mergePictureEdit, parsePictureRegions, processPicture } from '../../src/core/stages/picturePixels'
 
@@ -130,6 +131,54 @@ it('빈 컷을 채울 때 발보다 아래로 내려온 꼬리를 바닥에 맞�
       locate: async () => { throw new Error('저장한 부위를 써야 합니다.') }, edit: async (_, image) => image
     })
     expect(result.cuts[0]).toMatchObject({ footY: 60, belowFloor: 3, clipped: 0 })
+  } finally {
+    await rm(folder, { recursive: true, force: true })
+  }
+})
+
+it.each([
+  { name: 'reports a missing unlisted accent as a notice only', left: [31, 32], right: [], rows: [28, 29, 30] },
+  { name: 'does not use the right eye to satisfy the missing left eye', left: [30, 31], right: [33, 34], rows: [28, 29] }
+])('$name', async ({ left, right, rows }) => {
+  const folder = await mkdtemp(join(tmpdir(), 'picture-accent-'))
+  try {
+    const ink = [34, 51, 68, 255]
+    const white = [255, 255, 255, 255]
+    const reference = blankImage(64, 64)
+    for (let y = 8; y < 56; y++) {
+      for (let x = 20; x < 44; x++) reference.data.set(ink, 4 * (y * 64 + x))
+    }
+    for (const y of rows) {
+      for (const x of [...left, ...right]) reference.data.set(white, 4 * (y * 64 + x))
+    }
+    const source = join(folder, 'reference.png')
+    await writeFile(source, encodePng(reference))
+    const region: PictureRegion = { part: 'face', id: 'face', box: { x: .4, y: .4, width: .2, height: .2 }, outline: [[.4, .4], [.6, .4], [.6, .6], [.4, .6]] }
+    const input = {
+      ...picturePixelsExample.input, columns: 1, source: { path: source, hash: 'reference' },
+      palette: { colors: ['#223344', '#ffffff'] },
+      cuts: [{ cell: 1, cutId: '1', grounded: false, poseText: '', regions: [region] }]
+    }
+    const run = (remove: boolean) => processPicture(input,
+      { folder, resourceRoot: process.cwd(), pythonPath: process.env.AIXEL_TEST_PYTHON!, picture: async () => source },
+      new AbortController().signal, {
+        locate: async () => new Map(),
+        edit: async (_cut, image, _colors, _images, allowed, differences) => {
+          expect(differences).toEqual([])
+          expect(allowed).toContain(28 * 64 + 31)
+          const edited = { ...image, data: image.data.slice() }
+          if (remove) {
+            for (const y of rows) {
+              for (const x of left) edited.data.set(ink, 4 * (y * 64 + x))
+            }
+          }
+          return edited
+        }
+      })
+    const warnings = (result: Awaited<ReturnType<typeof run>>) => resultChecks(result.cuts[0])
+      .filter(({ text }) => text.includes('작은 특징'))
+    expect(warnings(await run(false))).toEqual([])
+    expect(warnings(await run(true))).toEqual([expect.objectContaining({ level: 'note' })])
   } finally {
     await rm(folder, { recursive: true, force: true })
   }

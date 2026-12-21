@@ -9,6 +9,7 @@ from PIL import Image
 
 import pixel
 import stage
+from image_ops import N4, connected_components
 
 
 def box_slice(box, shape):
@@ -281,6 +282,57 @@ def material_interior(rgb, mask, rules):
     return shades(rgb[mask | neighbors], rules) is not None
 
 
+def reference_accents(reference, colors):
+    """Find small interior swatches with a strong contrast to the surrounding paint."""
+    body = stage.source_body(reference)
+    if not body:
+        return []
+    _, _, width, height = body
+    rgb = reference[..., :3]
+    opaque = reference[..., 3] >= pixel.ALPHA
+    packed = rgb.astype(np.int32) @ np.array([65536, 256, 1])
+    lightness = pixel.oklab(rgb[opaque])[:, 0]
+    lights = dict(zip(packed[opaque].tolist(), lightness.tolist()))
+    accents = []
+    for group in connected_components(opaque, values=packed):
+        if len(group) > max(2, .015 * width * height):
+            continue
+        ys, xs = zip(*group)
+        if max(xs) - min(xs) + 1 > width / 4 or max(ys) - min(ys) + 1 > height / 4:
+            continue
+        neighbors = {(y + dy, x + dx) for y, x in group for dy, dx in N4} - set(group)
+        if any(not (0 <= y < opaque.shape[0] and 0 <= x < opaque.shape[1] and opaque[y, x]) for y, x in neighbors):
+            continue
+        y, x = group[0]
+        value = packed[y, x]
+        if sum(abs(lights[value] - lights[packed[ny, nx]]) >= .18 for ny, nx in neighbors) * 2 < len(neighbors):
+            continue
+        color = "#%02x%02x%02x" % tuple(rgb[y, x])
+        if color not in colors:
+            continue
+        h, w = opaque.shape
+        accents.append((color, (min(xs) / w, min(ys) / h, (max(xs) + 1) / w, (max(ys) + 1) / h),
+                        len(group) / (w * h)))
+    return accents
+
+
+def accent_checks(accents, cut, spec):
+    width, height = spec["width"], spec["height"]
+    samples = [feature["sample"] for feature in spec.get("features", []) if feature.get("sample")]
+    samples += [region["sample"] for region in cut.get("regions", []) if region.get("sample")]
+    checks = []
+    for color, (left, top, right, bottom), density in accents:
+        cx, cy = (left + right) / 2, (top + bottom) / 2
+        if any(b["x"] <= cx < b["x"] + b["width"] and b["y"] <= cy < b["y"] + b["height"] for b in samples):
+            continue
+        # Anchor the match to the reference canvas. A swinging tail must not move a stationary face.
+        checks.append(dict(color=color, minCount=max(1, round(density * width * height / 2)),
+                           cx=cx * width, cy=cy * height,
+                           left=max(0, round(left * width) - 2), top=max(0, round(top * height) - 2),
+                           right=min(width, round(right * width) + 2), bottom=min(height, round(bottom * height) + 2)))
+    return checks
+
+
 def motion_features(spec, regions, reference, draft, colors, coverage, shape, offset, result):
     """Compare after resampling. These masks never participate in edit or foot ownership."""
     def unverified(feature):
@@ -361,6 +413,114 @@ def motion_features(spec, regions, reference, draft, colors, coverage, shape, of
             draft[rows[select], cols[select], :3] = target[rank]
 
 
+def unpack_colors(colors):
+    return np.stack((colors >> 16, (colors >> 8) & 255, colors & 255), axis=-1)
+
+
+def preserve_crossing_strokes(swatches, footprint, lower, upper, chosen):
+    """An end of a one-pixel stroke in one footprint must meet the stroke in another."""
+    eligible = (lower >= 0) | (upper >= 0)
+    if not eligible.any():
+        return
+    h, w = swatches.shape
+    padded = np.pad(swatches, 1, constant_values=-2)
+
+    def neighbor(dy, dx):
+        return padded[1+dy:1+dy+h, 1+dx:1+dx+w]
+
+    ridge = np.zeros((h, w), bool)
+    directions = [(0, 1), (1, 0), (1, 1), (1, -1)]
+    for dy, dx in directions:
+        # A color boundary has same-colored material on one of the transverse sides.
+        ridge |= ((neighbor(dx, -dy) != swatches) & (neighbor(-dx, dy) != swatches) &
+                  ((neighbor(dy, dx) == swatches) | (neighbor(-dy, -dx) == swatches)))
+    ridge &= swatches >= 0
+
+    crossed = np.zeros((h, w), bool)
+    for dy, dx in directions:
+        a = np.s_[:h-dy, max(0, -dx):w-max(0, dx)]
+        b = np.s_[dy:, max(0, dx):w-max(0, -dx)]
+        seen = (ridge[a] & ridge[b] & (swatches[a] == swatches[b]) &
+                (footprint[a] != footprint[b]) & (eligible[footprint[a]] | eligible[footprint[b]]))
+        crossed[a] |= seen
+        crossed[b] |= seen
+    indexes, colors = footprint[crossed], swatches[crossed]
+    has_lower = np.zeros(chosen.size, bool)
+    has_upper = np.zeros(chosen.size, bool)
+    has_lower[indexes[colors == lower[indexes]]] = True
+    has_upper[indexes[colors == upper[indexes]]] = True
+    # If two candidates compete, keep the original area vote.
+    chosen[has_lower & ~has_upper] = lower[has_lower & ~has_upper]
+    chosen[has_upper & ~has_lower] = upper[has_upper & ~has_lower]
+
+
+def footprint_samples(starts, ends):
+    # Keep BOX's rounded gaps and overlaps when laying the footprints end to end.
+    sizes = ends - starts
+    offsets = np.cumsum(sizes) - sizes
+    return (np.repeat(np.arange(len(sizes)), sizes),
+            np.repeat(starts - offsets, sizes) + np.arange(sizes.sum()))
+
+
+def keep_area_colors(source, draft):
+    """Keep the BOX mask and choose RGB only from swatches in each source footprint."""
+    height, width = source.shape[:2]
+    rows, cols = draft.shape[:2]
+    left, right = stage.box_bounds(width, cols)
+    top, bottom = stage.box_bounds(height, rows)
+    row_bin, ys = footprint_samples(top, bottom)
+    col_bin, xs = footprint_samples(left, right)
+    footprint = row_bin[:, None] * cols + col_bin
+    opaque = source[..., 3] >= pixel.ALPHA
+    swatches = source[..., :3].astype(np.int32) @ np.array([65536, 256, 1], np.int32)
+    current = (draft[..., :3].astype(np.int32) @ np.array([65536, 256, 1], np.int32)).ravel()
+    active = draft[..., 3].ravel() != 0
+    valid = opaque[ys[:, None], xs] & active[footprint]
+    if not valid.any():
+        return
+
+    # Sort compact (cell, RGB) keys once for the entire canvas. Ties keep the lower packed RGB.
+    color_range = 1 << 24
+    keys, counts = np.unique(footprint[valid] * color_range + swatches[ys[:, None], xs][valid],
+                             return_counts=True)
+    bins, colors = np.divmod(keys, color_range)
+    starts = np.r_[0, np.flatnonzero(np.diff(bins)) + 1]
+    cells = bins[starts]
+    chosen = current.copy()
+    present = np.logical_or.reduceat(colors == current[bins], starts)
+    vote = counts * color_range + (color_range - 1 - colors)
+    modal = color_range - 1 - np.maximum.reduceat(vote, starts) % color_range
+    chosen[cells] = np.where(present, current[cells], modal)
+
+    ends = np.r_[starts[1:], len(keys)]
+    pair = ends - starts == 2
+    if pair.any():
+        first = starts[pair]
+        pairs = cells[pair]
+        y, x = np.divmod(pairs, cols)
+        solid = counts[first] + counts[first + 1] == (bottom[y] - top[y]) * (right[x] - left[x])
+        first, pairs = first[solid], pairs[solid]
+        if first.size:
+            palette, indices = np.unique(np.stack((colors[first], colors[first + 1])), return_inverse=True)
+            light = pixel.oklab(unpack_colors(palette))[:, 0][indices.reshape(2, -1)]
+            contrast = np.abs(light[0] - light[1]) >= .35
+            first, pairs = first[contrast], pairs[contrast]
+            lower = np.full(chosen.size, -1, np.int32)
+            upper = lower.copy()
+            select = counts[first] <= counts[first + 1]
+            lower[pairs[select]] = colors[first[select]]
+            select = counts[first] >= counts[first + 1]
+            upper[pairs[select]] = colors[first[select] + 1]
+            if first.size:
+                source_y, source_x = np.arange(height), np.arange(width)
+                row = np.searchsorted(bottom, source_y, side="right")
+                col = np.searchsorted(right, source_x, side="right")
+                covered = (source_y >= top[row])[:, None] & (source_x >= left[col])
+                preserve_crossing_strokes(np.where(opaque & covered, swatches, -1),
+                                          row[:, None] * cols + col, lower, upper, chosen)
+    draft[..., :3] = unpack_colors(chosen).reshape(rows, cols, 3)
+
+
 def sample_cell(spec, cut, mapped, owner, colors, grid, pitch, tw, th):
     rules = spec["rules"]
     character = spec["kind"] == "character"
@@ -378,6 +538,8 @@ def sample_cell(spec, cut, mapped, owner, colors, grid, pitch, tw, th):
     draft = stage.map_palette(reduced, colors)
     if spec["draftMethod"] == "dominant":
         stage.apply_dominant_colors(mapped, draft)
+    elif not native and mapped.shape[0] >= th and mapped.shape[1] >= tw and mapped.shape[:2] != (th, tw):
+        keep_area_colors(mapped, draft)
     # Only wholly covered output cells may be edited. Other parts win ties.
     def coverage(area):
         part = Image.fromarray(area.astype(np.uint8)*255)
@@ -455,7 +617,7 @@ def fit_redraw(spec, target, mapped, step, sample):
     return best[1], dict(target, step=best[2], groundY=floor)
 
 
-def render(spec, cell, cut, step, pitch, palette, folder, result, reference):
+def render(spec, cell, cut, step, pitch, palette, folder, result, reference, accents):
     rules = spec["rules"]
     image, grid = recover(cell, pitch, rules["gridContrast"])
     if grid["method"] == "grid" and not stage.source_body(image):
@@ -518,6 +680,8 @@ def render(spec, cell, cut, step, pitch, palette, folder, result, reference):
     if not character and inside.all():
         motion_features(spec, cut.get("regions", []), reference, draft, colors,
                         coverage, mapped.shape, (x, y), result)
+        if accents:
+            result["accentChecks"] = accent_checks(accents, cut, spec)
     canvas = np.zeros((height, width, 4), np.uint8)
     canvas[dy[inside], dx[inside]] = draft[sy[inside], sx[inside]]
     allowed = inside & (coverage(owner == 1)[sy, sx] == 255)
@@ -551,6 +715,7 @@ def process(spec, source, picture, folder):
     step = scale_for(spec, source, bodies, cell_step)
     print("palette", flush=True)
     palette = choose_colors(spec, source, contacts(spec["cuts"], cells))
+    accents = reference_accents(source, palette[0]) if spec["kind"] == "motion" else []
     results = []
     for cut, cell, body, sizes in zip(spec["cuts"], cells, bodies, periods):
         result = dict(cutId=cut["cutId"], cell=cut["cell"], drawn=False, touches=False, sizeOff=False,
@@ -563,7 +728,7 @@ def process(spec, source, picture, folder):
         result["touches"] = x == 0 or y == 0 or x+bw == cell.shape[1] or y+bh == cell.shape[0]
         result["warnings"].extend("색 구분 어려움 · " + key for key in palette[3])
         aligned = sizes and all(abs(s/pitch - 1) <= spec["rules"]["gridTolerance"] for s in sizes)
-        render(spec, cell, cut, step, pitch if aligned else 1, palette, folder, result, source)
+        render(spec, cell, cut, step, pitch if aligned else 1, palette, folder, result, source, accents)
     return dict(palette=palette[0], featureColors=palette[2], cuts=results, step=step, cellStep=cell_step)
 
 
