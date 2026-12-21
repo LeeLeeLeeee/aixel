@@ -100,6 +100,7 @@ export function StyleTestPanel({ root, target, saved, baseline, sessionTests, ha
           empty={testing ? '시험 그림 그리는 중' : error ? '시험 그림 그리지 못함' : '시험 그림 없음'} />
         <span>{shown ? `시험 ${shown.number} · ${caption(shown, true)}` : ''}</span>
         {shown && <span className="style-note">{shown.subject}</span>}
+        {shown?.generationNotice && <span className="style-warning" role="status">{shown.generationNotice}</span>}
         <div role="status" className={error ? 'style-warning' : 'style-note'}>
           {error ? '시험 그림 그리지 못함' : testing ? '시험 그림 그리는 중' : ''}
         </div>

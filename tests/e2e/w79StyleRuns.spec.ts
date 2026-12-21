@@ -120,9 +120,28 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       expect(inferCall.images.map((path) => basename(path, '.png'))).toEqual(references.map(({ hash }) => hash))
       expect(testCall).toMatchObject({ kind: 'test', effort: 'medium', prompt: expect.stringContaining(trial.subject), images: inferCall.images })
       expect(testCall.prompt).toContain('reference-style-sheet.png')
+      expect(testCall.prompt).toContain('총 1장까지만')
       expect(testCall.prompt).not.toContain(inferCall.images[5])
       expect(testCall.prompt).toContain(input.description.trim())
       expect(testCall.prompt).not.toMatch(pixelizationRule)
+
+      const generations = (type: string) => ['first', 'first', 'extra'].map(id => ({
+        type, item: { type: 'tool_call', tool: 'image_generation', id }
+      }))
+      const excess = { holdMs: 30_000, codexEvents: generations('item.completed').map(event => ({ event })) }
+      await ai.setPlan({ ...excess, savedOriginal: raw })
+      const extraTest = unwrap(await page.evaluate((args) => window.aixelStyles.test(args), trial))
+      expect(extraTest.image.hash).toBe(result.image.hash)
+      expect(extraTest.generationNotice).toMatch(/요청 1장.*이미 2장을 생성.*비용/)
+      expect(unwrap(await page.evaluate(({ root, target }) => window.aixelStyles.tests(root, target), trial)))
+        .toContainEqual(extraTest)
+      await ai.setPlan({ ...excess, generatedOriginal: raw })
+      const uncopied = unwrap(await page.evaluate((args) => window.aixelStyles.test(args), trial))
+      expect(uncopied.image.hash).toBe(result.image.hash)
+      expect(uncopied.generationNotice).toMatch(/요청 1장.*이미 2장을 생성.*비용/)
+      await ai.setPlan(excess)
+      expect(await page.evaluate((args) => window.aixelStyles.test(args), trial))
+        .toMatchObject({ ok: false, error: expect.stringMatching(/PNG.*이미 2장을 생성.*비용/) })
 
       await ai.setPlan({ savedOriginal: raw, holdMs: 20_000, codexEvents: [
         { event: { type: 'error', message: 'Flex capacity unavailable.' } }
@@ -133,6 +152,32 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       const recoveredPath = join(recovered, recoveredPng)
       expect(failedTrial).toMatchObject({ ok: false, error: expect.stringContaining(`모델 용량 부족 · 그린 PNG를 ${recoveredPath}에 보관했습니다.`) })
       expect(await readFile(recoveredPath)).toEqual(await readFile(raw))
+
+      await ai.setPlan({ ...excess, generatedOriginal: raw, generatedSecond: smooth })
+      const ambiguous = await page.evaluate((args) => window.aixelStyles.test(args), trial)
+      expect(ambiguous).toMatchObject({ ok: false, error: expect.stringMatching(/원본 2장.*다시 요청.*직접.*비용/) })
+      const bundle = (await readdir(recovered, { withFileTypes: true })).find(entry => entry.isDirectory())!
+      const folder = join(recovered, bundle.name)
+      expect(ambiguous).toMatchObject({ error: expect.stringContaining(folder) })
+      expect(await readFile(join(folder, 'original-1.png'))).toEqual(await readFile(raw))
+      expect(await readFile(join(folder, 'original-2.png'))).toEqual(await readFile(smooth))
+
+      const clear = join(dir, 'transparent.png')
+      await writeFile(clear, encodePng(blankImage(1, 1)))
+      await ai.setPlan({ ...excess, generatedOriginal: clear })
+      const transparent = await page.evaluate((args) => window.aixelStyles.test(args), trial)
+      const extra = (await readdir(recovered)).find(name => name !== recoveredPng && name !== bundle.name)!
+      expect(transparent).toMatchObject({ ok: false, error: expect.stringMatching(/투명.*원본 1장.*비용/) })
+      expect(transparent).toMatchObject({ error: expect.stringContaining(join(recovered, extra)) })
+      expect(await readFile(join(recovered, extra, 'original-1.png'))).toEqual(await readFile(clear))
+
+      await ai.setPlan({ ...excess, generatedOriginal: smooth, generatedSecond: raw, savedOriginal: raw })
+      const filled = unwrap(await page.evaluate((args) => window.aixelStyles.test(args), trial))
+      expect(filled.image.hash).toBe(result.image.hash)
+      expect(filled.generationNotice).toMatch(/비용.*원본 2장 보존.*보관 위치/)
+      const kept = filled.generationNotice!.split('보관 위치 ')[1]
+      expect(await readFile(join(kept, 'original-1.png'))).toEqual(await readFile(smooth))
+      expect(await readFile(join(kept, 'original-2.png'))).toEqual(await readFile(raw))
 
       const saved = await publishStyleDraft(library, draft.draftId, input)
       const { asset, defaults } = await createCharacter(root, { name: '기사', request: '종을 든 기사', gameId: null, partRig: 'biped', mannequin: true })
@@ -198,7 +243,7 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       await ai.setPlan({ style: { redraw: { error: '그림 요청 실패' } } })
       expect(unwrap(await page.evaluate((args) => window.aixelStyles.redraw(args), { ...redraw, runId: 'test-error' })))
         .toMatchObject({ state: 'draw-failed', error: expect.stringContaining('그림 요청 실패') })
-      await ai.setPlan({ style: { redraw: { png: smooth } } })
+      await ai.setPlan({ savedOriginal: smooth, holdMs: 30_000, codexEvents: generations('item.started').map(event => ({ event })) })
       const request = { ...redraw, runId: 'test-improved' }
       const choose = async (action: DesignRedrawAction) => {
         const response = await page.evaluate(({ target, action }) => window.aixelDesignRedraw.act(target, action), { target, action })
@@ -240,6 +285,7 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       expect(smoothImproved).toMatchObject({ state: 'improved', original: { width: 128, height: 128 } })
       if (smoothImproved.state !== 'improved') throw new Error('개선한 시안을 읽을 수 없습니다.')
       await choose({ kind: 'finish', candidateId: candidate.id, runId: request.runId, result: smoothImproved })
+      expect((await read()).last).toMatchObject({ state: 'improved', generationNotice: expect.stringMatching(/요청 1장.*비용.*미확인/) })
       const taken = await choose({ kind: 'decide', candidateId: candidate.id, runId: request.runId, take: true })
       expect(taken.improved?.runId).toBe(request.runId)
       expect(taken.use).toBe('preview')
@@ -278,11 +324,12 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       expect((await choose({ kind: 'use', candidateId: candidate.id, use: 'redraw' })).use).toBe('redraw')
       expect((await read()).use).toBe('redraw')
 
-      await ai.setPlan({ expectedModel: 'sonnet', expectedAccount: claudeAccount, style: { pixelize: {} } })
+      await ai.setPlan({ expectedModel: 'sonnet', expectedAccount: claudeAccount, style: { pixelize: {} }, pictureEvents: generations('item.completed') })
       const fromDesign = { ...px, runId: 'test-original', source: 'design', tool: 'claude', targetSize: { width: 72, height: 70, characterHeight: 46 } } as const
       unwrap(await runPixelization(fromDesign))
       const original = (await read()).pixelization.last
       if (original?.state !== 'ready') throw new Error(JSON.stringify(original))
+      expect(original.generationNotice).toMatch(/요청 1장.*이미 2장을 생성.*비용/)
       expect(checkPixels(original.draft, 72, 70, 46)).toEqual(checkPixels(original.result, 72, 70, 46))
       expect(Buffer.from(original.source.split(',')[1], 'base64')).toEqual(await readFile(raw))
       expect((await ai.styleCalls()).at(-2)).toMatchObject({ kind: 'locate', tool: 'claude' })
@@ -296,6 +343,7 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       expect(adjusted).not.toMatch(/64×64|키 48칸|\+1=48|{{/)
       unwrap(await runPixelization({ ...fromDesign, runId: 'test-repeat', draftMethod: 'dominant' }))
       expect((await read()).pixelization.last).toMatchObject({ state: 'ready', draftMethod: 'dominant' })
+      expect((await read()).pixelization.last?.generationNotice).toBeUndefined()
       expect((await ai.styleCalls()).filter((call) => String(call.kind) === 'picture')).toHaveLength(1)
 
       await ai.setPlan({ style: { pixelize: { cells: [{ x: 0, y: 0, after: '#14121a' }] } } })

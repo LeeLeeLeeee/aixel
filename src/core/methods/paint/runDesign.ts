@@ -69,16 +69,18 @@ export async function publishDesign(ctx: MethodRunCompletionContext, scope: Desi
     try {
       png = await candidatePng(ctx.directory, i + 1)
       image = decodePaintPng(png)
+      if (!image.data.some((value, j) => j % 4 === 3 && value > 0)) {
+        throw new UnreadablePngError(`시안 ${i + 1}에 보이는 픽셀이 없습니다.`)
+      }
     } catch (error) {
       if (!ctx.onUnreadableDesign || !(error instanceof UnreadablePngError)) throw error
       ctx.onUnreadableDesign(`candidate-${i + 1}.png`)
       continue
     }
-    const { width, height, data } = image
-    if (!data.some((value, j) => j % 4 === 3 && value > 0)) throw new Error(`시안 ${i + 1}에 보이는 픽셀이 없습니다.`)
+    const { width, height } = image
     files.push({ width, height, blob: (await asset.blobs.put(png, 'png')).hash })
   }
-  if (!files.length) throw new Error('실행 폴더의 out에 시안 PNG가 없습니다.')
+  if (!files.length) return []
   return graphLock(asset, async () => {
     const candidates = await readCandidates(asset)
     const existing = candidates.filter(({ runId }) => runId === ctx.run.runId)

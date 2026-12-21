@@ -1,3 +1,4 @@
+import { drawingLimit } from '../ai/drawingLimit'
 import type { SkippedCuts } from '../../shared/motionPlan'
 import { assetBodyTemplate, motionBodyNames } from '../../shared/bodyWords'
 import type { PartNames } from '../../shared/partNames'
@@ -504,7 +505,7 @@ async function prepareDrawnCli(prepared: PreparedMotionRun, run: DrawnRun, folde
   const files = await writeDrawnFiles(asset, settings, source, document, await readDrawn(stage), run, folder, held)
   await python(prepared, folder, 'draw-sheet')
   const guide = await readFile(join(prepared.resourceRoot, 'resources', 'stages', 'motion-draw.md'), 'utf8')
-  const prompt = `${guide}\n\n${await drawnPrompt(asset, settings, document, run, files, held)}`
+  const prompt = `${guide}\n\n${await drawnPrompt(asset, settings, document, run, files, held)}\n\n${drawingLimit(1)}`
   await writeFile(join(folder, 'prompt.txt'), prompt)
   return { prompt, references: await drawnReferences(folder) }
 }
@@ -521,7 +522,7 @@ export async function prepareMotionCli(prepared: PreparedMotionRun, folder: stri
     }
     return {
       imagesOnly: false,
-      write: true,
+      write: true, draws: 1,
       images: tool === 'codex' ? references : undefined,
       command: tool === 'claude' ? command : undefined,
       prompt: tool === 'claude' ? `${prompt}\n이번 실행에서는 "${command[0]}" "${folder}" 1 명령을 한 번 실행하세요.` :
@@ -585,7 +586,7 @@ review.png, onion.png, review-reference.png 세 그림을 보세요. 한 줄에 
   const reason = redo && (redo.kind === 'cuts' || redo.kind === 'restart') ? redo.reason : null
   const correction = reason ? `\n고칠 까닭: ${reason.trim()}. ${prepared.selectedRows ? '표에 적힌 컷만 시트에 넣습니다.' : '동작 전체를 고칩니다.'}` : ''
   const work = `동작 「${request.name}」: ${request.description}\n반복: ${request.loop ? '예' : '아니요'}${correction}\n\n시트 순서 | 동작 컷 | 자세와 변화 | 시간\n${table}\n\nreference-01.png는 캐릭터 외형입니다. reference-02-guide.png의 회색 실루엣은 위치와 크기만 나타냅니다. 같은 칸 크기로 ${columns}열 × ${rows}행의 투명 가로 시트 PNG를 한 장 생성합니다. 왼쪽 위부터 행 단위로 ${cuts.length}컷을 넣고 남는 마지막 슬롯은 투명하게 비워 주세요. 모든 컷에서 시점·옷·색은 기준과 같고, 들어 올린 발을 제외한 디딘 발의 바닥 높이는 같습니다. 테두리, 글자, 숫자, 배경 없이 그림만 둡니다. 생성한 파일을 out/candidate-1.png에 저장합니다.`
-  const prompt = `${prepared.prompt}\n\n${work}`
+  const prompt = `${prepared.prompt}\n\n${work}\n\n${drawingLimit(1)}`
   await writeFile(join(folder, 'prompt.txt'), prompt)
   const command = [join(prepared.resourceRoot, 'resources', 'stages', 'gen.sh'), folder, '1']
   const tool = workerTool(prepared.worker)
@@ -595,7 +596,7 @@ review.png, onion.png, review-reference.png 세 그림을 보세요. 한 줄에 
   }
   return {
     imagesOnly: false,
-    write: true,
+    write: true, draws: 1,
     images: tool === 'codex' ? ['reference-01.png', 'reference-02-guide.png'].map((file) => join(folder, file)) : undefined,
     command: tool === 'claude' ? command : undefined,
     prompt: tool === 'claude' ? `${prompt}\n이번 실행에서는 "${command[0]}" "${folder}" 1 명령을 한 번 실행하세요.` :

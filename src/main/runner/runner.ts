@@ -56,6 +56,8 @@ import { documentHash, StageStore } from '../../core/stage'
 import { scriptCleanupReview, type CleanupJudge } from '../../core/stages/cleanupReview'
 import { withStageLock } from '../../core/stageLock'
 import { prepareAgyPixelization } from './agy'
+import { completePictures, PictureRecoveryError } from './pictureFiles'
+import { CodexPictures } from './codexPictures'
 import { createLineReader, oneLine, type LineEvent } from './activity'
 import { CODEX_FAILURES, watchCodexReconnect, type CodexFailure } from './codexReconnect'
 import { ACCOUNT_ENV, findTool, toolEnv, withAccount } from './executable'
@@ -176,6 +178,7 @@ interface Live<P, S> {
   onSaveFailed?: () => void
   pendingSave?: Promise<void>
   observedGeneration?: RunView['progress']['generation']
+  codexPictures?: CodexPictures
   busy: boolean
   ended: Promise<void>
   resolveEnded: () => void
@@ -224,8 +227,51 @@ function signalGroup(child: ChildProcess, signal: NodeJS.Signals): void {
 
 type PixelizationRun = { url: string; token: string; timeoutSeconds: number }
 
+type Generation = NonNullable<RunView['progress']['generation']>
+const generationStop = '초과 생성 시도를 멈췄습니다.'
+const claudeLimit = 'gen.sh 명령 횟수만 제한합니다. 명령 내부의 생성 완료 장수는 미확인입니다.'
+
+function generationWarning({ count, limit, command }: Generation): string {
+  if (command) return `${generationStop} ${claudeLimit} 추가 비용이 들었을 수 있습니다.`
+  if (count !== null && count > limit) return `${generationStop} 이미 ${count}장을 생성해 요청한 장수보다 비용이 더 들 수 있습니다.`
+  const confirmed = count === null ? '생성 완료 장수는 미확인입니다.' : `${count}장까지 완료를 확인했습니다.`
+  return `${generationStop} 추가 생성이 시작돼 비용이 들었을 수 있습니다. ${confirmed}`
+}
+
+// A completion without a start still uses the budget. A gen.sh result confirms no exact picture count.
+function generationReader(tool: RunTool, env: NodeJS.ProcessEnv, fixedLimit?: number, reportingLimit?: number) {
+  const pictures = tool === 'codex' && fixedLimit ? new CodexPictures(env) : undefined
+  const limit = fixedLimit ?? reportingLimit
+  const perCall = tool === 'claude' ? fixedLimit ?? 1 : 1
+  const completions = new Set<string>()
+  const starts = new Set<string>()
+  const attempts = new Set<string>()
+  return {
+    pictures,
+    get completed() { return completions.size },
+    get exceeded() { return fixedLimit !== undefined && attempts.size * perCall > fixedLimit },
+    read({ generationId, generationStart, session }: LineEvent): Generation | undefined {
+      if (pictures && session) pictures.thread ??= session
+      const completed = generationId && !completions.has(generationId)
+      const started = fixedLimit && generationStart && !starts.has(generationStart)
+      if (generationId) completions.add(generationId)
+      if (started && generationStart) starts.add(generationStart)
+      const attempt = generationStart ?? generationId
+      if (fixedLimit && attempt) attempts.add(attempt)
+      if (!limit || (!completed && !started)) return
+      if (!fixedLimit) return { count: completions.size, limit }
+      return {
+        count: tool === 'codex' && completions.size ? completions.size : null,
+        ...(tool === 'claude' && { command: 'gen.sh' }),
+        started: starts.size, attempted: attempts.size * perCall, limit
+      }
+    }
+  }
+}
+
 /** One picture-only Codex session per batch of candidates, shared with the cleanup runner. */
 interface PictureRunOptions {
+  generationNotice?: (notice: string, originals?: string[]) => void
   path?: string | null
   signal?: AbortSignal
   reviewTimeoutSeconds?: number
@@ -245,8 +291,9 @@ export function codexCleanupJudge(choice: Omit<RunChoice, 'tool'>, cwd: string, 
 }
 
 /** Standalone picture requests use the configured account and leave the generated PNG in the working directory. */
-export function codexStyleDraw(choice: Omit<RunChoice, 'tool'>, cwd: string, signal: AbortSignal): CleanupJudge {
-  return pictureRun({ ...choice, tool: 'codex' }, cwd, { signal }, true)
+export function codexStyleDraw(choice: Omit<RunChoice, 'tool'>, cwd: string, signal: AbortSignal,
+  generationNotice: (notice: string, originals?: string[]) => void): CleanupJudge {
+  return pictureRun({ ...choice, tool: 'codex' }, cwd, { signal, generationNotice }, true)
 }
 
 export function runPixelization(
@@ -284,6 +331,8 @@ function pictureRun(choice: RunChoice, cwd: string, options: PictureRunOptions, 
     }
     const opened = new Set<string>()
     signal.throwIfAborted()
+    const drawings = draw ? generationReader(tool, env, 1) : undefined
+    let stoppedAt: Generation | undefined
     return new Promise<string>((complete, reject) => {
       const child = spawn(located.path, cli.args(spec), { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
       options.started?.(child, env.CODEX_HOME)
@@ -310,6 +359,13 @@ function pictureRun(choice: RunChoice, cwd: string, options: PictureRunOptions, 
       splitLines(child.stdout, (line) => {
         options.output?.(line)
         for (const event of readLine(line)) {
+          const generation = drawings?.read(event)
+          if (generation && drawings?.exceeded && !stoppedAt) {
+            reconnect.clear()
+            stop()
+          }
+          if (generation && drawings?.exceeded) stoppedAt = generation
+          if (stoppedAt) continue
           if (!failure && !signal.aborted && !timedOut) reconnect.read(event)
           if (event.end) end = event.end
           if (event.error) problem = event.error
@@ -337,6 +393,7 @@ function pictureRun(choice: RunChoice, cwd: string, options: PictureRunOptions, 
           ? unseenReason(end?.message ?? null) ?? cli.unopened?.({ images, opened, failed: new Map() }) : null
         const codexFailure = failure ?? (pending?.issue !== 'reconnectTimeout' ? pending : undefined)
         if (signal.aborted) reject(signal.reason)
+        else if (stoppedAt) complete(`요청 ${stoppedAt.limit}장 · ${generationWarning(stoppedAt)}`)
         else if (codexFailure) reject(new Error(CODEX_FAILURES[codexFailure.issue], { cause: codexFailure.message }))
         else if (timedOut) reject(new Error(draw ? '그림을 기다리는 시간이 초과됐습니다.' : pixelization ? `${label} 손질 시간이 초과됐습니다.` : `${label} 판단 시간이 초과됐습니다.`))
         else if (problem || code !== 0 || !end?.ok || (!draw && !pixelization && !end.message)) {
@@ -344,6 +401,18 @@ function pictureRun(choice: RunChoice, cwd: string, options: PictureRunOptions, 
         } else if (unseen) reject(new Error(unseen))
         else complete(end.message ?? '')
       })
+    }).then(async result => {
+      if (!stoppedAt) return result
+      options.generationNotice?.(result)
+      try {
+        const preserved = await drawings?.pictures?.recover(cwd, stoppedAt.limit)
+        if (preserved) options.generationNotice?.(`${result} · ${preserved.notice}`, preserved.originals)
+      } catch (error) {
+        if (error instanceof PictureRecoveryError) throw error
+        throw new Error(`그림 원본을 가져오지 못했습니다. ${result}`, { cause: error })
+      }
+      signal.throwIfAborted()
+      return result
     })
   }
 }
@@ -1182,7 +1251,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: 0, total: task.count } }
     return runCli(l, worker.choice, {
       prompt, cwd: l.workDir, mcpUrl: '', token: '', write: [l.workDir], commands: [], design: true,
-      draws: task.count, standalone: true, sketch: true, choice: worker.choice
+      draws: task.count * 2, standalone: true, sketch: true, choice: worker.choice
     }, null)
   }
 
@@ -1262,6 +1331,11 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       const args = tool.args(shown)
       // A picture agy writes is newer than this (a second's slack for the file system's clock).
       if (agy) agy.since = Date.now() - 1000
+      // Planned motions have their own reporting-only limit, even when agy expects one output sheet.
+      const fixedLimit = stageCli?.generationLimit === undefined ? spec.draws : undefined
+      const limit = fixedLimit ?? stageCli?.generationLimit
+      const drawings = generationReader(choice.tool, env, fixedLimit, stageCli?.generationLimit)
+      l.codexPictures = drawings.pictures
       const child = spawn(located.path, args, { cwd: l.workDir, env, detached: true, stdio: [stdin ? 'pipe' : 'ignore', 'pipe', 'pipe'] })
       if (stdin) {
         // A CLI can exit before reading stdin, e.g. if its account has expired.
@@ -1281,7 +1355,6 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         if (process.token) void opts.keys.seal(process.token)
         terminate(l)
       }, opts.codexReconnectMs)
-      const generations = new Set<string>()
       const finish = (): void => {
         if (process.child !== child) return
         if (process.killTimer) signalGroup(child, 'SIGKILL')
@@ -1293,25 +1366,21 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         reconnect.clear()
         showReconnect(false)
         if (groupReviews && answers.length < groupReviews.length - 1) {
-          void finishProcess(l, choice.tool, generations.size, (answer) => {
+          void finishProcess(l, choice.tool, drawings.completed, (answer) => {
             answers.push(answer)
             startProcess()
           })
           return
         }
-        void finishProcess(l, choice.tool, generations.size, stageCli?.repeatOnce && first === undefined ? startProcess : undefined,
+        void finishProcess(l, choice.tool, drawings.completed, stageCli?.repeatOnce && first === undefined ? startProcess : undefined,
           groupReviews ? JSON.stringify(answers) : first, groupReviews?.length)
       }
-      const designLimit = spec.design && isAssetLive(l) && l.record.view.target.stageId === '01-design' ? spec.draws : undefined
-      const limit = designLimit ?? stageCli?.generationLimit
-      const perCall = designLimit && choice.tool === 'claude' ? designLimit : 1
-      const starts = new Set<string>()
-      const attempts = new Set<string>()
       const generationCommand = (limit ? stageCli?.command : undefined) ?? spec.commands.find(([file]) => file && basename(file) === 'gen.sh')
       const read = createLineReader(choice.tool, generationCommand)
       const effort = runEffort(choice)
       const what = [choice.account && `계정 ${choice.account}`, choice.model && `모델 ${choice.model}`, effort && `깊이 ${effort}`].filter(Boolean).join(' · ')
       note(l, `${RUN_TOOL_LABELS[choice.tool]}를 시작합니다.${what ? ` (${what})` : ''}`)
+      if (fixedLimit && choice.tool === 'claude') note(l, claudeLimit)
       emit(l)
       splitLines(child.stdout!, (line) => {
         writeOutput(l, line)
@@ -1320,18 +1389,12 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         if (spec.design && !output.imageModeration && events.some(({ error, end }) => error !== undefined || end?.ok === false) &&
             imageModerationBlocked(line)) output.imageModeration = line
         for (const e of events) {
-          const newGeneration = e.generationId && !generations.has(e.generationId)
-          if (newGeneration && e.generationId) generations.add(e.generationId)
-          const newStart = designLimit && e.generationStart && !starts.has(e.generationStart)
-          if (newStart && e.generationStart) starts.add(e.generationStart)
-          // A completion without a start still uses the budget. A gen.sh result confirms no exact picture count.
-          const attempt = e.generationStart ?? e.generationId
-          if (designLimit && attempt) attempts.add(attempt)
-          if (limit && (newGeneration || newStart)) {
-            l.observedGeneration = designLimit ? {
-              count: choice.tool === 'codex' && generations.size ? generations.size : null,
-              started: starts.size, attempted: attempts.size * perCall, limit
-            } : { count: generations.size, limit }
+          const generation = drawings.read(e)
+          if (generation) {
+            l.observedGeneration = generation
+            if (drawings.exceeded && !l.cancelRequested) {
+              l.record.view.progress.generationNotice = `요청 ${generation.limit}장 · ${generationWarning(generation)}`
+            }
             void save(l).then(() => {
               if (!l.ending && !ended(l.record.view.state)) emit(l)
             }, (error: unknown) => {
@@ -1339,9 +1402,9 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
             })
           }
           if (e.session) agy?.sessions.add(e.session)
-          if (designLimit && attempts.size * perCall > designLimit && !l.cancelRequested && !output.end?.forced) {
+          if (drawings.exceeded && !l.cancelRequested && !output.end?.forced) {
             reconnect.clear()
-            const message = '초과 생성 시도를 멈췄습니다.'
+            const message = generationStop
             output.end = { ok: true, message, forced: true }
             note(l, message)
             if (process.token) void opts.keys.seal(process.token)
@@ -1603,6 +1666,11 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     const made = task.kind === 'bodySketch' ? await sketchOutputCount(join(l.workDir, 'out'), task.count) : 0
     if (made === 0) return finishWithoutCandidates(l, tool, '몸 그림', answer, generations)
     if (l.cancelRequested) return finishCanceled(l)
+    if (task.kind === 'bodySketch' && made < task.count) {
+      const { progress } = l.record.view
+      const reason = progress.generationNotice ?? oneLine(answer?.trim() || '도구가 나머지 그림을 저장하지 않았습니다.', 300)
+      progress.generationNotice = `몸 그림 후보 ${task.count}개 중 ${made}개 · ${reason}`
+    }
     l.record.candidateIds = Array.from({ length: made }, (_, i) => candidateId(l.record.view.runId, i + 1))
     l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: made } }
     await finishDone(l, answer, 'accepted')
@@ -1632,7 +1700,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     ? (file: string) => note(l, `중단 뒤 out/${file}을 읽을 수 없어 시안 후보에서 뺐습니다. 파일은 그대로 남겼습니다.`)
     : undefined
 
-  const finishMethod = async (l: AssetLive<P, S>, method: MethodRecord, answer: string | null) => {
+  const finishMethod = async (l: AssetLive<P, S>, method: MethodRecord, answer: string | null, tool: RunTool, generations: number) => {
     const { view } = l.record
     const { runId, target } = view
     const asset = await openTarget(target)
@@ -1665,6 +1733,9 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       method.completion = complete?.detail
       l.record.candidateIds = complete?.candidateIds ?? []
       if (method.generation) view.progress.done = complete?.candidateIds?.length ?? method.generation.count
+      if (target.stageId === '01-design' && complete?.candidateIds?.length === 0) {
+        return finishWithoutCandidates(l, tool, '시안', answer, generations)
+      }
       await finishDone(l, [complete?.message, method.warning, answer].filter(Boolean).join('\n') || null, l.record.aiDraft ? 'waiting' : 'accepted')
     })
   }
@@ -1720,8 +1791,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       if (end?.codexIssue) return await finishFailed(l, CODEX_FAILURES[end.codexIssue],
         withReadErrors(end.message ?? lastError, looking), end.codexIssue === 'reconnectTimeout' ? 'timeout' : 'unknown', end.codexIssue)
       if (end?.ok === false) return await finishFailed(l, 'AI가 일을 끝내지 못하고 멈췄습니다.', withReadErrors(end.message ?? lastError, looking))
-      const designStopped = end?.ok && end.forced
-      if (code !== 0 && !designStopped) {
+      const generationStopped = end?.ok && end.forced
+      if (code !== 0 && !generationStopped) {
         // W74 wfix 26: the person reads that the AI program stopped on an error; the code stays for whoever looks further.
         const how = signal ? `신호 ${signal}` : `끝 코드 ${code ?? '없음'}`
         return await finishFailed(l, `AI 프로그램이 오류로 멈췄습니다(${how}).`, withReadErrors(lastError ?? lastStderr, looking))
@@ -1729,12 +1800,11 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       if (!end) return await finishFailed(l, '프로그램이 끝 보고 없이 끝났습니다.', withReadErrors(lastStderr, looking), errorCodeFor(lastStderr, 'result-missing', toolId))
       const generation = l.observedGeneration
       let answer = end.message
-      if (designStopped && generation) {
-        const { count, limit } = generation
-        const confirmed = count === null ? '생성 완료 장수는 미확인입니다.' : `${count}장까지 완료를 확인했습니다.`
-        answer = count !== null && count > limit
-          ? `${end.message} 이미 ${count}장을 생성해 요청한 장수보다 비용이 더 들 수 있습니다.`
-          : `${end.message} 추가 생성이 시작돼 비용이 들었을 수 있습니다. ${confirmed}`
+      if (generationStopped && generation) {
+        const preserved = await l.codexPictures?.recover(l.workDir, generation.limit)
+        if (l.cancelRequested) return await finishCanceled(l)
+        answer = [generationWarning(generation), preserved?.notice].filter(Boolean).join(' · ')
+        l.record.view.progress.generationNotice = `요청 ${generation.limit}장 · ${answer}`
       }
       const tool = TOOL_SPECS[toolId]
       const blind = looking && (unseenReason(answer) ?? tool.unopened?.(looking))
@@ -1742,7 +1812,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       if (tool.collectOutput) {
         const collected = await tool.collectOutput(l.tool, l.workDir)
         if (l.cancelRequested) return await finishCanceled(l)
-        if (collected === 0) {
+        if (collected === 0 && (!generationStopped || !isAssetLive(l) || l.record.view.target.stageId === '01-design')) {
           const target = l.record.view.target
           const kind = !isLibraryTarget(target) && target.stageId === '01-design' ? '시안' : '그림 후보'
           return await finishWithoutCandidates(l, toolId, kind, answer)
@@ -1759,6 +1829,13 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       if (isValueRequestTarget(target)) return await finishValues(l, toolId, answer)
       if (!isAssetLive(l)) throw new Error('실행 대상을 알 수 없습니다.')
       const { view, request } = l.record
+      // A partial set of directions or parts cannot be accepted. Keep the numbered files in the run.
+      if (generationStopped && generation && view.target.stageId !== '01-design') {
+        if (!await completePictures(join(l.workDir, 'out'), generation.limit)) {
+          const reason = `요청한 ${generation.limit}장을 다 받지 못했습니다. 다시 요청해 주세요.`
+          return await finishFailed(l, reason, answer, 'result-missing')
+        }
+      }
       if (request.task.kind === 'blocks') {
         const asset = await openTarget(view.target)
         const transfer = await finishBlockJob(asset, request.task.job, view.runId, l.workDir, await opts.bridge.tileWorkspaceOptions?.())
@@ -1766,7 +1843,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         if (l.cancelRequested) return await finishCanceled(l)
         return await finishDone(l, '덩어리 결과를 준비했습니다.', 'accepted')
       }
-      if (l.record.method) return await finishMethod(l, l.record.method, answer)
+      if (l.record.method) return await finishMethod(l, l.record.method, answer, toolId, generations)
       if (view.target.stageId === '01-design' && request.task.kind !== 'check' && opts.bridge.readDesignOutputs && opts.bridge.appendDesignCandidates && l.prepared) {
         const outputs = await opts.bridge.readDesignOutputs(l.prepared, l.workDir, unreadableDesign(l))
         const fromCandidate = request.task.kind === 'redo' ? request.task.design?.fromCandidate ?? undefined : undefined
@@ -1797,6 +1874,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       await completeCli(l, answer, first, reviewCount)
     } catch (error) {
       if (l.cancelRequested) await finishCanceled(l)
+      else if (error instanceof PictureRecoveryError) await finishFailed(l, error.message, null, 'result-missing')
       else if (error instanceof MissingFinishValuesError) await finishFailed(l, error.reason, error.message)
       else if (error instanceof PoseRefusedError) await finishFailed(l, error.reason, error.note, 'pose-refused')
       else {

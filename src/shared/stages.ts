@@ -827,7 +827,7 @@ export interface DesignFeature extends StyleFeature {
 
 /** One 다시 그리기 that came back and waits for 받기 or 버리기, or ended without a picture to take. */
 export type DesignRedrawOutcome =
-  | { state: 'improved'; original: string }
+  | { state: 'improved'; original: string; generationNotice?: string }
   | { state: 'ready'; original: string; fitted: string; fittedHash: string; width: number; height: number; colors: number; outside: number | null }
   | { state: 'draw-failed'; error: string }
   | { state: 'fit-failed'; original: string; error: string }
@@ -872,6 +872,7 @@ export interface PixelizationFit {
 }
 
 interface PixelizationResult {
+  generationNotice?: string
   runId: string
   at: string
   targetSize: PixelizationTargetSize
@@ -885,6 +886,7 @@ export interface DesignPixelizationView {
     phase: 'draft' | 'ai' | 'codex'
     tool?: RunTool
     engine?: PixelizationDisplay['engine']
+    generationNotice?: string
     progress?: string
     targetSize: PixelizationTargetSize
   } | null

@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { chmod, copyFile, readFile, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AnyRunView, RunStartRequest, RunView } from '../../src/shared/runs'
@@ -174,7 +174,7 @@ describe('runner: one run, one AI draft', () => {
   it('logs a failed count save and publishes the new count only after a write succeeds', async () => {
     const s = await setup()
     const { runner, changes } = await makeRunner({
-      bridge: { ...defaultBridge, prepareStageCli: async () => ({ prompt: '시험', generationLimit: 1 }) }
+      bridge: { ...defaultBridge, prepareStageCli: async () => ({ prompt: '시험', generationLimit: 1, draws: 1 }) }
     })
     const gate = join(await tempDir(), 'continue')
     const image = (id: string) => ({ type: 'item.completed', item: { type: 'tool_call', tool: 'image_generation', id, status: 'completed' } })
@@ -765,6 +765,37 @@ describe('runner: the stage functions it calls', () => {
     expect(run.progress.designNotice).toContain('미확인')
     expect(await readFile(join(folder, 'activity.log'), 'utf8')).toContain('out/candidate-2.png')
   }, 12_000)
+
+  it('01 시안 세 장을 저장하고 네 번째 완료 신호로 멈추면 후보 세 장과 원본 네 장을 남긴다', async () => {
+    const lib = await tempLibrary()
+    const { asset } = await createKindAsset({
+      root: lib.root, gameId: null, name: '물약', request: '빛나는 물약',
+      settings: { kind: 'item', item: { size: 16, held: false, madeFor: null } }
+    })
+    const dir = await tempDir()
+    vi.stubEnv('CODEX_HOME', dir)
+    const png = await writeSamplePng(dir)
+    const generatedOriginals = Array<string>(4).fill(png)
+    process.env.FAKE_PLAN = JSON.stringify({
+      generatedOriginals, savedOriginals: generatedOriginals.slice(0, 3), holdMs: 30_000,
+      codexEvents: generatedOriginals.map((_, i) => ({ event: {
+        type: 'item.completed', item: { type: 'tool_call', tool: 'image_generation', id: String(i) }
+      } }))
+    })
+    const { runner } = await makeRunner({ bridge: stagesBridge(async () => ({}), () => {}) })
+    const started = await runner.start({
+      target: { root: lib.root, assetId: asset.meta.assetId, stageId: '01-design' },
+      task: { kind: 'stage', design: { count: 3 } }, seenDraftHash: null,
+      worker: { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: null } }
+    })
+    if (!started.ok) throw new Error(started.error)
+    const { runId } = started.run
+    const run = await runner.settled(runId)
+    expect(run).toMatchObject({ state: 'done', decision: 'accepted', progress: { done: 3, total: 3,
+      designNotice: expect.stringMatching(/요청 3장 중 3장.*이미 4장을 생성.*비용.*원본 4장/) } })
+    expect((await runner.result(runId))?.candidateIds).toHaveLength(3)
+    expect(await readdir(join(asset.dir, 'runs', runId, 'work/out/originals'))).toHaveLength(4)
+  })
 
   it('01 design: the pictures the run left become candidates, with where they came from', async () => {
     const s = await setup()

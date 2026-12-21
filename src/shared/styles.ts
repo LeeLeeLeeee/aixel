@@ -67,6 +67,7 @@ export interface StyleTestInput {
 }
 
 export interface StyleTestResult extends StyleTestInput {
+  generationNotice?: string
   testId: string
   number: number
   createdAt: string
@@ -188,7 +189,7 @@ export interface StyleRedrawRequest extends StyleCandidateTarget {
 }
 
 export type StyleRedrawResult =
-  | { state: 'improved'; original: StyleImageRef }
+  | { state: 'improved'; original: StyleImageRef; generationNotice?: string }
   | { state: 'ready'; original: StyleImageRef; fitted: StyleImageRef }
   | { state: 'draw-failed'; error: string }
   | { state: 'fit-failed'; original: StyleImageRef; error: string }
@@ -224,6 +225,7 @@ export function pixelizationChoice(tool: RunTool, defaults?: StageSettings['runD
 }
 
 export interface PixelizationDisplay {
+  generationNotice?: string
   progress: string
   engine: Pick<RunChoice, 'tool' | 'model' | 'effort'>
 }

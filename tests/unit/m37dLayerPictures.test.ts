@@ -23,6 +23,7 @@ const python = process.env.AIXEL_TEST_PYTHON
 
 it('요청에 바탕 캔버스와 그릴 상자, 컷 수와 격자를 적습니다', () => {
   const prompt = layerPicturePrompt(doc, frames, [RED, DARK])
+  expect(prompt).toContain('총 3장까지만')
   expect(prompt).toContain('reference-01.png')
   expect(prompt).toContain('8×6px')
   expect(prompt).toContain('(2, 1)')

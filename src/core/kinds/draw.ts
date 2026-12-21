@@ -1,3 +1,4 @@
+import { drawingLimit } from '../ai/drawingLimit'
 import { execFile } from 'node:child_process'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -275,14 +276,14 @@ export async function prepareKindStageCli(prepared: PreparedStageRun, folder: st
   const layout = `${columns}열 × ${Math.ceil(rows.length / columns)}행의 같은 크기 칸에, 왼쪽 위부터 행 순으로 ${rows.length}장을 놓습니다. 남는 칸은 비우고 배경·테두리·글자는 투명하게 둡니다.`
   const correction = task.kind === 'redo' ? task.redo.reason?.trim() : null
   if (correction) detail += ` 다시 요청한 내용을 반영합니다. ${correction}`
-  const prompt = `${prepared.prompt}\n\n${detail}\n${layout}\n${rows.map(({ pose }, i) => `${i + 1}. ${pose}`).join('\n')}\nPNG를 out/candidate-1.png에 저장합니다.`
+  const prompt = `${prepared.prompt}\n\n${detail}\n${layout}\n${rows.map(({ pose }, i) => `${i + 1}. ${pose}`).join('\n')}\nPNG를 out/candidate-1.png에 저장합니다.\n${drawingLimit(1)}`
   await writeFile(join(folder, 'prompt.txt'), prompt)
   const command = [join(prepared.resourceRoot, 'resources/stages/gen.sh'), folder, '1']
   const references = referenceNames.map((name) => join(folder, name))
   if (worker.choice.tool === 'agy') return { write: true, draws: 1, prompt: `${prompt}\n\n${agyDrawSteps(1, references)}` }
   return worker.choice.tool === 'claude'
-    ? { write: true, command, prompt: `${prompt}\n"${command[0]}" "${folder}" 1 명령을 한 번 실행하세요.` }
-    : { write: true, images: references, prompt: `${prompt}\n첨부 참조를 내장 image_gen에 전달해 직접 그립니다.` }
+    ? { write: true, draws: 1, command, prompt: `${prompt}\n"${command[0]}" "${folder}" 1 명령을 한 번 실행하세요.` }
+    : { write: true, draws: 1, images: references, prompt: `${prompt}\n첨부 참조를 내장 image_gen에 전달해 직접 그립니다.` }
 }
 
 export async function completeKindStageCli(

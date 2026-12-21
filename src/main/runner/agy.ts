@@ -2,11 +2,12 @@
 // pictures in its own conversation folder (`~/.gemini/antigravity-cli/brain/<대화 ID>/`), as transparent PNGs. It
 // cannot copy them out without a shell, so the run reads only, and the app copies the conversation's new PNGs into
 // the run's out/ when agy has ended. The login and the account folder are agy's own; the app only uses them.
-import { copyFile, lstat, mkdir, readdir, realpath, writeFile } from 'node:fs/promises'
+import { constants, copyFile, lstat, mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, extname, join } from 'node:path'
 import { PIXELIZATION_TOOLS } from '../../core/ai/keys'
 import type { LaunchSpec } from './launch'
+import { PictureRecoveryError, saveOriginal } from './pictureFiles'
 
 /** The model the earlier workbench drew with; a model typed in the run choice wins. */
 export const AGY_DESIGN_MODEL = 'gemini-4-neon-high'
@@ -82,8 +83,8 @@ async function newPictures(brain: string, sessions: Iterable<string>, since: num
 }
 
 /**
- * Copies the PNGs agy made in this run's conversations (written after `since`) to out/candidate-1.png …, oldest
- * first, at most `count`. Waits until two looks a second apart see the same files and sizes (a picture may still be
+ * Preserve every PNG in this run's conversations. Number candidates oldest first only within the requested count.
+ * Waits until two looks a second apart see the same files and sizes (a picture may still be
  * being written when agy ends). Returns how many it copied; a JPG or WebP without any PNG is refused with why.
  * `exact`: each picture has a place (a direction, a sheet), so any other number of PNGs is refused rather than guessed.
  */
@@ -101,10 +102,22 @@ export async function collectAgyPictures(brain: string, sessions: Iterable<strin
   if (pngs.length === 0 && pictures.length > 0) {
     throw new Error(`agy가 PNG가 아닌 그림(${extname(pictures[0].file)})만 냈습니다. 시안은 투명 배경 PNG여야 해서 받지 않았습니다.`)
   }
-  if (exact && pngs.length > 0 && pngs.length !== count) {
-    throw new Error(`agy가 그림을 ${pngs.length}장 냈습니다. 이 요청은 ${count}장을 받아야 어느 그림이 어디에 들어갈지 확실해서 받지 않았습니다. 다시 실행해 주세요.`)
+  const originals: string[] = []
+  for (const { file } of pngs) originals.push(await saveOriginal(out, await readFile(file)))
+  if (!originals.length) return 0
+  if (originals.length > count) {
+    throw new PictureRecoveryError(originals, `agy가 요청한 ${count}장보다 많이 그려 추가 비용이 들었을 수 있습니다.`)
   }
-  const taken = pngs.slice(0, count)
-  for (const [i, { file }] of taken.entries()) await copyFile(file, join(out, `candidate-${i + 1}.png`))
-  return taken.length
+  if (exact && originals.length < count) {
+    throw new PictureRecoveryError(originals, `요청한 ${count}장을 다 받지 못해 그림의 자리를 정할 수 없습니다.`)
+  }
+  for (const [i, file] of originals.entries()) {
+    try {
+      await copyFile(file, join(out, `candidate-${i + 1}.png`), constants.COPYFILE_EXCL)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+      throw new PictureRecoveryError(originals, '기존 후보와 이름이 겹쳐 결과를 정할 수 없습니다.')
+    }
+  }
+  return originals.length
 }

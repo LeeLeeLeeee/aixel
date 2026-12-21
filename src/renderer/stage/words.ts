@@ -71,11 +71,33 @@ export function designBatch(stage: StageView, runs: RunView[]): RunView[] {
   return batch.length > 1 ? batch : []
 }
 
+/** A later error (for instance, receiving the result) comes before the earlier cost warning. */
+export function withGenerationNotice(message: string | null | undefined, notice?: string): string | undefined {
+  return [message, notice].filter(Boolean).join(' / ') || undefined
+}
+
+/** Keep the stop notice independent of the failure reason, including moderation and file errors. */
+export function generationMessage(run?: RunView | null): string | undefined {
+  const notice = run?.progress.generationNotice
+  if (!notice || !run?.failure) return notice
+  return `${run.failure.reason} ${notice}`
+}
+
+/** A result-missing failure can repeat the stop message as its only detail. */
+export function runFailureDetail(run: RunView): string | undefined {
+  const detail = run.failure?.detail
+  return detail && !run.progress.generationNotice?.endsWith(detail) ? detail : undefined
+}
+
 export function designNotice(stage: StageView, runs: RunView[]): string | undefined {
   if (!stage.def.candidates) return
   const batch = designBatch(stage, runs)
-  if (!batch.length) return stageRuns(stage, runs)[0]?.progress.designNotice
-  return batch.flatMap(({ worker, progress }) => progress.designNotice ? [`${workerLabel(worker)} · ${progress.designNotice}`] : []).join(' / ') || undefined
+  const results = batch.length ? batch : stageRuns(stage, runs).slice(0, 1)
+  return results.flatMap(run => {
+    const notice = run.progress.designNotice ?? run.progress.generationNotice
+    if (!notice) return []
+    return batch.length ? [`${workerLabel(run.worker)} · ${notice}`] : [notice]
+  }).join(' / ') || undefined
 }
 
 /** The newest ended run of a stage when it ended without a result (failed or canceled), for the message line. */
