@@ -121,7 +121,9 @@ test('W83 E1: 경계 모양 · 앱 제시 → 값 고치기 → 맵 반영 → �
     // 조각 붓: piece 6 (오른쪽이 위 재질) from the sheet; the brush pushes the upper side left; the map follows.
     await page.getByRole('group', { name: '16조각' }).getByRole('button', { name: '조각 6' }).click()
     await expect(page.getByRole('dialog', { name: '고른 조각' })).toBeVisible()
-    await expect(page.getByRole('button', { name: '위 재질 쪽 붓' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByRole('button', { name: /조각 고르기/ })).toHaveAttribute('aria-pressed', 'true')
+    const upperBrush = page.getByRole('button', { name: '위 재질 쪽 붓' })
+    await expect(upperBrush).toHaveAttribute('aria-pressed', 'false')
     const pieceCanvas = page.getByRole('img', { name: '조각 픽셀' })
     const session = await page.context().newCDPSession(page)
     await session.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1.25, mobile: false })
@@ -145,6 +147,11 @@ test('W83 E1: 경계 모양 · 앱 제시 → 값 고치기 → 맵 반영 → �
     const piece = (await pieceCanvas.boundingBox())!
     const mapBefore = await mapPicture(page)
     const px = (x: number, y: number) => ({ x: piece.x + (x + 0.5) * piece.width / 32, y: piece.y + (y + 0.5) * piece.height / 32 })
+    await page.mouse.click(px(14, 14).x, px(14, 14).y)
+    await expect(dialog).toContainText('붓 0픽셀')
+    expect((await readShape(asset.dir))?.brush['6']).toBeUndefined()
+    await upperBrush.click()
+    await expect(upperBrush).toHaveAttribute('aria-pressed', 'true')
     await page.mouse.move(px(14, 14).x, px(14, 14).y)
     await page.mouse.down()
     for (const [x, y] of [[10, 14], [8, 16], [10, 18], [14, 18]]) await page.mouse.move(px(x, y).x, px(x, y).y, { steps: 4 })
@@ -570,6 +577,10 @@ test('W83 E3: 빈 곳 선택, 시험 맵 칠하기, 옆뷰의 방향별 값을 �
 
       await openEdge(page)
       await expect.poll(() => mapPicture(page)).not.toBeNull()
+      const modes = page.getByRole('group', { name: '경계 모양 보기' })
+      await modes.getByRole('button', { name: '조각' }).click()
+      await expect(page.getByRole('button', { name: /조각 고르기/ })).toHaveAttribute('aria-pressed', 'true')
+      await modes.getByRole('button', { name: '맵' }).click()
       const before = await mapPicture(page)
       await page.getByText('기본 모양', { exact: true }).click()
       await expect(page.getByRole('slider', { name: '구불거림' })).toBeVisible()

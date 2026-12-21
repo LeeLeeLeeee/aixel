@@ -153,6 +153,7 @@ export interface EdgePieceCheck {
   sent: string
   errors: { x: number; y: number }[]
   putBack: { x: number; y: number }[]
+  specks: { x: number; y: number }[]
 }
 
 export interface EdgeCheckReport {
@@ -171,6 +172,7 @@ export interface EdgeCheckReport {
   restored: number
   /** 「빈 곳」 below: pixels drawn on the place the 경계 모양 keeps empty (outside the band), cleared before the fit (알림). */
   cleared: number
+  specks: number
   changed: number
   band: number
   /** The 70% notice: changed pixels over the band. */

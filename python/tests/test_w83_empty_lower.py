@@ -6,6 +6,7 @@ The clear lower side of a mixed piece is the empty place, not a hole; a hole in 
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
@@ -228,7 +229,110 @@ class EmptyLowerFit(unittest.TestCase):
                 self.assertFalse(sky_cell_alpha(tile, 3, settings))
                 self.assertTrue(sky_cell_alpha(picture[py:py + h, px:px + w, 3], 3, settings))
 
-    def test_empty_lower_band_thresholds_keep_an_open_contour_and_clear_a_speck(self):
+    def test_closing_a_one_pixel_channel_creates_a_hole(self):
+        island = np.zeros((11, 11, 4), dtype=np.uint8)
+        island[3:8, 3:8] = 255
+        island[4:7, 4:7] = 0
+        island[3, 5] = 0
+        band = np.zeros((11, 11), dtype=bool)
+        band[3, 5] = True
+        drawn = island.copy()
+        drawn[3, 5] = 255
+        specks, holes = tile_fit.empty_lower_band(drawn, island, band)
+        self.assertFalse(specks.any())
+        self.assertEqual(holes.sum(), 9)
+
+    def test_old_pocket_cannot_hide_a_newly_closed_channel(self):
+        island = np.full((9, 9, 4), 255, dtype=np.uint8)
+        island[4, 2] = 0
+        island[4, 4:] = 0
+        band = np.zeros((9, 9), dtype=bool)
+        band[4, [3, 6]] = True
+        drawn = island.copy()
+        drawn[4, 3] = 0
+        drawn[4, 6] = 255
+        _, holes = tile_fit.empty_lower_band(drawn, island, band)
+        self.assertFalse(holes[4, 2])
+        self.assertTrue(holes[4, 4:6].all())
+
+    def test_source_only_enclosure_survives_quarter_fit_diagnostics(self):
+        settings, picture, band = edge_island("quarter")
+        drawn = magnified(picture)
+        # A one-source-pixel outline encloses 36 pixels but all four logical cells stay clear.
+        square = drawn[28:36, 360:368]
+        self.assertFalse(square[..., 3].any())
+        square[:] = [*COLORS_RGB[0], 255]
+        square[1:-1, 1:-1] = 0
+        result = tile_fit.fit("tileset", drawn, settings, COLORS, keep=(picture, band, None))
+        self.assertFalse(result["logical"][7:9, 90:92, 3].any())
+        self.assertIsNotNone(result["failure"])
+        self.assertIn("4개", result["failure"]["message"])
+
+    def test_sealing_only_the_source_channel_loses_no_required_pixels(self):
+        a = np.full((10, 10), 255, dtype=np.uint8)
+        a[4, 5:] = 0
+        mask = Image.fromarray(a)
+        source = magnified(a)
+        source[16:20, 22] = 255
+        defects = tile_fit.tileset_source_holes(Image.fromarray(source), mask, Image.new("L", mask.size), cover_shape=mask)
+        self.assertIsNotNone(defects)
+        self.assertTrue(defects[4, 5])
+        self.assertEqual(defects.sum(), 1)
+
+    def test_only_source_needs_full_resolution_connectivity(self):
+        a = np.full((10, 10), 255, dtype=np.uint8)
+        a[4, 5] = 0
+        mask = Image.fromarray(a)
+        source = magnified(a)
+        source[16, 19] = 0
+        with patch.object(tile_fit, "exterior_transparency", wraps=tile_fit.exterior_transparency) as flood:
+            defects = tile_fit.tileset_source_holes(Image.fromarray(source), mask, Image.new("L", mask.size), cover_shape=mask)
+        self.assertIsNone(defects)
+        self.assertEqual(sum(call.args[0].size == (40, 40) for call in flood.call_args_list), 1)
+
+    def test_isolated_opaque_side_pixel_is_also_marked(self):
+        for view in ("top-down", "side", "quarter"):
+            with self.subTest(view=view):
+                settings, picture, band = edge_island(view)
+                solid = picture[..., 3] == 255
+                edge = band & solid & ~dilate(solid & ~band, connectivity=8) & dilate(~solid, connectivity=4)
+                y, x = np.argwhere(edge[1:-1, 1:-1])[0] + 1
+                drawn = picture.copy()
+                drawn[y-1:y+2, x-1:x+2] = 0
+                drawn[y, x] = picture[y, x]
+                result = self.design_fit(settings, picture, drawn, band)
+                self.assertEqual(result["placed"][y, x, 3], 255)
+                self.assertTrue(result["specks"][y, x])
+
+    def test_source_hole_touching_a_blocked_reference_channel(self):
+        a = np.full((10, 10), 255, dtype=np.uint8)
+        a[4, 5:] = 0
+        mask = Image.fromarray(a)
+        source = a.repeat(4, 0).repeat(4, 1)
+        source[16, 19] = 0
+
+        def holes():
+            return tile_fit.tileset_source_holes(Image.fromarray(source), mask, Image.new('L', mask.size), cover_shape=mask)
+
+        self.assertIsNone(holes())
+        source[16:20, 22] = 255
+        defects = holes()
+        self.assertIsNotNone(defects)
+        self.assertTrue(defects[4, 4])
+        self.assertTrue(defects[4, 5])
+        self.assertEqual(defects.sum(), 2)
+
+    def test_reference_pocket_does_not_hide_a_deeper_cut(self):
+        a = np.full((10, 10), 255, dtype=np.uint8)
+        a[4, 5] = 0
+        mask = Image.fromarray(a)
+        source = a.repeat(4, 0).repeat(4, 1)
+        source[16, 18:20] = 0
+        defects = tile_fit.tileset_source_holes(Image.fromarray(source), mask, Image.new("L", mask.size), cover_shape=mask)
+        self.assertIsNotNone(defects)
+        self.assertTrue(defects[4, 4])
+
+    def test_empty_lower_band_thresholds_keep_an_open_contour_and_a_speck(self):
         for view in ("top-down", "side", "quarter"):
             with self.subTest(view=view):
                 settings, picture, band = edge_island(view)
@@ -245,9 +349,9 @@ class EmptyLowerFit(unittest.TestCase):
                 placed = result["placed"]
                 self.assertEqual(placed[opens][3], 0)
                 self.assertEqual(placed[keeps][3], 255)
-                self.assertEqual(placed[speck][3], 0)
-                self.assertTrue(result["cleared"][speck])
-                self.assertEqual(int(result["cleared"].sum()), 1)
+                self.assertEqual(placed[speck][3], 255)
+                self.assertTrue(result["specks"][speck])
+                self.assertEqual(int(result["specks"].sum()), 1)
                 np.testing.assert_array_equal(placed[~band], picture[~band])
 
     def test_empty_lower_band_keeps_an_enclosed_gap_as_a_blocking_hole(self):

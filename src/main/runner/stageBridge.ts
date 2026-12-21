@@ -22,6 +22,8 @@ import { StageStore, type DraftFile, type InputRef } from '../../core/stage'
 export type AiDraftStart = { from: 'draft' } | { from: 'document'; document: PixelDocument; inputs: InputRef[] } | null
 
 export interface PreparedRun {
+  pythonPath?: string
+  resourceRoot?: string
   poseRun?: import('../../core/ai/motionPoseRun').PoseRun
   asset: AssetHandle
   target: RunTarget
@@ -55,6 +57,7 @@ export interface DesignOutput {
 export type ScriptResult = { methodScript?: false; keptDraft?: boolean; document: PixelDocument; checks?: StageCheck[]; kind?: KindArtifacts } | (MethodScriptResult & { keptDraft?: false })
 
 export interface ScriptOptions {
+  pythonPath?: string
   tileRepair?: PixelDocument
   signal: AbortSignal
   progress(line: string, done: number | null, total: number | null): void

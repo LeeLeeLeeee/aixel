@@ -339,7 +339,7 @@ export type RunTileRepairResult = { ok: true; result: RunResult } | { ok: false;
 
 export interface RunResult {
   polish?: import('./motions').PolishView
-  tileRepair?: { work: TileWorkspaceView; checked: boolean }
+  tileRepair?: { work: TileWorkspaceView; checked: boolean; pythonNotice?: string }
   tileResultSize?: { width: number; height: number }
   tileMotion?: Pick<TileMotionView, 'view' | 'durations' | 'island' | 'river'>
   runId: string

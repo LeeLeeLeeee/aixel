@@ -677,6 +677,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
             setNote('')
             setReason(why)
           }} /> : null}
+        {result?.tileRepair?.pythonNotice ? <span className="hint" role="status" style={{ overflowWrap: 'anywhere' }}>{result.tileRepair.pythonNotice}</span> : null}
         {finish ? <div className="tw-room-bar">
           {layoutButtons}
           {rebuildNote ? <div className="tw-rebuild-note">

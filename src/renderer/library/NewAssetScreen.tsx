@@ -1412,6 +1412,8 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                 />
+                {libraryDesignName && defaultName && !name.trim() ? <p className="hint" style={{ overflowWrap: 'anywhere' }}>자동 이름 · {defaultName}</p> : null}
+                {libraryDesignName && !defaultName?.startsWith(libraryDesignName + ' ') ? <p className="hint" style={{ overflowWrap: 'anywhere' }}>원본 이름 · {libraryDesignName}</p> : null}
                 {sameName ? <p className="hint hint-warn">{sameName}</p> : null}
               </div>
               <div>

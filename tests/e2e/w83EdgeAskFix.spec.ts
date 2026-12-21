@@ -49,6 +49,54 @@ async function material(root: string, name: string, slot: 'upper' | 'lower', png
   return { slot, assetId, version: { assetId, stageId: '05-material', version: version.version, hash: version.documentHash } }
 }
 
+test('16조각 결과에서 보존한 외딴 점의 위치를 켰다 꺼도 원본은 그대로다', async () => {
+  test.skip(!python, '검사에 Python이 필요합니다')
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('외딴 점 표시')
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+  try {
+    const { root } = fixture.library
+    const upper = await material(root, '모래', 'upper', texture([0xff, 0xce, 0x73], 3))
+    const settings: TilesetSettings = { tileSize: 16, view: 'top-down', layout: 16,
+      upper: { source: 'asset', assetId: upper.assetId }, lower: { source: 'empty' } }
+    const { asset } = await createKindAsset({ root, name: '뜬섬', request: '뜬섬', gameId: null, assetInputs: [upper],
+      settings: { kind: 'tileset', tileset: settings } })
+    const design = { root, assetId: asset.meta.assetId, stageId: '01-design' }
+    await readStage(design)
+    const { base } = await askEdge(design, 3, '꽃가루')
+    const ask = JSON.parse(await readFile(join(asset.dir, EDGE_ASK_FILE), 'utf8')) as TileEdgeAskFile
+    const inputs = [choiceRef(upper)]
+    const { image, band } = (await composedIsland(root, settings, inputs, undefined, ask.asked!.edge))!
+    const { width } = image
+    const offsets = [-width - 1, -width, -width + 1, -1, 0, 1, width - 1, width, width + 1]
+    const point = band.findIndex((allowed, i) => allowed !== 0 && offsets.every((d) => image.data[(i + d) * 4 + 3] === 0))
+    expect(point).toBeGreaterThanOrEqual(0)
+    const px = point % width, py = Math.floor(point / width)
+    const at = tilesetIslandPieces(settings).find(({ x, y }) => px >= x && px < x + 16 && py >= y && py < y + 16)!
+    setPixel(image, px, py, '#ffce73')
+    await appendDesignCandidates(design, [{ bytes: encodePng(image), inputs, tool: 'codex', fromCandidate: base, band: true }])
+    await mkdir(fixture.userData, { recursive: true })
+    await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({ agyDraw: false, pythonPath: python }))
+    app = await electron.launch(fixture.launch)
+    const page = await app.firstWindow()
+    await page.getByRole('button', { name: '뜬섬', exact: true }).click()
+    await openStage(page, '16조각')
+    const toggle = page.getByRole('button', { name: '외딴 점 위치 보기' })
+    await expect(toggle).toBeVisible({ timeout: 15_000 })
+    const piece = page.getByRole('group', { name: '16조각', exact: true }).getByRole('button', { name: '조각 ' + at.mask, exact: true }).locator('img')
+    const color = async () => pixelAt(decodePng(Buffer.from((await piece.getAttribute('src'))!.split(',')[1], 'base64')), px - at.x, py - at.y)
+    await expect.poll(color).toBe('#ffce73')
+    const original = await piece.getAttribute('src')
+    await toggle.click()
+    await expect.poll(color).toBe('#ff00ff')
+    await toggle.click()
+    await expect(piece).toHaveAttribute('src', original!)
+  } finally {
+    await app?.close()
+    await fixture.dispose()
+  }
+})
+
 test('W83 aifit2: 받기 중 픽셀 맞춤이 실패하면 다시 요청하거나 앱이 만든 모양을 받는다', async () => {
   test.skip(!python, '검사와 받기에 Python이 필요합니다')
   registerBuiltinMethods()

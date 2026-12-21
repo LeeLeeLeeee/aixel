@@ -223,7 +223,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     return { view, request, prepared, asset, guard }
   }
 
-  type Repair = { sourceHash: string; document: PixelDocument; checked: boolean; result?: S; wallProtectedEdits?: CellsChange[] }
+  type Repair = { sourceHash: string; document: PixelDocument; checked: boolean; pythonNotice?: string; result?: S; wallProtectedEdits?: CellsChange[] }
 
   const repairPath = (l: L) => join(l.folder, 'tile-repair.json')
   const isBlock = (stageId: string) => ({ id, level, ok }: NonNullable<RunResult['tileChecks']>[number]) =>
@@ -248,7 +248,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     if (!repair) return {}
     const ctx = await stageContext(view.target)
     const options = ctx.asset.meta.kind === 'wall' ? await bridge.tileWorkspaceOptions?.() : undefined
-    return { tileRepair: { work: await tileWorkspaceView(ctx, repair.document, repairBase(base, repair), options, checks), checked: repair.checked } }
+    return { tileRepair: { work: await tileWorkspaceView(ctx, repair.document, repairBase(base, repair), options, checks), checked: repair.checked, pythonNotice: repair.pythonNotice } }
   }
 
   async function recoverTileAi(l: L, asset: AssetHandle, base: PixelDocument, source: PixelDocument) {
@@ -309,16 +309,24 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
         const { doc } = await applyCellsChange(current.document, change, { blobs: asset.blobs }, 'forward')
         const document = fromScript && asset.meta.kind === 'wall' && newMortar
           ? { ...doc, tileMortar: { ...doc.tileMortar, [action.cut]: newMortar } } : doc
-        next = { ...current, document, checked: false }
+        next = { ...current, document, checked: false, pythonNotice: undefined }
         if (action.kind === 'paint' && action.repairProtected) next.wallProtectedEdits = [...current.wallProtectedEdits ?? [], change]
       } else if (action.kind === 'check') {
         if (fromScript) {
           if (!bridge.runPixelStage || !bridge.parseScriptResult) throw new Error('후보의 타일 검사를 실행할 수 없습니다.')
-          const result = await bridge.runPixelStage(await preparedOf(l), join(l.workDir, 'tile-repair'), {
-            tileRepair: current.document, signal: new AbortController().signal, progress: () => undefined
+          const prepared = await preparedOf(l)
+          const { pythonPath, resourceRoot } = await bridge.tileWorkspaceOptions?.() ?? {}
+          const previousPython = prepared.pythonPath ?? 'python3'
+          const pythonNotice = [
+            pythonPath && pythonPath !== previousPython && `실행 때와 다른 Python으로 다시 검사했습니다. ${previousPython} → ${pythonPath}`,
+            resourceRoot && prepared.resourceRoot && resourceRoot !== prepared.resourceRoot && `현재 앱 경로에서 다시 검사했습니다. ${prepared.resourceRoot} → ${resourceRoot}`
+          ].filter(Boolean).join(' ') || undefined
+          const currentRun = resourceRoot ? { ...prepared, resourceRoot } : prepared
+          const result = await bridge.runPixelStage(currentRun, join(l.workDir, 'tile-repair'), {
+            pythonPath, tileRepair: current.document, signal: new AbortController().signal, progress: () => undefined
           })
           if (result.methodScript) throw new Error('타일 검사 결과를 읽을 수 없습니다.')
-          next = { ...current, document: result.document, result, checked: !(result.checks ?? []).some(isBlock(stageId)) }
+          next = { ...current, document: result.document, result, pythonNotice, checked: !(result.checks ?? []).some(isBlock(stageId)) }
         } else {
           const problems = await tileProtectionChecks(asset, base, current.document, tileRunSelection(l.record))
           next = { ...current, checked: !problems.length }
