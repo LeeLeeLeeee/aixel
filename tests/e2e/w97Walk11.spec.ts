@@ -282,8 +282,11 @@ test('11. 벽 세트와 문틀 벌로 방 입구 만들기', async ({}, testInfo
             : sides.map(side => `${side}/floor`)
           const states = ['closed', 'open', 'locked']
           const pictures = new Map<string, Buffer>()
-          for (const id of await published()) {
+          const publishedIds = (await published()).sort()
+          for (const id of publishedIds) {
             const dir = fixture.bundleDir(id)
+            const manifest = JSON.parse(await readFile(join(dir, 'export.json'), 'utf8'))
+            expect([...manifest.doorSet.cells].sort()).toEqual(publishedIds)
             const prop = JSON.parse(await readFile(join(dir, 'prop.json'), 'utf8'))
             expect(prop).toMatchObject({ exitFrame: true, tileSize: T, exitSet: `tori_${camera.replace('-', '_')}` })
             if (camera === 'quarter') expect(prop.exitLayer).toBeUndefined()

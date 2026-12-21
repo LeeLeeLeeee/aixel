@@ -42,10 +42,11 @@
 ## 4. 내보내기
 
 - 칸 하나의 묶음 ID는 UUID v5입니다. 이름공간은 고정 값 **`652e61a6-c5f4-4e86-a1fb-d171a5bf4350`**(`DOOR_BUNDLE_NAMESPACE`), 이름은 `<문틀 벌 assetId 소문자>:<방향>:<상태>`입니다. 이 값은 바꾸지 않습니다. 같은 칸은 늘 같은 ID라 gw는 다시 받은 칸을 같은 소품의 새 판으로 봅니다.
-- 칸 묶음 `exports/<칸 ID>/`: `prop.png`(T×T, 모든 칸 불투명), `prop.json`(`footprint [1,1]`, `tileSize`, `anchor [T/2, T]`, `collision`(아래 T/8 줄, 정수로 반올림하고 최소 1px. 12px이면 2px), `exitFrame: true`, `exitSide`, `exitState`, `exitSet`, `exitLayer: "floor"`), `asset.json`(`kind: "prop"`, 팔레트), `export.json`(`kind: "prop"`, `name: "<문틀 벌 이름> · <방향> <상태>"`, `doorSet: { assetId, side, state }`).
+- 칸 묶음 `exports/<칸 ID>/`: `prop.png`(T×T, 모든 칸 불투명), `prop.json`(`footprint [1,1]`, `tileSize`, `anchor [T/2, T]`, `collision`(아래 T/8 줄, 정수로 반올림하고 최소 1px. 12px이면 2px), `exitFrame: true`, `exitSide`, `exitState`, `exitSet`, `exitLayer: "floor"`), `asset.json`(`kind: "prop"`, 팔레트), `export.json`(`kind: "prop"`, `name: "<문틀 벌 이름> · <방향> <상태>"`, `doorSet: { assetId, side, state, cells }`).
+- `doorSet.cells`는 이번에 보낸 칸 묶음의 UUID 목록입니다. 모든 칸의 목록이 같고, 자기 칸을 포함하며 중복은 없습니다. 잠김을 빼면 위에서 본 벌은 12칸에서 8칸, 쿼터뷰 벌은 18칸에서 12칸으로 줄어듭니다. 옛 묶음에는 이 필드가 없을 수 있습니다.
 - 모든 칸은 같은 `exportVersion`을 받습니다. 값은 문틀 벌의 마지막 보낸 판과 칸 묶음들의 판 가운데 큰 값 + 1입니다. 그래서 지웠던 칸이 다시 생겨도 판이 뒤로 가지 않습니다.
 - **한 번에 바꿈**: 모든 칸을 임시 폴더에 먼저 씁니다. 그다음 옛 칸 묶음(이번에 쓰는 칸과 빠지는 칸)을 옆으로 옮기고 새 칸을 들입니다. 모두 된 뒤에만 보냄 표식(`stages/05-door/exported/v<N>.json`)과 `lastExportVersion`을 남깁니다. 중간에 하나라도 실패하면 옮긴 것을 되돌립니다. 그러면 라이브러리는 보내기 전 칸 묶음 그대로이고, 표식이 없으니 다시 보낼 수 있습니다. 되돌리기마저 실패하면 그 판의 옛 표식을 지워 다시 보내기를 막지 않습니다. 옛 칸을 옮기다 난 오류(권한 등)는 「없음」으로 치지 않고 실패로 봅니다. gw는 aixel 잠금을 쓰지 않으므로, 옮기는 아주 짧은 동안에 섞인 판을 볼 수는 있습니다.
-- **칸이 줄 때**(예: 잠김을 빼고 다시 보냄): 이번 판에 없는 칸의 묶음 폴더를 지웁니다. gw 가져오기 목록에는 그 칸이 aixel에 없는 것으로 나타나고, 게임에 이미 들인 소품은 그대로 남습니다.
+- **칸이 줄 때**(예: 잠김을 빼고 다시 보냄): 이번 판에 없는 칸의 묶음 폴더를 지웁니다. gw는 일부 칸만 복사해도 새 목록을 읽어 잠김 자동 선택을 끕니다. 게임에 이미 들인 잠김 소품과 직접 고른 문틀은 그대로 남습니다. 목록이 없는 묶음에서는 잠김이 빠졌다고 판정하지 않습니다.
 - **지우거나 거둘 때**: 지금 aixel에는 타일 종류 에셋을 지우거나 보내기를 거두는 기능이 없습니다. 기능을 더할 때는 `doorCellIds(assetId)`의 칸 묶음 12개를 함께 지워야 합니다.
 - 옛 문틀 소품(W93, W95)과 그 묶음은 그대로입니다.
 

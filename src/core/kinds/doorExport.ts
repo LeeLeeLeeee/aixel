@@ -89,12 +89,14 @@ export async function publishDoorSet(lib: Library, asset: AssetHandle, stage: St
   const { tileSize: size, states, exitSet } = settings.door
   const quarter = settings.door.view === 'quarter'
   const cell = doorCell(settings.door)
+  const frames = doorFrames(settings.door)
   if (doc.finish?.kind !== 'door') throw new Error('문틀 벌의 마무리를 먼저 실행해 주세요.')
-  if (doc.width !== states.length * cell.width || doc.height !== doorFrames(settings.door).length * cell.height) throw new Error('문틀 그림 크기가 설정과 다릅니다.')
+  if (doc.width !== states.length * cell.width || doc.height !== frames.length * cell.height) throw new Error('문틀 그림 크기가 설정과 다릅니다.')
   if (doc.palette.length < 2) throw new Error('그림에 쓴 색이 한 가지라 게임이 이 묶음을 받지 않습니다.')
   const clash = exitSetClash(await libraryExitSets(lib), exitSet, 'door', asset.meta.assetId)
   if (clash) throw new Error(clash)
   const atlas = await finishedKindPicture(asset, doc)
+  const publishedIds = frames.flatMap(({ side, height }) => states.map((state) => doorCellId(asset.meta.assetId, side, state, height)))
   const ids = doorCellIds(asset.meta.assetId, settings.door.view)
   const exportVersion = Math.max(asset.meta.lastExportVersion, ...await Promise.all(ids.map((id) => readExportVersion(libraryPaths.export(lib.root, id))))) + 1
   const exportedAt = new Date().toISOString()
@@ -105,7 +107,7 @@ export async function publishDoorSet(lib: Library, asset: AssetHandle, stage: St
   const moved: { id: string; aside: string | null; placed: boolean }[] = []
   const lastExportVersion = asset.meta.lastExportVersion
   try {
-    for (const [row, { side, height }] of doorFrames(settings.door).entries()) {
+    for (const [row, { side, height }] of frames.entries()) {
       for (const [column, state] of states.entries()) {
         const id = doorCellId(asset.meta.assetId, side, state, height)
         // A quarter frame stands like its wall piece and is told apart by its height; it neither lies flat nor flips.
@@ -124,7 +126,7 @@ export async function publishDoorSet(lib: Library, asset: AssetHandle, stage: St
           files: Object.fromEntries(Object.entries(files).map(([path, bytes]) => [path, sha256(bytes)])),
           profile: asset.meta.profile,
           rig: { body: null, weaponPart: false, hasPartRig: false },
-          doorSet: { assetId: asset.meta.assetId.toLowerCase(), side, state, ...(height && { height }) }
+          doorSet: { assetId: asset.meta.assetId.toLowerCase(), side, state, ...(height && { height }), cells: publishedIds }
         }
         const tmp = join(root, `.tmp-${id}-${run}`)
         cells.push({ id, tmp, exportJson })
