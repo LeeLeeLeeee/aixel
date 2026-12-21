@@ -146,25 +146,43 @@ export function setPartPoint(doc: PixelDocument, layerId: string, partId: string
  * W70b 붙는 점 하나로: a part whose pivot sits on its anchor shows one point; moving it moves both in one edit. The
  * anchor moves first (which can carry the pivot along with the drawing), then the pivot goes to the same cell.
  */
-export function setPartJoinedPoint(doc: PixelDocument, layerId: string, partId: string, edit: { before: Point; after: Point; keepDrawn?: boolean }): EditChange[] {
+export function setPartJoinedPoint(doc: PixelDocument, layerId: string, partId: string, edit: {
+  before: Point; after: Point; keepDrawn?: boolean; syncJoint?: boolean
+}): EditChange[] {
   const { index, layer } = rigLayerAt(doc, layerId)
   const part = partOf(layer, partId)
   if (!samePoint(part.pivot, part.anchor)) throw new Error(`부위 ${part.name}의 도는 점이 붙는 점과 달라 함께 옮길 수 없습니다`)
   if (samePoint(edit.before, edit.after)) return []
   const anchored = movedPoint(layer, partId, 'anchor', edit)
   const pivot = partOf(anchored, partId).pivot
-  if (!samePoint(pivot, edit.after)) return layerChange(doc, index, movedPoint(anchored, partId, 'pivot', { before: pivot, after: edit.after }))
-  // W70b 리뷰2 2: the anchor carried the pivot. Where the drawings stay (keepDrawn, a replayed motion) the pivot now
-  // sits on another cell of the drawing, so the part's shapes turn about that cell too, as a pivot move does. The
-  // parent's hang cell and this pivot then moved alike, so the places keep their offsets (no absorbing needed).
-  if (!edit.keepDrawn) return layerChange(doc, index, anchored)
-  const d = { x: edit.after.x - edit.before.x, y: edit.after.y - edit.before.y }
-  const shapes = anchored.shapes.map((sh) => {
-    if (sh.partId !== partId || !sh.pivot) return sh
-    const t = turnOffset(d, sh.angle)
-    return { ...sh, pivot: { x: sh.pivot.x + t.x, y: sh.pivot.y + t.y } }
-  })
-  return layerChange(doc, index, { ...anchored, shapes, frames: layer.frames })
+  let next = anchored
+  if (!samePoint(pivot, edit.after)) {
+    next = movedPoint(anchored, partId, 'pivot', { before: pivot, after: edit.after })
+  } else if (edit.keepDrawn) {
+    // A replayed motion keeps the drawing and changes the cell its shapes turn about.
+    const d = { x: edit.after.x - edit.before.x, y: edit.after.y - edit.before.y }
+    const shapes = anchored.shapes.map((sh) => {
+      if (sh.partId !== partId || !sh.pivot) return sh
+      const t = turnOffset(d, sh.angle)
+      return { ...sh, pivot: { x: sh.pivot.x + t.x, y: sh.pivot.y + t.y } }
+    })
+    next = { ...anchored, shapes, frames: layer.frames }
+  }
+  // 08 checks use the primary bone even when this part is placed directly on the canvas.
+  if (!edit.syncJoint || !layer.skeleton || !next.skeleton) return layerChange(doc, index, next)
+  const before = layer.skeleton.bones.find((bone) => bone.id === part.joint)
+  const joint = next.skeleton.bones.find((bone) => bone.id === part.joint)
+  if (!before || !joint) return layerChange(doc, index, next)
+  const pivots = samePoint(joint.pivot, edit.after) ? undefined : { [joint.id]: { before: joint.pivot, after: edit.after } }
+  const ends: NonNullable<JointEdits['ends']> = {}
+  // Follow the contact joint of this chain only, and only if its end was joined before the edit.
+  for (const [name, chain] of Object.entries(layer.skeleton.ik)) {
+    if (chain.bones[1] !== before.parent || !samePoint(chain.end, before.pivot)) continue
+    const end = next.skeleton.ik[name].end
+    if (!samePoint(end, edit.after)) ends[name] = { before: end, after: edit.after }
+  }
+  if (pivots || Object.keys(ends).length) next = withJointEdits(doc, next, { pivots, ends })
+  return layerChange(doc, index, next)
 }
 
 function movedPoint(layer: RigPartLayer, partId: string, which: 'anchor' | 'pivot', edit: { before: Point; after: Point; keepDrawn?: boolean }): RigPartLayer {
@@ -749,6 +767,10 @@ export interface JointEdits {
 /** Moves joints (bone pivots), IK ends and tip cells by name; every `before` must match. */
 export function setJoints(doc: PixelDocument, layerId: string, edits: JointEdits): EditChange[] {
   const { index, layer } = rigLayerAt(doc, layerId)
+  return layerChange(doc, index, withJointEdits(doc, layer, edits))
+}
+
+function withJointEdits(doc: PixelDocument, layer: RigPartLayer, edits: JointEdits): RigPartLayer {
   const skeleton = layer.skeleton
   if (!skeleton) throw new Error('이 레이어에는 관절이 없습니다')
   const wrong: string[] = []
@@ -771,7 +793,7 @@ export function setJoints(doc: PixelDocument, layerId: string, edits: JointEdits
     ik,
     tips: { ...skeleton.tips, ...Object.fromEntries(Object.entries(edits.tips ?? {}).map(([k, e]) => [k, { ...e.after }])) }
   }
-  return layerChange(doc, index, { ...layer, skeleton: next })
+  return { ...layer, skeleton: next }
 }
 
 /**
