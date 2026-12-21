@@ -250,13 +250,14 @@ async function upstreamChanges(ctx: StageContext, state: { inputs: InputRef[]; k
       }
       continue
     }
-    // M10f: an 08 compares only its own direction's picture in the two 07 versions.
+    // Each 08 depends on its own 07 picture and its recorded model placement.
     const direction = partsStageDirection(ctx.id)
     if (direction && used.stageId === DIRECTIONS_STAGE) {
       const change = await directionInputChange(ctx.asset, direction, used, latest)
       if (change.same) continue
       changes.push({ key: inputKey(used), stageId: used.stageId, used, latest, changedCells: change.cells,
-        ...(change.gone && { note: `새 방향 그림 판에는 ${direction} 방향 그림이 없습니다` }) })
+        ...(change.gone ? { note: `새 방향 그림 판에는 ${direction} 방향 그림이 없습니다` } :
+          !change.cells.length && { note: '새 방향 그림 판의 모형 배치가 바뀌었습니다' }) })
       continue
     }
     const [before, after] = await Promise.all([readPinned(ctx.asset, used), readPinned(ctx.asset, latest)])

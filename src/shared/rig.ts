@@ -1,3 +1,4 @@
+import type { MannequinFit } from './mannequin'
 /**
  * M5 약속: 부위 리그 (plan 4-3, 4-5, 6-1, 6-4, 7). Plain data only: the window, the main process and the CLI use
  * the same shapes, so nothing here imports core or Node. Explained in docs/contracts/m5-rig.md.
@@ -185,11 +186,25 @@ export function directionSetWhy(game: { view: 'side' | 'top'; camera?: 'side' | 
  * game mirrors them (plan 6-5). Exported to `asset.json` `directions` as
  * `{ set, base, drawn: [base, ...keys of drawn], flip }`: the export adds the base.
  */
+export interface DirectionTarget {
+  height: number
+  /** The edge below the last opaque row. */
+  bottom: number
+  cx: number
+}
+
+export interface DirectionPlacement {
+  target: DirectionTarget
+  /** The projected model used to draw the guide and to cut the resulting picture. */
+  fit?: MannequinFit
+}
+
 export interface DirectionSet {
   set: keyof typeof DIRECTION_SETS
   base: Direction
   /** Extra drawn direction → cut id in the 07 document. The base is the 06 (or 04) picture and is not listed. */
   drawn: Partial<Record<Direction, string>>
+  placements?: Partial<Record<Direction, DirectionPlacement>>
   /** Mirrored direction → the base or a drawn direction it mirrors (`{ w: 'e' }`). Never a drawn key itself. */
   flip: Partial<Record<Direction, Direction>>
 }

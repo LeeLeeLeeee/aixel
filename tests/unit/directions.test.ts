@@ -1,29 +1,30 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { openAsset } from '../../src/core/asset'
 import { exportStageOf } from '../../src/core/stages/kinds'
 import { writeExportBundle } from '../../src/core/exportBundle'
+import { writeJsonAtomic } from '../../src/core/fsx'
 import { createLibrary, openLibrary, readCharacterElevation, saveCharacterElevation } from '../../src/core/library'
 import { actLibraryDoc, openLibraryDoc, startMotion } from '../../src/core/mannequinLibrary'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { InputRef } from '../../src/core/stage'
 import type { PixelDocument, RigPartLayer } from '../../src/core/methods/pixel/document'
-import { guideImage, guidePng, initialFit, mannequinLayer } from '../../src/core/methods/pixel/mannequin'
+import { guideImage, initialFit, mannequinLayer } from '../../src/core/methods/pixel/mannequin'
 import { findRigLayer } from '../../src/core/methods/pixel/rigChanges'
 import { blankImage, decodePng, encodePng, setPixel, type Rgba } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { acceptPixelStage, confirmStage, createCharacter, listStages, openStage, prepareStageRun, runPixelStage } from '../../src/core/stages'
-import { directionPartsInputs, directionPlacements, directionTargets, flipNotice, nearSides, writeDirectionGuides } from '../../src/core/stages/directionParts'
+import { directionPartsInputs, directionPlacements, flipNotice, legacyDirectionPlacements, nearSides } from '../../src/core/stages/directionParts'
+import { completeRigStageCli, prepareRigStageCli } from '../../src/core/stages/rigStageCli'
 import { createModelMotion } from '../../src/core/stages/modelMotion'
 import { findMotions, openMotion, readMotion } from '../../src/core/stages/motions'
 import { assetGameState, sendToGame } from '../../src/core/sendToGame'
-import { pixelDocument } from '../../src/core/stages/pictures'
+import { body, pixelDocument } from '../../src/core/stages/pictures'
 import { buildRigMotion, MODEL_MOTION_NOTICES } from '../../src/core/stages/rigMotion'
 import { readPinned, versionRef } from '../../src/core/stages/state'
 import { fitFacing, MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
-import { posedModel, projectJoints, screenBounds } from '../../src/shared/mannequinModel'
 import { opaqueBox } from '../../src/shared/mannequinHandles'
 import type { Direction } from '../../src/shared/rig'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
@@ -67,117 +68,146 @@ describe('여러 방향의 바탕 (M10f)', () => {
     expect(fitFacing(fit, 'se', 'ne').scale).toBe(fit.scale)
   })
 
-  it('탑뷰 생쥐의 e·s·n은 같은 발 줄을 쓰고 투영이 위로 나갈 때만 키가 늘어난다', async () => {
-    const picture = decodePng(await readFile(join(options.resourceRoot, 'python/tests/fixtures/mouse_2/base.png')))
-    const fit = initialFit('quadruped', { azimuth: 270, elevation: 50 }, picture)
-    const targets = directionTargets(fit, 'e', ['e', 's', 'n'], picture)
-    const { top, bottom } = opaqueBox(picture)!
-    expect(targets.e).toMatchObject({ height: bottom - top + 1, bottom: bottom + 1 })
-    for (const direction of ['s', 'n'] as const) {
-      const turned = fitFacing(fit, 'e', direction)
-      const modelTop = screenBounds(turned, posedModel(turned)).top
-      expect(targets[direction]).toMatchObject({
-        height: bottom + 1 - Math.max(1, Math.min(top, Math.round(modelTop))), bottom: bottom + 1
-      })
-    }
+  const filled = (top: number, bottom: number, left = 26, right = 37) => {
+    const image = blankImage(64, 64)
+    for (let y = top; y <= bottom; y++) for (let x = left; x <= right; x++) setPixel(image, x, y, '#c0602e')
+    return image
+  }
+  const sora = (picture: Rgba): MannequinFit => ({
+    ...initialFit('humanoid', { azimuth: 0, elevation: 50 }, picture),
+    body: { head: 0.216, limb: 0.072, leg: 0.384, torso: 0.27, arm: 0.336 },
+    rest: { 'leg_l_up.spread': 17, 'leg_r_up.spread': 17, 'arm_l_up.spread': 90, 'arm_r_up.spread': 90 },
+    scale: 50.163, ground: { x: 32.001, y: 58.808 }
   })
-
-  it('소라와 같은 탑뷰 T자 모형은 e·n 그림이 48줄이고 모형 배율은 그대로다', () => {
-    const picture = blankImage(64, 64)
-    for (let y = 15; y <= 62; y++) for (let x = 26; x <= 37; x++) setPixel(picture, x, y, '#c0602e')
-    const fit: MannequinFit = {
-      ...initialFit('humanoid', { azimuth: 0, elevation: 50 }, picture),
-      body: { head: 0.216, limb: 0.072, leg: 0.384, torso: 0.27, arm: 0.336 },
-      rest: { 'leg_l_up.spread': 17, 'leg_r_up.spread': 17, 'arm_l_up.spread': 90, 'arm_r_up.spread': 90 },
-      scale: 50.163, ground: { x: 32.001, y: 58.808 }
-    }
-    const placements = directionPlacements(fit, 's', ['e', 'n'], picture)
-    for (const direction of ['e', 'n'] as const) {
-      const placement = placements[direction]!
-      expect(placement.target).toMatchObject({ height: 48, bottom: 63 })
-      expect(placement.fit.scale).toBe(50.163)
-    }
-    expect(placements.e!.fit.ground.y).toBeLessThan(fit.ground.y)
-    expect(placements.n!.fit.ground.y).toBe(fit.ground.y)
+  const quad = (picture: Rgba): MannequinFit => ({
+    ...initialFit('quadruped', { azimuth: 270, elevation: 50 }, picture),
+    scale: 26, ground: { x: 32, y: 60 }
   })
+  const silhouette = (fit: MannequinFit) => guideImage(fit, fit.rest, 64, 64, { joints: false })
+  const southFit = {
+    ...quad(box()), view: { azimuth: 0, elevation: 50 }, scale: 20, ground: { x: 32, y: 50 }
+  }
+  const southPicture = silhouette(southFit)
+  const costume = [192, 96, 46, 255]
+  for (let i = 0; i < southPicture.data.length; i += 4) {
+    if (southPicture.data[i + 3]) southPicture.data.set(costume, i)
+  }
 
-  it('방향을 돌려 투영이 커져도 위아래에 한 줄씩 비운다', () => {
-    const picture = blankImage(64, 64)
-    for (let y = 1; y < 63; y++) for (let x = 26; x < 38; x++) setPixel(picture, x, y, '#c0602e')
-    const fit = { ...initialFit('quadruped', { azimuth: 270, elevation: 50 }, picture), rest: {} }
-    const targets = directionTargets(fit, 'e', ['s', 'n', 'e'], picture)
-    expect(targets.e).toMatchObject({ height: 62, bottom: 63 })
-    for (const target of [targets.s!, targets.n!]) {
-      expect(target.bottom).toBe(63)
-      expect(target.bottom - target.height).toBeGreaterThanOrEqual(1)
+  const cases = [
+    { name: '소라 탑뷰 n: 59행 가이드를 발 줄 62에 맞춘다', picture: filled(15, 62), model: sora(filled(15, 62)), base: 's', direction: 'n', originalBottom: 59, rows: [17, 62], guideTop: 26, scale: 'keep' },
+    { name: '탑뷰 네발 s: 발 줄 30 위에 맞게 줄인다', picture: filled(1, 30, 1, 58), model: quad(filled(1, 30)), base: 'e', direction: 's', rows: [1, 30], guideTop: 1, scale: 'shrink' },
+    { name: '탑뷰 네발 s: 이동한 위 줄을 쓴다', picture: filled(33, 62, 1, 58), model: quad(filled(33, 62)), base: 'e', direction: 's', rows: [6, 62], guideTop: 14, scale: 'keep' },
+    { name: '탑뷰 네발 e: 회전하면 목표도 짧아진다', picture: southPicture, model: southFit, base: 's', direction: 'e', rows: [43, 58], guideTop: 43, scale: 'keep', shorter: true },
+    { name: '쿼터뷰 ne: 발 줄 30 위에 맞게 줄인다', picture: filled(1, 30), model: { ...quarterFit(), scale: 40 }, base: 'se', direction: 'ne', rows: [1, 30], guideTop: 1, scale: 'shrink' }
+  ] as const
+
+  it.skipIf(!pythonPath).each(cases)('$name', async ({ picture, model, base, direction, scale, ...example }) => {
+    const projection = fitFacing(model, base, direction)
+    if ('originalBottom' in example) expect(opaqueBox(silhouette(projection))!.bottom).toBe(example.originalBottom)
+    if ('shorter' in example) {
+      expect(opaqueBox(picture)).toMatchObject({ top: 24, bottom: 58 })
+      expect(opaqueBox(silhouette(projection))).toMatchObject({ top: 36, bottom: 51 })
     }
-  })
-
-  it('윗줄이 모자란 쿼터뷰도 기준 그림의 발 줄과 키를 지킨다', () => {
-    const picture = blankImage(64, 64)
-    for (let y = 1; y <= 30; y++) for (let x = 26; x <= 37; x++) setPixel(picture, x, y, '#c0602e')
-    const fit = initialFit('humanoid', QUARTER, picture)
-    expect(directionTargets(fit, 'se', ['ne'], picture).ne).toMatchObject({ height: 30, bottom: 31 })
-  })
-
-  it('경계에서 잘리던 사족 모형을 방향 그림, 가이드와 부위에 같은 자리로 맞춘다', async () => {
-    const picture = blankImage(64, 64)
-    for (let y = 33; y <= 62; y++) for (let x = 1; x <= 58; x++) setPixel(picture, x, y, '#c0602e')
-    const model = { ...initialFit('quadruped', { azimuth: 270, elevation: 50 }, picture), scale: 26, ground: { x: 32, y: 60 } }
-    const turned = fitFacing(model, 'e', 's')
-    expect(projectJoints(turned, posedModel(turned)).some(({ y }) => y === 68)).toBe(true)
-    const { target, fit } = directionPlacements(model, 'e', ['s'], picture).s!
-    const rawBounds = screenBounds(turned, posedModel(turned))
-    expect(target).toMatchObject({ height: 63 - Math.min(33, Math.round(rawBounds.top)), bottom: 63 })
-    expect(fit.scale).toBe(model.scale)
-    const posed = posedModel(fit)
-    const projected = screenBounds(fit, posed)
-    expect(projected.top).toBeCloseTo(rawBounds.top - (rawBounds.bottom - 63))
-    expect(projected.bottom).toBeCloseTo(63)
-    expect(projectJoints(fit, posed).every(({ x, y }) => x >= 1 && x <= 62 && y >= 1 && y <= 62)).toBe(true)
-
-    const root = await mkdtemp(join(tmpdir(), 'aixel-direction-bounds-'))
+    const root = await mkdtemp(join(tmpdir(), 'aixel-direction-placement-'))
     try {
       registerBuiltinMethods()
       await createLibrary(root)
-      const { asset } = await createCharacter(root, { name: '사족', request: '오른쪽을 보는 사족', gameId: null, partRig: 'quadruped', mannequin: true })
+      const set = base === 'se' ? 'quarter' : 'top-down'
+      await writeJsonAtomic(join(root, 'profiles', 'game.json'), {
+        schemaVersion: 1, gameId: 'game', version: 1, view: 'top', camera: set, referenceHeight: 48,
+        tileSize: null, palette: null, style: null, characters: [], items: []
+      })
+      const { asset } = await createCharacter(root, {
+        name: '방향 배치', request: '기준 그림을 다른 쪽에서 보기', gameId: 'game',
+        partRig: model.template === 'quadruped' ? 'quadruped' : 'biped', mannequin: true, directionSet: set
+      })
+      const target = (stageId: string) => ({ root, assetId: asset.meta.assetId, stageId })
       await seedTouch(asset, picture)
       const modelStore = new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE)
-      await openStage({ root, assetId: asset.meta.assetId, stageId: MANNEQUIN_STAGE })
+      await openStage(target(MANNEQUIN_STAGE))
       const draft = await modelStore.readDraft()
       const found = mannequinLayer(draft.document)!
       await modelStore.saveEdit({ author: 'human', reason: '자세', baseHash: documentHash(draft.document), changes: [{ type: 'value', path: ['layers', found.index, 'mannequin'], before: found.layer.mannequin as never, after: model as never }] })
       const modelVersion = await modelStore.commitVersion('human')
       const baseStore = new StageStore<PixelDocument>(asset, '06-parts')
-      const baseDoc = pixelDocument(64, 64, ['#c0602e'], await asset.blobs.put(encodePng(picture), 'png'))
+      const baseDoc = pixelDocument(64, 64, colorsOf(picture), await asset.blobs.put(encodePng(picture), 'png'))
       await baseStore.createDraft(baseDoc, 'human', { inputs: [versionRef(asset, modelVersion)], startedFrom: null })
-      const baseVersion = await baseStore.commitVersion('human')
-      const turnedPicture = guideImage(fit, fit.rest, 64, 64, { joints: false })
-      const turnedDoc = pixelDocument(64, 64, colorsOf(turnedPicture), await asset.blobs.put(encodePng(turnedPicture), 'png'))
-      turnedDoc.directions = withFlips({ set: 'top-down', base: 'e', drawn: { s: 'f1' }, flip: {} })
-      const directionStore = new StageStore<PixelDocument>(asset, DIRECTIONS_STAGE)
-      await directionStore.createDraft(turnedDoc, 'human', { inputs: [versionRef(asset, baseVersion)], startedFrom: null })
-      const directionVersion = await directionStore.commitVersion('human')
+      await baseStore.commitVersion('human')
 
-      const { images } = await writeDirectionGuides(root, model, 'e', ['s'], picture, 1)
-      expect(await readFile(images[0])).toEqual(guidePng(fit, fit.rest, 64, 64, { joints: true, zoom: 4 }))
-      const parts = await directionPartsInputs(asset, [versionRef(asset, directionVersion), versionRef(asset, modelVersion)], 's')
-      expect(parts.fit).toEqual(fit)
+      const prepared = await prepareStageRun({
+        target: target(DIRECTIONS_STAGE),
+        worker: { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: null } },
+        task: { kind: 'stage', directions: [direction] }, seenDraftHash: null
+      }, options)
+      const dir = join(root, 'request')
+      const request = await prepareRigStageCli(prepared, dir)
+      const { target: rows, fit } = directionPlacements(model, base, [direction], picture)[direction]!
+      const fitModel = fit!
+      const baseBox = opaqueBox(picture)!
+      const top = rows.bottom - rows.height
+      const bottom = baseBox.bottom
+      expect(rows.bottom).toBe(bottom + 1)
+      expect([top, bottom]).toEqual(example.rows)
+      if (scale === 'shrink') expect(fitModel.scale).toBeLessThan(model.scale)
+      else expect(fitModel.scale).toBe(model.scale)
+      expect(request!.prompt).toContain(`${direction}: ${top}~${bottom}줄, 발 줄 ${bottom}`)
+      const guide = decodePng(await readFile(join(dir, `reference-03-guide-${direction}.png`)))
+      const bounds = opaqueBox(guide)!
+      expect(bounds.top).toBeGreaterThanOrEqual(top * 4)
+      expect(bounds.bottom).toBe((bottom + 1) * 4 - 1)
+
+      // Copy the guide's silhouette as a fake candidate. The real normalization must leave it in the same cells.
+      const turnedPicture = silhouette(fitModel)
+      for (let i = 0; i < turnedPicture.data.length; i += 4) {
+        if (turnedPicture.data[i + 3]) turnedPicture.data.set(costume, i)
+      }
+      const modelTop = opaqueBox(turnedPicture)!.top
+      expect(modelTop).toBe(example.guideTop)
+      // Add the part of the character art that extends above the model, as a hat would.
+      const topX = Array.from({ length: 64 }, (_, x) => x).find((x) => turnedPicture.data[(modelTop * 64 + x) * 4 + 3])!
+      for (let y = top; y < modelTop; y++) setPixel(turnedPicture, topX, y, '#c0602e')
+      await writeFile(join(dir, 'out', 'candidate-1.png'), encodePng(turnedPicture))
+      const document = (await completeRigStageCli(prepared, dir, null, () => {}))!
+      await acceptPixelStage(prepared, { document, checks: [], proposals: [], skipped: [] }, 'r-direction')
+      const view = await openStage(target(DIRECTIONS_STAGE))
+      const check = await prepareStageRun({
+        target: target(DIRECTIONS_STAGE), worker: { type: 'app', job: 'script', name: '방향 검사' },
+        task: { kind: 'check', question: '방향 검사' }, seenDraftHash: view.draft!.documentHash
+      }, options)
+      const checked = await runPixelStage(check, join(root, 'check'))
+      expect(JSON.parse(await readFile(join(root, 'check', 'targets.json'), 'utf8'))).toEqual({ [direction]: rows })
+      expect(checked.checks).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: `${direction}-height`, ok: true }),
+        expect.objectContaining({ id: `${direction}-ground`, ok: true })
+      ]))
+      await confirmStage(target(DIRECTIONS_STAGE), view.draft!.documentHash)
+      const directionVersion = (await new StageStore<PixelDocument>(asset, DIRECTIONS_STAGE).latestVersion())!
+      expect(directionVersion.document.directions?.placements?.[direction]).toEqual({ target: rows, fit: fitModel })
+      const parts = await directionPartsInputs(asset, [versionRef(asset, directionVersion)], direction)
+      expect(parts.fit).toEqual(fitModel)
+      expect(parts.picture).toEqual(turnedPicture)
+      expect(parts.groundY).toBe(bottom)
+      const run = await prepareStageRun({
+        target: target(`08-parts-${direction}`), worker: { type: 'app', job: 'script', name: '부위' },
+        task: { kind: 'stage' }, seenDraftHash: null
+      }, options)
+      const cut = await runPixelStage(run, join(root, 'parts'))
+      expect(cut.checks.find(({ id }) => id === 'recompose')).toMatchObject({ ok: true })
+      expect(await body(asset, cut.document)).toEqual(turnedPicture)
+      expect(rigIn(cut.document).skeleton!.groundY).toBe(bottom)
+      if (direction === 'n') {
+        const store = new StageStore<PixelDocument>(asset, DIRECTIONS_STAGE)
+        const legacy = structuredClone(directionVersion.document)
+        delete legacy.directions!.placements
+        await store.replaceDraft(legacy, 'human', { inputs: [], startedFrom: null }, await store.readDraft())
+        const unpinned = await store.commitVersion('human')
+        await expect(directionPartsInputs(asset, [versionRef(asset, unpinned)], direction))
+          .rejects.toThrow('07에서 이 방향을 다시 요청하고 확정해 주세요')
+      }
     } finally {
       await rm(root, { recursive: true, force: true })
     }
-  })
-
-  it('위아래 어디로 옮겨도 들어가지 않는 모형은 캔버스에 들어갈 만큼 줄인다', () => {
-    const picture = box()
-    const fit = { ...quarterFit(), scale: 200 }
-    const turned = directionPlacements(fit, 'se', ['ne'], picture).ne!.fit
-    const bounds = screenBounds(turned, posedModel(turned))
-    expect(turned.scale).toBeLessThan(fit.scale)
-    expect(Math.max(bounds.right - bounds.left, bounds.bottom - bounds.top)).toBeCloseTo(62)
-    expect(Math.min(bounds.top, bounds.left)).toBeGreaterThanOrEqual(1 - 1e-8)
-    expect(Math.max(bounds.bottom, bounds.right)).toBeLessThanOrEqual(63 + 1e-8)
-  })
+  }, 60_000)
 
   it('가까운 쪽 팔다리를 투영 깊이로 말한다', () => {
     const fit = quarterFit()
@@ -257,6 +287,8 @@ describe.skipIf(!pythonPath)('쿼터뷰 두발: 07 → 08 → 방향 동작 → 
     expect(listed.graph.stages.at(-1)).toMatchObject({ id: '08-parts-ne', label: '부위(오른쪽 위)', inputs: [DIRECTIONS_STAGE, MANNEQUIN_STAGE] })
 
     const prepared = await prepareStageRun({ target: target('08-parts-ne'), worker: { type: 'app', job: 'script', name: '부위' }, task: { kind: 'stage' }, seenDraftHash: null }, { pythonPath })
+    const input = await directionPartsInputs(asset, prepared.inputs, 'ne')
+    expect(input.fit).toEqual(legacyDirectionPlacements(fit, 'se', ['ne'], await body(asset, parts!.document)).ne?.fit)
     const dir = await mkdtemp(join(tmpdir(), 'aixel-m10f-08-'))
     await acceptPixelStage(prepared, await runPixelStage(prepared, dir), 'r-08')
     const view = await openStage(target('08-parts-ne'))

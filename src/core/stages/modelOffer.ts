@@ -23,10 +23,16 @@ import { readPinned, versionRef } from './state'
  * The 모형 판 the rig was jointed from: the one the 05 behind this 06 pinned, else (an old rig jointed by hand) the
  * newest confirmed 모형. M10f: a direction's 08 pins the 모형 itself, and its fit comes turned to that direction.
  */
-export async function characterModel(asset: AssetHandle, rig: { stageId?: string; inputs: InputRef[] }): Promise<{ ref: InputRef; fit: MannequinFit }> {
+type RigModel = { ref: InputRef; fit: MannequinFit }
+type RigInput = { stageId?: string; inputs: InputRef[] }
+
+export function characterModel(asset: AssetHandle, rig: RigInput): Promise<RigModel>
+export function characterModel(asset: AssetHandle, rig: RigInput, pinnedOnly: boolean): Promise<RigModel | null>
+export async function characterModel(asset: AssetHandle, rig: RigInput, pinnedOnly = false): Promise<RigModel | null> {
   const joints = rig.inputs.find((input) => input.stageId === JOINTS)
   const pinned = rig.inputs.find((input) => input.stageId === MANNEQUIN_STAGE) ??
     (joints ? (await readPinned(asset, joints)).inputs.find((input) => input.stageId === MANNEQUIN_STAGE) : undefined)
+  if (!pinned && pinnedOnly) return null
   const version = pinned ? await readPinned(asset, pinned) : await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).latestVersion()
   const fit = version && mannequinLayer(version.document)?.layer.mannequin
   if (!version || !fit) throw new Error('모형 단계를 먼저 확정해 주세요. 동작은 캐릭터의 모형으로 옮깁니다')

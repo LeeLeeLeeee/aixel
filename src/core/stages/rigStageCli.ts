@@ -1,9 +1,8 @@
 import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { DIRECTION_WORDS, DIRECTIONS_STAGE, DIRECTION_SETS, withFlips, type Direction, type DirectionSet } from '../../shared/rig'
+import { DIRECTION_WORDS, DIRECTIONS_STAGE, DIRECTION_SETS, withFlips, type Direction, type DirectionSet, type DirectionTarget } from '../../shared/rig'
 import type { MannequinFit } from '../../shared/mannequin'
-import { opaqueBox } from '../../shared/mannequinHandles'
-import { parsePixelDocument, type PixelDocument } from '../methods/pixel/document'
+import { parseDirectionPlacement, parsePixelDocument, type PixelDocument } from '../methods/pixel/document'
 import { BODY_KINDS, renderFrame } from '../methods/pixel/render'
 import { encodePng } from '../png'
 import { outlineRule } from '../asset'
@@ -21,18 +20,20 @@ import { body, pixelDocument } from './pictures'
 import { runRigPython } from './rigPython'
 import { readRigCheckReport, rigCheck, setupInputs } from './rigStages'
 import { assertStageInputs, type PixelStageOptions, type PreparedStageRun } from './runs'
-import { directionTargets, initialDirectionSet, modelBehind, writeDirectionGuides } from './directionParts'
-import { writeJsonAtomic } from '../fsx'
+import { directionPlacements, initialDirectionSet, legacyDirectionPlacements, modelBehind, writeDirectionGuides } from './directionParts'
+import { readJson, writeJsonAtomic } from '../fsx'
+import { asRecord } from '../json'
 import { wordJosa } from '../../shared/korean'
 import { graphLock, readDraft, saveStageArtifacts } from './state'
 import { bodyPartNames, stageBody } from '../../shared/bodyWords'
 
 const directionNames = DIRECTION_WORDS
+const PLACEMENTS_FILE = 'direction-placements.json'
 
-async function directionsOf(prepared: PreparedStageRun, model: MannequinFit | null): Promise<{ set: DirectionSet; selected: Direction[] }> {
+async function directionsOf(prepared: PreparedStageRun, model: MannequinFit | null, planned?: Pick<DirectionSet, 'set' | 'base'>): Promise<{ set: DirectionSet; selected: Direction[] }> {
   const picked = prepared.task.kind === 'stage' || prepared.task.kind === 'redo' ? prepared.task.directions : undefined
   const previous = prepared.baseDocument?.directions
-  const set = previous ?? initialDirectionSet(prepared.asset.meta, model, await directionDefaults(prepared.asset, prepared.spec))
+  const set = previous ?? (planned ? { ...planned, drawn: {}, flip: {} } : initialDirectionSet(prepared.asset.meta, model, await directionDefaults(prepared.asset, prepared.spec)))
   const allowed: readonly Direction[] = DIRECTION_SETS[set.set].allowed
   const selected = picked ?? (previous ? Object.keys(previous.drawn) as Direction[] : [])
   if (!selected.length) throw new Error('그릴 방향을 하나 이상 골라 주세요.')
@@ -50,14 +51,21 @@ export async function writeDirectionCheckInputs(prepared: PreparedStageRun, dir:
   const { asset, baseDocument } = prepared
   if (!baseDocument?.directions) throw new Error('확인할 방향 그림을 먼저 만들어 주세요')
   const { setup } = await setupInputs(prepared)
-  const model = await modelBehind(asset, prepared.inputs[0])
   const base = await body(asset, setup)
   await mkdir(dir, { recursive: true })
   const images = [join(dir, 'base.png')]
   await writeFile(images[0], encodePng(base))
-  // With a 모형 each direction may have a different silhouette height at the shared foot row.
-  if (model) await writeJsonAtomic(join(dir, 'targets.json'), directionTargets(model, baseDocument.directions.base,
-    Object.keys(baseDocument.directions.drawn) as Direction[], base))
+  const { base: facing, drawn, placements } = baseDocument.directions
+  const drawnDirections = Object.keys(drawn) as Direction[]
+  const legacy = drawnDirections.filter((name) => !placements?.[name])
+  const model = legacy.length ? await modelBehind(asset, prepared.inputs[0], true).catch(() => null) : null
+  const older = model ? legacyDirectionPlacements(model, facing, legacy, base) : {}
+  const targets: Partial<Record<Direction, DirectionTarget>> = {}
+  for (const name of drawnDirections) {
+    const target = (placements?.[name] ?? older[name])?.target
+    if (target) targets[name] = target
+  }
+  await writeJsonAtomic(join(dir, 'targets.json'), targets)
   for (const [name, cut] of Object.entries(baseDocument.directions.drawn)) {
     const path = join(dir, `${name}.png`)
     await writeFile(path, encodePng(await renderFrame(baseDocument, { blobs: asset.blobs }, cut, BODY_KINDS)))
@@ -135,12 +143,11 @@ export async function prepareRigStageCli(prepared: PreparedStageRun, dir: string
   const setupPath = join(dir, 'reference-02.png')
   images.push(setupPath)
   await writeFile(setupPath, encodePng(base))
-  const guides: string[] = []
-  const written = model ? await writeDirectionGuides(dir, model, set.base, selected, base, 3) : undefined
-  if (written) {
-    images.push(...written.images)
-    guides.push(...written.lines)
-  }
+  const placements = directionPlacements(model, set.base, selected, base)
+  const written = await writeDirectionGuides(dir, placements, selected, base, 3)
+  images.push(...written.images)
+  const guides = written.lines
+  await writeJsonAtomic(join(dir, PLACEMENTS_FILE), { set: set.set, base: set.base, placements })
   const design = (await pinnedAssetInputs(asset, prepared)).find(({ slot }) => slot === 'design')
   if (design?.pick) {
     const { output, source } = await readAssetOutput(asset.lib.root, design)
@@ -157,8 +164,6 @@ export async function prepareRigStageCli(prepared: PreparedStageRun, dir: string
       }
     }
   }
-  const box = opaqueBox(base)
-  if (!box) throw new Error('기준 그림에 칠한 칸이 없습니다')
   const prompt = [
     prepared.prompt,
     ...guides,
@@ -169,9 +174,9 @@ export async function prepareRigStageCli(prepared: PreparedStageRun, dir: string
     `기준 캔버스는 ${setup.width}×${setup.height} 픽셀입니다. 그림 둘레에 투명 여백을 1픽셀 이상 남기세요.`,
     '요청의 키는 몸 크기의 기준입니다. 방향별 줄 범위는 그 자세로 보이는 그림 전체가 차지할 범위입니다. 줄 번호는 0부터 셉니다.',
     ...selected.map((name, index) => {
-      const target = written?.placements[name]?.target
-      const top = target ? target.bottom - target.height : box.top
-      const foot = target ? target.bottom - 1 : box.bottom
+      const { target } = placements[name]!
+      const top = target.bottom - target.height
+      const foot = target.bottom - 1
       return `out/candidate-${index + 1}.png · ${name}: ${top}~${foot}줄, 발 줄 ${foot} (${directionNames[name]})`
     })
   ].filter(Boolean).join('\n\n')
@@ -204,10 +209,15 @@ export async function completeRigStageCli(
   }
 
   const { setup } = await setupInputs(prepared)
-  const model = await modelBehind(asset, prepared.inputs[0])
-  const { set, selected } = await directionsOf(prepared, model)
+  const saved = asRecord(await readJson(join(dir, PLACEMENTS_FILE)).catch(() => {
+    throw new Error('이 실행의 방향 배치가 없습니다. 07에서 방향을 다시 요청해 주세요.')
+  }), '방향 배치')
+  const savedSet = saved.set === 'quarter' || saved.set === 'top-down' ? saved.set : null
+  if (!savedSet || !DIRECTION_SETS[savedSet].bases.some((name) => name === saved.base)) throw new Error('이 실행의 기준 방향을 읽을 수 없습니다')
+  const { set, selected } = await directionsOf(prepared, null, { set: savedSet, base: saved.base as Direction })
+  if (set.base !== saved.base || set.set !== savedSet) throw new Error('실행을 시작한 뒤 방향 묶음이 바뀌었습니다')
+  const placements = asRecord(saved.placements, '방향 배치')
   const base = await body(asset, setup)
-  const targets = model ? directionTargets(model, set.base, selected, base) : {}
   const previous = baseDocument.directions
   const doc = previous ? structuredClone(baseDocument) : pixelDocument(setup.width, setup.height, setup.palette)
   if (!previous) doc.frames = []
@@ -218,6 +228,7 @@ export async function completeRigStageCli(
   }
   if (layer.kind !== 'pixel') throw new Error('방향 픽셀 레이어를 만들지 못했습니다')
   const directions: DirectionSet = structuredClone(set)
+  const recorded = directions.placements ??= {}
   const work = join(dir, 'fit')
   await mkdir(work, { recursive: true })
   await writeFile(join(work, 'base.png'), encodePng(base))
@@ -226,9 +237,10 @@ export async function completeRigStageCli(
     const candidate = join(dir, 'out', `candidate-${index + 1}.png`)
     if (!(await lstat(candidate).catch(() => null))?.isFile()) throw new Error(`${directionNames[name]} 방향의 후보 PNG가 없습니다`)
     await writeFile(join(work, 'candidate.png'), await readFile(candidate))
-    const target = targets[name]
+    const placement = parseDirectionPlacement(placements[name], setup.width, setup.height, `방향 배치 ${name}`)
+    const { target } = placement
     const result = await runRigPython(work, 'direction-fit', source, { resourceRoot, pythonPath }, {
-      direction: name, candidate: 'candidate.png', ...(target && { targetHeight: target.height, targetBottom: target.bottom, targetCx: target.cx })
+      direction: name, candidate: 'candidate.png', targetHeight: target.height, targetBottom: target.bottom, targetCx: target.cx
     }).catch((error: unknown) => {
       throw new Error(`${directionNames[name]} 그림 · ${error instanceof Error ? error.message : String(error)}`, { cause: error })
     })
@@ -242,6 +254,7 @@ export async function completeRigStageCli(
     for (const item of doc.layers) if (item.kind === 'pixel' || item.kind === 'fx') delete item.cels[frameId]
     layer.cels[frameId] = { image: await asset.blobs.put(image, 'png'), x: 0, y: 0, z: 0 }
     directions.drawn[name] = frameId
+    recorded[name] = placement
     delete directions.flip[name]
   }
   doc.directions = withFlips(directions)
