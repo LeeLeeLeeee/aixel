@@ -110,11 +110,11 @@ export function posePointerGuides(parts: StageView | undefined): PartGuide[] {
  * the picture now. A click on a joint dot is the dot's own and picks nothing.
  */
 export function pointerPick(
-  under: { id: string; guides: readonly PartGuide[] } | null, guides: readonly PartGuide[], cell: CellPoint, onDot: boolean
+  under: { id: string; picture: string } | null, pointer: { picture: string; guides: readonly PartGuide[] }, cell: CellPoint, onDot: boolean
 ): string | null {
   if (onDot) return null
-  if (under && under.guides === guides) return under.id
-  return partAt(guides, cell.x, cell.y)
+  if (under && under.picture === pointer.picture) return under.id
+  return partAt(pointer.guides, cell.x, cell.y)
 }
 
 /** W76hover 리뷰: where the name sits by the mouse: left of it on the picture's right half, above it on its lower half. */

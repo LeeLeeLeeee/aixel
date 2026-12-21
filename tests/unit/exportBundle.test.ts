@@ -1,6 +1,5 @@
 import { access, readdir, readFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
-import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { describe, expect, it } from 'vitest'
@@ -23,11 +22,12 @@ import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { propCanvas } from '../../src/shared/kinds'
 import type { HeldArm } from '../../src/shared/heldArm'
+import { gwFile, requirePrereqs } from '../testPrereqs'
 
-async function confirmedAsset() {
+async function confirmedAsset(palette = [DARK, RED]) {
   const lib = await tempLibrary()
   const png = await writeSamplePng(await tempDir())
-  const { assetId } = await importPicture(lib, png, { name: '생쥐', palette: [DARK, RED] })
+  const { assetId } = await importPicture(lib, png, { name: '생쥐', palette })
   return { lib, assetId, png }
 }
 
@@ -346,11 +346,15 @@ describe('W93 문틀 보내기', () => {
   } as const
   const directed = { exitSide: 'up', exitState: 'locked', exitSet: 'stone_door' } as const
 
-  it.each([{}, directed])('문틀 설정을 prop.json에 저장합니다 (%j)', async (exit) => {
+  it.each([
+    ['top-down', {}],
+    ['top-down', directed],
+    ['side', { exitSide: 'side', exitState: 'locked', exitSet: 'side_door' }]
+  ] as const)('문틀 설정을 prop.json에 저장합니다 (%s, %j)', async (view, exit) => {
     const lib = await tempLibrary()
     const { asset } = await createKindAsset({
       root: lib.root, name: '돌 문틀', request: '회색 돌 문틀', gameId: null,
-      settings: { kind: 'prop', prop: { ...prop, ...exit } }
+      settings: { kind: 'prop', prop: { ...prop, view, ...exit } }
     })
     const image = blankImage(16, 16)
     setPixel(image, 8, 14, RED)
@@ -364,6 +368,7 @@ describe('W93 문틀 보내기', () => {
     const { dir } = await writeExportBundle(lib, asset.meta.assetId)
     const value = JSON.parse(await readFile(join(dir, 'prop.json'), 'utf8'))
     expect(value).toEqual({ footprint: [1, 1], tileSize: 16, anchor: [8, 16], collision, exitFrame: true, ...exit })
+    expect(JSON.parse(await readFile(join(dir, 'export.json'), 'utf8'))).not.toHaveProperty('doorSet')
   })
 
   it('위에서 본 문틀의 3칸 높이와 저장된 틀린 기준점을 막습니다', async () => {
@@ -493,12 +498,13 @@ describe('게임에 보내기 (M3)', () => {
   })
 })
 
-const GW_IMPORT = resolve(process.cwd(), '../game-workbench/app/src/main/assets/aixelImport.ts')
+const { gw } = requirePrereqs('gw', 'python')
+const GW_IMPORT = gwFile(gw ?? '', 'app/src/main/assets/aixelImport.ts')
 const TOO_FEW_COLORS = '그림에 쓴 색이 한 가지라 게임이 이 묶음을 받지 않습니다. 색을 하나 더 써서 다시 확정한 뒤 보내 주세요.'
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 
 describe('한 색 그림 보내기 (M19e, M21 W1)', () => {
-  it('leaves the production palette out of asset.json, and game-workbench installs the bundle', async () => {
+  it.skipIf(!gw)('leaves the production palette out of asset.json, and game-workbench installs the bundle', async () => {
     const lib = await tempLibrary()
     const settings = { kind: 'prop', prop: {
       footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 0, view: 'side',
@@ -519,7 +525,6 @@ describe('한 색 그림 보내기 (M19e, M21 W1)', () => {
     const bundle = join(lib.root, 'exports', asset.meta.assetId)
     expect(JSON.parse(await readFile(join(bundle, 'asset.json'), 'utf8'))).toEqual({ version: 1, kind: 'prop' })
 
-    if (!existsSync(GW_IMPORT)) return
     const { importAixelBundle } = await import(/* @vite-ignore */ GW_IMPORT) as {
       importAixelBundle: (dir: string, game: string) => Promise<{ status: string }>
     }
@@ -600,5 +605,98 @@ describe('한 색 그림 보내기 (M19e, M21 W1)', () => {
     expect(await sendToGame(lib, assetId, 1, { pythonPath })).toEqual({ version: 1, exportVersion: 1 })
     const dir = libraryPaths.export(lib.root, assetId)
     expect(JSON.parse(await readFile(join(dir, 'asset.json'), 'utf8'))).toEqual({ version: 1, kind: 'material' })
+  })
+})
+
+describe.each(['side', 'top-down', 'quarter'] as const)('game-specific character exports (%s)', (camera) => {
+  async function setup() {
+    const { lib, assetId } = await confirmedAsset([DARK, RED, '#00ff00'])
+    const profile = (gameId: string, overrides = {}) => writeJsonAtomic(join(lib.root, 'profiles', gameId + '.json'), {
+      schemaVersion: 1, gameId, version: 1, camera, view: camera === 'side' ? 'side' : 'top',
+      tileSize: null, palette: [DARK, RED], referenceHeight: 5, characters: [], items: [], ...overrides
+    })
+    await profile('A', { referenceHeight: 48, tileSize: { width: 32, height: 32 } })
+    await profile('B', { referenceHeight: 32, tileSize: { width: 16, height: 16 } })
+    const asset = await openAsset(lib, assetId)
+    asset.meta.profile = { gameId: 'A', version: 1 }
+    await saveAssetMeta(asset)
+    const stage = new StageStore(asset, '04-touch')
+    await stage.commitVersion('human')
+    return { lib, assetId, stage, profile }
+  }
+
+  it('keeps A, B and legacy independent through a crash and resumes A by default', async () => {
+    const { lib, assetId, stage } = await setup()
+    const legacy = await writeExportBundle(lib, assetId)
+    const preview = await readExportPreview(lib, assetId, 'A')
+    expect(preview.history).toEqual([])
+    expect(preview.scaleNote).toContain('1배')
+    expect(preview.scaleNote).not.toContain('정수배')
+    const destination = await readExportPreview(lib, assetId, 'B')
+    expect(destination.scaleNote).toContain('0.6667')
+    expect(destination.scaleNote).toContain('정수배')
+    const a = await writeExportBundle(lib, assetId, { exportGameId: 'A', expectedVersions: preview.expectedVersions })
+    expect(a.dir).toBe(join(lib.root, 'exports-by-game', 'A', assetId))
+    expect(a.exportJson).toMatchObject({ targetProfile: { gameId: 'A' }, creationHeight: 48, exportVersion: 2, files: legacy.exportJson.files })
+    await expect(writeExportBundle(lib, assetId, { exportGameId: 'B', afterPublish: () => { throw Error('quit') } })).rejects.toThrow('quit')
+    const b = await readExportPreview(lib, assetId, 'B')
+    expect(b.history).toMatchObject([{ exportVersion: 3, stages: [{ stageId: '04-touch', version: 1 }] }])
+    expect((await readExportPreview(lib, assetId)).history).toMatchObject([{ exportVersion: 2 }])
+    await expect(sendToGame(lib, assetId, 1, { exportGameId: 'A' })).rejects.toThrow(/이미/)
+    await stage.commitVersion('human')
+    expect((await sendToGame(lib, assetId, 2)).exportVersion).toBe(4)
+    expect((await readExportPreview(lib, assetId, 'A')).history.map(h => h.exportVersion)).toEqual([4, 2])
+    expect((await readExportPreview(lib, assetId, 'B')).history).toEqual(b.history)
+    const saved = JSON.parse(await readFile(join(stage.asset.dir, 'sent-to-games', 'B', 'v3.json'), 'utf8'))
+    expect(saved).toMatchObject({ targetProfile: { gameId: 'B', version: 1 }, bundleHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+      stages: [{ documentHash: (await stage.readVersion(1)).documentHash }] })
+    expect(JSON.parse(await readFile(join(lib.root, 'exports-by-game', 'B', assetId, 'export.json'), 'utf8'))).toMatchObject({
+      profile: { gameId: 'A' }, targetProfile: { gameId: 'B' }, files: legacy.exportJson.files, exportVersion: 3
+    })
+    expect(JSON.parse(await readFile(join(legacy.dir, 'export.json'), 'utf8'))).toEqual(legacy.exportJson)
+  })
+
+  it('does not reuse a published number even when its pending note is missing', async () => {
+    const { lib, assetId, stage } = await setup()
+    await writeExportBundle(lib, assetId)
+    await expect(writeExportBundle(lib, assetId, { exportGameId: 'B', afterPublish: () => { throw Error('quit') } })).rejects.toThrow('quit')
+    await rm(join(stage.dir, 'exported', 'pending.json'))
+    expect((await sendToGame(lib, assetId, 1, { exportGameId: 'A' })).exportVersion).toBe(3)
+  })
+
+  it('does not guess which camera an older top view meant', async () => {
+    const { lib, assetId, profile } = await setup()
+    await profile('A', { camera: undefined, view: 'top' })
+    await profile('B', { camera: 'top-down', view: 'top' })
+    await expect(sendToGame(lib, assetId, 1, { exportGameId: 'B' })).rejects.toThrow('시점 미확인')
+    await profile('A', { camera: 'top-down', view: 'top' })
+    await profile('B', { camera: undefined, view: 'top' })
+    await expect(sendToGame(lib, assetId, 1, { exportGameId: 'B' })).rejects.toThrow('시점 미확인')
+  })
+
+  it('checks only the colours used after the outline is applied', async () => {
+    const { lib, assetId, stage, profile } = await setup()
+    expect((await readExportPreview(lib, assetId, 'B')).blockers).toEqual([])
+    stage.asset.meta.finish = { outline: { neighbors: 4, color: '#00ff00' }, shade: false, antialias: false }
+    await saveAssetMeta(stage.asset)
+    await expect(sendToGame(lib, assetId, 1, { exportGameId: 'B' })).rejects.toThrow('#00ff00')
+    await profile('B', { palette: [] })
+    await expect(sendToGame(lib, assetId, 1, { exportGameId: 'B' })).rejects.toThrow('팔레트')
+    await profile('B', { palette: null })
+    expect((await sendToGame(lib, assetId, 1, { exportGameId: 'B' })).exportVersion).toBe(1)
+  })
+
+  it('checks the actual colours, camera and target profile again at publication', async () => {
+    const { lib, assetId, profile } = await setup()
+    const { expectedVersions } = await readExportPreview(lib, assetId, 'B')
+    await profile('B', { camera: camera === 'side' ? 'quarter' : 'side' })
+    expect((await readExportPreview(lib, assetId, 'B')).blockers.join()).toContain('시점')
+    await expect(sendToGame(lib, assetId, 1, { exportGameId: 'B' })).rejects.toThrow('시점')
+    await profile('B', { palette: [DARK] })
+    await expect(sendToGame(lib, assetId, 1, { exportGameId: 'B' })).rejects.toThrow('팔레트')
+    await profile('B', { version: 2 })
+    await expect(sendToGame(lib, assetId, 1, { exportGameId: 'B', expectedVersions })).rejects.toThrow('바뀌었')
+    await expect(writeExportBundle(lib, assetId, { exportGameId: 'B', beforePublish: () => profile('B', { version: 3 }) })).rejects.toThrow('바뀌었')
+    await expect(sendToGame(lib, assetId, 1, { exportGameId: '../B' })).rejects.toThrow('게임')
   })
 })

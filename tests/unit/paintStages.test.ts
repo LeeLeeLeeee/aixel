@@ -16,6 +16,9 @@ import { stagesBridge } from '../../src/main/runner/service'
 import type { PaintDocument, PaintSettings, PaintStageId } from '../../src/shared/paint'
 import type { StageTarget } from '../../src/shared/stages'
 import { tempDir, tempLibrary } from './helpers'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const item = { kind: 'item', item: { size: 16, held: false, madeFor: null } } as const
 const prop = { kind: 'prop', prop: {

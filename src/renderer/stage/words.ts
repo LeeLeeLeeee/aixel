@@ -78,7 +78,8 @@ export function withGenerationNotice(message: string | null | undefined, notice?
 
 /** Keep the stop notice independent of the failure reason, including moderation and file errors. */
 export function generationMessage(run?: RunView | null): string | undefined {
-  const notice = run?.progress.generationNotice
+  // Issue 73: a count the app could not save yet is said beside the stop notice.
+  const notice = withGenerationNotice(run?.progress.generationNotice, run?.progress.generationUnsaved)
   if (!notice || !run?.failure) return notice
   return `${run.failure.reason} ${notice}`
 }
@@ -94,7 +95,7 @@ export function designNotice(stage: StageView, runs: RunView[]): string | undefi
   const batch = designBatch(stage, runs)
   const results = batch.length ? batch : stageRuns(stage, runs).slice(0, 1)
   return results.flatMap(run => {
-    const notice = run.progress.designNotice ?? run.progress.generationNotice
+    const notice = withGenerationNotice(run.progress.designNotice ?? run.progress.generationNotice, run.progress.generationUnsaved)
     if (!notice) return []
     return batch.length ? [`${workerLabel(run.worker)} · ${notice}`] : [notice]
   }).join(' / ') || undefined
@@ -171,8 +172,8 @@ export function workerScope(worker: RunWorker): string {
   const label = workerLabel(worker)
   if (worker.type === 'app' || worker.choice.tool === 'agy') return label
   const { account, model } = worker.choice
-  // The same words as the 실행 칸: 기본 계정 and 기본 모델 when nothing is picked.
-  return `${label} · ${account ? `계정 ${account}` : '기본 계정'} · ${model ? `모델 ${model}` : '기본 모델'}`
+  // The same words as the 실행 칸: 기본 계정 and CLI 기본 모델 when nothing is picked.
+  return `${label} · ${account ? `계정 ${account}` : '기본 계정'} · ${model ? `모델 ${model}` : 'CLI 기본 모델'}`
 }
 
 /** One sentence: what the person should do next on this stage, or what is going on. */
@@ -267,10 +268,12 @@ export function assetStatus(stages: StageView[], runs: RunView[], oldMotions: re
   }
   const staged = stageRun(current, runs)
   const run = staged && !isEnded(staged) ? staged : liveRun(current) ?? staged ?? lastStoppedRun(current, runs)
+  const opened = openStageAfter(stages, current, open)
+  const todo = stageTodo(current, run, labels, now)
   return {
-    stageLabel: current.def.label, stageSub: stageSub(current), chip: stageChip(current, run),
-    text: stageTodo(current, run, labels, now), detail: run?.progress.lastLine || undefined,
-    openStageId: openStageAfter(stages, current, open)
+    stageLabel: opened.def.label, stageSub: stageSub(opened), chip: stageChip(current, run),
+    text: opened === current ? todo : `${current.def.label} · ${stageSub(current)} · ${todo}`, detail: run?.progress.lastLine || undefined,
+    openStageId: opened.def.id
   }
 }
 
@@ -279,11 +282,11 @@ export function assetStatus(stages: StageView[], runs: RunView[], oldMotions: re
  * back to it. The asset opens on the stage after the last one with a confirmed 판 that still has work, else that stage;
  * the stage strip still shows the earlier stage's state.
  */
-function openStageAfter(stages: StageView[], current: StageView, open: (stage: StageView) => boolean): string {
+function openStageAfter(stages: StageView[], current: StageView, open: (stage: StageView) => boolean): StageView {
   const lastDone = stages.map((stage) => stage.versions.length > 0).lastIndexOf(true)
-  if (lastDone <= stages.indexOf(current)) return current.def.id
+  if (lastDone <= stages.indexOf(current)) return current
   const next = stages.slice(lastDone + 1).find((stage) => stage.state !== 'confirmed' && open(stage))
-  return (next ?? stages[lastDone]).def.id
+  return next ?? stages[lastDone]
 }
 
 /** Counts per filter chip (모두 N · 내 차례 N …). */

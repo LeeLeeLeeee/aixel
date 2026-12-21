@@ -24,6 +24,9 @@ import { openNewAsset } from './newAsset'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { workDir } from './w74Tasks'
 import { currentStage, openStage } from './w82Tabs'
+import { requirePrereqs } from './prereqs'
+
+requirePrereqs('python')
 
 const T = 16
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })

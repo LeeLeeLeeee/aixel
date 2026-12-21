@@ -24,6 +24,9 @@ import { TILE_KIND_BUNDLE_FILES, wallSlots, type FrontWallSettings, type Tileset
 import { openNewAsset } from './newAsset'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { currentStage, openStage } from './w82Tabs'
+import { requirePrereqs } from './prereqs'
+
+requirePrereqs('python')
 
 const colors = ['#a0a0a0', '#808080', '#606060']
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })

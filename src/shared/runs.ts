@@ -54,6 +54,7 @@ export interface RunTarget {
   root: string
   assetId: string
   stageId: StageId
+  rigConfiguration?: number
 }
 
 /** M28: a library run with no asset, drawing a body sketch (`src/shared/bodySketchRuns.ts`). */
@@ -196,6 +197,11 @@ export interface RunProgress {
   }
   designNotice?: string
   generationNotice?: string
+  /**
+   * Issue 73: the picture count seen but not yet in run.json, said on the run screen while the app saves it again.
+   * Kept in memory only, never written.
+   */
+  generationUnsaved?: string
   /** e.g. 3 of 8 frames, 2 of 3 candidates; null when the run cannot count. */
   done: number | null
   total: number | null
@@ -562,6 +568,8 @@ export interface RunQueueView {
   /** Ended runs, newest first, capped. */
   recent: AnyRunView[]
   pending: RunView[]
+  /** Latest design failures per asset, independent of the global recent history. */
+  designFailures?: Record<string, string>
 }
 
 export interface RunLogLine {

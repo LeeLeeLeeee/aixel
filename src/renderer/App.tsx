@@ -58,6 +58,7 @@ type LibraryScreen = {
   /** W96: 「이 벽에 맞는 문틀 벌 만들기」: 새 에셋 opens as 문틀 벌 with this wall set picked. */
   fromWall?: { root: string; assetId: string }
   sketchId?: string
+  sketchVisit?: number
   /** W66 (U2): the tab the library opens on (a palette editor goes back to 팔레트). */
   tab?: LibTab
 }
@@ -105,7 +106,9 @@ function Screens(): React.JSX.Element {
       if (isMotionStage(stageId)) return { kind: 'motion', assetId, stageId, showResult, runVisit }
       return { kind: 'stage', assetId, stageId, note: null, ...(blockCandidate && { afterTouch: 'blocks', runVisit }) }
     })),
-    openSketch: (sketchId) => navigate(() => setScreen((current) => current.kind === 'library' ? { ...current, sketchId } : { kind: 'library', sketchId })),
+    openSketch: (sketchId) => navigate(() => setScreen((current) => current.kind === 'library'
+      ? { ...current, sketchId, sketchVisit: (current.sketchVisit ?? 0) + 1 }
+      : { kind: 'library', sketchId, sketchVisit: 1 })),
     nameOf: (assetId) => result?.ok ? result.library.assets.find((a) => a.assetId === assetId)?.name ?? assetId : assetId,
     current: workPlace?.entry === screen ? workPlace.current
       : screen.kind === 'stage' || screen.kind === 'motion' ? { assetId: screen.assetId, stageId: screen.stageId } : null
@@ -339,7 +342,7 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
   if (library && screen.kind === 'bodyPlan') {
     const from = screen.from
     return <BodyPlanEditor key={screen.id} root={library.root} id={screen.id} onChanged={bodies.reload}
-      onBack={() => { bodies.reload(); if (from) setScreen({ kind: 'stage', ...from, note: null }); else toLibrary() }}
+      onBack={() => { bodies.reload(); if (from) setScreen({ kind: 'stage', ...from, note: null }); else toLibraryTab('bodies') }}
       onSketch={(sketchId) => { bodies.reload(); setScreen({ kind: 'library', sketchId }) }}
       onNewCharacter={(fields) => setScreen({ kind: 'library', fromBody: { root: library.root, fields } })}
       onUsed={(assetId, message) => setScreen({ kind: 'stage', assetId, stageId: MANNEQUIN_STAGE, note: message })} />
@@ -347,7 +350,7 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
   if (library && screen.kind === 'mannequinDoc') {
     // M11d-2: opened from a character's 「동작 고르기」, the editor shows that character's 모형 and goes back there.
     const from = screen.from
-    const toPicker = from ? () => setScreen({ kind: 'motion', assetId: from.assetId, stageId: null, making: from.making }) : toLibrary
+    const toPicker = from ? () => setScreen({ kind: 'motion', assetId: from.assetId, stageId: null, making: from.making }) : () => toLibraryTab('motions')
     // W70d 32, 33: the way back says the character, and 「라이브러리」 goes to the library.
     const fromCharacter = from ? {
       name: nameOf(from.assetId),
@@ -443,7 +446,7 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
     initialDesign={libraryScreen?.fromRender?.root === library?.root ? libraryScreen?.fromRender?.design : undefined}
     initialBody={libraryScreen?.fromBody?.root === library?.root ? libraryScreen?.fromBody?.fields : undefined}
     initialDoorWall={libraryScreen?.fromWall?.root === library?.root ? libraryScreen?.fromWall?.assetId : undefined}
-    sketchId={libraryScreen?.sketchId} initialTab={libraryScreen?.tab} onSketch={(sketchId) => setScreen({ ...libraryScreen, kind: 'library', sketchId })}
+    sketchId={libraryScreen?.sketchId} sketchVisit={libraryScreen?.sketchVisit} initialTab={libraryScreen?.tab} onSketch={(sketchId) => setScreen((current) => current.kind === 'library' ? { ...current, sketchId } : current)}
     bodies={bodies.list} onOpenBody={(id) => setScreen({ kind: 'bodyPlan', id })} onBodiesChanged={bodies.reload}
     onOpenPalette={(id) => setScreen({ kind: 'palette', id })} />
   if (library && screen.kind === 'stage' && 'errorVersionId' in screen && screen.errorVersionId !== undefined) {
@@ -473,7 +476,7 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
         }
         if (layerExitGuard.current) return layerExitGuard.current(go)
         go()
-      }} keyboardTarget={keyboardTarget} key={`${assetId}/${workKind}/${want.kind === 'motion' ? want.stageId : stageVisit.current}${redo}/${runVisit}`} root={library.root} assetId={assetId} want={want}
+      }} keyboardTarget={keyboardTarget} key={`${library.root}/${assetId}/${workKind}/${want.kind === 'motion' ? want.stageId : stageVisit.current}${redo}/${runVisit}`} root={library.root} assetId={assetId} want={want}
       onLibrary={toLibrary}
       onWorkPlace={onWorkPlace}
       onModel={() => {

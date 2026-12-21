@@ -7,6 +7,9 @@ import { libraryBaseline } from '../fixtures/libraryBaseline'
 import { quarterBiped } from '../fixtures/quarterBiped'
 import { pickStepWords, startedLine, tryingLine } from '../../src/renderer/stage/pickCards'
 import type { PickInfo } from '../../src/shared/motions'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 type Job = PickInfo['jobs'][number]
 const job = (over: Partial<Job>): Job => ({

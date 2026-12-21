@@ -16,6 +16,9 @@ import { onboarding, prepareFakeAi, prepareTaskFixture, writeTestSettings } from
 import { toStageScreen } from './stageScreen'
 import { openStage } from './w82Tabs'
 import { openNewAsset } from './newAsset'
+import { requirePrereqs } from './prereqs'
+
+requirePrereqs('python', 'onboarding')
 
 test('tile settings and the pinned material version', async () => {
   test.setTimeout(60_000)

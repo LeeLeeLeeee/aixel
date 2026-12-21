@@ -10,6 +10,9 @@ import { blankImage, encodePng, paste, setPixel, type Rgba } from '../../src/cor
 import { openStage } from '../../src/core/stages'
 import type { MigrationCommandResult, MigrationPrepareRequest, MigrationSurveyResult } from '../../src/shared/migration'
 import { tempDir, tempLibrary } from './helpers'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs/promises')>()

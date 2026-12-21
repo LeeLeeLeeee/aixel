@@ -5,7 +5,7 @@ import {
   STYLE_TEST_LIMIT, type AssetStyleSelection, type AssetStyleSnapshot, type LibraryStyle, type StyleDeleteResult, type StyleDraft, type StyleEdit,
   type StyleImageRef, type StyleListItem, type StyleRef, type StyleTarget, type StyleTestResult, type StyleUsage
 } from '../shared/styles'
-import type { AssetHandle } from './asset'
+import { configurationNumbers, configurationRoot, type AssetHandle } from './asset'
 import { BlobStore } from './blobs'
 import { readJson, writeJsonAtomic, type WriteHooks } from './fsx'
 import { canonicalJson, sha256 } from './hash'
@@ -696,8 +696,15 @@ async function styleRecoveryNotice(lib: Library): Promise<string | undefined> {
   const dir = dirname(pendingPath)
   try {
     await checkWritePath(lib, dir)
-    if ((await entries(dir)).some(({ name }) => name.startsWith(unreadableJournalPrefix))) throw versionConflict()
-    if (await pathExists(pendingPath)) await readPendingVersion(lib, pendingPath)
+    const files = await entries(dir)
+    const unreadable = ({ name }: { name: string }) => name.startsWith(unreadableJournalPrefix)
+    if (files.some(unreadable)) throw versionConflict()
+    if (!files.some(({ name }) => name === basename(pendingPath))) return
+    await readPendingVersion(lib, pendingPath).catch(async (error: unknown) => {
+      // Draft recovery may have renamed the journal since readdir. A normal save just removes it.
+      if (!missing(error)) throw error
+      if ((await entries(dir)).some(unreadable)) throw versionConflict()
+    })
   } catch (error) {
     if (missing(error)) return undefined
     return '화풍 복구 기록 충돌 · 읽을 수 없는 기록을 보존했습니다. 라이브러리의 styles/.pending-edits 폴더를 확인해 주세요.'
@@ -758,9 +765,11 @@ export async function pinAssetStyle(asset: AssetHandle, input: StyleRef): Promis
 /** Roll back a new pin if the request failed to publish. Call while still holding the style lock. */
 export async function discardUnpublishedAssetStyle(asset: AssetHandle, snapshotId: string): Promise<void> {
   const path = snapshotPath(asset, snapshotId)
-  for (const name of requests) {
-    const raw = await optionalJson(join(asset.dir, name))
-    if (raw !== undefined && asRecord(raw, '에셋 요청').styleSnapshotId === snapshotId) return
+  for (const number of configurationNumbers(asset.meta)) {
+    for (const name of requests) {
+      const raw = await optionalJson(join(configurationRoot(asset, number), name))
+      if (raw !== undefined && asRecord(raw, '에셋 요청').styleSnapshotId === snapshotId) return
+    }
   }
   await rm(path, { force: true })
 }
@@ -774,7 +783,7 @@ async function readSnapshot(asset: AssetHandle, snapshotId: string): Promise<Ass
 export async function readAssetStyleSnapshot(asset: AssetHandle, snapshotId?: string): Promise<AssetStyleSnapshot | null> {
   if (snapshotId !== undefined) return readSnapshot(asset, snapshotId)
   for (const name of requests) {
-    const raw = await optionalJson(join(asset.dir, name))
+    const raw = await optionalJson(join(configurationRoot(asset), name))
     if (raw === undefined) continue
     const request = asRecord(raw, '에셋 요청')
     if (request.styleRef === undefined || request.styleRef === null) continue

@@ -226,6 +226,8 @@ export function createErrorStore(appData: string, locateLegacy?: LegacyLocation)
     return { id: item.id, groupKey: keyOf(item), at: item.at, unread, operationLabel: item.operationLabel, target: item.target }
   }
 
+  const pixelFailures = new Set<ErrorCode>(['grid-mixed', 'grid-size', 'frame-mismatch', 'face-empty', 'empty-painted'])
+
   async function runPicture(item: Entry): Promise<ErrorPicture | undefined> {
     const work = item.work
     if (!work) return undefined
@@ -233,13 +235,17 @@ export function createErrorStore(appData: string, locateLegacy?: LegacyLocation)
     const diagnostic = savedPath ? await json(savedPath) : {}
     const saved = picture(diagnostic.picture)
     if (saved && diagnostic.code === item.code) return saved
-    if (!item.legacy || !locateLegacy || !['grid-mixed', 'grid-size', 'frame-mismatch', 'face-empty', 'empty-painted'].includes(item.code)) return undefined
+    if (!item.legacy || !locateLegacy || !pixelFailures.has(item.code)) return undefined
     const previous = locations.get(work)
     if (previous) return previous
     const next = (async () => {
       if (!(await contained(work, 'input.png')) || !(await contained(work, 'input.json'))) return undefined
       const result = record(await locateLegacy(work).catch(() => null))
-      return result.code === item.code ? picture(result.picture) : undefined
+      const code = knownErrorCode(result.code)
+      if (!code || !pixelFailures.has(code)) return undefined
+      const found = picture(result.picture)
+      if (!found || code === item.code) return found
+      return { ...found, recheckedLabel: causeWords(code, false, false).label }
     })()
     if (locations.size >= 128) locations.delete(locations.keys().next().value!)
     locations.set(work, next)

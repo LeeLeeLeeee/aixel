@@ -7,10 +7,12 @@ import { CharacterTodos, useCharacterTodos } from '../../stage/CharacterTodos'
 import { CheckSettingsMenu, useCheckSettings } from '../../stage/CheckSettings'
 import { mapWords } from '../../stage/words'
 import { useCharacterStyle } from '../../stage/tasks/CharacterTaskScreen'
+import { RigConfigurationDialog } from './RigConfigurationDialog'
 import type { CharacterAsset } from '../contract'
 
 export function CharacterName({ asset, open, toggle }: { asset: CharacterAsset; open: boolean; toggle: () => void }): React.JSX.Element {
   const { name, root, assetId, view, game } = asset
+  const [rigOpen, setRigOpen] = useState(false)
   const { styleLine, dialog } = useCharacterStyle(root, assetId, name, true, open, () => asset.onStage('01-design'))
   const picture = view.stages.find(({ def }) => def.id === '04-touch')?.versions.at(-1)?.preview
   const size = useImageSize(open ? picture ?? null : null)
@@ -21,6 +23,7 @@ export function CharacterName({ asset, open, toggle }: { asset: CharacterAsset; 
       {open && <div className="ws-menu ws-character-info" role="dialog" aria-label={mapWords.info}>
         <div>{mapWords.pixelCharacter}{size && ` · ${size.width}×${size.height}px`}</div>
         {styleLine}
+        <button type="button" className="ws-btn" onClick={() => { toggle(); setRigOpen(true) }}>몸 종류·시작 자세 바꾸기</button>
         {game.error ? <button className="ws-btn" title={game.error} onClick={game.reload}>{mapWords.reloadGame}</button>
           : game.info && <div className={game.info.profile?.changed ? 'hint-warn' : 'hint'}>{game.info.profile?.text ?? mapWords.noProfile}</div>}
         {game.info?.palette && <div className="hint-warn">{game.info.palette}</div>}
@@ -28,6 +31,11 @@ export function CharacterName({ asset, open, toggle }: { asset: CharacterAsset; 
       </div>}
     </span>
     {dialog}
+    {rigOpen && <RigConfigurationDialog root={root} assetId={assetId} close={() => setRigOpen(false)} changed={(stageId) => {
+      setRigOpen(false)
+      asset.reload()
+      asset.onStage(stageId)
+    }} />}
   </>
 }
 

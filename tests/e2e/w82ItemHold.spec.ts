@@ -10,6 +10,9 @@ import { versionRef } from '../../src/core/stages/state'
 import { quarterBiped } from '../fixtures/quarterBiped'
 import { button, lnFixture } from './w74LnFixture'
 import { currentStage, openStage } from './w82Tabs'
+import { requirePrereqs } from './prereqs'
+
+requirePrereqs('python')
 
 test('keeps the chosen hand, layer and reference direction after reopening the item', async () => {
   const fixture = await lnFixture('아이템 장착 시험')

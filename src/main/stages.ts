@@ -1,3 +1,5 @@
+import { listRigConfigurations, switchRigConfiguration } from '../core/stages/rigConfigurations'
+import { runService } from './runner/service'
 import { isBoxWall } from '../shared/tileKinds'
 import { CodedError } from '../core/errorCauses'
 import { libraryExitSets } from '../core/kinds/exitSets'
@@ -50,7 +52,7 @@ import {
 } from '../core/stages'
 import { modelProblem, RUN_TOOLS, type AnyRunView, type PixelLogicalSize, type RunAcceptRequest, type RunActResult, type RunResult, type RunStartRequest, type RunView } from '../shared/runs'
 import type { DirectionSetName } from '../shared/rig'
-import { STAGE_SETUP_IPC, type AixelStageSetupApi, type StageSettings, type StageSettingsView } from '../shared/stageSetup'
+import { RIG_CONFIGURATIONS_IPC, STAGE_SETUP_IPC, type AixelStageSetupApi, type StageSettings, type StageSettingsView } from '../shared/stageSetup'
 import { findTool, listAccounts, toolEnv, withAccount } from './runner/executable'
 import { resizeLayerPicture } from '../core/layerPictureSize'
 import { applyLayerPicture, drawLayerPictures, layerPictureReference, pictureLayer } from '../core/ai/layerPictures'
@@ -190,6 +192,8 @@ function withRun(root: string, stage: StageView): StageView {
   }
 }
 
+const libraryRoots = new WeakMap<WebContents, string | null>()
+const observingWindows = new WeakSet<WebContents>()
 const watchers = new Map<string, { watcher: FSWatcher; senders: Set<WebContents>; schedule: () => void; root: string; todos: () => void; tileset?: boolean }>()
 const assetKey = ({ root, assetId }: AssetTarget): string => libraryPaths.asset(resolve(root), assetId)
 
@@ -197,7 +201,18 @@ function listScreenStages(target: AssetTarget) {
   return listStagesReadOnly(target, true)
 }
 
+function releaseAssets(sender: WebContents, keepRoot?: string | null): void {
+  for (const [key, entry] of watchers) {
+    if (entry.root === keepRoot || !entry.senders.delete(sender) || entry.senders.size) continue
+    entry.watcher.close()
+    watchers.delete(key)
+  }
+}
+
 function observeAsset(sender: WebContents, target: AssetTarget, tileset = false): void {
+  // A read can finish after this window has switched libraries.
+  const root = libraryRoots.get(sender)
+  if (sender.isDestroyed() || (root !== undefined && root !== resolve(target.root))) return
   const key = assetKey(target)
   let entry = watchers.get(key)
   if (!entry) {
@@ -238,12 +253,13 @@ function observeAsset(sender: WebContents, target: AssetTarget, tileset = false)
     const watcher = watch(key, { recursive: true, persistent: false }, (_event, file) => {
       const path = file?.replaceAll('\\', '/')
       if (!path) return
-      const stageChanged = /^stages\/[^/]+\/(draft\.json|next-input\.json|candidates\.json|\.pixel-cleanup\.json|versions\/v\d+\.json|exported\/v\d+\.json)$/.test(path)
+      const scopedPath = path.replace(/^rig-configurations\/[1-9]\d*\//, '')
+      const stageChanged = /^stages\/[^/]+\/(draft\.json|next-input\.json|candidates\.json|\.pixel-cleanup\.json|versions\/v\d+\.json|exported\/v\d+\.json)$/.test(scopedPath)
       // meta.json too: a push read before a setting was saved (보낼 때 외곽선 after a send) must not be the last one.
       // W79 리뷰 3: design-redraw.json too, so a 다시 그리기 that ends while its screen was left reaches the screen opened again.
-      if ((stageChanged && path.startsWith('stages/01-design/')) || path === 'design-redraw.json') referenceChanged()
-      if (stageChanged || path === 'meta.json' || path === '.design-handoff.json' || path === '.design-sizes.json' || path === 'design-redraw.json') schedule()
-      if (stageChanged || path === 'meta.json' || /^stages\/[^/]+\/((?:motion|look|look-accepted)\.json|(checks|rig-checks|reviews|pose-reviews)\/[^/]+\.json)$/.test(path)) todos()
+      if ((stageChanged && scopedPath.startsWith('stages/01-design/')) || scopedPath === 'design-redraw.json') referenceChanged()
+      if (stageChanged || path === 'meta.json' || scopedPath === '.design-handoff.json' || scopedPath === '.design-sizes.json' || scopedPath === 'design-redraw.json') schedule()
+      if (stageChanged || path === 'meta.json' || /^stages\/[^/]+\/((?:motion|look|look-accepted)\.json|(checks|rig-checks|reviews|pose-reviews)\/[^/]+\.json)$/.test(scopedPath)) todos()
     })
     watcher.on('error', (error) => {
       watcher.close()
@@ -254,15 +270,11 @@ function observeAsset(sender: WebContents, target: AssetTarget, tileset = false)
     watchers.set(key, entry)
   }
   if (tileset) entry.tileset = true
-  if (entry.senders.has(sender)) return
   entry.senders.add(sender)
-  const observed = entry
-  sender.once('destroyed', () => {
-    observed.senders.delete(sender)
-    if (observed.senders.size || watchers.get(key) !== observed) return
-    observed.watcher.close()
-    watchers.delete(key)
-  })
+  if (observingWindows.has(sender)) return
+  observingWindows.add(sender)
+  // The library watches multiple rows at once. Release this window's subscriptions together.
+  sender.once('destroyed', () => releaseAssets(sender))
 }
 
 /** A library motion's new version: open characters' 할 일 read it for 「손으로 놓은 컷」 rows, outside their own folder. */
@@ -998,6 +1010,22 @@ export function registerStageIpc(): void {
       return { ok: false, error: messageOf(error) }
     }
   })
+  ipcMain.handle(RIG_CONFIGURATIONS_IPC.list, async (_event, target: AssetTarget) => {
+    try {
+      return { ok: true, view: await listRigConfigurations(target) }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    }
+  })
+  ipcMain.handle(RIG_CONFIGURATIONS_IPC.switch, async (_event, ...[target, change]: Parameters<AixelStageSetupApi['switchRigConfiguration']>) => {
+    try {
+      const stageId = await switchRigConfiguration(target, change, claims => runService().startsGoing(claims))
+      notifyStageChanged(target)
+      return { ok: true, stageId }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    }
+  })
   ipcMain.handle(STAGE_SETUP_IPC.mannequinReference, async (_event, ...[target, enabled]: Parameters<AixelStageSetupApi['mannequinReference']>) => {
     try {
       return { ok: true, enabled: await characterMannequinReference(await stageAsset(target), enabled) }
@@ -1095,6 +1123,9 @@ export function registerStageIpc(): void {
   })
   const profileWatchers = new Map<WebContents, () => void>()
   ipcMain.on(STAGE_SETUP_IPC.watchProfiles, ({ sender }, root: string | null) => {
+    const activeRoot = root === null ? null : resolve(root)
+    libraryRoots.set(sender, activeRoot)
+    releaseAssets(sender, activeRoot)
     profileWatchers.get(sender)?.()
     if (root === null) return
     let timer: NodeJS.Timeout | undefined

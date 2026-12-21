@@ -24,6 +24,9 @@ import { pauseIpc } from './taskFixture'
 import { colorsOf } from '../fixtures/rigCharacter'
 import { holdMotion } from './editorMotionFixture'
 import { expectMotion, openStage } from './w82Tabs'
+import { requirePrereqs } from './prereqs'
+
+requirePrereqs('python')
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 

@@ -23,7 +23,7 @@ export function RunLoginDetails({ run }: { run: RunView }): React.JSX.Element | 
 export function RunLoginHelp({ run, compact = false, actionsOnly = false }: {
   run: RunView; compact?: boolean; actionsOnly?: boolean
 }): React.JSX.Element | null {
-  const { setSettingsOpen } = useStageSettings()
+  const { setSettingsTab } = useStageSettings()
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const login = runLoginText(run)
@@ -49,7 +49,7 @@ export function RunLoginHelp({ run, compact = false, actionsOnly = false }: {
       )}
       {compact ? null : <RunLoginDetails run={run} />}
       <div className="run-login-actions">
-        {compact ? null : <button type="button" className="btn btn-sm" onClick={() => setSettingsOpen(true)}>설정 열기</button>}
+        {compact ? null : <button type="button" className="btn btn-sm" onClick={() => setSettingsTab('ai')}>설정 열기</button>}
         <button type="button" className="btn btn-sm" disabled={sending} onClick={() => void retry()}>{login ? '다시 하기' : '같은 요청 다시 보내기'}</button>
         <span className="run-login-result" role="status" tabIndex={error ? 0 : undefined}>{error ?? (sending ? '다시 보내는 중' : '')}</span>
       </div>

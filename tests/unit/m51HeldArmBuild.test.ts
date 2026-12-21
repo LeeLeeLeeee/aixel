@@ -13,6 +13,9 @@ import * as rigPython from '../../src/core/stages/rigPython'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
 import { basisOf, defaultValues, templateById, templateMotion } from '../../src/shared/motionTemplates'
 import { quarterBiped } from '../fixtures/quarterBiped'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs/promises')>()

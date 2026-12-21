@@ -1,6 +1,6 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { openAsset, saveAssetMeta } from '../../src/core/asset'
@@ -17,7 +17,10 @@ import { createCharacter } from '../../src/core/stages'
 import { exportStageOf } from '../../src/core/stages/kinds'
 import { motionStageId, settingsPath, type MotionSettings } from '../../src/core/stages/motions'
 import { pixelDocument } from '../../src/core/stages/pictures'
+import { switchRigConfiguration } from '../../src/core/stages/rigConfigurations'
 import { setAssetFinish, versionRef } from '../../src/core/stages/state'
+import { EXPORT_IPC } from '../../src/shared/api'
+import { STAGE_IPC } from '../../src/shared/stages'
 import { CHARACTER_TASK_IPC } from '../../src/shared/characterTasks'
 import { FINISH_OFF, FINISH_STEP_ON } from '../../src/shared/finish'
 import { DIRECTIONS_STAGE, withFlips } from '../../src/shared/rig'
@@ -25,7 +28,7 @@ import { seedTouch } from '../fixtures/rigCharacter'
 import { openNewAsset } from './newAsset'
 import { openTaskSend, toStageScreen } from './stageScreen'
 import { currentStage, openStage } from './w82Tabs'
-import { prepareFakeAi, prepareTaskFixture, writeTestSettings } from './taskFixture'
+import { pauseIpc, prepareFakeAi, prepareTaskFixture, writeTestSettings } from './taskFixture'
 
 const sendPlan = (page: Page) => page.getByRole('region', { name: '보낼 것', exact: true })
 const sentBundle = (page: Page) => page.getByRole('region', { name: '보낸 묶음', exact: true })
@@ -430,6 +433,136 @@ test('S01 첫 묶음의 기준 그림과 걷기를 확인하고 같은 묶음의
   })
 })
 
+function notifyCharacterChanged(app: ElectronApplication, target: { root: string; assetId: string }) {
+  return app.evaluate(({ BrowserWindow }, args) => {
+    BrowserWindow.getAllWindows()[0].webContents.send(args.channel, args.target)
+  }, { channel: STAGE_IPC.characterTodosChanged, target })
+}
+
+test('S02 다른 라이브러리의 같은 에셋을 열 때 이전 보내기 클릭을 버린다', async () => {
+  await withSendFixture('보내기 사본', async fixture => {
+    const data = await seedSendPlan(fixture, 'new')
+    const copy = join(dirname(data.lib.root), 'copy')
+    await cp(data.lib.root, copy, { recursive: true })
+    const assetId = data.asset.meta.assetId
+    const other = await openAsset({ ...data.lib, root: copy }, assetId)
+    other.meta.name = '두 번째 톨'
+    await saveAssetMeta(other)
+    fixture.launch.env.AIXEL_LIBRARY = ''
+    await writeJsonAtomic(join(fixture.userData, 'settings.json'), { lastLibrary: data.lib.root })
+    return { ...data, assetId, copy }
+  }, async (app, data) => {
+    const page = await app.firstWindow()
+    const open = (library: string) => app.evaluate(({ app }, open) => {
+      app.emit('second-instance', {}, [], '', { open })
+    }, { library, assetId: data.assetId, screen: 'asset' })
+    await expect(page.getByRole('button', { name: '톨', exact: true })).toBeVisible()
+    await open(data.lib.root)
+    await openTaskSend(page)
+    const send = page.locator('.ws-next').filter({ hasText: /^보내기$/ })
+    await expect(send).toBeEnabled()
+    const pending = await pauseIpc(app, EXPORT_IPC.inspectCharacterSend)
+    await notifyCharacterChanged(app, { root: data.lib.root, assetId: data.assetId })
+    await pending.wait()
+    await send.click()
+    await expect(page.locator('.ws-state')).toHaveText('보낼 내용 확인 중')
+    await open(data.copy)
+    await expect(page.locator('.ws')).toContainText('두 번째 톨')
+    await pending.resume()
+    await expect.soft(page.locator('.send-step')).toHaveCount(0)
+    const manifest = join(libraryPaths.export(data.copy, data.assetId), 'export.json')
+    await expect(readFile(manifest, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+    await openTaskSend(page)
+    await expect(send).toBeEnabled()
+    await send.click()
+    await expect(sentBundle(page)).toContainText('1번째 묶음')
+    expect(JSON.parse(await readFile(manifest, 'utf8'))).toMatchObject({ exportVersion: 1 })
+    await expect(data.readManifest()).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+})
+
+test('S02 마무리 저장과 파일 알림이 겹쳐도 보내기를 취소한 까닭을 알린다', async () => {
+  await withSendFixture('마무리 재조회', fixture => seedSendPlan(fixture, 'new'), async (app, data) => {
+    const page = await app.firstWindow()
+    await page.getByRole('button', { name: '톨', exact: true }).click()
+    await openTaskSend(page)
+    const send = page.locator('.ws-next').filter({ hasText: /^보내기$/ })
+    const finish = sendFinish(page)
+    await finish.locator('summary').click()
+    // Each reload waits for both replies. Release the save's read while the notification's read is pending.
+    const first = await pauseIpc(app, EXPORT_IPC.inspectCharacterSend, { before: true })
+    await finish.getByRole('checkbox', { name: '보낼 때 외곽선', exact: true }).check()
+    await first.wait()
+    const second = await pauseIpc(app, STAGE_IPC.list, { all: true })
+    await notifyCharacterChanged(app, { root: data.lib.root, assetId: data.asset.meta.assetId })
+    await second.wait()
+    await first.resume()
+    await expect(send).toBeEnabled()
+    await send.click()
+    await expect(page.locator('.ws-state')).toHaveText('보낼 내용 확인 중')
+    await second.resume()
+    await expect(page.getByRole('status').filter({ hasText: '몸 설정과 마무리' })).toContainText('다시 보내 주세요.')
+    await expect(data.readManifest()).rejects.toMatchObject({ code: 'ENOENT' })
+    await send.click()
+    await expect(sentBundle(page)).toContainText('1번째 묶음')
+  })
+})
+
+for (const change of ['같은 내용', '마무리 변경', '몸 설정 변경', '받는 게임 변경', '뗄 때 이미 바뀐 판'] as const) {
+  test(`S02 보내기를 누르고 떼는 사이에 파일 알림이 온다 · ${change}`, async () => {
+    const gameId = change === '받는 게임 변경' ? 'game-1' : null
+    await withSendFixture('보내기 재조회', fixture => seedSendPlan(fixture, 'new', { gameId }), async (app, data) => {
+      const page = await app.firstWindow()
+      await page.getByRole('button', { name: '톨', exact: true }).click()
+      await openTaskSend(page)
+      if (gameId) {
+        await page.getByRole('combobox', { name: '받는 게임' }).selectOption(gameId)
+        await expect(page.getByText(/처음 가져올 때 표시 배율 제안/)).toBeVisible()
+      }
+      const send = page.locator('.ws-next').filter({ hasText: /^보내기$/ })
+      await expect(send).toBeEnabled()
+      const pending = await pauseIpc(app, EXPORT_IPC.inspectCharacterSend, { all: true })
+      const target = { root: data.lib.root, assetId: data.asset.meta.assetId }
+      await send.hover()
+      await page.mouse.down()
+      if (gameId) await writeJsonAtomic(join(libraryPaths.profiles(target.root), gameId + '.json'), { ...profiles, version: 2 })
+      if (change === '몸 설정 변경') {
+        await switchRigConfiguration(target, { expected: 1, body: { partRig: 'quadruped' }, initialPose: { description: '네 발로 서기' }, reuseBasis: false })
+        await switchRigConfiguration(target, { expected: 2, restore: 1 })
+      }
+      if (change === '마무리 변경') await setAssetFinish(target, { ...FINISH_OFF, outline: FINISH_STEP_ON.outline })
+      if (change === '뗄 때 이미 바뀐 판') {
+        const touch = new StageStore<PixelDocument>(data.asset, '04-touch')
+        const base = await touch.readVersion(1)
+        await touch.replaceDraft(base.document, 'human', { inputs: [], startedFrom: null }, await touch.readDraft())
+        await touch.commitVersion('human')
+      }
+      await notifyCharacterChanged(app, target)
+      await pending.wait()
+      if (change === '뗄 때 이미 바뀐 판') {
+        await pending.resume()
+        await expect(sendPlan(page)).toContainText('기준 그림 · 2판')
+        await page.mouse.up()
+      } else {
+        await page.mouse.up()
+        await expect(page.locator('.ws-state')).toHaveText('보낼 내용 확인 중')
+        await expect(data.readManifest()).rejects.toMatchObject({ code: 'ENOENT' })
+        await pending.resume()
+      }
+      if (change === '같은 내용') {
+        await expect(sentBundle(page)).toContainText('1번째 묶음')
+        expect(JSON.parse(await data.readManifest())).toMatchObject({ exportVersion: 1 })
+        return
+      }
+      await expect(page.getByText('보낼 내용이 바뀌었습니다', { exact: true })).toBeVisible()
+      const reason = gameId ? '받는 게임과 그 설정' : change === '뗄 때 이미 바뀐 판' ? '새 기준 판' : '몸 설정과 마무리'
+      await expect(page.getByRole('status').filter({ hasText: reason })).toContainText('다시 보내 주세요.')
+      await expect(data.readManifest()).rejects.toMatchObject({ code: 'ENOENT' })
+      if (gameId) await expect(readFile(join(target.root, 'exports-by-game', gameId, target.assetId, 'export.json'))).rejects.toMatchObject({ code: 'ENOENT' })
+    })
+  })
+}
+
 for (const mode of ['밀어 보기', '겹쳐 보기'] as const) {
   test(`S02 ${mode}로 지난 묶음과 새 덧그리기를 비교한 뒤 보낸다`, async () => {
     await withSendFixture('덧그리기', (fixture) => seedSendPlan(fixture, 'sent'), async (app, data) => {
@@ -695,3 +828,26 @@ for (const screen of ['기존 에셋', '새 에셋'] as const) {
     })
   })
 }
+
+test('받는 게임을 바꾸면 해당 게임의 마지막 묶음과 배율을 보여 준다', async () => {
+  await withSendFixture('게임별 묶음', async fixture => {
+    const data = await seedSendPlan(fixture, 'new', { gameId: 'game-1' })
+    await writeJsonAtomic(join(libraryPaths.profiles(data.lib.root), 'game-2.json'), { ...profiles, gameId: 'game-2', referenceHeight: 36 })
+    return data
+  }, async (app, { lib, asset }) => {
+    const page = await app.firstWindow()
+    await page.getByRole('button', { name: '톨', exact: true }).click()
+    await openTaskSend(page)
+    const receiver = page.getByRole('combobox', { name: '받는 게임' })
+    for (const [i, game] of ['game-1', 'game-2'].entries()) {
+      await receiver.selectOption(game)
+      await expect(page.getByText(/처음 가져올 때 표시 배율 제안/)).toContainText(i === 0 ? '1배' : '0.8182배 · 정수배')
+      await page.locator('.ws-next').click()
+      await expect(sentBundle(page)).toContainText(String(i + 1) + '번째 묶음')
+      const path = join(lib.root, 'exports-by-game', game, asset.meta.assetId, 'export.json')
+      expect(JSON.parse(await readFile(path, 'utf8'))).toMatchObject({ targetProfile: { gameId: game }, exportVersion: i + 1 })
+    }
+    await receiver.selectOption('game-1')
+    await expect(sentBundle(page)).toContainText('1번째 묶음')
+  })
+})

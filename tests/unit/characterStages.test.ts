@@ -20,6 +20,9 @@ import type { RunStartRequest } from '../../src/shared/runs'
 import { DIRECTIONS_STAGE, RIG_STAGES } from '../../src/shared/rig'
 import { NO_PROFILE_DEFAULTS, PIXEL_CHARACTER_BASE, type StageTarget, type StageView } from '../../src/shared/stages'
 import { DARK, RED, tempDir, tempLibrary } from './helpers'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const [DESIGN, PIXEL, CLEAN, TOUCH] = PIXEL_CHARACTER_BASE
 const pythonPath = process.env.AIXEL_TEST_PYTHON

@@ -5,7 +5,7 @@ import { pickPictureSet, type AssetInputChoice, type AssetInputSlot, type AssetI
 import { PROP_FINISH_STAGE } from '../../shared/kinds'
 import { SCENE_METHOD, SCENE_STAGES } from '../../shared/scene'
 import { wordJosa } from '../../shared/korean'
-import { openAsset, type AssetHandle } from '../asset'
+import { configurationNumbers, configurationRoot, openAsset, rigConfigurationNumber, withRigConfiguration, type AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { finishedKindPicture } from './pictures'
 import { blankImage, decodePng, encodePng, paste } from '../png'
@@ -21,7 +21,7 @@ import { getMethod } from '../method'
 import { StageStore, type InputRef } from '../stage'
 import { exportStageOf, readKindRequest, readTileRequest } from './kinds'
 
-const inputPath = (asset: AssetHandle): string => join(asset.dir, ASSET_INPUTS_FILE)
+const inputPath = (asset: AssetHandle): string => join(configurationRoot(asset), ASSET_INPUTS_FILE)
 
 export async function readAssetInputs(asset: AssetHandle): Promise<AssetInputChoice[]> {
   if (!(await exists(inputPath(asset)))) return []
@@ -64,9 +64,25 @@ export async function readAssetInputVersion(lib: Library, ref: InputVersionRef) 
     throw new Error('에셋 입력 판 번호나 경로가 올바르지 않습니다')
   }
   const source = await openAsset(lib, ref.assetId)
-  const version = await new StageStore(source, ref.stageId).readVersion(ref.version)
-  if (version.documentHash !== ref.hash) throw new Error('입력 판의 기록과 그림 해시가 다릅니다')
-  return { source, version }
+  const configurations = source.meta.rigConfigurations
+  let missingVersion: NodeJS.ErrnoException | undefined
+  let hasVersion = false
+  for (const number of configurationNumbers(source.meta)) {
+    const saved = configurations?.saved[number]
+    const scoped = saved && number !== rigConfigurationNumber(source.meta)
+      ? { ...source, meta: { ...withRigConfiguration(source.meta, saved), rigConfigurations: { ...configurations!, active: number } } }
+      : source
+    const version = await new StageStore(scoped, ref.stageId).readVersion(ref.version).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error
+      missingVersion ??= error
+      return null
+    })
+    if (!version) continue
+    if (version.documentHash === ref.hash) return { source: scoped, version }
+    hasVersion = true
+  }
+  if (!hasVersion && missingVersion) throw missingVersion
+  throw new Error('입력 판의 기록과 그림 해시가 다릅니다')
 }
 
 export const readAssetOutput: ReadAssetOutput = async (root, ref) => {

@@ -1,3 +1,4 @@
+import { configurationRoot } from '../asset'
 import { randomBytes } from 'node:crypto'
 import { readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -153,7 +154,7 @@ function removeDrawing(store: StageStore<PixelDocument>) {
 /** Keep the drawing reserved across editor calls, including a rejected put. A dead process loses only its reservation. */
 async function openDrawing(asset: AssetHandle, part: LayerPaintPart, layerId: string, scratch: PixelDocument, origin: NonNullable<DraftOrigin['layerPaint']>) {
   const fresh = layerPaintStage(part, layerId, randomBytes(6).toString('hex'))
-  const candidates = (await readdir(join(asset.dir, 'stages'))).filter(id => {
+  const candidates = (await readdir(join(configurationRoot(asset), 'stages'))).filter(id => {
     const parsed = parseLayerPaintStage(id)
     return parsed?.part === part && parsed.layerId === layerId && id !== `layerpaint-${part}-${layerId}`
   })

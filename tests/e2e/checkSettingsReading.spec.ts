@@ -1,7 +1,7 @@
 import { _electron as electron, expect, test } from '@playwright/test'
 import { prepareFakeAi, writeTestSettings } from './taskFixture'
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { homedir, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import { importPicture } from '../../src/core/importPicture'
@@ -23,6 +23,9 @@ import { DIRECTION_AZIMUTH, MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { opaqueBox } from '../../src/shared/mannequinHandles'
 import { withFlips } from '../../src/shared/rig'
 import { button, compareOn, launchTaskApp, openPage, pictureTools } from './w74Tasks'
+import { requirePrereqs } from './prereqs'
+
+const { dali } = requirePrereqs('python', 'dali')
 
 const MOUSE = resolve('python/tests/fixtures/mouse_2')
 const shots = process.env.AIXEL_E2E_SHOTS
@@ -636,17 +639,13 @@ test('W100 B12 · 방향을 지운 작업본을 밀어 봐도 확정 판의 그�
 })
 
 test('W100 B12 · 달이의 탑뷰 이전 판을 봐도 현재 부위 연결은 그대로다', async () => {
-  const source = process.env.AIXEL_E2E_DALI_SOURCE ?? join(homedir(), 'agent-lab/_lead/w100p/b11-lib/library')
+  const source = dali
+  test.skip(!source, '달이 시험용 라이브러리 사본이 없어 건너뜀(AIXEL_TEST_SKIP_MISSING)')
   const assetId = '3a9fd426-734e-4bc2-8a48-ec4ed113992f'
   const temp = await mkdtemp(join(tmpdir(), 'w100-dali-directions-'))
   try {
     const root = join(temp, 'lib')
-    try {
-      await cp(source, root, { recursive: true })
-    } catch (error) {
-      if (process.env.AIXEL_E2E_DALI_SOURCE || (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-      test.skip(true, '달이 시험용 라이브러리 사본을 AIXEL_E2E_DALI_SOURCE로 지정할 수 있습니다.')
-    }
+    await cp(source!, root, { recursive: true })
     registerBuiltinMethods()
     const asset = await openAsset(await openLibrary(root), assetId)
     const seven = new StageStore<PixelDocument>(asset, '07-directions')

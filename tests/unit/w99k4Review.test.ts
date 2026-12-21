@@ -25,6 +25,9 @@ import type { PicturePixelsInput } from '../../src/shared/picturePixels'
 import type { RunTask, RunWorker } from '../../src/shared/runs'
 import { quarterBiped } from '../fixtures/quarterBiped'
 import { confirmTestFit, confirmTestStage, runTestRigStage, seedTouch } from '../fixtures/rigCharacter'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 // W99 k4 리뷰(review-w99k4.md) 반례: 사람이 칠한 컷·고친 글이 사라지지 않고, AI 요청에 사람이 고른 것이 실린다.
 // The AI and its sheet are faked; the pixel step is px-core's own processing with faked AI answers.

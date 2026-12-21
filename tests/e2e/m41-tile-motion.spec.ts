@@ -20,6 +20,9 @@ import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { prepareTaskFixture } from './taskFixture'
 import { toStageScreen } from './stageScreen'
 import { currentStage, openStage as openWorkspaceStage } from './w82Tabs'
+import { requirePrereqs } from './prereqs'
+
+requirePrereqs('python')
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 test.skip(!pythonPath, 'AIXEL_TEST_PYTHON runs 02, 03 and the tile scripts')

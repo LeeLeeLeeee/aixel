@@ -12,7 +12,10 @@ import { readTilesetQuarterSides, setTilesetQuarterSides } from '../../src/core/
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { QUARTER_SIDE_DEFAULTS } from '../../src/shared/quarterSides'
 import { TILESET_FINISH_STAGE, type TilesetSettings } from '../../src/shared/tileKinds'
-import { tempLibrary } from './helpers'
+import { finishBeforeTempCleanup, tempLibrary } from './helpers'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const settings: TilesetSettings = {
@@ -115,7 +118,7 @@ describe.skipIf(!pythonPath)('쿼터뷰 타일셋 묶음', () => {
     expect(request?.settings).toEqual({ kind: 'tileset', tileset: { ...settings, quarterSides: style } })
   })
 
-  it('옆면 설정을 바꾸거나 지우면 같은 확정판을 다시 보낼 수 있음', async () => {
+  it('옆면 설정을 바꾸거나 지우면 같은 확정판을 다시 보낼 수 있음', { timeout: 15_000 }, finishBeforeTempCleanup(async () => {
     const { lib, asset, dir } = await confirmedTileset()
     const target = { root: lib.root, assetId: asset.meta.assetId }
     const send = () => sendToGame(lib, asset.meta.assetId, 1, { pythonPath })
@@ -145,7 +148,7 @@ describe.skipIf(!pythonPath)('쿼터뷰 타일셋 묶음', () => {
     await expect(send()).resolves.toMatchObject({ version: 1, exportVersion: 4 })
     expect(await json()).toEqual(original)
     expect(await sheet()).toEqual(originalSheet)
-  })
+  }))
 
   it('W85: 보낸 뒤 게임에 두께를 정하면 같은 확정판을 기본 옆면과 함께 다시 보낼 수 있음', async () => {
     const { lib, asset, dir, profilePath, profile } = await confirmedTileset(0)

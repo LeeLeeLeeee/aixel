@@ -374,6 +374,17 @@ export interface PickStep {
   replan?: { hash: string; cuts: PickReplanCut[] }
 }
 
+/**
+ * Issue 50: a press goes on only once no direction of it has a cut redo queued, going or waiting to be taken. The
+ * 「이어서 만들기」 button and the press itself read this one rule.
+ */
+export function pickRedoStep<S extends Pick<PickStep, 'label' | 'redo'>>(steps: readonly S[] | undefined): S | undefined {
+  return steps?.find((step) => step.redo)
+}
+
+export const pickRedoWhy = (step: Pick<PickStep, 'label'>): string =>
+  `「${step.label}」 컷 재요청을 마치고 결과를 받거나 버린 뒤 이어서 만들어 주세요.`
+
 export interface PickReplanCut {
   id: string
   label: string

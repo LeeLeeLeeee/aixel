@@ -102,9 +102,19 @@ test('M10b 자세 모음과 동작: 저장, 불러오기, 뒤집기, 위치, 재
         }, folder)
       }
 
-      // 라이브러리: 「자세와 동작」 card with a default set per template.
+      const motions = page.getByRole('tab', { name: '자세·동작', exact: true })
       await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
       const card = page.locator('.mannequin-card')
+      await expect(button('복사해 새 몸 틀 만들기')).toBeEnabled()
+      await expect(button('그림으로 새 몸 틀')).toBeVisible()
+      await expect(card.getByLabel('기본 동작')).toHaveCount(0)
+      await expect(card.getByText('자세 모음', { exact: true })).toHaveCount(0)
+      await motions.click()
+      await expect(card.getByRole('heading')).toHaveText('자세·동작')
+      await expect(card).toContainText('캐릭터 동작을 고를 때 쓰는 재료 · 동작 › 동작 고르기')
+      await expect(card.locator('.mannequin-plan-row')).toHaveCount(0)
+      await expect(button('복사해 새 몸 틀 만들기')).toHaveCount(0)
+      await expect(button('그림으로 새 몸 틀')).toHaveCount(0)
       await expect(card).toContainText('사람형 기본 자세')
       await expect(card).toContainText('네발짐승 기본 자세')
       await shot(page, '01-library-card')
@@ -180,7 +190,7 @@ test('M10b 자세 모음과 동작: 저장, 불러오기, 뒤집기, 위치, 재
 
       // 동작: 사람형 걷기 6컷에서 시작, 첫 컷에 자세 불러오기, ms가 다른 컷, 키 풀기와 되돌리기.
       await page.locator('.ed-crumb-link').click()
-      await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
+      await expect(motions).toHaveAttribute('aria-selected', 'true')
       await page.getByLabel('기본 동작').selectOption('humanoid-walk')
       await button('복사해 새 동작 만들기').click()
       await expect(page.locator('.ed-title')).toHaveText('내 동작 · 편집기')
@@ -299,7 +309,7 @@ test('M10b 자세 모음과 동작: 저장, 불러오기, 뒤집기, 위치, 재
 
       // 닫고 다시 열기: the same sheet comes out.
       await page.locator('.ed-crumb-link').click()
-      await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
+      await expect(motions).toHaveAttribute('aria-selected', 'true')
       await page.locator('.mannequin-card').getByRole('button', { name: '걷기', exact: true }).click()
       await button('더 보기').click()
       await button('옆모습').click()
@@ -312,7 +322,7 @@ test('M10b 자세 모음과 동작: 저장, 불러오기, 뒤집기, 위치, 재
 
       // 생쥐: 한 방향 걷기 4컷을 생쥐 모형으로, 1배 시트.
       await page.locator('.ed-crumb-link').click()
-      await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
+      await expect(motions).toHaveAttribute('aria-selected', 'true')
       await page.getByLabel('기본 동작').selectOption('quadruped-walk')
       await button('복사해 새 동작 만들기').click()
       await expect(page.locator('.pm-cut')).toHaveCount(4)

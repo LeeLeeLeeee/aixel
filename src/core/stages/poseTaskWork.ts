@@ -1,3 +1,4 @@
+import { configurationRoot } from '../asset'
 import type { ErrorAttempt } from '../errorStore'
 import { framePng } from '../kinds/run'
 import { mkdir } from 'node:fs/promises'
@@ -56,7 +57,7 @@ interface PoseChoices {
   recut?: { snapshot: string; ask: PoseRecutAsk }
   guideAttempt?: { snapshot: string; result: GuideAttempt; partsDraftCreatedAt?: string }
 }
-const choicesPath = (asset: AssetHandle) => join(asset.dir, '.pose-choices.json')
+const choicesPath = (asset: AssetHandle) => join(configurationRoot(asset), '.pose-choices.json')
 const store = (asset: AssetHandle, id: string) => new StageStore<PixelDocument>(asset, id)
 
 export async function snapshot(asset: AssetHandle) {
@@ -329,7 +330,7 @@ export async function previewPoseKeep(target: CharacterTaskTarget, sourceHash: s
     const asset = await stageAsset(target)
     if (target.taskId !== 'pose' || !await hasPoseTask(asset)) throw new Error('이 캐릭터에는 자세 확인 일이 없습니다.')
     await refuseHeld(asset.dir, 'edit')
-    return withStageLocks(asset.dir, async () => {
+    return withStageLocks(configurationRoot(asset), async () => {
       idle()
       const s = await snapshot(asset)
       const touchRef = s.touchRef
@@ -391,7 +392,7 @@ export async function preparePose(target: CharacterTaskTarget, request: PosePrep
     if (target.taskId !== 'pose' || !await hasPoseTask(asset)) throw new Error('이 캐릭터에는 자세 확인 일이 없습니다.')
     await refuseHeld(asset.dir, 'edit')
     await Promise.all(poseStages.map((id) => mkdir(store(asset, id).dir, { recursive: true })))
-    return withStageLocks(asset.dir, async () => {
+    return withStageLocks(configurationRoot(asset), async () => {
       idle()
       options.signal?.throwIfAborted()
       const s = await snapshot(asset)
@@ -586,7 +587,7 @@ export async function restorePoseVersion(asset: AssetHandle, version: VersionFil
   const model = await readPinned(asset, ownInput(joint, MANNEQUIN_STAGE))
   const touch = ownInput(joint, TOUCH)
   if (!samePoseInput(ownInput(model, TOUCH), touch)) throw new Error('이 자세의 관절과 모형이 서로 다른 손질 판을 사용합니다.')
-  await withStageLocks(asset.dir, async () => {
+  await withStageLocks(configurationRoot(asset), async () => {
     const s = await snapshot(asset)
     if (poseDraftHash(s) !== request.draftHash || [s.model, s.joints, s.parts].some((draft) => draft?.origin?.pending)) {
       throw new Error('보관할 작업본이 바뀌었습니다. 현재 작업본을 확인해 주세요.')

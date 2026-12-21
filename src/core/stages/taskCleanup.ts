@@ -66,8 +66,7 @@ function versionDraft(version: VersionFile<PixelDocument>): PixelDraft {
   }
 }
 
-async function pixelWork(ctx: StageContext) {
-  const { asset } = ctx
+async function pixelWorkInputs(asset: AssetHandle, handoff: Awaited<ReturnType<typeof readPixelHandoff>>) {
   const sourceStage = new StageStore<PixelDocument>(asset, PIXEL)
   const touchStage = new StageStore<PixelDocument>(asset, TOUCH)
   const hand = await touchStage.hasDraft() ? await touchStage.readDraft() : null
@@ -80,7 +79,6 @@ async function pixelWork(ctx: StageContext) {
   const cleanPixel = clean?.inputs.find(({ stageId }) => stageId === PIXEL)
   const oldPixel = restored && cleanPixel
   const activePixel = await sourceStage.hasDraft() ? await sourceStage.readDraft() : null
-  const handoff = await readPixelHandoff(asset)
   const switched = handoff && hashJson(hand?.origin?.pixelDesign ?? null) === hashJson(handoff.design)
   const priorPixel = handoff && !switched && usesHandoff(activePixel, handoff) ? handoff.before : activePixel
   const sourceVersion = oldPixel ? await readPinned(asset, oldPixel).catch(() => null) : await sourceStage.latestVersion()
@@ -88,12 +86,24 @@ async function pixelWork(ctx: StageContext) {
   const design = pixelDesign(source)
   if (!source || source.origin?.pending || !design) return null
   if (!await readPinned(asset, design).catch(() => null)) return null
-  const sourceHash = hashJson({ document: documentHash(source.document), design, restored, settings: await taskCleanupSettings(ctx) })
-  const state = await readCleanupState(asset)
   const upstream = touch && handoff && !switched && !usesHandoff(source, handoff) &&
     hashJson(handoff.previous ?? null) !== hashJson(design) ? handoff : null
-  return { asset, ctx, source, sourceHash, design, restored, switched, upstream, touch, hand, latestTouch, clean, cleanRef, touchStage, sourceStage, activePixel, cleanPixel, previous: state,
-    state: state?.sourceHash === sourceHash ? state : null }
+  return { source, design, restored, switched, upstream, touch, hand, latestTouch, clean, cleanRef, touchStage, sourceStage, activePixel, cleanPixel }
+}
+
+export async function hasPendingPixelHandoff(asset: AssetHandle): Promise<boolean> {
+  const handoff = await readPixelHandoff(asset)
+  return handoff !== null && !!(await pixelWorkInputs(asset, handoff))?.upstream
+}
+
+async function pixelWork(ctx: StageContext) {
+  const { asset } = ctx
+  const inputs = await pixelWorkInputs(asset, await readPixelHandoff(asset))
+  if (!inputs) return null
+  const { source, design, restored } = inputs
+  const sourceHash = hashJson({ document: documentHash(source.document), design, restored, settings: await taskCleanupSettings(ctx) })
+  const state = await readCleanupState(asset)
+  return { ...inputs, asset, ctx, sourceHash, previous: state, state: state?.sourceHash === sourceHash ? state : null }
 }
 
 type PixelWork = NonNullable<Awaited<ReturnType<typeof pixelWork>>>

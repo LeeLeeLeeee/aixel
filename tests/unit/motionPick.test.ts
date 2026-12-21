@@ -24,6 +24,9 @@ import { DIRECTIONS_STAGE, directionPartsStage } from '../../src/shared/rig'
 import { libraryBaseline } from '../fixtures/libraryBaseline'
 import { quarterBiped, quarterBipedStages } from '../fixtures/quarterBiped'
 import { confirmTestFit, confirmTestStage, runTestRigStage, seedTouch } from '../fixtures/rigCharacter'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 // M11d-2 리뷰 2, 3, 4: 「이 캐릭터에 짓기」 checks the names before it saves a library motion, adds a direction whose
 // 08 was confirmed after the press started (from the same motion 판), and builds a library motion from the 판 asked.

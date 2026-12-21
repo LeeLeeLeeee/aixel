@@ -28,6 +28,9 @@ import { body, pixelDocument } from '../../src/core/stages/pictures'
 import { sendToGame } from '../../src/core/sendToGame'
 import { createPalette } from '../../src/core/palette'
 import { tempDir, tempLibrary } from './helpers'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const target = (asset: AssetHandle, stageId = '01-design'): StageTarget => ({ root: asset.lib.root, assetId: asset.meta.assetId, stageId })

@@ -30,6 +30,9 @@ import { previewTilePalette } from '../../src/core/stages/runs'
 import { setTilesetMotion } from '../../src/core/stages/tileMotion'
 import { tempDir, tempLibrary } from './helpers'
 import { libraryBaseline } from '../fixtures/libraryBaseline'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const script: RunStartRequest['worker'] = { type: 'app', job: 'script', name: '픽셀 변환' }

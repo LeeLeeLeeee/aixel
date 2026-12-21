@@ -1452,7 +1452,6 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
                 </button>)}
               </div> : null}
               {effectStart === 'template' && shapeGone && !shapeId ? <p className="hint hint-warn">시작 모양 삭제됨 · {shapeGone}</p> : null}
-              {/* W66 (T1-b): the start shapes are managed where they are picked too (the 스킬 그림 묶음 tab keeps its way in). */}
               {effectStart === 'template' ? <div className="pill-row">
                 <button type="button" className="btn" disabled={!effectNav || busy} onClick={() => {
                   saveBackForm()

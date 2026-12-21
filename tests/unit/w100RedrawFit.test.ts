@@ -7,6 +7,9 @@ import { processPicture } from '../../src/core/stages/picturePixels'
 import { neighborTarget } from '../../src/core/stages/redrawFit'
 import { walkMask } from '../../src/core/stages/walkChecks'
 import { picturePixelsExample, type PictureCut } from '../../src/shared/picturePixels'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 it('보낸 컷과 무효 컷을 건너뛰며 반복일 때만 끝을 잇고 키와 접점을 따로 구한다', () => {
   const refs = [null, null, { height: 48 }, { height: 51, floor: 61 }, { height: 49, floor: 62 }]

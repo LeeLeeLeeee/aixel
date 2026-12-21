@@ -1,3 +1,4 @@
+import { configurationRoot } from '../asset'
 import { poseGuide } from '../../shared/initialPose'
 import materialPattern from '../../../resources/rules/materialPattern.json'
 import { minMaterialMotifPixels } from '../kinds/materialDensity'
@@ -176,7 +177,7 @@ async function saveFirstDesignRequest(ctx: StageContext, text: string): Promise<
   const request = text.trim()
   const { asset } = ctx
   return withStyleLock(asset.lib, async () => {
-    const file = join(asset.dir, asset.meta.kind === 'character' ? 'character-request.json' : 'kind-request.json')
+    const file = join(configurationRoot(asset), asset.meta.kind === 'character' ? 'character-request.json' : 'kind-request.json')
     const saved = asRecord(await readJson(file), '에셋 요청')
     if (saved.request === request) return request
     if ((await readCandidates(asset)).length || await store(ctx).latestVersion()) {
@@ -284,7 +285,7 @@ async function designStyle(asset: AssetHandle, task: RunTask): Promise<Partial<C
   if (task.kind === 'redo' && task.redo.kind === 'painted') return { ...snapshot, mannequinReference: false }
   let mannequinReference = task.kind === 'stage' || task.kind === 'redo' ? task.design?.mannequinReference : undefined
   if (mannequinReference === undefined) {
-    const file = join(asset.dir, 'character-request.json')
+    const file = join(configurationRoot(asset), 'character-request.json')
     const request = await exists(file) ? asRecord(await readJson(file), '캐릭터 요청') : {}
     mannequinReference = request.mannequinReference === true
   }

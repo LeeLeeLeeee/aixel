@@ -51,7 +51,7 @@ function optionDetail(option: CleanupOption, source: ImageData | null): React.JS
   </p>
 }
 
-export function PixelChoices({ pixel, focus, onFocus, onAction, onAdvice, busy, adviceBusy, adviceOpen, error, adviceError }: {
+export function PixelChoices({ pixel, focus, onFocus, onAction, onAdvice, busy, adviceBusy, error, adviceError }: {
   pixel: PixelTaskView
   focus: PixelCleanupFocus | null
   onFocus: (focus: PixelCleanupFocus | null) => void
@@ -59,7 +59,6 @@ export function PixelChoices({ pixel, focus, onFocus, onAction, onAdvice, busy, 
   onAdvice: (request: CleanupAdviceRequest) => void
   busy: boolean
   adviceBusy: boolean
-  adviceOpen?: number
   error?: string | null
   adviceError?: string | null
 }): React.JSX.Element {
@@ -113,7 +112,7 @@ export function PixelChoices({ pixel, focus, onFocus, onAction, onAdvice, busy, 
         <span className="hint">후보 선택만 초기화합니다.</span>
       </div>
       {canAsk ? (
-        <details key={adviceOpen} open={adviceOpen ? true : undefined}>
+        <details>
           <summary style={{ lineHeight: '36px' }}>{ai.requested ? 'AI 추천 다시 받기' : 'AI 추천 받기'}</summary>
           <form onSubmit={(event) => {
             event.preventDefault()
@@ -131,7 +130,7 @@ export function PixelChoices({ pixel, focus, onFocus, onAction, onAdvice, busy, 
               </label>
               <label className="run-pick">
                 <span className="hint">Codex 모델</span>
-                <input className="input input-sm" style={controlSize} value={model} placeholder="기본 모델" disabled={blocked || adviceBusy}
+                <input className="input input-sm" style={controlSize} value={model} placeholder="CLI 기본 모델" disabled={blocked || adviceBusy}
                   onChange={({ currentTarget }) => setModel(currentTarget.value)} />
               </label>
               <button type="submit" className="btn" style={controlSize} disabled={blocked || adviceBusy || adviceWhy !== null}>AI 추천 보내기</button>

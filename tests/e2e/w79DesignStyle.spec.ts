@@ -17,6 +17,9 @@ import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { toTaskScreen, waitForTaskScreen } from './stageScreen'
 import { openStage } from './w82Tabs'
 import { button, DESIGN_PICTURES, launchTaskApp, openPage, pictureTools, pythonPath, shot, workDir } from './w74Tasks'
+import { requirePrereqs } from './prereqs'
+
+requirePrereqs('python')
 
 // W79 묶음 F · pxui · 디자인 고르기의 한 시안 흐름(시안 고르기 → 남길 특징 → 이미지 개선 → 픽셀화 → 받기)과 픽셀 손질의 화풍:
 // 남길 특징, 이미지 개선(잠금, 그만두기, 실패, 받기·버리기, 건너뛰기), 단계마다 앞 그림과 비교, 픽셀화(목표 크기, 진행, 그만두기,

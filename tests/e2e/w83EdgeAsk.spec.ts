@@ -20,6 +20,9 @@ import type { TilesetSettings } from '../../src/shared/tileKinds'
 import { frameFaults } from './frameFaults'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { currentStage, expectStepStatus, openStage } from './w82Tabs'
+import { requirePrereqs } from './prereqs'
+
+requirePrereqs('python')
 
 const shots = process.env.AIXEL_E2E_SHOTS
 const python = process.env.AIXEL_TEST_PYTHON

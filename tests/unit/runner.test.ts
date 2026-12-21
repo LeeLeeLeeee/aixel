@@ -10,6 +10,9 @@ import { callTool, toolsFor } from '../../src/core/ai/tools'
 import { openAsset } from '../../src/core/asset'
 import * as fsx from '../../src/core/fsx'
 import { importPicture } from '../../src/core/importPicture'
+import { stageClaims } from '../../src/core/runClaims'
+import { createCharacter } from '../../src/core/stages/character'
+import { switchRigConfiguration } from '../../src/core/stages/rigConfigurations'
 import { libraryPaths, type Library } from '../../src/core/library'
 import type { CellsChange } from '../../src/core/methods/pixel/cells'
 import { parsePixelDocument, type PixelDocument } from '../../src/core/methods/pixel/document'
@@ -170,6 +173,104 @@ function request(s: Setup, tool: 'claude' | 'codex' | 'agy', seen: string | null
   return { target: { root: s.lib.root, assetId: s.assetId, stageId: '04-touch' }, task, worker: { type: 'cli', choice: { tool, account: null, model: null, effort: null } }, seenDraftHash: seen }
 }
 
+describe('runner: body configurations', () => {
+  const change = {
+    expected: 1, body: { partRig: 'quadruped' as const },
+    initialPose: { description: '네 발로 서기' }, reuseBasis: false
+  }
+
+  async function character() {
+    const lib = await tempLibrary()
+    const { asset } = await createCharacter(lib.root, {
+      name: '실행 시험', gameId: null, request: '사람', partRig: 'biped', initialPose: 'down'
+    })
+    const target = { root: lib.root, assetId: asset.meta.assetId }
+    const block: RunStartRequest = {
+      target: { ...target, stageId: 'mannequin' },
+      task: { kind: 'blocks', job: 'a'.repeat(64) }, seenDraftHash: null,
+      worker: { type: 'cli', choice: { tool: 'claude', account: null, model: null, effort: null } }
+    }
+    return { asset, target, block }
+  }
+
+  it('덩어리 실행 저장 도중 종료하면 설정 전환을 막고 보류 기록과 잠금을 정리한다', async () => {
+    const { asset, target, block } = await character()
+    const { runner } = await makeRunner()
+    const write = fsx.writeFileAtomic
+    let release: () => void = () => undefined
+    let entered: () => void = () => undefined
+    const hold = new Promise<void>(resolve => { release = resolve })
+    const writing = new Promise<void>(resolve => { entered = resolve })
+    const spy = vi.spyOn(fsx, 'writeFileAtomic').mockImplementation(async (file, data) => {
+      if (file.startsWith(join(asset.dir, 'runs')) && file.endsWith('/run.json')) {
+        entered()
+        await hold
+      }
+      return write(file, data)
+    })
+    try {
+      const start = runner.start(block)
+      await Promise.race([writing, start.then(result => { throw new Error(JSON.stringify(result)) })])
+      await expect(switchRigConfiguration(target, change, claims => runner.startsGoing(claims))).rejects.toThrow('준비 중인 실행')
+      let stopped = false
+      const stop = Promise.resolve(runner.stopAll('시험 종료')).then(() => { stopped = true })
+      await Promise.resolve()
+      expect(stopped).toBe(false)
+      release()
+      await expect(start).resolves.toMatchObject({ ok: false, error: '앱을 닫는 중입니다.' })
+      await stop
+      expect(await readdir(join(asset.dir, 'runs'))).toEqual([])
+      expect(await stageClaims(asset.dir)).toEqual([])
+      await expect(switchRigConfiguration(target, change)).resolves.toBe('01-design')
+    } finally {
+      release()
+      await runner.stopAll('시험 끝')
+      spy.mockRestore()
+    }
+  })
+
+  it('기다리는 덩어리 실행을 취소한 뒤에만 몸 설정을 바꿀 수 있다', async () => {
+    const { asset, target, block } = await character()
+    const other = await setup()
+    const { runner } = await makeRunner({ limit: 1 })
+    process.env.FAKE_PLAN = JSON.stringify({ holdMs: 20_000 })
+    try {
+      const first = await runner.start(request(other, 'claude', null))
+      if (!first.ok) throw new Error(first.error)
+      const reply = await runner.start(block)
+      if (!reply.ok) throw new Error(reply.error)
+      expect(runner.get(reply.run.runId)?.state).toBe('queued')
+      await expect(switchRigConfiguration(target, change)).rejects.toThrow('실행을 끝내고')
+      await runner.cancel(reply.run.runId)
+      expect(runner.get(reply.run.runId)?.state).toBe('canceled')
+      expect(await stageClaims(asset.dir)).toEqual([])
+      await expect(switchRigConfiguration(target, change)).resolves.toBe('01-design')
+      expect(await runner.assetRuns(target.root, target.assetId)).toEqual([])
+    } finally {
+      await runner.stopAll('시험 끝')
+    }
+  })
+
+  it('최근 시안 실패는 설정을 복원하면 이전 설정의 실행에서 고른다', async () => {
+    const { asset, target, block } = await character()
+    const { runner } = await makeRunner()
+    await switchRigConfiguration(target, change)
+    const reply = await runner.start(block)
+    if (!reply.ok) throw new Error(reply.error)
+    await runner.stopAll('시험 종료')
+    const file = join(asset.dir, 'runs', reply.run.runId, 'run.json')
+    const saved = JSON.parse(await readFile(file, 'utf8'))
+    saved.view.target.stageId = saved.request.target.stageId = '01-design'
+    saved.view.state = 'failed'
+    saved.view.endedAt = '2026-12-21T01:00:00.000Z'
+    await fsx.writeJsonAtomic(file, saved)
+    const reopened = (await makeRunner()).runner
+    expect((await reopened.queue(target.root)).designFailures).toEqual({ [target.assetId]: saved.view.endedAt })
+    await switchRigConfiguration(target, { expected: 2, restore: 1 })
+    expect((await reopened.queue(target.root)).designFailures).toEqual({})
+  })
+})
+
 describe('runner: one run, one AI draft', () => {
   it('logs a failed count save and publishes the new count only after a write succeeds', async () => {
     const s = await setup()
@@ -221,6 +322,89 @@ describe('runner: one run, one AI draft', () => {
     }
   })
 
+  const countRun = async (failing: (count: number) => boolean) => {
+    const s = await setup()
+    const made = await makeRunner({
+      bridge: { ...defaultBridge, prepareStageCli: async () => ({ prompt: '시험', generationLimit: 1, draws: 1 }) }
+    })
+    const image = { type: 'item.completed', item: { type: 'tool_call', tool: 'image_generation', id: 'first', status: 'completed' } }
+    process.env.FAKE_PLAN = JSON.stringify({ codexEvents: [{ event: image }], holdMs: 20_000 })
+    const write = fsx.writeFileAtomic
+    const spy = vi.spyOn(fsx, 'writeFileAtomic').mockImplementation(async (file, data) => {
+      if (!file.endsWith('/run.json')) return write(file, data)
+      const count = JSON.parse(String(data)).view?.progress?.generation?.count
+      if (typeof count === 'number' && failing(count)) throw new Error('시험용 저장 오류')
+      return write(file, data)
+    })
+    const reply = await made.runner.start(request(s, 'codex', await hashOf(s.stage)))
+    if (!reply.ok) throw new Error(reply.error)
+    const folder = join(s.stage.asset.dir, 'runs', reply.run.runId)
+    return { ...made, s, spy, runId: reply.run.runId, folder }
+  }
+
+  it('issue 73: a count that failed to save is said on the run and written again without another event', async () => {
+    let failures = 0
+    const { runner, changes, spy, runId, folder } = await countRun(() => failures++ < 2)
+    try {
+      await vi.waitFor(() => expect(changes.some((run) => run.progress.generationUnsaved?.includes('그림 생성 1번(요청 1장)을 실행 기록에 저장하지 못해'))).toBe(true), { timeout: 5000 })
+      await vi.waitFor(async () => expect(JSON.parse(await readFile(join(folder, 'run.json'), 'utf8')).view.progress.generation).toEqual({ count: 1, limit: 1 }), { timeout: 8000 })
+      expect(failures).toBe(3)
+      expect(runner.get(runId)?.progress).toMatchObject({ generation: { count: 1, limit: 1 } })
+      expect(runner.get(runId)?.progress.generationUnsaved).toBeUndefined()
+      expect(changes.at(-1)?.progress.generationUnsaved).toBeUndefined()
+      expect(await readFile(join(folder, 'run.json'), 'utf8')).not.toContain('generationUnsaved')
+      expect((await readFile(join(folder, 'activity.log'), 'utf8')).match(/그림 생성 횟수를 저장하지 못했습니다/g)).toHaveLength(1)
+    } finally {
+      await runner.stopAll('시험 끝')
+      spy.mockRestore()
+    }
+   }, 20_000)
+
+  it('review-runexit 1: when run.json and the first ending.json backups both fail, the quit retries the backup before it ends', async () => {
+    let disk = false
+    let backups = 0
+    const writeJson = fsx.writeJsonAtomic
+    const backup = vi.spyOn(fsx, 'writeJsonAtomic').mockImplementation(async (file, value) => {
+      if (!disk && file.endsWith('/ending.json') && backups++ < 2) throw new Error('시험용 복구 기록 오류')
+      return writeJson(file, value)
+    })
+    const { runner, changes, s, spy, runId, folder } = await countRun(() => !disk)
+    try {
+      await vi.waitFor(() => expect(changes.some((run) => run.progress.generationUnsaved)).toBe(true), { timeout: 5000 })
+      await runner.stopAll('앱 종료')
+      expect(backups).toBe(3)
+      expect(JSON.parse(await readFile(join(folder, 'ending.json'), 'utf8')).view).toMatchObject({ state: 'canceled', progress: { generation: { count: 1, limit: 1 } } })
+    } finally {
+      disk = true
+      spy.mockRestore()
+      backup.mockRestore()
+    }
+    const later = (await makeRunner()).runner
+    const run = (await later.assetRuns(s.lib.root, s.assetId)).find((r) => r.runId === runId)
+    expect(run).toMatchObject({ state: 'canceled', progress: { generation: { count: 1, limit: 1 } } })
+  }, 20_000)
+
+  it('issue 73: a count still unsaved when the app quits is kept and read back on the next open', async () => {
+    let disk = false
+    const { runner, changes, s, spy, runId, folder } = await countRun(() => !disk)
+    try {
+      await vi.waitFor(() => expect(changes.some((run) => run.progress.generationUnsaved)).toBe(true), { timeout: 5000 })
+      // The quit waits for the ending: when run.json cannot be written, it is backed up before the app may go.
+      await runner.stopAll('앱 종료')
+      expect(await fsx.exists(join(folder, 'ending.json'))).toBe(true)
+      const ending = JSON.parse(await readFile(join(folder, 'ending.json'), 'utf8'))
+      expect(ending.view).toMatchObject({ state: 'canceled', progress: { generation: { count: 1, limit: 1 } } })
+      expect(JSON.stringify(ending)).not.toContain('generationUnsaved')
+    } finally {
+      disk = true
+      spy.mockRestore()
+    }
+    const later = (await makeRunner()).runner
+    const run = (await later.assetRuns(s.lib.root, s.assetId)).find((r) => r.runId === runId)
+    expect(run).toMatchObject({ state: 'canceled', progress: { generation: { count: 1, limit: 1 } } })
+    expect(JSON.parse(await readFile(join(folder, 'run.json'), 'utf8')).view.progress.generation).toEqual({ count: 1, limit: 1 })
+   }, 20_000)
+
   it.each([
     [{ type: 'error', message: 'Selected model is at capacity. Please try a different model.' }, 'modelCapacity'],
     [{ type: 'turn.failed', error: { message: 'Rate limit exceeded' } }, 'rateLimited'],
@@ -239,6 +423,97 @@ describe('runner: one run, one AI draft', () => {
       await vi.waitFor(() => expect(runner.get(reply.run.runId)).toMatchObject({ state: 'failed', failure: { codexIssue: issue } }), { timeout: 3000 })
       const original = join(libraryPaths.asset(s.lib.root, s.assetId), 'runs', reply.run.runId, 'work', 'out', 'candidate-1.png')
       expect(await readFile(original)).toEqual(await readFile(png))
+    } finally {
+      await runner.stopAll('시험 끝')
+    }
+  })
+
+  it('issue 59: a cancel while the CLI is stopping after a terminal error keeps that error as the reason', async () => {
+    const s = await setup()
+    const { runner } = await makeRunner()
+    process.env.FAKE_PLAN = JSON.stringify({
+      codexEvents: [{ event: { type: 'error', message: 'Selected model is at capacity. Please try a different model.' } }],
+      ignoreTerm: true, holdMs: 20_000
+    })
+    const reply = await runner.start(request(s, 'codex', await hashOf(s.stage)))
+    if (!reply.ok) throw new Error(reply.error)
+    const folder = join(libraryPaths.asset(s.lib.root, s.assetId), 'runs', reply.run.runId)
+    try {
+      // The error ends the run; the CLI ignores SIGTERM, so it waits out the stop grace before SIGKILL.
+      await vi.waitFor(async () => expect(await readFile(join(folder, 'output.log'), 'utf8')).toContain('at capacity'), { timeout: 3000 })
+      await new Promise((r) => setTimeout(r, 300))
+      expect(runner.get(reply.run.runId)?.state).toBe('running')
+      const canceled = await runner.cancel(reply.run.runId)
+      await vi.waitFor(() => expect(['done', 'failed', 'canceled']).toContain(runner.get(reply.run.runId)?.state), { timeout: 5000 })
+      expect(runner.get(reply.run.runId)).toMatchObject({ state: 'failed', failure: { codexIssue: 'modelCapacity' } })
+      expect(canceled).toMatchObject({ ok: true, message: expect.stringContaining('취소 전에 실패로 끝났습니다') })
+      expect(await readFile(join(folder, 'activity.log'), 'utf8')).toContain('이미 실패로 끝난 실행이라 실패 이유를 남깁니다')
+    } finally {
+      await runner.stopAll('시험 끝')
+    }
+  })
+
+  const codexRun = async (plan: Record<string, unknown>) => {
+    const s = await setup()
+    const { runner } = await makeRunner()
+    process.env.FAKE_PLAN = JSON.stringify(plan)
+    const reply = await runner.start(request(s, 'codex', await hashOf(s.stage)))
+    if (!reply.ok) throw new Error(reply.error)
+    const folder = join(libraryPaths.asset(s.lib.root, s.assetId), 'runs', reply.run.runId)
+    const output = async (text: string) => vi.waitFor(async () => expect(await readFile(join(folder, 'output.log'), 'utf8')).toContain(text), { timeout: 5000 })
+    const settled = async () => vi.waitFor(() => expect(['done', 'failed', 'canceled']).toContain(runner.get(reply.run.runId)?.state), { timeout: 8000 })
+    return { runner, runId: reply.run.runId, folder, output, settled }
+  }
+
+  it('review-runexit 2: a failure before the cancel keeps its reason when a success comes after it', async () => {
+    const gate = join(await tempDir(), 'late-success')
+    const { runner, runId, output, settled } = await codexRun({ codexEvents: [
+      { event: { type: 'turn.failed', error: { message: '도구가 멈춤' } } },
+      { waitForFile: gate, event: { type: 'turn.completed' } }
+    ], ignoreTerm: true })
+    try {
+      await output('turn.failed')
+      const canceling = runner.cancel(runId)
+      await writeFile(gate, '')
+      await canceling
+      await settled()
+      expect(runner.get(runId)).toMatchObject({ state: 'failed', failure: { reason: 'AI가 일을 끝내지 못하고 멈췄습니다.', detail: expect.stringContaining('도구가 멈춤') } })
+    } finally {
+      await runner.stopAll('시험 끝')
+    }
+  })
+
+  it('review-runexit 3: a failure reported after the first cancel stays a cancel when the app cancels again', async () => {
+    const gate = join(await tempDir(), 'fail-after-cancel')
+    const { runner, runId, output, settled } = await codexRun({ codexEvents: [
+      { event: { type: 'thread.started', thread_id: 'x' } },
+      { waitForFile: gate, event: { type: 'turn.failed', error: { message: '취소 신호로 멈춤' } } }
+    ], ignoreTerm: true, holdMs: 20_000 })
+    try {
+      await output('thread.started')
+      const first = runner.cancel(runId)
+      await vi.waitFor(() => expect(runner.get(runId)?.stopping).toBe(true))
+      await writeFile(gate, '')
+      await output('turn.failed')
+      await runner.stopAll('앱 종료')
+      await first
+      await settled()
+      expect(runner.get(runId)).toMatchObject({ state: 'canceled', failure: null })
+    } finally {
+      await runner.stopAll('시험 끝')
+    }
+  })
+
+  it('review-runexit 4: a failing exit after a success report, before the cancel, ends as that failure', async () => {
+    const { runner, runId, output, settled } = await codexRun({ codexEvents: [{ event: { type: 'turn.completed' } }], pipeHolderMs: 20_000, codexExitCode: 3 })
+    try {
+      await output('turn.completed')
+      // The CLI has exited with 3; its helper holds the pipes until the stop grace runs out.
+      await new Promise((r) => setTimeout(r, 400))
+      expect(runner.get(runId)?.state).toBe('running')
+      await runner.cancel(runId)
+      await settled()
+      expect(runner.get(runId)).toMatchObject({ state: 'failed', failure: { reason: expect.stringContaining('끝 코드 3') } })
     } finally {
       await runner.stopAll('시험 끝')
     }

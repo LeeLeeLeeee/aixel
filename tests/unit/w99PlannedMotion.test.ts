@@ -30,6 +30,9 @@ import { seedTouch } from '../fixtures/rigCharacter'
 import { writeExportBundle } from '../../src/core/exportBundle'
 import { bundleStage } from '../../src/core/stages/kinds'
 import { confirmMotion, listMotions, recordMotionReview } from '../../src/core/stages/motions'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 // W99 k4 ②안 (pxdesign 「동작 ②안과 작업 화면」, 검증 목록 k4): the AI plans first, a person edits the plan, one sheet
 // is drawn from it and goes through the shared pixel step. The AI and its sheet are faked; the pixel step is the
@@ -242,7 +245,7 @@ describe.skipIf(!pythonPath)('W99 k4 AI 계획 동작', () => {
     const index = draft.document.layers.findIndex((layer) => layer.kind === 'pixel' && layer.visible)
     const cel = (draft.document.layers[index] as Extract<PixelDocument['layers'][number], { kind: 'pixel' }>).cels[first]
     const warnings = async () => (await openMotion({ ...target(), stageId })).planChecks?.filter(({ cutId }) => cutId === first).map(({ text }) => text).join()
-    expect(await warnings()).toContain('대조할 특징')
+    expect(await warnings()).toContain('특징 미확인 · 기준 그림의 작은 특징 1곳')
     const changed = decodePng(await asset.blobs.get(cel.image))
     setPixel(changed, 30, 30, source.palette[0])
     const painted = { ...cel, image: await asset.blobs.put(encodePng(changed), 'png') }

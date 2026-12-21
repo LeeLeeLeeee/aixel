@@ -1,4 +1,5 @@
 import { _electron as electron, expect, test, type Locator, type Page } from '@playwright/test'
+import { openNewAsset } from './newAsset'
 import { writeTestSettings } from './taskFixture'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -268,7 +269,11 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
     // 시작 모양 관리: 기본은 지우지 못하고, 복제한 것은 바로 아래에서 이름을 바꾸고 올린다.
     await page.getByRole('button', { name: '라이브러리', exact: true }).first().click()
     await page.getByRole('tab', { name: '스킬 그림 묶음', exact: true }).click()
-    await page.getByRole('region', { name: '스킬 그림 묶음' }).getByRole('button', { name: '시작 모양 관리', exact: true }).click()
+    await expect(page.getByRole('button', { name: '시작 모양 관리' })).toHaveCount(0)
+    await openNewAsset(page)
+    for (const name of ['이펙트', '값으로 만들기', '템플릿에서 시작', '시작 모양 관리']) {
+      await page.getByRole('button', { name, exact: true }).click()
+    }
     const list = page.getByRole('region', { name: '시작 모양 목록' })
     const picked = page.getByRole('region', { name: '고른 시작 모양' })
     await list.getByRole('button', { name: /충격파 고리/ }).click()

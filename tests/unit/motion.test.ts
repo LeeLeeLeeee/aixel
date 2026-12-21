@@ -13,6 +13,9 @@ import { addFrame, addTag, moveFrame } from '../../src/core/methods/pixel/frameC
 import { latestReference, createMotion, confirmMotion, editorConfirmMotion, keepMotionSource, openMotion, rebaseMotion, saveMotionPlan } from '../../src/core/stages/motions'
 import { acceptMotion, completeMotionCli, prepareMotionCli, prepareMotionRun, restoreMotionRun, runHoldMotion, serializeMotionRun } from '../../src/core/stages/motionRuns'
 import { DARK, RED, tempDir, tempLibrary } from './helpers'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const cli = (tool: 'codex' | 'claude'): RunWorker => ({ type: 'cli', choice: { tool, model: null, account: null, effort: null } })

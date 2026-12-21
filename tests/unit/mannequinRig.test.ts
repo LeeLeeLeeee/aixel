@@ -19,6 +19,9 @@ import { MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
 import type { RunStartRequest } from '../../src/shared/runs'
 import { PIXEL_CHARACTER_BASE, type StageTarget, type StageView } from '../../src/shared/stages'
 import { tempDir, tempLibrary } from './helpers'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const TOUCH = PIXEL_CHARACTER_BASE[3]
 const pythonPath = process.env.AIXEL_TEST_PYTHON

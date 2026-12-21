@@ -10,6 +10,9 @@ import { planChecks, readPlanChecks } from '../../src/core/stages/plannedMotion'
 import { openTaskMotion, planAndDraw } from './stageScreen'
 import { tallCopy } from './w81AssetFixture'
 import { expectMotion, expectNewMotion } from './w82Tabs'
+import { requirePrereqs } from './prereqs'
+
+requirePrereqs('onboarding')
 
 async function pick(page: Page) {
   await page.getByRole('textbox', { name: '이름으로 찾기' }).fill('톨')

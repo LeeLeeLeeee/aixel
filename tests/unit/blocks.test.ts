@@ -27,6 +27,9 @@ import { KeyRing } from '../../src/core/ai/keys'
 import { createRunner } from '../../src/main/runner/runner'
 import { defaultBridge } from '../../src/main/runner/stageBridge'
 import { checkBlocks, fillBlocks, type BlockSheet } from '../../src/shared/blocks'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 it('도형은 목록 순서대로 겹치고 붓과 지우개가 우선한다', () => {
   const items = ['arm_r', 'arm_l'].map(id => ({ id, name: id, parent: null }))

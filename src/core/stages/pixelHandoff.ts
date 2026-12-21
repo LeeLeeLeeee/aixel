@@ -1,3 +1,4 @@
+import { configurationRoot } from '../asset'
 import { join } from 'node:path'
 import type { AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
@@ -14,7 +15,8 @@ export interface PixelHandoff {
   previous?: InputRef
 }
 
-const path = (asset: AssetHandle) => join(asset.dir, '.pixel-handoff.json')
+export const PIXEL_HANDOFF_FILE = '.pixel-handoff.json'
+const path = (asset: AssetHandle) => join(configurationRoot(asset), PIXEL_HANDOFF_FILE)
 
 export async function readPixelHandoff(asset: AssetHandle): Promise<PixelHandoff | null> {
   if (!await exists(path(asset))) return null

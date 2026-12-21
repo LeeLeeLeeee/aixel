@@ -26,6 +26,9 @@ import type { StageTarget, StageView } from '../../src/shared/stages'
 import { TILESET_MOTION_STAGE, tileMotionPatternSize, type TilesetSettings } from '../../src/shared/tileKinds'
 import { tempDir } from './helpers'
 import { libraryBaseline } from '../fixtures/libraryBaseline'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const script: RunStartRequest['worker'] = { type: 'app', job: 'script', name: '픽셀 변환' }

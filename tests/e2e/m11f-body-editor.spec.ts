@@ -14,6 +14,9 @@ import { pixelDocument } from '../../src/core/stages/pictures'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { fitWithin } from '../../src/shared/mannequinModel'
 import { buildMotionSource, openTaskMotion, reviewBuiltMotion, sendBuiltMotion, toStageScreen } from './stageScreen'
+import { requirePrereqs } from './prereqs'
+
+requirePrereqs('python')
 
 // M11f 끝난 상태를 앱에서: 사람이 네발에서 몸 틀을 시작해 꼬리 마디와 날개(막 포함)를 더하고, 사슬과 좌우 접기 조절값을
 // 만들고, 잘못된 사슬은 글로 거절받고, 되돌리기와 다시 하기를 쓰고 확정한다. 그 틀로 만든 캐릭터는 모형 → 05 → 06을
@@ -378,7 +381,7 @@ FAKE_PLAN='${JSON.stringify({ message: JSON.stringify(result) })}' exec node "${
         const made: string[] = []
         for (const clip of ['걷기', '날갯짓']) {
           try {
-            await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
+            await page.getByRole('tab', { name: '자세·동작', exact: true }).click()
             await page.getByLabel('기본 동작', { exact: true }).selectOption({ label: `용 ${clip}` }, { timeout: 6000 })
             await button('복사해 새 동작 만들기').click()
             await expect(button('판 확정')).toBeEnabled({ timeout: 12000 })
@@ -395,6 +398,7 @@ FAKE_PLAN='${JSON.stringify({ message: JSON.stringify(result) })}' exec node "${
           }
           await note()
         }
+        await page.getByRole('tab', { name: /^에셋/ }).click()
         await button('용 시험').click()
         await openTaskMotion(page)
         let openedCut = false
@@ -444,6 +448,8 @@ FAKE_PLAN='${JSON.stringify({ message: JSON.stringify(result) })}' exec node "${
       const revised = await openBodyPlan(lib, planId)
       expect(revised.version).toBe(2)
       await page.locator('.ed-crumb-link').click()
+      await expect(page.getByRole('tab', { name: '몸 틀', exact: true })).toHaveAttribute('aria-selected', 'true')
+      await page.getByRole('tab', { name: /^에셋/ }).click()
       await button('용 시험').click()
       await toStageScreen(page, '모형')
       await button('모형 맞추기').click()

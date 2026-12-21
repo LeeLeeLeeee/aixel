@@ -18,6 +18,9 @@ import { openNewAsset } from './newAsset'
 import { toTaskScreen, waitForTaskScreen } from './stageScreen'
 import { backToLibrary, button, lnFixture, tab } from './w74LnFixture'
 import { currentStage } from './w82Tabs'
+import { requirePrereqs } from './prereqs'
+
+requirePrereqs('python')
 
 const drawings = [1, 2, 3].map((i) => resolve(`tests/fixtures/m2-design/cand${i}.png`))
 const styleButton = (page: Page) => page.locator('#new-style')

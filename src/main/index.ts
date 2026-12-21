@@ -117,7 +117,7 @@ void app.whenReady().then(registerEffectTemplateIpc)
 // AI runs (M2): one queue for CLI runs and in-app jobs.
 import { registerRunIpc, stopRuns } from './runner/ipc'
 import { pendingRedoDrafts } from '../core/stages/redoDrafts'
-import { QUIT_DEADLINE_MS, QUIT_SAVE_LIMIT_MS, quitStep } from './quitStep'
+import { QUIT_DEADLINE_MS, QUIT_SAVE_LIMIT_MS, QUIT_VETO_MS, quitStep } from './quitStep'
 void app.whenReady().then(registerRunIpc)
 let runsStopped = false
 let savingDrafts = false
@@ -127,11 +127,14 @@ const quitWatchdogs: NodeJS.Timeout[] = []
 
 function finishQuit(): void {
   // A window can veto its close while the map's save queue drains and close itself when ready.
-  const step = quitStep({ elapsedMs: Date.now() - quitAskedAt, stopped: runsStopped, saving: savingDrafts, windows: BrowserWindow.getAllWindows().length })
+  const elapsedMs = Date.now() - quitAskedAt
+  const step = quitStep({ elapsedMs, stopped: runsStopped, saving: savingDrafts, windows: BrowserWindow.getAllWindows().length, quitAsked: finalQuit })
   if (step === 'exit') {
     app.exit(0)
   } else if (step === 'quit' && !finalQuit) {
     finalQuit = true
+    // runexit: a quit refused (will-quit) is ended by the deadline watchdog; one asked after the deadline gets its own.
+    if (elapsedMs >= QUIT_DEADLINE_MS) quitWatchdogs.push(setTimeout(finishQuit, QUIT_VETO_MS))
     app.quit()
   }
 }

@@ -107,7 +107,7 @@ contextBridge.exposeInMainWorld('aixelBodySketch', bodySketchApi)
 // Character stages (M2).
 import { ADD_DIRECTIONS_IPC, ADD_MANNEQUIN_IPC, ADD_PART_RIG_IPC, PASS_RIG_LOOK_IPC, RIG_WEAPON_IPC, STAGE_IPC, DESIGN_REDRAW_IPC, type AixelDesignRedrawApi, type AixelStagesApi, type StageView } from '../shared/stages'
 import { CHARACTER_TASK_IPC } from '../shared/characterTasks'
-import { STAGE_SETUP_IPC, type AixelStageSetupApi } from '../shared/stageSetup'
+import { RIG_CONFIGURATIONS_IPC, STAGE_SETUP_IPC, type AixelStageSetupApi } from '../shared/stageSetup'
 import { RIG_CHAIN_IPC } from '../shared/rigChain'
 
 const stagesApi: AixelStagesApi = {
@@ -213,6 +213,8 @@ const stagesApi: AixelStagesApi = {
 }
 
 const stageSetupApi: AixelStageSetupApi = {
+  listRigConfigurations: (target) => ipcRenderer.invoke(RIG_CONFIGURATIONS_IPC.list, target),
+  switchRigConfiguration: (target, change) => ipcRenderer.invoke(RIG_CONFIGURATIONS_IPC.switch, target, change),
   createCharacter: (input) => ipcRenderer.invoke(STAGE_SETUP_IPC.createCharacter, input),
   mannequinReference: (target, enabled) => ipcRenderer.invoke(STAGE_SETUP_IPC.mannequinReference, target, enabled),
   createAsset: (input) => ipcRenderer.invoke(STAGE_SETUP_IPC.createAsset, input),
@@ -251,7 +253,7 @@ contextBridge.exposeInMainWorld('aixelStageSetup', stageSetupApi)
 import { EXPORT_IPC, type AixelExportApi } from '../shared/api'
 
 const exportApi: AixelExportApi = {
-  sendToGame: (target, version, gameId, expectedVersions) => ipcRenderer.invoke(EXPORT_IPC.send, target, version, gameId, expectedVersions),
+  sendToGame: (target, version, gameId, expectedVersions, allowOmittedPriorMotions) => ipcRenderer.invoke(EXPORT_IPC.send, target, version, gameId, expectedVersions, allowOmittedPriorMotions),
   openWorkbench: (target, exportVersion) => ipcRenderer.invoke(EXPORT_IPC.workbench, target, exportVersion),
   inspectCharacterSend: (target) => ipcRenderer.invoke(EXPORT_IPC.inspectCharacterSend, target),
   inspectLayeredProp: (target, version, gameId) => ipcRenderer.invoke(EXPORT_IPC.inspectLayeredProp, target, version, gameId),

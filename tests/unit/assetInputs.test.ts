@@ -22,6 +22,9 @@ import { pixelDocument } from '../../src/core/stages/pictures'
 import { tilesetReferencePng } from '../../src/core/kinds/tileReferences'
 import type { TilesetSettings } from '../../src/shared/tileKinds'
 import { DARK, RED, tempDir, tempLibrary } from './helpers'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const script: RunStartRequest['worker'] = { type: 'app', job: 'script', name: '픽셀 변환' }

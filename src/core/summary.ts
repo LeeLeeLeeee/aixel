@@ -7,6 +7,7 @@ import { PICTURE_SET_METHOD, PICTURE_SET_STAGE, PICTURE_SET_SEND_WHY } from './m
 import { SCENE_METHOD } from '../shared/scene'
 import { sendCount } from '../shared/api'
 import { SCENE_SEND_WHY } from '../shared/sceneEditor'
+import { latestPublication } from './exportBundle'
 import { assetRoomWarning, lastExport } from './sendToGame'
 import { documentHash, StageStore } from './stage'
 import { exportStageOf, readTileRequest, stageGraph } from './stages/kinds'
@@ -145,7 +146,8 @@ async function summarize(lib: Library, assetId: string, include: (id: string, la
       const shown = draft?.document ?? latest?.document ?? await earlierPicture(asset, exportStage)
       const current = await currentStage(asset, exportStage, latest?.version ?? null, latest ? documentHash(latest.document) : null, draft ? documentHash(draft.document) : null)
       const preview = shown === null ? null : await effectStill(asset, shown, exportStage) ?? await method.renderPreview(shown, { blobs: asset.blobs, stage: { asset, id: exportStage } })
-      const exported = await lastExport(lib, assetId)
+      const exported = asset.meta.kind === 'character' && asset.meta.method === 'pixel'
+        ? await latestPublication(asset) : await lastExport(lib, assetId)
       const profile = await assetProfileState(asset)
       const palette = await assetPaletteState(asset)
       const roomWarning = latest ? await assetRoomWarning(asset) : null
@@ -238,16 +240,18 @@ async function earlierPicture(asset: AssetHandle, exportStage: StageId): Promise
 
 const stageLabel = (id: StageId, label?: string): string => STAGE_LABELS[id] ?? KIND_STAGE_LABELS[id] ?? label ?? id
 
-/**
- * 지금 단계: the export stage once it holds work, else the last stage before it that does (a 3D asset still in 01–03,
- * a character before its bundle stage), with that stage's state. An asset with no work names its first stage.
- */
+/** The latest stage holding work can follow the bundle stage (e.g. directions after parts).
+ * Keep the preview and the version sent to the game on the bundle stage. */
 async function currentStage(asset: AssetHandle, exportStage: StageId, version: number | null, versionHash: string | null, draftHash: string | null) {
   const { stages } = await stageGraph(asset)
   const own = stages.find(({ id }) => id === exportStage)
-  if (version !== null || draftHash !== null) return { label: stageLabel(exportStage, own?.label), state: stateText(version, versionHash, draftHash) }
-  const order = stages.findIndex(({ id }) => id === exportStage)
-  for (const def of stages.slice(0, order < 0 ? stages.length : order).reverse()) {
+  const bundle = version !== null || draftHash !== null
+    ? { label: stageLabel(exportStage, own?.label), state: stateText(version, versionHash, draftHash) }
+    : null
+  if (!own && bundle) return bundle
+  for (const def of stages.slice().reverse()) {
+    if (def === own && bundle) return bundle
+    if (def === own) continue
     const store = new StageStore(asset, def.id)
     const draft = await store.hasDraft() ? documentHash((await store.readDraft()).document) : null
     const latest = await store.latestVersion()

@@ -27,6 +27,9 @@ import { basisOf, defaultValues, templateById, templateMotion } from '../../src/
 import { drawnCutsToSend, TEMPLATE_BUILD } from '../../src/shared/motions'
 import type { RunTask, RunWorker } from '../../src/shared/runs'
 import { quarterBiped } from '../fixtures/quarterBiped'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 // W71 (design _lead/w71/design.md 8절 묶음 A): a new motion's cuts are drawn anew by an AI from their pose pictures. The AI
 // is faked: the test writes out/candidate-1.png itself (the app's pose sheet as it is, or with a cell cleared).

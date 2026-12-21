@@ -313,6 +313,27 @@ it('uses the picture review deadline for both the runner and agy, and reports a 
   }
 })
 
+it('issue 59: a canceled standalone picture run gets the same stop grace as a stage run before SIGKILL', async () => {
+  vi.spyOn(executable, 'findTool').mockResolvedValue({ path: FAKE })
+  const abort = new AbortController()
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    const review = runPictureReview({ tool: 'codex', account: null, model: null, effort: null }, await tempDir(), abort.signal, 90)
+    const result = review({ prompt: '부위 찾기', images: ['base.png', 'sheet.png'] })
+    const child = await processAt(0)
+    abort.abort(new Error('취소'))
+    expect(process.kill).toHaveBeenCalledWith(-child.pid, 'SIGTERM')
+    vi.advanceTimersByTime(4_900)
+    expect(process.kill).not.toHaveBeenCalledWith(-child.pid, 'SIGKILL')
+    vi.advanceTimersByTime(200)
+    expect(process.kill).toHaveBeenCalledWith(-child.pid, 'SIGKILL')
+    child.end(1)
+    await expect(result).rejects.toThrow('취소')
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 it('reports a failed region review separately from a timeout', async () => {
   vi.spyOn(executable, 'findTool').mockResolvedValue({ path: FAKE })
   const review = runPictureReview({ tool: 'codex', account: null, model: null, effort: null }, await tempDir(), new AbortController().signal, 90)

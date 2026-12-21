@@ -21,6 +21,9 @@ import { DIRECTIONS_STAGE, directionPartsLabel, withFlips } from '../../src/shar
 import { openNewAsset } from './newAsset'
 import { openTaskMotion, toStageScreen, toTaskScreen } from './stageScreen'
 import { openStage as openWorkspaceStage } from './w82Tabs'
+import { requirePrereqs } from './prereqs'
+
+requirePrereqs('python')
 
 // 여섯 몸을 앱에서 모형, 05, 06까지 확정하고 기본 동작을 짓습니다. 차, 물고기, 용에는 07과 08도 시도합니다.
 // 04와 07에는 그 몸 모형의 가이드 그림을 씁니다.
@@ -204,6 +207,8 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
       expect(await page.locator('.bp-preview').first().boundingBox()).toEqual(box)
       await shot(page, '03-body-plan')
       await page.locator('.ed-crumb-link').click()
+      await expect(page.getByRole('tab', { name: '몸 틀', exact: true })).toHaveAttribute('aria-selected', 'true')
+      await page.getByRole('tab', { name: /^에셋/ }).click()
 
       for (const body of made) {
         await button(body.name).click()
@@ -276,7 +281,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
       for (const body of made) for (const clip of defaults[body.key]) {
         const prefix = body.key === 'vehicle' ? '탈것' : body.name.replace(' 시험', '')
         try {
-          await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
+          await page.getByRole('tab', { name: '자세·동작', exact: true }).click()
           await modelMotions.selectOption({ label: `${prefix} ${clip}` }, { timeout: 6000 })
           await button('복사해 새 동작 만들기').click()
           await expect(button('판 확정')).toBeEnabled({ timeout: 12000 })
@@ -294,6 +299,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
         }
       }
 
+      await page.getByRole('tab', { name: /^에셋/ }).click()
       await button('자동차 시험').click()
       await openTaskMotion(page)
       await page.locator('.ws-crumb-menu').first().click()

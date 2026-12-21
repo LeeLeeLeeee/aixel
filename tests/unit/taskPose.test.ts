@@ -23,6 +23,9 @@ import { confirmStage, stageArtifactsOf, versionRef } from '../../src/core/stage
 import { calculatePoseJoints, calculatePoseParts } from '../../src/core/stages/taskPose'
 import { colorsOf } from '../fixtures/rigCharacter'
 import { tempDir, tempLibrary } from './helpers'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const options = { pythonPath }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { BodyPlanItem, BodyPlanList, BodyPlanSource, MannequinDocKind, MannequinLibraryItem } from '../../shared/mannequinLibrary'
 import { bodyPlan } from '../../shared/bodyPlan'
 import { bodyMotionDefaults } from '../../shared/bodyMotionDefaults'
@@ -23,47 +23,27 @@ function planWords(item: BodyPlanItem): string {
   return `부위 ${item.parts}개 · ${kept}${item.from ? ` · 시작한 틀 ${from?.label ?? '이름 없음'} ${item.from.version}판` : ''}${broken}`
 }
 
-/**
- * M10b 「자세와 동작」: the library's 자세 모음 and 모형 동작 (never sent to the game), and 「기본 동작에서 시작」.
- * M11b 「몸 틀」: the app's and the library's body plans; a new plan starts from an example or a plan's newest version.
- */
-export function MannequinCard({ root, onOpen, bodies, onOpenBody, onBodiesChanged, sketchId, newSketch, onSketch, onCloseSketch }: {
-  root: string; onOpen: (kind: MannequinDocKind, id: string) => void
+// Leaving a card ends that visit, even if the user comes back before the copy finishes.
+function useCardVisit(active: boolean): () => boolean {
+  const visit = useMemo(() => Symbol(), [active])
+  const current = useRef<symbol | null>(null)
+  useLayoutEffect(() => {
+    current.current = active ? visit : null
+    return () => { current.current = null }
+  }, [active, visit])
+  return () => current.current === visit
+}
+
+export function BodyPlanCard({ active, root, bodies, onOpenBody, onBodiesChanged, sketchId, newSketch, onSketch, onCloseSketch }: {
+  active: boolean; root: string
   bodies: BodyPlanList | null; onOpenBody: (id: string) => void; onBodiesChanged: () => void
   sketchId?: string; newSketch: boolean; onSketch: (id?: string) => void
   onCloseSketch: () => void
 }): React.JSX.Element {
-  const [items, setItems] = useState<MannequinLibraryItem[] | null>(null)
   const [error, setError] = useState('')
-  const [listError, setListError] = useState('')
-  const [retry, setRetry] = useState(0)
-  const defaults = bodyMotionDefaults(bodies?.items ?? [])
-  const [selected, setStart] = useState('')
-  const start = defaults.find((motion) => motion.id === selected)?.id ?? defaults[0]?.id ?? ''
   const [busy, setBusy] = useState(false)
   const [source, setSource] = useState('example:dragon')
-  const focus = useFocusCount()
-  useEffect(() => {
-    let active = true
-    void window.aixelMannequinLibrary.list(root).then((r) => {
-      if (!active) return
-      if (r.ok) {
-        setItems(r.value)
-        setListError('')
-      }
-      else setListError(r.error)
-    })
-    return () => { active = false }
-  }, [root, focus, retry])
-  const begin = (): void => {
-    setBusy(true)
-    setError('')
-    void window.aixelMannequinLibrary.startMotion(root, start).then((r) => {
-      setBusy(false)
-      if (r.ok) onOpen('motion', r.value)
-      else setError(r.error)
-    })
-  }
+  const stillHere = useCardVisit(active)
   const startBody = (): void => {
     const [kind, rest] = [source.slice(0, source.indexOf(':')), source.slice(source.indexOf(':') + 1)]
     const at = rest.lastIndexOf('@')
@@ -74,12 +54,12 @@ export function MannequinCard({ root, onOpen, bodies, onOpenBody, onBodiesChange
       setBusy(false)
       if (!r.ok) return setError(r.error)
       onBodiesChanged()
-      onOpenBody(r.value)
+      if (stillHere()) onOpenBody(r.value)
     })
   }
   const plans = bodies?.items ?? []
-  return (
-    <section className="card mannequin-card">
+  const controls = active ? (
+    <>
       <h2>몸 틀</h2>
       <p className="hint">이미 만든 캐릭터는 쓰던 몸 틀 판 유지</p>
       <div className="mannequin-group">
@@ -108,10 +88,58 @@ export function MannequinCard({ root, onOpen, bodies, onOpenBody, onBodiesChange
         <button type="button" className="btn" disabled={busy || !bodies} onClick={startBody}>복사해 새 몸 틀 만들기</button>
       </div>
       <p className="hint mannequin-note">{(bodies?.examples ?? []).find((e) => `example:${e.id}` === source)?.note ?? ''}</p>
-      <BodySketchPanel root={root} sketchId={sketchId} startRequest={newSketch} onSketch={onSketch} onClose={onCloseSketch}
-        onDraft={(id) => { onBodiesChanged(); onOpenBody(id) }} />
-      <h2>몸, 자세, 동작</h2>
-      <p className="hint">캐릭터에 쓰기 · 동작 › 동작 고르기</p>
+    </>
+  ) : null
+  // Keep the form and its pending reply in this library while other tabs are open.
+  return (
+    <section hidden={!active} className={active ? 'card mannequin-card' : undefined}>
+      {controls}
+      <BodySketchPanel visible={active} root={root} sketchId={sketchId} startRequest={newSketch} onSketch={onSketch} onClose={onCloseSketch}
+        onDraft={(id) => { onBodiesChanged(); if (stillHere()) onOpenBody(id) }} />
+      <p className="hint mannequin-note" role="status">{error || (busy ? '만드는 중…' : '')}</p>
+    </section>
+  )
+}
+
+export function MannequinCard({ active, root, onOpen, bodies }: {
+  active: boolean; root: string; onOpen: (kind: MannequinDocKind, id: string) => void
+  bodies: BodyPlanList | null
+}): React.JSX.Element {
+  const [items, setItems] = useState<MannequinLibraryItem[] | null>(null)
+  const [error, setError] = useState('')
+  const [listError, setListError] = useState('')
+  const [retry, setRetry] = useState(0)
+  const defaults = bodyMotionDefaults(bodies?.items ?? [])
+  const [selected, setStart] = useState('')
+  const start = defaults.find((motion) => motion.id === selected)?.id ?? defaults[0]?.id ?? ''
+  const [busy, setBusy] = useState(false)
+  const focus = useFocusCount()
+  useEffect(() => {
+    let active = true
+    void window.aixelMannequinLibrary.list(root).then((r) => {
+      if (!active) return
+      if (r.ok) {
+        setItems(r.value)
+        setListError('')
+      }
+      else setListError(r.error)
+    })
+    return () => { active = false }
+  }, [root, focus, retry])
+  const stillHere = useCardVisit(active)
+  const begin = (): void => {
+    setBusy(true)
+    setError('')
+    void window.aixelMannequinLibrary.startMotion(root, start).then((r) => {
+      setBusy(false)
+      if (!r.ok) return setError(r.error)
+      if (stillHere()) onOpen('motion', r.value)
+    })
+  }
+  return (
+    <section className="card mannequin-card">
+      <h2>자세·동작</h2>
+      <p className="hint">캐릭터 동작을 고를 때 쓰는 재료 · 동작 › 동작 고르기</p>
       {listError ? <div className="lib-empty">
         <p className="hint" role="status">자세·동작 읽기 실패</p>
         <button type="button" className="btn" onClick={() => { setListError(''); setRetry((n) => n + 1) }}>다시 시도</button>

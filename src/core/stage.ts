@@ -2,9 +2,9 @@ import type { KindPixelizationPin } from './stages/kindPixelization'
 import type { UpstreamChange } from '../shared/stages'
 import type { ConfirmNote } from '../shared/assetInputs'
 import { randomUUID } from 'node:crypto'
-import { readdir, unlink } from 'node:fs/promises'
+import { readdir, stat, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
-import { assetPaths, type AssetHandle } from './asset'
+import { assertCurrentRigConfiguration, configurationRoot, assetPaths, type AssetHandle } from './asset'
 import { applyValueChange, buildsCuts, isAuthor, isValueChange, parseEditBundle, reasonFor, type Author, type EditBundle, type EditChange } from './edits'
 import { pendingBlocks } from './blockRecovery'
 import { exists, makeFolder, readJson, writeJsonAtomic, type WriteHooks } from './fsx'
@@ -164,7 +164,7 @@ export class StageStore<D = unknown> {
     readonly stageId: string,
     private readonly hooks?: WriteHooks
   ) {
-    this.dir = assetPaths.stage(asset.dir, stageId)
+    this.dir = assetPaths.stage(configurationRoot(asset), stageId)
     this.method = getMethod(asset.meta.method) as DrawingMethod<D>
     this.ctx = { blobs: asset.blobs, stage: { asset, id: stageId } }
   }
@@ -203,6 +203,11 @@ export class StageStore<D = unknown> {
 
   private versionPath(n: number): string {
     return join(this.dir, 'versions', `v${n}.json`)
+  }
+
+  async draftSavedAt(): Promise<string | undefined> {
+    const file = await stat(this.draftPath, { throwIfNoEntry: false })
+    return file?.mtime.toISOString()
   }
 
   async hasDraft(): Promise<boolean> {
@@ -654,7 +659,8 @@ export class StageStore<D = unknown> {
   /** Every write goes through here, so a held asset (M7a migration) refuses edits, runs and confirms in one place. */
   withLock<T>(fn: () => Promise<T>): Promise<T> {
     return withStageLock(join(this.dir, '.lock'), async () => {
-      if (await pendingBlocks(this.asset.dir)) throw new Error('덩어리 받기가 중단되었습니다. 다시 열어 복구해 주세요.')
+      await assertCurrentRigConfiguration(this.asset)
+      if (await pendingBlocks(configurationRoot(this.asset))) throw new Error('덩어리 받기가 중단되었습니다. 다시 열어 복구해 주세요.')
       await refuseHeld(this.asset.dir, 'edit')
       return fn()
     })

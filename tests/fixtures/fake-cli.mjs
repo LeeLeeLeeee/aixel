@@ -5,6 +5,7 @@
 // FAKE_PLAN: { edits: [[{x,y,before,after}], ...], frame?, waitAfterFirstMs?, message?, exitCode?, noEnd?, skipRead?, readError?, readRegion?, body?, sketch? }
 // rejectedEdits?: [{frame, layer, cells, error}] checks the scope errors before the valid edits.
 import { deepStrictEqual, match, strictEqual } from 'node:assert'
+import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { appendFile, copyFile, mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
@@ -95,7 +96,10 @@ if (codex && plan.codexEvents) {
   }
   if (!plan.continueCodexRun) {
     await sleep(plan.holdMs ?? 0)
-    process.exit(0)
+    // A helper left in the process group that ignores SIGTERM keeps the output pipes open after the CLI exits.
+    if (plan.pipeHolderMs) spawn(process.execPath, ['-e', `process.on('SIGTERM', () => {}); setTimeout(() => {}, ${plan.pipeHolderMs})`], { stdio: ['ignore', 'inherit', 'inherit'] })
+    if (plan.pipeHolderMs) await sleep(100)
+    process.exit(plan.codexExitCode ?? 0)
   }
 }
 

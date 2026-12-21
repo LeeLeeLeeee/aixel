@@ -123,12 +123,15 @@ describe('부위 칩', () => {
   it('W76hover 리뷰: 누르면 지금 그림의 이름표 부위를 고르고, 그림이 바뀌었으면 지금 그림에서 다시 찾고, 관절 점 위에서는 고르지 않는다', () => {
     const guide = parts.partGuide!
     const cell = { x: 6, y: 5 }
-    expect(pointerPick({ id: 'torso', guides: guide }, guide, cell, false)).toBe('torso')
+    const under = { id: 'torso', picture: 'original' }
+    const reloaded = { picture: 'original', guides: structuredClone(guide) }
+    expect(pointerPick(under, reloaded, cell, false)).toBe('torso')
     const recut = [{ id: 'torso', color: '#ff0000', spans: [{ x: 0, y: 0, width: 1 }] }, { id: 'pelvis', color: '#0000ff', spans: [{ x: 6, y: 5, width: 1 }] }]
-    expect(pointerPick({ id: 'torso', guides: guide }, recut, cell, false)).toBe('pelvis')
-    expect(pointerPick({ id: 'torso', guides: guide }, recut, { x: 3, y: 3 }, false)).toBeNull()
-    expect(pointerPick(null, guide, cell, false)).toBe('hand_r')
-    expect(pointerPick({ id: 'torso', guides: guide }, guide, cell, true)).toBeNull()
+    const newPicture = { picture: 'recut', guides: recut }
+    expect(pointerPick(under, newPicture, cell, false)).toBe('pelvis')
+    expect(pointerPick(under, newPicture, { x: 3, y: 3 }, false)).toBeNull()
+    expect(pointerPick(null, reloaded, cell, false)).toBe('hand_r')
+    expect(pointerPick(under, reloaded, cell, true)).toBeNull()
   })
 
   it('W76hover 리뷰: 그림에서 잡는 부위는 칩에 있는 부위뿐이다(이펙트 부위는 잡지 않음)', () => {

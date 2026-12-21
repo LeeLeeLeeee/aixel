@@ -11,6 +11,9 @@ export interface ExpectedExportVersions {
   stages: Record<string, number>
   sources: Record<string, number | null>
   settingsHash: string
+  targetProfile?: { gameId: string; version: number }
+  targetCamera?: 'side' | 'top-down' | 'quarter'
+  creationHeight?: number
 }
 
 export type ExportPreviewExclusion = {
@@ -49,6 +52,8 @@ export interface ExportPreviewRow {
 }
 
 export interface ExportHistoryEntry {
+  rigConfiguration?: number
+  targetProfile?: { gameId: string; version: number }
   exportVersion: number
   at: string | null
   stages: { stageId: string; version: number }[]
@@ -64,9 +69,11 @@ export interface ExportPreview {
   rows: ExportPreviewRow[]
   blockers: string[]
   olderSourceMotions: string[]
+  omittedPriorMotions?: string[]
   lastExport: { exportVersion: number; at: string } | null
   history: ExportHistoryEntry[]
   historyNote: string
+  scaleNote?: string
 }
 
 export type ExportPreviewResult = { ok: true; preview: ExportPreview } | { ok: false; error: string }

@@ -15,6 +15,9 @@ import type { AssetOutputChoice } from '../../src/shared/assetInputs'
 import { STAGE_SETUP_IPC } from '../../src/shared/stageSetup'
 import { button, lnFixture } from './w74LnFixture'
 import { currentStage, openStage } from './w82Tabs'
+import { requirePrereqs } from './prereqs'
+
+requirePrereqs('python')
 
 const T = 16
 
@@ -282,8 +285,18 @@ test('11. 벽 세트와 문틀 벌로 방 입구 만들기', async ({}, testInfo
             : sides.map(side => `${side}/floor`)
           const states = ['closed', 'open', 'locked']
           const pictures = new Map<string, Buffer>()
-          for (const id of await published()) {
+          const publishedIds = (await published()).sort()
+          const first = JSON.parse(await readFile(join(fixture.bundleDir(publishedIds[0]), 'export.json'), 'utf8'))
+          const proofPath = join(fixture.library.root, 'exports', '.door-sets', first.doorSet.assetId + '.json')
+          await expect.poll(() => readFile(proofPath, 'utf8').then(value => JSON.parse(value), () => null)).toMatchObject({
+            version: 1, libraryId: first.libraryId, assetId: first.doorSet.assetId, exportVersion: first.exportVersion
+          })
+          const proof = JSON.parse(await readFile(proofPath, 'utf8'))
+          expect([...proof.cells].sort()).toEqual(publishedIds)
+          for (const id of publishedIds) {
             const dir = fixture.bundleDir(id)
+            const manifest = JSON.parse(await readFile(join(dir, 'export.json'), 'utf8'))
+            expect([...manifest.doorSet.cells].sort()).toEqual(publishedIds)
             const prop = JSON.parse(await readFile(join(dir, 'prop.json'), 'utf8'))
             expect(prop).toMatchObject({ exitFrame: true, tileSize: T, exitSet: `tori_${camera.replace('-', '_')}` })
             if (camera === 'quarter') expect(prop.exitLayer).toBeUndefined()

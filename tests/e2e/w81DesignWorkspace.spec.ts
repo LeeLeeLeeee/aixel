@@ -22,6 +22,9 @@ import { STYLE_RUN_IPC, type StyleEdit, type StyleRedrawRequest } from '../../sr
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { BLUE, RED, button, cellOf, DESIGN_PICTURES, launchTaskApp, openPage, pictureTools, pythonPath, spirit, spiritImage, touchSplit, workDir } from './w74Tasks'
 import { openStage } from './w82Tabs'
+import { requirePrereqs } from './prereqs'
+
+requirePrereqs('python')
 
 const next = (page: Page) => page.locator('.ws-next')
 const state = (page: Page) => page.locator('.ws-state')

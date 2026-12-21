@@ -48,6 +48,9 @@ import { mannequinLayer } from '../../src/core/methods/pixel/mannequin'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { quarterBiped, quarterBipedStages } from '../fixtures/quarterBiped'
 import { openSheetSource, currentStage, expectMotion, expectNewMotion, openStage as openTab } from './w82Tabs'
+import { requirePrereqs } from './prereqs'
+
+requirePrereqs('python', 'onboarding')
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const shots = process.env.AIXEL_E2E_SHOTS

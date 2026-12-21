@@ -19,6 +19,9 @@ import { pauseIpc } from './taskFixture'
 import { tallCopy } from './w81AssetFixture'
 import { makeFromModel } from './stageScreen'
 import { expectMotion, expectNewMotion } from './w82Tabs'
+import { requirePrereqs } from './prereqs'
+
+requirePrereqs('onboarding')
 
 const shots = process.env.AIXEL_E2E_SHOTS
 const shot = async (page: Page, name: string) => {
@@ -650,6 +653,13 @@ test('W87 동작: 첫 자세 검토 거절 수습, 만드는 중 나갔다 오�
       expect(sent).toHaveLength(2)
       expect(sent.map((run) => run.task.kind === 'redo' && run.task.redo.kind === 'cuts' ? run.task.redo.frameIds : null)).toEqual([[cut2], [cut2]])
       expect(sent[0].state).toBe('done')
+      // Issue 50: while a cut redo of the press waits to be taken, the press does not go on; its button says why.
+      await crumb(page).click()
+      await page.getByRole('menu', { name: '동작' }).getByRole('menuitem', { name: `만들다 멈춘 동작 · ${made}` }).click()
+      await expectBlocked(page, '컷 재요청 중 · 결과를 받거나 버린 뒤 이어서')
+      await pickMenu(page, made)
+      await expectMotion(page, made)
+      await expect(next).toHaveText('받기')
       await leave()
       await page.getByRole('button', { name: /^내 차례/ }).click()
       const waiting = page.getByRole('button', { name: `${made} · 결과 받기 전`, exact: true })

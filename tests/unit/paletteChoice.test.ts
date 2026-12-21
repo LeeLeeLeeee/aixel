@@ -17,6 +17,9 @@ import type { RunStartRequest } from '../../src/shared/runs'
 import { NO_PROFILE_DEFAULTS, PIXEL_CHARACTER_BASE, type StageDefaults, type StageTarget, type StageView } from '../../src/shared/stages'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { DARK, RED, tempDir, tempLibrary } from './helpers'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const [DESIGN, PIXEL] = PIXEL_CHARACTER_BASE
 const pythonPath = process.env.AIXEL_TEST_PYTHON

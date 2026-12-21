@@ -26,6 +26,9 @@ import { openTaskSend, toStageScreen, toTaskScreen, waitForTaskScreen } from './
 import { onboarding, prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { readCandidates } from '../../src/core/stages/state'
+import { requirePrereqs } from './prereqs'
+
+requirePrereqs('python', 'onboarding')
 
 const DARK = '#14121a'
 const RED = '#c0602e'
@@ -589,8 +592,7 @@ test('W74 X03 · 일과 옛 단계 복귀, 편집·확정·실행·전송, 마�
       await back.click()
       await waitForTaskScreen(page, '픽셀 손질')
       await expect(button('직접 칠하기')).toBeEnabled()
-      await button('정리 후보 · AI와 모델 고르기').click()
-      await button('후보 열기').click()
+      await button('정리 후보').click()
       await page.getByRole('region', { name: '정리 후보 검토' }).getByRole('button', { name: '정리 다시 계산' }).click()
       await expect(title).toContainText('1판 확정')
       const skip = button('정리 없이 넘기기')
