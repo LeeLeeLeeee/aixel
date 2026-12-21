@@ -17,6 +17,7 @@ import { decodePng } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { readMotion } from '../../src/core/stages/motions'
 import { versionRef } from '../../src/core/stages/state'
+import { MOTIONS_IPC, type MotionView } from '../../src/shared/motions'
 import { EDITOR_IPC } from '../../src/shared/api'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { CHARACTER_TASK_IPC, type CharacterTaskTarget } from '../../src/shared/characterTasks'
@@ -373,6 +374,55 @@ test('7-7. 작업본을 복원하는 동안 연 동작 메뉴가 유지된다', 
       await walk.click()
       await expect(motionMenu).toBeHidden()
       await expectMotion(page, '걷기')
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('7-8. 컷 계획을 바꾸고 복원하는 동안 연 동작 메뉴가 유지된다', async () => {
+  test.setTimeout(90_000)
+  const { fixture, open, setPlan } = await tallCopy('W97 복원 중 검사와 동작 메뉴')
+  try {
+    await setPlan(WALK_PLAN_6)
+    await open(async (page, app) => {
+      await makeWalk(page)
+      // Keep the real plan and editor IPC, but make the inspection button deterministic.
+      await app.evaluate(({ ipcMain }, channel) => {
+        const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => unknown> })._invokeHandlers
+        const original = handlers.get(channel)!
+        handlers.set(channel, async (...args) => {
+          const view = await original(...args) as MotionView
+          return view.name === '걷기' && view.draftHash
+            ? { ...view, canConfirm: false, drawnBlocks: ['복원 시험에서 막힌 곳'] }
+            : view
+        })
+      }, MOTIONS_IPC.open)
+      await button(page, '라이브러리').click()
+      await button(page, '톨').first().click()
+      await expectMotion(page, '걷기')
+      const checks = page.getByRole('dialog', { name: '검사 목록' })
+      await page.locator('.ws-next').and(button(page, '막힌 곳 보기')).click()
+      await expect(checks).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(checks).toBeHidden()
+
+      const gate = await pauseIpc(app, EDITOR_IPC.open, { all: true })
+      const walk = page.getByRole('menu', { name: '동작' }).getByRole('menuitemcheckbox', { name: /^걷기/ })
+      try {
+        await button(page, '컷 추가').click()
+        await gate.wait()
+        const loading = page.locator('.ws').filter({ has: page.locator('.ed-open-note') })
+        await expect(loading).toBeVisible()
+        await page.keyboard.press('Escape')
+        await loading.locator('.ws-crumb-menu').first().click()
+        await expect(walk).toBeVisible()
+      } finally {
+        await gate.resume()
+      }
+      await expectMotion(page, '걷기')
+      await expect(walk).toBeVisible()
+      await expect(checks).toBeHidden()
     })
   } finally {
     await fixture.dispose()

@@ -12,6 +12,7 @@ import { documentHash, StageStore } from '../../src/core/stage'
 import { appendDesignCandidates, confirmStage, createCharacter, pickCandidate } from '../../src/core/stages'
 import { CLEAN, JOINTS, PARTS, PIXEL, TOUCH, readCharacterSpec, stageContext, writeCharacterSpec } from '../../src/core/stages/character'
 import { readMotion, recordMotionReview, settingsPath } from '../../src/core/stages/motions'
+import { EDITOR_IPC } from '../../src/shared/api'
 import { saveStageArtifacts, versionRef } from '../../src/core/stages/state'
 import { runTestRigStage, seedTouch } from '../fixtures/rigCharacter'
 import { pauseIpc } from './taskFixture'
@@ -106,6 +107,41 @@ test('W100 B3 · 지도에서 부위 리그 메뉴를 열고 모형과 방향을
       await add.getByRole('button', { name: /방향 그림 더하기/ }).click()
       await expect(directions).toHaveAttribute('aria-current', 'step')
       await expect(page.locator('.ws-todo')).toContainText('방향')
+    })
+  } finally { await f.dispose() }
+})
+
+test('편집기를 복원하는 동안 고른 모형 몸 틀이 유지된다', async () => {
+  const f = await lnFixture('복원 중 몸 틀', onboarding)
+  try {
+    const asset = await openAsset(f.library, tolId)
+    delete asset.meta.mannequin
+    delete asset.meta.partRig
+    delete asset.meta.bodyPlan
+    await saveAssetMeta(asset)
+    await f.run(async (page, app) => {
+      await button(page, '톨').click()
+      const map = page.locator('.ws-map')
+      await map.locator('[data-tab=touch]').click()
+      const loading = await pauseIpc(app, EDITOR_IPC.open, { all: true })
+      const loadingFrame = page.locator('.ws').filter({ has: page.locator('.ed-open-note') })
+      const add = page.getByRole('dialog', { name: '단계 더하기' })
+      const body = add.getByRole('combobox', { name: '모형 몸 틀' })
+      try {
+        await button(page, '직접 칠하기').click()
+        await loading.wait()
+        await expect(page.getByText('작업본 읽는 중…', { exact: true })).toBeVisible()
+        await loadingFrame.locator('[data-tab=blocks]').click()
+        await body.locator('option').filter({ hasText: '네발짐승' }).waitFor({ state: 'attached' })
+        await body.selectOption({ label: '네발짐승' })
+        await expect(body.locator('option:checked')).toHaveText('네발짐승')
+      } finally {
+        await loading.resume()
+      }
+      await expect(page.locator('.ed-hit')).toBeVisible()
+      await expect(body.locator('option:checked')).toHaveText('네발짐승')
+      await add.getByRole('button', { name: '모형 단계 더하기' }).click()
+      await expect.poll(async () => (await openAsset(f.library, asset.meta.assetId)).meta.bodyPlan?.id).toBe('quadruped')
     })
   } finally { await f.dispose() }
 })

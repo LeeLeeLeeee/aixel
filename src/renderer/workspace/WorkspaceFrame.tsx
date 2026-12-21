@@ -5,7 +5,7 @@ import { RunLoginButton } from '../common/RunLoginHelp'
 import { CharacterAdd, CharacterChecks, type CharacterCheckSettings, CharacterName, CharacterNotices } from './assets/CharacterOptions'
 import { useFinishShown } from '../common/finish'
 import { CharacterStageContext } from './assets/CharacterStage'
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { IconButton, useTip } from '../common/IconButton'
 import { TopBar, type Crumb } from '../common/TopBar'
 import { menuStatus, stageTabs, tabStatus, WORKSPACE_SIZE, type WorkspaceCheck, type WorkspaceCommand, type WorkspaceCrumbMenu, type WorkspaceRow, type WorkspaceTask, type WorkspaceTaskGroup, type CharacterNavigation } from './contract'
@@ -26,7 +26,7 @@ export function pictureShortcutBlocked(event: KeyboardEvent): boolean {
     !!document.querySelector('[data-ws-popup-open], .ws-canvas-menu button[aria-expanded="true"], [popover]:popover-open, dialog[open], [role="dialog"]:not([hidden])')
 }
 
-export type WorkspacePopup = 'name' | `add:${string}` | 'goal' | 'edit' | 'view' | 'task' | 'checks' | 'checkDetail' | 'history' | `crumb:${string}`
+type WorkspacePopup = 'name' | `add:${string}` | 'goal' | 'edit' | 'view' | 'task' | 'checks' | 'checkDetail' | 'history' | `crumb:${string}`
 
 /**
  * W81 공통 작업 화면 틀, W82 고침. Fixed zones (contract.ts WORKSPACE_SIZE): nothing floats over the canvas but short
@@ -38,7 +38,6 @@ export function WorkspaceFrame(props: CharacterNavigation & {
   crumbs: Crumb[]
   /** F: menus right after the path, one per choice (「걷기 ▾」, 「오른쪽 ▾」). */
   crumbMenus?: WorkspaceCrumbMenu[]
-  popup?: [WorkspacePopup | null, Dispatch<SetStateAction<WorkspacePopup | null>>]
   /** A confirm box at the canvas's right (게임에 보내기): the picture moves to the middle of the width left (840). */
   side?: React.ReactNode
   /** 「편집」 and 「보기」 menus of the first line. Empty: the menu is left out. */
@@ -108,8 +107,7 @@ export function WorkspaceFrame(props: CharacterNavigation & {
   const [finished, showFinish] = useFinishShown()
   const viewMenu = asset ? [...props.viewMenu ?? []] : props.viewMenu
   if (asset?.view.graph.finish?.settings) viewMenu?.push({ id: 'finish', label: mapWords.finish, on: finished, run: () => showFinish(!finished) })
-  const localPopup = useState<WorkspacePopup | null>(null)
-  const [open, setOpen] = props.popup ?? localPopup
+  const [open, setOpen] = useState<WorkspacePopup | null>(null)
   const [allChecks, setAllChecks] = useState(false)
   const checksOpen = open === 'checks' || open === 'checkDetail'
   const onChecksOpen = p.onChecksOpen

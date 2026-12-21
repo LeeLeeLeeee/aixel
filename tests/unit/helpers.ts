@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -9,30 +10,46 @@ import { blankImage, encodePng, setPixel } from '../../src/core/png'
 
 registerBuiltinMethods()
 
-const dirs: string[] = []
-const tempWork = new Set<Promise<unknown>>()
+interface TempScope {
+  dirs: string[]
+  work: Set<Promise<void>>
+}
+
+function newTempScope(): TempScope {
+  return { dirs: [], work: new Set() }
+}
+
+const tracked = new AsyncLocalStorage<TempScope>()
+let current = newTempScope()
 
 // Vitest can time out an async test without stopping writes to its fixture.
 export function finishBeforeTempCleanup(work: () => Promise<void>): () => Promise<void> {
   return async () => {
-    const result = work()
-    tempWork.add(result)
+    const scope = tracked.getStore() ?? current
+    const result = tracked.run(scope, work)
+    scope.work.add(result)
     try {
       await result
     } finally {
-      tempWork.delete(result)
+      scope.work.delete(result)
     }
   }
 }
 
-afterEach(async () => {
-  await Promise.allSettled(tempWork)
-  await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true })))
-})
+export async function cleanTempDirs(): Promise<void> {
+  // A timed-out cleanup can still be waiting when the next test starts.
+  const done = current
+  current = newTempScope()
+  await Promise.allSettled(done.work)
+  await Promise.all(done.dirs.map((d) => rm(d, { recursive: true, force: true })))
+}
+
+afterEach(cleanTempDirs)
 
 export async function tempDir(): Promise<string> {
+  const scope = tracked.getStore() ?? current
   const dir = await mkdtemp(join(tmpdir(), 'aixel-test-'))
-  dirs.push(dir)
+  scope.dirs.push(dir)
   return dir
 }
 

@@ -3,7 +3,7 @@ import { ownsEditingKeys } from '../common/ownsEditingKeys'
 import { DesignReferenceButton, useDesignReference } from '../common/DesignReference'
 import type { EditorStageReturn, EditorStart, LayerExitGuard } from './editorEntry'
 import { LAYER_PAINT_LAYER, MASK_PALETTE_WHY, parseLayerPaintStage, TILE_MOTION_PAINT } from '../../shared/layered/paint'
-import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
+import { useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 import {
   cellAt,
   floodFill,
@@ -65,13 +65,13 @@ import { checkKey, flexSheetHint, QualityFinding, qualityRows } from '../stage/C
 import { isJointModelCheck } from '../../shared/characterSteps'
 import { cutRuleText, guideStopLines } from '../stage/tasks/PoseTask'
 import { PoseParts } from '../stage/tasks/PoseParts'
-import { pictureShortcutBlocked, WorkspaceFrame, type WorkspacePopup } from '../workspace/WorkspaceFrame'
+import { pictureShortcutBlocked, WorkspaceFrame } from '../workspace/WorkspaceFrame'
 import { ToolGroup, ToolSep, type WorkspaceTool } from '../workspace/WorkspaceTools'
 import { IconButton, type IconName } from '../common/IconButton'
 import { PixelTimeline } from '../workspace/timeline/PixelTimeline'
 import type { WorkspaceCheck, WorkspaceCommand, WorkspaceTask } from '../workspace/contract'
 import { assetViewOf, placeOf, rememberAssetView, rememberPlace } from '../workspace/place'
-import { CharacterStageFrame } from '../stage/CharacterStageFrame'
+import { CharacterStageContext } from '../workspace/assets/CharacterStage'
 import type { CharacterSlots } from '../workspace/assets/types'
 import { BodyLines, FenceOverlay, usePartFence, PartRows, partsPicture, withoutParts } from '../workspace/assets/PartRows'
 import '../workspace/assets/assets.css'
@@ -239,8 +239,6 @@ export function Editor({
   const reference = useDesignReference(target, character?.poseView === 'parts' ? 'rig-parts' :
     character?.poseView === 'pose' ? 'rig-pose' : undefined, !!character?.map, !!character?.map)
   const [view, setView] = useState<EditorView | null>(null)
-  // The loading and ready frames share the menu opened while restoring the editor.
-  const popup = useState<WorkspacePopup | null>(null)
   const [openError, setOpenError] = useState<{ text: string; detail?: string } | null>(null)
   const [note, setNote] = useState<Note | null>(null)
   // W89 a1: a new run end said by the character (its note, under a new key) is newer than the editor's last result;
@@ -314,6 +312,7 @@ export function Editor({
   const [compareOpacity, setCompareOpacity] = useState(50)
   const [wsPreview, setWsPreview] = useState(false)
   const layerPaint = parseLayerPaintStage(target.stageId)
+  const inherited = useContext(CharacterStageContext)
   const mapped = !!character?.map && !layerPaint
   const sources = character?.canvasSources
   const [previewChoice, setPreviewChoice] = useState<'game' | 'design' | 'base' | 'rig' | 'none'>(
@@ -1420,16 +1419,21 @@ export function Editor({
   </div> : null
 
   if (!view) {
-    return (
-      <div className="app">
-        <CharacterStageFrame navigation={character} popup={popup} root={target.root} onLibrary={onBack} state={openError?.text ?? mapWords.loading}
-          legacy={<EditorHeader name="" stage="" onBack={onBack} crumbs={[libraryCrumb]} />}>
-        {layerExitDialog}
-        <p className="note ed-open-note">{openError ? `편집기 열기 실패 · ${openError.text}` : '작업본 읽는 중…'}</p>
-        <ErrorDetail detail={openError?.detail} className="ed-open-detail" />
-        </CharacterStageFrame>
-      </div>
+    const loading = <>
+      {layerExitDialog}
+      <p className="note ed-open-note">{openError ? `편집기 열기 실패 · ${openError.text}` : '작업본 읽는 중…'}</p>
+      <ErrorDetail detail={openError?.detail} className="ed-open-detail" />
+    </>
+    // Keep the same frame mounted through restore so menus and their controls retain their state.
+    const navigation = character ?? inherited
+    if (navigation?.map) return (
+      <WorkspaceFrame {...navigation} root={target.root} crumbs={[libraryCrumb]} state={openError?.text ?? mapWords.loading}
+        next={null} tools={null} palette={null} info="" showCanvasBackground
+        canvas={<div className="ws-stage-content">{loading}</div>} checks={[]} checked={false} onChecksOpen={setChecksOpen}
+        undo={{ id: 'undo', label: mapWords.undo, disabledWhy: mapWords.beforeEdit, run: () => undefined }}
+        redo={{ id: 'redo', label: mapWords.redo, disabledWhy: mapWords.beforeEdit, run: () => undefined }} />
     )
+    return <div className="app"><EditorHeader name="" stage="" onBack={onBack} crumbs={[libraryCrumb]} />{loading}</div>
   }
 
   const pickCell: CellHandler = (kind, cell) => {
@@ -2224,7 +2228,6 @@ export function Editor({
   </div> : jointTimeline
   return (
     <WorkspaceFrame
-      popup={popup}
       primaryShortcut={!!bodyWork && poseView === 'pose'}
       root={target.root}
       crumbs={[libraryCrumb, { label: view.assetName, onClick: layerPaint && onStage ? () => requestLayerExit(leaveForParent) : undefined,
