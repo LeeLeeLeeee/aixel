@@ -10,7 +10,7 @@ const going = (run: ValueRequestRunView | undefined): boolean => run?.state === 
 function runLine(run: ValueRequestRunView): string {
   if (run.state === 'queued') return `기다리는 중${run.ahead ? ` · 앞에 ${run.ahead}개` : ''}`
   if (run.state === 'running') return '값 후보 만드는 중'
-  if (run.state === 'failed') return ['후보 만들기 실패', run.failure?.reason].filter(Boolean).join(' · ')
+  if (run.state === 'failed') return ['후보 만들기 실패', run.failure?.reason, run.failure?.code === 'result-missing' ? run.failure.detail : null].filter(Boolean).join(' · ')
   if (run.state === 'canceled') return '요청 취소'
   return `후보 ${run.progress.done ?? 0}개`
 }

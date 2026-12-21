@@ -93,7 +93,7 @@ describe('M33c 값 후보 실행', () => {
     const started = await values.start({ root: lib.root, assetId: asset.meta.assetId, request: '더 화려하게', base: await readValueDraft(asset) })
     if (!started.ok) throw new Error(started.error)
     expect(await runner.settled(started.run.runId)).toMatchObject({
-      state: 'failed', failure: { reason: 'Codex가 값 후보를 만들지 않고 끝났습니다.', detail: '값 범위를 몰라 쓰지 못했습니다' }
+      state: 'failed', failure: { reason: 'Codex의 값 후보 파일이 없습니다.', detail: '값 범위를 몰라 쓰지 못했습니다' }
     })
     process.env.FAKE_PLAN = JSON.stringify({ values: [ring(20, 'a')] })
     const retried = await runner.retry(started.run.runId)
