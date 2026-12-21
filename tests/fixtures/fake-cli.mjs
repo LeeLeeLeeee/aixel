@@ -84,6 +84,12 @@ if (codex && plan.codexEvents) {
   }
 }
 
+if (!codex && !agy && plan.claudeEvents) {
+  for (const event of plan.claudeEvents) out(event)
+  out({ type: 'result', subtype: 'success', result: plan.message })
+  process.exit(0)
+}
+
 if (plan.waitBeforeOutputMs) await sleep(plan.waitBeforeOutputMs)
 
 // codex-cli 0.174.0: `-i` takes every following word up to the next flag, so a prompt right after the pictures

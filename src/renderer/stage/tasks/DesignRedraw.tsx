@@ -264,11 +264,12 @@ export function FeatureCard({ record, edit, setEdit, locked, suggest, onSave, at
   )
 }
 
-export function ErrorDetail({ text }: { text: string }): React.JSX.Element {
+export function ErrorDetail({ text, detail }: { text: string; detail?: string | null }): React.JSX.Element {
   return (
     <details className="redraw-error">
       <summary className="btn">오류 상세</summary>
       <p className="hint">{text}</p>
+      {detail && <p className="hint">{detail}</p>}
     </details>
   )
 }

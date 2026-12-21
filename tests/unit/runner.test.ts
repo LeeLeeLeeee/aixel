@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { chmod, readFile, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AnyRunView, RunStartRequest, RunView } from '../../src/shared/runs'
@@ -143,7 +143,7 @@ afterEach(async () => {
   vi.unstubAllEnvs()
 })
 
-async function makeRunner(opts: { limit?: number; termDelayMs?: number; codexReconnectMs?: number; bridge?: StageBridge<PreparedRun, ScriptResult> } = {}): Promise<{ runner: Runner; keys: KeyRing; changes: AnyRunView[] }> {
+async function makeRunner(opts: { limit?: number; termDelayMs?: number; codexReconnectMs?: number; agyPath?: string; bridge?: StageBridge<PreparedRun, ScriptResult> } = {}): Promise<{ runner: Runner; keys: KeyRing; changes: AnyRunView[] }> {
   await chmod(FAKE, 0o755)
   const keys = new KeyRing()
   const changes: AnyRunView[] = []
@@ -158,7 +158,7 @@ async function makeRunner(opts: { limit?: number; termDelayMs?: number; codexRec
     termDelayMs: opts.termDelayMs,
     codexReconnectMs: opts.codexReconnectMs,
     stopGraceMs: 2000,
-    toolPaths: { claude: FAKE, codex: FAKE },
+    toolPaths: { claude: FAKE, codex: FAKE, ...(opts.agyPath && { agy: opts.agyPath }) },
     onChanged: (run) => changes.push(run)
   })
   box.runner = runner
@@ -166,7 +166,7 @@ async function makeRunner(opts: { limit?: number; termDelayMs?: number; codexRec
   return { runner, keys, changes }
 }
 
-function request(s: Setup, tool: 'claude' | 'codex', seen: string | null, task: RunStartRequest['task'] = { kind: 'redo', redo: { kind: 'reason', reason: '눈을 밝게' } }): RunStartRequest {
+function request(s: Setup, tool: 'claude' | 'codex' | 'agy', seen: string | null, task: RunStartRequest['task'] = { kind: 'redo', redo: { kind: 'reason', reason: '눈을 밝게' } }): RunStartRequest {
   return { target: { root: s.lib.root, assetId: s.assetId, stageId: '04-touch' }, task, worker: { type: 'cli', choice: { tool, account: null, model: null, effort: null } }, seenDraftHash: seen }
 }
 
@@ -752,22 +752,55 @@ describe('runner: the stage functions it calls', () => {
     expect(check.at(-1)).toContain('그림은 aixel MCP 도구로만 읽고 고칩니다.')
   })
 
-  it('01 design: Codex finishing without PNGs reports its reason and attaches no candidates', async () => {
+  it.each([
+    { tool: 'codex', completed: false, reason: 'Codex의 그림 생성이 확인되지 않았습니다.' },
+    { tool: 'codex', completed: true, reason: 'Codex의 그림 생성 도구는 완료됐지만 등록할 시안이 없습니다.' },
+    { tool: 'codex', completed: false, written: true, reason: 'Codex 실행에 그림 파일이 남았지만 등록할 시안이 없습니다.' },
+    { tool: 'claude', completed: true, reason: 'Claude의 그림 생성 명령은 완료됐지만 등록할 시안이 없습니다.' },
+    { tool: 'agy', completed: false, reason: 'agy의 그림 생성이 확인되지 않았습니다.' }
+  ] as const)('01 design: $tool without candidates, completed=$completed, written=$written', async ({ tool, completed, reason, ...evidence }) => {
     const s = await setup()
+    const folder = await tempDir()
+    const gen = join(folder, 'gen.sh')
     const bridge: StageBridge = {
       ...defaultBridge,
       prepare: async (request) => ({ ...(await defaultBridge.prepare({ ...request, task: { kind: 'check', question: '-' } })), task: request.task, aiDraft: null }),
-      prepareDesignRun: async () => ({ prompt: '시안을 그립니다', count: 2 }),
+      prepareDesignRun: async () => ({ prompt: '시안을 그립니다', count: 2, ...(tool === 'claude' && { command: [gen, folder, '2'] }) }),
       readDesignOutputs: async () => [],
       appendDesignCandidates: async () => { throw new Error('시안이 없으면 부르지 않습니다') }
     }
-    const { runner } = await makeRunner({ bridge })
-    const message = '내장 이미지 생성 도구를 호출할 수 없었습니다.'
-    process.env.FAKE_PLAN = JSON.stringify({ edits: [], message })
-    const started = await runner.start({ ...request(s, 'codex', null, { kind: 'stage' }), target: { root: s.lib.root, assetId: s.assetId, stageId: '01-design' } })
+    let agyPath: string | undefined
+    if (tool === 'agy') {
+      const dir = await tempDir()
+      agyPath = join(dir, 'agy')
+      await copyFile(resolve(__dirname, '../fixtures/fake-agy.mjs'), agyPath)
+      await chmod(agyPath, 0o755)
+      const plan = join(dir, 'plan.json')
+      await writeFile(plan, '{}')
+      vi.stubEnv('AIXEL_AGY_BRAIN', dir)
+      vi.stubEnv('AIXEL_FAKE_AGY_PLAN', plan)
+    }
+    const { runner } = await makeRunner({ bridge, agyPath })
+    const message = '그린 그림이 정면에 가까워 등록하지 않았습니다.'
+    const image = { id: 'draw', type: 'tool_call', tool: 'image_generation' }
+    process.env.FAKE_PLAN = JSON.stringify({
+      message,
+      savedOriginal: 'written' in evidence ? await writeSamplePng(folder) : undefined,
+      codexEvents: [
+        { event: { type: 'item.started', item: image } },
+        { event: { type: 'item.completed', item: completed ? image : { ...image, error: '도구 실패' } } },
+        { event: { type: 'item.completed', item: { type: 'agent_message', text: message } } },
+        { event: { type: 'turn.completed' } }
+      ],
+      claudeEvents: [
+        { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'draw', name: 'Bash', input: { command: `"${gen}" "${folder}" 2` } }] } },
+        { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'draw', content: '도구 종료' }] } }
+      ]
+    })
+    const started = await runner.start({ ...request(s, tool, null, { kind: 'stage' }), target: { root: s.lib.root, assetId: s.assetId, stageId: '01-design' } })
     if (!started.ok) throw new Error(started.error)
     expect(await runner.settled(started.run.runId)).toMatchObject({
-      state: 'failed', failure: { reason: 'Codex가 그림을 만들지 않고 끝났습니다.', detail: message }
+      state: 'failed', failure: { code: 'result-missing', reason, detail: tool === 'agy' ? '가짜 agy가 0장을 그렸습니다.' : message }
     })
     expect(await runner.result(started.run.runId)).toBeNull()
   })
