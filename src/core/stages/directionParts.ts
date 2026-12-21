@@ -1,6 +1,6 @@
 /**
  * M10f 여러 방향 (design 6-6, 7-3, 7-4). The character's 모형 is turned to each drawn direction: its guide goes to
- * 07 as the direction's reference, its box sets the height and feet the 07 picture is fitted to, and its joints and
+ * 07 as the direction's reference, its top can extend the target silhouette above the base picture, and its joints and
  * part mask cut that picture into the direction's own rig (`08-parts-<dir>`), the way 05 and 06 do for the base.
  */
 import { join } from 'node:path'
@@ -8,7 +8,7 @@ import { writeFile } from 'node:fs/promises'
 import { Vector3 } from 'three'
 import { assetBodyPlan, bodyPlanFor } from '../../shared/bodyPlan'
 import { characterViewpoint, type CharacterCamera, DIRECTION_AZIMUTH, fitFacing, MANNEQUIN_STAGE, type MannequinFit } from '../../shared/mannequin'
-import { cameraFor, fitToBox, posedModel, screenBounds, toScreen } from '../../shared/mannequinModel'
+import { cameraFor, posedModel, screenBounds, toScreen } from '../../shared/mannequinModel'
 import { opaqueBox } from '../../shared/mannequinHandles'
 import { wordJosa } from '../../shared/korean'
 import { DIRECTION_WORDS, DIRECTIONS_STAGE, partsStageDirection, type Direction, type DirectionSet } from '../../shared/rig'
@@ -43,9 +43,7 @@ export interface DirectionTarget {
 }
 
 /**
- * The box each direction's picture should take: the base picture's box changed by as much as the model's projected
- * box changes from the base direction to that one (design 7-3 「07의 키 기준」). A top-down quadruped's `s` is
- * shorter than its `e`; its front feet come lower.
+ * All pictures use the base foot row. The target can extend upward if the turned model projects above the base art.
  */
 export function directionTargets(fit: MannequinFit, base: Direction, directions: Direction[], picture: Rgba): Partial<Record<Direction, DirectionTarget>> {
   return Object.fromEntries(Object.entries(directionPlacements(fit, base, directions, picture)).map(([direction, placement]) => [direction, placement.target]))
@@ -58,25 +56,21 @@ export function directionPlacements(fit: MannequinFit, base: Direction, directio
   const out: Partial<Record<Direction, { target: DirectionTarget; fit: MannequinFit }>> = {}
   for (const direction of directions) {
     const turned = fitFacing(fit, base, direction)
-    const to = screenBounds(turned, posedModel(turned))
-    const projectedHeight = Math.max(1, Math.round((box.bottom - box.top + 1) * (to.bottom - to.top) / (from.bottom - from.top)))
-    const projectedBottom = box.bottom + 1 + Math.round(to.bottom - from.bottom)
+    const model = posedModel(turned)
+    const to = screenBounds(turned, model)
+    const bottom = box.bottom + 1
+    const top = Math.max(1, Math.min(box.top, Math.round(to.top)))
     const projectedCx = (box.left + box.right + to.left + to.right - from.left - from.right) / 2
-    const bottom = Math.min(picture.height - 1, Math.max(2, projectedBottom))
-    const height = Math.min(projectedHeight, bottom - 1)
-    const cx = Math.round(projectedCx * 2) / 2
-    if (height === projectedHeight && bottom === projectedBottom) {
-      out[direction] = { target: { height, bottom, cx }, fit: turned }
-      continue
-    }
-    // Fit the guide and the rig to the same smaller box while keeping the projected foot row when possible.
-    const ratio = (to.right - to.left) / (to.bottom - to.top)
-    const fittedHeight = Math.min(height, Math.floor((picture.width - 2) / ratio))
-    if (fittedHeight < 1) throw new Error(`${DIRECTION_WORDS[direction]} 모형을 둘레 여백이 있는 캔버스에 맞출 수 없습니다`)
-    const halfWidth = fittedHeight * ratio / 2
-    const fittedCx = Math.max(1 + halfWidth, Math.min(picture.width - 1 - halfWidth, cx))
-    const fitted = fitToBox(turned, { left: fittedCx - halfWidth, right: fittedCx + halfWidth - 1, top: bottom - fittedHeight, bottom: bottom - 1 })
-    out[direction] = { target: { height: fittedHeight, bottom, cx: fittedCx }, fit: { ...turned, ...fitted } }
+    if (picture.width < 3 || picture.height < 3) throw new Error(`${DIRECTION_WORDS[direction]} 모형을 둘레 여백이 있는 캔버스에 맞출 수 없습니다`)
+    // Shift the guide and 08 model into the transparent margin. Shrink only if a shift cannot fit the projection.
+    const factor = Math.min(1, (picture.width - 2) / (to.right - to.left), (picture.height - 2) / (to.bottom - to.top))
+    const placed = factor === 1 ? turned : { ...turned, scale: turned.scale * factor }
+    const bounds = factor === 1 ? to : screenBounds(placed, model)
+    const dx = Math.max(1 - bounds.left, Math.min(0, picture.width - 1 - bounds.right))
+    const dy = Math.max(1 - bounds.top, Math.min(0, picture.height - 1 - bounds.bottom))
+    const cx = Math.round((projectedCx + dx) * 2) / 2
+    const fitted = { ...placed, ground: { x: placed.ground.x + dx, y: placed.ground.y + dy } }
+    out[direction] = { target: { height: bottom - top, bottom, cx }, fit: fitted }
   }
   return out
 }
@@ -126,9 +120,9 @@ export async function writeDirectionGuides(dir: string, fit: MannequinFit, base:
     await writeFile(join(dir, filename), guidePng(turned, turned.rest, picture.width, picture.height, { joints: true, zoom: 4 }))
     images.push(join(dir, filename))
     const sides = nearSides(turned)
-    lines.push(`${filename} — ${DIRECTION_WORDS[direction]}(${direction}) 방향의 모형 가이드(부위 색, 관절 검은 점, 4배). 위치, 크기, 앞뒤 순서를 이 가이드에 맞추세요.${sides.length ? ` 이 방향에서 카메라에 가까운 쪽: ${sides.join(', ')}.` : ''}`)
+    lines.push(`${filename} — ${DIRECTION_WORDS[direction]}(${direction}) 방향의 모형 가이드(부위 색, 관절 검은 점, 4배). 위치와 몸 크기를 맞추고, 팔·다리가 카메라 앞뒤에서 겹치거나 가려지는 자세를 이 가이드대로 그리세요.${sides.length ? ` 이 방향에서 카메라에 가까운 쪽: ${sides.join(', ')}.` : ''}`)
   }
-  return { images, lines }
+  return { images, lines, placements }
 }
 
 /** The picture of one drawn direction in a 07 document. */

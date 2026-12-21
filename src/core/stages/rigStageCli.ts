@@ -2,6 +2,7 @@ import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { DIRECTION_WORDS, DIRECTIONS_STAGE, DIRECTION_SETS, withFlips, type Direction, type DirectionSet } from '../../shared/rig'
 import type { MannequinFit } from '../../shared/mannequin'
+import { opaqueBox } from '../../shared/mannequinHandles'
 import { parsePixelDocument, type PixelDocument } from '../methods/pixel/document'
 import { BODY_KINDS, renderFrame } from '../methods/pixel/render'
 import { encodePng } from '../png'
@@ -54,7 +55,7 @@ export async function writeDirectionCheckInputs(prepared: PreparedStageRun, dir:
   await mkdir(dir, { recursive: true })
   const images = [join(dir, 'base.png')]
   await writeFile(images[0], encodePng(base))
-  // With a 모형 each direction has its own projected height and feet.
+  // With a 모형 each direction may have a different silhouette height at the shared foot row.
   if (model) await writeJsonAtomic(join(dir, 'targets.json'), directionTargets(model, baseDocument.directions.base,
     Object.keys(baseDocument.directions.drawn) as Direction[], base))
   for (const [name, cut] of Object.entries(baseDocument.directions.drawn)) {
@@ -135,8 +136,8 @@ export async function prepareRigStageCli(prepared: PreparedStageRun, dir: string
   images.push(setupPath)
   await writeFile(setupPath, encodePng(base))
   const guides: string[] = []
-  if (model) {
-    const written = await writeDirectionGuides(dir, model, set.base, selected, base, 3)
+  const written = model ? await writeDirectionGuides(dir, model, set.base, selected, base, 3) : undefined
+  if (written) {
     images.push(...written.images)
     guides.push(...written.lines)
   }
@@ -156,6 +157,8 @@ export async function prepareRigStageCli(prepared: PreparedStageRun, dir: string
       }
     }
   }
+  const box = opaqueBox(base)
+  if (!box) throw new Error('기준 그림에 칠한 칸이 없습니다')
   const prompt = [
     prepared.prompt,
     ...guides,
@@ -164,7 +167,13 @@ export async function prepareRigStageCli(prepared: PreparedStageRun, dir: string
     `확정 그림은 ${directionNames[set.base]} 방향입니다. 얼굴, 장비, 기본 자세와 무기를 쥔 손을 유지하세요.`,
     '각 방향에서 앞에 보일 것과 뒤에 가려질 것을 먼저 정한 뒤, 방향 하나마다 투명 배경 PNG를 그리세요.',
     `기준 캔버스는 ${setup.width}×${setup.height} 픽셀입니다. 그림 둘레에 투명 여백을 1픽셀 이상 남기세요.`,
-    ...selected.map((name, index) => `out/candidate-${index + 1}.png · ${name} (${directionNames[name]})`)
+    '요청의 키는 몸 크기의 기준입니다. 방향별 줄 범위는 그 자세로 보이는 그림 전체가 차지할 범위입니다. 줄 번호는 0부터 셉니다.',
+    ...selected.map((name, index) => {
+      const target = written?.placements[name]?.target
+      const top = target ? target.bottom - target.height : box.top
+      const foot = target ? target.bottom - 1 : box.bottom
+      return `out/candidate-${index + 1}.png · ${name}: ${top}~${foot}줄, 발 줄 ${foot} (${directionNames[name]})`
+    })
   ].filter(Boolean).join('\n\n')
   await mkdir(join(dir, 'out'), { recursive: true })
   await writeFile(join(dir, 'prompt.txt'), prompt)

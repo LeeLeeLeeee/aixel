@@ -17,6 +17,7 @@ import { documentHash, StageStore } from '../../src/core/stage'
 import { versionRef } from '../../src/core/stages/state'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { DIRECTION_AZIMUTH, MANNEQUIN_STAGE } from '../../src/shared/mannequin'
+import { opaqueBox } from '../../src/shared/mannequinHandles'
 import { withFlips } from '../../src/shared/rig'
 import { button, compareOn, launchTaskApp, openPage, pictureTools } from './w74Tasks'
 
@@ -395,6 +396,10 @@ test('W100 B12 · 한 방향을 골라 그린 결과를 받아 확정하고 부�
       await expect(picker.getByRole('checkbox', { name: '왼쪽 위' })).not.toBeChecked()
       await button(page, '실행').click()
       await expect.poll(async () => (await fake.styleCalls()).map(({ kind }) => kind)).toEqual(['direction-picture'])
+      const [{ prompt }] = await fake.styleCalls()
+      const foot = opaqueBox(decodePng(await readFile(join(MOUSE, 'base.png'))))!.bottom
+      expect(prompt).toMatch(new RegExp(`out/candidate-1\\.png · ne: \\d+~${foot}줄, 발 줄 ${foot}`))
+      expect(prompt).toContain('팔·다리가 카메라 앞뒤에서 겹치거나 가려지는 자세')
       await expect(page.locator('.dir-strip-row [data-direction=ne] img').first()).toBeVisible({ timeout: 60_000 })
       await todo.getByRole('button', { name: '받기', exact: true }).click()
       await expect.poll(async () => {

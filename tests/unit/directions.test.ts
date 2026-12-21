@@ -12,7 +12,7 @@ import type { InputRef } from '../../src/core/stage'
 import type { PixelDocument, RigPartLayer } from '../../src/core/methods/pixel/document'
 import { guideImage, guidePng, initialFit, mannequinLayer } from '../../src/core/methods/pixel/mannequin'
 import { findRigLayer } from '../../src/core/methods/pixel/rigChanges'
-import { blankImage, encodePng, setPixel, type Rgba } from '../../src/core/png'
+import { blankImage, decodePng, encodePng, setPixel, type Rgba } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { acceptPixelStage, confirmStage, createCharacter, listStages, openStage, prepareStageRun, runPixelStage } from '../../src/core/stages'
 import { directionPartsInputs, directionPlacements, directionTargets, flipNotice, nearSides, writeDirectionGuides } from '../../src/core/stages/directionParts'
@@ -24,6 +24,7 @@ import { buildRigMotion, MODEL_MOTION_NOTICES } from '../../src/core/stages/rigM
 import { readPinned, versionRef } from '../../src/core/stages/state'
 import { fitFacing, MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
 import { posedModel, projectJoints, screenBounds } from '../../src/shared/mannequinModel'
+import { opaqueBox } from '../../src/shared/mannequinHandles'
 import type { Direction } from '../../src/shared/rig'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
 import { DIRECTION_WORDS, directionSetWhy, DIRECTIONS_STAGE, partsStageDirection, withFlips } from '../../src/shared/rig'
@@ -66,17 +67,38 @@ describe('여러 방향의 바탕 (M10f)', () => {
     expect(fitFacing(fit, 'se', 'ne').scale).toBe(fit.scale)
   })
 
-  it('방향 그림의 키와 발 줄은 투영이 바뀐 만큼 기준 그림에서 바뀐다', () => {
-    const fit = { ...initialFit('quadruped', { azimuth: 270, elevation: 50 }, box()), rest: {} }
-    const picture = guideImage(fit, fit.rest, 64, 64, { joints: false })
+  it('탑뷰 생쥐의 e·s·n은 같은 발 줄을 쓰고 투영이 위로 나갈 때만 키가 늘어난다', async () => {
+    const picture = decodePng(await readFile(join(options.resourceRoot, 'python/tests/fixtures/mouse_2/base.png')))
+    const fit = initialFit('quadruped', { azimuth: 270, elevation: 50 }, picture)
     const targets = directionTargets(fit, 'e', ['e', 's', 'n'], picture)
-    // The base keeps its own box.
-    let top = 64, bottom = -1
-    for (let i = 0; i < 64 * 64; i++) if (picture.data[i * 4 + 3]) { top = Math.min(top, Math.floor(i / 64)); bottom = Math.max(bottom, Math.floor(i / 64)) }
+    const { top, bottom } = opaqueBox(picture)!
     expect(targets.e).toMatchObject({ height: bottom - top + 1, bottom: bottom + 1 })
-    // Seen end-on at 50°, the long body runs up the screen, so s and n differ from the side view.
-    expect(targets.s!.height).not.toBe(targets.e!.height)
-    expect(targets.n!.height).not.toBe(targets.e!.height)
+    for (const direction of ['s', 'n'] as const) {
+      const turned = fitFacing(fit, 'e', direction)
+      const modelTop = screenBounds(turned, posedModel(turned)).top
+      expect(targets[direction]).toMatchObject({
+        height: bottom + 1 - Math.max(1, Math.min(top, Math.round(modelTop))), bottom: bottom + 1
+      })
+    }
+  })
+
+  it('소라와 같은 탑뷰 T자 모형은 e·n 그림이 48줄이고 모형 배율은 그대로다', () => {
+    const picture = blankImage(64, 64)
+    for (let y = 15; y <= 62; y++) for (let x = 26; x <= 37; x++) setPixel(picture, x, y, '#c0602e')
+    const fit: MannequinFit = {
+      ...initialFit('humanoid', { azimuth: 0, elevation: 50 }, picture),
+      body: { head: 0.216, limb: 0.072, leg: 0.384, torso: 0.27, arm: 0.336 },
+      rest: { 'leg_l_up.spread': 17, 'leg_r_up.spread': 17, 'arm_l_up.spread': 90, 'arm_r_up.spread': 90 },
+      scale: 50.163, ground: { x: 32.001, y: 58.808 }
+    }
+    const placements = directionPlacements(fit, 's', ['e', 'n'], picture)
+    for (const direction of ['e', 'n'] as const) {
+      const placement = placements[direction]!
+      expect(placement.target).toMatchObject({ height: 48, bottom: 63 })
+      expect(placement.fit.scale).toBe(50.163)
+    }
+    expect(placements.e!.fit.ground.y).toBeLessThan(fit.ground.y)
+    expect(placements.n!.fit.ground.y).toBe(fit.ground.y)
   })
 
   it('방향을 돌려 투영이 커져도 위아래에 한 줄씩 비운다', () => {
@@ -86,16 +108,16 @@ describe('여러 방향의 바탕 (M10f)', () => {
     const targets = directionTargets(fit, 'e', ['s', 'n', 'e'], picture)
     expect(targets.e).toMatchObject({ height: 62, bottom: 63 })
     for (const target of [targets.s!, targets.n!]) {
-      expect(target.bottom).toBeLessThanOrEqual(63)
+      expect(target.bottom).toBe(63)
       expect(target.bottom - target.height).toBeGreaterThanOrEqual(1)
     }
   })
 
-  it('윗줄이 모자란 쿼터뷰는 기존 발 줄에서 키를 줄인다', () => {
+  it('윗줄이 모자란 쿼터뷰도 기준 그림의 발 줄과 키를 지킨다', () => {
     const picture = blankImage(64, 64)
     for (let y = 1; y <= 30; y++) for (let x = 26; x <= 37; x++) setPixel(picture, x, y, '#c0602e')
     const fit = initialFit('humanoid', QUARTER, picture)
-    expect(directionTargets(fit, 'se', ['ne'], picture).ne).toMatchObject({ height: 29, bottom: 30 })
+    expect(directionTargets(fit, 'se', ['ne'], picture).ne).toMatchObject({ height: 30, bottom: 31 })
   })
 
   it('경계에서 잘리던 사족 모형을 방향 그림, 가이드와 부위에 같은 자리로 맞춘다', async () => {
@@ -105,12 +127,13 @@ describe('여러 방향의 바탕 (M10f)', () => {
     const turned = fitFacing(model, 'e', 's')
     expect(projectJoints(turned, posedModel(turned)).some(({ y }) => y === 68)).toBe(true)
     const { target, fit } = directionPlacements(model, 'e', ['s'], picture).s!
-    expect(target).toMatchObject({ height: 62, bottom: 63 })
+    const rawBounds = screenBounds(turned, posedModel(turned))
+    expect(target).toMatchObject({ height: 63 - Math.min(33, Math.round(rawBounds.top)), bottom: 63 })
+    expect(fit.scale).toBe(model.scale)
     const posed = posedModel(fit)
     const projected = screenBounds(fit, posed)
-    expect(projected.top).toBeCloseTo(target.bottom - target.height)
-    expect(projected.bottom).toBeCloseTo(target.bottom)
-    expect((projected.left + projected.right) / 2).toBeCloseTo(target.cx)
+    expect(projected.top).toBeCloseTo(rawBounds.top - (rawBounds.bottom - 63))
+    expect(projected.bottom).toBeCloseTo(63)
     expect(projectJoints(fit, posed).every(({ x, y }) => x >= 1 && x <= 62 && y >= 1 && y <= 62)).toBe(true)
 
     const root = await mkdtemp(join(tmpdir(), 'aixel-direction-bounds-'))
@@ -143,6 +166,17 @@ describe('여러 방향의 바탕 (M10f)', () => {
     } finally {
       await rm(root, { recursive: true, force: true })
     }
+  })
+
+  it('위아래 어디로 옮겨도 들어가지 않는 모형은 캔버스에 들어갈 만큼 줄인다', () => {
+    const picture = box()
+    const fit = { ...quarterFit(), scale: 200 }
+    const turned = directionPlacements(fit, 'se', ['ne'], picture).ne!.fit
+    const bounds = screenBounds(turned, posedModel(turned))
+    expect(turned.scale).toBeLessThan(fit.scale)
+    expect(Math.max(bounds.right - bounds.left, bounds.bottom - bounds.top)).toBeCloseTo(62)
+    expect(Math.min(bounds.top, bounds.left)).toBeGreaterThanOrEqual(1 - 1e-8)
+    expect(Math.max(bounds.bottom, bounds.right)).toBeLessThanOrEqual(63 + 1e-8)
   })
 
   it('가까운 쪽 팔다리를 투영 깊이로 말한다', () => {

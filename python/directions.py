@@ -26,8 +26,7 @@ def palette(img):
 
 
 def target_of(base, target):
-    """(height, bottom, centre x) the picture is fitted to: the base picture's box, or with a 3D model the box its
-    projection has in this direction (M10f: a top-down `s` is taller than `e`, its feet lower), given by the app."""
+    """(height, bottom, centre x) from the base picture or the app's direction target at the same foot row."""
     left, top, right, bottom = bounds(base)
     if target is None:
         return bottom - top, bottom, (left + right) / 2
@@ -45,7 +44,8 @@ def normalize(source, base, colors, line, target=None):
     x0, y0, x1, y1 = bounds(source)
     if not fits(source):
         raise ValueError("그림이 가장자리에 닿습니다. 둘레에 1픽셀씩 투명 여백을 두고 다시 그려 주세요.")
-    if source.shape != base.shape and abs(y1 - y0 - height) > 1:
+    same_canvas = source.shape == base.shape
+    if not same_canvas and abs(y1 - y0 - height) > 1:
         # Limit the grid search to the drawing and its transparent margin.
         margin = 16
         cropped = source[max(0, y0 - margin):y1 + margin, max(0, x0 - margin):x1 + margin]
@@ -55,7 +55,7 @@ def normalize(source, base, colors, line, target=None):
     mapped = drop_specks(to_palette(source, colors))
     _, y0, _, y1 = bounds(mapped)
     mapped_height = y1 - y0
-    if abs(mapped_height - height) > 1 or mapped_height >= bottom:
+    if not same_canvas and (abs(mapped_height - height) > 1 or mapped_height >= bottom):
         mapped, _ = resize_character(mapped, height, line, method="nearest", exact=True)
     placed = place(mapped, base.shape[1::-1], bottom - 1, centre, center_bounds=True)
     if placed is None:
