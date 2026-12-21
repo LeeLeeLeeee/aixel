@@ -9,6 +9,7 @@ import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore, type DraftOrigin } from '../../src/core/stage'
 import { appendDesignCandidates, confirmStage, createCharacter, pickCandidate } from '../../src/core/stages'
 import { readCharacterTasks } from '../../src/core/stages/characterTasks'
+import { switchRigConfiguration } from '../../src/core/stages/rigConfigurations'
 import { savePixelHandoff } from '../../src/core/stages/pixelHandoff'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { assertStageInputs, prepareStageRun } from '../../src/core/stages/runs'
@@ -162,7 +163,7 @@ describe.skipIf(!pythonPath)('픽셀 손질 일', () => {
     expect(await stage(TOUCH).readDraft()).toEqual(hand)
   })
   it('새 원본에 손칠한 색을 다시 얹고 이전 작업본을 보관한다', async () => {
-    const { asset, stage, read, action, image, confirm, grid } = await setup()
+    const { asset, target, stage, read, action, image, confirm, grid } = await setup()
     await action({ kind: 'prepare' })
     const initial = (await read()).pixel!
     await action({ kind: 'edit', finalHash: initial.finalHash })
@@ -180,6 +181,9 @@ describe.skipIf(!pythonPath)('픽셀 손질 일', () => {
     await savePixelHandoff(asset, { design, document: replacement, before: await stage(PIXEL).readDraft() })
     const next = (await read()).pixelUpstream!
     expect(next).toMatchObject({ keepBlockedWhy: null, modifiedCells: 1 })
+    const switchBody = { expected: 1, body: { partRig: 'quadruped' as const }, initialPose: { description: '네 발' }, reuseBasis: false }
+    await expect(switchRigConfiguration(target, switchBody)).rejects.toThrow('새 디자인을 손질에 적용할지')
+
     await action({ kind: 'upstream', choice: 'keep', sourceHash: next.sourceHash })
     await action({ kind: 'prepare' })
     const ready = await read()
@@ -190,6 +194,7 @@ describe.skipIf(!pythonPath)('픽셀 손질 일', () => {
     expect(await readdir(join(touch.dir, 'attempts'))).toContain(hashJson(hand) + '.json')
     await confirm(ready.tasks[1].confirmHash!)
     expect((await touch.latestVersion())?.inputs[0].stageId).toBe(CLEAN)
+    await expect(switchRigConfiguration(target, switchBody)).resolves.toBe(DESIGN)
   })
   // W74 t-dp 흠 3: while a run works, 「직접 칠하기」 opens the 손질 작업본 that is there (as the 손질 단계 화면's
   // 「직접 고치기」 does); making that 작업본 waits for the run.

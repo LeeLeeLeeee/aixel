@@ -1,3 +1,5 @@
+import { configurationRoot } from '../asset'
+
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -144,7 +146,7 @@ export async function confirmDesignTask(
 ): Promise<{ handedOff: boolean; message?: string }> {
   const design = await stageContext({ ...target, stageId: DESIGN })
   if (await redrawRunning(design.asset)) throw new Error('이미지 개선과 픽셀화가 끝난 뒤 확정해 주세요.')
-  const handoff = await designHandoff(design.asset.dir)
+  const handoff = await designHandoff(configurationRoot(design.asset))
   const resumed = handoff?.draftHash === request.confirmHash ? handoff : null
   const redrawRunId = request.redrawRunId ?? (request.previewKey ? undefined : resumed?.redrawRunId)
   const previewKey = redrawRunId ? null : request.previewKey ?? (resumed
@@ -176,7 +178,7 @@ export async function confirmDesignTask(
     if (pixel?.origin?.pending) throw new Error('픽셀 실행 결과를 먼저 처리해 주세요.')
     let saved = await store(designCtx).latestVersion()
     guard()
-    const path = handoffPath(ctx.asset.dir)
+    const path = handoffPath(configurationRoot(ctx.asset))
     await writeJsonAtomic(path, { draftHash: request.confirmHash, request: conversionRequest, redrawRunId, pixelization } satisfies DesignHandoff)
     const sameSource = !!saved && saved.documentHash === documentHash(draft.document) && saved.candidateId === input.candidate.id &&
       hashJson(saved.inputs) === hashJson(draft.origin.inputs)
@@ -193,7 +195,7 @@ export async function confirmDesignTask(
       if (saved) await rememberConfirmedRedraw(ctx.asset, saved.version, input.candidate.id, redraw)
     }
     if (!saved) throw new Error('확정된 디자인 판을 읽지 못했습니다.')
-    await rememberSize(ctx.asset.dir, saved.version, conversionRequest)
+    await rememberSize(configurationRoot(ctx.asset), saved.version, conversionRequest)
     const ref = versionRef(ctx.asset, saved)
     try {
       await handPixel(ctx, ref, converted, pixel, guard, redraw ? redraw.referenceFit : previewReferenceFit(converted, input.candidate.blob))
@@ -253,7 +255,7 @@ export async function pixelFromDesign(target: CharacterTaskTarget, options: Prep
   const design = await stageContext({ ...target, stageId: DESIGN })
   const confirmed = await store(design).latestVersion()
   if (!confirmed?.candidateId) throw new Error('디자인 고르기를 먼저 확정해 주세요.')
-  const handoff = await designHandoff(design.asset.dir)
+  const handoff = await designHandoff(configurationRoot(design.asset))
   const request = handoff?.request.candidateId === confirmed.candidateId ? handoff.request : { candidateId: confirmed.candidateId }
   // 리뷰 2: a version confirmed with a 다시 그린 안 hands that very picture over, not the 시안's 게임 크기 미리보기.
   const redraw = await confirmedRedraw(design.asset, confirmed.version)
@@ -274,7 +276,7 @@ export async function pixelFromDesign(target: CharacterTaskTarget, options: Prep
     if (pixel?.origin?.pending) throw new Error('픽셀 실행 결과를 먼저 처리해 주세요.')
     if (pixel) throw new Error('픽셀 원본이 이미 있습니다.')
     guard()
-    await rememberSize(ctx.asset.dir, saved.version, request)
+    await rememberSize(configurationRoot(ctx.asset), saved.version, request)
     const designLayer = saved.document.layers.find((layer) => layer.kind === 'reference')
     const fit = redraw ? redraw.referenceFit : designLayer && previewReferenceFit(converted, designLayer.image.hash)
     await handPixel(ctx, versionRef(ctx.asset, saved), converted, null, guard, fit)
@@ -283,7 +285,7 @@ export async function pixelFromDesign(target: CharacterTaskTarget, options: Prep
       if (handoff.pixelization && redraw && handoff.redrawRunId === redraw.runId) {
         await finishPixelizationTake(ctx.asset, handoff.request.candidateId, redraw.runId)
       }
-      await rm(handoffPath(ctx.asset.dir), { force: true })
+      await rm(handoffPath(configurationRoot(ctx.asset)), { force: true })
     }
   })
 }

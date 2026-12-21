@@ -52,7 +52,7 @@ export async function dropClaim(assetDir: string, runId: string): Promise<void> 
 }
 
 /** The claims on these stages. Read under `withRunClaims` to decide on a removal. Unreadable files are left out. */
-export async function stageClaims(assetDir: string, stageIds: readonly string[]): Promise<RunClaim[]> {
+export async function stageClaims(assetDir: string, stageIds?: readonly string[]): Promise<RunClaim[]> {
   const dir = claimsDir(assetDir)
   if (!await exists(dir)) return []
   const claims = await Promise.all((await readdir(dir)).filter((name) => name.endsWith('.json')).map(async (name) => {
@@ -63,5 +63,5 @@ export async function stageClaims(assetDir: string, stageIds: readonly string[])
       return []
     }
   }))
-  return claims.flat().filter(({ stageId }) => stageIds.includes(stageId))
+  return claims.flat().filter(({ stageId }) => !stageIds || stageIds.includes(stageId))
 }

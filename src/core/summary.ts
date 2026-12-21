@@ -7,6 +7,7 @@ import { PICTURE_SET_METHOD, PICTURE_SET_STAGE, PICTURE_SET_SEND_WHY } from './m
 import { SCENE_METHOD } from '../shared/scene'
 import { sendCount } from '../shared/api'
 import { SCENE_SEND_WHY } from '../shared/sceneEditor'
+import { latestPublication } from './exportBundle'
 import { assetRoomWarning, lastExport } from './sendToGame'
 import { documentHash, StageStore } from './stage'
 import { exportStageOf, readTileRequest, stageGraph } from './stages/kinds'
@@ -145,7 +146,8 @@ async function summarize(lib: Library, assetId: string, include: (id: string, la
       const shown = draft?.document ?? latest?.document ?? await earlierPicture(asset, exportStage)
       const current = await currentStage(asset, exportStage, latest?.version ?? null, latest ? documentHash(latest.document) : null, draft ? documentHash(draft.document) : null)
       const preview = shown === null ? null : await effectStill(asset, shown, exportStage) ?? await method.renderPreview(shown, { blobs: asset.blobs, stage: { asset, id: exportStage } })
-      const exported = await lastExport(lib, assetId)
+      const exported = asset.meta.kind === 'character' && asset.meta.method === 'pixel'
+        ? await latestPublication(asset) : await lastExport(lib, assetId)
       const profile = await assetProfileState(asset)
       const palette = await assetPaletteState(asset)
       const roomWarning = latest ? await assetRoomWarning(asset) : null

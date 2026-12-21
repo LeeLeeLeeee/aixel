@@ -52,6 +52,20 @@ export type AccountTool = (typeof ACCOUNT_TOOLS)[number]
 export type RunDefaults = Pick<RunChoice, 'account' | 'model'>
 export type RigBody = 'biped' | 'quadruped' | 'custom'
 
+export const RIG_CONFIGURATIONS_IPC = { list: 'stage:rig-configurations', switch: 'stage:switch-rig-configuration' } as const
+type RigConfigurationTarget = { root: string; assetId: string }
+export type RigConfigurationChange = { expected: number; expectedRevision?: number } & (
+  { restore: number } |
+  { body: { partRig: RigBody; bodyPlan?: { id: string; version: number } }; initialPose: InitialPose; reuseBasis: boolean }
+)
+export interface RigConfigurationView {
+  active: number
+  revision: number
+  camera: import('./mannequin').CharacterCamera
+  basis: import('./rig').Direction | null
+  configurations: { number: number; partRig?: RigBody; bodyPlan?: { id: string; version: number }; initialPose?: InitialPose }[]
+}
+
 export interface StageSettings {
   pythonPath: string
   pythonAutomatic?: boolean
@@ -98,6 +112,8 @@ export interface LibraryDesign {
 }
 
 export interface AixelStageSetupApi {
+  listRigConfigurations(target: RigConfigurationTarget): Promise<{ ok: true; view: RigConfigurationView } | { ok: false; error: string }>
+  switchRigConfiguration(target: RigConfigurationTarget, change: RigConfigurationChange): Promise<{ ok: true; stageId: string } | { ok: false; error: string }>
   /**
    * `size`: the canvas and character height the person typed; null or left out uses the profile or the defaults.
    * `profileVersion`: the profile version shown; a different one in the library refuses the request.

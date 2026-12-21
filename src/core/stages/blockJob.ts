@@ -1,3 +1,4 @@
+import { configurationRoot } from '../asset'
 import { join } from 'node:path'
 import type { BlockAnswer, BlockCandidate, BlockDirection, BlockItem, TransferAnswer } from '../../shared/blocks'
 import type { GuideCutInput, GuideSpan } from '../../shared/partGuides'
@@ -219,7 +220,7 @@ export async function applyFit(asset: AssetHandle, job: BlockJob, fit: Fit | und
   addBlockSlots(rigLayer(job.pose.joints)!.skeleton!, job.target.sheet.items)
 }
 
-export const jobFile = (asset: AssetHandle, key: string) => join(asset.dir, 'blocks', 'jobs', key + '.json')
+export const jobFile = (asset: AssetHandle, key: string) => join(configurationRoot(asset), 'blocks', 'jobs', key + '.json')
 async function getJob(asset: AssetHandle, key: string) {
   if (!/^[a-f0-9]{64}$/.test(key)) throw new Error(invalid)
   const job = await readJson(jobFile(asset, key)) as BlockJob

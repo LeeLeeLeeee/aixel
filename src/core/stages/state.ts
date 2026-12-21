@@ -1,3 +1,4 @@
+import { configurationRoot } from '../asset'
 import { activePoseInputs, POSE_GUIDE_RECUT, POSE_TASK_CONFIRM_WHY, poseGuidesChanged, readPoseBaseline, resolveStageSource } from './taskInputs'
 import type { PoseDraftInputs } from '../stage'
 import { SCENE_METHOD, SCENE_STAGES } from '../../shared/scene'
@@ -275,7 +276,7 @@ async function upstreamChanges(ctx: StageContext, state: { inputs: InputRef[]; k
 }
 
 function candidateFile(asset: AssetHandle): string {
-  return join(asset.dir, 'stages', DESIGN, 'candidates.json')
+  return join(configurationRoot(asset), 'stages', DESIGN, 'candidates.json')
 }
 
 export async function readCandidates(asset: AssetHandle): Promise<CandidateRecord[]> {
@@ -948,7 +949,7 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
   const hash = ready ? documentHash(ready.document) : null
   const reference = ready ? await regionReference(ctx.asset, ctx.id, ready).catch(() => null) : null
   const candidates = ctx.id === DESIGN ? await readCandidates(ctx.asset) : null
-  const designSizes = candidates ? await readDesignSizes(ctx.asset.dir) : {}
+  const designSizes = candidates ? await readDesignSizes(configurationRoot(ctx.asset)) : {}
   const pickedId = origin?.candidateId ?? null
   const picked = candidates?.find(({ id }) => id === pickedId)
   const newestCandidate = candidates?.at(-1)

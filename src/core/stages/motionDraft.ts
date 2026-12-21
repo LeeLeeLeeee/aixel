@@ -1,3 +1,4 @@
+import { configurationRoot } from '../asset'
 /**
  * W55b 「AI 초안 받기」, the stage side: the run is a side run on the character's 모형 (like 06's 몸 틀 초안) that reads
  * its prompt and answers a JSON object. Taking it checks the answer (`parseMotionDraft`) and saves a confirmed library
@@ -25,7 +26,7 @@ import { graphLock, versionRef } from './state'
 
 export const MOTION_DRAFT_NO_MODEL = '모형을 먼저 확정하면 AI 초안을 쓸 수 있습니다'
 
-const draftsPath = (asset: AssetHandle): string => join(asset.dir, 'motion-drafts.json')
+const draftsPath = (asset: AssetHandle): string => join(configurationRoot(asset), 'motion-drafts.json')
 
 /** The drafts this character asked for and the library motions they were saved as, oldest first. */
 export async function readMotionDrafts(asset: AssetHandle): Promise<MotionDraftRecord[]> {

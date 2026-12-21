@@ -8,8 +8,8 @@ import { UNKNOWN_HAND_SIDE_NOTE } from '../../../shared/heldArm'
 import type { AssetFinishView } from '../../../shared/stages'
 import { CharacterStageFrame } from '../../stage/CharacterStageFrame'
 import { FinishSetting } from '../../stage/FinishSetting'
-import { OldMotionsAsk } from '../../stage/OldMotionsAsk'
-import { useSendGameName } from '../../stage/useSendGameName'
+import { OldMotionsAsk, OmittedMotionsAsk } from '../../stage/OldMotionsAsk'
+import { useSendGame } from '../../stage/useSendGameName'
 import { useSendOnce } from '../../stage/useSendOnce'
 import { blockerLabel, compareFacts, sendActionKind, sentBlocker, sourceLabel, type SendAttempt } from '../../stage/tasks/SendTask'
 import { TaskCompareBar, TaskPicture, taskCompareLine, useTaskCompare, useTaskDiff } from '../../stage/tasks/TaskCompare'
@@ -56,7 +56,7 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
   onFix: (row: ExportPreviewRow, rows: readonly ExportPreviewRow[]) => void
   stand: WorkspaceCommand
 }): React.JSX.Element {
-  const gameName = useSendGameName(root, assetId)
+  const { gameId, gameName, picker } = useSendGame(root, assetId)
   const [preview, setPreview] = useState<ExportPreview | null>(null)
   const [finish, setFinish] = useState<AssetFinishView | null>(null)
   const [reading, setReading] = useState(true)
@@ -78,7 +78,7 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
   const reload = useCallback(async () => {
     const id = ++request.current
     setReading(true)
-    const target = { root, assetId }
+    const target = { root, assetId, gameId }
     const [result, settings] = await Promise.all([
       window.aixelExport.inspectCharacterSend(target).catch(failed),
       window.aixelStages.listStages(target).catch(failed)
@@ -88,7 +88,7 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
     setReadError(result.ok ? null : result.error)
     setFinish(settings.ok ? settings.graph.finish ?? null : null)
     setReading(false)
-  }, [root, assetId])
+  }, [root, assetId, gameId])
 
   useEffect(() => {
     void reload()
@@ -101,6 +101,7 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
   const rows = preview?.rows ?? []
   const included = rows.filter(row => !row.exclusion)
   const excluded = rows.filter(row => row.exclusion)
+  const omitted = (ask ?? preview)?.omittedPriorMotions ?? []
   const older = (ask?.rows ?? included).filter(row => !row.exclusion && row.olderSource)
   const labels = new Map(navigation.asset?.view.stages.map(({ def }) => [def.id, def.label]))
   for (const row of rows) if (row.kind === 'motion' && !row.id.startsWith('tag:')) labels.set(row.stageId, row.label)
@@ -124,14 +125,14 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
 
   const send = (approved = false): void => {
     if (!canSend || !preview) return
-    if (older.length && !approved) return setAsk(preview)
+    if ((older.length || omitted.length) && !approved) return setAsk(preview)
     const { baseVersion, expectedVersions } = approved && ask ? ask : preview
     if (baseVersion === null) return
     void once(async () => {
       setAsk(null)
       setDeliveryError(null)
       setDelivered(false)
-      const result = await window.aixelExport.sendToGame({ root, assetId }, baseVersion, undefined, expectedVersions).catch(failed)
+      const result = await window.aixelExport.sendToGame({ root, assetId }, baseVersion, gameId, expectedVersions, approved && !!ask?.omittedPriorMotions?.length).catch(failed)
       if (result.ok) setAttempt({ kind: 'sent', exportVersion: result.exportVersion })
       else if (result.error.startsWith(EXPORT_PLAN_CHANGED)) setAttempt({ kind: 'changed', error: result.error })
       else if (result.error === EXPORT_MARKS_RECOVERY_FAILED) setAttempt({ kind: 'records-pending', error: result.error })
@@ -143,13 +144,13 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
   const deliver = (): void => {
     void openOnce(async () => {
       setDelivered(false)
-      const result = await window.aixelExport.openWorkbench({ root, assetId }, recent).catch(failed)
+      const result = await window.aixelExport.openWorkbench({ root, assetId, gameId }, recent).catch(failed)
       if (result.ok) setDelivered(true)
       else setDeliveryError(result.error)
     })
   }
   const archive = async (): Promise<void> => {
-    const result = await window.aixelExport.openFolder({ root, assetId }).catch(failed)
+    const result = await window.aixelExport.openFolder({ root, assetId, gameId }).catch(failed)
     if (!result.ok) setSettingsError(result.error)
   }
   const state = sending ? '보내는 중' : editing ? '저장 중' : loading ? '읽는 중'
@@ -157,7 +158,7 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
       : completed ? `${recent}번째 묶음 보냄`
         : attempt?.kind === 'changed' ? '내용 변경' : kind === 'retry' ? '다시 시도'
           : stuck ? '막힘 · 서 있기 없음' : kind === 'blocked' ? '보낼 수 없음'
-            : ask ? '옛 기준 동작 확인' : `보낼 것 ${included.length} · 빠짐 ${excluded.length}`
+            : ask ? '동작 확인' : `보낼 것 ${included.length} · 빠짐 ${excluded.length}`
   const next: WorkspaceCommand | null = ask || deliveryError && completed ? null
     : completed ? { id: 'open-workbench', label: 'game-workbench에서 가져오기 열기', pending: opening || busy, run: deliver }
       : stuck ? { ...stand, pending: busy }
@@ -171,6 +172,14 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
           : <p className="hint">{reading ? '보낼 판 확인 중' : '보낼 그림 없음'}</p>}
       </section>
       <div className="send-step-details">
+        {picker(busy || opening || !!ask, () => {
+          setPreview(null)
+          setAttempt(null)
+          setDeliveryError(null)
+          setDelivered(false)
+          select(null)
+        })}
+        {preview?.scaleNote && <p className="hint">{preview.scaleNote}</p>}
         {!!preview?.blockers.length && !completed && <section aria-label="보낼 수 없는 까닭">
           <h3>보낼 수 없는 까닭</h3>
           <ul>{preview.blockers.map((reason) => <li key={reason}>{blockerLabel(reason)}</li>)}</ul>
@@ -209,9 +218,11 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
             {item.source ? ` · 쓴 기준 ${sourceLabel(labels, item.source)}` : ''}
             {item.latestSource ? ` · 최신 ${sourceLabel(labels, item.latestSource)}` : ''}
           </li>)}</ul>
-          {ask && <OldMotionsAsk className="send-step-ask" names={older.map(item => item.label)} sendDisabled={!canSend}
+          {ask && !omitted.length && <OldMotionsAsk className="send-step-ask" names={older.map(item => item.label)} sendDisabled={!canSend}
             onSend={() => send(true)} onFix={() => onFix(older.find(item => !item.direction) ?? older[0], rows)} />}
         </section>}
+        {!!omitted.length && <OmittedMotionsAsk names={omitted} confirming={!!ask} hasOlder={!!older.length} disabled={!canSend}
+          onSend={() => send(true)} onCancel={() => setAsk(null)} />}
         {rows.some(item => item.sideUnknown) && <p className="hint hint-warn">{UNKNOWN_HAND_SIDE_NOTE}</p>}
         {attempt?.kind === 'changed' && <p role="status">보낼 내용이 바뀌었습니다</p>}
         {error && <details open={!!readError}><summary>실패 상세</summary><p role="alert">{error}</p></details>}
