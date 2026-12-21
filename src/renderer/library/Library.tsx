@@ -269,7 +269,9 @@ export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpen
   const open = async (): Promise<void> => {
     setOpening(true)
     try {
-      onResult(await window.aixel.openLibrary())
+      const next = await window.aixel.openLibrary()
+      if (next.ok && next.library.root !== library?.root && sketchId) onSketch()
+      onResult(next)
     } finally {
       setOpening(false)
     }
@@ -298,7 +300,7 @@ export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpen
     <div className="app w79-library" hidden={!!styleEditor}>
       <TopBar crumbs={making ? [{ label: '라이브러리', onClick: () => dispatch({ type: 'cancel' }), disabledWhy: screenBusy ? '에셋 만드는 중' : null },
         { label: '새 에셋 만들기' }] : [{ label: '라이브러리' }]}
-        root={library?.root ?? null} />
+        root={library?.root ?? null} runDisabledWhy={screenBusy ? '에셋 만드는 중' : undefined} />
       <main className="page lib-main" hidden={making}>
         <div className="page-head">
           <div>
@@ -307,7 +309,7 @@ export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpen
             <p className="sub" title={library?.root}>{library ? `${library.root.split(/[\/\\]/).filter(Boolean).at(-1) ?? library.root} 폴더 · 에셋 ${library.assets.length}개` : ' '}</p>
           </div>
           {library ? <div className="page-head-actions">
-            <button type="button" className="btn" onClick={() => void open()} disabled={opening}>다른 라이브러리 열기</button>
+            <button type="button" className="btn" onClick={() => void open()} disabled={opening || screenBusy}>다른 라이브러리 열기</button>
             {tab !== 'assets' || library.assets.length > 0 ? <button type="button" className="btn-primary lib-new" onClick={newAsset}>새 에셋 만들기</button> : null}
           </div> : null}
         </div>
@@ -321,7 +323,7 @@ export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpen
           {LIB_TABS.map(([id, label]) => <button key={id} type="button" role="tab" id={`lib-tab-${id}`} aria-selected={tab === id}
             aria-controls="lib-tab-panel" className="lib-tab" onClick={() => { if (id !== tab) setSketchBackTab(null); setTab(id) }}>{id === 'assets' ? `${label} ${library.assets.length}` : label}<span className="lib-picked" aria-hidden="true"> · 선택</span></button>)}
         </div> : null}
-        {library && tab !== 'assets' ? <div id="lib-tab-panel" role="tabpanel" aria-labelledby={`lib-tab-${tab}`} className="lib-tab-panel">
+        {library ? <div hidden={tab === 'assets'} id={tab === 'assets' ? undefined : 'lib-tab-panel'} role="tabpanel" aria-labelledby={`lib-tab-${tab}`} className="lib-tab-panel">
           {tab === 'export' ? <ExportCard key={JSON.stringify([library.root, library.libraryId])} library={library} views={views} exportStages={exportStages}
             read={read} onSets={() => setTab('sets')} onSent={() => window.aixel.currentLibrary().then(onResult)} /> : null}
           {tab === 'palettes' ? <PaletteCard key={library.root} root={library.root} assets={paletteSources} onOpen={onOpenPalette} onChanged={() => setPaletteRev((n) => n + 1)} /> : null}
@@ -330,9 +332,9 @@ export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpen
             onNewStyle={() => setStyleEditor({})} onOpenDraft={(draftId) => setStyleEditor({ target: { draftId } })} /> : null}
           {tab === 'paths' ? <PathCard root={library.root} /> : null}
           {tab === 'sets' ? <EffectSetCard root={library.root} onNew={() => { askFor({ kind: 'effect', effectMode: 'set' }); dispatch({ type: 'new' }) }} /> : null}
-          {tab === 'bodies' ? <BodyPlanCard root={library.root} bodies={bodies} onOpenBody={onOpenBody} onBodiesChanged={onBodiesChanged}
-            sketchId={sketchId} newSketch={newSketch} onSketch={onSketch} onCloseSketch={closeBodySketch} /> : null}
-          {tab === 'motions' ? <MannequinCard root={library.root} onOpen={onOpenDoc} bodies={bodies} /> : null}
+          <BodyPlanCard key={`bodies:${library.root}`} active={tab === 'bodies' && !making && !hidden} root={library.root} bodies={bodies} onOpenBody={onOpenBody} onBodiesChanged={onBodiesChanged}
+            sketchId={sketchId} newSketch={newSketch} onSketch={onSketch} onCloseSketch={closeBodySketch} />
+          {tab === 'motions' ? <MannequinCard key={`motions:${library.root}`} active={!making && !hidden} root={library.root} onOpen={onOpenDoc} bodies={bodies} /> : null}
           {tab === 'cleanup' ? <CleanupCard key={JSON.stringify([library.root, library.libraryId])} library={library} /> : null}
         </div> : null}
         {library && tab === 'assets' ? (

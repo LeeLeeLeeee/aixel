@@ -446,7 +446,7 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
     initialDesign={libraryScreen?.fromRender?.root === library?.root ? libraryScreen?.fromRender?.design : undefined}
     initialBody={libraryScreen?.fromBody?.root === library?.root ? libraryScreen?.fromBody?.fields : undefined}
     initialDoorWall={libraryScreen?.fromWall?.root === library?.root ? libraryScreen?.fromWall?.assetId : undefined}
-    sketchId={libraryScreen?.sketchId} sketchVisit={libraryScreen?.sketchVisit} initialTab={libraryScreen?.tab} onSketch={(sketchId) => setScreen({ ...libraryScreen, kind: 'library', sketchId })}
+    sketchId={libraryScreen?.sketchId} sketchVisit={libraryScreen?.sketchVisit} initialTab={libraryScreen?.tab} onSketch={(sketchId) => setScreen((current) => current.kind === 'library' ? { ...current, sketchId } : current)}
     bodies={bodies.list} onOpenBody={(id) => setScreen({ kind: 'bodyPlan', id })} onBodiesChanged={bodies.reload}
     onOpenPalette={(id) => setScreen({ kind: 'palette', id })} />
   if (library && screen.kind === 'stage' && 'errorVersionId' in screen && screen.errorVersionId !== undefined) {

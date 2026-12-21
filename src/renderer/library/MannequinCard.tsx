@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { BodyPlanItem, BodyPlanList, BodyPlanSource, MannequinDocKind, MannequinLibraryItem } from '../../shared/mannequinLibrary'
 import { bodyPlan } from '../../shared/bodyPlan'
 import { bodyMotionDefaults } from '../../shared/bodyMotionDefaults'
@@ -23,8 +23,19 @@ function planWords(item: BodyPlanItem): string {
   return `부위 ${item.parts}개 · ${kept}${item.from ? ` · 시작한 틀 ${from?.label ?? '이름 없음'} ${item.from.version}판` : ''}${broken}`
 }
 
-export function BodyPlanCard({ root, bodies, onOpenBody, onBodiesChanged, sketchId, newSketch, onSketch, onCloseSketch }: {
-  root: string
+// Leaving a card ends that visit, even if the user comes back before the copy finishes.
+function useCardVisit(active: boolean): () => boolean {
+  const visit = useMemo(() => Symbol(), [active])
+  const current = useRef<symbol | null>(null)
+  useLayoutEffect(() => {
+    current.current = active ? visit : null
+    return () => { current.current = null }
+  }, [active, visit])
+  return () => current.current === visit
+}
+
+export function BodyPlanCard({ active, root, bodies, onOpenBody, onBodiesChanged, sketchId, newSketch, onSketch, onCloseSketch }: {
+  active: boolean; root: string
   bodies: BodyPlanList | null; onOpenBody: (id: string) => void; onBodiesChanged: () => void
   sketchId?: string; newSketch: boolean; onSketch: (id?: string) => void
   onCloseSketch: () => void
@@ -32,6 +43,7 @@ export function BodyPlanCard({ root, bodies, onOpenBody, onBodiesChanged, sketch
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [source, setSource] = useState('example:dragon')
+  const stillHere = useCardVisit(active)
   const startBody = (): void => {
     const [kind, rest] = [source.slice(0, source.indexOf(':')), source.slice(source.indexOf(':') + 1)]
     const at = rest.lastIndexOf('@')
@@ -42,12 +54,12 @@ export function BodyPlanCard({ root, bodies, onOpenBody, onBodiesChanged, sketch
       setBusy(false)
       if (!r.ok) return setError(r.error)
       onBodiesChanged()
-      onOpenBody(r.value)
+      if (stillHere()) onOpenBody(r.value)
     })
   }
   const plans = bodies?.items ?? []
-  return (
-    <section className="card mannequin-card">
+  const controls = active ? (
+    <>
       <h2>몸 틀</h2>
       <p className="hint">이미 만든 캐릭터는 쓰던 몸 틀 판 유지</p>
       <div className="mannequin-group">
@@ -76,15 +88,21 @@ export function BodyPlanCard({ root, bodies, onOpenBody, onBodiesChanged, sketch
         <button type="button" className="btn" disabled={busy || !bodies} onClick={startBody}>복사해 새 몸 틀 만들기</button>
       </div>
       <p className="hint mannequin-note">{(bodies?.examples ?? []).find((e) => `example:${e.id}` === source)?.note ?? ''}</p>
-      <BodySketchPanel root={root} sketchId={sketchId} startRequest={newSketch} onSketch={onSketch} onClose={onCloseSketch}
-        onDraft={(id) => { onBodiesChanged(); onOpenBody(id) }} />
+    </>
+  ) : null
+  // Keep the form and its pending reply in this library while other tabs are open.
+  return (
+    <section hidden={!active} className={active ? 'card mannequin-card' : undefined}>
+      {controls}
+      <BodySketchPanel visible={active} root={root} sketchId={sketchId} startRequest={newSketch} onSketch={onSketch} onClose={onCloseSketch}
+        onDraft={(id) => { onBodiesChanged(); if (stillHere()) onOpenBody(id) }} />
       <p className="hint mannequin-note" role="status">{error || (busy ? '만드는 중…' : '')}</p>
     </section>
   )
 }
 
-export function MannequinCard({ root, onOpen, bodies }: {
-  root: string; onOpen: (kind: MannequinDocKind, id: string) => void
+export function MannequinCard({ active, root, onOpen, bodies }: {
+  active: boolean; root: string; onOpen: (kind: MannequinDocKind, id: string) => void
   bodies: BodyPlanList | null
 }): React.JSX.Element {
   const [items, setItems] = useState<MannequinLibraryItem[] | null>(null)
@@ -108,13 +126,14 @@ export function MannequinCard({ root, onOpen, bodies }: {
     })
     return () => { active = false }
   }, [root, focus, retry])
+  const stillHere = useCardVisit(active)
   const begin = (): void => {
     setBusy(true)
     setError('')
     void window.aixelMannequinLibrary.startMotion(root, start).then((r) => {
       setBusy(false)
-      if (r.ok) onOpen('motion', r.value)
-      else setError(r.error)
+      if (!r.ok) return setError(r.error)
+      if (stillHere()) onOpen('motion', r.value)
     })
   }
   return (

@@ -111,7 +111,7 @@ function useRunStages(root: string | null, targets: RunView['target'][]): Map<st
 }
 
 /** 「실행 N개 도는 중」: with runs going it opens the list of them, each with a button to its screen. */
-export function RunsMenu({ root, queue, localWork }: { root: string | null; queue: RunQueueView | null; localWork?: string }): React.JSX.Element {
+export function RunsMenu({ root, queue, localWork, disabledWhy }: { disabledWhy?: string; root: string | null; queue: RunQueueView | null; localWork?: string }): React.JSX.Element {
   const nav = useContext(RunNavContext)
   const [open, setOpen] = useState(false)
   const menu = useRef<HTMLSpanElement>(null)
@@ -173,7 +173,7 @@ export function RunsMenu({ root, queue, localWork }: { root: string | null; queu
                     실행 {run.number} · {workerLabel(run.worker, true)} · {status}{here ? ' · 지금 보는 화면' : ''}
                   </p>
                 </div>
-                <button type="button" className="btn btn-sm" disabled={here} onClick={go}>{here ? '보는 중' : '그 화면으로'}</button>
+                <button type="button" className="btn btn-sm" disabled={here || !!disabledWhy} title={disabledWhy} onClick={go}>{here ? '보는 중' : '그 화면으로'}</button>
               </li>
             )
           })}
@@ -183,7 +183,7 @@ export function RunsMenu({ root, queue, localWork }: { root: string | null; queu
                 <p className="strong">{nav.nameOf(target.assetId)} · {label}</p>
                 <p className="hint">{MOTION_ACTION_WORDS[kind]}</p>
               </div>
-              <button type="button" className="btn btn-sm" onClick={() => {
+              <button type="button" className="btn btn-sm" disabled={!!disabledWhy} title={disabledWhy} onClick={() => {
                 setOpen(false)
                 nav.open({ target, showResult: kind === 'waiting' })
               }}>그 화면으로</button>
