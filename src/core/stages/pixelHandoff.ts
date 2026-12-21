@@ -15,7 +15,8 @@ export interface PixelHandoff {
   previous?: InputRef
 }
 
-const path = (asset: AssetHandle) => join(configurationRoot(asset), '.pixel-handoff.json')
+export const PIXEL_HANDOFF_FILE = '.pixel-handoff.json'
+const path = (asset: AssetHandle) => join(configurationRoot(asset), PIXEL_HANDOFF_FILE)
 
 export async function readPixelHandoff(asset: AssetHandle): Promise<PixelHandoff | null> {
   if (!await exists(path(asset))) return null

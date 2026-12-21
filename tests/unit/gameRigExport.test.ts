@@ -102,6 +102,30 @@ describe.each(['top-down', 'side', 'quarter'] as const)('몸 설정과 받는 �
     expect(await readFile(join(asset.dir, 'sent-bundles', '2', 'bundle', 'export.json'))).toEqual(original)
   })
 
+  it('보관본으로 전송 기록을 복구할 때 게임·몸 설정·발행 번호를 함께 확인한다', async () => {
+    const { lib, asset, assetId, change } = await setup()
+    const stage = new StageStore(asset, '04-touch')
+    const pending = join(stage.dir, 'exported', 'pending.json')
+    await expect(writeExportBundle(lib, assetId, { exportGameId: 'B', afterPublish: () => { throw Error('quit') } })).rejects.toThrow('quit')
+    const note = JSON.parse(await readFile(pending, 'utf8'))
+    const active = await change()
+    await writeExportBundle(lib, assetId, { exportGameId: 'B' })
+    // Recreate a note that predates recovery across body settings. B1 is now archived.
+    const record = join(asset.dir, 'sent-to-games', 'B', 'v1.json')
+    await rename(record, record + '.old')
+    const latest = join(new StageStore(active, '04-touch').dir, 'exported', 'pending.json')
+    await writeJsonAtomic(latest, note)
+    await writeJsonAtomic(pending, { ...note, targetGameId: 'A' })
+    const history = (id: string) => readExportPreview(lib, assetId, id).then(view => view.history.map(row => row.exportVersion))
+    expect(await history('B')).toEqual([2])
+    expect(await history('A')).toEqual([])
+    await writeJsonAtomic(pending, note)
+    expect.soft(await history('B')).toEqual([2, 1])
+    await writeExportBundle(lib, assetId, { exportGameId: 'A' })
+    expect(await readFile(record, 'utf8')).toEqual(await readFile(record + '.old', 'utf8'))
+    expect(await history('A')).toEqual([3])
+  })
+
   it('전용 묶음을 옮긴 직후 종료해도 직전 판을 읽고 다음 발행 전에 복구한다', async () => {
     const { lib, asset, assetId } = await setup()
     await writeExportBundle(lib, assetId)

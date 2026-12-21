@@ -205,12 +205,22 @@ async function readPending(stageDir: string): Promise<PendingExport | null> {
 
 /**
  * The confirmed version a bundle went out from when the app stopped after publishing and before writing
- * `exported/v<N>.json`: the pending note names it and the published bundle carries its export version.
+ * `exported/v<N>.json`: the pending note names it and the live or archived bundle confirms its export version and body setting.
  */
-export async function pendingExport(lib: Library, assetId: string, stageDir: string): Promise<PendingExport | null> {
+export async function pendingExport(asset: AssetHandle, stageDir: string): Promise<PendingExport | null> {
   const pending = await readPending(stageDir)
-  if (!pending) return null
-  return (await publishedVersion(gameExportDir(lib.root, assetId, pending.targetGameId))) === pending.exportVersion ? pending : null
+  if (!pending || pending.targetGameId) return null
+  const published = await pendingPublication(asset, pending, rigConfigurationNumber(asset.meta))
+  return published ? pending : null
+}
+
+async function pendingPublication(asset: AssetHandle, pending: PendingExport, number: number, published?: PublishedBundle | null): Promise<PublishedBundle | null> {
+  const matches = (bundle: PublishedBundle | null) => bundle?.exportJson.exportVersion === pending.exportVersion &&
+    (bundle.exportJson.rigConfiguration ?? 1) === number && bundle.exportJson.targetProfile?.gameId === pending.targetGameId
+  const current = published === undefined ? await publishedFor(asset, pending.targetGameId ?? null) : published
+  if (matches(current)) return current
+  const archived = await archivedBundle(asset, pending.exportVersion)
+  return matches(archived) ? archived : null
 }
 
 /**
@@ -345,11 +355,19 @@ export async function readPublishedBundle(asset: AssetHandle, selected?: string 
 }
 
 async function publishedFor(asset: AssetHandle, gameId: string | null): Promise<PublishedBundle | null> {
-  const dir = await publishedGameDir(asset, gameId)
+  const bundle = await readBundleAt(await publishedGameDir(asset, gameId))
+  if (bundle && (bundle.exportJson.targetProfile?.gameId ?? null) !== gameId) throw new Error('묶음의 받는 게임이 저장 위치와 다릅니다.')
+  return bundle
+}
+
+function archivedBundle(asset: AssetHandle, version: number) {
+  return readBundleAt(join(asset.dir, 'sent-bundles', String(version), 'bundle'))
+}
+
+async function readBundleAt(dir: string): Promise<PublishedBundle | null> {
   const path = join(dir, 'export.json')
   if (!(await exists(path))) return null
   const exportJson = await readJson(path) as PublishedBundle['exportJson']
-  if ((exportJson.targetProfile?.gameId ?? null) !== gameId) throw new Error('묶음의 받는 게임이 저장 위치와 다릅니다.')
   return { dir, exportJson, at: exportJson.exportedAt ?? (await stat(path)).mtime.toISOString() }
 }
 
@@ -363,8 +381,8 @@ async function previouslySentMotionsMissing(asset: AssetHandle, names: ReadonlyS
     : !manifest.targetProfile
   const legacy = gameId ? await publishedFor(asset, null) : null
   const bundleMotions = await Promise.all(files.filter(name => /^[1-9]\d*$/.test(name)).map(async name => {
-    const manifest = await readJson(join(archives, name, 'bundle', 'export.json')) as ExportJson
-    return forGame(manifest) ? manifest.motions : undefined
+    const manifest = (await archivedBundle(asset, Number(name)))?.exportJson
+    return manifest && forGame(manifest) ? manifest.motions : undefined
   }))
   if (legacy && forGame(legacy.exportJson)) bundleMotions.push(legacy.exportJson.motions)
   const currentIds = new Set([...names].map(name => asset.meta.motions[name]).filter(Boolean))
@@ -407,22 +425,22 @@ async function gameHistory(asset: AssetHandle, gameId: string, published: Publis
   const files = await exists(dir) ? await readdir(dir) : []
   const entries = await Promise.all(files.filter(file => /^v[0-9]+[.]json$/.test(file)).map(async file =>
     await readJson(join(dir, file)) as ExportHistoryEntry))
-  if (published && !entries.some(row => row.exportVersion === published.exportJson.exportVersion)) {
-    for (const { number, dir: stageDir } of characterExportStages(asset)) {
-      if ((published.exportJson.rigConfiguration ?? 1) !== number) continue
-      const pending = await readPending(stageDir)
-      if (pending?.targetGameId === gameId && pending.exportVersion === published.exportJson.exportVersion) {
-        entries.push(gameHistoryEntry(stageDir, pending, published))
-      }
-    }
+  for (const { number, dir: stageDir } of characterExportStages(asset)) {
+    const pending = await readPending(stageDir)
+    if (pending?.targetGameId !== gameId || entries.some(row => row.exportVersion === pending.exportVersion)) continue
+    const bundle = await pendingPublication(asset, pending, number, published)
+    if (bundle) entries.push(gameHistoryEntry(stageDir, pending, bundle))
   }
   return entries.sort((a, b) => b.exportVersion - a.exportVersion)
 }
 
 /** Each stage version can retain just one mark. A published pending note supersedes older marks of the same versions. */
-export async function bundleHistory(asset: AssetHandle, published: PublishedBundle | null, gameId = published?.exportJson.targetProfile?.gameId): Promise<ExportHistoryEntry[]> {
-  if (gameId) return gameHistory(asset, gameId, published)
-  const roots = await Promise.all(configurationNumbers(asset.meta).map(async number => {
+export async function bundleHistory(asset: AssetHandle, published: PublishedBundle | null, gameId = published?.exportJson.targetProfile?.gameId, configuration?: number): Promise<ExportHistoryEntry[]> {
+  if (gameId) {
+    const history = await gameHistory(asset, gameId, published)
+    return configuration === undefined ? history : history.filter(row => (row.rigConfiguration ?? 1) === configuration)
+  }
+  const roots = await Promise.all((configuration === undefined ? configurationNumbers(asset.meta) : [configuration]).map(async number => {
     const root = join(configurationRoot(asset, number), 'stages')
     return { root, number, dirs: await exists(root) ? (await readdir(root, { withFileTypes: true })).filter(dir => dir.isDirectory()) : [] }
   }))
@@ -449,11 +467,15 @@ export async function bundleHistory(asset: AssetHandle, published: PublishedBund
   if (await exists(archives)) {
     for (const name of await readdir(archives)) {
       if (!/^[1-9]\d*$/.test(name)) continue
+      if (configuration !== undefined) {
+        const manifest = (await archivedBundle(asset, Number(name)))?.exportJson
+        if (!manifest || (manifest.rigConfiguration ?? 1) !== configuration) continue
+      }
       const entry = await readJson(join(archives, name, 'history.json')) as ExportHistoryEntry
       if (!entry.targetProfile) groups.set(entry.exportVersion, entry)
     }
   }
-  if (published) groups.set(published.exportJson.exportVersion, { exportVersion: published.exportJson.exportVersion, at: published.at, stages: [] })
+  if (published && (configuration === undefined || (published.exportJson.rigConfiguration ?? 1) === configuration)) groups.set(published.exportJson.exportVersion, { exportVersion: published.exportJson.exportVersion, at: published.at, stages: [] })
   const sent = new Map<string, { exportVersion: number; stageId: string; version: number }>()
   for (const mark of marks.flat()) {
     const key = `${mark.number}/${mark.stageId}/${mark.version}`
@@ -701,8 +723,8 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
   if (expected && expected.baseStageId !== stage.stageId) {
     throw new Error(`${EXPORT_PLAN_CHANGED}기준 그림 단계가 바뀌었습니다. 화면을 보고 다시 보내 주세요.`)
   }
-  const stages = asset.meta.kind === 'character' && method.id === 'pixel' ? characterExportStages(asset) : [stage]
-  for (const { dir } of stages) await finishPending(lib, asset, dir)
+  const stages = asset.meta.kind === 'character' && method.id === 'pixel' ? characterExportStages(asset) : [{ number: rigConfigurationNumber(asset.meta), dir: stage.dir }]
+  for (const { number, dir } of stages) await finishPending(asset, dir, number)
   const version = only === undefined ? await stage.latestVersion() : await stage.readVersion(only)
   if (!version) throw new Error(`확정한 판이 없어 내보낼 수 없습니다(${stage.stageId} 단계). 먼저 확정해 주세요`)
   if (asset.meta.kind === 'door') {
@@ -869,7 +891,7 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
       await markExported(asset, stage.dir, pending)
     } catch (error) {
       if (!expected) throw error
-      await finishPending(lib, asset, stage.dir).catch((cause: unknown) => {
+      await finishPending(asset, stage.dir).catch((cause: unknown) => {
         throw new CodedError(EXPORT_MARKS_RECOVERY_FAILED, 'send-state', { cause })
       })
     }
@@ -887,11 +909,11 @@ export async function recordExported(asset: AssetHandle, stageDir: string, pendi
   await markExported(asset, stageDir, pending)
 }
 
-async function markExported(asset: AssetHandle, stageDir: string, pending: PendingExport): Promise<void> {
+async function markExported(asset: AssetHandle, stageDir: string, pending: PendingExport, recovered?: PublishedBundle): Promise<void> {
   asset.meta.lastExportVersion = Math.max(asset.meta.lastExportVersion, pending.exportVersion)
   await saveAssetMeta(asset)
   if (pending.targetGameId) {
-    const published = await readPublishedBundle(asset, pending.targetGameId)
+    const published = recovered ?? await readPublishedBundle(asset, pending.targetGameId)
     if (published?.exportJson.exportVersion !== pending.exportVersion) throw new Error('보낸 게임의 묶음 번호가 다릅니다.')
     const record = join(asset.dir, 'sent-to-games', pending.targetGameId, 'v' + pending.exportVersion + '.json')
     await writeJsonAtomic(record, gameHistoryEntry(stageDir, pending, published))
@@ -906,16 +928,16 @@ async function markExported(asset: AssetHandle, stageDir: string, pending: Pendi
 }
 
 /** Writes the marks a stopped export left out, or drops a note whose bundle was never published. */
-async function finishPending(lib: Library, asset: AssetHandle, stageDir: string): Promise<void> {
+async function finishPending(asset: AssetHandle, stageDir: string, number = rigConfigurationNumber(asset.meta)): Promise<void> {
   const note = await readPending(stageDir)
   if (!note) return
   if (note.targetGameId) {
     const current = await publishedGameDir(asset, note.targetGameId)
-    const final = gameExportDir(lib.root, asset.meta.assetId, note.targetGameId)
+    const final = gameExportDir(asset.lib.root, asset.meta.assetId, note.targetGameId)
     if (current !== final) await rename(current, final)
   }
-  const pending = await pendingExport(lib, asset.meta.assetId, stageDir)
-  if (pending) return markExported(asset, stageDir, pending)
+  const published = await pendingPublication(asset, note, number)
+  if (published) return markExported(asset, stageDir, note, published)
   await rm(pendingPath(stageDir), { force: true })
 }
 

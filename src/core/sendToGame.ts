@@ -54,8 +54,8 @@ export async function exportedAs(stage: StageStore, version: number): Promise<nu
     return history.find(row => row.exportVersion === published.exportJson.exportVersion && (row.rigConfiguration ?? 1) === rigConfigurationNumber(stage.asset.meta) &&
       row.stages.some(mark => mark.stageId === stage.stageId && mark.version === version))?.exportVersion ?? null
   }
-  const pending = await pendingExport(stage.asset.lib, stage.asset.meta.assetId, stage.dir)
-  if (!pending?.targetGameId && pending?.version === version) return pending.exportVersion
+  const pending = await pendingExport(stage.asset, stage.dir)
+  if (pending?.version === version) return pending.exportVersion
   return markedExport(stage, version)
 }
 
@@ -70,7 +70,7 @@ export async function publishedEffectVersion(stage: StageStore): Promise<number 
   const { lib, meta: { assetId } } = stage.asset
   const published = await publishedVersion(libraryPaths.export(lib.root, assetId))
   if (!published) return null
-  const pending = await pendingExport(lib, assetId, stage.dir)
+  const pending = await pendingExport(stage.asset, stage.dir)
   if (pending?.exportVersion === published) return pending.version
   for (const version of (await stage.listVersions()).reverse()) {
     if (await markedExport(stage, version) === published) return version
@@ -108,21 +108,25 @@ export async function bundleExportedAs(stage: StageStore, version: number, newes
   if (meta.kind === 'tileset' && await publishedVersion(libraryPaths.export(lib.root, meta.assetId)) !== sent) return null
   if (!newest || meta.method !== 'pixel' || stage.stageId !== await exportStageOf(stage.asset)) return sent
   if (meta.kind === 'tileset' && !await samePublishedQuarterSides(stage.asset)) return null
+  if (meta.kind === 'character' && meta.rigConfigurations) {
+    const manifest = (await readPublishedBundle(stage.asset))?.exportJson
+    if (manifest?.exportVersion !== sent || (manifest.rigConfiguration ?? 1) !== rigConfigurationNumber(meta)) return null
+  }
   if (meta.kind === 'wall') {
     const published = await readPublishedBundle(stage.asset)
     if (Object.hasOwn(published?.exportJson.files ?? {}, 'shade.png')) return null
   }
   const finish = await sentFinish(stage.asset)
   if (finish !== undefined && !sameFinish(finish, stage.asset.meta.finish)) return null
-  const pending = await exportTargetId(stage.asset) ? null : await pendingExport(stage.asset.lib, stage.asset.meta.assetId, stage.dir)
+  const pending = await exportTargetId(stage.asset) ? null : await pendingExport(stage.asset, stage.dir)
   for (const { stage: motion, latest } of await findMotions(stage.asset)) {
     if (!latest) continue
-    const marked = !pending?.targetGameId && pending?.motions?.[motion.stageId]?.version === latest.version
+    const marked = pending?.motions?.[motion.stageId]?.version === latest.version
       ? pending.exportVersion : await exportedAs(motion, latest.version)
     if (marked !== sent) return null
   }
   const directions = await bundleDirections(stage.asset, await stage.readVersion(version))
-  if (directions && (pending?.targetGameId || pending?.motions?.[directions.stageId]?.version !== directions.version) &&
+  if (directions && pending?.motions?.[directions.stageId]?.version !== directions.version &&
       await exportedAs(new StageStore(stage.asset, directions.stageId), directions.version) !== sent) return null
   return sent
 }

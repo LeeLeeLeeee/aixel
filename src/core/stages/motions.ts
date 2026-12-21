@@ -21,7 +21,7 @@ import { handEditedCuts, planChecks, planGround, planWithDraftTimes } from './pl
 import { DIRECTION_WORDS, directionPartsLabel, directionPartsStage, type Direction, type RigMotionPlan } from '../../shared/rig'
 import type { RunWorker } from '../../shared/runs'
 import type { StageTarget } from '../../shared/stages'
-import { motionIdFor, outlineRule, saveAssetMeta, type AssetHandle } from '../asset'
+import { motionIdFor, outlineRule, rigConfigurationNumber, saveAssetMeta, type AssetHandle } from '../asset'
 import { checkTrial, offRowsFor, readCheckSettings } from '../checkSettings'
 import { finishPreviewFor } from './finishStep'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
@@ -212,7 +212,7 @@ type FoundMotion = Awaited<ReturnType<typeof findMotions>>[number]
 const motionGroup = ({ settings }: FoundMotion): string => settings.of ?? settings.request.name
 
 async function protectedMotionGroups(asset: AssetHandle, motions: FoundMotion[]): Promise<Set<string>> {
-  const history = await bundleHistory(asset, await readPublishedBundle(asset))
+  const history = await bundleHistory(asset, await readPublishedBundle(asset), undefined, rigConfigurationNumber(asset.meta))
   const sent = new Set(history.flatMap(({ stages }) => stages.map(({ stageId }) => stageId)))
   return new Set(motions.filter(({ latest, stage }) => latest || sent.has(stage.stageId)).map(motionGroup))
 }
