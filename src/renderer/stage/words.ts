@@ -71,6 +71,11 @@ export function designBatch(stage: StageView, runs: RunView[]): RunView[] {
   return batch.length > 1 ? batch : []
 }
 
+/** A later error (for instance, receiving the result) comes before the earlier cost warning. */
+export function withGenerationNotice(message: string | null | undefined, notice?: string): string | undefined {
+  return [message, notice].filter(Boolean).join(' / ') || undefined
+}
+
 /** Keep the stop notice independent of the failure reason, including moderation and file errors. */
 export function generationMessage(run?: RunView | null): string | undefined {
   const notice = run?.progress.generationNotice

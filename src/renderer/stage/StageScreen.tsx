@@ -1,5 +1,5 @@
 import { skipCleanResult } from './skipClean'
-import { canvasWords, designNotice, generationMessage } from './words'
+import { canvasWords, designNotice, generationMessage, withGenerationNotice } from './words'
 import type { CanvasBarProps } from '../workspace/CanvasBar'
 import { CharacterStageFrame } from './CharacterStageFrame'
 import { DirectionRows } from './DirectionRows'
@@ -1081,7 +1081,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const stageMessage = notice && p.message && p.message === designStart
     ? batch.length ? notice : `${notice} / ${p.message}`
     : p.message ?? notice
-  const shownMessage = generationNotice ?? messageLine(situation, stageMessage ?? null, runs)
+  const stageNote = generationNotice ? withGenerationNotice(p.message ?? stage.heldWhy, generationNotice) : stage.heldWhy
+  const shownMessage = stageNote ?? messageLine(situation, stageMessage ?? null, runs)
 
   // ── 그림 ──
   const resultMarks: Mark[] = [
@@ -2078,7 +2079,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     return <><TileWorkspace materialRedoReason={stage.def.id === MATERIAL_FINISH_STAGE ? p.materialRedoReason : undefined}
       edgeRun={edgeRun} opening={p.opening} key={stage.def.id} target={target} name={p.assetName} kind={kind} stage={stage} stages={stages}
       busy={p.busy || (!!result?.tileRepair && review.reading)} going={going} waiting={waiting} result={result} next={command} failed={failed}
-      message={tileSendError ?? generationNotice ?? stageMessage ?? coverWords} onLibrary={p.onLibrary} onStage={p.onStage}
+      message={withGenerationNotice(tileSendError ?? stageMessage, generationNotice) ?? coverWords} onLibrary={p.onLibrary} onStage={p.onStage}
       onClassic={p.onClassic ? () => p.onClassic?.(stage.def.id) : undefined} onMakeDoorSet={p.onCreateDoorSet}
       onPick={(id) => void pickCandidate(id)} onEdit={(changed) => p.applyStage({ ok: true, stage: changed, message: null }, stage.def.id)}
       candidate={result?.tileRepair ? { view: result.tileRepair.work, onPaint: repairTile,
@@ -2201,7 +2202,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       checks: (stage.checks?.checks ?? []).flatMap(({ ok, id, label, level, text }) => ok || level === 'notice' ? [] : [{ id, label, level, where: text }]),
       checked: !!stage.checks,
       onCheck: ({ id }) => checks.select(checks.selected === id ? null : id),
-      note: sendError?.version === sendable?.version && sendError ? sendError.text : stage.heldWhy ?? shownMessage,
+      note: sendError?.version === sendable?.version && sendError ? withGenerationNotice(sendError.text, generationNotice) : shownMessage,
       settings, settingsLabel: stage.propCanvas ? '그림판 크기' : sceneRenderStage ? '렌더 설정' : kindFinish ? '마무리 설정' : '설정',
       viewMenu: p.onClassic ? [{ id: 'classic', label: '단계 화면', run: () => p.onClassic?.(stage.def.id) }] : undefined
     }
@@ -2281,7 +2282,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           // M38: a layered effect is fixed in the layer editor this stage screen already shows; closing the dialog is the way back.
           if (!stage.kindPanel?.layered) p.onEditor(stage.def.id, graph.method)
         }} onSent={p.onGraphChanged} /> : null}
-      <CharacterStageFrame root={root} onLibrary={p.onLibrary} state={chip?.text ?? shownTitle} note={generationNotice ?? stage.heldWhy}
+      <CharacterStageFrame root={root} onLibrary={p.onLibrary} state={chip?.text ?? shownTitle} note={stageNote}
         navigation={navigation && (directionsWorkspace || inspect) && navigation.todo ? { ...navigation, todo: { ...navigation.todo, name: stage.def.label, ...(p.todoRunId && { run: run ?? stopped ?? undefined }) } } : undefined}
         secondary={directionTodo?.secondary}
         canvasBar={mapped ? canvasBar : undefined}
@@ -2378,7 +2379,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
             {chip ? <StateChip chip={chip} /> : null}
             <span className="hint">{shownTitle}</span>
           </div>
-          <div ref={statusLine} className="stage-message" tabIndex={stage.heldWhy || shownMessage ? 0 : -1}><AiNote text={stage.heldWhy ?? shownMessage} /></div>
+          <div ref={statusLine} className="stage-message" tabIndex={shownMessage ? 0 : -1}><AiNote text={shownMessage} /></div>
           {doorRoom && <div className="tw-room-bar door-room-tabs">
             <button className="ws-btn" aria-pressed={!roomShown} onClick={() => setShowDoorRoom(false)}>조각 시트</button>
             <button className="ws-btn" aria-pressed={roomShown} onClick={() => setShowDoorRoom(true)}>견본 방</button>

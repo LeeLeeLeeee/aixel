@@ -66,6 +66,8 @@ export function agyBrain(env: NodeJS.ProcessEnv): string {
 
 const wait = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms))
 
+export class AgyPictureCountError extends Error {}
+
 async function newPictures(brain: string, sessions: Iterable<string>, since: number): Promise<{ file: string; at: number; size: number }[]> {
   const found: { file: string; at: number; size: number }[] = []
   for (const session of new Set(sessions)) {
@@ -102,7 +104,10 @@ export async function collectAgyPictures(brain: string, sessions: Iterable<strin
     throw new Error(`agy가 PNG가 아닌 그림(${extname(pictures[0].file)})만 냈습니다. 시안은 투명 배경 PNG여야 해서 받지 않았습니다.`)
   }
   if (exact && pngs.length > 0 && pngs.length !== count) {
-    throw new Error(`agy가 그림을 ${pngs.length}장 냈습니다. 이 요청은 ${count}장을 받아야 어느 그림이 어디에 들어갈지 확실해서 받지 않았습니다. 다시 실행해 주세요.`)
+    const originals = join(out, 'originals')
+    await mkdir(originals)
+    for (const [i, { file }] of pngs.entries()) await copyFile(file, join(originals, `original-${i + 1}.png`))
+    throw new AgyPictureCountError(`agy가 그림을 ${pngs.length}장 냈습니다. 요청한 ${count}장과 달라 그림의 자리를 정할 수 없습니다. 다시 요청해 주세요. 원본은 실행 기록에 보존됨`)
   }
   const taken = pngs.slice(0, count)
   for (const [i, { file }] of taken.entries()) await copyFile(file, join(out, `candidate-${i + 1}.png`))

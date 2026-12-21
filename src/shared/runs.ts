@@ -191,6 +191,8 @@ export interface RunProgress {
     /** Fixed counts only. Unique start signals and the number of pictures charged against the request limit. */
     started?: number
     attempted?: number
+    /** For Claude, the app sees only the wrapper command and cannot count its internal generations. */
+    command?: 'gen.sh'
   }
   designNotice?: string
   generationNotice?: string

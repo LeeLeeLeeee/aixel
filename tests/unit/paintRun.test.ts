@@ -152,11 +152,13 @@ if (${stop}) {
       return
     }
     expect(run.progress.generationNotice).toContain('생성 완료 장수는 미확인입니다.')
+    expect(run.progress.generationNotice).toContain('gen.sh 명령 횟수만 제한합니다.')
+    expect(run.progress.generation?.command).toBe('gen.sh')
     if (truncated === 'all' || transparent) {
       if (transparent) expect(saved).toEqual(await readFile(s.output))
       expect(run).toMatchObject({ state: 'failed', failure: { code: 'result-missing', reason: 'Claude 실행에 그림 파일이 남았지만 등록할 시안이 없습니다.' },
         progress: { done: 0, total: 3, generation: { count: null, started: 2, attempted: 6 } } })
-      expect(run.failure?.detail).toContain('추가 생성이 시작돼 비용이 들었을 수 있습니다.')
+      expect(run.failure?.detail).toContain('추가 비용이 들었을 수 있습니다.')
       expect(run.failure?.detail).toContain('생성 완료 장수는 미확인입니다.')
       expect(await s.runner.result(start.run.runId)).toBeNull()
       return
@@ -165,7 +167,7 @@ if (${stop}) {
     expect(run).toMatchObject({ state: 'done', decision: 'accepted', failure: null,
       progress: { done, total: 3, generation: { count: null, limit: 3, started: 2, attempted: 6 } } })
     expect(run.progress.designNotice).toContain(`요청 3장 중 ${done}장 · 초과 생성 시도를 멈췄습니다.`)
-    expect(run.progress.designNotice).toContain('추가 생성이 시작돼 비용이 들었을 수 있습니다.')
+    expect(run.progress.designNotice).toContain('추가 비용이 들었을 수 있습니다.')
     expect(run.progress.designNotice).toContain('미확인')
     expect((await s.runner.result(start.run.runId))?.candidateIds).toHaveLength(done)
   })

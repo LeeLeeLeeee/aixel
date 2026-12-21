@@ -6,6 +6,7 @@
 // rejectedEdits?: [{frame, layer, cells, error}] checks the scope errors before the valid edits.
 import { deepStrictEqual, match, strictEqual } from 'node:assert'
 import { existsSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { appendFile, copyFile, mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -72,6 +73,13 @@ if (plan.loginRequired) {
 }
 
 if (codex && plan.codexEvents) {
+  if (plan.generatedOriginal) {
+    const thread_id = randomUUID()
+    out({ type: 'thread.started', thread_id })
+    const folder = join(process.env.CODEX_HOME, 'generated_images', thread_id)
+    await mkdir(folder, { recursive: true })
+    await copyFile(plan.generatedOriginal, join(folder, 'ig_first.png'))
+  }
   if (plan.savedOriginal) {
     await mkdir('out', { recursive: true })
     await copyFile(plan.savedOriginal, join('out', 'candidate-1.png'))

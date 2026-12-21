@@ -11,7 +11,7 @@ import { appendDesignCandidates, createCharacter, pickCandidate } from '../../sr
 import { readCandidates } from '../../src/core/stages/state'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { createStyleDraft, pinAssetStyle, publishStyleDraft, putStyleImages, readStyle } from '../../src/core/styles'
-import type { DesignRedrawView } from '../../src/shared/stages'
+import { DESIGN_REDRAW_IPC, type DesignRedrawView } from '../../src/shared/stages'
 import { STYLE_RUN_IPC, type StyleEdit } from '../../src/shared/styles'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { toTaskScreen, waitForTaskScreen } from './stageScreen'
@@ -281,8 +281,19 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
       await reopen()
       await openStage(page, /^이미지 개선$/)
       await expect(status(page)).toHaveText(/^개선 중/)
-      await fake.release({ state: 'improved', original: a })
+      await fake.release({ state: 'improved', original: a, generationNotice: '추가 비용 경고' })
       await expect(status(page)).toHaveText('받기 전')
+      await app.evaluate(({ ipcMain }, channel) => {
+        const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, Parameters<typeof ipcMain.handle>[1]> })._invokeHandlers
+        const original = handlers.get(channel)!
+        ipcMain.removeHandler(channel)
+        ipcMain.handleOnce(channel, () => {
+          ipcMain.handle(channel, original)
+          return { ok: false, error: '개선 그림 받기 오류' }
+        })
+      }, DESIGN_REDRAW_IPC.act)
+      await next(page).click()
+      await expect(page.locator('.ws-note')).toHaveText(/개선 그림 받기 오류.*추가 비용 경고/)
       await next(page).click()
       await expect(page.getByLabel('픽셀화 원본')).toHaveValue('improved')
 

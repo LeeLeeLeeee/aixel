@@ -24,7 +24,7 @@ export interface LineEvent {
   opened?: string
   /** A file Claude's Read tool failed to open, with the tool's error: kept for the failure detail if never opened. */
   readFailed?: { path: string; error: string }
-  /** agy: a conversation of the run (its own or an image-generator's); its pictures are kept under that ID. */
+  /** Codex thread or agy conversation under which this run's pictures are kept. */
   session?: string
 }
 
@@ -148,7 +148,7 @@ export function createLineReader(format: StreamFormat, generationCommand?: strin
   }
 
   const codex = (e: Json): LineEvent[] => {
-    if (e.type === 'thread.started') return [{ activity: '시작했습니다' }]
+    if (e.type === 'thread.started') return [{ activity: '시작했습니다', ...(text(e.thread_id) && { session: text(e.thread_id) }) }]
     if (e.type === 'error') {
       const message = text(e.message)
       const limit = codexLimit(message)
@@ -224,8 +224,8 @@ export function createLineReader(format: StreamFormat, generationCommand?: strin
       .filter(Boolean).map((session) => ({ session }))
     if (step.step_type === 'subagent' && step.state === 'ACTIVE') {
       const images = subagents.filter((agent) => agent.type_name === 'image-generator')
-      const starts = images.map((agent, i) => typeof step.step_index === 'number'
-        ? `${text(step.conversation_id)}:${step.step_index}:${i}` : text(agent.conversation_id))
+      const starts = images.map((agent, i) => text(agent.conversation_id) ||
+        (typeof step.step_index === 'number' ? `${text(step.conversation_id)}:${step.step_index}:${i}` : ''))
       return [...sessions, ...starts.filter(Boolean).map((generationStart) => ({ generationStart })),
         { activity: images.length ? '그림 그리는 중' : '하위 에이전트 부르는 중' }]
     }

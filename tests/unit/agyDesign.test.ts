@@ -34,6 +34,15 @@ describe('M12e agy 실행 읽기', () => {
     expect(events.some(e => e.generationId)).toBe(false)
   })
 
+  it('같은 그림 하위 에이전트에 단계 번호가 뒤늦게 와도 한 번만 센다', () => {
+    const read = createLineReader('agy')
+    const step = (step_index?: number) => read(line({ event: 'step_update', step_update: {
+      conversation_id: ID, step_index, state: 'ACTIVE', step_type: 'subagent',
+      subagent_info: { subagents: [{ type_name: 'image-generator', conversation_id: SUB }] }
+    } }))
+    expect([...step(), ...step(3)].map(e => e.generationStart).filter(Boolean)).toEqual([SUB, SUB])
+  })
+
   it('로그인 실패 결과는 그 오류 글로 끝난다', () => {
     const read = createLineReader('agy')
     expect(read(line({ event: 'result', result: { status: 'ERROR', response: '', error: 'authentication failed or timed out' } })))
@@ -71,7 +80,12 @@ describe('M12e agy 그림 가져오기', () => {
     expect(await readFile(join(out, 'candidate-1.png'), 'utf8')).toBe('first')
     expect(await collectAgyPictures(brain, [ID], since, join(root, 'out'), 1)).toBe(1)
     // 07 방향, 동작 시트: every picture has a place, so two pictures for one place are refused rather than guessed.
-    await expect(collectAgyPictures(brain, [ID], since, join(root, 'out'), 1, true)).rejects.toThrow('2장')
+    const empty = join(root, 'empty')
+    await mkdir(empty)
+    await expect(collectAgyPictures(brain, [ID], since, empty, 1, true)).rejects.toThrow(/2장.*원본은 실행 기록에 보존됨/)
+    expect(await readdir(empty)).toEqual(['originals'])
+    expect(await readFile(join(empty, 'originals', 'original-1.png'), 'utf8')).toBe('first')
+    expect(await readFile(join(empty, 'originals', 'original-2.png'), 'utf8')).toBe('second')
     expect(await collectAgyPictures(brain, [ID], since, join(root, 'out'), 2, true)).toBe(2)
   }, 30_000)
 

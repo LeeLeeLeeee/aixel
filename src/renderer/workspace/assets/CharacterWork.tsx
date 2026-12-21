@@ -8,7 +8,7 @@ import { characterGoal, characterSteps, nextAfterBasis, standingMotion, usesChar
 import { designSourceKey } from '../../stage/tasks/DesignImprove'
 import { useDesignRedrawView } from '../../stage/tasks/DesignRedraw'
 import { taskStopped } from '../../stage/stageModel'
-import { generationMessage, isEnded, mapWords, runFailureWords, stageRun } from '../../stage/words'
+import { generationMessage, isEnded, mapWords, runFailureWords, stageRun, withGenerationNotice } from '../../stage/words'
 import type { CharacterTasksView } from '../../../shared/characterTasks'
 import { MANNEQUIN_STAGE } from '../../../shared/mannequin'
 import type { MotionList, MotionSummary, MotionView, PickInfo, PickReplan } from '../../../shared/motions'
@@ -1617,7 +1617,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
           candidate.reload()
         } }
       }
-      if (waitingRun.progress.generationNotice) slots.note = [waitingRun.progress.generationNotice, slots.note].filter(Boolean).join(' / ')
+      if (waitingRun.progress.generationNotice) slots.note = withGenerationNotice(slots.note, waitingRun.progress.generationNotice)
       slots.noteKey = waitingRun.runId
     } else if (otherResult) {
       // A run's end is said over the last note, as a candidate waiting is.
