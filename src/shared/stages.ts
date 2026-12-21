@@ -622,6 +622,7 @@ export interface AixelStagesApi extends AixelCharacterTaskCommands {
   readTileWorkspace(target: StageTarget): Promise<TileWorkspaceView | null>
   editTileWorkspace(target: StageTarget, hash: string, edit: TileWorkspaceEdit): Promise<StageResult>
   /** W82 T1: the tileset's 시험 맵 with its two materials and, once 마무리 has them, its 16 pieces. */
+  confirmPendingClose(names: string[], stored: boolean): Promise<boolean>
   readTestMap(target: StageTarget): Promise<TestMapView | null>
   /** Saves the map when the file is still at `map.revision`; the reply holds the saved file. */
   saveTestMap(target: StageTarget, map: TestMapFile): Promise<{ ok: true; map: TestMapFile } | { ok: false; error: string }>
@@ -765,6 +766,7 @@ export const STAGE_IPC = {
   transformTile: 'stages:transform-tile',
   readTileWorkspace: 'stages:tile-workspace',
   editTileWorkspace: 'stages:edit-tile-workspace',
+  confirmPendingClose: 'stages:confirm-pending-close',
   readTestMap: 'stages:read-test-map',
   saveTestMap: 'stages:save-test-map',
   listTestMapUnderlays: 'stages:list-test-map-underlays',
