@@ -190,6 +190,7 @@ function withRun(root: string, stage: StageView): StageView {
   }
 }
 
+const observingWindows = new WeakSet<WebContents>()
 const watchers = new Map<string, { watcher: FSWatcher; senders: Set<WebContents>; schedule: () => void; root: string; todos: () => void; tileset?: boolean }>()
 const assetKey = ({ root, assetId }: AssetTarget): string => libraryPaths.asset(resolve(root), assetId)
 
@@ -198,6 +199,7 @@ function listScreenStages(target: AssetTarget) {
 }
 
 function observeAsset(sender: WebContents, target: AssetTarget, tileset = false): void {
+  if (sender.isDestroyed()) return
   const key = assetKey(target)
   let entry = watchers.get(key)
   if (!entry) {
@@ -254,14 +256,16 @@ function observeAsset(sender: WebContents, target: AssetTarget, tileset = false)
     watchers.set(key, entry)
   }
   if (tileset) entry.tileset = true
-  if (entry.senders.has(sender)) return
   entry.senders.add(sender)
-  const observed = entry
+  if (observingWindows.has(sender)) return
+  observingWindows.add(sender)
+  // The library watches multiple rows at once. Release this window's subscriptions together.
   sender.once('destroyed', () => {
-    observed.senders.delete(sender)
-    if (observed.senders.size || watchers.get(key) !== observed) return
-    observed.watcher.close()
-    watchers.delete(key)
+    for (const [key, observed] of watchers) {
+      if (!observed.senders.delete(sender) || observed.senders.size) continue
+      observed.watcher.close()
+      watchers.delete(key)
+    }
   })
 }
 

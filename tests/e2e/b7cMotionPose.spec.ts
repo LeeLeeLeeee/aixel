@@ -21,6 +21,8 @@ for (const camera of ['side', 'top-down', 'quarter'] as const) {
         await page.getByRole('button', { name: '톨', exact: true }).first().click()
         const next = page.locator('.ws-next')
         await expect(next).toContainText('자세 만들기')
+        await expect(page.locator('.ws-todo')).toContainText('AI 호출 없이')
+        await expect(page.getByLabel('자세 요청')).toHaveAttribute('placeholder', '자세 메모 (선택)')
         await next.click()
         const screen = page.locator('.motion-pose')
         await expect(screen).toContainText('걷기 / 자세')

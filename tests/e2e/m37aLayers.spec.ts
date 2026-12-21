@@ -91,7 +91,8 @@ test('레이어 편집: 끄고 켜기, 혼자 보기, 재생해도 자리가 그
     try {
       const page = await app.firstWindow()
       await page.setViewportSize({ width: 1440, height: 900 })
-      await expect(page.getByRole('cell', { name: '마무리', exact: true })).toBeVisible()
+      await expect(page.getByRole('cell', { name: /레이어 편집 · 작업본 · 1판 다음/ })).toBeVisible()
+      await expect(page.getByRole('cell', { name: '마무리 1판 확정', exact: true })).toBeVisible()
       await page.getByRole('button', { name: '바위 폭포', exact: true }).click()
       await toStageScreen(page, '레이어 편집')
       const editor = page.getByTestId('layer-editor')

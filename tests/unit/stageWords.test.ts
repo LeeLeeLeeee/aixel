@@ -6,7 +6,7 @@ import type { StageDef, StageView } from '../../src/shared/stages'
 import type { KindPanelView } from '../../src/shared/kinds'
 import {
   assetStatus, brushCells, filterCounts, frameTimeChange, josa, motionConfirmedText, nameFromRequest, overlapPicks, paintWaitsFor, poseCuts, queueText, redoBlock, redoTask, ro, scopeText, stageChip, takesCuts, takesInputVersion,
-  todoOrder, workerFor, type RedoForm
+  todoOrder, workerFor, workerScope, type RedoForm
 } from '../../src/renderer/stage/words'
 
 const def = (id: string, label: string, extra: Partial<StageDef> = {}): StageDef => ({
@@ -60,6 +60,19 @@ describe('stage words', () => {
     expect(status?.text).toBe('정리 결과 확인')
   })
 
+  it('모델 미지정이면 CLI가 결정함을 표시한다', () => {
+    expect(workerScope(run().worker)).toContain('CLI 기본 모델')
+  })
+
+  it('소품 마무리를 열 때 앞선 레이어 작업본은 할 일에 남긴다', () => {
+    const status = assetStatus([
+      view(def('04-layers', '레이어 편집'), { state: 'review', draft, versions: [version(1)] }),
+      view(def('05-prop', '마무리'), { state: 'confirmed', versions: [version(1)] })
+    ], [])
+    expect(status).toMatchObject({ stageLabel: '마무리', openStageId: '05-prop' })
+    expect(status?.text).toContain('레이어 편집')
+  })
+
   it('M42: a reopened character with 손질 open again opens after its last confirmed stage, not at 04', () => {
     const JOINTS = def('05-joints', '관절', { inputs: ['04-touch'] })
     const PARTS = def('06-parts', '부위', { inputs: ['05-joints'] })
@@ -68,7 +81,7 @@ describe('stage words', () => {
     const touchAgain = view(TOUCH, { state: 'review', draft, versions: [version(1)] })
     const stages = [view(DESIGN, done), view(PIXEL, done), view(CLEAN, done), touchAgain, view(JOINTS, done), view(PARTS, done)]
     // The row still says 04 has a draft to look at; opening goes to the last confirmed stage.
-    expect(assetStatus(stages, [])).toMatchObject({ stageLabel: '손질', openStageId: '06-parts' })
+    expect(assetStatus(stages, [])).toMatchObject({ stageLabel: '부위', openStageId: '06-parts', text: expect.stringContaining('손질 · 작업본 · 1판 다음') })
     // A stage after it with work left is where the work goes on.
     expect(assetStatus([...stages, view(EAST, { state: 'review', draft })], [])?.openStageId).toBe('08-parts-east')
     // Nothing confirmed after the open stage: it opens there as before.

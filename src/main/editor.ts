@@ -14,6 +14,7 @@ import { isLayerPaintStage, type LayerPaintPart } from '../shared/layered/paint'
 import type { StageTarget } from '../shared/stages'
 
 /** Open editors by window. One window shows one asset at a time. */
+const sessionWindows = new WeakSet<WebContents>()
 const sessions = new Map<number, EditorSession>()
 const confirming = new Map<string, Promise<EditorResult>>()
 
@@ -76,6 +77,10 @@ async function session(sender: WebContents, target: EditorTarget): Promise<Edito
   open?.close()
   sessions.delete(sender.id)
   const next = await EditorSession.open(target.root, target.assetId, stageId)
+  if (sender.isDestroyed()) {
+    next.close()
+    throw new Error('편집 창이 닫혔습니다.')
+  }
   if (isMotionStage(stageId)) next.rigBuilder = rigBuilderFor(target.root)
   if (stageId === RIG_STAGES[1] || partsStageDirection(stageId) || isMotionStage(stageId)) next.rigTurner = rigTurnerFor(next)
   sessions.set(sender.id, next)
@@ -90,9 +95,12 @@ async function session(sender: WebContents, target: EditorTarget): Promise<Edito
     }
     sender.send(EDITOR_IPC.changed, change)
   })
+  if (sessionWindows.has(sender)) return next
+  sessionWindows.add(sender)
+  const id = sender.id
   sender.once('destroyed', () => {
-    sessions.get(sender.id)?.close()
-    sessions.delete(sender.id)
+    sessions.get(id)?.close()
+    sessions.delete(id)
   })
   return next
 }

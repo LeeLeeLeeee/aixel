@@ -147,7 +147,6 @@ export function PixelTask(p: {
   const [showCleanup, setShowCleanup] = useState(false)
   const [cleanRunId, setCleanRunId] = useState<string | null>(null)
   const [cleanPreview, setCleanPreview] = useState<RunResult | null>(null)
-  const [adviceOpen, setAdviceOpen] = useState(0)
   const [checkSettings, setCheckSettings] = useState(0)
   const [checksOpen, setChecksOpen] = useState(false)
   const selectedCheck = p.taskChecks.selected
@@ -497,7 +496,7 @@ export function PixelTask(p: {
   const showStyle = sideBySide && !!workStyle && !workStyle.missing
   const cleanup = pixel && !clash && !upstream ? (
           <PixelChoices pixel={pixel} focus={focus} onFocus={setFocus} busy={busy}
-            onAction={(a) => void act(a)} adviceBusy={adviceBusy} adviceOpen={adviceOpen} adviceError={adviceError}
+            onAction={(a) => void act(a)} adviceBusy={adviceBusy} adviceError={adviceError}
             onAdvice={(request) => {
               setAdviceBusy(true)
               void window.aixelStages.requestCleanupAdvice(target, request).then((r) => {
@@ -600,17 +599,12 @@ export function PixelTask(p: {
           : touchOnly || waitingRun ? inspect && touchOnly ? command('손질 이어 하기', () => inspect(TOUCH, TOUCH)) : null
             : block ? { ...confirmCommand, disabledWhy: block.text ?? block.label }
               : p.workspace.next ?? (task.confirmHash ? confirmCommand : editCommand))
-  const openCleanup = (settings: boolean): void => {
-    setShowCleanup(true)
-    if (settings) setAdviceOpen((n) => n + 1)
-  }
-  const cleanupCommand: WorkspaceCommand = {
-    ...command('정리 후보', () => openCleanup(false)),
-    aiOptions: <>
-      <button type="button" className="ws-btn" onClick={(event) => { event.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover(); openCleanup(false) }}>후보 열기</button>
-      <button type="button" className="ws-btn" onClick={(event) => { event.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover(); openCleanup(true) }}>AI 추천 설정</button>
-    </>
-  }
+  const cleanupCommand = command('정리 후보', () => setShowCleanup(true))
+  const recalculate = inspect && <>
+    <button type="button" className="ws-btn" disabled={busy || !pixelVersion}
+      onClick={() => inspect(CLEAN, TOUCH)}>정리 다시 계산</button>
+    {!pixelVersion && <span className="hint">픽셀 판을 먼저 확정해야 다시 계산할 수 있습니다.</span>}
+  </>
   const secondary: NonNullable<CharacterNavigation['todo']>['secondary'] = basis ? basisSecondary : upstream ? pick.secondary
     : cleanRun || viewingClean ? []
       : cleanup ? [cleanupCommand]
@@ -708,8 +702,7 @@ export function PixelTask(p: {
                 <button type="button" className="ws-btn" disabled={busy} onClick={() => void updateClean('discard')}>결과 버리기</button>
               </>}
               {skipButton}
-              {inspect && !cleanReadOnly && <button type="button" className="ws-btn" disabled={busy}
-                onClick={() => inspect(CLEAN, TOUCH)}>정리 다시 계산</button>}
+              {!cleanReadOnly && recalculate}
             </div>
             {cleanReview ? <CleanupReviewCard key={shownClean.runId} review={cleanReview} groups={cleanupGroups(cleanReview.plan)}
               gaps={cleanupGaps(cleanReview.plan)} focus={focus?.kind === 'changed' ? null : focus}
@@ -722,8 +715,7 @@ export function PixelTask(p: {
             <div className="run-actions">
               <button type="button" className="ws-btn" data-ws-menu onClick={() => setCheckSettings((n) => n + 1)}>검사 설정</button>
               {skipButton}
-              {inspect && !runOpen && !changedInput && <button type="button" className="ws-btn" disabled={busy}
-                onClick={() => inspect(CLEAN, TOUCH)}>정리 다시 계산</button>}
+              {!runOpen && !changedInput && recalculate}
               <button type="button" className="ws-btn" onClick={() => { setShowCleanup(false); setFocus(null) }}>손질로 돌아가기</button>
             </div>
             {cleanup}
