@@ -6,6 +6,7 @@
  * motion is taken by cut id: only cuts whose pose changed or that are new are built again, the rest keep their
  * placements and touched shapes.
  */
+import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -308,7 +309,7 @@ export type PoseProjection = (fit: MannequinFit, dir?: Direction, previous?: Mot
   frames: NonNullable<Parameters<typeof modelPlan>[4]>
 }
 
-type MadeMotion = { dir?: Direction; name: string; source: VersionFile<PixelDocument> }
+type MadeMotion = { freshId?: string; dir?: Direction; name: string; source: VersionFile<PixelDocument> }
 
 /** Writes one rig motion per item from library motion `doc` v`version`, all pinned to it; the first id. */
 async function writeModelMotions(asset: AssetHandle, base: string, motionId: string, doc: MotionDoc, version: number, made: MadeMotion[], later: string[], options: PythonOptions, picture: MotionPicture, project?: PoseProjection, baseModel?: ModelSource): Promise<string> {
@@ -318,7 +319,9 @@ async function writeModelMotions(asset: AssetHandle, base: string, motionId: str
     const projection = project?.(fit, item.dir)
     const applied = projection?.fit ?? (baseModel ? { ...fit, motionRest: baseModel.motionRest } : motionFit(fit, asset.meta.initialPose))
     const built = await planFromModel(asset, item.source.document, applied, doc, options, 0, projection?.frames)
-    const id = motionStageId(motionIdFor(asset.meta, item.name))
+    const motionIdForName = item.freshId ?? motionIdFor(asset.meta, item.name)
+    asset.meta.motions[item.name] = motionIdForName
+    const id = motionStageId(motionIdForName)
     firstId ||= id
     const stage = new StageStore<PixelDocument>(asset, id)
     const model: ModelSource = {
@@ -352,7 +355,8 @@ export async function createModelMotion(target: { root: string; assetId: string 
     const asset = await stageAsset(target)
     if (!asset.meta.partRig) throw new Error('라이브러리 동작은 부위 리그 캐릭터에만 옮길 수 있습니다')
     // Keep the old sheet and its versions intact. Allocate a fresh stage only for this exact migration.
-    if (legacyStage && asset.meta.motions[name] === legacyStage) delete asset.meta.motions[name]
+    const migrating = legacyStage && asset.meta.motions[name] === legacyStage
+    if (migrating) delete asset.meta.motions[name]
     const problem = await modelMotionNameProblem(asset, name)
     if (problem) throw new Error(problem)
     const source = (await latestReference(asset, 'rig'))!
@@ -360,7 +364,7 @@ export async function createModelMotion(target: { root: string; assetId: string 
     // M10f (design 7-4): one rig motion per direction with its own rig, the drawn ones named `<name>-<dir>` with
     // `of` and `dir`; a drawn direction whose 08 is not confirmed yet is left out and said on the base motion.
     const later: string[] = []
-    const made: MadeMotion[] = [{ name, source }]
+    const made: MadeMotion[] = [{ name, source, ...(migrating && { freshId: randomUUID() }) }]
     for (const dir of asset.meta.directionParts ?? []) {
       const turned = await latestReference(asset, 'rig', dir)
       if (!turned) later.push(laterNote(dir))

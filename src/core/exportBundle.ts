@@ -198,12 +198,16 @@ async function readPending(stageDir: string): Promise<PendingExport | null> {
 
 /**
  * The confirmed version a bundle went out from when the app stopped after publishing and before writing
- * `exported/v<N>.json`: the pending note names it and the published bundle carries its export version.
+ * `exported/v<N>.json`: the pending note names it and the live or archived bundle confirms its export version and body setting.
  */
-export async function pendingExport(lib: Library, assetId: string, stageDir: string): Promise<PendingExport | null> {
+export async function pendingExport(asset: AssetHandle, stageDir: string): Promise<PendingExport | null> {
   const pending = await readPending(stageDir)
   if (!pending) return null
-  return (await publishedVersion(libraryPaths.export(lib.root, assetId))) === pending.exportVersion ? pending : null
+  const current = (await readPublishedBundle(asset))?.exportJson
+  const number = rigConfigurationNumber(asset.meta)
+  if (current?.exportVersion === pending.exportVersion && (current.rigConfiguration ?? 1) === number) return pending
+  const archived = await archivedManifest(asset, pending.exportVersion)
+  return archived?.exportVersion === pending.exportVersion && (archived.rigConfiguration ?? 1) === number ? pending : null
 }
 
 /**
@@ -339,13 +343,17 @@ export async function readPublishedBundle(asset: AssetHandle): Promise<Published
   return { dir, exportJson, at: exportJson.exportedAt ?? (await stat(path)).mtime.toISOString() }
 }
 
+async function archivedManifest(asset: AssetHandle, version: number): Promise<ExportJson | null> {
+  const path = join(asset.dir, 'sent-bundles', String(version), 'bundle', 'export.json')
+  return await exists(path) ? await readJson(path) as ExportJson : null
+}
+
 async function previouslySentMotionsMissing(asset: AssetHandle, names: ReadonlySet<string>): Promise<string[]> {
   const published = await readPublishedBundle(asset)
   const archives = join(asset.dir, 'sent-bundles')
   const files = await exists(archives) ? await readdir(archives) : []
   const bundleMotions = await Promise.all(files.filter(name => /^[1-9]\d*$/.test(name)).map(async name => {
-    const manifest = await readJson(join(archives, name, 'bundle', 'export.json')) as ExportJson
-    return manifest.motions
+    return (await archivedManifest(asset, Number(name)))?.motions
   }))
   const currentIds = new Set([...names].map(name => asset.meta.motions[name]).filter(Boolean))
   const missing = new Set<string>()
@@ -366,8 +374,8 @@ export async function publishedFile(published: PublishedBundle, path: string): P
 }
 
 /** Each stage version can retain just one mark. A published pending note supersedes older marks of the same versions. */
-export async function bundleHistory(asset: AssetHandle, published: PublishedBundle | null): Promise<ExportHistoryEntry[]> {
-  const roots = await Promise.all(configurationNumbers(asset.meta).map(async number => {
+export async function bundleHistory(asset: AssetHandle, published: PublishedBundle | null, configuration?: number): Promise<ExportHistoryEntry[]> {
+  const roots = await Promise.all((configuration === undefined ? configurationNumbers(asset.meta) : [configuration]).map(async number => {
     const root = join(configurationRoot(asset, number), 'stages')
     return { root, number, dirs: await exists(root) ? (await readdir(root, { withFileTypes: true })).filter(dir => dir.isDirectory()) : [] }
   }))
@@ -394,11 +402,15 @@ export async function bundleHistory(asset: AssetHandle, published: PublishedBund
   if (await exists(archives)) {
     for (const name of await readdir(archives)) {
       if (!/^[1-9]\d*$/.test(name)) continue
+      if (configuration !== undefined) {
+        const manifest = await archivedManifest(asset, Number(name))
+        if (!manifest || (manifest.rigConfiguration ?? 1) !== configuration) continue
+      }
       const entry = await readJson(join(archives, name, 'history.json')) as ExportHistoryEntry
       groups.set(entry.exportVersion, entry)
     }
   }
-  if (published) groups.set(published.exportJson.exportVersion, { exportVersion: published.exportJson.exportVersion, at: published.at, stages: [] })
+  if (published && (configuration === undefined || (published.exportJson.rigConfiguration ?? 1) === configuration)) groups.set(published.exportJson.exportVersion, { exportVersion: published.exportJson.exportVersion, at: published.at, stages: [] })
   const sent = new Map<string, { exportVersion: number; stageId: string; version: number }>()
   for (const mark of marks.flat()) {
     const key = `${mark.number}/${mark.stageId}/${mark.version}`
@@ -594,8 +606,8 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
   if (expected && expected.baseStageId !== stage.stageId) {
     throw new Error(`${EXPORT_PLAN_CHANGED}기준 그림 단계가 바뀌었습니다. 화면을 보고 다시 보내 주세요.`)
   }
-  if (stage.stageId === PARTS) await finishPending(lib, asset, new StageStore(asset, method.exportStage).dir)
-  await finishPending(lib, asset, stage.dir)
+  if (stage.stageId === PARTS) await finishPending(asset, new StageStore(asset, method.exportStage).dir)
+  await finishPending(asset, stage.dir)
   const version = only === undefined ? await stage.latestVersion() : await stage.readVersion(only)
   if (!version) throw new Error(`확정한 판이 없어 내보낼 수 없습니다(${stage.stageId} 단계). 먼저 확정해 주세요`)
   if (asset.meta.kind === 'door') {
@@ -751,7 +763,7 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
       await markExported(asset, stage.dir, pending)
     } catch (error) {
       if (!expected) throw error
-      await finishPending(lib, asset, stage.dir).catch((cause: unknown) => {
+      await finishPending(asset, stage.dir).catch((cause: unknown) => {
         throw new CodedError(EXPORT_MARKS_RECOVERY_FAILED, 'send-state', { cause })
       })
     }
@@ -781,9 +793,9 @@ async function markExported(asset: AssetHandle, stageDir: string, pending: Pendi
 }
 
 /** Writes the marks a stopped export left out, or drops a note whose bundle was never published. */
-async function finishPending(lib: Library, asset: AssetHandle, stageDir: string): Promise<void> {
+async function finishPending(asset: AssetHandle, stageDir: string): Promise<void> {
   if (!(await readPending(stageDir))) return
-  const pending = await pendingExport(lib, asset.meta.assetId, stageDir)
+  const pending = await pendingExport(asset, stageDir)
   if (pending) return markExported(asset, stageDir, pending)
   await rm(pendingPath(stageDir), { force: true })
 }

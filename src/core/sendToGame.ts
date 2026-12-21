@@ -8,7 +8,7 @@ import { roomCompatibilityWarning } from '../shared/profileCompatibility'
 import { parseQuarterSides } from '../shared/quarterSides'
 import { NO_PROFILE_DEFAULTS } from '../shared/stages'
 import { TILE_KIND_BUNDLE_FILES } from '../shared/tileKinds'
-import { openAsset, type AssetHandle } from './asset'
+import { openAsset, rigConfigurationNumber, type AssetHandle } from './asset'
 import {
   alreadySent, bundleDirections, bundleHistory, pendingExport, publishedFile, publishedVersion, readPublishedBundle, renderExportPreviewCut, samePublishedBundle,
   selectExportPreview, writeExportBundle, type ExportOptions, type PublishedBundle
@@ -45,7 +45,7 @@ const NO_BASE = '확정한 판이 없어 게임에 보낼 수 없습니다. 먼�
  * A bundle published just before the app stopped counts too; the next send writes its missing mark.
  */
 export async function exportedAs(stage: StageStore, version: number): Promise<number | null> {
-  const pending = await pendingExport(stage.asset.lib, stage.asset.meta.assetId, stage.dir)
+  const pending = await pendingExport(stage.asset, stage.dir)
   if (pending?.version === version) return pending.exportVersion
   return markedExport(stage, version)
 }
@@ -61,7 +61,7 @@ export async function publishedEffectVersion(stage: StageStore): Promise<number 
   const { lib, meta: { assetId } } = stage.asset
   const published = await publishedVersion(libraryPaths.export(lib.root, assetId))
   if (!published) return null
-  const pending = await pendingExport(lib, assetId, stage.dir)
+  const pending = await pendingExport(stage.asset, stage.dir)
   if (pending?.exportVersion === published) return pending.version
   for (const version of (await stage.listVersions()).reverse()) {
     if (await markedExport(stage, version) === published) return version
@@ -99,13 +99,17 @@ export async function bundleExportedAs(stage: StageStore, version: number, newes
   if (meta.kind === 'tileset' && await publishedVersion(libraryPaths.export(lib.root, meta.assetId)) !== sent) return null
   if (!newest || meta.method !== 'pixel' || stage.stageId !== await exportStageOf(stage.asset)) return sent
   if (meta.kind === 'tileset' && !await samePublishedQuarterSides(stage.asset)) return null
+  if (meta.kind === 'character' && meta.rigConfigurations) {
+    const manifest = (await readPublishedBundle(stage.asset))?.exportJson
+    if (manifest?.exportVersion !== sent || (manifest.rigConfiguration ?? 1) !== rigConfigurationNumber(meta)) return null
+  }
   if (meta.kind === 'wall') {
     const published = await readPublishedBundle(stage.asset)
     if (Object.hasOwn(published?.exportJson.files ?? {}, 'shade.png')) return null
   }
   const finish = await sentFinish(stage.asset)
   if (finish !== undefined && !sameFinish(finish, stage.asset.meta.finish)) return null
-  const pending = await pendingExport(stage.asset.lib, stage.asset.meta.assetId, stage.dir)
+  const pending = await pendingExport(stage.asset, stage.dir)
   for (const { stage: motion, latest } of await findMotions(stage.asset)) {
     if (!latest) continue
     const marked = pending?.motions?.[motion.stageId]?.version === latest.version

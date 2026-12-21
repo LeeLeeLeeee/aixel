@@ -8,17 +8,22 @@ import {
   assetPaths, configurationNumbers, configurationRoot, openAsset, parseAssetMeta,
   rigConfigurationFields, rigConfigurationNumber, rigConfigurationRevision, withRigConfiguration, type AssetHandle, type RigConfigurationFields
 } from '../asset'
+import { applyValueChange } from '../edits'
 import { loadLibraryBodyPlans } from '../bodyPlanStore'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { refuseHeld } from '../migrationHold'
 import { stageClaims, withRunClaims, type RunClaim } from '../runClaims'
-import { StageStore } from '../stage'
+import { documentHash, StageStore } from '../stage'
 import { withMetaLock, withStageLock, withStageLocks } from '../stageLock'
+import { BASE_PICTURE } from '../methods/pixel'
+import { deleteFrame } from '../methods/pixel/frameChanges'
 import type { PixelDocument } from '../methods/pixel/document'
 import { bodyBaseDirection, CLEAN, defaultsFor, DESIGN, directionDefaults, PIXEL, readCharacterSpec, stageAsset, TOUCH, withBodySize } from './character'
 import { ASSET_INPUTS_FILE } from '../kinds/tileRegistry'
 import { designHandoff } from './designPreview'
 import { graphLock, readCandidates } from './state'
+import { PIXEL_HANDOFF_FILE } from './pixelHandoff'
+import { hasPendingPixelHandoff } from './taskCleanup'
 
 import type { RunView } from '../../shared/runs'
 
@@ -63,6 +68,51 @@ async function checkRuns(asset: AssetHandle, claimGoing: (claims: RunClaim[]) =>
   }
 }
 
+function pictureWithoutMotions(document: PixelDocument): PixelDocument {
+  if (!document.tags.some(tag => tag.name.normalize('NFC') !== BASE_PICTURE)) return document
+  const basis = document.tags.find(tag => tag.name.normalize('NFC') === BASE_PICTURE)
+  const frameId = basis?.from ?? document.frames[0].id
+  let picture = { ...document, tags: basis ? [{ ...basis, to: frameId }] : [] }
+  for (const frame of document.frames) {
+    if (frame.id !== frameId) {
+      picture = deleteFrame(picture, frame.id).reduce((doc, change) => applyValueChange(doc, change, 'forward'), picture)
+    }
+  }
+  return picture
+}
+
+async function keepOnlyBasisPictures(asset: AssetHandle, dir: string) {
+  const touch = new StageStore<PixelDocument>(asset, TOUCH)
+  const rewritten = new Map<number, string>()
+  for (const number of await touch.listVersions()) {
+    const path = join(dir, 'versions', `v${number}.json`)
+    const version = await touch.readVersion(number)
+    const document = pictureWithoutMotions(version.document)
+    if (document === version.document) continue
+    const hash = documentHash(document)
+    rewritten.set(number, hash)
+    await writeJsonAtomic(path, { ...(await readJson(path) as object), document, documentHash: hash })
+  }
+  if (!await touch.hasDraft()) return
+  const path = join(dir, 'draft.json')
+  const draft = await touch.readDraft()
+  const document = pictureWithoutMotions(draft.document)
+  if (document === draft.document && !rewritten.size) return
+  const remap = <T extends { stageId: string; version: number; hash: string }>(ref: T): T => {
+    const hash = ref.stageId === TOUCH && rewritten.get(ref.version)
+    return hash ? { ...ref, hash } : ref
+  }
+  const origin = draft.origin && {
+    ...draft.origin,
+    inputs: draft.origin.inputs.map(remap),
+    startedFrom: draft.origin.startedFrom && remap(draft.origin.startedFrom),
+    ...(draft.origin.kept && { kept: draft.origin.kept.map(remap) })
+  }
+  await writeJsonAtomic(path, { ...(await readJson(path) as object), document, origin, history: { done: [], undone: [] } })
+  await rm(join(dir, 'edits'), { recursive: true, force: true })
+  await rm(join(dir, 'attempts'), { recursive: true, force: true })
+}
+
 async function seedConfiguration(asset: AssetHandle, destination: string, reuse: boolean, plan: BodyPlanRef) {
   const source = configurationRoot(asset)
   const spec = await readCharacterSpec(asset)
@@ -84,7 +134,7 @@ async function seedConfiguration(asset: AssetHandle, destination: string, reuse:
     }
   }
   await writeJsonAtomic(join(destination, 'character-request.json'), { ...spec, defaults, mannequinReference: false })
-  const files = [ASSET_INPUTS_FILE, ...(reuse ? ['.design-sizes.json'] : [])]
+  const files = [ASSET_INPUTS_FILE, ...(reuse ? ['.design-sizes.json', 'design-redraw.json', PIXEL_HANDOFF_FILE] : [])]
   for (const file of files) {
     if (await exists(join(source, file))) await cp(join(source, file), join(destination, file))
   }
@@ -96,9 +146,9 @@ async function seedConfiguration(asset: AssetHandle, destination: string, reuse:
   for (const id of [DESIGN, PIXEL, CLEAN, TOUCH]) {
     const dir = assetPaths.stage(source, id)
     if (await exists(dir)) {
-      await cp(dir, assetPaths.stage(destination, id), {
-        recursive: true, filter: path => !['.lock', 'exported'].includes(basename(path))
-      })
+      const copied = assetPaths.stage(destination, id)
+      await cp(dir, copied, { recursive: true, filter: path => !['.lock', 'exported'].includes(basename(path)) })
+      if (id === TOUCH) await keepOnlyBasisPictures(asset, copied)
     }
   }
 }
@@ -119,6 +169,7 @@ export async function switchRigConfiguration(
     const root = configurationRoot(asset)
     return withStageLocks(root, async () => {
       if (await designHandoff(root)) throw new Error('확정한 시안을 픽셀 단계에 넘긴 뒤 몸 설정을 바꿔 주세요.')
+      if (await hasPendingPixelHandoff(asset)) throw new Error('새 디자인을 손질에 적용할지 고른 뒤 몸 설정을 바꿔 주세요.')
       const stages = join(root, 'stages')
       if (await exists(stages)) {
         for (const entry of await readdir(stages, { withFileTypes: true })) {
@@ -162,21 +213,24 @@ export async function switchRigConfiguration(
           return await new StageStore(asset, TOUCH).latestVersion() ? TOUCH : DESIGN
         }
         number = Math.max(...configurationNumbers(asset.meta)) + 1
-        fields = { partRig: body.partRig, bodyPlan: body.bodyPlan, initialPose, motions: {}, mannequin: true as const,
-          directionSet: asset.meta.directionSet, heldArm: body.partRig === 'biped' ? asset.meta.heldArm : undefined }
-        if (change.reuseBasis) {
-          const touch = await new StageStore<PixelDocument>(asset, TOUCH).latestVersion()
-          const nextBase = characterViewpoint(await directionDefaults(asset), fields).base
-          if (!touch || await bodyBaseDirection(asset, touch.document) !== nextBase) {
-            throw new Error('기준 그림의 방향이 새 몸 설정과 다릅니다. 시안부터 시작해 주세요.')
-          }
-        }
+        fields = { partRig: body.partRig, bodyPlan: body.bodyPlan, initialPose, motions: {}, mannequin: true as const }
         nextStage = change.reuseBasis ? MANNEQUIN_STAGE : DESIGN
       }
       const path = assetPaths.meta(asset.dir)
       await withMetaLock(asset.dir, async () => {
         await refuseHeld(asset.dir, 'edit')
         const disk = parseAssetMeta(await readJson(path))
+        const current = { ...asset, meta: disk }
+        if (!('restore' in change)) {
+          fields = { ...fields, directionSet: disk.directionSet, heldArm: fields.partRig === 'biped' ? disk.heldArm : undefined }
+          if (change.reuseBasis) {
+            const touch = await new StageStore<PixelDocument>(current, TOUCH).latestVersion()
+            const nextBase = characterViewpoint(await directionDefaults(current), fields).base
+            if (!touch || await bodyBaseDirection(current, touch.document) !== nextBase) {
+              throw new Error('기준 그림의 방향이 새 몸 설정과 다릅니다. 시안부터 시작해 주세요.')
+            }
+          }
+        }
         saved[active] = rigConfigurationFields(disk)
         const next = { ...withRigConfiguration(disk, fields), rigConfigurations: { active: number, revision: revision + 1, saved } }
         if (!nextPlan || 'restore' in change) {
@@ -188,7 +242,7 @@ export async function switchRigConfiguration(
         await mkdir(parent, { recursive: true })
         const temporary = await mkdtemp(join(parent, '.new-'))
         try {
-          await seedConfiguration(asset, temporary, change.reuseBasis, nextPlan)
+          await seedConfiguration(current, temporary, change.reuseBasis, nextPlan)
           // Unallocated directories can only be leftovers from a switch interrupted before publishing meta.json.
           await rm(destination, { recursive: true, force: true })
           await rename(temporary, destination)
