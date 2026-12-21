@@ -6,6 +6,7 @@ The clear lower side of a mixed piece is the empty place, not a hole; a hole in 
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
@@ -254,6 +255,55 @@ class EmptyLowerFit(unittest.TestCase):
         self.assertFalse(holes[4, 2])
         self.assertTrue(holes[4, 4:6].all())
 
+    def test_source_only_enclosure_survives_quarter_fit_diagnostics(self):
+        settings, picture, band = edge_island("quarter")
+        drawn = magnified(picture)
+        # A one-source-pixel outline encloses 36 pixels but all four logical cells stay clear.
+        square = drawn[28:36, 360:368]
+        self.assertFalse(square[..., 3].any())
+        square[:] = [*COLORS_RGB[0], 255]
+        square[1:-1, 1:-1] = 0
+        result = tile_fit.fit("tileset", drawn, settings, COLORS, keep=(picture, band, None))
+        self.assertFalse(result["logical"][7:9, 90:92, 3].any())
+        self.assertIsNotNone(result["failure"])
+        self.assertIn("4개", result["failure"]["message"])
+
+    def test_sealing_only_the_source_channel_loses_no_required_pixels(self):
+        a = np.full((10, 10), 255, dtype=np.uint8)
+        a[4, 5:] = 0
+        mask = Image.fromarray(a)
+        source = magnified(a)
+        source[16:20, 22] = 255
+        defects = tile_fit.tileset_source_holes(Image.fromarray(source), mask, Image.new("L", mask.size), cover_shape=mask)
+        self.assertIsNotNone(defects)
+        self.assertTrue(defects[4, 5])
+        self.assertEqual(defects.sum(), 1)
+
+    def test_only_source_needs_full_resolution_connectivity(self):
+        a = np.full((10, 10), 255, dtype=np.uint8)
+        a[4, 5] = 0
+        mask = Image.fromarray(a)
+        source = magnified(a)
+        source[16, 19] = 0
+        with patch.object(tile_fit, "exterior_transparency", wraps=tile_fit.exterior_transparency) as flood:
+            defects = tile_fit.tileset_source_holes(Image.fromarray(source), mask, Image.new("L", mask.size), cover_shape=mask)
+        self.assertIsNone(defects)
+        self.assertEqual(sum(call.args[0].size == (40, 40) for call in flood.call_args_list), 1)
+
+    def test_isolated_opaque_side_pixel_is_also_marked(self):
+        for view in ("top-down", "side", "quarter"):
+            with self.subTest(view=view):
+                settings, picture, band = edge_island(view)
+                solid = picture[..., 3] == 255
+                edge = band & solid & ~dilate(solid & ~band, connectivity=8) & dilate(~solid, connectivity=4)
+                y, x = np.argwhere(edge[1:-1, 1:-1])[0] + 1
+                drawn = picture.copy()
+                drawn[y-1:y+2, x-1:x+2] = 0
+                drawn[y, x] = picture[y, x]
+                result = self.design_fit(settings, picture, drawn, band)
+                self.assertEqual(result["placed"][y, x, 3], 255)
+                self.assertTrue(result["specks"][y, x])
+
     def test_source_hole_touching_a_blocked_reference_channel(self):
         a = np.full((10, 10), 255, dtype=np.uint8)
         a[4, 5:] = 0
@@ -269,7 +319,8 @@ class EmptyLowerFit(unittest.TestCase):
         defects = holes()
         self.assertIsNotNone(defects)
         self.assertTrue(defects[4, 4])
-        self.assertEqual(defects.sum(), 1)
+        self.assertTrue(defects[4, 5])
+        self.assertEqual(defects.sum(), 2)
 
     def test_reference_pocket_does_not_hide_a_deeper_cut(self):
         a = np.full((10, 10), 255, dtype=np.uint8)

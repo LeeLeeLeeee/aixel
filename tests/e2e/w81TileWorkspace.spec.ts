@@ -209,7 +209,11 @@ test('E01 · 재질 사각형 이동, 3×3 동시 칠하기, 한 쌍 이음새�
   }
 })
 
-test('E02 · 벽의 막힌 후보는 별도로 손질하고 검사한 뒤 받아야 저장됨', async () => {
+test('E02 · 벽의 막힌 후보는 별도로 손질하고 검사한 뒤 받아야 저장됨', async () => wallCandidate())
+test('E02 · 앱을 옮긴 뒤 현재 경로의 스크립트로 다시 검사한다', async () => wallCandidate('moved'))
+test('E02 · Python 경로를 생략한 기록은 python3과 비교한다', async () => wallCandidate('default'))
+
+async function wallCandidate(legacy?: 'moved' | 'default') {
   test.skip(!process.env.AIXEL_TEST_PYTHON, '벽 검사에 Python이 필요합니다')
   test.setTimeout(60_000)
   registerBuiltinMethods()
@@ -281,6 +285,27 @@ test('E02 · 벽의 막힌 후보는 별도로 손질하고 검사한 뒤 받아
     const reply = await page.evaluate((id) => window.aixelRuns.runResult(id), runId)
     if (!reply.ok || !reply.result?.tileRepair) throw new Error('후보 손질본을 읽지 못했습니다.')
     const { aiHash, tileRepair } = reply.result
+    if (legacy) {
+      await app.close()
+      const path = join(runFolder, runId, 'prepared.json')
+      const saved = JSON.parse(await readFile(path, 'utf8'))
+      const moved = join(fixture.userData, 'old-app')
+      if (legacy === 'moved') saved.resourceRoot = moved
+      else delete saved.pythonPath
+      await writeJsonAtomic(path, saved)
+      await writeJsonAtomic(join(fixture.userData, 'stage-settings.json'), { agyDraw: false, pythonPath: process.env.AIXEL_TEST_PYTHON })
+      app = await electron.launch(fixture.launch)
+      const reopened = await app.firstWindow()
+      await button(reopened, '종탑 벽').click()
+      const checked = await reopened.evaluate((request) => window.aixelRuns.repairTile(request), {
+        runId, hash: aiHash, action: { kind: 'check' as const }
+      })
+      if (!checked.ok) throw new Error(checked.error)
+      const notice = checked.result?.tileRepair?.pythonNotice
+      expect(notice).toContain(legacy === 'moved' ? moved + ' → ' + process.cwd() : 'python3 → ' + process.env.AIXEL_TEST_PYTHON)
+      expect(JSON.parse(await readFile(path, 'utf8'))).toEqual(saved)
+      return
+    }
     const cut = tileRepair.work.cuts[0].id
     const protectedCell = { ...joinHole, y: joinHole.y + 1, color: colors[1] }
     const refused = await page.evaluate((request) => window.aixelRuns.repairTile(request), {
@@ -382,7 +407,7 @@ test('E02 · 벽의 막힌 후보는 별도로 손질하고 검사한 뒤 받아
     await app?.close()
     await fixture.dispose()
   }
-})
+}
 
 test('E03 · 타일셋의 두 시작 방식, 47번째 조각과 쿼터뷰 움직임', async () => {
   test.skip(!process.env.AIXEL_TEST_PYTHON, '타일과 움직임 굽기에 Python이 필요합니다')

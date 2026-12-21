@@ -153,6 +153,7 @@ export interface EdgePieceCheck {
   sent: string
   errors: { x: number; y: number }[]
   putBack: { x: number; y: number }[]
+  specks: { x: number; y: number }[]
 }
 
 export interface EdgeCheckReport {

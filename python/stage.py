@@ -788,6 +788,8 @@ def edge_check(image, spec, run_dir):
     holes = result.get("bandHoles")
     if holes is not None:
         Image.fromarray(np.where(holes, 255, 0).astype(np.uint8)).save(run_dir / "band-holes.png")
+    if "specks" in result:
+        Image.fromarray(np.where(result["specks"], 255, 0).astype(np.uint8)).save(run_dir / "band-specks.png")
     cleared = result.get("cleared")
     return {"ok": True, "colors": colors, "cleared": int(cleared.sum()) if cleared is not None else 0,
             "specks": int(result["specks"].sum()) if "specks" in result else 0,

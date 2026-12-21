@@ -1159,7 +1159,7 @@ export function registerStageIpc(): void {
     // A failed check is tried again, so Pillow and NumPy installed into the same Python are seen without a restart.
     const cached = pythonProbe?.path === pythonPath ? await pythonProbe.result : null
     const status = cached?.ok ? cached : await probePython(pythonPath)
-    if (status.ok) return { ...status, automatic: pythonPath !== configuredPath }
+    if (status.ok) return { ...status, automatic: pythonAutomatic }
     captureError(status.error, { code: status.code })
     return { ...status, ...(status.missing && { installCommand: pythonInstallCommand(pythonPath, status.missing) }) }
   })

@@ -59,18 +59,23 @@ async function check(dir: string) {
     })
   ])
   expect(Array.from(new Set(placed.data.filter((_, i) => i % 4 === 3))).sort()).toEqual([0, 255])
-  const counts = edgeCheckCounts({ tileset, shape, band, placed, restored, holes, allowed: new Set(report.colors), uses: null })
+  const specks = report.specks ? await mask('band-specks.png') : null
+  const counts = edgeCheckCounts({ tileset, shape, band, placed, restored, holes, specks, allowed: new Set(report.colors), uses: null })
   const empty = counts.pieces.reduce((sum, piece) => sum + piece.empty, 0)
-  return { counts, empty, report, shape, band, placed, holes }
+  return { counts, empty, report, shape, band, placed, holes, specks }
 }
 
 it('실제 옆뷰 AI 결과에서 허용 띠 안의 열린 경계를 받아들이고 외딴 점을 보존해 알린다', async () => {
-  const { counts, empty, report } = await check(await fixture('side'))
+  const { counts, empty, report, shape, specks } = await check(await fixture('side'))
   expect(report.checks.find(({ id }) => id === 'alpha')?.ok).toBe(true)
   expect(empty).toBe(0)
   expect(counts.pieces.every((piece) => piece.offPalette === 0)).toBe(true)
   expect(counts).toMatchObject({ pairs: 128, seamPixels: 0 })
-  expect(report).toMatchObject({ cleared: 0, specks: 27 })
+  expect(report).toMatchObject({ cleared: 0, specks: 44 })
+  // A two-pixel mark straddles the boundary, adding one clear cell to the 27 wholly on the clear side.
+  expect(specks?.filter((marked, i) => marked && shape.data[i * 4 + 3] === 0).length).toBe(28)
+  expect(specks?.filter((marked, i) => marked && shape.data[i * 4 + 3] === 255).length).toBe(16)
+  expect(counts.pieces.flatMap((piece) => piece.specks).length).toBeGreaterThan(0)
 })
 
 it('실제 쿼터뷰 AI 결과에서 마름모 가장자리를 되돌리고 128쌍이 이어진다', async () => {

@@ -279,18 +279,28 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
     return () => { live = false }
   }, [report])
   const beforePieces = sentPieces ?? shapePieces
-  const [compare, setCompare] = useState<'none' | 'slide' | 'overlay'>('slide')
+  const [compare, setCompare] = useState<'none' | 'slide' | 'overlay' | 'specks'>('slide')
   const [overlayAlpha, setOverlayAlpha] = useState(50)
-  const overlayPieces = useMemo(() => resultPieces && beforePieces && compare === 'overlay' ? resultPieces.map((piece, m) => {
-    const canvas = document.createElement('canvas')
-    canvas.width = piece.width
-    canvas.height = piece.height
-    const ctx = canvas.getContext('2d')!
-    ctx.drawImage(piece, 0, 0)
-    ctx.globalAlpha = overlayAlpha / 100
-    ctx.drawImage(beforePieces[m], 0, 0)
-    return canvas
-  }) : null, [resultPieces, beforePieces, compare, overlayAlpha])
+  const previewPieces = useMemo(() => {
+    const mark = compare === 'specks' && report?.specks
+    const overlay = compare === 'overlay' && beforePieces
+    if (!resultPieces || (!mark && !overlay)) return resultPieces
+    return resultPieces.map((piece, m) => {
+      const canvas = document.createElement('canvas')
+      canvas.width = piece.width
+      canvas.height = piece.height
+      const ctx = canvas.getContext('2d')!
+      ctx.drawImage(piece, 0, 0)
+      if (overlay) {
+        ctx.globalAlpha = overlayAlpha / 100
+        ctx.drawImage(overlay[m], 0, 0)
+      } else {
+        ctx.fillStyle = '#ff00ff'
+        for (const { x, y } of report?.pieces[m].specks ?? []) ctx.fillRect(x, y, 1, 1)
+      }
+      return canvas
+    })
+  }, [resultPieces, beforePieces, compare, overlayAlpha, report])
 
   // ── the blocked piece window ──
   const [fixing, setFixing] = useState(false)
@@ -448,7 +458,7 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
     }
     return ''
   }
-  const sheetPieces = (phase === 'result' || phase === 'blocked') && resultPieces ? resultPieces : phase === 'received' && received ? received
+  const sheetPieces = (phase === 'result' || phase === 'blocked') && resultPieces ? (compare === 'specks' ? previewPieces : resultPieces) : phase === 'received' && received ? received
     : bandOn ? bandPieces : shapePieces
   const sheet = <div className="es-sheet" role="group" aria-label="16조각" style={{ width: SHEET_CELL * 4, height: SHEET_CELL * (quarter ? 2 : 4) }}>
     {sheetPieces?.map((piece, m) => <SheetPiece key={m} piece={piece} m={m} quarter={quarter} words={words(m)}
@@ -507,7 +517,12 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
         <Line name="팔레트 밖 색" value="0" />
       </>}
       <Line name="되돌린 픽셀" value={`${report.restored} · 알림`} note />
-      {report.specks ? <Line name="띠 안 외딴 점" value={`${report.specks}픽셀 보존 · 장식인지 확인`} note /> : null}
+      {report.specks ? <>
+        <Line name="띠 안 외딴 점" value={`${report.specks}픽셀 보존 · 장식인지 확인`} note />
+        <button type="button" className="ws-btn" aria-pressed={compare === 'specks'}
+          onClick={() => setCompare(compare === 'specks' ? 'none' : 'specks')}>외딴 점 위치 보기</button>
+        {compare === 'specks' ? <p className="tm-dim">분홍 = 외딴 점 · 같은 조각의 위치를 모아 표시</p> : null}
+      </> : null}
       {report.cleared ? <Line name="빈 곳에서 지운 픽셀" value={`${report.cleared} · 알림`} note /> : null}
       {report.fitProblems.map((problem) => <p key={problem} className="ep-bad-text">{problem}</p>)}
       <p className="tm-dim">띠 밖은 앱이 모양대로 되돌림 · 남은 오류만 막힘</p>
@@ -524,7 +539,7 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
   </div>
 
   // ── canvas ──
-  const mapPieces = (phase === 'result' || phase === 'blocked') && resultPieces ? (compare === 'overlay' && overlayPieces ? overlayPieces : resultPieces)
+  const mapPieces = (phase === 'result' || phase === 'blocked') && previewPieces ? previewPieces
     : phase === 'received' ? received
     : bandOn ? bandPieces : shapePieces
   const shapeName = asked && phase !== 'prep' && phase !== 'changed' ? '보낸 경계 모양' : '경계 모양'

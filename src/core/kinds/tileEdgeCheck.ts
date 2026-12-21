@@ -18,6 +18,7 @@ export interface EdgeCheckInput {
   restored: Uint8Array | null
   /** Enclosed gaps over empty space, including outside the band, as 02 detects them. */
   holes?: Uint8Array | null
+  specks?: Uint8Array | null
   /** Colours that may be used: the shape's own, the palette and the two materials'. */
   allowed: ReadonlySet<string>
   /** How many test-map cells use each piece; null without a map. */
@@ -39,6 +40,7 @@ export interface EdgePieceCount {
   sent: Rgba
   errors: { x: number; y: number }[]
   putBack: { x: number; y: number }[]
+  specks: { x: number; y: number }[]
 }
 
 export interface EdgeCheckCounts {
@@ -65,7 +67,7 @@ export function edgeCheckCounts(input: EdgeCheckInput): EdgeCheckCounts {
   for (let piece = 0; piece < 16; piece++) {
     const at = places.filter(({ mask }) => mask === piece)
     const first = at[0]
-    const errors = new Set<number>(), putBack = new Set<number>()
+    const errors = new Set<number>(), putBack = new Set<number>(), specks = new Set<number>()
     const count = { empty: 0, closed: 0, offPalette: 0, restored: 0, changed: 0, band: 0 }
     const toFill: number[] = []
     for (const { x: tx, y: ty } of at) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -74,6 +76,7 @@ export function edgeCheckCounts(input: EdgeCheckInput): EdgeCheckCounts {
       // 02 puts back what was drawn off the face too (쿼터뷰 마름모 밖): that is 알림 as well.
       if (restored?.[i]) { count.restored++; putBack.add(local) }
       if (!tileFacePixel(tileset, x, y)) continue
+      if (input.specks?.[i]) specks.add(local)
       if (band[i]) { count.band++; if (differs(i)) count.changed++ }
       // The fitted mask can include a gap outside the band. Locked material must also stay opaque.
       const empty = Boolean(bandHoles?.[i]) ||
@@ -95,8 +98,9 @@ export function edgeCheckCounts(input: EdgeCheckInput): EdgeCheckCounts {
       sent.data.set(shape.data.subarray(i * 4, i * 4 + 4), (y * w + x) * 4)
     }
     fill.set(piece, toFill)
+    const points = (pixels: Set<number>) => [...pixels].map((i) => ({ x: i % w, y: Math.floor(i / w) }))
     pieces.push({ piece, uses: uses ? uses[piece] ?? 0 : null, ...count, seams: 0, picture, sent,
-      errors: [...errors].map((i) => ({ x: i % w, y: Math.floor(i / w) })), putBack: [...putBack].map((i) => ({ x: i % w, y: Math.floor(i / w) })) })
+      errors: points(errors), putBack: points(putBack), specks: points(specks) })
   }
   // 맞닿는 128쌍: p and the piece q right of it (dx 1) or below it (dy 1) where their shared corners agree. Each pair of
   // touching face pixels, p's against q's, is compared by value: the two keep the shape's alpha relation, a mark the

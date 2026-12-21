@@ -23,6 +23,7 @@ export type AiDraftStart = { from: 'draft' } | { from: 'document'; document: Pix
 
 export interface PreparedRun {
   pythonPath?: string
+  resourceRoot?: string
   poseRun?: import('../../core/ai/motionPoseRun').PoseRun
   asset: AssetHandle
   target: RunTarget

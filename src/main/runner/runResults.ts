@@ -315,10 +315,14 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
         if (fromScript) {
           if (!bridge.runPixelStage || !bridge.parseScriptResult) throw new Error('후보의 타일 검사를 실행할 수 없습니다.')
           const prepared = await preparedOf(l)
-          const pythonPath = (await bridge.tileWorkspaceOptions?.())?.pythonPath
-          const pythonNotice = pythonPath && prepared.pythonPath && pythonPath !== prepared.pythonPath
-            ? `실행 때와 다른 Python으로 다시 검사했습니다. ${prepared.pythonPath} → ${pythonPath}` : undefined
-          const result = await bridge.runPixelStage(prepared, join(l.workDir, 'tile-repair'), {
+          const { pythonPath, resourceRoot } = await bridge.tileWorkspaceOptions?.() ?? {}
+          const previousPython = prepared.pythonPath ?? 'python3'
+          const pythonNotice = [
+            pythonPath && pythonPath !== previousPython && `실행 때와 다른 Python으로 다시 검사했습니다. ${previousPython} → ${pythonPath}`,
+            resourceRoot && prepared.resourceRoot && resourceRoot !== prepared.resourceRoot && `현재 앱 경로에서 다시 검사했습니다. ${prepared.resourceRoot} → ${resourceRoot}`
+          ].filter(Boolean).join(' ') || undefined
+          const currentRun = resourceRoot ? { ...prepared, resourceRoot } : prepared
+          const result = await bridge.runPixelStage(currentRun, join(l.workDir, 'tile-repair'), {
             pythonPath, tileRepair: current.document, signal: new AbortController().signal, progress: () => undefined
           })
           if (result.methodScript) throw new Error('타일 검사 결과를 읽을 수 없습니다.')

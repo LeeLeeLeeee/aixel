@@ -197,6 +197,7 @@ interface Fitted {
   placed: Rgba
   restored: Uint8Array | null
   holes: Uint8Array | null
+  speckMask: Uint8Array | null
   allowed: Set<string>
   uses: number[] | null
   failed: string[]
@@ -247,14 +248,16 @@ async function fitted(asset: AssetHandle, tileset: TilesetSettings, candidateId:
       const mask = decodePng(png)
       return Uint8Array.from({ length: placed.width * placed.height }, (_, i) => mask.data[i * 4] > 127 ? 1 : 0)
     }
-    const [restored, holes] = await Promise.all([readMask('restored.png'), readMask('band-holes.png')])
+    const [restored, holes, speckMask] = await Promise.all([
+      readMask('restored.png'), readMask('band-holes.png'), report.specks ? readMask('band-specks.png') : null
+    ])
     // 02's own palette: a colour it would refuse is 팔레트 밖 here too.
     const allowed = new Set(report.colors.map((c) => c.toLowerCase()))
     const testMap = hasTestMap(tileset) ? await readTestMapFile(asset) : null
     const uses = testMap && testMapInUse(testMap, tileset.view === 'quarter') ? testMapUses(testMap) : null
     // 빈 칸 and 팔레트 are counted per piece; a failing fit check of another kind (크기, 칸 맞춤 …) blocks as said.
     const failed = report.checks.filter(({ ok, id }) => !ok && id !== 'alpha' && id !== 'palette').map(({ detail }) => detail)
-    return { file, shape: island.image, band: island.band, placed, restored, holes, allowed, uses, failed, cleared: report.cleared, specks: report.specks, from: result.from, inputs }
+    return { file, shape: island.image, band: island.band, placed, restored, holes, speckMask, allowed, uses, failed, cleared: report.cleared, specks: report.specks, from: result.from, inputs }
   } catch (error) {
     const detail = error instanceof Error && 'stderr' in error && typeof error.stderr === 'string' ? error.stderr.trim() : ''
     throw detail ? new Error(detail, { cause: error }) : error
@@ -266,7 +269,7 @@ async function fitted(asset: AssetHandle, tileset: TilesetSettings, candidateId:
 export async function checkEdgeResult(target: Pick<StageTarget, 'root' | 'assetId'>, candidateId: string, options: PrepareStageOptions): Promise<EdgeCheckReport> {
   const { asset, tileset } = await tilesetFor(target)
   const fit = await fitted(asset, tileset, candidateId, options)
-  const counts = edgeCheckCounts({ tileset, shape: fit.shape, band: fit.band, placed: fit.placed, restored: fit.restored, holes: fit.holes, allowed: fit.allowed, uses: fit.uses })
+  const counts = edgeCheckCounts({ tileset, shape: fit.shape, band: fit.band, placed: fit.placed, restored: fit.restored, holes: fit.holes, specks: fit.speckMask, allowed: fit.allowed, uses: fit.uses })
   const sum = (key: 'restored' | 'changed' | 'band') => counts.pieces.reduce((total, piece) => total + piece[key], 0)
   const changed = sum('changed'), band = sum('band')
   return {
@@ -291,7 +294,7 @@ export async function fixEdgeResult(target: Pick<StageTarget, 'root' | 'assetId'
   const width = picture.width
   let note: string
   if (fix.kind === 'fill') {
-    const counts = edgeCheckCounts({ tileset, shape: fit.shape, band: fit.band, placed: fit.placed, restored: fit.restored, holes: fit.holes, allowed: fit.allowed, uses: fit.uses })
+    const counts = edgeCheckCounts({ tileset, shape: fit.shape, band: fit.band, placed: fit.placed, restored: fit.restored, holes: fit.holes, specks: fit.speckMask, allowed: fit.allowed, uses: fit.uses })
     const pixels = edgeFillPixels(fit, counts.fill.get(fix.piece) ?? [])
     if (!pixels.length) return edgeAskView(asset, tileset, await readCandidates(asset))
     for (const i of pixels) picture.data.set(fit.shape.data.subarray(i * 4, i * 4 + 4), i * 4)
