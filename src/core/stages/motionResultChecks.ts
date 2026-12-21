@@ -143,5 +143,7 @@ export function motionResultChecks(parts: MotionPart[], target: MotionTargets, p
     디딤: support.filter(id => !sole[id] || sole[id].x !== target.feet[id].x || sole[id].y !== target.feet[id].y).length,
     '골반 투영': Number(projectionMismatch)
   }
-  return { checks, foreign, hiddenContacts, hiddenProps, visibleSoles, summary }
+  const supportRows = support.flatMap(id => sole[id] ? [sole[id].y] : [])
+  const supportBottom = supportRows.length ? Math.max(...supportRows) : null
+  return { checks, foreign, hiddenContacts, hiddenProps, visibleSoles, summary, supportBottom }
 }

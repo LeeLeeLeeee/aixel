@@ -6,13 +6,15 @@ import { prepareEffectWorkspace } from '../../src/core/effectFrames'
 import { effectCutMark } from '../../src/core/kinds/effectBetween'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
+import { settingsPath } from '../../src/core/stages/motions'
+import { handEditedCuts } from '../../src/core/stages/plannedMotion'
 import { EFFECT_FRAMES_STAGE } from '../../src/shared/kinds'
 import { takeUnderlay } from '../../src/core/underlay'
 import { importPicture } from '../../src/core/importPicture'
 import { checkPixelDocument } from '../../src/core/methods/pixel/checks'
-import { BODY_KINDS, renderFrame } from '../../src/core/methods/pixel/render'
+import { BODY_KINDS, currentCutCleanup, cutCleanupSource, renderFrame } from '../../src/core/methods/pixel/render'
 import { strokeEdits } from '../../src/core/methods/pixel/tools/line'
-import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import type { PixelDocument, RigPartLayer } from '../../src/core/methods/pixel/document'
 import { decodePng, encodePng, pixelAt, blankImage, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { ConflictError, EditorSession } from '../../src/main/editorService'
@@ -40,6 +42,95 @@ async function aiPaint(ai: StageStore<PixelDocument>, x: number, y: number, befo
 }
 
 describe('editor session', () => {
+  it('translates one motion cut as one undo and protects visible and hidden pixels at the edge', async () => {
+    const { ai, session } = await setup()
+    const stage = new StageStore<PixelDocument>(ai.asset, `motion-${randomUUID()}`)
+    const dot = blankImage(5, 5)
+    setPixel(dot, 1, 1, RED)
+    const image = await ai.asset.blobs.put(encodePng(dot), 'png')
+    const cel = { image, x: 1, y: 1, z: 0, dither: [{ x: 1, y: 1 }] }
+    const hidden = { ...cel, x: 3, y: 3 }
+    const pose = { partId: 'foot', shapeId: 'shoe', x: 1, y: 0, z: 0, swap: {} }
+    const rig: RigPartLayer = { id: 'rig', name: '부위', kind: 'rig-part', visible: true,
+      parts: [{ id: 'foot', name: '발', parent: null, anchor: { x: 0, y: 0 }, pivot: { x: 0, y: 0 } }],
+      shapes: [{ id: 'shoe', partId: 'foot', name: '신발', image }], frames: { f1: [pose], f2: [pose] } }
+    const cleanup = { x: 3, y: 4, before: null, after: GREEN }
+    rig.cutCleanup = { f1: { source: cutCleanupSource(rig, 'f1'), cells: [cleanup] } }
+    const before: PixelDocument = { ...pixelDocument(6, 6, [RED, GREEN]),
+      frames: [{ id: 'f1', durationMs: 100 }, { id: 'f2', durationMs: 100 }],
+      layers: [
+        { id: 'paint', name: '그림', kind: 'pixel', visible: true, cels: { f1: cel, f2: cel } },
+        { id: 'effect', name: 'fx.효과', kind: 'fx', visible: false, cels: { f1: hidden, f2: hidden } },
+        rig,
+        { id: 'reference', name: '밑바탕', kind: 'reference', visible: true, image, x: 0, y: 0, frameId: 'f1' }
+      ]
+    }
+    await stage.createDraft(before, 'human')
+    const editor = await EditorSession.open(session.root, ai.asset.meta.assetId, stage.stageId)
+    const original = await editor.document()
+    const move = { type: 'translateFrame', frameId: 'f1', dx: 0, dy: 1, expectedHash: documentHash(original) } as const
+    await expect(editor.act({ ...move, dy: 2 })).rejects.toThrow('캔버스 밖')
+    expect(await editor.document()).toEqual(original)
+    await editor.act(move)
+    const moved = await editor.document()
+    const movedRig = moved.layers[2]
+    if (movedRig.kind !== 'rig-part') throw new Error('부위 레이어가 없습니다')
+    expect(currentCutCleanup(movedRig, 'f1')?.cells).toEqual([{ ...cleanup, y: 5 }])
+    expect(moved.layers).toEqual([
+      { ...original.layers[0], cels: { f1: { ...cel, y: 2 }, f2: cel } },
+      { ...original.layers[1], cels: { f1: { ...hidden, y: 4 }, f2: hidden } },
+      { ...original.layers[2], frames: { f1: [{ ...pose, y: 1 }], f2: [pose] }, cutCleanup: movedRig.cutCleanup },
+      original.layers[3]
+    ])
+    const movedPicture = await renderFrame(moved, ai.asset, 'f1', BODY_KINDS)
+    expect(pixelAt(movedPicture, 2, 3)).toBe(RED)
+    expect(pixelAt(movedPicture, 3, 5)).toBe(GREEN)
+    expect(await renderFrame(moved, ai.asset, 'f2', BODY_KINDS)).toEqual(await renderFrame(original, ai.asset, 'f2', BODY_KINDS))
+    await editor.undo()
+    expect(await editor.document()).toEqual(original)
+    await editor.redo()
+    expect(await editor.document()).toEqual(moved)
+  })
+
+  it('protects a cut with only hidden paint when redrawing, until the move is undone', async () => {
+    const { ai, session } = await setup()
+    const stage = new StageStore<PixelDocument>(ai.asset, `motion-${randomUUID()}`)
+    const doc = pixelDocument(5, 5, [RED])
+    const dot = blankImage(1, 1)
+    setPixel(dot, 0, 0, RED)
+    const image = await ai.asset.blobs.put(encodePng(dot), 'png')
+    doc.frames.push({ id: 'f2', durationMs: 100 })
+    doc.layers = [{ kind: 'pixel', id: 'hidden', name: '숨긴 그림', visible: false,
+      cels: { f1: { image, x: 1, y: 1, z: 0 } } }]
+    await stage.createDraft(doc, 'human')
+    await writeFile(settingsPath(stage), '{}')
+    const editor = await EditorSession.open(session.root, ai.asset.meta.assetId, stage.stageId)
+    const protectedCuts = async () => handEditedCuts(stage, await stage.readDraft(), ['f1', 'f2'])
+    expect(await protectedCuts()).toEqual([])
+    await editor.act({ type: 'translateFrame', frameId: 'f1', dx: 0, dy: 1, expectedHash: documentHash(doc) })
+    expect(await protectedCuts()).toEqual(['f1'])
+    await editor.undo()
+    expect(await protectedCuts()).toEqual([])
+    await editor.redo()
+    expect(await protectedCuts()).toEqual(['f1'])
+  })
+
+  it('moves a previously clipped pixel in by the full canvas width', async () => {
+    const { ai, session } = await setup()
+    const stage = new StageStore<PixelDocument>(ai.asset, `motion-${randomUUID()}`)
+    const doc = pixelDocument(5, 5, [RED])
+    const dot = blankImage(1, 1)
+    setPixel(dot, 0, 0, RED)
+    const image = await ai.asset.blobs.put(encodePng(dot), 'png')
+    doc.layers = [{ kind: 'pixel', id: 'paint', name: '그림', visible: true,
+      cels: { f1: { image, x: -1, y: 0, z: 0 } } }]
+    await stage.createDraft(doc, 'human')
+    const editor = await EditorSession.open(session.root, ai.asset.meta.assetId, stage.stageId)
+    expect(pixelAt(await renderFrame(doc, ai.asset, 'f1', BODY_KINDS), 4, 0)).toBeNull()
+    await editor.act({ type: 'translateFrame', frameId: 'f1', dx: 5, dy: 0, expectedHash: documentHash(doc) })
+    expect(pixelAt(await renderFrame(await editor.document(), ai.asset, 'f1', BODY_KINDS), 4, 0)).toBe(RED)
+  })
+
   it('preserves a legacy one-cut effect draft, including its undo and redo history', async () => {
     const lib = await tempLibrary()
     const { asset } = await createKindAsset({

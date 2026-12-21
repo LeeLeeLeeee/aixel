@@ -12,6 +12,7 @@ import { measurePolish, outdatedCuts, poseStamp, type PolishState } from './moti
 import { currentPoses } from './motionPolishPlan'
 import type { MotionSettings } from './motions'
 import { opaque, type MotionPart } from './motionLocks'
+import { rigLayer } from './rigStages'
 import { pngUrl } from './pictures'
 
 const picture = (image: Rgba) => pngUrl(encodePng(image))
@@ -40,6 +41,7 @@ export function polishVisibility(parts: MotionPart[], hidden: Rgba, summary: Vis
 export async function polishView(stage: StageStore<PixelDocument>, state: PolishState, doc: PixelDocument, settings: MotionSettings, hand: string[] = []): Promise<PolishView> {
   const { plan, received } = state
   const { width, height } = doc
+  const ground = rigLayer(doc)?.skeleton?.groundY
   const measurements = await measurePolish(stage, plan, doc)
   const summaries: VisibleCut[] = []
   const { live, projections } = await currentPoses(stage.asset, settings, plan)
@@ -59,12 +61,13 @@ export async function polishView(stage: StageStore<PixelDocument>, state: Polish
       // A hand edit made after receipt must still show when depth shading is off.
       if (pixelAt(after, x, y) !== pixelAt(baseline, x, y)) setPixel(raw, x, y, pixelAt(after, x, y))
     }
-    const { checks, hiddenContacts, hiddenProps, visibleSoles } = measurements[i]
+    const { checks, hiddenContacts, hiddenProps, visibleSoles, supportBottom } = measurements[i]
     const notices = [...hiddenContacts.map(bone => '디딤 접점 가림 · ' + bone),
       ...hiddenProps.map(id => '소품 가림 · ' + id), ...visibleSoles.map(s => '보이는 밑창 ' + s.difference + 'px · ' + s.id)]
     const shadeSkipped = received[id] ? state.shadeSkipped?.[id] : plan.cuts[i].shadeSkipped
     const keysPending = adjacentKeys(live, i).filter(k => !received[k.id] || outdated.includes(k.id)).map(k => k.id)
-    return { id, key, keysPending, checks, foreign: measurements[i].foreign, notices, shadeSkipped, received: !!received[id], hand: hand.includes(id), stale: outdated.includes(id),
+    const footLine = ground !== undefined && supportBottom !== null ? { row: supportBottom, ground } : null
+    return { id, key, keysPending, checks, footLine, foreign: measurements[i].foreign, notices, shadeSkipped, received: !!received[id], hand: hand.includes(id), stale: outdated.includes(id),
       before: picture(before), draft: picture(draft), raw: picture(raw), after: picture(after), changed: picture(changed), hidden: picture(hidden) }
   }))
   const alerts = visibleChecks(summaries, plan.loop)
