@@ -190,6 +190,7 @@ function withRun(root: string, stage: StageView): StageView {
   }
 }
 
+const libraryRoots = new WeakMap<WebContents, string | null>()
 const observingWindows = new WeakSet<WebContents>()
 const watchers = new Map<string, { watcher: FSWatcher; senders: Set<WebContents>; schedule: () => void; root: string; todos: () => void; tileset?: boolean }>()
 const assetKey = ({ root, assetId }: AssetTarget): string => libraryPaths.asset(resolve(root), assetId)
@@ -198,8 +199,18 @@ function listScreenStages(target: AssetTarget) {
   return listStagesReadOnly(target, true)
 }
 
+function releaseAssets(sender: WebContents, keepRoot?: string | null): void {
+  for (const [key, entry] of watchers) {
+    if (entry.root === keepRoot || !entry.senders.delete(sender) || entry.senders.size) continue
+    entry.watcher.close()
+    watchers.delete(key)
+  }
+}
+
 function observeAsset(sender: WebContents, target: AssetTarget, tileset = false): void {
-  if (sender.isDestroyed()) return
+  // A read can finish after this window has switched libraries.
+  const root = libraryRoots.get(sender)
+  if (sender.isDestroyed() || (root !== undefined && root !== resolve(target.root))) return
   const key = assetKey(target)
   let entry = watchers.get(key)
   if (!entry) {
@@ -260,13 +271,7 @@ function observeAsset(sender: WebContents, target: AssetTarget, tileset = false)
   if (observingWindows.has(sender)) return
   observingWindows.add(sender)
   // The library watches multiple rows at once. Release this window's subscriptions together.
-  sender.once('destroyed', () => {
-    for (const [key, observed] of watchers) {
-      if (!observed.senders.delete(sender) || observed.senders.size) continue
-      observed.watcher.close()
-      watchers.delete(key)
-    }
-  })
+  sender.once('destroyed', () => releaseAssets(sender))
 }
 
 /** A library motion's new version: open characters' 할 일 read it for 「손으로 놓은 컷」 rows, outside their own folder. */
@@ -1099,6 +1104,9 @@ export function registerStageIpc(): void {
   })
   const profileWatchers = new Map<WebContents, () => void>()
   ipcMain.on(STAGE_SETUP_IPC.watchProfiles, ({ sender }, root: string | null) => {
+    const activeRoot = root === null ? null : resolve(root)
+    libraryRoots.set(sender, activeRoot)
+    releaseAssets(sender, activeRoot)
     profileWatchers.get(sender)?.()
     if (root === null) return
     let timer: NodeJS.Timeout | undefined

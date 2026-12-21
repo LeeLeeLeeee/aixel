@@ -1540,6 +1540,8 @@ test('한 창에서 여러 에셋을 열어도 단계와 편집기의 종료 리
     const app = await launchTaskApp(fixture.userData, root)
     try {
       const page = await openPage(app)
+      // Let the library register its profile watcher before counting per-asset subscriptions.
+      await expect(button(page, '다른 라이브러리 열기')).toBeVisible()
       const listeners = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.listenerCount('destroyed'))
       const counts: number[] = []
       for (let i = 0; i < 12; i++) {

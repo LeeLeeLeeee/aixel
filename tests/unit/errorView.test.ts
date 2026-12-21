@@ -1,3 +1,7 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { ErrorCanvasArrival } from '../../src/renderer/errors/ErrorPicture'
+import { ErrorNavigationContext, type ErrorNavigation } from '../../src/renderer/errors/errorNavigation'
 import { describe, expect, it, vi } from 'vitest'
 import type { ErrorGroup, ErrorOccurrenceSummary } from '../../src/shared/errors'
 import { createErrorStore } from '../../src/core/errorStore'
@@ -10,6 +14,28 @@ const group = (count: number, unread: number): ErrorGroup => ({
 })
 
 describe('오류 표시', () => {
+  it('그 자리 열기 뒤에도 다시 검사한 좌표와 현재 원인을 함께 표시한다', () => {
+    const place = { assetId: 'forest', stageId: '02-pixel' }
+    const navigation: ErrorNavigation = {
+      canOpen: () => true, open: () => true, clearArrival: vi.fn(),
+      arrival: {
+        root: 'library',
+        occurrence: {
+          id: 'old', groupKey: 'old', at: '', unread: true, operationLabel: '픽셀', target: place,
+          code: 'face-empty', label: '빈 칸', raw: '', action: { kind: 'open-place', label: '그 자리 열기' }, location: { place }
+        },
+        crop: {
+          png: 'data:image/png;base64,AA==', bounds: { x: 0, y: 0, w: 3, h: 3 }, cells: [{ x: 1, y: 0 }],
+          cellCount: 1, recheckedLabel: '견본이 참조 틀과 어긋났습니다'
+        }
+      }
+    }
+    const html = renderToStaticMarkup(createElement(ErrorNavigationContext.Provider, { value: navigation },
+      createElement(ErrorCanvasArrival, { root: 'library', ...place })))
+    expect(html).toContain('다시 검사한 자리')
+    expect(html).toContain('현재 검사 결과 · 견본이 참조 틀과 어긋났습니다')
+  })
+
   it('발생 수와 위 줄의 미확인 원인 묶음 수를 구분한다', () => {
     const combined = { unread: 1, groups: [group(6, 4)] }
     const app = { unread: 1, groups: [group(2, 1)] }

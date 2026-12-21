@@ -44,6 +44,38 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+it.each([true, false])('겹친 열기는 마지막 요청만 감시하고 창을 닫으면 모두 해제한다 (먼저 연 쪽 먼저 완료 %s)', async (inOrder) => {
+  const { target: first } = await setup()
+  const { target: second } = await setup()
+  const window = { ...sender, id: 2, once: vi.fn() }
+  const a = await EditorSession.open(first.root, first.assetId)
+  const b = await EditorSession.open(second.root, second.assetId)
+  let releaseA!: (session: EditorSession) => void
+  let releaseB!: (session: EditorSession) => void
+  vi.spyOn(EditorSession, 'open').mockReturnValueOnce(new Promise((resolve) => { releaseA = resolve }))
+    .mockReturnValueOnce(new Promise((resolve) => { releaseB = resolve }))
+  const active = new Set<EditorSession>()
+  vi.spyOn(EditorSession.prototype, 'watch').mockImplementation(function (this: EditorSession) { active.add(this) })
+  vi.spyOn(EditorSession.prototype, 'close').mockImplementation(function (this: EditorSession) { active.delete(this) })
+  const open = handlers.get(EDITOR_IPC.open)!
+  const one = open({ sender: window }, first)
+  const two = open({ sender: window }, second)
+  if (inOrder) {
+    releaseA(a)
+    await one
+    releaseB(b)
+  } else {
+    releaseB(b)
+    await two
+    releaseA(a)
+  }
+  await Promise.all([one, two])
+  const beforeClose = [...active].map((session) => session.root)
+  window.once.mock.calls.find(([event]) => event === 'destroyed')![1]()
+  expect(beforeClose).toEqual([second.root])
+  expect(active.size).toBe(0)
+})
+
 it('discards an outside edit after switching assets and identifies changes from the current stage', async () => {
   const { target: first } = await setup()
   const { target: second } = await setup()
