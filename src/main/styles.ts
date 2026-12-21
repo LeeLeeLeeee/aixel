@@ -161,8 +161,8 @@ export function registerStyleIpc(): void {
   ipcMain.handle(STYLE_IPC.createDraft, (_event, root: string) => reply(root, createStyleDraft))
   ipcMain.handle(STYLE_IPC.listDrafts, (_event, root: string) => reply(root, listStyleDrafts))
   handleErrorIpc(STYLE_IPC.saveDraft, '스타일 저장', 'ipc-rejected', (_event, root: string, draft: StyleDraft) => reply(root, (lib) => saveStyleDraft(lib, draft)))
-  handleErrorIpc(STYLE_IPC.publishDraft, '스타일 저장', 'ipc-rejected', (_event, root: string, draftId: string, edit: StyleEdit) =>
-    reply(root, (lib) => publishStyleDraft(lib, draftId, edit)))
+  handleErrorIpc(STYLE_IPC.publishDraft, '스타일 저장', 'ipc-rejected', (_event, root: string, draftId: string, edit: StyleEdit, expectedRevision: number) =>
+    reply(root, (lib) => publishStyleDraft(lib, draftId, edit, expectedRevision)))
   ipcMain.handle(STYLE_IPC.discardDraft, (_event, root: string, draftId: string) =>
     reply(root, (lib) => discardStyleDraft(lib, draftId)))
   ipcMain.handle(STYLE_IPC.tests, (_event, root: string, target: StyleTarget) => reply(root, (lib) => listStyleTests(lib, target)))

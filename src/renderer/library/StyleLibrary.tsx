@@ -77,7 +77,7 @@ function StyleLibraryScreen({ root, onOpenStyle, onNewStyle, onOpenDraft }: Prop
     }, fail)
     void window.aixelStyles.listDrafts(root).then(value).then((result) => {
       if (!live) return
-      setDrafts(result.filter((draft) => draft.fields || draft.representativeImages.length))
+      setDrafts(result.filter((draft) => draft.publicationConflict || draft.fields || draft.representativeImages.length))
       setDraftError('')
     }, failDraft)
     void window.aixelPalettes.list(root).then((result) => { if (live && result.ok) setPalettes(result.value) }, () => {})
@@ -120,8 +120,11 @@ function StyleLibraryScreen({ root, onOpenStyle, onNewStyle, onOpenDraft }: Prop
     {drafts.length > 0 && <section className="style-drafts" aria-label="저장 전 초안">
       <h3>저장 전 초안</h3>
       {drafts.map((draft) => <button type="button" key={draft.draftId} className="btn" onClick={() => onOpenDraft(draft.draftId)}>
-        {draft.fields?.name || '새 화풍 초안'} · 대표 그림 {draft.representativeImages.length}장 · 이어서
+        {draft.fields?.name || '새 화풍 초안'} · 대표 그림 {draft.representativeImages.length}장 · 이어서{draft.publicationConflict ? ' (공개 뒤 남은 작업)' : ''}
       </button>)}
+      {drafts.some((draft) => draft.publicationConflict) && <p role="status">
+        1판은 저장됐지만 초안에 추가 작업이 남아 있습니다. 해당 화풍의 저장된 판과 초안을 확인해 주세요.
+      </p>}
     </section>}
     <div className="style-actions style-library-status">
       <span className="style-warning" role="status">{blocked

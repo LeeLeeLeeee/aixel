@@ -32,7 +32,7 @@ test('W97 01 토리의 새 에셋 시작', async () => {
       representativeImages: await putStyleImages(lib, draft, [{ bytes, name: '마을의 주민' }]),
       paletteRef: { paletteId: palette.paletteId, version: palette.version },
       pixelization: { outline: { mode: 'keep' }, dithering: 'off', edgeMidtones: false }
-    })
+    }, draft.revision)
     await writeFile(join(libraryPaths.profiles(lib.root), 'quarter.json'), JSON.stringify({
       schemaVersion: 1, gameId: 'quarter', version: 1, view: 'top', camera: 'quarter', referenceHeight: 48,
       tileSize: null, palette: null, styleRef: { styleId: style.styleId, version: style.version }, characters: [], items: []

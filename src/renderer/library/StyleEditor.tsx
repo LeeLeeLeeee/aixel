@@ -318,7 +318,8 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
     try {
       if (!saved && draft) {
         if (!(await flushDraft())) return
-        finishFirst(value(await api.publishDraft(root, draft.draftId, edit)))
+        const latest = draftSaver.current?.latest() ?? draft
+        finishFirst(value(await api.publishDraft(root, draft.draftId, edit, latest.revision)))
         return
       }
       if (!saved) return

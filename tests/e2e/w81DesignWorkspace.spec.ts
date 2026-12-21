@@ -264,7 +264,7 @@ test('남길 특징을 고쳐 개선 요청에 보내고, 손질에서 대표 �
       representativeImages: await putStyleImages(lib, styleDraft, [{ bytes: art, name: '대표 시안' }]),
       pixelization: { outline: { mode: 'one-color', color: '#14121a' }, dithering: 'off', edgeMidtones: false }
     }
-    const style = await publishStyleDraft(lib, styleDraft.draftId, edit)
+    const style = await publishStyleDraft(lib, styleDraft.draftId, edit, styleDraft.revision)
     const styleRef = { styleId: style.styleId, version: 1 }
     const { asset } = await createCharacter(lib.root, { name: '톨', request: '작은 톨', gameId: null, styleRef, partRig: 'biped', mannequin: false })
     const target = { root: lib.root, assetId: asset.meta.assetId, stageId: '01-design' }
@@ -410,7 +410,7 @@ test('확정한 3D 렌더의 방향을 기존 시안에 넣고 기존 확정 판
       name: '먹선', description: '검은 선과 적은 명암.', representativeImages, paletteRef: null,
       pixelization: { outline: { mode: 'one-color' as const, color: '#14121a' }, dithering: 'off' as const, edgeMidtones: false }
     }
-    const style = await publishStyleDraft(lib, styleDraft.draftId, edit)
+    const style = await publishStyleDraft(lib, styleDraft.draftId, edit, styleDraft.revision)
     const { asset } = await createCharacter(lib.root, { name: '대상 캐릭터', request: '등불 든 돌쥐', gameId: null, styleRef: { styleId: style.styleId, version: 1 } })
     const target = { root: lib.root, assetId: asset.meta.assetId, stageId: '01-design' }
     const [original] = await appendDesignCandidates(target, [{ bytes: await readFile(join(DESIGN_PICTURES, 'cand1.png')) }])

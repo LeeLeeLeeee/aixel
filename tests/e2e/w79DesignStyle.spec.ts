@@ -32,7 +32,7 @@ const edit: StyleEdit = {
 async function inkStyle(lib: Library) {
   const draft = await createStyleDraft(lib)
   const images = await putStyleImages(lib, draft, [{ bytes: await readFile(join(DESIGN_PICTURES, 'cand3.png')), name: '대표 시안' }])
-  return publishStyleDraft(lib, draft.draftId, { ...edit, representativeImages: images })
+  return publishStyleDraft(lib, draft.draftId, { ...edit, representativeImages: images }, draft.revision)
 }
 
 /** A character whose request and 시안 run are fixed to `style` (or none), with two 시안 from the fixtures. */
@@ -153,7 +153,7 @@ test('F03 찾을 수 없는 화풍과 화풍 없는 옛 에셋', async () => {
     const style = await inkStyle(lib)
     const other = await (async () => {
       const draft = await createStyleDraft(lib)
-      return publishStyleDraft(lib, draft.draftId, { ...edit, name: '색면' })
+      return publishStyleDraft(lib, draft.draftId, { ...edit, name: '색면' }, draft.revision)
     })()
     await character(lib, '종지기', style)
     await character(lib, '쥐', null)

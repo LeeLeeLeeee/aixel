@@ -195,10 +195,10 @@ test('I2 · 저장 전 화풍을 지키고 오류가 기록된 소품 판을 연
       location: { place } })
     await stage.replaceDraft((await picture(8)).document, 'human', origin, draft)
     await stage.commitVersion('human')
-    const { draftId } = await createStyleDraft(lib)
+    const { draftId, revision } = await createStyleDraft(lib)
     const representativeImages = await putStyleImages(lib, { draftId }, [{ name: '물빛.png', bytes: first.bytes }])
     await publishStyleDraft(lib, draftId, { name: '물빛', description: '맑은 물',
-      representativeImages, paletteRef: null, pixelization: { dithering: 'off', edgeMidtones: true, outline: { mode: 'keep' } } })
+      representativeImages, paletteRef: null, pixelization: { dithering: 'off', edgeMidtones: true, outline: { mode: 'keep' } } }, revision)
 
     await writeTestSettings(fixture.userData)
     app = await electron.launch(fixture.launch)

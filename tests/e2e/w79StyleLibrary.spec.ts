@@ -460,6 +460,10 @@ test('화풍을 지울 수 없는 까닭과 보관판 충돌을 바로 보여 �
     const [picture] = await putStyleImages(lib, draft, [{ bytes: png(8, '#113355'), name: '대표 그림' }])
     const style = await publishStyleDraft(lib, draft.draftId, {
       ...inferred, name: '기록할 화풍', paletteRef: null, representativeImages: [picture]
+    }, draft.revision)
+    const { representativeImages: _images, ...fields } = style
+    await writeJsonAtomic(join(libraryPaths.styles(lib.root), '.drafts', style.styleId, 'draft.json'), {
+      ...draft, revision: draft.revision + 1, fields: { ...fields, name: '복구한 초안' }
     })
     await symlink(join(fixture.dir, 'offline'), libraryPaths.asset(lib.root, 'offline-asset'), 'dir')
     await writeJsonAtomic(join(libraryPaths.styles(lib.root), style.styleId, 'v2.json'), { ...style, version: 2 })
@@ -467,6 +471,8 @@ test('화풍을 지울 수 없는 까닭과 보관판 충돌을 바로 보여 �
     await fixture.run(async (page) => {
       await tab(page, '화풍').click()
       const library = page.getByRole('region', { name: '화풍 목록' })
+      await expect(button(page, '복구한 초안 · 대표 그림 0장 · 이어서 (공개 뒤 남은 작업)')).toBeVisible()
+      await expect(library.getByRole('status').filter({ hasText: '1판은 저장됐지만 초안에 추가 작업이 남아 있습니다' })).toBeVisible()
       const unavailable = /에셋 offline-asset의 화풍 사용처를 읽을 수 없습니다.*저장소 연결을 확인/
       await expect(library.getByRole('status').filter({ hasText: unavailable })).toBeVisible()
       await expect(button(page, '기록할 화풍 지우기')).toBeDisabled()

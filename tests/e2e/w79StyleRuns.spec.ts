@@ -179,7 +179,7 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       expect(await readFile(join(kept, 'original-1.png'))).toEqual(await readFile(smooth))
       expect(await readFile(join(kept, 'original-2.png'))).toEqual(await readFile(raw))
 
-      const saved = await publishStyleDraft(library, draft.draftId, input)
+      const saved = await publishStyleDraft(library, draft.draftId, input, draft.revision)
       const { asset, defaults } = await createCharacter(root, { name: '기사', request: '종을 든 기사', gameId: null, partRig: 'biped', mannequin: true })
       const requestPath = join(asset.dir, 'character-request.json')
       const assetRequest = await readJson(requestPath) as Record<string, unknown>
