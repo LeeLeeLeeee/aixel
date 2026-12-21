@@ -23,7 +23,8 @@ import { drawingRetries, paintedCutIndex } from './motionDrawing'
 import type { TodoFocus } from '../../../shared/characterTodos'
 import { useAssetRuns } from '../../common/TopBar'
 import { motionConfirmWhy, splitCells } from '../../stage/motionChecks'
-import { clearMotionRedoDraft, getMotionRedoRules, motionRedoDraftKey, motionRedoReason, readMotionRedoDraft, saveMotionRedoDraft } from '../../stage/motionRedoReason'
+import { readFitWarnings, type FitRead } from './fitRead'
+import { clearMotionRedoDraft, getMotionRedoRules, keepMyRedoDraft, loadMotionRedoDrafts, motionRedoConflict, motionRedoDraftKey, motionRedoDraftsState, motionRedoReason, motionRedoSaveProblem, onMotionRedoDrafts, readMotionRedoDraft, saveMotionRedoDraft, showOtherRedoDraft } from '../../stage/motionRedoReason'
 import { useRunReview } from '../../stage/useRunReview'
 import { OpacityControl } from '../../common/OpacityControl'
 import { isMotionStage, isPictureRigIssue } from '../../../shared/motions'
@@ -292,6 +293,9 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
   const [ask, setAsk] = useState<{ frameIds: string[]; reason?: string; overwrite: boolean; all?: boolean; current?: boolean; followSelection?: boolean } | null>(null)
   const [, refreshAskReason] = useState(0)
   const askKey = (frameIds: string[]): string => motionRedoDraftKey(root, assetId, motionStage, frameIds)
+  // issues-final 35: the words written before the app started again (read again when 다시 요청 opens after a failure).
+  useEffect(() => onMotionRedoDrafts(() => refreshAskReason((n) => n + 1)), [])
+  useEffect(() => { void loadMotionRedoDrafts(root, assetId, motionStage) }, [root, assetId, motionStage, !!ask])
   const [checksSeq, setChecksSeq] = useState(0)
   const followRedoSelection = useCallback((frameIds: string[], current: boolean) => {
     setAsk((previous) => previous?.followSelection && (previous.current !== current
@@ -317,11 +321,22 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
     localStorage.removeItem(readErrorKey)
     localStorage.removeItem(receiveKey)
   }
-  const [discardedFit, setDiscardedFit] = useState<{ stageId: string; draftHash: string; warnings: string[] } | null>(null)
-  const pendingFit = waitingRun && !candidate.reading && candidate.result?.draftHash === draft
-    ? candidate.result.drawnFitWarnings : undefined
-  const redoFitWarnings = waitingRun ? pendingFit
-    : discardedFit?.stageId === motionStage && discardedFit.draftHash === draft ? discardedFit.warnings : undefined
+  // issues-final 35: the newest drawn candidate's fit warnings are read from its run (kept in the stage folder), so a
+  // discard before the candidate was read, or the app started again, keeps them. They count only when that candidate was
+  // drawn on the draft shown now: one made while a cut was changed does not ask its warnings again.
+  const fitKey = motionStage && draft ? JSON.stringify([root, assetId, motionStage, draft, stageRuns.map(({ runId, state, decision }) => [runId, state, decision])]) : null
+  const [fitRead, setFitRead] = useState<FitRead | null>(null)
+  useEffect(() => {
+    if (!motionStage || !draft || !fitKey) return
+    return readFitWarnings(fitKey, () => window.aixelRuns.redoFitWarnings({ root, assetId, stageId: motionStage }, draft), setFitRead)
+  }, [fitKey, !!ask])
+  const redoFitWarnings = fitRead?.key === fitKey ? fitRead.warnings : undefined
+  // review-runrace 3, 4: a request waits for the stored words and the candidate's warnings its words are made from.
+  const draftsState = motionRedoDraftsState(root, assetId, motionStage)
+  const redoReadWhy = draftsState === 'loading' ? '저장한 글 읽는 중' : draftsState === 'failed' ? '저장한 글을 읽지 못함 · 다시 열기'
+    : fitKey && fitRead?.key !== fitKey ? '맞춤 경고 읽는 중'
+      : fitRead?.error ? `맞춤 경고를 읽지 못함 · 다시 열기 (${fitRead.error})` : null
+  const redoSaveProblem = motionRedoSaveProblem()
   /** W99 k4 리뷰 1: an AI-planned motion made again on a new 기준 paints over the person's painted cuts only when asked. */
   const [rebaseHand, setRebaseHand] = useState(false)
   const [copy, setCopy] = useState<{ dir: Direction; name: string } | null>(null)
@@ -433,7 +448,10 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
       })
       if (!answer.ok) throw new Error(answer.error)
       if (fillFrom) return
-      clearMotionRedoDraft(askKey(frameIds))
+      // review-runrace2 9: the request went; words that could not be removed are said so (and tried again).
+      await clearMotionRedoDraft(askKey(frameIds)).catch((e: unknown) => {
+        throw new Error(`다시 요청은 보냈지만 저장한 글을 지우지 못했습니다(다시 시도 중): ${messageOf(e)}`)
+      })
       setAsk(null)
       setNote(`컷 ${motion.frames.flatMap(({ id }, i) => frameIds.includes(id) ? [i + 1] : []).join(', ')} 다시 요청 보냄`)
     } catch (e) {
@@ -506,10 +524,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
   const discard = async (): Promise<void> => {
     if (!waitingRun || busy) return
     const answer = await window.aixelRuns.discardRun(waitingRun.runId)
-    if (answer.ok) {
-      clearReceiveErrors()
-      setDiscardedFit(pendingFit?.length && motionStage && draft ? { stageId: motionStage, draftHash: draft, warnings: pendingFit } : null)
-    }
+    if (answer.ok) clearReceiveErrors()
     setNote(answer.ok ? '후보를 버림' : answer.error)
   }
 
@@ -1408,7 +1423,10 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
     const askReason = ask && fresh && !turnedMotion
       ? readMotionRedoDraft(askKey(sentCuts), fresh.frames) ?? (!ask.all && sentCuts.length === ask.frameIds.length ? ask.reason : undefined)
         ?? (redoRules && 'rules' in redoRules ? motionRedoReason(fresh, sentCuts, redoRules.rules, redoFitWarnings) : '') : ''
-    const askWhy = !fresh?.draftHash ? '동작 읽는 중' : motionRun ? '실행 중' : waitingRun ? '받기 또는 버리기 먼저'
+    // review-runrace2 5: another window changed these words first; the person's stay until they pick.
+    const redoConflict = ask && fresh && !turnedMotion ? motionRedoConflict(askKey(sentCuts)) : null
+    const askWhy = !fresh?.draftHash ? '동작 읽는 중' : motionRun ? '실행 중' : waitingRun ? '받기 또는 버리기 먼저' : redoReadWhy ? redoReadWhy
+      : redoConflict ? '다른 창에서 바꾼 글 고르기 먼저'
       : !sentCuts.length ? (handCuts.length ? '손질한 컷만 · 「손질한 컷도」 켜기' : '다시 그릴 컷 없음')
         : fresh.plan.kind !== 'rig' && !fresh.aiPlan && !askReason.trim() ? '고칠 곳과 이유 먼저' : busy ?? runChoice.why
     const result = waitingRun && !candidate.reading ? candidate.result : null
@@ -1515,6 +1533,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
       onRedoSelection: ask?.followSelection ? followRedoSelection : undefined,
       measureTools: !!ask,
       redoFitWarnings,
+      redoReadWhy,
       overlay: result?.afterPreview ? (at) => {
         // No cuts yet: the first built cut over the 부위 picture.
         const index = noCuts ? 0 : paintedCutIndex((fresh ?? motion)?.frames ?? [], at.frameId)
@@ -1546,6 +1565,12 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
           </div>}
         {handCuts.length ? <button type="button" className="ws-btn" aria-pressed={ask.overwrite} onClick={() => setAsk({ ...ask, overwrite: !ask.overwrite })}>
           {ask.overwrite ? '✓' : ''}손질한 컷도</button> : null}
+        {redoConflict ? <>
+          <span className="wa-bar-text" role="alert">{redoConflict.text === null ? '다른 창에서 이 글을 보냈습니다' : '다른 창에서 이 글을 바꿨습니다'}</span>
+          <button type="button" className="ws-btn" onClick={() => showOtherRedoDraft(askKey(sentCuts))}>{redoConflict.text === null ? '내 글 지우기' : '그 글 보기'}</button>
+          <button type="button" className="ws-btn" onClick={() => { keepMyRedoDraft(askKey(sentCuts)).catch(() => undefined) }}>내 글로 저장</button>
+        </> : null}
+        {redoSaveProblem ? <span className="wa-bar-text" role="alert">글 저장 안 됨 · 다시 저장하는 중 ({redoSaveProblem})</span> : null}
         <button type="button" className="ws-btn" onClick={() => setAsk(null)}>그만두기</button>
       </> : motionRun ? <>
         {cleanupButton}

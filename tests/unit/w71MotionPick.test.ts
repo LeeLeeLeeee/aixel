@@ -7,7 +7,11 @@ import type { RunStartRequest } from '../../src/shared/runs'
 const mock = vi.hoisted(() => ({
   open: vi.fn(), override: vi.fn(), read: vi.fn(), startPick: vi.fn(), resume: vi.fn(), replan: vi.fn(), note: vi.fn(),
   active: vi.fn(), start: vi.fn(), settled: vi.fn(), get: vi.fn(), cancel: vi.fn(),
-  result: vi.fn(), accept: vi.fn(), discard: vi.fn()
+  result: vi.fn(), accept: vi.fn(), discard: vi.fn(), claimed: vi.fn(),
+  withStageClaim: <T>(target: unknown, work: () => Promise<T>): Promise<T> => {
+    mock.claimed(target)
+    return work()
+  }
 }))
 vi.mock('electron', () => ({ BrowserWindow: { getAllWindows: () => [] } }))
 vi.mock('../../src/core/stages/motionRuns', () => ({ buildPastPoseReview: mock.override }))
@@ -148,6 +152,8 @@ describe('W71 짓기', () => {
     const input = { runId: 'refusal', seenDraftHash: null }
     await buildPastMotionReview(here, input, options)
     await finished()
+    // review-runrace2 3: the build into a drawn motion's stage holds a claim, as the rig build does.
+    expect(mock.claimed).toHaveBeenCalledWith(here)
     expect(mock.override).toHaveBeenCalledWith(here, input, options, expect.any(Function))
     expect(mock.open).toHaveBeenCalledWith({ ...target, stageId: 'walk-ne' })
     expect(mock.start).toHaveBeenCalledWith({

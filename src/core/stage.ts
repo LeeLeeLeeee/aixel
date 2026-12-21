@@ -2,12 +2,12 @@ import type { KindPixelizationPin } from './stages/kindPixelization'
 import type { UpstreamChange } from '../shared/stages'
 import type { ConfirmNote } from '../shared/assetInputs'
 import { randomUUID } from 'node:crypto'
-import { mkdir, readdir, unlink } from 'node:fs/promises'
+import { readdir, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { assetPaths, type AssetHandle } from './asset'
 import { applyValueChange, buildsCuts, isAuthor, isValueChange, parseEditBundle, reasonFor, type Author, type EditBundle, type EditChange } from './edits'
 import { pendingBlocks } from './blockRecovery'
-import { exists, readJson, writeJsonAtomic, type WriteHooks } from './fsx'
+import { exists, makeFolder, readJson, writeJsonAtomic, type WriteHooks } from './fsx'
 import { hashJson } from './hash'
 import { asArray, asInt, asRecord, asString, type JsonValue } from './json'
 import { getMethod, type DrawingMethod, type MethodContext } from './method'
@@ -236,7 +236,7 @@ export class StageStore<D = unknown> {
   }
 
   async createDraft(document: D, createdBy: Author, origin?: DraftOrigin): Promise<DraftFile<D>> {
-    await mkdir(this.dir, { recursive: true })
+    await makeFolder(this.dir)
     return this.withLock(async () => {
       if (await this.hasDraft()) throw new Error(`이미 작업본이 있습니다: ${this.stageId}`)
       const draft: DraftFile<D> = {
@@ -256,7 +256,7 @@ export class StageStore<D = unknown> {
 
   /** Installs a new attempt only if the entire current draft still matches. The old attempt stays readable. */
   async replaceDraft(document: D, createdBy: Author, origin: DraftOrigin, expected: DraftFile<D> | null, guard?: () => void): Promise<DraftFile<D>> {
-    await mkdir(this.dir, { recursive: true })
+    await makeFolder(this.dir)
     return this.withLock(() => this.replaceDraftInLock(document, createdBy, origin, expected, guard))
   }
 

@@ -6,7 +6,7 @@ import { pendingBlocks, recoverBlocksInLock } from './blockRecovery'
 import { exists } from './fsx'
 
 const STALE_MS = 30_000
-const WAIT_MS = 60_000
+export const LOCK_WAIT_MS = 60_000
 
 // Acquired inside any graph/export lock. Hold changes and regular saves both replace meta.json.
 export function withMetaLock<T>(dir: string, work: () => Promise<T>): Promise<T> {
@@ -29,7 +29,7 @@ export async function tryStageLock(path: string): Promise<(() => Promise<void>) 
 
 export async function withStageLock<T>(path: string, fn: () => Promise<T>): Promise<T> {
   let release: (() => Promise<void>) | null
-  const deadline = Date.now() + WAIT_MS
+  const deadline = Date.now() + LOCK_WAIT_MS
   while (true) {
     release = await tryStageLock(path)
     if (release) break

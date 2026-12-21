@@ -269,13 +269,18 @@ export async function buildPastMotionReview(
     const drawingWorker: RunWorker = worker?.type === 'cli' ? worker : {
       type: 'cli', choice: { tool: view.poseRejected?.tool ?? 'codex', account: null, model: null, effort: null }
     }
-    await run(target, job.name, drawingWorker, async (press) => {
+    // review-runrace2 3: this build writes into the stage too (pose-overrides, check records): it holds a claim, so a
+    // discard in any window waits for it.
+    await runService().withStageClaim(target, () => run(target, job.name, drawingWorker, async (press) => {
       await buildPastPoseReview(target, input, options, (phase) => {
         press.phase = phase
         onProgress?.(phase)
       })
       return resumePick(target, job.name, options)
-    }, '자세 그림 짓는 중')
-  } else await buildPastPoseReview(target, input, options, onProgress)
+    }, '자세 그림 짓는 중'))
+  } else {
+    // review-runrace 1: the build writes into the motion's stage; it holds a claim so 「초안 버리기」 waits for it.
+    await runService().withStageClaim(target, () => buildPastPoseReview(target, input, options, onProgress))
+  }
   return openMotion(target)
 }
