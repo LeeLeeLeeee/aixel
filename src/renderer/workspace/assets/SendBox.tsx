@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { EXPORT_PLAN_CHANGED, type ExportPreview } from '../../../shared/exportPreview'
 import { UNKNOWN_HAND_SIDE_NOTE } from '../../../shared/heldArm'
 import { DIRECTION_WORDS } from '../../../shared/rig'
-import { useSendGameName } from '../../stage/useSendGameName'
+import { useSendGame } from '../../stage/useSendGameName'
 
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error)
 const sentBlocker = /^\d+판은 이미 게임에 보냈습니다 \((\d+)번째 보냄\)\.$/
@@ -22,7 +22,7 @@ export function SendBox({ root, assetId, onClose, onSent, onDetails }: {
   const [error, setError] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
   const [sent, setSent] = useState<number | null>(null)
-  const gameName = useSendGameName(root, assetId)
+  const { gameName } = useSendGame(root, assetId)
   const read = useCallback(async () => {
     const result = await window.aixelExport.inspectCharacterSend({ root, assetId }).catch((reason: unknown) => ({ ok: false as const, error: messageOf(reason) }))
     if (result.ok) setPreview(result.preview)

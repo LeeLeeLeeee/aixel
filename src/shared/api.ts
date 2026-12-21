@@ -174,15 +174,15 @@ export interface CharacterSendRequest {
 export interface AixelExportApi {
   /** Sends the confirmed `version` the person saw; a newer one confirmed meanwhile, or one already sent, is refused. */
   sendToGame(target: { root: string; assetId: string }, version: number, gameId?: string | null, expectedVersions?: ExpectedExportVersions): Promise<SendResult>
-  openWorkbench(target: { root: string; assetId: string }, exportVersion: number): Promise<{ ok: true } | { ok: false; error: string }>
-  inspectCharacterSend(target: { root: string; assetId: string }): Promise<ExportPreviewResult>
+  openWorkbench(target: { root: string; assetId: string; gameId?: string | null }, exportVersion: number): Promise<{ ok: true } | { ok: false; error: string }>
+  inspectCharacterSend(target: { root: string; assetId: string; gameId?: string | null }): Promise<ExportPreviewResult>
   inspectLayeredProp(target: { root: string; assetId: string }, version: number, gameId: string | null): Promise<LayeredSendPreview>
   inspectEffects(root: string, entries: EffectSendEntry[], gameId: string | null): Promise<EffectSendRow[]>
   sendEffectSet(root: string, setId: string, entries: EffectSendEntry[], gameId: string | null): Promise<EffectSendOutcome>
   sendEffect(root: string, entry: EffectSendEntry, gameId: string | null): Promise<EffectSendOutcome>
   gameInfo(target: { root: string; assetId: string }): Promise<{ ok: true; info: AssetGameInfo } | { ok: false; error: string }>
   /** Opens the asset's export folder, or the library's `exports/` without an asset, in the system's file window. */
-  openFolder(target: { root: string; assetId?: string }): Promise<{ ok: true } | { ok: false; error: string }>
+  openFolder(target: { root: string; assetId?: string; gameId?: string | null }): Promise<{ ok: true } | { ok: false; error: string }>
 }
 
 export const EXPORT_IPC = {

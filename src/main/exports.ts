@@ -12,7 +12,7 @@ import { readPublishedBundle } from '../core/exportBundle'
 import { openWorkbench } from './openWorkbench'
 import { getExportOptions } from './stages'
 
-type AssetTarget = { root: string; assetId: string }
+type AssetTarget = { root: string; assetId: string; gameId?: string | null }
 
 function captureSendError(error: unknown): void {
   captureError(error, error instanceof SendCheckError ? error.details : undefined)
@@ -37,11 +37,11 @@ export function registerExportIpc(): void {
     try {
       const lib = await openLibrary(target.root)
       const asset = await openAsset(lib, target.assetId)
-      const bundle = await readPublishedBundle(asset)
+      const bundle = await readPublishedBundle(asset, target.gameId)
       if (!bundle || exportVersion !== bundle.exportJson.exportVersion) {
         throw new Error('보낸 묶음이 바뀌었습니다. 다시 읽어 주세요.')
       }
-      const gameId = bundle.exportJson.profile?.gameId
+      const gameId = bundle.exportJson.targetProfile?.gameId ?? bundle.exportJson.profile?.gameId
       if (!gameId?.trim()) throw new Error('보낸 묶음에 연결한 게임이 없습니다.')
       await openWorkbench(app.getAppPath(), { screen: 'aixel-import', library: lib.root, gameId, assetId: asset.meta.assetId, exportVersion })
       return { ok: true }
@@ -51,7 +51,7 @@ export function registerExportIpc(): void {
   })
   ipcMain.handle(EXPORT_IPC.inspectCharacterSend, async (_event, target: AssetTarget): Promise<ExportPreviewResult> => {
     try {
-      return { ok: true, preview: await readExportPreview(await openLibrary(target.root), target.assetId) }
+      return { ok: true, preview: await readExportPreview(await openLibrary(target.root), target.assetId, target.gameId) }
     } catch (error) {
       captureError(error)
       return { ok: false, error: messageOf(error) }
@@ -78,10 +78,12 @@ export function registerExportIpc(): void {
     }
   }, (root, entry, gameId) => ({ root, assetId: entry?.assetId, versionId: entry && String(entry.version), gameId: gameId ?? undefined }))
   // 사용성 16: 「폴더 열기」 after a send. The asset's folder exists once it was sent; `exports/` always does.
-  ipcMain.handle(EXPORT_IPC.open, async (_event, target: { root: string; assetId?: string }) => {
+  ipcMain.handle(EXPORT_IPC.open, async (_event, target: { root: string; assetId?: string; gameId?: string | null }) => {
     try {
       const lib = await openLibrary(target.root)
-      const failed = await shell.openPath(target.assetId ? libraryPaths.export(lib.root, target.assetId) : libraryPaths.exports(lib.root))
+      const bundle = target.assetId && target.gameId !== undefined ? await readPublishedBundle(await openAsset(lib, target.assetId), target.gameId) : null
+      if (!bundle && target.gameId) throw new Error('받는 게임에 보낸 묶음이 없습니다.')
+      const failed = await shell.openPath(bundle?.dir ?? (target.assetId ? libraryPaths.export(lib.root, target.assetId) : libraryPaths.exports(lib.root)))
       return failed ? { ok: false, error: failed } : { ok: true }
     } catch (error) {
       captureError(error)

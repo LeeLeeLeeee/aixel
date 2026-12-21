@@ -602,3 +602,63 @@ describe('한 색 그림 보내기 (M19e, M21 W1)', () => {
     expect(JSON.parse(await readFile(join(dir, 'asset.json'), 'utf8'))).toEqual({ version: 1, kind: 'material' })
   })
 })
+
+describe.each(['side', 'top-down', 'quarter'] as const)('game-specific character exports (%s)', (camera) => {
+  async function setup() {
+    const { lib, assetId } = await confirmedAsset()
+    const profile = (gameId: string, overrides = {}) => writeJsonAtomic(join(lib.root, 'profiles', gameId + '.json'), {
+      schemaVersion: 1, gameId, version: 1, camera, view: camera === 'side' ? 'side' : 'top',
+      tileSize: null, palette: [DARK, RED], referenceHeight: 5, characters: [], items: [], ...overrides
+    })
+    await profile('A')
+    await profile('B')
+    const asset = await openAsset(lib, assetId)
+    asset.meta.profile = { gameId: 'A', version: 1 }
+    await saveAssetMeta(asset)
+    const stage = new StageStore(asset, '04-touch')
+    await stage.commitVersion('human')
+    return { lib, assetId, stage, profile }
+  }
+
+  it('keeps A, B and legacy independent through a crash and resumes A by default', async () => {
+    const { lib, assetId, stage } = await setup()
+    const legacy = await writeExportBundle(lib, assetId)
+    const preview = await readExportPreview(lib, assetId, 'A')
+    expect(preview.history).toEqual([])
+    expect(preview.scaleNote).toContain('2.5')
+    expect(preview.scaleNote).toContain('정수배')
+    const a = await writeExportBundle(lib, assetId, { exportGameId: 'A', expectedVersions: preview.expectedVersions })
+    expect(a.dir).toBe(join(lib.root, 'exports-by-game', 'A', assetId))
+    expect(a.exportJson).toMatchObject({ targetProfile: { gameId: 'A' }, exportVersion: 2, files: legacy.exportJson.files })
+    await expect(writeExportBundle(lib, assetId, { exportGameId: 'B', afterPublish: () => { throw Error('quit') } })).rejects.toThrow('quit')
+    const b = await readExportPreview(lib, assetId, 'B')
+    expect(b.history).toMatchObject([{ exportVersion: 3, stages: [{ stageId: '04-touch', version: 1 }] }])
+    expect((await readExportPreview(lib, assetId)).history).toMatchObject([{ exportVersion: 2 }])
+    await expect(sendToGame(lib, assetId, 1, { exportGameId: 'A' })).rejects.toThrow(/이미/)
+    await stage.commitVersion('human')
+    expect((await sendToGame(lib, assetId, 2)).exportVersion).toBe(4)
+    expect((await readExportPreview(lib, assetId, 'A')).history.map(h => h.exportVersion)).toEqual([4, 2])
+    expect((await readExportPreview(lib, assetId, 'B')).history).toEqual(b.history)
+    const saved = JSON.parse(await readFile(join(stage.asset.dir, 'sent-to-games', 'B', 'v3.json'), 'utf8'))
+    expect(saved).toMatchObject({ targetProfile: { gameId: 'B', version: 1 }, bundleHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+      stages: [{ documentHash: (await stage.readVersion(1)).documentHash }] })
+    expect(JSON.parse(await readFile(join(lib.root, 'exports-by-game', 'B', assetId, 'export.json'), 'utf8'))).toMatchObject({
+      profile: { gameId: 'A' }, targetProfile: { gameId: 'B' }, files: legacy.exportJson.files, exportVersion: 3
+    })
+    expect(JSON.parse(await readFile(join(legacy.dir, 'export.json'), 'utf8'))).toEqual(legacy.exportJson)
+  })
+
+  it('checks the actual colours, camera and target profile again at publication', async () => {
+    const { lib, assetId, profile } = await setup()
+    const { expectedVersions } = await readExportPreview(lib, assetId, 'B')
+    await profile('B', { camera: camera === 'side' ? 'quarter' : 'side' })
+    expect((await readExportPreview(lib, assetId, 'B')).blockers.join()).toContain('시점')
+    await expect(sendToGame(lib, assetId, 1, { exportGameId: 'B' })).rejects.toThrow('시점')
+    await profile('B', { palette: [DARK] })
+    await expect(sendToGame(lib, assetId, 1, { exportGameId: 'B' })).rejects.toThrow('팔레트')
+    await profile('B', { version: 2 })
+    await expect(sendToGame(lib, assetId, 1, { exportGameId: 'B', expectedVersions })).rejects.toThrow('바뀌었')
+    await expect(writeExportBundle(lib, assetId, { exportGameId: 'B', beforePublish: () => profile('B', { version: 3 }) })).rejects.toThrow('바뀌었')
+    await expect(sendToGame(lib, assetId, 1, { exportGameId: '../B' })).rejects.toThrow('게임')
+  })
+})

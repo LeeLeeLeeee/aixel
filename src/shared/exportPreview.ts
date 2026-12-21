@@ -11,6 +11,7 @@ export interface ExpectedExportVersions {
   stages: Record<string, number>
   sources: Record<string, number | null>
   settingsHash: string
+  targetProfile?: { gameId: string; version: number }
 }
 
 export type ExportPreviewExclusion = {
@@ -67,6 +68,7 @@ export interface ExportPreview {
   lastExport: { exportVersion: number; at: string } | null
   history: ExportHistoryEntry[]
   historyNote: string
+  scaleNote?: string
 }
 
 export type ExportPreviewResult = { ok: true; preview: ExportPreview } | { ok: false; error: string }

@@ -11,7 +11,7 @@ import { CommandMenu } from '../../workspace/WorkspaceFrame'
 import { CharacterStageContext } from '../../workspace/assets/CharacterStage'
 import { FinishSetting } from '../FinishSetting'
 import { OldMotionsAsk, oldMotionsWords } from '../OldMotionsAsk'
-import { useSendGameName } from '../useSendGameName'
+import { useSendGame } from '../useSendGameName'
 import { useSendOnce } from '../useSendOnce'
 import { usePopClose } from '../usePopClose'
 import type { ChipTone } from '../words'
@@ -160,7 +160,7 @@ export function SendTask({ root, assetId, assetName, view, onLibrary, onMotions,
   const viewMenu = useRef<HTMLDivElement>(null)
   const closeView = useCallback(() => setViewOpen(false), [])
   usePopClose(viewOpen, viewMenu, closeView)
-  const gameName = useSendGameName(root, assetId)
+  const { gameId, gameName, picker } = useSendGame(root, assetId)
   const runs = useAssetRuns(root, assetId)
   const [read, setRead] = useState<PlanRead>({ state: 'reading', preview: null })
   const [listedStages, setListedStages] = useState<StageView[]>([])
@@ -181,7 +181,7 @@ export function SendTask({ root, assetId, assetName, view, onLibrary, onMotions,
     setRead((old) => ({ ...old, state: 'reading' }))
     setFinishError(null)
     const [result, settings] = await Promise.all([
-      window.aixelExport.inspectCharacterSend({ root, assetId }).catch((reason: unknown) => ({ ok: false as const, error: messageOf(reason) })),
+      window.aixelExport.inspectCharacterSend({ root, assetId, gameId }).catch((reason: unknown) => ({ ok: false as const, error: messageOf(reason) })),
       window.aixelStages.listStages({ root, assetId }).catch(() => null)
     ])
     if (signal?.aborted) return
@@ -193,7 +193,7 @@ export function SendTask({ root, assetId, assetName, view, onLibrary, onMotions,
     if (settings?.ok) setListedStages(settings.stages)
     setFinish(settings?.ok ? settings.graph.finish ?? null : null)
     if (!settings?.ok) setFinishError('덧그리기 설정을 읽지 못했습니다. 다시 읽어 주세요.')
-  }, [root, assetId])
+  }, [root, assetId, gameId])
   useEffect(() => {
     const abort = new AbortController()
     void reload(abort.signal, confirmOld)
@@ -218,7 +218,7 @@ export function SendTask({ root, assetId, assetName, view, onLibrary, onMotions,
   const failure = read.state === 'failed' ? read.error
     : attempt?.kind === 'changed' || attempt?.kind === 'records-pending' || (attempt?.kind === 'failed' && !recovered) ? attempt.error : null
   const openArchive = async () => {
-    const result = await window.aixelExport.openFolder({ root, assetId })
+    const result = await window.aixelExport.openFolder({ root, assetId, gameId })
       .catch((reason: unknown) => ({ ok: false as const, error: messageOf(reason) }))
     setFolderError(result.ok ? null : result.error)
   }
@@ -232,7 +232,7 @@ export function SendTask({ root, assetId, assetName, view, onLibrary, onMotions,
     const { baseVersion, expectedVersions } = preview
     void once(async () => {
       setAsk(false)
-      const result = await window.aixelExport.sendToGame({ root, assetId }, baseVersion, undefined, expectedVersions)
+      const result = await window.aixelExport.sendToGame({ root, assetId }, baseVersion, gameId, expectedVersions)
         .catch((reason: unknown) => ({ ok: false as const, error: messageOf(reason) }))
       if (result.ok) {
         setAttempt({ kind: 'sent', exportVersion: result.exportVersion })
@@ -283,6 +283,13 @@ export function SendTask({ root, assetId, assetName, view, onLibrary, onMotions,
           <div className="task-head"><h1>게임에 보내기</h1></div>
           <section className="card" aria-labelledby="send-plan-title">
             <h2 id="send-plan-title">보낼 판</h2>
+            {picker(sending || editing || ask || read.state === 'reading', () => {
+              setRead({ state: 'reading', preview: null })
+              setAttempt(null)
+              setFolderError(null)
+              setSelectedId(null)
+            })}
+            {preview?.scaleNote && <p className="hint">{preview.scaleNote}</p>}
             {rows.some(row => row.sideUnknown) && <p className="hint hint-warn">{UNKNOWN_HAND_SIDE_NOTE}</p>}
             {rows.length ? (
               <div className="send-plan-scroll"><SendPlanTable rows={rows} selected={selected} labels={labels} onSelect={setSelectedId} /></div>
