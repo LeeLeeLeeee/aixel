@@ -387,7 +387,11 @@ export async function saveAssetMeta(asset: AssetHandle): Promise<void> {
     }
     const { migration, goal, rigConfigurations, lastExportVersion } = disk
     if (rigConfigurations) next.rigConfigurations = rigConfigurations
-    next.lastExportVersion = Math.max(next.lastExportVersion, lastExportVersion)
+    // Keep pixel character exports monotonic across body configurations and stale handles.
+    // Door sets restore their previous number when a publish rolls back.
+    if (disk.kind === 'character' && disk.method === 'pixel') {
+      next.lastExportVersion = Math.max(next.lastExportVersion, lastExportVersion)
+    }
     if (migration) next.migration = migration
     else delete next.migration
     if (goal) next.goal = goal
