@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { renderExportPreviewCut, writeExportBundle } from '../../src/core/exportBundle'
 import { openAsset, saveAssetMeta } from '../../src/core/asset'
 import { confirmMotionGroup, motionGroup, reviewMotionGroup } from '../../src/core/stages/motionGroup'
 import { poseSession } from '../../src/core/stages/motionPose'
@@ -17,7 +18,7 @@ import { directionPartsStage } from '../../src/shared/rig'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { completeMotionCli, polishMotion, prepareMotionCli, prepareMotionRun, withMotionAcceptance } from '../../src/core/stages/motionRuns'
 import { renderFrame, BODY_KINDS, PREVIEW_KINDS } from '../../src/core/methods/pixel/render'
-import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
+import { blankImage, decodePng, encodePng, paste, pixelAt, setPixel } from '../../src/core/png'
 import { rigLayer } from '../../src/core/stages/rigStages'
 import { readPinned } from '../../src/core/stages/state'
 import { tallCopy } from './w81AssetFixture'
@@ -428,6 +429,69 @@ esac`))
           expect(edited.layers).toContainEqual(expect.objectContaining({ kind: 'fx', name: 'fx.이펙트' }))
           expect(edited.layers.find(({ id }) => id === legacy.id)).toEqual(legacy)
           expect(pixelAt(await renderFrame(edited, asset, frameId, PREVIEW_KINDS), 0, 0)).toBeNull()
+          await page.locator('.ws-next').click()
+          const target = { root: fixture.library.root, assetId, stageId: stage.stageId }
+          const frames = (await openMotion(target)).polish!.frames
+          const index = frames.findIndex(frame => frame.footLine)
+          expect(index).toBeGreaterThanOrEqual(0)
+          const selected = frames[index]
+          const foot = selected.footLine!
+          const picture = await renderFrame(edited, asset, selected.id, PREVIEW_KINDS)
+          const dy = picture.data.subarray(0, picture.width * 4).some((value, i) => i % 4 === 3 && value) ? 1 : -1
+          const footLabel = (row: number) => {
+            const gap = row - foot.ground
+            return `발 줄 ${row} · 바닥선 ${foot.ground} · ${gap === 0 ? '차이 없음' : gap < 0 ? '위 ' + -gap + 'px' : '아래 ' + gap + 'px'}`
+          }
+          const selectedCut = work.locator('.polish-strip button').nth(index)
+          await selectedCut.click()
+          await expect(work.getByText(footLabel(foot.row), { exact: true })).toBeVisible()
+          await work.getByRole('button', { name: '직접 손질' }).click()
+          await expect(page.locator('.ws-next')).toHaveText('다듬기 결과로')
+          const editItem = async (name: string) => {
+            await page.locator('.ws-top').getByRole('button', { name: '편집', exact: true }).click()
+            await page.getByRole('menuitem', { name, exact: true }).click()
+          }
+          const shift = async () => {
+            await editItem('컷 전체 옮기기')
+            const dialog = page.getByRole('dialog', { name: '컷 전체 옮기기' })
+            await dialog.getByLabel('세로 이동 (px)').fill(String(dy))
+            await dialog.getByRole('button', { name: '옮기기' }).click()
+          }
+          const expected = blankImage(picture.width, picture.height)
+          paste(expected, picture, 0, dy)
+          const read = async () => (await stage.readDraft()).document
+          await shift()
+          await expect.poll(async () => renderFrame(await read(), asset, selected.id, PREVIEW_KINDS)).toEqual(expected)
+          expect((await read()).layers.find(({ id }) => id === legacy.id)).toEqual(legacy)
+          await page.locator('.ws-top').getByRole('button', { name: '편집', exact: true }).click()
+          await page.getByRole('menuitem', { name: /^되돌리기/ }).click()
+          await expect.poll(async () => documentHash(await read())).toBe(documentHash(edited))
+          await shift()
+          await expect.poll(async () => documentHash(await read())).not.toBe(documentHash(edited))
+          await page.locator('.ws-next').click()
+          await selectedCut.click()
+          await expect(work.getByText(footLabel(foot.row + dy), { exact: true })).toBeVisible()
+          const afterMove = (await openMotion(target)).polish!.frames
+          for (const [at, frame] of afterMove.entries()) {
+            if (!frame.stale) continue
+            await work.locator('.polish-strip button').nth(at).click()
+            await work.getByRole('button', { name: '그대로 두기', exact: true }).click()
+            await expect(work.getByText('그림을 그대로 둠', { exact: true })).toBeVisible()
+          }
+          await expect(group).toContainText('걷기 2판')
+          await group.getByLabel('확정 까닭').fill('컷 전체 옮김')
+          await group.locator('button.primary').click()
+          await expect(work.locator('header')).toContainText('2판 확정', { timeout: 30000 })
+          const confirmed = (await stage.readVersion(2)).document
+          expect(await renderFrame(confirmed, asset, selected.id, PREVIEW_KINDS)).toEqual(expected)
+          const written = await writeExportBundle(fixture.library, assetId)
+          const sheet = decodePng(await readFile(join(written.dir, '걷기.png')))
+          const exported = await renderExportPreviewCut(asset, confirmed, selected.id, true)
+          for (let y = 0; y < sheet.height; y++) {
+            const start = (y * sheet.width + index * exported.width) * 4
+            expect(sheet.data.subarray(start, start + exported.width * 4))
+              .toEqual(exported.data.subarray(y * exported.width * 4, (y + 1) * exported.width * 4))
+          }
         }
       })
     } finally {

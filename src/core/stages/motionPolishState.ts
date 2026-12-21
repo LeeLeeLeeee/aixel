@@ -110,7 +110,7 @@ export async function measurePolish(stage: StageStore<PixelDocument>, plan: Poli
   const cached = await exists(file) ? await readJson(file) as StoredCheck[] : []
   let changed = false
   const checks = await Promise.all(plan.cuts.map(async (cut, i) => {
-    const hash = hashJson([2, cut, plan.info, doc.width, doc.height, doc.palette, pixels(plan.raw, cut.id), pixels(doc, cut.id)])
+    const hash = hashJson([3, cut, plan.info, doc.width, doc.height, doc.palette, pixels(plan.raw, cut.id), pixels(doc, cut.id)])
     if (cached[i]?.hash === hash) return cached[i]
     changed = true
     const parts = await motionParts(stage.asset, doc, cut.id, plan.info)

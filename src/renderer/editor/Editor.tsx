@@ -287,6 +287,7 @@ export function Editor({
   const [partPopup, setPartPopup] = useState<'range' | 'shapes' | 'palette' | 'turn' | null>(null)
   const [hoverPart, setHoverPart] = useState<string | null>(null)
   const [focusPart, setFocusPart] = useState<string | null>(null)
+  const [frameMove, setFrameMove] = useState<{ frameId: string; hash: string } | null>(null)
   /** W81: a layer dialog of the edit menu (rename, view opacity). */
   const [wsLayerDialog, setWsLayerDialog] = useState<{ kind: 'rename' | 'opacity'; layerId: string; name: string } | null>(null)
   /** U4-4: the cell under the mouse while 색 바꾸기 is the tool. */
@@ -1152,6 +1153,13 @@ export function Editor({
         setLayerExit(null)
         return
       }
+      if (frameMove) {
+        if (e.key === 'Escape') {
+          setFrameMove(null)
+          e.preventDefault()
+        }
+        return
+      }
       if (e.defaultPrevented || e.altKey || layerExit || putting || shortcutsOpen || finishOpen || dither || typesText(e.target) || (e.target instanceof HTMLInputElement && e.target.type === 'radio')) return
       if (e.key === 'Escape' && partPopup) {
         setPartPopup(null)
@@ -1816,6 +1824,11 @@ export function Editor({
   const editMenu: WorkspaceCommand[] = [
     { id: 'undo', label: '되돌리기', key: '⌘Z', run: undo, disabledWhy: comparing ? '비교 끄기 먼저' : view.canUndo ? null : '되돌릴 것 없음' },
     { id: 'redo', label: '다시 하기', key: '⇧⌘Z', run: redo, disabledWhy: comparing ? '비교 끄기 먼저' : view.canRedo ? null : '다시 할 것 없음' },
+    ...(isMotionStage(target.stageId ?? '') ? [{
+      id: 'translate-frame', label: '컷 전체 옮기기',
+      disabledWhy: playing ? '재생을 멈춰 주세요' : confirmingDraft || editingLocked.current ? '진행 중인 편집을 마쳐 주세요' : null,
+      run: () => setFrameMove({ frameId: view.frameId, hash: view.docHash })
+    }] : []),
     ...rigCommands,
     ...(partStage ? [] : layerPaint ? layerCommands.filter(({ id }) => id === 'layer-fx') : layerCommands),
     { id: 'layer', label: '레이어 더하기', run: () => act({ type: 'addLayer', kind: 'pixel', name: '새 레이어' }) },
@@ -2396,6 +2409,23 @@ export function Editor({
           setWsTagEdit(null)
         }} /> : null}
       {shortcutsOpen ? <ShortcutDialog multipleCuts={multipleCuts} rigLayers={rigLayers} mac={navigator.platform.startsWith('Mac')} onClose={() => setShortcutsOpen(false)} /> : null}
+      {frameMove && <div className="ws-dialog" role="dialog" aria-modal="true" aria-label="컷 전체 옮기기">
+        <form className="ws-dialog-row" onSubmit={e => {
+          e.preventDefault()
+          const data = new FormData(e.currentTarget)
+          const dx = Number(data.get('x')) * (flip ? -1 : 1)
+          const dy = Number(data.get('y'))
+          act({ type: 'translateFrame', frameId: frameMove.frameId, dx, dy, expectedHash: frameMove.hash })
+          setFrameMove(null)
+        }}>
+          <label>가로 이동 (px) <input className="ws-input" name="x" type="number" step={1}
+            min={1 - view.width} max={view.width - 1} defaultValue={0} required /></label>
+          <label>세로 이동 (px) <input className="ws-input" name="y" type="number" step={1}
+            min={1 - view.height} max={view.height - 1} defaultValue={0} required autoFocus /></label>
+          <button type="submit" className="ws-btn">옮기기</button>
+          <button type="button" className="ws-btn ws-btn-quiet" onClick={() => setFrameMove(null)}>닫기</button>
+        </form>
+      </div>}
       {wsLayerDialog && dialogLayer ? (
         <div className="ws-dialog" role="dialog" aria-label={wsLayerDialog.kind === 'rename' ? '레이어 이름 바꾸기' : '레이어 보기 투명도'}>
           {wsLayerDialog.kind === 'rename' ? (

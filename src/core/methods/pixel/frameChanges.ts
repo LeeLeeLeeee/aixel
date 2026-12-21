@@ -3,6 +3,10 @@ import type { BlobRef } from '../../blobs'
 import type { EditChange, ValueChange } from '../../edits'
 import { canonicalJson } from '../../hash'
 import type { JsonValue } from '../../json'
+import type { MethodContext } from '../../method'
+import { decodePng, type Rgba } from '../../png'
+import { currentCutCleanup, cutCleanupSource } from './render'
+import { isLegacyGroundShadow } from './document'
 import type { Cel, DirectionSet, Frame, FrameTag, Layer, PixelDocument, RigPartLayer, RigCutCleanup, Point, RigPlacement, RigPose, RigShape } from './document'
 
 /** A rig layer's share of one cut: its placements and the pose it was built from. */
@@ -224,6 +228,67 @@ export function moveFrame(doc: PixelDocument, frameId: string, toIndex: number):
   const frames = doc.frames.filter((f) => f.id !== frameId)
   frames.splice(toIndex, 0, doc.frames[from])
   return listChanges(doc, { frames, tags: tagsFrom(frames, tagRanges(doc)) })
+}
+
+/** Moves authored content for one cut without changing shared shapes, its source pose or the canvas. */
+export async function translateFrame(doc: PixelDocument, ctx: MethodContext, frameId: string, dx: number, dy: number, moveRig: boolean): Promise<ValueChange[]> {
+  cutIndex(doc, frameId)
+  const { width, height } = doc
+  if (!Number.isInteger(dx) || !Number.isInteger(dy) || Math.abs(dx) >= width || Math.abs(dy) >= height) {
+    throw new Error('가로·세로 이동은 캔버스 크기보다 작은 정수로 입력해 주세요.')
+  }
+  if (!dx && !dy) return []
+  const inside = (x: number, y: number): boolean => x >= 0 && x < width && y >= 0 && y < height
+  const check = (x: number, y: number): void => {
+    if (inside(x, y) && !inside(x + dx, y + dy)) throw new Error('그림이 캔버스 밖으로 잘립니다. 이동 거리를 줄여 주세요.')
+  }
+  const images = new Map<string, Rgba>()
+  const checkImage = async (ref: BlobRef, x: number, y: number): Promise<void> => {
+    let image = images.get(ref.hash)
+    if (!image) {
+      image = decodePng(await ctx.blobs.get(ref))
+      images.set(ref.hash, image)
+    }
+    if (inside(x + dx, y + dy) && inside(x + dx + image.width - 1, y + dy + image.height - 1)) return
+    for (let row = Math.max(0, -y); row < Math.min(image.height, height - y); row++) {
+      for (let col = Math.max(0, -x); col < Math.min(image.width, width - x); col++) {
+        if (image.data[(row * image.width + col) * 4 + 3]) check(x + col, y + row)
+      }
+    }
+  }
+  const layers: Layer[] = []
+  for (const layer of doc.layers) {
+    if ((layer.kind === 'pixel' || layer.kind === 'fx') && !isLegacyGroundShadow(layer)) {
+      const cel = layer.cels[frameId]
+      if (cel) {
+        await checkImage(cel.image, cel.x, cel.y)
+        layers.push({ ...layer, cels: { ...layer.cels, [frameId]: { ...cel, x: cel.x + dx, y: cel.y + dy } } })
+        continue
+      }
+    }
+    if (layer.kind === 'rig-part' && moveRig && layer.frames[frameId]?.length) {
+      const shapes = new Map(layer.shapes.map(({ id, image }) => [id, image]))
+      const placements = layer.frames[frameId]
+      for (const { shapeId, x, y } of placements) {
+        const image = shapes.get(shapeId)
+        if (image) await checkImage(image, x, y)
+      }
+      const moved = placements.map(p => ({ ...p, x: p.x + dx, y: p.y + dy }))
+      const next = { ...layer, frames: { ...layer.frames, [frameId]: moved } }
+      const cleanup = currentCutCleanup(layer, frameId)
+      if (cleanup) {
+        const cells = cleanup.cells.map(cell => {
+          if (cell.after !== null) check(cell.x, cell.y)
+          return { ...cell, x: cell.x + dx, y: cell.y + dy }
+        })
+        next.cutCleanup = { ...layer.cutCleanup, [frameId]: { source: cutCleanupSource(next, frameId), cells } }
+      }
+      layers.push(next)
+      continue
+    }
+    layers.push(layer)
+  }
+  return listChanges(doc, { layers })
 }
 
 export function setFrameDuration(doc: PixelDocument, frameId: string, ms: number): EditChange[] {
