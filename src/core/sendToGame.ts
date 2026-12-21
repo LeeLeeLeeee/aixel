@@ -123,7 +123,7 @@ export async function bundleExportedAs(stage: StageStore, version: number, newes
  * `version` is the confirmed version the person saw; a newer one confirmed meanwhile, or one already sent, is refused.
  * Runs under the stage graph lock so a confirm cannot land halfway.
  */
-export async function sendToGame(lib: Library, assetId: string, version: number, options?: Pick<ExportOptions, 'resourceRoot' | 'pythonPath' | 'exportGameId' | 'expectedVersions'>): Promise<{ version: number; exportVersion: number; olderSourceMotions?: string[] }> {
+export async function sendToGame(lib: Library, assetId: string, version: number, options?: Pick<ExportOptions, 'resourceRoot' | 'pythonPath' | 'exportGameId' | 'expectedVersions' | 'allowOmittedPriorMotions'>): Promise<{ version: number; exportVersion: number; olderSourceMotions?: string[] }> {
   const first = await openAsset(lib, assetId)
   return withStageLock(join(first.dir, '.stage-graph-lock'), async () => {
     const asset = await openAsset(lib, assetId)
@@ -322,7 +322,7 @@ export async function readExportPreview(lib: Library, assetId: string): Promise<
     } catch (error) {
       return { ...overview, blockers: [error instanceof Error ? error.message : String(error)] }
     }
-    const { blockers, expectedVersions } = selection
+    const { blockers, expectedVersions, omittedPriorMotions } = selection
     const sent = await samePublishedBundle(asset, version, selection, published, history)
     if (sent !== null) blockers.push(alreadySent(version.version, sent))
     const last = history.find((entry) => entry.exportVersion === lastExport?.exportVersion)?.stages ?? []
@@ -332,7 +332,7 @@ export async function readExportPreview(lib: Library, assetId: string): Promise<
     ])
     const olderSourceMotions = rows.filter(({ kind, olderSource }) => kind === 'motion' && olderSource).map(({ name }) => name)
     const set = selection.directions?.document.directions
-    return { ...overview, rows, sideView, blockers, expectedVersions, olderSourceMotions,
+    return { ...overview, rows, sideView, blockers, expectedVersions, olderSourceMotions, omittedPriorMotions,
       ...(set && { baseDirection: set.base, gameDirections: DIRECTION_SETS[set.set].allowed }) }
   }))
 }

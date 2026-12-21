@@ -8,7 +8,7 @@ import { UNKNOWN_HAND_SIDE_NOTE } from '../../../shared/heldArm'
 import type { AssetFinishView } from '../../../shared/stages'
 import { CharacterStageFrame } from '../../stage/CharacterStageFrame'
 import { FinishSetting } from '../../stage/FinishSetting'
-import { OldMotionsAsk } from '../../stage/OldMotionsAsk'
+import { OldMotionsAsk, OmittedMotionsAsk } from '../../stage/OldMotionsAsk'
 import { useSendGameName } from '../../stage/useSendGameName'
 import { useSendOnce } from '../../stage/useSendOnce'
 import { blockerLabel, compareFacts, sendActionKind, sentBlocker, sourceLabel, type SendAttempt } from '../../stage/tasks/SendTask'
@@ -101,6 +101,7 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
   const rows = preview?.rows ?? []
   const included = rows.filter(row => !row.exclusion)
   const excluded = rows.filter(row => row.exclusion)
+  const omitted = (ask ?? preview)?.omittedPriorMotions ?? []
   const older = (ask?.rows ?? included).filter(row => !row.exclusion && row.olderSource)
   const labels = new Map(navigation.asset?.view.stages.map(({ def }) => [def.id, def.label]))
   for (const row of rows) if (row.kind === 'motion' && !row.id.startsWith('tag:')) labels.set(row.stageId, row.label)
@@ -124,14 +125,14 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
 
   const send = (approved = false): void => {
     if (!canSend || !preview) return
-    if (older.length && !approved) return setAsk(preview)
+    if ((older.length || omitted.length) && !approved) return setAsk(preview)
     const { baseVersion, expectedVersions } = approved && ask ? ask : preview
     if (baseVersion === null) return
     void once(async () => {
       setAsk(null)
       setDeliveryError(null)
       setDelivered(false)
-      const result = await window.aixelExport.sendToGame({ root, assetId }, baseVersion, undefined, expectedVersions).catch(failed)
+      const result = await window.aixelExport.sendToGame({ root, assetId }, baseVersion, undefined, expectedVersions, approved && !!ask?.omittedPriorMotions?.length).catch(failed)
       if (result.ok) setAttempt({ kind: 'sent', exportVersion: result.exportVersion })
       else if (result.error.startsWith(EXPORT_PLAN_CHANGED)) setAttempt({ kind: 'changed', error: result.error })
       else if (result.error === EXPORT_MARKS_RECOVERY_FAILED) setAttempt({ kind: 'records-pending', error: result.error })
@@ -157,7 +158,7 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
       : completed ? `${recent}번째 묶음 보냄`
         : attempt?.kind === 'changed' ? '내용 변경' : kind === 'retry' ? '다시 시도'
           : stuck ? '막힘 · 서 있기 없음' : kind === 'blocked' ? '보낼 수 없음'
-            : ask ? '옛 기준 동작 확인' : `보낼 것 ${included.length} · 빠짐 ${excluded.length}`
+            : ask ? '동작 확인' : `보낼 것 ${included.length} · 빠짐 ${excluded.length}`
   const next: WorkspaceCommand | null = ask || deliveryError && completed ? null
     : completed ? { id: 'open-workbench', label: 'game-workbench에서 가져오기 열기', pending: opening || busy, run: deliver }
       : stuck ? { ...stand, pending: busy }
@@ -209,9 +210,11 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
             {item.source ? ` · 쓴 기준 ${sourceLabel(labels, item.source)}` : ''}
             {item.latestSource ? ` · 최신 ${sourceLabel(labels, item.latestSource)}` : ''}
           </li>)}</ul>
-          {ask && <OldMotionsAsk className="send-step-ask" names={older.map(item => item.label)} sendDisabled={!canSend}
+          {ask && !omitted.length && <OldMotionsAsk className="send-step-ask" names={older.map(item => item.label)} sendDisabled={!canSend}
             onSend={() => send(true)} onFix={() => onFix(older.find(item => !item.direction) ?? older[0], rows)} />}
         </section>}
+        {!!omitted.length && <OmittedMotionsAsk names={omitted} confirming={!!ask} hasOlder={!!older.length} disabled={!canSend}
+          onSend={() => send(true)} onCancel={() => setAsk(null)} />}
         {rows.some(item => item.sideUnknown) && <p className="hint hint-warn">{UNKNOWN_HAND_SIDE_NOTE}</p>}
         {attempt?.kind === 'changed' && <p role="status">보낼 내용이 바뀌었습니다</p>}
         {error && <details open={!!readError}><summary>실패 상세</summary><p role="alert">{error}</p></details>}

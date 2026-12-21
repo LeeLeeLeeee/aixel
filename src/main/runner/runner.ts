@@ -47,7 +47,7 @@ import { bodySketchPrompt, readBodySketch, sketchesDir, sketchOutputCount, sketc
 import { createAiDraft, openAiDraft, removeAiDraft } from '../../core/aiDraft'
 import { assertCurrentMethodRun, setMethodRun, withMethodRunLock } from '../../core/ai/methodAccess'
 import { MANNEQUIN_LIBRARY_KEY, type KeyRing } from '../../core/ai/keys'
-import { assetPaths, configurationRoot, openAsset, rigConfigurationNumber, type AssetHandle } from '../../core/asset'
+import { assetPaths, configurationRoot, openAsset, rigConfigurationNumber, rigConfigurationRevision, type AssetHandle } from '../../core/asset'
 import { finishTransfer, pendingBlockRun } from '../../core/stages/blocks'
 import { launchBlockJob, finishBlockJob } from '../../core/stages/blockJob'
 import { exists, keepingFolders, readJson, writeFileAtomic, writeJsonAtomic } from '../../core/fsx'
@@ -889,17 +889,29 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     const asset = await openTarget(target).catch((error: unknown) => ({ problem: errorText(error) }))
     if ('problem' in asset) return refuse(asset.problem)
     target.rigConfiguration = rigConfigurationNumber(asset.meta)
+    const sameConfiguration = async () => {
+      if (rigConfigurationRevision((await openTarget(target)).meta) !== rigConfigurationRevision(asset.meta)) {
+        throw new Error('몸 설정이 바뀌었습니다. 실행을 다시 시작해 주세요.')
+      }
+    }
     if (request.task.kind === 'blocks') {
       if (request.worker.type !== 'cli' || target.stageId !== 'mannequin' || !/^[0-9a-f]{64}$/.test(request.task.job)) return refuse('덩어리 요청을 확인해 주세요.')
       const runId = newRunId()
       return claimed(target, runId, async () => {
+        await sameConfiguration()
         const folder = runFolder(target, runId)
         const view = queuedView({ ...request, target }, runId, await nextNumber(root), null, [])
         // review-runrace2 11: the app may have begun closing while this start waited.
         if (closing) return refuse('앱을 닫는 중입니다.')
         mkdirSync(join(folder, 'work'), { recursive: true })
         const l = makeLive({ version: 1, view, request: { ...request, target }, aiDraft: null, fresh: false, candidateIds: [], owner }, folder)
-        await save(l)
+        try {
+          await save(l)
+          if (closing) throw new Error('앱을 닫는 중입니다.')
+        } catch (error) {
+          await rm(folder, { recursive: true, force: true })
+          throw error
+        }
         runs.set(runId, l)
         emit(l)
         pump()
@@ -907,9 +919,12 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       })
     }
     const runId = newRunId()
-    return claimed(target, runId, () => request.worker.type === 'cli' && request.task.kind === 'method'
-      ? startMethod({ ...request, target }, runId)
-      : startStage({ ...request, target }, runId, companionOf, sheetFrom))
+    return claimed(target, runId, async () => {
+      await sameConfiguration()
+      return request.worker.type === 'cli' && request.task.kind === 'method'
+        ? startMethod({ ...request, target }, runId)
+        : startStage({ ...request, target }, runId, companionOf, sheetFrom)
+    })
   }
 
   /**
@@ -2188,8 +2203,20 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     await load(root)
     const mine = libraryRuns(root)
     const byNumber = (a: Live<P, S>, b: Live<P, S>): number => b.record.view.number - a.record.view.number
-    const results = mine.map((l) => l.record.view).filter(isAssetRun)
-      .filter((run) => run.state === 'done' && run.worker.type === 'cli')
+    const assetRuns = mine.map((l) => l.record.view).filter(isAssetRun)
+    const designs = assetRuns.filter((run) => run.target.stageId === '01-design')
+    const lib = designs.length ? await openLibrary(root) : null
+    const active = new Map(await Promise.all(lib ? [...new Set(designs.map(run => run.target.assetId))].map(async id =>
+      [id, await openAsset(lib, id).then(asset => rigConfigurationNumber(asset.meta), () => null)] as const) : []))
+    const latestDesign = new Map<string, RunView>()
+    for (const run of designs) {
+      const id = run.target.assetId
+      if ((run.target.rigConfiguration ?? 1) !== active.get(id)) continue
+      if (run.number > (latestDesign.get(id)?.number ?? 0)) latestDesign.set(id, run)
+    }
+    const designFailures = Object.fromEntries([...latestDesign].flatMap(([id, run]) =>
+      run.state === 'failed' && run.endedAt ? [[id, run.endedAt]] : []))
+    const results = assetRuns.filter((run) => run.state === 'done' && run.worker.type === 'cli')
     const blockAssets = new Map(results.filter((r) => r.task.kind === 'blocks' && !r.task.transfer)
       .map(({ target }) => [target.assetId, target]))
     // An asset may have been removed or its candidate may be unreadable. Keep the other results available.
@@ -2201,6 +2228,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         .filter((l) => l.record.view.state === 'queued')
         .sort(startOrder)
         .map((l) => l.record.view),
+      designFailures,
       pending: results.filter((run) => run.decision === 'waiting' || candidates.has(run.runId))
         .sort((a, b) => b.number - a.number),
       recent: mine

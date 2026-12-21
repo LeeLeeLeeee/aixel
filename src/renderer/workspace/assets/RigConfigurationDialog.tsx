@@ -50,8 +50,8 @@ export function RigConfigurationDialog({ root, assetId, close, changed }: {
     const initialPose: InitialPose = rig !== 'biped' || pose === 'custom' ? { description } : pose
     const bodyPlan = rig === 'custom' && plan?.version ? { id: plan.id, version: plan.version } : undefined
     const change: RigConfigurationChange = mode === 'new'
-      ? { expected: view.active, body: { partRig: rig, bodyPlan }, initialPose, reuseBasis }
-      : { expected: view.active, restore: Number(mode) }
+      ? { expected: view.active, expectedRevision: view.revision, body: { partRig: rig, bodyPlan }, initialPose, reuseBasis }
+      : { expected: view.active, expectedRevision: view.revision, restore: Number(mode) }
     setError('')
     setSaving(true)
     try {
@@ -90,6 +90,7 @@ export function RigConfigurationDialog({ root, assetId, close, changed }: {
         </select></label>}
         {(rig !== 'biped' || pose === 'custom') && <label>시작 자세 설명 <input value={description} onChange={event => setDescription(event.target.value)} /></label>}
         {canReuse && <label><input type="checkbox" checked={reuse} onChange={event => setReuse(event.target.checked)} /> 현재 기준 그림과 시안·픽셀화·정리·손질 쓰기</label>}
+        {view.basis && !canReuse && <p>기존 기준 그림과 새 몸 설정의 기준 방향이 다릅니다.</p>}
         <p>{reuseBasis ? '모형부터' : '시안부터'} 새로 작업합니다. 모형·관절·부위·다른 방향·동작을 다시 만듭니다.</p>
       </>}
       <p>현재 작업본과 확정 판, 손수정, 보낸 묶음을 보존합니다. 이 창에서 이전 설정으로 돌아가 그때의 판과 작업본을 다시 쓸 수 있습니다.</p>

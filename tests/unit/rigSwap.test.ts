@@ -1,7 +1,8 @@
 import { join } from 'node:path'
 import { readFile, rm } from 'node:fs/promises'
 import { describe, expect, it } from 'vitest'
-import { assetPaths, openAsset } from '../../src/core/asset'
+import { assetPaths, openAsset, saveAssetGoal, saveAssetMeta } from '../../src/core/asset'
+import { actBodyPlan, openBodyPlan, startBodyPlan } from '../../src/core/bodyPlanLibrary'
 import { bundleHistory, readPublishedBundle, writeExportBundle } from '../../src/core/exportBundle'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { registerBuiltinMethods } from '../../src/core/methods'
@@ -11,7 +12,10 @@ import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 
-import { createCharacter } from '../../src/core/stages/character'
+import { hasSavedBlocks } from '../../src/core/stages/blocks'
+import { snapshot } from '../../src/core/stages/poseTaskWork'
+import { readExportPreview } from '../../src/core/sendToGame'
+import { createCharacter, readCharacterSpec } from '../../src/core/stages/character'
 import { listRigConfigurations, switchRigConfiguration } from '../../src/core/stages/rigConfigurations'
 import { versionRef } from '../../src/core/stages/state'
 import { seedTouch } from '../fixtures/rigCharacter'
@@ -40,6 +44,9 @@ describe('몸 설정 전환', () => {
     const later = new StageStore<PixelDocument>(asset, '05-joints')
     await later.createDraft(before.document, 'human', { inputs: [versionRef(asset, before)], startedFrom: null })
     const draft = await later.readDraft()
+    const mode = { touch: versionRef(asset, before), kind: 'fresh' }
+    await writeJsonAtomic(join(asset.dir, '.pose-choices.json'), { mode })
+    await writeJsonAtomic(join(asset.dir, 'blocks', 'v1', before.version + '-' + before.documentHash, 'book.json'), { items: [], sheets: {} })
 
     const change = { expected: 1, body: { partRig: 'quadruped' as const }, initialPose: { description: '네 발' }, reuseBasis: true }
     const runPath = join(asset.dir, 'runs', 'waiting', 'run.json')
@@ -52,11 +59,18 @@ describe('몸 설정 전환', () => {
     expect(changed.meta.partRig).toBe('quadruped')
     expect((await new StageStore(changed, '04-touch').latestVersion())?.documentHash).toBe(before.documentHash)
     expect(await new StageStore(changed, '05-joints').hasDraft()).toBe(false)
+    expect((await snapshot(changed)).choices).toEqual({})
+    expect(await hasSavedBlocks(changed)).toBe(false)
 
     await switchRigConfiguration(target, { expected: 2, restore: 1 })
     const restored = await openAsset(lib, target.assetId)
     expect(restored.meta.initialPose).toBe('t')
     expect(await new StageStore<PixelDocument>(restored, '05-joints').readDraft()).toEqual(draft)
+    expect((await snapshot(restored)).choices.mode).toEqual(mode)
+    expect(await hasSavedBlocks(restored)).toBe(true)
+    await expect(later.commitVersion('human')).rejects.toThrow('몸 설정이 바뀌었습니다.')
+    await expect(saveAssetMeta(asset)).rejects.toThrow('몸 설정이 바뀌었습니다.')
+    await expect(switchRigConfiguration(target, { ...change, expectedRevision: 0 })).rejects.toThrow('몸 설정이 바뀌었습니다.')
   })
   it.each([
     { camera: 'top-down', view: 'top', oldBase: 's', newBase: 'e' },
@@ -116,6 +130,11 @@ describe('몸 설정 전환', () => {
       await seedTouch(active, newImage)
     }
     expect(await listRigConfigurations(target)).toMatchObject({ active: 2, camera, basis: newBase })
+    if (oldBase !== newBase) {
+      await expect(switchRigConfiguration(target, {
+        expected: 2, body: { partRig: 'biped' }, initialPose: 'down', reuseBasis: true
+      })).rejects.toThrow('기준 그림의 방향')
+    }
     const pinned = await readAssetInputVersion(lib, versionRef(asset, joint))
     expect(pinned.version.documentHash).toBe(joint.documentHash)
     const second = await writeExportBundle(lib, assetId)
@@ -132,5 +151,92 @@ describe('몸 설정 전환', () => {
     expect(third.exportJson).toMatchObject({ exportVersion: 3, rigConfiguration: 1 })
     expect(third.exportJson.files).toEqual(first.exportJson.files)
     expect((await bundleHistory(restored, await readPublishedBundle(restored))).map(row => row.exportVersion)).toEqual([3, 2, 1])
+  })
+
+  it('쿼터뷰 서 있기 목표에서 몸 틀이 있는 설정만 열고 설정별 크기를 복원한다', async () => {
+    const lib = await tempLibrary()
+    const whale = await startBodyPlan(lib, { example: 'whale' }, '')
+    await actBodyPlan(lib, whale, { type: 'confirm', hash: (await openBodyPlan(lib, whale)).hash })
+    await writeJsonAtomic(join(lib.root, 'profiles', 'quarter.json'), {
+      schemaVersion: 1, gameId: 'quarter', version: 1, view: 'top', camera: 'quarter', referenceHeight: 40,
+      tileSize: null, palette: null, style: null, characters: [], items: []
+    })
+    const { asset } = await createCharacter(lib.root, {
+      name: '고래', request: '고래', gameId: 'quarter', partRig: 'custom', bodyPlan: { id: whale, version: 1 },
+      directionSet: 'quarter', mannequin: true
+    })
+    await saveAssetGoal(asset.dir, 'stand')
+    const target = { root: lib.root, assetId: asset.meta.assetId }
+    const old = await readCharacterSpec(asset)
+    expect(old.defaults.bodySize).toMatchObject({ measure: 'length', times: 4, personHeight: 40, cells: 160 })
+    await expect(switchRigConfiguration(target, {
+      expected: 1, body: { partRig: 'custom' }, initialPose: { description: '기본 자세' }, reuseBasis: false
+    })).rejects.toThrow('몸 틀을 골라')
+    expect((await listRigConfigurations(target)).active).toBe(1)
+    await switchRigConfiguration(target, {
+      expected: 1, body: { partRig: 'biped' }, initialPose: 'down', reuseBasis: false
+    })
+    const active = await openAsset(lib, target.assetId)
+    expect(active.meta).toMatchObject({ mannequin: true, partRig: 'biped', directionSet: 'quarter', initialPose: 'down', goal: 'stand' })
+    expect(active.meta.partRigAdded).toBeUndefined()
+    expect((await readCharacterSpec(active)).defaults).toMatchObject({ characterHeight: 40 })
+    expect((await readCharacterSpec(active)).defaults.bodySize).toBeUndefined()
+    await switchRigConfiguration(target, { expected: 2, restore: 1 })
+    expect(await readCharacterSpec(await openAsset(lib, target.assetId))).toEqual(old)
+  })
+
+  it('같은 설정에서 따로 연 저장은 각자 바꾼 필드와 동작만 합친다', async () => {
+    const lib = await tempLibrary()
+    const { asset } = await createCharacter(lib.root, {
+      gameId: null, name: '저장 시험', request: '사람', partRig: 'biped', initialPose: 't'
+    })
+    const first = await openAsset(lib, asset.meta.assetId)
+    const second = await openAsset(lib, asset.meta.assetId)
+    first.meta.heldArm = 'left'
+    first.meta.motions = { 걷기: 'motion-walk' }
+    second.meta.partRigAdded = true
+    second.meta.motions = { 뛰기: 'motion-run' }
+    await Promise.all([saveAssetMeta(first), saveAssetMeta(second)])
+    expect((await openAsset(lib, asset.meta.assetId)).meta).toMatchObject({
+      heldArm: 'left', partRigAdded: true, motions: { 걷기: 'motion-walk', 뛰기: 'motion-run' }
+    })
+  })
+
+  it('이전 동작이 빠지는 보내기는 확인을 요구하고 같은 이름을 다시 보내면 동작 ID를 유지한다', async () => {
+    const lib = await tempLibrary()
+    const { asset } = await createCharacter(lib.root, {
+      gameId: null, name: '동작 보내기', request: '사람', partRig: 'biped', initialPose: 'down'
+    })
+    const target = { root: lib.root, assetId: asset.meta.assetId }
+    const image = blankImage(16, 16)
+    setPixel(image, 8, 12, '#2d4258')
+    const picture = await asset.blobs.put(encodePng(image), 'png')
+    const doc = pixelDocument(16, 16, ['#2d4258'], picture)
+    const frame = doc.frames[0].id
+    const tagged = { ...doc, tags: ['기준그림', '걷기'].map(name => ({ name, from: frame, to: frame, direction: 'forward' as const, repeat: 0 })) }
+    const old = new StageStore<PixelDocument>(asset, '04-touch')
+    const origin = { inputs: [], startedFrom: null }
+    await old.createDraft(tagged, 'human', origin)
+    await old.commitVersion('human')
+    const first = await writeExportBundle(lib, target.assetId)
+    const motion = first.exportJson.motions['걷기']
+    expect(motion).toBeDefined()
+
+    await switchRigConfiguration(target, { expected: 1, body: { partRig: 'quadruped' }, initialPose: { description: '네 발로 서기' }, reuseBasis: false })
+    const active = await openAsset(lib, target.assetId)
+    await seedTouch(active, image)
+    const preview = await readExportPreview(lib, target.assetId)
+    expect(preview.omittedPriorMotions).toEqual(['걷기'])
+    await expect(writeExportBundle(lib, target.assetId)).rejects.toThrow('빠진 동작을 확인')
+    expect((await readPublishedBundle(active))?.exportJson.exportVersion).toBe(1)
+    const second = await writeExportBundle(lib, target.assetId, { expectedVersions: preview.expectedVersions, allowOmittedPriorMotions: true })
+    expect(second.exportJson.exportVersion).toBe(2)
+    expect(second.exportJson.motions['걷기']).toBeUndefined()
+    const current = new StageStore<PixelDocument>(active, '04-touch')
+    await current.replaceDraft(tagged, 'human', origin, await current.readDraft())
+    await current.commitVersion('human')
+    const third = await writeExportBundle(lib, target.assetId)
+    expect(third.exportJson.exportVersion).toBe(3)
+    expect(third.exportJson.motions['걷기']?.motionId).toBe(motion?.motionId)
   })
 })

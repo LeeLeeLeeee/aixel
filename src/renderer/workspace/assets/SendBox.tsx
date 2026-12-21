@@ -42,10 +42,11 @@ export function SendBox({ root, assetId, onClose, onSent, onDetails }: {
   const already = preview?.blockers.length === 1 ? sentBlocker.exec(preview.blockers[0]) : null
   const blocked = !preview || preview.baseVersion === null || preview.blockers.length > 0
   const old = !!preview?.olderSourceMotions.length
+  const omitted = !!preview?.omittedPriorMotions?.length
   const why = !preview ? (error ?? '보낼 판 읽는 중') : already ? `같은 판으로 이미 ${already[1]}번째 묶음을 보냄` : preview.blockers[0] ?? null
   const send = async (): Promise<void> => {
     if (blocked || sending || !preview || preview.baseVersion === null) return
-    if (old) return onDetails(true)
+    if (old || omitted) return onDetails(true)
     setSending(true)
     setError(null)
     try {
@@ -81,6 +82,7 @@ export function SendBox({ root, assetId, onClose, onSent, onDetails }: {
         : why && !loading ? <p className="wa-side-why" role="status">{why}</p> : null}
       {error && preview ? <p className="wa-side-why">{error}</p> : null}
       {rows.some(row => row.sideUnknown) && <p className="wa-side-why">{UNKNOWN_HAND_SIDE_NOTE}</p>}
+      {omitted && <p className="wa-side-why">전에 보낸 동작 중 빠진 항목을 상세 화면에서 확인합니다.</p>}
       <p className="wa-side-why" style={old ? undefined : { visibility: 'hidden' }}>옛 기준 동작을 함께 보낼지 상세 화면에서 확인합니다.</p>
       <div className="wa-side-foot">
         <button type="button" className="ws-btn" onClick={onClose}>닫기</button>

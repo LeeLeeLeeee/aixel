@@ -54,12 +54,13 @@ export type RigBody = 'biped' | 'quadruped' | 'custom'
 
 export const RIG_CONFIGURATIONS_IPC = { list: 'stage:rig-configurations', switch: 'stage:switch-rig-configuration' } as const
 type RigConfigurationTarget = { root: string; assetId: string }
-export type RigConfigurationChange = { expected: number } & (
+export type RigConfigurationChange = { expected: number; expectedRevision?: number } & (
   { restore: number } |
   { body: { partRig: RigBody; bodyPlan?: { id: string; version: number } }; initialPose: InitialPose; reuseBasis: boolean }
 )
 export interface RigConfigurationView {
   active: number
+  revision: number
   camera: import('./mannequin').CharacterCamera
   basis: import('./rig').Direction | null
   configurations: { number: number; partRig?: RigBody; bodyPlan?: { id: string; version: number }; initialPose?: InitialPose }[]

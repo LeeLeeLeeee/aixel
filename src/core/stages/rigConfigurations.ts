@@ -1,12 +1,12 @@
 import { cp, mkdir, mkdtemp, readdir, rename, rm } from 'node:fs/promises'
 import { basename, join } from 'node:path'
-import { characterPlanProblem, assetBodyPlan } from '../../shared/bodyPlan'
+import { characterPlanProblem, assetBodyPlan, bodyPlanFor, type BodyPlanRef } from '../../shared/bodyPlan'
 import { readInitialPose } from '../../shared/initialPose'
 import { characterViewpoint, MANNEQUIN_STAGE } from '../../shared/mannequin'
-import type { RigConfigurationChange, RigConfigurationView } from '../../shared/stageSetup'
+import { boardForHeight, type RigConfigurationChange, type RigConfigurationView } from '../../shared/stageSetup'
 import {
   assetPaths, configurationNumbers, configurationRoot, openAsset, parseAssetMeta,
-  rigConfigurationFields, rigConfigurationNumber, withRigConfiguration, type AssetHandle, type RigConfigurationFields
+  rigConfigurationFields, rigConfigurationNumber, rigConfigurationRevision, withRigConfiguration, type AssetHandle, type RigConfigurationFields
 } from '../asset'
 import { loadLibraryBodyPlans } from '../bodyPlanStore'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
@@ -15,8 +15,9 @@ import { stageClaims, withRunClaims, type RunClaim } from '../runClaims'
 import { StageStore } from '../stage'
 import { withMetaLock, withStageLock, withStageLocks } from '../stageLock'
 import type { PixelDocument } from '../methods/pixel/document'
-import { bodyBaseDirection, CLEAN, DESIGN, directionDefaults, PIXEL, readSavedCharacterSpec, stageAsset, TOUCH } from './character'
+import { bodyBaseDirection, CLEAN, defaultsFor, DESIGN, directionDefaults, PIXEL, readCharacterSpec, stageAsset, TOUCH, withBodySize } from './character'
 import { ASSET_INPUTS_FILE } from '../kinds/tileRegistry'
+import { designHandoff } from './designPreview'
 import { graphLock, readCandidates } from './state'
 
 import type { RunView } from '../../shared/runs'
@@ -35,6 +36,7 @@ export async function listRigConfigurations(target: StageAssetTarget): Promise<R
   const touch = await new StageStore<PixelDocument>(asset, TOUCH).latestVersion()
   return {
     active,
+    revision: rigConfigurationRevision(asset.meta),
     camera: characterViewpoint(await directionDefaults(asset), asset.meta).camera,
     basis: touch ? await bodyBaseDirection(asset, touch.document) : null,
     configurations: configurationNumbers(asset.meta).sort((a, b) => a - b).map(number => {
@@ -61,10 +63,27 @@ async function checkRuns(asset: AssetHandle, claimGoing: (claims: RunClaim[]) =>
   }
 }
 
-async function seedConfiguration(asset: AssetHandle, destination: string, reuse: boolean) {
+async function seedConfiguration(asset: AssetHandle, destination: string, reuse: boolean, plan: BodyPlanRef) {
   const source = configurationRoot(asset)
-  const spec = await readSavedCharacterSpec(asset)
-  if (spec) await writeJsonAtomic(join(destination, 'character-request.json'), { ...spec, mannequinReference: false })
+  const spec = await readCharacterSpec(asset)
+  const previous = assetBodyPlan(asset.meta)
+  let defaults = spec.defaults
+  if (previous?.template !== plan.template || previous.templateVersion !== plan.templateVersion) {
+    const template = bodyPlanFor(plan)
+    const { bodySize, ...base } = defaults
+    const gameDefaults = defaultsFor(spec.profile)
+    const personHeight = bodySize?.personHeight ?? defaults.characterHeight
+    if (bodySize?.measure === 'height') {
+      base.characterHeight = personHeight
+      if (!base.personSize) base.canvas = boardForHeight(gameDefaults, personHeight)
+    }
+    defaults = base.personSize && template.gameSize?.measure === 'height' ? base : withBodySize(base, template, undefined, personHeight)
+    if (reuse) {
+      // The reused picture keeps its board; the new plan defines the game's body measure.
+      defaults.canvas = spec.defaults.canvas
+    }
+  }
+  await writeJsonAtomic(join(destination, 'character-request.json'), { ...spec, defaults, mannequinReference: false })
   const files = [ASSET_INPUTS_FILE, ...(reuse ? ['.design-sizes.json'] : [])]
   for (const file of files) {
     if (await exists(join(source, file))) await cp(join(source, file), join(destination, file))
@@ -93,20 +112,34 @@ export async function switchRigConfiguration(
   return graphLock(initial, () => withStageLock(join(initial.dir, '.export-lock'), () => withRunClaims(initial.dir, async () => {
     const asset = await openAsset(initial.lib, target.assetId)
     const active = rigConfigurationNumber(asset.meta)
-    if (active !== change.expected) throw new Error('몸 설정이 바뀌었습니다. 다시 열어 확인해 주세요.')
+    const revision = rigConfigurationRevision(asset.meta)
+    if (active !== change.expected || change.expectedRevision !== undefined && revision !== change.expectedRevision) throw new Error('몸 설정이 바뀌었습니다. 다시 열어 확인해 주세요.')
     await refuseHeld(asset.dir, 'edit')
     await checkRuns(asset, claimGoing)
-    return withStageLocks(configurationRoot(asset), async () => {
+    const root = configurationRoot(asset)
+    return withStageLocks(root, async () => {
+      if (await designHandoff(root)) throw new Error('확정한 시안을 픽셀 단계에 넘긴 뒤 몸 설정을 바꿔 주세요.')
+      const stages = join(root, 'stages')
+      if (await exists(stages)) {
+        for (const entry of await readdir(stages, { withFileTypes: true })) {
+          if (!entry.isDirectory()) continue
+          const stage = new StageStore(asset, entry.name)
+          if (await stage.hasDraft() && (await stage.readDraft()).origin?.pending) {
+            throw new Error('받은 결과를 선택하거나 버린 뒤 몸 설정을 바꿔 주세요.')
+          }
+        }
+      }
       const saved: Record<number, RigConfigurationFields> = { ...asset.meta.rigConfigurations?.saved, [active]: rigConfigurationFields(asset.meta) }
       let number: number
       let fields: RigConfigurationFields
       let nextStage: string
+      let nextPlan: BodyPlanRef | undefined
       if ('restore' in change) {
         number = change.restore
         if (number === active || !Object.hasOwn(saved, number)) throw new Error('돌아갈 이전 몸 설정을 골라 주세요.')
         fields = saved[number]
         delete saved[number]
-        const previous = { ...asset, meta: { ...withRigConfiguration(asset.meta, fields), rigConfigurations: { active: number, saved } } }
+        const previous = { ...asset, meta: { ...withRigConfiguration(asset.meta, fields), rigConfigurations: { active: number, revision: revision + 1, saved } } }
         nextStage = await new StageStore(previous, TOUCH).latestVersion() ? TOUCH : DESIGN
       } else {
         const { body } = change
@@ -122,6 +155,7 @@ export async function switchRigConfiguration(
         if (!initialPose || (typeof initialPose === 'string' && body.partRig !== 'biped')) throw new Error('시작 자세를 확인해 주세요.')
         const plan = assetBodyPlan(body)
         if (!plan) throw new Error('직접 구성에 사용할 몸 틀을 골라 주세요.')
+        nextPlan = plan
         const activePlan = assetBodyPlan(asset.meta)
         if (body.partRig === asset.meta.partRig && plan.template === activePlan?.template && plan.templateVersion === activePlan.templateVersion &&
             JSON.stringify(initialPose) === JSON.stringify(asset.meta.initialPose)) {
@@ -141,10 +175,11 @@ export async function switchRigConfiguration(
       }
       const path = assetPaths.meta(asset.dir)
       await withMetaLock(asset.dir, async () => {
+        await refuseHeld(asset.dir, 'edit')
         const disk = parseAssetMeta(await readJson(path))
         saved[active] = rigConfigurationFields(disk)
-        const next = { ...withRigConfiguration(disk, fields), rigConfigurations: { active: number, saved } }
-        if ('restore' in change) {
+        const next = { ...withRigConfiguration(disk, fields), rigConfigurations: { active: number, revision: revision + 1, saved } }
+        if (!nextPlan || 'restore' in change) {
           await writeJsonAtomic(path, next)
           return
         }
@@ -153,7 +188,7 @@ export async function switchRigConfiguration(
         await mkdir(parent, { recursive: true })
         const temporary = await mkdtemp(join(parent, '.new-'))
         try {
-          await seedConfiguration(asset, temporary, change.reuseBasis)
+          await seedConfiguration(asset, temporary, change.reuseBasis, nextPlan)
           // Unallocated directories can only be leftovers from a switch interrupted before publishing meta.json.
           await rm(destination, { recursive: true, force: true })
           await rename(temporary, destination)

@@ -22,10 +22,10 @@ const messageOf = (error: unknown): string => error instanceof Error ? error.mes
 
 /** 게임에 보내기 (M3). The stage watcher sees `exported/v<N>.json` and tells the screens. */
 export function registerExportIpc(): void {
-  handleErrorIpc(EXPORT_IPC.send, '게임에 보내기', 'send-publish', async (_event, target: AssetTarget, version: number, gameId?: string | null, expectedVersions?: ExpectedExportVersions): Promise<SendResult> => {
+  handleErrorIpc(EXPORT_IPC.send, '게임에 보내기', 'send-publish', async (_event, target: AssetTarget, version: number, gameId?: string | null, expectedVersions?: ExpectedExportVersions, allowOmittedPriorMotions?: boolean): Promise<SendResult> => {
     try {
       const sent = await sendToGame(await openLibrary(target.root), target.assetId, version, {
-        ...await getExportOptions(), exportGameId: gameId, expectedVersions
+        ...await getExportOptions(), exportGameId: gameId, expectedVersions, allowOmittedPriorMotions
       })
       return { ok: true, ...sent, message: sentText(sent) }
     } catch (error) {

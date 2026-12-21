@@ -64,6 +64,7 @@ export interface ExportPreview {
   rows: ExportPreviewRow[]
   blockers: string[]
   olderSourceMotions: string[]
+  omittedPriorMotions?: string[]
   lastExport: { exportVersion: number; at: string } | null
   history: ExportHistoryEntry[]
   historyNote: string

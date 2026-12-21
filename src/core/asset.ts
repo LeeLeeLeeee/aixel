@@ -85,7 +85,7 @@ export interface AssetMeta {
    * write it (`writeHold`); `saveAssetMeta` keeps whatever is on disk.
    */
   migration?: MigrationHold
-  rigConfigurations?: { active: number; saved: Record<string, RigConfigurationFields> }
+  rigConfigurations?: { active: number; revision: number; saved: Record<string, RigConfigurationFields> }
 }
 
 const rigConfigurationKeys = [
@@ -109,6 +109,10 @@ export function rigConfigurationNumber(meta: AssetMeta): number {
   return meta.rigConfigurations?.active ?? 1
 }
 
+export function rigConfigurationRevision(meta: AssetMeta): number {
+  return meta.rigConfigurations?.revision ?? 0
+}
+
 export function configurationRoot(asset: AssetHandle, number = rigConfigurationNumber(asset.meta)): string {
   return number === 1 ? asset.dir : join(asset.dir, 'rig-configurations', String(number))
 }
@@ -120,8 +124,9 @@ export function configurationNumbers(meta: AssetMeta): number[] {
 export async function assertCurrentRigConfiguration(asset: AssetHandle): Promise<void> {
   if (asset.meta.kind !== 'character' || asset.meta.method !== 'pixel') return
   const disk = asRecord(await readJson(assetPaths.meta(asset.dir)), 'meta.json')
-  const configurations = disk.rigConfigurations as { active: number } | undefined
-  if ((configurations?.active ?? 1) !== rigConfigurationNumber(asset.meta)) {
+  const configurations = disk.rigConfigurations as AssetMeta['rigConfigurations']
+  if ((configurations?.active ?? 1) !== rigConfigurationNumber(asset.meta) ||
+      (configurations?.revision ?? 0) !== rigConfigurationRevision(asset.meta)) {
     throw new Error('몸 설정이 바뀌었습니다. 화면을 다시 열어 주세요.')
   }
 }
@@ -202,7 +207,7 @@ function parseRigConfigurations(asset: Record<string, unknown>, value: unknown):
     const merged = { ...asset, ...Object.fromEntries(rigConfigurationKeys.map(key => [key, record[key]])), rigConfigurations: undefined }
     return [id, rigConfigurationFields(parseAssetMeta(merged))]
   }))
-  return { active, saved }
+  return { active, revision: raw.revision === undefined ? 0 : asInt(raw.revision, '몸 설정 변경 순서', 0), saved }
 }
 
 function parseVariantOf(value: unknown): NonNullable<AssetMeta['variantOf']> {
@@ -269,6 +274,8 @@ export interface ReservedAsset {
   beforePublish?: (assetDir: string) => Promise<void>
 }
 
+const metaBaselines = new WeakMap<AssetMeta, AssetMeta>()
+
 export async function createAsset(
   lib: Library,
   input: { kind: AssetKind; method: string; name: string; profile?: AssetMeta['profile']; partRig?: AssetMeta['partRig']; directionSet?: DirectionSetName; mannequin?: boolean; goal?: CharacterGoal; initialPose?: InitialPose; bodyPlan?: AssetMeta['bodyPlan']; variantOf?: AssetMeta['variantOf'] },
@@ -296,6 +303,7 @@ export async function createAsset(
     ...(input.bodyPlan ? { bodyPlan: parseBodyPlanRef(input.bodyPlan) } : {})
   }
   const asset = { lib, dir, meta, blobs: new BlobStore(assetPaths.blobs(dir)) }
+  metaBaselines.set(meta, structuredClone(meta))
   if (!initialize) {
     await mkdir(assetPaths.blobs(dir), { recursive: true })
     await writeJsonAtomic(assetPaths.meta(dir), meta)
@@ -337,6 +345,7 @@ export async function openAsset(lib: Library, assetId: string): Promise<AssetHan
   const meta = parseAssetMeta(await readJson(assetPaths.meta(dir)))
   if (meta.assetId !== assetId) throw new Error(`meta.json의 assetId(${meta.assetId})가 폴더 이름(${assetId})과 다릅니다`)
   const asset = { lib, dir, meta, blobs: new BlobStore(assetPaths.blobs(dir)) }
+  metaBaselines.set(meta, structuredClone(meta))
   const root = configurationRoot(asset)
   if (meta.kind === 'character' && await pendingBlocks(root)) {
     await withStageLock(join(dir, '.stage-graph-lock'), async () => {
@@ -352,17 +361,43 @@ export async function saveAssetMeta(asset: AssetHandle): Promise<void> {
   await withMetaLock(asset.dir, async () => {
     const path = assetPaths.meta(asset.dir)
     const disk = parseAssetMeta(await readJson(path))
-    if (rigConfigurationNumber(disk) !== rigConfigurationNumber(asset.meta)) {
+    if (rigConfigurationNumber(disk) !== rigConfigurationNumber(asset.meta) ||
+        rigConfigurationRevision(disk) !== rigConfigurationRevision(asset.meta)) {
       throw new Error('몸 설정이 바뀌었습니다. 화면을 다시 열어 주세요.')
     }
+    const baseline = metaBaselines.get(asset.meta)
+    const merge = baseline && disk.kind === 'character' && disk.method === 'pixel'
+    const next = { ...(merge ? disk : asset.meta) }
+    if (merge) {
+      // Graph edits and publishing hold different locks. Keep disk changes that this handle never edited.
+      const keys = new Set([...Object.keys(baseline), ...Object.keys(asset.meta)] as (keyof AssetMeta)[])
+      for (const key of keys) {
+        if (key === 'motions' || JSON.stringify(baseline[key]) === JSON.stringify(asset.meta[key])) continue
+        if (Object.hasOwn(asset.meta, key)) Object.assign(next, { [key]: asset.meta[key] })
+        else Reflect.deleteProperty(next, key)
+      }
+      next.motions = { ...disk.motions }
+      for (const name of new Set([...Object.keys(baseline.motions), ...Object.keys(asset.meta.motions)])) {
+        if (baseline.motions[name] === asset.meta.motions[name]) continue
+        if (!Object.hasOwn(asset.meta.motions, name)) delete next.motions[name]
+        else if (Object.hasOwn(baseline.motions, name) || !Object.hasOwn(disk.motions, name)) {
+          next.motions[name] = asset.meta.motions[name]
+        }
+      }
+    }
     const { migration, goal, rigConfigurations, lastExportVersion } = disk
-    if (rigConfigurations) asset.meta.rigConfigurations = rigConfigurations
-    asset.meta.lastExportVersion = Math.max(asset.meta.lastExportVersion, lastExportVersion)
-    if (migration) asset.meta.migration = migration
-    else delete asset.meta.migration
-    if (goal) asset.meta.goal = goal
-    else delete asset.meta.goal
-    await writeJsonAtomic(path, asset.meta)
+    if (rigConfigurations) next.rigConfigurations = rigConfigurations
+    next.lastExportVersion = Math.max(next.lastExportVersion, lastExportVersion)
+    if (migration) next.migration = migration
+    else delete next.migration
+    if (goal) next.goal = goal
+    else delete next.goal
+    await writeJsonAtomic(path, next)
+    for (const key of Object.keys(asset.meta)) {
+      if (!Object.hasOwn(next, key)) Reflect.deleteProperty(asset.meta, key)
+    }
+    Object.assign(asset.meta, next)
+    metaBaselines.set(asset.meta, structuredClone(asset.meta))
   })
 }
 
@@ -377,9 +412,9 @@ export async function saveAssetGoal(dir: string, goal: CharacterGoal): Promise<v
 
 /** Returns the fixed motionId for a motion name, giving the motion a new id the first time. Caller saves meta. */
 export function motionIdFor(meta: AssetMeta, motion: string): string {
-  const existing = meta.motions[motion]
-  if (existing) return existing
-  const id = randomUUID()
+  if (Object.hasOwn(meta.motions, motion)) return meta.motions[motion]
+  const prior = Object.values(meta.rigConfigurations?.saved ?? {}).find(fields => Object.hasOwn(fields.motions, motion))?.motions[motion]
+  const id = prior && !Object.values(meta.motions).includes(prior) ? prior : randomUUID()
   meta.motions[motion] = id
   return id
 }

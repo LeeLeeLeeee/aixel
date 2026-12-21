@@ -4,7 +4,7 @@ import { DIRECTIONS_STAGE, directionPartsStage, RIG_STAGE_LABELS, RIG_STAGES, ty
 import { randomBytes } from 'node:crypto'
 import { cp, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { configurationNumbers, configurationRoot, rigConfigurationNumber, motionIdFor, openAsset, saveAssetMeta, type AssetHandle, type AssetKind } from './asset'
+import { configurationNumbers, configurationRoot, rigConfigurationRevision, rigConfigurationNumber, motionIdFor, openAsset, saveAssetMeta, type AssetHandle, type AssetKind } from './asset'
 import { exists, readJson, writeJsonAtomic } from './fsx'
 import { assetBodyTemplate, motionBodyNames } from '../shared/bodyWords'
 import { opaqueBox } from '../shared/mannequinHandles'
@@ -154,6 +154,7 @@ async function bundleBodySize(asset: AssetHandle): Promise<{ bodySize?: BodySize
 export interface ExportOptions {
   exportGameId?: string | null
   expectedVersions?: ExpectedExportVersions
+  allowOmittedPriorMotions?: boolean
   resourceRoot?: string
   pythonPath?: string
   /** Test hooks around bundle publication. */
@@ -309,13 +310,14 @@ async function selectPixelBundle(asset: AssetHandle, version: VersionFile<unknow
   const motionSettings = motions.filter(({ exclusion }) => !exclusion).map(({ stage, settings }) => [stage.stageId, {
     name: settings.request.name, drawn: settings.picture === 'drawn', ...motionLayoutSettings(settings)
   }])
+  const omittedPriorMotions = asset.meta.rigConfigurations ? await previouslySentMotionsMissing(asset, names) : []
   const expectedVersions: ExpectedExportVersions = {
     baseStageId: version.stageId, stages,
     sources: Object.fromEntries([...latestByStage].filter(([id]) => id !== version.stageId)
       .map(([id, source]) => [id, source?.version ?? null])),
-    settingsHash: hashJson({ ...(asset.meta.rigConfigurations && { rigConfiguration: rigConfigurationNumber(asset.meta) }), finish, held, motions: Object.fromEntries(motionSettings) })
+    settingsHash: hashJson({ ...(asset.meta.rigConfigurations && { rigConfiguration: rigConfigurationNumber(asset.meta), rigRevision: rigConfigurationRevision(asset.meta), omittedPriorMotions }), finish, held, motions: Object.fromEntries(motionSettings) })
   }
-  return { doc, rigDoc, baseId, tagged, directions, motions, expectedVersions, blockers, baseChange, held }
+  return { doc, rigDoc, baseId, tagged, directions, motions, expectedVersions, blockers, baseChange, held, omittedPriorMotions }
 }
 
 export async function selectExportPreview(asset: AssetHandle, version: VersionFile<unknown>) {
@@ -335,6 +337,24 @@ export async function readPublishedBundle(asset: AssetHandle): Promise<Published
   if (!(await exists(path))) return null
   const exportJson = await readJson(path) as PublishedBundle['exportJson']
   return { dir, exportJson, at: exportJson.exportedAt ?? (await stat(path)).mtime.toISOString() }
+}
+
+async function previouslySentMotionsMissing(asset: AssetHandle, names: ReadonlySet<string>): Promise<string[]> {
+  const published = await readPublishedBundle(asset)
+  const archives = join(asset.dir, 'sent-bundles')
+  const files = await exists(archives) ? await readdir(archives) : []
+  const bundleMotions = await Promise.all(files.filter(name => /^[1-9]\d*$/.test(name)).map(async name => {
+    const manifest = await readJson(join(archives, name, 'bundle', 'export.json')) as ExportJson
+    return manifest.motions
+  }))
+  const currentIds = new Set([...names].map(name => asset.meta.motions[name]).filter(Boolean))
+  const missing = new Set<string>()
+  for (const motions of [...bundleMotions, published?.exportJson.motions]) {
+    for (const [name, { motionId }] of Object.entries(motions ?? {})) {
+      if (!names.has(name) && !currentIds.has(motionId)) missing.add(name)
+    }
+  }
+  return [...missing].sort((a, b) => a.localeCompare(b, 'ko'))
 }
 
 export async function publishedFile(published: PublishedBundle, path: string): Promise<Buffer> {
@@ -605,6 +625,10 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
     throw new Error(`${EXPORT_PLAN_CHANGED}보낼 판, 기준 판 또는 설정이 바뀌었습니다. 화면을 보고 다시 보내 주세요.`)
   }
   if (selection?.blockers.length) throw new Error(selection.blockers[0])
+  if (selection?.omittedPriorMotions.length && !options?.migration &&
+      (!expected || options?.allowOmittedPriorMotions !== true)) {
+    throw new Error('이전에 보낸 동작이 빠집니다. 캐릭터의 보내기 화면에서 빠진 동작을 확인해 주세요.')
+  }
   const out = selection ? await renderPixelExport(asset, selection, ctx) : kindOut ?? await method.exportFiles(baseSource.document, ctx, asset.meta)
   if (expected && selection) {
     const published = await readPublishedBundle(asset)
@@ -665,6 +689,7 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
     }
   }
   await saveAssetMeta(asset)
+  for (const [name, motion] of Object.entries(motions)) motion.motionId = asset.meta.motions[name]
 
   const migration = options?.migration
   const finalDir = migration?.dir ?? libraryPaths.export(lib.root, assetId)
