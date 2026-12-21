@@ -97,9 +97,10 @@ export function improveStatus(record: DesignCandidateRedraw | null | undefined, 
 /** A current design handed over as the 픽셀 손질 draft, including an app conversion with no AI result. */
 export function hasDesignPixelDraft(stages: CharacterTasksView['stages']): boolean {
   const designStage = stages.find(({ def }) => def.id === design)
+  const picked = designStage?.design?.pickedId
   const saved = designStage?.versions.at(-1)
   const from = stages.find(({ def }) => def.id === pixel)?.draft?.startedFrom
-  return !!saved && !!from && from.stageId === design && from.assetId === designStage?.assetId &&
+  return !!picked && !!saved && saved.candidateId === picked && !!from && from.stageId === design && from.assetId === designStage.assetId &&
     from.version === saved.version && from.hash === saved.documentHash
 }
 
@@ -141,8 +142,11 @@ export function characterSteps(view: CharacterTasksView, motions: MotionSummary[
   stage('drawing', 'pixelize', pixel, '필요', false)
   // 받은 시안은 손질 작업본(02-pixel)이 남아 있어도 픽셀화가 끝났다.
   const pixelStep = steps.at(-1)!
+  const picked = stages.get(design)?.design?.pickedId
+  const saved = last(design)
   if (px?.running || px?.last?.state === 'ready') pixelStep.status = '지금'
   else if ((px?.received || hasDesignPixelDraft(view.stages)) && !pixelStep.running) pixelStep.status = '끝'
+  else if (pixelStep.status === '끝' && picked && saved && picked !== saved.candidateId) pixelStep.status = '필요'
   stage('drawing', 'touch', touch, '필요')
   const hand = steps.at(-1)!
   hand.needsChoice ||= stages.get(clean)?.state === 'upstream-changed' || !!view.pixelUpstream

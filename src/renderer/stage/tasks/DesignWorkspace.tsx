@@ -88,7 +88,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
   const navigation = useContext(CharacterStageContext)
   const mapped = !!navigation?.map
   const handed = (pixel.handed && !pixel.staleWhy) ||
-    !!(mapped && !pixel.received && navigation?.asset && hasDesignPixelDraft(navigation.asset.view.stages))
+    !!(mapped && !pixel.handed && navigation?.asset && hasDesignPixelDraft(navigation.asset.view.stages))
   const [showDesign, setShowDesign] = useState(() => sessionStorage.getItem(key) !== 'flow')
   const [makingRequest, setMakingRequest] = useState(false)
   const [recording, setRecording] = useState(false)
@@ -408,7 +408,8 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     if (improve.state.kind === 'failed') detail = improve.state.error
   } else {
     const working = pixel.state.kind === 'draft' || pixel.state.kind === 'ai'
-    const ready = pixel.state.kind === 'ready' && !pixel.staleWhy
+    const waitingResult = pixel.state.kind === 'ready'
+    const ready = waitingResult && !pixel.staleWhy
     const comparable = !!pixel.shown && !pixel.staleWhy
     pixelControls = navigation?.map ? <></> : <>{compareSelect(!comparable)}{comparable ? compareOptions : null}</>
     const selected = pixel.runningEngine?.tool ?? pixel.tool
@@ -464,12 +465,14 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
         sizeOpen ? '목표 크기 고치는 중' : pixel.why), aiOptions: engine }
       next = working ? next : ready ? { ...next, id: 'take-pixelization', label: '받기 · 손질로' }
         : handed && p.handoff ? next : ask
+      const discard = action('결과 버리기', () => pixel.decide(false), locked ? '작업 중' : null)
+      const secondary = next !== ask ? ask : p.localPixel ? {
+        ...p.localPixel,
+        disabledWhy: confirmContextWhy ?? (sizeOpen ? '목표 크기 고치는 중' : p.localPixel.disabledWhy)
+      } : null
       extra = working ? [action('그만두기', () => void pixel.stop())]
-        : ready ? [ask, action('결과 버리기', () => pixel.decide(false), locked ? '작업 중' : null)]
-          : next !== ask ? [ask] : p.localPixel && pixel.state.kind !== 'ready' ? [{
-            ...p.localPixel,
-            disabledWhy: confirmContextWhy ?? (sizeOpen ? '목표 크기 고치는 중' : p.localPixel.disabledWhy)
-          }] : undefined
+        : waitingResult ? (secondary ? [secondary, discard] : [discard])
+          : secondary ? [secondary] : undefined
       canvasControls = <>
         {pixel.target ? <button type="button" className="ws-btn" disabled={locked} onClick={() => setSizeOpen(true)}>{pixel.words}</button> : <span>{pixel.words}</span>}
         <span>원본 · {shownSource}</span>

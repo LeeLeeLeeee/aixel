@@ -268,9 +268,9 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
     ? `게임 크기 미리보기(${pickedView.gameSize.width}×${pickedView.gameSize.height}px · 키 ${pickedView.characterHeight}px)와 목표 크기를 맞춰 주세요.` : null
   const localWhy = task.lockedWhy ?? (going ? '시안 요청 중'
     : pixelSource === 'improved' ? 'AI 없이 픽셀화하려면 시안 원본을 골라 주세요.'
-      : designConfirmWhy(picked, pickedEntry, task.confirmHash, sizeKey) ?? (!task.confirmHash ? '확정할 수 없음' : sizeWhy))
+      : designConfirmWhy(picked, pickedEntry, takeHash, sizeKey) ?? (!takeHash ? '확정할 수 없음' : sizeWhy))
   const confirm = async (local = false): Promise<void> => {
-    const hash = local ? task.confirmHash : confirmHash
+    const hash = local ? takeHash : confirmHash
     if (!hash || (local ? locked || localWhy : confirmWhy)) return
     setBusy(true)
     try {
@@ -457,7 +457,8 @@ export function DesignTask(p: Parameters<typeof useDesignTask>[0] & {
       restart: d.form.kind === 'restart' || !p.stage.design?.pickedId,
       setRestart: (restart) => d.setForm({ ...d.form, kind: restart ? 'restart' : 'reason' }),
       worker: d.pick, scope: d.scope, send: () => void d.send(), why: d.sendWhy }}
-    localPixel={{ id: 'local-pixel', label: 'AI 없이 픽셀화 · 손질로', disabledWhy: d.localWhy, run: () => void d.confirm(true) }}
+    localPixel={{ id: 'local-pixel', label: 'AI 없이 픽셀화 · 손질로', disabledWhy: d.localWhy,
+      title: '앱 변환에는 남길 특징이 반영되지 않습니다.', run: () => void d.confirm(true) }}
     confirm={{ id: 'confirm', label: '현재 그림으로 디자인 확정', disabledWhy: d.confirmWhy ?? (d.locked || !d.confirmHash ? '확정할 수 없음' : null),
       run: () => void d.confirm() }} settings={<>{p.workspace.settings}{d.summary}{p.side}</>} />
 }

@@ -252,6 +252,8 @@ describe('픽셀 캐릭터 단계 지도', () => {
 
   it('현재 디자인 판을 받은 앱 변환만 픽셀화가 끝난 것으로 표시한다', () => {
     const design = stage('01-design', 1)
+    design.versions[0].candidateId = 'a'
+    design.design = { pickedId: 'a', candidates: [], confirmed: [{ version: 1, candidateId: 'a' }] }
     const pixel = stage('02-pixel')
     const view = character([design, pixel])
     const status = (running?: ReadonlySet<string>) => characterSteps(view, [], running).find(s => s.kind === 'pixelize')?.status
@@ -261,6 +263,13 @@ describe('픽셀 캐릭터 단계 지도', () => {
       changedCells: 0, preview: null }
     expect(status()).toBe('끝')
     expect(status(new Set(['02-pixel']))).toBe('지금')
+    design.design.pickedId = 'b'
+    expect(status()).toBe('지금')
+    pixel.versions = stage('02-pixel', 1).versions
+    pixel.state = 'confirmed'
+    expect(status()).toBe('필요')
+    design.design.pickedId = 'a'
+    pixel.state = 'working'
     design.versions = stage('01-design', 2).versions
     expect(status()).toBe('지금')
   })
