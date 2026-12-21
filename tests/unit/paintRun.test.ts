@@ -90,10 +90,33 @@ ${waitForCancel ? "setTimeout(finish, 60000)" : 'finish()'}
   }
 
   const work = (runId: string) => join(asset.dir, 'runs', runId, 'work')
-  return { asset, runner, stage, target, start, startHash, humanEdit, work, keys, issued }
+  return { asset, runner, stage, target, start, startHash, humanEdit, work, keys, issued, program, output }
 }
 
 describe('2D 그림 AI 실행', () => {
+  it('Claude 시안 3장 명령은 한 번으로 세 장을 쓰고 두 번째 호출에서 멈춰 저장한 후보만 받는다', async () => {
+    const s = await setup()
+    await writeFile(s.program, `#!/usr/bin/env node
+const fs = require('node:fs')
+const command = process.argv[3].split('\\n').at(-1)
+const start = id => console.log(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', id, input: { command } }] } }))
+start('first')
+for (const i of [1, 3]) fs.copyFileSync(${JSON.stringify(s.output)}, 'out/candidate-' + i + '.png')
+console.log(JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'first' }] } }))
+start('second')
+setTimeout(() => process.exit(1), 30000)
+`)
+    const start = await s.runner.start({
+      target: { ...s.target, stageId: '01-design' }, worker: { type: 'cli', choice: { tool: 'claude', account: null, model: null, effort: null } }, seenDraftHash: null,
+      task: { kind: 'method', payload: { kind: 'paint-design', count: 3 } }
+    })
+    if (!start.ok) throw new Error(start.error)
+    const run = await s.runner.settled(start.run.runId)
+    expect(run).toMatchObject({ state: 'done', decision: 'accepted', failure: null,
+      progress: { done: 2, total: 3, generation: { count: 3, limit: 3 }, designNotice: '요청 3장 중 2장 · 초과 생성 시도를 멈췄습니다.' } })
+    expect((await s.runner.result(start.run.runId))?.candidateIds).toHaveLength(2)
+  })
+
   it.each(['claude', 'codex'] as const)('%s 시안 PNG를 등록하고 그림을 고른다', async (tool) => {
     const s = await setup()
     const start = await s.runner.start({

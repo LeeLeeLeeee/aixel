@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { writeFile } from 'node:fs/promises'
+import { readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pickPictureSet } from '../../../shared/assetInputs'
 import type { PaintDocument } from '../../../shared/paint'
@@ -51,6 +51,7 @@ export async function designInputs(ctx: MethodRunContext, scope: DesignScope) {
   }
   const prompt = [`2D 게임 에셋 「${asset.meta.name}」의 디자인 시안 ${scope.count}장을 그려 주세요.`,
     request?.request, scope.reason, ...notes,
+    '요청한 시안 장수 안에서만 고릅니다. 한 번에 여러 장을 그리면 그 장수만큼 셉니다. 마음에 들지 않거나 걸러 낸 그림도 한 장으로 세고 다시 그리지 않습니다. 후보가 모자라면 남은 것만 저장하고, 마지막 보고 첫 줄에 그 이유를 한국어로 적습니다.',
     '그림의 주요 형태가 잘 보이도록 그립니다. 반투명과 부드러운 경계를 사용할 수 있습니다.',
     '시안은 RGBA PNG로 저장합니다. 한 변은 4096px까지입니다.'].filter(Boolean).join('\n')
   return { images, prompt }
@@ -59,12 +60,15 @@ export async function designInputs(ctx: MethodRunContext, scope: DesignScope) {
 export async function publishDesign(ctx: MethodRunCompletionContext, scope: DesignScope) {
   const asset = ctx.stage!.asset
   const files: Pick<DesignCandidate, 'width' | 'height' | 'blob'>[] = []
+  const names = await readdir(join(ctx.directory, 'out'))
   for (let i = 0; i < scope.count; i++) {
+    if (!names.includes(`candidate-${i + 1}.png`)) continue
     const png = await candidatePng(ctx.directory, i + 1)
     const { width, height, data } = decodePaintPng(png)
     if (!data.some((value, j) => j % 4 === 3 && value > 0)) throw new Error(`시안 ${i + 1}에 보이는 픽셀이 없습니다.`)
     files.push({ width, height, blob: (await asset.blobs.put(png, 'png')).hash })
   }
+  if (!files.length) throw new Error('실행 폴더의 out에 시안 PNG가 없습니다.')
   return graphLock(asset, async () => {
     const candidates = await readCandidates(asset)
     const existing = candidates.filter(({ runId }) => runId === ctx.run.runId)

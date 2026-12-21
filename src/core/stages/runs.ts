@@ -1893,8 +1893,8 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string) 
     tileBackground
       // M44: a tile kind's picture is opaque by its own guide, and its grid is judged and fixed by the app (02, 05).
       ? `3. 파일 보기 도구로 생성한 PNG를 열어 아래 지침의 바탕 규칙, 요청한 그림인지, 시점과 가로세로 비율을 확인합니다. 원본 PNG 크기로 거르지 않습니다. 경계나 칸이 참조와 조금 달라도 다시 그리지 말고 저장합니다. 칸 판정은 앱이 합니다. 만든 PNG를 모두 원본 크기 그대로 셸에서 복사해 "${out}/candidate-1.png"부터 candidate-${design.count}.png까지 각각 저장하고, 그 파일들이 있는지 확인합니다.`
-      : `3. 파일 보기 도구로 생성한 PNG를 열어 투명 배경, 요청한 그림인지, 요청한 시점과 가로세로 비율을 확인합니다. 원본 PNG 크기로 거르지 않습니다. 통과한 PNG는 원본 크기 그대로 셸에서 복사해 "${out}/candidate-1.png"부터 candidate-${design.count}.png까지 각각 저장하고, 그 파일들이 있는지 확인합니다.`,
-    '4. 저장을 마치면 남긴 파일을 알려 주세요. 도구 호출이나 저장에 실패하면 어느 단계에서 왜 막혔는지 마지막 답에 남깁니다.'
+      : `3. 파일 보기 도구로 생성한 PNG를 열어 투명 배경, 요청한 그림인지, 요청한 시점과 가로세로 비율을 확인합니다. 원본 PNG 크기로 거르지 않습니다. 통과한 PNG만 원본 크기 그대로 셸에서 복사해 "${out}/candidate-1.png"부터 candidate-${design.count}.png까지 각각 저장하고, 그 파일들이 있는지 확인합니다.`,
+    '4. 요청 장수를 채우려고 다시 그리지 않습니다. 모자라면 첫 줄에 이유를 적고, 저장한 파일을 알려 주세요. 도구 호출이나 저장에 실패하면 어느 단계에서 왜 막혔는지 마지막 답에 남깁니다.'
   ]
   return { ...run, prompt: [...steps, '', drawingPrompt].join('\n') }
 }

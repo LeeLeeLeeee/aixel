@@ -184,8 +184,9 @@ export type RunState = 'queued' | 'running' | 'done' | 'failed' | 'canceled'
 export type RunDecision = 'waiting' | 'accepted' | 'discarded'
 
 export interface RunProgress {
-  /** Successful image calls confirmed by the CLI and the sheet rule when the request started. */
+  /** Confirmed pictures for design requests, successful image calls for sheet rules. */
   generation?: { count: number; limit: number }
+  designNotice?: string
   /** e.g. 3 of 8 frames, 2 of 3 candidates; null when the run cannot count. */
   done: number | null
   total: number | null

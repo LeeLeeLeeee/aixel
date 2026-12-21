@@ -1301,9 +1301,12 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         void finishProcess(l, choice.tool, stageCli?.repeatOnce && first === undefined ? startProcess : undefined,
           groupReviews ? JSON.stringify(answers) : first, groupReviews?.length)
       }
-      const limit = stageCli?.generationLimit
+      const designLimit = spec.design && isAssetLive(l) && l.record.view.target.stageId === '01-design' ? spec.draws : undefined
+      const limit = designLimit ?? stageCli?.generationLimit
+      const perCall = designLimit && choice.tool === 'claude' ? designLimit : 1
+      const attempts = new Set<string>()
       const generations = new Set<string>()
-      const read = createLineReader(choice.tool, limit ? stageCli?.command : undefined)
+      const read = createLineReader(choice.tool, designLimit ? spec.commands[0] : limit ? stageCli?.command : undefined)
       const effort = runEffort(choice)
       const what = [choice.account && `계정 ${choice.account}`, choice.model && `모델 ${choice.model}`, effort && `깊이 ${effort}`].filter(Boolean).join(' · ')
       note(l, `${RUN_TOOL_LABELS[choice.tool]}를 시작합니다.${what ? ` (${what})` : ''}`)
@@ -1317,7 +1320,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         for (const e of events) {
           if (limit && e.generationId && !generations.has(e.generationId)) {
             generations.add(e.generationId)
-            l.observedGeneration = { count: generations.size, limit }
+            l.observedGeneration = { count: generations.size * perCall, limit }
             void save(l).then(() => {
               if (!l.ending && !ended(l.record.view.state)) emit(l)
             }, (error: unknown) => {
@@ -1325,6 +1328,19 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
             })
           }
           if (e.session) agy?.sessions.add(e.session)
+          // Some CLIs only report completion. Count a start and its result once, even on replay.
+          const attempt = e.generationStart ?? e.generationId
+          if (designLimit && attempt && !l.cancelRequested && !output.end?.forced) {
+            attempts.add(attempt)
+            if (attempts.size * perCall > designLimit) {
+              reconnect.clear()
+              const message = '초과 생성 시도를 멈췄습니다.'
+              output.end = { ok: true, message, forced: true }
+              note(l, message)
+              if (process.token) void opts.keys.seal(process.token)
+              terminate(l)
+            }
+          }
           if (e.end && !output.end?.forced) {
             output.end = e.end
             if (l.cancelRequested && !l.record.view.lateResultRefused) {
@@ -1546,6 +1562,13 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   }
 
   const finishDone = async (l: Live<P, S>, message: string | null, decision: 'waiting' | 'accepted'): Promise<void> => {
+    const { progress } = l.record.view
+    const { done, total } = progress
+    if (isAssetLive(l) && l.record.view.target.stageId === '01-design' && total && done !== null &&
+        (done < total || l.output.end?.forced)) {
+      const reason = message?.trim() || '도구가 나머지 시안을 저장하지 않았고 이유를 남기지 않았습니다.'
+      progress.designNotice = `요청 ${total}장 중 ${done}장 · ${oneLine(reason, 300)}`
+    }
     await close(l, { state: 'done', message, decision }, `종료: 끝남${message ? ` · ${oneLine(message, 200)}` : ''}`)
   }
 
@@ -1667,13 +1690,17 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       if (end?.codexIssue) return await finishFailed(l, CODEX_FAILURES[end.codexIssue],
         withReadErrors(end.message ?? lastError, looking), end.codexIssue === 'reconnectTimeout' ? 'timeout' : 'unknown', end.codexIssue)
       if (end?.ok === false) return await finishFailed(l, 'AI가 일을 끝내지 못하고 멈췄습니다.', withReadErrors(end.message ?? lastError, looking))
-      if (code !== 0) {
+      const designStopped = end?.ok && end.forced
+      if (code !== 0 && !designStopped) {
         // W74 wfix 26: the person reads that the AI program stopped on an error; the code stays for whoever looks further.
         const how = signal ? `신호 ${signal}` : `끝 코드 ${code ?? '없음'}`
         return await finishFailed(l, `AI 프로그램이 오류로 멈췄습니다(${how}).`, withReadErrors(lastError ?? lastStderr, looking))
       }
       if (!end) return await finishFailed(l, '프로그램이 끝 보고 없이 끝났습니다.', withReadErrors(lastStderr, looking), errorCodeFor(lastStderr, 'result-missing', toolId))
-      const answer = end.message
+      const generation = l.observedGeneration
+      const answer = designStopped && generation && generation.count > generation.limit
+        ? `${end.message} 이미 ${generation.count}장을 생성해 요청한 장수보다 비용이 더 들 수 있습니다.`
+        : end.message
       const tool = TOOL_SPECS[toolId]
       const blind = looking && (unseenReason(answer) ?? tool.unopened?.(looking))
       if (blind) return await finishFailed(l, '검토 모델이 그림을 보지 못해 판단하지 않았습니다.', withReadErrors(blind, looking))
