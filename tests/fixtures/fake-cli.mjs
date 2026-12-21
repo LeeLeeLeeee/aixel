@@ -73,18 +73,18 @@ if (plan.loginRequired) {
 }
 
 if (codex && plan.codexEvents) {
-  if (plan.generatedOriginal) {
+  const generated = plan.generatedOriginals ?? [plan.generatedOriginal, plan.generatedSecond].filter(Boolean)
+  if (generated.length) {
     const thread_id = randomUUID()
     out({ type: 'thread.started', thread_id })
     const folder = join(process.env.CODEX_HOME, 'generated_images', thread_id)
     await mkdir(folder, { recursive: true })
-    await writeFile(join(folder, 'ig_first.png'), await readFile(plan.generatedOriginal))
-    if (plan.generatedSecond) await writeFile(join(folder, 'ig_second.png'), await readFile(plan.generatedSecond))
+    for (const [i, path] of generated.entries()) await writeFile(join(folder, `ig_${i}.png`), await readFile(path))
   }
-  if (plan.savedOriginal) {
+  const saved = plan.savedOriginals ?? [plan.savedOriginal, plan.savedSecond].filter(Boolean)
+  if (saved.length) {
     await mkdir('out', { recursive: true })
-    await copyFile(plan.savedOriginal, join('out', 'candidate-1.png'))
-    if (plan.savedSecond) await copyFile(plan.savedSecond, join('out', 'candidate-2.png'))
+    for (const [i, path] of saved.entries()) await copyFile(path, join('out', `candidate-${i + 1}.png`))
   }
   if (plan.ignoreTerm) process.on('SIGTERM', () => {})
   if (plan.pidFile) await writeFile(plan.pidFile, String(process.pid))

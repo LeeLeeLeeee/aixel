@@ -11,6 +11,13 @@ export async function readablePng(file: string): Promise<{ bytes: Buffer; visibl
   } catch { return null }
 }
 
+export async function completePictures(out: string, count: number): Promise<boolean> {
+  for (let i = 1; i <= count; i++) {
+    if (!(await readablePng(join(out, `candidate-${i}.png`)))?.visible) return false
+  }
+  return true
+}
+
 export class PictureRecoveryError extends Error {
   constructor(readonly originals: string[], reason: string) {
     super(`${reason} 원본 ${originals.length}장을 보존했습니다. 다시 요청하거나 직접 골라 주세요.`)

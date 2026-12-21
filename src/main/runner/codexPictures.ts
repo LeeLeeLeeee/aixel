@@ -1,7 +1,7 @@
 import { lstat, readFile, readdir, unlink, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
-import { PictureRecoveryError, readablePng, saveOriginal, saveUnused } from './pictureFiles'
+import { completePictures, PictureRecoveryError, readablePng, saveOriginal, saveUnused } from './pictureFiles'
 
 const threadId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 
@@ -15,7 +15,7 @@ export class CodexPictures {
     this.home = env.CODEX_HOME || join(env.HOME || homedir(), '.codex')
   }
 
-  async recover(work: string, limit: number): Promise<string | undefined> {
+  async recover(work: string, limit: number): Promise<{ notice: string; originals: string[] } | undefined> {
     const until = Date.now()
     if (!this.thread || !threadId.test(this.thread) || !isAbsolute(this.home)) return
     const out = join(work, 'out')
@@ -41,9 +41,12 @@ export class CodexPictures {
       if (limit === 1 && png.visible) single = png.bytes
     }
     if (!originals.length) return
-    if (originals.length > limit) throw new PictureRecoveryError(originals, `요청한 ${limit}장보다 원본이 많아 결과를 정할 수 없습니다.`)
+    if (originals.length > limit) {
+      if (await completePictures(out, limit)) return { notice: `원본 ${originals.length}장 보존`, originals }
+      throw new PictureRecoveryError(originals, `요청한 ${limit}장보다 원본이 많아 결과를 정할 수 없습니다.`)
+    }
     // Creation order cannot assign a direction or part. Only a single visible original has a definite slot.
-    if (limit !== 1) return '원본은 실행 기록에 보존됨'
+    if (limit !== 1) return { notice: '원본은 실행 기록에 보존됨', originals }
     if (!single) throw new PictureRecoveryError(originals, '그림이 모두 투명해 후보로 쓸 수 없습니다.')
     const first = join(out, 'candidate-1.png')
     const stat = await lstat(first).catch(() => null)

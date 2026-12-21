@@ -56,7 +56,7 @@ import { documentHash, StageStore } from '../../core/stage'
 import { scriptCleanupReview, type CleanupJudge } from '../../core/stages/cleanupReview'
 import { withStageLock } from '../../core/stageLock'
 import { prepareAgyPixelization } from './agy'
-import { PictureRecoveryError, readablePng } from './pictureFiles'
+import { completePictures, PictureRecoveryError } from './pictureFiles'
 import { CodexPictures } from './codexPictures'
 import { createLineReader, oneLine, type LineEvent } from './activity'
 import { CODEX_FAILURES, watchCodexReconnect, type CodexFailure } from './codexReconnect'
@@ -271,7 +271,7 @@ function generationReader(tool: RunTool, env: NodeJS.ProcessEnv, fixedLimit?: nu
 
 /** One picture-only Codex session per batch of candidates, shared with the cleanup runner. */
 interface PictureRunOptions {
-  generationNotice?: (notice: string) => void
+  generationNotice?: (notice: string, originals?: string[]) => void
   path?: string | null
   signal?: AbortSignal
   reviewTimeoutSeconds?: number
@@ -292,7 +292,7 @@ export function codexCleanupJudge(choice: Omit<RunChoice, 'tool'>, cwd: string, 
 
 /** Standalone picture requests use the configured account and leave the generated PNG in the working directory. */
 export function codexStyleDraw(choice: Omit<RunChoice, 'tool'>, cwd: string, signal: AbortSignal,
-  generationNotice: (notice: string) => void): CleanupJudge {
+  generationNotice: (notice: string, originals?: string[]) => void): CleanupJudge {
   return pictureRun({ ...choice, tool: 'codex' }, cwd, { signal, generationNotice }, true)
 }
 
@@ -405,7 +405,8 @@ function pictureRun(choice: RunChoice, cwd: string, options: PictureRunOptions, 
       if (!stoppedAt) return result
       options.generationNotice?.(result)
       try {
-        await drawings?.pictures?.recover(cwd, stoppedAt.limit)
+        const preserved = await drawings?.pictures?.recover(cwd, stoppedAt.limit)
+        if (preserved) options.generationNotice?.(`${result} · ${preserved.notice}`, preserved.originals)
       } catch (error) {
         if (error instanceof PictureRecoveryError) throw error
         throw new Error(`그림 원본을 가져오지 못했습니다. ${result}`, { cause: error })
@@ -1802,7 +1803,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       if (generationStopped && generation) {
         const preserved = await l.codexPictures?.recover(l.workDir, generation.limit)
         if (l.cancelRequested) return await finishCanceled(l)
-        answer = [generationWarning(generation), preserved].filter(Boolean).join(' · ')
+        answer = [generationWarning(generation), preserved?.notice].filter(Boolean).join(' · ')
         l.record.view.progress.generationNotice = `요청 ${generation.limit}장 · ${answer}`
       }
       const tool = TOOL_SPECS[toolId]
@@ -1830,9 +1831,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       const { view, request } = l.record
       // A partial set of directions or parts cannot be accepted. Keep the numbered files in the run.
       if (generationStopped && generation && view.target.stageId !== '01-design') {
-        const out = join(l.workDir, 'out')
-        for (let i = 1; i <= generation.limit; i++) {
-          if ((await readablePng(join(out, `candidate-${i}.png`)))?.visible) continue
+        if (!await completePictures(join(l.workDir, 'out'), generation.limit)) {
           const reason = `요청한 ${generation.limit}장을 다 받지 못했습니다. 다시 요청해 주세요.`
           return await finishFailed(l, reason, answer, 'result-missing')
         }

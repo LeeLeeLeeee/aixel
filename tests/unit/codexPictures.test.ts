@@ -53,7 +53,7 @@ it('생성 상한으로 멈춘 실행의 계정·대화·시각이 맞고 판독
   } finally { await rm(work, { recursive: true, force: true }) }
 })
 
-it.each([false, true])('두 원본을 모두 보존하고 한 장으로 확정하지 않는다 (기존 후보 %s)', async existing => {
+it.each(['absent', 'transparent', 'complete'])('두 원본을 모두 보존하고 도구가 저장한 보이는 후보만 인정한다 (기존 후보 %s)', async existing => {
   const work = await mkdtemp(join(tmpdir(), 'codex-pictures-'))
   try {
     const run = new CodexPictures({ CODEX_HOME: work })
@@ -67,16 +67,18 @@ it.each([false, true])('두 원본을 모두 보존하고 한 장으로 확정�
     const image = blankImage(1, 1)
     setPixel(image, 0, 0, '#abcdef')
     const first = encodePng(image)
-    if (existing) await writeFile(join(out, 'candidate-1.png'), first)
+    const saved = existing === 'complete' ? first : encodePng(blankImage(1, 1))
+    if (existing !== 'absent') await writeFile(join(out, 'candidate-1.png'), saved)
     await writeFile(join(dir, 'a.png'), first)
     setPixel(image, 0, 0, '#112233')
     const second = encodePng(image)
     await writeFile(join(dir, 'b.png'), second)
-    await expect(run.recover(work, 1)).rejects.toThrow(/원본 2장.*다시 요청.*직접/)
+    if (existing === 'complete') expect((await run.recover(work, 1))?.notice).toBe('원본 2장 보존')
+    else await expect(run.recover(work, 1)).rejects.toThrow(/원본 2장.*다시 요청.*직접/)
     expect(await readFile(join(originals, 'original-1.png'), 'utf8')).toBe('earlier')
     expect(await readFile(join(originals, 'original-2.png'))).toEqual(first)
     expect(await readFile(join(originals, 'original-3.png'))).toEqual(second)
-    if (existing) expect(await readFile(join(out, 'candidate-1.png'))).toEqual(first)
+    if (existing !== 'absent') expect(await readFile(join(out, 'candidate-1.png'))).toEqual(saved)
     else expect(await readdir(out)).toEqual(['originals'])
   } finally { await rm(work, { recursive: true, force: true }) }
 })

@@ -58,7 +58,18 @@ async function draw(
   const choice: RunChoice = { ...codexChoice(options), tool: 'codex' }
   onDraw?.(choice)
   let generationNotice: string | undefined
-  const result = await codexStyleDraw(choice, dir, signal, (notice) => { generationNotice = notice })({
+  let extraOriginals: string[] | undefined
+  const folder = join(libraryPaths.styles(root), '.failed-draws')
+  const saveBundle = async (files: string[]) => {
+    await mkdir(folder, { recursive: true })
+    const saved = await mkdtemp(join(folder, 'originals-'))
+    for (const file of files) await copyFile(file, join(saved, basename(file)))
+    return saved
+  }
+  const result = await codexStyleDraw(choice, dir, signal, (notice, originals) => {
+    generationNotice = notice
+    extraOriginals = originals
+  })({
     images: [...design, ...references],
     prompt: [
       '내장 이미지 생성 도구 image_gen으로 그림 한 장을 그립니다. 대표 그림과 시안의 역할은 아래 각 지시를 따릅니다.',
@@ -73,15 +84,13 @@ async function draw(
     const bytes = await readPng().catch(() => null)
     const recovery = error instanceof PictureRecoveryError ? error : null
     if (!bytes && !recovery) throw error
-    const folder = join(libraryPaths.styles(root), '.failed-draws')
     let saved: string
     try {
-      await mkdir(folder, { recursive: true })
       if (recovery) {
-        saved = await mkdtemp(join(folder, 'originals-'))
-        for (const file of recovery.originals) await copyFile(file, join(saved, basename(file)))
+        saved = await saveBundle(recovery.originals)
         if (bytes) await writeFile(join(saved, 'candidate-1.png'), bytes, { flag: 'wx' })
       } else {
+        await mkdir(folder, { recursive: true })
         saved = join(folder, `${randomUUID()}.png`)
         await writeFile(saved, bytes!, { flag: 'wx' })
       }
@@ -92,6 +101,12 @@ async function draw(
     if (recovery) throw new Error(`${recovery.message} ${generationNotice} · 보관 위치 ${saved}`, { cause: error })
     throw new Error(`${errorText(error)} · 그린 PNG를 ${saved}에 보관했습니다.`, { cause: error })
   })
+  if (extraOriginals) {
+    const saved = await saveBundle(extraOriginals).catch((cause: unknown) => {
+      throw new Error(`${generationNotice} · 그린 PNG 보관 실패 (${errorText(cause)})`, { cause })
+    })
+    generationNotice += ` · 보관 위치 ${saved}`
+  }
   signal.throwIfAborted()
   try {
     return { bytes: await readPng(), generationNotice }
