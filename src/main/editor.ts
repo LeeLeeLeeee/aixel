@@ -5,17 +5,60 @@ import { editorConfirmMotion } from '../core/stages/motions'
 import { isMotionStage } from '../shared/motions'
 import { partsStageDirection, RIG_STAGES } from '../shared/rig'
 import { EDITOR_IPC } from '../shared/api'
-import type { EditorAction, EditorChanged, EditorResult, EditorTarget, EditorTurnResult } from '../shared/editor'
+import type { PendingPaint, EditorAction, EditorChanged, EditorResult, EditorTarget, EditorTurnResult } from '../shared/editor'
 import { EditorSession } from './editorService'
 import { editorError } from './editorErrors'
 import { rigBuilderFor, rigTurnerFor } from './rigBuilder'
-import { applyLayerPaint, openLayerPaint } from '../core/stages/layerPaint'
-import type { LayerPaintPart } from '../shared/layered/paint'
+import { applyLayerPaint, LayerPaintConflict, openLayerPaint } from '../core/stages/layerPaint'
+import { isLayerPaintStage, type LayerPaintPart } from '../shared/layered/paint'
 import type { StageTarget } from '../shared/stages'
 
 /** Open editors by window. One window shows one asset at a time. */
 const sessions = new Map<number, EditorSession>()
 const confirming = new Map<string, Promise<EditorResult>>()
+
+type Drawing = Awaited<ReturnType<typeof openLayerPaint>> & { target: StageTarget; finishing: boolean; close: () => void }
+const drawings = new WeakMap<WebContents, Drawing>()
+
+function ownDrawing(sender: WebContents, target: EditorTarget) {
+  const drawing = drawings.get(sender)
+  if (!drawing || drawing.target.root !== target.root || drawing.target.assetId !== target.assetId ||
+      drawing.stageId !== target.stageId || drawing.finishing) throw new Error('이 창에서 그리던 그림이 아닙니다.')
+  return drawing
+}
+
+function trackDrawing(sender: WebContents, target: StageTarget, drawing: Awaited<ReturnType<typeof openLayerPaint>>) {
+  const current = { ...drawing, target, finishing: false, close }
+  drawings.set(sender, current)
+  sender.once('destroyed', close)
+  sender.once('render-process-gone', close)
+  sender.once('did-start-navigation', close)
+
+  function close() {
+    sender.off('destroyed', close)
+    sender.off('render-process-gone', close)
+    sender.off('did-start-navigation', close)
+    drawings.delete(sender)
+    if (!current.finishing) void current.release().catch(captureError)
+  }
+}
+
+async function finishDrawing(sender: WebContents, target: EditorTarget, discard: boolean, retryHash?: string) {
+  const drawing = ownDrawing(sender, target)
+  if (!discard && drawing.pending.length) throw new Error('저장하지 못한 획을 먼저 확인해 주세요.')
+  drawing.finishing = true
+  sessions.get(sender.id)?.close()
+  sessions.delete(sender.id)
+  try {
+    const result = discard ? await drawing.discard() : await applyLayerPaint(drawing.target, retryHash)
+    if (drawings.get(sender) === drawing) drawing.close()
+    return { ok: true, message: result?.message }
+  } finally {
+    drawing.finishing = false
+    // A window can disappear during a put. Keep its drawing reserved until the write is finished.
+    if (drawings.get(sender) !== drawing) await drawing.release().catch(captureError)
+  }
+}
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -26,6 +69,7 @@ function currentView(session: EditorSession) {
 }
 
 async function session(sender: WebContents, target: EditorTarget): Promise<EditorSession> {
+  if (isLayerPaintStage(target.stageId)) ownDrawing(sender, target)
   const open = sessions.get(sender.id)
   const stageId = target.stageId ?? '04-touch'
   if (open && open.root === target.root && open.asset.meta.assetId === target.assetId && open.stage.stageId === stageId) return open
@@ -71,7 +115,14 @@ async function run(sender: WebContents, target: EditorTarget, work?: (s: EditorS
 }
 
 export function registerEditorIpc(): void {
-  handleErrorIpc(EDITOR_IPC.open, '편집 열기', 'read-failed', (e, target: EditorTarget) => run(e.sender, target))
+  handleErrorIpc(EDITOR_IPC.open, '편집 열기', 'read-failed', async (e, target: EditorTarget) => {
+    const drawing = isLayerPaintStage(target.stageId) ? drawings.get(e.sender) : null
+    const result = await run(e.sender, target, async () => drawing?.recovered ? '남은 그리기 있음 · 지난번에 저장한 그림을 이어서 엽니다.' : null)
+    if (result.ok && drawing?.pending.length) result.pendingPaint = drawing.pending
+    return result
+  })
+  handleErrorIpc(EDITOR_IPC.keepLayerPaint, '편집 보관', 'ipc-rejected', (e, target: EditorTarget, waiting: PendingPaint[]) =>
+    ownDrawing(e.sender, target).keep(waiting))
   handleErrorIpc(EDITOR_IPC.act, '편집 저장', 'ipc-rejected', async (e, target: EditorTarget, action: EditorAction) => {
     let addedLayerId: string | undefined
     const result = await run(e.sender, target, async (s) => {
@@ -147,22 +198,35 @@ export function registerEditorIpc(): void {
   })
   handleErrorIpc(EDITOR_IPC.openLayerPaint, '편집 열기', 'read-failed', async (e, target: StageTarget, seenHash: string, layerId: string, part: LayerPaintPart) => {
     try {
-      // A fresh scratch draft replaces any left from before; the window's session on it is dropped first.
-      sessions.get(e.sender.id)?.close()
-      sessions.delete(e.sender.id)
-      return { ok: true, stageId: await openLayerPaint(target, seenHash, layerId, part) }
+      const sender = e.sender
+      if (drawings.has(sender)) throw new Error('열려 있는 그림을 먼저 넣거나 버려 주세요.')
+      sessions.get(sender.id)?.close()
+      sessions.delete(sender.id)
+      const drawing = await openLayerPaint(target, seenHash, layerId, part)
+      if (sender.isDestroyed() || drawings.has(sender)) {
+        await drawing.release()
+        throw new Error('그리기 화면이 바뀌었습니다.')
+      }
+      const { stageId } = drawing
+      trackDrawing(sender, { ...target, stageId }, drawing)
+      return { ok: true, stageId }
     } catch (error) {
       captureError(error)
       return { ok: false, error: message(error) }
     }
   })
-  handleErrorIpc(EDITOR_IPC.applyLayerPaint, '편집 저장', 'ipc-rejected', async (e, target: EditorTarget) => {
+  handleErrorIpc(EDITOR_IPC.applyLayerPaint, '편집 저장', 'ipc-rejected', async (e, target: EditorTarget, retryHash?: string) => {
     try {
-      // Closed first: the scratch folder is removed once the picture is in. A refused put reopens it on the next edit.
-      sessions.get(e.sender.id)?.close()
-      sessions.delete(e.sender.id)
-      const result = await applyLayerPaint({ root: target.root, assetId: target.assetId, stageId: target.stageId ?? '' })
-      return { ok: true, message: result.message }
+      return await finishDrawing(e.sender, target, false, retryHash)
+    } catch (error) {
+      if (error instanceof LayerPaintConflict) return { ok: false, error: error.message, retryHash: error.retryHash }
+      captureError(error)
+      return { ok: false, error: message(error) }
+    }
+  })
+  handleErrorIpc(EDITOR_IPC.discardLayerPaint, '편집 저장', 'ipc-rejected', async (e, target: EditorTarget) => {
+    try {
+      return await finishDrawing(e.sender, target, true)
     } catch (error) {
       captureError(error)
       return { ok: false, error: message(error) }

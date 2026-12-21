@@ -12,6 +12,22 @@ export type BlockShape = { id: string; blockId: string; kind: 'capsule' | 'circl
   center: Point; width: number; height: number; angle: number }
 export type BlockPaint = { brush: Record<number, string | null>; shapes: BlockShape[] }
 export type BlockSheet = { items: BlockItem[]; paint: BlockPaint }
+/**
+ * What one edit changed, so it can be laid on a newer sheet of the same direction (리뷰 1–3, 5): the brush cells it set
+ * (clear removes a brush override, null is an eraser), shapes, and the list if it changed.
+ */
+export interface SheetPatch {
+  brush: Record<number, string | null>
+  clear?: number[]
+  order?: string[]
+  put: BlockShape[]
+  remove: string[]
+  items: BlockItem[] | null
+}
+
+export type BlockWrite = {
+  direction: Direction; picture: string; patch: SheetPatch; before?: BlockSheet; width?: number; from?: Direction; queueId: string
+}
 export type BlockCheck = {
   owners: (string | null)[]; counts: Record<string, number>
   empty: number[]; overlaps: { cell: number; ids: string[] }[]
@@ -51,7 +67,10 @@ export interface BlockRequests {
   discard: { hash: string; runId: string }
 }
 export type BlockApi = { [K in keyof BlockRequests]: (target: BlockTarget, ...args: K extends 'open' ? [] : [BlockRequests[K]]) =>
-  Promise<{ ok: true; value: BlockView } | { ok: false; error: string }> }
+  Promise<{ ok: true; value: BlockView } | { ok: false; error: string }> } & {
+  pending(target: BlockTarget): Promise<{ id: string; waiting: BlockWrite[] }>
+  keep(target: BlockTarget, line: BlockWrite[]): Promise<void>
+}
 
 export function mirrorSheet(sheet: BlockSheet, width: number, pairs: BlockView['sidePairs'] = []): BlockSheet {
   const swap = (id: string) => {

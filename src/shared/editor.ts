@@ -256,6 +256,7 @@ export type EditorAction =
   | { type: 'duplicateFrame'; frameId: string }
   | { type: 'deleteFrame'; frameId: string }
   | { type: 'moveFrame'; frameId: string; toIndex: number }
+  | { type: 'translateFrame'; frameId: string; dx: number; dy: number; expectedHash: string }
   | { type: 'setDuration'; frameId: string; ms: number; expectedHash?: string }
   | { type: 'restoreFrame'; frameId: string }
   | { type: 'addTag'; name: string; from: string; to: string; repeat: number }
@@ -287,9 +288,11 @@ export type EditorAction =
   | { type: 'rigRebuildAll'; frameIds?: string[]; expectedHash?: string }
   | EditorGuideAction
 
+export type PendingPaint = EditorAction | 'undo' | 'redo'
+
 export type EditorResult =
   /** `reasonFor` (M51): 「판 확정」 on a motion the picture review said 「아니요」 to; the review's words, and a reason is asked. */
-  | { ok: true; view: EditorView; message: string | null; reasonFor?: string; addedLayerId?: string }
+  | { ok: true; view: EditorView; message: string | null; reasonFor?: string; addedLayerId?: string; pendingPaint?: PendingPaint[] }
   /** One line for display, with a separate diagnostic when it adds information. */
   | { ok: false; error: string; errorDetail?: string; view: EditorView | null }
 

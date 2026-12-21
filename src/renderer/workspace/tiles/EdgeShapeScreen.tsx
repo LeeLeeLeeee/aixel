@@ -14,7 +14,9 @@ import { beginPixelDraw, drawPixelGrid, drawPixelImage, pixelCanvasProps, pixelC
 import type { WorkspaceCommand, WorkspaceTaskGroup } from '../contract'
 import { WorkspaceFrame } from '../WorkspaceFrame'
 import { ToolGroup, ToolSep } from '../WorkspaceTools'
-import { mapSavesOf, retryInLine, saveInLine } from './mapSaves'
+import { mapSavesOf, resolveInLine, retryInLine, saveInLine } from './mapSaves'
+import { reapplyShape, type ShapeSave } from './mapReapply'
+import { SaveRecovery } from './SaveRecovery'
 import { QuarterMapPreview } from './QuarterMapPreview'
 import { quarterTestMap } from './quarterTestMap'
 import { lineCells, TestMapCanvas, type TestMapArea } from './TestMapCanvas'
@@ -37,7 +39,12 @@ type Props = {
 
 /** One undo step: restore the values, brushes, and whether they had a file. */
 type Shape = Pick<TileEdgeFile, 'values' | 'brush'> & { stored: boolean }
-type ShapeSave = TileEdgeFile & Pick<Shape, 'stored'>
+function shapeOf(read: TileEdgeView): ShapeSave {
+  return {
+    schemaVersion: 1, revision: read.file?.revision ?? 0, stored: !!read.file, brush: read.file?.brush ?? {},
+    values: withEdgeSideDefaults(read.file?.values ?? proposedEdge(read.tileSize), read.side, read.palette)
+  }
+}
 
 const HISTORY = 50
 // The shape's 되돌리기 · 다시 하기, kept while the app is open (one value changed = one step, one brush drag = one step).
@@ -165,16 +172,20 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
     Promise.all([line.queue, mapSavesOf('test', root, assetId).queue]).then(() => window.aixelStages.readEdgeShape(p.target)).then((read) => {
       if (!live) return
       if (!read) return setError('이 타일셋에는 경계 모양이 없습니다.')
-      const values = withEdgeSideDefaults(read.file?.values ?? proposedEdge(read.tileSize), read.side, read.palette)
-      const fromDisk = read.file ? { ...read.file, values, stored: true } : null
+      const fromDisk = shapeOf(read)
       // A save that failed after the screen was left keeps the changed shape: it is shown, not the one on disk.
       if (line.failed && line.latest) {
         setSaveFailed(line.failed)
         setShape(line.latest)
       } else {
-        line.saved = read.file?.revision ?? 0
+        if (line.base?.revision !== fromDisk.revision || JSON.stringify(line.base.values) !== JSON.stringify(fromDisk.values) ||
+          JSON.stringify(line.base.brush) !== JSON.stringify(fromDisk.brush)) {
+          history.undo = []
+          history.redo = []
+        }
+        line.base = fromDisk
         line.latest = fromDisk
-        setShape(fromDisk ?? { values, brush: {}, stored: false })
+        setShape(fromDisk)
       }
       setData(read)
       void Promise.all([loadPaint(read.upper), loadPaint(read.lower)]).then(([upper, lower]) => { if (live) setPaints({ upper, lower }) })
@@ -253,12 +264,12 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
     setSaveFailed(failed)
   }
   const send = async ({ stored, ...file }: ShapeSave) => {
-    const reply = await window.aixelStages.saveEdgeShape(p.target, file, !stored)
+    const reply = await window.aixelStages.saveEdgeShape(p.target, file, !stored, line.base?.stored ? line.base : null)
     return reply.ok ? { ok: true as const, map: { ...reply.map, stored } } : reply
   }
   const apply = (next: Shape): void => {
     setShape(next)
-    const file: ShapeSave = { ...next, schemaVersion: 1, revision: line.saved }
+    const file: ShapeSave = { ...next, schemaVersion: 1, revision: line.base?.revision ?? 0 }
     line.latest = file
     saveInLine(line, file, send, saveState)
   }
@@ -279,14 +290,17 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
     apply(back)
     redraw((n) => n + 1)
   }
-  const retrySave = (): void => {
-    if (!line.latest) return
-    if (!line.latest.stored) {
-      saveInLine(line, line.latest, send, saveState)
-      return
-    }
-    retryInLine(line, async () => (await window.aixelStages.readEdgeShape(p.target))?.file?.revision ?? 0, send, saveState)
-  }
+  const retrySave = (): void => retryInLine(line, send, saveState)
+  const resolveSave = (reapply: boolean): void => resolveInLine(line, async () => {
+    const read = await window.aixelStages.readEdgeShape(p.target)
+    if (!read) throw new Error('이 타일셋에는 경계 모양이 없습니다.')
+    return { map: shapeOf(read) }
+  }, reapply ? reapplyShape : null, (next, fresh) => {
+    history.undo = reapply ? [fresh.map] : []
+    history.redo = []
+    setShape(next)
+    setDraft(null)
+  }, send, saveState)
 
   const brushed = Object.keys(brush).filter((k) => brushCount(brush[k]) > 0).map(Number)
   const change = (patch: Partial<TileEdgeValues>): void => {
@@ -740,7 +754,10 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
     </div>}
     tools={mapShown ? <>{view === 'piece' ? <><ToolGroup tools={brushTools} /><ToolSep />{!quarter ? <DesignReferenceButton control={reference} /> : null}</> : null}<ToolGroup tools={viewTools} /></> : null}
     right="wide"
-    palette={right}
+    palette={<>
+      {saveFailed && <SaveRecovery reason={saveFailed} busy={saving || !!p.lockedWhy} resolve={resolveSave} />}
+      {right}
+    </>}
     canvas={canvas}
     checks={null}
     undo={{ id: 'undo', label: '되돌리기', key: '⌘Z', disabledWhy: lockedWhy ?? (history.undo.length ? null : '되돌릴 바꿈 없음'), run: () => step('undo') }}

@@ -584,6 +584,42 @@ test('W82 I5: 방향 · 옮기기, 손댄 방향 보호와 다시 옮기기, 뒤
   }
 })
 
+for (const choice of ['다시 적용', '최신으로 다시 열기']) {
+  test(`W82 I5: 같은 판의 칠이 겹치면 미저장 획을 알리고 ${choice}`, async () => {
+    const copy = await tallCopy('W82 덩어리 충돌')
+    try {
+      const target = { root: copy.fixture.library.root, assetId: copy.assetId }
+      await copy.open(async page => {
+        const view = await open(page, target)
+        const d = view.directions[0]
+        const cell = d.ink[0]
+        const key = 'blocks:pending:' + JSON.stringify([target.root, target.assetId])
+        const picture = `${view.touch.version}:${view.touch.hash}:${d.pictureUrl}`
+        const patch = { brush: { [cell]: 'head' }, put: [], remove: [], items: null }
+        const before = { paint: { brush: { [cell]: 'torso' }, shapes: [] }, items: d.sheet.items.filter(item => item.id === 'head') }
+        const line = [{ direction: d.direction, picture, width: d.width, patch, before }]
+        await page.evaluate(({ key, line }) => localStorage.setItem(key, JSON.stringify(line)), { key, line })
+        await page.getByRole('button', { name: '톨', exact: true }).first().click()
+        await expect(page.locator('.ws-map')).toBeVisible({ timeout: 60_000 })
+        await openStage(page, '모형')
+        await page.getByRole('button', { name: '다시 시도', exact: true }).click()
+        await expect(page.locator('.ws-state')).toContainText('충돌 · 미저장 편집 1개')
+        await expect(page.getByText(/다시 열면 이 방향의 미저장 편집을 버립니다/)).toBeVisible()
+        expect((await open(page, target)).directions[0].sheet.paint.brush).toEqual({})
+        const asset = await openAsset(copy.fixture.library, copy.assetId)
+        const pending = async () => (await readdir(join(asset.dir, '.pending-edits'))).filter(name => /^blocks-.*[.]json$/.test(name))
+        await expect.poll(() => page.evaluate(k => localStorage.getItem(k), key)).toBeNull()
+        expect(await pending()).toHaveLength(1)
+        await page.getByRole('button', { name: choice, exact: true }).click()
+        await expect.poll(pending).toEqual([])
+        expect((await open(page, target)).directions[0].sheet.paint.brush).toEqual(choice === '다시 적용' ? patch.brush : {})
+      })
+    } finally {
+      await copy.fixture.dispose()
+    }
+  })
+}
+
 for (const choice of ['새 판에 얹기', '이전 편집 버리기']) {
   test(`W82 I5: 판이 바뀐 뒤 다시 연 덩어리에서 ${choice}`, async () => {
     const copy = await tallCopy('W82 덩어리 이전 판')
@@ -602,8 +638,12 @@ for (const choice of ['새 판에 얹기', '이전 편집 버리기']) {
         await expect(page.locator('.ws-state')).toContainText('그림 판이 바뀜')
         await expect(page.locator('.ws-state')).toContainText('이전 편집 1개')
         expect(await frameFaults(page)).toEqual([])
-        await page.getByRole('button', { name: choice, exact: true }).click()
+        const asset = await openAsset(copy.fixture.library, copy.assetId)
+        const pending = async () => (await readdir(join(asset.dir, '.pending-edits'))).filter(name => /^blocks-.*[.]json$/.test(name))
         await expect.poll(() => page.evaluate(k => localStorage.getItem(k), key)).toBeNull()
+        expect(await pending()).toHaveLength(1)
+        await page.getByRole('button', { name: choice, exact: true }).click()
+        await expect.poll(pending).toEqual([])
         expect((await open(page, target)).directions[0].sheet.paint.brush).toEqual(choice === '새 판에 얹기' ? patch.brush : {})
       })
     } finally {

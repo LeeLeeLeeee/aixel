@@ -9,6 +9,7 @@ import {
   BASE_VARIANT_LIMIT, baseFitted, baseMapFileProblem, emptyBaseMap, type BaseMapFile, type BaseMapView
 } from '../../shared/tileBaseMap'
 import { MATERIAL_FINISH_STAGE } from '../../shared/tileKinds'
+import { canonicalJson } from '../hash'
 import { openAsset, type AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { openLibrary } from '../library'
@@ -94,7 +95,7 @@ export async function readBaseMap(root: string, assetId: string): Promise<BaseMa
 }
 
 /** Saves `next` when the file on disk is still at `next.revision`; the saved file is one revision on. */
-export async function saveBaseMap(root: string, assetId: string, next: BaseMapFile): Promise<BaseMapFile> {
+export async function saveBaseMap(root: string, assetId: string, next: BaseMapFile, base: BaseMapFile): Promise<BaseMapFile> {
   const asset = await openAsset(await openLibrary(root), assetId)
   await materialOf(asset)
   const { variants } = await variantsOf(asset)
@@ -103,7 +104,7 @@ export async function saveBaseMap(root: string, assetId: string, next: BaseMapFi
   for (const deco of next.decos) if (!(await asset.blobs.has(deco.picture))) throw new Error(`장식 그림이 없습니다. ${deco.name}`)
   return inTurn(mapPath(asset), async () => {
     const current = await readBaseMapFile(asset, variants.length || 1)
-    if (current.revision !== next.revision) throw new Error('바탕 시험 맵이 다른 곳에서 바뀌었습니다. 다시 열어 주세요.')
+    if (current.revision !== next.revision || !base || canonicalJson(current) !== canonicalJson(base)) throw new Error('바탕 시험 맵이 다른 곳에서 바뀌었습니다. 다시 열어 주세요.')
     const saved: BaseMapFile = { ...next, revision: next.revision + 1 }
     await writeJsonAtomic(mapPath(asset), saved)
     return saved

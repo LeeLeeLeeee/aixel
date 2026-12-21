@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test, type Locator, type Page } from '@playwright/test'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createAsset, openAsset } from '../../src/core/asset'
 import { importPicture } from '../../src/core/importPicture'
@@ -15,7 +15,7 @@ import { StageStore, documentHash } from '../../src/core/stage'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { readStageArtifacts } from '../../src/core/stages/state'
-import { LAYER_PAINT_LAYER, layerPaintStage } from '../../src/shared/layered/paint'
+import { LAYER_PAINT_LAYER, parseLayerPaintStage } from '../../src/shared/layered/paint'
 import type { LayeredDoc } from '../../src/shared/layered/types'
 import type { Proposal, StageCheck } from '../../src/shared/stages'
 import { pauseIpc, prepareTaskFixture, writeTestSettings } from './taskFixture'
@@ -56,9 +56,10 @@ test('W87 소품 레이어 그림에서 그린 픽셀 넣기, 버리기, 되돌�
     await touch.createDraft(pixelDocument(80, 104, [rock, spray], await asset.blobs.put(encodePng(image), 'png')), 'human', { inputs: [], startedFrom: null })
     await touch.commitVersion('human')
     const parent = new StageStore<PixelDocument & { layered: LayeredDoc }>(asset, '04-layers')
-    const scratch = new StageStore<PixelDocument>(asset, layerPaintStage('cuts', 'spray'))
+    const drawings = async () => (await readdir(join(asset.dir, 'stages'))).filter(id => parseLayerPaintStage(id)?.layerId === 'spray')
     const scratchPixel = async () => {
-      const { document } = await scratch.readDraft()
+      const [id] = await drawings()
+      const { document } = await new StageStore<PixelDocument>(asset, id).readDraft()
       const paint = document.layers.find(({ id }) => id === LAYER_PAINT_LAYER)!
       const grid = await layerGrid(document, { blobs: asset.blobs }, paint, document.frames[0].id)
       return grid.cells[2 * document.width + 2]
@@ -103,9 +104,11 @@ test('W87 소품 레이어 그림에서 그린 픽셀 넣기, 버리기, 되돌�
     await expect.poll(scratchPixel).toBe(spray)
     await library.click()
     await returns.getByRole('button', { name: '버리기', exact: true }).click()
+    await expect(editor).toHaveCount(0)
     const assetRow = page.getByRole('button', { name: '바위 폭포', exact: true })
     await expect(assetRow).toBeVisible()
     await expect.poll(saved).toMatchObject({ cuts: [] })
+    expect(await drawings()).toEqual([])
 
     await assetRow.click()
     await open()
@@ -144,6 +147,7 @@ test('W87 소품 레이어 그림에서 그린 픽셀 넣기, 버리기, 되돌�
     }
     await expect(editor).toHaveCount(0)
     await expect(assetRow).toBeVisible()
+    expect(await drawings()).toEqual([])
     const inserted = await saved()
     if (inserted?.kind !== 'frames' || inserted.cuts.length !== 1) throw new Error('물보라 한 컷이 필요합니다.')
     const insertedImage = decodePng(await asset.blobs.get(inserted.cuts[0].image))

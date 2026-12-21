@@ -2,6 +2,7 @@ import { isBoxWall } from '../shared/tileKinds'
 import { CodedError } from '../core/errorCauses'
 import { libraryExitSets } from '../core/kinds/exitSets'
 import { captureError, handleErrorIpc } from './errorJournal'
+import { readPendingTiles, savePendingTiles } from '../core/stages/pendingTiles'
 import { editTileWorkspace, readTileWorkspace } from '../core/stages/tileWorkspace'
 import { readTestMap, saveTestMap, testMapUnderlays } from '../core/kinds/tileTestMap'
 import { readEdgeShape, removeEdgeShape, saveEdgeShape } from '../core/kinds/tileEdgeShape'
@@ -11,7 +12,7 @@ import type { TileEdgeFile } from '../shared/tileEdgeShape'
 import type { TestMapFile } from '../shared/tileTestMap'
 import { importBaseDeco, readBaseMap, saveBaseMap } from '../core/kinds/tileBaseMap'
 import type { BaseMapFile } from '../shared/tileBaseMap'
-import type { TileWorkspaceEdit } from '../shared/tileWorkspace'
+import type { PendingTileEdits, TileWorkspaceEdit } from '../shared/tileWorkspace'
 import { confirmDesignTask, previewDesign, previewKindDesign } from '../core/stages/designPreview'
 import { actDesignRedraw, readDesignRedraw, readDesignReference } from '../core/stages/designRedraw'
 import { actPixelTask, confirmPixelTask, requestTaskCleanupAdvice } from '../core/stages/taskCleanup'
@@ -30,7 +31,7 @@ import type { TileTransform } from '../shared/tileKinds'
 import type { ConfirmNote, PictureSetPick } from '../shared/assetInputs'
 import { watch, type FSWatcher } from 'node:fs'
 import { basename, extname, join, resolve } from 'node:path'
-import { app, dialog, ipcMain, type WebContents } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, type WebContents } from 'electron'
 import { exists, readJson, writeJsonAtomic } from '../core/fsx'
 import { openAsset } from '../core/asset'
 import { documentHash, StageStore } from '../core/stage'
@@ -771,12 +772,26 @@ export function registerStageIpc(): void {
       return { ok: false, error: messageOf(error) }
     }
   })
+  handleErrorIpc(STAGE_IPC.readPendingTiles, '보관한 획 불러오기', 'read-failed', async (_event, target: StageTarget) =>
+    readPendingTiles(await stageAsset(target)))
+  handleErrorIpc(STAGE_IPC.savePendingTiles, '타일 편집 보관', 'ipc-rejected', async (_event, target: StageTarget, previous: PendingTileEdits | null, next: PendingTileEdits | null) =>
+    savePendingTiles(await stageAsset(target), previous, next))
   handleErrorIpc(STAGE_IPC.readTileWorkspace, '작업 불러오기', 'read-failed', async (_event, target: StageTarget) =>
     readTileWorkspace(target, { resourceRoot: app.getAppPath(), pythonPath: (await getSettings()).pythonPath }))
+  ipcMain.handle(STAGE_IPC.confirmPendingClose, async ({ sender }, names: string[], stored: boolean) => {
+    const win = BrowserWindow.fromWebContents(sender)
+    if (!win) return false
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'warning', message: `저장하지 못한 편집이 있습니다 (${names.join(', ')})`,
+      detail: stored ? '편집 내용을 자산에 보관했습니다. 다시 열면 이어서 작업할 수 있습니다.' : '자산에 보관하지 못한 편집은 닫으면 사라집니다.',
+      buttons: ['계속 편집', stored ? '보관 후 닫기' : '버리고 닫기'], defaultId: 0, cancelId: 0
+    })
+    return response === 1
+  })
   handleErrorIpc(STAGE_IPC.readTestMap, '시험 맵 불러오기', 'read-failed', (_event, target: StageTarget) => readTestMap(target.root, target.assetId))
-  ipcMain.handle(STAGE_IPC.saveTestMap, async (_event, target: StageTarget, map: TestMapFile) => {
+  ipcMain.handle(STAGE_IPC.saveTestMap, async (_event, target: StageTarget, map: TestMapFile, base: TestMapFile) => {
     try {
-      return { ok: true, map: await saveTestMap(target.root, target.assetId, map) }
+      return { ok: true, map: await saveTestMap(target.root, target.assetId, map, base) }
     } catch (error) {
       captureError(error)
       return { ok: false, error: messageOf(error) }
@@ -784,13 +799,13 @@ export function registerStageIpc(): void {
   })
   handleErrorIpc(STAGE_IPC.listTestMapUnderlays, '바탕 재질 불러오기', 'read-failed', (_event, target: StageTarget) => testMapUnderlays(target.root, target.assetId))
   handleErrorIpc(STAGE_IPC.readEdgeShape, '경계 모양 불러오기', 'read-failed', (_event, target: StageTarget) => readEdgeShape(target.root, target.assetId))
-  ipcMain.handle(STAGE_IPC.saveEdgeShape, async (_event, target: StageTarget, file: TileEdgeFile, remove?: boolean) => {
+  ipcMain.handle(STAGE_IPC.saveEdgeShape, async (_event, target: StageTarget, file: TileEdgeFile, remove: boolean, base: TileEdgeFile | null) => {
     try {
       if (remove === true) {
-        await removeEdgeShape(target.root, target.assetId, file.revision)
+        await removeEdgeShape(target.root, target.assetId, file.revision, base)
         return { ok: true, map: { ...file, revision: 0 } }
       }
-      return { ok: true, map: await saveEdgeShape(target.root, target.assetId, file) }
+      return { ok: true, map: await saveEdgeShape(target.root, target.assetId, file, base) }
     } catch (error) {
       captureError(error)
       return { ok: false, error: messageOf(error) }
@@ -840,9 +855,9 @@ export function registerStageIpc(): void {
   ipcMain.handle(STAGE_IPC.acceptEdgeResult, (_event, target: StageTarget, id: string) =>
     edgeReply(async () => ({ view: await acceptEdgeResult(target, id, await getStageRunOptions(), edgeGuard(target), edgeRunStage) })))
   handleErrorIpc(STAGE_IPC.readBaseMap, '바탕 시험 맵 불러오기', 'read-failed', (_event, target: StageTarget) => readBaseMap(target.root, target.assetId))
-  ipcMain.handle(STAGE_IPC.saveBaseMap, async (_event, target: StageTarget, map: BaseMapFile) => {
+  ipcMain.handle(STAGE_IPC.saveBaseMap, async (_event, target: StageTarget, map: BaseMapFile, base: BaseMapFile) => {
     try {
-      return { ok: true, map: await saveBaseMap(target.root, target.assetId, map) }
+      return { ok: true, map: await saveBaseMap(target.root, target.assetId, map, base) }
     } catch (error) {
       captureError(error)
       return { ok: false, error: messageOf(error) }

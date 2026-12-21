@@ -1,3 +1,4 @@
+import { watchPendingEdits, untilSaved } from '../common/pendingEdits'
 import { ownsEditingKeys } from '../common/ownsEditingKeys'
 import { DesignReferenceButton, useDesignReference } from '../common/DesignReference'
 import type { EditorStageReturn, EditorStart, LayerExitGuard } from './editorEntry'
@@ -19,7 +20,7 @@ import {
   type Point,
   type Rect
 } from '../../core/methods/pixel/tools'
-import type { EditorAction, EditorInputRecord, EditorLayer, EditorResult, EditorRig, EditorRigJoint, EditorTarget, EditorVersion, EditorView } from '../../shared/editor'
+import type { PendingPaint, EditorAction, EditorInputRecord, EditorLayer, EditorResult, EditorRig, EditorRigJoint, EditorTarget, EditorVersion, EditorView } from '../../shared/editor'
 import { partLabel } from '../../core/methods/pixel/rigNames'
 import { shapeCopyName } from '../../shared/rig'
 import { DitherPanel } from './DitherDialog'
@@ -116,6 +117,9 @@ function InputRecords({ target, stageLabel, version, runs }: {
     </table>
   </details>
 }
+
+let heldDrawing: { name: string; stored: boolean } | null = null
+if (typeof window !== 'undefined') watchPendingEdits(() => heldDrawing)
 
 type Tool = DrawingTool | RigTool
 type CellHandler = ComponentProps<typeof Canvas>['onCell']
@@ -287,6 +291,7 @@ export function Editor({
   const [partPopup, setPartPopup] = useState<'range' | 'shapes' | 'palette' | 'turn' | null>(null)
   const [hoverPart, setHoverPart] = useState<string | null>(null)
   const [focusPart, setFocusPart] = useState<string | null>(null)
+  const [frameMove, setFrameMove] = useState<{ frameId: string; hash: string } | null>(null)
   /** W81: a layer dialog of the edit menu (rename, view opacity). */
   const [wsLayerDialog, setWsLayerDialog] = useState<{ kind: 'rename' | 'opacity'; layerId: string; name: string } | null>(null)
   /** U4-4: the cell under the mouse while 색 바꾸기 is the tool. */
@@ -411,7 +416,10 @@ export function Editor({
       return
     }
     if (result.view) {
-      if (currentFrameId.current !== result.view.frameId) closeEffects()
+      if (currentFrameId.current !== result.view.frameId) {
+        closeEffects()
+        setFrameMove(null)
+      }
       currentFrameId.current = result.view.frameId
       guidesChangedRef.current = result.view.rig?.guidesChanged === true
       setView(result.view)
@@ -423,9 +431,50 @@ export function Editor({
     else if (result.message) setNote({ text: result.message, refused: false })
   }, [closeEffects])
 
+  const scratchOpen = layerPaint !== null
+  const pendingPaint = useRef<PendingPaint[]>([])
+  const [paintHold, setPaintHold] = useState<{ reason: string; count: number; retryHash?: string | null } | null>(null)
+
+  const keepPaint = useCallback(async (reason: string) => {
+    const waiting = pendingPaint.current
+    try {
+      await window.aixelEditor.keepLayerPaint(target, waiting)
+      heldDrawing = waiting.length ? { name: '레이어 그림', stored: true } : null
+      setPaintHold(waiting.length ? { reason, count: waiting.length } : null)
+    } catch {
+      heldDrawing = { name: '레이어 그림', stored: false }
+      setPaintHold({ reason: '보관 실패 · ' + reason, count: waiting.length })
+    }
+  }, [target])
+
+  // Once a stroke fails, later edits depend on it. Keep the actual actions, including edits already queued.
+  const savePaint = useCallback(async (call: () => Promise<EditorResult>, action?: PendingPaint) => {
+    const pending = pendingPaint.current
+    if (pending.length) {
+      if (!action) return
+      pending.push(action)
+      return keepPaint('앞선 획을 저장하지 못했습니다.')
+    }
+    try {
+      const result = await call()
+      if (result.ok || typeof action !== 'object' || action.type !== 'cells') return accept(result)
+      throw new Error(result.error)
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error)
+      if (typeof action !== 'object' || action.type !== 'cells') return setNote({ text: reason, refused: true })
+      pending.push(action)
+      await keepPaint(reason)
+      if (!mounted.current) onLostRef.current?.(reason)
+    }
+  }, [accept, keepPaint])
+
   /** Sends one action. Calls run one after another; the draft answer replaces the optimistic picture. */
   const send = useCallback(
-    (call: () => Promise<EditorResult>, settled?: () => void, step?: 'history' | 'commit') => {
+    (call: () => Promise<EditorResult>, settled?: () => void, step?: 'history' | 'commit', action?: PendingPaint) => {
+      if (scratchOpen) {
+        queue.current = untilSaved(queue.current.then(() => savePaint(call, action)).finally(settled))
+        return
+      }
       const order = characterRef.current?.planOrder
       const result = order && step ? order.run(call, step === 'history') : queue.current.then(call)
       queue.current = result.then(accept).catch((error) => {
@@ -434,7 +483,7 @@ export function Editor({
         else onLostRef.current?.(text)
       }).finally(settled)
     },
-    [accept, queue]
+    [accept, queue, scratchOpen, savePaint]
   )
   // M51: 「판 확정」 on a motion whose review said 「아니요」 asks for the reason here; a new draft asks again.
   const [reasonFor, setReasonFor] = useState<string | null>(null)
@@ -461,14 +510,17 @@ export function Editor({
   const act = useCallback((action: EditorAction, settled?: () => void) => {
     if (editingLocked.current && action.type !== 'selectFrame') return
     if (((action.type === 'selectFrame' || action.type === 'moveFrame') && action.frameId !== currentFrameId.current) ||
-        action.type === 'addFrame' || action.type === 'duplicateFrame' || action.type === 'deleteFrame') closeEffects()
+        action.type === 'addFrame' || action.type === 'duplicateFrame' || action.type === 'deleteFrame') {
+      closeEffects()
+      setFrameMove(null)
+    }
     const call = () => window.aixelEditor.editorAct(target, action)
     if (action.type === 'addLayer') {
       closeEffects()
       setPendingLayerAdds((count) => count + 1)
-      return send(call, () => setPendingLayerAdds((count) => count - 1))
+      return send(call, () => setPendingLayerAdds((count) => count - 1), undefined, action)
     }
-    send(call, settled)
+    send(call, settled, undefined, action)
   }, [send, target, closeEffects])
 
   useImperativeHandle(motionCutEditor, () => ({
@@ -508,6 +560,11 @@ export function Editor({
       accept(result)
       const opened = result.view
       if (!opened) return
+      if (result.ok && result.pendingPaint?.length) {
+        pendingPaint.current = result.pendingPaint
+        heldDrawing = { name: '레이어 그림', stored: true }
+        setPaintHold({ reason: '지난번에 저장하지 못한 편집입니다.', count: result.pendingPaint.length })
+      }
       const stage = opened.rig?.stage
       const requested = initialTool === 'pencil' || (stage && RIG_TOOLS.some(({ id, stages }) => id === initialTool && stages.includes(stage)))
       const nextTool = requested && initialTool ? initialTool : stage === 'joints' ? 'joint' : stage === 'parts' ? 'part' : 'pencil'
@@ -538,9 +595,8 @@ export function Editor({
   const width = view?.width
   const height = view?.height
   const ready = !!view
-  const scratchOpen = layerPaint !== null
   const requestLayerExit: LayerExitGuard = useCallback((leave) => {
-    if (puttingLayer.current) return false
+    if (puttingLayer.current || pendingPaint.current.length) return false
     setLayerExit(() => leave)
     return true
   }, [])
@@ -579,7 +635,7 @@ export function Editor({
     ? { name: pictureTarget.name, src: pictureTarget.src, ...targetSize }
     : frameTargets.find(({ id }) => id === wsCompareTarget) ?? null
   const comparing = !!oldPicture || compare || !!otherCompare || !!pictureTarget || (wsPoseReadOnly && poseCompare !== null)
-  editingLocked.current = putting || comparing || restoringVersion
+  editingLocked.current = putting || !!paintHold || comparing || restoringVersion
   const draftHash = view?.docHash
   const onDraft = character?.onDraft
   useEffect(() => {
@@ -904,7 +960,7 @@ export function Editor({
    * when that cut is shown; a part's shape (in this cut) changes when the save comes back.
    */
   const paintCells = (to: PaintTarget, cells: CellEdit[], how: { frameId?: string; reason?: string; dither?: true; finish?: true } = {}): void => {
-    if (!view || addingLayer || guidesChanged || cells.length === 0) return
+    if (!view || paintHold || addingLayer || guidesChanged || cells.length === 0) return
     if (switchingCut.current) return setNote({ text: '컷 바꾸는 중 · 다시 칠하기', refused: true })
     if (to.kind === 'part') return act({ type: 'rigPaint', shapeId: to.placed.shapeId, finish: how.finish, dither: how.dither, cells: toShape(to.placed, cells) })
     const { layer } = to
@@ -1061,7 +1117,7 @@ export function Editor({
     setDither({ layerId: paintLayer.id, partId: paintRig ? part?.id ?? null : null, grid: r.grid, rect: selection, editable, apply: (edits) => r.apply(edits, true) })
   }
 
-  const undo = (): void => { if (!editingLocked.current) send(() => window.aixelEditor.editorUndo(target), undefined, 'history') }
+  const undo = (): void => { if (!editingLocked.current) send(() => window.aixelEditor.editorUndo(target), undefined, 'history', 'undo') }
   /**
    * M18b 「그 칸 보기」: picks the check, moves to its cut, and zooms so its cells and what is around them fill the
    * space above the open drawer; the canvas then scrolls them to the middle of that space.
@@ -1138,7 +1194,7 @@ export function Editor({
     setManualZoom(Math.min(close, Math.max(zoom, Math.min(24, close))))
     setSpot({ checkId: id, area, key: Date.now() })
   }
-  const redo = (): void => { if (!editingLocked.current) send(() => window.aixelEditor.editorRedo(target), undefined, 'history') }
+  const redo = (): void => { if (!editingLocked.current) send(() => window.aixelEditor.editorRedo(target), undefined, 'history', 'redo') }
   const openShortcuts = (): void => {
     setPop(null)
     setShortcutsOpen(true)
@@ -1152,7 +1208,14 @@ export function Editor({
         setLayerExit(null)
         return
       }
-      if (e.defaultPrevented || e.altKey || layerExit || putting || shortcutsOpen || finishOpen || dither || typesText(e.target) || (e.target instanceof HTMLInputElement && e.target.type === 'radio')) return
+      if (frameMove) {
+        if (e.key === 'Escape') {
+          setFrameMove(null)
+          e.preventDefault()
+        }
+        return
+      }
+      if (e.defaultPrevented || e.altKey || layerExit || paintHold || putting || shortcutsOpen || finishOpen || dither || typesText(e.target) || (e.target instanceof HTMLInputElement && e.target.type === 'radio')) return
       if (e.key === 'Escape' && partPopup) {
         setPartPopup(null)
         setHoverPart(null)
@@ -1272,21 +1335,35 @@ export function Editor({
   const tilePaint = layerPaint?.layerId === TILE_MOTION_PAINT
   const putLabel = tilePaint ? '움직임에 넣기' : '레이어에 넣기'
   const leaveForParent = (message?: string): void => {
+    heldDrawing = null
     if (message && onLayerPainted) onLayerPainted(message)
     else onStage?.()
   }
-  const finishLayer = async (put: boolean, leave = leaveForParent): Promise<void> => {
+  const finishLayer = (put: boolean, leave = leaveForParent, retryHash?: string) => untilSaved(finishDrawing(put, leave, retryHash))
+  async function finishDrawing(put: boolean, leave: (message?: string) => void, retryHash?: string): Promise<void> {
     if (puttingLayer.current) return
     puttingLayer.current = true
     setPutting(true)
     try {
       await queue.current
+      if (pendingPaint.current.length && (put || !paintHold)) return
       if (!put) {
+        const discarded = await window.aixelEditor.discardLayerPaint(target)
+        if (!discarded.ok) {
+          if (paintHold) setPaintHold({ ...paintHold, reason: discarded.error })
+          else setNote({ text: discarded.error, refused: true })
+          return
+        }
+        heldDrawing = null
         leave()
         return
       }
-      const result = await window.aixelEditor.applyLayerPaint(target)
+      const result = await window.aixelEditor.applyLayerPaint(target, retryHash)
       if (result.ok) leave(result.message)
+      else if (result.retryHash !== undefined) {
+        heldDrawing = { name: '레이어 그림', stored: true }
+        setPaintHold({ reason: result.error, count: 0, retryHash: result.retryHash })
+      } else if (paintHold) setPaintHold({ ...paintHold, reason: result.error })
       else setNote({ text: result.error, refused: true })
     } catch (error) {
       setNote({ text: error instanceof Error ? error.message : String(error), refused: true })
@@ -1296,11 +1373,43 @@ export function Editor({
       setLayerExit(null)
     }
   }
+  const retryPaint = async (): Promise<void> => {
+    if (!paintHold || puttingLayer.current) return
+    if (paintHold.retryHash) return finishLayer(true, leaveForParent, paintHold.retryHash)
+    puttingLayer.current = true
+    setPutting(true)
+    try {
+      await queue.current
+      const waiting = pendingPaint.current
+      while (waiting.length) {
+        const action = waiting[0]
+        const result = await (action === 'undo' ? window.aixelEditor.editorUndo(target)
+          : action === 'redo' ? window.aixelEditor.editorRedo(target) : window.aixelEditor.editorAct(target, action))
+        if (!result.ok) throw new Error(result.error)
+        accept(result)
+        waiting.shift()
+        await keepPaint('남은 편집 보관을 다시 시도해 주세요.')
+      }
+      if (heldDrawing) await keepPaint('보관 기록을 정리할 수 없습니다.')
+    } catch (error) {
+      await keepPaint(error instanceof Error ? error.message : String(error))
+    } finally {
+      puttingLayer.current = false
+      setPutting(false)
+    }
+  }
   const libraryCrumb: Crumb = {
     label: '라이브러리', onClick: scratchOpen ? () => requestLayerExit(onBack) : onBack,
     disabledWhy: putting ? '처리하는 중' : null
   }
-  const layerExitDialog = layerExit ? <div className="ws-dialog" role="dialog" aria-modal="true" aria-label="레이어 그림 편집을 끝낼까요?">
+  const layerExitDialog = paintHold ? <div className="ws-dialog" role="dialog" aria-modal="true" aria-label="레이어 그림 저장 보류">
+    <p>{paintHold.count ? `저장하지 못한 획과 뒤 편집 ${paintHold.count}개` : '넣지 못한 레이어 그림'} · {paintHold.reason}</p>
+    <p>최신으로 다시 열면 이 화면에서 그린 내용을 버립니다.</p>
+    <div className="ws-dialog-row">
+      <button type="button" className="ws-btn" disabled={putting || paintHold.retryHash === null} onClick={() => void untilSaved(retryPaint())}>다시 적용</button>
+      <button type="button" className="ws-btn ws-btn-quiet" disabled={putting} onClick={() => void finishLayer(false)}>최신으로 다시 열기</button>
+    </div>
+  </div> : layerExit ? <div className="ws-dialog" role="dialog" aria-modal="true" aria-label="레이어 그림 편집을 끝낼까요?">
     <div className="ws-dialog-row">
       <button type="button" className="ws-btn" disabled={putting || !view} onClick={() => void finishLayer(true, layerExit)}>넣기</button>
       <button type="button" className="ws-btn" disabled={putting} onClick={() => void finishLayer(false, layerExit)}>버리기</button>
@@ -1432,7 +1541,7 @@ export function Editor({
   }
 
   const onCell: CellHandler = (kind, cell, pointer, pixels) => {
-    if (putting || layerExit || comparing) return
+    if (putting || paintHold || layerExit || comparing) return
     if (kind === 'down') {
       ignorePress.current = playing || addingLayer
       if (playing) stopPlayback()
@@ -1681,7 +1790,7 @@ export function Editor({
   const nextStep: WorkspaceCommand | null = confirmingDraft
     ? { id: 'confirming', label: '확정 중', pending: true, disabledWhy: '확정 중', run: () => undefined }
     : layerPaint && onStage
-    ? { id: 'put-layer', label: putLabel, run: () => void finishLayer(true), disabledWhy: putting ? '넣는 중' : comparing ? '비교 끄기 먼저' : null }
+    ? { id: 'put-layer', label: putLabel, run: () => void finishLayer(true), disabledWhy: paintHold ? '저장 보류 중' : putting ? '넣는 중' : comparing ? '비교 끄기 먼저' : null }
     : reasonFor
     ? { id: 'commit-reason', label: '까닭 적고 확정', run: () => commit(reason), pending: !reason.trim(), disabledWhy: !reason.trim() ? '확정 까닭 먼저' : null }
     : fence.kind && part ? { id: 'fence', label: '울타리로 다시 자르기',
@@ -1816,6 +1925,11 @@ export function Editor({
   const editMenu: WorkspaceCommand[] = [
     { id: 'undo', label: '되돌리기', key: '⌘Z', run: undo, disabledWhy: comparing ? '비교 끄기 먼저' : view.canUndo ? null : '되돌릴 것 없음' },
     { id: 'redo', label: '다시 하기', key: '⇧⌘Z', run: redo, disabledWhy: comparing ? '비교 끄기 먼저' : view.canRedo ? null : '다시 할 것 없음' },
+    ...(isMotionStage(target.stageId ?? '') ? [{
+      id: 'translate-frame', label: '컷 전체 옮기기',
+      disabledWhy: playing ? '재생을 멈춰 주세요' : confirmingDraft || editingLocked.current ? '진행 중인 편집을 마쳐 주세요' : null,
+      run: () => setFrameMove({ frameId: view.frameId, hash: view.docHash })
+    }] : []),
     ...rigCommands,
     ...(partStage ? [] : layerPaint ? layerCommands.filter(({ id }) => id === 'layer-fx') : layerCommands),
     { id: 'layer', label: '레이어 더하기', run: () => act({ type: 'addLayer', kind: 'pixel', name: '새 레이어' }) },
@@ -2163,7 +2277,7 @@ export function Editor({
           <button className="ws-btn" type="button" aria-pressed={showUnderlay} disabled={!!underlayViewWhy}
             title={underlayViewWhy} onClick={() => setUnderlayView(!underlayView)}>위 그림 옅게</button>
           <EditorOpacity label="보기 투명도" value={underlayOpacity} onChange={setUnderlayOpacity} disabled={!showUnderlay} />
-          <button className="ws-btn ws-btn-quiet" type="button" disabled={putting} onClick={() => void finishLayer(false)}>넣지 않고 돌아가기</button>
+          <button className="ws-btn ws-btn-quiet" type="button" disabled={putting || !!paintHold} onClick={() => void finishLayer(false)}>넣지 않고 돌아가기</button>
         </> : null}
         {poseView === 'joints' && fittedModel.model ? <>
           {!character?.bar ? <select className="ws-input ed-ws-model-select" aria-label="마네킹" value={jointModel ? 'model' : ''}
@@ -2396,6 +2510,21 @@ export function Editor({
           setWsTagEdit(null)
         }} /> : null}
       {shortcutsOpen ? <ShortcutDialog multipleCuts={multipleCuts} rigLayers={rigLayers} mac={navigator.platform.startsWith('Mac')} onClose={() => setShortcutsOpen(false)} /> : null}
+      {frameMove && <div className="ws-dialog" role="dialog" aria-modal="true" aria-label="컷 전체 옮기기">
+        <form className="ws-dialog-row" onSubmit={e => {
+          e.preventDefault()
+          const data = new FormData(e.currentTarget)
+          const dx = Number(data.get('x')) * (flip ? -1 : 1)
+          const dy = Number(data.get('y'))
+          act({ type: 'translateFrame', frameId: frameMove.frameId, dx, dy, expectedHash: frameMove.hash })
+          setFrameMove(null)
+        }}>
+          <label>가로 이동 (px) <input className="ws-input" name="x" type="number" step={1} defaultValue={0} required /></label>
+          <label>세로 이동 (px) <input className="ws-input" name="y" type="number" step={1} defaultValue={0} required autoFocus /></label>
+          <button type="submit" className="ws-btn">옮기기</button>
+          <button type="button" className="ws-btn ws-btn-quiet" onClick={() => setFrameMove(null)}>닫기</button>
+        </form>
+      </div>}
       {wsLayerDialog && dialogLayer ? (
         <div className="ws-dialog" role="dialog" aria-label={wsLayerDialog.kind === 'rename' ? '레이어 이름 바꾸기' : '레이어 보기 투명도'}>
           {wsLayerDialog.kind === 'rename' ? (

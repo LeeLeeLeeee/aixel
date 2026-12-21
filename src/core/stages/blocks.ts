@@ -1,6 +1,6 @@
 import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { replaceBlocks } from '../blockRecovery'
+import { pendingBlocks, replaceBlocks } from '../blockRecovery'
 import { parsePartGuides } from '../../shared/partGuides'
 import { checkBlocks, mirrorSheet, type BlockAnswer, type BlockDirection, type BlockItem, type BlockPaint, type BlockRequests,
   type BlockSheet, type BlockTarget, type BlockView } from '../../shared/blocks'
@@ -9,14 +9,14 @@ import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { DIRECTIONS, DIRECTIONS_STAGE, directionPartsStage, type Direction } from '../../shared/rig'
 import type { RunActResult, RunStartRequest, RunView } from '../../shared/runs'
 import type { AssetHandle } from '../asset'
-import { exists, readJson, writeJsonAtomic } from '../fsx'
+import { exists, readJson, writeJsonAtomic, type WriteHooks } from '../fsx'
 import { hashJson } from '../hash'
 import { parsePixelDocument, type PixelDocument } from '../methods/pixel/document'
 import { mannequinLayer } from '../methods/pixel/mannequin'
 import { refuseHeld } from '../migrationHold'
 import { blankImage, encodePng, pixelAt, setPixel, type Rgba } from '../png'
 import { StageStore, type InputRef } from '../stage'
-import { withStageLocks } from '../stageLock'
+import { withStageLock, withStageLocks } from '../stageLock'
 import { bodyBaseDirection, stageAsset, stageContextOf } from './character'
 import { directionPartsInputs, drawnPicture } from './directionParts'
 import { body, pixelDocument, pngUrl } from './pictures'
@@ -239,7 +239,7 @@ async function buildPose(asset: AssetHandle, state: Loaded, d: BlockDirection, o
 }
 
 async function receive(asset: AssetHandle, state: Loaded, d: BlockDirection, pose: BlockPose, answer: BlockAnswer, candidate: NonNullable<BlockResult['candidate']>,
-  req: BlockRequests['accept'], options: Partial<RigCalculationOptions>) {
+  req: BlockRequests['accept'], options: Partial<RigCalculationOptions>, hooks: WriteHooks) {
   const { s, view } = state
   const base = d.direction === view.base
   const id = directionPartsStage(d.direction)
@@ -252,11 +252,11 @@ async function receive(asset: AssetHandle, state: Loaded, d: BlockDirection, pos
   const keepSlots = answer.parts.filter(p => !d.changedIds.includes(p.blockId)).map(p => p.slotId)
   const cut = await calculatePoseParts({ asset, ...pose, prior, keepSlots, blockCut: blockCut(d, answer), guideRecut: true }, options, req.decision)
   if (cut.kind === 'choice' || cut.kind === 'conflict') {
-    await askPoseRecut(asset, s, cut)
+    await askPoseRecut(asset, s, cut, hooks)
     return false
   }
   if (cut.kind === 'cancelled') {
-    await clearBlockRecut(asset, s)
+    await clearBlockRecut(asset, s, hooks)
     return false
   }
   if (cut.kind !== 'ready') throw new Error(cut.kind === 'failed' ? cut.error : '덩어리 안에서 부위를 자를 수 없습니다.')
@@ -271,16 +271,16 @@ async function receive(asset: AssetHandle, state: Loaded, d: BlockDirection, pos
     }
     layer.guides = parsePartGuides({ ...guides, touch: view.touch }, layer)
   }
-  if (base) await replaceBlockPose(asset, s, pose.model, pose.joints, cut, req.runId, pose.touch, options)
+  if (base) await replaceBlockPose(asset, s, pose.model, pose.joints, cut, req.runId, pose.touch, options, hooks)
   else {
     const def = (await stageGraph(asset)).stages.find(stage => stage.id === id)
     if (!def || !s.modelVersion) throw new Error('방향 그림과 기준 자세를 먼저 확정해 주세요.')
     const { document, checks, proposals, skipped } = cut.result
     await saveStageArtifacts(stageContextOf(asset, def)!, document, { checks, proposals, skipped })
     const baseline = await asset.blobs.put(Buffer.from(JSON.stringify(cut.baseline)), 'json')
-    await store(asset, id).replaceDraftInLock(document, 'tool:stage',
+    await new StageStore<PixelDocument>(asset, id, hooks).replaceDraftInLock(document, 'tool:stage',
       { directionBaseline: baseline.hash, inputs: [d.source, versionRef(asset, s.modelVersion)], startedFrom: d.source, runId: req.runId }, draft)
-    await clearBlockRecut(asset, s)
+    await clearBlockRecut(asset, s, hooks)
   }
   return true
 }
@@ -325,11 +325,19 @@ export async function pendingBlockRun(target: BlockTarget): Promise<string | nul
   return null
 }
 
+// A reader need not wait behind unrelated graph edits, but cannot see half a received pose.
+function blockLock<T>(asset: AssetHandle, work: () => Promise<T>) {
+  return withStageLock(join(asset.dir, '.blocks-lock'), async () => {
+    if (await pendingBlocks(asset.dir)) throw new Error('덩어리 받기가 중단되었습니다. 다시 열어 복구해 주세요.')
+    return work()
+  })
+}
+
 export async function blocks(runs: Runs, options: Partial<RigCalculationOptions>, target: BlockTarget,
   method: keyof BlockRequests, req?: BlockRequests[keyof BlockRequests]): Promise<BlockView> {
   const initial = await stageAsset(target)
   if (method === 'open') {
-    const { book, view } = await load(initial)
+    const { book, view } = await blockLock(initial, () => load(initial))
     if (!book.pending || book.pending.hash !== view.hash) return { ...view, runId: null }
     const { runId } = book.pending
     const run = (await runs.assetRuns(target.root, target.assetId)).find(r => r.runId === runId)
@@ -371,16 +379,16 @@ export async function blocks(runs: Runs, options: Partial<RigCalculationOptions>
         const d = input.target
         await applyFit(asset, input, fit, options)
         const pose = input.pose
-        await replaceBlocks(asset.dir, d.direction === view.base ? poseStages : [directionPartsStage(d.direction)], file, async () => {
-          if (await receive(asset, state, d, pose, answer, candidate, req, options)) {
+        await blockLock(asset, () => replaceBlocks(asset.dir, d.direction === view.base ? poseStages : [directionPartsStage(d.direction)], file, async hooks => {
+          if (await receive(asset, state, d, pose, answer, candidate, req, options, hooks)) {
             book.sheets[key(d)] = { ...book.sheets[key(d)], hashes: hashes(d), acceptedSheetHash: hashJson(d.sheet), previous: answer }
             applyTransfers(state, input, transfers)
           } else {
             const recut = (await snapshot(asset)).choices.recut?.ask.sourceHash
             book.pending = { runId, hash, job, recut }
           }
-          await writeJsonAtomic(file, book)
-        })
+          await writeJsonAtomic(file, book, hooks)
+        }))
         return book.pending ? { ...view,candidate } : (await load(asset)).view
       }
       delete book.pending

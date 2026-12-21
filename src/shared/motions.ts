@@ -481,6 +481,7 @@ export interface PolishView {
     id: string
     key: boolean
     checks: Record<string, number>
+    footLine: { row: number; ground: number } | null
     keysPending: string[]
     foreign: number
     notices: string[]

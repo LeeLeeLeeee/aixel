@@ -8,9 +8,10 @@ import {
   emptyTestMap, hasTestMap, testMapFileProblem, type TestMapEdge, type TestMapFile, type TestMapSide, type TestMapUnderlayMaterial, type TestMapView
 } from '../../shared/tileTestMap'
 import { EDGE_SHAPE_FILE, edgeFileProblem, edgeHasSidePaint, withEdgeSideDefaults, type TileEdgeFile } from '../../shared/tileEdgeShape'
+import { withStageLock } from '../stageLock'
 import { openAsset, type AssetHandle } from '../asset'
 import { BlobStore, type BlobRef } from '../blobs'
-import { sha256 } from '../hash'
+import { canonicalJson, sha256 } from '../hash'
 import { getMethod } from '../method'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { listAssetIds, openLibrary } from '../library'
@@ -38,7 +39,7 @@ const turns = new Map<string, Promise<unknown>>()
  */
 export function inTurn<T>(file: string, work: () => Promise<T>): Promise<T> {
   const before = turns.get(file) ?? Promise.resolve()
-  const mine = before.then(work, work)
+  const mine = before.then(() => withStageLock(`${file}.lock`, work))
   const settled = mine.then(() => undefined, () => undefined)
   turns.set(file, settled)
   void settled.then(() => { if (turns.get(file) === settled) turns.delete(file) })
@@ -133,14 +134,14 @@ export async function readTestMap(root: string, assetId: string): Promise<TestMa
 }
 
 /** Saves `next` when the file on disk is still at `next.revision`; the saved file is one revision on. */
-export async function saveTestMap(root: string, assetId: string, next: TestMapFile): Promise<TestMapFile> {
+export async function saveTestMap(root: string, assetId: string, next: TestMapFile, base: TestMapFile): Promise<TestMapFile> {
   const asset = await openAsset(await openLibrary(root), assetId)
   await tilesetOf(asset)
   const problem = testMapFileProblem(next)
   if (problem) throw new Error(problem)
   return inTurn(mapPath(asset), async () => {
     const current = await readTestMapFile(asset)
-    if (current.revision !== next.revision) throw new Error('시험 맵이 다른 곳에서 바뀌었습니다. 다시 열어 주세요.')
+    if (current.revision !== next.revision || !base || canonicalJson(current) !== canonicalJson(base)) throw new Error('시험 맵이 다른 곳에서 바뀌었습니다. 다시 열어 주세요.')
     const saved: TestMapFile = { ...next, revision: next.revision + 1 }
     await writeJsonAtomic(mapPath(asset), saved)
     return saved

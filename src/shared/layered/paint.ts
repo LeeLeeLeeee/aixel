@@ -1,11 +1,11 @@
 /**
  * M37f 레이어 그림 손질: which picture of a layer the 2D editor opens, and the scratch stage id it opens it in
- * (`layerpaint-<part>-<layerId>`). cuts = a frames layer's cuts, still = a still layer's picture, pattern and mask =
+ * (`layerpaint-<window token>-<part>-<layerId>`). cuts = a frames layer's cuts, still = a still layer's picture, pattern and mask =
  * a scroll layer's tile and its shape.
  */
 export type LayerPaintPart = 'cuts' | 'still' | 'pattern' | 'mask'
 
-const STAGE = /^layerpaint-(cuts|still|pattern|mask)-([a-z0-9-]{1,32})$/
+const STAGE = /^layerpaint-(?:[a-f0-9]{12}-)?(cuts|still|pattern|mask)-([a-z0-9-]{1,32})$/
 
 /** After the layer's name, the name of the picture layer in the editor (and in its header): 「물보라 컷」. */
 export const LAYER_PAINT_LABELS: Record<LayerPaintPart, string> = { cuts: '컷', still: '그림', pattern: '무늬', mask: '모양' }
@@ -19,11 +19,13 @@ export const MASK_PALETTE_WHY = '모양은 흰색(보임)과 검은색(가림) �
 /** The editor's picture layer in a layer paint draft. */
 export const LAYER_PAINT_LAYER = 'paint'
 
-/** M41: the layer id 06 움직임 opens its pattern and mask with (`layerpaint-pattern-tile-motion`, `layerpaint-mask-tile-motion`). */
+/** M41: the layer id 06 움직임 opens its pattern and mask with. */
 export const TILE_MOTION_PAINT = 'tile-motion'
 
-export function layerPaintStage(part: LayerPaintPart, layerId: string): string {
-  return `layerpaint-${part}-${layerId}`
+export function layerPaintStage(part: LayerPaintPart, layerId: string, token: string): string {
+  const id = `layerpaint-${token}-${part}-${layerId}`
+  if (!STAGE.test(id)) throw new Error('그림 이름을 확인해 주세요.')
+  return id
 }
 
 export function parseLayerPaintStage(stageId: string | null | undefined): { part: LayerPaintPart; layerId: string } | null {

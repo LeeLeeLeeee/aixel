@@ -162,7 +162,7 @@ describe('W83 E2 16조각 요청 · 검사 · 받기', () => {
     expect(view.edgeChanged).toBe(false)
 
     const file = (await readEdgeShape(asset.lib.root, asset.meta.assetId))!.file!
-    await saveEdgeShape(asset.lib.root, asset.meta.assetId, { ...file, values: { ...file.values, seed: file.values.seed + 1 } })
+    await saveEdgeShape(asset.lib.root, asset.meta.assetId, { ...file, values: { ...file.values, seed: file.values.seed + 1 } }, file)
     view = (await readEdgeAsk(target(asset)))!
     expect(view.edgeChanged).toBe(true)
     // The received pieces keep the shape they were made with.

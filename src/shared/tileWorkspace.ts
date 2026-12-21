@@ -54,3 +54,13 @@ export type TileWorkspaceEdit =
   /** W95: 04 of a box wall puts the edge lines of its broken joins back as the 정리 판 has them. */
   | { kind: 'restore-seams'; cut: string }
   | { kind: 'undo' | 'redo' }
+
+/** One window's unresolved edits. Uses asset-relative cut IDs so the folder can move with the library. */
+export interface PendingTileEdits {
+  schemaVersion: 1
+  id: string
+  hash: string
+  layout: string
+  before: Record<string, string>
+  waiting: TileWorkspaceEdit[]
+}

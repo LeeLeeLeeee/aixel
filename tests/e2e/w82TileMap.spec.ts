@@ -3,7 +3,7 @@
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
 import type { ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
-import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { tilesetComposed } from '../../src/core/kinds/tileReferences'
@@ -225,7 +225,7 @@ test('W82 T2: 누른 자리 → 조각과 쓰인 곳 수, 이 자리만 바꿔 �
     await mkdir(fixture.userData)
     await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({ agyDraw: false, pythonPath: process.env.AIXEL_TEST_PYTHON }))
     app = await electron.launch({ ...fixture.launch, env: { ...fixture.launch.env, QUIET_WINDOW: '1' } })
-    const page = await app.firstWindow()
+    let page = await app.firstWindow()
     await page.setViewportSize({ width: 1280, height: 720 })
     await page.getByRole('button', { name: '모래길', exact: true }).click()
     await expectStepStatus(page, '맵 칠하기', '건너뜀') // W99 g3 B17: the map is optional
@@ -399,6 +399,104 @@ test('W82 T2: 누른 자리 → 조각과 쓰인 곳 수, 이 자리만 바꿔 �
     await swapBatch(false)
     await page.locator('.ws-palette').getByRole('button', { name: '다시 검사' }).click()
     await expect(page.locator('.ws-bar')).toContainText(/막힘 \d+ · 알림 \d+/, { timeout: 90_000 })
+    await test.step('픽셀 저장 중 재진입은 먼저 보낸 획을 기다리고 거절된 두 획은 선택할 때까지 남긴다', async () => {
+      const pixelMode = () => page.getByRole('group', { name: '시험 맵 모드' }).getByRole('button', { name: '픽셀' })
+      const openPixels = async () => {
+        await pixelMode().click()
+        await page.getByRole('button', { name: `조각 ${piece}`, exact: true }).click()
+        await page.getByRole('group', { name: '팔레트' }).getByRole('button', { name: DOT }).click()
+      }
+      const draw = async (x: number) => {
+        const box = (await page.getByRole('img', { name: '조각 픽셀' }).boundingBox())!
+        await page.mouse.click(box.x + (x + 0.5) * box.width / 16, box.y + 5.5 * box.height / 16)
+      }
+      const row = async () => {
+        const body = (await finish.readDraft()).document.layers[0]
+        if (body.kind !== 'pixel') return null
+        const image = decodePng(await asset.blobs.get(body.cels[`p${piece}`].image))
+        return [4, 5, 6, 7, 8].map((x) => pixelAt(image, x, 5))
+      }
+      await openPixels()
+      const first = await pauseIpc(app!, STAGE_IPC.editTileWorkspace, { before: true })
+      await draw(4)
+      await first.wait()
+      try {
+        await openStage(page, '16조각')
+        await openStage(page, '맵 칠하기')
+        await expect(page.locator('.ws-state')).toHaveText('픽셀 저장 기다리는 중')
+        await expect(pixelMode()).toHaveAttribute('aria-disabled', 'true')
+      } finally {
+        await first.resume()
+      }
+      await expect(pixelMode()).not.toHaveAttribute('aria-disabled', 'true')
+      await openPixels()
+      await draw(5)
+      await expect.poll(async () => (await row())?.slice(0, 2)).toEqual([DOT, DOT])
+      await expect(page.locator('.ws-state')).toContainText('저장됨')
+      const blocked = await pauseIpc(app!, STAGE_IPC.editTileWorkspace, { before: true })
+      // The stroke includes a cell already painted DOT. A concurrent change there must survive.
+      await drag(page, { cols: 16, rows: 16 }, [[5, 5], [6, 5]], '조각 픽셀')
+      await blocked.wait()
+      try {
+        await draw(7)
+        const foreign = await page.evaluate(async ({ target, cut, color, other }) => {
+          const work = await window.aixelStages.readTileWorkspace(target)
+          return (await window.aixelStages.editTileWorkspace(target, work!.hash, { kind: 'paint', cut, cells: [{ x: 5, y: 5, color: other }, { x: 8, y: 5, color }] })).ok
+        }, { target: { root: fixture.library.root, assetId: asset.meta.assetId, stageId: '05-tileset' }, cut: `p${piece}`, color: DOT, other: UP })
+        expect(foreign).toBe(true)
+      } finally {
+        await blocked.resume()
+      }
+      let alert = page.getByRole('alert').filter({ hasText: '픽셀 2건 저장 못 함' })
+      await expect(alert).toContainText('작업본이 바뀌었습니다')
+      await openStage(page, '16조각')
+      await openStage(page, '맵 칠하기')
+      await expect(alert).toBeVisible()
+      await expect.poll(async () => (await row())?.map((value) => value === DOT)).toEqual([true, false, false, false, true])
+      const folder = join(asset.dir, '.pending-edits')
+      const files = async () => (await readdir(folder).catch(() => [])).filter(file => file.startsWith('tile-'))
+      await app!.evaluate(({ dialog }) => {
+        const state = globalThis as unknown as { tileButtons: string[][] }
+        state.tileButtons = []
+        dialog.showMessageBox = (async (...args: unknown[]) => {
+          state.tileButtons.push((args.at(-1) as { buttons: string[] }).buttons)
+          return { response: state.tileButtons.length === 1 ? 0 : 1, checkboxChecked: false }
+        }) as typeof dialog.showMessageBox
+      })
+      const names = await files()
+      expect(names).toHaveLength(1)
+      const record = JSON.parse(await readFile(join(folder, names[0]), 'utf8'))
+      expect(record.hash).toMatch(/^[0-9a-f]{64}$/)
+      expect(record.waiting).toHaveLength(2)
+      expect(record.before[JSON.stringify([`p${piece}`, 5, 5])]).toBe(DOT)
+      await app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
+      await expect.poll(() => app!.evaluate(() => (globalThis as unknown as { tileButtons: string[][] }).tileButtons))
+        .toEqual([['계속 편집', '보관 후 닫기']])
+      await expect(alert).toBeVisible()
+      const closed = page.waitForEvent('close')
+      await app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
+      await closed
+      await app!.close()
+
+      // Open the same library from another profile. Only the asset travels with it.
+      const profile = join(fixture.userData, 'second')
+      await mkdir(profile)
+      await writeFile(join(profile, 'stage-settings.json'), JSON.stringify({ agyDraw: false, pythonPath: process.env.AIXEL_TEST_PYTHON }))
+      app = await electron.launch({ args: ['.', `--user-data-dir=${profile}`], env: { ...fixture.launch.env, QUIET_WINDOW: '1' } })
+      page = await app.firstWindow()
+      await page.setViewportSize({ width: 1280, height: 720 })
+      await page.getByRole('button', { name: '모래길', exact: true }).click()
+      await openStage(page, '맵 칠하기')
+      alert = page.getByRole('alert').filter({ hasText: '픽셀 2건 저장 못 함' })
+      await expect(alert).toContainText('자산에서 불러왔습니다')
+      await alert.getByRole('button', { name: '다시 적용' }).click()
+      await expect.poll(row).toEqual([DOT, UP, DOT, DOT, DOT])
+      await expect.poll(files).toEqual([])
+      await expect(alert).toHaveCount(0)
+      await openPixels()
+      await page.getByRole('button', { name: '같은 맵으로 다시 검사' }).click()
+      await expect(page.locator('.ws-bar')).toContainText(/막힘 \d+ · 알림 \d+/, { timeout: 90_000 })
+    })
     await page.getByRole('button', { name: '마무리로' }).click()
     await expect(currentStage(page)).toHaveText('마무리')
   } finally {
@@ -617,6 +715,19 @@ test('W82 Tfix2: 저장 못 하면 편집을 남기고 다시 시도, 재질을 
     await expect.poll(async () => (await read())?.pins).toEqual({ 17: 1, 18: 1 })
     await expect(page.locator('.ws-state')).toHaveText('고정 칸 2')
     expect(await frameFaults(page)).toEqual([])
+
+    const other = (await read())!
+    const image = blankImage(16, 16)
+    setPixel(image, 8, 8, '#ff0000')
+    const picture = await asset.blobs.put(encodePng(image), 'png')
+    const foreign = { ...other, revision: other.revision + 1, deco: { 0: 'd1' },
+      decos: [{ id: 'd1', name: '돌', picture, passage: 'open', collision: 'none', reaction: 'none', actionKey: '' }] }
+    await writeFile(join(asset.dir, BASE_MAP_FILE), JSON.stringify(foreign))
+    await stamp(5, 1)
+    await page.getByRole('button', { name: '최신으로 다시 열기' }).click()
+    await page.getByRole('group', { name: '바탕과 장식' }).getByRole('button', { name: '장식' }).click()
+    await expect(page.locator('.tm-deco-head img')).toBeVisible()
+    await page.getByRole('group', { name: '바탕과 장식' }).getByRole('button', { name: '바탕 네 장' }).click()
 
     // The second stamp is still in the renderer when the first save is paused and the app is asked to quit twice.
     const paused = await pauseIpc(app, STAGE_IPC.saveBaseMap, { before: true })

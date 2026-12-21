@@ -6,6 +6,7 @@ import { readdir, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { assetPaths, type AssetHandle } from './asset'
 import { applyValueChange, buildsCuts, isAuthor, isValueChange, parseEditBundle, reasonFor, type Author, type EditBundle, type EditChange } from './edits'
+import { pendingBlocks } from './blockRecovery'
 import { exists, makeFolder, readJson, writeJsonAtomic, type WriteHooks } from './fsx'
 import { hashJson } from './hash'
 import { asArray, asInt, asRecord, asString, type JsonValue } from './json'
@@ -58,6 +59,7 @@ export interface PoseDraftInputs {
 }
 
 export interface DraftOrigin {
+  layerPaint?: { parent: string; picture: string; initial?: string }
   inputs: InputRef[]
   startedFrom: InputRef | null
   runId?: string
@@ -652,6 +654,7 @@ export class StageStore<D = unknown> {
   /** Every write goes through here, so a held asset (M7a migration) refuses edits, runs and confirms in one place. */
   withLock<T>(fn: () => Promise<T>): Promise<T> {
     return withStageLock(join(this.dir, '.lock'), async () => {
+      if (await pendingBlocks(this.asset.dir)) throw new Error('덩어리 받기가 중단되었습니다. 다시 열어 복구해 주세요.')
       await refuseHeld(this.asset.dir, 'edit')
       return fn()
     })
@@ -672,8 +675,8 @@ export class StageStore<D = unknown> {
 
   private async writeDraft(draft: DraftFile<D>, guard?: () => void | Promise<void>): Promise<void> {
     await writeJsonAtomic(this.draftPath, draft, guard ? {
-      beforeRename: async (path) => {
-        await this.hooks?.beforeRename?.(path)
+      beforeRename: async (path, tmp) => {
+        await this.hooks?.beforeRename?.(path, tmp)
         await guard()
       }
     } : this.hooks)

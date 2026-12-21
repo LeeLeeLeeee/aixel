@@ -149,7 +149,7 @@ describe('W83 E2fix', () => {
     const green = '#88bb80'
     const { lib, asset } = await tileset('side', 'empty', [...SAND, green])
     const values = { ...proposedEdge(16), seed: 7 }
-    const shape = await saveEdgeShape(lib.root, asset.meta.assetId, { schemaVersion: 1, revision: 0, values, brush: {} })
+    const shape = await saveEdgeShape(lib.root, asset.meta.assetId, { schemaVersion: 1, revision: 0, values, brush: {} }, null)
     const side = { ...EDGE_SIDE_DEFAULTS, capColor: green }
     const path = join(asset.dir, EDGE_ASK_FILE)
     const legacy = { edge: { values, brush: {}, band: 2 }, candidateId: 'legacy', stopped: null }
@@ -166,7 +166,7 @@ describe('W83 E2fix', () => {
     expect((await readEdgeAsk(target(asset)))!.edgeChanged).toBe(false)
 
     const custom = { cap: 0, capColor: null, drape: 0, brightness: 100 }
-    await saveEdgeShape(lib.root, asset.meta.assetId, { ...shape, values: { ...values, side: custom } })
+    await saveEdgeShape(lib.root, asset.meta.assetId, { ...shape, values: { ...values, side: custom } }, shape)
     expect((await readEdgeAsk(target(asset)))!.edgeChanged).toBe(true)
     await writeFile(path, JSON.stringify(file))
     expect((await readEdgeAsk(target(asset)))!.edgeChanged).toBe(true)
@@ -331,7 +331,7 @@ describe('W83 E2fix', () => {
     const { lib, asset } = await tileset('top-down', 'turf')
     await askEdge(target(asset), 3, '가장자리에 풀')
     const values = proposedEdge(16)
-    await saveEdgeShape(lib.root, asset.meta.assetId, { schemaVersion: 1, revision: 1, values: { ...values, seed: values.seed + 1 }, brush: {} })
+    await saveEdgeShape(lib.root, asset.meta.assetId, { schemaVersion: 1, revision: 1, values: { ...values, seed: values.seed + 1 }, brush: {} }, { schemaVersion: 1, revision: 1, values, brush: {} })
     const view = (await readEdgeAsk(target(asset)))!
     expect(view.edge.values.seed).toBe(values.seed + 1)
     expect(edgeShownRun(view.file, view.edge, 2, true)).toEqual(view.file.asked!.edge)
@@ -383,7 +383,7 @@ describe('W83 E2fix', () => {
     const a = await receive(2)
     const file = (await readEdgeAsk(target(asset)))!.file.accepted!.edge
     const shape = (await readEdgeShape(lib.root, asset.meta.assetId))!.file!
-    await saveEdgeShape(lib.root, asset.meta.assetId, { ...shape, values: { ...shape.values, seed: shape.values.seed + 1, wobble: 80 } })
+    await saveEdgeShape(lib.root, asset.meta.assetId, { ...shape, values: { ...shape.values, seed: shape.values.seed + 1, wobble: 80 } }, shape)
     const b = await receive(3)
     const received = (await readEdgeAsk(target(asset)))!.file
     expect(received.received?.[a]?.band).toBe(2)
@@ -408,7 +408,7 @@ describe('W83 E2fix', () => {
     // both the 검사 and 02 refused it after the request.
     const many = (n: number, from = 0) => Array.from({ length: n }, (_, i) => `#${(from + i * 3).toString(16).padStart(2, '0')}1020`)
     const { lib, asset } = await tileset('side', 'empty', [...SAND, ...many(58)])
-    await saveEdgeShape(lib.root, asset.meta.assetId, { schemaVersion: 1, revision: 0, values: { ...proposedEdge(16), side: { ...EDGE_SIDE_DEFAULTS } }, brush: {} })
+    await saveEdgeShape(lib.root, asset.meta.assetId, { schemaVersion: 1, revision: 0, values: { ...proposedEdge(16), side: { ...EDGE_SIDE_DEFAULTS } }, brush: {} }, null)
     const { base } = await askEdge(target(asset), 2, '가장자리에 풀')
     await takeAppShape(target(asset))
     const report = await checkEdgeResult(target(asset), base, { pythonPath })
@@ -446,7 +446,7 @@ describe('W83 E2fix', () => {
     // 2차 리뷰: the screen drew the 장식 before their colours were cut down, 498 pixels off what was sent.
     const { lib, asset, settings } = await tileset('side', 'empty')
     const values = { ...proposedEdge(16), side: { ...EDGE_SIDE_DEFAULTS } }
-    await saveEdgeShape(lib.root, asset.meta.assetId, { schemaVersion: 1, revision: 0, values, brush: {} })
+    await saveEdgeShape(lib.root, asset.meta.assetId, { schemaVersion: 1, revision: 0, values, brush: {} }, null)
     const { base } = await askEdge(target(asset), 2, '가장자리에 풀')
     const sentIsland = decodePng(Buffer.from((await openStage(target(asset))).design!.candidates.find(({ id }) => id === base)!.preview!.split(',')[1], 'base64'))
     await takeAppShape(target(asset))

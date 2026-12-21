@@ -39,7 +39,7 @@ import { MANNEQUIN_STAGE, type MannequinFit } from '../shared/mannequin'
 import { guideChoices, type GuideContext, type PartGuideEdit } from '../shared/partGuides'
 import { partsStageDirection, RIG_STAGE_LABELS, type RigPose } from '../shared/rig'
 import { jointLabel, partLabel } from '../core/methods/pixel/rigNames'
-import { addFrame, addTag, changedCuts, cutIndex, cutShapesChanged, deleteFrame, deleteTag, duplicateFrame, editTag, moveFrame, restoreCut, setFrameDuration, tagsOf } from '../core/methods/pixel/frameChanges'
+import { addFrame, addTag, changedCuts, cutIndex, cutShapesChanged, deleteFrame, deleteTag, duplicateFrame, editTag, moveFrame, restoreCut, setFrameDuration, tagsOf, translateFrame } from '../core/methods/pixel/frameChanges'
 import { resize } from '../core/methods/paint/runPixels'
 import { drawOrder, gridFromRgba, layerGrid } from '../core/methods/pixel/grid'
 import { PREVIEW_KINDS, renderFrame } from '../core/methods/pixel/render'
@@ -879,6 +879,12 @@ export class EditorSession {
       }
       case 'moveFrame':
         return { changes: keepCutMarks(moveFrame(doc, action.frameId, action.toIndex)), reason: `${cutObj(action.frameId)} ${action.toIndex + 1}번째로 옮김`, select: action.frameId }
+      case 'translateFrame': {
+        if (!MOTION_STAGE.test(this.stage.stageId)) throw new Error('동작 컷에서만 그림 전체를 옮길 수 있습니다.')
+        if (documentHash(doc) !== action.expectedHash) throw new Error(STALE)
+        const changes = await translateFrame(doc, this.asset, action.frameId, action.dx, action.dy, !await this.drawnSettings())
+        return { changes, reason: `${cut(action.frameId)} · 컷 전체 옮김` }
+      }
       case 'setDuration': {
         const was = doc.frames[cutIndex(doc, action.frameId)].durationMs
         const how = action.ms > was ? '늘림' : '줄임'
