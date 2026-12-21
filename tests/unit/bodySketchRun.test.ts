@@ -163,7 +163,7 @@ describe('M28 몸 그림 실행', () => {
     const started = await sketches.start({ root: lib.root, label: '뱀', request: '날개 달린 뱀', count: 1 })
     if (!started.ok) throw new Error(started.error)
     expect(await runner.settled(started.run.runId)).toMatchObject({
-      state: 'failed', failure: { reason: 'Codex가 그림을 만들지 않고 끝났습니다.', detail: '그림 도구가 꺼져 있습니다' }
+      state: 'failed', failure: { reason: 'Codex의 그림 생성이 확인되지 않았습니다.', detail: '그림 도구가 꺼져 있습니다' }
     })
     process.env.FAKE_PLAN = JSON.stringify({ sketch: [{ png: files.png, json: files.json }] })
     const retried = await runner.retry(started.run.runId)
