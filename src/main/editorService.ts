@@ -994,11 +994,12 @@ export class EditorSession {
         const { fit, picture } = await directionPartsInputs(this.asset, inputs, direction)
         const model = skeletonFromModel(fit, skeleton.body, picture)
         const bone = model.bones.find(({ id }) => id === part.joint)
-        if (!bone) throw new Error('고른 부위의 모형 관절이 없습니다')
+        const currentBone = skeleton.bones.find(({ id }) => id === part.joint)
+        if (!bone || !currentBone) throw new Error('고른 부위의 모형 관절이 없습니다')
         // Keep the model's local end offset, with the joint where the person put it.
         const atPivot = (point: { x: number; y: number }) => ({
-          x: part.pivot.x + point.x - bone.pivot.x,
-          y: part.pivot.y + point.y - bone.pivot.y
+          x: currentBone.pivot.x + point.x - bone.pivot.x,
+          y: currentBone.pivot.y + point.y - bone.pivot.y
         })
         const tip = model.tips[bone.id]
         const before = skeleton.tips[bone.id]

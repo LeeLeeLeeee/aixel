@@ -15,6 +15,7 @@ import numpy as np
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
 
+import part_checks  # noqa: E402
 import rig2d  # noqa: E402
 from rig_io import read_json, write_json  # noqa: E402
 import split  # noqa: E402
@@ -37,6 +38,78 @@ def cut(name):
 
 
 class BodyEdgeTest(unittest.TestCase):
+    def test_joint_report_moves_descendants(self):
+        names = ["base", "turn", "tip"]
+        slots = [{"name": n, "bone": n, "part": n} for n in names]
+        rig = {"slots": slots, "canvas": [32, 24], "bones": [
+            {"name": "base", "parent": None, "pivot": [12, 18]},
+            {"name": "turn", "parent": "base", "pivot": [12, 10]},
+            {"name": "tip", "parent": "turn", "pivot": [9, 8]}]}
+        images = [np.zeros((24, 32, 4), np.uint8) for _ in names]
+        images[0][11:21, 4:22] = (20, 30, 40, 255)
+        images[1][4:10, 4:22] = (100, 110, 120, 255)
+        images[2][10, 4:22] = (150, 160, 170, 255)
+        parts = {n: {"at": [0, 0], "img": img} for n, img in zip(names, images)}
+        rest = rig2d.compose(rig, parts, rig2d.SETUP, cache={})[0]
+        with tempfile.TemporaryDirectory() as temp:
+            report = part_checks.connection_check(rig, parts, names, images, Path(temp))
+        joint = next(row for row in report if row["part"] == "turn")
+        y, x = np.indices(rest.shape[:2])
+        near = ((x - 12) ** 2 + (y - 10) ** 2 <= joint["radius"] ** 2) & part_checks.grow(images[0][..., 3] > 0, 2)
+        gaps = []
+        for row in joint["poses"]:
+            pose = {**rig2d.SETUP, "rot": {"turn": row["angle"]}}
+            turned = rig2d.compose(rig, parts, pose, cache={})[0]
+            expected = part_checks.cell_list(near & (rest[..., 3] > 0) & (turned[..., 3] == 0))
+            gaps.extend(expected)
+            self.assertEqual(row["gapCells"], expected)
+        self.assertTrue(gaps)
+
+    def test_seam_fills_a_rotating_layer_behind_its_parent(self):
+        names = ["turn", "base"]
+        slots = [{"name": n, "bone": n, "part": n} for n in names]
+        rig = {"slots": slots, "canvas": [32, 24], "bones": [
+            {"name": "base", "parent": None, "pivot": [12, 18]},
+            {"name": "turn", "parent": "base", "pivot": [10, 10]}]}
+        images = [np.zeros((24, 32, 4), np.uint8) for _ in names]
+        images[0][4:11, 5:22] = (120, 130, 140, 255)
+        images[1][11:21, 5:22] = (20, 30, 40, 255)
+        parts = {n: {"at": [0, 0], "img": img.copy()} for n, img in zip(names, images)}
+
+        def draw(angle=0):
+            return rig2d.compose(rig, parts, {**rig2d.SETUP, "rot": {"turn": angle}}, cache={})[0]
+
+        rest, before = draw(), draw(-15)
+        locked = np.zeros((24, 32), bool)
+        locked[11, 15] = True
+        rig["edits"] = [{"part": "base", "cells": [], "clearHidden": [{"part": "turn", "cells": [[16, 11]]}]}]
+        count = hidden_fill.seam_underpaint(rig, slots, images, parts, locked)
+        self.assertGreater(count, 0)
+        self.assertEqual(count, int(np.count_nonzero(parts["turn"]["img"][..., 3]) - np.count_nonzero(images[0][..., 3])))
+        self.assertFalse(parts["turn"]["img"][locked, 3].any())
+        self.assertFalse(parts["turn"]["img"][11, 16, 3])
+        np.testing.assert_array_equal(draw(), rest)
+        np.testing.assert_array_equal(parts["base"]["img"], images[1])
+        self.assertGreater(((rest[..., 3] > 0) & (before[..., 3] == 0)).sum(),
+                           ((rest[..., 3] > 0) & (draw(-15)[..., 3] == 0)).sum())
+
+    def test_extra_underpaint_does_not_leave_a_crumb_when_cover_is_hidden(self):
+        back = np.zeros((12, 16, 4), np.uint8)
+        front = np.zeros_like(back)
+        back[4:8, 2:7] = (20, 30, 40, 255)
+        front[4:8, 6:14] = (120, 130, 140, 255)
+        painted = back.copy()
+        painted[5, 7] = painted[5, 11] = (20, 30, 40, 255)
+        layers = [back, front]
+
+        kept, count = split.keep_seam_without_crumbs(layers, 0, painted, None)
+
+        self.assertEqual(count, 1)
+        self.assertEqual(kept[5, 7, 3], 255)
+        self.assertEqual(kept[5, 11, 3], 0)
+        np.testing.assert_array_equal(part_checks.compose(layers), part_checks.compose([back, front]))
+        self.assertFalse(any(cells.any() for cells in split.crumbs(layers, None)))
+
     def test_setup_seam_only_fills_newly_exposed_unedited_cells(self):
         for x0 in (5, 9, 12):
             with self.subTest(x0=x0):

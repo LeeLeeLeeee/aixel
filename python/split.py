@@ -130,6 +130,25 @@ def parts_split(request, root, out):
         return result
 
 
+def keep_seam_without_crumbs(images, index, painted, line):
+    """Discard new underpaint that breaks into crumbs when a covering layer is hidden."""
+    original = images[index]
+    before = crumbs(images, line)
+    result = painted.copy()
+    images[index] = result
+    while True:
+        added = (result[..., 3] > 0) & (original[..., 3] == 0)
+        new = np.logical_or.reduce([after & ~old for after, old in zip(crumbs(images, line), before)])
+        if not new.any():
+            return result, int(added.sum())
+        scrap = added & new
+        if not scrap.any():
+            # The extra paint changed whether existing pixels look like crumbs, without being one itself.
+            images[index] = original
+            return original, 0
+        result[scrap] = original[scrap]
+
+
 def split_to(request, root, out, base, rig, colors, line, mats, edits, guides):
     locked = cut_parts(request, root, out, base, rig, colors, line, mats, edits, guides=guides)
     if "mask" in (rig.get("model") or {}) or rig.get("body") == "custom":
@@ -161,11 +180,19 @@ def split_to(request, root, out, base, rig, colors, line, mats, edits, guides):
     seam_cells = 0
     if request.get("fillSeams"):
         before = parts.copy()
-        seam_cells = seam_underpaint(rig, slots, images, parts, locked)
+        seam_underpaint(rig, slots, images, parts, locked, line)
         symbols = {color: sym for sym, color in rig["symbols"].items() if color is not None}
-        for name, part in parts.items():
-            if part is not before[name]:
-                (out / "parts" / f"{name}.json").write_text(part_text(part["img"], symbols), encoding="utf-8")
+        for i, slot in enumerate(slots):
+            name = slot["part"]
+            if parts[name] is before[name]:
+                continue
+            image, kept = keep_seam_without_crumbs(images, i, parts[name]["img"], line)
+            seam_cells += kept
+            if kept:
+                parts[name] = {"at": [0, 0], "img": image}
+                (out / "parts" / f"{name}.json").write_text(part_text(image, symbols), encoding="utf-8")
+            else:
+                parts[name] = before[name]
     assert_composite(base, composite(rig, parts))
     if guides is not None:
         problems = guides.empty(images)

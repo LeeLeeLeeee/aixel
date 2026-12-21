@@ -24,7 +24,7 @@ import { partLabel } from '../methods/pixel/rigNames'
 import { asInt } from '../json'
 import { rigCutModel, skeletonFromModel } from '../methods/pixel/mannequinRig'
 import { readRigFolder, writeRigFolder } from '../methods/pixel/rigFolderIo'
-import { BODY_KINDS, renderFrame, rigDrawOrder } from '../methods/pixel/render'
+import { BODY_KINDS, renderFrame } from '../methods/pixel/render'
 import { decodePng, encodePng, pixelAt, type Rgba } from '../png'
 import { documentHash, type InputRef, type VersionFile } from '../stage'
 import { isPartsStage } from './character'
@@ -33,7 +33,7 @@ import { body, changedCells, pixelDocument, reference } from './pictures'
 import { runRigPython, writeRigInputs } from './rigPython'
 import { readRigCheckReport, rigCheck, rigLayer, shownSlots } from './rigStages'
 import { assertStageInputs, type PixelStageOptions, type PixelStageResult, type PreparedStageRun } from './runs'
-import { graphLock, readDraft, readPinned, saveStageArtifacts, store } from './state'
+import { graphLock, readDraft, readPinned, saveStageArtifacts } from './state'
 import { hashJson } from '../hash'
 import { bodyPartNames, stageBody } from '../../shared/bodyWords'
 
@@ -253,33 +253,28 @@ export async function directionPartsInputs(asset: AssetHandle, inputs: InputRef[
   return { picture, dither, partsRef: version.inputs.find(({ stageId }) => isPartsStage(stageId)), palette: version.document.palette, ...await directionRigPlacement(asset, version, direction) }
 }
 
-async function basisColorOwners(asset: AssetHandle, partsRef: InputRef | undefined) {
+export async function basisColorOwners(asset: AssetHandle, partsRef: InputRef | undefined) {
   const owners = new Map<string, string>()
   if (!partsRef) return owners
   const { document } = await readPinned(asset, partsRef)
   const layer = rigLayer(document)
   if (!layer) return owners
-  const shown = new Map<number, { color: string; family: string }>()
+  const shared = new Set<string>()
   const parts = new Map(layer.parts.map((part) => [part.id, part]))
   const shapes = new Map(layer.shapes.map((shape) => [shape.id, shape.image]))
-  for (const placement of rigDrawOrder([...parts.keys()], layer.frames[document.frames[0].id] ?? [])) {
-    const { partId, shapeId, swap, x, y } = placement
+  for (const placement of layer.frames[document.frames[0].id] ?? []) {
+    const { partId, shapeId, swap } = placement
     const ref = shapes.get(shapeId)
     if (!ref) continue
     const family = parts.get(partId)?.role === 'fx' ? '' : pairedPart(partId)
     const image = decodePng(await asset.blobs.get(ref))
     for (let dy = 0; dy < image.height; dy++) for (let dx = 0; dx < image.width; dx++) {
-      const color = pixelAt(image, dx, dy)
-      const px = x + dx, py = y + dy
-      if (color && px >= 0 && px < document.width && py >= 0 && py < document.height) {
-        shown.set(py * document.width + px, { color: swap[color] ?? color, family })
-      }
+      const pixel = pixelAt(image, dx, dy)
+      if (!pixel) continue
+      const color = swap[pixel] ?? pixel
+      if (!family || (owners.has(color) && owners.get(color) !== family)) shared.add(color)
+      else owners.set(color, family)
     }
-  }
-  const shared = new Set<string>()
-  for (const { color, family } of shown.values()) {
-    if (!family || (owners.has(color) && owners.get(color) !== family)) shared.add(color)
-    else owners.set(color, family)
   }
   for (const color of shared) owners.delete(color)
   return owners
@@ -319,8 +314,7 @@ export async function runDirectionParts(prepared: PreparedStageRun, dir: string,
     else if (oldLayer?.skeleton) skeleton.groundY = skeletonFromModel(fit, kind, picture).groundY
   }
   const model = rigCutModel(fit, picture, skeleton)
-  const hadParts = prepared.draft && rigLayer(prepared.draft.document)?.parts.length
-  const fresh = !check && !hadParts && !(await store(ctx).latestVersion())
+  const fresh = !check && !oldLayer?.parts.length
   const owners = fresh || oldLayer?.directionSetup ? await basisColorOwners(asset, partsRef) : new Map<string, string>()
   const alignment = fresh ? alignDirectionJoints(model, skeleton, picture, owners) : undefined
   if (alignment) applyDirectionJoints(skeleton, alignment.shifts)

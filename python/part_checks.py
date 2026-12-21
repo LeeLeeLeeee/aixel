@@ -3,6 +3,7 @@ import math
 from pathlib import Path
 
 import numpy as np
+import rig2d
 from PIL import Image, ImageDraw
 
 from rig_io import read_json
@@ -93,8 +94,10 @@ def cell_list(mask):
     return [[int(x), int(y)] for y, x in zip(*np.nonzero(mask))]
 
 
-def connection_check(rig, names, images, review):
-    rest = compose(images)
+def connection_check(rig, parts, names, images, review):
+    cache = {}
+    rest = rig2d.compose(rig, parts, rig2d.SETUP, cache=cache)[0]
+    slots = {slot["part"]: slot for slot in rig["slots"] if slot["part"] in names}
     masks = {name: img[..., 3] > 0 for name, img in zip(names, images)}
     y, x = np.indices(rest.shape[:2])
     filled = rest[..., 3] > 0
@@ -102,7 +105,6 @@ def connection_check(rig, names, images, review):
     interior = filled & padded[:-2, 1:-1] & padded[2:, 1:-1] & padded[1:-1, :-2] & padded[1:-1, 2:]
     results = []
     for joint in moving_joints(rig, masks):
-        index = names.index(joint["part"])
         px, py = joint["pivot"]
         mask, parent = masks[joint["part"]], masks[joint["parent"]]
         width, wrong_side = joint_size(rig, joint, mask)
@@ -115,9 +117,11 @@ def connection_check(rig, names, images, review):
         separated = len(rest_loose) > limits["detached"] or (mask.any() and len(rest_loose) == int(mask.sum()))
         frames, poses = [rest], []
         for angle in (-QUALITY_LIMITS["angle"], QUALITY_LIMITS["angle"]):
-            moved = rotate(images[index], joint["pivot"], angle)
-            moved_mask = moved[..., 3] > 0
-            frame = compose([moved if i == index else img for i, img in enumerate(images)])
+            pose = {**rig2d.SETUP, "rot": {joint["joint"]: angle}}
+            world = rig2d.solve(rig, pose)
+            frame = rig2d.compose(rig, parts, pose, world=world, cache=cache)[0]
+            part_rig = {**rig, "slots": [slots[joint["part"]]]}
+            moved_mask = rig2d.compose(part_rig, parts, pose, world=world, cache=cache)[0][..., 3] > 0
             gap = near & filled & (frame[..., 3] == 0)
             loose = detached_cells(moved_mask, parent)
             separated |= len(loose) > limits["detached"] or (moved_mask.any() and len(loose) == int(moved_mask.sum()))
@@ -196,9 +200,9 @@ def sheet(images, labels, path, scale=4, columns=3):
     out.save(path)
 
 
-def check(rig, names, images, materials, review, outline=None, *, inspect_joints=True, inspect_assignment=True):
+def check(rig, parts, names, images, materials, review, outline=None, *, inspect_joints=True, inspect_assignment=True):
     review.mkdir(parents=True, exist_ok=True)
-    joints = connection_check(rig, names, images, review) if inspect_joints else []
+    joints = connection_check(rig, parts, names, images, review) if inspect_joints else []
     suspects = misassigned_check(names, images, materials, outline) if inspect_assignment else []
     if inspect_assignment:
         overlay = compose(images)
