@@ -245,34 +245,57 @@ describe.skipIf(!pythonPath)('쿼터뷰 두발: 07 → 08 → 방향 동작 → 
     const stage = new StageStore<PixelDocument>(asset, '08-parts-ne')
     const session = await EditorSession.open(root, assetId, stage.stageId)
     const original = (await stage.readDraft()).document
-    const arm = layer.parts.find(({ joint }) => joint === 'arm_r_up')!
-    const after = { x: arm.anchor.x + 4, y: arm.anchor.y + 2 }
-    const move = { type: 'rigPoint' as const, partId: arm.id, before: arm.anchor, after }
+    const foot = layer.parts.find(({ joint }) => joint === 'foot_l')!
+    const leg = layer.skeleton!.ik.leg_l
+    expect(leg.end).toEqual(foot.pivot)
+    const after = { x: foot.anchor.x + 4, y: foot.anchor.y - 2 }
+    const move = { type: 'rigPoint' as const, partId: foot.id, before: foot.anchor, after }
     await session.act({ ...move, which: 'both' })
     const edited = (await stage.readDraft()).document
     const editedRig = rigIn(edited)
-    const bones = layer.skeleton!.bones.map((bone) => bone.id === arm.joint ? { ...bone, pivot: after } : bone)
-    expect(editedRig.skeleton!.bones).toEqual(bones)
-    expect(editedRig.parts.find(({ id }) => id === arm.id)).toMatchObject({ anchor: after, pivot: after })
+    const bones = layer.skeleton!.bones.map((bone) => bone.id === foot.joint ? { ...bone, pivot: after } : bone)
+    const ik = { ...layer.skeleton!.ik, leg_l: { ...leg, end: after } }
+    expect(editedRig.skeleton).toEqual({ ...layer.skeleton, bones, ik })
+    expect(editedRig.parts.find(({ id }) => id === foot.id)).toMatchObject({ anchor: after, pivot: after })
     expect(editedRig.shapes.map(({ image, dither }) => ({ image, dither })))
       .toEqual(layer.shapes.map(({ image, dither }) => ({ image, dither })))
     expect(editedRig.frames).toEqual(layer.frames)
     await session.undo()
     expect((await stage.readDraft()).document).toEqual(original)
+    await session.redo()
+    expect((await stage.readDraft()).document).toEqual(edited)
+
+    await session.undo()
     await session.act({ ...move, which: 'anchor' })
     const splitRig = rigIn((await stage.readDraft()).document)
-    expect(splitRig.parts.find(({ id }) => id === arm.id)).toMatchObject({ anchor: after, pivot: arm.pivot })
+    expect(splitRig.parts.find(({ id }) => id === foot.id)).toMatchObject({ anchor: after, pivot: foot.pivot })
     expect(splitRig.skeleton).toEqual(layer.skeleton)
+    await session.undo()
+    const separateEnd = { x: leg.end.x + 1, y: leg.end.y }
+    await session.act({ type: 'rigJoint', kind: 'end', name: 'leg_l', before: leg.end, after: separateEnd })
+    await session.act({ ...move, which: 'both' })
+    const separateRig = rigIn((await stage.readDraft()).document)
+    expect(separateRig.skeleton!.bones).toEqual(bones)
+    expect(separateRig.skeleton!.ik.leg_l.end).toEqual(separateEnd)
+    await session.undo()
     await session.undo()
     await session.act({ ...move, which: 'both' })
 
+    const reopened = await EditorSession.open(root, assetId, stage.stageId)
+    const reopenedView = await reopened.view()
+    expect(reopenedView.docHash).toBe(documentHash(edited))
+    expect(reopenedView.rig?.parts.find(({ id }) => id === foot.id)).toMatchObject({ anchor: after, pivot: after })
+    expect(reopenedView.rig?.joints.find(({ kind, name }) => kind === 'pivot' && name === foot.joint)).toMatchObject(after)
+    expect(reopenedView.rig?.joints.find(({ kind, name }) => kind === 'end' && name === 'leg_l')).toMatchObject(after)
+
     const check = await prepareStageRun({
-      target: target(stage.stageId), worker: prepared.worker, task: { kind: 'check', question: '옮긴 관절 다시 검사' }, seenDraftHash: documentHash(edited)
+      target: target(stage.stageId), worker: prepared.worker, task: { kind: 'check', question: '옮긴 관절 다시 검사' }, seenDraftHash: reopenedView.docHash
     }, { pythonPath })
     const checkDir = await mkdtemp(join(root, 'recheck-'))
     const checked = await runPixelStage(check, checkDir)
     const checkInput: RigFolderJson = JSON.parse(await readFile(join(checkDir, 'rig.json'), 'utf8'))
-    expect(checkInput.bones.find(({ name }) => name === arm.joint)?.pivot).toEqual([after.x, after.y])
+    expect(checkInput.bones.find(({ name }) => name === foot.joint)?.pivot).toEqual([after.x, after.y])
+    expect(checkInput.ik.leg_l.end).toEqual([after.x, after.y])
     const flex = checked.checks.find(({ id }) => id === 'flex')
     expect(flex?.picture).toBeTruthy()
     expect(flex?.picture).not.toBe(view.checks!.checks.find(({ id }) => id === 'flex')?.picture)

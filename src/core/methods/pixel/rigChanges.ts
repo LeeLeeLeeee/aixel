@@ -169,10 +169,19 @@ export function setPartJoinedPoint(doc: PixelDocument, layerId: string, partId: 
     next = { ...anchored, shapes, frames: layer.frames }
   }
   // 08 checks use the primary bone even when this part is placed directly on the canvas.
-  const joint = edit.syncJoint && next.skeleton?.bones.find((bone) => bone.id === part.joint)
-  if (joint && !samePoint(joint.pivot, edit.after)) {
-    next = withJointEdits(doc, next, { pivots: { [joint.id]: { before: joint.pivot, after: edit.after } } })
+  if (!edit.syncJoint || !layer.skeleton || !next.skeleton) return layerChange(doc, index, next)
+  const before = layer.skeleton.bones.find((bone) => bone.id === part.joint)
+  const joint = next.skeleton.bones.find((bone) => bone.id === part.joint)
+  if (!before || !joint) return layerChange(doc, index, next)
+  const pivots = samePoint(joint.pivot, edit.after) ? undefined : { [joint.id]: { before: joint.pivot, after: edit.after } }
+  const ends: NonNullable<JointEdits['ends']> = {}
+  // Follow the contact joint of this chain only, and only if its end was joined before the edit.
+  for (const [name, chain] of Object.entries(layer.skeleton.ik)) {
+    if (chain.bones[1] !== before.parent || !samePoint(chain.end, before.pivot)) continue
+    const end = next.skeleton.ik[name].end
+    if (!samePoint(end, edit.after)) ends[name] = { before: end, after: edit.after }
   }
+  if (pivots || Object.keys(ends).length) next = withJointEdits(doc, next, { pivots, ends })
   return layerChange(doc, index, next)
 }
 
