@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { execFile } from 'node:child_process'
+import { mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { promisify } from 'node:util'
 import { createAsset } from '../../src/core/asset'
 import { exists, writeJsonAtomic } from '../../src/core/fsx'
-import { createLibrary, libraryPaths, profileState, type Library } from '../../src/core/library'
+import { createLibrary, libraryPaths, openLibrary, profileState, type Library } from '../../src/core/library'
 import { blankImage, encodePng } from '../../src/core/png'
 import { parseGameProfile } from '../../src/core/profile'
 import {
@@ -48,6 +50,142 @@ describe('화풍 저장', () => {
     const draft = await createStyleDraft(lib)
     return publishStyleDraft(lib, draft.draftId, input)
   }
+
+  it('refuses to write a new version through another style’s directory', async () => {
+    const a = await first()
+    const b = await saveStyle(lib, (await first()).styleId, 1, { ...edit, name: '다른 화풍' })
+    const dir = libraryPaths.styles(lib.root)
+    const bArchive = join(dir, b.styleId, 'v2.json')
+    const before = await readFile(bArchive)
+    await rm(join(dir, a.styleId), { recursive: true })
+    await symlink(join(dir, b.styleId), join(dir, a.styleId), 'dir')
+    const attempt = await Promise.allSettled([saveStyle(lib, a.styleId, 1, { ...edit, name: '덮을 판' })])
+    expect.soft(attempt[0].status).toBe('rejected')
+    expect(await readFile(bArchive)).toEqual(before)
+  })
+
+  it('wires a linked library root through draft, image, publication, and save', async () => {
+    const alias = join(temp, 'linked-library')
+    await symlink(lib.root, alias, 'dir')
+    const linked = await openLibrary(alias)
+    const draft = await createStyleDraft(linked)
+    const [picture] = await putStyleImages(linked, draft, [{ bytes: small, name: '대표' }])
+    const saved = await publishStyleDraft(linked, draft.draftId, { ...edit, representativeImages: [picture] })
+    const next = await saveStyle(linked, saved.styleId, 1, { ...saved, name: '연결 경로' })
+    expect(await readStyle(lib, saved.styleId, 1)).toEqual(saved)
+    expect(await readStyle(lib, saved.styleId)).toEqual(next)
+    expect(await readStyleImage(linked, next, picture)).toEqual(small)
+  })
+
+  it('keeps using an image linked within its own style folder', async () => {
+    const draft = await createStyleDraft(lib)
+    const [picture] = await putStyleImages(lib, draft, [{ bytes: small, name: '대표' }])
+    const path = await styleImagePath(lib, draft, picture)
+    const destination = join(dirname(path), 'same-image.png')
+    await rename(path, destination)
+    await symlink(destination, path)
+    expect(await putStyleImages(lib, draft, [{ bytes: small, name: '대표' }])).toEqual([picture])
+    expect(await readStyleImage(lib, draft, picture)).toEqual(small)
+  })
+
+  it('preserves the published version and a conflicting leftover draft', async () => {
+    const draft = await saveStyleDraft(lib, { ...await createStyleDraft(lib), fields: edit })
+    const saved = await publishStyleDraft(lib, draft.draftId, edit)
+    const { representativeImages, ...fields } = { ...edit, name: '나중에 고친 초안' }
+    const leftover = { ...draft, revision: draft.revision + 1, fields }
+    const draftPath = join(libraryPaths.styles(lib.root), '.drafts', draft.draftId, 'draft.json')
+    await writeJsonAtomic(draftPath, leftover)
+    await expect(publishStyleDraft(lib, draft.draftId, { ...fields, representativeImages })).rejects.toThrow('1판이 이미 저장')
+    expect(await readDraft(lib, draft.draftId)).toEqual(leftover)
+    expect(await readStyle(lib, saved.styleId)).toEqual(saved)
+    expect(await readStyle(lib, saved.styleId, 1)).toEqual(saved)
+  })
+
+  it('leaves a preexisting next archive and the current version intact on conflict', async () => {
+    const saved = await first()
+    const archive = join(libraryPaths.styles(lib.root), saved.styleId, 'v2.json')
+    const prior = { ...saved, version: 2, name: '남아 있던 보관판' }
+    await writeJsonAtomic(archive, prior)
+    const before = await readFile(archive)
+    await expect(saveStyle(lib, saved.styleId, 1, { ...edit, name: '다음 화풍' })).rejects.toThrow('보관판과 현재')
+    expect(await readStyle(lib, saved.styleId)).toEqual(saved)
+    expect(await readFile(archive)).toEqual(before)
+  })
+
+  it('includes dot-prefixed game profiles and pending defaults in deletion checks', async () => {
+    const style = await first()
+    const styleRef = { styleId: style.styleId, version: 1 }
+    await writeJsonAtomic(join(libraryPaths.profiles(lib.root), '.game-a.json'), { ...basicProfile, gameId: '.game-a', styleRef })
+    await writeJsonAtomic(join(libraryPaths.styles(lib.root), 'game-defaults', '.game-b.json'), {
+      schemaVersion: 1, gameId: '.game-b', styleRef
+    })
+    expect(await removeStyle(lib, style.styleId)).toMatchObject({
+      deleted: false, profiles: [{ gameId: '.game-a' }, { gameId: '.game-b', pending: true }]
+    })
+  })
+
+  it('blocks deletion when a linked asset cannot be read', async () => {
+    const style = await first()
+    const asset = await createAsset(lib, { kind: 'character', method: 'pixel', name: '옛 에셋', profile: null })
+    await rm(asset.dir, { recursive: true })
+    await symlink(join(temp, 'offline-storage'), asset.dir, 'dir')
+    await expect(removeStyle(lib, style.styleId)).rejects.toThrow(`에셋 ${asset.meta.assetId}의 화풍 사용처`)
+    expect(await readStyle(lib, style.styleId)).toEqual(style)
+  })
+
+  it.each(['before-current', 'after-current', 'after-current-with-newer-draft'])('recovers a first save killed %s', async (point) => {
+    const draft = await saveStyleDraft(lib, { ...await createStyleDraft(lib), fields: edit })
+    const dir = libraryPaths.styles(lib.root)
+    const current = join(dir, `${draft.draftId}.json`)
+    const archive = join(dir, draft.draftId, 'v1.json')
+    const child = `
+      import { createServer } from 'vite'
+      import fs from 'node:fs/promises'
+      import { syncBuiltinESMExports } from 'node:module'
+      import { dirname, join } from 'node:path'
+      const [root, id, point, current, draftDir, input] = process.argv.slice(1)
+      if (point.startsWith('after-current')) {
+        const rm = fs.rm
+        fs.rm = async (path, ...args) => {
+          if (path === draftDir) process.kill(process.pid, 'SIGKILL')
+          return rm(path, ...args)
+        }
+        const rename = fs.rename
+        fs.rename = async (from, ...args) => {
+          if (from === draftDir) process.kill(process.pid, 'SIGKILL')
+          return rename(from, ...args)
+        }
+        syncBuiltinESMExports()
+      }
+      const server = await createServer({ configFile: false, server: { middlewareMode: true, ws: false } })
+      const { openLibrary } = await server.ssrLoadModule('/src/core/library.ts')
+      const { publishStyleDraft } = await server.ssrLoadModule('/src/core/styles.ts')
+      await publishStyleDraft(await openLibrary(root), id, JSON.parse(input), { beforeRename(path) {
+        if (point === 'before-current' && path === current) process.kill(process.pid, 'SIGKILL')
+      } })
+      await server.close()
+    `
+    await expect(promisify(execFile)(process.execPath, ['--input-type=module', '-e', child, lib.root,
+      draft.draftId, point, current, join(dir, '.drafts', draft.draftId), JSON.stringify(edit)])).rejects.toMatchObject({ signal: 'SIGKILL' })
+    if (point === 'before-current') {
+      expect(await listStyleDrafts(lib)).toEqual([draft])
+      expect(await exists(current)).toBe(false)
+      expect(await exists(archive)).toBe(false)
+      expect(await publishStyleDraft(lib, draft.draftId, edit)).toMatchObject({ version: 1 })
+    } else {
+      if (point === 'after-current-with-newer-draft') {
+        if (!draft.fields) throw new Error('시험용 초안의 화풍 값을 찾을 수 없습니다.')
+        const newer = { ...draft, revision: draft.revision + 1, fields: { ...draft.fields, name: '종료 뒤 고친 초안' } }
+        await writeJsonAtomic(join(dir, '.drafts', draft.draftId, 'draft.json'), newer)
+        expect(await listStyleDrafts(lib)).toEqual([newer])
+      } else {
+        expect.soft(await listStyleDrafts(lib)).toEqual([])
+        await expect(saveStyleDraft(lib, { ...draft, fields: { ...edit, name: '되살린 초안' } })).rejects.toThrow()
+      }
+      expect(await readStyle(lib, draft.draftId)).toEqual(await readStyle(lib, draft.draftId, 1))
+    }
+    expect(await exists(join(dir, '.pending-edits', 'style.json'))).toBe(false)
+  }, 15_000)
 
   it('moves the draft and its ordered images to v1, and purges a discarded draft', async () => {
     const draft = await createStyleDraft(lib)

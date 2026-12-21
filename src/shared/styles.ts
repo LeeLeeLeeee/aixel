@@ -128,7 +128,7 @@ export interface StyleAssetImage {
 export type StyleReply<T> = { ok: true; value: T } | { ok: false; error: string }
 
 export interface AixelStyleStorageApi {
-  list(root: string): Promise<StyleReply<{ styles: StyleListItem[]; unreadable: string[] }>>
+  list(root: string): Promise<StyleReply<{ styles: StyleListItem[]; unreadable: string[]; usageError?: string }>>
   read(root: string, styleId: string, version?: number): Promise<StyleReply<LibraryStyle>>
   usage(root: string, styleId: string): Promise<StyleReply<StyleUsage>>
   save(root: string, styleId: string, expectedVersion: number, edit: StyleEdit): Promise<StyleReply<LibraryStyle>>

@@ -327,6 +327,7 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
         const latest = await api.read(root, saved.styleId)
         if (latest.ok && latest.value.version !== saved.version) {
           setConflict(latest.value)
+          setError(response.error)
           return
         }
       }
@@ -435,7 +436,7 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
     <main className="page style-editor-page">
       {loading && <span role="status">화풍 읽는 중</span>}
       {!target && error && <div className="style-actions">
-        <span role="status">화풍 읽기 실패</span><StyleError error={error} />
+        <span role="status">{error}</span>
         <button className="btn" type="button" onClick={() => { setError(''); open.current = null; setReload((n) => n + 1) }}>다시 읽기</button>
       </div>}
       {target && (first ? <div className="style-editor-grid style-start">
@@ -479,9 +480,8 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
               <button type="button" className="btn" disabled={busy || !usage || blocked || !!usageError}
                 onClick={() => void removeStyle()}>{confirmRemoval ? '화풍 지우기 확인' : '화풍 지우기'}</button>
               {confirmRemoval && <button type="button" className="btn" onClick={() => setConfirmRemoval(false)}>취소</button>}
-              <span className="style-warning" role="status">{usageError ? '사용처 읽기 실패 · 지울 수 없음'
+              <span className="style-warning" role="status">{usageError ? `지울 수 없음 · ${usageError}`
                 : blocked ? `지울 수 없음 · ${styleUses(usage)}` : confirmRemoval ? '화풍과 시험 기록을 지웁니다.' : ''}</span>
-              <StyleError error={usageError} />
             </div>
           </section>}
         </div>
@@ -514,14 +514,14 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
       </div>
       <div className="style-actions style-footer-right">
         {dirty && usage && usage.assets.length > 0 && <span className="style-note">쓰는 에셋 {usage.assets.length} · 기존 판 유지</span>}
-        <span className="style-note" role="status">{error && target ? '화풍 작업 실패' : draftError ? '초안 저장 실패' : saveStatus}</span>
-        {target && <StyleError error={error || draftError} />}
+        <span className="style-note" role="status">{(target && (error || draftError)) || saveStatus}</span>
         {conflict && <button type="button" className="btn" disabled={busy} onClick={() => {
           setSaved(conflict)
           setFields(conflict)
           setImages(conflict.representativeImages)
           setLeaveConfirmation(undefined)
           setConflict(null)
+          setError('')
         }}>최신 판 다시 읽기</button>}
         {first ? <button type="button" className="btn btn-primary" disabled={!enoughImages || busy} onClick={() => void infer()}>초안 채우기</button>
           : target && <button type="button" className="btn btn-primary" disabled={!canTest || busy || !!conflict || (!!saved && !dirty)}

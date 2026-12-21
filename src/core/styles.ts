@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, readdir, realpath, rename, rm } from 'node:fs/promises'
-import { join, relative, resolve, sep } from 'node:path'
+import { lstat, mkdir, readdir, realpath, rename, rm, stat } from 'node:fs/promises'
+import { basename, join, relative, resolve, sep } from 'node:path'
 import {
   STYLE_TEST_LIMIT, type AssetStyleSelection, type AssetStyleSnapshot, type LibraryStyle, type StyleDeleteResult, type StyleDraft, type StyleEdit,
   type StyleImageRef, type StyleListItem, type StyleRef, type StyleTarget, type StyleTestResult, type StyleUsage
@@ -8,7 +8,7 @@ import {
 import type { AssetHandle } from './asset'
 import { BlobStore } from './blobs'
 import { readJson, writeJsonAtomic, type WriteHooks } from './fsx'
-import { canonicalJson } from './hash'
+import { canonicalJson, sha256 } from './hash'
 import { asArray, asInt, asRecord, asString } from './json'
 import { libraryPaths, type Library, readProfile } from './library'
 import { decodePng } from './png'
@@ -41,6 +41,13 @@ function missing(error: unknown): boolean {
   return error instanceof Error && 'code' in error && error.code === 'ENOENT'
 }
 
+async function pathExists(path: string): Promise<boolean> {
+  return lstat(path).then(() => true, (error: unknown) => {
+    if (missing(error)) return false
+    throw error
+  })
+}
+
 async function optionalJson(path: string): Promise<unknown> {
   try { return await readJson(path) } catch (error) {
     if (missing(error)) return undefined
@@ -55,15 +62,53 @@ async function entries(dir: string) {
   })
 }
 
-function jsonNames(items: Awaited<ReturnType<typeof entries>>): string[] {
-  return items.filter(({ name }) => !name.startsWith('.') && name.endsWith('.json'))
+function jsonNames(items: Awaited<ReturnType<typeof entries>>, includeDotNames = false): string[] {
+  return items.filter(({ name }) => (includeDotNames || !name.startsWith('.')) && name.endsWith('.json'))
     .map(({ name }) => name.slice(0, -5)).sort()
+}
+
+// Resolve the configured library root first, then check each existing component before any write.
+async function checkWritePath(lib: Library, path: string, scope = path): Promise<void> {
+  const root = await realpath(lib.root)
+  const boundary = resolve(root, relative(lib.root, scope))
+  let candidate = lib.root
+  for (const name of relative(lib.root, path).split(sep)) {
+    candidate = join(candidate, name)
+    const info = await lstat(candidate).catch((error: unknown) => {
+      if (missing(error)) return null
+      throw error
+    })
+    if (!info) return
+    const expected = resolve(root, relative(lib.root, candidate))
+    const actual = await realpath(candidate).catch((error: unknown) => {
+      if (missing(error) && !info.isSymbolicLink()) return expected
+      return null
+    })
+    const withinStyle = candidate === path || expected.startsWith(boundary + sep)
+    if (actual !== expected && !(withinStyle && scope !== path && actual?.startsWith(boundary + sep))) {
+      throw new Error(`화풍 저장 경로가 폴더 밖을 가리킵니다 (${basename(candidate)}). 연결 경로를 바로잡고 다시 시도해 주세요.`)
+    }
+  }
+}
+
+async function checkCurrentWrite(lib: Library, id: string): Promise<void> {
+  await checkWritePath(lib, currentPath(lib, id), targetDir(lib, { styleId: id }))
+}
+
+async function writeTargetJson(lib: Library, target: StyleTarget, path: string, value: unknown, hooks?: WriteHooks): Promise<void> {
+  await checkWritePath(lib, path, targetDir(lib, target))
+  await writeJsonAtomic(path, value, hooks)
 }
 
 /** This lock is shared with game-workbench. Keep it until the request, asset directory or profile is published. */
 export async function withStyleLock<T>(lib: Library, work: () => Promise<T>): Promise<T> {
+  const lockPath = join(stylesDir(lib), '.lock')
+  await checkWritePath(lib, lockPath)
   await mkdir(stylesDir(lib), { recursive: true })
-  return withStageLock(join(stylesDir(lib), '.lock'), work)
+  return withStageLock(lockPath, async () => {
+    await recoverStyleVersion(lib)
+    return work()
+  })
 }
 
 async function readStyleFile(path: string, id: string, version?: number): Promise<LibraryStyle | null> {
@@ -107,19 +152,22 @@ async function requireTarget(lib: Library, input: StyleTarget): Promise<void> {
 }
 
 /** An attachment must resolve to its content-addressed file inside this library. */
-export async function styleBlobPath(lib: Library, blobs: BlobStore, input: StyleImageRef): Promise<string> {
+export async function styleBlobPath(lib: Library, blobs: BlobStore, input: StyleImageRef, scope?: string): Promise<string> {
   const image = parseStyleImage(input)
   const path = blobs.path(image)
   const rel = relative(lib.root, path)
   if (rel === '..' || rel.startsWith(`..${sep}`)) throw new Error('그림 경로를 읽을 수 없습니다.')
   const root = await realpath(lib.root)
   const actual = await realpath(path)
-  if (actual !== resolve(root, rel)) throw new Error('그림 경로를 읽을 수 없습니다.')
+  const boundary = scope && resolve(root, relative(lib.root, scope))
+  if (actual !== resolve(root, rel) && !(boundary && actual.startsWith(boundary + sep))) {
+    throw new Error('그림 경로를 읽을 수 없습니다.')
+  }
   return actual
 }
 
 export function styleImagePath(lib: Library, target: StyleTarget, image: StyleImageRef): Promise<string> {
-  return styleBlobPath(lib, imageStore(lib, target), image)
+  return styleBlobPath(lib, imageStore(lib, target), image, targetDir(lib, target))
 }
 
 export async function readStyleImage(lib: Library, target: StyleTarget, image: StyleImageRef): Promise<Buffer> {
@@ -139,7 +187,7 @@ export async function putStyleImages(
     await requireTarget(lib, target)
     const saved: StyleImageRef[] = []
     for (const { bytes, ...picture } of pictures) {
-      const { hash } = await imageStore(lib, target).put(bytes, 'png')
+      const { hash } = await putStyleImage(lib, target, bytes)
       saved.push({ hash, ext: 'png', ...picture })
     }
     return saved
@@ -150,12 +198,20 @@ async function checkImages(lib: Library, target: StyleTarget, images: StyleImage
   await Promise.all(images.map((image) => styleImagePath(lib, target, image)))
 }
 
+async function putStyleImage(lib: Library, target: StyleTarget, bytes: Uint8Array) {
+  const store = imageStore(lib, target)
+  const scope = targetDir(lib, target)
+  await checkWritePath(lib, join(store.dir, '.lock'), scope)
+  await checkWritePath(lib, store.path({ hash: sha256(bytes), ext: 'png' }), scope)
+  return store.put(bytes, 'png')
+}
+
 async function copyImages(lib: Library, from: StyleTarget, to: StyleTarget, images: StyleImageRef[]): Promise<void> {
   const seen = new Set<string>()
   for (const image of images) {
     if (seen.has(image.hash)) continue
     const bytes = await readStyleImage(lib, from, image)
-    await imageStore(lib, to).put(bytes, 'png')
+    await putStyleImage(lib, to, bytes)
     seen.add(image.hash)
   }
 }
@@ -165,15 +221,17 @@ export async function createStyleDraft(lib: Library): Promise<StyleDraft> {
     const draft: StyleDraft = {
       schemaVersion: 1, draftId: randomUUID(), revision: 0, updatedAt: new Date().toISOString(), fields: null, representativeImages: []
     }
-    await writeJsonAtomic(draftPath(lib, draft.draftId), draft)
+    await writeTargetJson(lib, draft, draftPath(lib, draft.draftId), draft)
     return draft
   })
 }
 
 export async function listStyleDrafts(lib: Library): Promise<StyleDraft[]> {
-  const dirs = (await entries(draftRoot(lib))).filter((entry) => entry.isDirectory())
-  const drafts = await Promise.all(dirs.map(({ name }) => readDraft(lib, name)))
-  return drafts.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  return withStyleLock(lib, async () => {
+    const dirs = (await entries(draftRoot(lib))).filter((entry) => entry.isDirectory())
+    const drafts = await Promise.all(dirs.map(({ name }) => readDraft(lib, name)))
+    return drafts.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  })
 }
 
 export async function saveStyleDraft(lib: Library, input: StyleDraft): Promise<StyleDraft> {
@@ -188,18 +246,100 @@ export async function saveStyleDraft(lib: Library, input: StyleDraft): Promise<S
       ...(input.inferred === undefined ? {} : { inferred: parseStyleEdit(input.inferred, { allowEmptyName: true }) })
     }
     await checkImages(lib, draft, draft.representativeImages)
-    await writeJsonAtomic(draftPath(lib, draft.draftId), draft)
+    await writeTargetJson(lib, draft, draftPath(lib, draft.draftId), draft)
     return draft
   })
 }
 
-export async function discardStyleDraft(lib: Library, draftId: string): Promise<void> {
-  await withStyleLock(lib, () => rm(targetDir(lib, { draftId }), { recursive: true, force: true }))
+async function removeDraftFolder(lib: Library, draftId: string): Promise<void> {
+  const dir = targetDir(lib, { draftId })
+  await checkWritePath(lib, dir)
+  await rm(dir, { recursive: true, force: true })
 }
 
-async function writeStyleVersion(lib: Library, style: LibraryStyle, hooks?: WriteHooks): Promise<LibraryStyle> {
-  await writeJsonAtomic(archivePath(lib, style), style, hooks)
-  await writeJsonAtomic(currentPath(lib, style.styleId), style, hooks)
+export async function discardStyleDraft(lib: Library, draftId: string): Promise<void> {
+  await withStyleLock(lib, () => removeDraftFolder(lib, draftId))
+}
+
+interface PendingStyleVersion {
+  style: LibraryStyle
+  previous: LibraryStyle | null
+  draft?: { draftId: string; hash: string }
+}
+
+const pendingVersionPath = (lib: Library): string => join(stylesDir(lib), '.pending-edits', 'style.json')
+
+async function finishPublishedDraft(lib: Library, draftId: string, hash: string): Promise<void> {
+  const dir = targetDir(lib, { draftId })
+  const parked = join(stylesDir(lib), '.pending-edits', `draft-${draftId}`)
+  await checkWritePath(lib, dir)
+  await checkWritePath(lib, parked)
+  if (!await pathExists(parked) && await pathExists(dir)) {
+    const draft = await readDraft(lib, draftId)
+    // An older app may have saved more work after this app was interrupted.
+    if (sha256(canonicalJson(draft)) !== hash) return
+    await rename(dir, parked)
+  }
+  await rm(parked, { recursive: true, force: true })
+}
+
+function versionConflict(): Error {
+  return new Error('보관판과 현재 화풍 판의 기록이 맞지 않습니다. 남은 초안과 보관판을 확인한 뒤 다시 시도해 주세요.')
+}
+
+async function recoverStyleVersion(lib: Library): Promise<void> {
+  const pendingPath = pendingVersionPath(lib)
+  await checkWritePath(lib, pendingPath)
+  if (!await pathExists(pendingPath)) return
+  const raw = asRecord(await readJson(pendingPath), '저장 중인 화풍 판')
+  if (raw.schemaVersion !== 1) throw versionConflict()
+  const style = parseLibraryStyle(raw.style)
+  const previous = raw.previous === null ? null : parseLibraryStyle(raw.previous)
+  const draft = raw.draft === undefined ? undefined : asRecord(raw.draft, '저장 중인 화풍 초안')
+  if (style.version !== (previous?.version ?? 0) + 1 || (previous && previous.styleId !== style.styleId) ||
+      (draft && (draft.draftId !== style.styleId || previous))) throw versionConflict()
+
+  const currentFile = currentPath(lib, style.styleId)
+  const archiveFile = archivePath(lib, style)
+  await checkCurrentWrite(lib, style.styleId)
+  await checkWritePath(lib, archiveFile, targetDir(lib, style))
+  const current = await readStyleFile(currentFile, style.styleId)
+  const archived = await pathExists(archiveFile) ? await readJson(archiveFile) : undefined
+  const archiveMatches = archived !== undefined && canonicalJson(archived) === canonicalJson(raw.style)
+  const matches = (a: LibraryStyle | null, b: LibraryStyle | null): boolean => canonicalJson(a) === canonicalJson(b)
+  if (matches(current, style)) {
+    if (!archiveMatches) throw versionConflict()
+    if (draft) await finishPublishedDraft(lib, parseStyleUuid(draft.draftId), asString(draft.hash, '초안 내용 해시'))
+  } else {
+    if (!matches(current, previous) || (archived !== undefined && !archiveMatches)) throw versionConflict()
+    if (archiveMatches) await rm(archiveFile)
+  }
+  await rm(pendingPath)
+}
+
+async function checkNewArchive(lib: Library, style: LibraryStyle): Promise<void> {
+  const archive = archivePath(lib, style)
+  await checkWritePath(lib, archive, targetDir(lib, style))
+  if (await pathExists(archive)) throw versionConflict()
+}
+
+async function writeStyleVersion(
+  lib: Library, pending: PendingStyleVersion, hooks?: WriteHooks
+): Promise<LibraryStyle> {
+  const { style, draft } = pending
+  const current = currentPath(lib, style.styleId)
+  await checkCurrentWrite(lib, style.styleId)
+  await checkNewArchive(lib, style)
+  await writeJsonAtomic(pendingVersionPath(lib), { schemaVersion: 1, ...pending })
+  try {
+    await writeTargetJson(lib, style, archivePath(lib, style), style, hooks)
+    await writeJsonAtomic(current, style, hooks)
+    if (draft) await finishPublishedDraft(lib, draft.draftId, draft.hash)
+    await rm(pendingVersionPath(lib))
+  } catch (error) {
+    await recoverStyleVersion(lib)
+    throw error
+  }
   return style
 }
 
@@ -214,18 +354,21 @@ export async function publishStyleDraft(lib: Library, draftId: string, input: St
     // The current file is the commit point. Retrying after a cleanup interruption returns the same first version.
     const published = await readStyleFile(currentPath(lib, styleId), styleId)
     if (published) {
-      const first = await readStyle(lib, styleId, 1)
-      await rm(targetDir(lib, target), { recursive: true, force: true })
-      return first
+      if (await pathExists(targetDir(lib, target))) {
+        throw new Error('이 초안과 같은 화풍의 1판이 이미 저장되어 있습니다. 화풍 목록에서 저장된 판과 남은 초안을 확인해 주세요.')
+      }
+      return readStyle(lib, styleId, 1)
     }
-    await readDraft(lib, draftId)
+    await checkWritePath(lib, targetDir(lib, target))
+    const draft = await readDraft(lib, draftId)
     const style = firstVersion(styleId, parseStyleEdit(input))
+    await checkCurrentWrite(lib, styleId)
+    await checkNewArchive(lib, style)
+    await checkWritePath(lib, testsPath(lib, style), targetDir(lib, style))
     const history = await readHistory(lib, target, true)
     await copyImages(lib, target, style, [...style.representativeImages, ...history.records.flatMap(testImages)])
-    await writeJsonAtomic(testsPath(lib, style), history, hooks)
-    await writeStyleVersion(lib, style, hooks)
-    await rm(targetDir(lib, target), { recursive: true, force: true })
-    return style
+    await writeTargetJson(lib, style, testsPath(lib, style), history, hooks)
+    return writeStyleVersion(lib, { style, previous: null, draft: { draftId, hash: sha256(canonicalJson(draft)) } }, hooks)
   })
 }
 
@@ -235,7 +378,7 @@ export async function duplicateStyle(lib: Library, input: StyleRef, name: string
     const source = await readStyle(lib, ref.styleId, ref.version)
     const style = firstVersion(randomUUID(), { ...parseStyleEdit(source), name: styleName(name) })
     await copyImages(lib, ref, style, style.representativeImages)
-    return writeStyleVersion(lib, style)
+    return writeStyleVersion(lib, { style, previous: null })
   })
 }
 
@@ -246,9 +389,8 @@ export async function saveStyle(lib: Library, styleId: string, expectedVersion: 
     if (current.version !== expectedVersion) throw new Error('저장된 화풍 판이 바뀌었습니다. 최신 판을 열어 다시 저장해 주세요.')
     if (canonicalJson(parseStyleEdit(current)) === canonicalJson(edit)) return current
     await checkImages(lib, { styleId }, edit.representativeImages)
-    return writeStyleVersion(lib, {
-      ...current, ...edit, version: current.version + 1, updatedAt: new Date().toISOString()
-    }, hooks)
+    const style = { ...current, ...edit, version: current.version + 1, updatedAt: new Date().toISOString() }
+    return writeStyleVersion(lib, { style, previous: current }, hooks)
   })
 }
 
@@ -313,7 +455,7 @@ export async function recordStyleTest(
     await checkImages(lib, target, testImages(test))
     history.nextNumber++
     history.records = [...history.records, test].slice(-STYLE_TEST_LIMIT)
-    await writeJsonAtomic(testsPath(lib, target), history)
+    await writeTargetJson(lib, target, testsPath(lib, target), history)
     return test
   })
 }
@@ -324,7 +466,7 @@ export async function removeStyleTest(lib: Library, target: StyleTarget, testId:
     const id = parseStyleUuid(testId)
     const history = await readHistory(lib, target, true)
     history.records = history.records.filter((test) => test.testId !== id)
-    await writeJsonAtomic(testsPath(lib, target), history)
+    await writeTargetJson(lib, target, testsPath(lib, target), history)
   })
 }
 
@@ -336,16 +478,23 @@ async function readStyleUses(lib: Library): Promise<Map<string, StyleUsage>> {
     uses.set(styleId, found)
     return found
   }
-  const profiles = await entries(libraryPaths.profiles(lib.root))
-  for (const id of jsonNames(profiles)) {
-    const { gameId, name, folderName, styleRef } = await readProfile(lib, id)
+  const profiles = await checkUsageSource('게임 프로필 폴더', () => referenceEntries(libraryPaths.profiles(lib.root)))
+  for (const id of jsonNames(profiles, true)) {
+    const { gameId, name, folderName, styleRef } = await checkUsageSource(`게임 프로필 ${id}`, async () => {
+      const profile = await readProfile(lib, id)
+      if (profile.gameId !== id) throw new Error('파일 이름과 게임 ID가 다릅니다.')
+      return profile
+    })
     if (styleRef) use(styleRef.styleId).profiles.push({ gameId, name, folderName, version: styleRef.version })
   }
   const pendingDir = join(stylesDir(lib), 'game-defaults')
-  for (const id of jsonNames(await entries(pendingDir))) {
-    const pending = asRecord(await readJson(join(pendingDir, `${id}.json`)), '반영 전 게임 화풍')
-    if (pending.schemaVersion !== 1 || pending.gameId !== id) throw new Error('반영 전 게임 화풍을 읽을 수 없습니다.')
-    const ref = parseStyleRef(pending.styleRef)
+  const pendingEntries = await checkUsageSource('반영 전 게임 화풍 폴더', () => referenceEntries(pendingDir))
+  for (const id of jsonNames(pendingEntries, true)) {
+    const { pending, ref } = await checkUsageSource(`반영 전 게임 화풍 ${id}`, async () => {
+      const pending = asRecord(await readJson(join(pendingDir, `${id}.json`)), '반영 전 게임 화풍')
+      if (pending.schemaVersion !== 1 || pending.gameId !== id) throw new Error('반영 전 게임 화풍을 읽을 수 없습니다.')
+      return { pending, ref: parseStyleRef(pending.styleRef) }
+    })
     const { profiles } = use(ref.styleId)
     if (profiles.some((entry) => entry.gameId === id && entry.version === ref.version)) continue
     profiles.push({
@@ -354,16 +503,23 @@ async function readStyleUses(lib: Library): Promise<Map<string, StyleUsage>> {
       ...(typeof pending.folderName === 'string' ? { folderName: pending.folderName } : {})
     })
   }
-  const assetIds = (await entries(libraryPaths.assets(lib.root)))
+  const assetEntries = await checkUsageSource('에셋 폴더', () => referenceEntries(libraryPaths.assets(lib.root)))
+  const assetIds = assetEntries
     .filter((entry) => !entry.name.startsWith('.') && (entry.isDirectory() || entry.isSymbolicLink()))
     .map((entry) => entry.name).sort()
   for (const assetId of assetIds) {
     const dir = libraryPaths.asset(lib.root, assetId)
-    const refs = await readAssetStyleRefs(dir)
-    if (refs.length === 0) continue
-    const meta = asRecord(await readJson(join(dir, 'meta.json')), '에셋 정보')
-    const name = asString(meta.name, '에셋 이름')
-    const profile = meta.profile === null || meta.profile === undefined ? null : asRecord(meta.profile, '게임 프로필')
+    const source = await checkUsageSource(`에셋 ${assetId}`, async () => {
+      if (!(await stat(dir)).isDirectory()) throw new Error('에셋 폴더가 아닙니다.')
+      const refs = await readAssetStyleRefs(dir)
+      if (refs.length === 0) return null
+      const meta = asRecord(await readJson(join(dir, 'meta.json')), '에셋 정보')
+      const name = asString(meta.name, '에셋 이름')
+      const profile = meta.profile === null || meta.profile === undefined ? null : asRecord(meta.profile, '게임 프로필')
+      return { refs, name, profile }
+    })
+    if (!source) continue
+    const { refs, name, profile } = source
     for (const { styleId, version } of refs) {
       const { assets } = use(styleId)
       const found = assets.find((entry) => entry.assetId === assetId)
@@ -381,21 +537,35 @@ async function readStyleUses(lib: Library): Promise<Map<string, StyleUsage>> {
 const snapshotFolder = (dir: string): string => join(dir, 'style-snapshots')
 const requests = ['character-request.json', 'kind-request.json'] as const
 
+async function checkUsageSource<T>(source: string, read: () => Promise<T>): Promise<T> {
+  try {
+    return await read()
+  } catch (cause) {
+    throw new Error(`${source}의 화풍 사용처를 읽을 수 없습니다. 파일이나 저장소 연결을 확인한 뒤 다시 시도해 주세요.`, { cause })
+  }
+}
+
+async function referenceEntries(dir: string) {
+  return await pathExists(dir) ? readdir(dir, { withFileTypes: true }) : []
+}
+
 async function readAssetStyleRefs(dir: string): Promise<StyleRef[]> {
   const refs: StyleRef[] = []
   for (const name of requests) {
-    const raw = await optionalJson(join(dir, name))
-    if (raw === undefined) continue
+    const path = join(dir, name)
+    if (!await pathExists(path)) continue
+    const raw = await readJson(path)
     const { styleRef } = asRecord(raw, '에셋 요청')
     if (styleRef !== undefined && styleRef !== null) refs.push(parseStyleRef(styleRef))
   }
   const snapshots = snapshotFolder(dir)
-  for (const id of jsonNames(await entries(snapshots))) {
+  for (const id of jsonNames(await referenceEntries(snapshots))) {
     const path = join(snapshots, `${parseStyleUuid(id)}.json`)
     const snapshot = asRecord(await readJson(path), '에셋 화풍 사본')
     if (snapshot.schemaVersion !== 1 || snapshot.snapshotId !== id) throw new Error('에셋 화풍 사본을 읽을 수 없습니다.')
     refs.push(parseStyleRef(snapshot))
   }
+  await stat(dir)
   return refs
 }
 
@@ -404,17 +574,21 @@ export async function styleUsage(lib: Library, id: string): Promise<StyleUsage> 
   return (await readStyleUses(lib)).get(id) ?? { assets: [], profiles: [] }
 }
 
-export async function listStyles(lib: Library): Promise<{ styles: StyleListItem[]; unreadable: string[] }> {
+export async function listStyles(lib: Library): Promise<{ styles: StyleListItem[]; unreadable: string[]; usageError?: string }> {
   const ids = jsonNames(await entries(stylesDir(lib)))
   const readable = await Promise.allSettled(ids.map(async (id) => {
     const style = await readStyle(lib, id)
     return { ...style, latestTest: (await readHistory(lib, style)).records.at(-1) ?? null }
   }))
   const found = readable.flatMap((result) => result.status === 'fulfilled' ? [result.value] : [])
-  const uses = found.length ? await readStyleUses(lib) : new Map<string, StyleUsage>()
+  let usageError: string | undefined
+  const uses = found.length ? await readStyleUses(lib).catch((error: unknown) => {
+    usageError = error instanceof Error ? error.message : String(error)
+    return new Map<string, StyleUsage>()
+  }) : new Map<string, StyleUsage>()
   const styles = found.map((style) => ({ ...style, ...(uses.get(style.styleId) ?? { assets: [], profiles: [] }) }))
     .sort((a, b) => a.name.localeCompare(b.name, 'ko'))
-  return { styles, unreadable: ids.filter((_id, i) => readable[i].status === 'rejected') }
+  return { styles, unreadable: ids.filter((_id, i) => readable[i].status === 'rejected'), ...(usageError && { usageError }) }
 }
 
 export async function removeStyle(lib: Library, id: string): Promise<StyleDeleteResult> {
@@ -423,8 +597,12 @@ export async function removeStyle(lib: Library, id: string): Promise<StyleDelete
     const usage = await styleUsage(lib, id)
     if (usage.assets.length || usage.profiles.length) return { deleted: false, ...usage }
     const hidden = join(stylesDir(lib), `.removed-${randomUUID()}`)
-    await rename(currentPath(lib, id), hidden)
-    await rm(targetDir(lib, { styleId: id }), { recursive: true, force: true })
+    const current = currentPath(lib, id)
+    const dir = targetDir(lib, { styleId: id })
+    await checkCurrentWrite(lib, id)
+    await checkWritePath(lib, dir)
+    await rename(current, hidden)
+    await rm(dir, { recursive: true, force: true })
     await rm(hidden, { force: true })
     return { deleted: true }
   })
