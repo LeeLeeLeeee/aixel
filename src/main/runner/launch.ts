@@ -4,9 +4,9 @@ import { execFile } from 'node:child_process'
 import { basename, join } from 'node:path'
 import { promisify } from 'node:util'
 import { z } from 'zod'
-import { runEffort, type RunChoice, type RunFailure, type RunTool } from '../../shared/runs'
+import { runEffort, type RunChoice, type RunTool } from '../../shared/runs'
 import { PIXELIZATION_TOOLS } from '../../core/ai/keys'
-import { commandForms, oneLine } from './activity'
+import { commandForms } from './activity'
 import { agyArgs, agyBrain, collectAgyPictures } from './agy'
 
 export const MCP_NAME = 'aixel'
@@ -62,8 +62,7 @@ interface ToolSpec {
   prepare(spec: LaunchSpec, env: NodeJS.ProcessEnv, state: ToolState): string | null | void
   stopOnStderr?: { pattern: RegExp; detail: string; activity: string }
   unopened?(looking: Looking): string | null
-  collectOutput?(state: ToolState, cwd: string, answer: string | null): Promise<RunFailure | string | null>
-  emptyDesignReason?: string
+  collectOutput?(state: ToolState, cwd: string): Promise<number | null>
 }
 
 const HEADLESS_HEAD = 'aixel 앱이 비대화형으로 띄운 실행입니다. 질문할 사람이 없으니 막히면 이유를 남기고 끝냅니다. '
@@ -250,8 +249,7 @@ export const TOOL_SPECS: Record<RunTool, ToolSpec> = {
     prepare(spec, env) {
       if (spec.standalone && spec.imagesOnly) delete env[KEY_ENV]
       else if (spec.token) env[KEY_ENV] = spec.token
-    },
-    emptyDesignReason: 'Codex가 그림을 만들지 않고 끝났습니다.'
+    }
   },
   agy: {
     args: (spec) => agyArgs(spec, UNSEEN_RULE),
@@ -265,12 +263,9 @@ export const TOOL_SPECS: Record<RunTool, ToolSpec> = {
       detail: 'agy 로그인이 필요합니다 (Authentication required).',
       activity: 'agy 로그인이 필요해 멈춥니다.'
     },
-    async collectOutput({ agy }, cwd, answer) {
+    async collectOutput({ agy }, cwd) {
       if (!agy) return null
-      const copied = await collectAgyPictures(agy.brain, agy.sessions, agy.since, join(cwd, 'out'), agy.count, agy.exact)
-      return copied === 0
-        ? { reason: 'agy가 그림을 만들지 않고 끝났습니다.', detail: oneLine(answer || '받은 그림이 없습니다.', 350) }
-        : `agy 그림 ${copied}장을 가져왔습니다.`
+      return collectAgyPictures(agy.brain, agy.sessions, agy.since, join(cwd, 'out'), agy.count, agy.exact)
     }
   }
 }

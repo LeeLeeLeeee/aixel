@@ -12,7 +12,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { appendFileSync, mkdirSync } from 'node:fs'
 import { copyFile, readdir, readFile, rm } from 'node:fs/promises'
-import { basename, join, resolve } from 'node:path'
+import { basename, extname, join, resolve } from 'node:path'
 import type {
   AnyRunTarget,
   AnyRunView,
@@ -1281,6 +1281,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         if (process.token) void opts.keys.seal(process.token)
         terminate(l)
       }, opts.codexReconnectMs)
+      const generations = new Set<string>()
       const finish = (): void => {
         if (process.child !== child) return
         if (process.killTimer) signalGroup(child, 'SIGKILL')
@@ -1292,18 +1293,18 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         reconnect.clear()
         showReconnect(false)
         if (groupReviews && answers.length < groupReviews.length - 1) {
-          void finishProcess(l, choice.tool, (answer) => {
+          void finishProcess(l, choice.tool, generations.size, (answer) => {
             answers.push(answer)
             startProcess()
           })
           return
         }
-        void finishProcess(l, choice.tool, stageCli?.repeatOnce && first === undefined ? startProcess : undefined,
+        void finishProcess(l, choice.tool, generations.size, stageCli?.repeatOnce && first === undefined ? startProcess : undefined,
           groupReviews ? JSON.stringify(answers) : first, groupReviews?.length)
       }
       const limit = stageCli?.generationLimit
-      const generations = new Set<string>()
-      const read = createLineReader(choice.tool, limit ? stageCli?.command : undefined)
+      const generationCommand = (limit ? stageCli?.command : undefined) ?? spec.commands.find(([file]) => file && basename(file) === 'gen.sh')
+      const read = createLineReader(choice.tool, generationCommand)
       const effort = runEffort(choice)
       const what = [choice.account && `계정 ${choice.account}`, choice.model && `모델 ${choice.model}`, effort && `깊이 ${effort}`].filter(Boolean).join(' · ')
       note(l, `${RUN_TOOL_LABELS[choice.tool]}를 시작합니다.${what ? ` (${what})` : ''}`)
@@ -1315,8 +1316,9 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         if (spec.design && !output.imageModeration && events.some(({ error, end }) => error !== undefined || end?.ok === false) &&
             imageModerationBlocked(line)) output.imageModeration = line
         for (const e of events) {
-          if (limit && e.generationId && !generations.has(e.generationId)) {
-            generations.add(e.generationId)
+          const newGeneration = e.generationId && !generations.has(e.generationId)
+          if (newGeneration && e.generationId) generations.add(e.generationId)
+          if (limit && newGeneration) {
             l.observedGeneration = { count: generations.size, limit }
             void save(l).then(() => {
               if (!l.ending && !ended(l.record.view.state)) emit(l)
@@ -1549,11 +1551,30 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     await close(l, { state: 'done', message, decision }, `종료: 끝남${message ? ` · ${oneLine(message, 200)}` : ''}`)
   }
 
+  const finishWithoutCandidates = async (
+    l: Live<P, S>, tool: RunTool, kind: '시안' | '몸 그림' | '그림 후보' | '값 후보', answer: string | null, generations = 0
+  ): Promise<void> => {
+    const values = kind === '값 후보'
+    const out = join(l.workDir, 'out')
+    const files = await exists(out) ? await readdir(out, { withFileTypes: true }) : []
+    const extension = values ? '.json' : '.png'
+    const written = files.some((file) => file.isFile() && extname(file.name).toLowerCase() === extension)
+    const label = RUN_TOOL_LABELS[tool]
+    const missingCandidate = `등록할 ${kind}${kind.endsWith('후보') ? '가' : '이'} 없습니다.`
+    let reason = values ? `${label}의 값 후보 파일이 없습니다.` : `${label}의 그림 생성이 확인되지 않았습니다.`
+    if (written) reason = `${label} 실행에 ${values ? '값 파일' : '그림 파일'}이 남았지만 ${missingCandidate}`
+    else if (!values && generations > 0) {
+      reason = `${label}의 그림 생성 ${tool === 'claude' ? '명령은' : '도구는'} 완료됐지만 ${missingCandidate}`
+    }
+    const missing = `실행 폴더의 out에 등록할 후보 파일(${values ? 'JSON' : 'PNG'})이 없습니다.`
+    await finishFailed(l, reason, oneLine(answer?.trim() || missing, 350), 'result-missing')
+  }
+
   /** M28: the sketch's pictures stay in the run folder; the screen reads them as candidates (no AI draft to take). */
-  const finishSketch = async (l: Live<P, S>, answer: string | null): Promise<void> => {
+  const finishSketch = async (l: Live<P, S>, tool: RunTool, answer: string | null, generations: number): Promise<void> => {
     const { task } = l.record.request
     const made = task.kind === 'bodySketch' ? await sketchOutputCount(join(l.workDir, 'out'), task.count) : 0
-    if (made === 0) return finishFailed(l, 'Codex가 그림을 만들지 않고 끝났습니다.', oneLine(answer || '실행 폴더의 out에 그림이 없습니다.', 350), 'result-missing')
+    if (made === 0) return finishWithoutCandidates(l, tool, '몸 그림', answer, generations)
     if (l.cancelRequested) return finishCanceled(l)
     l.record.candidateIds = Array.from({ length: made }, (_, i) => candidateId(l.record.view.runId, i + 1))
     l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: made } }
@@ -1561,10 +1582,10 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   }
 
   /** M33c: the candidates stay in the run folder; the value editor reads them (no AI draft to take). */
-  const finishValues = async (l: Live<P, S>, answer: string | null): Promise<void> => {
+  const finishValues = async (l: Live<P, S>, tool: RunTool, answer: string | null): Promise<void> => {
     const { task } = l.record.request
     const made = task.kind === 'valueCandidates' ? await valueOutputCount(join(l.workDir, 'out'), task.count) : 0
-    if (made === 0) return finishFailed(l, 'Codex가 값 후보를 만들지 않고 끝났습니다.', oneLine(answer || '실행 폴더의 out에 후보 파일이 없습니다.', 350), 'result-missing')
+    if (made === 0) return finishWithoutCandidates(l, tool, '값 후보', answer)
     if (l.cancelRequested) return finishCanceled(l)
     l.record.candidateIds = Array.from({ length: made }, (_, i) => valueCandidateId(l.record.view.runId, i + 1))
     l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: made } }
@@ -1650,7 +1671,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   }
 
   const finishProcess = async (
-    l: Live<P, S>, toolId: RunTool, repeat?: (answer: string | null) => void, first?: string | null, reviewCount?: number
+    l: Live<P, S>, toolId: RunTool, generations: number, repeat?: (answer: string | null) => void, first?: string | null, reviewCount?: number
   ): Promise<void> => {
     if (l.ending || ended(l.record.view.state) || l.busy) return
     l.busy = true
@@ -1678,10 +1699,14 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       const blind = looking && (unseenReason(answer) ?? tool.unopened?.(looking))
       if (blind) return await finishFailed(l, '검토 모델이 그림을 보지 못해 판단하지 않았습니다.', withReadErrors(blind, looking))
       if (tool.collectOutput) {
-        const collected = await tool.collectOutput(l.tool, l.workDir, answer)
+        const collected = await tool.collectOutput(l.tool, l.workDir)
         if (l.cancelRequested) return await finishCanceled(l)
-        if (typeof collected === 'string') note(l, collected)
-        else if (collected) return await finishFailed(l, collected.reason, collected.detail)
+        if (collected === 0) {
+          const target = l.record.view.target
+          const kind = !isLibraryTarget(target) && target.stageId === '01-design' ? '시안' : '그림 후보'
+          return await finishWithoutCandidates(l, toolId, kind, answer)
+        }
+        if (collected !== null) note(l, `agy 그림 ${collected}장을 가져왔습니다.`)
       }
       if (repeat) {
         if (l.cancelRequested) return await finishCanceled(l)
@@ -1689,8 +1714,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         return
       }
       const { target } = l.record.view
-      if (isBodySketchTarget(target)) return await finishSketch(l, answer)
-      if (isValueRequestTarget(target)) return await finishValues(l, answer)
+      if (isBodySketchTarget(target)) return await finishSketch(l, toolId, answer, generations)
+      if (isValueRequestTarget(target)) return await finishValues(l, toolId, answer)
       if (!isAssetLive(l)) throw new Error('실행 대상을 알 수 없습니다.')
       const { view, request } = l.record
       if (request.task.kind === 'blocks') {
@@ -1704,13 +1729,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       if (view.target.stageId === '01-design' && request.task.kind !== 'check' && opts.bridge.readDesignOutputs && opts.bridge.appendDesignCandidates && l.prepared) {
         const outputs = await opts.bridge.readDesignOutputs(l.prepared, l.workDir)
         const fromCandidate = request.task.kind === 'redo' ? request.task.design?.fromCandidate ?? undefined : undefined
-        if (outputs.length === 0) {
-          const missing = '실행 폴더의 out에 시안 PNG가 없습니다.'
-          if (tool.emptyDesignReason) {
-            return await finishFailed(l, tool.emptyDesignReason, oneLine(answer || lastError || missing, 350))
-          }
-          return await finishFailed(l, '실행 결과를 정리하지 못했습니다.', missing, 'result-missing')
-        }
+        if (outputs.length === 0) return await finishWithoutCandidates(l, toolId, '시안', answer || lastError, generations)
         const prepared = l.prepared
         const verifyStageInputs = opts.bridge.verifyStageInputs
         const added = await opts.bridge.appendDesignCandidates(
@@ -1724,6 +1743,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
           },
           verifyStageInputs && (() => verifyStageInputs(prepared))
         )
+        if (added.length === 0) return await finishWithoutCandidates(l, toolId, '시안', answer, generations)
         l.record.candidateIds = added.map((c) => c.id)
         l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: added.length } }
         return await finishDone(l, answer, 'accepted')
