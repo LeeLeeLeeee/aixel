@@ -81,6 +81,8 @@ export interface StageBridge<P extends PreparedRun = PreparedRun, S extends Scri
   regionReferenceImages?(prepared: P, runDir: string): Promise<string[]>
   prepareStageCli?(prepared: P, runDir: string): Promise<{
     prompt: string; write?: boolean; imagesOnly?: boolean; textOnly?: boolean; images?: string[]; command?: string[]; repeatOnce?: boolean; reviewGroups?: { prompt: string; images: string[] }[]; withMcp?: boolean
+    reviewRetry?: 1 | 2
+    saveFirstReview?(answer: string | null, guard: () => void): Promise<void>
     /** A drawing run: how many PNGs it leaves as `out/candidate-1.png` … (an agy run's pictures are copied there). */
     draws?: number
     generationLimit?: number

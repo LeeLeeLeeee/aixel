@@ -51,7 +51,7 @@ import { polishPlan, shadeMotionCut } from './motionPolishPlan'
 import { runMotionPolish, type PolishOptions, type PolishPlan } from './motionPolish'
 import { measurePolish, outdatedCuts, polishProducers, readPolish, recordPolish, savePolish, type PolishState } from './motionPolishState'
 import { handEditedCuts, isPlanned, readPlanRules } from './plannedMotion'
-import { acceptPlannedRun, completePlannedCli, preparePlannedCli, preparePlannedDraw, recordPlannedNotes, type PlannedLive, type PlannedRun, type RunPicturePixels } from './plannedRuns'
+import { acceptPlannedRun, completePlannedCli, preparePlannedCli, preparePlannedDraw, recordPlannedNotes, type PlannedCli, type PlannedLive, type PlannedRun, type RunPicturePixels } from './plannedRuns'
 
 interface MotionRunSnapshot {
   polishReview?: boolean
@@ -510,7 +510,12 @@ async function prepareDrawnCli(prepared: PreparedMotionRun, run: DrawnRun, folde
   return { prompt, references: await drawnReferences(folder) }
 }
 
-export async function prepareMotionCli(prepared: PreparedMotionRun, folder: string) {
+type MotionCli = PlannedCli & {
+  reviewRetry?: 1 | 2
+  saveFirstReview?(answer: string | null, guard: () => void): Promise<void>
+}
+
+export async function prepareMotionCli(prepared: PreparedMotionRun, folder: string): Promise<MotionCli | null> {
   if (prepared.aiDraft?.from === 'draft') return null
   if (prepared.task.kind === 'motionPlan' || prepared.planned) return preparePlannedCli(prepared, folder)
   if (prepared.drawn) {
@@ -563,15 +568,20 @@ export async function prepareMotionCli(prepared: PreparedMotionRun, folder: stri
     const { request } = prepared.settings
     // W65: both reviews name a part from the character's own list, so the same spot is grouped across the two answers.
     const partWords = reviewPartWords(doc, motionBodyNames(assetBodyTemplate(prepared.asset.meta)))
+    const saved = await readReviewAnswer(prepared)
+    const reviewRetry: 1 | 2 | undefined = saved ? (saved.number === 1 ? 2 : 1) : undefined
     return {
       imagesOnly: true,
-      repeatOnce: true,
+      repeatOnce: !reviewRetry,
+      reviewRetry,
+      saveFirstReview: (answer: string | null, guard: () => void) => saveReviewAnswer(prepared, 1, parseReview(answer, doc.frames.length), guard),
       images: ['review.png', 'onion.png', 'review-reference.png'].map((file) => join(folder, file)),
       prompt: `요청한 동작은 「${request.name}」입니다. ${request.description}
 방식: ${prepared.polishReview ? '자세 초안을 픽셀로 다듬기' : prepared.generationKind === 'hold' ? '기준 그림 한 장 움직이기' : prepared.generationKind === 'rig' ? isDrawn(prepared.settings) ? '부위 리그 자세 그림을 보고 컷마다 새로 그리기' : '부위 리그 자세' : '컷마다 새로 그리기'}. ${request.loop ? '반복' : '한 번 재생'}.
 컷별 시간: ${doc.frames.map(({ durationMs }, i) => `${i + 1}번 ${durationMs}ms`).join(', ')}.
 review.png, onion.png, review-reference.png 세 그림을 보세요. 한 줄에 ${columns}컷, 왼쪽부터 읽습니다. 요청대로 보이는지, 무게·리듬·실루엣이 자연스러운지, 방향·색·특징이 기준 그림과 같은지 답하세요.
 컷 재생 시간이나 박자는 rhythm, 두 컷의 자세가 이어지는 방식에만 해당하는 지적은 transition으로 표시하세요.
+지적마다 frame을 반드시 적으세요. 한 컷에 해당하면 1~${doc.frames.length}의 정수로, 동작 전체에 해당하면 null로 적습니다. 0은 컷 번호가 아닙니다.
 한국어로 답하고 JSON 객체 하나만 출력하세요. 형식은 {"requested": true, "natural": true, "summary": "첫인상", "issues": [{"kind": "${MOTION_REVIEW_KINDS.join('|')} 중 하나", "part": "${partWords}", "frame": 1, "obvious": true, "note": "그림으로 확인한 지적"}]}입니다. 문제가 없으면 issues는 빈 배열입니다.`
     }
   }
@@ -677,9 +687,21 @@ export async function completeMotionCli(
   }
   const document = prepared.draft!.document
   const count = document.frames.length
-  const firstReview = parseReview(first, count)
-  const secondReview = parseReview(message, count)
+  const saved = first === undefined ? await readReviewAnswer(prepared) : null
+  const answer = parseReview(message, count)
+  const tool = workerTool(prepared.worker)!
+  const firstReview = saved?.number === 1 ? saved.review
+    : saved?.number === 2 ? answer : parseReview(first, count)
+  const secondReview = saved?.number === 2 ? saved.review : answer
+  if (!firstReview || !secondReview) {
+    if (firstReview) await saveReviewAnswer(prepared, 1, firstReview, guard, saved?.tool)
+    if (secondReview) await saveReviewAnswer(prepared, 2, secondReview, guard, saved?.tool)
+    const failed = firstReview ? '두 번째' : secondReview ? '첫 번째' : '두 번 모두'
+    const kept = firstReview || secondReview ? ' 읽은 답변은 보관했습니다.' : ''
+    throw new MotionReviewReadError(`두 그림 검토 중 ${failed} 답변을 읽지 못했습니다.${kept}`)
+  }
   const report = compareReviews(firstReview, secondReview)
+  const reviewer = saved && saved.tool !== tool ? `\n\n${saved.number}번째 답변 · ${saved.tool}` : ''
   const issues = [...firstReview.issues, ...secondReview.issues]
   const measurements = JSON.parse(await python(prepared, folder, 'review')) as MotionMeasurement[]
   const rigFailures = !prepared.polishReview && prepared.generationKind === 'rig' ? await checkRigDraft(prepared, document, join(folder, 'rig')) : null
@@ -687,26 +709,52 @@ export async function completeMotionCli(
     guard()
     await assertMotionStart(prepared)
     if (rigFailures) await recordRigMotionChecks(prepared.stage, document, prepared.inputs[0], rigFailures.failures, rigFailures.skipped)
-    await recordMotionReview(prepared.stage, documentHash(document), prepared.inputs[0], workerTool(prepared.worker)!, report, measurements, issues)
+    await recordMotionReview(prepared.stage, documentHash(document), prepared.inputs[0], tool, report + reviewer, measurements, issues)
+    await rm(reviewAnswerPath(prepared), { force: true })
   })
   return null
 }
 
+export class MotionReviewReadError extends Error {}
+
 type Review = { requested: boolean; natural: boolean; summary: string; issues: MotionReviewIssue[] }
 
-function parseReview(message: string | null | undefined, count: number): Review {
+type ReviewAnswer = { number: 1 | 2; tool: MotionTool; review: Review }
+
+function reviewAnswerPath(prepared: PreparedMotionRun): string {
+  const { draft, inputs, settings, generationKind, polishReview } = prepared
+  const key = hashJson([documentHash(draft!.document), inputs, settings.request, generationKind, polishReview])
+  return join(prepared.stage.dir, 'review-answers', `${key}.json`)
+}
+
+async function readReviewAnswer(prepared: PreparedMotionRun): Promise<ReviewAnswer | null> {
+  const path = reviewAnswerPath(prepared)
+  return await exists(path) ? await readJson(path) as ReviewAnswer : null
+}
+
+async function saveReviewAnswer(prepared: PreparedMotionRun, number: 1 | 2, review: Review | null,
+  guard: () => void, tool = workerTool(prepared.worker)!): Promise<void> {
+  if (!review) return
+  await graphLock(prepared.asset, async () => {
+    guard()
+    await assertMotionStart(prepared)
+    await writeJsonAtomic(reviewAnswerPath(prepared), { number, tool, review })
+  })
+}
+
+function parseReview(message: string | null | undefined, count: number): Review | null {
   try {
     const raw = JSON.parse((message ?? '').trim().replace(/^```(?:json)?\s*|\s*```$/gi, '')) as Partial<Review>
     const hasText = (value: unknown): boolean => typeof value === 'string' && !!value.trim()
     if (typeof raw.requested === 'boolean' && typeof raw.natural === 'boolean' && hasText(raw.summary) &&
       Array.isArray(raw.issues) && raw.issues.every((issue) => issue && MOTION_REVIEW_KINDS.includes(issue.kind) && hasText(issue.part) &&
-        Number.isInteger(issue.frame) && issue.frame >= 1 && issue.frame <= count && typeof issue.obvious === 'boolean' && hasText(issue.note))) {
+        (issue.frame === null || Number.isInteger(issue.frame) && issue.frame >= 1 && issue.frame <= count) && typeof issue.obvious === 'boolean' && hasText(issue.note))) {
       return raw as Review
     }
   } catch {
     // The run log retains the model's original answer.
   }
-  throw new Error('두 그림 검토에서 요청과 컷 번호를 포함한 결과를 읽지 못했습니다.')
+  return null
 }
 
 /** W65: the part names a picture review picks from: the character's rig parts and 전체, or the old free words without a rig. */
@@ -717,7 +765,7 @@ export function reviewPartWords(doc: PixelDocument, labels?: PartNames): string 
 }
 
 function compareReviews(first: Review, second: Review): string {
-  const describe = ({ frame, part, note }: MotionReviewIssue): string => `${frame}번 컷 · ${part} · ${note}`
+  const describe = ({ frame, part, note }: MotionReviewIssue): string => `${frame === null ? '동작 전체' : `${frame}번 컷`} · ${part} · ${note}`
   const describeReview = (review: Review, index: number): string => [
     `${index}번째 보기 · 요청대로 보임 ${review.requested ? '예' : '아니요'} · 자연스러움 ${review.natural ? '예' : '아니요'}`,
     review.summary,
@@ -726,7 +774,7 @@ function compareReviews(first: Review, second: Review): string {
   const part = (issue: MotionReviewIssue): string => issue.part.normalize('NFC').trim().toLowerCase().replace(/\s+/g, '')
   const repeated = first.issues.flatMap((issue) => {
     const match = second.issues.find((other) => other.kind === issue.kind && part(other) === part(issue) &&
-      Math.abs(other.frame - issue.frame) <= 1)
+      (other.frame === null || issue.frame === null ? other.frame === issue.frame : Math.abs(other.frame - issue.frame) <= 1))
     return match ? [`- ${describe(issue)} / ${describe(match)}`] : []
   })
   return [

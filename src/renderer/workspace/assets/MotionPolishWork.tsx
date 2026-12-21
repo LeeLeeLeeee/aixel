@@ -206,10 +206,11 @@ function MotionReview({ target, view, runs, busy, act }: Pick<Props, 'target' | 
     return () => { current = false }
   }, [root, assetId, stageId, view, runState])
   const ready = group?.ready ?? []
-  const single = new Set(ready.filter(d => d.producers.length === 1).map(d => d.producers[0]))
+  const unreviewed = ready.filter(d => !d.reviewed)
+  const single = new Set(unreviewed.filter(d => d.producers.length === 1).map(d => d.producers[0]))
   const pick = useRunChoice('none', null, { root, assetId, exclude: single.size === 1 ? [...single][0] : undefined })
-  const eligible = ready.filter(d => !d.producers.some(t => t === pick.choice.tool))
-  const mixed = ready.filter(d => d.producers.length > 1)
+  const eligible = unreviewed.filter(d => !d.producers.some(t => t === pick.choice.tool))
+  const mixed = unreviewed.filter(d => d.producers.length > 1)
   const issues = ready.reduce((n, d) => n + d.issues, 0)
   const skip = ready.some(d => !d.reviewed)
   const blocked = ready.filter(d => !d.canConfirm)

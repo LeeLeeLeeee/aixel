@@ -65,6 +65,7 @@ import { claudeImageTurn, codexReviewServers, MCP_NAME, TOOL_SPECS, unseenReason
 import { methodContext, prepareMethod, registeredRuns, verifyMethodInputs, type MethodRecord } from './methodRun'
 import { newOwner, ownerAlive, parseOwner, type RunOwner } from './owner'
 import { createRunResults, type RunResultRecord, type RunResultSource } from './runResults'
+import { MotionReviewReadError } from '../../core/stages/motionRuns'
 import { paintedArea, type PreparedRun, type ScriptResult, type StageBridge } from './stageBridge'
 
 export interface RunnerOptions<P extends PreparedRun, S extends ScriptResult> {
@@ -1314,9 +1315,11 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       clearTimeout(process.killTimer ?? undefined)
       process.killTimer = null
       Object.assign(output, { end: null, lastError: null, lastStderr: null, spawnError: null })
-      if (stageCli?.repeatOnce) {
-        l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: first === undefined ? 0 : 1, total: 2 } }
-        note(l, first === undefined ? '첫 번째 그림 검토를 시작합니다.' : '두 번째 그림 검토를 시작합니다.')
+      const reviewRetry = stageCli?.reviewRetry
+      if (stageCli?.repeatOnce || reviewRetry) {
+        const number = reviewRetry ?? (first === undefined ? 1 : 2)
+        l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: reviewRetry || first !== undefined ? 1 : 0, total: 2 } }
+        note(l, `${number === 1 ? '첫 번째' : '두 번째'} 그림 검토를 시작합니다.`)
       }
       const group = groupReviews?.[answers.length]
       if (group && groupReviews) {
@@ -1372,8 +1375,15 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
           })
           return
         }
-        void finishProcess(l, choice.tool, drawings.completed, stageCli?.repeatOnce && first === undefined ? startProcess : undefined,
-          groupReviews ? JSON.stringify(answers) : first, groupReviews?.length)
+        const repeat = stageCli?.repeatOnce && first === undefined ? async (answer: string | null) => {
+          await stageCli.saveFirstReview?.(answer, () => {
+            if (l.cancelRequested) throw new Error('취소한 실행의 결과는 받지 않습니다')
+          })
+          if (l.cancelRequested) return finishCanceled(l)
+          startProcess(answer)
+        } : undefined
+        void finishProcess(l, choice.tool, drawings.completed, repeat,
+          groupReviews ? JSON.stringify(answers) : first, groupReviews?.length, stageCli?.reviewRetry)
       }
       const generationCommand = (limit ? stageCli?.command : undefined) ?? spec.commands.find(([file]) => file && basename(file) === 'gen.sh')
       const read = createLineReader(choice.tool, generationCommand)
@@ -1740,7 +1750,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     })
   }
 
-  const completeCli = async (l: AssetLive<P, S>, answer: string | null, first?: string | null, reviewCount?: number): Promise<void> => {
+  const completeCli = async (l: AssetLive<P, S>, answer: string | null, first?: string | null, reviewCount?: number, reviewRetry?: 1 | 2): Promise<void> => {
     const { view } = l.record
     const guard = (): void => {
       if (l.cancelRequested) throw new Error('취소한 실행의 결과는 받지 않습니다')
@@ -1763,10 +1773,11 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     }
     // A cancellation can arrive during the last write, after replaceDraft's final guard.
     if (l.cancelRequested) return await finishCanceled(l)
-    if (first !== undefined) {
+    if (first !== undefined || reviewRetry) {
       l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: reviewCount ?? 2 } }
     }
     const summary = reviewCount ? '부위마다 그림을 따로 두 번 검토했습니다.'
+      : reviewRetry ? '다시 받은 답변으로 두 번의 그림 검토를 마쳤습니다.'
       : first === undefined ? answer : view.target.stageId === '06-poses'
       ? [first && `첫 번째 검토\n${first}`, answer && `두 번째 검토\n${answer}`].filter(Boolean).join('\n\n')
       : '그림을 따로 두 번 검토했습니다.'
@@ -1774,7 +1785,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   }
 
   const finishProcess = async (
-    l: Live<P, S>, toolId: RunTool, generations: number, repeat?: (answer: string | null) => void, first?: string | null, reviewCount?: number
+    l: Live<P, S>, toolId: RunTool, generations: number, repeat?: (answer: string | null) => void | Promise<void>, first?: string | null, reviewCount?: number, reviewRetry?: 1 | 2
   ): Promise<void> => {
     if (l.ending || ended(l.record.view.state) || l.busy) return
     l.busy = true
@@ -1821,7 +1832,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       }
       if (repeat) {
         if (l.cancelRequested) return await finishCanceled(l)
-        repeat(answer)
+        await repeat(answer)
         return
       }
       const { target } = l.record.view
@@ -1871,10 +1882,10 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         await save(l)
       }
       if (l.cancelRequested) return await finishCanceled(l)
-      await completeCli(l, answer, first, reviewCount)
+      await completeCli(l, answer, first, reviewCount, reviewRetry)
     } catch (error) {
       if (l.cancelRequested) await finishCanceled(l)
-      else if (error instanceof PictureRecoveryError) await finishFailed(l, error.message, null, 'result-missing')
+      else if (error instanceof PictureRecoveryError || error instanceof MotionReviewReadError) await finishFailed(l, error.message, null, 'result-missing')
       else if (error instanceof MissingFinishValuesError) await finishFailed(l, error.reason, error.message)
       else if (error instanceof PoseRefusedError) await finishFailed(l, error.reason, error.note, 'pose-refused')
       else {
