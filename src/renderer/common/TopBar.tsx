@@ -51,8 +51,8 @@ export interface Crumb {
 }
 
 /** `after`: drawn right after the path (W81 work screen: 「걷기 ▾ · 오른쪽 ▾」). */
-export function TopBar({ crumbs, root, children, localWork, after, leaveForError }: {
-  crumbs: Crumb[]; root: string | null; children?: React.ReactNode; localWork?: string; after?: React.ReactNode; leaveForError?: LeaveForError
+export function TopBar({ crumbs, root, children, localWork, after, leaveForError, runDisabledWhy }: {
+  crumbs: Crumb[]; root: string | null; children?: React.ReactNode; localWork?: string; after?: React.ReactNode; leaveForError?: LeaveForError; runDisabledWhy?: string
 }): React.JSX.Element {
   const queue = useRunQueue(root)
   const { settingsOpen, setSettingsOpen } = useStageSettings()
@@ -76,7 +76,7 @@ export function TopBar({ crumbs, root, children, localWork, after, leaveForError
       <div className="top-right">
         <PythonNotice />
         {children}
-        <RunsMenu root={root} queue={queue} localWork={localWork} />
+        <RunsMenu disabledWhy={runDisabledWhy} root={root} queue={queue} localWork={localWork} />
         <ErrorMenu root={root} openSettings={() => setSettingsOpen(true)} leaveForError={leaveForError} />
         <button type="button" className="btn btn-sm" aria-expanded={settingsOpen} onClick={() => setSettingsOpen(!settingsOpen)}>
           설정

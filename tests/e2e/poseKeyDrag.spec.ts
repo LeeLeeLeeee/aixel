@@ -71,7 +71,7 @@ test('동작 손잡이 끌기는 끈 값만 저장한다', async () => {
         return new Vector3().setFromMatrixPosition(parentFrame({ ...base, rest: pose }, posedModel(base, pose, doc.ground ?? 'floor'), pose, null))
       }
       const openRootMove = async (name: string) => {
-        await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
+        await page.getByRole('tab', { name: '자세·동작', exact: true }).click()
         await page.locator('.mannequin-card').getByRole('button', { name, exact: true }).click()
         await expect(page.locator('.ed-crumb-dim')).toHaveText(name)
         await page.locator('.mq-part', { hasText: '몸 전체' }).click()
@@ -137,7 +137,7 @@ test('동작 고리의 Esc는 끌기를 취소하고, 끌기를 마친 뒤에는
     try {
       const page = await app.firstWindow()
       await page.setViewportSize({ width: 1280, height: 800 })
-      await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
+      await page.getByRole('tab', { name: '자세·동작', exact: true }).click()
       await page.locator('.mannequin-card').getByRole('button', { name: motion.name, exact: true }).click()
       await page.locator('.mq-part', { hasText: '왼 위팔' }).click()
       const label = page.locator('.mq-ring-label')
@@ -216,7 +216,7 @@ test('동작 각도 입력은 해당 컷에서만 저장되고, 범위 밖 입�
     const app = await electron.launch({ args: ['.', '--user-data-dir=' + join(temp, 'electron')], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()
-      await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
+      await page.getByRole('tab', { name: '자세·동작', exact: true }).click()
       await page.locator('.mannequin-card').getByRole('button', { name: motion.name, exact: true }).click()
       await page.locator('.mq-part', { hasText: '왼 위팔' }).click()
       const angle = page.getByRole('spinbutton', { name: '앞으로 들기' })

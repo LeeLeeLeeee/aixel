@@ -64,7 +64,7 @@ const painted = (canvas: ReturnType<Page['locator']>) => canvas.evaluate((el: HT
   return n
 })
 
-test('4-5: 오른쪽은 새 에셋 양식만, 내보내기·팔레트·경로·묶음·몸 틀·정리는 위쪽 탭', async () => {
+test('4-5: 오른쪽은 새 에셋 양식만, 내보내기·팔레트·경로·묶음·몸 틀·자세·동작·정리는 위쪽 탭', async () => {
   await withApp('tabs', async () => {}, async (page) => {
     // W66 (U6b): the form is its own screen, opened from 「새 에셋 만들기」.
     const side = page.locator('.new-screen')
@@ -74,7 +74,7 @@ test('4-5: 오른쪽은 새 에셋 양식만, 내보내기·팔레트·경로·�
     await button(page, '그만두기').click()
     await expect(tab(page, /^에셋 0/)).toHaveAttribute('aria-selected', 'true')
     const cards: [string, string][] = [['내보내기', '.export-card'], ['팔레트', '[aria-label="팔레트"]'], ['경로', '[aria-label="경로"]'],
-      ['스킬 그림 묶음', '[aria-label="스킬 그림 묶음"]'], ['몸 틀', '.mannequin-card'], ['정리', '.cleanup-card']]
+      ['스킬 그림 묶음', '[aria-label="스킬 그림 묶음"]'], ['몸 틀', '.mannequin-plan-row:first-child'], ['자세·동작', '[aria-label="기본 동작"]'], ['정리', '.cleanup-card']]
     for (const [name, selector] of cards) {
       await tab(page, name).click()
       await expect(tab(page, name)).toHaveAttribute('aria-selected', 'true')
