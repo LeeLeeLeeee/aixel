@@ -53,9 +53,11 @@ def normalize(source, base, colors, line, target=None):
         if grid["gridContrast"] <= 0:
             raise ValueError("후보의 픽셀 격자를 읽을 수 없습니다. 칸마다 같은 크기로 다시 그리세요.")
     mapped = drop_specks(to_palette(source, colors))
+    if same_canvas:
+        return mapped
     _, y0, _, y1 = bounds(mapped)
     mapped_height = y1 - y0
-    if not same_canvas and (abs(mapped_height - height) > 1 or mapped_height >= bottom):
+    if abs(mapped_height - height) > 1 or mapped_height >= bottom:
         mapped, _ = resize_character(mapped, height, line, method="nearest", exact=True)
     placed = place(mapped, base.shape[1::-1], bottom - 1, centre, center_bounds=True)
     if placed is None:

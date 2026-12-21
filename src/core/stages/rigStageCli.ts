@@ -20,7 +20,7 @@ import { body, pixelDocument } from './pictures'
 import { runRigPython } from './rigPython'
 import { readRigCheckReport, rigCheck, setupInputs } from './rigStages'
 import { assertStageInputs, type PixelStageOptions, type PreparedStageRun } from './runs'
-import { directionPlacements, initialDirectionSet, legacyDirectionPlacements, modelBehind, writeDirectionGuides } from './directionParts'
+import { directionGroundChecks, directionPlacements, initialDirectionSet, legacyDirectionPlacements, modelBehind, writeDirectionGuides } from './directionParts'
 import { readJson, writeJsonAtomic } from '../fsx'
 import { asRecord } from '../json'
 import { wordJosa } from '../../shared/korean'
@@ -96,7 +96,13 @@ export async function runDirectionCheck(prepared: PreparedStageRun, dir: string,
     const frameId = baseDocument.directions?.drawn[direction]
     return frameId ? { ...check, frameId } : check
   })
-  const artifacts = { checks: located, skipped, proposals: [] }
+  const floors = await directionGroundChecks(asset, baseDocument)
+  const floorIds = new Set(floors.map(({ id }) => id))
+  const artifacts = {
+    checks: [...located.filter(({ id }) => !floorIds.has(id)), ...floors],
+    skipped: skipped.filter(({ id }) => !floorIds.has(id)),
+    proposals: []
+  }
   await graphLock(asset, async () => {
     guard()
     await assertStageInputs(prepared)

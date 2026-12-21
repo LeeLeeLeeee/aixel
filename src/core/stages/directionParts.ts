@@ -11,7 +11,7 @@ import { characterViewpoint, type CharacterCamera, DIRECTION_AZIMUTH, fitFacing,
 import { cameraFor, fitToBox, posedModel, screenBounds, toScreen } from '../../shared/mannequinModel'
 import { opaqueBox } from '../../shared/mannequinHandles'
 import { wordJosa } from '../../shared/korean'
-import { DIRECTION_WORDS, DIRECTIONS_STAGE, partsStageDirection, type Direction, type DirectionPlacement, type DirectionSet } from '../../shared/rig'
+import { DIRECTION_WORDS, DIRECTIONS_STAGE, partsStageDirection, type Direction, type DirectionPlacement, type DirectionSet, directionCheckWords } from '../../shared/rig'
 import { skipPatterns } from '../../shared/checkSettings'
 import type { StageCheck } from '../../shared/stages'
 import type { AssetHandle } from '../asset'
@@ -23,7 +23,7 @@ import { rigCutModel, skeletonFromModel } from '../methods/pixel/mannequinRig'
 import { readRigFolder, writeRigFolder } from '../methods/pixel/rigFolderIo'
 import { BODY_KINDS, renderFrame } from '../methods/pixel/render'
 import { encodePng, type Rgba } from '../png'
-import { documentHash, type InputRef } from '../stage'
+import { documentHash, type InputRef, type VersionFile } from '../stage'
 import { isPartsStage } from './character'
 import { characterModel } from './modelOffer'
 import { body, changedCells, pixelDocument, reference } from './pictures'
@@ -57,7 +57,7 @@ export function directionPlacements(fit: MannequinFit | null, base: Direction, d
     const model = posedModel(turned)
     const to = screenBounds(turned, model)
     const projectedCx = baseCx + (to.left + to.right - baseBounds.left - baseBounds.right) / 2
-    const factor = Math.min(1, (picture.width - 2) / (to.right - to.left), (bottom - 1) / (to.bottom - to.top))
+    const factor = Math.min(1, (picture.width - 2) / (to.right - to.left), (bottom - 1) / (to.bottom - to.top + extraTop))
     const placed = { ...turned, scale: turned.scale * factor }
     const bounds = factor === 1 ? to : screenBounds(placed, model)
     const halfWidth = (bounds.right - bounds.left) / 2
@@ -71,13 +71,13 @@ export function directionPlacements(fit: MannequinFit | null, base: Direction, d
     // Continuous mesh bounds and the bottom pixel sampled by the mask can differ.
     const dy = bottom - 1 - guide.bottom
     const aligned = { ...projected, ground: { ...projected.ground, y: projected.ground.y + dy } }
-    const top = Math.max(1, guide.top + dy - extraTop)
+    const top = Math.max(1, guide.top + dy - Math.ceil(extraTop * factor))
     out[direction] = { target: { height: bottom - top, bottom, cx: (guide.left + guide.right + 1) / 2 }, fit: aligned }
   }
   return out
 }
 
-/** Older 07 versions stored neither the projection nor the target. Replay the old fit only with their pinned model. */
+/** Replay only the old main rule for 07 versions that predate recorded placements, using their pinned model. */
 export function legacyDirectionPlacements(fit: MannequinFit, base: Direction, directions: Direction[], picture: Rgba) {
   const box = opaqueBox(picture)
   if (!box) throw new Error('기준 그림에 칠한 칸이 없습니다')
@@ -181,22 +181,49 @@ export async function directionInputChange(asset: AssetHandle, direction: Direct
     ? { same: false, cells, gone: false } : { same: true }
 }
 
+/** Check the current drawing against the floor shared by the guide, direction rig, and export. */
+export async function directionGroundChecks(asset: AssetHandle, doc: PixelDocument): Promise<StageCheck[]> {
+  const checks: StageCheck[] = []
+  const directions = doc.directions
+  if (!directions) return checks
+  for (const direction of Object.keys(directions.drawn) as Direction[]) {
+    const placement = directions.placements?.[direction]
+    if (!placement?.fit) continue
+    const frameId = directions.drawn[direction]!
+    const expected = placement.target.bottom - 1
+    const actual = opaqueBox(await drawnPicture(asset, doc, direction))?.bottom
+    const id = `${direction}-ground`
+    const message = actual === undefined ? '칠한 칸이 없습니다.' : `그림의 맨 아래는 ${actual}줄입니다.`
+    const text = `${direction} · 목표 발 줄은 ${expected}줄입니다. ${message}`
+    checks.push({ ...rigCheck(id, expected === actual, text, 'block'), ...directionCheckWords(id, text), frameId })
+  }
+  return checks
+}
+
+/** Resolve the same projection for 08 and any motion built from it. */
+export async function directionRigPlacement(asset: AssetHandle, version: VersionFile<PixelDocument>, direction: Direction) {
+  const { document, inputs } = version
+  const directions = document.directions
+  if (!directions) throw new Error('방향 판에 방향 목록이 없습니다')
+  const placement = directions.placements?.[direction]
+  if (placement?.fit) return { fit: placement.fit, groundY: placement.target.bottom - 1 }
+
+  const partsRef = inputs.find(({ stageId }) => isPartsStage(stageId))
+  const model = !placement && partsRef ? await modelBehind(asset, partsRef, true).catch(() => null) : null
+  if (!partsRef || !model) throw new Error('이 방향을 그릴 때의 모형 배치를 찾을 수 없습니다. 07에서 이 방향을 다시 요청하고 확정해 주세요.')
+  const basePicture = await body(asset, (await readPinned(asset, partsRef)).document)
+  const fit = legacyDirectionPlacements(model, directions.base, [direction], basePicture)[direction]!.fit!
+  return { fit, groundY: undefined }
+}
+
 /** An 08 stage's inputs: the direction's 07 picture and the 모형 turned to it. */
 export async function directionPartsInputs(asset: AssetHandle, inputs: InputRef[], direction: Direction) {
   const pictureRef = inputs.find(({ stageId }) => stageId === DIRECTIONS_STAGE)
   if (!pictureRef) throw new Error('방향 단계를 먼저 확정해 주세요')
-  const { document: directions, inputs: directionInputs } = await readPinned(asset, pictureRef)
-  if (!directions.directions) throw new Error('방향 판에 방향 목록이 없습니다')
+  const version = await readPinned(asset, pictureRef)
   const dither = new Set<number>()
-  const picture = await drawnPicture(asset, directions, direction, dither)
-  const placement = directions.directions.placements?.[direction]
-  if (placement?.fit) return { picture, dither, palette: directions.palette, fit: placement.fit, groundY: placement.target.bottom - 1 }
-
-  const partsRef = directionInputs.find(({ stageId }) => isPartsStage(stageId))
-  const model = !placement && partsRef ? await modelBehind(asset, partsRef, true).catch(() => null) : null
-  if (!partsRef || !model) throw new Error('이 방향을 그릴 때의 모형 배치를 찾을 수 없습니다. 07에서 이 방향을 다시 요청하고 확정해 주세요.')
-  const fit = legacyDirectionPlacements(model, directions.directions.base, [direction], await body(asset, (await readPinned(asset, partsRef)).document))[direction]!.fit!
-  return { picture, dither, palette: directions.palette, fit, groundY: undefined }
+  const picture = await drawnPicture(asset, version.document, direction, dither)
+  return { picture, dither, palette: version.document.palette, ...await directionRigPlacement(asset, version, direction) }
 }
 
 /**

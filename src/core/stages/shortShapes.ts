@@ -10,8 +10,7 @@ import { basename, join } from 'node:path'
 import { assetBodyTemplate, motionBodyNames } from '../../shared/bodyWords'
 import type { PartNames } from '../../shared/partNames'
 import { motionForBody, motionGround } from '../../shared/bodyMotion'
-import { fitFacing, type MannequinFit } from '../../shared/mannequin'
-import { DIRECTIONS_STAGE, partsStageDirection } from '../../shared/rig'
+import type { MannequinFit } from '../../shared/mannequin'
 import type { MotionPlan, ShortGroup, ShortShapeView } from '../../shared/motions'
 import type { RigMotionPlan, RigPose } from '../../shared/rig'
 import type { StageTarget } from '../../shared/stages'
@@ -21,7 +20,6 @@ import { hashJson } from '../hash'
 import type { JsonValue } from '../json'
 import { readLibraryVersion } from '../mannequinLibrary'
 import type { PixelDocument, Point, RigPartLayer, RigShape, RigSkeleton } from '../methods/pixel/document'
-import { mannequinLayer } from '../methods/pixel/mannequin'
 import { roundPose, shiftCut, shortLabel, shortScreenLabel } from '../methods/pixel/modelPose'
 import { findRigLayer } from '../methods/pixel/rigChanges'
 import { turnedFrom, variantOf } from '../methods/pixel/rigFolderIo'
@@ -31,6 +29,7 @@ import { guideInShape, pullShape, shortGuide, shortPictures, widenShape } from '
 import { blankImage, decodePng, encodePng, pixelAt, setPixel, type Rgba } from '../png'
 import { documentHash, StageStore } from '../stage'
 import { handConflicts } from './modelMotion'
+import { characterModel } from './modelOffer'
 import { motionContext, readMotion, recordRigMotionChecks, settingsPath, validatePlan, type MotionSettings } from './motions'
 import { pngUrl } from './pictures'
 import { buildRigMotion, MODEL_MOTION_NOTICES, probeRigPlan, rigMotionSkip } from './rigMotion'
@@ -63,15 +62,11 @@ async function shortContext(asset: AssetHandle, settings: MotionSettings) {
 export async function motionModelContext(asset: AssetHandle, settings: MotionSettings) {
   const model = settings.model
   if (!model) throw new Error('모형 동작에서 만든 동작이 아닙니다')
-  const original = mannequinLayer((await readPinned(asset, model.mannequin)).document)?.layer.mannequin
-  if (!original) throw new Error('이 동작을 만든 모형 판을 읽지 못했습니다')
   const motion = await readLibraryVersion(asset.lib, 'motion', model.motionId, model.version)
   if (motion.kind !== 'motion') throw new Error('모형 동작이 아닙니다')
   const source = await readPinned(asset, settings.source)
-  const direction = partsStageDirection(settings.source.stageId)
-  const pictures = source.inputs.find((input) => input.stageId === DIRECTIONS_STAGE)
-  const base = direction && pictures ? (await readPinned(asset, pictures)).document.directions?.base : undefined
-  const fit: MannequinFit = { ...(direction && base ? fitFacing(original, base, direction) : original), motionRest: model.motionRest }
+  const projected = await characterModel(asset, { stageId: source.stageId, inputs: [model.mannequin, ...source.inputs] })
+  const fit: MannequinFit = { ...projected.fit, motionRest: model.motionRest }
   const setup = source.document
   return { model, fit, motion: motionForBody({ ...motion, ground: motionGround(motion) }, fit), skeleton: rigOf(setup).skeleton!, width: setup.width, height: setup.height }
 }
