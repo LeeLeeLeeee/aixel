@@ -41,6 +41,18 @@ async function make(settings: KindSettings) {
 }
 
 describe('M6a 종류 단계', () => {
+  it('첫 시안 요청 글을 바꿀 때 소품 설정과 참조를 보존한다', async () => {
+    const { asset, target } = await make(prop)
+    const saved = async () => JSON.parse(await readFile(join(asset.dir, 'kind-request.json'), 'utf8')) as KindRequestFile
+    const before = await saved()
+    const prepared = await prepareStageRun({
+      target: target('01-design'), task: { kind: 'stage', design: { count: 1, request: '  둥근 항아리  ' } },
+      worker: { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: null } }, seenDraftHash: null
+    })
+    expect(prepared.prompt).toContain('에셋 요청 글\n둥근 항아리')
+    expect(await saved()).toEqual({ ...before, request: '둥근 항아리' })
+  })
+
   it('아이템은 01–04 뒤에 마무리, 들 캐릭터를 고르면 자세가 붙고 06을 보냅니다', async () => {
     const lib = await tempLibrary()
     const { asset: hero } = await createCharacter(lib.root, { name: '기사', request: '칼 든 기사', gameId: null })

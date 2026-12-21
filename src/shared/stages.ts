@@ -530,7 +530,7 @@ export interface StageView {
   directionBase?: Direction
   /** 07 방향: the base when restarting from each confirmed parts version. */
   directionInputBases?: Record<number, Direction>
-  /** Original request saved at asset creation, on 01 디자인. */
+  /** Asset request, editable on 01 디자인 until the first candidate. */
   designRequest?: string
   /** 01 디자인 only. */
   design: DesignCandidates | null

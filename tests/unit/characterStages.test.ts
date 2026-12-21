@@ -89,6 +89,17 @@ async function editBody(store: StageStore<PixelDocument>, asset: Awaited<ReturnT
 }
 
 describe('픽셀 캐릭터 단계', () => {
+  it('빈 글, 잘못된 장수, 후보가 생긴 뒤 도착한 첫 요청은 에셋의 글을 바꾸지 않는다', async () => {
+    const { target } = await newCharacter()
+    const design = target(DESIGN)
+    const send = (request: string, count = 1) => prepareStageRun(setup(design, null, { kind: 'stage', design: { request, count } }, codex))
+    await expect(send('  ')).rejects.toThrow('요청 글')
+    await expect(send('새 정령', 10)).rejects.toThrow('9장')
+    await appendDesignCandidates(design, [{ bytes: figure(), runId: 'first', tool: 'codex' }])
+    await expect(send('새 정령')).rejects.toThrow('첫 시안을 받기 전에만')
+    expect((await openStage(design)).designRequest).toBe('오른쪽을 보는 빨간 정령')
+  })
+
   it('후보를 덧붙이고 다른 시안을 확정해도 이전 판을 보존한다', async () => {
     const { defaults, target } = await newCharacter()
     expect(defaults).toEqual(NO_PROFILE_DEFAULTS)

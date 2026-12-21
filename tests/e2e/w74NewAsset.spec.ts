@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import { actBodyPlan, openBodyPlan, startBodyPlan } from '../../src/core/bodyPlanLibrary'
@@ -593,6 +593,70 @@ test('N06 실패 두 건 중 선택한 요청만 다시 보내 세 시안을 받
     await fixture.dispose()
   }
 })
+
+for (const camera of ['side', 'top-down', 'quarter']) {
+  test(`${camera} 첫 시안 0장 뒤 요청 글을 고쳐도 이전 실행의 글과 선택한 장수를 보존한다`, async () => {
+    const fixture = await lnFixture('첫 요청 글')
+    try {
+      await fixture.ai.setPlan({ noEnd: true })
+      await writeFile(join(libraryPaths.profiles(fixture.library.root), `${camera}.json`), JSON.stringify({
+        schemaVersion: 1, gameId: camera, version: 1, view: camera === 'side' ? 'side' : 'top', camera,
+        referenceHeight: 48, tileSize: null, palette: null, style: null, characters: [], items: []
+      }))
+      await fixture.run(async (page) => {
+        await openNewAsset(page)
+        await more(page).click()
+        await page.locator('#new-profile').selectOption(camera)
+        if (camera !== 'side') await page.locator('#new-directions').selectOption(camera)
+        await page.getByLabel('시안 수', { exact: true }).selectOption('1')
+        await request(page).fill('보라 망토 여행자')
+        await make(page).click()
+        await waitForTaskScreen(page, '디자인 고르기')
+        await expect(page.getByRole('contentinfo')).toContainText('끝 보고 없이 끝났습니다')
+        const [id] = await listAssetIds(fixture.library)
+        const asset = await openAsset(fixture.library, id)
+        const prompt = (runId: string) => readFile(join(asset.dir, 'runs', runId, 'work', 'prompt.txt'), 'utf8')
+        const [first] = await assetRuns(page, asset)
+        const before = await prompt(first.runId)
+        expect(before).toContain('보라 망토 여행자')
+        expect(await readCandidates(asset)).toEqual([])
+
+        await button(page, '시안 요청 · AI').click()
+        const text = page.getByRole('textbox', { name: '요청 글', exact: true })
+        const count = page.getByLabel('시안 수', { exact: true })
+        await expect(text).toHaveValue('보라 망토 여행자')
+        await expect(text).toBeEditable()
+        await expect(count).toHaveValue('1')
+        await text.fill('   ')
+        await expect(button(page, '시안 요청 보내기')).toBeDisabled()
+        const changed = '초록 망토를 입은 여행자'
+        await text.fill(changed)
+        expect((await readCharacterSpec(asset)).request).toBe('보라 망토 여행자')
+        await fixture.ai.setPlan({ designFiles: [resolve('tests/fixtures/m2-design/cand1.png')] })
+        await button(page, '시안 요청 보내기').click()
+        await expect(designChoices(page)).toHaveCount(1)
+        const [second, prior] = await assetRuns(page, asset)
+        expect(second.task).toMatchObject({ kind: 'stage', design: { count: 1 } })
+        const after = await prompt(second.runId)
+        expect(after).toContain(changed)
+        expect(after).not.toContain('보라 망토 여행자')
+        expect((await readCharacterSpec(asset)).request).toBe(changed)
+        expect(prior).toEqual(first)
+        expect(await prompt(first.runId)).toBe(before)
+
+        await designChoices(page).first().click()
+        await button(page, '시안 다시 요청 · AI').click()
+        await expect(text).toBeEditable()
+        await page.getByLabel('처음부터 다시').check()
+        await expect(text).toHaveValue(changed)
+        await expect(text).not.toBeEditable()
+        await expect(count).toHaveValue('1')
+      })
+    } finally {
+      await fixture.dispose()
+    }
+  })
+}
 
 test('B8 세 시점, 몸 틀과 자세, 마네킹 우선순위와 단축키', async () => {
   const fixture = await lnFixture('초기 자세')

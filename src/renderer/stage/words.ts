@@ -281,6 +281,8 @@ export interface RedoForm {
   reason: string
   painted: CellPoint[]
   omitReference?: boolean
+  /** Edits before the first candidate are separate from a redo reason. */
+  designRequest?: string
   /** 01: how many new candidates. */
   count: number
   /** Restart / first run of 02·03·04: the input stage's confirmed version, or null for the newest. */
@@ -350,8 +352,10 @@ export function redoTask(stage: StageView, form: RedoForm): RunTask {
 }
 
 /** The first run of a stage (01 candidates from the request, 02·03 from the input version). */
-export function firstTask(stage: StageView, count: number): RunTask {
-  return stage.def.candidates ? { kind: 'stage', design: { count } } : { kind: 'stage' }
+export function firstTask(stage: StageView, count: number, request?: string): RunTask {
+  if (!stage.def.candidates) return { kind: 'stage' }
+  const changed = request !== undefined && request !== stage.designRequest
+  return { kind: 'stage', design: { count, ...(changed && { request }) } }
 }
 
 /** 02 and 03 run as the app's Python job; the others as a CLI. */

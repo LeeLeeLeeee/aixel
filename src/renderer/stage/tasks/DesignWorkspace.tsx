@@ -48,8 +48,8 @@ export interface DesignWorkspaceProps {
     first: boolean
     count: number
     setCount: (count: number) => void
-    reason: string
-    setReason: (reason: string) => void
+    text: string
+    setText: (text: string) => void
     restart: boolean
     setRestart: (restart: boolean) => void
     worker: React.ReactNode
@@ -150,6 +150,13 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
   const designRuns = p.runs.filter((r) => r.target.stageId === stage.def.id && (r.task.kind === 'stage' || r.task.kind === 'redo'))
   const active = designRuns.filter((r) => !isEnded(r))
   const latest = designRuns.reduce<RunView | null>((before, run) => !before || run.number > before.number ? run : before, null)
+  // Run history arrives asynchronously. Restore once per run, never on a progress update.
+  useEffect(() => {
+    const task = latest?.task
+    if (task?.kind !== 'stage' && task?.kind !== 'redo') return
+    const count = task.design?.count
+    if (count && count >= 1 && count <= 9 && Number.isInteger(count)) request.setCount(count)
+  }, [latest?.runId])
   const running = active.length > 0
   const choose = (id: string): void => {
     if (id === picked?.id) return
@@ -244,6 +251,13 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     )
     canvas = picked.preview ? <DesignEraser key={picked.id} ref={eraserRef} src={picked.preview} name={picture(picked).name} onState={onEraserState} /> : null
   } else if (step === '시안 고르기') {
+    const readOnly = !request.first && request.restart
+    const field = {
+      value: readOnly ? stage.designRequest ?? '' : request.text,
+      readOnly,
+      onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => request.setText(event.currentTarget.value)
+    }
+    const why = request.why ?? (request.first && !request.text.trim() ? '요청 글을 적어 주세요.' : null)
     const requestLabel = request.first ? '시안 요청' : '시안 다시 요청'
     const failure = latest?.failure
     const failed = latest?.state === 'failed'
@@ -251,7 +265,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     const filtered = failed && (failure?.imageModeration || failure?.code === 'image-moderation' ||
       (failure?.code === 'result-missing' && savedImageModerationBlocked(failure.detail ?? '')))
     next = running ? action('요청 중', idle, '시안 요청 중')
-      : makingRequest ? action('시안 요청 보내기', () => { request.send(); setMakingRequest(false) }, request.why ?? (p.busy ? '작업 중' : null))
+      : makingRequest ? action('시안 요청 보내기', () => { request.send(); setMakingRequest(false) }, why ?? (p.busy ? '작업 중' : null))
         : failed || canceled ? action('다시 요청', showRequest, p.busy ? '작업 중' : null)
         : candidates.length ? action('남길 특징으로', () => open('남길 특징'), picked ? null : '시안을 골라 주세요')
           : action(requestLabel, showRequest, request.why && p.busy ? request.why : null)
@@ -262,9 +276,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     bar = (
       <>
         {makingRequest ? (
-          <input className="input dw-request" aria-label="요청 글" placeholder={request.first ? '요청 글' : '고칠 점'}
-            value={request.first || request.restart ? stage.designRequest ?? '' : request.reason} readOnly={request.first || request.restart}
-            onChange={(event) => request.setReason(event.currentTarget.value)} />
+          <input className="input dw-request" aria-label="요청 글" placeholder={request.first || request.restart ? '요청 글' : '고칠 점'} {...field} />
         ) : <button type="button" className="ws-btn" onClick={showRequest}>{candidates.length ? requestLabel : '요청 내용'}</button>}
         {!makingRequest && !running && (failed || canceled) && picked ? <button type="button" className="ws-btn"
           onClick={() => open('남길 특징')}>남길 특징으로</button> : null}
@@ -287,9 +299,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     if (mapped) {
       const send = action(requestLabel, showRequest, improve.state.kind === 'running' ? '이미지 개선 중' : locked ? '작업 중' : null)
       const form = <>
-        <label>{request.first || request.restart ? '요청 글' : '고칠 점'} <textarea aria-label="요청 글"
-          value={request.first || request.restart ? stage.designRequest ?? '' : request.reason} readOnly={request.first || request.restart}
-          onChange={(event) => request.setReason(event.currentTarget.value)} /></label>
+        <label>{request.first || request.restart ? '요청 글' : '고칠 점'} <textarea aria-label="요청 글" {...field} /></label>
         {!request.first && <label><input type="checkbox" checked={request.restart} disabled={!picked}
           onChange={(event) => request.setRestart(event.currentTarget.checked)} /> 처음부터 다시</label>}
         <label>시안 <select className="ws-btn" aria-label="시안 수" value={request.count}
@@ -298,12 +308,12 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
         </select></label>
         {request.worker}
         {request.scope ? <p className="hint">{request.scope}</p> : null}
-        <button className="ws-btn" type="button" disabled={!!request.why || locked}
-          title={request.why ?? undefined} onClick={(event) => {
+        <button className="ws-btn" type="button" disabled={!!why || locked}
+          title={why ?? undefined} onClick={(event) => {
             event.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover()
             request.send()
           }}>시안 요청 보내기</button>
-        {request.why && <span className="hint">{request.why}</span>}
+        {why && <span className="hint">{why}</span>}
       </>
       const requestAction = { ...send, openAiOptions: true, aiOptions: form }
       if (!running) {
