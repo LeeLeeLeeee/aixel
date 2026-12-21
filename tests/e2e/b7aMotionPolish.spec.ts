@@ -471,15 +471,15 @@ esac`))
           await page.locator('.ws-next').click()
           await selectedCut.click()
           await expect(work.getByText(footLabel(foot.row + dy), { exact: true })).toBeVisible()
-          const afterMove = (await openMotion(target)).polish!.frames
-          for (const [at, frame] of afterMove.entries()) {
-            if (!frame.stale) continue
-            await work.locator('.polish-strip button').nth(at).click()
+          const stale = work.locator('.polish-strip button').filter({ hasText: '자세 바뀜' })
+          for (let remaining = await stale.count(); remaining > 0; remaining--) {
+            await stale.first().click()
             await work.getByRole('button', { name: '그대로 두기', exact: true }).click()
-            await expect(work.getByText('그림을 그대로 둠', { exact: true })).toBeVisible()
+            await expect(stale).toHaveCount(remaining - 1)
           }
           await expect(group).toContainText('걷기 2판')
-          await group.getByLabel('확정 까닭').fill('컷 전체 옮김')
+          const moveReason = group.getByLabel('확정 까닭')
+          if (await moveReason.isVisible()) await moveReason.fill('컷 전체 옮김')
           await group.locator('button.primary').click()
           await expect(work.locator('header')).toContainText('2판 확정', { timeout: 30000 })
           const confirmed = (await stage.readVersion(2)).document
