@@ -258,6 +258,13 @@ describe('W83 E1 경계 모양 · 저장과 맵 칠하기', () => {
       expect((await readTestMap(lib.root, id))?.edge).toBeNull()
       const redone = await saveEdgeShape(lib.root, id, { ...saved, revision: 0 })
       expect(redone).toEqual(saved)
+      // Removing and re-creating a shape reuses revision 1. A window still showing the old 1 may neither edit nor remove it.
+      await removeEdgeShape(lib.root, id, redone.revision, redone)
+      const other = await saveEdgeShape(lib.root, id, { ...saved, revision: 0, values: { ...values, round: 42 } })
+      expect(other.revision).toBe(saved.revision)
+      await expect(saveEdgeShape(lib.root, id, saved, saved)).rejects.toThrow('다른 곳에서 바뀌었습니다')
+      await expect(removeEdgeShape(lib.root, id, saved.revision, saved)).rejects.toThrow('다른 곳에서 바뀌었습니다')
+      expect((await readEdgeShape(lib.root, id))?.file).toEqual(other)
     } finally {
       await rm(dir, { recursive: true, force: true })
     }

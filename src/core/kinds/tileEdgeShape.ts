@@ -4,8 +4,9 @@
  * the same as before: only the 16 pieces' pictures follow the shape.
  */
 import { join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { rm } from 'node:fs/promises'
-import { EDGE_SHAPE_FILE, edgeFileProblem, edgeHasSidePaint, type TileEdgeFile } from '../../shared/tileEdgeShape'
+import { EDGE_SHAPE_FILE, edgeFileProblem, edgeHasSidePaint, withEdgeSideDefaults, type TileEdgeFile } from '../../shared/tileEdgeShape'
 import type { TileEdgeView } from '../../shared/tileEdgeView'
 import { hasTestMap } from '../../shared/tileTestMap'
 import { openAsset, type AssetHandle } from '../asset'
@@ -50,8 +51,19 @@ export async function readEdgeShape(root: string, assetId: string): Promise<Tile
   return { file, tileSize: tileset.tileSize, quarter: tileset.view === 'quarter', side: edgeHasSidePaint(tileset), palette, upper, lower, map }
 }
 
+// Undoing the first save removes the file. Another shape can then have the same revision as the old one.
+async function checkBase(asset: AssetHandle, request: NonNullable<Awaited<ReturnType<typeof edgeRequest>>>, revision: number, base?: TileEdgeFile): Promise<void> {
+  const current = await readFile(asset, gridOf(request.tileset))
+  const conflict = '경계 모양이 다른 곳에서 바뀌었습니다. 다시 열어 주세요.'
+  if ((current?.revision ?? 0) !== revision) throw new Error(conflict)
+  if (!base) return
+  if (!current || !isDeepStrictEqual(current.brush, base.brush)) throw new Error(conflict)
+  const values = withEdgeSideDefaults(current.values, edgeHasSidePaint(request.tileset), request.palette)
+  if (!isDeepStrictEqual(values, base.values)) throw new Error(conflict)
+}
+
 /** Saves `next` when the file on disk is still at `next.revision` (no file = 0); the saved file is one revision on. */
-export async function saveEdgeShape(root: string, assetId: string, next: TileEdgeFile): Promise<TileEdgeFile> {
+export async function saveEdgeShape(root: string, assetId: string, next: TileEdgeFile, base?: TileEdgeFile): Promise<TileEdgeFile> {
   const asset = await openAsset(await openLibrary(root), assetId)
   const request = await edgeRequest(asset)
   if (!request) throw new Error('경계 모양은 16조각 타일셋에만 있습니다.')
@@ -62,8 +74,7 @@ export async function saveEdgeShape(root: string, assetId: string, next: TileEdg
     throw new Error('위 · 아래 · 옆은 아래쪽이 빈 곳인 옆모습 타일셋에서 조절합니다.')
   }
   return inTurn(filePath(asset), async () => {
-    const current = await readFile(asset, gridOf(tileset))
-    if ((current?.revision ?? 0) !== next.revision) throw new Error('경계 모양이 다른 곳에서 바뀌었습니다. 다시 열어 주세요.')
+    await checkBase(asset, request, next.revision, base)
     const saved: TileEdgeFile = { schemaVersion: 1, revision: next.revision + 1, values: next.values, brush: next.brush }
     await writeJsonAtomic(filePath(asset), saved)
     return saved
@@ -71,13 +82,12 @@ export async function saveEdgeShape(root: string, assetId: string, next: TileEdg
 }
 
 /** Undo the first save only while that revision is still current. */
-export async function removeEdgeShape(root: string, assetId: string, revision: number): Promise<void> {
+export async function removeEdgeShape(root: string, assetId: string, revision: number, base?: TileEdgeFile): Promise<void> {
   const asset = await openAsset(await openLibrary(root), assetId)
   const request = await edgeRequest(asset)
   if (!request) throw new Error('경계 모양은 16조각 타일셋에만 있습니다.')
   await inTurn(filePath(asset), async () => {
-    const current = await readFile(asset, gridOf(request.tileset))
-    if ((current?.revision ?? 0) !== revision) throw new Error('경계 모양이 다른 곳에서 바뀌었습니다. 다시 열어 주세요.')
+    await checkBase(asset, request, revision, base)
     await rm(filePath(asset), { force: true })
   })
 }

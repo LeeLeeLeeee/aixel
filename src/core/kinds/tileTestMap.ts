@@ -8,6 +8,7 @@ import {
   emptyTestMap, hasTestMap, testMapFileProblem, type TestMapEdge, type TestMapFile, type TestMapSide, type TestMapUnderlayMaterial, type TestMapView
 } from '../../shared/tileTestMap'
 import { EDGE_SHAPE_FILE, edgeFileProblem, edgeHasSidePaint, withEdgeSideDefaults, type TileEdgeFile } from '../../shared/tileEdgeShape'
+import { withStageLock } from '../stageLock'
 import { openAsset, type AssetHandle } from '../asset'
 import { BlobStore, type BlobRef } from '../blobs'
 import { sha256 } from '../hash'
@@ -38,7 +39,7 @@ const turns = new Map<string, Promise<unknown>>()
  */
 export function inTurn<T>(file: string, work: () => Promise<T>): Promise<T> {
   const before = turns.get(file) ?? Promise.resolve()
-  const mine = before.then(work, work)
+  const mine = before.then(() => withStageLock(`${file}.lock`, work))
   const settled = mine.then(() => undefined, () => undefined)
   turns.set(file, settled)
   void settled.then(() => { if (turns.get(file) === settled) turns.delete(file) })

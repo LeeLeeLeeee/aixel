@@ -230,6 +230,7 @@ test('W83 E1 리뷰: 첫 저장 되돌리기, 빠른 탭 전환, 같은 재질 �
     await openEdge(page)
     const wobble = page.getByRole('slider', { name: '구불거림' })
     await expect(wobble).toHaveAttribute('aria-valuenow', '55')
+    await expect(wobble).not.toHaveAttribute('aria-disabled', 'true')
     // Fire the edit and the tab click in the same browser task, while the file write is queued.
     await wobble.evaluate((slider) => {
       slider.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
@@ -258,6 +259,7 @@ test('W83 E1 리뷰: 첫 저장 되돌리기, 빠른 탭 전환, 같은 재질 �
     await expect.poll(() => mapPicture(page)).not.toBeNull()
     const diskMap = await mapPicture(page)
     await openEdge(page)
+    await expect(page.locator('.ws-state')).toHaveText('저장한 모양')
     const changedElsewhere = { ...diskShape, revision: diskShape.revision + 1 }
     await writeFile(join(asset.dir, EDGE_SHAPE_FILE), JSON.stringify(changedElsewhere))
     await wobble.evaluate((slider) => {
@@ -274,6 +276,12 @@ test('W83 E1 리뷰: 첫 저장 되돌리기, 빠른 탭 전환, 같은 재질 �
     await expect(wobble).toHaveAttribute('aria-valuenow', '56')
     await expect(page.locator('.ws-state')).toHaveText('저장 못 함 · 다시 시도')
     await page.getByRole('button', { name: '다시 시도' }).click()
+    await openStage(page, '맵 칠하기')
+    await expect(edgeFailure).toContainText('다른 곳에서 바뀌었습니다')
+    await openEdge(page)
+    await expect(page.locator('.ws-state')).toHaveText('저장 못 함 · 다시 시도')
+    expect(await readShape(asset.dir)).toEqual(changedElsewhere)
+    await page.getByRole('button', { name: '다시 적용' }).click()
     await expect.poll(() => readShape(asset.dir)).toMatchObject({
       revision: changedElsewhere.revision + 1, values: { wobble: 56 }
     })
@@ -284,6 +292,23 @@ test('W83 E1 리뷰: 첫 저장 되돌리기, 빠른 탭 전환, 같은 재질 �
     await expect(page.locator('.ws-state')).toHaveText('고친 값 1')
     await page.getByRole('button', { name: '앱 제시값으로' }).click()
     await expect(page.locator('.ws-state')).toHaveText('저장한 모양')
+
+    // A new edit in another process must survive an unrelated local change and a discarded change.
+    const current = (await readShape(asset.dir))!
+    const newer = { ...current, revision: current.revision + 1, values: { ...current.values, round: 43 } }
+    await writeFile(join(asset.dir, EDGE_SHAPE_FILE), JSON.stringify(newer))
+    await wobble.press('ArrowRight')
+    await page.getByRole('button', { name: '다시 적용' }).click()
+    const merged = { ...newer, revision: newer.revision + 1, values: { ...newer.values, wobble: 56 } }
+    await expect.poll(() => readShape(asset.dir)).toEqual(merged)
+    await expect(page.locator('.ws-state')).toHaveText('고친 값 2')
+    const external = { ...current, revision: merged.revision + 1 }
+    await writeFile(join(asset.dir, EDGE_SHAPE_FILE), JSON.stringify(external))
+    await wobble.press('ArrowRight')
+    await page.getByRole('button', { name: '최신으로 다시 열기' }).click()
+    await expect(wobble).toHaveAttribute('aria-valuenow', '55')
+    await expect(page.locator('.ws-state')).toHaveText('저장한 모양')
+    expect(await readShape(asset.dir)).toEqual(external)
 
     const sheet = page.getByRole('group', { name: '16조각' })
     await sheet.getByRole('button', { name: '조각 1', exact: true }).click()

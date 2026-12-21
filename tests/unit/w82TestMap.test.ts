@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, utimes } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -13,7 +14,7 @@ import {
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { createLibrary } from '../../src/core/library'
 import { createKindAsset } from '../../src/core/stages/kinds'
-import { readTestMap, saveTestMap, TEST_MAP_FILE } from '../../src/core/kinds/tileTestMap'
+import { inTurn, readTestMap, saveTestMap, TEST_MAP_FILE } from '../../src/core/kinds/tileTestMap'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON as string
 // game-workbench is the sibling repository; AIXEL_GW_ROOT points elsewhere (or nowhere, to see the skip).
@@ -186,4 +187,42 @@ describe('W82 T1 시험 맵 · 저장', () => {
       await rm(dir, { recursive: true, force: true })
     }
   })
+})
+
+it('같은 파일의 두 독립 대기열은 판 읽기부터 쓰기까지 겹치지 않는다', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'aixel-map-lock-'))
+  try {
+    // Different keys for the same file bypass the process-local queue, just like two apps.
+    let revision = 0
+    const write = (path: string) => inTurn(path, async () => {
+      const seen = revision
+      await new Promise<void>((resolve) => setImmediate(resolve))
+      if (seen !== 0) return false
+      revision++
+      return true
+    })
+    const replies = await Promise.all([write(join(dir, TEST_MAP_FILE)), write(`${dir}/./${TEST_MAP_FILE}`)])
+    expect(replies.filter(Boolean)).toHaveLength(1)
+    expect(revision).toBe(1)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+it('종료된 앱의 잠금과 오래된 빈 잠금은 다음 저장이 회수한다', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'aixel-map-orphan-'))
+  try {
+    const file = join(dir, TEST_MAP_FILE)
+    const lock = `${file}.lock`
+    const pid = execFileSync(process.execPath, ['-p', 'process.pid'], { encoding: 'utf8' }).trim()
+    await mkdir(join(lock, `${pid}-${randomUUID()}`), { recursive: true })
+    await inTurn(file, async () => undefined)
+    expect(existsSync(lock)).toBe(false)
+    await mkdir(lock)
+    await utimes(lock, new Date(0), new Date(0))
+    await inTurn(file, async () => undefined)
+    expect(existsSync(lock)).toBe(false)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
 })

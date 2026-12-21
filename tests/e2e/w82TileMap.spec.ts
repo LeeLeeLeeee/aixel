@@ -399,6 +399,66 @@ test('W82 T2: 누른 자리 → 조각과 쓰인 곳 수, 이 자리만 바꿔 �
     await swapBatch(false)
     await page.locator('.ws-palette').getByRole('button', { name: '다시 검사' }).click()
     await expect(page.locator('.ws-bar')).toContainText(/막힘 \d+ · 알림 \d+/, { timeout: 90_000 })
+    await test.step('픽셀 저장 중 재진입은 먼저 보낸 획을 기다리고 거절된 두 획은 선택할 때까지 남긴다', async () => {
+      const pixelMode = page.getByRole('group', { name: '시험 맵 모드' }).getByRole('button', { name: '픽셀' })
+      const openPixels = async () => {
+        await pixelMode.click()
+        await page.getByRole('button', { name: `조각 ${piece}`, exact: true }).click()
+        await page.getByRole('group', { name: '팔레트' }).getByRole('button', { name: DOT }).click()
+      }
+      const draw = async (x: number) => {
+        const box = (await page.getByRole('img', { name: '조각 픽셀' }).boundingBox())!
+        await page.mouse.click(box.x + (x + 0.5) * box.width / 16, box.y + 5.5 * box.height / 16)
+      }
+      const row = async () => {
+        const body = (await finish.readDraft()).document.layers[0]
+        if (body.kind !== 'pixel') return null
+        const image = decodePng(await asset.blobs.get(body.cels[`p${piece}`].image))
+        return [4, 5, 6, 7, 8].map((x) => pixelAt(image, x, 5))
+      }
+      await openPixels()
+      const first = await pauseIpc(app!, STAGE_IPC.editTileWorkspace, { before: true })
+      await draw(4)
+      await first.wait()
+      try {
+        await openStage(page, '16조각')
+        await openStage(page, '맵 칠하기')
+        await expect(page.locator('.ws-state')).toHaveText('픽셀 저장 기다리는 중')
+        await expect(pixelMode).toHaveAttribute('aria-disabled', 'true')
+      } finally {
+        await first.resume()
+      }
+      await expect(pixelMode).not.toHaveAttribute('aria-disabled', 'true')
+      await openPixels()
+      await draw(5)
+      await expect.poll(async () => (await row())?.slice(0, 2)).toEqual([DOT, DOT])
+      await expect(page.locator('.ws-state')).toContainText('저장됨')
+      const blocked = await pauseIpc(app!, STAGE_IPC.editTileWorkspace, { before: true })
+      await draw(6)
+      await blocked.wait()
+      try {
+        await draw(7)
+        const foreign = await page.evaluate(async ({ target, cut, color }) => {
+          const work = await window.aixelStages.readTileWorkspace(target)
+          return (await window.aixelStages.editTileWorkspace(target, work!.hash, { kind: 'paint', cut, cells: [{ x: 8, y: 5, color }] })).ok
+        }, { target: { root: fixture.library.root, assetId: asset.meta.assetId, stageId: '05-tileset' }, cut: `p${piece}`, color: DOT })
+        expect(foreign).toBe(true)
+      } finally {
+        await blocked.resume()
+      }
+      const alert = page.getByRole('alert').filter({ hasText: '픽셀 2건 저장 못 함' })
+      await expect(alert).toContainText('작업본이 바뀌었습니다')
+      await openStage(page, '16조각')
+      await openStage(page, '맵 칠하기')
+      await expect(alert).toBeVisible()
+      await expect.poll(async () => (await row())?.map((value) => value === DOT)).toEqual([true, true, false, false, true])
+      await alert.getByRole('button', { name: '다시 적용' }).click()
+      await expect.poll(row).toEqual([DOT, DOT, DOT, DOT, DOT])
+      await expect(alert).toHaveCount(0)
+      await openPixels()
+      await page.getByRole('button', { name: '같은 맵으로 다시 검사' }).click()
+      await expect(page.locator('.ws-bar')).toContainText(/막힘 \d+ · 알림 \d+/, { timeout: 90_000 })
+    })
     await page.getByRole('button', { name: '마무리로' }).click()
     await expect(currentStage(page)).toHaveText('마무리')
   } finally {

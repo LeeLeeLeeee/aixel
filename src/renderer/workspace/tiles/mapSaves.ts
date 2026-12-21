@@ -11,8 +11,8 @@ export interface MapSaves<F> {
   queue: Promise<void>
   /** The map as painted, which can be ahead of the last saved revision. */
   latest: F | null
-  /** The revision on disk after the last save that came back. */
-  saved: number
+  /** The exact version read or saved, for revision checks and replaying just the local changes. */
+  base: F | null
   /** Why the last save failed; null once a save goes through. */
   failed: string | null
 }
@@ -26,7 +26,7 @@ export function mapSavesOf<F>(kind: string, root: string, assetId: string): MapS
   const key = `${kind}\n${root}\n${assetId}`
   let line = lines.get(key)
   if (!line) {
-    line = { queue: Promise.resolve(), latest: null, saved: 0, failed: null }
+    line = { queue: Promise.resolve(), latest: null, base: null, failed: null }
     lines.set(key, line)
   }
   return line as MapSaves<F>
@@ -55,13 +55,12 @@ export function untilSaved<T>(work: Promise<T>): Promise<T> {
 }
 
 async function sendLatest<F extends { revision: number }>(line: MapSaves<F>, file: F, send: (file: F) => Promise<SaveReply<F>>,
-  state: SaveState, revision?: () => Promise<number>): Promise<void> {
+  state: SaveState): Promise<void> {
   state(true, line.failed)
   try {
-    if (revision) line.saved = await revision()
-    const reply = await send({ ...file, revision: line.saved })
+    const reply = await send({ ...file, revision: line.base?.revision ?? 0 })
     if (reply.ok) {
-      line.saved = reply.map.revision
+      line.base = reply.map
       line.failed = null
     } else line.failed = reply.error
   } catch (cause) {
@@ -75,8 +74,30 @@ export function saveInLine<F extends { revision: number }>(line: MapSaves<F>, ch
   line.queue = untilSaved(line.queue.then(() => sendLatest(line, changed, send, state)))
 }
 
-/** 다시 시도: the painted map saved over the revision on disk now. */
-export function retryInLine<F extends { revision: number }>(line: MapSaves<F>, revision: () => Promise<number>,
+/** A transient retry uses the original revision. Only an explicit recovery reads a new base. */
+export function retryInLine<F extends { revision: number }>(line: MapSaves<F>, send: (file: F) => Promise<SaveReply<F>>, state: SaveState): void {
+  line.queue = untilSaved(line.queue.then(() => line.failed && line.latest ? sendLatest(line, line.latest, send, state) : undefined))
+}
+
+export function resolveInLine<F extends { revision: number }>(line: MapSaves<F>, read: () => Promise<F>,
+  merge: ((base: F, mine: F, fresh: F) => F) | null, show: (next: F, fresh: F) => void,
   send: (file: F) => Promise<SaveReply<F>>, state: SaveState): void {
-  line.queue = untilSaved(line.queue.then(() => line.latest ? sendLatest(line, line.latest, send, state, revision) : undefined))
+  line.queue = untilSaved(line.queue.then(async () => {
+    if (!line.failed || !line.base || !line.latest) return
+    const mine = line.latest
+    state(true, line.failed)
+    try {
+      const fresh = await read()
+      if (mine !== line.latest) return state(false, line.failed)
+      const next = merge ? merge(line.base, mine, fresh) : fresh
+      line.base = fresh
+      line.latest = next
+      show(next, fresh)
+      if (merge) return sendLatest(line, next, send, state)
+      line.failed = null
+    } catch (cause) {
+      line.failed = failureWords(cause)
+    }
+    state(false, line.failed)
+  }))
 }

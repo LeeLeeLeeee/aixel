@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom'
 import type { StageCheck, StageTarget } from '../../../shared/stages'
 import { TILESET_FINISH_STAGE } from '../../../shared/tileKinds'
 import { wordRo } from '../../../shared/korean'
-import type { TileInk, TileWorkspaceView } from '../../../shared/tileWorkspace'
+import type { TileInk, TileWorkspaceEdit } from '../../../shared/tileWorkspace'
 import {
   quarterMapPoint, TEST_MAP_GROW_LABELS, TEST_MAP_MAX, TEST_MAP_MIN, testMapChanged, testMapPixels, testMapLost, testMapRedo, testMapResize, testMapSizeProblem,
   testMapPiece, testMapPlaces, testMapUndo, testMapUpperCount, testMapUses, type TestMapCells, type TestMapEdge, type TestMapFile, type TestMapGrow, type TestMapView
@@ -16,7 +16,10 @@ import { ToolGroup, ToolSep } from '../WorkspaceTools'
 import { TestMapCanvas, type TestMapArea, type TestMapTool } from './TestMapCanvas'
 import { PiecePixels } from './PiecePixels'
 import { PieceSheet } from './PieceSheet'
-import { failureWords, mapSavesOf, retryInLine, saveInLine, untilSaved } from './mapSaves'
+import { mapSavesOf, resolveInLine, retryInLine, saveInLine } from './mapSaves'
+import { reapplyTestMap } from './mapReapply'
+import { SaveRecovery } from './SaveRecovery'
+import { usePixelSaves } from './usePixelSaves'
 import { useUnderlay } from './underlay'
 import './testMap.css'
 
@@ -169,10 +172,14 @@ export function TestMapScreen(p: Props): React.JSX.Element {
   const line = mapSavesOf<TestMapFile>('test', root, assetId)
   const edgeLine = mapSavesOf<TestMapEdge & { stored: boolean }>('edge', root, assetId)
 
+  const finishTarget = { ...p.target, stageId: TILESET_FINISH_STAGE }
+  const pixels = usePixelSaves(key, finishTarget)
+  const { finish, failed: pixelsFailed } = pixels
+
   useEffect(() => {
     let live = true
     // Saves still on their way (from this screen opened before) land first, then the map is read.
-    Promise.all([line.queue, edgeLine.queue]).then(() => window.aixelStages.readTestMap(p.target)).then((data) => {
+    Promise.all([line.queue, edgeLine.queue, pixels.line.queue]).then(() => window.aixelStages.readTestMap(p.target)).then((data) => {
       if (!live) return
       if (!data) return setError('이 타일셋에는 시험 맵이 없습니다.')
       const edge = edgeLine.failed && edgeLine.latest ? (edgeLine.latest.stored ? edgeLine.latest : null) : data.edge
@@ -182,37 +189,13 @@ export function TestMapScreen(p: Props): React.JSX.Element {
         setSaveFailed(line.failed)
         return setView({ ...data, map: line.latest, edge })
       }
-      line.saved = data.map.revision
+      line.base = data.map
       line.latest = data.map
       setView({ ...data, edge })
     },
       (cause: unknown) => { if (live) setError(cause instanceof Error ? cause.message : String(cause)) })
     return () => { live = false }
   }, [root, assetId])
-  // W82 T2: the 마무리 draft holds the pieces that can be painted; without one, a confirmed version's pieces are shown only.
-  const finishTarget = { ...p.target, stageId: TILESET_FINISH_STAGE }
-  const [finish, setFinish] = useState<TileWorkspaceView | null>(null)
-  // The draft hash the next pixel edit starts from: each edit waits for the one before and reads the new hash.
-  const finishHash = useRef<string | null>(null)
-  const pixelLine = useRef<Promise<void>>(Promise.resolve())
-  // Pixel edits not saved yet, in the order they were drawn: one that cannot be sent stays here for 다시 시도.
-  const pixelsWaiting = useRef<Parameters<typeof window.aixelStages.editTileWorkspace>[2][]>([])
-  const [pixelsFailed, setPixelsFailed] = useState<string | null>(null)
-  /** False when the draft could not be read: the pieces shown stay, and no edit is sent until it is read. */
-  const readFinish = async (): Promise<boolean> => {
-    let data: TileWorkspaceView | null
-    try {
-      data = await window.aixelStages.readTileWorkspace(finishTarget)
-    } catch {
-      finishHash.current = null
-      return false
-    }
-    const usable = data?.tiles?.length === 16 ? data : null
-    finishHash.current = usable?.hash ?? null
-    setFinish(usable)
-    return true
-  }
-  useEffect(() => { void readFinish() }, [root, assetId])
   const pieceUrls = finish?.tiles ? finish.tiles.map((id) => finish.cuts.find((cut) => cut.id === id)?.preview ?? '') : view?.pieces ?? null
   useEffect(() => {
     if (!pieceUrls) return setImages(null)
@@ -258,17 +241,19 @@ export function TestMapScreen(p: Props): React.JSX.Element {
     if (!changed) return
     line.latest = changed
     setView((shown) => shown && { ...shown, map: changed })
-    saveInLine(line, changed, (file) => window.aixelStages.saveTestMap(p.target, file), saveState)
+    saveInLine(line, changed, send, saveState)
   }
   const saveState = (busy: boolean, failed: string | null): void => {
     setSaving(busy)
     setSaveFailed(failed)
   }
-  const retrySave = (): void => retryInLine(line, async () => {
+  const send = (file: TestMapFile) => window.aixelStages.saveTestMap(p.target, file)
+  const retrySave = (): void => retryInLine(line, send, saveState)
+  const resolveSave = (reapply: boolean): void => resolveInLine(line, async () => {
     const data = await window.aixelStages.readTestMap(p.target)
     if (!data) throw new Error('이 타일셋에는 시험 맵이 없습니다.')
-    return data.map.revision
-  }, (file) => window.aixelStages.saveTestMap(p.target, file), saveState)
+    return data.map
+  }, reapply ? reapplyTestMap : null, (next) => setView((shown) => shown && { ...shown, map: next }), send, saveState)
   const lockedWhy = p.lockedWhy ?? (!map ? '시험 맵을 읽는 중' : null)
 
   const fitScale = size ? Math.max(0.1, Math.min((space.width - 32) / size.width, (space.height - 32) / size.height)) : 1
@@ -364,34 +349,10 @@ export function TestMapScreen(p: Props): React.JSX.Element {
     setPicked(n)
     setPressed(null)
   }
-  // Pixel edits go one after another, each from the hash the one before left, so a quick second stroke is saved too.
-  // An edit is sent only from a draft hash read after the one before; when the draft cannot be read or the call fails,
-  // it and the ones after it wait (저장 못 함 · 다시 시도) instead of being dropped. One the draft refuses is dropped
-  // with its reason.
-  const sendPixels = (): void => {
-    pixelLine.current = untilSaved(pixelLine.current.then(async () => {
-      while (pixelsWaiting.current.length) {
-        if (!finishHash.current && !(await readFinish())) return setPixelsFailed('마무리 작업본을 다시 읽지 못함')
-        const hash = finishHash.current
-        if (!hash) return setPixelsFailed('마무리 작업본이 없음')
-        try {
-          const reply = await window.aixelStages.editTileWorkspace(finishTarget, hash, pixelsWaiting.current[0])
-          if (!reply.ok) setPxNote(reply.error)
-        } catch (cause) {
-          return setPixelsFailed(failureWords(cause))
-        }
-        pixelsWaiting.current.shift()
-        finishHash.current = null
-        if (!(await readFinish()) && pixelsWaiting.current.length) return setPixelsFailed('마무리 작업본을 다시 읽지 못함')
-      }
-      setPixelsFailed(null)
-    }))
-  }
-  const editPieces = (edit: Parameters<typeof window.aixelStages.editTileWorkspace>[2]): void => {
+  const editPieces = (edit: TileWorkspaceEdit): void => {
     setPxNote('')
     setCheck(null)
-    pixelsWaiting.current.push(edit)
-    sendPixels()
+    pixels.edit(edit)
   }
   const paintPiece = (cells: TileInk[]): void => {
     if (!finish?.tiles || picked === null) return
@@ -406,9 +367,9 @@ export function TestMapScreen(p: Props): React.JSX.Element {
     goMode('recheck')
     setCheck({ state: 'running', rows: [] })
     // The check runs on the draft with every pixel edit drawn so far saved.
-    await pixelLine.current
-    if (pixelsWaiting.current.length || !finishHash.current) return setCheck({ state: 'failed', rows: [], note: '픽셀 저장 못 함 · 픽셀에서 다시 시도' })
-    const hash = finishHash.current
+    await pixels.line.queue
+    if (pixels.line.waiting.length || !pixels.line.hash) return setCheck({ state: 'failed', rows: [], note: '픽셀 저장 못 함 · 픽셀에서 다시 시도' })
+    const hash = pixels.line.hash
     const started = await window.aixelRuns.startRun({ target: finishTarget, task: { kind: 'check', question: '알림 검사를 지금 작업본으로 다시 합니다' },
       worker: { type: 'app', job: 'script', name: '마무리 검사' }, seenDraftHash: hash })
     if (!started.ok) return setCheck({ state: 'failed', rows: [], note: started.error })
@@ -474,7 +435,7 @@ export function TestMapScreen(p: Props): React.JSX.Element {
     canvas = <div className="tm-pxview">
       <div className="tm-pxside"><b>조각 {picked} · 고친 픽셀은 바로 저장</b>
         <PiecePixels reference={reference} picture={pickedCut.preview} size={pickedCut.width} height={pickedCut.height} editable={pickedCut.editable} scale={Math.floor(416 / pickedCut.width)}
-          color={pxColor ?? finish?.palette[0] ?? null} tool={pxTool} disabledWhy={lockedWhy} onPaint={paintPiece}
+          color={pxColor ?? finish?.palette[0] ?? null} tool={pxTool} disabledWhy={lockedWhy ?? pixelsFailed} onPaint={paintPiece}
           onPickColor={(color) => { setPxColor(color); setPxTool('pencil') }} onLocked={() => setPxNote('잠근 픽셀(맞닿는 변 한 줄)은 칠하지 않음')} /></div>
       <div className="tm-pxside"><b>바뀔 자리 {places.length}곳 · 고치는 대로 보임</b>
         <div className="tm-mini" style={{ width: Math.round((size?.width ?? 0) * miniScale), height: Math.round((size?.height ?? 0) * miniScale) }}>
@@ -521,11 +482,11 @@ export function TestMapScreen(p: Props): React.JSX.Element {
         <div className="tm-row"><span>통과</span><b>{check.rows.filter(({ ok }) => ok).length} / {check.rows.length}</b></div></> : null}
   </div>
 
-  const state = mode === 'paint' ? (saveFailed ? '저장 못 함 · 다시 시도' : error ? '저장 실패' : saving ? '저장하는 중' : `${view?.upper.name ?? '위 재질'} ${upperCount}칸`)
+  const state = pixels.waiting ? '픽셀 저장 기다리는 중' : mode === 'paint' ? (saveFailed ? '저장 못 함 · 다시 시도' : error ? '저장 실패' : saving ? '저장하는 중' : `${view?.upper.name ?? '위 재질'} ${upperCount}칸`)
     : mode === 'recheck' ? (check?.state === 'running' ? '검사 중' : check?.state === 'failed' ? '검사 실패' : `막힘 ${blocks} · 알림 ${notes}`)
-    : picked === null ? '조각 고르기' : mode === 'pixel' ? `조각 ${picked} · ${pixelsFailed ? '저장 못 함 · 다시 시도' : pxNote ? '저장 안 됨' : '저장됨'}` : `조각 ${picked} · 맵에서 ${uses[picked]}곳`
+    : picked === null ? '조각 고르기' : mode === 'pixel' ? `조각 ${picked} · ${pixelsFailed ? '저장 못 함 · 다시 시도' : pixels.busy ? '저장하는 중' : pxNote ? '저장 안 됨' : '저장됨'}` : `조각 ${picked} · 맵에서 ${uses[picked]}곳`
   const retry: WorkspaceCommand | null = mode === 'paint' && saveFailed ? { id: 'retry', label: '다시 시도', run: retrySave, disabledWhy: saving ? '저장하는 중' : null }
-    : mode === 'pixel' && pixelsFailed ? { id: 'retry', label: '다시 시도', run: sendPixels } : null
+    : mode === 'pixel' && pixelsFailed ? { id: 'retry', label: '다시 시도', run: () => pixels.save('retry'), disabledWhy: pixels.busy ? '저장하는 중' : null } : null
   const next: WorkspaceCommand | null = retry ?? (mode === 'paint' ? p.next
     : mode === 'recheck' ? { id: 'finish', label: '마무리로', run: p.onFinishStage, disabledWhy: check?.state === 'running' ? '검사 중' : null }
     : { id: 'recheck', label: '같은 맵으로 다시 검사', run: () => void recheck(), disabledWhy: edited.size ? null : '고친 조각 없음' })
@@ -586,14 +547,19 @@ export function TestMapScreen(p: Props): React.JSX.Element {
         { id: 'fit', icon: 'fit', label: '맞춰 보기', pressed: zoom === 'fit', run: () => setZoomTo('fit') }]} />
     </>}
     right="wide"
-    palette={mode === 'paint' ? paintRight : mode === 'recheck' ? recheckRight : pieceRight}
+    palette={<>
+      {pixelsFailed && <SaveRecovery reason={pixels.line.waiting.length ? `픽셀 ${pixels.line.waiting.length}건 저장 못 함 · ${pixelsFailed}` : `저장한 픽셀을 읽지 못함 · ${pixelsFailed}`}
+        busy={pixels.busy || !!p.lockedWhy} resolve={(reapply) => pixels.save(reapply ? 'reapply' : 'reload')} />}
+      {saveFailed && <SaveRecovery reason={saveFailed} busy={saving || !!p.lockedWhy} resolve={resolveSave} />}
+      {mode === 'paint' ? paintRight : mode === 'recheck' ? recheckRight : pieceRight}
+    </>}
     canvas={canvas}
     checks={null}
     undo={mode === 'pixel'
-      ? { id: 'undo', label: '되돌리기', disabledWhy: finish?.undo ? null : '되돌릴 픽셀 없음', run: () => pieceHistory('undo') }
+      ? { id: 'undo', label: '되돌리기', disabledWhy: pixelsFailed ?? (finish?.undo ? null : '되돌릴 픽셀 없음'), run: () => pieceHistory('undo') }
       : { id: 'undo', label: '되돌리기', key: '⌘Z', disabledWhy: mode !== 'paint' ? '칠하기에서 되돌림' : lockedWhy ?? (map?.undo.length ? null : '되돌릴 칠하기 없음'), run: () => save(testMapUndo) }}
     redo={mode === 'pixel'
-      ? { id: 'redo', label: '다시 하기', disabledWhy: finish?.redo ? null : '다시 할 픽셀 없음', run: () => pieceHistory('redo') }
+      ? { id: 'redo', label: '다시 하기', disabledWhy: pixelsFailed ?? (finish?.redo ? null : '다시 할 픽셀 없음'), run: () => pieceHistory('redo') }
       : { id: 'redo', label: '다시 하기', key: '⇧⌘Z', disabledWhy: mode !== 'paint' ? '칠하기에서 다시 함' : lockedWhy ?? (map?.redo.length ? null : '다시 할 칠하기 없음'), run: () => save(testMapRedo) }}
     note={mode === 'paint' ? (saveFailed || error || '끌어 그린 한 번 = 되돌리기 한 번')
       : mode === 'pixel' ? (pixelsFailed || pxNote || `조각 ${picked ?? ''}을 고치면 맵의 ${places.length}곳이 함께 바뀜`)

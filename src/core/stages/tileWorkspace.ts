@@ -241,18 +241,18 @@ async function cropMaterial(ctx: Context, doc: PixelDocument, edit: Extract<Tile
 
 export async function editTileWorkspace(target: StageTarget, hash: string, edit: TileWorkspaceEdit) {
   const ctx = await stageContext(target)
-  await graphLock(ctx.asset, async () => {
+  return graphLock(ctx.asset, async () => {
     const draft = await readDraft(ctx)
     if (!draft || documentHash(draft.document) !== hash) throw new Error('작업본이 바뀌었습니다. 다시 열어 주세요.')
     if (!(await readTileRequest(ctx.asset))) throw new Error('타일 작업본을 골라 주세요.')
     if (edit.kind === 'undo' || edit.kind === 'redo') {
       const stage = store(ctx)
       const id = (edit.kind === 'undo' ? draft.history.done : draft.history.undone).at(-1)
-      if (!id) return
+      if (!id) return viewStage(ctx)
       const bundle = await stage.readEdit(id)
       if (edit.kind === 'undo') await stage.undoEdit({ id, baseHash: hash, author: bundle.author })
       else await stage.redo({ id, baseHash: hash })
-      return
+      return viewStage(ctx)
     }
     if (edit.kind === 'add-variant') {
       const doc = draft.document
@@ -278,7 +278,7 @@ export async function editTileWorkspace(target: StageTarget, hash: string, edit:
       const checks = edit.repairProtected && ctx.asset.meta.kind === 'wall'
         ? await wallRepairChecks(ctx, draft) : undefined
       const { change, newMortar } = await tileWorkspacePaint(ctx, draft.document, edit, true, undefined, checks)
-      if (!change.cells.length) return
+      if (!change.cells.length) return viewStage(ctx)
       const changes: EditChange[] = [change]
       if (newMortar) {
         const before = draft.document.tileMortar ?? null
@@ -286,6 +286,7 @@ export async function editTileWorkspace(target: StageTarget, hash: string, edit:
       }
       await store(ctx).saveEdit({ author: 'human', baseHash: hash, reason: edit.repairProtected ? WALL_REPAIR_REASON : edit.seam ? '재질 이음새 쌍 손질' : '타일 픽셀 칠하기', changes })
     }
+    // The next stroke must start from our write, even if another window saves immediately after it.
+    return viewStage(ctx)
   })
-  return viewStage(ctx)
 }

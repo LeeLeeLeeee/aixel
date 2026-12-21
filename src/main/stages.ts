@@ -784,13 +784,13 @@ export function registerStageIpc(): void {
   })
   handleErrorIpc(STAGE_IPC.listTestMapUnderlays, '바탕 재질 불러오기', 'read-failed', (_event, target: StageTarget) => testMapUnderlays(target.root, target.assetId))
   handleErrorIpc(STAGE_IPC.readEdgeShape, '경계 모양 불러오기', 'read-failed', (_event, target: StageTarget) => readEdgeShape(target.root, target.assetId))
-  ipcMain.handle(STAGE_IPC.saveEdgeShape, async (_event, target: StageTarget, file: TileEdgeFile, remove?: boolean) => {
+  ipcMain.handle(STAGE_IPC.saveEdgeShape, async (_event, target: StageTarget, file: TileEdgeFile, remove?: boolean, base?: TileEdgeFile) => {
     try {
       if (remove === true) {
-        await removeEdgeShape(target.root, target.assetId, file.revision)
+        await removeEdgeShape(target.root, target.assetId, file.revision, base)
         return { ok: true, map: { ...file, revision: 0 } }
       }
-      return { ok: true, map: await saveEdgeShape(target.root, target.assetId, file) }
+      return { ok: true, map: await saveEdgeShape(target.root, target.assetId, file, base) }
     } catch (error) {
       captureError(error)
       return { ok: false, error: messageOf(error) }
