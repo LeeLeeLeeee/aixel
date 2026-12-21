@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import * as state from '../../src/core/stages/state'
+import { describe, expect, it, vi } from 'vitest'
 import { rm } from 'node:fs/promises'
 import { exists } from '../../src/core/fsx'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
@@ -294,4 +295,23 @@ it('앱 종료 뒤 손대지 않은 작업본만 정리하고 되돌린 획은 �
   await resumed.discard()
   await resumed.release()
   expect(await exists(new StageStore(asset, resumed.stageId).dir)).toBe(false)
+})
+
+it('부모 비교 직후 다른 창이 저장해도 다시 적용할 수 있는 충돌로 알린다', async () => {
+  const { stage, asset, target } = await opened()
+  const doc = stage.kindPanel!.layered!.doc
+  const hash = stage.draft!.documentHash
+  const { stageId } = await openLayerPaint(target('04-layers'), hash, 'spray', 'cuts')
+  const original = state.setLayered
+  const race = vi.spyOn(state, 'setLayered').mockImplementationOnce(async (...args) => {
+    await original(target('04-layers'), hash, { ...doc,
+      layers: doc.layers.map(layer => layer.id === 'spray' ? { ...layer, name: '새 물보라' } : layer) }, '이름 변경')
+    return original(...args)
+  })
+  try {
+    await expect(applyLayerPaint(target(stageId))).rejects.toMatchObject({ retryHash: expect.any(String) })
+    expect(await new StageStore(asset, stageId).hasDraft()).toBe(true)
+  } finally {
+    race.mockRestore()
+  }
 })

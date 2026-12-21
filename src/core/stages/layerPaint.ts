@@ -49,6 +49,25 @@ function checkParent(opened: DraftOrigin['layerPaint'], current: string, picture
   if (retryHash !== current) throw new LayerPaintConflict(current)
 }
 
+// A parent can change between checkParent and the guarded save. Read it again on rejection.
+async function savePicture(store: StageStore<LayersDoc>, hash: string, layerId: string, opened: DraftOrigin['layerPaint'],
+  save: () => Promise<StageView>): Promise<StageView> {
+  try {
+    return await save()
+  } catch (error) {
+    if (!await store.hasDraft()) throw new LayerPaintConflict(null)
+    const { document } = await store.readDraft()
+    const current = documentHash(document)
+    if (current !== hash) {
+      const picture = layerId === TILE_MOTION_PAINT
+        ? (document.finish?.kind === 'tileset' ? document.finish.motion : null)
+        : document.layered?.layers.find(item => item.id === layerId)?.body
+      checkParent({ parent: hash, picture: opened?.picture ?? '' }, current, picture ?? null)
+    }
+    throw error
+  }
+}
+
 async function layersDraft(asset: AssetHandle): Promise<{ store: StageStore<LayersDoc>; document: LayersDoc; layered: LayeredDoc }> {
   const store = new StageStore<LayersDoc>(asset, PROP_LAYERS_STAGE)
   if (!(await store.hasDraft())) throw new Error('레이어 편집 작업본이 없습니다. 단계를 다시 열어 주세요.')
@@ -223,7 +242,7 @@ export async function applyLayerPaint(target: StageTarget, retryHash?: string): 
     pictures.push(picture)
     cuts.push(pngUrl(encodePng(part === 'mask' ? maskPicture(picture) : picture)))
   }
-  const { document, layered } = await layersDraft(asset)
+  const { document, layered, store } = await layersDraft(asset)
   const hash = documentHash(document)
   checkParent(origin?.layerPaint, hash, layered.layers.find(item => item.id === layerId)?.body ?? null, retryHash)
   const { layer } = paintBox(layered, layerId, part)
@@ -246,8 +265,9 @@ export async function applyLayerPaint(target: StageTarget, retryHash?: string): 
   const what = part === 'pattern' ? '무늬' : part === 'mask' ? '모양' : '그림'
   const reason = `${layer.name} ${what} 직접 그리기`
   const object = part === 'pattern' ? '무늬를' : `${what}을`
-  const stage = await setLayered({ ...target, stageId: PROP_LAYERS_STAGE }, hash, next, reason,
-    palette.length > document.palette.length ? palette : undefined)
+  const stage = await savePicture(store, hash, layerId, origin?.layerPaint, () =>
+    setLayered({ ...target, stageId: PROP_LAYERS_STAGE }, hash, next, reason,
+      palette.length > document.palette.length ? palette : undefined))
   await removeDrawing(scratchStore)
   return { stage, message: `「${layer.name}」 ${object} 레이어에 넣었습니다. 레이어 편집의 [되돌리기]로 돌아갈 수 있습니다.` }
 }
@@ -299,13 +319,10 @@ async function applyTileMotionPaint(target: StageTarget, part: LayerPaintPart, r
   const hash = documentHash(document)
   checkParent(origin?.layerPaint, hash, document.finish?.kind === 'tileset' ? document.finish.motion ?? null : null, retryHash)
   const where = { ...target, stageId: TILESET_MOTION_STAGE }
-  let stage: StageView
-  if (part === 'mask') {
-    refuseMaskColors(picture, null)
-    stage = await putTileMotionMask(where, hash, maskPicture(picture))
-  } else {
-    stage = await putTileMotionPattern(where, hash, pngUrl(encodePng(picture)), 'drawn')
-  }
+  if (part === 'mask') refuseMaskColors(picture, null)
+  const stage = await savePicture(motionStore, hash, TILE_MOTION_PAINT, origin?.layerPaint, () =>
+    part === 'mask' ? putTileMotionMask(where, hash, maskPicture(picture))
+      : putTileMotionPattern(where, hash, pngUrl(encodePng(picture)), 'drawn'))
   await removeDrawing(scratchStore)
   return { stage, message: part === 'mask' ? '움직이는 곳을 넣었습니다. 움직임이 새 모양으로 다시 검사합니다.' : '무늬를 넣었습니다. 움직임이 새 무늬로 다시 굽습니다.' }
 }

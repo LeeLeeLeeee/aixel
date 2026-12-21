@@ -675,8 +675,8 @@ export class StageStore<D = unknown> {
 
   private async writeDraft(draft: DraftFile<D>, guard?: () => void | Promise<void>): Promise<void> {
     await writeJsonAtomic(this.draftPath, draft, guard ? {
-      beforeRename: async (path) => {
-        await this.hooks?.beforeRename?.(path)
+      beforeRename: async (path, tmp) => {
+        await this.hooks?.beforeRename?.(path, tmp)
         await guard()
       }
     } : this.hooks)
