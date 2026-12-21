@@ -98,7 +98,7 @@ export function configureStageRuns(service: StageRuns): void {
 const settingsPath = (): string => join(app.getPath('userData'), 'stage-settings.json')
 const defaultSettings: StageSettings = {
   // The stored value 'python3' has represented automatic discovery since before the rule file.
-  pythonPath: 'python3', agyDraw: true, defaultTool: 'codex',
+  pythonPath: 'python3', pythonAutomatic: true, agyDraw: true, defaultTool: 'codex',
   runDefaults: { claude: { account: null, model: null }, codex: { account: null, model: null }, agy: { model: null } }
 }
 let pythonProbe: { path: string; result: ReturnType<typeof checkPython> } | undefined
@@ -131,8 +131,9 @@ async function readSettings(): Promise<StageSettings> {
   const file = settingsPath()
   if (!(await exists(file))) return { ...defaultSettings }
   const saved = await readJson(file) as Partial<StageSettings>
+  const pythonPath = typeof saved.pythonPath === 'string' ? saved.pythonPath : defaultSettings.pythonPath
   return {
-    pythonPath: typeof saved.pythonPath === 'string' ? saved.pythonPath : defaultSettings.pythonPath,
+    pythonPath, pythonAutomatic: pythonPath === defaultSettings.pythonPath && saved.pythonAutomatic !== false,
     // M12e: on unless turned off. The earlier `agyDesign` (01 only, off unless turned on) is not read.
     agyDraw: saved.agyDraw !== false,
     defaultTool: saved.defaultTool && RUN_TOOLS.includes(saved.defaultTool) ? saved.defaultTool : defaultSettings.defaultTool,
@@ -140,8 +141,8 @@ async function readSettings(): Promise<StageSettings> {
   }
 }
 
-async function activePythonPath(path: string, requireDiscovery = false): Promise<string> {
-  if (path !== defaultSettings.pythonPath) return path
+async function activePythonPath({ pythonPath: path, pythonAutomatic }: StageSettings, requireDiscovery = false): Promise<string> {
+  if (!pythonAutomatic) return path
   const discovery = await discoverPython()
   if (requireDiscovery && discovery?.problem) throw new Error(discovery.problem)
   return discovery?.path ?? path
@@ -149,7 +150,7 @@ async function activePythonPath(path: string, requireDiscovery = false): Promise
 
 export async function getSettings(requireDiscovery = true): Promise<StageSettings> {
   const settings = await readSettings()
-  return { ...settings, pythonPath: await activePythonPath(settings.pythonPath, requireDiscovery) }
+  return { ...settings, pythonPath: await activePythonPath(settings, requireDiscovery) }
 }
 
 function probePython(path: string): ReturnType<typeof checkPython> {
@@ -173,8 +174,8 @@ export async function getStageRunOptions(request?: RunStartRequest): Promise<Pre
 }
 
 export async function getExportOptions(): Promise<{ resourceRoot: string; pythonPath?: string }> {
-  const { pythonPath } = await readSettings()
-  return { resourceRoot: app.getAppPath(), pythonPath: pythonPath === defaultSettings.pythonPath ? undefined : pythonPath }
+  const { pythonPath, pythonAutomatic } = await readSettings()
+  return { resourceRoot: app.getAppPath(), pythonPath: pythonAutomatic ? undefined : pythonPath }
 }
 
 function withRun(root: string, stage: StageView): StageView {
@@ -1135,10 +1136,10 @@ export function registerStageIpc(): void {
   })
   handleErrorIpc(STAGE_SETUP_IPC.settings, '설정 불러오기', 'read-failed', async () => settingsView(await getSettings(false)))
   handleErrorIpc(STAGE_SETUP_IPC.saveSettings, '설정 저장', 'ipc-rejected', async (_event, settings: StageSettings) => {
-    const configuredPath = (await readSettings()).pythonPath
-    const path = settings.pythonPath.trim() || defaultSettings.pythonPath
+    const path = settings.pythonPath.trim()
+    const pythonAutomatic = !path || (settings.pythonAutomatic === true && path === await activePythonPath(defaultSettings))
     const saved = {
-      pythonPath: path === await activePythonPath(configuredPath) ? configuredPath : path,
+      pythonPath: pythonAutomatic ? defaultSettings.pythonPath : path, pythonAutomatic,
       agyDraw: settings.agyDraw === true,
       defaultTool: settings.defaultTool && RUN_TOOLS.includes(settings.defaultTool) ? settings.defaultTool : defaultSettings.defaultTool,
       runDefaults: readRunDefaults(settings.runDefaults)
@@ -1146,13 +1147,13 @@ export function registerStageIpc(): void {
     const why = modelProblem(saved.runDefaults.claude.model) ?? modelProblem(saved.runDefaults.codex.model) ?? modelProblem(saved.runDefaults.agy?.model ?? null)
     if (why) throw new Error(why)
     await writeJsonAtomic(settingsPath(), saved)
-    const pythonPath = await activePythonPath(saved.pythonPath)
-    if (saved.pythonPath !== defaultSettings.pythonPath || !(await discoverPython()).problem) void probePython(pythonPath)
+    const pythonPath = await activePythonPath(saved)
+    if (!pythonAutomatic || !(await discoverPython()).problem) void probePython(pythonPath)
     return settingsView({ ...saved, pythonPath })
   })
   handleErrorIpc(STAGE_SETUP_IPC.python, 'Python 검사', 'python-runtime', async () => {
-    const { pythonPath: configuredPath } = await readSettings()
-    const discovery = configuredPath === defaultSettings.pythonPath ? await discoverPython() : undefined
+    const { pythonPath: configuredPath, pythonAutomatic } = await readSettings()
+    const discovery = pythonAutomatic ? await discoverPython() : undefined
     if (discovery?.problem) return { ok: false as const, code: 'python-runtime' as const, error: discovery.problem }
     const pythonPath = discovery?.path ?? configuredPath
     // A failed check is tried again, so Pillow and NumPy installed into the same Python are seen without a restart.
@@ -1162,8 +1163,8 @@ export function registerStageIpc(): void {
     captureError(status.error, { code: status.code })
     return { ...status, ...(status.missing && { installCommand: pythonInstallCommand(pythonPath, status.missing) }) }
   })
-  void readSettings().then(async ({ pythonPath }) => {
-    if (pythonPath === defaultSettings.pythonPath) {
+  void readSettings().then(async ({ pythonPath, pythonAutomatic }) => {
+    if (pythonAutomatic) {
       await discoverPython()
       return
     }

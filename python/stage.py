@@ -728,7 +728,7 @@ def tile_design_fit(image, spec, run_dir):
     image, cleared = clear_known_empty(image, keep, settings)
     result = tile_fit.fit(kind, image, settings, colors, keep, spec.get("logicalSize") if kind == "material" else None)
     if cleared is not None:
-        result["cleared"] = cleared | result["cleared"] if "cleared" in result else cleared
+        result["cleared"] = cleared
     return result, colors, base, keep
 
 
@@ -790,6 +790,7 @@ def edge_check(image, spec, run_dir):
         Image.fromarray(np.where(holes, 255, 0).astype(np.uint8)).save(run_dir / "band-holes.png")
     cleared = result.get("cleared")
     return {"ok": True, "colors": colors, "cleared": int(cleared.sum()) if cleared is not None else 0,
+            "specks": int(result["specks"].sum()) if "specks" in result else 0,
             "checks": [{"id": c["id"], "ok": bool(c["ok"]), "detail": c["detail"]} for c in result["checks"]]}
 
 
@@ -825,6 +826,11 @@ def tile_pixelize(image, spec, run_dir, skips=None):
             if row["id"] in ("wallWidth", "wallOutline") and not row["ok"]:
                 notes.append(check(row["id"], "조각 윤곽" if row["id"] == "wallOutline" else "조각 폭", False,
                                    row["detail"] + " 손질에서 표시된 칸을 고쳐 주세요.", "손질 필요", mask=marks))
+    specks = result.get("specks")
+    if specks is not None and specks.any():
+        count = int(specks.sum())
+        notes.append(check("bandSpecks", "띠 안 외딴 점", False, f"경계 띠 안에 떨어진 {count:,}픽셀을 남겼습니다. 의도한 장식인지 확인해 주세요.",
+                           f"{count:,}픽셀", mask=specks))
     cleared = result.get("cleared")
     if cleared is not None and cleared.any():
         count = int(cleared.sum())

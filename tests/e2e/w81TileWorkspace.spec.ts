@@ -1,6 +1,6 @@
 import { _electron as electron, expect, test, type Locator, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import rules from '../../resources/rules/tilesetRules.json'
 import { tilesetComposed, tilesetReferencePng } from '../../src/core/kinds/tileReferences'
@@ -28,10 +28,10 @@ import { currentStage, openStage } from './w82Tabs'
 const colors = ['#a0a0a0', '#808080', '#606060']
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 
-async function workspace(fixture: Awaited<ReturnType<typeof prepareTaskFixture>>, env?: Record<string, string>) {
+async function workspace(fixture: Awaited<ReturnType<typeof prepareTaskFixture>>, env?: Record<string, string>, pythonPath = process.env.AIXEL_TEST_PYTHON) {
   await mkdir(fixture.userData)
   await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({
-    agyDraw: false, pythonPath: process.env.AIXEL_TEST_PYTHON
+    agyDraw: false, pythonPath
   }))
   return electron.launch({ ...fixture.launch, env: { ...fixture.launch.env, ...env } })
 }
@@ -249,7 +249,9 @@ test('E02 · 벽의 막힌 후보는 별도로 손질하고 검사한 뒤 받아
     await touch.replaceDraft(oldDocument, 'human', { inputs: [], startedFrom: null }, await touch.readDraft())
     const finish = new StageStore<PixelDocument>(asset, '05-wall')
     const runFolder = join(asset.dir, 'runs')
-    app = await workspace(fixture)
+    const old = join(dirname(fixture.userData), 'old-python')
+    await writeFile(old, `#!/bin/sh\nexec "${process.env.AIXEL_TEST_PYTHON}" "$@"\n`, { mode: 0o755 })
+    app = await workspace(fixture, undefined, old)
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1400, height: 920 })
     await button(page, '종탑 벽').click()
@@ -306,7 +308,13 @@ test('E02 · 벽의 막힌 후보는 별도로 손질하고 검사한 뒤 받아
     await expect(page.getByRole('img', { name: '메우기 전' })).toBeVisible()
     await button(page, '견본 방').click()
     await expect.poll(marks).toBe(true)
+    await unlink(old)
+    await writeJsonAtomic(join(fixture.userData, 'stage-settings.json'), { agyDraw: false, pythonPath: process.env.AIXEL_TEST_PYTHON })
     await button(page, '다시 검사').click()
+    const notice = page.getByText(/실행 때와 다른 Python으로 다시 검사/)
+    await expect(notice).toBeVisible()
+    await expect(notice).toContainText(`${old} → ${process.env.AIXEL_TEST_PYTHON}`)
+    expect(JSON.parse(await readFile(join(runFolder, runId, 'prepared.json'), 'utf8')).pythonPath).toBe(old)
     await expect(button(page, '보호 칸 고치기')).toBeEnabled()
     await expect(button(page, '받기')).toHaveCount(0)
     await button(page, '보호 칸 고치기').click()

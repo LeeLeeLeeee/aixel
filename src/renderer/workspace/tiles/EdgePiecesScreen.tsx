@@ -507,6 +507,7 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
         <Line name="팔레트 밖 색" value="0" />
       </>}
       <Line name="되돌린 픽셀" value={`${report.restored} · 알림`} note />
+      {report.specks ? <Line name="띠 안 외딴 점" value={`${report.specks}픽셀 보존 · 장식인지 확인`} note /> : null}
       {report.cleared ? <Line name="빈 곳에서 지운 픽셀" value={`${report.cleared} · 알림`} note /> : null}
       {report.fitProblems.map((problem) => <p key={problem} className="ep-bad-text">{problem}</p>)}
       <p className="tm-dim">띠 밖은 앱이 모양대로 되돌림 · 남은 오류만 막힘</p>
@@ -659,6 +660,7 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
       where: [piece.empty > piece.closed ? `띠 안 빈 픽셀 ${piece.empty - piece.closed}` : '', piece.closed ? `닫힌 빈 곳 ${piece.closed}픽셀` : '', piece.offPalette ? `팔레트 밖 ${piece.offPalette}` : '', piece.seams ? `맞닿음 ${piece.seams}` : ''].filter(Boolean).join(' · ') })),
     ...report.fitProblems.map((problem, i) => ({ id: `fit-${i}`, level: 'block' as const, label: '픽셀 맞춤', where: problem })),
     ...(report.restored ? [{ id: 'restored', level: 'warn' as const, label: '띠 밖 되돌림', where: `${report.restored}픽셀` }] : []),
+    ...(report.specks ? [{ id: 'specks', level: 'warn' as const, label: '띠 안 외딴 점', where: `${report.specks}픽셀 보존` }] : []),
     ...(report.cleared ? [{ id: 'cleared', level: 'warn' as const, label: '빈 곳 지움', where: `${report.cleared}픽셀` }] : []),
     ...(report.manyChanged ? [{ id: 'many', level: 'warn' as const, label: '띠 안 바뀜', where: `${Math.round(report.changed / report.band * 100)}%` }] : [])
   ] : []

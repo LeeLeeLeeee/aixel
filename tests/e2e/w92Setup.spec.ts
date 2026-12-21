@@ -69,6 +69,14 @@ test('기본 Python에 모듈이 없으면 pyenv에서 찾아 표시하고, 직�
       await expect(settings.getByText('저장됨', { exact: true })).toBeVisible()
       await expect(status).toHaveText('자동으로 찾음 · 3.13.5')
       expect(await saved()).toMatchObject({ pythonPath: 'python3', agyDraw: true })
+      await path.fill('python3')
+      await settings.getByRole('button', { name: '저장', exact: true }).click()
+      await expect(status).toHaveText('사용 불가 · Pillow 없음 · NumPy 없음')
+      expect(await saved()).toMatchObject({ pythonPath: 'python3', pythonAutomatic: false })
+      await path.fill('')
+      await settings.getByRole('button', { name: '저장', exact: true }).click()
+      await expect(status).toHaveText('자동으로 찾음 · 3.13.5')
+      expect(await saved()).toMatchObject({ pythonPath: 'python3', pythonAutomatic: true })
       await path.fill(fixture.manual)
       await settings.getByRole('button', { name: '저장', exact: true }).click()
       await expect(status).toHaveText('사용 불가 · NumPy 없음')
@@ -186,10 +194,13 @@ test('라이브러리 시안에서 시작하면 이름의 양끝 공백을 자�
     const lib = fixture.library
     const { asset } = await createCharacter(lib.root, { name: '토리', request: '도토리 머리 아이', gameId: null, partRig: 'biped' })
     const { asset: existing } = await createCharacter(lib.root, { name: '토리 3', request: '다른 아이', gameId: null, partRig: 'biped' })
+    const longName = '긴'.repeat(38) + '원본'
+    const { asset: long } = await createCharacter(lib.root, { name: longName, request: '세 번째 아이', gameId: null, partRig: 'biped' })
     asset.meta.name = ' 토리 '
     existing.meta.name = ' 토리 3 '
     await Promise.all([saveAssetMeta(asset), saveAssetMeta(existing)])
     const bytes = await readFile(join(DESIGN_PICTURES, 'cand1.png'))
+    await appendDesignCandidates({ root: lib.root, assetId: long.meta.assetId, stageId: '01-design' }, [{ bytes, tool: 'codex' }])
     await appendDesignCandidates({ root: lib.root, assetId: asset.meta.assetId, stageId: '01-design' }, [{ bytes, tool: 'codex' }])
     await fixture.run(async (page) => {
       await openNewAsset(page)
@@ -213,6 +224,10 @@ test('라이브러리 시안에서 시작하면 이름의 양끝 공백을 자�
         await backToLibrary(page)
         await openNewAsset(page)
       }
+      const original = source.locator('option').filter({ hasText: longName })
+      await source.selectOption(await original.getAttribute('value') ?? '')
+      await expect(name).toHaveAttribute('placeholder', new RegExp('「' + longName.slice(0, 38) + ' 2」'))
+      await expect(page.getByText('원본 이름 · ' + longName, { exact: true })).toBeVisible()
       expect(await fixture.calls()).toHaveLength(0)
     })
   } finally {

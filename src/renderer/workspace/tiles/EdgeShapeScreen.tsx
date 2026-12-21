@@ -315,9 +315,10 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
   // ── the piece brush ──
   const pickedLocked = picked !== null ? edgeLocked(picked, grid, values.anchor) : null
   const boundless = picked === 0 || picked === 15
+  const brushing = tool === 'upper' || tool === 'lower' || tool === 'erase'
   const brushWhy = lockedWhy ?? (quarter ? '쿼터뷰는 안쪽 모양만 · 붓 없음' : picked === null ? '조각을 고른 뒤' : boundless ? '경계 없는 조각 · 잠김' : null)
   const paintBrush = (x: number, y: number, into: string[]): void => {
-    if (picked === null || !pickedLocked || (tool !== 'upper' && tool !== 'lower' && tool !== 'erase')) return
+    if (picked === null || !pickedLocked || !brushing) return
     const half = Math.floor(brushSize / 2)
     for (let dy = 0; dy < brushSize; dy++) for (let dx = 0; dx < brushSize; dx++) {
       const px = x - half + dx, py = y - half + dy
@@ -384,9 +385,8 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
   const goView = (next: View, piece: number | null = picked): void => {
     setView(next)
     setDraft(null)
-    if (next === 'map') return setTool('pick')
-    // Quarter view has no piece brush: places are still picked on the map.
-    setTool(quarter ? 'pick' : 'upper')
+    setTool('pick')
+    if (next === 'map') return
     // Without a piece picked, the first one the map uses that has a boundary.
     const used = uses.findIndex((n, m) => n > 0 && m !== 0 && m !== 15)
     setPicked(piece ?? (used >= 0 ? used : 6))
@@ -457,9 +457,9 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
     </div>
     <div ref={winSurface} style={{ position: 'relative', width: winWidth, height: winHeight }}>
       <canvas ref={winCanvas} className="es-win-canvas" {...winBitmap} role="img" aria-label="조각 픽셀"
-        style={{ ...winBitmap?.style, cursor: brushWhy ? 'not-allowed' : 'crosshair' }}
+        style={{ ...winBitmap?.style, cursor: !brushing ? 'default' : brushWhy ? 'not-allowed' : 'crosshair' }}
         onPointerDown={(event) => {
-          if (brushWhy || event.button !== 0 || picked === null || (tool !== 'upper' && tool !== 'lower' && tool !== 'erase')) return
+          if (brushWhy || event.button !== 0 || picked === null || !brushing) return
           event.currentTarget.setPointerCapture(event.pointerId)
           const into = (brush[String(picked)] ?? '.'.repeat(grid.width * grid.height)).split('')
           const { x, y } = winAt(event)
@@ -700,7 +700,7 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
         onZoomArea={(area) => { if (area) setZoomTo('area', area); else setZoomTo(typeof zoom === 'number' ? (zoom === 4 ? 4 : zoom * 2 as 2 | 4) : 1) }}
         onArea={(width, height) => setSpace((now) => now.width === width && now.height === height ? now : { width, height })} />
       {view === 'map' && !wipe && !thickCompare ? <span className="tm-tag tm-tag-right">{after}</span> : null}
-      {view === 'piece' && picked !== null ? <span className="tm-tag tm-tag-left">쓰인 자리 {places.length}곳 · {quarter ? '쿼터뷰는 안쪽 모양만 · 붓 없음' : '칠하는 대로 보임'}</span> : null}
+      {view === 'piece' && picked !== null ? <span className="tm-tag tm-tag-left">쓰인 자리 {places.length}곳 · {quarter ? '쿼터뷰는 안쪽 모양만 · 붓 없음' : brushing ? '칠하는 대로 보임' : '붓을 골라 칠하기'}</span> : null}
       {workWindow}
       {confirmWindow}
     </div>
@@ -712,7 +712,7 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
     { id: 'erase', icon: 'eraser' as const, label: '붓질 지우개 · 앱이 만든 모양으로', pressed: tool === 'erase', disabledWhy: brushWhy, run: () => setTool('erase') }
   ]
   const viewTools = [
-    ...(view === 'map' || quarter ? [{ id: 'pick', icon: 'cursor' as const, label: '조각 고르기 · 자리를 누름', pressed: tool === 'pick', run: () => setTool('pick') }] : []),
+    { id: 'pick', icon: 'cursor' as const, label: '조각 고르기 · 자리를 누름', pressed: tool === 'pick', run: () => setTool('pick') },
     { id: 'hand', icon: 'hand' as const, label: '손 · 끌어 옮기기', pressed: tool === 'hand', run: () => setTool('hand') },
     { id: 'zoom', icon: 'zoom_in' as const, label: '확대 · 끌면 그 영역 맞춰 보기', pressed: tool === 'zoom', run: () => setTool('zoom') },
     { id: 'fit', icon: 'fit' as const, label: '맞춰 보기', pressed: zoom === 'fit', run: () => setZoomTo('fit') }
@@ -762,7 +762,7 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
     checks={null}
     undo={{ id: 'undo', label: '되돌리기', key: '⌘Z', disabledWhy: lockedWhy ?? (history.undo.length ? null : '되돌릴 바꿈 없음'), run: () => step('undo') }}
     redo={{ id: 'redo', label: '다시 하기', key: '⇧⌘Z', disabledWhy: lockedWhy ?? (history.redo.length ? null : '다시 할 바꿈 없음'), run: () => step('redo') }}
-    note={saveFailed || error || (view === 'piece' && !quarter ? '끌어 칠한 한 번 = 되돌리기 한 번' : changed || brushed.length ? '값 하나 바꿈 = 되돌리기 한 번' : '앱이 만든 모양 · AI 실행 없음')}
+    note={saveFailed || error || (view === 'piece' && !quarter ? brushing ? '끌어 칠한 한 번 = 되돌리기 한 번' : '붓을 고르면 칠할 수 있습니다.' : changed || brushed.length ? '값 하나 바꿈 = 되돌리기 한 번' : '앱이 만든 모양 · AI 실행 없음')}
     info={exampleMap && view === 'map' ? `예시 맵 · ${exampleMap.cols} × ${exampleMap.rows}칸`
       : map && mapShown ? `${map.cols} × ${map.rows}칸 · ${Number(scale.toFixed(2))}배${quarter ? ' · 쿼터뷰' : view === 'piece' && picked !== null ? ` · 작업 창 ${winScale}배` : ''}` : `조각 ${T} × ${grid.height} px`} />
 }

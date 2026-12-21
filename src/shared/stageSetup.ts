@@ -54,6 +54,7 @@ export type RigBody = 'biped' | 'quadruped' | 'custom'
 
 export interface StageSettings {
   pythonPath: string
+  pythonAutomatic?: boolean
   agyDraw: boolean
   defaultTool?: RunTool
   runDefaults: Record<AccountTool, RunDefaults> & { agy?: Pick<RunDefaults, 'model'> }

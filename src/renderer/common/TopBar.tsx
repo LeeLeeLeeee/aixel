@@ -99,7 +99,7 @@ function PythonNotice(): React.JSX.Element | null {
     let live = true
     void window.aixelStageSetup.checkPython().then((status) => live && setPython(status), () => undefined)
     return () => { live = false }
-  }, [settings?.pythonPath, settingsOpen])
+  }, [settings?.pythonPath, settings?.pythonAutomatic, settingsOpen])
   if (!python || python.ok) return null
   return (
     <button type="button" className="btn btn-sm top-python" title={python.error} onClick={() => setSettingsOpen(true)}>
@@ -133,13 +133,13 @@ function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.Element 
     return () => { live = false }
   }, [pythonChecks])
   const why = draft && (modelProblem(draft.runDefaults.claude.model?.trim() || null) ?? modelProblem(draft.runDefaults.codex.model?.trim() || null) ?? modelProblem(draft.runDefaults.agy?.model?.trim() || null))
+  const pythonEdited = draft?.pythonPath !== settings?.pythonPath || draft?.pythonAutomatic !== settings?.pythonAutomatic
   const changed = !!edited && !!settings && (
-    edited.pythonPath !== settings.pythonPath || edited.agyDraw !== settings.agyDraw ||
+    pythonEdited || edited.agyDraw !== settings.agyDraw ||
     edited.defaultTool !== settings.defaultTool || edited.runDefaults.agy?.model !== settings.runDefaults.agy?.model ||
     ACCOUNT_TOOLS.some((tool) => edited.runDefaults[tool].account !== settings.runDefaults[tool].account ||
       edited.runDefaults[tool].model !== settings.runDefaults[tool].model)
   )
-  const pythonEdited = draft?.pythonPath !== settings?.pythonPath
   const shownPython = pythonEdited ? null : python
   const pythonReady = python?.ok === true && !python.automatic
   const installCommand = shownPython?.ok === false ? shownPython.installCommand : undefined
@@ -174,11 +174,11 @@ function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.Element 
         <>
           <details key={pythonReady ? 'ready' : 'check'} open={!pythonReady}>
             <summary>Python 도구</summary>
-            <p className="hint">픽셀·정리 스크립트</p>
+            <p className="hint">픽셀·정리 스크립트 · 비우고 저장하면 자동으로 찾습니다.</p>
             <label className="field-label" htmlFor="python-path">
               Python 파일 위치
             </label>
-            <input id="python-path" className="input" value={draft.pythonPath} onChange={(e) => setEdited({ ...draft, pythonPath: e.target.value })} disabled={saving} />
+            <input id="python-path" className="input" value={draft.pythonPath} onChange={(e) => setEdited({ ...draft, pythonPath: e.target.value, pythonAutomatic: !e.target.value.trim() })} disabled={saving} />
             <p className="hint" role="status" title={shownPython?.ok === false ? shownPython.error : undefined}>
               {pythonEdited && !saving ? '저장 후 검사' : pythonStatusText(shownPython)}
             </p>

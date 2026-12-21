@@ -32,7 +32,7 @@ async function croppedFixture(name: 'w85-snow' | 'w85-quarter-cover', at: { x: n
 async function inspect(dir: string) {
   const { stdout } = await run(python, ['-B', 'python/stage.py', '--edge-check', dir])
   return JSON.parse(stdout) as {
-    ok: boolean; message?: string; colors: string[]; cleared: number
+    ok: boolean; message?: string; colors: string[]; cleared: number; specks: number
     checks: { id: string; ok: boolean; detail: string }[]
   }
 }
@@ -64,13 +64,13 @@ async function check(dir: string) {
   return { counts, empty, report, shape, band, placed, holes }
 }
 
-it('실제 옆뷰 AI 결과에서 허용 띠 안의 열린 경계를 받아들이고 외딴 점을 지운다', async () => {
+it('실제 옆뷰 AI 결과에서 허용 띠 안의 열린 경계를 받아들이고 외딴 점을 보존해 알린다', async () => {
   const { counts, empty, report } = await check(await fixture('side'))
   expect(report.checks.find(({ id }) => id === 'alpha')?.ok).toBe(true)
   expect(empty).toBe(0)
   expect(counts.pieces.every((piece) => piece.offPalette === 0)).toBe(true)
   expect(counts).toMatchObject({ pairs: 128, seamPixels: 0 })
-  expect(report.cleared).toBe(27)
+  expect(report).toMatchObject({ cleared: 0, specks: 27 })
 })
 
 it('실제 쿼터뷰 AI 결과에서 마름모 가장자리를 되돌리고 128쌍이 이어진다', async () => {

@@ -228,7 +228,60 @@ class EmptyLowerFit(unittest.TestCase):
                 self.assertFalse(sky_cell_alpha(tile, 3, settings))
                 self.assertTrue(sky_cell_alpha(picture[py:py + h, px:px + w, 3], 3, settings))
 
-    def test_empty_lower_band_thresholds_keep_an_open_contour_and_clear_a_speck(self):
+    def test_closing_a_one_pixel_channel_creates_a_hole(self):
+        island = np.zeros((11, 11, 4), dtype=np.uint8)
+        island[3:8, 3:8] = 255
+        island[4:7, 4:7] = 0
+        island[3, 5] = 0
+        band = np.zeros((11, 11), dtype=bool)
+        band[3, 5] = True
+        drawn = island.copy()
+        drawn[3, 5] = 255
+        specks, holes = tile_fit.empty_lower_band(drawn, island, band)
+        self.assertFalse(specks.any())
+        self.assertEqual(holes.sum(), 9)
+
+    def test_old_pocket_cannot_hide_a_newly_closed_channel(self):
+        island = np.full((9, 9, 4), 255, dtype=np.uint8)
+        island[4, 2] = 0
+        island[4, 4:] = 0
+        band = np.zeros((9, 9), dtype=bool)
+        band[4, [3, 6]] = True
+        drawn = island.copy()
+        drawn[4, 3] = 0
+        drawn[4, 6] = 255
+        _, holes = tile_fit.empty_lower_band(drawn, island, band)
+        self.assertFalse(holes[4, 2])
+        self.assertTrue(holes[4, 4:6].all())
+
+    def test_source_hole_touching_a_blocked_reference_channel(self):
+        a = np.full((10, 10), 255, dtype=np.uint8)
+        a[4, 5:] = 0
+        mask = Image.fromarray(a)
+        source = a.repeat(4, 0).repeat(4, 1)
+        source[16, 19] = 0
+
+        def holes():
+            return tile_fit.tileset_source_holes(Image.fromarray(source), mask, Image.new('L', mask.size), cover_shape=mask)
+
+        self.assertIsNone(holes())
+        source[16:20, 22] = 255
+        defects = holes()
+        self.assertIsNotNone(defects)
+        self.assertTrue(defects[4, 4])
+        self.assertEqual(defects.sum(), 1)
+
+    def test_reference_pocket_does_not_hide_a_deeper_cut(self):
+        a = np.full((10, 10), 255, dtype=np.uint8)
+        a[4, 5] = 0
+        mask = Image.fromarray(a)
+        source = a.repeat(4, 0).repeat(4, 1)
+        source[16, 18:20] = 0
+        defects = tile_fit.tileset_source_holes(Image.fromarray(source), mask, Image.new("L", mask.size), cover_shape=mask)
+        self.assertIsNotNone(defects)
+        self.assertTrue(defects[4, 4])
+
+    def test_empty_lower_band_thresholds_keep_an_open_contour_and_a_speck(self):
         for view in ("top-down", "side", "quarter"):
             with self.subTest(view=view):
                 settings, picture, band = edge_island(view)
@@ -245,9 +298,9 @@ class EmptyLowerFit(unittest.TestCase):
                 placed = result["placed"]
                 self.assertEqual(placed[opens][3], 0)
                 self.assertEqual(placed[keeps][3], 255)
-                self.assertEqual(placed[speck][3], 0)
-                self.assertTrue(result["cleared"][speck])
-                self.assertEqual(int(result["cleared"].sum()), 1)
+                self.assertEqual(placed[speck][3], 255)
+                self.assertTrue(result["specks"][speck])
+                self.assertEqual(int(result["specks"].sum()), 1)
                 np.testing.assert_array_equal(placed[~band], picture[~band])
 
     def test_empty_lower_band_keeps_an_enclosed_gap_as_a_blocking_hole(self):

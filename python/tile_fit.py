@@ -502,12 +502,16 @@ def tileset_source_holes(alpha, mask, inner, repairable=None, cover_shape=None):
     # Enclosed holes also count in the edge band where an open contour may be adjusted.
     enclosed = transparent & ~exterior_transparency(alpha)
     if cover_shape is not None and (missing & enclosed).any():
-        # Transparency that reaches the reference's clear lower area follows the cover contour.
-        clear_lower = np.asarray(cover_shape.resize(alpha.size, Image.Resampling.NEAREST)) == 0
+        # Only an existing pocket can have a one-source-pixel step at the required face.
+        # A newly sealed channel or a deeper cut still needs inspection.
+        reference = cover_shape.resize(alpha.size, Image.Resampling.NEAREST)
+        outside = exterior_transparency(reference)
+        pockets = (np.asarray(reference) == 0) & ~outside
+        contour = dilate(transparent & ~expected, connectivity=4)
         for group in connected_components(enclosed):
             cells = tuple(zip(*group))
-            if clear_lower[cells].any():
-                enclosed[cells] = False
+            if pockets[cells].any() and not outside[cells].any():
+                enclosed[cells] &= ~contour[cells]
     defects = missing & (interior | enclosed)
     if not defects.any():
         return None
@@ -830,30 +834,31 @@ def edge_fit_message(detail):
 
 
 def empty_lower_band(placed, island, band):
-    """Clear strays on the empty side and find newly enclosed transparent regions."""
+    """Flag isolated marks on the empty side and find newly enclosed transparent regions."""
     opaque = placed[..., 3] == 255
     locked_material = dilate(opaque & ~band, connectivity=8)
     empty_side = island[..., 3] == 0
-    cleared = np.zeros_like(band)
+    specks = np.zeros_like(band)
     for group in connected_components(opaque & band, connectivity=8):
         if len(group) > EMPTY_BAND_SPECK_SIZE:
             continue
         cells = tuple(zip(*group))
         if empty_side[cells].all() and not locked_material[cells].any():
-            cleared[cells] = True
-    placed[cleared] = 0
+            specks[cells] = True
 
     alpha = placed[..., 3]
     enclosed = (alpha == 0) & ~exterior_transparency(Image.fromarray(alpha))
     # Keep regions already enclosed by the reference, including ones joined to empty space outside the band.
     reference_alpha = island[..., 3]
-    reference_enclosed = empty_side & ~exterior_transparency(Image.fromarray(reference_alpha))
+    reference_exterior = exterior_transparency(Image.fromarray(reference_alpha))
+    reference_enclosed = empty_side & ~reference_exterior
     protected_empty = reference_enclosed & ~band
     for group in connected_components(enclosed):
         cells = tuple(zip(*group))
         if protected_empty[cells].any() or reference_enclosed[cells].all():
-            enclosed[cells] = False
-    return cleared, enclosed
+            # A pocket can merge with a newly sealed channel. Only the channel was open before.
+            enclosed[cells] = reference_exterior[cells]
+    return specks, enclosed
 
 
 def fit(kind, source, settings, colors, keep=None, logical_size=None):
@@ -952,7 +957,7 @@ def fit(kind, source, settings, colors, keep=None, logical_size=None):
             design = design.copy()
             design[outside] = 0
             if joined_edge and has_empty_lower(settings):
-                result["cleared"], holes = empty_lower_band(placed, island, band)
+                result["specks"], holes = empty_lower_band(placed, island, band)
                 result["bandHoles"] = holes & sample_mask(settings)
     semi = int(((placed[..., 3] > 0) & (placed[..., 3] < 255)).sum())
     tile_alpha, alpha_detail = True, "빈 곳 없이 불투명하게 채움" if material else f"반투명 픽셀 {semi}개"
