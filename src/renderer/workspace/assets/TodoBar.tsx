@@ -81,7 +81,7 @@ export function TodoBar(p: NonNullable<CharacterNavigation['todo']> & {
           className={blocked ? 'ws-next ws-blocked' : 'ws-next'} onClick={click}
           usual={usual} generations={task === 'check' || task === 'motionPlan' || task === 'blocks' || next.id === 'fit' ? 0 : next.generations}
           label={blocked ? mapWords.blocked : next.label} />
-      : <button type="button" disabled={next.pending} title={next.pending ? next.disabledWhy ?? undefined : undefined}
+      : <button key={next.pressKey} type="button" disabled={next.pending} title={next.pending ? next.disabledWhy ?? undefined : undefined}
           className={blocked ? 'ws-next ws-blocked' : 'ws-next'} onClick={click}>{blocked ? mapWords.blocked : next.label}</button>)}
   </section>
 }
