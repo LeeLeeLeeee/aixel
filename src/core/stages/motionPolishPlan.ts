@@ -53,7 +53,7 @@ export async function shadeMotionCut(asset: AssetHandle, info: Record<string, Pa
   return skipped
 }
 
-/** Only shoes move to fit the floor. Keep the drawn root and the independent 3D projection. */
+/** Only shoes move to fit the floor. Keep the drawn root and its unshifted 3D comparison. */
 export function motionAnchors(joints: ReturnType<typeof projectJoints>, root: string, support: string[], dy: number, center?: PlacedPart) {
   const joint = joints.find(j => j.kind === 'joint' && j.part === root)!
   const projected = { x: joint.x, y: joint.y }
@@ -63,8 +63,7 @@ export function motionAnchors(joints: ReturnType<typeof projectJoints>, root: st
   return { anchors: [placed, ...ankles], projected }
 }
 
-// Screen y is shifted during placement. Compare world contacts so merely reopening
-// the result does not mark a planted foot as changed.
+// Compare world contacts so reopening a cut does not change its pose hash.
 function poseHash({ pose, feet, support }: DraftPlacement['frames'][number]) {
   return hashJson([pose, support, Object.values(feet).map(f => f.world.toArray())])
 }
@@ -87,10 +86,9 @@ export async function currentPoses(asset: AssetHandle, settings: MotionSettings,
   const projections = frames.map(({ model, feet }, i) => {
     const cut = plan.cuts[i]
     if (live.cuts[i].poseHash !== cut.poseHash) return
-    // Recover the draft's cycle-wide vertical shift from a pinned contact.
-    // Another cut may have moved since placement, changing the live cycle bottom.
+    // Each cut keeps its original cycle shift. Older drafts pinned the projected contact row.
     const id = Object.keys(cut.feet)[0]
-    const dy = id ? cut.feet[id].y - Math.floor(feet[id].screen.y) : 0
+    const dy = cut.footShift ?? (id ? cut.feet[id].y - Math.floor(feet[id].screen.y) : 0)
     return { model, fit: { ...fit, ground: { ...fit.ground, y: fit.ground.y + dy } } }
   })
   return { live, projections }
@@ -111,21 +109,22 @@ export async function polishPlan(asset: AssetHandle, settings: MotionSettings, o
   let draft: DraftPlacement | undefined
   await draftPictures(asset, setup, fit, doc, direction.amount, options, result => { draft = result })
   if (!draft) throw new Error('부위 배치를 만들 수 없습니다.')
-  const { frames, document, placements, allowed, dy } = draft
+  const { frames, document, placements, allowed, dy, footTargets } = draft
   const { width, height } = document
   const { raw, info } = await motionLayerDraft(asset, document, rigLayer(setup)!, placements)
   raw.tags = [{ name: settings.request.name, from: raw.frames[0].id, to: raw.frames.at(-1)!.id, direction: 'forward', repeat: doc.loop ? 0 : 1 }]
   const shaded = structuredClone(raw)
   const cuts: PolishCut[] = []
+  const aligned = { ...fit, ground: { ...fit.ground, y: fit.ground.y + dy } }
   for (const [i, frame] of frames.entries()) {
     const id = doc.cuts[i].id
-    const data = cutRgba(fit, frame.pose, width, height, true, motionGround(doc), frame.model)
+    const data = cutRgba(aligned, frame.pose, width, height, true, motionGround(doc), frame.model)
     const pose = await asset.blobs.put(encodePng({ width, height, data }), 'png')
     const root = frame.model.template.parts.find(p => !p.parent)!.id
     const center = placements.get(id)?.find(p => info[p.partId]?.center)
     const targets = motionAnchors(projectJoints(fit, frame.model), root, frame.support, dy, center)
-    const feet = Object.fromEntries(Object.entries(frame.feet).map(([bone, f]) => [bone, { x: Math.floor(f.screen.x), y: Math.floor(f.screen.y) }]))
-    const cut: PolishCut = { id, key: !!doc.keys[id], pose, poseHash: poseHash(frame), rear: [...depthShade(fit, frame.model)], ...targets, feet, support: frame.support }
+    const cut: PolishCut = { id, key: !!doc.keys[id], pose, poseHash: poseHash(frame), rear: [...depthShade(fit, frame.model)],
+      ...targets, feet: footTargets[i], footShift: dy, support: frame.support }
     cuts.push(cut)
     cut.shadeSkipped = await shadeMotionCut(asset, info, shaded, cut, allowed)
   }

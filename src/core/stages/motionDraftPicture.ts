@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { MannequinFit } from '../../shared/mannequin'
-import { partMask } from '../../shared/mannequinModel'
+import { partMask, partSilhouetteBottom } from '../../shared/mannequinModel'
 import { motionGround } from '../../shared/bodyMotion'
 import { cutRgba, sheetFrame } from '../../shared/mannequinSheet'
 import type { MotionDoc } from '../../shared/mannequinMotion'
@@ -20,6 +20,7 @@ import { draftModelPlan, probeDocument } from './modelMotion'
 import { buildRigMotion, MODEL_MOTION_NOTICES } from './rigMotion'
 import { rigLayer } from './rigStages'
 import { motionAllowed, type PlacedPart } from './motionLayers'
+import { opaque as isOpaque } from './motionLocks'
 
 export interface DraftPlacement {
   frames: ReturnType<typeof projectMotion>
@@ -27,6 +28,20 @@ export interface DraftPlacement {
   placements: Map<string, PlacedPart[]>
   allowed: Record<string, string[]>
   dy: number
+  footTargets: Record<string, Point>[]
+}
+
+/** Keep projected contact X for foot lock; the shoe's Y follows the posed silhouette. */
+export function motionFootTargets(fit: MannequinFit, frames: DraftPlacement['frames'], groundY: number) {
+  const footTargets = frames.map(({ model, feet }) => Object.fromEntries(Object.entries(feet).map(([id, foot]) => [id, {
+    x: Math.floor(foot.screen.x),
+    y: partSilhouetteBottom(fit, model, id) ?? Math.floor(foot.screen.y)
+  }])))
+  const supported = frames.flatMap(({ support }, i) => support.flatMap(id => footTargets[i][id]?.y ?? []))
+  const dy = groundY - Math.max(groundY, ...supported)
+  // Apply the same shift to every foot in the cycle, including swing and airborne feet.
+  for (const targets of footTargets) for (const target of Object.values(targets)) target.y += dy
+  return { footTargets, dy }
 }
 
 /** Use the turned tile's own cells after foot snapping, clipping and overdraw. */
@@ -52,10 +67,10 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
     })
     return { warnings, models }
   }
-  // Keep the same vertical offset for the entire cycle, including airborne cuts.
-  const bottom = Math.max(...frames.flatMap(f => Object.values(f.feet).map(foot => Math.floor(foot.screen.y))))
   const source = rigLayer(setup)!
-  const dy = Math.min(0, source.skeleton!.groundY - bottom)
+  const { footTargets, dy } = motionFootTargets(fit, frames, source.skeleton!.groundY)
+  // The IK solver needs the projected joint/contact displacement, including the cycle shift.
+  const shifted = { ...fit, ground: { ...fit.ground, y: fit.ground.y + dy } }
   for (const frame of frames) for (const foot of Object.values(frame.feet)) foot.screen.y += dy
   const { plan, skeleton } = await draftModelPlan(asset, setup, fit, doc, 0, frames)
   const document = probeDocument(setup, doc.cuts)
@@ -71,7 +86,6 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
     const effects = new Set(layer.parts.filter(p => p.role === 'fx').map(p => p.id))
     const parts = new Map(layer.parts.map(p => [p.id, bones.get(p.joint ?? p.id) ?? p.id]))
     const { width, height } = document
-    const aligned = { ...fit, ground: { ...fit.ground, y: fit.ground.y + dy } }
     const checks: VisibleCut[] = []
     const { legs, hands } = limbRoles(frames[0].model)
     const used = new Map<string, Set<string>>()
@@ -99,12 +113,13 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
         for (let j = 0; j < image.width * image.height; j++) if (image.data[j * 4 + 3]) cells.push(j)
         if (!cells.length) continue
         visible[part] = 0
-        const foot = frame.feet[part]
-        if (foot) {
-          const row = Math.floor(cells.at(-1)! / image.width)
-          const sole = cells.filter(j => Math.floor(j / image.width) === row)
-          x = Math.floor(foot.screen.x) - sole[Math.floor(sole.length / 2)] % image.width
-          y = Math.floor(foot.screen.y) - row
+        const foot = footTargets[i][part]
+        const solid = foot ? cells.filter(j => isOpaque(image, j)) : []
+        if (foot && solid.length) {
+          const row = Math.floor(solid.at(-1)! / image.width)
+          const sole = solid.filter(j => Math.floor(j / image.width) === row)
+          x = foot.x - sole[Math.floor(sole.length / 2)] % image.width
+          y = foot.y - row
         }
         const opaque = coverage.get(part) ?? new Set<number>()
         coverage.set(part, opaque)
@@ -118,7 +133,7 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
         }
         draws.push({ place: { ...place }, part, image, x, y, cells: projected, pivot: shape.pivot, shape })
       }
-      const mask = partMask(aligned, frame.model, width, height)
+      const mask = partMask(shifted, frame.model, width, height)
       orderLimbEnds(draws, frame.model, mask)
       for (const { place, part, image, x, y, cells, pivot } of draws) {
         if (capture) placed.push({ ...place, x, y, bone: part, image, pivot })
@@ -147,9 +162,9 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
       })
       const feet = Object.keys(frame.feet)
       const limbs = { visible, feet, hands: [...hands] }
-      const occluded = expectedOcclusions(aligned, frame.model, mask, limbs, coverage, owners)
+      const occluded = expectedOcclusions(shifted, frame.model, mask, limbs, coverage, owners)
       checks.push({ ...limbs, occluded, support: frame.support,
-        legBottom, soleBottom: feet.length ? Math.max(...feet.map(id => Math.floor(frame.feet[id].screen.y))) : null })
+        legBottom, soleBottom: feet.length ? Math.max(...feet.map(id => footTargets[i][id].y)) : null })
     }
     const allowed = motionAllowed(document, used)
     const pictures = previews.map(({ flat, rear, owners, coverage, layers }) => {
@@ -157,7 +172,7 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
       return `data:image/png;base64,${encodePng(flat).toString('base64')}`
     })
     visibleChecks(checks, doc.loop).forEach((issues, i) => warnings[i].push(...issues))
-    capture?.({ document, frames, placements: captured, allowed, dy })
+    capture?.({ document, frames, placements: captured, allowed, dy, footTargets })
     return { warnings, pictures }
   } finally {
     await rm(folder, { recursive: true, force: true })
