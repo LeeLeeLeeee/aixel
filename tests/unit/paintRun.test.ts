@@ -94,6 +94,23 @@ ${waitForCancel ? "setTimeout(finish, 60000)" : 'finish()'}
 }
 
 describe('2D 그림 AI 실행', () => {
+  it('마스크 한 장 뒤 두 번째 생성에서 중단해도 받은 그림을 비교하고 비용을 안내한다', async () => {
+    const s = await setup()
+    await writeFile(s.program, `#!/usr/bin/env node
+require('node:fs').copyFileSync(${JSON.stringify(s.output)}, 'out/candidate-1.png')
+for (const id of ['one', 'two']) console.log(JSON.stringify({type:'item.started',item:{type:'tool_call',tool:'image_generation',id}}))
+setTimeout(() => process.exit(1), 30000)
+`)
+    const started = await s.start('codex')
+    if (!started.ok) throw new Error(started.error)
+    const { runId } = started.run
+    expect(await s.runner.settled(runId)).toMatchObject({
+      state: 'done', decision: 'waiting',
+      progress: { generation: { limit: 1, attempted: 2 }, generationNotice: expect.stringContaining('비용') }
+    })
+    expect(await readFile(join(s.work(runId), 'prompt.txt'), 'utf8')).toContain('총 1장까지만')
+  })
+
   it.each([
     { stop: true, truncated: 'none' },
     { stop: true, truncated: 'last' },

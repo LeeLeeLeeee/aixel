@@ -71,7 +71,7 @@ it('05 잡는 점, 06 그리기와 점 찍기에 서로 다른 범위를 적용�
   const itemRef = versionRef(asset, await item.commitVersion('human'))
   const drawing = await prepare('06-poses')
   expect(drawing).toMatchObject({ aiDraft: { from: 'document' }, scope: { cells: true, finish: null } })
-  expect(await prepareKindStageCli(drawing, await tempDir())).toMatchObject({ write: true, images: expect.any(Array) })
+  expect(await prepareKindStageCli(drawing, await tempDir())).toMatchObject({ write: true, images: expect.any(Array), draws: 1, prompt: expect.stringContaining('총 1장까지만') })
   if (drawing.aiDraft?.from !== 'document') throw new Error('자세를 그릴 문서가 필요합니다.')
   const poses = drawing.aiDraft.document
   const store = new StageStore<PixelDocument>(asset, '06-poses')
@@ -92,7 +92,7 @@ it('05 잡는 점, 06 그리기와 점 찍기에 서로 다른 범위를 적용�
   const held = poses.finish?.kind === 'poses' ? poses.finish.poses.held.frameId : ''
   const cuts = await prepare('06-poses', seen, { kind: 'redo', redo: { kind: 'cuts', reason: '칼끝이 짧음', frameIds: [held] } })
   expect(cuts).toMatchObject({ aiDraft: { from: 'draft' }, scope: { cells: true, finish: { kind: 'poses', poses: ['held'] } }, editableCuts: [held] })
-  expect(await prepareKindStageCli(cuts, await tempDir())).toMatchObject({ write: true })
+  expect(await prepareKindStageCli(cuts, await tempDir())).toMatchObject({ write: true, draws: 1 })
 })
 
 describe.skipIf(!pythonPath)('M6a Python과 효과 시트', () => {
@@ -295,7 +295,9 @@ describe.skipIf(!pythonPath)('M6a Python과 효과 시트', () => {
     const target = { root: lib.root, assetId: asset.meta.assetId, stageId: '04-frames' }
     const prepared = await prepareStageRun({ target, task: { kind: 'stage' }, worker, seenDraftHash: null }, { pythonPath, resourceRoot })
     expect(prepared.scope).toEqual({ cells: true, finish: null })
-    expect((await prepareKindStageCli(prepared, dir))?.images).toHaveLength(2)
+    const cli = await prepareKindStageCli(prepared, dir)
+    expect(cli?.images).toHaveLength(2)
+    expect(cli).toMatchObject({ draws: 1, prompt: expect.stringContaining('총 1장까지만') })
     const candidate = join(dir, 'out', 'candidate-1.png')
     await writeFile(candidate, encodePng(blankImage(16, 8)))
     await expect(completeKindStageCli(prepared, dir, () => {})).rejects.toThrow('시트 한 칸이 프레임보다 작습니다.')

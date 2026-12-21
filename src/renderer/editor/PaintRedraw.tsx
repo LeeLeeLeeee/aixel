@@ -49,6 +49,7 @@ export function PaintRedraw({ target, run, hash, blocked, smaller, busy, result,
     (!reason.trim() ? '다시 그릴 이유 먼저' : null)
 
   return <section className="pe-run">
+    {run?.progress.generationNotice && <p className="hint hint-warn">{run.progress.generationNotice}</p>}
     {going || waiting ? <>
       <p className="hint">{going ? run.state === 'queued' ? '다시 그리기 대기 중' : run.progress.lastLine || '다시 그리는 중' : '받아들이기 대기 중'}</p>
       {going && <button className="btn" type="button" disabled={busy || run.stopping} onClick={() => void perform(async () => {

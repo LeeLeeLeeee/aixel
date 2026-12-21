@@ -34,6 +34,11 @@ if (prompt?.includes('픽셀화용 영역을 찾습니다') || (codex && prompt?
     await mkdir('out', { recursive: true })
     await copyFile(args[args.indexOf('-i') + 1], join('out', 'candidate-1.png'))
     if (process.env.AIXEL_FAKE_STYLE_CALLS) await appendFile(process.env.AIXEL_FAKE_STYLE_CALLS, '{"kind":"picture"}\n')
+    if (plan.pictureEvents) {
+      match(prompt, /총 1장까지만/)
+      for (const event of plan.pictureEvents) process.stdout.write(JSON.stringify(event) + '\n')
+      await new Promise(resolve => setTimeout(resolve, 30000))
+    }
   } else {
     const regions = [{ id: 'face', part: 'face', box: { x: .35, y: .25, width: .3, height: .35 }, outline: [[.36,.26],[.63,.26],[.63,.57],[.38,.57]] }]
     const { cuts } = JSON.parse(prompt.split('\n').find((line) => line.startsWith('{"rows":')))
@@ -70,6 +75,7 @@ if (codex && plan.codexEvents) {
   if (plan.savedOriginal) {
     await mkdir('out', { recursive: true })
     await copyFile(plan.savedOriginal, join('out', 'candidate-1.png'))
+    if (plan.savedSecond) await copyFile(plan.savedSecond, join('out', 'candidate-2.png'))
   }
   if (plan.ignoreTerm) process.on('SIGTERM', () => {})
   if (plan.pidFile) await writeFile(plan.pidFile, String(process.pid))

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { drawingLimit } from '../core/ai/drawingLimit'
 import { canonicalJson } from '../core/hash'
 import { asInt, asString } from '../core/json'
 import { libraryPaths, openLibrary } from '../core/library'
@@ -42,7 +43,7 @@ function codexChoice(options: PrepareStageOptions): Omit<RunChoice, 'tool'> {
 async function draw(
   root: string, prompt: string, references: string[], dir: string, options: PrepareStageOptions, signal: AbortSignal, source?: string,
   onDraw?: (choice: RunChoice) => void
-): Promise<Buffer> {
+): Promise<{ bytes: Buffer; generationNotice?: string }> {
   const output = join(dir, 'out', 'candidate-1.png')
   await mkdir(join(dir, 'out'))
   const sheet = await styleReferenceSheet(dir, references, source ? 1 : 0)
@@ -55,10 +56,12 @@ async function draw(
   }
   const choice: RunChoice = { ...codexChoice(options), tool: 'codex' }
   onDraw?.(choice)
-  const result = await codexStyleDraw(choice, dir, signal)({
+  let generationNotice: string | undefined
+  const result = await codexStyleDraw(choice, dir, signal, (notice) => { generationNotice = notice })({
     images: [...design, ...references],
     prompt: [
       '내장 이미지 생성 도구 image_gen으로 그림 한 장을 그립니다. 대표 그림과 시안의 역할은 아래 각 지시를 따릅니다.',
+      drawingLimit(1),
       generationImages.length ? `이미지 생성 도구에는 아래 PNG만 순서대로 보냅니다.\n${generationImages.join('\n')}` : '',
       sheet?.name,
       prompt,
@@ -80,7 +83,7 @@ async function draw(
   })
   signal.throwIfAborted()
   try {
-    return await readPng()
+    return { bytes: await readPng(), generationNotice }
   } catch {
     throw new Error(result.trim() ? `AI가 그린 PNG를 읽을 수 없습니다. ${result.trim().slice(0, 400)}` : 'AI가 그림을 보내지 않았습니다.')
   }
@@ -147,7 +150,7 @@ export function registerStyleRuns(getStageRunOptions: () => Promise<PrepareStage
         }
         const images = await Promise.all(edit.representativeImages.map((image) => styleImagePath(lib, target, image)))
         const options = await getStageRunOptions()
-        const bytes = await draw(lib.root, [
+        const { bytes, generationNotice } = await draw(lib.root, [
           `시험 그림\n그릴 대상\n${subject}`,
           '대상 하나를 투명 배경으로 그립니다. 본체가 한 장에 들어가게 두고 사방에 여백을 둡니다.',
           styleDescription(edit),
@@ -170,7 +173,7 @@ export function registerStyleRuns(getStageRunOptions: () => Promise<PrepareStage
         ])
         const quickFit: StyleQuickFit = quickImage ? { state: 'ready', image: quickImage } : { state: 'failed', error: fitError }
         signal.throwIfAborted()
-        return recordStyleTest(lib, target, { subject, version, edit, image, quickFit })
+        return recordStyleTest(lib, target, { subject, version, edit, image, quickFit, generationNotice })
       }))
     },
     async suggestFeatures(target) {
@@ -214,9 +217,9 @@ export function registerStyleRuns(getStageRunOptions: () => Promise<PrepareStage
             references.length ? STYLE_REFERENCE_RULE : '',
             features.length ? `남길 특징\n${styleFeatureLines(features)}` : ''
           ].filter(Boolean).join('\n\n')
-          let bytes: Buffer
+          let drawing: Awaited<ReturnType<typeof draw>>
           try {
-            bytes = await draw(asset.lib.root, prompt, references, dir, options, signal, source)
+            drawing = await draw(asset.lib.root, prompt, references, dir, options, signal, source)
           } catch (error) {
             if (signal.aborted) return { state: 'canceled' }
             return { state: 'draw-failed', error: errorText(error) }
@@ -228,7 +231,7 @@ export function registerStyleRuns(getStageRunOptions: () => Promise<PrepareStage
             signal.throwIfAborted()
             return { hash, ext: 'png', width, height, name }
           }
-          return { state: 'improved', original: await save('개선한 시안', bytes) }
+          return { state: 'improved', original: await save('개선한 시안', drawing.bytes), generationNotice: drawing.generationNotice }
         }, redrawJobKey(input)))
       } catch (error) {
         if (error instanceof Error && error.name === 'AbortError') return ok({ state: 'canceled' })

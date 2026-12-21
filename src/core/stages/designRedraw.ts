@@ -34,7 +34,7 @@ const filePath = (asset: AssetHandle): string => join(asset.dir, 'design-redraw.
 interface StoredPicture { original: StyleImageRef; fitted: StyleImageRef }
 type StoredOutcome =
   | ({ state: 'ready' } & StoredPicture)
-  | { state: 'improved'; original: StyleImageRef }
+  | { state: 'improved'; original: StyleImageRef; generationNotice?: string }
   | { state: 'draw-failed'; error: string }
   | { state: 'fit-failed'; original: StyleImageRef; error: string }
   | { state: 'canceled' }
@@ -61,7 +61,7 @@ export interface DesignFit { source: PixelBox; result: PixelBox }
 export interface ReferenceFit extends DesignFit { sourceHash: string; width: number; height: number }
 
 type PixelizationOutcome = ({ state: 'ready' } & PixelizationPictures) | { state: 'failed'; error: string } | { state: 'canceled' }
-type PixelizationRecord = { runId: string; at: string; targetSize: PixelizationTargetSize }
+type PixelizationRecord = { runId: string; at: string; targetSize: PixelizationTargetSize; generationNotice?: string }
 
 interface StoredPixelization {
   cachedPicture?: { key: string; image: StyleImageRef }
@@ -218,7 +218,7 @@ async function outcomeView(asset: AssetHandle, outcome: StoredOutcome, palette: 
     return { state: 'ready', original: await blobUrl(asset, outcome.original), fitted: f.src, fittedHash: f.hash, width: f.width, height: f.height, colors: f.colors, outside: f.outside }
   }
   if (outcome.state === 'fit-failed') return { state: 'fit-failed', original: await blobUrl(asset, outcome.original), error: outcome.error }
-  if (outcome.state === 'improved') return { state: 'improved', original: await blobUrl(asset, outcome.original) }
+  if (outcome.state === 'improved') return { state: 'improved', original: await blobUrl(asset, outcome.original), generationNotice: outcome.generationNotice }
   return outcome
 }
 
@@ -241,6 +241,7 @@ async function pixelizationPictures(asset: AssetHandle, saved: PixelizationRecor
   }
   return {
     runId: saved.runId, at: saved.at, targetSize: saved.targetSize, source, sourceHash: saved.source.hash, draft, result, resultFacts,
+    generationNotice: saved.generationNotice,
     ...(saved.sourceKind && { sourceKind: saved.sourceKind }),
     ...(picture && picture.hash !== saved.source.hash && { picture: await blobUrl(asset, picture) }),
     ...(saved.warnings?.length && { warnings: saved.warnings }),
@@ -253,7 +254,7 @@ async function pixelizationLast(asset: AssetHandle, saved: PixelizationRecord & 
     return { ...await pixelizationPictures(asset, saved), state: 'ready' as const }
   } catch (error) {
     const { runId, at, targetSize } = saved
-    return { runId, at, targetSize, state: 'failed' as const, error: messageOf(error) }
+    return { runId, at, targetSize, generationNotice: saved.generationNotice, state: 'failed' as const, error: messageOf(error) }
   }
 }
 
@@ -370,7 +371,7 @@ function messageOf(error: unknown): string {
 function storedOutcome(result: StyleRedrawResult): StoredOutcome {
   if (result.state === 'ready') return { state: 'ready', original: result.original, fitted: result.fitted }
   if (result.state === 'fit-failed') return { state: 'fit-failed', original: result.original, error: String(result.error) }
-  if (result.state === 'improved') return { state: 'improved', original: result.original }
+  if (result.state === 'improved') return { state: 'improved', original: result.original, generationNotice: result.generationNotice }
   if (result.state === 'draw-failed') return { state: 'draw-failed', error: String(result.error) }
   return { state: 'canceled' }
 }
@@ -561,7 +562,8 @@ export async function runDesignPixelization(
     await update((record) => {
       record.pixelization = {
         ...emptyPixelization(), ...record.pixelization, running: null,
-        last: { runId, at: new Date().toISOString(), targetSize, ...(signal.aborted ? { state: 'canceled' } : outcome) }
+        last: { runId, at: new Date().toISOString(), targetSize, generationNotice: display?.generationNotice,
+          ...(signal.aborted ? { state: 'canceled' } : outcome) }
       }
     })
   } finally {

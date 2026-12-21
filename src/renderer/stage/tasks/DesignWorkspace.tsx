@@ -421,6 +421,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     canvas = pair({ name: `시안 ${picked?.number}`, src: improve.before }, { name: '개선한 시안', src: improve.after }, improveFit)
     if (mapped && model.showFeatures && model.featureCount) canvas = <>{canvas}<div className="dw-improve-features">{model.numberedPicture}</div></>
     if (improve.state.kind === 'failed') detail = improve.state.error
+    if (flow.record?.last?.state === 'improved' && flow.record.last.generationNotice) detail = flow.record.last.generationNotice
   } else {
     const working = pixel.state.kind === 'draft' || pixel.state.kind === 'ai'
     const waitingResult = pixel.state.kind === 'ready'
@@ -515,6 +516,8 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     }
     if (pixel.state.kind === 'failed') detail = pixel.state.error
     else if (!working) detail = pixel.staleWhy ?? pixel.heightWhy ?? (shown?.warnings?.join(' · ') || detail)
+    const notice = (flow.record?.pixelization.running ?? flow.record?.pixelization.last)?.generationNotice
+    if (notice) detail = [notice, detail].filter(Boolean).join(' · ')
   }
   const improvePicture = prior === null && step === '이미지 개선'
     ? compare === '번갈아 보기' && !flipped ? improve.before ?? improve.after : improve.after ?? improve.before

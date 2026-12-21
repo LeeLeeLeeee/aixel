@@ -2,6 +2,7 @@ import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
 import type { PaintDocument } from '../../../shared/paint'
+import { drawingLimit } from '../../ai/drawingLimit'
 import type { MethodRunContext, MethodRuns } from '../../method'
 import { encodePng } from '../../png'
 import { compositePaint } from './composite'
@@ -63,6 +64,7 @@ export const paintRuns: MethodRuns<PaintDocument> = {
       '2D 그림을 다시 그립니다. source-candidate.png가 대상 레이어이며 reference-1.png는 같은 위치의 합성 참고 그림입니다.',
       'painted-mask.png의 불투명한 부분만 수정하세요. 나머지 위치, 크기, 투명도 및 주위 그림을 유지하세요.',
       '결과는 같은 구도의 정사각형 RGBA PNG 한 장으로 저장하세요.',
+      drawingLimit(1),
       `수정 이유: ${args.reason}`
     ].join('\n')
     const warning = Math.max(sourceBounds.width, sourceBounds.height) > GENERATOR_SIZE ? '줄여서 그린 뒤 키웁니다' : undefined

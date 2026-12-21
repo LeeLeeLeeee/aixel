@@ -1,3 +1,4 @@
+import { drawingLimit } from './drawingLimit'
 import { execFile } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -137,6 +138,7 @@ export function layerPicturePrompt(doc: LayeredDoc, request: LayerPictureRequest
   const color = `팔레트: ${palette.join(', ')}.`
   return [
     prompt.trim(),
+    drawingLimit(CANDIDATES),
     reference,
     `그릴 레이어는 ${layer.name} (${layer.id})${request.cutId ? `, 선택한 컷은 ${request.cutId}` : ''}입니다.`,
     hasLayerReference ? 'reference-03-layer.png는 현재 레이어 그림입니다. 기존 그림의 크기와 원점을 확인하는 데 쓰고 요청에서 바꿀 곳을 반영합니다.' : '',

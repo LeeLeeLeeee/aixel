@@ -396,11 +396,15 @@ runpy.run_path(${JSON.stringify(join(python, 'rig.py'))}, run_name='__main__')
   }
   const redraw: PreparedStageRun = { ...draw, task: { kind: 'stage', rig: { job: 'redraw-part', parts: ['torso'] } } }
   const [drawDir, redrawDir] = await Promise.all([tempDir(), tempDir()])
-  await prepareRigRedraw(redraw, redrawDir)
+  expect(await prepareRigRedraw(redraw, redrawDir)).toMatchObject({ draws: 1, prompt: expect.stringContaining('총 1장까지만') })
   const mask = decodePng(await readFile(join(redrawDir, 'reference-03.png')))
   const scale = mask.width / 2
   expect([pixelAt(mask, scale, 2 * scale), pixelAt(mask, scale, 3 * scale)]).toEqual(['#ffffff', null])
-  await prepareRigDraw(draw, drawDir)
+  const claude = { type: 'cli', choice: { tool: 'claude', account: null, model: null, effort: null } } as const
+  const hidden = await prepareRigDraw({ ...draw, worker: claude }, drawDir)
+  expect(hidden).toMatchObject({ draws: 1, prompt: expect.stringContaining('총 1장까지만') })
+  expect(hidden.prompt).toContain(`gen.sh" "${drawDir}" 1 명령을 한 번`)
+  expect(await readFile(join(drawDir, 'prompt.txt'), 'utf8')).not.toContain('gen.sh')
   const reference = decodePng(await readFile(join(drawDir, 'reference-01.png')))
   expect(pixelAt(reference, 16, 16)).toMatch(/^#[0-9a-f]{6}$/)
   expect(base.palette).not.toContain(pixelAt(reference, 16, 16))

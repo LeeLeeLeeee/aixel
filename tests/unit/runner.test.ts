@@ -174,7 +174,7 @@ describe('runner: one run, one AI draft', () => {
   it('logs a failed count save and publishes the new count only after a write succeeds', async () => {
     const s = await setup()
     const { runner, changes } = await makeRunner({
-      bridge: { ...defaultBridge, prepareStageCli: async () => ({ prompt: '시험', generationLimit: 1 }) }
+      bridge: { ...defaultBridge, prepareStageCli: async () => ({ prompt: '시험', generationLimit: 1, draws: 1 }) }
     })
     const gate = join(await tempDir(), 'continue')
     const image = (id: string) => ({ type: 'item.completed', item: { type: 'tool_call', tool: 'image_generation', id, status: 'completed' } })

@@ -188,11 +188,12 @@ export interface RunProgress {
     /** Confirmed pictures (null when not reported), or successful image calls for sheet rules. */
     count: number | null
     limit: number
-    /** Design only. Unique start signals and the number of pictures charged against the request limit. */
+    /** Fixed counts only. Unique start signals and the number of pictures charged against the request limit. */
     started?: number
     attempted?: number
   }
   designNotice?: string
+  generationNotice?: string
   /** e.g. 3 of 8 frames, 2 of 3 candidates; null when the run cannot count. */
   done: number | null
   total: number | null

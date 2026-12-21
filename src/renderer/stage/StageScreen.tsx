@@ -1076,11 +1076,12 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     : stageChip(stage, run, stages, runs)
   const shownTitle = titleLine(situation)
   const notice = designNotice(stage, runs)
+  const generationNotice = (run ?? stopped)?.progress.generationNotice
   // A second AI that couldn't start has no card. Keep that message alongside the first AI's result.
   const stageMessage = notice && p.message && p.message === designStart
     ? batch.length ? notice : `${notice} / ${p.message}`
     : p.message ?? notice
-  const shownMessage = messageLine(situation, stageMessage ?? null, runs)
+  const shownMessage = generationNotice ?? messageLine(situation, stageMessage ?? null, runs)
 
   // ── 그림 ──
   const resultMarks: Mark[] = [
@@ -2077,7 +2078,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     return <><TileWorkspace materialRedoReason={stage.def.id === MATERIAL_FINISH_STAGE ? p.materialRedoReason : undefined}
       edgeRun={edgeRun} opening={p.opening} key={stage.def.id} target={target} name={p.assetName} kind={kind} stage={stage} stages={stages}
       busy={p.busy || (!!result?.tileRepair && review.reading)} going={going} waiting={waiting} result={result} next={command} failed={failed}
-      message={tileSendError ?? stageMessage ?? coverWords} onLibrary={p.onLibrary} onStage={p.onStage}
+      message={tileSendError ?? generationNotice ?? stageMessage ?? coverWords} onLibrary={p.onLibrary} onStage={p.onStage}
       onClassic={p.onClassic ? () => p.onClassic?.(stage.def.id) : undefined} onMakeDoorSet={p.onCreateDoorSet}
       onPick={(id) => void pickCandidate(id)} onEdit={(changed) => p.applyStage({ ok: true, stage: changed, message: null }, stage.def.id)}
       candidate={result?.tileRepair ? { view: result.tileRepair.work, onPaint: repairTile,
@@ -2280,7 +2281,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           // M38: a layered effect is fixed in the layer editor this stage screen already shows; closing the dialog is the way back.
           if (!stage.kindPanel?.layered) p.onEditor(stage.def.id, graph.method)
         }} onSent={p.onGraphChanged} /> : null}
-      <CharacterStageFrame root={root} onLibrary={p.onLibrary} state={chip?.text ?? shownTitle} note={stage.heldWhy}
+      <CharacterStageFrame root={root} onLibrary={p.onLibrary} state={chip?.text ?? shownTitle} note={generationNotice ?? stage.heldWhy}
         navigation={navigation && (directionsWorkspace || inspect) && navigation.todo ? { ...navigation, todo: { ...navigation.todo, name: stage.def.label, ...(p.todoRunId && { run: run ?? stopped ?? undefined }) } } : undefined}
         secondary={directionTodo?.secondary}
         canvasBar={mapped ? canvasBar : undefined}

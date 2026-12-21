@@ -1,3 +1,4 @@
+import { drawingLimit } from '../ai/drawingLimit'
 import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { DIRECTION_WORDS, DIRECTIONS_STAGE, DIRECTION_SETS, withFlips, type Direction, type DirectionSet } from '../../shared/rig'
@@ -14,7 +15,7 @@ import { agyDrawSteps } from './agyDraw'
 import { pinnedAssetInputs, readAssetOutput } from './assetInputs'
 import { directionDefaults, PARTS } from './character'
 import { completeRigDraw, prepareRigDraw } from './rigDraw'
-import { completeRigRedraw, prepareRigRedraw } from './rigRedraw'
+import { completeRigRedraw, prepareRigRedraw, rigDrawing } from './rigRedraw'
 import { completeRigLook, prepareRigLook } from './rigLook'
 import { body, pixelDocument } from './pictures'
 import { runRigPython } from './rigPython'
@@ -103,7 +104,7 @@ export async function prepareRigStageCli(prepared: PreparedStageRun, dir: string
   if (prepared.ctx.id === PARTS && prepared.task.kind === 'stage' && prepared.task.rig?.job === 'draw-hidden') return prepareRigDraw(prepared, dir)
   if (prepared.ctx.id === PARTS && prepared.task.kind === 'stage' && prepared.task.rig?.job === 'redraw-part') return prepareRigRedraw(prepared, dir)
   if (prepared.ctx.id !== DIRECTIONS_STAGE) return null
-  const { asset, task, baseDocument, resourceRoot } = prepared
+  const { asset, task, baseDocument } = prepared
   if (!baseDocument) throw new Error('방향에 쓸 기준 그림이 없습니다')
   if (task.kind === 'check') {
     if (!baseDocument.directions) throw new Error('확인할 방향 그림을 먼저 만들어 주세요')
@@ -164,6 +165,7 @@ export async function prepareRigStageCli(prepared: PreparedStageRun, dir: string
     `확정 그림은 ${directionNames[set.base]} 방향입니다. 얼굴, 장비, 기본 자세와 무기를 쥔 손을 유지하세요.`,
     '각 방향에서 앞에 보일 것과 뒤에 가려질 것을 먼저 정한 뒤, 방향 하나마다 투명 배경 PNG를 그리세요.',
     `기준 캔버스는 ${setup.width}×${setup.height} 픽셀입니다. 그림 둘레에 투명 여백을 1픽셀 이상 남기세요.`,
+    drawingLimit(selected.length),
     ...selected.map((name, index) => `out/candidate-${index + 1}.png · ${name} (${directionNames[name]})`)
   ].filter(Boolean).join('\n\n')
   await mkdir(join(dir, 'out'), { recursive: true })
@@ -173,8 +175,7 @@ export async function prepareRigStageCli(prepared: PreparedStageRun, dir: string
     if (selected.length !== 1) throw new Error(AGY_ONE_DIRECTION)
     return { prompt: `${prompt}\n\n${agyDrawSteps(selected.length, images)}`, write: true, draws: selected.length }
   }
-  return { prompt, write: true, images, draws: selected.length,
-    command: [join(resourceRoot, 'resources', 'stages', 'gen.sh'), dir, String(selected.length)] }
+  return rigDrawing(prepared, dir, prompt, images, selected.length)
 }
 
 export async function completeRigStageCli(

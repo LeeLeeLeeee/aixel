@@ -1617,6 +1617,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
           candidate.reload()
         } }
       }
+      if (waitingRun.progress.generationNotice) slots.note = [waitingRun.progress.generationNotice, slots.note].filter(Boolean).join(' / ')
       slots.noteKey = waitingRun.runId
     } else if (otherResult) {
       // A run's end is said over the last note, as a candidate waiting is.
@@ -1652,7 +1653,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
       live = true
       slots.next = again
       slots.state = runEndWords(ended.end, ended.run)
-      slots.note = runEndWhy(ended.run)
+      slots.note = ended.run.progress.generationNotice ?? runEndWhy(ended.run)
       slots.noteKey = `${ended.run.runId}:${ended.end}`
     } else if (needsFrames && shownView) {
       slots.next = { id: 'build', ...(shownView.plan.kind !== 'hold' && !shownView.model?.template && { ai: runChoice, aiTask: 'stage' as const }), label: upstream ? '새 기준으로 만들기' : '동작 만들기', disabledWhy: buildWhy ?? (shownView.plan.kind === 'hold' ? null : runChoice.why),

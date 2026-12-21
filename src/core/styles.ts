@@ -274,6 +274,7 @@ function parseTest(value: unknown, preserveDrawing = false): StyleTestResult {
     edit: { ...edit, ...(preserveDrawing && rawEdit.drawing !== undefined ? { drawing: rawEdit.drawing } : {}) },
     version: raw.version === null ? null : asInt(raw.version, '시험의 화풍 판 번호', 1),
     image: parseStyleImage(raw.image),
+    ...(typeof raw.generationNotice === 'string' && { generationNotice: raw.generationNotice }),
     quickFit: converted ? { state: 'ready', image: converted } : { state: 'failed', error: asString(fit.error, '빠른 변환 오류') }
   }
 }

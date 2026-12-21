@@ -374,6 +374,45 @@ test('W100 B12 · 탑뷰 아래 기준은 위와 옆을 세 자리로 보여 준
   } finally { await rm(temp, { recursive: true, force: true }) }
 })
 
+for (const saved of [1, 2]) test(`W100 방향 2장 요청에서 세 번째 생성 중단 · ${saved}장 저장`, async () => {
+  test.skip(!pythonPath, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
+  const temp = await mkdtemp(join(tmpdir(), 'w100-direction-cap-'))
+  try {
+    const { root, assetId } = await makeLibrary(temp, false, true, true)
+    const fake = await prepareFakeAi(temp)
+    const original = join(MOUSE, 'base.png')
+    await fake.setPlan({
+      savedOriginal: original, savedSecond: saved === 2 ? original : null,
+      codexEvents: ['a', 'b', 'c'].map(id => ({ event: { type: 'item.started', item: { type: 'tool_call', tool: 'image_generation', id } } })),
+      holdMs: 60_000
+    })
+    const app = await launchTaskApp(join(temp, 'user'), root, fake.env, { agyDraw: false })
+    try {
+      const page = await openPage(app, 1280, 760)
+      await button(page, '대상').click()
+      await page.locator('.ws-map [data-tab=directions]').click()
+      await button(page, '오른쪽 그리기 · AI ▾').click()
+      const picker = page.getByRole('group', { name: '그릴 방향' })
+      await picker.getByRole('checkbox', { name: '위쪽(뒷면)' }).check()
+      await button(page, '실행').click()
+      const note = page.locator('.ws-note')
+      if (saved === 1) {
+        await expect(note).toContainText('요청한 2장을 다 받지 못했습니다. 다시 요청해 주세요.', { timeout: 15_000 })
+      } else {
+        await expect(page.locator('.ws-todo').getByRole('button', { name: '받기', exact: true })).toBeEnabled({ timeout: 60_000 })
+        for (const name of ['n', 'e']) await expect(page.locator(`.dir-strip-row [data-direction=${name}] img`).first()).toBeVisible()
+      }
+      await expect(note).toContainText('추가 생성이 시작돼 비용이 들었을 수 있습니다.', { timeout: 15_000 })
+      const dir = join(root, 'assets', assetId, 'runs')
+      const run = join(dir, (await readdir(dir))[0])
+      const { view } = JSON.parse(await readFile(join(run, 'run.json'), 'utf8'))
+      expect(view.progress.generation).toEqual({ count: null, started: 3, attempted: 3, limit: 2 })
+      expect(await readFile(join(run, 'work', 'out', 'candidate-1.png'))).toEqual(await readFile(original))
+      expect(view.state).toBe(saved === 1 ? 'failed' : 'done')
+    } finally { await app.close() }
+  } finally { await rm(temp, { recursive: true, force: true }) }
+})
+
 test('W100 B12 · 한 방향을 골라 그린 결과를 받아 확정하고 부위를 연다', async () => {
   test.skip(!pythonPath, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
   const temp = await mkdtemp(join(tmpdir(), 'w100-direction-draw-'))
