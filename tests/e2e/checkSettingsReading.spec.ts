@@ -8,12 +8,15 @@ import { importPicture } from '../../src/core/importPicture'
 import { createLibrary, openLibrary } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { PIXEL_MANNEQUIN_SCHEMA_VERSION, PIXEL_SCHEMA_VERSION, type PixelDocument } from '../../src/core/methods/pixel/document'
+import { findRigLayer } from '../../src/core/methods/pixel/rigChanges'
+import { rigDrawOrder } from '../../src/core/methods/pixel/render'
 import { initialFit } from '../../src/core/methods/pixel/mannequin'
 import { decodePng } from '../../src/core/png'
 import { addFrame } from '../../src/core/methods/pixel/frameChanges'
 import type { RigFolderPart } from '../../src/core/methods/pixel/rigFolder'
 import { readRigFolder } from '../../src/core/methods/pixel/rigFolderIo'
 import { documentHash, StageStore } from '../../src/core/stage'
+import { acceptPixelStage, prepareStageRun, runPixelStage } from '../../src/core/stages'
 import { versionRef } from '../../src/core/stages/state'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { DIRECTION_AZIMUTH, MANNEQUIN_STAGE } from '../../src/shared/mannequin'
@@ -466,6 +469,72 @@ test('W100 B12 · 한 방향을 골라 그린 결과를 받아 확정하고 부�
   } finally { await rm(temp, { recursive: true, force: true }) }
 })
 
+
+test('방향별 부위에서 함께 붙은 점을 끌면 관절도 옮겨지고 다시 검사에 반영된다', async () => {
+  test.skip(!pythonPath, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-dirjoint-'))
+  try {
+    const { root, assetId } = await makeLibrary(temp, true, true, true)
+    const asset = await openAsset(await openLibrary(root), assetId)
+    const seven = new StageStore<PixelDocument>(asset, '07-directions')
+    await seven.commitVersion('human', (await seven.readDraft()).origin!.inputs)
+    await writeFile(join(asset.dir, 'meta.json'), JSON.stringify({ ...asset.meta, directionParts: ['e'] }))
+    const stage = new StageStore<PixelDocument>(asset, '08-parts-e')
+    const prepared = await prepareStageRun({ target: { root, assetId, stageId: stage.stageId },
+      worker: { type: 'app', job: 'script', name: '부위' }, task: { kind: 'stage' }, seenDraftHash: null }, { pythonPath })
+    await acceptPixelStage(prepared, await runPixelStage(prepared, join(temp, 'cut')), 'fixture')
+    const original = (await stage.readDraft()).document
+    const rig = findRigLayer(original)!
+    const front = rigDrawOrder(rig.parts.map(({ id }) => id), rig.frames[original.frames[0].id]).at(-1)!
+    const part = rig.parts.find(({ id }) => id === front.partId)!
+    const shape = rig.shapes.find(({ id }) => id === front.shapeId)!
+    const pixels = decodePng(await asset.blobs.get(shape.image))
+    const alphaIndex = pixels.data.findIndex((alpha, i) => i % 4 === 3 && alpha > 0)
+    expect(alphaIndex).toBeGreaterThanOrEqual(0)
+    const solid = Math.floor(alphaIndex / 4)
+    const fake = await prepareFakeAi(temp)
+    const app = await launchTaskApp(join(temp, 'user'), root, fake.env)
+    try {
+      const page = await openPage(app)
+      await button(page, '대상').click()
+      await page.locator('.ws-map [data-tab=directions]').click()
+      await page.getByRole('region', { name: '방향별 부위' }).getByRole('button', { name: /오른쪽/ }).click()
+      await button(page, '직접 고치기').click()
+      const canvas = page.locator('.ed-hit')
+      await expect(canvas).toBeVisible()
+      const box = await canvas.boundingBox()
+      if (!box) throw new Error('편집 칸이 보이지 않습니다')
+      const zoom = box.width / original.width
+      await page.mouse.click(box.x + (front.x + solid % pixels.width + 0.5) * zoom,
+        box.y + (front.y + Math.floor(solid / pixels.width) + 0.5) * zoom)
+      const anchor = page.locator('.ed-rig-handles:not(.ed-rig-reference *)').getByRole('button', { name: /붙는 점 끌기/ })
+      await expect(anchor).toBeVisible()
+      const handle = await anchor.boundingBox()
+      if (!handle) throw new Error('붙는 점이 보이지 않습니다')
+      const x = handle.x + handle.width / 2
+      const y = handle.y + handle.height / 2
+      const dx = part.anchor.x < original.width - 2 ? 2 : -2
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await page.mouse.move(x + zoom * dx, y, { steps: 4 })
+      await page.mouse.up()
+      const next = { x: part.anchor.x + dx, y: part.anchor.y }
+      await expect.poll(async () => {
+        const edited = findRigLayer((await stage.readDraft()).document)!
+        const moved = edited.parts.find(({ id }) => id === part.id)!
+        return [moved.anchor, moved.pivot, edited.skeleton?.bones.find(({ id }) => id === part.joint)?.pivot]
+      }).toEqual([next, next, next])
+      const hash = documentHash((await stage.readDraft()).document)
+      await page.locator('.ws-status .ws-checks-btn').click()
+      await button(page, '다시 검사').click()
+      await expect.poll(async () => {
+        const report = await readFile(join(stage.dir, 'checks', `${hash}.json`), 'utf8').catch(() => null)
+        return report !== null && JSON.parse(report).checks.some(({ id, picture }: { id: string; picture?: string }) => id === 'flex' && picture)
+      }).toBe(true)
+      expect(await fake.styleCalls()).toEqual([])
+    } finally { await app.close() }
+  } finally { await rm(temp, { recursive: true, force: true }) }
+})
 
 test('W100 B12 · 04에 새 판이 생기면 08의 지도와 부위 행에 같은 경고가 뜬다', async () => {
   const temp = await mkdtemp(join(tmpdir(), 'w100-stale-direction-parts-'))
