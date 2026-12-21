@@ -63,7 +63,7 @@ export const IPC = {
 
 // Pixel editor (M1). The window opens one asset's 04 손질 draft; every call answers with the draft as it is now.
 
-import type { EditorAction, EditorChanged, EditorInputRecord, EditorResult, EditorTarget, EditorTurnResult } from './editor'
+import type { PendingPaint, EditorAction, EditorChanged, EditorInputRecord, EditorResult, EditorTarget, EditorTurnResult } from './editor'
 import type { LayerPaintPart } from './layered/paint'
 import type { StageTarget } from './stages'
 
@@ -85,10 +85,12 @@ export interface AixelEditorApi {
   editorTurnPreview(target: EditorTarget, partId: string): Promise<EditorTurnResult>
   /** Called when another writer (AI, CLI) changed the open draft. Returns an unsubscribe function. */
   onEditorChanged(listener: (change: EditorChanged) => void): () => void
-  /** M37f 「직접 그리기」: copies a layer's picture into a fresh scratch draft and answers its stage id for the editor. */
+  /** M37f 「직접 그리기」: opens this window's scratch draft and answers its stage id for the editor. */
   openLayerPaint(target: StageTarget, seenHash: string, layerId: string, part: LayerPaintPart): Promise<{ ok: true; stageId: string } | { ok: false; error: string }>
+  keepLayerPaint(target: EditorTarget, waiting: PendingPaint[]): Promise<void>
+  discardLayerPaint(target: EditorTarget): Promise<{ ok: true } | { ok: false; error: string }>
   /** M37f 「레이어에 넣기」: puts the scratch draft's picture into the 04-layers layer document as one undoable edit. */
-  applyLayerPaint(target: EditorTarget): Promise<{ ok: true; message: string } | { ok: false; error: string }>
+  applyLayerPaint(target: EditorTarget, retryHash?: string): Promise<{ ok: true; message: string } | { ok: false; error: string; retryHash?: string | null }>
 }
 
 export const EDITOR_IPC = {
@@ -104,6 +106,8 @@ export const EDITOR_IPC = {
   close: 'editor:close',
   changed: 'editor:changed',
   openLayerPaint: 'editor:open-layer-paint',
+  keepLayerPaint: 'editor:keep-layer-paint',
+  discardLayerPaint: 'editor:discard-layer-paint',
   applyLayerPaint: 'editor:apply-layer-paint'
 } as const
 

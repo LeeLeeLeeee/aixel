@@ -11,7 +11,7 @@ import type { StageView } from '../../shared/stages'
 import type { AssetHandle } from '../asset'
 import { BlobStore, type BlobRef } from '../blobs'
 import { readCheckSettings } from '../checkSettings'
-import { exists, readJson, writeJsonAtomic } from '../fsx'
+import { exists, readJson, writeJsonAtomic, type WriteHooks } from '../fsx'
 import { hashJson } from '../hash'
 import { refuseHeld } from '../migrationHold'
 import { parsePixelDocument, type PixelDocument } from '../methods/pixel/document'
@@ -642,7 +642,7 @@ export async function confirmPoseTask(target: CharacterTaskTarget, request: Conf
 }
 
 export async function askPoseRecut(owner: AssetHandle, current: Snapshot,
-  result: Extract<Awaited<ReturnType<typeof calculatePoseParts>>, { kind: 'choice' | 'conflict' }>) {
+  result: Extract<Awaited<ReturnType<typeof calculatePoseParts>>, { kind: 'choice' | 'conflict' }>, hooks?: WriteHooks) {
   const { recut: _recut, guideAttempt: _attempt, ...choices } = current.choices
   const ask: PoseRecutAsk = result.kind === 'choice'
     ? { kind: 'choice', sourceHash: result.sourceHash, hidden: result.hidden?.length ?? null }
@@ -653,16 +653,16 @@ export async function askPoseRecut(owner: AssetHandle, current: Snapshot,
       ]).map(([x, y]) => `${x},${y}`)).size, unkeptFx: result.unkeptFx.length,
       previousPreview: await partColorPreview(owner, result.previous, partColorIds(result.previous, result.cut)),
       cutPreview: await partColorPreview(owner, result.cut, partColorIds(result.previous, result.cut)) }
-  await writeJsonAtomic(choicesPath(owner), { ...choices, recut: { snapshot: current.sourceHash, ask } })
+  await writeJsonAtomic(choicesPath(owner), { ...choices, recut: { snapshot: current.sourceHash, ask } }, hooks)
   return '이전 부위 편집을 어떻게 쓸지 골라 주세요.'
 }
 
-export async function clearBlockRecut(asset: AssetHandle, s: Snapshot) {
-  if (s.choices.recut?.snapshot === s.sourceHash) await writeJsonAtomic(choicesPath(asset), { ...s.choices, recut: undefined })
+export async function clearBlockRecut(asset: AssetHandle, s: Snapshot, hooks?: WriteHooks) {
+  if (s.choices.recut?.snapshot === s.sourceHash) await writeJsonAtomic(choicesPath(asset), { ...s.choices, recut: undefined }, hooks)
 }
 
 export async function replaceBlockPose(asset: AssetHandle, s: Snapshot, model: PixelDocument, joints: PixelDocument,
-  cut: Extract<Awaited<ReturnType<typeof calculatePoseParts>>, { kind: 'ready' }>, runId: string, setup: PixelDocument, options: Options) {
+  cut: Extract<Awaited<ReturnType<typeof calculatePoseParts>>, { kind: 'ready' }>, runId: string, setup: PixelDocument, options: Options, hooks: WriteHooks) {
   const ctx = await poseContext(asset, JOINTS)
   const report = await withRigWorkFolder(dir => calculateRigStage({
     ctx, setup, model: modelFit(model), joints: null, check: true, baseDocument: joints
@@ -678,8 +678,8 @@ export async function replaceBlockPose(asset: AssetHandle, s: Snapshot, model: P
   ]
   const drafts = [s.model, s.joints, s.parts]
   for (const [i, id] of poseStages.entries()) {
-    await store(asset, id).replaceDraftInLock([model, joints, document][i], 'tool:stage', { ...origins[i], runId }, drafts[i])
+    await new StageStore<PixelDocument>(asset, id, hooks).replaceDraftInLock([model, joints, document][i], 'tool:stage', { ...origins[i], runId }, drafts[i])
   }
   await saveStageArtifacts(await poseContext(asset, PARTS), document, { checks, proposals, skipped })
-  await writeJsonAtomic(choicesPath(asset), {})
+  await writeJsonAtomic(choicesPath(asset), {}, hooks)
 }

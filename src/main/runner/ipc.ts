@@ -1,7 +1,9 @@
 import { errorsChanged, captureError, handleErrorIpc, recordError } from '../errorJournal'
-import { BrowserWindow, ipcMain } from 'electron'
+import { BrowserWindow, ipcMain, type WebContents } from 'electron'
 import { blocks } from '../../core/stages/blocks'
-import type { BlockTarget, BlockRequests } from '../../shared/blocks'
+import { openBlockEdits } from '../../core/blockEdits'
+import { stageAsset } from '../../core/stages/character'
+import type { BlockTarget, BlockWrite, BlockRequests } from '../../shared/blocks'
 import { openStage } from '../../core/stages'
 import { RUN_IPC, type AnyRunView, type RunAcceptRequest, type RunAcceptResult, type RunStartRequest, type RunCleanupPreviewRequest, type RunTileRepairRequest } from '../../shared/runs'
 import { configureStageRuns, getStageRunOptions, notifyStageChanged } from '../stages'
@@ -14,6 +16,35 @@ import { valueCandidatesService } from './valueCandidates'
 
 const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
+type BlockQueue = Awaited<ReturnType<typeof openBlockEdits>>
+const windows = new WeakMap<WebContents, Map<string, Promise<BlockQueue>>>()
+
+function blockQueue(sender: WebContents, target: BlockTarget) {
+  let queues = windows.get(sender)
+  if (!queues) {
+    const held = new Map<string, Promise<BlockQueue>>()
+    const close = () => {
+      windows.delete(sender)
+      sender.off('destroyed', close)
+      sender.off('render-process-gone', close)
+      sender.off('did-start-navigation', close)
+      for (const queue of held.values()) void queue.then(q => q.close()).catch(captureError)
+    }
+    sender.once('destroyed', close)
+    sender.once('render-process-gone', close)
+    sender.once('did-start-navigation', close)
+    windows.set(sender, held)
+    queues = held
+  }
+  const key = JSON.stringify([target.root, target.assetId])
+  const found = queues.get(key)
+  if (found) return found
+  const queue = stageAsset(target).then(asset => openBlockEdits(asset.dir))
+  queues.set(key, queue)
+  void queue.catch(() => queues.delete(key))
+  return queue
+}
+
 /** The window's run calls (`AixelRunsApi`); every run change is sent to every window. */
 export function registerRunIpc(): void {
   configureRunBridge(stagesBridge(getStageRunOptions, notifyStageChanged))
@@ -23,6 +54,12 @@ export function registerRunIpc(): void {
       if (!win.webContents.isDestroyed()) win.webContents.send(RUN_IPC.changed, run)
     }
   }
+  handleErrorIpc('blocks:pending', '덩어리 편집 열기', 'read-failed', async (e, target: BlockTarget) => {
+    const { id, waiting } = await blockQueue(e.sender, target)
+    return { id, waiting }
+  })
+  handleErrorIpc('blocks:keep', '덩어리 편집 보관', 'ipc-rejected', async (e, target: BlockTarget, line: BlockWrite[]) =>
+    (await blockQueue(e.sender, target)).keep(line))
   const saveFailure = '덩어리 저장 실패'
   // A rejected invoke never reached the normal { ok: false } reply handler.
   ipcMain.on('blocks:save-failed', (_event, target: BlockTarget, raw: string) => {

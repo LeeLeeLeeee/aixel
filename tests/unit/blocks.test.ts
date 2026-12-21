@@ -1,3 +1,5 @@
+import { blockFileId, replaceBlocks } from '../../src/core/blockRecovery'
+import { writeJsonAtomic } from '../../src/core/fsx'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { expect, it } from 'vitest'
@@ -11,6 +13,7 @@ import { readCharacterTasks } from '../../src/core/stages/characterTasks'
 import { body, pixelDocument } from '../../src/core/stages/pictures'
 import { saveAssetMeta, openAsset } from '../../src/core/asset'
 import { applyValueChange, isValueChange } from '../../src/core/edits'
+import { hashJson } from '../../src/core/hash'
 import { withStageLock } from '../../src/core/stageLock'
 import { claudeArgs } from '../../src/main/runner/launch'
 import { modelFit, rigLayer } from '../../src/core/stages/rigStages'
@@ -311,12 +314,13 @@ it('받다가 종료되면 다시 열 때 작업본과 선택, 덩어리를 함�
   const book = JSON.parse(await readFile(join(asset.dir, path), 'utf8'))
   const entries = [{ path, before: book }, { path: '.pose-choices.json', before: null },
     { path: 'stages/mannequin/draft.json', before: null }, { path: 'stages/05-joints/draft.json', before: null }]
-  await writeFile(join(asset.dir, '.blocks-rollback.json'), JSON.stringify(entries))
   for (const entry of entries) {
     const file = join(asset.dir, entry.path)
     await mkdir(dirname(file), { recursive: true })
     await writeFile(file, '{}')
   }
+  await writeJsonAtomic(join(asset.dir, '.blocks-rollback.json'), await Promise.all(entries.map(async entry =>
+    ({ ...entry, afterHash: hashJson({}), fileId: await blockFileId(join(asset.dir, entry.path)) }))))
   await openAsset(asset.lib, asset.meta.assetId)
   expect((await blocks(...args, 'open')).hash).toBe(saved.hash)
   for (const entry of entries.slice(1)) await expect(readFile(join(asset.dir, entry.path))).rejects.toMatchObject({ code: 'ENOENT' })
@@ -478,3 +482,78 @@ it('바꾼 팔의 복제 모양과 그대로 둔 팔 안에서 옮긴 경계를 
   expect((await visibleParts(asset, after.document)).get(cell)?.id).toBe(left[1].id)
   expect(rigLayer(after.document)!.shapes.find(s => s.id === copy.shapeId)).toEqual(rigLayer(doc)!.shapes.find(s => s.id === copy.shapeId))
 }, 30000)
+
+it('받기 중단 뒤 다른 창에서 고친 목록을 복구 기록으로 덮지 않는다', async () => {
+  const { asset, view, save } = await fixture()
+  await save(view.hash)
+  const path = 'blocks/v1/' + view.touch.version + '-' + view.touch.hash + '/book.json'
+  const file = join(asset.dir, path)
+  const before = JSON.parse(await readFile(file, 'utf8'))
+  const choices = join(asset.dir, '.pose-choices.json')
+  await writeFile(choices, '{}')
+  await writeFile(join(asset.dir, '.blocks-rollback.json'), JSON.stringify([
+    { path: '.pose-choices.json', before: null, afterHash: hashJson({}), fileId: await blockFileId(choices) }, { path, before }
+  ]))
+  const current = JSON.stringify({ ...before, items: [{ id: 'hat', name: '모자', parent: null }] })
+  await writeFile(file, current)
+  await expect(openAsset(asset.lib, asset.meta.assetId)).rejects.toThrow(/충돌/)
+  expect(await readFile(file, 'utf8')).toBe(current)
+  await expect(readFile(choices)).rejects.toMatchObject({ code: 'ENOENT' })
+  await openAsset(asset.lib, asset.meta.assetId)
+  expect(await readFile(file, 'utf8')).toBe(current)
+})
+
+it('먼저 연 작업본도 잠금을 기다리는 사이 중단된 받기를 먼저 복구한다', async () => {
+  const { asset } = await fixture()
+  const lock = join(asset.dir, '.stage-graph-lock')
+  const path = '.pose-choices.json'
+  const file = join(asset.dir, path)
+  let waiting: Promise<string> | undefined
+  await withStageLock(lock, async () => {
+    waiting = withStageLock(lock, async () => {
+      const visible = await readFile(file, 'utf8')
+      await writeFile(file, '{"step":3}')
+      return visible
+    })
+    await writeFile(file, '{"step":2}')
+    await writeFile(join(asset.dir, '.blocks-rollback.json'), JSON.stringify([
+      { path, before: { step: 1 }, afterHash: hashJson({ step: 2 }), fileId: await blockFileId(file) }
+    ]))
+  })
+  expect(JSON.parse(await waiting!)).toEqual({ step: 1 })
+  await openAsset(asset.lib, asset.meta.assetId)
+  expect(JSON.parse(await readFile(file, 'utf8'))).toEqual({ step: 3 })
+})
+
+it('덩어리 열기는 받기 중간의 목록을 읽지 않는다', async () => {
+  const { asset, args, view, save } = await fixture()
+  const saved = await save(view.hash)
+  const file = join(asset.dir, 'blocks/v1', view.touch.version + '-' + view.touch.hash, 'book.json')
+  const latest = await readFile(file, 'utf8')
+  let read: Promise<string> | undefined
+  let done = false
+  await withStageLock(join(asset.dir, '.blocks-lock'), async () => {
+    await writeFile(file, '{}')
+    read = blocks(...args, 'open').then(result => result.hash, () => '읽기 실패').finally(() => { done = true })
+    await new Promise(resolve => setTimeout(resolve, 80))
+    expect(done).toBe(false)
+    await writeFile(file, latest)
+  })
+  expect(await read).toBe(saved.hash)
+})
+
+it('받기 직후 같은 내용의 다른 파일이 생기면 덮지 않고 받기가 쓴 파일만 복구한다', async () => {
+  const { asset, view } = await fixture()
+  const file = join(asset.dir, 'blocks/v1', view.touch.version + '-' + view.touch.hash, 'book.json')
+  const choices = join(asset.dir, '.pose-choices.json')
+  await writeJsonAtomic(choices, { step: 1 })
+  await expect(replaceBlocks(asset.dir, [], file, async hooks => {
+    await writeJsonAtomic(choices, { step: 2 }, hooks)
+    await writeJsonAtomic(file, { step: 2 }, hooks)
+    await writeJsonAtomic(file, { step: 2 })
+    throw new Error('받기 중단')
+  })).rejects.toThrow(/충돌/)
+  await openAsset(asset.lib, asset.meta.assetId)
+  expect(JSON.parse(await readFile(file, 'utf8'))).toEqual({ step: 2 })
+  expect(JSON.parse(await readFile(choices, 'utf8'))).toEqual({ step: 1 })
+})
