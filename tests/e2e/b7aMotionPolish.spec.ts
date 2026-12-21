@@ -117,6 +117,19 @@ test('B7a · 키 확정 때 본 그림과 다듬기 초안이 같고 방향 바�
     expect(accepted.producer).toBe('codex')
     expect(accepted.polish!.frames.every(f => f.received && !f.stale)).toBe(true)
     expect(rigLayer((await stage.readDraft()).document)?.skeleton?.groundY).toBe(rigLayer(pinned)!.skeleton!.groundY)
+    const checkedCut = accepted.polish!.frames.find(f => f.id === frameId)!
+    expect(checkedCut.checks).toMatchObject({ 바닥: 0, 디딤: 0 })
+    const support = plan.cuts[0].support[0]
+    const shoeIndex = received.layers.findIndex(l => plan.info[l.id]?.bone === support)
+    const shoe = received.layers[shoeIndex]
+    if (shoe?.kind !== 'pixel') throw new Error('디딘 발 레이어가 없습니다.')
+    const shoeY = shoe.cels[frameId].y
+    await stage.saveEdit({ author: 'human', reason: '신발 한 칸 올림', baseHash: documentHash(received), changes: [{
+      type: 'value', path: ['layers', shoeIndex, 'cels', frameId, 'y'], before: shoeY, after: shoeY - 1
+    }] })
+    const shiftedCut = (await openMotion(target)).polish!.frames.find(f => f.id === frameId)!
+    expect(shiftedCut.checks).toMatchObject({ 바닥: 1, 디딤: 1 })
+    await stage.undo()
     const runs = { assetRuns: async () => [] }
     const index = received.layers.findIndex(l => l.id === layerId)
     const layer = received.layers[index]

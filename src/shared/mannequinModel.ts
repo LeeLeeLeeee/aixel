@@ -687,6 +687,24 @@ export function partSilhouettes(fit: MannequinFit, model: PosedModel, width: num
   return out
 }
 
+/** Bottom raster row of one part, before occlusion or canvas clipping. */
+export function partSilhouetteBottom(fit: MannequinFit, model: PosedModel, id: string): number | undefined {
+  const isolated = { ...model, parts: model.parts.filter(part => part.id === id) }
+  const bounds = screenBounds(fit, isolated)
+  const left = Math.ceil(bounds.left - 0.5)
+  const top = Math.ceil(bounds.top - 0.5)
+  const right = Math.floor(bounds.right - 0.5)
+  const bottom = Math.floor(bounds.bottom - 0.5)
+  if (left > right || top > bottom) return
+  const width = right - left + 1
+  const depth = surfaceDepth({ ...fit, ground: { x: fit.ground.x - left, y: fit.ground.y - top } }, isolated, width)
+  for (let y = bottom; y >= top; y--) {
+    for (let x = 0; x < width; x++) {
+      if (Number.isFinite(depth(id, (y - top) * width + x))) return y
+    }
+  }
+}
+
 /** Distance along the mask ray to a specific part, even behind another surface. */
 export function surfaceDepth(fit: MannequinFit, model: PosedModel, width: number) {
   const camera = cameraFor(fit.view)

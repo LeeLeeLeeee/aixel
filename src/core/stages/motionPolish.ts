@@ -23,6 +23,7 @@ export interface PolishCut extends MotionTargets {
   poseHash: string
   anchors: Point[]
   rear: string[]
+  footShift?: number
   shadeSkipped?: number
 }
 
