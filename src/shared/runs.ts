@@ -196,6 +196,11 @@ export interface RunProgress {
   }
   designNotice?: string
   generationNotice?: string
+  /**
+   * Issue 73: the picture count seen but not yet in run.json, said on the run screen while the app saves it again.
+   * Kept in memory only, never written.
+   */
+  generationUnsaved?: string
   /** e.g. 3 of 8 frames, 2 of 3 candidates; null when the run cannot count. */
   done: number | null
   total: number | null

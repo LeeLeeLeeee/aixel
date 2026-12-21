@@ -78,7 +78,8 @@ export function withGenerationNotice(message: string | null | undefined, notice?
 
 /** Keep the stop notice independent of the failure reason, including moderation and file errors. */
 export function generationMessage(run?: RunView | null): string | undefined {
-  const notice = run?.progress.generationNotice
+  // Issue 73: a count the app could not save yet is said beside the stop notice.
+  const notice = withGenerationNotice(run?.progress.generationNotice, run?.progress.generationUnsaved)
   if (!notice || !run?.failure) return notice
   return `${run.failure.reason} ${notice}`
 }
@@ -94,7 +95,7 @@ export function designNotice(stage: StageView, runs: RunView[]): string | undefi
   const batch = designBatch(stage, runs)
   const results = batch.length ? batch : stageRuns(stage, runs).slice(0, 1)
   return results.flatMap(run => {
-    const notice = run.progress.designNotice ?? run.progress.generationNotice
+    const notice = withGenerationNotice(run.progress.designNotice ?? run.progress.generationNotice, run.progress.generationUnsaved)
     if (!notice) return []
     return batch.length ? [`${workerLabel(run.worker)} · ${notice}`] : [notice]
   }).join(' / ') || undefined

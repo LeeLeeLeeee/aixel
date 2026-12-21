@@ -3,7 +3,7 @@ import { BrowserWindow } from 'electron'
 import { notePickStop, readPick, replanPick, resumePick, startPick } from '../core/stages/motionPick'
 import { buildPastPoseReview } from '../core/stages/motionRuns'
 import { openMotion } from '../core/stages/motions'
-import { DRAWN_FIT_STOP, MOTIONS_IPC, TEMPLATE_BUILD, type MotionView, type PickJob, type PickReplan, type PickRequest, type PickStep } from '../shared/motions'
+import { DRAWN_FIT_STOP, MOTIONS_IPC, pickRedoStep, pickRedoWhy, TEMPLATE_BUILD, type MotionView, type PickJob, type PickReplan, type PickRequest, type PickStep } from '../shared/motions'
 import type { RunTask, RunView, RunWorker } from '../shared/runs'
 import type { StageTarget } from '../shared/stages'
 import { runService } from './runner/service'
@@ -229,9 +229,8 @@ function run<T extends { job: PickJob; resumed: boolean } | null>(target: AssetT
   notifyMotionActions()
   const answer = (async () => {
     const job = await readPick(target, normalized)
-    if (job?.stages.some(({ stageId }) => runService().active({ ...target, stageId })?.task.kind === 'redo')) {
-      throw new Error('컷 재요청을 마치고 결과를 받거나 버린 뒤 이어서 만들어 주세요.')
-    }
+    const redo = job && pickRedoStep(withRuns(target, job).steps)
+    if (redo) throw new Error(pickRedoWhy(redo))
     return started(press)
   })()
   void answer.then((result) => result && go(target, result.job.name, worker, press, replanStageId))

@@ -18,7 +18,7 @@ import { Editor, type MotionCutEditor } from '../../editor/Editor'
 import { saveTool, useRunChoice } from '../../common/RunChoice'
 import { CharacterStageFrame } from '../../stage/CharacterStageFrame'
 import { RUN_TOOL_LABELS, type RunView, type RunWorker } from '../../../shared/runs'
-import { MODEL_FIRST, TEMPLATE_BUILD } from '../../../shared/motions'
+import { MODEL_FIRST, pickRedoStep, TEMPLATE_BUILD } from '../../../shared/motions'
 import { drawingRetries, paintedCutIndex } from './motionDrawing'
 import type { TodoFocus } from '../../../shared/characterTodos'
 import { useAssetRuns } from '../../common/TopBar'
@@ -85,7 +85,7 @@ function directionReady(list: MotionList, dir: Direction): boolean {
 }
 
 function canResume(list: MotionList, j: Job): boolean {
-  return !j.running && (!!j.steps?.some((s) => s.state === 'waiting' || (s.state === 'stopped' && s.retry))
+  return !j.running && !pickRedoStep(j.steps) && (!!j.steps?.some((s) => s.state === 'waiting' || (s.state === 'stopped' && s.retry))
     || j.later.some((dir) => directionReady(list, dir)))
 }
 
@@ -1257,16 +1257,19 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
     const keep = shorter?.key === cutKey ? shorter.keep : cuts.map(({ id }) => id)
     const canShorten = cuts.length > 2
     const resultWords = result ? `${directions.find((d) => d.dir === result.dir)?.label ?? '기준 방향'} · ${result.checkStopped ? '그림 맞춤 확인' : '컷 받기 전'}` : null
+    // Issue 50: the press refuses to go on while any of its directions has a cut redo; the buttons say which one.
+    const redo = pickRedoStep(left?.steps)
+    const redoWhy = redo ? `「${redo.label}」 컷 재요청 중 · 결과를 받거나 버린 뒤 이어서` : null
     const stopRun: WorkspaceCommand | null = job?.running ? { id: 'stop', label: '그만두기', disabledWhy: busy, run: () => void stopMaking(job.name) } : null
     const takeResult: WorkspaceCommand | null = result ? { id: 'take', label: '받기', run: () => openResult(result), disabledWhy: busy } : null
     const next: WorkspaceCommand = stopRun ?? takeResult ?? (boundary
       ? { id: 'replan', label: '다시 계획하고 만들기',
         run: () => { if (replan) void resumeMaking(place.name, { stageId: boundary.stageId, hash: replan.hash, keep }, boundary.dir) },
-        disabledWhy: busy ?? (going ? `「${going.name}」 만드는 중` : !canShorten ? '이 방향에서 줄일 수 있는 컷이 없습니다' :
-          keep.length >= cuts.length ? mapWords.removeCut : keep.length < 2 ? mapWords.keepTwoCuts : runChoice.why) }
+        disabledWhy: busy ?? (going ? `「${going.name}」 만드는 중` : redoWhy ?? (!canShorten ? '이 방향에서 줄일 수 있는 컷이 없습니다' :
+          keep.length >= cuts.length ? mapWords.removeCut : keep.length < 2 ? mapWords.keepTwoCuts : runChoice.why)) }
       : left
       ? { id: 'resume', label: end === 'failed' || end === 'canceled' ? '다시 요청' : `${place.name} 이어서 만들기`, run: () => void resumeMaking(place.name),
-        disabledWhy: poseReading ? '자세 읽는 중' : going ? `「${going.name}」 만드는 중` : !canResume(list, left) ? '이어서 만들 방향 없음 · 동작 화면에서 확인' : source?.trying ? '시험 중' : busy ?? runChoice.why }
+        disabledWhy: poseReading ? '자세 읽는 중' : going ? `「${going.name}」 만드는 중` : redoWhy ?? (!canResume(list, left) ? '이어서 만들 방향 없음 · 동작 화면에서 확인' : source?.trying ? '시험 중' : busy ?? runChoice.why) }
       : source?.next ?? { id: 'make', label: '동작 만들기', run: () => undefined, disabledWhy: list.pick?.why ?? '이 몸에 맞는 동작 없음' })
     slots = {
       crumbMenus, ...navigation(),
