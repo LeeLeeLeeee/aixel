@@ -1,29 +1,11 @@
-import type { PaletteRef } from '../../shared/palettes'
-import { joinedTilesetWords, type TileKindSettings, type TilesetSettings, type TileView } from '../../shared/tileKinds'
+import { joinedTilesetWords, type CoverPlan, type TileKindSettings, type TilesetSettings } from '../../shared/tileKinds'
 import { openTilesetStart } from '../workspace/tileTabs'
 import { nameFromRequest } from '../stage/words'
-
-/**
- * W84 덮개 흐름 (가): a 빈 곳 덮개 whose upper material is only described in words is not drawn by an AI design run (its
- * 시안 painted the 빈 곳 and the pixel step stopped). The 새 에셋 form makes that material first; this plan, kept by the
- * material, is the cover made once the material's 마무리 is confirmed (「덮개 타일셋 만들기」), and it opens on 맵 칠하기.
- */
-export interface CoverPlan {
-  tileSize: number
-  view: TileView
-  layout: 16 | 47
-  motion?: 'scroll'
-  /** The cover's name and request as typed on the form; empty = the joined tileset's words (「풀밭과 빈 곳 16장」). */
-  name: string
-  request: string
-  gameId: string | null
-  profileVersion?: number
-  palette?: PaletteRef | null
-}
 
 /** The made material's first line: where the flow goes after it. */
 export const COVER_MATERIAL_NOTE = '위 재질부터 만듭니다 · 마무리를 확정하면 「덮개 타일셋 만들기」'
 
+// Older materials kept the plan only in this window's storage, under the original library path.
 const KEY = 'aixel.coverPlans'
 const keyOf = (root: string, assetId: string): string => `${root}\n${assetId}`
 
@@ -36,15 +18,11 @@ function plans(): Record<string, CoverPlan> {
   }
 }
 
-export function saveCoverPlan(root: string, materialId: string, plan: CoverPlan): void {
-  localStorage.setItem(KEY, JSON.stringify({ ...plans(), [keyOf(root, materialId)]: plan }))
-}
-
 export function coverPlanOf(root: string, materialId: string): CoverPlan | null {
   return plans()[keyOf(root, materialId)] ?? null
 }
 
-export function forgetCoverPlan(root: string, materialId: string): void {
+function forgetCoverPlan(root: string, materialId: string): void {
   const { [keyOf(root, materialId)]: _gone, ...rest } = plans()
   localStorage.setItem(KEY, JSON.stringify(rest))
 }
@@ -70,7 +48,7 @@ export function coverMaterialSettings(tileset: Pick<TilesetSettings, 'tileSize' 
 }
 
 /** The cover from the material's confirmed 마무리; it opens on 맵 칠하기 (or 경계 모양) like a cover made on the form. */
-export async function makeCover(root: string, materialId: string, plan: CoverPlan): Promise<{ ok: true; assetId: string } | { ok: false; error: string }> {
+export async function makeCover(root: string, materialId: string, plan: CoverPlan, legacy: boolean): Promise<{ ok: true; assetId: string; note?: string } | { ok: false; error: string }> {
   const listed = await window.aixelStageSetup.listAssetOutputs(root)
   if (!listed.ok) return { ok: false, error: listed.error }
   const material = listed.outputs.find(({ assetId }) => assetId === materialId)
@@ -87,11 +65,11 @@ export async function makeCover(root: string, materialId: string, plan: CoverPla
     root, name: plan.name || words.name, request: plan.request || words.request, gameId: plan.gameId,
     ...(plan.profileVersion === undefined ? {} : { profileVersion: plan.profileVersion }),
     ...(plan.palette === undefined ? {} : { palette: plan.palette }),
-    settings: { kind: 'tileset', tileset },
+    settings: { kind: 'tileset', tileset }, coverPlan: plan, ...(legacy && { legacyCoverPlan: true }),
     assetInputs: [{ slot: 'upper', assetId: materialId, version: material.version, name: material.name }]
   })
   if (!made.ok) return made
-  forgetCoverPlan(root, materialId)
+  if (legacy) forgetCoverPlan(root, materialId)
   openTilesetStart(root, made.assetId, tileset)
-  return { ok: true, assetId: made.assetId }
+  return made
 }

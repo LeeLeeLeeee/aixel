@@ -106,7 +106,7 @@ export interface AixelStageSetupApi {
   >
   mannequinReference(target: { root: string; assetId: string }, enabled?: boolean): Promise<{ ok: true; enabled: boolean } | { ok: false; error: string }>
   /** M6a. An item, prop or effect; the settings of its kind come with it (docs/contracts/m6a-kinds.md 1절). */
-  createAsset(input: KindAssetRequest): Promise<{ ok: true; assetId: string; defaults: StageDefaults } | { ok: false; error: string }>
+  createAsset(input: KindAssetRequest): Promise<{ ok: true; assetId: string; defaults: StageDefaults; note?: string } | { ok: false; error: string }>
   designPreview(root: string, ref: InputVersionRef, cut: PictureSetPick['design']): Promise<string | null>
   wallMaterialPattern(root: string, ref: InputVersionRef, wall: Pick<BoxWallSettings, 'view' | 'tileSize' | 'variants'>): Promise<{ ok: true; dense: boolean } | { ok: false; error: string }>
   listAssetOutputs(root: string): Promise<{ ok: true; outputs: AssetOutputChoice[] } | { ok: false; error: string }>

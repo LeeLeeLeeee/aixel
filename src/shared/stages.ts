@@ -19,7 +19,7 @@ import type { CharacterTodosView } from './characterTodos'
  */
 
 import type { QuarterSides, TilesetQuarterSidesView } from './quarterSides'
-import type { TileMotion, TileTransform } from "./tileKinds"
+import type { CoverPlan, TileMotion, TileTransform } from "./tileKinds"
 import type { AssetInputView, AssetUpstream, CandidateAssetInput, ConfirmNote, PictureSetPick } from './assetInputs'
 import type { KindFinish, KindPanel, KindPanelView } from './kinds'
 import type { LayeredDoc } from './layered/types'
@@ -479,6 +479,8 @@ export interface StageBody {
 }
 
 export interface StageView {
+  /** null allows fallback to a plan kept by an older app. */
+  coverPlan?: CoverPlan | null
   /** The current 모형 picture and transparent guide, with the latest edit still in the draft history. */
   model?: { picture: string; guide: string; lastEdit: string | null }
   tilesetUpdates?: TilesetMaterialUpdate[]

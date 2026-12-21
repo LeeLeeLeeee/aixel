@@ -40,7 +40,7 @@ import type { LayeredDoc } from '../../shared/layered/types'
 import { layeredProblems, parseLayered } from '../../shared/layered/validate'
 import { finishEdit, finishProblem } from '../kinds/finishChanges'
 import { propCanvasShift, propCanvasView, shiftedPropFinish } from '../kinds/propCanvas'
-import { effectFrameCount, effectFramesCheck, finishRunCheck, finishValuesCheck, kindPanelView, posesPointsCheck, readKindRequest, readTileRequest, stageGraph, type KindArtifacts } from './kinds'
+import { effectFrameCount, effectFramesCheck, finishRunCheck, finishValuesCheck, kindPanelView, posesPointsCheck, readCoverPlan, readKindRequest, readTileRequest, stageGraph, type KindArtifacts } from './kinds'
 import { wallFloorJudged } from './wallRoom'
 import { body, changedCells, directionPictures, FRAME_SHEET_STAGES, frameSheet, pixelDocument, pngUrl, preview, reference, sheetPreview } from './pictures'
 import { kindPixelizationTake, redrawRunning } from './designRedraw'
@@ -917,6 +917,7 @@ async function startPreview(ctx: StageContext, draft: DraftFile<PixelDocument>):
 
 export async function viewStage(ctx: StageContext, reading = false, poseKeptTouch?: InputRef): Promise<StageView> {
   const view = await viewUnheld(ctx, reading, poseKeptTouch)
+  if (ctx.asset.meta.kind === 'material') view.coverPlan = await readCoverPlan(ctx.asset)
   if (ctx.id === DESIGN && ctx.asset.meta.kind === 'tileset') view.tilesetUpdates = await tilesetMaterialUpdates(ctx.asset)
   if (ctx.id === TOUCH && ctx.asset.meta.kind === 'prop') {
     view.propCanvas = propCanvasView(await readKindRequest(ctx.asset), await store(ctx).latestVersion(), view.draft?.documentHash ?? null)

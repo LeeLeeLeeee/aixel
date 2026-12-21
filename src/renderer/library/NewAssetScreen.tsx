@@ -17,7 +17,7 @@ import { EFFECT_LAYERED_START, EffectLayeredFields, effectLayeredRequestFor, typ
 import { boardForHeight, type CharacterSize, type LibraryDesign, type RigBody } from '../../shared/stageSetup'
 import { wordJosa, wordRo } from '../../shared/korean'
 import { exitSetClash, type ExitSetRow } from '../../shared/exitSets'
-import { boxWallWords, isBoxWall, joinedTilesetWords, tilesetJoinsMaterials, tilesetJoinsShape, type TileKindSettings } from '../../shared/tileKinds'
+import { boxWallWords, isBoxWall, joinedTilesetWords, tilesetJoinsMaterials, tilesetJoinsShape, type CoverPlan, type TileKindSettings } from '../../shared/tileKinds'
 import { offForNewAsset, offSummary } from '../../shared/checkSettings'
 import { RunAccountFields, RunToolField, saveTool, useRunChoice } from '../common/RunChoice'
 import { RUN_TOOL_LABELS } from '../../shared/runs'
@@ -32,7 +32,7 @@ import { useEffectSetNav } from '../effects/effectSetNav'
 import { setNameFor } from '../effects/EffectSetTemplateFields'
 import type { SetTemplateId } from '../../shared/effectSets'
 import { startRequestedValueCandidates } from '../effects/startRequestedValueCandidates'
-import { DesignInput, NewStyleField, type DesignSelection, type StartingPicture } from './InputFields'
+import { DesignInput, NewStyleField, uniquePrefix, type DesignSelection, type StartingPicture } from './InputFields'
 import { characterViewpoint } from '../../shared/mannequin'
 import { poseChoice, poseGuide, type PoseChoice } from '../../shared/initialPose'
 import type { CharacterGoal } from '../../shared/characterTasks'
@@ -51,7 +51,7 @@ import { PixelSizeFields, PixelSizePreview } from '../common/PixelSize'
 import { pixelSizeProblem, type CharacterSizeFields } from '../../shared/pixelSize'
 import { openTilesetStart } from '../workspace/tileTabs'
 import { hasTestMap } from '../../shared/tileTestMap'
-import { COVER_MATERIAL_NOTE, coverFirst, coverMaterialName as coverMaterialNameOf, coverMaterialSettings, saveCoverPlan } from './coverFirst'
+import { COVER_MATERIAL_NOTE, coverFirst, coverMaterialName as coverMaterialNameOf, coverMaterialSettings } from './coverFirst'
 import './w79NewAsset.css'
 
 export interface SketchCharacterFields {
@@ -200,12 +200,19 @@ const DIRECTION_NAMES = Object.keys(DIRECTION_SETS) as DirectionSetName[]
 const VIEW_WORDS: Record<SceneView, string> = { 'top-down': '탑다운', quarter: '쿼터뷰', side: '옆모습' }
 
 /** W65: a character's profile line names its height; every other kind the cell size and the view it is drawn for. */
-function profileText(p: StageDefaults, kind: KindId): string {
+function profileText(p: StageDefaults, kind: KindId, profiles: StageDefaults[]): string {
   const palette = p.palette ? `팔레트 ${p.palette.length}색` : '팔레트 제안'
   const camera = p.camera ?? (p.view === 'side' ? 'side' : 'top-down')
   const tile = p.tileSize ? `한 칸 ${p.tileSize.width === p.tileSize.height ? p.tileSize.width : `${p.tileSize.width}×${p.tileSize.height}`}px · ` : ''
   const fit = kind === 'character' ? `캐릭터 키 ${p.characterHeight}px` : `${tile}${VIEW_WORDS[camera]}`
-  return `${gameLabel(p)}${p.profileVersion ? ` ${p.profileVersion}판` : ''} · ${palette} · ${fit}`
+  const label = gameLabel(p)
+  const same = profiles.filter((other) => gameLabel(other) === label)
+  const version = (profile: StageDefaults) => profile.profileVersion ? `${profile.profileVersion}판` : ''
+  const detail = (profile: StageDefaults) => [label, profile.folderName !== label && profile.folderName, version(profile)].filter(Boolean).join(' · ')
+  let game = same.length > 1 ? detail(p) : [label, version(p)].filter(Boolean).join(' ')
+  const twins = same.filter((other) => detail(other) === game)
+  if (twins.length > 1 && p.gameId) game += ` · ${uniquePrefix(p.gameId, twins.map((other) => other.gameId ?? ''))}`
+  return `${game} · ${palette} · ${fit}`
 }
 
 /** W65: the form the path editor's 「돌아가기」 comes back to (the editor replaces the library, so the form would reset). */
@@ -926,17 +933,16 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       }
       if (cover) {
         const description = cover.upper.description.trim()
-        const material = await createOne({ name: coverMaterialName, request: description }, coverMaterialSettings(cover))
-        if (!material.ok) {
-          setError(material.error)
-          return void loadProfiles()
-        }
-        saveCoverPlan(root, material.assetId, {
+        const material = await createOne({ name: coverMaterialName, request: description }, coverMaterialSettings(cover), {
           tileSize: cover.tileSize, view: cover.view, layout: cover.layout, ...(cover.motion && { motion: cover.motion }),
           name: name.trim(), request: request.trim(), gameId: chosen?.gameId ?? null,
           ...(chosen?.profileVersion === undefined ? {} : { profileVersion: chosen.profileVersion }),
           ...(palette.ref === undefined ? {} : { palette: palette.ref })
         })
+        if (!material.ok) {
+          setError(material.error)
+          return void loadProfiles()
+        }
         const started = await startDesign(material.assetId)
         setRequest('')
         setName('')
@@ -977,7 +983,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   }
 
   /** `settings`: made as another kind than the form's (W84: a cover's upper material, with no inputs). */
-  const createOne = async (entry: BatchRow, settings?: TileKindSettings): Promise<{ ok: true; assetId: string } | { ok: false; error: string }> => {
+  const createOne = async (entry: BatchRow, settings?: TileKindSettings, coverPlan?: CoverPlan): Promise<{ ok: true; assetId: string } | { ok: false; error: string }> => {
     if (styleEnabled && entry.style === undefined && styleProblem) return { ok: false, error: styleProblem }
     const pickedStyle = styleEnabled ? entry.style === undefined ? commonStyleRef : entry.style : null
     const assetInputs = settings ? [] : [...(tile?.inputs ?? []), ...(design ? [design.choice] : [])]
@@ -986,7 +992,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       ...(pasted ? pasted.from ? { startingDesign: pasted.from.pick } : { startingPng: pasted.png } : {}),
       ...(painting || palette.ref === undefined ? {} : { palette: palette.ref }) }
     const made = other
-      ? await window.aixelStageSetup.createAsset({ ...asked, settings: settings ?? other.settings, ...(painting ? { method: 'paint' } : {}),
+      ? await window.aixelStageSetup.createAsset({ ...asked, coverPlan, settings: settings ?? other.settings, ...(painting ? { method: 'paint' } : {}),
         ...(acceptsPropPicture && palette.propRef ? { propPalette: palette.propRef } : {}),
         ...(layeredPick.layered ? { layered: layeredPick.layered } : {}) })
       : await window.aixelStageSetup.createCharacter({ ...asked, goal, initialPose: effectivePose, size: typed === 'missing' ? null : typed, partRig: partRig || undefined, bodyPlan: body.bodyPlan, bodyExample: body.example?.id, directionSet: directions, mannequin: withModel,
@@ -1234,7 +1240,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
               <div className="new-common-cell">
                 <label className="field-label" htmlFor="new-profile">게임 프로필</label>
                 <select id="new-profile" className="input" value={gameId} onChange={(e) => chooseGame(e.target.value)}>
-                  {profiles.map((p) => <option key={p.gameId} value={p.gameId ?? ''}>{profileText(p, kind)}</option>)}
+                  {profiles.map((p) => <option key={p.gameId} value={p.gameId ?? ''}>{profileText(p, kind, profiles)}</option>)}
                   <option value="">고르지 않음</option>
                 </select>
                 {profileError !== null ? <>

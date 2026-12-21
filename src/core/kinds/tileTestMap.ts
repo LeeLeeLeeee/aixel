@@ -10,15 +10,15 @@ import {
 import { EDGE_SHAPE_FILE, edgeFileProblem, edgeHasSidePaint, withEdgeSideDefaults, type TileEdgeFile } from '../../shared/tileEdgeShape'
 import { withStageLock } from '../stageLock'
 import { openAsset, type AssetHandle } from '../asset'
-import { BlobStore, type BlobRef } from '../blobs'
-import { canonicalJson, sha256 } from '../hash'
+import { LookOnlyBlobs } from '../blobs'
+import { canonicalJson } from '../hash'
 import { getMethod } from '../method'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { listAssetIds, openLibrary } from '../library'
 import type { PixelDocument } from '../methods/pixel/document'
 import { decodePng, encodePng, type Rgba } from '../png'
 import { StageStore } from '../stage'
-import { choiceRef, readAssetInputs, readAssetOutput } from '../stages/assetInputs'
+import { assetOutput, choiceRef, readAssetInputs, readAssetInputVersion } from '../stages/assetInputs'
 import { exportStageOf, readTileRequest } from '../stages/kinds'
 import { pngUrl } from '../stages/pictures'
 import { framePng } from './run'
@@ -79,9 +79,12 @@ export async function sideOf(asset: AssetHandle, side: 'upper' | 'lower', words:
   if (words) return fallback
   const choice = (await readAssetInputs(asset)).find(({ slot }) => slot === side)
   if (!choice) return fallback
-  const { source, output } = await readAssetOutput(asset.lib.root, choiceRef(choice))
+  const ref = choiceRef(choice)
+  const { source, version } = await readAssetInputVersion(asset.lib, ref)
+  const blobs = new LookOnlyBlobs(source.blobs.dir)
+  const output = await assetOutput({ ...source, blobs }, ref.stageId, version.document)
   if (output.shape !== 'picture') return { ...fallback, name: source.meta.name }
-  const bytes = await source.blobs.get(output.picture)
+  const bytes = await blobs.get(output.picture)
   return { name: source.meta.name, color: mainColour(decodePng(bytes)) ?? fallback.color, picture: pngUrl(bytes) }
 }
 
@@ -146,25 +149,6 @@ export async function saveTestMap(root: string, assetId: string, next: TestMapFi
     await writeJsonAtomic(mapPath(asset), saved)
     return saved
   })
-}
-
-/** Reads the library's blobs but keeps what is put in memory, so drawing a picture only to look writes nothing. */
-class LookOnlyBlobs extends BlobStore {
-  private readonly kept = new Map<string, Buffer>()
-
-  override async put(bytes: Uint8Array, ext: string): Promise<BlobRef> {
-    const ref = { hash: sha256(bytes), ext: ext.toLowerCase().replace(/^\./, '') }
-    this.kept.set(ref.hash, Buffer.from(bytes))
-    return ref
-  }
-
-  override async get(ref: BlobRef): Promise<Buffer> {
-    return this.kept.get(ref.hash) ?? super.get(ref)
-  }
-
-  override async has(ref: BlobRef): Promise<boolean> {
-    return this.kept.has(ref.hash) || super.has(ref)
-  }
 }
 
 /**

@@ -2,7 +2,7 @@
  * W83 E2fix (review-edgeai.md, review-edgeside.md): 「빈 곳」 below by a 경계 모양 through 받기, 05 and the game bundle;
  * the 128 seam pairs of both views by pixel value; the 16조각 검사 and the pixel run after 받기 on one palette.
  */
-import { readFile, writeFile } from 'node:fs/promises'
+import { readdir, readFile, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { AssetInputChoice } from '../../src/shared/assetInputs'
@@ -63,6 +63,38 @@ async function tileset(view: TilesetSettings['view'], lower: 'turf' | 'empty', f
   await openStage(target(asset))
   return { lib, asset, settings }
 }
+
+it.each(['top-down', 'side', 'quarter'] as const)('%s 경계 모양과 시험 맵을 봐도 위·아래 재질에 합성 PNG를 쓰지 않는다', async (view) => {
+  const lib = await tempLibrary()
+  const upper = await material(lib.root, '모래', SAND, view)
+  const lower = await material(lib.root, '풀밭', TURF, view)
+  const sources = [upper, lower]
+  // 판에 든 원본과 캔버스에 합성한 PNG가 서로 다르도록 한 칸 옮긴다.
+  for (const source of sources) {
+    const stage = new StageStore<PixelDocument>(source, '05-material')
+    const doc = (await stage.latestVersion())!.document
+    const layer = doc.layers[0]
+    if (!('cels' in layer)) throw new Error('픽셀 레이어가 필요합니다.')
+    layer.cels.f1.x = 1
+    await stage.replaceDraft(doc, 'human', { inputs: [], startedFrom: null }, await stage.readDraft())
+    await stage.commitVersion('human')
+  }
+  const files = () => Promise.all(sources.map(async (source) => (await readdir(source.blobs.dir)).sort()))
+  const before = await files()
+  const { asset } = await createKindAsset({ root: lib.root, name: '모래섬', request: '모래섬', gameId: null,
+    settings: { kind: 'tileset', tileset: { tileSize: 16, view, layout: 16, upper: { source: 'asset', assetId: upper.meta.assetId },
+      lower: { source: 'asset', assetId: lower.meta.assetId } } }, assetInputs: [await pin(upper, 'upper'), await pin(lower, 'lower')] })
+  // 입력 검사 때 만든 미참조 출력만 정리한 사본.
+  for (const [i, names] of (await files()).entries()) {
+    for (const name of names) if (!before[i].includes(name)) await unlink(join(sources[i].blobs.dir, name))
+  }
+  for (const read of [readEdgeShape, readTestMap]) {
+    const result = await read(lib.root, asset.meta.assetId)
+    expect(result?.upper.color).toBe(SAND[0])
+    expect(result?.lower.color).toBe(TURF[0])
+    expect(await files()).toEqual(before)
+  }
+})
 
 const draftHash = async (asset: AssetHandle, stageId: string): Promise<string> => (await openStage(target(asset, stageId))).draft!.documentHash
 

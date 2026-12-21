@@ -18,6 +18,8 @@ export function libraryCardLine(option: Pick<PickOption, 'version' | 'fromTempla
 type TwinOption = Pick<PickOption, 'id' | 'version' | 'madeFor' | 'confirmedAt'>
 export function twinWords(rows: readonly { label: string; option?: TwinOption }[]): string[] {
   const words = rows.map(() => '')
+  const taken = new Set(rows.map(({ label }) => label))
+  const fixed = new Set(rows.filter(({ option }) => !option).map(({ label }) => label))
   const groups = new Map<string, TwinOption[]>()
   const at = new Map<TwinOption, number>()
   rows.forEach(({ label, option }, i) => {
@@ -30,24 +32,33 @@ export function twinWords(rows: readonly { label: string; option?: TwinOption }[
     const date = when ? new Date(when) : null
     return date && !Number.isNaN(date.getTime()) ? date : null
   }
-  const dayWords = (d: Date): string => `${d.getMonth() + 1}월 ${d.getDate()}일`
-  const keys: ((option: TwinOption, group: TwinOption[]) => string)[] = [
-    ({ version }) => `${version}판`,
-    ({ madeFor }) => madeFor ?? '',
-    ({ confirmedAt }) => { const d = day(confirmedAt); return d ? dayWords(d) : '' },
-    ({ confirmedAt }) => { const d = day(confirmedAt); return d ? `${dayWords(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}` : '' },
-    ({ id }, group) => {
-      for (let length = 4; length < id.length; length++) {
-        if (group.every((other) => other.id === id || !other.id.startsWith(id.slice(0, length)))) return id.slice(0, length)
+  for (const [label, group] of groups) {
+    if (group.length < 2 && !fixed.has(label)) continue
+    const dates = group.map(({ confirmedAt }) => day(confirmedAt))
+    const years = new Set(dates.map((d) => d?.getFullYear()))
+    const days = dates.map((d) => d ? `${years.size > 1 ? `${d.getFullYear()}년 ` : ''}${d.getMonth() + 1}월 ${d.getDate()}일` : '')
+    const full = (suffix: string): string => `${label} · ${suffix}`
+    const told = [
+      group.map(({ version }) => `${version}판`),
+      group.map(({ madeFor }) => madeFor ?? ''),
+      days,
+      dates.map((d, i) => d ? `${days[i]} ${pad(d.getHours())}:${pad(d.getMinutes())}` : '')
+    ].find((values) => values.every((value) => value && !taken.has(full(value))) && new Set(values).size === values.length)
+    group.forEach((option, n) => {
+      const { id } = option
+      let suffix = told?.[n] ?? id
+      if (!told) {
+        for (let length = 4; length < id.length; length++) {
+          const prefix = id.slice(0, length)
+          if (taken.has(full(prefix)) || group.some((other) => other !== option && other.id.startsWith(prefix))) continue
+          suffix = prefix
+          break
+        }
+        for (let i = 2; taken.has(full(suffix)); i++) suffix = `${id} ${i}`
       }
-      return id
-    }
-  ]
-  for (const group of groups.values()) {
-    if (group.length < 2) continue
-    const told = keys.map((key) => group.map((option) => key(option, group)))
-      .find((values) => values.every(Boolean) && new Set(values).size === values.length)
-    group.forEach((option, n) => { words[at.get(option)!] = told?.[n] ?? '' })
+      words[at.get(option)!] = suffix
+      taken.add(full(suffix))
+    })
   }
   return words
 }

@@ -20,16 +20,17 @@ import { KIND_STAGES, isM6aKind, type KindRequestFile } from '../kinds/registry'
 import { TILE_KIND_STAGES, isTileKind } from '../kinds/tileStages'
 import type { TileKindRequestFile } from '../kinds/tileRegistry'
 import { readPropPalette, writeAssetInputs } from './assetInputs'
-import { openLibrary, readProfile } from '../library'
+import { listAssetIds, openLibrary, readProfile } from '../library'
 import { getMethod } from '../method'
 import { StageStore } from '../stage'
+import { withStageLock } from '../stageLock'
 import { hashJson } from '../hash'
 import { readStartShape } from '../startShapes'
 import { wordJosa } from '../../shared/korean'
 import { defaultPropCollision } from '../../shared/kinds'
 import { PANEL_FINISH } from '../kinds/finishChanges'
 import { RIG_STAGES } from '../../shared/rig'
-import { TILESET_FINISH_STAGE, TILESET_MOTION_STAGE, isBoxWall, type TileKindFinish } from '../../shared/tileKinds'
+import { TILESET_FINISH_STAGE, TILESET_MOTION_STAGE, isBoxWall, type CoverPlan, type TileKindFinish } from '../../shared/tileKinds'
 import { EFFECT_FRAMES_STAGE, KIND_JUDGED_STAGES, PROP_LAYERS_STAGE, WEAPON_POSES, propCanvas, withoutPropShadow, type EdgeBox, type KindAssetRequest, type KindFinish, type KindPanelView, type KindSettings } from '../../shared/kinds'
 import { gameLabel, type StageCheck, type StageDef, type StageDefaults, type StageGraph, type StageId } from '../../shared/stages'
 import { EFFECT_VALUES_METHOD } from '../../shared/effects/editor'
@@ -113,7 +114,21 @@ export async function exportStageOf(asset: AssetHandle): Promise<StageId> {
   return (await stageGraph(asset)).exportStage ?? await bundleStage(asset)
 }
 
-export async function createKindAsset(input: KindAssetRequest): Promise<{ asset: AssetHandle; defaults: StageDefaults }> {
+const coverPath = (material: AssetHandle): string => join(material.dir, 'cover-plan.json')
+
+/** Only a missing file (null) permits an old window's local plan. A consumed plan returns undefined. */
+export async function readCoverPlan(material: AssetHandle): Promise<CoverPlan | null | undefined> {
+  const file = await readJson(coverPath(material)).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return null
+    throw error
+  }) as { plan: CoverPlan; pendingAssetId?: string; madeAssetId?: string } | null
+  if (file === null) return null
+  if (file.madeAssetId) return
+  if (file.pendingAssetId && (await listAssetIds(material.lib)).includes(file.pendingAssetId)) return
+  return file.plan
+}
+
+export async function createKindAsset(input: KindAssetRequest): Promise<{ asset: AssetHandle; defaults: StageDefaults; note?: string }> {
   const name = input.name.trim()
   const request = input.request.trim()
   const kind = input.settings.kind
@@ -182,22 +197,42 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
     if (holder?.meta.kind !== 'character') throw new Error('들 캐릭터는 이 라이브러리의 캐릭터 에셋으로 골라 주세요')
   }
   const styleRef = method.id === 'pixel' && !(kind === 'effect' && layered) ? input.styleRef : null
-  const create = () => createAsset(lib, { name, kind, method: method.id, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
+  const create = (material?: AssetHandle) => createAsset(lib, { name, kind, method: method.id, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
     const style = styleRef ? await pinAssetStyle(staged, styleRef) : {}
     const references: KindRequestFile['references'] = []
     const pictures = kind === 'item' ? profile?.items ?? [] : []
     for (const entry of pictures) references.push({ name: entry.name, blob: await staged.blobs.put(await profilePicture(lib, entry), 'png') })
     const file = { schemaVersion: 1, request, settings, defaults, fit, profile: drawingProfile(profile), references, ...(palette ? { palette } : {}), ...(layered ? { layered } : {}), ...style }
     await writeJsonAtomic(requestPath(staged), file)
+    if (kind === 'material' && input.coverPlan) await writeJsonAtomic(coverPath(staged), { plan: input.coverPlan })
     // M38 3-2: the one 레이어 편집 stage has no input, so its first draft is made here.
     if (layered && settings.kind === 'effect') {
       await new StageStore<PixelDocument>(staged, PROP_LAYERS_STAGE).createDraft(effectLayersDocument(file as KindRequestFile, defaults.palette ?? []), 'human')
     }
     await writeAssetInputs(staged, input.assetInputs ?? [])
     await addStartingPicture(staged, start?.bytes, start?.note)
+    // createAsset publishes by renaming the hidden directory immediately after this callback.
+    if (material) await writeJsonAtomic(coverPath(material), { plan: input.coverPlan, pendingAssetId: staged.meta.assetId })
   })
-  const asset = await (styleRef ? withStyleLock(lib, create) : create())
-  return { asset, defaults }
+  const publish = (material?: AssetHandle) => styleRef ? withStyleLock(lib, () => create(material)) : create(material)
+  const plan = input.coverPlan
+  if (!plan || settings.kind !== 'tileset') return { asset: await publish(), defaults }
+
+  const { upper, lower } = settings.tileset
+  if (lower.source !== 'empty' || upper.source !== 'asset' || !/^[\w-]+$/.test(upper.assetId)) throw new Error('덮개에 쓸 위 재질을 확인해 주세요.')
+  const material = await openAsset(lib, upper.assetId)
+  return withStageLock(join(material.dir, '.cover.lock'), async () => {
+    const saved = await readCoverPlan(material)
+    const adoptLegacy = saved === null && input.legacyCoverPlan
+    if (!adoptLegacy && (!saved || hashJson(saved) !== hashJson(plan))) throw new Error('덮개 계획이 바뀌었거나 이미 만들었습니다. 재질을 다시 열어 주세요.')
+    const asset = await publish(material)
+    try {
+      await writeJsonAtomic(coverPath(material), { plan, madeAssetId: asset.meta.assetId })
+    } catch {
+      return { asset, defaults, note: '덮개는 만들었지만 재질에 완료 표시를 남기지 못했습니다. 재질을 다시 열면 저장한 ID로 덮개를 확인합니다.' }
+    }
+    return { asset, defaults }
+  })
 }
 
 /**

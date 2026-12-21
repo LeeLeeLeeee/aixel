@@ -1990,7 +1990,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   if (tileWorkspaceOn && !p.classic) {
     const tileMotion = stage.kindPanel?.tileMotion
     // W84 덮개 (가): a material made first for a cover described in words (`coverFirst.ts`).
-    const coverPlan = kind === 'material' ? coverPlanOf(root, assetId) : null
+    const coverPlan = stage.coverPlan === null ? coverPlanOf(root, assetId) : stage.coverPlan
     const first = (firstRun || stage.restartPending) && stage.state !== 'upstream-changed' && !stage.heldWhy
     // W82: the stage's newest run failed: its reason in place, and the ways on. A 시안 the pixel step cannot read is
     // the design's: another 시안, a new request, or (a tileset asked in words) its two materials confirmed first.
@@ -2049,8 +2049,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     else if (coverPlan && stage.def.id === MATERIAL_FINISH_STAGE && stage.state === 'confirmed' && p.onOpenAsset) command = {
       id: 'make-cover', label: '덮개 타일셋 만들기', disabledWhy: p.busy ? '처리하는 중' : null,
       run: () => void once(async () => {
-        const made = await makeCover(root, assetId, coverPlan)
-        if (made.ok) p.onOpenAsset?.({ assetId: made.assetId, stageId: '01-design' })
+        const made = await makeCover(root, assetId, coverPlan, !stage.coverPlan)
+        if (made.ok) p.onOpenAsset?.({ assetId: made.assetId, stageId: '01-design', note: made.note })
         else p.setMessage(made.error)
       })
     }

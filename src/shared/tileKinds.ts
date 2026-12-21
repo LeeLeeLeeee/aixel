@@ -101,6 +101,15 @@ export interface TilesetSettings {
   quarterSides?: QuarterSides
 }
 
+/** A material made from words first carries the settings of its future cover until the tileset is created. */
+export interface CoverPlan extends Pick<TilesetSettings, 'tileSize' | 'view' | 'layout' | 'motion'> {
+  name: string
+  request: string
+  gameId: string | null
+  profileVersion?: number
+  palette?: PaletteRef | null
+}
+
 export type WallLayout = 6 | 10
 
 /**

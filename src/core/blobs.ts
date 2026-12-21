@@ -66,3 +66,22 @@ export class BlobStore {
     return isBlobRef(ref) && exists(this.path(ref))
   }
 }
+
+/** Reads the library's blobs but keeps what is put in memory, so drawing a picture only to look writes nothing. */
+export class LookOnlyBlobs extends BlobStore {
+  private readonly kept = new Map<string, Buffer>()
+
+  override async put(bytes: Uint8Array, ext: string): Promise<BlobRef> {
+    const ref = { hash: sha256(bytes), ext: ext.toLowerCase().replace(/^\./, '') }
+    this.kept.set(ref.hash, Buffer.from(bytes))
+    return ref
+  }
+
+  override async get(ref: BlobRef): Promise<Buffer> {
+    return this.kept.get(ref.hash) ?? super.get(ref)
+  }
+
+  override async has(ref: BlobRef): Promise<boolean> {
+    return this.kept.has(ref.hash) || super.has(ref)
+  }
+}

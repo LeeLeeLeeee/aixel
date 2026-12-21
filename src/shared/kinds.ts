@@ -9,7 +9,7 @@ import type { AssetInputChoice } from './assetInputs'
 import type { PaletteRef } from './palettes'
 import type { StyleRef } from './styles'
 import type { LibraryDesignPick } from './stageSetup'
-import { DOOR_FINISH_STAGE, MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, TILESET_MOTION_STAGE, WALL_FINISH_STAGE, tileKindSettingsProblem, type TileKindFinish, type TileKindPanel, type TileKindSettings, type TileMotionView } from './tileKinds'
+import { DOOR_FINISH_STAGE, MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, TILESET_MOTION_STAGE, WALL_FINISH_STAGE, tileKindSettingsProblem, type CoverPlan, type TileKindFinish, type TileKindPanel, type TileKindSettings, type TileMotionView } from './tileKinds'
 import type { CellPoint, InputVersionRef } from './stages'
 import type { EffectFramesView } from './effectStage'
 import type { EffectLayeredRequest, LayeredRequest, LayeredStageView } from './layered/types'
@@ -352,6 +352,9 @@ export interface KindExportFields {
 
 /** `createAsset` (stageSetup.ts) for the M6a kinds. Characters keep `createCharacter`. */
 export interface KindAssetRequest {
+  /** Saved with the material, then passed back when making the cover from that material. */
+  coverPlan?: CoverPlan
+  legacyCoverPlan?: true
   method?: string
   startShape?: StartShape
   startShapeId?: string
