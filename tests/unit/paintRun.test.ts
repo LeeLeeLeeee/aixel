@@ -94,17 +94,25 @@ ${waitForCancel ? "setTimeout(finish, 60000)" : 'finish()'}
 }
 
 describe('2D 그림 AI 실행', () => {
-  it('Claude 시안 3장 명령은 한 번으로 세 장을 쓰고 두 번째 호출에서 멈춰 저장한 후보만 받는다', async () => {
+  it.each([
+    { stop: true, truncated: false },
+    { stop: true, truncated: true },
+    { stop: false, truncated: true }
+  ])('Claude 3장 명령은 상한에만 세 장으로 반영한다 (중단 $stop, 잘린 PNG $truncated)', async ({ stop, truncated }) => {
     const s = await setup()
     await writeFile(s.program, `#!/usr/bin/env node
 const fs = require('node:fs')
 const command = process.argv[3].split('\\n').at(-1)
 const start = id => console.log(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', id, input: { command } }] } }))
 start('first')
-for (const i of [1, 3]) fs.copyFileSync(${JSON.stringify(s.output)}, 'out/candidate-' + i + '.png')
+const png = fs.readFileSync(${JSON.stringify(s.output)})
+fs.writeFileSync('out/candidate-1.png', png)
+fs.writeFileSync('out/candidate-3.png', ${truncated} ? png.subarray(0, 12) : png)
 console.log(JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'first' }] } }))
-start('second')
-setTimeout(() => process.exit(1), 30000)
+if (${stop}) {
+  start('second')
+  setTimeout(() => process.exit(1), 30000)
+} else console.log(JSON.stringify({ type: 'result', subtype: 'success', result: 'drawn' }))
 `)
     const start = await s.runner.start({
       target: { ...s.target, stageId: '01-design' }, worker: { type: 'cli', choice: { tool: 'claude', account: null, model: null, effort: null } }, seenDraftHash: null,
@@ -112,9 +120,22 @@ setTimeout(() => process.exit(1), 30000)
     })
     if (!start.ok) throw new Error(start.error)
     const run = await s.runner.settled(start.run.runId)
+    if (!run) throw new Error('시안 실행 기록이 없습니다.')
+    const saved = await readFile(join(s.work(start.run.runId), 'out', 'candidate-3.png'))
+    if (truncated) expect(saved).toHaveLength(12)
+    if (!stop) {
+      expect(run.state).toBe('failed')
+      expect(await s.runner.result(start.run.runId)).toBeNull()
+      return
+    }
+    const done = truncated ? 1 : 2
     expect(run).toMatchObject({ state: 'done', decision: 'accepted', failure: null,
-      progress: { done: 2, total: 3, generation: { count: 3, limit: 3 }, designNotice: '요청 3장 중 2장 · 초과 생성 시도를 멈췄습니다.' } })
-    expect((await s.runner.result(start.run.runId))?.candidateIds).toHaveLength(2)
+      progress: { done, total: 3, generation: { count: null, limit: 3, started: 2, attempted: 6 } } })
+    expect(run.progress.designNotice).toContain(`요청 3장 중 ${done}장 · 초과 생성 시도를 멈췄습니다.`)
+    expect(run.progress.designNotice).toContain('추가 생성이 시작돼 비용이 들었을 수 있습니다.')
+    expect(run.progress.designNotice).toContain('미확인')
+    expect((await s.runner.result(start.run.runId))?.candidateIds).toHaveLength(done)
+    if (truncated) expect(await readFile(join(s.asset.dir, 'runs', start.run.runId, 'activity.log'), 'utf8')).toContain('out/candidate-3.png')
   })
 
   it.each(['claude', 'codex'] as const)('%s 시안 PNG를 등록하고 그림을 고른다', async (tool) => {

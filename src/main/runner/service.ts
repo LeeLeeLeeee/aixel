@@ -145,8 +145,8 @@ export function stagesBridge(
       if (worker.type !== 'cli' || worker.choice.tool !== 'claude') return run
       return { ...run, command: [join(prepared.resourceRoot, 'resources', 'stages', 'gen.sh'), resolve(runDir), String(run.count)] }
     },
-    readDesignOutputs: (prepared, runDir) =>
-      'motion' in prepared || 'methodScript' in prepared ? Promise.resolve([]) : stages.readDesignOutputs(prepared, runDir),
+    readDesignOutputs: (prepared, runDir, onUnreadableDesign) =>
+      'motion' in prepared || 'methodScript' in prepared ? Promise.resolve([]) : stages.readDesignOutputs(prepared, runDir, onUnreadableDesign),
     appendDesignCandidates: stages.appendDesignCandidates,
     verifyStageInputs: async (prepared) => {
       if (!('motion' in prepared) && !('methodScript' in prepared)) await stages.assertStageInputs(prepared)

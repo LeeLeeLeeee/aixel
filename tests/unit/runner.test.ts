@@ -711,6 +711,61 @@ describe('runner: one run, one AI draft', () => {
 })
 
 describe('runner: the stage functions it calls', () => {
+  it.each([
+    { extraStart: false, truncated: false },
+    { extraStart: false, truncated: true },
+    { extraStart: true, truncated: true }
+  ])('agy 시안 2장 중복 시작과 후보 수집 (초과 $extraStart, 잘린 PNG $truncated)', async ({ extraStart, truncated }) => {
+    const lib = await tempLibrary()
+    const { asset } = await createKindAsset({
+      root: lib.root, gameId: null, name: '물약', request: '빛나는 물약',
+      settings: { kind: 'item', item: { size: 16, held: false, madeFor: null } }
+    })
+    const dir = await tempDir()
+    const agy = join(dir, 'agy')
+    await copyFile(resolve(__dirname, '../fixtures/fake-agy.mjs'), agy)
+    await chmod(agy, 0o755)
+    const first = await writeSamplePng(dir)
+    const second = join(dir, 'second.png')
+    const bytes = await readFile(first)
+    await writeFile(second, truncated ? bytes.subarray(0, 40) : bytes)
+    const plan = join(dir, 'plan.json')
+    await writeFile(plan, JSON.stringify({ pictures: [first, second], repeatStart: true, extraStart }))
+    vi.stubEnv('AIXEL_AGY_BRAIN', dir)
+    vi.stubEnv('AIXEL_FAKE_AGY_PLAN', plan)
+    const runner = createRunner({
+      bridge: stagesBridge(async () => ({ agyDraw: true }), () => {}), keys: new KeyRing(),
+      mcpUrl: async () => '', toolPaths: { agy, claude: FAKE, codex: FAKE }
+    })
+    const started = await runner.start({
+      target: { root: lib.root, assetId: asset.meta.assetId, stageId: '01-design' },
+      task: { kind: 'stage', design: { count: 2 } }, seenDraftHash: null,
+      worker: { type: 'cli', choice: { tool: 'agy', account: null, model: null, effort: null } }
+    })
+    if (!started.ok) throw new Error(started.error)
+    const { runId } = started.run
+    const run = await runner.settled(runId)
+    if (!run) throw new Error('시안 실행 기록이 없습니다.')
+    const count = extraStart ? 3 : 2
+    expect(run.progress.generation).toEqual({ count: null, limit: 2, started: count, attempted: count })
+    const folder = join(asset.dir, 'runs', runId)
+    expect(await readFile(join(folder, 'work/out/candidate-2.png'))).toEqual(await readFile(second))
+    if (truncated && !extraStart) {
+      expect(run.state).toBe('failed')
+      expect(await runner.result(runId)).toBeNull()
+      return
+    }
+    expect(run).toMatchObject({ state: 'done', decision: 'accepted', failure: null, progress: { done: truncated ? 1 : 2 } })
+    expect((await runner.result(runId))?.candidateIds).toHaveLength(truncated ? 1 : 2)
+    if (!extraStart) {
+      expect(run.progress.designNotice).toBeUndefined()
+      return
+    }
+    expect(run.progress.designNotice).toContain('추가 생성이 시작돼 비용이 들었을 수 있습니다.')
+    expect(run.progress.designNotice).toContain('미확인')
+    expect(await readFile(join(folder, 'activity.log'), 'utf8')).toContain('out/candidate-2.png')
+  }, 12_000)
+
   it('01 design: the pictures the run left become candidates, with where they came from', async () => {
     const s = await setup()
     const added: { file: string; runId: string; tool?: string; fromCandidate?: string }[] = []

@@ -620,7 +620,7 @@ for (const camera of ['side', 'top-down', 'quarter']) {
         designFiles: [1, 2].map((i) => resolve(`tests/fixtures/m2-design/cand${i}.png`)),
         codexEvents: [
           ...(late ? [] : [image(1, 'item.started'), image(1, 'item.started')]),
-          image(1), image(1), image(2), image(3),
+          image(1), image(1), ...(late ? [] : [image(2, 'item.started'), image(3, 'item.started')]), image(2), image(3),
           ...(filtered ? [{ event: { type: 'item.completed', item: { type: 'agent_message', text: reason } } }, { event: { type: 'turn.completed' } }]
             : [image(4, late ? 'item.completed' : 'item.started')])
         ],
@@ -638,12 +638,16 @@ for (const camera of ['side', 'top-down', 'quarter']) {
         await expect(status).toContainText('요청 3장 중 2장')
         await expect(status).toContainText(filtered ? reason : '초과 생성 시도를 멈췄습니다')
         if (late) await expect(status).toContainText('이미 4장을 생성해')
+        if (camera === 'side') {
+          await expect(status).toContainText('추가 생성이 시작돼 비용이 들었을 수 있습니다.')
+          await expect(status).toContainText('3장까지 완료를 확인했습니다.')
+        }
         const [id] = await listAssetIds(fixture.library)
         const asset = await openAsset(fixture.library, id)
         expect(await readCandidates(asset)).toHaveLength(2)
         const [run] = await assetRuns(page, asset)
         expect(run).toMatchObject({ state: 'done', decision: 'accepted', failure: null,
-          progress: { done: 2, total: 3, generation: { count: late ? 4 : 3, limit: 3 } } })
+          progress: { done: 2, total: 3, generation: { count: late ? 4 : 3, limit: 3, started: late ? 0 : filtered ? 3 : 4, attempted: filtered ? 3 : 4 } } })
         expect(await readFile(join(asset.dir, 'runs', run.runId, 'work', 'prompt.txt'), 'utf8')).toContain('요청한 시안 장수 안에서만 고릅니다')
       })
     } finally {

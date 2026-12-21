@@ -14,7 +14,7 @@ import { compositePaint } from './composite'
 import { maskedChanges, scopedLayer, tilePreconditions } from './runMask'
 import { canvasRect, crop, tileCrop } from './runPixels'
 import { readScope, tilePrecondition } from './runScope'
-import { decodePaintPng } from './tiles'
+import { decodePaintPng, UnreadablePngError } from './tiles'
 
 export function pngUrl(png: Buffer): string {
   return `data:image/png;base64,${png.toString('base64')}`
@@ -32,7 +32,8 @@ export async function candidatePng(directory: string, number: number): Promise<B
     const handle = await open(output, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
     try {
       const stat = await handle.stat()
-      if (!stat.isFile() || stat.size < 33 || stat.size > MAX_OUTPUT_BYTES) throw new Error('시안 PNG의 파일 종류나 크기 한도를 확인해 주세요.')
+      if (!stat.isFile() || stat.size > MAX_OUTPUT_BYTES) throw new Error('시안 PNG의 파일 종류나 크기 한도를 확인해 주세요.')
+      if (stat.size < 33) throw new UnreadablePngError('시안 PNG의 파일 종류나 크기 한도를 확인해 주세요.')
       const bytes = Buffer.alloc(stat.size + 1)
       let offset = 0
       while (offset < bytes.length) {

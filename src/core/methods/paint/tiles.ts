@@ -9,12 +9,14 @@ import { PAINT_MAX_CANVAS, PAINT_TILE_SIZE, tilePoint, tileRows, tileSize } from
 
 const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
 
+export class UnreadablePngError extends Error {}
+
 /** Check IHDR dimensions before decompression allocates pixel buffers. */
 export function decodePaintPng(bytes: Uint8Array, expected?: PaintSize): Rgba {
-  if (!(bytes instanceof Uint8Array) || bytes.length < 33) throw new Error('PNG를 읽을 수 없습니다.')
+  if (!(bytes instanceof Uint8Array) || bytes.length < 33) throw new UnreadablePngError('PNG를 읽을 수 없습니다.')
   const header = Buffer.from(bytes.buffer, bytes.byteOffset, 24)
   if (!header.subarray(0, 8).equals(pngSignature) || header.readUInt32BE(8) !== 13 || header.toString('ascii', 12, 16) !== 'IHDR') {
-    throw new Error('PNG를 읽을 수 없습니다.')
+    throw new UnreadablePngError('PNG를 읽을 수 없습니다.')
   }
   const width = header.readUInt32BE(16)
   const height = header.readUInt32BE(20)
@@ -27,7 +29,7 @@ export function decodePaintPng(bytes: Uint8Array, expected?: PaintSize): Rgba {
   try {
     return decodePng(bytes)
   } catch {
-    throw new Error('PNG를 읽을 수 없습니다.')
+    throw new UnreadablePngError('PNG를 읽을 수 없습니다.')
   }
 }
 

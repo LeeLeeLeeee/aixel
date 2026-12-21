@@ -1899,7 +1899,9 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string) 
   return { ...run, prompt: [...steps, '', drawingPrompt].join('\n') }
 }
 
-export async function readDesignOutputs(prepared: PreparedStageRun, dir: string): Promise<{ file: string; note?: string; fromCandidate?: string; band?: true; inputs: InputRef[] }[]> {
+export async function readDesignOutputs(
+  prepared: PreparedStageRun, dir: string, onUnreadableDesign?: (file: string) => void
+): Promise<{ file: string; note?: string; fromCandidate?: string; band?: true; inputs: InputRef[] }[]> {
   const { design, task, worker } = prepared
   if (!design) throw new Error('이 실행에는 새 시안 요청이 없습니다')
   const runDir = resolve(dir)
@@ -1913,7 +1915,15 @@ export async function readDesignOutputs(prepared: PreparedStageRun, dir: string)
     const stem = `candidate-${n}`
     const file = join(out, `${stem}.png`)
     if (!names.includes(`${stem}.png`) || !(await lstat(file)).isFile()) continue
-    const image = decodePng(await readFile(file))
+    const bytes = await readFile(file)
+    let image: Rgba
+    try {
+      image = decodePng(bytes)
+    } catch (error) {
+      if (!onUnreadableDesign) throw error
+      onUnreadableDesign(`${stem}.png`)
+      continue
+    }
     if (original && redo?.kind === 'painted') {
       if ((image.width !== original.width || image.height !== original.height) &&
         (!design.edge || image.width * original.height !== image.height * original.width)) {

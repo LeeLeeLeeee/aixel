@@ -8,6 +8,7 @@ import type { DesignCandidate } from '../../../shared/stages'
 import type { AssetHandle } from '../../asset'
 import { exists, readJson, writeJsonAtomic } from '../../fsx'
 import type { DrawingMethod, MethodRunCompletionContext, MethodRunContext } from '../../method'
+import type { Rgba } from '../../png'
 import { isAssetInputRef } from '../../kinds/tileRegistry'
 import type { KindRequestFile } from '../../kinds/registry'
 import { StageStore } from '../../stage'
@@ -15,7 +16,7 @@ import { readAssetOutput } from '../../stages/assetInputs'
 import { graphLock, readCandidates } from '../../stages/state'
 import type { PaintRunScope } from './runScope'
 import { candidatePng, pngUrl } from './runTools'
-import { decodePaintPng, paintDocumentFromPng } from './tiles'
+import { decodePaintPng, paintDocumentFromPng, UnreadablePngError } from './tiles'
 
 type DesignScope = Extract<PaintRunScope, { kind: 'paint-design' }>
 
@@ -63,8 +64,17 @@ export async function publishDesign(ctx: MethodRunCompletionContext, scope: Desi
   const names = await readdir(join(ctx.directory, 'out'))
   for (let i = 0; i < scope.count; i++) {
     if (!names.includes(`candidate-${i + 1}.png`)) continue
-    const png = await candidatePng(ctx.directory, i + 1)
-    const { width, height, data } = decodePaintPng(png)
+    let png: Buffer
+    let image: Rgba
+    try {
+      png = await candidatePng(ctx.directory, i + 1)
+      image = decodePaintPng(png)
+    } catch (error) {
+      if (!ctx.onUnreadableDesign || !(error instanceof UnreadablePngError)) throw error
+      ctx.onUnreadableDesign(`candidate-${i + 1}.png`)
+      continue
+    }
+    const { width, height, data } = image
     if (!data.some((value, j) => j % 4 === 3 && value > 0)) throw new Error(`시안 ${i + 1}에 보이는 픽셀이 없습니다.`)
     files.push({ width, height, blob: (await asset.blobs.put(png, 'png')).hash })
   }

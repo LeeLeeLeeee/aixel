@@ -2,7 +2,7 @@
 // A stand-in for `agy -p … --output-format stream-json` (agy 1.5.25) in the M12e tests. Like the real one it leaves
 // its pictures in its own conversation folder (AIXEL_AGY_BRAIN/<대화 ID>/, the app's stand-in for
 // ~/.gemini/antigravity-cli/brain) and never in the run folder.
-// The plan (JSON in the file AIXEL_FAKE_AGY_PLAN): { pictures?: string[], fail?: string, login?: boolean, waitMs?: number }
+// The plan (JSON in AIXEL_FAKE_AGY_PLAN): { pictures?: string[], fail?: string, login?: boolean, waitMs?: number, repeatStart?: boolean, extraStart?: boolean }
 import { randomUUID } from 'node:crypto'
 import { copyFile, mkdir, readFile, utimes } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -30,12 +30,18 @@ if (plan.fail) {
 }
 const folder = join(process.env.AIXEL_AGY_BRAIN, id)
 await mkdir(folder, { recursive: true })
+const start = (i) => out({ event: 'step_update', step_update: { conversation_id: id, step_index: i, state: 'ACTIVE', step_type: 'subagent', subagent_info: { subagents: [{ type_name: 'image-generator' }] } } })
 for (const [i, picture] of (plan.pictures ?? []).entries()) {
-  out({ event: 'step_update', step_update: { conversation_id: id, step_index: i, state: 'ACTIVE', step_type: 'subagent', subagent_info: { subagents: [{ type_name: 'image-generator' }] } } })
+  start(i)
+  if (plan.repeatStart) start(i)
   const file = join(folder, `design_${i + 1}_${Date.now()}.png`)
   await copyFile(picture, file)
   // copyFile keeps the source's times on macOS; a picture agy draws is new.
   await utimes(file, new Date(), new Date())
   await sleep(plan.waitMs ?? 30)
+}
+if (plan.extraStart) {
+  start(plan.pictures.length)
+  await sleep(30_000)
 }
 out({ event: 'result', result: { conversation_id: id, status: 'SUCCESS', response: `가짜 agy가 ${plan.pictures?.length ?? 0}장을 그렸습니다.` } })
