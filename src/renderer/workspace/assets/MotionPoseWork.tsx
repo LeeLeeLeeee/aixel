@@ -2,13 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { motionGround } from '../../../shared/bodyMotion'
 import { isGameMotionName } from '../../../shared/gameMotionNames'
 import { lockFeet, screenDrag } from '../../../shared/footLock'
-import { MANNEQUIN_STAGE, fitFacing, partDef, type MannequinPose } from '../../../shared/mannequin'
+import { MANNEQUIN_STAGE, partDef, type MannequinPose } from '../../../shared/mannequin'
 import { ringValue, rootMove } from '../../../shared/mannequinHandles'
 import type { MannequinDocAction } from '../../../shared/mannequinLibrary'
 import { posedModel, projectJoints } from '../../../shared/mannequinModel'
 import { MS_LIMIT, copyToOtherSide, cutPose, flipPose, motionLength, type Ease, type MotionDoc } from '../../../shared/mannequinMotion'
 import { cutRgba, sheetFrame } from '../../../shared/mannequinSheet'
-import { changedCutOrder, changedCutsMessage, type PoseAction, type PoseSession } from '../../../shared/motionPose'
+import { changedCutOrder, changedCutsMessage, poseDirectionFit, type PoseAction, type PoseSession } from '../../../shared/motionPose'
 import { projectMotion } from '../../../shared/motionPoseChecks'
 import { basisOf, templateById, templateMotion, templateValues } from '../../../shared/motionTemplates'
 import { RunButton, type useRunChoice } from '../../common/RunChoice'
@@ -61,7 +61,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
   const [values, change] = useState(doc.from?.values ?? {})
   const template = doc.from && templateById(doc.from.template)
   const canvas = useRef<HTMLCanvasElement>(null)
-  const facing = useMemo(() => fitFacing(fit, directions[0].dir, source.dir), [session, dir])
+  const facing = useMemo(() => poseDirectionFit(session, source), [session, dir])
   const frames = useMemo(() => projectMotion(facing, doc, source.amount), [facing, doc, source.amount])
   const ground = motionGround(doc)
   const box = useMemo(() => sheetFrame(facing, frames.map(f => f.pose), null, ground), [frames])

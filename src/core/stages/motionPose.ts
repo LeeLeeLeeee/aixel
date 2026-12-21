@@ -4,10 +4,10 @@ import { motionFileNameBad } from '../../shared/motions'
 import { isGameMotionName } from '../../shared/gameMotionNames'
 import { bodyPlanFor } from '../../shared/bodyPlan'
 import { projectMotion } from '../../shared/motionPoseChecks'
-import { changedCutOrder, changedCutsMessage, hasWorkedPoseCuts, idleCutsLocked, noIdleTemplate, restoreCutOrder, poseOrigin, poseDirections, type PoseCopy, type PoseSession, type PoseAction } from '../../shared/motionPose'
+import { changedCutOrder, changedCutsMessage, hasWorkedPoseCuts, idleCutsLocked, noIdleTemplate, restoreCutOrder, poseOrigin, poseDirections, poseDirectionFit, type PoseCopy, type PoseSession, type PoseAction } from '../../shared/motionPose'
 import { basisOf, defaultValues, templateMotion, templatesFor } from '../../shared/motionTemplates'
-import { characterViewpoint, defaultView, fitFacing } from '../../shared/mannequin'
-import type { Direction } from '../../shared/rig'
+import { characterViewpoint, defaultView } from '../../shared/mannequin'
+import { DIRECTIONS_STAGE, type Direction } from '../../shared/rig'
 import exaggeration from '../../../resources/rules/motionExaggerate.json'
 import type { AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
@@ -22,6 +22,7 @@ import { latestReference, motionStageId, readMotion, type MotionSettings } from 
 import { addModelDirections, createModelMotion, modelMotionNameProblem, takeModelVersion, type PoseProjection } from './modelMotion'
 import { planWithDraftTimes } from './plannedMotion'
 import { draftPictures } from './motionDraftPicture'
+import { characterModel } from './modelOffer'
 
 type Target = { root: string; assetId: string }
 type Options = { resourceRoot: string; pythonPath?: string }
@@ -48,6 +49,8 @@ export async function poseContext(asset: AssetHandle, id?: string): Promise<Pose
   const copy = look.copies.find(c => c.id === id)
   if (id && !copy) throw new Error('이 캐릭터의 동작 사본이 아닙니다.')
   const dirs = poseDirections(camera, base)
+  const pictures = dirs.length > 1 && await new StageStore<PixelDocument>(asset, DIRECTIONS_STAGE).latestVersion()
+  const placements = pictures ? pictures.document.directions?.placements : undefined
   const registration = async (dir?: Direction) => {
     if (!copy?.version) return
     const stage = asset.meta.motions[dir ? `${copy.name}-${dir}` : copy.name]
@@ -59,20 +62,25 @@ export async function poseContext(asset: AssetHandle, id?: string): Promise<Pose
     const polishedIds = (await store.readDraft()).document.frames.map(f => f.id)
     return { registered: true, stageId: store.stageId, polishedStage: store.stageId, polishedIds }
   }
-  const directions = await Promise.all(dirs.map(async ({ dir, flip }, i) => ({
-    dir, flip, ...(!flip && await registration(i ? dir : undefined)),
-    ready: !flip && (!i || !!asset.meta.directionParts?.includes(dir)) && !!await latestReference(asset, 'rig', i ? dir : undefined),
-    amount: look.exaggeration[flip ?? dir] ?? exaggeration.default
-  })))
+  const directions = await Promise.all(dirs.map(async ({ dir, flip }, i) => {
+    const source = !flip && (!i || asset.meta.directionParts?.includes(dir)) && await latestReference(asset, 'rig', i ? dir : undefined)
+    const rigFit = i && source ? (await characterModel(asset, source)).fit : undefined
+    const placed = i && !flip ? rigFit ?? placements?.[dir]?.fit : undefined
+    return {
+      dir, flip, ...(!flip && await registration(i ? dir : undefined)),
+      ready: !!source, ...(placed && { fit: placed }),
+      amount: look.exaggeration[flip ?? dir] ?? exaggeration.default
+    }
+  }))
   return { fit: { ...fit, motionRest: copy ? copy.motionRest : fit.motionRest, view: defaultView(camera, dirs[0].dir) }, camera, weapon, directions, copies: look.copies,
     view: id ? await openLibraryDoc(asset.lib, 'motion', id) : undefined }
 }
 
 export async function previewDirections(asset: AssetHandle, session: PoseSession, doc: MotionDoc, options: Options) {
-  const { fit, directions } = session
+  const { directions } = session
   return Promise.all(directions.map(async (direction, i) => {
     if (direction.flip) return direction
-    const facing = fitFacing(fit, directions[0].dir, direction.dir)
+    const facing = poseDirectionFit(session, direction)
     try {
       const setup = direction.ready ? (await latestReference(asset, 'rig', i ? direction.dir : undefined))?.document : undefined
       return { ...direction, ...await draftPictures(asset, setup, facing, doc, direction.amount, options) }
@@ -180,8 +188,9 @@ export async function poseSession(target: Target, action: PoseAction, options: O
   if (action.type !== 'confirm' && action.type !== 'confirmCuts') return session
   if (action.hash !== view.hash) throw new Error('사본이 바뀌었습니다. 다시 열어 주세요.')
   const base = session.directions[0]
-  const project: PoseProjection = (dir = base.dir, previous) => {
-    const fit = fitFacing(session.fit, base.dir, dir)
+  const project: PoseProjection = (sourceFit, direction, previous) => {
+    const dir = direction ?? base.dir
+    const fit = poseDirectionFit(session, { dir, fit: direction ? sourceFit : undefined })
     const amount = previous ? copy.amounts?.[dir] : session.directions.find(d => d.dir === dir)?.amount
     return { fit, frames: projectMotion(fit, previous ? restored(previous) : document, amount) }
   }

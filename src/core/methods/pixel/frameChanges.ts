@@ -86,7 +86,9 @@ function directionsWithout(doc: PixelDocument, frameId: string): DirectionSet | 
   if (gone.length === 0) return undefined
   const drawn = Object.fromEntries(Object.entries(set.drawn).filter(([d]) => !gone.includes(d)))
   const flip = Object.fromEntries(Object.entries(set.flip).filter(([, to]) => to === undefined || !gone.includes(to)))
-  return { ...set, drawn, flip }
+  const { placements, ...rest } = set
+  const remaining = Object.fromEntries(Object.entries(placements ?? {}).filter(([d]) => !gone.includes(d)))
+  return { ...rest, drawn, flip, ...(Object.keys(remaining).length && { placements: remaining }) }
 }
 
 /** Inserting at `at` joins the tags of the cut before it (a tag ending right before `at` grows). */

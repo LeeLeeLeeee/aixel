@@ -1,4 +1,4 @@
-import type { MannequinFit } from './mannequin'
+import { fitFacing, type MannequinFit } from './mannequin'
 import type { MannequinDocView } from './mannequinLibrary'
 import { cutPose, type MotionDoc, type MotionCut } from './mannequinMotion'
 import type { Direction } from './rig'
@@ -16,7 +16,7 @@ export interface PoseCopy {
   confirmed?: Pick<MotionCut, 'id' | 'support' | 'held'>[]
   amounts?: Partial<Record<Direction, number>>
 }
-export interface PoseDirection { dir: Direction; flip?: Direction; stageId?: string; polishedStage?: string; polishedIds?: string[]; ready: boolean; registered?: boolean; amount: number; pictures?: string[]; models?: string[]; warnings?: string[][]; error?: string }
+export interface PoseDirection { dir: Direction; fit?: MannequinFit; flip?: Direction; stageId?: string; polishedStage?: string; polishedIds?: string[]; ready: boolean; registered?: boolean; amount: number; pictures?: string[]; models?: string[]; warnings?: string[][]; error?: string }
 export interface PoseSession {
   fit: MannequinFit
   camera: PoseCamera
@@ -25,6 +25,12 @@ export interface PoseSession {
   view?: MannequinDocView
   weapon: boolean
 }
+export function poseDirectionFit(session: PoseSession, direction: Pick<PoseDirection, 'dir' | 'fit'>): MannequinFit {
+  return direction.fit
+    ? { ...direction.fit, motionRest: session.fit.motionRest }
+    : fitFacing(session.fit, session.directions[0].dir, direction.dir)
+}
+
 export type PoseAction =
   | { type: 'list' }
   | { type: 'create'; name: string; request: string; source?: { id: string; version: number }; preset?: string; template?: string; values?: Record<string, number> }

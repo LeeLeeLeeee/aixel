@@ -26,7 +26,6 @@ import type { JsonValue } from '../json'
 import { libraryVersions, parseLibraryDoc, readLibraryVersion } from '../mannequinLibrary'
 import { motionFrames } from '../methods/pixel'
 import type { PixelDocument, ReferenceLayer, RigPartLayer, RigShape } from '../methods/pixel/document'
-import { mannequinLayer } from '../methods/pixel/mannequin'
 import {
   dropToFeet, liftChain, lowerChain, modelPlan, nudgeChain, reachIk, roundPose, shiftCut, turnWeapon, weaponBoneOf, weaponOffNote, weaponTipsOff
 } from '../methods/pixel/modelPose'
@@ -304,7 +303,7 @@ export function motionSourceLine(doc: Pick<MotionDoc, 'name' | 'from'>, version:
   return `${line} 「${base}」${wordJosa(base, '을', '를')} 지으며 기본 동작 값으로 저장한 동작인데, 라이브러리에 「${base}」${wordJosa(base, '이', '가')} 이미 있어 번호를 붙였습니다.`
 }
 
-export type PoseProjection = (dir?: Direction, previous?: MotionDoc) => {
+export type PoseProjection = (fit: MannequinFit, dir?: Direction, previous?: MotionDoc) => {
   fit: MannequinFit
   frames: NonNullable<Parameters<typeof modelPlan>[4]>
 }
@@ -316,7 +315,7 @@ async function writeModelMotions(asset: AssetHandle, base: string, motionId: str
   let firstId = ''
   for (const item of made) {
     const { ref, fit } = await characterModel(asset, item.source)
-    const projection = project?.(item.dir)
+    const projection = project?.(fit, item.dir)
     const applied = projection?.fit ?? (baseModel ? { ...fit, motionRest: baseModel.motionRest } : motionFit(fit, asset.meta.initialPose))
     const built = await planFromModel(asset, item.source.document, applied, doc, options, 0, projection?.frames)
     const id = motionStageId(motionIdFor(asset.meta, item.name))
@@ -527,17 +526,17 @@ export async function takeModelVersion(target: { root: string; assetId: string; 
     if (!model || settings.plan.kind !== 'rig' || !settings.plan.rig) throw new Error('라이브러리 동작에서 만든 동작이 아닙니다')
     const { doc, version } = await libraryMotion(asset, model.motionId)
     if (version <= model.version && !project) throw new Error('받을 새 판이 없습니다')
-    const setup = (await readPinned(asset, settings.source)).document
-    const fit = mannequinLayer((await readPinned(asset, model.mannequin)).document)?.layer.mannequin
-    if (!fit) throw new Error('이 동작을 만든 모형 판을 읽지 못했습니다')
-    const projection = project?.(settings.dir)
+    const source = await readPinned(asset, settings.source)
+    const setup = source.document
+    const { fit } = await characterModel(asset, { stageId: source.stageId, inputs: [model.mannequin, ...source.inputs] })
+    const projection = project?.(fit, settings.dir)
     const made = await planFromModel(asset, setup, projection?.fit ?? { ...fit, motionRest: model.motionRest }, doc, options, 0, projection?.frames)
     const oldPlan = validatePlan(settings, settings.plan) as MotionPlan & { rig: RigMotionPlan }
     const newIds = doc.cuts.map((c) => c.id)
     const previous = (await libraryMotion(asset, model.motionId, model.version)).doc
     const diff = diffMotion(previous, doc)
     if (project && projection) {
-      const before = project(settings.dir, previous).frames
+      const before = project(fit, settings.dir, previous).frames
       for (const [i, frame] of projection.frames.entries()) {
         const id = newIds[i]
         const old = before[model.cutIds.indexOf(id)]

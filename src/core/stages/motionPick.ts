@@ -173,7 +173,9 @@ export async function pickInfo(asset: AssetHandle, python?: PythonOptions): Prom
   const base = pictures?.document.directions?.base
   const directions: PickInfo['directions'] = [{ dir: null, label: '기준 방향', fit }]
   for (const dir of asset.meta.directionParts ?? []) {
-    if (base) directions.push({ dir, label: DIRECTION_WORDS[dir], fit: fitFacing(fit, base, dir) })
+    const rig = await latestReference(asset, 'rig', dir)
+    const placed = rig ? (await characterModel(asset, rig)).fit : pictures?.document.directions?.placements?.[dir]?.fit
+    if (placed || base) directions.push({ dir, label: DIRECTION_WORDS[dir], fit: placed ?? fitFacing(fit, base!, dir) })
   }
   const offered = await modelOptions(asset)
   const options = await Promise.all(offered.options.map(async (option) => {
