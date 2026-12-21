@@ -51,11 +51,11 @@ export interface Crumb {
 }
 
 /** `after`: drawn right after the path (W81 work screen: 「걷기 ▾ · 오른쪽 ▾」). */
-export function TopBar({ crumbs, root, children, localWork, after, leaveForError }: {
-  crumbs: Crumb[]; root: string | null; children?: React.ReactNode; localWork?: string; after?: React.ReactNode; leaveForError?: LeaveForError
+export function TopBar({ crumbs, root, children, localWork, after, leaveForError, runDisabledWhy }: {
+  crumbs: Crumb[]; root: string | null; children?: React.ReactNode; localWork?: string; after?: React.ReactNode; leaveForError?: LeaveForError; runDisabledWhy?: string
 }): React.JSX.Element {
   const queue = useRunQueue(root)
-  const { settingsOpen, setSettingsOpen } = useStageSettings()
+  const { settingsTab, setSettingsTab } = useStageSettings()
   return (
     <header className="top">
       <img src={icon} alt="" width={24} height={24} />
@@ -76,13 +76,13 @@ export function TopBar({ crumbs, root, children, localWork, after, leaveForError
       <div className="top-right">
         <PythonNotice />
         {children}
-        <RunsMenu root={root} queue={queue} localWork={localWork} />
-        <ErrorMenu root={root} openSettings={() => setSettingsOpen(true)} leaveForError={leaveForError} />
-        <button type="button" className="btn btn-sm" aria-expanded={settingsOpen} onClick={() => setSettingsOpen(!settingsOpen)}>
+        <RunsMenu disabledWhy={runDisabledWhy} root={root} queue={queue} localWork={localWork} />
+        <ErrorMenu root={root} openSettings={setSettingsTab} leaveForError={leaveForError} />
+        <button type="button" className="btn btn-sm" aria-expanded={!!settingsTab} onClick={() => setSettingsTab(settingsTab ? null : 'ai')}>
           설정
         </button>
       </div>
-      {settingsOpen ? <SettingsPanel onClose={() => setSettingsOpen(false)} /> : null}
+      {settingsTab ? <SettingsPanel onClose={() => setSettingsTab(null)} /> : null}
     </header>
   )
 }
@@ -92,17 +92,17 @@ export function TopBar({ crumbs, root, children, localWork, after, leaveForError
  * to 설정. It is read again when the settings change or close (the app installs nothing itself).
  */
 function PythonNotice(): React.JSX.Element | null {
-  const { settings, settingsOpen, setSettingsOpen } = useStageSettings()
+  const { settings, settingsTab, setSettingsTab } = useStageSettings()
   const [python, setPython] = useState<StagePythonStatus | null>(null)
   useEffect(() => {
-    if (settingsOpen) return
+    if (settingsTab) return
     let live = true
     void window.aixelStageSetup.checkPython().then((status) => live && setPython(status), () => undefined)
     return () => { live = false }
-  }, [settings?.pythonPath, settings?.pythonAutomatic, settingsOpen])
+  }, [settings?.pythonPath, settings?.pythonAutomatic, settingsTab])
   if (!python || python.ok) return null
   return (
-    <button type="button" className="btn btn-sm top-python" title={python.error} onClick={() => setSettingsOpen(true)}>
+    <button type="button" className="btn btn-sm top-python" title={python.error} onClick={() => setSettingsTab('python')}>
       Python 도구 필요 · 설정 열기
     </button>
   )
@@ -116,7 +116,7 @@ function pythonStatusText(python: StagePythonStatus | null): string {
 }
 
 function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.Element {
-  const { settings, error, saveSettings, reloadSettings } = useStageSettings()
+  const { settings, error, saveSettings, reloadSettings, settingsTab, setSettingsTab } = useStageSettings()
   const [edited, setEdited] = useState<StageSettings | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -141,7 +141,6 @@ function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.Element 
       edited.runDefaults[tool].model !== settings.runDefaults[tool].model)
   )
   const shownPython = pythonEdited ? null : python
-  const pythonReady = python?.ok === true && !python.automatic
   const installCommand = shownPython?.ok === false ? shownPython.installCommand : undefined
   const checkPython = (): void => {
     setPython(null)
@@ -172,8 +171,12 @@ function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.Element 
       </div>
       {draft && settings ? (
         <>
-          <details key={pythonReady ? 'ready' : 'check'} open={!pythonReady}>
-            <summary>Python 도구</summary>
+          <div className="lib-tabs" role="tablist" aria-label="설정 항목">
+            <button type="button" className="lib-tab" role="tab" aria-selected={settingsTab === 'ai'} onClick={() => setSettingsTab('ai')}>AI 실행</button>
+            <button type="button" className="lib-tab" role="tab" aria-selected={settingsTab === 'python'} onClick={() => setSettingsTab('python')}>그림 처리</button>
+          </div>
+          <div role="tabpanel" aria-label="그림 처리" hidden={settingsTab !== 'python'}>
+            <h3>Python 도구</h3>
             <p className="hint">픽셀·정리 스크립트 · 비우고 저장하면 자동으로 찾습니다.</p>
             <label className="field-label" htmlFor="python-path">
               Python 파일 위치
@@ -188,52 +191,54 @@ function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.Element 
                 void navigator.clipboard.writeText(installCommand).then(() => setCopyStatus('복사함'), () => setCopyStatus('복사 실패'))
               }}>{copyStatus || '설치 명령 복사'}</button>
             </div> : null}
-            {shownPython?.ok === false && !changed && <button type="button" className="btn btn-sm" disabled={saving} onClick={checkPython}>다시 검사</button>}
-          </details>
-          <label className="check-line">
-            <input type="checkbox" checked={draft.agyDraw} onChange={(e) => setEdited({ ...draft, agyDraw: e.target.checked })} disabled={saving} />
-            그림 요청에 agy 쓰기
-            <span className="hint">끄면 실행 목록에서 숨김</span>
-          </label>
-          <label className="run-pick">
-            <span className="hint">기본 AI</span>
-            <select className="input input-sm" value={draft.defaultTool ?? 'codex'} disabled={saving}
-              onChange={(e) => setEdited({ ...draft, defaultTool: e.currentTarget.value as RunTool })}>
-              {RUN_TOOLS.map((tool) => <option key={tool} value={tool}>{RUN_TOOL_LABELS[tool]}</option>)}
-            </select>
-          </label>
-          {ACCOUNT_TOOLS.map((tool) => {
-            const defaults = draft.runDefaults[tool]
-            const update = (values: Partial<typeof defaults>): void =>
-              setEdited({ ...draft, runDefaults: { ...draft.runDefaults, [tool]: { ...defaults, ...values } } })
-            return (
-              <fieldset key={tool} className="settings-tool" disabled={saving}>
-                <legend>{RUN_TOOL_LABELS[tool]}</legend>
-                <div className="run-choice">
-                  <label className="run-pick">
-                    <span className="hint">기본 계정</span>
-                    <AccountSelect value={defaults.account ?? ''} accounts={settings.accounts[tool]} onChange={(account) => update({ account: account || null })} />
-                  </label>
-                  <label className="run-pick">
-                    <span className="hint">기본 모델</span>
-                    <input className="input input-sm" placeholder="CLI 기본 모델" value={defaults.model ?? ''} onChange={(e) => update({ model: e.target.value || null })} />
-                  </label>
-                </div>
-                <details>
-                  <summary>계정 폴더</summary>
-                  <p className="hint">{tool === 'claude' ? '~/.claude · ~/.claude-* · CLAUDE_CONFIG_DIR' : '~/.codex · ~/.codex-* · CODEX_HOME'}</p>
-                </details>
-              </fieldset>
-            )
-          })}
-          <fieldset className="settings-tool" disabled={saving}>
-            <legend>agy</legend>
-            <label className="run-pick">
-              <span className="hint">픽셀화 모델</span>
-              <input className="input input-sm" placeholder={PIXELIZATION_MODELS.agy} value={draft.runDefaults.agy?.model ?? ''}
-                onChange={(e) => setEdited({ ...draft, runDefaults: { ...draft.runDefaults, agy: { model: e.currentTarget.value || null } } })} />
+            {shownPython?.ok === false && <button type="button" className="btn btn-sm" disabled={saving} onClick={checkPython}>다시 검사</button>}
+          </div>
+          <div role="tabpanel" aria-label="AI 실행" hidden={settingsTab !== 'ai'}>
+            <label className="check-line">
+              <input type="checkbox" checked={draft.agyDraw} onChange={(e) => setEdited({ ...draft, agyDraw: e.target.checked })} disabled={saving} />
+              그림 요청에 agy 쓰기
+              <span className="hint">끄면 실행 목록에서 숨김</span>
             </label>
-          </fieldset>
+            <label className="run-pick">
+              <span className="hint">기본 AI</span>
+              <select className="input input-sm" value={draft.defaultTool ?? 'codex'} disabled={saving}
+                onChange={(e) => setEdited({ ...draft, defaultTool: e.currentTarget.value as RunTool })}>
+                {RUN_TOOLS.map((tool) => <option key={tool} value={tool}>{RUN_TOOL_LABELS[tool]}</option>)}
+              </select>
+            </label>
+            {ACCOUNT_TOOLS.map((tool) => {
+              const defaults = draft.runDefaults[tool]
+              const update = (values: Partial<typeof defaults>): void =>
+                setEdited({ ...draft, runDefaults: { ...draft.runDefaults, [tool]: { ...defaults, ...values } } })
+              return (
+                <fieldset key={tool} className="settings-tool" disabled={saving}>
+                  <legend>{RUN_TOOL_LABELS[tool]}</legend>
+                  <div className="run-choice">
+                    <label className="run-pick">
+                      <span className="hint">기본 계정</span>
+                      <AccountSelect value={defaults.account ?? ''} accounts={settings.accounts[tool]} onChange={(account) => update({ account: account || null })} />
+                    </label>
+                    <label className="run-pick">
+                      <span className="hint">기본 모델</span>
+                      <input className="input input-sm" placeholder="CLI 기본 모델" value={defaults.model ?? ''} onChange={(e) => update({ model: e.target.value || null })} />
+                    </label>
+                  </div>
+                  <details>
+                    <summary>계정 폴더</summary>
+                    <p className="hint">{tool === 'claude' ? '~/.claude · ~/.claude-* · CLAUDE_CONFIG_DIR' : '~/.codex · ~/.codex-* · CODEX_HOME'}</p>
+                  </details>
+                </fieldset>
+              )
+            })}
+            <fieldset className="settings-tool" disabled={saving}>
+              <legend>agy</legend>
+              <label className="run-pick">
+                <span className="hint">픽셀화 모델</span>
+                <input className="input input-sm" placeholder={PIXELIZATION_MODELS.agy} value={draft.runDefaults.agy?.model ?? ''}
+                  onChange={(e) => setEdited({ ...draft, runDefaults: { ...draft.runDefaults, agy: { model: e.currentTarget.value || null } } })} />
+              </label>
+            </fieldset>
+          </div>
           <div className="settings-foot">
             <span className={why || saveError ? 'hint hint-warn' : 'hint'}>{why ?? saveError ?? (changed ? '저장 전' : '저장됨')}</span>
             <button type="button" className="btn btn-sm" disabled={!changed || !!why || saving} onClick={() => void save()}>

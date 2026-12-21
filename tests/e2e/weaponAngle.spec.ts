@@ -24,7 +24,7 @@ test('W56b 무기 각도: 동작 편집기에서 컷마다 고치고, 좌우 뒤
     try {
       const page = await app.firstWindow()
       await page.setViewportSize({ width: 1440, height: 900 })
-      await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
+      await page.getByRole('tab', { name: '자세·동작', exact: true }).click()
       await page.locator('.mannequin-card').getByRole('button', { name: '검 내려 베기', exact: true }).click()
       // The 공격 틀's 무기 휘두름 (15°): cut 2 tips the weapon back.
       await page.getByRole('listitem', { name: '컷 2' }).click()

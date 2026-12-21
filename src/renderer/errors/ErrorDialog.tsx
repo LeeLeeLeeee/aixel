@@ -1,3 +1,4 @@
+import type { SettingsTab } from '../common/StageSettings'
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ErrorCode, ErrorCrop, ErrorOccurrence, ErrorOccurrenceSummary } from '../../shared/errors'
 import { openSettingsOnArrival } from '../workspace/place'
@@ -36,7 +37,7 @@ type Props = {
   initialId?: string
   close(): void
   reload(): void
-  openSettings(): void
+  openSettings(tab: SettingsTab): void
   leaveForError?: LeaveForError
 }
 
@@ -195,7 +196,7 @@ export function ErrorDialog({ root, listing, readError, initialId, close, reload
       return <button type="button" className="btn-primary" disabled={working} onClick={() => void retry(occurrence.id)}>{action.label}</button>
     }
     if (action?.kind === 'python-settings' || action?.kind === 'tool-settings' || action?.kind === 'login') {
-      return <button type="button" className="btn-primary" onClick={openSettings}>
+      return <button type="button" className="btn-primary" onClick={() => openSettings(action.kind === 'python-settings' ? 'python' : 'ai')}>
         {action.kind === 'python-settings' ? action.label : '설정 열기'}
       </button>
     }

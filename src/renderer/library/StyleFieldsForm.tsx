@@ -15,10 +15,10 @@ function Choices<T extends string>({ label, options, value, onChange }: {
   </div>
 }
 
-export function StyleFieldsForm({ root, fields, baseline, ai, palettes, paletteError, onRetryPalettes, disabled, state, showStatus, statusError, actions, onChange }: {
+export function StyleFieldsForm({ root, fields, baseline, ai, palettes, paletteError, onRetryPalettes, disabled, status, onChange }: {
   root: string; fields: StyleFields | null; baseline: StyleFields | null; ai: boolean; palettes: LibraryPalette[]
   paletteError: string; onRetryPalettes: () => void
-  disabled: boolean; state: string; showStatus: boolean; statusError: string; actions?: ReactNode; onChange: (fields: StyleFields) => void
+  disabled: boolean; status: ReactNode; onChange: (fields: StyleFields) => void
 }) {
   const current = fields ?? MANUAL_FIELDS
   const { pixelization, paletteRef } = current
@@ -48,11 +48,7 @@ export function StyleFieldsForm({ root, fields, baseline, ai, palettes, paletteE
 
   return <section className="card style-fields" aria-label="고를 값">
     <div className="style-card-title"><h2>고를 값</h2></div>
-    {showStatus && <div className="style-actions style-inference-status">
-      <span role="status" className={statusError ? 'style-warning' : ''}>{state}</span>
-      <StyleError error={statusError} />
-      <div className="style-actions style-inference-actions">{actions}</div>
-    </div>}
+    {status}
     <fieldset className={fields ? '' : 'style-skeleton'} disabled={disabled || !fields} aria-label="화풍 값">
       {row('이름', <input aria-label="화풍 이름" value={current.name} onChange={(event) => onChange({ ...current, name: event.target.value })} />)}
       {row('설명 글', <textarea aria-label="설명 글" value={current.description} onChange={(event) => onChange({ ...current, description: event.target.value })} />)}

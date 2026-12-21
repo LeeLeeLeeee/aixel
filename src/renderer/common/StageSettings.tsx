@@ -1,18 +1,20 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import type { StageSettings, StageSettingsView } from '../../shared/stageSetup'
 
+export type SettingsTab = 'python' | 'ai'
+
 const SettingsContext = createContext<{
   settings: StageSettingsView | null
   error: string | null
-  settingsOpen: boolean
-  setSettingsOpen: (open: boolean) => void
+  settingsTab: SettingsTab | null
+  setSettingsTab: (tab: SettingsTab | null) => void
   reloadSettings: () => void
   saveSettings: (settings: StageSettings) => Promise<StageSettingsView>
 } | null>(null)
 
 export function StageSettingsProvider({ children }: { children: ReactNode }): React.JSX.Element {
   const [settings, setSettings] = useState<StageSettingsView | null>(null)
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [readCount, setReadCount] = useState(0)
 
@@ -32,7 +34,7 @@ export function StageSettingsProvider({ children }: { children: ReactNode }): Re
     return saved
   }
 
-  return <SettingsContext.Provider value={{ settings, error, saveSettings, settingsOpen, setSettingsOpen, reloadSettings: () => setReadCount((n) => n + 1) }}>{children}</SettingsContext.Provider>
+  return <SettingsContext.Provider value={{ settings, error, saveSettings, settingsTab, setSettingsTab, reloadSettings: () => setReadCount((n) => n + 1) }}>{children}</SettingsContext.Provider>
 }
 
 export function useStageSettings() {

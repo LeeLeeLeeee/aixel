@@ -4,7 +4,7 @@ import { useFocusCount } from '../useFocus'
 import { useEffectSetNav } from './effectSetNav'
 
 /**
- * 라이브러리의 스킬 그림 묶음 목록과 시작 모양 관리 입구. 「새 묶음 만들기」는 새 에셋 만들기 화면에서 묶음 양식을 엽니다.
+ * 라이브러리의 스킬 그림 묶음 목록. 「새 묶음 만들기」는 새 에셋 만들기 화면에서 묶음 양식을 엽니다.
  */
 export function EffectSetCard({ root, onNew }: { root: string; onNew: () => void }): React.JSX.Element {
   const nav = useEffectSetNav()
@@ -36,9 +36,6 @@ export function EffectSetCard({ root, onNew }: { root: string; onNew: () => void
             <span className="hint">{s.version}판 · 단계 {s.filled}/4 · {setSentText(s.sent)}{s.newer ? ` · 새 판 있음 ${s.newer}` : ''}{s.variantOf ? ` · 원본: ${s.variantOf}` : ''}</span>
           </div>
         ))}
-      </div>
-      <div className="mannequin-start">
-        <button type="button" className="btn" onClick={() => nav?.openStartShapes()}>시작 모양 관리</button>
       </div>
     </section>
   )

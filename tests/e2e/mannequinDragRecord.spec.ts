@@ -237,7 +237,7 @@ test('3D 손잡이 끌기가 저장하는 값, 안내 글, 픽셀 미리 보기'
       // The motion record used a 900 × 336 3D pane. Pointer distances in pixels depend on that size.
       await page.setViewportSize({ width: 1372, height: 522 })
       await button('라이브러리').click()
-      await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
+      await page.getByRole('tab', { name: '자세·동작', exact: true }).click()
       await page.locator('.mannequin-card').getByRole('button', { name: '고정 시험 동작', exact: true }).click()
       await expect(page.locator('.ed-title')).toHaveText('내 동작 · 편집기')
       const more = button('더 보기')
@@ -303,7 +303,7 @@ test('3D 손잡이 끌기가 저장하는 값, 안내 글, 픽셀 미리 보기'
       // A motion without rootYCells, and a rootYCells key with no root height: a ring drag, then a root drag.
       for (const [name, prefix, id] of [['칸 없는 동작', 'plain', plainId], ['바닥 동작', 'floor', floorId]] as const) {
         await page.locator('.ed-crumb-link').click()
-        await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
+        await page.getByRole('tab', { name: '자세·동작', exact: true }).click()
         await page.locator('.mannequin-card').getByRole('button', { name, exact: true }).click()
         await expect(page.locator('.ed-crumb-dim')).toHaveText(name)
         await step(`${prefix}-open`, motionReadOf(id))

@@ -696,8 +696,15 @@ async function styleRecoveryNotice(lib: Library): Promise<string | undefined> {
   const dir = dirname(pendingPath)
   try {
     await checkWritePath(lib, dir)
-    if ((await entries(dir)).some(({ name }) => name.startsWith(unreadableJournalPrefix))) throw versionConflict()
-    if (await pathExists(pendingPath)) await readPendingVersion(lib, pendingPath)
+    const files = await entries(dir)
+    const unreadable = ({ name }: { name: string }) => name.startsWith(unreadableJournalPrefix)
+    if (files.some(unreadable)) throw versionConflict()
+    if (!files.some(({ name }) => name === basename(pendingPath))) return
+    await readPendingVersion(lib, pendingPath).catch(async (error: unknown) => {
+      // Draft recovery may have renamed the journal since readdir. A normal save just removes it.
+      if (!missing(error)) throw error
+      if ((await entries(dir)).some(unreadable)) throw versionConflict()
+    })
   } catch (error) {
     if (missing(error)) return undefined
     return '화풍 복구 기록 충돌 · 읽을 수 없는 기록을 보존했습니다. 라이브러리의 styles/.pending-edits 폴더를 확인해 주세요.'

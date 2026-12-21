@@ -22,6 +22,7 @@ import type { PendingGameStyle, StyleEdit, StyleRef } from '../../src/shared/sty
 
 const styleFs = vi.hoisted(() => ({
   linkError: '' as string,
+  afterListing: new Map<string, () => Promise<void>>(),
   realpath: new Map<string, string>(),
   lstat: new Map<string, string>()
 }))
@@ -30,6 +31,13 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs/promises')>()
   return {
     ...fs,
+    async readdir(path: string, options?: Parameters<typeof fs.readdir>[1]) {
+      const files = options ? await fs.readdir(path, options) : await fs.readdir(path)
+      const after = styleFs.afterListing.get(path)
+      styleFs.afterListing.delete(path)
+      await after?.()
+      return files
+    },
     async link(...args: Parameters<typeof fs.link>) {
       if (styleFs.linkError) throw Object.assign(new Error('link unavailable'), { code: styleFs.linkError })
       return fs.link(...args)
@@ -69,6 +77,7 @@ describe('화풍 저장', () => {
   })
   afterEach(async () => {
     styleFs.linkError = ''
+    styleFs.afterListing.clear()
     styleFs.realpath.clear()
     styleFs.lstat.clear()
     await rm(temp, { recursive: true, force: true })
@@ -197,6 +206,30 @@ describe('화풍 저장', () => {
     })).rejects.toThrow('보관판과 현재')
     expect(await readFile(archive, 'utf8')).toBe('{')
     expect(await readStyle(lib, saved.styleId)).toEqual(saved)
+  })
+
+  it('warns when listing drafts renames a broken journal just after the directory was read', async () => {
+    await first()
+    const dir = join(libraryPaths.styles(lib.root), '.pending-edits')
+    await writeFile(join(dir, 'style.json'), '{')
+    styleFs.afterListing.set(dir, async () => { await listStyleDrafts(lib) })
+
+    const result = await listStyles(lib)
+    const files = await readdir(dir)
+    expect(files).toEqual([expect.stringMatching(/^unreadable-style-.*\.json$/)])
+    expect(await readFile(join(dir, files[0]), 'utf8')).toBe('{')
+    expect(result.recoveryError).toContain('화풍 복구 기록 충돌')
+  })
+
+  it('does not warn when a completed save removes its journal after the directory was read', async () => {
+    await first()
+    const dir = join(libraryPaths.styles(lib.root), '.pending-edits')
+    const file = join(dir, 'style.json')
+    await writeFile(file, '{}')
+    styleFs.afterListing.set(dir, () => rm(file))
+
+    expect((await listStyles(lib)).recoveryError).toBeUndefined()
+    expect(await exists(file)).toBe(false)
   })
 
   it.each(['broken', 'legacy'])('preserves a %s journal and allows subsequent changes', async (kind) => {

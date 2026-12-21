@@ -8,7 +8,8 @@ const going = (run: BodySketchRunView): boolean => run.state === 'queued' || run
 const errorText = (error: unknown): string => error instanceof Error ? error.message : String(error)
 const runWords = (run: BodySketchRunView): string => reconnectingWords(run) ?? (run.failure?.codexIssue ? runEndWords('failed', run) : RUN_WORDS[run.state])
 
-export function BodySketchPanel({ root, sketchId, startRequest, onSketch, onClose, onDraft }: {
+export function BodySketchPanel({ visible, root, sketchId, startRequest, onSketch, onClose, onDraft }: {
+  visible: boolean
   root: string
   sketchId?: string
   startRequest: boolean
@@ -24,6 +25,7 @@ export function BodySketchPanel({ root, sketchId, startRequest, onSketch, onClos
   const content = useRef<HTMLDivElement>(null)
   const focus = useFocusCount()
   useEffect(() => {
+    if (!visible) return
     let active = true
     let last = 0
     const read = (): void => {
@@ -45,13 +47,14 @@ export function BodySketchPanel({ root, sketchId, startRequest, onSketch, onClos
           ? { ...item, latestRun: run } : item))
     })
     return () => { active = false; unsubscribe() }
-  }, [root, focus, sketchId])
+  }, [visible, root, focus, sketchId])
 
   useEffect(() => {
     if (sketchId) setAdding(false)
+    if (!visible) return
     const target = sketchId ? content.current : adding ? panel.current : null
     target?.scrollIntoView({ block: 'start' })
-  }, [adding, sketchId])
+  }, [visible, adding, sketchId])
   const recent = items.filter((item, i) => i < 4 || item.going)
 
   return (
