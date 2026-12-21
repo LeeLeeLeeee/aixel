@@ -1,6 +1,6 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { openAsset, saveAssetMeta } from '../../src/core/asset'
@@ -433,6 +433,81 @@ test('S01 첫 묶음의 기준 그림과 걷기를 확인하고 같은 묶음의
   })
 })
 
+function notifyCharacterChanged(app: ElectronApplication, target: { root: string; assetId: string }) {
+  return app.evaluate(({ BrowserWindow }, args) => {
+    BrowserWindow.getAllWindows()[0].webContents.send(args.channel, args.target)
+  }, { channel: STAGE_IPC.characterTodosChanged, target })
+}
+
+test('S02 다른 라이브러리의 같은 에셋을 열 때 이전 보내기 클릭을 버린다', async () => {
+  await withSendFixture('보내기 사본', async fixture => {
+    const data = await seedSendPlan(fixture, 'new')
+    const copy = join(dirname(data.lib.root), 'copy')
+    await cp(data.lib.root, copy, { recursive: true })
+    const assetId = data.asset.meta.assetId
+    const other = await openAsset({ ...data.lib, root: copy }, assetId)
+    other.meta.name = '두 번째 톨'
+    await saveAssetMeta(other)
+    fixture.launch.env.AIXEL_LIBRARY = ''
+    await writeJsonAtomic(join(fixture.userData, 'settings.json'), { lastLibrary: data.lib.root })
+    return { ...data, assetId, copy }
+  }, async (app, data) => {
+    const page = await app.firstWindow()
+    const open = (library: string) => app.evaluate(({ app }, open) => {
+      app.emit('second-instance', {}, [], '', { open })
+    }, { library, assetId: data.assetId, screen: 'asset' })
+    await expect(page.getByRole('button', { name: '톨', exact: true })).toBeVisible()
+    await open(data.lib.root)
+    await openTaskSend(page)
+    const send = page.locator('.ws-next').filter({ hasText: /^보내기$/ })
+    await expect(send).toBeEnabled()
+    const pending = await pauseIpc(app, EXPORT_IPC.inspectCharacterSend)
+    await notifyCharacterChanged(app, { root: data.lib.root, assetId: data.assetId })
+    await pending.wait()
+    await send.click()
+    await expect(page.locator('.ws-state')).toHaveText('보낼 내용 확인 중')
+    await open(data.copy)
+    await expect(page.locator('.ws')).toContainText('두 번째 톨')
+    await pending.resume()
+    await expect.soft(page.locator('.send-step')).toHaveCount(0)
+    const manifest = join(libraryPaths.export(data.copy, data.assetId), 'export.json')
+    await expect(readFile(manifest, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+    await openTaskSend(page)
+    await expect(send).toBeEnabled()
+    await send.click()
+    await expect(sentBundle(page)).toContainText('1번째 묶음')
+    expect(JSON.parse(await readFile(manifest, 'utf8'))).toMatchObject({ exportVersion: 1 })
+    await expect(data.readManifest()).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+})
+
+test('S02 마무리 저장과 파일 알림이 겹쳐도 보내기를 취소한 까닭을 알린다', async () => {
+  await withSendFixture('마무리 재조회', fixture => seedSendPlan(fixture, 'new'), async (app, data) => {
+    const page = await app.firstWindow()
+    await page.getByRole('button', { name: '톨', exact: true }).click()
+    await openTaskSend(page)
+    const send = page.locator('.ws-next').filter({ hasText: /^보내기$/ })
+    const finish = sendFinish(page)
+    await finish.locator('summary').click()
+    // Each reload waits for both replies. Release the save's read while the notification's read is pending.
+    const first = await pauseIpc(app, EXPORT_IPC.inspectCharacterSend, { before: true })
+    await finish.getByRole('checkbox', { name: '보낼 때 외곽선', exact: true }).check()
+    await first.wait()
+    const second = await pauseIpc(app, STAGE_IPC.list, { all: true })
+    await notifyCharacterChanged(app, { root: data.lib.root, assetId: data.asset.meta.assetId })
+    await second.wait()
+    await first.resume()
+    await expect(send).toBeEnabled()
+    await send.click()
+    await expect(page.locator('.ws-state')).toHaveText('보낼 내용 확인 중')
+    await second.resume()
+    await expect(page.getByRole('status').filter({ hasText: '몸 설정과 마무리' })).toContainText('다시 보내 주세요.')
+    await expect(data.readManifest()).rejects.toMatchObject({ code: 'ENOENT' })
+    await send.click()
+    await expect(sentBundle(page)).toContainText('1번째 묶음')
+  })
+})
+
 for (const change of ['같은 내용', '마무리 변경', '몸 설정 변경', '받는 게임 변경', '뗄 때 이미 바뀐 판'] as const) {
   test(`S02 보내기를 누르고 떼는 사이에 파일 알림이 온다 · ${change}`, async () => {
     const gameId = change === '받는 게임 변경' ? 'game-1' : null
@@ -462,9 +537,7 @@ for (const change of ['같은 내용', '마무리 변경', '몸 설정 변경', 
         await touch.replaceDraft(base.document, 'human', { inputs: [], startedFrom: null }, await touch.readDraft())
         await touch.commitVersion('human')
       }
-      await app.evaluate(({ BrowserWindow }, args) => {
-        BrowserWindow.getAllWindows()[0].webContents.send(args.channel, args.target)
-      }, { channel: STAGE_IPC.characterTodosChanged, target })
+      await notifyCharacterChanged(app, target)
       await pending.wait()
       if (change === '뗄 때 이미 바뀐 판') {
         await pending.resume()

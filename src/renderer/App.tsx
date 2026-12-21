@@ -476,7 +476,7 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
         }
         if (layerExitGuard.current) return layerExitGuard.current(go)
         go()
-      }} keyboardTarget={keyboardTarget} key={`${assetId}/${workKind}/${want.kind === 'motion' ? want.stageId : stageVisit.current}${redo}/${runVisit}`} root={library.root} assetId={assetId} want={want}
+      }} keyboardTarget={keyboardTarget} key={`${library.root}/${assetId}/${workKind}/${want.kind === 'motion' ? want.stageId : stageVisit.current}${redo}/${runVisit}`} root={library.root} assetId={assetId} want={want}
       onLibrary={toLibrary}
       onWorkPlace={onWorkPlace}
       onModel={() => {
