@@ -378,7 +378,7 @@ FAKE_PLAN='${JSON.stringify({ message: JSON.stringify(result) })}' exec node "${
         const made: string[] = []
         for (const clip of ['걷기', '날갯짓']) {
           try {
-            await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
+            await page.getByRole('tab', { name: '자세·동작', exact: true }).click()
             await page.getByLabel('기본 동작', { exact: true }).selectOption({ label: `용 ${clip}` }, { timeout: 6000 })
             await button('복사해 새 동작 만들기').click()
             await expect(button('판 확정')).toBeEnabled({ timeout: 12000 })
@@ -395,6 +395,7 @@ FAKE_PLAN='${JSON.stringify({ message: JSON.stringify(result) })}' exec node "${
           }
           await note()
         }
+        await page.getByRole('tab', { name: /^에셋/ }).click()
         await button('용 시험').click()
         await openTaskMotion(page)
         let openedCut = false
@@ -444,6 +445,8 @@ FAKE_PLAN='${JSON.stringify({ message: JSON.stringify(result) })}' exec node "${
       const revised = await openBodyPlan(lib, planId)
       expect(revised.version).toBe(2)
       await page.locator('.ed-crumb-link').click()
+      await expect(page.getByRole('tab', { name: '몸 틀', exact: true })).toHaveAttribute('aria-selected', 'true')
+      await page.getByRole('tab', { name: /^에셋/ }).click()
       await button('용 시험').click()
       await toStageScreen(page, '모형')
       await button('모형 맞추기').click()

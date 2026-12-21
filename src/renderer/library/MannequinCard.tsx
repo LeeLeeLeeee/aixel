@@ -23,47 +23,15 @@ function planWords(item: BodyPlanItem): string {
   return `부위 ${item.parts}개 · ${kept}${item.from ? ` · 시작한 틀 ${from?.label ?? '이름 없음'} ${item.from.version}판` : ''}${broken}`
 }
 
-/**
- * M10b 「자세와 동작」: the library's 자세 모음 and 모형 동작 (never sent to the game), and 「기본 동작에서 시작」.
- * M11b 「몸 틀」: the app's and the library's body plans; a new plan starts from an example or a plan's newest version.
- */
-export function MannequinCard({ root, onOpen, bodies, onOpenBody, onBodiesChanged, sketchId, newSketch, onSketch, onCloseSketch }: {
-  root: string; onOpen: (kind: MannequinDocKind, id: string) => void
+export function BodyPlanCard({ root, bodies, onOpenBody, onBodiesChanged, sketchId, newSketch, onSketch, onCloseSketch }: {
+  root: string
   bodies: BodyPlanList | null; onOpenBody: (id: string) => void; onBodiesChanged: () => void
   sketchId?: string; newSketch: boolean; onSketch: (id?: string) => void
   onCloseSketch: () => void
 }): React.JSX.Element {
-  const [items, setItems] = useState<MannequinLibraryItem[] | null>(null)
   const [error, setError] = useState('')
-  const [listError, setListError] = useState('')
-  const [retry, setRetry] = useState(0)
-  const defaults = bodyMotionDefaults(bodies?.items ?? [])
-  const [selected, setStart] = useState('')
-  const start = defaults.find((motion) => motion.id === selected)?.id ?? defaults[0]?.id ?? ''
   const [busy, setBusy] = useState(false)
   const [source, setSource] = useState('example:dragon')
-  const focus = useFocusCount()
-  useEffect(() => {
-    let active = true
-    void window.aixelMannequinLibrary.list(root).then((r) => {
-      if (!active) return
-      if (r.ok) {
-        setItems(r.value)
-        setListError('')
-      }
-      else setListError(r.error)
-    })
-    return () => { active = false }
-  }, [root, focus, retry])
-  const begin = (): void => {
-    setBusy(true)
-    setError('')
-    void window.aixelMannequinLibrary.startMotion(root, start).then((r) => {
-      setBusy(false)
-      if (r.ok) onOpen('motion', r.value)
-      else setError(r.error)
-    })
-  }
   const startBody = (): void => {
     const [kind, rest] = [source.slice(0, source.indexOf(':')), source.slice(source.indexOf(':') + 1)]
     const at = rest.lastIndexOf('@')
@@ -110,8 +78,49 @@ export function MannequinCard({ root, onOpen, bodies, onOpenBody, onBodiesChange
       <p className="hint mannequin-note">{(bodies?.examples ?? []).find((e) => `example:${e.id}` === source)?.note ?? ''}</p>
       <BodySketchPanel root={root} sketchId={sketchId} startRequest={newSketch} onSketch={onSketch} onClose={onCloseSketch}
         onDraft={(id) => { onBodiesChanged(); onOpenBody(id) }} />
-      <h2>몸, 자세, 동작</h2>
-      <p className="hint">캐릭터에 쓰기 · 동작 › 동작 고르기</p>
+      <p className="hint mannequin-note" role="status">{error || (busy ? '만드는 중…' : '')}</p>
+    </section>
+  )
+}
+
+export function MannequinCard({ root, onOpen, bodies }: {
+  root: string; onOpen: (kind: MannequinDocKind, id: string) => void
+  bodies: BodyPlanList | null
+}): React.JSX.Element {
+  const [items, setItems] = useState<MannequinLibraryItem[] | null>(null)
+  const [error, setError] = useState('')
+  const [listError, setListError] = useState('')
+  const [retry, setRetry] = useState(0)
+  const defaults = bodyMotionDefaults(bodies?.items ?? [])
+  const [selected, setStart] = useState('')
+  const start = defaults.find((motion) => motion.id === selected)?.id ?? defaults[0]?.id ?? ''
+  const [busy, setBusy] = useState(false)
+  const focus = useFocusCount()
+  useEffect(() => {
+    let active = true
+    void window.aixelMannequinLibrary.list(root).then((r) => {
+      if (!active) return
+      if (r.ok) {
+        setItems(r.value)
+        setListError('')
+      }
+      else setListError(r.error)
+    })
+    return () => { active = false }
+  }, [root, focus, retry])
+  const begin = (): void => {
+    setBusy(true)
+    setError('')
+    void window.aixelMannequinLibrary.startMotion(root, start).then((r) => {
+      setBusy(false)
+      if (r.ok) onOpen('motion', r.value)
+      else setError(r.error)
+    })
+  }
+  return (
+    <section className="card mannequin-card">
+      <h2>자세·동작</h2>
+      <p className="hint">캐릭터 동작을 고를 때 쓰는 재료 · 동작 › 동작 고르기</p>
       {listError ? <div className="lib-empty">
         <p className="hint" role="status">자세·동작 읽기 실패</p>
         <button type="button" className="btn" onClick={() => { setListError(''); setRetry((n) => n + 1) }}>다시 시도</button>

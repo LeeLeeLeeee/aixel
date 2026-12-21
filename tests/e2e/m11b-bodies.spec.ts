@@ -204,6 +204,8 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
       expect(await page.locator('.bp-preview').first().boundingBox()).toEqual(box)
       await shot(page, '03-body-plan')
       await page.locator('.ed-crumb-link').click()
+      await expect(page.getByRole('tab', { name: '몸 틀', exact: true })).toHaveAttribute('aria-selected', 'true')
+      await page.getByRole('tab', { name: /^에셋/ }).click()
 
       for (const body of made) {
         await button(body.name).click()
@@ -276,7 +278,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
       for (const body of made) for (const clip of defaults[body.key]) {
         const prefix = body.key === 'vehicle' ? '탈것' : body.name.replace(' 시험', '')
         try {
-          await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
+          await page.getByRole('tab', { name: '자세·동작', exact: true }).click()
           await modelMotions.selectOption({ label: `${prefix} ${clip}` }, { timeout: 6000 })
           await button('복사해 새 동작 만들기').click()
           await expect(button('판 확정')).toBeEnabled({ timeout: 12000 })
@@ -294,6 +296,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
         }
       }
 
+      await page.getByRole('tab', { name: /^에셋/ }).click()
       await button('자동차 시험').click()
       await openTaskMotion(page)
       await page.locator('.ws-crumb-menu').first().click()
