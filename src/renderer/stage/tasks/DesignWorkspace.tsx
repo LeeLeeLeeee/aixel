@@ -1,7 +1,7 @@
 import { CharacterStageContext } from '../../workspace/assets/CharacterStage'
 import { useContext } from 'react'
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { improveStatus } from '../../../shared/characterSteps'
+import { hasDesignPixelDraft, improveStatus } from '../../../shared/characterSteps'
 import { IMAGE_MODERATION_REASON, savedImageModerationBlocked } from '../../../shared/errors'
 import { RUN_TOOLS, RUN_TOOL_LABELS, runEffort, type RunView } from '../../../shared/runs'
 import { pixelizationChoice } from '../../../shared/styles'
@@ -58,6 +58,7 @@ export interface DesignWorkspaceProps {
     why: string | null
   }
   confirm: WorkspaceCommand
+  localPixel?: WorkspaceCommand
   handoff?: () => void
   settings?: React.ReactNode
   taskLinks?: WorkspaceTask[]
@@ -86,6 +87,8 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
   const key = `aixel.designWorkspace:${p.root}:${p.assetId}`
   const navigation = useContext(CharacterStageContext)
   const mapped = !!navigation?.map
+  const handed = (pixel.handed && !pixel.staleWhy) ||
+    !!(mapped && !pixel.received && navigation?.asset && hasDesignPixelDraft(navigation.asset.view.stages))
   const [showDesign, setShowDesign] = useState(() => sessionStorage.getItem(key) !== 'flow')
   const [makingRequest, setMakingRequest] = useState(false)
   const [recording, setRecording] = useState(false)
@@ -204,6 +207,8 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     setMakingRequest(true)
   }
   const sourceWord = pixel.source === 'improved' ? '개선한 시안' : picked?.tool === 'asset' ? provenance(picked) : `시안 ${picked?.number ?? ''}`
+  const confirmContextWhy = !picked ? '시안을 골라 주세요'
+    : prior !== null ? '작업본으로 돌아가 주세요' : erasingNow ? '지우개 작업을 마쳐 주세요' : locked ? '작업 중' : null
   let next: WorkspaceCommand
   let bar: React.ReactNode
   let canvas: React.ReactNode
@@ -403,7 +408,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     })
     next = working ? { ...action('픽셀화 중', idle, '픽셀화 중'), pending: true }
       : ready ? action(pixel.takeLabel, () => pixel.decide(true), sizeOpen ? '목표 크기 고치는 중' : pixel.takeWhy)
-        : pixel.handed && !pixel.staleWhy && p.handoff ? action('손질 열기', p.handoff)
+        : handed && p.handoff ? action('손질 열기', p.handoff)
           : action('픽셀화 요청', () => void pixel.start(), sizeOpen ? '목표 크기 고치는 중' : pixel.why)
     bar = (
       <>
@@ -447,10 +452,13 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
       const ask = { ...action(shown ? '다시 픽셀화' : '픽셀화 요청', () => void pixel.start(),
         sizeOpen ? '목표 크기 고치는 중' : pixel.why), aiOptions: engine }
       next = working ? next : ready ? { ...next, id: 'take-pixelization', label: '받기 · 손질로' }
-        : pixel.handed && !pixel.staleWhy && p.handoff ? next : ask
+        : handed && p.handoff ? next : ask
       extra = working ? [action('그만두기', () => void pixel.stop())]
         : ready ? [ask, action('결과 버리기', () => pixel.decide(false), locked ? '작업 중' : null)]
-          : next !== ask ? [ask] : undefined
+          : next !== ask ? [ask] : p.localPixel && pixel.state.kind !== 'ready' ? [{
+            ...p.localPixel,
+            disabledWhy: confirmContextWhy ?? (sizeOpen ? '목표 크기 고치는 중' : p.localPixel.disabledWhy)
+          }] : undefined
       canvasControls = <>
         {pixel.target ? <button type="button" className="ws-btn" disabled={locked} onClick={() => setSizeOpen(true)}>{pixel.words}</button> : <span>{pixel.words}</span>}
         <span>원본 · {shownSource}</span>
@@ -487,8 +495,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     shownCandidate?.preview ?? version?.preview ?? null, p.basePicture ?? null)
   const assets = flow.redraw.view
   const shownStyle = shownCandidateId ? assets?.candidates[shownCandidateId]?.style : version ? null : assets?.style
-  const confirmWhy = p.confirm.disabledWhy ?? (!picked ? '시안을 골라 주세요'
-    : prior !== null ? '작업본으로 돌아가 주세요' : erasingNow ? '지우개 작업을 마쳐 주세요' : locked ? '작업 중' : null)
+  const confirmWhy = p.confirm.disabledWhy ?? confirmContextWhy
   const confirm = <button ref={confirmRef} type="button" className="ws-btn dw-confirm" disabled={!!confirmWhy}
     title={confirmWhy ?? undefined} onClick={p.confirm.run}>{p.confirm.label}</button>
   const at = prior === null ? STEPS.indexOf(step) : -1
@@ -498,7 +505,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     '이미지 개선': improve.state.kind === 'running' ? '실행 중' : improve.state.kind === 'ready' ? '결과 받기 전'
       : improve.skipped ? '건너뜀' : improve.received ? '끝' : pixel.shown || pixel.state.kind === 'draft' || pixel.state.kind === 'ai' ? '건너뜀' : '남음',
     '픽셀화': pixel.state.kind === 'draft' || pixel.state.kind === 'ai' ? '실행 중' : pixel.state.kind === 'ready' ? '결과 받기 전'
-      : pixel.received ? '끝 · 결과 받음' : '남음'
+      : pixel.received ? '끝 · 결과 받음' : handed ? '끝' : '남음'
   }
   const tabs: Partial<Record<CharacterTab, CharacterTabState>> = Object.fromEntries([
     ...STEPS.map((label, i): [CharacterTab, CharacterTabState] => [STEP_TABS[label], {

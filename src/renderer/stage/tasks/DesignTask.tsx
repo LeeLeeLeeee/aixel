@@ -261,13 +261,22 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
   const confirmHash = again ? task.draftHash : task.confirmHash
   const confirmWhy = resume ? null : redrawing ? '이미지 개선 중' : pixelizing ? '픽셀화 중' : edit ? '남길 특징 고치는 중'
     : useRedraw ? (picked ? null : '고른 시안 없음') : designConfirmWhy(picked, pickedEntry, confirmHash, sizeKey)
-  const confirm = async (): Promise<void> => {
-    if (!confirmHash || confirmWhy) return
+  const { target: pixelTarget, source: pixelSource } = improve.workspace.pixel
+  const sameSize = pickedView && pixelTarget && pickedView.gameSize.width === pixelTarget.width &&
+    pickedView.gameSize.height === pixelTarget.height && pickedView.characterHeight === pixelTarget.characterHeight
+  const sizeWhy = !pixelTarget ? '목표 크기 읽는 중' : pickedView && !sameSize
+    ? `게임 크기 미리보기(${pickedView.gameSize.width}×${pickedView.gameSize.height}px · 키 ${pickedView.characterHeight}px)와 목표 크기를 맞춰 주세요.` : null
+  const localWhy = task.lockedWhy ?? (going ? '시안 요청 중'
+    : pixelSource === 'improved' ? 'AI 없이 픽셀화하려면 시안 원본을 골라 주세요.'
+      : designConfirmWhy(picked, pickedEntry, task.confirmHash, sizeKey) ?? (!task.confirmHash ? '확정할 수 없음' : sizeWhy))
+  const confirm = async (local = false): Promise<void> => {
+    const hash = local ? task.confirmHash : confirmHash
+    if (!hash || (local ? locked || localWhy : confirmWhy)) return
     setBusy(true)
     try {
       const previewKey = pickedEntry?.state === 'done' && pickedEntry.size === sizeKey ? pickedEntry.view.previewKey : undefined
-      const how = resume ? {} : useRedraw && usedRunId ? { redrawRunId: usedRunId } : { previewKey }
-      const r = await window.aixelStages.confirmTask({ root, assetId, taskId: 'design' }, { confirmHash, ...how })
+      const how = local ? { previewKey } : resume ? {} : useRedraw && usedRunId ? { redrawRunId: usedRunId } : { previewKey }
+      const r = await window.aixelStages.confirmTask({ root, assetId, taskId: 'design' }, { confirmHash: hash, ...how })
       if (!r.ok) return setFailed(r.error)
       if (r.handedOff === false) {
         reload()
@@ -276,6 +285,7 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
       setFailed(null)
       setMessage(r.message ?? '디자인 확정 · 픽셀 손질로 이어짐')
       reload()
+      if (local) onPixel?.()
     } catch (e) {
       setFailed(errorText(e))
     } finally {
@@ -428,7 +438,7 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
   const pair = designComparePair(stage.design, entries, picked, baseline, keptRedraw)
   const compare = pair ? <DesignCompare pair={pair} /> : null
   return {
-    improve, form, setForm, firstRun, pick, send, sendWhy, scope, choose, confirm, confirmHash, confirmWhy, locked,
+    improve, form, setForm, firstRun, pick, send, sendWhy, scope, choose, confirm, confirmHash, confirmWhy, localWhy, locked,
     grid: grid_, compare, summary, request, batch: batch.length ? <DesignBatchCard runs={batch} /> : null, buttons, text,
     work: improve.work, features: improve.features, improveCard: improve.improveCard, pixelizeCard: improve.pixelizeCard, status: improve.status
   }
@@ -445,6 +455,7 @@ export function DesignTask(p: Parameters<typeof useDesignTask>[0] & {
       setReason: (reason) => d.setForm({ ...d.form, reason }), restart: d.form.kind === 'restart' || !p.stage.design?.pickedId,
       setRestart: (restart) => d.setForm({ ...d.form, kind: restart ? 'restart' : 'reason' }),
       worker: d.pick, scope: d.scope, send: () => void d.send(), why: d.sendWhy }}
+    localPixel={{ id: 'local-pixel', label: 'AI 없이 픽셀화 · 손질로', disabledWhy: d.localWhy, run: () => void d.confirm(true) }}
     confirm={{ id: 'confirm', label: '현재 그림으로 디자인 확정', disabledWhy: d.confirmWhy ?? (d.locked || !d.confirmHash ? '확정할 수 없음' : null),
       run: () => void d.confirm() }} settings={<>{p.workspace.settings}{d.summary}{p.side}</>} />
 }
