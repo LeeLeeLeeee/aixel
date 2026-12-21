@@ -250,6 +250,30 @@ describe('픽셀 캐릭터 단계 지도', () => {
     expect(status(true)).toEqual(['끝', '선택'])
   })
 
+  it('현재 디자인 판을 받은 앱 변환만 픽셀화가 끝난 것으로 표시한다', () => {
+    const design = stage('01-design', 1)
+    design.versions[0].candidateId = 'a'
+    design.design = { pickedId: 'a', candidates: [], confirmed: [{ version: 1, candidateId: 'a' }] }
+    const pixel = stage('02-pixel')
+    const view = character([design, pixel])
+    const status = (running?: ReadonlySet<string>) => characterSteps(view, [], running).find(s => s.kind === 'pixelize')?.status
+    expect(status()).toBe('필요')
+    pixel.state = 'working'
+    pixel.draft = { documentHash: 'pixels', startedFrom: { assetId: 'a', stageId: '01-design', version: 1, hash: 'h1' },
+      changedCells: 0, preview: null }
+    expect(status()).toBe('끝')
+    expect(status(new Set(['02-pixel']))).toBe('지금')
+    design.design.pickedId = 'b'
+    expect(status()).toBe('지금')
+    pixel.versions = stage('02-pixel', 1).versions
+    pixel.state = 'confirmed'
+    expect(status()).toBe('필요')
+    design.design.pickedId = 'a'
+    pixel.state = 'working'
+    design.versions = stage('01-design', 2).versions
+    expect(status()).toBe('지금')
+  })
+
   it('손질 작업본이 있어도 받은 픽셀화는 끝이고 새 결과를 받기 전에는 지금이다', () => {
     const pixel = stage('02-pixel')
     pixel.state = 'working'

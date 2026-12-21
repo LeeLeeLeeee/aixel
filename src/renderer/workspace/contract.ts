@@ -95,6 +95,7 @@ export interface WorkspaceCommand {
   id: string
   label: string
   run: () => void
+  title?: string
   /** Shortcut shown beside the label, e.g. "⌘Z". */
   key?: string
   /** Set: the command stays in its place, off, with this reason on hover. */
