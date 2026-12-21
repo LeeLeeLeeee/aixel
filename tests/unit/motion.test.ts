@@ -154,6 +154,7 @@ describe.skipIf(!pythonPath)('motion stages with Pillow and NumPy', { timeout: 3
     const prepared = await prepare({ kind: 'stage' }, cli('claude'))
     const spec = await prepareMotionCli(prepared, dir)
     expect(spec?.command?.at(-1)).toBe('1')
+    expect(spec).toMatchObject({ draws: 1, prompt: expect.stringContaining('총 1장까지만') })
     const guide = decodePng(await readFile(join(dir, 'reference-02-guide.png')))
     expect(pixelAt(guide, 20, 16)).toBe('#848484')
     const sheet = blankImage(64, 32)

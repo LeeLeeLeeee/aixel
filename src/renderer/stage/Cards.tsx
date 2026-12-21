@@ -9,7 +9,7 @@ import { RunLoginHelp } from '../common/RunLoginHelp'
 import { Crop } from './Picture'
 import { StateChip } from './StateChip'
 import { CLEANUP_RULE_LABELS, type CleanRule, type CleanupFocus, type cleanupGroups } from './stageModel'
-import { cellKey, CHIP_WORDS, elapsedText, frameTimeChange, josa, marksPoints, poseCuts, queueWaitText, ro, takesCuts, type RedoForm, type RedoKind } from './words'
+import { cellKey, CHIP_WORDS, elapsedText, frameTimeChange, generationMessage, josa, marksPoints, poseCuts, queueWaitText, ro, runFailureDetail, takesCuts, type RedoForm, type RedoKind } from './words'
 import { groupCuts, type CutRow } from './cutChecks'
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
@@ -936,6 +936,12 @@ export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend
 }
 
 /** A failed run: why it stopped. A canceled run is told in the message line above the picture only. */
+function failureLine(run: RunView): string {
+  const reason = generationMessage(run) ?? run.failure?.reason ?? '까닭을 남기지 않았습니다.'
+  const detail = runFailureDetail(run)
+  return detail ? `${reason} (${detail})` : reason
+}
+
 /** M12e: one 시안 받기 asked Codex and agy. Each AI's run in words; a failure says why, beside the other's 시안. */
 export function DesignBatchCard({ runs }: { runs: RunView[] }): React.JSX.Element {
   const state = (run: RunView): string => {
@@ -953,9 +959,10 @@ export function DesignBatchCard({ runs }: { runs: RunView[] }): React.JSX.Elemen
             <p className="design-batch-line" role="status">
               <strong>{run.worker.type === 'cli' ? RUN_TOOL_LABELS[run.worker.choice.tool] : run.worker.name}</strong> · 실행 {run.number} · {state(run)}
             </p>
+            {run.progress.designNotice && <p className="hint hint-warn" tabIndex={0}>{run.progress.designNotice}</p>}
             {run.state === 'failed' ? (
               <>
-                <p className="hint" tabIndex={0}>이유: {run.failure?.reason ?? '까닭을 남기지 않았습니다.'}{run.failure?.detail ? ` (${run.failure.detail})` : ''}</p>
+                <p className="hint" tabIndex={0}>이유: {failureLine(run)}</p>
                 <RunLoginHelp key={run.runId} run={run} />
               </>
             ) : null}
@@ -992,8 +999,7 @@ export function StoppedCard({ run, scope, retry = null }: { run: RunView; scope:
       </div>
       <p className="strong">범위: {scope}</p>
       <p className="hint stage-review-status" tabIndex={0}>
-        이유: {run.failure?.reason ?? '까닭을 남기지 않았습니다.'}
-        {run.failure?.detail ? ` (${run.failure.detail})` : ''}
+        이유: {failureLine(run)}
       </p>
       <RunLoginHelp key={run.runId} run={run} />
       <p className="hint">내 작업본 유지 · 실패 기록만 보관</p>

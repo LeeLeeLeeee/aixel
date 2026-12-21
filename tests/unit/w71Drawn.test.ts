@@ -164,6 +164,7 @@ describe.skipIf(!pythonPath)('W71 새로 그리기 동작', () => {
     const run = await drawRun(stageId, stage, { kind: 'stage', drawCuts: { cuts: left.cuts } })
     expect(run.cli?.images?.map((path) => path.split('/').at(-1))).toEqual(expect.arrayContaining(['reference-01-base.png', 'reference-02-pose.png', 'reference-03-model.png']))
     expect(run.cli?.prompt).toContain('자세 그림을 베끼지 않습니다')
+    expect(run.cli).toMatchObject({ draws: 1, prompt: expect.stringContaining('총 1장까지만') })
     await run.accept()
 
     const drawn = await draftOf(stage)

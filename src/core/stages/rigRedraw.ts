@@ -1,3 +1,4 @@
+import { drawingLimit } from '../ai/drawingLimit'
 import { lstat, mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { overlapCellKey, resolvePixelMerge, type PixelMergeComparison } from '../../shared/pixelMerge'
@@ -130,6 +131,15 @@ export async function assertRigRunGuides(prepared: PreparedStageRun): Promise<vo
   if (layer) assertAppliedRigGuides(layer, setupGuideState(prepared.ctx.id, draft.origin?.pose))
 }
 
+// Only the outer Claude prompt gets the command. gen.sh reads the drawing instructions from prompt.txt.
+export function rigDrawing({ worker, resourceRoot }: PreparedStageRun, dir: string, prompt: string, images: string[], draws: number) {
+  const command = [join(resourceRoot, 'resources', 'stages', 'gen.sh'), dir, String(draws)]
+  if (worker.type === 'cli' && worker.choice.tool === 'claude') {
+    prompt += `\n이번 실행에서는 "${command[0]}" "${dir}" ${draws} 명령을 한 번 실행하세요.`
+  }
+  return { prompt, write: true, images, draws, command }
+}
+
 export async function prepareRigRedraw(prepared: PreparedStageRun, dir: string) {
   await assertRigRunGuides(prepared)
   const { asset, baseDocument, partId } = redrawInput(prepared)
@@ -147,14 +157,14 @@ export async function prepareRigRedraw(prepared: PreparedStageRun, dir: string) 
     `선택 부위는 ${partId}입니다. reference-01.png의 이 부위 하나를 다시 그리세요.`,
     'reference-02.png는 주변 합성 그림입니다. reference-03.png의 흰 칸은 기준 자세에서 가려지는 자리입니다. 흰 칸 안에서만 부위의 색, 선, 무늬를 이어 그리세요.',
     `reference-01.png의 전체 비율, 부위 위치와 ${picture.width}×${picture.height}칸 격자를 유지하세요.`,
+    drawingLimit(1),
     `팔레트 색(${baseDocument.palette.join(', ')})과 투명 배경을 사용하세요. out/candidate-1.png에 저장하세요.`
   ].join('\n')
   await writeFile(join(dir, 'prompt.txt'), prompt)
   if (prepared.worker.type === 'cli' && prepared.worker.choice.tool === 'agy') {
     return { prompt: `${prompt}\n\n${agyDrawSteps(1, images)}`, write: true, draws: 1 }
   }
-  return { prompt, write: true, images, draws: 1,
-    command: [join(prepared.resourceRoot, 'resources', 'stages', 'gen.sh'), dir, '1'] }
+  return rigDrawing(prepared, dir, prompt, images, 1)
 }
 
 export async function completeRigRedraw(prepared: PreparedStageRun, dir: string, guard: () => void) {

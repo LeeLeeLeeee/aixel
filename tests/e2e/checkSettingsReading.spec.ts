@@ -378,6 +378,68 @@ test('W100 B12 · 탑뷰 아래 기준은 위와 옆을 세 자리로 보여 준
   } finally { await rm(temp, { recursive: true, force: true }) }
 })
 
+for (const [count, saved] of [[2, 1], [2, 2], [1, 0]]) test(`W100 방향 ${count}장 요청에서 ${count === 1 ? '두' : '세'} 번째 생성 중단 · ${saved}장 저장`, async () => {
+  test.skip(!pythonPath, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
+  const temp = await mkdtemp(join(tmpdir(), 'w100-direction-cap-'))
+  try {
+    const { root, assetId } = await makeLibrary(temp, false, true, true)
+    const fake = await prepareFakeAi(temp)
+    const original = join(MOUSE, 'base.png')
+    await fake.setPlan({
+      savedOriginal: saved ? original : null, savedSecond: saved === 2 ? original : null,
+      generatedOriginal: saved === 2 ? null : original, generatedSecond: count === 1 ? original : null,
+      codexEvents: ['a', 'b', 'c'].slice(0, count + 1).map(id => ({ event: { type: 'item.started', item: { type: 'tool_call', tool: 'image_generation', id } } })),
+      holdMs: 60_000
+    })
+    const app = await launchTaskApp(join(temp, 'user'), root, fake.env, { agyDraw: false })
+    try {
+      const page = await openPage(app, 1280, 760)
+      await button(page, '대상').click()
+      await page.locator('.ws-map [data-tab=directions]').click()
+      await button(page, '오른쪽 그리기 · AI ▾').click()
+      const picker = page.getByRole('group', { name: '그릴 방향' })
+      if (count === 2) await picker.getByRole('checkbox', { name: '위쪽(뒷면)' }).check()
+      await button(page, '실행').click()
+      const note = page.locator('.ws-note')
+      if (!saved) {
+        await expect(note).toHaveText(/원본 2장.*다시 요청.*직접.*비용/, { timeout: 15_000 })
+        await expect(page.locator('.ws-todo').getByRole('button', { name: '받기', exact: true })).toHaveCount(0)
+      } else if (saved === 1) {
+        await expect(note).toContainText('요청한 2장을 다 받지 못했습니다. 다시 요청해 주세요.', { timeout: 15_000 })
+      } else {
+        await expect(page.locator('.ws-todo').getByRole('button', { name: '받기', exact: true })).toBeEnabled({ timeout: 60_000 })
+        for (const name of ['n', 'e']) await expect(page.locator(`.dir-strip-row [data-direction=${name}] img`).first()).toBeVisible()
+      }
+      await expect(note).toContainText('추가 생성이 시작돼 비용이 들었을 수 있습니다.', { timeout: 15_000 })
+      const dir = join(root, 'assets', assetId, 'runs')
+      const run = join(dir, (await readdir(dir))[0])
+      const { view } = JSON.parse(await readFile(join(run, 'run.json'), 'utf8'))
+      if (!saved) {
+        expect(view.state).toBe('failed')
+        expect(view.failure.code).toBe('result-missing')
+        expect(view.progress.generation).toEqual({ count: null, started: 2, attempted: 2, limit: 1 })
+        expect(await readdir(join(run, 'work/out'))).toEqual(['originals'])
+        expect((await readdir(join(run, 'work/out/originals'))).sort()).toEqual(['original-1.png', 'original-2.png'])
+        return
+      }
+      expect(view.progress.generation).toEqual({ count: null, started: 3, attempted: 3, limit: 2 })
+      expect(await readFile(join(run, 'work', 'out', 'candidate-1.png'))).toEqual(await readFile(original))
+      expect(view.state).toBe(saved === 1 ? 'failed' : 'done')
+      if (saved === 1) {
+        await expect(note).toContainText('원본은 실행 기록에 보존됨')
+        expect(await readFile(join(run, 'work', 'out', 'originals', 'original-1.png'))).toEqual(await readFile(original))
+      } else {
+        await app.evaluate(({ ipcMain }) => {
+          ipcMain.removeHandler('runs:accept')
+          ipcMain.handle('runs:accept', () => ({ ok: false, error: '방향 그림 받기 오류' }))
+        })
+        await page.locator('.ws-todo').getByRole('button', { name: '받기', exact: true }).click()
+        await expect(note).toHaveText(/방향 그림 받기 오류.*초과 생성 시도.*비용/)
+      }
+    } finally { await app.close() }
+  } finally { await rm(temp, { recursive: true, force: true }) }
+})
+
 test('W100 B12 · 한 방향을 골라 그린 결과를 받아 확정하고 부위를 연다', async () => {
   test.skip(!pythonPath, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
   const temp = await mkdtemp(join(tmpdir(), 'w100-direction-draw-'))

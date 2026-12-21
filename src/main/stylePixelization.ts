@@ -18,7 +18,7 @@ export async function pixelizeStyle(
   ctx: StageContext, candidate: Awaited<ReturnType<typeof candidatePng>>['candidate'], input: PixelizationRequest,
   dir: string, signal: AbortSignal, getOptions: () => Promise<PrepareStageOptions>,
   draw: (root: string, prompt: string, references: string[], dir: string, options: PrepareStageOptions,
-    signal: AbortSignal, source: string, onDraw: (choice: RunChoice) => void) => Promise<Buffer>,
+    signal: AbortSignal, source: string, onDraw: (choice: RunChoice) => void) => Promise<{ bytes: Buffer; generationNotice?: string }>,
   onProgress?: (display: PixelizationDisplay) => void
 ): Promise<void> {
   if (input.source !== 'design' && input.source !== 'improved') throw new Error('픽셀화할 시안을 골라 주세요.')
@@ -66,9 +66,12 @@ export async function pixelizeStyle(
       const prompt = await readFile(join(resourceRoot, 'resources/stages/picture-character.md'), 'utf8')
         + JSON.stringify({ style: style?.pixelization, description: style?.description,
           features: features.map(({ id, name, note, box }) => ({ id, name, note, box })) })
-      const picture = input.source === 'improved' ? source : await cachedPicture(hashJson([design.hash, prompt]), async () =>
-        save(await draw(asset.lib.root, prompt, [], cwd, options, signal, original,
-          (active) => progress('큰 그림 준비 중', active)), '큰 그림'))
+      const picture = input.source === 'improved' ? source : await cachedPicture(hashJson([design.hash, prompt]), async () => {
+        const drawing = await draw(asset.lib.root, prompt, [], cwd, options, signal, original,
+          (active) => progress('큰 그림 준비 중', active))
+        display.generationNotice = drawing.generationNotice
+        return save(drawing.bytes, '큰 그림')
+      })
       const large = join(cwd, 'picture.png')
       await writeFile(large, await asset.blobs.get(picture))
       const normalize = ({ x, y, width, height }: typeof features[number]['box']) => ({

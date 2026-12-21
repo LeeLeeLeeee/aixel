@@ -6,6 +6,7 @@
  *
  * The run records in `runs/<runId>/run.json` belong to the runner (`src/main/runner/runner.ts`).
  */
+import { drawingLimit } from './ai/drawingLimit'
 import { randomUUID } from 'node:crypto'
 import { lstat, mkdir, readdir, readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -93,13 +94,14 @@ export async function bodySketchPrompt(
     `- 몸: ${meta.request}`,
     ...(task.reason ? [`- 다시 요청한 이유: ${task.reason}`] : []),
     `- 서로 다른 안 ${count}장(안마다 단색 부위 그림과 같은 자리의 등고선 그림 한 벌)`,
+    drawingLimit(count * 2),
     `- 부위 색(앞에서부터 차례로 씁니다): ${sketchColours(LISTED_COLOURS).join(' ')}`,
     '',
     '## 순서',
     `1. 내장 이미지 생성 도구 image_gen으로 아래 「그림 규칙」에 맞는 단색 부위 그림 ${count}장을 그립니다.`,
     '2. 도구가 돌려준 PNG 경로를 확인합니다. 생성 원본은 보통 CODEX_HOME 아래 generated_images에 있습니다.',
     '3. 파일 보기 도구로 그림을 열어 옆모습, 흰 배경, 부위 색을 확인하고, 원본 크기 그대로 셸에서 아래 단색 그림 경로로 복사합니다.',
-    '4. 단색 그림마다 그 그림을 image_gen의 입력 그림으로 넣어 편집하는 방식으로 등고선 그림을 그립니다. 아래 「등고선 그림」 규칙을 따릅니다. 코드로 선을 긋거나 칠해서 만들지 않습니다. 편집이 안 되면 새로 그리되 단색 그림과 같은 자세, 같은 자리, 같은 크기로 그립니다.',
+    '4. 단색 그림마다 그 그림을 image_gen의 입력 그림으로 넣어 편집하는 방식으로 등고선 그림을 그립니다. 아래 「등고선 그림」 규칙을 따릅니다. 코드로 선을 긋거나 칠해서 만들지 않습니다. 편집이 안 되면 이유를 남기고 추가로 생성하지 않습니다.',
     '5. 등고선 그림도 원본 크기 그대로 아래 등고선 그림 경로로 복사합니다. 단색 그림과 크기가 달라도 크기를 바꾸지 않습니다.',
     '6. 단색 그림마다 그 그림을 보고 「구조 글」을 같은 번호의 JSON으로 씁니다. 좌표는 단색 그림의 픽셀입니다.',
     ...files,

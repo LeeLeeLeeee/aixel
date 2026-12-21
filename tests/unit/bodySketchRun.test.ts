@@ -106,6 +106,27 @@ async function makeRunner(): Promise<{ runner: Runner; changes: AnyRunView[] }> 
 const noPlan = async (): Promise<string> => { throw new Error('S1 없음') }
 
 describe('M28 몸 그림 실행', () => {
+  it('후보 한 개는 단색과 등고선 두 장까지 허용하고, 완료만 보고한 세 번째 그림도 비용 경고에 센다', async () => {
+    const lib = await tempLibrary()
+    const files = await sketchFiles(await tempDir())
+    const { runner } = await makeRunner()
+    const sketches = bodySketchService(runner, noPlan)
+    process.env.FAKE_PLAN = JSON.stringify({
+      savedOriginal: files.png, holdMs: 30_000,
+      codexEvents: ['a', 'b', 'c'].map(id => ({
+        event: { type: 'item.completed', item: { type: 'tool_call', tool: 'image_generation', status: 'completed', id } }
+      }))
+    })
+    const started = await sketches.start({ root: lib.root, label: '거미', request: '거미 로봇', count: 1, choice: { account: null, model: null, effort: null } })
+    if (!started.ok) throw new Error(started.error)
+    expect(await runner.settled(started.run.runId)).toMatchObject({
+      state: 'done', progress: {
+        done: 1, total: 1, generation: { count: 3, started: 0, attempted: 3, limit: 2 },
+        generationNotice: expect.stringContaining('이미 3장을 생성해 요청한 장수보다 비용이 더 들 수 있습니다.')
+      }
+    })
+  })
+
   it('Codex만 독립 실행으로 띄워 후보를 남기고, 다시 요청은 앞 후보를 남긴 채 새 실행을 붙인다', async () => {
     const lib = await tempLibrary()
     const files = await sketchFiles(await tempDir())
@@ -124,6 +145,7 @@ describe('M28 몸 그림 실행', () => {
     const folder = join(lib.root, 'mannequin', 'sketches', started.sketchId, 'runs', started.run.runId)
     const prompt = await readFile(join(folder, 'work', 'prompt.txt'), 'utf8')
     expect(prompt).toContain('다리 여섯 개 거미 로봇')
+    expect(prompt).toContain('총 4장까지만')
     expect(prompt).toContain(SKETCH_COLOURS.slice(0, 3).join(' '))
     expect(prompt).not.toContain('#808080 #')
     expect(prompt).toContain(join(folder, 'work', 'out', 'candidate-2.json'))

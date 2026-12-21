@@ -1,3 +1,4 @@
+import { drawingLimit } from '../ai/drawingLimit'
 import { resolvePoseRigInputs } from './taskInputs'
 import { lstat, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -17,7 +18,7 @@ import { body } from './pictures'
 import { rigFileName, runRigPython, writeRigInputs } from './rigPython'
 import { rigLayer, setupInputs } from './rigStages'
 import { assertStageInputs, type PreparedStageRun } from './runs'
-import { assertRigRunGuides, rigRunGuideHash } from './rigRedraw'
+import { assertRigRunGuides, rigDrawing, rigRunGuideHash } from './rigRedraw'
 
 async function drawingInputs(prepared: PreparedStageRun, folder: string) {
   const { asset, task, baseDocument, resourceRoot, pythonPath } = prepared
@@ -102,10 +103,11 @@ export async function prepareRigDraw(prepared: PreparedStageRun, dir: string) {
       const seeShape = shape ? ` ${shape}는 모형에서 이 부위만 그린 실루엣(같은 크기, 같은 자리)이니 가려진 곳의 모양을 맞추는 데 쓰세요.` : ''
       instructions.push(`${file}에서 부위만 손질하고 reference-00.png는 캐릭터 전체를 보는 데 쓰세요.${seeShape} 결과는 out/candidate-${index + 1}.png로 저장하세요.\n${prompt}`)
     }
+    instructions.push(drawingLimit(names.length))
     const prompt = instructions.join('\n\n')
     await writeFile(join(dir, 'prompt.txt'), prompt)
     await mkdir(join(dir, 'out'), { recursive: true })
-    return { prompt, write: true, images, command: [join(prepared.resourceRoot, 'resources', 'stages', 'gen.sh'), dir, String(names.length)] }
+    return rigDrawing(prepared, dir, prompt, images, names.length)
   })
 }
 

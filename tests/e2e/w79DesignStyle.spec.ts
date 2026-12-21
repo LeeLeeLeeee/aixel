@@ -11,7 +11,7 @@ import { appendDesignCandidates, createCharacter, pickCandidate } from '../../sr
 import { readCandidates } from '../../src/core/stages/state'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { createStyleDraft, pinAssetStyle, publishStyleDraft, putStyleImages, readStyle } from '../../src/core/styles'
-import type { DesignRedrawView } from '../../src/shared/stages'
+import { DESIGN_REDRAW_IPC, type DesignRedrawView } from '../../src/shared/stages'
 import { STYLE_RUN_IPC, type StyleEdit } from '../../src/shared/styles'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { toTaskScreen, waitForTaskScreen } from './stageScreen'
@@ -250,6 +250,11 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
     await character(lib, '횃불', style)
     const target = { root: lib.root, assetId: asset.meta.assetId, stageId: '01-design' }
     const [candidate] = await readCandidates(asset)
+    const request = { target, task: { kind: 'stage' }, worker: { type: 'cli', choice: { tool: 'codex' } } }
+    await writeFile(join(asset.dir, 'runs', candidate.runId!, 'run.json'), JSON.stringify({
+      version: 1, request, view: { ...request, runId: candidate.runId, number: 1, state: 'done', decision: 'accepted',
+        progress: { done: 2, total: 2, referenceNotice: '이전 참조 안내' } }
+    }))
     await pickCandidate(target, candidate.id)
     await new StageStore<PixelDocument>(asset, '01-design').commitVersion('human')
     const a = await improvedPicture(asset)
@@ -281,8 +286,20 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
       await reopen()
       await openStage(page, /^이미지 개선$/)
       await expect(status(page)).toHaveText(/^개선 중/)
-      await fake.release({ state: 'improved', original: a })
+      await fake.release({ state: 'improved', original: a, generationNotice: '추가 비용 경고' })
       await expect(status(page)).toHaveText('받기 전')
+      await expect(page.locator('.ws-note')).toContainText('이전 참조 안내')
+      await app.evaluate(({ ipcMain }, channel) => {
+        const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, Parameters<typeof ipcMain.handle>[1]> })._invokeHandlers
+        const original = handlers.get(channel)!
+        ipcMain.removeHandler(channel)
+        ipcMain.handleOnce(channel, () => {
+          ipcMain.handle(channel, original)
+          return { ok: false, error: '개선 그림 받기 오류' }
+        })
+      }, DESIGN_REDRAW_IPC.act)
+      await next(page).click()
+      await expect(page.locator('.ws-note')).toHaveText(/개선 그림 받기 오류.*추가 비용 경고/)
       await next(page).click()
       await expect(page.getByLabel('픽셀화 원본')).toHaveValue('improved')
 
@@ -387,7 +404,7 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
       try {
         await take.click()
         await waitForTaskScreen(page, '디자인 고르기')
-        await expect(page.getByText('디자인 판을 저장했습니다. 픽셀 작업본 인계를 다시 시도해 주세요.')).toBeVisible()
+        await expect(page.locator('.ws-note')).toHaveText(/^디자인 판을 저장했습니다. 픽셀 작업본 인계를 다시 시도해 주세요.*이전 참조 안내/)
         await expect(take).toBeEnabled()
         const afterFailure = Object.values((await redrawView(page, lib.root, asset.meta.assetId)).candidates)[0]
         expect(afterFailure.pixelization.last?.state).toBe('ready')

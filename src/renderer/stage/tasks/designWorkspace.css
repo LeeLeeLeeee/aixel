@@ -30,7 +30,7 @@
 .dw-overlay img { position: absolute; inset: 0; height: 100%; background: transparent; }
 .dw-wipe { position: absolute; inset: 0 auto 0 0; border-left: 1px solid #e5e5e5; pointer-events: none; }
 .dw-canvas .redraw-picture { background: var(--ws-canvas-background, #111); }
-.dw-canvas:has(> .redraw-features) { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 12px; overflow: auto; }
+.dw-canvas:has(> :is(.redraw-features, .redraw-error)) { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 12px; overflow: auto; }
 .dw-canvas > .redraw-features {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
   gap: 16px; padding: 0; border: none; background: transparent;

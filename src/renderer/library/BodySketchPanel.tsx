@@ -223,6 +223,7 @@ function SketchChoices({ root, sketchId, onDraft, onClose }: {
               {going(run) && <button type="button" className="btn" disabled={run.stopping} onClick={() => void cancel(run.runId)}>실행 중단</button>}
             </div>
             {run.task.kind === 'bodySketch' && run.task.reason ? <p className="hint">다시 요청한 이유 · {run.task.reason}</p> : null}
+            {run.progress.generationNotice && <p className="hint hint-warn">{run.progress.generationNotice}</p>}
             {run.failure?.reason ? <SketchError error={[run.failure.reason, run.failure.code === 'result-missing' ? run.failure.detail : null].filter(Boolean).join(' · ')}>그림 요청 실패</SketchError> : null}
             {candidates.length ? <div className="body-sketch-candidates">
               {candidates.map((candidate) => <Candidate key={candidate.id} candidate={candidate} chosen={selected === candidate.id}
