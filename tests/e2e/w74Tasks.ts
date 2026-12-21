@@ -80,8 +80,7 @@ export async function pixelReady(page: Page): Promise<void> {
   const review = page.getByRole('region', { name: '정리 선택과 AI 추천' })
   if (!await review.isVisible()) {
     const workspace = touchWorkspace(page)
-    const open = workspace.getByRole('button', { name: '정리 후보 · AI', exact: true })
-      .or(workspace.getByRole('button', { name: '정리 후보', exact: true }))
+    const open = workspace.getByRole('button', { name: '정리 후보', exact: true })
     await expect(open).toBeVisible({ timeout: 60_000 })
     await open.click()
   }

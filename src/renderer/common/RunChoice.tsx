@@ -137,7 +137,7 @@ export function RunAccountFields({ pick, disabled }: { pick: ReturnType<typeof u
       </label>
       <label className="run-pick">
         <span className="hint">모델</span>
-        <input className="input input-sm" placeholder="기본 모델" value={pick.model} onChange={(e) => pick.change({ model: e.target.value })} disabled={!pick.ready || disabled} />
+        <input className="input input-sm" placeholder="CLI 기본 모델" value={pick.model} onChange={(e) => pick.change({ model: e.target.value })} disabled={!pick.ready || disabled} />
       </label>
     </>
   )

@@ -433,7 +433,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     const selected = pixel.runningEngine?.tool ?? pixel.tool
     const engines = RUN_TOOLS.map((tool) => {
       const choice = pixel.runningEngine?.tool === tool ? pixel.runningEngine : pixelizationChoice(tool, pixel.defaults)
-      const label = [RUN_TOOL_LABELS[tool], choice.model ?? '기본 모델', runEffort(choice)].filter(Boolean).join(' · ')
+      const label = [RUN_TOOL_LABELS[tool], choice.model ?? 'CLI 기본 모델', runEffort(choice)].filter(Boolean).join(' · ')
       return { tool, label }
     })
     next = working ? { ...action('픽셀화 중', idle, '픽셀화 중'), pending: true }

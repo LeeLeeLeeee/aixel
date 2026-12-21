@@ -377,8 +377,10 @@ test('P03a 정리 후보와 외곽선 색 고르기, 모두 그대로 두기, �
       const option = (n: number, name: '고침' | '그대로 둠') =>
         review.getByRole('group', { name: `후보 ${n} 선택` }).getByRole('button', { name, exact: true })
       await button(page, '정령').click()
-      await button(page, '정리 후보 · AI와 모델 고르기').click()
-      await button(page, '후보 열기').click()
+      await button(page, '정리 후보').click()
+      await expect(button(page, '정리 후보 · AI와 모델 고르기')).toHaveCount(0)
+      await expect(button(page, '정리 다시 계산')).toBeDisabled()
+      await expect(page.getByText('픽셀 판을 먼저 확정해야 다시 계산할 수 있습니다.')).toBeVisible()
       const cleanup = page.getByRole('region', { name: '정리 후보 검토', exact: true })
       await cleanup.getByRole('button', { name: '검사 설정', exact: true }).click()
       const settings = page.getByRole('dialog', { name: '검사 설정' })
@@ -615,8 +617,8 @@ test('P03b AI 추천: 빠진 답, 다시 보내기, 적용 전엔 그대로, 적
       const status = choices.getByRole('status').first()
       const calls = async () => (await readFile(callsFile, 'utf8')).trim().split('\n').filter(Boolean).map((line) => JSON.parse(line) as { ids: string[] })
       await button(page, '정령').click()
-      await button(page, '정리 후보 · AI와 모델 고르기').click()
-      await button(page, 'AI 추천 설정').click()
+      await button(page, '정리 후보').click()
+      await choices.getByText('AI 추천 받기', { exact: true }).click()
       await choices.getByLabel('추천 범위').selectOption({ label: '떨어진 점 · 3개' })
       await choices.getByLabel('Codex 모델').fill('fake-review')
       await choices.getByRole('button', { name: 'AI 추천 보내기' }).click()
@@ -1528,4 +1530,36 @@ test('fix11 손질 실행 결과 그림이 겹친 칸 선택을 따른다', asyn
     const touch = new StageStore<PixelDocument>(asset, TOUCH)
     expect(await cellOf(asset, (await touch.readDraft()).document, 20, 25)).toBe(BLUE)
   }, { edits: [[{ x: 20, y: 25, before: RED, after: null }]], waitAfterFirstMs: 15_000 })
+})
+
+test('한 창에서 여러 에셋을 열어도 단계와 편집기의 종료 리스너는 늘지 않는다', async () => {
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('watch-assets')
+  try {
+    const root = fixture.library.root
+    const app = await launchTaskApp(fixture.userData, root)
+    try {
+      const page = await openPage(app)
+      // Let the library register its profile watcher before counting per-asset subscriptions.
+      await expect(button(page, '다른 라이브러리 열기')).toBeVisible()
+      const listeners = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.listenerCount('destroyed'))
+      const counts: number[] = []
+      for (let i = 0; i < 12; i++) {
+        const { asset, target } = await spirit(root, '정령' + i)
+        const { document } = await new StageStore<PixelDocument>(asset, PIXEL).readDraft()
+        await new StageStore<PixelDocument>(asset, TOUCH).createDraft(document, 'human')
+        const result = await page.evaluate(async t => {
+          await window.aixelStages.listStages(t)
+          return window.aixelEditor.openEditor(t)
+        }, target(TOUCH))
+        expect(result).toMatchObject({ ok: true })
+        counts.push(await listeners())
+      }
+      expect(counts).toEqual(Array(12).fill(counts[0]))
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await fixture.dispose()
+  }
 })

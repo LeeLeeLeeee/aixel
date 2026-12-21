@@ -26,9 +26,12 @@ export function ErrorCanvasArrival({ root, assetId, stageId }: {
   const arrival = navigation?.arrival
   const place = arrival?.occurrence.location?.place
   if (!arrival || arrival.root !== root || place?.assetId !== assetId || place.stageId !== stageId) return null
-  return <section className="err-work-picture" aria-label="실행 입력의 문제 자리">
-    <div><strong>실행 입력의 문제 자리 · 4배</strong><button type="button" className="ws-btn"
+  const { recheckedLabel } = arrival.crop
+  const title = recheckedLabel ? '다시 검사한 자리' : '실행 입력의 문제 자리'
+  return <section className="err-work-picture" aria-label={title}>
+    <div><strong>{title} · 4배</strong><button type="button" className="ws-btn"
       onClick={navigation.clearArrival}>작업 그림으로 돌아가기</button></div>
+    {recheckedLabel && <span>현재 검사 결과 · {recheckedLabel}</span>}
     <div className="err-picture-scroll"><ErrorPicture crop={arrival.crop} enlarged /></div>
   </section>
 }

@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { watch, type FSWatcher } from 'node:fs'
-import { readFile, writeFile } from 'node:fs/promises'
+import { cp, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { beforeAll, expect, it, vi } from 'vitest'
 import { ASSET_KINDS, createAsset } from '../../src/core/asset'
@@ -14,6 +14,8 @@ import { confirmStage, createCharacter, openStage } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import * as stageState from '../../src/core/stages/state'
+import { summarizeAssets } from '../../src/core/summary'
+import { assetStatus } from '../../src/renderer/stage/words'
 import { EditorSession } from '../../src/main/editorService'
 import { currentLibrary } from '../../src/main/library'
 import { registerPaletteIpc } from '../../src/main/palettes'
@@ -22,6 +24,7 @@ import type { PictureSetFile } from '../../src/shared/assetInputs'
 import { CHARACTER_TASK_IPC, type CharacterTasksResult } from '../../src/shared/characterTasks'
 import { EFFECT_FRAMES_STAGE, KIND_CARDS } from '../../src/shared/kinds'
 import { PALETTE_IPC } from '../../src/shared/palettes'
+import { STAGE_SETUP_IPC } from '../../src/shared/stageSetup'
 import { STAGE_IPC, type StageResult, type StageView } from '../../src/shared/stages'
 import { tempDir, tempLibrary, writeSamplePng } from './helpers'
 
@@ -31,7 +34,7 @@ const { handlers, getPath } = vi.hoisted(() => ({
 }))
 vi.mock('electron', () => ({
   app: { getPath }, dialog: {},
-  ipcMain: { handle: (channel: string, handler: (...args: unknown[]) => unknown) => handlers.set(channel, handler), on: vi.fn() }
+  ipcMain: { handle: (channel: string, handler: (...args: unknown[]) => unknown) => handlers.set(channel, handler), on: handlers.set.bind(handlers) }
 }))
 vi.mock('node:fs', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs')>()
@@ -116,6 +119,56 @@ it('팔레트를 만들 때 확정 그림이 없는 에셋의 이름과 이유�
   await expect(invoke(PALETTE_IPC.create, {}, lib.root, '녹색', { assetId: asset.meta.assetId })).resolves.toEqual({
     ok: false, error: '「녹 병정」에 확정한 픽셀 그림이 없어 색을 읽지 못했습니다.'
   })
+})
+
+it('부위 확정 뒤 방향 작업본이 있으면 CLI 요약과 라이브러리가 모두 방향을 가리킨다', async () => {
+  const library = await tempLibrary()
+  const asset = await createAsset(library, { kind: 'character', method: 'pixel', name: '녹 병정', partRig: 'biped', directionSet: 'top-down' })
+  const parts = new StageStore<PixelDocument>(asset, '06-parts')
+  await parts.createDraft(pixelDocument(16, 16, ['#ffffff']), 'human')
+  await parts.commitVersion('human')
+  const [before] = await summarizeAssets(library)
+  await new StageStore<PixelDocument>(asset, '07-directions').createDraft(pixelDocument(32, 32, ['#ffffff']), 'human')
+  const { stages } = await stageState.listStagesReadOnly({ root: library.root, assetId: asset.meta.assetId })
+  const status = assetStatus(stages, [])
+  expect(status).toMatchObject({ stageLabel: '방향', openStageId: '07-directions' })
+  const [after] = await summarizeAssets(library)
+  expect(after).toMatchObject({ stageLabel: status?.stageLabel, stateText: '작업본 · 확정 전' })
+  expect(after.previewPng).toEqual(before.previewPng)
+})
+
+it('라이브러리를 바꾸면 같은 ID가 있어도 이전 감시와 늦게 끝난 목록을 따라가지 않는다', async () => {
+  const { root } = await tempLibrary()
+  const { asset } = await createCharacter(root, { name: '녹 병정', request: '창', gameId: null })
+  const first = { root, assetId: asset.meta.assetId }
+  const second = { ...first, root: await tempDir() }
+  await cp(root, second.root, { recursive: true })
+  const sender = Object.assign(new EventEmitter(), { isDestroyed: () => false, send: vi.fn() })
+  const other = Object.assign(new EventEmitter(), { isDestroyed: () => false, send: vi.fn() })
+  const watcher: FSWatcher = Object.assign(new EventEmitter(), { close: vi.fn(), ref: vi.fn(), unref: vi.fn() })
+  try {
+    invoke(STAGE_SETUP_IPC.watchProfiles, { sender }, root)
+    invoke(STAGE_SETUP_IPC.watchProfiles, { sender: other }, root)
+    vi.mocked(watch).mockReturnValueOnce(watcher)
+    await expect(invoke(STAGE_IPC.list, { sender }, first)).resolves.toMatchObject({ ok: true })
+    await invoke(STAGE_IPC.list, { sender: other }, first)
+    const late = invoke(STAGE_IPC.list, { sender }, first)
+    invoke(STAGE_SETUP_IPC.watchProfiles, { sender }, null)
+    invoke(STAGE_SETUP_IPC.watchProfiles, { sender }, second.root)
+    await late
+    await expect(invoke(STAGE_IPC.list, { sender }, second)).resolves.toMatchObject({ ok: true })
+    notifyStageChanged(first)
+    await vi.waitFor(() => expect(other.send).toHaveBeenCalledWith(STAGE_IPC.changed, expect.anything()))
+    expect(sender.send).not.toHaveBeenCalled()
+    expect(watcher.close).not.toHaveBeenCalled()
+    other.emit('destroyed')
+    expect(watcher.close).toHaveBeenCalledOnce()
+    notifyStageChanged(second)
+    await vi.waitFor(() => expect(sender.send).toHaveBeenCalledWith(STAGE_IPC.changed, expect.anything()))
+  } finally {
+    sender.emit('destroyed')
+    other.emit('destroyed')
+  }
 })
 
 it('그림을 칠하고 읽은 단계가 늦게 도착한 감시 결과로 되돌아가지 않는다', async () => {

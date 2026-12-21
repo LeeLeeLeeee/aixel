@@ -205,13 +205,15 @@ export function ErrorDialog({ root, listing, readError, initialId, close, reload
     return null
   }
   const actionButton = renderAction()
+  const pictureTitle = picture?.recheckedLabel ? '다시 검사한 자리' : '문제 자리'
+  const rechecked = picture?.recheckedLabel && <span>현재 검사 결과 · {picture.recheckedLabel}</span>
 
   return <dialog className="err-dialog" ref={modal} aria-labelledby={labelId}
     onCancel={(event) => { event.preventDefault(); close() }}>
     <header className="err-head">
       {zoom && picture && <button type="button" className="btn" ref={back} onClick={() => { restore.current = true; setZoom(false) }}>‹ 묶음 목록</button>}
       <h2 id={labelId}>{zoom && picture && occurrence
-        ? `${occurrence.target.runNumber ? `실행 ${occurrence.target.runNumber} · ` : ''}문제 자리`
+        ? `${occurrence.target.runNumber ? `실행 ${occurrence.target.runNumber} · ` : ''}${pictureTitle}`
         : listing ? `오류 · 확인하지 않은 원인 묶음 ${listing.unread} · 발생 ${listing.count}` : '오류'}</h2>
       <button type="button" className="btn" onClick={close}>닫기</button>
     </header>
@@ -219,6 +221,7 @@ export function ErrorDialog({ root, listing, readError, initialId, close, reload
       <div className="err-picture-scroll"><ErrorPicture crop={picture} enlarged /></div>
       <div className="err-zoom-detail">
         <strong>{occurrence.label}</strong>
+        {rechecked}
         <span>{locale.format(picture.cellCount)} 중 {locale.format(picture.cells.length)} 표시</span>
         <span className="err-muted">입력 그림 {picture.bounds.x}–{picture.bounds.x + picture.bounds.w} × {picture.bounds.y}–{picture.bounds.y + picture.bounds.h} · 4배</span>
         {message && <p role="status">{message}</p>}
@@ -282,7 +285,8 @@ export function ErrorDialog({ root, listing, readError, initialId, close, reload
             </dl>
             {picture ? <div className="err-preview">
               <ErrorPicture crop={picture} />
-              <div><strong>문제 자리</strong>
+              <div><strong>{pictureTitle}</strong>
+                {rechecked}
                 <span className="err-muted">{locale.format(picture.cellCount)} 중 {locale.format(picture.cells.length)} 표시</span>
                 <button type="button" className="btn" ref={enlarge} onClick={() => { setMessage(''); setZoom(true) }}>확대해 보기</button></div>
             </div> : <p className="err-muted">{location?.picture && crop?.id !== selectedId

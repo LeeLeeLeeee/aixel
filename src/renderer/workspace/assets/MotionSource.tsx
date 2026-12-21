@@ -350,7 +350,7 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
       state: context ? copy ? '저장된 사본' : template || card ? '캐릭터용 사본으로 시작' : '빈 키 두 개로 시작' : why || '모형 읽는 중',
       values: <>
         <input className="ws-input" aria-label="동작 이름" value={name} onChange={e => setNameOverride(e.target.value)} />
-        <input className="ws-input" aria-label="자세 요청" placeholder="AI에게 부탁할 자세 (선택)" value={request} onChange={e => setRequest(e.target.value)} />
+        <input className="ws-input" aria-label="자세 요청" placeholder="자세 메모 (선택)" value={request} onChange={e => setRequest(e.target.value)} />
         {template && idleCuts && <details><summary>틀 ▾</summary>
           <label>컷 수 <select value={cutsInUse ?? ''} disabled={!!(a.busy || cutsWhy)} title={cutsWhy || undefined}
             onChange={e => void chooseCuts(Number(e.target.value))}>

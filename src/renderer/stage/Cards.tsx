@@ -914,7 +914,7 @@ export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend
           </label>
           <label className="run-pick">
             <span className="hint">모델</span>
-            <input className="input input-sm" value={cleanup.model} disabled={!cleanup.ai} placeholder="기본 모델"
+            <input className="input input-sm" value={cleanup.model} disabled={!cleanup.ai} placeholder="CLI 기본 모델"
               onChange={(e) => cleanup.setModel(e.target.value)} />
           </label>
         </div>

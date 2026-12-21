@@ -14,7 +14,8 @@ import { isLayerPaintStage, type LayerPaintPart } from '../shared/layered/paint'
 import type { StageTarget } from '../shared/stages'
 
 /** Open editors by window. One window shows one asset at a time. */
-const sessions = new Map<number, EditorSession>()
+const sessionWindows = new WeakSet<WebContents>()
+const sessions = new WeakMap<WebContents, { editor?: EditorSession }>()
 const confirming = new Map<string, Promise<EditorResult>>()
 
 type Drawing = Awaited<ReturnType<typeof openLayerPaint>> & { target: StageTarget; finishing: boolean; close: () => void }
@@ -43,12 +44,16 @@ function trackDrawing(sender: WebContents, target: StageTarget, drawing: Awaited
   }
 }
 
+function closeSession(sender: WebContents): void {
+  sessions.get(sender)?.editor?.close()
+  sessions.delete(sender)
+}
+
 async function finishDrawing(sender: WebContents, target: EditorTarget, discard: boolean, retryHash?: string) {
   const drawing = ownDrawing(sender, target)
   if (!discard && drawing.pending.length) throw new Error('저장하지 못한 획을 먼저 확인해 주세요.')
   drawing.finishing = true
-  sessions.get(sender.id)?.close()
-  sessions.delete(sender.id)
+  closeSession(sender)
   try {
     const result = discard ? await drawing.discard() : await applyLayerPaint(drawing.target, retryHash)
     if (drawings.get(sender) === drawing) drawing.close()
@@ -70,16 +75,23 @@ function currentView(session: EditorSession) {
 
 async function session(sender: WebContents, target: EditorTarget): Promise<EditorSession> {
   if (isLayerPaintStage(target.stageId)) ownDrawing(sender, target)
-  const open = sessions.get(sender.id)
+  const open = sessions.get(sender)?.editor
   const stageId = target.stageId ?? '04-touch'
   if (open && open.root === target.root && open.asset.meta.assetId === target.assetId && open.stage.stageId === stageId) return open
   open?.close()
-  sessions.delete(sender.id)
+  const request: { editor?: EditorSession } = {}
+  sessions.set(sender, request)
   const next = await EditorSession.open(target.root, target.assetId, stageId)
+  if (sender.isDestroyed()) {
+    next.close()
+    throw new Error('편집 창이 닫혔습니다.')
+  }
   if (isMotionStage(stageId)) next.rigBuilder = rigBuilderFor(target.root)
   if (stageId === RIG_STAGES[1] || partsStageDirection(stageId) || isMotionStage(stageId)) next.rigTurner = rigTurnerFor(next)
-  sessions.set(sender.id, next)
-  const isCurrent = () => !sender.isDestroyed() && sessions.get(sender.id) === next
+  // Finish any requested work, but only the latest open may subscribe to changes.
+  if (sessions.get(sender) !== request) return next
+  request.editor = next
+  const isCurrent = () => !sender.isDestroyed() && sessions.get(sender)?.editor === next
   next.watch(async () => {
     if (!isCurrent()) return
     const view = await currentView(next).catch(() => null)
@@ -90,10 +102,9 @@ async function session(sender: WebContents, target: EditorTarget): Promise<Edito
     }
     sender.send(EDITOR_IPC.changed, change)
   })
-  sender.once('destroyed', () => {
-    sessions.get(sender.id)?.close()
-    sessions.delete(sender.id)
-  })
+  if (sessionWindows.has(sender)) return next
+  sessionWindows.add(sender)
+  sender.once('destroyed', () => closeSession(sender))
   return next
 }
 
@@ -139,7 +150,7 @@ export function registerEditorIpc(): void {
       return `${version}판에서 새 작업본을 만들었습니다`
     }))
   ipcMain.handle(EDITOR_IPC.inputRecords, (e, target: EditorTarget, version: number | null) => {
-    const open = sessions.get(e.sender.id)
+    const open = sessions.get(e.sender)?.editor
     if (!open || open.root !== target.root || open.asset.meta.assetId !== target.assetId || open.stage.stageId !== target.stageId) {
       throw new Error('이 편집기는 닫혔습니다.')
     }
@@ -200,8 +211,7 @@ export function registerEditorIpc(): void {
     try {
       const sender = e.sender
       if (drawings.has(sender)) throw new Error('열려 있는 그림을 먼저 넣거나 버려 주세요.')
-      sessions.get(sender.id)?.close()
-      sessions.delete(sender.id)
+      closeSession(sender)
       const drawing = await openLayerPaint(target, seenHash, layerId, part)
       if (sender.isDestroyed() || drawings.has(sender)) {
         await drawing.release()
@@ -233,7 +243,6 @@ export function registerEditorIpc(): void {
     }
   })
   ipcMain.handle(EDITOR_IPC.close, (e) => {
-    sessions.get(e.sender.id)?.close()
-    sessions.delete(e.sender.id)
+    closeSession(e.sender)
   })
 }

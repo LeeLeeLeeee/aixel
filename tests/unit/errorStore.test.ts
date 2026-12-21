@@ -152,6 +152,25 @@ describe('오류 기록', () => {
     expect(await store.crop(root, '../located')).toBeNull()
   })
 
+  it('옛 실행의 입력을 다시 검사한 위치는 당시 원인과 구분하고 명시한 오류 코드는 대체하지 않는다', async () => {
+    const { root } = await tempLibrary()
+    const raw = '견본 면에 빈 칸이 2개 있습니다.'
+    const work = join(root, 'assets', pixelAsset, 'runs', 'old', 'work')
+    const write = (code?: string) => writeJsonAtomic(join(work, '..', 'run.json'), { view: {
+      runId: 'old', state: 'failed', endedAt: '2026-12-15T09:00:00.000Z', failure: { reason: raw, code }
+    } })
+    await write()
+    await writeJsonAtomic(join(work, 'input.json'), {})
+    await writeFile(join(work, 'input.png'), encodePng(blankImage(3, 3)))
+    const store = createErrorStore(await tempDir(), async () => ({ code: 'frame-mismatch', picture: {
+      bounds: { x: 1, y: 1, w: 2, h: 2 }, cells: [{ x: 2, y: 1 }], cellCount: 1
+    } }))
+    expect(await store.detail(root, 'old')).toMatchObject({ code: 'face-empty', raw })
+    expect(await store.crop(root, 'old')).toMatchObject({ cells: [{ x: 1, y: 0 }], recheckedLabel: expect.any(String) })
+    await write('face-empty')
+    expect(await store.crop(root, 'old')).toBeNull()
+  })
+
   it.skipIf(!process.env.W82_LIBRARY_COPY)('숲길 복사본의 네 옛 실패를 두 원인으로 묶고 모든 문제 칸을 자른다', async () => {
     const root = process.env.W82_LIBRARY_COPY!
     const exec = promisify(execFile)
