@@ -181,7 +181,15 @@ export function setPartJoinedPoint(doc: PixelDocument, layerId: string, partId: 
     const end = next.skeleton.ik[name].end
     if (!samePoint(end, edit.after)) ends[name] = { before: end, after: edit.after }
   }
-  if (pivots || Object.keys(ends).length) next = withJointEdits(doc, next, { pivots, ends })
+  const originalTip = layer.skeleton.tips[before.id]
+  const tip = next.skeleton.tips[joint.id]
+  const tips: NonNullable<JointEdits['tips']> = {}
+  if (originalTip && tip) {
+    // A tip belongs to its named bone. Keep its offset from the pivot before any placement moved.
+    const after = { x: originalTip.x + edit.after.x - before.pivot.x, y: originalTip.y + edit.after.y - before.pivot.y }
+    if (!samePoint(tip, after)) tips[joint.id] = { before: tip, after }
+  }
+  if (pivots || Object.keys(ends).length || Object.keys(tips).length) next = withJointEdits(doc, next, { pivots, ends, tips })
   return layerChange(doc, index, next)
 }
 

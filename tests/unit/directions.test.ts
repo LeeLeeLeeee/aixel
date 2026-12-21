@@ -13,7 +13,8 @@ import type { InputRef } from '../../src/core/stage'
 import type { RigFolderJson } from '../../src/core/methods/pixel/rigFolder'
 import type { PixelDocument, RigPartLayer } from '../../src/core/methods/pixel/document'
 import { guideImage, initialFit, mannequinLayer } from '../../src/core/methods/pixel/mannequin'
-import { findRigLayer } from '../../src/core/methods/pixel/rigChanges'
+import { findRigLayer, setPartJoinedPoint } from '../../src/core/methods/pixel/rigChanges'
+import { skeletonFromModel } from '../../src/core/methods/pixel/mannequinRig'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel, type Rgba } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { acceptPixelStage, confirmStage, createCharacter, listStages, openStage, prepareStageRun, runPixelStage } from '../../src/core/stages'
@@ -276,6 +277,41 @@ const walk = (doc: MotionDoc): MotionDoc => ({
   keys: { c1: { pose: { 'arm_r_up.raise': 20, 'arm_l_up.raise': -20 }, ease: 'step' }, c2: { pose: { 'arm_r_up.raise': -20, 'arm_l_up.raise': 20 }, ease: 'step' } }
 })
 
+describe.each([
+  { name: '탑뷰', view: { azimuth: 90, elevation: 50 } },
+  { name: '옆모습', view: { azimuth: 90, elevation: 0 } },
+  { name: '쿼터뷰', view: QUARTER }
+])('$name 모형의 뼈 끝', ({ view }) => {
+  it.each([
+    ['humanoid', 'biped', 'hand_r'],
+    ['quadruped', 'quadruped', 'fl_r_foot']
+  ] as const)('%s: 주 관절과 같은 변위만큼 옮긴다', (template, bodyKind, joint) => {
+    const picture = box()
+    const skeleton = skeletonFromModel(initialFit(template, view, picture), bodyKind, picture)
+    const bone = skeleton.bones.find(({ id }) => id === joint)!
+    const before = bone.pivot
+    const tip = skeleton.tips[joint]
+    const dx = Math.max(before.x, tip.x) < 63 ? 1 : -1
+    const dy = Math.max(before.y, tip.y) < 63 ? 1 : -1
+    const after = { x: before.x + dx, y: before.y + dy }
+    const doc = pixelDocument(64, 64, colorsOf(picture))
+    doc.layers = [{
+      kind: 'rig-part', id: 'rig', visible: true, name: '부위', shapes: [], frames: {}, skeleton,
+      parts: [{ id: bone.partId, name: joint, joint, parent: null, anchor: before, pivot: before }]
+    }]
+    const changes = setPartJoinedPoint(doc, 'rig', bone.partId, { before, after, syncJoint: true })
+    expect(changes).toEqual([expect.objectContaining({
+      type: 'value', path: ['layers', 0],
+      after: expect.objectContaining({
+        skeleton: expect.objectContaining({
+          tips: { ...skeleton.tips, [joint]: { x: tip.x + dx, y: tip.y + dy } },
+          rest: skeleton.rest
+        })
+      })
+    })])
+  })
+})
+
 const rigIn = (doc: PixelDocument): RigPartLayer => findRigLayer(doc)!
 
 /**
@@ -365,6 +401,9 @@ describe.skipIf(!pythonPath)('쿼터뷰 두발: 07 → 08 → 방향 동작 → 
     const original = (await stage.readDraft()).document
     const foot = layer.parts.find(({ joint }) => joint === 'foot_l')!
     const leg = layer.skeleton!.ik.leg_l
+    const tip = layer.skeleton!.tips.foot_l
+    expect(tip).toBeDefined()
+    const movedTip = { x: tip.x + 4, y: tip.y - 2 }
     expect(leg.end).toEqual(foot.pivot)
     const after = { x: foot.anchor.x + 4, y: foot.anchor.y - 2 }
     const move = { type: 'rigPoint' as const, partId: foot.id, before: foot.anchor, after }
@@ -373,7 +412,8 @@ describe.skipIf(!pythonPath)('쿼터뷰 두발: 07 → 08 → 방향 동작 → 
     const editedRig = rigIn(edited)
     const bones = layer.skeleton!.bones.map((bone) => bone.id === foot.joint ? { ...bone, pivot: after } : bone)
     const ik = { ...layer.skeleton!.ik, leg_l: { ...leg, end: after } }
-    expect(editedRig.skeleton).toEqual({ ...layer.skeleton, bones, ik })
+    const tips = { ...layer.skeleton!.tips, foot_l: movedTip }
+    expect(editedRig.skeleton).toEqual({ ...layer.skeleton, bones, ik, tips })
     expect(editedRig.parts.find(({ id }) => id === foot.id)).toMatchObject({ anchor: after, pivot: after })
     expect(editedRig.shapes.map(({ image, dither }) => ({ image, dither })))
       .toEqual(layer.shapes.map(({ image, dither }) => ({ image, dither })))
@@ -406,6 +446,8 @@ describe.skipIf(!pythonPath)('쿼터뷰 두발: 07 → 08 → 방향 동작 → 
     expect(reopenedView.rig?.joints.find(({ kind, name }) => kind === 'pivot' && name === foot.joint)).toMatchObject(after)
     expect(reopenedView.rig?.joints.find(({ kind, name }) => kind === 'end' && name === 'leg_l')).toMatchObject(after)
 
+    expect(reopenedView.rig?.joints.find(({ kind, name }) => kind === 'tip' && name === 'foot_l')).toMatchObject(movedTip)
+
     const check = await prepareStageRun({
       target: target(stage.stageId), worker: prepared.worker, task: { kind: 'check', question: '옮긴 관절 다시 검사' }, seenDraftHash: reopenedView.docHash
     }, { pythonPath })
@@ -414,6 +456,7 @@ describe.skipIf(!pythonPath)('쿼터뷰 두발: 07 → 08 → 방향 동작 → 
     const checkInput: RigFolderJson = JSON.parse(await readFile(join(checkDir, 'rig.json'), 'utf8'))
     expect(checkInput.bones.find(({ name }) => name === foot.joint)?.pivot).toEqual([after.x, after.y])
     expect(checkInput.ik.leg_l.end).toEqual([after.x, after.y])
+    expect(checkInput.tips.foot_l).toEqual([movedTip.x, movedTip.y])
     const flex = checked.checks.find(({ id }) => id === 'flex')
     expect(flex?.picture).toBeTruthy()
     expect(flex?.picture).not.toBe(view.checks!.checks.find(({ id }) => id === 'flex')?.picture)
