@@ -177,8 +177,9 @@ test('4-3, 4-4: 템플릿 카드는 그림과 이름이 한 카드 안, 시작 �
     }
     for (const i of [0, 3, 4]) expect(await painted(cards.nth(i).locator('canvas')), `카드 ${i + 1}`).toBeGreaterThan(8)
 
-    await button(page, '그만두기').click()
-    await tab(page, '스킬 그림 묶음').click()
+    await cards.nth(3).click()
+    const nameInput = page.getByRole('textbox', { name: '이름', exact: true })
+    await nameInput.fill('시험용 고리')
     await button(page, '시작 모양 관리').click()
     const list = page.getByRole('region', { name: '시작 모양 목록' })
     for (const name of ['충격파 고리', '휘두르기 궤적', '충격선']) {
@@ -186,6 +187,12 @@ test('4-3, 4-4: 템플릿 카드는 그림과 이름이 한 카드 안, 시작 �
       await expect(thumb).toBeVisible()
       await expect.poll(() => painted(thumb), name).toBeGreaterThan(8)
     }
+    await button(page, '라이브러리').click()
+    await expect(cards.nth(3)).toHaveAttribute('aria-pressed', 'true')
+    await expect(nameInput).toHaveValue('시험용 고리')
+    await button(page, '그만두기').click()
+    await tab(page, '스킬 그림 묶음').click()
+    await expect(button(page, '시작 모양 관리')).toHaveCount(0)
   })
 })
 

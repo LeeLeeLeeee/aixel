@@ -58,6 +58,7 @@ test('PATH의 python3이 자동으로 선택되면 직접 입력한 명령과 �
     try {
       const page = await app.firstWindow()
       await button(page, '설정').click()
+      await page.getByRole('tab', { name: '그림 처리' }).click()
       const settings = page.getByRole('dialog', { name: '설정' })
       await expect(settings.getByRole('status', { includeHidden: true })).toHaveText('자동으로 찾음 · 3.13.5')
       await expect(settings.getByRole('status')).toBeVisible()
@@ -77,6 +78,7 @@ test('기본 Python에 모듈이 없으면 pyenv에서 찾아 표시하고, 직�
     try {
       const page = await app.firstWindow()
       await button(page, '설정').click()
+      await page.getByRole('tab', { name: '그림 처리' }).click()
       const settings = page.getByRole('dialog', { name: '설정' })
       const path = settings.getByLabel('Python 파일 위치')
       const status = settings.getByRole('status')
@@ -84,7 +86,9 @@ test('기본 Python에 모듈이 없으면 pyenv에서 찾아 표시하고, 직�
       await expect(path).toHaveValue(fixture.candidate)
       await expect(status).toHaveText('자동으로 찾음 · 3.13.5')
       await shot(page, 'python-자동')
+      await settings.getByRole('tab', { name: 'AI 실행' }).click()
       await settings.getByLabel('그림 요청에 agy 쓰기').check()
+      await settings.getByRole('tab', { name: '그림 처리' }).click()
       await settings.getByRole('button', { name: '저장', exact: true }).click()
       await expect(settings.getByText('저장됨', { exact: true })).toBeVisible()
       await expect(status).toHaveText('자동으로 찾음 · 3.13.5')

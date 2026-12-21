@@ -42,6 +42,7 @@ async function openStyle(root: string, target?: StyleTarget): Promise<StyleDraft
 function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, showUsage }: Props) {
   const api = window.aixelStyles
   const open = useRef<Promise<StyleDraft | LibraryStyle> | null>(null)
+  const [testingTab, setTestingTab] = useState(false)
   const [draft, setDraft] = useState<StyleDraft | null>(null)
   const [saved, setSaved] = useState<LibraryStyle | null>(null)
   const [fields, setFields] = useState<StyleFields | null>(null)
@@ -433,6 +434,10 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
       <h1>{title}</h1>
       <span className="style-note" role="status">{saved
         ? `${saved.version}판${usage ? ` · ${styleUses(usage)}` : ''}` : ai ? '초안 채움' : fields ? '저장 전' : ''}</span>
+      {target && !first && <div className="lib-tabs" role="tablist" aria-label="화풍 편집">
+        <button type="button" className="lib-tab" role="tab" aria-selected={!testingTab} onClick={() => setTestingTab(false)}>화풍 기준</button>
+        <button type="button" className="lib-tab" role="tab" aria-label="시험 그림" aria-selected={testingTab} onClick={() => setTestingTab(true)}>시험 그림{activity === 'test' && ' · 요청 중'}</button>
+      </div>}
     </header>
     <main className="page style-editor-page">
       {loading && <span role="status">화풍 읽는 중</span>}
@@ -461,7 +466,7 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
           </section>
         </div>
       </div> : <div className="style-editor-grid">
-        <div className="style-editor-column">
+        <div className="style-editor-column" role="tabpanel" aria-label="화풍 기준" hidden={testingTab}>
           <StyleFieldsForm root={root} fields={fields} baseline={saved ?? ai} palettes={paletteList} ai={!!ai && !saved} disabled={busy}
             paletteError={paletteError} onRetryPalettes={() => setPaletteReload((n) => n + 1)}
             state={stage} showStatus={!!draft} statusError={inferError} onChange={changeFields}
@@ -486,13 +491,14 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
             </div>
           </section>}
         </div>
-        <div className="style-editor-column">
-          {pictureInput}
+        {pictureInput}
+        <div className="style-editor-column" role="tabpanel" aria-label="시험 그림" hidden={!testingTab}>
           <StyleTestPanel root={root} target={target} records={historyReady ? records : []} ready={canTest} baseline={ai}
             saved={saved} sessionTests={sessionTests} hasFields={!!fields} images={images} palettes={paletteList}
             testing={activity === 'test'} disabled={busy || !historyReady} historyStatus={historyReady || historyError ? '' : '시험 기록 읽는 중'}
             onTest={requestTest} onRemove={removeTest} onAdd={(test) => {
               changeImages([...images, { ...test.image, name: `시험 ${test.number}` }])
+              setTestingTab(false)
               setAdded(`시험 ${test.number} 더함`)
             }} />
           {historyError && <div className="style-actions"><span role="status">시험 기록 읽기 실패</span><StyleError error={historyError} />

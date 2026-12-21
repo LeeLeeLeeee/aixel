@@ -1,3 +1,4 @@
+import type { SettingsTab } from '../common/StageSettings'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ErrorDialog } from './ErrorDialog'
 import { useOpenErrorOccurrence, type LeaveForError } from './errorNavigation'
@@ -6,7 +7,7 @@ import './errors.css'
 
 type Props = {
   root: string | null
-  openSettings: () => void
+  openSettings: (tab: SettingsTab) => void
   leaveForError?: LeaveForError
 }
 
@@ -49,6 +50,6 @@ function RootErrors({ root, openSettings, leaveForError }: Props): React.JSX.Ele
       </button> : null}
     </span>
     {open ? <ErrorDialog root={root} listing={listing} readError={readError} initialId={open.id} reload={reload}
-      close={close} openSettings={() => { close(); openSettings() }} leaveForError={leaveForError} /> : null}
+      close={close} openSettings={(tab) => { close(); openSettings(tab) }} leaveForError={leaveForError} /> : null}
   </>
 }
