@@ -571,7 +571,8 @@ export async function handEditedCuts(stage: StageStore<PixelDocument>, draft: Dr
     for (const change of edit.changes) {
       if (isValueChange(change)) {
         const [top, , field, frame] = change.path
-        if (top === 'layers' && field === 'cels' && typeof frame === 'string' && cuts.includes(frame)) out.add(frame)
+        if (top === 'layers' && (field === 'cels' || field === 'frames' || field === 'cutCleanup') &&
+          typeof frame === 'string' && cuts.includes(frame)) out.add(frame)
         // Adding an empty or reference layer also rewrites the entire list. Only protect changed pictures.
         if (top === 'layers' && change.path.length === 1) {
           const picture = (layers: JsonValue, id: string) => JSON.stringify((layers as unknown as PixelDocument['layers'])

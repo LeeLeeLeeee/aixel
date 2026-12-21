@@ -412,7 +412,10 @@ export function Editor({
       return
     }
     if (result.view) {
-      if (currentFrameId.current !== result.view.frameId) closeEffects()
+      if (currentFrameId.current !== result.view.frameId) {
+        closeEffects()
+        setFrameMove(null)
+      }
       currentFrameId.current = result.view.frameId
       guidesChangedRef.current = result.view.rig?.guidesChanged === true
       setView(result.view)
@@ -462,7 +465,10 @@ export function Editor({
   const act = useCallback((action: EditorAction, settled?: () => void) => {
     if (editingLocked.current && action.type !== 'selectFrame') return
     if (((action.type === 'selectFrame' || action.type === 'moveFrame') && action.frameId !== currentFrameId.current) ||
-        action.type === 'addFrame' || action.type === 'duplicateFrame' || action.type === 'deleteFrame') closeEffects()
+        action.type === 'addFrame' || action.type === 'duplicateFrame' || action.type === 'deleteFrame') {
+      closeEffects()
+      setFrameMove(null)
+    }
     const call = () => window.aixelEditor.editorAct(target, action)
     if (action.type === 'addLayer') {
       closeEffects()
@@ -2418,10 +2424,8 @@ export function Editor({
           act({ type: 'translateFrame', frameId: frameMove.frameId, dx, dy, expectedHash: frameMove.hash })
           setFrameMove(null)
         }}>
-          <label>가로 이동 (px) <input className="ws-input" name="x" type="number" step={1}
-            min={1 - view.width} max={view.width - 1} defaultValue={0} required /></label>
-          <label>세로 이동 (px) <input className="ws-input" name="y" type="number" step={1}
-            min={1 - view.height} max={view.height - 1} defaultValue={0} required autoFocus /></label>
+          <label>가로 이동 (px) <input className="ws-input" name="x" type="number" step={1} defaultValue={0} required /></label>
+          <label>세로 이동 (px) <input className="ws-input" name="y" type="number" step={1} defaultValue={0} required autoFocus /></label>
           <button type="submit" className="ws-btn">옮기기</button>
           <button type="button" className="ws-btn ws-btn-quiet" onClick={() => setFrameMove(null)}>닫기</button>
         </form>

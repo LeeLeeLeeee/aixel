@@ -234,10 +234,15 @@ export function moveFrame(doc: PixelDocument, frameId: string, toIndex: number):
 export async function translateFrame(doc: PixelDocument, ctx: MethodContext, frameId: string, dx: number, dy: number, moveRig: boolean): Promise<ValueChange[]> {
   cutIndex(doc, frameId)
   const { width, height } = doc
-  if (!Number.isInteger(dx) || !Number.isInteger(dy) || Math.abs(dx) >= width || Math.abs(dy) >= height) {
-    throw new Error('가로·세로 이동은 캔버스 크기보다 작은 정수로 입력해 주세요.')
+  if (!Number.isSafeInteger(dx) || !Number.isSafeInteger(dy)) {
+    throw new Error('가로·세로 이동을 저장할 수 있는 정수로 입력해 주세요.')
   }
   if (!dx && !dy) return []
+  const shifted = ({ x, y }: Point): Point => {
+    const next = { x: x + dx, y: y + dy }
+    if (!Number.isSafeInteger(next.x) || !Number.isSafeInteger(next.y)) throw new Error('옮긴 그림의 좌표를 저장할 수 없습니다.')
+    return next
+  }
   const inside = (x: number, y: number): boolean => x >= 0 && x < width && y >= 0 && y < height
   const check = (x: number, y: number): void => {
     if (inside(x, y) && !inside(x + dx, y + dy)) throw new Error('그림이 캔버스 밖으로 잘립니다. 이동 거리를 줄여 주세요.')
@@ -256,39 +261,35 @@ export async function translateFrame(doc: PixelDocument, ctx: MethodContext, fra
       }
     }
   }
-  const layers: Layer[] = []
-  for (const layer of doc.layers) {
-    if ((layer.kind === 'pixel' || layer.kind === 'fx') && !isLegacyGroundShadow(layer)) {
+  const changes: ValueChange[] = []
+  for (const [index, layer] of doc.layers.entries()) {
+    if (layer.kind === 'pixel' || layer.kind === 'fx') {
       const cel = layer.cels[frameId]
-      if (cel) {
-        await checkImage(cel.image, cel.x, cel.y)
-        layers.push({ ...layer, cels: { ...layer.cels, [frameId]: { ...cel, x: cel.x + dx, y: cel.y + dy } } })
-        continue
-      }
-    }
-    if (layer.kind === 'rig-part' && moveRig && layer.frames[frameId]?.length) {
-      const shapes = new Map(layer.shapes.map(({ id, image }) => [id, image]))
-      const placements = layer.frames[frameId]
-      for (const { shapeId, x, y } of placements) {
-        const image = shapes.get(shapeId)
-        if (image) await checkImage(image, x, y)
-      }
-      const moved = placements.map(p => ({ ...p, x: p.x + dx, y: p.y + dy }))
-      const next = { ...layer, frames: { ...layer.frames, [frameId]: moved } }
-      const cleanup = currentCutCleanup(layer, frameId)
-      if (cleanup) {
-        const cells = cleanup.cells.map(cell => {
-          if (cell.after !== null) check(cell.x, cell.y)
-          return { ...cell, x: cell.x + dx, y: cell.y + dy }
-        })
-        next.cutCleanup = { ...layer.cutCleanup, [frameId]: { source: cutCleanupSource(next, frameId), cells } }
-      }
-      layers.push(next)
+      if (!cel || isLegacyGroundShadow(layer)) continue
+      await checkImage(cel.image, cel.x, cel.y)
+      changes.push({ type: 'value', path: ['layers', index, 'cels', frameId], before: json(cel), after: json({ ...cel, ...shifted(cel) }) })
       continue
     }
-    layers.push(layer)
+    if (layer.kind !== 'rig-part' || !moveRig || !layer.frames[frameId]?.length) continue
+    const shapes = new Map(layer.shapes.map(({ id, image }) => [id, image]))
+    const placements = layer.frames[frameId]
+    for (const { shapeId, x, y } of placements) {
+      const image = shapes.get(shapeId)
+      if (image) await checkImage(image, x, y)
+    }
+    const moved = placements.map(p => ({ ...p, ...shifted(p) }))
+    changes.push({ type: 'value', path: ['layers', index, 'frames', frameId], before: json(placements), after: json(moved) })
+    const cleanup = currentCutCleanup(layer, frameId)
+    if (!cleanup) continue
+    const cells = cleanup.cells.map(cell => {
+      if (cell.after !== null) check(cell.x, cell.y)
+      return { ...cell, ...shifted(cell) }
+    })
+    const next = { ...layer, frames: { ...layer.frames, [frameId]: moved } }
+    const after = { source: cutCleanupSource(next, frameId), cells }
+    changes.push({ type: 'value', path: ['layers', index, 'cutCleanup', frameId], before: json(cleanup), after: json(after) })
   }
-  return listChanges(doc, { layers })
+  return changes
 }
 
 export function setFrameDuration(doc: PixelDocument, frameId: string, ms: number): EditChange[] {

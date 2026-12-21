@@ -6,6 +6,8 @@ import { prepareEffectWorkspace } from '../../src/core/effectFrames'
 import { effectCutMark } from '../../src/core/kinds/effectBetween'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
+import { settingsPath } from '../../src/core/stages/motions'
+import { handEditedCuts } from '../../src/core/stages/plannedMotion'
 import { EFFECT_FRAMES_STAGE } from '../../src/shared/kinds'
 import { takeUnderlay } from '../../src/core/underlay'
 import { importPicture } from '../../src/core/importPicture'
@@ -88,6 +90,45 @@ describe('editor session', () => {
     expect(await editor.document()).toEqual(original)
     await editor.redo()
     expect(await editor.document()).toEqual(moved)
+  })
+
+  it('protects a cut with only hidden paint when redrawing, until the move is undone', async () => {
+    const { ai, session } = await setup()
+    const stage = new StageStore<PixelDocument>(ai.asset, `motion-${randomUUID()}`)
+    const doc = pixelDocument(5, 5, [RED])
+    const dot = blankImage(1, 1)
+    setPixel(dot, 0, 0, RED)
+    const image = await ai.asset.blobs.put(encodePng(dot), 'png')
+    doc.frames.push({ id: 'f2', durationMs: 100 })
+    doc.layers = [{ kind: 'pixel', id: 'hidden', name: '숨긴 그림', visible: false,
+      cels: { f1: { image, x: 1, y: 1, z: 0 } } }]
+    await stage.createDraft(doc, 'human')
+    await writeFile(settingsPath(stage), '{}')
+    const editor = await EditorSession.open(session.root, ai.asset.meta.assetId, stage.stageId)
+    const protectedCuts = async () => handEditedCuts(stage, await stage.readDraft(), ['f1', 'f2'])
+    expect(await protectedCuts()).toEqual([])
+    await editor.act({ type: 'translateFrame', frameId: 'f1', dx: 0, dy: 1, expectedHash: documentHash(doc) })
+    expect(await protectedCuts()).toEqual(['f1'])
+    await editor.undo()
+    expect(await protectedCuts()).toEqual([])
+    await editor.redo()
+    expect(await protectedCuts()).toEqual(['f1'])
+  })
+
+  it('moves a previously clipped pixel in by the full canvas width', async () => {
+    const { ai, session } = await setup()
+    const stage = new StageStore<PixelDocument>(ai.asset, `motion-${randomUUID()}`)
+    const doc = pixelDocument(5, 5, [RED])
+    const dot = blankImage(1, 1)
+    setPixel(dot, 0, 0, RED)
+    const image = await ai.asset.blobs.put(encodePng(dot), 'png')
+    doc.layers = [{ kind: 'pixel', id: 'paint', name: '그림', visible: true,
+      cels: { f1: { image, x: -1, y: 0, z: 0 } } }]
+    await stage.createDraft(doc, 'human')
+    const editor = await EditorSession.open(session.root, ai.asset.meta.assetId, stage.stageId)
+    expect(pixelAt(await renderFrame(doc, ai.asset, 'f1', BODY_KINDS), 4, 0)).toBeNull()
+    await editor.act({ type: 'translateFrame', frameId: 'f1', dx: 5, dy: 0, expectedHash: documentHash(doc) })
+    expect(pixelAt(await renderFrame(await editor.document(), ai.asset, 'f1', BODY_KINDS), 4, 0)).toBe(RED)
   })
 
   it('preserves a legacy one-cut effect draft, including its undo and redo history', async () => {
