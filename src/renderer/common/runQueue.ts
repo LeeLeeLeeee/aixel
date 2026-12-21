@@ -6,7 +6,8 @@ export const targetKey = (run: AnyRunView): string | null => isAssetRun(run) ? a
 
 /**
  * Issue 59: the recent Codex failures (account, capacity) the run list still shows. A failure gives way only to a run
- * of the same target queued after it ended (a retry); a run that was already going beside it does not hide it.
+ * of the same task on the same target queued after it ended (a retry); a run that was already going beside it, queued
+ * in the same millisecond, or another kind of task (a check) does not hide it.
  */
 export function codexFailures(queue: RunQueueView): AnyRunView[] {
   const others = [...queue.running, ...queue.waiting, ...queue.recent]
@@ -14,7 +15,8 @@ export function codexFailures(queue: RunQueueView): AnyRunView[] {
     const key = targetKey(run)
     if (!key || run.state !== 'failed' || !run.failure?.codexIssue) return false
     const endedAt = Date.parse(run.endedAt ?? '')
-    return !others.some((other) => other.runId !== run.runId && targetKey(other) === key && Date.parse(other.queuedAt) >= endedAt)
+    return !others.some((other) => other.runId !== run.runId && targetKey(other) === key && other.task.kind === run.task.kind &&
+      Date.parse(other.queuedAt) > endedAt)
   })
 }
 

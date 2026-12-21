@@ -259,6 +259,30 @@ describe('runner: one run, one AI draft', () => {
     }
    }, 20_000)
 
+  it('review-runexit 1: when run.json and the first ending.json backups both fail, the quit retries the backup before it ends', async () => {
+    let disk = false
+    let backups = 0
+    const writeJson = fsx.writeJsonAtomic
+    const backup = vi.spyOn(fsx, 'writeJsonAtomic').mockImplementation(async (file, value) => {
+      if (!disk && file.endsWith('/ending.json') && backups++ < 2) throw new Error('시험용 복구 기록 오류')
+      return writeJson(file, value)
+    })
+    const { runner, changes, s, spy, runId, folder } = await countRun(() => !disk)
+    try {
+      await vi.waitFor(() => expect(changes.some((run) => run.progress.generationUnsaved)).toBe(true), { timeout: 5000 })
+      await runner.stopAll('앱 종료')
+      expect(backups).toBe(3)
+      expect(JSON.parse(await readFile(join(folder, 'ending.json'), 'utf8')).view).toMatchObject({ state: 'canceled', progress: { generation: { count: 1, limit: 1 } } })
+    } finally {
+      disk = true
+      spy.mockRestore()
+      backup.mockRestore()
+    }
+    const later = (await makeRunner()).runner
+    const run = (await later.assetRuns(s.lib.root, s.assetId)).find((r) => r.runId === runId)
+    expect(run).toMatchObject({ state: 'canceled', progress: { generation: { count: 1, limit: 1 } } })
+  }, 20_000)
+
   it('issue 73: a count still unsaved when the app quits is kept and read back on the next open', async () => {
     let disk = false
     const { runner, changes, s, spy, runId, folder } = await countRun(() => !disk)
@@ -323,6 +347,72 @@ describe('runner: one run, one AI draft', () => {
       expect(runner.get(reply.run.runId)).toMatchObject({ state: 'failed', failure: { codexIssue: 'modelCapacity' } })
       expect(canceled).toMatchObject({ ok: true, message: expect.stringContaining('취소 전에 실패로 끝났습니다') })
       expect(await readFile(join(folder, 'activity.log'), 'utf8')).toContain('이미 실패로 끝난 실행이라 실패 이유를 남깁니다')
+    } finally {
+      await runner.stopAll('시험 끝')
+    }
+  })
+
+  const codexRun = async (plan: Record<string, unknown>) => {
+    const s = await setup()
+    const { runner } = await makeRunner()
+    process.env.FAKE_PLAN = JSON.stringify(plan)
+    const reply = await runner.start(request(s, 'codex', await hashOf(s.stage)))
+    if (!reply.ok) throw new Error(reply.error)
+    const folder = join(libraryPaths.asset(s.lib.root, s.assetId), 'runs', reply.run.runId)
+    const output = async (text: string) => vi.waitFor(async () => expect(await readFile(join(folder, 'output.log'), 'utf8')).toContain(text), { timeout: 5000 })
+    const settled = async () => vi.waitFor(() => expect(['done', 'failed', 'canceled']).toContain(runner.get(reply.run.runId)?.state), { timeout: 8000 })
+    return { runner, runId: reply.run.runId, folder, output, settled }
+  }
+
+  it('review-runexit 2: a failure before the cancel keeps its reason when a success comes after it', async () => {
+    const gate = join(await tempDir(), 'late-success')
+    const { runner, runId, output, settled } = await codexRun({ codexEvents: [
+      { event: { type: 'turn.failed', error: { message: '도구가 멈춤' } } },
+      { waitForFile: gate, event: { type: 'turn.completed' } }
+    ], ignoreTerm: true })
+    try {
+      await output('turn.failed')
+      const canceling = runner.cancel(runId)
+      await writeFile(gate, '')
+      await canceling
+      await settled()
+      expect(runner.get(runId)).toMatchObject({ state: 'failed', failure: { reason: 'AI가 일을 끝내지 못하고 멈췄습니다.', detail: expect.stringContaining('도구가 멈춤') } })
+    } finally {
+      await runner.stopAll('시험 끝')
+    }
+  })
+
+  it('review-runexit 3: a failure reported after the first cancel stays a cancel when the app cancels again', async () => {
+    const gate = join(await tempDir(), 'fail-after-cancel')
+    const { runner, runId, output, settled } = await codexRun({ codexEvents: [
+      { event: { type: 'thread.started', thread_id: 'x' } },
+      { waitForFile: gate, event: { type: 'turn.failed', error: { message: '취소 신호로 멈춤' } } }
+    ], ignoreTerm: true, holdMs: 20_000 })
+    try {
+      await output('thread.started')
+      const first = runner.cancel(runId)
+      await vi.waitFor(() => expect(runner.get(runId)?.stopping).toBe(true))
+      await writeFile(gate, '')
+      await output('turn.failed')
+      await runner.stopAll('앱 종료')
+      await first
+      await settled()
+      expect(runner.get(runId)).toMatchObject({ state: 'canceled', failure: null })
+    } finally {
+      await runner.stopAll('시험 끝')
+    }
+  })
+
+  it('review-runexit 4: a failing exit after a success report, before the cancel, ends as that failure', async () => {
+    const { runner, runId, output, settled } = await codexRun({ codexEvents: [{ event: { type: 'turn.completed' } }], pipeHolderMs: 20_000, codexExitCode: 3 })
+    try {
+      await output('turn.completed')
+      // The CLI has exited with 3; its helper holds the pipes until the stop grace runs out.
+      await new Promise((r) => setTimeout(r, 400))
+      expect(runner.get(runId)?.state).toBe('running')
+      await runner.cancel(runId)
+      await settled()
+      expect(runner.get(runId)).toMatchObject({ state: 'failed', failure: { reason: expect.stringContaining('끝 코드 3') } })
     } finally {
       await runner.stopAll('시험 끝')
     }

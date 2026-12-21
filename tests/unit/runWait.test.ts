@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createLineReader } from '../../src/main/runner/activity'
-import { aiRun, generationWarning, usualTime, waitText } from '../../src/renderer/workspace/runWaitWords'
+import { aiRun, generationWarning, runGenerationWarning, usualTime, waitText } from '../../src/renderer/workspace/runWaitWords'
 import type { RunView } from '../../src/shared/runs'
 
 const stageId = 'motion-00000000-0000-0000-0000-000000000000'
@@ -74,4 +74,15 @@ describe('AI 대기', () => {
     expect(result('d', 'gen.sh /run 1', false)).toEqual(['d'])
     expect(result('e', 'gen.sh /other 1', false)).toEqual([])
   })
+})
+
+it('review-runexit 6: the run line says both a broken picture limit and a count it could not save', () => {
+  const run = (progress: Partial<RunView['progress']>) => ({ progress: { done: null, total: null, ...progress } }) as Pick<RunView, 'progress'>
+  const unsaved = '그림 생성 3번(요청 1장)을 실행 기록에 저장하지 못해 다시 저장하는 중입니다'
+  expect(runGenerationWarning(run({ generation: { count: 2, limit: 1 }, generationUnsaved: unsaved })))
+    .toEqual({ violation: true, text: `규칙 위반 · 그림을 2번 생성함 / ${unsaved}` })
+  expect(runGenerationWarning(run({ generationUnsaved: unsaved }))).toEqual({ violation: false, text: unsaved })
+  expect(runGenerationWarning(run({ generation: { count: 2, limit: 1 } }))).toEqual({ violation: true, text: '규칙 위반 · 그림을 2번 생성함' })
+  expect(runGenerationWarning(run({ generation: { count: 1, limit: 1 } }))).toBeNull()
+  expect(runGenerationWarning(undefined)).toBeNull()
 })

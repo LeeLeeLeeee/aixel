@@ -148,6 +148,9 @@ const MEMORY_LINES = 500
 const RECENT = 30
 /** Issue 73: how soon a picture count that failed to save is written again while its run goes on. */
 const GENERATION_RETRY_MS = 2000
+/** review-runexit 1: an unsaved ending is backed up this many times on quit, this far apart, within the quit deadline. */
+const ENDING_TRIES = 5
+const ENDING_RETRY_MS = 300
 const REFUSED_MAX = 30
 const LOST = '앱이 꺼져 실행이 끝난 것을 확인하지 못했습니다.'
 const REDO_CANCEL = '다시 요청으로 끊음'
@@ -191,8 +194,11 @@ interface Live<P, S> {
   }
   tool: ToolState
   cancelRequested: boolean
-  /** Issue 59: the run had already failed (error end, spawn error or failing exit) when the cancel came: it closes as that failure. */
-  failedBeforeCancel?: boolean
+  /**
+   * Issue 59: how the run had already failed when the cancel came (error end, spawn error or failing exit). It closes as
+   * that failure, whatever the CLI says after the cancel.
+   */
+  failedBeforeCancel?: { end: Live<P, S>['output']['end']; code: number | null; signal: NodeJS.Signals | null }
   publishing?: boolean
   ending?: RunRecord
   saveFailed?: 'backed-up' | 'unsaved'
@@ -1619,15 +1625,33 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     l.record.view = { ...l.record.view, refused: [...l.record.view.refused, oneLine(text, 200)] }
   }
 
-  /** Issue 59: what the CLI said or how it exited before a cancel: an error end, a spawn error or a failing exit. */
-  const failedAlready = (l: Live<P, S>): boolean => {
+  /**
+   * Issue 59: the failure the run already had when a cancel came, as `finishProcess` reads it: a spawn error, an error
+   * end, or an exit with an error code or a signal (after a success report too), unless it stopped at the picture limit.
+   */
+  const failureBeforeCancel = (l: Live<P, S>): Live<P, S>['failedBeforeCancel'] => {
     const { end, spawnError } = l.output
-    if (spawnError || end?.ok === false) return true
-    const child = l.process.child
-    return !end?.ok && !!child && (child.signalCode !== null || (child.exitCode !== null && child.exitCode !== 0))
+    const code = l.process.child?.exitCode ?? null
+    const signal = l.process.child?.signalCode ?? null
+    const failingExit = (signal !== null || (code !== null && code !== 0)) && !(end?.ok && end.forced)
+    return spawnError || end?.ok === false || failingExit ? { end, code, signal } : undefined
   }
   /** A cancel wins over the result, unless the run had already failed: then its reason stays. */
   const canceledFirst = (l: Live<P, S>): boolean => l.cancelRequested && !l.failedBeforeCancel
+
+  /** review-runexit 1: writes an unsaved ending to ending.json, trying again a few times, so the next start can close it. */
+  const backUpEnding = async (l: Live<P, S>): Promise<void> => {
+    for (let tries = 1; ; tries++) {
+      try {
+        await writeJsonAtomic(join(l.folder, 'ending.json'), l.ending)
+        l.saveFailed = 'backed-up'
+        return
+      } catch (error) {
+        if (tries >= ENDING_TRIES) throw error
+        await sleep(ENDING_RETRY_MS)
+      }
+    }
+  }
 
   const terminate = (l: Live<P, S>): void => {
     const child = l.process.child
@@ -1950,10 +1974,13 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       if (l.record.method && l.process.token) await opts.keys.seal(l.process.token)
       await cutKey(l)
       const { child } = l.process
-      const { end, spawnError, lastError, lastStderr } = l.output
+      const { spawnError, lastError, lastStderr } = l.output
       const { looking } = l.tool
-      const code = child?.exitCode ?? null
-      const signal = child?.signalCode ?? null
+      // review-runexit 2: a failure seen before the cancel is read as it was then, not as a late report overwrote it.
+      const before = l.failedBeforeCancel
+      const end = before ? before.end : l.output.end
+      const code = before ? before.code : child?.exitCode ?? null
+      const signal = before ? before.signal : child?.signalCode ?? null
       if (spawnError) return await finishFailed(l, '프로그램을 실행하지 못했습니다.', spawnError, errorCodeFor(spawnError, 'tool-missing', toolId))
       if (end?.codexIssue) return await finishFailed(l, CODEX_FAILURES[end.codexIssue],
         withReadErrors(end.message ?? lastError, looking), end.codexIssue === 'reconnectTimeout' ? 'timeout' : 'unknown', end.codexIssue)
@@ -2064,8 +2091,10 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     if (ended(state)) return refuse('이미 끝난 실행입니다', l.record.view)
     if (l.ending || l.publishing) return refuse('이미 실행 결과를 등록하는 중입니다.', l.record.view)
     if (l.foreign) return refuse(`다른 프로그램(프로세스 ${l.record.owner?.pid ?? '?'})에서 도는 실행이라 여기서 끊을 수 없습니다`, l.record.view)
-    if (failedAlready(l)) {
-      l.failedBeforeCancel = true
+    // review-runexit 3: a second cancel (the app quitting) does not judge again what the first cancel's stop caused.
+    const failed = l.cancelRequested ? undefined : failureBeforeCancel(l)
+    if (failed) {
+      l.failedBeforeCancel = failed
       note(l, '취소하기 전에 이미 실패로 끝난 실행이라 실패 이유를 남깁니다.')
     }
     l.cancelRequested = true
@@ -2393,12 +2422,10 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       const holding = [...claiming.values(), ...starting].map((going) => going.catch(() => undefined))
       if (!active.length && !holding.length) return undefined
       return Promise.allSettled([...holding, ...active.map(async (l) => {
-        if (!l.publishing && !l.ending) return cancel(l.record.view.runId, reason, true)
-        if (!l.saveFailed) await Promise.race([l.ended, new Promise<void>(resolve => { l.onSaveFailed = resolve })])
-        if (l.saveFailed === 'unsaved') {
-          await writeJsonAtomic(join(l.folder, 'ending.json'), l.ending)
-          l.saveFailed = 'backed-up'
-        }
+        if (!l.publishing && !l.ending) await cancel(l.record.view.runId, reason, true)
+        else if (!l.saveFailed) await Promise.race([l.ended, new Promise<void>(resolve => { l.onSaveFailed = resolve })])
+        // review-runexit 1: an ending neither run.json nor ending.json took is backed up again before the app may go.
+        if (l.saveFailed === 'unsaved') await backUpEnding(l)
       })])
         .then((results) => {
           for (const result of results) if (result.status === 'rejected') throw result.reason

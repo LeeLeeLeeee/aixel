@@ -3,7 +3,7 @@ import { useEffect, useId, useState } from 'react'
 import type { RunView } from '../../../shared/runs'
 import { RunButton, RunPopover } from '../../common/RunChoice'
 import { RunLoginButton } from '../../common/RunLoginHelp'
-import { aiRun, generationWarning, usualTime, waitText, waitWords } from '../runWaitWords'
+import { aiRun, runGenerationWarning, usualTime, waitText, waitWords } from '../runWaitWords'
 import type { CharacterStep } from '../../../shared/characterSteps'
 import { mapWords, stepWords } from '../../stage/words'
 import type { CharacterNavigation, WorkspaceCommand } from '../contract'
@@ -33,8 +33,9 @@ export function TodoBar(p: NonNullable<CharacterNavigation['todo']> & {
   const [name, why, done] = stepWords[step.kind]
   const waiting = (p.running ?? step.running) || next?.id === 'stop'
   const live = run && aiRun(run) && (run.state === 'running' || run.state === 'queued')
-  const violation = generationWarning(run)
-  const warning = violation ?? run?.progress.generationUnsaved ?? p.notice ?? (step.needsChoice ? mapWords.choose : step.stale ? mapWords.stale : null)
+  const generation = runGenerationWarning(run)
+  const violation = generation?.violation
+  const warning = generation?.text ?? p.notice ?? (step.needsChoice ? mapWords.choose : step.stale ? mapWords.stale : null)
   const blocked = !next?.pending && next?.disabledWhy
   const secondary = waiting && next?.id === 'stop' ? [next] : p.secondary
   const click = (): void => {

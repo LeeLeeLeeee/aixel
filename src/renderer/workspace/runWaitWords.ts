@@ -18,6 +18,13 @@ export function generationWarning(run?: Pick<RunView, 'progress'>): string | nul
   return g && g.count !== null && g.count > g.limit ? `규칙 위반 · 그림을 ${g.count}번 생성함` : null
 }
 
+/** review-runexit 6: the run line's picture warnings: a broken limit and a count not saved yet, both when both hold. */
+export function runGenerationWarning(run?: Pick<RunView, 'progress'>): { violation: boolean; text: string } | null {
+  const violation = generationWarning(run)
+  const text = [violation, run?.progress.generationUnsaved].filter(Boolean).join(' / ')
+  return text ? { violation: !!violation, text } : null
+}
+
 export function aiRun(run: RunView): boolean {
   return run.worker.type === 'cli' && (!run.sheetRunId || run.sheetRunId === run.runId) && !(run.task.kind === 'redo' && run.task.fillFrom)
 }
