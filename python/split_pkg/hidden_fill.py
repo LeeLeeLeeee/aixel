@@ -2,6 +2,7 @@
 from hashlib import sha256
 
 import numpy as np
+import rig2d
 from PIL import Image
 
 from part_checks import JOINT_ANGLE, MOTION_RULES, joint_radius, joint_size, moving_joints, rotate
@@ -10,6 +11,69 @@ from image_ops import label_components as label, N4, N8
 
 from .geometry import along, half_thickness, HIDDEN_PX, joints_of, part_text, read, segments
 from .segment import cleared_hidden, grow, held, line_mask, model_silhouettes, part_bones, small_pieces, surface
+
+
+def seam_underpaint(rig, slots, images, parts, locked):
+    """Continue a back layer only into covered seam cells exposed by turning its attached front layer."""
+    by_name = dict(zip((s["part"] for s in slots), images))
+    order = {name: i for i, name in enumerate(by_name)}
+    masks = {name: img[..., 3] > 0 for name, img in by_name.items()}
+    blocked = np.zeros(images[0].shape[:2], bool) if locked is None else locked.copy()
+    for edit in rig.get("edits", []):
+        for x, y in edit["cells"]:
+            if 0 <= y < blocked.shape[0] and 0 <= x < blocked.shape[1]:
+                blocked[y, x] = True
+    cleared = cleared_hidden(rig.get("edits", []))
+    yy, xx = np.indices(blocked.shape)
+    joints = list(moving_joints(rig, masks))
+    parents = {joint["part"]: joint["parent"] for joint in joints}
+    count = 0
+    for joint in joints:
+        child = joint["part"]
+        if not masks[child].any():
+            continue
+        # A thin attachment can leave the seam next to a larger ancestor instead.
+        supports = []
+        parent = parents.get(child)
+        while parent is not None:
+            if order[parent] < order[child] and masks[parent].any():
+                supports.append(parent)
+            parent = parents.get(parent)
+        if not supports:
+            continue
+        width, wrong_side = joint_size(rig, joint, masks[child])
+        if wrong_side:
+            continue
+        radius = max(joint_radius(width), width / 2 + 2)
+        x, y = joint["pivot"]
+        seam = masks[child] & ~blocked & ((xx - x) ** 2 + (yy - y) ** 2 <= radius ** 2)
+        for parent in supports:
+            for px, py in cleared.get(parent, ()):
+                if 0 <= py < seam.shape[0] and 0 <= px < seam.shape[1]:
+                    seam[py, px] = False
+        if not seam.any():
+            continue
+        exposed = np.zeros_like(seam)
+        for angle in (-JOINT_ANGLE, JOINT_ANGLE):
+            pose = {**rig2d.SETUP, "rot": {joint["joint"]: angle}}
+            body, _, _ = rig2d.compose(rig, parts, pose, cache={})
+            exposed |= body[..., 3] == 0
+        seam &= exposed
+        # Extend the nearest stationary layer, walking at most two cells of the masked seam.
+        for _ in range(2):
+            for parent in supports:
+                back = by_name[parent]
+                own = back[..., 3] > 0
+                add = seam & ~own & grow(own)
+                if not add.any():
+                    continue
+                back = back.copy()
+                back[add] = continued(back, add, own, None)
+                by_name[parent] = back
+                parts[parent] = {"at": [0, 0], "img": back}
+                count += int(add.sum())
+                seam &= ~add
+    return count
 
 
 def hull(mask):

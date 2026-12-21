@@ -19,10 +19,13 @@ import { checkTrial, readCheckSettings } from '../checkSettings'
 import { writeJsonAtomic } from '../fsx'
 import { parsePixelDocument, type PixelDocument, type RigPartLayer } from '../methods/pixel/document'
 import { guidePng } from '../methods/pixel/mannequin'
+import { alignDirectionJoints, applyDirectionJoints, pairedPart, shiftedDirectionCut } from '../methods/pixel/directionJoints'
+import { partLabel } from '../methods/pixel/rigNames'
+import { asInt } from '../json'
 import { rigCutModel, skeletonFromModel } from '../methods/pixel/mannequinRig'
 import { readRigFolder, writeRigFolder } from '../methods/pixel/rigFolderIo'
-import { BODY_KINDS, renderFrame } from '../methods/pixel/render'
-import { encodePng, type Rgba } from '../png'
+import { BODY_KINDS, renderFrame, rigDrawOrder } from '../methods/pixel/render'
+import { decodePng, encodePng, pixelAt, type Rgba } from '../png'
 import { documentHash, type InputRef, type VersionFile } from '../stage'
 import { isPartsStage } from './character'
 import { characterModel } from './modelOffer'
@@ -30,7 +33,7 @@ import { body, changedCells, pixelDocument, reference } from './pictures'
 import { runRigPython, writeRigInputs } from './rigPython'
 import { readRigCheckReport, rigCheck, rigLayer, shownSlots } from './rigStages'
 import { assertStageInputs, type PixelStageOptions, type PixelStageResult, type PreparedStageRun } from './runs'
-import { graphLock, readDraft, readPinned, saveStageArtifacts } from './state'
+import { graphLock, readDraft, readPinned, saveStageArtifacts, store } from './state'
 import { hashJson } from '../hash'
 import { bodyPartNames, stageBody } from '../../shared/bodyWords'
 
@@ -247,7 +250,39 @@ export async function directionPartsInputs(asset: AssetHandle, inputs: InputRef[
   const version = await readPinned(asset, pictureRef)
   const dither = new Set<number>()
   const picture = await drawnPicture(asset, version.document, direction, dither)
-  return { picture, dither, palette: version.document.palette, ...await directionRigPlacement(asset, version, direction) }
+  return { picture, dither, partsRef: version.inputs.find(({ stageId }) => isPartsStage(stageId)), palette: version.document.palette, ...await directionRigPlacement(asset, version, direction) }
+}
+
+async function basisColorOwners(asset: AssetHandle, partsRef: InputRef | undefined) {
+  const owners = new Map<string, string>()
+  if (!partsRef) return owners
+  const { document } = await readPinned(asset, partsRef)
+  const layer = rigLayer(document)
+  if (!layer) return owners
+  const shown = new Map<number, { color: string; family: string }>()
+  const parts = new Map(layer.parts.map((part) => [part.id, part]))
+  const shapes = new Map(layer.shapes.map((shape) => [shape.id, shape.image]))
+  for (const placement of rigDrawOrder([...parts.keys()], layer.frames[document.frames[0].id] ?? [])) {
+    const { partId, shapeId, swap, x, y } = placement
+    const ref = shapes.get(shapeId)
+    if (!ref) continue
+    const family = parts.get(partId)?.role === 'fx' ? '' : pairedPart(partId)
+    const image = decodePng(await asset.blobs.get(ref))
+    for (let dy = 0; dy < image.height; dy++) for (let dx = 0; dx < image.width; dx++) {
+      const color = pixelAt(image, dx, dy)
+      const px = x + dx, py = y + dy
+      if (color && px >= 0 && px < document.width && py >= 0 && py < document.height) {
+        shown.set(py * document.width + px, { color: swap[color] ?? color, family })
+      }
+    }
+  }
+  const shared = new Set<string>()
+  for (const { color, family } of shown.values()) {
+    if (!family || (owners.has(color) && owners.get(color) !== family)) shared.add(color)
+    else owners.set(color, family)
+  }
+  for (const color of shared) owners.delete(color)
+  return owners
 }
 
 /**
@@ -264,7 +299,7 @@ export async function runDirectionParts(prepared: PreparedStageRun, dir: string,
   await assertStageInputs(prepared)
   options.signal?.throwIfAborted()
   const check = prepared.task.kind === 'check'
-  const { picture, palette, fit, dither, groundY } = await directionPartsInputs(asset, prepared.inputs, direction)
+  const { picture, palette, fit, dither, groundY, partsRef } = await directionPartsInputs(asset, prepared.inputs, direction)
   const method = { blobs: asset.blobs }
   const pictureBlob = await asset.blobs.put(encodePng(picture), 'png')
   const setup = pixelDocument(picture.width, picture.height, palette, pictureBlob)
@@ -283,6 +318,12 @@ export async function runDirectionParts(prepared: PreparedStageRun, dir: string,
     if (groundY !== undefined) skeleton.groundY = groundY
     else if (oldLayer?.skeleton) skeleton.groundY = skeletonFromModel(fit, kind, picture).groundY
   }
+  const model = rigCutModel(fit, picture, skeleton)
+  const hadParts = prepared.draft && rigLayer(prepared.draft.document)?.parts.length
+  const fresh = !check && !hadParts && !(await store(ctx).latestVersion())
+  const owners = fresh || oldLayer?.directionSetup ? await basisColorOwners(asset, partsRef) : new Map<string, string>()
+  const alignment = fresh ? alignDirectionJoints(model, skeleton, picture, owners) : undefined
+  if (alignment) applyDirectionJoints(skeleton, alignment.shifts)
   const moves = oldLayer?.moves ?? []
   const joints: RigPartLayer = { id: 'rig', name: '관절', kind: 'rig-part', visible: true, parts: [], shapes: [], frames: {}, skeleton }
   const files = check && old && oldLayer
@@ -293,10 +334,24 @@ export async function runDirectionParts(prepared: PreparedStageRun, dir: string,
   await writeFile(join(dir, 'base.png'), encodePng(picture))
   if (!check) await writeJsonAtomic(join(dir, 'moves.json'), moves)
   // W75: a check run gets the model too, so 「모형보다 넓은 부위」 is judged again and does not vanish on 다시 검사.
-  await writeJsonAtomic(join(dir, 'model.json'), rigCutModel(fit, picture, skeleton))
-  const output = await runRigPython(dir, check ? 'look-input' : 'recut', source, py, { skip, reviewOnly: check })
+  const shifts = alignment?.shifts ?? oldLayer?.directionSetup?.shifts
+  await writeJsonAtomic(join(dir, 'model.json'), shifts && Object.keys(shifts).length ? shiftedDirectionCut(model, skeleton, picture, shifts, owners) : model)
+  const output = await runRigPython(dir, check ? 'look-input' : 'recut', source, py, { skip, reviewOnly: check, fillSeams: fresh })
   const report = readRigCheckReport(await output.json('checks.json'), bodyPartNames(stageBody(asset.meta)))
+  const directionSetup = alignment
+    ? { ...alignment, seamCells: asInt(await output.json('seams.json'), '밑칠한 칸 수', 0) }
+    : oldLayer?.directionSetup
   let checks = report.checks
+  if (directionSetup) {
+    const { review, seamCells } = directionSetup
+    const label = '직접 확인할 관절'
+    const names = bodyPartNames(stageBody(asset.meta))
+    if (review.length) checks.push({
+      ...rigCheck('direction-joints-review', false, `${review.map((id) => partLabel(id, names)).join(', ')}. 가려졌거나 그림에서 옮길 위치를 하나로 정하기 어렵습니다.`),
+      label, amount: `${review.length}개`
+    })
+    checks.push({ ...rigCheck('direction-seams', true, '처음 부위를 나눌 때 돌리면 드러나는 연결부를 밑칠했습니다.'), label: '회전 연결부 밑칠', amount: `${seamCells}칸` })
+  }
   const flexFile = ['review/flex-4x.png', 'look/flex-4x.png'].find((name) => output.files.includes(name))
   if (flexFile) {
     const flex = (await asset.blobs.put(await output.read(flexFile), 'png')).hash
@@ -305,7 +360,7 @@ export async function runDirectionParts(prepared: PreparedStageRun, dir: string,
   let document = baseDocument
   if (!check) {
     const result = await readRigFolder(await output.rigFolder(), method, { layerId: 'rig', frameId: setup.frames[0].id, dither })
-    document = { ...setup, layers: [reference('base-reference', `07 ${direction} 그림`, pictureBlob, false), { ...result.layer, moves: result.moves }] }
+    document = { ...setup, layers: [reference('base-reference', `07 ${direction} 그림`, pictureBlob, false), { ...result.layer, moves: result.moves, ...(directionSetup ? { directionSetup } : {}) }] }
   } else {
     await graphLock(asset, async () => {
       options.signal?.throwIfAborted()

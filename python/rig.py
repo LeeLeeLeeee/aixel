@@ -61,7 +61,7 @@ def work(scratch, name):
 
 
 def recut(root, out, scratch, args):
-    request = {**BASE, "skeleton": "rig.json"}
+    request = {**BASE, "skeleton": "rig.json", "fillSeams": args.get("fillSeams", False)}
     if (root / "fit.json").is_file():
         request["fit"] = "fit.json"
     if (root / "moves.json").is_file():
@@ -78,6 +78,8 @@ def recut(root, out, scratch, args):
                        guides=load_guides(root, rig))
     for name in ("review", "checks.json", "recompose.png"):
         (review / name).replace(out / name)
+    if request["fillSeams"]:
+        write_json(out / "seams.json", cut["seamCells"])
     (out / "base.png").unlink()
 
 

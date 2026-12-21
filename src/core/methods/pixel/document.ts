@@ -251,6 +251,8 @@ export interface RigPartLayer extends LayerBase {
   /** What is drawn: placements per cut. Rendering only pastes shapes; turning happens when shapes are built. */
   frames: Record<string, RigPlacement[]>
   cutCleanup?: Record<string, RigCutCleanup>
+  /** Automatic setup of an 08 draft, carried through hands-on edits and rechecks. */
+  directionSetup?: { review: string[]; shifts: Record<string, Point>; seamCells: number }
   /** M5. 05 관절. Missing on rigs that came without a skeleton (partrig data). */
   skeleton?: RigSkeleton
   /** M5. The pose each cut was built from, by cut id. A cut without one was placed by hand. Copying a cut copies
@@ -500,7 +502,7 @@ export function hasSchema3Fields(doc: PixelDocument): boolean {
     if (layer.orderOffset !== undefined) return true
     if (layer.kind === 'reference') return layer.frameId !== undefined
     if (layer.kind !== 'rig-part') return false
-    if (layer.skeleton !== undefined || layer.poses !== undefined || layer.moves !== undefined || layer.needsRebuild !== undefined || layer.mannequin !== undefined || layer.guides !== undefined) return true
+    if (layer.skeleton !== undefined || layer.poses !== undefined || layer.moves !== undefined || layer.needsRebuild !== undefined || layer.mannequin !== undefined || layer.directionSetup !== undefined || layer.guides !== undefined) return true
     if (Object.values(layer.frames).some((list) => list.some((p) => p.offset !== undefined))) return true
     const partKeys = layer.parts.some((p) => Object.keys(p).some((k) => !['id', 'name', 'parent', 'anchor', 'pivot'].includes(k)))
     const shapeKeys = layer.shapes.some((s) => Object.keys(s).some((k) => !['id', 'partId', 'name', 'image'].includes(k)))
@@ -624,6 +626,15 @@ function parseRigLayer(raw: Record<string, unknown>, base: LayerBase, what: stri
       const { source, cells } = asRecord(value, key)
       return [id, { source: asString(source, `${key}.source`), cells: parseCutCleanupCells(cells, `${key}.cells`) }]
     }))
+  }
+  if (raw.directionSetup !== undefined) {
+    const at = `${what}.directionSetup`
+    const setup = asRecord(raw.directionSetup, at)
+    layer.directionSetup = {
+      review: asArray(setup.review, `${at}.review`).map((id) => asString(id, `${at}.review`)),
+      shifts: pointRecord(setup.shifts, `${at}.shifts`),
+      seamCells: asInt(setup.seamCells, `${at}.seamCells`, 0)
+    }
   }
   if (raw.moves !== undefined && raw.moves !== null) layer.moves = parseMoves(raw.moves, `${what}.moves`)
   if (raw.needsRebuild !== undefined && raw.needsRebuild !== null) {

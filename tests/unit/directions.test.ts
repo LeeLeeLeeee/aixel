@@ -14,6 +14,7 @@ import type { RigFolderJson } from '../../src/core/methods/pixel/rigFolder'
 import type { PixelDocument, RigPartLayer } from '../../src/core/methods/pixel/document'
 import { guideImage, initialFit, mannequinLayer } from '../../src/core/methods/pixel/mannequin'
 import { findRigLayer, setPartJoinedPoint } from '../../src/core/methods/pixel/rigChanges'
+import { alignDirectionJoints, applyDirectionJoints, shiftedDirectionCut } from '../../src/core/methods/pixel/directionJoints'
 import { skeletonFromModel } from '../../src/core/methods/pixel/mannequinRig'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel, type Rgba } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
@@ -53,6 +54,44 @@ function box(): Rgba {
 
 const QUARTER = { azimuth: 315, elevation: 30 }
 const quarterFit = (): MannequinFit => ({ ...initialFit('humanoid', QUARTER, box()), rest: {} })
+
+it.each([
+  ['top', { x: 0, y: -5 }],
+  ['side', { x: 6, y: 1 }],
+  ['quarter', { x: -4, y: -4 }]
+] as const)('%s: 08은 색 경계가 분명한 관절만 옮기고 가려진 관절을 알린다', (_, delta) => {
+  const picture = blankImage(32, 24)
+  const mask = Array.from({ length: 24 }, () => Array<number>(32).fill(-1))
+  const visible: [number, number][] = []
+  const x0 = 12
+  for (let y = 8; y < 13; y++) for (let x = x0; x < x0 + 5; x++) {
+    mask[y][x] = 0
+    visible.push([x, y])
+    setPixel(picture, x, y, '#c0602e')
+  }
+  for (const [x, y] of visible) setPixel(picture, x + delta.x, y + delta.y, '#22bb88')
+  const point = { x: x0 + 2, y: 10 }
+  const skeleton: ReturnType<typeof skeletonFromModel> = {
+    body: 'biped', groundY: 22, height: 28, slots: [], ik: {}, rest: null,
+    bones: [
+      { id: 'near', parent: 'root', partId: 'near', pivot: point, radius: 2, side: 'near' },
+      { id: 'far', parent: 'root', partId: 'far', pivot: point, radius: 2, side: 'far' }
+    ],
+    tips: { near: { x: point.x, y: 12 } }
+  }
+  const cut = { mask, parts: ['near', 'far'], silhouettes: { near: visible, far: visible } }
+  const owners = new Map([['#22bb88', 'near'], ['#c0602e', 'root']])
+  const fit = alignDirectionJoints(cut, skeleton, picture, owners)
+  expect(fit).toEqual({ shifts: { near: delta }, review: ['far'] })
+  applyDirectionJoints(skeleton, fit.shifts)
+  expect(skeleton.bones.map(({ pivot }) => pivot)).toEqual([{ x: point.x + delta.x, y: point.y + delta.y }, point])
+  expect(skeleton.tips.near).toEqual({ x: point.x + delta.x, y: 12 + delta.y })
+  const movedCut = shiftedDirectionCut(cut, skeleton, picture, fit.shifts, owners)
+  expect(movedCut.mask[point.y][point.x]).toBe(-1)
+  expect(movedCut.mask[8 + delta.y][x0 + delta.x]).toBe(0)
+  const empty = alignDirectionJoints(cut, skeleton, picture, new Map())
+  expect(empty).toEqual({ shifts: {}, review: ['near', 'far'] })
+})
 
 describe('여러 방향의 바탕 (M10f)', () => {
   it('그리지 않은 거울 방향만 뒤집기로 채운다', () => {
@@ -435,6 +474,28 @@ describe.skipIf(!pythonPath)('쿼터뷰 두발: 07 → 08 → 방향 동작 → 
     const separateRig = rigIn((await stage.readDraft()).document)
     expect(separateRig.skeleton!.bones).toEqual(bones)
     expect(separateRig.skeleton!.ik.leg_l.end).toEqual(separateEnd)
+    const staleTip = { x: movedTip.x - 2, y: movedTip.y - 1 }
+    await session.act({ type: 'rigJoint', kind: 'tip', name: 'foot_l', before: movedTip, after: staleTip })
+    const shoeShape = separateRig.shapes.find(({ partId }) => partId === foot.id)!
+    const shoe = decodePng(await asset.blobs.get(shoeShape.image))
+    const solid = Math.floor(shoe.data.findIndex((value, index) => index % 4 === 3 && value > 0) / 4)
+    const x = solid % shoe.width
+    const y = Math.floor(solid / shoe.width)
+    const before = pixelAt(shoe, x, y)
+    const color = edited.palette.find((value) => value !== before)!
+    await session.act({ type: 'rigPaint', shapeId: shoeShape.id, cells: [{ x, y, before, after: color }] })
+    const beforeRepair = (await stage.readDraft()).document
+    expect(rigIn(beforeRepair).shapes).not.toEqual(separateRig.shapes)
+    await session.act({ type: 'rigRepairEnd', partId: foot.id })
+    const repaired = rigIn((await stage.readDraft()).document)
+    expect(repaired).toEqual({
+      ...rigIn(beforeRepair),
+      skeleton: { ...separateRig.skeleton!, ik, tips }
+    })
+    await session.undo()
+    expect((await stage.readDraft()).document).toEqual(beforeRepair)
+    await session.undo()
+    await session.undo()
     await session.undo()
     await session.undo()
     await session.act({ ...move, which: 'both' })

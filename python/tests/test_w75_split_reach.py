@@ -37,6 +37,41 @@ def cut(name):
 
 
 class BodyEdgeTest(unittest.TestCase):
+    def test_setup_seam_only_fills_newly_exposed_unedited_cells(self):
+        for x0 in (5, 9, 12):
+            with self.subTest(x0=x0):
+                slots = [{"name": n, "bone": n, "part": n} for n in ("base", "turn")]
+                rig = {"slots": slots, "canvas": [32, 24], "bones": [
+                    {"name": "base", "parent": None, "pivot": [x0 + 3, 18]},
+                    {"name": "turn", "parent": "base", "pivot": [x0 + 2, 10]}]}
+                images = [np.zeros((24, 32, 4), np.uint8) for _ in slots]
+                images[0][11:21, x0:x0 + 10] = [20, 30, 40, 255]
+                images[1][4:11, x0 - 1:x0 + 11] = [120, 130, 140, 255]
+                if x0 == 12:
+                    # The thin connector does not reach the gap at the outer seam.
+                    slots.insert(1, {"name": "connector", "bone": "connector", "part": "connector"})
+                    rig["bones"][1]["parent"] = "connector"
+                    rig["bones"].insert(1, {"name": "connector", "parent": "base", "pivot": [x0 + 2, 12]})
+                    connector = np.zeros_like(images[0])
+                    connector[10:14, x0 + 2] = [60, 70, 80, 255]
+                    images.insert(1, connector)
+                parts = {s["part"]: {"at": [0, 0], "img": img.copy()} for s, img in zip(slots, images)}
+                def draw(angle=0):
+                    return rig2d.compose(rig, parts, {**rig2d.SETUP, "rot": {"turn": angle}}, cache={})[0]
+                rest = draw()
+                before = draw(-15)
+                locked = np.zeros((24, 32), bool)
+                locked[10, x0:x0 + 4] = True
+                rig["edits"] = [{"part": "turn", "cells": [], "clearHidden": [{"part": "base", "cells": [[x0 + 8, 10]]}]}]
+                count = hidden_fill.seam_underpaint(rig, slots, images, parts, locked)
+                self.assertGreater(count, 0)
+                self.assertEqual(count, int(np.count_nonzero(parts["base"]["img"][..., 3]) - np.count_nonzero(images[0][..., 3])))
+                self.assertFalse(parts["base"]["img"][locked, 3].any())
+                self.assertFalse(parts["base"]["img"][10, x0 + 8, 3])
+                np.testing.assert_array_equal(draw(), rest)
+                self.assertGreater(np.count_nonzero(draw(-15)[..., 3]), np.count_nonzero(before[..., 3]))
+                np.testing.assert_array_equal(parts["turn"]["img"], images[-1])
+
     def test_turning_a_wide_joint_keeps_the_exposed_strip_but_not_the_whole_cover(self):
         slots = [{"bone": name, "part": name} for name in ("body", "arm")]
         rig = {"slots": slots, "model": {"parts": ["body"], "silhouettes": {"body": [[0, 0]]}},

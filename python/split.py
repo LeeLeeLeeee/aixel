@@ -11,9 +11,9 @@ import rig2d
 from pixel import darkest, load_rgba
 from rig_io import part_name, read_json, run_tool, write_json
 from split_pkg.flex_review import crumb_clusters, crumbs, review_parts
-from split_pkg.geometry import fitted, on_canvas
+from split_pkg.geometry import fitted, on_canvas, part_text
 from split_pkg.guides import bounds_status, load_guides
-from split_pkg.hidden_fill import DRAW_MIN, complete, draw_inputs, limbs, take_drawn
+from split_pkg.hidden_fill import DRAW_MIN, complete, draw_inputs, limbs, seam_underpaint, take_drawn
 from split_pkg.joints import joint_checks, joints_image, propose
 from split_pkg.moves import stage_moves
 from split_pkg.segment import cut
@@ -158,6 +158,14 @@ def split_to(request, root, out, base, rig, colors, line, mats, edits, guides):
             locked = cut_parts(request, root, out, base, rig, colors, line, mats, edits, auto, guides=guides)
     rig, parts = rig2d.load(out)
     slots, images = layout(rig, parts)
+    seam_cells = 0
+    if request.get("fillSeams"):
+        before = parts.copy()
+        seam_cells = seam_underpaint(rig, slots, images, parts, locked)
+        symbols = {color: sym for sym, color in rig["symbols"].items() if color is not None}
+        for name, part in parts.items():
+            if part is not before[name]:
+                (out / "parts" / f"{name}.json").write_text(part_text(part["img"], symbols), encoding="utf-8")
     assert_composite(base, composite(rig, parts))
     if guides is not None:
         problems = guides.empty(images)
@@ -167,7 +175,7 @@ def split_to(request, root, out, base, rig, colors, line, mats, edits, guides):
         if bounds:
             raise ValueError(bounds_status(bounds))
     save_base(base, out, rig)
-    return {"rig": "rig.json", "parts": [s["part"] for s in slots]}
+    return {"rig": "rig.json", "parts": [s["part"] for s in slots], **({"seamCells": seam_cells} if request.get("fillSeams") else {})}
 
 
 def cut_parts(request, root, out, base, rig, colors, line, mats, edits, auto=(), *, guides=None):
