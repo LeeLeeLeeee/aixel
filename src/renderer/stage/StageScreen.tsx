@@ -1945,6 +1945,14 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     )
   })()
 
+  // The design screen's 손질 tab opens 픽셀 → 정리 → 손질 where the work is: the last of them with a draft or a version, or
+  // 픽셀 (where 받기 also goes). It waits for a confirmed design; confirming applies the stage, so the tab opens at once.
+  const touchStages = stages.filter(({ def }) => def.id === '02-pixel' || def.id === '03-clean' || def.id === '04-touch')
+  const touchLink = kindDesignOn && touchStages.length ? {
+    id: 'pixel', label: '손질', status: '', open: () => p.onStage((touchStages.findLast(({ state }) => state !== 'empty') ?? touchStages[0]).def.id),
+    disabledWhy: stage.versions.length ? null : '디자인을 먼저 확정해 주세요'
+  } : null
+
   if (p.workspace && kindDesignOn) return (
     <div ref={stagePage} className="app" data-method={graph.method}>
       <DesignWorkspace root={root} assetId={assetId} assetName={p.assetName} stage={stage} runs={runs}
@@ -1960,7 +1968,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           disabledWhy: p.busy ? '작업 중' : kindDesign.why ?? (kindDesign.again && stage.confirmWhy === ALREADY_CONFIRMED ? null : stage.confirmWhy) }}
         taskLinks={stages.filter(({ def }) => def.id !== stage.def.id).map(({ def, blocked }) => ({
           id: def.id, label: def.label, status: blocked ? '앞 단계 대기' : '', open: () => p.onStage(def.id)
-        }))}
+        })).concat(touchLink ?? [])}
         settings={kindDesign.useCard} note={p.message} />
     </div>
   )
