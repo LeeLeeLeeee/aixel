@@ -404,6 +404,20 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
     : inference === 'running' ? `초안 채우는 중 · ${elapsed}초`
     : inference === 'failed' ? '초안 채우지 못함'
     : inference === 'stopped' ? '초안 채우기 그만둠' : ''
+  const inferenceStatus = draft && <div className="style-actions style-inference-status">
+    <span role="status" className={inferError ? 'style-warning' : ''}>{stage}</span>
+    <StyleError error={inferError} />
+    {stage && inference !== 'running' && <div className="style-actions style-inference-actions">
+      <button type="button" className="btn" onClick={() => {
+        setTestingTab(false)
+        setInference('idle')
+        setInferError('')
+        changeFields(MANUAL_FIELDS)
+      }} disabled={busy}>직접 채우기</button>
+      {!enoughImages && <span className="style-note">{inferenceMinimum}</span>}
+      <button type="button" className="btn btn-primary" disabled={!enoughImages || busy} onClick={() => void infer()}>다시 시도</button>
+    </div>}
+  </div>
   const saveStatus = activity === 'save' ? '저장하는 중'
     : conflict ? `최신 판 ${conflict.version}판 · 지금 고친 값은 다시 읽으면 지워집니다.`
     : first && !enoughImages ? inferenceMinimum
@@ -469,16 +483,7 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
         <div className="style-editor-column" role="tabpanel" aria-label="화풍 기준" hidden={testingTab}>
           <StyleFieldsForm root={root} fields={fields} baseline={saved ?? ai} palettes={paletteList} ai={!!ai && !saved} disabled={busy}
             paletteError={paletteError} onRetryPalettes={() => setPaletteReload((n) => n + 1)}
-            state={stage} showStatus={!!draft} statusError={inferError} onChange={changeFields}
-            actions={stage && inference !== 'running' ? <>
-              <button type="button" className="btn" onClick={() => {
-                setInference('idle')
-                setInferError('')
-                changeFields(MANUAL_FIELDS)
-              }} disabled={busy}>직접 채우기</button>
-              {!enoughImages && <span className="style-note">{inferenceMinimum}</span>}
-              <button type="button" className="btn btn-primary" disabled={!enoughImages || busy} onClick={() => void infer()}>다시 시도</button>
-            </> : undefined} />
+            status={!testingTab && inferenceStatus} onChange={changeFields} />
           {saved && <section className="card style-usage" aria-label="이 화풍을 쓰는 에셋" ref={usageRef} tabIndex={-1}>
             <div className="style-card-title"><h2>이 화풍을 쓰는 에셋</h2><small>{usage?.assets.length}</small></div>
             {usage && <StyleUseList usage={usage} />}
@@ -493,6 +498,7 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
         </div>
         {pictureInput}
         <div className="style-editor-column" role="tabpanel" aria-label="시험 그림" hidden={!testingTab}>
+          {testingTab && stage && inferenceStatus}
           <StyleTestPanel root={root} target={target} records={historyReady ? records : []} ready={canTest} baseline={ai}
             saved={saved} sessionTests={sessionTests} hasFields={!!fields} images={images} palettes={paletteList}
             testing={activity === 'test'} disabled={busy || !historyReady} historyStatus={historyReady || historyError ? '' : '시험 기록 읽는 중'}

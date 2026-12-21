@@ -67,7 +67,7 @@ async function finishTest(app: ElectronApplication, reply: StyleReply<StyleTestR
 
 async function requestInference(page: Page, app: ElectronApplication, label: string) {
   await button(page, label).click()
-  await expect(page.getByRole('region', { name: '고를 값' }).getByText(/^초안 채우는 중 · \d+초$/)).toBeVisible()
+  await expect(page.getByRole('tabpanel', { name: /화풍 기준|시험 그림/ }).getByText(/^초안 채우는 중 · \d+초$/)).toBeVisible()
   let request: StyleInferenceInput | undefined
   await expect.poll(async () => {
     request = await app.evaluate(({ ipcMain }) => {
@@ -198,11 +198,18 @@ test('대표 그림 3장으로 초안을 채우고 시험한 뒤 새 판과 사�
       await expect(panel).toBeHidden()
       await tab(page, '시험 그림').click()
       await expect(button(page, '시험 그림 요청')).toBeDisabled()
-      await tab(page, '화풍 기준').click()
       await finishInference(app, { ok: false, error: '초안 응답 실패' })
+      const testing = page.getByRole('tabpanel', { name: '시험 그림' })
+      await expect(testing.getByText('초안 채우지 못함', { exact: true })).toBeVisible()
+      await testing.getByText('오류 상세', { exact: true }).click()
+      await expect(testing.getByText('초안 응답 실패')).toBeVisible()
+      await expect(button(page, '다시 시도')).toBeEnabled()
+      await tab(page, '화풍 기준').click()
       await expect(fields.getByText('초안 채우지 못함', { exact: true })).toBeVisible()
       await expect(reps.getByRole('img')).toHaveCount(3)
+      await tab(page, '시험 그림').click()
       await requestInference(page, app, '다시 시도')
+      await tab(page, '화풍 기준').click()
       await finishInference(app, { ok: true, value: inferred })
       await expect(fields.getByRole('heading', { name: '픽셀화', exact: true })).toBeVisible()
       await expect(fields.getByRole('heading', { name: '그림', exact: true })).toHaveCount(0)

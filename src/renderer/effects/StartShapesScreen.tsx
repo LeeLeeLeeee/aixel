@@ -58,7 +58,7 @@ export function StartShapesScreen({ root, onBack }: { root: string; onBack: () =
 
   return (
     <div className="app">
-      <TopBar crumbs={[{ label: '라이브러리', onClick: onBack }, { label: '시작 모양' }]} root={root} />
+      <TopBar crumbs={[{ label: '새 에셋 만들기', onClick: onBack }, { label: '시작 모양' }]} root={root} />
       <main className="start-shapes-main">
         <section className="card start-shapes-list" aria-label="시작 모양 목록">
           <div className="value-candidate-row">
@@ -69,7 +69,7 @@ export function StartShapesScreen({ root, onBack }: { root: string; onBack: () =
           {list?.length === 0 ? (
             <div className="value-candidate-row">
               <span className="hint">시작 모양 없음</span>
-              <button type="button" className="btn" onClick={onBack}>라이브러리에서 값 이펙트 고르기</button>
+              <button type="button" className="btn" onClick={onBack}>새 에셋 만들기로 돌아가기</button>
             </div>
           ) : null}
           {(list ?? []).map((s, i) => (

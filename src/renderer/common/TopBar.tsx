@@ -191,7 +191,7 @@ function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.Element 
                 void navigator.clipboard.writeText(installCommand).then(() => setCopyStatus('복사함'), () => setCopyStatus('복사 실패'))
               }}>{copyStatus || '설치 명령 복사'}</button>
             </div> : null}
-            {shownPython?.ok === false && !changed && <button type="button" className="btn btn-sm" disabled={saving} onClick={checkPython}>다시 검사</button>}
+            {shownPython?.ok === false && <button type="button" className="btn btn-sm" disabled={saving} onClick={checkPython}>다시 검사</button>}
           </div>
           <div role="tabpanel" aria-label="AI 실행" hidden={settingsTab !== 'ai'}>
             <label className="check-line">

@@ -187,7 +187,8 @@ test('4-3, 4-4: 템플릿 카드는 그림과 이름이 한 카드 안, 시작 �
       await expect(thumb).toBeVisible()
       await expect.poll(() => painted(thumb), name).toBeGreaterThan(8)
     }
-    await button(page, '라이브러리').click()
+    await expect(button(page, '새 에셋 만들기')).toBeVisible()
+    await button(page, '새 에셋 만들기').click()
     await expect(cards.nth(3)).toHaveAttribute('aria-pressed', 'true')
     await expect(nameInput).toHaveValue('시험용 고리')
     await button(page, '그만두기').click()
