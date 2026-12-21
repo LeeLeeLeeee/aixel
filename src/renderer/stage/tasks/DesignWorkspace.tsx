@@ -268,6 +268,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
       : failed ? RUN_END_WORDS.failed : canceled ? RUN_END_WORDS.canceled
         : picked ? `시안 ${picked.number} 고름` : candidates.length ? `시안 ${candidates.length}장` : '시안 없음'
     detail = filtered ? IMAGE_MODERATION_REASON : failure?.reason ?? latest?.cancelReason ?? designNotice(stage, p.runs) ?? detail
+    const failureDetail = !filtered && failure?.code === 'result-missing' && failure.detail !== detail ? failure.detail : null
     bar = (
       <>
         {makingRequest ? (
@@ -332,7 +333,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
         </div>
       : picked && secondary ? pair(picture(picked), picture(secondary))
         : secondary && candidates[1] ? pair(picture(secondary), picture(candidates[1])) : null)
-      : <div className="dw-empty"><strong>{state}</strong>{detail ? <ErrorDetail text={detail} /> : null}</div>
+      : <div className="dw-empty"><strong>{state}</strong>{detail ? <ErrorDetail text={detail} detail={failureDetail} /> : null}</div>
   } else if (step === '남길 특징') {
     next = action('이미지 개선', () => { open('이미지 개선'); void improve.start() }, improve.why)
     bar = (

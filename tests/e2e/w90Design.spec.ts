@@ -273,3 +273,59 @@ test('프로필이 바뀐 캐릭터를 지금 기준으로 새로 만들고, 확
     await fixture.dispose()
   }
 })
+
+test('시안 화면 가운데에 그림 도구 완료 여부와 후보를 남기지 않은 까닭이 나오고 다시 요청할 수 있다', async () => {
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('시안 실패 상세')
+  try {
+    const { root } = fixture.library
+    const { asset } = await createCharacter(root, { name: '돌쥐', request: '위에서 보는 돌쥐', gameId: null, partRig: 'biped', mannequin: false })
+    const ai = await prepareFakeAi(workDir(fixture))
+    const message = (text: string) => ({ event: { type: 'item.completed', item: { type: 'agent_message', text } } })
+    const drawn = { event: { type: 'item.completed', item: { type: 'tool_call', tool: 'image_generation', id: 'draw' } } }
+    const end = { event: { type: 'turn.completed' } }
+    const unavailable = '그림 도구를 사용할 수 없었습니다.'
+    const rejected = '위에서 보는 모습보다 정면에 가까워 후보를 저장하지 않았습니다.'
+    await ai.setPlan({ codexEvents: [message(unavailable), end] })
+
+    const app = await launchTaskApp(fixture.userData, root, ai.env)
+    try {
+      const page = await openPage(app, 1440, 960)
+      await button(page, '돌쥐').click()
+      const submit = async () => {
+        await expect(next(page)).toHaveText('시안 요청 · AI')
+        await next(page).click()
+        await page.getByLabel('실행할 AI').selectOption('codex')
+        await page.getByLabel('시안 수').selectOption('1')
+        await button(page, '시안 요청 보내기').click()
+      }
+      const detail = page.locator('.dw-empty details')
+      await submit()
+      await detail.locator('summary').click()
+      await expect(detail.getByText('Codex의 그림 생성이 확인되지 않았습니다.', { exact: true })).toBeVisible()
+      await expect(detail.getByText(unavailable, { exact: true })).toBeVisible()
+      expect(await readCandidates(asset)).toHaveLength(0)
+
+      await ai.setPlan({ codexEvents: [drawn, message(rejected), end] })
+      await submit()
+      await expect(detail).toContainText(rejected)
+      if (await detail.getAttribute('open') === null) await detail.locator('summary').click()
+      await expect(detail.getByText('Codex의 그림 생성 도구는 완료됐지만 등록할 시안이 없습니다.', { exact: true })).toBeVisible()
+      await expect(detail.getByText(rejected, { exact: true })).toBeVisible()
+      expect(await readCandidates(asset)).toHaveLength(0)
+
+      await ai.setPlan({
+        codexEvents: [drawn, message('시안 한 장을 저장했습니다.'), end],
+        savedOriginal: join(DESIGN_PICTURES, 'cand1.png')
+      })
+      await submit()
+      await expect(page.locator('.dw-candidates').getByRole('button', { name: '시안 1', exact: true })).toBeVisible()
+      await expect(detail).toHaveCount(0)
+      expect(await readCandidates(asset)).toMatchObject([{ tool: 'codex' }])
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await fixture.dispose()
+  }
+})
