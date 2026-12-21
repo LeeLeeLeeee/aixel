@@ -656,7 +656,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const editWhy = ownDraft ? paintWaitsFor(run) : stage.def.runner === 'human' ? '앞 판 확정 필요' : '작업본 없음'
   const directionSet = p.graph.directionSet ?? 'top-down'
   const directionAllowed: readonly Direction[] = DIRECTION_SETS[directionSet].allowed
-  const ordinaryTask = firstRun ? firstTask(stage, form.count) : redoTask(stage, form)
+  const ordinaryTask = firstRun ? firstTask(stage, form.count, form.designRequest) : redoTask(stage, form)
   const pickInput = takesInputVersion(stage, ordinaryTask)
   const inputVersion = pickInput ? form.inputVersion : null
   const pickedVersion = inputVersion ?? input?.versions.at(-1)
@@ -1950,8 +1950,10 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       <DesignWorkspace root={root} assetId={assetId} assetName={p.assetName} stage={stage} runs={runs}
         flow={kindDesign.improve} busy={p.busy} onLibrary={p.onLibrary} onClassic={() => p.onClassic?.(stage.def.id)}
         onPick={(id) => void pickCandidate(id)} handoff={() => p.onStage('02-pixel')}
-        request={{ first: firstRun, count: form.count, setCount: (count) => setForm({ ...form, count }), reason: form.reason,
-          setReason: (reason) => setForm({ ...form, reason }), restart: form.kind === 'restart',
+        request={{ first: firstRun, count: form.count, setCount: (count) => setForm({ ...form, count }),
+          text: firstRun ? form.designRequest ?? stage.designRequest ?? '' : form.reason,
+          setText: (text) => setForm({ ...form, [firstRun ? 'designRequest' : 'reason']: text }),
+          restart: form.kind === 'restart',
           setRestart: (restart) => setForm({ ...form, kind: restart ? 'restart' : 'reason' }),
           worker: pick, send: () => void send(), why: sendWhy }}
         confirm={{ id: 'confirm', label: '현재 그림으로 디자인 확정', run: () => void confirm(),
