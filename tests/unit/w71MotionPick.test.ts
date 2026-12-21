@@ -7,7 +7,8 @@ import type { RunStartRequest } from '../../src/shared/runs'
 const mock = vi.hoisted(() => ({
   open: vi.fn(), override: vi.fn(), read: vi.fn(), startPick: vi.fn(), resume: vi.fn(), replan: vi.fn(), note: vi.fn(),
   active: vi.fn(), start: vi.fn(), settled: vi.fn(), get: vi.fn(), cancel: vi.fn(),
-  result: vi.fn(), accept: vi.fn(), discard: vi.fn()
+  result: vi.fn(), accept: vi.fn(), discard: vi.fn(),
+  withStageClaim: <T>(_target: unknown, work: () => Promise<T>): Promise<T> => work()
 }))
 vi.mock('electron', () => ({ BrowserWindow: { getAllWindows: () => [] } }))
 vi.mock('../../src/core/stages/motionRuns', () => ({ buildPastPoseReview: mock.override }))

@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { rigPlanFailureWords } from '../../src/renderer/stage/todoRows'
-import { openAsset } from '../../src/core/asset'
+import { openAsset, saveAssetMeta } from '../../src/core/asset'
 import { KeyRing } from '../../src/core/ai/keys'
 import { importPicture } from '../../src/core/importPicture'
 import * as executable from '../../src/main/runner/executable'
@@ -89,6 +89,11 @@ async function start(tool: RunTool, task: RunStartRequest['task'], stageId: stri
   const png = await writeSamplePng(await tempDir())
   const { assetId } = await importPicture(lib, png, { name: '시험', palette: [DARK, RED] })
   const asset = await openAsset(lib, assetId)
+  // review-runrace 2, 8: a motion run starts only while its motion is still listed in the asset.
+  if (stageId.startsWith('motion-')) {
+    asset.meta.motions['걷기'] = stageId.slice('motion-'.length)
+    await saveAssetMeta(asset)
+  }
   const keys = new KeyRing()
   const runner = createRunner({
     bridge: {
