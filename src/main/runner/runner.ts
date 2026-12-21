@@ -146,6 +146,8 @@ const OUTPUT_MAX = 10 * 1024 * 1024
 const LINE_MAX = 64 * 1024
 const MEMORY_LINES = 500
 const RECENT = 30
+/** Issue 73: how soon a picture count that failed to save is written again while its run goes on. */
+const GENERATION_RETRY_MS = 2000
 const REFUSED_MAX = 30
 const LOST = '앱이 꺼져 실행이 끝난 것을 확인하지 못했습니다.'
 const REDO_CANCEL = '다시 요청으로 끊음'
@@ -189,12 +191,15 @@ interface Live<P, S> {
   }
   tool: ToolState
   cancelRequested: boolean
+  /** Issue 59: the run had already failed (error end, spawn error or failing exit) when the cancel came: it closes as that failure. */
+  failedBeforeCancel?: boolean
   publishing?: boolean
   ending?: RunRecord
   saveFailed?: 'backed-up' | 'unsaved'
   onSaveFailed?: () => void
   pendingSave?: Promise<void>
   observedGeneration?: RunView['progress']['generation']
+  generationRetry?: NodeJS.Timeout
   codexPictures?: CodexPictures
   busy: boolean
   ended: Promise<void>
@@ -227,6 +232,15 @@ function runFolder(target: AnyRunTarget, runId: string): string {
   if (isValueRequestTarget(target)) return valueRunFolder(target.root, target.valueRequest.requestId, runId)
   return join(libraryPaths.asset(target.root, target.assetId), 'runs', runId)
 }
+
+/** Issue 73: progress as written: with the count seen so far, without the in-memory note that it is not saved yet. */
+function onDisk(progress: RunView['progress'], generation: RunView['progress']['generation']): RunView['progress'] {
+  const { generationUnsaved: _unsaved, ...rest } = progress
+  return generation ? { ...rest, generation } : rest
+}
+
+/** After SIGTERM, how long a process group gets before SIGKILL: stage runs and standalone picture runs alike. */
+const STOP_GRACE_MS = 5000
 
 /** Kills a process group: SIGTERM, SIGKILL after the grace. */
 function signalGroup(child: ChildProcess, signal: NodeJS.Signals): void {
@@ -356,7 +370,7 @@ function pictureRun(choice: RunChoice, cwd: string, options: PictureRunOptions, 
       let killTimer: NodeJS.Timeout | undefined
       const stop = () => {
         signalGroup(child, 'SIGTERM')
-        killTimer ??= setTimeout(() => signalGroup(child, 'SIGKILL'), options.grace ?? 1500)
+        killTimer ??= setTimeout(() => signalGroup(child, 'SIGKILL'), options.grace ?? STOP_GRACE_MS)
       }
       signal.addEventListener('abort', stop, { once: true })
       let timedOut = false
@@ -467,7 +481,7 @@ function parseRecord(value: unknown): RunRecord | null {
 
 export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts: RunnerOptions<P, S>): Runner {
   const limits = { cli: opts.limit ?? 5, app: 1 }
-  const grace = opts.stopGraceMs ?? 5000
+  const grace = opts.stopGraceMs ?? STOP_GRACE_MS
   const termDelay = opts.termDelayMs ?? 0
   const runs = new Map<string, Live<P, S>>()
   const retrying = new Set<string>()
@@ -494,17 +508,41 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     const file = join(l.folder, 'run.json')
     // Queue writes so a progress update cannot rename over the terminal record.
     const generation = l.observedGeneration
-    const snapshot = generation ? { ...record, view: { ...record.view, progress: { ...record.view.progress, generation } } } : record
+    const snapshot = { ...record, view: { ...record.view, progress: onDisk(record.view.progress, generation) } }
     const data = JSON.stringify(snapshot, null, 2) + '\n'
     const pending = (l.pendingSave ?? Promise.resolve()).catch(() => undefined).then(async () => {
       await writeFileAtomic(file, data)
       // Reads and unrelated progress events must only see counts already on disk.
       if (!generation) return
-      l.record.view.progress = { ...l.record.view.progress, generation }
-      if (record !== l.record) record.view.progress = { ...record.view.progress, generation }
+      const saved = (progress: RunView['progress']): RunView['progress'] =>
+        generation === l.observedGeneration ? onDisk(progress, generation) : { ...progress, generation }
+      l.record.view.progress = saved(l.record.view.progress)
+      if (record !== l.record) record.view.progress = saved(record.view.progress)
     })
     l.pendingSave = pending
     return pending
+  }
+
+  /** Issue 73: a count that failed to save is shown on the run screen and written again until it is on disk. */
+  const saveGeneration = (l: Live<P, S>): void => {
+    void save(l).then(() => {
+      if (!l.ending && !ended(l.record.view.state)) emit(l)
+    }, (error: unknown) => {
+      // The first failure of a streak goes to the log; the retries say so on the run screen.
+      if (!l.record.view.progress.generationUnsaved) note(l, `그림 생성 횟수를 저장하지 못했습니다. ${errorText(error)}`)
+      if (l.ending || ended(l.record.view.state)) return
+      const g = l.observedGeneration
+      const count = g ? g.count ?? g.attempted ?? g.started : null
+      const what = count !== null && count !== undefined && g ? `그림 생성 ${count}번(요청 ${g.limit}장)` : '그림 생성 횟수'
+      l.record.view.progress = { ...l.record.view.progress, generationUnsaved: `${what}을 실행 기록에 저장하지 못해 다시 저장하는 중입니다 · ${oneLine(errorText(error), 120)}` }
+      emit(l)
+      if (l.generationRetry) return
+      l.generationRetry = setTimeout(() => {
+        l.generationRetry = undefined
+        if (!l.ending && !ended(l.record.view.state) && l.record.view.progress.generationUnsaved) saveGeneration(l)
+      }, GENERATION_RETRY_MS)
+      l.generationRetry.unref?.()
+    })
   }
 
   const note = (l: Live<P, S>, text: string, at = now()): void => {
@@ -1517,11 +1555,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
             if (drawings.exceeded && !l.cancelRequested) {
               l.record.view.progress.generationNotice = `요청 ${generation.limit}장 · ${generationWarning(generation)}`
             }
-            void save(l).then(() => {
-              if (!l.ending && !ended(l.record.view.state)) emit(l)
-            }, (error: unknown) => {
-              note(l, `그림 생성 횟수를 저장하지 못했습니다. ${errorText(error)}`)
-            })
+            saveGeneration(l)
           }
           if (e.session) agy?.sessions.add(e.session)
           if (drawings.exceeded && !l.cancelRequested && !output.end?.forced) {
@@ -1585,6 +1619,16 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     l.record.view = { ...l.record.view, refused: [...l.record.view.refused, oneLine(text, 200)] }
   }
 
+  /** Issue 59: what the CLI said or how it exited before a cancel: an error end, a spawn error or a failing exit. */
+  const failedAlready = (l: Live<P, S>): boolean => {
+    const { end, spawnError } = l.output
+    if (spawnError || end?.ok === false) return true
+    const child = l.process.child
+    return !end?.ok && !!child && (child.signalCode !== null || (child.exitCode !== null && child.exitCode !== 0))
+  }
+  /** A cancel wins over the result, unless the run had already failed: then its reason stays. */
+  const canceledFirst = (l: Live<P, S>): boolean => l.cancelRequested && !l.failedBeforeCancel
+
   const terminate = (l: Live<P, S>): void => {
     const child = l.process.child
     if (!child) return
@@ -1619,7 +1663,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       const document = await run(prepared, {
         keys: opts.keys, signal, runId: view.runId, folder: l.workDir,
         edit: async ({ token, cwd, prompt, images }) => {
-          const edit = pictureRun(choice, cwd, { signal, path: opts.toolPaths?.[choice.tool],
+          const edit = pictureRun(choice, cwd, { signal, grace, path: opts.toolPaths?.[choice.tool],
             pixelization: { url, token, timeoutSeconds: pixelize.timeoutSeconds } }, false)
           await edit({ prompt, images })
         },
@@ -1699,13 +1743,13 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
 
   const close = async (l: Live<P, S>, patch: Partial<RunView>, line: string): Promise<void> => {
     if (l.process.killTimer) clearTimeout(l.process.killTimer)
+    clearTimeout(l.generationRetry)
     l.process.abort = null
     if (l.ending || ended(l.record.view.state)) return
     // The running view keeps its queue slot until the terminal snapshot reaches disk.
     const endedAt = now()
     const progress = {
-      ...l.record.view.progress, lastLine: oneLine(line, 300), lastLineAt: endedAt,
-      ...(l.observedGeneration && { generation: l.observedGeneration })
+      ...onDisk(l.record.view.progress, l.observedGeneration), lastLine: oneLine(line, 300), lastLineAt: endedAt
     }
     const terminal: RunRecord = {
       ...l.record, view: { ...l.record.view, stopping: false, ahead: null, endedAt, progress, ...patch }
@@ -1731,13 +1775,13 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
 
   const finishFailed = async (l: Live<P, S>, reason: string, detail: string | null, code: ErrorCode = errorCodeFor(`${reason}\n${detail ?? ''}`, 'unknown', l.record.view.worker.type === 'cli' ? l.record.view.worker.choice.tool : undefined), codexIssue?: RunCodexIssue): Promise<void> => {
     if (l.ending || ended(l.record.view.state)) return
-    if (l.cancelRequested) return finishCanceled(l)
+    if (canceledFirst(l)) return finishCanceled(l)
     const { end, lastError, lastStderr, imageModeration } = l.output
     const filtered = isAssetLive(l) && l.record.view.target.stageId === '01-design' && l.record.request.task.kind !== 'check' &&
       (!!imageModeration || [detail, end?.message, lastError, lastStderr].some((raw) => !!raw && imageModerationBlocked(raw)))
     await cutKey(l)
     await dropAiDraft(l)
-    if (l.cancelRequested) return finishCanceled(l)
+    if (canceledFirst(l)) return finishCanceled(l)
     const phase = l.record.view.progress.lastLine
     if (l.record.view.sheetRunId && phase?.startsWith(PLAN_PIXEL_PHASE) && detail) detail = `${phase.slice(PLAN_PIXEL_PHASE.length)} · ${detail}`
     await close(l, { state: 'failed', failure: { reason, detail, code, ...(filtered ? { imageModeration: true } : {}),
@@ -1902,7 +1946,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     if (l.ending || ended(l.record.view.state) || l.busy) return
     l.busy = true
     try {
-      if (l.cancelRequested) return await finishCanceled(l)
+      if (canceledFirst(l)) return await finishCanceled(l)
       if (l.record.method && l.process.token) await opts.keys.seal(l.process.token)
       await cutKey(l)
       const { child } = l.process
@@ -2020,6 +2064,10 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     if (ended(state)) return refuse('이미 끝난 실행입니다', l.record.view)
     if (l.ending || l.publishing) return refuse('이미 실행 결과를 등록하는 중입니다.', l.record.view)
     if (l.foreign) return refuse(`다른 프로그램(프로세스 ${l.record.owner?.pid ?? '?'})에서 도는 실행이라 여기서 끊을 수 없습니다`, l.record.view)
+    if (failedAlready(l)) {
+      l.failedBeforeCancel = true
+      note(l, '취소하기 전에 이미 실패로 끝난 실행이라 실패 이유를 남깁니다.')
+    }
     l.cancelRequested = true
     if (state === 'queued') {
       l.record.view = { ...l.record.view, cancelReason: reason }
@@ -2038,7 +2086,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     }
     await keyCut
     if (onQuit && ended(l.record.view.state)) return { ok: true, run: l.record.view, message: '실행을 취소했습니다' }
-    await save(l)
+    // Issue 73: a failed write of the stopping state does not stop the cancel; its ending is written (or backed up) when it closes.
+    await save(l).catch((error: unknown) => note(l, `취소 기록을 저장하지 못했습니다. ${errorText(error)}`))
     if (!onQuit) {
       l.process.abort?.abort()
       if (termDelay > 0) {
@@ -2047,8 +2096,16 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       }
       terminate(l)
     }
+    const backedUp = new Promise<void>((resolve) => {
+      const before = l.onSaveFailed
+      l.onSaveFailed = () => {
+        before?.()
+        resolve()
+      }
+    })
     if (!l.process.child && !l.process.abort) await finishCanceled(l)
-    await Promise.race([l.ended, sleep(grace + 3000)])
+    await Promise.race([l.ended, backedUp, sleep(grace + 3000)])
+    if (l.record.view.state === 'failed') return { ok: true, run: l.record.view, message: `실행 ${l.record.view.number}${josa(l.record.view.number, '은', '는')} 취소 전에 실패로 끝났습니다 · ${l.record.view.failure?.reason ?? ''}` }
     return { ok: true, run: l.record.view, message: `실행 ${l.record.view.number}${josa(l.record.view.number, '을', '를')} 취소했습니다 · 작업본은 그대로입니다` }
   }
 

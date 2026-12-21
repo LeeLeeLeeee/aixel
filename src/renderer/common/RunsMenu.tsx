@@ -1,9 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { isMotionStage, type MotionAction } from '../../shared/motions'
 import { reconnectingWords, resolvedCodexFailure, RUN_END_WORDS, runEndWords } from '../workspace/runEndWords'
-import { isAssetRun, isBodySketchTarget, type AnyRunView, type RunQueueView, type RunView } from '../../shared/runs'
+import { isAssetRun, isBodySketchTarget, type RunQueueView, type RunView } from '../../shared/runs'
 import type { StageView } from '../../shared/stages'
-import { runDestination } from './runQueue'
+import { assetStageKey, codexFailures, runDestination, targetKey } from './runQueue'
 import { usePopClose } from '../stage/usePopClose'
 import { aiRun, waitText, waitWords } from '../workspace/runWaitWords'
 import { elapsedText, queueText, workerLabel } from '../stage/words'
@@ -60,9 +60,6 @@ export function useMotionActions(root: string | null): MotionAction[] {
   return snapshot?.root === root ? snapshot.items : noActions
 }
 
-const assetStageKey = ({ assetId, stageId }: RunView['target']): string => `${assetId}/${stageId}`
-const targetKey = (run: AnyRunView): string | null => isAssetRun(run) ? assetStageKey(run.target)
-  : isBodySketchTarget(run.target) ? `sketch/${run.target.bodySketch.sketchId}` : null
 
 type StageStatus = { label: string; committedAt?: string }
 const noStages = new Map<string, StageStatus>()
@@ -123,13 +120,7 @@ export function RunsMenu({ root, queue, localWork }: { root: string | null; queu
   const actions = (nav?.actions ?? noActions).filter((a) => a.kind !== 'waiting' || !resultKeys.has(assetStageKey(a.target)))
   const active = queue ? [...queue.running, ...queue.waiting] : []
   const focus = active.filter(isAssetRun).find(aiRun)
-  const recentTargets = new Set(active.map(targetKey))
-  const recentFailures = queue?.recent.filter((run) => {
-    const key = targetKey(run)
-    if (!key || recentTargets.has(key)) return false
-    recentTargets.add(key)
-    return run.state === 'failed' && !!run.failure?.codexIssue
-  }) ?? []
+  const recentFailures = queue ? codexFailures(queue) : []
   const stages = useRunStages(root, [...recentFailures, ...(open ? [...active, ...pending] : focus ? [focus] : [])].filter(isAssetRun).map(({ target }) => target))
   const failed = recentFailures.filter((run) => !isAssetRun(run) ||
     !resolvedCodexFailure(run, stages.get(assetStageKey(run.target))?.committedAt))
