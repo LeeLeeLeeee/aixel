@@ -51,6 +51,8 @@ export interface ExportPreviewRow {
 }
 
 export interface ExportHistoryEntry {
+  rigConfiguration?: number
+  targetProfile?: { gameId: string; version: number }
   exportVersion: number
   at: string | null
   stages: { stageId: string; version: number }[]
