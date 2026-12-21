@@ -104,7 +104,7 @@ export function motionRedoReason(motion: RedoFindings, frameIds: readonly string
   // Older reports have prose only, without the issue kinds needed here.
   for (const { kind, frame, part, note } of motion.review?.issues ?? []) {
     if (rules.excludedReviewKinds.includes(kind)) continue
-    add(frame, `${part} · ${note}`, false)
+    add(frame ?? 0, `${part} · ${note}`, false)
   }
   pictureNotices.filter((notice) => !geometry(notice)).forEach(addPictureNotice)
 
@@ -115,7 +115,11 @@ export function motionRedoReason(motion: RedoFindings, frameIds: readonly string
     const optional = [...(pictures.get(number) ?? [])].filter((line) => !required.has(line)).slice(0, rules.pictureLinesPerCut)
     return [...required, ...optional].map((line) => `컷 ${number}: ${line}`)
   })
-  if (frameIds.length) lines.push(...[...(blocks.get(0) ?? [])].map((line) => `전체: ${line}`))
+  if (frameIds.length) {
+    const required = blocks.get(0) ?? new Set<string>()
+    const optional = [...(pictures.get(0) ?? [])].filter((line) => !required.has(line)).slice(0, rules.pictureLinesPerCut)
+    lines.push(...[...required, ...optional].map((line) => `전체: ${line}`))
+  }
   return lines.join('\n')
 }
 

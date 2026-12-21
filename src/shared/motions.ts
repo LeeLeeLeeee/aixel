@@ -441,7 +441,7 @@ export const MOTION_REVIEW_KINDS = ['rhythm', 'transition', 'weight', 'silhouett
 export type MotionReviewIssue = {
   kind: typeof MOTION_REVIEW_KINDS[number]
   part: string
-  frame: number
+  frame: number | null
   obvious: boolean
   note: string
 }

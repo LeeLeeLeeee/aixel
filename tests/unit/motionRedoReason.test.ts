@@ -84,6 +84,18 @@ describe('motionRedoReason', () => {
     expect(reason).not.toContain('외곽선 3칸')
   })
 
+  it('동작 전체 지적은 특정 컷에 붙이지 않는다', () => {
+    const view = findings()
+    view.review?.issues?.push(
+      { frame: null, kind: 'silhouette', part: '몸통', note: '외곽선의 모양이 다름', obvious: true },
+      { frame: null, kind: 'rhythm', part: '전체', note: '박자가 너무 빠름', obvious: true }
+    )
+    const reason = motionRedoReason(view, ['c4'], rules)
+    expect(reason).toContain('전체: 몸통 · 외곽선의 모양이 다름')
+    expect(reason).not.toContain('컷 4: 몸통 · 외곽선의 모양이 다름')
+    expect(reason).not.toContain('박자가 너무 빠름')
+  })
+
   it('종류 정보가 없는 그림 검토 글을 추측해서 채우지 않는다', () => {
     const view = findings()
     delete view.review?.issues

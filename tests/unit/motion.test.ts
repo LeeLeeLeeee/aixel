@@ -18,7 +18,7 @@ const pythonPath = process.env.AIXEL_TEST_PYTHON
 const cli = (tool: 'codex' | 'claude'): RunWorker => ({ type: 'cli', choice: { tool, model: null, account: null, effort: null } })
 const appWorker = { type: 'app', job: 'script', name: '한 장 움직이기' } as const
 const noop = (): void => {}
-const review = (summary: string, frame: number) => JSON.stringify({
+const review = (summary: string, frame: number | null) => JSON.stringify({
   requested: true, natural: false, summary,
   issues: [{ kind: 'rhythm', part: '몸통', frame, obvious: true, note: summary }]
 })
@@ -51,6 +51,38 @@ async function fixture(kind: 'hold' | 'draw') {
 
 // The scripts run real Pillow work: under a full parallel run some tests pass the default 5 seconds (alone, 2–3).
 describe.skipIf(!pythonPath)('motion stages with Pillow and NumPy', { timeout: 30_000 }, () => {
+  it.each([1, 2] as const)('keeps the valid picture-review answer and requests only missing answer %i', async missing => {
+    const { temp, target, prepare } = await fixture('hold')
+    const prepared = await prepare({ kind: 'stage' }, appWorker)
+    await acceptMotion(prepared, (await runHoldMotion(prepared, join(temp, 'hold'), {})).document, 'hold-run')
+
+    const check = await prepare({ kind: 'check', question: '' }, cli('claude'), (await openMotion(target)).draftHash)
+    const folder = join(temp, 'review')
+    const initial = await prepareMotionCli(check, folder)
+    expect(initial).toMatchObject({ repeatOnce: true })
+    expect(initial?.prompt).toContain('1~2의 정수')
+    expect(initial?.prompt).toContain('동작 전체에 해당하면 null')
+    const good = review('보관한 지적', null)
+    const bad = review('잘못된 컷 번호', 0)
+    const [first, second] = missing === 1 ? [bad, good] : [good, bad]
+    await initial?.saveFirstReview?.(first, noop)
+    if (missing === 2) {
+      expect(await prepareMotionCli(check, folder)).toMatchObject({ repeatOnce: false, reviewRetry: 2 })
+    }
+    await expect(completeMotionCli(check, folder, second, noop, first)).rejects.toThrow('읽은 답변은 보관했습니다')
+    expect((await openMotion(target)).review).toBeNull()
+
+    const retry = await prepare({ kind: 'check', question: '' }, cli('claude'), (await openMotion(target)).draftHash)
+    expect(await prepareMotionCli(retry, folder)).toMatchObject({ repeatOnce: false, reviewRetry: missing })
+    await expect(completeMotionCli(retry, folder, review('범위 밖 컷', 3), noop)).rejects.toThrow('읽은 답변은 보관했습니다')
+    await completeMotionCli(retry, folder, review('다시 받은 지적', 2), noop)
+    const { report, issues } = (await openMotion(target)).review!
+    expect(report).toContain('동작 전체 · 몸통 · 보관한 지적')
+    expect(report).toContain('2번 컷 · 몸통 · 다시 받은 지적')
+    expect(report).not.toContain('보관한 지적 /')
+    expect(issues?.map(({ frame }) => frame)).toEqual(missing === 1 ? [2, null] : [null, 2])
+  })
+
   it('moves the confirmed source, reviews just the pictures, confirms and sends a separate motion version', async () => {
     const { lib, assetId, temp, stage, target, prepare, base } = await fixture('hold')
     expect(await sendToGame(lib, assetId, 1)).toEqual({ version: 1, exportVersion: 1 })

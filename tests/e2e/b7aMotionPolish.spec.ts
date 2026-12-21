@@ -278,6 +278,24 @@ esac`))
 case "$*" in
   *"s 방향 1번 컷"*) if [ ! -f "$(dirname "$0")/continue" ]; then touch "$(dirname "$0")/continue"; exit 1; fi ;;
 esac`))
+        const reviewer = join(bin, 'claude')
+        const reviewScript = await readFile(reviewer, 'utf8')
+        const answer = (frame: number | null) => JSON.stringify({ message: JSON.stringify({
+          requested: true, natural: false, summary: '시험 검토',
+          issues: [{ kind: 'silhouette', part: '전체', frame, obvious: true, note: '실루엣이 어색합니다.' }]
+        }) })
+        await writeFile(reviewer, reviewScript.replace('#!/bin/sh', `#!/bin/sh
+case "$*" in
+  *"요청한 동작은"*)
+    bin="$(dirname "$0")"
+    printf '%s\\n' "$PWD" >> "$bin/review-calls"
+    if [ -f .review-once ] && mkdir "$bin/review-failed" 2>/dev/null; then
+      FAKE_PLAN='${answer(0)}' exec node "${join(process.cwd(), 'tests/fixtures/fake-cli.mjs')}" "$@"
+    fi
+    touch .review-once
+    FAKE_PLAN='${answer(null)}' exec node "${join(process.cwd(), 'tests/fixtures/fake-cli.mjs')}" "$@"
+    ;;
+esac`))
       }
       await sample.open(async page => {
         page.setDefaultTimeout(60000)
@@ -324,13 +342,35 @@ esac`))
           await expect(group).toContainText('n 방향 기다림', { timeout: 30000 })
           await expect(group).toContainText('걷기 1판 · 걷기-e 1판')
           await expect(group).toContainText('검토 없이 확정')
+          const review = group.getByRole('button', { name: '검토 요청 · AI', exact: true })
+          const names = ['걷기', '걷기-e']
+          const asset = await openAsset(fixture.library, assetId)
+          const readReviews = () => Promise.all(names.map(async name => (await openMotion({
+            root: fixture.library.root, assetId, stageId: motionStageId(asset.meta.motions[name])
+          })).review))
+          const calls = async () => (await readFile(join(bin, 'review-calls'), 'utf8').catch(() => '')).trim().split('\n').filter(Boolean)
+          await review.click()
+          await expect.poll(async () => (await calls()).length, { timeout: 90000 }).toBe(4)
+          await expect.poll(async () => (await readReviews()).filter(Boolean).length, { timeout: 90000 }).toBe(1)
+          const before = await readReviews()
+          const completed = before.findIndex(Boolean)
+          await expect(review).toBeEnabled({ timeout: 90000 })
+          await review.click()
+          await expect.poll(async () => (await readReviews()).filter(Boolean).length, { timeout: 90000 }).toBe(2)
+          const after = await readReviews()
+          expect(after[completed]).toEqual(before[completed])
+          expect(after[1 - completed]?.issues?.map(issue => issue.frame)).toEqual([null, null])
+          const history = await calls()
+          expect(history).toHaveLength(5)
+          expect(new Set(history.slice(0, 4)).size).toBe(2)
+          expect(history.slice(0, 4)).not.toContain(history[4])
         }
         const why = group.getByLabel('확정 까닭')
         await expect(why).toBeVisible({ timeout: 30000 })
         await expect(group.locator('button.primary')).toBeDisabled()
         await why.fill('자세 유지')
         await group.locator('button.primary').click()
-        await expect(work.locator('header')).toContainText(camera === 'quarter' ? '1판 확정 · 검토함' : '1판 확정 · 검토 안 함', { timeout: 60000 })
+        await expect(work.locator('header')).toContainText('1판 확정 · 검토함', { timeout: 60000 })
         const asset = await openAsset(fixture.library, assetId)
         for (const name of camera === 'quarter' ? ['걷기'] : ['걷기', '걷기-e']) {
           const view = await openMotion({ root: fixture.library.root, assetId, stageId: motionStageId(asset.meta.motions[name]) })
