@@ -70,6 +70,7 @@ export interface ErrorPlace {
 }
 
 export interface ErrorPicture {
+  recheckedLabel?: string
   bounds: ErrorBounds
   cells: ErrorPoint[]
   cellCount: number
