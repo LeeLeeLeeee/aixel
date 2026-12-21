@@ -13,8 +13,8 @@ import { hashJson, sha256 } from './hash'
 import { asInt, asRecord, asString } from './json'
 import { kindExporter } from './kinds/export'
 import { publishDoorSet } from './kinds/doorExport'
-import { checkedGameId, exportTargetId, gameExportDir } from './gameExport'
-import { directionDefaults, readCharacterSpec } from './stages/character'
+import { checkedGameId, exportTargetId, gameExportDir, publishedGameDir } from './gameExport'
+import { readCharacterSpec, readSavedCharacterSpec } from './stages/character'
 import { libraryPaths, readProfile, type Library } from './library'
 import { getMethod, type MethodExport } from './method'
 import { BASE_PICTURE, motionFrames } from './methods/pixel'
@@ -31,7 +31,7 @@ import { StageStore, type InputRef, type VersionFile } from './stage'
 import { body, changedCells } from './stages/pictures'
 import { withStageLock } from './stageLock'
 import { refuseHeld } from './migrationHold'
-import { characterViewpoint, MANNEQUIN_STAGE } from '../shared/mannequin'
+import { MANNEQUIN_STAGE } from '../shared/mannequin'
 import { EXPORT_MARKS_RECOVERY_FAILED, EXPORT_PLAN_CHANGED, STAND_MISSING, type ExpectedExportVersions, type ExportHistoryEntry, type ExportPreviewExclusion, type ExportPreviewRow } from '../shared/exportPreview'
 import type { KindExportFields } from '../shared/kinds'
 import type { TilesetExportFields } from '../shared/tileKinds'
@@ -341,8 +341,11 @@ export interface PublishedBundle {
 }
 
 export async function readPublishedBundle(asset: AssetHandle, selected?: string | null): Promise<PublishedBundle | null> {
-  const gameId = await exportTargetId(asset, selected)
-  const dir = gameExportDir(asset.lib.root, asset.meta.assetId, gameId)
+  return publishedFor(asset, await exportTargetId(asset, selected))
+}
+
+async function publishedFor(asset: AssetHandle, gameId: string | null): Promise<PublishedBundle | null> {
+  const dir = await publishedGameDir(asset, gameId)
   const path = join(dir, 'export.json')
   if (!(await exists(path))) return null
   const exportJson = await readJson(path) as PublishedBundle['exportJson']
@@ -352,13 +355,18 @@ export async function readPublishedBundle(asset: AssetHandle, selected?: string 
 
 async function previouslySentMotionsMissing(asset: AssetHandle, names: ReadonlySet<string>, target?: string | null): Promise<string[]> {
   const gameId = await exportTargetId(asset, target)
-  const published = await readPublishedBundle(asset, gameId)
+  const published = await publishedFor(asset, gameId)
   const archives = join(asset.dir, 'sent-bundles')
   const files = await exists(archives) ? await readdir(archives) : []
+  const forGame = (manifest: ExportJson) => gameId
+    ? (manifest.targetProfile ?? manifest.profile)?.gameId === gameId
+    : !manifest.targetProfile
+  const legacy = gameId ? await publishedFor(asset, null) : null
   const bundleMotions = await Promise.all(files.filter(name => /^[1-9]\d*$/.test(name)).map(async name => {
     const manifest = await readJson(join(archives, name, 'bundle', 'export.json')) as ExportJson
-    return (manifest.targetProfile?.gameId ?? null) === gameId ? manifest.motions : undefined
+    return forGame(manifest) ? manifest.motions : undefined
   }))
+  if (legacy && forGame(legacy.exportJson)) bundleMotions.push(legacy.exportJson.motions)
   const currentIds = new Set([...names].map(name => asset.meta.motions[name]).filter(Boolean))
   const missing = new Set<string>()
   for (const motions of [...bundleMotions, published?.exportJson.motions]) {
@@ -633,19 +641,22 @@ export async function checkGameTarget(asset: AssetHandle, selection: Awaited<Ret
   const profile = await readProfile(asset.lib, checkedGameId(gameId))
   if (profile.gameId !== gameId) throw new Error('받는 게임의 프로필 ID가 다릅니다.')
   selection.expectedVersions.targetProfile = { gameId, version: profile.version }
-  const spec = await readCharacterSpec(asset)
+  const saved = await readSavedCharacterSpec(asset)
+  const spec = saved ?? await readCharacterSpec(asset)
   const { bodySize } = await bundleBodySize(asset)
   const original = spec.profile
-  const creationHeight = bodySize?.personHeight ?? (original && original.gameId === asset.meta.profile?.gameId &&
-    original.version === asset.meta.profile.version ? original.referenceHeight : null)
+  const creationProfile = original && original.gameId === asset.meta.profile?.gameId &&
+    original.version === asset.meta.profile.version ? original : null
+  const creationHeight = bodySize?.personHeight ?? creationProfile?.referenceHeight
   if (creationHeight) selection.expectedVersions.creationHeight = creationHeight
-  const defaults = await directionDefaults(asset, spec)
-  const set = selection.directions?.document.directions?.set
-  if ((!set && !defaults.camera && defaults.view === 'top' && !asset.meta.directionSet) || (!profile.camera && profile.view === 'top')) {
+  // Imported assets without a request can only use the exact profile edition recorded at creation.
+  const source = saved ?? creationProfile
+  const set = selection.directions?.document.directions?.set ?? asset.meta.directionSet
+  const camera = set ?? (source && (spec.defaults.camera ?? original?.camera ?? (spec.defaults.view === 'side' ? 'side' : null)))
+  if (!camera || (!profile.camera && profile.view === 'top')) {
     selection.blockers.push('시점 미확인 · 캐릭터의 방향이나 받는 게임의 프로필에서 탑뷰와 쿼터뷰를 구분한 뒤 보내 주세요.')
     return
   }
-  const camera = set ?? characterViewpoint(defaults, asset.meta).camera
   const target = profile.camera ?? (profile.view === 'top' ? 'top-down' : 'side')
   selection.expectedVersions.targetCamera = target
   if (camera !== target) {
@@ -896,7 +907,13 @@ async function markExported(asset: AssetHandle, stageDir: string, pending: Pendi
 
 /** Writes the marks a stopped export left out, or drops a note whose bundle was never published. */
 async function finishPending(lib: Library, asset: AssetHandle, stageDir: string): Promise<void> {
-  if (!(await readPending(stageDir))) return
+  const note = await readPending(stageDir)
+  if (!note) return
+  if (note.targetGameId) {
+    const current = await publishedGameDir(asset, note.targetGameId)
+    const final = gameExportDir(lib.root, asset.meta.assetId, note.targetGameId)
+    if (current !== final) await rename(current, final)
+  }
   const pending = await pendingExport(lib, asset.meta.assetId, stageDir)
   if (pending) return markExported(asset, stageDir, pending)
   await rm(pendingPath(stageDir), { force: true })
@@ -904,14 +921,25 @@ async function finishPending(lib: Library, asset: AssetHandle, stageDir: string)
 
 // The published folders survive even if the local pending note was lost.
 async function lastPublishedVersion(asset: AssetHandle): Promise<number> {
-  const { lib, meta } = asset
-  const legacy = await publishedVersion(libraryPaths.export(lib.root, meta.assetId))
-  const root = join(lib.root, 'exports-by-game')
-  const last = Math.max(meta.lastExportVersion, legacy)
-  if (meta.kind !== 'character' || !await exists(root)) return last
-  const games = (await readdir(root, { withFileTypes: true })).filter(entry => entry.isDirectory() && !entry.name.startsWith('.'))
-  const versions = await Promise.all(games.map(entry => publishedVersion(join(root, entry.name, meta.assetId))))
-  return Math.max(last, ...versions)
+  const latest = await latestPublication(asset)
+  return Math.max(asset.meta.lastExportVersion, latest?.exportVersion ?? 0)
+}
+
+export async function latestPublication(asset: AssetHandle): Promise<{ exportVersion: number; at: string } | null> {
+  const root = join(asset.lib.root, 'exports-by-game')
+  const targets: (string | null)[] = [null]
+  if (asset.meta.kind === 'character' && await exists(root)) {
+    const games = await readdir(root, { withFileTypes: true })
+    for (const entry of games) if (entry.isDirectory() && !entry.name.startsWith('.')) targets.push(entry.name)
+  }
+  const bundles = await Promise.all(targets.map(id => publishedFor(asset, id)))
+  let latest = null
+  for (const bundle of bundles) {
+    if (!bundle) continue
+    const exportVersion = asInt(bundle.exportJson.exportVersion, 'export.json exportVersion', 1)
+    if (!latest || exportVersion > latest.exportVersion) latest = { exportVersion, at: bundle.at }
+  }
+  return latest
 }
 
 export async function publishedVersion(dir: string): Promise<number> {

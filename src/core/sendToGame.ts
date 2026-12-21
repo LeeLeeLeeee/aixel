@@ -48,8 +48,10 @@ const NO_BASE = '확정한 판이 없어 게임에 보낼 수 없습니다. 먼�
 export async function exportedAs(stage: StageStore, version: number): Promise<number | null> {
   const target = await exportTargetId(stage.asset)
   if (target) {
-    const history = await bundleHistory(stage.asset, await readPublishedBundle(stage.asset, target), target)
-    return history.find(row => (row.rigConfiguration ?? 1) === rigConfigurationNumber(stage.asset.meta) &&
+    const published = await readPublishedBundle(stage.asset, target)
+    if (!published) return null
+    const history = await bundleHistory(stage.asset, published, target)
+    return history.find(row => row.exportVersion === published.exportJson.exportVersion && (row.rigConfiguration ?? 1) === rigConfigurationNumber(stage.asset.meta) &&
       row.stages.some(mark => mark.stageId === stage.stageId && mark.version === version))?.exportVersion ?? null
   }
   const pending = await pendingExport(stage.asset.lib, stage.asset.meta.assetId, stage.dir)
