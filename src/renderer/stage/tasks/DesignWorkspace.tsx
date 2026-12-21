@@ -235,6 +235,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
   let extra: NonNullable<NonNullable<typeof navigation>['todo']>['secondary']
   let state = model.status ?? ''
   let detail: string | null | undefined = model.error ?? model.referenceNotice
+  let generationNotice: string | undefined
   if (prior !== null && (oldPixel || version)) {
     const title = version ? `디자인 ${version.version}판` : '이전 픽셀화 결과'
     next = action('작업본으로', () => setPrior(null))
@@ -422,9 +423,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     canvas = pair({ name: `시안 ${picked?.number}`, src: improve.before }, { name: '개선한 시안', src: improve.after }, improveFit)
     if (mapped && model.showFeatures && model.featureCount) canvas = <>{canvas}<div className="dw-improve-features">{model.numberedPicture}</div></>
     if (improve.state.kind === 'failed') detail = improve.state.error
-    if (flow.record?.last?.state === 'improved' && flow.record.last.generationNotice) {
-      detail = withGenerationNotice(detail ?? p.note ?? renderNote, flow.record.last.generationNotice)
-    }
+    if (flow.record?.last?.state === 'improved') generationNotice = flow.record.last.generationNotice
   } else {
     const working = pixel.state.kind === 'draft' || pixel.state.kind === 'ai'
     const waitingResult = pixel.state.kind === 'ready'
@@ -519,8 +518,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     }
     if (pixel.state.kind === 'failed') detail = pixel.state.error
     else if (!working) detail = pixel.staleWhy ?? pixel.heightWhy ?? (shown?.warnings?.join(' · ') || detail)
-    const notice = (flow.record?.pixelization.running ?? flow.record?.pixelization.last)?.generationNotice
-    if (notice) detail = withGenerationNotice(detail ?? p.note ?? renderNote, notice)
+    generationNotice = (flow.record?.pixelization.running ?? flow.record?.pixelization.last)?.generationNotice
   }
   const improvePicture = prior === null && step === '이미지 개선'
     ? compare === '번갈아 보기' && !flipped ? improve.before ?? improve.after : improve.after ?? improve.before
@@ -563,6 +561,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
   }))
   const comparable = prior === null && !makingRequest && !erasingNow && (step === '시안 고르기' ? !!picked?.preview && !!secondary?.preview
     : step === '이미지 개선' ? (!!improve.before || !!improve.after) : step === '픽셀화' && !!pixel.shown && !pixel.staleWhy)
+  const workspaceNote = [...new Set([p.note, detail, model.error, model.referenceNotice].filter(Boolean))].join(' / ') || renderNote
   const compareMode = compare === '밀어 보기' ? 'wipe' : compare === '겹쳐 보기' ? 'overlay' : compare === '끔' ? null : 'split'
   return (
     <div className={step === '시안 고르기' ? `dw dw-design${makingRequest && prior === null ? ' dw-asking' : ''}` : 'dw'} data-workspace-design="">
@@ -651,7 +650,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
               <button className="ws-btn" type="button" onClick={model.preview.retry}>다시 계산</button></div>}
         </div>} palette={null}
         checks={null} undo={erasingNow ? { ...undo, run: () => eraserRef.current?.undo(), disabledWhy: eraser.canUndo && !erasingSave ? null : '되돌릴 지우개 없음' } : undo}
-        redo={redo} note={detail ?? p.note ?? renderNote}
+        redo={redo} note={withGenerationNotice(workspaceNote, generationNotice)}
         info={[provenance(shownCandidate), shownStyle ? `화풍 ${styleWord(shownStyle)}` : '', step === '픽셀화' ? `팔레트 · ${pixel.paletteName}${assets?.palette ? ` · ${assets.palette.colors.length}색` : ''}` : assets?.palette ? `${assets.palette.name ?? '팔레트'} · ${assets.palette.colors.length}색` : ''].filter(Boolean).join(' · ')}>
         {p.dialogs}
         {step === '픽셀화' && sizeOpen && pixel.target && <PixelSizeDialog target={pixel.target} game={pixel.pixelSizeGame}

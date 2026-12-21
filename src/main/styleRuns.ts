@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { copyFile, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { basename, join } from 'node:path'
 import { drawingLimit } from '../core/ai/drawingLimit'
 import { canonicalJson } from '../core/hash'
 import { asInt, asString } from '../core/json'
@@ -27,6 +27,7 @@ import {
   STYLE_INFERENCE_MIN_IMAGES, type AixelStyleRunApi, type StyleCandidateTarget, type StyleImageRef,
   type StyleQuickFit, type StyleRedrawResult, type StyleReply
 } from '../shared/styles'
+import { PictureRecoveryError } from './runner/pictureFiles'
 import { codexCleanupJudge, codexStyleDraw } from './runner/runner'
 import { cancelStyleInference, cancelStylePixelization, cancelStyleRedraw, inferJobKey, redrawJobKey, styleRun } from './styleRunJobs'
 import { registerStyleRunHandlers } from './styles'
@@ -70,15 +71,25 @@ async function draw(
   }).catch(async (error: unknown) => {
     signal.throwIfAborted()
     const bytes = await readPng().catch(() => null)
-    if (!bytes) throw error
+    const recovery = error instanceof PictureRecoveryError ? error : null
+    if (!bytes && !recovery) throw error
     const folder = join(libraryPaths.styles(root), '.failed-draws')
-    const saved = join(folder, `${randomUUID()}.png`)
+    let saved: string
     try {
       await mkdir(folder, { recursive: true })
-      await writeFile(saved, bytes, { flag: 'wx' })
+      if (recovery) {
+        saved = await mkdtemp(join(folder, 'originals-'))
+        for (const file of recovery.originals) await copyFile(file, join(saved, basename(file)))
+        if (bytes) await writeFile(join(saved, 'candidate-1.png'), bytes, { flag: 'wx' })
+      } else {
+        saved = join(folder, `${randomUUID()}.png`)
+        await writeFile(saved, bytes!, { flag: 'wx' })
+      }
     } catch (cause) {
-      throw new Error(`${errorText(error)} · 그린 PNG 보관 실패 (${errorText(cause)})`, { cause: error })
+      const message = recovery ? generationNotice : errorText(error)
+      throw new Error(`${message} · 그린 PNG 보관 실패 (${errorText(cause)})`, { cause: error })
     }
+    if (recovery) throw new Error(`${recovery.message} ${generationNotice} · 보관 위치 ${saved}`, { cause: error })
     throw new Error(`${errorText(error)} · 그린 PNG를 ${saved}에 보관했습니다.`, { cause: error })
   })
   signal.throwIfAborted()

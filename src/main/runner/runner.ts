@@ -55,7 +55,8 @@ import { libraryPaths, openLibrary } from '../../core/library'
 import { documentHash, StageStore } from '../../core/stage'
 import { scriptCleanupReview, type CleanupJudge } from '../../core/stages/cleanupReview'
 import { withStageLock } from '../../core/stageLock'
-import { AgyPictureCountError, prepareAgyPixelization } from './agy'
+import { prepareAgyPixelization } from './agy'
+import { PictureRecoveryError, readablePng } from './pictureFiles'
 import { CodexPictures } from './codexPictures'
 import { createLineReader, oneLine, type LineEvent } from './activity'
 import { CODEX_FAILURES, watchCodexReconnect, type CodexFailure } from './codexReconnect'
@@ -406,6 +407,7 @@ function pictureRun(choice: RunChoice, cwd: string, options: PictureRunOptions, 
       try {
         await drawings?.pictures?.recover(cwd, stoppedAt.limit)
       } catch (error) {
+        if (error instanceof PictureRecoveryError) throw error
         throw new Error(`그림 원본을 가져오지 못했습니다. ${result}`, { cause: error })
       }
       signal.throwIfAborted()
@@ -1829,10 +1831,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       // A partial set of directions or parts cannot be accepted. Keep the numbered files in the run.
       if (generationStopped && generation && view.target.stageId !== '01-design') {
         const out = join(l.workDir, 'out')
-        const files = await exists(out) ? await readdir(out, { withFileTypes: true }) : []
-        const saved = new Set(files.filter(file => file.isFile()).map(file => file.name))
-        const missing = Array.from({ length: generation.limit }, (_, i) => `candidate-${i + 1}.png`).some(name => !saved.has(name))
-        if (missing) {
+        for (let i = 1; i <= generation.limit; i++) {
+          if ((await readablePng(join(out, `candidate-${i}.png`)))?.visible) continue
           const reason = `요청한 ${generation.limit}장을 다 받지 못했습니다. 다시 요청해 주세요.`
           return await finishFailed(l, reason, answer, 'result-missing')
         }
@@ -1875,7 +1875,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       await completeCli(l, answer, first, reviewCount)
     } catch (error) {
       if (l.cancelRequested) await finishCanceled(l)
-      else if (error instanceof AgyPictureCountError) await finishFailed(l, error.message, null, 'result-missing')
+      else if (error instanceof PictureRecoveryError) await finishFailed(l, error.message, null, 'result-missing')
       else if (error instanceof MissingFinishValuesError) await finishFailed(l, error.reason, error.message)
       else if (error instanceof PoseRefusedError) await finishFailed(l, error.reason, error.note, 'pose-refused')
       else {

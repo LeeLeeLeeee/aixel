@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, readdir, readFile, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { describe, expect, it } from 'vitest'
 import { createLineReader } from '../../src/main/runner/activity'
 import { collectAgyPictures } from '../../src/main/runner/agy'
@@ -43,6 +44,18 @@ describe('M12e agy 실행 읽기', () => {
     expect([...step(), ...step(3)].map(e => e.generationStart).filter(Boolean)).toEqual([SUB, SUB])
   })
 
+  it('그림 하위 대화 ID가 뒤늦게 생겨도 첫 ACTIVE와 같은 생성이다', () => {
+    const read = createLineReader('agy')
+    const step = (step_index?: number, conversation_id?: string) => read(line({ event: 'step_update', step_update: {
+      conversation_id: ID, step_index, state: 'ACTIVE', step_type: 'subagent',
+      subagent_info: { subagents: [{ type_name: 'image-generator', conversation_id }] }
+    } }))
+    const events = [...step(3), ...step(3, SUB), ...step(undefined, SUB)]
+    expect(new Set(events.map(e => e.generationStart).filter(Boolean)).size).toBe(1)
+    expect(events.some(e => e.session === SUB)).toBe(true)
+    expect(step(3, 'other').find(e => e.generationStart)?.generationStart).toBe('other')
+  })
+
   it('로그인 실패 결과는 그 오류 글로 끝난다', () => {
     const read = createLineReader('agy')
     expect(read(line({ event: 'result', result: { status: 'ERROR', response: '', error: 'authentication failed or timed out' } })))
@@ -69,24 +82,36 @@ describe('M12e agy 그림 가져오기', () => {
     const old = join(brain, ID, 'old.png')
     await writeFile(old, 'old')
     await utimes(old, new Date(since - 60_000), new Date(since - 60_000))
-    await writeFile(join(brain, ID, 'second.png'), 'second')
+    const image = blankImage(1, 1)
+    setPixel(image, 0, 0, '#abcdef')
+    const first = encodePng(image)
+    setPixel(image, 0, 0, '#112233')
+    const second = encodePng(image)
+    await writeFile(join(brain, ID, 'second.png'), second)
     await utimes(join(brain, ID, 'second.png'), new Date(since + 600), new Date(since + 600))
-    await writeFile(join(brain, ID, 'first.png'), 'first')
+    await writeFile(join(brain, ID, 'first.png'), first)
     await utimes(join(brain, ID, 'first.png'), new Date(since + 300), new Date(since + 300))
     await writeFile(join(brain, ID, 'notes.md'), 'x')
     await writeFile(join(brain, 'not-a-conversation', 'x.png'), 'x')
     expect(await collectAgyPictures(brain, [ID, 'not-a-conversation'], since, out, 3)).toBe(2)
-    expect((await readdir(out)).sort()).toEqual(['candidate-1.png', 'candidate-2.png'])
-    expect(await readFile(join(out, 'candidate-1.png'), 'utf8')).toBe('first')
-    expect(await collectAgyPictures(brain, [ID], since, join(root, 'out'), 1)).toBe(1)
-    // 07 방향, 동작 시트: every picture has a place, so two pictures for one place are refused rather than guessed.
+    expect((await readdir(out)).sort()).toEqual(['candidate-1.png', 'candidate-2.png', 'originals'])
+    expect(await readFile(join(out, 'candidate-1.png'))).toEqual(first)
+    await expect(collectAgyPictures(brain, [ID], since, out, 1)).rejects.toThrow(/원본 2장.*다시 요청.*직접/)
+    expect(await readFile(join(out, 'originals', 'original-3.png'))).toEqual(first)
+    expect(await readFile(join(out, 'originals', 'original-4.png'))).toEqual(second)
     const empty = join(root, 'empty')
     await mkdir(empty)
-    await expect(collectAgyPictures(brain, [ID], since, empty, 1, true)).rejects.toThrow(/2장.*원본은 실행 기록에 보존됨/)
+    await expect(collectAgyPictures(brain, [ID], since, empty, 1, true)).rejects.toThrow(/원본 2장.*다시 요청/)
     expect(await readdir(empty)).toEqual(['originals'])
-    expect(await readFile(join(empty, 'originals', 'original-1.png'), 'utf8')).toBe('first')
-    expect(await readFile(join(empty, 'originals', 'original-2.png'), 'utf8')).toBe('second')
-    expect(await collectAgyPictures(brain, [ID], since, join(root, 'out'), 2, true)).toBe(2)
+    expect(await readFile(join(empty, 'originals', 'original-1.png'))).toEqual(first)
+    expect(await readFile(join(empty, 'originals', 'original-2.png'))).toEqual(second)
+    await expect(collectAgyPictures(brain, [ID], since, empty, 3, true)).rejects.toThrow(/다시 요청/)
+    expect(await collectAgyPictures(brain, [ID], since, empty, 2, true)).toBe(2)
+    await writeFile(join(out, 'candidate-1.png'), 'earlier')
+    await expect(collectAgyPictures(brain, [ID], since, out, 2, true)).rejects.toThrow(/기존.*보존/)
+    expect(await readFile(join(out, 'candidate-1.png'), 'utf8')).toBe('earlier')
+    expect(await readFile(join(out, 'originals', 'original-5.png'))).toEqual(first)
+    expect(await readFile(join(out, 'originals', 'original-6.png'))).toEqual(second)
   }, 30_000)
 
   it('PNG 없이 JPG만 내면 까닭을 말하고 받지 않는다', async () => {

@@ -78,7 +78,8 @@ if (codex && plan.codexEvents) {
     out({ type: 'thread.started', thread_id })
     const folder = join(process.env.CODEX_HOME, 'generated_images', thread_id)
     await mkdir(folder, { recursive: true })
-    await copyFile(plan.generatedOriginal, join(folder, 'ig_first.png'))
+    await writeFile(join(folder, 'ig_first.png'), await readFile(plan.generatedOriginal))
+    if (plan.generatedSecond) await writeFile(join(folder, 'ig_second.png'), await readFile(plan.generatedSecond))
   }
   if (plan.savedOriginal) {
     await mkdir('out', { recursive: true })

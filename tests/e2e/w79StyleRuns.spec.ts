@@ -153,6 +153,25 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       expect(failedTrial).toMatchObject({ ok: false, error: expect.stringContaining(`모델 용량 부족 · 그린 PNG를 ${recoveredPath}에 보관했습니다.`) })
       expect(await readFile(recoveredPath)).toEqual(await readFile(raw))
 
+      await ai.setPlan({ ...excess, generatedOriginal: raw, generatedSecond: smooth, savedOriginal: raw })
+      const ambiguous = await page.evaluate((args) => window.aixelStyles.test(args), trial)
+      expect(ambiguous).toMatchObject({ ok: false, error: expect.stringMatching(/원본 2장.*다시 요청.*직접.*비용/) })
+      const bundle = (await readdir(recovered, { withFileTypes: true })).find(entry => entry.isDirectory())!
+      const folder = join(recovered, bundle.name)
+      expect(ambiguous).toMatchObject({ error: expect.stringContaining(folder) })
+      expect(await readFile(join(folder, 'original-1.png'))).toEqual(await readFile(raw))
+      expect(await readFile(join(folder, 'original-2.png'))).toEqual(await readFile(smooth))
+      expect(await readFile(join(folder, 'candidate-1.png'))).toEqual(await readFile(raw))
+
+      const clear = join(dir, 'transparent.png')
+      await writeFile(clear, encodePng(blankImage(1, 1)))
+      await ai.setPlan({ ...excess, generatedOriginal: clear })
+      const transparent = await page.evaluate((args) => window.aixelStyles.test(args), trial)
+      const extra = (await readdir(recovered)).find(name => name !== recoveredPng && name !== bundle.name)!
+      expect(transparent).toMatchObject({ ok: false, error: expect.stringMatching(/투명.*원본 1장.*비용/) })
+      expect(transparent).toMatchObject({ error: expect.stringContaining(join(recovered, extra)) })
+      expect(await readFile(join(recovered, extra, 'original-1.png'))).toEqual(await readFile(clear))
+
       const saved = await publishStyleDraft(library, draft.draftId, input)
       const { asset, defaults } = await createCharacter(root, { name: '기사', request: '종을 든 기사', gameId: null, partRig: 'biped', mannequin: true })
       const requestPath = join(asset.dir, 'character-request.json')

@@ -96,6 +96,7 @@ export function createLineReader(format: StreamFormat, generationCommand?: strin
   const tools = new Map<string, string>()
   const reads = new Map<string, string>()
   const denied = new Set<string>()
+  const agyStarts = new Map<string, { id: string; child: string }>()
   let lastMessage: string | null = null
 
   const deny = (id: string, description: string): LineEvent[] => {
@@ -224,8 +225,20 @@ export function createLineReader(format: StreamFormat, generationCommand?: strin
       .filter(Boolean).map((session) => ({ session }))
     if (step.step_type === 'subagent' && step.state === 'ACTIVE') {
       const images = subagents.filter((agent) => agent.type_name === 'image-generator')
-      const starts = images.map((agent, i) => text(agent.conversation_id) ||
-        (typeof step.step_index === 'number' ? `${text(step.conversation_id)}:${step.step_index}:${i}` : ''))
+      const starts = images.map((agent, i) => {
+        const child = text(agent.conversation_id)
+        const slot = typeof step.step_index === 'number' ? `${text(step.conversation_id)}:${step.step_index}:${i}` : ''
+        // A repeated ACTIVE may add a step number or a child ID. A different known child is a new drawing.
+        const prior = agyStarts.get(slot)
+        const same = !child || !prior?.child || prior.child === child
+        const start = agyStarts.get(child) ?? (same ? prior : undefined) ?? { id: child || slot, child }
+        if (child) {
+          start.child = child
+          agyStarts.set(child, start)
+        }
+        if (slot) agyStarts.set(slot, start)
+        return start.id
+      })
       return [...sessions, ...starts.filter(Boolean).map((generationStart) => ({ generationStart })),
         { activity: images.length ? '그림 그리는 중' : '하위 에이전트 부르는 중' }]
     }
