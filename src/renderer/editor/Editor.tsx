@@ -65,7 +65,7 @@ import { checkKey, flexSheetHint, QualityFinding, qualityRows } from '../stage/C
 import { isJointModelCheck } from '../../shared/characterSteps'
 import { cutRuleText, guideStopLines } from '../stage/tasks/PoseTask'
 import { PoseParts } from '../stage/tasks/PoseParts'
-import { pictureShortcutBlocked, WorkspaceFrame } from '../workspace/WorkspaceFrame'
+import { pictureShortcutBlocked, WorkspaceFrame, type WorkspacePopup } from '../workspace/WorkspaceFrame'
 import { ToolGroup, ToolSep, type WorkspaceTool } from '../workspace/WorkspaceTools'
 import { IconButton, type IconName } from '../common/IconButton'
 import { PixelTimeline } from '../workspace/timeline/PixelTimeline'
@@ -239,6 +239,8 @@ export function Editor({
   const reference = useDesignReference(target, character?.poseView === 'parts' ? 'rig-parts' :
     character?.poseView === 'pose' ? 'rig-pose' : undefined, !!character?.map, !!character?.map)
   const [view, setView] = useState<EditorView | null>(null)
+  // The loading and ready frames share the menu opened while restoring the editor.
+  const popup = useState<WorkspacePopup | null>(null)
   const [openError, setOpenError] = useState<{ text: string; detail?: string } | null>(null)
   const [note, setNote] = useState<Note | null>(null)
   // W89 a1: a new run end said by the character (its note, under a new key) is newer than the editor's last result;
@@ -1420,7 +1422,7 @@ export function Editor({
   if (!view) {
     return (
       <div className="app">
-        <CharacterStageFrame navigation={character} root={target.root} onLibrary={onBack} state={openError?.text ?? mapWords.loading}
+        <CharacterStageFrame navigation={character} popup={popup} root={target.root} onLibrary={onBack} state={openError?.text ?? mapWords.loading}
           legacy={<EditorHeader name="" stage="" onBack={onBack} crumbs={[libraryCrumb]} />}>
         {layerExitDialog}
         <p className="note ed-open-note">{openError ? `편집기 열기 실패 · ${openError.text}` : '작업본 읽는 중…'}</p>
@@ -2222,6 +2224,7 @@ export function Editor({
   </div> : jointTimeline
   return (
     <WorkspaceFrame
+      popup={popup}
       primaryShortcut={!!bodyWork && poseView === 'pose'}
       root={target.root}
       crumbs={[libraryCrumb, { label: view.assetName, onClick: layerPaint && onStage ? () => requestLayerExit(leaveForParent) : undefined,

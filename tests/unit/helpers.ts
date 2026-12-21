@@ -10,8 +10,23 @@ import { blankImage, encodePng, setPixel } from '../../src/core/png'
 registerBuiltinMethods()
 
 const dirs: string[] = []
+const tempWork = new Set<Promise<unknown>>()
+
+// Vitest can time out an async test without stopping writes to its fixture.
+export function finishBeforeTempCleanup(work: () => Promise<void>): () => Promise<void> {
+  return async () => {
+    const result = work()
+    tempWork.add(result)
+    try {
+      await result
+    } finally {
+      tempWork.delete(result)
+    }
+  }
+}
 
 afterEach(async () => {
+  await Promise.allSettled(tempWork)
   await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true })))
 })
 

@@ -599,3 +599,63 @@ test('W87 좁은 작업 화면의 선택 편집, 컷별 밑바탕, 외부 저장
     await fixture.dispose()
   }
 })
+
+test('컷 전환 중 첫 획을 막고 재시도는 새 컷에만 저장한다', async () => {
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('빠른 컷 전환')
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+  try {
+    const image = blankImage(24, 16)
+    for (let x = 3; x < 10; x++) setPixel(image, x, 3, rock)
+    const input = join(fixture.library.root, '..', 'source.png')
+    await writeFile(input, encodePng(image))
+    const { assetId } = await importPicture(fixture.library, input, { name: '두 컷 그림' })
+    const asset = await openAsset(fixture.library, assetId)
+    const stage = new StageStore<PixelDocument>(asset, '04-touch')
+    const before = (await stage.readDraft()).document
+    const second = duplicateFrame(before, 'f1')
+    await stage.applyEdit({ author: 'human', reason: '컷 복제', baseHash: documentHash(before), changes: second.changes })
+    const at = async (frame: string, x: number) => {
+      const doc = (await stage.readDraft()).document
+      const body = doc.layers.find(({ id }) => id === 'body')!
+      const grid = await layerGrid(doc, { blobs: asset.blobs }, body, frame)
+      return grid.cells[3 * doc.width + x]
+    }
+    await writeTestSettings(fixture.userData)
+    app = await electron.launch(fixture.launch)
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1280, height: 720 })
+    await page.evaluate(() => localStorage.setItem('aixel.editor.popKeysIntro', '1'))
+    await page.getByRole('button', { name: '두 컷 그림', exact: true }).click()
+    await page.getByRole('button', { name: '직접 고치기', exact: true }).click()
+    await expect(page.locator('.ed-hit')).toBeVisible()
+    const body = before.layers.find(({ id }) => id === 'body')!
+    await page.locator('.ws-row').getByRole('button', { name: body.name, exact: true }).click()
+    await page.keyboard.press('e')
+    const frames = ['f1', second.frameId]
+    const cuts = page.locator('.wt-cut')
+    await expect(cuts.first()).toHaveAttribute('aria-pressed', 'true')
+    for (let round = 0; round < 7; round++) {
+      const target = (round + 1) % 2
+      const x = 3 + round
+      const gate = await pauseIpc(app, EDITOR_IPC.act)
+      try {
+        await cuts.nth(target).click()
+        await gate.wait()
+        await clickPixel(page, x, 3)
+        await expect(page.locator('.ws-note')).toContainText('컷 바꾸는 중 · 다시 칠하기')
+        expect(await at(frames[0], x)).toBe(rock)
+        expect(await at(frames[1], x)).toBe(rock)
+      } finally {
+        await gate.resume()
+      }
+      await expect(cuts.nth(target)).toHaveAttribute('aria-pressed', 'true')
+      await clickPixel(page, x, 3)
+      await expect.poll(() => at(frames[target], x)).toBe(null)
+      expect(await at(frames[1 - target], x)).toBe(rock)
+    }
+  } finally {
+    await app?.close()
+    await fixture.dispose()
+  }
+})

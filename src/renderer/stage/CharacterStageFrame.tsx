@@ -15,6 +15,7 @@ export function CharacterStageFrame(p: {
   next?: WorkspaceCommand | null
   secondary?: NonNullable<CharacterNavigation['todo']>['secondary']
   bar?: ReactNode
+  popup?: React.ComponentProps<typeof WorkspaceFrame>['popup']
   canvasBar?: React.ComponentProps<typeof WorkspaceFrame>['canvasBar']
   note?: ReactNode
   openCheckSettings?: number
@@ -32,7 +33,7 @@ export function CharacterStageFrame(p: {
   if (!nav?.map) return <>{p.legacy}{p.children}</>
   const map = p.leave ? nav.map.map(step => step.open && p.leave ? { ...step, open: p.leave(step.open) } : step) : nav.map
   const todo = nav.todo && p.secondary ? { ...nav.todo, secondary: p.secondary } : nav.todo
-  return <WorkspaceFrame {...nav} map={map} todo={todo} root={p.root} crumbs={[{ label: mapWords.library, onClick: p.onLibrary }]}
+  return <WorkspaceFrame {...nav} popup={p.popup} map={map} todo={todo} root={p.root} crumbs={[{ label: mapWords.library, onClick: p.onLibrary }]}
     state={p.state} next={p.next ?? null} note={p.note} tools={null} palette={null} bar={p.bar} canvasBar={p.canvasBar}
     report={p.report} recheck={p.recheck} checkZoom={p.checkZoom}
     checks={p.checks ?? []} selectedCheck={p.selectedCheck} onCheck={p.onCheck} openCheckSettings={p.openCheckSettings}

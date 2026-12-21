@@ -345,6 +345,21 @@ test('R02 · 두발과 네발에서 부위 고르기, 표시 전환과 비교', 
         await expect(page.locator('.task-compare-line')).toContainText('관절 점 1개 옮김')
         await button(page, '밀어 보기 · 끔').click()
         await expect(button(page, '전후 비교 선')).toBeVisible()
+        await button(page, '밀어 보기 · 켬').click()
+        await underChip.hover()
+        const reloadedCell = (await stack.locator('.pose-part-mark rect').first().boundingBox())!
+        await page.mouse.move(reloadedCell.x + reloadedCell.width / 2, reloadedCell.y + reloadedCell.height / 2)
+        await expect(partName).toHaveText((await underChip.textContent())!)
+        // The upstream change refreshes the view while the same parts draft remains on screen.
+        const touch = new StageStore<PixelDocument>(assets[i], TOUCH)
+        const touchDraft = await touch.readDraft()
+        await touch.saveEdit({ author: 'human', reason: '팔레트에 한 색 추가', baseHash: documentHash(touchDraft.document),
+          changes: [{ type: 'value', path: ['palette'], before: touchDraft.document.palette, after: [...touchDraft.document.palette, '#ff00ff'] }] })
+        await touch.commitVersion('human')
+        await expect(page.getByText(/픽셀 손질 1판 기준 · 최신 2판/)).toBeVisible()
+        await expect(partName).toHaveText((await underChip.textContent())!)
+        await expect(underChip).toHaveClass(/pose-part-hover/)
+        await expect(stack.locator('.pose-part-mark rect').first()).toBeAttached()
         await backToLibrary(page)
       }
     })

@@ -20,7 +20,7 @@ import { versionRef } from '../../src/core/stages/state'
 import { EDITOR_IPC } from '../../src/shared/api'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { CHARACTER_TASK_IPC, type CharacterTaskTarget } from '../../src/shared/characterTasks'
-import { appWithRules, writeTestSettings } from './taskFixture'
+import { appWithRules, pauseIpc, writeTestSettings } from './taskFixture'
 import { SWING_PLAN, tallCopy, WALK_PLAN_6 } from './w81AssetFixture'
 import { openSheetSource, currentStage, expectMotion, openStage } from './w82Tabs'
 import { planAndDraw } from './stageScreen'
@@ -341,6 +341,38 @@ test('7-5. 관절 편집기에서 무기 관절 만들기', async ({}, testInfo)
       await expect(weapon).toHaveCount(0)
       await expect(page.locator('.ws-timeline .wt-row-name').getByText('무기 끝', { exact: true })).toBeVisible()
       await shot(page, testInfo, '05-weapon-made')
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('7-7. 작업본을 복원하는 동안 연 동작 메뉴가 유지된다', async () => {
+  const { fixture, open } = await tallCopy('W97 복원 중 동작 메뉴', { keepMotions: true })
+  try {
+    await open(async (page, app) => {
+      const tori = button(page, '톨').first()
+      await tori.click()
+      await chooseMotion(page, /^걷기/)
+      await expectMotion(page, '걷기')
+      await button(page, '라이브러리').click()
+      const gate = await pauseIpc(app, EDITOR_IPC.open)
+      const motionMenu = page.getByRole('menu', { name: '동작' })
+      const walk = motionMenu.getByRole('menuitemcheckbox', { name: /^걷기/ })
+      try {
+        await tori.click()
+        await gate.wait()
+        await expect(page.getByText('작업본 읽는 중…', { exact: true })).toBeVisible()
+        await page.locator('.ws-crumb-menu').first().click()
+        await expect(walk).toBeVisible()
+      } finally {
+        await gate.resume()
+      }
+      await expectMotion(page, '걷기')
+      await expect(walk).toBeVisible()
+      await walk.click()
+      await expect(motionMenu).toBeHidden()
+      await expectMotion(page, '걷기')
     })
   } finally {
     await fixture.dispose()

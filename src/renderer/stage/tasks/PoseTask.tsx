@@ -266,6 +266,7 @@ export function PoseRecutCard({ ask }: { ask: PoseRecutAsk }): React.JSX.Element
  * nothing. A new picture (parts cut again) drops what was found on the old one.
  */
 export interface PosePartPointer {
+  picture: string
   guides: readonly PartGuide[]
   name: (id: string) => string
   onHover: (id: string | null) => void
@@ -448,18 +449,18 @@ export function PoseLayers({ touch, guide, parts, rig, views, label, mark = null
   const size = useImageSize(touch)
   const scale = size ? fitScale(size, BOX) : 1
   const box = size ? { width: size.width * scale, height: size.height * scale } : BOX
-  const [under, setUnder] = useState<{ id: string; guides: readonly PartGuide[]; left: number; top: number; width: number; height: number; onDot: boolean } | null>(null)
+  const [under, setUnder] = useState<{ id: string; picture: string; left: number; top: number; width: number; height: number; onDot: boolean } | null>(null)
   // A comparison put in the picture's place while the mouse is on a part: the part is not left lit behind it.
   const lit = useRef<PosePartPointer['onHover'] | null>(null)
   lit.current = under ? pointer?.onHover ?? null : null
   useEffect(() => () => lit.current?.(null), [])
-  // 리뷰: a new picture (the parts cut again under a still mouse) drops the old name and light.
-  const guidesNow = pointer?.guides
+  // A new parts picture drops the old hover. Asset reloads can return fresh guides for the same picture.
+  const pictureNow = pointer?.picture
   useEffect(() => {
-    if (!under || under.guides === guidesNow) return
+    if (!under || under.picture === pictureNow) return
     pointer?.onHover(null)
     setUnder(null)
-  }, [guidesNow])
+  }, [pictureNow])
   // The cell under the mouse, from the stack's own box on screen, so it holds at any scale the picture is drawn.
   const at = (e: React.PointerEvent<HTMLDivElement> | React.MouseEvent<HTMLDivElement>) => {
     const r = e.currentTarget.getBoundingClientRect()
@@ -476,7 +477,7 @@ export function PoseLayers({ touch, guide, parts, rig, views, label, mark = null
     // 리뷰: said on every move over a part, so a light cleared elsewhere (a chip losing focus) comes back.
     if (id) pointer.onHover(id)
     else if (under) pointer.onHover(null)
-    setUnder(id ? { id, guides: pointer.guides, ...place } : null)
+    setUnder(id ? { id, picture: pointer.picture, ...place } : null)
   }
   const leave = (): void => {
     if (under) pointer?.onHover(null)
@@ -485,13 +486,13 @@ export function PoseLayers({ touch, guide, parts, rig, views, label, mark = null
   const click = (e: React.MouseEvent<HTMLDivElement>): void => {
     if (!pointer) return
     const { cell, onDot } = at(e)
-    const id = pointerPick(under, pointer.guides, cell, onDot)
+    const id = pointerPick(under, pointer, cell, onDot)
     if (!id) return
     pointer.onPick(id)
     // 리뷰: the chip that had focus clears the light as the click takes it; the part under the mouse stays lit.
     pointer.onHover(id)
   }
-  const shown = under && under.guides === pointer?.guides ? under : null
+  const shown = under && under.picture === pictureNow ? under : null
   const hooks = pointer ? { onPointerMove: move, onPointerLeave: leave, onClick: click } : {}
   return (
     <div className={`task-picture pose-picture pose-bg-${backdrop}`}>
@@ -908,8 +909,8 @@ export function PoseTask(p: {
   const colors = Object.fromEntries((s.parts?.partGuide ?? []).map(({ id, color }) => [id, color]))
   // W76hover: the part under the mouse on the picture is hovered and picked as its chip is.
   const partNames = bodyPartNames(s.parts?.body)
-  const pointer: PosePartPointer | null = pointerGuides.length ? {
-    guides: pointerGuides, name: (id) => partLabel(id, partNames), onHover: setHovered,
+  const pointer: PosePartPointer | null = partPicture && pointerGuides.length ? {
+    picture: partPicture.documentHash, guides: pointerGuides, name: (id) => partLabel(id, partNames), onHover: setHovered,
     onPick: (id) => setPicked((now) => (now === id ? null : id))
   } : null
   const pictureStatus = hidden ? hiddenLine(hidden) : stale ? '최신 아님' : null
