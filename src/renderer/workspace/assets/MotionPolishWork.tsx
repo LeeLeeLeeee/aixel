@@ -62,6 +62,8 @@ export function MotionPolishWork(props: Props) {
   const frames = data?.frames ?? []
   const i = Math.min(index, frames.length - 1)
   const frame = frames[i]
+  const footLine = frame?.footLine
+  const footDelta = footLine ? footLine.row - footLine.ground : 0
   const doc = session?.view?.document
   const all = doc?.kind === 'motion' ? doc.cuts.map(c => c.id) : []
   const dir = session?.directions.find(d => d.stageId === stageId)?.dir
@@ -176,6 +178,7 @@ export function MotionPolishWork(props: Props) {
       <section>
         <strong>{i + 1}번 · {failures(frame).length ? '확정 전 확인' : '✓ 5검사'}</strong>
         {shade && frame.shadeSkipped !== undefined && <span>더 어두운 허용색이 없어 원색 유지 {frame.shadeSkipped}칸</span>}
+        {footLine && <span>발 줄 {footLine.row} · 바닥선 {footLine.ground} · {footDelta === 0 ? '차이 없음' : footDelta < 0 ? '위 ' + -footDelta + 'px' : '아래 ' + footDelta + 'px'}</span>}
         <span>{problems(frame).join(' · ')}</span>
         <details><summary>검사 목록 · {issues.length}컷 (N)</summary>
           {frames.map((f,n) => problems(f).length ? <button key={f.id} onClick={() => { move(n); overlap(!!f.notices.length) }}>
