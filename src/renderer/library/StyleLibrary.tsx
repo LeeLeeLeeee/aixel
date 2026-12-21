@@ -56,6 +56,7 @@ function StyleLibraryScreen({ root, onOpenStyle, onNewStyle, onOpenDraft }: Prop
   const [unreadable, setUnreadable] = useState(0)
   const [listError, setListError] = useState('')
   const [usageError, setUsageError] = useState('')
+  const [recoveryError, setRecoveryError] = useState('')
   const [deleteError, setDeleteError] = useState('')
   const [draftError, setDraftError] = useState('')
   const [refresh, setRefresh] = useState(0)
@@ -73,6 +74,7 @@ function StyleLibraryScreen({ root, onOpenStyle, onNewStyle, onOpenDraft }: Prop
       setStyles(result.styles)
       setUnreadable(result.unreadable.length)
       setUsageError(result.usageError ?? '')
+      setRecoveryError(result.recoveryError ?? '')
       setListError('')
     }, fail)
     void window.aixelStyles.listDrafts(root).then(value).then((result) => {
@@ -136,7 +138,8 @@ function StyleLibraryScreen({ root, onOpenStyle, onNewStyle, onOpenDraft }: Prop
       {deleteError && <span role="status">지울 수 없음 · {deleteError}</span>}
       {draftError && <span role="status">초안 읽기 실패 · {draftError}</span>}
       {usageError && <span role="status">지울 수 없음 · {usageError}</span>}
-      {(listError || draftError || usageError) && <>
+      {recoveryError && <span role="status">{recoveryError}</span>}
+      {(listError || draftError || usageError || recoveryError) && <>
         <button type="button" className="btn" onClick={() => setRefresh((n) => n + 1)}>다시 읽기</button>
       </>}
     </div>
