@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { chmod, mkdir, readdir } from 'node:fs/promises'
+import { chmod, mkdir, readdir, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KeyRing } from '../../src/core/ai/keys'
@@ -10,6 +10,7 @@ import { exists, writeJsonAtomic } from '../../src/core/fsx'
 import { importPicture } from '../../src/core/importPicture'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { libraryPaths } from '../../src/core/library'
+import { claimRun, releaseRun, renewClaim } from '../../src/core/runClaims'
 import { StageStore } from '../../src/core/stage'
 import { discardMotionDraft, motionStageId } from '../../src/core/stages/motions'
 import { createRunner, type Runner } from '../../src/main/runner/runner'
@@ -257,6 +258,124 @@ describe('실행 시작과 동작 초안 버리기', () => {
     await writeJsonAtomic(join(asset.dir, '.run-claims', 'gone-run.json'), left)
     try {
       await discardMotionDraft({ root: lib.root, assetId, stageId }, checkRuns(runner, lib.root, assetId))
+      expect(await claimFiles(lib.root, assetId)).toEqual([])
+    } finally {
+      await runner.stopAll('시험 끝')
+    }
+  })
+  // review-runrace2 2: work whose claim was taken as left behind, going on after the motion was discarded, does not make
+  // the stage folder again with its writes (check records, pose-overrides): they fail.
+  it('claim을 쥔 짓기가 지워진 단계 폴더를 다시 만들지 않는다', async () => {
+    const { lib, assetId, stageId, stage } = await motionAsset()
+    const runner = await makeRunner()
+    try {
+      // Folders below the stage, while it is there, are made as needed.
+      await runner.withStageClaim({ root: lib.root, assetId, stageId }, () => writeJsonAtomic(join(stage.dir, 'checks', 'a', 'rig.json'), {}))
+      expect(await exists(join(stage.dir, 'checks', 'a', 'rig.json'))).toBe(true)
+      await expect(runner.withStageClaim({ root: lib.root, assetId, stageId }, async () => {
+        await rm(stage.dir, { recursive: true, force: true })
+        await writeJsonAtomic(join(stage.dir, 'checks', 'rig.json'), { failures: [] })
+      })).rejects.toThrow()
+      expect(await exists(stage.dir)).toBe(false)
+    } finally {
+      await runner.stopAll('시험 끝')
+    }
+  })
+
+  // review-runrace2 4: a run is listed (and so may be started by the queue) only once its records are saved.
+  it('실행 기록을 저장하기 전에는 실행을 대기열에 올리지 않는다', async () => {
+    const { lib, assetId, stageId } = await motionAsset()
+    const runner = await makeRunner()
+    const write = fsx.writeFileAtomic
+    let reached: () => void = () => undefined
+    const atSave = new Promise<void>((done) => { reached = done })
+    let open: () => void = () => undefined
+    const gate = new Promise<void>((done) => { open = done })
+    vi.spyOn(fsx, 'writeFileAtomic').mockImplementation(async (file, data, hooks) => {
+      if (String(file).endsWith('/run.json')) {
+        reached()
+        await gate
+      }
+      return write(file, data, hooks)
+    })
+    try {
+      const starting = runner.start(redo(lib.root, assetId, stageId))
+      await atSave
+      expect(await runner.assetRuns(lib.root, assetId)).toEqual([])
+      open()
+      expect(await starting).toMatchObject({ ok: true })
+      expect(await runner.assetRuns(lib.root, assetId)).toHaveLength(1)
+    } finally {
+      open()
+      await runner.stopAll('시험 끝')
+    }
+  })
+
+  // review-runrace2 11: a start still reading the library when the app begins closing is waited for and lists nothing.
+  it('라이브러리를 읽는 중인 시작도 앱 닫기가 기다리고 실행을 남기지 않는다', async () => {
+    const { lib, assetId } = await motionAsset()
+    const runner = await makeRunner()
+    const blocks: RunStartRequest = {
+      target: { root: lib.root, assetId, stageId: 'mannequin' }, task: { kind: 'blocks', job: 'a'.repeat(64) } as RunStartRequest['task'],
+      worker: { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: null } }, seenDraftHash: null
+    }
+    const starting = runner.start(blocks)
+    const stopping = runner.stopAll('앱 닫기')
+    expect(stopping).toBeDefined()
+    await stopping
+    expect(await starting).toMatchObject({ ok: false, error: '앱을 닫는 중입니다.' })
+    expect(await runner.assetRuns(lib.root, assetId)).toEqual([])
+  })
+
+  it('앱을 닫기 시작한 뒤에는 짓기를 시작하지 않는다', async () => {
+    const { lib, assetId, stageId } = await motionAsset()
+    const runner = await makeRunner()
+    await runner.stopAll('앱 닫기')
+    let ran = false
+    await expect(runner.withStageClaim({ root: lib.root, assetId, stageId }, async () => { ran = true })).rejects.toThrow('앱을 닫는 중입니다.')
+    expect(ran).toBe(false)
+    expect(await claimFiles(lib.root, assetId)).toEqual([])
+  })
+
+  // review-runrace2 12: a renewal on its way when the claim is let go does not bring the claim back.
+  it('갱신 중에 claim을 풀어도 늦은 갱신이 다시 만들지 않는다', async () => {
+    const { lib, assetId } = await motionAsset()
+    const dir = libraryPaths.asset(lib.root, assetId)
+    const claim = { runId: 'r1', stageId: 'motion-x', owner: null, at: new Date().toISOString() }
+    await claimRun(dir, claim)
+    const write = fsx.writeJsonAtomic
+    let reached: () => void = () => undefined
+    const atWrite = new Promise<void>((done) => { reached = done })
+    let open: () => void = () => undefined
+    const gate = new Promise<void>((done) => { open = done })
+    vi.spyOn(fsx, 'writeJsonAtomic').mockImplementation(async (file, data, hooks) => {
+      if (String(file).endsWith('r1.json')) {
+        reached()
+        await gate
+      }
+      return write(file, data, hooks)
+    })
+    const renewing = renewClaim(dir, claim)
+    await atWrite
+    const releasing = releaseRun(dir, 'r1')
+    await new Promise((done) => setTimeout(done, 20))
+    open()
+    await Promise.all([renewing, releasing])
+    expect(await claimFiles(lib.root, assetId)).toEqual([])
+  })
+
+  // review-runrace2 13: a start that gets no run number (or folder) after making its AI draft leaves no AI draft.
+  it('실행 번호를 받지 못하면 AI 작업본을 남기지 않는다', async () => {
+    const { lib, assetId, stageId, stage } = await motionAsset()
+    const runner = await makeRunner()
+    const write = fsx.writeJsonAtomic
+    vi.spyOn(fsx, 'writeJsonAtomic').mockImplementation(async (file, data, hooks) => {
+      if (String(file).endsWith('/runs.json')) throw new Error('시험용 번호 오류')
+      return write(file, data, hooks)
+    })
+    try {
+      expect(await runner.start(redo(lib.root, assetId, stageId))).toMatchObject({ ok: false, error: '시험용 번호 오류' })
+      expect(await exists(join(stage.dir, 'ai'))).toBe(false)
       expect(await claimFiles(lib.root, assetId)).toEqual([])
     } finally {
       await runner.stopAll('시험 끝')

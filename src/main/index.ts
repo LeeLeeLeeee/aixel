@@ -117,19 +117,20 @@ void app.whenReady().then(registerEffectTemplateIpc)
 // AI runs (M2): one queue for CLI runs and in-app jobs.
 import { registerRunIpc, stopRuns } from './runner/ipc'
 import { pendingRedoDrafts } from '../core/stages/redoDrafts'
+import { QUIT_DEADLINE_MS, QUIT_SAVE_LIMIT_MS, quitStep } from './quitStep'
 void app.whenReady().then(registerRunIpc)
-const QUIT_DEADLINE_MS = 10_000
 let runsStopped = false
-let deadlinePassed = false
+let savingDrafts = false
 let finalQuit = false
-let quitWatchdog: NodeJS.Timeout | undefined
+let quitAskedAt = 0
+const quitWatchdogs: NodeJS.Timeout[] = []
 
 function finishQuit(): void {
   // A window can veto its close while the map's save queue drains and close itself when ready.
-  if (BrowserWindow.getAllWindows().length) return
-  if (deadlinePassed) {
+  const step = quitStep({ elapsedMs: Date.now() - quitAskedAt, stopped: runsStopped, saving: savingDrafts, windows: BrowserWindow.getAllWindows().length })
+  if (step === 'exit') {
     app.exit(0)
-  } else if (runsStopped && !finalQuit) {
+  } else if (step === 'quit' && !finalQuit) {
     finalQuit = true
     app.quit()
   }
@@ -140,25 +141,36 @@ app.on('before-quit', (event) => {
   event.preventDefault()
   if (quitting) return
   quitting = true
-  quitWatchdog = setTimeout(() => {
-    deadlinePassed = true
-    finishQuit()
-  }, QUIT_DEADLINE_MS)
+  quitAskedAt = Date.now()
+  // review-runrace2 10: checked again when runs get no more time, and at the last when saves get no more either.
+  quitWatchdogs.push(setTimeout(finishQuit, QUIT_DEADLINE_MS), setTimeout(finishQuit, QUIT_SAVE_LIMIT_MS))
   // review-runrace 7: redo request words still being written finish before the app goes.
-  const waits = [stopRuns(), pendingRedoDrafts()].filter((wait): wait is Promise<void> => wait !== undefined)
+  const drafts = pendingRedoDrafts()
+  const waits = [stopRuns(), drafts].filter((wait): wait is Promise<void> => wait !== undefined)
   const stopping = waits.length ? Promise.all(waits).then(() => undefined) : undefined
   runsStopped = !stopping
   void stopping?.catch((error: unknown) => console.warn('실행을 멈추지 못했습니다', error)).finally(() => {
     runsStopped = true
     setImmediate(finishQuit)
   })
-  // Electron must finish the canceled before-quit callback before closing windows.
-  setImmediate(() => {
+  const closeWindows = (): void => {
     for (const win of BrowserWindow.getAllWindows()) win.close()
     finishQuit()
+  }
+  if (!drafts) {
+    // Electron must finish the canceled before-quit callback before closing windows.
+    setImmediate(closeWindows)
+    return
+  }
+  // review-runrace2 10: the windows stay, saying so, until the words are written.
+  savingDrafts = true
+  for (const win of BrowserWindow.getAllWindows()) win.setTitle('저장 중 · 끝나면 닫힙니다')
+  void drafts.finally(() => {
+    savingDrafts = false
+    setImmediate(closeWindows)
   })
 })
-app.once('quit', () => clearTimeout(quitWatchdog))
+app.once('quit', () => { for (const watchdog of quitWatchdogs) clearTimeout(watchdog) })
 
 // Character stages (M2).
 import { registerStageIpc } from './stages'

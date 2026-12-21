@@ -47,10 +47,10 @@ import { bodySketchPrompt, readBodySketch, sketchesDir, sketchOutputCount, sketc
 import { createAiDraft, openAiDraft, removeAiDraft } from '../../core/aiDraft'
 import { assertCurrentMethodRun, setMethodRun, withMethodRunLock } from '../../core/ai/methodAccess'
 import { MANNEQUIN_LIBRARY_KEY, type KeyRing } from '../../core/ai/keys'
-import { openAsset, type AssetHandle } from '../../core/asset'
+import { assetPaths, openAsset, type AssetHandle } from '../../core/asset'
 import { finishTransfer, pendingBlockRun } from '../../core/stages/blocks'
 import { launchBlockJob, finishBlockJob } from '../../core/stages/blockJob'
-import { exists, readJson, writeFileAtomic, writeJsonAtomic } from '../../core/fsx'
+import { exists, keepingFolders, readJson, writeFileAtomic, writeJsonAtomic } from '../../core/fsx'
 import { libraryPaths, openLibrary } from '../../core/library'
 import { claimRun, releaseRun, renewClaim, withRunClaims, type RunClaim } from '../../core/runClaims'
 import { documentHash, StageStore } from '../../core/stage'
@@ -476,6 +476,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   let closing = false
   /** Starts and other work holding a claim on their stage (`runClaims`), by claim id: a start is not listed in `runs` yet. */
   const claiming = new Map<string, Promise<unknown>>()
+  /** review-runrace2 11: every start from its first step, for `stopAll` to wait on (before it holds a claim too). */
+  const starting = new Set<Promise<unknown>>()
   const owner = newOwner((runId) => {
     if (claiming.has(runId)) return true
     const l = runs.get(runId)
@@ -865,8 +867,14 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     }
   }
 
-  const start = async (request: RunStartRequest, companionOf?: string, sheetFrom?: Live<P, S>): Promise<RunActResult> => {
-    if (closing) return refuse('앱을 닫는 중입니다.')
+  const start = (request: RunStartRequest, companionOf?: string, sheetFrom?: Live<P, S>): Promise<RunActResult> => {
+    if (closing) return Promise.resolve(refuse('앱을 닫는 중입니다.'))
+    const going = startNow(request, companionOf, sheetFrom)
+    starting.add(going)
+    return going.finally(() => starting.delete(going))
+  }
+
+  const startNow = async (request: RunStartRequest, companionOf?: string, sheetFrom?: Live<P, S>): Promise<RunActResult> => {
     const problem = startProblem(request)
     if (problem) return refuse(problem)
     const root = resolve(request.target.root)
@@ -878,6 +886,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       const runId = newRunId()
       const folder = runFolder(target, runId)
       const view = queuedView({ ...request, target }, runId, await nextNumber(root), null, [])
+      // review-runrace2 11: the app may have begun closing while this start waited.
+      if (closing) return refuse('앱을 닫는 중입니다.')
       mkdirSync(join(folder, 'work'), { recursive: true })
       const l = makeLive({ version: 1, view, request: { ...request, target }, aiDraft: null, fresh: false, candidateIds: [], owner }, folder)
       await save(l)
@@ -898,14 +908,19 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
    * while held; let go however the work ends (a file that cannot be removed is cleared by the next discard).
    */
   const holdClaim = <T>(target: RunTarget, id: string, work: () => Promise<T>): Promise<T> => {
+    // review-runrace2 11: work asked for after the app began closing is not begun (`stopAll` no longer waits for it).
+    if (closing) return Promise.reject(new Error('앱을 닫는 중입니다.'))
     const assetDir = libraryPaths.asset(target.root, target.assetId)
     const claim = (): RunClaim => ({ runId: id, stageId: target.stageId, owner, at: now() })
+    // review-runrace2 2: a motion stage removed while this work goes on (its claim taken as left behind) is not made
+    // again by its writes; they fail instead.
+    const kept = isMotionStage(target.stageId) ? [assetPaths.stage(libraryPaths.asset(target.root, target.assetId), target.stageId)] : []
     const going = (async () => {
       await claimRun(assetDir, claim())
       const renew = setInterval(() => { renewClaim(assetDir, claim()).catch(() => undefined) }, CLAIM_RENEW_MS)
       renew.unref?.()
       try {
-        return await work()
+        return await keepingFolders(kept, work)
       } finally {
         clearInterval(renew)
         for (let tries = 0; tries < 3; tries++) {
@@ -996,12 +1011,19 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       }
       aiDraft = openAiDraft(prepared.asset, target.stageId, runId).stageId
     }
-    const number = await nextNumber(root)
+    let number: number
+    try {
+      number = await nextNumber(root)
+      mkdirSync(join(folder, 'work'), { recursive: true })
+    } catch (error) {
+      // review-runrace2 13: a start that gets no number or folder leaves no AI draft behind.
+      await Promise.allSettled([rm(folder, { recursive: true, force: true }), ...(aiDraft ? [removeAiDraft(prepared.asset, target.stageId, runId)] : [])])
+      return refuse(errorText(error))
+    }
     const view: RunView = {
       ...queuedView({ ...request, target }, runId, number, baseHash, (prepared.inputs ?? []).map(({ stageId, version }) => ({ stageId, version }))),
       ...(companionOf ? { companionOf } : {})
     }
-    mkdirSync(join(folder, 'work'), { recursive: true })
     const l = makeLive({ version: 1, view, request: { ...request, target }, aiDraft, fresh: draftStart?.from === 'document', candidateIds: [], owner }, folder)
     l.prepared = prepared
     if (sheetFrom) view.sheetRunId = sheetFrom.record.view.runId
@@ -1039,9 +1061,11 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         await underClaims(target, async () => {
           // Picked in the same step that lists this run: of two starts that overlap, the later cuts the earlier.
           before = superseded()
-          runs.set(runId, l)
           if (opts.bridge.serializePreparedRun) await writeJsonAtomic(join(folder, 'prepared.json'), opts.bridge.serializePreparedRun(prepared))
           await save(l)
+          // review-runrace2 4: listed (and so started by the queue) only once its records are saved, so a failed save
+          // never removes the folder of a run that is going.
+          runs.set(runId, l)
         })
       } catch (error) {
         // review-runrace 9: a run whose record was not saved is not left queued in memory.
@@ -2309,7 +2333,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       closing = true
       const active = [...runs.values()].filter((l) => !l.foreign && !ended(l.record.view.state))
       // review-runrace 8: starts and other claimed work still going; a start lists no run once closing (`underClaims`).
-      const holding = [...claiming.values()].map((going) => going.catch(() => undefined))
+      const holding = [...claiming.values(), ...starting].map((going) => going.catch(() => undefined))
       if (!active.length && !holding.length) return undefined
       return Promise.allSettled([...holding, ...active.map(async (l) => {
         if (!l.publishing && !l.ending) return cancel(l.record.view.runId, reason, true)

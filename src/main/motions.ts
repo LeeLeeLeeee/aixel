@@ -92,7 +92,8 @@ export function registerMotionsIpc(): void {
     return true
   })
   ipcMain.handle(MOTIONS_IPC.readRedoDrafts, (_event, target: StageTarget) => readRedoDrafts(target))
-  ipcMain.handle(MOTIONS_IPC.saveRedoDraft, (_event, target: StageTarget, key: string, draft: StoredRedoDraft | null, at: number) => saveRedoDraft(target, key, draft, at))
+  ipcMain.handle(MOTIONS_IPC.saveRedoDraft, (_event, target: StageTarget, key: string, draft: StoredRedoDraft | null, base: number, by: string) =>
+    saveRedoDraft(target, key, draft, base, by))
   ipcMain.handle(MOTIONS_IPC.switchPicture, (_event, target: StageTarget, seenDraftHash: string | null) => switchMotionPicture(target, seenDraftHash))
   ipcMain.handle(MOTIONS_IPC.stopPick, (_event, target: Omit<StageTarget, 'stageId'>, name: string) =>
     stopPickMotion(target, name))

@@ -37,7 +37,7 @@ import { decodePng, encodePng, type Rgba } from '../png'
 import { documentHash, StageStore, type DraftFile, type InputRef, type VersionFile } from '../stage'
 import { exportStageOf } from './kinds'
 import { withStageLock } from '../stageLock'
-import { releaseRun, stageClaims, withRunClaims, type RunClaim } from '../runClaims'
+import { dropClaim, stageClaims, withRunClaims, type RunClaim } from '../runClaims'
 import { pinnedAssetInputs } from './assetInputs'
 import { mannequinProblem, PARTS, partRigProblem, stageAsset, TOUCH } from './character'
 import { characterTaskIds } from './characterTaskKinds'
@@ -235,7 +235,7 @@ export async function discardMotionDraft(target: StageTarget, checkRuns: (name: 
     const claims = await stageClaims(asset.dir, [...ids])
     await checkRuns(name, [...ids], claims)
     // review-runrace 10: the claims left behind (their holder let go or stopped renewing) go with the motion.
-    await Promise.all(claims.map(({ runId }) => releaseRun(asset.dir, runId)))
+    await Promise.all(claims.map(({ runId }) => dropClaim(asset.dir, runId)))
     for (const [key, id] of Object.entries(asset.meta.motions)) {
       if (ids.has(motionStageId(id))) delete asset.meta.motions[key]
     }

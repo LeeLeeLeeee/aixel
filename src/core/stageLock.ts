@@ -5,7 +5,7 @@ import { setTimeout } from 'node:timers/promises'
 import { exists } from './fsx'
 
 const STALE_MS = 30_000
-const WAIT_MS = 60_000
+export const LOCK_WAIT_MS = 60_000
 
 // Acquired inside any graph/export lock. Hold changes and regular saves both replace meta.json.
 export function withMetaLock<T>(dir: string, work: () => Promise<T>): Promise<T> {
@@ -15,7 +15,7 @@ export function withMetaLock<T>(dir: string, work: () => Promise<T>): Promise<T>
 export async function withStageLock<T>(path: string, fn: () => Promise<T>): Promise<T> {
   const owner = `${process.pid}-${randomUUID()}`
   const tokenPath = join(path, owner)
-  const deadline = Date.now() + WAIT_MS
+  const deadline = Date.now() + LOCK_WAIT_MS
   while (true) {
     if (await acquire(path, owner, tokenPath)) break
     if (Date.now() >= deadline) throw new Error('작업본 저장이 끝나지 않았습니다. 잠시 뒤 다시 시도해 주세요')

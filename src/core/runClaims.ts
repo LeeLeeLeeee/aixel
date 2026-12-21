@@ -31,13 +31,23 @@ export async function claimRun(assetDir: string, claim: RunClaim): Promise<void>
   })
 }
 
-/** The holder's renewal of its claim (a lease: a claim not renewed for a while is taken as left behind). */
+/**
+ * The holder's renewal of its claim (a lease: a claim not renewed for a while is taken as left behind). Under the
+ * claims lock, as the release is (review-runrace2 12): a renewal still on its way never brings back a released claim.
+ */
 export async function renewClaim(assetDir: string, claim: RunClaim): Promise<void> {
   const path = join(claimsDir(assetDir), `${claim.runId}.json`)
-  if (await exists(path)) await writeJsonAtomic(path, claim)
+  await withRunClaims(assetDir, async () => {
+    if (await exists(path)) await writeJsonAtomic(path, claim)
+  })
 }
 
 export async function releaseRun(assetDir: string, runId: string): Promise<void> {
+  await withRunClaims(assetDir, () => dropClaim(assetDir, runId))
+}
+
+/** `releaseRun` for a caller that holds `withRunClaims` already. */
+export async function dropClaim(assetDir: string, runId: string): Promise<void> {
   await rm(join(claimsDir(assetDir), `${runId}.json`), { force: true })
 }
 

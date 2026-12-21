@@ -223,7 +223,12 @@ export function MotionEditorRun({ target, docHash, canvas, layer, selection, che
         ...(selectedLayer ? { editorSelection: { frameId, layerId: selectedLayer.id } } : {})
       })
       if (!started.ok) return setError(started.error)
-      await clearMotionRedoDraft(reasonKey)
+      // review-runrace2 9: the request went; words that could not be removed are said so (and tried again).
+      try {
+        await clearMotionRedoDraft(reasonKey)
+      } catch (err) {
+        return setError(`다시 요청은 보냈지만 저장한 글을 지우지 못했습니다(다시 시도 중): ${err instanceof Error ? err.message : String(err)}`)
+      }
       setOpen(false)
       const scope = selectedLayer ? `컷 ${cut}의 고른 곳` : `컷 ${numbers.join(', ')}`
       onStarted(started.message ?? (drawn && !selectedLayer

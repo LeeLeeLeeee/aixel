@@ -671,6 +671,18 @@ export interface StoredRedoDraft {
   cuts: Record<string, string>
 }
 
+/**
+ * review-runrace2 5: one request's words as kept (null once sent), with the file's revision they were written at.
+ * Revisions only go up, under the file's lock, so windows (and processes) agree on which change came last.
+ */
+export interface StoredRedoEntry {
+  draft: StoredRedoDraft | null
+  rev: number
+}
+
+/** A save written (its revision), or refused because another window changed the words after `base` (what is kept). */
+export type RedoSaveAnswer = { rev: number } | { conflict: StoredRedoEntry }
+
 export interface AixelMotionsApi {
   redoRules: MotionRedoRuleFile
   /** W99 k4: `resources/rules/motionPlan.json` (cut count, time and word limits of a plan). */
@@ -712,9 +724,12 @@ export interface AixelMotionsApi {
   resumePick(target: AssetTarget, name: string, worker: RunWorker, replan?: PickReplan): Promise<{ job: PickJob; resumed: boolean } | null>
   discardDraft(target: StageTarget): Promise<boolean>
   /** issues-final 35: the redo request words a person wrote on this motion, by request key (kept in its stage folder). */
-  readRedoDrafts(target: StageTarget): Promise<Record<string, StoredRedoDraft>>
-  /** Keeps one request's words written at `at` (ms), or marks them removed (null); an older save than the kept one is dropped. */
-  saveRedoDraft(target: StageTarget, key: string, draft: StoredRedoDraft | null, at: number): Promise<void>
+  readRedoDrafts(target: StageTarget): Promise<Record<string, StoredRedoEntry>>
+  /**
+   * Keeps one request's words, or marks them removed (null), over revision `base` (the one the window read or wrote
+   * last); `by` names the window. A change another window made after `base` is not overwritten (`conflict`).
+   */
+  saveRedoDraft(target: StageTarget, key: string, draft: StoredRedoDraft | null, base: number, by: string): Promise<RedoSaveAnswer>
   /** M11d-2 「이 컷만 지어 보기」. */
   tryCut(target: AssetTarget, doc: MotionDoc, cut: number, dir: Direction | null, skipCutCleanup?: boolean): Promise<PickTry>
   /** M11d-2 「키 편집으로 열기」: a template's motion as a library draft; its id. */

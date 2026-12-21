@@ -23,6 +23,7 @@ import { drawingRetries, paintedCutIndex } from './motionDrawing'
 import type { TodoFocus } from '../../../shared/characterTodos'
 import { useAssetRuns } from '../../common/TopBar'
 import { motionConfirmWhy, splitCells } from '../../stage/motionChecks'
+import { readFitWarnings, type FitRead } from './fitRead'
 import { clearMotionRedoDraft, getMotionRedoRules, loadMotionRedoDrafts, motionRedoDraftKey, motionRedoDraftsState, motionRedoReason, motionRedoSaveProblem, onMotionRedoDrafts, readMotionRedoDraft, saveMotionRedoDraft } from '../../stage/motionRedoReason'
 import { useRunReview } from '../../stage/useRunReview'
 import { OpacityControl } from '../../common/OpacityControl'
@@ -324,14 +325,10 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
   // discard before the candidate was read, or the app started again, keeps them. They count only when that candidate was
   // drawn on the draft shown now: one made while a cut was changed does not ask its warnings again.
   const fitKey = motionStage && draft ? JSON.stringify([root, assetId, motionStage, draft, stageRuns.map(({ runId, state, decision }) => [runId, state, decision])]) : null
-  const [fitRead, setFitRead] = useState<{ key: string; warnings?: string[]; error?: string } | null>(null)
+  const [fitRead, setFitRead] = useState<FitRead | null>(null)
   useEffect(() => {
     if (!motionStage || !draft || !fitKey) return
-    let live = true
-    window.aixelRuns.redoFitWarnings({ root, assetId, stageId: motionStage }, draft).then(
-      (warnings) => { if (live) setFitRead({ key: fitKey, warnings }) },
-      (e: unknown) => { if (live) setFitRead({ key: fitKey, error: messageOf(e) }) })
-    return () => { live = false }
+    return readFitWarnings(fitKey, () => window.aixelRuns.redoFitWarnings({ root, assetId, stageId: motionStage }, draft), setFitRead)
   }, [fitKey, !!ask])
   const redoFitWarnings = fitRead?.key === fitKey ? fitRead.warnings : undefined
   // review-runrace 3, 4: a request waits for the stored words and the candidate's warnings its words are made from.
@@ -451,7 +448,10 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
       })
       if (!answer.ok) throw new Error(answer.error)
       if (fillFrom) return
-      await clearMotionRedoDraft(askKey(frameIds))
+      // review-runrace2 9: the request went; words that could not be removed are said so (and tried again).
+      await clearMotionRedoDraft(askKey(frameIds)).catch((e: unknown) => {
+        throw new Error(`다시 요청은 보냈지만 저장한 글을 지우지 못했습니다(다시 시도 중): ${messageOf(e)}`)
+      })
       setAsk(null)
       setNote(`컷 ${motion.frames.flatMap(({ id }, i) => frameIds.includes(id) ? [i + 1] : []).join(', ')} 다시 요청 보냄`)
     } catch (e) {

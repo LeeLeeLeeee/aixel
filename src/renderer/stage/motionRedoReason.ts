@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { isPictureRigIssue, type AixelMotionsApi, type MotionRedoRuleFile, type MotionView } from '../../shared/motions'
+import { isPictureRigIssue, type AixelMotionsApi, type MotionRedoRuleFile, type MotionView, type StoredRedoEntry } from '../../shared/motions'
 import type { StageTarget } from '../../shared/stages'
 
 type RedoFindings = Pick<MotionView, 'frames' | 'rigFailures' | 'drawnBlocks' | 'review' | 'model'>
@@ -125,18 +125,20 @@ export function motionRedoReason(motion: RedoFindings, frameIds: readonly string
 }
 
 type FrameIds = readonly { id: string }[]
-/** `at`: when the person wrote it (ms), so a later save wins over an earlier one from any window. */
-type Draft = { text: string; cutIds: Map<number, string>; at: number }
+type Draft = { text: string; cutIds: Map<number, string> }
 const motionRedoDrafts = new Map<string, Draft>()
-/** When each removed request's words were removed (sent), for the same ordering. */
-const removedAt = new Map<string, number>()
 
 // issues-final 35: what a person wrote is also kept in the motion's stage folder (main `redoDrafts`), so it is there
-// after the app starts again. This map is what the screens read; a motion's stored words are read into it once.
+// after the app starts again. This map is what the screens read; a motion's stored words are read into it each time
+// a screen opens its request (review-runrace2 6), so words another window wrote meanwhile are seen.
 type RedoStore = Pick<AixelMotionsApi, 'readRedoDrafts' | 'saveRedoDraft'>
 const redoStore = (): RedoStore | undefined => typeof window === 'undefined' ? undefined : window.aixelMotions
-/** Keys written or cleared since the app started: the stored words do not replace them. */
-const touched = new Set<string>()
+/** review-runrace2 5: this window, as main tells the windows' saves apart. */
+const windowId = globalThis.crypto.randomUUID()
+/** The file's revision each request's words were last read or written at here: this window's saves go over it. */
+const revs = new Map<string, number>()
+/** Requests with a save of this window on its way: reading the file does not replace their words. */
+const saving = new Map<string, number>()
 const loads = new Map<string, Promise<void>>()
 const loaded = new Set<string>()
 const loadFailed = new Set<string>()
@@ -155,9 +157,17 @@ function keyParts(key: string): { target: StageTarget | null; request: string } 
 
 const scopeOf = (root: string, assetId: string, stageId: string): string => JSON.stringify([root, assetId, stageId])
 
+/** Takes the kept words of `key` at revision `rev` (null: sent) in place of this window's. */
+function take(key: string, { draft, rev }: StoredRedoEntry): void {
+  revs.set(key, rev)
+  if (draft) motionRedoDrafts.set(key, { text: draft.text, cutIds: new Map(Object.entries(draft.cuts).map(([number, id]) => [Number(number), id])) })
+  else motionRedoDrafts.delete(key)
+}
+
 /**
  * Sends the request's words as they are now (or their removal), each change at once: main writes the newest of those
- * waiting and drops older ones. A failure is shown and the newest words are sent again.
+ * waiting and drops older ones. A change another window made meanwhile wins and is shown here. A failure is shown,
+ * the newest words are sent again a little later, and the returned promise rejects (review-runrace2 9).
  */
 function persist(key: string): Promise<void> {
   const store = redoStore()
@@ -166,40 +176,53 @@ function persist(key: string): Promise<void> {
   clearTimeout(retries.get(key))
   retries.delete(key)
   const draft = motionRedoDrafts.get(key)
-  const at = draft?.at ?? removedAt.get(key) ?? Date.now()
+  saving.set(key, (saving.get(key) ?? 0) + 1)
   return store.saveRedoDraft(target, request, draft
     ? { text: draft.text, cuts: Object.fromEntries([...draft.cutIds].map(([number, id]) => [String(number), id])) }
-    : null, at).then(() => {
-    if (!saveFailures.delete(key)) return
-    changed()
+    : null, revs.get(key) ?? 0, windowId).then((answer) => {
+    if ('conflict' in answer) take(key, answer.conflict)
+    else revs.set(key, Math.max(revs.get(key) ?? 0, answer.rev))
+    if (saveFailures.delete(key) || 'conflict' in answer) changed()
   }, (error: unknown) => {
     saveFailures.set(key, error instanceof Error ? error.message : String(error))
     changed()
-    retries.set(key, setTimeout(() => { void persist(key) }, RETRY_MS))
+    retries.set(key, setTimeout(() => { persist(key).catch(() => undefined) }, RETRY_MS))
+    throw error
+  }).finally(() => {
+    const left = (saving.get(key) ?? 1) - 1
+    if (left) saving.set(key, left)
+    else saving.delete(key)
   })
 }
 
-/** Reads the motion's stored words once; resolves when they can be read with `readMotionRedoDraft`. */
+/**
+ * Reads the motion's stored words (again, each time a screen opens its request); resolves when they can be read with
+ * `readMotionRedoDraft`. Until then the screens hold the request back (`motionRedoDraftsState`).
+ */
 export function loadMotionRedoDrafts(root: string, assetId: string, stageId: string | null): Promise<void> {
   const store = redoStore()
   if (!store || !stageId) return Promise.resolve()
   const scope = scopeOf(root, assetId, stageId)
   const known = loads.get(scope)
   if (known) return known
+  loaded.delete(scope)
   loadFailed.delete(scope)
   const loading = store.readRedoDrafts({ root, assetId, stageId }).then((stored) => {
-    for (const [request, { text, cuts }] of Object.entries(stored)) {
+    for (const [request, entry] of Object.entries(stored)) {
       const parts = JSON.parse(request) as unknown
       if (!Array.isArray(parts)) continue
       const key = JSON.stringify([root, assetId, stageId, ...parts])
-      if (touched.has(key)) continue
-      motionRedoDrafts.set(key, { text, cutIds: new Map(Object.entries(cuts).map(([number, id]) => [Number(number), id])), at: 0 })
+      // This window's own change still on its way (or waiting to be tried again) is newer than what was read.
+      if (saving.has(key) || saveFailures.has(key) || (revs.get(key) ?? -1) >= entry.rev) continue
+      take(key, entry)
     }
     loaded.add(scope)
   }, () => {
-    loads.delete(scope)
     loadFailed.add(scope)
-  }).finally(changed)
+  }).finally(() => {
+    loads.delete(scope)
+    changed()
+  })
   loads.set(scope, loading)
   changed()
   return loading
@@ -233,10 +256,8 @@ export const motionRedoDraftKey = (root: string, assetId: string, stageId: strin
 export function saveMotionRedoDraft(key: string, text: string, frames: FrameIds, frameIds: readonly string[]): void {
   const cutIds = new Map<number, string>()
   frames.forEach(({ id }, index) => { if (frameIds.includes(id)) cutIds.set(index + 1, id) })
-  motionRedoDrafts.set(key, { text, cutIds, at: Date.now() })
-  removedAt.delete(key)
-  touched.add(key)
-  void persist(key)
+  motionRedoDrafts.set(key, { text, cutIds })
+  persist(key).catch(() => undefined)
 }
 
 export function readMotionRedoDraft(key: string, frames: FrameIds): string | undefined {
@@ -248,10 +269,11 @@ export function readMotionRedoDraft(key: string, frames: FrameIds): string | und
   })
 }
 
-/** review-runrace 7: resolves once the removal is on disk (or its failure is shown and will be tried again). */
+/**
+ * review-runrace 7: resolves once the removal is on disk. review-runrace2 9: rejects when it could not be written (it
+ * is shown and tried again, and the app tries it once more before it quits).
+ */
 export function clearMotionRedoDraft(key: string): Promise<void> {
   motionRedoDrafts.delete(key)
-  removedAt.set(key, Date.now())
-  touched.add(key)
   return persist(key)
 }
