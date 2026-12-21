@@ -10,7 +10,7 @@ import { createKindAsset } from '../../src/core/stages/kinds'
 import type { KindSettings, PropView } from '../../src/shared/kinds'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { button, DESIGN_PICTURES, launchTaskApp, openPage, pythonPath, workDir } from './w74Tasks'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 requirePrereqs('python')
 

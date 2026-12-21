@@ -8,7 +8,7 @@ import { readMotion } from '../../src/core/stages/motions'
 import { tallCopy } from './w81AssetFixture'
 import { expectMotion, expectNewMotion, openSheetSource } from './w82Tabs'
 import { planAndDraw } from './stageScreen'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 requirePrereqs('onboarding')
 

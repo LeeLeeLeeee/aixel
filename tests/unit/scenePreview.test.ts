@@ -15,6 +15,9 @@ import { probePixelGrid } from '../../src/core/stages/runs'
 import type { PictureSet } from '../../src/shared/assetInputs'
 import { SCENE_STAGES, type SceneDocument, type SceneRenderRequest } from '../../src/shared/scene'
 import { DARK, RED, tempLibrary } from './helpers'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const fixture = (name: string) => resolve('tests/fixtures/m9-3d', name)

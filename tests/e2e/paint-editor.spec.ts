@@ -12,6 +12,9 @@ import { openNewAsset } from './newAsset'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { confirmStage, openStage } from '../../src/core/stages/state'
 import type { PaintDocument, PaintStageId } from '../../src/shared/paint'
+import { requirePrereqs } from './prereqs'
+
+requirePrereqs('python')
 
 const WIDTH = 320
 const HEIGHT = 256

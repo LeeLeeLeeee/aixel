@@ -7,7 +7,7 @@ import { documentHash, StageStore } from '../../src/core/stage'
 import { openMotion, readMotion } from '../../src/core/stages/motions'
 import { tallCopy } from './w81AssetFixture'
 import { expectMotion, expectNewMotion, openSheetSource } from './w82Tabs'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 requirePrereqs('onboarding')
 

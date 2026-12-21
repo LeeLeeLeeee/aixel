@@ -20,6 +20,9 @@ import { angleFrame, cameraFor, posedModel } from '../../src/shared/mannequinMod
 import { confirmTestStage, runTestRigStage } from '../fixtures/rigCharacter'
 import { DRAG_ORBIT, orbitForHandles } from './mannequinOrbit'
 import { toStageScreen } from './stageScreen'
+import { requirePrereqs } from './prereqs'
+
+requirePrereqs('python')
 
 const MOUSE = join(__dirname, '..', '..', 'python', 'tests', 'fixtures', 'mouse_2', 'base.png')
 

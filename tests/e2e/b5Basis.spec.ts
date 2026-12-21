@@ -16,7 +16,7 @@ import { button, launchTaskApp, openPage, pictureTools, pixelReady, pythonPath, 
 import { prepareRefitCopy } from './refitFixture'
 import { tallCopy } from './w81AssetFixture'
 import { currentStage, openStage } from './w82Tabs'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 requirePrereqs('python', 'onboarding')
 

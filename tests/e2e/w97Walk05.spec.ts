@@ -18,7 +18,7 @@ import { makeFromModel, toStageScreen } from './stageScreen'
 import { pauseIpc } from './taskFixture'
 import { button, lnFixture } from './w74LnFixture'
 import { currentStage, expectMotion, expectNewMotion, openStage } from './w82Tabs'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 requirePrereqs('python')
 

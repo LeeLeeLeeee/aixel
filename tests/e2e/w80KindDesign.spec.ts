@@ -11,7 +11,7 @@ import type { KindSettings } from '../../src/shared/kinds'
 import type { DesignRedrawView } from '../../src/shared/stages'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { button, DESIGN_PICTURES, launchTaskApp, openPage, pythonPath, shot, workDir } from './w74Tasks'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 requirePrereqs('python')
 

@@ -16,7 +16,7 @@ import { STAGE_SETUP_IPC } from '../../src/shared/stageSetup'
 import { pauseIpc } from './taskFixture'
 import { tallCopy } from './w81AssetFixture'
 import { openStage } from './w82Tabs'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 requirePrereqs('onboarding')
 

@@ -3,6 +3,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { findTestPython, testPythonCandidates, useTestPython } from '../testPython'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 let home: string
 beforeEach(() => { home = mkdtempSync(join(tmpdir(), 'test-python-')) })

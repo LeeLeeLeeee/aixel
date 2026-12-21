@@ -19,7 +19,7 @@ import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { colorsOf } from '../fixtures/rigCharacter'
 import { button, lnFixture } from './w74LnFixture'
 import { currentStage } from './w82Tabs'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 const { dali } = requirePrereqs('python', 'dali')
 

@@ -19,6 +19,9 @@ import { basisOf, defaultValues, templateById, templateMotion } from '../../src/
 import { MOTION_REVIEW_CHECK, TEMPLATE_BUILD } from '../../src/shared/motions'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
 import { quarterBiped } from '../fixtures/quarterBiped'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 // W60m (audit-w60k 상 3): a motion built again on a new 부위 판 keeps the cells a person painted on its cuts.
 const pythonPath = process.env.AIXEL_TEST_PYTHON

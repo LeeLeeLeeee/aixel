@@ -15,6 +15,9 @@ import { createLibrary } from '../../src/core/library'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { readTestMap } from '../../src/core/kinds/tileTestMap'
 import { EDGE_SHAPE_FILE, readEdgeShape, removeEdgeShape, saveEdgeShape } from '../../src/core/kinds/tileEdgeShape'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON as string
 

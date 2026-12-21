@@ -16,7 +16,7 @@ import { button, DESIGN_PICTURES } from './w74Tasks'
 import { lnFixture } from './w74LnFixture'
 import { tallCopy } from './w81AssetFixture'
 import { expectNewMotion } from './w82Tabs'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 requirePrereqs('onboarding')
 

@@ -17,7 +17,7 @@ import { runTestRigStage, seedTouch } from '../fixtures/rigCharacter'
 import { pauseIpc } from './taskFixture'
 import { backToTaskScreen, openTaskMotion, toStageScreen, toTaskScreen } from './stageScreen'
 import { backToLibrary, button, expectHitHeight, lnFixture, onboarding } from './w74LnFixture'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 requirePrereqs('python', 'onboarding')
 

@@ -28,6 +28,9 @@ import {
   BOX_SEAMS_CHECK, BOX_WALL_MATERIAL_SLOT, isBoxWall, tileKindSettingsProblem, wallPieceHeight, wallSlots, type TileKindSettings, type WallSettings
 } from '../../src/shared/tileKinds'
 import { tempDir, tempLibrary } from './helpers'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const script: RunStartRequest['worker'] = { type: 'app', job: 'script', name: '픽셀 변환' }

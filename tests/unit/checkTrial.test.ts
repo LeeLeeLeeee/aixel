@@ -5,7 +5,7 @@
  * checkout beside this one; the game-workbench import is loaded from there and never writes into it.
  */
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { openAsset, type AssetHandle } from '../../src/core/asset'
 import { libraryPaths, openLibrary, type Library } from '../../src/core/library'
@@ -29,12 +29,12 @@ import type { RunStartRequest } from '../../src/shared/runs'
 import type { StageTarget, StageView } from '../../src/shared/stages'
 import { DARK, RED, tempDir, tempLibrary } from './helpers'
 import { libraryBaseline } from '../fixtures/libraryBaseline'
-import { requirePrereqs } from '../testPrereqs'
+import { gwFile, requirePrereqs } from '../testPrereqs'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
-const { gw } = requirePrereqs('gw')
-const GW_IMPORT = resolve(gw ?? '', 'app/src/main/assets/aixelImport.ts')
-const GW_WEAPON = resolve(gw ?? '', 'app/src/shared/weapon.ts')
+const { gw } = requirePrereqs('gw', 'python')
+const GW_IMPORT = gwFile(gw ?? '', 'app/src/main/assets/aixelImport.ts')
+const GW_WEAPON = gwFile(gw ?? '', 'app/src/shared/weapon.ts')
 const ready = !!pythonPath && !!gw
 const script: RunStartRequest['worker'] = { type: 'app', job: 'script', name: '픽셀 변환' }
 const trial = process.env.AIXEL_CHECK_TRIAL

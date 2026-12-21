@@ -23,7 +23,7 @@ import { DIRECTION_AZIMUTH, MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { opaqueBox } from '../../src/shared/mannequinHandles'
 import { withFlips } from '../../src/shared/rig'
 import { button, compareOn, launchTaskApp, openPage, pictureTools } from './w74Tasks'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 const { dali } = requirePrereqs('python', 'dali')
 

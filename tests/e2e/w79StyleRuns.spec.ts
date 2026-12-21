@@ -18,6 +18,9 @@ import type { AixelDesignRedrawApi, AixelStagesApi, DesignRedrawAction } from '.
 import type { AixelStylesApi, PixelizationRequest, StyleEdit, StyleReply } from '../../src/shared/styles'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { button, launchTaskApp, openPage, workDir } from './w74Tasks'
+import { requirePrereqs } from './prereqs'
+
+requirePrereqs('python')
 
 declare global {
   interface Window {

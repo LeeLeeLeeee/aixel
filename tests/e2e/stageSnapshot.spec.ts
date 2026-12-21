@@ -26,7 +26,7 @@ import { openTaskSend, toStageScreen, toTaskScreen, waitForTaskScreen } from './
 import { onboarding, prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { readCandidates } from '../../src/core/stages/state'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 requirePrereqs('python', 'onboarding')
 

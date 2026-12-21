@@ -21,7 +21,7 @@ import { DIRECTIONS_STAGE, directionPartsLabel, withFlips } from '../../src/shar
 import { openNewAsset } from './newAsset'
 import { openTaskMotion, toStageScreen, toTaskScreen } from './stageScreen'
 import { openStage as openWorkspaceStage } from './w82Tabs'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 requirePrereqs('python')
 

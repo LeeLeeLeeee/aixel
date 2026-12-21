@@ -6,14 +6,14 @@ import { promisify } from 'node:util'
 import { expect, it } from 'vitest'
 import { decodePng, pixelAt } from '../../src/core/png'
 import { tempDir } from './helpers'
-import { PREREQS } from '../testPrereqs'
+import { gwFile, requirePrereqsWhen } from '../testPrereqs'
 
 // Generate the input bundles with w81D0ValueTouch.test.ts under the same W81_D0_BUNDLE_FIXTURE.
 const fixture = process.env.W81_D0_BUNDLE_FIXTURE
-// Run by hand (W81_D0_RENDER_GODOT), so it reads game-workbench's place without declaring it as a prerequisite.
-const workbench = PREREQS.gw.value(process.env)
-const importer = join(workbench, 'app/src/main/assets/aixelImport.ts')
-const identity = join(workbench, 'app/src/main/assets/aixelIdentity.ts')
+// Run by hand: game-workbench is needed (and checked before the run) only when W81_D0_RENDER_GODOT turns it on.
+const { gw } = requirePrereqsWhen('W81_D0_RENDER_GODOT', 'gw')
+const importer = gwFile(gw ?? '', 'app/src/main/assets/aixelImport.ts')
+const identity = gwFile(gw ?? '', 'app/src/main/assets/aixelIdentity.ts')
 const godot = process.env.GODOT_BIN ?? '/Applications/Godot_mono.app/Contents/MacOS/Godot'
 const run = promisify(execFile)
 
@@ -60,7 +60,7 @@ it.skipIf(!process.env.W81_D0_RENDER_GODOT)(
       const game = join(root, name)
       await mkdir(game)
       await writeFile(join(game, 'project.godot'), '[rendering]\nrenderer/rendering_method="gl_compatibility"\n')
-      await cp(join(workbench, 'godot/addons/workbench_play'), join(game, 'addons/workbench_play'), { recursive: true })
+      await cp(gwFile(gw ?? '', 'godot/addons/workbench_play'), join(game, 'addons/workbench_play'), { recursive: true })
       await cp(resolve('tests/fixtures/w81-value-touch-play.gd'), join(game, 'play.gd'))
       return game
     }

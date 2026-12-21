@@ -14,7 +14,7 @@ import { pixelDocument } from '../../src/core/stages/pictures'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { fitWithin } from '../../src/shared/mannequinModel'
 import { buildMotionSource, openTaskMotion, reviewBuiltMotion, sendBuiltMotion, toStageScreen } from './stageScreen'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 requirePrereqs('python')
 

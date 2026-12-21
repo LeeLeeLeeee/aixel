@@ -8,7 +8,7 @@ import { RUN_IPC } from '../../src/shared/runs'
 import { appWithRules } from './taskFixture'
 import { tallCopy } from './w81AssetFixture'
 import { expectNewMotion } from './w82Tabs'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 requirePrereqs('onboarding')
 

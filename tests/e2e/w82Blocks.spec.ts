@@ -16,7 +16,7 @@ import { quarterBiped } from '../fixtures/quarterBiped'
 import { onboarding } from './w74LnFixture'
 import { tallCopy } from './w81AssetFixture'
 import { currentStage, openStage } from './w82Tabs'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 requirePrereqs('python', 'onboarding')
 

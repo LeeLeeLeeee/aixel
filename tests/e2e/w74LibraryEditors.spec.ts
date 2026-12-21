@@ -4,7 +4,7 @@ import { listEffectSets, readEffectSetVersion } from '../../src/core/effectSets'
 import { listAssetIds } from '../../src/core/library'
 import { createPalette } from '../../src/core/palette'
 import { button, expectHitHeight, lnFixture, onboarding, tab } from './w74LnFixture'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 requirePrereqs('onboarding')
 

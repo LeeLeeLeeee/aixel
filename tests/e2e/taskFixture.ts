@@ -1,10 +1,11 @@
-import { expect, test, type ElectronApplication } from '@playwright/test'
+import { expect, type ElectronApplication } from '@playwright/test'
 import { constants } from 'node:fs'
 import { cp, lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createLibrary, libraryPaths, openLibrary } from '../../src/core/library'
-import { PREREQS, requirePrereqs } from '../testPrereqs'
+import { PREREQS } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 export const onboarding = PREREQS.onboarding.value(process.env)
 
@@ -49,8 +50,8 @@ export async function writeTestSettings(userData: string, settings: object = {})
 
 /** Pass the onboarding library as `source` to exercise a private copy. */
 export async function prepareTaskFixture(name: string, source?: string) {
-  // A spec that copies the onboarding sample declares it (requirePrereqs); one that does not fails here, never skips.
-  if (source === onboarding) test.skip(!requirePrereqs('onboarding').onboarding, 'W69 온보딩 견본이 없어 건너뜀(AIXEL_TEST_SKIP_MISSING)')
+  // A spec that copies the onboarding sample declares it; one that does not fails here (or skips when the run allows it).
+  if (source === onboarding) requirePrereqs('onboarding')
   const dir = await mkdtemp(join(tmpdir(), 'aixel-e2e-task-'))
   const dispose = () => rm(dir, { recursive: true, force: true })
   try {

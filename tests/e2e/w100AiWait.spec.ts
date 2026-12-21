@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path'
 import { libraryPaths } from '../../src/core/library'
 import { tallCopy } from './w81AssetFixture'
 import { toTaskScreen } from './stageScreen'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 requirePrereqs('onboarding')
 

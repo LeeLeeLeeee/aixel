@@ -23,7 +23,7 @@ import { quarterBiped } from '../fixtures/quarterBiped'
 import { openNewAsset } from './newAsset'
 import { openTaskMotion, toStageScreen } from './stageScreen'
 import { openSheetSource } from './w82Tabs'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 requirePrereqs('python')
 

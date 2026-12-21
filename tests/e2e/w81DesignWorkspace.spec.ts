@@ -22,7 +22,7 @@ import { STYLE_RUN_IPC, type StyleEdit, type StyleRedrawRequest } from '../../sr
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { BLUE, RED, button, cellOf, DESIGN_PICTURES, launchTaskApp, openPage, pictureTools, pythonPath, spirit, spiritImage, touchSplit, workDir } from './w74Tasks'
 import { openStage } from './w82Tabs'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 requirePrereqs('python')
 

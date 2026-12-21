@@ -6,7 +6,7 @@ import { layerGrid } from '../../src/core/methods/pixel/grid'
 import { StageStore } from '../../src/core/stage'
 import { lnFixture } from './w74LnFixture'
 import { BLUE, button, cellOf, pictureTools, pixelReady, pythonPath, spirit, touchSplit, touchWorkspace } from './w74Tasks'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 requirePrereqs('python')
 

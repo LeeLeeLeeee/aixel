@@ -18,6 +18,9 @@ import { resizePropCanvas } from '../../src/core/stages/propResize'
 import { PROP_LIGHT_COLORS, type KindFinish, type KindSettings, type PropSettings } from '../../src/shared/kinds'
 import { propCanvasPlan } from '../../src/shared/propCanvas'
 import { DARK, RED, tempDir, tempLibrary } from './helpers'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 

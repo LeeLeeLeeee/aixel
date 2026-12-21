@@ -22,6 +22,9 @@ import { buildRigMotion, MODEL_MOTION_NOTICES } from '../../src/core/stages/rigM
 import { acceptShortDraw, attachShortShapes, shortShapeId } from '../../src/core/stages/shortShapes'
 import { MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 // M10e review fixes on a real build (Python): taking a time-only new 판 with shapes attached, a drawing run's result
 // taken all or nothing (a failed build keeps the draft, one undo takes it back, cuts the run built are left out), and a

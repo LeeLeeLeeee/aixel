@@ -15,7 +15,7 @@ import { EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE, PROP_LAYERS_STAGE } from '../
 import { BODY_KINDS, renderFrame } from '../../src/core/methods/pixel/render'
 import { backToLibrary, button, lnFixture } from './w74LnFixture'
 import { currentStage, openStage } from './w82Tabs'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 requirePrereqs('python')
 

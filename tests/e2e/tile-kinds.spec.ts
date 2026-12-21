@@ -16,7 +16,7 @@ import { onboarding, prepareFakeAi, prepareTaskFixture, writeTestSettings } from
 import { toStageScreen } from './stageScreen'
 import { openStage } from './w82Tabs'
 import { openNewAsset } from './newAsset'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 requirePrereqs('python', 'onboarding')
 

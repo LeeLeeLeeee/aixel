@@ -20,7 +20,7 @@ import type { AssetInputChoice } from '../../src/shared/assetInputs'
 import type { TilesetSettings } from '../../src/shared/tileKinds'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { currentStage, openStage } from './w82Tabs'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 requirePrereqs('python')
 

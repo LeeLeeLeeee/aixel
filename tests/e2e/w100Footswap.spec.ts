@@ -10,7 +10,7 @@ import { planChecks, readPlanChecks } from '../../src/core/stages/plannedMotion'
 import { openTaskMotion, planAndDraw } from './stageScreen'
 import { tallCopy } from './w81AssetFixture'
 import { expectMotion, expectNewMotion } from './w82Tabs'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 requirePrereqs('onboarding')
 

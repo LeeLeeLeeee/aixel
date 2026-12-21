@@ -15,12 +15,12 @@ import { registerBuiltinMethods } from '../../src/core/methods'
 import { createLibrary } from '../../src/core/library'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { inTurn, readTestMap, saveTestMap, TEST_MAP_FILE } from '../../src/core/kinds/tileTestMap'
-import { requirePrereqs } from '../testPrereqs'
+import { gwFile, requirePrereqs } from '../testPrereqs'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON as string
 // game-workbench is the sibling repository (AIXEL_GW_ROOT, see testPrereqs).
-const { gw } = requirePrereqs('gw')
-const GW_ROOM_GROUND = join(gw ?? '', 'app', 'src', 'shared', 'maker', 'roomGround.ts')
+const { gw } = requirePrereqs('gw', 'python')
+const GW_ROOM_GROUND = gwFile(gw ?? '', 'app/src/shared/maker/roomGround.ts')
 
 function randomMap(cols: number, rows: number, seed: number): TestMapCells {
   let state = seed

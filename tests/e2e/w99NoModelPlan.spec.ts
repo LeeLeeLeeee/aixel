@@ -7,7 +7,7 @@ import { StageStore } from '../../src/core/stage'
 import { tallCopy } from './w81AssetFixture'
 import { openSheetSource, currentStage, expectNewMotion } from './w82Tabs'
 import { planAndDraw } from './stageScreen'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 requirePrereqs('onboarding')
 

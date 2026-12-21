@@ -23,6 +23,9 @@ import { versionRef } from '../../src/core/stages/state'
 import { WEAPON_POSES, type KindFinish } from '../../src/shared/kinds'
 import type { RunStartRequest } from '../../src/shared/runs'
 import { DARK, RED, tempDir, tempLibrary } from './helpers'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const resourceRoot = process.cwd()

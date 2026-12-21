@@ -18,7 +18,7 @@ import { documentHash, StageStore } from '../../src/core/stage'
 import { toTaskScreen } from './stageScreen'
 import { tallCopy } from './w81AssetFixture'
 import { openStage } from './w82Tabs'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 requirePrereqs('onboarding')
 

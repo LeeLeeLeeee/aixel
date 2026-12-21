@@ -19,7 +19,7 @@ import { spacedDots } from '../materialPatternFixture'
 import { openNewAsset } from './newAsset'
 import { tallCopy } from './w81AssetFixture'
 import { currentStage, openStage } from './w82Tabs'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 requirePrereqs('python', 'onboarding')
 

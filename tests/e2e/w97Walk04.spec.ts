@@ -12,7 +12,7 @@ import { confirmTestFit, seedTouch } from '../fixtures/rigCharacter'
 import { button, lnFixture } from './w74LnFixture'
 import { openTaskMotion, toTaskScreen } from './stageScreen'
 import { expectStepStatus, openStage } from './w82Tabs'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 requirePrereqs('python')
 

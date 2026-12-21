@@ -19,7 +19,7 @@ import { pauseIpc } from './taskFixture'
 import { tallCopy } from './w81AssetFixture'
 import { makeFromModel } from './stageScreen'
 import { expectMotion, expectNewMotion } from './w82Tabs'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 requirePrereqs('onboarding')
 

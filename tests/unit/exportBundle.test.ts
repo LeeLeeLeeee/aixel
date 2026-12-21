@@ -1,5 +1,5 @@
 import { access, readdir, readFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { describe, expect, it } from 'vitest'
@@ -22,7 +22,7 @@ import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { propCanvas } from '../../src/shared/kinds'
 import type { HeldArm } from '../../src/shared/heldArm'
-import { requirePrereqs } from '../testPrereqs'
+import { gwFile, requirePrereqs } from '../testPrereqs'
 
 async function confirmedAsset() {
   const lib = await tempLibrary()
@@ -493,8 +493,8 @@ describe('게임에 보내기 (M3)', () => {
   })
 })
 
-const { gw } = requirePrereqs('gw')
-const GW_IMPORT = resolve(gw ?? '', 'app/src/main/assets/aixelImport.ts')
+const { gw } = requirePrereqs('gw', 'python')
+const GW_IMPORT = gwFile(gw ?? '', 'app/src/main/assets/aixelImport.ts')
 const TOO_FEW_COLORS = '그림에 쓴 색이 한 가지라 게임이 이 묶음을 받지 않습니다. 색을 하나 더 써서 다시 확정한 뒤 보내 주세요.'
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 

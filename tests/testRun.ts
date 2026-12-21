@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -26,11 +27,14 @@ function branch(): string {
   }
 }
 
-/** `<YYYYMMDD-HHMMSS>-<branch>`, in local time, safe as one folder name. */
-export function runName(now: Date = new Date(), branchName: string = branch()): string {
+/**
+ * `<YYYYMMDD-HHMMSS>-<branch>-<random>`, in local time, safe as one folder name. The random part keeps two runs that
+ * start in the same second (in one checkout, or in worktrees sharing a capture folder) from sharing a folder.
+ */
+export function runName(now: Date = new Date(), branchName: string = branch(), unique: string = randomBytes(3).toString('hex')): string {
   const two = (n: number): string => String(n).padStart(2, '0')
   const time = `${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}`
-  return `${time}-${branchName.replace(/[^\w.-]+/g, '-')}`
+  return `${time}-${branchName.replace(/[^\w.-]+/g, '-')}-${unique}`
 }
 
 /**

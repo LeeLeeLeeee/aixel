@@ -20,7 +20,7 @@ import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { prepareTaskFixture } from './taskFixture'
 import { toStageScreen } from './stageScreen'
 import { currentStage, openStage as openWorkspaceStage } from './w82Tabs'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 requirePrereqs('python')
 

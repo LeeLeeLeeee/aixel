@@ -16,7 +16,7 @@ import { waitForTaskScreen } from './stageScreen'
 import { prepareTaskFixture, writeTestSettings } from './taskFixture'
 import { backToLibrary, button, lnFixture } from './w74LnFixture'
 import { DESIGN_PICTURES } from './w74Tasks'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 requirePrereqs('python')
 

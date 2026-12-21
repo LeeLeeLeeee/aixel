@@ -15,6 +15,9 @@ import { libraryBaseline } from '../fixtures/libraryBaseline'
 import { colorsOf, confirmTestFit, opaqueColor, runTestRigStage, seedTouch } from '../fixtures/rigCharacter'
 import { tempDir, tempLibrary } from './helpers'
 import { missingRequestedWeapon } from '../../src/renderer/stage/stageModel'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const TOUCH = PIXEL_CHARACTER_BASE[3]
 const JOINTS = '05-joints'

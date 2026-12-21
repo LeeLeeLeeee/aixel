@@ -30,6 +30,9 @@ import { seedTouch } from '../fixtures/rigCharacter'
 import { writeExportBundle } from '../../src/core/exportBundle'
 import { bundleStage } from '../../src/core/stages/kinds'
 import { confirmMotion, listMotions, recordMotionReview } from '../../src/core/stages/motions'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 // W99 k4 ②안 (pxdesign 「동작 ②안과 작업 화면」, 검증 목록 k4): the AI plans first, a person edits the plan, one sheet
 // is drawn from it and goes through the shared pixel step. The AI and its sheet are faked; the pixel step is the

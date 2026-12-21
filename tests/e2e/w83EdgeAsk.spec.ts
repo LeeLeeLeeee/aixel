@@ -20,7 +20,7 @@ import type { TilesetSettings } from '../../src/shared/tileKinds'
 import { frameFaults } from './frameFaults'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { currentStage, expectStepStatus, openStage } from './w82Tabs'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 requirePrereqs('python')
 

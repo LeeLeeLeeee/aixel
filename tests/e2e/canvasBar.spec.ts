@@ -18,7 +18,7 @@ import { motionStageId } from '../../src/core/stages/motions'
 import { tallCopy } from './w81AssetFixture'
 import { lnFixture, onboarding } from './w74LnFixture'
 import { expectMotion, openStage } from './w82Tabs'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 requirePrereqs('python', 'onboarding')
 

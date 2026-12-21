@@ -29,6 +29,9 @@ import { EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE } from '../../src/shared/kinds
 import { RUN_IPC } from '../../src/shared/runs'
 import { STAGE_IPC, type StageTarget } from '../../src/shared/stages'
 import { pauseIpc } from './taskFixture'
+import { requirePrereqs } from './prereqs'
+
+requirePrereqs('python')
 
 async function captureWorkspace(page: Page, name: string): Promise<void> {
   const shots = process.env.W82_I7B_SHOTS

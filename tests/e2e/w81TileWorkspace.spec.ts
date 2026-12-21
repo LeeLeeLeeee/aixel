@@ -24,7 +24,7 @@ import { TILE_KIND_BUNDLE_FILES, wallSlots, type FrontWallSettings, type Tileset
 import { openNewAsset } from './newAsset'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { currentStage, openStage } from './w82Tabs'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 requirePrereqs('python')
 

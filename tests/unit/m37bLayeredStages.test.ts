@@ -14,6 +14,9 @@ import type { KindSettings } from '../../src/shared/kinds'
 import type { LayeredDoc, LoopLayer } from '../../src/shared/layered/types'
 import type { StageTarget } from '../../src/shared/stages'
 import { DARK, RED, tempDir, tempLibrary } from './helpers'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 

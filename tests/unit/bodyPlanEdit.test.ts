@@ -22,6 +22,9 @@ import { MANNEQUIN_STAGE, poseKeys, poseValueProblem, resolvePose, type Mannequi
 import type { BodyPlanEdit } from '../../src/shared/mannequinLibrary'
 import { fitWithin, templateGeometry } from '../../src/shared/mannequinModel'
 import { cutPose, flipPose, type MotionDoc } from '../../src/shared/mannequinMotion'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 type Raw = Record<string, unknown>
 const pythonPath = process.env.AIXEL_TEST_PYTHON

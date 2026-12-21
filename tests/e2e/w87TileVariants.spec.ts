@@ -19,7 +19,7 @@ import { STAGE_IPC } from '../../src/shared/stages'
 import type { TilesetSettings } from '../../src/shared/tileKinds'
 import { pauseIpc, prepareTaskFixture, writeTestSettings } from './taskFixture'
 import { currentStage, openStage as openWorkspaceStage } from './w82Tabs'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 requirePrereqs('python')
 

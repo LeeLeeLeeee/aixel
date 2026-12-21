@@ -28,6 +28,9 @@ import { exportStageOf } from '../../src/core/stages/kinds'
 import type { PictureSet } from '../../src/shared/assetInputs'
 import { SCENE_STAGES, type SceneDocument, type SceneRenderInputRef, type SceneTake } from '../../src/shared/scene'
 import { DARK, RED, tempDir, tempLibrary } from './helpers'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const { model, materials, camera, render, motion } = SCENE_STAGES
 const fixture = (name: string) => fileURLToPath(new URL(`../fixtures/m9-3d/${name}`, import.meta.url))

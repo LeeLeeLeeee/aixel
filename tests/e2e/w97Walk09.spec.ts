@@ -22,7 +22,8 @@ import { openTaskSend, planAndDraw } from './stageScreen'
 import { lnFixture, tab } from './w74LnFixture'
 import { SWING_PLAN, tallCopy, WALK_PLAN_6 } from './w81AssetFixture'
 import { openSheetSource, currentStage, expectMotion, openStage } from './w82Tabs'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
+import { gwFile } from '../testPrereqs'
 
 const workbench = requirePrereqs('onboarding', 'gw', 'gw-app')
 
@@ -257,7 +258,7 @@ test('9. game-workbench에서 톨 선택해 받기', async ({}, testInfo) => {
   test.skip(!workbench.gw || !workbench['gw-app'], 'game-workbench 저장소·앱 빌드가 없어 건너뜀(AIXEL_TEST_SKIP_MISSING)')
   const workbenchRoot = workbench.gw!
   const workbenchApp = join(workbenchRoot, 'app')
-  const project = join(workbenchRoot, 'examples', 'sprite-lab', 'project.godot')
+  const project = gwFile(workbenchRoot, 'examples/sprite-lab/project.godot')
   const { fixture, assetId } = await tallCopy('W97 게임에서 받기')
   const temp = dirname(fixture.userData)
   try {

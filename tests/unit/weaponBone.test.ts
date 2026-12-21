@@ -16,6 +16,9 @@ import { MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
 import type { RunStartRequest } from '../../src/shared/runs'
 import { PIXEL_CHARACTER_BASE, type StageTarget, type StageView } from '../../src/shared/stages'
 import { tempDir, tempLibrary } from './helpers'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 /** The guide's 모험가 (72×72, front view): 04 picture and confirmed 모형 of the W55 walk, a wooden sword in the right hand. */
 const PICTURE = 'python/tests/fixtures/hero_sword/base.png'

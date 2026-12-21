@@ -10,7 +10,7 @@ import { readCharacterTasks } from '../../src/core/stages/characterTasks'
 import { CHARACTER_TASK_IPC, type CharacterTasksResult, type PosePrepareRequest, type PoseTaskView } from '../../src/shared/characterTasks'
 import { toTaskScreen } from './stageScreen'
 import { button, lnFixture, onboarding } from './w74LnFixture'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 requirePrereqs('python', 'onboarding')
 

@@ -19,6 +19,9 @@ import { libraryDocProblem, type MotionDoc } from '../../src/shared/mannequinMot
 import { parseMotionDraft } from '../../src/shared/motionDraft'
 import { basisOf, defaultValues, followsValues, remadeMotion, templateById, templateMotion, templateValues, valueLine } from '../../src/shared/motionTemplates'
 import { tempDir, tempLibrary, writeSamplePng } from './helpers'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const FIXTURE = resolve(__dirname, '../fixtures/heroSword')
 const pythonPath = process.env.AIXEL_TEST_PYTHON

@@ -28,7 +28,7 @@ import type { AixelRunsApi } from '../../src/shared/runs'
 import type { AixelStagesApi } from '../../src/shared/stages'
 import { openTaskMotion, toStageScreen, toTaskScreen } from './stageScreen'
 import { touchSplit } from './w74Tasks'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 requirePrereqs('python')
 

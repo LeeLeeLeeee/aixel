@@ -26,6 +26,9 @@ import { decodePng, pixelAt } from '../../src/core/png'
 import { hashJson } from '../../src/core/hash'
 import { renderRigTurns } from '../../src/core/stages/rigMotion'
 import { DARK, RED, tempDir, tempLibrary } from './helpers'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const LIGHT = '#f0c09a'
 const pythonPath = process.env.AIXEL_TEST_PYTHON

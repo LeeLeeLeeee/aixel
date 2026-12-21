@@ -17,7 +17,7 @@ import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { toTaskScreen, waitForTaskScreen } from './stageScreen'
 import { openStage } from './w82Tabs'
 import { button, DESIGN_PICTURES, launchTaskApp, openPage, pictureTools, pythonPath, shot, workDir } from './w74Tasks'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 requirePrereqs('python')
 

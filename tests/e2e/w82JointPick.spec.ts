@@ -6,7 +6,7 @@ import { openAsset } from '../../src/core/asset'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { jointSnapshot } from '../../src/core/methods/pixel/rigOverlay'
 import { join } from 'node:path'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 requirePrereqs('onboarding')
 

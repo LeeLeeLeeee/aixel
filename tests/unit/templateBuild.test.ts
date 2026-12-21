@@ -17,6 +17,9 @@ import { basisOf, defaultValues, templateById, templateMotion } from '../../src/
 import { TEMPLATE_BUILD } from '../../src/shared/motions'
 import type { RunWorker } from '../../src/shared/runs'
 import { quarterBiped } from '../fixtures/quarterBiped'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 // W56a: a 기본 동작 (made from a template with its values only) is built by the app at once, without the AI pose review
 // before it; the review runs after the cuts are taken (`poseNote`) and only notes. A key-edited motion still waits on it.

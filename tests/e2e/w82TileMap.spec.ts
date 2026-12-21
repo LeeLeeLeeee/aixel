@@ -21,6 +21,9 @@ import { STAGE_IPC } from '../../src/shared/stages'
 import { pauseIpc, prepareTaskFixture } from './taskFixture'
 import { currentStage, expectStepStatus, openStage } from './w82Tabs'
 import { frameFaults } from './frameFaults'
+import { requirePrereqs } from './prereqs'
+
+requirePrereqs('python')
 
 export { frameFaults }
 

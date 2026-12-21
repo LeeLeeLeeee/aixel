@@ -16,6 +16,9 @@ import { readBodySketchStructure } from '../../src/shared/bodySketch'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { fitWithin } from '../../src/shared/mannequinModel'
 import { toStageScreen, waitForTaskScreen } from './stageScreen'
+import { requirePrereqs } from './prereqs'
+
+requirePrereqs('python')
 
 test('L12 몸 그림 후보를 읽고 폭을 고친 몸 틀로 캐릭터의 모형 열기', async () => {
   test.setTimeout(150_000)

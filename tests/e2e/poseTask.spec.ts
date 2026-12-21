@@ -22,7 +22,7 @@ import { openTaskMotion, toStageScreen, toTaskScreen } from './stageScreen'
 import { backToLibrary, button, expectHitHeight, lnFixture, onboarding } from './w74LnFixture'
 import { currentStage, expectNewMotion } from './w82Tabs'
 import { colorsOf } from '../fixtures/rigCharacter'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 requirePrereqs('python', 'onboarding')
 

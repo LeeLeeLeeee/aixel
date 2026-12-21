@@ -20,7 +20,7 @@ import { toStageScreen } from './stageScreen'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { button, launchTaskApp, openPage, pythonPath, workDir } from './w74Tasks'
 import { currentStage, openStage as showStage } from './w82Tabs'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 requirePrereqs('python')
 

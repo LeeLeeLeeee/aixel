@@ -14,7 +14,7 @@ import { createStyleDraft, publishStyleDraft, putStyleImages } from '../../src/c
 import { backToLibrary, button, lnFixture } from './w74LnFixture'
 import { DESIGN_PICTURES, pictureTools, pythonPath } from './w74Tasks'
 import { currentStage, expectStepStatus, openStage } from './w82Tabs'
-import { requirePrereqs } from '../testPrereqs'
+import { requirePrereqs } from './prereqs'
 
 requirePrereqs('python')
 

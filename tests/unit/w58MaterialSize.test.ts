@@ -6,6 +6,9 @@ import { createKindAsset } from '../../src/core/stages/kinds'
 import type { RunStartRequest } from '../../src/shared/runs'
 import { PIXEL_CHARACTER_BASE, type StageTarget } from '../../src/shared/stages'
 import { tempDir, tempLibrary } from './helpers'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 // W58 걷기: an image_gen 재질 시안 has no crisp pixel cells, so 02's grid search fails; the 그림 칸 크기 picked in 02
 // shrinks it to that size instead, and the material goes on to its 16×16 tile.
