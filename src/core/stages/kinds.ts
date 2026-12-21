@@ -20,7 +20,7 @@ import { KIND_STAGES, isM6aKind, type KindRequestFile } from '../kinds/registry'
 import { TILE_KIND_STAGES, isTileKind } from '../kinds/tileStages'
 import type { TileKindRequestFile } from '../kinds/tileRegistry'
 import { readPropPalette, writeAssetInputs } from './assetInputs'
-import { openLibrary, readProfile } from '../library'
+import { listAssetIds, openLibrary, readProfile } from '../library'
 import { getMethod } from '../method'
 import { StageStore } from '../stage'
 import { withStageLock } from '../stageLock'
@@ -116,11 +116,16 @@ export async function exportStageOf(asset: AssetHandle): Promise<StageId> {
 
 const coverPath = (material: AssetHandle): string => join(material.dir, 'cover-plan.json')
 
-export async function readCoverPlan(material: AssetHandle): Promise<CoverPlan | undefined> {
-  const path = coverPath(material)
-  if (!await exists(path)) return
-  const file = await readJson(path) as { plan: CoverPlan; madeAssetId?: string }
-  if (!file.madeAssetId) return file.plan
+/** Only a missing file (null) permits an old window's local plan. A consumed plan returns undefined. */
+export async function readCoverPlan(material: AssetHandle): Promise<CoverPlan | null | undefined> {
+  const file = await readJson(coverPath(material)).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return null
+    throw error
+  }) as { plan: CoverPlan; pendingAssetId?: string; madeAssetId?: string } | null
+  if (file === null) return null
+  if (file.madeAssetId) return
+  if (file.pendingAssetId && (await listAssetIds(material.lib)).includes(file.pendingAssetId)) return
+  return file.plan
 }
 
 export async function createKindAsset(input: KindAssetRequest): Promise<{ asset: AssetHandle; defaults: StageDefaults; note?: string }> {
@@ -192,7 +197,7 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
     if (holder?.meta.kind !== 'character') throw new Error('들 캐릭터는 이 라이브러리의 캐릭터 에셋으로 골라 주세요')
   }
   const styleRef = method.id === 'pixel' && !(kind === 'effect' && layered) ? input.styleRef : null
-  const create = () => createAsset(lib, { name, kind, method: method.id, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
+  const create = (material?: AssetHandle) => createAsset(lib, { name, kind, method: method.id, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
     const style = styleRef ? await pinAssetStyle(staged, styleRef) : {}
     const references: KindRequestFile['references'] = []
     const pictures = kind === 'item' ? profile?.items ?? [] : []
@@ -206,8 +211,10 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
     }
     await writeAssetInputs(staged, input.assetInputs ?? [])
     await addStartingPicture(staged, start?.bytes, start?.note)
+    // createAsset publishes by renaming the hidden directory immediately after this callback.
+    if (material) await writeJsonAtomic(coverPath(material), { plan: input.coverPlan, pendingAssetId: staged.meta.assetId })
   })
-  const publish = () => styleRef ? withStyleLock(lib, create) : create()
+  const publish = (material?: AssetHandle) => styleRef ? withStyleLock(lib, () => create(material)) : create(material)
   const plan = input.coverPlan
   if (!plan || settings.kind !== 'tileset') return { asset: await publish(), defaults }
 
@@ -216,12 +223,13 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
   const material = await openAsset(lib, upper.assetId)
   return withStageLock(join(material.dir, '.cover.lock'), async () => {
     const saved = await readCoverPlan(material)
-    if (!saved || hashJson(saved) !== hashJson(plan)) throw new Error('덮개 계획이 바뀌었거나 이미 만들었습니다. 재질을 다시 열어 주세요.')
-    const asset = await publish()
+    const adoptLegacy = saved === null && input.legacyCoverPlan
+    if (!adoptLegacy && (!saved || hashJson(saved) !== hashJson(plan))) throw new Error('덮개 계획이 바뀌었거나 이미 만들었습니다. 재질을 다시 열어 주세요.')
+    const asset = await publish(material)
     try {
       await writeJsonAtomic(coverPath(material), { plan, madeAssetId: asset.meta.assetId })
     } catch {
-      return { asset, defaults, note: '덮개는 만들었지만 재질에 완료 표시를 남기지 못했습니다. 같은 덮개를 다시 만들지 마세요.' }
+      return { asset, defaults, note: '덮개는 만들었지만 재질에 완료 표시를 남기지 못했습니다. 재질을 다시 열면 저장한 ID로 덮개를 확인합니다.' }
     }
     return { asset, defaults }
   })

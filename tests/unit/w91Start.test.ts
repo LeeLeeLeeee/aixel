@@ -5,7 +5,7 @@ import { writeJsonAtomic } from '../../src/core/fsx'
 import { libraryPaths, openLibrary, type Library } from '../../src/core/library'
 import { openAsset } from '../../src/core/asset'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
-import { addMannequin, appendDesignCandidates, createCharacter, pickCandidate } from '../../src/core/stages'
+import { addMannequin, addPartRig, appendDesignCandidates, createCharacter, listStages, pickCandidate } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { listLibraryDesigns } from '../../src/core/stages/libraryDesigns'
 import { remakeWithCurrentProfile } from '../../src/core/stages/remakeCharacter'
@@ -56,6 +56,28 @@ describe('W91 ④ 시작할 캐릭터의 몸 틀과 방향 세트', () => {
     expect(of(plain.meta.assetId)?.body).toEqual({ mannequin: false })
     expect(of(item.meta.assetId)).toBeDefined()
     expect(of(item.meta.assetId)?.body).toBeUndefined()
+  })
+
+  it('모형 없이 리그를 더한 쿼터뷰는 신장만 바뀌어도 기존 07 방향을 유지한다', async () => {
+    const lib = await tempLibrary()
+    const profile = (version: number, referenceHeight: number) => writeJsonAtomic(join(libraryPaths.profiles(lib.root), 'g.json'), {
+      schemaVersion: 1, gameId: 'g', version, view: 'top', camera: 'quarter', tileSize: null, palette: null,
+      style: null, referenceHeight, characters: [], items: []
+    })
+    await profile(4, 48)
+    const input = { name: '게', request: '붉은 게', gameId: 'g', directionSet: 'quarter' } as const
+    const { asset: old } = await createCharacter(lib.root, input)
+    const target = { root: lib.root, assetId: old.meta.assetId, stageId: '01-design' }
+    const [candidate] = await appendDesignCandidates(target, [{ bytes: picture(RED), tool: 'codex' }])
+    await pickCandidate(target, candidate.id)
+    await addPartRig(target)
+    await profile(5, 40)
+    const made = await remakeWithCurrentProfile(lib.root, old.meta.assetId)
+    const asset = await openAsset(lib, made.assetId)
+    expect(asset.meta).toMatchObject({ partRig: 'custom', directionSet: 'quarter', profile: { version: 5 } })
+    expect(asset.meta.mannequin).toBeUndefined()
+    expect((await listStages({ ...target, assetId: made.assetId })).graph.stages.map(({ id }) => id)).toContain('07-directions')
+    await expect(createCharacter(lib.root, { ...input, partRig: 'custom' })).rejects.toThrow(/모형 단계/)
   })
 
   it.each(['side', 'quarter'] as const)('새 카메라 %s와 맞지 않는 예전 탑다운 방향만 뺀다', async (camera) => {

@@ -479,7 +479,8 @@ export interface StageBody {
 }
 
 export interface StageView {
-  coverPlan?: CoverPlan
+  /** null allows fallback to a plan kept by an older app. */
+  coverPlan?: CoverPlan | null
   /** The current 모형 picture and transparent guide, with the latest edit still in the draft history. */
   model?: { picture: string; guide: string; lastEdit: string | null }
   tilesetUpdates?: TilesetMaterialUpdate[]

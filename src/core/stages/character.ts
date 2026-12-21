@@ -15,7 +15,7 @@ import type { PixelDocument } from '../methods/pixel/document'
 import { type GameProfile } from '../profile'
 import { wordJosa } from '../../shared/korean'
 import { readKindRequest, readTileRequest, stageGraph } from './kinds'
-import { DIRECTION_SETS, DIRECTIONS_STAGE, directionPartsLabel, directionPartsStage, directionSetWhy, partsStageDirection, RIG_STAGES, RIG_STAGE_LABELS, type Direction, type DirectionSetName, type RigStageId } from '../../shared/rig'
+import { DIRECTION_SETS, DIRECTIONS_STAGE, directionPartsLabel, directionPartsStage, directionCameraWhy, directionSetWhy, partsStageDirection, RIG_STAGES, RIG_STAGE_LABELS, type Direction, type DirectionSetName, type RigStageId } from '../../shared/rig'
 import { boardForHeight, characterSizeProblem, type CharacterSize, type LibraryDesignPick } from '../../shared/stageSetup'
 import { readLibraryDesign } from './libraryDesigns'
 import type { AssetInputChoice } from '../../shared/assetInputs'
@@ -348,7 +348,7 @@ function checkProfileVersion(profile: GameProfile, expected: number): void {
   throw new Error(`게임 프로필 ${name}${wordJosa(name, '이', '가')} 화면에 보인 ${expected}판에서 ${profile.version}판으로 바뀌어 만들지 않았습니다. 바뀐 프로필을 보고 다시 만들어 주세요.`)
 }
 
-export async function createCharacter(root: string, input: CharacterRequest): Promise<{ asset: AssetHandle; defaults: StageDefaults }> {
+export async function createCharacter(root: string, input: CharacterRequest, inheritedSet?: DirectionSetName): Promise<{ asset: AssetHandle; defaults: StageDefaults }> {
   const name = input.name.trim()
   const request = input.request.trim()
   const startsFromPicture = input.assetInputs?.some(({ slot, pick }) => slot === 'design' && !!pick?.design)
@@ -375,7 +375,10 @@ export async function createCharacter(root: string, input: CharacterRequest): Pr
   const initialPose = start || startsFromPicture || input.mannequinReference ? undefined : readInitialPose(input.initialPose)
   if (typeof initialPose === 'string' && partRig !== 'biped') throw new Error('팔 자세는 사람형만 고를 수 있습니다.')
   const mannequin = (input.goal ? input.goal === 'move' : input.mannequin === true) && (pickedPlan || assetBodyPlan({ partRig }) !== null)
-  const problem = directionSet && directionSetWhy(defaults, !!partRig, directionSet, mannequin)
+  // An existing set can predate a rig added without a model. Only attaching a new set requires one.
+  const problem = directionSet && (directionSet === inheritedSet
+    ? directionCameraWhy(defaults, directionSet)
+    : directionSetWhy(defaults, !!partRig, directionSet, mannequin))
   if (problem) throw new Error(problem)
   const plan = input.bodyExample === undefined ? input.bodyPlan : await useBodyExample(lib, input.bodyExample)
   const body = { partRig, ...(plan ? { bodyPlan: { id: plan.id, version: plan.version } } : {}) }

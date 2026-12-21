@@ -35,6 +35,7 @@ import { app, BrowserWindow, dialog, ipcMain, type WebContents } from 'electron'
 import { exists, readJson, writeJsonAtomic } from '../core/fsx'
 import { openAsset } from '../core/asset'
 import { documentHash, StageStore } from '../core/stage'
+import { LookOnlyBlobs } from '../core/blobs'
 import { assetOutput, readAssetInputs, readAssetOutput, wallMaterialPattern } from '../core/stages/assetInputs'
 import { pngUrl } from '../core/stages/pictures'
 import { importPictureSet } from '../core/methods/pictureSet/import'
@@ -1030,7 +1031,9 @@ export function registerStageIpc(): void {
         if (!asset) return null
         const stageId = await exportStageOf(asset)
         const version = await new StageStore(asset, stageId).latestVersion().catch(() => null)
-        const output = version ? await assetOutput(asset, stageId, version.document).catch(() => null) : null
+        const output = version
+          ? await assetOutput({ ...asset, blobs: new LookOnlyBlobs(asset.blobs.dir) }, stageId, version.document).catch(() => null)
+          : null
         const propPalette = output && stageId === PROP_FINISH_STAGE ? (version?.document as PixelDocument | undefined)?.palette : undefined
         const settings = asset.meta.kind === 'material' || asset.meta.kind === 'tileset' || asset.meta.kind === 'wall' ? (await readTileRequest(asset).catch(() => null))?.settings : undefined
         return { assetId, name: asset.meta.name, kind: asset.meta.kind, output, gameId: asset.meta.profile?.gameId ?? null,

@@ -4,7 +4,7 @@ import type { PixelDocument } from '../methods/pixel/document'
 import { StageStore } from '../stage'
 import { readCandidates } from './state'
 import { createCharacter, DESIGN, readCharacterSpec } from './character'
-import { directionSetWhy } from '../../shared/rig'
+import { directionCameraWhy } from '../../shared/rig'
 import { startBodyOf } from '../../shared/bodyPlan'
 
 /**
@@ -22,8 +22,7 @@ export async function remakeWithCurrentProfile(root: string, assetId: string): P
   if (!candidate) throw new Error('옛 에셋에 고른 시안이 없습니다. 시안을 골라 둔 뒤 다시 눌러 주세요.')
   const spec = await readCharacterSpec(old)
   const body = startBodyOf(old.meta)
-  const directionProblem = body.directionSet && directionSetWhy(await readProfile(lib, profile.gameId),
-    !!(body.bodyPlan || body.partRig), body.directionSet, body.mannequin)
+  const directionProblem = body.directionSet && directionCameraWhy(await readProfile(lib, profile.gameId), body.directionSet)
   const made = await createCharacter(root, {
     name: old.meta.name,
     request: spec.request,
@@ -38,7 +37,7 @@ export async function remakeWithCurrentProfile(root: string, assetId: string): P
     startingDesign: { assetId, candidateId: candidate.id, blob: candidate.blob },
     // Picked while the new asset is still hidden: a failure leaves no half-made asset, and a retry makes no twin.
     pickStart: true
-  })
+  }, old.meta.directionSet)
   const reset = directionProblem ? ` 기존 방향 세트는 빼고 만들었습니다. ${directionProblem}.` : ''
   return { assetId: made.asset.meta.assetId, note: `「${old.meta.name}」 시안 ${candidate.number}에서 ${profile.to}판 기준 새 에셋을 만들었습니다.${reset} 새 기준으로 픽셀화하기 전에 남길 특징을 확인하세요.` }
 }

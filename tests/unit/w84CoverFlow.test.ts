@@ -1,6 +1,9 @@
 // W84 써 보기 고침 · aixel 덮개 흐름: 말로 설명한 위 재질의 덮개는 재질부터, 16조각 요청 글은 새 에셋 요청 글에서,
 // 빈 곳을 칠한 견본은 실패 문구와 오류 이름이 같다.
-import { describe, expect, it } from 'vitest'
+import { unlink } from 'node:fs/promises'
+import { join } from 'node:path'
+import { describe, expect, it, vi } from 'vitest'
+import * as fsx from '../../src/core/fsx'
 import type { AssetInputChoice } from '../../src/shared/assetInputs'
 import { EDGE_ASK_TEXT, emptyEdgeAsk } from '../../src/shared/tileEdgeAsk'
 import type { KindAssetRequest } from '../../src/shared/kinds'
@@ -51,7 +54,7 @@ describe('W84 덮개 흐름', () => {
     expect(coverMaterialSettings(words)).toEqual({ kind: 'material', material: { tileSize: 24, view: 'side', repeat: 'both', variants: 1 } })
   })
 
-  it('덮개 생성이 실패하면 계획을 남기고, 두 창에서 다시 눌러도 한 번만 만든다', async () => {
+  async function plannedCover() {
     const lib = await tempLibrary()
     const plan = { tileSize: 16, view: 'top-down', layout: 16, name: '모래 덮개', request: '모래섬', gameId: null } satisfies CoverPlan
     const upper = await material(lib.root, '모래', plan)
@@ -59,6 +62,62 @@ describe('W84 덮개 흐름', () => {
     const input = { root: lib.root, gameId: null, name: plan.name, request: plan.request, coverPlan: plan,
       settings: { kind: 'tileset', tileset: { tileSize: 16, view: 'top-down', layout: 16, upper: { source: 'asset', assetId: upper.assetId }, lower: { source: 'empty' } } },
       assetInputs: [upper] } satisfies KindAssetRequest
+    return { lib, source, input, upper, plan }
+  }
+
+  it('덮개 공개 직후 완료 기록에 실패해도 다시 열면 중복 생성할 수 없다', async () => {
+    const { lib, source, input } = await plannedCover()
+    const write = fsx.writeJsonAtomic
+    const marker = join(source.dir, 'cover-plan.json')
+    const fail = vi.spyOn(fsx, 'writeJsonAtomic').mockImplementation(async (path, data, hooks) => {
+      if (path === marker && (await listAssetIds(lib)).length > 1) throw new Error('공개 직후 중단')
+      await write(path, data, hooks)
+    })
+    try {
+      const { asset } = await createKindAsset(input)
+      expect(await fsx.readJson(marker)).toMatchObject({ pendingAssetId: asset.meta.assetId })
+    } finally {
+      fail.mockRestore()
+    }
+    expect(await readCoverPlan(await openAsset(lib, source.meta.assetId))).toBeUndefined()
+    await expect(createKindAsset(input)).rejects.toThrow(/이미 만들었습니다/)
+    expect(await listAssetIds(lib)).toHaveLength(2)
+  })
+
+  it('예정 ID를 기록한 직후 중단하면 덮개가 공개되지 않고 다시 만들 수 있다', async () => {
+    const { lib, source, input, plan } = await plannedCover()
+    const write = fsx.writeJsonAtomic
+    const marker = join(source.dir, 'cover-plan.json')
+    const fail = vi.spyOn(fsx, 'writeJsonAtomic').mockImplementation(async (path, data, hooks) => {
+      await write(path, data, hooks)
+      if (path === marker) throw new Error('공개 전 중단')
+    })
+    try {
+      await expect(createKindAsset(input)).rejects.toThrow('공개 전 중단')
+    } finally {
+      fail.mockRestore()
+    }
+    expect(await listAssetIds(lib)).toEqual([source.meta.assetId])
+    expect(await readCoverPlan(await openAsset(lib, source.meta.assetId))).toEqual(plan)
+    await createKindAsset(input)
+    expect(await readCoverPlan(source)).toBeUndefined()
+    expect(await listAssetIds(lib)).toHaveLength(2)
+  })
+
+  it('앱에만 남은 옛 계획도 처음 쓸 때 재질에 기록하고 다른 창의 재생성을 막는다', async () => {
+    const { lib, source, input } = await plannedCover()
+    await unlink(join(source.dir, 'cover-plan.json'))
+    expect(await readCoverPlan(source)).toBeNull()
+    await expect(createKindAsset(input)).rejects.toThrow(/계획이 바뀌었거나/)
+    const legacy = { ...input, legacyCoverPlan: true } as const
+    await createKindAsset(legacy)
+    expect(await readCoverPlan(source)).toBeUndefined()
+    await expect(createKindAsset(legacy)).rejects.toThrow(/이미 만들었습니다/)
+    expect(await listAssetIds(lib)).toHaveLength(2)
+  })
+
+  it('덮개 생성이 실패하면 계획을 남기고, 두 창에서 다시 눌러도 한 번만 만든다', async () => {
+    const { lib, plan, upper, source, input } = await plannedCover()
     await expect(createKindAsset({ ...input, assetInputs: [{ ...upper, version: { ...upper.version, hash: 'wrong' } }] })).rejects.toThrow(/해시/)
     expect(await readCoverPlan(source)).toEqual(plan)
     const done = await Promise.allSettled([createKindAsset(input), createKindAsset(input)])

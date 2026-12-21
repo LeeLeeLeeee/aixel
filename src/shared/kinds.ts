@@ -354,6 +354,7 @@ export interface KindExportFields {
 export interface KindAssetRequest {
   /** Saved with the material, then passed back when making the cover from that material. */
   coverPlan?: CoverPlan
+  legacyCoverPlan?: true
   method?: string
   startShape?: StartShape
   startShapeId?: string

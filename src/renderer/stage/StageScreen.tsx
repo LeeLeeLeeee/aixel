@@ -1990,7 +1990,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   if (tileWorkspaceOn && !p.classic) {
     const tileMotion = stage.kindPanel?.tileMotion
     // W84 덮개 (가): a material made first for a cover described in words (`coverFirst.ts`).
-    const coverPlan = kind === 'material' ? stage.coverPlan ?? coverPlanOf(root, assetId) : null
+    const coverPlan = stage.coverPlan === null ? coverPlanOf(root, assetId) : stage.coverPlan
     const first = (firstRun || stage.restartPending) && stage.state !== 'upstream-changed' && !stage.heldWhy
     // W82: the stage's newest run failed: its reason in place, and the ways on. A 시안 the pixel step cannot read is
     // the design's: another 시안, a new request, or (a tileset asked in words) its two materials confirmed first.

@@ -65,7 +65,7 @@ export async function makeCover(root: string, materialId: string, plan: CoverPla
     root, name: plan.name || words.name, request: plan.request || words.request, gameId: plan.gameId,
     ...(plan.profileVersion === undefined ? {} : { profileVersion: plan.profileVersion }),
     ...(plan.palette === undefined ? {} : { palette: plan.palette }),
-    settings: { kind: 'tileset', tileset }, ...(!legacy && { coverPlan: plan }),
+    settings: { kind: 'tileset', tileset }, coverPlan: plan, ...(legacy && { legacyCoverPlan: true }),
     assetInputs: [{ slot: 'upper', assetId: materialId, version: material.version, name: material.name }]
   })
   if (!made.ok) return made
