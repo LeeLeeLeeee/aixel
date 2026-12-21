@@ -2,7 +2,8 @@
  * W82 I5 덩어리 칠하기: pure changes to a direction's BlockSheet (contract-blocks.md). Each function returns a new sheet;
  * the screen records one change per drag, fill or shape change.
  */
-import type { BlockItem, BlockShape, BlockSheet } from '../../../../shared/blocks'
+export type { SheetPatch } from '../../../../shared/blocks'
+import type { BlockItem, BlockShape, BlockSheet, SheetPatch } from '../../../../shared/blocks'
 
 /** 결정 2: a block's colour comes from its id, so reordering the list keeps it. */
 const FIXED: Record<string, string> = {
@@ -159,19 +160,6 @@ export function shapeAt(sheet: BlockSheet, x: number, y: number): BlockShape | n
     if (u <= shape.width / 2 + 0.5 && v <= shape.height / 2 + 0.5) return shape
   }
   return null
-}
-
-/**
- * What one edit changed, so it can be laid on a newer sheet of the same direction (리뷰 1–3, 5): the brush cells it set
- * (clear removes a brush override, null is an eraser), shapes, and the list if it changed.
- */
-export interface SheetPatch {
-  brush: Record<number, string | null>
-  clear?: number[]
-  order?: string[]
-  put: BlockShape[]
-  remove: string[]
-  items: BlockItem[] | null
 }
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)

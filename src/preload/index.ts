@@ -27,6 +27,7 @@ const editorApi: AixelEditorApi = {
   editorClose: () => ipcRenderer.invoke(EDITOR_IPC.close) as Promise<void>,
   editorTurnPreview: (target, partId) => ipcRenderer.invoke(EDITOR_IPC.turnPreview, target, partId) as Promise<EditorTurnResult>,
   openLayerPaint: (target, seenHash, layerId, part) => ipcRenderer.invoke(EDITOR_IPC.openLayerPaint, target, seenHash, layerId, part),
+  keepLayerPaint: (target, waiting) => ipcRenderer.invoke(EDITOR_IPC.keepLayerPaint, target, waiting),
   discardLayerPaint: (target) => ipcRenderer.invoke(EDITOR_IPC.discardLayerPaint, target),
   applyLayerPaint: (target, retryHash) => ipcRenderer.invoke(EDITOR_IPC.applyLayerPaint, target, retryHash),
   onEditorChanged: (listener) => {
@@ -63,6 +64,8 @@ const runsApi: AixelRunsApi = {
 }
 
 const blocksApi: import('../shared/blocks').BlockApi = {
+  pending: target => ipcRenderer.invoke('blocks:pending', target),
+  keep: (target, line) => ipcRenderer.invoke('blocks:keep', target, line),
   open: target => ipcRenderer.invoke('blocks:open', target),
   save: async (target, req) => {
     try {

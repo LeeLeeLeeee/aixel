@@ -4,6 +4,8 @@ import { join } from 'node:path'
 import { tryStageLock, withStageLock } from '../stageLock'
 import { openAsset, type AssetHandle } from '../asset'
 import { applyLayerPicture, pictureLayer } from '../ai/layerPictures'
+import type { PendingPaint } from '../../shared/editor'
+import { readJson, writeJsonAtomic } from '../fsx'
 import { hashJson } from '../hash'
 import { openLibrary } from '../library'
 import type { Cel, Layer, PixelDocument, PixelLayer, ReferenceLayer } from '../methods/pixel/document'
@@ -122,6 +124,27 @@ function maskPicture(painted: Rgba): Rgba {
   return out
 }
 
+// Stable UUIDv8 from the window-specific scratch name. It survives a renderer or app restart.
+async function pendingDrawing(dir: string, stageId: string) {
+  const h = hashJson(stageId)
+  const id = `${h.slice(0,8)}-${h.slice(8,12)}-8${h.slice(13,16)}-8${h.slice(17,20)}-${h.slice(20,32)}`
+  const path = join(dir, '.pending-edits', `layer-${id}.json`)
+  const pending: PendingPaint[] = []
+  try {
+    const file = await readJson(path) as { schemaVersion: number; stageId: string; waiting: PendingPaint[] }
+    if (file.schemaVersion !== 1 || file.stageId !== stageId || !Array.isArray(file.waiting)) throw new Error('보관한 레이어 편집을 읽을 수 없습니다.')
+    pending.push(...file.waiting)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+  }
+  async function keep(waiting: PendingPaint[]) {
+    if (waiting.length) await writeJsonAtomic(path, { schemaVersion: 1, stageId, waiting })
+    else await rm(path, { force: true })
+    pending.splice(0, pending.length, ...waiting)
+  }
+  return { pending, keep }
+}
+
 function removeDrawing(store: StageStore<PixelDocument>) {
   // Graph writers enumerate the stage directories while saving. Never remove a lock from under them.
   return withStageLock(join(store.asset.dir, '.stage-graph-lock'), () => rm(store.dir, { recursive: true, force: true }))
@@ -139,7 +162,11 @@ async function openDrawing(asset: AssetHandle, part: LayerPaintPart, layerId: st
     if (!release) continue
     const store = new StageStore<PixelDocument>(asset, stageId)
     try {
-      const drawing = { stageId, recovered: stageId !== fresh, release, discard: () => removeDrawing(store) }
+      const { pending, keep } = await pendingDrawing(asset.dir, stageId)
+      const drawing = { stageId, recovered: stageId !== fresh, release, pending, keep, discard: async () => {
+        if (pending.length) await keep([])
+        await removeDrawing(store)
+      } }
       if (!drawing.recovered) {
         const layerPaint = { ...origin, initial: documentHash(store.method.parseDocument(scratch)) }
         await store.createDraft(scratch, 'human', { inputs: [], startedFrom: null, layerPaint })
@@ -150,7 +177,7 @@ async function openDrawing(asset: AssetHandle, part: LayerPaintPart, layerId: st
         continue
       }
       const draft = await store.readDraft()
-      if (draft.history.done.length || draft.history.undone.length ||
+      if (pending.length || draft.history.done.length || draft.history.undone.length ||
           draft.origin?.layerPaint?.initial !== documentHash(draft.document)) return drawing
       await removeDrawing(store)
       await release()

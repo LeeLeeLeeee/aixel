@@ -5,7 +5,7 @@ import { editorConfirmMotion } from '../core/stages/motions'
 import { isMotionStage } from '../shared/motions'
 import { partsStageDirection, RIG_STAGES } from '../shared/rig'
 import { EDITOR_IPC } from '../shared/api'
-import type { EditorAction, EditorChanged, EditorResult, EditorTarget, EditorTurnResult } from '../shared/editor'
+import type { PendingPaint, EditorAction, EditorChanged, EditorResult, EditorTarget, EditorTurnResult } from '../shared/editor'
 import { EditorSession } from './editorService'
 import { editorError } from './editorErrors'
 import { rigBuilderFor, rigTurnerFor } from './rigBuilder'
@@ -45,6 +45,7 @@ function trackDrawing(sender: WebContents, target: StageTarget, drawing: Awaited
 
 async function finishDrawing(sender: WebContents, target: EditorTarget, discard: boolean, retryHash?: string) {
   const drawing = ownDrawing(sender, target)
+  if (!discard && drawing.pending.length) throw new Error('저장하지 못한 획을 먼저 확인해 주세요.')
   drawing.finishing = true
   sessions.get(sender.id)?.close()
   sessions.delete(sender.id)
@@ -114,8 +115,14 @@ async function run(sender: WebContents, target: EditorTarget, work?: (s: EditorS
 }
 
 export function registerEditorIpc(): void {
-  handleErrorIpc(EDITOR_IPC.open, '편집 열기', 'read-failed', (e, target: EditorTarget) => run(e.sender, target, async () =>
-    isLayerPaintStage(target.stageId) && drawings.get(e.sender)?.recovered ? '남은 그리기 있음 · 지난번에 저장한 그림을 이어서 엽니다.' : null))
+  handleErrorIpc(EDITOR_IPC.open, '편집 열기', 'read-failed', async (e, target: EditorTarget) => {
+    const drawing = isLayerPaintStage(target.stageId) ? drawings.get(e.sender) : null
+    const result = await run(e.sender, target, async () => drawing?.recovered ? '남은 그리기 있음 · 지난번에 저장한 그림을 이어서 엽니다.' : null)
+    if (result.ok && drawing?.pending.length) result.pendingPaint = drawing.pending
+    return result
+  })
+  handleErrorIpc(EDITOR_IPC.keepLayerPaint, '편집 보관', 'ipc-rejected', (e, target: EditorTarget, waiting: PendingPaint[]) =>
+    ownDrawing(e.sender, target).keep(waiting))
   handleErrorIpc(EDITOR_IPC.act, '편집 저장', 'ipc-rejected', async (e, target: EditorTarget, action: EditorAction) => {
     let addedLayerId: string | undefined
     const result = await run(e.sender, target, async (s) => {

@@ -419,11 +419,11 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send, 
     next = { id: 'accept', label: '받기', run: () => void accept(),
       disabledWhy: busy ?? (candidateChecks.map((c) => c.label).join(' · ') || null) }
   } else if (data.conflict) {
-    state = data.conflict.same
+    state = data.conflict.missing ? `덩어리가 지워짐 · 미저장 편집 ${data.conflict.count}개` : data.conflict.same
       ? `${data.conflict.list ? '목록' : '칠·도형'} 충돌 · 미저장 편집 ${data.conflict.count}개`
       : `그림 판이 바뀜 · 이전 편집 ${data.conflict.count}개`
     next = { id: 'retry-blocks', label: data.conflict.same ? '다시 적용' : '새 판에 얹기', run: () => { setChecked(false); void data.resolvePicture('apply') },
-      disabledWhy: data.conflict.canApply ? busy : data.conflict.same ? '도형이나 목록을 안전하게 합칠 수 없습니다' : '새 판의 원본 방향이 다름' }
+      disabledWhy: data.conflict.canApply ? busy : data.conflict.missing ? '칠할 덩어리가 지워졌습니다' : data.conflict.same ? '도형이나 목록을 안전하게 합칠 수 없습니다' : '새 판의 원본 방향이 다름' }
   } else if (data.saveError) {
     state = '덩어리 저장 실패 · ' + data.saveError
     next = { id: 'retry-blocks', label: '다시 시도', run: () => void data.retry(), disabledWhy: busy }
@@ -483,7 +483,9 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send, 
   } else if (data.conflict) {
     bar = <>
       <button type="button" className="ws-btn" disabled={!!busy} onClick={() => void data.resolvePicture('discard')}>{data.conflict.same ? '최신으로 다시 열기' : '이전 편집 버리기'}</button>
-      <span className="ws-bar-note">{DIRECTION_WORDS[data.conflict.direction]} · {data.conflict.same
+      <span className="ws-bar-note">{DIRECTION_WORDS[data.conflict.direction]} · {data.conflict.missing
+        ? '다시 열면 지워진 덩어리의 칠과 도형만 버립니다' : data.conflict.uncertain
+        ? '첫 편집과 같은 값이 저장됨 · 다시 적용하면 다음 편집부터 이어갑니다 · 다시 열면 이 방향의 미저장 편집을 버립니다' : data.conflict.same
         ? (data.conflict.canApply ? '다시 적용하면 겹친 칸에 내 칠을 씁니다 · ' : '') + '다시 열면 이 방향의 미저장 편집을 버립니다' : data.conflict.canApply
         ? '칠은 새 판의 같은 위치에 남은 픽셀에만 적용' : '새 판의 원본 방향이 달라 얹을 수 없음'}</span>
     </>
@@ -708,7 +710,7 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send, 
         { id: 'fit', label: '전체 맞춰 보기', key: '0', run: () => canvas.current?.fit() },
         { id: 'colors', label: '덩어리 색 보기', on: colors, run: () => setColors(!colors) }
       ]}
-      note={data.localError ? '앱을 닫기 전에 저장 필요' : data.notice || note || (candidate || running ? runWords : toolNote(tool))}
+      note={data.localError ? '앱을 닫기 전에 저장 필요' : note || (candidate || running ? runWords : toolNote(tool))}
       info={[`${d.width} × ${d.height} px`, `${zoom}배`, pointer ? `픽셀 ${pointer.x}, ${pointer.y}` : null].filter(Boolean).join(' · ')}
     />
   )

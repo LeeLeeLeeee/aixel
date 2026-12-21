@@ -104,6 +104,7 @@ test('W87 소품 레이어 그림에서 그린 픽셀 넣기, 버리기, 되돌�
     await expect.poll(scratchPixel).toBe(spray)
     await library.click()
     await returns.getByRole('button', { name: '버리기', exact: true }).click()
+    await expect(editor).toHaveCount(0)
     const assetRow = page.getByRole('button', { name: '바위 폭포', exact: true })
     await expect(assetRow).toBeVisible()
     await expect.poll(saved).toMatchObject({ cuts: [] })

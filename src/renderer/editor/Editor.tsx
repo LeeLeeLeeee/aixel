@@ -1,3 +1,4 @@
+import { watchPendingEdits, untilSaved } from '../common/pendingEdits'
 import { ownsEditingKeys } from '../common/ownsEditingKeys'
 import { DesignReferenceButton, useDesignReference } from '../common/DesignReference'
 import type { EditorStageReturn, EditorStart, LayerExitGuard } from './editorEntry'
@@ -19,7 +20,7 @@ import {
   type Point,
   type Rect
 } from '../../core/methods/pixel/tools'
-import type { EditorAction, EditorInputRecord, EditorLayer, EditorResult, EditorRig, EditorRigJoint, EditorTarget, EditorVersion, EditorView } from '../../shared/editor'
+import type { PendingPaint, EditorAction, EditorInputRecord, EditorLayer, EditorResult, EditorRig, EditorRigJoint, EditorTarget, EditorVersion, EditorView } from '../../shared/editor'
 import { partLabel } from '../../core/methods/pixel/rigNames'
 import { shapeCopyName } from '../../shared/rig'
 import { DitherPanel } from './DitherDialog'
@@ -116,6 +117,9 @@ function InputRecords({ target, stageLabel, version, runs }: {
     </table>
   </details>
 }
+
+let heldDrawing: { name: string; stored: boolean } | null = null
+if (typeof window !== 'undefined') watchPendingEdits(() => heldDrawing)
 
 type Tool = DrawingTool | RigTool
 type CellHandler = ComponentProps<typeof Canvas>['onCell']
@@ -424,35 +428,47 @@ export function Editor({
   }, [closeEffects])
 
   const scratchOpen = layerPaint !== null
-  const pendingPaint = useRef<(() => Promise<EditorResult>)[]>([])
+  const pendingPaint = useRef<PendingPaint[]>([])
   const [paintHold, setPaintHold] = useState<{ reason: string; count: number; retryHash?: string | null } | null>(null)
 
-  // Once a stroke fails, later edits depend on it. Keep them in order, including edits already queued.
-  const savePaint = useCallback(async (call: () => Promise<EditorResult>, stroke: boolean) => {
+  const keepPaint = useCallback(async (reason: string) => {
+    const waiting = pendingPaint.current
+    try {
+      await window.aixelEditor.keepLayerPaint(target, waiting)
+      heldDrawing = waiting.length ? { name: '레이어 그림', stored: true } : null
+      setPaintHold(waiting.length ? { reason, count: waiting.length } : null)
+    } catch {
+      heldDrawing = { name: '레이어 그림', stored: false }
+      setPaintHold({ reason: '보관 실패 · ' + reason, count: waiting.length })
+    }
+  }, [target])
+
+  // Once a stroke fails, later edits depend on it. Keep the actual actions, including edits already queued.
+  const savePaint = useCallback(async (call: () => Promise<EditorResult>, action?: PendingPaint) => {
     const pending = pendingPaint.current
     if (pending.length) {
-      pending.push(call)
-      setPaintHold(hold => hold && { ...hold, count: pending.length })
-      return
+      if (!action) return
+      pending.push(action)
+      return keepPaint('앞선 획을 저장하지 못했습니다.')
     }
     try {
       const result = await call()
-      if (result.ok || !stroke) return accept(result)
+      if (result.ok || typeof action !== 'object' || action.type !== 'cells') return accept(result)
       throw new Error(result.error)
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)
-      if (!mounted.current) return onLostRef.current?.(reason)
-      if (!stroke) return setNote({ text: reason, refused: true })
-      pending.push(call)
-      setPaintHold({ reason, count: pending.length })
+      if (typeof action !== 'object' || action.type !== 'cells') return setNote({ text: reason, refused: true })
+      pending.push(action)
+      await keepPaint(reason)
+      if (!mounted.current) onLostRef.current?.(reason)
     }
-  }, [accept])
+  }, [accept, keepPaint])
 
   /** Sends one action. Calls run one after another; the draft answer replaces the optimistic picture. */
   const send = useCallback(
-    (call: () => Promise<EditorResult>, settled?: () => void, step?: 'history' | 'commit', stroke = false) => {
+    (call: () => Promise<EditorResult>, settled?: () => void, step?: 'history' | 'commit', action?: PendingPaint) => {
       if (scratchOpen) {
-        queue.current = queue.current.then(() => savePaint(call, stroke)).finally(settled)
+        queue.current = untilSaved(queue.current.then(() => savePaint(call, action)).finally(settled))
         return
       }
       const order = characterRef.current?.planOrder
@@ -495,9 +511,9 @@ export function Editor({
     if (action.type === 'addLayer') {
       closeEffects()
       setPendingLayerAdds((count) => count + 1)
-      return send(call, () => setPendingLayerAdds((count) => count - 1))
+      return send(call, () => setPendingLayerAdds((count) => count - 1), undefined, action)
     }
-    send(call, settled, undefined, action.type === 'cells')
+    send(call, settled, undefined, action)
   }, [send, target, closeEffects])
 
   useImperativeHandle(motionCutEditor, () => ({
@@ -537,6 +553,11 @@ export function Editor({
       accept(result)
       const opened = result.view
       if (!opened) return
+      if (result.ok && result.pendingPaint?.length) {
+        pendingPaint.current = result.pendingPaint
+        heldDrawing = { name: '레이어 그림', stored: true }
+        setPaintHold({ reason: '지난번에 저장하지 못한 편집입니다.', count: result.pendingPaint.length })
+      }
       const stage = opened.rig?.stage
       const requested = initialTool === 'pencil' || (stage && RIG_TOOLS.some(({ id, stages }) => id === initialTool && stages.includes(stage)))
       const nextTool = requested && initialTool ? initialTool : stage === 'joints' ? 'joint' : stage === 'parts' ? 'part' : 'pencil'
@@ -1089,7 +1110,7 @@ export function Editor({
     setDither({ layerId: paintLayer.id, partId: paintRig ? part?.id ?? null : null, grid: r.grid, rect: selection, editable, apply: (edits) => r.apply(edits, true) })
   }
 
-  const undo = (): void => { if (!editingLocked.current) send(() => window.aixelEditor.editorUndo(target), undefined, 'history') }
+  const undo = (): void => { if (!editingLocked.current) send(() => window.aixelEditor.editorUndo(target), undefined, 'history', 'undo') }
   /**
    * M18b 「그 칸 보기」: picks the check, moves to its cut, and zooms so its cells and what is around them fill the
    * space above the open drawer; the canvas then scrolls them to the middle of that space.
@@ -1166,7 +1187,7 @@ export function Editor({
     setManualZoom(Math.min(close, Math.max(zoom, Math.min(24, close))))
     setSpot({ checkId: id, area, key: Date.now() })
   }
-  const redo = (): void => { if (!editingLocked.current) send(() => window.aixelEditor.editorRedo(target), undefined, 'history') }
+  const redo = (): void => { if (!editingLocked.current) send(() => window.aixelEditor.editorRedo(target), undefined, 'history', 'redo') }
   const openShortcuts = (): void => {
     setPop(null)
     setShortcutsOpen(true)
@@ -1300,10 +1321,12 @@ export function Editor({
   const tilePaint = layerPaint?.layerId === TILE_MOTION_PAINT
   const putLabel = tilePaint ? '움직임에 넣기' : '레이어에 넣기'
   const leaveForParent = (message?: string): void => {
+    heldDrawing = null
     if (message && onLayerPainted) onLayerPainted(message)
     else onStage?.()
   }
-  const finishLayer = async (put: boolean, leave = leaveForParent, retryHash?: string): Promise<void> => {
+  const finishLayer = (put: boolean, leave = leaveForParent, retryHash?: string) => untilSaved(finishDrawing(put, leave, retryHash))
+  async function finishDrawing(put: boolean, leave: (message?: string) => void, retryHash?: string): Promise<void> {
     if (puttingLayer.current) return
     puttingLayer.current = true
     setPutting(true)
@@ -1317,12 +1340,16 @@ export function Editor({
           else setNote({ text: discarded.error, refused: true })
           return
         }
+        heldDrawing = null
         leave()
         return
       }
       const result = await window.aixelEditor.applyLayerPaint(target, retryHash)
       if (result.ok) leave(result.message)
-      else if (result.retryHash !== undefined) setPaintHold({ reason: result.error, count: 0, retryHash: result.retryHash })
+      else if (result.retryHash !== undefined) {
+        heldDrawing = { name: '레이어 그림', stored: true }
+        setPaintHold({ reason: result.error, count: 0, retryHash: result.retryHash })
+      } else if (paintHold) setPaintHold({ ...paintHold, reason: result.error })
       else setNote({ text: result.error, refused: true })
     } catch (error) {
       setNote({ text: error instanceof Error ? error.message : String(error), refused: true })
@@ -1334,16 +1361,24 @@ export function Editor({
   }
   const retryPaint = async (): Promise<void> => {
     if (!paintHold || puttingLayer.current) return
-    if (paintHold.retryHash) {
-      setPaintHold(null)
-      return finishLayer(true, leaveForParent, paintHold.retryHash)
-    }
+    if (paintHold.retryHash) return finishLayer(true, leaveForParent, paintHold.retryHash)
     puttingLayer.current = true
     setPutting(true)
     try {
       await queue.current
-      for (const call of pendingPaint.current.splice(0)) await savePaint(call, true)
-      if (!pendingPaint.current.length) setPaintHold(null)
+      const waiting = pendingPaint.current
+      while (waiting.length) {
+        const action = waiting[0]
+        const result = await (action === 'undo' ? window.aixelEditor.editorUndo(target)
+          : action === 'redo' ? window.aixelEditor.editorRedo(target) : window.aixelEditor.editorAct(target, action))
+        if (!result.ok) throw new Error(result.error)
+        accept(result)
+        waiting.shift()
+        await keepPaint('남은 편집 보관을 다시 시도해 주세요.')
+      }
+      if (heldDrawing) await keepPaint('보관 기록을 정리할 수 없습니다.')
+    } catch (error) {
+      await keepPaint(error instanceof Error ? error.message : String(error))
     } finally {
       puttingLayer.current = false
       setPutting(false)
@@ -1357,7 +1392,7 @@ export function Editor({
     <p>{paintHold.count ? `저장하지 못한 획과 뒤 편집 ${paintHold.count}개` : '넣지 못한 레이어 그림'} · {paintHold.reason}</p>
     <p>최신으로 다시 열면 이 화면에서 그린 내용을 버립니다.</p>
     <div className="ws-dialog-row">
-      <button type="button" className="ws-btn" disabled={putting || paintHold.retryHash === null} onClick={() => void retryPaint()}>다시 적용</button>
+      <button type="button" className="ws-btn" disabled={putting || paintHold.retryHash === null} onClick={() => void untilSaved(retryPaint())}>다시 적용</button>
       <button type="button" className="ws-btn ws-btn-quiet" disabled={putting} onClick={() => void finishLayer(false)}>최신으로 다시 열기</button>
     </div>
   </div> : layerExit ? <div className="ws-dialog" role="dialog" aria-modal="true" aria-label="레이어 그림 편집을 끝낼까요?">

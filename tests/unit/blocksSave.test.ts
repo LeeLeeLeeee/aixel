@@ -3,7 +3,7 @@
 // stand-in for window.aixelBlocks: it refuses an old hash and a list from another direction, and 'sw' is 'se' flipped
 // (saved back into 'se').
 import { beforeEach, expect, it, vi } from 'vitest'
-import type { BlockItem, BlockShape, BlockSheet, BlockView } from '../../src/shared/blocks'
+import type { BlockWrite, BlockItem, BlockShape, BlockSheet, BlockView } from '../../src/shared/blocks'
 import type { Direction } from '../../src/shared/rig'
 import { addItem, diffSheet, newShapeId, paintCells, putShape, shapeFromDrag } from '../../src/renderer/workspace/assets/blocks/blockEdit'
 import { blockSheet, blocksSaved, editBlocks, openBlocks, stepBlocks, retryBlocks, actBlocks, blocksHold, resolveBlockPicture } from '../../src/renderer/workspace/assets/blocks/useBlocks'
@@ -66,9 +66,21 @@ beforeEach(() => {
   saveDelay = 5
   throwNext = false
   const later = <T>(value: () => T, ms = 5): Promise<T> => new Promise((done) => setTimeout(() => done(value()), ms))
+  const queues = new Map<string, BlockWrite[]>()
+  let owner = 0
   ;(globalThis as unknown as { window: unknown }).window = {
-    setTimeout, clearTimeout,
+    setTimeout, clearTimeout, addEventListener: vi.fn(),
     aixelBlocks: {
+      pending: async ({ assetId }: { assetId: string }) => ({
+        id: String(++owner),
+        waiting: [...queues].filter(([key]) => key.startsWith(assetId + '/')).flatMap(([, line]) => line)
+      }),
+      keep: async ({ assetId }: { assetId: string }, line: BlockWrite[]) => {
+        for (const key of new Set(line.map(w => w.queueId))) {
+          queues.set(assetId + '/' + key, line.filter(w => w.queueId === key))
+        }
+        if (!line.length) for (const key of queues.keys()) if (key.startsWith(assetId + '/')) queues.delete(key)
+      },
       // The view is made when the call is answered... as the main process reads it when asked: made now, sent later.
       open: () => { const v = view(); return later(() => offline ? { ok: false, error: '읽기 실패' } : { ok: true, value: v }, openDelay) },
       save: (_t: unknown, req: { hash: string; direction: Direction; sheet: BlockSheet }) => {
@@ -329,7 +341,10 @@ it('지운 덩어리의 칠과 도형만 빼고 뒤 칠을 저장하고 되돌�
   expect(await blocksSaved(root, id)).toBe(false)
   base = initial
   n++
-  expect(await retryBlocks(root, id)).toBe(true)
+  expect(await retryBlocks(root, id)).toBe(false)
+  expect(blockSheet(root, id, 'se')!.paint.brush[0]).toBe('extra_1')
+  expect(await resolveBlockPicture(root, id, 'apply')).toBe(false)
+  expect(await resolveBlockPicture(root, id, 'discard')).toBe(true)
   expect(saves).toEqual(['se', 'e'])
   expect(base.paint).toEqual({ brush: { 1: 'head' }, shapes: [] })
   expect(east).toEqual({ 2: 'torso' })
@@ -350,7 +365,10 @@ it('한 편집 안에서도 지운 덩어리만 빼고 유효한 칠과 되돌�
   expect(await blocksSaved(root, id)).toBe(false)
   base = initial
   n++
-  expect(await retryBlocks(root, id)).toBe(true)
+  expect(await retryBlocks(root, id)).toBe(false)
+  expect(blockSheet(root, id, 'se')!.paint.brush[0]).toBe('extra_1')
+  expect(await resolveBlockPicture(root, id, 'apply')).toBe(false)
+  expect(await resolveBlockPicture(root, id, 'discard')).toBe(true)
   expect(base.paint.brush).toEqual({ 1: 'head', 2: null })
   expect(stepBlocks(root, id, 'se', true)).toBe(true)
   expect(await blocksSaved(root, id)).toBe(true)
@@ -579,6 +597,7 @@ it('대기열 갱신에 실패하면 그 전의 칠만 되살리지 않는다', 
   paint(root, id, 'se', [0], 'head')
   expect(await blocksSaved(root, id)).toBe(false)
   paint(root, id, 'se', [0], 'torso')
+  expect(await blocksSaved(root, id)).toBe(false)
   vi.resetModules()
   const fresh = await import('../../src/renderer/workspace/assets/blocks/useBlocks')
   await fresh.openBlocks(root, id)
@@ -589,14 +608,17 @@ it('대기열 갱신에 실패하면 그 전의 칠만 되살리지 않는다', 
 
 it('저장 후 대기열을 지울 수 없으면 빈 목록을 써서 다시 열 때 옛 칠을 막는다', async () => {
   const [root, id] = asset()
-  let stored: string | null = null
+  let stored: string | null = JSON.stringify([{ direction: 'se', picture: '1:touch:first',
+    patch: { brush: { 0: 'head' }, put: [], remove: [], items: null } }])
   Object.assign(window, { localStorage: {
     getItem: () => stored, setItem: (_: string, v: string) => { stored = v },
     removeItem: () => { throw new Error('denied') }
   } })
-  await opened(root, id)
-  paint(root, id, 'se', [0], 'head')
+  await openBlocks(root, id)
+  expect(await retryBlocks(root, id)).toBe(false)
+  expect(await resolveBlockPicture(root, id, 'apply')).toBe(true)
   expect(await blocksSaved(root, id)).toBe(true)
+  expect(base.paint.brush[0]).toBe('head')
   expect(JSON.parse(stored ?? 'null')).toEqual([])
 })
 
@@ -622,4 +644,63 @@ it('무작위 칠과 외부 칠이 겹칠 때만 재시도가 멈추고 최신 �
     expect(base.paint.brush[other]).toBe('torso')
     if (!collision) for (const c of mine) expect(base.paint.brush[c]).toBe('head')
   }
+})
+
+it('같은 칸의 첫 대기 획과 외부 저장이 같아도 그 뒤의 획을 자동으로 덮지 않는다', async () => {
+  const [root, id] = asset()
+  await opened(root, id)
+  throwNext = true
+  paint(root, id, 'se', [0], 'head')
+  paint(root, id, 'se', [0], 'torso')
+  expect(await blocksSaved(root, id)).toBe(false)
+  base = paintCells(base, [0], 'head')
+  n++
+  expect(await retryBlocks(root, id)).toBe(false)
+  expect(base.paint.brush[0]).toBe('head')
+  expect(await resolveBlockPicture(root, id, 'apply')).toBe(true)
+  expect(base.paint.brush[0]).toBe('torso')
+})
+
+it('이전 버전 대기열의 칠은 사용자가 다시 적용할 수 있다', async () => {
+  const [root, id] = asset()
+  const patch = { brush: { 0: 'head' }, put: [], remove: [], items: null }
+  let old = JSON.stringify([{ direction: 'se', picture: '1:touch:first', patch }])
+  Object.assign(window, { localStorage: { getItem: () => old, removeItem: () => { old = '' } } })
+  await openBlocks(root, id)
+  expect(await retryBlocks(root, id)).toBe(false)
+  expect(await resolveBlockPicture(root, id, 'apply')).toBe(true)
+  expect(base.paint.brush[0]).toBe('head')
+  expect(old).toBe('')
+})
+
+it.each([false, true])('보관된 획과 다음 획이 모두 남는다 · 다른 창 %s', async separate => {
+  const [root, id] = asset()
+  const data = new Map<string, string>()
+  Object.assign(window, { localStorage: {
+    getItem: (k: string) => data.get(k),
+    setItem: (k: string, v: string) => {
+      if (data.has(k)) throw new Error('quota')
+      data.set(k, v)
+    },
+    removeItem: (k: string) => data.delete(k)
+  } })
+  await opened(root, id)
+  vi.resetModules()
+  const other = await import('../../src/renderer/workspace/assets/blocks/useBlocks')
+  await other.openBlocks(root, id)
+  reject = true
+  paint(root, id, 'se', [0], 'head')
+  expect(await blocksSaved(root, id)).toBe(false)
+  const patch = { brush: { 1: 'torso' }, put: [], remove: [], items: null }
+  if (separate) {
+    other.editBlocks(root, id, 'se', patch)
+    expect(await other.blocksSaved(root, id)).toBe(false)
+  } else {
+    editBlocks(root, id, 'se', patch)
+    expect(await blocksSaved(root, id)).toBe(false)
+  }
+  vi.resetModules()
+  const fresh = await import('../../src/renderer/workspace/assets/blocks/useBlocks')
+  await fresh.openBlocks(root, id)
+  expect(fresh.blockSheet(root, id, 'se')!.paint.brush).toEqual({ 0: 'head', 1: 'torso' })
 })
