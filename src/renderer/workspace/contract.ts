@@ -92,6 +92,8 @@ export interface WorkspaceCommand {
   aiTask?: RunView['task']['kind']
   /** Keep a disabled action's caption and position instead of opening the check list. */
   pending?: boolean
+  /** Replace the primary button if its action changes between pointer down and up. */
+  pressKey?: string
   id: string
   label: string
   run: () => void

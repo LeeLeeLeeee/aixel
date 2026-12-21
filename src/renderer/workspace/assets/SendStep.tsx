@@ -18,6 +18,22 @@ import './sendStep.css'
 
 const messageOf = (reason: unknown): string => reason instanceof Error ? reason.message : String(reason)
 const failed = (reason: unknown) => ({ ok: false as const, error: messageOf(reason) })
+// The main process checks these same versions again under the export lock.
+const planKey = (preview: ExportPreview) => JSON.stringify([preview.baseVersion, preview.expectedVersions, preview.blockers])
+
+function planChange(before: ExportPreview, after: ExportPreview): string {
+  const previous = before.expectedVersions
+  const current = after.expectedVersions
+  if (previous.targetProfile?.gameId !== current.targetProfile?.gameId || previous.targetProfile?.version !== current.targetProfile?.version) {
+    return '받는 게임과 그 설정을 확인한 뒤 다시 보내 주세요.'
+  }
+  if (before.baseVersion !== after.baseVersion || previous.baseStageId !== current.baseStageId) {
+    return '새 기준 판을 확인한 뒤 다시 보내 주세요.'
+  }
+  if (previous.settingsHash !== current.settingsHash) return '몸 설정과 마무리를 확인한 뒤 다시 보내 주세요.'
+  return '보낼 판과 빠지는 동작을 확인한 뒤 다시 보내 주세요.'
+}
+
 const gameUses: ReadonlyArray<readonly [GameMotionUse, string]> = [
   ['idle', '대기'], ['walk', '이동'], ['attack', '공격'], ['shoot', '쏘기']
 ]
@@ -73,9 +89,12 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
   const once = useSendOnce(setSending)
   const openOnce = useSendOnce(setOpening)
   const request = useRef(0)
+  const lastPlan = useRef<ExportPreview | null>(null)
+  const [queued, setQueued] = useState<string | null>(null)
   const compare = useTaskCompare(null)
 
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (background = false) => {
+    if (!background) lastPlan.current = null
     const id = ++request.current
     setReading(true)
     const target = { root, assetId, gameId }
@@ -84,7 +103,13 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
       window.aixelStages.listStages(target).catch(failed)
     ])
     if (id !== request.current) return
-    setPreview(result.ok ? result.preview : null)
+    const fresh = result.ok ? result.preview : null
+    const previous = lastPlan.current
+    if (fresh && previous && planKey(previous) !== planKey(fresh)) {
+      setAttempt({ kind: 'changed', error: planChange(previous, fresh) })
+    }
+    lastPlan.current = fresh
+    setPreview(fresh)
     setReadError(result.ok ? null : result.error)
     setFinish(settings.ok ? settings.graph.finish ?? null : null)
     setReading(false)
@@ -93,7 +118,7 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
   useEffect(() => {
     void reload()
     const stop = window.aixelStages.onCharacterTodosChanged((target) => {
-      if (target.root === root && target.assetId === assetId) void reload()
+      if (target.root === root && target.assetId === assetId) void reload(true)
     })
     return () => { stop(); request.current++ }
   }, [root, assetId, reload])
@@ -115,8 +140,10 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
   const needsDirection = preview?.blockers.some(reason => reason.startsWith('방향 ') || reason.startsWith('부위 ') && reason.includes('방향 단계'))
   const loading = reading && !preview
   const kind = sendActionKind(preview, attempt)
-  const busy = sending || reading || editing
-  const canSend = !busy && kind !== 'blocked' && !!preview
+  const canSend = !!preview && !sending && !editing && kind !== 'blocked'
+  const pending = sending || editing || queued !== null || (reading && !canSend)
+  const busy = pending || reading
+  const changeHint = attempt?.kind === 'changed' && !attempt.error.startsWith(EXPORT_PLAN_CHANGED) ? attempt.error : null
   const error = readError ?? (attempt && (attempt.kind !== 'sent' && (attempt.kind !== 'failed' || recent <= attempt.previousExport)) ? attempt.error : null)
   const name = row ? row.label + (row.kind === 'motion' ? ' · 첫 컷' : '') : '보낼 그림'
   const previousName = `지난 ${recent}번째 묶음${row?.comparison?.previousVersion == null ? '' : ` · ${row.comparison.previousVersion}판`} · ${name}`
@@ -124,7 +151,7 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
   const comparisonMissing = before && after ? null : row?.comparison?.reason ?? '비교할 그림 없음'
 
   const send = (approved = false): void => {
-    if (!canSend || !preview) return
+    if (!preview || !canSend || reading) return
     if ((older.length || omitted.length) && !approved) return setAsk(preview)
     const { baseVersion, expectedVersions } = approved && ask ? ask : preview
     if (baseVersion === null) return
@@ -141,6 +168,14 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
       onSaved()
     })
   }
+  // A delayed file notification can arrive mid-click. Keep the button active,
+  // but wait for the last overlapping read and never substitute a different plan.
+  const pressKey = preview ? planKey(preview) : undefined
+  useEffect(() => {
+    if (queued === null || reading) return
+    setQueued(null)
+    if (queued === pressKey) send()
+  }, [queued, reading, pressKey])
   const deliver = (): void => {
     void openOnce(async () => {
       setDelivered(false)
@@ -153,7 +188,7 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
     const result = await window.aixelExport.openFolder({ root, assetId, gameId }).catch(failed)
     if (!result.ok) setSettingsError(result.error)
   }
-  const state = sending ? '보내는 중' : editing ? '저장 중' : loading ? '읽는 중'
+  const state = queued !== null ? '보낼 내용 확인 중' : sending ? '보내는 중' : editing ? '저장 중' : loading ? '읽는 중'
     : readError ? '읽기 실패' : attempt?.kind === 'records-pending' ? '기록 오류'
       : completed ? `${recent}번째 묶음 보냄`
         : attempt?.kind === 'changed' ? '내용 변경' : kind === 'retry' ? '다시 시도'
@@ -162,7 +197,11 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
   const next: WorkspaceCommand | null = ask || deliveryError && completed ? null
     : completed ? { id: 'open-workbench', label: 'game-workbench에서 가져오기 열기', pending: opening || busy, run: deliver }
       : stuck ? { ...stand, pending: busy }
-        : { id: 'send', label: kind === 'retry' ? '다시 보내기' : '보내기', pending: busy, disabledWhy: canSend ? null : preview?.blockers[0] ? blockerLabel(preview.blockers[0]) : '보낼 판을 읽어 주세요.', run: () => send() }
+        : {
+          id: 'send', pressKey, label: kind === 'retry' ? '다시 보내기' : '보내기', pending,
+          disabledWhy: canSend ? null : preview?.blockers[0] ? blockerLabel(preview.blockers[0]) : '보낼 판을 읽어 주세요.',
+          run: () => reading && pressKey ? setQueued(pressKey) : send()
+        }
 
   return <CharacterStageFrame root={root} navigation={navigation} onLibrary={onLibrary} legacy={null}
     state={state} next={next} note={readError ?? undefined}>
@@ -218,18 +257,18 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
             {item.source ? ` · 쓴 기준 ${sourceLabel(labels, item.source)}` : ''}
             {item.latestSource ? ` · 최신 ${sourceLabel(labels, item.latestSource)}` : ''}
           </li>)}</ul>
-          {ask && !omitted.length && <OldMotionsAsk className="send-step-ask" names={older.map(item => item.label)} sendDisabled={!canSend}
+          {ask && !omitted.length && <OldMotionsAsk className="send-step-ask" names={older.map(item => item.label)} sendDisabled={busy || !canSend}
             onSend={() => send(true)} onFix={() => onFix(older.find(item => !item.direction) ?? older[0], rows)} />}
         </section>}
-        {!!omitted.length && <OmittedMotionsAsk names={omitted} confirming={!!ask} hasOlder={!!older.length} disabled={!canSend}
+        {!!omitted.length && <OmittedMotionsAsk names={omitted} confirming={!!ask} hasOlder={!!older.length} disabled={busy || !canSend}
           onSend={() => send(true)} onCancel={() => setAsk(null)} />}
         {rows.some(item => item.sideUnknown) && <p className="hint hint-warn">{UNKNOWN_HAND_SIDE_NOTE}</p>}
-        {attempt?.kind === 'changed' && <p role="status">보낼 내용이 바뀌었습니다</p>}
-        {error && <details open={!!readError}><summary>실패 상세</summary><p role="alert">{error}</p></details>}
+        {!readError && attempt?.kind === 'changed' && <p role="status"><span>보낼 내용이 바뀌었습니다</span>{changeHint && `. ${changeHint}`}</p>}
+        {error && (readError || !changeHint) && <details open={!!readError}><summary>실패 상세</summary><p role="alert">{error}</p></details>}
         {settingsError && <p role="alert">{settingsError}</p>}
         <div className="send-step-options">
           <details><summary>받는 곳 · {gameName}</summary>
-            <button type="button" className="ws-btn" disabled={busy || reading} onClick={() => void reload()}>다시 읽기</button>
+            <button type="button" className="ws-btn" disabled={busy} onClick={() => void reload(true)}>다시 읽기</button>
             {recent > 0 && !completed && <button type="button" className="ws-btn" onClick={() => void archive()}>보낸 묶음 폴더 보기</button>}
             {preview && <>
               {!preview.sideView && !included.some(item => item.kind === 'direction') && <p>기준 방향 1장</p>}
