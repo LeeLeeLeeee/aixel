@@ -7,6 +7,7 @@ import type { RunCodexIssue } from '../../shared/runs'
 type CodexLimit = Exclude<RunCodexIssue, 'reconnectTimeout'>
 
 export interface LineEvent {
+  generationStart?: string
   generationId?: string
   reconnecting?: string
   resumed?: true
@@ -117,7 +118,7 @@ export function createLineReader(format: StreamFormat, generationCommand?: strin
         }
         tools.set(text(block.id), deniedTool(name, block.input))
         if (name === 'Read' && isObject(block.input)) reads.set(text(block.id), text(block.input.file_path))
-        return [{ activity: toolActivity(name) }]
+        return [{ activity: toolActivity(name), ...(imageCalls.has(text(block.id)) && { generationStart: text(block.id) }) }]
       })
     }
     if (e.type === 'user') {
@@ -166,6 +167,9 @@ export function createLineReader(format: StreamFormat, generationCommand?: strin
     }
     const item = isObject(e.item) ? e.item : null
     if (item === null) return []
+    if (e.type === 'item.started' && item.type === 'tool_call' && item.tool === 'image_generation' && text(item.id)) {
+      return [{ generationStart: text(item.id), resumed: true }]
+    }
     if (e.type === 'item.started' && item.type === 'command_execution') return [{ resumed: true, activity: `명령 실행: ${oneLine(text(item.command))}` }]
     if (e.type === 'item.started' && item.type === 'file_change') return [{ resumed: true, activity: '파일 쓰는 중' }]
     if (e.type === 'item.started' && item.type === 'mcp_tool_call') return [{ resumed: true, activity: toolActivity(`${text(item.server)}.${text(item.tool)}`) }]
@@ -219,7 +223,11 @@ export function createLineReader(format: StreamFormat, generationCommand?: strin
     const sessions: LineEvent[] = [text(step.conversation_id), ...subagents.map((agent) => text(agent.conversation_id))]
       .filter(Boolean).map((session) => ({ session }))
     if (step.step_type === 'subagent' && step.state === 'ACTIVE') {
-      return [...sessions, { activity: subagents.some((agent) => agent.type_name === 'image-generator') ? '그림 그리는 중' : '하위 에이전트 부르는 중' }]
+      const images = subagents.filter((agent) => agent.type_name === 'image-generator')
+      const starts = images.map((agent, i) => typeof step.step_index === 'number'
+        ? `${text(step.conversation_id)}:${step.step_index}:${i}` : text(agent.conversation_id))
+      return [...sessions, ...starts.filter(Boolean).map((generationStart) => ({ generationStart })),
+        { activity: images.length ? '그림 그리는 중' : '하위 에이전트 부르는 중' }]
     }
     if (step.step_type !== 'tool') return sessions
     const tool = text(step.tool_name) || '도구'

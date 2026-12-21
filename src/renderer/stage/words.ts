@@ -71,6 +71,13 @@ export function designBatch(stage: StageView, runs: RunView[]): RunView[] {
   return batch.length > 1 ? batch : []
 }
 
+export function designNotice(stage: StageView, runs: RunView[]): string | undefined {
+  if (!stage.def.candidates) return
+  const batch = designBatch(stage, runs)
+  if (!batch.length) return stageRuns(stage, runs)[0]?.progress.designNotice
+  return batch.flatMap(({ worker, progress }) => progress.designNotice ? [`${workerLabel(worker)} · ${progress.designNotice}`] : []).join(' / ') || undefined
+}
+
 /** The newest ended run of a stage when it ended without a result (failed or canceled), for the message line. */
 export function lastStoppedRun(stage: StageView, runs: RunView[]): RunView | null {
   const newest = stageRuns(stage, runs)[0]

@@ -100,6 +100,8 @@ export interface MethodRunPreparation {
 export interface MethodRunCompletionContext extends MethodRunContext {
   tool: ToolContext
   scope: unknown
+  /** Only a stopped design run can leave a candidate half written. */
+  onUnreadableDesign?: (file: string) => void
   /** Checks the run before making its result visible outside its private work directory. */
   beforePublish(): Promise<void>
 }

@@ -16,11 +16,22 @@ describe('M12e agy 실행 읽기', () => {
     const read = createLineReader('agy')
     expect(read(line({ event: 'init', conversation_id: ID, init: { model: 'gemini-4-neon-high' } }))).toEqual([{ activity: '시작했습니다 · gemini-4-neon-high', session: ID }])
     const step = read(line({ event: 'step_update', step_update: { conversation_id: ID, state: 'ACTIVE', step_type: 'subagent', subagent_info: { subagents: [{ type_name: 'image-generator', conversation_id: SUB }] } } }))
-    expect(step).toEqual([{ session: ID }, { session: SUB }, { activity: '그림 그리는 중' }])
+    expect(step).toEqual([{ session: ID }, { session: SUB }, { generationStart: SUB }, { activity: '그림 그리는 중' }])
     expect(read(line({ event: 'step_update', step_update: { conversation_id: ID, state: 'ERROR', step_type: 'tool', tool_name: 'run_command', tool_info: { error: { type: 'TOOL_ERROR', message: 'permission check failed' } } } })))
       .toEqual([{ session: ID }, { activity: '주의: permission check failed' }])
     expect(read(line({ event: 'result', result: { status: 'SUCCESS', response: '그렸습니다', denied_actions: [{ action: 'command', display_name: 'Bash' }] } })))
       .toEqual([{ denied: 'Bash' }, { activity: '끝: 그렸습니다', end: { ok: true, message: '그렸습니다' } }])
+  })
+
+  it('그림 하위 에이전트는 같은 단계의 반복 알림을 구별하고 완료 수로 추정하지 않는다', () => {
+    const read = createLineReader('agy')
+    const step = (step_index: number) => read(line({ event: 'step_update', step_update: {
+      conversation_id: ID, step_index, state: 'ACTIVE', step_type: 'subagent',
+      subagent_info: { subagents: [{ type_name: 'image-generator' }] }
+    } }))
+    const events = [...step(0), ...step(0), ...step(1)]
+    expect(new Set(events.map(e => e.generationStart).filter(Boolean)).size).toBe(2)
+    expect(events.some(e => e.generationId)).toBe(false)
   })
 
   it('로그인 실패 결과는 그 오류 글로 끝난다', () => {

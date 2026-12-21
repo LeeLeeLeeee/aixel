@@ -1,5 +1,5 @@
 import { skipCleanResult } from './skipClean'
-import { canvasWords } from './words'
+import { canvasWords, designNotice } from './words'
 import type { CanvasBarProps } from '../workspace/CanvasBar'
 import { CharacterStageFrame } from './CharacterStageFrame'
 import { DirectionRows } from './DirectionRows'
@@ -1073,7 +1073,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     : codexStopped ? { text: runEndWords('failed', codexStopped), tone: 'blocked' as const }
     : stageChip(stage, run, stages, runs)
   const shownTitle = titleLine(situation)
-  const shownMessage = messageLine(situation, p.message, runs)
+  const notice = designNotice(stage, runs)
+  const shownMessage = messageLine(situation, p.message ?? notice ?? null, runs)
 
   // ── 그림 ──
   const resultMarks: Mark[] = [
@@ -2070,7 +2071,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     return <><TileWorkspace materialRedoReason={stage.def.id === MATERIAL_FINISH_STAGE ? p.materialRedoReason : undefined}
       edgeRun={edgeRun} opening={p.opening} key={stage.def.id} target={target} name={p.assetName} kind={kind} stage={stage} stages={stages}
       busy={p.busy || (!!result?.tileRepair && review.reading)} going={going} waiting={waiting} result={result} next={command} failed={failed}
-      message={tileSendError ?? p.message ?? coverWords} onLibrary={p.onLibrary} onStage={p.onStage}
+      message={tileSendError ?? p.message ?? notice ?? coverWords} onLibrary={p.onLibrary} onStage={p.onStage}
       onClassic={p.onClassic ? () => p.onClassic?.(stage.def.id) : undefined} onMakeDoorSet={p.onCreateDoorSet}
       onPick={(id) => void pickCandidate(id)} onEdit={(changed) => p.applyStage({ ok: true, stage: changed, message: null }, stage.def.id)}
       candidate={result?.tileRepair ? { view: result.tileRepair.work, onPaint: repairTile,

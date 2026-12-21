@@ -12,7 +12,7 @@ import type { CanvasBarProps } from '../../workspace/CanvasBar'
 import { pictureShortcutBlocked, WorkspaceFrame } from '../../workspace/WorkspaceFrame'
 import { RUN_END_WORDS } from '../../workspace/runEndWords'
 import type { WorkspaceCommand, WorkspaceTask } from '../../workspace/contract'
-import { canvasWords, isEnded, ro } from '../words'
+import { canvasWords, designNotice, isEnded, ro } from '../words'
 import { ErrorDetail, SideBySideToggle, styleWord } from './DesignRedraw'
 import type { useDesignImprove } from './DesignImprove'
 import { improveStateWord, pixelizeStateWord, type StepPicture } from './DesignPixelize'
@@ -272,7 +272,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     state = running ? active.some((run) => run.stopping) ? '그만두는 중' : '시안 요청 중'
       : failed ? RUN_END_WORDS.failed : canceled ? RUN_END_WORDS.canceled
         : picked ? `시안 ${picked.number} 고름` : candidates.length ? `시안 ${candidates.length}장` : '시안 없음'
-    detail = filtered ? IMAGE_MODERATION_REASON : failure?.reason ?? latest?.cancelReason ?? detail
+    detail = filtered ? IMAGE_MODERATION_REASON : failure?.reason ?? latest?.cancelReason ?? designNotice(stage, p.runs) ?? detail
     const failureDetail = !filtered && failure?.code === 'result-missing' && failure.detail !== detail ? failure.detail : null
     bar = (
       <>

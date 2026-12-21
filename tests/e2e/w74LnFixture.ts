@@ -56,7 +56,8 @@ export async function lnFixture(name: string, source?: string, { drawPose = fals
       "if (plan.designFiles) {",
       "  const { copyFile } = await import('node:fs/promises')",
       "  for (const [i, file] of plan.designFiles.entries()) await copyFile(file, 'out/candidate-' + (i + 1) + '.png')",
-      "  console.log(JSON.stringify({ type: 'turn.completed' }))",
+      "  if (plan.codexEvents) await import(process.env.W74_REAL_FAKE_CLI)",
+      "  else console.log(JSON.stringify({ type: 'turn.completed' }))",
       "} else await import(process.env.W74_REAL_FAKE_CLI)"
     ].join('\n'))
     await appendFile(calls, '')

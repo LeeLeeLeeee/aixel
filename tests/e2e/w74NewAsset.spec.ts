@@ -594,20 +594,74 @@ test('N06 실패 두 건 중 선택한 요청만 다시 보내 세 시안을 받
   }
 })
 
+async function writeCameraProfile(fixture: Awaited<ReturnType<typeof lnFixture>>, camera: string) {
+  await writeFile(join(libraryPaths.profiles(fixture.library.root), `${camera}.json`), JSON.stringify({
+    schemaVersion: 1, gameId: camera, version: 1, view: camera === 'side' ? 'side' : 'top', camera,
+    referenceHeight: 48, tileSize: null, palette: null, style: null, characters: [], items: []
+  }))
+}
+
+async function openCamera(page: Page, camera: string) {
+  await openNewAsset(page)
+  await more(page).click()
+  await page.locator('#new-profile').selectOption(camera)
+  if (camera !== 'side') await page.locator('#new-directions').selectOption(camera)
+}
+
 for (const camera of ['side', 'top-down', 'quarter']) {
+  test(`${camera} 시안 3장 요청에서 후보 2장과 남은 한 장의 사유를 보여 준다`, async () => {
+    const fixture = await lnFixture('시안 상한')
+    const image = (id: number, type = 'item.completed') => ({ event: { type, item: { type: 'tool_call', tool: 'image_generation', id: String(id) } } })
+    const reason = '시점이 다른 한 장을 뺐습니다.'
+    const filtered = camera === 'top-down'
+    const late = camera === 'quarter'
+    try {
+      await fixture.ai.setPlan({
+        designFiles: [1, 2].map((i) => resolve(`tests/fixtures/m2-design/cand${i}.png`)),
+        codexEvents: [
+          ...(late ? [] : [image(1, 'item.started'), image(1, 'item.started')]),
+          image(1), image(1), ...(late ? [] : [image(2, 'item.started'), image(3, 'item.started')]), image(2), image(3),
+          ...(filtered ? [{ event: { type: 'item.completed', item: { type: 'agent_message', text: reason } } }, { event: { type: 'turn.completed' } }]
+            : [image(4, late ? 'item.completed' : 'item.started')])
+        ],
+        holdMs: filtered ? 0 : 30_000
+      })
+      await writeCameraProfile(fixture, camera)
+      await fixture.run(async (page) => {
+        await openCamera(page, camera)
+        await page.getByLabel('시안 수', { exact: true }).selectOption('3')
+        await request(page).fill('망토를 입은 여행자')
+        await make(page).click()
+        await waitForTaskScreen(page, '디자인 고르기')
+        await expect(designChoices(page)).toHaveCount(2, { timeout: 10_000 })
+        const status = page.getByRole('contentinfo')
+        await expect(status).toContainText('요청 3장 중 2장')
+        await expect(status).toContainText(filtered ? reason : '초과 생성 시도를 멈췄습니다')
+        if (late) await expect(status).toContainText('이미 4장을 생성해')
+        if (camera === 'side') {
+          await expect(status).toContainText('추가 생성이 시작돼 비용이 들었을 수 있습니다.')
+          await expect(status).toContainText('3장까지 완료를 확인했습니다.')
+        }
+        const [id] = await listAssetIds(fixture.library)
+        const asset = await openAsset(fixture.library, id)
+        expect(await readCandidates(asset)).toHaveLength(2)
+        const [run] = await assetRuns(page, asset)
+        expect(run).toMatchObject({ state: 'done', decision: 'accepted', failure: null,
+          progress: { done: 2, total: 3, generation: { count: late ? 4 : 3, limit: 3, started: late ? 0 : filtered ? 3 : 4, attempted: filtered ? 3 : 4 } } })
+        expect(await readFile(join(asset.dir, 'runs', run.runId, 'work', 'prompt.txt'), 'utf8')).toContain('요청한 시안 장수 안에서만 고릅니다')
+      })
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
   test(`${camera} 첫 시안 0장 뒤 요청 글을 고쳐도 이전 실행의 글과 선택한 장수를 보존한다`, async () => {
     const fixture = await lnFixture('첫 요청 글')
     try {
       await fixture.ai.setPlan({ noEnd: true })
-      await writeFile(join(libraryPaths.profiles(fixture.library.root), `${camera}.json`), JSON.stringify({
-        schemaVersion: 1, gameId: camera, version: 1, view: camera === 'side' ? 'side' : 'top', camera,
-        referenceHeight: 48, tileSize: null, palette: null, style: null, characters: [], items: []
-      }))
+      await writeCameraProfile(fixture, camera)
       await fixture.run(async (page) => {
-        await openNewAsset(page)
-        await more(page).click()
-        await page.locator('#new-profile').selectOption(camera)
-        if (camera !== 'side') await page.locator('#new-directions').selectOption(camera)
+        await openCamera(page, camera)
         await page.getByLabel('시안 수', { exact: true }).selectOption('1')
         await request(page).fill('보라 망토 여행자')
         await make(page).click()

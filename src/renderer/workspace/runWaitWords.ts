@@ -15,7 +15,7 @@ export const waitWords = {
 
 export function generationWarning(run?: Pick<RunView, 'progress'>): string | null {
   const g = run?.progress.generation
-  return g && g.count > g.limit ? `규칙 위반 · 그림을 ${g.count}번 생성함` : null
+  return g && g.count !== null && g.count > g.limit ? `규칙 위반 · 그림을 ${g.count}번 생성함` : null
 }
 
 export function aiRun(run: RunView): boolean {

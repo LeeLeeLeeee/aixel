@@ -1302,7 +1302,11 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         void finishProcess(l, choice.tool, generations.size, stageCli?.repeatOnce && first === undefined ? startProcess : undefined,
           groupReviews ? JSON.stringify(answers) : first, groupReviews?.length)
       }
-      const limit = stageCli?.generationLimit
+      const designLimit = spec.design && isAssetLive(l) && l.record.view.target.stageId === '01-design' ? spec.draws : undefined
+      const limit = designLimit ?? stageCli?.generationLimit
+      const perCall = designLimit && choice.tool === 'claude' ? designLimit : 1
+      const starts = new Set<string>()
+      const attempts = new Set<string>()
       const generationCommand = (limit ? stageCli?.command : undefined) ?? spec.commands.find(([file]) => file && basename(file) === 'gen.sh')
       const read = createLineReader(choice.tool, generationCommand)
       const effort = runEffort(choice)
@@ -1318,8 +1322,16 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         for (const e of events) {
           const newGeneration = e.generationId && !generations.has(e.generationId)
           if (newGeneration && e.generationId) generations.add(e.generationId)
-          if (limit && newGeneration) {
-            l.observedGeneration = { count: generations.size, limit }
+          const newStart = designLimit && e.generationStart && !starts.has(e.generationStart)
+          if (newStart && e.generationStart) starts.add(e.generationStart)
+          // A completion without a start still uses the budget. A gen.sh result confirms no exact picture count.
+          const attempt = e.generationStart ?? e.generationId
+          if (designLimit && attempt) attempts.add(attempt)
+          if (limit && (newGeneration || newStart)) {
+            l.observedGeneration = designLimit ? {
+              count: choice.tool === 'codex' && generations.size ? generations.size : null,
+              started: starts.size, attempted: attempts.size * perCall, limit
+            } : { count: generations.size, limit }
             void save(l).then(() => {
               if (!l.ending && !ended(l.record.view.state)) emit(l)
             }, (error: unknown) => {
@@ -1327,6 +1339,14 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
             })
           }
           if (e.session) agy?.sessions.add(e.session)
+          if (designLimit && attempts.size * perCall > designLimit && !l.cancelRequested && !output.end?.forced) {
+            reconnect.clear()
+            const message = '초과 생성 시도를 멈췄습니다.'
+            output.end = { ok: true, message, forced: true }
+            note(l, message)
+            if (process.token) void opts.keys.seal(process.token)
+            terminate(l)
+          }
           if (e.end && !output.end?.forced) {
             output.end = e.end
             if (l.cancelRequested && !l.record.view.lateResultRefused) {
@@ -1548,6 +1568,13 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   }
 
   const finishDone = async (l: Live<P, S>, message: string | null, decision: 'waiting' | 'accepted'): Promise<void> => {
+    const { progress } = l.record.view
+    const { done, total } = progress
+    if (isAssetLive(l) && l.record.view.target.stageId === '01-design' && total && done !== null &&
+        (done < total || l.output.end?.forced)) {
+      const reason = message?.trim() || '도구가 나머지 시안을 저장하지 않았고 이유를 남기지 않았습니다.'
+      progress.designNotice = `요청 ${total}장 중 ${done}장 · ${oneLine(reason, 300)}`
+    }
     await close(l, { state: 'done', message, decision }, `종료: 끝남${message ? ` · ${oneLine(message, 200)}` : ''}`)
   }
 
@@ -1601,6 +1628,10 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     })
   }
 
+  const unreadableDesign = (l: Live<P, S>) => l.output.end?.ok && l.output.end.forced
+    ? (file: string) => note(l, `중단 뒤 out/${file}을 읽을 수 없어 시안 후보에서 뺐습니다. 파일은 그대로 남겼습니다.`)
+    : undefined
+
   const finishMethod = async (l: AssetLive<P, S>, method: MethodRecord, answer: string | null) => {
     const { view } = l.record
     const { runId, target } = view
@@ -1620,6 +1651,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       await guard()
       const complete = await runs.complete?.({
         ...methodContext(asset, view, l.workDir, method), scope: method.scope,
+        onUnreadableDesign: unreadableDesign(l),
         async beforePublish() {
           await guard()
           if (!isLive()) throw new Error('취소한 실행의 결과는 받지 않습니다.')
@@ -1688,13 +1720,22 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       if (end?.codexIssue) return await finishFailed(l, CODEX_FAILURES[end.codexIssue],
         withReadErrors(end.message ?? lastError, looking), end.codexIssue === 'reconnectTimeout' ? 'timeout' : 'unknown', end.codexIssue)
       if (end?.ok === false) return await finishFailed(l, 'AI가 일을 끝내지 못하고 멈췄습니다.', withReadErrors(end.message ?? lastError, looking))
-      if (code !== 0) {
+      const designStopped = end?.ok && end.forced
+      if (code !== 0 && !designStopped) {
         // W74 wfix 26: the person reads that the AI program stopped on an error; the code stays for whoever looks further.
         const how = signal ? `신호 ${signal}` : `끝 코드 ${code ?? '없음'}`
         return await finishFailed(l, `AI 프로그램이 오류로 멈췄습니다(${how}).`, withReadErrors(lastError ?? lastStderr, looking))
       }
       if (!end) return await finishFailed(l, '프로그램이 끝 보고 없이 끝났습니다.', withReadErrors(lastStderr, looking), errorCodeFor(lastStderr, 'result-missing', toolId))
-      const answer = end.message
+      const generation = l.observedGeneration
+      let answer = end.message
+      if (designStopped && generation) {
+        const { count, limit } = generation
+        const confirmed = count === null ? '생성 완료 장수는 미확인입니다.' : `${count}장까지 완료를 확인했습니다.`
+        answer = count !== null && count > limit
+          ? `${end.message} 이미 ${count}장을 생성해 요청한 장수보다 비용이 더 들 수 있습니다.`
+          : `${end.message} 추가 생성이 시작돼 비용이 들었을 수 있습니다. ${confirmed}`
+      }
       const tool = TOOL_SPECS[toolId]
       const blind = looking && (unseenReason(answer) ?? tool.unopened?.(looking))
       if (blind) return await finishFailed(l, '검토 모델이 그림을 보지 못해 판단하지 않았습니다.', withReadErrors(blind, looking))
@@ -1727,7 +1768,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       }
       if (l.record.method) return await finishMethod(l, l.record.method, answer)
       if (view.target.stageId === '01-design' && request.task.kind !== 'check' && opts.bridge.readDesignOutputs && opts.bridge.appendDesignCandidates && l.prepared) {
-        const outputs = await opts.bridge.readDesignOutputs(l.prepared, l.workDir)
+        const outputs = await opts.bridge.readDesignOutputs(l.prepared, l.workDir, unreadableDesign(l))
         const fromCandidate = request.task.kind === 'redo' ? request.task.design?.fromCandidate ?? undefined : undefined
         if (outputs.length === 0) return await finishWithoutCandidates(l, toolId, '시안', answer || lastError, generations)
         const prepared = l.prepared
