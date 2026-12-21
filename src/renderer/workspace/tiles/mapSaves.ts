@@ -1,3 +1,6 @@
+import { untilSaved } from '../../common/pendingEdits'
+export { untilSaved }
+
 /**
  * The save line of one asset's map, kept outside the screen: leaving the screen and opening it again while a save is
  * on its way joins the same line, so every stroke is saved in the order it was drawn, from the revision the last save
@@ -33,26 +36,6 @@ export function mapSavesOf<F>(kind: string, root: string, assetId: string): MapS
 }
 
 export const failureWords = (cause: unknown): string => cause instanceof Error ? cause.message : String(cause)
-
-// Saves on their way when the window is asked to close: the close waits for them, then the window closes.
-const busy = new Set<Promise<unknown>>()
-let listening = false
-
-/** Work the window's close waits for (a save on its way). */
-export function untilSaved<T>(work: Promise<T>): Promise<T> {
-  busy.add(work)
-  void work.then(() => busy.delete(work), () => busy.delete(work))
-  if (!listening) {
-    listening = true
-    window.addEventListener('beforeunload', (event) => {
-      if (!busy.size) return
-      event.preventDefault()
-      event.returnValue = ''
-      void Promise.allSettled([...busy]).then(() => window.close())
-    })
-  }
-  return work
-}
 
 async function sendLatest<F extends { revision: number }>(line: MapSaves<F>, file: F, send: (file: F) => Promise<SaveReply<F>>,
   state: SaveState): Promise<void> {
