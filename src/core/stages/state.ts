@@ -32,7 +32,7 @@ import { directionsLink } from '../exportBundle'
 import { withTaskGraphLock } from './taskCommit'
 import { pixelTaskBase } from './taskCleanup'
 import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, directionChoices, directionsModelWhy, isDirectionParts, mannequinProblem, partRigProblem, directionDefaults, readCharacterSpec, stageAsset, stageContext, stageContextOf, type StageContext } from './character'
-import { directionInputChange, initialDirectionSet, modelBehind } from './directionParts'
+import { directionGroundChecks, directionInputChange, initialDirectionSet, modelBehind } from './directionParts'
 import { withoutPropShadow, EFFECT_FRAMES_STAGE, ITEM_FINISH_STAGE, ITEM_POSES_STAGE, KIND_DRAFT_FROM_INPUT, KIND_JUDGED_STAGES, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, topExitFrameProblem, type KindFinish, type PropSettings } from '../../shared/kinds'
 import { framePng } from '../kinds/run'
 import { effectLayersDocument, finishFromLayers, layerBlobs, layerFinishPicture, startingLayers } from '../kinds/layeredStages'
@@ -250,13 +250,14 @@ async function upstreamChanges(ctx: StageContext, state: { inputs: InputRef[]; k
       }
       continue
     }
-    // M10f: an 08 compares only its own direction's picture in the two 07 versions.
+    // Each 08 depends on its own 07 picture and its recorded model placement.
     const direction = partsStageDirection(ctx.id)
     if (direction && used.stageId === DIRECTIONS_STAGE) {
       const change = await directionInputChange(ctx.asset, direction, used, latest)
       if (change.same) continue
       changes.push({ key: inputKey(used), stageId: used.stageId, used, latest, changedCells: change.cells,
-        ...(change.gone && { note: `새 방향 그림 판에는 ${direction} 방향 그림이 없습니다` }) })
+        ...(change.gone ? { note: `새 방향 그림 판에는 ${direction} 방향 그림이 없습니다` } :
+          !change.cells.length && { note: '새 방향 그림 판의 모형 배치가 바뀌었습니다' }) })
       continue
     }
     const [before, after] = await Promise.all([readPinned(ctx.asset, used), readPinned(ctx.asset, latest)])
@@ -725,7 +726,13 @@ async function allStageChecks(ctx: StageContext, doc: PixelDocument, inputs: Inp
   if (ctx.id === MANNEQUIN_STAGE) return { checks: await modelChecks(ctx, doc), proposals: [] }
   const { found, own } = await savedChecks(ctx, doc, inputs, base)
   const rule = stageCheckRule(ctx.id)
-  const saved = rule.redo ? { ...found, checks: found.checks.filter(({ id }) => id !== rule.redo) } : found
+  const floors = ctx.id === DIRECTIONS_STAGE ? await directionGroundChecks(ctx.asset, doc) : []
+  const floorIds = new Set(floors.map(({ id }) => id))
+  const saved = {
+    ...found,
+    checks: [...found.checks.filter(({ id }) => id !== rule.redo && !floorIds.has(id)), ...floors],
+    skipped: found.skipped?.filter(({ id }) => !floorIds.has(id))
+  }
   const strayOff = checkIsOff(ctx.id, { id: 'stray', level: 'notice' }, await readCheckSettings(ctx.asset), checkTrial())
   const checks = [
     ...await rule.before?.(ctx, doc, inputs, saved, own, pose) ?? [],
@@ -1127,7 +1134,8 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
     sendWhy: ctx.id === PARTS && latest && ctx.asset.meta.directionSet ? (await directionsLink(ctx.asset, latest)).stale : null,
     // W74 wfix 21: last, so the pose task still sees what else blocks it (it skips this reason).
     confirmWhy: lostInput ?? (guidePending ? POSE_GUIDE_RECUT : null) ?? poseWhy ?? taskConfirmWhy
-      ?? failedChecks.find(({ id }) => id === 'exitFrame' || id === 'exitFrameAnchor' || id === 'exitFrameSize')?.text ?? confirmWhy({
+      ?? failedChecks.find(({ id }) => id === 'exitFrame' || id === 'exitFrameAnchor' || id === 'exitFrameSize'
+        || (ctx.id === DIRECTIONS_STAGE && id.endsWith('-ground')))?.text ?? confirmWhy({
       ...facts, design: ctx.id === DESIGN, duplicateScript, blocked, confirmReason: !!confirmReason,
       rigBodyWhy: artifacts.checks.find(({ id, ok }) => id === 'rigBody' && !ok)?.text ?? null
     }) ?? (pose ? POSE_TASK_CONFIRM_WHY : null),

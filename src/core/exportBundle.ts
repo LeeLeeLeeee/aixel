@@ -1,6 +1,6 @@
 import { CodedError } from './errorCauses'
 import { SendCheckError } from './sendCheckError'
-import { DIRECTIONS_STAGE, directionPartsStage, RIG_STAGE_LABELS, RIG_STAGES } from '../shared/rig'
+import { DIRECTIONS_STAGE, directionPartsStage, RIG_STAGE_LABELS, RIG_STAGES, type Direction } from '../shared/rig'
 import { randomBytes } from 'node:crypto'
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -473,7 +473,7 @@ async function useRigPicture(asset: AssetHandle, out: MethodExport, doc: PixelDo
 
 async function writeDirections(asset: AssetHandle, out: MethodExport, doc: PixelDocument, basePicture: Rgba, rigGround?: number): Promise<void> {
   if (!doc.directions) return
-  const { set, base, drawn, flip } = doc.directions
+  const { set, base, drawn, flip, placements } = doc.directions
   const groundY: Record<string, number> = {}
   const baseGround = rigGround ?? opaqueBox(basePicture)?.bottom
   if (baseGround !== undefined) groundY[base] = baseGround
@@ -482,10 +482,11 @@ async function writeDirections(asset: AssetHandle, out: MethodExport, doc: Pixel
   for (const [name, frameId] of Object.entries(drawn)) {
     const path = `${BASE_PICTURE}-${name}.png`
     const previous = out.files.findIndex((file) => file.path === path)
-    // The 07 picture's foot row is also what skeletonFromModel reads. Finishing can add pixels below it.
     const picture = await renderFrame(doc, ctx, frameId, BODY_KINDS)
-    const box = opaqueBox(picture)
-    if (box) groundY[name] = box.bottom
+    // A rigged 07 pins the floor used by 08. Older or unrigged pictures still use their painted foot row.
+    const placement = placements?.[name as Direction]
+    const floor = placement?.fit ? placement.target.bottom - 1 : opaqueBox(picture)?.bottom
+    if (floor !== undefined) groundY[name] = floor
     const file = { path, bytes: encodePng(finished(asset, doc, picture)) }
     if (previous < 0) out.files.push(file)
     else out.files[previous] = file

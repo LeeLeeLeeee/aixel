@@ -3,7 +3,7 @@
  * 모형 the rig was jointed from, the confirmed motions it can take, and whether a motion has a newer 판.
  */
 import { motionMatch } from '../../shared/bodyMotion'
-import { fitFacing, MANNEQUIN_STAGE, type MannequinFit } from '../../shared/mannequin'
+import { MANNEQUIN_STAGE, type MannequinFit } from '../../shared/mannequin'
 import { posedModel } from '../../shared/mannequinModel'
 import { DIRECTIONS_STAGE, partsStageDirection, type RigStageId } from '../../shared/rig'
 import type { ModelMotionOption, ModelSource } from '../../shared/motions'
@@ -18,22 +18,29 @@ import { decodePng } from '../png'
 import { StageStore, type InputRef, type VersionFile } from '../stage'
 import { JOINTS, PARTS } from './character'
 import { readPinned, versionRef } from './state'
+import { directionRigPlacement } from './directionParts'
 
 /**
  * The 모형 판 the rig was jointed from: the one the 05 behind this 06 pinned, else (an old rig jointed by hand) the
  * newest confirmed 모형. M10f: a direction's 08 pins the 모형 itself, and its fit comes turned to that direction.
  */
-export async function characterModel(asset: AssetHandle, rig: { stageId?: string; inputs: InputRef[] }): Promise<{ ref: InputRef; fit: MannequinFit }> {
+type RigModel = { ref: InputRef; fit: MannequinFit }
+type RigInput = { stageId?: string; inputs: InputRef[] }
+
+export function characterModel(asset: AssetHandle, rig: RigInput): Promise<RigModel>
+export function characterModel(asset: AssetHandle, rig: RigInput, pinnedOnly: boolean): Promise<RigModel | null>
+export async function characterModel(asset: AssetHandle, rig: RigInput, pinnedOnly = false): Promise<RigModel | null> {
   const joints = rig.inputs.find((input) => input.stageId === JOINTS)
   const pinned = rig.inputs.find((input) => input.stageId === MANNEQUIN_STAGE) ??
     (joints ? (await readPinned(asset, joints)).inputs.find((input) => input.stageId === MANNEQUIN_STAGE) : undefined)
+  if (!pinned && pinnedOnly) return null
   const version = pinned ? await readPinned(asset, pinned) : await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).latestVersion()
   const fit = version && mannequinLayer(version.document)?.layer.mannequin
   if (!version || !fit) throw new Error('모형 단계를 먼저 확정해 주세요. 동작은 캐릭터의 모형으로 옮깁니다')
   const direction = rig.stageId ? partsStageDirection(rig.stageId) : null
   const pictures = rig.inputs.find((input) => input.stageId === DIRECTIONS_STAGE)
-  const base = direction && pictures ? (await readPinned(asset, pictures)).document.directions?.base : undefined
-  return { ref: versionRef(asset, version), fit: direction && base ? fitFacing(fit, base, direction) : fit }
+  const placement = direction && pictures ? await directionRigPlacement(asset, await readPinned(asset, pictures), direction) : null
+  return { ref: versionRef(asset, version), fit: placement?.fit ?? fit }
 }
 
 /** Which stage to redo when an older 06 still overlaps legs that the source drawing can separate. */

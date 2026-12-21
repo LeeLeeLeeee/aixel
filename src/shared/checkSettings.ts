@@ -120,7 +120,7 @@ export const CHECK_SETTINGS: readonly CheckSettingDef[] = [
   { key: 'flipHand', label: '뒤집는 방향의 손', group: 'directions', offable: 'now', stages: ['07-directions'], ids: ['flipHand'] },
   { key: 'direction-canvas', label: '방향마다 캔버스', group: 'directions', offable: 'now', stages: ['07-directions'], ids: ['*-canvas'] },
   { key: 'direction-height', label: '방향마다 키', group: 'directions', offable: 'now', stages: ['07-directions'], ids: ['*-height'] },
-  { key: 'direction-ground', label: '방향마다 발 줄', group: 'directions', offable: 'now', stages: ['07-directions'], ids: ['*-ground'] },
+  { key: 'direction-ground', label: '방향마다 발 줄', group: 'directions', offable: 'now', blocks: 'never', stages: ['07-directions'], ids: ['*-ground'] },
   { key: 'direction-palette', label: '방향마다 팔레트', group: 'directions', offable: 'now', stages: ['07-directions'], ids: ['*-palette'] },
   { key: 'direction-alpha', label: '방향마다 반투명 칸', group: 'directions', offable: 'now', stages: ['07-directions'], ids: ['*-alpha'] },
   // 다른 모델의 검토

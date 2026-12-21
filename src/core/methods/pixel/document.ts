@@ -6,7 +6,7 @@ import type { KindFinish } from '../../../shared/kinds'
 import { parseFinish } from '../../kinds/finishChanges'
 import { parseLayered } from '../../../shared/layered/validate'
 import type { LayeredDoc } from '../../../shared/layered/types'
-import { DIRECTIONS, DIRECTION_SETS, type DirectionSet, type RigCellMove, type RigPose } from '../../../shared/rig'
+import { DIRECTIONS, DIRECTION_SETS, type DirectionPlacement, type DirectionSet, type RigCellMove, type RigPose } from '../../../shared/rig'
 import type { MannequinFit } from '../../../shared/mannequin'
 import { parsePartGuides, type PartGuides } from '../../../shared/partGuides'
 import { parseMannequinFit } from './mannequin'
@@ -30,6 +30,7 @@ export const PIXEL_LAYER_ORDER_SCHEMA_VERSION = 6
 /** Older apps must not open a cut's reference as a reference for the whole document. */
 const PIXEL_REFERENCE_FRAME_SCHEMA_VERSION = 7
 export const PIXEL_GUIDES_SCHEMA_VERSION = 8
+const PIXEL_DIRECTION_PLACEMENT_SCHEMA_VERSION = 9
 const FORMAT4_PLANS: readonly string[] = ['humanoid', 'quadruped']
 
 export interface Point {
@@ -292,7 +293,7 @@ export interface FrameTag {
 export interface PixelDocument {
   effectCuts?: Record<string, EffectCutMarks>
   effectCutCount?: number
-  schemaVersion: typeof PIXEL_SCHEMA_VERSION | typeof PIXEL_MANNEQUIN_SCHEMA_VERSION | typeof PIXEL_BODY_PLAN_SCHEMA_VERSION | typeof PIXEL_LAYER_ORDER_SCHEMA_VERSION | typeof PIXEL_REFERENCE_FRAME_SCHEMA_VERSION | typeof PIXEL_GUIDES_SCHEMA_VERSION
+  schemaVersion: typeof PIXEL_SCHEMA_VERSION | typeof PIXEL_MANNEQUIN_SCHEMA_VERSION | typeof PIXEL_BODY_PLAN_SCHEMA_VERSION | typeof PIXEL_LAYER_ORDER_SCHEMA_VERSION | typeof PIXEL_REFERENCE_FRAME_SCHEMA_VERSION | typeof PIXEL_GUIDES_SCHEMA_VERSION | typeof PIXEL_DIRECTION_PLACEMENT_SCHEMA_VERSION
   width: number
   height: number
   /** `#rrggbb`; pixels outside the palette are refused by edits. */
@@ -351,7 +352,7 @@ function readPixelDocument(value: unknown): PixelDocument {
   const raw = asRecord(value, '픽셀 문서')
   const legacy = raw.schemaVersion === 1
   // Schema 2 is schema 3 without the optional rig fields (M5); it is read as it is and saved as 3.
-  if (!legacy && raw.schemaVersion !== 2 && raw.schemaVersion !== PIXEL_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_MANNEQUIN_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_BODY_PLAN_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_LAYER_ORDER_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_REFERENCE_FRAME_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_GUIDES_SCHEMA_VERSION) throw new Error(`픽셀 문서: 모르는 형식 판 ${String(raw.schemaVersion)}`)
+  if (!legacy && raw.schemaVersion !== 2 && raw.schemaVersion !== PIXEL_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_MANNEQUIN_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_BODY_PLAN_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_LAYER_ORDER_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_REFERENCE_FRAME_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_GUIDES_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_DIRECTION_PLACEMENT_SCHEMA_VERSION) throw new Error(`픽셀 문서: 모르는 형식 판 ${String(raw.schemaVersion)}`)
   const frames = asArray(raw.frames, 'frames').map((f, i) => {
     const frame = asRecord(f, `frames[${i}]`)
     return { id: asString(frame.id, `frames[${i}].id`), durationMs: asInt(frame.durationMs, `frames[${i}].durationMs`, 1) }
@@ -383,7 +384,10 @@ function readPixelDocument(value: unknown): PixelDocument {
     if (layer.guides.width !== doc.width || layer.guides.height !== doc.height) throw new Error('울타리와 그림의 크기가 다릅니다')
   }
   if (raw.ramps !== undefined && raw.ramps !== null) doc.ramps = parseRamps(raw.ramps, new Set(palette))
-  if (raw.directions !== undefined && raw.directions !== null) doc.directions = parseDirections(raw.directions, frameIds)
+  if (raw.directions !== undefined && raw.directions !== null) {
+    doc.directions = parseDirections(raw.directions, frameIds, doc.width, doc.height)
+    if (doc.directions.placements) doc.schemaVersion = PIXEL_DIRECTION_PLACEMENT_SCHEMA_VERSION
+  }
   if (raw.finish !== undefined && raw.finish !== null) doc.finish = parseFinish(raw.finish, frameIds)
   if (raw.effectCutCount != null) {
     doc.effectCutCount = asInt(raw.effectCutCount, 'effectCutCount', 1)
@@ -431,7 +435,7 @@ function direction(value: unknown, what: string): (typeof DIRECTIONS)[number] {
   return found
 }
 
-function parseDirections(value: unknown, frameIds: Set<string>): DirectionSet {
+function parseDirections(value: unknown, frameIds: Set<string>, width: number, height: number): DirectionSet {
   const raw = asRecord(value, 'directions')
   const set = raw.set === 'top-down' || raw.set === 'quarter' ? raw.set : null
   if (!set) throw new Error(`directions.set: 모르는 방향 묶음 ${String(raw.set)}`)
@@ -457,7 +461,29 @@ function parseDirections(value: unknown, frameIds: Set<string>): DirectionSet {
     if (to !== base && drawn[to] === undefined) throw new Error(`directions.flip.${d}: 그리지 않은 방향 ${to}를 뒤집을 수 없습니다`)
     flip[d] = to
   }
-  return { set, base, drawn, flip }
+  const placements: NonNullable<DirectionSet['placements']> = {}
+  for (const [name, value] of Object.entries(asRecord(raw.placements ?? {}, 'directions.placements'))) {
+    const d = direction(name, 'directions.placements')
+    if (value != null && drawn[d] !== undefined) {
+      placements[d] = parseDirectionPlacement(value, width, height, `directions.placements.${d}`)
+    }
+  }
+  return { set, base, drawn, flip, ...(Object.keys(placements).length > 0 && { placements }) }
+}
+
+export function parseDirectionPlacement(value: unknown, width: number, height: number, what: string): DirectionPlacement {
+  const raw = asRecord(value, what)
+  const target = asRecord(raw.target, `${what}.target`)
+  const bottom = asInt(target.bottom, `${what}.target.bottom`, 2)
+  const rows = asInt(target.height, `${what}.target.height`, 1)
+  const cx = target.cx
+  if (bottom >= height || rows >= bottom || typeof cx !== 'number' || !Number.isFinite(cx) || cx < 1 || cx > width - 1) {
+    throw new Error(`${what}: 방향 배치가 그림 둘레 여백을 벗어났습니다`)
+  }
+  return {
+    target: { height: rows, bottom, cx },
+    ...(raw.fit !== undefined && { fit: parseMannequinFit(raw.fit, `${what}.fit`, true) })
+  }
 }
 
 /** True when the document uses a field schema 2 did not have (so it cannot have been saved as schema 2). */

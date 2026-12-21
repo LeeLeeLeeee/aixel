@@ -39,7 +39,7 @@ function templateId(value: unknown, what: string): MannequinTemplateId {
 }
 
 /** Reads `RigPartLayer.mannequin`. Values out of the template's ranges are refused, as every input refuses them. */
-export function parseMannequinFit(value: unknown, what: string): MannequinFit {
+export function parseMannequinFit(value: unknown, what: string, projected = false): MannequinFit {
   const raw = asRecord(value, what)
   const id = templateId(raw.template, `${what}.template`)
   const templateVersion = asInt(raw.templateVersion, `${what}.templateVersion`, 1)
@@ -87,7 +87,7 @@ export function parseMannequinFit(value: unknown, what: string): MannequinFit {
       return { x: finite(g.x, `${what}.ground.x`), y: finite(g.y, `${what}.ground.y`) }
     })()
   }
-  check(viewProblem(fit.view) ?? scaleProblem(fit.scale))
+  check(viewProblem(fit.view) ?? (projected && fit.scale > 0 && fit.scale < SCALE_RANGE[0] ? null : scaleProblem(fit.scale)))
   return fit
 }
 

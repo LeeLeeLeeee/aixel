@@ -1,4 +1,4 @@
-import { fitFacing } from '../../shared/mannequin'
+import { poseDirectionFit } from '../../shared/motionPose'
 import type { MannequinDocView } from '../../shared/mannequinLibrary'
 import { cutPose, type MotionDoc } from '../../shared/mannequinMotion'
 import { motionGround } from '../../shared/bodyMotion'
@@ -49,7 +49,7 @@ export async function characterPreview(root: string, run: PoseRun, doc: MotionDo
   const text: string[] = []
   for (const d of directions) {
     if (d.flip) continue
-    const fit = fitFacing(session.fit, directions[0].dir, d.dir)
+    const fit = poseDirectionFit(session, d)
     const frames = projectMotion(fit, doc, d.amount)
     const ground = motionGround(doc)
     const box = sheetFrame(fit, frames.map(f => f.pose), null, ground)

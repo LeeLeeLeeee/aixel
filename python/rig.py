@@ -205,7 +205,7 @@ def direction_fit(root, out, scratch, args):
     staged = work(scratch, "direction")
     request = {**BASE, "direction": name, "candidate": candidate}
     if args.get("targetHeight") is not None:
-        # M10f: the box the model projects in this direction (the app's `directionTargets`)
+        # The app's direction target, with the base picture's foot row.
         request["target"] = {"height": args["targetHeight"], "bottom": args.get("targetBottom"), "cx": args.get("targetCx")}
     directions.direction(request, root, staged, "normalize")
     (staged / f"{name}.png").replace(out / f"{name}.png")

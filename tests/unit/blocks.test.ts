@@ -8,12 +8,13 @@ import { inputDraft } from '../../src/core/stages/state'
 import { partsBaseline, poseContext, snapshot } from '../../src/core/stages/poseTaskWork'
 import { createCharacter, TOUCH, JOINTS, PARTS } from '../../src/core/stages/character'
 import { readCharacterTasks } from '../../src/core/stages/characterTasks'
-import { pixelDocument } from '../../src/core/stages/pictures'
+import { body, pixelDocument } from '../../src/core/stages/pictures'
 import { saveAssetMeta, openAsset } from '../../src/core/asset'
 import { applyValueChange, isValueChange } from '../../src/core/edits'
 import { withStageLock } from '../../src/core/stageLock'
 import { claudeArgs } from '../../src/main/runner/launch'
 import { modelFit, rigLayer } from '../../src/core/stages/rigStages'
+import { directionPlacements } from '../../src/core/stages/directionParts'
 import { calculatePoseJoints } from '../../src/core/stages/taskPose'
 import { duplicateShape, moveCells, recutPartFence } from '../../src/core/methods/pixel/rigChanges'
 import { DIRECTIONS_STAGE, directionPartsStage } from '../../src/shared/rig'
@@ -345,12 +346,14 @@ it('이전 손질을 고르면 최신 그림 후보를 막고 선택한 판을 �
 }, 30000)
 
 it('새 방향을 자동으로 옮기고 재요청 때 부위 기준본과 손으로 옮긴 관절을 쓴다', async () => {
-  const { asset, touch, choice, script, args, save, wait, d, runs } = await fixture()
+  const { asset, touch, choice, script, args, save, wait, d, runs, view } = await fixture()
   asset.meta.directionSet = 'top-down'
   asset.meta.directionParts = ['s']
   await saveAssetMeta(asset)
   const dirs = new StageStore<typeof touch>(asset, DIRECTIONS_STAGE)
-  touch.directions = { set: 'top-down', base: 'e', drawn: { s: touch.frames[0].id }, flip: {} }
+  const model = await inputDraft(await poseContext(asset, 'mannequin'), [view.touch])
+  const placements = directionPlacements(modelFit(model), 'e', ['s'], await body(asset, touch))
+  touch.directions = { set: 'top-down', base: 'e', drawn: { s: touch.frames[0].id }, flip: {}, placements }
   await dirs.createDraft(touch, 'human')
   await dirs.commitVersion('human')
   await script(`"$AIXEL_TEST_PYTHON" - <<'PY'
@@ -375,6 +378,7 @@ PY`)
   const stage = new StageStore<typeof touch>(asset, directionPartsStage('s'))
   const draft = await stage.readDraft()
   expect(await partsBaseline(asset, draft, null)).toBeTruthy()
+  expect(rigLayer(draft.document)!.skeleton!.groundY).toBe(placements.s!.target.bottom - 1)
   const edited = structuredClone(draft.document)
   const bone = rigLayer(edited)!.skeleton!.bones.find(b => b.partId.startsWith('arm_l'))!
   const point = { x: bone.pivot.x === 36 ? 35 : 36, y: 20 }

@@ -203,10 +203,11 @@ async function buildPose(asset: AssetHandle, state: Loaded, d: BlockDirection, o
   const { doc, s, view } = state
   const model = s.used?.hash === view.touch.hash && (s.model ?? s.modelVersion)?.document ||
     await inputDraft(await poseContext(asset, MANNEQUIN_STAGE), [view.touch])
+  const otherDirection = d.direction !== view.base
+  const placement = otherDirection && await directionPartsInputs(asset, [d.source], d.direction)
   let touch = doc
-  if (d.direction !== view.base) {
-    if (!s.modelVersion) throw new Error('기준 방향의 자세를 먼저 확정해 주세요.')
-    const { picture, palette, fit } = await directionPartsInputs(asset, [d.source, versionRef(asset, s.modelVersion)], d.direction)
+  if (placement) {
+    const { picture, palette, fit } = placement
     mannequinLayer(model)!.layer.mannequin = fit
     touch = pixelDocument(d.width, d.height, palette, await asset.blobs.put(encodePng(picture), 'png'))
   }
@@ -215,8 +216,9 @@ async function buildPose(asset: AssetHandle, state: Loaded, d: BlockDirection, o
   const old = jointTouch?.hash === view.touch.hash && d.direction === view.base && (s.joints ?? s.jointVersion)?.document
   const joints = old || (await calculatePoseJoints({ asset, touch, model }, options)).document
   const skeleton = rigLayer(joints)!.skeleton!
+  if (placement && placement.groundY !== undefined) skeleton.groundY = placement.groundY
   let prior = (s.parts ?? s.partVersion)?.document
-  if (d.direction !== view.base && previous) {
+  if (otherDirection && previous) {
     const id = directionPartsStage(d.direction)
     prior = (await readPoseDraft(asset, id) ?? await store(asset, id).latestVersion())?.document
     const bones = prior && rigLayer(prior)?.skeleton?.bones
@@ -231,7 +233,8 @@ async function buildPose(asset: AssetHandle, state: Loaded, d: BlockDirection, o
     skeleton.slots = skeleton.slots.filter(slot => !extras.has(slot.id))
   }
   addBlockSlots(skeleton, d.sheet.items)
-  const pose = { touch, model: parsePixelDocument(model), joints: parsePixelDocument(joints), existingJoints: !!old }
+  // A projected 07 model can be smaller than the editable model's minimum scale.
+  const pose = { touch, model: placement ? model : parsePixelDocument(model), joints: parsePixelDocument(joints), existingJoints: !!old }
   return { pose, previous: previous && prior ? await currentAnswer(asset, prior, d, previous) : previous }
 }
 

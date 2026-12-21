@@ -1,5 +1,5 @@
 import { motionGround } from '../../shared/bodyMotion'
-import { fitFacing } from '../../shared/mannequin'
+import { poseDirectionFit } from '../../shared/motionPose'
 import { projectJoints } from '../../shared/mannequinModel'
 import { cutRgba } from '../../shared/mannequinSheet'
 import { projectMotion } from '../../shared/motionPoseChecks'
@@ -13,6 +13,7 @@ import { motionLayerDraft, motionParts, type PartInfo, type PlacedPart } from '.
 import { opaque } from './motionLocks'
 import type { PolishCut, PolishPlan } from './motionPolish'
 import { isPoseCopy, poseContext } from './motionPose'
+import { characterModel } from './modelOffer'
 import type { MotionSettings } from './motions'
 import { body } from './pictures'
 import { rigLayer } from './rigStages'
@@ -77,7 +78,8 @@ export async function currentPoses(asset: AssetHandle, settings: MotionSettings,
     doc.cuts.some((c, i) => c.id !== plan.cuts[i].id)) {
     return { live: { ...plan, cuts: plan.cuts.map(c => ({ ...c, poseHash: '' })) } }
   }
-  const fit = fitFacing(session.fit, session.directions[0].dir, direction.dir)
+  const placed = settings.dir ? (await characterModel(asset, await readPinned(asset, settings.source))).fit : undefined
+  const fit = poseDirectionFit(session, { dir: direction.dir, fit: placed })
   const frames = projectMotion(fit, doc, direction.amount)
   const live = { ...plan, loop: doc.loop, cuts: plan.cuts.map((c, i) => ({
     ...c, key: !!doc.keys[c.id], poseHash: poseHash(frames[i])
@@ -102,8 +104,10 @@ export async function polishPlan(asset: AssetHandle, settings: MotionSettings, o
     !doc || doc.kind !== 'motion' || !direction || direction.flip || !session.copies.some(c => isPoseCopy(registered, c))) {
     throw new Error('이 방향의 키를 먼저 확정해 주세요.')
   }
-  const fit = fitFacing(session.fit, session.directions[0].dir, direction.dir)
-  const setup = (await readPinned(asset, settings.source)).document
+  const source = await readPinned(asset, settings.source)
+  const placed = settings.dir ? (await characterModel(asset, source)).fit : undefined
+  const fit = poseDirectionFit(session, { dir: direction.dir, fit: placed })
+  const setup = source.document
   let draft: DraftPlacement | undefined
   await draftPictures(asset, setup, fit, doc, direction.amount, options, result => { draft = result })
   if (!draft) throw new Error('부위 배치를 만들 수 없습니다.')
