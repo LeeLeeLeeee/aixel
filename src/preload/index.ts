@@ -157,6 +157,7 @@ const stagesApi: AixelStagesApi = {
   transformTile: (target, transform, hash) => ipcRenderer.invoke(STAGE_IPC.transformTile, target, transform, hash),
   readTileWorkspace: (target) => ipcRenderer.invoke(STAGE_IPC.readTileWorkspace, target),
   editTileWorkspace: (target, hash, edit) => ipcRenderer.invoke(STAGE_IPC.editTileWorkspace, target, hash, edit),
+  confirmPendingClose: (names, stored) => ipcRenderer.invoke(STAGE_IPC.confirmPendingClose, names, stored),
   readTestMap: (target) => ipcRenderer.invoke(STAGE_IPC.readTestMap, target),
   saveTestMap: (target, map) => ipcRenderer.invoke(STAGE_IPC.saveTestMap, target, map),
   listTestMapUnderlays: (target) => ipcRenderer.invoke(STAGE_IPC.listTestMapUnderlays, target),
