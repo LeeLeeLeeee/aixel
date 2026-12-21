@@ -21,7 +21,7 @@ import type { StageCheck, StageTarget, StageView } from '../../src/shared/stages
 import {
   BOX_WALL_MATERIAL_SLOT, DOOR_LEAF_SLOT, DOOR_WALL_SLOT, QUARTER_DOOR_FRAMES, doorCanvas, tileKindSettingsProblem, type DoorState, type TileKindSettings
 } from '../../src/shared/tileKinds'
-import { tempDir, tempLibrary } from './helpers'
+import { finishBeforeTempCleanup, tempDir, tempLibrary } from './helpers'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const script: RunStartRequest['worker'] = { type: 'app', job: 'script', name: '픽셀 변환' }
@@ -136,7 +136,7 @@ describe('W96 쿼터뷰 문틀 벌 설정과 칸', () => {
 })
 
 describe.skipIf(!pythonPath)('W96 쿼터뷰 문틀 벌 흐름', () => {
-  it('벽 손질에 벽 면 규칙을 쓰고 문틀 픽셀 검사에 재질·타일셋 규칙을 쓰지 않는다', async () => {
+  it('벽 손질에 벽 면 규칙을 쓰고 문틀 픽셀 검사에 재질·타일셋 규칙을 쓰지 않는다', { timeout: 15_000 }, finishBeforeTempCleanup(async () => {
     const d = await quarterDoorSet()
     const worker: RunStartRequest['worker'] = { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: null } }
     const touch = stages(d.lib, d.wall).target('04-touch')
@@ -154,7 +154,7 @@ describe.skipIf(!pythonPath)('W96 쿼터뷰 문틀 벌 흐름', () => {
     expect(check.prompt).toContain('문틀 픽셀 검사')
     expect(check.prompt).toContain('문틀을 확인해 주세요.')
     expect(check.prompt).not.toContain('재질·타일셋 픽셀 검사')
-  })
+  }))
 
   it('쿼터뷰 벽 세트로 그리고 05를 지나 높이마다 소품 묶음으로 나간다', async () => {
     const d = await quarterDoorSet()

@@ -26,6 +26,8 @@ export function pictureShortcutBlocked(event: KeyboardEvent): boolean {
     !!document.querySelector('[data-ws-popup-open], .ws-canvas-menu button[aria-expanded="true"], [popover]:popover-open, dialog[open], [role="dialog"]:not([hidden])')
 }
 
+type WorkspacePopup = 'name' | `add:${string}` | 'goal' | 'edit' | 'view' | 'task' | 'checks' | 'checkDetail' | 'history' | `crumb:${string}`
+
 /**
  * W81 공통 작업 화면 틀, W82 고침. Fixed zones (contract.ts WORKSPACE_SIZE): nothing floats over the canvas but short
  * menus, and the check list and edit history open at the canvas's bottom left. The timeline is there only when the
@@ -105,16 +107,16 @@ export function WorkspaceFrame(props: CharacterNavigation & {
   const [finished, showFinish] = useFinishShown()
   const viewMenu = asset ? [...props.viewMenu ?? []] : props.viewMenu
   if (asset?.view.graph.finish?.settings) viewMenu?.push({ id: 'finish', label: mapWords.finish, on: finished, run: () => showFinish(!finished) })
-  const [open, setOpen] = useState<'name' | `add:${string}` | 'goal' | 'edit' | 'view' | 'task' | 'checks' | 'checkDetail' | 'history' | `crumb:${string}` | null>(null)
+  const [open, setOpen] = useState<WorkspacePopup | null>(null)
   const [allChecks, setAllChecks] = useState(false)
   const checksOpen = open === 'checks' || open === 'checkDetail'
   const onChecksOpen = p.onChecksOpen
   useEffect(() => onChecksOpen?.(checksOpen), [checksOpen, onChecksOpen])
   useEffect(() => { if (!checksOpen) setAllChecks(false) }, [checksOpen])
   const openChecks = p.openChecks ?? (asset?.checkFocus ? 1 : undefined)
-  useEffect(() => { if (openChecks) setOpen('checks') }, [openChecks])
+  useEffect(() => { if (openChecks) setOpen('checks') }, [openChecks, setOpen])
   const openCheckSettings = p.openCheckSettings
-  useEffect(() => { if (openCheckSettings) setOpen('checkDetail') }, [openCheckSettings])
+  useEffect(() => { if (openCheckSettings) setOpen('checkDetail') }, [openCheckSettings, setOpen])
   const toggle = (which: NonNullable<typeof open>): void => setOpen(open === which ? null : which)
   useEffect(() => {
     if (!open) return
@@ -131,7 +133,7 @@ export function WorkspaceFrame(props: CharacterNavigation & {
       window.removeEventListener('pointerdown', away)
       window.removeEventListener('keydown', key)
     }
-  }, [open])
+  }, [open, setOpen])
   const background = useCanvasBackground()
   const canvasBackground = p.showCanvasBackground ? background : undefined
   const issue = useBlocksIssue(p.next?.id === 'retry-blocks' ? null : p.root)
