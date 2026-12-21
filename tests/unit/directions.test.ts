@@ -100,11 +100,32 @@ describe('여러 방향의 바탕 (M10f)', () => {
 
   const cases = [
     { name: '소라 탑뷰 n: 59행 가이드를 발 줄 62에 맞춘다', picture: filled(15, 62), model: sora(filled(15, 62)), base: 's', direction: 'n', originalBottom: 59, rows: [17, 62], guideTop: 26, scale: 'keep' },
-    { name: '탑뷰 네발 s: 발 줄 30 위에 맞게 줄인다', picture: filled(1, 30, 1, 58), model: quad(filled(1, 30)), base: 'e', direction: 's', rows: [3, 30], guideTop: null, scale: 'shrink' },
-    { name: '탑뷰 네발 s: 이동한 위 줄을 쓴다', picture: filled(33, 62, 1, 58), model: quad(filled(33, 62)), base: 'e', direction: 's', rows: [6, 62], guideTop: 14, scale: 'keep' },
+    { name: '탑뷰 네발 s: 발 줄 30 위에 맞게 줄인다', picture: filled(1, 30, 1, 58), model: quad(filled(1, 30)), base: 'e', direction: 's', rows: [1, 30], guideTop: null, scale: 'shrink' },
+    { name: '탑뷰 네발 s: 꼬리 위에 머리 여백을 더하지 않는다', picture: filled(33, 62, 1, 58), model: quad(filled(33, 62)), base: 'e', direction: 's', rows: [14, 62], guideTop: 14, scale: 'keep' },
     { name: '탑뷰 네발 e: 회전하면 목표도 짧아진다', picture: southPicture, model: southFit, base: 's', direction: 'e', rows: [43, 58], guideTop: 43, scale: 'keep', shorter: true },
     { name: '쿼터뷰 ne: 발 줄 30 위에 모자까지 맞게 줄인다', picture: filled(1, 30), model: { ...quarterFit(), scale: 40 }, base: 'se', direction: 'ne', rows: [1, 30], guideTop: 11, scale: 'shrink', hat: true }
   ] as const
+
+  it('소라 탑뷰 e: 모자 높이는 먼 손이 아닌 머리 위에만 더한다', () => {
+    const model = sora(box())
+    const picture = silhouette(model)
+    expect(opaqueBox(picture)).toMatchObject({ top: 24, bottom: 62 })
+    const bare = directionPlacements(model, 's', ['e', 'n'], picture)
+    expect(bare.e!.target).toMatchObject({ height: 50, bottom: 63 })
+    expect(bare.n!.target).toMatchObject({ height: 37, bottom: 63 })
+    for (let y = 15; y < 24; y++) {
+      for (let x = 30; x <= 33; x++) setPixel(picture, x, y, '#c0602e')
+    }
+    const hatted = directionPlacements(model, 's', ['e', 'n'], picture)
+    expect(hatted.e!.target).toMatchObject({ height: 52, bottom: 63 })
+    expect(hatted.n!.target).toMatchObject({ height: 46, bottom: 63 })
+    expect(hatted.e!.fit).toEqual(bare.e!.fit)
+    expect(opaqueBox(silhouette(hatted.e!.fit!))).toMatchObject({ top: 13, bottom: 62 })
+
+    const lessRoom = directionPlacements(model, 's', ['e'], filled(15, 54)).e!
+    expect(lessRoom.fit!.scale).toBe(model.scale)
+    expect(lessRoom.target).toMatchObject({ height: 52, bottom: 55 })
+  })
 
   it.skipIf(!pythonPath).each(cases)('$name', async ({ picture, model, base, direction, scale, ...example }) => {
     const projection = fitFacing(model, base, direction)

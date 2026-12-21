@@ -8,7 +8,7 @@ import { writeFile } from 'node:fs/promises'
 import { Vector3 } from 'three'
 import { assetBodyPlan, bodyPlanFor } from '../../shared/bodyPlan'
 import { characterViewpoint, type CharacterCamera, DIRECTION_AZIMUTH, fitFacing, type MannequinFit } from '../../shared/mannequin'
-import { cameraFor, fitToBox, posedModel, screenBounds, toScreen } from '../../shared/mannequinModel'
+import { cameraFor, fitToBox, guideRgba, partMask, posedModel, screenBounds, toScreen, type PosedModel } from '../../shared/mannequinModel'
 import { opaqueBox } from '../../shared/mannequinHandles'
 import { wordJosa } from '../../shared/korean'
 import { DIRECTION_WORDS, DIRECTIONS_STAGE, partsStageDirection, type Direction, type DirectionPlacement, type DirectionSet, directionCheckWords } from '../../shared/rig'
@@ -18,7 +18,7 @@ import type { AssetHandle } from '../asset'
 import { checkTrial, readCheckSettings } from '../checkSettings'
 import { writeJsonAtomic } from '../fsx'
 import { parsePixelDocument, type PixelDocument, type RigPartLayer } from '../methods/pixel/document'
-import { guideImage, guidePng } from '../methods/pixel/mannequin'
+import { guidePng } from '../methods/pixel/mannequin'
 import { rigCutModel, skeletonFromModel } from '../methods/pixel/mannequinRig'
 import { readRigFolder, writeRigFolder } from '../methods/pixel/rigFolderIo'
 import { BODY_KINDS, renderFrame } from '../methods/pixel/render'
@@ -34,6 +34,26 @@ import { graphLock, readDraft, readPinned, saveStageArtifacts } from './state'
 import { hashJson } from '../hash'
 import { bodyPartNames, stageBody } from '../../shared/bodyWords'
 
+function guideBox(fit: MannequinFit, model: PosedModel, { width, height }: Rgba) {
+  return opaqueBox({ width, height, data: guideRgba(partMask(fit, model, width, height), null) })
+}
+
+/** Compare the art and the guide over the head's columns, so another part cannot supply hat height. */
+function heightAboveHead(fit: MannequinFit, model: PosedModel, picture: Rgba): number {
+  const head = guideBox(fit, { ...model, parts: model.parts.filter((part) => part.id === 'head') }, picture)
+  if (!head) return 0
+  const mask = partMask(fit, model, picture.width, picture.height)
+  let artTop = head.top
+  for (let y = 0; y < head.top; y++) {
+    const row = y * picture.width
+    for (let x = head.left; x <= head.right; x++) {
+      // If a limb crosses above the head, count only art beyond that nearer silhouette edge.
+      if (mask.cells[row + x]) return Math.max(0, y - artTop)
+      if (picture.data[(row + x) * 4 + 3]) artTop = Math.min(artTop, y)
+    }
+  }
+  return head.top - artTop
+}
 
 /** Decide 07's placement once, on the same pixel grid as normalization and 08. */
 export function directionPlacements(fit: MannequinFit | null, base: Direction, directions: Direction[], picture: Rgba) {
@@ -45,9 +65,9 @@ export function directionPlacements(fit: MannequinFit | null, base: Direction, d
     throw new Error('기준 그림 둘레에 투명 여백을 1픽셀 이상 남겨 주세요')
   }
   const baseCx = (box.left + box.right + 1) / 2
-  const baseBounds = fit && screenBounds(fit, posedModel(fit))
-  const baseGuide = fit && opaqueBox(guideImage(fit, fit.rest, picture.width, picture.height, { joints: false }))
-  const extraTop = Math.max(0, (baseGuide?.top ?? box.top) - box.top)
+  const baseModel = fit && posedModel(fit)
+  const baseBounds = fit && baseModel && screenBounds(fit, baseModel)
+  const extraTop = fit && baseModel ? heightAboveHead(fit, baseModel, picture) : 0
   for (const direction of directions) {
     if (!fit || !baseBounds) {
       out[direction] = { target: { height: bottom - Math.max(1, box.top), bottom, cx: Math.max(1, Math.min(picture.width - 1, baseCx)) } }
@@ -57,7 +77,9 @@ export function directionPlacements(fit: MannequinFit | null, base: Direction, d
     const model = posedModel(turned)
     const to = screenBounds(turned, model)
     const projectedCx = baseCx + (to.left + to.right - baseBounds.left - baseBounds.right) / 2
-    const factor = Math.min(1, (picture.width - 2) / (to.right - to.left), (bottom - 1) / (to.bottom - to.top + extraTop))
+    const head = { ...model, parts: model.parts.filter((part) => part.id === 'head') }
+    const topWithHat = extraTop ? Math.min(to.top, screenBounds(turned, head).top - extraTop) : to.top
+    const factor = Math.min(1, (picture.width - 2) / (to.right - to.left), (bottom - 1) / (to.bottom - topWithHat))
     const placed = { ...turned, scale: turned.scale * factor }
     const bounds = factor === 1 ? to : screenBounds(placed, model)
     const halfWidth = (bounds.right - bounds.left) / 2
@@ -66,12 +88,14 @@ export function directionPlacements(fit: MannequinFit | null, base: Direction, d
       ...placed,
       ground: { x: placed.ground.x + cx - (bounds.left + bounds.right) / 2, y: placed.ground.y + bottom - bounds.bottom }
     }
-    const guide = opaqueBox(guideImage(projected, projected.rest, picture.width, picture.height, { joints: false }))
+    const guide = guideBox(projected, model, picture)
     if (!guide) throw new Error(`${DIRECTION_WORDS[direction]} 모형을 발 줄 위에 맞출 수 없습니다`)
     // Continuous mesh bounds and the bottom pixel sampled by the mask can differ.
     const dy = bottom - 1 - guide.bottom
     const aligned = { ...projected, ground: { ...projected.ground, y: projected.ground.y + dy } }
-    const top = Math.max(1, guide.top + dy - Math.ceil(extraTop * factor))
+    const headGuide = extraTop ? guideBox(projected, head, picture) : null
+    const guideTop = guide.top + dy
+    const top = Math.max(1, headGuide ? Math.min(guideTop, headGuide.top + dy - Math.ceil(extraTop * factor)) : guideTop)
     out[direction] = { target: { height: bottom - top, bottom, cx: (guide.left + guide.right + 1) / 2 }, fit: aligned }
   }
   return out
