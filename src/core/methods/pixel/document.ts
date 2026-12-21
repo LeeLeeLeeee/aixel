@@ -38,11 +38,18 @@ export interface Point {
   y: number
 }
 
+export interface CelOverdraw {
+  layerId: string
+  cells: Point[]
+}
+
 /** One frame's picture in a `pixel` or `fx` layer. `z` orders cels inside a frame (front/back). */
 export interface Cel {
   image: BlobRef
   /** Intentional pattern cells, relative to the image. */
   dither?: Point[]
+  /** Image-local cells this cel draws again just above the named layer. */
+  overdraw?: CelOverdraw[]
   x: number
   y: number
   z: number
@@ -807,6 +814,14 @@ function parseCels(value: unknown, what: string, frameIds: Set<string>): Record<
     const cel = asRecord(c, `${what}.${frameId}`)
     cels[frameId] = { image: blob(cel.image, `${what}.${frameId}.image`), x: asInt(cel.x, `${what}.${frameId}.x`), y: asInt(cel.y, `${what}.${frameId}.y`), z: asInt(cel.z, `${what}.${frameId}.z`) }
     if (cel.dither !== undefined) cels[frameId].dither = parseDither(cel.dither, `${what}.${frameId}.dither`)
+    if (cel.overdraw !== undefined) {
+      const field = `${what}.${frameId}.overdraw`
+      cels[frameId].overdraw = asArray(cel.overdraw, field).map((entry, i) => {
+        const at = `${field}[${i}]`
+        const rule = asRecord(entry, at)
+        return { layerId: asString(rule.layerId, `${at}.layerId`), cells: parseDither(rule.cells, `${at}.cells`) }
+      })
+    }
   }
   return cels
 }

@@ -11,7 +11,7 @@ import { adjacentKeys } from './motionPolish'
 import { measurePolish, outdatedCuts, poseStamp, type PolishState } from './motionPolishState'
 import { currentPoses } from './motionPolishPlan'
 import type { MotionSettings } from './motions'
-import { opaque, type MotionPart } from './motionLocks'
+import { opaque, overdrawMotion, type MotionPart } from './motionLocks'
 import { rigLayer } from './rigStages'
 import { pngUrl } from './pictures'
 
@@ -22,7 +22,8 @@ export function polishVisibility(parts: MotionPart[], hidden: Rgba, summary: Vis
   const { width, height } = hidden
   const owners: string[] = []
   const coverage = new Map<string, Set<number>>()
-  for (const { bone, image } of parts) {
+  for (const part of parts) {
+    const { bone, image } = part
     const cells = coverage.get(bone) ?? new Set<number>()
     coverage.set(bone, cells)
     for (let j = 0; j < width * height; j++) {
@@ -31,6 +32,7 @@ export function polishVisibility(parts: MotionPart[], hidden: Rgba, summary: Vis
       owners[j] = bone
       cells.add(j)
     }
+    overdrawMotion(parts, part, (source, cell) => { owners[cell] = source.bone })
   }
   if (!projection) return summary
   const { fit, model } = projection

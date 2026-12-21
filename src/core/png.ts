@@ -62,6 +62,24 @@ export function parseHex(color: string): [number, number, number] {
   return [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16)) as [number, number, number]
 }
 
+/** Copy one in-bounds pixel with the same palette and alpha rules as paste. */
+export function pastePixel(dst: Rgba, src: Rgba, from: number, to: number, swap?: Record<string, string>, preserveAlpha = false): void {
+  const alpha = src.data[from * 4 + 3]
+  if (!alpha) return
+  const i = from * 4
+  const j = to * 4
+  if (swap) {
+    const base = `#${BYTE_HEX[src.data[i]]}${BYTE_HEX[src.data[i + 1]]}${BYTE_HEX[src.data[i + 2]]}`
+    setPixel(dst, to % dst.width, Math.floor(to / dst.width), swap[base] ?? base)
+  } else {
+    dst.data[j] = src.data[i]
+    dst.data[j + 1] = src.data[i + 1]
+    dst.data[j + 2] = src.data[i + 2]
+    dst.data[j + 3] = 255
+  }
+  if (preserveAlpha) dst.data[j + 3] = alpha
+}
+
 /** Draws `src` onto `dst` at (dx, dy). Pixel art has only alpha 0 and 255, so opaque pixels replace. */
 export function paste(dst: Rgba, src: Rgba, dx: number, dy: number, swap?: Record<string, string>, preserveAlpha = false): void {
   for (let y = 0; y < src.height; y++) {

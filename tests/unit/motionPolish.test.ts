@@ -127,6 +127,39 @@ it('중간에 빈 부위와 효과가 있어도 저장한 컷은 미리보기 �
   expect(await renderFrame(raw, asset, 'f1', BODY_KINDS)).toEqual(preview)
 })
 
+it('저장한 합성에서 지정 칸만 앞으로 그리고, 가린 층을 숨기거나 옮기면 원래 손을 보인다', async () => {
+  const lib = await tempLibrary()
+  const { assetId } = await importPicture(lib, await writeSamplePng(await tempDir()), { name: '시험', palette: [DARK, RED] })
+  const asset = await openAsset(lib, assetId)
+  const doc = pixelDocument(64, 64, [DARK, RED])
+  const pivot = { x: 10, y: 9 }
+  const parts = ['hand', 'arm'].map(id => ({ id, name: id, parent: null, anchor: pivot, pivot }))
+  const part = (id: string, color: string, z: number) => {
+    const image = blankImage(2, 1)
+    for (const x of [0, 1]) setPixel(image, x, 0, color)
+    return { partId: id, bone: id, ...pivot, z, image, shapeId: id, swap: {} }
+  }
+  const hand = { ...part('hand', RED, -1), overdraw: [{ layerId: 'arm', cells: [pivot] }] }
+  const { raw, info } = await motionLayerDraft(asset, doc, {
+    kind: 'rig-part', id: 'rig', name: '부위', visible: true, shapes: [], frames: {}, parts
+  }, new Map([['f1', [hand, part('arm', DARK, 0)]]]))
+  const stage = new StageStore<PixelDocument>(asset, '09-motion-test')
+  await stage.createDraft(raw, 'human')
+  const saved = parsePixelDocument((await stage.readDraft()).document)
+  const read = (image: ReturnType<typeof blankImage>) => [pixelAt(image, 10, 9), pixelAt(image, 11, 9)]
+  const composite = async () => read(await renderFrame(saved, asset, 'f1', BODY_KINDS))
+  const rawHand = (await motionParts(asset, saved, 'f1', info)).find(p => p.id === 'hand')!
+  expect(read(rawHand.image)).toEqual([RED, RED])
+  expect(await composite()).toEqual([RED, DARK])
+  const arm = saved.layers.find(layer => layer.id === 'arm')
+  if (arm?.kind !== 'pixel') throw Error('팔 레이어 없음')
+  arm.visible = false
+  expect(await composite()).toEqual([RED, RED])
+  arm.visible = true
+  arm.cels.f1.x += 2
+  expect(await composite()).toEqual([RED, RED])
+})
+
 it('몸통에 묶인 골반을 찾고 컷마다 가린 층과 그 부위의 색을 보존한다', async () => {
   const lib = await tempLibrary()
   const { assetId } = await importPicture(lib, await writeSamplePng(await tempDir()), { name: '시험', palette: [DARK, RED] })

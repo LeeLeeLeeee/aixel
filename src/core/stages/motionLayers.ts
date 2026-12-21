@@ -1,6 +1,7 @@
 import { layerFrameImage } from '../ai/view'
 import type { MethodContext } from '../method'
-import type { PixelDocument, PixelLayer, RigPartLayer, RigPlacement } from '../methods/pixel/document'
+import type { CelOverdraw, PixelDocument, PixelLayer, RigPartLayer, RigPlacement } from '../methods/pixel/document'
+import { celOverdraw } from '../methods/pixel/celOverdraw'
 import { celDrawOrder, compareDrawOrder } from '../methods/pixel/render'
 import { blankImage, encodePng, paste, type Rgba } from '../png'
 import type { MotionPart } from './motionLocks'
@@ -22,8 +23,9 @@ export async function motionParts(ctx: MethodContext, doc: PixelDocument, frame:
     const order = celDrawOrder(i + (layer.orderOffset ?? 0), layer.cels[frame]?.z ?? 0)
     return [{ id: layer.id, order }]
   }).sort((a, b) => compareDrawOrder(a.order, b.order))
+  const overdraw = celOverdraw(doc, frame, ordered.map(({ id }) => id))
   return Promise.all(ordered.map(async ({ id }) => ({
-    id, ...info[id], bone: info[id]?.bone ?? id, image: await layerFrameImage(doc, ctx, id, frame)
+    id, ...info[id], ...(overdraw.has(id) && { overdraw: overdraw.get(id) }), bone: info[id]?.bone ?? id, image: await layerFrameImage(doc, ctx, id, frame)
   })))
 }
 
@@ -44,6 +46,7 @@ export function copyMotionCut(to: PixelDocument, from: PixelDocument, frame: str
 }
 
 export interface PlacedPart extends RigPlacement {
+  overdraw?: CelOverdraw[]
   pivot?: { x: number; y: number }
   image: Rgba
   bone: string
@@ -78,7 +81,7 @@ export async function motionLayerDraft(ctx: MethodContext, document: PixelDocume
       const canvas = blankImage(width, height)
       paste(canvas, p.image, p.x, p.y, p.swap)
       const image = await ctx.blobs.put(encodePng(canvas), 'png')
-      layer.cels[cut] = { x: 0, y: 0, z: rank - layers.length, image }
+      layer.cels[cut] = { x: 0, y: 0, z: rank - layers.length, image, ...(p.overdraw && { overdraw: p.overdraw }) }
       info[id] = { bone: p.bone, prop: part.role === 'equip', center: part.bones?.includes('pelvis') || p.bone === 'pelvis' }
     }
     if (!info[id]) continue

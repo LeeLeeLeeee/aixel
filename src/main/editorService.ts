@@ -41,6 +41,7 @@ import { partsStageDirection, RIG_STAGE_LABELS, type RigPose } from '../shared/r
 import { jointLabel, partLabel } from '../core/methods/pixel/rigNames'
 import { addFrame, addTag, changedCuts, cutIndex, cutShapesChanged, deleteFrame, deleteTag, duplicateFrame, editTag, moveFrame, restoreCut, setFrameDuration, tagsOf, translateFrame } from '../core/methods/pixel/frameChanges'
 import { resize } from '../core/methods/paint/runPixels'
+import { celOverdraw } from '../core/methods/pixel/celOverdraw'
 import { drawOrder, gridFromRgba, layerGrid } from '../core/methods/pixel/grid'
 import { PREVIEW_KINDS, renderFrame } from '../core/methods/pixel/render'
 import { decodePng, encodePng } from '../core/png'
@@ -387,6 +388,8 @@ export class EditorSession {
     }
     const tags: EditorTag[] = doc.tags.map((t) => ({ name: t.name, from: t.from, to: t.to, fromIndex: cutIndex(doc, t.from), toIndex: cutIndex(doc, t.to), repeat: t.repeat }))
     const versionHasCut = latest?.document.frames.some((f) => f.id === frameId) ?? false
+    const order = drawOrder(doc, frameId)
+    const overdraw = celOverdraw(doc, frameId, order)
     return {
       root: this.root,
       assetId: this.asset.meta.assetId,
@@ -408,7 +411,8 @@ export class EditorSession {
       tagsWhy: this.stage.stageId === ITEM_POSES_STAGE ? POSE_TAGS_WHY : this.stage.stageId === EFFECT_FRAMES_STAGE ? EFFECT_TAGS_WHY : null,
       directionsText: directionsText(doc),
       layers,
-      drawOrder: drawOrder(doc, frameId),
+      drawOrder: order,
+      ...(overdraw.size && { overdraw: Object.fromEntries(overdraw) }),
       docHash: hash,
       ...(workspace && MOTION_STAGE.test(this.stage.stageId) && { motionVersions: await this.readMotionVersions() }),
       ...(workspace && canRestoreVersion(this.stage.stageId) && { versionRestore: {

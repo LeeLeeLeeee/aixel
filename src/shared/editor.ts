@@ -99,6 +99,7 @@ export interface EditorView {
   layers: EditorLayer[]
   /** Layer ids in drawing order for the frame shown, bottom first. */
   drawOrder: string[]
+  overdraw?: Record<string, { source: string; cells: number[] }[]>
   docHash: string
   motionVersions?: EditorVersion[]
   versionRestore?: { draftHash: string; pending: boolean }

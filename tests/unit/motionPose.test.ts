@@ -4,7 +4,7 @@ import { defaultView } from '../../src/shared/mannequin'
 import { posedModel, cameraFor, partMask, partSilhouettes, toScreen } from '../../src/shared/mannequinModel'
 import { previewFit } from '../../src/shared/mannequinMotion'
 import { templateMotion, templatesFor } from '../../src/shared/motionTemplates'
-import { expectedOcclusions, projectMotion, redrawWarning, visibleChecks } from '../../src/shared/motionPoseChecks'
+import { expectedOcclusions, focalSilhouette, projectMotion, redrawWarning, visibleChecks } from '../../src/shared/motionPoseChecks'
 import { restoreCutOrder } from '../../src/shared/motionPose'
 import { footContact, lockFeet, screenDrag } from '../../src/shared/footLock'
 import { blankImage, setPixel, pixelAt } from '../../src/core/png'
@@ -91,6 +91,15 @@ describe('캐릭터용 동작 사본', () => {
     expect(redrawWarning('arm_l_up', 40, 180)).toBeUndefined()
     expect(redrawWarning('arm_l_up', 41, null)).toMatch(/그림 다시 필요.*41px.*0°/)
     expect(redrawWarning('arm_l_up', 41, 300)).toMatch(/그림 다시 필요.*41px.*60°/)
+  })
+  it('옆뷰에서 가까운 팔에 완전히 가린 먼 손은 핵심 컷에서도 안내하지 않는다', () => {
+    const hidden = { ...walk, ground: 'none' as const, hit: { cutId: walk.cuts[0].id, chain: 'arm_l' },
+      keys: Object.fromEntries(walk.cuts.map(cut => [cut.id, { pose: {}, ease: 'linear' as const }])) }
+    const frames = projectMotion(fit, hidden)
+    const mask = partMask(fit, frames[0].model, 64, 64)
+    expect(partSilhouettes(fit, frames[0].model, 64, 64).get('hand_l')).toContain(1)
+    expect(mask.cells).not.toContain(mask.parts.indexOf('hand_l') + 1)
+    expect(focalSilhouette(fit, hidden, frames, 64, 64)).toBeUndefined()
   })
   it('옆에서 모형과 그림 모두 가까운 쪽 손발이 가릴 때만 가림 경고를 뺀다', () => {
     const model = posedModel(fit, {})

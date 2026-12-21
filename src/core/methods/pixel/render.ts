@@ -1,6 +1,7 @@
 import type { MethodContext } from '../../method'
 import { hashJson, sha256 } from '../../hash'
-import { blankImage, decodePng, paste, pixelAt, setPixel, type Rgba } from '../../png'
+import { blankImage, decodePng, paste, pastePixel, pixelAt, setPixel, type Rgba } from '../../png'
+import { celOverdraw } from './celOverdraw'
 import { placeDither } from './ditherMarks'
 import type { Point } from './tools/grid'
 import type { BlobRef } from '../../blobs'
@@ -162,11 +163,29 @@ export async function renderFrame(
   }
   drawables.sort((a, b) => compareDrawOrder(a.order, b.order))
   const out = blankImage(doc.width, doc.height)
+  const overdraw = celOverdraw(doc, frameId, drawables.map(d => doc.layers[d.layerIndex].id))
+  const drawn = new Map<string, { image: Rgba; drawable: Drawable }>()
   for (const d of drawables) {
+    const layer = doc.layers[d.layerIndex]
     const image = 'data' in d.image ? d.image : await blobImage(ctx, d.image)
     paste(out, image, d.x, d.y, d.swap, preserveAlpha)
     onDraw?.(d.layerIndex, image, d.x, d.y)
     if (dither) drawDither(dither, out, image, d.x, d.y, d.dither)
+    if (overdraw.size && layer.kind === 'pixel') drawn.set(layer.id, { image, drawable: d })
+    for (const { source, cells } of overdraw.get(layer.id) ?? []) {
+      const { image: original, drawable } = drawn.get(source)!
+      const marks = drawable.dither && new Set(drawable.dither.map(({ x, y }) => y * original.width + x))
+      for (const to of cells) {
+        const x = to % doc.width - drawable.x
+        const y = Math.floor(to / doc.width) - drawable.y
+        if (x < 0 || x >= original.width || y < 0 || y >= original.height) continue
+        const from = y * original.width + x
+        if (!original.data[from * 4 + 3]) continue
+        pastePixel(out, original, from, to, undefined, preserveAlpha)
+        if (marks?.has(from)) dither?.add(to)
+        else dither?.delete(to)
+      }
+    }
   }
   return out
 }

@@ -92,6 +92,9 @@ export async function applyCellsChange(
   for (const c of change.cells) setPixel(image, c.x - cel.x, c.y - cel.y, c.after)
   const ref: BlobRef = await ctx.blobs.put(encodePng(image), 'png')
   const next: Cel = { image: ref, x: cel.x, y: cel.y, z: cel.z }
+  if (current?.overdraw) next.overdraw = current.overdraw.map(rule => ({
+    ...rule, cells: rule.cells.map(({ x, y }) => ({ x: x + current.x - cel.x, y: y + current.y - cel.y }))
+  }))
   const local = change.cells.map((c) => ({ ...c, x: c.x - cel.x, y: c.y - cel.y }))
   const dither = editedDither(current?.dither, local, change.dither, (current?.x ?? cel.x) - cel.x, (current?.y ?? cel.y) - cel.y)
   if (dither) next.dither = dither

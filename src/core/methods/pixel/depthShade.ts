@@ -1,5 +1,5 @@
 import { Vector3 } from 'three'
-import { cameraFor, type PartMask, type PosedModel } from '../../../shared/mannequinModel'
+import { cameraFor, surfaceDepth, type PartMask, type PosedModel } from '../../../shared/mannequinModel'
 import { otherSidePart, type MannequinFit } from '../../../shared/mannequin'
 import { limbEnd } from '../../../shared/bodyMotion'
 import { pixelAt, setPixel, type Rgba } from '../../png'
@@ -55,6 +55,28 @@ export function orderLimbEnds(layers: DraftLayer[], { template }: PosedModel, ma
     layers.splice(front, 0, layer)
     indexLayers()
   }
+}
+
+/** Raise only cells that the model actually exposes. Leave the artwork and the layer order intact. */
+export function restoreModelExposure<T extends DraftLayer>(layers: T[], fit: MannequinFit, model: PosedModel, mask: PartMask) {
+  const ends = new Set(Object.values(model.template.chains).map(([, lower]) => limbEnd(model.template, lower)))
+  const top: T[] = []
+  for (const layer of layers) for (const cell of layer.cells) top[cell] = layer
+  const raised = new Map<number, { layer: T; through: T }>()
+  let depth: ReturnType<typeof surfaceDepth> | undefined
+  for (const layer of layers) {
+    if (!ends.has(layer.part)) continue
+    const owner = mask.parts.indexOf(layer.part) + 1
+    if (!owner) continue
+    for (const cell of layer.cells) {
+      const through = top[cell]
+      if (through.part === layer.part || mask.cells[cell] !== owner) continue
+      depth ??= surfaceDepth(fit, model, mask.width)
+      const at = depth(layer.part, cell)
+      if (Number.isFinite(at) && at < depth(through.part, cell) - 1e-9) raised.set(cell, { layer, through })
+    }
+  }
+  return raised
 }
 
 /** Mean of the two segment centres and the end joint, before rounding to cells. */

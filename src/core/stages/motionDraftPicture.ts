@@ -6,14 +6,14 @@ import { partMask, partSilhouetteBottom } from '../../shared/mannequinModel'
 import { motionGround } from '../../shared/bodyMotion'
 import { cutRgba, sheetFrame } from '../../shared/mannequinSheet'
 import type { MotionDoc } from '../../shared/mannequinMotion'
-import { expectedOcclusions, projectMotion, redrawWarning, visibleChecks, type VisibleCut } from '../../shared/motionPoseChecks'
+import { expectedOcclusions, focalSilhouette, projectMotion, redrawWarning, visibleChecks, type VisibleCut } from '../../shared/motionPoseChecks'
 import { writeJsonAtomic } from '../fsx'
 import { variantOf } from '../methods/pixel/rigFolderIo'
 import type { AssetHandle } from '../asset'
-import { blankImage, decodePng, encodePng, paste, pixelAt } from '../png'
-import { applyDepthShade, depthShade, limbRoles, orderLimbEnds } from '../methods/pixel/depthShade'
+import { blankImage, decodePng, encodePng, paste, pastePixel, pixelAt } from '../png'
+import { applyDepthShade, depthShade, limbRoles, orderLimbEnds, restoreModelExposure } from '../methods/pixel/depthShade'
 import { hiddenPartGuides } from '../methods/pixel/rigOverlay'
-import type { PixelDocument, Point } from '../methods/pixel/document'
+import type { CelOverdraw, PixelDocument, Point } from '../methods/pixel/document'
 import { modelBoneMap } from '../methods/pixel/modelPose'
 import { rigDrawOrder } from '../methods/pixel/render'
 import { draftModelPlan, probeDocument } from './modelMotion'
@@ -21,6 +21,7 @@ import { buildRigMotion, MODEL_MOTION_NOTICES } from './rigMotion'
 import { rigLayer } from './rigStages'
 import { motionAllowed, type PlacedPart } from './motionLayers'
 import { opaque as isOpaque } from './motionLocks'
+import { draftReach, fitReach } from './motionDraftReach'
 
 export interface DraftPlacement {
   frames: ReturnType<typeof projectMotion>
@@ -61,6 +62,8 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
     const ground = motionGround(doc)
     const box = sheetFrame(fit, frames.map(f => f.pose), null, ground)
     const { width, height } = box
+    const focal = focalSilhouette(box.fit, doc, frames, width, height)
+    if (focal) warnings[focal.index].push(focal.warning)
     const models = frames.map(f => {
       const data = cutRgba(box.fit, f.pose, width, height, false, ground, f.model)
       return `data:image/png;base64,${encodePng({ width, height, data }).toString('base64')}`
@@ -84,8 +87,11 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
     const layer = rigLayer(built.document)!
     const bones = modelBoneMap(skeleton, fit)
     const effects = new Set(layer.parts.filter(p => p.role === 'fx').map(p => p.id))
-    const parts = new Map(layer.parts.map(p => [p.id, bones.get(p.joint ?? p.id) ?? p.id]))
+    const joints = new Map(layer.parts.map(p => [p.id, p.joint ?? p.id]))
+    const parts = new Map([...joints].map(([id, joint]) => [id, bones.get(joint) ?? id]))
     const { width, height } = document
+    const focal = focalSilhouette(shifted, doc, frames, width, height)
+    if (focal) warnings[focal.index].push(focal.warning)
     const checks: VisibleCut[] = []
     const { legs, hands } = limbRoles(frames[0].model)
     const used = new Map<string, Set<string>>()
@@ -101,14 +107,18 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
       const ids = [...parts.keys()]
       const placements = rigDrawOrder(ids, layer.frames[doc.cuts[i].id])
       const draws = []
+      const reach = doc.hit?.cutId === doc.cuts[i].id
+        ? draftReach(shifted, frame.model, doc.hit.chain, frame.support, skeleton, bones, plan.rig.poses[i]) : undefined
       const placed: PlacedPart[] = []
       if (capture) captured.set(doc.cuts[i].id, placed)
       for (const place of placements) {
         if (effects.has(place.partId)) continue
         const part = parts.get(place.partId)!
         const shape = layer.shapes.find(s => s.id === place.shapeId)!
-        const image = decodePng(await asset.blobs.get(shape.image))
-        let { x, y } = place
+        const tile = fitReach({ ...place, pivot: shape.pivot, image: decodePng(await asset.blobs.get(shape.image)) },
+          reach?.get(joints.get(place.partId)!), document)
+        const { image, pivot, sourceCell } = tile
+        let { x, y } = tile
         const cells: number[] = []
         for (let j = 0; j < image.width * image.height; j++) if (image.data[j * 4 + 3]) cells.push(j)
         if (!cells.length) continue
@@ -131,12 +141,23 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
           opaque.add(b * width + a)
           projected.push(b * width + a)
         }
-        draws.push({ place: { ...place }, part, image, x, y, cells: projected, pivot: shape.pivot, shape })
+        draws.push({ place: { ...place }, part, image, x, y, cells: projected, pivot, shape, sourceCell })
       }
       const mask = partMask(shifted, frame.model, width, height)
       orderLimbEnds(draws, frame.model, mask)
+      const raised = restoreModelExposure(draws, shifted, frame.model, mask)
+      const overdraw = new Map<string, Map<string, CelOverdraw>>()
+      for (const [j, { layer, through }] of raised) {
+        const covers = overdraw.get(layer.place.partId) ?? new Map<string, CelOverdraw>()
+        overdraw.set(layer.place.partId, covers)
+        const layerId = through.place.partId
+        const rule = covers.get(layerId) ?? { layerId, cells: [] }
+        covers.set(layerId, rule)
+        rule.cells.push({ x: j % width, y: Math.floor(j / width) })
+      }
       for (const { place, part, image, x, y, cells, pivot } of draws) {
-        if (capture) placed.push({ ...place, x, y, bone: part, image, pivot })
+        const covers = overdraw.get(place.partId)
+        if (capture) placed.push({ ...place, x, y, bone: part, image, pivot, ...(covers && { overdraw: [...covers.values()] }) })
         paste(flat, image, x, y, place.swap)
         const colors = used.get(place.partId) ?? new Set<string>()
         used.set(place.partId, colors)
@@ -146,11 +167,24 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
           owners[j] = part
         }
       }
+      for (const [j, { layer }] of raised) {
+        const x = j % width - layer.x
+        const y = Math.floor(j / width) - layer.y
+        pastePixel(flat, layer.image, y * layer.image.width + x, j, layer.place.swap)
+        layers[j] = layer.place.partId
+        owners[j] = layer.part
+      }
       for (const draw of draws) {
         const { place, shape } = draw
         const fill = built.hidden[place.partId + '.' + variantOf(shape)]
         if (!fill?.length || shape.touched || shape.short) continue
-        const exposed = exposedFill(fill, layers, place.partId, width, draw)
+        const sourceCell = draw.sourceCell
+        const hidden = sourceCell && new Set(fill.map(([x, y]) => `${x},${y}`))
+        const exposed = sourceCell && hidden ? draw.cells.filter(j => {
+          if (layers[j] !== place.partId) return false
+          const p = sourceCell(j % width - draw.x, Math.floor(j / width) - draw.y)
+          return hidden.has(`${p.x},${p.y}`)
+        }).length : exposedFill(fill, layers, place.partId, width, draw)
         const warning = redrawWarning(place.partId, exposed, shape.angle)
         if (warning) warnings[i].push(warning)
       }

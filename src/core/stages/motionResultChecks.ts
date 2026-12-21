@@ -1,6 +1,6 @@
 import type { Point } from '../methods/pixel/document'
 import { blankImage, paste, pixelAt, type Rgba } from '../png'
-import { opaque, type MotionPart } from './motionLocks'
+import { opaque, overdrawMotion, type MotionPart } from './motionLocks'
 
 export interface MotionTargets {
   feet: Record<string, Point>
@@ -91,7 +91,8 @@ export function motionResultChecks(parts: MotionPart[], target: MotionTargets, p
   const sole: Record<string, Point> = {}
   const allowed = new Set(palette)
   let foreign = 0
-  for (const { bone, image } of parts) {
+  for (const part of parts) {
+    const { bone, image } = part
     foreign += foreignCells(image, allowed).length
     const bottom: number[] = []
     visible[bone] = 0
@@ -105,6 +106,7 @@ export function motionResultChecks(parts: MotionPart[], target: MotionTargets, p
       bottom.push(x)
       sole[bone] = { x: bottom[Math.floor(bottom.length / 2)], y }
     }
+    overdrawMotion(parts, part, (source, cell) => { owners[cell] = source.bone })
   }
   const last: Record<string, number> = {}
   let legBottom: number | null = null
