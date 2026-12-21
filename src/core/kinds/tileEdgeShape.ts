@@ -4,13 +4,13 @@
  * the same as before: only the 16 pieces' pictures follow the shape.
  */
 import { join } from 'node:path'
-import { isDeepStrictEqual } from 'node:util'
 import { rm } from 'node:fs/promises'
 import { EDGE_SHAPE_FILE, edgeFileProblem, edgeHasSidePaint, withEdgeSideDefaults, type TileEdgeFile } from '../../shared/tileEdgeShape'
 import type { TileEdgeView } from '../../shared/tileEdgeView'
 import { hasTestMap } from '../../shared/tileTestMap'
 import { openAsset, type AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
+import { canonicalJson } from '../hash'
 import { openLibrary } from '../library'
 import { readTileRequest } from '../stages/kinds'
 import { EMPTY_TEST_MAP_SIDE, inTurn, readTestMapFile, sideOf } from './tileTestMap'
@@ -57,9 +57,10 @@ async function checkBase(asset: AssetHandle, request: NonNullable<Awaited<Return
   const conflict = '경계 모양이 다른 곳에서 바뀌었습니다. 다시 열어 주세요.'
   if ((current?.revision ?? 0) !== revision) throw new Error(conflict)
   if (!base) return
-  if (!current || !isDeepStrictEqual(current.brush, base.brush)) throw new Error(conflict)
+  if (!current || canonicalJson(current.brush) !== canonicalJson(base.brush)) throw new Error(conflict)
   const values = withEdgeSideDefaults(current.values, edgeHasSidePaint(request.tileset), request.palette)
-  if (!isDeepStrictEqual(values, base.values)) throw new Error(conflict)
+  // Compare persisted JSON. Optional side values cleared to undefined are omitted on disk.
+  if (canonicalJson(values) !== canonicalJson(base.values)) throw new Error(conflict)
 }
 
 /** Saves `next` when the file on disk is still at `next.revision` (no file = 0); the saved file is one revision on. */
