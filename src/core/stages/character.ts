@@ -342,6 +342,12 @@ export function withSize(defaults: StageDefaults, size: CharacterSize | null): S
   return { ...defaults, canvas: { width, height }, characterHeight, personSize: true }
 }
 
+function checkProfileVersion(profile: GameProfile, expected: number): void {
+  if (profile.version === expected) return
+  const name = gameLabel(profile)
+  throw new Error(`게임 프로필 ${name}${wordJosa(name, '이', '가')} 화면에 보인 ${expected}판에서 ${profile.version}판으로 바뀌어 만들지 않았습니다. 바뀐 프로필을 보고 다시 만들어 주세요.`)
+}
+
 export async function createCharacter(root: string, input: CharacterRequest): Promise<{ asset: AssetHandle; defaults: StageDefaults }> {
   const name = input.name.trim()
   const request = input.request.trim()
@@ -352,10 +358,7 @@ export async function createCharacter(root: string, input: CharacterRequest): Pr
   }
   const lib = await openLibrary(root)
   const profile = input.gameId === null ? null : await readProfile(lib, input.gameId)
-  if (profile && input.profileVersion !== undefined && profile.version !== input.profileVersion) {
-    const name = gameLabel(profile)
-    throw new Error(`게임 프로필 ${name}${wordJosa(name, '이', '가')} 화면에 보인 ${input.profileVersion}판에서 ${profile.version}판으로 바뀌어 만들지 않았습니다. 바뀐 프로필을 보고 다시 만들어 주세요.`)
-  }
+  if (profile && input.profileVersion !== undefined) checkProfileVersion(profile, input.profileVersion)
   const start = await startingPicture(root, input)
   const base = defaultsFor(profile)
   const palette = await chosenPalette(lib, input.palette, base)
@@ -394,6 +397,8 @@ export async function createCharacter(root: string, input: CharacterRequest): Pr
     if (input.mannequinReference === true) await checkMannequinReference(staged)
     await writeAssetInputs(staged, input.assetInputs ?? [])
     await addStartingPicture(staged, start?.bytes, start?.note, input.pickStart)
+    // A remake can spend time copying references and picking the design while the staged asset is still hidden.
+    if (input.pickStart && profile) checkProfileVersion(await readProfile(lib, profile.gameId), profile.version)
   })
   const asset = await (styleRef ? withStyleLock(lib, create) : create())
   return { asset, defaults: sized }

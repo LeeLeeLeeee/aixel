@@ -3,21 +3,23 @@
 import { describe, expect, it } from 'vitest'
 import type { AssetInputChoice } from '../../src/shared/assetInputs'
 import { EDGE_ASK_TEXT, emptyEdgeAsk } from '../../src/shared/tileEdgeAsk'
-import type { TilesetSettings } from '../../src/shared/tileKinds'
-import type { AssetHandle } from '../../src/core/asset'
+import type { KindAssetRequest } from '../../src/shared/kinds'
+import type { CoverPlan, TilesetSettings } from '../../src/shared/tileKinds'
+import { listAssetIds } from '../../src/core/library'
+import { openAsset, type AssetHandle } from '../../src/core/asset'
 import { causeWords, legacyErrorCode } from '../../src/core/errorCauses'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { openStage } from '../../src/core/stages'
 import { readEdgeAsk, saveEdgePrep } from '../../src/core/stages/edgePieces'
-import { createKindAsset } from '../../src/core/stages/kinds'
+import { createKindAsset, readCoverPlan } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { coverFirst, coverMaterialSettings } from '../../src/renderer/library/coverFirst'
 import { buildTile, EMPTY_TILE } from '../../src/renderer/library/TileFields'
 import { tempLibrary } from './helpers'
 
-async function material(root: string, name: string): Promise<AssetInputChoice> {
-  const { asset } = await createKindAsset({ root, name, request: name, gameId: null,
+async function material(root: string, name: string, coverPlan?: CoverPlan): Promise<AssetInputChoice> {
+  const { asset } = await createKindAsset({ root, name, request: name, gameId: null, coverPlan,
     settings: { kind: 'material', material: { tileSize: 16, view: 'top-down', repeat: 'both', variants: 1 } } })
   const stage = new StageStore(asset, '05-material')
   const image = blankImage(16, 16)
@@ -47,6 +49,22 @@ describe('W84 덮개 흐름', () => {
     expect(coverFirst({ ...words, upper: { source: 'asset', assetId: 'a' } })).toBeNull()
     expect(coverFirst(null)).toBeNull()
     expect(coverMaterialSettings(words)).toEqual({ kind: 'material', material: { tileSize: 24, view: 'side', repeat: 'both', variants: 1 } })
+  })
+
+  it('덮개 생성이 실패하면 계획을 남기고, 두 창에서 다시 눌러도 한 번만 만든다', async () => {
+    const lib = await tempLibrary()
+    const plan = { tileSize: 16, view: 'top-down', layout: 16, name: '모래 덮개', request: '모래섬', gameId: null } satisfies CoverPlan
+    const upper = await material(lib.root, '모래', plan)
+    const source = await openAsset(lib, upper.assetId)
+    const input = { root: lib.root, gameId: null, name: plan.name, request: plan.request, coverPlan: plan,
+      settings: { kind: 'tileset', tileset: { tileSize: 16, view: 'top-down', layout: 16, upper: { source: 'asset', assetId: upper.assetId }, lower: { source: 'empty' } } },
+      assetInputs: [upper] } satisfies KindAssetRequest
+    await expect(createKindAsset({ ...input, assetInputs: [{ ...upper, version: { ...upper.version, hash: 'wrong' } }] })).rejects.toThrow(/해시/)
+    expect(await readCoverPlan(source)).toEqual(plan)
+    const done = await Promise.allSettled([createKindAsset(input), createKindAsset(input)])
+    expect(done.filter((result) => result.status === 'fulfilled')).toHaveLength(1)
+    expect(await readCoverPlan(source)).toBeUndefined()
+    expect(await listAssetIds(lib)).toHaveLength(2)
   })
 
   it('16조각 요청 글은 새 에셋 요청 글에서 시작하고, 비면 재질을 말하지 않는 기본값', async () => {

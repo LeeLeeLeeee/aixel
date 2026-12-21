@@ -1006,8 +1006,8 @@ export function registerStageIpc(): void {
   })
   handleErrorIpc(STAGE_SETUP_IPC.createAsset, '작업 저장', 'ipc-rejected', async (_event, input: KindAssetRequest) => {
     try {
-      const { asset, defaults } = await createKindAsset(input)
-      return { ok: true, assetId: asset.meta.assetId, defaults }
+      const { asset, defaults, note } = await createKindAsset(input)
+      return { ok: true, assetId: asset.meta.assetId, defaults, note }
     } catch (error) {
       captureError(error)
       return { ok: false, error: messageOf(error) }

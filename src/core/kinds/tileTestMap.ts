@@ -18,7 +18,7 @@ import { listAssetIds, openLibrary } from '../library'
 import type { PixelDocument } from '../methods/pixel/document'
 import { decodePng, encodePng, type Rgba } from '../png'
 import { StageStore } from '../stage'
-import { choiceRef, readAssetInputs, readAssetOutput } from '../stages/assetInputs'
+import { assetOutput, choiceRef, readAssetInputs, readAssetInputVersion } from '../stages/assetInputs'
 import { exportStageOf, readTileRequest } from '../stages/kinds'
 import { pngUrl } from '../stages/pictures'
 import { framePng } from './run'
@@ -79,9 +79,12 @@ export async function sideOf(asset: AssetHandle, side: 'upper' | 'lower', words:
   if (words) return fallback
   const choice = (await readAssetInputs(asset)).find(({ slot }) => slot === side)
   if (!choice) return fallback
-  const { source, output } = await readAssetOutput(asset.lib.root, choiceRef(choice))
+  const ref = choiceRef(choice)
+  const { source, version } = await readAssetInputVersion(asset.lib, ref)
+  const blobs = new LookOnlyBlobs(source.blobs.dir)
+  const output = await assetOutput({ ...source, blobs }, ref.stageId, version.document)
   if (output.shape !== 'picture') return { ...fallback, name: source.meta.name }
-  const bytes = await source.blobs.get(output.picture)
+  const bytes = await blobs.get(output.picture)
   return { name: source.meta.name, color: mainColour(decodePng(bytes)) ?? fallback.color, picture: pngUrl(bytes) }
 }
 

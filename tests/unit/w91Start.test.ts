@@ -58,6 +58,24 @@ describe('W91 ④ 시작할 캐릭터의 몸 틀과 방향 세트', () => {
     expect(of(item.meta.assetId)?.body).toBeUndefined()
   })
 
+  it.each(['side', 'quarter'] as const)('새 카메라 %s와 맞지 않는 예전 탑다운 방향만 뺀다', async (camera) => {
+    const lib = await tempLibrary()
+    await topProfile(lib, 4, 48)
+    const { asset: old } = await createCharacter(lib.root, { name: '토리', request: '도토리', gameId: 'g', partRig: 'biped', mannequin: true, directionSet: 'top-down' })
+    const target = { root: lib.root, assetId: old.meta.assetId, stageId: '01-design' }
+    const [candidate] = await appendDesignCandidates(target, [{ bytes: picture(RED), tool: 'codex' }])
+    await pickCandidate(target, candidate.id)
+    await writeJsonAtomic(join(libraryPaths.profiles(lib.root), 'g.json'), {
+      schemaVersion: 1, gameId: 'g', version: 5, view: camera === 'side' ? 'side' : 'top', camera,
+      tileSize: null, palette: null, style: null, referenceHeight: 40, characters: [], items: []
+    })
+    const made = await remakeWithCurrentProfile(lib.root, old.meta.assetId)
+    const asset = await openAsset(lib, made.assetId)
+    expect(asset.meta).toMatchObject({ partRig: 'biped', mannequin: true, profile: { gameId: 'g', version: 5 } })
+    expect(asset.meta.directionSet).toBeUndefined()
+    expect(made.note).toContain('방향 세트')
+  })
+
   it('지금 기준으로 새로 만들기: 모형만 더한 사람형 캐릭터도 몸 틀·모형·방향 세트를 가지고 새로 만든다', async () => {
     const lib = await tempLibrary()
     await topProfile(lib, 4, 48)
@@ -93,9 +111,21 @@ describe('W91 리뷰 1 몸 틀 칸의 옛 판', () => {
 
 describe('W91 ⑤ 같은 이름 동작 원본', () => {
   const walk = (id: string, more: { version?: number; madeFor?: string; confirmedAt?: string } = {}) => ({ id, version: 1, ...more })
+  const label = '내 동작 · 걷기 · 6컷'
+
+  it('월일과 시각이 같은 다른 해의 동작은 연도로 구별한다', () => {
+    const rows = [2025, 2026].map((year) => ({ label, option: walk(String(year), { confirmedAt: new Date(year, 11, 18).toISOString() }) }))
+    expect(twinWords(rows)).toEqual(['2025년 12월 18일', '2026년 12월 18일'])
+  })
+
+  it('판을 붙인 이름이 구분자가 든 원래 이름과 겹치지 않는다', () => {
+    const rows = [{ label, option: walk('a') }, { label, option: walk('b', { version: 2 }) }, { label: `${label} · 1판`, option: walk('c') }]
+    const words = twinWords(rows)
+    expect(new Set(rows.map(({ label }, i) => words[i] ? `${label} · ${words[i]}` : label)).size).toBe(3)
+    expect(words[2]).toBe('')
+  })
 
   it('같은 글자가 둘 이상일 때만 판, 캐릭터, 날짜, 시각, ID 앞부분 중 가르는 것을 붙인다', () => {
-    const label = '내 동작 · 걷기 · 6컷'
     // 하나뿐이면 그대로.
     expect(twinWords([{ label, option: walk('a') }, { label: '새 동작 · 걷기' }])).toEqual(['', ''])
     expect(twinWords([{ label, option: walk('a') }, { label, option: walk('b', { version: 2 }) }])).toEqual(['1판', '2판'])

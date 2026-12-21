@@ -10,7 +10,7 @@ import { listAssetIds } from '../../src/core/library'
 import { openAsset, type AssetHandle } from '../../src/core/asset'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
-import { createKindAsset, readTileRequest } from '../../src/core/stages/kinds'
+import { createKindAsset, readCoverPlan, readTileRequest } from '../../src/core/stages/kinds'
 import { readAssetInputs } from '../../src/core/stages/assetInputs'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { openStage as readStage } from '../../src/core/stages'
@@ -86,6 +86,7 @@ const FLOW_CASES = [...CASES, { view: 'quarter' as const, label: '쿼터뷰', wo
 test('W84 덮개 (가): 말로 설명 + 빈 곳 → 재질부터 → 마무리 확정 → 「덮개 타일셋 만들기」 → 맵 칠하기 · 16조각 요청 글과 체커', async () => {
   test.setTimeout(360_000)
   const fixture = await lnFixture('말로 설명 덮개')
+  let moved: typeof fixture | undefined
   const { root } = fixture.library
   await fixture.settings({ defaultTool: 'codex', pythonPath: python })
   const candidate = join(fixture.dir, 'candidate.png')
@@ -143,9 +144,13 @@ test('W84 덮개 (가): 말로 설명 + 빈 곳 → 재질부터 → 마무리 �
       await (await draftMaterial(made.asset, flat(view === 'side' ? [0xb0, 0xb0, 0xc8] : [0x40, 0x80, 0xd0]), '04-touch')).commitVersion('human')
     }
 
+    // 미확정 계획은 라이브러리와 함께 다른 위치와 앱 데이터 폴더로 옮겨 간다.
+    moved = await lnFixture('옮긴 덮개', root)
+    await moved.settings({ defaultTool: 'codex', pythonPath: python })
+    const copy = moved
     // ── 재질 마무리를 화면에서 확정 → 확정 뒤 작업본을 고쳐 확정이 풀림 → 2판으로 다시 확정 → 「덮개 타일셋 만들기」 →
     //    덮개의 맵 칠하기, 16조각 요청 글 · 빈 곳 체커 ──
-    await fixture.run(async (page) => {
+    await copy.run(async (page) => {
       await page.setViewportSize({ width: 1280, height: 720 })
       for (const [i, { view, words, request }] of FLOW_CASES.entries()) {
         if (i) await page.getByRole('button', { name: '라이브러리', exact: true }).first().click()
@@ -200,8 +205,8 @@ test('W84 덮개 (가): 말로 설명 + 빈 곳 → 재질부터 → 마무리 �
       }
     })
     // The covers: the confirmed material over 「빈 곳」, named and asked as typed; the plans are used up.
-    const after = await Promise.all((await listAssetIds(fixture.library)).map(async (id) => {
-      const asset = await openAsset(fixture.library, id)
+    const after = await Promise.all((await listAssetIds(copy.library)).map(async (id) => {
+      const asset = await openAsset(copy.library, id)
       return { asset, request: await readTileRequest(asset) }
     }))
     const covers = after.filter(({ request }) => request?.settings.kind === 'tileset')
@@ -213,6 +218,8 @@ test('W84 덮개 (가): 말로 설명 + 빈 곳 → 재질부터 → 마무리 �
         tileSize: 16, view, layout: 16, upper: { source: 'asset', assetId: material.asset.meta.assetId }, lower: { source: 'empty' } } })
       // The cover takes the material's newest confirmed 마무리: 2판, not the 1판 confirmed before the change.
       const materialId = material.asset.meta.assetId
+      expect(await readCoverPlan(material.asset)).toBeUndefined()
+      expect((await readCoverPlan(await openAsset(fixture.library, materialId)))?.request).toBe(request)
       const latest = await new StageStore<PixelDocument>(material.asset, MATERIAL_FINISH_STAGE).latestVersion()
       expect(latest?.version).toBe(2)
       expect(await readAssetInputs(made.asset)).toEqual([{ slot: 'upper', assetId: materialId, name: words,
@@ -220,9 +227,11 @@ test('W84 덮개 (가): 말로 설명 + 빈 곳 → 재질부터 → 마무리 �
       // 물 · 구름 end in a final consonant: 「…과 빈 곳 16장」 (joinedTilesetWords).
       expect(made.asset.meta.name).toBe(`${words}과 빈 곳 16장`)
     }
+    expect(await copy.calls()).toHaveLength(0)
     // Only the three material design runs called the AI.
     expect((await fixture.calls()).length).toBe(3)
   } finally {
+    await moved?.dispose()
     await fixture.dispose()
   }
 })

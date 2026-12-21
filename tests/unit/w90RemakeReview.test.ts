@@ -8,12 +8,17 @@ import { remakeWithCurrentProfile } from '../../src/core/stages/remakeCharacter'
 import { uniquePrefix } from '../../src/renderer/library/InputFields'
 import { RED, tempLibrary } from './helpers'
 
-const failPick = vi.hoisted(() => ({ on: false }))
+const failPick = vi.hoisted(() => ({ on: false, beforeCreate: null as (() => Promise<void>) | null, beforePublish: null as (() => Promise<void>) | null }))
 vi.mock('../../src/core/stages/state', async (original) => {
   const real = await original<typeof import('../../src/core/stages/state')>()
   return {
     ...real,
+    readCandidates: async (...args: Parameters<typeof real.readCandidates>) => {
+      await failPick.beforeCreate?.()
+      return real.readCandidates(...args)
+    },
     pickStartingCandidate: async (...args: Parameters<typeof real.pickStartingCandidate>) => {
+      await failPick.beforePublish?.()
       if (failPick.on) throw new Error('시안 고르기 실패')
       return real.pickStartingCandidate(...args)
     }
@@ -34,6 +39,24 @@ async function profile(root: string, version: number, referenceHeight: number): 
 }
 
 describe('W90 토리 리뷰', () => {
+  it.each(['beforeCreate', 'beforePublish'] as const)('%s 단계에서 프로필이 다시 바뀌면 확인했던 판과 다른 에셋을 남기지 않는다', async (when) => {
+    const lib = await tempLibrary()
+    await profile(lib.root, 4, 48)
+    const { asset: old } = await createCharacter(lib.root, { name: '토리', request: '도토리', gameId: 'g' })
+    const design = { root: lib.root, assetId: old.meta.assetId, stageId: '01-design' }
+    const [picked] = await appendDesignCandidates(design, [{ bytes: picture(), tool: 'codex' }])
+    await pickCandidate(design, picked.id)
+    await profile(lib.root, 5, 40)
+
+    failPick[when] = () => profile(lib.root, 6, 36)
+    try {
+      await expect(remakeWithCurrentProfile(lib.root, old.meta.assetId)).rejects.toThrow(/5판에서 6판/)
+      expect(await listAssetIds(lib)).toEqual([old.meta.assetId])
+    } finally {
+      failPick[when] = null
+    }
+  })
+
   it('지금 기준으로 새로 만들기가 시안을 고르다 실패하면 반쯤 만든 에셋을 남기지 않고, 다시 하면 하나만 생긴다', async () => {
     const lib = await tempLibrary()
     await profile(lib.root, 4, 48)

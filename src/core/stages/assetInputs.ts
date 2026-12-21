@@ -59,7 +59,7 @@ export async function assetOutput(source: AssetHandle, stageId: string, document
   return method.output(document, { blobs: source.blobs, stage: { asset: source, id: stageId } })
 }
 
-async function readAssetInputVersion(lib: Library, ref: InputVersionRef) {
+export async function readAssetInputVersion(lib: Library, ref: InputVersionRef) {
   if (!validId(ref.assetId) || !validId(ref.stageId) || !Number.isSafeInteger(ref.version) || ref.version < 1) {
     throw new Error('에셋 입력 판 번호나 경로가 올바르지 않습니다')
   }
