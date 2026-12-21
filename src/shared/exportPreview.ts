@@ -12,6 +12,7 @@ export interface ExpectedExportVersions {
   sources: Record<string, number | null>
   settingsHash: string
   targetProfile?: { gameId: string; version: number }
+  targetCamera?: 'side' | 'top-down' | 'quarter'
   creationHeight?: number
 }
 

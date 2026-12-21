@@ -45,7 +45,7 @@ describe.each(['top-down', 'side', 'quarter'] as const)('몸 설정과 받는 �
 
   it('서로 다른 설정의 1판을 구분하고 받는 게임 프로필이 바뀌면 다시 보낸다', async () => {
     const { lib, assetId, profile, change } = await setup()
-    await writeExportBundle(lib, assetId, { exportGameId: 'A' })
+    expect((await writeExportBundle(lib, assetId, { exportGameId: 'A' })).exportJson).toMatchObject({ targetCamera: camera })
     const active = await change()
     const stage = new StageStore(active, '04-touch')
     expect.soft(await exportedAs(stage, 1)).toBeNull()

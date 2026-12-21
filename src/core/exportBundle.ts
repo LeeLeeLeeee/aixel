@@ -102,6 +102,7 @@ export interface ExportJson extends KindExportFields {
   /** Path inside the bundle → SHA-256 (lowercase hex). Every file but export.json. */
   files: Record<string, string>
   targetProfile?: { gameId: string; version: number }
+  targetCamera?: ExpectedExportVersions['targetCamera']
   creationHeight?: number
   profile: { gameId: string; version: number } | null
   rig: MethodExport['rig']
@@ -646,6 +647,7 @@ export async function checkGameTarget(asset: AssetHandle, selection: Awaited<Ret
   }
   const camera = set ?? characterViewpoint(defaults, asset.meta).camera
   const target = profile.camera ?? (profile.view === 'top' ? 'top-down' : 'side')
+  selection.expectedVersions.targetCamera = target
   if (camera !== target) {
     selection.blockers.push('시점이 다릅니다 (' + camera + ' → ' + target + '). 받는 게임의 시점에 맞춰 기준 그림과 방향을 다시 만들어 주세요.')
     return
@@ -822,7 +824,7 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
       motions,
       files: hashes,
       profile: asset.meta.profile,
-      ...(target && { targetProfile: selection?.expectedVersions.targetProfile }),
+      ...(target && { targetProfile: selection?.expectedVersions.targetProfile, targetCamera: selection?.expectedVersions.targetCamera }),
       ...(selection?.expectedVersions.creationHeight && { creationHeight: selection.expectedVersions.creationHeight }),
       // M14b: the 「마무리」 the pictures went out with; absent when off (as every bundle before it).
       ...(finishOn(asset.meta.finish) && { finish: asset.meta.finish }),
