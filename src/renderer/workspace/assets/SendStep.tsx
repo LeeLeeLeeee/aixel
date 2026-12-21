@@ -90,7 +90,7 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
   const openOnce = useSendOnce(setOpening)
   const request = useRef(0)
   const lastPlan = useRef<ExportPreview | null>(null)
-  const [queued, setQueued] = useState<string | null>(null)
+  const [queued, setQueued] = useState<ExportPreview | null>(null)
   const compare = useTaskCompare(null)
 
   const reload = useCallback(async (background = false) => {
@@ -174,8 +174,9 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
   useEffect(() => {
     if (queued === null || reading) return
     setQueued(null)
-    if (queued === pressKey) send()
-  }, [queued, reading, pressKey])
+    if (planKey(queued) === pressKey) send()
+    else if (preview) setAttempt({ kind: 'changed', error: planChange(queued, preview) })
+  }, [queued, reading, pressKey, preview])
   const deliver = (): void => {
     void openOnce(async () => {
       setDelivered(false)
@@ -200,7 +201,7 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
         : {
           id: 'send', pressKey, label: kind === 'retry' ? '다시 보내기' : '보내기', pending,
           disabledWhy: canSend ? null : preview?.blockers[0] ? blockerLabel(preview.blockers[0]) : '보낼 판을 읽어 주세요.',
-          run: () => reading && pressKey ? setQueued(pressKey) : send()
+          run: () => reading && preview ? setQueued(preview) : send()
         }
 
   return <CharacterStageFrame root={root} navigation={navigation} onLibrary={onLibrary} legacy={null}
