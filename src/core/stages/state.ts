@@ -1122,6 +1122,7 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
     ...ctx.id === PARTS ? { partIds: subject ? subject.layers.flatMap((layer) => layer.kind === 'rig-part' ? layer.parts.flatMap(({ id, role }) => role === 'fx' ? [] : [id]) : []) : [] } : {},
     upstream, restartPending: !!restart, assetInputs, design: candidates && {
       candidates: await Promise.all(candidates.map((candidate) => candidateView(ctx.asset, candidate))), pickedId,
+      draftSavedAt: picked && ready ? await stage.draftSavedAt() : undefined,
       confirmed: versions.flatMap((version) => version.candidateId ? [{
         version: version.version, candidateId: version.candidateId, ...designSizes[version.version] ? { logicalSize: designSizes[version.version] } : {}
       }] : [])

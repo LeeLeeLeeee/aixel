@@ -59,6 +59,27 @@ function featureDifferences(image: Rgba, checks: FeatureCheck[]) {
   })
 }
 
+interface AccentCheck {
+  color: string
+  minCount: number
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
+function missingAccents(image: Rgba, checks: AccentCheck[]): number {
+  return checks.filter(({ color, minCount, left, top, right, bottom }) => {
+    let count = 0
+    for (let y = top; y < bottom; y++) {
+      for (let x = left; x < right; x++) {
+        if (pixelAt(image, x, y) === color && ++count >= minCount) return false
+      }
+    }
+    return true
+  }).length
+}
+
 interface PictureActions {
   locate: (picture: string, reference: string) => Promise<Map<string, PictureRegion[]>>
   edit: (cut: PictureCut, image: Rgba, colors: string[], images: string[], allowed: number[], differences: FeatureCheck[]) => Promise<Rgba>
@@ -111,7 +132,7 @@ export async function processPicture(
     const detail = (error as { stderr?: string }).stderr?.trim()
     throw new Error(detail || '픽셀화 스크립트를 실행하지 못했습니다.', { cause: error })
   }
-  const output: Omit<PicturePixelsResult, 'cuts'> & { cuts: (PictureCutResult & { allowed: number[]; featureChecks?: FeatureCheck[] })[] } =
+  const output: Omit<PicturePixelsResult, 'cuts'> & { cuts: (PictureCutResult & { allowed: number[]; featureChecks?: FeatureCheck[]; accentChecks?: AccentCheck[] })[] } =
     JSON.parse(await readFile(join(folder, 'picture-output.json'), 'utf8'))
   const results: PictureCutResult[] = []
   let edited = false
@@ -125,14 +146,14 @@ export async function processPicture(
   }))
   for (const [index, cut] of cuts.entries()) {
     signal.throwIfAborted()
-    const { allowed, featureChecks = [], ...result } = output.cuts[index]
+    const { allowed, featureChecks = [], accentChecks = [], ...result } = output.cuts[index]
     result.regions = cut.regions
     results.push(result)
     if (input.editCuts && !input.editCuts.includes(cut.cutId)) continue
     const draft = drafts[index]
     if (!draft || result.clipped) continue
     result.result = result.draft
-    if (input.aiReference && !input.features?.length && !cut.regions.some((r) => r.part === 'feature')) {
+    if (input.aiReference && !accentChecks.length && !input.features?.length && !cut.regions.some((r) => r.part === 'feature')) {
       result.warnings.push('특징 미확인 · 기준 그림과 대조할 특징을 찾지 못했습니다.')
     }
     const differences = featureDifferences(draft, featureChecks)
@@ -142,8 +163,13 @@ export async function processPicture(
         result.warnings.push(`${message} · ${check.name}`)
       }
     }
+    const warnAccents = (image: Rgba) => {
+      const count = missingAccents(image, accentChecks)
+      if (count) result.warnings.push(`특징 미확인 · 기준 그림의 작은 특징 ${count}곳`)
+    }
     if (!allowed.length) {
       warn(differences)
+      warnAccents(draft)
       result.warnings.push('손질할 얼굴·손 위치를 확인해 주세요.')
       continue
     }
@@ -161,6 +187,7 @@ export async function processPicture(
       const { image, changed, reverted } = mergePictureEdit(draft, edit, allowed, output.palette)
       validate(image)
       warn(featureDifferences(image, featureChecks))
+      warnAccents(image)
       result.changed = changed
       result.reverted = reverted
       if (reverted) result.warnings.push(`허용 범위를 벗어난 ${reverted}칸을 되돌렸습니다.`)

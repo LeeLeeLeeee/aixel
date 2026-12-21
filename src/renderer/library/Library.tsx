@@ -199,9 +199,12 @@ export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpen
           openStageId: stageStatus?.openStageId ?? firstAction.target.stageId,
           chip: { tone: 'mine', text: CHIP_WORDS.mine }
         } : stageStatus && row.migrationState ? { ...stageStatus, chip: null, text: row.stateText, detail: undefined } : stageStatus
-        return { row, name: row.name, status, actions }
+        const design = row.kind === 'character' && row.method === 'pixel' && !row.migrationState
+          ? designSummary(stages.find(({ def }) => def.id === '01-design'), queue?.designFailures?.[row.assetId])
+          : null
+        return { row, name: row.name, status, actions, design }
       })
-  }, [library, views, runs, now, motionActions])
+  }, [library, views, runs, now, motionActions, queue])
   // 사용성 28: the row order is fixed while the states load (by name, as no state is known), then sorted once when every
   // asset and the run queue have answered. Later state changes keep the order until the library is read again.
   const [order, setOrder] = useState<{ library: LibraryView; ids: string[] } | null>(null)
@@ -530,8 +533,21 @@ interface RemakeState {
   error: string | null
 }
 
+const DESIGN_DATE = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'medium', timeStyle: 'short' })
+
+function designSummary(stage: StageView | undefined, failedAt: string | undefined) {
+  if (!stage?.design) return null
+  const { pickedId, draftSavedAt, candidates } = stage.design
+  if (pickedId && draftSavedAt) return { label: '시안 선택함', at: draftSavedAt }
+  const confirmed = stage.versions.at(-1)
+  if (confirmed) return { label: '디자인 확정', at: confirmed.committedAt }
+  const newest = candidates.at(-1)
+  if (failedAt && (!newest || failedAt > newest.createdAt)) return { label: '시안 실패', at: failedAt }
+  return newest ? { label: '시안 선택 전', at: newest.createdAt } : null
+}
+
 function AssetTable({ rows, onOpen, justMade, remake, onRemake }: {
-  rows: { row: AssetRow; status: AssetStatus | null; actions: MotionAction[] }[]; onOpen: (t: OpenTarget) => void; justMade: readonly string[]
+  rows: { row: AssetRow; status: AssetStatus | null; actions: MotionAction[]; design: ReturnType<typeof designSummary> }[]; onOpen: (t: OpenTarget) => void; justMade: readonly string[]
   remake: RemakeState | null; onRemake: (assetId: string) => void
 }): React.JSX.Element {
   const runNav = useContext(RunNavContext)
@@ -549,7 +565,7 @@ function AssetTable({ rows, onOpen, justMade, remake, onRemake }: {
         </tr>
       </thead>
       <tbody>
-        {rows.map(({ row, status, actions }) => {
+        {rows.map(({ row, status, actions, design }) => {
           const target: OpenTarget = { assetId: row.assetId, stageId: status?.openStageId ?? null }
           return (
             <tr key={row.assetId} className="asset-row" onDoubleClick={() => row.problem === null && onOpen(target)}>
@@ -560,6 +576,9 @@ function AssetTable({ rows, onOpen, justMade, remake, onRemake }: {
                 <button type="button" className="name name-link" disabled={row.problem !== null} onClick={() => onOpen(target)}>
                   {row.name}
                 </button>
+                {design && <div className="dim">
+                  {design.label} · <time dateTime={design.at}>{DESIGN_DATE.format(new Date(design.at))}</time>
+                </div>}
                 <div className="dim">
                   {row.profile?.issue ? <details className="lib-profile-issue">
                     <summary><span className="chip chip-changed">{row.profile.issue === 'missing' ? '프로필 없음' : '프로필 읽기 실패'}</span></summary>

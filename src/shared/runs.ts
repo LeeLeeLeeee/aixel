@@ -562,6 +562,8 @@ export interface RunQueueView {
   /** Ended runs, newest first, capped. */
   recent: AnyRunView[]
   pending: RunView[]
+  /** Latest design failures per asset, independent of the global recent history. */
+  designFailures?: Record<string, string>
 }
 
 export interface RunLogLine {

@@ -287,6 +287,7 @@ export interface DesignCandidates {
   candidates: DesignCandidate[]
   /** The candidate the person is looking at to confirm, or null. Picking does not confirm. */
   pickedId: string | null
+  draftSavedAt?: string
   /**
    * Candidate ids per confirmed 01 version. `logicalSize`: the 그림 칸 크기 the 시안 was converted at when confirmed
    * (리뷰 1), absent for the automatic one or a version confirmed before it was kept.

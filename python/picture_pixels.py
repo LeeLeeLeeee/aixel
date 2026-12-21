@@ -9,6 +9,7 @@ from PIL import Image
 
 import pixel
 import stage
+from image_ops import N4, connected_components
 
 
 def box_slice(box, shape):
@@ -281,6 +282,62 @@ def material_interior(rgb, mask, rules):
     return shades(rgb[mask | neighbors], rules) is not None
 
 
+def reference_accents(reference, colors):
+    """Find small interior swatches with a strong contrast to the surrounding paint."""
+    body = stage.source_body(reference)
+    if not body:
+        return []
+    x0, y0, width, height = body
+    rgb = reference[..., :3]
+    opaque = reference[..., 3] >= pixel.ALPHA
+    packed = rgb.astype(np.int32) @ np.array([65536, 256, 1])
+    lightness = pixel.oklab(rgb[opaque])[:, 0]
+    lights = dict(zip(packed[opaque].tolist(), lightness.tolist()))
+    accents = []
+    for group in connected_components(opaque, values=packed):
+        if not 3 <= len(group) <= 0.015 * width * height:
+            continue
+        ys, xs = zip(*group)
+        if max(xs) - min(xs) + 1 > width / 4 or max(ys) - min(ys) + 1 > height / 4:
+            continue
+        neighbors = {(y + dy, x + dx) for y, x in group for dy, dx in N4} - set(group)
+        if any(not (0 <= y < opaque.shape[0] and 0 <= x < opaque.shape[1] and opaque[y, x]) for y, x in neighbors):
+            continue
+        y, x = group[0]
+        value = packed[y, x]
+        if sum(abs(lights[value] - lights[packed[ny, nx]]) >= .18 for ny, nx in neighbors) * 2 < len(neighbors):
+            continue
+        color = "#%02x%02x%02x" % tuple(rgb[y, x])
+        if color not in colors:
+            continue
+        center_x, center_y = (min(xs) + max(xs) + 1) / 2, (min(ys) + max(ys) + 1) / 2
+        accents.append((color, (center_x / opaque.shape[1], center_y / opaque.shape[0]),
+                        ((min(xs) - x0) / width, (min(ys) - y0) / height,
+                         (max(xs) + 1 - x0) / width, (max(ys) + 1 - y0) / height),
+                        len(group) / (width * height)))
+    return accents
+
+
+def accent_checks(accents, cut, spec, body):
+    x, y, width, height = body
+    samples = [feature["sample"] for feature in spec.get("features", []) if feature.get("sample")]
+    samples += [region["sample"] for region in cut.get("regions", []) if region.get("sample")]
+    checks = []
+    for color, (cx, cy), (left, top, right, bottom), density in accents:
+        if any(b["x"] <= cx < b["x"] + b["width"] and b["y"] <= cy < b["y"] + b["height"] for b in samples):
+            continue
+        expected = density * width * height
+        if expected < 2:
+            continue
+        # Allow an accent to move a little with the pose, within the same part of the picture.
+        checks.append(dict(color=color, minCount=max(1, round(expected / 2)),
+                           left=max(0, x + round(left * width) - 2),
+                           top=max(0, y + round(top * height) - 2),
+                           right=min(spec["width"], x + round(right * width) + 2),
+                           bottom=min(spec["height"], y + round(bottom * height) + 2)))
+    return checks
+
+
 def motion_features(spec, regions, reference, draft, colors, coverage, shape, offset, result):
     """Compare after resampling. These masks never participate in edit or foot ownership."""
     def unverified(feature):
@@ -361,6 +418,43 @@ def motion_features(spec, regions, reference, draft, colors, coverage, shape, of
             draft[rows[select], cols[select], :3] = target[rank]
 
 
+def keep_area_colors(source, draft):
+    """Keep the BOX mask and choose RGB only from swatches in each source footprint."""
+    height, width = source.shape[:2]
+    rows, cols = draft.shape[:2]
+    left, right = stage.box_bounds(width, cols)
+    top, bottom = stage.box_bounds(height, rows)
+    # Packed colors let us count and compare swatches without sorting RGB tuples per cell.
+    rgb = source[..., :3].astype(np.int32)
+    swatches = (rgb[..., 0] << 16) | (rgb[..., 1] << 8) | rgb[..., 2]
+    for row, col in zip(*np.nonzero(draft[..., 3])):
+        area = np.s_[top[row]:bottom[row], left[col]:right[col]]
+        block = swatches[area]
+        opaque = source[area][..., 3] >= pixel.ALPHA
+        colors, counts = np.unique(block[opaque], return_counts=True)
+        if not counts.size:
+            continue
+        r, g, b = map(int, draft[row, col, :3])
+        current = (r << 16) | (g << 8) | b
+        chosen = current if current in colors else int(colors[counts.argmax()])
+        # A high-contrast stroke crossing a solid footprint can be thinner than the
+        # majority material. Preserve it only with support from both ends.
+        if len(colors) == 2 and counts.min() < counts.max() and opaque.all() and counts.min() * 4 >= opaque.size:
+            stroke = int(colors[counts.argmin()])
+            other = int(colors[1 - counts.argmin()])
+            lab = pixel.oklab(np.array([[c >> 16, (c >> 8) & 255, c & 255] for c in (stroke, other)]))
+            if abs(lab[0, 0] - lab[1, 0]) >= .35:
+                for group in connected_components(block == stroke, connectivity=8):
+                    ys, xs = zip(*group)
+                    if len(group) * 4 < opaque.size:
+                        continue
+                    if (max(xs) - min(xs) == block.shape[1] - 1 > 0 or
+                            max(ys) - min(ys) == block.shape[0] - 1 > 0):
+                        chosen = stroke
+                        break
+        draft[row, col, :3] = chosen >> 16, (chosen >> 8) & 255, chosen & 255
+
+
 def sample_cell(spec, cut, mapped, owner, colors, grid, pitch, tw, th):
     rules = spec["rules"]
     character = spec["kind"] == "character"
@@ -378,6 +472,8 @@ def sample_cell(spec, cut, mapped, owner, colors, grid, pitch, tw, th):
     draft = stage.map_palette(reduced, colors)
     if spec["draftMethod"] == "dominant":
         stage.apply_dominant_colors(mapped, draft)
+    elif not native and mapped.shape[0] >= th and mapped.shape[1] >= tw and mapped.shape[:2] != (th, tw):
+        keep_area_colors(mapped, draft)
     # Only wholly covered output cells may be edited. Other parts win ties.
     def coverage(area):
         part = Image.fromarray(area.astype(np.uint8)*255)
@@ -455,7 +551,7 @@ def fit_redraw(spec, target, mapped, step, sample):
     return best[1], dict(target, step=best[2], groundY=floor)
 
 
-def render(spec, cell, cut, step, pitch, palette, folder, result, reference):
+def render(spec, cell, cut, step, pitch, palette, folder, result, reference, accents):
     rules = spec["rules"]
     image, grid = recover(cell, pitch, rules["gridContrast"])
     if grid["method"] == "grid" and not stage.source_body(image):
@@ -518,6 +614,9 @@ def render(spec, cell, cut, step, pitch, palette, folder, result, reference):
     if not character and inside.all():
         motion_features(spec, cut.get("regions", []), reference, draft, colors,
                         coverage, mapped.shape, (x, y), result)
+        if accents:
+            body = (int(dx.min()), int(dy.min()), int(dx.max() - dx.min() + 1), int(dy.max() - dy.min() + 1))
+            result["accentChecks"] = accent_checks(accents, cut, spec, body)
     canvas = np.zeros((height, width, 4), np.uint8)
     canvas[dy[inside], dx[inside]] = draft[sy[inside], sx[inside]]
     allowed = inside & (coverage(owner == 1)[sy, sx] == 255)
@@ -551,6 +650,7 @@ def process(spec, source, picture, folder):
     step = scale_for(spec, source, bodies, cell_step)
     print("palette", flush=True)
     palette = choose_colors(spec, source, contacts(spec["cuts"], cells))
+    accents = reference_accents(source, palette[0]) if spec["kind"] == "motion" else []
     results = []
     for cut, cell, body, sizes in zip(spec["cuts"], cells, bodies, periods):
         result = dict(cutId=cut["cutId"], cell=cut["cell"], drawn=False, touches=False, sizeOff=False,
@@ -563,7 +663,7 @@ def process(spec, source, picture, folder):
         result["touches"] = x == 0 or y == 0 or x+bw == cell.shape[1] or y+bh == cell.shape[0]
         result["warnings"].extend("색 구분 어려움 · " + key for key in palette[3])
         aligned = sizes and all(abs(s/pitch - 1) <= spec["rules"]["gridTolerance"] for s in sizes)
-        render(spec, cell, cut, step, pitch if aligned else 1, palette, folder, result, source)
+        render(spec, cell, cut, step, pitch if aligned else 1, palette, folder, result, source, accents)
     return dict(palette=palette[0], featureColors=palette[2], cuts=results, step=step, cellStep=cell_step)
 
 

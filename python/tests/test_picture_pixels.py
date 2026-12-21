@@ -45,6 +45,23 @@ class PicturePixels(unittest.TestCase):
         for x in [27, 31]:
             self.assertGreaterEqual(dark[cut["y"]+17:cut["y"]+21, cut["x"]+x:cut["x"]+x+2].sum(), 3)
 
+    def test_area_uses_locally_supported_colors_and_keeps_a_thin_stroke(self):
+        source = np.full((16, 16, 4), 255, np.uint8)
+        source[..., :3] = 232
+        source[0, :, :3] = 20
+        source[4:6, [0, 3], :3] = 20
+        source[8:12, :2, :3] = 20
+        source[8:, 12:, 3] = 0
+        cut = dict(regions=[])
+        spec = dict(kind="motion", rules=RULES, draftMethod="area")
+        colors = ["#141414", "#6b6b6b", "#acacac", "#e8e8e8"]
+        draft, _, _, _ = pp.sample_cell(spec, cut, source, np.zeros(source.shape[:2]), colors,
+                                        dict(method="area"), 1, 4, 4)
+        self.assertTrue((draft[0, :, :3] == 20).all())
+        self.assertEqual(tuple(draft[1, 0, :3]), (232, 232, 232))
+        self.assertIn(tuple(draft[2, 0, :3]), [(20,)*3, (232,)*3])
+        self.assertEqual(draft[3, 3, 3], 0)
+
     def test_color_collision_and_bounded_extraction(self):
         a = np.zeros((64, 64, 4), np.uint8)
         a[16:48, 16:32] = [240, 180, 140, 255]

@@ -2,7 +2,7 @@ import type { KindPixelizationPin } from './stages/kindPixelization'
 import type { UpstreamChange } from '../shared/stages'
 import type { ConfirmNote } from '../shared/assetInputs'
 import { randomUUID } from 'node:crypto'
-import { readdir, unlink } from 'node:fs/promises'
+import { readdir, stat, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { assetPaths, type AssetHandle } from './asset'
 import { applyValueChange, buildsCuts, isAuthor, isValueChange, parseEditBundle, reasonFor, type Author, type EditBundle, type EditChange } from './edits'
@@ -203,6 +203,11 @@ export class StageStore<D = unknown> {
 
   private versionPath(n: number): string {
     return join(this.dir, 'versions', `v${n}.json`)
+  }
+
+  async draftSavedAt(): Promise<string | undefined> {
+    const file = await stat(this.draftPath, { throwIfNoEntry: false })
+    return file?.mtime.toISOString()
   }
 
   async hasDraft(): Promise<boolean> {
