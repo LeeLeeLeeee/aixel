@@ -37,7 +37,7 @@ import { assetBodyPlan, bodyPlan, bodyPlanFor } from '../shared/bodyPlan'
 import { bodyPartNames, stageBody } from '../shared/bodyWords'
 import { MANNEQUIN_STAGE, type MannequinFit } from '../shared/mannequin'
 import { guideChoices, type GuideContext, type PartGuideEdit } from '../shared/partGuides'
-import { RIG_STAGE_LABELS, type RigPose } from '../shared/rig'
+import { partsStageDirection, RIG_STAGE_LABELS, type RigPose } from '../shared/rig'
 import { jointLabel, partLabel } from '../core/methods/pixel/rigNames'
 import { addFrame, addTag, changedCuts, cutIndex, cutShapesChanged, deleteFrame, deleteTag, duplicateFrame, editTag, moveFrame, restoreCut, setFrameDuration, tagsOf } from '../core/methods/pixel/frameChanges'
 import { resize } from '../core/methods/paint/runPixels'
@@ -959,7 +959,8 @@ export class EditorSession {
         const keepDrawn = action.which !== 'pivot' && kind === 'motion' && (await readMotion(this.stage)).plan.rig?.reconstructed === true
         const moved = `(${action.before.x}, ${action.before.y})에서 (${action.after.x}, ${action.after.y})로 옮김`
         if (action.which === 'both') {
-          return { changes: setPartJoinedPoint(doc, layer.id, action.partId, { ...action, keepDrawn }), reason: `${name(action.partId)} 붙는 점(도는 점 함께) ${moved}` }
+          const syncJoint = partsStageDirection(this.stage.stageId) !== null
+          return { changes: setPartJoinedPoint(doc, layer.id, action.partId, { ...action, keepDrawn, syncJoint }), reason: `${name(action.partId)} 붙는 점(도는 점 함께) ${moved}` }
         }
         const changes = setPartPoint(doc, layer.id, action.partId, action.which, { ...action, keepDrawn })
         if (action.join) return { changes, reason: `${name(action.partId)} 도는 점을 붙는 점에 합침` }

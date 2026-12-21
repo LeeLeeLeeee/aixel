@@ -9,6 +9,7 @@ import { createLibrary, openLibrary, readCharacterElevation, saveCharacterElevat
 import { actLibraryDoc, openLibraryDoc, startMotion } from '../../src/core/mannequinLibrary'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { InputRef } from '../../src/core/stage'
+import type { RigFolderJson } from '../../src/core/methods/pixel/rigFolder'
 import type { PixelDocument, RigPartLayer } from '../../src/core/methods/pixel/document'
 import { guideImage, guidePng, initialFit, mannequinLayer } from '../../src/core/methods/pixel/mannequin'
 import { findRigLayer } from '../../src/core/methods/pixel/rigChanges'
@@ -27,6 +28,7 @@ import { posedModel, projectJoints, screenBounds } from '../../src/shared/manneq
 import type { Direction } from '../../src/shared/rig'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
 import { DIRECTION_WORDS, directionSetWhy, DIRECTIONS_STAGE, partsStageDirection, withFlips } from '../../src/shared/rig'
+import { EditorSession } from '../../src/main/editorService'
 import { colorsOf, seedTouch } from '../fixtures/rigCharacter'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
@@ -240,7 +242,42 @@ describe.skipIf(!pythonPath)('쿼터뷰 두발: 07 → 08 → 방향 동작 → 
     const rebuilt = await runPixelStage(again, await mkdtemp(join(root, 'rebuild-')))
     expect(rigIn(rebuilt.document).skeleton!.bones).toEqual(old.bones)
     expect(rigIn(rebuilt.document).skeleton!.groundY).toBe(layer.skeleton!.groundY)
-    await confirmStage(target('08-parts-ne'), view.draft!.documentHash)
+    const stage = new StageStore<PixelDocument>(asset, '08-parts-ne')
+    const session = await EditorSession.open(root, assetId, stage.stageId)
+    const original = (await stage.readDraft()).document
+    const arm = layer.parts.find(({ joint }) => joint === 'arm_r_up')!
+    const after = { x: arm.anchor.x + 4, y: arm.anchor.y + 2 }
+    const move = { type: 'rigPoint' as const, partId: arm.id, before: arm.anchor, after }
+    await session.act({ ...move, which: 'both' })
+    const edited = (await stage.readDraft()).document
+    const editedRig = rigIn(edited)
+    const bones = layer.skeleton!.bones.map((bone) => bone.id === arm.joint ? { ...bone, pivot: after } : bone)
+    expect(editedRig.skeleton!.bones).toEqual(bones)
+    expect(editedRig.parts.find(({ id }) => id === arm.id)).toMatchObject({ anchor: after, pivot: after })
+    expect(editedRig.shapes.map(({ image, dither }) => ({ image, dither })))
+      .toEqual(layer.shapes.map(({ image, dither }) => ({ image, dither })))
+    expect(editedRig.frames).toEqual(layer.frames)
+    await session.undo()
+    expect((await stage.readDraft()).document).toEqual(original)
+    await session.act({ ...move, which: 'anchor' })
+    const splitRig = rigIn((await stage.readDraft()).document)
+    expect(splitRig.parts.find(({ id }) => id === arm.id)).toMatchObject({ anchor: after, pivot: arm.pivot })
+    expect(splitRig.skeleton).toEqual(layer.skeleton)
+    await session.undo()
+    await session.act({ ...move, which: 'both' })
+
+    const check = await prepareStageRun({
+      target: target(stage.stageId), worker: prepared.worker, task: { kind: 'check', question: '옮긴 관절 다시 검사' }, seenDraftHash: documentHash(edited)
+    }, { pythonPath })
+    const checkDir = await mkdtemp(join(root, 'recheck-'))
+    const checked = await runPixelStage(check, checkDir)
+    const checkInput: RigFolderJson = JSON.parse(await readFile(join(checkDir, 'rig.json'), 'utf8'))
+    expect(checkInput.bones.find(({ name }) => name === arm.joint)?.pivot).toEqual([after.x, after.y])
+    const flex = checked.checks.find(({ id }) => id === 'flex')
+    expect(flex?.picture).toBeTruthy()
+    expect(flex?.picture).not.toBe(view.checks!.checks.find(({ id }) => id === 'flex')?.picture)
+    expect(checked.document).toEqual(edited)
+    await confirmStage(target(stage.stageId), documentHash(edited))
   }, 600_000)
 
   it('모형 동작은 방향마다 리그 동작이 되고, 내보내기에 of와 dir이 붙는다', async () => {
