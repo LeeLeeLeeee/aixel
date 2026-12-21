@@ -2,7 +2,7 @@
 import { expect, it, vi } from 'vitest'
 import type { BlockRequests, BlockShape, BlockSheet, BlockView } from '../../src/shared/blocks'
 import { diffSheet, paintCells, putShape, removeShape } from '../../src/renderer/workspace/assets/blocks/blockEdit'
-import { actBlocks, blockSheet, blocksSaved, editBlocks, openBlocks, stepBlocks, retryBlocks } from '../../src/renderer/workspace/assets/blocks/useBlocks'
+import { actBlocks, blockSheet, blocksSaved, editBlocks, openBlocks, stepBlocks, retryBlocks, resolveBlockPicture } from '../../src/renderer/workspace/assets/blocks/useBlocks'
 
 const directions = ['se', 'sw', 'e'] as const
 type Dir = typeof directions[number]
@@ -74,7 +74,9 @@ function client(id: string) {
       stepBlocks(root, id, d, back)
     },
     async settle() {
-      if (!await blocksSaved(root, id)) await retryBlocks(root, id)
+      if (await blocksSaved(root, id) || await retryBlocks(root, id)) return
+      // A lost reply and an identical edit from another window cannot be distinguished.
+      expect(await resolveBlockPicture(root, id, 'apply')).toBe(true)
     }
   }
 }
@@ -99,7 +101,10 @@ async function sequence(seed: number) {
   }) as BlockView
   vi.stubGlobal('window', {
     setTimeout: () => 1, clearTimeout: () => {},
+    addEventListener: () => {},
     aixelBlocks: {
+      pending: async () => ({ id, waiting: [] }),
+      keep: async () => {},
       async open() {
         const value = view()
         await Promise.resolve()

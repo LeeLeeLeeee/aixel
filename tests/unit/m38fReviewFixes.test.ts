@@ -22,7 +22,7 @@ describe('M38 aixel 리뷰 고침', () => {
     })
     const target = (stageId: string): StageTarget => ({ root: lib.root, assetId: asset.meta.assetId, stageId })
     const stage = await openStage(target('04-layers'))
-    const stageId = await openLayerPaint(target('04-layers'), stage.draft!.documentHash, 'rune', 'cuts')
+    const { stageId } = await openLayerPaint(target('04-layers'), stage.draft!.documentHash, 'rune', 'cuts')
     const session = await EditorSession.open(lib.root, asset.meta.assetId, stageId)
     await session.act({ type: 'addColor', color: '#123456' })
     await session.act({ type: 'cells', layerId: 'paint', frameId: 'cut-1', cells: [{ x: 1, y: 1, before: null, after: '#123456' }] })

@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import * as state from '../../src/core/stages/state'
+import { describe, expect, it, vi } from 'vitest'
 import { rm } from 'node:fs/promises'
 import { exists } from '../../src/core/fsx'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
@@ -10,6 +11,7 @@ import { applyLayerPaint, openLayerPaint } from '../../src/core/stages/layerPain
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { EditorSession } from '../../src/main/editorService'
 import type { KindSettings } from '../../src/shared/kinds'
+import { parseLayerPaintStage } from '../../src/shared/layered/paint'
 import { drawLayerLocal } from '../../src/shared/layered/sample'
 import type { StageTarget } from '../../src/shared/stages'
 import { DARK, RED, tempLibrary } from './helpers'
@@ -44,8 +46,9 @@ describe('M37f 레이어 그림 직접 그리기', () => {
     if (spray.body.kind !== 'frames') throw new Error('물보라는 프레임 레이어여야 합니다')
     expect(spray.body.cuts).toEqual([])
 
-    const stageId = await openLayerPaint(target('04-layers'), stage.draft!.documentHash, 'spray', 'cuts')
-    expect(stageId).toBe('layerpaint-cuts-spray')
+    const { stageId } = await openLayerPaint(target('04-layers'), stage.draft!.documentHash, 'spray', 'cuts')
+    expect(parseLayerPaintStage(stageId)).toEqual({ layerId: 'spray', part: 'cuts' })
+    expect(parseLayerPaintStage('layerpaint-cuts-spray')).toEqual(parseLayerPaintStage(stageId))
     const session = await EditorSession.open(lib.root, asset.meta.assetId, stageId)
     const view = await session.view()
     expect([view.width, view.height]).toEqual([spray.body.width, spray.body.height])
@@ -79,7 +82,7 @@ describe('M37f 레이어 그림 직접 그리기', () => {
     if (stream.body.kind !== 'scroll') throw new Error('scroll')
     expect(stream.body.mask).toBeNull()
 
-    const stageId = await openLayerPaint(target('04-layers'), stage.draft!.documentHash, stream.id, 'mask')
+    const { stageId } = await openLayerPaint(target('04-layers'), stage.draft!.documentHash, stream.id, 'mask')
     const session = await EditorSession.open(lib.root, asset.meta.assetId, stageId)
     const view = await session.view()
     expect(view.palette).toEqual(['#ffffff', '#000000'])
@@ -99,7 +102,7 @@ describe('M37f 레이어 그림 직접 그리기', () => {
     expect(put.kindPanel!.lastFinishEdit).toBe(`${stream.name} 모양 직접 그리기`)
 
     // 무늬도 직접 그려(전부 빨강) 흐르는 그림이 보이게 하면, 검게 칠한 (0, 0)만 빠집니다.
-    const patternStage = await openLayerPaint(target('04-layers'), put.draft!.documentHash, stream.id, 'pattern')
+    const { stageId: patternStage } = await openLayerPaint(target('04-layers'), put.draft!.documentHash, stream.id, 'pattern')
     const tile = await EditorSession.open(lib.root, asset.meta.assetId, patternStage)
     const { width, height } = await tile.view()
     const cells = Array.from({ length: width * height }, (_, i) => ({ x: i % width, y: Math.floor(i / width), before: null, after: RED }))
@@ -134,7 +137,7 @@ describe('M37f 레이어 그림 직접 그리기', () => {
 describe('M37f 리뷰 고침', () => {
   it('① [새 레이어]에 칠한 칸도 레이어에 들어갑니다 (밑바탕은 빼고 보이는 그림 레이어를 합침)', async () => {
     const { lib, asset, target, stage } = await opened()
-    const stageId = await openLayerPaint(target('04-layers'), stage.draft!.documentHash, 'spray', 'cuts')
+    const { stageId } = await openLayerPaint(target('04-layers'), stage.draft!.documentHash, 'spray', 'cuts')
     const session = await EditorSession.open(lib.root, asset.meta.assetId, stageId)
     await session.act({ type: 'cells', layerId: 'paint', frameId: 'cut-1', cells: [{ x: 1, y: 1, before: null, after: RED }] })
     await session.act({ type: 'addLayer', kind: 'pixel', name: '덧칠' })
@@ -154,7 +157,7 @@ describe('M37f 리뷰 고침', () => {
   it('② 모양에서는 색 추가·색 고치기를 막고, 흑백 밖 칸이 있으면 넣지 않고 그 칸을 알립니다', async () => {
     const { lib, asset, target, stage } = await opened()
     const stream = stage.kindPanel!.layered!.doc.layers.find(({ body }) => body.kind === 'scroll')!
-    const stageId = await openLayerPaint(target('04-layers'), stage.draft!.documentHash, stream.id, 'mask')
+    const { stageId } = await openLayerPaint(target('04-layers'), stage.draft!.documentHash, stream.id, 'mask')
     const session = await EditorSession.open(lib.root, asset.meta.assetId, stageId)
     await expect(session.act({ type: 'addColor', color: RED })).rejects.toThrow('두 색으로만')
     await expect(session.act({ type: 'editColor', from: '#ffffff', to: RED })).rejects.toThrow('두 색으로만')
@@ -179,7 +182,7 @@ describe('M37f 리뷰 고침', () => {
 
   it('③ 레이어 컷 시간은 편집기에서 20ms 아래로 내릴 수 없습니다', async () => {
     const { lib, asset, target, stage } = await opened()
-    const stageId = await openLayerPaint(target('04-layers'), stage.draft!.documentHash, 'spray', 'cuts')
+    const { stageId } = await openLayerPaint(target('04-layers'), stage.draft!.documentHash, 'spray', 'cuts')
     const session = await EditorSession.open(lib.root, asset.meta.assetId, stageId)
     await expect(session.act({ type: 'setDuration', frameId: 'cut-1', ms: 10 })).rejects.toThrow('20ms 이상')
     await session.act({ type: 'setDuration', frameId: 'cut-1', ms: 20 })
@@ -199,7 +202,7 @@ describe('M37f 리뷰 고침', () => {
     const cuts = [0, 1, 2].map(() => ({ image: { hash: blob.hash, ext: 'png' as const }, durationMs: 100 }))
     const three = await setLayered(target('04-layers'), stage.draft!.documentHash,
       { ...doc, layers: doc.layers.map((layer) => layer.id === 'spray' && layer.body.kind === 'frames' ? { ...layer, phaseMs: 250, body: { ...layer.body, cuts } } : layer) }, '물보라 세 컷')
-    const stageId = await openLayerPaint(target('04-layers'), three.draft!.documentHash, 'spray', 'cuts')
+    const { stageId } = await openLayerPaint(target('04-layers'), three.draft!.documentHash, 'spray', 'cuts')
     const session = await EditorSession.open(lib.root, asset.meta.assetId, stageId)
     await session.act({ type: 'deleteFrame', frameId: 'cut-3' })
     await session.act({ type: 'setDuration', frameId: 'cut-2', ms: 200 })
@@ -209,4 +212,106 @@ describe('M37f 리뷰 고침', () => {
     expect(after.body.kind === 'frames' && after.body.cuts.map(({ durationMs }) => durationMs)).toEqual([100, 200])
     expect(after.phaseMs).toBe(250)
   })
+})
+
+it('직접 그리기를 연 뒤 부모 그림이 바뀌면 넣지 않고 작업본을 남긴다', async () => {
+  const { stage, asset, target } = await opened()
+  const doc = stage.kindPanel!.layered!.doc
+  const hash = stage.draft!.documentHash
+  const { stageId: id } = await openLayerPaint(target('04-layers'), hash, 'spray', 'cuts')
+  const changed = await setLayered(target('04-layers'), hash, { ...doc,
+    layers: doc.layers.map(layer => layer.id === 'spray' ? { ...layer, name: '바뀐 물보라' } : layer) }, '이름 변경')
+  await expect(applyLayerPaint(target(id))).rejects.toThrow(/바뀌/)
+  expect(await new StageStore(asset, id).hasDraft()).toBe(true)
+  const latest = changed.draft!.documentHash
+  await expect(applyLayerPaint(target(id), hash)).rejects.toMatchObject({ retryHash: latest })
+  const put = await applyLayerPaint(target(id), latest)
+  expect(put.stage.kindPanel!.layered!.doc.layers.find(layer => layer.id === 'spray')?.name).toBe('바뀐 물보라')
+})
+
+it('다른 창이 같은 레이어에 넣은 그림은 최신 해시로 다시 적용해도 덮지 않는다', async () => {
+  const { stage, asset, target } = await opened()
+  const doc = stage.kindPanel!.layered!.doc
+  const hash = stage.draft!.documentHash
+  const { stageId: id } = await openLayerPaint(target('04-layers'), hash, 'spray', 'cuts')
+  const body = doc.layers.find(layer => layer.id === 'spray')!.body
+  if (body.kind !== 'frames') throw new Error('frames')
+  const image = blankImage(body.width, body.height)
+  setPixel(image, 1, 1, RED)
+  const blob = await asset.blobs.put(encodePng(image), 'png')
+  const cuts = [{ image: { hash: blob.hash, ext: 'png' as const }, durationMs: 100 }]
+  const changed = await setLayered(target('04-layers'), hash, { ...doc,
+    layers: doc.layers.map(layer => layer.id === 'spray' ? { ...layer, body: { ...body, cuts } } : layer) }, '다른 그림')
+  await expect(applyLayerPaint(target(id), changed.draft!.documentHash)).rejects.toMatchObject({ retryHash: null })
+  expect((await openStage(target('04-layers'))).draft!.documentHash).toBe(changed.draft!.documentHash)
+  expect(await new StageStore(asset, id).hasDraft()).toBe(true)
+})
+
+it('두 창에서 한 그림을 칠하면 먼저 넣은 그림과 나중에 충돌한 창의 획이 모두 남습니다', async () => {
+  const { lib, asset, target, stage } = await opened()
+  const paint = async (x: number) => {
+    const { stageId: id } = await openLayerPaint(target('04-layers'), stage.draft!.documentHash, 'spray', 'cuts')
+    const session = await EditorSession.open(lib.root, asset.meta.assetId, id)
+    await session.act({ type: 'cells', layerId: 'paint', frameId: 'cut-1', cells: [{ x, y: 1, before: null, after: RED }] })
+    session.close()
+    return id
+  }
+  const a = await paint(1)
+  const first = new StageStore<PixelDocument>(asset, a)
+  const before = await first.readDraft()
+  const b = await paint(2)
+  expect(await first.readDraft()).toEqual(before)
+  expect(b).not.toBe(a)
+  const { stage: put } = await applyLayerPaint(target(b))
+  await expect(applyLayerPaint(target(a))).rejects.toThrow(/대상 그림/)
+  expect(await first.readDraft()).toEqual(before)
+  const layer = put.kindPanel!.layered!.doc.layers.find(({ id }) => id === 'spray')!
+  if (layer.body.kind !== 'frames') throw new Error('frames')
+  const cut = decodePng(await asset.blobs.get(layer.body.cuts[0].image))
+  expect(pixelAt(cut, 2, 1)?.slice(0, 7)).toBe(RED)
+  expect(pixelAt(cut, 1, 1)).toBeNull()
+})
+
+it('앱 종료 뒤 손대지 않은 작업본만 정리하고 되돌린 획은 다시 할 수 있게 남긴다', async () => {
+  const { lib, asset, stage, target } = await opened()
+  const open = () => openLayerPaint(target('04-layers'), stage.draft!.documentHash, 'spray', 'cuts')
+  const blank = await open()
+  await blank.release()
+  const changed = await open()
+  expect(changed.recovered).toBe(false)
+  expect(await exists(new StageStore(asset, blank.stageId).dir)).toBe(false)
+  const session = await EditorSession.open(lib.root, asset.meta.assetId, changed.stageId)
+  await session.act({ type: 'cells', layerId: 'paint', frameId: 'cut-1', cells: [{ x: 1, y: 1, before: null, after: RED }] })
+  await session.undo()
+  session.close()
+  await changed.release()
+  const resumed = await open()
+  expect(resumed.recovered).toBe(true)
+  expect(resumed.stageId).toBe(changed.stageId)
+  const editor = await EditorSession.open(lib.root, asset.meta.assetId, resumed.stageId)
+  await editor.redo()
+  expect((await editor.view()).layers.find(layer => layer.id === 'paint')?.cells).toContain(RED)
+  editor.close()
+  await resumed.discard()
+  await resumed.release()
+  expect(await exists(new StageStore(asset, resumed.stageId).dir)).toBe(false)
+})
+
+it('부모 비교 직후 다른 창이 저장해도 다시 적용할 수 있는 충돌로 알린다', async () => {
+  const { stage, asset, target } = await opened()
+  const doc = stage.kindPanel!.layered!.doc
+  const hash = stage.draft!.documentHash
+  const { stageId } = await openLayerPaint(target('04-layers'), hash, 'spray', 'cuts')
+  const original = state.setLayered
+  const race = vi.spyOn(state, 'setLayered').mockImplementationOnce(async (...args) => {
+    await original(target('04-layers'), hash, { ...doc,
+      layers: doc.layers.map(layer => layer.id === 'spray' ? { ...layer, name: '새 물보라' } : layer) }, '이름 변경')
+    return original(...args)
+  })
+  try {
+    await expect(applyLayerPaint(target(stageId))).rejects.toMatchObject({ retryHash: expect.any(String) })
+    expect(await new StageStore(asset, stageId).hasDraft()).toBe(true)
+  } finally {
+    race.mockRestore()
+  }
 })
