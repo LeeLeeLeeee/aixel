@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import { createLibrary, type Library } from '../../src/core/library'
-import { openLibraryDoc, readLibraryVersion } from '../../src/core/mannequinLibrary'
+import { openLibraryDoc, readLibraryVersion, startMotion } from '../../src/core/mannequinLibrary'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { mannequinChanges, mannequinLayer } from '../../src/core/methods/pixel/mannequin'
@@ -411,4 +411,44 @@ test('M10b 자세 모음과 동작: 저장, 불러오기, 뒤집기, 위치, 재
   } finally {
     await rm(temp, { recursive: true, force: true })
   }
+})
+
+test('동작 관리에서 호환 모형 04 캔버스와 잘린 컷을 표시하고 같은 그림을 저장한다', async ({}) => {
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-motionboard-model-'))
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '모형 시트 시험')
+    const image = blankImage(14, 64)
+    for (let y = 8; y < 60; y++) for (let x = 2; x < 12; x++) setPixel(image, x, y, '#c0602e')
+    const model = await withModel(lib, '폭 좁은 04', 'biped', encodePng(image))
+    const motion = await startMotion(lib, 'humanoid-walk')
+    const doc = await draftOf<MotionDoc>(lib, 'motion', motion)
+    const user = join(temp, 'electron')
+    await writeTestSettings(user)
+    const app = await electron.launch({ args: ['.', '--user-data-dir=' + user], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    try {
+      const page = await app.firstWindow()
+      await page.getByRole('tab', { name: '자세·동작', exact: true }).click()
+      await page.getByRole('button', { name: '동작 관리', exact: true }).click()
+      await page.getByLabel('모형', { exact: true }).selectOption(model)
+      await page.getByLabel('시점').selectOption('side')
+      const row = page.locator('[data-sheet-direction="e"]')
+      const firstCut = row.locator('canvas').first()
+      await expect(firstCut).toHaveAttribute('width', '14')
+      await expect(firstCut).toHaveAttribute('height', '64')
+      const outside = row.getByText('캔버스 밖', { exact: true })
+      await expect(outside.first()).toBeVisible()
+      await page.getByLabel('캔버스 밖 표시').uncheck()
+      await expect(outside).toHaveCount(0)
+      await page.getByLabel('캔버스 밖 표시').check()
+      await expect(outside.first()).toBeVisible()
+      await app.evaluate(({ dialog }, path) => {
+        dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
+      }, temp)
+      await row.getByRole('button', { name: 'PNG로 저장' }).click()
+      await expect(page.getByRole('status')).toContainText('잘린 컷')
+      const bytes = await firstCut.evaluate((canvas: HTMLCanvasElement) => Array.from(canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data))
+      expect(Array.from(decodePng(await readFile(join(temp, `${doc.name}-e`, '1.png'))).data)).toEqual(bytes)
+    } finally { await app.close() }
+  } finally { await rm(temp, { recursive: true, force: true }) }
 })

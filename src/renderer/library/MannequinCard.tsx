@@ -101,9 +101,10 @@ export function BodyPlanCard({ active, root, bodies, onOpenBody, onBodiesChanged
   )
 }
 
-export function MannequinCard({ active, root, onOpen, bodies }: {
+export function MannequinCard({ active, root, onOpen, onBoard, bodies }: {
   active: boolean; root: string; onOpen: (kind: MannequinDocKind, id: string) => void
   bodies: BodyPlanList | null
+  onBoard: () => void
 }): React.JSX.Element {
   const [items, setItems] = useState<MannequinLibraryItem[] | null>(null)
   const [error, setError] = useState('')
@@ -158,6 +159,7 @@ export function MannequinCard({ active, root, onOpen, bodies }: {
   return (
     <section className="card mannequin-card">
       <h2>자세·동작</h2>
+      <button type="button" className="btn" onClick={onBoard}>동작 관리</button>
       <p className="hint">캐릭터 동작을 고를 때 쓰는 재료 · 동작 › 동작 고르기</p>
       {listError ? <div className="lib-empty">
         <p className="hint" role="status">자세·동작 읽기 실패</p>

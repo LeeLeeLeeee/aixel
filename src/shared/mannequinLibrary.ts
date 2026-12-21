@@ -61,6 +61,9 @@ export interface SheetRequest {
   elevation: number
   zoom: 1 | 2 | 4
   joints: boolean
+  floor?: boolean
+  /** The direction whose cuts are mirrored for `direction` (왼쪽 from 오른쪽), as the character's motion does. */
+  flipFrom?: string
   /** A character's 모형 (its scale, ground and 04 canvas in every view); null for the template's own body. */
   preview: { assetId: string; version: number } | null
   /** The folder chosen after an earlier answer was a clash; absent to ask for one. */
