@@ -1,4 +1,5 @@
 import rules from '../../../resources/rules/motionLocks.json'
+import type { DrawnOver } from '../methods/pixel/celOverdraw'
 import type { CellEdit } from '../methods/pixel/cells'
 import type { Point } from '../methods/pixel/document'
 import type { Rgba } from '../png'
@@ -7,12 +8,22 @@ export interface MotionPart {
   id: string
   bone: string
   image: Rgba
+  overdraw?: DrawnOver[]
   prop?: boolean
   center?: boolean
 }
 
 export function opaque(image: Rgba, i: number): boolean {
   return image.data[4 * i + 3] >= rules.opaqueAlpha
+}
+
+/** Revisit restored cells at the same point in draw order as the body renderer. */
+export function overdrawMotion(parts: readonly MotionPart[], cover: MotionPart, draw: (part: MotionPart, cell: number) => void) {
+  for (const { source, cells } of cover.overdraw ?? []) {
+    const part = parts.find(p => p.id === source)
+    if (!part) continue
+    for (const cell of cells) if (opaque(part.image, cell)) draw(part, cell)
+  }
 }
 
 /** Freeze the mask at issue time. Erasing an edge must not unlock its neighbours. */

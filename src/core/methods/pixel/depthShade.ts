@@ -57,34 +57,26 @@ export function orderLimbEnds(layers: DraftLayer[], { template }: PosedModel, ma
   }
 }
 
-/** Restore a vanished end when the model exposes it. The raised layer keeps
- * its cells behind surfaces that genuinely cover it in the projection. */
-export function restoreModelExposure<T extends DraftLayer>(layers: T[], fit: MannequinFit, model: PosedModel, mask: PartMask,
-  hide: (layer: T, cells: Set<number>) => void) {
+/** Raise only cells that the model actually exposes. Leave the artwork and the layer order intact. */
+export function restoreModelExposure<T extends DraftLayer>(layers: T[], fit: MannequinFit, model: PosedModel, mask: PartMask) {
+  const ends = new Set(Object.values(model.template.chains).map(([, lower]) => limbEnd(model.template, lower)))
+  const top: T[] = []
+  for (const layer of layers) for (const cell of layer.cells) top[cell] = layer
+  const raised = new Map<number, { layer: T; through: T }>()
   let depth: ReturnType<typeof surfaceDepth> | undefined
-  for (const [, , end] of limbRoles(model).limbs) {
-    const from = layers.findLastIndex(layer => layer.part === end)
-    const owner = mask.parts.indexOf(end) + 1
-    if (from < 0 || !owner) continue
-    const cells = layers[from].cells
-    if (!cells.some(j => mask.cells[j] === owner)) continue
-    const above = layers.slice(from + 1)
-    const covers = above.map(layer => new Set(layer.cells))
-    const top = cells.map(j => covers.findLastIndex(cover => cover.has(j)))
-    if (top.includes(-1)) continue
-    const through = Math.max(...cells.flatMap((j, i) => mask.cells[j] === owner ? [top[i]] : []))
-    const crossed = covers.slice(0, through + 1)
-    depth ??= surfaceDepth(fit, model, mask.width)
-    const depthAt = depth
-    const hidden = new Set(cells.filter(j => {
-      const at = depthAt(end, j)
-      return Number.isFinite(at) && crossed.some((cover, i) =>
-        cover.has(j) && depthAt(above[i].part, j) < at - 1e-9)
-    }))
-    const [layer] = layers.splice(from, 1)
-    if (hidden.size) hide(layer, hidden)
-    layers.splice(from + through + 1, 0, layer)
+  for (const layer of layers) {
+    if (!ends.has(layer.part)) continue
+    const owner = mask.parts.indexOf(layer.part) + 1
+    if (!owner) continue
+    for (const cell of layer.cells) {
+      const through = top[cell]
+      if (through.part === layer.part || mask.cells[cell] !== owner) continue
+      depth ??= surfaceDepth(fit, model, mask.width)
+      const at = depth(layer.part, cell)
+      if (Number.isFinite(at) && at < depth(through.part, cell) - 1e-9) raised.set(cell, { layer, through })
+    }
   }
+  return raised
 }
 
 /** Mean of the two segment centres and the end joint, before rounding to cells. */

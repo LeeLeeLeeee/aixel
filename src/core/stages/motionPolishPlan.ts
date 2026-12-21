@@ -7,10 +7,10 @@ import { hashJson } from '../hash'
 import type { AssetHandle } from '../asset'
 import { applyDepthShade, depthShade } from '../methods/pixel/depthShade'
 import type { PixelDocument } from '../methods/pixel/document'
-import { blankImage, encodePng, paste } from '../png'
+import { blankImage, encodePng, paste, pastePixel } from '../png'
 import { draftPictures, type DraftPlacement } from './motionDraftPicture'
 import { motionLayerDraft, motionParts, type PartInfo, type PlacedPart } from './motionLayers'
-import { opaque } from './motionLocks'
+import { opaque, overdrawMotion } from './motionLocks'
 import type { PolishCut, PolishPlan } from './motionPolish'
 import { isPoseCopy, poseContext } from './motionPose'
 import { characterModel } from './modelOffer'
@@ -37,6 +37,11 @@ export async function shadeMotionCut(asset: AssetHandle, info: Record<string, Pa
       top.set(j, part)
       covered.add(j)
     }
+    overdrawMotion(parts, part, (source, j) => {
+      pastePixel(flat, source.image, j, j)
+      owners[j] = source.bone
+      top.set(j, source)
+    })
   }
   const rear = new Set(cut.rear)
   const skipped = applyDepthShade(flat, rear, owners, coverage, doc.ramps ?? [], i => allowed[top.get(i)!.id] ?? [])

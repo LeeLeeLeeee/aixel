@@ -10,10 +10,10 @@ import { expectedOcclusions, focalSilhouette, projectMotion, redrawWarning, visi
 import { writeJsonAtomic } from '../fsx'
 import { variantOf } from '../methods/pixel/rigFolderIo'
 import type { AssetHandle } from '../asset'
-import { blankImage, decodePng, encodePng, paste, pixelAt } from '../png'
+import { blankImage, decodePng, encodePng, paste, pastePixel, pixelAt } from '../png'
 import { applyDepthShade, depthShade, limbRoles, orderLimbEnds, restoreModelExposure } from '../methods/pixel/depthShade'
 import { hiddenPartGuides } from '../methods/pixel/rigOverlay'
-import type { PixelDocument, Point } from '../methods/pixel/document'
+import type { CelOverdraw, PixelDocument, Point } from '../methods/pixel/document'
 import { modelBoneMap } from '../methods/pixel/modelPose'
 import { rigDrawOrder } from '../methods/pixel/render'
 import { draftModelPlan, probeDocument } from './modelMotion'
@@ -116,7 +116,7 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
         const part = parts.get(place.partId)!
         const shape = layer.shapes.find(s => s.id === place.shapeId)!
         const tile = fitReach({ ...place, pivot: shape.pivot, image: decodePng(await asset.blobs.get(shape.image)) },
-          reach?.get(joints.get(place.partId)!))
+          reach?.get(joints.get(place.partId)!), document)
         const { image, pivot, sourceCell } = tile
         let { x, y } = tile
         const cells: number[] = []
@@ -145,16 +145,19 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
       }
       const mask = partMask(shifted, frame.model, width, height)
       orderLimbEnds(draws, frame.model, mask)
-      restoreModelExposure(draws, shifted, frame.model, mask, (draw, hidden) => {
-        draw.cells = draw.cells.filter(j => !hidden.has(j))
-        for (const j of hidden) {
-          const x = j % width - draw.x, y = Math.floor(j / width) - draw.y
-          draw.image.data[(y * draw.image.width + x) * 4 + 3] = 0
-          coverage.get(draw.part)?.delete(j)
-        }
-      })
+      const raised = restoreModelExposure(draws, shifted, frame.model, mask)
+      const overdraw = new Map<string, Map<string, CelOverdraw>>()
+      for (const [j, { layer, through }] of raised) {
+        const covers = overdraw.get(layer.place.partId) ?? new Map<string, CelOverdraw>()
+        overdraw.set(layer.place.partId, covers)
+        const layerId = through.place.partId
+        const rule = covers.get(layerId) ?? { layerId, cells: [] }
+        covers.set(layerId, rule)
+        rule.cells.push({ x: j % width, y: Math.floor(j / width) })
+      }
       for (const { place, part, image, x, y, cells, pivot } of draws) {
-        if (capture) placed.push({ ...place, x, y, bone: part, image, pivot })
+        const covers = overdraw.get(place.partId)
+        if (capture) placed.push({ ...place, x, y, bone: part, image, pivot, ...(covers && { overdraw: [...covers.values()] }) })
         paste(flat, image, x, y, place.swap)
         const colors = used.get(place.partId) ?? new Set<string>()
         used.set(place.partId, colors)
@@ -163,6 +166,13 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
           layers[j] = place.partId
           owners[j] = part
         }
+      }
+      for (const [j, { layer }] of raised) {
+        const x = j % width - layer.x
+        const y = Math.floor(j / width) - layer.y
+        pastePixel(flat, layer.image, y * layer.image.width + x, j, layer.place.swap)
+        layers[j] = layer.place.partId
+        owners[j] = layer.part
       }
       for (const draw of draws) {
         const { place, shape } = draw

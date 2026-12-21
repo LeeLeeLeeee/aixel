@@ -42,6 +42,10 @@ export interface CompositeOptions {
 }
 
 /** Draws the visible layers of the shown frame in drawing order. */
+function overdrawAt(view: EditorView, id: string) {
+  return view.overdraw && Object.hasOwn(view.overdraw, id) ? view.overdraw[id] : []
+}
+
 export function drawComposite(ctx: CanvasRenderingContext2D, view: EditorView, layers: Map<string, EditorLayer>, opts: CompositeOptions): void {
   ctx.clearRect(0, 0, view.width, view.height)
   if (opts.underlayView) {
@@ -55,6 +59,7 @@ export function drawComposite(ctx: CanvasRenderingContext2D, view: EditorView, l
     return
   }
   let above = false
+  const alphas = new Map<string, number>()
   for (const id of view.drawOrder) {
     const layer = layers.get(id)
     if (!layer) continue
@@ -66,6 +71,19 @@ export function drawComposite(ctx: CanvasRenderingContext2D, view: EditorView, l
     const own = (opts.opacity?.(layer) ?? defaultLayerOpacity(layer.kind)) / 100
     ctx.globalAlpha = faded && layer.kind !== 'reference' ? own * 0.25 : own
     ctx.drawImage(cellsCanvas(view.width, view.height, layer.cells), 0, 0)
+    if (view.overdraw) alphas.set(id, ctx.globalAlpha)
+    for (const { source, cells } of overdrawAt(view, id)) {
+      const original = layers.get(source)
+      const alpha = alphas.get(source)
+      if (!original || !alpha) continue
+      ctx.globalAlpha = alpha
+      for (const cell of cells) {
+        const hex = original.cells[cell]
+        if (hex === null) continue
+        ctx.fillStyle = hex
+        ctx.fillRect(cell % view.width, Math.floor(cell / view.width), 1, 1)
+      }
+    }
   }
   ctx.globalAlpha = 1
 }
@@ -76,11 +94,16 @@ export function drawComposite(ctx: CanvasRenderingContext2D, view: EditorView, l
  */
 export function colorSeenAt(view: EditorView, layers: Map<string, EditorLayer>, x: number, y: number, opacity?: (layer: EditorLayer) => number): string | null {
   if (x < 0 || y < 0 || x >= view.width || y >= view.height) return null
+  const cell = y * view.width + x
   for (const id of [...view.drawOrder].reverse()) {
     const layer = layers.get(id)
     if (!layer?.visible) continue
+    for (const { source, cells } of [...(overdrawAt(view, id))].reverse()) {
+      const original = layers.get(source)
+      if (original?.visible && opacity?.(original) !== 0 && cells.includes(cell) && original.cells[cell]) return original.cells[cell]
+    }
     if (opacity?.(layer) === 0) continue
-    const hex = layer.cells[y * view.width + x]
+    const hex = layer.cells[cell]
     if (hex) return hex
   }
   return null
@@ -113,6 +136,11 @@ export function compositeCells(view: EditorView, layers: Map<string, EditorLayer
     layer.cells.forEach((hex, i) => {
       if (hex !== null) out[i] = hex
     })
+    for (const { source, cells } of overdrawAt(view, id)) {
+      const original = layers.get(source)
+      if (!original?.visible) continue
+      for (const cell of cells) if (original.cells[cell] !== null) out[cell] = original.cells[cell]
+    }
   }
   return out
 }

@@ -102,8 +102,7 @@ export function focalSilhouette(fit: MannequinFit, doc: MotionDoc, frames: Retur
   // Compare within one visible end width, with one cell for raster rounding.
   const neighbors = [
     { index: index > 1 ? 0 : -1, label: '첫 컷' },
-    { index: index > 0 ? index - 1 : doc.loop ? frames.length - 1 : -1, label: '앞 컷' },
-    { index: index < frames.length - 1 ? index + 1 : doc.loop ? 0 : -1, label: '다음 컷' }
+    { index: index > 0 ? index - 1 : doc.loop ? frames.length - 1 : -1, label: '앞 컷' }
   ]
   const seen = new Set<number>()
   const similar = neighbors.flatMap(({ index: other, label }) => {
