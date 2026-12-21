@@ -65,17 +65,23 @@ export async function readAssetInputVersion(lib: Library, ref: InputVersionRef) 
   }
   const source = await openAsset(lib, ref.assetId)
   const configurations = source.meta.rigConfigurations
+  let missingVersion: NodeJS.ErrnoException | undefined
+  let hasVersion = false
   for (const number of configurationNumbers(source.meta)) {
     const saved = configurations?.saved[number]
     const scoped = saved && number !== rigConfigurationNumber(source.meta)
       ? { ...source, meta: { ...withRigConfiguration(source.meta, saved), rigConfigurations: { ...configurations!, active: number } } }
       : source
     const version = await new StageStore(scoped, ref.stageId).readVersion(ref.version).catch((error: NodeJS.ErrnoException) => {
-      if (error.code === 'ENOENT') return null
-      throw error
+      if (error.code !== 'ENOENT') throw error
+      missingVersion ??= error
+      return null
     })
-    if (version?.documentHash === ref.hash) return { source: scoped, version }
+    if (!version) continue
+    if (version.documentHash === ref.hash) return { source: scoped, version }
+    hasVersion = true
   }
+  if (!hasVersion && missingVersion) throw missingVersion
   throw new Error('입력 판의 기록과 그림 해시가 다릅니다')
 }
 

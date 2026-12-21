@@ -148,6 +148,11 @@ describe('몸 설정 전환', () => {
     }
     const pinned = await readAssetInputVersion(lib, versionRef(asset, joint))
     expect(pinned.version.documentHash).toBe(joint.documentHash)
+    const pinnedRef = versionRef(asset, joint)
+    await expect(readAssetInputVersion(lib, { ...pinnedRef, version: joint.version + 1 }))
+      .rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(readAssetInputVersion(lib, { ...pinnedRef, hash: '0'.repeat(64) }))
+      .rejects.toThrow('입력 판의 기록과 그림 해시가 다릅니다')
     const second = await writeExportBundle(lib, assetId)
     expect(second.exportJson).toMatchObject({ exportVersion: 2, rigConfiguration: 2 })
     expect(second.exportJson.files).not.toEqual(first.exportJson.files)
