@@ -3,6 +3,9 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tallCopy } from './w81AssetFixture'
 import { expectNewMotion } from './w82Tabs'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python', 'onboarding')
 
 test.skip(!process.env.AIXEL_TEST_PYTHON, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
 

@@ -22,6 +22,9 @@ import { blankImage, decodePng, encodePng, paste, pixelAt, setPixel } from '../.
 import { rigLayer } from '../../src/core/stages/rigStages'
 import { readPinned } from '../../src/core/stages/state'
 import { tallCopy } from './w81AssetFixture'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('onboarding')
 
 async function directionCopy({ fixture, assetId }: Awaited<ReturnType<typeof tallCopy>>, camera: 'quarter' | 'top-down') {
   const dir = camera === 'quarter' ? 'ne' : 'e'

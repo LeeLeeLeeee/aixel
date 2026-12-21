@@ -4,7 +4,6 @@
  * throwaway game, and the next stage runs on that version. Needs the test Python (AIXEL_TEST_PYTHON) and a game-workbench
  * checkout beside this one; the game-workbench import is loaded from there and never writes into it.
  */
-import { existsSync } from 'node:fs'
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -30,11 +29,13 @@ import type { RunStartRequest } from '../../src/shared/runs'
 import type { StageTarget, StageView } from '../../src/shared/stages'
 import { DARK, RED, tempDir, tempLibrary } from './helpers'
 import { libraryBaseline } from '../fixtures/libraryBaseline'
+import { requirePrereqs } from '../testPrereqs'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
-const GW_IMPORT = resolve(process.cwd(), '../game-workbench/app/src/main/assets/aixelImport.ts')
-const GW_WEAPON = resolve(process.cwd(), '../game-workbench/app/src/shared/weapon.ts')
-const ready = !!pythonPath && existsSync(GW_IMPORT)
+const { gw } = requirePrereqs('gw')
+const GW_IMPORT = resolve(gw ?? '', 'app/src/main/assets/aixelImport.ts')
+const GW_WEAPON = resolve(gw ?? '', 'app/src/shared/weapon.ts')
+const ready = !!pythonPath && !!gw
 const script: RunStartRequest['worker'] = { type: 'app', job: 'script', name: '픽셀 변환' }
 const trial = process.env.AIXEL_CHECK_TRIAL
 

@@ -8,6 +8,9 @@ import { readMotion } from '../../src/core/stages/motions'
 import { tallCopy } from './w81AssetFixture'
 import { expectMotion, expectNewMotion, openSheetSource } from './w82Tabs'
 import { planAndDraw } from './stageScreen'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('onboarding')
 
 // Stall a single edit in the test app so later clicks happen before it resolves.
 async function delaySave(app: ElectronApplication, action: 'fail' | 'hold'): Promise<void> {

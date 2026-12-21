@@ -12,6 +12,9 @@ import { confirmTestFit, seedTouch } from '../fixtures/rigCharacter'
 import { button, lnFixture } from './w74LnFixture'
 import { openTaskMotion, toTaskScreen } from './stageScreen'
 import { expectStepStatus, openStage } from './w82Tabs'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const python = process.env.AIXEL_TEST_PYTHON
 const shot = (page: Page, name: string) => {

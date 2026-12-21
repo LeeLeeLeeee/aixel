@@ -26,6 +26,9 @@ import { openTaskSend, toStageScreen, toTaskScreen, waitForTaskScreen } from './
 import { onboarding, prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { readCandidates } from '../../src/core/stages/state'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python', 'onboarding')
 
 const DARK = '#14121a'
 const RED = '#c0602e'

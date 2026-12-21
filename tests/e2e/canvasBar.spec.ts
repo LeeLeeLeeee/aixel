@@ -18,6 +18,9 @@ import { motionStageId } from '../../src/core/stages/motions'
 import { tallCopy } from './w81AssetFixture'
 import { lnFixture, onboarding } from './w74LnFixture'
 import { expectMotion, openStage } from './w82Tabs'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python', 'onboarding')
 
 test.skip(!process.env.AIXEL_TEST_PYTHON || !existsSync(onboarding), '온보딩 사본과 시험용 Python 필요')
 test.setTimeout(120_000)

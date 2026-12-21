@@ -28,6 +28,9 @@ import type { AixelRunsApi } from '../../src/shared/runs'
 import type { AixelStagesApi } from '../../src/shared/stages'
 import { openTaskMotion, toStageScreen, toTaskScreen } from './stageScreen'
 import { touchSplit } from './w74Tasks'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 test.skip(!pythonPath, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')

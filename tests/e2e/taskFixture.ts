@@ -1,11 +1,12 @@
 import { expect, test, type ElectronApplication } from '@playwright/test'
-import { constants, existsSync } from 'node:fs'
+import { constants } from 'node:fs'
 import { cp, lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
-import { homedir, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createLibrary, libraryPaths, openLibrary } from '../../src/core/library'
+import { PREREQS, requirePrereqs } from '../testPrereqs'
 
-export const onboarding = process.env.AIXEL_W74_ONBOARDING ?? join(homedir(), 'agent-lab/_lead/w69/kit/온보딩')
+export const onboarding = PREREQS.onboarding.value(process.env)
 
 /** Hold one IPC reply, or all overlapping replies, while the test checks the UI. */
 export async function pauseIpc(app: ElectronApplication, channel: string, { before = false, error, all = false }: {
@@ -48,8 +49,8 @@ export async function writeTestSettings(userData: string, settings: object = {})
 
 /** Pass the onboarding library as `source` to exercise a private copy. */
 export async function prepareTaskFixture(name: string, source?: string) {
-  test.skip(source === onboarding && !existsSync(libraryPaths.info(onboarding)),
-    `W69 온보딩 견본이 없습니다: ${onboarding}. AIXEL_W74_ONBOARDING으로 견본 경로를 지정할 수 있습니다.`)
+  // A spec that copies the onboarding sample declares it (requirePrereqs); one that does not fails here, never skips.
+  if (source === onboarding) test.skip(!requirePrereqs('onboarding').onboarding, 'W69 온보딩 견본이 없어 건너뜀(AIXEL_TEST_SKIP_MISSING)')
   const dir = await mkdtemp(join(tmpdir(), 'aixel-e2e-task-'))
   const dispose = () => rm(dir, { recursive: true, force: true })
   try {

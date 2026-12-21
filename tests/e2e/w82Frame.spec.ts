@@ -18,6 +18,9 @@ import { documentHash, StageStore } from '../../src/core/stage'
 import { toTaskScreen } from './stageScreen'
 import { tallCopy } from './w81AssetFixture'
 import { openStage } from './w82Tabs'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('onboarding')
 
 const DARK = '#14121a'
 const RED = '#c0602e'

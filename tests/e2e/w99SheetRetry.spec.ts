@@ -8,6 +8,9 @@ import { RUN_IPC } from '../../src/shared/runs'
 import { appWithRules } from './taskFixture'
 import { tallCopy } from './w81AssetFixture'
 import { expectNewMotion } from './w82Tabs'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('onboarding')
 
 test('부위 찾기 시간 초과 후 앱을 다시 열어 저장한 시트만 처리한다', async () => {
   test.setTimeout(180_000)

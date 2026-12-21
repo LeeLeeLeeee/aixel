@@ -6,10 +6,12 @@ import { promisify } from 'node:util'
 import { expect, it } from 'vitest'
 import { decodePng, pixelAt } from '../../src/core/png'
 import { tempDir } from './helpers'
+import { PREREQS } from '../testPrereqs'
 
 // Generate the input bundles with w81D0ValueTouch.test.ts under the same W81_D0_BUNDLE_FIXTURE.
 const fixture = process.env.W81_D0_BUNDLE_FIXTURE
-const workbench = resolve(process.cwd(), '../game-workbench')
+// Run by hand (W81_D0_RENDER_GODOT), so it reads game-workbench's place without declaring it as a prerequisite.
+const workbench = PREREQS.gw.value(process.env)
 const importer = join(workbench, 'app/src/main/assets/aixelImport.ts')
 const identity = join(workbench, 'app/src/main/assets/aixelIdentity.ts')
 const godot = process.env.GODOT_BIN ?? '/Applications/Godot_mono.app/Contents/MacOS/Godot'
@@ -34,7 +36,7 @@ interface BakedLayer {
 it.skipIf(!process.env.W81_D0_RENDER_GODOT)(
   'imports real value-touch sends and plays projectile loops and overlapping pixels in Godot', async () => {
     if (!fixture || !existsSync(godot) || !existsSync(importer)) {
-      throw new Error('Set W81_D0_BUNDLE_FIXTURE and GODOT_BIN and keep game-workbench next to this checkout')
+      throw new Error('Set W81_D0_BUNDLE_FIXTURE and GODOT_BIN, and AIXEL_GW_ROOT to the game-workbench checkout')
     }
     const { importAixelBundle } = await import(/* @vite-ignore */ importer) as {
       importAixelBundle: (folder: string, game: string) => { status: string }

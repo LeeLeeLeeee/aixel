@@ -16,6 +16,9 @@ import { colorsOf } from '../fixtures/rigCharacter'
 import { tallCopy } from './w81AssetFixture'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { button, launchTaskApp, openPage, pixelReady, spirit, workDir } from './w74Tasks'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('onboarding')
 
 for (const { camera, base, waiting } of [
   { camera: 'side', base: 'e', waiting: '' },

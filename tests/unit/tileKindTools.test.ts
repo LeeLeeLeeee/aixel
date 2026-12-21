@@ -22,11 +22,13 @@ import { framePng } from '../../src/core/kinds/run'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { tilesetCanvas, wallSlots, type TileKindSettings, type TilesetSettings } from '../../src/shared/tileKinds'
 import { tempDir, tempLibrary } from './helpers'
+import { requirePrereqs } from '../testPrereqs'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const resourceRoot = process.cwd()
-/** A tileset-ref.png game-workbench wrote, when its checkout sits beside this one. */
-const GW_TILESET_REF = resolve(process.cwd(), '../game-workbench/examples/sprite-lab/art/make/draft_cave_tiles/tileset-ref.png')
+/** A tileset-ref.png game-workbench wrote (AIXEL_GW_ROOT, see testPrereqs). */
+const { gw } = requirePrereqs('gw')
+const GW_TILESET_REF = resolve(gw ?? '', 'examples/sprite-lab/art/make/draft_cave_tiles/tileset-ref.png')
 const COLORS = ['#253040', '#49586a', '#9aa5b8', '#e8742c']
 const material: Extract<TileKindSettings, { kind: 'material' }> = { kind: 'material', material: { tileSize: 16, view: 'top-down', repeat: 'both', variants: 3 } }
 
@@ -42,7 +44,7 @@ function stone(): Buffer {
 }
 
 describe('참조 그림', () => {
-  it.skipIf(!existsSync(GW_TILESET_REF))('16장 쿼터뷰 섬 참조가 game-workbench의 tileset-ref.png와 같은 칸입니다', async () => {
+  it.skipIf(!gw)('16장 쿼터뷰 섬 참조가 game-workbench의 tileset-ref.png와 같은 칸입니다', async () => {
     const ours = decodePng(tilesetReferencePng(tileset(16, 'quarter')))
     const theirs = decodePng(await readFile(GW_TILESET_REF))
     expect([ours.width, ours.height]).toEqual([theirs.width, theirs.height])

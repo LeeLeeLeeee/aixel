@@ -19,6 +19,9 @@ import { spacedDots } from '../materialPatternFixture'
 import { openNewAsset } from './newAsset'
 import { tallCopy } from './w81AssetFixture'
 import { currentStage, openStage } from './w82Tabs'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python', 'onboarding')
 
 test('10. 등불 아이템과 소품, 재질과 타일셋으로 갈라지는 곳', async ({}, testInfo) => {
   test.setTimeout(240_000)

@@ -1,0 +1,51 @@
+import { execFileSync } from 'node:child_process'
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+
+/**
+ * Folders checks save pictures to when the variable is set. Each run writes into `<folder>/<run>` instead, so a run
+ * never overwrites an earlier run's pictures and two runs never mix.
+ */
+export const CAPTURE_DIRS = [
+  'AIXEL_E2E_SHOTS', 'AIXEL_E4C_SHOTS', 'AIXEL_F3_RECORD', 'AIXEL_GRID_SHOTS', 'AIXEL_GUIDE_SHEET', 'AIXEL_M10C_OUT',
+  'AIXEL_M11B_SHOTS', 'AIXEL_M28_SHOTS', 'AIXEL_QMAP_SHOTS', 'AIXEL_REFVIEW_SHOTS', 'AIXEL_SHEET_OUT', 'AIXEL_SHOT_DIR',
+  'CHECK_TRIAL_SHOTS', 'M33E_SHOTS', 'W100_B4_SHOTS', 'W81_D4_SHOTS', 'W81_TIMELINE_RECORD', 'W82_I7B_SHOTS',
+  'W97_WALK_SHOTS'
+] as const
+
+/** Variables that name one file, which the person chose; a run writes exactly there. */
+export const CAPTURE_FILES = ['AIXEL_E2E_TRAVEL_SHOT', 'W84_GOLDEN_OUT'] as const
+
+function branch(): string {
+  try {
+    const name = execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+    if (name && name !== 'HEAD') return name
+    return execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+  } catch {
+    return 'no-git'
+  }
+}
+
+/** `<YYYYMMDD-HHMMSS>-<branch>`, in local time, safe as one folder name. */
+export function runName(now: Date = new Date(), branchName: string = branch()): string {
+  const two = (n: number): string => String(n).padStart(2, '0')
+  const time = `${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}`
+  return `${time}-${branchName.replace(/[^\w.-]+/g, '-')}`
+}
+
+/**
+ * Names this run once (AIXEL_TEST_RUN) and points every set capture folder into its own subfolder. The runner's
+ * workers inherit the environment and load the config again; they keep the same name and folders.
+ */
+export function startTestRun(env: NodeJS.ProcessEnv = process.env, name: () => string = runName): string {
+  if (env.AIXEL_TEST_RUN) return env.AIXEL_TEST_RUN
+  const run = name()
+  env.AIXEL_TEST_RUN = run
+  for (const key of CAPTURE_DIRS) {
+    const base = env[key]
+    if (!base) continue
+    env[key] = join(base, run)
+    mkdirSync(env[key], { recursive: true })
+  }
+  return run
+}

@@ -17,6 +17,9 @@ import { versionRef } from '../../src/core/stages/state'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { isBuiltInBodyPlan } from '../../src/shared/bodyPlan'
 import { expectHitHeight } from './w74LnFixture'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 async function openPartChecks(page: Page): Promise<void> {
   await page.locator('button[data-tab=pose]').click()

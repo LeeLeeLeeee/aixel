@@ -19,6 +19,9 @@ import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { colorsOf } from '../fixtures/rigCharacter'
 import { button, lnFixture } from './w74LnFixture'
 import { currentStage } from './w82Tabs'
+import { requirePrereqs } from '../testPrereqs'
+
+const { dali } = requirePrereqs('python', 'dali')
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 
@@ -194,8 +197,8 @@ test('B11 · 탑뷰 07의 e를 모형과 울타리에 쓰고 부위를 다시 �
 })
 
 test('B11 · 달이 사본의 모형과 관절은 끝, 부위는 끝 · 1판 표시', async () => {
-  const source = process.env.AIXEL_B11_FIXTURE
-  test.skip(!source, 'AIXEL_B11_FIXTURE에 달이 시험용 사본을 지정하세요')
+  const source = dali
+  test.skip(!source, '달이 시험용 라이브러리 사본이 없어 건너뜀(AIXEL_TEST_SKIP_MISSING)')
   const f = await lnFixture('B11 달이', source)
   try {
     const view = await readCharacterTasks({ root: f.library.root, assetId: '3a9fd426-734e-4bc2-8a48-ec4ed113992f' })

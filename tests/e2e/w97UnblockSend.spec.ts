@@ -16,6 +16,9 @@ import { STAGE_SETUP_IPC } from '../../src/shared/stageSetup'
 import { pauseIpc } from './taskFixture'
 import { tallCopy } from './w81AssetFixture'
 import { openStage } from './w82Tabs'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('onboarding')
 
 const topDirections = { set: 'top-down', base: 's', drawn: { e: 'f1', n: 'f1' }, flip: {} } as const
 const quarterDirections = { set: 'quarter', base: 'se', drawn: { ne: 'f1' }, flip: {} } as const

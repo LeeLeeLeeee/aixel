@@ -6,6 +6,9 @@ import { layerGrid } from '../../src/core/methods/pixel/grid'
 import { StageStore } from '../../src/core/stage'
 import { lnFixture } from './w74LnFixture'
 import { BLUE, button, cellOf, pictureTools, pixelReady, pythonPath, spirit, touchSplit, touchWorkspace } from './w74Tasks'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const shot = (page: Page, name: string) => {
   const file = '03-' + name + '.png'

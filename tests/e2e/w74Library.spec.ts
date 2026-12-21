@@ -23,6 +23,9 @@ import { currentStage } from './w82Tabs'
 import { backToLibrary, button, chooseFile, expectHitHeight, lnFixture, onboarding, rows, tab } from './w74LnFixture'
 
 import { pictureTools } from './w74Tasks'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('onboarding')
 
 type Fixture = Awaited<ReturnType<typeof lnFixture>>
 const names = (page: Page) => rows(page).locator('.name-link')

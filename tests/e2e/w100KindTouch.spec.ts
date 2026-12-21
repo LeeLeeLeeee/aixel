@@ -10,6 +10,9 @@ import { createKindAsset } from '../../src/core/stages/kinds'
 import type { KindSettings, PropView } from '../../src/shared/kinds'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { button, DESIGN_PICTURES, launchTaskApp, openPage, pythonPath, workDir } from './w74Tasks'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const prop = (view: PropView): KindSettings => ({ kind: 'prop', prop: { footprint: { cols: 1, rows: 1 }, tileSize: 32, heightAllowance: 0, view, light: null, exitFrame: false } })
 // The design screen is the same for every view; the prop's three views stand for 탑·옆·쿼터.

@@ -5,6 +5,9 @@ import { dirname, join } from 'node:path'
 import { libraryPaths } from '../../src/core/library'
 import { tallCopy } from './w81AssetFixture'
 import { toTaskScreen } from './stageScreen'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('onboarding')
 
 test('AI 대기 중 취소와 로그인 실패, 다른 캐릭터를 연 뒤 그림 받기', async () => {
   test.setTimeout(150_000)

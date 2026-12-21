@@ -6,6 +6,9 @@ import { openAsset } from '../../src/core/asset'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { jointSnapshot } from '../../src/core/methods/pixel/rigOverlay'
 import { join } from 'node:path'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('onboarding')
 
 test('W82 I6 관절과 부위 고르기 · 울타리 충돌과 자르기', async () => {
   const { fixture, assetId, open } = await tallCopy('W82 I6')

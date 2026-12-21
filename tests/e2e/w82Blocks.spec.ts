@@ -16,6 +16,9 @@ import { quarterBiped } from '../fixtures/quarterBiped'
 import { onboarding } from './w74LnFixture'
 import { tallCopy } from './w81AssetFixture'
 import { currentStage, openStage } from './w82Tabs'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python', 'onboarding')
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const shots = process.env.AIXEL_E2E_SHOTS

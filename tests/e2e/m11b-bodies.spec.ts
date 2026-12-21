@@ -21,6 +21,9 @@ import { DIRECTIONS_STAGE, directionPartsLabel, withFlips } from '../../src/shar
 import { openNewAsset } from './newAsset'
 import { openTaskMotion, toStageScreen, toTaskScreen } from './stageScreen'
 import { openStage as openWorkspaceStage } from './w82Tabs'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 // 여섯 몸을 앱에서 모형, 05, 06까지 확정하고 기본 동작을 짓습니다. 차, 물고기, 용에는 07과 08도 시도합니다.
 // 04와 07에는 그 몸 모형의 가이드 그림을 씁니다.

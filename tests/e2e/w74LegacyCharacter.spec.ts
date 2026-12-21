@@ -17,6 +17,9 @@ import { runTestRigStage, seedTouch } from '../fixtures/rigCharacter'
 import { pauseIpc } from './taskFixture'
 import { backToTaskScreen, openTaskMotion, toStageScreen, toTaskScreen } from './stageScreen'
 import { backToLibrary, button, expectHitHeight, lnFixture, onboarding } from './w74LnFixture'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python', 'onboarding')
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const tolId = '00723f12-9a8b-412b-bc1b-18983ca3c78c'

@@ -16,6 +16,9 @@ import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { button, DESIGN_PICTURES, launchTaskApp, openPage, pictureTools, pythonPath, workDir } from './w74Tasks'
 import { backToLibrary, lnFixture } from './w74LnFixture'
 import { openStage } from './w82Tabs'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const next = (page: Page) => page.locator('.ws-next')
 const design = (page: Page) => page.locator('[data-workspace-design]')

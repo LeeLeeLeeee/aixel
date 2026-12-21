@@ -19,6 +19,9 @@ import { pauseIpc } from './taskFixture'
 import { tallCopy } from './w81AssetFixture'
 import { makeFromModel } from './stageScreen'
 import { expectMotion, expectNewMotion } from './w82Tabs'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('onboarding')
 
 const shots = process.env.AIXEL_E2E_SHOTS
 const shot = async (page: Page, name: string) => {

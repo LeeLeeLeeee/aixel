@@ -16,6 +16,9 @@ import { button, launchTaskApp, openPage, pictureTools, pixelReady, pythonPath, 
 import { prepareRefitCopy } from './refitFixture'
 import { tallCopy } from './w81AssetFixture'
 import { currentStage, openStage } from './w82Tabs'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python', 'onboarding')
 
 test.skip(!pythonPath, 'AIXEL_TEST_PYTHON is required for pixel cleanup')
 

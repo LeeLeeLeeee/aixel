@@ -12,6 +12,9 @@ import { pixelDocument } from '../../src/core/stages/pictures'
 import { tilesetCanvas, wallSlots, type TilesetSettings, type WallSettings } from '../../src/shared/tileKinds'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { currentStage, openStage } from './w82Tabs'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 // W82 Tkind: the five boards of the tile kinds (재질, 타일셋 조각 격자, 결과 없음, 벽 막힘, 벽 구멍 메우기 비교), each at
 // 1280 × 760 with nothing clipped, 36px controls, and nothing moving when a choice is made.

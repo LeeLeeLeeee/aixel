@@ -15,11 +15,12 @@ import { registerBuiltinMethods } from '../../src/core/methods'
 import { createLibrary } from '../../src/core/library'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { inTurn, readTestMap, saveTestMap, TEST_MAP_FILE } from '../../src/core/kinds/tileTestMap'
+import { requirePrereqs } from '../testPrereqs'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON as string
-// game-workbench is the sibling repository; AIXEL_GW_ROOT points elsewhere (or nowhere, to see the skip).
-const GW_ROOT = process.env.AIXEL_GW_ROOT ?? join(process.cwd(), '..', 'game-workbench')
-const GW_ROOM_GROUND = join(GW_ROOT, 'app', 'src', 'shared', 'maker', 'roomGround.ts')
+// game-workbench is the sibling repository (AIXEL_GW_ROOT, see testPrereqs).
+const { gw } = requirePrereqs('gw')
+const GW_ROOM_GROUND = join(gw ?? '', 'app', 'src', 'shared', 'maker', 'roomGround.ts')
 
 function randomMap(cols: number, rows: number, seed: number): TestMapCells {
   let state = seed
@@ -56,14 +57,9 @@ describe('W82 T1 시험 맵 · 16 조합 번호', () => {
     expect(TEST_MAP_CORNERS.map((corner) => [...corner])).toEqual(fromRules)
   })
 
-  // Without game-workbench this comparison cannot run: it is skipped with its reason said (never passed unseen); with it,
-  // the comparison always runs, and a game-workbench that cannot be loaded fails the test.
-  it('game-workbench renderRoomGround가 그리는 번호와 맵 끝 처리가 같다(16 × 10, 40 × 40, 1 × 1, 3 × 7)', async (context) => {
-    if (!existsSync(GW_ROOM_GROUND)) {
-      const reason = `game-workbench가 없어 비교를 건너뜀: ${GW_ROOM_GROUND}`
-      console.warn(reason)
-      return context.skip(reason)
-    }
+  // Without game-workbench the run stops before starting (testPrereqs) unless it was told to skip this comparison;
+  // a game-workbench that cannot be loaded fails the test.
+  it.skipIf(!gw)('game-workbench renderRoomGround가 그리는 번호와 맵 끝 처리가 같다(16 × 10, 40 × 40, 1 × 1, 3 × 7)', async () => {
     for (const [cols, rows, seed] of [[16, 10, 1], [40, 40, 2], [1, 1, 3], [3, 7, 4]] as const) {
       const map = randomMap(cols, rows, seed)
       const drawn = await gwPieces(map)

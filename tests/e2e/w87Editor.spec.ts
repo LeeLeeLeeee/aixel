@@ -22,6 +22,9 @@ import { pauseIpc, prepareTaskFixture, writeTestSettings } from './taskFixture'
 import { tallCopy } from './w81AssetFixture'
 import { openStage } from './w82Tabs'
 import { pictureTools } from './w74Tasks'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python', 'onboarding')
 
 const rock = '#6b625a'
 const spray = '#e8f0f8'

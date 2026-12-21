@@ -17,6 +17,9 @@ import { createModelMotion } from '../../src/core/stages/modelMotion'
 import { opaqueBox } from '../../src/shared/mannequinHandles'
 import { sketchSpider } from '../fixtures/sketchSpider'
 import { expectMotion, openStage } from './w82Tabs'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 test.skip(!pythonPath, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')

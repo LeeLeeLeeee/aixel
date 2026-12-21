@@ -7,6 +7,9 @@ import { documentHash, StageStore } from '../../src/core/stage'
 import { openMotion, readMotion } from '../../src/core/stages/motions'
 import { tallCopy } from './w81AssetFixture'
 import { expectMotion, expectNewMotion, openSheetSource } from './w82Tabs'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('onboarding')
 
 test('6. 걷기와 등불 휘두르기 만들기', async ({}, testInfo) => {
   test.setTimeout(240_000)
