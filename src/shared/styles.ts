@@ -53,6 +53,7 @@ export interface StyleDraft {
   fields: StyleFields | null
   representativeImages: StyleImageRef[]
   inferred?: StyleEdit
+  publicationConflict?: true
 }
 
 export type StyleQuickFit =
@@ -128,7 +129,7 @@ export interface StyleAssetImage {
 export type StyleReply<T> = { ok: true; value: T } | { ok: false; error: string }
 
 export interface AixelStyleStorageApi {
-  list(root: string): Promise<StyleReply<{ styles: StyleListItem[]; unreadable: string[] }>>
+  list(root: string): Promise<StyleReply<{ styles: StyleListItem[]; unreadable: string[]; usageError?: string; recoveryError?: string }>>
   read(root: string, styleId: string, version?: number): Promise<StyleReply<LibraryStyle>>
   usage(root: string, styleId: string): Promise<StyleReply<StyleUsage>>
   save(root: string, styleId: string, expectedVersion: number, edit: StyleEdit): Promise<StyleReply<LibraryStyle>>
@@ -137,7 +138,7 @@ export interface AixelStyleStorageApi {
   createDraft(root: string): Promise<StyleReply<StyleDraft>>
   listDrafts(root: string): Promise<StyleReply<StyleDraft[]>>
   saveDraft(root: string, draft: StyleDraft): Promise<StyleReply<StyleDraft>>
-  publishDraft(root: string, draftId: string, edit: StyleEdit): Promise<StyleReply<LibraryStyle>>
+  publishDraft(root: string, draftId: string, edit: StyleEdit, expectedRevision: number): Promise<StyleReply<LibraryStyle>>
   discardDraft(root: string, draftId: string): Promise<StyleReply<void>>
   tests(root: string, target: StyleTarget): Promise<StyleReply<StyleTestResult[]>>
   removeTest(root: string, target: StyleTarget, testId: string): Promise<StyleReply<void>>

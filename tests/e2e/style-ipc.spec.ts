@@ -88,16 +88,19 @@ test('style IPC picks, pastes and copies confirmed pictures, and preserves exact
         const api = (window as unknown as StyleWindow).aixelStyles
         const { draftId } = draft
         const savedDraft = await api.saveDraft(root, { ...draft, fields: edit, representativeImages: edit.representativeImages })
-        const first = await api.publishDraft(root, draftId, edit)
+        if (!savedDraft.ok) throw new Error(savedDraft.error)
+        const staleDraft = await api.publishDraft(root, draftId, edit, draft.revision)
+        const first = await api.publishDraft(root, draftId, edit, savedDraft.value.revision)
         if (!first.ok) throw new Error(first.error)
         const { styleId } = first.value
         const second = await api.save(root, styleId, 1, { ...edit, name: '새 먹선' })
-        return { savedDraft, first, second, draftList: await api.listDrafts(root), tests: await api.tests(root, { styleId }),
+        return { savedDraft, staleDraft, first, second, draftList: await api.listDrafts(root), tests: await api.tests(root, { styleId }),
           archived: await api.read(root, styleId, 1), readImage: await api.readImage(root, { styleId }, edit.representativeImages[0]),
           stale: await api.save(root, styleId, 1, edit) }
       }, { root, draft, edit })
       const { styleId } = unwrap(published.first)
       expect(published.savedDraft).toMatchObject({ ok: true, value: { draftId: styleId } })
+      expect(published.staleDraft).toMatchObject({ ok: false, error: expect.stringContaining('초안이 바뀌었습니다') })
       expect(unwrap(published.archived)).toEqual(unwrap(published.first))
       expect(unwrap(published.second)).toMatchObject({ styleId, version: 2, name: '새 먹선' })
       expect(published.stale).toMatchObject({ ok: false, error: expect.stringContaining('판이 바뀌었습니다') })

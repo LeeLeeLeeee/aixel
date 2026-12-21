@@ -1,12 +1,12 @@
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { writeFile } from 'node:fs/promises'
+import { readFile, readdir, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { importPicture } from '../../src/core/importPicture'
 import { libraryPaths, type Library } from '../../src/core/library'
 import { createPalette, listPalettes, savePalette } from '../../src/core/palette'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
-import { createStyleDraft, listStyleDrafts, listStyles, listStyleTests, putStyleImages, readStyle, recordStyleTest, saveStyleDraft } from '../../src/core/styles'
+import { createStyleDraft, listStyleDrafts, listStyles, listStyleTests, publishStyleDraft, putStyleImages, readStyle, recordStyleTest, saveStyleDraft } from '../../src/core/styles'
 import { PALETTE_IPC } from '../../src/shared/palettes'
 import { STYLE_IPC, STYLE_RUN_IPC, type InferredStyleFields, type StyleInferenceCancelInput, type StyleInferenceInput, type StyleInferenceReply,
   type StyleReply, type StyleTarget, type StyleTestRequest, type StyleTestResult } from '../../src/shared/styles'
@@ -446,6 +446,72 @@ test('목록 오류를 복구하고 첫 저장의 새 시험 기록이 도착할
       await app.evaluate(({ ipcMain }) => ipcMain.emit('w79:b:finish-history', null))
       await expect(record).toBeVisible()
       await expect(button(page, '기록 지우기')).toBeEnabled()
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('화풍을 지울 수 없는 까닭과 보관판 충돌을 바로 보여 준다', async () => {
+  const fixture = await lnFixture('화풍 저장 충돌')
+  const lib = fixture.library
+  try {
+    const draft = await createStyleDraft(lib)
+    const [picture] = await putStyleImages(lib, draft, [{ bytes: png(8, '#113355'), name: '대표 그림' }])
+    const style = await publishStyleDraft(lib, draft.draftId, {
+      ...inferred, name: '기록할 화풍', paletteRef: null, representativeImages: [picture]
+    }, draft.revision)
+    const { representativeImages: _images, ...fields } = style
+    await writeJsonAtomic(join(libraryPaths.styles(lib.root), '.drafts', style.styleId, 'draft.json'), {
+      ...draft, revision: draft.revision + 1, fields: { ...fields, name: '복구한 초안' }
+    })
+    await symlink(join(fixture.dir, 'offline'), libraryPaths.asset(lib.root, 'offline-asset'), 'dir')
+    await writeJsonAtomic(join(libraryPaths.styles(lib.root), style.styleId, 'v2.json'), { ...style, version: 2 })
+
+    await fixture.run(async (page) => {
+      await tab(page, '화풍').click()
+      const library = page.getByRole('region', { name: '화풍 목록' })
+      await expect(button(page, '복구한 초안 · 대표 그림 0장 · 이어서 (공개 뒤 남은 작업)')).toBeVisible()
+      await expect(library.getByRole('status').filter({ hasText: '1판은 저장됐지만 초안에 추가 작업이 남아 있습니다' })).toBeVisible()
+      const unavailable = /에셋 offline-asset의 화풍 사용처를 읽을 수 없습니다.*저장소 연결을 확인/
+      await expect(library.getByRole('status').filter({ hasText: unavailable })).toBeVisible()
+      await expect(button(page, '기록할 화풍 지우기')).toBeDisabled()
+      await button(page, '기록할 화풍').click()
+      const usage = page.getByRole('region', { name: '이 화풍을 쓰는 에셋' })
+      await expect(usage.getByRole('status').filter({ hasText: unavailable })).toBeVisible()
+      await expect(button(page, '화풍 지우기')).toBeDisabled()
+      await page.getByLabel('화풍 이름').fill('다시 쓴 화풍')
+      await button(page, '새 판 저장 · 2판').click()
+      await expect(page.getByRole('status').filter({ hasText: /보관판과 현재 화풍 판의 기록이 맞지 않습니다.*확인한 뒤 다시 시도/ })).toBeVisible()
+      await expect(page.getByLabel('화풍 이름')).toHaveValue('다시 쓴 화풍')
+      expect(await readStyle(lib, style.styleId)).toEqual(style)
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('읽을 수 없는 화풍 복구 기록을 알리고 다른 화풍을 계속 저장한다', async () => {
+  const fixture = await lnFixture('화풍 복구 기록 충돌')
+  const lib = fixture.library
+  try {
+    const draft = await createStyleDraft(lib)
+    const style = await publishStyleDraft(lib, draft.draftId, {
+      ...inferred, name: '보관할 화풍', paletteRef: null, representativeImages: []
+    }, draft.revision)
+    const pending = join(libraryPaths.styles(lib.root), '.pending-edits')
+    await writeFile(join(pending, 'style.json'), '{')
+    await fixture.run(async (page) => {
+      await tab(page, '화풍').click()
+      const library = page.getByRole('region', { name: '화풍 목록' })
+      await expect(library.getByRole('status').filter({ hasText: /화풍 복구 기록 충돌.*styles\/.pending-edits/ })).toBeVisible()
+      await button(page, '보관할 화풍').click()
+      await page.getByLabel('화풍 이름').fill('계속 쓴 화풍')
+      await button(page, '새 판 저장 · 2판').click()
+      await expect.poll(async () => (await readStyle(lib, style.styleId)).name).toBe('계속 쓴 화풍')
+      const files = await readdir(pending)
+      expect(files).toHaveLength(1)
+      expect(await readFile(join(pending, files[0]), 'utf8')).toBe('{')
     })
   } finally {
     await fixture.dispose()

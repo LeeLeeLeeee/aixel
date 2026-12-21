@@ -28,8 +28,8 @@ async function reply<T>(root: string, work: (lib: Library) => Promise<T>): Promi
   }
 }
 
-function checkId(id: string): void {
-  if (typeof id !== 'string' || !id || id.startsWith('.') || /[/\\\0]/.test(id)) {
+function checkId(id: string, allowLeadingDot = false): void {
+  if (typeof id !== 'string' || !id || (!allowLeadingDot && id.startsWith('.')) || /[/\\\0]/.test(id)) {
     throw new Error('저장 경로를 읽을 수 없습니다.')
   }
 }
@@ -118,7 +118,7 @@ async function copyAssetImage(lib: Library, target: StyleTarget, source: InputVe
 }
 
 async function gameStyle(lib: Library, gameId: string): Promise<StyleRef | null> {
-  checkId(gameId)
+  checkId(gameId, true)
   try {
     const profile = await readProfile(lib, gameId)
     if (profile.gameId !== gameId) throw new Error('게임 프로필을 읽을 수 없습니다.')
@@ -161,8 +161,8 @@ export function registerStyleIpc(): void {
   ipcMain.handle(STYLE_IPC.createDraft, (_event, root: string) => reply(root, createStyleDraft))
   ipcMain.handle(STYLE_IPC.listDrafts, (_event, root: string) => reply(root, listStyleDrafts))
   handleErrorIpc(STYLE_IPC.saveDraft, '스타일 저장', 'ipc-rejected', (_event, root: string, draft: StyleDraft) => reply(root, (lib) => saveStyleDraft(lib, draft)))
-  handleErrorIpc(STYLE_IPC.publishDraft, '스타일 저장', 'ipc-rejected', (_event, root: string, draftId: string, edit: StyleEdit) =>
-    reply(root, (lib) => publishStyleDraft(lib, draftId, edit)))
+  handleErrorIpc(STYLE_IPC.publishDraft, '스타일 저장', 'ipc-rejected', (_event, root: string, draftId: string, edit: StyleEdit, expectedRevision: number) =>
+    reply(root, (lib) => publishStyleDraft(lib, draftId, edit, expectedRevision)))
   ipcMain.handle(STYLE_IPC.discardDraft, (_event, root: string, draftId: string) =>
     reply(root, (lib) => discardStyleDraft(lib, draftId)))
   ipcMain.handle(STYLE_IPC.tests, (_event, root: string, target: StyleTarget) => reply(root, (lib) => listStyleTests(lib, target)))

@@ -138,7 +138,7 @@ test('W97 02 시안에서 토리의 픽셀 그림 받기', async () => {
       name: '등불 마을', description: '모자와 손, 등불의 실루엣이 뚜렷함.',
       representativeImages: await putStyleImages(lib, styleDraft, [{ bytes, name: '마을 주민' }]),
       paletteRef: null, pixelization: { outline: { mode: 'keep' }, dithering: 'off', edgeMidtones: false }
-    })
+    }, styleDraft.revision)
     const { asset } = await createCharacter(lib.root, {
       name: '등불지기 토리', request: '등불을 들고 둥근 모자를 쓴 토리', gameId: null, partRig: 'biped',
       mannequin: false, styleRef: { styleId: style.styleId, version: style.version }

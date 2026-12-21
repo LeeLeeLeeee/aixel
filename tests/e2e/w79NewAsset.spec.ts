@@ -42,7 +42,7 @@ async function setupStyles(lib: Library) {
     subject: '경비병', edit, version: null, image: firstPicture,
     quickFit: { state: 'failed', error: '시험 변환 실패' }
   })
-  const first = await publishStyleDraft(lib, draft.draftId, edit)
+  const first = await publishStyleDraft(lib, draft.draftId, edit, draft.revision)
   const latest = await saveStyle(lib, first.styleId, first.version, { ...edit, name: '새 먹선', pixelization: { ...edit.pixelization, edgeMidtones: true } })
   const [testPicture] = await putStyleImages(lib, latest, [{ bytes: await readFile(drawings[2]), name: '2판 경비병' }])
   await recordStyleTest(lib, latest, {
