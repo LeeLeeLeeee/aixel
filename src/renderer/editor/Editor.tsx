@@ -2299,6 +2299,16 @@ export function Editor({
           toggle={wsSpread} keyHint="⌥" onClick={() => setWsSpread(!wsSpread)} /> : null}
         {poseControls ? <IconButton icon="split" label={part && !joined(part) ? '도는 점 합치기' : '도는 점 나누기'} tip="below"
           disabledWhy={part ? null : '부위 고르기 먼저'} onClick={() => part && (joined(part) ? splitPivot(part.id) : joinPivot(part))} /> : null}
+        {rig?.directionSetup && !fence.kind ? <>
+          {rig.directionSetup.review.length > 0 ? <details>
+            <summary>직접 확인할 관절 {rig.directionSetup.review.length}개</summary>
+            <span>{rig.directionSetup.review.map((id) => partLabel(id, rig.partNames)).join(', ')}</span>
+          </details> : null}
+          <span>회전 연결부 밑칠 {rig.directionSetup.seamCells}칸</span>
+        </> : null}
+        {part && rig?.repairEndParts?.includes(part.id) && !fence.kind ? <button className="ws-btn" type="button"
+          disabled={comparing}
+          onClick={() => act({ type: 'rigRepairEnd', partId: part.id })}>끝점 다시 맞추기</button> : null}
         {reasonFor ? <input className="ws-input" aria-label="확정 까닭" placeholder="그대로 확정하는 까닭" maxLength={CONFIRM_REASON_LIMIT}
           value={reason} onChange={(e) => setReason(e.target.value)} /> : null}
         {!layerPaint && (showUnderlay || onionShown.length) ? <EditorOpacity label="보기 투명도" value={showUnderlay ? underlayOpacity : onionOpacity}

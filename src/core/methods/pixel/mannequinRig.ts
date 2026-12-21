@@ -175,7 +175,7 @@ export function modelFolderJson(fit: MannequinFit, width: number, height: number
   return { parts: mask.parts, mask: rows, silhouettes }
 }
 
-export function rigCutModel(fit: MannequinFit, picture: Rgba, skeleton?: RigSkeleton) {
+export function rigCutModel(fit: MannequinFit, picture: Rgba, skeleton?: RigSkeleton): ReturnType<typeof modelFolderJson> {
   const drawn = skeleton?.body === 'custom' ? drawnSideLegMask(fit, posedModel(fit), picture, skeleton) : null
   return drawn ??
     modelFolderJson(fit, picture.width, picture.height)

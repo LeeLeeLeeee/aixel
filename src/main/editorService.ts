@@ -12,6 +12,8 @@ import type { CellsChange } from '../core/methods/pixel/cells'
 import { addLayer, addPaletteColor, addReferenceLayer, deleteReferenceLayer, editPaletteColor, moveLayer, referenceDeleteWhy, renameLayer, setLayerVisible } from '../core/methods/pixel/docChanges'
 import { isLegacyGroundShadow, type Cel, type Layer, type PixelDocument, type RigPartLayer } from '../core/methods/pixel/document'
 import { placeDither } from '../core/methods/pixel/ditherMarks'
+import { skeletonFromModel } from '../core/methods/pixel/mannequinRig'
+import { directionPartsInputs } from '../core/stages/directionParts'
 import { mannequinLayer } from '../core/methods/pixel/mannequin'
 import { setRamp } from '../core/methods/pixel/docChanges'
 import { recutPartFence, assertAppliedRigGuides, rigGuideHash, setupGuideState, cutNumbers, cutsUsingShape, deleteShape, duplicateShape, findRigLayer, moveCells, paintShape, plannedPlacements, rebuildCuts, reorderParts, resetFrameOrder, rigLayerAt, setJoints, setPartOrder, setPartJoinedPoint, setPartPoint, shapeDeleteBlocker } from '../core/methods/pixel/rigChanges'
@@ -255,7 +257,7 @@ export class EditorSession {
     if (!(await stage.hasDraft())) {
       const latest = await stage.latestVersion()
       if (!latest) throw new Error('작업본도 확정한 판도 없는 빈 에셋이라 열 그림이 없습니다')
-      const origin = stageId === '06-parts' ? await confirmedPartsOrigin(stage, latest) : rigStageKind(stageId) === 'joints' ? { inputs: latest.inputs, startedFrom: versionRef(asset, latest) } : undefined
+      const origin = stageId === '06-parts' ? await confirmedPartsOrigin(stage, latest) : (rigStageKind(stageId) === 'joints' || partsStageDirection(stageId)) ? { inputs: latest.inputs, startedFrom: versionRef(asset, latest) } : undefined
       await stage.createDraft(latest.document, 'human', origin)
     }
     const session = new EditorSession(lib.root, asset, stage)
@@ -706,6 +708,13 @@ export class EditorSession {
       ...(reference && { reference: { png: pngUrl(encodePng(reference)), width: reference.width, height: reference.height } }),
       bones: sk ? sk.bones.map((b) => b.id) : [],
       ...(partNames ? { partNames: { ...partNames } } : {}),
+      ...(layer.directionSetup ? { directionSetup: { review: layer.directionSetup.review, seamCells: layer.directionSetup.seamCells } } : {}),
+      ...(partsStageDirection(this.stage.stageId) && sk ? { repairEndParts: layer.parts.flatMap(({ id, joint }) => {
+        if (!joint) return []
+        const bone = sk.bones.find((item) => item.id === joint)
+        const hasChild = sk.bones.some((item) => item.parent === joint)
+        return sk.tips[joint] || (!hasChild && Object.values(sk.ik).some(({ bones }) => bones[1] === joint || bones[1] === bone?.parent)) ? [id] : []
+      }) } : {}),
       needsRebuild: layer.needsRebuild && layer.needsRebuild.length > 0 ? `컷 ${cutNumbers(doc, layer.needsRebuild)}` : null,
       rebuildCuts: doc.frames.map((f) => f.id).filter((id) => layer.needsRebuild?.includes(id)),
       structureWhy: kind === 'motion' ? RIG_STRUCTURE_WHY : null,
@@ -975,6 +984,34 @@ export class EditorSession {
         const changes = setPartPoint(doc, layer.id, action.partId, action.which, { ...action, keepDrawn })
         if (action.join) return { changes, reason: `${name(action.partId)} 도는 점을 붙는 점에 합침` }
         return { changes, reason: `${name(action.partId)} ${eul(action.which === 'anchor' ? '붙는 점' : '도는 점')} ${moved}` }
+      }
+      case 'rigRepairEnd': {
+        const direction = partsStageDirection(this.stage.stageId)
+        const skeleton = layer.skeleton
+        const part = layer.parts.find(({ id }) => id === action.partId)
+        if (!direction || !part || !skeleton?.body) throw new Error('방향 부위에서 고른 부위의 끝점을 다시 맞출 수 있습니다')
+        const inputs = origin?.inputs.length ? origin.inputs : (await this.stage.latestVersion())?.inputs ?? []
+        const { fit, picture } = await directionPartsInputs(this.asset, inputs, direction)
+        const model = skeletonFromModel(fit, skeleton.body, picture)
+        const bone = model.bones.find(({ id }) => id === part.joint)
+        const currentBone = skeleton.bones.find(({ id }) => id === part.joint)
+        if (!bone || !currentBone) throw new Error('고른 부위의 모형 관절이 없습니다')
+        // Keep the model's local end offset, with the joint where the person put it.
+        const atPivot = (point: { x: number; y: number }) => ({
+          x: currentBone.pivot.x + point.x - bone.pivot.x,
+          y: currentBone.pivot.y + point.y - bone.pivot.y
+        })
+        const tip = model.tips[bone.id]
+        const before = skeleton.tips[bone.id]
+        const tips = tip && before ? { [bone.id]: { before, after: atPivot(tip) } } : {}
+        const ends = Object.fromEntries(Object.entries(model.ik).flatMap(([id, chain]) => {
+          const current = skeleton.ik[id]
+          const lower = chain.bones[1]
+          const terminal = bone.parent === lower && chain.end.x === bone.pivot.x && chain.end.y === bone.pivot.y
+          if (!current || (!terminal && (lower !== bone.id || model.bones.some((child) => child.parent === lower)))) return []
+          return [[id, { before: current.end, after: atPivot(chain.end) }]]
+        }))
+        return { changes: setJoints(doc, layer.id, { tips, ends }), reason: `${name(part.id)} 끝점 다시 맞춤` }
       }
       case 'rigOrder':
         return { changes: setPartOrder(doc, layer.id, action.partId, action), reason: `${eul(name(action.partId))} ${action.after > action.before ? '앞으로' : '뒤로'}` }

@@ -14,11 +14,12 @@ import type { RigFolderJson } from '../../src/core/methods/pixel/rigFolder'
 import type { PixelDocument, RigPartLayer } from '../../src/core/methods/pixel/document'
 import { guideImage, initialFit, mannequinLayer } from '../../src/core/methods/pixel/mannequin'
 import { findRigLayer, setPartJoinedPoint } from '../../src/core/methods/pixel/rigChanges'
+import { alignDirectionJoints, pairedPart, applyDirectionJoints, shiftedDirectionCut } from '../../src/core/methods/pixel/directionJoints'
 import { skeletonFromModel } from '../../src/core/methods/pixel/mannequinRig'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel, type Rgba } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { acceptPixelStage, confirmStage, createCharacter, listStages, openStage, prepareStageRun, runPixelStage } from '../../src/core/stages'
-import { directionPartsInputs, directionPlacements, flipNotice, legacyDirectionPlacements, nearSides } from '../../src/core/stages/directionParts'
+import { basisColorOwners, runDirectionParts, directionPartsInputs, directionPlacements, flipNotice, legacyDirectionPlacements, nearSides } from '../../src/core/stages/directionParts'
 import { completeRigStageCli, prepareRigStageCli } from '../../src/core/stages/rigStageCli'
 import { createModelMotion, planFromModel } from '../../src/core/stages/modelMotion'
 import { poseContext } from '../../src/core/stages/motionPose'
@@ -53,6 +54,95 @@ function box(): Rgba {
 
 const QUARTER = { azimuth: 315, elevation: 30 }
 const quarterFit = (): MannequinFit => ({ ...initialFit('humanoid', QUARTER, box()), rest: {} })
+
+it.each([
+  ['top', { x: 0, y: -5 }],
+  ['side', { x: 6, y: 1 }],
+  ['quarter', { x: -4, y: -4 }]
+] as const)('%s: 08은 색 경계가 분명한 관절만 옮기고 가려진 관절을 알린다', (_, delta) => {
+  const picture = blankImage(32, 24)
+  const mask = Array.from({ length: 24 }, () => Array<number>(32).fill(-1))
+  const visible: [number, number][] = []
+  const x0 = 12
+  for (let y = 8; y < 13; y++) for (let x = x0; x < x0 + 5; x++) {
+    mask[y][x] = 0
+    visible.push([x, y])
+    setPixel(picture, x, y, '#c0602e')
+  }
+  for (const [x, y] of visible) setPixel(picture, x + delta.x, y + delta.y, '#22bb88')
+  const point = { x: x0 + 2, y: 10 }
+  const skeleton: ReturnType<typeof skeletonFromModel> = {
+    body: 'biped', groundY: 22, height: 28, slots: [], ik: {}, rest: null,
+    bones: [
+      { id: 'near', parent: 'root', partId: 'near', pivot: point, radius: 2, side: 'near' },
+      { id: 'far', parent: 'root', partId: 'far', pivot: point, radius: 2, side: 'far' }
+    ],
+    tips: { near: { x: point.x, y: 12 } }
+  }
+  const cut = { mask, parts: ['near', 'far'], silhouettes: { near: visible, far: visible } }
+  const owners = new Map([['#22bb88', 'near'], ['#c0602e', 'root']])
+  const fit = alignDirectionJoints(cut, skeleton, picture, owners)
+  expect(fit).toEqual({ shifts: { near: delta }, review: ['far'] })
+  applyDirectionJoints(skeleton, fit.shifts)
+  expect(skeleton.bones.map(({ pivot }) => pivot)).toEqual([{ x: point.x + delta.x, y: point.y + delta.y }, point])
+  expect(skeleton.tips.near).toEqual({ x: point.x + delta.x, y: 12 + delta.y })
+  const movedCut = shiftedDirectionCut(cut, skeleton, picture, fit.shifts, owners)
+  expect(movedCut.mask[point.y][point.x]).toBe(-1)
+  expect(movedCut.mask[8 + delta.y][x0 + delta.x]).toBe(0)
+  const empty = alignDirectionJoints(cut, skeleton, picture, new Map())
+  expect(empty).toEqual({ shifts: {}, review: ['near', 'far'] })
+})
+
+it.each([false, true])('좌우 같은 색은 각각의 근거가 있을 때만 맞춘다 (%s)', (separate) => {
+  const picture = blankImage(48, 32)
+  const mask = Array.from({ length: 32 }, () => Array<number>(48).fill(-1))
+  const parts = ['arm_l', 'arm_r', 'ear']
+  const silhouettes: Record<string, [number, number][]> = { arm_l: [], arm_r: [] }
+  const bones = parts.map((id, i) => ({
+    id, partId: id, parent: 'root', pivot: { x: 12 + i * 16, y: 16 }, radius: 2
+  }))
+  for (const [i, { id, pivot }] of bones.slice(0, 2).entries()) {
+    for (let y = 14; y < 19; y++) for (let x = pivot.x - 2; x <= pivot.x + 2; x++) {
+      mask[y][x] = i
+      silhouettes[id].push([x, y])
+      setPixel(picture, x + (separate ? 0 : 20 - pivot.x), y - 5, '#22bb88')
+    }
+  }
+  const skeleton = { body: 'biped' as const, groundY: 30, height: 56, bones, tips: {}, ik: {}, rest: null }
+  expect(alignDirectionJoints({ mask, parts, silhouettes }, skeleton, picture, new Map([['#22bb88', 'arm_side']]))).toEqual(
+    separate ? { shifts: { arm_l: { x: 0, y: -5 }, arm_r: { x: 0, y: -5 } }, review: ['ear'] }
+      : { shifts: {}, review: ['arm_l', 'arm_r', 'ear'] }
+  )
+})
+
+it('512×512 보정은 이동 후보마다 실루엣의 모든 칸을 다시 세지 않는다', () => {
+  const picture = blankImage(512, 512)
+  const mask = Array.from({ length: 512 }, () => Array<number>(512).fill(-1))
+  const parts = Array.from({ length: 16 }, (_, i) => `part-${i}`)
+  const owners = new Map<string, string>()
+  const silhouettes: Record<string, [number, number][]> = {}
+  const bones = parts.map((id, i) => {
+    const x0 = (i % 4) * 128
+    const y0 = Math.floor(i / 4) * 128
+    const color = `#2200${i.toString(16).padStart(2, '0')}`
+    owners.set(color, id)
+    const cells: [number, number][] = []
+    for (let y = y0; y < y0 + 128; y++) for (let x = x0; x < x0 + 128; x++) {
+      mask[y][x] = i
+      cells.push([x, y])
+      if (x + 5 < 512) setPixel(picture, x + 5, y, color)
+    }
+    silhouettes[id] = cells
+    return { id, partId: id, parent: 'root', pivot: { x: x0 + 64, y: y0 + 64 }, radius: 2 }
+  })
+  const skeleton = { body: 'biped' as const, groundY: 511, height: 512, bones, tips: {}, ik: {}, rest: null }
+  const start = performance.now()
+  const fit = alignDirectionJoints({ mask, parts, silhouettes }, skeleton, picture, owners)
+  const elapsed = performance.now() - start
+  console.info(`512×512 / 16 parts: ${elapsed.toFixed(1)} ms`)
+  expect(fit.shifts['part-0']).toEqual({ x: 5, y: 0 })
+  expect(elapsed).toBeLessThan(1200)
+})
 
 describe('여러 방향의 바탕 (M10f)', () => {
   it('그리지 않은 거울 방향만 뒤집기로 채운다', () => {
@@ -435,6 +525,33 @@ describe.skipIf(!pythonPath)('쿼터뷰 두발: 07 → 08 → 방향 동작 → 
     const separateRig = rigIn((await stage.readDraft()).document)
     expect(separateRig.skeleton!.bones).toEqual(bones)
     expect(separateRig.skeleton!.ik.leg_l.end).toEqual(separateEnd)
+    const staleTip = { x: movedTip.x - 2, y: movedTip.y - 1 }
+    await session.act({ type: 'rigJoint', kind: 'tip', name: 'foot_l', before: movedTip, after: staleTip })
+    const shoeShape = separateRig.shapes.find(({ partId }) => partId === foot.id)!
+    const shoe = decodePng(await asset.blobs.get(shoeShape.image))
+    const solid = Math.floor(shoe.data.findIndex((value, index) => index % 4 === 3 && value > 0) / 4)
+    const x = solid % shoe.width
+    const y = Math.floor(solid / shoe.width)
+    const before = pixelAt(shoe, x, y)
+    const color = edited.palette.find((value) => value !== before)!
+    await session.act({ type: 'rigPaint', shapeId: shoeShape.id, cells: [{ x, y, before, after: color }] })
+    const splitPivot = { x: after.x + 2, y: after.y }
+    await session.act({ type: 'rigPoint', partId: foot.id, which: 'pivot', before: after, after: splitPivot })
+    const beforeRepair = (await stage.readDraft()).document
+    expect(rigIn(beforeRepair).parts.find(({ id }) => id === foot.id)?.pivot).toEqual(splitPivot)
+    expect(rigIn(beforeRepair).skeleton!.bones).toEqual(bones)
+    expect(rigIn(beforeRepair).shapes).not.toEqual(separateRig.shapes)
+    await session.act({ type: 'rigRepairEnd', partId: foot.id })
+    const repaired = rigIn((await stage.readDraft()).document)
+    expect(repaired).toEqual({
+      ...rigIn(beforeRepair),
+      skeleton: { ...separateRig.skeleton!, ik, tips }
+    })
+    await session.undo()
+    expect((await stage.readDraft()).document).toEqual(beforeRepair)
+    await session.undo()
+    await session.undo()
+    await session.undo()
     await session.undo()
     await session.undo()
     await session.act({ ...move, which: 'both' })
@@ -550,6 +667,34 @@ describe.skipIf(!pythonPath)('쿼터뷰 두발: 07 → 08 → 방향 동작 → 
     expect(assetJson.motions['걷기-ne']).toMatchObject({ of: '걷기', dir: 'ne' })
   }, 600_000)
 
+  it('06에서 완전히 가려진 부위의 색도 08이 공유색으로 본다', async () => {
+    const asset = await openAsset(await openLibrary(root), assetId)
+    const stage = new StageStore<PixelDocument>(asset, '06-parts')
+    const basis = (await stage.latestVersion())!
+    const doc = structuredClone(basis.document)
+    const layer = rigIn(doc)
+    const [back, front] = layer.parts.filter(({ role }) => role !== 'fx')
+      .filter((part, i, parts) => parts.findIndex(({ id }) => pairedPart(id) === pairedPart(part.id)) === i)
+    doc.palette.push('#aa0000', '#00aa00')
+    const red = blankImage(1, 1)
+    setPixel(red, 0, 0, '#aa0000')
+    const frontArt = blankImage(2, 1)
+    setPixel(frontArt, 0, 0, '#aa0000')
+    setPixel(frontArt, 1, 0, '#00aa00')
+    const placements = layer.frames[doc.frames[0].id]
+    for (const [part, image] of [[back, red], [front, frontArt]] as const) {
+      const placement = placements.find(({ partId }) => partId === part.id)!
+      const shape = layer.shapes.find(({ id }) => id === placement.shapeId)!
+      shape.image = await asset.blobs.put(encodePng(image), 'png')
+      Object.assign(placement, { x: 8, y: 8, swap: {} })
+    }
+    layer.frames[doc.frames[0].id] = placements.filter(({ partId }) => [back.id, front.id].includes(partId))
+    const fixture = new StageStore<PixelDocument>(asset, '06-colour-fixture')
+    await fixture.createDraft(doc, 'human', { inputs: basis.inputs, startedFrom: null })
+    const version = await fixture.commitVersion('human')
+    expect(await basisColorOwners(asset, versionRef(asset, version))).toEqual(new Map([['#00aa00', pairedPart(front.id)]]))
+  })
+
   it('06 그림이 바뀌면 07을 다시 확정할 때까지 보내기를 막고 07에서 그린 방향을 말한다', async () => {
     const asset = await openAsset(await openLibrary(root), assetId)
     const parts = (await new StageStore<PixelDocument>(asset, '06-parts').latestVersion())!
@@ -611,6 +756,14 @@ describe.skipIf(!pythonPath)('쿼터뷰 두발: 07 → 08 → 방향 동작 → 
       target: target(parts.stageId), worker: { type: 'app', job: 'script', name: '부위' },
       task: { kind: 'stage' }, seenDraftHash: view.draft?.documentHash ?? null
     }, options)
+    expect(run.draft?.origin).toBeTruthy()
+    const stale = { ...run, draft: structuredClone(run.draft!) }
+    stale.draft.origin!.inputs[0].hash = oldParts!.inputs[0].hash
+    expect(stale.draft.origin!.inputs[0].hash).not.toBe(run.inputs[0].hash)
+    const recut = await runDirectionParts(stale, join(root, 'scaled-parts'), options)
+    expect(rigIn(recut.document).directionSetup).toMatchObject({ seamCells: expect.any(Number), review: expect.any(Array) })
+    expect(recut.checks.some(({ id }) => id === 'direction-seams')).toBe(true)
+
     await acceptPixelStage(run, await runPixelStage(run, join(root, 'scaled-parts')), 'r-scaled-parts')
     await confirmStage(target(parts.stageId), (await openStage(target(parts.stageId))).draft!.documentHash)
     const setup = (await parts.latestVersion())!

@@ -11,9 +11,9 @@ import rig2d
 from pixel import darkest, load_rgba
 from rig_io import part_name, read_json, run_tool, write_json
 from split_pkg.flex_review import crumb_clusters, crumbs, review_parts
-from split_pkg.geometry import fitted, on_canvas
+from split_pkg.geometry import fitted, on_canvas, part_text
 from split_pkg.guides import bounds_status, load_guides
-from split_pkg.hidden_fill import DRAW_MIN, complete, draw_inputs, limbs, take_drawn
+from split_pkg.hidden_fill import DRAW_MIN, complete, draw_inputs, limbs, seam_underpaint, take_drawn
 from split_pkg.joints import joint_checks, joints_image, propose
 from split_pkg.moves import stage_moves
 from split_pkg.segment import cut
@@ -130,6 +130,25 @@ def parts_split(request, root, out):
         return result
 
 
+def keep_seam_without_crumbs(images, index, painted, line):
+    """Discard new underpaint that breaks into crumbs when a covering layer is hidden."""
+    original = images[index]
+    before = crumbs(images, line)
+    result = painted.copy()
+    images[index] = result
+    while True:
+        added = (result[..., 3] > 0) & (original[..., 3] == 0)
+        new = np.logical_or.reduce([after & ~old for after, old in zip(crumbs(images, line), before)])
+        if not new.any():
+            return result, int(added.sum())
+        scrap = added & new
+        if not scrap.any():
+            # The extra paint changed whether existing pixels look like crumbs, without being one itself.
+            images[index] = original
+            return original, 0
+        result[scrap] = original[scrap]
+
+
 def split_to(request, root, out, base, rig, colors, line, mats, edits, guides):
     locked = cut_parts(request, root, out, base, rig, colors, line, mats, edits, guides=guides)
     if "mask" in (rig.get("model") or {}) or rig.get("body") == "custom":
@@ -158,6 +177,22 @@ def split_to(request, root, out, base, rig, colors, line, mats, edits, guides):
             locked = cut_parts(request, root, out, base, rig, colors, line, mats, edits, auto, guides=guides)
     rig, parts = rig2d.load(out)
     slots, images = layout(rig, parts)
+    seam_cells = 0
+    if request.get("fillSeams"):
+        before = parts.copy()
+        seam_underpaint(rig, slots, images, parts, locked, line)
+        symbols = {color: sym for sym, color in rig["symbols"].items() if color is not None}
+        for i, slot in enumerate(slots):
+            name = slot["part"]
+            if parts[name] is before[name]:
+                continue
+            image, kept = keep_seam_without_crumbs(images, i, parts[name]["img"], line)
+            seam_cells += kept
+            if kept:
+                parts[name] = {"at": [0, 0], "img": image}
+                (out / "parts" / f"{name}.json").write_text(part_text(image, symbols), encoding="utf-8")
+            else:
+                parts[name] = before[name]
     assert_composite(base, composite(rig, parts))
     if guides is not None:
         problems = guides.empty(images)
@@ -167,7 +202,7 @@ def split_to(request, root, out, base, rig, colors, line, mats, edits, guides):
         if bounds:
             raise ValueError(bounds_status(bounds))
     save_base(base, out, rig)
-    return {"rig": "rig.json", "parts": [s["part"] for s in slots]}
+    return {"rig": "rig.json", "parts": [s["part"] for s in slots], **({"seamCells": seam_cells} if request.get("fillSeams") else {})}
 
 
 def cut_parts(request, root, out, base, rig, colors, line, mats, edits, auto=(), *, guides=None):

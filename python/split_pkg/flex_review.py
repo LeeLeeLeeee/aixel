@@ -287,7 +287,7 @@ def review_parts(out, sent, rig, parts, base, line, mats, *, skips=None, look=Fa
     if inspect_hidden or inspect_tiny or inspect_bones:
         for i, img in enumerate(images):
             top[img[..., 3] > 0] = i
-    connections, misassigned = part_checks.check(rig, names, images, mats, out / "review", line,
+    connections, misassigned = part_checks.check(rig, parts, names, images, mats, out / "review", line,
                                                    inspect_joints=inspect_joints, inspect_assignment=inspect_assignment)
     lost = crumbs(images, line)
     parts_sheet(images, names, lost, out / "review" / "parts-sheet.png")

@@ -202,6 +202,8 @@ export interface EditorRig {
   parts: EditorRigPart[]
   /** W75: a body plan made of parts names its own parts (물고기 `fin_l` → 왼 가슴지느러미); absent on 사람형·네발. */
   partNames?: Record<string, string>
+  directionSetup?: { review: string[]; seamCells: number }
+  repairEndParts?: string[]
   guides?: PartGuides
   guidesEditable?: boolean
   guideChoices?: GuideChoices
@@ -272,6 +274,7 @@ export type EditorAction =
   | { type: 'addLayer'; kind: 'pixel' | 'fx'; name: string }
   /** W70b 붙는 점 하나로: `both` moves a joined point (anchor and pivot on one cell); `join` puts the pivot back on the
    * anchor (「도는 점 합치기」). */
+  | { type: 'rigRepairEnd'; partId: string }
   | { type: 'rigPoint'; partId: string; which: 'anchor' | 'pivot' | 'both'; before: { x: number; y: number }; after: { x: number; y: number }; join?: true }
   | { type: 'rigOrder'; partId: string; before: number; after: number }
   | { type: 'rigReorder'; frameId: string; partId: string; to: number; scope: 'frame' | 'all' }

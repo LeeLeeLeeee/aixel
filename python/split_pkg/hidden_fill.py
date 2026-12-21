@@ -2,6 +2,7 @@
 from hashlib import sha256
 
 import numpy as np
+import rig2d
 from PIL import Image
 
 from part_checks import JOINT_ANGLE, MOTION_RULES, joint_radius, joint_size, moving_joints, rotate
@@ -10,6 +11,99 @@ from image_ops import label_components as label, N4, N8
 
 from .geometry import along, half_thickness, HIDDEN_PX, joints_of, part_text, read, segments
 from .segment import cleared_hidden, grow, held, line_mask, model_silhouettes, part_bones, small_pieces, surface
+
+
+def seam_underpaint(rig, slots, images, parts, locked, line=None):
+    """Extend a covered attachment where turning the joint would expose a gap."""
+    by_name = dict(zip((s["part"] for s in slots), images))
+    order = {name: i for i, name in enumerate(by_name)}
+    masks = {name: img[..., 3] > 0 for name, img in by_name.items()}
+    blocked = np.zeros(images[0].shape[:2], bool) if locked is None else locked.copy()
+    for edit in rig.get("edits", []):
+        for x, y in edit["cells"]:
+            if 0 <= y < blocked.shape[0] and 0 <= x < blocked.shape[1]:
+                blocked[y, x] = True
+    cleared = cleared_hidden(rig.get("edits", []))
+    yy, xx = np.ogrid[:blocked.shape[0], :blocked.shape[1]]
+    joints = list(moving_joints(rig, masks))
+    parents = {joint["part"]: joint["parent"] for joint in joints}
+    covered_at_rest = np.logical_or.reduce(list(masks.values()))
+    count = 0
+
+    def available(name, seam):
+        result = seam.copy()
+        for x, y in cleared.get(name, ()):
+            if 0 <= y < result.shape[0] and 0 <= x < result.shape[1]:
+                result[y, x] = False
+        return result
+
+    for joint in joints:
+        child = joint["part"]
+        if not masks[child].any():
+            continue
+        # A thin attachment can leave the seam next to a larger ancestor instead.
+        behind, in_front = [], []
+        parent = parents.get(child)
+        while parent is not None:
+            if masks[parent].any():
+                (behind if order[parent] < order[child] else in_front).append(parent)
+            parent = parents.get(parent)
+        width, wrong_side = joint_size(rig, joint, masks[child])
+        if wrong_side or not (behind or in_front):
+            continue
+        radius = max(joint_radius(width), width / 2 + 2)
+        x, y = joint["pivot"]
+        near = ~blocked & ((xx - x) ** 2 + (yy - y) ** 2 <= radius ** 2)
+        poses = [{**rig2d.SETUP, "rot": {joint["joint"]: angle}} for angle in (-JOINT_ANGLE, JOINT_ANGLE)]
+        gaps = [covered_at_rest & (rig2d.compose(rig, parts, pose, cache={})[0][..., 3] == 0) for pose in poses]
+        seam = near & masks[child] & (gaps[0] | gaps[1])
+        # A stationary back layer can fill the exposed cells directly.
+        for _ in range(2):
+            for parent in behind:
+                back = by_name[parent]
+                own = back[..., 3] > 0
+                add = available(parent, seam) & ~own & grow(own)
+                if not add.any():
+                    continue
+                colors = continued(back, add, own, line)
+                if colors is None:
+                    continue
+                back = back.copy()
+                back[add] = colors
+                by_name[parent] = back
+                parts[parent] = {"at": [0, 0], "img": back}
+                count += int(add.sum())
+                seam &= ~add
+        if not in_front:
+            continue
+        # The back layer can also be the one that turns. Bring the exposed area back to its setup position.
+        gaps = [covered_at_rest & (rig2d.compose(rig, parts, pose, cache={})[0][..., 3] == 0) for pose in poses]
+        toward_gap = rotate(gaps[0], joint["pivot"], JOINT_ANGLE) | rotate(gaps[1], joint["pivot"], -JOINT_ANGLE)
+        cover = np.logical_or.reduce([masks[parent] for parent in in_front])
+        seam = available(child, near & cover & toward_gap)
+        back = by_name[child].copy()
+        filled = 0
+        for _ in range(2):
+            own = back[..., 3] > 0
+            add = seam & ~own & grow(own)
+            if not add.any():
+                break
+            colors = continued(back, add, own, line)
+            if colors is None:
+                break
+            back[add] = colors
+            filled += int(add.sum())
+        if not filled:
+            continue
+        previous = parts[child]
+        parts[child] = {"at": [0, 0], "img": back}
+        new_gaps = [covered_at_rest & (rig2d.compose(rig, parts, pose, cache={})[0][..., 3] == 0) for pose in poses]
+        if any((b & ~a).any() for a, b in zip(gaps, new_gaps)) or not any((a & ~b).any() for a, b in zip(gaps, new_gaps)):
+            parts[child] = previous
+            continue
+        by_name[child] = back
+        count += filled
+    return count
 
 
 def hull(mask):

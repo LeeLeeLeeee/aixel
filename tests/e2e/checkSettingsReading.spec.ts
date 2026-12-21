@@ -518,6 +518,15 @@ test('방향별 부위에서 함께 붙은 점을 끌면 관절도 옮겨지고 
       await button(page, '직접 고치기').click()
       const canvas = page.locator('.ed-hit')
       await expect(canvas).toBeVisible()
+      const review = page.getByText(/^직접 확인할 관절 \d+개$/)
+      await expect(review).toBeInViewport()
+      await review.click()
+      await expect(review.locator('..').locator('span')).toBeInViewport()
+      await review.click()
+      const seamCount = page.getByText(/^회전 연결부 밑칠 \d+칸$/)
+      await expect(seamCount).toBeInViewport()
+      expect(rig.directionSetup?.review.length).toBeGreaterThan(0)
+      await expect(seamCount).toHaveText(`회전 연결부 밑칠 ${rig.directionSetup?.seamCells}칸`)
       const box = await canvas.boundingBox()
       if (!box) throw new Error('편집 칸이 보이지 않습니다')
       const zoom = box.width / original.width
@@ -547,6 +556,12 @@ test('방향별 부위에서 함께 붙은 점을 끌면 관절도 옮겨지고 
         const report = await readFile(join(stage.dir, 'checks', `${hash}.json`), 'utf8').catch(() => null)
         return report !== null && JSON.parse(report).checks.some(({ id, picture }: { id: string; picture?: string }) => id === 'flex' && picture)
       }).toBe(true)
+      const report = JSON.parse(await readFile(join(stage.dir, 'checks', `${hash}.json`), 'utf8'))
+      expect(report.checks).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: 'direction-joints-review', amount: `${rig.directionSetup?.review.length}개` }),
+        expect.objectContaining({ id: 'direction-seams', amount: `${rig.directionSetup?.seamCells}칸` })
+      ]))
+      expect(findRigLayer((await stage.readDraft()).document)?.directionSetup).toEqual(rig.directionSetup)
       expect(await fake.styleCalls()).toEqual([])
     } finally { await app.close() }
   } finally { await rm(temp, { recursive: true, force: true }) }
