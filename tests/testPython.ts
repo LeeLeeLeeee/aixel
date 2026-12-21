@@ -41,14 +41,20 @@ export function findTestPython(candidates: readonly string[]): string | undefine
 }
 
 export function useTestPython({ optional = false } = {}): void {
+  delete process.env.AIXEL_TEST_INVALID_PYTHON
   const configured = process.env.AIXEL_TEST_PYTHON
   const python = findTestPython(testPythonCandidates(configured))
+  if (!python && optional) {
+    // Only files declaring Python should fail or skip. An unchecked path would count as ready.
+    if (configured) process.env.AIXEL_TEST_INVALID_PYTHON = configured
+    delete process.env.AIXEL_TEST_PYTHON
+    return
+  }
   if (!python && configured) {
     throw new Error(`AIXEL_TEST_PYTHON에 지정한 Python을 쓸 수 없습니다 (${configured}). ` +
       'Pillow와 NumPy가 설치된 Python 3.10 이상을 지정해 주세요.')
   }
   if (!python) {
-    if (optional) return
     throw new Error('Pillow와 NumPy가 든 Python 3.10 이상을 찾지 못했습니다. ' +
       '사용할 Python의 경로를 AIXEL_TEST_PYTHON에 적어 주세요.')
   }

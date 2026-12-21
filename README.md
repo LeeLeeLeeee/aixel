@@ -17,9 +17,9 @@ npm run test:e2e     # 빌드하고 앱 창 시험
 
 앱은 마지막으로 연 라이브러리를 엽니다. 환경변수 `AIXEL_LIBRARY`가 있으면 그 폴더를 엽니다.
 
-시험은 Pillow와 NumPy가 든 Python 3.10 이상을 자동으로 찾습니다. `AIXEL_TEST_PYTHON`에 실행 파일 경로를 지정하면 해당 Python만 검사합니다.
+시험은 Pillow와 NumPy가 든 Python 3.10 이상을 자동으로 찾습니다. `AIXEL_TEST_PYTHON`에 실행 파일 경로를 지정하면 해당 Python만 검사합니다. 지정한 Python을 쓸 수 없으면 Python이 필요한 시험만 준비물이 없는 것으로 처리합니다.
 
-저장소 밖의 준비물이 필요한 시험 파일은 맨 위에서 `requirePrereqs(...)`로 선언합니다(단위 시험은 `tests/testPrereqs.ts`, 화면 시험은 `tests/e2e/prereqs.ts`). 손으로 켜는 시험은 `requirePrereqsWhen('<켜는 변수>', ...)`로 선언해, 그 변수를 줄 때만 준비물을 요구합니다. 이번에 고른 시험(화면 시험은 `-g` 같은 이름 필터까지 적용한 결과)이 선언한 준비물 중 하나라도 없으면, 시험을 시작하기 전에 없는 것을 모두 알리고 실패합니다. 건너뛰려면 `AIXEL_TEST_SKIP_MISSING=onboarding,gw`(또는 `all`)를 줍니다. 그때는 해당 파일의 시험이 이유를 달고 건너뜁니다(단위 시험은 파일을 읽지 않고 이유 한 줄로 남습니다).
+저장소 밖의 준비물이 필요한 시험 파일은 맨 위에서 `requirePrereqs(...)`로 선언합니다(단위 시험은 `tests/testPrereqs.ts`, 화면 시험은 `tests/e2e/prereqs.ts`). 손으로 켜는 시험은 `requirePrereqsWhen('<켜는 변수>', ...)`로 선언해, 그 변수를 줄 때만 준비물을 요구합니다. 이번에 고른 시험(화면 시험은 `-g` 같은 이름 필터까지 적용한 결과)이 선언한 준비물 중 하나라도 없으면, 시험을 시작하기 전에 없는 것을 모두 알리고 실패합니다. Playwright에서 `--reporter`로 출력 형식을 바꿔도 준비물 검사는 유지됩니다. 건너뛰려면 `AIXEL_TEST_SKIP_MISSING=onboarding,gw`(또는 `all`)를 줍니다. 그때는 해당 파일의 시험이 이유를 달고 건너뜁니다(단위 시험은 파일을 읽지 않고 이유 한 줄로 남습니다).
 
 | 준비물 | 환경변수 | 기본 위치 |
 |---|---|---|
@@ -30,7 +30,7 @@ npm run test:e2e     # 빌드하고 앱 창 시험
 
 워크트리에는 옆에 game-workbench가 없으므로 `AIXEL_GW_ROOT`를 지정합니다. 상대 경로는 시험을 시작한 폴더 기준입니다. game-workbench 파일을 새로 읽는 시험은 `gwFile`로 경로를 만들고 그 파일을 `GW_FILES`에 더합니다.
 
-`AIXEL_E2E_SHOTS`처럼 그림을 남기는 폴더 변수(`tests/testRun.ts`의 목록)를 주면, 실행마다 그 아래 `<YYYYMMDD-HHMMSS>-<가지>-<임의 6자>` 폴더에 씁니다. 같은 초에 시작한 실행끼리도 폴더가 겹치지 않습니다. Playwright 결과도 `test-results/<같은 이름>`에 남으므로 이전 실행의 그림을 덮지 않습니다.
+`AIXEL_E2E_SHOTS`처럼 그림을 남기는 폴더 변수(`tests/testRun.ts`의 목록)를 주면, 실행마다 그 아래 `<YYYYMMDD-HHMMSS>-<가지>-<임의 6자>` 폴더에 씁니다. 실행기가 이름을 정하며 외부에서 넘긴 `AIXEL_TEST_RUN`은 무시합니다. 같은 초에 시작한 실행끼리도 폴더가 겹치지 않습니다. Playwright 결과도 `test-results/<같은 이름>`에 남으므로 이전 실행의 그림을 덮지 않습니다.
 
 `QUIET_WINDOW=1`을 주면 앱이 Dock에 나오지 않고 맨 앞으로 오지도 않아, 쓰던 창의 포커스를 가져가지 않습니다. 창은 투명하고 마우스도 통과하므로, 화면은 Playwright 같은 도구로 찍어서 봅니다. 화면 시험은 이 값을 자동으로 넣습니다. 확인하려고 앱을 직접 띄울 때도 `QUIET_WINDOW=1 npm start`처럼 씁니다.
 

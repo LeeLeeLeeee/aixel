@@ -42,8 +42,12 @@ export function runName(now: Date = new Date(), branchName: string = branch(), u
  * workers inherit the environment and load the config again; they keep the same name and folders.
  */
 export function startTestRun(env: NodeJS.ProcessEnv = process.env, name: () => string = runName): string {
-  if (env.AIXEL_TEST_RUN) return env.AIXEL_TEST_RUN
+  // Playwright cleans outputDir recursively. Never use a path or another launcher's name there.
+  const owner = env.TEST_WORKER_INDEX === undefined ? process.pid : process.ppid
+  const previous = env.AIXEL_TEST_RUN
+  if (env.AIXEL_TEST_RUN_PID === String(owner) && previous && /^[\w-][\w.-]*$/.test(previous)) return previous
   const run = name()
+  env.AIXEL_TEST_RUN_PID = String(process.pid)
   env.AIXEL_TEST_RUN = run
   for (const key of CAPTURE_DIRS) {
     const base = env[key]

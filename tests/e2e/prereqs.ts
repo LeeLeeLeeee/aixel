@@ -4,8 +4,7 @@ import { prereqState, skipReason, type PrereqName } from '../testPrereqs'
 /**
  * Declares what this screen-check file needs, at its top level (see testPrereqs). Playwright's main process reads every
  * file before filtering by name, so a missing prerequisite stops the run there only through tests/prereqReporter.ts,
- * which sees the checks actually chosen. A worker that loads a file whose prerequisite is missing still fails it
- * (when a --reporter option leaves the check out); one the run allows to be missing skips the file's checks.
+ * which sees the checks actually chosen. Workers check again in case a prerequisite disappeared after collection.
  */
 export function requirePrereqs<N extends PrereqName>(...names: N[]): Record<N, string | undefined> {
   const { values, skipped, blocking } = prereqState(names)
