@@ -242,4 +242,38 @@ describe('사람이 쓴 다시 요청 글', () => {
     await module.clearMotionRedoDraft(key)
     expect(await kept(target)).toEqual({})
   })
+  // review-runrace2 5 (리드): when another window changed the words first, the person's own words stay in the box; the
+  // other window's are offered (see them / save mine), never put in silently.
+  it('다른 창이 먼저 바꾼 글과 부딪쳐도 내가 쓴 글을 그대로 두고 고르게 한다', async () => {
+    const { target } = await motionAsset()
+    vi.stubGlobal('window', { aixelMotions: { readRedoDrafts, saveRedoDraft } })
+    const a = await renderer()
+    vi.resetModules()
+    const b = await renderer()
+    const key = a.motionRedoDraftKey(target.root, target.assetId, target.stageId, ['a'])
+    await a.loadMotionRedoDrafts(target.root, target.assetId, target.stageId)
+    await b.loadMotionRedoDrafts(target.root, target.assetId, target.stageId)
+    a.saveMotionRedoDraft(key, 'A의 글', ids('a'), ['a'])
+    await pendingRedoDrafts()
+    b.saveMotionRedoDraft(key, 'B의 글', ids('a'), ['a'])
+    await pendingRedoDrafts()
+    await new Promise((done) => setTimeout(done, 0))
+    expect(b.readMotionRedoDraft(key, ids('a'))).toBe('B의 글')
+    expect(b.motionRedoConflict(key)).toEqual({ text: 'A의 글' })
+    // 「내 글로 저장」: B's words go over A's.
+    await b.keepMyRedoDraft(key)
+    expect(b.motionRedoConflict(key)).toBeNull()
+    expect(await kept(target)).toEqual({ [JSON.stringify([['a'], null])]: { text: 'B의 글', cuts: { 1: 'a' } } })
+
+    // A, not having read B's, writes again: A's words stay and B's are offered; 「그 글 보기」 shows B's.
+    a.saveMotionRedoDraft(key, 'A의 새 글', ids('a'), ['a'])
+    await pendingRedoDrafts()
+    await new Promise((done) => setTimeout(done, 0))
+    expect(a.readMotionRedoDraft(key, ids('a'))).toBe('A의 새 글')
+    expect(a.motionRedoConflict(key)).toEqual({ text: 'B의 글' })
+    a.showOtherRedoDraft(key)
+    expect(a.readMotionRedoDraft(key, ids('a'))).toBe('B의 글')
+    expect(a.motionRedoConflict(key)).toBeNull()
+    expect(await kept(target)).toEqual({ [JSON.stringify([['a'], null])]: { text: 'B의 글', cuts: { 1: 'a' } } })
+  })
 })

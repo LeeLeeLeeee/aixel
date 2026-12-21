@@ -24,7 +24,7 @@ import type { TodoFocus } from '../../../shared/characterTodos'
 import { useAssetRuns } from '../../common/TopBar'
 import { motionConfirmWhy, splitCells } from '../../stage/motionChecks'
 import { readFitWarnings, type FitRead } from './fitRead'
-import { clearMotionRedoDraft, getMotionRedoRules, loadMotionRedoDrafts, motionRedoDraftKey, motionRedoDraftsState, motionRedoReason, motionRedoSaveProblem, onMotionRedoDrafts, readMotionRedoDraft, saveMotionRedoDraft } from '../../stage/motionRedoReason'
+import { clearMotionRedoDraft, getMotionRedoRules, keepMyRedoDraft, loadMotionRedoDrafts, motionRedoConflict, motionRedoDraftKey, motionRedoDraftsState, motionRedoReason, motionRedoSaveProblem, onMotionRedoDrafts, readMotionRedoDraft, saveMotionRedoDraft, showOtherRedoDraft } from '../../stage/motionRedoReason'
 import { useRunReview } from '../../stage/useRunReview'
 import { OpacityControl } from '../../common/OpacityControl'
 import { isMotionStage, isPictureRigIssue } from '../../../shared/motions'
@@ -1423,7 +1423,10 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
     const askReason = ask && fresh && !turnedMotion
       ? readMotionRedoDraft(askKey(sentCuts), fresh.frames) ?? (!ask.all && sentCuts.length === ask.frameIds.length ? ask.reason : undefined)
         ?? (redoRules && 'rules' in redoRules ? motionRedoReason(fresh, sentCuts, redoRules.rules, redoFitWarnings) : '') : ''
+    // review-runrace2 5: another window changed these words first; the person's stay until they pick.
+    const redoConflict = ask && fresh && !turnedMotion ? motionRedoConflict(askKey(sentCuts)) : null
     const askWhy = !fresh?.draftHash ? '동작 읽는 중' : motionRun ? '실행 중' : waitingRun ? '받기 또는 버리기 먼저' : redoReadWhy ? redoReadWhy
+      : redoConflict ? '다른 창에서 바꾼 글 고르기 먼저'
       : !sentCuts.length ? (handCuts.length ? '손질한 컷만 · 「손질한 컷도」 켜기' : '다시 그릴 컷 없음')
         : fresh.plan.kind !== 'rig' && !fresh.aiPlan && !askReason.trim() ? '고칠 곳과 이유 먼저' : busy ?? runChoice.why
     const result = waitingRun && !candidate.reading ? candidate.result : null
@@ -1562,6 +1565,11 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
           </div>}
         {handCuts.length ? <button type="button" className="ws-btn" aria-pressed={ask.overwrite} onClick={() => setAsk({ ...ask, overwrite: !ask.overwrite })}>
           {ask.overwrite ? '✓' : ''}손질한 컷도</button> : null}
+        {redoConflict ? <>
+          <span className="wa-bar-text" role="alert">{redoConflict.text === null ? '다른 창에서 이 글을 보냈습니다' : '다른 창에서 이 글을 바꿨습니다'}</span>
+          <button type="button" className="ws-btn" onClick={() => showOtherRedoDraft(askKey(sentCuts))}>{redoConflict.text === null ? '내 글 지우기' : '그 글 보기'}</button>
+          <button type="button" className="ws-btn" onClick={() => { keepMyRedoDraft(askKey(sentCuts)).catch(() => undefined) }}>내 글로 저장</button>
+        </> : null}
         {redoSaveProblem ? <span className="wa-bar-text" role="alert">글 저장 안 됨 · 다시 저장하는 중 ({redoSaveProblem})</span> : null}
         <button type="button" className="ws-btn" onClick={() => setAsk(null)}>그만두기</button>
       </> : motionRun ? <>

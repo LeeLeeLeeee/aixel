@@ -139,6 +139,11 @@ const windowId = globalThis.crypto.randomUUID()
 const revs = new Map<string, number>()
 /** Requests with a save of this window on its way: reading the file does not replace their words. */
 const saving = new Map<string, number>()
+/**
+ * review-runrace2 5: requests another window changed before this window's save; what it kept. The person's own words
+ * stay here until they pick (`showOtherRedoDraft`, `keepMyRedoDraft`).
+ */
+const conflicts = new Map<string, StoredRedoEntry>()
 const loads = new Map<string, Promise<void>>()
 const loaded = new Set<string>()
 const loadFailed = new Set<string>()
@@ -166,8 +171,9 @@ function take(key: string, { draft, rev }: StoredRedoEntry): void {
 
 /**
  * Sends the request's words as they are now (or their removal), each change at once: main writes the newest of those
- * waiting and drops older ones. A change another window made meanwhile wins and is shown here. A failure is shown,
- * the newest words are sent again a little later, and the returned promise rejects (review-runrace2 9).
+ * waiting and drops older ones. If another window changed them first, the person's words are kept here and the other
+ * window's are offered (`motionRedoConflict`); a removal after sending takes the other window's newer words. A failure
+ * is shown, the newest words are sent again a little later, and the returned promise rejects (review-runrace2 9).
  */
 function persist(key: string): Promise<void> {
   const store = redoStore()
@@ -180,8 +186,13 @@ function persist(key: string): Promise<void> {
   return store.saveRedoDraft(target, request, draft
     ? { text: draft.text, cuts: Object.fromEntries([...draft.cutIds].map(([number, id]) => [String(number), id])) }
     : null, revs.get(key) ?? 0, windowId).then((answer) => {
-    if ('conflict' in answer) take(key, answer.conflict)
-    else revs.set(key, Math.max(revs.get(key) ?? 0, answer.rev))
+    if ('conflict' in answer) {
+      // Nothing of this window's is lost when it was removing sent words; typed words wait for the person's pick.
+      if (motionRedoDrafts.has(key)) conflicts.set(key, answer.conflict)
+      else take(key, answer.conflict)
+    } else {
+      revs.set(key, Math.max(revs.get(key) ?? 0, answer.rev))
+    }
     if (saveFailures.delete(key) || 'conflict' in answer) changed()
   }, (error: unknown) => {
     saveFailures.set(key, error instanceof Error ? error.message : String(error))
@@ -213,7 +224,7 @@ export function loadMotionRedoDrafts(root: string, assetId: string, stageId: str
       if (!Array.isArray(parts)) continue
       const key = JSON.stringify([root, assetId, stageId, ...parts])
       // This window's own change still on its way (or waiting to be tried again) is newer than what was read.
-      if (saving.has(key) || saveFailures.has(key) || (revs.get(key) ?? -1) >= entry.rev) continue
+      if (saving.has(key) || saveFailures.has(key) || conflicts.has(key) || (revs.get(key) ?? -1) >= entry.rev) continue
       take(key, entry)
     }
     loaded.add(scope)
@@ -241,6 +252,31 @@ export function motionRedoDraftsState(root: string, assetId: string, stageId: st
 /** The first request whose words could not be saved, with why; null when every save went through. */
 export function motionRedoSaveProblem(): string | null {
   return saveFailures.values().next().value ?? null
+}
+
+/** The words another window kept for this request after this window's (null: it sent them), while the person picks. */
+export function motionRedoConflict(key: string): { text: string | null } | null {
+  const conflict = conflicts.get(key)
+  return conflict ? { text: conflict.draft?.text ?? null } : null
+}
+
+/** 「그 글 보기」: the other window's words replace the person's. */
+export function showOtherRedoDraft(key: string): void {
+  const conflict = conflicts.get(key)
+  if (!conflict) return
+  conflicts.delete(key)
+  take(key, conflict)
+  changed()
+}
+
+/** 「내 글로 저장」: the person's words are saved over the other window's. */
+export function keepMyRedoDraft(key: string): Promise<void> {
+  const conflict = conflicts.get(key)
+  if (!conflict) return Promise.resolve()
+  conflicts.delete(key)
+  revs.set(key, conflict.rev)
+  changed()
+  return persist(key)
 }
 
 /** Calls `listener` when a load or a save's outcome changes (for the screens to read the state again). */
@@ -275,5 +311,6 @@ export function readMotionRedoDraft(key: string, frames: FrameIds): string | und
  */
 export function clearMotionRedoDraft(key: string): Promise<void> {
   motionRedoDrafts.delete(key)
+  conflicts.delete(key)
   return persist(key)
 }
