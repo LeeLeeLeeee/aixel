@@ -1372,6 +1372,9 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
           const generation = drawings.read(e)
           if (generation) {
             l.observedGeneration = generation
+            if (drawings.exceeded && !l.cancelRequested) {
+              l.record.view.progress.generationNotice = `요청 ${generation.limit}장 · ${generationWarning(generation)}`
+            }
             void save(l).then(() => {
               if (!l.ending && !ended(l.record.view.state)) emit(l)
             }, (error: unknown) => {
@@ -1593,9 +1596,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     await cutKey(l)
     await dropAiDraft(l)
     if (l.cancelRequested) return finishCanceled(l)
-    const { progress } = l.record.view
-    if (progress.generationNotice) progress.generationNotice = `${reason} ${progress.generationNotice}`
-    const phase = progress.lastLine
+    const phase = l.record.view.progress.lastLine
     if (l.record.view.sheetRunId && phase?.startsWith(PLAN_PIXEL_PHASE) && detail) detail = `${phase.slice(PLAN_PIXEL_PHASE.length)} · ${detail}`
     await close(l, { state: 'failed', failure: { reason, detail, code, ...(filtered ? { imageModeration: true } : {}),
       ...(code === 'pose-refused' ? { kind: code } : {}), ...(codexIssue ? { codexIssue } : {}) } }, `종료: 실패 · ${reason}${detail ? ` (${oneLine(detail, 200)})` : ''}`)
@@ -1779,12 +1780,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       if (!end) return await finishFailed(l, '프로그램이 끝 보고 없이 끝났습니다.', withReadErrors(lastStderr, looking), errorCodeFor(lastStderr, 'result-missing', toolId))
       const generation = l.observedGeneration
       let answer = end.message
-      if (generationStopped && generation) {
-        answer = generationWarning(generation)
-        if (isBodySketchTarget(l.record.view.target) || (isAssetLive(l) && l.record.view.target.stageId !== '01-design')) {
-          l.record.view.progress.generationNotice = `요청 ${generation.limit}장 · ${answer}`
-        }
-      }
+      if (generationStopped && generation) answer = generationWarning(generation)
       const tool = TOOL_SPECS[toolId]
       const blind = looking && (unseenReason(answer) ?? tool.unopened?.(looking))
       if (blind) return await finishFailed(l, '검토 모델이 그림을 보지 못해 판단하지 않았습니다.', withReadErrors(blind, looking))

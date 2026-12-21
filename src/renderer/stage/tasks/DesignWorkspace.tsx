@@ -12,7 +12,7 @@ import type { CanvasBarProps } from '../../workspace/CanvasBar'
 import { pictureShortcutBlocked, WorkspaceFrame } from '../../workspace/WorkspaceFrame'
 import { RUN_END_WORDS } from '../../workspace/runEndWords'
 import type { WorkspaceCommand, WorkspaceTask } from '../../workspace/contract'
-import { canvasWords, designBatch, designNotice, isEnded, ro, workerLabel } from '../words'
+import { canvasWords, designBatch, designNotice, isEnded, ro, runFailureDetail, workerLabel } from '../words'
 import { ErrorDetail, SideBySideToggle, styleWord } from './DesignRedraw'
 import type { useDesignImprove } from './DesignImprove'
 import { improveStateWord, pixelizeStateWord, type StepPicture } from './DesignPixelize'
@@ -83,7 +83,7 @@ function designIssue(run: RunView, showTool: boolean) {
   const filtered = failure?.imageModeration || failure?.code === 'image-moderation' ||
     (failure?.code === 'result-missing' && savedImageModerationBlocked(failure.detail ?? ''))
   const reason = filtered ? IMAGE_MODERATION_REASON : failure?.reason ?? run.cancelReason
-  const detail = !filtered && failure?.code === 'result-missing' && failure.detail !== reason ? failure.detail : null
+  const detail = !filtered && failure?.detail !== reason ? runFailureDetail(run) : null
   const label = workerLabel(run.worker)
   const named = (text?: string | null) => showTool && text && !text.startsWith(label) ? `${label} · ${text}` : text
   return { reason: named(reason), detail: named(detail) }
@@ -284,7 +284,8 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
         : picked ? `시안 ${picked.number} 고름` : candidates.length ? `시안 ${candidates.length}장` : '시안 없음'
     const issues = results.filter(run => run.state === 'failed' || run.state === 'canceled')
       .map(run => designIssue(run, batch.length > 0))
-    detail = [designNotice(stage, designRuns), ...issues.map(issue => issue.reason)].filter(Boolean).join(' / ') || detail
+    const notice = designNotice(stage, designRuns)
+    detail = [notice, ...issues.map(issue => issue.reason)].filter(Boolean).join(' / ') || detail
     const failureDetail = issues.map(issue => issue.detail).filter(Boolean).join(' / ')
     bar = (
       <>
@@ -351,7 +352,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
       : picked && secondary ? pair(picture(picked), picture(secondary))
         : secondary && candidates[1] ? pair(picture(secondary), picture(candidates[1])) : null)
       : <div className="dw-empty"><strong>{state}</strong>{detail ? <ErrorDetail text={detail} detail={failureDetail} /> : null}</div>
-    if (candidates.length && detail && (failureDetail || (batch.length && issues.length))) {
+    if (candidates.length && detail && (failureDetail || notice || (batch.length && issues.length))) {
       canvas = <><ErrorDetail text={detail} detail={failureDetail} />{canvas}</>
     }
   } else if (step === '남길 특징') {

@@ -112,12 +112,14 @@ setTimeout(() => process.exit(1), 30000)
   })
 
   it.each([
-    { stop: true, truncated: 'none' },
-    { stop: true, truncated: 'last' },
-    { stop: true, truncated: 'all' },
-    { stop: false, truncated: 'last' }
-  ])('Claude 3장 명령은 상한에만 세 장으로 반영한다 (중단 $stop, 잘린 PNG $truncated)', async ({ stop, truncated }) => {
-    const s = await setup()
+    { stop: true, truncated: 'none', transparent: false },
+    { stop: true, truncated: 'last', transparent: false },
+    { stop: true, truncated: 'all', transparent: false },
+    { stop: false, truncated: 'last', transparent: false },
+    { stop: true, truncated: 'none', transparent: true },
+    { stop: false, truncated: 'none', transparent: true }
+  ])('Claude 3장 명령은 상한에만 세 장으로 반영한다 (중단 $stop, 잘린 PNG $truncated, 투명 $transparent)', async ({ stop, truncated, transparent }) => {
+    const s = await setup(transparent ? blankImage(32, 32) : undefined)
     await writeFile(s.program, `#!/usr/bin/env node
 const fs = require('node:fs')
 const command = process.argv[3].split('\\n').at(-1)
@@ -149,7 +151,9 @@ if (${stop}) {
       expect(await s.runner.result(start.run.runId)).toBeNull()
       return
     }
-    if (truncated === 'all') {
+    expect(run.progress.generationNotice).toContain('생성 완료 장수는 미확인입니다.')
+    if (truncated === 'all' || transparent) {
+      if (transparent) expect(saved).toEqual(await readFile(s.output))
       expect(run).toMatchObject({ state: 'failed', failure: { code: 'result-missing', reason: 'Claude 실행에 그림 파일이 남았지만 등록할 시안이 없습니다.' },
         progress: { done: 0, total: 3, generation: { count: null, started: 2, attempted: 6 } } })
       expect(run.failure?.detail).toContain('추가 생성이 시작돼 비용이 들었을 수 있습니다.')

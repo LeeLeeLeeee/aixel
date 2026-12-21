@@ -8,7 +8,7 @@ import { characterGoal, characterSteps, nextAfterBasis, standingMotion, usesChar
 import { designSourceKey } from '../../stage/tasks/DesignImprove'
 import { useDesignRedrawView } from '../../stage/tasks/DesignRedraw'
 import { taskStopped } from '../../stage/stageModel'
-import { isEnded, mapWords, runFailureWords, stageRun } from '../../stage/words'
+import { generationMessage, isEnded, mapWords, runFailureWords, stageRun } from '../../stage/words'
 import type { CharacterTasksView } from '../../../shared/characterTasks'
 import { MANNEQUIN_STAGE } from '../../../shared/mannequin'
 import type { MotionList, MotionSummary, MotionView, PickInfo, PickReplan } from '../../../shared/motions'
@@ -1653,7 +1653,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
       live = true
       slots.next = again
       slots.state = runEndWords(ended.end, ended.run)
-      slots.note = ended.run.progress.generationNotice ?? runEndWhy(ended.run)
+      slots.note = generationMessage(ended.run) ?? runEndWhy(ended.run)
       slots.noteKey = `${ended.run.runId}:${ended.end}`
     } else if (needsFrames && shownView) {
       slots.next = { id: 'build', ...(shownView.plan.kind !== 'hold' && !shownView.model?.template && { ai: runChoice, aiTask: 'stage' as const }), label: upstream ? '새 기준으로 만들기' : '동작 만들기', disabledWhy: buildWhy ?? (shownView.plan.kind === 'hold' ? null : runChoice.why),

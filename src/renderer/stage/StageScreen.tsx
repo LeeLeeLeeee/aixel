@@ -1,5 +1,5 @@
 import { skipCleanResult } from './skipClean'
-import { canvasWords, designNotice } from './words'
+import { canvasWords, designNotice, generationMessage } from './words'
 import type { CanvasBarProps } from '../workspace/CanvasBar'
 import { CharacterStageFrame } from './CharacterStageFrame'
 import { DirectionRows } from './DirectionRows'
@@ -1076,7 +1076,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     : stageChip(stage, run, stages, runs)
   const shownTitle = titleLine(situation)
   const notice = designNotice(stage, runs)
-  const generationNotice = (run ?? stopped)?.progress.generationNotice
+  const generationNotice = stage.def.candidates ? undefined : generationMessage(run ?? stopped)
   // A second AI that couldn't start has no card. Keep that message alongside the first AI's result.
   const stageMessage = notice && p.message && p.message === designStart
     ? batch.length ? notice : `${notice} / ${p.message}`
