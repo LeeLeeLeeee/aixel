@@ -13,12 +13,26 @@ export function withMetaLock<T>(dir: string, work: () => Promise<T>): Promise<T>
   return withStageLock(join(dir, '.meta-lock'), work)
 }
 
-export async function withStageLock<T>(path: string, fn: () => Promise<T>): Promise<T> {
+/** A window can skip a busy drawing and edit its own copy. Reuse the normal dead-owner check. */
+export async function tryStageLock(path: string): Promise<(() => Promise<void>) | null> {
   const owner = `${process.pid}-${randomUUID()}`
   const tokenPath = join(path, owner)
+  if (!await acquire(path, owner, tokenPath)) {
+    // acquire also clears dead owners. Claim a reclaimed drawing on this same open.
+    if (await exists(path) || !await acquire(path, owner, tokenPath)) return null
+  }
+  return async () => {
+    await removeEmpty(tokenPath)
+    await removeEmpty(path)
+  }
+}
+
+export async function withStageLock<T>(path: string, fn: () => Promise<T>): Promise<T> {
+  let release: (() => Promise<void>) | null
   const deadline = Date.now() + WAIT_MS
   while (true) {
-    if (await acquire(path, owner, tokenPath)) break
+    release = await tryStageLock(path)
+    if (release) break
     if (Date.now() >= deadline) throw new Error('작업본 저장이 끝나지 않았습니다. 잠시 뒤 다시 시도해 주세요')
     await setTimeout(25)
   }
@@ -29,8 +43,7 @@ export async function withStageLock<T>(path: string, fn: () => Promise<T>): Prom
     }
     return await fn()
   } finally {
-    await removeEmpty(tokenPath)
-    await removeEmpty(path)
+    await release()
   }
 }
 

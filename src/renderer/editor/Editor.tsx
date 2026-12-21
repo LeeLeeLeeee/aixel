@@ -1309,8 +1309,14 @@ export function Editor({
     setPutting(true)
     try {
       await queue.current
-      if (pendingPaint.current.length) return
+      if (pendingPaint.current.length && (put || !paintHold)) return
       if (!put) {
+        const discarded = await window.aixelEditor.discardLayerPaint(target)
+        if (!discarded.ok) {
+          if (paintHold) setPaintHold({ ...paintHold, reason: discarded.error })
+          else setNote({ text: discarded.error, refused: true })
+          return
+        }
         leave()
         return
       }
@@ -1336,8 +1342,8 @@ export function Editor({
     setPutting(true)
     try {
       await queue.current
-      setPaintHold(null)
       for (const call of pendingPaint.current.splice(0)) await savePaint(call, true)
+      if (!pendingPaint.current.length) setPaintHold(null)
     } finally {
       puttingLayer.current = false
       setPutting(false)
@@ -1352,7 +1358,7 @@ export function Editor({
     <p>최신으로 다시 열면 이 화면에서 그린 내용을 버립니다.</p>
     <div className="ws-dialog-row">
       <button type="button" className="ws-btn" disabled={putting || paintHold.retryHash === null} onClick={() => void retryPaint()}>다시 적용</button>
-      <button type="button" className="ws-btn ws-btn-quiet" disabled={putting} onClick={() => leaveForParent()}>최신으로 다시 열기</button>
+      <button type="button" className="ws-btn ws-btn-quiet" disabled={putting} onClick={() => void finishLayer(false)}>최신으로 다시 열기</button>
     </div>
   </div> : layerExit ? <div className="ws-dialog" role="dialog" aria-modal="true" aria-label="레이어 그림 편집을 끝낼까요?">
     <div className="ws-dialog-row">

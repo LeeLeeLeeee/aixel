@@ -1,4 +1,7 @@
-import { rm } from 'node:fs/promises'
+import { randomBytes } from 'node:crypto'
+import { readdir, rm } from 'node:fs/promises'
+import { join } from 'node:path'
+import { tryStageLock, withStageLock } from '../stageLock'
 import { openAsset, type AssetHandle } from '../asset'
 import { applyLayerPicture, pictureLayer } from '../ai/layerPictures'
 import { hashJson } from '../hash'
@@ -20,7 +23,7 @@ import type { StageTarget, StageView } from '../../shared/stages'
 
 /**
  * M37f 레이어 그림 손질: a layer's picture opened in the 2D pixel editor. The picture is copied into a scratch stage
- * draft (`layerpaint-<part>-<layerId>`) the editor opens like any other; 「레이어에 넣기」 puts it back into the
+ * draft specific to this window the editor opens like any other; 「레이어에 넣기」 puts it back into the
  * 04-layers layer document as one `setLayered` edit, so 레이어 편집's 되돌리기 takes it back.
  */
 
@@ -100,12 +103,52 @@ function maskPicture(painted: Rgba): Rgba {
   return out
 }
 
+function removeDrawing(store: StageStore<PixelDocument>) {
+  // Graph writers enumerate the stage directories while saving. Never remove a lock from under them.
+  return withStageLock(join(store.asset.dir, '.stage-graph-lock'), () => rm(store.dir, { recursive: true, force: true }))
+}
+
+/** Keep the drawing reserved across editor calls, including a rejected put. A dead process loses only its reservation. */
+async function openDrawing(asset: AssetHandle, part: LayerPaintPart, layerId: string, scratch: PixelDocument, origin: NonNullable<DraftOrigin['layerPaint']>) {
+  const fresh = layerPaintStage(part, layerId, randomBytes(6).toString('hex'))
+  const candidates = (await readdir(join(asset.dir, 'stages'))).filter(id => {
+    const parsed = parseLayerPaintStage(id)
+    return parsed?.part === part && parsed.layerId === layerId && id !== `layerpaint-${part}-${layerId}`
+  })
+  for (const stageId of [...candidates, fresh]) {
+    const release = await tryStageLock(join(asset.dir, `.${stageId}-lock`))
+    if (!release) continue
+    const store = new StageStore<PixelDocument>(asset, stageId)
+    try {
+      const drawing = { stageId, recovered: stageId !== fresh, release, discard: () => removeDrawing(store) }
+      if (!drawing.recovered) {
+        const layerPaint = { ...origin, initial: documentHash(store.method.parseDocument(scratch)) }
+        await store.createDraft(scratch, 'human', { inputs: [], startedFrom: null, layerPaint })
+        return drawing
+      }
+      if (!await store.hasDraft()) {
+        await release()
+        continue
+      }
+      const draft = await store.readDraft()
+      if (draft.history.done.length || draft.history.undone.length ||
+          draft.origin?.layerPaint?.initial !== documentHash(draft.document)) return drawing
+      await removeDrawing(store)
+      await release()
+    } catch (error) {
+      await release()
+      throw error
+    }
+  }
+  throw new Error('그리기를 열 수 없습니다. 다시 시도해 주세요.')
+}
+
 /**
- * 「직접 그리기」: makes a fresh scratch draft holding the layer's picture and returns its stage id for the editor.
+ * 「직접 그리기」: resumes an abandoned drawing or starts from the layer's picture.
  * Frames: one cut per layer cut (its time kept). Still, pattern, mask: one cut. An empty layer starts blank.
  * Pictures placed on the canvas (cuts, still, mask) get the base laid underneath at the layer's place, to line up with.
  */
-export async function openLayerPaint(target: StageTarget, seenHash: string, layerId: string, part: LayerPaintPart): Promise<string> {
+export async function openLayerPaint(target: StageTarget, seenHash: string, layerId: string, part: LayerPaintPart) {
   if (target.stageId === TILESET_MOTION_STAGE) return openTileMotionPaint(target, seenHash, part)
   if (target.stageId !== PROP_LAYERS_STAGE) throw new Error('레이어 편집 단계에서 그림을 그려 주세요.')
   const asset = await openAsset(await openLibrary(target.root), target.assetId)
@@ -152,11 +195,7 @@ export async function openLayerPaint(target: StageTarget, seenHash: string, laye
     tags: [],
     layers
   }
-  const store = new StageStore<PixelDocument>(asset, layerPaintStage(part, layerId))
-  await rm(store.dir, { recursive: true, force: true })
-  await store.createDraft(scratch, 'human', { inputs: [], startedFrom: null,
-    layerPaint: { parent: seenHash, picture: hashJson(layer.body) } })
-  return store.stageId
+  return openDrawing(asset, part, layerId, scratch, { parent: seenHash, picture: hashJson(layer.body) })
 }
 
 /**
@@ -209,7 +248,7 @@ export async function applyLayerPaint(target: StageTarget, retryHash?: string): 
   const object = part === 'pattern' ? '무늬를' : `${what}을`
   const stage = await setLayered({ ...target, stageId: PROP_LAYERS_STAGE }, hash, next, reason,
     palette.length > document.palette.length ? palette : undefined)
-  await rm(scratchStore.dir, { recursive: true, force: true })
+  await removeDrawing(scratchStore)
   return { stage, message: `「${layer.name}」 ${object} 레이어에 넣었습니다. 레이어 편집의 [되돌리기]로 돌아갈 수 있습니다.` }
 }
 
@@ -217,7 +256,7 @@ export async function applyLayerPaint(target: StageTarget, retryHash?: string): 
  * M41 06 움직임: 「직접 그리기」 (pattern, at its fixed size) and 「모양 고치기」 (the mask sheet in white and black, the
  * last run's cut 0 underneath to line up with) open in the same scratch stage as a layer picture.
  */
-async function openTileMotionPaint(target: StageTarget, seenHash: string, part: LayerPaintPart): Promise<string> {
+async function openTileMotionPaint(target: StageTarget, seenHash: string, part: LayerPaintPart) {
   if (part !== 'pattern' && part !== 'mask') throw new Error('움직임에서는 무늬와 모양만 그립니다.')
   const asset = await openAsset(await openLibrary(target.root), target.assetId)
   const motionStore = new StageStore<PixelDocument>(asset, TILESET_MOTION_STAGE)
@@ -244,11 +283,7 @@ async function openTileMotionPaint(target: StageTarget, seenHash: string, part: 
   const frames = [{ id: 'cut-1', durationMs: 1000 }]
   layers.push({ id: LAYER_PAINT_LAYER, name: part === 'pattern' ? '흐르는 무늬' : '움직이는 곳', kind: 'pixel', visible: true, cels: { 'cut-1': { image: { hash, ext }, x: 0, y: 0, z: 0 } } })
   const scratch: PixelDocument = { schemaVersion: document.schemaVersion, width: picture.width, height: picture.height, palette: part === 'mask' ? MASK_PALETTE : document.palette, frames, tags: [], layers }
-  const store = new StageStore<PixelDocument>(asset, layerPaintStage(part, TILE_MOTION_PAINT))
-  await rm(store.dir, { recursive: true, force: true })
-  await store.createDraft(scratch, 'human', { inputs: [], startedFrom: null,
-    layerPaint: { parent: seenHash, picture: hashJson(motion) } })
-  return store.stageId
+  return openDrawing(asset, part, TILE_MOTION_PAINT, scratch, { parent: seenHash, picture: hashJson(motion) })
 }
 
 async function applyTileMotionPaint(target: StageTarget, part: LayerPaintPart, retryHash?: string): Promise<{ stage: StageView; message: string }> {
@@ -271,7 +306,7 @@ async function applyTileMotionPaint(target: StageTarget, part: LayerPaintPart, r
   } else {
     stage = await putTileMotionPattern(where, hash, pngUrl(encodePng(picture)), 'drawn')
   }
-  await rm(scratchStore.dir, { recursive: true, force: true })
+  await removeDrawing(scratchStore)
   return { stage, message: part === 'mask' ? '움직이는 곳을 넣었습니다. 움직임이 새 모양으로 다시 검사합니다.' : '무늬를 넣었습니다. 움직임이 새 무늬로 다시 굽습니다.' }
 }
 

@@ -1,7 +1,8 @@
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { parseLayerPaintStage } from '../../src/shared/layered/paint'
 import type { LayeredDoc } from '../../src/shared/layered/types'
 import { createLibrary, type Library } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
@@ -77,7 +78,9 @@ test('레이어 편집: [직접 그리기]로 물보라 한 컷을 칠해 넣고
       if (!box) throw new Error('no editor canvas')
       const zoom = Number((await page.locator('.ws-info').last().innerText()).match(/(\d+)배/)?.[1])
       // 저장 기록을 쓸 수 없어도 첫 획은 남아야 한다.
-      const edits = join(new StageStore(asset, 'layerpaint-cuts-spray').dir, 'edits')
+      const drawings = async () => (await readdir(join(asset.dir, 'stages'))).filter(id => parseLayerPaintStage(id)?.layerId === 'spray')
+      const [scratch] = await drawings()
+      const edits = join(new StageStore(asset, scratch).dir, 'edits')
       await writeFile(edits, '쓰기 실패')
       await page.mouse.click(box.x + 2.5 * zoom, box.y + 2.5 * zoom)
       const failed = page.getByRole('dialog', { name: '레이어 그림 저장 보류' })
@@ -134,6 +137,7 @@ test('레이어 편집: [직접 그리기]로 물보라 한 컷을 칠해 넣고
       await failed.getByRole('button', { name: '최신으로 다시 열기' }).click()
       await expect(page.getByTestId('layer-row-spray')).toContainText('1컷')
       expect((await store.readDraft()).document.layered.layers.find(layer => layer.id === 'spray')).toEqual(spray)
+      expect(await drawings()).toEqual([])
     } finally {
       await app.close()
     }
@@ -223,5 +227,66 @@ test('W74 O03 · 물보라 한 컷 취소, 삽입, 합성, 되돌리기', async 
   } finally {
     await app?.close()
     await fixture.dispose()
+  }
+})
+
+test('다른 창의 물보라 획은 버릴 수 없고, 앱이 종료되면 다음 창에 남은 그리기를 연다', async () => {
+  test.setTimeout(120_000)
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-paint-resume-'))
+  const apps = new Set<Awaited<ReturnType<typeof electron.launch>>>()
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '시험')
+    const asset = await waterfall(lib)
+    const drawings = async () => (await readdir(join(asset.dir, 'stages'))).filter(id => parseLayerPaintStage(id)?.layerId === 'spray')
+    const launch = async (dir: string) => {
+      const data = join(temp, dir)
+      await writeTestSettings(data)
+      const app = await electron.launch({ args: ['.', `--user-data-dir=${data}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+      apps.add(app)
+      const page = await app.firstWindow()
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await page.getByRole('button', { name: '바위 폭포', exact: true }).click()
+      await page.getByTestId('layer-row-spray').locator('.layer-pick').click()
+      await page.getByRole('tab', { name: '움직임' }).click()
+      await page.getByTestId('layer-editor').getByRole('button', { name: '직접 그리기', exact: true }).click()
+      await expect(page.getByRole('button', { name: '레이어에 넣기', exact: true })).toBeEnabled()
+      return { app, page }
+    }
+    const first = await launch('first')
+    const [id] = await drawings()
+    await first.page.getByRole('button', { name: SPRAY, exact: true }).click()
+    const zoom = Number((await first.page.locator('.ws-info').last().innerText()).match(/(\d+)배/)?.[1])
+    await first.page.locator('.ed-hit').click({ position: { x: 2.5 * zoom, y: 2.5 * zoom } })
+    const store = new StageStore<PixelDocument>(asset, id)
+    await expect.poll(async () => (await store.readDraft()).history.done.length).toBe(1)
+    const before = await store.readDraft()
+    const second = await launch('second')
+    expect(await drawings()).toHaveLength(2)
+    const other = { root: lib.root, assetId: asset.meta.assetId, stageId: id }
+    expect(await second.page.evaluate(t => window.aixelEditor.discardLayerPaint(t), other)).toMatchObject({ ok: false })
+    expect(await second.page.evaluate(t => window.aixelEditor.applyLayerPaint(t), other)).toMatchObject({ ok: false })
+    await second.page.getByRole('button', { name: '넣지 않고 돌아가기', exact: true }).click()
+    await expect.poll(drawings).toEqual([id])
+    expect(await store.readDraft()).toEqual(before)
+    // 시험 사본의 프로세스만 중단해 소유 표시가 남은 채로 다시 연다.
+    const closed = first.app.waitForEvent('close')
+    first.app.process().kill('SIGKILL')
+    await closed
+    apps.delete(first.app)
+    const resumed = await launch('resumed')
+    await expect(resumed.page.getByText(/남은 그리기 있음/)).toBeVisible()
+    expect(await drawings()).toEqual([id])
+    expect(await store.readDraft()).toEqual(before)
+    await resumed.page.getByRole('button', { name: '레이어에 넣기', exact: true }).click()
+    await expect(resumed.page.getByTestId('layer-row-spray')).toContainText('1컷')
+    expect(await drawings()).toEqual([])
+    const parent = new StageStore<PixelDocument & { layered: LayeredDoc }>(asset, '04-layers')
+    const layer = (await parent.readDraft()).document.layered.layers.find(item => item.id === 'spray')
+    if (layer?.body.kind !== 'frames') throw new Error('물보라 컷 없음')
+    expect(pixelAt(decodePng(await asset.blobs.get(layer.body.cuts[0].image)), 2, 2)).toBe(SPRAY)
+  } finally {
+    for (const app of apps) await app.close()
+    await rm(temp, { recursive: true, force: true })
   }
 })

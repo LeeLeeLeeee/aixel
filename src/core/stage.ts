@@ -59,7 +59,7 @@ export interface PoseDraftInputs {
 }
 
 export interface DraftOrigin {
-  layerPaint?: { parent: string; picture: string }
+  layerPaint?: { parent: string; picture: string; initial?: string }
   inputs: InputRef[]
   startedFrom: InputRef | null
   runId?: string
