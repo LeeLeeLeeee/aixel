@@ -62,6 +62,8 @@ function featureDifferences(image: Rgba, checks: FeatureCheck[]) {
 interface AccentCheck {
   color: string
   minCount: number
+  cx: number
+  cy: number
   left: number
   top: number
   right: number
@@ -69,15 +71,22 @@ interface AccentCheck {
 }
 
 function missingAccents(image: Rgba, checks: AccentCheck[]): number {
-  return checks.filter(({ color, minCount, left, top, right, bottom }) => {
-    let count = 0
+  // Each pixel belongs to its closest same-color reference feature, even when search boxes overlap.
+  const owners = new Map<number, { index: number; distance: number }>()
+  for (const [index, { color, cx, cy, left, top, right, bottom }] of checks.entries()) {
     for (let y = top; y < bottom; y++) {
       for (let x = left; x < right; x++) {
-        if (pixelAt(image, x, y) === color && ++count >= minCount) return false
+        if (pixelAt(image, x, y) !== color) continue
+        const cell = y * image.width + x
+        const distance = (x + .5 - cx) ** 2 + (y + .5 - cy) ** 2
+        const owner = owners.get(cell)
+        if (!owner || distance < owner.distance) owners.set(cell, { index, distance })
       }
     }
-    return true
-  }).length
+  }
+  const counts = checks.map(() => 0)
+  for (const { index } of owners.values()) counts[index]++
+  return checks.filter(({ minCount }, index) => counts[index] < minCount).length
 }
 
 interface PictureActions {

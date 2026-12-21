@@ -287,7 +287,7 @@ def reference_accents(reference, colors):
     body = stage.source_body(reference)
     if not body:
         return []
-    x0, y0, width, height = body
+    _, _, width, height = body
     rgb = reference[..., :3]
     opaque = reference[..., 3] >= pixel.ALPHA
     packed = rgb.astype(np.int32) @ np.array([65536, 256, 1])
@@ -295,7 +295,7 @@ def reference_accents(reference, colors):
     lights = dict(zip(packed[opaque].tolist(), lightness.tolist()))
     accents = []
     for group in connected_components(opaque, values=packed):
-        if not 3 <= len(group) <= 0.015 * width * height:
+        if len(group) > max(2, .015 * width * height):
             continue
         ys, xs = zip(*group)
         if max(xs) - min(xs) + 1 > width / 4 or max(ys) - min(ys) + 1 > height / 4:
@@ -310,31 +310,26 @@ def reference_accents(reference, colors):
         color = "#%02x%02x%02x" % tuple(rgb[y, x])
         if color not in colors:
             continue
-        center_x, center_y = (min(xs) + max(xs) + 1) / 2, (min(ys) + max(ys) + 1) / 2
-        accents.append((color, (center_x / opaque.shape[1], center_y / opaque.shape[0]),
-                        ((min(xs) - x0) / width, (min(ys) - y0) / height,
-                         (max(xs) + 1 - x0) / width, (max(ys) + 1 - y0) / height),
-                        len(group) / (width * height)))
+        h, w = opaque.shape
+        accents.append((color, (min(xs) / w, min(ys) / h, (max(xs) + 1) / w, (max(ys) + 1) / h),
+                        len(group) / (w * h)))
     return accents
 
 
-def accent_checks(accents, cut, spec, body):
-    x, y, width, height = body
+def accent_checks(accents, cut, spec):
+    width, height = spec["width"], spec["height"]
     samples = [feature["sample"] for feature in spec.get("features", []) if feature.get("sample")]
     samples += [region["sample"] for region in cut.get("regions", []) if region.get("sample")]
     checks = []
-    for color, (cx, cy), (left, top, right, bottom), density in accents:
+    for color, (left, top, right, bottom), density in accents:
+        cx, cy = (left + right) / 2, (top + bottom) / 2
         if any(b["x"] <= cx < b["x"] + b["width"] and b["y"] <= cy < b["y"] + b["height"] for b in samples):
             continue
-        expected = density * width * height
-        if expected < 2:
-            continue
-        # Allow an accent to move a little with the pose, within the same part of the picture.
-        checks.append(dict(color=color, minCount=max(1, round(expected / 2)),
-                           left=max(0, x + round(left * width) - 2),
-                           top=max(0, y + round(top * height) - 2),
-                           right=min(spec["width"], x + round(right * width) + 2),
-                           bottom=min(spec["height"], y + round(bottom * height) + 2)))
+        # Anchor the match to the reference canvas. A swinging tail must not move a stationary face.
+        checks.append(dict(color=color, minCount=max(1, round(density * width * height / 2)),
+                           cx=cx * width, cy=cy * height,
+                           left=max(0, round(left * width) - 2), top=max(0, round(top * height) - 2),
+                           right=min(width, round(right * width) + 2), bottom=min(height, round(bottom * height) + 2)))
     return checks
 
 
@@ -418,41 +413,112 @@ def motion_features(spec, regions, reference, draft, colors, coverage, shape, of
             draft[rows[select], cols[select], :3] = target[rank]
 
 
+def unpack_colors(colors):
+    return np.stack((colors >> 16, (colors >> 8) & 255, colors & 255), axis=-1)
+
+
+def preserve_crossing_strokes(swatches, footprint, lower, upper, chosen):
+    """An end of a one-pixel stroke in one footprint must meet the stroke in another."""
+    eligible = (lower >= 0) | (upper >= 0)
+    if not eligible.any():
+        return
+    h, w = swatches.shape
+    padded = np.pad(swatches, 1, constant_values=-2)
+
+    def neighbor(dy, dx):
+        return padded[1+dy:1+dy+h, 1+dx:1+dx+w]
+
+    ridge = np.zeros((h, w), bool)
+    directions = [(0, 1), (1, 0), (1, 1), (1, -1)]
+    for dy, dx in directions:
+        # A color boundary has same-colored material on one of the transverse sides.
+        ridge |= ((neighbor(dx, -dy) != swatches) & (neighbor(-dx, dy) != swatches) &
+                  ((neighbor(dy, dx) == swatches) | (neighbor(-dy, -dx) == swatches)))
+    ridge &= swatches >= 0
+
+    crossed = np.zeros((h, w), bool)
+    for dy, dx in directions:
+        a = np.s_[:h-dy, max(0, -dx):w-max(0, dx)]
+        b = np.s_[dy:, max(0, dx):w-max(0, -dx)]
+        seen = (ridge[a] & ridge[b] & (swatches[a] == swatches[b]) &
+                (footprint[a] != footprint[b]) & (eligible[footprint[a]] | eligible[footprint[b]]))
+        crossed[a] |= seen
+        crossed[b] |= seen
+    indexes, colors = footprint[crossed], swatches[crossed]
+    has_lower = np.zeros(chosen.size, bool)
+    has_upper = np.zeros(chosen.size, bool)
+    has_lower[indexes[colors == lower[indexes]]] = True
+    has_upper[indexes[colors == upper[indexes]]] = True
+    # If two candidates compete, keep the original area vote.
+    chosen[has_lower & ~has_upper] = lower[has_lower & ~has_upper]
+    chosen[has_upper & ~has_lower] = upper[has_upper & ~has_lower]
+
+
+def footprint_samples(starts, ends):
+    # Keep BOX's rounded gaps and overlaps when laying the footprints end to end.
+    sizes = ends - starts
+    offsets = np.cumsum(sizes) - sizes
+    return (np.repeat(np.arange(len(sizes)), sizes),
+            np.repeat(starts - offsets, sizes) + np.arange(sizes.sum()))
+
+
 def keep_area_colors(source, draft):
     """Keep the BOX mask and choose RGB only from swatches in each source footprint."""
     height, width = source.shape[:2]
     rows, cols = draft.shape[:2]
     left, right = stage.box_bounds(width, cols)
     top, bottom = stage.box_bounds(height, rows)
-    # Packed colors let us count and compare swatches without sorting RGB tuples per cell.
-    rgb = source[..., :3].astype(np.int32)
-    swatches = (rgb[..., 0] << 16) | (rgb[..., 1] << 8) | rgb[..., 2]
-    for row, col in zip(*np.nonzero(draft[..., 3])):
-        area = np.s_[top[row]:bottom[row], left[col]:right[col]]
-        block = swatches[area]
-        opaque = source[area][..., 3] >= pixel.ALPHA
-        colors, counts = np.unique(block[opaque], return_counts=True)
-        if not counts.size:
-            continue
-        r, g, b = map(int, draft[row, col, :3])
-        current = (r << 16) | (g << 8) | b
-        chosen = current if current in colors else int(colors[counts.argmax()])
-        # A high-contrast stroke crossing a solid footprint can be thinner than the
-        # majority material. Preserve it only with support from both ends.
-        if len(colors) == 2 and counts.min() < counts.max() and opaque.all() and counts.min() * 4 >= opaque.size:
-            stroke = int(colors[counts.argmin()])
-            other = int(colors[1 - counts.argmin()])
-            lab = pixel.oklab(np.array([[c >> 16, (c >> 8) & 255, c & 255] for c in (stroke, other)]))
-            if abs(lab[0, 0] - lab[1, 0]) >= .35:
-                for group in connected_components(block == stroke, connectivity=8):
-                    ys, xs = zip(*group)
-                    if len(group) * 4 < opaque.size:
-                        continue
-                    if (max(xs) - min(xs) == block.shape[1] - 1 > 0 or
-                            max(ys) - min(ys) == block.shape[0] - 1 > 0):
-                        chosen = stroke
-                        break
-        draft[row, col, :3] = chosen >> 16, (chosen >> 8) & 255, chosen & 255
+    row_bin, ys = footprint_samples(top, bottom)
+    col_bin, xs = footprint_samples(left, right)
+    footprint = row_bin[:, None] * cols + col_bin
+    opaque = source[..., 3] >= pixel.ALPHA
+    swatches = source[..., :3].astype(np.int32) @ np.array([65536, 256, 1], np.int32)
+    current = (draft[..., :3].astype(np.int32) @ np.array([65536, 256, 1], np.int32)).ravel()
+    active = draft[..., 3].ravel() != 0
+    valid = opaque[ys[:, None], xs] & active[footprint]
+    if not valid.any():
+        return
+
+    # Sort compact (cell, RGB) keys once for the entire canvas. Ties keep the lower packed RGB.
+    color_range = 1 << 24
+    keys, counts = np.unique(footprint[valid] * color_range + swatches[ys[:, None], xs][valid],
+                             return_counts=True)
+    bins, colors = np.divmod(keys, color_range)
+    starts = np.r_[0, np.flatnonzero(np.diff(bins)) + 1]
+    cells = bins[starts]
+    chosen = current.copy()
+    present = np.logical_or.reduceat(colors == current[bins], starts)
+    vote = counts * color_range + (color_range - 1 - colors)
+    modal = color_range - 1 - np.maximum.reduceat(vote, starts) % color_range
+    chosen[cells] = np.where(present, current[cells], modal)
+
+    ends = np.r_[starts[1:], len(keys)]
+    pair = ends - starts == 2
+    if pair.any():
+        first = starts[pair]
+        pairs = cells[pair]
+        y, x = np.divmod(pairs, cols)
+        solid = counts[first] + counts[first + 1] == (bottom[y] - top[y]) * (right[x] - left[x])
+        first, pairs = first[solid], pairs[solid]
+        if first.size:
+            palette, indices = np.unique(np.stack((colors[first], colors[first + 1])), return_inverse=True)
+            light = pixel.oklab(unpack_colors(palette))[:, 0][indices.reshape(2, -1)]
+            contrast = np.abs(light[0] - light[1]) >= .35
+            first, pairs = first[contrast], pairs[contrast]
+            lower = np.full(chosen.size, -1, np.int32)
+            upper = lower.copy()
+            select = counts[first] <= counts[first + 1]
+            lower[pairs[select]] = colors[first[select]]
+            select = counts[first] >= counts[first + 1]
+            upper[pairs[select]] = colors[first[select] + 1]
+            if first.size:
+                source_y, source_x = np.arange(height), np.arange(width)
+                row = np.searchsorted(bottom, source_y, side="right")
+                col = np.searchsorted(right, source_x, side="right")
+                covered = (source_y >= top[row])[:, None] & (source_x >= left[col])
+                preserve_crossing_strokes(np.where(opaque & covered, swatches, -1),
+                                          row[:, None] * cols + col, lower, upper, chosen)
+    draft[..., :3] = unpack_colors(chosen).reshape(rows, cols, 3)
 
 
 def sample_cell(spec, cut, mapped, owner, colors, grid, pitch, tw, th):
@@ -615,8 +681,7 @@ def render(spec, cell, cut, step, pitch, palette, folder, result, reference, acc
         motion_features(spec, cut.get("regions", []), reference, draft, colors,
                         coverage, mapped.shape, (x, y), result)
         if accents:
-            body = (int(dx.min()), int(dy.min()), int(dx.max() - dx.min() + 1), int(dy.max() - dy.min() + 1))
-            result["accentChecks"] = accent_checks(accents, cut, spec, body)
+            result["accentChecks"] = accent_checks(accents, cut, spec)
     canvas = np.zeros((height, width, 4), np.uint8)
     canvas[dy[inside], dx[inside]] = draft[sy[inside], sx[inside]]
     allowed = inside & (coverage(owner == 1)[sy, sx] == 255)

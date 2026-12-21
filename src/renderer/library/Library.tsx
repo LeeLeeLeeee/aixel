@@ -533,16 +533,19 @@ interface RemakeState {
   error: string | null
 }
 
-const DESIGN_DATE = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'medium', timeStyle: 'short' })
+const DESIGN_DATE = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'medium', timeStyle: 'medium' })
 
 function designSummary(stage: StageView | undefined, failedAt: string | undefined) {
   if (!stage?.design) return null
   const { pickedId, draftSavedAt, candidates } = stage.design
-  if (pickedId && draftSavedAt) return { label: '시안 선택함', at: draftSavedAt }
   const confirmed = stage.versions.at(-1)
-  if (confirmed) return { label: '디자인 확정', at: confirmed.committedAt }
   const newest = candidates.at(-1)
-  if (failedAt && (!newest || failedAt > newest.createdAt)) return { label: '시안 실패', at: failedAt }
+  const pickedAt = pickedId ? draftSavedAt : undefined
+  const lastSavedAt = [confirmed?.committedAt, newest?.createdAt, pickedAt]
+    .reduce<string | undefined>((latest, at) => at && (!latest || at > latest) ? at : latest, undefined)
+  if (failedAt && (!lastSavedAt || failedAt > lastSavedAt)) return { label: '시안 실패', at: failedAt }
+  if (confirmed) return { label: '디자인 확정', at: confirmed.committedAt }
+  if (pickedAt) return { label: '시안 선택함', at: pickedAt }
   return newest ? { label: '시안 선택 전', at: newest.createdAt } : null
 }
 

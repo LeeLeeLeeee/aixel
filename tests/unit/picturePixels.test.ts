@@ -136,7 +136,10 @@ it('빈 컷을 채울 때 발보다 아래로 내려온 꼬리를 바닥에 맞�
   }
 })
 
-it('reports a missing unlisted accent after editing as a notice only', async () => {
+it.each([
+  { name: 'reports a missing unlisted accent as a notice only', left: [31, 32], right: [], rows: [28, 29, 30] },
+  { name: 'does not use the right eye to satisfy the missing left eye', left: [30, 31], right: [33, 34], rows: [28, 29] }
+])('$name', async ({ left, right, rows }) => {
   const folder = await mkdtemp(join(tmpdir(), 'picture-accent-'))
   try {
     const ink = [34, 51, 68, 255]
@@ -145,8 +148,8 @@ it('reports a missing unlisted accent after editing as a notice only', async () 
     for (let y = 8; y < 56; y++) {
       for (let x = 20; x < 44; x++) reference.data.set(ink, 4 * (y * 64 + x))
     }
-    for (const y of [28, 29, 30]) {
-      for (const x of [31, 32]) reference.data.set(white, 4 * (y * 64 + x))
+    for (const y of rows) {
+      for (const x of [...left, ...right]) reference.data.set(white, 4 * (y * 64 + x))
     }
     const source = join(folder, 'reference.png')
     await writeFile(source, encodePng(reference))
@@ -164,7 +167,11 @@ it('reports a missing unlisted accent after editing as a notice only', async () 
           expect(differences).toEqual([])
           expect(allowed).toContain(28 * 64 + 31)
           const edited = { ...image, data: image.data.slice() }
-          if (remove) for (const i of allowed) edited.data.set(ink, i * 4)
+          if (remove) {
+            for (const y of rows) {
+              for (const x of left) edited.data.set(ink, 4 * (y * 64 + x))
+            }
+          }
           return edited
         }
       })
