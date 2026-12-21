@@ -88,7 +88,7 @@ export interface AixelEditorApi {
   /** M37f 「직접 그리기」: copies a layer's picture into a fresh scratch draft and answers its stage id for the editor. */
   openLayerPaint(target: StageTarget, seenHash: string, layerId: string, part: LayerPaintPart): Promise<{ ok: true; stageId: string } | { ok: false; error: string }>
   /** M37f 「레이어에 넣기」: puts the scratch draft's picture into the 04-layers layer document as one undoable edit. */
-  applyLayerPaint(target: EditorTarget): Promise<{ ok: true; message: string } | { ok: false; error: string }>
+  applyLayerPaint(target: EditorTarget, retryHash?: string): Promise<{ ok: true; message: string } | { ok: false; error: string; retryHash?: string | null }>
 }
 
 export const EDITOR_IPC = {

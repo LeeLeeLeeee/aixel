@@ -210,3 +210,36 @@ describe('M37f 리뷰 고침', () => {
     expect(after.phaseMs).toBe(250)
   })
 })
+
+it('직접 그리기를 연 뒤 부모 그림이 바뀌면 넣지 않고 작업본을 남긴다', async () => {
+  const { stage, asset, target } = await opened()
+  const doc = stage.kindPanel!.layered!.doc
+  const hash = stage.draft!.documentHash
+  const id = await openLayerPaint(target('04-layers'), hash, 'spray', 'cuts')
+  const changed = await setLayered(target('04-layers'), hash, { ...doc,
+    layers: doc.layers.map(layer => layer.id === 'spray' ? { ...layer, name: '바뀐 물보라' } : layer) }, '이름 변경')
+  await expect(applyLayerPaint(target(id))).rejects.toThrow(/바뀌/)
+  expect(await new StageStore(asset, id).hasDraft()).toBe(true)
+  const latest = changed.draft!.documentHash
+  await expect(applyLayerPaint(target(id), hash)).rejects.toMatchObject({ retryHash: latest })
+  const put = await applyLayerPaint(target(id), latest)
+  expect(put.stage.kindPanel!.layered!.doc.layers.find(layer => layer.id === 'spray')?.name).toBe('바뀐 물보라')
+})
+
+it('다른 창이 같은 레이어에 넣은 그림은 최신 해시로 다시 적용해도 덮지 않는다', async () => {
+  const { stage, asset, target } = await opened()
+  const doc = stage.kindPanel!.layered!.doc
+  const hash = stage.draft!.documentHash
+  const id = await openLayerPaint(target('04-layers'), hash, 'spray', 'cuts')
+  const body = doc.layers.find(layer => layer.id === 'spray')!.body
+  if (body.kind !== 'frames') throw new Error('frames')
+  const image = blankImage(body.width, body.height)
+  setPixel(image, 1, 1, RED)
+  const blob = await asset.blobs.put(encodePng(image), 'png')
+  const cuts = [{ image: { hash: blob.hash, ext: 'png' as const }, durationMs: 100 }]
+  const changed = await setLayered(target('04-layers'), hash, { ...doc,
+    layers: doc.layers.map(layer => layer.id === 'spray' ? { ...layer, body: { ...body, cuts } } : layer) }, '다른 그림')
+  await expect(applyLayerPaint(target(id), changed.draft!.documentHash)).rejects.toMatchObject({ retryHash: null })
+  expect((await openStage(target('04-layers'))).draft!.documentHash).toBe(changed.draft!.documentHash)
+  expect(await new StageStore(asset, id).hasDraft()).toBe(true)
+})

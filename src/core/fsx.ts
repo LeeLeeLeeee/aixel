@@ -4,6 +4,7 @@ import { dirname } from 'node:path'
 
 /** Test seam: lets a test stop a save right before the final rename, as if the app had quit there. */
 export interface WriteHooks {
+  beforeJson?: (path: string, value: unknown) => Promise<void>
   beforeRename?: (finalPath: string) => void | Promise<void>
 }
 
@@ -32,6 +33,7 @@ export async function writeFileAtomic(path: string, data: Uint8Array | string, h
 }
 
 export async function writeJsonAtomic(path: string, value: unknown, hooks?: WriteHooks): Promise<void> {
+  if (hooks?.beforeJson) await hooks.beforeJson(path, value)
   await writeFileAtomic(path, `${JSON.stringify(value, null, 2)}\n`, hooks)
 }
 

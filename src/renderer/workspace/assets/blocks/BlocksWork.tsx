@@ -419,9 +419,11 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send, 
     next = { id: 'accept', label: '받기', run: () => void accept(),
       disabledWhy: busy ?? (candidateChecks.map((c) => c.label).join(' · ') || null) }
   } else if (data.conflict) {
-    state = `그림 판이 바뀜 · 이전 편집 ${data.conflict.count}개`
-    next = { id: 'retry-blocks', label: '새 판에 얹기', run: () => { setChecked(false); void data.resolvePicture('apply') },
-      disabledWhy: data.conflict.canApply ? busy : '새 판의 원본 방향이 다름' }
+    state = data.conflict.same
+      ? `${data.conflict.list ? '목록' : '칠·도형'} 충돌 · 미저장 편집 ${data.conflict.count}개`
+      : `그림 판이 바뀜 · 이전 편집 ${data.conflict.count}개`
+    next = { id: 'retry-blocks', label: data.conflict.same ? '다시 적용' : '새 판에 얹기', run: () => { setChecked(false); void data.resolvePicture('apply') },
+      disabledWhy: data.conflict.canApply ? busy : data.conflict.same ? '도형이나 목록을 안전하게 합칠 수 없습니다' : '새 판의 원본 방향이 다름' }
   } else if (data.saveError) {
     state = '덩어리 저장 실패 · ' + data.saveError
     next = { id: 'retry-blocks', label: '다시 시도', run: () => void data.retry(), disabledWhy: busy }
@@ -480,8 +482,9 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send, 
     </>
   } else if (data.conflict) {
     bar = <>
-      <button type="button" className="ws-btn" disabled={!!busy} onClick={() => void data.resolvePicture('discard')}>이전 편집 버리기</button>
-      <span className="ws-bar-note">{DIRECTION_WORDS[data.conflict.direction]} · {data.conflict.canApply
+      <button type="button" className="ws-btn" disabled={!!busy} onClick={() => void data.resolvePicture('discard')}>{data.conflict.same ? '최신으로 다시 열기' : '이전 편집 버리기'}</button>
+      <span className="ws-bar-note">{DIRECTION_WORDS[data.conflict.direction]} · {data.conflict.same
+        ? (data.conflict.canApply ? '다시 적용하면 겹친 칸에 내 칠을 씁니다 · ' : '') + '다시 열면 이 방향의 미저장 편집을 버립니다' : data.conflict.canApply
         ? '칠은 새 판의 같은 위치에 남은 픽셀에만 적용' : '새 판의 원본 방향이 달라 얹을 수 없음'}</span>
     </>
   } else {

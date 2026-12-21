@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { LayeredDoc } from '../../src/shared/layered/types'
@@ -7,7 +7,8 @@ import { createLibrary, type Library } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
-import { StageStore } from '../../src/core/stage'
+import { documentHash, StageStore } from '../../src/core/stage'
+import { setLayered } from '../../src/core/stages/state'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { prepareTaskFixture, writeTestSettings } from './taskFixture'
@@ -51,7 +52,7 @@ test('레이어 편집: [직접 그리기]로 물보라 한 컷을 칠해 넣고
   const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-m37f-'))
   try {
     const lib = await createLibrary(join(temp, 'lib'), '시험')
-    await waterfall(lib)
+    const asset = await waterfall(lib)
 
     await writeTestSettings(join(temp, 'user-data'))
     const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
@@ -75,9 +76,28 @@ test('레이어 편집: [직접 그리기]로 물보라 한 컷을 칠해 넣고
       const box = await page.locator('.ed-hit').boundingBox()
       if (!box) throw new Error('no editor canvas')
       const zoom = Number((await page.locator('.ws-info').last().innerText()).match(/(\d+)배/)?.[1])
-      for (const [x, y] of [[2, 2], [3, 2], [2, 3]]) await page.mouse.click(box.x + (x + 0.5) * zoom, box.y + (y + 0.5) * zoom)
+      // 저장 기록을 쓸 수 없어도 첫 획은 남아야 한다.
+      const edits = join(new StageStore(asset, 'layerpaint-cuts-spray').dir, 'edits')
+      await writeFile(edits, '쓰기 실패')
+      await page.mouse.click(box.x + 2.5 * zoom, box.y + 2.5 * zoom)
+      const failed = page.getByRole('dialog', { name: '레이어 그림 저장 보류' })
+      await expect(failed).toContainText('1개')
+      await expect(failed.getByRole('button', { name: '최신으로 다시 열기' })).toBeVisible()
+      await rm(edits)
+      await failed.getByRole('button', { name: '다시 적용' }).click()
+      await expect(failed).toBeHidden()
+      await expect(put).toBeEnabled()
+      for (const [x, y] of [[3, 2], [2, 3]]) await page.mouse.click(box.x + (x + 0.5) * zoom, box.y + (y + 0.5) * zoom)
       await shot(page, 'm37f-paint-editor')
+      const store = new StageStore<PixelDocument & { layered: LayeredDoc }>(asset, '04-layers')
+      const parent = { root: lib.root, assetId: asset.meta.assetId, stageId: '04-layers' }
+      const { document } = await store.readDraft()
+      const doc = document.layered
+      await setLayered(parent, documentHash(document), { ...doc,
+        layers: doc.layers.map(layer => layer.id === 'spray' ? { ...layer, speed: 2 } : layer) }, '속도 변경')
       await put.click()
+      await expect(failed).toContainText('넣지 못한 레이어 그림')
+      await failed.getByRole('button', { name: '다시 적용' }).click()
 
       // 레이어 편집으로 돌아와 물보라가 1컷이 되고, 혼자 보기 미리 보기에 칠한 색이 보입니다.
       await expect(editor).toBeVisible()
@@ -86,6 +106,12 @@ test('레이어 편집: [직접 그리기]로 물보라 한 컷을 칠해 넣고
       await editor.getByRole('button', { name: '멈춤', exact: true }).click()
       await editor.getByRole('button', { name: '검정', exact: true }).click()
       await page.getByTestId('layer-row-spray').getByRole('button', { name: /혼자/ }).click()
+      const spray = (await store.readDraft()).document.layered.layers.find(layer => layer.id === 'spray')!
+      expect(spray.speed).toBe(2)
+      const saved = spray.body
+      if (saved.kind !== 'frames') throw new Error('물보라 컷 없음')
+      const png = decodePng(await asset.blobs.get(saved.cuts[0].image))
+      expect([[2, 2], [3, 2], [2, 3]].map(([x, y]) => pixelAt(png, x, y))).toEqual([SPRAY, SPRAY, SPRAY])
       await expect.poll(() => sprayCells(page)).toBeGreaterThan(0)
       await shot(page, 'm37f-paint-back')
 
@@ -95,6 +121,19 @@ test('레이어 편집: [직접 그리기]로 물보라 한 컷을 칠해 넣고
       await undo.click()
       await expect(page.getByTestId('layer-row-spray')).not.toContainText('1컷')
       await expect.poll(() => sprayCells(page)).toBe(0)
+
+      await page.getByRole('tab', { name: '움직임' }).click()
+      await editor.getByRole('button', { name: '직접 그리기', exact: true }).click()
+      await expect(put).toBeEnabled()
+      const latest = (await store.readDraft()).document
+      await setLayered(parent, documentHash(latest), { ...latest.layered,
+        layers: latest.layered.layers.map(layer => layer.id === 'spray' ? spray : layer) }, '외부 그림')
+      await put.click()
+      await expect(failed).toContainText('대상 그림이 바뀌어')
+      await expect(failed.getByRole('button', { name: '다시 적용' })).toBeDisabled()
+      await failed.getByRole('button', { name: '최신으로 다시 열기' }).click()
+      await expect(page.getByTestId('layer-row-spray')).toContainText('1컷')
+      expect((await store.readDraft()).document.layered.layers.find(layer => layer.id === 'spray')).toEqual(spray)
     } finally {
       await app.close()
     }

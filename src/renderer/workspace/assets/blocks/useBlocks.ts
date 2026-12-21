@@ -6,7 +6,7 @@ import { applyPatches, diffSheet, emptyPatch, type SheetPatch } from './blockEdi
 import { BlockHistory } from './blockHistory'
 
 type Result = Awaited<ReturnType<typeof window.aixelBlocks.open>>
-type Write = { direction: Direction; picture: string; patch: SheetPatch; width?: number; from?: Direction }
+type Write = { direction: Direction; picture: string; patch: SheetPatch; before?: BlockSheet; width?: number; from?: Direction }
 type PictureChoice = 'apply' | 'discard'
 interface Store {
   root: string
@@ -21,6 +21,7 @@ interface Store {
   notice: string | null
   line: Write[]
   history: Map<Direction, BlockHistory>
+  stored: string | null
   localError: boolean
 }
 
@@ -43,14 +44,16 @@ function storeOf(root: string, assetId: string): Store {
   const found = stores.get(k)
   if (found) return found
   let line: Write[] = []
+  let stored = null
   try {
-    line = JSON.parse(window.localStorage?.getItem(k) ?? '[]')
+    stored = window.localStorage?.getItem(k) ?? null
+    line = JSON.parse(stored ?? '[]')
   } catch {
     // The save itself still works when browser storage is unavailable.
   }
   const s: Store = {
     root, assetId, view: null, reading: null, readError: null, sending: null, saveRevision: 0, acting: false,
-    saveError: line.length ? '저장하지 못한 편집이 남아 있습니다' : null, notice: null, line, history: new Map(), localError: false
+    saveError: line.length ? '저장하지 못한 편집이 남아 있습니다' : null, notice: null, line, history: new Map(), stored, localError: false
   }
   stores.set(k, s)
   return s
@@ -59,12 +62,31 @@ function storeOf(root: string, assetId: string): Store {
 // Keep only unacknowledged changes, including an eraser (null) and clearing an override (clear).
 function persist(s: Store): void {
   const k = key(s.root, s.assetId)
+  s.localError = true
   try {
-    if (s.line.length) window.localStorage?.setItem(k, JSON.stringify(s.line))
-    else window.localStorage?.removeItem(k)
+    const storage = window.localStorage
+    if (!storage || (storage.getItem(k) ?? null) !== s.stored) return
+    const next = s.line.length ? JSON.stringify(s.line) : null
+    if (next) storage.setItem(k, next)
+    else storage.removeItem(k)
+    s.stored = next
     s.localError = false
   } catch {
-    s.localError = true
+    // A shorter queue can still be stale (e.g. the last stroke undid the first).
+    try {
+      if (s.stored && window.localStorage.getItem(k) === s.stored) {
+        if (s.line.length) {
+          window.localStorage.removeItem(k)
+          s.stored = null
+          return
+        }
+        window.localStorage.setItem(k, '[]')
+        s.stored = '[]'
+        s.localError = false
+      }
+    } catch {
+      // Keep the live queue and the warning if storage itself is unavailable.
+    }
   }
 }
 
@@ -74,15 +96,34 @@ const find = (s: Store, dir: Direction) => s.view?.directions.find(d => d.direct
 const picture = (view: BlockView | null, d: BlockDirection) => `${view?.touch?.version}:${view?.touch?.hash}:${d.pictureUrl}`
 const pictureError = '그림 판이 바뀜 · 덩어리에서 이전 편집 확인'
 
+const editConflict = '같은 칸이나 도형, 목록이 바뀌어 저장 보류'
+
+// Compare only the cells and shapes this edit will replace. Missing and erased (null) differ.
+function affected(sheet: BlockSheet, patch: SheetPatch): BlockSheet {
+  const cells = [...Object.keys(patch.brush).map(Number), ...patch.clear ?? []]
+  const brush = Object.fromEntries(cells.filter(c => Object.hasOwn(sheet.paint.brush, c)).map(c => [c, sheet.paint.brush[c]]))
+  const ids = new Set([...patch.remove, ...patch.put.map(shape => shape.id)])
+  const shapes = sheet.paint.shapes.filter(shape => patch.order || ids.has(shape.id))
+  const used = new Set([...Object.values(patch.brush), ...patch.put.map(shape => shape.blockId)])
+  const items = patch.items ? sheet.items : sheet.items.filter(item => used.has(item.id))
+  return { items, paint: { brush, shapes } }
+}
+
 function changedPicture(s: Store) {
   const first = s.line[0]
   if (!first || !s.view || s.view.runId || s.readError || s.sending) return null
   const d = find(s, first.direction)
-  if (d && !d.mirrorOf && picture(s.view, d) === first.picture) return null
+  const same = !!d && !d.mirrorOf && picture(s.view, d) === first.picture
+  if (same && s.saveError !== editConflict) return null
   const matches = (w: Write) => w.direction === first.direction && w.picture === first.picture
   const writes = s.line.filter(matches)
-  const canApply = !!d && !d.mirrorOf && (d.direction === s.view.base || !writes.some(w => w.patch.items))
-  return { direction: first.direction, count: writes.length, canApply, matches }
+  const list = writes.some(w => w.patch.items)
+  // A brush can be reapplied at the same coordinates. An item or shape ID may now mean something else.
+  const canApply = !!d && !d.mirrorOf && (same ? writes.every(({ patch, before }) =>
+    before && !patch.items && !patch.order && !patch.put.length && !patch.remove.length &&
+    !diffSheet(affected(before, patch), affected(d.sheet, patch)).items
+  ) : !list || d.direction === s.view.base)
+  return { same, list, direction: first.direction, count: writes.length, canApply, matches }
 }
 
 // Paths and raw IPC errors belong only in the error dialog.
@@ -180,10 +221,19 @@ async function drain(s: Store): Promise<boolean> {
       persist(s)
       if (skipped) continue
     }
+    const sheet = applyPatches(d.sheet, [patch])
+    if (emptyPatch(diffSheet(d.sheet, sheet))) {
+      s.line.shift()
+      persist(s)
+      continue
+    }
+    if (!write.before || !emptyPatch(diffSheet(affected(write.before, patch), affected(d.sheet, patch)))) {
+      s.saveError = editConflict
+      return false
+    }
     const hash = s.view.hash
     let result: Result
     try {
-      const sheet = applyPatches(d.sheet, [patch])
       result = await window.aixelBlocks.save(target(s), { hash, direction, sheet })
     } catch {
       s.saveError = '연결 끊김'
@@ -251,25 +301,31 @@ function onPicture(w: Write, d: BlockDirection, ink: Set<number>): SheetPatch {
   return { ...w.patch, brush, clear }
 }
 
-export function resolveBlockPicture(root: string, assetId: string, choice: PictureChoice): Promise<boolean> {
+export async function resolveBlockPicture(root: string, assetId: string, choice: PictureChoice): Promise<boolean> {
   const s = storeOf(root, assetId)
   const change = changedPicture(s)
   if (!change || !s.view || s.reading || s.acting) return Promise.resolve(false)
   if (choice === 'discard') {
+    if (change.same && !await read(s)) return false
+    if (change.same) s.history.delete(change.direction)
     s.line = s.line.filter(w => !change.matches(w))
   } else {
     const d = find(s, change.direction)
     if (!d || !change.canApply) return Promise.resolve(false)
     const ink = new Set(d.ink)
     const next = picture(s.view, d)
+    let prior = d.sheet
     const moved: { direction: Direction; patch: SheetPatch }[] = []
     s.line = s.line.flatMap(w => {
       if (!change.matches(w)) return [w]
-      const patch = onPicture(w, d, ink)
+      const patch = change.same ? w.patch : onPicture(w, d, ink)
       if (emptyPatch(patch)) return []
       moved.push({ direction: w.from ?? d.direction, patch })
-      return [{ ...w, picture: next, width: d.width, patch }]
+      const before = affected(prior, patch)
+      prior = applyPatches(prior, [patch])
+      return [{ ...w, picture: next, width: d.width, patch, before }]
     })
+    if (change.same) s.history.delete(d.direction)
     const history = s.history.get(d.direction) ?? new BlockHistory(d.sheet)
     history.prepend(moved)
     s.history.set(d.direction, history)
@@ -304,7 +360,7 @@ export function blockSheet(root: string, assetId: string, direction: Direction):
 function queue(s: Store, d: BlockDirection, from: Direction, patch: SheetPatch): void {
   if (!emptyPatch(patch)) {
     s.notice = null
-    s.line.push({ direction: d.direction, picture: picture(s.view, d), width: d.width, from, patch })
+    s.line.push({ direction: d.direction, picture: picture(s.view, d), width: d.width, from, patch, before: affected(original(s, d), patch) })
     persist(s)
     void send(s)
   }
@@ -416,7 +472,7 @@ export function useBlocksIssue(root: string | null) {
   useSyncExternalStore(subscribe, snapshot)
   const s = [...stores.values()].find(s => s.root === root && (s.saveError || s.readError))
   if (!s) return null
-  const error = s.saveError ? '덩어리 저장 실패 · ' + (changedPicture(s) ? pictureError : s.saveError) : '덩어리 읽기 실패 · ' + s.readError
+  const error = s.saveError ? '덩어리 저장 실패 · ' + (changedPicture(s)?.same === false ? pictureError : s.saveError) : '덩어리 읽기 실패 · ' + s.readError
   return {
     message: s.localError ? error + ' · 앱을 닫기 전에 저장 필요' : error,
     busy: !!s.sending || !!s.reading || s.acting,

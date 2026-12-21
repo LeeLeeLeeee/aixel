@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, readdir, rmdir, stat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { setTimeout } from 'node:timers/promises'
+import { pendingBlocks, recoverBlocksInLock } from './blockRecovery'
 import { exists } from './fsx'
 
 const STALE_MS = 30_000
@@ -22,6 +23,10 @@ export async function withStageLock<T>(path: string, fn: () => Promise<T>): Prom
     await setTimeout(25)
   }
   try {
+    // A previous writer can die while we wait. Check before the next graph writer reads any draft.
+    if (basename(path) === '.stage-graph-lock' && await pendingBlocks(dirname(path))) {
+      await withStageLocks(dirname(path), () => recoverBlocksInLock(dirname(path)))
+    }
     return await fn()
   } finally {
     await removeEmpty(tokenPath)

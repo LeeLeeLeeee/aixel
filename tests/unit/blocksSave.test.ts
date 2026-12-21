@@ -526,3 +526,100 @@ it('앱을 닫았다 다시 열면 남은 도형을 한 번만 저장한다 · 3
   expect(base.paint.shapes).toEqual([shape])
   expect(data.size).toBe(0)
 })
+
+it('저장 재시도는 다른 창이 같은 칸에 칠한 값을 덮지 않는다', async () => {
+  const [root, id] = asset()
+  await opened(root, id)
+  throwNext = true
+  paint(root, id, 'se', [0], 'head')
+  expect(await blocksSaved(root, id)).toBe(false)
+  base = paintCells(base, [0], 'torso')
+  n++
+  expect(await retryBlocks(root, id)).toBe(false)
+  expect(base.paint.brush).toEqual({ 0: 'torso' })
+  expect(await resolveBlockPicture(root, id, 'apply')).toBe(true)
+  expect(base.paint.brush[0]).toBe('head')
+  expect(stepBlocks(root, id, 'se', true)).toBe(true)
+  expect(await blocksSaved(root, id)).toBe(true)
+  expect(base.paint.brush[0]).toBe('torso')
+})
+
+it('목록을 고친 사이에 같은 ID가 생기면 재시도는 멈추고 최신으로 열 수 있다', async () => {
+  const [root, id] = asset()
+  await opened(root, id)
+  throwNext = true
+  editBlocks(root, id, 'se', diffSheet(base, addItem(base, '모자', 'head').sheet))
+  expect(await blocksSaved(root, id)).toBe(false)
+  paint(root, id, 'e', [3], 'extra_1')
+  base = addItem(base, '가방', 'torso').sheet
+  n++
+  expect(await retryBlocks(root, id)).toBe(false)
+  expect(base.items.at(-1)?.name).toBe('가방')
+  expect(await resolveBlockPicture(root, id, 'apply')).toBe(false)
+  expect(await resolveBlockPicture(root, id, 'discard')).toBe(false)
+  expect(await resolveBlockPicture(root, id, 'apply')).toBe(false)
+  expect(await resolveBlockPicture(root, id, 'discard')).toBe(true)
+  expect(east).toEqual({})
+  expect(blockSheet(root, id, 'se')!.items).toEqual(base.items)
+})
+
+it('대기열 갱신에 실패하면 그 전의 칠만 되살리지 않는다', async () => {
+  const [root, id] = asset()
+  const data = new Map<string, string>()
+  Object.assign(window, { localStorage: {
+    getItem: (k: string) => data.get(k),
+    setItem: (k: string, v: string) => {
+      if (data.has(k)) throw new Error('quota')
+      data.set(k, v)
+    },
+    removeItem: (k: string) => data.delete(k)
+  } })
+  await opened(root, id)
+  throwNext = true
+  paint(root, id, 'se', [0], 'head')
+  expect(await blocksSaved(root, id)).toBe(false)
+  paint(root, id, 'se', [0], 'torso')
+  vi.resetModules()
+  const fresh = await import('../../src/renderer/workspace/assets/blocks/useBlocks')
+  await fresh.openBlocks(root, id)
+  expect(fresh.blockSheet(root, id, 'se')!.paint.brush[0]).not.toBe('head')
+  expect(await retryBlocks(root, id)).toBe(true)
+  expect(base.paint.brush[0]).toBe('torso')
+})
+
+it('저장 후 대기열을 지울 수 없으면 빈 목록을 써서 다시 열 때 옛 칠을 막는다', async () => {
+  const [root, id] = asset()
+  let stored: string | null = null
+  Object.assign(window, { localStorage: {
+    getItem: () => stored, setItem: (_: string, v: string) => { stored = v },
+    removeItem: () => { throw new Error('denied') }
+  } })
+  await opened(root, id)
+  paint(root, id, 'se', [0], 'head')
+  expect(await blocksSaved(root, id)).toBe(true)
+  expect(JSON.parse(stored ?? 'null')).toEqual([])
+})
+
+it('무작위 칠과 외부 칠이 겹칠 때만 재시도가 멈추고 최신 칠을 남긴다', async () => {
+  let seed = 711
+  const cell = () => ((seed = Math.imul(seed, 1664525) + 1013904223) >>> 16) % 16
+  saveDelay = openDelay = 0
+  for (let i = 0; i < 24; i++) {
+    base = { ...base, paint: { brush: {}, shapes: [] } }
+    n++
+    const [root, id] = asset()
+    await opened(root, id)
+    const mine = [cell(), cell(), cell()]
+    const other = i % 2 ? cell() : mine[0]
+    throwNext = true
+    paint(root, id, 'se', mine, 'head')
+    expect(await blocksSaved(root, id)).toBe(false)
+    base = paintCells(base, [other], 'torso')
+    n++
+    const collision = mine.includes(other)
+    expect(await retryBlocks(root, id)).toBe(!collision)
+    if (collision) expect(await resolveBlockPicture(root, id, 'discard')).toBe(true)
+    expect(base.paint.brush[other]).toBe('torso')
+    if (!collision) for (const c of mine) expect(base.paint.brush[c]).toBe('head')
+  }
+})

@@ -1,5 +1,5 @@
 import { readInitialPose, type InitialPose } from '../shared/initialPose'
-import { recoverBlocks } from './blockRecovery'
+import { pendingBlocks } from './blockRecovery'
 import { randomUUID } from 'node:crypto'
 import { copyLibraryCheckDefaults } from './checkSettings'
 import { mkdir, rename, rm } from 'node:fs/promises'
@@ -14,7 +14,7 @@ import { BlobStore, isBlobRef, type BlobRef } from './blobs'
 import { readJson, writeJsonAtomic } from './fsx'
 import { asArray, asBool, asInt, asRecord, asString } from './json'
 import { libraryPaths, type Library } from './library'
-import { withMetaLock } from './stageLock'
+import { withMetaLock, withStageLock } from './stageLock'
 import { parseMigrationHold, refuseHeld } from './migrationHold'
 
 export const ASSET_KINDS = ['character', 'item', 'prop', 'material', 'tileset', 'wall', 'door', 'effect'] as const
@@ -282,7 +282,9 @@ export async function openAsset(lib: Library, assetId: string): Promise<AssetHan
   const dir = libraryPaths.asset(lib.root, assetId)
   const meta = parseAssetMeta(await readJson(assetPaths.meta(dir)))
   if (meta.assetId !== assetId) throw new Error(`meta.json의 assetId(${meta.assetId})가 폴더 이름(${assetId})과 다릅니다`)
-  if (meta.kind === 'character') await recoverBlocks(dir)
+  if (meta.kind === 'character' && await pendingBlocks(dir)) {
+    await withStageLock(join(dir, '.stage-graph-lock'), async () => {})
+  }
   return { lib, dir, meta, blobs: new BlobStore(assetPaths.blobs(dir)) }
 }
 

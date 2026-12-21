@@ -1,11 +1,12 @@
 import { rm } from 'node:fs/promises'
 import { openAsset, type AssetHandle } from '../asset'
 import { applyLayerPicture, pictureLayer } from '../ai/layerPictures'
+import { hashJson } from '../hash'
 import { openLibrary } from '../library'
 import type { Cel, Layer, PixelDocument, PixelLayer, ReferenceLayer } from '../methods/pixel/document'
 import { renderFrame } from '../methods/pixel/render'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel, type Rgba } from '../png'
-import { documentHash, StageStore } from '../stage'
+import { documentHash, StageStore, type DraftOrigin } from '../stage'
 import { framePng } from '../kinds/run'
 import { pngUrl } from './pictures'
 import { setLayered, stageArtifactsOf } from './state'
@@ -31,6 +32,19 @@ const BASE_LAYER = 'base'
 const NEW_CUT_MS = 100
 
 type LayersDoc = PixelDocument & { layered?: LayeredDoc | null }
+
+export class LayerPaintConflict extends Error {
+  constructor(readonly retryHash: string | null) {
+    super(retryHash ? '그리는 동안 작업본이 바뀌었습니다. 최신 작업본에 이 그림만 다시 적용할 수 있습니다.'
+      : '그리는 동안 대상 그림이 바뀌어 안전하게 합칠 수 없습니다.')
+  }
+}
+
+function checkParent(opened: DraftOrigin['layerPaint'], current: string, picture: unknown, retryHash?: string) {
+  if (opened?.parent === current) return
+  if (!opened || opened.picture !== hashJson(picture)) throw new LayerPaintConflict(null)
+  if (retryHash !== current) throw new LayerPaintConflict(current)
+}
 
 async function layersDraft(asset: AssetHandle): Promise<{ store: StageStore<LayersDoc>; document: LayersDoc; layered: LayeredDoc }> {
   const store = new StageStore<LayersDoc>(asset, PROP_LAYERS_STAGE)
@@ -140,7 +154,8 @@ export async function openLayerPaint(target: StageTarget, seenHash: string, laye
   }
   const store = new StageStore<PixelDocument>(asset, layerPaintStage(part, layerId))
   await rm(store.dir, { recursive: true, force: true })
-  await store.createDraft(scratch, 'human')
+  await store.createDraft(scratch, 'human', { inputs: [], startedFrom: null,
+    layerPaint: { parent: seenHash, picture: hashJson(layer.body) } })
   return store.stageId
 }
 
@@ -148,15 +163,15 @@ export async function openLayerPaint(target: StageTarget, seenHash: string, laye
  * 「레이어에 넣기」: the scratch draft's picture goes into the layer (pictures checked as A4's PNG put checks them, cut
  * times from the editor's cuts) as one `setLayered` edit, then the scratch stage is removed.
  */
-export async function applyLayerPaint(target: StageTarget): Promise<{ stage: StageView; message: string }> {
+export async function applyLayerPaint(target: StageTarget, retryHash?: string): Promise<{ stage: StageView; message: string }> {
   const parsed = parseLayerPaintStage(target.stageId)
   if (!parsed) throw new Error('레이어 그림을 그리던 화면이 아닙니다.')
   const { part, layerId } = parsed
-  if (layerId === TILE_MOTION_PAINT) return applyTileMotionPaint(target, part)
+  if (layerId === TILE_MOTION_PAINT) return applyTileMotionPaint(target, part, retryHash)
   const asset = await openAsset(await openLibrary(target.root), target.assetId)
   const scratchStore = new StageStore<PixelDocument>(asset, target.stageId)
   if (!(await scratchStore.hasDraft())) throw new Error('그리던 그림이 없습니다. 레이어 편집에서 다시 열어 주세요.')
-  const scratch = (await scratchStore.readDraft()).document
+  const { document: scratch, origin } = await scratchStore.readDraft()
   // Every shown picture layer, the one it opened with and any the person added (새 레이어, 새 이펙트); not the base underneath.
   const drawn = scratch.layers.filter((item) => (item.kind === 'pixel' || item.kind === 'fx') && item.visible)
   if (!drawn.length) throw new Error('보이는 그림 레이어가 없습니다. 레이어를 보이게 한 뒤 넣어 주세요.')
@@ -170,6 +185,8 @@ export async function applyLayerPaint(target: StageTarget): Promise<{ stage: Sta
     cuts.push(pngUrl(encodePng(part === 'mask' ? maskPicture(picture) : picture)))
   }
   const { document, layered } = await layersDraft(asset)
+  const hash = documentHash(document)
+  checkParent(origin?.layerPaint, hash, layered.layers.find(item => item.id === layerId)?.body ?? null, retryHash)
   const { layer } = paintBox(layered, layerId, part)
   // Colours added with 색 추가 while painting live in the scratch palette; the ones the picture uses join the asset's.
   const palette = part === 'mask' ? document.palette : withUsedColors(document.palette, scratch.palette, pictures)
@@ -190,7 +207,7 @@ export async function applyLayerPaint(target: StageTarget): Promise<{ stage: Sta
   const what = part === 'pattern' ? '무늬' : part === 'mask' ? '모양' : '그림'
   const reason = `${layer.name} ${what} 직접 그리기`
   const object = part === 'pattern' ? '무늬를' : `${what}을`
-  const stage = await setLayered({ ...target, stageId: PROP_LAYERS_STAGE }, documentHash(document), next, reason,
+  const stage = await setLayered({ ...target, stageId: PROP_LAYERS_STAGE }, hash, next, reason,
     palette.length > document.palette.length ? palette : undefined)
   await rm(scratchStore.dir, { recursive: true, force: true })
   return { stage, message: `「${layer.name}」 ${object} 레이어에 넣었습니다. 레이어 편집의 [되돌리기]로 돌아갈 수 있습니다.` }
@@ -229,20 +246,23 @@ async function openTileMotionPaint(target: StageTarget, seenHash: string, part: 
   const scratch: PixelDocument = { schemaVersion: document.schemaVersion, width: picture.width, height: picture.height, palette: part === 'mask' ? MASK_PALETTE : document.palette, frames, tags: [], layers }
   const store = new StageStore<PixelDocument>(asset, layerPaintStage(part, TILE_MOTION_PAINT))
   await rm(store.dir, { recursive: true, force: true })
-  await store.createDraft(scratch, 'human')
+  await store.createDraft(scratch, 'human', { inputs: [], startedFrom: null,
+    layerPaint: { parent: seenHash, picture: hashJson(motion) } })
   return store.stageId
 }
 
-async function applyTileMotionPaint(target: StageTarget, part: LayerPaintPart): Promise<{ stage: StageView; message: string }> {
+async function applyTileMotionPaint(target: StageTarget, part: LayerPaintPart, retryHash?: string): Promise<{ stage: StageView; message: string }> {
   const asset = await openAsset(await openLibrary(target.root), target.assetId)
   const scratchStore = new StageStore<PixelDocument>(asset, target.stageId)
   if (!(await scratchStore.hasDraft())) throw new Error('그리던 그림이 없습니다. 움직임에서 다시 열어 주세요.')
-  const scratch = (await scratchStore.readDraft()).document
+  const { document: scratch, origin } = await scratchStore.readDraft()
   const drawn = scratch.layers.filter((item) => (item.kind === 'pixel' || item.kind === 'fx') && item.visible)
   if (!drawn.length) throw new Error('보이는 그림 레이어가 없습니다. 레이어를 보이게 한 뒤 넣어 주세요.')
   const picture = await renderFrame({ ...scratch, layers: drawn }, { blobs: asset.blobs }, scratch.frames[0].id, ['pixel', 'fx'], true)
   const motionStore = new StageStore<PixelDocument>(asset, TILESET_MOTION_STAGE)
-  const hash = documentHash((await motionStore.readDraft()).document)
+  const { document } = await motionStore.readDraft()
+  const hash = documentHash(document)
+  checkParent(origin?.layerPaint, hash, document.finish?.kind === 'tileset' ? document.finish.motion ?? null : null, retryHash)
   const where = { ...target, stageId: TILESET_MOTION_STAGE }
   let stage: StageView
   if (part === 'mask') {

@@ -9,7 +9,7 @@ import type { EditorAction, EditorChanged, EditorResult, EditorTarget, EditorTur
 import { EditorSession } from './editorService'
 import { editorError } from './editorErrors'
 import { rigBuilderFor, rigTurnerFor } from './rigBuilder'
-import { applyLayerPaint, openLayerPaint } from '../core/stages/layerPaint'
+import { applyLayerPaint, LayerPaintConflict, openLayerPaint } from '../core/stages/layerPaint'
 import type { LayerPaintPart } from '../shared/layered/paint'
 import type { StageTarget } from '../shared/stages'
 
@@ -156,14 +156,15 @@ export function registerEditorIpc(): void {
       return { ok: false, error: message(error) }
     }
   })
-  handleErrorIpc(EDITOR_IPC.applyLayerPaint, '편집 저장', 'ipc-rejected', async (e, target: EditorTarget) => {
+  handleErrorIpc(EDITOR_IPC.applyLayerPaint, '편집 저장', 'ipc-rejected', async (e, target: EditorTarget, retryHash?: string) => {
     try {
       // Closed first: the scratch folder is removed once the picture is in. A refused put reopens it on the next edit.
       sessions.get(e.sender.id)?.close()
       sessions.delete(e.sender.id)
-      const result = await applyLayerPaint({ root: target.root, assetId: target.assetId, stageId: target.stageId ?? '' })
+      const result = await applyLayerPaint({ root: target.root, assetId: target.assetId, stageId: target.stageId ?? '' }, retryHash)
       return { ok: true, message: result.message }
     } catch (error) {
+      if (error instanceof LayerPaintConflict) return { ok: false, error: error.message, retryHash: error.retryHash }
       captureError(error)
       return { ok: false, error: message(error) }
     }
