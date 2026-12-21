@@ -37,6 +37,7 @@ import { decodePng, encodePng, type Rgba } from '../png'
 import { documentHash, StageStore, type DraftFile, type InputRef, type VersionFile } from '../stage'
 import { exportStageOf } from './kinds'
 import { withStageLock } from '../stageLock'
+import { stageClaims, withRunClaims, type RunClaim } from '../runClaims'
 import { pinnedAssetInputs } from './assetInputs'
 import { mannequinProblem, PARTS, partRigProblem, stageAsset, TOUCH } from './character'
 import { characterTaskIds } from './characterTaskKinds'
@@ -216,9 +217,13 @@ async function protectedMotionGroups(asset: AssetHandle, motions: FoundMotion[])
   return new Set(motions.filter(({ latest, stage }) => latest || sent.has(stage.stageId)).map(motionGroup))
 }
 
-export async function discardMotionDraft(target: StageTarget, checkRuns: (name: string, stageIds: string[]) => Promise<void>): Promise<void> {
+/**
+ * `checkRuns` gets the claims of starts on the motion's stages that are not listed as runs yet (`runClaims`), and is
+ * called under the claims lock: the check and the removal are one step against a start.
+ */
+export async function discardMotionDraft(target: StageTarget, checkRuns: (name: string, stageIds: string[], starting: RunClaim[]) => Promise<void>): Promise<void> {
   const first = await stageAsset(target)
-  await graphLock(first, () => withStageLock(join(first.dir, '.export-lock'), async () => {
+  await graphLock(first, () => withStageLock(join(first.dir, '.export-lock'), () => withRunClaims(first.dir, async () => {
     const asset = await stageAsset(target)
     const motions = await findMotions(asset)
     const motion = motions.find(({ stage }) => stage.stageId === target.stageId)
@@ -227,13 +232,13 @@ export async function discardMotionDraft(target: StageTarget, checkRuns: (name: 
     if ((await protectedMotionGroups(asset, motions)).has(name)) throw new Error('확정했거나 보낸 동작은 초안을 버릴 수 없습니다')
     const group = motions.filter((item) => motionGroup(item) === name)
     const ids = new Set(group.map(({ stage }) => stage.stageId))
-    await checkRuns(name, [...ids])
+    await checkRuns(name, [...ids], await stageClaims(asset.dir, [...ids]))
     for (const [key, id] of Object.entries(asset.meta.motions)) {
       if (ids.has(motionStageId(id))) delete asset.meta.motions[key]
     }
     await saveAssetMeta(asset)
     await Promise.all(group.map(({ stage }) => rm(stage.dir, { recursive: true, force: true })))
-  }))
+  })))
 }
 
 /**

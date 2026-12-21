@@ -644,7 +644,7 @@ export const MOTIONS_IPC = {
   pose: 'motions:pose', fromModel: 'motions:from-model', takeModel: 'motions:take-model', buildPastReview: 'motions:build-past-review',
   buildPastReviewProgress: 'motions:build-past-review-progress',
   attachShort: 'motions:attach-short',
-  pick: 'motions:pick', resumePick: 'motions:resume-pick', discardDraft: 'motions:discard-draft', tryCut: 'motions:try-cut', keyEdit: 'motions:key-edit',
+  pick: 'motions:pick', resumePick: 'motions:resume-pick', discardDraft: 'motions:discard-draft', readRedoDrafts: 'motions:read-redo-drafts', saveRedoDraft: 'motions:save-redo-draft', tryCut: 'motions:try-cut', keyEdit: 'motions:key-edit',
   setGoal: 'motions:set-goal', heldArm: 'motions:held-arm', chooseHand: 'motions:choose-hand', rebuildOld: 'motions:rebuild-old', stopRebuild: 'motions:stop-rebuild',
   switchPicture: 'motions:switch-picture', stopPick: 'motions:stop-pick',
   planMotion: 'motions:plan-motion', requestPlan: 'motions:request-plan', editPlan: 'motions:edit-plan', planDirection: 'motions:plan-direction'
@@ -663,6 +663,12 @@ export interface PlanMotionRequest {
   description?: string
   loop: boolean
   reference: { name: string; motionId?: string; version?: number }
+}
+
+/** A person's redo request words and, by the cut numbers they name, the cuts those numbers meant when written. */
+export interface StoredRedoDraft {
+  text: string
+  cuts: Record<string, string>
 }
 
 export interface AixelMotionsApi {
@@ -705,6 +711,10 @@ export interface AixelMotionsApi {
   /** M11d-2 리뷰 1 「이어서 짓기」: goes on with the press `name` (its fixed inputs), adding directions whose 08 is new. */
   resumePick(target: AssetTarget, name: string, worker: RunWorker, replan?: PickReplan): Promise<{ job: PickJob; resumed: boolean } | null>
   discardDraft(target: StageTarget): Promise<boolean>
+  /** issues-final 35: the redo request words a person wrote on this motion, by request key (kept in its stage folder). */
+  readRedoDrafts(target: StageTarget): Promise<Record<string, StoredRedoDraft>>
+  /** Keeps one request's words, or removes them (null). */
+  saveRedoDraft(target: StageTarget, key: string, draft: StoredRedoDraft | null): Promise<void>
   /** M11d-2 「이 컷만 지어 보기」. */
   tryCut(target: AssetTarget, doc: MotionDoc, cut: number, dir: Direction | null, skipCutCleanup?: boolean): Promise<PickTry>
   /** M11d-2 「키 편집으로 열기」: a template's motion as a library draft; its id. */

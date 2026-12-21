@@ -52,6 +52,7 @@ import { finishTransfer, pendingBlockRun } from '../../core/stages/blocks'
 import { launchBlockJob, finishBlockJob } from '../../core/stages/blockJob'
 import { exists, readJson, writeFileAtomic, writeJsonAtomic } from '../../core/fsx'
 import { libraryPaths, openLibrary } from '../../core/library'
+import { claimRun, releaseRun, type RunClaim } from '../../core/runClaims'
 import { documentHash, StageStore } from '../../core/stage'
 import { scriptCleanupReview, type CleanupJudge } from '../../core/stages/cleanupReview'
 import { withStageLock } from '../../core/stageLock'
@@ -111,6 +112,8 @@ export interface Runner {
   discard(runId: string): Promise<RunActResult>
   queue(root: string): Promise<RunQueueView>
   assetRuns(root: string, assetId: string): Promise<RunView[]>
+  /** Whether a start that claimed a stage (`runClaims`) may still be going: not yet listed in `assetRuns`. */
+  startsGoing(claims: readonly RunClaim[]): Promise<boolean>
   batchRuns(root: string, runIds: string[]): Promise<RunView[]>
   log(runId: string): Promise<RunLog | null>
   get(runId: string): AnyRunView | null
@@ -126,6 +129,7 @@ export interface Runner {
 }
 
 const RECORD_VERSION = 1
+const CLAIM_STALE_MS = 10 * 60_000
 const OUTPUT_MAX = 10 * 1024 * 1024
 const LINE_MAX = 64 * 1024
 const MEMORY_LINES = 500
@@ -458,7 +462,10 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   /** Per library: the read of its run records under way (one at a time). */
   const loading = new Map<string, Promise<void>>()
   let closing = false
+  /** Starts holding a claim on their stage (`runClaims`) and not yet listed in `runs`. */
+  const claiming = new Set<string>()
   const owner = newOwner((runId) => {
+    if (claiming.has(runId)) return true
     const l = runs.get(runId)
     return l !== undefined && !l.foreign && !ended(l.record.view.state) && !(closing && l.saveFailed === 'backed-up')
   })
@@ -808,10 +815,9 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
 
   const openTarget = async (target: RunTarget) => openAsset(await openLibrary(target.root), target.assetId)
 
-  const startMethod = async (request: RunStartRequest): Promise<RunActResult> => {
+  const startMethod = async (request: RunStartRequest, runId: string): Promise<RunActResult> => {
     const { target } = request
     const { root, stageId } = target
-    const runId = newRunId()
     const folder = runFolder(target, runId)
     let asset: AssetHandle | undefined
     try {
@@ -866,7 +872,35 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       pump()
       return { ok: true, run: view, message: null }
     }
-    if (request.worker.type === 'cli' && request.task.kind === 'method') return startMethod({ ...request, target })
+    const runId = newRunId()
+    return claimed(target, runId, () => request.worker.type === 'cli' && request.task.kind === 'method'
+      ? startMethod({ ...request, target }, runId)
+      : startStage({ ...request, target }, runId, companionOf, sheetFrom))
+  }
+
+  /**
+   * issues-final 34: from before it prepares until its run is saved, a start holds a claim on its stage, so 「초안 버리기」
+   * (which decides under the same lock) does not remove the stage it is about to use. Let go however the start ends.
+   */
+  const claimed = async (target: RunTarget, runId: string, work: () => Promise<RunActResult>): Promise<RunActResult> => {
+    const assetDir = libraryPaths.asset(target.root, target.assetId)
+    claiming.add(runId)
+    try {
+      try {
+        await claimRun(assetDir, { runId, stageId: target.stageId, owner, at: now() })
+      } catch (error) {
+        return refuse(errorText(error))
+      }
+      return await work()
+    } finally {
+      claiming.delete(runId)
+      await releaseRun(assetDir, runId).catch(() => undefined)
+    }
+  }
+
+  const startStage = async (request: RunStartRequest, runId: string, companionOf?: string, sheetFrom?: Live<P, S>): Promise<RunActResult> => {
+    const { target } = request
+    const { root } = target
     const { worker, task } = request
     if (task.kind === 'redo' && isMotionStage(target.stageId) && worker.type === 'cli' && worker.choice.effort == null && worker.choice.tool !== 'agy') {
       const previous = (await assetRuns(root, target.assetId)).find((run) =>
@@ -897,7 +931,6 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         producer?.worker.type === 'cli' && producer.worker.choice.tool === request.worker.choice.tool) {
       return refuse(`그림을 작업한 ${RUN_TOOL_LABELS[request.worker.choice.tool]} 대신 다른 모델을 골라 주세요`)
     }
-    const runId = newRunId()
     const folder = runFolder(target, runId)
     // Copy the draft the person was looking at now, so waiting in the queue loses nothing: later edits show up
     // as the person's cells (or overlaps) when the result comes back.
@@ -2087,6 +2120,19 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     }
   }
 
+  // In this process a claim is going exactly while its start is (`claiming`, through the owner). Another process's
+  // claim counts while that process lives, up to a limit no start takes: each lock it waits on gives up within a
+  // minute, so a claim older than this was left by a start that ended without removing it.
+  const startsGoing = async (claims: readonly RunClaim[]): Promise<boolean> => {
+    for (const claim of claims) {
+      const by = parseOwner(claim.owner)
+      if (!by) continue
+      if (by.pid !== process.pid && Date.now() - Date.parse(claim.at) > CLAIM_STALE_MS) continue
+      if (await ownerAlive(by, claim.runId)) return true
+    }
+    return false
+  }
+
   const assetRuns = async (root: string, assetId: string): Promise<RunView[]> => {
     await load(root)
     return libraryRuns(root)
@@ -2140,6 +2186,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
 
   return {
     start,
+    startsGoing,
     retry,
     cancel,
     result,

@@ -23,7 +23,7 @@ import { drawingRetries, paintedCutIndex } from './motionDrawing'
 import type { TodoFocus } from '../../../shared/characterTodos'
 import { useAssetRuns } from '../../common/TopBar'
 import { motionConfirmWhy, splitCells } from '../../stage/motionChecks'
-import { clearMotionRedoDraft, getMotionRedoRules, motionRedoDraftKey, motionRedoReason, readMotionRedoDraft, saveMotionRedoDraft } from '../../stage/motionRedoReason'
+import { clearMotionRedoDraft, getMotionRedoRules, loadMotionRedoDrafts, motionRedoDraftKey, motionRedoReason, readMotionRedoDraft, saveMotionRedoDraft } from '../../stage/motionRedoReason'
 import { useRunReview } from '../../stage/useRunReview'
 import { OpacityControl } from '../../common/OpacityControl'
 import { isMotionStage, isPictureRigIssue } from '../../../shared/motions'
@@ -292,6 +292,12 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
   const [ask, setAsk] = useState<{ frameIds: string[]; reason?: string; overwrite: boolean; all?: boolean; current?: boolean; followSelection?: boolean } | null>(null)
   const [, refreshAskReason] = useState(0)
   const askKey = (frameIds: string[]): string => motionRedoDraftKey(root, assetId, motionStage, frameIds)
+  // issues-final 35: the words written before the app started again.
+  useEffect(() => {
+    let live = true
+    void loadMotionRedoDrafts(root, assetId, motionStage).then(() => { if (live) refreshAskReason((n) => n + 1) })
+    return () => { live = false }
+  }, [root, assetId, motionStage])
   const [checksSeq, setChecksSeq] = useState(0)
   const followRedoSelection = useCallback((frameIds: string[], current: boolean) => {
     setAsk((previous) => previous?.followSelection && (previous.current !== current

@@ -9,7 +9,7 @@ import type { CellPoint, RedoRequest, StageView } from '../../shared/stages'
 import { RegionReferenceToggle } from '../common/RegionReferenceToggle'
 import { RunButton, RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { useAssetRuns } from '../common/TopBar'
-import { clearMotionRedoDraft, getMotionRedoRules, motionRedoDraftKey, motionRedoReason, readMotionRedoDraft, saveMotionRedoDraft } from '../stage/motionRedoReason'
+import { clearMotionRedoDraft, getMotionRedoRules, loadMotionRedoDrafts, motionRedoDraftKey, motionRedoReason, readMotionRedoDraft, saveMotionRedoDraft } from '../stage/motionRedoReason'
 import { usePopClose } from '../stage/usePopClose'
 import { redoBlock, scopeText, workerLabel } from '../stage/words'
 
@@ -132,6 +132,12 @@ export function MotionEditorRun({ target, docHash, canvas, layer, selection, che
   const [scope, setScope] = useState<'cuts' | 'all' | 'painted'>('cuts')
   const [motion, setMotion] = useState<MotionView | null>(null)
   const [, refreshReason] = useState(0)
+  // issues-final 35: the words written before the app started again.
+  useEffect(() => {
+    let live = true
+    void loadMotionRedoDrafts(root, assetId, stageId).then(() => { if (live) refreshReason((n) => n + 1) })
+    return () => { live = false }
+  }, [root, assetId, stageId])
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   /** W71: the cuts a 「다시 그리기」 button put in; null when the box was opened by its own button. */

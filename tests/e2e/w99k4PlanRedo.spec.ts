@@ -150,6 +150,16 @@ test('W99 k4 리뷰: 새 흐름에서 다시 그리기, 결과 대기 중 편집
       expect(after[ids[1]]).toBeDefined()
       await shot(page, '02-taken')
     })
+
+    await test.step('다시 그리기 글을 써 두고 앱을 닫는다', async () => {
+      await next.click()
+      const reason = page.getByRole('textbox', { name: '고칠 곳과 이유', exact: true })
+      await expect(reason).toBeEnabled()
+      await reason.fill('발끝을 세워 주세요')
+      await expect.poll(async () => readFile(join((await motionStore()).dir, 'redo-requests.json'), 'utf8').catch(() => '')).toContain('발끝을 세워 주세요')
+      await page.getByRole('button', { name: '그만두기', exact: true }).click()
+      await expect(next).toHaveText('다시 그리기 · 1컷')
+    })
   })
 
   await test.step('다시 열어도 고친 계획과 다시 그릴 컷이 그대로', async () => {
@@ -162,6 +172,11 @@ test('W99 k4 리뷰: 새 흐름에서 다시 그리기, 결과 대기 중 편집
       await expect(page.getByRole('textbox', { name: '2번 컷 자세 글', exact: true })).toHaveValue('왼발로 체중 받으며 몸 낮춤')
       await expect(next).toHaveText('다시 그리기 · 1컷')
       await shot(page, '03-reopened')
+      // issues-final 35: the words written for the redraw before the app was closed are back.
+      await next.click()
+      await expect(page.getByRole('textbox', { name: '고칠 곳과 이유', exact: true })).toHaveValue(/^발끝을 세워 주세요/)
+      await page.getByRole('button', { name: '그만두기', exact: true }).click()
+      await expect(next).toHaveText('다시 그리기 · 1컷')
 
       // Hold one save on 걷기, queue another, and edit 대기 before either finishes.
       const pick = async (name: string) => {
