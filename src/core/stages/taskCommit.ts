@@ -1,6 +1,6 @@
 import { rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { openAsset, type AssetHandle } from '../asset'
+import { assertCurrentRigConfiguration, configurationRoot, openAsset, type AssetHandle } from '../asset'
 import type { PixelDocument } from '../methods/pixel/document'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
@@ -8,8 +8,9 @@ import { hashJson } from '../hash'
 import { asRecord } from '../json'
 import { refuseHeld } from '../migrationHold'
 import { documentHash, StageStore, type DraftFile, type DraftOrigin, type InputRef } from '../stage'
-import { withAssetStageLocks, withStageLock, withStageLocks } from '../stageLock'
+import { withStageLock, withStageLocks } from '../stageLock'
 import type { ConfirmNote } from '../../shared/assetInputs'
+import { pendingBlocks, recoverBlocksInLock } from '../blockRecovery'
 import { stageVersionMatch } from './stageStatus'
 
 export interface TaskStageDraft {
@@ -81,11 +82,11 @@ async function finishCommit(asset: AssetHandle, journal: Journal): Promise<void>
     await saveConfirmedModelSettings(current, model.document)
     asset.meta.bodyPlan = current.meta.bodyPlan
   }
-  await rm(journalPath(asset.dir))
+  await rm(journalPath(configurationRoot(asset)))
 }
 
 async function recoverInLock(asset: AssetHandle, published?: ReadonlySet<string>): Promise<void> {
-  const { dir } = asset
+  const dir = configurationRoot(asset)
   if (!(await exists(journalPath(dir)))) return
   const journal = await readJournal(dir)
   const completed = await exists(join(dir, journal.end))
@@ -106,8 +107,10 @@ async function recoverInLock(asset: AssetHandle, published?: ReadonlySet<string>
 }
 
 export function withTaskGraphLock<T>(asset: AssetHandle, work: () => Promise<T>): Promise<T> {
-  const { dir } = asset
-  return withStageLock(join(dir, '.stage-graph-lock'), async () => {
+  const dir = configurationRoot(asset)
+  return withStageLock(join(asset.dir, '.stage-graph-lock'), async () => {
+    await assertCurrentRigConfiguration(asset)
+    if (await pendingBlocks(dir)) await withStageLocks(dir, () => recoverBlocksInLock(dir))
     if (await exists(journalPath(dir))) await withStageLocks(dir, () => recoverInLock(asset))
     return work()
   })
@@ -150,10 +153,9 @@ async function planVersions(asset: AssetHandle, entries: readonly TaskStageDraft
 }
 
 export function commitTaskVersions(asset: AssetHandle, build: () => Promise<readonly TaskStageDraft[]>, hooks: CommitHooks = {}) {
-  const { dir } = asset
-  return withAssetStageLocks(dir, async () => {
-    await recoverInLock(asset)
-    await refuseHeld(dir, 'edit')
+  const dir = configurationRoot(asset)
+  return withTaskGraphLock(asset, () => withStageLocks(dir, async () => {
+    await refuseHeld(asset.dir, 'edit')
     const entries = await build()
     const { refs, files, end } = await planVersions(asset, entries)
     const alignments = entries.flatMap(({ stageId, align }) => align ? [{
@@ -197,5 +199,5 @@ export function commitTaskVersions(asset: AssetHandle, build: () => Promise<read
       else for (const file of attempted) await rm(tempPath(dir, file), { force: true })
       throw error
     }
-  })
+  }))
 }

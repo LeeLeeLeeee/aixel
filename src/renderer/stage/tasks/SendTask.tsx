@@ -10,7 +10,7 @@ import { useCanvasBackground, type CanvasBackground } from '../../editor/canvasD
 import { CommandMenu } from '../../workspace/WorkspaceFrame'
 import { CharacterStageContext } from '../../workspace/assets/CharacterStage'
 import { FinishSetting } from '../FinishSetting'
-import { OldMotionsAsk, oldMotionsWords } from '../OldMotionsAsk'
+import { OldMotionsAsk, OmittedMotionsAsk, oldMotionsWords } from '../OldMotionsAsk'
 import { useSendGame } from '../useSendGameName'
 import { useSendOnce } from '../useSendOnce'
 import { usePopClose } from '../usePopClose'
@@ -40,7 +40,7 @@ export function sendActionKind(preview: ExportPreview | null, attempt: SendAttem
   if (!preview) return 'reading'
   if (preview.baseVersion === null || preview.blockers.length) return 'blocked'
   if (attempt?.kind === 'failed' && exportNumber(preview) <= attempt.previousExport) return 'retry'
-  return preview.olderSourceMotions.length ? 'warn' : 'ready'
+  return preview.olderSourceMotions.length || preview.omittedPriorMotions?.length ? 'warn' : 'ready'
 }
 
 const stageLabel = (label: string) => label.replace(/^\d+\s+/, '')
@@ -188,7 +188,7 @@ export function SendTask({ root, assetId, assetName, view, onLibrary, onMotions,
     if (result.ok) {
       const { preview } = result
       setRead({ state: 'ready', preview })
-      if (askOld && preview.olderSourceMotions.length && !preview.blockers.length) setAsk(true)
+      if (askOld && (preview.olderSourceMotions.length || preview.omittedPriorMotions?.length) && !preview.blockers.length) setAsk(true)
     } else setRead((old) => ({ state: 'failed', preview: old.preview, error: result.error }))
     if (settings?.ok) setListedStages(settings.stages)
     setFinish(settings?.ok ? settings.graph.finish ?? null : null)
@@ -209,6 +209,7 @@ export function SendTask({ root, assetId, assetName, view, onLibrary, onMotions,
     if (row.kind === 'motion' && row.id === row.stageId) historyLabels.set(row.stageId, row.label)
   }
   const selected = rows.find(({ id }) => id === selectedId) ?? rows[0] ?? null
+  const omitted = preview?.omittedPriorMotions ?? []
   const oldMotions = [...new Set(preview?.olderSourceMotions.map((name) =>
     rows.find((row) => row.kind === 'motion' && row.name === name && row.olderSource)?.label ?? name
   ))]
@@ -225,14 +226,14 @@ export function SendTask({ root, assetId, assetName, view, onLibrary, onMotions,
 
   const send = () => {
     if (locked || !preview || preview.baseVersion === null) return
-    if (oldMotions.length && !ask) {
+    if ((oldMotions.length || omitted.length) && !ask) {
       setAsk(true)
       return
     }
     const { baseVersion, expectedVersions } = preview
     void once(async () => {
       setAsk(false)
-      const result = await window.aixelExport.sendToGame({ root, assetId }, baseVersion, gameId, expectedVersions)
+      const result = await window.aixelExport.sendToGame({ root, assetId }, baseVersion, gameId, expectedVersions, ask && !!omitted.length)
         .catch((reason: unknown) => ({ ok: false as const, error: messageOf(reason) }))
       if (result.ok) {
         setAttempt({ kind: 'sent', exportVersion: result.exportVersion })
@@ -253,14 +254,14 @@ export function SendTask({ root, assetId, assetName, view, onLibrary, onMotions,
 
   const action = sending ? { state: '보내는 중', tone: 'work' as const, title: '묶음 저장 중' }
     : editing ? { state: '저장 중', tone: 'work' as const, title: '덧그리기 설정 저장 중' }
-    : ask ? { state: '확인 필요', tone: 'changed' as const, title: '옛 기준 동작도 함께 보낼까요?' }
+    : ask ? { state: '확인 필요', tone: 'changed' as const, title: omitted.length ? '이전 동작이 빠진 묶음을 보낼까요?' : '옛 기준 동작도 함께 보낼까요?' }
     : attempt?.kind === 'records-pending' ? { state: '기록 오류', tone: 'blocked' as const, title: '보낸 판 기록 저장 실패' }
     : read.state === 'failed' ? { state: '읽기 실패', tone: 'blocked' as const, title: '보낼 판을 읽지 못했습니다' }
     : read.state === 'ready' && attempt?.kind === 'changed' ? { state: '내용 변경', tone: 'changed' as const, title: '보낼 내용이 바뀌었습니다' }
     : completed ? { state: '보냄', tone: 'mine' as const, title: `${recent}번째 묶음이 보관함에 있습니다` }
-    : actions[kind]
+    : kind === 'warn' && omitted.length ? { ...actions.warn, title: '전에 보낸 동작 일부가 빠집니다' } : actions[kind]
   const sendLabel = sending ? '보내는 중' : completed ? '보냄' : kind === 'retry' ? '다시 보내기' : '게임에 보내기'
-  const actionText = ask ? '동작마다 쓰는 기준 판이 다릅니다.'
+  const actionText = ask && !omitted.length ? '동작마다 쓰는 기준 판이 다릅니다.'
     : !sending && attempt?.kind === 'records-pending' ? '묶음은 aixel 보관함에 있습니다.'
     : `대상 · aixel 보관함 → ${gameName}`
 
@@ -299,7 +300,7 @@ export function SendTask({ root, assetId, assetName, view, onLibrary, onMotions,
         </main>
         <aside className="task-side">
           <TaskAction heading={inCharacterMap ? '보내기 상태' : undefined} chip={{ tone: action.tone, text: action.state }} title={action.title} text={actionText}>
-            {ask ? <OldMotionsAsk names={oldMotions} className="send-action-buttons" sendDisabled={locked} showPrompt={false}
+            {ask && !omitted.length ? <OldMotionsAsk names={oldMotions} className="send-action-buttons" sendDisabled={locked} showPrompt={false}
               onSend={send} onFix={() => {
                 setAsk(false)
                 const row = rows.find(({ kind, direction, olderSource }) => kind === 'motion' && !direction && olderSource)
@@ -308,10 +309,10 @@ export function SendTask({ root, assetId, assetName, view, onLibrary, onMotions,
                 else onMotions()
               }} />
               : <div className="send-action-buttons">
-                {!inCharacterMap && <button className="btn btn-primary" type="button" disabled={locked} onClick={send}>
+                {!inCharacterMap && !ask && <button className="btn btn-primary" type="button" disabled={locked} onClick={send}>
                   {sendLabel}
                 </button>}
-                <button className="btn" type="button" disabled={sending || editing || read.state === 'reading'} onClick={() => void reload()}>다시 읽기</button>
+                <button className="btn" type="button" disabled={sending || editing || ask || read.state === 'reading'} onClick={() => void reload()}>다시 읽기</button>
               </div>}
           </TaskAction>
           {read.state === 'ready' && preview?.blockers.length ? (
@@ -327,6 +328,8 @@ export function SendTask({ root, assetId, assetName, view, onLibrary, onMotions,
               {!ask ? <button type="button" className="btn btn-sm" onClick={onMotions}>동작 화면 열기</button> : null}
             </section>
           ) : null}
+          {!!omitted.length && <OmittedMotionsAsk names={omitted} confirming={ask} hasOlder={!!oldMotions.length} disabled={locked}
+            onSend={send} onCancel={() => setAsk(false)} />}
           {failure && !sending ? <details className="card">
             <summary>실패 상세</summary>
             <p className="hint hint-warn">{failure}</p>

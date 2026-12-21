@@ -1,3 +1,4 @@
+import { configurationRoot } from '../../asset'
 import { randomUUID } from 'node:crypto'
 import { readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -91,7 +92,7 @@ export async function publishDesign(ctx: MethodRunCompletionContext, scope: Desi
       tool: ctx.run.worker.type === 'cli' ? ctx.run.worker.choice.tool : ctx.run.worker.type,
       fromCandidate: scope.fromCandidate, note: scope.reason, inputs: [...ctx.inputs], createdAt: new Date().toISOString()
     }))
-    await writeJsonAtomic(join(asset.dir, 'stages', '01-design', 'candidates.json'), [...candidates, ...added], { beforeRename: ctx.beforePublish })
+    await writeJsonAtomic(join(configurationRoot(asset), 'stages', '01-design', 'candidates.json'), [...candidates, ...added], { beforeRename: ctx.beforePublish })
     return added.map(({ id }) => id)
   })
 }

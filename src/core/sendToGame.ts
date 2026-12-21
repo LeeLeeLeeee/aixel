@@ -8,7 +8,7 @@ import { roomCompatibilityWarning } from '../shared/profileCompatibility'
 import { parseQuarterSides } from '../shared/quarterSides'
 import { NO_PROFILE_DEFAULTS } from '../shared/stages'
 import { TILE_KIND_BUNDLE_FILES } from '../shared/tileKinds'
-import { openAsset, type AssetHandle } from './asset'
+import { openAsset, rigConfigurationNumber, type AssetHandle } from './asset'
 import {
   alreadySent, checkGameTarget, bundleDirections, bundleHistory, pendingExport, publishedFile, publishedVersion, readPublishedBundle, renderExportPreviewCut, samePublishedBundle,
   selectExportPreview, writeExportBundle, type ExportOptions, type PublishedBundle
@@ -49,7 +49,8 @@ export async function exportedAs(stage: StageStore, version: number): Promise<nu
   const target = await exportTargetId(stage.asset)
   if (target) {
     const history = await bundleHistory(stage.asset, await readPublishedBundle(stage.asset, target), target)
-    return history.find(row => row.stages.some(mark => mark.stageId === stage.stageId && mark.version === version))?.exportVersion ?? null
+    return history.find(row => (row.rigConfiguration ?? 1) === rigConfigurationNumber(stage.asset.meta) &&
+      row.stages.some(mark => mark.stageId === stage.stageId && mark.version === version))?.exportVersion ?? null
   }
   const pending = await pendingExport(stage.asset.lib, stage.asset.meta.assetId, stage.dir)
   if (!pending?.targetGameId && pending?.version === version) return pending.exportVersion
@@ -129,7 +130,7 @@ export async function bundleExportedAs(stage: StageStore, version: number, newes
  * `version` is the confirmed version the person saw; a newer one confirmed meanwhile, or one already sent, is refused.
  * Runs under the stage graph lock so a confirm cannot land halfway.
  */
-export async function sendToGame(lib: Library, assetId: string, version: number, options?: Pick<ExportOptions, 'resourceRoot' | 'pythonPath' | 'exportGameId' | 'expectedVersions'>): Promise<{ version: number; exportVersion: number; olderSourceMotions?: string[] }> {
+export async function sendToGame(lib: Library, assetId: string, version: number, options?: Pick<ExportOptions, 'resourceRoot' | 'pythonPath' | 'exportGameId' | 'expectedVersions' | 'allowOmittedPriorMotions'>): Promise<{ version: number; exportVersion: number; olderSourceMotions?: string[] }> {
   const first = await openAsset(lib, assetId)
   return withStageLock(join(first.dir, '.stage-graph-lock'), async () => {
     const asset = await openAsset(lib, assetId)
@@ -325,11 +326,11 @@ export async function readExportPreview(lib: Library, assetId: string, selected?
     if (!version) return { ...overview, blockers: [NO_BASE] }
     let selection
     try {
-      selection = await selectExportPreview(asset, version)
+      selection = await selectExportPreview(asset, version, target)
     } catch (error) {
       return { ...overview, blockers: [error instanceof Error ? error.message : String(error)] }
     }
-    const { blockers, expectedVersions } = selection
+    const { blockers, expectedVersions, omittedPriorMotions } = selection
     const scaleNote = target && !blockers.length ? await checkGameTarget(asset, selection, target) : undefined
     const sent = await samePublishedBundle(asset, version, selection, published, history)
     if (sent !== null) blockers.push(alreadySent(version.version, sent))
@@ -340,7 +341,7 @@ export async function readExportPreview(lib: Library, assetId: string, selected?
     ])
     const olderSourceMotions = rows.filter(({ kind, olderSource }) => kind === 'motion' && olderSource).map(({ name }) => name)
     const set = selection.directions?.document.directions
-    return { ...overview, rows, sideView, blockers, ...(scaleNote && { scaleNote }), expectedVersions, olderSourceMotions,
+    return { ...overview, rows, sideView, blockers, ...(scaleNote && { scaleNote }), expectedVersions, olderSourceMotions, omittedPriorMotions,
       ...(set && { baseDirection: set.base, gameDirections: DIRECTION_SETS[set.set].allowed }) }
   }))
 }

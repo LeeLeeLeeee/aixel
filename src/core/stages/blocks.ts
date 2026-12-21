@@ -1,3 +1,4 @@
+import { configurationRoot } from '../asset'
 import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pendingBlocks, replaceBlocks } from '../blockRecovery'
@@ -49,7 +50,7 @@ const stale = '그림이나 덩어리가 바뀌었습니다. 다시 열어 주�
 const invalid = '덩어리 이름과 연결, 도형과 칠한 위치를 확인해 주세요.'
 const store = (asset: AssetHandle, id: string) => new StageStore<PixelDocument>(asset, id)
 const key = (d: Pick<BlockDirection, 'direction' | 'pictureUrl'>) => hashJson([d.direction, d.pictureUrl])
-const blocksDir = (asset: AssetHandle) => join(asset.dir, 'blocks', 'v1')
+const blocksDir = (asset: AssetHandle) => join(configurationRoot(asset), 'blocks', 'v1')
 const bookFile = (asset: AssetHandle, touch: InputRef) => join(blocksDir(asset), touch.version + '-' + touch.hash, 'book.json')
 
 export async function readBlockProgress(asset: AssetHandle, touch: InputRef | null): Promise<'accepted' | 'draft' | null> {
@@ -328,7 +329,7 @@ export async function pendingBlockRun(target: BlockTarget): Promise<string | nul
 // A reader need not wait behind unrelated graph edits, but cannot see half a received pose.
 function blockLock<T>(asset: AssetHandle, work: () => Promise<T>) {
   return withStageLock(join(asset.dir, '.blocks-lock'), async () => {
-    if (await pendingBlocks(asset.dir)) throw new Error('덩어리 받기가 중단되었습니다. 다시 열어 복구해 주세요.')
+    if (await pendingBlocks(configurationRoot(asset))) throw new Error('덩어리 받기가 중단되었습니다. 다시 열어 복구해 주세요.')
     return work()
   })
 }
@@ -346,7 +347,7 @@ export async function blocks(runs: Runs, options: Partial<RigCalculationOptions>
     const { candidate } = await readJson(jobFile(initial, runId)) as BlockResult
     return { ...view, candidate }
   }
-  return graphLock(initial, () => withStageLocks(initial.dir, async () => {
+  return graphLock(initial, () => withStageLocks(configurationRoot(initial), async () => {
     const asset = await stageAsset(target)
     const state = await load(asset)
     const { file, book, view, s } = state
@@ -379,7 +380,7 @@ export async function blocks(runs: Runs, options: Partial<RigCalculationOptions>
         const d = input.target
         await applyFit(asset, input, fit, options)
         const pose = input.pose
-        await blockLock(asset, () => replaceBlocks(asset.dir, d.direction === view.base ? poseStages : [directionPartsStage(d.direction)], file, async hooks => {
+        await blockLock(asset, () => replaceBlocks(configurationRoot(asset), d.direction === view.base ? poseStages : [directionPartsStage(d.direction)], file, async hooks => {
           if (await receive(asset, state, d, pose, answer, candidate, req, options, hooks)) {
             book.sheets[key(d)] = { ...book.sheets[key(d)], hashes: hashes(d), acceptedSheetHash: hashJson(d.sheet), previous: answer }
             applyTransfers(state, input, transfers)

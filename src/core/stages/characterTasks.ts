@@ -1,4 +1,4 @@
-import { openAsset, type AssetHandle } from '../asset'
+import { configurationRoot, openAsset, type AssetHandle } from '../asset'
 import { hashJson } from '../hash'
 import { StageStore, type InputRef } from '../stage'
 import type { PixelDocument, RigPartLayer } from '../methods/pixel/document'
@@ -156,7 +156,7 @@ async function readCharacterTasksInLock(target: Omit<StageTarget, 'stageId'>, as
     const draft = await stageStore.hasDraft() ? await stageStore.readDraft() : null
     const draftHash = draft ? hashJson(draft) : null
     const resumeDesign = id === 'design' && !stage.heldWhy && draftHash !== null &&
-      (await designHandoff(asset.dir))?.draftHash === draftHash && stage.state === 'confirmed'
+      (await designHandoff(configurationRoot(asset)))?.draftHash === draftHash && stage.state === 'confirmed'
     if (id === 'pixel') {
       // fix3: a one-picture character with a 자세 확인 task gets here with only its 손질 picture; say why it is locked.
       const noSource = !pixel?.available && await startedAtTouch(asset)

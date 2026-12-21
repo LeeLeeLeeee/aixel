@@ -1,3 +1,4 @@
+import { configurationRoot } from '../asset'
 import { join } from 'node:path'
 import type { PictureRegion } from '../../shared/picturePixels'
 import { gameLabel } from '../../shared/stages'
@@ -29,7 +30,7 @@ import { designReferenceOrigin, graphLock, pinnedStage, readCandidates } from '.
  * W79 디자인 고르기: per 시안, the 남길 특징, the 다시 그리기 in progress, the newest result waiting for 받기 or 버리기,
  * the 다시 그린 안 taken, and 쓸 그림. Pictures are the asset's blobs (the redraw handler stores them there).
  */
-const filePath = (asset: AssetHandle): string => join(asset.dir, 'design-redraw.json')
+const filePath = (asset: AssetHandle): string => join(configurationRoot(asset), 'design-redraw.json')
 
 interface StoredPicture { original: StyleImageRef; fitted: StyleImageRef }
 type StoredOutcome =
@@ -353,7 +354,7 @@ export async function readDesignRedraw(target: StageTarget): Promise<DesignRedra
 async function unreadableOwnStyle(asset: AssetHandle): Promise<NonNullable<DesignRedrawView['style']>> {
   const ref = await (async () => {
     for (const file of REQUEST_FILES) {
-      const path = join(asset.dir, file)
+      const path = join(configurationRoot(asset), file)
       if (!(await exists(path))) continue
       const request = await readJson(path) as Record<string, unknown>
       return parseStyleRef(request.styleRef)
@@ -395,14 +396,14 @@ async function restyle(asset: AssetHandle, input: StyleRef): Promise<void> {
   await withStyleLock(asset.lib, async () => {
     await readStyle(asset.lib, ref.styleId, ref.version)
     const name = await (async () => {
-      for (const file of REQUEST_FILES) if (await exists(join(asset.dir, file))) return file
+      for (const file of REQUEST_FILES) if (await exists(join(configurationRoot(asset), file))) return file
       return null
     })()
     if (!name) throw new Error('에셋 요청을 찾을 수 없습니다.')
     const pinned = await pinAssetStyle(asset, ref)
     try {
-      const request = await readJson(join(asset.dir, name)) as Record<string, unknown>
-      await writeJsonAtomic(join(asset.dir, name), { ...request, styleRef: pinned.styleRef, styleSnapshotId: pinned.styleSnapshotId })
+      const request = await readJson(join(configurationRoot(asset), name)) as Record<string, unknown>
+      await writeJsonAtomic(join(configurationRoot(asset), name), { ...request, styleRef: pinned.styleRef, styleSnapshotId: pinned.styleSnapshotId })
     } catch (error) {
       await discardUnpublishedAssetStyle(asset, pinned.styleSnapshotId)
       throw error

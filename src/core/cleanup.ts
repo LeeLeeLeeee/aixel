@@ -136,19 +136,19 @@ async function scanAsset(lib: Library, assetId: string): Promise<AssetScan> {
     for (const path of await walk(dir, (p) => p === blobDir)) {
       reading = path
       const where = relative(dir, path).split(sep)
-      if (isCache(dir, path)) {
+      if (!meta.rigConfigurations && isCache(dir, path)) {
         addAll(scan.cacheRefs, (await readText(path)).text, HEX)
         scan.caches.push({ ...await info(path), hash: CACHE_NAME.exec(where[3])![1] })
         continue
       }
       if (!path.endsWith('.json')) continue
       const { text, value } = await readText(path)
-      if (path === candidatesPath(dir)) {
+      if (!meta.rigConfigurations && path === candidatesPath(dir)) {
         scan.candidates = parseCandidates(value)
         continue
       }
       addAll(scan.refs, text, HEX)
-      if (where[0] === 'stages') {
+      if (where[0] === 'stages' || where[0] === 'rig-configurations' && where[2] === 'stages') {
         addAll(scan.named, text, UUID)
         const document = record(value)?.document
         if (document !== undefined) {
