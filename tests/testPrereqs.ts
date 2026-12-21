@@ -112,6 +112,9 @@ export function prereqState<N extends PrereqName>(names: readonly N[], env: Node
   const lines = blocked.map((name) => {
     if (told.has(name)) return `- ${name}: 없음(안내는 앞 오류)`
     const prereq: Prereq = PREREQS[name]
+    if (name === 'python' && env.AIXEL_TEST_INVALID_PYTHON) {
+      return `- python: ${prereq.what} 없음 (AIXEL_TEST_PYTHON=${env.AIXEL_TEST_INVALID_PYTHON}). 지정한 경로와 설치된 패키지를 확인하세요.`
+    }
     return `- ${name}: ${prereq.what} 없음 (${prereq.env}=${prereq.value(env) ?? '지정 안 됨'}). ${prereq.fix}`
   })
   const blocking = blocked.length === 0 ? undefined : ['시험 준비물이 없어 시작하지 않습니다.', ...lines,

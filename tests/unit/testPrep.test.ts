@@ -1,8 +1,10 @@
+import { spawnSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, symlink, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { checkPrereqsOf, declaredPrereqs, GW_FILES, missingPrereqsMessage, PREREQS, prereqsOf, requirePrereqs } from '../testPrereqs'
+import { useTestPython } from '../testPython'
 import { CAPTURE_DIRS, CAPTURE_FILES, runName, startTestRun } from '../testRun'
 import { tempDir } from './helpers'
 
@@ -23,6 +25,63 @@ async function gwCheckout(): Promise<string> {
 }
 
 describe('시험 준비물 (이슈 6)', () => {
+  it('설정한 Python이 없으면 Python을 고른 시험만 막고 명시적으로 건너뛸 수 있다', async () => {
+    const missing = join(await tempDir(), 'missing')
+    vi.stubEnv('AIXEL_TEST_PYTHON', missing)
+    vi.stubEnv('AIXEL_TEST_INVALID_PYTHON', undefined)
+    vi.stubEnv('AIXEL_TEST_SKIP_MISSING', '')
+    useTestPython({ optional: true })
+    expect(process.env.AIXEL_TEST_PYTHON).toBeUndefined()
+    expect(() => need()).not.toThrow()
+    expect(() => need('python')).toThrow('AIXEL_TEST_PYTHON=' + missing)
+    vi.stubEnv('AIXEL_TEST_SKIP_MISSING', 'python')
+    expect(need('python')).toEqual({ python: undefined })
+  })
+
+  it('리포터를 바꿔도 선택한 시험에 준비물이 없으면 워커 시작 전에 실패한다', async () => {
+    const root = await tempDir()
+    await symlink(join(process.cwd(), 'node_modules'), join(root, 'node_modules'), 'dir')
+    await mkdir(join(root, 'tests/e2e'), { recursive: true })
+    for (const file of ['playwright.config.ts', 'tests/testRun.ts', 'tests/testPython.ts', 'tests/testPrereqs.ts',
+      'tests/prereqReporter.ts', 'tests/e2e/prereqs.ts']) {
+      await copyFile(file, join(root, file))
+    }
+    await writeFile(join(root, 'tests/e2e/missing.spec.ts'), [
+      "import { test } from '@playwright/test'",
+      "import { requirePrereqs } from './prereqs'",
+      declare("'onboarding'"),
+      "test.skip(true, '견본 없음')",
+      "test('missing', () => {})"
+    ].join('\n'))
+    await writeFile(join(root, 'tests/e2e/first.spec.ts'), [
+      "import { test } from '@playwright/test'",
+      "import { writeFileSync } from 'node:fs'",
+      "test('first', () => writeFileSync('ran', process.env.AIXEL_E2E_SHOTS!))"
+    ].join('\n'))
+    const shots = join(root, 'shots')
+    await mkdir(shots)
+    await writeFile(join(shots, 'old.png'), 'old')
+    const run = (...args: string[]) => spawnSync(process.execPath, [
+      'node_modules/@playwright/test/cli.js', 'test', '--workers=1', '--reporter=list', ...args
+    ], {
+      cwd: root, encoding: 'utf8', timeout: 12_000,
+      env: {
+        PATH: process.env.PATH, AIXEL_W74_ONBOARDING: join(root, 'missing'),
+        AIXEL_E2E_SHOTS: shots, AIXEL_TEST_RUN: '../shots'
+      }
+    })
+    const result = run()
+    expect(result.status, result.stdout + result.stderr).toBe(1)
+    expect(result.stderr).toContain('- onboarding:')
+    expect(existsSync(join(root, 'ran'))).toBe(false)
+    const selected = run('-g', 'first')
+    expect(selected.status, selected.stdout + selected.stderr).toBe(0)
+    const capture = readFileSync(join(root, 'ran'), 'utf8')
+    expect(dirname(capture)).toBe(shots)
+    expect(existsSync(join(root, 'test-results', relative(shots, capture)))).toBe(true)
+    expect(readFileSync(join(shots, 'old.png'), 'utf8')).toBe('old')
+  }, 30_000)
+
   it('없는 준비물을 한 번에 모두 알리고, 건너뛰기를 허락한 것만 뺀다', async () => {
     const empty = await tempDir()
     const env = { AIXEL_GW_ROOT: empty, AIXEL_E2E_DALI_SOURCE: join(empty, 'dali') }
@@ -95,6 +154,24 @@ describe('실행별 캡처 폴더 (이슈 6)', () => {
   it('같은 초에 같은 가지에서 시작한 두 실행도 다른 폴더를 쓴다', () => {
     const now = new Date(2026, 11, 21, 9, 5, 7)
     expect(runName(now, 'w100p/testprep')).not.toBe(runName(now, 'w100p/testprep'))
+  })
+
+  it('바깥에서 넣은 경로는 결과 폴더 이름으로 쓰지 않는다', () => {
+    for (const name of ['../../examples', '..', '.', 'dir/file', 'dir\\file']) {
+      const env = { AIXEL_TEST_RUN: name, AIXEL_TEST_RUN_PID: String(process.pid) }
+      expect(startTestRun(env, () => 'fresh')).toBe('fresh')
+    }
+  })
+
+  it('바깥 이름이 정상이어도 시작 프로세스가 다르면 캡처를 새 폴더로 나눈다', async () => {
+    const base = await tempDir()
+    for (const pid of [undefined, '-1']) {
+      const env = { AIXEL_TEST_RUN: 'review', AIXEL_TEST_RUN_PID: pid, AIXEL_E2E_SHOTS: base }
+      const run = startTestRun(env)
+      expect(run).not.toBe('review')
+      expect(env.AIXEL_E2E_SHOTS).toBe(join(base, run))
+    }
+    expect(readdirSync(base)).toHaveLength(2)
   })
 
   it('실행마다 캡처 폴더 아래 자기 폴더를 만들고, 다시 읽은 설정(워커)은 같은 폴더를 쓴다', async () => {
