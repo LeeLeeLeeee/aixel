@@ -262,6 +262,8 @@ export function Editor({
   /** U4: what an open effect panel would change, drawn on the picture before anything changes. */
   const [fxPreview, setFxPreview] = useState<EffectPreview | null>(null)
   const currentFrameId = useRef<string | null>(null)
+  /** The draft of the last answer, and how many edits were refused: `savedHash` reads both once the queue is done. */
+  const answered = useRef({ docHash: '', refused: 0 })
   const [wsPlaying, setWsPlaying] = useState(false)
   const [wsPlayFrame, setWsPlayFrame] = useState<string | null>(null)
   const [wsPlayTag, setWsPlayTag] = useState<string | null>(null)
@@ -422,14 +424,17 @@ export function Editor({
         setFrameMove(null)
       }
       currentFrameId.current = result.view.frameId
+      answered.current.docHash = result.view.docHash
       guidesChangedRef.current = result.view.rig?.guidesChanged === true
       setView(result.view)
       if (result.ok && result.addedLayerId && result.view.layers.some((layer) => layer.id === result.addedLayerId)) {
         setActiveId(result.addedLayerId)
       }
     }
-    if (!result.ok) setNote({ text: result.error, refused: true, detail: errorDetailOf(result) })
-    else if (result.message) setNote({ text: result.message, refused: false })
+    if (!result.ok) {
+      answered.current.refused++
+      setNote({ text: result.error, refused: true, detail: errorDetailOf(result) })
+    } else if (result.message) setNote({ text: result.message, refused: false })
   }, [closeEffects])
 
   const scratchOpen = layerPaint !== null
@@ -480,12 +485,20 @@ export function Editor({
       const result = order && step ? order.run(call, step === 'history') : queue.current.then(call)
       queue.current = result.then(accept).catch((error) => {
         const text = error instanceof Error ? error.message : String(error)
+        answered.current.refused++
         if (mounted.current) setNote({ text, refused: true })
         else onLostRef.current?.(text)
       }).finally(settled)
     },
     [accept, queue, scratchOpen, savePaint]
   )
+  /** W144: a stroke shows before it is saved. An AI request waits for it, so it goes with the draft the person sees. */
+  const savedHash = async (): Promise<string> => {
+    const { refused } = answered.current
+    await queue.current
+    if (answered.current.refused !== refused) throw new Error('방금 고친 것을 저장하지 못했습니다. 그림을 확인하고 다시 보내 주세요.')
+    return answered.current.docHash
+  }
   // M51: 「판 확정」 on a motion whose review said 「아니요」 asks for the reason here; a new draft asks again.
   const [reasonFor, setReasonFor] = useState<string | null>(null)
   const [reason, setReason] = useState('')
@@ -2346,10 +2359,10 @@ export function Editor({
           {activePoseCompare ? <EditorOpacity label="자세 그림 투명도" value={poseOpacity} onChange={setPoseOpacity} disabled={activePoseCompare !== 'overlay'} /> : null}
           {modelShown && view.drawn.model ? <EditorOpacity label="모형 투명도" value={modelOpacity} onChange={setModelOpacity} /> : null}
         </> : null}
-        {!comparing && target.stageId?.startsWith('motion-') && character ? <MotionEditorRun target={{ ...target, stageId: target.stageId }} docHash={view.docHash} canvas={view}
+        {!comparing && target.stageId?.startsWith('motion-') && character ? <MotionEditorRun target={{ ...target, stageId: target.stageId }} docHash={view.docHash} savedHash={savedHash} canvas={view}
           layer={active} selection={selection} checked={checked} fitWarnings={character.redoFitWarnings} readWhy={character.redoReadWhy ?? null} ask={null}
           onStarted={(text) => setNote({ text, refused: false })} /> : null}
-        {onStage && !layerPaint && !comparing ? (target.stageId?.startsWith('motion-') ? null : <EditorRun character={!!character?.map} target={target} stage={touch} run={touchRun} docHash={view.docHash} canvas={view} layer={active} selection={selection}
+        {onStage && !layerPaint && !comparing ? (target.stageId?.startsWith('motion-') ? null : <EditorRun character={!!character?.map} target={target} stage={touch} run={touchRun} savedHash={savedHash} canvas={view} layer={active} selection={selection}
           onStarted={(text) => setNote({ text, refused: false })} />) : null}
         {runText ? <span className="ws-bar-note">{runText}</span> : null}
       </>}

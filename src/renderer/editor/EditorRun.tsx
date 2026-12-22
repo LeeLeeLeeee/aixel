@@ -22,12 +22,13 @@ function cellsInSelection(selection: Rect | null, width: number, height: number)
   return cells
 }
 
-export function EditorRun({ character, target, stage, run, docHash, canvas, layer, selection, onStarted }: {
+export function EditorRun({ character, target, stage, run, savedHash, canvas, layer, selection, onStarted }: {
   character: boolean
   target: EditorTarget
   stage: StageView | null
   run: RunView | null
-  docHash: string
+  /** The draft's hash once the edits on their way are saved. */
+  savedHash: () => Promise<string>
   canvas: Pick<EditorView, 'width' | 'height' | 'frameId'>
   layer: EditorLayer | null
   selection: Rect | null
@@ -70,7 +71,7 @@ export function EditorRun({ character, target, stage, run, docHash, canvas, laye
         target: { ...target, stageId: stage.def.id },
         task,
         worker,
-        seenDraftHash: docHash,
+        seenDraftHash: await savedHash(),
         ...(selectedLayer ? { editorSelection: { frameId, layerId: selectedLayer.id } } : {})
       })
       if (!started.ok) return setError(started.error)
@@ -112,9 +113,11 @@ export function EditorRun({ character, target, stage, run, docHash, canvas, laye
   )
 }
 
-export function MotionEditorRun({ target, docHash, canvas, layer, selection, checked, fitWarnings, readWhy, ask, onStarted, back }: {
+export function MotionEditorRun({ target, docHash, savedHash, canvas, layer, selection, checked, fitWarnings, readWhy, ask, onStarted, back }: {
   target: EditorTarget & { stageId: string }
   docHash: string
+  /** The draft's hash once the edits on their way are saved. */
+  savedHash: () => Promise<string>
   canvas: Pick<EditorView, 'width' | 'height' | 'frameId'>
   layer: EditorLayer | null
   selection: Rect | null
@@ -221,7 +224,7 @@ export function MotionEditorRun({ target, docHash, canvas, layer, selection, che
         ? { kind: 'painted', reason: reason.trim(), cells }
         : { kind: 'cuts', frameIds, reason: rig && !drawn ? '' : reason.trim(), ...(overwrite && hand.length > 0 && { overwriteHand: true }) }
       const started = await window.aixelRuns.startRun({
-        target, worker: { type: 'cli', choice: pick.choice }, seenDraftHash: docHash,
+        target, worker: { type: 'cli', choice: pick.choice }, seenDraftHash: await savedHash(),
         task: { kind: 'redo', redo },
         ...(selectedLayer ? { editorSelection: { frameId, layerId: selectedLayer.id } } : {})
       })
