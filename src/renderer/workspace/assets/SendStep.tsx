@@ -235,6 +235,7 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
         })}
         {preview?.viewpointNote && <p className="hint">{preview.viewpointNote}</p>}
         {preview?.scaleNote && <p className="hint">{preview.scaleNote}</p>}
+        {preview?.standNote && <p className="hint hint-warn">{preview.standNote}</p>}
         {!!preview?.blockers.length && !completed && <section aria-label="보낼 수 없는 까닭">
           <h3>보낼 수 없는 까닭</h3>
           <ul>{preview.blockers.map((reason) => <li key={reason}>{blockerLabel(reason)}</li>)}</ul>

@@ -1,4 +1,3 @@
-import type { CharacterGoal } from './characterTasks'
 import { latestBodyPlan } from './bodyPlan'
 import { initialDrawPose } from './drawPose'
 import { characterViewpoint, poseKeys, type CharacterCamera, type MannequinFit, type MannequinPose, type MannequinTemplate } from './mannequin'
@@ -114,11 +113,11 @@ export function readInitialPose(value: unknown): InitialPose | undefined {
   return undefined
 }
 
-/** `stride` is offered in a side view only, where it is the default. */
-export function poseChoice(rig: RigBody | undefined, goal: CharacterGoal, side: boolean, picked?: PoseChoice): PoseChoice {
+/** `stride` is offered in a side view only, where it is the default. 팔 벌리기 is for cutting 부위, so it is only picked (W132). */
+export function poseChoice(rig: RigBody | undefined, side: boolean, picked?: PoseChoice): PoseChoice {
   if (rig !== 'biped') return 'custom'
   if (side) return picked ?? 'stride'
-  return (picked === 'stride' ? undefined : picked) ?? (goal === 'move' ? 't' : 'down')
+  return (picked === 'stride' ? undefined : picked) ?? 'down'
 }
 
 /** The same instruction appears under the preview and in the first design request. */

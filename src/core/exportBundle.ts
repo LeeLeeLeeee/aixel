@@ -345,6 +345,9 @@ async function selectPixelBundle(asset: AssetHandle, version: VersionFile<unknow
   // comparison bundle (migration) carries what the game already had, so it is not held back.
   const standing = standsInGame(found.map(({ latest, settings }) => ({ name: settings.request.name, confirmed: !!latest, direction: !!settings.dir })), baseMotions(doc))
   if (requireStand && initialPoseBase(asset.meta.initialPose) === 't' && !standing) blockers.push(STAND_MISSING)
+  const armsOut = initialPoseBase(asset.meta.initialPose) === 't' && standing ? Object.keys(set?.drawn ?? {}).filter((dir) =>
+    !motions.some(({ settings, exclusion }) => !exclusion && settings.dir === dir && isGameMotionName(settings.of ?? '', 'idle'))) as Direction[] : []
+  const standNote = armsOut.length ? `${armsOut.map((dir) => DIRECTION_WORDS[dir]).join(', ')} 방향은 「서 있기」 그림이 없어 게임에서 팔을 벌리고 섭니다.` : undefined
   // W56b: without a weapon part the grip falls back to the hand of the 「들고 있는 팔」.
   const rig = (rigDoc ?? doc).layers.find((layer): layer is RigPartLayer => layer.kind === 'rig-part')
   const held = rig ? asset.meta.heldArm ?? (await heldArmOf(asset, rig))?.arm ?? null : null
@@ -359,7 +362,7 @@ async function selectPixelBundle(asset: AssetHandle, version: VersionFile<unknow
       .map(([id, source]) => [id, source?.version ?? null])),
     settingsHash: hashJson({ ...(asset.meta.rigConfigurations && { rigConfiguration: rigConfigurationNumber(asset.meta), rigRevision: rigConfigurationRevision(asset.meta), omittedPriorMotions }), finish, held, motions: Object.fromEntries(motionSettings) })
   }
-  return { doc, rigDoc, baseId, tagged, directions, motions, expectedVersions, blockers, baseChange, held, omittedPriorMotions }
+  return { doc, rigDoc, baseId, tagged, directions, motions, expectedVersions, blockers, baseChange, held, omittedPriorMotions, standNote }
 }
 
 export async function selectExportPreview(asset: AssetHandle, version: VersionFile<unknown>, target?: string | null) {

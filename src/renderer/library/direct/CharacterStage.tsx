@@ -450,7 +450,7 @@ export function CharacterStage(props: CharacterStageProps): React.JSX.Element {
     ]
     return <>
       {!effectivePose ? <p className="hint new-field">{context.hasStartingPicture ? '시작할 그림을 그대로 씁니다.' : '참고할 마네킹의 자세를 우선합니다.'}</p> : <>
-        <Pills label="자세" options={options} now={arms ? null : choice} disabled={busy} onPick={(next) => onChange(setPose(form, next))} hint={arms ? '끌어 정한 팔 자세' : null} />
+        <Pills label="자세" options={options} now={arms ? null : choice} disabled={busy} onPick={(next) => onChange(setPose(form, next))} hint={arms ? '끌어 정한 팔 자세' : body.partRig === 'biped' ? '팔 벌리기는 부위로 만들 때 씁니다' : null} />
         {!arms && choice === 'custom' ? <textarea aria-label="자세 설명" className="input textarea new-field" disabled={busy} value={form.description}
           placeholder={guide.instruction} onChange={(event) => onChange({ ...form, description: event.target.value })} /> : null}
         {armEditable && plan && (arms || choice !== 'custom') ? <AngleFields plan={plan} pose={poseOf(form, restView(form))} disabled={busy}
@@ -458,7 +458,7 @@ export function CharacterStage(props: CharacterStageProps): React.JSX.Element {
         <details className="new-field">
           <summary>자세 안내</summary>
           <p className="hint">{guide.instruction} {guide.visible}</p>
-          {!arms && choice === 't' ? <p className="hint">팔을 벌리면 부위를 나누기 쉽습니다. 팔을 내리고 서 있을 한 컷은 모형 자세로 그립니다.</p> : null}
+          {!arms && choice === 't' ? <p className="hint">팔을 벌리면 부위를 나누기 쉽습니다. 팔을 내리고 서 있는 그림은 방향마다 모형 자세로 따로 그립니다.</p> : null}
         </details>
       </>}
       <label className="check-line">

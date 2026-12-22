@@ -77,6 +77,8 @@ export interface ExportPreview {
   historyNote: string
   viewpointNote?: string
   scaleNote?: string
+  /** W132: drawn directions a character that started with its arms out stands in with them out. */
+  standNote?: string
 }
 
 export type ExportPreviewResult = { ok: true; preview: ExportPreview } | { ok: false; error: string }

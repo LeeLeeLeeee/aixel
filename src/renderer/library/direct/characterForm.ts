@@ -43,7 +43,7 @@ export function characterFacts(form: CharacterForm, { body, goal, game, hasStart
   const portrait = framed && isPortrait(form.composition)
   const viewpoint = form.viewpoint || undefined
   const topView = !characterViewpoint(game, { viewpoint }).singleOnly
-  const choice = poseChoice(body.partRig, goal, !topView, form.pickedPose)
+  const choice = poseChoice(body.partRig, !topView, form.pickedPose)
   const armEditable = body.value === 'biped' && !portrait && !form.mannequinReference && !hasStartingPicture
   const arms = armEditable ? form.armPose : undefined
   const pose = arms ?? (choice === 'custom' ? { description: form.description.trim() } : choice)
