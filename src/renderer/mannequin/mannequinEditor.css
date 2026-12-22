@@ -11,7 +11,7 @@
 }
 .mq-part > span:first-child { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .mq-part-state { flex: none; font-size: 11px; color: #ffffff; text-align: end; }
-.mq-center { display: grid; grid-template-rows: minmax(0, 1fr) auto 39px 32px auto; min-width: 0; min-height: 0; }
+.mq-center { display: grid; grid-template-rows: minmax(0, 1fr) auto auto; min-width: 0; min-height: 0; }
 .mq-views { min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); }
 .mq-views[data-narrow=true] { grid-template-rows: auto minmax(0, 1fr); }
 .mq-view-tabs { display: flex; gap: 6px; padding: 6px 10px; border-bottom: 1px solid #303238; }
@@ -22,12 +22,12 @@
 .mq-view-picture { min-height: 0; overflow: auto; background: #22252b; }
 .mq-divider { cursor: col-resize; touch-action: none; background: #353840; }
 .mq-divider:hover, .mq-divider:focus-visible { background: #f28b60; outline: 0; }
-.mq-overlay { min-height: 100%; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 12px; }
+.mq-overlay { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 8px; padding: 12px; }
 .mq-overlay-heading { align-self: stretch; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 12px; }
 .mq-overlay-heading strong { margin-right: auto; }
-.mq-overlay-one { display: grid; gap: 6px; justify-items: center; text-align: center; flex: none; }
-.mq-overlay-large { order: 1; margin-top: auto; }
-.mq-overlay-small { order: 2; margin-bottom: auto; }
+.mq-overlay-large { position: relative; display: grid; place-items: center; min-height: 0; min-width: 0; overflow: auto; }
+.mq-overlay-large > .mq-handles { overflow: visible; }
+.mq-pixel-zoom { position: absolute; bottom: 8px; left: 8px; pointer-events: none; }
 .mq-box {
   flex: none; display: grid; place-items: center; overflow: hidden;
   background: conic-gradient(#2a2d34 25%, #343842 0 50%, #2a2d34 0 75%, #343842 0) 0 0 / 16px 16px;
@@ -45,7 +45,8 @@
 .mq-section > summary { padding: 4px; cursor: pointer; color: #e5e5e5; font-size: 12px; }
 .mq-section[open] > summary { margin-bottom: 6px; }
 .mq-translate { min-width: 7.5rem; }
-.mq-tools { min-height: 39px; }
+.mq-app .mq-tools { min-height: 39px; flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; }
+.mq-tool-state { margin-left: auto; }
 .mq-tools-group { display: flex; flex: none; align-items: center; gap: 8px; }
 .mq-tools-view { margin-left: 8px; }
 .mq-group { display: flex; flex-direction: column; gap: 4px; }
@@ -54,7 +55,12 @@
 .mq-range { font-size: 11px; text-align: end; white-space: nowrap; }
 .mq-problem { flex: none; }
 .mq-checks { max-height: 96px; overflow: auto; border-top: 1px solid #303238; background: #1b1d21; font-size: 12px; }
-.mq-checks p { margin: 0; padding: 4px 12px; }
+.mq-checks { display: grid; grid-template-columns: auto minmax(0, 1fr); }
+.mq-checks > details { grid-column: 1 / -1; grid-row: 1; }
+.mq-checks summary { cursor: pointer; width: max-content; }
+.mq-checks p, .mq-checks summary { margin: 0; padding: 4px 12px; }
+.mq-checks #mq-fit-help { grid-column: 2; grid-row: 1; justify-self: end; max-width: 100%; pointer-events: none; text-align: end; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mq-checks .mq-check { grid-column: 1 / -1; }
 .mq-check { color: #dfbd9f; }
 .mq-status { justify-content: space-between; gap: 12px; }
 .mq-status > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -71,9 +77,6 @@
 .mq-app .ed-state { flex: 1 1 0; min-width: 0; }
 @media (max-width: 1279px) {
   .mq-part-rail[data-open=true] { width: 126px; }
-  .mq-tools { flex-wrap: wrap; min-height: 64px; padding-block: 4px; }
-  .mq-tools .sc-footer-why { flex: 1; }
-  .mq-tools-view { order: 1; flex-basis: 100%; margin-left: 0; }
 }
 .mq-elevations { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .mq-elevation { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px; background: transparent; border: 1px solid #333333; border-radius: 4px; color: #d4d4d4; font-size: 12px; cursor: pointer; }
