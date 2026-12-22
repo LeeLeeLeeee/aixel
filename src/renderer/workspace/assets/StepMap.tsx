@@ -44,7 +44,7 @@ export function StepMap({ asset, onAdd, map, todo, goal, goalOpen, toggleGoal, .
               const warning = step.kind === 'design' && (info?.profile?.changed || info?.palette)
               const bundle = step.kind === 'send' ? info?.exported?.exportVersion ?? step.version : undefined
               const newerBundle = step.kind === 'send' && !!info?.exported?.newer?.length
-              const word = bundle ? `끝 · ${bundle}번째 묶음` : canAdd ? step.status + ' · ' + mapWords.add : step.version && step.kind !== 'blocks' && step.kind !== 'joints' ? step.status + ' · ' + step.version + '판' : step.status
+              const word = bundle ? `끝 · ${bundle}번째 묶음` : canAdd ? step.status + ' · ' + mapWords.add : step.need ? step.need : step.version && step.kind !== 'blocks' && step.kind !== 'joints' ? step.status + ' · ' + step.version + '판' : step.status
               return <button key={step.id} ref={current === step ? active : null} type="button" className="ws-tab" data-tab={step.id}
                 disabled={step.status === '해당 없음'} data-locked={!canAdd && !!step.lockedWhy} data-status={step.status} aria-current={current === step ? 'step' : undefined}
                 onClick={(event) => {

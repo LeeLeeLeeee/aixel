@@ -5,7 +5,7 @@ import { rigChainInfo, RigChainQuestion, useRigChain, useRigChainBehind } from '
 import type { CharacterTodo } from '../../../shared/characterTodos'
 import { CharacterStageContext } from './CharacterStage'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { characterGoal, characterSteps, nextAfterBasis, standingMotion, usesCharacterMap } from '../../../shared/characterSteps'
+import { characterGoal, characterSteps, nextAfterBasis, nextAfterDirections, standingMotion, standsInGame, usesCharacterMap } from '../../../shared/characterSteps'
 import { designSourceKey } from '../../stage/tasks/DesignImprove'
 import { useDesignRedrawView } from '../../stage/tasks/DesignRedraw'
 import { taskStopped } from '../../stage/stageModel'
@@ -14,7 +14,7 @@ import type { CharacterTasksView } from '../../../shared/characterTasks'
 import { MANNEQUIN_STAGE } from '../../../shared/mannequin'
 import type { MotionList, MotionSummary, MotionView, PickInfo, PickReplan } from '../../../shared/motions'
 import { templatesFor, type MotionTemplate } from '../../../shared/motionTemplates'
-import { DIRECTIONS_STAGE, directionPartsStage, type Direction } from '../../../shared/rig'
+import { DIRECTION_WORDS, DIRECTIONS_STAGE, directionPartsStage, partsStageDirection, type Direction } from '../../../shared/rig'
 import { Editor, type MotionCutEditor } from '../../editor/Editor'
 import { saveTool, useRunChoice } from '../../common/RunChoice'
 import { CharacterStageFrame } from '../../stage/CharacterStageFrame'
@@ -28,7 +28,7 @@ import { readFitWarnings, type FitRead } from './fitRead'
 import { clearMotionRedoDraft, getMotionRedoRules, keepMyRedoDraft, loadMotionRedoDrafts, motionRedoConflict, motionRedoDraftKey, motionRedoDraftsState, motionRedoReason, motionRedoSaveProblem, onMotionRedoDrafts, readMotionRedoDraft, saveMotionRedoDraft, showOtherRedoDraft } from '../../stage/motionRedoReason'
 import { useRunReview } from '../../stage/useRunReview'
 import { OpacityControl } from '../../common/OpacityControl'
-import { isMotionStage, isPictureRigIssue } from '../../../shared/motions'
+import { isMotionStage, isPictureRigIssue, motionPictureWords } from '../../../shared/motions'
 import { characterTaskGroups, designTabs, type CharacterTabState } from '../characterTabs'
 import { WorkspaceFrame } from '../WorkspaceFrame'
 import type { CharacterNavigation, WorkspaceCheck, WorkspaceCommand, WorkspaceTask } from '../contract'
@@ -889,7 +889,9 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
     source?.prepareStanding?.()
     setPlace({ kind: 'new', name: '서 있기', standing: true })
   }
-  const standCommand: WorkspaceCommand = { id: 'stand', label: '서 있기 만들기', run: openStanding, disabledWhy: standWhy }
+  const standNeeded = initialPoseBase(tasks.initialPose) === 't' &&
+    !standsInGame(motions.map(({ name, version }) => ({ name, confirmed: version !== null })), tasks.baseMotions ?? [])
+  const standCommand: WorkspaceCommand = { id: 'stand', label: !standing || standing.version !== null ? '서 있기 만들기' : standing.hasDraft ? '서 있기 그림 확정하기' : '서 있기 그림 만들기', run: openStanding, disabledWhy: standWhy }
   const template = (name: string): MotionTemplate | null => templates.find((t) => t.name === name) ?? null
   const newNames = FIRST.filter((name) => template(name) && !motions.some((m) => m.name === name))
 
@@ -953,7 +955,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
       }, disabledWhy: posePrepared || poseStartsFromBlocks ? null : '모형 맞추기 먼저' }
   ]
   const motionRows: WorkspaceTask[] = [
-    ...motions.map((m) => ({ id: m.stageId, label: m.name, status: m.version ? `끝 · ${m.version}판` : '작업본',
+    ...motions.map((m) => ({ id: m.stageId, label: m.name, status: m.version ? `끝 · ${m.version}판` : motionPictureWords(m),
       current: pathBase?.stageId === m.stageId && !sendOpen, open: () => openMotion(m.stageId) })),
     { id: 'new', label: motions.length ? '새 동작 만들기' : '첫 동작 만들기', status: motions.length ? '' : '지금',
       current: place.kind === 'new' && !pathBase && !sendOpen, open: () => { setSendOpen(false); setPlace({ kind: 'new', name: newNames[0] ?? '걷기' }) },
@@ -1142,18 +1144,23 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
       new: { id: 'new', label: '동작 추가', run: () => actions.get('new')?.open?.(), disabledWhy: actions.get('new')?.disabledWhy },
       send: { id: 'send', label: '게임에 보내기', run: () => setSendOpen(true) }
     }
-    const nextBasis = nextAfterBasis(goal, map)
+    const onDirections = !!directStage && (directStage === DIRECTIONS_STAGE || !!partsStageDirection(directStage))
+    const nextBasis = onDirections ? nextAfterDirections(goal, map, tasks) : nextAfterBasis(goal, map)
+    const nextParts = partsStageDirection(nextBasis)
     const nextStep = map.find(({ id }) => id === nextBasis)
     const nextAction = actions.get(nextBasis)
-    const nextCommand = basisCommands[nextBasis] ?? {
+    const nextCommand = basisCommands[nextBasis] ?? (nextParts ? {
+      id: nextBasis, label: `${DIRECTION_WORDS[nextParts]} 부위 만들기`, run: () => openStage(nextBasis)
+    } : {
       id: nextBasis,
       label: `${nextStep?.name ?? (nextBasis === 'joints' ? '관절' : '부위')} 이어 하기`,
       run: () => nextAction?.open?.(),
       disabledWhy: nextAction?.disabledWhy,
       pending: !nextAction?.open
-    }
-    const basis = directStage === '04-touch' || directStage === '03-clean' || directStage === '02-pixel' ? {
+    })
+    const basis = onDirections || directStage === '04-touch' || directStage === '03-clean' || directStage === '02-pixel' ? {
       next: nextCommand,
+      reason: nextBasis === 'stand' ? mapWords.standFirst : nextParts ? mapWords.directionParts : undefined,
       plan: { ...basisCommands.new, label: '모형 없이 동작 추가', disabledWhy: busy, run: toBlocks },
       send: basisCommands.send,
       refit: () => setPlace({ kind: 'blocks' })
@@ -1547,7 +1554,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
       // The draft just changed: it may need a review first, so 확정 is not offered until the motion is read again.
       // A failed plan save drops that reading; 확정 is then refused with the save's own reason.
       commitWait: fresh || motionError || plan.saveError ? null : '동작 읽는 중',
-      afterCommit: sendNext,
+      afterCommit: mapped && standNeeded && !sendOpen ? standCommand : sendNext,
       side: sendBox,
       onDraft: noCuts ? onPoseDraft : onDraft,
       ...(!noCuts && plan.planned && { onHistory }),
