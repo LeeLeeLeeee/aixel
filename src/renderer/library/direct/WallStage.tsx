@@ -73,6 +73,15 @@ export function WallStage({ root, value, onChange, sel, onSel, busy, game, profi
   }
   const materials = confirmedMaterials(outputs), actors = actorsOf(outputs), floors = floorsOf(outputs)
   const wallMaterials = value.wallAsset && !materials.some((row) => rowKey(row) === rowKey(value.wallAsset)) ? [...materials, value.wallAsset] : materials
+  /** 조각을 그 자리에 놓을 수 없는 까닭. 캐릭터는 어디에 놓아도 가운데에 섭니다. */
+  const refuse = (form: TileForm, piece: string, zone: string): string | null => {
+    if (actors.some((row) => rowKey(row) === piece)) return null
+    if (zone === 'wall') return wallMaterials.some((row) => rowKey(row) === piece) ? null : '벽에는 재질만 놓습니다.'
+    if (!isBox(form)) return '상자 안 벽에서만 바닥을 고릅니다.'
+    return floors.some((row) => rowKey(row) === piece) ? null : '바닥은 탑다운 재질만 받습니다.'
+  }
+  /** 띠의 조각을 누르면 고른 자리에, 벽이 받지 못하면 바닥에 놓습니다. */
+  const refusePick = (form: TileForm, piece: string): string | null => (sel === 'floor' ? refuse(form, piece, 'floor') : refuse(form, piece, 'wall') && refuse(form, piece, 'floor'))
   const put = (form: TileForm, piece: string, zone: string): TileForm | null => {
     const actor = actors.find((row) => rowKey(row) === piece)
     if (actor) return { ...form, actor: actor.assetId }
@@ -83,6 +92,7 @@ export function WallStage({ root, value, onChange, sel, onSel, busy, game, profi
     const row = materials.find((item) => rowKey(item) === piece)
     return row ? { ...form, wallAsset: row, shape: 'box' } : null
   }
+  const pieces = [...wallMaterials, ...floors.filter((row) => !wallMaterials.some((item) => rowKey(item) === rowKey(row)))]
   const pattern = useWallPattern(root, value, game)
   const patternWords = pattern?.dense ? materialPattern.warning : pattern?.error ? '무늬 검사 실패' : null
   const shapeWords = (form: TileForm) => [['box', TOP_WALL_SHAPE_LABELS.box], ['front', isQuarter(form) ? '기존 조각' : TOP_WALL_SHAPE_LABELS.front]] as const
@@ -116,7 +126,7 @@ export function WallStage({ root, value, onChange, sel, onSel, busy, game, profi
             <ellipse className="new-ring" cx={spot[0]} cy={spot[1]} rx={30} ry={11} /><Person camera={wallView(game, form)} x={spot[0]} foot={spot[1] + 4} k={k} height={heightOf(game)} opacity={actor ? 1 : 0.55} />
           </Part></g>
           <Tag x={spot[0]} y={spot[1] + 28} text={actor?.name ?? '실루엣'} tone={sel === 'actor' ? 'hot' : ''} />
-          <Part id="tile" label={`한 칸 ${n}px`} on={sel === 'tile'} outline={<path d={outline(cellAt(at, ROOM_X - 1, ROOM_Y - 1))} />}><path className="new-cell-middle" d={outline(cellAt(at, ROOM_X - 1, ROOM_Y - 1))} /></Part>
+          <g data-zone="floor"><Part id="tile" label={`한 칸 ${n}px`} on={sel === 'tile'} outline={<path d={outline(cellAt(at, ROOM_X - 1, ROOM_Y - 1))} />}><path className="new-cell-middle" d={outline(cellAt(at, ROOM_X - 1, ROOM_Y - 1))} /></Part></g>
           <Tag x={corner[0] + 66} y={corner[1] + 6} text={`한 칸 ${n}px`} tone={sel === 'tile' ? 'hot' : ''} />
           {sel === 'tile' && idle ? <Grip drag="size" x={corner[0]} y={corner[1]} label="한 칸 크기 끌기" text={`${n}px`} cursor="nwse-resize" /> : null}
           {sel === 'wall' && box && !wallRow ? null : <Tag x={topMid[0]} y={topMid[1] - 24} text={words} tone={sel === 'wall' ? 'hot' : patternWords || note ? 'warn' : ''} />}
@@ -137,6 +147,8 @@ export function WallStage({ root, value, onChange, sel, onSel, busy, game, profi
       return <InPlace x={x} y={y} zone="wall" label="재질 설명" holder="벽 재질 · 예: 푸른 돌벽" value={form.wallWords} max={200} busy={busy} onChange={(wallWords) => onChange({ ...form, wallWords })} />
     },
     drop: (piece, zone, form) => put(form, piece, zone),
+    refuse: (piece, zone, form) => refuse(form, piece, zone),
+    note: ({ value: form }) => (wallView(game, form) === 'side' ? null : pieces.map((row) => refusePick(form, rowKey(row))).find(Boolean) ?? null),
     drags: {
       ...viewpoint.drags, ...size.drags, ...variants.drags,
       high: (_arg, look) => {
@@ -199,13 +211,13 @@ export function WallStage({ root, value, onChange, sel, onSel, busy, game, profi
       }
     }
   }
-  const box = isBox(value), pieces = [...wallMaterials, ...floors.filter((row) => !wallMaterials.some((item) => rowKey(item) === rowKey(row)))]
+  const box = isBox(value)
   return <DirectStage name="wall" label="벽 세트 미리 보기" scene={scene} value={value} sel={sel} busy={busy} onChange={onChange} onSel={onSel}>
     {wallView(game, value) === 'side' ? null : <PieceStrip label="끌어 놓을 것" disabled={busy} onPick={(piece) => {
       const next = put(value, piece, sel === 'floor' ? 'floor' : 'wall') ?? put(value, piece, 'floor')
       if (next) onChange(next)
     }} pieces={[
-      ...pieces.map((row) => ({ id: rowKey(row), text: row.name, title: `${row.version?.version}판`, picture: <Swatch row={row} />, on: box && (rowKey(row) === rowKey(value.wallAsset) || row.assetId === value.floor) })),
+      ...pieces.map((row) => ({ id: rowKey(row), text: row.name, title: `${row.version?.version}판`, why: refusePick(value, rowKey(row)), picture: <Swatch row={row} />, on: box && (rowKey(row) === rowKey(value.wallAsset) || row.assetId === value.floor) })),
       ...actors.map((row) => ({ id: rowKey(row), text: row.name, title: '견본 방의 캐릭터', picture: <b aria-hidden="true">☻</b>, on: row.assetId === value.actor }))
     ]} />}
     {children}
