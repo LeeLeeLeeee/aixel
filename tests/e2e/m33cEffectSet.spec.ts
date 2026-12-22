@@ -263,14 +263,16 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
     await expect(endTab).toContainText('불덩이 사라짐')
     await expect(preview.locator('.effect-set-strip span')).toHaveText(['시전 320ms', '날아감 600ms', '맞음 380ms', '사라짐 420ms'])
 
-    // 묶음 색 변형: a new set 「원본: 불덩이」 opens.
-    await page.setViewportSize({ width: 1280, height: 760 })
+    // 묶음 색 변형: a shorter window exercises scrolling the details under the pinned preview.
+    await page.setViewportSize({ width: 1280, height: 680 })
     await page.getByText('묶음 색 변형 만들기').click()
     const variant = page.getByRole('region', { name: '묶음 색 변형' })
     await expect(variant.getByRole('button', { name: '→ 그림자', exact: true })).toHaveCount(0)
     await variant.getByRole('button', { name: '→ 얼음', exact: true }).click()
     await variant.getByLabel('새 묶음 이름').fill('얼음덩이')
-    await expect.poll(() => page.locator('.effect-set-details').evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
+    const details = page.locator('.effect-set-details')
+    await details.evaluate((element) => element.scrollTo(0, element.scrollHeight))
+    await expect.poll(() => details.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
     for (const control of [canvas, save, send]) await expect(control).toBeInViewport({ ratio: 1 })
     await shot(page, 'm33c-set-scrolled-1280')
     await variant.getByRole('button', { name: '얼음덩이 만들기', exact: true }).click()

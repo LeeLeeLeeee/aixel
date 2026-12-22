@@ -32,9 +32,8 @@ export function deleteRefusal(result: PaletteUsage): string {
 }
 
 /**
- * M26 「라이브러리 › 팔레트 › 이름」: the colors in order (drag to move, [+] to add), the picked color, the assets that use
- * the palette, and saving. A changed color list saves as the next version after a preview of who is told; a new name
- * alone keeps the version.
+ * M26 「라이브러리 › 팔레트 › 이름」: the colors in order (drag to move, [+] to add), the picked color, and saving.
+ * A changed color list saves as the next version after a preview of who is told; a new name alone keeps the version.
  */
 export function PaletteEditor({ root, paletteId, onBack, onLibrary }: {
   /** W66 (U2, At1-7): `onBack` goes to the library's 팔레트 tab, `onLibrary` to its assets. */
@@ -103,8 +102,6 @@ export function PaletteEditor({ root, paletteId, onBack, onLibrary }: {
   const current = colors[picked] ?? null
   const typed = fullHex(text)
   const textWhy = typed === null ? '색 값 형식 · #ff8800' : typed !== current && colors.includes(typed) ? '이미 있는 색' : null
-  // D6: assets that paint the color in an opaque cell (P1 counts them), not request copies that list it (리뷰 4).
-  const usingPicked = current ? usage?.colorAssetCounts[current] ?? 0 : 0
   const dirty = colorsChanged || nameChanged
   const hasEdits = dirty || (current !== null && typed !== current)
   const leave = (close: () => void): boolean => {
@@ -255,13 +252,13 @@ export function PaletteEditor({ root, paletteId, onBack, onLibrary }: {
               <input type="color" aria-label="색 고르기" value={current ?? '#000000'} onChange={(e) => changeText(e.target.value)} />
               <input className="input mono" aria-label="색 값" placeholder="#rrggbb" value={text} onChange={(e) => changeText(e.target.value)} />
             </div>
-            <p className="hint why-slot">{text && textWhy ? textWhy : `쓰는 에셋 ${usingPicked}개`}</p>
+            {text && textWhy ? <p className="hint">{textWhy}</p> : null}
             <div className="pal-picked-row">
               <button type="button" className="btn btn-sm" disabled={picked === 0} onClick={() => move(picked, picked - 1)}>앞으로</button>
               <button type="button" className="btn btn-sm" disabled={picked === colors.length - 1} onClick={() => move(picked, picked + 1)}>뒤로</button>
               <button type="button" className="btn btn-sm" disabled={colors.length <= MIN_COLORS} onClick={remove}>이 색 빼기</button>
             </div>
-            <p className="hint why-slot">{colors.length <= MIN_COLORS ? `최소 ${MIN_COLORS}색` : ' '}</p>
+            {colors.length <= MIN_COLORS ? <p className="hint">{`최소 ${MIN_COLORS}색`}</p> : null}
           </section>
         </div>
         </fieldset>
