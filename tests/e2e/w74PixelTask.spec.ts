@@ -626,9 +626,9 @@ test('P03b AI 추천: 빠진 답, 다시 보내기, 적용 전엔 그대로, 적
       await choices.getByLabel('Codex 모델').fill('fake-review')
       await choices.getByRole('button', { name: 'AI 추천 보내기' }).click()
 
-      // One answer missing: not taken, nothing changed.
-      await expect(choices.getByRole('alert')).toHaveText('정리 판단에 빠진 후보가 있습니다.', { timeout: 60_000 })
-      await expect(choices.getByRole('button', { name: 'AI 추천 적용' })).toBeDisabled()
+      // One answer missing: the others are taken, the missing one is named, nothing changed yet.
+      await expect(choices.getByText(/^c\d+의 답이 빠졌습니다\.$/)).toHaveCount(1, { timeout: 60_000 })
+      await expect(choices.getByRole('button', { name: 'AI 추천 적용' })).toBeEnabled()
       await expect(status).toHaveText('0개 후보 고침 · 바뀐 픽셀 0개')
       expect((await calls()).map(({ ids }) => ids.length).filter(Boolean)).toEqual([3])
 
@@ -637,6 +637,7 @@ test('P03b AI 추천: 빠진 답, 다시 보내기, 적용 전엔 그대로, 적
       const again = choices.locator('summary', { hasText: /^AI 추천 (다시 )?받기$/ })
       if (!(await choices.getByRole('button', { name: 'AI 추천 보내기' }).isVisible())) await again.click()
       await choices.getByRole('button', { name: 'AI 추천 보내기' }).click()
+      await expect(choices.getByText(/의 답이 빠졌습니다\.$/)).toHaveCount(0, { timeout: 60_000 })
       await expect(choices.getByRole('button', { name: 'AI 추천 적용' })).toBeEnabled({ timeout: 60_000 })
       await expect(status).toHaveText('0개 후보 고침 · 바뀐 픽셀 0개')
       expect((await calls()).map(({ ids }) => ids.length).filter(Boolean)).toEqual([3, 3])
