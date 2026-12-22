@@ -119,7 +119,7 @@ export function valueHandles(layer: EffectLayer, zoom: number): ValueHandle[] {
     const x = angle ? Math.cos(radians) * reach : thickness ? -28 : (size * scale + 12) * (start ? -1 : 1)
     const y = angle ? Math.sin(radians) * reach : thickness ? -(size * scale + 12) : 0
     out.push({
-      key, label, x, y, cursor: 'grab', text: `${size}${unit}`, nudge: nudgeOf(spec),
+      key, label, x, y, cursor: 'grab', text: `${size}${unit}`, nudge: (dx, dy, big) => nudgeOf(spec)(start && !angle ? -dx : dx, dy, big),
       project: (dx, dy) => {
         const degrees = Math.atan2(y + dy, x + dx) * 180 / Math.PI
         return setParam(layer, spec, angle ? (key === 'spreadDeg' ? Math.abs(degrees) * 2 : degrees)
@@ -132,7 +132,9 @@ export function valueHandles(layer: EffectLayer, zoom: number): ValueHandle[] {
     if (!spec) continue
     out.push({
       key, label: spec.label, x: x * scale, y: y * scale, cursor: along === 'x' ? 'ew-resize' : 'ns-resize',
-      text: `${parameter(layer, key)}${spec.unit}`, nudge: nudgeOf(spec),
+      text: `${parameter(layer, key)}${spec.unit}`,
+      // 화살표는 손잡이가 가는 쪽: 아래로 끌어 커지는 값은 ↓로 커집니다.
+      nudge: (dx, dy, big) => nudgeOf(spec)((along === 'x' ? dx : dy) * Math.sign(value(1, 1) - value(0, 0)), 0, big),
       project: (dx, dy, alt) => {
         const next = value(dx / scale, dy / scale)
         return setParam(layer, spec, alt ? next : to(next, spec.step))

@@ -70,3 +70,15 @@ export function useDraft<T>(busy: boolean, save: (next: T, reason: string) => vo
 }
 
 export const useShown = <T,>(draft: Draft<T>, saved: T): T => useSyncExternalStore(draft.subscribe, draft.read) ?? saved
+
+/** 문서 초안의 한 부분만 보고 고치는 초안. 레이어 이펙트 안의 값 레이어에 값 이펙트의 손잡이를 그대로 씁니다. */
+export function partOf<T, P>(draft: Draft<T>, saved: T, get: (whole: T) => P | null, put: (whole: T, part: P) => T, name: string): Draft<P> {
+  return {
+    read: () => { const whole = draft.read(); return whole === null ? null : get(whole) },
+    subscribe: draft.subscribe,
+    from: () => { const whole = draft.from(saved); return whole === null ? null : get(whole) },
+    show: (part) => draft.show(put(draft.read() ?? saved, part)),
+    drop: (reason) => draft.drop(`${name} ${reason}`),
+    cancel: draft.cancel
+  }
+}

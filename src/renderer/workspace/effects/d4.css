@@ -317,3 +317,64 @@ button.d4-stop { cursor: ew-resize; }
 .d4-stop > span { bottom: 14px; left: 50%; transform: translateX(-50%); }
 .d4-details .d4-actions .ws-btn { padding: 0 8px; }
 .d4-details .d4-actions .ws-btn[aria-pressed='true'] { border-color: #fff; background: #2f2f2f; }
+
+/* W116 레이어: 그림 위의 레이어 자리와 기준점, 시간줄의 「한 바퀴」. */
+.d4-layer-areas { position: absolute; inset: 0; overflow: hidden; isolation: isolate; }
+.d4-layer-area {
+  position: absolute;
+  padding: 0;
+  border: 0;
+  background: none;
+  transform: translate(-50%, -50%);
+  touch-action: none;
+  cursor: move;
+  pointer-events: auto;
+}
+.d4-layer-area[data-handle='picked'] { z-index: 1; }
+.d4-layer-area[data-handle='layer']:hover { outline: 1px dashed #a3d7ff; }
+.d4-layer-area:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+.d4-guides .d4-tile { stroke: #ffe15e; }
+.d4-guides .d4-flow { stroke: #ffb078; stroke-width: 2; stroke-dasharray: none; opacity: 1; }
+.d4-guides .d4-snap { stroke: #fff; opacity: .8; }
+.d4-handle:is([data-handle='width'], [data-handle='height']) { border-radius: 2px; background: #d9e8f4; outline-color: #a3d7ff; }
+.d4-handle[data-handle='pattern'] { border-radius: 2px; background: #ffe15e; outline-color: #ffe99a; }
+.d4-anchor {
+  position: absolute;
+  width: 22px;
+  height: 58px;
+  padding: 0;
+  border: 0;
+  background:
+    linear-gradient(#ff9d5c, #ff9d5c) 50% 0 / 1px 46px no-repeat,
+    linear-gradient(#ff9d5c, #ff9d5c) 0 11px / 100% 1px no-repeat;
+  transform: translate(-50%, -11px);
+  touch-action: none;
+  cursor: move;
+  pointer-events: auto;
+}
+.d4-anchor > span { position: absolute; left: 4px; bottom: 0; width: 14px; height: 14px; border: 2px solid #25160f; border-radius: 50%; background: #ff9d5c; outline: 1px solid #ffbd92; box-sizing: border-box; }
+.d4-anchor:focus-visible { outline: 2px solid #fff; }
+.d4-loop { position: absolute; top: 4px; height: 24px; border: 1px solid #3b3b3b; border-radius: 3px; background: #1f1a13; }
+.d4-loop-cut { inset-block: 4px auto; height: 24px; }
+.d4-lap { position: absolute; top: 4px; height: 24px; width: 1px; background: #777; }
+.d4-loop-mark {
+  position: absolute;
+  z-index: 1;
+  top: 16px;
+  width: 8px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid #25160f;
+  border-radius: 3px;
+  background: #ffe15e;
+  transform: translate(-50%, -50%);
+  touch-action: none;
+  cursor: ew-resize;
+}
+.d4-loop-mark[data-handle='speed'] { width: 14px; height: 14px; border-width: 2px; background: #d9e8f4; outline: 1px solid #a3d7ff; margin-left: 18px; }
+.d4-loop-mark[data-handle='phase'] { top: 37px; width: 12px; height: 12px; border-width: 2px; border-radius: 50%; background: #ffb078; outline: 1px solid #ffbd92; }
+.d4-loop-mark > span { display: none; position: absolute; left: 0; top: 24px; z-index: 3; padding: 0 6px; border-radius: 4px; background: #fff; color: #111; font-size: 12px; line-height: 16px; white-space: nowrap; pointer-events: none; }
+.d4-loop-mark:is([data-handle='speed'], [data-handle='phase']) > span { left: 14px; top: -4px; }
+.d4-loop-mark:is(:active, :focus-visible) { z-index: 3; }
+.d4-loop-mark:is(:active, :focus-visible) > span { display: block; }
+.d4-loop-mark:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }

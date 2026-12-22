@@ -19,6 +19,18 @@ describe('W116 값 이펙트 직접 조작', () => {
     }
   })
 
+  it('화살표 키는 손잡이가 가는 쪽으로 값을 바꾼다', () => {
+    const ways = [['sparks', 'gravity', 0, 1], ['sparks', 'size', -1, 0], ['dust', 'spread', 1, 0], ['dust', 'rise', 0, -1], ['ring', 'squash', 0, 1],
+      ['lines', 'inner', 0, -1], ['streak', 'length', -1, 0], ['ring', 'endRadius', 1, 0], ['ring', 'startRadius', -1, 0]] as const
+    for (const [style, key, dx, dy] of ways) {
+      const layer = make(style)
+      const handle = valueHandles(layer, 2).find((item) => item.key === key)!
+      const value = (next: EffectLayer): number => Number(Object.entries(next.params).find(([name]) => name === key)?.[1])
+      expect(value(handle.nudge(dx, dy, false)), `${style} ${key}`).toBeGreaterThan(value(layer))
+      expect(value(handle.project(dx * 40, dy * 40, false)), `${style} ${key} 끌기`).toBeGreaterThan(value(layer))
+    }
+  })
+
   it('줄 차례는 위가 앞이고, 다시 저장해도 같은 순서다', () => {
     const layers = [make('trail', { order: -2 }), make('dust', { order: -1 }), make('ring', { order: 2 }), make('slash', { order: 3 })]
     const rows = valueRowOrder(layers)
