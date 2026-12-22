@@ -98,3 +98,32 @@ it('전부 투명한 PNG는 원본에만 남긴다', async () => {
     expect(await readFile(join(work, 'out/originals/original-1.png'))).toEqual(bytes)
   } finally { await rm(work, { recursive: true, force: true }) }
 })
+
+it('저장하지 않고 끝난 시안은 보이는 원본을 그린 순서대로 메모와 함께 후보로 되살린다', async () => {
+  const work = await mkdtemp(join(tmpdir(), 'codex-pictures-'))
+  try {
+    const run = new CodexPictures({ CODEX_HOME: work })
+    const out = join(work, 'out')
+    await mkdir(out)
+    expect(await run.restoreDesigns(work, 3, '메모')).toBe(0)
+    run.thread = '12345678-1234-1234-1234-123456789012'
+    const dir = join(work, 'generated_images', run.thread)
+    await mkdir(dir, { recursive: true })
+    expect(await run.restoreDesigns(work, 3, '메모')).toBe(0)
+    expect(await readdir(out)).toEqual([])
+    const image = blankImage(1, 1)
+    await writeFile(join(dir, 'a.png'), encodePng(image))
+    const pictures = ['#abcdef', '#112233'].map((color) => {
+      setPixel(image, 0, 0, color)
+      return encodePng(image)
+    })
+    await writeFile(join(dir, 'b.png'), pictures[0])
+    await writeFile(join(dir, 'c.png'), pictures[1])
+    expect(await run.restoreDesigns(work, 3, '메모')).toBe(2)
+    expect((await readdir(out)).sort()).toEqual(['candidate-1.note.txt', 'candidate-1.png', 'candidate-2.note.txt', 'candidate-2.png', 'originals'])
+    expect(await readFile(join(out, 'candidate-1.png'))).toEqual(pictures[0])
+    expect(await readFile(join(out, 'candidate-2.png'))).toEqual(pictures[1])
+    expect(await readFile(join(out, 'candidate-2.note.txt'), 'utf8')).toBe('메모\n')
+    expect(await readdir(join(out, 'originals'))).toHaveLength(3)
+  } finally { await rm(work, { recursive: true, force: true }) }
+})

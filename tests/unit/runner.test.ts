@@ -19,6 +19,7 @@ import { parsePixelDocument, type PixelDocument } from '../../src/core/methods/p
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { appendDesignCandidates, confirmStage, pickCandidate } from '../../src/core/stages'
+import { readCandidates } from '../../src/core/stages/state'
 import { runMotionPolish } from '../../src/core/stages/motionPolish'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { codexArgs, type LaunchSpec } from '../../src/main/runner/launch'
@@ -1070,6 +1071,53 @@ describe('runner: the stage functions it calls', () => {
       designNotice: expect.stringMatching(/요청 3장 중 3장.*이미 4장을 생성.*비용.*원본 4장/) } })
     expect((await runner.result(runId))?.candidateIds).toHaveLength(3)
     expect(await readdir(join(asset.dir, 'runs', runId, 'work/out/originals'))).toHaveLength(4)
+  })
+
+  it.each([1, 3])('01 시안 %i장 요청에서 그리고도 저장하지 않은 그림을 메모와 함께 후보로 되살린다', async (count) => {
+    const lib = await tempLibrary()
+    const { asset } = await createKindAsset({
+      root: lib.root, gameId: null, name: '물약', request: '빛나는 물약',
+      settings: { kind: 'item', item: { size: 16, held: false, madeFor: null } }
+    })
+    const dir = await tempDir()
+    vi.stubEnv('CODEX_HOME', dir)
+    const png = await writeSamplePng(dir)
+    const filled = blankImage(4, 4)
+    for (let i = 0; i < 16; i++) setPixel(filled, i % 4, Math.floor(i / 4), '#334455')
+    const opaque = join(dir, 'opaque.png')
+    await writeFile(opaque, encodePng(filled))
+    const generatedOriginals = count === 1 ? [png] : [png, opaque, png]
+    const answer = '방향이 맞지 않아 저장하지 않았습니다.'
+    process.env.FAKE_PLAN = JSON.stringify({
+      generatedOriginals,
+      codexEvents: [
+        ...generatedOriginals.map((_, i) => ({ event: { type: 'item.completed', item: { type: 'tool_call', tool: 'image_generation', id: String(i) } } })),
+        { event: { type: 'item.completed', item: { type: 'agent_message', text: answer } } },
+        { event: { type: 'turn.completed' } }
+      ]
+    })
+    const { runner } = await makeRunner({ bridge: stagesBridge(async () => ({}), () => {}) })
+    const started = await runner.start({
+      target: { root: lib.root, assetId: asset.meta.assetId, stageId: '01-design' },
+      task: { kind: 'stage', design: { count } }, seenDraftHash: null,
+      worker: { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: null } }
+    })
+    if (!started.ok) throw new Error(started.error)
+    const { runId } = started.run
+    // The one with a filled background breaks the candidate rule: it stays out, the other two come in.
+    const restored = count === 1 ? 1 : 2
+    expect(await runner.settled(runId)).toMatchObject({ state: 'done', decision: 'accepted', progress: {
+      done: restored, total: count, designNotice: expect.stringContaining('AI가 저장하지 않은 그림을 되살렸습니다.')
+    } })
+    const candidates = await readCandidates(asset)
+    expect(candidates).toHaveLength(restored)
+    const original = await readFile(png)
+    for (const { blob, note } of candidates) {
+      expect(await asset.blobs.get({ hash: blob, ext: 'png' })).toEqual(original)
+      expect(note).toBe(`AI가 저장하지 않은 그림을 되살렸습니다. 방향과 내용을 확인한 뒤 고르세요.\n${answer}`)
+    }
+    const log = await readFile(join(asset.dir, 'runs', runId, 'activity.log'), 'utf8')
+    expect(log.includes('candidate-2.png을 후보에서 뺐습니다')).toBe(count === 3)
   })
 
   it('01 design: the pictures the run left become candidates, with where they came from', async () => {

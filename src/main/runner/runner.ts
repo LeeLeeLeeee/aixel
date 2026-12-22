@@ -276,6 +276,8 @@ function generationWarning({ count, limit, command }: Generation): string {
 }
 
 // A completion without a start still uses the budget. A gen.sh result confirms no exact picture count.
+const RESTORED = 'AI가 저장하지 않은 그림을 되살렸습니다. 방향과 내용을 확인한 뒤 고르세요.'
+
 function generationReader(tool: RunTool, env: NodeJS.ProcessEnv, fixedLimit?: number, reportingLimit?: number) {
   const pictures = tool === 'codex' && fixedLimit ? new CodexPictures(env) : undefined
   const limit = fixedLimit ?? reportingLimit
@@ -2066,14 +2068,22 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       }
       if (l.record.method) return await finishMethod(l, l.record.method, answer, toolId, generations)
       if (view.target.stageId === '01-design' && request.task.kind !== 'check' && opts.bridge.readDesignOutputs && opts.bridge.appendDesignCandidates && l.prepared) {
-        const outputs = await opts.bridge.readDesignOutputs(l.prepared, l.workDir, unreadableDesign(l))
+        let outputs = await opts.bridge.readDesignOutputs(l.prepared, l.workDir, unreadableDesign(l))
+        let restored = 0
+        if (outputs.length === 0 && !generationStopped && l.codexPictures) {
+          restored = await l.codexPictures.restoreDesigns(l.workDir, l.record.view.progress.total ?? 1,
+            [RESTORED, answer].filter(Boolean).join('\n'))
+          if (l.cancelRequested) return await finishCanceled(l)
+          if (restored) outputs = await opts.bridge.readDesignOutputs(l.prepared, l.workDir, unreadableDesign(l))
+        }
         const fromCandidate = request.task.kind === 'redo' ? request.task.design?.fromCandidate ?? undefined : undefined
         if (outputs.length === 0) return await finishWithoutCandidates(l, toolId, '시안', answer || lastError, generations)
         const prepared = l.prepared
         const verifyStageInputs = opts.bridge.verifyStageInputs
-        const added = await opts.bridge.appendDesignCandidates(
+        const append = opts.bridge.appendDesignCandidates
+        const add = (files: typeof outputs) => append(
           view.target,
-          outputs.map((o) => {
+          files.map((o) => {
             const from = o.fromCandidate ?? fromCandidate
             return { file: o.file, runId: view.runId, tool: toolId, ...(from ? { fromCandidate: from } : {}), ...(o.band && { band: o.band }), ...(o.note ? { note: o.note } : {}), ...(o.inputs ? { inputs: o.inputs } : {}) }
           }),
@@ -2082,10 +2092,21 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
           },
           verifyStageInputs && (() => verifyStageInputs(prepared))
         )
+        const added: Awaited<ReturnType<typeof append>> = []
+        if (!restored) added.push(...await add(outputs))
+        // A picture the AI left out can break a candidate rule (a filled background). The others still come in.
+        else for (const output of outputs) {
+          try {
+            added.push(...await add([output]))
+          } catch (error) {
+            if (l.cancelRequested) throw error
+            note(l, `되살린 그림 ${basename(output.file)}을 후보에서 뺐습니다. ${errorText(error)}`)
+          }
+        }
         if (added.length === 0) return await finishWithoutCandidates(l, toolId, '시안', answer, generations)
         l.record.candidateIds = added.map((c) => c.id)
-        l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: added.length } }
-        return await finishDone(l, answer, 'accepted')
+        l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: added.length, ...(restored && { designNotice: RESTORED }) } }
+        return await finishDone(l, restored ? [RESTORED, answer].filter(Boolean).join('\n') : answer, 'accepted')
       }
       if (!(view.task.kind === 'redo' && view.task.fillFrom) && l.prepared && 'planned' in l.prepared && l.prepared.planned && await exists(sheetPath(l))) {
         l.record.view.sheetRunId = view.runId
