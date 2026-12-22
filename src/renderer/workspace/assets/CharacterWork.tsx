@@ -616,7 +616,11 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
   useEffect(() => {
     if (goingName && !building) setBuilding({ name: goingName, dir })
   }, [goingName, !building])
+  const buildingNow = useRef(building)
+  buildingNow.current = building
   const settleBuilding = (next: Read | null): void => {
+    // Another reading settled this press already, or the person went on from it.
+    if (buildingNow.current !== building) return
     const done = building && next?.list.pick?.jobs.find((j) => j.name === building.name)
     if (!done || done.running) return
     const made = done.steps?.find((step) => step.dir === building.dir) ?? done.steps?.find((step) => step.dir === null)
@@ -783,7 +787,12 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
       if (stopped) setDir(stopped.dir)
       setPlace(refused ? { kind: 'motion', stageId: refused.stageId } : { kind: 'new', name, resume: true })
     },
-    onPick: (name) => { setSendOpen(false); setPlace({ kind: 'new', name }) },
+    onPick: (name) => {
+      setSendOpen(false)
+      // A press of this name shown as ended: its last reading must not take the screen back from the source picked now.
+      if (!goingNow && building?.name === name) setBuilding(null)
+      setPlace({ kind: 'new', name })
+    },
     onPlanned: (stageId) => {
       if (!stillAtMotionStart(place, selection.current.place, dir, selection.current.dir)) return
       setSendOpen(false)

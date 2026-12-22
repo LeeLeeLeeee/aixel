@@ -15,6 +15,7 @@ import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
 import { defaultMotions } from '../../src/shared/mannequinMotion'
 import { MOTIONS_IPC } from '../../src/shared/motions'
+import { STAGE_IPC } from '../../src/shared/stages'
 import { pauseIpc } from './taskFixture'
 import { tallCopy } from './w81AssetFixture'
 import { makeFromModel } from './stageScreen'
@@ -561,6 +562,11 @@ test('W87 동작: 첫 자세 검토 거절 수습, 만드는 중 나갔다 오�
       await ai.hold()
       await past.click()
       await expect.poll(async () => (await list()).pick?.jobs.find((j) => j.name === made)?.steps?.[0]?.state, { timeout: 120_000 }).toBe('running')
+      // The screen's reading every second can be held from here (used after 「그만두기」 below).
+      await page.evaluate(() => {
+        const set = window.setInterval.bind(window)
+        window.setInterval = ((f: () => void, ms: number) => set(ms === 1000 ? () => { if (!document.body.dataset.holdTicks) f() } : f, ms)) as typeof window.setInterval
+      })
       await leave()
       await asset.click()
       await expect(state).toHaveText(/^AI 그리는 중 · \d+:\d\d$/)
@@ -568,8 +574,17 @@ test('W87 동작: 첫 자세 검토 거절 수습, 만드는 중 나갔다 오�
       await expectNewMotion(page)
       await expect(stop(page)).toBeEnabled()
       await shot(page, 'w87-motion-back-going')
+      // The end is first seen by the folder watch's reading, which overtakes the one after 「그만두기」.
+      const lists = await pauseIpc(app, MOTIONS_IPC.list, { all: true })
+      await page.evaluate(() => { document.body.dataset.holdTicks = '1' })
       await stop(page).click()
       await ai.go()
+      await lists.wait()
+      await page.waitForTimeout(3000)
+      await app.evaluate(({ BrowserWindow }, { channel, target }) => BrowserWindow.getAllWindows()[0].webContents.send(channel, target),
+        { channel: STAGE_IPC.characterTodosChanged, target: { root, assetId } })
+      await page.waitForTimeout(300)
+      await lists.resume()
       // W89 a1: 그만둔 만들기는 「그만둠」, 큰 단추는 같은 일을 다시 보내는 「다시 요청」.
       await expect(next).toHaveText('다시 요청 · AI', { timeout: 60_000 })
       await expect(state).toHaveText('그만둠')
@@ -581,6 +596,10 @@ test('W87 동작: 첫 자세 검토 거절 수습, 만드는 중 나갔다 오�
       await expectNewMotion(page)
       await expect(name).toBeVisible()
       await expect(next).not.toHaveText(/이어서 만들기/)
+      // The next reading does not take the screen back to the stopped press.
+      await page.evaluate(() => { delete document.body.dataset.holdTicks })
+      await page.waitForTimeout(2000)
+      await expect(name).toBeVisible()
       // 한 컷을 시험하는 동안에는 이어 만들기도 막는다.
       const trying = await pauseIpc(app, MOTIONS_IPC.tryCut, { before: true })
       await page.getByRole('button', { name: '이 컷만 시험', exact: true }).click()
