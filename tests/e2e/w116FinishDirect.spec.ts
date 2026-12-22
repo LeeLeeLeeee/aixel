@@ -29,7 +29,7 @@ import { tallCopy } from './w81AssetFixture'
 import { pauseIpc } from './taskFixture'
 import { onboarding } from './w74LnFixture'
 
-requirePrereqs('python')
+requirePrereqs('python', 'onboarding')
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const shots = process.env.AIXEL_E2E_SHOTS
 const DARK = '#14121a', RED = '#c0602e'

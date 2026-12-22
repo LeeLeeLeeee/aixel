@@ -246,6 +246,8 @@ export interface MotionSummary {
   sourceVersion: number
   /** A direction’s motion refers to the base direction by name (of). */
   direction?: { dir: Direction; of: string }
+  /** No confirmed picture, but the game plays this confirmed side of the same motion mirrored: nothing is left to make. */
+  mirroredFrom?: Direction
 }
 
 /** How far a motion's picture is, said the same on every screen: a pose alone is never called 「확정」. */

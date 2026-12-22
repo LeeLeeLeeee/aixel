@@ -1148,7 +1148,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
       send: { id: 'send', label: '게임에 보내기', run: () => setSendOpen(true) }
     }
     const onDirections = !!directStage && (directStage === DIRECTIONS_STAGE || !!partsStageDirection(directStage))
-    const nextBasis = onDirections ? nextAfterDirections(goal, map, tasks) : nextAfterBasis(goal, map)
+    const nextBasis = onDirections ? nextAfterDirections(goal, map, tasks, list.motions) : nextAfterBasis(goal, map)
     const nextParts = partsStageDirection(nextBasis)
     const nextStep = map.find(({ id }) => id === nextBasis)
     const nextAction = actions.get(nextBasis)

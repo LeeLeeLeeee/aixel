@@ -228,7 +228,7 @@ describe('픽셀 캐릭터 단계 지도', () => {
     ] as unknown as StageView['directionPictures']
     const next = (parts: number, motions: MotionSummary[], goal: 'stand' | 'move' = 'move') => {
       const view = character([...drawing, ...body(2), directions, stage(directionPartsStage('e'), parts)])
-      return nextAfterDirections(goal, characterSteps({ ...view, goal }, motions, undefined, { initialStandRequired: true }), view)
+      return nextAfterDirections(goal, characterSteps({ ...view, goal }, motions, undefined, { initialStandRequired: true }), view, motions)
     }
     const stand: MotionSummary = { ...walk, stageId: 'motion-stand', name: '서 있기', hasDraft: false, poseId: 'p' }
     const stood = { ...stand, version: 1 }
@@ -239,6 +239,29 @@ describe('픽셀 캐릭터 단계 지도', () => {
     expect(next(1, [stood, { ...walk, hasDraft: false, version: 1 }])).toBe('send')
     expect(next(0, [stand], 'stand')).toBe('stand')
     expect(next(0, [stood], 'stand')).toBe('send')
+  })
+
+  it('한쪽 동작이 확정되면 게임이 뒤집어 쓰는 반대쪽 동작과 부위는 남은 일로 세지 않는다', () => {
+    const directions = stage('07-directions', 1, { '06-parts': 1 })
+    directions.versions[0].directionPictures = [
+      { direction: 's', kind: 'base' }, { direction: 'e', kind: 'drawn' }, { direction: 'w', kind: 'drawn' }
+    ] as unknown as StageView['directionPictures']
+    const view = { ...character([...drawing, ...body(2), directions, stage(directionPartsStage('e'), 1), stage(directionPartsStage('w'))]), goal: 'move' as const }
+    const done = { ...walk, version: 1, hasDraft: false }
+    const right: MotionSummary = { ...done, stageId: 'motion-e', name: '걷기-e', direction: { dir: 'e', of: '걷기' } }
+    const left: MotionSummary = { ...walk, stageId: 'motion-w', name: '걷기-w', hasDraft: false, poseId: 'p', direction: { dir: 'w', of: '걷기' } }
+    const next = (open: MotionSummary[], all: MotionSummary[]) => nextAfterDirections('move', characterSteps(view, [done, ...open]), view, [done, ...all])
+    expect(next([], [right])).toBe('send')
+    expect(next([{ ...left, mirroredFrom: 'e' }], [right, left])).toBe('send')
+    expect(next([{ ...left, mirroredFrom: 'e', hasDraft: true }], [right, left])).toBe('send')
+    // Neither side, or only a standing right side: the left is still to make.
+    expect(next([left], [left])).toBe(directionPartsStage('w'))
+    expect(next([], [{ ...right, name: '대기-e', direction: { dir: 'e', of: '대기' } }])).toBe(directionPartsStage('w'))
+    const step = (motion: MotionSummary) => characterSteps(view, [done, motion]).find(({ id }) => id === left.stageId)
+    expect(step(left)).toMatchObject({ status: '지금', need: '그림 필요' })
+    expect(step({ ...left, mirroredFrom: 'e' })).toMatchObject({ status: '선택' })
+    expect(step({ ...left, mirroredFrom: 'e' })).not.toHaveProperty('need')
+    expect(step({ ...left, mirroredFrom: 'e', hasDraft: true })).toMatchObject({ status: '선택', need: '확정 필요' })
   })
 
   it('서 있기가 필요하고 부위 판이 없으면 모형 · 관절 · 부위가 필요하다', () => {

@@ -1,7 +1,9 @@
 import { initialPoseBase, isPortrait } from '../shared/initialPose'
 import { CodedError } from './errorCauses'
 import { SendCheckError } from './sendCheckError'
-import { DIRECTIONS_STAGE, directionPartsStage, RIG_STAGE_LABELS, RIG_STAGES, type Direction } from '../shared/rig'
+import { DIRECTION_WORDS, DIRECTIONS_STAGE, directionPartsStage, mirroredMotionFrom, RIG_STAGE_LABELS, RIG_STAGES, type Direction } from '../shared/rig'
+import { isGameMotionName } from '../shared/gameMotionNames'
+import { wordJosa } from '../shared/korean'
 import { randomBytes } from 'node:crypto'
 import { cp, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
@@ -327,6 +329,17 @@ async function selectPixelBundle(asset: AssetHandle, version: VersionFile<unknow
     foldedNames.add(name.toLowerCase())
     stages[stage.stageId] = latest.version
     motions.push({ ...item, ...(direct.olderSource ? direct : await olderInput(latest) ?? direct) })
+  }
+  const set = directions?.document.directions
+  for (const item of motions) {
+    const { of, dir } = item.settings
+    if (!set || !of || !dir || item.exclusion?.kind !== 'unconfirmed') continue
+    const from = mirroredMotionFrom(set, dir, isGameMotionName(of, 'idle'), (side) => side === set.base ? names.has(of)
+      : motions.some(({ settings, exclusion }) => !exclusion && settings.of === of && settings.dir === side))
+    if (!from) continue
+    const [side, source] = [DIRECTION_WORDS[dir], DIRECTION_WORDS[from]]
+    item.exclusion = { kind: 'mirrored', reason: `${side}${wordJosa(side, '은', '는')} ${source}${wordJosa(source, '을', '를')} 뒤집어 씀` +
+      (await item.stage.hasDraft() ? ' · 확정 전 그림 있음' : '') }
   }
   // B13: a character drawn from a T pose stands in the game in its T pose until a base-direction 대기 is confirmed. A
   // comparison bundle (migration) carries what the game already had, so it is not held back.
