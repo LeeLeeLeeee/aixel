@@ -140,7 +140,8 @@ function useStageViews(library: LibraryView | null): { views: Map<string, StageV
 
 export type { LibTab } from './LibraryEditorFrame'
 
-export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpenDoc, bodies, onOpenBody, onBodiesChanged, onOpenPalette, onOpenCleanupPath, taskOrder, setTaskOrder, initialDesign, initialBody, initialDoorWall, sketchId, sketchVisit, initialTab, showList, onSketch }: {
+export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpenDoc, onMotionBoard, bodies, onOpenBody, onBodiesChanged, onOpenPalette, onOpenCleanupPath, taskOrder, setTaskOrder, initialDesign, initialBody, initialDoorWall, sketchId, sketchVisit, initialTab, showList, onSketch }: {
+  onMotionBoard: () => void
   hidden?: boolean; result: LibraryResult | null; onResult: (r: LibraryResult) => void; onOpen: (t: OpenTarget) => void; onOpenDoc: (kind: MannequinDocKind, id: string) => void
   onOpenDesign?: (t: OpenTarget) => void
   /** M11b 몸 틀: the library's plans (new characters pick one), opening a user plan, and reading them again. */
@@ -402,7 +403,7 @@ export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpen
             onNewStyle={() => setStyleEditor({})} onOpenDraft={(draftId) => setStyleEditor({ target: { draftId } })} /> : null}
           <BodyPlanCard key={`bodies:${library.root}`} active={tab === 'bodies' && !making && !hidden} root={library.root} bodies={bodies} onOpenBody={onOpenBody} onBodiesChanged={onBodiesChanged}
             sketchId={sketchId} newSketch={newSketch} onSketch={onSketch} onCloseSketch={closeBodySketch} />
-          {tab === 'motions' ? <MannequinCard key={`motions:${library.root}`} active={!making && !hidden} root={library.root} onOpen={onOpenDoc} bodies={bodies} /> : null}
+          {tab === 'motions' ? <MannequinCard key={`motions:${library.root}`} active={!making && !hidden} root={library.root} onOpen={onOpenDoc} onBoard={onMotionBoard} bodies={bodies} /> : null}
           {tab === 'cleanup' ? <>
             <CleanupCard key={JSON.stringify([library.root, library.libraryId])} library={library} />
             <PathCard key={library.root} root={library.root}

@@ -110,12 +110,32 @@ describe('새 걷기의 정면과 옆 (W107)', () => {
     expect(poseDirectionFit({ ...fresh, directions: [{ ...front, dir: 'e' }, ...rest] }, { dir: 'e' }).sideWalk).toBeUndefined()
   })
 
-  it('라이브러리에서 가져온 걷기와 다른 동작에는 적용하지 않는다', async () => {
+  // W111 left library walks as they were. W125 (리드 결정, 12/22): a reused walk looked unlike a new one on the same
+  // character, so copies made from now on have the new look. Copies saved without the mark stay as they are (above).
+  it('라이브러리 걷기로 만든 사본도 새로 만든 걷기와 같고, 다른 동작에는 적용하지 않는다', async () => {
     const { lib, pose } = await topDown()
     const fresh = await pose({ type: 'create', name: '걷기', request: '', template: 'humanoid-walk' })
     const { id, version } = await addLibraryMotion(lib, 'mine', fresh.view!.document as MotionDoc, true)
-    await pose({ type: 'create', name: '내 걷기', request: '', source: { id, version: version! } })
+    const mine = await pose({ type: 'create', name: '내 걷기', request: '', source: { id, version: version! } })
     const { copies } = await pose({ type: 'create', name: '공격', request: '', template: 'humanoid-attack' })
-    expect(copies.map(c => [c.name, !!c.frontWalk])).toEqual([['걷기', true], ['내 걷기', false], ['공격', false]])
+    expect(copies.map(c => [c.name, !!c.frontWalk, !!c.sideWalk])).toEqual([['걷기', true, true], ['내 걷기', true, true], ['공격', false, false]])
+    for (const dir of ['s', 'e', 'n'] as const) expect(poses(mine, dir)).toEqual(poses(fresh, dir))
+  })
+
+  it('재사용한 걷기를 다시 저장해 써도 보정은 한 번만 들어간다', async () => {
+    const { lib, pose } = await topDown()
+    let session = await pose({ type: 'create', name: '걷기', request: '', template: 'humanoid-walk' })
+    const first = { s: poses(session, 's'), e: poses(session, 'e'), n: poses(session, 'n') }
+    for (const name of ['둘째', '셋째']) {
+      const { id, version } = await addLibraryMotion(lib, 'mine', session.view!.document as MotionDoc, true)
+      session = await pose({ type: 'create', name, request: '', source: { id, version: version! } })
+      expect({ s: poses(session, 's'), e: poses(session, 'e'), n: poses(session, 'n') }).toEqual(first)
+    }
+    // A walk saved with the look already in its keys is not sunk again.
+    const sunk = motionForBody(walk(), front)
+    const { id, version } = await addLibraryMotion(lib, 'mine', sunk, true)
+    const again = await pose({ type: 'create', name: '넷째', request: '', source: { id, version: version! } })
+    expect(poses(again, 's')).toEqual(shown(sunk, poseDirectionFit(again, { dir: 's' })))
+    expect(motionForBody(again.view!.document as MotionDoc, poseDirectionFit(again, { dir: 's' })).keys.c2.pose['root.y']).toBe(sunk.keys.c2.pose['root.y'])
   })
 })

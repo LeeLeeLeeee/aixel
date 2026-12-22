@@ -13,6 +13,7 @@ import { editorFrom, editorReturnLabel, todoEditorStart, type EditorScreen, type
 import { PaintEditor } from './editor/PaintEditor'
 import { SceneEditor } from './scene/SceneEditor'
 import { MannequinEditor } from './mannequin/MannequinEditor'
+import { MotionBoard, type MotionBoardSettings } from './mannequin/MotionBoard'
 import { PoseMotionEditor } from './mannequin/PoseMotionEditor'
 import type { MannequinDocKind } from '../shared/mannequinLibrary'
 import { MANNEQUIN_STAGE } from '../shared/mannequin'
@@ -75,7 +76,8 @@ type Screen =
   /** `making` (W87): back from the motion editor to the 새 동작 place it was opened from. */
   | (MotionOrigin & { making?: MotionMaking; runVisit?: number; showResult?: boolean })
   | EditorScreen
-  | { kind: 'mannequinDoc'; docKind: MannequinDocKind; id: string; from?: { assetId: string; making?: MotionMaking } }
+  | { kind: 'motionBoard'; settings?: MotionBoardSettings }
+  | { kind: 'mannequinDoc'; docKind: MannequinDocKind; id: string; from?: { assetId: string; making?: MotionMaking }; fromBoard?: MotionBoardSettings }
   /** `from`: opened from a character's 06 (M12d), so 「뒤로」 goes back there. */
   | { kind: 'bodyPlan'; id: string; from?: { assetId: string; stageId: string; classic?: boolean; fromTask?: string; afterTouch?: PixelConfirmNext } }
   /** M26 「라이브러리 › 팔레트 › 이름」. */
@@ -386,17 +388,23 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
       onUsed={(assetId, message) => setScreen({ kind: 'stage', assetId, stageId: MANNEQUIN_STAGE, note: message })} />
     return from ? editor : editorMenu(editor, 'bodies')
   }
+  if (library && screen.kind === 'motionBoard') {
+    return editorMenu(<MotionBoard key={library.root} root={library.root} bodies={bodies.list} initial={screen.settings}
+      onLibrary={toLibrary} onBack={() => toLibraryTab('motions')}
+      onEdit={(settings) => setScreen({ kind: 'mannequinDoc', docKind: 'motion', id: settings.motion, fromBoard: settings })} />, 'motions')
+  }
   if (library && screen.kind === 'mannequinDoc') {
     // M11d-2: opened from a character's 「동작 고르기」, the editor shows that character's 모형 and goes back there.
     const from = screen.from
-    const toPicker = from ? () => setScreen({ kind: 'motion', assetId: from.assetId, stageId: null, making: from.making }) : () => toLibraryTab('motions')
+    const fromBoard = screen.fromBoard
+    const toPicker = fromBoard ? () => setScreen({ kind: 'motionBoard', settings: fromBoard }) : from ? () => setScreen({ kind: 'motion', assetId: from.assetId, stageId: null, making: from.making }) : () => toLibraryTab('motions')
     // W70d 32, 33: the way back says the character, and 「라이브러리」 goes to the library.
     const fromCharacter = from ? {
       name: nameOf(from.assetId),
       crumbs: [{ label: '라이브러리', onClick: toLibrary }, { label: nameOf(from.assetId), onClick: () => open({ assetId: from.assetId, stageId: null }) }, { label: '동작', onClick: toPicker }]
     } : undefined
-    const editor = <PoseMotionEditor key={`${screen.docKind}/${screen.id}`} root={library.root} kind={screen.docKind} id={screen.id} previewAssetId={from?.assetId}
-      from={fromCharacter} onBack={toPicker} libraryBack={from ? undefined : toLibrary} />
+    const editor = <PoseMotionEditor key={`${screen.docKind}/${screen.id}`} root={library.root} kind={screen.docKind} id={screen.id} previewAssetId={from?.assetId || fromBoard?.model || undefined}
+      backLabel={fromBoard ? '동작 관리' : undefined} from={fromCharacter} onBack={toPicker} libraryBack={from ? undefined : toLibrary} />
     return from ? editor : editorMenu(editor, 'motions')
   }
   if (library && (screen.kind === 'editor' || screen.kind === 'stage') && screen.stageId === EFFECT_VALUES_STAGE) {
@@ -482,6 +490,7 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
     onOpenDesign={({ assetId, stageId }) => {
       if (stageId) setScreen({ kind: 'stage', assetId, stageId, note: null, fromBatch: true })
     }}
+    onMotionBoard={() => setScreen({ kind: 'motionBoard' })}
     onOpenDoc={(docKind, id) => setScreen({ kind: 'mannequinDoc', docKind, id })}
     initialDesign={libraryScreen?.fromRender?.root === library?.root ? libraryScreen?.fromRender?.design : undefined}
     initialBody={libraryScreen?.fromBody?.root === library?.root ? libraryScreen?.fromBody?.fields : undefined}

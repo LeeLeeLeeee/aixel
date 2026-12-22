@@ -18,7 +18,7 @@ import { partMove, ringValue, rootMove } from '../../shared/mannequinHandles'
 import type { MannequinDocKind, MannequinDocView, MannequinLibraryItem, PreviewModel, SheetClash, SheetSaved } from '../../shared/mannequinLibrary'
 import { angleFrame, parentFrame, posedModel, type PosedModel } from '../../shared/mannequinModel'
 import {
-  EASES, EASE_WORDS, MS_LIMIT, WEAPON_ANGLE_LIMIT, copyToOtherSide, cutPose, cutStarts, flipPose, motionLength, newCutId, otherSideLabel, previewFit,
+  EASES, EASE_WORDS, MS_LIMIT, WEAPON_ANGLE_LIMIT, copyToOtherSide, cutPose, flipPose, motionLength, newCutId, otherSideLabel, previewFit,
   type MotionDoc, type MotionWave, type PoseEntry, type PoseSetDoc
 } from '../../shared/mannequinMotion'
 import { createFootHold, createMannequinReach, reachParts, reachPosition } from '../../shared/mannequinReach'
@@ -30,6 +30,7 @@ import { SelectionInspector } from '../common/SelectionInspector'
 import { EditorHeader } from '../editor/Editor'
 import { NumberField, OnOff } from '../scene/SceneFields'
 import type { Orbit, RingTurn } from './mannequinView'
+import { playMotion } from './motionPlayback'
 import { DIRECTION_WORDS, MannequinViewport, ROOT, drawScaled, message, useMannequinViewport } from './MannequinViewport'
 import { StepChips, stepFor, type Step } from '../common/StepChips'
 import { ReadRow, heightText, rangeWords } from './ReadRow'
@@ -96,7 +97,7 @@ export function fromCharacterLine(name: string): string {
   return `고친 키는 판 확정 뒤 「${name}」에서 다시 만들어야 컷에 들어갑니다.`
 }
 
-export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack, poseCopy, libraryBack }: {
+export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack, poseCopy, libraryBack, backLabel }: {
   poseCopy?: { cutId: string; direction: string; elevation: number }
   root: string
   kind: MannequinDocKind
@@ -110,6 +111,8 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
   from?: { name: string; crumbs: Crumb[] }
   onBack: () => void
   libraryBack?: () => void
+  /** The screen `onBack` goes to, when it is not the 자세·동작 list. */
+  backLabel?: string
 }): React.JSX.Element {
   const [view, setView] = useState<MannequinDocView | null>(null)
   const [busy, setBusy] = useState(false)
@@ -632,24 +635,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
   playFrom.current = cutIndex
   useEffect(() => {
     if (!playing || !motion) return
-    const starts = cutStarts(motion.cuts)
-    const total = motionLength(motion.cuts)
-    const begin = performance.now() - starts[Math.min(playFrom.current, motion.cuts.length - 1)]
-    let timer = 0
-    const tick = (): void => {
-      const passed = performance.now() - begin
-      if (!motion.loop && passed >= total) {
-        setPlaying(false)
-        return
-      }
-      const t = passed % total
-      let at = motion.cuts.length - 1
-      while (at > 0 && starts[at] > t) at--
-      setCutId(motion.cuts[at].id)
-      timer = window.setTimeout(tick, Math.max(1, starts[at] + motion.cuts[at].ms - t))
-    }
-    tick()
-    return () => window.clearTimeout(timer)
+    return playMotion(motion, playFrom.current, (at) => setCutId(motion.cuts[at].id), () => setPlaying(false))
   }, [playing, motion])
 
   // ── 값 칸 ──
@@ -1259,7 +1245,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
   const classes = `ed-app sc-app mq-app pm-app ${motion ? 'pm-motion' : 'pm-poses'}`
   if (libraryBack) return (
     <LibraryEditorFrame className={classes} onLeave={leave} top={{ root, crumbs: [
-      { label: '라이브러리', onClick: () => { leave(libraryBack) } }, { label: '자세·동작', onClick: back }, { label: doc?.name ?? title }
+      { label: '라이브러리', onClick: () => { leave(libraryBack) } }, { label: backLabel ?? '자세·동작', onClick: back }, { label: doc?.name ?? title }
     ], after: <><span className="crumb-sep">/</span><h1 className="ed-title">{title} · 편집기</h1></> }} >{editor}</LibraryEditorFrame>
   )
   return (
