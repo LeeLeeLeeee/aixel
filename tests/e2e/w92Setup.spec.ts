@@ -11,7 +11,7 @@ import { StageStore } from '../../src/core/stage'
 import { appendDesignCandidates, createCharacter } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
-import { openNewAsset } from './newAsset'
+import { openNewAsset, openStart } from './newAsset'
 import { waitForTaskScreen } from './stageScreen'
 import { prepareTaskFixture, writeTestSettings } from './taskFixture'
 import { backToLibrary, button, lnFixture } from './w74LnFixture'
@@ -238,6 +238,7 @@ test('라이브러리 시안에서 시작하면 이름의 양끝 공백을 자�
       for (const number of [2, 4]) {
         const option = source.locator('optgroup[label="라이브러리 시안"] option').filter({ hasText: /^\s*토리\s+· 시안 1$/ })
         await expect(option).toHaveCount(1)
+        await openStart(page)
         await source.selectOption(await option.getAttribute('value') ?? '')
         await expect(page.getByAltText(/시작 그림 ·\s+토리\s+· 시안 1/)).toBeVisible()
         await expect(name).toHaveValue('')
@@ -252,6 +253,7 @@ test('라이브러리 시안에서 시작하면 이름의 양끝 공백을 자�
         await openNewAsset(page)
       }
       const original = source.locator('option').filter({ hasText: longName })
+      await openStart(page)
       await source.selectOption(await original.getAttribute('value') ?? '')
       await expect(name).toHaveAttribute('placeholder', new RegExp('「' + longName.slice(0, 38) + ' 2」'))
       await expect(page.getByText('자동 이름 · ' + longName.slice(0, 38) + ' 2', { exact: true })).toBeVisible()

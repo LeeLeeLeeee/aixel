@@ -689,9 +689,15 @@ describe.each(['side', 'top-down', 'quarter'] as const)('game-specific character
   it('checks the actual colours, camera and target profile again at publication', async () => {
     const { lib, assetId, profile } = await setup()
     const { expectedVersions } = await readExportPreview(lib, assetId, 'B')
-    await profile('B', { camera: camera === 'side' ? 'quarter' : 'side' })
-    expect((await readExportPreview(lib, assetId, 'B')).blockers.join()).toContain('시점')
-    await expect(sendToGame(lib, assetId, 1, { exportGameId: 'B' })).rejects.toThrow('시점')
+    const targetCamera = camera === 'side' ? 'quarter' : 'side'
+    await profile('B', { camera: targetCamera })
+    expect(await readExportPreview(lib, assetId, 'B')).toMatchObject({
+      blockers: [], viewpointNote: expect.stringContaining('시점'), expectedVersions: { sourceCamera: camera, targetCamera }
+    })
+    const sent = await sendToGame(lib, assetId, 1, { exportGameId: 'B' })
+    expect(sent.exportVersion).toBe(1)
+    await expect(readFile(join(lib.root, 'exports-by-game', 'B', assetId, 'export.json'), 'utf8').then(JSON.parse))
+      .resolves.toMatchObject({ sourceCamera: camera, targetCamera })
     await profile('B', { palette: [DARK] })
     await expect(sendToGame(lib, assetId, 1, { exportGameId: 'B' })).rejects.toThrow('팔레트')
     await profile('B', { version: 2 })

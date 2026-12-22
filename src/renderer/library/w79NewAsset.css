@@ -1,9 +1,6 @@
 .w79-library[hidden], .batch-library-return[hidden] { display: none; }
 .batch-library-return { display: contents; }
 
-.new-common.w79-new-common {
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-}
 .new-style-field {
   position: relative;
   display: grid;

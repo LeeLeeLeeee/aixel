@@ -21,7 +21,7 @@ const BLUE = '#2e60c0'
 /** A value effect whose colour ramp uses game palette slot 1, confirmed as version 1. */
 async function gamePaletteEffect(lib: Library): Promise<string> {
   const layer = { ...newEffectLayer('layer-1', TEMPLATES.ring), colorRamp: [{ t: 0, color: { palette: 'game' as const, index: 0 } }, { t: 1, color: { palette: 'game' as const, index: 0 } }] }
-  const asset = await createEffectValues(lib, { name: '원본', palette: { colors: ['#ff0000'] }, document: { version: 2, id: 'effect', name: '원본', description: '', layers: [layer] } })
+  const asset = await createEffectValues(lib, { name: '원본', viewpoint: 'quarter', palette: { colors: ['#ff0000'] }, document: { version: 2, id: 'effect', name: '원본', description: '', layers: [layer] } })
   await new StageStore(asset, EFFECT_VALUES_STAGE).commitVersion('human')
   return asset.meta.assetId
 }
@@ -37,7 +37,7 @@ async function frameEffect(lib: Library): Promise<string> {
   const picture = await openAsset(lib, pictureId)
   const doc = (await new StageStore<PixelDocument>(picture, '04-touch').readDraft()).document
   const { asset } = await createKindAsset({
-    root: lib.root, name: '불꽃', request: '불꽃', gameId: null,
+    root: lib.root, name: '불꽃', request: '불꽃', gameId: null, viewpoint: 'top-down',
     settings: { kind: 'effect', effect: { frameWidth: 16, frameHeight: 16, frameCount: 1, durationMs: 80, loop: false } }
   })
   await cp(assetPaths.blobs(picture.dir), assetPaths.blobs(asset.dir), { recursive: true })
@@ -65,7 +65,9 @@ describe('M33c 색 변형 고치기', () => {
     const lib = await tempLibrary()
     const id = await gamePaletteEffect(lib)
     const variant = await makeEffectVariant(lib, id, { name: '변형', swap: { kind: 'map', map: {} } })
-    expect(await effectPalettesFor(await openAsset(lib, variant))).toEqual({ game: ['#ff0000'] })
+    const made = await openAsset(lib, variant)
+    expect(made.meta.viewpoint).toBe('quarter')
+    expect(await effectPalettesFor(made)).toEqual({ game: ['#ff0000'] })
   })
 
   it('게임 팔레트를 쓰는 값 이펙트가 든 묶음도 색 변형이 된다', async () => {
@@ -98,6 +100,7 @@ describe('M33c 색 변형 고치기', () => {
     expect(variant).not.toBe(id)
     const made = await openAsset(lib, variant)
     expect(made.meta.variantOf).toEqual({ assetId: id, version: 1 })
+    expect(made.meta.viewpoint).toBe('top-down')
     expect(await cutColors(lib, variant, 1)).toEqual(new Set([DARK, BLUE]))
     expect(await cutColors(lib, id, 1)).toEqual(new Set([DARK, RED]))
   })

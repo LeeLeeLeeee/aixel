@@ -23,7 +23,7 @@ import type { AssetInputChoice } from '../../shared/assetInputs'
 import { TILE_KIND_STAGE_IDS, type TileKindStageId } from '../../shared/tileKinds'
 import { writeAssetInputs } from './assetInputs'
 import { KIND_STAGE_IDS, type KindStageId } from '../../shared/kinds'
-import { characterViewpoint, MANNEQUIN_STAGE, MANNEQUIN_STAGE_LABEL } from '../../shared/mannequin'
+import { assetViewpoint, characterViewpoint, MANNEQUIN_STAGE, MANNEQUIN_STAGE_LABEL } from '../../shared/mannequin'
 import { assetBodyPlan, bodyPlan, bodyPlanFor, characterPlanProblem, modelPlanProblem, rigForPlan } from '../../shared/bodyPlan'
 import { bodySizeCells, gameSizeProblem } from '../../shared/bodySize'
 import type { MannequinTemplate } from '../../shared/mannequin'
@@ -112,6 +112,7 @@ export function directionChoices(meta: DirectionMeta, defaults: DirectionDefault
  * `camera`, the camera of the game's profile as it is now.
  */
 export async function directionDefaults(asset: AssetHandle, spec?: CharacterSpec): Promise<DirectionDefaults> {
+  if (asset.meta.viewpoint) return withViewpoint(NO_PROFILE_DEFAULTS, asset.meta.viewpoint)
   const { defaults, profile } = spec ?? await readCharacterSpec(asset)
   if (defaults.camera !== undefined) return defaults
   if (profile?.camera) return { view: defaults.view, camera: profile.camera }
@@ -245,6 +246,7 @@ export function stageContextOf(asset: AssetHandle, def: StageDef): StageContext 
 }
 
 export interface CharacterRequest {
+  viewpoint?: AssetMeta['viewpoint']
   goal?: AssetMeta['goal']
   initialPose?: AssetMeta['initialPose']
   composition?: AssetMeta['composition']
@@ -304,6 +306,10 @@ export function characterKeepColors(spec: CharacterSpec): string[] {
   const lines = spec.request.matchAll(/^[ \t]*(?:[-*][ \t]*)?꼭 (?:남길|보일) 색[ \t]*[:：]([^\r\n]*)/gm)
   const requested = Array.from(lines).flatMap(([, line]) => line.match(/#[0-9a-f]{6}(?![0-9a-f])/gi) ?? [])
   return [...new Set([...(spec.keepColors ?? []), ...requested].map((color) => color.toLowerCase()))]
+}
+
+export function withViewpoint<T extends StageDefaults>(defaults: T, camera: NonNullable<StageDefaults['camera']>): T {
+  return { ...defaults, view: camera === 'side' ? 'side' : 'top', camera }
 }
 
 export function defaultsFor(profile: GameProfile | null): StageDefaults {
@@ -366,12 +372,14 @@ export async function createCharacter(root: string, input: CharacterRequest, inh
   const profile = input.gameId === null ? null : await readProfile(lib, input.gameId)
   if (profile && input.profileVersion !== undefined) checkProfileVersion(profile, input.profileVersion)
   const start = await startingPicture(root, input)
-  const base = defaultsFor(profile)
-  const palette = await chosenPalette(lib, input.palette, base)
-  const defaults = withSize(withPalette(base, palette), input.size ?? null)
   const composition = readCharacterComposition(input.composition)
   const portrait = isPortrait(composition)
-  const directionSet = portrait || input.directionSet === undefined ? undefined : parseDirectionSet(input.directionSet)
+  const directionSet = portrait || input.directionSet === undefined
+    ? undefined : parseDirectionSet(input.directionSet)
+  const viewpoint = assetViewpoint(profile, { viewpoint: input.viewpoint, directionSet })
+  const base = withViewpoint(defaultsFor(profile), viewpoint)
+  const palette = await chosenPalette(lib, input.palette, base)
+  const defaults = withSize(withPalette(base, palette), input.size ?? null)
   if (input.bodyPlan && input.bodyExample !== undefined) throw new Error('쓸 몸 틀을 하나만 골라 주세요')
   const pickedPlan = !portrait && (input.bodyPlan !== undefined || input.bodyExample !== undefined)
   if (pickedPlan && input.partRig !== undefined && input.partRig !== 'custom') throw new Error('몸 틀을 고른 캐릭터의 부위 리그는 직접 구성입니다')
@@ -395,7 +403,7 @@ export async function createCharacter(root: string, input: CharacterRequest, inh
   const sized = input.size && template?.gameSize?.measure === 'height' ? defaults
     : withBodySize(defaults, template, input.sizeTimes, base.characterHeight)
   const styleRef = input.styleRef
-  const create = () => createAsset(lib, { name, kind: 'character', method: 'pixel', ...body, directionSet, mannequin, goal: portrait ? undefined : input.goal, initialPose, composition, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
+  const create = () => createAsset(lib, { name, kind: 'character', method: 'pixel', ...body, viewpoint, directionSet, mannequin, goal: portrait ? undefined : input.goal, initialPose, composition, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
     const style = styleRef ? await pinAssetStyle(staged, styleRef) : {}
     const references: CharacterSpec['references'] = []
     for (const entry of profile?.characters ?? []) references.push({ name: entry.name, blob: await staged.blobs.put(await profilePicture(lib, entry), 'png') })
@@ -478,7 +486,8 @@ export async function readSavedCharacterSpec(asset: AssetHandle): Promise<Charac
 
 export async function readCharacterSpec(asset: AssetHandle): Promise<CharacterSpec> {
   const saved = await readSavedCharacterSpec(asset)
-  if (saved) return saved
+  if (saved) return asset.meta.viewpoint ? { ...saved, defaults: withViewpoint(saved.defaults, asset.meta.viewpoint) } : saved
   const profile = asset.meta.profile ? await readProfile(asset.lib, asset.meta.profile.gameId) : null
-  return { request: asset.meta.name, defaults: defaultsFor(profile), profile, references: [] }
+  const defaults = defaultsFor(profile)
+  return { request: asset.meta.name, defaults: asset.meta.viewpoint ? withViewpoint(defaults, asset.meta.viewpoint) : defaults, profile, references: [] }
 }

@@ -104,6 +104,7 @@ export interface ExportJson extends KindExportFields {
   /** Path inside the bundle → SHA-256 (lowercase hex). Every file but export.json. */
   files: Record<string, string>
   targetProfile?: { gameId: string; version: number }
+  sourceCamera?: ExpectedExportVersions['sourceCamera']
   targetCamera?: ExpectedExportVersions['targetCamera']
   creationHeight?: number
   profile: { gameId: string; version: number } | null
@@ -662,7 +663,7 @@ async function renderPixelExport(asset: AssetHandle, selection: Awaited<ReturnTy
 }
 
 /** Preview and publish check the same finished sheets, including motions and direction pictures. */
-export async function checkGameTarget(asset: AssetHandle, selection: Awaited<ReturnType<typeof selectPixelBundle>>, gameId: string, rendered?: MethodExport): Promise<string | undefined> {
+export async function checkGameTarget(asset: AssetHandle, selection: Awaited<ReturnType<typeof selectPixelBundle>>, gameId: string, rendered?: MethodExport): Promise<{ viewpointNote?: string; scaleNote?: string }> {
   const profile = await readProfile(asset.lib, checkedGameId(gameId))
   if (profile.gameId !== gameId) throw new Error('받는 게임의 프로필 ID가 다릅니다.')
   selection.expectedVersions.targetProfile = { gameId, version: profile.version }
@@ -677,17 +678,15 @@ export async function checkGameTarget(asset: AssetHandle, selection: Awaited<Ret
   // Imported assets without a request can only use the exact profile edition recorded at creation.
   const source = saved ?? creationProfile
   const set = selection.directions?.document.directions?.set ?? asset.meta.directionSet
-  const camera = set ?? (source && (spec.defaults.camera ?? original?.camera ?? (spec.defaults.view === 'side' ? 'side' : null)))
+  const camera = asset.meta.viewpoint ?? set ?? (source && (spec.defaults.camera ?? original?.camera ?? (spec.defaults.view === 'side' ? 'side' : null)))
   if (!camera || (!profile.camera && profile.view === 'top')) {
     selection.blockers.push('시점 미확인 · 캐릭터의 방향이나 받는 게임의 프로필에서 탑뷰와 쿼터뷰를 구분한 뒤 보내 주세요.')
-    return
+    return {}
   }
-  const target = profile.camera ?? (profile.view === 'top' ? 'top-down' : 'side')
+  const target = profile.camera ?? 'side'
+  selection.expectedVersions.sourceCamera = camera
   selection.expectedVersions.targetCamera = target
-  if (camera !== target) {
-    selection.blockers.push('시점이 다릅니다 (' + camera + ' → ' + target + '). 받는 게임의 시점에 맞춰 기준 그림과 방향을 다시 만들어 주세요.')
-    return
-  }
+  const viewpointNote = camera === target ? undefined : `캐릭터와 받는 게임의 시점이 다릅니다 (${camera} → ${target}).`
   const out = rendered ?? await renderPixelExport(asset, selection, { blobs: asset.blobs })
   const palette = new Set(profile.palette?.map(color => color.toLowerCase().slice(0, 7)))
   const outside = new Set<string>()
@@ -703,13 +702,14 @@ export async function checkGameTarget(asset: AssetHandle, selection: Awaited<Ret
     }
   }
   if (outside.size) selection.blockers.push('받는 게임의 팔레트 밖 색 ' + outside.size + '개 (' + [...outside].slice(0, 4).join(', ') + '). 그림에서 이 색을 바꿔 주세요.')
-  if (!box || !profile.referenceHeight) return
+  if (!box || !profile.referenceHeight) return { viewpointNote }
   const height = box.bottom - box.top + 1
   const measured = bodySize?.measure === 'length' ? Math.max(height, box.right - box.left + 1) : height
   const ratio = bodySize?.times ?? (out.rig.body === 'quadruped' ? 0.5 : 1)
   const scale = creationHeight ? profile.referenceHeight / creationHeight : profile.referenceHeight * ratio / measured
-  return '처음 가져올 때 표시 배율 제안 ' + Number(scale.toFixed(4)) + '배' +
+  const scaleNote = '처음 가져올 때 표시 배율 제안 ' + Number(scale.toFixed(4)) + '배' +
     (Number.isInteger(scale) ? '' : ' · 정수배가 아니어서 픽셀이 고르지 않게 보일 수 있습니다.')
+  return { viewpointNote, scaleNote }
 }
 
 /** First cut of the same finished picture that would be written to the bundle. */
@@ -860,7 +860,7 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
       motions,
       files: hashes,
       profile: asset.meta.profile,
-      ...(target && { targetProfile: selection?.expectedVersions.targetProfile, targetCamera: selection?.expectedVersions.targetCamera }),
+      ...(target && { targetProfile: selection?.expectedVersions.targetProfile, sourceCamera: selection?.expectedVersions.sourceCamera, targetCamera: selection?.expectedVersions.targetCamera }),
       ...(selection?.expectedVersions.creationHeight && { creationHeight: selection.expectedVersions.creationHeight }),
       // M14b: the 「마무리」 the pictures went out with; absent when off (as every bundle before it).
       ...(finishOn(asset.meta.finish) && { finish: asset.meta.finish }),

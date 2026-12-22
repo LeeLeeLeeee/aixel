@@ -8,7 +8,7 @@ import { libraryPaths, listAssetIds, type Library } from '../../src/core/library
 import { actLibraryDoc, addLibraryMotion, openLibraryDoc } from '../../src/core/mannequinLibrary'
 import { appendDesignCandidates, createCharacter } from '../../src/core/stages'
 import { defaultMotions } from '../../src/shared/mannequinMotion'
-import { openNewAsset } from './newAsset'
+import { openNewAsset, openPart, openStart, pickOtherBody } from './newAsset'
 import { pauseIpc } from './taskFixture'
 import { STAGE_SETUP_IPC } from '../../src/shared/stageSetup'
 import { waitForTaskScreen } from './stageScreen'
@@ -44,7 +44,6 @@ test('④ 라이브러리 시안에서 시작하면 원래 캐릭터의 몸 틀�
     for (const asset of [tori, plain]) await appendDesignCandidates({ root: lib.root, assetId: asset.meta.assetId, stageId: '01-design' }, [{ bytes: cand, tool: 'codex' }])
     await fixture.run(async (page, app) => {
       await openNewAsset(page)
-      await page.locator('#new-create-settings > summary').click()
       await page.locator('#new-profile').selectOption('w91')
       const body = (label: string) => page.getByRole('button', { name: label, exact: true })
       const goal = page.getByLabel('이 캐릭터의 목표')
@@ -52,11 +51,12 @@ test('④ 라이브러리 시안에서 시작하면 원래 캐릭터의 몸 틀�
       const source = page.locator('#new-design-source')
       const kindPill = (name: string) => page.getByRole('button', { name, exact: true })
       await expect(body('사람형 (두발)')).toHaveAttribute('aria-pressed', 'true')
-      await page.getByRole('group', { name: '몸 틀 모양' }).getByRole('button', { name: '직접 설명' }).click()
+      await pickOtherBody(page, '몸 틀 없음 (나중에 더할 수 있음)')
       await expect(body('몸 틀 없음 (나중에 더할 수 있음)')).toHaveAttribute('aria-pressed', 'true')
 
       // 리뷰 4: 소품을 만들 때 고른 캐릭터 시안도 종류를 캐릭터로 바꾸면 그 캐릭터의 몸 틀이 기본값이 된다.
       await kindPill('소품').click()
+      await openStart(page)
       await source.selectOption({ label: '토리 · 시안 1' })
       await expect(page.getByAltText('시작 그림 · 토리 · 시안 1')).toBeVisible()
       await kindPill('캐릭터').click()
@@ -65,8 +65,8 @@ test('④ 라이브러리 시안에서 시작하면 원래 캐릭터의 몸 틀�
       // 몸 틀 있는 캐릭터의 시안: 사람형 · 모형 단계 · 탑다운 4방향이 기본값.
       await expect(body('사람형 (두발)')).toHaveAttribute('aria-pressed', 'true')
       await expect(goal).toHaveValue('move')
+      await openPart(page, 'view')
       await expect(directions).toHaveValue('top-down')
-      await page.locator('#new-size > summary').click()
       await shot(page, 'w91-04-토리-시안-방향')
       await body('사람형 (두발)').scrollIntoViewIfNeeded()
       await shot(page, 'w91-04-토리-시안-몸틀')
@@ -76,6 +76,7 @@ test('④ 라이브러리 시안에서 시작하면 원래 캐릭터의 몸 틀�
       await expect(body('네발짐승 (네발)')).toHaveAttribute('aria-pressed', 'true')
 
       // 리뷰 2: 몸 틀 없는 캐릭터의 시안은 사람이 고른 값을 지우지 않는다.
+      await openStart(page)
       await source.selectOption({ label: '맨몸 · 시안 1' })
       await expect(page.getByAltText('시작 그림 · 맨몸 · 시안 1')).toBeVisible()
       await expect(body('네발짐승 (네발)')).toHaveAttribute('aria-pressed', 'true')
@@ -84,20 +85,23 @@ test('④ 라이브러리 시안에서 시작하면 원래 캐릭터의 몸 틀�
 
       // 리뷰 3: 시안 미리보기를 읽는 사이 사람이 바꾼 몸 틀은 늦게 온 시안이 덮어쓰지 않는다.
       const preview = await pauseIpc(app, STAGE_SETUP_IPC.libraryDesignPreview, { before: true })
+      await openStart(page)
       await source.selectOption({ label: '토리 · 시안 1' })
       await preview.wait()
-      await page.getByRole('group', { name: '몸 틀 모양' }).getByRole('button', { name: '직접 설명' }).click()
-      await body('직접 구성 (모형 없음)').click()
+      await pickOtherBody(page, '직접 구성 (모형 없음)')
       await preview.resume()
       await expect(page.getByAltText('시작 그림 · 토리 · 시안 1')).toBeVisible()
       await expect(body('직접 구성 (모형 없음)')).toHaveAttribute('aria-pressed', 'true')
+      await openStart(page)
       await source.selectOption({ label: '맨몸 · 시안 1' })
       await expect(page.getByAltText('시작 그림 · 맨몸 · 시안 1')).toBeVisible()
 
       // 몸 틀 있는 캐릭터의 시안을 다시 고르면 그 값으로 채운다. 만들면 새 에셋이 그 몸 틀·모형·방향 세트로
       // 만들어진다(모형·부위 결과는 새로 만든다).
+      await openStart(page)
       await source.selectOption({ label: '토리 · 시안 1' })
       await expect(body('사람형 (두발)')).toHaveAttribute('aria-pressed', 'true')
+      await openPart(page, 'view')
       await expect(directions).toHaveValue('top-down')
       await page.locator('#new-name').fill('토리 새판')
       await button(page, /^에셋 만들기/).click()

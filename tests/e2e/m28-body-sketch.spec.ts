@@ -257,8 +257,6 @@ test('L12 몸 그림 후보를 읽고 폭을 고친 몸 틀로 캐릭터의 모�
       await expect(body.locator('canvas')).toHaveAttribute('data-plan', planId + '@1')
       await expect(page.locator('#new-request')).toHaveValue(request)
       await expect(page.getByLabel('이 캐릭터의 목표')).toHaveValue('move')
-      await page.locator('#new-create-settings > summary').click()
-      await page.locator('#new-size > summary').click()
       await expect(page.locator('#new-name')).toHaveValue(editedName)
       await writeJsonAtomic(planFile, { designFile: resolve('tests/fixtures/m2-design/cand1.png') })
       await page.getByRole('button', { name: '시안 요청 · AI' }).click()

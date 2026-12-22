@@ -2,6 +2,7 @@ import { join } from 'node:path'
 import { EFFECT_VALUES_METHOD, EFFECT_VALUES_STAGE } from '../../../shared/effects/editor'
 import { newEffectLayer, TEMPLATES, type StartShape } from '../../../shared/effects/params'
 import type { EffectFile, EffectPalettes } from '../../../shared/effects/types'
+import { assetViewpoint } from '../../../shared/mannequin'
 import type { AssetPaletteSnapshot } from '../../../shared/palettes'
 import { createAsset, type AssetHandle, type AssetMeta } from '../../asset'
 import type { BlobStore } from '../../blobs'
@@ -12,6 +13,7 @@ import type { GameProfile } from '../../profile'
 import { StageStore } from '../../stage'
 
 export interface CreateEffectValuesInput {
+  viewpoint?: AssetMeta['viewpoint']
   name: string
   description?: string
   profile?: GameProfile | null
@@ -26,7 +28,7 @@ export async function createEffectValues(lib: Library, input: CreateEffectValues
   const { profile = null, palette = null } = input
   const name = input.name.trim()
   return createAsset(lib, {
-    kind: 'effect', method: EFFECT_VALUES_METHOD, name, variantOf: input.variantOf,
+    kind: 'effect', method: EFFECT_VALUES_METHOD, name, variantOf: input.variantOf, viewpoint: assetViewpoint(profile, input),
     profile: profile && { gameId: profile.gameId, version: profile.version }
   }, async (staged) => {
     const description = input.description ?? input.document?.description ?? ''

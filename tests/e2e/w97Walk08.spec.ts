@@ -1,3 +1,4 @@
+import { openPart, pickMethod } from './newAsset'
 import { expect, test } from '@playwright/test'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -81,13 +82,13 @@ test('8. 토리의 동작을 보며 불꽃 이펙트 만들기', async ({}, test
       const newEffect = async (mode: string, name: string) => {
         await button(page, '새 에셋 만들기').click()
         await button(page, '이펙트').click()
-        await button(page, mode).click()
+        await pickMethod(page, mode, '만드는 법')
         const nameField = page.locator('#new-name').or(page.getByLabel('이름', { exact: true }))
-        if (!(await nameField.isVisible())) await page.locator('.new-more > summary').click()
         await nameField.fill(name)
       }
       await test.step('「이펙트」 → 「만드는 법」 → 「그림으로 만들기」 → 「첫 컷」', async () => {
         await newEffect('그림으로 만들기', '등불 불꽃')
+        await openPart(page, 'film')
         await page.getByLabel('컷 수', { exact: true }).fill('3')
         await page.locator('#new-request').fill('등불에서 튀는 주황 불꽃')
         await button(page, /^에셋 만들기/).click()

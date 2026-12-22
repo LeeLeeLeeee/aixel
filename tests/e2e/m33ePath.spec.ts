@@ -19,7 +19,7 @@ import { pixelDocument } from '../../src/core/stages/pictures'
 import { createMotion } from '../../src/core/stages/motions'
 import { latestValueRequest } from '../../src/core/valueRequestStore'
 import { EFFECT_FRAMES_STAGE } from '../../src/shared/kinds'
-import { openNewAsset } from './newAsset'
+import { openNewAsset, pickMethod } from './newAsset'
 import { button, lnFixture } from './w74LnFixture'
 
 const DARK = '#14121a'
@@ -79,7 +79,7 @@ async function saveNamedPath(page: Page, name: string): Promise<void> {
 async function openEmptyValue(page: Page): Promise<void> {
   await openNewAsset(page)
   await button(page, '이펙트').click()
-  await button(page, '값으로 만들기').click()
+  await pickMethod(page, '값으로 만들기', '만드는 법')
   await page.getByLabel('이름', { exact: true }).fill('경로 시험 이펙트')
   await button(page, '빈 편집기').click()
 }
@@ -107,7 +107,7 @@ test('M33e 저장 팝업에서 원래 값 이펙트에 붙이면 게임·팔레�
       const request = '푸른 불꽃이 튀는 자리를 둘러싼 선'
       await openNewAsset(page)
       await button(page, '이펙트').click()
-      await button(page, '값으로 만들기').click()
+      await pickMethod(page, '값으로 만들기', '만드는 법')
       await page.getByLabel('게임 프로필', { exact: true }).selectOption(profile.gameId)
       await page.getByLabel('팔레트', { exact: true }).selectOption(`lib:${palette.paletteId}`)
       await page.getByLabel('이름', { exact: true }).fill(name)

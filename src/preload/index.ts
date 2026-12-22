@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { resolve } from 'node:path'
 import { readRuleFile } from '../core/ruleFile'
 import { IPC, type AixelApi, type LibraryResult } from '../shared/api'
@@ -227,6 +227,7 @@ const stageSetupApi: AixelStageSetupApi = {
   libraryDesignPreview: (root, pick) => ipcRenderer.invoke(STAGE_SETUP_IPC.libraryDesignPreview, root, pick),
   remakeWithCurrentProfile: (root, assetId) => ipcRenderer.invoke(STAGE_SETUP_IPC.remakeWithCurrentProfile, root, assetId),
   choosePictureSet: (folder) => ipcRenderer.invoke(STAGE_SETUP_IPC.choosePictureSet, folder),
+  droppedPath: (file) => webUtils.getPathForFile(file),
   importPictureSet: (input) => ipcRenderer.invoke(STAGE_SETUP_IPC.importPictureSet, input),
   watchProfiles: (root) => ipcRenderer.send(STAGE_SETUP_IPC.watchProfiles, root),
   onProfilesChanged: (callback) => {

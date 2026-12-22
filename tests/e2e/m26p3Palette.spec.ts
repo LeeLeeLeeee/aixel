@@ -14,7 +14,7 @@ import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { createCharacter } from '../../src/core/stages'
 import { readAssetInputs } from '../../src/core/stages/assetInputs'
-import { openNewAsset } from './newAsset'
+import { openNewAsset, openStart, pickMethod, pickTool } from './newAsset'
 import { waitForTaskScreen } from './stageScreen'
 
 // M26 P3: the new-asset form's 팔레트 box and the warning an asset made with an older palette version shows.
@@ -76,22 +76,18 @@ test('M26 P3: palette box in the new-asset form, warning on the asset row and th
     await openNewAsset(page)
     const side = page.locator('.new-screen')
     await page.locator('#new-request').fill('횃불을 든 고블린 정찰병')
-    await side.locator('details.new-more > summary').click()
     const box = side.locator('#new-palette')
     await expect(box.locator('option')).toHaveText(['던전 2판 (프로필)', '숲 1판', '고르지 않음 (시안에서 제안)'])
     await expect(box).toHaveValue('profile')
     await expect(side.locator('#new-palette-hint')).toHaveText('3색 · 게임은 1판을 쓰는 중')
     await expect(side.locator('.palette-strip span')).toHaveCount(3)
-    await expect(side.locator('details.new-more > summary')).toContainText('팔레트 던전 2판')
-    await box.scrollIntoViewIfNeeded()
     await shot(page, 'p3-new-asset-palette')
 
     // Picking another palette or none keeps the rows below in place.
-    const below = side.locator('#new-directions')
+    const below = page.locator('.new-bar-go')
     const y = (await below.boundingBox())?.y
     await box.selectOption({ label: '숲 1판' })
     await expect(side.locator('.palette-strip span')).toHaveCount(2)
-    await expect(side.locator('details.new-more > summary')).toContainText('팔레트 숲 1판')
     expect((await below.boundingBox())?.y).toBe(y)
     await box.selectOption({ label: '고르지 않음 (시안에서 제안)' })
     await expect(side.locator('.palette-strip span')).toHaveCount(0)
@@ -102,9 +98,9 @@ test('M26 P3: palette box in the new-asset form, warning on the asset row and th
     // A prop has the box too (D3); its 2D 그림 has none.
     await side.getByRole('button', { name: '소품', exact: true }).click()
     await expect(side.locator('#new-palette')).toHaveCount(1)
-    await side.getByRole('button', { name: '2D 그림', exact: true }).click()
+    await pickMethod(page, '2D 그림')
     await expect(side.locator('#new-palette')).toHaveCount(0)
-    await side.getByRole('button', { name: '픽셀', exact: true }).click()
+    await pickMethod(page, '픽셀')
     await side.getByRole('button', { name: '그만두기', exact: true }).click()
 
     // ── 에셋 이름 메뉴 경고 (D6b) ──
@@ -118,8 +114,8 @@ test('M26 P3: palette box in the new-asset form, warning on the asset row and th
     await page.locator('.top').getByRole('button', { name: '라이브러리' }).click()
     await openNewAsset(page)
     await page.locator('#new-request').fill('횃불을 든 고블린')
-    await side.locator('details.new-more > summary').click()
     await side.locator('#new-name').fill('고블린')
+    await openStart(page)
     await side.locator('#new-design-source').selectOption({ label: '시작 그림 · 1판' })
     const before = new Set(await listAssetIds(lib))
     await page.getByRole('button', { name: '에셋 만들기', exact: true }).click()
@@ -160,13 +156,10 @@ for (const failure of ['list', 'linked'] as const) {
       const page = await app.firstWindow()
       await openNewAsset(page)
       await page.locator('#new-request').fill('횃불을 든 고블린')
-      await page.getByRole('button', { name: 'AI와 모델 고르기' }).click()
-      await page.locator('#new-tool').selectOption('codex')
-      await page.keyboard.press('Escape')
+      await pickTool(page, 'codex')
       await expect(page.locator('#new-palette-hint')).toHaveText(failure === 'list' ? '팔레트 목록 읽기 실패' : '게임 팔레트 읽기 실패')
       await expect(page.getByRole('button', { name: '시안 요청 · AI', exact: true })).toBeDisabled()
       const side = page.locator('.new-screen')
-      await side.locator('details.new-more > summary').click()
       await expect(side.locator('#new-palette')).toBeDisabled()
       await expect(side.locator('.palette-strip span')).toHaveCount(0)
       await shot(page, `p3-${failure}-palette-unreadable`)

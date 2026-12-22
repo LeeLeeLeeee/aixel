@@ -10,7 +10,7 @@ import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { SCENE_STAGES, type SceneDocument } from '../../src/shared/scene'
 import { SCENE_IPC } from '../../src/shared/sceneEditor'
-import { openNewAsset } from './newAsset'
+import { openNewAsset, pickMethod } from './newAsset'
 import { toStageScreen } from './stageScreen'
 import { prepareTaskFixture, writeTestSettings } from './taskFixture'
 
@@ -59,11 +59,13 @@ test('3D editor edits 01–03 in the pixel editor frame without moving its butto
 
       // 라이브러리: 3D can be chosen for a character; the import button says why it waits.
       await openNewAsset(page)
-      await button('3D').click()
+      await pickMethod(page, '3D')
       await expect(button('GLB 가져오기')).toBeDisabled()
       await expect(button('GLB 파일 고르기')).toBeEnabled()
       // W67a 리뷰 2: the new-asset screen shows the export route while the asset row is hidden.
+      await button('그림 방식').click()
       await expect(page.locator('.new-screen').getByText('3D 렌더 → 픽셀 에셋 → 게임에 보내기', { exact: true })).toBeVisible()
+      await page.keyboard.press('Escape')
       await button('그만두기').click()
 
       await button('블록 캐릭터').click()

@@ -180,7 +180,7 @@ describe('옵션 확인의 종류별 탭', () => {
     const side = { ...library(), profiles: [{ ...library().profiles[0], view: 'side', camera: 'side' } as StageDefaults] }
     LAB_KINDS.find(({ kind }) => kind === 'wall')!.open(side, common).with((spec) => {
       expect(spec.first.gameId).toBeNull()
-      expect(spec.make({ ...spec.first, gameId: 'game' }, spec.words).why).toBe('옆모습 게임에서는 벽 세트를 만들 수 없습니다.')
+      expect(spec.make({ ...spec.first, gameId: 'game' }, spec.words).why).toBe('벽 세트에는 옆모습이 없습니다.')
     })
   })
 

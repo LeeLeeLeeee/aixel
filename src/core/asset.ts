@@ -8,6 +8,7 @@ import { finishOn, parseFinishSettings, type FinishSettings } from '../shared/fi
 import type { MigrationHold } from '../shared/migration'
 import { DIRECTIONS, type Direction, type DirectionSetName } from '../shared/rig'
 import type { RigBody } from '../shared/stageSetup'
+import { isAssetViewpoint, type AssetViewpoint } from '../shared/mannequin'
 import type { CharacterGoal } from '../shared/characterTasks'
 import { HELD_ARMS, type HeldArm } from '../shared/heldArm'
 import { BlobStore, isBlobRef, type BlobRef } from './blobs'
@@ -34,6 +35,8 @@ export interface AssetMeta {
   name: string
   createdAt: string
   profile: { gameId: string; version: number } | null
+  /** Viewpoint chosen at creation. Older assets leave it absent. */
+  viewpoint?: AssetViewpoint
   /** Motion name → fixed motionId. Renaming a motion keeps its id. */
   motions: Record<string, string>
   lastExportVersion: number
@@ -181,6 +184,7 @@ export function parseAssetMeta(value: unknown): AssetMeta {
     ...(raw.finish === undefined ? {} : { finish: parseFinishSettings(raw.finish, 'meta.json finish') }),
     ...(raw.motionFields === undefined ? {} : { motionFields: parseMotionFields(raw.motionFields) }),
     ...(raw.partRig === undefined ? {} : { partRig: parsePartRig(raw.partRig) }),
+    ...(raw.viewpoint === undefined ? {} : { viewpoint: parseAssetViewpoint(raw.viewpoint) }),
     ...(raw.directionSet === undefined ? {} : { directionSet: parseDirectionSet(raw.directionSet) }),
     ...(raw.mannequin === true ? { mannequin: true as const } : {}),
     ...(initialPose && { initialPose }),
@@ -233,6 +237,11 @@ function parseDirectionParts(value: unknown): Direction[] {
   throw new Error('meta.json directionParts: 방향 이름 목록이 아닙니다')
 }
 
+function parseAssetViewpoint(value: unknown): AssetViewpoint {
+  if (!isAssetViewpoint(value)) throw new Error(`알 수 없는 에셋 시점 ${String(value)}`)
+  return value
+}
+
 export function parseDirectionSet(value: unknown): DirectionSetName {
   if (value === 'top-down' || value === 'quarter') return value
   throw new Error(`meta.json directionSet: 모르는 방향 세트 ${String(value)}`)
@@ -281,7 +290,7 @@ const metaBaselines = new WeakMap<AssetMeta, AssetMeta>()
 
 export async function createAsset(
   lib: Library,
-  input: { kind: AssetKind; method: string; name: string; profile?: AssetMeta['profile']; partRig?: AssetMeta['partRig']; directionSet?: DirectionSetName; mannequin?: boolean; goal?: CharacterGoal; initialPose?: InitialPose; composition?: CharacterComposition; bodyPlan?: AssetMeta['bodyPlan']; variantOf?: AssetMeta['variantOf'] },
+  input: { kind: AssetKind; method: string; name: string; profile?: AssetMeta['profile']; viewpoint?: AssetViewpoint; partRig?: AssetMeta['partRig']; directionSet?: DirectionSetName; mannequin?: boolean; goal?: CharacterGoal; initialPose?: InitialPose; composition?: CharacterComposition; bodyPlan?: AssetMeta['bodyPlan']; variantOf?: AssetMeta['variantOf'] },
   initialize?: (asset: AssetHandle) => Promise<void>,
   reserved?: ReservedAsset
 ): Promise<AssetHandle> {
@@ -299,6 +308,7 @@ export async function createAsset(
     lastExportVersion: 0,
     ...(input.variantOf === undefined ? {} : { variantOf: parseVariantOf(input.variantOf) }),
     ...(input.partRig === undefined ? {} : { partRig: parsePartRig(input.partRig) }),
+    ...(input.viewpoint === undefined ? {} : { viewpoint: parseAssetViewpoint(input.viewpoint) }),
     ...(input.directionSet === undefined ? {} : { directionSet: parseDirectionSet(input.directionSet) }),
     ...(input.initialPose && { initialPose: input.initialPose }),
     ...(input.composition && { composition: input.composition }),

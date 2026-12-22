@@ -1,3 +1,4 @@
+import { pickMethod } from './newAsset'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { join } from 'node:path'
 import { listPaths, readPath, savePath } from '../../src/core/effectPaths'
@@ -117,7 +118,7 @@ test('L11 불덩이 묶음의 생성 개수, 날아감 길과 사라짐의 판�
     await fixture.run(async (page) => {
       await button(page, '새 에셋 만들기').click()
       await button(page, '이펙트').click()
-      await button(page, '스킬 그림 묶음').click()
+      await pickMethod(page, '스킬 그림 묶음', '만드는 법')
       await page.getByRole('radio', { name: '불덩이', exact: true }).click()
       await page.getByLabel('이름', { exact: true }).fill('불덩이 시험')
       await expect(page.getByLabel('만들어질 것')).toContainText('값 이펙트 3개와 묶음 1개')

@@ -219,6 +219,7 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
           setDelivered(false)
           select(null)
         })}
+        {preview?.viewpointNote && <p className="hint">{preview.viewpointNote}</p>}
         {preview?.scaleNote && <p className="hint">{preview.scaleNote}</p>}
         {!!preview?.blockers.length && !completed && <section aria-label="보낼 수 없는 까닭">
           <h3>보낼 수 없는 까닭</h3>

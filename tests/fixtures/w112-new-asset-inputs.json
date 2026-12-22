@@ -1,0 +1,793 @@
+{
+ "캐릭터 처음 값": {
+  "channel": "stage-setup:create-character",
+  "input": {
+   "root": "<라이브러리>",
+   "assetInputs": [],
+   "name": "사람형 1",
+   "request": "횃불을 든 고블린",
+   "gameId": null,
+   "styleRef": null,
+   "palette": null,
+   "goal": "move",
+   "composition": {
+    "range": "full",
+    "face": "visible"
+   },
+   "initialPose": "stride",
+   "size": null,
+   "partRig": "biped",
+   "mannequin": true,
+   "mannequinReference": false
+  }
+ },
+ "캐릭터 서 있기만, 팔 내리기, 탑다운 4방향": {
+  "channel": "stage-setup:create-character",
+  "input": {
+   "root": "<라이브러리>",
+   "assetInputs": [],
+   "name": "사람형 1",
+   "request": "경비병",
+   "gameId": "top",
+   "profileVersion": 1,
+   "styleRef": null,
+   "palette": null,
+   "goal": "stand",
+   "composition": {
+    "range": "full",
+    "face": "visible"
+   },
+   "initialPose": "down",
+   "size": null,
+   "partRig": "biped",
+   "directionSet": "top-down",
+   "mannequin": false,
+   "mannequinReference": false
+  }
+ },
+ "캐릭터 쿼터뷰 4방향, 팔 끝 방향키": {
+  "channel": "stage-setup:create-character",
+  "input": {
+   "root": "<라이브러리>",
+   "assetInputs": [],
+   "name": "사람형 1",
+   "request": "창병",
+   "gameId": "quarter",
+   "profileVersion": 1,
+   "styleRef": null,
+   "palette": null,
+   "goal": "move",
+   "composition": {
+    "range": "full",
+    "face": "visible"
+   },
+   "initialPose": {
+    "base": "t",
+    "angles": {
+     "arm_l_up.raise": 32.429213551948635,
+     "arm_l_up.spread": 96.96369870774456,
+     "arm_l_up.twist": 1.608011379953362,
+     "arm_r_up.raise": 0,
+     "arm_r_up.spread": 90,
+     "arm_l_lo.bend": 6.686008787219577,
+     "arm_r_lo.bend": 0,
+     "hand_l.bend": -80,
+     "hand_l.tilt": 7.509031498288138
+    }
+   },
+   "size": null,
+   "partRig": "biped",
+   "directionSet": "quarter",
+   "mannequin": true,
+   "mannequinReference": false
+  }
+ },
+ "캐릭터 옆모습 자세": {
+  "channel": "stage-setup:create-character",
+  "input": {
+   "root": "<라이브러리>",
+   "assetInputs": [],
+   "name": "사람형 1",
+   "request": "정찰병",
+   "gameId": "side",
+   "profileVersion": 1,
+   "styleRef": null,
+   "palette": null,
+   "goal": "move",
+   "composition": {
+    "range": "full",
+    "face": "visible"
+   },
+   "initialPose": "stride",
+   "size": null,
+   "partRig": "biped",
+   "mannequin": true,
+   "mannequinReference": false
+  }
+ },
+ "캐릭터 상반신, 가려진 얼굴, 옆": {
+  "channel": "stage-setup:create-character",
+  "input": {
+   "root": "<라이브러리>",
+   "assetInputs": [],
+   "name": "사람형 1",
+   "request": "투구 기사",
+   "gameId": null,
+   "styleRef": null,
+   "palette": null,
+   "goal": "move",
+   "composition": {
+    "range": "upper",
+    "face": "covered",
+    "view": "side"
+   },
+   "size": null,
+   "partRig": "biped",
+   "mannequin": false,
+   "mannequinReference": false
+  }
+ },
+ "캐릭터 얼굴만, 얼굴 없음": {
+  "channel": "stage-setup:create-character",
+  "input": {
+   "root": "<라이브러리>",
+   "assetInputs": [],
+   "name": "사람형 1",
+   "request": "민얼굴 인형",
+   "gameId": null,
+   "styleRef": null,
+   "palette": null,
+   "goal": "move",
+   "composition": {
+    "range": "face",
+    "face": "absent"
+   },
+   "size": null,
+   "partRig": "biped",
+   "mannequin": false,
+   "mannequinReference": false
+  }
+ },
+ "캐릭터 키 따로": {
+  "channel": "stage-setup:create-character",
+  "input": {
+   "root": "<라이브러리>",
+   "assetInputs": [],
+   "name": "사람형 1",
+   "request": "거인",
+   "gameId": "quarter",
+   "profileVersion": 1,
+   "styleRef": null,
+   "palette": null,
+   "goal": "move",
+   "composition": {
+    "range": "full",
+    "face": "visible"
+   },
+   "initialPose": "t",
+   "size": {
+    "characterHeight": 60,
+    "width": 80,
+    "height": 96
+   },
+   "partRig": "biped",
+   "mannequin": true,
+   "mannequinReference": false
+  }
+ },
+ "캐릭터 네발, 자세 설명": {
+  "channel": "stage-setup:create-character",
+  "input": {
+   "root": "<라이브러리>",
+   "assetInputs": [],
+   "name": "네발짐승 1",
+   "request": "늑대",
+   "gameId": null,
+   "styleRef": null,
+   "palette": null,
+   "goal": "move",
+   "composition": {
+    "range": "full",
+    "face": "visible"
+   },
+   "initialPose": {
+    "description": "웅크림"
+   },
+   "size": null,
+   "partRig": "quadruped",
+   "mannequin": true,
+   "mannequinReference": false
+  }
+ },
+ "캐릭터 마네킹 참고": {
+  "channel": "stage-setup:create-character",
+  "input": {
+   "root": "<라이브러리>",
+   "assetInputs": [],
+   "name": "사람형 1",
+   "request": "참고 기사",
+   "gameId": null,
+   "styleRef": null,
+   "palette": null,
+   "goal": "move",
+   "composition": {
+    "range": "full",
+    "face": "visible"
+   },
+   "size": null,
+   "partRig": "biped",
+   "mannequin": true,
+   "mannequinReference": true
+  }
+ },
+ "캐릭터 물고기, 배수": {
+  "channel": "stage-setup:create-character",
+  "input": {
+   "root": "<라이브러리>",
+   "assetInputs": [],
+   "name": "물고기 1",
+   "request": "잉어",
+   "gameId": null,
+   "styleRef": null,
+   "palette": null,
+   "goal": "move",
+   "composition": {
+    "range": "full",
+    "face": "visible"
+   },
+   "initialPose": {
+    "description": ""
+   },
+   "size": null,
+   "partRig": "custom",
+   "bodyPlan": {
+    "id": "fish",
+    "version": 1
+   },
+   "mannequin": true,
+   "mannequinReference": false,
+   "sizeTimes": 0.4
+  }
+ },
+ "캐릭터 몸 틀 없음": {
+  "channel": "stage-setup:create-character",
+  "input": {
+   "root": "<라이브러리>",
+   "assetInputs": [],
+   "name": "캐릭터 1",
+   "request": "유령",
+   "gameId": null,
+   "styleRef": null,
+   "palette": null,
+   "goal": "move",
+   "composition": {
+    "range": "full",
+    "face": "visible"
+   },
+   "initialPose": {
+    "description": ""
+   },
+   "size": null,
+   "mannequin": false,
+   "mannequinReference": false
+  }
+ },
+ "캐릭터 직접 구성": {
+  "channel": "stage-setup:create-character",
+  "input": {
+   "root": "<라이브러리>",
+   "assetInputs": [],
+   "name": "캐릭터 1",
+   "request": "슬라임",
+   "gameId": null,
+   "styleRef": null,
+   "palette": null,
+   "goal": "move",
+   "composition": {
+    "range": "full",
+    "face": "visible"
+   },
+   "initialPose": {
+    "description": ""
+   },
+   "size": null,
+   "partRig": "custom",
+   "mannequin": false,
+   "mannequinReference": false
+  }
+ },
+ "아이템 들지 않음 16": {
+  "channel": "stage-setup:create-asset",
+  "input": {
+   "root": "<라이브러리>",
+   "assetInputs": [],
+   "name": "물약",
+   "request": "물약",
+   "gameId": null,
+   "styleRef": null,
+   "palette": null,
+   "settings": {
+    "kind": "item",
+    "item": {
+     "size": 16,
+     "held": false,
+     "madeFor": null
+    }
+   }
+  }
+ },
+ "아이템 들 캐릭터 48": {
+  "channel": "stage-setup:create-asset",
+  "input": {
+   "root": "<라이브러리>",
+   "assetInputs": [],
+   "name": "큰 칼",
+   "request": "큰 칼",
+   "gameId": null,
+   "styleRef": null,
+   "palette": null,
+   "settings": {
+    "kind": "item",
+    "item": {
+     "size": 48,
+     "held": true,
+     "madeFor": "<견본 기사>"
+    }
+   }
+  }
+ },
+ "아이템 2D 그림": {
+  "channel": "stage-setup:create-asset",
+  "input": {
+   "root": "<라이브러리>",
+   "assetInputs": [],
+   "name": "열쇠",
+   "request": "열쇠",
+   "gameId": null,
+   "styleRef": null,
+   "settings": {
+    "kind": "item",
+    "item": {
+     "size": 32,
+     "held": false,
+     "madeFor": null
+    }
+   },
+   "method": "paint"
+  }
+ },
+ "소품 칸과 빛": {
+  "channel": "stage-setup:create-asset",
+  "input": {
+   "root": "<라이브러리>",
+   "assetInputs": [],
+   "name": "가로등",
+   "request": "가로등",
+   "gameId": null,
+   "styleRef": null,
+   "palette": null,
+   "settings": {
+    "kind": "prop",
+    "prop": {
+     "footprint": {
+      "cols": 2,
+      "rows": 3
+     },
+     "tileSize": 24,
+     "heightAllowance": 2,
+     "view": "quarter",
+     "light": {
+      "color": "white",
+      "range": "large"
+     },
+     "exitFrame": false
+    }
+   }
+  }
+ },
+ "소품 문틀 바닥": {
+  "channel": "stage-setup:create-asset",
+  "input": {
+   "root": "<라이브러리>",
+   "assetInputs": [],
+   "name": "문",
+   "request": "문",
+   "gameId": "top",
+   "profileVersion": 1,
+   "styleRef": null,
+   "palette": null,
+   "settings": {
+    "kind": "prop",
+    "prop": {
+     "footprint": {
+      "cols": 1,
+      "rows": 1
+     },
+     "tileSize": 16,
+     "heightAllowance": 0,
+     "view": "top-down",
+     "light": null,
+     "exitFrame": true,
+     "exitSide": "side-right",
+     "exitState": "open",
+     "exitSet": "gate",
+     "exitLayer": "floor"
+    }
+   }
+  }
+ },
+ "소품 레이어 빈 문서": {
+  "channel": "stage-setup:create-asset",
+  "input": {
+   "root": "<라이브러리>",
+   "assetInputs": [],
+   "name": "모닥불",
+   "request": "모닥불",
+   "gameId": null,
+   "styleRef": null,
+   "palette": null,
+   "settings": {
+    "kind": "prop",
+    "prop": {
+     "footprint": {
+      "cols": 1,
+      "rows": 1
+     },
+     "tileSize": 16,
+     "heightAllowance": 1,
+     "view": "side",
+     "light": null,
+     "exitFrame": false
+    }
+   },
+   "layered": {
+    "template": "empty"
+   }
+  }
+ },
+ "이펙트 그림": {
+  "channel": "stage-setup:create-asset",
+  "input": {
+   "root": "<라이브러리>",
+   "assetInputs": [],
+   "name": "불꽃",
+   "request": "불꽃",
+   "gameId": null,
+   "styleRef": null,
+   "palette": null,
+   "settings": {
+    "kind": "effect",
+    "effect": {
+     "frameWidth": 48,
+     "frameHeight": 24,
+     "frameCount": 8,
+     "durationMs": 80,
+     "loop": false
+    }
+   }
+  }
+ },
+ "이펙트 값 템플릿": {
+  "channel": "stage-setup:create-asset",
+  "input": {
+   "root": "<라이브러리>",
+   "name": "충격파 고리",
+   "request": "",
+   "gameId": null,
+   "settings": {
+    "kind": "effect",
+    "effect": {
+     "frameWidth": 32,
+     "frameHeight": 32,
+     "frameCount": 6,
+     "durationMs": 100,
+     "loop": true
+    }
+   },
+   "method": "effect-values",
+   "palette": null,
+   "startShapeId": "builtin-ring"
+  }
+ },
+ "이펙트 레이어 템플릿": {
+  "channel": "stage-setup:create-asset",
+  "input": {
+   "root": "<라이브러리>",
+   "assetInputs": [],
+   "name": "마법진",
+   "request": "위에서 내려다본 납작한 불의 마법진",
+   "gameId": null,
+   "settings": {
+    "kind": "effect",
+    "effect": {
+     "frameWidth": 80,
+     "frameHeight": 40,
+     "frameCount": 1,
+     "durationMs": 1000,
+     "loop": true
+    }
+   },
+   "palette": null,
+   "layered": {
+    "template": "magic-circle"
+   }
+  }
+ },
+ "재질 직접 크기": {
+  "channel": "stage-setup:create-asset",
+  "input": {
+   "root": "<라이브러리>",
+   "assetInputs": [],
+   "name": "이끼 낀 돌",
+   "request": "이끼 낀 돌",
+   "gameId": null,
+   "styleRef": null,
+   "palette": null,
+   "settings": {
+    "kind": "material",
+    "material": {
+     "tileSize": 20,
+     "view": "quarter",
+     "repeat": "horizontal",
+     "variants": 3
+    }
+   }
+  }
+ },
+ "타일셋 말로 47장, 움직임": {
+  "channel": "stage-setup:create-asset",
+  "input": {
+   "root": "<라이브러리>",
+   "assetInputs": [],
+   "name": "물가",
+   "request": "물가",
+   "gameId": null,
+   "styleRef": null,
+   "palette": null,
+   "settings": {
+    "kind": "tileset",
+    "tileset": {
+     "tileSize": 32,
+     "view": "top-down",
+     "layout": 47,
+     "upper": {
+      "source": "words",
+      "description": "잔디"
+     },
+     "lower": {
+      "source": "words",
+      "description": "물",
+      "opaque": true
+     },
+     "motion": "scroll"
+    }
+   }
+  }
+ },
+ "타일셋 재질 둘": {
+  "channel": "stage-setup:create-asset",
+  "input": {
+   "root": "<라이브러리>",
+   "assetInputs": [
+    {
+     "slot": "upper",
+     "assetId": "a-stone",
+     "version": {
+      "assetId": "a-stone",
+      "stageId": "05-finish",
+      "version": 1,
+      "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     }
+    },
+    {
+     "slot": "lower",
+     "assetId": "b-grass",
+     "version": {
+      "assetId": "b-grass",
+      "stageId": "05-finish",
+      "version": 1,
+      "hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     }
+    }
+   ],
+   "name": "돌바닥과 잔디 16장",
+   "request": "돌바닥과 잔디 경계",
+   "gameId": "top",
+   "profileVersion": 1,
+   "styleRef": null,
+   "palette": null,
+   "settings": {
+    "kind": "tileset",
+    "tileset": {
+     "tileSize": 16,
+     "view": "top-down",
+     "layout": 16,
+     "upper": {
+      "source": "asset",
+      "assetId": "a-stone"
+     },
+     "lower": {
+      "source": "asset",
+      "assetId": "b-grass"
+     }
+    }
+   }
+  }
+ },
+ "타일셋 빈 곳 덮개": {
+  "channel": "stage-setup:create-asset",
+  "input": {
+   "root": "<라이브러리>",
+   "assetInputs": [],
+   "name": "눈",
+   "request": "눈",
+   "gameId": "top",
+   "profileVersion": 1,
+   "styleRef": null,
+   "palette": null,
+   "coverPlan": {
+    "tileSize": 16,
+    "view": "top-down",
+    "layout": 16,
+    "name": "",
+    "request": "",
+    "gameId": "top",
+    "profileVersion": 1,
+    "palette": null
+   },
+   "settings": {
+    "kind": "material",
+    "material": {
+     "tileSize": 16,
+     "view": "top-down",
+     "repeat": "both",
+     "variants": 1
+    }
+   }
+  }
+ },
+ "벽 상자 안": {
+  "channel": "stage-setup:create-asset",
+  "input": {
+   "root": "<라이브러리>",
+   "assetInputs": [],
+   "name": "푸른 돌벽 벽",
+   "request": "푸른 돌벽 벽",
+   "gameId": "quarter",
+   "profileVersion": 1,
+   "styleRef": null,
+   "palette": null,
+   "settings": {
+    "kind": "wall",
+    "wall": {
+     "tileSize": 24,
+     "actor": "d-hero",
+     "view": "quarter",
+     "shape": "box",
+     "variants": 2,
+     "floor": "a-stone",
+     "material": {
+      "source": "words",
+      "description": "푸른 돌벽"
+     }
+    }
+   }
+  }
+ },
+ "벽 앞면과 윗면": {
+  "channel": "stage-setup:create-asset",
+  "input": {
+   "root": "<라이브러리>",
+   "assetInputs": [],
+   "name": "벽돌벽",
+   "request": "벽돌벽",
+   "gameId": "top",
+   "profileVersion": 1,
+   "styleRef": null,
+   "palette": null,
+   "settings": {
+    "kind": "wall",
+    "wall": {
+     "tileSize": 16,
+     "actor": null,
+     "view": "top-down",
+     "frontHeight": 2,
+     "capHeight": 5
+    }
+   }
+  }
+ },
+ "벽 기존 조각": {
+  "channel": "stage-setup:create-asset",
+  "input": {
+   "root": "<라이브러리>",
+   "assetInputs": [],
+   "name": "성벽",
+   "request": "성벽",
+   "gameId": "quarter",
+   "profileVersion": 1,
+   "styleRef": null,
+   "palette": null,
+   "settings": {
+    "kind": "wall",
+    "wall": {
+     "tileSize": 24,
+     "actor": null,
+     "view": "quarter",
+     "height": 3,
+     "layout": 10
+    }
+   }
+  }
+ },
+ "문틀 벌": {
+  "channel": "stage-setup:create-asset",
+  "input": {
+   "root": "<라이브러리>",
+   "assetInputs": [
+    {
+     "slot": "wall",
+     "assetId": "c-wall",
+     "version": {
+      "assetId": "c-wall",
+      "stageId": "05-finish",
+      "version": 1,
+      "hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+     }
+    },
+    {
+     "slot": "material",
+     "assetId": "a-stone",
+     "version": {
+      "assetId": "a-stone",
+      "stageId": "05-finish",
+      "version": 1,
+      "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     }
+    }
+   ],
+   "name": "돌벽 문틀",
+   "request": "돌벽 문틀",
+   "gameId": "top",
+   "profileVersion": 1,
+   "styleRef": null,
+   "palette": null,
+   "settings": {
+    "kind": "door",
+    "door": {
+     "view": "top-down",
+     "tileSize": 16,
+     "wall": "c-wall",
+     "leaf": "a-stone",
+     "states": [
+      "closed",
+      "open",
+      "locked"
+     ],
+     "exitSet": "root_gate"
+    }
+   }
+  }
+ },
+ "3D 게임 없음 8방향": {
+  "channel": "scene-editor:import-glb",
+  "input": {
+   "root": "<라이브러리>",
+   "file": "/tmp/여우.glb",
+   "name": "여우",
+   "profileId": null,
+   "view": "quarter",
+   "eightDirections": true,
+   "baseDirection": "w"
+  }
+ },
+ "그림 세트 가져오기": {
+  "channel": "stage-setup:import-picture-set",
+  "input": {
+   "root": "<라이브러리>",
+   "path": "/tmp/그림 세트",
+   "name": "",
+   "kind": "character"
+  }
+ }
+}

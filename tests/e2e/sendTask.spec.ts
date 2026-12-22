@@ -25,7 +25,7 @@ import { CHARACTER_TASK_IPC } from '../../src/shared/characterTasks'
 import { FINISH_OFF, FINISH_STEP_ON } from '../../src/shared/finish'
 import { DIRECTIONS_STAGE, withFlips } from '../../src/shared/rig'
 import { seedTouch } from '../fixtures/rigCharacter'
-import { openNewAsset } from './newAsset'
+import { openNewAsset, pickTool } from './newAsset'
 import { openTaskSend, toStageScreen } from './stageScreen'
 import { currentStage, openStage } from './w82Tabs'
 import { pauseIpc, prepareFakeAi, prepareTaskFixture, writeTestSettings } from './taskFixture'
@@ -711,9 +711,7 @@ for (const kind of ['character', 'prop'] as const) {
         await profile.selectOption('game-2')
         await page.locator('#new-name').fill('보낼 것')
         await page.getByLabel('요청 글', { exact: true }).fill('작은 표식')
-        if (kind === 'character') await button('AI와 모델 고르기').click()
-        await page.locator('#new-tool').selectOption('codex')
-        if (kind === 'character') await page.keyboard.press('Escape')
+        await pickTool(page, 'codex')
         await button(kind === 'character' ? '시안 요청 · AI' : '에셋 만들기 · Codex').click({ timeout: 8000 })
         await expect(page.locator('.new-screen')).toBeHidden()
         const [id] = await listAssetIds(fixture.library)

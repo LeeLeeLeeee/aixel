@@ -19,7 +19,7 @@ import { emptyTestMap } from '../../src/shared/tileTestMap'
 import type { AssetInputChoice } from '../../src/shared/assetInputs'
 import type { TilesetSettings } from '../../src/shared/tileKinds'
 import { frameFaults } from './frameFaults'
-import { openNewAsset } from './newAsset'
+import { inPanel, openNewAsset, openPart, pickIn, pickTool } from './newAsset'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { lnFixture } from './w74LnFixture'
 import { currentStage, openStage } from './w82Tabs'
@@ -72,8 +72,9 @@ test('W83 W2: 그림 재질 16조각 타일셋은 「에셋 만들기」 → AI 
     await openNewAsset(page)
     const form = page.locator('.new-screen')
     await form.getByRole('button', { name: '타일셋', exact: true }).click()
-    await form.getByRole('button', { name: '16px', exact: true }).click()
-    await form.getByLabel('타일 구성').selectOption('16')
+    await openPart(page, 'tile')
+    await form.locator('.new-stage-panel').getByRole('button', { name: /16px$/ }).click()
+    await pickIn(page, 'layout', '16장 · 꼭짓점')
     return form
   }
   const make = (page: Page) => page.locator('.new-screen').getByRole('button', { name: /^에셋 만들기/ })
@@ -82,8 +83,11 @@ test('W83 W2: 그림 재질 16조각 타일셋은 「에셋 만들기」 → AI 
       await page.setViewportSize({ width: 1280, height: 720 })
       // 옆뷰 · 위 재질 모래(그림) · 아래 빈 곳.
       let form = await startForm(page)
-      await form.getByLabel('시점', { exact: true }).selectOption('side')
-      await expect(form.getByLabel('아래쪽', { exact: true })).toHaveValue('empty')
+      await openPart(page, 'view')
+      await form.locator('.new-stage-panel').getByRole('button', { name: /^옆모습/ }).click()
+      await openPart(page, 'lower')
+      await expect(inPanel(page, '빈 곳')).toHaveAttribute('aria-pressed', 'true')
+      await openPart(page, 'upper')
       await form.getByRole('combobox', { name: '위 재질', exact: true }).selectOption({ label: '모래 · 1판' })
       await expect(make(page)).toHaveText('에셋 만들기')
       await expect(form).toContainText('맵 칠하기로 시작')
@@ -101,8 +105,9 @@ test('W83 W2: 그림 재질 16조각 타일셋은 「에셋 만들기」 → AI 
       // 탑다운 · 위 모래 · 아래 풀밭(둘 다 그림).
       await page.getByRole('button', { name: '라이브러리', exact: true }).first().click()
       form = await startForm(page)
+      await openPart(page, 'upper')
       await form.getByRole('combobox', { name: '위 재질', exact: true }).selectOption({ label: '모래 · 1판' })
-      await form.getByLabel('아래쪽', { exact: true }).selectOption('material')
+      await pickIn(page, 'lower', '재질')
       await form.getByRole('combobox', { name: '아래 재질', exact: true }).selectOption({ label: '풀밭 · 1판' })
       await expect(make(page)).toHaveText('에셋 만들기')
       await make(page).click()
@@ -111,14 +116,14 @@ test('W83 W2: 그림 재질 16조각 타일셋은 「에셋 만들기」 → AI 
       // 글로 정한 재질은 지금 그대로: 첫 실행이 AI 이름과 함께.
       await page.getByRole('button', { name: '라이브러리', exact: true }).first().click()
       form = await startForm(page)
+      await openPart(page, 'upper')
       await form.getByRole('combobox', { name: '위 재질', exact: true }).selectOption('')
-      await form.getByLabel('아래쪽', { exact: true }).selectOption('material')
+      await pickIn(page, 'lower', '재질')
       await form.getByRole('combobox', { name: '아래 재질', exact: true }).selectOption('')
       await form.getByLabel('위 재질 설명').fill('갈색 흙')
       await form.getByLabel('아래 재질 설명').fill('푸른 물')
       await form.locator('#new-request').fill('흙과 물')
-      await form.locator('.new-more > summary').click()
-      await form.locator('#new-tool').selectOption('codex')
+      await pickTool(page, 'codex')
       await expect(make(page)).toHaveText('에셋 만들기 · Codex')
     })
     // 실행 기록 없음: 그림 재질 두 타일셋은 AI를 부르지 않았음.

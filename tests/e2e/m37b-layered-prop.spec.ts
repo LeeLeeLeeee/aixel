@@ -12,7 +12,7 @@ import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { savePropTemplateFrom } from '../../src/core/propTemplates'
 import { StageStore } from '../../src/core/stage'
 import { pixelDocument } from '../../src/core/stages/pictures'
-import { openNewAsset } from './newAsset'
+import { openNewAsset, openPart, pickTool } from './newAsset'
 
 // M37b: 새 소품 → 레이어로 만들기 → 템플릿에서 → 폭포. 템플릿이 소품 설정과 바탕 요청을 채우고, 기본 템플릿은 이름만
 // 바꾸며, 만든 소품은 04 손질 다음에 레이어 편집 단계가 열립니다. 시안 요청은 PATH의 가짜 codex(fake-cli.mjs)가 받습니다.
@@ -53,47 +53,54 @@ test('M37b: 폭포 템플릿으로 레이어 소품을 만들고 바탕 뒤 레�
     await openNewAsset(page)
     await button('소품').click()
     await expect(button('한 장 그림')).toHaveAttribute('aria-pressed', 'true')
-    await button('레이어로 만들기').click()
-    // 템플릿 목록은 「템플릿에서」를 누른 뒤에만 보입니다.
-    await button('빈 레이어 문서로').click()
-    await expect(page.getByLabel('소품 템플릿')).toHaveCount(0)
-    await button('템플릿에서').click()
-    const templates = page.getByLabel('소품 템플릿')
+    const templates = page.getByRole('group', { name: '소품 템플릿' })
     await expect(templates.getByRole('button')).toHaveCount(5)
+    await button('빈 레이어').click()
+    await expect(button('빈 레이어')).toHaveAttribute('aria-pressed', 'true')
     await expect(page.getByRole('button', { name: '에셋 만들기' })).toBeDisabled()
 
+    const manage = page.getByRole('group', { name: '템플릿 관리', exact: true })
+    await expect(manage).toBeHidden()
+    await button('템플릿 관리').click()
+    await expect(manage).toBeVisible()
     const preview = page.getByLabel('고른 템플릿의 레이어 (위가 앞)')
     await templates.getByRole('button', { name: /^분수/ }).click()
     await expect(preview).toContainText('물방울')
     await expect(preview).toContainText('받침')
-    const templateMore = page.locator('.prop-template-more > summary')
-    const heightField = page.getByLabel('세로 칸')
-    const below = () => Promise.all([templateMore, heightField].map((field) => field.evaluate((el: HTMLElement) => el.offsetTop)))
-    const beforePick = await below()
+    const strip = page.getByRole('group', { name: '그림 구성' })
+    const beforePick = await strip.boundingBox()
     await templates.getByRole('button', { name: /^깃발/ }).click()
-    expect(await below()).toEqual(beforePick)
+    expect(await strip.boundingBox()).toEqual(beforePick)
     await expect(preview).toContainText('깃발 펄럭임')
     await expect(preview).toContainText('깃대')
-    await expect(page.getByLabel('세로 칸')).toHaveValue('1')
+    await openPart(page, 'prop')
+    await expect(page.getByLabel('세로 칸', { exact: true })).toHaveValue('1')
 
     await templates.getByRole('button', { name: /폭포/ }).click()
-    await expect(page.getByLabel('가로 칸')).toHaveValue('2')
-    await expect(page.getByLabel('세로 칸')).toHaveValue('3')
-    await expect(page.getByLabel('위쪽 여유')).toHaveValue('2')
+    await expect(page.getByLabel('가로 칸', { exact: true })).toHaveValue('2')
+    await expect(page.getByLabel('세로 칸', { exact: true })).toHaveValue('3')
+    await expect(page.getByLabel('위쪽 여유', { exact: true })).toHaveValue('2')
     await expect(page.locator('#new-request')).not.toHaveValue('')
-    await expect(page.getByLabel('고른 템플릿의 레이어 (위가 앞)')).toContainText('물안개')
-    await expect(page.getByLabel('고른 템플릿의 레이어 (위가 앞)')).toContainText('값 · 더하기')
+    // 되돌리면 템플릿이 채운 칸과 요청 글이 함께 앞 템플릿으로 돌아가고, 다시 하면 돌아옵니다.
+    const waterfallRequest = await page.locator('#new-request').inputValue()
+    await button('되돌리기').click()
+    await expect(page.getByLabel('세로 칸', { exact: true })).toHaveValue('1')
+    await expect(page.locator('#new-request')).not.toHaveValue(waterfallRequest)
+    await button('다시 하기').click()
+    await expect(page.getByLabel('세로 칸', { exact: true })).toHaveValue('3')
+    await expect(page.locator('#new-request')).toHaveValue(waterfallRequest)
+    await button('템플릿 관리').click()
+    await expect(preview).toContainText('물안개')
+    await expect(preview).toContainText('값 · 더하기')
     await shot(page, 'm37b-1-waterfall')
 
-    // 한 장 그림이나 빈 레이어 문서로 갔다 오면 고른 템플릿이 풀립니다. 눌린 채로 보이면서 만들기가 꺼지지 않습니다.
+    // 한 장 그림이나 빈 레이어로 갔다 오면 고른 템플릿이 풀립니다. 눌린 채로 보이면서 만들기가 꺼지지 않습니다.
     const make = page.getByRole('button', { name: '에셋 만들기' })
     const waterfall = templates.getByRole('button', { name: /폭포/ })
-    for (const away of ['한 장 그림', '빈 레이어 문서로']) {
+    for (const away of ['한 장 그림', '빈 레이어']) {
       await button(away).click()
-      if (away === '한 장 그림') await button('레이어로 만들기').click()
-      await button('템플릿에서').click()
       await expect(waterfall).toHaveAttribute('aria-pressed', 'false')
-      await expect(page.getByLabel('고른 템플릿의 레이어 (위가 앞)')).toHaveCount(0)
+      await expect(preview).toHaveCount(0)
       await expect(make).toBeDisabled()
       await waterfall.click()
       await expect(waterfall).toHaveAttribute('aria-pressed', 'true')
@@ -101,22 +108,17 @@ test('M37b: 폭포 템플릿으로 레이어 소품을 만들고 바탕 뒤 레�
     }
 
     // 템플릿 관리: 기본은 이름만 바꾸고 지우지 못하며, 되살리기로 돌아옵니다.
-    const manage = page.getByLabel('템플릿 관리', { exact: true })
-    await expect(manage).toBeHidden()
-    await templateMore.click()
-    await expect(manage).toBeVisible()
     await expect(manage.getByRole('button', { name: '지우기' })).toBeDisabled()
-    await page.getByLabel('템플릿 이름').fill('바위 폭포')
+    await page.getByLabel('템플릿 이름', { exact: true }).fill('바위 폭포')
     await manage.getByRole('button', { name: '이름 바꾸기' }).click()
     await expect(templates.getByRole('button', { name: /바위 폭포/ })).toBeVisible()
     await manage.getByRole('button', { name: '기본 템플릿 되살리기' }).click()
     for (const name of [/^폭포/, /^분수/, /^깃발/]) await expect(templates.getByRole('button', { name })).toBeVisible()
-    await templateMore.click()
+    await button('템플릿 관리').click()
     await expect(manage).toBeHidden()
     await shot(page, 'm37b-2-manage')
 
-    await page.locator('#new-create-settings > summary').click()
-    await page.locator('#new-tool').selectOption('codex')
+    await pickTool(page, 'codex')
     const before = new Set(await listAssetIds(lib))
     await page.getByRole('button', { name: '에셋 만들기' }).click()
     await expect(currentStage(page)).toHaveText('시안')
@@ -147,11 +149,9 @@ test('M37b: 폭포 템플릿으로 레이어 소품을 만들고 바탕 뒤 레�
     await button('라이브러리').click()
     await openNewAsset(page)
     await button('소품').click()
-    await button('레이어로 만들기').click()
-    await button('템플릿에서').click()
     const own = templates.getByRole('button', { name: /^내 폭포/ })
     await own.click()
-    if (!(await manage.isVisible())) await templateMore.click()
+    if (!(await manage.isVisible())) await button('템플릿 관리').click()
     const remove = manage.getByRole('button', { name: '지우기' })
     const dismiss = page.waitForEvent('dialog').then(async (dialog) => {
       await dialog.dismiss()

@@ -53,7 +53,7 @@ export interface SceneImportInput {
   file: string
   name: string
   profileId: string | null
-  /** Without a profile: the view to open with (default top-down). A profile's own view wins. */
+  /** The view to open with. Without a choice, use the profile or top-down. */
   view?: SceneView | null
   /** Top-down and quarter: all 8 directions instead of the first 4. */
   eightDirections?: boolean

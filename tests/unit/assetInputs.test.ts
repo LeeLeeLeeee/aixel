@@ -78,6 +78,7 @@ const sePick = (frame = 0): PictureSetPick => ({
 async function makeSetConsumer(pick = sePick(), partRig?: 'biped') {
   const lib = await tempLibrary()
   const source = await importPictureSet(lib, await setFolder(), { kind: 'character', name: '기사 렌더' })
+  expect(source.meta.viewpoint).toBe('quarter')
   await confirm(source, '01-import')
   const input = await pin(source, '01-import', 'design', pick)
   const { asset } = await createCharacter(lib.root, { name: '기사', request: '망토 기사', gameId: null, assetInputs: [input], partRig })

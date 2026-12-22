@@ -11,7 +11,7 @@ import { blankImage, decodePng, encodePng } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { appendDesignCandidates, createCharacter, pickCandidate } from '../../src/core/stages'
 import { readCandidates } from '../../src/core/stages/state'
-import { openNewAsset } from './newAsset'
+import { inPanel, openNewAsset, openPart, openStart, pickMethod } from './newAsset'
 import { waitForTaskScreen } from './stageScreen'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { button, DESIGN_PICTURES, launchTaskApp, openPage, pictureTools, pythonPath, workDir } from './w74Tasks'
@@ -57,40 +57,39 @@ test('새 에셋 종류마다 이름과 요청 글을 스크롤 없이 입력할
       await expect(page.locator('#new-asset-why')).not.toContainText('읽는 중')
       for (const { id, label } of KIND_CARDS) {
         await button(page, label).click()
-        await page.locator('.new-screen-scroll').evaluate((element) => { element.scrollTop = 0 })
         const name = page.locator('#new-name')
         const request = page.locator('#new-request')
-        for (const field of [name, request, page.getByLabel('시작할 그림', { exact: true })]) {
+        for (const field of [name, request, page.getByRole('button', { name: '시작할 그림 고르기' })]) {
           await expect(field).toBeInViewport({ ratio: 1 })
         }
-        if (id !== 'character') await expect(page.locator('.new-create-preview')).toBeInViewport()
+        await expect(page.locator('.new-stage')).toBeInViewport({ ratio: 1 })
         if (id === 'character') {
-          await expect(page.locator('.new-preview-picture')).toBeInViewport({ ratio: 1 })
-          await expect(page.locator('.new-character-goal')).toBeInViewport({ ratio: 1 })
-          await expect(page.getByRole('group', { name: '초기 자세' })).toBeVisible()
+          for (const part of ['frame', 'pose']) await expect(page.locator(`.new-stage [data-s="${part}"][tabindex="0"]`).first()).toBeInViewport({ ratio: 1 })
+          await expect(page.getByLabel('이 캐릭터의 목표')).toBeInViewport({ ratio: 1 })
         }
-        if (id === 'door') await expect(page.locator('.new-create-preview')).toContainText('벽 세트를 고르면')
+        if (id === 'door') await expect(page.locator('.new-stage')).toContainText('이 시점의 벽 세트 없음')
         await shot(id)
         if (id === 'character') {
-          await page.getByLabel('그릴 범위').selectOption('face')
-          await expect(page.getByRole('group', { name: '초기 자세' })).toHaveCount(0)
-          await expect(page.getByText('팔 벌리기', { exact: true })).toHaveCount(0)
+          await openPart(page, 'frame')
+          await inPanel(page, '얼굴만').click()
+          await expect(page.locator('.new-stage [data-s="pose"]')).toHaveCount(0)
+          await expect(page.getByText('팔 벌리기')).toHaveCount(0)
           await shot('character-face')
         }
         if (id === 'effect') {
-          await button(page, '값으로 만들기').click()
-          await expect(page.getByText('말로 요청 (선택)', { exact: false })).toBeInViewport({ ratio: 1 })
-          const preview = page.locator('.new-create-preview')
+          await pickMethod(page, '값으로 만들기', '만드는 법')
+          await expect(page.getByLabel('말로 요청 (선택)')).toBeInViewport({ ratio: 1 })
+          const preview = page.locator('.new-center')
           await expect(preview.getByRole('button', { name: '선으로 모양 그리기' })).toBeVisible()
           await shot('effect-values')
-          await button(page, '템플릿에서 시작').click()
+          await page.getByRole('group', { name: '시작 모양' }).getByRole('button').first().click()
           await expect(preview.getByRole('img')).not.toHaveAccessibleName('시작 모양 미리 보기')
           const frame = await preview.locator('canvas').evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
           await expect.poll(() => preview.locator('canvas').evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())).not.toBe(frame)
           await shot('effect-values-template')
-          await button(page, '레이어로 만들기').click()
+          await pickMethod(page, '레이어로 만들기', '만드는 법')
           await shot('effect-layers')
-          await button(page, '스킬 그림 묶음').click()
+          await pickMethod(page, '스킬 그림 묶음', '만드는 법')
           await shot('effect-set')
         }
       }
@@ -130,18 +129,25 @@ test('얼굴만 미리 보고 칠한 곳만 AI에 요청해 원래 시안과 마
       const shots = process.env.AIXEL_W103_SHOTS
       if (shots) await mkdir(shots, { recursive: true })
       await openNewAsset(page)
-      await expect(page.locator('#new-create-settings')).not.toHaveAttribute('open', '')
-      await page.getByLabel('그릴 범위').selectOption('face')
-      await page.getByLabel('얼굴', { exact: true }).selectOption('covered')
-      const direction = page.getByLabel('보는 쪽')
-      await expect(direction).toHaveValue('front')
-      await direction.selectOption('angled')
-      await page.getByLabel('그릴 범위').selectOption('upper')
-      await expect(direction).toHaveValue('angled')
-      await page.getByLabel('그릴 범위').selectOption('face')
-      await direction.selectOption('front')
-      await expect(page.locator('.new-preview-picture')).toHaveAttribute('data-range', 'face')
-      await expect(page.getByText('얼굴 가려짐')).toBeVisible()
+      await expect(page.locator('.new-stage-panel')).toHaveCount(0)
+      const frame = page.locator('.new-stage [data-s="frame"]')
+      await openPart(page, 'frame')
+      await inPanel(page, '얼굴만').click()
+      await inPanel(page, '가려짐').click()
+      const view = page.locator('.new-stage [data-s="view"][tabindex="0"]')
+      await expect(view).toHaveAttribute('aria-label', '보는 쪽 정면')
+      await openPart(page, 'view')
+      await inPanel(page, '비스듬히').click()
+      await openPart(page, 'frame')
+      await inPanel(page, '상반신').click()
+      await expect(view).toHaveAttribute('aria-label', '보는 쪽 비스듬히')
+      await inPanel(page, '얼굴만').click()
+      await openPart(page, 'view')
+      await inPanel(page, '정면').click()
+      await openPart(page, 'frame')
+      await expect(view).toHaveAttribute('aria-label', '보는 쪽 정면')
+      await expect(frame).toHaveAttribute('aria-label', '그릴 범위 얼굴만')
+      await expect(page.locator('.new-stage [data-s="face"]')).toHaveAttribute('aria-label', '얼굴 가려짐')
       if (shots) await page.screenshot({ path: join(shots, 'new-asset.png'), scale: 'css' })
       await button(page, '그만두기').click()
 
@@ -410,8 +416,10 @@ test('프로필이 바뀐 캐릭터를 지금 기준으로 새로 만들고, 확
       await backToLibrary(page)
       await openNewAsset(page)
       await page.locator('#new-name').fill('토리 사본')
+      await openStart(page)
       await page.locator('#new-design-source').selectOption({ label: '토리 · 4판 기준 · 시안 1' })
       await expect(page.getByAltText('시작 그림 · 토리 · 4판 기준 · 시안 1')).toBeVisible()
+      await page.keyboard.press('Escape')
       await button(page, /^에셋 만들기/).click()
       await waitForTaskScreen(page, '디자인 고르기')
       const [copy] = await assetsNamed(lib, '토리 사본')

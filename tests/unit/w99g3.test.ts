@@ -7,8 +7,10 @@ import type { StageCheck, StageDefaults, StageView } from '../../src/shared/stag
 import { ChecksCard } from '../../src/renderer/stage/Cards'
 import { checkWallPattern, WallMaterialNotice } from '../../src/renderer/stage/MaterialPatternNotice'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
-import { EMPTY_KIND_FORM, KindFields } from '../../src/renderer/library/KindFields'
-import { EMPTY_TILE, TileFields } from '../../src/renderer/library/TileFields'
+import { EMPTY_KIND_FORM } from '../../src/renderer/library/KindFields'
+import { EffectStage } from '../../src/renderer/library/direct/EffectStage'
+import { EMPTY_TILE } from '../../src/renderer/library/TileFields'
+import { WallStage } from '../../src/renderer/library/direct/WallStage'
 import { mapTabStatus, regionRequest } from '../../src/renderer/workspace/TileWorkspace'
 
 // W99 g3: 벽·작은 안내 (verify-b B03·B04·B07·B17·B18).
@@ -23,7 +25,7 @@ describe('W99 g3 B18 이펙트 컷 수는 「컷」 한 이름으로 한 곳에�
     expect(effectSettingsProblem({ ...effect, durationMs: 5 })).toBe('한 컷 시간은 20부터 60000ms까지로 적어 주세요.')
   })
   it('이펙트 설정 칸 아래에는 오류를 다시 쓰지 않는다(아래 막대 한 곳)', () => {
-    const text = shown(h(KindFields, { kind: 'effect', form: { ...EMPTY_KIND_FORM, frameCount: '0' }, onChange: () => {}, profile: null, characters: [] }))
+    const text = shown(h(EffectStage, { value: { ...EMPTY_KIND_FORM, frameCount: '0' }, onChange: () => {}, sel: 'film', onSel: () => {}, busy: false, game: null, layers: false, picture: null }))
     expect(text).toContain('컷 수')
     expect(text).not.toMatch(/1부터 64/)
   })
@@ -72,11 +74,14 @@ describe('W99 g3 B07 알림 수는 실제 지적만 센다', () => {
   })
 })
 
-describe('W99 g3 B03 벽 세트 시점은 게임 제작 시점을 따른다고 말한다', () => {
-  it('고정된 시점 옆에 「게임 제작 시점 따름」', () => {
-    const profile = { gameId: 'g', camera: 'quarter', tileSize: 32 } as unknown as StageDefaults
-    const text = shown(h(TileFields, { root: '/r', kind: 'wall', form: EMPTY_TILE, profile, profiles: [profile], outputs: [], onChange: () => {}, onRedoMaterial: () => {} }))
-    expect(text).toMatch(/시점 쿼터뷰 · 게임 제작 시점 따름/)
+describe('W99 g3 B03 벽 세트 시점은 게임 시점에서 시작한다고 말한다', () => {
+  it('시점 고르기에서 게임의 시점을 함께 보인다 (W112: 에셋마다 바꿀 수 있음)', () => {
+    const profile = { gameId: 'g', camera: 'quarter', tileSize: { width: 32, height: 32 } } as unknown as StageDefaults
+    const text = (view: 'top-down' | '') => shown(h(WallStage, { root: '/r', value: { ...EMPTY_TILE, view }, onChange: () => {}, sel: 'view', onSel: () => {}, busy: false, game: profile, profiles: [profile], outputs: [], onRedoMaterial: () => {} }))
+    expect(text('')).toContain('쿼터뷰 · 게임')
+    expect(text('')).not.toContain('게임 시점과 다름')
+    expect(text('top-down')).toContain('게임 시점과 다름')
+    expect(text('top-down')).toContain('게임 시점으로')
   })
 })
 

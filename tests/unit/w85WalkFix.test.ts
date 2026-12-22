@@ -6,7 +6,8 @@ import type { StageDefaults } from '../../src/shared/stages'
 import { sameEdgeRun, type TileEdgeRun } from '../../src/shared/tileEdgeAsk'
 import { proposedEdge } from '../../src/shared/tileEdgeShape'
 import { coverMaterialName } from '../../src/renderer/library/coverFirst'
-import { EMPTY_TILE, TileFields } from '../../src/renderer/library/TileFields'
+import { EMPTY_TILE } from '../../src/renderer/library/TileFields'
+import { TilesetStage } from '../../src/renderer/library/direct/TilesetStage'
 
 const game = (gameId: string, name: string, camera: StageDefaults['camera'], palette: string[]): StageDefaults => ({
   source: 'profile', gameId, name, view: camera === 'top-down' ? 'top' : 'side', camera, canvas: { width: 64, height: 64 },
@@ -22,9 +23,9 @@ const material = (assetId: string, name: string, gameId: string | null, view: As
 const grass = material('grass', '풀밭', 'moon', 'top-down', ['#aaaaaa', '#bbbbbb', '#111111'])
 const snow = material('snow', '눈', 'ember', 'side', ['#111111'])
 
-const fields = (upperAsset: AssetOutputChoice | null) => renderToStaticMarkup(createElement(TileFields, { root: '/test', onRedoMaterial: () => {},
-  kind: 'tileset', form: { ...EMPTY_TILE, size: '16', upperAsset }, profile: ember, profiles: [ember, moon],
-  outputs: [grass, snow], onChange: () => {}
+const fields = (upperAsset: AssetOutputChoice | null) => renderToStaticMarkup(createElement(TilesetStage, {
+  value: { ...EMPTY_TILE, size: '16', upperAsset }, onChange: () => {}, sel: 'upper', onSel: () => {}, busy: false, game: ember, profiles: [ember, moon],
+  outputs: [grass, snow]
 })).replaceAll('<!-- -->', '')
 
 describe('W85 써 보기 고침 · aixel', () => {

@@ -7,9 +7,12 @@
 import { cp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { EFFECT_VALUES_METHOD, EFFECT_VALUES_STAGE } from '../shared/effects/editor'
+import { assetViewpoint } from '../shared/mannequin'
 import type { EffectFile } from '../shared/effects/types'
 import type { SetEffectData } from '../shared/effectSets'
 import { assetPaths, createAsset, openAsset, type AssetHandle, type AssetMeta } from './asset'
+import { exists, readJson } from './fsx'
+import type { GameProfile } from './profile'
 import { listAssetIds, readProfile, type Library } from './library'
 import { createEffectValues, effectPalettesFor } from './methods/effectValues'
 import { editPaletteColor } from './methods/pixel/docChanges'
@@ -111,6 +114,19 @@ export async function listEffectAssets(lib: Library): Promise<{ asset: AssetHand
   return out
 }
 
+async function effectSourceViewpoint(source: AssetHandle) {
+  if (source.meta.viewpoint) return source.meta.viewpoint
+  const request = await readKindRequest(source)
+  if (request) return assetViewpoint({ view: request.defaults.view, camera: request.defaults.camera ?? request.profile?.camera })
+  const path = join(source.dir, 'kind-request.json')
+  if (effectMethodOf(source.meta) === 'values' && await exists(path)) {
+    const { profile } = await readJson(path) as { profile?: GameProfile | null }
+    return assetViewpoint(profile)
+  }
+  const profile = source.meta.profile ? await readProfile(source.lib, source.meta.profile.gameId).catch(() => null) : null
+  return assetViewpoint(profile)
+}
+
 /** A new value effect from `document`'s layers, confirmed as version 1 so a set can pin it. A failed confirm leaves no asset. */
 export async function createValueEffectV1(lib: Library, input: {
   name: string
@@ -125,6 +141,7 @@ export async function createValueEffectV1(lib: Library, input: {
   const asset = await createEffectValues(lib, {
     name: input.name, description: input.document.description, document: input.document, profile, palette,
     ...(input.variantOf ? {
+      viewpoint: await effectSourceViewpoint(input.variantOf.asset),
       variantOf: { assetId: input.variantOf.asset.meta.assetId, version: input.variantOf.version },
       touchReferenceBlobs: input.variantOf.asset.blobs
     } : {})
@@ -155,6 +172,7 @@ export async function createFrameEffectV1(lib: Library, input: {
   let version = 0
   const asset = await createAsset(lib, {
     kind: 'effect', method: source.meta.method, name: input.name, profile: source.meta.profile,
+    viewpoint: await effectSourceViewpoint(source),
     variantOf: { assetId: source.meta.assetId, version: input.version }
   }, async (staged) => {
     // The request file gives the new asset the same stages; the blobs hold the cut pictures the document points at.

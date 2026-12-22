@@ -225,7 +225,7 @@ export async function switchRigConfiguration(
           fields = { ...fields, directionSet: disk.directionSet, composition: disk.composition, heldArm: fields.partRig === 'biped' ? disk.heldArm : undefined }
           if (change.reuseBasis) {
             const touch = await new StageStore<PixelDocument>(current, TOUCH).latestVersion()
-            const nextBase = characterViewpoint(await directionDefaults(current), fields).base
+            const nextBase = characterViewpoint(await directionDefaults(current), { ...fields, viewpoint: disk.viewpoint }).base
             if (!touch || await bodyBaseDirection(current, touch.document) !== nextBase) {
               throw new Error('기준 그림의 방향이 새 몸 설정과 다릅니다. 시안부터 시작해 주세요.')
             }

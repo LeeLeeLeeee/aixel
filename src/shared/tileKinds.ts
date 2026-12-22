@@ -650,14 +650,14 @@ export function wallSettingsProblem(wall: WallSettings): string | null {
     if (wall.capHeight != null && !whole(wall.capHeight, 1, wall.tileSize - 1)) return `윗면 높이는 1부터 ${wall.tileSize - 1}px까지로 골라 주세요.`
     return null
   }
-  if (wall.view !== 'quarter') return '벽 세트는 위에서 봄과 쿼터뷰 게임에서 만들 수 있습니다.'
+  if (wall.view !== 'quarter') return '벽 세트의 시점은 위에서 봄이나 쿼터뷰로 골라 주세요.'
   if (wall.tileSize % 2) return EVEN_TEXT
   if (!whole(wall.height, 1, 4)) return '벽 높이는 1부터 4칸까지로 골라 주세요.'
   return null
 }
 
 export function doorSettingsProblem(door: DoorSettings): string | null {
-  if (door.view !== 'top-down' && door.view !== 'quarter') return '문틀 벌은 위에서 봄이나 쿼터뷰 게임에서 만들 수 있습니다.'
+  if (door.view !== 'top-down' && door.view !== 'quarter') return '문틀 벌의 시점은 위에서 봄이나 쿼터뷰로 골라 주세요.'
   if (!whole(door.tileSize, 8, 64)) return TILE_SIZE_TEXT
   if (door.view === 'quarter' && door.tileSize % 2) return '쿼터뷰 문틀 벌의 한 칸은 짝수여야 합니다.'
   if (typeof door.wall !== 'string' || !door.wall) return '상자 안 벽 세트를 골라 주세요.'

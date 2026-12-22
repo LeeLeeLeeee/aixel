@@ -4,6 +4,7 @@ import {
   SCENE_DIRECTION_AZIMUTH, SCENE_DIRECTIONS, SCENE_METHOD, SCENE_STAGES,
   type SceneCamera, type SceneDirectionId, type SceneDocument, type SceneRenderSettings, type SceneTake, type SceneView
 } from '../../../shared/scene'
+import { assetViewpoint } from '../../../shared/mannequin'
 import { createAsset, type AssetHandle } from '../../asset'
 import type { BlobStore } from '../../blobs'
 import { readProfile, type Library } from '../../library'
@@ -16,7 +17,7 @@ export interface SceneImportRequest {
   file: string
   name: string
   profileId?: string
-  /** Without a profile: the view to open with. A profile's own view wins. */
+  /** The view to open with. Without a choice, use the profile or top-down. */
   view?: SceneView
   eightDirections?: boolean
   baseDirection?: SceneDirectionId
@@ -161,12 +162,12 @@ export async function importScene(lib: Library, { file, name, profileId, view: c
   if (profileId !== undefined && !/^[\w-]+$/.test(profileId)) throw new Error('게임 프로필을 다시 골라 주세요.')
   if (chosenView !== undefined && !Object.hasOwn(SCENE_DIRECTIONS, chosenView)) throw new Error('시점은 탑다운, 쿼터뷰, 옆모습 중에서 골라 주세요.')
   const profile = profileId ? await readProfile(lib, profileId) : null
-  const view = profile ? profile.camera ?? (profile.view === 'side' ? 'side' : 'top-down') : chosenView ?? 'top-down'
+  const view = chosenView ?? (profile ? assetViewpoint(profile) : 'top-down')
   const eight = eightDirections === true && view !== 'side'
   const base = baseDirection && SCENE_DIRECTIONS[view].slice(0, eight ? 8 : 4).some((id) => id === baseDirection) ? baseDirection : undefined
   const { bytes, info } = await readSceneSource(file)
   return createAsset(lib, {
-    kind: 'character', method: SCENE_METHOD, name: name.trim(),
+    kind: 'character', method: SCENE_METHOD, name: name.trim(), viewpoint: view,
     ...(profile && { profile: { gameId: profile.gameId, version: profile.version } })
   }, async (asset) => {
     const stored = await asset.blobs.put(bytes, 'glb')

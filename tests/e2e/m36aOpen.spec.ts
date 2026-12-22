@@ -14,7 +14,7 @@ import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import type { OpenRequest } from '../../src/shared/openRequest'
-import { openNewAsset } from './newAsset'
+import { openNewAsset, pickMethod } from './newAsset'
 import { button, tab } from './w74LnFixture'
 import { toStageScreen } from './stageScreen'
 import { writeTestSettings } from './taskFixture'
@@ -176,7 +176,7 @@ test('W102 앱에서 연 경로는 새 에셋으로, 게임에서 연 경로는 
     await tab(page, /^에셋 /).click()
     await openNewAsset(page)
     await button(page, '이펙트').click()
-    await button(page, '값으로 만들기').click()
+    await pickMethod(page, '값으로 만들기', '만드는 법')
     const name = page.getByLabel('이름', { exact: true })
     const request = page.getByLabel('말로 요청 (선택)')
     await name.fill('손으로 그린 불꽃')

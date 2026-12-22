@@ -19,7 +19,7 @@ import { edgeShape, proposedEdge, type TileEdgeFile } from '../../src/shared/til
 import { prepareTaskFixture } from './taskFixture'
 import { currentStage, expectStepStatus, openStage } from './w82Tabs'
 import { frameFaults } from './frameFaults'
-import { openNewAsset } from './newAsset'
+import { inPanel, openNewAsset, openPart, pickIn } from './newAsset'
 import { backToLibrary, lnFixture } from './w74LnFixture'
 
 const shots = process.env.AIXEL_E2E_SHOTS
@@ -527,14 +527,15 @@ test('W83 E3: 빈 곳 선택, 시험 맵 칠하기, 옆뷰의 방향별 값을 �
     await openNewAsset(page)
     const form = page.locator('.new-screen')
     await form.getByRole('button', { name: '타일셋', exact: true }).click()
-    await form.getByRole('button', { name: '32px', exact: true }).click()
-    await form.getByLabel('타일 구성').selectOption('16')
+    await openPart(page, 'tile')
+    await form.locator('.new-stage-panel').getByRole('button', { name: /32px$/ }).click()
+    await pickIn(page, 'layout', '16장 · 꼭짓점')
     return form
   }
   const make = async (form: Awaited<ReturnType<typeof startForm>>, name: string) => {
+    await openPart(form.page(), 'upper')
     await form.getByRole('combobox', { name: '위 재질', exact: true }).selectOption({ label: `갈색 흙 · ${soil.version.version}판` })
     await form.locator('#new-request').fill('갈색 흙과 빈 곳')
-    await form.locator('.new-more > summary').click()
     await form.locator('#new-name').fill(name)
     await form.getByRole('button', { name: '에셋 만들기', exact: true }).click()
   }
@@ -543,13 +544,15 @@ test('W83 E3: 빈 곳 선택, 시험 맵 칠하기, 옆뷰의 방향별 값을 �
     await fixture.run(async (page) => {
       await page.setViewportSize({ width: 1280, height: 720 })
       const form = await startForm(page)
-      await form.getByLabel('시점', { exact: true }).selectOption('side')
-      const lower = form.getByLabel('아래쪽', { exact: true })
-      await expect(lower).toHaveValue('empty')
-      await expect(form.locator('label').filter({ has: page.getByRole('combobox', { name: '위 재질', exact: true }) })).toHaveText(/^위 재질/)
-      await lower.selectOption('material')
+      await openPart(page, 'view')
+      await form.locator('.new-stage-panel').getByRole('button', { name: /^옆모습/ }).click()
+      await openPart(page, 'upper')
+      await expect(form.getByRole('combobox', { name: '위 재질', exact: true })).toBeVisible()
+      await openPart(page, 'lower')
+      await expect(inPanel(page, '빈 곳')).toHaveAttribute('aria-pressed', 'true')
+      await inPanel(page, '재질').click()
       await expect(form.getByLabel('아래 재질 설명')).toBeVisible()
-      await lower.selectOption('empty')
+      await inPanel(page, '빈 곳').click()
       await expect(form.getByLabel('아래 재질 설명')).toHaveCount(0)
       await make(form, '흙 발판')
       await showMap(page)
@@ -631,13 +634,13 @@ test('W83 E3: 빈 곳 선택, 시험 맵 칠하기, 옆뷰의 방향별 값을 �
 
       await backToLibrary(page)
       const form = await startForm(page)
-      const view = form.getByLabel('시점', { exact: true })
-      const lower = form.getByLabel('아래쪽', { exact: true })
-      await view.selectOption('quarter')
-      await expect(lower).toHaveValue('material')
-      await view.selectOption('top-down')
-      await expect(lower).toHaveValue('material')
-      await lower.selectOption('empty')
+      for (const view of [/^쿼터뷰/, /^탑다운/]) {
+        await openPart(page, 'view')
+        await form.locator('.new-stage-panel').getByRole('button', { name: view }).click()
+        await openPart(page, 'lower')
+        await expect(inPanel(page, '재질')).toHaveAttribute('aria-pressed', 'true')
+      }
+      await inPanel(page, '빈 곳').click()
       await make(form, '흙 바닥')
       await showMap(page)
       await openEdge(page)
