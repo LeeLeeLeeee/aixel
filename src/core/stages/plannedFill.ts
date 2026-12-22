@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises'
+import { readFile, readdir } from 'node:fs/promises'
 import { join, win32 } from 'node:path'
 import { isDeepStrictEqual as equal } from 'node:util'
 import { planPictureKey, type AiMotionPlan } from '../../shared/motionPlan'
@@ -15,7 +15,8 @@ import { motionReferenceImage, sameSource, type MotionSettings } from './motions
 import type { serializeMotionRun } from './motionRuns'
 import { parsePictureRegions, pictureInputHash } from './picturePixels'
 import { recentred, wideOf, widened } from './planCanvas'
-import { celKey, handEditedCuts, paintedBox, planPixelInput, readPlanChecks, type PlanCheckFile } from './plannedMotion'
+import { celKey, handEditedCuts, isSizeOff, paintedBox, planPixelInput, readPlanChecks, type PlanCheckFile } from './plannedMotion'
+import { areaTargets, canResize } from './redrawFit'
 import { readPinned } from './state'
 
 type Stage = StageStore<PixelDocument>
@@ -35,6 +36,8 @@ export type RunRecord = {
 
 export interface SavedSheet {
   runId: string
+  /** The cuts are not empty: their drawing came in at another size than the cuts beside it, and is scaled again (W145). */
+  resize?: true
   sheetHash: string
   cells: { cutId: string; regions: PictureRegion[]; redrawFit?: RedrawFit }[]
   /** The canvas width it was drawn for, when the motion's canvas was widened after it. */
@@ -80,8 +83,8 @@ export function floorReferences(settings: MotionSettings, draft: Draft, checks: 
 
 // The accepted run has the region answers. Its sheet may come from a separate, failed drawing run.
 // Never follow absolute paths in a snapshot, including the paths of libraries copied to a new location.
-async function savedSheet(asset: AssetHandle, stage: Stage, settings: MotionSettings, draft: Draft, gaps: string[]) {
-  const runId = settings.aiPlan?.fillRunId ?? draft.origin?.runId
+async function savedSheet(asset: AssetHandle, stage: Stage, settings: MotionSettings, draft: Draft, gaps: string[], resizeFrom?: string) {
+  const runId = resizeFrom ?? settings.aiPlan?.fillRunId ?? draft.origin?.runId
   if (!runId || draft.origin?.inputs[0]?.assetId !== asset.meta.assetId || settings.source.assetId !== asset.meta.assetId ||
       !sameSource(draft.origin.inputs[0], settings.source)) throw new Error('저장한 실행의 기준 그림이 다릅니다.')
   const plan = settings.aiPlan!
@@ -134,7 +137,7 @@ async function savedSheet(asset: AssetHandle, stage: Stage, settings: MotionSett
       !equal(palette, source.palette) || !equal(output.palette, palette) || sheet.width < input.columns || sheet.height < input.rows ||
       output.cellStep !== sheet.width / input.columns / Math.max(input.width, height)) throw new Error('저장한 시트의 크기, 칸 순서 또는 팔레트가 다릅니다.')
   if (!(output.step > 0) || !equal(record.scale, { step: output.step, cellStep: output.cellStep }) ||
-      !equal(record.scale, await readJson(scalePath(stage)))) throw new Error('저장한 시트와 작업본의 축척이 다릅니다.')
+      (!resizeFrom && !equal(record.scale, await readJson(scalePath(stage))))) throw new Error('저장한 시트와 작업본의 축척이 다릅니다.')
   const drawn = record.drawn
   if (!drawn || output.cuts.length !== input.cuts.length) throw new Error('저장한 컷 검사 기록이 없습니다.')
   const checks = await readPlanChecks(stage)
@@ -149,7 +152,7 @@ async function savedSheet(asset: AssetHandle, stage: Stage, settings: MotionSett
     const check = record.checks[cutId]
     if (result.cutId !== cutId || result.cell !== cell || !check || drawn.includes(cutId) !== !!check.image ||
         !regions || parsePictureRegions(regions).length !== regions.length) throw new Error('저장한 부위 또는 컷 검사 기록이 맞지 않습니다.')
-    if (gaps.includes(cutId) && check.image === null && result.drawn && !unfit(cutId)) send.push(cutId)
+    if (gaps.includes(cutId) && check.image === (resizeFrom ? celKey(draft.document, cutId) : null) && result.drawn && !unfit(cutId)) send.push(cutId)
     const redrawFit = record.fits?.[cutId]
     if (!equal(redrawFit, result.redrawFit) || (result.drawn && !!input.cuts[i].redrawFit !== !!redrawFit) ||
         (redrawFit && (!Number.isFinite(redrawFit.step) || redrawFit.step <= 0))) {
@@ -174,17 +177,40 @@ async function savedSheet(asset: AssetHandle, stage: Stage, settings: MotionSett
   }
   rows.sort((a, b) => a - b)
   const fill: SavedSheet = {
-    runId, sheetHash, cells, ...(input.width !== width && { sheetWidth: input.width }), floor: rows[Math.floor(rows.length / 2)], floorKey: hashJson(refs), guessedFloor, unverifiedRegions
+    runId, sheetHash, cells, ...(resizeFrom && { resize: true }), ...(input.width !== width && { sheetWidth: input.width }), floor: rows[Math.floor(rows.length / 2)], floorKey: hashJson(refs), guessedFloor, unverifiedRegions
   }
   return { fill, send, previousScale: record.scale, kept: kept.length }
 }
 
 export async function plannedFill(asset: AssetHandle, stage: Stage, settings: MotionSettings, draft: Draft, hand?: string[]) {
   const gaps = await emptyCuts(stage, settings, draft, hand)
-  if (!gaps.length) return
+  if (!gaps.length) return resizeFill(asset, stage, settings, draft, hand)
   try {
     return await savedSheet(asset, stage, settings, draft, gaps)
   } catch (error) {
     return { reason: error instanceof Error && error.message.startsWith('저장한') ? error.message : '저장한 실행 파일이 없거나 기준 그림이 다릅니다.' }
+  }
+}
+
+/** W145: a cut stopped for its size, when its sheet is still here and the cuts beside it say how large it should be. */
+async function resizeFill(asset: AssetHandle, stage: Stage, settings: MotionSettings, draft: Draft, hand?: string[]) {
+  const plan = settings.aiPlan!
+  if (!plan.pose) return
+  const checks = await readPlanChecks(stage)
+  const off = plan.cuts.map(({ cutId }) => cutId).filter((id) => isSizeOff(checks[id], celKey(draft.document, id)))
+  if (!off.length) return
+  const edited = hand ?? await handEditedCuts(stage, draft, off)
+  const targets = await areaTargets(asset, draft.document, settings, checks, off)
+  const cuts: string[] = []
+  for (const id of off) if (!edited.includes(id) && await canResize(asset, draft.document, id, targets[id])) cuts.push(id)
+  if (!cuts.length) return
+  const names = (await readdir(join(stage.dir, 'plan-runs'))).filter((name) => name.endsWith('.json')).sort().reverse()
+  for (const name of names) {
+    const record = await readJson(join(stage.dir, 'plan-runs', name)) as RunRecord
+    // Held to its neighbours once already: the same drawing would come out the same.
+    const own = cuts.filter((id) => record.checks[id]?.image === celKey(draft.document, id) && !record.fits?.[id])
+    if (!own.length) continue
+    const saved = await savedSheet(asset, stage, settings, draft, own, name.slice(0, -'.json'.length)).catch(() => null)
+    if (saved) return saved
   }
 }

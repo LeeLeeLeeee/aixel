@@ -441,4 +441,62 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     await widenPlan(at, after.aiPlan!.widen!.wide)
     expect(await offered()).toMatchObject({ frameIds: [cuts[4]] })
   }, 60_000)
+
+  it('W145: 작게 그려진 컷은 이웃 컷의 크기로 들어오고, 이미 막힌 컷은 저장한 시트로 다시 처리한다', async () => {
+    const name = '작은 컷 공격'
+    const made = await poseSession(target(), { type: 'create', name, request: '', template: 'humanoid-attack' }, options)
+    await poseSession(target(), { type: 'draw', id: made.view!.id, hash: made.view!.hash }, options)
+    const stage = await stageOf(name)
+    const at = { ...target(), stageId: stage.stageId }
+    const cuts = (await readMotion(stage)).aiPlan!.cuts.map(({ cutId }) => cutId)
+    /** Draws the model sheet with one cell's figure at 0.7 of its size, and takes it. */
+    const draw = async (task: RunTask, small: number) => {
+      const { prepared, folder } = await run(name, task)
+      const { columns } = JSON.parse(await readFile(join(folder, 'pose-sheet.json'), 'utf8'))
+      const guide = decodePng(await readFile(join(folder, 'reference-02.png')))
+      const sheet = blankImage(guide.width, guide.height)
+      const cell = guide.width / columns
+      const [left, top] = [(small % columns) * cell, Math.floor(small / columns) * cell]
+      for (let y = 0; y < guide.height; y++) for (let x = 0; x < guide.width; x++) {
+        const inside = x >= left && x < left + cell && y >= top && y < top + cell
+        const [gx, gy] = inside ? [left + cell / 2 + (x - left - cell / 2) / 0.7, top + cell / 2 + (y - top - cell / 2) / 0.7].map(Math.floor) : [x, y]
+        if (inside && (gx < left || gx >= left + cell || gy < top || gy >= top + cell)) continue
+        if (pixelAt(guide, gx, gy) !== '#ffffff') setPixel(sheet, x, y, '#e0a458')
+      }
+      await writeFile(join(folder, 'out', 'candidate-1.png'), encodePng(sheet))
+      const runId = `w145-${runs}`
+      const result = await completeMotionCli(prepared, folder, '', () => {}, undefined, runId, pixels)
+      await acceptMotion(prepared, result!, runId)
+      const dir = join((await openAsset(lib, assetId)).dir, 'runs', runId)
+      await cp(folder, join(dir, 'work'), { recursive: true })
+      await writeFile(join(dir, 'prepared.json'), JSON.stringify(serializeMotionRun(prepared)))
+      await writeFile(join(dir, 'run.json'), JSON.stringify({ view: { target: prepared.target, runId, state: 'done', decision: 'accepted' } }))
+      return runId
+    }
+    const area = async (cut: number) => {
+      const { document } = await stage.readDraft()
+      const { data } = await renderFrame(document, { blobs: (await openAsset(lib, assetId)).blobs }, cuts[cut], ['pixel'])
+      return Math.sqrt(data.filter((alpha, i) => i % 4 === 3 && alpha > 0).length)
+    }
+    const runId = await draw({ kind: 'stage' }, 1)
+    const blocked = await openMotion(at)
+    expect(blocked.drawnBlocks!.join()).toContain('2번 컷 · 크기 규격 오류')
+    expect(blocked.aiPlan!.fill).toMatchObject({ resize: true, runId, frameIds: [cuts[1]] })
+    const [small, near] = [await area(1), (await area(0) + await area(2)) / 2]
+    expect(small / near).toBeLessThan(0.8)
+    const others = await Promise.all([0, 2, 3, 4].map(area))
+
+    const job = await run(name, { kind: 'redo', fillFrom: runId, redo: { kind: 'cuts', reason: '', frameIds: [cuts[1]] } })
+    const filled = await completeMotionCli(job.prepared, job.folder, '', () => {}, undefined, `w145-${runs}`, pixels)
+    await acceptMotion(job.prepared, filled!, `w145-${runs}`)
+    expect(Math.abs(await area(1) / near - 1)).toBeLessThan(0.05)
+    expect(await Promise.all([0, 2, 3, 4].map(area))).toEqual(others)
+    const after = await openMotion(at)
+    expect([after.drawnBlocks ?? [], after.aiPlan!.fill]).toEqual([[], undefined])
+
+    // Drawn again alone and too small: it comes in at the right size.
+    await draw({ kind: 'redo', redo: { kind: 'cuts', frameIds: [cuts[3]], reason: '팔을 내림' } }, 0)
+    expect(Math.abs(await area(3) / ((await area(2) + await area(4)) / 2) - 1)).toBeLessThan(0.05)
+    expect((await openMotion(at)).drawnBlocks ?? []).toEqual([])
+  }, 60_000)
 })

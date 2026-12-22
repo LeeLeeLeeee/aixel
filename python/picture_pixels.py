@@ -598,6 +598,15 @@ def fit_redraw(spec, target, mapped, step, sample):
     def defer(reason):
         return original, dict(record, warning="이웃 컷 보정 보류 · " + reason)
 
+    if "area" in target:
+        # A pose changes the height, not how much is painted: the area is held to the cuts beside it (W145).
+        ratio = np.count_nonzero(draft[..., 3]) ** .5 / target["area"]
+        if abs(ratio - 1) <= rules["areaTolerance"]:
+            return original, record
+        if not 1 / rules["areaReach"] <= ratio <= rules["areaReach"]:
+            return defer("이웃 컷과 크기 차이가 너무 큽니다.")
+        step = float(step * ratio)
+        return sample(step), dict(record, step=step)
     rows, cols = np.nonzero(draft[..., 3])
     if foot is None or floor is None or int(rows.max()) - foot > rules["footTolerance"]:
         return defer("디딤발 위치를 확인해 주세요.")
@@ -689,7 +698,7 @@ def render(spec, cell, cut, step, pitch, palette, folder, result, reference, acc
     elif cut["grounded"] and floor is not None:
         if foot_y is not None:
             y = floor - foot_y
-        elif not cut.get("redrawFit"):
+        elif "height" not in (cut.get("redrawFit") or {}):
             if cut["cutId"] in spec.get("editCuts", []):
                 y = floor - int(sy.max())
             result["warnings"].append("지지발 위치를 확인해 주세요.")

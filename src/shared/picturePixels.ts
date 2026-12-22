@@ -16,8 +16,9 @@ export type PictureRegion = {
   outline?: [number, number][] // inner contour in the same coordinates as box, required for editing
   part: 'face' | 'hand' | 'color' | 'foot'
 }
-export interface RedrawTarget { height: number; floor?: number }
-export interface RedrawFit extends RedrawTarget {
+/** What the cuts beside a redrawn one say of its size: a walk's height and floor, or a pose's painted area (its square root, W145). */
+export type RedrawTarget = { height: number; floor?: number; area?: undefined } | { area: number; height?: undefined; floor?: undefined }
+export type RedrawFit = RedrawTarget & {
   step: number
   groundY: number | null // actual placement floor, including the fallback on a deferred fit
   warning?: string
