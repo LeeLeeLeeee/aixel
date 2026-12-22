@@ -1585,8 +1585,9 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     }
     if (stage.state === 'confirmed' && p.onSend && exportBase?.versions.length) {
       const onSend = p.onSend
+      const left = navigation?.basis?.next
       return {
-        next: { id: 'send', label: '게임에 보내기', disabledWhy: mapped ? null : exportBase.sendWhy ?? null, run: () => onSend() },
+        next: left && left.id !== 'send' ? left : { id: 'send', label: '게임에 보내기', disabledWhy: mapped ? null : exportBase.sendWhy ?? null, run: () => onSend() },
         secondary: directionStage ? [...secondary, directionRequestCommand] : secondary
       }
     }
@@ -1597,6 +1598,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   }
   const inPlace = inspect || directionsWorkspace && (waiting || going || upstreamShown || stopped?.state === 'failed')
   const directionTodo = directionsWorkspace || inspect && (going || waiting || archive) ? directionCommands() : null
+  const left = navigation?.basis
+  const recommendation = left?.reason && directionTodo && directionTodo.next === left.next ? { label: left.next.label, reason: left.reason } : undefined
   const purpose = stagePurpose(traits, stage.def.id, step?.kind === 'underlay')
   // The words and buttons of the step; which step it is (and whether its button is orange) comes from nextStep.
   const nextNode = ((): React.ReactNode => {
@@ -2329,7 +2332,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           if (!stage.kindPanel?.layered) p.onEditor(stage.def.id, graph.method)
         }} onSent={p.onGraphChanged} /> : null}
       <CharacterStageFrame root={root} onLibrary={p.onLibrary} state={chip?.text ?? shownTitle} note={stageNote}
-        navigation={navigation && (directionsWorkspace || inspect) && navigation.todo ? { ...navigation, todo: { ...navigation.todo, name: stage.def.label, ...(p.todoRunId && { run: run ?? stopped ?? undefined }) } } : undefined}
+        navigation={navigation && (directionsWorkspace || inspect) && navigation.todo ? { ...navigation, todo: { ...navigation.todo, name: stage.def.label, recommendation, ...(p.todoRunId && { run: run ?? stopped ?? undefined }) } } : undefined}
         secondary={directionTodo?.secondary}
         canvasBar={mapped ? canvasBar : undefined}
         bar={<>

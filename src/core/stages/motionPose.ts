@@ -271,7 +271,7 @@ export async function poseSession(target: Target, action: PoseAction, options: O
     const amount = previous ? copy.amounts?.[dir] : session.directions.find(d => d.dir === dir)?.amount
     return { fit, frames: projectMotion(fit, previous ? restored(previous) : document, amount) }
   }
-  if (!redraw && session.directions.some(d => d.redrawn)) throw new Error('모형을 보고 새로 그리는 동작입니다. 「확정하고 그리기」로 확정해 주세요.')
+  if (!redraw && session.directions.some(d => d.redrawn)) throw new Error('모형을 보고 새로 그리는 동작입니다. 「자세 정하고 그리기」를 눌러 주세요.')
   const nameOf = (dir: Direction) => dir === base.dir ? copy.name : `${copy.name}-${dir}`
   const stageOf = (dir: Direction) => new StageStore<PixelDocument>(asset, motionStageId(asset.meta.motions[nameOf(dir)]))
   const registered = session.directions.filter(d => d.registered).map(d => stageOf(d.dir))

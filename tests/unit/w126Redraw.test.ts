@@ -11,11 +11,12 @@ import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/c
 import { documentHash, StageStore } from '../../src/core/stage'
 import { poseSession } from '../../src/core/stages/motionPose'
 import { acceptMotion, completeMotionCli, prepareMotionCli, prepareMotionRun } from '../../src/core/stages/motionRuns'
-import { motionStageId, openMotion, readMotion } from '../../src/core/stages/motions'
+import { listMotions, motionStageId, openMotion, readMotion } from '../../src/core/stages/motions'
 import { savePlannedCuts, readPlanRules } from '../../src/core/stages/plannedMotion'
 import { processPicture } from '../../src/core/stages/picturePixels'
 import type { RunPicturePixels } from '../../src/core/stages/plannedRuns'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
+import { motionPictureWords } from '../../src/shared/motions'
 import type { RunTask, RunWorker } from '../../src/shared/runs'
 import { topDownPerson } from '../fixtures/topDownPerson'
 import { requirePrereqs } from '../testPrereqs'
@@ -84,6 +85,8 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     expect(session.directions.map(({ dir, ready, drawable, redrawn }) => [dir, ready, !!drawable, !!redrawn])).toEqual([
       ['s', false, true, true], ['e', false, true, true], ['n', false, true, true], ['w', false, false, false]
     ])
+    const { motions } = await listMotions(target())
+    expect(motions.map((motion) => [motion.name, motionPictureWords(motion)])).toEqual([['걷기', '자세 정함 · 그림 전'], ['걷기-e', '자세 정함 · 그림 전'], ['걷기-n', '자세 정함 · 그림 전']])
     const doc = session.view!.document as MotionDoc
     const settings = await Promise.all(['걷기', '걷기-e', '걷기-n'].map(async (name) => readMotion(await stageOf(name))))
     expect(settings.map(({ source }) => source.stageId)).toEqual(['04-touch', '07-directions', '07-directions'])

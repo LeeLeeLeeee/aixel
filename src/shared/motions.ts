@@ -248,6 +248,13 @@ export interface MotionSummary {
   direction?: { dir: Direction; of: string }
 }
 
+/** How far a motion's picture is, said the same on every screen: a pose alone is never called 「확정」. */
+export function motionPictureWords({ version, hasDraft, draftChanged, poseId, drawnFrom }: Pick<MotionSummary, 'version' | 'hasDraft' | 'draftChanged' | 'poseId' | 'drawnFrom'>): string {
+  if (version !== null) return draftChanged ? `작업본 · 그림 확정 ${version}판` : `그림 확정 · ${version}판`
+  if (hasDraft) return '그림 확정 전'
+  return poseId || drawnFrom ? '자세 정함 · 그림 전' : '그림 전'
+}
+
 export interface MotionRebuildState {
   going: boolean
   at: string | null

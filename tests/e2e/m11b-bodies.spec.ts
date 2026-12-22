@@ -343,7 +343,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
             await shot(page, `${body.key}-plan-${clip}`)
             await pose.getByText('▶ 원래 속도', { exact: true }).click()
             await pose.locator('header button.primary').click()
-            await expect(pose.getByRole('status')).toContainText('키 확정', { timeout: 30_000 })
+            await expect(pose.getByRole('status')).toContainText('자세 정함', { timeout: 30_000 })
             await pose.getByRole('button', { name: '다듬기 · AI', exact: true }).click()
 
             const work = page.locator('.motion-polish')

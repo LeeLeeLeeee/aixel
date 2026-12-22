@@ -355,7 +355,9 @@ test('W100 B12 · 방향 그림과 위치 검사, 정확한 부위, 보내기를
       await expect(page.locator('.ws-internal-stages')).toHaveCount(0)
       await expect(todo.locator('.ws-next')).toHaveText('부위 만들기')
       await button(page, '방향 그림 열기').click()
-      await todo.getByRole('button', { name: '게임에 보내기', exact: true }).click()
+      // 방향별 부위가 남았으므로 보내기보다 그 부위를 먼저 추천한다. 보내기는 지도에서 연다.
+      await expect(todo.locator('.ws-next')).toHaveText('오른쪽 위 부위 만들기')
+      await map.locator('[data-tab=send]').click()
       await expect(map.locator('[data-tab=send]')).toHaveAttribute('aria-current', 'step')
       await expect(page.getByRole('region', { name: '게임에 보내기' })).toBeVisible()
     } finally { await app.close() }

@@ -227,7 +227,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
     onPolish(stageId!, await drawDirections(asset, data, worker))
     return data
   })
-  const status = whole ? '자세 확정' : directions[0].ready ? '키 확정 · 다듬기 대기' : '키 확정 · 부위 판 대기'
+  const status = whole ? '자세 정함' : directions[0].ready ? '자세 정함 · 다듬기에서 그림을 확정해 주세요' : '자세 정함 · 부위 판 대기'
   return <main className="motion-pose" aria-busy={busy}>
     <header>
       <button disabled={busy} onClick={onBack}>‹ 동작</button>
@@ -246,16 +246,16 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
         onClick={() => directions[0].ready ? useParts(!byParts) : onDirection(true)}>부위로 만들기</button>}
       {whole ? <>
         {drawnStage && <button disabled={busy} onClick={() => onPolish(drawnStage, '')}>그림 보기</button>}
-        {undrawn > 0 ? <RunButton pick={pickAI} className="primary" label="확정하고 그리기" generations={undrawn}
+        {undrawn > 0 ? <RunButton pick={pickAI} className="primary" label="자세 정하고 그리기" generations={undrawn}
           disabled={busy || !!workerWhy || seen !== view.hash} title={seen !== view.hash ? '원래 속도로 한 주기를 재생하세요' : workerWhy ?? undefined} onClick={() => void draw()} />
           : <button className="primary" disabled={busy || confirmed || seen !== view.hash}
-            title={seen !== view.hash ? '원래 속도로 한 주기를 재생하세요' : undefined} onClick={() => void draw()}>{confirmed ? '자세 확정됨' : '바뀐 자세 확정'}</button>}
+            title={seen !== view.hash ? '원래 속도로 한 주기를 재생하세요' : undefined} onClick={() => void draw()}>{confirmed ? '자세 정함' : '바뀐 자세 정하기'}</button>}
       </> : <>
       <button className="primary" disabled={busy || mismatch || seen !== view.hash || (confirmed && (!ready || !directions[0].ready))}
         title={seen !== view.hash ? '원래 속도로 한 주기를 재생하세요' : undefined}
         onClick={() => request({ type: 'confirm', id: view.id, hash: view.hash }, status)}>
-        {confirmed ? ready ? '방향 등록' : '키 확정' : '키 컷 확정'} · {ready || (directions.some(d => d.registered) ? '등록됨' : '부위 판 대기')} {doc.cuts.length}컷</button>
-      {!mismatch && directions[0].ready && <RunButton pick={pickAI} label={confirmed && !ready ? '다듬기' : '확정하고 다듬기'}
+        {confirmed ? ready ? '방향 등록' : '자세 정함' : '자세 정하기'} · {ready || (directions.some(d => d.registered) ? '등록됨' : '부위 판 대기')} {doc.cuts.length}컷</button>
+      {!mismatch && directions[0].ready && <RunButton pick={pickAI} label={confirmed && !ready ? '다듬기' : '자세 정하고 다듬기'}
         disabled={busy || !!workerWhy || seen !== view.hash} title={workerWhy ?? undefined} onClick={() => void polish('confirm')} />}
       {polishedStage && !mismatch && <button disabled={busy} onClick={() => onPolish(polishedStage, '')}>다듬기 열기</button>}
       </>}
