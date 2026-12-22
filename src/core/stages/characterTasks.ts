@@ -21,7 +21,7 @@ import { inspectPose, restorePoseVersion, type PoseGuideView } from './poseTaskW
 import { rigLayer, type GuideJointFinding } from './rigStages'
 import { readPixelTask } from './taskCleanup'
 import { designHandoff } from './designPreview'
-import { graphLock, listStagesFromAsset, readDraft, store, versionRef } from './state'
+import { graphLock, sharedRead, listStagesFromAsset, readDraft, store, versionRef } from './state'
 import { bundleBaseMotions } from '../exportBundle'
 
 const taskStages = {
@@ -126,7 +126,7 @@ export async function traceInputs(asset: AssetHandle, graph: StageGraph, refs: I
 
 export async function readCharacterTasks(target: Omit<StageTarget, 'stageId'>): Promise<CharacterTasksWithGuides> {
   const first = await stageAsset(target)
-  return graphLock(first, async () => readCharacterTasksInLock(target, await stageAsset(target)))
+  return sharedRead(first, 'tasks', async () => readCharacterTasksInLock(target, await stageAsset(target)))
 }
 
 async function readCharacterTasksInLock(target: Omit<StageTarget, 'stageId'>, asset: AssetHandle): Promise<CharacterTasksWithGuides> {
