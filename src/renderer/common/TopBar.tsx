@@ -12,16 +12,16 @@ import type { LeaveForError } from '../errors/errorNavigation'
 
 /** The library's run queue, read again whenever a run changes. */
 export function useRunQueue(root: string | null): RunQueueView | null {
-  const [queue, setQueue] = useState<RunQueueView | null>(null)
+  const [snapshot, setSnapshot] = useState<{ root: string; queue: RunQueueView } | null>(null)
   useEffect(() => {
     if (!root) return
     return watchRunQueue(
       () => window.aixelRuns.runQueue(root),
       (read) => window.aixelRuns.onRunChanged(read),
-      setQueue
+      (queue) => setSnapshot({ root, queue })
     )
   }, [root])
-  return root ? queue : null
+  return snapshot?.root === root ? snapshot.queue : null
 }
 
 /** Runs of one asset (newest first), kept up to date from run changes. */

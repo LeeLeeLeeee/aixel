@@ -17,7 +17,7 @@ import { PoseMotionEditor } from './mannequin/PoseMotionEditor'
 import type { MannequinDocKind } from '../shared/mannequinLibrary'
 import { MANNEQUIN_STAGE } from '../shared/mannequin'
 import type { MethodEditorRegistry } from './editor/methodEditors'
-import { Library, type LibTab, type OpenTarget, type SketchCharacterFields } from './library/Library'
+import { Library, type LibTab, type OpenTarget, type TaskOrder, type SketchCharacterFields } from './library/Library'
 import { LibraryEditorExitContext, LibraryEditorMenuContext, type LibraryEditorLeave } from './library/LibraryEditorFrame'
 import { allPictures, type DesignSelection } from './library/InputFields'
 import { StageScreen } from './stage/StageScreen'
@@ -134,11 +134,14 @@ function Screens(): React.JSX.Element {
   const pathDirty = useRef(false)
   const errorNav: ErrorNavigation = {
     canOpen: (destination) => result?.ok === true && hasErrorDestination(result.library, destination),
-    open: ({ assetId, stageId, send, versionId }, errorArrival) => {
+    open: ({ assetId, stageId, send, versionId }, errorArrival, onOpened) => {
       if (!stageId) return false
       const errorVersionId = send || errorArrival ? undefined : versionId
-      return navigate(() => setScreen(!send && errorVersionId === undefined && isMotionStage(stageId) ? { kind: 'motion', assetId, stageId }
-        : { kind: 'stage', assetId, stageId, note: null, send, errorArrival, errorVersionId }))
+      return navigate(() => {
+        onOpened?.()
+        setScreen(!send && errorVersionId === undefined && isMotionStage(stageId) ? { kind: 'motion', assetId, stageId }
+          : { kind: 'stage', assetId, stageId, note: null, send, errorArrival, errorVersionId })
+      })
     },
     arrival: screen.kind === 'stage' && 'errorArrival' in screen ? screen.errorArrival : undefined,
     clearArrival: () => setScreen((current) => current.kind === 'stage' ? { ...current, errorArrival: undefined } : current)
@@ -158,6 +161,7 @@ function Screens(): React.JSX.Element {
     const opened = await openedScreen(delivery, next, ++openSeq.current)
     setOpenNote(opened.note)
     if (!opened.screen) return
+    if (opened.screen.kind === 'path') forgetBackForm()
     setResult(next)
     setScreen(opened.screen)
   }
@@ -206,7 +210,7 @@ function Screens(): React.JSX.Element {
  * `screen: null`: it could not be opened; the window stays where it is.
  */
 async function openedScreen({ request }: OpenDelivery, result: LibraryResult, openId: number): Promise<{ screen: Screen | null; note: string | null }> {
-  const library: Screen = { kind: 'library' }
+  const library: Screen = { kind: 'library', showList: true }
   if (!result.ok) return { screen: null, note: `라이브러리 열기 실패${result.error ? ` · ${result.error}` : ''}` }
   const root = result.library.root
   if (request.screen === 'path') return { screen: { kind: 'path', request: {}, back: library, openId }, note: null }
@@ -249,6 +253,7 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
   onLost: (error: string) => void
   layerExitGuard: { current: LayerExitGuard | null }
 }): React.JSX.Element {
+  const [taskOrder, setTaskOrder] = useState<TaskOrder | null>(null)
   const [poseGuideReturn, setPoseGuideReturn] = useState<PoseGuideReturn | null>(null)
   const library = result?.ok ? result.library : null
   const root = library?.root ?? null
@@ -344,7 +349,7 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
           const note = request ? await startRequestedValueCandidates(library.root, attached.ownerId, request) : undefined
           open({ assetId: attached.ownerId, stageId: EFFECT_VALUES_STAGE, note })
         } else if (request.target) setScreen(back)
-      }} />, 'assets')
+      }} />, back.kind === 'library' && back.tab === 'cleanup' ? 'cleanup' : 'assets')
   }
   if (library && screen.kind === 'effectSet') {
     const { setId } = screen
@@ -472,7 +477,9 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
     initialDoorWall={libraryScreen?.fromWall?.root === library?.root ? libraryScreen?.fromWall?.assetId : undefined}
     sketchId={libraryScreen?.sketchId} sketchVisit={libraryScreen?.sketchVisit} initialTab={libraryScreen?.tab} showList={libraryScreen?.showList} onSketch={(sketchId) => setScreen((current) => current.kind === 'library' ? { ...current, sketchId } : current)}
     bodies={bodies.list} onOpenBody={(id) => setScreen({ kind: 'bodyPlan', id })} onBodiesChanged={bodies.reload}
-    onOpenPalette={(id) => setScreen({ kind: 'palette', id })} />
+    onOpenPalette={(id) => setScreen({ kind: 'palette', id })}
+    onOpenCleanupPath={(request) => setScreen({ kind: 'path', request, back: { kind: 'library', tab: 'cleanup', showList: true } })}
+    taskOrder={taskOrder} setTaskOrder={setTaskOrder} />
   if (library && screen.kind === 'stage' && 'errorVersionId' in screen && screen.errorVersionId !== undefined) {
     const { assetId, stageId, errorVersionId } = screen
     return <ErrorVersionScreen key={JSON.stringify([library.root, assetId, stageId, errorVersionId])}

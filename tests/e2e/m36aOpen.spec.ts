@@ -14,6 +14,8 @@ import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import type { OpenRequest } from '../../src/shared/openRequest'
+import { openNewAsset } from './newAsset'
+import { button, tab } from './w74LnFixture'
 import { toStageScreen } from './stageScreen'
 import { writeTestSettings } from './taskFixture'
 
@@ -153,6 +155,46 @@ test('W70s: 동작 열기 요청은 단계 화면과 같은 기준으로 확정 
     await expect(page.getByRole('textbox', { name: '동작 이름' })).toHaveValue('걷기')
     await expect(openNote).toContainText('「걷기」 동작 없음')
     await expect(page.getByRole('button', { name: '모형 맞추기', exact: true })).toBeEnabled()
+  } finally {
+    await app?.close()
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('W102 앱에서 연 경로는 새 에셋으로, 게임에서 연 경로는 목록으로 돌아간다', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-w102-path-return-'))
+  const userData = join(temp, 'user-data')
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+  try {
+    const { root } = await library(temp, 'A')
+    await writeTestSettings(userData)
+    app = await electron.launch({ args: ['.'], env: { ...process.env, AIXEL_USER_DATA: userData, AIXEL_LIBRARY: '' } })
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    expect(await handOff(userData, { library: root, screen: 'path' })).toBe(0)
+    await tab(page, '팔레트').click()
+    await tab(page, /^에셋 /).click()
+    await openNewAsset(page)
+    await button(page, '이펙트').click()
+    await button(page, '값으로 만들기').click()
+    const name = page.getByLabel('이름', { exact: true })
+    const request = page.getByLabel('말로 요청 (선택)')
+    await name.fill('손으로 그린 불꽃')
+    await request.fill('푸른 테두리')
+    await button(page, '선으로 모양 그리기').click()
+    await expect(pathCanvas(page)).toBeVisible()
+    await button(page, '돌아가기').click()
+    await expect(name).toHaveValue('손으로 그린 불꽃')
+    await expect(request).toHaveValue('푸른 테두리')
+
+    await button(page, '선으로 모양 그리기').click()
+    await expect(pathCanvas(page)).toBeVisible()
+    await expect(button(page, '이펙트 모양')).toHaveAttribute('aria-pressed', 'true')
+    expect(await handOff(userData, { library: root, screen: 'path' })).toBe(0)
+    await expect(button(page, '이펙트 모양')).toHaveAttribute('aria-pressed', 'false')
+    await button(page, '돌아가기').click()
+    await expect(page.locator('.new-screen')).toBeHidden()
+    await expect(button(page, 'A 인형')).toBeVisible()
   } finally {
     await app?.close()
     await rm(temp, { recursive: true, force: true })

@@ -102,8 +102,8 @@ export function PathCard({ root, use: initialUse = 'weaponTip', onEdit, onNew, o
                 onClick={() => onPick ? void choose(p) : edit(ref)}>{p.name}</button>
               <span className="hint">{PATH_USE_WORDS[p.use]} · {p.revision}판</span>
             </div>
-            {onPick ? <button type="button" className="btn btn-sm" aria-label={`${p.name} 경로 고치기`} disabled={busy}
-              onClick={() => edit(picked?.pathId === p.pathId ? picked : ref)}>고치기</button> : null}
+            <button type="button" className="btn btn-sm" aria-label={`${p.name} 경로 고치기`} disabled={busy}
+              onClick={() => edit(picked?.pathId === p.pathId ? picked : ref)}>고치기</button>
             <button type="button" className="btn btn-sm" aria-label={`${p.name} 경로 지우기`} disabled={busy}
               onClick={() => void remove(p)}>지우기</button>
           </div>

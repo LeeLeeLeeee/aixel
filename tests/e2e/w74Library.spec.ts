@@ -4,6 +4,7 @@ import { basename, join, resolve } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import { readCheckSettings, readLibraryCheckDefaults } from '../../src/core/checkSettings'
 import { previewCleanup } from '../../src/core/cleanup'
+import { savePath } from '../../src/core/effectPaths'
 import { createEffectSet } from '../../src/core/effectSets'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { importPicture } from '../../src/core/importPicture'
@@ -659,6 +660,47 @@ test('L14 만든 순과 이름순은 다시 읽어도 자리를 지키고 할 �
       await expect(assetTab).toBeVisible()
       await tab(page, '팔레트').click()
       await expect(tab(page, '팔레트')).toHaveAttribute('aria-selected', 'true')
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('L15 정리에서 경로를 고치고 지우며 기존 에셋의 할 일 순을 지킨다', async () => {
+  const fixture = await lnFixture('정리와 할 일 순')
+  try {
+    await picture(fixture, '가방', true)
+    const bridge = await picture(fixture, '다리', false)
+    await savePath(fixture.library.root, null, { name: '푸른 테두리', meaning: '불꽃의 테두리', kind: 'shape', use: 'effectShape',
+      view: 'side', anchor: 'canvasCenter', backdrop: { width: 48, height: 48 }, closed: false, points: [{ x: 0, y: 0 }, { x: 10, y: 10 }] })
+    await fixture.run(async (page) => {
+      const order = page.getByLabel('목록 순서')
+      const kind = page.getByLabel('에셋 종류')
+      await expect(kind.locator('option', { hasText: '스킬 그림 묶음' })).toHaveCount(0)
+      await order.selectOption('todo')
+      await expect(names(page)).toHaveText(['다리', '가방'])
+      await new StageStore(bridge, '04-touch').commitVersion('human')
+      await picture(fixture, '새로 만든 그림', true)
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+      await expect(names(page)).toHaveText(['새로 만든 그림', '다리', '가방'])
+      await expect(row(page, '다리')).not.toContainText('내 차례')
+
+      const cleanup = tab(page, '정리')
+      await cleanup.click()
+      const paths = page.getByRole('region', { name: '경로', exact: true })
+      await paths.getByRole('button', { name: '푸른 테두리 경로 고치기', exact: true }).click()
+      await expect(page.getByTestId('path-canvas')).toBeVisible()
+      await button(page, '돌아가기').click()
+      await expect(cleanup).toHaveAttribute('aria-selected', 'true')
+      page.once('dialog', (dialog) => dialog.accept())
+      await paths.getByRole('button', { name: '푸른 테두리 경로 지우기', exact: true }).click()
+      await expect(paths.getByText('경로 없음')).toBeVisible()
+
+      await tab(page, '에셋 3').click()
+      await expect(names(page)).toHaveText(['새로 만든 그림', '다리', '가방'])
+      await order.selectOption('name')
+      await order.selectOption('todo')
+      await expect(names(page)).toHaveText(['가방', '다리', '새로 만든 그림'])
     })
   } finally {
     await fixture.dispose()

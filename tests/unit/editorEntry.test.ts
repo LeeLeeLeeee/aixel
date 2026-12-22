@@ -54,8 +54,10 @@ describe('편집기를 열고 돌아가기', () => {
     expect(pathEditorBack(fromPalette, {})).toBe(fromPalette)
     expect(pathEditorBack(fromPalette, { open: { pathId: 'p1', revision: 1 } })).toBe(fromPalette)
     // 새 에셋 만들기의 「선으로 모양 그리기」 has a target and goes back to the form as it was.
-    const shape = { use: 'effectShape', target: { kind: 'valueLayer', assetId: null, name: '불꽃' } } as const
-    expect(pathEditorBack({ kind: 'library' }, shape)).toEqual({ kind: 'library' })
+    const shape = { use: 'effectShape', target: {
+      kind: 'valueLayer', assetId: null, name: '불꽃', newEffect: { gameId: null, palette: null, request: '푸른 불꽃' }
+    } } as const
+    expect(pathEditorBack({ ...fromPalette, showList: true }, shape)).toEqual({ kind: 'library' })
     const motion: MotionOrigin = { kind: 'motion', assetId: 'soldier', stageId: null }
     expect(pathEditorBack(motion, {})).toBe(motion)
   })

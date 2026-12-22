@@ -20,7 +20,7 @@ export interface ErrorArrival {
 
 export interface ErrorNavigation {
   canOpen(destination: ErrorDestination): boolean
-  open(destination: ErrorDestination, arrival?: ErrorArrival): boolean
+  open(destination: ErrorDestination, arrival?: ErrorArrival, onOpened?: () => void): boolean
   arrival?: ErrorArrival
   clearArrival(): void
 }

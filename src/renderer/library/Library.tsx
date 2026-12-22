@@ -3,6 +3,8 @@ import { MATERIAL_FINISH_STAGE } from '../../shared/tileKinds'
 import { CleanupCard } from './CleanupCard'
 import { BodyPlanCard, MannequinCard } from './MannequinCard'
 import { PaletteCard } from './PaletteCard'
+import { PathCard } from '../effects/PathCard'
+import type { PathOpenRequest } from '../effects/pathNav'
 import { useEffectSetNav } from '../effects/effectSetNav'
 import { fixLeftPick, libraryPage, madeIds, madeSummary, unsentVersions, type BatchOutcome, type DesignStart, type LibraryPage, type MadeNotice } from './libraryModel'
 import { askDesignStep } from '../workspace/characterTabs'
@@ -41,6 +43,11 @@ const ASSET_SORT_KEY = 'aixel:library-asset-sort'
 const SET_KIND = 'effect-set'
 const SET_LABEL = '스킬 그림 묶음'
 
+export interface TaskOrder {
+  root: string
+  ids: string[]
+}
+
 type ListRow = {
   id: string
   name: string
@@ -60,6 +67,10 @@ function rememberedSort(): AssetSort {
 
 function compareNames(a: ListRow, b: ListRow): number {
   return a.name.localeCompare(b.name, 'ko') || a.id.localeCompare(b.id)
+}
+
+function compareCreated(a: ListRow, b: ListRow): number {
+  return (b.createdAt ?? '').localeCompare(a.createdAt ?? '') || compareNames(a, b)
 }
 
 function setRow(set: EffectSetSummary): ListRow {
@@ -129,13 +140,16 @@ function useStageViews(library: LibraryView | null): { views: Map<string, StageV
 
 export type { LibTab } from './LibraryEditorFrame'
 
-export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpenDoc, bodies, onOpenBody, onBodiesChanged, onOpenPalette, initialDesign, initialBody, initialDoorWall, sketchId, sketchVisit, initialTab, showList, onSketch }: {
+export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpenDoc, bodies, onOpenBody, onBodiesChanged, onOpenPalette, onOpenCleanupPath, taskOrder, setTaskOrder, initialDesign, initialBody, initialDoorWall, sketchId, sketchVisit, initialTab, showList, onSketch }: {
   hidden?: boolean; result: LibraryResult | null; onResult: (r: LibraryResult) => void; onOpen: (t: OpenTarget) => void; onOpenDoc: (kind: MannequinDocKind, id: string) => void
   onOpenDesign?: (t: OpenTarget) => void
   /** M11b 몸 틀: the library's plans (new characters pick one), opening a user plan, and reading them again. */
   bodies: BodyPlanList | null; onOpenBody: (id: string) => void; onBodiesChanged: () => void
   /** M26: opens 「라이브러리 › 팔레트 › 이름」. */
   onOpenPalette: (paletteId: string) => void
+  onOpenCleanupPath: (request: PathOpenRequest) => void
+  taskOrder: TaskOrder | null
+  setTaskOrder: (order: TaskOrder | null) => void
   initialDesign?: DesignSelection
   initialBody?: SketchCharacterFields
   /** W96: a box wall set's 「이 벽에 맞는 문틀 벌 만들기」: the new-asset screen opens as 문틀 벌 with it picked. */
@@ -254,25 +268,24 @@ export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpen
       })
     return [...assets, ...library.effectSets.map(setRow)]
   }, [library, views, runs, now, motionActions, queue])
-  // In task order, keep positions until the next library read.
-  const [taskOrder, setTaskOrder] = useState<{ library: LibraryView; positions: Map<string, number> } | null>(null)
-  const settled = read && queue !== null
-  useEffect(() => {
-    if (sort !== 'todo' || !library || !settled || taskOrder?.library === library) return
-    const ordered = [...rows].sort((a, b) => todoOrder(a, b) || compareNames(a, b))
-    setTaskOrder({ library, positions: new Map(ordered.map(({ id }, index) => [id, index])) })
-  }, [library, settled, sort, taskOrder, rows])
+  const root = library?.root ?? null
+  const order = taskOrder?.root === root ? taskOrder : null
+  const settled = read && queue !== null && motionActions !== null
+  const positions = useMemo(() => new Map(order?.ids.map((id, index) => [id, index])), [order])
   const sorted = useMemo(() => {
-    const positions = taskOrder?.positions
-    const at = (row: ListRow): number => positions?.get(row.id) ?? Number.MAX_SAFE_INTEGER
-    return [...rows].sort((a, b) => {
-      if (sort === 'created') return (b.createdAt ?? '').localeCompare(a.createdAt ?? '') || compareNames(a, b)
-      if (sort === 'todo') return at(a) - at(b) || compareNames(a, b)
-      return compareNames(a, b)
-    })
-  }, [rows, sort, taskOrder])
+    if (sort === 'created') return [...rows].sort(compareCreated)
+    if (sort === 'name') return [...rows].sort(compareNames)
+    if (!order) return [...rows].sort((a, b) => todoOrder(a, b) || compareNames(a, b))
+    const at = (row: ListRow): number => positions.get(row.id) ?? -1
+    return [...rows].sort((a, b) => at(a) - at(b) || compareCreated(a, b))
+  }, [rows, sort, order, positions])
+  // Keep the captured order across reads and editor visits. Add newly seen rows ahead of the captured rows.
+  useEffect(() => {
+    if (sort !== 'todo' || !root || !settled) return
+    if (order && rows.length === order.ids.length && rows.every(({ id }) => positions.has(id))) return
+    setTaskOrder({ root, ids: sorted.map(({ id }) => id) })
+  }, [sort, root, settled, order, rows, positions, sorted, setTaskOrder])
   const kinds = new Map(sorted.map((row) => [row.kind, row.kindLabel]))
-  kinds.set(SET_KIND, SET_LABEL)
   const pickedKind = kinds.has(kind) ? kind : 'all'
   const matching = sorted.filter((row) => (pickedKind === 'all' || row.kind === pickedKind)
     && row.name.toLocaleLowerCase('ko').includes(search.trim().toLocaleLowerCase('ko')))
@@ -280,7 +293,6 @@ export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpen
   const shown = matching.filter((row) => filter === 'all' || row.status?.chip?.tone === filter)
 
   // W66g 리뷰 5: another library: the last one's notice, its 「시안 다시 보내기」 and its 「방금 만듦」 marks go.
-  const root = library?.root ?? null
   useEffect(() => {
     dispatch({ type: 'otherLibrary' })
     setSketchBackTab(null)
@@ -324,6 +336,7 @@ export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpen
     setOpening(true)
     try {
       const next = await window.aixel.openLibrary()
+      if (next.ok) setTaskOrder(null)
       if (next.ok && next.library.root !== library?.root && sketchId) onSketch()
       onResult(next)
     } finally {
@@ -390,7 +403,11 @@ export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpen
           <BodyPlanCard key={`bodies:${library.root}`} active={tab === 'bodies' && !making && !hidden} root={library.root} bodies={bodies} onOpenBody={onOpenBody} onBodiesChanged={onBodiesChanged}
             sketchId={sketchId} newSketch={newSketch} onSketch={onSketch} onCloseSketch={closeBodySketch} />
           {tab === 'motions' ? <MannequinCard key={`motions:${library.root}`} active={!making && !hidden} root={library.root} onOpen={onOpenDoc} bodies={bodies} /> : null}
-          {tab === 'cleanup' ? <CleanupCard key={JSON.stringify([library.root, library.libraryId])} library={library} /> : null}
+          {tab === 'cleanup' ? <>
+            <CleanupCard key={JSON.stringify([library.root, library.libraryId])} library={library} />
+            <PathCard key={library.root} root={library.root}
+              onEdit={(open) => onOpenCleanupPath({ open })} onNew={(use) => onOpenCleanupPath({ use })} />
+          </> : null}
         </div> : null}
         {library && tab === 'assets' ? (
           <div id="lib-tab-panel" role="tabpanel" aria-labelledby="lib-tab-assets">
@@ -411,6 +428,7 @@ export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpen
                 <select className="input" aria-label="목록 순서" value={sort} onChange={(e) => {
                   const picked = ASSET_SORTS.find(([id]) => id === e.target.value)
                   if (!picked) return
+                  setTaskOrder(null)
                   setSort(picked[0])
                   localStorage.setItem(ASSET_SORT_KEY, picked[0])
                 }}>
@@ -422,8 +440,9 @@ export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpen
             {notice ? <MadeNoticeBar notice={notice} root={library.root} now={now} limit={queue?.limit} onOpenDesign={onOpenDesign ?? onOpen} resending={resending} canResend={resend !== null}
               onResend={(o) => void resendDesign(o)} onFixLeft={() => { askFor(fixLeftPick(notice)); dispatch({ type: 'fixLeft' }) }} onClose={() => dispatch({ type: 'closeNotice' })} /> : null}
             {rows.length === 0 ? <EmptyLibraryNote root={library.root} onNew={newAsset} /> : null}
-            {rows.length > 0 && shown.length === 0 ? <div className="note lib-empty"><p>맞는 에셋 없음</p><button type="button" className="btn" onClick={() => { setSearch(''); setKind('all'); setFilter('all') }}>모든 에셋 보기</button></div> : null}
-            {shown.length > 0 ? <AssetTable rows={shown} onOpen={onOpen} justMade={justMade} remake={remake} onRemake={(assetId) => void remakeAsset(library.root, assetId)} /> : null}
+            {rows.length > 0 && sort === 'todo' && !order && <p className="hint" role="status">할 일 읽는 중</p>}
+            {rows.length > 0 && (sort !== 'todo' || order) && shown.length === 0 ? <div className="note lib-empty"><p>맞는 에셋 없음</p><button type="button" className="btn" onClick={() => { setSearch(''); setKind('all'); setFilter('all') }}>모든 에셋 보기</button></div> : null}
+            {shown.length > 0 && (sort !== 'todo' || order) ? <AssetTable rows={shown} onOpen={onOpen} justMade={justMade} remake={remake} onRemake={(assetId) => void remakeAsset(library.root, assetId)} /> : null}
           </div>
         ) : null}
       </main>

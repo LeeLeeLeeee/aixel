@@ -41,7 +41,7 @@ const result: LibraryResult = { ok: true, library: { root: '/lib', name: '온보
 
 const renderLibrary = (): string => renderToStaticMarkup(h(StageSettingsProvider, null, h(Library, {
   result, onResult: () => {}, onOpen: () => {}, onOpenDoc: () => {}, bodies: null, onOpenBody: () => {}, onBodiesChanged: () => {},
-  onOpenPalette: () => {}, onSketch: () => {}
+  onOpenPalette: () => {}, onOpenCleanupPath: () => {}, taskOrder: null, setTaskOrder: () => {}, onSketch: () => {}
 })))
 const from = { kind: 'character', effectMode: 'frames', method: '픽셀' } as const
 const part = (html: string, from: string, to: string): string => html.slice(html.indexOf(from), html.indexOf(to, html.indexOf(from)) + to.length)

@@ -18,7 +18,8 @@ export function onOpenPathEditor(listener: (request: PathOpenRequest) => void): 
   return () => window.removeEventListener(EVENT, handler)
 }
 
-/** 경로를 닫으면 그리기를 연 화면으로 돌아갑니다. */
-export function pathEditorBack<S>(back: S, _request: PathOpenRequest): S {
+/** A path drawn for a new effect returns to the saved form, even when an editor menu opened the library. */
+export function pathEditorBack<S extends { kind: string }>(back: S, request: PathOpenRequest): S | { kind: 'library' } {
+  if (back.kind === 'library' && request.target?.kind === 'valueLayer' && request.target.assetId === null && request.target.newEffect) return { kind: 'library' }
   return back
 }

@@ -140,16 +140,13 @@ export function ErrorDialog({ root, listing, readError, initialId, close, reload
     navigation.canOpen({ ...openPlace, picture: true }) ? openPlace : null
   const openDestination = (destination: ErrorDestination, mode?: 'picture' | 'request'): void => {
     const arrival = mode === 'picture' && root && picture && occurrence ? { root, crop: picture, occurrence } : undefined
-    const open = (): boolean => {
-      if (!navigation?.open(destination, arrival)) return false
+    const open = (): boolean => navigation?.open(destination, arrival, () => {
       if (mode === 'request' && root && destination.stageId) openSettingsOnArrival(root, destination.assetId, destination.stageId)
-      return true
-    }
+      close()
+    }) ?? false
     if (!(leaveForError ? leaveForError(open) : open())) {
       setMessage('지금은 화면을 열 수 없습니다. 그리던 작업을 먼저 마쳐 주세요.')
-      return
     }
-    close()
   }
   const resetDetail = (): void => { setRawId(null); setZoom(false); setMessage('') }
   const movePage = (next: number): void => { setPage(next); setChosenId(null); resetDetail() }
