@@ -6,6 +6,7 @@ import { createLibrary, libraryPaths } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { createKindAsset } from '../../src/core/stages/kinds'
+import { confirmedMaterial } from '../fixtures/confirmedMaterial'
 import type { KindSettings } from '../../src/shared/kinds'
 
 registerBuiltinMethods()
@@ -50,6 +51,8 @@ test.beforeAll(async () => {
   const make = (name: string, settings: KindSettings, startingPng: Uint8Array) => createKindAsset({ root, name, request: name, gameId: 'game', settings, startingPng })
   await make('은빛 검', { kind: 'item', item: { size: 32, held: true, madeFor: null } }, SWORD)
   await make('가로등', { kind: 'prop', prop: { footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 1, view: 'top-down', light: null, exitFrame: false } }, LAMP)
+  await confirmedMaterial(root, '이끼 돌', 'upper', 16, '#5f7a45', '#3d5230')
+  await confirmedMaterial(root, '흙바닥', 'upper', 16, '#8a5a36', '#5a3622')
   app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'electron')}`], env: { ...process.env, AIXEL_LIBRARY: root } })
   page = await app.firstWindow()
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1440, 900))
@@ -114,4 +117,18 @@ test('타일셋', async () => {
   await finish('tileset')
   await panel().getByLabel('위 재질 설명 · 견줄 설정').fill('')
   await expect(panel().getByRole('status')).toContainText('견줄 설정 ·')
+})
+
+test('벽 세트', async () => {
+  await openTab('벽 세트')
+  await expect(why('벽 모양')).toContainText('문장 바뀜', slow)
+  await expect(panel().getByLabel('앞면 높이 · 견줄 설정')).toBeVisible()
+  await pick('벽 모양', '견줄', '상자 안')
+  await expect(panel().getByLabel('앞면 높이 · 견줄 설정')).toHaveCount(0)
+  await pick('재질', '지금', '이끼 돌 · 1판')
+  await pick('재질', '견줄', '이끼 돌 · 1판')
+  await pick('견본 방의 바닥', '견줄', '흙바닥')
+  await expect(why('견본 방의 바닥')).toContainText('앱이 만든 그림 바뀜', slow)
+  await expect(panel().getByRole('img', { name: '견줄 설정의 견본 방' })).toBeVisible()
+  await finish('wall')
 })

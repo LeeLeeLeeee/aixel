@@ -1,6 +1,6 @@
 import type { AssetOutputChoice } from '../../shared/assetInputs'
 import { EXIT_STATES, exitSidesOf, ITEM_SIZES } from '../../shared/kinds'
-import { joinedTilesetWords, tilesetJoinsShape, type TilesetSettings } from '../../shared/tileKinds'
+import { BOX_WALL_VARIANTS, boxWallWords, defaultTopWallCapHeight, isBoxWall, joinedTilesetWords, tilesetJoinsShape, type TilesetSettings, type WallSettings } from '../../shared/tileKinds'
 import type { LabKindEffect, LabKindSettings } from '../../shared/optionLab'
 import { EMPTY_KIND_FORM, kindSettings, RANGE_NAMES, VIEW_NAMES, type KindForm } from '../library/KindFields'
 import { COVER_MATERIAL_NOTE, coverFirst, coverMaterialSettings } from '../library/coverFirst'
@@ -171,6 +171,58 @@ function tilesetLab(library: LabKindLibrary, common: LabCommon): KindLabSpec<Lab
   }
 }
 
+type LabWall = LabCommon & Pick<TileForm, 'size' | 'shape' | 'wallAsset' | 'wallWords' | 'wallVariants' | 'floor' | 'frontHeight' | 'capHeight' | 'height' | 'walls' | 'actor'>
+
+function wallLab(library: LabKindLibrary, common: LabCommon): KindLabSpec<LabWall> {
+  const { gameId, styleRef, palette, count, tool } = commonOptions(library)
+  const { size, shape, wallAsset, wallVariants, floor, frontHeight, capHeight, height, walls, actor } = EMPTY_TILE
+  const wallOf = (form: LabWall): WallSettings => {
+    const { settings } = readTile(library, 'wall', form)
+    if (settings.kind !== 'wall') throw new Error('벽 설정이 아닙니다.')
+    return settings.wall
+  }
+  const box = (form: LabWall): boolean => isBoxWall(wallOf(form))
+  const quarter = (form: LabWall): boolean => wallOf(form).view === 'quarter'
+  const numbers = (most: number, unit: string): [string, number][] => Array.from({ length: most }, (_, i) => [`${i + 1}${unit}`, i + 1])
+  const { outputs } = library
+  // A side-view game has no wall sets, so the tab starts without a game there.
+  const profile = profileOf(library, common.gameId)
+  const side = profile && (profile.camera ?? profile.view) === 'side'
+  return {
+    words: '푸른 돌벽', example: false,
+    first: { ...common, ...(side && { gameId: null }), size, shape, wallAsset, wallWords: '푸른 돌벽', wallVariants, floor, frontHeight, capHeight, height, walls, actor },
+    second: { shape: 'front' },
+    options: [
+      gameId,
+      option<LabWall, 'size'>('size', '한 칸 크기', TILE_SIZES),
+      option<LabWall, 'shape'>('shape', '벽 모양', [['상자 안', 'box'], ['앞면만 · 기존 조각', 'front']]),
+      option<LabWall, 'wallAsset'>('wallAsset', '재질', assetChoices(materialsOf(library)), box),
+      typed<LabWall, 'wallWords'>('wallWords', '재질 설명', 'text', { shown: (form) => box(form) && !form.wallAsset }),
+      option<LabWall, 'wallVariants'>('wallVariants', '변형 수', numbers(BOX_WALL_VARIANTS, '장'), (form) => box(form) && quarter(form)),
+      option<LabWall, 'floor'>('floor', '견본 방의 바닥', [['고르지 않음', ''], ...outputs.filter(({ kind, version, view }) => (kind === 'material' || kind === 'tileset') && version && view === 'top-down')
+        .map(({ name, assetId }): [string, string] => [name, assetId])], box),
+      option<LabWall, 'frontHeight'>('frontHeight', '앞면 높이', [['1칸', 1], ['2칸', 2]], (form) => !box(form) && !quarter(form)),
+      typed<LabWall, 'capHeight'>('capHeight', '윗면 높이 (px)', 'number', {
+        shown: (form) => !box(form) && !quarter(form), placeholder: (form) => String(defaultTopWallCapHeight(wallOf(form).tileSize))
+      }),
+      option<LabWall, 'height'>('height', '높이', numbers(4, '칸'), (form) => !box(form) && quarter(form)),
+      option<LabWall, 'walls'>('walls', '조각 수', [['6조각', 6], ['10조각', 10]], (form) => !box(form) && quarter(form)),
+      option<LabWall, 'actor'>('actor', '견본 방의 캐릭터', [['실루엣', ''], ...outputs.filter(({ kind, output }) => kind === 'character' && output?.shape === 'picture')
+        .map(({ name, assetId }): [string, string] => [name, assetId])]),
+      styleRef, palette, count, tool
+    ],
+    change: (settings, key, value) => ({ ...settings, [key]: value }),
+    make: (form, words) => {
+      const { settings, why, inputs } = readTile(library, 'wall', form)
+      const wall = wallOf(form)
+      const appStart = isBoxWall(wall) && wall.material.source === 'asset'
+      const request = words.trim() || (isBoxWall(wall) && boxWallWords(wall.material.source === 'words' ? wall.material.description : form.wallAsset?.name ?? '')?.request) || ''
+      return { sent: { ...sentOf(form, request, settings), assetInputs: inputs, appStart }, why: why ?? (request ? null : '요청 글 필요') }
+    },
+    used: { palette: '픽셀화할 때 색으로 씁니다.', wallVariants: '벽 조각을 합성할 때 씁니다.', floor: '견본 방 그림과 바닥 검사에 씁니다.', actor: '견본 방 그림에 씁니다.' }
+  }
+}
+
 function sentOf({ gameId, styleRef, palette, count, tool }: LabCommon, request: string, settings: LabKindSettings['settings']): LabKindSettings {
   return { request, gameId, styleRef, palette, count, tool, settings, assetInputs: [], appStart: false }
 }
@@ -183,7 +235,8 @@ const lab = <T extends LabCommon>(open: (library: LabKindLibrary, common: LabCom
 export const LAB_KINDS = [
   { kind: 'item', label: '아이템', open: lab(itemLab) },
   { kind: 'prop', label: '소품', open: lab(propLab) },
-  { kind: 'tileset', label: '타일셋', open: lab(tilesetLab) }
+  { kind: 'tileset', label: '타일셋', open: lab(tilesetLab) },
+  { kind: 'wall', label: '벽 세트', open: lab(wallLab) }
 ] as const
 
 const sentenceWords = (count: number): string | 0 => count && `요청 글 ${count}문장 바뀜`

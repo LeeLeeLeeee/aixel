@@ -37,9 +37,9 @@ beforeEach(async () => {
 })
 afterEach(() => rm(temp, { recursive: true, force: true }))
 
-async function material(name: string, color: string): Promise<AssetOutputChoice> {
-  const { assetId, version } = await confirmedMaterial(lib.root, name, 'upper', 16, color)
-  const row = { assetId, name, kind: 'material', version, view: 'top-down', output: { shape: 'picture', width: 16, height: 16, palette: [color] } }
+async function material(name: string, color: string, joint = color): Promise<AssetOutputChoice> {
+  const { assetId, version } = await confirmedMaterial(lib.root, name, 'upper', 16, color, joint)
+  const row = { assetId, name, kind: 'material', version, view: 'top-down', output: { shape: 'picture', width: 16, height: 16, palette: [...new Set([color, joint])] } }
   return row as unknown as AssetOutputChoice
 }
 
@@ -156,4 +156,30 @@ describe('옵션 확인의 종류별 탭', () => {
     expect(start.text('upperAsset')).toContain('AI에 요청하는지가 바뀜')
     await expectAppRequests(layout)
   }, 60_000)
+
+  it('벽 세트: 말로 설명하면 앱의 요청을, 재질을 고르면 합성한 벽과 견본 방을 보인다', async () => {
+    const [stone, brick, floor] = [await material('돌', '#8a5a36', '#14121a'), await material('벽돌', '#c0602e', '#14121a'), await material('바닥', '#dde3ec')]
+    const quarter = { gameId: null }
+    const [shape, variants, made, room, pieces] = await Promise.all([
+      open('wall', {}, { shape: 'front' }), open('wall', quarter, { ...quarter, wallVariants: 2 }),
+      open('wall', { wallAsset: stone }, { wallAsset: brick }), open('wall', { wallAsset: stone }, { wallAsset: stone, floor: floor.assetId }),
+      open('wall', { ...quarter, shape: 'front' }, { ...quarter, shape: 'front', walls: 10 })
+    ])
+    expect(shape.text('shape')).toMatch(/^요청 글 \d+문장 바뀜/)
+    expect(variants.text('wallVariants')).toMatch(/^(시안 )?AI에 전달되지 않음/)
+    expect(made.view.now.pictures.map(({ name }) => name)).toEqual(['벽 조각', '견본 방'])
+    expect(made.text('wallAsset')).toMatch(/그림 \d+칸 바뀜/)
+    expect(room.view.changed?.cells).toBe(0)
+    expect(room.text('floor')).toBe('시안 AI에 전달되지 않음 · 앱이 만든 그림 바뀜')
+    expect(pieces.text('walls')).toMatch(/^요청 글 \d+문장 바뀜/)
+    await expectAppRequests(shape)
+  }, 60_000)
+
+  it('벽 세트: 옆모습 게임이면 게임 없이 시작한다', () => {
+    const side = { ...library(), profiles: [{ ...library().profiles[0], view: 'side', camera: 'side' } as StageDefaults] }
+    LAB_KINDS.find(({ kind }) => kind === 'wall')!.open(side, common).with((spec) => {
+      expect(spec.first.gameId).toBeNull()
+      expect(spec.make({ ...spec.first, gameId: 'game' }, spec.words).why).toBe('옆모습 게임에서는 벽 세트를 만들 수 없습니다.')
+    })
+  })
 })

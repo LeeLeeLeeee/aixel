@@ -46,3 +46,4 @@
 .lab-made figcaption { margin-top: 4px; font-size: 11px; color: #a3a3a3; }
 .lab-touch .lab-pictures { min-height: 0; }
 .lab-touch > .hint { margin: 4px 0; }
+.lab-kinds { flex: none; }

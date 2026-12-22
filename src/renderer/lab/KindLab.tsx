@@ -133,7 +133,7 @@ function KindLabBody<T extends LabCommon>({ root, spec: opened, designs }: { roo
           바뀐 칸 표시 · {value.view.changed.cells}칸</label>}
       </div>
       {value && texts && <>
-        <div className="lab-results">
+        <div className="lab-results lab-kinds">
           {SIDES.map(([side, name]) => <KindResult key={side} name={name} made={value.view[side]} note={value.made[side].note}
             marks={side === 'compare' && marked ? value.view.changed?.url ?? null : null} />)}
         </div>
