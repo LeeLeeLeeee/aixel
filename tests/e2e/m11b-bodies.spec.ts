@@ -17,7 +17,7 @@ import { versionRef } from '../../src/core/stages/state'
 import type { BodyPlanRef } from '../../src/shared/bodyPlan'
 import { fitFacing, MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
 import { fitWithin } from '../../src/shared/mannequinModel'
-import { DIRECTIONS_STAGE, directionPartsLabel, withFlips } from '../../src/shared/rig'
+import { DIRECTIONS_STAGE, DIRECTION_WORDS, directionPartsLabel, withFlips } from '../../src/shared/rig'
 import { openNewAsset } from './newAsset'
 import { openTaskMotion, toStageScreen, toTaskScreen } from './stageScreen'
 import { openStage as openWorkspaceStage } from './w82Tabs'
@@ -198,7 +198,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
       const length = page.getByRole('group', { name: '목 1 길이' })
       await expect(length).toHaveCount(0)
       await expect(page.getByRole('slider', { name: '새 부위 붙는 자리' })).toHaveCount(0)
-      await page.locator('.bp-structure > summary').click()
+      await page.locator('.bp-part-details > summary').click()
       const box = await page.locator('.bp-preview').first().boundingBox()
       await length.getByRole('button', { name: '아주 길게 ×1.5' }).click()
       await expect(length).toContainText('지금 1.5')
@@ -206,7 +206,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
       // The previews keep their place while the plan changes.
       expect(await page.locator('.bp-preview').first().boundingBox()).toEqual(box)
       await shot(page, '03-body-plan')
-      await page.locator('.ed-crumb-link').click()
+      await button('라이브러리').click()
       await expect(page.getByRole('tab', { name: '몸 틀', exact: true })).toHaveAttribute('aria-selected', 'true')
       await page.getByRole('tab', { name: /^에셋/ }).click()
 
@@ -288,13 +288,13 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
           await shot(page, `${body.key}-model-motion-${clip}`)
           await button('판 확정').click()
           await expect(page.locator('.ed-state')).toHaveText('확정한 1판')
-          await page.locator('.ed-crumb-link').click()
+          await button('라이브러리').click()
           names.add(`${body.key}/${clip}`)
           evidence[`${body.key}/${clip}`] = '모형 동작 v1 확정'
         } catch (error) {
           evidence[`${body.key}/${clip}`] = await page.locator('body').innerText()
           await shot(page, `${body.key}-default-blocked-${clip}`)
-          if (await page.locator('.ed-crumb-link').count()) await page.locator('.ed-crumb-link').click()
+          if (await button('라이브러리').isVisible()) await button('라이브러리').click()
           if (!keep) throw error
         }
       }
@@ -323,7 +323,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
         for (const clip of clips) {
           const key = `${body.key}/${clip}`
           if (!names.has(key)) continue
-          const included = ['se', ...(evidence[`${body.key}-08`] === 'v1 확정' ? ['ne'] : [])]
+          const included = evidence[`${body.key}-08`] === 'v1 확정' ? (['se', 'ne'] as const) : (['se'] as const)
           const title = `${body.key}/${clip}/2D`
           try {
             await page.locator('.ws-crumb-menu').first().click()
@@ -351,9 +351,10 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
             const group = work.getByRole('region', { name: '검토와 확정' })
             const directions = work.getByRole('navigation', { name: '다듬기 방향' })
             for (const dir of included) {
-              await directions.getByRole('button', { name: new RegExp(`^${dir} ·`) }).click()
-              await work.getByRole('button', { name: `${dir} ${cuts}컷 받기`, exact: true }).click({ timeout: 90_000 })
-              await expect(directions.locator('button[aria-pressed=true]')).toHaveText(`${dir} · 결과`)
+              const word = DIRECTION_WORDS[dir]
+              await directions.getByRole('button', { name: new RegExp(`^${word} ·`) }).click()
+              await work.getByRole('button', { name: `${word} ${cuts}컷 받기`, exact: true }).click({ timeout: 90_000 })
+              await expect(directions.locator('button[aria-pressed=true]')).toHaveText(`${word} · 결과`)
             }
             await group.getByRole('button', { name: '검토 요청 · AI', exact: true }).click({ timeout: 30_000 })
             await expect(group).toContainText('그림 검토', { timeout: 90_000 })
