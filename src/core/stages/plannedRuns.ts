@@ -391,9 +391,7 @@ export async function completePlannedCli(
   guard()
   if (prepared.aiDraft?.from !== 'document') throw new Error('그림을 넣을 동작 작업본을 찾을 수 없습니다.')
   const placed = await placePlannedResult(prepared.asset, prepared.aiDraft.document, result, run.send, wideOf(prepared.settings))
-  if (run.fill && (run.fill.sheetHash !== result.picture.hash || placed.drawn.length !== run.send.length)) {
-    throw new Error('저장한 시트가 바뀌었거나 빈 컷이 잘려 채우지 못했습니다. 기존 컷은 그대로 둡니다.')
-  }
+  if (run.fill && run.fill.sheetHash !== result.picture.hash) throw new Error('저장한 시트가 바뀌어 채우지 못했습니다. 기존 컷은 그대로 둡니다.')
   const floorWarnings: string[] = []
   if (run.fill) {
     const { floor, guessedFloor } = run.fill
@@ -480,7 +478,7 @@ export async function acceptPlannedRun(prepared: PlannedPrepared, document: Pixe
     const take = eligible.filter(id => !held.includes(id))
     const left = run.send.filter(id => !take.includes(id))
     const record = await exists(runRecordPath(stage, runId)) ? await readJson(runRecordPath(stage, runId)) as RunRecord : null
-    if (run.fill && (!record || record.sheetHash !== run.fill.sheetHash || !take.every((id) => record.drawn?.includes(id)))) throw new Error('빈 컷 처리 기록이 다릅니다.')
+    if (run.fill && (!record || record.sheetHash !== run.fill.sheetHash)) throw new Error('빈 컷 처리 기록이 다릅니다.')
     const drew = new Set(record?.drawn ?? take)
     const numbers = (ids: string[]) => frozen.cuts.flatMap(({ cutId }, i) => ids.includes(cutId) ? [i + 1] : [])
     skipped.changed = numbers(left)
@@ -624,10 +622,10 @@ async function plannedNotes(asset: AssetHandle, settings: MotionSettings, docume
     const key = celKey(document, cut.cutId)
     const same = saved[cut.cutId]?.image === key
     // The cut's foot row as the shared step found it, while the cut is still that picture.
-    const footY = same ? saved[cut.cutId].footY : undefined
+    const { footY, feet, pulled, unfit } = same ? saved[cut.cutId] : {}
     const own = cutPictureChecks(image, cut, document.palette, base, ground, rules, footY).filter(({ level }) => level === 'note')
     const earlier = currentPlanItems(saved[cut.cutId], cut.cutId, key).filter((item) => !own.some((o) => o.text === item.text))
-    notes[cut.cutId] = { image: key, items: [...earlier.filter((item) => !isAppNote(item.text)), ...own], ...(footY !== undefined && { footY, feet: saved[cut.cutId].feet }), ...(same && saved[cut.cutId].pulled && { pulled: saved[cut.cutId].pulled }) }
+    notes[cut.cutId] = { image: key, items: [...earlier.filter((item) => !isAppNote(item.text)), ...own], ...(footY !== undefined && { footY, feet }), ...(pulled && { pulled }), ...(unfit && { unfit }) }
   }
   return notes
 }

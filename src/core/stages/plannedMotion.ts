@@ -465,8 +465,11 @@ export function resultChecks(cut: PicturePixelsResult['cuts'][number], wide?: nu
 }
 
 /** `plan-checks.json`: per cut, the cel the checks were made on, the shared step's own checks of it and its foot row. */
-/** `pulled` (W137): how far the cut was moved aside to fit the canvas. */
-export type PlanCheckFile = Record<string, FootRecord & { image: string | null; items: PlanCheck[]; pulled?: number }>
+/**
+ * `pulled` (W137): how far the cut was moved aside to fit the canvas. `unfit`: the saved sheet whose picture of this cut
+ * does not fit a canvas `width` wide (absent: any), so the sheet is not offered for it again.
+ */
+export type PlanCheckFile = Record<string, FootRecord & { image: string | null; items: PlanCheck[]; pulled?: number; unfit?: { sheet: string; width?: number } }>
 
 export function currentPlanItems(record: PlanCheckFile[string] | undefined, cutId: string, image: string | null): PlanCheck[] {
   if (!record) return []
@@ -566,7 +569,8 @@ export async function placePlannedResult(asset: AssetHandle, base: PixelDocument
     if (!cut.drawn || !cut.result) {
       const kept = celKey(document, cutId) !== null
       const items = resultChecks(cut, asked)
-      checks[cutId] = { image: celKey(document, cutId), items: kept ? [{ cutId, level: 'note', text: PLAN_RESULT_TEXT.kept }, ...items.filter(({ text }) => text !== PLAN_RESULT_TEXT.missing)] : items }
+      checks[cutId] = { image: celKey(document, cutId), items: kept ? [{ cutId, level: 'note', text: PLAN_RESULT_TEXT.kept }, ...items.filter(({ text }) => text !== PLAN_RESULT_TEXT.missing)] : items,
+        ...(cut.clipped > 0 && { unfit: { sheet: result.picture.hash, ...(!cut.over?.[1] && { width: document.width }) } }) }
       continue
     }
     for (const item of document.layers) if (item.kind === 'pixel' && item.visible) delete item.cels[cutId]

@@ -137,13 +137,19 @@ async function savedSheet(asset: AssetHandle, stage: Stage, settings: MotionSett
       !equal(record.scale, await readJson(scalePath(stage)))) throw new Error('저장한 시트와 작업본의 축척이 다릅니다.')
   const drawn = record.drawn
   if (!drawn || output.cuts.length !== input.cuts.length) throw new Error('저장한 컷 검사 기록이 없습니다.')
+  const checks = await readPlanChecks(stage)
+  // Filled once in vain: only another width can change that.
+  const unfit = (id: string): boolean => {
+    const tried = checks[id]?.unfit
+    return tried?.sheet === sheetHash && (tried.width === undefined || tried.width === width)
+  }
   const send: string[] = []
   const cells = input.cuts.map(({ cutId, cell, regions }, i) => {
     const result = output.cuts[i]
     const check = record.checks[cutId]
     if (result.cutId !== cutId || result.cell !== cell || !check || drawn.includes(cutId) !== !!check.image ||
         !regions || parsePictureRegions(regions).length !== regions.length) throw new Error('저장한 부위 또는 컷 검사 기록이 맞지 않습니다.')
-    if (gaps.includes(cutId) && check.image === null && result.drawn) send.push(cutId)
+    if (gaps.includes(cutId) && check.image === null && result.drawn && !unfit(cutId)) send.push(cutId)
     const redrawFit = record.fits?.[cutId]
     if (!equal(redrawFit, result.redrawFit) || (result.drawn && !!input.cuts[i].redrawFit !== !!redrawFit) ||
         (redrawFit && (!Number.isFinite(redrawFit.step) || redrawFit.step <= 0))) {
@@ -155,7 +161,7 @@ async function savedSheet(asset: AssetHandle, stage: Stage, settings: MotionSett
   })
   if (!send.length) throw new Error('저장한 시트에 채울 그림이 없습니다.')
   const kept = plan.cuts.filter(({ cutId }) => plan.drawn?.[cutId] && celKey(draft.document, cutId))
-  const refs = floorReferences(settings, draft, await readPlanChecks(stage))
+  const refs = floorReferences(settings, draft, checks)
   const unverifiedRegions = record.inputHash === undefined
   // Earlier runs could measure the edge of the foot box instead of the sole. Their bottom row is an estimate.
   const rows = refs.flatMap(({ footY }) => unverifiedRegions || footY === undefined ? [] : [footY])

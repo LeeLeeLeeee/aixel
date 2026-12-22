@@ -415,4 +415,24 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     expect(wide).toBeGreaterThan(0)
     expect([await asked(wide), await asked(wide - 1)]).toEqual([null, wide])
   }, 30_000)
+
+  it('W137: 저장한 시트로 채울 수 있는 컷만 채우고, 넘치는 컷에는 같은 단추를 다시 권하지 않는다', async () => {
+    const { at, fill, stage, cuts } = await longWeapon('긴 무기 연속 공격', [0])
+    const offered = async () => (await openMotion(at)).aiPlan!.fill
+    expect(await offered()).toMatchObject({ frameIds: [cuts[0]] })
+    await fill()
+    expect(await offered()).toEqual({ reason: '저장한 시트에 채울 그림이 없습니다.' })
+    // Records from before this was kept: the sheet is offered once, says why it does not fit, and is not offered again.
+    const path = join(stage.dir, 'plan-checks.json')
+    const checks = JSON.parse(await readFile(path, 'utf8'))
+    checks[cuts[4]] = { image: null, items: [{ cutId: cuts[4], level: 'block', text: '잘림 141칸' }] }
+    await writeFile(path, JSON.stringify(checks))
+    expect(await offered()).toMatchObject({ frameIds: [cuts[4]] })
+    expect(await fill()).toEqual({ changed: [], empty: [5] })
+    const after = await openMotion(at)
+    expect(after.aiPlan!.fill).toEqual({ reason: '저장한 시트에 채울 그림이 없습니다.' })
+    expect(after.drawnBlocks!.join()).toContain('캔버스보다 가로')
+    await widenPlan(at, after.aiPlan!.widen!.wide)
+    expect(await offered()).toMatchObject({ frameIds: [cuts[4]] })
+  }, 60_000)
 })
