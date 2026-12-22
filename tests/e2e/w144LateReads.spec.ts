@@ -11,7 +11,7 @@ import { expectMotion, openSheetSource } from './w82Tabs'
 import { tallCopy } from './w81AssetFixture'
 import { requirePrereqs } from './prereqs'
 
-requirePrereqs('onboarding')
+requirePrereqs('python', 'onboarding')
 
 /** Holds the answers of `stages:list` for one asset until the returned function is called. */
 async function holdStages(app: ElectronApplication, assetId: string): Promise<() => Promise<void>> {
