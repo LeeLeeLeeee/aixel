@@ -4,11 +4,12 @@
  */
 import { mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { MannequinFit } from '../shared/mannequin'
 import { motionGround, motionPose } from '../shared/bodyMotion'
+import type { MannequinFit, MannequinPose } from '../shared/mannequin'
+import type { PosedModel } from '../shared/mannequinModel'
 import type { MotionDoc } from '../shared/mannequinMotion'
 import type { SheetJson } from '../shared/mannequinLibrary'
-import { cutRgba, motionForSheet, sheetFrame } from '../shared/mannequinSheet'
+import { cutRgba, mirrorSheetCut, motionForSheet, sheetFrame } from '../shared/mannequinSheet'
 import { blankImage, encodePng, type Rgba } from './png'
 
 function zoomed(rgba: Uint8Array, width: number, height: number, zoom: number): Rgba {
@@ -34,22 +35,28 @@ export interface MotionSheet {
 export function motionSheet(motion: MotionDoc, fit: MannequinFit, direction: string, canvas: { width: number; height: number } | null, options: {
   zoom: number
   joints: boolean
+  floor?: boolean
+  mirror?: boolean
   /** W71: changes each cut's pose before it is drawn (a held arm kept at rest, `holdModelPose`). */
   pose?: (pose: Record<string, number>, cut: number) => Record<string, number>
+  /** The cuts already posed (`projectMotion`), drawn as they are. */
+  frames?: readonly { pose: MannequinPose; model: PosedModel }[]
 }): MotionSheet {
-  const onSheet = motionForSheet(motion, fit, canvas)
-  const poses = onSheet.cuts.map((_, i) => {
+  const { frames } = options
+  const onSheet = frames ? motion : motionForSheet(motion, fit, canvas)
+  const poses = frames?.map((f) => f.pose) ?? onSheet.cuts.map((_, i) => {
     const pose = motionPose(fit, onSheet, i)
     return options.pose ? options.pose(pose, i) : pose
   })
   const ground = motionGround(motion)
-  const frame = sheetFrame(fit, poses, canvas, ground)
+  const frame = sheetFrame(fit, poses, canvas, ground, frames?.map((f) => f.model))
   const { zoom } = options
   const fw = frame.width * zoom
   const fh = frame.height * zoom
   const sheet = blankImage(fw * poses.length, fh)
   const cuts = poses.map((pose, i) => {
-    const one = zoomed(cutRgba(frame.fit, pose, frame.width, frame.height, options.joints, ground), frame.width, frame.height, zoom)
+    const rgba = cutRgba(frame.fit, pose, frame.width, frame.height, options.joints, ground, frames?.[i].model, options.floor)
+    const one = zoomed(options.mirror ? mirrorSheetCut(rgba, frame.width, frame.height) : rgba, frame.width, frame.height, zoom)
     for (let y = 0; y < fh; y++) sheet.data.set(one.data.subarray(y * fw * 4, (y + 1) * fw * 4), (y * sheet.width + i * fw) * 4)
     return encodePng(one)
   })
@@ -60,7 +67,7 @@ export function motionSheet(motion: MotionDoc, fit: MannequinFit, direction: str
       motion: motion.name, direction, elevation: fit.view.elevation,
       cuts: motion.cuts.map(({ id, label, ms }) => ({ id, label, ms })),
       frameWidth: fw, frameHeight: fh,
-      ground: { x: frame.fit.ground.x * zoom, y: frame.fit.ground.y * zoom },
+      ground: { x: (options.mirror ? frame.width - frame.fit.ground.x : frame.fit.ground.x) * zoom, y: frame.fit.ground.y * zoom },
       loop: motion.loop, scale: frame.fit.scale * zoom, zoom
     },
     outside: frame.outside

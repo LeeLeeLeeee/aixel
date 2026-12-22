@@ -176,7 +176,7 @@ for (const { camera, base, waiting } of [
         await expect(stand).toContainText('끝 · 1판')
         if (camera === 'side') {
           await page.locator('.ws-map [data-tab=new]').click()
-          await page.getByRole('button', { name: '서 있기', exact: true }).click()
+          await page.getByRole('toolbar', { name: '도구 값과 보기' }).getByRole('button', { name: '서 있기', exact: true }).click()
           await expect(polish.locator('header')).toContainText('1판 확정')
           expect((await openAsset(fixture.library, assetId)).meta.motions).toEqual(saved.meta.motions)
         }

@@ -20,10 +20,9 @@ export function motionForSheet(motion: MotionDoc, fit: MannequinFit, canvas: { w
  * `outside` lists the cuts (0-based) that reach past it and are cut off there. Without a canvas, one box that holds
  * every cut, worked out once (cuts are never cropped one by one), with whole-cell ground.
  */
-export function sheetFrame(fit: MannequinFit, poses: readonly MannequinPose[], canvas: { width: number; height: number } | null, ground: 'floor' | 'none' = 'floor'): { fit: MannequinFit; width: number; height: number; outside: number[] } {
+export function sheetFrame(fit: MannequinFit, poses: readonly MannequinPose[], canvas: { width: number; height: number } | null, ground: 'floor' | 'none' = 'floor', models = poses.map((pose) => posedModel(fit, pose, ground))): { fit: MannequinFit; width: number; height: number; outside: number[] } {
   if (canvas) {
-    const outside = poses.flatMap((pose, i) => {
-      const model = posedModel(fit, pose, ground)
+    const outside = models.flatMap((model, i) => {
       const bounds = screenBounds(fit, model)
       // partMask samples cell centres. Cast only the rows and columns outside the canvas.
       const left = Math.ceil(bounds.left - 0.5), right = Math.floor(bounds.right - 0.5) + 1
@@ -44,8 +43,8 @@ export function sheetFrame(fit: MannequinFit, poses: readonly MannequinPose[], c
   }
   const zero = { ...fit, ground: { x: 0, y: 0 } }
   let left = Infinity, top = Infinity, right = -Infinity, bottom = 0
-  for (const pose of poses) {
-    const b = screenBounds(zero, posedModel(zero, pose, ground))
+  for (const model of models) {
+    const b = screenBounds(zero, model)
     left = Math.min(left, b.left)
     top = Math.min(top, b.top)
     right = Math.max(right, b.right)
@@ -58,14 +57,24 @@ export function sheetFrame(fit: MannequinFit, poses: readonly MannequinPose[], c
 }
 
 /**
- * One cut's guide: part colours, and with `joints` the joint dots and, seen level (내려다보기 0°), the floor line (the
- * row under the floor). From above the floor is a plane, not a line: a line there would cut through the near feet.
+ * One cut's guide: part colours, optional joint dots, and a floor line for level views.
+ * The floor line follows the joint-dot setting unless `showFloor` is given.
  */
-export function cutRgba(fit: MannequinFit, pose: MannequinPose, width: number, height: number, joints: boolean, ground: 'floor' | 'none' = 'floor', model = posedModel(fit, pose, ground)): Uint8Array {
+export function cutRgba(fit: MannequinFit, pose: MannequinPose, width: number, height: number, joints: boolean, ground: 'floor' | 'none' = 'floor', model = posedModel(fit, pose, ground), showFloor = joints): Uint8Array {
   const rgba = guideRgba(partMask(fit, model, width, height), joints ? projectJoints(fit, model) : null)
   const floor = Math.round(fit.ground.y)
-  if (ground === 'floor' && joints && fit.view.elevation === 0 && floor >= 0 && floor < height) {
+  if (ground === 'floor' && showFloor && fit.view.elevation === 0 && floor >= 0 && floor < height) {
     for (let x = 0; x < width; x++) if (rgba[(floor * width + x) * 4 + 3] === 0) rgba.set(FLOOR, (floor * width + x) * 4)
   }
   return rgba
+}
+
+/** Reflect each row around the middle of the same canvas. */
+export function mirrorSheetCut(rgba: Uint8Array, width: number, height: number): Uint8Array {
+  const flipped = new Uint8Array(rgba.length)
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const at = (y * width + x) * 4
+    flipped.set(rgba.subarray(at, at + 4), (y * width + width - 1 - x) * 4)
+  }
+  return flipped
 }
