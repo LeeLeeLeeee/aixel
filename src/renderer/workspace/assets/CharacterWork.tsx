@@ -22,7 +22,7 @@ import { RUN_TOOL_LABELS, type RunView, type RunWorker } from '../../../shared/r
 import { MODEL_FIRST, pickRedoStep, TEMPLATE_BUILD } from '../../../shared/motions'
 import { drawingRetries, paintedCutIndex } from './motionDrawing'
 import type { TodoFocus } from '../../../shared/characterTodos'
-import { useAssetRuns } from '../../common/TopBar'
+import { useAssetRunsRead } from '../../common/TopBar'
 import { motionConfirmWhy, splitCells } from '../../stage/motionChecks'
 import { readFitWarnings, type FitRead } from './fitRead'
 import { clearMotionRedoDraft, getMotionRedoRules, keepMyRedoDraft, loadMotionRedoDrafts, motionRedoConflict, motionRedoDraftKey, motionRedoDraftsState, motionRedoReason, motionRedoSaveProblem, onMotionRedoDrafts, readMotionRedoDraft, saveMotionRedoDraft, showOtherRedoDraft } from '../../stage/motionRedoReason'
@@ -214,7 +214,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
   const [building, setBuilding] = useState<{ name: string; dir: Direction | null } | null>(null)
   /** The AI that draws the new motion's cuts, as on the old 「이 캐릭터에 만들기」. */
   const runChoice = useRunChoice('none', null, { root, assetId })
-  const runs = useAssetRuns(root, assetId)
+  const { runs, read: runsRead } = useAssetRunsRead(root, assetId)
   /** The runs as now, for answers that come after the render they were asked in (the build's settling). */
   const runsNow = useRef(runs)
   runsNow.current = runs
@@ -810,6 +810,8 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
   // W99 k4 ②안: an AI-planned motion's plan in the cut row, its state and 「그림 만들기」.
   const plan = usePlanWork({
     target: motionTarget, view: motion?.stageId === motionStage ? motion : null, run: motionRun, last: stageRuns[0] ?? null,
+    // Whether a drawn sheet is kept is known from both: until then nothing is drawn (and paid for) again.
+    reading: motion?.stageId !== motionStage ? (motionError?.stageId === motionStage ? motionError.reason : '동작 읽는 중') : runsRead ? null : '실행 기록 읽는 중',
     busy, setBusy, setNote: (text) => setNote(text), clearNote: () => setNoteAt(null), workerWhy: runChoice.why,
     worker: () => { saveTool(runChoice.choice.tool); return { type: 'cli', choice: runChoice.choice } },
     onView: takeView, onFrames: () => setOpened((n) => n + 1),

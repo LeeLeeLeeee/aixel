@@ -27,10 +27,21 @@ export function useRunQueue(root: string | null): RunQueueView | null {
 
 /** Runs of one asset (newest first), kept up to date from run changes. */
 export function useAssetRuns(root: string, assetId: string): RunView[] {
+  return useAssetRunsRead(root, assetId).runs
+}
+
+/** `read` is false until the asset's saved runs have come: an empty list then says nothing yet. */
+export function useAssetRunsRead(root: string, assetId: string): { runs: RunView[]; read: boolean } {
   const [runs, setRuns] = useState<RunView[]>([])
+  const [readKey, setReadKey] = useState<string | null>(null)
+  const key = JSON.stringify([root, assetId])
   useEffect(() => {
     let live = true
-    void window.aixelRuns.assetRuns(root, assetId).then((list) => live && setRuns(list), () => undefined)
+    void window.aixelRuns.assetRuns(root, assetId).then((list) => {
+      if (!live) return
+      setRuns(list)
+      setReadKey(key)
+    }, () => undefined)
     const off = window.aixelRuns.onRunChanged((run) => {
       // Asset ids are unique; the root may be written another way (resolved path), so only the id is compared.
       if (!isAssetRun(run) || run.target.assetId !== assetId) return
@@ -41,7 +52,7 @@ export function useAssetRuns(root: string, assetId: string): RunView[] {
       off()
     }
   }, [root, assetId])
-  return runs
+  return { runs, read: readKey === key }
 }
 
 export interface Crumb {
