@@ -29,8 +29,8 @@ test('M38 E3: 시전 칸 마법진과 맞음 칸 폭발을 이어 보고, 레이
     try {
       const page = await app.firstWindow()
       await page.setViewportSize({ width: 1440, height: 900 })
-      await page.getByRole('tab', { name: '스킬 그림 묶음', exact: true }).click()
-      await page.getByRole('region', { name: '스킬 그림 묶음' }).getByRole('button', { name: '불기둥', exact: true }).click()
+      const setRow = page.getByRole('row').filter({ hasText: '스킬 그림 묶음' })
+      await setRow.getByRole('button', { name: '불기둥', exact: true }).click()
       await expect(page.getByRole('region', { name: '시전' }).getByText('레이어 · 1판')).toBeVisible()
       await page.getByRole('group', { name: '묶음 단계' }).getByRole('button', { name: '맞음', exact: true }).click()
       await expect(page.getByRole('region', { name: '맞음' }).getByText('레이어 · 1판')).toBeVisible()
