@@ -3,13 +3,14 @@
  * lengths, near limbs white and far ones grey (the parts' colours leaked into the drawings), and nothing is made from
  * the character's cut parts.
  */
-import { Vector3 } from 'three'
+import { Quaternion, Vector3 } from 'three'
 import { opaqueBox } from '../../shared/mannequinHandles'
 import { cameraFor, partMask, posedModel, screenBounds, surfaceDepth, toScreen, type PosedModel } from '../../shared/mannequinModel'
 import type { MannequinFit, MannequinTemplate } from '../../shared/mannequin'
 import type { MotionDoc } from '../../shared/mannequinMotion'
 import { projectMotion } from '../../shared/motionPoseChecks'
 import type { PlanPose, PoseSize } from '../../shared/motionPlan'
+import type { PictureBox } from '../../shared/picturePixels'
 import type { AssetHandle } from '../asset'
 import { readLibraryVersion } from '../mannequinLibrary'
 import { blankImage, pixelAt, setPixel, type Rgba } from '../png'
@@ -285,6 +286,22 @@ function head(pose: PlanPose, model: PosedModel, place: ReturnType<typeof posePl
 }
 
 type Box = ReturnType<typeof head>
+
+/** A head turned further than this from the first cut's shows another picture of it. */
+const SAME_HEAD = Math.PI / 6
+
+/** Where each cut's head is, as shares of its sheet cell; null for a body without a measured head and for a head turned over. */
+export function headBoxes(pose: PlanPose, frames: PosedFrame[], canvas: { width: number; height: number }): (PictureBox | null)[] {
+  if (!pose.size) return frames.map(() => null)
+  const place = posePlacer(pose, frames)
+  const turn = ({ model }: PosedFrame): Quaternion => new Quaternion().setFromRotationMatrix(model.world.get('head')!)
+  return frames.map((frame, cut) => {
+    if (turn(frame).angleTo(turn(frames[0])) > SAME_HEAD) return null
+    const { left, right, top, bottom } = head(pose, frame.model, place, cut)
+    const x = pose.mirror ? 2 * pose.fit.ground.x - right : left
+    return { x: x / canvas.width, y: top / canvas.height, width: (right - left) / canvas.width, height: (bottom - top) / canvas.height }
+  })
+}
 
 function drawHead(owner: Uint8Array, width: number, height: number, id: number, box: Box): void {
   const [cx, cy, rx, ry] = [(box.left + box.right) / 2, (box.top + box.bottom) / 2, (box.right - box.left) / 2, (box.bottom - box.top) / 2]

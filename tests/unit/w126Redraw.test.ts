@@ -12,12 +12,14 @@ import { documentHash, StageStore } from '../../src/core/stage'
 import { poseSession } from '../../src/core/stages/motionPose'
 import { acceptMotion, completeMotionCli, prepareMotionCli, prepareMotionRun } from '../../src/core/stages/motionRuns'
 import { listMotions, motionStageId, openMotion, readMotion } from '../../src/core/stages/motions'
+import { stageGraph } from '../../src/core/stages/kinds'
 import { savePlannedCuts, readPlanRules } from '../../src/core/stages/plannedMotion'
 import { processPicture } from '../../src/core/stages/picturePixels'
 import type { RunPicturePixels } from '../../src/core/stages/plannedRuns'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
 import { motionPictureWords } from '../../src/shared/motions'
 import type { RunTask, RunWorker } from '../../src/shared/runs'
+import type { PicturePixelsInput } from '../../src/shared/picturePixels'
 import { topDownPerson } from '../fixtures/topDownPerson'
 import { requirePrereqs } from '../testPrereqs'
 
@@ -112,7 +114,13 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     const view = await openMotion({ ...target(), stageId: stage.stageId })
     expect(view.frames).toHaveLength(6)
     expect(view.aiPlan!.stale).toEqual([])
+    const input = JSON.parse(await readFile(join(temp, `run-${runs}`, 'pixels', 'picture-input.json'), 'utf8')) as PicturePixelsInput
+    expect(input.steady).toEqual({})
+    expect(input.cuts.every(({ head }) => head && head.y < 0.3 && head.width > 0.1)).toBe(true)
     const n = await run('걷기-n', { kind: 'stage' })
+    // Each direction is drawn from its own confirmed picture, not from the front.
+    const [front, back] = await Promise.all([runs - 1, runs].map((i) => readFile(join(temp, `run-${i}`, 'reference-01.png'))))
+    expect(front.equals(back)).toBe(false)
     expect(n.cli.prompt).toContain('얼굴은 보이지 않습니다')
   }, 60_000)
 
@@ -131,7 +139,22 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     expect(view.frames).toHaveLength(6)
     const cli = await drawAndTake('걷기', { kind: 'redo', redo: { kind: 'cuts', frameIds: [cut], reason: '고개를 더 숙임' } })
     expect(cli.prompt).toContain('고칠 점: 고개를 더 숙임')
+    // The cut not sent that the others were matched to goes along as the head to keep.
+    const input = JSON.parse(await readFile(join(temp, `run-${runs}`, 'pixels', 'picture-input.json'), 'utf8')) as PicturePixelsInput
+    expect(input.steady?.first?.path).toContain('first-cut.png')
     expect((await openMotion({ ...target(), stageId: stage.stageId })).aiPlan!.stale).toEqual([])
+  }, 60_000)
+
+  it('앱에서 새로 만든 움직이는 캐릭터도 부위를 확정하기 전에 방향 그림을 손질에서 그린다', async () => {
+    const other = await createLibrary(join(temp, 'moving'), 'W126 moving')
+    const { assetId: moving } = await topDownPerson(other, { parts: true })
+    const asset = await openAsset(other, moving)
+    expect(asset.meta.partRig).toBe('biped')
+    expect((await stageGraph(asset)).stages.find(({ id }) => id === '07-directions')!.inputs).toEqual(['04-touch'])
+    const at = { root: other.root, assetId: moving }
+    const made = await poseSession(at, { type: 'create', name: '걷기', request: '', template: 'humanoid-walk' }, options)
+    const session = await poseSession(at, { type: 'draw', id: made.view!.id, hash: made.view!.hash }, options)
+    expect(session.directions.filter(({ redrawn }) => redrawn).map(({ dir }) => dir)).toEqual(['s', 'e', 'n'])
   }, 60_000)
 
   it('컷을 더하거나 빼는 일은 자세 화면에서만 한다', async () => {

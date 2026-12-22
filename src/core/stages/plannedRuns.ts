@@ -35,7 +35,7 @@ import {
   readPlanChecks, readPlanRules, handEditedCuts, savePlanAnswer, sheetLayout, sheetTable, type PlanCheckFile, type PlanRules
 } from './plannedMotion'
 import { isGait } from './poseMotion'
-import { drawPoses, poseFrames, poseSheet, SHEET_ZOOM } from './poseSheet'
+import { drawPoses, headBoxes, poseFrames, poseSheet, SHEET_ZOOM } from './poseSheet'
 import { emptyCuts, floorReferences, plannedFill, readSheet, runRecordPath, samePicturePlan, scalePath, type RunRecord, type SavedSheet } from './plannedFill'
 import { redrawTargets } from './redrawFit'
 import { walkName } from './walkChecks'
@@ -358,6 +358,8 @@ export async function completePlannedCli(
     const target = run.redrawTargets?.[cut.cutId]
     if (target) cut.redrawFit = target.floor === undefined && input.groundY !== null ? { ...target, floor: input.groundY } : target
   }
+  const { pose } = prepared.settings.aiPlan!
+  if (pose) input.steady = await steadyHeads(prepared, pose, folder, input)
   if (run.fill) {
     input.editCuts = run.send
     const { cells } = run.fill
@@ -395,6 +397,24 @@ export async function completePlannedCli(
     sheetHash: result.picture.hash, inputHash: result.inputHash, ...(floorWarnings.length && { floorWarnings })
   } satisfies RunRecord as unknown as JsonValue)
   return placed.document
+}
+
+/** Each cut's head box from the model, and the motion's first drawn cut when this sheet does not have it. */
+async function steadyHeads(prepared: PlannedPrepared, pose: PlanPose, folder: string, input: PicturePixelsInput): Promise<NonNullable<PicturePixelsInput['steady']>> {
+  const { doc, frames } = await poseFrames(prepared.asset, pose)
+  const boxes = headBoxes(pose, frames, input)
+  const boxOf = (id: string) => boxes[doc.cuts.findIndex((cut) => cut.id === id)]
+  for (const cut of input.cuts) {
+    const head = boxOf(cut.cutId)
+    if (head) cut.head = head
+  }
+  const draft = prepared.draft?.document
+  const first = prepared.settings.aiPlan!.cuts.find(({ cutId }) => draft && celKey(draft, cutId) && boxOf(cutId))
+  const head = first && boxOf(first.cutId)
+  if (!draft || !head || input.cuts.some(({ cutId }) => cutId === first.cutId)) return {}
+  const path = join(folder, 'first-cut.png')
+  await writeFile(path, encodePng(await renderFrame(draft, { blobs: prepared.asset.blobs }, first.cutId, PREVIEW_KINDS)))
+  return { first: { path, head } }
 }
 
 /** The run's stop and its progress lines (the shared step's phases: 부위 찾기, 격자 복원, 색, 컷별 손질). */

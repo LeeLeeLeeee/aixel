@@ -27,7 +27,7 @@ import { readRigFolder, writeRigFolder } from '../methods/pixel/rigFolderIo'
 import { BODY_KINDS, renderFrame } from '../methods/pixel/render'
 import { decodePng, encodePng, pixelAt, type Rgba } from '../png'
 import { documentHash, type InputRef, type VersionFile } from '../stage'
-import { isPartsStage } from './character'
+import { isPartsStage, TOUCH } from './character'
 import { characterModel } from './modelOffer'
 import { body, changedCells, pixelDocument, reference } from './pictures'
 import { runRigPython, writeRigInputs } from './rigPython'
@@ -155,7 +155,8 @@ export function nearSides(fit: MannequinFit): string[] {
 
 /** The character's 모형 behind a confirmed 06 (07's input), or null for a character without one. */
 export async function modelBehind(asset: AssetHandle, partsRef: InputRef | undefined, pinnedOnly = false): Promise<MannequinFit | null> {
-  if (!asset.meta.mannequin || !partsRef || !isPartsStage(partsRef.stageId)) return null
+  // W126: before the first 06, a part character's 07 is drawn on 04; its 모형 guides it all the same.
+  if (!asset.meta.mannequin || !partsRef || !(isPartsStage(partsRef.stageId) || (asset.meta.partRig && partsRef.stageId === TOUCH))) return null
   return (await characterModel(asset, await readPinned(asset, partsRef), pinnedOnly))?.fit ?? null
 }
 

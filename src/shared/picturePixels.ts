@@ -32,6 +32,8 @@ export interface PictureCut {
   before?: string
   after?: string
   regions?: PictureRegion[]
+  /** `steady`: where the head should be in the sheet cell; left out for a body without one or a head turned over. */
+  head?: PictureBox
 }
 export interface PicturePixelsInput {
   kind: 'character' | 'motion'
@@ -45,6 +47,8 @@ export interface PicturePixelsInput {
   groundY: number | null
   palette: { colors: string[]; revision?: string } | { maxColors: number }
   draftMethod: PixelizationDraftMethod
+  /** W126: a sheet drawn from the model. `first`: the motion's first cut when it is not in this sheet. */
+  steady?: { first?: { path: string; head: PictureBox } }
   rows: number
   columns: number
   loop: boolean

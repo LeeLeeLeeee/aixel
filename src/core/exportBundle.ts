@@ -64,7 +64,15 @@ export async function directionsLink(asset: AssetHandle, source: VersionFile<unk
   const input = latest?.inputs[0]
   if (!latest || !input) return none
   // M12c: a rig added later moves the bundle from 04 to 06; a 07 drawn on 04 is not silently left out of it.
+  const used = await new StageStore<PixelDocument>(asset, input.stageId).readVersion(input.version).catch(() => null)
+  const samePicture = async (): Promise<boolean> => {
+    if (used?.documentHash !== input.hash) return false
+    const [before, after] = await Promise.all([body(asset, used.document), body(asset, source.document as PixelDocument)])
+    return before.width === after.width && before.height === after.height && !changedCells(before, after).length
+  }
   if (input.stageId !== source.stageId) {
+    // W126: parts cut from the very picture 07 was drawn on change nothing in it.
+    if (await samePicture()) return { directions: latest, stale: null }
     const drawn = Object.keys(latest.document.directions?.drawn ?? {}).join(', ') || '없음'
     // 4-1: stage names, not numbers (only 손질 and 부위 feed the bundle).
     const word = (id: string): string => (RIG_STAGE_LABELS as Record<string, string>)[id] ?? (id === '04-touch' ? '손질' : id)
@@ -77,11 +85,7 @@ export async function directionsLink(asset: AssetHandle, source: VersionFile<unk
     }
   }
   if (sameSource(input, { assetId: asset.meta.assetId, stageId: source.stageId, version: source.version, hash: source.documentHash })) return { directions: latest, stale: null }
-  const used = await new StageStore<PixelDocument>(asset, input.stageId).readVersion(input.version).catch(() => null)
-  if (used?.documentHash === input.hash) {
-    const [before, after] = await Promise.all([body(asset, used.document), body(asset, source.document as PixelDocument)])
-    if (before.width === after.width && before.height === after.height && !changedCells(before, after).length) return { directions: latest, stale: null }
-  }
+  if (await samePicture()) return { directions: latest, stale: null }
   const drawn = Object.keys(latest.document.directions?.drawn ?? {}).join(', ') || '없음'
   return {
     directions: null,
