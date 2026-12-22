@@ -94,7 +94,7 @@ export async function tallCopy(name: string, { keepMotions = false } = {}) {
   /** The plan the next 「계획 요청」 gets. */
   const setPlan = (plan: typeof WALK_PLAN) => writeFile(join(bin, 'plan-answer.json'), JSON.stringify({ edits: [], message: JSON.stringify(plan) }))
   const planCalls = async () => (await readFile(planLog, 'utf8')).trim().split('\n').filter(Boolean)
-  return { fixture, assetId, open, setPlan, planCalls }
+  return { fixture, assetId, open, launch, setPlan, planCalls }
 }
 
 /** W99 k4: the walk planned as the walkthrough keeps it (its first 6 cuts). */

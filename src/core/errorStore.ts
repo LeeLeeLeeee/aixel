@@ -118,7 +118,7 @@ async function failedRuns(root: string, scope: string): Promise<Entry[]> {
       const task = record(run.task)
       const runTarget = record(run.target)
       const worker = record(run.worker)
-      const choice = record(worker.choice)
+      const choice = record(failure.ai ?? worker.choice)
       const tool = worker.type === 'cli' ? string(choice.tool) : undefined
       const account = tool ? string(choice.account) : undefined
       const raw = [failure.reason, failure.detail].filter((part) => typeof part === 'string' && part).join('\n')
