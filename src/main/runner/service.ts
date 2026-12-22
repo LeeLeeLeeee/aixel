@@ -36,10 +36,12 @@ export interface RunService extends Runner {
   onChanged(listener: (run: AnyRunView) => void): () => void
 }
 
+const pixelAi = async (options: () => Promise<PrepareStageOptions>) => pixelizationChoice(DEFAULT_PIXELIZATION_TOOL, (await options()).runDefaults)
+
 /** A motion's pixels are touched up by the AI every pixelization uses, whichever AI drew the sheet. */
 export const motionPixels = (options: () => Promise<PrepareStageOptions>): RunPicturePixels =>
   async (asset, stageId, _drawnBy, input, services, signal) =>
-    runPicturePixels(asset, stageId, pixelizationChoice(DEFAULT_PIXELIZATION_TOOL, (await options()).runDefaults), input, services, signal)
+    runPicturePixels(asset, stageId, await pixelAi(options), input, services, signal)
 
 let bridge: StageBridge<PreparedRun> = defaultBridge
 let service: RunService | null = null
@@ -106,7 +108,7 @@ export function stagesBridge(
       if ('methodScript' in prepared) return null
       if ('motion' in prepared) {
         const cli = await prepareMotionCli(prepared, runDir)
-        return cli && prepared.planned ? { ...cli, alsoNeeds: DEFAULT_PIXELIZATION_TOOL } : cli
+        return cli && prepared.planned ? { ...cli, alsoNeeds: await pixelAi(options) } : cli
       }
       if (prepared.task.kind === 'motionDraft') return prepared.poseRun ? { prompt: prepared.prompt, withMcp: true } : { prompt: prepared.prompt, textOnly: true }
       if (prepared.ctx.id === DESIGN && prepared.task.kind === 'check') {

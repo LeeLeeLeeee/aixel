@@ -83,6 +83,17 @@ describe('할 일 목록 (M11e 리뷰 고침)', () => {
     expect(runLoginDetails(failed)).toContain('codex login')
   })
 
+  it('시트를 그린 AI가 아니라 멈춘 AI의 로그인을 안내한다', () => {
+    const failed = {
+      ...run('2026-11-02T00:00:00Z'),
+      worker: { type: 'cli', choice: { tool: 'codex', account: '작업 계정', model: null, effort: null } } as const,
+      accountOverride: '/private/tmp/qa-codex',
+      failure: { reason: '실행 결과를 정리하지 못했습니다.', detail: 'Not logged in · Please run /login', ai: { tool: 'claude', account: null } as const }
+    }
+    expect(runLoginText(failed)).toBe('Claude · 기본 계정 · 다시 로그인 필요')
+    expect(runLoginDetails(failed)).toBe('터미널에서 claude를 열어 /login을 실행하세요.')
+  })
+
   it('지정 계정은 폴더 이름만 첫 줄에 쓰고 전체 경로는 자세히에 둔다', () => {
     const account = '/private/tmp/qa-codex/'
     const failed = {

@@ -221,3 +221,63 @@ test('부위를 찾을 Claude가 없으면 시트를 그리기 전에 알린다'
     await fixture.dispose()
   }
 })
+
+test('부위를 찾을 Claude에 로그인하지 않았으면 Claude 로그인을 안내하고, 로그인하면 저장한 시트로 이어 간다', async () => {
+  test.setTimeout(120_000)
+  const { fixture, open, assetId } = await tallCopy('Claude 로그인 안내')
+  const dir = dirname(fixture.library.root)
+  const bin = join(dir, 'bin')
+  const failures = async () => {
+    const runs = join(fixture.library.root, 'assets', assetId, 'runs')
+    const files = (await readdir(runs)).map((run) => join(runs, run, 'run.json')).filter((file) => existsSync(file))
+    const views = await Promise.all(files.map(async (file) => JSON.parse(await readFile(file, 'utf8')).view))
+    return views.filter(({ state }) => state === 'failed').map(({ failure }) => [failure.code, failure.ai?.tool])
+  }
+  const select = async (page: Page) => {
+    await page.getByRole('textbox', { name: '이름으로 찾기' }).fill('톨')
+    await page.getByRole('button', { name: '톨', exact: true }).click()
+  }
+  const openGuide = async (page: Page) => {
+    const guide = page.locator('.run-login')
+    await page.getByRole('button', { name: '로그인 도움', exact: true }).click()
+    await expect(guide).toContainText('Claude · 기본 계정 · 다시 로그인 필요')
+    return guide
+  }
+  const [codex, claude] = ['codex', 'claude'].map((tool) => join(bin, tool))
+  try {
+    const script = await readFile(codex, 'utf8')
+    await writeFile(codex, script.replace('  node ', '  echo draw >>"$(dirname "$0")/draws"\n  node '))
+    // What the real CLI answers without a login.
+    await writeFile(claude, `#!/bin/sh\necho '{"type":"result","subtype":"success","is_error":true,"result":"Not logged in · Please run /login"}'\nexit 1\n`)
+    await open(async (page) => {
+      await select(page)
+      await expectNewMotion(page, 15_000)
+      const next = page.locator('.ws-next')
+      await next.click()
+      await expect(next).toHaveText('그림 만들기 · AI', { timeout: 20_000 })
+      await next.click()
+      await expect(next).toHaveText('저장한 시트로 다시 처리', { timeout: 40_000 })
+      const guide = await openGuide(page)
+      await guide.getByText('로그인 방법', { exact: true }).click()
+      await expect(guide).toContainText('claude를 열어 /login을 실행하세요.')
+      await expect(guide).toContainText(join(dir, 'claude-account'))
+      await expect(guide).not.toContainText(/codex/i)
+      // Still logged out: 「다시 하기」 uses the saved sheet too, and says the same.
+      await guide.getByRole('button', { name: '다시 하기', exact: true }).click()
+      await expect.poll(failures, { timeout: 20_000 }).toEqual([['login-required', 'claude'], ['login-required', 'claude']])
+    })
+    await open(async (page) => {
+      await select(page)
+      const next = page.locator('.ws-next')
+      await expect(next).toHaveText('저장한 시트로 다시 처리', { timeout: 15_000 })
+      await openGuide(page)
+      await page.keyboard.press('Escape')
+      await writeFile(claude, script)
+      await next.click()
+      await expect(next).toHaveText('받기', { timeout: 60_000 })
+      expect(await readFile(join(bin, 'draws'), 'utf8')).toBe('draw\n')
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})

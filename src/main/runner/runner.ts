@@ -1,6 +1,6 @@
 import { signalGroup } from '../../core/processGroup'
 import pixelize from '../../../resources/stages/pixelize.json'
-import { errorCodeFor, PAINTED_SIZE_ERROR } from '../../core/errorCauses'
+import { errorCodeFor, PAINTED_SIZE_ERROR, TOOL_ERROR_CODES } from '../../core/errorCauses'
 import { imageModerationBlocked, type ErrorCode } from '../../shared/errors'
 import { checkSuperseded } from '../../shared/checkSuperseded'
 import type { RunTileRepairRequest, RunTileRepairResult } from '../../shared/runs'
@@ -23,6 +23,7 @@ import type {
   RunCleanupPreviewRequest,
   RunCleanupPreviewResult,
   RunCodexIssue,
+  RunFailure,
   RunActResult,
   RunLog,
   RunLogLine,
@@ -41,7 +42,7 @@ import { isMotionStage } from '../../shared/motions'
 import { PLAN_PIXEL_PHASE } from '../../shared/motionPlan'
 import { DIRECTIONS_STAGE } from '../../shared/rig'
 import { josa } from '../../shared/korean'
-import { isAssetRun, isBodySketchTarget, isEffectFrameRun, isLibraryTarget, isValueRequestTarget, modelProblem, MissingFinishValuesError, PoseRefusedError, runEffort, RUN_TOOL_LABELS, RUN_TOOLS } from '../../shared/runs'
+import { isAssetRun, isBodySketchTarget, isEffectFrameRun, isLibraryTarget, isValueRequestTarget, modelProblem, MissingFinishValuesError, PoseRefusedError, runEffort, runNeedsLogin, RUN_TOOL_LABELS, RUN_TOOLS } from '../../shared/runs'
 import { VALUE_CANDIDATE_COUNT, type ValueRequestChoice } from '../../shared/valueCandidates'
 import { readValueCandidate, readValueRequest, valueCandidateId, valueOutputCount, valueRequestPrompt, valueRequestsDir, valueRunFolder, valueRunsDir } from '../../core/valueRequestStore'
 import { bodySketchPrompt, readBodySketch, sketchesDir, sketchOutputCount, sketchRunFolder, sketchRunsDir, candidateId } from '../../core/bodySketchStore'
@@ -208,6 +209,8 @@ interface Live<P, S> {
   observedGeneration?: RunView['progress']['generation']
   generationRetry?: NodeJS.Timeout
   codexPictures?: CodexPictures
+  /** The AI that works on the drawn sheet, when it is another one (`alsoNeeds`). */
+  pixelAi?: RunChoice
   busy: boolean
   ended: Promise<void>
   resolveEnded: () => void
@@ -232,6 +235,18 @@ const now = (): string => new Date().toISOString()
 const newRunId = (): string => `${now().replace(/[-:.TZ]/g, '').slice(0, 14)}-${randomUUID().slice(0, 8)}`
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+
+/** The AI a failure names, with the account folder it ran in (as `accountOverride` of the run's own AI). */
+function stoppedAi({ tool, account }: RunChoice): NonNullable<RunFailure['ai']> {
+  const variable = ACCOUNT_ENV[tool]
+  let folder: string | undefined
+  try {
+    folder = variable && withAccount(tool, account, process.env)[variable]
+  } catch {
+    // The account folder is gone: that is the failure itself.
+  }
+  return { tool, account, ...(folder && { accountOverride: folder }) }
+}
 const ended = (state: RunState): boolean => state === 'done' || state === 'failed' || state === 'canceled'
 
 function runFolder(target: AnyRunTarget, runId: string): string {
@@ -797,7 +812,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       running[worker]++
       l.record.view = { ...l.record.view, state: 'running', ahead: null, startedAt: now() }
       note(l, '실행을 시작합니다.')
-      void launch(l).catch((error: unknown) => finishFailed(l, l.record.view.sheetRunId ? '저장한 시트를 처리하지 못했습니다.' : '실행을 시작하지 못했습니다.', errorText(error), errorCodeFor(error, 'unknown')))
+      void launch(l).catch((error: unknown) => finishFailed(l, l.record.view.sheetRunId ? '저장한 시트를 처리하지 못했습니다.' : '실행을 시작하지 못했습니다.', errorText(error), errorCodeFor(error, 'unknown', l.record.view.worker.type === 'cli' ? l.record.view.worker.choice.tool : undefined)))
     }
     renumberQueue()
   }
@@ -1347,6 +1362,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     const design = view.target.stageId === '01-design' && request.task.kind !== 'check' && opts.bridge.prepareDesignRun
     const designRun = method?.generation ? { ...method.generation, prompt: method.prompt } : design && prepared ? await design(prepared, l.workDir) : null
     const stageCli = prepared ? await opts.bridge.prepareStageCli?.(prepared, l.workDir) : null
+    l.pixelAi = stageCli?.alsoNeeds
     if (l.cancelRequested) return finishCanceled(l)
     if (view.task.kind === 'redo' && view.task.fillFrom) return completeCli(l, null)
     if (view.sheetRunId) {
@@ -1468,8 +1484,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     const { process, output, tool: toolState } = l
     const located = await findTool(choice.tool, opts.toolPaths?.[choice.tool] ?? null)
     if ('problem' in located) return finishFailed(l, located.problem, null, located.code)
-    const next = stageCli?.alsoNeeds ? await findTool(stageCli.alsoNeeds) : null
-    if (next && 'problem' in next) return finishFailed(l, next.problem, null, next.code)
+    const next = l.pixelAi ? await findTool(l.pixelAi.tool) : null
+    if (next && 'problem' in next) return finishFailed(l, next.problem, null, next.code, undefined, l.pixelAi)
     let env = await toolEnv(located.path)
     try {
       env = withAccount(choice.tool, choice.account, env)
@@ -1834,7 +1850,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     if (!l.busy) publishClosed(l)
   }
 
-  const finishFailed = async (l: Live<P, S>, reason: string, detail: string | null, code: ErrorCode = errorCodeFor(`${reason}\n${detail ?? ''}`, 'unknown', l.record.view.worker.type === 'cli' ? l.record.view.worker.choice.tool : undefined), codexIssue?: RunCodexIssue): Promise<void> => {
+  const finishFailed = async (l: Live<P, S>, reason: string, detail: string | null, code: ErrorCode = errorCodeFor(`${reason}\n${detail ?? ''}`, 'unknown', l.record.view.worker.type === 'cli' ? l.record.view.worker.choice.tool : undefined), codexIssue?: RunCodexIssue, stopped?: RunChoice): Promise<void> => {
     if (l.ending || ended(l.record.view.state)) return
     if (canceledFirst(l)) return finishCanceled(l)
     const { end, lastError, lastStderr, imageModeration } = l.output
@@ -1845,7 +1861,9 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     if (canceledFirst(l)) return finishCanceled(l)
     const phase = l.record.view.progress.lastLine
     if (l.record.view.sheetRunId && phase?.startsWith(PLAN_PIXEL_PHASE) && detail) detail = `${phase.slice(PLAN_PIXEL_PHASE.length)} · ${detail}`
-    await close(l, { state: 'failed', failure: { reason, detail, code, ...(filtered ? { imageModeration: true } : {}),
+    const pixelAi = stopped ?? (phase?.startsWith(PLAN_PIXEL_PHASE) &&
+      (TOOL_ERROR_CODES.has(code) || runNeedsLogin({ ...l.record.view, state: 'failed', failure: { reason, detail } })) ? l.pixelAi : undefined)
+    await close(l, { state: 'failed', failure: { reason, detail, code, ...(pixelAi && { ai: stoppedAi(pixelAi) }), ...(filtered ? { imageModeration: true } : {}),
       ...(code === 'pose-refused' ? { kind: code } : {}), ...(codexIssue ? { codexIssue } : {}) } }, `종료: 실패 · ${reason}${detail ? ` (${oneLine(detail, 200)})` : ''}`)
   }
 

@@ -224,6 +224,8 @@ export interface RunFailure {
   detail: string | null
   /** W55a: the pose review refused the plan; `detail` is its note, whatever its words. */
   kind?: 'pose-refused'
+  /** The AI that stopped, when it is not the run's own: a motion's sheet is drawn by one AI and its pixels are made by another. */
+  ai?: Pick<RunChoice, 'tool' | 'account'> & { accountOverride?: string }
 }
 
 /** A run as the screens see it. `RunView` is an asset run; the queue and change events carry `AnyRunView`. */
