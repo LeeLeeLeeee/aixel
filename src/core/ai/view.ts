@@ -124,6 +124,11 @@ export function autoScale(width: number, height: number, target = 512): number {
   return Math.max(1, Math.min(16, Math.floor(target / Math.max(width, height))))
 }
 
+/** A reference the AI redraws large: up to 8 times (W107), and no longer than 1024 px. */
+export function largeScale(width: number, height: number): number {
+  return Math.min(8, autoScale(width, height, 1024))
+}
+
 /** Pictures next to each other with a gap, all the same height (before | after). */
 export function sideBySide(images: Rgba[], gap: number): Rgba {
   const height = Math.max(...images.map((i) => i.height))
