@@ -9,6 +9,7 @@ from PIL import Image
 
 import pixel
 import stage
+import steady_cells
 from image_ops import N4, connected_components
 
 
@@ -524,22 +525,26 @@ def keep_area_colors(source, draft):
 def sample_cell(spec, cut, mapped, owner, colors, grid, pitch, tw, th):
     rules = spec["rules"]
     character = spec["kind"] == "character"
-    # Preserve one-block details when each destination cell represents one grid block.
-    native = grid["method"] == "grid" and all(abs(n / (target * pitch) - 1) <= rules["gridTolerance"]
-                                               for n, target in zip(mapped.shape[:2], (th, tw)))
-    sampling = Image.Resampling.NEAREST if native else Image.Resampling.BOX
-    reduced = np.array(Image.fromarray(mapped).resize((tw, th), sampling))
-    if character:
-        for row in (reduced[0], reduced[-1]):
-            a = row[:, 3]
-            if not a.max():
-                raise ValueError("본체의 끝이 사라졌습니다. 키를 높여 주세요.")
-            a[a.argmax()] = max(pixel.ALPHA, a.max())
-    draft = stage.map_palette(reduced, colors)
-    if spec["draftMethod"] == "dominant":
-        stage.apply_dominant_colors(mapped, draft)
-    elif not native and mapped.shape[0] >= th and mapped.shape[1] >= tw and mapped.shape[:2] != (th, tw):
-        keep_area_colors(mapped, draft)
+    steady = spec.get("steady")
+    if steady is not None:
+        draft, owner = steady_cells.steady_cells(mapped, owner, colors, tw, th, cut.get("head"), steady.get("patch"), rules["steady"])
+    else:
+        # Preserve one-block details when each destination cell represents one grid block.
+        native = grid["method"] == "grid" and all(abs(n / (target * pitch) - 1) <= rules["gridTolerance"]
+                                                   for n, target in zip(mapped.shape[:2], (th, tw)))
+        sampling = Image.Resampling.NEAREST if native else Image.Resampling.BOX
+        reduced = np.array(Image.fromarray(mapped).resize((tw, th), sampling))
+        if character:
+            for row in (reduced[0], reduced[-1]):
+                a = row[:, 3]
+                if not a.max():
+                    raise ValueError("본체의 끝이 사라졌습니다. 키를 높여 주세요.")
+                a[a.argmax()] = max(pixel.ALPHA, a.max())
+        draft = stage.map_palette(reduced, colors)
+        if spec["draftMethod"] == "dominant":
+            stage.apply_dominant_colors(mapped, draft)
+        elif not native and mapped.shape[0] >= th and mapped.shape[1] >= tw and mapped.shape[:2] != (th, tw):
+            keep_area_colors(mapped, draft)
     # Only wholly covered output cells may be edited. Other parts win ties.
     def coverage(area):
         part = Image.fromarray(area.astype(np.uint8)*255)
@@ -619,11 +624,12 @@ def fit_redraw(spec, target, mapped, step, sample):
 
 def render(spec, cell, cut, step, pitch, palette, folder, result, reference, accents):
     rules = spec["rules"]
-    image, grid = recover(cell, pitch, rules["gridContrast"])
+    steady = spec.get("steady")
+    image, grid = recover(cell, pitch if steady is None else 1, rules["gridContrast"])
     if grid["method"] == "grid" and not stage.source_body(image):
         image, grid = recover(cell, 1, rules["gridContrast"])
     colors = palette[0]
-    mapped = stage.map_palette(image, colors)
+    mapped = steady_cells.map_steady(image, reference, colors, rules["steady"]) if steady is not None else stage.map_palette(image, colors)
     owner = apply_regions(image, mapped, cut, palette, rules)
     def sample(scale):
         tw, th = (max(1, round(n / scale)) for n in mapped.shape[1::-1])
@@ -650,6 +656,8 @@ def render(spec, cell, cut, step, pitch, palette, folder, result, reference, acc
     else:
         reduced = sample(step)
     draft, coverage, foot_y, feet = reduced
+    if steady is not None and not steady.get("patch"):
+        steady["patch"] = steady_cells.first_head(steady_cells.cells_of(draft, colors), cut.get("head"))
     th, tw = draft.shape[:2]
     sy, sx = np.nonzero(draft[..., 3])
     if not len(sy):
@@ -715,6 +723,9 @@ def process(spec, source, picture, folder):
     step = scale_for(spec, source, bodies, cell_step)
     print("palette", flush=True)
     palette = choose_colors(spec, source, contacts(spec["cuts"], cells))
+    first = (spec.get("steady") or {}).get("first")
+    if first:
+        spec["steady"]["patch"] = steady_cells.first_head(steady_cells.cells_of(pixel.load_rgba(first["path"]), palette[0]), first["head"])
     accents = reference_accents(source, palette[0]) if spec["kind"] == "motion" else []
     results = []
     for cut, cell, body, sizes in zip(spec["cuts"], cells, bodies, periods):

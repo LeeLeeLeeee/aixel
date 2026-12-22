@@ -1,0 +1,365 @@
+/**
+ * W126: the model sheet an AI draws a whole motion from. The confirmed poses are shown on the reference picture's own
+ * lengths, near limbs white and far ones grey (the parts' colours leaked into the drawings), and nothing is made from
+ * the character's cut parts.
+ */
+import { Quaternion, Vector3 } from 'three'
+import { opaqueBox } from '../../shared/mannequinHandles'
+import { cameraFor, partMask, posedModel, screenBounds, surfaceDepth, toScreen, type PosedModel } from '../../shared/mannequinModel'
+import type { MannequinFit, MannequinTemplate } from '../../shared/mannequin'
+import type { MotionDoc } from '../../shared/mannequinMotion'
+import { projectMotion } from '../../shared/motionPoseChecks'
+import type { PlanPose, PoseSize } from '../../shared/motionPlan'
+import type { PictureBox } from '../../shared/picturePixels'
+import type { AssetHandle } from '../asset'
+import { readLibraryVersion } from '../mannequinLibrary'
+import { blankImage, pixelAt, setPixel, type Rgba } from '../png'
+
+const NEAR = '#fafafa'
+const FAR = '#a5a5ac'
+const BODY = '#d7d7dc'
+const INK = '#19191e'
+/** Sheet dots per picture cell. */
+export const SHEET_ZOOM = 8
+/** The model is cast at half that and doubled. */
+const CAST = 4
+/** Limbs this near in depth (키 단위) are both shown white. */
+export const LEVEL = 0.02
+
+interface Point { x: number; y: number }
+export type PosedFrame = ReturnType<typeof projectMotion>[number]
+
+/** The confirmed poses of the motion, as this direction sees them. */
+export async function poseFrames(asset: AssetHandle, pose: PlanPose): Promise<{ doc: MotionDoc; frames: PosedFrame[] }> {
+  const saved = await readLibraryVersion(asset.lib, 'motion', pose.motionId, pose.version)
+  if (saved.kind !== 'motion') throw new Error('동작 판을 찾지 못했습니다.')
+  const doc = { ...saved, cuts: saved.cuts.map((cut) => ({ ...cut, support: pose.support[cut.id] })) }
+  return { doc, frames: projectMotion(pose.fit, doc, pose.amount) }
+}
+
+/** Limb name → its parts from the root end: each standing part's chain is a leg, any other sided chain an arm. */
+function limbsOf(template: MannequinTemplate) {
+  const def = new Map(template.parts.map((part) => [part.id, part]))
+  const limbs = new Map<string, { parts: string[]; leg: boolean; side: 'l' | 'r' }>()
+  for (const part of template.parts) {
+    if (!part.side) continue
+    let top = part
+    while (top.parent && def.get(top.parent)?.side === part.side) top = def.get(top.parent)!
+    const limb = limbs.get(top.id) ?? { parts: [], leg: false, side: part.side }
+    limb.parts.push(part.id)
+    limb.leg ||= template.contacts.includes(part.id)
+    limbs.set(top.id, limb)
+  }
+  return limbs
+}
+
+/** A person's two legs and a head: the lengths can be read from the picture. */
+function measurable(template: MannequinTemplate): boolean {
+  const limbs = [...limbsOf(template).values()]
+  return template.parts.some(({ id }) => id === 'head') && limbs.filter(({ leg }) => leg).length === 2 && limbs.some(({ leg }) => !leg)
+}
+
+export const jointAt = (fit: MannequinFit, model: PosedModel, id: string) =>
+  toScreen(fit, cameraFor(fit.view), new Vector3().setFromMatrixPosition(model.world.get(id)!))
+
+function middle(fit: MannequinFit, model: PosedModel, leg: boolean): Point {
+  const points = [...limbsOf(model.template)].filter(([, limb]) => limb.leg === leg).map(([id]) => jointAt(fit, model, id))
+  return { x: points.reduce((sum, p) => sum + p.x, 0) / points.length, y: points.reduce((sum, p) => sum + p.y, 0) / points.length }
+}
+
+const only = (model: PosedModel, ids: readonly string[]): PosedModel =>
+  ({ ...model, parts: model.parts.map((part) => ids.includes(part.id) ? part : { ...part, prims: [] }) })
+
+/** Lowest edge of the parts, in the fit's cells, wherever the canvas ends. */
+function lowest(fit: MannequinFit, model: PosedModel, ids: readonly string[]): number {
+  const size = Math.ceil(fit.scale * 4)
+  const at = jointAt(fit, model, ids[0])
+  const shift = { x: size / 2 - at.x, y: size / 2 - at.y }
+  const mask = partMask({ ...fit, ground: { x: fit.ground.x + shift.x, y: fit.ground.y + shift.y } }, only(model, ids), size, size)
+  for (let i = mask.cells.length - 1; i >= 0; i--) if (mask.cells[i]) return Math.floor(i / size) + 1 - shift.y
+  return at.y
+}
+
+/** The painted run through `x` on a row, or null. */
+function runAt(picture: Rgba, x: number, y: number): [number, number] | null {
+  const painted = (at: number): boolean => at >= 0 && at < picture.width && pixelAt(picture, at, y) !== null
+  if (!painted(x)) return null
+  let [left, right] = [x, x]
+  while (painted(left - 1)) left--
+  while (painted(right + 1)) right++
+  return [left, right]
+}
+
+/** The row where the legs part, when the picture stands with a gap between them. */
+function crotch(picture: Rgba, box: { left: number; right: number; top: number; bottom: number }): number | null {
+  let top: number | null = null
+  for (let y = box.bottom - 1; y > (box.top + box.bottom) / 2; y--) {
+    const runs: [number, number][] = []
+    for (let x = box.left; x <= box.right; x++) {
+      const run = runAt(picture, x, y)
+      if (!run) continue
+      runs.push(run)
+      x = run[1]
+    }
+    // Two legs of about one width; a hanging hand beside them is a third run.
+    if (runs.length < 2) break
+    top = y
+  }
+  return top
+}
+
+/** The row the 모형 stands on in its own picture, or null for a body without feet. */
+export function soleRow(fit: MannequinFit): number | null {
+  const model = posedModel(fit)
+  return model.template.contacts.length ? Math.round(lowest(fit, model, model.template.contacts)) - 1 : null
+}
+
+export interface PoseBase { fit: MannequinFit; picture: Rgba }
+
+/**
+ * How the direction's picture differs from its 모형. The base picture shows the whole body from the front with its legs
+ * apart, so the shares of the height (chin, shoulder, hip) are read there and looked for in this picture.
+ */
+export function measurePose(base: PoseBase, fit: MannequinFit, picture: Rgba): PoseSize | undefined {
+  const drawn = posedModel(base.fit)
+  const { contacts, parts } = drawn.template
+  if (!measurable(drawn.template)) return undefined
+  const from = opaqueBox(base.picture)
+  const to = opaqueBox(picture)
+  if (!from || !to) return undefined
+  const height = from.bottom - from.top + 1
+  const share = (to.bottom - to.top + 1) / height
+  const row = (at: number): number => to.top + (at - from.top) * share
+  const hip0 = middle(base.fit, drawn, true)
+  const parted = crotch(base.picture, from)
+  // The hip joint is a little above where the legs part.
+  const hipRow = parted === null ? hip0.y : Math.max(hip0.y, parted - height * 0.05)
+  const chinRow = lowest(base.fit, drawn, ['head'])
+  const shoulderRow = Math.min(hipRow - 2, Math.max(middle(base.fit, drawn, false).y, chinRow + height * 0.04))
+
+  const rest = posedModel(fit)
+  const hip = middle(fit, rest, true)
+  const shoulder = middle(fit, rest, false)
+  const between = (value: number, low = 0.4, high = 1.6): number => Number.isFinite(value) ? Math.max(low, Math.min(high, value)) : 1
+  const leg = between(share * (from.bottom + 1 - hipRow) / (lowest(fit, rest, contacts) - hip.y))
+
+  const middleX = Math.round((to.left + to.right) / 2)
+  const waist: number[] = []
+  for (let y = Math.ceil(row((shoulderRow * 2 + hipRow) / 3)); y <= row(hipRow); y++) {
+    const run = runAt(picture, Math.round(hip.x), y) ?? runAt(picture, middleX, y)
+    if (run) waist.push(run[1] - run[0] + 1)
+  }
+  waist.sort((a, b) => a - b)
+  const trunk = parts.filter(({ side, id }) => !side && id !== 'head').map(({ id }) => id)
+  const body = between(waist[waist.length >> 1] / widthOf(fit, rest, trunk))
+  // A held-out arm shows its whole length in the base picture; one that hangs keeps the legs' share.
+  const arms = [...limbsOf(drawn.template).values()].filter((limb) => !limb.leg).flatMap((limb) => limb.parts)
+  const reach = widthOf(base.fit, drawn, arms)
+  const arm = reach > widthOf(base.fit, drawn, trunk) * 2 ? between(share * (from.right - from.left + 1) / reach) : leg
+
+  const bottom = row(chinRow)
+  // The hands can reach the chin's rows; the head is read above them.
+  let left = Infinity, right = -Infinity
+  for (let y = to.top; y < to.top + (bottom - to.top) * 0.75; y++) {
+    for (let x = to.left; x <= to.right; x++) if (pixelAt(picture, x, y)) { left = Math.min(left, x); right = Math.max(right, x) }
+  }
+  const raise = between(share * (hipRow - shoulderRow) / (hip.y - shoulder.y), 0.2)
+  const neck = jointAt(fit, rest, 'head')
+  const joint = { x: hip.x + (neck.x - hip.x) * raise, y: row(hipRow) - (hip.y - neck.y) * raise }
+  const round = (value: number): number => Math.round(value * 1000) / 1000
+  return { body: round(body), arm: round(arm), leg: round(leg), shoulder: round(raise), hip: round(share * (from.bottom + 1 - hipRow)), head: {
+    width: right - left + 1, height: round(bottom - to.top), x: round((left + right + 1) / 2 - joint.x), bottom: round(bottom - joint.y)
+  } }
+}
+
+function widthOf(fit: MannequinFit, model: PosedModel, ids: readonly string[]): number {
+  const { left, right } = screenBounds(fit, only(model, ids))
+  return right - left
+}
+
+/** `fit` scaled by `k`, its point `from` put at `to`. */
+const about = (fit: MannequinFit, k: number, from: Point, to: Point): MannequinFit =>
+  ({ ...fit, scale: fit.scale * k, ground: { x: to.x - k * (from.x - fit.ground.x), y: to.y - k * (from.y - fit.ground.y) } })
+
+/** How each part of each cut is put on the picture: its group's own size, about the joint the group hangs from. */
+export function posePlacer(pose: PlanPose, frames: PosedFrame[]): (cut: number, part: string) => MannequinFit {
+  const { fit, size, floor } = pose
+  const settle = (soles: number[]): number => soles.length ? floor + 1 - Math.max(...soles) : 0
+  if (!size) {
+    const dy = settle(frames.flatMap(({ model, support }) => support.map((id) => lowest(fit, model, [id]))))
+    const placed = { ...fit, ground: { ...fit.ground, y: fit.ground.y + dy } }
+    return () => placed
+  }
+  const home = middle(fit, posedModel(fit), true)
+  const hips = frames.map(({ model }) => middle(fit, model, true))
+  const to = hips.map((hip) => ({ x: home.x + (hip.x - home.x) * size.leg, y: floor + 1 - size.hip + (hip.y - home.y) * size.leg }))
+  // One shift for the whole motion, so the body's own rise and fall stays.
+  const dy = settle(frames.flatMap(({ model, support }, i) => support.map((id) => to[i].y + (lowest(fit, model, [id]) - hips[i].y) * size.leg)))
+  for (const point of to) point.y += dy
+  const limbs = [...limbsOf(frames[0].model.template)]
+  return (cut, part) => {
+    const { model } = frames[cut]
+    const limb = limbs.find(([, { parts }]) => parts.includes(part))
+    const on = (point: Point): Point => ({ x: to[cut].x + (point.x - hips[cut].x) * size.shoulder, y: to[cut].y + (point.y - hips[cut].y) * size.shoulder })
+    if (limb?.[1].leg) return about(fit, size.leg, hips[cut], to[cut])
+    if (limb) {
+      const joint = jointAt(fit, model, limb[0])
+      // The shoulders keep the trunk's width.
+      const at = { x: to[cut].x + (joint.x - hips[cut].x) * size.body, y: on(joint).y }
+      return about(fit, size.arm, joint, at)
+    }
+    if (part === 'head') { const joint = jointAt(fit, model, 'head'); return about(fit, size.body, joint, on(joint)) }
+    return about(fit, size.body, hips[cut], to[cut])
+  }
+}
+
+/** Limb id → whether it is the far one of its pair (by the depth of its end, 키 단위). */
+export function farLimbs(fit: MannequinFit, model: PosedModel): Set<string> {
+  const { d } = cameraFor(fit.view)
+  const limbs = [...limbsOf(model.template)].map(([id, limb]) => {
+    const end = model.world.get(limb.parts.at(-1)!)!
+    return { id, ...limb, depth: new Vector3().setFromMatrixPosition(end).dot(d) }
+  })
+  return new Set(limbs.filter((limb) => {
+    const pair = limbs.find((other) => other.side !== limb.side && other.leg === limb.leg && other.id === mirrorId(limb.id))
+    return !!pair && pair.depth - limb.depth > LEVEL
+  }).map(({ id }) => id))
+}
+
+const mirrorId = (id: string): string => id.replace(/(^|_)([lr])(?=_|$)/, (_, before: string, side: string) => before + (side === 'l' ? 'r' : 'l'))
+
+/** One picture per cut, `SHEET_ZOOM` dots a cell. */
+export function drawPoses(pose: PlanPose, frames: PosedFrame[], canvas: { width: number; height: number }): Rgba[] {
+  const place = posePlacer(pose, frames)
+  const width = canvas.width * CAST
+  const height = canvas.height * CAST
+  return frames.map(({ model }, cut) => {
+    const limbs = limbsOf(model.template)
+    const far = farLimbs(pose.fit, model)
+    const own = new Set([...limbs.values()].flatMap(({ parts }) => parts))
+    const groups = [
+      ...[...limbs].map(([id, { parts }]) => ({ parts, color: far.has(id) ? FAR : NEAR })),
+      { parts: model.template.parts.map(({ id }) => id).filter((id) => !own.has(id) && (id !== 'head' || !pose.size)), color: BODY }
+    ]
+    const owner = new Uint8Array(width * height)
+    const nearest = new Float64Array(width * height).fill(Infinity)
+    groups.forEach(({ parts }, g) => {
+      const fit = zoomed(place(cut, parts[0]), CAST)
+      const alone = only(model, parts)
+      const mask = partMask(fit, alone, width, height)
+      const depth = surfaceDepth(fit, alone, width)
+      mask.cells.forEach((cell, i) => {
+        if (!cell) return
+        const at = depth(mask.parts[cell - 1], i)
+        if (at >= nearest[i]) return
+        nearest[i] = at
+        owner[i] = g + 1
+      })
+    })
+    if (pose.size) drawHead(owner, width, height, groups.length + 1, head(pose, model, place, cut))
+    const colors = [...groups.map(({ color }) => color), BODY]
+    const image = blankImage(width * SHEET_ZOOM / CAST, height * SHEET_ZOOM / CAST)
+    const zoom = SHEET_ZOOM / CAST
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const id = owner[y * width + x]
+        if (!id) continue
+        const edge = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => {
+          const a = x + dx, b = y + dy
+          return a < 0 || b < 0 || a >= width || b >= height || owner[b * width + a] !== id
+        })
+        for (let k = 0; k < zoom * zoom; k++) setPixel(image, x * zoom + k % zoom, y * zoom + Math.floor(k / zoom), edge ? INK : colors[id - 1])
+      }
+    }
+    if (pose.size && !pose.mirror) drawEyes(image, pose, model, head(pose, model, place, cut))
+    return pose.mirror ? mirrored(image, pose.fit.ground.x * SHEET_ZOOM) : image
+  })
+}
+
+const zoomed = (fit: MannequinFit, zoom: number): MannequinFit =>
+  ({ ...fit, scale: fit.scale * zoom, ground: { x: fit.ground.x * zoom, y: fit.ground.y * zoom } })
+
+function head(pose: PlanPose, model: PosedModel, place: ReturnType<typeof posePlacer>, cut: number) {
+  const { width, height, x, bottom } = pose.size!.head
+  const joint = jointAt(place(cut, 'head'), model, 'head')
+  return { left: joint.x + x - width / 2, right: joint.x + x + width / 2, top: joint.y + bottom - height, bottom: joint.y + bottom }
+}
+
+type Box = ReturnType<typeof head>
+
+/** A head turned further than this from the first cut's shows another picture of it. */
+const SAME_HEAD = Math.PI / 6
+
+/** Where each cut's head is, as shares of its sheet cell; null for a body without a measured head and for a head turned over. */
+export function headBoxes(pose: PlanPose, frames: PosedFrame[], canvas: { width: number; height: number }): (PictureBox | null)[] {
+  if (!pose.size) return frames.map(() => null)
+  const place = posePlacer(pose, frames)
+  const turn = ({ model }: PosedFrame): Quaternion => new Quaternion().setFromRotationMatrix(model.world.get('head')!)
+  return frames.map((frame, cut) => {
+    if (turn(frame).angleTo(turn(frames[0])) > SAME_HEAD) return null
+    const { left, right, top, bottom } = head(pose, frame.model, place, cut)
+    const x = pose.mirror ? 2 * pose.fit.ground.x - right : left
+    return { x: x / canvas.width, y: top / canvas.height, width: (right - left) / canvas.width, height: (bottom - top) / canvas.height }
+  })
+}
+
+function drawHead(owner: Uint8Array, width: number, height: number, id: number, box: Box): void {
+  const [cx, cy, rx, ry] = [(box.left + box.right) / 2, (box.top + box.bottom) / 2, (box.right - box.left) / 2, (box.bottom - box.top) / 2]
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const [a, b] = [((x + 0.5) / CAST - cx) / rx, ((y + 0.5) / CAST - cy) / ry]
+      // A rounded box: a big-headed character's hair fills more than an oval.
+      if (a ** 4 + b ** 4 <= 1) owner[y * width + x] = id
+    }
+  }
+}
+
+/** Turned over about the body's middle, so the character stays where the picture has it. */
+function mirrored(image: Rgba, axis: number): Rgba {
+  const out = blankImage(image.width, image.height)
+  for (let y = 0; y < image.height; y++) {
+    for (let x = 0; x < image.width; x++) {
+      const from = Math.round(2 * axis) - 1 - x
+      if (from < 0 || from >= image.width) continue
+      const at = (y * image.width + from) * 4
+      out.data.set(image.data.subarray(at, at + 4), (y * image.width + x) * 4)
+    }
+  }
+  return out
+}
+
+/** Two dots where the face looks, so a front, side and back view cannot be taken for each other. */
+function drawEyes(image: Rgba, pose: PlanPose, model: PosedModel, box: Box): void {
+  const { r, d } = cameraFor(pose.fit.view)
+  const turn = model.world.get('head')!
+  const half = (box.right - box.left) / 2
+  for (const side of [-0.4, 0.4]) {
+    const eye = new Vector3(side, 0, 0.9).transformDirection(turn)
+    if (eye.dot(d) <= 0.1) continue
+    const x = (box.left + half + eye.dot(r) * half * 0.85) * SHEET_ZOOM
+    const y = (box.top + (box.bottom - box.top) * 0.68) * SHEET_ZOOM
+    for (let dy = -SHEET_ZOOM; dy <= SHEET_ZOOM; dy++) {
+      for (let dx = -SHEET_ZOOM / 2; dx <= SHEET_ZOOM / 2; dx++) {
+        const [a, b] = [Math.round(x + dx), Math.round(y + dy)]
+        if (a >= 0 && b >= 0 && a < image.width && b < image.height) setPixel(image, a, b, INK)
+      }
+    }
+  }
+}
+
+/** The cuts on white in one grid, in the order of the drawing request's table. */
+export function poseSheet(cuts: readonly Rgba[], columns: number): Rgba {
+  const [{ width, height }] = cuts
+  const sheet = blankImage(width * columns, height * Math.ceil(cuts.length / columns))
+  sheet.data.fill(255)
+  cuts.forEach((cut, i) => {
+    const [x0, y0] = [(i % columns) * width, Math.floor(i / columns) * height]
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const from = (y * width + x) * 4
+        if (cut.data[from + 3]) sheet.data.set(cut.data.subarray(from, from + 4), ((y0 + y) * sheet.width + x0 + x) * 4)
+      }
+    }
+  })
+  return sheet
+}

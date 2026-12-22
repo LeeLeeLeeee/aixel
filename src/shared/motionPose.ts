@@ -1,6 +1,8 @@
 import { fitFacing, type MannequinFit } from './mannequin'
 import type { MannequinDocView } from './mannequinLibrary'
 import { cutPose, type MotionDoc, type MotionCut } from './mannequinMotion'
+import { isGameMotionName } from './gameMotionNames'
+import { templateById } from './motionTemplates'
 import type { Direction } from './rig'
 
 export type PoseCamera = 'side' | 'quarter' | 'top-down'
@@ -22,7 +24,7 @@ export interface PoseCopy {
   amounts?: Partial<Record<Direction, number>>
 }
 /** `kept`: another copy's motion holds this direction, and confirming this one leaves it as it is (W117). */
-export interface PoseDirection { dir: Direction; fit?: MannequinFit; flip?: Direction; stageId?: string; polishedStage?: string; polishedIds?: string[]; ready: boolean; registered?: boolean; kept?: true; amount: number; pictures?: string[]; models?: string[]; warnings?: string[][]; error?: string }
+export interface PoseDirection { dir: Direction; fit?: MannequinFit; flip?: Direction; stageId?: string; polishedStage?: string; polishedIds?: string[]; ready: boolean; /** W126: its whole picture (04, or 07 for a direction) is there to draw from. */ drawable?: boolean; /** W126: `stageId` is a motion the AI draws whole. */ redrawn?: true; /** W126: that motion has its picture. */ drawn?: true; /** W126: each cut of the model sheet as it is sent. */ sheet?: string[]; registered?: boolean; kept?: true; amount: number; pictures?: string[]; models?: string[]; warnings?: string[][]; error?: string }
 export interface PoseSession {
   fit: MannequinFit
   camera: PoseCamera
@@ -61,10 +63,27 @@ export type PoseAction =
   | { type: 'create'; name: string; request: string; source?: { id: string; version: number }; preset?: string; template?: string; values?: Record<string, number> }
   | { type: 'migrate'; name: string }
   | { type: 'rewalk'; name: string }
-  | { type: 'open' | 'preview' | 'discard'; id: string }
+  | { type: 'open' | 'discard'; id: string }
+  /** `parts` (W126): the draft of the cut parts, for a motion that is drawn whole unless asked. */
+  | { type: 'preview'; id: string; parts?: boolean }
   | { type: 'resizeIdle'; id: string; hash: string; cuts: number }
   | { type: 'look'; id: string; dir: Direction; amount: number }
-  | { type: 'confirm' | 'confirmCuts' | 'restoreCuts'; id: string; hash: string }
+  /** `draw` (W126): confirms the pose and registers motions drawn whole from it, without 부위. */
+  | { type: 'confirm' | 'draw' | 'confirmCuts' | 'restoreCuts'; id: string; hash: string }
+
+/**
+ * W126: a new motion is drawn whole from its poses. One already made from 부위 stays so, as does a walk made again in an
+ * older walk's place; a motion that hardly moves (대기) keeps the parts, which do not tremble between cuts.
+ */
+export function drawnWhole(session: PoseSession): boolean {
+  const copy = session.copies.find(({ id }) => id === session.view?.id)
+  if (!copy || !session.directions[0].drawable) return false
+  const made = session.directions.filter(({ registered }) => registered)
+  if (made.length) return made.every(({ redrawn }) => redrawn)
+  const doc = session.view!.document as MotionDoc
+  const template = doc.from && templateById(doc.from.template)
+  return !replacesWalk(copy) && ![copy.name, template?.name ?? ''].some((name) => isGameMotionName(name, 'idle'))
+}
 
 export const idleCutsLocked = '그린 컷이 있어 자세 화면에서 바꿉니다'
 export const noIdleTemplate = '이 몸에는 대기 틀이 없습니다'

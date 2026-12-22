@@ -377,7 +377,7 @@ async function recordDrawnChecks(prepared: PreparedMotionRun): Promise<void> {
 async function preparePngs(prepared: PreparedMotionRun, folder: string) {
   const source = (await readPinned(prepared.asset, prepared.inputs[0])).document
   await mkdir(folder, { recursive: true })
-  const reference = encodePng(await motionReferenceImage(prepared.asset, source))
+  const reference = encodePng(await motionReferenceImage(prepared.asset, source, prepared.settings.dir))
   if (prepared.task.kind === 'check') {
     await writeFile(join(folder, 'reference-01.png'), reference)
     return

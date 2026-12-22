@@ -1,0 +1,187 @@
+/**
+ * W126: a confirmed pose becomes a motion the AI draws whole: the cuts, words and footing of its plan all come from the
+ * same model poses as the sheet that goes along (`poseSheet.ts`). Needs the 모형, 04 and 07 only, never 부위.
+ */
+import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { opaqueBox } from '../../shared/mannequinHandles'
+import { cameraFor } from '../../shared/mannequinModel'
+import type { MannequinFit } from '../../shared/mannequin'
+import type { MotionDoc } from '../../shared/mannequinMotion'
+import type { AiMotionPlan, AiPlanCut, PlanPose } from '../../shared/motionPlan'
+import { poseDirectionFit, type PoseCopy, type PoseSession } from '../../shared/motionPose'
+import { projectMotion } from '../../shared/motionPoseChecks'
+import { partLabel } from '../../shared/partNames'
+import { DIRECTION_WORDS, type Direction } from '../../shared/rig'
+import type { StageTarget } from '../../shared/stages'
+import { motionIdFor, saveAssetMeta, type AssetHandle } from '../asset'
+import { exists } from '../fsx'
+import { hashJson } from '../hash'
+import { BASE_PICTURE, motionFrames } from '../methods/pixel'
+import type { PixelDocument } from '../methods/pixel/document'
+import { encodePng } from '../png'
+import { StageStore } from '../stage'
+import { withStageLock } from '../stageLock'
+import { stageAsset } from './character'
+import { drawnReference, latestReference, motionReferenceImage, motionStageId, readMotion, settingsPath, type MotionSettings } from './motions'
+import { planRows, POSE_EDIT, savePlan } from './plannedMotion'
+import { drawPoses, measurePose, soleRow, type PosedFrame } from './poseSheet'
+import { graphLock, versionRef } from './state'
+
+/** A foot this far (키 단위) off the floor, or ahead of the other, is said so. */
+const LIFTED = 0.02
+const APART = 0.05
+
+/** The standing foot changes sides: the picture must keep whose turn it is. */
+export const isGait = (loop: boolean, support: readonly (readonly string[])[]): boolean =>
+  loop && new Set(support.filter((ids) => ids.length === 1).map(([id]) => id)).size > 1
+
+/** The confirmed pose as `dir` shows it, on the lengths of the picture `source` holds. */
+export async function planPose(asset: AssetHandle, session: PoseSession, version: number, dir?: Direction): Promise<{ pose: PlanPose; frames: PosedFrame[]; doc: MotionDoc } | null> {
+  const doc = session.view!.document as MotionDoc
+  const base = session.directions[0]
+  const direction = dir ? session.directions.find((item) => item.dir === dir)! : base
+  const [source, touch] = await Promise.all([drawnReference(asset, dir), drawnReference(asset)])
+  if (!source || !touch) return null
+  const picture = await motionReferenceImage(asset, source.document, dir)
+  const box = opaqueBox(picture)
+  if (!box) throw new Error('기준 그림에 칠한 칸이 없습니다.')
+  const { sideWalk: _side, ...own } = poseDirectionFit(session, direction)
+  const shown = projectMotion(own, doc, direction.amount)
+  const front = session.directions.find((item) => item.dir === 's')
+  const mirror = direction.dir === 'n' && !!front && isGait(doc.loop, shown.map(({ support }) => support))
+  const fit: MannequinFit = mirror ? { ...poseDirectionFit(session, front), newWalk: true, ground: { ...own.ground } } : own
+  const placed = dir && source.document.directions?.placements?.[dir]
+  const sole = dir ? null : soleRow(session.fit)
+  // A cape or weapon can hang under the feet: only then is the 모형's sole believed over the picture's lowest row.
+  const floor = placed ? placed.target.bottom - 1 : sole !== null && box.bottom - sole > 3 ? sole : box.bottom
+  const frames = mirror ? projectMotion(fit, doc, direction.amount) : shown
+  const size = measurePose({ fit: session.fit, picture: dir ? await motionReferenceImage(asset, touch.document) : picture }, fit, picture)
+  const pose: PlanPose = {
+    motionId: session.view!.id, version, fit, amount: direction.amount, floor,
+    support: Object.fromEntries(doc.cuts.map(({ id }, i) => [id, frames[i].support])),
+    ...(mirror && { mirror }), ...(size && { size })
+  }
+  return { pose, frames, doc }
+}
+
+/** The model sheet's cuts as they would be sent now, for the pose screen. */
+export async function poseSheetPictures(asset: AssetHandle, session: PoseSession, dir?: Direction): Promise<{ sheet: string[]; warnings: string[][] }> {
+  const planned = await planPose(asset, session, 0, dir)
+  if (!planned) throw new Error('방향 그림을 먼저 만들어 주세요.')
+  const { document } = (await drawnReference(asset, dir))!
+  return {
+    sheet: drawPoses(planned.pose, planned.frames, document).map((image) => `data:image/png;base64,${encodePng(image).toString('base64')}`),
+    warnings: planned.frames.map(({ warnings }) => warnings)
+  }
+}
+
+/** Each cut's plan row, in the words that proved out: which foot stands, where the other is, how high the body is. */
+export function poseCuts(pose: PlanPose, doc: MotionDoc, frames: PosedFrame[]): AiPlanCut[] {
+  const { template } = frames[0].model
+  const gait = isGait(doc.loop, frames.map(({ support }) => support))
+  const camera = cameraFor(pose.fit.view)
+  const side = Math.abs(camera.d.x) > 0.7
+  const root = template.parts.find(({ parent }) => !parent)!.id
+  const heights = frames.map(({ model }) => model.world.get(root)!.elements[13])
+  const [low, high] = [Math.min(...heights), Math.max(...heights)]
+  const partSide = (id: string) => template.parts.find((part) => part.id === id)?.side
+  const foot = (id: string): string => {
+    // The body's left is on the right of a front view; from the side the limb nearer the camera is the white one.
+    const left = partSide(id) === 'l' ? 1 : -1
+    if (side) return left * camera.d.x > 0 ? '가까운 쪽 발' : '먼 쪽 발'
+    return left * camera.r.x * (pose.mirror ? -1 : 1) > 0 ? '화면 오른쪽 발' : '화면 왼쪽 발'
+  }
+  const standing = (i: number): string | undefined => {
+    const { support, raw } = frames[i]
+    const before = frames[i - 1] ?? (doc.loop ? frames.at(-1) : undefined)
+    return support.find((id) => before && !before.support.includes(id)) ?? [...support].sort((a, b) => raw[b].z - raw[a].z)[0]
+  }
+  return doc.cuts.map((cut, i) => {
+    const { support, raw, pose: angles } = frames[i]
+    const words: string[] = []
+    const main = standing(i)
+    const other = template.contacts.length === 2 ? template.contacts.find((id) => id !== main) : undefined
+    const label = cut.label.trim()
+    if (!gait && label && !/\d+\/\d+$/.test(label)) words.push(label)
+    if (doc.hit?.cutId === cut.id) words.push('가장 세게 닿는 순간')
+    if (!main) words.push(template.contacts.length ? '발이 모두 바닥에서 뜸' : '떠 있음')
+    else if (!other) words.push(`디딤: ${support.map((id) => partLabel(id)).join(', ')}`)
+    else if (support.includes(other) && !gait) words.push('두 발로 디딤')
+    else {
+      const ahead = raw[other].z - raw[main].z
+      const where = pose.mirror || Math.abs(ahead) < APART ? '' : ahead > 0 ? '앞에서 ' : '뒤에서 '
+      const state = support.includes(other) || raw[other].y < LIFTED ? `${where}바닥 가까이 있음` : `${where}들림`
+      words.push(`${foot(main)}로 디딤`, `${foot(other)}은 ${state}`)
+    }
+    if (high - low > LIFTED / 4) {
+      if (heights[i] === low) words.push('몸이 가장 낮음')
+      if (heights[i] === high) words.push('몸이 가장 높음')
+    }
+    const planted = main && partSide(main)
+    return {
+      cutId: cut.id, durationMs: cut.ms, poseText: words.join(', '), grounded: support.length > 0,
+      ...(gait && planted && { supportFoot: planted === 'l' ? 'left' as const : 'right' as const }),
+      poseKey: hashJson([Object.entries(angles).sort().map(([key, value]) => [key, Math.round(value * 100) / 100]), support]).slice(0, 12)
+    }
+  })
+}
+
+const nameOf = (copy: PoseCopy, dir?: Direction): string => dir ? `${copy.name}-${dir}` : copy.name
+
+/** Why `copy` cannot take its name on this character, or null. A motion it already made, or the sheet it replaces, is its own. */
+async function nameProblem(asset: AssetHandle, copy: PoseCopy, dir?: Direction): Promise<string | null> {
+  const name = nameOf(copy, dir)
+  const taken = Object.entries(asset.meta.motions).find(([other]) => other.toLowerCase() === name.toLowerCase())
+  if (taken) {
+    if (!dir && copy.legacyStage === taken[1]) return null
+    const { aiPlan } = await readMotion(new StageStore<PixelDocument>(asset, motionStageId(taken[1])))
+    return aiPlan?.pose?.motionId === copy.id ? null : `같은 이름의 동작이 있습니다: ${name}`
+  }
+  const base = await latestReference(asset)
+  const pictures = base ? motionFrames(base.document).map((motion) => motion.name.toLowerCase()) : []
+  return [BASE_PICTURE, ...pictures].includes(name.toLowerCase()) ? `같은 이름의 동작이 있습니다: ${name}` : null
+}
+
+/**
+ * Registers the confirmed pose's motions, one per direction whose picture is there. Asked again after the pose changed,
+ * the motions keep their pictures and only the cuts drawn from another pose wait on 「다시 그리기」.
+ */
+export async function savePoseMotions(target: Omit<StageTarget, 'stageId'>, session: PoseSession, version: number): Promise<void> {
+  const copy = session.copies.find(({ id }) => id === session.view?.id)!
+  const first = await stageAsset(target)
+  await graphLock(first, () => withStageLock(join(first.dir, '.export-lock'), async () => {
+    const asset = await stageAsset(target)
+    const dirs = session.directions.flatMap(({ dir, flip, kept, drawable }, i) => flip || kept || !drawable ? [] : [i ? dir : undefined])
+    const made = await Promise.all(dirs.map(async (dir) => {
+      const problem = await nameProblem(asset, copy, dir)
+      if (problem) throw new Error(problem)
+      const [planned, source] = await Promise.all([planPose(asset, session, version, dir), drawnReference(asset, dir)])
+      return { dir, planned: planned!, source: versionRef(asset, source!) }
+    }))
+    // Nothing is written until every direction is ready.
+    for (const { dir, planned: { pose, doc, frames }, source } of made) {
+      const name = nameOf(copy, dir)
+      if (asset.meta.motions[name] && asset.meta.motions[name] === copy.legacyStage) asset.meta.motions[name] = randomUUID()
+      const stage = new StageStore<PixelDocument>(asset, motionStageId(motionIdFor(asset.meta, name)))
+      const before = await exists(settingsPath(stage)) ? await readMotion(stage) : null
+      const old = new Map(before?.aiPlan?.cuts.map((cut) => [cut.cutId, cut]))
+      // Words a person changed stay while the pose is the same.
+      const cuts = poseCuts(pose, doc, frames).map((cut) => {
+        const kept = old.get(cut.cutId)
+        return kept && kept.poseKey === cut.poseKey ? { ...cut, poseText: kept.poseText } : cut
+      })
+      const { cuts: _cuts, pose: _pose, ...kept }: Partial<AiMotionPlan> = before?.aiPlan ?? {}
+      const settings: MotionSettings = {
+        ...before,
+        request: { name, description: dir ? `${copy.request || copy.name} · ${DIRECTION_WORDS[dir]} 방향` : copy.request || copy.name, frameCount: cuts.length, loop: doc.loop },
+        ...(dir && { dir, of: copy.name }),
+        source: before?.source ?? source,
+        plan: { kind: 'draw', rows: planRows(cuts) },
+        aiPlan: { state: 'ready', reference: { name: copy.name }, basis: 'draw', ...kept, cuts, pose }
+      }
+      await savePlan(stage, before, settings, POSE_EDIT)
+    }
+    await saveAssetMeta(asset)
+  }))
+}

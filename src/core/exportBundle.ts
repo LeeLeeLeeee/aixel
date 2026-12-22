@@ -31,6 +31,7 @@ import { findMotions, motionReference, sameSource, type MotionSettings } from '.
 import { plannedGroundY } from './stages/plannedMotion'
 import { drawnVersion } from './stages/drawnCuts'
 import { heldArmOf } from './stages/heldArm'
+import { poseHandFields } from './stages/poseHands'
 import { StageStore, type InputRef, type VersionFile } from './stage'
 import { body, changedCells } from './stages/pictures'
 import { withStageLock } from './stageLock'
@@ -66,7 +67,15 @@ export async function directionsLink(asset: AssetHandle, source: VersionFile<unk
   const input = latest?.inputs[0]
   if (!latest || !input) return none
   // M12c: a rig added later moves the bundle from 04 to 06; a 07 drawn on 04 is not silently left out of it.
+  const used = await new StageStore<PixelDocument>(asset, input.stageId).readVersion(input.version).catch(() => null)
+  const samePicture = async (): Promise<boolean> => {
+    if (used?.documentHash !== input.hash) return false
+    const [before, after] = await Promise.all([body(asset, used.document), body(asset, source.document as PixelDocument)])
+    return before.width === after.width && before.height === after.height && !changedCells(before, after).length
+  }
   if (input.stageId !== source.stageId) {
+    // W126: parts cut from the very picture 07 was drawn on change nothing in it.
+    if (await samePicture()) return { directions: latest, stale: null }
     const drawn = Object.keys(latest.document.directions?.drawn ?? {}).join(', ') || '없음'
     // 4-1: stage names, not numbers (only 손질 and 부위 feed the bundle).
     const word = (id: string): string => (RIG_STAGE_LABELS as Record<string, string>)[id] ?? (id === '04-touch' ? '손질' : id)
@@ -79,11 +88,7 @@ export async function directionsLink(asset: AssetHandle, source: VersionFile<unk
     }
   }
   if (sameSource(input, { assetId: asset.meta.assetId, stageId: source.stageId, version: source.version, hash: source.documentHash })) return { directions: latest, stale: null }
-  const used = await new StageStore<PixelDocument>(asset, input.stageId).readVersion(input.version).catch(() => null)
-  if (used?.documentHash === input.hash) {
-    const [before, after] = await Promise.all([body(asset, used.document), body(asset, source.document as PixelDocument)])
-    if (before.width === after.width && before.height === after.height && !changedCells(before, after).length) return { directions: latest, stale: null }
-  }
+  if (await samePicture()) return { directions: latest, stale: null }
   const drawn = Object.keys(latest.document.directions?.drawn ?? {}).join(', ') || '없음'
   return {
     directions: null,
@@ -304,7 +309,7 @@ async function selectPixelBundle(asset: AssetHandle, version: VersionFile<unknow
     const { of, dir, request: { name } } = settings
     if (!latest) {
       motions.push({ ...item, exclusion: { kind: 'unconfirmed', reason: await stage.hasDraft() ? '그림을 아직 확정하지 않았습니다.'
-        : settings.model ? '자세만 정했고 그림이 아직 없습니다.' : '그림이 아직 없습니다.' } })
+        : settings.model || settings.aiPlan?.pose ? '자세만 정했고 그림이 아직 없습니다.' : '그림이 아직 없습니다.' } })
       continue
     }
     // A direction motion can go only with both its original motion and the direction drawing in 07.
@@ -819,7 +824,8 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
       if (olderSource) olderSourceMotions.push(name)
       const { document } = latest
       const cutIds = document.frames.map(({ id }) => id)
-      const rigFields = await exportRigFields(document, cutIds, asset.blobs, held, drawnVersion(settings, document), partNames)
+      const rigFields = settings.aiPlan?.pose ? await poseHandFields(asset, stage, settings, latest, held ?? asset.meta.heldArm)
+        : await exportRigFields(document, cutIds, asset.blobs, held, drawnVersion(settings, document), partNames)
       // The game reads partRig.groundY first; a motion without one takes its plan's or its 모형's ground row.
       const groundY = await plannedGroundY(asset, settings, latest) ?? (rigFields.partRig ? undefined : await modelGroundY(asset, settings, document, rigDoc))
       layout[name] = {

@@ -30,7 +30,7 @@ import { readStartShape } from '../startShapes'
 import { wordJosa } from '../../shared/korean'
 import { defaultPropCollision } from '../../shared/kinds'
 import { PANEL_FINISH } from '../kinds/finishChanges'
-import { RIG_STAGES } from '../../shared/rig'
+import { DIRECTIONS_STAGE, RIG_STAGES } from '../../shared/rig'
 import { TILESET_FINISH_STAGE, TILESET_MOTION_STAGE, isBoxWall, type CoverPlan, type TileKindFinish } from '../../shared/tileKinds'
 import { EFFECT_FRAMES_STAGE, KIND_JUDGED_STAGES, PROP_LAYERS_STAGE, WEAPON_POSES, propCanvas, withoutPropShadow, type EdgeBox, type KindAssetRequest, type KindFinish, type KindPanelView, type KindSettings } from '../../shared/kinds'
 import { gameLabel, type StageCheck, type StageDef, type StageDefaults, type StageGraph, type StageId } from '../../shared/stages'
@@ -94,7 +94,11 @@ export async function stageGraph(asset: AssetHandle): Promise<StageGraph> {
     return { ...graph, exportStage: TILESET_FINISH_STAGE }
   }
   const request = await readKindRequest(asset)
-  if (!request || !isM6aKind(asset.meta.kind)) return { ...characterGraph(asset), exportStage: await bundleStage(asset) }
+  if (!request || !isM6aKind(asset.meta.kind)) {
+    const [graph, exportStage] = [characterGraph(asset), await bundleStage(asset)]
+    // W126: 07 is drawn on the same 기준 판, so a motion needs no 부위 for its other directions either.
+    return { ...graph, exportStage, stages: graph.stages.map((def) => def.id === DIRECTIONS_STAGE ? { ...def, inputs: [exportStage] } : def) }
+  }
   return KIND_STAGES[asset.meta.kind].graph(asset, request)
 }
 

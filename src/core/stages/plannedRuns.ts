@@ -13,10 +13,11 @@ import { pipeline } from 'node:stream/promises'
 import { isDeepStrictEqual as equal, promisify } from 'node:util'
 import type { PicturePixelsInput, PicturePixelsResult, PicturePixelsServices, RedrawTarget } from '../../shared/picturePixels'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
-import { PLAN_PIXEL_PHASE, planKeys, planProblems } from '../../shared/motionPlan'
+import { PLAN_PIXEL_PHASE, planKeys, planProblems, type PlanPose } from '../../shared/motionPlan'
 import type { RunChoice, RunStartRequest } from '../../shared/runs'
 import type { AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
+import { cameraFor } from '../../shared/mannequinModel'
 import { hashJson, sha256 } from '../hash'
 import type { JsonValue } from '../json'
 import type { PixelDocument } from '../methods/pixel/document'
@@ -31,8 +32,10 @@ import {
 } from './motions'
 import {
   celKey, currentPlanItems, cutPictureChecks, draftForPlan, drawnKeys, heldArmLine, paintedBox, placePlannedResult, planChecksPath, planGround, planNeighbours, planPixelInput, planPrompt,
-  readPlanChecks, readPlanRules, handEditedCuts, savePlanAnswer, sheetTable, type PlanCheckFile, type PlanRules
+  readPlanChecks, readPlanRules, handEditedCuts, savePlanAnswer, sheetLayout, sheetTable, type PlanCheckFile, type PlanRules
 } from './plannedMotion'
+import { isGait } from './poseMotion'
+import { drawPoses, headBoxes, poseFrames, poseSheet, SHEET_ZOOM } from './poseSheet'
 import { emptyCuts, floorReferences, plannedFill, readSheet, runRecordPath, samePicturePlan, scalePath, type RunRecord, type SavedSheet } from './plannedFill'
 import { redrawTargets } from './redrawFit'
 import { walkName } from './walkChecks'
@@ -142,7 +145,7 @@ async function modelPicture(asset: AssetHandle): Promise<Uint8Array | null> {
 
 async function baseImage(prepared: PlannedPrepared): Promise<{ document: PixelDocument; image: Rgba; png: Buffer }> {
   const document = (await readPinned(prepared.asset, prepared.inputs[0])).document
-  const image = await motionReferenceImage(prepared.asset, document)
+  const image = await motionReferenceImage(prepared.asset, document, prepared.settings.dir)
   return { document, image, png: encodePng(image) }
 }
 
@@ -196,6 +199,7 @@ export async function preparePlannedCli(prepared: PlannedPrepared, folder: strin
     await writeFile(join(folder, 'out', 'candidate-1.png'), bytes)
     return { prompt: '' }
   }
+  if (plan.pose) return poseCli(prepared, plan.pose, folder, base, { targets, neighbours, reason: redo?.reason.trim() ?? '' })
   const template = await readFile(join(prepared.resourceRoot, 'resources', 'stages', 'motion-sheet.md'), 'utf8')
   const [guide, config] = template.split('<!-- feature-board')
   if (!config) throw new Error('동작 시트의 부분 그림판 규칙이 없습니다.')
@@ -233,6 +237,11 @@ export async function preparePlannedCli(prepared: PlannedPrepared, folder: strin
     neighbours.length ? `이웃 컷(읽기만): ${names(neighbours)}` : '',
     '생성한 시트를 out/candidate-1.png에 저장합니다.'
   ].filter(Boolean).join('\n')
+  return sheetCli(prepared, folder, prompt, references, generationLimit)
+}
+
+/** The drawing request for the picked tool: one sheet, from the references alone. */
+async function sheetCli(prepared: PlannedPrepared, folder: string, prompt: string, references: string[], generationLimit: number): Promise<PlannedCli> {
   await writeFile(join(folder, 'prompt.txt'), prompt)
   const command = [join(prepared.resourceRoot, 'resources', 'stages', 'gen.sh'), folder, '1']
   const { worker } = prepared
@@ -247,6 +256,62 @@ export async function preparePlannedCli(prepared: PlannedPrepared, folder: strin
     command: tool === 'claude' ? command : undefined,
     prompt: tool === 'claude' ? `${prompt}\n이번 실행에서는 "${command[0]}" "${folder}" 1 명령을 ${generationLimit}번까지 실행하세요.` : `${prompt}\n내장 image_gen을 사용해 첨부 참조로 직접 그립니다.`
   }
+}
+
+const POSE_SHEET = 'pose-sheet.json'
+interface PoseSheetRecord { columns: number; rows: number; cutIds: string[] }
+
+/** What a pose motion's run was asked with and answered, or null for any other run. */
+export async function readPoseSheet(folder: string): Promise<PoseSheetRecord & { model: Buffer; picture: Buffer } | null> {
+  const record = join(folder, POSE_SHEET)
+  if (!await exists(record)) return null
+  const [saved, model, picture] = await Promise.all([readJson(record), readFile(join(folder, 'reference-02.png')), readFile(join(folder, 'out', 'candidate-1.png'))])
+  return { ...saved as PoseSheetRecord, model, picture }
+}
+
+/** W126: the whole picture and the model sheet of the same poses. The character's parts are in neither. */
+async function poseCli(prepared: PlannedPrepared, pose: PlanPose, folder: string, base: { document: PixelDocument; image: Rgba },
+  { targets, neighbours, reason }: { targets: string[]; neighbours: string[]; reason: string }): Promise<PlannedCli> {
+  const { settings, resourceRoot } = prepared
+  const plan = settings.aiPlan!
+  const { send } = prepared.planned!
+  const { doc, frames } = await poseFrames(prepared.asset, pose)
+  const cuts = plan.cuts.filter(({ cutId }) => send.includes(cutId))
+  const shown = cuts.map(({ cutId }) => {
+    const frame = frames[doc.cuts.findIndex(({ id }) => id === cutId)]
+    if (!frame) throw new Error('자세에 없는 컷이 있습니다. 자세 화면에서 다시 확정해 주세요.')
+    return frame
+  })
+  const { columns, rows } = sheetLayout(cuts.length, true)
+  const [picture, sheet] = [join(folder, 'reference-01.png'), join(folder, 'reference-02.png')]
+  await writeFile(picture, encodePng(resize(base.image, base.image.width * SHEET_ZOOM, base.image.height * SHEET_ZOOM, true)))
+  // All the motion's poses settle on the floor together, so a redrawn cut stands where it did.
+  const drawn = drawPoses(pose, frames, base.document)
+  await writeFile(sheet, encodePng(poseSheet(shown.map((frame) => drawn[frames.indexOf(frame)]), columns)))
+  await writeJsonAtomic(join(folder, POSE_SHEET), { columns, rows, cutIds: cuts.map(({ cutId }) => cutId) } satisfies PoseSheetRecord)
+  const words = Object.fromEntries((await readFile(join(resourceRoot, 'resources', 'stages', 'motion-pose-sheet.md'), 'utf8'))
+    .split(/^<!-- /m).slice(1).map((part) => part.split(/ -->\r?\n/)).map(([key, text]) => [key, text.trim()]))
+  const kind = isGait(doc.loop, frames.map(({ support }) => support)) ? '발 순서' : '큰 자세'
+  const { x, z } = cameraFor(pose.fit.view).d
+  const view = pose.mirror || z < -0.3 ? '뒷모습' : Math.abs(x) > 0.7 ? '옆모습' : '앞모습'
+  const { generationLimit } = readPlanRules(resourceRoot)
+  const values: Record<string, string> = {
+    name: (settings.dir && settings.of) || settings.request.name, count: String(cuts.length), columns: String(columns), rows: String(rows), generationLimit: String(generationLimit),
+    view: words[view], face: view === '뒷모습' ? `${words['뒷모습 얼굴']} ` : '', follow: words[`${kind} 참고`], motion: words[`${kind} 움직임`],
+    cuts: cuts.map(({ poseText }, i) => `${i + 1} ${poseText.trim()}`).join('\n'),
+    empty: columns * rows > cuts.length ? `${cuts.length + 1}번 칸부터는 비워 두세요. ` : ''
+  }
+  const names = (files: string[]): string => files.map((file) => basename(file)).join(', ')
+  const prompt = [
+    words['본문'].replace(/\{\{(\w+)\}\}/g, (_, key: string) => values[key]),
+    preserveCharacterComposition(prepared.asset.meta.composition),
+    await heldArmLine(prepared.asset) ?? '',
+    reason ? `고칠 점: ${reason}` : '',
+    targets.length ? `다시 그릴 컷의 지금 그림(고칠 대상): ${names(targets)}` : '',
+    neighbours.length ? `이웃 컷(읽기만): ${names(neighbours)}` : '',
+    '생성한 시트를 out/candidate-1.png에 저장합니다.'
+  ].filter(Boolean).join('\n')
+  return sheetCli(prepared, folder, prompt, [picture, sheet, ...targets, ...neighbours], generationLimit)
 }
 
 /**
@@ -284,7 +349,7 @@ export async function completePlannedCli(
   const input = planPixelInput({
     plan: prepared.settings.aiPlan!, send: run.fill?.cells.map(({ cutId }) => cutId) ?? run.send, loop: prepared.settings.request.loop,
     reference: { path: reference, hash: sha256(base.png) }, width: base.document.width, height: base.document.height,
-    base: base.image, ground: await planGround(prepared.asset, base.document, base.image, prepared.settings.dir), palette: base.document.palette, near,
+    base: base.image, ground: await planGround(prepared.asset, base.document, base.image, prepared.settings.dir, prepared.settings.aiPlan!.pose), palette: base.document.palette, near,
     ...(run.previousScale && { previousScale: run.previousScale })
   })
   input.aiReference = await writeMotionReference(prepared.resourceRoot, folder, base.image)
@@ -293,6 +358,8 @@ export async function completePlannedCli(
     const target = run.redrawTargets?.[cut.cutId]
     if (target) cut.redrawFit = target.floor === undefined && input.groundY !== null ? { ...target, floor: input.groundY } : target
   }
+  const { pose } = prepared.settings.aiPlan!
+  if (pose) input.steady = await steadyHeads(prepared, pose, folder, input)
   if (run.fill) {
     input.editCuts = run.send
     const { cells } = run.fill
@@ -330,6 +397,24 @@ export async function completePlannedCli(
     sheetHash: result.picture.hash, inputHash: result.inputHash, ...(floorWarnings.length && { floorWarnings })
   } satisfies RunRecord as unknown as JsonValue)
   return placed.document
+}
+
+/** Each cut's head box from the model, and the motion's first drawn cut when this sheet does not have it. */
+async function steadyHeads(prepared: PlannedPrepared, pose: PlanPose, folder: string, input: PicturePixelsInput): Promise<NonNullable<PicturePixelsInput['steady']>> {
+  const { doc, frames } = await poseFrames(prepared.asset, pose)
+  const boxes = headBoxes(pose, frames, input)
+  const boxOf = (id: string) => boxes[doc.cuts.findIndex((cut) => cut.id === id)]
+  for (const cut of input.cuts) {
+    const head = boxOf(cut.cutId)
+    if (head) cut.head = head
+  }
+  const draft = prepared.draft?.document
+  const first = prepared.settings.aiPlan!.cuts.find(({ cutId }) => draft && celKey(draft, cutId) && boxOf(cutId))
+  const head = first && boxOf(first.cutId)
+  if (!draft || !head || input.cuts.some(({ cutId }) => cutId === first.cutId)) return {}
+  const path = join(folder, 'first-cut.png')
+  await writeFile(path, encodePng(await renderFrame(draft, { blobs: prepared.asset.blobs }, first.cutId, PREVIEW_KINDS)))
+  return { first: { path, head } }
 }
 
 /** The run's stop and its progress lines (the shared step's phases: 부위 찾기, 격자 복원, 색, 컷별 손질). */
@@ -508,8 +593,8 @@ export async function recordPlannedNotes(asset: AssetHandle, stage: StageStore<P
 async function plannedNotes(asset: AssetHandle, settings: MotionSettings, document: PixelDocument, used: MotionSettings['source'],
   saved: PlanCheckFile, rules: Pick<PlanRules, 'heightTolerance' | 'footTolerance'>): Promise<PlanCheckFile> {
   const source = (await readPinned(asset, used)).document
-  const base = await motionReferenceImage(asset, source)
-  const ground = await planGround(asset, source, base, settings.dir)
+  const base = await motionReferenceImage(asset, source, settings.dir)
+  const ground = await planGround(asset, source, base, settings.dir, settings.aiPlan?.pose)
   const notes: PlanCheckFile = {}
   for (const cut of settings.aiPlan!.cuts) {
     const image = await renderFrame(document, { blobs: asset.blobs }, cut.cutId, PREVIEW_KINDS)

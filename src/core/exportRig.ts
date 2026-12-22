@@ -10,11 +10,11 @@ import { decodePng, type Rgba } from './png'
 type Cell = [number, number]
 type Box = { x: number; y: number; width: number; height: number }
 type WeaponPose = 'held' | 'raised' | 'swing_a' | 'swing_b'
-type Grip = { at: Cell; pose: WeaponPose; layer: 'front' | 'back' }
+export type Grip = { at: Cell; pose: WeaponPose; layer: 'front' | 'back' }
 type Wrist = { id: string; joint: string; side?: HoldSide; camera?: string; arm?: string; end?: Point }
 type PartPosition = { id: string; name: string; box: Box; pivot?: Cell; tips?: Record<string, Cell>; tipBox?: Box }
 
-interface RigFields {
+export interface RigFields {
   hand?: { version: 1; source: 'rig'; frames: (Grip | null)[]; hands: Partial<Record<HoldSide, (Grip | null)[]>>; sideUnknown?: boolean[] }
   partRig?: { version: 1; groundY?: number; weapon?: { partId: string; tipId: string }; frames: { parts: PartPosition[] }[] }
 }
@@ -134,6 +134,27 @@ function wristCandidates({ parts, skeleton }: RigPartLayer, held?: HeldArm | nul
   return { wrists, weaponSides }
 }
 
+function tipsOf(layer: RigPartLayer): Map<string, [string, Point][]> {
+  const tipsByPart = new Map<string, [string, Point][]>()
+  for (const { id, partId } of layer.skeleton?.bones ?? []) {
+    const tip = layer.skeleton?.tips[id]
+    if (!tip) continue
+    const tips = tipsByPart.get(partId) ?? []
+    tips.push([id, tip])
+    tipsByPart.set(partId, tips)
+  }
+  return tipsByPart
+}
+
+/** The weapon's end in the setup pose, from its grip. */
+export function weaponTipOf(layer: RigPartLayer): { partId: string; tipId: string; name: string; reach: Point } | null {
+  const tips = tipsOf(layer)
+  const weapon = weaponOf(layer.parts, tips)
+  const part = weapon && layer.parts.find(({ id }) => id === weapon.partId)
+  const tip = weapon && tips.get(weapon.partId)?.find(([id]) => id === weapon.tipId)?.[1]
+  return part && tip ? { ...weapon, name: part.name, reach: { x: tip.x - part.pivot.x, y: tip.y - part.pivot.y } } : null
+}
+
 /**
  * W56b: the weapon part and the tip that is its end (`partRig.weapon`), so a game finds the weapon's end without
  * guessing from names: the first weapon-named part with a tip of its own.
@@ -148,7 +169,7 @@ function weaponOf(parts: RigPartLayer['parts'], tipsByPart: ReadonlyMap<string, 
   return undefined
 }
 
-function weaponPose([x, y]: Cell, tip: Cell | undefined): WeaponPose {
+export function weaponPose([x, y]: Cell, tip: Cell | undefined): WeaponPose {
   if (!tip || (tip[0] === x && tip[1] === y)) return 'held'
   const angle = Math.atan2(y - tip[1], tip[0] - x) * 180 / Math.PI
   const choices = [['held', -30], ['raised', 110], ['swing_a', 20], ['swing_b', -70]] as const
@@ -165,14 +186,7 @@ export async function exportRigFields(doc: PixelDocument, frameIds: string[], bl
   const partsById = new Map(layer.parts.map((part) => [part.id, part]))
   const partIds = layer.parts.map(({ id }) => id)
   const shapes = new Map(layer.shapes.map((shape) => [shape.id, shape]))
-  const tipsByPart = new Map<string, [string, Point][]>()
-  for (const { id, partId } of layer.skeleton?.bones ?? []) {
-    const tip = layer.skeleton?.tips[id]
-    if (!tip) continue
-    const tips = tipsByPart.get(partId) ?? []
-    tips.push([id, tip])
-    tipsByPart.set(partId, tips)
-  }
+  const tipsByPart = tipsOf(layer)
   const { wrists, weaponSides } = wristCandidates(layer, held)
   const defaultWrist = wrists[0]
   const defaultEnd = defaultWrist && !defaultWrist.end ? wrists.find(wrist => wrist.end &&

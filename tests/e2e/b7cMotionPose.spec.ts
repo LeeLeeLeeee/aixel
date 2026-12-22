@@ -38,6 +38,7 @@ for (const camera of ['side', 'top-down', 'quarter'] as const) {
         await expect(chips.last()).toContainText('뒤집기')
         await expect(screen.locator('.mp-dot').first()).toBeVisible()
         await expect(screen.locator('.mp-images img').first()).toBeVisible({ timeout: 30000 })
+        await screen.getByRole('button', { name: '부위로 만들기' }).click()
         await screen.getByText('▶ 원래 속도').click()
         await expect(screen.locator('.primary')).toBeEnabled()
         expect((await openAsset(fixture.library, assetId)).meta.motions).toEqual({})
@@ -281,6 +282,7 @@ test('B7c · 계획 동작의 이름, 컷, 시간, 디딤발을 가져오고 원
         id: c.cutId, label: c.poseText, ms: c.durationMs, air: false, support: [c.supportFoot === 'left' ? 'foot_l' : 'foot_r']
       })))
       expect((await openAsset(fixture.library, assetId)).meta.motions).toEqual(asset.meta.motions)
+      await screen.getByRole('button', { name: '부위로 만들기' }).click()
       await screen.getByText('▶ 원래 속도').click()
       await screen.locator('.primary').click()
       await expect(screen.getByRole('status')).toContainText('자세 정함', { timeout: 30000 })
@@ -311,6 +313,7 @@ test('확정한 자세의 바뀐 컷을 다듬기를 다시 열 때 바로 표�
       }
       await values.getByRole('button', { name: '값으로 다시 만들기' }).click()
       await values.locator('summary').click()
+      await pose.getByRole('button', { name: '부위로 만들기' }).click()
       await pose.getByRole('button', { name: '방향 나란히' }).click()
       await pose.getByText('▶ 원래 속도').click()
       await confirm.click()

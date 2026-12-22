@@ -160,16 +160,26 @@ export async function basisReference(asset: AssetHandle) {
  * character's 기준 판 (`basisReference`), so one planned on 04 is told when 06 is first confirmed; others their kind's.
  */
 export function motionReference(asset: AssetHandle, settings: Pick<MotionSettings, 'plan' | 'aiPlan' | 'dir'>) {
+  if (settings.aiPlan?.pose) return drawnReference(asset, settings.dir)
   return settings.aiPlan && !settings.dir ? basisReference(asset) : latestReference(asset, motionSourceKind(settings), settings.dir)
+}
+
+/** W126: the whole picture a redrawn motion follows: the confirmed 04, or the 07 that drew the direction. Never 부위. */
+export async function drawnReference(asset: AssetHandle, dir?: Direction) {
+  if (!dir) return latestReference(asset)
+  const pictures = await new StageStore<PixelDocument>(asset, DIRECTIONS_STAGE).latestVersion()
+  return pictures?.document.directions?.drawn[dir] ? pictures : null
 }
 
 /** W71 2-4: who drew a drawn motion's cuts. Codex and Claude both draw with Codex image generation; agy is left unnamed so either reviews. */
 export const drawnTool = (worker: RunWorker): MotionTool | null =>
   worker.type === 'cli' && (worker.choice.tool === 'claude' || worker.choice.tool === 'codex') ? 'codex' : null
 
-export const motionSourceLabel = (kind: MotionKind, dir?: Direction): string => kind === 'rig' ? dir ? directionPartsLabel(dir) : '부위' : '손질'
+export const motionSourceLabel = (kind: MotionKind, dir?: Direction): string => kind === 'rig' ? dir ? directionPartsLabel(dir) : '부위' : dir ? '방향 그림' : '손질'
 
-export function motionReferenceImage(asset: AssetHandle, doc: PixelDocument) {
+export function motionReferenceImage(asset: AssetHandle, doc: PixelDocument, dir?: Direction) {
+  const turned = dir && doc.directions?.drawn[dir]
+  if (turned) return renderFrame(doc, { blobs: asset.blobs }, turned, BODY_KINDS)
   const tag = doc.tags.find(({ name }) => name.normalize('NFC') === BASE_PICTURE)
   return renderFrame(doc, { blobs: asset.blobs }, tag?.from ?? doc.frames[0].id, BODY_KINDS)
 }
@@ -274,13 +284,14 @@ export async function listMotions(target: AssetTarget, options?: { resourceRoot:
   const latest = await basisReference(asset)
   const found = await findMotions(asset)
   const protectedGroups = found.some(({ latest }) => !latest) ? await protectedMotionGroups(asset, found) : new Set<string>()
-  const copies = found.some(item => item.settings.model) ? (await lookOf(asset)).copies : []
+  const copies = found.some(item => item.settings.model || item.settings.aiPlan?.pose) ? (await lookOf(asset)).copies : []
   const set = (await new StageStore<PixelDocument>(asset, DIRECTIONS_STAGE).latestVersion())?.document.directions
   const mirrored = ({ settings: { dir, of }, latest }: (typeof found)[number]): Direction | undefined =>
     set && dir && of && !latest ? mirroredMotionFrom(set, dir, isGameMotionName(of, 'idle'), (side) => found.some((other) =>
       !!other.latest && (side === set.base ? !other.settings.dir && other.settings.request.name === of : other.settings.dir === side && other.settings.of === of))) : undefined
   const motions = await Promise.all(found.map(async (item) => {
     const { stage, settings, latest: version } = item
+    const poseId = settings.aiPlan?.pose?.motionId
     const mirroredFrom = mirrored(item)
     const draft = await stage.hasDraft() ? await stage.readDraft() : null
     const upstream = await motionReference(asset, settings)
@@ -290,6 +301,7 @@ export async function listMotions(target: AssetTarget, options?: { resourceRoot:
       stageId: stage.stageId, name: settings.request.name, version: version?.version ?? null,
       ...(settings.model && (version?.source === 'model-draft' || copies.some(c => isPoseCopy(settings, c))) &&
         { poseId: settings.model.motionId }),
+      ...(poseId && copies.some((c) => c.id === poseId) && { drawnFrom: poseId }),
       hasDraft: draft !== null,
       draftChanged: !!draft && (documentHash(draft.document) !== version?.documentHash
         || hashJson(draft.origin?.inputs ?? []) !== hashJson(version.inputs)),
@@ -391,7 +403,7 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
   const saved = aiPlan && draft ? await plannedFill(asset, stage, settings, draft, handCuts) : undefined
   const fill = saved && ('reason' in saved ? saved : { runId: saved.fill.runId, frameIds: saved.send, kept: saved.kept, unverifiedRegions: saved.fill.unverifiedRegions })
   // W99 k4 리뷰 14: a 기준 판 whose feet were not found sends its lowest row as the floor, for a person to check.
-  const groundGuess = !!aiPlan && !!(await planGround(asset, (await readPinned(asset, used)).document, undefined, settings.dir))?.guessed
+  const groundGuess = !!aiPlan && !!(await planGround(asset, (await readPinned(asset, used)).document, undefined, settings.dir, aiPlan.pose))?.guessed
   const cutNumber = (id: string): number => (aiPlan?.cuts.findIndex(({ cutId }) => cutId === id) ?? -1) + 1
   drawnBlocks.push(...plannedChecks.filter(({ level }) => level === 'block').map(({ cutId, text }) => `${cutNumber(cutId)}번 컷 · ${text}`))
   const switchBlocked = picture === 'parts' ? switchProblem(settings, draft?.document ?? null) : null
@@ -444,7 +456,7 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
   const planRigRefresh = settings.model ? await rigRefreshStage(asset, planVersion).catch(() => undefined) : undefined
   const rigRefresh = planRigRefresh && latest && latest.version !== planVersion.version
     ? (await rigRefreshStage(asset, latest).catch(() => planRigRefresh)) ?? 'source' : planRigRefresh
-  const imageUrl = async (document: PixelDocument): Promise<string> => pngUrl(encodePng(await motionReferenceImage(asset, document)))
+  const imageUrl = async (document: PixelDocument): Promise<string> => pngUrl(encodePng(await motionReferenceImage(asset, document, settings.dir)))
   const reference = await imageUrl(usedDocument)
   const planBones = settings.plan.kind === 'rig' && !settings.model
     ? findRigLayer(planDocument)?.skeleton?.bones.map(({ id, parent }) => ({ id, parent })) : undefined
@@ -458,7 +470,7 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
     ...(rigRefresh && { rigRefresh }),
     ...(settings.dir && settings.of && { direction: { dir: settings.dir, of: settings.of } }),
     ...(picture && { picture }),
-    ...(aiPlan && { aiPlan: { state: aiPlan.state, cuts: aiPlan.cuts, stale, reference: aiPlan.reference, handCuts, ...(fill && { fill }), ...(aiPlan.loopText && { loopText: aiPlan.loopText }), ...(aiPlan.plannedBy && { plannedAt: aiPlan.plannedBy.at }), ...(groundGuess && { groundGuess: true as const }) } }),
+    ...(aiPlan && { aiPlan: { state: aiPlan.state, cuts: aiPlan.cuts, stale, reference: aiPlan.reference, handCuts, ...(aiPlan.pose && { posed: true as const }), ...(fill && { fill }), ...(aiPlan.loopText && { loopText: aiPlan.loopText }), ...(aiPlan.plannedBy && { plannedAt: aiPlan.plannedBy.at }), ...(groundGuess && { groundGuess: true as const }) } }),
     ...(aiPlan && draft && { planChecks: plannedChecks }),
     ...(drawnHistory && { drawnHistory }),
     ...(drawnBlocks.length > 0 && { drawnBlocks }),
@@ -468,7 +480,7 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
     upstreamChanged,
     sourceVersion: used.version, selectedSourceVersion: settings.source.version, latestSourceVersion: latest?.version ?? settings.source.version,
     sourceIsSelected: sameSource(used, settings.source), selectedIsLatest: !newest || sameSource(settings.source, newest),
-    latestSourceLabel: settings.aiPlan ? motionSourceLabel(newest?.stageId === TOUCH ? 'draw' : 'rig', settings.dir) : motionSourceLabel(motionSourceKind(settings), settings.dir),
+    latestSourceLabel: settings.aiPlan ? motionSourceLabel(settings.aiPlan.pose || newest?.stageId === TOUCH ? 'draw' : 'rig', settings.dir) : motionSourceLabel(motionSourceKind(settings), settings.dir),
     sendVersion: (await new StageStore(asset, await exportStageOf(asset)).latestVersion())?.version ?? null,
     reference,
     planReference: planDocument === usedDocument ? reference : await imageUrl(planDocument),
@@ -617,7 +629,7 @@ export async function saveMotionPlan(target: StageTarget, plan: MotionPlan): Pro
 async function saveSourceChoice(stage: StageStore<PixelDocument>, settings: MotionSettings, reason: string): Promise<void> {
   if (settings.aiPlan) {
     const { basis: _basis, ...plan } = settings.aiPlan
-    settings = { ...settings, aiPlan: settings.source.stageId === TOUCH ? { ...plan, basis: 'draw' } : plan }
+    settings = { ...settings, aiPlan: plan.pose || settings.source.stageId === TOUCH ? { ...plan, basis: 'draw' } : plan }
   }
   if (!settings.aiPlan || !await stage.hasDraft()) {
     await writeJsonAtomic(settingsPath(stage), settings as unknown as JsonValue)

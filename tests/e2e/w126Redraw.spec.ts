@@ -1,0 +1,113 @@
+import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { chmod, mkdir, writeFile } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
+import { openAsset } from '../../src/core/asset'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { registerBuiltinMethods } from '../../src/core/methods'
+import { encodePng } from '../../src/core/png'
+import { StageStore } from '../../src/core/stage'
+import { pixelDocument } from '../../src/core/stages/pictures'
+import { colorsOf } from '../fixtures/rigCharacter'
+import { topDownPerson } from '../fixtures/topDownPerson'
+import { requirePrereqs } from './prereqs'
+import { prepareTaskFixture, writeTestSettings } from './taskFixture'
+
+requirePrereqs('python')
+
+const SIZES = [{ width: 1440, height: 900 }, { width: 1280, height: 760 }]
+
+test('W126: 부위 없이 자세를 정하고, AI가 새로 그린 시트를 모형과 견줘 받고, 컷 하나를 다시 그린다', async ({}, testInfo) => {
+  test.setTimeout(180_000)
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('W126')
+  // A moving character as the app makes it: its 부위 stages are there, none confirmed.
+  const { assetId, pictures } = await topDownPerson(fixture.library, { parts: true })
+  const made = await openAsset(fixture.library, assetId)
+  const pixel = new StageStore<PixelDocument>(made, '02-pixel')
+  await pixel.createDraft(pixelDocument(64, 64, colorsOf(pictures.s), await made.blobs.put(encodePng(pictures.s), 'png')), 'human', { inputs: [], startedFrom: null })
+  await pixel.commitVersion('human')
+  const dir = join(fixture.library.root, '..')
+  const bin = join(dir, 'bin')
+  await mkdir(bin, { recursive: true })
+  const answer = JSON.stringify({ message: JSON.stringify({ ok: true, note: '', requested: true, natural: true, summary: '', issues: [] }), edits: [] })
+  for (const tool of ['codex', 'claude', 'agy']) {
+    await writeFile(join(bin, tool), `#!/bin/sh
+if [ -f "$PWD/prompt.txt" ] && grep -q '자세 참고' "$PWD/prompt.txt"; then
+  printf 'x\\n' >> "${join(dir, 'draws.log')}"
+  node "${resolve('tests/fixtures/fake-pose-sheet.mjs')}" "$@" "$PWD" 2>> "${join(dir, 'draw-errors.log')}" || exit 1
+  echo '{"type":"turn.completed"}'
+  exit 0
+fi
+FAKE_PLAN='${answer}' exec node "${resolve('tests/fixtures/fake-cli.mjs')}" "$@"
+`)
+    await chmod(join(bin, tool), 0o755)
+    await mkdir(join(dir, `${tool}-account`), { recursive: true })
+  }
+  await writeTestSettings(fixture.userData, { agyDraw: false })
+  const app = await electron.launch({ ...fixture.launch, env: { ...fixture.launch.env, PATH: `${bin}:${process.env.PATH ?? ''}`,
+    CODEX_HOME: join(dir, 'codex-account'), CLAUDE_CONFIG_DIR: join(dir, 'claude-account'), QUIET_WINDOW: '1' } })
+  try {
+    const page = await app.firstWindow()
+    page.setDefaultTimeout(10_000)
+    await page.setViewportSize(SIZES[0])
+    await page.evaluate(() => localStorage.setItem('aixel.runTool', 'codex'))
+    const shots = async (name: string): Promise<void> => {
+      for (const size of SIZES) {
+        await page.setViewportSize(size)
+        const file = `${name}-${size.width}x${size.height}.png`
+        await page.screenshot({ path: process.env.W126_SHOTS ? join(process.env.W126_SHOTS, file) : testInfo.outputPath(file) })
+      }
+      await page.setViewportSize(SIZES[0])
+    }
+    await page.getByRole('button', { name: '부위 없는 사람', exact: true }).first().click()
+    await expect(page.getByText('단계를 읽는 중입니다')).toHaveCount(0, { timeout: 30_000 })
+    await shots('00-open')
+    await page.getByRole('button', { name: /동작 추가|＋ 동작|첫 동작/ }).first().click()
+    await expect(page.locator('.ws-next')).toContainText('자세 만들기')
+    await page.locator('.ws-next').click()
+
+    const pose = page.locator('.motion-pose')
+    await expect(pose).toContainText('걷기 / 자세')
+    await expect(pose.locator('.mp-images')).toContainText('모형 시트')
+    await expect(pose.locator('.mp-images .mp-sheet')).toBeVisible({ timeout: 30_000 })
+    await expect(pose.getByRole('button', { name: '부위로 만들기' })).toBeVisible()
+    await pose.getByText('방향 나란히').click()
+    await pose.getByText('▶ 원래 속도').click()
+    const draw = pose.getByRole('button', { name: /자세 정하고 그리기/ })
+    await expect(draw).toBeEnabled({ timeout: 20_000 })
+    await pose.getByText('■ 멈춤').click()
+    await shots('01-pose')
+    await draw.click()
+
+    const compare = page.locator('.motion-compare')
+    await expect(compare.getByRole('button', { name: '6컷 받기' })).toBeEnabled({ timeout: 40_000 })
+    await expect(compare.locator('article')).toHaveCount(6)
+    await expect(compare.getByRole('img', { name: '1번 픽셀' })).toBeVisible()
+    await shots('02-compare')
+    await compare.getByRole('button', { name: '6컷 받기' }).click()
+    await expect(compare).toHaveCount(0, { timeout: 30_000 })
+    await expect(page.locator('.wt-cut')).toHaveCount(6, { timeout: 30_000 })
+    await expect(page.locator('.ws-next')).not.toContainText('그림 만들기')
+    await shots('03-received')
+
+    const asset = await openAsset(fixture.library, assetId)
+    expect(Object.keys(asset.meta.motions).sort()).toEqual(['걷기', '걷기-e', '걷기-n'])
+    const stage = new StageStore<PixelDocument>(asset, 'motion-' + asset.meta.motions['걷기'])
+    expect((await stage.readDraft()).document.frames).toHaveLength(6)
+    await oneCut(page)
+    await expect(page.locator('.motion-compare').getByRole('button', { name: '1컷 받기' })).toBeEnabled({ timeout: 90_000 })
+    await shots('04-one-cut')
+  } finally {
+    await app.close()
+    await fixture.dispose()
+  }
+})
+
+/** 「고른 컷만 다시 요청」 of the shown cut. */
+async function oneCut(page: Page): Promise<void> {
+  await page.getByRole('checkbox', { name: '컷 2 고르기', exact: true }).check()
+  await page.getByRole('button', { name: '편집', exact: true }).click()
+  await page.getByRole('menuitem', { name: '고른 컷만 다시 요청' }).click()
+  await page.getByRole('textbox', { name: '고칠 곳과 이유' }).fill('디딘 다리를 더 길게')
+  await page.locator('.ws-next').click()
+}

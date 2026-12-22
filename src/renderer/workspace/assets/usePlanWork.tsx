@@ -209,7 +209,7 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
       onSave={(poseText) => { if (poseText !== cut.poseText) change(cut.cutId, { poseText }) }} />
   )
   const groundCell = (cut: AiPlanCut, i: number): React.ReactNode => (
-    <select className="ws-input ms-plan-ground" aria-label={`${i + 1}번 컷 디딤`} disabled={!!editWhy} onFocus={() => setSelected(cut.cutId)}
+    <select className="ws-input ms-plan-ground" aria-label={`${i + 1}번 컷 디딤`} disabled={!!editWhy || !!plan?.posed} title={plan?.posed ? '디딤은 자세 화면에서 바꿉니다' : undefined} onFocus={() => setSelected(cut.cutId)}
       value={cut.grounded ? cut.supportFoot ?? 'both' : 'air'}
       onChange={(e) => {
         const v = e.target.value
@@ -254,7 +254,7 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
       {sel ? <span className="ms-caption">기준 그림 · {selIndex + 1}번 컷 · {sel.poseText.trim() || '자세 글 없음'}</span> : null}
     </div>
   )
-  const bar = plan?.state === 'ready' ? <div className="wa-bar-group" role="group" aria-label="계획 컷">
+  const bar = plan?.state === 'ready' && !plan.posed ? <div className="wa-bar-group" role="group" aria-label="계획 컷">
     <span className="wa-bar-text">{sel ? `${selIndex + 1}번 컷` : '컷 없음'}</span>
     <button type="button" className="ws-btn" disabled={!!editWhy || (!!limits && cuts.length >= limits.maxCuts)} onClick={add}>컷 추가</button>
     <button type="button" className="ws-btn" disabled={!!editWhy || !sel || cuts.length <= 1} title={cuts.length === 1 ? '마지막 컷은 지우지 않습니다' : undefined} onClick={remove}>컷 삭제</button>

@@ -137,7 +137,7 @@ describe('픽셀 캐릭터 단계', () => {
     expect(confirmed.state).toBe('confirmed')
   })
 
-  it('부위 리그를 고른 캐릭터는 부위에서 끝나고, 방향 세트가 있으면 06을 방향의 기준으로 삼는다', async () => {
+  it('부위 리그를 고른 캐릭터는 부위에서 끝나고, 06을 확정하기 전에는 04를 방향의 기준으로 삼는다', async () => {
     const lib = await tempLibrary()
     await writeJsonAtomic(join(lib.root, 'profiles', 'top.json'), {
       schemaVersion: 1, gameId: 'top', version: 1, view: 'top', tileSize: { width: 16, height: 16 }, referenceHeight: 26, palette: ['#773300', '#ffffff'], style: '낮은 채도', characters: [], items: []
@@ -154,7 +154,8 @@ describe('픽셀 캐릭터 단계', () => {
 
     await addDirections({ root: lib.root, assetId: wolf.asset.meta.assetId }, 'top-down')
     const added = await listStages({ root: lib.root, assetId: wolf.asset.meta.assetId })
-    expect(added.graph.stages.at(-1)).toMatchObject({ id: DIRECTIONS_STAGE, inputs: [parts] })
+    // W126: drawn on 04 until the first 06 is confirmed.
+    expect(added.graph.stages.at(-1)).toMatchObject({ id: DIRECTIONS_STAGE, inputs: [TOUCH] })
     expect([added.graph.directionSet, added.graph.directionSetsToAdd]).toEqual(['top-down', []])
     await expect(addDirections({ root: lib.root, assetId: wolf.asset.meta.assetId }, 'top-down')).rejects.toThrow('이미 방향 세트가 있습니다')
 

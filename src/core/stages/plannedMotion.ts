@@ -11,7 +11,7 @@ import { DIRECTION_AZIMUTH, MANNEQUIN_STAGE, type MannequinFit } from '../../sha
 import type { MotionPose } from '../../shared/motions'
 import {
   newPlanCutId, parsePlanAnswer, planKeys, PLAN_FOOT_WORDS,
-  type AiMotionPlan, type AiPlanCut, type AiPlanLimits, type PlanCheck
+  type AiMotionPlan, type AiPlanCut, type AiPlanLimits, type PlanCheck, type PlanPose
 } from '../../shared/motionPlan'
 import type { PicturePixelsInput, PicturePixelsResult } from '../../shared/picturePixels'
 import { DIRECTIONS_STAGE, DIRECTION_WORDS, type Direction } from '../../shared/rig'
@@ -77,9 +77,12 @@ export const planRows = (cuts: readonly AiPlanCut[]): MotionPose[] => cuts.map((
 export const planChecksPath = (stage: StageStore<PixelDocument>): string => join(stage.dir, 'plan-checks.json')
 
 /** Sheet columns and rows for `count` cuts (as square as it goes, like the old draw sheet). */
-export function sheetLayout(count: number): { columns: number; rows: number } {
-  const columns = Math.max(1, Math.ceil(Math.sqrt(count)))
-  return { columns, rows: Math.max(1, Math.ceil(count / columns)) }
+/** `full` (W126): of the grids no wider than two to one, the one with the fewest empty cells. */
+export function sheetLayout(count: number, full = false): { columns: number; rows: number } {
+  let columns = Math.max(1, Math.ceil(Math.sqrt(count)))
+  const rowsOf = (wide: number): number => Math.max(1, Math.ceil(count / wide))
+  if (full) for (let wide = columns + 1; wide <= 2 * rowsOf(wide); wide++) if (wide * rowsOf(wide) < columns * rowsOf(columns)) columns = wide
+  return { columns, rows: rowsOf(columns) }
 }
 
 type PlanInput = { name: string; description: string; loop: boolean; reference: AiMotionPlan['reference'] }
@@ -206,8 +209,9 @@ function cleanCuts(raw: unknown, before: readonly AiPlanCut[], limits: AiPlanLim
     if (typeof cut.durationMs !== 'number' || !Number.isFinite(cut.durationMs) || typeof cut.poseText !== 'string' || typeof cut.grounded !== 'boolean') {
       throw new Error('계획 컷마다 시간·자세 글·디딤이 필요합니다')
     }
+    const poseKey = before.find((old) => old.cutId === id)?.poseKey
     const foot = cut.grounded && (cut.supportFoot === 'left' || cut.supportFoot === 'right') ? cut.supportFoot : undefined
-    return { cutId: id, durationMs: cut.durationMs, poseText: cut.poseText.slice(0, limits.maxPoseText * 2), grounded: cut.grounded, ...(foot && { supportFoot: foot }) }
+    return { cutId: id, durationMs: cut.durationMs, poseText: cut.poseText.slice(0, limits.maxPoseText * 2), grounded: cut.grounded, ...(foot && { supportFoot: foot }), ...(poseKey && { poseKey }) }
   })
 }
 
@@ -255,6 +259,9 @@ export async function savePlannedCuts(target: StageTarget, raw: unknown, limits:
     const edited = cleanCuts(raw, settings.aiPlan.cuts, limits)
     // After drawing the editor owns the times. Its latest drag may not have reached the plan row yet.
     const cuts = draft && times === 'draft' ? planWithDraftTimes({ ...settings.aiPlan, cuts: edited }, draft.document).cuts : edited
+    if (settings.aiPlan.pose && JSON.stringify(cuts.map(({ cutId }) => cutId)) !== JSON.stringify(settings.aiPlan.cuts.map(({ cutId }) => cutId))) {
+      throw new Error('컷 수와 순서는 자세 화면에서 바꿔 주세요.')
+    }
     const ids = new Set(cuts.map(({ cutId }) => cutId))
     const drawn = settings.aiPlan.drawn && Object.fromEntries(Object.entries(settings.aiPlan.drawn).filter(([id]) => ids.has(id)))
     const handKept = settings.aiPlan.handKept?.filter((id) => ids.has(id))
@@ -262,16 +269,27 @@ export async function savePlannedCuts(target: StageTarget, raw: unknown, limits:
       ...settings, request: { ...settings.request, frameCount: cuts.length }, plan: { kind: 'draw', rows: planRows(cuts) },
       aiPlan: { ...settings.aiPlan, cuts, ...(drawn && { drawn }), ...(handKept && { handKept }) }
     }
-    if (JSON.stringify(next) === JSON.stringify(settings)) return
-    if (!draft) {
-      await writeJsonAtomic(settingsPath(motionStage), next as unknown as JsonValue)
-      return
-    }
-    const changes: EditChange[] = documentChanges(draft.document, draftForPlan(draft.document, cuts, settings.request.name, settings.request.loop))
-    await motionStage.saveEdit({
-      author: 'human', reason: '동작 계획 고침', baseHash: documentHash(draft.document), changes,
-      linked: [{ name: 'motion.json', after: next as unknown as JsonValue }]
-    })
+    await savePlan(motionStage, settings, next, PLAN_EDIT)
+  })
+}
+
+const PLAN_EDIT = '동작 계획 고침'
+export const POSE_EDIT = '자세 확정'
+/** Edits of the plan, not of a picture. */
+const PLAN_EDITS: readonly (string | undefined)[] = [PLAN_EDIT, POSE_EDIT]
+
+/** Writes a plan as one undoable step of the draft, whose frames follow it, or alone before anything is drawn. */
+export async function savePlan(stage: StageStore<PixelDocument>, before: MotionSettings | null, next: MotionSettings, reason: string): Promise<void> {
+  if (JSON.stringify(next) === JSON.stringify(before)) return
+  if (!before || !await stage.hasDraft()) {
+    await writeJsonAtomic(settingsPath(stage), next as unknown as JsonValue)
+    return
+  }
+  const { document } = await stage.readDraft()
+  const changes: EditChange[] = documentChanges(document, draftForPlan(document, next.aiPlan!.cuts, next.request.name, next.request.loop))
+  await stage.saveEdit({
+    author: 'human', reason, baseHash: documentHash(document), changes,
+    linked: [{ name: 'motion.json', after: next as unknown as JsonValue }]
   })
 }
 
@@ -306,11 +324,15 @@ export function groundRow(doc: PixelDocument, picture: Rgba, fit: Pick<Mannequin
 }
 
 /** `groundRow` of the 기준 판 `source` (a 04 one reads the character's confirmed 모형 for its floor point). */
-export async function planGround(asset: AssetHandle, source: PixelDocument, picture?: Rgba, dir?: Direction): Promise<PlanGround | null> {
+export async function planGround(asset: AssetHandle, source: PixelDocument, picture?: Rgba, dir?: Direction, pose?: PlanPose): Promise<PlanGround | null> {
+  if (pose) return { row: pose.floor, guessed: false }
+  // W126: 07 placed the direction's picture on this row.
+  const placed = dir && source.directions?.placements?.[dir]
+  if (placed) return { row: placed.target.bottom - 1, guessed: false }
   const plain = !source.layers.some((layer) => layer.kind === 'rig-part')
   const model = plain && !dir && asset.meta.mannequin ? await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).latestVersion() : null
   const fit = model ? mannequinLayer(model.document)?.layer.mannequin ?? null : null
-  return groundRow(source, picture ?? await motionReferenceImage(asset, source), fit)
+  return groundRow(source, picture ?? await motionReferenceImage(asset, source, dir), fit)
 }
 
 /**
@@ -320,7 +342,7 @@ export async function planGround(asset: AssetHandle, source: PixelDocument, pict
  */
 export async function plannedGroundY(asset: AssetHandle, settings: MotionSettings, version: { inputs: readonly InputRef[]; document: PixelDocument }): Promise<number | undefined> {
   if (!settings.aiPlan || !version.inputs[0]) return undefined
-  const y = (await planGround(asset, (await readPinned(asset, version.inputs[0])).document, undefined, settings.dir))?.row
+  const y = (await planGround(asset, (await readPinned(asset, version.inputs[0])).document, undefined, settings.dir, settings.aiPlan.pose))?.row
   return y !== undefined && y < version.document.height ? y : undefined
 }
 
@@ -336,7 +358,7 @@ export function planPixelInput(args: {
 }): PicturePixelsInput {
   const box = paintedBox(args.base)
   const cuts = args.plan.cuts.filter(({ cutId }) => args.send.includes(cutId))
-  const { columns, rows } = sheetLayout(cuts.length)
+  const { columns, rows } = sheetLayout(cuts.length, !!args.plan.pose)
   return {
     kind: 'motion', source: args.reference, width: args.width, height: args.height,
     characterHeight: box ? box.bottom - box.top + 1 : args.height, groundY: args.ground?.row ?? null,
@@ -456,7 +478,7 @@ export const celKey = (document: PixelDocument | undefined, cutId: string): stri
     return [`${i}:${cel.image.hash}:${cel.x}:${cel.y}${cel.dither?.length ? ':' + JSON.stringify(cel.dither) : ''}`]
   }).join('|') || null
 
-export async function walkBasis(asset: AssetHandle, ref: InputRef, dir?: Direction) {
+export async function walkBasis(asset: AssetHandle, ref: InputRef, dir?: Direction, pose?: PlanPose) {
   const source = await readPinned(asset, ref)
   let direction = dir ?? source.document.directions?.base
   if (!direction && asset.meta.directionSet) {
@@ -468,7 +490,7 @@ export async function walkBasis(asset: AssetHandle, ref: InputRef, dir?: Directi
     direction = (Object.keys(DIRECTION_AZIMUTH) as Direction[]).find(key => DIRECTION_AZIMUTH[key] === fit.view.azimuth)
   }
   if (!direction) return null
-  const ground = await planGround(asset, source.document, undefined, dir)
+  const ground = await planGround(asset, source.document, undefined, dir, pose)
   return ground && !ground.guessed ? { direction, floor: ground.row } : null
 }
 
@@ -483,7 +505,7 @@ export async function planChecks(asset: AssetHandle, stage: StageStore<PixelDocu
   const saved = await readPlanChecks(stage)
   const walking = walkName.test(settings.request.name) || walkName.test(plan.reference.name)
   const basis = walking && plan.cuts.some(cut => cut.supportFoot && saved[cut.cutId]?.footY !== undefined)
-    ? await walkBasis(asset, draft.origin?.inputs[0] ?? settings.source, settings.dir).catch(() => null) : null
+    ? await walkBasis(asset, draft.origin?.inputs[0] ?? settings.source, settings.dir, plan.pose).catch(() => null) : null
   const frames = []
   const out: PlanCheck[] = []
   for (const cut of plan.cuts) {
@@ -572,7 +594,7 @@ export async function handEditedCuts(stage: StageStore<PixelDocument>, draft: Dr
       for (const cut of record?.taken ?? []) out.delete(cut)
       continue
     }
-    if (edit.author !== 'human' || edit.reason === '동작 계획 고침') continue
+    if (edit.author !== 'human' || PLAN_EDITS.includes(edit.reason)) continue
     for (const change of edit.changes) {
       if (isValueChange(change)) {
         const [top, , field, frame] = change.path

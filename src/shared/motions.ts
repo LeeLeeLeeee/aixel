@@ -224,6 +224,8 @@ export interface MotionPlan {
 
 export interface MotionSummary {
   poseId?: string
+  /** W126: the pose copy this motion is drawn whole from. */
+  drawnFrom?: string
   stageId: string
   name: string
   version: number | null
@@ -249,10 +251,10 @@ export interface MotionSummary {
 }
 
 /** How far a motion's picture is, said the same on every screen: a pose alone is never called 「확정」. */
-export function motionPictureWords({ version, hasDraft, draftChanged, poseId }: Pick<MotionSummary, 'version' | 'hasDraft' | 'draftChanged' | 'poseId'>): string {
+export function motionPictureWords({ version, hasDraft, draftChanged, poseId, drawnFrom }: Pick<MotionSummary, 'version' | 'hasDraft' | 'draftChanged' | 'poseId' | 'drawnFrom'>): string {
   if (version !== null) return draftChanged ? `작업본 · 그림 확정 ${version}판` : `그림 확정 · ${version}판`
   if (hasDraft) return '그림 확정 전'
-  return poseId ? '자세 정함 · 그림 전' : '그림 전'
+  return poseId || drawnFrom ? '자세 정함 · 그림 전' : '그림 전'
 }
 
 export interface MotionRebuildState {
@@ -585,6 +587,8 @@ export interface MotionView extends MotionSummary {
    * the plan (they wait on 「다시 그리기」). Absent: the motion was made another way.
    */
   aiPlan?: Pick<AiMotionPlan, 'state' | 'loopText' | 'reference'> & { cuts: AiPlanCut[]; stale: string[]; plannedAt?: string
+    /** W126: its cuts, their order and footing come from the pose screen. */
+    posed?: true
     /** Cuts a person painted since a run drew them: 「다시 그리기」 sends them only with 「손질한 컷도」. */
     handCuts: string[]
     fill?: { runId: string; frameIds: string[]; kept: number; unverifiedRegions: boolean } | { reason: string }
