@@ -31,11 +31,14 @@ export interface PoseSession {
   view?: MannequinDocView
   weapon: boolean
 }
-export function poseDirectionFit(session: PoseSession, direction: Pick<PoseDirection, 'dir' | 'fit'>): MannequinFit {
+type WalkLook = Pick<PoseCopy, 'frontWalk' | 'sideWalk'>
+/** The look a copy made now from this motion has. */
+export const newWalkLook = (doc: MotionDoc): WalkLook => doc.from?.template === 'humanoid-walk' ? { frontWalk: true, sideWalk: true } : {}
+
+export function poseDirectionFit(session: PoseSession, direction: Pick<PoseDirection, 'dir' | 'fit'>, copy: WalkLook | undefined = session.copies.find(c => c.id === session.view?.id)): MannequinFit {
   const fit = direction.fit
     ? { ...direction.fit, motionRest: session.fit.motionRest }
     : fitFacing(session.fit, session.directions[0].dir, direction.dir)
-  const copy = session.copies.find(c => c.id === session.view?.id)
   if (copy?.frontWalk && direction.dir === 's') return { ...fit, newWalk: true }
   if (!copy?.sideWalk || direction.dir !== 'e' || session.directions[0].dir !== 's') return fit
   return { ...fit, newWalk: true, view: { ...fit.view, elevation: 0 }, sideWalk: { elevation: fit.view.elevation } }
@@ -54,6 +57,7 @@ export const NEW_WALK_DIRECTIONS: readonly Direction[] = ['s', 'e']
 
 export type PoseAction =
   | { type: 'list' }
+  /** `source.version` 0: the library motion's current draft, not confirmed yet. */
   | { type: 'create'; name: string; request: string; source?: { id: string; version: number }; preset?: string; template?: string; values?: Record<string, number> }
   | { type: 'migrate'; name: string }
   | { type: 'rewalk'; name: string }

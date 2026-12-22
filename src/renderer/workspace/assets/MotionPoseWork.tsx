@@ -15,6 +15,7 @@ import { partNamesIn } from '../../../shared/partNames'
 import { DIRECTION_WORDS } from '../../../shared/rig'
 import { RunButton, type useRunChoice } from '../../common/RunChoice'
 import { polishDirections } from './startPolish'
+import { NameField } from '../../mannequin/MotionBoard'
 import { PoseMotionEditor } from '../../mannequin/PoseMotionEditor'
 import './motionPose.css'
 
@@ -51,6 +52,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
   const busy = saving || !!runId
   const timing = useRef<{ x: number; ms: number } | null>(null)
   const [note, tell] = useState('')
+  const [naming, name] = useState(false)
   const [details, more] = useState(initialDetails)
   const [locked, lock] = useState(true)
   const [parallel, compare] = useState(false)
@@ -199,6 +201,14 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
   }, [runId])
   if (details) return <PoseMotionEditor root={root} kind="motion" id={view.id} previewAssetId={assetId} poseCopy={{ cutId: cut.id, direction: dir, elevation: facing.view.elevation }}
     onBack={() => { more(false); void request({ type: 'open', id: view.id }) }} />
+  const keep = async (as: string | null) => {
+    name(false)
+    if (!as?.trim()) return
+    const result = await window.aixelMannequinLibrary.copyMotion(root, view.id, as)
+    if (!result.ok) return tell(`내 동작으로 저장 안 됨 · ${result.error}`)
+    const saved = await window.aixelMannequinLibrary.open(root, 'motion', result.value)
+    tell(`내 동작 「${saved.ok ? (saved.value.document as MotionDoc).name : as}」 저장 · 다른 캐릭터의 「+ 동작」에서 고를 수 있습니다`)
+  }
   const opposite = copyToOtherSide(fit, cutPose(doc, i), part)
   const questions = doc.cuts.filter((_, n) => pictures.some(d => d.warnings?.[n]?.length)).length
   const confirmed = !!copy.version && !!view.confirmWhy && doc.cuts.every((c, n) =>
@@ -225,6 +235,8 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
       <button disabled={busy || !view.undoReason} onClick={() => history('undo')}>{view.undoReason === 'AI 편집' ? 'AI 편집 되돌리기' : '되돌리기'}</button>
       <button disabled={busy || !view.redoReason} onClick={() => history('redo')}>다시</button>
       <button disabled={busy} onClick={() => { play(false); more(true) }}>더 보기</button>
+      {naming ? <NameField name={copy.name} onDone={(name) => void keep(name)} />
+        : <button disabled={busy} title="다른 캐릭터의 「+ 동작」에서 고를 수 있게 저장" onClick={() => name(true)}>내 동작으로 저장</button>}
       <button disabled={busy} onClick={() => {
         const message = directions.some(d => d.registered) ? '편집을 버리고 등록한 자세로 돌아갈까요?' : '이 사본을 버릴까요? 원본과 확정 판은 남습니다.'
         if (window.confirm(message)) void request({ type: 'discard', id: view.id })

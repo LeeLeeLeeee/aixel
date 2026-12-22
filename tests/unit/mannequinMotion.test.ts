@@ -15,7 +15,7 @@ import {
   copyToOtherSide, cutInAir, cutPose, defaultMotions, defaultPoseSet, flipPose, libraryDocProblem, plantedParts, previewFit,
   type MotionDoc
 } from '../../src/shared/mannequinMotion'
-import { partMask, posedModel, screenBounds } from '../../src/shared/mannequinModel'
+import { guideRgba, partMask, posedModel, projectJoints, screenBounds } from '../../src/shared/mannequinModel'
 import { cutRgba, motionForSheet, sheetFrame } from '../../src/shared/mannequinSheet'
 import { tempLibrary } from './helpers'
 
@@ -106,6 +106,43 @@ describe('동작 컷 (M10b)', () => {
 })
 
 describe('PNG 시트와 라이브러리 문서 (M10b)', () => {
+  it('기존 cutRgba 호출은 관절 점에 바닥선을 묶은 출력과 바이트가 같다', () => {
+    const doc = walk('humanoid')
+    for (const view of Object.values(VIEWS)) {
+      const fit = fitFor('humanoid', view)
+      const pose = motionPose(fit, doc, 1)
+      const frame = sheetFrame(fit, [pose], null)
+      for (const ground of ['floor', 'none'] as const) for (const joints of [false, true]) {
+        const model = posedModel(frame.fit, pose, ground)
+        const bytes = guideRgba(partMask(frame.fit, model, frame.width, frame.height), joints ? projectJoints(frame.fit, model) : null)
+        const row = Math.round(frame.fit.ground.y)
+        if (ground === 'floor' && joints && view.elevation === 0) {
+          for (let x = 0; x < frame.width; x++) {
+            const at = (row * frame.width + x) * 4
+            if (bytes[at + 3] === 0) bytes.set([110, 110, 110, 255], at)
+          }
+        }
+        expect(cutRgba(frame.fit, pose, frame.width, frame.height, joints, ground)).toEqual(bytes)
+      }
+    }
+  })
+
+  it('옆뷰 시트에서 관절 점 없이 바닥선을 그리고 각 컷을 좌우 반전한다', () => {
+    const doc = walk('humanoid')
+    const fit = fitFor('humanoid', VIEWS.side)
+    const east = motionSheet(doc, fit, 'e', null, { zoom: 1, joints: false, floor: true })
+    const west = motionSheet(doc, fit, 'w', null, { zoom: 1, joints: false, floor: true, mirror: true })
+    const a = decodePng(east.cuts[0])
+    const b = decodePng(west.cuts[0])
+    expect(a.data.subarray(east.json.ground.y * a.width * 4, east.json.ground.y * a.width * 4 + 4)).toEqual(Uint8Array.of(110, 110, 110, 255))
+    expect(west.json.ground.x).toBe(a.width - east.json.ground.x)
+    for (let y = 0; y < a.height; y++) for (let x = 0; x < a.width; x++) {
+      const left = (y * a.width + x) * 4
+      const right = (y * b.width + b.width - 1 - x) * 4
+      expect(b.data.subarray(right, right + 4)).toEqual(a.data.subarray(left, left + 4))
+    }
+  })
+
   it('ms가 다른 컷을 세 시점으로 찍고, 컷 순서, ms, 캔버스, 기준점이 JSON과 그림에서 같다', async () => {
     const out = process.env.AIXEL_SHEET_OUT
     for (const template of ['humanoid', 'quadruped'] as const) {
