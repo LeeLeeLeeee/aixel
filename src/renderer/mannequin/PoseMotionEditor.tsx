@@ -278,7 +278,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
   const shown = preview ?? current
   const where = motion && cut ? `컷 ${cutIndex + 1}` : entry ? entry.name : ''
   const editLock = !view ? '읽는 중' : playing ? '재생 중 · 고치기 잠김'
-    : motion && !isKey ? `계산 컷 ${cutIndex + 1}` : poseSet && !entry ? '자세 없음' : null
+    : motion && !isKey ? `사이 컷 ${cutIndex + 1}` : poseSet && !entry ? '자세 없음' : null
   const editWhy = busy ? '저장 중' : editLock
 
   const withPose = (pose: MannequinPose, note?: string | null): MotionDoc | PoseSetDoc | null => {
@@ -897,20 +897,20 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
     if (!motion) return null
     const list = [...motion.cuts]
     ;[list[cutIndex], list[to]] = [list[to], list[cutIndex]]
-    return motion.keys[list[0].id] ? null : '첫 컷 · 고정'
+    return motion.keys[list[0].id] ? null : '첫 컷 · 키 컷'
   }
   const removeWhy = cutWhy ?? (cuts.length <= 1 ? '컷 1개' : null)
   const addWhy = cutWhy ?? (cuts.length >= 24 ? '컷 24개 한도' : null)
   const backWhy = cutWhy ?? (cutIndex === 0 ? '맨 앞 컷' : firstWhy(cutIndex - 1))
   const forwardWhy = cutWhy ?? (cutIndex >= cuts.length - 1 ? '맨 뒤 컷' : firstWhy(cutIndex + 1))
-  const keyWhy = cutWhy ?? (isKey && cutIndex === 0 ? '첫 컷 · 고정' : null)
+  const keyWhy = cutWhy ?? (isKey && cutIndex === 0 ? '첫 컷 · 키 컷' : null)
   const toggleKey = (): void => {
     if (!motion || !cut) return
     if (isKey) {
       const keys = Object.fromEntries(Object.entries(motion.keys).filter(([k]) => k !== cut.id))
-      return setCuts({ ...motion, keys }, `컷 ${cutIndex + 1} 고정 풀기`)
+      return setCuts({ ...motion, keys }, `컷 ${cutIndex + 1} 사이로`)
     }
-    setCuts({ ...motion, keys: { ...motion.keys, [cut.id]: { pose: current, ease: 'step' } } }, `컷 ${cutIndex + 1} 고정`)
+    setCuts({ ...motion, keys: { ...motion.keys, [cut.id]: { pose: current, ease: 'step' } } }, `컷 ${cutIndex + 1} 키로`)
   }
 
   const cutThumbnails = useMemo(() => motion?.cuts.map((_, i) => motionPose(baseFit, motion, i)) ?? [], [baseFit, motion])
@@ -924,7 +924,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
             <PoseThumbnail fit={baseFit} pose={cutThumbnails[i]} ground={ground} />
             <span className="pm-cut-head">컷 {i + 1}{i === cutIndex ? ' · 고름' : ''}</span>
             <span className="pm-cut-line">{c.label || '이름 없음'}</span>
-            <span className="pm-cut-line">{msDrag?.id === c.id ? msDrag.ms : c.ms}ms · {key ? i === 0 ? '첫 컷 · 고정' : '고정' : '계산'}</span>
+            <span className="pm-cut-line">{msDrag?.id === c.id ? msDrag.ms : c.ms}ms · {key ? i === 0 ? '첫 컷 · 키 컷' : '키 컷' : '사이 컷'}</span>
             <span className="pm-cut-line dim-text" hidden={!more || !key?.note} title={key?.note}>{key?.note}</span>
             <span className="pm-cut-line" style={{ color: '#fbbf24' }}>{outsideCuts.includes(i + 1) ? '캔버스 밖으로 나감' : ''}</span>
             <span className="pm-cut-grip" hidden={!more} aria-label={`컷 ${i + 1} 시간 끌기`}
@@ -953,15 +953,15 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
             typed={{ min: WEAPON_ANGLE_LIMIT.min, max: WEAPON_ANGLE_LIMIT.max, unit: '°', onTyped: (angle) => setWeapon(cut.id, angle) }} />
         </div>
       ) : null}
-      <label className="pm-inline">컷 사이
-        <select value={ease} disabled={!!cutWhy || !isKey} aria-label="다음 컷까지"
-          onChange={(e) => { const ease = e.target.value as MotionDoc['keys'][string]['ease']; setCuts({ ...motion, keys: { ...motion.keys, [cut.id]: { ...motion.keys[cut.id], ease } } }, `컷 ${cutIndex + 1} 컷 사이 ${EASE_WORDS[ease]}`) }}>
+      <label className="pm-inline">사이 컷 채우기
+        <select value={ease} disabled={!!cutWhy || !isKey} aria-label="사이 컷 채우기"
+          onChange={(e) => { const ease = e.target.value as MotionDoc['keys'][string]['ease']; setCuts({ ...motion, keys: { ...motion.keys, [cut.id]: { ...motion.keys[cut.id], ease } } }, `컷 ${cutIndex + 1} 사이 컷 채우기 ${EASE_WORDS[ease]}`) }}>
           {EASES.map((e) => <option key={e} value={e}>{EASE_WORDS[e]}</option>)}
         </select>
       </label>
       <button type="button" className="ed-btn-sm pm-key-jump" disabled={!previousKey || playing} hidden={!previousKey}
-        onClick={() => { pickCut(previousKeyIndex); setPreview(null); setProblem(null) }}>고정 컷 {previousKeyIndex + 1}{ro(previousKeyIndex + 1)}</button>
-      <button type="button" className="ed-btn-sm pm-key-toggle" disabled={!!keyWhy} onClick={toggleKey}>{isKey ? '고정 풀기' : '고정하기'}</button>
+        onClick={() => { pickCut(previousKeyIndex); setPreview(null); setProblem(null) }}>키 컷 {previousKeyIndex + 1}{ro(previousKeyIndex + 1)}</button>
+      <button type="button" className="ed-btn-sm pm-key-toggle" disabled={!!keyWhy} onClick={toggleKey}>{isKey ? '◇ 사이로' : '◆ 키로'}</button>
       <span className="pm-chain">
         <span className="sc-footer-label">컷</span>
         <button type="button" className="ed-btn-sm" disabled={!!addWhy} onClick={addCut}>뒤에 더하기</button>
@@ -969,7 +969,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
         <button type="button" className="ed-btn-sm" disabled={!!backWhy} onClick={() => moveCut(-1)}>앞으로</button>
         <button type="button" className="ed-btn-sm" disabled={!!forwardWhy} onClick={() => moveCut(1)}>뒤로</button>
       </span>
-      <span className="dim-text">{cutWhy ?? ([[isKey ? '고정 풀기' : '고정하기', keyWhy], ['뒤에 더하기', addWhy], ['지우기', removeWhy], ['앞으로', backWhy], ['뒤로', forwardWhy]] as const)
+      <span className="dim-text">{cutWhy ?? ([[isKey ? '◇ 사이로' : '◆ 키로', keyWhy], ['뒤에 더하기', addWhy], ['지우기', removeWhy], ['앞으로', backWhy], ['뒤로', forwardWhy]] as const)
         .filter(([, why]) => why).map(([button, why]) => `「${button}」 ${why}`).join(' · ')}</span>
     </div>
   ) : null
@@ -1305,7 +1305,7 @@ function TemplateNote({ doc, disabled, onRemake }: { doc: MotionDoc; disabled: b
   return (
     <div className="pm-template-note" role="group" aria-label="동작 틀 값">
       <p className="dim-text pm-history">{template ? `동작 틀 「${template.label}」 ${template.version}판 · ${values}` : `이 앱에 없는 동작 틀 ${doc.from?.template ?? ''}에서 만든 동작입니다.`}</p>
-      {follows ? null : <p className="dim-text pm-history">고정 컷 손수정 · 값 조절 꺼짐</p>}
+      {follows ? null : <p className="dim-text pm-history">키 컷 손수정 · 값 조절 꺼짐</p>}
       {follows || !remade ? null : <button type="button" className="ed-btn-sm" disabled={disabled} onClick={() => onRemake(remade)}>값으로 다시 만들기</button>}
     </div>
   )
