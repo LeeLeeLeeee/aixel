@@ -57,10 +57,13 @@ async function withVersionedSet(work: (page: Page, app: Awaited<ReturnType<typeo
 }
 
 async function openSet(page: Page): Promise<void> {
-  await page.getByRole('tab', { name: '스킬 그림 묶음', exact: true }).click()
-  const card = page.getByRole('region', { name: '스킬 그림 묶음' })
-  await expect(card.getByText('1판 · 단계 3/4 · 안 보냄 · 새 판 있음 1')).toBeVisible()
-  await card.getByRole('button', { name: '불덩이', exact: true }).click()
+  const row = page.getByRole('row').filter({ has: page.getByRole('button', { name: '불덩이', exact: true }) })
+  await expect(row).toContainText('스킬 그림 묶음')
+  await expect(row).toContainText('단계 3/4')
+  await expect(row).toContainText('1판')
+  await expect(row).toContainText('안 보냄')
+  await expect(row).toContainText('새 판 있음 1개')
+  await row.getByRole('button', { name: '불덩이', exact: true }).click()
 }
 
 test('스킬 그림 묶음: 1280×760에서 125%로 확대해도 단계 명령을 쓸 수 있다', async () => {
@@ -277,7 +280,7 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
 
     // 시작 모양 관리: 기본은 지우지 못하고, 복제한 것은 바로 아래에서 이름을 바꾸고 올린다.
     await page.getByRole('button', { name: '라이브러리', exact: true }).first().click()
-    await page.getByRole('tab', { name: '스킬 그림 묶음', exact: true }).click()
+    await expect(page.getByRole('tab', { name: /^에셋 / })).toHaveAttribute('aria-selected', 'true')
     await expect(page.getByRole('button', { name: '시작 모양 관리' })).toHaveCount(0)
     await openNewAsset(page)
     for (const name of ['이펙트', '값으로 만들기', '템플릿에서 시작', '시작 모양 관리']) {
@@ -295,7 +298,9 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
     await picked.getByRole('button', { name: '위로', exact: true }).click()
     await expect(list.locator('.start-shape-row').first()).toContainText('1 큰 고리 ← 고름')
     await expect(list.locator('.start-shape-row').first()).toContainText('내가 만듦')
+    await page.setViewportSize({ width: 1440, height: 900 })
     await shot(page, 'm33c-start-shapes')
+    if (process.env.W102_SHOTS) await page.screenshot({ path: join(process.env.W102_SHOTS, 'a-start-shapes.png') })
 
     await expect(page.getByText('시작 모양으로 저장', { exact: true })).toHaveCount(0)
     const removeShape = picked.getByRole('button', { name: '지우기', exact: true })
