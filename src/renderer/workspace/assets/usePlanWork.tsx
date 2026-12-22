@@ -40,6 +40,8 @@ export interface PlanWorkArgs {
   /** The motion's run going on now, and the last one (a plan request that failed is asked again). */
   run: RunView | null
   last: RunView | null
+  /** Why it is not known yet whether a drawn sheet is kept (`view` or the runs are being read), or null. */
+  reading: string | null
   busy: string | null
   setBusy: (busy: string | null) => void
   setNote: (text: string) => void
@@ -338,8 +340,8 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
   } else if (plan && !drawn) {
     const drawing = a.run && (a.run.task.kind === 'stage' || a.run.task.kind === 'redo')
     state = drawing ? (a.run!.state === 'queued' ? '그리기 대기 중' : `그리는 중 · ${phase ?? length}`) : `계획 확인 · ${length}`
-    next = { id: 'draw', label: '그림 만들기', run: () => void draw(),
-      disabledWhy: drawing ? state : a.busy ?? (a.run ? '실행 중' : problems[0] ? where(problems[0]) : a.workerWhy ?? ('error' in rules ? rules.error : null)) }
+    next = { id: 'draw', label: '그림 만들기', run: () => void draw(), pending: !drawing && !a.busy && !a.run && !!a.reading,
+      disabledWhy: drawing ? state : a.busy ?? (a.run ? '실행 중' : a.reading ?? (problems[0] ? where(problems[0]) : a.workerWhy ?? ('error' in rules ? rules.error : null))) }
   } else if (plan && a.run && (a.run.task.kind === 'stage' || a.run.task.kind === 'redo')) {
     state = a.run.state === 'queued' ? '그리기 대기 중' : `그리는 중${phase ? ` · ${phase}` : ''}`
   } else if (plan && redraw.length) {

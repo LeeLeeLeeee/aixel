@@ -222,9 +222,9 @@ test('부위를 찾을 Claude가 없으면 시트를 그리기 전에 알린다'
   }
 })
 
-test('부위를 찾을 Claude에 로그인하지 않았으면 Claude 로그인을 안내하고, 로그인하면 저장한 시트로 이어 간다', async () => {
-  test.setTimeout(120_000)
-  const { fixture, open, assetId } = await tallCopy('Claude 로그인 안내')
+/** 톨 with a Claude that is not logged in: Codex draws the sheet (each time adds a line to `draws`), and finding its parts fails. */
+async function loggedOut(name: string) {
+  const { fixture, open, assetId } = await tallCopy(name)
   const dir = dirname(fixture.library.root)
   const bin = join(dir, 'bin')
   const failures = async () => {
@@ -244,19 +244,28 @@ test('부위를 찾을 Claude에 로그인하지 않았으면 Claude 로그인�
     return guide
   }
   const [codex, claude] = ['codex', 'claude'].map((tool) => join(bin, tool))
+  const drawOnce = async (page: Page) => {
+    await select(page)
+    await expectNewMotion(page, 15_000)
+    const next = page.locator('.ws-next')
+    await next.click()
+    await expect(next).toHaveText('그림 만들기 · AI', { timeout: 20_000 })
+    await next.click()
+    await expect(next).toHaveText('저장한 시트로 다시 처리', { timeout: 40_000 })
+  }
+  const script = await readFile(codex, 'utf8')
+  await writeFile(codex, script.replace('  node ', '  echo draw >>"$(dirname "$0")/draws"\n  node '))
+  // What the real CLI answers without a login.
+  await writeFile(claude, `#!/bin/sh\necho '{"type":"result","subtype":"success","is_error":true,"result":"Not logged in · Please run /login"}'\nexit 1\n`)
+  return { fixture, open, dir, bin, claude, script, failures, select, openGuide, drawOnce }
+}
+
+test('부위를 찾을 Claude에 로그인하지 않았으면 Claude 로그인을 안내하고, 로그인하면 저장한 시트로 이어 간다', async () => {
+  test.setTimeout(120_000)
+  const { fixture, open, dir, bin, claude, script, failures, select, openGuide, drawOnce } = await loggedOut('Claude 로그인 안내')
   try {
-    const script = await readFile(codex, 'utf8')
-    await writeFile(codex, script.replace('  node ', '  echo draw >>"$(dirname "$0")/draws"\n  node '))
-    // What the real CLI answers without a login.
-    await writeFile(claude, `#!/bin/sh\necho '{"type":"result","subtype":"success","is_error":true,"result":"Not logged in · Please run /login"}'\nexit 1\n`)
     await open(async (page) => {
-      await select(page)
-      await expectNewMotion(page, 15_000)
-      const next = page.locator('.ws-next')
-      await next.click()
-      await expect(next).toHaveText('그림 만들기 · AI', { timeout: 20_000 })
-      await next.click()
-      await expect(next).toHaveText('저장한 시트로 다시 처리', { timeout: 40_000 })
+      await drawOnce(page)
       const guide = await openGuide(page)
       await guide.getByText('로그인 방법', { exact: true }).click()
       await expect(guide).toContainText('claude를 열어 /login을 실행하세요.')
@@ -277,6 +286,55 @@ test('부위를 찾을 Claude에 로그인하지 않았으면 Claude 로그인�
       await expect(next).toHaveText('받기', { timeout: 60_000 })
       expect(await readFile(join(bin, 'draws'), 'utf8')).toBe('draw\n')
     })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('저장한 시트가 있는지 읽는 동안에는 「그림 만들기」를 켜지 않는다', async () => {
+  test.setTimeout(120_000)
+  const { fixture, open, bin, failures, select, openGuide, drawOnce } = await loggedOut('저장한 시트 읽는 동안')
+  const slow = (electron: ElectronApplication, channel: string) => electron.evaluate(({ ipcMain }, name) => {
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => unknown> })._invokeHandlers
+    const original = handlers.get(name)!
+    ipcMain.removeHandler(name)
+    ipcMain.handle(name, async (...args) => {
+      await new Promise((done) => setTimeout(done, 2000))
+      return original(...args)
+    })
+  }, channel)
+  /** Every next button seen until the saved sheet is offered, with whether it could be pressed. */
+  const seen = (page: Page) => page.evaluate(() => new Promise<string[]>((done, fail) => {
+    const found = new Set<string>()
+    const give = setTimeout(() => fail(new Error([...found].join(' / '))), 20_000)
+    const timer = setInterval(() => {
+      const next = document.querySelector<HTMLButtonElement>('.ws-next')
+      if (!next) return
+      const text = next.innerText.trim()
+      found.add(`${text} · ${next.disabled ? '꺼짐' : '켜짐'}`)
+      if (text !== '저장한 시트로 다시 처리' || !found.has('그림 만들기 · AI · 꺼짐') && !found.has('그림 만들기 · AI · 켜짐')) return
+      clearTimeout(give)
+      clearInterval(timer)
+      done([...found])
+    }, 20)
+  }))
+  try {
+    await open(async (page, electron) => {
+      await drawOnce(page)
+      await slow(electron, 'motions:open')
+      const guide = await openGuide(page)
+      const buttons = seen(page)
+      await guide.getByRole('button', { name: '다시 하기', exact: true }).click()
+      expect.soft(await buttons, '실행이 끝난 뒤 동작을 읽는 동안').not.toContain('그림 만들기 · AI · 켜짐')
+      expect(await failures()).toHaveLength(2)
+    })
+    await open(async (page, electron) => {
+      await slow(electron, 'runs:asset')
+      const buttons = seen(page)
+      await select(page)
+      expect.soft(await buttons, '앱을 열어 실행 기록을 읽는 동안').not.toContain('그림 만들기 · AI · 켜짐')
+    })
+    expect(await readFile(join(bin, 'draws'), 'utf8')).toBe('draw\n')
   } finally {
     await fixture.dispose()
   }
