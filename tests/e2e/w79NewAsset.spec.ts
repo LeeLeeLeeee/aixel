@@ -493,3 +493,58 @@ test('게임 기본 화풍을 기다리는 줄이 있으면 묶음을 만들기 
     await fixture.dispose()
   }
 })
+
+test('새 캐릭터의 팔 끝을 끌어 시안 요청에 보냅니다', async () => {
+  const fixture = await lnFixture('새 캐릭터 팔 자세')
+  try {
+    await writeFile(join(libraryPaths.profiles(fixture.library.root), 'quarter.json'), JSON.stringify({
+      schemaVersion: 1, gameId: 'quarter', version: 1, view: 'top', camera: 'quarter', referenceHeight: 48,
+      tileSize: null, palette: null, style: null, characters: [], items: []
+    }))
+    await fixture.ai.setPlan({ designFiles: drawings })
+    await fixture.run(async (page) => {
+      await openNewAsset(page)
+      await page.locator('#new-create-settings > summary').click()
+      await page.locator('#new-profile').selectOption('quarter')
+      await page.locator('#new-create-settings > summary').click()
+      await nameField(page).fill('팔을 들어 길을 가리키는 기사')
+      await requestField(page).fill('철갑을 입고 길을 안내하는 기사')
+      const pose = page.getByRole('group', { name: '초기 자세' })
+      const handle = button(page, '오른팔 끝 끌기')
+      await expect(handle).toBeVisible()
+      await handle.scrollIntoViewIfNeeded()
+      const center = async () => {
+        const box = (await handle.boundingBox())!
+        return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+      }
+      const start = await center()
+      const shots = process.env.AIXEL_E2E_SHOTS
+      if (shots) await page.screenshot({ path: join(shots, 'new-arm-before.png') })
+      await page.mouse.move(start.x, start.y)
+      await page.mouse.down()
+      await page.mouse.move(start.x + 18, start.y - 36, { steps: 5 })
+      await expect.poll(async () => (await center()).y).toBeLessThan(start.y - 8)
+      await page.keyboard.press('Escape')
+      await page.mouse.up()
+      await expect.poll(center).toEqual(start)
+      await expect(pose.getByRole('button', { name: '팔 벌리기' })).toHaveAttribute('aria-pressed', 'true')
+
+      await page.mouse.move(start.x, start.y)
+      await page.mouse.down()
+      await page.mouse.move(start.x + 18, start.y - 36, { steps: 5 })
+      await page.mouse.up()
+      await expect(pose).toContainText('가이드 그림에 맞춰 두 팔과 팔꿈치의 각도를 유지합니다.')
+      await expect(pose.getByRole('button', { name: '팔 벌리기' })).toHaveAttribute('aria-pressed', 'false')
+      if (shots) await page.screenshot({ path: join(shots, 'new-arm-after.png') })
+      await make(page).click()
+      await expect.poll(() => listAssetIds(fixture.library)).toHaveLength(1)
+      const asset = await assetNamed(fixture.library, '팔을 들어 길을 가리키는 기사')
+      expect(asset.meta.initialPose).toMatchObject({ base: 't', angles: { 'arm_l_up.spread': 90 } })
+      expect(asset.meta.initialPose).not.toMatchObject({ angles: { 'arm_r_up.spread': 90, 'arm_r_up.raise': 0, 'arm_r_lo.bend': 0 } })
+      await expect.poll(async () => (await readCandidates(asset)).length, { timeout: 15_000 }).toBe(3)
+      expect(JSON.stringify(await fixture.calls())).toContain('-arm-pose.png')
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})

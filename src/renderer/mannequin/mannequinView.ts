@@ -4,11 +4,11 @@
  * A rotate handle shows one ring for one angle; the editor reads how far it turned.
  */
 import {
-  AmbientLight, BoxGeometry, BufferGeometry, CapsuleGeometry, Color, CylinderGeometry, DirectionalLight, DoubleSide, Float32BufferAttribute, GridHelper, Group, Matrix4, Mesh, MeshLambertMaterial,
+  AmbientLight, type Box3, BoxGeometry, BufferGeometry, CapsuleGeometry, Color, CylinderGeometry, DirectionalLight, DoubleSide, Float32BufferAttribute, GridHelper, Group, Matrix4, Mesh, MeshLambertMaterial,
   Object3D, OrthographicCamera, Quaternion, Raycaster, Scene, SphereGeometry, Vector2, Vector3, WebGLRenderer
 } from 'three'
 import { TransformControls } from 'three/addons/controls/TransformControls.js'
-import { cameraFor, guideColor, type PosedModel, type Prim } from '../../shared/mannequinModel'
+import { cameraFor, guideColor, posedBounds, type PosedModel, type Prim } from '../../shared/mannequinModel'
 
 export interface Orbit {
   azimuth: number
@@ -85,6 +85,18 @@ function primMesh(prim: Prim, material: MeshLambertMaterial): Mesh {
   }
 }
 
+export function cameraFrame(orbit: Orbit, aspect: number, bounds: Box3 | null) {
+  const { d, r, u } = cameraFor({ azimuth: orbit.azimuth, elevation: Math.min(89.5, orbit.elevation) })
+  const target = bounds ? bounds.getCenter(new Vector3()) : new Vector3(0, 0.5, 0)
+  let half = 0.8
+  if (bounds) {
+    const extent = bounds.getSize(new Vector3()).multiplyScalar(0.5)
+    const span = (axis: Vector3): number => Math.abs(axis.x) * extent.x + Math.abs(axis.y) * extent.y + Math.abs(axis.z) * extent.z
+    half = Math.max(0.1, span(u), span(r) / aspect) / 0.84
+  }
+  return { d, r, u, target, half: half / orbit.zoom }
+}
+
 export function createMannequinView(canvas: HTMLCanvasElement, events: ViewEvents) {
   const renderer = new WebGLRenderer({ canvas, antialias: true })
   renderer.setPixelRatio(window.devicePixelRatio)
@@ -125,6 +137,8 @@ export function createMannequinView(canvas: HTMLCanvasElement, events: ViewEvent
   let size = { width: 1, height: 1 }
   let orbit: Orbit = { azimuth: 315, elevation: 15, zoom: 1 }
   const meshes = new Map<Mesh, string>()
+  let frame: Box3 | null = null
+  let shown: PosedModel | null = null
 
   function render(): void {
     renderer.render(scene, camera)
@@ -132,13 +146,11 @@ export function createMannequinView(canvas: HTMLCanvasElement, events: ViewEvent
 
   function placeCamera(): void {
     const aspect = size.width / size.height
-    const half = 0.8 / orbit.zoom
+    const { d, target, half } = cameraFrame(orbit, aspect, frame)
     camera.left = -half * aspect
     camera.right = half * aspect
     camera.top = half
     camera.bottom = -half
-    const { d } = cameraFor({ azimuth: orbit.azimuth, elevation: Math.min(89.5, orbit.elevation) })
-    const target = new Vector3(0, 0.5, 0)
     camera.position.copy(target).addScaledVector(d, 10)
     camera.up.copy(UP)
     camera.lookAt(target)
@@ -147,6 +159,7 @@ export function createMannequinView(canvas: HTMLCanvasElement, events: ViewEvent
 
   return {
     setModel(posed: PosedModel, selected: string | null): void {
+      shown = posed
       for (const child of [...model.children]) {
         model.remove(child)
         child.traverse((node) => {
@@ -203,6 +216,22 @@ export function createMannequinView(canvas: HTMLCanvasElement, events: ViewEvent
       controls.showY = gizmo.mode === 'translate' || gizmo.axes.y
       controls.showZ = gizmo.mode === 'translate' || gizmo.axes.z
       render()
+    },
+    fitModel(): void {
+      if (!shown) return
+      const bounds = posedBounds(shown)
+      if (bounds.isEmpty()) return
+      frame = bounds
+      orbit = { ...orbit, zoom: 1 }
+      placeCamera()
+      render()
+    },
+    /** A vector for a pointer move on the camera plane, in model coordinates. */
+    planeDelta(dx: number, dy: number): Vector3 {
+      camera.updateMatrixWorld()
+      const perPixel = (camera.top - camera.bottom) / size.height
+      return new Vector3().setFromMatrixColumn(camera.matrixWorld, 0).multiplyScalar(dx * perPixel)
+        .addScaledVector(new Vector3().setFromMatrixColumn(camera.matrixWorld, 1), -dy * perPixel)
     },
     /** Where a model point shows on the canvas, in CSS pixels from its top left. */
     project(point: Vector3): { x: number; y: number } {

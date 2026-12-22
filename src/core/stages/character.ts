@@ -1,5 +1,5 @@
 import { configurationRoot } from '../asset'
-import { isPortrait, readCharacterComposition, readInitialPose } from '../../shared/initialPose'
+import { isArmPose, isPortrait, readCharacterComposition, readInitialPose } from '../../shared/initialPose'
 import { readFile, realpath } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
 import { createAsset, openAsset, parseDirectionSet, saveAssetMeta, type AssetHandle, type AssetMeta } from '../asset'
@@ -381,7 +381,7 @@ export async function createCharacter(root: string, input: CharacterRequest, inh
   }
   const partRig = portrait ? undefined : pickedPlan ? 'custom' as const : input.partRig
   const initialPose = portrait || start || startsFromPicture || input.mannequinReference ? undefined : readInitialPose(input.initialPose)
-  if (typeof initialPose === 'string' && partRig !== 'biped') throw new Error('팔 자세는 사람형만 고를 수 있습니다.')
+  if ((typeof initialPose === 'string' || isArmPose(initialPose)) && partRig !== 'biped') throw new Error('팔 자세는 사람형만 고를 수 있습니다.')
   const mannequin = !portrait && (input.goal ? input.goal === 'move' : input.mannequin === true) && (pickedPlan || assetBodyPlan({ partRig }) !== null)
   // An existing set can predate a rig added without a model. Only attaching a new set requires one.
   const problem = directionSet && (directionSet === inheritedSet

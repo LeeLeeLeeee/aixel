@@ -1,4 +1,4 @@
-import { isPortrait, type CharacterComposition } from '../../../shared/initialPose'
+import { initialArmAngles, isPortrait, type ArmInitialPose, type CharacterComposition } from '../../../shared/initialPose'
 /**
  * M10a 모형 stage, core side: reading the fit, value edits checked by the same rules as the editor, the first fit
  * over the 04 picture, the fitting checks and the guide PNG.
@@ -186,17 +186,17 @@ export function initialFit(ref: BodyPlanRef | MannequinTemplateId, view: Mannequ
  * by `placeOnPicture`. It replaces the old 자동 맞춤 (`initialFit`: 차렷, scaled over the picture's box), which hid the
  * far leg behind the near one from the side.
  */
-export function drawPoseFit(ref: BodyPlanRef | MannequinTemplateId, view: MannequinFit['view'], picture: Rgba, armsOut = false): MannequinFit {
+export function drawPoseFit(ref: BodyPlanRef | MannequinTemplateId, view: MannequinFit['view'], picture: Rgba, pose: boolean | ArmInitialPose = false): MannequinFit {
   const plan = typeof ref === 'string' ? latestBodyPlan(ref) : bodyPlanFor(ref)
   if (!plan) throw new Error(`모르는 틀 ${String(ref)}`)
-  const fit: MannequinFit = { template: plan.id, templateVersion: plan.version, body: {}, joints: {}, extras: [], rest: initialDrawPose(plan, view, armsOut), view, scale: 40, ground: { x: picture.width / 2, y: picture.height } }
+  const fit: MannequinFit = { template: plan.id, templateVersion: plan.version, body: {}, joints: {}, extras: [], rest: typeof pose === 'boolean' ? initialDrawPose(plan, view, pose) : initialArmAngles(plan, view, pose), view, scale: 40, ground: { x: picture.width / 2, y: picture.height } }
   return { ...fit, ...placeOnPicture(fit, picture) }
 }
 
 /** The design request's 마네킹 picture: 96×96 cells, the model up to 80 tall and 88 wide in its 그리기 자세, each cell 8×8 px (768 px). */
-export function drawPoseGuidePng(plan: MannequinTemplate, view: MannequinFit['view']): Buffer {
+export function drawPoseGuidePng(plan: MannequinTemplate, view: MannequinFit['view'], pose = drawPose(plan, view)): Buffer {
   const size = 96
-  let fit: MannequinFit = { template: plan.id, templateVersion: plan.version, body: {}, joints: {}, extras: [], rest: drawPose(plan, view), view, scale: 40, ground: { x: size / 2, y: size - 8 } }
+  let fit: MannequinFit = { template: plan.id, templateVersion: plan.version, body: {}, joints: {}, extras: [], rest: pose, view, scale: 40, ground: { x: size / 2, y: size - 8 } }
   const b = screenBounds(fit, posedModel(fit))
   fit = { ...fit, scale: fit.scale * Math.min(80 / Math.max(1e-6, b.bottom - b.top), 88 / Math.max(1e-6, b.right - b.left)) }
   const b2 = screenBounds(fit, posedModel(fit))

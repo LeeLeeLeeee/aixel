@@ -1,5 +1,5 @@
 import { configurationRoot } from '../asset'
-import { compositionRule, isPortrait, poseGuide } from '../../shared/initialPose'
+import { compositionRule, initialArmAngles, isArmPose, isPortrait, poseGuide } from '../../shared/initialPose'
 import materialPattern from '../../../resources/rules/materialPattern.json'
 import { minMaterialMotifPixels } from '../kinds/materialDensity'
 import { CodedError, knownErrorCode, PAINTED_SIZE_ERROR } from '../errorCauses'
@@ -1827,6 +1827,14 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string) 
       if (!initialPose) rules.push(standardDesignPoseRule(camera, composition))
       else if (prepared.task.kind !== 'redo' || !prepared.task.redo.reason?.trim()) {
         rules.push(poseGuide(initialPose, camera, partRig, bodyPlan?.id, composition).prompt)
+        if (isArmPose(initialPose) && !isPortrait(composition)) {
+          const ref = assetBodyPlan(asset.meta)
+          if (!ref) throw new Error('팔 자세를 그릴 몸 틀이 없습니다.')
+          const plan = bodyPlanFor(ref)
+          const view = await characterView(asset)
+          await addReference('끌어 정한 팔 자세', 'arm-pose.png', drawPoseGuidePng(plan, view, initialArmAngles(plan, view, initialPose)))
+          rules.push(`${basename(refs[refs.length - 1].file)}의 시점과 팔 자세를 따릅니다. 가이드의 부위 색과 네모난 모양은 그림에 옮기지 않습니다.`)
+        }
       }
     }
   }

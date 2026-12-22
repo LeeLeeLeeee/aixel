@@ -17,7 +17,9 @@ import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import type { SheetJson } from '../../src/shared/mannequinLibrary'
 import { flipPose, previewFit, type MotionDoc, type PoseSetDoc } from '../../src/shared/mannequinMotion'
 import { Vector3 } from 'three'
-import { cameraFor, posedModel } from '../../src/shared/mannequinModel'
+import { posedBounds, posedModel } from '../../src/shared/mannequinModel'
+import { cameraFrame } from '../../src/renderer/mannequin/mannequinView'
+
 
 const MOUSE = join(__dirname, '..', '..', 'python', 'tests', 'fixtures', 'mouse_2', 'base.png')
 
@@ -63,12 +65,11 @@ async function nextModel(lib: Library, assetId: string, body: Record<string, num
 }
 
 /** A model point on the 3D view at the editors' first orbit (the 모형 editor test's own projection). */
-async function screenOf(page: Page, p: Vector3): Promise<{ x: number; y: number }> {
+async function screenOf(page: Page, p: Vector3, initial: ReturnType<typeof posedModel>): Promise<{ x: number; y: number }> {
   const box = await page.locator('.sc-live').boundingBox()
   if (!box) throw new Error('3D 보기가 없습니다')
-  const { r, u } = cameraFor({ azimuth: 315, elevation: 15 })
-  const q = p.clone().sub(new Vector3(0, 0.5, 0))
-  const half = 0.8
+  const { r, u, target, half } = cameraFrame({ azimuth: 315, elevation: 15, zoom: 1 }, box.width / box.height, posedBounds(initial))
+  const q = p.clone().sub(target)
   return { x: box.x + box.width / 2 + (q.dot(r) / (half * box.width / box.height)) * box.width / 2, y: box.y + box.height / 2 - (q.dot(u) / half) * box.height / 2 }
 }
 
@@ -122,8 +123,11 @@ test('M10b 자세 모음과 동작: 저장, 불러오기, 뒤집기, 위치, 재
       // 자세 모음: 겨누기를 다른 이름으로 저장하고 뒤집는다.
       await card.getByRole('button', { name: '사람형 기본 자세', exact: true }).click()
       await expect(page.locator('.ed-title')).toHaveText('자세 모음 · 편집기')
+      const first = (await draftOf<PoseSetDoc>(lib, 'poses', 'humanoid-poses')).poses[0].pose
+      const base = previewFit({ template: 'humanoid', templateVersion: 1 }, { azimuth: 270, elevation: 0 })
+      const initial = posedModel(base, first)
       await button('더 보기').click()
-      await page.locator('.pm-item', { hasText: '겨누기' }).click()
+      await page.getByRole('group', { name: '자세 고르기' }).getByRole('button', { name: '겨누기', exact: true }).click()
       await shot(page, '02-poses-aim')
       const nameField = page.getByLabel('자세 이름')
       await nameField.fill('겨누기')
@@ -134,7 +138,7 @@ test('M10b 자세 모음과 동작: 저장, 불러오기, 뒤집기, 위치, 재
       await expect(nameField).toBeFocused()
       await nameField.fill('겨누기 왼손')
       await button('자세로 저장').click()
-      await expect(page.locator('.pm-item', { hasText: '겨누기 왼손' })).toContainText('고름')
+      await expect(page.getByRole('button', { name: '겨누기 왼손', exact: true })).toHaveAttribute('aria-pressed', 'true')
       await button('좌우 뒤집기').click()
       await expect(page.locator('.pm-history').first()).toContainText('겨누기 왼손 · 좌우 뒤집기')
       let set = await draftOf<PoseSetDoc>(lib, 'poses', 'humanoid-poses')
@@ -153,7 +157,7 @@ test('M10b 자세 모음과 동작: 저장, 불러오기, 뒤집기, 위치, 재
       await expect(page.getByRole('heading', { name: '겨누기 왼손 · 왼 위팔', exact: true })).toBeVisible()
       const aimed = (await draftOf<PoseSetDoc>(lib, 'poses', 'humanoid-poses')).poses.find((p) => p.name === '겨누기 왼손')!.pose
       const arm = new Vector3().setFromMatrixPosition(posedModel({ ...previewFit({ template: 'humanoid', templateVersion: 1 }, { azimuth: 270, elevation: 0 }), rest: aimed }).world.get('arm_l_up')!)
-      const from = await screenOf(page, arm)
+      const from = await screenOf(page, arm, initial)
       await page.mouse.move(from.x, from.y)
       await page.mouse.move(from.x + 1, from.y)
       await page.mouse.down()
@@ -169,8 +173,7 @@ test('M10b 자세 모음과 동작: 저장, 불러오기, 뒤집기, 위치, 재
       await shot(page, '04-poses-part-moved')
       await button('더 보기').click()
       const confirm = button('판 확정')
-      await expect(page.locator('header .ed-state + button')).toHaveText('판 확정')
-      await expect(page.locator('header .ed-commit + button')).toHaveText('되돌리기')
+      await expect(page.locator('.pm-toolbar .ed-state + button')).toHaveText('판 확정')
       await expect(confirm).toBeEnabled()
       const confirmBox = await confirm.boundingBox()
       const angle = page.getByRole('spinbutton', { name: '앞으로 들기' })
@@ -189,14 +192,14 @@ test('M10b 자세 모음과 동작: 저장, 불러오기, 뒤집기, 위치, 재
       expect(set.poses.map((p) => p.name)).toContain('겨누기 왼손')
 
       // 동작: 사람형 걷기 6컷에서 시작, 첫 컷에 자세 불러오기, ms가 다른 컷, 키 풀기와 되돌리기.
-      await page.locator('.ed-crumb-link').click()
+      await page.getByRole('button', { name: '자세·동작', exact: true }).click()
       await expect(motions).toHaveAttribute('aria-selected', 'true')
       await page.getByLabel('기본 동작').selectOption('humanoid-walk')
       await button('복사해 새 동작 만들기').click()
       await expect(page.locator('.ed-title')).toHaveText('내 동작 · 편집기')
       await button('더 보기').click()
       await expect(page.locator('.pm-cut')).toHaveCount(6)
-      await page.locator('.pm-item', { hasText: '걷기 한 발' }).click()
+      await page.getByRole('button', { name: '걷기 한 발', exact: true }).click()
       await button('이 컷에 불러오기').click()
       await expect(page.locator('.pm-cut').first()).toContainText('자세: 걷기 한 발')
       await page.getByRole('listitem', { name: '컷 2' }).click()
@@ -308,7 +311,7 @@ test('M10b 자세 모음과 동작: 저장, 불러오기, 뒤집기, 위치, 재
       await expect(page.locator('.ed-state')).toHaveText('확정한 1판')
 
       // 닫고 다시 열기: the same sheet comes out.
-      await page.locator('.ed-crumb-link').click()
+      await page.getByRole('button', { name: '자세·동작', exact: true }).click()
       await expect(motions).toHaveAttribute('aria-selected', 'true')
       await page.locator('.mannequin-card').getByRole('button', { name: '걷기', exact: true }).click()
       await button('더 보기').click()
@@ -321,7 +324,7 @@ test('M10b 자세 모음과 동작: 저장, 불러오기, 뒤집기, 위치, 재
       await shot(page, '08-reopened')
 
       // 생쥐: 한 방향 걷기 4컷을 생쥐 모형으로, 1배 시트.
-      await page.locator('.ed-crumb-link').click()
+      await page.getByRole('button', { name: '자세·동작', exact: true }).click()
       await expect(motions).toHaveAttribute('aria-selected', 'true')
       await page.getByLabel('기본 동작').selectOption('quadruped-walk')
       await button('복사해 새 동작 만들기').click()
@@ -369,16 +372,22 @@ test('M10b 자세 모음과 동작: 저장, 불러오기, 뒤집기, 위치, 재
       await expect(page.locator('.pm-cut')).toHaveCount(4)
       await expect(page.getByRole('listitem', { name: '컷 4' })).toContainText('고름')
       await shot(page, '13-undo-cut')
-      // Toggling the extra controls doesn't move the 3D view or the main controls.
+      // The options get their own space while the cut and pose strips stay in place.
       await page.setViewportSize({ width: 1280, height: 820 })
       const cutFour = page.getByRole('listitem', { name: '컷 4' })
-      const fixed = [page.locator('.sc-live'), cutFour, ...['판 확정', '되돌리기', '다시 하기', '더 보기', '재생', '한 컷 뒤', '한 컷 앞'].map(button)]
+      const live = page.locator('.sc-live')
+      const fixed = [cutFour, ...['판 확정', '되돌리기', '다시 하기', '더 보기', '재생', '한 컷 뒤', '한 컷 앞'].map(button)]
       const bounds = () => Promise.all(fixed.map((item) => item.boundingBox()))
       const openBoxes = await bounds()
+      const openView = (await live.boundingBox())!
+      const options = (await page.getByRole('complementary', { name: '편집 옵션' }).boundingBox())!
+      expect(openView.x + openView.width).toBeLessThanOrEqual(options.x)
+      await expect(cutFour.locator('canvas')).toBeVisible()
       expect(openBoxes.every(Boolean)).toBe(true)
       await button('더 보기').click()
       await expect(button('PNG로 저장')).toBeHidden()
-      await expect(button('이 컷에 불러오기')).toBeHidden()
+      await expect(button('이 컷에 불러오기')).toBeVisible()
+      expect((await live.boundingBox())!.width).toBeGreaterThan(openView.width)
       await expect(cutFour).toBeInViewport()
       expect(await bounds()).toEqual(openBoxes)
       await button('더 보기').click()

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { rigForPlan } from '../../../shared/bodyPlan'
 import { characterViewpoint } from '../../../shared/mannequin'
-import type { InitialPose, PoseChoice } from '../../../shared/initialPose'
+import { isArmPose, type ArmInitialPose, type InitialPose, type PoseChoice } from '../../../shared/initialPose'
 import type { RigBody, RigConfigurationChange, RigConfigurationView } from '../../../shared/stageSetup'
 import { useBodyPlans } from '../../library/bodyPlans'
 
@@ -15,7 +15,8 @@ export function RigConfigurationDialog({ root, assetId, close, changed }: {
   const [mode, setMode] = useState('new')
   const [rig, setRig] = useState<RigBody>('biped')
   const [planId, setPlanId] = useState('')
-  const [pose, setPose] = useState<PoseChoice>('t')
+  const [pose, setPose] = useState<PoseChoice | 'arms'>('t')
+  const [armPose, setArmPose] = useState<ArmInitialPose>()
   const [description, setDescription] = useState('')
   const [reuse, setReuse] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -33,7 +34,10 @@ export function RigConfigurationDialog({ root, assetId, close, changed }: {
       if (current?.bodyPlan) setPlanId(current.bodyPlan.id)
       const initial = current?.initialPose
       if (typeof initial === 'string') setPose(initial)
-      if (initial && typeof initial === 'object') {
+      if (isArmPose(initial)) {
+        setArmPose(initial)
+        setPose('arms')
+      } else if (initial && typeof initial === 'object') {
         setPose('custom')
         setDescription(initial.description)
       }
@@ -47,7 +51,8 @@ export function RigConfigurationDialog({ root, assetId, close, changed }: {
   const reuseBasis = canReuse && reuse
   const save = async (): Promise<void> => {
     if (!view) return
-    const initialPose: InitialPose = rig !== 'biped' || pose === 'custom' ? { description } : pose
+    const initialPose: InitialPose = rig !== 'biped' || pose === 'custom' ? { description }
+      : pose === 'arms' ? armPose ?? 'down' : pose
     const bodyPlan = rig === 'custom' && plan?.version ? { id: plan.id, version: plan.version } : undefined
     const change: RigConfigurationChange = mode === 'new'
       ? { expected: view.active, expectedRevision: view.revision, body: { partRig: rig, bodyPlan }, initialPose, reuseBasis }
@@ -75,7 +80,7 @@ export function RigConfigurationDialog({ root, assetId, close, changed }: {
       <label>설정 <select aria-label="설정" value={mode} onChange={event => setMode(event.target.value)}>
         <option value="new">새 설정으로 시작</option>
         {view.configurations.filter(config => config.number !== view.active).map(config =>
-          <option key={config.number} value={config.number}>{config.number}번 설정 · {config.partRig ? rigLabels[config.partRig] : '몸 틀 없음'}{config.initialPose && ` · ${config.initialPose === 't' ? '팔 벌리기' : config.initialPose === 'down' ? '팔 내리기' : config.initialPose.description}`}</option>)}
+          <option key={config.number} value={config.number}>{config.number}번 설정 · {config.partRig ? rigLabels[config.partRig] : '몸 틀 없음'}{config.initialPose && ` · ${config.initialPose === 't' ? '팔 벌리기' : config.initialPose === 'down' ? '팔 내리기' : isArmPose(config.initialPose) ? '끌어 정한 팔 자세' : config.initialPose.description}`}</option>)}
       </select></label>
       {mode === 'new' && <>
         <label>몸 종류 <select value={rig} onChange={event => setRig(event.target.value as RigBody)}>
@@ -85,7 +90,8 @@ export function RigConfigurationDialog({ root, assetId, close, changed }: {
           <option value="">확정한 몸 틀 고르기</option>
           {confirmedPlans.map(item => <option key={item.id} value={item.id}>{item.confirmed?.label}</option>)}
         </select></label>}
-        {rig === 'biped' && <label>시작 자세 <select value={pose} onChange={event => setPose(event.target.value as PoseChoice)}>
+        {rig === 'biped' && <label>시작 자세 <select value={pose} onChange={event => setPose(event.target.value as PoseChoice | 'arms')}>
+          {armPose && <option value="arms">끌어 정한 팔 자세</option>}
           <option value="t">팔 벌리기</option><option value="down">팔 내리기</option><option value="custom">직접 설명</option>
         </select></label>}
         {(rig !== 'biped' || pose === 'custom') && <label>시작 자세 설명 <input value={description} onChange={event => setDescription(event.target.value)} /></label>}

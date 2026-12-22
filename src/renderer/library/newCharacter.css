@@ -89,7 +89,10 @@
 .new-preview-face { position: absolute; top: 8px; right: 8px; padding: 3px 6px; border-radius: 4px; background: #222; }
 .new-preview-picture > img { width: 100%; height: 100%; object-fit: contain; }
 .new-preview-picture .new-design-preview img { max-width: 100%; max-height: min(260px, 30vh); object-fit: contain; }
-.new-preview-picture[data-range="upper"] .body-thumb { transform: scale(1.65); transform-origin: top center; }
+.new-arm-preview { position: relative; width: 100%; height: 100%; }
+.new-preview-picture .new-arm-handle { z-index: 1; }
+.new-arm-handle[data-stopped=true] { background: #ffdf94; }
+.new-preview-picture[data-range="upper"] > :is(.body-thumb, .new-arm-preview) { transform: scale(1.65); transform-origin: top center; }
 
 .new-create-preview { place-content: center; justify-items: center; gap: 10px; padding: 16px; text-align: center; }
 .new-create-preview > img { max-width: 100%; max-height: 190px; object-fit: contain; }

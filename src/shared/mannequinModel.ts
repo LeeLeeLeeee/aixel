@@ -2,7 +2,7 @@
  * M10a: the mannequin built from a fit and a pose, and its orthographic projection (관절 칸, 부위 마스크, 가이드).
  * Pure three.js math, no WebGL: the main process, tests and the editor get the same cells for the same input.
  */
-import { Matrix4, Vector3 } from 'three'
+import { Box3, Matrix4, Vector3 } from 'three'
 import { bodyPlanFor } from './bodyPlan'
 import { BODY_GEOMETRIES, ROOT_LABEL, resolvePose, rootAngles, type AngleDef, type Expr, type MannequinFit, type MannequinPose, type MannequinTemplate, type PartDef, type ShapeSpec, type Vec3Expr } from './mannequin'
 
@@ -355,8 +355,17 @@ export interface PosedModel {
 
 /** The model in `pose` (the fit's rest pose when omitted), lifted so its lowest point is `root.y` above the floor. */
 export function posedModel(fit: MannequinFit, pose: MannequinPose = fit.rest, ground: 'floor' | 'none' = 'floor'): PosedModel {
+  return preparePosedModel(fit, ground)(pose)
+}
+
+/** Reuses the fit's geometry while evaluating many poses during a single drag. */
+export function preparePosedModel(fit: MannequinFit, ground: 'floor' | 'none' = 'floor'): (pose: MannequinPose) => PosedModel {
   const template = bodyPlanFor(fit)
   const parts = templateGeometry(template, fit.body)
+  return (pose) => modelAtPose(fit, template, parts, pose, ground)
+}
+
+function modelAtPose(fit: MannequinFit, template: MannequinTemplate, parts: PartGeometry[], pose: MannequinPose, ground: 'floor' | 'none'): PosedModel {
   const world = worldMatrices(template, parts, pose, fit.joints)
   const supports = parts.filter(({ id }) => template.contactWays?.[id])
   const base = ground === 'none' && pose !== fit.rest ? worldMatrices(template, parts, fit.rest, fit.joints) : world
@@ -452,6 +461,25 @@ export function projectJoints(fit: MannequinFit, model: PosedModel): JointCell[]
     }
   }
   return out
+}
+
+/** A world-space box that encloses all of the posed body, independent of the view. */
+export function posedBounds(model: PosedModel): Box3 {
+  const bounds = new Box3()
+  const extent = new Vector3()
+  for (const part of model.parts) {
+    const world = model.world.get(part.id)
+    if (!world) continue
+    for (const prim of part.prims) {
+      const { points, r } = primPoints(prim, world)
+      extent.setScalar(r)
+      for (const point of points) {
+        bounds.expandByPoint(point.clone().sub(extent))
+        bounds.expandByPoint(point.clone().add(extent))
+      }
+    }
+  }
+  return bounds
 }
 
 /** The model's screen box in cell edges for a camera, at the fit's scale and ground. */

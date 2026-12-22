@@ -1,0 +1,56 @@
+import { Vector3 } from 'three'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { BODY_EXAMPLES, readBodyPlan, registerBodyPlans } from '../../src/shared/bodyPlan'
+import { posedModel } from '../../src/shared/mannequinModel'
+import { previewFit } from '../../src/shared/mannequinMotion'
+import { createMannequinReach, reachParts, reachPosition, type ReachPoint } from '../../src/shared/mannequinReach'
+
+beforeAll(() => registerBodyPlans(BODY_EXAMPLES.map(({ id, plan }) => readBodyPlan({ ...plan, id: `reach-${id}`, version: 1 }, id))))
+
+const fitFor = (template: string) => previewFit({ template, templateVersion: 1 }, { azimuth: 315, elevation: 15 })
+
+describe('관절 끝 끌기', () => {
+  it.each([
+    ['humanoid', 'hand_l', ['hand_l', 'arm_l_lo', 'arm_l_up']],
+    ['quadruped', 'fl_l_foot', ['fl_l_foot', 'fl_l_lo', 'fl_l_up']],
+    ['reach-dragon', 'wing_l_3', ['wing_l_3', 'wing_l_2', 'wing_l_1']],
+    ['fish', 'tail_fin', ['tail_fin', 'body_3', 'body_2', 'body_1']],
+    ['vehicle', 'door_l', ['door_l']]
+  ] as const)('%s · %s에 닿고 고른 마디만 바꾼다', (templateId, part, ids) => {
+    const fit = fitFor(templateId)
+    const point: ReachPoint = { part, at: 'tip' }
+    const initial = { 'root.x': 0.05 }
+    const model = posedModel(fit, initial, 'none')
+    const parts = reachParts(model.template, point)
+    expect(parts.map(({ id }) => id)).toEqual(ids)
+    const changed = { ...initial, ...Object.fromEntries(parts.flatMap(({ id, angles }) => angles.filter(({ name }) => name !== 'spin').map(({ name, min, max }) => [`${id}.${name}`, max > 15 ? 15 : Math.max(min, -15)]))) }
+    const target = reachPosition(posedModel(fit, changed, 'none'), point)!
+    const reach = createMannequinReach(fit, initial, point, 'none')!
+    expect(reach.aim(reach.origin).pose).toEqual(initial)
+    expect(target.distanceTo(reach.origin)).toBeGreaterThan(0.005)
+    const result = reach.aim(target)
+    expect(result.position.distanceTo(target)).toBeLessThan(0.003)
+    expect(result.stopped).toBe(false)
+    expect(result.pose['root.x']).toBe(initial['root.x'])
+    expect(Object.keys(result.pose).every((key) => key === 'root.x' || ids.some((id) => key.startsWith(`${id}.`)))).toBe(true)
+  })
+
+  it('닿지 않는 자리에서 더 가까워지고 한계를 넘지 않는다', () => {
+    const fit = fitFor('humanoid')
+    const point = { part: 'hand_l', at: 'joint' } as const
+    const reach = createMannequinReach(fit, {}, point)!
+    const far = reach.origin.clone().add(new Vector3(0.6, 1.6, 0.2))
+    const result = reach.aim(far)
+    expect(result.stopped).toBe(true)
+    expect(result.position.distanceTo(far)).toBeLessThan(reach.origin.distanceTo(far))
+    const model = posedModel(fit, result.pose)
+    for (const part of reachParts(model.template, point)) {
+      for (const { name, min, max } of part.angles) {
+        const value = result.pose[`${part.id}.${name}`] ?? 0
+        expect(value).toBeGreaterThanOrEqual(min)
+        expect(value).toBeLessThanOrEqual(max)
+      }
+    }
+    expect(reach.aim(far).pose).toEqual(result.pose)
+  })
+})

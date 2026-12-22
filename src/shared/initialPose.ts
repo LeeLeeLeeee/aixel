@@ -1,8 +1,36 @@
 import type { CharacterGoal } from './characterTasks'
-import { characterViewpoint, type CharacterCamera } from './mannequin'
+import { latestBodyPlan } from './bodyPlan'
+import { initialDrawPose } from './drawPose'
+import { characterViewpoint, poseKeys, type CharacterCamera, type MannequinFit, type MannequinPose, type MannequinTemplate } from './mannequin'
 import type { RigBody } from './stageSetup'
 
-export type InitialPose = 't' | 'down' | { description: string }
+export interface ArmInitialPose {
+  base: 't' | 'down'
+  angles: MannequinPose
+}
+export type InitialPose = 't' | 'down' | { description: string } | ArmInitialPose
+
+export const ARM_ENDS = ['hand_l', 'hand_r'] as const
+
+export function readArmAngles(value: Record<string, unknown>): MannequinPose {
+  const plan = latestBodyPlan('humanoid')
+  if (!plan) return {}
+  const angles: MannequinPose = {}
+  for (const { key, part, unit, min, max } of poseKeys(plan)) {
+    if (unit !== '°' || !/^(arm_[lr]_(up|lo)|hand_[lr])$/.test(part)) continue
+    const degrees = Object.hasOwn(value, key) ? value[key] : undefined
+    if (typeof degrees === 'number' && Number.isFinite(degrees)) angles[key] = Math.min(max, Math.max(min, degrees))
+  }
+  return angles
+}
+
+export function isArmPose(pose?: InitialPose): pose is ArmInitialPose {
+  return typeof pose === 'object' && 'angles' in pose
+}
+
+export function initialArmAngles(plan: MannequinTemplate, view: MannequinFit['view'], pose: ArmInitialPose): MannequinPose {
+  return { ...initialDrawPose(plan, view, pose.base === 't'), ...pose.angles }
+}
 export const DRAW_RANGES = { full: '전신', upper: '상반신', face: '얼굴만' } as const
 export const FACE_VISIBILITY = { visible: '보임', covered: '가려짐', absent: '없음' } as const
 
@@ -36,6 +64,11 @@ export type PoseChoice = 't' | 'down' | 'custom'
 
 export function readInitialPose(value: unknown): InitialPose | undefined {
   if (value === 't' || value === 'down') return value
+  if (value && typeof value === 'object' && 'base' in value && (value.base === 't' || value.base === 'down')
+    && 'angles' in value && value.angles && typeof value.angles === 'object' && !Array.isArray(value.angles)) {
+    const angles = readArmAngles({ ...value.angles })
+    if (Object.keys(angles).length) return { base: value.base, angles }
+  }
   if (value && typeof value === 'object' && 'description' in value && typeof value.description === 'string') {
     return { description: value.description.trim() }
   }
@@ -58,9 +91,10 @@ export function poseGuide(pose: InitialPose, camera: CharacterCamera, rig?: RigB
     : plan === 'vehicle' ? '차체 · 바퀴 · 진행 방향' : '몸의 윤곽 · 움직일 부분'
   const separation = camera === 'quarter' ? '가까운 쪽과 먼 쪽을 구별합니다.'
     : camera === 'side' ? '겹치는 부분의 윤곽을 구별합니다.' : '위에서 보이는 부위 사이에 간격을 둡니다.'
-  const label = pose === 't' ? '팔 벌리기' : pose === 'down' ? '팔 내리기' : '직접 설명'
+  const label = pose === 't' ? '팔 벌리기' : pose === 'down' ? '팔 내리기' : isArmPose(pose) ? '끌어 정한 팔 자세' : '직접 설명'
   const instruction = pose === 't' ? '두 팔을 어깨 높이로 양옆에 펼치고 다리를 조금 벌립니다.'
     : pose === 'down' ? '두 팔을 몸 옆으로 자연스럽게 내리고 섭니다.'
+    : isArmPose(pose) ? '가이드 그림에 맞춰 두 팔과 팔꿈치의 각도를 유지합니다.'
     : pose.description.trim() || '요청 글에 맞춰 특징이 잘 드러나는 기본 자세로 그립니다.'
   const visible = composition && (isPortrait(composition) || composition.face !== 'visible')
     ? compositionRule(composition) : `보이게 할 것 · ${features} · ${separation}`
