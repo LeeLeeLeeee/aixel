@@ -714,6 +714,8 @@ export const stepWords = {
   send: ['보내기', '게임에서 쓸 그림과 동작을 묶는다', '묶음 보내기'],
   import: ['가져오기', '보낸 묶음을 게임에 설치한다', 'game-workbench에서 가져오기']
 } as const
+/** W148: a motion drawn whole from a pose starts at the pose, not at a plan. */
+export const wholeMotionDone = '자세 → 그림 → 특징 확인 → 검토 → 확정'
 export const goalWords = {
   title: '이 캐릭터의 목표',
   stand: { label: '서 있기만', hint: '몸 단계 선택' },

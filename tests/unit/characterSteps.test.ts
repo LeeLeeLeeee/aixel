@@ -405,14 +405,18 @@ describe('픽셀 캐릭터 단계 지도', () => {
   it('다른 방향의 실행은 지도에만 표시하고 지금 연 방향의 받기를 남긴다', () => {
     const step = characterSteps(character(drawing), [walk], new Set([walk.stageId])).find(s => s.kind === 'motion')!
     expect(step.running).toBe(true)
-    const bar = (running: boolean, needsChoice = false) => renderToStaticMarkup(createElement(TodoBar, {
-      step: { ...step, stale: needsChoice, needsChoice }, current: step.id, keyboardTarget: { current: null }, running,
+    const bar = (running: boolean, needsChoice = false, whole?: true) => renderToStaticMarkup(createElement(TodoBar, {
+      step: { ...step, stale: needsChoice, needsChoice, whole }, current: step.id, keyboardTarget: { current: null }, running,
       state: '', next: { id: 'take', label: '받기', run: () => {} }, explain: () => {}, showBlock: () => {}
     }))
     expect(bar(false)).toContain('>받기</button>')
     expect(bar(true)).not.toContain('>받기</button>')
     expect(bar(true)).not.toContain('받을 결과 1')
     expect(bar(false, true)).toContain('어느 판을 쓸지 골라 주세요')
+    // W148: the stage words start where the motion does.
+    expect(bar(false)).toContain('계획 → 그림 → 특징 확인')
+    expect(bar(false, false, true)).toContain('자세 → 그림 → 특징 확인')
+    expect(characterSteps(character(drawing), [{ ...walk, whole: true }]).find((s) => s.kind === 'motion')).toMatchObject({ whole: true })
   })
 
   it('비어 있는 모형은 추천, 그래프에 없으면 선택 · 더하기', () => {

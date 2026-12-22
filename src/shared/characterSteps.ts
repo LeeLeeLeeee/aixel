@@ -24,6 +24,8 @@ export interface CharacterStep {
   lockedWhy?: string | null
   /** A motion with no confirmed picture: what it still needs, said on the map in place of the status. */
   need?: '그림 필요' | '확정 필요'
+  /** W148: a motion drawn whole from a pose. */
+  whole?: true
 }
 
 const [design, pixel, clean, touch] = PIXEL_CHARACTER_BASE
@@ -179,7 +181,7 @@ export function characterSteps(view: CharacterTasksView, motions: MotionSummary[
     steps.push({ id: m.stageId, group: 'motions', kind: m === standing ? 'stand' : 'motion', name: m.name,
       status, version: status === '끝' ? m.version ?? undefined : undefined, running: busy,
       ...(m.version === null && !busy && !(m.mirroredFrom && !m.hasDraft) && { need: m.hasDraft ? '확정 필요' as const : '그림 필요' as const }),
-      needsChoice, stale: staleConfirmed.has(m.stageId) })
+      ...(m.whole && { whole: true as const }), needsChoice, stale: staleConfirmed.has(m.stageId) })
   }
   // B9·W132: 서 있기 is drawn from the 모형's pose, so a needed one needs the 모형. 관절 and 부위 stay optional.
   if (steps.some(({ kind, status }) => kind === 'stand' && status === '필요')) {
