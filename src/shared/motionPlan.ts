@@ -48,6 +48,19 @@ export interface PoseSize {
 /** `wide` (W137): the `AiMotionPlan.wide` with which this sheet's cuts all fit. */
 export interface PlanCheck { cutId: string; level: 'block' | 'note'; text: string; redrawReason?: string; wide?: number }
 
+/**
+ * W143: a note that only says the app could not compare a feature with the 기준 그림 (no difference was found): the
+ * feature's name, and how many places of it. Read from the words, so motions saved before are told apart too.
+ */
+export function unverifiedFeature({ level, text }: PlanCheck): { name: string; places?: number } | null {
+  if (level !== 'note') return null
+  if (text === '손질한 컷의 특징 미확인') return { name: '손질한 컷의 특징' }
+  const name = /^특징 미확인 · (.+)$/.exec(text)?.[1]
+  if (!name) return null
+  const small = /^(기준 그림의 작은 특징) (\d+)곳$/.exec(name)
+  return small ? { name: small[1], places: Number(small[2]) } : { name }
+}
+
 export interface AiPlanLimits {
   /** Most cuts one sheet holds (rules file; not the 3×3 of the W99 trials). */
   maxCuts: number

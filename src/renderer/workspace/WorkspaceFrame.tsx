@@ -156,6 +156,22 @@ export function WorkspaceFrame(props: CharacterNavigation & {
   const rightWidth = p.palette === null ? 0 : WORKSPACE_SIZE[p.right === 'list' ? 'list' : p.right === 'wide' ? 'wide' : 'palette']
   const blocks = p.checks?.filter((c) => c.level === 'block').length ?? 0
   const warns = p.checks?.filter((c) => c.level === 'warn').length ?? 0
+  const unverified = p.checks?.filter((c) => c.level === 'unverified') ?? []
+  const checkRow = (check: WorkspaceCheck): React.JSX.Element => (
+    <li key={check.id}>
+      <button type="button" className="ws-check" aria-pressed={p.selectedCheck === undefined ? undefined : p.selectedCheck === check.id} disabled={!p.onCheck || (!check.spot && !p.report)} onClick={() => {
+        p.onCheck?.(check)
+        if (!check.redraw) return
+        setOpen(null)
+        check.redraw()
+      }}>
+        {check.level !== 'unverified' && <span className={check.level === 'block' ? 'ws-check-block' : 'ws-check-warn'}>{check.level === 'block' ? '막힘' : '알림'}</span>}
+        <span className="ws-check-label">{check.label}</span>
+        <span className="ws-check-where">{check.where}</span>
+      </button>
+      {check.text ? <p className="ws-check-text">{check.text}</p> : null}
+    </li>
+  )
   const menu = (which: 'edit' | 'view', label: string, items: WorkspaceCommand[] = [], canvas?: CanvasBackground): React.ReactNode => items.length || canvas ? (
     <div className="ws-menu-wrap" data-ws-menu>
       <button type="button" className="ws-menu-btn" aria-haspopup="menu" aria-expanded={open === which} onClick={() => toggle(which)}>{label}</button>
@@ -221,25 +237,15 @@ export function WorkspaceFrame(props: CharacterNavigation & {
               <span className="hint" role="status">{p.recheck?.note ?? p.recheck?.why}</span>
             </div>}
             <ul className="ws-check-list">
-              {p.checked === false ? <li className="ws-check-none">검사 중</li> : p.checks.length ? p.checks.map((check) => (
-                <li key={check.id}>
-                  <button type="button" className="ws-check" aria-pressed={p.selectedCheck === undefined ? undefined : p.selectedCheck === check.id} disabled={!p.onCheck || (!check.spot && !p.report)} onClick={() => {
-                    p.onCheck?.(check)
-                    if (!check.redraw) return
-                    setOpen(null)
-                    check.redraw()
-                  }}>
-                    <span className={check.level === 'block' ? 'ws-check-block' : 'ws-check-warn'}>{check.level === 'block' ? '막힘' : '알림'}</span>
-                    <span className="ws-check-label">{check.label}</span>
-                    <span className="ws-check-where">{check.where}</span>
-                  </button>
-                  {check.text ? <p className="ws-check-text">{check.text}</p> : null}
-                </li>
-              )) : <li className="ws-check-none">막힘·알림 없음</li>}
+              {p.checked === false ? <li className="ws-check-none">검사 중</li> : blocks + warns ? p.checks.filter((c) => c.level !== 'unverified').map(checkRow) : <li className="ws-check-none">막힘·알림 없음</li>}
               {allChecks && p.report?.checks.filter((c) => c.ok).map((check) =>
                 <li key={`pass-${check.id}:${check.frameId ?? ''}`} className="ws-check-none">
                   통과 · {check.label} {check.amount}{check.text && <p>{check.text}</p>}
                 </li>)}
+              {p.checked !== false && unverified.length > 0 && <li><details className="ws-check-unverified">
+                <summary>앱이 확인하지 못한 특징 {unverified.length}곳</summary>
+                <ul>{unverified.map(checkRow)}</ul>
+              </details></li>}
             </ul>
             {p.checkZoom}
             {asset && <div className="ws-pop-body"><CharacterNotices asset={asset} onLook={key => {
