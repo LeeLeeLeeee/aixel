@@ -127,4 +127,11 @@ describe('W55b 글로만 답하는 실행', () => {
     expect(args.at(-1)).toContain('도구와 셸을 쓰지 않습니다')
     expect(args.at(-1)).not.toContain('image_gen')
   })
+
+  it('Codex가 사용자 설정을 읽지 않을 때는 모델을 직접 넘긴다', () => {
+    const model = (args: string[]) => args[args.indexOf('-m') + 1]
+    expect(model(codexArgs(spec))).toBe('gpt-6.2-sol')
+    expect(model(codexArgs({ ...spec, choice: { ...spec.choice, model: 'gpt-6-sol' } }))).toBe('gpt-6-sol')
+    expect(codexArgs({ ...spec, standalone: false, textOnly: false })).not.toContain('-m')
+  })
 })

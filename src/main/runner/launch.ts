@@ -5,6 +5,7 @@ import { basename, join } from 'node:path'
 import { promisify } from 'node:util'
 import { z } from 'zod'
 import { runEffort, type RunChoice, type RunTool } from '../../shared/runs'
+import { PIXELIZATION_MODELS } from '../../shared/styles'
 import { PIXELIZATION_TOOLS } from '../../core/ai/keys'
 import { commandForms } from './activity'
 import { agyArgs, agyBrain, collectAgyPictures } from './agy'
@@ -187,7 +188,9 @@ export async function codexReviewServers(path: string, cwd: string, env: NodeJS.
  * would ask.
  */
 export function codexArgs(spec: LaunchSpec): string[] {
-  const { model } = spec.choice
+  const ignoresConfig = spec.standalone && !spec.imagesOnly
+  // Without the user's config codex picks the first model of its own list, not the one the user set.
+  const model = spec.choice.model ?? (ignoresConfig ? PIXELIZATION_MODELS.codex : null)
   const effort = runEffort(spec.choice)
   return [
     'exec',
@@ -203,7 +206,7 @@ export function codexArgs(spec: LaunchSpec): string[] {
       ...(spec.disabledMcpServers ?? []).filter((server) => !spec.pixelization || server !== MCP_NAME)
         .flatMap((server) => ['-c', `mcp_servers.${server}.enabled=false`])
     ] : []),
-    ...(spec.standalone ? (spec.imagesOnly ? [] : ['--ignore-user-config']) : [
+    ...(ignoresConfig ? ['--ignore-user-config'] : spec.standalone ? [] : [
       '-c', `mcp_servers.${MCP_NAME}.url=${toml(spec.mcpUrl)}`,
       '-c', `mcp_servers.${MCP_NAME}.bearer_token_env_var=${toml(KEY_ENV)}`,
       '-c', `mcp_servers.${MCP_NAME}.default_tools_approval_mode="approve"`
