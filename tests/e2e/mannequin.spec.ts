@@ -16,7 +16,7 @@ import { createCharacter } from '../../src/core/stages'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
 import { editWords } from '../../src/shared/mannequinHandles'
-import { angleFrame, posedBounds, posedModel } from '../../src/shared/mannequinModel'
+import { angleFrame, posedBounds, posedModel, screenBounds } from '../../src/shared/mannequinModel'
 import { confirmTestStage, runTestRigStage } from '../fixtures/rigCharacter'
 import { cameraFrame } from '../../src/renderer/mannequin/mannequinView'
 import { DRAG_ORBIT, orbitForHandles } from './mannequinOrbit'
@@ -197,10 +197,14 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
       }
 
       // 부위 고르기
+      await page.locator('.mq-part', { hasText: '몸 전체' }).click()
+      await button('몸 전체 옮기기').click()
       await page.locator('.mq-part', { hasText: '왼 정강이' }).click()
       await expect(page.locator('.mq-props h2')).toHaveText('왼 정강이')
       await expect(page.locator('.mq-part', { hasText: '왼 정강이' })).toHaveAttribute('aria-pressed', 'true')
       await still()
+      await expect(button('돌리기')).toHaveAttribute('aria-pressed', 'true')
+      await expect(button('몸 비율')).toHaveAttribute('aria-pressed', 'false')
       await shot(page, '03-part-picked')
 
       // M15a: 값은 숫자 칸이나 밀대 없이 글로 읽고, 범위도 글로 둔다. 바뀐 값은 저장되면 그 줄에 나온다.
@@ -212,7 +216,6 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
       await setRest(lib, biped, 'leg_l_lo.bend', 40)
       await expect(page.locator('.mq-history')).toContainText('왼 정강이 굽히기 40°')
       await expect(bend).toContainText('40°')
-      await still()
       await shot(page, '04-read-value-saved')
 
       // 손잡이: the knee's ring dragged far past 150° stops at the end.
@@ -234,7 +237,7 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
         await page.mouse.up()
       }
       // A long pull along the ring's tangent: the value runs to one end of 0–150° and stops there.
-      const pull = async (sign: 1 | -1): Promise<number> => {
+      const pull = async (sign: 1 | -1, cancel = false): Promise<number> => {
         const from = screen(ring(90))
         const next = screen(ring(90 - sign * 10))
         const len = Math.hypot(next.x - from.x, next.y - from.y)
@@ -245,10 +248,13 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
         for (let i = 1; i <= 30; i++) {
           await page.mouse.move(Math.min(box.x + box.width - 2, Math.max(box.x + 2, from.x + dir.x * i * 20)), Math.min(box.y + box.height - 2, Math.max(box.y + 2, from.y + dir.y * i * 20)))
         }
+        if (cancel) await page.keyboard.press('Escape')
         await page.mouse.up()
         await expect(button('되돌리기')).toBeEnabled()
         return (await savedFit(lib, biped)).rest['leg_l_lo.bend']
       }
+      expect(await pull(1, true)).toBe(40)
+      await expect(bend).toContainText('40°')
       let turned = await pull(1)
       if (turned !== 0 && turned !== 150) turned = await pull(-1)
       expect([0, 150]).toContain(turned)
@@ -269,7 +275,6 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
       // 되돌리기 takes the shift back.
       await button('되돌리기').click()
       await expect.poll(async () => (await savedFit(lib, biped)).joints.leg_l_lo ?? null).toBeNull()
-      await still()
       await shot(page, '07-undo')
 
       // 위팔 고리 (리뷰 재현): 기본 보기에서 옆으로 벌리기 100°, 나머지 0°로 두고 벌리기 고리를 15px 끌면 벌리기만 바뀐다.
@@ -544,11 +549,6 @@ test('R10 · W70m 모형 단계의 겹쳐 보기, 검사 값과 체형 편집', 
       expect((await partButton.boundingBox())?.height).toBeGreaterThanOrEqual(36)
 
       await expect(page.locator('.mq-overlay-large')).toBeVisible()
-      const pixelPanel = (await page.locator('.mq-overlay-large').boundingBox())!
-      const enlarged = (await page.locator('.mq-handles').boundingBox())!
-      const zoom = Math.floor(Math.min(pixelPanel.width / 12, pixelPanel.height / 52))
-      expect(enlarged.width).toBe(12 * zoom)
-      expect(enlarged.height).toBe(52 * zoom)
       await expect(page.getByLabel('손질 그림과 모형 1배')).toBeVisible()
       const selectedJoint = page.getByRole('button', { name: '왼 정강이 관절 끌기', exact: true })
       await expect(selectedJoint).toBeVisible()
@@ -563,9 +563,6 @@ test('R10 · W70m 모형 단계의 겹쳐 보기, 검사 값과 체형 편집', 
       expect((await savedFit(lib, assetId)).joints).toEqual(jointStart.joints)
       await button('되돌리기').click()
       await expect.poll(async () => (await savedFit(lib, assetId)).rest).toEqual(jointStart.rest)
-      const shots = process.env.AIXEL_E2E_SHOTS
-      if (shots) await page.screenshot({ path: join(shots, '13-overlay-joint.png') })
-
       await page.setViewportSize({ width: 900, height: 900 })
       for (const name of ['손질 그림 방향', '앞', '왼옆', '위']) {
         const preset = button(name)
@@ -589,6 +586,20 @@ test('R10 · W70m 모형 단계의 겹쳐 보기, 검사 값과 체형 편집', 
       await expect(page.getByRole('slider', { name: '위 그림' })).toHaveValue('50')
       await button('겹쳐 보기').click()
       await expect(opacity).toBeVisible()
+
+      await button('모형 맞추기').click()
+      const pixelPanel = (await page.locator('.mq-overlay-large').boundingBox())!
+      await setRest(lib, assetId, 'arm_l_up.spread', 90)
+      const frameFit = await savedFit(lib, assetId)
+      const bounds = screenBounds(frameFit, posedModel(frameFit))
+      const frameWidth = Math.max(38, Math.ceil(bounds.right) + 1) - Math.min(26, Math.floor(bounds.left) - 1)
+      const frameHeight = Math.max(60, Math.ceil(bounds.bottom) + 1) - Math.min(8, Math.floor(bounds.top) - 1)
+      expect(frameWidth).toBeGreaterThan(12)
+      const zoom = Math.max(1, Math.floor(Math.min(pixelPanel.width / frameWidth, pixelPanel.height / frameHeight)))
+      await expect.poll(async () => (await page.locator('.mq-handles').boundingBox())?.width).toBe(frameWidth * zoom)
+      expect((await page.locator('.mq-handles').boundingBox())?.height).toBe(frameHeight * zoom)
+      const shots = process.env.AIXEL_E2E_SHOTS
+      if (shots) await page.screenshot({ path: join(shots, '13-overlay-joint.png') })
     } finally {
       await app.close()
     }

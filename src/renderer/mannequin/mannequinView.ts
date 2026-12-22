@@ -232,6 +232,10 @@ export function createMannequinView(canvas: HTMLCanvasElement, events: ViewEvent
       controls.showZ = gizmo.mode === 'translate' || gizmo.axes.z
       render()
     },
+    resetGizmo(): void {
+      controls.reset()
+      controls.pointerUp(null)
+    },
     fitModel(): void {
       if (!shown) return
       const bounds = posedBounds(shown)

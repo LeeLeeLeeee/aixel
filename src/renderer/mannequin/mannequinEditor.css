@@ -25,7 +25,7 @@
 .mq-overlay { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 8px; padding: 12px; }
 .mq-overlay-heading { align-self: stretch; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 12px; }
 .mq-overlay-heading strong { margin-right: auto; }
-.mq-overlay-large { position: relative; display: grid; place-items: center; min-height: 0; min-width: 0; overflow: auto; }
+.mq-overlay-large { position: relative; display: grid; place-items: safe center; min-height: 0; min-width: 0; overflow: auto; }
 .mq-overlay-large > .mq-handles { overflow: visible; }
 .mq-pixel-zoom { position: absolute; bottom: 8px; left: 8px; pointer-events: none; }
 .mq-box {

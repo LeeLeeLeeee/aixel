@@ -42,14 +42,15 @@ const DAMPING = 0.000002
 const limit = (n: number, min: number, max: number): number => Math.max(min, Math.min(max, n))
 
 /**
- * Makes a bounded reach calculation in model coordinates. Each aim starts from the pose at pointer-down,
- * so the result does not depend on the path taken by the pointer. Only angles on the selected chain change.
+ * Makes a bounded reach calculation in model coordinates. Subsequent aims follow the last solution
+ * so a gradual pointer move keeps the same bend. Only angles on the selected chain change.
  */
 export function createMannequinReach(fit: MannequinFit, initial: MannequinPose, point: ReachPoint, ground: 'floor' | 'none' = 'floor', editable = initial) {
   const modelAt = preparePosedModel(fit, ground)
   const model = modelAt(initial)
   const origin = reachPosition(model, point)
-  const dofs = reachParts(model.template, point).flatMap((part) => part.angles.filter(({ name }) => name !== 'spin').map((angle) => {
+  const parts = reachParts(model.template, point)
+  const dofs = parts.flatMap((part) => part.angles.filter(({ name }) => name !== 'spin').map((angle) => {
     const key = `${part.id}.${angle.name}`
     const start = initial[key] ?? 0
     // Motion playback can add a procedural angle. Bound both the displayed angle and the stored key.
@@ -68,24 +69,45 @@ export function createMannequinReach(fit: MannequinFit, initial: MannequinPose, 
   }
   const at = (values: readonly number[]): Vector3 => reachPosition(modelAt(poseAt(values)), point)!
 
+  const middle = parts.length > 2 ? parts[1] : parts[0]
+  const bend = dofs.findIndex(({ key }) => key === `${middle?.id}.bend` || key === `${middle?.id}.curl`)
+  const upper = dofs.findIndex(({ key }) => key === `${parts.at(-1)?.id}.raise`)
+  let previous = start
+  let previousTarget = origin
+
   return {
     origin,
     aim(target: Vector3): { pose: MannequinPose; position: Vector3; stopped: boolean } {
-      if (origin.distanceToSquared(target) <= 1e-14) return { pose: initial, position: origin, stopped: false }
-      let best = start
-      let bestAt = at(start)
+      if (target.distanceToSquared(previousTarget) <= 1e-14 && previous === start) {
+        return { pose: initial, position: origin, stopped: false }
+      }
+      const gradual = previousTarget.distanceToSquared(target) <= 0.005 ** 2
+      // At a singularity, keep tiny pointer steps on the current bend even if there is a distant solution.
+      const ranges = gradual ? dofs.map(({ min, max }, i) => ({
+        min: Math.max(min, previous[i] - 8), max: Math.min(max, previous[i] + 8)
+      })) : dofs
+      const constrain = (value: number, i: number): number => limit(value, ranges[i].min, ranges[i].max)
+      const distance = (values: number[]): number => values.reduce((sum, value, i) => sum + (value - previous[i]) ** 2, 0)
+      let best = previous
+      let bestAt = at(best)
       let bestError = bestAt.distanceToSquared(target)
+      const reached = (error: number): boolean => error <= TOLERANCE ** 2
+      const consider = (values: number[], position: Vector3, error: number): void => {
+        if (reached(bestError) ? reached(error) && distance(values) < distance(best) : error < bestError) {
+          [best, bestAt, bestError] = [values, position, error]
+        }
+      }
 
       const improve = (seed: number[]): void => {
         let values = seed
         let position = at(values)
         for (let step = 0; step < 28; step++) {
           const error = position.distanceToSquared(target)
-          if (error < bestError) [best, bestAt, bestError] = [values, position, error]
-          if (error <= TOLERANCE ** 2) return
+          consider(values, position, error)
+          if (reached(error)) return
           const residual = target.clone().sub(position)
           const columns = values.map((value, i) => {
-            const { min, max } = dofs[i]
+            const { min, max } = ranges[i]
             const toward = Math.min(value + PROBE, max)
             const other = toward > value + 1e-6 ? toward : Math.max(value - PROBE, min)
             const probe = values.slice()
@@ -105,12 +127,13 @@ export function createMannequinReach(fit: MannequinFit, initial: MannequinPose, 
           const stepBy = columns.map((column) => limit(column.dot(correction), -30, 30))
           let advanced = false
           for (const scale of [1, 0.5, 0.25, 0.125]) {
-            const next = values.map((value, i) => limit(value + stepBy[i] * scale, dofs[i].min, dofs[i].max))
+            const next = values.map((value, i) => constrain(value + stepBy[i] * scale, i))
             const now = at(next)
-            if (now.distanceToSquared(target) >= error - 1e-10) continue
+            const nowError = now.distanceToSquared(target)
+            if (nowError >= error - 1e-10) continue
             values = next
             position = now
-            if (now.distanceToSquared(target) < bestError) [best, bestAt, bestError] = [next, now, now.distanceToSquared(target)]
+            consider(next, now, nowError)
             advanced = true
             break
           }
@@ -118,18 +141,27 @@ export function createMannequinReach(fit: MannequinFit, initial: MannequinPose, 
         }
       }
 
-      improve(start)
-      // A straight limb may first have to bend away from the target before its end can move inward.
-      if (bestError > TOLERANCE ** 2) {
-        const bend = dofs.findIndex(({ key }) => key.endsWith('.bend') || key.endsWith('.curl'))
-        for (const direction of [1, -1]) {
-          if (bend < 0 || bestError <= TOLERANCE ** 2) break
-          const seed = start.slice()
-          seed[bend] = limit(seed[bend] + direction * 35, dofs[bend].min, dofs[bend].max)
-          if (seed[bend] !== start[bend]) improve(seed)
+      improve(previous)
+      // A straight limb may need to bend outward first. Seed the knee or elbow, then counter with the upper limb.
+      if (!reached(bestError) && bend >= 0) {
+        const seeds = new Set<string>()
+        for (const turn of [60, -60, 30, -30]) {
+          const seed = previous.slice()
+          seed[bend] = constrain(seed[bend] + turn, bend)
+          if (seed[bend] === previous[bend]) continue
+          if (upper >= 0 && upper !== bend) {
+            const change = (seed[bend] - previous[bend]) / 2
+            seed[upper] = constrain(seed[upper] + change, upper)
+          }
+          const key = seed.join(',')
+          if (seeds.has(key)) continue
+          seeds.add(key)
+          improve(seed)
         }
       }
-      return { pose: poseAt(best), position: bestAt, stopped: bestError > TOLERANCE ** 2 }
+      previous = best
+      previousTarget = target.clone()
+      return { pose: poseAt(best), position: bestAt, stopped: !reached(bestError) }
     }
   }
 }
