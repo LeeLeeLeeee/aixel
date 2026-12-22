@@ -131,7 +131,7 @@ export async function poseHandFields(asset: AssetHandle, stage: StageStore<Pixel
   const { doc, frames } = await poseFrames(asset, pose)
   if (!frames.length || !ARM_ENDS.every((id) => frames[0].model.world.has(id))) return {}
 
-  const place = posePlacer(pose, frames)
+  const place = posePlacer(pose, frames, version.document.width)
   // Along the floor: seen from above, a hand that only hangs low is not behind the body.
   const d = cameraFor(pose.fit.view).d.setY(0).normalize()
   const { template } = frames[0].model

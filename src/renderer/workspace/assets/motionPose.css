@@ -9,6 +9,9 @@
 .motion-pose details section { position:absolute; z-index:4; background:#20242c; padding:16px; min-width:210px; right:0; border:1px solid #424957 }
 .motion-pose input[type=number] { width:70px }
 .motion-pose [role=status] { color:#b6c2cd }
+.motion-pose .mp-answer { display:inline-block; margin-left:8px }
+.motion-pose .mp-answer summary { display:inline-block; padding:1px 8px }
+.motion-pose .mp-answer p { position:absolute; z-index:4; width:min(640px,80vw); max-height:50vh; overflow:auto; margin:4px 0 0; padding:12px; white-space:pre-wrap; background:#20242c; border:1px solid #424957 }
 .mp-stage { display:flex; flex:1; gap:10%; justify-content:center; align-items:center; min-height:245px; padding:26px; background:radial-gradient(#363c45 1px, transparent 1px) 0 0 / 16px 16px,#14171b }
 .mp-model { position:relative; height:100%; max-width:55% }
 .mp-model canvas { width:100%; height:100%; image-rendering:pixelated }
