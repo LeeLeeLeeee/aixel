@@ -100,7 +100,7 @@ export async function widenPlan(target: StageTarget, wide: number): Promise<void
       changes.push({ type: 'value', path: ['layers', i, 'cels'], before: before as unknown as JsonValue, after: layer.cels as unknown as JsonValue })
     })
     const moved = Object.fromEntries(Object.entries(checks).map(([id, { pulled: _pulled, ...check }]) => [id, {
-      ...check, ...(check.image && check.image === celKey(document, id) && { image: celKey(wider, id) }),
+      ...check, items: check.items.filter(({ level, wide: asked }) => level === 'block' || !asked), ...(check.image && check.image === celKey(document, id) && { image: celKey(wider, id) }),
       ...(check.feet && { feet: check.feet.map((foot) => ({ ...foot, x: foot.x + shift(id) })) })
     }]))
     const hands = plan.hands && Object.fromEntries(Object.entries(plan.hands).map(([id, points]) =>

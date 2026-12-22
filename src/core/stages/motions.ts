@@ -472,7 +472,7 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
     ...(rigRefresh && { rigRefresh }),
     ...(settings.dir && settings.of && { direction: { dir: settings.dir, of: settings.of } }),
     ...(picture && { picture }),
-    ...(aiPlan && { aiPlan: { state: aiPlan.state, cuts: aiPlan.cuts, stale, reference: aiPlan.reference, handCuts, ...(aiPlan.pose && { posed: true as const }), ...(fill && { fill }), ...(wide && { widen: { wide, by: wide - wideOf(settings) } }), ...(aiPlan.loopText && { loopText: aiPlan.loopText }), ...(aiPlan.plannedBy && { plannedAt: aiPlan.plannedBy.at }), ...(groundGuess && { groundGuess: true as const }) } }),
+    ...(aiPlan && { aiPlan: { state: aiPlan.state, cuts: aiPlan.cuts, stale, reference: aiPlan.reference, handCuts, ...(aiPlan.pose && { posed: true as const }), ...(fill && { fill }), ...(wide && { widen: { wide, by: wide - wideOf(settings), blocked: plannedChecks.some((check) => check.level === 'block' && check.wide) } }), ...(aiPlan.loopText && { loopText: aiPlan.loopText }), ...(aiPlan.plannedBy && { plannedAt: aiPlan.plannedBy.at }), ...(groundGuess && { groundGuess: true as const }) } }),
     ...(aiPlan && draft && { planChecks: plannedChecks }),
     ...(drawnHistory && { drawnHistory }),
     ...(drawnBlocks.length > 0 && { drawnBlocks }),

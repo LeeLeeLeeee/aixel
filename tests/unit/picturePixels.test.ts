@@ -263,4 +263,6 @@ it('넘친 컷은 몇 칸인지와 할 수 있는 일을 말하고, 옆으로만
   expect(resultChecks({ ...cut, over: [6, 0] }, 10)).toEqual([{ cutId: 'c1', level: 'block', text: wide, wide: 10 }])
   expect(resultChecks({ ...cut, over: [6, 15] }, 10)).toEqual([{ cutId: 'c1', level: 'block',
     text: '잘림 · 캔버스보다 가로 6칸, 세로 15칸 넘침 · 무기나 몸이 캔버스 안에 들어오게 다시 그려 주세요' }])
+  expect(resultChecks({ ...cut, clipped: 0, pulled: -4 }, 4)).toEqual([{ cutId: 'c1', level: 'note', text: '캔버스에 맞추려고 옆으로 4칸 옮김 · 재생하면 몸이 밀려 보임', wide: 4 }])
+  expect(resultChecks({ ...cut, clipped: 0, pulled: 2 }, 2)).toEqual([])
 })

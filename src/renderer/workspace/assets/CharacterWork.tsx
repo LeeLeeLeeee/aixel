@@ -1533,7 +1533,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
     const onCut = (id: string): boolean => !!shownView?.frames.some((f) => f.id === id)
     const fill = shownView?.aiPlan?.fill
     const available = fill && 'frameIds' in fill ? fill : null
-    const redrawCuts = available || shownView?.aiPlan?.widen ? plan.redraw : savedSheet && !plan.next && endedTask?.kind === 'redo' && endedTask.redo.kind === 'cuts'
+    const redrawCuts = available || shownView?.aiPlan?.widen?.blocked ? plan.redraw : savedSheet && !plan.next && endedTask?.kind === 'redo' && endedTask.redo.kind === 'cuts'
       ? endedTask.redo.frameIds.filter(onCut) : []
     // 리뷰 4–6: a failed AI run is sent again as it was (its cuts, 고른 칸 and layer, 「손질한 컷도」); a stopped one asks
     // the same of its kind: the build, the cuts it drew, or the cut request with its words and 「손질한 컷도」.
@@ -1754,7 +1754,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
         : `새 기준 컷 만들기 전 · 손질한 컷 ${cutWords(keptHand)} ${rebaseHand ? '덮어 그림' : '그대로 둠'}`
     } else if (noCuts) {
       slots.next = { id: 'build', label: '동작 만들기', run: () => undefined, disabledWhy: '동작 읽는 중' }
-    } else if (shownView?.aiPlan?.widen) {
+    } else if (shownView?.aiPlan?.widen?.blocked) {
       // W137: before 「빈 컷 채우기」 and 「다시 그리기」, which would meet the same narrow canvas.
       const { wide, by } = shownView.aiPlan.widen
       slots.next = { id: 'widen', label: `캔버스 넓히기 · 양쪽 ${by}칸`, disabledWhy: rescueWhy,

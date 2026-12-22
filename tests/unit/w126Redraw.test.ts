@@ -401,7 +401,7 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     await stage.undoEdit()
     expect((await stage.readDraft()).document).toEqual(document)
     expect((await readMotion(stage)).aiPlan).toEqual(narrow)
-    expect((await openMotion(at)).aiPlan!.widen).toEqual({ wide, by })
+    expect((await openMotion(at)).aiPlan!.widen).toEqual({ wide, by, blocked: true })
   }, 60_000)
 
   it('W137: 모형이 캔버스 옆으로 나가면 AI를 부르기 전에 넓힐 칸 수를 안다', async () => {

@@ -402,6 +402,7 @@ export const PLAN_RESULT_TEXT = {
   missing: '누락 · 그려지지 않음', size: '크기 규격 오류 · 편집 메뉴의 「고른 컷만 다시 요청」으로 이 컷을 다시 그려 주세요', palette: (n: number) => `등록 밖 색 ${n}칸`, clipped: (n: number) => `잘림 ${n}칸`,
   over: ([wide, tall]: [number, number]) => `잘림 · 캔버스보다 ${[wide && `가로 ${wide}칸`, tall && `세로 ${tall}칸`].filter(Boolean).join(', ')} 넘침 · ${tall ? '무기나 몸이 캔버스 안에 들어오게 다시 그려 주세요' : '「캔버스 넓히기」를 누르거나 이 컷을 다시 그려 주세요'}`,
   joined: '옆 컷과 그림이 이어져 나누지 못함 · 편집 메뉴의 「고른 컷만 다시 요청」으로 이 컷을 다시 그려 주세요',
+  pulled: (n: number) => `캔버스에 맞추려고 옆으로 ${n}칸 옮김 · 재생하면 몸이 밀려 보임`,
   touches: '칸 경계 닿음', below: (n: number) => `바닥 아래 ${n}칸`, foot: (n: number) => `발 접점 ${n}칸 어긋남`,
   air: '뜬 컷인데 바닥에 닿음', height: (h: number, base: number) => `키 ${h}칸(기준 ${base}칸)`,
   noFeet: '발을 찾지 못함 · 맨 아래 줄로 봄', kept: '새 그림 없음 · 이전 컷 유지', ground: '바닥선 · 발을 찾지 못해 기준 그림 맨 아래 줄로 정함'
@@ -446,6 +447,9 @@ export function cutPictureNotes(image: Rgba, cut: AiPlanCut, base: Rgba, ground:
 export const cutPictureChecks = (image: Rgba, cut: AiPlanCut, palette: readonly string[], base: Rgba, ground: PlanGround | null, rules: Pick<PlanRules, 'heightTolerance' | 'footTolerance'>, footY?: number): PlanCheck[] =>
   [...cutPictureBlocks(image, cut, palette), ...cutPictureNotes(image, cut, base, ground, rules, footY)]
 
+/** A cut moved aside no more than this (cells) does not look like a slide. */
+const SLIDE = 2
+
 /**
  * What the shared pixel step said of a cut, as the cut's checks (missing, joined, clipped and size stop confirming).
  * `wide`: the `AiMotionPlan.wide` that would hold every cut of the sheet.
@@ -458,6 +462,7 @@ export function resultChecks(cut: PicturePixelsResult['cuts'][number], wide?: nu
   else if (cut.clipped > 0 && cut.over) out.push({ cutId: cut.cutId, level: 'block', text: PLAN_RESULT_TEXT.over(cut.over), ...(wide && !cut.over[1] && { wide }) })
   else if (cut.clipped > 0) add('block', PLAN_RESULT_TEXT.clipped(cut.clipped))
   if (cut.sizeOff) add('block', PLAN_RESULT_TEXT.size)
+  if (Math.abs(cut.pulled ?? 0) > SLIDE) out.push({ cutId: cut.cutId, level: 'note', text: PLAN_RESULT_TEXT.pulled(Math.abs(cut.pulled!)), ...(wide && { wide }) })
   if (cut.touches) add('note', PLAN_RESULT_TEXT.touches)
   if (cut.belowFloor) add('note', PLAN_RESULT_TEXT.below(cut.belowFloor))
   for (const warning of cut.warnings) if (cut.drawn || warning !== '빈 칸입니다.') add('note', warning)
