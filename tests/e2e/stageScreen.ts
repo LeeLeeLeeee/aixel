@@ -174,9 +174,11 @@ export async function toStageScreen(page: Page, label?: string): Promise<void> {
   const view = page.getByRole('button', { name: '보기', exact: true })
   const task = page.locator('.task-screen')
   const summary = task.locator('summary', { hasText: '단계 화면으로 열기' })
-  await expect(title.or(view).or(task).first()).toBeVisible()
+  // W125: with no motion yet the character opens on the motions to start from, which has no 「보기」; 손질 has it.
+  const motions = page.getByRole('region', { name: '내 동작', exact: true })
+  await expect(title.or(view).or(task).or(motions).first()).toBeVisible()
   if (!(await title.isVisible())) {
-    if (await page.locator('.ed-canvas-area, .ws-map [data-tab=pose][aria-current]').first().isVisible()) await toTaskScreen(page, '픽셀 손질')
+    if (await page.locator('.ed-canvas-area, .ws-map [data-tab=pose][aria-current]').or(motions).first().isVisible()) await toTaskScreen(page, '픽셀 손질')
     await expect(view.or(summary).first()).toBeVisible()
     if (await view.isVisible()) {
       await view.click()
