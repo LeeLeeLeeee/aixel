@@ -78,7 +78,8 @@ test('tile settings and the pinned material version', async () => {
     await shot('3-tileset')
     await publish('#827b73')
     // The 01 run goes to Codex alone: the default 「Codex와 agy 둘 다」 would also start the installed agy.
-    await page.locator('#new-tool').selectOption('codex')
+    await form.locator('#new-create-settings > summary').click()
+    await form.locator('#new-tool').selectOption('codex')
     await form.getByRole('button', { name: '에셋 만들기 · Codex', exact: true }).click()
     await toStageScreen(page, '디자인')
     const card = page.locator('section.kind-card', { hasText: '다른 에셋의 입력' })
@@ -361,6 +362,7 @@ test('W74 T01b · 확정 재질만 골라 타일셋에 넣고 원래 재질 판 
     await form.locator('#new-name').fill('이끼 섬')
     await form.getByLabel('아래 재질 설명').fill('짙은 물')
     await selected.publish('#827b73')
+    await form.locator('#new-create-settings > summary').click()
     await form.locator('#new-tool').selectOption('codex')
     await form.getByRole('button', { name: '에셋 만들기 · Codex', exact: true }).click()
     await toStageScreen(page, '디자인')
