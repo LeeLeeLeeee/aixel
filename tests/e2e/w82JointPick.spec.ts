@@ -26,12 +26,16 @@ test('W82 I6 관절과 부위 고르기 · 울타리 충돌과 자르기', async
         if (process.env.AIXEL_E2E_SHOTS) await page.screenshot({ path: join(process.env.AIXEL_E2E_SHOTS, name + '.png') })
       }
       await page.getByRole('button', { name: '톨', exact: true }).first().click()
+      // W125: with no motion yet the character opens on the motions to start from; the picture and its part tools are in 부위.
+      await expect(page.getByRole('region', { name: '내 동작', exact: true })).toBeVisible()
+      await expect(page.getByRole('textbox', { name: '동작 이름', exact: true })).toBeVisible()
+      await shot('NewMotion')
+      await openStage(page, /^부위$/)
+      await expect(currentStage(page)).toHaveText('부위')
       await expect(page.locator('.wa-body-lines')).toBeVisible()
       const toolbar = page.getByRole('toolbar', { name: '그림 도구' })
       await toolbar.getByRole('button', { name: '부위 경계', exact: true }).click()
       await expect(page.locator('.wa-body-lines')).toHaveCount(0)
-      await expect(page.getByRole('textbox', { name: '동작 이름', exact: true })).toBeVisible()
-      await shot('NewMotion')
       const split = page.getByRole('button', { name: '도는 점 나누기', exact: true })
       await expect(split).toBeVisible()
       await split.click()
