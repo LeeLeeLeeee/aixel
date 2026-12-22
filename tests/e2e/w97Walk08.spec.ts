@@ -272,7 +272,7 @@ test('8. 토리의 동작을 보며 불꽃 이펙트 만들기', async ({}, test
 
       await test.step('「스킬 그림 묶음」 → 「사라짐」 → 「판으로 저장」 → 「게임에 보내기」', async () => {
         await backToLibrary(page)
-        await page.getByRole('tab', { name: '스킬 그림 묶음', exact: true }).click()
+        await page.getByLabel('에셋 종류').selectOption({ label: '스킬 그림 묶음' })
         await button(page, '등불 불꽃 묶음').click()
         await button(page, '사라짐').click()
         const end = page.getByRole('region', { name: '사라짐' })

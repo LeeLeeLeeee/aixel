@@ -65,6 +65,7 @@ test('W97 01 토리의 새 에셋 시작', async () => {
       })
 
       await test.step('「게임 프로필」, 「화풍」, 「팔레트」, 「게임 크기」 → 「방향 세트」', async () => {
+        await page.locator('#new-create-settings > summary').click()
         await page.getByLabel('게임 프로필').selectOption('quarter')
         const styleButton = control('화풍')
         await expect(styleButton).toContainText('등불 마을 1판')
@@ -73,7 +74,7 @@ test('W97 01 토리의 새 에셋 시작', async () => {
         const palettes = page.getByLabel('팔레트', { exact: true })
         const paletteName = palettes.getByRole('option', { name: /등불 팔레트 1판/ })
         await palettes.selectOption(await paletteName.getAttribute('value') ?? '')
-        await page.locator('.new-more > summary').click()
+        await page.locator('#new-size > summary').click()
         await directions.selectOption({ label: '쿼터뷰 대각 4방향' })
         await expect(directions).toHaveValue('quarter')
         await expect(directions.getByRole('option', { name: /탑다운/ })).toBeDisabled()

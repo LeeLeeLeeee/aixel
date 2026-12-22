@@ -247,6 +247,7 @@ test('W97 04 덩어리와 마네킹으로 몸의 초안 만들기', async () => 
         await expect(page.getByText('모형 맞추기', { exact: true }).first()).toBeVisible()
         const model = new StageStore<PixelDocument>(modelAsset, MANNEQUIN_STAGE)
         const groundX = async () => mannequinLayer((await model.readDraft()).document)?.layer.mannequin.ground.x
+        await control('몸 전체').click()
         const ground = control('바닥 기준점')
         await expect(ground).toBeVisible()
         const initialX = (await groundX())!
