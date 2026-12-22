@@ -50,7 +50,9 @@ describe('M44: 타일 종류의 디자인 지시는 지침의 바탕을 따르�
 
   it('타일셋 지침은 여백을 한 가지 색으로 칠하게 하고, 다르게 그린 후보도 저장하게 한다', async () => {
     const lib = await tempLibrary()
-    const { asset } = await createKindAsset({ root: lib.root, name: '시험', request: '시험', gameId: null, settings: KINDS[0][1] })
+    // Only a tileset whose lower side may be clear is still drawn as one island (W107).
+    const { asset } = await createKindAsset({ root: lib.root, name: '시험', request: '시험', gameId: null, settings: { kind: 'tileset', tileset: {
+      tileSize: 16, view: 'side', layout: 16, upper: { source: 'words', description: '풀밭' }, lower: { source: 'words', description: '하늘' } } } })
     const prompt = await designPrompt(asset, 'codex')
     expect(prompt).not.toContain('여백은 투명하게 두거나')
     expect(prompt).toContain('두 재질 모두 불투명하게 채웁니다')

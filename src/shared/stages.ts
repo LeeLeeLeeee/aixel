@@ -688,6 +688,7 @@ export interface AixelStagesApi extends AixelCharacterTaskCommands {
   /** M33b. 이펙트 04 프레임의 컷 시간을 한 편집으로 바꿉니다(시간 막대의 「시간 저장」). */
   prepareEffectWorkspace(target: StageTarget): Promise<StageResult>
   setEffectCutMark(target: StageTarget, frameId: string, mark: keyof EffectCutMarks, on: boolean, draftHash: string): Promise<StageResult>
+  turnEffectCut(target: StageTarget, frameId: string, draftHash: string): Promise<StageResult>
   shrinkEffectCuts(target: StageTarget, count: number, draftHash: string): Promise<StageResult>
   setCutDurations(target: StageTarget, durations: Record<string, number>, draftHash: string): Promise<StageResult>
   /** Called when a stage changed elsewhere (a run, the editor, the CLI). Returns an unsubscribe function. */
@@ -804,6 +805,7 @@ export const STAGE_IPC = {
   editLayerHistory: 'stages:edit-layer-history',
   prepareEffectWorkspace: 'stages:prepare-effect-workspace',
   setEffectCutMark: 'stages:set-effect-cut-mark',
+  turnEffectCut: 'stages:turn-effect-cut',
   shrinkEffectCuts: 'stages:shrink-effect-cuts',
   setCutDurations: 'stages:set-cut-durations',
   checkSettings: 'stages:check-settings',

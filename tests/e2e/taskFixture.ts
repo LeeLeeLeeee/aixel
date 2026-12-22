@@ -3,7 +3,9 @@ import { constants } from 'node:fs'
 import { cp, lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { magnify } from '../../src/core/kinds/tileReferences'
 import { createLibrary, libraryPaths, openLibrary } from '../../src/core/library'
+import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { PREREQS } from '../testPrereqs'
 import { requirePrereqs } from './prereqs'
 
@@ -122,4 +124,15 @@ export async function prepareFakeAi(dir: string) {
       AIXEL_FAKE_CLI: resolve('tests/fixtures/fake-cli.mjs')
     }
   }
+}
+
+/** Writes repeating 16px materials as image_gen draws them (2×2 tiles, magnified), one PNG for each colour pair. */
+export async function writeDrawnMaterials(dir: string, colors: [string, string][]): Promise<string[]> {
+  return Promise.all(colors.map(async ([base, spot], n) => {
+    const swatch = blankImage(32, 32)
+    for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) setPixel(swatch, x, y, ((x % 16) * 3 + (y % 16) * 5) % 7 < 2 ? spot : base)
+    const file = join(dir, `material-${n}.png`)
+    await writeFile(file, encodePng(magnify(swatch, 32)))
+    return file
+  }))
 }

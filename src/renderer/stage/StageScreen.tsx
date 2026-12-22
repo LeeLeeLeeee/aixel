@@ -2116,7 +2116,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     return <><TileWorkspace materialRedoReason={stage.def.id === MATERIAL_FINISH_STAGE ? p.materialRedoReason : undefined}
       edgeRun={edgeRun} opening={p.opening} key={stage.def.id} target={target} name={p.assetName} kind={kind} stage={stage} stages={stages}
       busy={p.busy || (!!result?.tileRepair && review.reading)} going={going} waiting={waiting} result={result} next={command} failed={failed}
-      message={withGenerationNotice(tileSendError ?? stageMessage, generationNotice) ?? coverWords} onLibrary={p.onLibrary} onStage={p.onStage}
+      message={withGenerationNotice(tileSendError ?? stageMessage, generationNotice ?? (going ? run?.progress.referenceNotice : undefined)) ?? coverWords} onLibrary={p.onLibrary} onStage={p.onStage}
       onClassic={p.onClassic ? () => p.onClassic?.(stage.def.id) : undefined} onMakeDoorSet={p.onCreateDoorSet}
       onPick={(id) => void pickCandidate(id)} onEdit={(changed) => p.applyStage({ ok: true, stage: changed, message: null }, stage.def.id)}
       candidate={result?.tileRepair ? { view: result.tileRepair.work, onPaint: repairTile,

@@ -7,7 +7,7 @@ from PIL import Image
 import quality
 from clean import ACCENT_SHARE, inner_doubles, key, neighbours
 from image_ops import N4, N8
-from pixel import ALPHA, darkest, detect_grid, drop_specks, fits, load_rgba, off_palette, outline_gaps, place, resize_character, to_palette
+from pixel import ALPHA, darkest, drop_specks, fits, load_rgba, off_palette, outline_gaps, place, resize_character, to_palette
 from pixel_components import components
 from rig_io import part_name, run_tool, write_json
 from stage import Skips
@@ -41,24 +41,15 @@ def normalize(source, base, colors, line, target=None):
     height, bottom, centre = target_of(base, target)
     source = source.copy()
     source[source[..., 3] < ALPHA] = 0
-    x0, y0, x1, y1 = bounds(source)
+    bounds(source)  # an empty picture stops here
     if not fits(source):
         raise ValueError("그림이 가장자리에 닿습니다. 둘레에 1픽셀씩 투명 여백을 두고 다시 그려 주세요.")
-    same_canvas = source.shape == base.shape
-    if not same_canvas and abs(y1 - y0 - height) > 1:
-        # Limit the grid search to the drawing and its transparent margin.
-        margin = 16
-        cropped = source[max(0, y0 - margin):y1 + margin, max(0, x0 - margin):x1 + margin]
-        source, grid = detect_grid(cropped, height)
-        if grid["gridContrast"] <= 0:
-            raise ValueError("후보의 픽셀 격자를 읽을 수 없습니다. 칸마다 같은 크기로 다시 그리세요.")
     mapped = drop_specks(to_palette(source, colors))
-    if same_canvas:
+    if source.shape == base.shape:
         return mapped
-    _, y0, _, y1 = bounds(mapped)
-    mapped_height = y1 - y0
-    if abs(mapped_height - height) > 1 or mapped_height >= bottom:
-        mapped, _ = resize_character(mapped, height, line, method="nearest", exact=True)
+    # The AI draws large (W107): each cell takes the colour that fills most of its area, so no pixel grid is needed.
+    mapped, _ = resize_character(mapped, height, line, exact=True)
+    mapped = to_palette(mapped, colors)
     placed = place(mapped, base.shape[1::-1], bottom - 1, centre, center_bounds=True)
     if placed is None:
         left, _, right, _ = bounds(mapped)

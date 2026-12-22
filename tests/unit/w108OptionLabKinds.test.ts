@@ -146,7 +146,7 @@ describe('옵션 확인의 종류별 탭', () => {
       open('tileset', {}, { lowerMode: 'empty' }), open('tileset', { lowerAsset: water }, { upperAsset: grass, lowerAsset: water })
     ])
     expect(await files(lib.root)).toEqual(before)
-    expect(layout.text('layout')).toMatch(/^요청 글 \d+문장 바뀜 · 참고 그림 바뀜 · 캔버스 바뀜/)
+    expect(layout.text('layout')).toMatch(/^시안 AI에 전달되지 않음 · 캔버스 바뀜/)
     expect(motion.text('motion')).toBe('시안 AI에 전달되지 않음 · 단계 바뀜')
     expect(joined.view.now.request).toBeNull()
     expect(joined.view.now.pictures[0]).toMatchObject({ name: '앱이 만든 첫 시안', width: 208, height: 208 })

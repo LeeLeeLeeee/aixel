@@ -85,6 +85,17 @@ function codexLimit(message: string): CodexLimit | undefined {
   return undefined
 }
 
+/**
+ * A Codex picture call the server refused for a moment (분당 한도). Codex ends the call on stdout like a drawn one and says
+ * 429 only on stderr. A limit waiting does not clear soon (주간 한도) is not one: 2분 is also what the request text allows.
+ */
+export function pictureRefusedBriefly(line: string): boolean {
+  if (!/image generation failed: http 429\b/i.test(line) || /usage[_ ]limit|quota|per (?:day|week)/i.test(line)) return false
+  const wait = /try again in (?:([\d.]+)d)?(?:([\d.]+)h)?(?:([\d.]+)m(?!s))?(?:([\d.]+)s)?/i.exec(line)
+  const [days, hours, minutes, seconds] = (wait ?? []).slice(1).map((part) => Number(part ?? 0))
+  return !wait || days * 86400 + hours * 3600 + minutes * 60 + seconds <= 120
+}
+
 export type StreamFormat = 'claude' | 'codex' | 'agy'
 
 export const commandForms = (argv: string[]): string[] =>

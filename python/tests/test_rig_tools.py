@@ -84,6 +84,21 @@ class RigToolsTest(unittest.TestCase):
             self.assertEqual(image.size, (11, 9))
             self.assertEqual(image.getbbox(), (2, 4, 8, 8))
 
+    def test_direction_fit_reads_a_large_picture_without_a_pixel_grid(self):
+        # A large drawing whose edges fall between cells: 60 px for 4 rows, with stray colours and a soft edge.
+        large = Image.new("RGBA", (200, 150))
+        large.paste((50, 44, 52, 255), (47, 31, 137, 91))
+        large.paste((170, 110, 90, 255), (63, 45, 121, 77))
+        large.paste((50, 44, 52, 100), (45, 29, 47, 91))
+        large.save(self.root / "candidate.png")
+        run_rig(self, self.root, "direction-fit", direction="e", candidate="candidate.png",
+                targetHeight=4, targetBottom=8, targetCx=5)
+        with Image.open(self.root / "out/e.png") as image:
+            self.assertEqual(image.size, (11, 9))
+            self.assertEqual(image.getbbox(), (2, 4, 8, 8))
+            used = {color for _, color in image.getcolors() if color[3]}
+            self.assertEqual(used, {COLORS["a"], COLORS["b"]})
+
     def test_direction_fit_keeps_same_canvas_scale_above_the_requested_height(self):
         candidate = Image.new("RGBA", (11, 9))
         candidate.paste(COLORS["a"], (4, 1, 7, 8))

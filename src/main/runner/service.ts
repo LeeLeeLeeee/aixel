@@ -143,7 +143,7 @@ export function stagesBridge(
       const run = await stages.prepareDesignRun(prepared, runDir)
       const { worker } = prepared
       if (worker.type !== 'cli' || worker.choice.tool !== 'claude') return run
-      return { ...run, command: [join(prepared.resourceRoot, 'resources', 'stages', 'gen.sh'), resolve(runDir), String(run.count)] }
+      return { ...run, command: [join(prepared.resourceRoot, 'resources', 'stages', 'gen.sh'), resolve(runDir), String(run.draws ?? run.count)] }
     },
     readDesignOutputs: (prepared, runDir, onUnreadableDesign) =>
       'motion' in prepared || 'methodScript' in prepared ? Promise.resolve([]) : stages.readDesignOutputs(prepared, runDir, onUnreadableDesign),

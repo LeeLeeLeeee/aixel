@@ -271,6 +271,9 @@ describe('여러 방향의 바탕 (M10f)', () => {
       if (scale === 'shrink') expect(fitModel.scale).toBeLessThan(model.scale)
       else expect(fitModel.scale).toBe(model.scale)
       expect(request!.prompt).toContain(`${direction}: ${top}~${bottom}줄, 발 줄 ${bottom}`)
+      expect(request!.prompt).toContain('8배 확대했습니다')
+      expect(request!.prompt).toContain('줄이는 프로그램을 실행하지 마세요')
+      expect(decodePng(await readFile(join(dir, 'reference-02.png')))).toMatchObject({ width: 512, height: 512 })
       const guide = decodePng(await readFile(join(dir, `reference-03-guide-${direction}.png`)))
       const bounds = opaqueBox(guide)!
       expect(bounds.top).toBeGreaterThanOrEqual(top * 4)
