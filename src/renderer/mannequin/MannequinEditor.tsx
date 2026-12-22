@@ -388,13 +388,19 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
 
   // ── 04 겹쳐 보기 ──
 
-  const margin = view ? outsideCells(view.canvas) : 0
-  const drawn = { width: (view?.canvas.width ?? 64) + 2 * margin, height: (view?.canvas.height ?? 64) + 2 * margin }
   const frame = useMemo(() => {
-    const bounds = { x: -margin, y: -margin, width: drawn.width, height: drawn.height }
-    return pixelFrame(picture, bounds)
-  }, [picture, margin, drawn.width, drawn.height])
-  const crop = useMemo(() => ({ ...frame, x: frame.x + margin, y: frame.y + margin }), [frame, margin])
+    const margin = view ? outsideCells(view.canvas) : 0
+    const width = view?.canvas.width ?? 64
+    const height = view?.canvas.height ?? 64
+    const pictureFrame = pixelFrame(picture, { x: -margin, y: -margin, width: width + 2 * margin, height: height + 2 * margin })
+    if (!fit || !model) return pictureFrame
+    const { left, top, right, bottom } = screenBounds(fit, model)
+    if (!Number.isFinite(left)) return pictureFrame
+    const x = Math.min(pictureFrame.x, Math.floor(left) - 1)
+    const y = Math.min(pictureFrame.y, Math.floor(top) - 1)
+    return { x, y, width: Math.max(x + 1, pictureFrame.x + pictureFrame.width, Math.ceil(right) + 1) - x,
+      height: Math.max(y + 1, pictureFrame.y + pictureFrame.height, Math.ceil(bottom) + 1) - y }
+  }, [picture, view?.canvas, fit, model])
   const zoom = pixelZoom(frame, pixelSize)
   const widthPx = frame.width * zoom
   const heightPx = frame.height * zoom
@@ -404,39 +410,38 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
   useEffect(() => {
     if (!view || !fit || !model) return
     const { width, height } = view.canvas
-    const m = outsideCells(view.canvas)
-    const [w, h] = [width + 2 * m, height + 2 * m]
-    // The model alone, over the canvas and a band round it. Where the model lies in the band it is dimmed;
-    // the band itself is darkened here only with no picture (the picture canvas darkens it otherwise).
-    const shifted = { ...fit, ground: { x: fit.ground.x + m, y: fit.ground.y + m } }
+    const { x, y, width: w, height: h } = frame
+    const shifted = { ...fit, ground: { x: fit.ground.x - x, y: fit.ground.y - y } }
     const mask = partMask(shifted, model, w, h)
     const guide = guideRgba(mask, showJoints ? projectJoints(shifted, model) : null)
     const cells = new ImageData(w, h)
     cells.data.set(guide)
     for (let i = 0; i < w * h; i++) {
-      const [x, y] = [(i % w) - m, Math.floor(i / w) - m]
-      if (x >= 0 && y >= 0 && x < width && y < height) continue
-      const g = guide.subarray(i * 4, i * 4 + 4)
-      if (g[3] > 0) cells.data[i * 4 + 3] = 110
-      else if (!picture) cells.data.set([0, 0, 0, 110], i * 4)
+      const px = (i % w) + x, py = Math.floor(i / w) + y
+      if (px >= 0 && py >= 0 && px < width && py < height) continue
+      if (guide[i * 4 + 3] > 0 || !picture) cells.data[i * 4 + 3] = 110
     }
-    drawScaled(cells, [[small.current, 1, { x: m, y: m, width, height }], [zoomed.current, zoom, crop]])
-  }, [view, fit, model, picture, showJoints, zoom, crop])
+    drawScaled(cells, [[zoomed.current, zoom]])
+    if (!small.current) return
+    // The 1× preview keeps the original picture canvas.
+    const smallMask = partMask(fit, model, width, height)
+    const preview = new ImageData(width, height)
+    preview.data.set(guideRgba(smallMask, showJoints ? projectJoints(fit, model) : null))
+    drawScaled(preview, [[small.current, 1]])
+  }, [view, fit, model, picture, showJoints, zoom, frame])
   useEffect(() => {
     if (!picture || !view) return
-    // The picture on the same padded grid as the model, with the band round the canvas darkened.
     const { width, height } = view.canvas
-    const m = outsideCells(view.canvas)
-    const [w, h] = [width + 2 * m, height + 2 * m]
-    const cells = new ImageData(w, h)
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const [px, py] = [x - m, y - m]
-      if (px < 0 || py < 0 || px >= width || py >= height) cells.data.set([0, 0, 0, 110], (y * w + x) * 4)
-      else if (px < picture.width && py < picture.height) cells.data.set(picture.data.subarray((py * picture.width + px) * 4, (py * picture.width + px) * 4 + 4), (y * w + x) * 4)
+    const cells = new ImageData(frame.width, frame.height)
+    for (let y = 0; y < frame.height; y++) for (let x = 0; x < frame.width; x++) {
+      const px = x + frame.x, py = y + frame.y
+      const i = (y * frame.width + x) * 4
+      if (px < 0 || py < 0 || px >= width || py >= height) cells.data[i + 3] = 110
+      else if (px < picture.width && py < picture.height) cells.data.set(picture.data.subarray((py * picture.width + px) * 4, (py * picture.width + px) * 4), i)
     }
     drawScaled(picture, [[smallPicture.current, 1]])
-    drawScaled(cells, [[zoomedPicture.current, zoom, crop]])
-  }, [picture, view, zoom, crop])
+    drawScaled(cells, [[zoomedPicture.current, zoom]])
+  }, [picture, view, zoom, frame])
   const overlayOpacity = picture ? guideOpacity / 100 : 1
 
   // ── M15a: 배율과 바닥 기준점은 큰 그림 위에서 끕니다 ──
@@ -737,6 +742,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
       pull.current = null
       reachDrag.current = null
       dragStart.current = null
+      viewer.current?.resetGizmo()
       return dropPending()
     }
     if (!(event.ctrlKey || event.metaKey) || shortcutKey(event) !== 'z' || typing) return
@@ -748,7 +754,11 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
 
   const checks = view?.checks.filter((check) => !check.ok) ?? []
   const blockers = checks.filter((check) => check.level === 'block')
-  const pick = (id: string | null): void => { setSelected(id); setProblem(null) }
+  const pick = (id: string | null): void => {
+    if (id !== selected) setMode('rotate')
+    setSelected(id)
+    setProblem(null)
+  }
 
   const actions = <>
         {onStage && !taskLabel && <button type="button" className="ed-toggle sc-head-btn" onClick={leave(onStage)}>단계 화면으로</button>}
@@ -810,7 +820,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
           </nav>
         </div>
         <section className="mq-center">
-          <MannequinSplitView narrow={narrow} model={<MannequinViewport viewport={viewport} setOrbit={setOrbit} onPick={pick} onEmptyPick={() => pick(null)}
+          <MannequinSplitView narrow={narrow} model={<MannequinViewport viewport={viewport} setOrbit={setOrbit} onPick={pick} onEmptyPick={() => pick(null)} tabIndex={0}
             ring={ringLabel && ringAngle && fit ? { at: ringLabel, text: `${ringAngle.label} ${numberText(fit.rest[`${part?.id ?? ROOT}.${ringAngle.name}`] ?? 0)}°` } : null}
             label={selected ? `${partLabel} · ${modeWords}${modeDetail ? ` · ${modeDetail}` : ''}` : '3D 모형'} />} picture={<div className="mq-overlay">
             <div className="mq-overlay-heading">

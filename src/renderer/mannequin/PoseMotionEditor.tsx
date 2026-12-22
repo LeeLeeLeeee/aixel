@@ -194,6 +194,16 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
     void perform(async () => {
       const result = await window.aixelMannequinLibrary.act(root, kind, id, action)
       if (!result.ok) throw new Error(result.error)
+      if (footPins?.size && (action.type === 'edit' || action.type === 'undo' || action.type === 'redo')) {
+        const points = pinsAt(result.value.document)
+        if (action.type === 'undo' || action.type === 'redo') {
+          setPins({ cut: angleTarget, points })
+          setProblem(null)
+        } else if ([...footPins].some(([part, target]) => (points.get(part)?.distanceTo(target) ?? Infinity) > 0.002)) {
+          setPins({ points: new Map() })
+          setProblem('자세나 바닥이 바뀌어 발 위치 고정이 풀렸습니다.')
+        }
+      }
       setView(result.value)
       if (kind === 'poses') setSetView2(result.value)
       await readItems()
@@ -255,8 +265,9 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
   const current = useMemo<MannequinPose>(() => motion ? cutPose(motion, cutIndex) : entry?.pose ?? {}, [motion, cutIndex, entry])
   const shown = preview ?? current
   const where = motion && cut ? `컷 ${cutIndex + 1}` : entry ? entry.name : ''
-  const editWhy = busy ? '저장 중' : !view ? '읽는 중' : playing ? '재생 중 · 고치기 잠김'
+  const editLock = !view ? '읽는 중' : playing ? '재생 중 · 고치기 잠김'
     : motion && !isKey ? `계산 컷 ${cutIndex + 1}` : poseSet && !entry ? '자세 없음' : null
+  const editWhy = busy ? '저장 중' : editLock
 
   const withPose = (pose: MannequinPose, note?: string | null): MotionDoc | PoseSetDoc | null => {
     if (motion && cut) {
@@ -267,7 +278,8 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
     if (poseSet && entry) return { ...poseSet, poses: poseSet.poses.map((p) => (p.id === entry.id ? { ...p, pose } : p)) }
     return null
   }
-  const commitPose = (pose: MannequinPose, words?: string): void => {
+  const commitPose = (requested: MannequinPose, words?: string): void => {
+    const pose = withFixedFeet(requested, current)
     const next = withPose(pose)
     if (!next) return setPreview(null)
     if (JSON.stringify(pose) === JSON.stringify(current)) return setPreview(null)
@@ -285,8 +297,8 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
   const sampled = useMemo(() => motion ? motionPose(baseFit, motion, cutIndex, shown) : shown, [baseFit, motion, cutIndex, shown])
   const fit: MannequinFit = useMemo(() => ({ ...baseFit, rest: sampled }), [baseFit, sampled])
   const model = useMemo(() => posedModel(baseFit, sampled, ground), [baseFit, sampled, ground])
-  const latest = useRef(fit)
-  latest.current = fit
+  const latest = useRef({ fit, model })
+  latest.current = { fit, model }
   // The key pose and, for a rootYCells motion, its cells per 키 unit: a drag saves into these (keptPose).
   const keyNow = useRef({ kept: shown, cellsPerUnit: null as number | null })
   keyNow.current = { kept: shown, cellsPerUnit: motion?.rootYCells ? rootCellsPerUnit(baseFit) : null }
@@ -310,11 +322,29 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
   const frame = useMemo(() => sheetFrame(baseFit, sampledPreview ? [...allPoses, sampledPreview] : allPoses, canvas, ground), [baseFit, allPoses, sampledPreview, canvas, ground])
   const outsideCuts = motion ? frame.outside.filter((i) => i < motion.cuts.length).map((i) => i + 1) : []
 
-  const pinRoot = (pose: MannequinPose, fallback: MannequinPose): MannequinPose => {
+  const pinsAt = (document: MotionDoc | PoseSetDoc): Map<string, Vector3> => {
+    const points = new Map<string, Vector3>()
+    if (!footPins?.size) return points
+    const index = document.kind === 'motion' ? document.cuts.findIndex(({ id }) => id === angleTarget) : -1
+    const pose = document.kind === 'motion' ? (index < 0 ? null : motionPose(baseFit, document, index))
+      : document.poses.find(({ id }) => id === angleTarget)?.pose
+    if (!pose) return points
+    const posed = posedModel(baseFit, pose, document.kind === 'motion' ? motionGround(document) : 'floor')
+    for (const part of footPins.keys()) {
+      const at = reachPosition(posed, { part, at: 'tip' })
+      if (at) points.set(part, at)
+    }
+    return points
+  }
+
+  const withFixedFeet = (pose: MannequinPose, fallback: MannequinPose): MannequinPose => {
     if (!footPins?.size) return pose
     let kept = pose
     const sample = (raw: MannequinPose): MannequinPose => motion ? motionPose(baseFit, motion, cutIndex, raw) : raw
-    for (let pass = 0; pass < (footPins.size > 1 ? 3 : 1); pass++) {
+    const holds = (model: PosedModel): boolean => [...footPins].every(([part, target]) =>
+      (reachPosition(model, { part, at: 'tip' })?.distanceTo(target) ?? Infinity) <= 0.002)
+    if (holds(posedModel(baseFit, sample(kept), ground))) return pose
+    for (let pass = 0; pass < 3; pass++) {
       for (const [part, target] of footPins) {
         const before = sample(kept)
         const reach = createMannequinReach(baseFit, before, { part, at: 'tip' }, ground, kept)
@@ -322,14 +352,14 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
         const { pose: solved } = reach.aim(target)
         kept = keptPose(kept, before, solved, Object.keys(solved), keyNow.current.cellsPerUnit).pose
       }
+      if (holds(posedModel(baseFit, sample(kept), ground))) return kept
+      if (footPins.size === 1) break
     }
-    const posed = posedModel(baseFit, sample(kept), ground)
-    const missed = [...footPins].some(([part, target]) => (reachPosition(posed, { part, at: 'tip' })?.distanceTo(target) ?? Infinity) > 0.005)
-    setProblem(missed ? '발 위치 고정 · 닿을 수 있는 곳에서 멈춤' : null)
-    return missed ? fallback : kept
+    setProblem('발 위치 고정 · 닿을 수 있는 곳에서 멈춤')
+    return fallback
   }
-  const pinRootRef = useRef(pinRoot)
-  pinRootRef.current = pinRoot
+  const fixedFeetRef = useRef(withFixedFeet)
+  fixedFeetRef.current = withFixedFeet
   const selectedRef = useRef(selected)
   selectedRef.current = selected
   const modeRef = useRef(mode)
@@ -341,7 +371,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
 
   const onDrag = useCallback((standIn: Object3D, turned: RingTurn): void => {
     const start = dragStart.current
-    const now = latest.current
+    const { fit: now } = latest.current
     if (!start || lockRef.current) return
     const t = bodyPlanFor(now)
     const pid = selectedRef.current === ROOT ? null : selectedRef.current
@@ -355,7 +385,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
       const last = start.last
       start.last = keptPose(start.kept, start.pose, rest, [key], start.cellsPerUnit).pose
       setProblem(stopped ? `${stopped} · 끝에서 멈춤` : null)
-      if (!pid) start.last = pinRootRef.current(start.last, last ?? start.kept)
+      start.last = fixedFeetRef.current(start.last, last ?? start.kept)
       setPreview(start.last)
       return
     }
@@ -369,16 +399,15 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
     const cellsStop = !def && start.cellsPerUnit !== null && (kept.stopped || (start.pose['root.y'] ?? 0) + delta.y < ROOT_MOVE.y[0])
     const why = cellsStop ? '바닥에서 띄우기 · 0–2픽셀' : stopped
     setProblem(why ? `${why} · 끝에서 멈춤` : null)
-    start.last = def ? kept.pose : pinRootRef.current(kept.pose, start.last ?? start.kept)
+    start.last = fixedFeetRef.current(kept.pose, start.last ?? start.kept)
     setPreview(start.last)
   }, [])
 
   const viewport = useMannequinViewport({
     dragStart: () => {
       setDragging(true)
-      const now = latest.current
+      const { fit: now, model: posed } = latest.current
       const pid = selectedRef.current === ROOT ? null : selectedRef.current
-      const posed = posedModel(now)
       const parent = parentFrame(now, posed, now.rest, pid)
       const world = pid ? posed.world.get(pid) ?? parent : parent
       dragStart.current = {
@@ -417,16 +446,18 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
       if (event.key !== 'Escape' || (!dragStart.current && !reachDrag.current)) return
       event.preventDefault()
       event.stopPropagation()
+      const gizmo = !!dragStart.current
       dragStart.current = null
       reachDrag.current = null
       reachStart.current = null
-      setDragging(false)
+      if (gizmo) viewer.current?.resetGizmo()
+      else setDragging(false)
       setPreview(null)
       setProblem(null)
     }
     window.addEventListener('keydown', cancelDrag, true)
     return () => window.removeEventListener('keydown', cancelDrag, true)
-  }, [])
+  }, [viewer])
   const [handles, setHandles] = useState<{ ring: { x: number; y: number } | null; tip: { x: number; y: number } | null }>({ ring: null, tip: null })
   const reachPoint = useMemo(() => part ? { part: part.id, at: 'tip' as const } : null, [part])
   useEffect(() => {
@@ -436,8 +467,8 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
       : null
     const endpoint = reachPoint && reachParts(template, reachPoint).some(({ angles }) => angles.some(({ name }) => name !== 'spin'))
       ? reachPosition(model, reachPoint) : null
-    setHandles({ ring, tip: v && endpoint && !editWhy ? v.project(endpoint) : null })
-  }, [fit, model, selected, mode, editWhy, ringAngle, orbit, viewSize, reachPoint, template, fitCount])
+    setHandles({ ring, tip: v && endpoint && !editLock ? v.project(endpoint) : null })
+  }, [fit, model, selected, mode, editWhy, editLock, ringAngle, orbit, viewSize, reachPoint, template, fitCount])
   const tip = handles.tip
   const canPin = !!part && (template.contactWays ? template.contactWays[part.id] === 'plant' : template.contacts.includes(part.id))
   const togglePin = (): void => {
@@ -477,6 +508,21 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
       setProblem(null)
     }
   }
+  const queuedTip = useRef<{ dx: number; dy: number } | null>(null)
+  useEffect(() => { queuedTip.current = null }, [angleTarget, selected, previewId])
+  const stepTip = (dx: number, dy: number): void => {
+    const reach = startReach()
+    if (!reach) return
+    const next = reachAt(reach, dx, dy)
+    reachStart.current = null
+    if (next) commitPose(next)
+  }
+  useEffect(() => {
+    const queued = queuedTip.current
+    if (busy || !queued) return
+    queuedTip.current = null
+    stepTip(queued.dx, queued.dy)
+  })
   const tipHandle = tip && reachPoint && !footPins?.has(reachPoint.part) ? (
     <button key={selected} type="button" className="mq-reach-handle" aria-label={`${partLabel} 끝 끌기`} title="끝 끌기 · 방향키로 옮기기"
       style={{ left: tip.x, top: tip.y }}
@@ -491,7 +537,9 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
       onPointerMove={(event) => {
         const drag = reachDrag.current
         if (!drag || drag.pointer !== event.pointerId) return
-        drag.last = reachAt(drag.reach, event.clientX - drag.x, event.clientY - drag.y)
+        const next = reachAt(drag.reach, event.clientX - drag.x, event.clientY - drag.y)
+        if (!next) return
+        drag.last = withFixedFeet(next, drag.last ?? current)
         setPreview(drag.last)
       }}
       onPointerUp={(event) => endReach(event.pointerId, true)}
@@ -501,12 +549,11 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
         const delta = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key]
         if (!delta || reachDrag.current) return
         event.preventDefault()
-        const reach = startReach()
-        if (!reach) return
         const step = event.shiftKey ? 16 : 4
-        const next = reachAt(reach, delta[0] * step, delta[1] * step)
-        reachStart.current = null
-        if (next) commitPose(next)
+        const dx = delta[0] * step, dy = delta[1] * step
+        if (!busyRef.current) return stepTip(dx, dy)
+        const queued = queuedTip.current
+        queuedTip.current = { dx: (queued?.dx ?? 0) + dx, dy: (queued?.dy ?? 0) + dy }
       }} />
   ) : null
 
@@ -557,13 +604,13 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
   const stops = controls.length ? controlStops(template, shown) : []
   const previewValue = (key: string, value: number | null): void => {
     if (value === null) return setPreview(null)
-    setPreview({ ...shown, [key]: value })
+    setPreview(withFixedFeet({ ...current, [key]: value }, current))
   }
   const commitValue = (key: string, value: number): void => {
     const next = { ...current }
     if (value === 0) delete next[key]
     else next[key] = value
-    commitPose(key.startsWith('root.') ? pinRoot(next, current) : next)
+    commitPose(next)
   }
   const angles = partAngles.length ? (
     <div key={angleTarget} className="pm-angles" role="group" aria-label="돌리기 각도">
@@ -615,8 +662,11 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
   const flip = (): void => {
     const pose = flipPose(ref, current)
     // W56b: mirrored, the weapon turns the other way from the hand.
-    const next = motion && cut?.weaponAngle ? withPose(pose) : null
-    if (!next || next.kind !== 'motion' || !cut) return commitPose(pose, '좌우 뒤집기')
+    if (!motion || !cut?.weaponAngle) return commitPose(pose, '좌우 뒤집기')
+    const kept = withFixedFeet(pose, current)
+    if (kept === current && kept !== pose) return
+    const next = withPose(kept)
+    if (!next || next.kind !== 'motion') return
     edit({ ...next, cuts: next.cuts.map((c) => (c.id === cut.id ? { ...c, weaponAngle: -(c.weaponAngle ?? 0) } : c)) }, `${where} · 좌우 뒤집기`)
   }
   const copy = (): void => {
@@ -660,8 +710,10 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
   }
   const loadPose = (): void => {
     if (!chosen || !motion || !cut) return
-    const next: MotionDoc = { ...motion, keys: { ...motion.keys, [cut.id]: { pose: chosen.pose, ease: motion.keys[cut.id]?.ease ?? 'step', note: `자세: ${chosen.name}` } } }
-    edit(next, `컷 ${cutIndex + 1} · 자세 「${chosen.name}」 불러오기`)
+    const kept = withFixedFeet(chosen.pose, current)
+    if (kept === current && kept !== chosen.pose) return
+    const next = withPose(kept, `자세: ${chosen.name}`)
+    if (next) edit(next, `컷 ${cutIndex + 1} · 자세 「${chosen.name}」 불러오기`)
   }
   const saveWhy = busy ? '저장 중' : !panelDoc ? '자세 모음 읽는 중' : playing ? '재생 멈춤 먼저' : null
   const loadWhy = busy ? '저장 중' : playing ? '재생 멈춤 먼저' : !chosen ? '자세 고르기' : null
