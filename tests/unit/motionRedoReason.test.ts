@@ -53,6 +53,17 @@ describe('motionRedoReason', () => {
     expect(lines[2].length).toBeLessThan(600)
   })
 
+  it('넘친 컷과 이어진 컷은 단추 안내를 빼고 고칠 점만 보낸다 (W137)', () => {
+    const view = findings()
+    view.drawnBlocks = [`3번 컷 · ${PLAN_RESULT_TEXT.over([6, 0])}`, `4번 컷 · ${PLAN_RESULT_TEXT.joined}`]
+    view.rigFailures = []
+    view.review = null
+    const reason = motionRedoReason(view, ['c3', 'c4'], rules)
+    expect(reason).toContain('캔버스보다 가로 6칸 넘침, 그림이 캔버스 안에 들어오게')
+    expect(reason).toContain('옆 컷과 닿지 않게 자기 칸 안에 그리게')
+    expect(reason).not.toMatch(/넓히기|다시 요청|눌러|누르거나/)
+  })
+
   it('크기 막힘의 화면 안내 대신 고칠 점을 보낸다', () => {
     const view = findings()
     view.drawnBlocks = [`3번 컷 · ${PLAN_RESULT_TEXT.size}`]

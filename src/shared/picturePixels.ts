@@ -43,6 +43,8 @@ export interface PicturePixelsInput {
   features?: { id: string; name: string; note: string; sample?: PictureBox & { erase?: PictureBox[] } }[]
   width: number
   height: number
+  /** W137: the canvas width the sheet was drawn for, when the motion's canvas was widened after it. */
+  sheetWidth?: number
   characterHeight: number
   groundY: number | null
   palette: { colors: string[]; revision?: string } | { maxColors: number }
@@ -74,6 +76,9 @@ export interface PictureCutResult {
   clipped: number
   /** W137: how many cells wider and taller than the canvas a clipped cut is. */
   over?: [number, number]
+  /** W137: cells to add on each side for the cut to stay where it was drawn, and how far it was moved to fit without them. */
+  lack?: number
+  pulled?: number
   touches: boolean
   /** W137: drawn into another cut's body on the sheet, so the two could not be told apart. */
   joined?: boolean

@@ -275,8 +275,9 @@ export async function savePlannedCuts(target: StageTarget, raw: unknown, limits:
 
 const PLAN_EDIT = '동작 계획 고침'
 export const POSE_EDIT = '자세 확정'
+export const WIDEN_EDIT = '캔버스 넓힘'
 /** Edits of the plan, not of a picture. */
-const PLAN_EDITS: readonly (string | undefined)[] = [PLAN_EDIT, POSE_EDIT]
+const PLAN_EDITS: readonly (string | undefined)[] = [PLAN_EDIT, POSE_EDIT, WIDEN_EDIT]
 
 /** Writes a plan as one undoable step of the draft, whose frames follow it, or alone before anything is drawn. */
 export async function savePlan(stage: StageStore<PixelDocument>, before: MotionSettings | null, next: MotionSettings, reason: string): Promise<void> {
@@ -399,6 +400,7 @@ export function sheetTable(plan: AiMotionPlan, send: readonly string[]): string 
 
 export const PLAN_RESULT_TEXT = {
   missing: '누락 · 그려지지 않음', size: '크기 규격 오류 · 편집 메뉴의 「고른 컷만 다시 요청」으로 이 컷을 다시 그려 주세요', palette: (n: number) => `등록 밖 색 ${n}칸`, clipped: (n: number) => `잘림 ${n}칸`,
+  over: ([wide, tall]: [number, number]) => `잘림 · 캔버스보다 ${[wide && `가로 ${wide}칸`, tall && `세로 ${tall}칸`].filter(Boolean).join(', ')} 넘침 · ${tall ? '무기나 몸이 캔버스 안에 들어오게 다시 그려 주세요' : '「캔버스 넓히기」를 누르거나 이 컷을 다시 그려 주세요'}`,
   joined: '옆 컷과 그림이 이어져 나누지 못함 · 편집 메뉴의 「고른 컷만 다시 요청」으로 이 컷을 다시 그려 주세요',
   touches: '칸 경계 닿음', below: (n: number) => `바닥 아래 ${n}칸`, foot: (n: number) => `발 접점 ${n}칸 어긋남`,
   air: '뜬 컷인데 바닥에 닿음', height: (h: number, base: number) => `키 ${h}칸(기준 ${base}칸)`,
@@ -444,12 +446,16 @@ export function cutPictureNotes(image: Rgba, cut: AiPlanCut, base: Rgba, ground:
 export const cutPictureChecks = (image: Rgba, cut: AiPlanCut, palette: readonly string[], base: Rgba, ground: PlanGround | null, rules: Pick<PlanRules, 'heightTolerance' | 'footTolerance'>, footY?: number): PlanCheck[] =>
   [...cutPictureBlocks(image, cut, palette), ...cutPictureNotes(image, cut, base, ground, rules, footY)]
 
-/** What the shared pixel step said of a cut, as the cut's checks (missing, joined, clipped and size stop confirming). */
-export function resultChecks(cut: PicturePixelsResult['cuts'][number]): PlanCheck[] {
+/**
+ * What the shared pixel step said of a cut, as the cut's checks (missing, joined, clipped and size stop confirming).
+ * `wide`: the `AiMotionPlan.wide` that would hold every cut of the sheet.
+ */
+export function resultChecks(cut: PicturePixelsResult['cuts'][number], wide?: number): PlanCheck[] {
   const out: PlanCheck[] = []
   const add = (level: PlanCheck['level'], text: string): void => { out.push({ cutId: cut.cutId, level, text }) }
   if (!cut.drawn) add('block', PLAN_RESULT_TEXT.missing)
   if (cut.joined) add('block', PLAN_RESULT_TEXT.joined)
+  else if (cut.clipped > 0 && cut.over) out.push({ cutId: cut.cutId, level: 'block', text: PLAN_RESULT_TEXT.over(cut.over), ...(wide && !cut.over[1] && { wide }) })
   else if (cut.clipped > 0) add('block', PLAN_RESULT_TEXT.clipped(cut.clipped))
   if (cut.sizeOff) add('block', PLAN_RESULT_TEXT.size)
   if (cut.touches) add('note', PLAN_RESULT_TEXT.touches)
@@ -459,7 +465,8 @@ export function resultChecks(cut: PicturePixelsResult['cuts'][number]): PlanChec
 }
 
 /** `plan-checks.json`: per cut, the cel the checks were made on, the shared step's own checks of it and its foot row. */
-export type PlanCheckFile = Record<string, FootRecord & { image: string | null; items: PlanCheck[] }>
+/** `pulled` (W137): how far the cut was moved aside to fit the canvas. */
+export type PlanCheckFile = Record<string, FootRecord & { image: string | null; items: PlanCheck[]; pulled?: number }>
 
 export function currentPlanItems(record: PlanCheckFile[string] | undefined, cutId: string, image: string | null): PlanCheck[] {
   if (!record) return []
@@ -543,20 +550,22 @@ export async function planChecks(asset: AssetHandle, stage: StageStore<PixelDocu
  * of a redraw). A cut the step left out (`drawn: false`: an empty cell, a failed touch-up) keeps the picture it had, or
  * stays empty under its own id; nothing moves up into its place. `drawn`: the cuts that got a new picture.
  */
-export async function placePlannedResult(asset: AssetHandle, base: PixelDocument, result: PicturePixelsResult, send: readonly string[]): Promise<{ document: PixelDocument; checks: PlanCheckFile; drawn: string[] }> {
+export async function placePlannedResult(asset: AssetHandle, base: PixelDocument, result: PicturePixelsResult, send: readonly string[], wide = 0): Promise<{ document: PixelDocument; checks: PlanCheckFile; drawn: string[] }> {
   const document = structuredClone(base)
   const layer = document.layers.find((item) => item.kind === 'pixel' && item.visible)
   if (!layer || layer.kind !== 'pixel') throw new Error('그림을 넣을 보이는 픽셀 레이어가 없습니다.')
   const checks: PlanCheckFile = {}
   const drawn: string[] = []
   const byId = new Map(result.cuts.map((cut) => [cut.cutId, cut]))
+  // Asked for the whole sheet: a cut that only fits moved aside slides beside the others.
+  const asked = wide + Math.max(0, ...result.cuts.map(({ lack = 0, over }) => over?.[1] ? 0 : lack))
   for (const cutId of send) {
     if (!document.frames.some(({ id }) => id === cutId)) throw new Error('결과의 컷이 작업본에 없습니다.')
     const cut = byId.get(cutId)
     if (!cut) throw new Error('공통 처리 결과에 보낸 컷이 빠졌습니다.')
     if (!cut.drawn || !cut.result) {
       const kept = celKey(document, cutId) !== null
-      const items = resultChecks(cut)
+      const items = resultChecks(cut, asked)
       checks[cutId] = { image: celKey(document, cutId), items: kept ? [{ cutId, level: 'note', text: PLAN_RESULT_TEXT.kept }, ...items.filter(({ text }) => text !== PLAN_RESULT_TEXT.missing)] : items }
       continue
     }
@@ -567,7 +576,7 @@ export async function placePlannedResult(asset: AssetHandle, base: PixelDocument
     if (!full && (image.width > document.width || image.height > document.height)) throw new Error(`${cutId} 컷의 결과가 캔버스보다 큽니다.`)
     layer.cels[cutId] = { image: await asset.blobs.put(bytes, 'png'), x: full ? 0 : cut.x ?? 0, y: full ? 0 : cut.y ?? 0, z: 0 }
     drawn.push(cutId)
-    checks[cutId] = { image: celKey(document, cutId), items: resultChecks(cut), ...(cut.footY !== undefined && { footY: cut.footY, feet: cut.feet }) }
+    checks[cutId] = { image: celKey(document, cutId), items: resultChecks(cut, asked), ...(cut.footY !== undefined && { footY: cut.footY, feet: cut.feet }), ...(cut.pulled && { pulled: cut.pulled }) }
   }
   return { document, checks, drawn }
 }

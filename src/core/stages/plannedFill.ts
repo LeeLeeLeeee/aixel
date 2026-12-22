@@ -14,6 +14,7 @@ import type { DraftFile, StageStore } from '../stage'
 import { motionReferenceImage, sameSource, type MotionSettings } from './motions'
 import type { serializeMotionRun } from './motionRuns'
 import { parsePictureRegions, pictureInputHash } from './picturePixels'
+import { recentred, wideOf, widened } from './planCanvas'
 import { celKey, handEditedCuts, paintedBox, planPixelInput, readPlanChecks, type PlanCheckFile } from './plannedMotion'
 import { readPinned } from './state'
 
@@ -36,6 +37,8 @@ export interface SavedSheet {
   runId: string
   sheetHash: string
   cells: { cutId: string; regions: PictureRegion[]; redrawFit?: RedrawFit }[]
+  /** The canvas width it was drawn for, when the motion's canvas was widened after it. */
+  sheetWidth?: number
   floor?: number
   floorKey: string
   guessedFloor: boolean
@@ -83,11 +86,15 @@ async function savedSheet(asset: AssetHandle, stage: Stage, settings: MotionSett
       !sameSource(draft.origin.inputs[0], settings.source)) throw new Error('저장한 실행의 기준 그림이 다릅니다.')
   const plan = settings.aiPlan!
   const source = (await readPinned(asset, settings.source)).document
-  const base = await motionReferenceImage(asset, source, settings.dir)
-  const hash = sha256(encodePng(base))
+  const own = await motionReferenceImage(asset, source, settings.dir)
   const targetMatches = (target: RunTarget) => target.assetId === asset.meta.assetId && target.stageId === stage.stageId
   const folder = join(work(asset, runId), 'pixels')
   const input = await readJson(join(folder, 'picture-input.json')) as PicturePixelsInput
+  // The sheet may be older than the motion's wide canvas (W137): it is held to the canvas it was drawn for.
+  const wide = (input.width - source.width) / 2
+  if (!Number.isInteger(wide) || wide < 0 || wide > wideOf(settings)) throw new Error('저장한 시트의 크기, 칸 순서 또는 팔레트가 다릅니다.')
+  const base = widened(own, wide)
+  const hash = sha256(encodePng(base))
   const readRun = async (id: string, spec?: PicturePixelsInput) => {
     const dir = work(asset, id)
     const { view } = await readJson(join(dir, '..', 'run.json')) as { view: RunView }
@@ -117,15 +124,15 @@ async function savedSheet(asset: AssetHandle, stage: Stage, settings: MotionSett
   }
   const output = await readJson(join(folder, 'picture-output.json')) as PicturePixelsResult
   const expected = planPixelInput({ plan, send: accepted.send, loop: settings.request.loop, reference: { path: '', hash },
-    width: source.width, height: source.height, base, ground: null, palette: source.palette })
+    width: base.width, height: source.height, base, ground: null, palette: source.palette })
   const shape = (spec: PicturePixelsInput) => [spec.kind, spec.source.hash, spec.width, spec.height, spec.characterHeight,
     spec.rows, spec.columns, spec.loop, spec.palette, spec.cuts.map(({ cutId, cell, grounded, poseText, supportFoot }) => [cutId, cell, grounded, poseText, supportFoot])]
   const sheet = decodePng(accepted.bytes)
   const { width, height, palette } = draft.document
   if (!equal(shape(input), shape(expected)) || !equal(input.cuts.map(({ cutId }) => cutId), accepted.send) ||
-      width !== source.width || height !== source.height ||
+      width !== source.width + 2 * wideOf(settings) || height !== source.height ||
       !equal(palette, source.palette) || !equal(output.palette, palette) || sheet.width < input.columns || sheet.height < input.rows ||
-      output.cellStep !== sheet.width / input.columns / Math.max(width, height)) throw new Error('저장한 시트의 크기, 칸 순서 또는 팔레트가 다릅니다.')
+      output.cellStep !== sheet.width / input.columns / Math.max(input.width, height)) throw new Error('저장한 시트의 크기, 칸 순서 또는 팔레트가 다릅니다.')
   if (!(output.step > 0) || !equal(record.scale, { step: output.step, cellStep: output.cellStep }) ||
       !equal(record.scale, await readJson(scalePath(stage)))) throw new Error('저장한 시트와 작업본의 축척이 다릅니다.')
   const drawn = record.drawn
@@ -142,7 +149,9 @@ async function savedSheet(asset: AssetHandle, stage: Stage, settings: MotionSett
         (redrawFit && (!Number.isFinite(redrawFit.step) || redrawFit.step <= 0))) {
       throw new Error('저장한 컷의 보정 배수가 다릅니다.')
     }
-    return { cutId, regions, ...(redrawFit && { redrawFit }) }
+    // `sample` is told on the 기준 그림, the rest on the sheet's own cell.
+    const placed = input.width === width ? regions : regions.map((region) => 'sample' in region && region.sample ? { ...region, sample: recentred(region.sample, input.width, width) } : region)
+    return { cutId, regions: placed, ...(redrawFit && { redrawFit }) }
   })
   if (!send.length) throw new Error('저장한 시트에 채울 그림이 없습니다.')
   const kept = plan.cuts.filter(({ cutId }) => plan.drawn?.[cutId] && celKey(draft.document, cutId))
@@ -159,7 +168,7 @@ async function savedSheet(asset: AssetHandle, stage: Stage, settings: MotionSett
   }
   rows.sort((a, b) => a - b)
   const fill: SavedSheet = {
-    runId, sheetHash, cells, floor: rows[Math.floor(rows.length / 2)], floorKey: hashJson(refs), guessedFloor, unverifiedRegions
+    runId, sheetHash, cells, ...(input.width !== width && { sheetWidth: input.width }), floor: rows[Math.floor(rows.length / 2)], floorKey: hashJson(refs), guessedFloor, unverifiedRegions
   }
   return { fill, send, previousScale: record.scale, kept: kept.length }
 }

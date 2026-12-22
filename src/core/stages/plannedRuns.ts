@@ -11,7 +11,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { isDeepStrictEqual as equal, promisify } from 'node:util'
-import type { PicturePixelsInput, PicturePixelsResult, PicturePixelsServices, RedrawTarget } from '../../shared/picturePixels'
+import type { PictureBox, PicturePixelsInput, PicturePixelsResult, PicturePixelsServices, RedrawTarget } from '../../shared/picturePixels'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { PLAN_PIXEL_PHASE, planKeys, planProblems, type PlanPose } from '../../shared/motionPlan'
 import type { RunChoice, RunStartRequest } from '../../shared/runs'
@@ -38,6 +38,7 @@ import {
 import { isGait, isSideView } from './poseMotion'
 import { drawPoses, headBoxes, poseFrames, poseSheet, sheetZoom } from './poseSheet'
 import { emptyCuts, floorReferences, plannedFill, readSheet, runRecordPath, samePicturePlan, scalePath, type RunRecord, type SavedSheet } from './plannedFill'
+import { recentred, wideOf, widened } from './planCanvas'
 import { redrawTargets } from './redrawFit'
 import { walkName } from './walkChecks'
 import { graphLock, readPinned, versionRef } from './state'
@@ -144,10 +145,12 @@ async function modelPicture(asset: AssetHandle): Promise<Uint8Array | null> {
   return encodePng(await renderFrame(model.document, { blobs: asset.blobs }, model.document.frames[0].id, PREVIEW_KINDS))
 }
 
-async function baseImage(prepared: PlannedPrepared): Promise<{ document: PixelDocument; image: Rgba; png: Buffer }> {
+/** The 기준 그림 on the motion's canvas. `own`: on its own canvas, where its parts and features are told. */
+async function baseImage(prepared: PlannedPrepared): Promise<{ document: PixelDocument; image: Rgba; png: Buffer; own: Rgba }> {
   const document = (await readPinned(prepared.asset, prepared.inputs[0])).document
-  const image = await motionReferenceImage(prepared.asset, document, prepared.settings.dir)
-  return { document, image, png: encodePng(image) }
+  const own = await motionReferenceImage(prepared.asset, document, prepared.settings.dir)
+  const image = widened(own, wideOf(prepared.settings))
+  return { document: { ...document, width: image.width }, image, png: encodePng(image), own }
 }
 
 // The pixel step needs the full image, including when resuming an older run. Keep the sheet attachment intact.
@@ -211,7 +214,7 @@ export async function preparePlannedCli(prepared: PlannedPrepared, folder: strin
   const parts = rig?.parts.map(({ id, anchor }) => ({ id, anchor })) ?? []
   // Feed the source through stdin so only the detail board is available to the sheet worker.
   const drawing = promisify(execFile)(prepared.pythonPath, ['-B', join(prepared.resourceRoot, 'python/motion_board.py'), board])
-  const input = JSON.stringify({ png: base.png.toString('base64'), parts, features: run.features ?? [], rules })
+  const input = JSON.stringify({ png: encodePng(base.own).toString('base64'), parts, features: run.features ?? [], rules })
   try {
     await Promise.all([drawing, pipeline([input], drawing.child.stdin!)])
   } catch (error) {
@@ -359,7 +362,10 @@ export async function completePlannedCli(
     ...(run.previousScale && { previousScale: run.previousScale })
   })
   input.aiReference = await writeMotionReference(prepared.resourceRoot, folder, base.image)
-  if (run.features?.length) input.features = run.features
+  const onWide = (box: PictureBox): PictureBox => recentred(box, base.own.width, base.image.width)
+  if (run.features?.length) input.features = run.features.map(({ sample, ...feature }) => ({
+    ...feature, ...(sample && { sample: { ...onWide(sample), ...(sample.erase && { erase: sample.erase.map(onWide) }) } })
+  }))
   for (const cut of input.cuts) {
     const target = run.redrawTargets?.[cut.cutId]
     if (target) cut.redrawFit = target.floor === undefined && input.groundY !== null ? { ...target, floor: input.groundY } : target
@@ -368,8 +374,12 @@ export async function completePlannedCli(
   if (pose) input.steady = await steadyHeads(prepared, pose, folder, input)
   if (run.fill) {
     input.editCuts = run.send
-    const { cells } = run.fill
-    input.cuts.forEach((cut, index) => { Object.assign(cut, cells[index]) })
+    const { cells, sheetWidth } = run.fill
+    input.cuts.forEach((cut, index) => {
+      Object.assign(cut, cells[index])
+      if (sheetWidth && cut.head) cut.head = recentred(cut.head, input.width, sheetWidth)
+    })
+    if (sheetWidth) input.sheetWidth = sheetWidth
     input.groundY = run.fill.floor ?? input.groundY
   }
   const result = await pixels(prepared.asset, prepared.stage.stageId, prepared.worker.choice, input, {
@@ -380,7 +390,7 @@ export async function completePlannedCli(
   }, live?.signal ?? new AbortController().signal)
   guard()
   if (prepared.aiDraft?.from !== 'document') throw new Error('그림을 넣을 동작 작업본을 찾을 수 없습니다.')
-  const placed = await placePlannedResult(prepared.asset, prepared.aiDraft.document, result, run.send)
+  const placed = await placePlannedResult(prepared.asset, prepared.aiDraft.document, result, run.send, wideOf(prepared.settings))
   if (run.fill && (run.fill.sheetHash !== result.picture.hash || placed.drawn.length !== run.send.length)) {
     throw new Error('저장한 시트가 바뀌었거나 빈 컷이 잘려 채우지 못했습니다. 기존 컷은 그대로 둡니다.')
   }
@@ -446,6 +456,7 @@ export async function acceptPlannedRun(prepared: PlannedPrepared, document: Pixe
       throw new Error('실행 중에 기준 그림이 바뀌었습니다. 다시 그려 주세요.')
     }
     if (!settings.aiPlan || settings.aiPlan.state !== 'ready') throw new Error('AI 계획이 사라졌습니다.')
+    if (wideOf(settings) !== wideOf(prepared.settings)) throw new Error('실행 중에 캔버스 너비가 바뀌었습니다. 다시 그려 주세요.')
     const nowKeys = planKeys(settings.aiPlan.cuts, settings.request.loop)
     const thenKeys = planKeys(frozen.cuts, prepared.settings.request.loop)
     const current = await stage.hasDraft() ? await stage.readDraft() : null
@@ -616,7 +627,7 @@ async function plannedNotes(asset: AssetHandle, settings: MotionSettings, docume
     const footY = same ? saved[cut.cutId].footY : undefined
     const own = cutPictureChecks(image, cut, document.palette, base, ground, rules, footY).filter(({ level }) => level === 'note')
     const earlier = currentPlanItems(saved[cut.cutId], cut.cutId, key).filter((item) => !own.some((o) => o.text === item.text))
-    notes[cut.cutId] = { image: key, items: [...earlier.filter((item) => !isAppNote(item.text)), ...own], ...(footY !== undefined && { footY, feet: saved[cut.cutId].feet }) }
+    notes[cut.cutId] = { image: key, items: [...earlier.filter((item) => !isAppNote(item.text)), ...own], ...(footY !== undefined && { footY, feet: saved[cut.cutId].feet }), ...(same && saved[cut.cutId].pulled && { pulled: saved[cut.cutId].pulled }) }
   }
   return notes
 }

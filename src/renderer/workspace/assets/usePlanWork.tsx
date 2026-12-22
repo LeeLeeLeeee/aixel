@@ -254,7 +254,24 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
       {sel ? <span className="ms-caption">기준 그림 · {selIndex + 1}번 컷 · {sel.poseText.trim() || '자세 글 없음'}</span> : null}
     </div>
   )
-  const bar = plan?.state === 'ready' && !plan.posed ? <div className="wa-bar-group" role="group" aria-label="계획 컷">
+  // W137: known before the AI is asked. Drawn already: it is the next button (CharacterWork).
+  const widen = !drawn && plan?.widen
+  const widenCanvas = async (wide: number): Promise<void> => {
+    if (!a.target) return
+    a.setBusy('캔버스 넓히는 중')
+    try {
+      const target = a.target
+      a.onView(await run(() => window.aixelMotions.widenPlan(target, wide)))
+    } catch (e) {
+      a.setNote(messageOf(e))
+    } finally {
+      a.setBusy(null)
+    }
+  }
+  const bar = widen ? <div className="wa-bar-group" role="group" aria-label="캔버스">
+    <span className="wa-bar-text">몸이 캔버스 옆으로 나감</span>
+    <button type="button" className="ws-btn" disabled={!!editWhy} title={editWhy ?? undefined} onClick={() => void widenCanvas(widen.wide)}>캔버스 넓히기 · 양쪽 {widen.by}칸</button>
+  </div> : plan?.state === 'ready' && !plan.posed ? <div className="wa-bar-group" role="group" aria-label="계획 컷">
     <span className="wa-bar-text">{sel ? `${selIndex + 1}번 컷` : '컷 없음'}</span>
     <button type="button" className="ws-btn" disabled={!!editWhy || (!!limits && cuts.length >= limits.maxCuts)} onClick={add}>컷 추가</button>
     <button type="button" className="ws-btn" disabled={!!editWhy || !sel || cuts.length <= 1} title={cuts.length === 1 ? '마지막 컷은 지우지 않습니다' : undefined} onClick={remove}>컷 삭제</button>

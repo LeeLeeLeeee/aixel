@@ -699,7 +699,13 @@ def render(spec, cell, cut, step, pitch, palette, folder, result, reference, acc
         def fit(offset, coords, size):
             low, high = -int(coords.min()), size-1-int(coords.max())
             return min(high, max(low, offset)) if low <= high else offset
+        wanted = x
         x, y = fit(x, sx, width), fit(y, sy, height)
+        # Cells the canvas lacks on its worse side for the cut to stay where it was drawn.
+        lack = max(0, -wanted-int(sx.min()), wanted+int(sx.max())-width+1)
+        if lack:
+            result["lack"] = lack
+            result["pulled"] = x - wanted
     dx, dy = sx+x, sy+y
     inside = (dx >= 0) & (dy >= 0) & (dx < width) & (dy < height)
     if not character and inside.all():
@@ -747,7 +753,8 @@ def pose_size_off(spec, source, results):
 def process(spec, source, picture, folder):
     h, w = picture.shape[:2]
     rows, columns = spec["rows"], spec["columns"]
-    cell_step = w / columns / max(spec["width"], spec["height"])
+    # A saved sheet keeps the cells it was drawn with when the motion's canvas was widened after it.
+    cell_step = w / columns / max(spec.get("sheetWidth", spec["width"]), spec["height"])
     cuts, cells, bodies, periods = [], [], [], []
     split = sheet_cells.split(picture, rows, columns, spec["cuts"], cell_step)
     for cell, cut, _, _ in split:

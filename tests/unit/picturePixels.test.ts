@@ -256,3 +256,11 @@ it('옆 컷과 이어진 컷은 잘린 수 대신 까닭을 막힘으로 알린�
     .toEqual([['block', '누락'], ['block', '옆 컷과 그림이 이어져 나누지 못함'], ['note', '칸 경계 닿음']])
   expect(resultChecks(cut).map(({ text }) => text)).toContain('잘림 12칸')
 })
+
+it('넘친 컷은 몇 칸인지와 할 수 있는 일을 말하고, 옆으로만 넘치면 넓힐 값을 준다', () => {
+  const cut = { cutId: 'c1', cell: 1, drawn: true, clipped: 141, touches: false, sizeOff: false, changed: 0, reverted: 0, warnings: [] }
+  const wide = '잘림 · 캔버스보다 가로 6칸 넘침 · 「캔버스 넓히기」를 누르거나 이 컷을 다시 그려 주세요'
+  expect(resultChecks({ ...cut, over: [6, 0] }, 10)).toEqual([{ cutId: 'c1', level: 'block', text: wide, wide: 10 }])
+  expect(resultChecks({ ...cut, over: [6, 15] }, 10)).toEqual([{ cutId: 'c1', level: 'block',
+    text: '잘림 · 캔버스보다 가로 6칸, 세로 15칸 넘침 · 무기나 몸이 캔버스 안에 들어오게 다시 그려 주세요' }])
+})

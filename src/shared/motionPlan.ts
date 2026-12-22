@@ -45,7 +45,8 @@ export interface PoseSize {
   head: { width: number; height: number; x: number; bottom: number }
 }
 
-export interface PlanCheck { cutId: string; level: 'block' | 'note'; text: string; redrawReason?: string }
+/** `wide` (W137): the `AiMotionPlan.wide` with which this sheet's cuts all fit. */
+export interface PlanCheck { cutId: string; level: 'block' | 'note'; text: string; redrawReason?: string; wide?: number }
 
 export interface AiPlanLimits {
   /** Most cuts one sheet holds (rules file; not the 3×3 of the W99 trials). */
@@ -88,6 +89,8 @@ export interface AiMotionPlan {
   fillRunId?: string
   /** W126: made from a confirmed model pose, whose sheet goes along with the drawing request. */
   pose?: PlanPose
+  /** W137: cells added to the 기준 그림's canvas on each side, for a weapon that reaches past it. `pose` and `hands` are on the wide canvas. */
+  wide?: number
 }
 
 export type PlanProblem = { cutId: string | null; field: 'cuts' | 'durationMs' | 'poseText'; text: string }
