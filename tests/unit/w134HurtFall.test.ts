@@ -68,13 +68,13 @@ describe('W134 기본 「맞기」와 「쓰러지기」', () => {
     expect(words(hero, leap)).not.toMatch(/납작하게|넘어가며/)
   })
 
-  it('누운 몸은 모형 시트의 칸 안에 다 보이고 머리도 몸을 따라 눕는다', () => {
+  it('누운 몸은 모형 시트의 칸 안에 다 보이고 머리도 몸을 따라 눕는다', async () => {
     const characters = JSON.parse(readFileSync(join(__dirname, '../fixtures/w133-pose/poses.json'), 'utf8'))
     for (const dir of ['s', 'n']) {
       const image = decodePng(readFileSync(join(__dirname, `../fixtures/w133-pose/sprout48-${dir}.png`)))
       const { fit, size } = characters.sprout48.views[dir] as { fit: MannequinFit; size: ReturnType<typeof measurePose> }
       const pose: PlanPose = { motionId: 'm', version: 1, fit, amount: 0, support: {}, floor: opaqueBox(image)!.bottom, size }
-      const cells = drawPoses(pose, projectMotion(fit, made('humanoid-fall', fit), 0), image)
+      const cells = await drawPoses(pose, projectMotion(fit, made('humanoid-fall', fit), 0), image)
       for (const cell of cells.slice(3)) {
         const box = opaqueBox(cell)!
         expect(box.right - box.left, dir).toBeGreaterThan((box.bottom - box.top) * 0.9)

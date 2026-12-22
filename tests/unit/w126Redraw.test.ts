@@ -12,9 +12,10 @@ import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/c
 import { documentHash, StageStore } from '../../src/core/stage'
 import { modelHeldArm } from '../../src/core/stages/heldArm'
 import { setHeldArm } from '../../src/core/stages/motionPick'
-import { poseSession } from '../../src/core/stages/motionPose'
+import { poseSession, previewDirections } from '../../src/core/stages/motionPose'
 import { acceptMotion, completeMotionCli, prepareMotionCli, prepareMotionRun } from '../../src/core/stages/motionRuns'
 import { poseHandFields } from '../../src/core/stages/poseHands'
+import { OUTSIDE } from '../../src/core/stages/poseMotion'
 import { confirmMotion, listMotions, motionStageId, openMotion, readMotion, recordMotionReview } from '../../src/core/stages/motions'
 import { stageGraph } from '../../src/core/stages/kinds'
 import { savePlannedCuts, readPlanRules } from '../../src/core/stages/plannedMotion'
@@ -270,6 +271,22 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     const session = await poseSession(at, { type: 'draw', id: made.view!.id, hash: made.view!.hash }, options)
     expect(session.directions.filter(({ redrawn }) => redrawn).map(({ dir }) => dir)).toEqual(['s', 'e', 'n'])
   }, 60_000)
+
+  it('W133: 캔버스 밖으로 나가는 컷은 AI를 부르기 전에 자세 화면에서 알린다', async () => {
+    const list = await poseSession(target(), { type: 'list' }, options)
+    const open = await poseSession(target(), { type: 'open', id: list.copies.find(({ name }) => name === '걷기')!.id }, options)
+    const doc = open.view!.document as MotionDoc
+    const cut = doc.cuts[2].id
+    const high = { ...doc, cuts: doc.cuts.map((item) => item.id === cut ? { ...item, support: [] } : item),
+      keys: { ...doc.keys, [cut]: { ...doc.keys[cut], pose: { ...doc.keys[cut].pose, 'root.y': 0.6 } } } }
+    const asset = await openAsset(lib, assetId)
+    const said = async (document: MotionDoc): Promise<number[]> => {
+      const [front] = await previewDirections(asset, open, document, options, true)
+      return ((front as { warnings?: string[][] }).warnings ?? []).flatMap((lines, i) => lines.includes(OUTSIDE) ? [i + 1] : [])
+    }
+    expect(await said(doc)).toEqual([])
+    expect(await said(high)).toEqual([3])
+  }, 30_000)
 
   it('컷을 더하거나 빼는 일은 자세 화면에서만 한다', async () => {
     const stage = await stageOf('걷기')
