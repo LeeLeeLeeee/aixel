@@ -438,11 +438,11 @@ export function nothingToCompare(character: boolean, count: number | undefined, 
 
 /**
  * W66 T2-a: 「방향 그림 더하기」 is drawn when a set can be added or a block can be lifted at the asset (a 모형 for a
- * quarter-view part character). Blocks from the game's view (옆모습 게임, a game that uses one set) are not lifted
+ * quarter-view part character). Blocks from the character's view (옆모습, a view that uses one set) are not lifted
  * here, so the row is not drawn for them.
  */
 export function directionsRowShown(sets: readonly string[], blocked: readonly { why: string }[]): boolean {
-  return sets.length > 0 || blocked.some(({ why }) => !/게임은 /.test(why))
+  return sets.length > 0 || blocked.some(({ why }) => !/세트만 씁니다|세트를 쓰지 않습니다/.test(why))
 }
 
 const CLEAN_RULES: [string, string, string | null][] = [

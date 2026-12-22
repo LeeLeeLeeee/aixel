@@ -164,17 +164,17 @@ export const DIRECTION_SET_LABELS: Record<DirectionSetName, string> = {
   quarter: '쿼터뷰 대각 4방향'
 }
 
-const CAMERA_GAME: Record<DirectionSetName, string> = { 'top-down': '탑다운 게임', quarter: '쿼터뷰 게임' }
+const CAMERA_CHARACTER: Record<DirectionSetName, string> = { 'top-down': '탑다운 캐릭터', quarter: '쿼터뷰 캐릭터' }
 
 /**
- * Why a set does not go with the game's view, or null (game-workbench `attachDirections`: the set is
- * the game's view). `camera` decides when the profile has it, also over a `view` saved before; a profile without
- * `camera` knows only side or top, so a top view may take either set.
+ * Why a set does not go with the view the character is made in, or null. That view is the asset's own (W112), which may
+ * differ from the game's; an older asset without one takes the game's. `camera` decides when it is there, also over a
+ * `view` saved before; without `camera` only side or top is known, so a top view may take either set.
  */
-export function directionCameraWhy(game: { view: 'side' | 'top'; camera?: 'side' | 'top-down' | 'quarter' }, set: DirectionSetName): string | null {
-  const { camera, singleOnly } = characterViewpoint(game, { directionSet: set })
-  if (singleOnly) return '옆모습 게임은 방향 세트를 쓰지 않습니다'
-  if (camera !== set) return `${CAMERA_GAME[camera]}은 ${DIRECTION_SET_LABELS[camera]} 세트만 씁니다`
+export function directionCameraWhy(made: { view: 'side' | 'top'; camera?: 'side' | 'top-down' | 'quarter' }, set: DirectionSetName): string | null {
+  const { camera, singleOnly } = characterViewpoint(made, { directionSet: set })
+  if (singleOnly) return '옆모습 캐릭터는 방향 세트를 쓰지 않습니다'
+  if (camera !== set) return `${CAMERA_CHARACTER[camera]}는 ${DIRECTION_SET_LABELS[camera]} 세트만 씁니다`
   return null
 }
 

@@ -19,7 +19,9 @@ export function FinishSetting({ root, assetId, view, onSaved, setMessage, inline
 }) {
   const [pending, setPending] = useState<FinishSettings | null>(null)
   const [saving, setSaving] = useState(false)
-  useEffect(() => setPending(null), [root, assetId, view.settings])
+  useEffect(() => setPending(null), [root, assetId])
+  // A read that began before the change answers with the old value: keep showing the change while it is being saved.
+  useEffect(() => { if (!saving) setPending(null) }, [view.settings])
   const now = pending ?? view.settings ?? FINISH_OFF
   const save = async (next: FinishSettings) => {
     setPending(next)
