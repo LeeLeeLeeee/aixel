@@ -341,6 +341,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
             const cuts = await pose.locator('.mp-cuts article').count()
             expect(cuts).toBeGreaterThan(1)
             await shot(page, `${body.key}-plan-${clip}`)
+            await pose.getByRole('button', { name: '부위로 만들기' }).click()
             await pose.getByText('▶ 원래 속도', { exact: true }).click()
             await pose.locator('header button.primary').click()
             await expect(pose.getByRole('status')).toContainText('자세 정함', { timeout: 30_000 })

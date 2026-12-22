@@ -29,6 +29,7 @@ import { findMotions, motionReference, sameSource, type MotionSettings } from '.
 import { plannedGroundY } from './stages/plannedMotion'
 import { drawnVersion } from './stages/drawnCuts'
 import { heldArmOf } from './stages/heldArm'
+import { poseHandFields } from './stages/poseHands'
 import { StageStore, type InputRef, type VersionFile } from './stage'
 import { body, changedCells } from './stages/pictures'
 import { withStageLock } from './stageLock'
@@ -810,7 +811,8 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
       if (olderSource) olderSourceMotions.push(name)
       const { document } = latest
       const cutIds = document.frames.map(({ id }) => id)
-      const rigFields = await exportRigFields(document, cutIds, asset.blobs, held, drawnVersion(settings, document), partNames)
+      const rigFields = settings.aiPlan?.pose ? await poseHandFields(asset, stage, settings, latest, held ?? asset.meta.heldArm)
+        : await exportRigFields(document, cutIds, asset.blobs, held, drawnVersion(settings, document), partNames)
       // The game reads partRig.groundY first; a motion without one takes its plan's or its 모형's ground row.
       const groundY = await plannedGroundY(asset, settings, latest) ?? (rigFields.partRig ? undefined : await modelGroundY(asset, settings, document, rigDoc))
       layout[name] = {

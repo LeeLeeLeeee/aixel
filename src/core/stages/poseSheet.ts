@@ -24,7 +24,7 @@ export const SHEET_ZOOM = 8
 /** The model is cast at half that and doubled. */
 const CAST = 4
 /** Limbs this near in depth (키 단위) are both shown white. */
-const LEVEL = 0.02
+export const LEVEL = 0.02
 
 interface Point { x: number; y: number }
 export type PosedFrame = ReturnType<typeof projectMotion>[number]
@@ -59,7 +59,7 @@ function measurable(template: MannequinTemplate): boolean {
   return template.parts.some(({ id }) => id === 'head') && limbs.filter(({ leg }) => leg).length === 2 && limbs.some(({ leg }) => !leg)
 }
 
-const jointAt = (fit: MannequinFit, model: PosedModel, id: string) =>
+export const jointAt = (fit: MannequinFit, model: PosedModel, id: string) =>
   toScreen(fit, cameraFor(fit.view), new Vector3().setFromMatrixPosition(model.world.get(id)!))
 
 function middle(fit: MannequinFit, model: PosedModel, leg: boolean): Point {

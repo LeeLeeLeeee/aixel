@@ -1,9 +1,10 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { openAsset } from '../../src/core/asset'
-import { createLibrary, type Library } from '../../src/core/library'
+import { writeExportBundle } from '../../src/core/exportBundle'
+import { createLibrary, openLibrary, type Library } from '../../src/core/library'
 import { actLibraryDoc } from '../../src/core/mannequinLibrary'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
@@ -11,7 +12,8 @@ import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/c
 import { documentHash, StageStore } from '../../src/core/stage'
 import { poseSession } from '../../src/core/stages/motionPose'
 import { acceptMotion, completeMotionCli, prepareMotionCli, prepareMotionRun } from '../../src/core/stages/motionRuns'
-import { listMotions, motionStageId, openMotion, readMotion } from '../../src/core/stages/motions'
+import { poseHandFields } from '../../src/core/stages/poseHands'
+import { confirmMotion, listMotions, motionStageId, openMotion, readMotion, recordMotionReview } from '../../src/core/stages/motions'
 import { stageGraph } from '../../src/core/stages/kinds'
 import { savePlannedCuts, readPlanRules } from '../../src/core/stages/plannedMotion'
 import { processPicture } from '../../src/core/stages/picturePixels'
@@ -143,6 +145,54 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     const input = JSON.parse(await readFile(join(temp, `run-${runs}`, 'pixels', 'picture-input.json'), 'utf8')) as PicturePixelsInput
     expect(input.steady?.first?.path).toContain('first-cut.png')
     expect((await openMotion({ ...target(), stageId: stage.stageId })).aiPlan!.stale).toEqual([])
+  }, 60_000)
+
+  it('손 위치와 앞뒤, 발 줄을 모형에서 계산해 게임에 보낸다', async () => {
+    const stage = await stageOf('걷기')
+    const at = { ...target(), stageId: stage.stageId }
+    const view = await openMotion(at)
+    // 그림 검토는 모의: 적어 둔 검토로 확정한다.
+    await recordMotionReview(stage, view.draftHash!, (await readMotion(stage)).source, 'codex', '그림 검토', [])
+    await confirmMotion(at, view.draftHash!)
+    const written = await writeExportBundle(await openLibrary(lib.root), assetId, options)
+    const motion = JSON.parse(await readFile(join(written.dir, 'asset.json'), 'utf8')).motions['걷기']
+    const { hand } = motion
+    expect(motion.directionGroundY).toBe((await readMotion(stage)).aiPlan!.pose!.floor)
+    expect(motion.partRig).toBeUndefined()
+    expect(hand).toMatchObject({ version: 1, source: 'rig' })
+    expect([hand.frames, hand.hands.left, hand.hands.right].map((track) => track.length)).toEqual([6, 6, 6])
+    // Seen from the front, the character's own left hand is on the right of the screen.
+    hand.hands.left.forEach((grip: { at: number[] }, i: number) => expect(grip.at[0]).toBeGreaterThan(hand.hands.right[i].at[0]))
+    // The arms swing against each other: half a walk later the hands have changed places.
+    const rows = (side: 'left' | 'right') => hand.hands[side].map((grip: { at: number[] }) => grip.at[1])
+    expect(rows('left').slice(0, 3)).toEqual(rows('right').slice(3))
+    expect(new Set(hand.hands.left.map((grip: { layer: string }) => grip.layer))).toEqual(new Set(['front', 'back']))
+  }, 60_000)
+
+  it('확정한 부위에 무기가 있으면 무기 끝도 아래팔을 따라 돌려 보낸다', async () => {
+    const asset = await openAsset(lib, assetId)
+    const stage = await stageOf('걷기')
+    const settings = await readMotion(stage)
+    const version = (await stage.latestVersion())!
+    const bone = { id: 'weapon', partId: 'weapon', parent: null, pivot: { x: 24, y: 40 }, label: '칼' }
+    const layer = {
+      id: 'rig', kind: 'rig-part', visible: true, name: '부위', shapes: [], frames: {},
+      parts: [{ id: 'weapon', name: '칼', parent: null, anchor: { x: 24, y: 40 }, pivot: { x: 24, y: 40 }, joint: 'weapon', role: 'equip' }],
+      skeleton: { body: 'biped', groundY: 59, height: 48, bones: [bone], ik: {}, tips: { weapon: { x: 24, y: 30 } }, rest: null }
+    }
+    const parts = { version: 1, document: { layers: [layer] } }
+    const read = vi.spyOn(StageStore.prototype, 'latestVersion').mockResolvedValueOnce(parts as never)
+    asset.meta.partRig = 'biped'
+    const { hand, partRig } = await poseHandFields(asset, stage, settings, version, 'right')
+    read.mockRestore()
+    expect(partRig!.weapon).toEqual({ partId: 'weapon', tipId: 'weapon' })
+    partRig!.frames.forEach(({ parts: [weapon] }, i) => {
+      const [x, y] = hand!.hands.right![i]!.at
+      expect(weapon.pivot).toEqual([x, y])
+      const [tipX, tipY] = weapon.tips!.weapon
+      expect(Math.abs(Math.hypot(tipX - x, tipY - y) - 10)).toBeLessThan(1.5)
+    })
+    expect(hand!.frames).toEqual(hand!.hands.right)
   }, 60_000)
 
   it('앱에서 새로 만든 움직이는 캐릭터도 부위를 확정하기 전에 방향 그림을 손질에서 그린다', async () => {
