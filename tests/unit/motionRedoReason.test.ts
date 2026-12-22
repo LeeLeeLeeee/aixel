@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { PLAN_RESULT_TEXT } from '../../src/core/stages/plannedMotion'
 import type { MotionView } from '../../src/shared/motions'
 import { clearMotionRedoDraft, motionRedoDraftKey, motionRedoReason, parseMotionRedoRules, readMotionRedoDraft, saveMotionRedoDraft } from '../../src/renderer/stage/motionRedoReason'
 
@@ -50,6 +51,16 @@ describe('motionRedoReason', () => {
     expect(lines[0]).toContain('몸 너비가 다른 컷보다 작음')
     expect(lines[2]).toMatch(/바닥가+…, 지적한 부분을 자세와 기준 그림에 맞게 수정하게$/)
     expect(lines[2].length).toBeLessThan(600)
+  })
+
+  it('크기 막힘의 화면 안내 대신 고칠 점을 보낸다', () => {
+    const view = findings()
+    view.drawnBlocks = [`3번 컷 · ${PLAN_RESULT_TEXT.size}`]
+    view.rigFailures = []
+    view.review = null
+    const reason = motionRedoReason(view, ['c3'], rules)
+    expect(reason).toContain('머리와 몸을 기준 그림과 같은 크기로 그리게')
+    expect(reason).not.toContain('편집 메뉴')
   })
 
   it('고른 컷의 막힘과 그림 지적만 번호순으로 한 줄씩 채운다', () => {
