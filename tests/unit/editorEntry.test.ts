@@ -49,11 +49,10 @@ describe('편집기를 열고 돌아가기', () => {
     expect(editorReturnLabel(editor.back, false)).toBe('픽셀 손질로 돌아가기')
   })
 
-  // W74 wfix-d (W1-03): the library tab is the library's own state, so the address can still say 「팔레트」.
-  it('경로 탭에서 연 경로 그리기는 닫으면 경로 탭으로 돌아간다', () => {
+  it('경로 편집기를 닫으면 연 화면으로 돌아간다', () => {
     const fromPalette = { kind: 'library', tab: 'palettes' } as const
-    expect(pathEditorBack(fromPalette, {})).toEqual({ kind: 'library', tab: 'paths' })
-    expect(pathEditorBack(fromPalette, { open: { pathId: 'p1', revision: 1 } })).toEqual({ kind: 'library', tab: 'paths' })
+    expect(pathEditorBack(fromPalette, {})).toBe(fromPalette)
+    expect(pathEditorBack(fromPalette, { open: { pathId: 'p1', revision: 1 } })).toBe(fromPalette)
     // 새 에셋 만들기의 「선으로 모양 그리기」 has a target and goes back to the form as it was.
     const shape = { use: 'effectShape', target: { kind: 'valueLayer', assetId: null, name: '불꽃' } } as const
     expect(pathEditorBack({ kind: 'library' }, shape)).toEqual({ kind: 'library' })

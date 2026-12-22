@@ -302,7 +302,7 @@ export function ValueEffectsWorkspace(p: {
             <button type="button" className="ws-btn" onClick={() => p.onMove(layerIndex, 1)} disabled={layers[layerIndex + 1]?.order === undefined || (layers[layerIndex + 1].order < 0) !== (selected.order < 0)}>아래로</button>
             <button type="button" className="ws-btn" onClick={() => p.onCopy(layerIndex)}>복제</button>
             <button type="button" className="ws-btn" onClick={() => p.onLayers(layers.filter(({ id }) => id !== selected.id), '레이어 지우기')}>지우기</button>
-            {selected.style === 'stroke' ? <button type="button" className="ws-btn" onClick={p.onDrawPath}>경로 그리기</button> : null}
+            {selected.style === 'stroke' ? <button type="button" className="ws-btn" onClick={p.onDrawPath}>경로 고르기</button> : null}
           </div>
           <div className="d4-actions">
             <button type="button" className="ws-btn" onClick={p.onSeed}>다른 모양</button>

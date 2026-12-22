@@ -5,7 +5,7 @@ import type { OpenTarget } from './Library'
 import { ASSET_BODY_EXAMPLES, bodyPlan, type BodyExample, type StartBody } from '../../shared/bodyPlan'
 import { bodySizeLine, bodySizeSummary, gameSizeProblem, type BodyGameSize } from '../../shared/bodySize'
 import type { BodyPlanList } from '../../shared/mannequinLibrary'
-import type { AssetOutputChoice } from '../../shared/assetInputs'
+import { PICTURE_SET_LABEL, type AssetOutputChoice } from '../../shared/assetInputs'
 import type { AssetRow } from '../../shared/api'
 import { DIRECTION_SET_LABELS, DIRECTION_SETS, directionSetWhy, type DirectionSetName } from '../../shared/rig'
 import { paintSettingsProblem } from '../../shared/paint'
@@ -76,11 +76,11 @@ function Section({ title, note, children }: { title: string; note?: string | nul
 // ── 새 에셋 만들기 ─────────────────────────────────────────
 
 const LAST_PROFILE_KEY = 'aixel.newAsset.gameId'
-const METHODS = ['픽셀', '가져온 그림 세트', '2D 그림', '3D'] as const
+const METHODS = ['픽셀', PICTURE_SET_LABEL, '2D 그림', '3D'] as const
 /** 4-2: what each method makes, shown under the picks for the picked one. */
 const METHOD_HINTS: Record<(typeof METHODS)[number], string> = {
   픽셀: 'AI 시안 · 팔레트',
-  '가져온 그림 세트': 'PNG 또는 그림 세트 폴더',
+  [PICTURE_SET_LABEL]: '가진 PNG를 AI 없이 들여옵니다. 다른 에셋의 시작할 그림으로 씁니다.',
   '2D 그림': '자유 색',
   '3D': '3D 렌더 → 픽셀 에셋 → 게임에 보내기'
 }
@@ -475,7 +475,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   useEffect(() => {
     if (!ask) return
     switchTo({ kind: ask.kind, effectMode: ask.effectMode })
-    const askedMethod = METHODS.find((m) => m === ask.method)
+    const askedMethod = METHODS.find((m) => m === (ask.method === '가져온 그림 세트' ? PICTURE_SET_LABEL : ask.method))
     if (askedMethod) setMethod(askedMethod)
     if (ask.batch !== undefined) setBatch(ask.batch)
     askedWall.current = ask.doorWall ?? null
@@ -773,7 +773,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     setKindForm((form) => ({ ...form, frameWidth: String(template.canvas.width), frameHeight: String(template.canvas.height) }))
     setRequest(template.request)
   }, [])
-  const importing = !specialEffect && method === '가져온 그림 세트'
+  const importing = !specialEffect && method === PICTURE_SET_LABEL
   const modeling = !specialEffect && method === '3D'
   const sceneWhy = kind === 'character' ? null : '3D는 지금 캐릭터만 만들 수 있습니다.'
   const glbFileName = glb?.split(/[\/\\]/).at(-1) ?? ''
@@ -1447,11 +1447,13 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
                 <button type="button" className="pill" aria-pressed={effectStart === 'template'} onClick={() => setEffectStart('template')}>템플릿에서 시작</button>
               </div>
               {effectStart === 'template' ? <div className="value-start-shapes" aria-label="시작 모양">
+                <button type="button" className="pill value-create-shape" onClick={() => setEffectStart('direct')}>+ 새 모양 만들기</button>
                 {shapes.map((shape) => <button key={shape.id} type="button" className="pill" aria-pressed={shape.id === shapeId}
                   onClick={() => setShapeId(shape.id)}><EffectPicture layers={shape.layers} palettes={{ game: palette.colors ?? undefined }} />
                   <span>{shape.name}{shape.builtin ? '' : ' · 내가 만듦'}</span>
                 </button>)}
               </div> : null}
+              <p className="hint">만든 모양은 값 편집기의 「시작 모양으로 저장」에서 다시 쓸 수 있습니다.</p>
               {effectStart === 'template' && shapeGone && !shapeId ? <p className="hint hint-warn">시작 모양 삭제됨 · {shapeGone}</p> : null}
               {effectStart === 'template' ? <div className="pill-row">
                 <button type="button" className="btn" disabled={!effectNav || busy} onClick={() => {

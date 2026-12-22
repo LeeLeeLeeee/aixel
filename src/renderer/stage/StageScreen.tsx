@@ -1478,6 +1478,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     </fieldset>
   ) : null
   const importSet = async (folder: boolean): Promise<void> => {
+    if (stage.draft && !window.confirm('작업본의 그림을 바꿀까요?')) return
     const path = await window.aixelStageSetup.choosePictureSet(folder)
     if (!path) return
     setImportingSet(true)
