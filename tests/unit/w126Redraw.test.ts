@@ -19,7 +19,7 @@ import { confirmMotion, listMotions, motionStageId, openMotion, readMotion, reco
 import { stageGraph } from '../../src/core/stages/kinds'
 import { savePlannedCuts, readPlanRules } from '../../src/core/stages/plannedMotion'
 import { processPicture } from '../../src/core/stages/picturePixels'
-import type { RunPicturePixels } from '../../src/core/stages/plannedRuns'
+import { farSide, type RunPicturePixels } from '../../src/core/stages/plannedRuns'
 import type { HeldArm } from '../../src/shared/heldArm'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
 import { motionPictureWords } from '../../src/shared/motions'
@@ -126,6 +126,13 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     expect(back[2]).toContain('화면 오른쪽 발을 앞에 두고 두 발로 디딤, 때리는 팔(화면 오른쪽 팔)은 앞(화면 안쪽)으로 쭉 뻗음')
     const { cli } = await run('공격-e', { kind: 'stage' })
     expect(cli.prompt).toContain('이 캐릭터의 옆모습입니다')
+    // W132: a far hand is told its colour by the face, or by the near hand where no face is seen.
+    expect(cli.prompt).toContain('색은 옮기지 마세요. 먼 쪽 손과 팔도 얼굴과 같은 살색으로 칠하고, 어둡게 할 때는 reference-01.png의 살에 이미 쓰인 그늘색만 쓰세요.')
+    const behind = (await run('공격-n', { kind: 'stage' })).cli.prompt
+    expect(behind).toContain('색은 옮기지 마세요. 먼 쪽 손과 팔도 가까운 쪽 손과 팔과 같은 색으로 칠하고')
+    expect(behind).not.toContain('얼굴과 같은')
+    expect(farSide({ template: 'humanoid', templateVersion: 1 }, true)).toBe('얼굴 보임')
+    expect(farSide({ template: 'quadruped', templateVersion: 1 }, true)).toBe('다른 몸')
     // What the game puts in the hand swings with that arm; the other hand only holds.
     const settings = await readMotion(await stageOf('공격-e'))
     const frames = settings.aiPlan!.cuts.map(({ cutId }) => ({ id: cutId }))

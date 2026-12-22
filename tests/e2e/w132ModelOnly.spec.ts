@@ -18,12 +18,11 @@ requirePrereqs('python')
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
 
 /** The pictures the stand-in AI answers with: one person seen from the front, the right and the back (or the side). */
-async function drawPictures(dir: string, camera: 'top-down' | 'side') {
+async function drawPictures(dir: string, camera: 'top-down' | 'side', armsOut: boolean) {
   const box = blankImage(64, 64)
   for (let y = 8; y < 56; y++) for (let x = 26; x < 38; x++) setPixel(box, x, y, '#c0602e')
   const base = camera === 'side' ? 'e' as const : 's' as const
-  // A new character asks for the 팔 벌림 pose.
-  const fit = drawPoseFit('humanoid', camera === 'side' ? { azimuth: 270, elevation: 0 } : { azimuth: 0, elevation: 30 }, box, true)
+  const fit = drawPoseFit('humanoid', camera === 'side' ? { azimuth: 270, elevation: 0 } : { azimuth: 0, elevation: armsOut ? 30 : 50 }, box, armsOut)
   const save = (name: string, facing: typeof fit) =>
     writeFile(join(dir, `${name}.png`), encodePng(magnify(guideImage(facing, facing.rest, 64, 64, { joints: false }), 16)))
   await mkdir(dir, { recursive: true })
@@ -31,8 +30,9 @@ async function drawPictures(dir: string, camera: 'top-down' | 'side') {
   if (camera === 'top-down') for (const to of ['e', 'n'] as const) await save(to, fitFacing(fit, base, to))
 }
 
-for (const { camera, view, name } of [
-  { camera: 'top-down', view: 'top', name: '탑다운' }, { camera: 'side', view: 'side', name: '옆모습' }
+for (const { camera, view, name, armsOut } of [
+  { camera: 'top-down', view: 'top', name: '탑다운', armsOut: false }, { camera: 'top-down', view: 'top', name: '팔 벌린 탑다운', armsOut: true },
+  { camera: 'side', view: 'side', name: '옆모습', armsOut: false }
 ] as const) test(`W132: 새 ${name} 캐릭터를 부위 확정 없이 걷기까지 만든다`, async ({}, testInfo) => {
   test.setTimeout(300_000)
   registerBuiltinMethods()
@@ -40,7 +40,7 @@ for (const { camera, view, name } of [
   const root = fixture.library.root
   const dir = join(root, '..')
   const pictures = join(dir, 'pictures')
-  await drawPictures(pictures, camera)
+  await drawPictures(pictures, camera, armsOut)
   await writeFile(join(libraryPaths.profiles(root), 'game.json'), JSON.stringify({
     schemaVersion: 1, gameId: 'game', version: 1, view, camera, referenceHeight: 48, tileSize: null,
     palette: null, style: null, characters: [], items: []
@@ -62,7 +62,7 @@ for (const { camera, view, name } of [
     await page.evaluate(() => localStorage.setItem('aixel.runTool', 'codex'))
     let n = 0
     const shot = (what: string) => {
-      const file = `${camera}-${String(++n).padStart(2, '0')}-${what}.png`
+      const file = `${camera}${armsOut ? '-arms-out' : ''}-${String(++n).padStart(2, '0')}-${what}.png`
       return page.screenshot({ path: process.env.AIXEL_E2E_SHOTS ? join(process.env.AIXEL_E2E_SHOTS, file) : testInfo.outputPath(file) })
     }
     const next = page.locator('.ws-next')
@@ -78,6 +78,9 @@ for (const { camera, view, name } of [
       await page.getByLabel('요청 글', { exact: true }).fill('우편배달부')
       await button(page, '사람형 (두발)').click()
       await expect(page.getByLabel('이 캐릭터의 목표')).toHaveValue('move')
+      await page.getByRole('button', { name: /^초기 자세/ }).click()
+      await expect(button(page, camera === 'side' ? '앞뒤로 조금 벌리기' : '팔 내리기')).toHaveAttribute('aria-pressed', 'true')
+      if (armsOut) await button(page, '팔 벌리기').click()
       await shot('new')
       await button(page, '시안 요청 · AI').click()
       await page.locator('.dw-candidates').getByRole('button', { name: '시안 1', exact: true }).click({ timeout: 60_000 })
@@ -136,10 +139,12 @@ for (const { camera, view, name } of [
       await page.locator('.ws-todo').getByRole('button', { name: '받기', exact: true }).click({ timeout: 60_000 })
       await next.filter({ hasText: /확정/ }).click()
       await expect.poll(() => latest('07-directions')).toBe(1)
+      if (!armsOut) await expect(step('stand')).toHaveAttribute('data-status', '해당 없음')
+      await expect(next).toHaveText(armsOut ? '서 있기 만들기' : '동작 추가')
       await shot('directions-confirmed')
     })
-    // A 탑다운 character starts with its arms out, so the game needs a standing picture; it is drawn without 부위 too.
-    if (camera === 'top-down') await test.step('서 있기', async () => {
+    // A character drawn with its arms out needs a standing picture; it is drawn without 부위 too.
+    if (armsOut) await test.step('서 있기', async () => {
       await step('stand').click()
       await draw('stand', 1)
     })

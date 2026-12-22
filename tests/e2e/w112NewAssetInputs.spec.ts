@@ -46,6 +46,7 @@ const CASES: Record<string, (page: Page) => Promise<void>> = {
     await openPart(page, 'view')
     await page.locator('#new-directions').selectOption('quarter')
     await openPart(page, 'pose')
+    await pick(page, '팔 벌리기')
     const hand = page.getByRole('slider', { name: '왼팔 끝 끌기' })
     await hand.focus()
     await page.keyboard.press('ArrowUp')
@@ -76,6 +77,8 @@ const CASES: Record<string, (page: Page) => Promise<void>> = {
   },
   '캐릭터 키 따로': async (page) => {
     await game(page, 'quarter')
+    await openPart(page, 'pose')
+    await pick(page, '팔 벌리기')
     await openPart(page, 'size')
     await page.getByLabel('이 캐릭터만 키 따로 정하기').check()
     await page.getByLabel('캐릭터 키 (px)').fill('60')

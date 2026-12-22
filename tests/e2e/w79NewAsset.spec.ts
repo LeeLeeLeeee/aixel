@@ -509,6 +509,7 @@ test('새 캐릭터의 팔 끝을 끌어 시안 요청에 보냅니다', async (
       await requestField(page).fill('철갑을 입고 길을 안내하는 기사')
       await openPart(page, 'pose')
       const pose = page.locator('.new-stage-panel')
+      await pose.getByRole('button', { name: '팔 벌리기' }).click()
       const handle = page.getByRole('slider', { name: '오른팔 끝 끌기' })
       await expect(handle).toBeVisible()
       await handle.scrollIntoViewIfNeeded()

@@ -292,6 +292,7 @@ export function SendTask({ root, assetId, assetName, view, onLibrary, onMotions,
             })}
             {preview?.viewpointNote && <p className="hint">{preview.viewpointNote}</p>}
             {preview?.scaleNote && <p className="hint">{preview.scaleNote}</p>}
+            {preview?.standNote && <p className="hint hint-warn">{preview.standNote}</p>}
             {rows.some(row => row.sideUnknown) && <p className="hint hint-warn">{UNKNOWN_HAND_SIDE_NOTE}</p>}
             {rows.length ? (
               <div className="send-plan-scroll"><SendPlanTable rows={rows} selected={selected} labels={labels} onSelect={setSelectedId} /></div>

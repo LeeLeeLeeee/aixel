@@ -352,6 +352,7 @@ export async function readExportPreview(lib: Library, assetId: string, selected?
     const olderSourceMotions = rows.filter(({ kind, olderSource }) => kind === 'motion' && olderSource).map(({ name }) => name)
     const set = selection.directions?.document.directions
     return { ...overview, rows, sideView, blockers, ...notes, expectedVersions, olderSourceMotions, omittedPriorMotions,
+      ...(selection.standNote && { standNote: selection.standNote }),
       ...(set && { baseDirection: set.base, gameDirections: DIRECTION_SETS[set.set].allowed }) }
   }))
 }

@@ -408,6 +408,15 @@ describe('픽셀 캐릭터 단계 지도', () => {
     expect(characterSteps(character(drawing), []).find((s) => s.kind === 'blocks')).toMatchObject({ status: '선택', add: true })
   })
 
+  it('앱이 놓은 첫 모형은 손대기 전까지 하던 일로 세지 않는다 (W132)', () => {
+    const model: StageView = { ...stage('mannequin'), state: 'working', draft: { matchesLatest: false } as StageView['draft'] }
+    const status = (pose: 'fit' | 'calculate', blocks?: 'draft') => characterSteps({ ...character([...drawing, model]), goal: 'move', ...(blocks && { blocks }),
+      pose: { status: pose } as CharacterTasksView['pose'] }, []).find((s) => s.kind === 'blocks')!.status
+    expect(status('fit')).toBe('추천')
+    expect(status('fit', 'draft')).toBe('지금')
+    expect(status('calculate')).toBe('끝')
+  })
+
   it('방향을 추가할 수 있는 경우에만 방향 칸에 더하기를 표시한다', () => {
     const view = character(drawing)
     const direction = () => characterSteps(view, []).find((s) => s.kind === 'directions')

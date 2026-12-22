@@ -508,7 +508,17 @@ describe('B13 묶음에 더하는 것', () => {
 
       await f.addMotion('IDLE')
       expect((await f.preview()).blockers).toEqual([])
+      // W132: a direction without its own 서 있기 is told, not held back.
+      const bare = await fixture()
+      await setMeta(bare, (meta) => { meta.initialPose = initialPose })
+      await bare.drawDirections('ne')
+      await bare.addMotion('대기')
+      expect(await bare.preview()).toMatchObject({ blockers: [], standNote: expect.stringContaining('「서 있기」 그림이 없어 게임에서 팔을 벌리고 섭니다.') })
+      await bare.addMotion('대기-ne', { dir: 'ne', of: '대기' })
+      expect((await bare.preview()).standNote).toBeUndefined()
+      expect((await bare.preview()).standNote).toBeUndefined()
       await setMeta(f, (meta) => { meta.initialPose = 'down' })
+      expect((await f.preview()).standNote).toBeUndefined()
       const other = await fixture()
       expect((await other.preview()).blockers).toEqual([])
 
