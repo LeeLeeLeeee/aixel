@@ -6,7 +6,7 @@ import {
 } from '../../shared/styles'
 import { StyleImageInput } from '../common/StyleImageInput'
 import { styleDraftSaver } from '../common/styleDraftSaver'
-import { TopBar } from '../common/TopBar'
+import { LibraryEditorFrame } from './LibraryEditorFrame'
 import { useProfileRefresh } from '../useFocus'
 import { StyleFieldsForm } from './StyleFieldsForm'
 import { StyleError, StyleUseList } from './StyleLibraryParts'
@@ -432,18 +432,19 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
     {added && <span className="style-note" role="status">{added}</span>}
   </section>
 
-  return <div className="app style-editor">
-    <TopBar root={root} localWork={inference === 'running' ? '초안 채우는 중' : activity === 'test' ? '시험 그림 그리는 중' : undefined}
-      leaveForError={(open) => {
-        if (busy) return false
-        void leave(open)
-        return true
-      }}
-      crumbs={[
-        { label: '라이브러리', onClick: () => void leave(onLibrary), disabledWhy: busy ? '처리 중' : null },
-        { label: '화풍', onClick: () => void leave(onBack), disabledWhy: busy ? '처리 중' : null },
-        { label: title }
-      ]} />
+  return <LibraryEditorFrame className="style-editor" onLeave={(open) => {
+    if (busy || leaveConfirmation) return false
+    void leave(open)
+    return true
+  }} top={{
+    root,
+    localWork: inference === 'running' ? '초안 채우는 중' : activity === 'test' ? '시험 그림 그리는 중' : undefined,
+    crumbs: [
+      { label: '라이브러리', onClick: () => void leave(onLibrary), disabledWhy: busy ? '처리 중' : null },
+      { label: '화풍', onClick: () => void leave(onBack), disabledWhy: busy ? '처리 중' : null },
+      { label: title }
+    ]
+  }}>
     <header className="style-editor-heading">
       <h1>{title}</h1>
       <span className="style-note" role="status">{saved
@@ -518,7 +519,9 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
           if (inference === 'running') void stopInference()
           else void leave(onBack)
         }}>{saved ? '취소' : '그만두기'}</button>
-        {draft && <button type="button" className="btn" disabled={busy} onClick={() => void leave(onBack, true)}>초안 버리기</button>}
+        {draft && <button type="button" className="btn" disabled={busy} onClick={() => {
+          if (window.confirm('화풍 초안을 버릴까요?')) void leave(onBack, true)
+        }}>초안 버리기</button>}
         {dirty && leaveConfirmation && <>
           <span className="style-warning" role="status">저장하지 않은 수정이 있습니다.</span>
           <button type="button" className="btn" disabled={busy} onClick={() => void leave(leaveConfirmation, true)}>수정 버리고 나가기</button>
@@ -541,5 +544,5 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
             onClick={() => void save()}>{saved ? dirty ? `새 판 저장 · ${saved.version + 1}판` : '저장' : '저장 · 1판'}</button>}
       </div>
     </footer>
-  </div>
+  </LibraryEditorFrame>
 }

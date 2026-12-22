@@ -75,13 +75,15 @@ export function parseEffectSet(value: unknown, setId: string): EffectSetFile {
   const raw = asRecord(value, '묶음')
   if (raw.schemaVersion !== 1) throw new Error('묶음의 저장 형식 판을 읽을 수 없습니다.')
   if (raw.setId !== setId) throw new Error(`묶음 id가 폴더 이름 ${setId}와 다릅니다.`)
+  const updatedAt = asString(raw.updatedAt, '묶음 updatedAt')
   const file: EffectSetFile = {
     schemaVersion: 1, setId,
     name: asString(raw.name, '묶음 이름'),
     version: asInt(raw.version, '묶음 판 번호', 0),
     phases: parsePhases(raw.phases),
     preview: parsePreview(raw.preview),
-    updatedAt: asString(raw.updatedAt, '묶음 updatedAt')
+    createdAt: typeof raw.createdAt === 'string' && raw.createdAt ? raw.createdAt : updatedAt,
+    updatedAt
   }
   if (typeof raw.template === 'string' && raw.template in SET_TEMPLATE_DATA) file.template = raw.template as SetTemplateId
   if (raw.variantOf !== undefined) {
@@ -232,7 +234,10 @@ export async function listEffectSets(lib: Library): Promise<EffectSetSummary[]> 
         setId: id, name: view.file.name, version: view.file.version,
         filled: view.phases.filter((p) => p.ref).length,
         newer: view.phases.filter((p) => p.newer !== null).length,
+        changed: view.changed,
+        blocked: view.phases.filter((p) => p.problem).length,
         variantOf: view.file.variantOf?.name ?? null,
+        createdAt: view.file.createdAt,
         updatedAt: view.file.updatedAt,
         sent: view.sent
       })
@@ -261,12 +266,13 @@ async function saveNextVersion(lib: Library, file: EffectSetFile): Promise<Effec
   return next
 }
 
-async function writeNewSet(lib: Library, input: Omit<EffectSetFile, 'schemaVersion' | 'setId' | 'version' | 'updatedAt'>): Promise<string> {
+async function writeNewSet(lib: Library, input: Omit<EffectSetFile, 'schemaVersion' | 'setId' | 'version' | 'createdAt' | 'updatedAt'>): Promise<string> {
   const name = input.name.trim()
   if (!name) throw new Error('묶음 이름을 적어 주세요.')
   const setId = randomUUID()
   await mkdir(join(setDir(lib, setId), 'versions'), { recursive: true })
-  await saveNextVersion(lib, { schemaVersion: 1, setId, version: 0, updatedAt: '', ...input, name })
+  const createdAt = new Date().toISOString()
+  await saveNextVersion(lib, { schemaVersion: 1, setId, version: 0, createdAt, updatedAt: createdAt, ...input, name })
   return setId
 }
 

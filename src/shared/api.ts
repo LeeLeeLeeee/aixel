@@ -1,11 +1,13 @@
 /** What the window can ask the main process for. Plain data only. */
 
+import type { EffectSetSummary } from './effectSets'
 import type { ExpectedExportVersions, ExportPreviewResult } from './exportPreview'
 import type { LayeredSendPreview } from './layered/types'
 import type { MigrationHold } from './migration'
 
 export interface AssetRow {
   assetId: string
+  createdAt: string | null
   name: string
   kindLabel: string
   method?: string
@@ -45,6 +47,7 @@ export interface LibraryView {
   name: string
   libraryId: string
   assets: AssetRow[]
+  effectSets: EffectSetSummary[]
 }
 
 export type LibraryResult = { ok: true; library: LibraryView } | { ok: false; error: string } | { ok: false; error: null }

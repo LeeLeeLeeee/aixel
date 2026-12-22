@@ -35,9 +35,9 @@ afterEach(() => {
 
 const row = (assetId: string, name: string): AssetRow => ({
   assetId, name, kindLabel: '캐릭터', methodLabel: '픽셀', stageLabel: '디자인', migrationState: null, stateText: '', exportText: '아직 안 보냄',
-  exportDate: null, preview: null, previewSize: null, problem: null, kind: 'character'
+  createdAt: null, exportDate: null, preview: null, previewSize: null, problem: null, kind: 'character'
 })
-const result: LibraryResult = { ok: true, library: { root: '/lib', name: '온보딩', libraryId: 'l1', assets: [row('a', '톨'), row('b', '녹 병정')] } }
+const result: LibraryResult = { ok: true, library: { root: '/lib', name: '온보딩', libraryId: 'l1', effectSets: [], assets: [row('a', '톨'), row('b', '녹 병정')] } }
 
 const renderLibrary = (): string => renderToStaticMarkup(h(StageSettingsProvider, null, h(Library, {
   result, onResult: () => {}, onOpen: () => {}, onOpenDoc: () => {}, bodies: null, onOpenBody: () => {}, onBodiesChanged: () => {},

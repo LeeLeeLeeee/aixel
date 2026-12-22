@@ -4,6 +4,7 @@ import { basename, join, resolve } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import { readCheckSettings, readLibraryCheckDefaults } from '../../src/core/checkSettings'
 import { previewCleanup } from '../../src/core/cleanup'
+import { createEffectSet } from '../../src/core/effectSets'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { importPicture } from '../../src/core/importPicture'
 import { libraryPaths, listAssetIds } from '../../src/core/library'
@@ -60,6 +61,8 @@ test('L01 라이브러리 탭, 폴더 취소, 검색과 상태 거르기', async
   try {
     await fixture.run(async (page, app) => {
       await expect(rows(page)).toHaveCount(9)
+      await expect(tab(page, '경로')).toHaveCount(0)
+      await expect(tab(page, '스킬 그림 묶음')).toHaveCount(0)
       const header = page.locator('.page-head .sub')
       await expect(header).toHaveText(basename(fixture.library.root) + ' 폴더 · 에셋 9개')
       await expect(header).toHaveAttribute('title', fixture.library.root)
@@ -68,7 +71,7 @@ test('L01 라이브러리 탭, 폴더 취소, 검색과 상태 거르기', async
       await open.click()
       await expect(open).toBeEnabled()
       await expect(header).toHaveAttribute('title', fixture.library.root)
-      for (const [label, heading] of [['내보내기', '내보내기'], ['팔레트', '팔레트'], ['경로', '경로'], ['스킬 그림 묶음', '스킬 그림 묶음'], ['몸 틀', '몸 틀'], ['정리', '라이브러리 정리']]) {
+      for (const [label, heading] of [['내보내기', '내보내기'], ['팔레트', '팔레트'], ['몸 틀', '몸 틀'], ['정리', '라이브러리 정리']]) {
         await tab(page, label).click()
         await expect(tab(page, label)).toHaveAttribute('aria-selected', 'true')
         await expect(page.getByRole('tabpanel', { name: label, exact: true }).getByRole('heading', { name: heading, exact: true })).toBeVisible()
@@ -530,29 +533,29 @@ test('팔레트를 쓰는 게임을 구분하고 편집기를 연 채 다시 읽
       for (const name of names) await expect(paletteCard(page).getByRole('status')).toContainText(name)
       await button(page, '게임 색').click()
       const title = page.getByRole('heading', { name: '게임 색', exact: true })
-      const summary = page.locator('.page-head .sub')
       const note = page.locator('.pal-note')
-      const refresh = button(page, '쓰는 곳 다시 읽기')
-      await expect(refresh).toBeEnabled()
-      await expect(summary).toContainText('게임 3')
+      const refresh = button(page, '쓰는 곳 다시 확인')
+      await expect(refresh).toHaveCount(0)
       await button(page, '팔레트 지우기').click()
+      await expect(refresh).toBeEnabled()
       for (const name of names) await expect(note).toContainText(name)
+      if (process.env.W102_SHOTS) await page.screenshot({ path: join(process.env.W102_SHOTS, 'a-palette-delete.png') })
 
       const [first, ...remaining] = profiles
       await writeJsonAtomic(profilePath(first.gameId), { ...first, paletteRef: null })
-      await expect(summary).toContainText('게임 2')
       await expect(note).not.toContainText(names[0])
       // Exercise the explicit refresh even when profile change events are unavailable.
       await page.evaluate(() => window.aixelStageSetup.watchProfiles(null))
       const name = page.getByLabel('팔레트 이름')
       await name.fill('아직 저장하지 않은 이름')
       for (const profile of remaining) await writeJsonAtomic(profilePath(profile.gameId), { ...profile, paletteRef: null })
-      await expect(summary).toContainText('게임 2')
+      await expect(note).toContainText(names[1])
       await refresh.click()
-      await expect(summary).toContainText('게임 0')
+      await expect(refresh).toHaveCount(0)
       await expect(note).not.toContainText('지울 수 없음')
       await expect(title).toBeVisible()
       await expect(name).toHaveValue('아직 저장하지 않은 이름')
+      await name.fill('게임 색')
       await button(page, '팔레트 지우기').click()
       await expect(note).toContainText('되돌릴 수 없음')
       await button(page, '모든 판 지우기').click()
@@ -607,27 +610,55 @@ test('L09 기준을 바꾸면 이전 미리보기가 잠기고 오래된 미사�
   }
 })
 
-test('L14 상태를 읽은 뒤 이름순에서 내 차례 우선 정렬로 한 번만 바뀐다', async () => {
+test('L14 만든 순과 이름순은 다시 읽어도 자리를 지키고 할 일 순은 기억한다', async () => {
   const fixture = await lnFixture('목록 정렬')
   try {
-    for (const [name, confirmed] of [['가방', true], ['나무', true], ['다리', false], ['라임', false], ['마차', false], ['바위', true]] as const) {
-      await picture(fixture, name, confirmed)
-    }
-    await fixture.run(async (page, app) => {
-      await app.context().addInitScript(`
-        window.rowOrders = []
-        const note = () => {
-          const order = [...document.querySelectorAll('tr.asset-row .name-link')].map(node => node.textContent.trim()).join(',')
-          if (order && window.rowOrders.at(-1) !== order) window.rowOrders.push(order)
-        }
-        new MutationObserver(note).observe(document, { subtree: true, childList: true, characterData: true })
-      `)
+    const lib = fixture.library
+    await picture(fixture, '가방', true)
+    await picture(fixture, '다리', false)
+    await createEffectSet(lib, { template: 'empty', name: '나무 묶음' })
+    await fixture.run(async (page) => {
+      const order = page.getByLabel('목록 순서')
+      const kind = page.getByLabel('에셋 종류')
+      const search = page.getByPlaceholder('이름으로 찾기')
+      await expect(tab(page, '에셋 3')).toBeVisible()
+      await expect(order).toHaveValue('created')
+      await expect(names(page)).toHaveText(['나무 묶음', '다리', '가방'])
+      await expect(row(page, '다리')).toContainText('내 차례')
       await page.reload()
-      await expect(rows(page)).toHaveCount(6)
-      for (const name of ['다리', '라임', '마차']) await expect(row(page, name)).toContainText('내 차례')
-      for (const name of ['가방', '나무', '바위']) await expect(row(page, name)).toContainText('할 일 없음')
-      await expect(names(page)).toHaveText(['다리', '라임', '마차', '가방', '나무', '바위'])
-      expect(await page.evaluate('window.rowOrders')).toEqual(['가방,나무,다리,라임,마차,바위', '다리,라임,마차,가방,나무,바위'])
+      await expect(names(page)).toHaveText(['나무 묶음', '다리', '가방'])
+      if (process.env.W102_SHOTS) await page.screenshot({ path: join(process.env.W102_SHOTS, 'a-library.png') })
+
+      await order.selectOption('name')
+      await expect(names(page)).toHaveText(['가방', '나무 묶음', '다리'])
+      await page.reload()
+      await expect(order).toHaveValue('name')
+      await expect(names(page)).toHaveText(['가방', '나무 묶음', '다리'])
+
+      await order.selectOption('todo')
+      await expect(names(page)).toHaveText(['다리', '가방', '나무 묶음'])
+      await page.reload()
+      await expect(order).toHaveValue('todo')
+      await expect(names(page)).toHaveText(['다리', '가방', '나무 묶음'])
+
+      await createEffectSet(lib, { template: 'fireball', name: '불덩이 묶음' })
+      await page.reload()
+      await tab(page, '내보내기').click()
+      await button(page, '묶음 화면으로').click()
+      const assetTab = page.getByRole('tab', { name: /^에셋 / })
+      await expect(assetTab).toHaveAttribute('aria-selected', 'true')
+      await expect(kind.locator('option:checked')).toHaveText('스킬 그림 묶음')
+      await expect(names(page)).toHaveText(['나무 묶음', '불덩이 묶음'])
+      await search.fill('없는 묶음')
+      await expect(rows(page)).toHaveCount(0)
+      await expect(page.getByText('맞는 에셋 없음')).toBeVisible()
+      await search.fill('나무')
+      await button(page, '나무 묶음').click()
+      await expect(page.getByTestId('set-head')).toContainText('1판')
+      if (process.env.W102_SHOTS) await page.screenshot({ path: join(process.env.W102_SHOTS, 'a-effect-set.png') })
+      await expect(assetTab).toBeVisible()
+      await tab(page, '팔레트').click()
+      await expect(tab(page, '팔레트')).toHaveAttribute('aria-selected', 'true')
     })
   } finally {
     await fixture.dispose()

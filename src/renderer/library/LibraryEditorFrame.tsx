@@ -2,10 +2,10 @@ import { createContext, useContext, useLayoutEffect, type ComponentProps, type R
 import { TopBar } from '../common/TopBar'
 import './libraryEditorFrame.css'
 
-export type LibTab = 'assets' | 'export' | 'palettes' | 'styles' | 'paths' | 'sets' | 'bodies' | 'motions' | 'cleanup'
+export type LibTab = 'assets' | 'export' | 'palettes' | 'styles' | 'bodies' | 'motions' | 'cleanup'
 
 const LIB_TABS: readonly (readonly [LibTab, string])[] = [
-  ['assets', '에셋'], ['export', '내보내기'], ['palettes', '팔레트'], ['styles', '화풍'], ['paths', '경로'], ['sets', '스킬 그림 묶음'], ['bodies', '몸 틀'], ['motions', '자세·동작'], ['cleanup', '정리']
+  ['assets', '에셋'], ['export', '내보내기'], ['palettes', '팔레트'], ['styles', '화풍'], ['bodies', '몸 틀'], ['motions', '자세·동작'], ['cleanup', '정리']
 ]
 
 export function LibraryTabs({ tab, count, panel, onTab }: {

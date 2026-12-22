@@ -7,7 +7,7 @@ import {
 import { effectColors, recolorEffect, swapMap } from '../../shared/effectTemplates'
 import type { PathListItem } from '../../shared/effectPaths'
 import type { StartShape } from '../../shared/startShapes'
-import { TopBar } from '../common/TopBar'
+import { LibraryEditorFrame } from '../library/LibraryEditorFrame'
 import { EffectSendDialog } from './EffectSendDialog'
 import { EffectStageHost } from './EffectStage'
 import { EffectThumb, useLoadedImages } from './EffectThumb'
@@ -52,12 +52,19 @@ export function EffectSetScreen(props: EffectSetScreenProps): React.JSX.Element 
   const reload = (): void => void act(window.aixelEffectSets.read(root, setId))
   useEffect(reload, [root, setId])
 
+  const leave = (open: () => void): boolean => {
+    // Phase edits are already written to the working copy.
+    if (busy) return false
+    open()
+    return true
+  }
+  const close = (): void => { leave(onBack) }
+
   if (!view) {
     return (
-      <div className="app">
-        <TopBar crumbs={[{ label: '라이브러리', onClick: onBack }, { label: '스킬 그림 묶음' }]} root={root} />
+      <LibraryEditorFrame onLeave={leave} top={{ root, crumbs: [{ label: '라이브러리', onClick: close }, { label: '스킬 그림 묶음' }] }}>
         <main className="page"><p className="hint">{error ? `묶음을 읽지 못했습니다 · ${error}` : '묶음 읽는 중'}</p></main>
-      </div>
+      </LibraryEditorFrame>
     )
   }
 
@@ -71,8 +78,9 @@ export function EffectSetScreen(props: EffectSetScreenProps): React.JSX.Element 
   const sentNow = view.sent?.current === true
 
   return (
-    <div className="app effect-set-screen">
-      <TopBar crumbs={[{ label: '라이브러리', onClick: onBack }, { label: file.name }, { label: '스킬 그림 묶음' }]} root={root} />
+    <LibraryEditorFrame className="effect-set-screen" onLeave={leave} top={{ root, crumbs: [
+      { label: '라이브러리', onClick: close }, { label: file.name }, { label: '스킬 그림 묶음' }
+    ] }}>
       <div className="effect-set-head">
         <button type="button" className="btn" disabled={busy || !view.canUndo} onClick={() => void act(window.aixelEffectSets.undo(root, setId))}>되돌리기</button>
         <button type="button" className="btn" disabled={busy || !view.canRedo} onClick={() => void act(window.aixelEffectSets.redo(root, setId))}>다시 하기</button>
@@ -118,7 +126,7 @@ export function EffectSetScreen(props: EffectSetScreenProps): React.JSX.Element 
           onClose={() => setSending(false)}
           onEdit={(assetId) => { setSending(false); props.onEdit(assetId) }} onSent={reload} />
       ) : null}
-    </div>
+    </LibraryEditorFrame>
   )
 }
 

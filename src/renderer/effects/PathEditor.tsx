@@ -9,7 +9,7 @@ import { PATH_USES, PATH_USE_MEANINGS, shapePointInside, simplifyStroke, type Pa
 import type { PathAttached, PathEditorProps, PathTarget, TipTrack } from '../../shared/effectPaths'
 import type { EffectSetSummary } from '../../shared/effectSets'
 import type { StageCharacter, StageMotion } from '../../shared/effectStage'
-import { TopBar } from '../common/TopBar'
+import { LibraryEditorFrame } from '../library/LibraryEditorFrame'
 import {
   clampShapePoint, headAt, isTimed, motionCutAt, movePoint, nearestPoint, newWork, PATH_USE_WORDS, pathLength, retimeWork, reverseWork, SHAPE_SIZES, stampPoint,
   stampTime, timingLine, workFromPath, workToDraft, type DrawMethod, type PathWork
@@ -389,9 +389,12 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
   useEffect(() => { onDirty?.(dirty) }, [dirty, onDirty])
   useEffect(() => () => onDirty?.(false), [onDirty])
   const savedText = loading ? '읽는 중' : base ? (dirty ? `${base.latest}판 · 저장 전` : `${base.latest}판 저장됨`) : '저장 전'
-  const close = (): void => {
-    if (!busy && (!dirty || window.confirm('경로 변경을 저장하지 않았습니다. 버리고 돌아갈까요?'))) onClose()
+  const leave = (open: () => void): boolean => {
+    if (busy || (dirty && !window.confirm('경로 변경을 저장하지 않았습니다. 버리고 나갈까요?'))) return false
+    open()
+    return true
   }
+  const close = (): void => { leave(onClose) }
 
   /** 저장할 것이 있으면 새 판으로 저장하고 그 판을 돌려줍니다. */
   async function ensureSaved(): Promise<PathRef | null> {
@@ -451,8 +454,9 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
   const targetLabel = target ? targetWords(target) : ''
 
   return (
-    <div className="app">
-      <TopBar crumbs={[{ label: '라이브러리', onClick: close }, { label: '경로', onClick: close }, { label: name }]} root={root} />
+    <LibraryEditorFrame onLeave={leave} top={{ crumbs: [
+      { label: '라이브러리', onClick: close }, { label: '경로', onClick: close }, { label: name }
+    ], root }}>
       <main className="page path-page">
         <div className="path-bar">
           <button type="button" className="btn btn-sm" disabled={!history.past.length || busy} onClick={undo}>되돌리기</button>
@@ -624,6 +628,6 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
           </dialog>
         ) : null}
       </main>
-    </div>
+    </LibraryEditorFrame>
   )
 }

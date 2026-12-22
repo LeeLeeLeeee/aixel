@@ -3,9 +3,8 @@ import { MATERIAL_FINISH_STAGE } from '../../shared/tileKinds'
 import { CleanupCard } from './CleanupCard'
 import { BodyPlanCard, MannequinCard } from './MannequinCard'
 import { PaletteCard } from './PaletteCard'
-import { PathCard } from '../effects/PathCard'
-import { EffectSetCard } from '../effects/EffectSetCard'
-import { fixLeftPick, justMadeFirst, libraryPage, madeIds, madeSummary, unsentVersions, type BatchOutcome, type DesignStart, type LibraryPage, type MadeNotice } from './libraryModel'
+import { useEffectSetNav } from '../effects/effectSetNav'
+import { fixLeftPick, libraryPage, madeIds, madeSummary, unsentVersions, type BatchOutcome, type DesignStart, type LibraryPage, type MadeNotice } from './libraryModel'
 import { askDesignStep } from '../workspace/characterTabs'
 import { OUTCOME_CHIPS } from './BatchRows'
 import { hasBackForm, NewAssetScreen, type AskPick, type SketchCharacterFields } from './NewAssetScreen'
@@ -22,8 +21,8 @@ import { MOTION_ACTION_WORDS, RunNavContext } from '../common/RunsMenu'
 import { TopBar, useRunQueue } from '../common/TopBar'
 import { assetStatus, CHIP_WORDS, elapsedText, filterCounts, stepWords, todoOrder, type AssetStatus, type ChipTone, type FilterKey } from '../stage/words'
 import { StateChip } from '../stage/StateChip'
-import { useFocusCount, useProfileRefresh } from '../useFocus'
-import { LibraryTabs, type LibTab } from './LibraryEditorFrame'
+import { useProfileRefresh } from '../useFocus'
+import { LibraryEditorMenuContext, LibraryTabs, type LibTab } from './LibraryEditorFrame'
 import { StyleLibrary } from './StyleLibrary'
 import { StyleEditor } from './StyleEditor'
 import type { LibraryStyle, StyleTarget } from '../../shared/styles'
@@ -35,6 +34,44 @@ export type { SketchCharacterFields } from './NewAssetScreen'
 
 const THUMB = { width: 112, height: 72 }
 const FILTERS: FilterKey[] = ['all', 'mine', 'work', 'wait', 'changed', 'blocked']
+
+const ASSET_SORTS = [['created', '최근 만든 순'], ['name', '이름순'], ['todo', '할 일 순']] as const
+type AssetSort = typeof ASSET_SORTS[number][0]
+const ASSET_SORT_KEY = 'aixel:library-asset-sort'
+const SET_KIND = 'effect-set'
+const SET_LABEL = '스킬 그림 묶음'
+
+type ListRow = {
+  id: string
+  name: string
+  createdAt: string | null
+  kind: string
+  kindLabel: string
+  status: AssetStatus | null
+} & (
+  | { set: EffectSetSummary; row?: never }
+  | { set?: never; row: AssetRow; actions: MotionAction[]; design: ReturnType<typeof designSummary> }
+)
+
+function rememberedSort(): AssetSort {
+  const saved = localStorage.getItem(ASSET_SORT_KEY)
+  return saved === 'name' || saved === 'todo' ? saved : 'created'
+}
+
+function compareNames(a: ListRow, b: ListRow): number {
+  return a.name.localeCompare(b.name, 'ko') || a.id.localeCompare(b.id)
+}
+
+function setRow(set: EffectSetSummary): ListRow {
+  const tone = set.blocked ? 'blocked' : set.changed || set.newer ? 'changed' : null
+  return {
+    id: `set:${set.setId}`, name: set.name, createdAt: set.createdAt, kind: SET_KIND, kindLabel: SET_LABEL, set,
+    status: tone ? {
+      chip: { tone, text: CHIP_WORDS[tone] }, stageLabel: '', stageSub: '', openStageId: '',
+      text: set.blocked ? `고칠 단계 ${set.blocked}개` : set.changed ? '판으로 저장할 변경' : `새 판 있음 ${set.newer}개`
+    } : null
+  }
+}
 
 export interface OpenTarget {
   assetId: string
@@ -92,7 +129,7 @@ function useStageViews(library: LibraryView | null): { views: Map<string, StageV
 
 export type { LibTab } from './LibraryEditorFrame'
 
-export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpenDoc, bodies, onOpenBody, onBodiesChanged, onOpenPalette, initialDesign, initialBody, initialDoorWall, sketchId, sketchVisit, initialTab, onSketch }: {
+export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpenDoc, bodies, onOpenBody, onBodiesChanged, onOpenPalette, initialDesign, initialBody, initialDoorWall, sketchId, sketchVisit, initialTab, showList, onSketch }: {
   hidden?: boolean; result: LibraryResult | null; onResult: (r: LibraryResult) => void; onOpen: (t: OpenTarget) => void; onOpenDoc: (kind: MannequinDocKind, id: string) => void
   onOpenDesign?: (t: OpenTarget) => void
   /** M11b 몸 틀: the library's plans (new characters pick one), opening a user plan, and reading them again. */
@@ -107,6 +144,7 @@ export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpen
   sketchVisit?: number
   /** W66 (U2): the tab to open on, e.g. 팔레트 when coming back from a palette. */
   initialTab?: LibTab
+  showList?: boolean
   onSketch: (id?: string) => void
 }): React.JSX.Element {
   const [opening, setOpening] = useState(false)
@@ -118,7 +156,7 @@ export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpen
   // W66 (U6b): the list or the new-asset screen, the list's filter, and what 「N개 만들기」 just did. A form left for another
   // screen (a body plan, a render, 「시작 모양 관리」, 「선으로 모양 그리기」) comes back on the new-asset screen.
   const [page, dispatch] = useReducer(libraryPage, null, (): LibraryPage => ({
-    making: !!initialDesign || !!initialBody || hasBackForm(), filter: 'all', notice: null
+    making: !!initialDesign || !!initialBody || (!showList && hasBackForm()), filter: 'all', notice: null
   }))
   // The run menu can reopen the same sketch after a tab change, without remounting the library.
   useEffect(() => {
@@ -128,16 +166,15 @@ export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpen
   }, [sketchVisit])
   const filter = page.filter
   const setFilter = (key: FilterKey): void => dispatch({ type: 'filter', filter: key })
-  /** The assets 「N개 만들기」 made while this library was open: first in the list, marked 「방금 만듦」. */
+  /** The assets 「N개 만들기」 made while this library was open, marked 「방금 만듦」. */
   const [justMade, setJustMade] = useState<string[]>([])
   /** The new-asset screen's 「시안 다시 보내기」 for a line whose design request did not go. */
   const [resend, setResend] = useState<((assetId: string) => Promise<DesignStart>) | null>(null)
   const [resending, setResending] = useState<string | null>(null)
   const [search, setSearch] = useState('')
-  /**
-   * W65, W66g: what the new-asset screen is asked to show: the 스킬 그림 묶음 tab's 「새 묶음 만들기」 turns it to a set, and
-   * 「남은 줄 고치기」 (리뷰 2) to the table of the kind the notice's lines were made as.
-   */
+  const [kind, setKind] = useState('all')
+  const [sort, setSort] = useState(rememberedSort)
+  /** What the new-asset screen is asked to show, e.g. the table for 「남은 줄 고치기」. */
   const [ask, setAsk] = useState<AskPick | null>(null)
   const askFor = (pick: Omit<AskPick, 'n'>): void => setAsk((old) => ({ ...pick, n: (old?.n ?? 0) + 1 }))
   useEffect(() => {
@@ -190,9 +227,9 @@ export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpen
     return () => clearInterval(timer)
   }, [timing])
 
-  const rows = useMemo(() => {
+  const rows = useMemo<ListRow[]>(() => {
     if (!library) return []
-    return library.assets
+    const assets: ListRow[] = library.assets
       .map((asset) => {
         const character = asset.kind === 'character'
         const row = character && asset.stageLabel === '디자인' ? { ...asset, stageLabel: stepWords.design[0] } : asset
@@ -210,26 +247,37 @@ export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpen
         const design = row.kind === 'character' && row.method === 'pixel' && !row.migrationState
           ? designSummary(stages.find(({ def }) => def.id === '01-design'), queue?.designFailures?.[row.assetId])
           : null
-        return { row, name: row.name, status, actions, design }
+        return {
+          id: `asset:${row.assetId}`, name: row.name, createdAt: row.createdAt, kind: row.problem ? 'unknown' : row.kind ?? 'unknown',
+          kindLabel: row.problem ? '읽지 못함' : row.kindLabel, row, status, actions, design
+        }
       })
+    return [...assets, ...library.effectSets.map(setRow)]
   }, [library, views, runs, now, motionActions, queue])
-  // 사용성 28: the row order is fixed while the states load (by name, as no state is known), then sorted once when every
-  // asset and the run queue have answered. Later state changes keep the order until the library is read again.
-  const [order, setOrder] = useState<{ library: LibraryView; ids: string[] } | null>(null)
+  // In task order, keep positions until the next library read.
+  const [taskOrder, setTaskOrder] = useState<{ library: LibraryView; positions: Map<string, number> } | null>(null)
   const settled = read && queue !== null
   useEffect(() => {
-    if (!library || !settled || order?.library === library) return
-    setOrder({ library, ids: [...rows].sort(todoOrder).map(({ row }) => row.assetId) })
-  }, [library, settled, order, rows])
+    if (sort !== 'todo' || !library || !settled || taskOrder?.library === library) return
+    const ordered = [...rows].sort((a, b) => todoOrder(a, b) || compareNames(a, b))
+    setTaskOrder({ library, positions: new Map(ordered.map(({ id }, index) => [id, index])) })
+  }, [library, settled, sort, taskOrder, rows])
   const sorted = useMemo(() => {
-    const ids = order?.ids ?? []
-    const at = (id: string): number => { const i = ids.indexOf(id); return i < 0 ? ids.length : i }
-    // Before any order, and for an asset the order does not know yet, by name.
-    const byOrder = [...rows].sort((a, b) => at(a.row.assetId) - at(b.row.assetId) || a.name.localeCompare(b.name, 'ko'))
-    return justMadeFirst(byOrder, (r) => r.row.assetId, justMade)
-  }, [rows, order, justMade])
-  const counts = filterCounts(rows)
-  const shown = sorted.filter((r) => (filter === 'all' || r.status?.chip?.tone === filter) && (!search.trim() || r.name.includes(search.trim())))
+    const positions = taskOrder?.positions
+    const at = (row: ListRow): number => positions?.get(row.id) ?? Number.MAX_SAFE_INTEGER
+    return [...rows].sort((a, b) => {
+      if (sort === 'created') return (b.createdAt ?? '').localeCompare(a.createdAt ?? '') || compareNames(a, b)
+      if (sort === 'todo') return at(a) - at(b) || compareNames(a, b)
+      return compareNames(a, b)
+    })
+  }, [rows, sort, taskOrder])
+  const kinds = new Map(sorted.map((row) => [row.kind, row.kindLabel]))
+  kinds.set(SET_KIND, SET_LABEL)
+  const pickedKind = kinds.has(kind) ? kind : 'all'
+  const matching = sorted.filter((row) => (pickedKind === 'all' || row.kind === pickedKind)
+    && row.name.toLocaleLowerCase('ko').includes(search.trim().toLocaleLowerCase('ko')))
+  const counts = filterCounts(matching)
+  const shown = matching.filter((row) => filter === 'all' || row.status?.chip?.tone === filter)
 
   // W66g 리뷰 5: another library: the last one's notice, its 「시안 다시 보내기」 and its 「방금 만듦」 marks go.
   const root = library?.root ?? null
@@ -239,6 +287,7 @@ export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpen
     setResend(null)
     setResending(null)
     setJustMade([])
+    setKind('all')
     setSavedStyle(null)
     setStyleEditor(null)
   }, [root])
@@ -249,6 +298,7 @@ export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpen
       setJustMade((old) => [...ids, ...old.filter((id) => !ids.includes(id))])
       setResend(() => again)
       setSearch('')
+      setKind('all')
       // 리뷰 4: the new rows and the notice are on the 에셋 tab, whichever tab the screen was opened from.
       setTab('assets')
       void window.aixel.currentLibrary().then(onResult)
@@ -310,11 +360,11 @@ export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpen
           <div>
             <h1>{library ? `${library.name} 라이브러리` : '라이브러리'}</h1>
             {/* M52-9: the folder's own name; the whole path only on hover. */}
-            <p className="sub" title={library?.root}>{library ? `${library.root.split(/[\/\\]/).filter(Boolean).at(-1) ?? library.root} 폴더 · 에셋 ${library.assets.length}개` : ' '}</p>
+            <p className="sub" title={library?.root}>{library ? `${library.root.split(/[\/\\]/).filter(Boolean).at(-1) ?? library.root} 폴더 · 에셋 ${rows.length}개` : ' '}</p>
           </div>
           {library ? <div className="page-head-actions">
             <button type="button" className="btn" onClick={() => void open()} disabled={opening || screenBusy}>다른 라이브러리 열기</button>
-            {tab !== 'assets' || library.assets.length > 0 ? <button type="button" className="btn-primary lib-new" onClick={newAsset}>새 에셋 만들기</button> : null}
+            {tab !== 'assets' || rows.length > 0 ? <button type="button" className="btn-primary lib-new" onClick={newAsset}>새 에셋 만들기</button> : null}
           </div> : null}
         </div>
         {result === null ? <p className="note">라이브러리 읽는 중…</p> : null}
@@ -323,17 +373,20 @@ export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpen
           {result.error ? <details><summary>오류 상세</summary><p className="hint">{result.error}</p></details> : null}
           <button type="button" className="btn-primary lib-new" onClick={() => void open()} disabled={opening}>라이브러리 열기</button>
         </div> : null}
-        {library ? <LibraryTabs tab={tab} count={library.assets.length} panel="lib-tab-panel"
+        {library ? <LibraryTabs tab={tab} count={rows.length} panel="lib-tab-panel"
           onTab={(id) => { if (id !== tab) setSketchBackTab(null); setTab(id) }} /> : null}
         {library ? <div hidden={tab === 'assets'} id={tab === 'assets' ? undefined : 'lib-tab-panel'} role="tabpanel" aria-labelledby={`lib-tab-${tab}`} className="lib-tab-panel">
           {tab === 'export' ? <ExportCard key={JSON.stringify([library.root, library.libraryId])} library={library} views={views} exportStages={exportStages}
-            read={read} onSets={() => setTab('sets')} onSent={() => window.aixel.currentLibrary().then(onResult)} /> : null}
+            read={read} onSets={() => {
+              setSearch('')
+              setKind(SET_KIND)
+              setFilter('all')
+              setTab('assets')
+            }} onSent={() => window.aixel.currentLibrary().then(onResult)} /> : null}
           {tab === 'palettes' ? <PaletteCard key={library.root} root={library.root} assets={paletteSources} onOpen={onOpenPalette} onChanged={() => setPaletteRev((n) => n + 1)} /> : null}
           {tab === 'styles' ? <StyleLibrary key={`${library.root}:${styleRev}`} root={library.root}
             onOpenStyle={(styleId, showUsage) => setStyleEditor({ target: { styleId }, showUsage })}
             onNewStyle={() => setStyleEditor({})} onOpenDraft={(draftId) => setStyleEditor({ target: { draftId } })} /> : null}
-          {tab === 'paths' ? <PathCard root={library.root} /> : null}
-          {tab === 'sets' ? <EffectSetCard root={library.root} onNew={() => { askFor({ kind: 'effect', effectMode: 'set' }); dispatch({ type: 'new' }) }} /> : null}
           <BodyPlanCard key={`bodies:${library.root}`} active={tab === 'bodies' && !making && !hidden} root={library.root} bodies={bodies} onOpenBody={onOpenBody} onBodiesChanged={onBodiesChanged}
             sketchId={sketchId} newSketch={newSketch} onSketch={onSketch} onCloseSketch={closeBodySketch} />
           {tab === 'motions' ? <MannequinCard key={`motions:${library.root}`} active={!making && !hidden} root={library.root} onOpen={onOpenDoc} bodies={bodies} /> : null}
@@ -342,7 +395,7 @@ export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpen
         {library && tab === 'assets' ? (
           <div id="lib-tab-panel" role="tabpanel" aria-labelledby="lib-tab-assets">
             {/* W65: an empty library has nothing to filter; it shows only how to start. */}
-            {library.assets.length > 0 ? <div className="lib-filters">
+            {rows.length > 0 ? <div className="lib-filters">
               <div className="lib-chips" role="group" aria-label="거르기">
                 {FILTERS.map((key) => (
                   <button key={key} type="button" className="filter-chip" aria-pressed={filter === key} onClick={() => setFilter(key)}>
@@ -350,13 +403,26 @@ export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpen
                   </button>
                 ))}
               </div>
-              <span className="hint">{justMade.length ? '방금 만든 것부터 · 할 일 순' : '할 일 순'}</span>
-              <input className="input lib-search" placeholder="이름으로 찾기" value={search} onChange={(e) => setSearch(e.target.value)} />
+              <div className="lib-list-options">
+                <select className="input" aria-label="에셋 종류" value={pickedKind} onChange={(e) => setKind(e.target.value)}>
+                  <option value="all">모든 종류</option>
+                  {[...kinds].sort(([, a], [, b]) => a.localeCompare(b, 'ko')).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                </select>
+                <select className="input" aria-label="목록 순서" value={sort} onChange={(e) => {
+                  const picked = ASSET_SORTS.find(([id]) => id === e.target.value)
+                  if (!picked) return
+                  setSort(picked[0])
+                  localStorage.setItem(ASSET_SORT_KEY, picked[0])
+                }}>
+                  {ASSET_SORTS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                </select>
+                <input className="input lib-search" placeholder="이름으로 찾기" value={search} onChange={(e) => setSearch(e.target.value)} />
+              </div>
             </div> : null}
             {notice ? <MadeNoticeBar notice={notice} root={library.root} now={now} limit={queue?.limit} onOpenDesign={onOpenDesign ?? onOpen} resending={resending} canResend={resend !== null}
               onResend={(o) => void resendDesign(o)} onFixLeft={() => { askFor(fixLeftPick(notice)); dispatch({ type: 'fixLeft' }) }} onClose={() => dispatch({ type: 'closeNotice' })} /> : null}
-            {library.assets.length === 0 ? <EmptyLibraryNote root={library.root} onNew={newAsset} /> : null}
-            {library.assets.length > 0 && shown.length === 0 ? <div className="note lib-empty"><p>맞는 에셋 없음</p><button type="button" className="btn" onClick={() => { setSearch(''); setFilter('all') }}>모든 에셋 보기</button></div> : null}
+            {rows.length === 0 ? <EmptyLibraryNote root={library.root} onNew={newAsset} /> : null}
+            {rows.length > 0 && shown.length === 0 ? <div className="note lib-empty"><p>맞는 에셋 없음</p><button type="button" className="btn" onClick={() => { setSearch(''); setKind('all'); setFilter('all') }}>모든 에셋 보기</button></div> : null}
             {shown.length > 0 ? <AssetTable rows={shown} onOpen={onOpen} justMade={justMade} remake={remake} onRemake={(assetId) => void remakeAsset(library.root, assetId)} /> : null}
           </div>
         ) : null}
@@ -373,9 +439,16 @@ export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpen
           }} onMadeMany={(notice, again) => { onBodiesChanged(); madeMany(notice, again) }} onNewBodySketch={startBodySketch} />
       ) : null}
     </div>
-    {library && styleEditor ? <StyleEditor root={library.root} target={styleEditor.target} showUsage={styleEditor.showUsage}
-      onBack={closeStyle} onLibrary={closeStyle}
-      onSaved={styleEditor.fromForm ? (style) => { setSavedStyle(style); closeStyle() } : undefined} /> : null}
+    {library && styleEditor ? <LibraryEditorMenuContext.Provider value={{ name: library.name, count: rows.length, tab: 'styles', onTab: (tab) => {
+      closeStyle()
+      setTab(tab)
+      setSketchBackTab(null)
+      dispatch({ type: 'cancel' })
+    } }}>
+      <StyleEditor root={library.root} target={styleEditor.target} showUsage={styleEditor.showUsage}
+        onBack={closeStyle} onLibrary={closeStyle}
+        onSaved={styleEditor.fromForm ? (style) => { setSavedStyle(style); closeStyle() } : undefined} />
+    </LibraryEditorMenuContext.Provider> : null}
   </>)
 }
 
@@ -559,10 +632,11 @@ function designSummary(stage: StageView | undefined, failedAt: string | undefine
 }
 
 function AssetTable({ rows, onOpen, justMade, remake, onRemake }: {
-  rows: { row: AssetRow; status: AssetStatus | null; actions: MotionAction[]; design: ReturnType<typeof designSummary> }[]; onOpen: (t: OpenTarget) => void; justMade: readonly string[]
+  rows: ListRow[]; onOpen: (t: OpenTarget) => void; justMade: readonly string[]
   remake: RemakeState | null; onRemake: (assetId: string) => void
 }): React.JSX.Element {
   const runNav = useContext(RunNavContext)
+  const setNav = useEffectSetNav()
   return (
     <table className="assets">
       <thead>
@@ -577,10 +651,27 @@ function AssetTable({ rows, onOpen, justMade, remake, onRemake }: {
         </tr>
       </thead>
       <tbody>
-        {rows.map(({ row, status, actions, design }) => {
+        {rows.map((entry) => {
+          const { id, status, set } = entry
+          if (set) return (
+            <tr key={id} className="asset-row" onDoubleClick={() => setNav?.openSet(set.setId)}>
+              <td><div className="thumb">그림 없음</div></td>
+              <td><button type="button" className="name name-link" onClick={() => setNav?.openSet(set.setId)}>{set.name}</button>
+                {set.variantOf ? <div className="dim">원본: {set.variantOf}</div> : null}</td>
+              <td>{SET_LABEL}</td>
+              <td>—</td>
+              <td><div className="strong">단계 {set.filled}/4</div><div className="dim">{set.version}판</div></td>
+              <td className="lib-state">
+                {status?.chip ? <StateChip chip={status.chip} /> : null}
+                {status ? <div className="lib-state-text" title={status.text}>{status.text}</div> : null}
+              </td>
+              <td>{setSentText(set.sent)}</td>
+            </tr>
+          )
+          const { row, actions, design } = entry
           const target: OpenTarget = { assetId: row.assetId, stageId: status?.openStageId ?? null }
           return (
-            <tr key={row.assetId} className="asset-row" onDoubleClick={() => row.problem === null && onOpen(target)}>
+            <tr key={id} className="asset-row" onDoubleClick={() => row.problem === null && onOpen(target)}>
               <td>
                 <Thumb row={row} />
               </td>
@@ -681,13 +772,7 @@ function ExportCard({ library, views, exportStages, read, onSent, onSets }: {
     return motions.length ? [{ ...item, motions }] : []
   }) : []
   // W65: sets go out from their own screen; the card lists them so an unsent set does not vanish with its members.
-  const [sets, setSets] = useState<EffectSetSummary[]>([])
-  const focus = useFocusCount()
-  useEffect(() => {
-    let live = true
-    void window.aixelEffectSets.list(library.root).then((r) => live && r.ok && setSets(r.value.filter((set) => set.filled > 0)))
-    return () => { live = false }
-  }, [library, focus])
+  const sets = library.effectSets.filter((set) => set.filled > 0)
   const sentSets = sets.filter((set) => set.sent)
   const unsentSets = sets.filter((set) => !set.sent || set.sent.current === false)
 

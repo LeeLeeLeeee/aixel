@@ -18,6 +18,7 @@ import type { MannequinDocKind } from '../shared/mannequinLibrary'
 import { MANNEQUIN_STAGE } from '../shared/mannequin'
 import type { MethodEditorRegistry } from './editor/methodEditors'
 import { Library, type LibTab, type OpenTarget, type SketchCharacterFields } from './library/Library'
+import { LibraryEditorExitContext, LibraryEditorMenuContext, type LibraryEditorLeave } from './library/LibraryEditorFrame'
 import { allPictures, type DesignSelection } from './library/InputFields'
 import { StageScreen } from './stage/StageScreen'
 import { PoseGuideReturnContext, type PoseGuideReturn } from './stage/tasks/PoseTask'
@@ -61,6 +62,7 @@ type LibraryScreen = {
   sketchVisit?: number
   /** W66 (U2): the tab the library opens on (a palette editor goes back to 팔레트). */
   tab?: LibTab
+  showList?: boolean
 }
 
 type Screen =
@@ -92,8 +94,10 @@ function Screens(): React.JSX.Element {
   const [workPlace, setWorkPlace] = useState<{ entry: Screen; current: RunNav['current'] } | null>(null)
   const onWorkPlace = useCallback((current: RunNav['current']) => setWorkPlace({ entry: screen, current }), [screen])
   const layerExitGuard = useRef<LayerExitGuard | null>(null)
+  const libraryEditorExit = useRef<LibraryEditorLeave | null>(null)
   const navigate = useCallback((open: () => void): boolean => {
     if (layerExitGuard.current) return layerExitGuard.current(open)
+    if (libraryEditorExit.current) return libraryEditorExit.current(open)
     open()
     return true
   }, [])
@@ -131,7 +135,7 @@ function Screens(): React.JSX.Element {
   const errorNav: ErrorNavigation = {
     canOpen: (destination) => result?.ok === true && hasErrorDestination(result.library, destination),
     open: ({ assetId, stageId, send, versionId }, errorArrival) => {
-      if (!stageId || pathDirty.current) return false
+      if (!stageId) return false
       const errorVersionId = send || errorArrival ? undefined : versionId
       return navigate(() => setScreen(!send && errorVersionId === undefined && isMotionStage(stageId) ? { kind: 'motion', assetId, stageId }
         : { kind: 'stage', assetId, stageId, note: null, send, errorArrival, errorVersionId }))
@@ -141,6 +145,11 @@ function Screens(): React.JSX.Element {
   }
   const openSeq = useRef(0)
   const [asking, setAsking] = useState<OpenDelivery | null>(null)
+  const openConfirm = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const dialog = openConfirm.current
+    if (asking && dialog && !dialog.open) dialog.showModal()
+  }, [asking])
   const go = async (delivery: OpenDelivery): Promise<void> => {
     setAsking(null)
     const switched = await window.aixelOpen.useLibrary(delivery.request.library)
@@ -160,7 +169,7 @@ function Screens(): React.JSX.Element {
         if (!delivery) return
         if (delivery.error) return setOpenNote(delivery.error)
         if (pathDirty.current) return setAsking(delivery)
-        if (!navigate(() => void go(delivery))) setOpenNote('레이어 그림을 처리하는 중입니다. 끝난 뒤 다시 열어 주세요.')
+        if (!navigate(() => void go(delivery)) && layerExitGuard.current) setOpenNote('레이어 그림을 처리하는 중입니다. 끝난 뒤 다시 열어 주세요.')
       })
     }
     const off = window.aixelOpen.onOpenRequest(take)
@@ -172,12 +181,19 @@ function Screens(): React.JSX.Element {
     <RunNavContext.Provider value={runNav}>
       <EffectSetNavContext.Provider value={effectSetNav}>
         <ErrorNavigationContext.Provider value={errorNav}>
-          <ScreenOf result={result} setResult={setResult} screen={screen} setScreen={setScreen} onWorkPlace={onWorkPlace} pathDirty={pathDirty} layerExitGuard={layerExitGuard}
-            onLost={(error) => setOpenNote(`떠난 화면의 편집 저장 안 됨 · ${error}`)} />
+          <LibraryEditorExitContext.Provider value={libraryEditorExit}>
+            <ScreenOf result={result} setResult={setResult} screen={screen} setScreen={setScreen} onWorkPlace={onWorkPlace} pathDirty={pathDirty} layerExitGuard={layerExitGuard}
+              onLost={(error) => setOpenNote(`떠난 화면의 편집 저장 안 됨 · ${error}`)} />
+          </LibraryEditorExitContext.Provider>
         </ErrorNavigationContext.Provider>
-        {asking ? <div className="open-note" role="alertdialog" aria-label="그리던 경로 · 저장 전">저장 전 경로 1개
-          <button type="button" className="btn btn-sm" onClick={() => void go(asking)}>버리고 열기</button>
-          <button type="button" className="btn btn-sm" onClick={() => setAsking(null)}>계속 그리기</button></div>
+        {asking ? <dialog ref={openConfirm} className="card open-request-confirm" role="alertdialog"
+          aria-label="그리던 경로 · 저장 전" onCancel={(event) => { event.preventDefault(); setAsking(null) }}>
+          <p>저장 전 경로 1개</p>
+          <div>
+            <button type="button" className="btn" onClick={() => void go(asking)}>버리고 열기</button>
+            <button type="button" className="btn" autoFocus onClick={() => setAsking(null)}>계속 그리기</button>
+          </div>
+        </dialog>
           : openNote && <p className="open-note" role="status">{openNote}
             <button type="button" className="btn btn-sm" onClick={() => setOpenNote(null)}>닫기</button></p>}
       </EffectSetNavContext.Provider>
@@ -268,6 +284,14 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
     setScreen({ kind: 'library', tab })
     readLibrary()
   }
+  const editorMenu = (child: React.JSX.Element, tab?: LibTab): React.JSX.Element => (
+    <LibraryEditorMenuContext.Provider value={{ name: library?.name, count: library ? library.assets.length + library.effectSets.length : undefined, tab, onTab: (tab) => {
+      setScreen({ kind: 'library', tab, showList: true })
+      readLibrary()
+    } }}>
+      {child}
+    </LibraryEditorMenuContext.Provider>
+  )
   const open = (t: OpenTarget, fromLibrary?: boolean): void => {
     if (t.stageId === EFFECT_VALUES_STAGE) return setScreen({
       kind: 'editor', assetId: t.assetId, stageId: t.stageId, note: t.note
@@ -310,7 +334,7 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
   if (library && screen.kind === 'path') {
     const { request, back } = screen
     // Keyed by library and open request too: a request from another game never shows (or saves) this drawing (M36a review).
-    return <PathEditor key={`${library.root}|${screen.openId ?? ''}|${JSON.stringify(request)}`} root={library.root} {...request}
+    return editorMenu(<PathEditor key={`${library.root}|${screen.openId ?? ''}|${JSON.stringify(request)}`} root={library.root} {...request}
       onDirty={(dirty) => { pathDirty.current = dirty }} onClose={() => setScreen(back)}
       onAttached={async (attached) => {
         if (attached.target.kind === 'valueLayer' && attached.target.assetId === null) {
@@ -320,7 +344,7 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
           const note = request ? await startRequestedValueCandidates(library.root, attached.ownerId, request) : undefined
           open({ assetId: attached.ownerId, stageId: EFFECT_VALUES_STAGE, note })
         } else if (request.target) setScreen(back)
-      }} />
+      }} />, 'assets')
   }
   if (library && screen.kind === 'effectSet') {
     const { setId } = screen
@@ -331,13 +355,13 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
         if (status) setScreen({ kind: 'stage', assetId, stageId: status.openStageId, note: null, fromSet: setId })
       })
     }
-    return <EffectSetScreen key={setId} root={library.root} setId={setId} onBack={toLibrary} onEdit={edit} onOpenSet={(id) => setScreen({ kind: 'effectSet', setId: id })} />
+    return editorMenu(<EffectSetScreen key={setId} root={library.root} setId={setId} onBack={toLibrary} onEdit={edit} onOpenSet={(id) => setScreen({ kind: 'effectSet', setId: id })} />, 'assets')
   }
   if (library && screen.kind === 'startShapes') {
-    return <StartShapesScreen root={library.root} onBack={toLibrary} />
+    return editorMenu(<StartShapesScreen root={library.root} onBack={toLibrary} />, 'assets')
   }
   if (library && screen.kind === 'palette') {
-    return <PaletteEditor key={screen.id} root={library.root} paletteId={screen.id} assets={library.assets} onBack={() => toLibraryTab('palettes')} onLibrary={toLibrary} />
+    return editorMenu(<PaletteEditor key={screen.id} root={library.root} paletteId={screen.id} onBack={() => toLibraryTab('palettes')} onLibrary={toLibrary} />, 'palettes')
   }
   if (library && screen.kind === 'bodyPlan') {
     const from = screen.from
@@ -446,7 +470,7 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
     initialDesign={libraryScreen?.fromRender?.root === library?.root ? libraryScreen?.fromRender?.design : undefined}
     initialBody={libraryScreen?.fromBody?.root === library?.root ? libraryScreen?.fromBody?.fields : undefined}
     initialDoorWall={libraryScreen?.fromWall?.root === library?.root ? libraryScreen?.fromWall?.assetId : undefined}
-    sketchId={libraryScreen?.sketchId} sketchVisit={libraryScreen?.sketchVisit} initialTab={libraryScreen?.tab} onSketch={(sketchId) => setScreen((current) => current.kind === 'library' ? { ...current, sketchId } : current)}
+    sketchId={libraryScreen?.sketchId} sketchVisit={libraryScreen?.sketchVisit} initialTab={libraryScreen?.tab} showList={libraryScreen?.showList} onSketch={(sketchId) => setScreen((current) => current.kind === 'library' ? { ...current, sketchId } : current)}
     bodies={bodies.list} onOpenBody={(id) => setScreen({ kind: 'bodyPlan', id })} onBodiesChanged={bodies.reload}
     onOpenPalette={(id) => setScreen({ kind: 'palette', id })} />
   if (library && screen.kind === 'stage' && 'errorVersionId' in screen && screen.errorVersionId !== undefined) {

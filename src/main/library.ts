@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { exists, readJson, writeJsonAtomic } from '../core/fsx'
 import { createLibrary, libraryPaths, openLibrary } from '../core/library'
 import { decodePng } from '../core/png'
+import { listEffectSets } from '../core/effectSets'
 import { summarizeAssets } from '../core/summary'
 import type { LibraryResult, LibraryView } from '../shared/api'
 import { KIND_CARDS } from '../shared/kinds'
@@ -23,15 +24,17 @@ async function lastLibrary(): Promise<string | null> {
 
 async function view(root: string): Promise<LibraryView> {
   const lib = await openLibrary(root)
-  const rows = await summarizeAssets(lib)
+  const [rows, effectSets] = await Promise.all([summarizeAssets(lib), listEffectSets(lib)])
   return {
     root: lib.root,
     name: lib.info.name,
     libraryId: lib.info.libraryId,
+    effectSets,
     assets: rows.map((row) => {
       const image = row.previewPng ? decodePng(row.previewPng) : null
       return {
         assetId: row.assetId,
+        createdAt: row.createdAt,
         name: row.name,
         kindLabel: KIND_LABELS.get(row.kind) ?? row.kind,
         kind: row.kind,

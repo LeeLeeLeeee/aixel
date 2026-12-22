@@ -1,12 +1,12 @@
 import { summarizeAssets } from '../../src/core/summary'
 import type { EditChange } from '../../src/core/edits'
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { openAsset } from '../../src/core/asset'
 import { readValueDraft, readValueVersion } from '../../src/core/effectAssets'
 import {
-  createEffectSet, effectSetView, listEffectSets, makeEffectSetVariant, makeEffectVariant, newPhaseEffect,
+  createEffectSet, effectSetsDir, effectSetView, listEffectSets, makeEffectSetVariant, makeEffectVariant, newPhaseEffect,
   readEffectSetVersion, redoEffectSet, saveEffectSetVersion, saveSetPreview, setPhaseEffect, setTravelPath, undoEffectSet, upgradePhase
 } from '../../src/core/effectSets'
 import type { Library } from '../../src/core/library'
@@ -19,7 +19,7 @@ import { EFFECT_VALUES_STAGE } from '../../src/shared/effects/editor'
 import { PARAM_SPECS } from '../../src/shared/effects/params'
 import type { EffectFile } from '../../src/shared/effects/types'
 import { effectColors, swapMap, templateEffect, templateSummary } from '../../src/shared/effectTemplates'
-import { SET_PHASES, SET_TEMPLATES } from '../../src/shared/effectSets'
+import { SET_PHASES, SET_TEMPLATES, type EffectSetFile } from '../../src/shared/effectSets'
 import { tempLibrary } from './helpers'
 
 /** Saves `change` on the value effect's working copy and confirms it as the next version. */
@@ -74,6 +74,23 @@ describe('M33c 묶음 템플릿', () => {
 })
 
 describe('M33c 묶음 판', () => {
+  it('이전 묶음의 마지막 수정 시각을 최초 생성 시각으로 유지한다', async () => {
+    const lib = await tempLibrary()
+    const setId = await createEffectSet(lib, { template: 'slash', name: '이전 베기' })
+    const path = join(effectSetsDir(lib), setId, 'set.json')
+    const { createdAt, ...previous } = JSON.parse(await readFile(path, 'utf8')) as EffectSetFile
+    expect(createdAt).toBe(previous.updatedAt)
+    const updatedAt = '2025-05-01T10:00:00.000Z'
+    await writeFile(path, JSON.stringify({ ...previous, updatedAt }))
+    expect(await listEffectSets(lib)).toMatchObject([{ setId, createdAt: updatedAt, changed: false }])
+
+    await setPhaseEffect(lib, setId, 'end', previous.phases.hit!.assetId)
+    expect(await listEffectSets(lib)).toMatchObject([{ setId, createdAt: updatedAt, changed: true }])
+    await saveEffectSetVersion(lib, setId)
+    expect(JSON.parse(await readFile(path, 'utf8'))).toMatchObject({ createdAt: updatedAt, version: 2 })
+    expect((await readEffectSetVersion(lib, setId, 2)).createdAt).toBe(updatedAt)
+  })
+
   it('고친 묶음을 판으로 저장하고 다시 열면 같은 판이고, 되돌리기는 저장한 판을 바꾸지 않는다', async () => {
     const lib = await tempLibrary()
     const setId = await createEffectSet(lib, { template: 'slash', name: '베기' })
