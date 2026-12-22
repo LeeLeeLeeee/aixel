@@ -102,6 +102,8 @@ test('M36a 리뷰: 열기 요청은 저장 안 한 경로를 묻고, 실패하�
     await meaning.fill('입력 중인 뜻')
     expect(await handOff(userData, { library: a.root, screen: 'path' })).toBe(0)
     await expect(ask).toBeVisible()
+    await expect(ask.and(page.locator('dialog:modal'))).toBeVisible()
+    if (process.env.W102_SHOTS) await page.screenshot({ path: join(process.env.W102_SHOTS, 'path-save-open-confirm.png') })
     await ask.getByRole('button', { name: '계속 그리기' }).click()
     await expect(name).toHaveValue('입력 중인 이름')
     await expect(meaning).toHaveValue('입력 중인 뜻')
