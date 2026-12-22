@@ -113,7 +113,7 @@ export function rigConfigurationRevision(meta: AssetMeta): number {
   return meta.rigConfigurations?.revision ?? 0
 }
 
-export function configurationRoot(asset: AssetHandle, number = rigConfigurationNumber(asset.meta)): string {
+export function configurationRoot(asset: Pick<AssetHandle, 'dir' | 'meta'>, number = rigConfigurationNumber(asset.meta)): string {
   return number === 1 ? asset.dir : join(asset.dir, 'rig-configurations', String(number))
 }
 

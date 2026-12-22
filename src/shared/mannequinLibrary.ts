@@ -21,6 +21,8 @@ export interface MannequinLibraryItem {
   version: number | null
   /** Why the document cannot be read, or null. */
   problem: string | null
+  /** Why this item cannot be deleted, when requested by the library card. */
+  removeWhy?: string | null
 }
 
 export interface MannequinDocView {
@@ -188,8 +190,10 @@ export type BodyPlanAction =
 type Reply<T> = { ok: true; value: T } | { ok: false; error: string }
 
 export interface AixelMannequinLibraryApi {
-  list(root: string): Promise<Reply<MannequinLibraryItem[]>>
+  list(root: string, withRemoval?: boolean): Promise<Reply<MannequinLibraryItem[]>>
   startMotion(root: string, defaultId: string): Promise<Reply<string>>
+  startPoseSet(root: string, plan: MannequinTemplateId): Promise<Reply<string>>
+  remove(root: string, kind: MannequinDocKind, id: string): Promise<Reply<void>>
   open(root: string, kind: MannequinDocKind, id: string): Promise<Reply<MannequinDocView>>
   act(root: string, kind: MannequinDocKind, id: string, action: MannequinDocAction): Promise<Reply<MannequinDocView>>
   previews(root: string): Promise<Reply<PreviewModel[]>>
@@ -207,6 +211,8 @@ export interface AixelMannequinLibraryApi {
 export const MANNEQUIN_LIBRARY_IPC = {
   list: 'mannequin-library:list',
   startMotion: 'mannequin-library:start-motion',
+  startPoseSet: 'mannequin-library:start-poses',
+  remove: 'mannequin-library:remove',
   open: 'mannequin-library:open',
   act: 'mannequin-library:act',
   previews: 'mannequin-library:previews',

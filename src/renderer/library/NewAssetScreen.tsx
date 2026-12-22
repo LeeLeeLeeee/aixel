@@ -855,6 +855,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const needsCommonStyle = !batchMode || batchPlan.entries.some((row) => !row.assetId && row.style === undefined)
   const mannequinReferenceProblem = kind === 'character' && styleEnabled && mannequinReference && !modelable
     ? '마네킹 자세 참고 · 몸 틀 필요' : null
+  const requestWhy = !madeRequest && !characterStart && !pasted && !cover && !boxWall && tile?.settings.kind !== 'door' ? '요청 글 필요' : null
   const why = effectSet ? (busy ? '만드는 중입니다…' : null) : layersEffect ? (busy ? '만드는 중입니다…' : paletteWhy ?? (
     [...madeName].length > 40 ? '이름 · 40자까지'
       : [...request.trim()].length > 300 ? '요청 글 · 300자까지'
@@ -867,7 +868,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     : importing ? (busy ? '그림을 읽는 중입니다…' : file ? null : 'PNG 또는 그림 세트 선택 필요')
     : (painting ? null : paletteWhy) ?? (styleEnabled && needsCommonStyle ? styleProblem : null)
     ?? (mannequinReferenceProblem && (!batchMode || batchPlan.entries.some((row) => !row.assetId)) ? mannequinReferenceProblem : null)
-    ?? (batchMode ? batchPlan.why : !madeRequest && !characterStart && !pasted && !cover ? '요청 글 필요' : null) ?? (
+    ?? (batchMode ? batchPlan.why : requestWhy) ?? (
       typed === 'missing' && !other ? '캐릭터 키 필요'
         : sizeWhy && !other ? sizeWhy
         : timesWhy && !other ? timesWhy
@@ -1094,7 +1095,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     : why === styleProblem ? 'new-style-status'
     : why === mannequinReferenceProblem ? 'new-mannequin-reference-problem'
     : batchMode && why === batchPlan.why ? 'new-batch-why'
-    : why === '요청 글 필요' ? 'new-request'
+    : why === requestWhy ? 'new-request'
     : why === sizeWhy || why === timesWhy || why === '캐릭터 키 필요' ? 'new-size'
     : why === pick.why ? 'new-ai' : null
   const barWords = busy ? (modeling || importing ? why : '만드는 중…') : why ?? (

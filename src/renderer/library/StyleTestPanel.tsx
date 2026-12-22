@@ -147,7 +147,9 @@ export function StyleTestPanel({ root, target, saved, baseline, sessionTests, ha
     </div>
     <div className="style-actions style-test-details">
       <button type="button" className="btn" disabled={!shown || disabled} onClick={async () => {
-        if (shown) setDeleteError(await onRemove(shown.testId))
+        if (shown && window.confirm(`시험 ${shown.number} · ${caption(shown)} 기록을 지울까요?`)) {
+          setDeleteError(await onRemove(shown.testId))
+        }
       }}>기록 지우기</button>
       {shown && <details key={shown.testId}>
         <summary>당시 값</summary>

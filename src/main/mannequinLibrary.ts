@@ -1,12 +1,12 @@
 import { dialog, ipcMain } from 'electron'
-import { DIRECTION_AZIMUTH, ELEVATION_RANGE, MANNEQUIN_STAGE } from '../shared/mannequin'
+import { DIRECTION_AZIMUTH, ELEVATION_RANGE, MANNEQUIN_STAGE, type MannequinTemplateId } from '../shared/mannequin'
 import {
   MANNEQUIN_LIBRARY_IPC, type BodyPlanAction, type BodyPlanSource, type MannequinDocAction, type MannequinDocKind, type PreviewModel, type SheetClash, type SheetRequest, type SheetSaved
 } from '../shared/mannequinLibrary'
 import { previewFit, type MotionDoc } from '../shared/mannequinMotion'
 import { openAsset } from '../core/asset'
 import { listAssetIds, openLibrary, type Library } from '../core/library'
-import { actLibraryDoc, listMannequinLibrary, openLibraryDoc, startMotion } from '../core/mannequinLibrary'
+import { actLibraryDoc, listMannequinLibrary, openLibraryDoc, removeLibraryDoc, startMotion, startPoseSet } from '../core/mannequinLibrary'
 import { motionSheet, sheetClashes, writeMotionSheet } from '../core/mannequinSheet'
 import { actBodyPlan, listBodyPlans, openBodyPlan, readBodyPlanSketchSource, startBodyPlan } from '../core/bodyPlanLibrary'
 import { usePlanForCharacter } from '../core/bodyPlanCharacter'
@@ -89,8 +89,14 @@ async function reply<T>(operation: () => Promise<T>) {
 }
 
 export function registerMannequinLibraryIpc(): void {
-  ipcMain.handle(MANNEQUIN_LIBRARY_IPC.list, (_e, root: string) => reply(async () => listMannequinLibrary(await openLibrary(root))))
+  ipcMain.handle(MANNEQUIN_LIBRARY_IPC.list, (_e, root: string, withRemoval?: boolean) => reply(async () => listMannequinLibrary(await openLibrary(root), withRemoval)))
   ipcMain.handle(MANNEQUIN_LIBRARY_IPC.startMotion, (_e, root: string, defaultId: string) => reply(async () => startMotion(await openLibrary(root), defaultId)))
+  ipcMain.handle(MANNEQUIN_LIBRARY_IPC.startPoseSet, (_e, root: string, plan: MannequinTemplateId) => reply(async () => startPoseSet(await openLibrary(root), plan)))
+  ipcMain.handle(MANNEQUIN_LIBRARY_IPC.remove, (_e, root: string, kind: MannequinDocKind, id: string) =>
+    reply(async () => {
+      await removeLibraryDoc(await openLibrary(root), kind, id)
+      if (kind === 'motion') notifyLibraryMotionChanged(root)
+    }))
   ipcMain.handle(MANNEQUIN_LIBRARY_IPC.open, (_e, root: string, kind: MannequinDocKind, id: string) => reply(async () => openLibraryDoc(await openLibrary(root), kind, id)))
   ipcMain.handle(MANNEQUIN_LIBRARY_IPC.act, (_e, root: string, kind: MannequinDocKind, id: string, action: MannequinDocAction) =>
     reply(async () => {
