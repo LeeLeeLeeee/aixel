@@ -12,6 +12,7 @@ export interface ExpectedExportVersions {
   sources: Record<string, number | null>
   settingsHash: string
   targetProfile?: { gameId: string; version: number }
+  sourceCamera?: 'side' | 'top-down' | 'quarter'
   targetCamera?: 'side' | 'top-down' | 'quarter'
   creationHeight?: number
 }
@@ -73,6 +74,7 @@ export interface ExportPreview {
   lastExport: { exportVersion: number; at: string } | null
   history: ExportHistoryEntry[]
   historyNote: string
+  viewpointNote?: string
   scaleNote?: string
 }
 

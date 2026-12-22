@@ -1,4 +1,8 @@
 import { readFile } from 'node:fs/promises'
+import { assetPaths, openAsset, saveAssetMeta } from '../../src/core/asset'
+import { writeJsonAtomic } from '../../src/core/fsx'
+import { libraryPaths } from '../../src/core/library'
+import { createEffectValues } from '../../src/core/methods/effectValues'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { KindRequestFile } from '../../src/core/kinds/registry'
@@ -44,6 +48,37 @@ async function make(settings: KindSettings) {
 }
 
 describe('M6a 종류 단계', () => {
+  it('새 에셋은 만든 때의 시점을 저장하고 빈 옛 값은 저장해도 비워 둔다', async () => {
+    const lib = await tempLibrary()
+    const profile = {
+      schemaVersion: 1 as const, gameId: 'A', version: 1, camera: 'quarter' as const, view: 'top' as const,
+      tileSize: null, palette: null, style: null, referenceHeight: 32, characters: [], items: []
+    }
+    const profileFile = join(libraryPaths.profiles(lib.root), 'A.json')
+    await writeJsonAtomic(profileFile, profile)
+    const { asset: character } = await createCharacter(lib.root, { name: '기사', request: '기사', gameId: 'A' })
+    const create = { root: lib.root, name: '시험', request: '시험', gameId: 'A' }
+    const saved = await Promise.all([
+      createKindAsset({ ...create, settings: item(false) }),
+      createKindAsset({ ...create, name: '두 번째', settings: item(false) }),
+      createKindAsset({ ...create, settings: effect }),
+      createKindAsset({ ...create, settings: effect, viewpoint: 'side' })
+    ])
+    const values = await createEffectValues(lib, { name: '값 이펙트', profile })
+    await writeJsonAtomic(profileFile, { ...profile, version: 2, camera: 'side', view: 'side' })
+    for (const asset of [character, ...saved.slice(0, 3).map(entry => entry.asset), values]) {
+      expect((await openAsset(lib, asset.meta.assetId)).meta.viewpoint).toBe('quarter')
+    }
+    expect((await openAsset(lib, saved[3].asset.meta.assetId)).meta.viewpoint).toBe('side')
+    const { viewpoint, ...legacy } = character.meta
+    expect(viewpoint).toBe('quarter')
+    await writeJsonAtomic(assetPaths.meta(character.dir), legacy)
+    const opened = await openAsset(lib, character.meta.assetId)
+    opened.meta.name = '이름을 고친 기사'
+    await saveAssetMeta(opened)
+    expect(JSON.parse(await readFile(assetPaths.meta(character.dir), 'utf8'))).not.toHaveProperty('viewpoint')
+  })
+
   it('첫 시안 요청 글을 바꿀 때 소품 설정과 참조를 보존한다', async () => {
     const { asset, target } = await make(prop)
     const saved = async () => JSON.parse(await readFile(join(asset.dir, 'kind-request.json'), 'utf8')) as KindRequestFile

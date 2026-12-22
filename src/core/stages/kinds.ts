@@ -6,6 +6,7 @@
 
 import { exitSetClash, libraryExitSets } from '../kinds/exitSets'
 import { join } from 'node:path'
+import { assetViewpoint } from '../../shared/mannequin'
 import { drawingProfile } from '../profile'
 import { createAsset, openAsset, type AssetHandle } from '../asset'
 import { framePng, holderPicture } from '../kinds/run'
@@ -40,7 +41,7 @@ import { layeredProblems } from '../../shared/layered/validate'
 import { START_SHAPES } from '../../shared/effects/params'
 import { createEffectValues } from '../methods/effectValues'
 import { effectLayersDocument, layeredStageView } from '../kinds/layeredStages'
-import { addStartingPicture, characterGraph, defaultsFor, profilePicture, startingPicture } from './character'
+import { addStartingPicture, characterGraph, defaultsFor, profilePicture, startingPicture, withViewpoint } from './character'
 import { pngUrl } from './pictures'
 import { tileMotionView, type TileMotionRun } from './tileMotion'
 import { chosenPalette, withPalette } from './paletteChoice'
@@ -152,13 +153,14 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
     const name = gameLabel(profile)
     throw new Error(`게임 프로필 ${name}${wordJosa(name, '이', '가')} 화면에 보인 ${input.profileVersion}판에서 ${profile.version}판으로 바뀌어 만들지 않았습니다. 바뀐 프로필을 보고 다시 만들어 주세요.`)
   }
+  const viewpoint = kind === 'item' || kind === 'effect' ? assetViewpoint(profile, input) : undefined
   if (effectValues) {
     if (input.startShape !== undefined && !START_SHAPES.includes(input.startShape)) throw new Error('시작 모양을 다시 골라 주세요.')
-    const base = defaultsFor(profile)
+    const base = withViewpoint(defaultsFor(profile), assetViewpoint(profile, input))
     const palette = await chosenPalette(lib, input.palette, base)
     const shape = input.startShapeId ? await readStartShape(lib, input.startShapeId) : null
     const asset = await createEffectValues(lib, {
-      name, description: request, profile, palette, startShape: input.startShape,
+      name, description: request, profile, palette, viewpoint, startShape: input.startShape,
       document: shape ? { layers: shape.layers } : undefined
     })
     return { asset, defaults: withPalette(base, palette) }
@@ -170,10 +172,13 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
   if (layered && settings.kind === 'effect') {
     settings = { kind: 'effect', effect: { ...settings.effect, frameCount: 1, durationMs: 1000, loop: true } }
   }
-  if (settings.kind === 'wall' && profile) {
-    const camera = profile.camera ?? (profile.view === 'top' ? 'top-down' : 'side')
-    if (camera === 'side') throw new Error('옆모습 게임에서는 벽 세트를 만들 수 없습니다.')
-    if (settings.wall.view !== camera) throw new Error('게임 시점에 맞는 벽 세트를 골라 주세요.')
+  if (settings.kind === 'door') {
+    const { wall, view } = settings.door
+    const source = /^[\w-]+$/.test(wall) ? await openAsset(lib, wall).catch(() => null) : null
+    const chosen = source && (await readTileRequest(source))?.settings
+    if (chosen?.kind !== 'wall' || !isBoxWall(chosen.wall) || chosen.wall.view !== view) {
+      throw new Error('문틀 벌과 시점이 같은 상자 안 벽 세트를 골라 주세요.')
+    }
   }
   if (settings.kind === 'wall' && isBoxWall(settings.wall) && settings.wall.floor) {
     const floor = /^[\w-]+$/.test(settings.wall.floor) ? await openAsset(lib, settings.wall.floor).catch(() => null) : null
@@ -185,9 +190,10 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
     const clash = exitSetClash(await libraryExitSets(lib), exitSet, settings.kind === 'door' ? 'door' : 'prop')
     if (clash) throw new Error(clash)
   }
-  const { fit, ...kindDefaults } = settings.kind === 'material' || settings.kind === 'tileset' || settings.kind === 'wall' || settings.kind === 'door'
+  const { fit, ...drawingDefaults } = settings.kind === 'material' || settings.kind === 'tileset' || settings.kind === 'wall' || settings.kind === 'door'
     ? TILE_KIND_STAGES[settings.kind].defaults(settings, profile)
     : KIND_STAGES[settings.kind].defaults(settings, profile)
+  const kindDefaults = viewpoint ? withViewpoint(drawingDefaults, viewpoint) : drawingDefaults
   const propColors = settings.kind === 'prop' && input.propPalette ? await readPropPalette(lib, input.propPalette) : null
   const palette = propColors ? { colors: propColors } : await chosenPalette(lib, input.palette, kindDefaults)
   const defaults = propColors ? { ...kindDefaults, palette: propColors, maxColors: propColors.length } : withPalette(kindDefaults, palette)
@@ -197,7 +203,7 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
     if (holder?.meta.kind !== 'character') throw new Error('들 캐릭터는 이 라이브러리의 캐릭터 에셋으로 골라 주세요')
   }
   const styleRef = !(kind === 'effect' && layered) ? input.styleRef : null
-  const create = (material?: AssetHandle) => createAsset(lib, { name, kind, method: method.id, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
+  const create = (material?: AssetHandle) => createAsset(lib, { name, kind, method: method.id, viewpoint, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
     const style = styleRef ? await pinAssetStyle(staged, styleRef) : {}
     const references: KindRequestFile['references'] = []
     const pictures = kind === 'item' ? profile?.items ?? [] : []

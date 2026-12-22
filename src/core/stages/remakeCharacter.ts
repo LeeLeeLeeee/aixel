@@ -1,9 +1,10 @@
 import { openAsset, type AssetHandle } from '../asset'
-import { assetProfileState, openLibrary, readProfile } from '../library'
+import { assetProfileState, openLibrary } from '../library'
 import type { PixelDocument } from '../methods/pixel/document'
 import { StageStore } from '../stage'
 import { readCandidates } from './state'
 import { createCharacter, DESIGN, readCharacterSpec } from './character'
+import { assetViewpoint } from '../../shared/mannequin'
 import { directionCameraWhy } from '../../shared/rig'
 import { startBodyOf } from '../../shared/bodyPlan'
 
@@ -22,10 +23,12 @@ export async function remakeWithCurrentProfile(root: string, assetId: string): P
   if (!candidate) throw new Error('옛 에셋에 고른 시안이 없습니다. 시안을 골라 둔 뒤 다시 눌러 주세요.')
   const spec = await readCharacterSpec(old)
   const body = startBodyOf(old.meta)
-  const directionProblem = body.directionSet && directionCameraWhy(await readProfile(lib, profile.gameId), body.directionSet)
+  const viewpoint = assetViewpoint({ view: spec.defaults.view, camera: spec.defaults.camera ?? spec.profile?.camera }, old.meta)
+  const directionProblem = body.directionSet && directionCameraWhy({ view: spec.defaults.view, camera: viewpoint }, body.directionSet)
   const made = await createCharacter(root, {
     name: old.meta.name,
     request: spec.request,
+    viewpoint,
     composition: old.meta.composition,
     gameId: profile.gameId, profileVersion: profile.to,
     ...(spec.defaults.personSize ? { size: { characterHeight: spec.defaults.characterHeight, ...spec.defaults.canvas } } : {}),

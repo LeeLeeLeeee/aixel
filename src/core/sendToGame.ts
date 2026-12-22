@@ -307,6 +307,7 @@ async function previewRows(asset: AssetHandle, version: VersionFile<unknown>, se
 
 async function isSideView(asset: AssetHandle): Promise<boolean> {
   if (asset.meta.directionSet || asset.meta.assetFields?.directions) return false
+  if (asset.meta.viewpoint) return asset.meta.viewpoint === 'side'
   const spec = await readSavedCharacterSpec(asset)
   const view = spec?.defaults?.camera ?? spec?.profile?.camera ?? spec?.defaults?.view ?? spec?.profile?.view
   return (view ?? (asset.meta.profile ? null : NO_PROFILE_DEFAULTS.view)) === 'side'
@@ -339,7 +340,7 @@ export async function readExportPreview(lib: Library, assetId: string, selected?
       return { ...overview, blockers: [error instanceof Error ? error.message : String(error)] }
     }
     const { blockers, expectedVersions, omittedPriorMotions } = selection
-    const scaleNote = target && !blockers.length ? await checkGameTarget(asset, selection, target) : undefined
+    const notes = target && !blockers.length ? await checkGameTarget(asset, selection, target) : {}
     const sent = await samePublishedBundle(asset, version, selection, published, history)
     if (sent !== null) blockers.push(alreadySent(version.version, sent))
     const last = history.find((entry) => entry.exportVersion === lastExport?.exportVersion)?.stages ?? []
@@ -349,7 +350,7 @@ export async function readExportPreview(lib: Library, assetId: string, selected?
     ])
     const olderSourceMotions = rows.filter(({ kind, olderSource }) => kind === 'motion' && olderSource).map(({ name }) => name)
     const set = selection.directions?.document.directions
-    return { ...overview, rows, sideView, blockers, ...(scaleNote && { scaleNote }), expectedVersions, olderSourceMotions, omittedPriorMotions,
+    return { ...overview, rows, sideView, blockers, ...notes, expectedVersions, olderSourceMotions, omittedPriorMotions,
       ...(set && { baseDirection: set.base, gameDirections: DIRECTION_SETS[set.set].allowed }) }
   }))
 }

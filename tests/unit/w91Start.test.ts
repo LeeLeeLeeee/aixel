@@ -80,7 +80,7 @@ describe('W91 ④ 시작할 캐릭터의 몸 틀과 방향 세트', () => {
     await expect(createCharacter(lib.root, { ...input, partRig: 'custom' })).rejects.toThrow(/모형 단계/)
   })
 
-  it.each(['side', 'quarter'] as const)('새 카메라 %s와 맞지 않는 예전 탑다운 방향만 뺀다', async (camera) => {
+  it.each(['side', 'quarter'] as const)('새 게임 시점이 %s여도 원본 탑다운 시점과 방향을 이어받는다', async (camera) => {
     const lib = await tempLibrary()
     await topProfile(lib, 4, 48)
     const { asset: old } = await createCharacter(lib.root, { name: '토리', request: '도토리', gameId: 'g', partRig: 'biped', mannequin: true, directionSet: 'top-down' })
@@ -94,8 +94,8 @@ describe('W91 ④ 시작할 캐릭터의 몸 틀과 방향 세트', () => {
     const made = await remakeWithCurrentProfile(lib.root, old.meta.assetId)
     const asset = await openAsset(lib, made.assetId)
     expect(asset.meta).toMatchObject({ partRig: 'biped', mannequin: true, profile: { gameId: 'g', version: 5 } })
-    expect(asset.meta.directionSet).toBeUndefined()
-    expect(made.note).toContain('방향 세트')
+    expect(asset.meta).toMatchObject({ viewpoint: 'top-down', directionSet: 'top-down' })
+    expect(made.note).not.toContain('방향 세트는 빼고')
   })
 
   it('지금 기준으로 새로 만들기: 모형만 더한 사람형 캐릭터도 몸 틀·모형·방향 세트를 가지고 새로 만든다', async () => {

@@ -290,6 +290,7 @@ export function SendTask({ root, assetId, assetName, view, onLibrary, onMotions,
               setFolderError(null)
               setSelectedId(null)
             })}
+            {preview?.viewpointNote && <p className="hint">{preview.viewpointNote}</p>}
             {preview?.scaleNote && <p className="hint">{preview.scaleNote}</p>}
             {rows.some(row => row.sideUnknown) && <p className="hint hint-warn">{UNKNOWN_HAND_SIDE_NOTE}</p>}
             {rows.length ? (

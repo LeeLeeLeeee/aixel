@@ -8,7 +8,7 @@ import { aiDraftStageId } from '../../src/core/aiDraft'
 import type { AssetHandle } from '../../src/core/asset'
 import type { EditChange } from '../../src/core/edits'
 import { hashJson, sha256 } from '../../src/core/hash'
-import { listAssetIds } from '../../src/core/library'
+import { libraryPaths, listAssetIds } from '../../src/core/library'
 import { pixelMethod } from '../../src/core/methods/pixel'
 import type { MethodRunComparisonContext } from '../../src/core/method'
 import { registerSceneWorkflow, sceneMethod } from '../../src/core/methods/scene'
@@ -426,9 +426,14 @@ it('라이브러리 목록은 3D 에셋의 지금 단계와 그 상태를 보인
   expect(row.stateText).toBe('작업본 · 확정 전')
 })
 
-it('프로필 없이 가져올 때 시점, 8방향과 기준 방향을 고른다', async () => {
+it.each([undefined, 'A'])('가져올 때 고른 시점, 8방향과 기준 방향을 적용한다 (프로필 %s)', async (profileId) => {
   const lib = await tempLibrary()
-  const asset = await importScene(lib, { file: fixture('Fox.glb'), name: '쿼터뷰 시험', view: 'quarter', eightDirections: true, baseDirection: 'sw' })
+  if (profileId) await writeFile(join(libraryPaths.profiles(lib.root), profileId + '.json'), JSON.stringify({
+    schemaVersion: 1, gameId: profileId, version: 1, view: 'side', camera: 'side', tileSize: null,
+    palette: null, style: null, referenceHeight: 32, characters: [], items: []
+  }))
+  const asset = await importScene(lib, { file: fixture('Fox.glb'), name: '쿼터뷰 시험', profileId, view: 'quarter', eightDirections: true, baseDirection: 'sw' })
+  expect(asset.meta.viewpoint).toBe('quarter')
   const { camera } = (await new StageStore<SceneDocument>(asset, SCENE_STAGES.model).readDraft()).document
   expect(camera.view).toBe('quarter')
   expect(camera.directions.map(({ id }) => id)).toEqual(['se', 'ne', 'sw', 'nw', 'e', 's', 'n', 'w'])
