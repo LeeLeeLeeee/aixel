@@ -333,7 +333,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     )
     if (mapped) {
       const send = action(requestLabel, showRequest, improve.state.kind === 'running' ? '이미지 개선 중' : locked ? '작업 중' : null)
-      const form = <>
+      const form = <div className="dw-request-form">
         <label>{request.first || request.restart ? '요청 글' : '고칠 점'} <textarea aria-label="요청 글" {...field} /></label>
         {!request.first && <label><input type="checkbox" checked={request.restart} disabled={!picked}
           onChange={(event) => request.setRestart(event.currentTarget.checked)} /> 처음부터 다시</label>}
@@ -349,7 +349,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
             request.send()
           }}>시안 요청 보내기</button>
         {why && <span className="hint">{why}</span>}
-      </>
+      </div>
       const requestAction = { ...send, openAiOptions: true, aiOptions: form }
       if (!running) {
         next = picked ? action(`시안 ${picked.number}${ro(picked.number)} 확정`, () => open('남길 특징'), send.disabledWhy ?? null)
