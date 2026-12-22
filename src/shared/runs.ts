@@ -593,7 +593,7 @@ export interface RunLog {
 
 export function runNeedsLogin(run: AnyRunView | null | undefined): boolean {
   return run?.state === 'failed' && run.worker.type === 'cli' &&
-    /not logged in|please run \/login|login required|not authenticated|authentication required|authentication failed|run `?codex login/i.test(
+    /not logged in|please run \/login|\/login to re-authenticate|failed to authenticate|run `?claude auth login|login required|not authenticated|authentication required|authentication failed|run `?codex login/i.test(
       [run.failure?.reason, run.failure?.detail].join(' ')
     )
 }

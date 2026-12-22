@@ -62,7 +62,7 @@ export function legacyErrorCode(raw: string, tool?: string): ErrorCode {
   if (/앱이 꺼져 실행이 끝난 것을 확인하지 못했습니다/.test(raw)) return 'run-lost'
   if (/ModuleNotFoundError: No module named ['"](?:PIL|numpy)|(?:Pillow|NumPy).*불러오지 못/.test(raw)) return 'python-modules'
   if (/격자 탐색이 .*시간|그림.*시간 안에 .*못했습니다|ETIMEDOUT/.test(raw)) return 'timeout'
-  if (tool && /(?:^|\D)401(?:\D|$)|\b(?:unauthorized|not logged in|login required|please (?:log|sign) in)\b|로그인이 필요/i.test(raw)) return 'login-required'
+  if (tool && /(?:^|\D)401(?:\D|$)|\b(?:unauthorized|not logged in|failed to authenticate|please run \/login|run \/login to re-authenticate|login required|please (?:log|sign) in)\b|로그인이 필요/i.test(raw)) return 'login-required'
   if (tool && /spawn .*ENOENT|실행 파일을 찾지 못/.test(raw)) return 'tool-missing'
   if (tool && /spawn .*EACCES|실행 파일 대신 폴더/.test(raw)) return 'tool-permission'
   if (/그림을 만들지 않고 끝났습니다|값 후보를 만들지 않고 끝났습니다|끝 보고 없이 끝났습니다|시안을 만들지 않고 끝났습니다/.test(raw)) return 'result-missing'
