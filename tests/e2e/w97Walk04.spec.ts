@@ -12,6 +12,7 @@ import { confirmTestFit, seedTouch } from '../fixtures/rigCharacter'
 import { button, lnFixture } from './w74LnFixture'
 import { openTaskMotion, toTaskScreen } from './stageScreen'
 import { expectStepStatus, openStage } from './w82Tabs'
+import { tallCopy } from './w81AssetFixture'
 import { requirePrereqs } from './prereqs'
 
 requirePrereqs('python')
@@ -283,6 +284,23 @@ test('W97 04 덩어리와 마네킹으로 몸의 초안 만들기', async () => 
         await openStage(page, /^관절·부위$/)
         await expectBlocksDraft('08-blocks-saved')
       })
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('확정한 모형은 덩어리 칠하기 전에는 안 칠한 칸을 세지 않는다', async () => {
+  const { fixture, open } = await tallCopy('W111 확정 모형', { keepMotions: true })
+  try {
+    await open(async page => {
+      await page.getByRole('row').getByRole('button', { name: '톨', exact: true }).click()
+      const blocks = page.locator('.ws-map .ws-tab[data-tab="blocks"]')
+      await expect(blocks).toHaveAttribute('data-status', '끝')
+      await blocks.click()
+      await expect(page.getByRole('button', { name: '덩어리로 칠하기', exact: true })).toBeVisible()
+      await expect(page.locator('.ws-state')).not.toContainText('안 칠한 픽셀')
+      await expect(page.getByRole('group', { name: '덩어리 목록' })).not.toContainText('남음')
     })
   } finally {
     await fixture.dispose()
