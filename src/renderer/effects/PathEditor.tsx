@@ -145,7 +145,7 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
     const c = characters[0]
     const attacker = { assetId: c.assetId, motion: c.motions[0].stageId }
     setWorkState((w) => ({ ...w, attacker }))
-    setInitial((w) => !w.attacker && isTimed(w.use) ? { ...w, attacker } : w)
+    setInitial((w) => w.attacker ? w : { ...w, attacker })
   }, [open, base, timed, work.attacker, work.points.length, characters])
 
   // 바탕 동작의 컷.
