@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { BODY_EXAMPLES, bodyPlan, bodyPlanFor, readBodyPlan, registerBodyPlans } from '../../src/shared/bodyPlan'
 import { guidePng } from '../../src/core/methods/pixel/mannequin'
 import { defaultView, type MannequinFit } from '../../src/shared/mannequin'
-import { fitWithin, guideColor, partMask, posedModel } from '../../src/shared/mannequinModel'
+import { fitWithin, guideColor, partMask, posedModel, surfaceDepth } from '../../src/shared/mannequinModel'
 
 /** A fit of a plan at its defaults within the box 8–88 × 20–84 of a 96 canvas. */
 export function fitOf(template: string, templateVersion: number, view = defaultView('side', 'e'), body: Record<string, number> = {}): MannequinFit {
@@ -14,6 +14,23 @@ export function fitOf(template: string, templateVersion: number, view = defaultV
 
 describe('M11b 몸 틀: 새 몸', () => {
   registerBodyPlans(BODY_EXAMPLES.map((e) => readBodyPlan({ ...e.plan, id: `ex-${e.id}`, version: 1 }, e.id)))
+
+  it('W133: 부위가 닿는 범위만 훑은 마스크는 모든 칸을 훑은 것과 같다', () => {
+    for (const id of ['humanoid', 'quadruped', 'fish', 'vehicle', ...BODY_EXAMPLES.map((e) => `ex-${e.id}`)]) {
+      for (const view of [defaultView('side', 'e'), defaultView('quarter', 'se'), defaultView('quarter', 'ne')]) {
+        const fit = fitOf(id, 1, view)
+        // Partly past the canvas as well.
+        for (const ground of [fit.ground, { x: 10, y: 60 }]) {
+          const placed = { ...fit, ground }
+          const model = posedModel(placed)
+          const depth = surfaceDepth(placed, model, 96)
+          const cells = partMask(placed, model, 96, 96).cells
+          const wrong = cells.findIndex((cell, i) => (cell > 0) !== model.parts.some((part) => depth(part.id, i) < Infinity))
+          expect(wrong, `${id} ${view.azimuth} ${ground.x}`).toBe(-1)
+        }
+      }
+    }
+  })
 
   it('내장 물고기와 탈것, 여섯 예시가 읽히고 모형과 마스크가 된다', async () => {
     const shots = process.env.AIXEL_M11B_SHOTS

@@ -705,8 +705,12 @@ function castPartMask(fit: MannequinFit, model: PosedModel, width: number, heigh
   })
   const cells = new Uint8Array(width * height)
   const marks = new Uint8Array(width * height)
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
+  // Only the cells the shapes can reach: a big character's one limb is a small part of its canvas.
+  const reach = screenBounds(fit, model)
+  const [x0, x1] = [Math.max(0, Math.floor(reach.left) - 1), Math.min(width, Math.ceil(reach.right) + 1)]
+  const [y0, y1] = [Math.max(0, Math.floor(reach.top) - 1), Math.min(height, Math.ceil(reach.bottom) + 1)]
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
       const sx = (x + 0.5 - fit.ground.x) / fit.scale
       const sy = (fit.ground.y - (y + 0.5)) / fit.scale
       const origin = camera.r.clone().multiplyScalar(sx).add(camera.u.clone().multiplyScalar(sy)).add(camera.d.clone().multiplyScalar(far))

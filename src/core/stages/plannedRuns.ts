@@ -36,7 +36,7 @@ import {
   readPlanChecks, readPlanRules, handEditedCuts, savePlanAnswer, sheetLayout, sheetTable, type PlanCheckFile, type PlanRules
 } from './plannedMotion'
 import { isGait, isSideView } from './poseMotion'
-import { drawPoses, headBoxes, poseFrames, poseSheet, SHEET_ZOOM } from './poseSheet'
+import { drawPoses, headBoxes, poseFrames, poseSheet, sheetZoom } from './poseSheet'
 import { emptyCuts, floorReferences, plannedFill, readSheet, runRecordPath, samePicturePlan, scalePath, type RunRecord, type SavedSheet } from './plannedFill'
 import { redrawTargets } from './redrawFit'
 import { walkName } from './walkChecks'
@@ -289,9 +289,10 @@ async function poseCli(prepared: PlannedPrepared, pose: PlanPose, folder: string
   })
   const { columns, rows } = sheetLayout(cuts.length, true)
   const [picture, sheet] = [join(folder, 'reference-01.png'), join(folder, 'reference-02.png')]
-  await writeFile(picture, encodePng(resize(base.image, base.image.width * SHEET_ZOOM, base.image.height * SHEET_ZOOM, true)))
+  const zoom = sheetZoom(base.document, { columns, rows })
+  await writeFile(picture, encodePng(resize(base.image, base.image.width * zoom, base.image.height * zoom, true)))
   // All the motion's poses settle on the floor together, so a redrawn cut stands where it did.
-  const drawn = drawPoses(pose, frames, base.document)
+  const drawn = await drawPoses(pose, frames, base.document, zoom)
   await writeFile(sheet, encodePng(poseSheet(shown.map((frame) => drawn[frames.indexOf(frame)]), columns)))
   await writeJsonAtomic(join(folder, POSE_SHEET), { columns, rows, cutIds: cuts.map(({ cutId }) => cutId) } satisfies PoseSheetRecord)
   const words = Object.fromEntries((await readFile(join(resourceRoot, 'resources', 'stages', 'motion-pose-sheet.md'), 'utf8'))

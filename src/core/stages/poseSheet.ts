@@ -3,6 +3,7 @@
  * lengths, near limbs white and far ones grey (the parts' colours leaked into the drawings), and nothing is made from
  * the character's cut parts.
  */
+import { setImmediate } from 'node:timers/promises'
 import { Quaternion, Vector3 } from 'three'
 import { opaqueBox } from '../../shared/mannequinHandles'
 import { cameraFor, partMask, posedModel, screenBounds, surfaceDepth, toScreen, type PosedModel } from '../../shared/mannequinModel'
@@ -19,10 +20,13 @@ const NEAR = '#fafafa'
 const FAR = '#a5a5ac'
 const BODY = '#d7d7dc'
 const INK = '#19191e'
-/** Sheet dots per picture cell. */
-export const SHEET_ZOOM = 8
-/** The model is cast at half that and doubled. */
-const CAST = 4
+/** Sheet dots per picture cell, at most. The model is cast at half the sheet's zoom and doubled. */
+const SHEET_ZOOM = 8
+/**
+ * W133: the longest side (px) of a sheet the AI is sent. The image tool refused one of 11520×4608 (`invalid_image_file`) and
+ * took one of 7680×4608; it names no limit, so this stays at about half of what it took.
+ */
+const SHEET_SIDE = 4096
 /** Limbs this near in depth (키 단위) are both shown white. */
 export const LEVEL = 0.02
 
@@ -325,12 +329,19 @@ export function farLimbs(fit: MannequinFit, model: PosedModel): Set<string> {
 
 const mirrorId = (id: string): string => id.replace(/(^|_)([lr])(?=_|$)/, (_, before: string, side: string) => before + (side === 'l' ? 'r' : 'l'))
 
-/** One picture per cut, `SHEET_ZOOM` dots a cell. */
-export function drawPoses(pose: PlanPose, frames: PosedFrame[], canvas: { width: number; height: number }): Rgba[] {
+/** Dots per picture cell for a sheet of `columns`×`rows` pictures: even, and lower only where the sheet would pass `SHEET_SIDE`. */
+export function sheetZoom(canvas: { width: number; height: number }, { columns, rows }: { columns: number; rows: number }): number {
+  const fits = Math.floor(SHEET_SIDE / Math.max(canvas.width * columns, canvas.height * rows) / 2) * 2
+  return Math.max(2, Math.min(SHEET_ZOOM, fits))
+}
+
+/** One picture per cut, `zoom` dots a cell. */
+export async function drawPoses(pose: PlanPose, frames: PosedFrame[], canvas: { width: number; height: number }, zoom = SHEET_ZOOM): Promise<Rgba[]> {
+  const cast = zoom / 2
   const place = posePlacer(pose, frames, canvas)
-  const width = canvas.width * CAST
-  const height = canvas.height * CAST
-  return frames.map(({ model }, cut) => {
+  const width = canvas.width * cast
+  const height = canvas.height * cast
+  const draw = ({ model }: PosedFrame, cut: number): Rgba => {
     const limbs = limbsOf(model.template)
     const far = farLimbs(pose.fit, model)
     const own = new Set([...limbs.values()].flatMap(({ parts }) => parts))
@@ -341,7 +352,7 @@ export function drawPoses(pose: PlanPose, frames: PosedFrame[], canvas: { width:
     const owner = new Uint8Array(width * height)
     const nearest = new Float64Array(width * height).fill(Infinity)
     groups.forEach(({ parts }, g) => {
-      const fit = zoomed(place(cut, parts[0]), CAST)
+      const fit = zoomed(place(cut, parts[0]), cast)
       const alone = only(model, parts)
       const mask = partMask(fit, alone, width, height)
       const depth = surfaceDepth(fit, alone, width)
@@ -353,10 +364,9 @@ export function drawPoses(pose: PlanPose, frames: PosedFrame[], canvas: { width:
         owner[i] = g + 1
       })
     })
-    if (pose.size) drawHead(owner, width, height, groups.length + 1, head(pose, model, place, cut))
+    if (pose.size) drawHead(owner, width, height, cast, groups.length + 1, head(pose, model, place, cut))
     const colors = [...groups.map(({ color }) => color), BODY]
-    const image = blankImage(width * SHEET_ZOOM / CAST, height * SHEET_ZOOM / CAST)
-    const zoom = SHEET_ZOOM / CAST
+    const image = blankImage(width * 2, height * 2)
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
         const id = owner[y * width + x]
@@ -365,12 +375,19 @@ export function drawPoses(pose: PlanPose, frames: PosedFrame[], canvas: { width:
           const a = x + dx, b = y + dy
           return a < 0 || b < 0 || a >= width || b >= height || owner[b * width + a] !== id
         })
-        for (let k = 0; k < zoom * zoom; k++) setPixel(image, x * zoom + k % zoom, y * zoom + Math.floor(k / zoom), edge ? INK : colors[id - 1])
+        for (let k = 0; k < 4; k++) setPixel(image, x * 2 + k % 2, y * 2 + (k >> 1), edge ? INK : colors[id - 1])
       }
     }
-    if (pose.size && !pose.mirror) drawEyes(image, pose, model, head(pose, model, place, cut))
-    return pose.mirror ? mirrored(image, pose.fit.ground.x * SHEET_ZOOM) : image
-  })
+    if (pose.size && !pose.mirror) drawEyes(image, zoom, pose, model, head(pose, model, place, cut))
+    return pose.mirror ? mirrored(image, pose.fit.ground.x * zoom) : image
+  }
+  const drawn: Rgba[] = []
+  for (const [cut, frame] of frames.entries()) {
+    // This runs in the app's main process: a big character's cuts must not hold the screen together.
+    await setImmediate()
+    drawn.push(draw(frame, cut))
+  }
+  return drawn
 }
 
 const zoomed = (fit: MannequinFit, zoom: number): MannequinFit =>
@@ -426,12 +443,12 @@ export function headBoxes(pose: PlanPose, frames: PosedFrame[], canvas: { width:
   })
 }
 
-function drawHead(owner: Uint8Array, width: number, height: number, id: number, box: Box): void {
+function drawHead(owner: Uint8Array, width: number, height: number, cast: number, id: number, box: Box): void {
   const [cx, cy, rx, ry] = [(box.left + box.right) / 2, (box.top + box.bottom) / 2, (box.right - box.left) / 2, (box.bottom - box.top) / 2]
   const [cos, sin] = [Math.cos(box.tilt), Math.sin(box.tilt)]
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
-      const [dx, dy] = [(x + 0.5) / CAST - cx, (y + 0.5) / CAST - cy]
+      const [dx, dy] = [(x + 0.5) / cast - cx, (y + 0.5) / cast - cy]
       const [a, b] = [(dx * cos + dy * sin) / rx, (dy * cos - dx * sin) / ry]
       // A rounded box: a big-headed character's hair fills more than an oval.
       if (a ** 4 + b ** 4 <= 1) owner[y * width + x] = id
@@ -454,7 +471,7 @@ function mirrored(image: Rgba, axis: number): Rgba {
 }
 
 /** Two dots where the face looks, so a front, side and back view cannot be taken for each other. */
-function drawEyes(image: Rgba, pose: PlanPose, model: PosedModel, box: Box): void {
+function drawEyes(image: Rgba, zoom: number, pose: PlanPose, model: PosedModel, box: Box): void {
   const { r, u, d } = cameraFor(pose.fit.view)
   const turn = model.world.get('head')!
   const half = (box.right - box.left) / 2
@@ -465,10 +482,10 @@ function drawEyes(image: Rgba, pose: PlanPose, model: PosedModel, box: Box): voi
     // Across the head as it stands on the screen, then turned with it.
     const across = (box.tilt ? eye.dot(r) * cos - eye.dot(u) * sin : eye.dot(r)) * half * 0.85
     const down = (box.bottom - box.top) * 0.18
-    const x = (box.left + half + across * cos - down * sin) * SHEET_ZOOM
-    const y = ((box.top + box.bottom) / 2 + across * sin + down * cos) * SHEET_ZOOM
-    for (let dy = -SHEET_ZOOM; dy <= SHEET_ZOOM; dy++) {
-      for (let dx = -SHEET_ZOOM / 2; dx <= SHEET_ZOOM / 2; dx++) {
+    const x = (box.left + half + across * cos - down * sin) * zoom
+    const y = ((box.top + box.bottom) / 2 + across * sin + down * cos) * zoom
+    for (let dy = -zoom; dy <= zoom; dy++) {
+      for (let dx = -zoom / 2; dx <= zoom / 2; dx++) {
         const [a, b] = [Math.round(x + dx), Math.round(y + dy)]
         if (a >= 0 && b >= 0 && a < image.width && b < image.height) setPixel(image, a, b, INK)
       }

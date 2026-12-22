@@ -25,9 +25,9 @@ import { StageStore } from '../stage'
 import { withStageLock } from '../stageLock'
 import { stageAsset } from './character'
 import { drawnReference, latestReference, motionReferenceImage, motionStageId, readMotion, settingsPath, type MotionSettings } from './motions'
-import { planRows, POSE_EDIT, savePlan } from './plannedMotion'
+import { planRows, POSE_EDIT, savePlan, sheetLayout } from './plannedMotion'
 import { armReach } from './poseHands'
-import { cutsOutside, drawPoses, measurePose, soleRow, type PosedFrame } from './poseSheet'
+import { cutsOutside, drawPoses, measurePose, sheetZoom, soleRow, type PosedFrame } from './poseSheet'
 import { graphLock, versionRef } from './state'
 
 /** A foot this far (키 단위) off the floor, or ahead of the other, is said so. */
@@ -81,8 +81,9 @@ export async function poseSheetPictures(asset: AssetHandle, session: PoseSession
   if (!planned) throw new Error('방향 그림을 먼저 만들어 주세요.')
   const { document } = (await drawnReference(asset, dir))!
   const outside = cutsOutside(planned.pose, planned.frames, document)
+  const zoom = sheetZoom(document, sheetLayout(planned.frames.length, true))
   return {
-    sheet: drawPoses(planned.pose, planned.frames, document).map((image) => `data:image/png;base64,${encodePng(image).toString('base64')}`),
+    sheet: (await drawPoses(planned.pose, planned.frames, document, zoom)).map((image) => `data:image/png;base64,${encodePng(image).toString('base64')}`),
     warnings: planned.frames.map(({ warnings }, i) => outside[i] ? [...warnings, OUTSIDE] : warnings)
   }
 }

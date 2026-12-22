@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { decodePng, pixelAt, type Rgba } from '../../src/core/png'
-import { cutsOutside, drawPoses, measurePose, posePlacer } from '../../src/core/stages/poseSheet'
+import { cutsOutside, drawPoses, measurePose, posePlacer, poseSheet, sheetZoom } from '../../src/core/stages/poseSheet'
+import { sheetLayout } from '../../src/core/stages/plannedMotion'
 import { registerBodyPlans } from '../../src/shared/bodyPlan'
 import type { MannequinFit, MannequinTemplate } from '../../src/shared/mannequin'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
@@ -46,45 +47,46 @@ function pieces(image: Rgba): { count: number; cut: boolean } {
 }
 
 /** Whether anything is painted on the sheet cell's edge, and its lowest painted row. */
-function edges({ width, height, data }: Rgba): { cut: boolean; bottom: number } {
-  let cut = false, bottom = 0
+function edges({ width, height, data }: Rgba): { cut: boolean; top: number; bottom: number } {
+  let cut = false, top = height, bottom = 0
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     if (!data[(y * width + x) * 4 + 3]) continue
     cut ||= x === 0 || y === 0 || x === width - 1 || y === height - 1
+    top = Math.min(top, y)
     bottom = y
   }
-  return { cut, bottom }
+  return { cut, top, bottom }
 }
 
 describe('W133 모형 시트의 비율 재기', () => {
   beforeAll(() => registerBodyPlans(Object.values(characters).flatMap(({ plan }) => plan ? [plan] : [])))
   afterAll(() => registerBodyPlans([]))
 
-  it.each([['gorilla264', '엎드려 네 발로 버틴 사람 틀'], ['bat14', '날개 달린 몸'], ['hunter28', '비율이 맞지 않는 옆모습'], ['knight100', '비율이 맞지 않는 옆모습']])('%s: %s은 재지 않고 맞춘 모형을 그대로 그린다', (name) => {
+  it.each([['gorilla264', '엎드려 네 발로 버틴 사람 틀'], ['bat14', '날개 달린 몸'], ['hunter28', '비율이 맞지 않는 옆모습'], ['knight100', '비율이 맞지 않는 옆모습']])('%s: %s은 재지 않고 맞춘 모형을 그대로 그린다', async (name) => {
     expect(measured(name, 'e')).toBeUndefined()
     const image = picture(`${name}-e`)
     const { fit } = characters[name].views.e
     const model = posedModel(fit)
     const pose: PlanPose = { motionId: 'm', version: 1, fit, amount: 1, support: {}, floor: Math.round(fit.ground.y) - 1 }
-    const [cell] = drawPoses(pose, [{ model, support: [] } as unknown as Parameters<typeof drawPoses>[1][number]], image)
+    const [cell] = await drawPoses(pose, [{ model, support: [] } as unknown as Parameters<typeof drawPoses>[1][number]], image)
     expect(pieces(cell)).toEqual({ count: 1, cut: false })
   }, 60_000)
 
-  it('구르며 옆으로 나가는 컷도 몸 전체가 칸 안에 보인다', () => {
+  it('구르며 옆으로 나가는 컷도 몸 전체가 칸 안에 보인다', async () => {
     const { views: { e: { fit } }, roll } = characters.hunter28
     const pose: PlanPose = { motionId: 'm', version: 1, fit, amount: 0, support: {}, floor: 30 }
-    const cells = drawPoses(pose, projectMotion(fit, roll!, 0), { width: 32, height: 32 })
+    const cells = await drawPoses(pose, projectMotion(fit, roll!, 0), { width: 32, height: 32 })
     expect(cells.map(pieces)).toEqual(cells.map(() => ({ count: 1, cut: false })))
   })
 
-  it('치켜든 팔이 위로 나가면 발 줄은 그대로 두고 모든 컷을 같은 크기로 줄인다', () => {
+  it('치켜든 팔이 위로 나가면 발 줄은 그대로 두고 모든 컷을 같은 크기로 줄인다', async () => {
     const { own } = characters.gorilla264
     // A quarter of its 480×288 picture: the same shapes, drawn sooner.
     const { fit, floor } = own!.pose
     const pose: PlanPose = { ...own!.pose, floor: (floor + 1) / 4 - 1, fit: { ...fit, scale: fit.scale / 4, ground: { x: fit.ground.x / 4, y: fit.ground.y / 4 } } }
     const canvas = { width: 120, height: 72 }
     const frames = projectMotion(pose.fit, own!.doc, pose.amount)
-    const shown = drawPoses(pose, frames, canvas).map(edges)
+    const shown = (await drawPoses(pose, frames, canvas)).map(edges)
     expect(shown.map(({ cut }) => cut)).toEqual([false, false, false, false])
     // Within one canvas cell (8 sheet dots).
     expect(Math.max(...shown.map(({ bottom }) => bottom)) - Math.min(...shown.map(({ bottom }) => bottom))).toBeLessThan(8)
@@ -95,11 +97,11 @@ describe('W133 모형 시트의 비율 재기', () => {
     expect(cutsOutside(pose, frames, canvas)).toEqual([false, true, false, false])
   })
 
-  it('뜬 컷은 크기를 바꾸지 않고 칸 안으로 옮긴다', () => {
+  it('뜬 컷은 크기를 바꾸지 않고 칸 안으로 옮긴다', async () => {
     const { own } = characters.bat14
     const canvas = { width: 32, height: 24 }
     const frames = projectMotion(own!.pose.fit, own!.doc, own!.pose.amount)
-    expect(drawPoses(own!.pose, frames, canvas).map((image) => edges(image).cut)).toEqual([false, false])
+    expect((await drawPoses(own!.pose, frames, canvas)).map((image) => edges(image).cut)).toEqual([false, false])
     const place = posePlacer(own!.pose, frames, canvas)
     const [up, down] = frames.map((_, cut) => place(cut, 'body'))
     expect([up.scale, down.scale]).toEqual([own!.pose.fit.scale, own!.pose.fit.scale])
@@ -112,5 +114,31 @@ describe('W133 모형 시트의 비율 재기', () => {
     for (const [name, dirs] of Object.entries({ sprout48: ['s', 'e', 'n'], raon: ['s', 'e'], dal: ['s', 'n'], dol: ['s'] })) {
       for (const dir of dirs) expect(measured(name, dir), `${name} ${dir}`).toEqual(characters[name].views[dir].size)
     }
+  })
+
+  it('큰 캐릭터의 시트만 배율을 낮춰 긴 변이 4096px를 넘지 않는다', () => {
+    const zoom = (width: number, height: number, count: number) => sheetZoom({ width, height }, sheetLayout(count, true))
+    for (const size of [24, 32, 64, 72, 100, 128]) for (const count of [1, 4, 5, 6, 8, 12]) expect(zoom(size, size, count)).toBe(8)
+    expect([4, 5, 8, 12].map((count) => zoom(480, 288, count))).toEqual([4, 2, 2, 2])
+    for (const size of [160, 256, 300, 480, 512]) {
+      for (let count = 1; count <= 16; count++) {
+        const { columns, rows } = sheetLayout(count, true)
+        // 13–15 cuts lie five in a row, and the zoom goes no lower than 2; the tool took a sheet 7680px long.
+        expect(size * Math.max(columns, rows) * zoom(size, size, count)).toBeLessThanOrEqual(count > 12 ? 5120 : 4096)
+      }
+    }
+  })
+
+  it('낮은 배율로 그린 시트도 같은 자리에 같은 모형을 담는다', async () => {
+    const { pose, doc } = characters.bat14.own!
+    const canvas = { width: 32, height: 24 }
+    const frames = projectMotion(pose.fit, doc, pose.amount)
+    const [full, small] = await Promise.all([8, 2].map((zoom) => drawPoses(pose, frames, canvas, zoom)))
+    expect(poseSheet(small, 2)).toMatchObject({ width: 128, height: 48 })
+    small.forEach((image, cut) => {
+      const [a, b] = [edges(full[cut]), edges(image)]
+      expect(Math.abs(a.top / 8 - b.top / 2)).toBeLessThan(1.5)
+      expect(Math.abs(a.bottom / 8 - b.bottom / 2)).toBeLessThan(1.5)
+    })
   })
 })
