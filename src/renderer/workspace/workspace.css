@@ -566,6 +566,7 @@
 .ws-todo-done { font-size: 12px; color: #a3a3a3; }
 .ws-todo-done b { font-weight: 600; color: #d4d4d4; }
 .ws-character .ws-state { width: auto; max-width: 270px; }
+.ws-todo .ws-state { max-height: 48px; line-height: 16px; white-space: normal; word-break: keep-all; }
 .ws-character .ws-state[data-tone='warn'] { color: #fbbf24; }
 .ws-character .ws-state[data-tone='block'] { color: #ff8a8a; }
 .ws-character .ws-next { width: auto; min-width: 150px; padding: 0 16px; }

@@ -15,7 +15,7 @@ const causes: Record<ErrorCode, [string, string, ErrorAction['kind']?]> = {
   'empty-painted': ['빈 곳 자리에 칠한 칸이 있습니다', '빈 곳을 비운 시안 고르기'],
   'painted-size': [PAINTED_SIZE_ERROR, '칠한 곳을 확인하고 다시 요청'],
   'variants-short': ['필요한 변형 수를 채우지 못했습니다', '시안이나 요청 다시 확인'],
-  'tool-missing': ['실행 파일을 찾을 수 없습니다', '실행기 설정 열기', 'tool-settings'],
+  'tool-missing': ['실행 파일을 찾을 수 없습니다', '설치하고 로그인한 뒤 앱 다시 열기'],
   'tool-permission': ['파일을 실행할 수 없습니다', '실행 경로와 권한 확인', 'tool-settings'],
   'login-required': ['선택한 계정에 로그인해 주세요', '로그인 도움말 열기', 'login'],
   'account-unavailable': ['선택한 계정을 열 수 없습니다', '실행기 계정 확인', 'tool-settings'],

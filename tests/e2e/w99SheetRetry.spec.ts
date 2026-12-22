@@ -213,7 +213,7 @@ test('부위를 찾을 Claude가 없으면 시트를 그리기 전에 알린다'
       await expect(next).toHaveText('그림 만들기 · AI', { timeout: 20_000 })
       await next.click()
       await expect(page.locator('.ws-state')).toContainText(/실패/, { timeout: 40_000 })
-      await expect(page.locator('.ws')).toContainText('Claude(claude)를 찾지 못했습니다')
+      await expect(page.locator('.ws')).toContainText('Claude(claude)를 찾지 못했습니다. 설치하고 로그인한 뒤 앱을 다시 열어 주세요.')
       expect(existsSync(draws)).toBe(false)
       await expect(next).toHaveText('그림 만들기 · AI')
     })
