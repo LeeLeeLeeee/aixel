@@ -642,6 +642,9 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
             continue
           }
           if (!record) continue
+          // A start may have listed its run while the record was read; that run is this runner's.
+          const listed = runs.get(runId)
+          if (listed && !listed.foreign) continue
           const l = known ?? makeLive(record, folder)
           l.record = record
           runs.set(runId, l)

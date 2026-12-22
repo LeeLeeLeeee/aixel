@@ -1522,6 +1522,46 @@ describe('runner: owners, overlapping starts, decisions cut short (review)', () 
     await runner.stopAll('끝')
   })
 
+  it('W133: a list read that began while a run was being registered never takes that run for a lost one', async () => {
+    const s = await setup()
+    const { runner } = await makeRunner()
+    process.env.FAKE_PLAN = oneEdit(1000)
+    const { readJson, writeFileAtomic } = fsx
+    let opened = (): void => undefined
+    const gate = new Promise<void>((done) => { opened = done })
+    let listing: Promise<RunView[]> | undefined
+    const isRecord = (file: string): boolean => file.endsWith('/run.json')
+    // The list is read between the record's save and the run's own listing, and its read ends after the start.
+    const write = vi.spyOn(fsx, 'writeFileAtomic').mockImplementation(async (file, data, hooks) => {
+      await writeFileAtomic(file, data, hooks)
+      if (listing || !isRecord(file)) return
+      let reading = (): void => undefined
+      const reached = new Promise<void>((done) => { reading = done })
+      vi.spyOn(fsx, 'readJson').mockImplementation(async (path) => {
+        const value = await readJson(path)
+        if (!isRecord(path)) return value
+        reading()
+        await gate
+        return value
+      })
+      listing = runner.assetRuns(s.lib.root, s.assetId)
+      await reached
+    })
+    try {
+      const started = await runner.start(request(s, 'claude', null))
+      if (!started.ok) throw new Error(started.error)
+      opened()
+      await listing
+      await runner.assetRuns(s.lib.root, s.assetId)
+      expect(await openAiDraft(s.stage.asset, '04-touch', started.run.runId).hasDraft()).toBe(true)
+      expect(await runner.settled(started.run.runId)).toMatchObject({ failure: null, state: 'done', decision: 'waiting' })
+    } finally {
+      opened()
+      write.mockRestore()
+      vi.restoreAllMocks()
+    }
+  })
+
   it('a run another runner holds is shown as it is, never closed or stopped from here', async () => {
     const s = await setup()
     const owner = (await makeRunner()).runner
