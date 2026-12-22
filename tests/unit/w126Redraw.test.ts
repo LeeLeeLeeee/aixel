@@ -283,6 +283,19 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     const spec = JSON.parse(await readFile(path, 'utf8'))
     await writeFile(path, JSON.stringify({ ...spec, request: '칼을 든 기사' }))
     expect(await modelHeldArm(await openAsset(lib, assetId))).toEqual({ arm: 'right', guessed: true, item: '칼' })
+    // The arm pressed on the 공격 card is this motion's own: what the character holds stays, and the item is in the hand that strikes.
+    await setHeldArm(target(), 'none')
+    const made = await poseSession(target(), { type: 'create', name: '이번만 왼팔', request: '', template: 'humanoid-attack', arm: 'left' }, options)
+    expect([(made.view!.document as MotionDoc).hit!.chain, made.held]).toEqual(['arm_l', { arm: 'none', guessed: false, item: '칼' }])
+    await poseSession(target(), { type: 'draw', id: made.view!.id, hash: made.view!.hash }, options)
+    const stage = await stageOf('이번만 왼팔')
+    const settings = await readMotion(stage)
+    const version = { version: 99, document: { width: 128, height: 128, frames: settings.aiPlan!.cuts.map(({ cutId }) => ({ id: cutId })) } } as never
+    const sent = async (held: HeldArm) => (await poseHandFields(await openAsset(lib, assetId), stage, settings, version, held)).hand!
+    const none = await sent('none')
+    expect(none.frames).toEqual(none.hands.left)
+    const right = await sent('right')
+    expect(right.frames).toEqual(right.hands.right)
     await setHeldArm(target(), 'left')
     expect(await attack('왼손 공격')).toEqual({ held: { arm: 'left', guessed: false, item: '칼' }, chain: 'arm_l' })
   }, 60_000)

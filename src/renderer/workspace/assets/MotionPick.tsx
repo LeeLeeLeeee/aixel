@@ -1,5 +1,5 @@
 /** W125 「+ 동작」: the motions this character can start from, drawn on its own model. A press picks one and opens its sheet. */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { MotionDoc } from '../../../shared/mannequinMotion'
 import type { PoseSession } from '../../../shared/motionPose'
 import type { Direction } from '../../../shared/rig'
@@ -13,6 +13,7 @@ export interface PickCard {
   /** Null: the blank motion. */
   motion: MotionDoc | null
   problem?: string
+  tools?: React.ReactNode
 }
 
 const LOOK = { joints: false, floor: false }
@@ -39,8 +40,8 @@ export function MotionPick({ root, session, cards, open, note, action, onPick }:
     })
     return () => { active = false }
   }, [root])
-  const [model, setModel] = useState<SheetModel>({ session })
-  useEffect(() => setModel({ session }), [session])
+  // What the pictures are drawn with: another held arm alone does not draw them all again.
+  const model = useMemo((): SheetModel => ({ session }), [session.fit, session.directions, session.copies])
   const list = useRef<HTMLDivElement>(null)
   useEffect(() => { list.current?.querySelector('[data-open="true"]')?.scrollIntoView({ block: 'start' }) }, [open])
   const groups = [...new Set(cards.map(({ group }) => group))]
@@ -49,7 +50,7 @@ export function MotionPick({ root, session, cards, open, note, action, onPick }:
     {groups.map((group) => <section key={group} aria-label={group}>
       <h2>{group}</h2>
       {cards.filter((card) => card.group === group).map((card) => <MotionCard key={card.key} id={card.key} name={card.name} words={card.problem ?? card.words}
-        motion={card.problem ? null : card.motion} open={card.key === open} disabled={!!card.problem} onPick={() => onPick(card.key)}
+        motion={card.problem ? null : card.motion} open={card.key === open} disabled={!!card.problem} onPick={() => onPick(card.key)} tools={card.tools}
         root={root} model={plans && model} plans={plans ?? []} look={LOOK} zoom={1} direction={direction} onDirection={setDirection} actions={action} />)}
     </section>)}
   </div>

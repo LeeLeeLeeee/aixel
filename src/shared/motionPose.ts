@@ -62,8 +62,8 @@ export const NEW_WALK_DIRECTIONS: readonly Direction[] = ['s', 'e']
 
 export type PoseAction =
   | { type: 'list' }
-  /** `source.version` 0: the library motion's current draft, not confirmed yet. */
-  | { type: 'create'; name: string; request: string; source?: { id: string; version: number }; preset?: string; template?: string; values?: Record<string, number> }
+  /** `source.version` 0: the library motion's current draft, not confirmed yet. `arm` (W134): the arm a 공격 strikes with; unset follows the held arm. */
+  | { type: 'create'; name: string; request: string; source?: { id: string; version: number }; preset?: string; template?: string; values?: Record<string, number>; arm?: 'right' | 'left' }
   | { type: 'migrate'; name: string }
   | { type: 'rewalk'; name: string }
   | { type: 'open' | 'discard'; id: string }

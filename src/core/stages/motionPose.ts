@@ -144,7 +144,7 @@ async function createCopy(asset: AssetHandle, action: Extract<PoseAction, { type
     }))
     empty.keys = Object.fromEntries(empty.cuts.map(c => [c.id, { pose: {}, ease: 'linear' }]))
   }
-  const doc = legacy ? empty : source ? motionFor(source, fit) : [...defaultMotions(fit.template), ...bodyDefaultsFor(fit)].find(p => p.id === input.preset)?.doc ?? (template ? templateMotion(template, input.values ?? defaultValues(template, weapon), basisOf(fit, strikingHand(held)), true) : empty)
+  const doc = legacy ? empty : source ? motionFor(source, fit) : [...defaultMotions(fit.template), ...bodyDefaultsFor(fit)].find(p => p.id === input.preset)?.doc ?? (template ? templateMotion(template, input.values ?? defaultValues(template, weapon), basisOf(fit, strikingHand(input.arm ? { arm: input.arm } : held)), true) : empty)
   const { id } = await addLibraryMotion(asset.lib, 'motion-pose', { ...doc, name }, false)
   look.copies.push({ name, id, motionRest: fit.motionRest, ...(!legacy && newWalkLook(doc)), request: legacy?.request.description ?? input.request.trim(), origin: legacy ? `sheet:${legacyStage}` : poseOrigin(input), legacyStage })
   await writeJsonAtomic(path(asset), look)
