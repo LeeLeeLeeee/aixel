@@ -312,7 +312,8 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
             <p className="hint">{preview?.historyNote}</p>
           </details>}
           <details><summary>마무리</summary>
-            {finish ? <FinishSetting inline root={root} assetId={assetId} view={finish} disabled={busy || !!ask}
+            {finish ? <FinishSetting inline root={root} assetId={assetId} view={finish}
+              disabled={sending || editing || queued !== null || reading === 'foreground' || !!ask}
               onSaving={setEditing} setMessage={setSettingsError} onSaved={async () => { await reload(); onSaved() }} />
               : <p className="hint">마무리 설정을 읽을 수 없습니다.</p>}
           </details>

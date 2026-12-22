@@ -512,6 +512,45 @@ test('S02 마무리 저장과 파일 알림이 겹치면 새 보낼 내용을 �
   })
 })
 
+test('S02 마무리 확인란을 누르고 떼는 사이에 파일 알림이 와도 누른 값을 저장한다', async () => {
+  await withSendFixture('마무리 누름', async fixture => {
+    const data = await seedSendPlan(fixture, 'new')
+    await setAssetFinish({ root: data.lib.root, assetId: data.asset.meta.assetId }, { ...FINISH_OFF, outline: FINISH_STEP_ON.outline })
+    return data
+  }, async (app, data) => {
+    const page = await app.firstWindow()
+    await page.getByRole('button', { name: '톨', exact: true }).click()
+    await openTaskSend(page)
+    const finish = sendFinish(page)
+    await finish.locator('summary').click()
+    const target = { root: data.lib.root, assetId: data.asset.meta.assetId }
+    const saved = async () => (await openAsset(data.lib, target.assetId)).meta.finish
+    const box = finish.getByRole('checkbox', { name: '안티에일리어싱', exact: true })
+    await expect(box).toBeEnabled()
+    const read = await pauseIpc(app, EXPORT_IPC.inspectCharacterSend, { all: true })
+    await box.hover()
+    await page.mouse.down()
+    await notifyCharacterChanged(app, target)
+    await read.wait()
+    const save = await pauseIpc(app, STAGE_IPC.finish, { before: true })
+    await page.mouse.up()
+    await expect(box).toBeChecked()
+    await save.wait()
+    // The read that began before the press answers with the old value while the save is still going.
+    const shown = box.evaluate((input: HTMLInputElement) => new Promise<boolean>((done) => {
+      const until = performance.now() + 1500
+      const look = (): void => { if (!input.checked) done(false); else if (performance.now() > until) done(true); else requestAnimationFrame(look) }
+      look()
+    }))
+    await read.resume()
+    expect(await shown).toBe(true)
+    await save.resume()
+    await expect(box).toBeEnabled()
+    await expect(box).toBeChecked()
+    expect(await saved()).toEqual({ ...FINISH_OFF, outline: FINISH_STEP_ON.outline, antialias: FINISH_STEP_ON.antialias })
+  })
+})
+
 for (const change of ['같은 내용', '마무리 변경', '몸 설정 변경', '받는 게임 변경', '뗄 때 이미 바뀐 판'] as const) {
   test(`S02 보내기를 누르고 떼는 사이에 파일 알림이 온다 · ${change}`, async () => {
     const gameId = change === '받는 게임 변경' ? 'game-1' : null
