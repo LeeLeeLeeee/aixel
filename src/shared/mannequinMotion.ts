@@ -84,6 +84,8 @@ export interface MotionDoc {
   /** Forward (+Z) per cut for an in-place loop, 키 단위 (used when the motion becomes a rig motion). */
   travel: number
   hit: { cutId: string; chain: string } | null
+  /** W134: the arm chain that swings what the hand holds in the game: the item turns with that arm's pose. Unset: it is only held. */
+  swings?: string
   /** M11d-2: made from a 동작 틀 with these values (design v4 6-3); a hand edit stops following them. */
   from?: TemplateSource
 }
@@ -277,6 +279,7 @@ export function libraryDocProblem(doc: MannequinLibraryDoc): string | null {
     if (!ids.has(doc.hit.cutId)) return '타격 컷이 없습니다'
     if (!bodyPlanFor(doc).chains[doc.hit.chain]) return `모르는 팔다리 사슬입니다: ${doc.hit.chain}`
   }
+  if (doc.swings !== undefined && !bodyPlanFor(doc).chains[doc.swings]) return `모르는 팔다리 사슬입니다: ${doc.swings}`
   return null
 }
 

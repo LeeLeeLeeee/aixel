@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { Vector3 } from 'three'
 import { opaqueBox } from '../../shared/mannequinHandles'
-import { cameraFor } from '../../shared/mannequinModel'
+import { cameraFor, partLowest } from '../../shared/mannequinModel'
 import type { MannequinFit } from '../../shared/mannequin'
 import type { MotionDoc } from '../../shared/mannequinMotion'
 import type { AiMotionPlan, AiPlanCut, PlanPose } from '../../shared/motionPlan'
@@ -26,15 +26,15 @@ import { withStageLock } from '../stageLock'
 import { stageAsset } from './character'
 import { drawnReference, latestReference, motionReferenceImage, motionStageId, readMotion, settingsPath, type MotionSettings } from './motions'
 import { planRows, POSE_EDIT, savePlan } from './plannedMotion'
+import { armReach } from './poseHands'
 import { drawPoses, measurePose, soleRow, type PosedFrame } from './poseSheet'
 import { graphLock, versionRef } from './state'
 
 /** A foot this far (키 단위) off the floor, or ahead of the other, is said so. */
 const LIFTED = 0.02
 const APART = 0.05
-/** W134: the trunk this far (°) from upright leans, and an arm this straight (share of its length) is stretched out. */
+/** W134: the trunk this far (°) from upright leans. */
 const LEANING = 10
-const STRETCHED = 0.95
 
 /** The standing foot changes sides: the picture must keep whose turn it is. */
 export const isGait = (loop: boolean, support: readonly (readonly string[])[]): boolean =>
@@ -84,25 +84,47 @@ export async function poseSheetPictures(asset: AssetHandle, session: PoseSession
 }
 
 /**
- * W134: what the hitting arm and the body do in this cut, in the body's own directions (앞 is where it faces), worked out from the
+ * W134: what the hitting arm does in this cut, in the body's own directions (앞 is where it faces), worked out from the
  * pose so an edited key is told as it is. `toward` says how 앞 looks in this view.
  */
 function strikeWords({ model }: PosedFrame, chain: readonly [string, string], arm: string, toward: string): string[] {
-  const at = (id: string) => new Vector3().setFromMatrixPosition(model.world.get(id)!)
-  const { parts } = model.template
-  const hand = parts.find(({ parent }) => parent === chain[1])?.id
-  const trunk = parts.find(({ id }) => id === chain[0])!.parent
-  if (!hand || !trunk) return []
-  const [shoulder, elbow, end] = [at(chain[0]), at(chain[1]), at(hand)]
-  const way = end.clone().sub(shoulder)
-  const straight = way.length() / (shoulder.distanceTo(elbow) + elbow.distanceTo(end)) > STRETCHED
-  const up = new Vector3(0, 1, 0).transformDirection(model.world.get(trunk)!)
+  const arms = armReach(model, chain)
+  if (!arms) return []
+  const reach = {
+    up: arms.behind ? '머리 뒤로 젖혀 듦' : '머리 위로 듦', down: '몸 앞 아래로 내려감', rest: '아래로 내림', back: '뒤로 뺌',
+    ahead: `앞${toward}으로 ${arms.straight ? '쭉 뻗음' : '내밂'}`
+  }[arms.way]
+  return [`${arm}은 ${reach}`]
+}
+
+/** Which way an upright body's trunk leans, in the body's own directions. */
+function leanWords({ model }: PosedFrame): string[] {
+  if (model.template.contacts.length !== 2 || !model.world.has('torso')) return []
+  const up = new Vector3(0, 1, 0).transformDirection(model.world.get('torso')!)
   const lean = Math.atan2(up.z, up.y) * 180 / Math.PI
-  way.normalize()
-  const reach = way.y > 0.4 ? (elbow.z > end.z ? '머리 뒤로 젖혀 듦' : '머리 위로 듦')
-    : way.y < -0.6 ? (way.z > 0.15 ? '몸 앞 아래로 내려감' : '아래로 내림')
-      : way.z < -0.4 ? '뒤로 뺌' : `앞${toward}으로 ${straight ? '쭉 뻗음' : '내밂'}`
-  return [`${arm}은 ${reach}`, ...(lean > LEANING ? ['몸을 앞으로 숙임'] : lean < -LEANING ? ['몸을 뒤로 젖힘'] : [])]
+  return lean > LEANING ? ['몸을 앞으로 숙임'] : lean < -LEANING ? ['몸을 뒤로 젖힘'] : []
+}
+
+/**
+ * W134: how a body that falls or lies is on the screen. Null while its trunk is up, when nothing of it touches the floor (a jump),
+ * and when its thighs are drawn up to the trunk (a roll).
+ */
+function downWords({ model }: PosedFrame, camera: ReturnType<typeof cameraFor>, mirror: boolean): string | null {
+  const { template: { contacts, chains, parts }, world } = model
+  const trunk = world.get('torso')
+  if (!trunk || contacts.length !== 2 || !chains.leg_l || !chains.leg_r) return null
+  const up = new Vector3(0, 1, 0).transformDirection(trunk)
+  if (up.y > 0.77 || up.y < -0.35 || parts.every(({ id }) => (partLowest(model, id) ?? 1) > LIFTED)) return null
+  const at = (id: string) => new Vector3().setFromMatrixPosition(world.get(id)!)
+  const thighs = [chains.leg_l, chains.leg_r].map(([thigh, shin]) => at(shin).sub(at(thigh)).normalize().dot(up))
+  if ((thighs[0] + thighs[1]) / 2 > -0.2) return null
+  const [x, y] = [up.dot(camera.r) * (mirror ? -1 : 1), up.dot(camera.u)]
+  const across = Math.abs(x) > 0.3 ? (x > 0 ? '오른쪽' : '왼쪽') : null
+  const upright = Math.abs(y) > 0.3 ? (y > 0 ? '위' : '아래') : null
+  if (up.y > 0.35) return `몸이 넘어가며 머리가 화면 ${[across, upright].filter(Boolean).join(' ') || '아래'}로 기욺`
+  // Seen from above, a lying model slants, and a drawing that slants as much looks as if it hung in the air.
+  const back = new Vector3(0, 0, 1).transformDirection(trunk).y > 0 ? '등' : '배'
+  return `${back}${back === '등' ? '과' : '와'} 팔다리를 바닥에 붙이고 납작하게 누움, ${across ? `몸은 화면에서 거의 가로, 머리는 화면 ${across}` : `머리는 화면 ${upright ?? '가운데'}`}, 발은 반대쪽`
 }
 
 /** Each cut's plan row, in the words that proved out: which foot stands, where the other is, how high the body is. */
@@ -133,11 +155,13 @@ export function poseCuts(pose: PlanPose, doc: MotionDoc, frames: PosedFrame[]): 
     const { support, raw, pose: angles } = frames[i]
     const words: string[] = []
     const main = standing(i)
+    const down = main ? null : downWords(frames[i], camera, !!pose.mirror)
     const other = template.contacts.length === 2 ? template.contacts.find((id) => id !== main) : undefined
     const label = cut.label.trim()
     if (!gait && label && !/\d+\/\d+$/.test(label)) words.push(label)
     if (doc.hit?.cutId === cut.id) words.push('가장 세게 닿는 순간')
-    if (!main) words.push(template.contacts.length ? '발이 모두 바닥에서 뜸' : '떠 있음')
+    if (down) words.push(down)
+    else if (!main) words.push(template.contacts.length ? '발이 모두 바닥에서 뜸' : '떠 있음')
     else if (!other) words.push(`디딤: ${support.map((id) => partLabel(id)).join(', ')}`)
     else if (support.includes(other) && !gait) {
       const [front, back] = raw[main].z >= raw[other].z ? [main, other] : [other, main]
@@ -155,14 +179,15 @@ export function poseCuts(pose: PlanPose, doc: MotionDoc, frames: PosedFrame[]): 
       const state = support.includes(other) || raw[other].y < LIFTED ? `${where}바닥 가까이 있음` : `${where}들림`
       words.push(`${foot(main)}로 디딤`, `${foot(other)}은 ${state}`)
     }
-    if (high - low > LIFTED / 4) {
+    if (high - low > LIFTED / 4 && !down) {
       if (heights[i] === low) words.push('몸이 가장 낮음')
       if (heights[i] === high) words.push('몸이 가장 높음')
     }
     if (hitting) words.push(...strikeWords(frames[i], hitting, `때리는 팔(${limb(hitting[0], '팔')})`, toward))
+    if (!gait && !down) words.push(...leanWords(frames[i]))
     const planted = main && partSide(main)
     return {
-      cutId: cut.id, durationMs: cut.ms, poseText: words.join(', '), grounded: support.length > 0,
+      cutId: cut.id, durationMs: cut.ms, poseText: words.join(', '), grounded: support.length > 0 || !!down,
       ...(gait && planted && { supportFoot: planted === 'l' ? 'left' as const : 'right' as const }),
       poseKey: hashJson([Object.entries(angles).sort().map(([key, value]) => [key, Math.round(value * 100) / 100]), support]).slice(0, 12)
     }
