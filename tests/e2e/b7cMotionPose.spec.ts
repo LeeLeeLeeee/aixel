@@ -289,3 +289,55 @@ test('B7c · 계획 동작의 이름, 컷, 시간, 디딤발을 가져오고 원
     await fixture.dispose()
   }
 })
+
+test('확정한 자세의 바뀐 컷을 다듬기를 다시 열 때 바로 표시한다', async () => {
+  test.setTimeout(120_000)
+  const { fixture, assetId, open } = await tallCopy('W111 다듬기 다시 열기')
+  try {
+    await open(async page => {
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await page.getByRole('row').getByRole('button', { name: '톨', exact: true }).click()
+      await page.locator('.ws-map .ws-tab[data-tab="new"]').click()
+      await page.locator('.ws-next', { hasText: '자세 만들기' }).click()
+      const pose = page.locator('.motion-pose')
+      const confirm = pose.locator('header .primary')
+      const values = pose.locator('nav details')
+      await expect(pose.locator('.mp-images img').first()).toBeVisible({ timeout: 30_000 })
+      if (await values.getAttribute('open') === null) await values.locator('summary').click()
+      for (const [label, value] of Object.entries({ 보폭: '1.1', 빠르기: '800', '몸 오르내림': '1', '팔 흔들기': '40' })) {
+        await values.locator('label', { hasText: label }).locator('input').fill(value)
+      }
+      await values.getByRole('button', { name: '값으로 다시 만들기' }).click()
+      await values.locator('summary').click()
+      await pose.getByRole('button', { name: '방향 나란히' }).click()
+      await pose.getByText('▶ 원래 속도').click()
+      await confirm.click()
+      await expect(pose.getByRole('status')).toContainText('키 확정', { timeout: 30_000 })
+      await pose.getByRole('button', { name: '다듬기 · AI', exact: true }).click()
+      const polish = page.locator('.motion-polish')
+      await polish.getByRole('button', { name: /컷 받기/ }).click({ timeout: 60_000 })
+      await expect(polish.getByRole('region', { name: '검토와 확정' })).toBeVisible({ timeout: 30_000 })
+      await polish.getByLabel('밀어 보기').fill('50')
+      await polish.getByRole('button', { name: '바뀐 칸', exact: true }).click()
+      const asset = await openAsset(fixture.library, assetId)
+      const target = { root: fixture.library.root, assetId, stageId: 'motion-' + asset.meta.motions['걷기'] }
+      const strip = polish.locator('.polish-strip')
+      await expect(strip.locator('button').first()).toBeVisible()
+      await expect(strip).not.toContainText('자세 바뀜')
+      await polish.getByRole('button', { name: '자세', exact: true }).click()
+      await pose.locator('.mp-cuts article').nth(1).locator('button').first().click()
+      await pose.locator('summary', { hasText: '좌우 대칭' }).click()
+      await pose.getByRole('button', { name: '좌우 뒤집기', exact: true }).click()
+      await pose.getByText('▶ 원래 속도').click()
+      await confirm.click()
+      await expect(pose.getByRole('status')).toContainText('키 확정', { timeout: 30_000 })
+      const changed = (await openMotion(target)).polish?.frames.filter(frame => frame.stale)
+      expect(changed?.length).toBeGreaterThan(0)
+      await pose.getByRole('button', { name: '다듬기 열기', exact: true }).click()
+      await expect(strip).toContainText('자세 바뀜')
+      await expect(polish.getByRole('button', { name: /바뀐 컷 다시 다듬기/ })).toBeEnabled()
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})

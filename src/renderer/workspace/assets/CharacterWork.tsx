@@ -225,6 +225,8 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
     .map(({ runId }) => runId).join(',')
   /** The open motion's review and confirm state, read again for each draft and when its runs end. */
   const [motion, setMotion] = useState<MotionView | null>(null)
+  const [poses, setPoses] = useState<{ session: PoseSession; details: boolean } | null>(null)
+  const poseOpen = poses !== null
   const [draft, setDraft] = useState<string | null>(null)
   /** The motion editor's newest edit step (an AI-planned motion: its words change no picture). */
   const [historyTop, setHistoryTop] = useState<string | null>(null)
@@ -249,7 +251,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
   useEffect(() => {
     setMotion(null)
     setMotionError(null)
-    if (!motionStage || motionRun) return
+    if (!motionStage || motionRun || poseOpen) return
     let live = true
     const timer = setTimeout(() => {
       const before = planSaves.current()
@@ -260,7 +262,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
       })
     }, 300)
     return () => { live = false; clearTimeout(timer) }
-  }, [root, assetId, motionStage, draft, !!motionRun, polishStage && stageRuns[0]?.decision, polishStage && handStage])
+  }, [root, assetId, motionStage, draft, !!motionRun, poseOpen, polishStage && stageRuns[0]?.decision, polishStage && handStage])
   // An edit step that changes no picture (a planned motion's words, or their undo) reads the view again in place: the
   // screen keeps the view it has meanwhile, so a press in between is not lost. A read that a plan save overtook is
   // dropped (the save brings its own view).
@@ -746,7 +748,6 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
     confirm: (note) => confirmPose(note)
   })
 
-  const [poses, setPoses] = useState<{ session: PoseSession; details: boolean } | null>(null)
   const toBlocks = () => {
     setNote('동작 자세를 만들려면 먼저 모형을 맞춰 주세요.', 'blocks')
     setPlace({ kind: 'blocks' })
