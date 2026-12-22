@@ -131,11 +131,15 @@ test('작업 화면에서 시안 비교, 개선 중단과 늦은 응답, 픽셀�
       await button(page, '건너뛰기').click()
       await expect(source).toHaveValue('design')
       await settings(page).click()
-      const use = page.locator('.dw-side > .redraw-use')
+      const use = design(page).getByRole('region', { name: '픽셀화', exact: true })
+        .getByRole('group', { name: '쓸 그림', exact: true })
       await expect(use.getByRole('button', { name: /게임 크기 미리보기/ })).toHaveAttribute('aria-pressed', 'true')
       await expect(use.getByRole('button', { name: /픽셀화 결과/ })).toBeDisabled()
       await settings(page).click()
 
+      await button(page, /^픽셀화 요청 · AI와 모델 고르기$/).click()
+      await page.getByLabel('픽셀화 AI').selectOption('codex')
+      await page.keyboard.press('Escape')
       await ai.setPlan({ style: { pixelize: { error: '칸 손질 도구 응답 없음' } } })
       await next(page).click()
       await expect(state(page)).toHaveText('픽셀화하지 못함', { timeout: 60_000 })
@@ -278,6 +282,7 @@ test('남길 특징을 고쳐 개선 요청에 보내고, 손질에서 대표 �
     const improved = await asset.blobs.put(art, 'png')
     await saveStyle(lib, style.styleId, 1, { ...edit, pixelization: { ...edit.pixelization, edgeMidtones: true } })
     const ai = await prepareFakeAi(workDir(fixture))
+    await ai.setPlan({ style: { pixelize: {} } })
     const app = await launchTaskApp(fixture.userData, lib.root, ai.env)
     try {
       const page = await openPage(app)
@@ -290,10 +295,15 @@ test('남길 특징을 고쳐 개선 요청에 보내고, 손질에서 대표 �
       await app.evaluate(({ ipcMain }, { channels, picture }) => {
         const recorded = globalThis as typeof globalThis & { redrawRequest?: StyleRedrawRequest }
         ipcMain.removeHandler(channels.suggestFeatures)
-        ipcMain.handle(channels.suggestFeatures, () => ({ ok: true, value: [
-          { id: 'eye', name: '눈', note: '얼굴 경계', box: { x: 40, y: 15, width: 15, height: 8 } },
-          { id: 'key', name: '열쇠', note: '고리 · 이빨 둘', box: { x: 60, y: 50, width: 30, height: 12 } }
-        ] }))
+        ipcMain.handle(channels.suggestFeatures, () => ({
+          ok: true, value: {
+            features: [
+              { id: 'eye', name: '눈', note: '얼굴 경계', box: { x: 40, y: 15, width: 15, height: 8 } },
+              { id: 'key', name: '열쇠', note: '고리 · 이빨 둘', box: { x: 60, y: 50, width: 30, height: 12 } }
+            ],
+            warnings: []
+          }
+        }))
         ipcMain.removeHandler(channels.redraw)
         ipcMain.handle(channels.redraw, (_event, request: StyleRedrawRequest) => {
           recorded.redrawRequest = request
@@ -654,10 +664,15 @@ test('아이템·소품·그림 이펙트에서 종류별 크기로 픽셀화해
         await expect(toolbar.getByLabel('픽셀화 AI').locator('option:checked')).toHaveText('Claude · sonnet · high')
         if (kind === 'prop') {
           await page.setViewportSize({ width: 1280, height: 760 })
+          await toolbar.getByLabel('픽셀화 AI').selectOption('codex')
           await ai.setPlan({ style: { pixelize: { error: '팔레트를 적용하지 못했습니다. AI 응답을 재확인하세요.' } } })
           await next(page).click()
-          await expect(state(page)).toHaveText('픽셀화하지 못함', { timeout: 30_000 })
+          await expect(state(page)).toHaveText('픽셀화 · 받기 전', { timeout: 30_000 })
+          const fallback = (await redrawView(page, target)).candidates[candidate.id]?.pixelization.last
+          if (fallback?.state !== 'ready') throw new Error('받을 픽셀화 결과가 없습니다.')
+          expect(fallback.draft).toBe(fallback.result)
           const status = page.locator('.ws-status')
+          await expect(status.locator('.ws-note')).toContainText('AI 손질을 받지 못해 앱 초안을 남겼습니다.')
           await expect(status.locator('.ws-note')).toContainText('AI 응답을 재확인하세요.')
           await expect(status.locator('.ws-info')).toContainText(palette.name)
           expect(await status.evaluate((row, name) => {
@@ -666,6 +681,9 @@ test('아이템·소품·그림 이펙트에서 종류별 크기로 픽셀화해
             return { noteFits: note.scrollWidth === note.clientWidth, footerFits: row.scrollWidth === row.clientWidth,
               names: info.textContent?.split(name).length }
           }, palette.name)).toEqual({ noteFits: true, footerFits: true, names: 2 })
+          await button(page, '결과 더').click()
+          await button(page, '결과 버리기').click()
+          await expect(next(page)).toHaveText('픽셀화 요청')
         }
         await ai.setPlan({ style: { pixelize: { waitMs: 700 } } })
         await next(page).click()
@@ -738,6 +756,7 @@ test('아이템을 받은 픽셀화 결과로 2판, 게임 크기 미리보기�
     const [candidate] = await appendDesignCandidates(target, originals.map((bytes) => ({ bytes })))
     const store = new StageStore<PixelDocument>(asset, target.stageId)
     const ai = await prepareFakeAi(workDir(fixture))
+    await ai.setPlan({ style: { pixelize: {} } })
     const app = await launchTaskApp(fixture.userData, root, ai.env)
     try {
       const page = await openPage(app)
@@ -782,7 +801,8 @@ test('아이템을 받은 픽셀화 결과로 2판, 게임 크기 미리보기�
       const second = (await store.readVersion(2)).documentHash
       expect((await redrawView(page, target)).confirmed['2']?.runId).toBe(ready.runId)
       await settings(page).click()
-      const use = page.locator('.dw-side > .redraw-use')
+      const use = design(page).getByRole('region', { name: '쓸 그림', exact: true })
+        .getByRole('group', { name: '쓸 그림', exact: true })
       await expect(use.getByRole('button', { name: /픽셀화 결과/ })).toHaveAttribute('aria-pressed', 'true')
       await use.getByRole('button', { name: /게임 크기 미리보기/ }).click()
       await expect(use.getByRole('button', { name: /게임 크기 미리보기/ })).toHaveAttribute('aria-pressed', 'true')
