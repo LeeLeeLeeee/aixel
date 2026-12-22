@@ -63,12 +63,13 @@ test('새 에셋 종류마다 이름과 요청 글을 스크롤 없이 입력할
         for (const field of [name, request, page.getByLabel('시작할 그림', { exact: true })]) {
           await expect(field).toBeInViewport({ ratio: 1 })
         }
-        if (id !== 'door' && id !== 'character') await expect(page.locator('.new-create-preview')).toBeInViewport()
+        if (id !== 'character') await expect(page.locator('.new-create-preview')).toBeInViewport()
         if (id === 'character') {
           await expect(page.locator('.new-preview-picture')).toBeInViewport({ ratio: 1 })
           await expect(page.locator('.new-character-goal')).toBeInViewport({ ratio: 1 })
           await expect(page.getByRole('group', { name: '초기 자세' })).toBeVisible()
         }
+        if (id === 'door') await expect(page.locator('.new-create-preview')).toContainText('벽 세트를 고르면')
         await shot(id)
         if (id === 'character') {
           await page.getByLabel('그릴 범위').selectOption('face')
@@ -79,7 +80,14 @@ test('새 에셋 종류마다 이름과 요청 글을 스크롤 없이 입력할
         if (id === 'effect') {
           await button(page, '값으로 만들기').click()
           await expect(page.getByText('말로 요청 (선택)', { exact: false })).toBeInViewport({ ratio: 1 })
+          const preview = page.locator('.new-create-preview')
+          await expect(preview.getByRole('button', { name: '선으로 모양 그리기' })).toBeVisible()
           await shot('effect-values')
+          await button(page, '템플릿에서 시작').click()
+          await expect(preview.getByRole('img')).not.toHaveAccessibleName('시작 모양 미리 보기')
+          const frame = await preview.locator('canvas').evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
+          await expect.poll(() => preview.locator('canvas').evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())).not.toBe(frame)
+          await shot('effect-values-template')
           await button(page, '레이어로 만들기').click()
           await shot('effect-layers')
           await button(page, '스킬 그림 묶음').click()

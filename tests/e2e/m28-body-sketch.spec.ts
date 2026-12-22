@@ -295,7 +295,8 @@ test('L12 몸 그림 후보를 읽고 폭을 고친 몸 틀로 캐릭터의 모�
       await expect(page.getByRole('heading', { name: '모형 맞추기' })).toBeVisible()
       await expect(page.locator('.mq-parts')).toContainText('몸통')
       await expect(page.locator('.mq-parts')).toContainText(/다리 3 아래/)
-      await expect(page.getByRole('group', { name: '몸 틀', exact: true })).toContainText(editedName + ' 1판')
+      await page.getByRole('button', { name: /^더 보기/ }).click()
+      await expect(page.getByRole('group', { name: '몸 틀 바꾸기' })).toContainText(editedName + ' 1판')
       const model = await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).readDraft()
       expect(mannequinLayer(model.document)?.layer.mannequin).toMatchObject(ref)
     } finally {

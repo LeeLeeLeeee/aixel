@@ -799,7 +799,10 @@ test('B8 세 시점, 몸 틀과 자세, 마네킹 우선순위와 단축키', as
       await expect(standing).toHaveAttribute('data-status', '필요')
       for (const [body, feature] of [['네발', '네 발'], ['물고기', '지느러미'], ['탈것', '바퀴']]) {
         await page.getByRole('group', { name: '몸 틀 모양' }).getByText(body, { exact: true }).click()
-        await expect(page.locator('.s01-pose')).toContainText(feature)
+        const help = page.locator('.new-pose-help')
+        if (await help.getAttribute('open') === null) await help.locator('summary').click()
+        await expect(help.getByText(feature, { exact: false })).toBeVisible()
+        await help.locator('summary').click()
         await expect(preview.getByRole('img')).toBeVisible()
         await expect(button(page, '팔 벌리기')).toHaveCount(0)
       }

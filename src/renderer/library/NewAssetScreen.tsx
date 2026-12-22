@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { BACK_FORM_KEY, batchEntries, FRESH_BATCH, keepBatch, keepForm, keepPick, keptForm, pickKey, resentChange, routeTableChange, runBatch, styleKey, styleRef, type BatchDrafts, type BatchOutcome, type BatchRow, type DesignStart, type EffectMode, type MadeNotice, type PickDrafts, type TableChange } from './libraryModel'
 import { BatchRows } from './BatchRows'
 import type { OpenTarget } from './Library'
@@ -26,6 +26,8 @@ import { layeredRequestFor, ONE_PICTURE, PropLayeredFields, type PropLayeredChoi
 import type { PropTemplate } from '../../shared/propTemplates'
 import { EFFECT_VALUES_METHOD, EFFECT_VALUES_STAGE } from '../../shared/effects/editor'
 import type { StartShape } from '../../shared/startShapes'
+import { EffectThumb } from '../effects/EffectThumb'
+import { valueStageEffect } from '../effects/valueStageEffect'
 import { EffectPicture } from '../effects/EffectPicture'
 import { openPathEditor } from '../effects/pathNav'
 import { useEffectSetNav } from '../effects/effectSetNav'
@@ -1154,10 +1156,26 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     <p className="hint">팔레트 없음</p>
   </> : null
 
+  const shapeColors = palette.colors
+  const shapePreview = useMemo(() => chosenShape ? valueStageEffect({
+    version: 2, id: chosenShape.id, name: chosenShape.name, description: '', layers: chosenShape.layers
+  }, { game: shapeColors ?? undefined }) : null, [chosenShape, shapeColors])
   const settings = made?.settings
   let assetPreview: React.ReactNode = null
-  if (valueEffect && chosenShape) {
-    assetPreview = <EffectPicture layers={chosenShape.layers} palettes={{ game: palette.colors ?? undefined }} />
+  if (valueDirect) {
+    assetPreview = <button type="button" className="btn" aria-describedby="new-asset-why" disabled={why !== null}
+      onClick={() => {
+        saveBackForm()
+        openPathEditor({
+          use: 'effectShape', target: {
+            kind: 'valueLayer', assetId: null, name: madeName,
+            newEffect: { gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion, palette: palette.ref, request: request.trim() }
+          }
+        })
+      }}>선으로 모양 그리기</button>
+  } else if (valueEffect) {
+    assetPreview = <EffectThumb effect={shapePreview} width={240} height={240}
+      label={chosenShape?.name ?? '시작 모양 미리 보기'} empty="시작 모양을 고르면 여기에서 재생됩니다." />
   } else if (settings && !valueEffect && !effectSet) {
     switch (settings.kind) {
       case 'item': {
@@ -1196,6 +1214,9 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
         break
       }
     }
+  }
+  if (kind === 'door' && !assetPreview) {
+    assetPreview = <p className="hint">벽 세트를 고르면 문틀 벌의 시점과 한 칸 크기가 여기에 표시됩니다.</p>
   }
   if (!pixelCharacter && (selectedPicture || pasted) && normal) {
     assetPreview = <>{selectedPicture ?? (settings?.kind !== 'item' && settings?.kind !== 'effect' && <img src={pasted?.preview} alt="붙여넣은 시작 그림" />)}{assetPreview}</>
@@ -1505,19 +1526,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
                   saveBackForm()
                   effectNav?.openStartShapes()
                 }}>시작 모양 관리</button>
-              </div> : <div className="pill-row">
-                {/* The empty editor is the bar's button; drawing the shape with lines is this one. */}
-                <button type="button" className="btn" aria-describedby="new-asset-why" disabled={why !== null}
-                  onClick={() => {
-                    saveBackForm()
-                    openPathEditor({
-                      use: 'effectShape', target: {
-                        kind: 'valueLayer', assetId: null, name: madeName,
-                        newEffect: { gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion, palette: palette.ref, request: request.trim() }
-                      }
-                    })
-                  }}>선으로 모양 그리기</button>
-              </div>}
+              </div> : null}
             </> : null}
             {layersEffect ? <EffectLayeredFields root={root} choice={effectChoice} width={kindForm.frameWidth} height={kindForm.frameHeight}
               onChange={setEffectChoice} onTemplate={pickEffectTemplate} onSize={({ width, height }) => setKindForm((form) => ({ ...form, frameWidth: width, frameHeight: height }))} /> : null}
