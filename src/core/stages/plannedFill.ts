@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { join, win32 } from 'node:path'
 import { isDeepStrictEqual as equal } from 'node:util'
-import { planPictureKey } from '../../shared/motionPlan'
+import { planPictureKey, type AiMotionPlan } from '../../shared/motionPlan'
 import type { PicturePixelsInput, PicturePixelsResult, PictureRegion, RedrawFit } from '../../shared/picturePixels'
 import type { RunTarget, RunView } from '../../shared/runs'
 import type { AssetHandle } from '../asset'
@@ -26,6 +26,7 @@ export type RunRecord = {
   scale: { step: number; cellStep: number }
   fits?: Record<string, RedrawFit>
   drawn?: string[]
+  hands?: AiMotionPlan['hands']
   sheetHash?: string
   inputHash?: string
   floorWarnings?: string[]
