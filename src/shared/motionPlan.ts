@@ -89,8 +89,8 @@ export interface AiMotionPlan {
    */
   drawn?: Record<string, string>
   /**
-   * W135: per cut id, the middle of each hand found in its picture, in canvas cells and in no order. An empty list: none
-   * was found. A cut without an entry was taken before this was kept.
+   * W135: per cut id, the middle of each hand found in its picture, in canvas cells, the same hand first in every cut of
+   * a run. An empty list: none was found. A cut without an entry was taken before this was kept.
    */
   hands?: Record<string, { x: number; y: number }[]>
   /**

@@ -29,15 +29,31 @@ type HandPoints = Record<Hand, Point>
 /** Model hands nearer than this (키 단위) cannot tell whose the only hand in the picture is: it is the one in front. */
 const TOGETHER = 1 / 8
 
+/** The model's two hands and the drawn two lie the other way round for sure from this (cosine) on. */
+const OPPOSITE = -0.5
+
 /**
- * Each cut's hands on its drawing. `found` has no order and its names differ by run, so the model's layout says whose
- * each is. A hand not found keeps the model's place, moved as far as the drawing is off the model in the other cuts.
+ * Each cut's hands on its drawing. The finder lists the same hand first in every cut, and the model's layout over the whole
+ * motion says whose that is (W146): in one cut alone the drawn arms can lie across the model's. A cut clearly the other way
+ * round goes by the model, as one drawn again can be listed the other way. A hand not found keeps the model's place, moved
+ * as far as the drawing is off the model in the other cuts. `shoulders` are the model's rows of the two shoulders.
  */
-export function drawnHands(cuts: readonly { model: HandPoints; nearer: Hand; found?: readonly Point[] }[], height: number): HandPoints[] {
+export function drawnHands(cuts: readonly { model: HandPoints; shoulders: Record<Hand, number>; nearer: Hand; found?: readonly Point[] }[], height: number): HandPoints[] {
   const [left, right] = ARM_ENDS
   const minus = (a: Point, b: Point): Point => ({ x: a.x - b.x, y: a.y - b.y })
   const far = (a: Point, b: Point): number => (a.x - b.x) ** 2 + (a.y - b.y) ** 2
-  const taken = cuts.map(({ model, found = [] }): Partial<HandPoints> => {
+  /** How far the two hands found lie as the model's do with the first one the left: 1 the same way, -1 the other way round. */
+  const firstLeft = cuts.map(({ model, found }): number => {
+    if (found?.length !== 2) return 0
+    const [a, b] = [minus(model[left], model[right]), minus(found[0], found[1])]
+    return (a.x * b.x + a.y * b.y) / (Math.hypot(a.x, a.y) * Math.hypot(b.x, b.y) || 1)
+  })
+  const order = firstLeft.reduce((sum, way) => sum + way, 0) < 0 ? -1 : 1
+  const taken = cuts.map(({ model, found = [] }, i): Partial<HandPoints> => {
+    if (found.length === 2) {
+      const leftFirst = (firstLeft[i] * order < OPPOSITE ? -order : order) > 0
+      return { [left]: found[leftFirst ? 0 : 1], [right]: found[leftFirst ? 1 : 0] }
+    }
     const pairs = found.flatMap((a) => found.filter((b) => b !== a).map((b) => ({ [left]: a, [right]: b }) as HandPoints))
     const cost = (pair: HandPoints): number => far(pair[left], model[left]) + far(pair[right], model[right])
     return pairs.length ? pairs.reduce((best, pair) => cost(pair) < cost(best) ? pair : best) : {}
@@ -46,11 +62,16 @@ export function drawnHands(cuts: readonly { model: HandPoints; nearer: Hand; fou
     const sorted = values.sort((a, b) => a - b)
     return sorted.length ? (sorted[(sorted.length - 1) >> 1] + sorted[sorted.length >> 1]) / 2 : 0
   }
-  /** How far the drawn hand is off the model's. One never found takes the other's height only: arms may both be drawn closer in. */
+  /**
+   * How far the drawn hand is off the model's. One never found takes the other's height only: arms may both be drawn closer in.
+   * Seen from above, the model's far shoulder is higher; the drawing has both at one height (W146).
+   */
   const shift = (id: Hand): Point => {
-    const off = (hand: Hand): Point[] => taken.flatMap((hands, i) => hands[hand] ? [minus(hands[hand], cuts[i].model[hand])] : [])
+    const other = id === left ? right : left
+    const off = (hand: Hand): Point[] => taken.flatMap((hands, i) => hands[hand]
+      ? [minus(hands[hand], { x: cuts[i].model[hand].x, y: cuts[i].model[hand].y - cuts[i].shoulders[hand] + cuts[i].shoulders[id] })] : [])
     const own = off(id)
-    const heights = own.length ? own : off(id === left ? right : left)
+    const heights = own.length ? own : off(other)
     return { x: middle(own.map(({ x }) => x)), y: middle(heights.map(({ y }) => y)) }
   }
   const moved = (id: Hand, i: number, by: Point): Point => ({ x: cuts[i].model[id].x + by.x, y: cuts[i].model[id].y + by.y })
@@ -158,7 +179,11 @@ export async function poseHandFields(asset: AssetHandle, stage: StageStore<Pixel
     const model = frames[cut]?.model
     if (!model) return []
     const at = Object.fromEntries(ARM_ENDS.map((id) => [id, turned(jointAt(place(cut, id), model, id))])) as HandPoints
-    return [{ cutId, model: at, nearer: depth(model, 'hand_l') > depth(model, 'hand_r') ? 'hand_l' as const : 'hand_r' as const, found: found?.[cutId] }]
+    const shoulders = Object.fromEntries(ARM_ENDS.map((id) => {
+      const shoulder = parent(parent(id))
+      return [id, jointAt(place(cut, shoulder), model, shoulder).y]
+    })) as Record<Hand, number>
+    return [{ cutId, model: at, shoulders, nearer: depth(model, 'hand_l') > depth(model, 'hand_r') ? 'hand_l' as const : 'hand_r' as const, found: found?.[cutId] }]
   })
   const placed = new Map(drawnHands(shown, pose.fit.scale).map((points, i) => [shown[i].cutId, points]))
   const hands: Record<HoldSide, (Grip | null)[]> = { left: [], right: [] }
