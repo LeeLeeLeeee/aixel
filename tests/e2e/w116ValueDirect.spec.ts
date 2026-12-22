@@ -223,6 +223,23 @@ test('시간줄: 지연, 수명, 막대 안의 점, 시각, 앞뒤 순서', asyn
 
 test.describe.configure({ mode: 'parallel' })
 
+test('경로 선: 막대 안에서 꼬리와 펼침 시간을, 끝에서 옅어짐을 끈다', async () => {
+  const stroke = newEffectLayer('stroke', { style: 'stroke', path: { pathId: 'path-w116', revision: 1 },
+    trace: { kind: 'shape', closed: false, points: [{ x: -12, y: 0 }, { x: 0, y: -10 }, { x: 12, y: 0 }] },
+    params: { color: '#ffffff', width: 2, tailMs: 100, drawMs: 300, lifeMs: 460 } })
+  await withEffect([{ ...stroke, id: 'stroke', order: 0 }], async ({ page, button, changes }) => {
+    const times = (layer: EffectLayer): number[] => ['tailMs', 'drawMs', 'lifeMs'].map((key) => param(key)(layer))
+    const [, tail] = await changes('stroke', button('꼬리 끌기'), [30, 0], times)
+    expect([(tail as number[])[0] > 100, (tail as number[]).slice(1)]).toEqual([true, [300, 460]])
+    const [, draw] = await changes('stroke', button('펼침 시간 끌기'), [40, 0], times)
+    expect((draw as number[])[1]).toBeGreaterThan(300)
+    // 옅어지는 시간 160ms는 그대로.
+    expect((draw as number[])[2] - (draw as number[])[1]).toBe(160)
+    const [, fade] = await changes('stroke', page.getByRole('slider', { name: / · 끝 끌기$/ }), [40, 0], times)
+    expect([(fade as number[])[1], (fade as number[])[2] > 460]).toEqual([300, true])
+  })
+})
+
 test('이름을 캐릭터 줄 아래로 끌면 캐릭터 뒤가 된다', async () => {
   await withEffect([layerOf('ring', 0)], async ({ page, layer, undo }) => {
     const name = page.locator('.wt-row-name').first()

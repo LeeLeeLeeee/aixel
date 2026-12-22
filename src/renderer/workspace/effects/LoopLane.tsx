@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react'
 import { baseLoopMs } from '../../../shared/layered/sample'
 import type { LayeredDoc, LoopLayer } from '../../../shared/layered/types'
 import { DragHandle } from './DragHandle'
@@ -10,6 +11,14 @@ export function LoopLane({ draft, doc, layerId, cut, pxPerMs, disabled, onCut }:
 }): React.JSX.Element | null {
   const find = (whole: LayeredDoc): LoopLayer | undefined => whole.layers.find(({ id }) => id === layerId)
   const layer = find(useShown(draft, doc))
+  const band = useRef<HTMLSpanElement>(null)
+  // 레이어를 고르면 바로 아래의 이 줄도 보이게 내립니다.
+  useLayoutEffect(() => {
+    const row = band.current?.closest('.ws-row'), rows = band.current?.closest('.ws-rows')
+    if (!row || !rows) return
+    const under = row.getBoundingClientRect().bottom - (rows.getBoundingClientRect().top + rows.clientHeight)
+    if (under > 0) rows.scrollTop += under
+  }, [])
   if (!layer) return null
   const { body, speed } = layer
   const x = (tau: number): number => ((layer.play?.delayMs ?? 0) + tau / speed) * pxPerMs
@@ -17,7 +26,7 @@ export function LoopLane({ draft, doc, layerId, cut, pxPerMs, disabled, onCut }:
   const marks = loopMarks(layer)
   const starts = body.kind === 'frames' ? body.cuts.map((_, i) => body.cuts.slice(0, i).reduce((sum, { durationMs }) => sum + durationMs, 0)) : []
   return <>
-    <span className="d4-loop" aria-hidden="true" style={{ left: x(0), width: width(baseLoopMs(body)) }} />
+    <span ref={band} className="d4-loop" aria-hidden="true" style={{ left: x(0), width: width(baseLoopMs(body)) }} />
     {body.kind === 'frames' ? body.cuts.map(({ durationMs }, i) => <button key={i} type="button" className="d4-touch-cut d4-loop-cut" aria-label={`한 바퀴 · 컷 ${i + 1}`}
       title={`컷 ${i + 1} · ${durationMs}ms`} aria-pressed={i === cut} style={{ left: x(starts[i]), width: width(durationMs) }} onClick={() => onCut(i)}>{i + 1}</button>) : null}
     {body.kind === 'values' ? Array.from({ length: body.variants - 1 }, (_, i) =>

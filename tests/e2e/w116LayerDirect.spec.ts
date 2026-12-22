@@ -276,6 +276,7 @@ test('이름을 캐릭터 줄 너머로 끌면 앞뒤가 바뀌고, 두 창 크�
         const box = (await button(`${handle} 손잡이`).boundingBox())!
         expect(box.x >= stage.x - 1 && box.x + box.width <= stage.x + stage.width + 1, `${id} ${handle}`).toBe(true)
       }
+      await expect(button('재생 배속 끌기')).toBeInViewport({ ratio: 1 })
       if (shots) await page.screenshot({ path: join(shots, `layer-${id === '섬광' ? 'frames' : 'flow'}-${width}.png`) })
     }
   })
