@@ -94,7 +94,7 @@ describe('W133 모형 시트의 비율 재기', () => {
     expect(new Set(frames.map((_, cut) => place(cut, 'torso').scale)).size).toBe(1)
     expect(place(0, 'torso').scale / pose.fit.scale).toBeGreaterThan(0.95)
     // The picture cannot hold it at its real size either: said before the AI is asked.
-    expect(cutsOutside(pose, frames, canvas)).toEqual([false, true, false, false])
+    expect(cutsOutside(pose, frames, canvas).map(Boolean)).toEqual([false, true, false, false])
   })
 
   it('뜬 컷은 크기를 바꾸지 않고 칸 안으로 옮긴다', async () => {
@@ -107,7 +107,7 @@ describe('W133 모형 시트의 비율 재기', () => {
     expect([up.scale, down.scale]).toEqual([own!.pose.fit.scale, own!.pose.fit.scale])
     // Moved together first, so the body does not jump between the cuts more than it has to.
     expect(Math.abs(up.ground.y - down.ground.y)).toBeLessThan(5)
-    expect(cutsOutside(own!.pose, frames, canvas)).toEqual([false, false])
+    expect(cutsOutside(own!.pose, frames, canvas)).toEqual([null, null])
   })
 
   it('선 사람은 전과 같은 비율로 잰다', () => {

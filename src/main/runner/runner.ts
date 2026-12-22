@@ -401,6 +401,7 @@ function pictureRun(choice: RunChoice, cwd: string, options: PictureRunOptions, 
       const readLine = createLineReader(tool)
       let end: LineEvent['end']
       let problem: string | undefined
+      let lastStderr = ''
       let failure: CodexFailure | undefined
       const reconnect = watchCodexReconnect((reason) => {
         failure = reason
@@ -425,6 +426,7 @@ function pictureRun(choice: RunChoice, cwd: string, options: PictureRunOptions, 
       })
       splitLines(child.stderr, (line) => {
         options.output?.(`[stderr] ${line}`)
+        if (line.trim()) lastStderr = ` ${line.trim()}`
         if (cli.stopOnStderr?.pattern.test(line)) {
           problem = cli.stopOnStderr.detail
           stop()
@@ -448,7 +450,7 @@ function pictureRun(choice: RunChoice, cwd: string, options: PictureRunOptions, 
         else if (codexFailure) reject(new Error(CODEX_FAILURES[codexFailure.issue], { cause: codexFailure.message }))
         else if (timedOut) reject(new Error(draw ? '그림을 기다리는 시간이 초과됐습니다.' : pixelization ? `${label} 손질 시간이 초과됐습니다.` : `${label} 판단 시간이 초과됐습니다.`))
         else if (problem || code !== 0 || !end?.ok || (!draw && !pixelization && !end.message)) {
-          reject(new Error(problem ?? end?.message ?? pending?.message ?? `${label} 응답을 받지 못했습니다 (종료 ${code}).`))
+          reject(new Error(problem ?? end?.message ?? pending?.message ?? `${label} 응답을 받지 못했습니다 (종료 ${code}).${lastStderr}`))
         } else if (unseen) reject(new Error(unseen))
         else complete(end.message ?? '')
       })

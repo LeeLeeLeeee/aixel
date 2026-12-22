@@ -156,7 +156,7 @@ export function RunChoiceFields({ pick, toolLabel = '실행할 AI', toolId }: {
   )
 }
 
-export function RunButton({ pick, label, className = 'btn btn-sm', disabled, onClick, usual, generations, expanded, blocked, title }: {
+export function RunButton({ pick, label, className = 'btn btn-sm', disabled, onClick, usual, generations, expanded, blocked, title, note }: {
   pick: ReturnType<typeof useRunChoice>
   label: string
   className?: string
@@ -165,6 +165,8 @@ export function RunButton({ pick, label, className = 'btn btn-sm', disabled, onC
   usual?: string | null
   generations?: number
   title?: string
+  /** What the picked AI is used for, when it is not all the work. */
+  note?: string
   blocked?: boolean
   expanded?: boolean
 }): React.JSX.Element {
@@ -173,6 +175,7 @@ export function RunButton({ pick, label, className = 'btn btn-sm', disabled, onC
     <button type="button" className={className} disabled={disabled} title={title} aria-expanded={expanded} onClick={onClick}>{blocked ? label : waitWords.button(label)}</button>
     <RunPopover label={waitWords.choose} className={className} arrow>
       <RunChoiceFields pick={pick} />
+      {note && <p className="hint">{note}</p>}
       <p className="hint">{waitWords.remembered}</p>
       {cost && <p>{cost}</p>}
       {pick.why && <p className="hint hint-warn">{pick.why}</p>}

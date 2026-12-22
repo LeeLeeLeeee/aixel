@@ -232,7 +232,7 @@ async function openedScreen({ request }: OpenDelivery, result: LibraryResult, op
       if (!stages.ok) return { screen: null, note: `${row.name} · 동작 열기 실패 · ${stages.error}` }
       const { why } = motionButtonFor(stages.stages, new Map(stages.stages.map(({ def }) => [def.id, def.label])))
       if (why) {
-        const stageId = assetStatus(stages.stages, [])?.openStageId
+        const stageId = assetStatus(stages.stages, [], [], undefined, [], row.wholeMotions)?.openStageId
         return { screen: stageId ? { kind: 'stage', assetId, stageId, note: null } : null, note: why }
       }
       const list = await window.aixelMotions.list({ root, assetId })
@@ -246,7 +246,7 @@ async function openedScreen({ request }: OpenDelivery, result: LibraryResult, op
   }
   // Like a library row: the stage to work on now; an effect with values opens its value editor.
   const stages = await window.aixelStages.listStages({ root, assetId })
-  const stageId = (stages.ok ? assetStatus(stages.stages, []) : null)?.openStageId ?? null
+  const stageId = (stages.ok ? assetStatus(stages.stages, [], [], undefined, [], row.wholeMotions) : null)?.openStageId ?? null
   if (stageId === EFFECT_VALUES_STAGE) return { screen: { kind: 'editor', assetId, stageId }, note: null }
   if (stageId) return { screen: { kind: 'stage', assetId, stageId, note: null }, note: null }
   return { screen: { kind: 'editor', assetId, stageId: null }, note: null }

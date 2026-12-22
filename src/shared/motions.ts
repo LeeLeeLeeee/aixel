@@ -226,6 +226,8 @@ export interface MotionSummary {
   poseId?: string
   /** W126: the pose copy this motion is drawn whole from. */
   drawnFrom?: string
+  /** W148: drawn whole from a pose, so it never waits for 부위. */
+  whole?: true
   stageId: string
   name: string
   version: number | null

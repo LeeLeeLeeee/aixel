@@ -8,12 +8,14 @@ import type { MannequinDocAction } from '../../../shared/mannequinLibrary'
 import { posedModel, projectJoints } from '../../../shared/mannequinModel'
 import { MS_LIMIT, copyToOtherSide, cutPose, flipPose, motionLength, type Ease, type MotionDoc } from '../../../shared/mannequinMotion'
 import { cutRgba, sheetFrame } from '../../../shared/mannequinSheet'
-import { changedCutOrder, changedCutsMessage, drawnWhole, poseDirectionFit, type PoseAction, type PoseSession } from '../../../shared/motionPose'
+import { changedCutOrder, changedCutsMessage, drawnWhole, poseDirectionFit, type PoseAction, type PoseDirection, type PoseSession } from '../../../shared/motionPose'
 import { projectMotion } from '../../../shared/motionPoseChecks'
 import { basisOf, templateById, templateMotion, templateValues } from '../../../shared/motionTemplates'
 import { partNamesIn } from '../../../shared/partNames'
 import { DIRECTION_WORDS } from '../../../shared/rig'
+import type { RunView } from '../../../shared/runs'
 import { RunButton, type useRunChoice } from '../../common/RunChoice'
+import { isEnded } from '../../stage/words'
 import { drawDirections, polishDirections } from './startPolish'
 import { NameField } from '../../mannequin/MotionBoard'
 import { PoseMotionEditor } from '../../mannequin/PoseMotionEditor'
@@ -25,6 +27,7 @@ interface Props {
   initial: PoseSession
   initialDetails: boolean
   pickAI: ReturnType<typeof useRunChoice>
+  runs: RunView[]
   onPolish: (stageId: string, error: string) => void
   onDirection: (base: boolean) => void
   onBack: () => void
@@ -33,7 +36,7 @@ interface Props {
 /** 자세 잡기 runs whose end is not told yet, by pose copy: the screen can be left and opened again meanwhile (W133). */
 const asking = new Map<string, { runId: string; hash: string }>()
 
-export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack, onDirection, onPolish, pickAI }: Props) {
+export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack, onDirection, onPolish, pickAI, runs }: Props) {
   const worker = { type: 'cli' as const, choice: pickAI.choice }
   const workerWhy = pickAI.why
   const [session, update] = useState(initial)
@@ -239,7 +242,10 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
     onPolish(stageId, await polishDirections(asset, data, worker))
     return data
   })
-  const undrawn = directions.filter(d => !d.flip && d.drawable && !d.drawn).length
+  const runOf = (d: PoseDirection) => runs.find(r => r.target.stageId === d.stageId && (!isEnded(r) || r.decision === 'waiting'))
+  // The same directions `drawDirections` asks for: one being drawn or waiting to be taken is not asked again (W148).
+  const undrawn = directions.filter(d => !d.flip && d.drawable && !d.drawn && !runOf(d)).length
+  const waitingStage = directions.find(d => !d.drawn && runOf(d)?.decision === 'waiting')?.stageId
   const drawnStage = whole ? source.stageId ?? directions[0].stageId : undefined
   const draw = () => run(async () => {
     const asset = { root, assetId }
@@ -269,10 +275,12 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
         onClick={() => directions[0].ready ? useParts(!byParts) : onDirection(true)}>부위로 만들기</button>}
       {whole ? <>
         {drawnStage && <button disabled={busy} onClick={() => onPolish(drawnStage, '')}>그림 보기</button>}
-        {undrawn > 0 ? <RunButton pick={pickAI} className="primary" label="자세 정하고 그리기" generations={undrawn}
+        {undrawn > 0 ? <RunButton pick={pickAI} className={waitingStage ? '' : 'primary'} label="자세 정하고 그리기" generations={undrawn}
+          note="「자세 잡기」와 큰 그림에만 씁니다. 부위 찾기와 손질은 Claude가 합니다."
           disabled={busy || !!workerWhy || seen !== view.hash} title={seen !== view.hash ? '원래 속도로 한 주기를 재생하세요' : workerWhy ?? undefined} onClick={() => void draw()} />
-          : <button className="primary" disabled={busy || confirmed || seen !== view.hash}
+          : waitingStage && confirmed ? null : <button className={waitingStage ? '' : 'primary'} disabled={busy || confirmed || seen !== view.hash}
             title={seen !== view.hash ? '원래 속도로 한 주기를 재생하세요' : undefined} onClick={() => void draw()}>{confirmed ? '자세 정함' : '바뀐 자세 정하기'}</button>}
+        {waitingStage && <button className="primary" disabled={busy} onClick={() => onPolish(waitingStage, '')}>받을 결과 보기</button>}
       </> : <>
       <button className="primary" disabled={busy || mismatch || seen !== view.hash || (confirmed && (!ready || !directions[0].ready))}
         title={seen !== view.hash ? '원래 속도로 한 주기를 재생하세요' : undefined}
@@ -407,7 +415,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
         </div>}
         <button onClick={() => move(n)}>{picture?.pictures?.[n] && <img src={picture.pictures[n]} alt="" />}{picture?.sheet?.[n] && <img className="mp-sheet" src={picture.sheet[n]} alt="" />}디딤 · {frames[n].support.map(label).join(' ') || '없음'}</button>
         {pictures.some(d => d.warnings?.[n]?.length) && <strong>물을 것</strong>}
-        {pictures.flatMap(d => d.warnings?.[n]?.map((message, k) => <button className="mp-alert" key={d.dir + k} onClick={() => { choose(d.dir); move(n) }}>{DIRECTION_WORDS[d.dir]} {partNamesIn(message)}</button>) ?? [])}
+        {pictures.flatMap(d => d.warnings?.[n]?.map((message, k) => <button className="mp-alert" key={d.dir + k} onClick={() => { choose(d.dir); move(n) }}>{DIRECTION_WORDS[d.dir]} · {partNamesIn(message)}</button>) ?? [])}
       </article>)}
     </div>
   </main>

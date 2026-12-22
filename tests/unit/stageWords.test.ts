@@ -88,6 +88,20 @@ describe('stage words', () => {
     expect(assetStatus([view(DESIGN, done), touchAgain, view(JOINTS)], [])?.openStageId).toBe('04-touch')
   })
 
+  it('W148: 새 방식 동작만 있으면 시작하지 않은 관절과 부위를 내 차례로 내지 않고, 옛 방식이거나 시작한 부위는 그대로 낸다', () => {
+    const done = { state: 'confirmed' as const, versions: [version(1)] }
+    const EAST = view(def('08-parts-e', '부위(오른쪽)', { inputs: ['07-directions'] }))
+    const drawn = [view(DESIGN, done), view(TOUCH, done), view(def('05-joints', '관절')), view(def('06-parts', '부위'))]
+    const turned = [...drawn, view(def('07-directions', '방향'), done), EAST]
+    for (const stages of [drawn, turned]) {
+      expect(assetStatus(stages, [])?.chip?.tone).toBe('mine')
+      expect(assetStatus(stages, [], [], undefined, [], true)).toMatchObject({ stageLabel: '모두 확정', chip: null, text: '할 일 없음' })
+    }
+    expect(assetStatus(turned, [], [], undefined, ['걷기'], true)).toMatchObject({ chip: { tone: 'mine' }, text: '걷기 확정 전' })
+    const begun = [...turned.slice(0, -1), { ...EAST, state: 'review' as const, draft }]
+    expect(assetStatus(begun, [], [], undefined, [], true)).toMatchObject({ stageLabel: '부위(오른쪽)', chip: { tone: 'mine' } })
+  })
+
   it('a picture brought straight to 04 opens at 04, not at the empty 01', () => {
     const stages = [view(DESIGN), view(PIXEL, { redoWhy: '앞 단계를 먼저 확정해 주세요.' }), view(CLEAN), view(TOUCH, { state: 'review', draft })]
     expect(assetStatus(stages, [])?.openStageId).toBe('04-touch')

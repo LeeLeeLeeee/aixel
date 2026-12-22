@@ -5,7 +5,7 @@ import { RunButton, RunPopover } from '../../common/RunChoice'
 import { RunLoginButton } from '../../common/RunLoginHelp'
 import { aiRun, runGenerationWarning, usualTime, waitText, waitWords } from '../runWaitWords'
 import type { CharacterStep } from '../../../shared/characterSteps'
-import { mapWords, stepWords } from '../../stage/words'
+import { mapWords, stepWords, wholeMotionDone } from '../../stage/words'
 import type { CharacterNavigation, WorkspaceCommand } from '../contract'
 
 function RunClock({ run, history }: { run: RunView; history: RunView[] }): React.JSX.Element {
@@ -32,7 +32,7 @@ export function TodoBar(p: NonNullable<CharacterNavigation['todo']> & {
   const aiOptionsId = useId()
   const [name, why, done] = next?.id === 'open-pose'
     ? [stepWords[step.kind][0], 'AI 호출 없이 캐릭터의 자세를 직접 편집합니다.', next.label]
-    : stepWords[step.kind]
+    : step.whole ? [stepWords.motion[0], stepWords.motion[1], wholeMotionDone] : stepWords[step.kind]
   const waiting = (p.running ?? step.running) || next?.id === 'stop'
   const live = run && aiRun(run) && (run.state === 'running' || run.state === 'queued')
   const generation = runGenerationWarning(run)

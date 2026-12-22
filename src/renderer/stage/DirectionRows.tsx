@@ -1,4 +1,4 @@
-import { sideMirrored } from '../../shared/characterSteps'
+import { partsWanted, sideMirrored } from '../../shared/characterSteps'
 import { motionPictureWords, type MotionSummary } from '../../shared/motions'
 import { DIRECTIONS_STAGE, DIRECTION_SETS, DIRECTION_WORDS, directionPartsStage, RIG_STAGES,
   type Direction, type DirectionPicture, type DirectionSetName } from '../../shared/rig'
@@ -43,7 +43,7 @@ export function DirectionRows(p: {
   const motions = directions.flatMap((direction) => p.motions.filter((motion) => (motion.direction?.dir ?? base) === direction)
     .map((motion) => ({ direction, motion })))
   // W132: a character without 부위 is drawn whole in every direction, so none are needed.
-  const partNeeded = !p.parts.some(({ def, versions }) => def.id === PARTS && versions.length) ? [] : byDirection.filter(({ direction, part }) => direction !== base && !(base && sideMirrored(base, direction, p.motions)) &&
+  const partNeeded = !partsWanted({ stages: p.parts }, p.motions) ? [] : byDirection.filter(({ direction, part }) => direction !== base && !(base && sideMirrored(base, direction, p.motions)) &&
     (!part.versions.length || part.state === 'upstream-changed' || stale.has(part.def.id)))
   return <div className="stage-direction-rows">
     <section aria-label="방향">

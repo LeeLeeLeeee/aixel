@@ -6,7 +6,7 @@ import { calculatesItemPoses, RUN_TOOL_LABELS, type OverlapCell, type OverlapPic
 import type { CellPoint, FrameSheet, RedoRequest, StageDef, StageView, UpstreamChange } from '../../shared/stages'
 import { josa, wordJosa, wordRo } from '../../shared/korean'
 import { WEAPON_POSES, WEAPON_POSE_LABELS } from '../../shared/kinds'
-import { DIRECTION_WORDS } from '../../shared/rig'
+import { DIRECTION_WORDS, partsStageDirection, RIG_STAGES } from '../../shared/rig'
 import { bodyPartNames } from '../../shared/bodyWords'
 import { partLabel } from '../../shared/partNames'
 import { isMotionStage } from '../../shared/motions'
@@ -247,14 +247,19 @@ export function oldMotionsText(names: readonly string[]): string {
   return `동작 ${names.length}개(${names.join(', ')})가 옛 기준 그림입니다`
 }
 
-/** `oldMotions` (W60m): confirmed motions built on an older 기준 그림; with nothing else to do they are the row's 할 일. */
-export function assetStatus(stages: StageView[], runs: RunView[], oldMotions: readonly string[] = [], now?: number, pendingMotions: readonly string[] = []): AssetStatus | null {
+const isPartsStage = (id: string): boolean => (RIG_STAGES as readonly string[]).includes(id) || partsStageDirection(id) !== null
+
+/**
+ * `oldMotions` (W60m): confirmed motions built on an older 기준 그림; with nothing else to do they are the row's 할 일.
+ * `wholeMotions` (W148): every motion is drawn whole, so 관절 and 부위 not begun are optional, as on the 단계 지도.
+ */
+export function assetStatus(stages: StageView[], runs: RunView[], oldMotions: readonly string[] = [], now?: number, pendingMotions: readonly string[] = [], wholeMotions = false): AssetStatus | null {
   if (stages.length === 0) return null
   const labels = new Map(stages.map((stage) => [stage.def.id, stage.def.label]))
   // The first stage not confirmed. An empty stage before one that already has work is skipped: a picture
   // brought in straight to 04 손질 has nothing in 01–03.
   const lastWorked = stages.map((stage) => stage.state !== 'empty').lastIndexOf(true)
-  const open = (stage: StageView) => !stageWasSkipped(stage, stages) && !sceneMotionLeft(stage, stages, runs)
+  const open = (stage: StageView) => !stageWasSkipped(stage, stages) && !(wholeMotions && stage.state === 'empty' && isPartsStage(stage.def.id)) && !sceneMotionLeft(stage, stages, runs)
   const liveRun = (stage: StageView): RunView | undefined => runs.find((run) => !isEnded(run) && run.target.stageId === stage.def.id)
   const current = stages.find((stage) => stage.state !== 'confirmed' && open(stage))
     ?? stages.find((stage) => liveRun(stage))
@@ -709,6 +714,8 @@ export const stepWords = {
   send: ['보내기', '게임에서 쓸 그림과 동작을 묶는다', '묶음 보내기'],
   import: ['가져오기', '보낸 묶음을 게임에 설치한다', 'game-workbench에서 가져오기']
 } as const
+/** W148: a motion drawn whole from a pose starts at the pose, not at a plan. */
+export const wholeMotionDone = '자세 → 그림 → 특징 확인 → 검토 → 확정'
 export const goalWords = {
   title: '이 캐릭터의 목표',
   stand: { label: '서 있기만', hint: '몸 단계 선택' },

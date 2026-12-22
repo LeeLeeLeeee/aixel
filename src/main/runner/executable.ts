@@ -71,7 +71,10 @@ function searchDirs(envPath: string | undefined, shell: string | null, home: str
 
 export type Located = { path: string } | { problem: string; code: 'tool-missing' | 'tool-permission' }
 
-/** The configured path, else the first program on the search path; a Korean sentence when there is none. */
+/**
+ * The configured path, else the first program on the search path; a Korean sentence when there is none. The app has no
+ * place to set the path (only the CLI does), and the login shell's PATH is read once, so a new install needs the app reopened.
+ */
 export async function findTool(tool: RunTool, configured: string | null = null): Promise<Located> {
   const label = RUN_TOOL_LABELS[tool]
   const path = configured?.trim()
@@ -86,7 +89,7 @@ export async function findTool(tool: RunTool, configured: string | null = null):
   const pick = (dirs: string[]): string | undefined => dirs.map((dir) => join(dir, tool)).find((p) => fileProblem(p) === null)
   const found = pick(searchDirs(process.env.PATH, null, home)) ?? pick(searchDirs(process.env.PATH, await loginShellPath(), home))
   if (found) return { path: found }
-  return { code: 'tool-missing', problem: `${label}(${tool})를 찾지 못했습니다. 설치했다면 설정에서 실행 파일 경로를 지정해 주세요.` }
+  return { code: 'tool-missing', problem: `${label}(${tool})를 찾지 못했습니다. 설치하고 로그인한 뒤 앱을 다시 열어 주세요.` }
 }
 
 /** Session variables of a Claude Code that started this app: the run is a new top-level session. */

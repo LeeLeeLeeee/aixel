@@ -180,7 +180,8 @@ export function WorkspaceFrame(props: CharacterNavigation & {
         <span className="ws-check-label">{check.label}</span>
         <span className="ws-check-where">{check.where}{check.cut?.note ? ` · ${check.cut.note}` : ''}</span>
       </button>}
-      {check.cuts?.some(({ redraw }) => redraw) ? <p className="ws-check-text">컷 번호를 누르면 그 컷 다시 그리기</p> : check.text ? <p className="ws-check-text">{check.text}</p> : null}
+      {check.cuts?.some(({ redraw }) => redraw) ? <p className="ws-check-text">컷 번호를 누르면 그 컷 다시 그리기</p> : check.redraw ? <button type="button" className="ws-btn ws-check-redraw" disabled={!p.onCheck || !check.spot} onClick={() => pickCheck(check)}>{check.text}</button>
+        : check.text ? <p className="ws-check-text">{check.text}</p> : null}
     </li>
   )
   const menu = (which: 'edit' | 'view', label: string, items: WorkspaceCommand[] = [], canvas?: CanvasBackground): React.ReactNode => items.length || canvas ? (

@@ -310,6 +310,7 @@
 .ws-check:disabled { cursor: default; }
 .ws-check-where { color: #a3a3a3; font-size: 12px; }
 .ws-check-text { margin: 0 8px 8px 56px; color: #d4d4d4; font-size: 12px; }
+.ws-check-redraw { height: 28px; margin: 0 8px 8px 56px; }
 .ws-check-none { padding: 8px; color: #a3a3a3; }
 .ws-check-cuts { cursor: default; }
 .ws-check-cuts:hover:not(:disabled) { background: transparent; }
@@ -566,6 +567,7 @@
 .ws-todo-done { font-size: 12px; color: #a3a3a3; }
 .ws-todo-done b { font-weight: 600; color: #d4d4d4; }
 .ws-character .ws-state { width: auto; max-width: 270px; }
+.ws-todo .ws-state { max-height: 48px; line-height: 16px; white-space: normal; word-break: keep-all; }
 .ws-character .ws-state[data-tone='warn'] { color: #fbbf24; }
 .ws-character .ws-state[data-tone='block'] { color: #ff8a8a; }
 .ws-character .ws-next { width: auto; min-width: 150px; padding: 0 16px; }

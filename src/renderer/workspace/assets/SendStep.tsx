@@ -38,7 +38,7 @@ const gameUses: ReadonlyArray<readonly [GameMotionUse, string]> = [
   ['idle', '대기'], ['walk', '이동'], ['attack', '공격'], ['shoot', '쏘기']
 ]
 
-function GameConnection({ preview }: { preview: ExportPreview }): React.JSX.Element {
+export function GameConnection({ preview }: { preview: ExportPreview }): React.JSX.Element {
   const rows = preview.rows.filter(row => !row.exclusion)
   const motions = rows.filter(row => row.kind === 'motion')
   const still = rows.find(row => row.kind === 'base')
@@ -54,11 +54,12 @@ function GameConnection({ preview }: { preview: ExportPreview }): React.JSX.Elem
       if (direction === (primary.direction ?? base)) return []
       const reflected = reflections.find(row => row.direction === direction)?.reflectedFrom
       // The game's order (game-workbench `directionChoice`): its own, the side it reflects, the other of e and w, the base.
+      // A 대기 looks for a motion on all of them, mirrored too, before the still pictures.
       const opposite = direction === 'e' ? 'w' : direction === 'w' ? 'e' : undefined
-      for (const source of new Set([direction, reflected, opposite])) {
-        if (!source) continue
-        const own = source === base && !primary.direction ? primary : motions.find(row => row.direction === source && row.originalMotion === name)
-          ?? (use === 'idle' ? rows.find(row => row.kind === 'direction' && row.direction === source && !row.reflectedFrom) : undefined)
+      const sources = [...new Set([direction, reflected, opposite])].filter(source => source !== undefined)
+      for (const picture of use === 'idle' ? [false, true] : [false]) for (const source of sources) {
+        const own = picture ? rows.find(row => row.kind === 'direction' && row.direction === source && !row.reflectedFrom)
+          : source === base && !primary.direction ? primary : motions.find(row => row.direction === source && row.originalMotion === name)
         if (own) return [`${direction}는 ${own === primary ? base : own.label}${source === direction ? '' : ' 뒤집기'}`]
       }
       return [`${direction}는 ${primary.direction ?? base} ${['w', 'sw', 'nw'].includes(direction) ? '뒤집기' : '그림으로 대신'}`]

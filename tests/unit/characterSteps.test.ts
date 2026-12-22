@@ -249,6 +249,22 @@ describe('픽셀 캐릭터 단계 지도', () => {
     expect(nextAfterDirections('move', characterSteps({ ...view, goal: 'move' }, []), view, [])).toBe('new')
   })
 
+  it('W148: 동작이 모두 새 방식이면 부위를 연 화면에서도 부위는 선택이고, 옛 방식 동작이 섞이면 필요하다', () => {
+    const directions = stage(DIRECTIONS_STAGE, 1)
+    directions.versions[0].directionPictures = [{ direction: 's', kind: 'base' }, { direction: 'e', kind: 'drawn' }] as unknown as StageView['directionPictures']
+    const east = directionPartsStage('e')
+    const view = { ...character([...drawing, ...body(2), directions, stage(east)]), goal: 'move' as const }
+    const old = { ...walk, version: 1, hasDraft: false }
+    const read = (motions: MotionSummary[]) => {
+      const steps = characterSteps(view, motions, undefined, { directionStageId: east })
+      return [steps.find(({ kind }) => kind === 'directions')?.status, nextAfterDirections('move', steps, view, motions)]
+    }
+    expect(read([{ ...old, whole: true }])).toEqual(['선택', 'send'])
+    expect(read([old])).toEqual(['필요', east])
+    expect(read([{ ...old, whole: true }, { ...old, stageId: 'motion-hit', name: '맞기' }])).toEqual(['필요', east])
+    expect(read([])).toEqual(['필요', east])
+  })
+
   it('한쪽 동작이 확정되면 게임이 뒤집어 쓰는 반대쪽 동작과 부위는 남은 일로 세지 않는다', () => {
     const directions = stage('07-directions', 1, { '06-parts': 1 })
     directions.versions[0].directionPictures = [
@@ -389,14 +405,18 @@ describe('픽셀 캐릭터 단계 지도', () => {
   it('다른 방향의 실행은 지도에만 표시하고 지금 연 방향의 받기를 남긴다', () => {
     const step = characterSteps(character(drawing), [walk], new Set([walk.stageId])).find(s => s.kind === 'motion')!
     expect(step.running).toBe(true)
-    const bar = (running: boolean, needsChoice = false) => renderToStaticMarkup(createElement(TodoBar, {
-      step: { ...step, stale: needsChoice, needsChoice }, current: step.id, keyboardTarget: { current: null }, running,
+    const bar = (running: boolean, needsChoice = false, whole?: true) => renderToStaticMarkup(createElement(TodoBar, {
+      step: { ...step, stale: needsChoice, needsChoice, whole }, current: step.id, keyboardTarget: { current: null }, running,
       state: '', next: { id: 'take', label: '받기', run: () => {} }, explain: () => {}, showBlock: () => {}
     }))
     expect(bar(false)).toContain('>받기</button>')
     expect(bar(true)).not.toContain('>받기</button>')
     expect(bar(true)).not.toContain('받을 결과 1')
     expect(bar(false, true)).toContain('어느 판을 쓸지 골라 주세요')
+    // W148: the stage words start where the motion does.
+    expect(bar(false)).toContain('계획 → 그림 → 특징 확인')
+    expect(bar(false, false, true)).toContain('자세 → 그림 → 특징 확인')
+    expect(characterSteps(character(drawing), [{ ...walk, whole: true }]).find((s) => s.kind === 'motion')).toMatchObject({ whole: true })
   })
 
   it('비어 있는 모형은 추천, 그래프에 없으면 선택 · 더하기', () => {

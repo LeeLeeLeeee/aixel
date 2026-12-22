@@ -240,7 +240,7 @@ test('저장한 시트로 빈 컷 채우기 · 받은 컷과 시간 보존', asy
       await next.click()
       await preview()
       await next.click()
-      await expect(next).toHaveText('저장한 시트로 빈 컷 채우기 · 1컷', { timeout: 15_000 })
+      await expect(next).toHaveText('저장한 시트로 빈 컷 채우기 · 1컷 · AI', { timeout: 15_000 })
       await expect(page.getByRole('button', { name: '다시 그리기 · 1컷', exact: true })).toBeVisible()
       await expect(page.locator('body')).toContainText('3번만 채웁니다. 받은 7컷은 그대로 둡니다.')
       const asset = await openAsset(fixture.library, assetId)

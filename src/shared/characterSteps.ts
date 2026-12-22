@@ -24,6 +24,8 @@ export interface CharacterStep {
   lockedWhy?: string | null
   /** A motion with no confirmed picture: what it still needs, said on the map in place of the status. */
   need?: '그림 필요' | '확정 필요'
+  /** W148: a motion drawn whole from a pose. */
+  whole?: true
 }
 
 const [design, pixel, clean, touch] = PIXEL_CHARACTER_BASE
@@ -179,7 +181,7 @@ export function characterSteps(view: CharacterTasksView, motions: MotionSummary[
     steps.push({ id: m.stageId, group: 'motions', kind: m === standing ? 'stand' : 'motion', name: m.name,
       status, version: status === '끝' ? m.version ?? undefined : undefined, running: busy,
       ...(m.version === null && !busy && !(m.mirroredFrom && !m.hasDraft) && { need: m.hasDraft ? '확정 필요' as const : '그림 필요' as const }),
-      needsChoice, stale: staleConfirmed.has(m.stageId) })
+      ...(m.whole && { whole: true as const }), needsChoice, stale: staleConfirmed.has(m.stageId) })
   }
   // B9·W132: 서 있기 is drawn from the 모형's pose, so a needed one needs the 모형. 관절 and 부위 stay optional.
   if (steps.some(({ kind, status }) => kind === 'stand' && status === '필요')) {
@@ -189,11 +191,19 @@ export function characterSteps(view: CharacterTasksView, motions: MotionSummary[
   steps.push({ id: 'new', group: 'motions', kind: 'new', status: null, running: running.has('new') })
   const directionStageId = improvement.directionStageId
   const directionParts = directionStageId && partsStageDirection(directionStageId) && stages.has(directionStageId)
-  stage('other', 'directions', directionParts ? directionStageId : DIRECTIONS_STAGE, directionParts ? '필요' : '선택')
+  stage('other', 'directions', directionParts ? directionStageId : DIRECTIONS_STAGE, directionParts && partsWanted(view, motions) ? '필요' : '선택')
   const sent = last(view.graph.exportStage ?? touch)
   steps.push({ id: 'send', group: 'game', kind: 'send', status: sent?.exported ? '끝' : '필요', version: sent?.exportVersion ?? undefined })
   steps.push({ id: 'import', group: 'game', kind: 'import', status: '필요' })
   return steps
+}
+
+/**
+ * Whether a direction's 부위 are still something to make: only for a character with 부위 of its own (W132), and not once
+ * it has motions that are all drawn whole from a pose (W148).
+ */
+export function partsWanted(view: Pick<CharacterTasksView, 'stages'>, motions: readonly MotionSummary[]): boolean {
+  return !!view.stages.find(({ def }) => def.id === parts)?.versions.length && !(motions.length > 0 && motions.every(({ whole }) => whole))
 }
 
 /** The next explicit action on a confirmed basis. An initial standing picture gates both goals. */
@@ -207,12 +217,12 @@ export function nextAfterBasis(goal: CharacterGoal, steps: readonly CharacterSte
 
 /**
  * A direction with no confirmed motion of its own, which the game mirrors from a confirmed motion of the other side: its
- * 부위 are not left to make. A 대기 does not count, since the game stands in the direction's own picture.
+ * 부위 are not left to make. A 대기 does not count: the side's other motions are still to make.
  */
 export function sideMirrored(base: Direction, direction: Direction, motions: readonly MotionSummary[]): boolean {
   const has = (side: Direction): boolean => motions.some(({ name, version, direction: of }) =>
     version !== null && !standingName(of?.of ?? name) && (of?.dir ?? base) === side)
-  return !has(direction) && !!mirroredMotionFrom({ base, drawn: {}, flip: {} }, direction, false, has)
+  return !has(direction) && !!mirroredMotionFrom({ base, flip: {} }, direction, has)
 }
 
 /**
@@ -226,7 +236,7 @@ export function nextAfterDirections(goal: CharacterGoal, steps: readonly Charact
   const stages = new Map(view.stages.map((stage) => [stage.def.id, stage]))
   const drawn = stages.get(DIRECTIONS_STAGE)?.versions.at(-1)?.directionPictures ?? []
   const base = drawn.find(({ kind }) => kind === 'base')?.direction
-  const directionParts = !stages.get(parts)?.versions.length ? undefined : drawn.filter(({ kind, direction }) => kind === 'drawn' && !(base && sideMirrored(base, direction, motions))).map(({ direction }) => directionPartsStage(direction))
+  const directionParts = !partsWanted(view, motions) ? undefined : drawn.filter(({ kind, direction }) => kind === 'drawn' && !(base && sideMirrored(base, direction, motions))).map(({ direction }) => directionPartsStage(direction))
     .find((id) => stages.get(id)?.versions.length === 0)
   if (directionParts) return directionParts
   const moves = steps.some(({ kind, status }) => kind === 'motion' && status === '끝') || view.baseMotions?.some((name) => !standingName(name))

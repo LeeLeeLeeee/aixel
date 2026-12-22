@@ -235,14 +235,13 @@ export function withFlips(set: DirectionSet): DirectionSet {
 /**
  * The direction whose motion the game plays mirrored for a missing left or right motion (game-workbench `motionUse.ts`
  * `directionChoice`), or undefined when it falls back on another picture. `has`: that direction's motion is there; for
- * the base direction, the original motion.
+ * the base direction, the original motion. A 대기 is no exception: the game mirrors the other side's 대기 before it
+ * stands in the direction's own picture, which has no hand for a held item (game-workbench 2aba5645).
  */
-export function mirroredMotionFrom(set: Pick<DirectionSet, 'base' | 'drawn' | 'flip'>, direction: Direction, idle: boolean,
+export function mirroredMotionFrom(set: Pick<DirectionSet, 'base' | 'flip'>, direction: Direction,
   has: (direction: Direction) => boolean): Direction | undefined {
   const from = MIRRORED[direction]
   if (from === direction || !has(from)) return undefined
-  // A 대기 stands in the direction's own picture before it takes the other side.
-  if (idle && set.drawn[direction] !== undefined) return undefined
   if (set.flip[direction] === from || direction === 'e' || direction === 'w') return from
   return from === set.base && (direction === 'sw' || direction === 'nw') ? from : undefined
 }

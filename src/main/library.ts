@@ -60,6 +60,7 @@ async function view(root: string): Promise<LibraryView> {
         ...(row.roomWarning && { roomWarning: row.roomWarning }),
         ...(row.oldMotions.length > 0 && { oldMotions: row.oldMotions }),
         ...(row.pendingMotions.length > 0 && { pendingMotions: row.pendingMotions }),
+        ...(row.wholeMotions && { wholeMotions: true as const }),
         ...(row.includedIn.length > 0 && { includedIn: row.includedIn, includedVersions: row.includedVersions })
       }
     })
