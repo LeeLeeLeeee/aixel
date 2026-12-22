@@ -1289,11 +1289,13 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     // so each AI can be logged in to and retried in turn.
     const batchOf = (run: AnyRunView): string => run.companionOf ?? run.runId
     const toolOf = (run: AnyRunView): string => run.worker.type === 'cli' ? run.worker.choice.tool : run.worker.type
+    // The app's own check, finished beside a failed AI review, is no newer request for that review.
+    const ownCheck = (run: AnyRunView): boolean => run.task.kind === 'check' && run.worker.type === 'app'
     const inBatch = libraryRuns(previous.view.target.root).some(({ record }) => record.view.companionOf === previous.view.runId) || !!previous.view.companionOf
     if (libraryRuns(previous.view.target.root).some(({ record }) =>
       !(inBatch && batchOf(record.view) === batchOf(previous.view) && toolOf(record.view) !== toolOf(previous.view)) &&
       sameTarget(record.view.target, previous.view.target) && (!ended(record.view.state) ||
-        (record.view.number > previous.view.number && record.view.task.kind === previous.view.task.kind))
+        (record.view.number > previous.view.number && record.view.task.kind === previous.view.task.kind && !ownCheck(record.view)))
     )) return refuse('이 단계에 더 최근 요청이 있습니다. 그 실행을 확인해 주세요.')
     retrying.add(runId)
     try {

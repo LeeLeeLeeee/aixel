@@ -1188,7 +1188,10 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
       return (current === 'joints' || current === 'pose') && (r.target.stageId === MANNEQUIN_STAGE && r.task.kind !== 'blocks'
         || mapped && r.target.stageId === editorStage)
     })
-    const run = sendOpen ? undefined : relevant.find((r) => r.state === 'running' || r.state === 'queued') ?? relevant[0]
+    const live = (r: RunView): boolean => r.state === 'running' || r.state === 'queued'
+    // The app checks by itself beside an AI review: its check must not hide that AI's time, or its 로그인 도움 once it failed.
+    const asked = relevant.filter((r) => !(r.task.kind === 'check' && r.worker.type === 'app'))
+    const run = sendOpen ? undefined : asked.find(live) ?? relevant.find(live) ?? asked[0] ?? relevant[0]
     const waiting = directStage ? run?.state === 'running' || run?.state === 'queued'
       : place.kind === 'new' && !sendOpen ? !!job : motionStage && !sendOpen ? !!motionRun : undefined
     return { tasks: [], basis, asset: { root, assetId, view: tasks, name: assetName, runs, game, checkFocus,
