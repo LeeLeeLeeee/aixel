@@ -407,7 +407,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
         </div>}
         <button onClick={() => move(n)}>{picture?.pictures?.[n] && <img src={picture.pictures[n]} alt="" />}{picture?.sheet?.[n] && <img className="mp-sheet" src={picture.sheet[n]} alt="" />}디딤 · {frames[n].support.map(label).join(' ') || '없음'}</button>
         {pictures.some(d => d.warnings?.[n]?.length) && <strong>물을 것</strong>}
-        {pictures.flatMap(d => d.warnings?.[n]?.map((message, k) => <button className="mp-alert" key={d.dir + k} onClick={() => { choose(d.dir); move(n) }}>{DIRECTION_WORDS[d.dir]} {partNamesIn(message)}</button>) ?? [])}
+        {pictures.flatMap(d => d.warnings?.[n]?.map((message, k) => <button className="mp-alert" key={d.dir + k} onClick={() => { choose(d.dir); move(n) }}>{DIRECTION_WORDS[d.dir]} · {partNamesIn(message)}</button>) ?? [])}
       </article>)}
     </div>
   </main>

@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { Vector3 } from 'three'
 import { opaqueBox } from '../../shared/mannequinHandles'
-import { cameraFor, partLowest } from '../../shared/mannequinModel'
+import { cameraFor, partLowest, posedModel, screenBounds } from '../../shared/mannequinModel'
 import type { MannequinFit } from '../../shared/mannequin'
 import type { MotionDoc } from '../../shared/mannequinMotion'
 import type { AiMotionPlan, AiPlanCut, PlanPose } from '../../shared/motionPlan'
@@ -28,7 +28,7 @@ import { drawnReference, latestReference, motionReferenceImage, motionStageId, r
 import { movedPose, wideOf } from './planCanvas'
 import { planRows, POSE_EDIT, savePlan, sheetLayout } from './plannedMotion'
 import { armReach } from './poseHands'
-import { cutsOutside, drawPoses, measurePose, sheetZoom, soleRow, type PosedFrame } from './poseSheet'
+import { cutsOutside, drawPoses, measurePose, sheetZoom, soleRow, type Outside, type PosedFrame } from './poseSheet'
 import { graphLock, versionRef } from './state'
 
 /** A foot this far (키 단위) off the floor, or ahead of the other, is said so. */
@@ -38,9 +38,22 @@ const APART = 0.05
 const LEANING = 10
 
 /** W133: said on the pose screen, before the AI draws a cut its canvas cannot hold. */
-export const OUTSIDE = '캔버스 밖으로 나감 · 그림이 잘릴 수 있으니 자세를 안으로 고쳐 주세요'
+export const OUTSIDE = '그림이 잘릴 수 있으니 자세를 안으로 고쳐 주세요'
 /** W137: out at the sides only, which the motion's own wider canvas can hold. */
-export const OUTSIDE_SIDES = '캔버스 옆으로 나감 · 자세를 안으로 고치거나, 확정한 뒤 동작 화면에서 「캔버스 넓히기」를 눌러 주세요'
+export const OUTSIDE_SIDES = '자세를 안으로 고치거나, 확정한 뒤 동작 화면에서 「캔버스 넓히기」를 눌러 주세요'
+
+/** W148: how many cells, and which part when it is the top. */
+const outsideWords = ({ up, across, part, stands }: Outside): string => up
+  ? `캔버스 ${stands ? '위로' : '위아래로'} ${up}칸 나감${stands ? ` (${part})` : ''} · ${OUTSIDE}` : `캔버스 옆으로 ${across}칸 나감 · ${OUTSIDE_SIDES}`
+
+/**
+ * W107's side walk is seen level with the body on a 모형 sized for a camera that looks down, so it stands taller than
+ * the character's picture: the share of it that is the character's own height.
+ */
+export function levelShare(fit: MannequinFit, elevation: number): number {
+  const tall = (at: MannequinFit): number => { const { top, bottom } = screenBounds(at, posedModel(at)); return bottom - top }
+  return tall({ ...fit, view: { ...fit.view, elevation } }) / tall(fit)
+}
 
 /** The standing foot changes sides: the picture must keep whose turn it is. */
 export const isGait = (loop: boolean, support: readonly (readonly string[])[]): boolean =>
@@ -50,7 +63,7 @@ export const isGait = (loop: boolean, support: readonly (readonly string[])[]): 
 export const isSideView = ({ x, z }: { x: number; z: number }): boolean => Math.abs(x) > 0.75 * Math.hypot(x, z)
 
 /** The confirmed pose as `dir` shows it, on the lengths of the picture `source` holds. */
-export async function planPose(asset: AssetHandle, session: PoseSession, version: number, dir?: Direction): Promise<{ pose: PlanPose; frames: PosedFrame[]; doc: MotionDoc } | null> {
+export async function planPose(asset: AssetHandle, session: PoseSession, version: number, dir?: Direction): Promise<{ pose: PlanPose; frames: PosedFrame[]; doc: MotionDoc; share: number } | null> {
   const doc = session.view!.document as MotionDoc
   const base = session.directions[0]
   const direction = dir ? session.directions.find((item) => item.dir === dir)! : base
@@ -59,7 +72,7 @@ export async function planPose(asset: AssetHandle, session: PoseSession, version
   const picture = await motionReferenceImage(asset, source.document, dir)
   const box = opaqueBox(picture)
   if (!box) throw new Error('기준 그림에 칠한 칸이 없습니다.')
-  const { sideWalk: _side, ...own } = poseDirectionFit(session, direction)
+  const { sideWalk, ...own } = poseDirectionFit(session, direction)
   const shown = projectMotion(own, doc, direction.amount)
   const front = session.directions.find((item) => item.dir === 's')
   const mirror = direction.dir === 'n' && !!front && isGait(doc.loop, shown.map(({ support }) => support))
@@ -75,7 +88,8 @@ export async function planPose(asset: AssetHandle, session: PoseSession, version
     support: Object.fromEntries(doc.cuts.map(({ id }, i) => [id, frames[i].support])),
     ...(mirror && { mirror }), ...(size && { size })
   }
-  return { pose, frames, doc }
+  // A measured body already has the picture's own lengths.
+  return { pose, frames, doc, share: sideWalk && !size ? levelShare(own, sideWalk.elevation) : 1 }
 }
 
 /** The model sheet's cuts as they would be sent now, for the pose screen. */
@@ -86,14 +100,13 @@ export async function poseSheetPictures(asset: AssetHandle, session: PoseSession
   const made = asset.meta.motions[nameOf(session.copies.find(({ id }) => id === session.view!.id)!, dir)]
   const stage = made && new StageStore<PixelDocument>(asset, motionStageId(made))
   const wide = wideOf(stage && await exists(settingsPath(stage)) ? await readMotion(stage) : null)
-  const outsideWith = (by: number): boolean[] => cutsOutside(movedPose(planned.pose, by), planned.frames, { width: document.width + 2 * by, height: document.height })
-  const outside = outsideWith(wide)
-  const tall = outside.some(Boolean) ? outsideWith(wide + document.width) : outside
   const canvas = { width: document.width + 2 * wide, height: document.height }
+  const { fit } = planned.pose
+  const outside = cutsOutside(movedPose({ ...planned.pose, fit: { ...fit, scale: fit.scale * planned.share } }, wide), planned.frames, canvas)
   const zoom = sheetZoom(canvas, sheetLayout(planned.frames.length, true))
   return {
     sheet: (await drawPoses(movedPose(planned.pose, wide), planned.frames, canvas, zoom)).map((image) => `data:image/png;base64,${encodePng(image).toString('base64')}`),
-    warnings: planned.frames.map(({ warnings }, i) => outside[i] ? [...warnings, tall[i] ? OUTSIDE : OUTSIDE_SIDES] : warnings)
+    warnings: planned.frames.map(({ warnings }, i) => outside[i] ? [...warnings, outsideWords(outside[i])] : warnings)
   }
 }
 

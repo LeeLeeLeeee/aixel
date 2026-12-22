@@ -1,6 +1,7 @@
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { Matrix4 } from 'three'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { openAsset, saveAssetMeta } from '../../src/core/asset'
 import { writeExportBundle } from '../../src/core/exportBundle'
@@ -17,14 +18,16 @@ import { poseSession, previewDirections } from '../../src/core/stages/motionPose
 import { acceptMotion, completeMotionCli, prepareMotionCli, prepareMotionRun, serializeMotionRun } from '../../src/core/stages/motionRuns'
 import { movedPose, poseWide, widened, widenPlan } from '../../src/core/stages/planCanvas'
 import { poseHandFields } from '../../src/core/stages/poseHands'
-import { OUTSIDE } from '../../src/core/stages/poseMotion'
-import { confirmMotion, listMotions, motionStageId, openMotion, readMotion, recordMotionReview } from '../../src/core/stages/motions'
+import { levelShare, OUTSIDE, planPose } from '../../src/core/stages/poseMotion'
+import { cutsOutside } from '../../src/core/stages/poseSheet'
+import { confirmMotion, drawnReference, listMotions, motionStageId, openMotion, readMotion, recordMotionReview } from '../../src/core/stages/motions'
 import { stageGraph } from '../../src/core/stages/kinds'
 import { savePlannedCuts, readPlanRules } from '../../src/core/stages/plannedMotion'
 import { processPicture } from '../../src/core/stages/picturePixels'
 import { farSide, type RunPicturePixels } from '../../src/core/stages/plannedRuns'
 import type { HeldArm } from '../../src/shared/heldArm'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
+import { poseDirectionFit } from '../../src/shared/motionPose'
 import { motionPictureWords } from '../../src/shared/motions'
 import type { RunTask, RunWorker } from '../../src/shared/runs'
 import type { PicturePixelsInput } from '../../src/shared/picturePixels'
@@ -290,10 +293,37 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     const asset = await openAsset(lib, assetId)
     const said = async (document: MotionDoc): Promise<number[]> => {
       const [front] = await previewDirections(asset, open, document, options, true)
-      return ((front as { warnings?: string[][] }).warnings ?? []).flatMap((lines, i) => lines.includes(OUTSIDE) ? [i + 1] : [])
+      return ((front as { warnings?: string[][] }).warnings ?? []).flatMap((lines, i) => lines.some((line) => line.endsWith(OUTSIDE)) ? [i + 1] : [])
     }
     expect(await said(doc)).toEqual([])
     expect(await said(high)).toEqual([3])
+  }, 30_000)
+
+  it('W148: 선 컷은 몸이 뒤로 물러나 화면 위로 올라가도 발을 바닥에 놓고 재고, 정말 나가는 컷은 몇 칸인지 말한다', async () => {
+    const list = await poseSession(target(), { type: 'list' }, options)
+    const open = await poseSession(target(), { type: 'open', id: list.copies.find(({ name }) => name === '걷기')!.id }, options)
+    const asset = await openAsset(lib, assetId)
+    const { pose, frames } = (await planPose(asset, open, 0))!
+    const { width, height } = (await drawnReference(asset))!.document
+    const moved = (axis: 'y' | 'z', by: number, support = frames[2].support) => {
+      const world = new Map([...frames[2].model.world].map(([id, matrix]) => [id, matrix.clone().premultiply(new Matrix4().makeTranslation(0, axis === 'y' ? by : 0, axis === 'z' ? by : 0))]))
+      const next = [...frames]
+      next[2] = { ...frames[2], support, model: { ...frames[2].model, world } }
+      return cutsOutside(pose, next, { width, height })
+    }
+    expect(moved('z', -0.6)).toEqual(frames.map(() => null))
+    expect(moved('y', 0.6, [])[2]).toMatchObject({ up: expect.any(Number), stands: false })
+  }, 30_000)
+
+  it('W148: 눈높이로 보는 옆 걷기는 내려다본 그림의 키로 잰다', async () => {
+    const list = await poseSession(target(), { type: 'list' }, options)
+    const open = await poseSession(target(), { type: 'open', id: list.copies.find(({ name }) => name === '걷기')!.id }, options)
+    const { sideWalk, ...fit } = poseDirectionFit(open, open.directions.find(({ dir }) => dir === 'e')!)
+    expect(fit.view.elevation).toBe(0)
+    const share = levelShare(fit, sideWalk!.elevation)
+    expect(share).toBeGreaterThan(0.5)
+    expect(share).toBeLessThan(0.95)
+    expect(levelShare(fit, 0)).toBe(1)
   }, 30_000)
 
   it('컷을 더하거나 빼는 일은 자세 화면에서만 한다', async () => {

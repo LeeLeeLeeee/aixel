@@ -268,17 +268,25 @@ function wholeInCell(pose: PlanPose, frames: PosedFrame[], { width, height }: { 
   return (cut) => fits[cut]
 }
 
-/** Whether each cut, at the character's own size, reaches past the canvas its picture must fit in. */
-export function cutsOutside(pose: PlanPose, frames: PosedFrame[], { width, height }: { width: number; height: number }): boolean[] {
+/** `up`, `across`: cells past the canvas (0: inside). `part`: what reaches highest. `stands`: the cut keeps its feet on the floor row. */
+export interface Outside { up: number; across: number; part: string; stands: boolean }
+
+/** How far each cut, at the character's own size, reaches past the canvas its picture must fit in; null when it fits. */
+export function cutsOutside(pose: PlanPose, frames: PosedFrame[], { width, height }: { width: number; height: number }): (Outside | null)[] {
   const measured = !!pose.size
   const place = measured ? posePlacer(pose, frames, { width, height }) : placed(pose, frames)
   // Less than half a cell paints nothing.
-  const out = (low: number, high: number, size: number, moves: boolean): boolean => moves ? high - low > size + 1 : low < -0.5 || high > size + 0.5
+  const past = (cells: number, spare: number): number => cells > spare ? Math.ceil(cells) : 0
   return frames.map(({ model, support }, cut) => {
-    const body = edgesOf(place, model, cut, model.template.parts.map(({ id }) => id).filter((id) => !measured || id !== 'head'))
-    const top = measured ? Math.min(body.top, headBounds(head(pose, model, place, cut)).top) : body.top
-    const { left, right, bottom } = body
-    return out(left, right, width, !measured) || out(top, bottom, height, !measured && !support.length)
+    const parts = model.template.parts.map(({ id }) => id)
+    const { left, right, bottom } = edgesOf(place, model, cut, parts.filter((id) => !measured || id !== 'head'))
+    const tops = parts.map((id) => ({ id, top: measured && id === 'head' ? headBounds(head(pose, model, place, cut)).top : edgesOf(place, model, cut, [id]).top }))
+    const { id: part, top } = tops.reduce((a, b) => b.top < a.top ? b : a)
+    const stands = support.length > 0
+    // The pixel step puts every standing cut's feet on the floor row, however far the body came forward on the screen (W148).
+    const up = stands ? past(bottom - top - (pose.floor + 1), 0.5) : measured ? past(Math.max(-top, bottom - height), 0.5) : past(bottom - top - height, 1)
+    const across = measured ? past(Math.max(-left, right - width), 0.5) : past(right - left - width, 1)
+    return up || across ? { up, across, part, stands } : null
   })
 }
 
