@@ -416,6 +416,17 @@ export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig, c
     const xs = models.map((model) => toScreen(fit, camera, tipAt(model, lower)).x)
     strideMiddle.set(name, (Math.min(...xs) + Math.max(...xs)) / 2)
   }
+  // W107: the first cut of a front walk continues from its last one, as every other cut does from the one before.
+  const joined = !!fit.frontWalk && motion.loop
+  if (joined) for (const model of models) {
+    const now = seenAll(fit, camera, model)
+    for (const [bone, part] of map) {
+      const a = rest.get(part)!
+      const b = now.get(part)!
+      if (a.cells >= END_ON_CELLS && b.cells >= END_ON_CELLS) lastAngle.set(bone, wrap(b.angle - a.angle))
+    }
+  }
+  const parentOf = new Map(skeleton.bones.map((bone) => [bone.id, bone.parent]))
   motion.cuts.forEach((cut, index) => {
     const pose = poses[index]
     const model = models[index]
@@ -429,8 +440,10 @@ export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig, c
       const a = rest.get(part)!
       const b = now.get(part)!
       const fore = a.cells < END_ON_CELLS || b.cells < END_ON_CELLS
-      const delta = fore ? lastAngle.get(bone) ?? 0 : wrap(b.angle - a.angle)
-      lastAngle.set(bone, delta)
+      // A bone end-on in every cut has no cut to continue from, so it follows its parent.
+      const unseen = joined && fore && !lastAngle.has(bone)
+      const delta = unseen ? turned.get(parentOf.get(bone) ?? '') ?? 0 : fore ? lastAngle.get(bone) ?? 0 : wrap(b.angle - a.angle)
+      if (!unseen) lastAngle.set(bone, delta)
       turned.set(bone, delta)
       // 5-5: the step and the side only group the cuts that need a new shape (`needsShape`).
       const drawn = drawnPart.get(bone)
