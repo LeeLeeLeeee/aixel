@@ -2682,7 +2682,7 @@ export function AddDirections(p: {
   const [adding, setAdding] = useState(false)
   const set = picked !== null && p.sets.includes(picked) ? picked : p.sets[0] ?? null
   // The sets it cannot add stay in words beside the button (the game's view, parts with a quarter view).
-  // One reason for several sets (옆모습 게임) is said once.
+  // One reason for several sets (옆모습 캐릭터) is said once.
   const why = [...new Set(p.blocked.map((b) => b.why))]
     .map((reason) => `${p.blocked.filter((b) => b.why === reason).map((b) => DIRECTION_SET_LABELS[b.set]).join(', ')}: ${reason}`).join(' · ')
   const add = async (): Promise<void> => {

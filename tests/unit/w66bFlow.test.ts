@@ -373,10 +373,10 @@ describe('W66b U17·U19 픽셀부터 부위까지 할 일', () => {
   })
 })
 
-describe('W66b T2-a 옆모습 게임에서는 방향 그림 더하기 줄을 그리지 않는다', () => {
-  it('더할 세트가 없고 막힌 이유가 모두 게임 시점이면 숨기고, 모형으로 풀 수 있는 이유는 남긴다', () => {
-    expect(directionsRowShown([], [{ why: '옆모습 게임은 방향 세트를 쓰지 않습니다' }, { why: '옆모습 게임은 방향 세트를 쓰지 않습니다' }])).toBe(false)
-    expect(directionsRowShown([], [{ why: '탑다운 게임은 탑다운 세트만 씁니다' }])).toBe(false)
+describe('W66b T2-a 옆모습 캐릭터에는 방향 그림 더하기 줄을 그리지 않는다', () => {
+  it('더할 세트가 없고 막힌 이유가 모두 캐릭터 시점이면 숨기고, 모형으로 풀 수 있는 이유는 남긴다', () => {
+    expect(directionsRowShown([], [{ why: '옆모습 캐릭터는 방향 세트를 쓰지 않습니다' }, { why: '옆모습 캐릭터는 방향 세트를 쓰지 않습니다' }])).toBe(false)
+    expect(directionsRowShown([], [{ why: '탑다운 캐릭터는 탑다운 세트만 씁니다' }])).toBe(false)
     expect(directionsRowShown([], [{ why: '쿼터뷰의 부위 캐릭터는 모형 단계가 있어야 방향 세트를 붙일 수 있습니다' }])).toBe(true)
     expect(directionsRowShown(['top'], [])).toBe(true)
   })

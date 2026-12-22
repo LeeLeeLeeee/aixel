@@ -218,7 +218,7 @@ test('W100 B3 · 이름과 검사 설정, 손질, 방향, 보내기를 한 틀�
       await directions.click()
       const add = page.getByRole('dialog', { name: '단계 더하기' })
       await expect(add.getByRole('button', { name: /방향 그림 더하기/ })).toBeDisabled()
-      await expect(add.locator('#add-directions-why')).toContainText('옆모습 게임')
+      await expect(add.locator('#add-directions-why')).toContainText('옆모습 캐릭터')
       await add.getByRole('button', { name: '닫기' }).click()
       await map.locator('[data-tab=send]').click()
       const send = page.getByRole('region', { name: '게임에 보내기' })
