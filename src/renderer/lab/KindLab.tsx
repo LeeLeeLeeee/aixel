@@ -118,7 +118,7 @@ function KindLabBody<T extends LabCommon>({ root, spec: opened, designs }: { roo
   const asks = !!(now?.request || compare?.request)
   return <>
     <aside className="lab-options" aria-label="옵션">
-      <ExamplePicture {...example} source={value?.view.source ?? null} />
+      {spec.example && <ExamplePicture {...example} source={value?.view.source ?? null} />}
       <label className="lab-words"><span className="field-label">요청 글</span>
         <input className="input" value={words} onChange={(event) => setWords(event.currentTarget.value)} /></label>
       <LabHead onSame={() => setPair({ ...pair, compare: pair.now })} />
@@ -127,8 +127,8 @@ function KindLabBody<T extends LabCommon>({ root, spec: opened, designs }: { roo
     <main className="lab-main" aria-busy={busy && !problem}>
       <div className="lab-bar">
         <Status busy={busy} error={problem ?? error}>{asks || !value
-          ? '시안은 AI가 그려 미리 알 수 없습니다. AI에 보낼 요청과, 예시 그림으로 앱이 계산한 결과를 보여 줍니다. 이 화면에서는 AI를 부르지 않습니다.'
-          : '확정한 재질로 앱이 직접 만든 그림입니다.'}</Status>
+          ? `시안은 AI가 그려 미리 알 수 없습니다. AI에 보낼 요청${spec.example ? '과, 예시 그림으로 앱이 계산한 결과를' : '을'} 보여 줍니다. 이 화면에서는 AI를 부르지 않습니다.`
+          : 'AI에 시안을 요청하지 않고, 확정한 재질로 앱이 시작합니다.'}</Status>
         {!!value?.view.changed?.cells && <label className="check-line"><input type="checkbox" checked={marked} onChange={(event) => setMarked(event.currentTarget.checked)} />
           바뀐 칸 표시 · {value.view.changed.cells}칸</label>}
       </div>

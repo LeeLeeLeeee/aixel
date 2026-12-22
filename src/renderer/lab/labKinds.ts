@@ -1,7 +1,10 @@
 import type { AssetOutputChoice } from '../../shared/assetInputs'
 import { EXIT_STATES, exitSidesOf, ITEM_SIZES } from '../../shared/kinds'
+import { joinedTilesetWords, tilesetJoinsShape, type TilesetSettings } from '../../shared/tileKinds'
 import type { LabKindEffect, LabKindSettings } from '../../shared/optionLab'
 import { EMPTY_KIND_FORM, kindSettings, RANGE_NAMES, VIEW_NAMES, type KindForm } from '../library/KindFields'
+import { COVER_MATERIAL_NOTE, coverFirst, coverMaterialSettings } from '../library/coverFirst'
+import { buildTile, EMPTY_TILE, SIZE_STEPS, VIEWS } from '../library/TileFields'
 import { commonOptions, named, option, type LabCommon, type LabLibrary, type LabOption } from './labOptions'
 
 export type { LabCommon }
@@ -11,6 +14,8 @@ export interface LabKindLibrary extends LabLibrary { outputs: AssetOutputChoice[
 /** One kind's tab: its rows, and the app's own reading of the form. */
 export interface KindLabSpec<T extends LabCommon> {
   words: string
+  /** The app calculates from an example picture. */
+  example: boolean
   first: T
   second: Partial<T>
   options: LabOption<T>[]
@@ -29,7 +34,7 @@ function itemLab(library: LabKindLibrary, common: LabCommon): KindLabSpec<LabIte
   const { gameId, styleRef, palette, count, tool } = commonOptions(library)
   const { itemSize, held, madeFor } = EMPTY_KIND_FORM
   return {
-    words: '녹슨 철검', first: { ...common, itemSize, held, madeFor }, second: { held: false },
+    words: '녹슨 철검', example: true, first: { ...common, itemSize, held, madeFor }, second: { held: false },
     options: [
       gameId,
       option<LabItem, 'itemSize'>('itemSize', '캔버스 크기', ITEM_SIZES.map((size) => [`${size}×${size}px`, size])),
@@ -64,7 +69,7 @@ function propLab(library: LabKindLibrary, common: LabCommon): KindLabSpec<LabPro
   const single = (settings: LabProp): boolean => settings.cols === '1' && settings.rows === '1'
   const framed = (settings: LabProp): boolean => settings.exitFrame
   return {
-    words: '돌기둥 등불', first: { ...common, cols, rows, heightAllowance, tileSize, view, light, lightRange, exitFrame, exitSide, exitState, exitSet, exitFloor },
+    words: '돌기둥 등불', example: true, first: { ...common, cols, rows, heightAllowance, tileSize, view, light, lightRange, exitFrame, exitSide, exitState, exitSet, exitFloor },
     second: { light: 'warm' },
     options: [
       gameId,
@@ -106,6 +111,66 @@ function propLab(library: LabKindLibrary, common: LabCommon): KindLabSpec<LabPro
   }
 }
 
+type TileForm = typeof EMPTY_TILE
+
+const outputName = ({ name, version }: AssetOutputChoice): string => `${name} · ${version?.version}판`
+const materialsOf = ({ outputs }: LabKindLibrary): AssetOutputChoice[] => outputs.filter(({ kind, version, output }) => kind === 'material' && version && output?.shape === 'picture')
+const assetChoices = (rows: AssetOutputChoice[]): [string, AssetOutputChoice | null][] => [['말로 설명', null], ...rows.map((row): [string, AssetOutputChoice] => [outputName(row), row])]
+const TILE_SIZES: [string, string][] = [['게임 기본', ''], ...SIZE_STEPS.map((size): [string, string] => [`${size}px`, String(size)])]
+
+/** 새 에셋's own reading of the tile form, with the palette it would send. */
+function readTile<K extends 'tileset' | 'wall'>(library: LabKindLibrary, kind: K, form: LabCommon & Partial<TileForm>) {
+  const profile = profileOf(library, form.gameId)
+  const { palette } = form
+  const colors = palette === 'profile' ? profile?.palette : library.palettes.find(({ paletteId }) => paletteId === palette?.paletteId)?.colors
+  return buildTile(kind, { ...EMPTY_TILE, ...form }, profile, colors ?? null)
+}
+
+type LabTileset = LabCommon & Pick<TileForm, 'size' | 'view' | 'layout' | 'upper' | 'lower' | 'lowerMode' | 'upperAsset' | 'lowerAsset' | 'motion'>
+
+function tilesetLab(library: LabKindLibrary, common: LabCommon): KindLabSpec<LabTileset> {
+  const { gameId, styleRef, palette, count, tool } = commonOptions(library)
+  const { size, view, layout, upperAsset, lowerAsset, motion } = EMPTY_TILE
+  const tilesetOf = (form: LabTileset): TilesetSettings => {
+    const { settings } = readTile(library, 'tileset', form)
+    if (settings.kind !== 'tileset') throw new Error('타일셋 설정이 아닙니다.')
+    return settings.tileset
+  }
+  const covers = (form: LabTileset): boolean => tilesetOf(form).lower.source === 'empty'
+  const materials = assetChoices(materialsOf(library))
+  return {
+    words: '풀밭과 물가', example: false,
+    first: { ...common, size, view, layout, upper: '잔디', lower: '물', lowerMode: undefined, upperAsset, lowerAsset, motion }, second: { layout: 47 },
+    options: [
+      gameId,
+      option<LabTileset, 'size'>('size', '한 칸 크기', TILE_SIZES),
+      option<LabTileset, 'view'>('view', '시점', [['게임 시점 따르기', ''], ...named(VIEWS)]),
+      { ...option<LabTileset, 'layout'>('layout', '타일 구성', [['16장 · 꼭짓점', 16], ['47장 · 여덟 이웃', 47]]), off: covers },
+      option<LabTileset, 'upperAsset'>('upperAsset', '위 재질', materials),
+      typed<LabTileset, 'upper'>('upper', '위 재질 설명', 'text', { shown: (form) => !form.upperAsset }),
+      option<LabTileset, 'lowerMode'>('lowerMode', '아래쪽', [['시점 기본값', undefined], ['재질', 'material'], ['빈 곳', 'empty']]),
+      option<LabTileset, 'lowerAsset'>('lowerAsset', '아래 재질', materials, (form) => !covers(form)),
+      typed<LabTileset, 'lower'>('lower', '아래 재질 설명', 'text', { shown: (form) => !covers(form) && !form.lowerAsset }),
+      option<LabTileset, 'motion'>('motion', '움직임', [['없음', false], ['흐르는 물', true]]),
+      styleRef, palette, count, tool
+    ],
+    change: (settings, key, value) => ({ ...settings, [key]: value }),
+    make: (form, words) => {
+      const { settings, why, inputs } = readTile(library, 'tileset', form)
+      const tileset = tilesetOf(form)
+      const cover = coverFirst(tileset)
+      if (cover) return { sent: sentOf(form, cover.upper.description, coverMaterialSettings(cover)), why, note: COVER_MATERIAL_NOTE }
+      const appStart = tilesetJoinsShape(tileset)
+      const joined = appStart ? joinedTilesetWords(form.upperAsset?.name ?? '', covers(form) ? '빈 곳' : form.lowerAsset?.name ?? '', tileset.layout).request : ''
+      return {
+        sent: { ...sentOf(form, words.trim() || joined, settings), assetInputs: inputs, appStart }, why: why ?? (words.trim() || joined ? null : '요청 글 필요'),
+        ...(appStart && covers(form) && { note: '맵 칠하기에서 경계를 만듭니다.' })
+      }
+    },
+    used: { palette: '픽셀화할 때 색으로 씁니다.' }
+  }
+}
+
 function sentOf({ gameId, styleRef, palette, count, tool }: LabCommon, request: string, settings: LabKindSettings['settings']): LabKindSettings {
   return { request, gameId, styleRef, palette, count, tool, settings, assetInputs: [], appStart: false }
 }
@@ -117,7 +182,8 @@ const lab = <T extends LabCommon>(open: (library: LabKindLibrary, common: LabCom
 
 export const LAB_KINDS = [
   { kind: 'item', label: '아이템', open: lab(itemLab) },
-  { kind: 'prop', label: '소품', open: lab(propLab) }
+  { kind: 'prop', label: '소품', open: lab(propLab) },
+  { kind: 'tileset', label: '타일셋', open: lab(tilesetLab) }
 ] as const
 
 const sentenceWords = (count: number): string | 0 => count && `요청 글 ${count}문장 바뀜`

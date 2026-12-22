@@ -10,6 +10,7 @@ import { prepareDesignRun, prepareStageRun } from '../../src/core/stages/runs'
 import { labKinds } from '../../src/main/optionLabKinds'
 import { kindEffectWords, LAB_KINDS, type LabCommon, type LabKindLibrary } from '../../src/renderer/lab/labKinds'
 import type { AssetOutputChoice } from '../../src/shared/assetInputs'
+import { confirmedMaterial } from '../fixtures/confirmedMaterial'
 import { labDifferences, type LabKindSettings, type LabKindView } from '../../src/shared/optionLab'
 import { NO_PROFILE_DEFAULTS, type StageDefaults } from '../../src/shared/stages'
 
@@ -35,6 +36,12 @@ beforeEach(async () => {
   outputs = []
 })
 afterEach(() => rm(temp, { recursive: true, force: true }))
+
+async function material(name: string, color: string): Promise<AssetOutputChoice> {
+  const { assetId, version } = await confirmedMaterial(lib.root, name, 'upper', 16, color)
+  const row = { assetId, name, kind: 'material', version, view: 'top-down', output: { shape: 'picture', width: 16, height: 16, palette: [color] } }
+  return row as unknown as AssetOutputChoice
+}
 
 const library = (): LabKindLibrary => ({
   profiles: [{ ...NO_PROFILE_DEFAULTS, ...PROFILE } as unknown as StageDefaults], styles: [], palettes: [], tools: ['codex', 'claude'], outputs
@@ -129,4 +136,24 @@ describe('옵션 확인의 종류별 탭', () => {
       expect(change({ exitFrame: true, exitFloor: true, exitSide: 'side-right' }, 'view', 'side')).toMatchObject({ exitFrame: true, exitFloor: false, exitSide: '' })
     })
   })
+
+  it('타일셋: 말로 설명하면 앱의 요청을, 재질을 고르면 앱이 합친 섬을 보인다', async () => {
+    const [grass, water, snow] = [await material('풀', '#5f7a45'), await material('물', '#2a5a7a'), await material('눈', '#dde3ec')]
+    const before = await files(lib.root)
+    const [layout, motion, joined, cover, start] = await Promise.all([
+      open('tileset', {}, { layout: 47 }), open('tileset', {}, { motion: true }),
+      open('tileset', { upperAsset: grass, lowerAsset: water }, { upperAsset: snow, lowerAsset: water }),
+      open('tileset', {}, { lowerMode: 'empty' }), open('tileset', { lowerAsset: water }, { upperAsset: grass, lowerAsset: water })
+    ])
+    expect(await files(lib.root)).toEqual(before)
+    expect(layout.text('layout')).toMatch(/^요청 글 \d+문장 바뀜 · 참고 그림 바뀜 · 캔버스 바뀜/)
+    expect(motion.text('motion')).toBe('시안 AI에 전달되지 않음 · 단계 바뀜')
+    expect(joined.view.now.request).toBeNull()
+    expect(joined.view.now.pictures[0]).toMatchObject({ name: '앱이 만든 첫 시안', width: 208, height: 208 })
+    expect(joined.text('upperAsset')).toMatch(/그림 \d+칸 바뀜/)
+    expect(cover.made.compare.note).toContain('위 재질부터')
+    expect(cover.view.compare.canvas).toEqual({ width: 16, height: 16 })
+    expect(start.text('upperAsset')).toContain('AI에 요청하는지가 바뀜')
+    await expectAppRequests(layout)
+  }, 60_000)
 })

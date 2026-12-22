@@ -104,3 +104,14 @@ test('소품', async () => {
   await expect(why('가로 칸')).toContainText('캔버스 바뀜', slow)
   await finish('prop')
 })
+
+test('타일셋', async () => {
+  await openTab('타일셋')
+  await expect(why('타일 구성')).toContainText('참고 그림 바뀜', slow)
+  await expect(panel().getByLabel('견줄 설정의 요청 글').locator('mark')).not.toHaveCount(0)
+  await pick('움직임', '견줄', '흐르는 물')
+  await expect(why('움직임')).toContainText('단계 바뀜', slow)
+  await finish('tileset')
+  await panel().getByLabel('위 재질 설명 · 견줄 설정').fill('')
+  await expect(panel().getByRole('status')).toContainText('견줄 설정 ·')
+})
