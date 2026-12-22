@@ -1,7 +1,7 @@
 import { join } from 'node:path'
 import { readFile, rename } from 'node:fs/promises'
 import { describe, expect, it } from 'vitest'
-import { openAsset } from '../../src/core/asset'
+import { openAsset, saveAssetMeta } from '../../src/core/asset'
 import { bundleHistory, writeExportBundle } from '../../src/core/exportBundle'
 import { exists, writeJsonAtomic } from '../../src/core/fsx'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
@@ -161,6 +161,10 @@ describe.each(['top-down', 'side', 'quarter'] as const)('몸 설정과 받는 �
     const spec = await readCharacterSpec(asset)
     await writeCharacterSpec(asset, { ...spec, defaults: { ...spec.defaults, camera: undefined, view: 'top' }, profile: null })
     await profile('A', 2)
+    // W112: an asset made now carries its own view and needs no guess; an older one has none in its meta.
+    expect.soft((await readExportPreview(lib, assetId, 'B')).blockers).toEqual([])
+    delete asset.meta.viewpoint
+    await saveAssetMeta(asset)
     expect.soft((await readExportPreview(lib, assetId, 'B')).blockers.join()).toContain('시점 미확인')
     await expect(writeExportBundle(lib, assetId, { exportGameId: 'B' })).rejects.toThrow('시점 미확인')
   })

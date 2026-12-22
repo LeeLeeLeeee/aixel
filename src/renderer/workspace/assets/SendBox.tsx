@@ -74,7 +74,7 @@ export function SendBox({ root, assetId, onClose, onSent, onDetails }: {
         )) : <span className="wa-chip wa-chip-off">동작 없음 · 자세만</span>}</dd>
         <dt>방향</dt><dd>{directions.length ? directions.map((row) => (
           <span key={row.id} className={row.exclusion ? 'wa-chip wa-chip-off' : 'wa-chip'} title={row.exclusion?.reason}>
-            {row.exclusion ? '' : '✓'}{row.direction ? DIRECTION_WORDS[row.direction] : row.label}{row.kind === 'motion' ? ` · ${row.name}` : ''}{row.exclusion ? ' 제외' : ''}
+            {row.exclusion ? '' : '✓'}{row.direction ? DIRECTION_WORDS[row.direction] : row.label}{row.kind === 'motion' ? ` · ${row.name}` : ''}{row.exclusion ? row.exclusion.kind === 'mirrored' ? ' 뒤집어 씀' : ' 제외' : ''}
           </span>
         )) : <span className={base ? 'wa-chip' : 'wa-chip wa-chip-off'}>{base ? directionHint : loading ? '읽는 중' : '보낼 그림 없음'}</span>}</dd>
       </dl>

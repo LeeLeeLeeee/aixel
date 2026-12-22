@@ -232,6 +232,21 @@ export function withFlips(set: DirectionSet): DirectionSet {
   return { ...set, flip }
 }
 
+/**
+ * The direction whose motion the game plays mirrored for a missing left or right motion (game-workbench `motionUse.ts`
+ * `directionChoice`), or undefined when it falls back on another picture. `has`: that direction's motion is there; for
+ * the base direction, the original motion.
+ */
+export function mirroredMotionFrom(set: Pick<DirectionSet, 'base' | 'drawn' | 'flip'>, direction: Direction, idle: boolean,
+  has: (direction: Direction) => boolean): Direction | undefined {
+  const from = MIRRORED[direction]
+  if (from === direction || !has(from)) return undefined
+  // A 대기 stands in the direction's own picture before it takes the other side.
+  if (idle && set.drawn[direction] !== undefined) return undefined
+  if (set.flip[direction] === from || direction === 'e' || direction === 'w') return from
+  return from === set.base && (direction === 'sw' || direction === 'nw') ? from : undefined
+}
+
 /** Plain names of the directions, for the screen (선택한 방향, 방향 검사). */
 export const DIRECTION_WORDS: Record<Direction, string> = {
   e: '오른쪽', s: '아래쪽(정면)', n: '위쪽(뒷면)', w: '왼쪽',

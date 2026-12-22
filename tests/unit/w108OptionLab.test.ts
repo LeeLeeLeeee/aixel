@@ -14,6 +14,9 @@ import { labPixels, labRequests } from '../../src/main/optionLab'
 import { requestOptions, shownOptions } from '../../src/renderer/lab/labOptions'
 import { labSentences, type LabPixelSettings, type LabRequestSettings } from '../../src/shared/optionLab'
 import type { StyleRef } from '../../src/shared/styles'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const scope = vi.hoisted(() => ({ last: (): string | null => null }))
 vi.mock('../../src/shared/bodyPlan', async (original) => {
@@ -22,7 +25,7 @@ vi.mock('../../src/shared/bodyPlan', async (original) => {
 })
 
 registerBuiltinMethods()
-const options = { resourceRoot: process.cwd(), pythonPath: process.env.AIXEL_PYTHON ?? 'python3', agyDraw: true }
+const options = { resourceRoot: process.cwd(), pythonPath: process.env.AIXEL_TEST_PYTHON, agyDraw: true }
 const words = '붉은 망토를 두른 기사'
 let temp: string
 let lib: Library
