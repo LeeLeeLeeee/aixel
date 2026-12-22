@@ -20,7 +20,7 @@ import { fitScale } from '../common/images'
 import type { MotionAction } from '../../shared/motions'
 import { MOTION_ACTION_WORDS, RunNavContext } from '../common/RunsMenu'
 import { TopBar, useRunQueue } from '../common/TopBar'
-import { assetStatus, CHIP_WORDS, elapsedText, filterCounts, todoOrder, type AssetStatus, type ChipTone, type FilterKey } from '../stage/words'
+import { assetStatus, CHIP_WORDS, elapsedText, filterCounts, stepWords, todoOrder, type AssetStatus, type ChipTone, type FilterKey } from '../stage/words'
 import { StateChip } from '../stage/StateChip'
 import { useFocusCount, useProfileRefresh } from '../useFocus'
 import { StyleLibrary } from './StyleLibrary'
@@ -196,8 +196,12 @@ export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpen
   const rows = useMemo(() => {
     if (!library) return []
     return library.assets
-      .map((row) => {
-        const stages = views.get(row.assetId) ?? []
+      .map((asset) => {
+        const character = asset.kind === 'character'
+        const row = character && asset.stageLabel === '디자인' ? { ...asset, stageLabel: stepWords.design[0] } : asset
+        const stageViews = views.get(row.assetId) ?? []
+        const stages = character ? stageViews.map((stage) => stage.def.id === '01-design'
+          ? { ...stage, def: { ...stage.def, label: stepWords.design[0] } } : stage) : stageViews
         const stageStatus = assetStatus(stages, runs.filter((run) => run.target.assetId === row.assetId), row.oldMotions, now, row.pendingMotions)
         const actions = row.problem || row.migrationState ? [] : (motionActions ?? []).filter(({ target }) => target.assetId === row.assetId)
         const firstAction = actions[0]

@@ -110,6 +110,11 @@ export function PaletteEditor({ root, paletteId, assets, onBack, onLibrary }: {
   // D6: assets that paint the color in an opaque cell (P1 counts them), not request copies that list it (리뷰 4).
   const usingPicked = current ? usage?.colorAssetCounts[current] ?? 0 : 0
   const dirty = colorsChanged || nameChanged
+  const leave = (close: () => void): void => {
+    if (busy) return
+    const hasEdits = dirty || (current !== null && typed !== current)
+    if (!hasEdits || window.confirm('저장하지 않은 팔레트 변경을 버릴까요?')) close()
+  }
   const saveWhy = busy ? '저장하는 중…'
     : current !== null && typed !== current ? `고른 색 값 확인 · ${textWhy ?? ''}`
       : !name.trim() ? '이름 필요' : !dirty ? '바뀐 값 없음' : null
@@ -209,7 +214,7 @@ export function PaletteEditor({ root, paletteId, assets, onBack, onLibrary }: {
 
   return (
     <div className="app">
-      <TopBar crumbs={[{ label: '라이브러리', onClick: onLibrary }, { label: '팔레트', onClick: onBack }, { label: saved.name }]} root={root} />
+      <TopBar crumbs={[{ label: '라이브러리', onClick: () => leave(onLibrary) }, { label: '팔레트', onClick: () => leave(onBack) }, { label: saved.name }]} root={root} />
       <main className="page pal-page">
         <div className="page-head">
           <div>
@@ -285,7 +290,7 @@ export function PaletteEditor({ root, paletteId, assets, onBack, onLibrary }: {
           <span className="hint pal-export-why">{dirty ? '저장 먼저' : ''}</span>
           <button type="button" className="btn pal-remove" disabled={busy || readingUsage} onClick={() => void removePalette()}>{removing ? '모든 판 지우기' : '팔레트 지우기'}</button>
           <span className="pal-spacer" />
-          <button type="button" className="btn" onClick={onBack}>취소</button>
+          <button type="button" className="btn" onClick={() => leave(onBack)}>취소</button>
           <button type="button" className="btn-primary pal-save" disabled={saveWhy !== null} onClick={() => void save()}>{saveLabel}</button>
         </div>
         <div className="pal-retry">

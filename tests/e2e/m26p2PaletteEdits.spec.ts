@@ -80,6 +80,8 @@ test('리뷰 2: editing is closed while a save runs, so nothing typed then is lo
     await expect(page.locator('.sub:visible')).toContainText('2판 · 2색')
     await expect(page.getByLabel('색 값')).toBeEnabled()
     expect(await swatches(page)).toEqual(['#abcdef', '#123456'])
+    await page.locator('.crumb-link').filter({ hasText: /^팔레트$/ }).click()
+    await expect(page.getByRole('tabpanel', { name: '팔레트', exact: true })).toBeVisible()
     await app.close()
   } finally {
     await rm(temp, { recursive: true, force: true })
@@ -106,6 +108,34 @@ test('리뷰 4: 「이 색을 쓰는 에셋」 counts assets that paint the colo
     await expect(page.getByRole('region', { name: '고른 색' })).toContainText('쓰는 에셋 1개')
     await app.close()
   } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('저장 전에는 취소와 위 막대에서 변경을 버릴지 묻는다', async () => {
+  const { app, page, temp } = await open()
+  try {
+    const name = page.getByLabel('팔레트 이름')
+    await name.fill('고친 팔레트')
+    for (const leave of [
+      page.getByRole('button', { name: '취소', exact: true }),
+      page.locator('.crumb-link').filter({ hasText: /^라이브러리$/ }),
+      page.locator('.crumb-link').filter({ hasText: /^팔레트$/ })
+    ]) {
+      await Promise.all([
+        page.waitForEvent('dialog').then(async (dialog) => {
+          await dialog.dismiss()
+          expect(dialog.message()).toBe('저장하지 않은 팔레트 변경을 버릴까요?')
+        }),
+        leave.click()
+      ])
+      await expect(name).toHaveValue('고친 팔레트')
+    }
+    page.once('dialog', (dialog) => void dialog.accept())
+    await page.getByRole('button', { name: '취소', exact: true }).click()
+    await expect(page.getByRole('tabpanel', { name: '팔레트', exact: true })).toBeVisible()
+  } finally {
+    await app.close()
     await rm(temp, { recursive: true, force: true })
   }
 })
