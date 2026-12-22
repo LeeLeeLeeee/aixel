@@ -319,8 +319,8 @@ interface PictureRunOptions {
   grace?: number
 }
 
-export function runPictureReview(choice: RunChoice, cwd: string, signal: AbortSignal, reviewTimeoutSeconds: number): CleanupJudge {
-  return pictureRun(choice, cwd, { signal, reviewTimeoutSeconds }, false)
+export function runPictureReview(choice: RunChoice, cwd: string, signal: AbortSignal, reviewTimeoutSeconds: number, output?: (line: string) => void): CleanupJudge {
+  return pictureRun(choice, cwd, { signal, reviewTimeoutSeconds, output }, false)
 }
 
 export function codexCleanupJudge(choice: Omit<RunChoice, 'tool'>, cwd: string, options: PictureRunOptions = {}): CleanupJudge {
@@ -329,14 +329,14 @@ export function codexCleanupJudge(choice: Omit<RunChoice, 'tool'>, cwd: string, 
 
 /** Standalone picture requests use the configured account and leave the generated PNG in the working directory. */
 export function codexStyleDraw(choice: Omit<RunChoice, 'tool'>, cwd: string, signal: AbortSignal,
-  generationNotice: (notice: string, originals?: string[]) => void): CleanupJudge {
-  return pictureRun({ ...choice, tool: 'codex' }, cwd, { signal, generationNotice }, true)
+  generationNotice: (notice: string, originals?: string[]) => void, output?: (line: string) => void): CleanupJudge {
+  return pictureRun({ ...choice, tool: 'codex' }, cwd, { signal, generationNotice, output }, true)
 }
 
 export function runPixelization(
-  choice: RunChoice, cwd: string, signal: AbortSignal, pixelization: PixelizationRun
+  choice: RunChoice, cwd: string, signal: AbortSignal, pixelization: PixelizationRun, output?: (line: string) => void
 ): CleanupJudge {
-  return pictureRun(choice, cwd, { signal, pixelization }, false)
+  return pictureRun(choice, cwd, { signal, pixelization, output }, false)
 }
 
 function pictureRun(choice: RunChoice, cwd: string, options: PictureRunOptions, draw: boolean): CleanupJudge {

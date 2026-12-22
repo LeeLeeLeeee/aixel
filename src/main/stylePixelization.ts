@@ -15,6 +15,7 @@ import { convertCharacterDesign, kindPixelizationSettings, type candidatePng, ty
 import { hashJson } from '../core/hash'
 import { editPixels, pixelizationPrompt, runPicturePixels } from './picturePixels'
 import { readPalette } from '../core/palette'
+import { recordStyleRun } from './styleRunLog'
 
 export async function pixelizeStyle(
   ctx: StageContext, candidate: Awaited<ReturnType<typeof candidatePng>>['candidate'], input: PixelizationRequest,
@@ -113,9 +114,11 @@ export async function pixelizeStyle(
     const { prompt, timeoutSeconds } = await pixelizationPrompt(resourceRoot, size, palette, style?.pixelization, features, false, asset.meta.composition)
     const draft: StyleImageRef = { ...await asset.blobs.put(converted.bytes, 'png'), ext: 'png', width: image.width, height: image.height, name: '앱 초안' }
     progress('손질 1/1')
-    const final = await editPixels(asset, stageId, choice, cwd, signal, image, palette, [sourcePath],
-      { prompt, timeoutSeconds }, () => startAi(size))
-    const bounds = validatePixelization(final, size, palette)
+    const { final, bounds } = await recordStyleRun(asset.lib.root, '픽셀화 손질', prompt, signal, async (output) => {
+      const result = await editPixels(asset, stageId, choice, cwd, signal, image, palette, [sourcePath],
+        { prompt, timeoutSeconds }, () => startAi(size), output)
+      return { final: result, bounds: validatePixelization(result, size, palette) }
+    })
     const result: StyleImageRef = { ...await asset.blobs.put(encodePng(final), 'png'), ext: 'png', width: final.width, height: final.height, name: '픽셀화 결과' }
     const fit = converted.fit
     const proven = fit && fit.source.width === bounds.width && fit.source.height === bounds.height &&
