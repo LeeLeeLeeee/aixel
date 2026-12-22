@@ -17,8 +17,8 @@ import {
 const DEFAULT_BASIS = { humanoid: { leg: 0.48, scale: 48 }, quadruped: { leg: 0.55, scale: 48 } }
 
 describe('동작 틀 (M11d-2)', () => {
-  it('사람형과 네발에 걷기, 뛰기, 대기, 공격이 있고, 다른 몸에는 없다 (W55b)', () => {
-    expect(templatesFor({ template: 'humanoid', templateVersion: 1 }).map((t) => t.id)).toEqual(['humanoid-walk', 'humanoid-run', 'humanoid-idle', 'humanoid-attack'])
+  it('사람형과 네발에 걷기, 뛰기, 대기, 공격이 있고 사람형에는 맞기와 쓰러지기도 있으며, 다른 몸에는 없다 (W55b)', () => {
+    expect(templatesFor({ template: 'humanoid', templateVersion: 1 }).map((t) => t.id)).toEqual(['humanoid-walk', 'humanoid-run', 'humanoid-idle', 'humanoid-attack', 'humanoid-hurt', 'humanoid-fall'])
     expect(templatesFor({ template: 'quadruped', templateVersion: 1 }).map((t) => t.id)).toEqual(['quadruped-walk', 'quadruped-run', 'quadruped-idle', 'quadruped-bite'])
     expect(templatesFor({ template: 'fish', templateVersion: 1 })).toEqual([])
   })

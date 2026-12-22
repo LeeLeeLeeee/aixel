@@ -8,6 +8,7 @@ import { ARM_ENDS } from '../../shared/initialPose'
 import { cameraFor, posedModel, type PosedModel } from '../../shared/mannequinModel'
 import { directionPartsStage, RIG_STAGES } from '../../shared/rig'
 import type { HoldSide } from '../../shared/kinds'
+import type { MannequinFit } from '../../shared/mannequin'
 import type { HeldArm } from '../../shared/heldArm'
 import type { AiMotionPlan } from '../../shared/motionPlan'
 import type { AssetHandle } from '../asset'
@@ -78,6 +79,40 @@ export function behindDrawing(image: Rgba, at: Point): Point {
   return best
 }
 
+/** An arm this straight (share of its length) is stretched out. */
+const STRETCHED = 0.95
+
+/** What an arm (its two parts, `chain`) does, in the body's own directions: 앞 is where the body faces. Null without a hand. */
+export function armReach({ template, world }: PosedModel, chain: readonly string[]): { way: 'up' | 'ahead' | 'down' | 'back' | 'rest'; behind: boolean; straight: boolean } | null {
+  const at = (id: string) => new Vector3().setFromMatrixPosition(world.get(id)!)
+  const hand = template.parts.find(({ parent }) => parent === chain[1])?.id
+  if (!hand) return null
+  const [shoulder, elbow, end] = [at(chain[0]), at(chain[1]), at(hand)]
+  const to = end.clone().sub(shoulder)
+  const straight = to.length() / (shoulder.distanceTo(elbow) + elbow.distanceTo(end)) > STRETCHED
+  to.normalize()
+  const way = to.y > 0.4 ? 'up' : to.y < -0.6 ? (to.z > 0.15 ? 'down' : 'rest') : to.z < -0.4 ? 'back' : 'ahead'
+  return { way, behind: elbow.z > end.z, straight }
+}
+
+/**
+ * W134: how the game's item sits in a swinging hand. An arm held up tips it back over the shoulder, a straight arm points it ahead,
+ * then down in front; a bent or hanging arm only holds it. The game has one picture for each of four angles on the screen, so the
+ * item's direction in the body's side view (`WAYS`: 앞, 위) is turned to `view` and the nearest picture taken.
+ */
+const WAYS = { up: [-0.34, 0.94], ahead: [0.94, 0.34], down: [0.34, -0.94] } as const
+export function itemPose(model: PosedModel, chain: readonly string[], view: MannequinFit['view'], mirror = false): Grip['pose'] {
+  const reach = armReach(model, chain)
+  if (!reach || reach.way === 'rest' || reach.way === 'back' || (reach.way !== 'up' && !reach.straight)) return 'held'
+  const [z, y] = WAYS[reach.way]
+  const { r, u } = cameraFor(view)
+  const tip = new Vector3(0, y, z)
+  const x = tip.dot(r) * (mirror ? -1 : 1)
+  const picture = weaponPose([0, 0], [x, -tip.dot(u)])
+  // From behind, 앞 is up on the screen like the arm held up: the blow still has to change the picture.
+  return picture === 'raised' && reach.way === 'ahead' && x > -0.5 ? 'swing_a' : picture
+}
+
 /** The weapon of the direction's confirmed parts: its end from its grip, as the reference picture shows it. */
 async function weaponAt(asset: AssetHandle, settings: MotionSettings) {
   if (!asset.meta.partRig) return null
@@ -96,7 +131,7 @@ export async function poseHandFields(asset: AssetHandle, stage: StageStore<Pixel
   const { doc, frames } = await poseFrames(asset, pose)
   if (!frames.length || !ARM_ENDS.every((id) => frames[0].model.world.has(id))) return {}
 
-  const place = posePlacer(pose, frames, version.document.width)
+  const place = posePlacer(pose, frames, version.document)
   // Along the floor: seen from above, a hand that only hangs low is not behind the body.
   const d = cameraFor(pose.fit.view).d.setY(0).normalize()
   const { template } = frames[0].model
@@ -146,7 +181,11 @@ export async function poseHandFields(asset: AssetHandle, stage: StageStore<Pixel
       if (!inside(at)) { track.push(null); continue }
       const layer = behind > LEVEL ? 'back' : 'front'
       const hold = weapon && reach && id === main
-      if (!hold) { track.push({ at: [at.x, at.y], pose: 'held', layer }); continue }
+      if (!hold) {
+        const swings = doc.swings && template.chains[doc.swings]
+        track.push({ at: [at.x, at.y], pose: swings && swings[1] === parent(id) ? itemPose(model, swings, pose.fit.view, pose.mirror) : 'held', layer })
+        continue
+      }
       const swing = rotate(reach, forearm(model, id) - forearm(rest, id) + (doc.cuts[cut].weaponAngle ?? 0))
       const tip = cell({ x: grip.x + (pose.mirror ? -swing.x : swing.x), y: grip.y + swing.y })
       track.push({ at: [at.x, at.y], pose: weaponPose([at.x, at.y], [tip.x, tip.y]), layer })

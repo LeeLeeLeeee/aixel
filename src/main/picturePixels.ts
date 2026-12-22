@@ -141,6 +141,8 @@ export function parseRegionAnswer(text: string, cuts: readonly { cutId: string }
   if (!Array.isArray(data)) throw new Error('부위 찾기 응답이 배열이 아닙니다.')
   const regions = new Map<string, PictureRegion[]>()
   for (const entry of data) {
+    // Five cuts leave the sixth cell of a 3×2 sheet empty, and an AI may answer that cell too.
+    if (entry?.regions?.length === 0 && !cuts.some(({ cutId }) => cutId === entry.cutId)) continue
     if (!cuts.some(({ cutId }) => cutId === entry?.cutId) || regions.has(entry.cutId)) {
       throw new Error('부위 찾기 응답의 컷 ID가 잘못되었습니다.')
     }

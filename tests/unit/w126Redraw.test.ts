@@ -130,6 +130,13 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     expect(behind).not.toContain('얼굴과 같은')
     expect(farSide({ template: 'humanoid', templateVersion: 1 }, true)).toBe('얼굴 보임')
     expect(farSide({ template: 'quadruped', templateVersion: 1 }, true)).toBe('다른 몸')
+    // What the game puts in the hand swings with that arm; the other hand only holds.
+    const settings = await readMotion(await stageOf('공격-e'))
+    const frames = settings.aiPlan!.cuts.map(({ cutId }) => ({ id: cutId }))
+    const version = { version: 99, document: { width: 128, height: 128, frames } } as never
+    const { hand } = await poseHandFields(await openAsset(lib, assetId), await stageOf('공격-e'), settings, version, null)
+    expect(hand!.hands.right!.map((grip) => grip!.pose)).toEqual(['held', 'raised', 'swing_a', 'swing_b', 'held'])
+    expect(new Set(hand!.hands.left!.map((grip) => grip!.pose))).toEqual(new Set(['held']))
   }, 60_000)
 
   it('시트 한 장을 기준 그림과 모형 시트만 주고 요청하고, 받은 컷에 발 줄이 남는다', async () => {
