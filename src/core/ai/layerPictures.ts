@@ -1,8 +1,8 @@
 import { drawingLimit } from './drawingLimit'
-import { execFile } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { promisify } from 'node:util'
+import { signalGroup } from '../processGroup'
 import { sheetColumns, writeDrawSheet } from '../kinds/draw'
 import { writeJsonAtomic } from '../fsx'
 import { blankImage, decodePng, encodePng, paste, parseHex, type Rgba } from '../png'
@@ -12,7 +12,6 @@ import type { LayerPictureCandidate, LayerPicturePart, LayerPictureRequest, Laye
 import type { LayerBlob, LayeredDoc, LoopLayer } from '../../shared/layered/types'
 import type { BlobStore } from '../blobs'
 
-const exec = promisify(execFile)
 const CANDIDATES = 3
 const MAX_PNG_URL = 2_000_000
 
@@ -151,15 +150,62 @@ export function layerPicturePrompt(doc: LayeredDoc, request: LayerPictureRequest
   ].filter(Boolean).join('\n\n')
 }
 
+function runPictureProcess(command: string, args: string[], options: { cwd: string; env?: NodeJS.ProcessEnv; timeout?: number }, signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted()
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { cwd: options.cwd, env: options.env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    let error: Error | undefined
+    let stderr = ''
+    let bytes = 0
+    let grace: NodeJS.Timeout | undefined
+    const stop = () => {
+      signalGroup(child, 'SIGTERM')
+      grace ??= setTimeout(() => signalGroup(child, 'SIGKILL'), 5000)
+    }
+    const timeout = options.timeout && setTimeout(() => {
+      error = new Error('그림을 기다리는 시간이 초과됐습니다.')
+      stop()
+    }, options.timeout)
+    const count = (chunk: Buffer) => {
+      bytes += chunk.length
+      if (bytes <= 8 * 1024 * 1024 || error) return
+      error = new Error('그림 실행 출력이 너무 많습니다.')
+      stop()
+    }
+    child.stdout.on('data', count)
+    child.stderr.on('data', (chunk: Buffer) => {
+      if (stderr.length < 8192) stderr += chunk.toString().slice(0, 8192 - stderr.length)
+      count(chunk)
+    })
+    signal?.addEventListener('abort', stop, { once: true })
+    child.on('error', (reason) => { error = reason })
+    child.on('exit', () => {
+      signalGroup(child, 'SIGKILL')
+    })
+    child.on('close', (code, killed) => {
+      if (timeout) clearTimeout(timeout)
+      if (grace) clearTimeout(grace)
+      signal?.removeEventListener('abort', stop)
+      if (signal?.aborted) reject(signal.reason)
+      else if (error) reject(error)
+      else if (code !== 0) reject(Object.assign(new Error(`그림 도구가 종료됐습니다. (${code ?? killed})`), { stderr }))
+      else resolve()
+    })
+  })
+}
+
 export interface LayerPictureOptions {
   resourceRoot: string
   pythonPath: string
   env: NodeJS.ProcessEnv
   layerReference?: Buffer
+  signal?: AbortSignal
 }
 
 export async function drawLayerPictures(workRoot: string, doc: LayeredDoc, base: Buffer, palette: string[],
   request: LayerPictureRequest, options: LayerPictureOptions): Promise<{ candidates: LayerPictureCandidate[]; problems: string[] }> {
+  const { signal } = options
+  signal?.throwIfAborted()
   const { layer, width, height } = pictureLayer(doc, request.layerId, request.part)
   const { part, prompt, guide, source } = request
   if (part !== 'mask' && !palette.length) throw new Error('그림을 요청하기 전에 이 에셋의 팔레트를 골라 주세요.')
@@ -193,15 +239,17 @@ export async function drawLayerPictures(workRoot: string, doc: LayeredDoc, base:
     let generationError: unknown
     try {
       // This direct request has no depth choice. Use the script's default even if the app inherited a draw depth.
-      await exec(join(options.resourceRoot, 'resources/stages/gen.sh'), [folder, String(CANDIDATES)], {
-        env: { ...options.env, AIXEL_DRAW_EFFORT: undefined }, cwd: folder, timeout: 20 * 60_000, maxBuffer: 8 * 1024 * 1024
-      })
+      await runPictureProcess(join(options.resourceRoot, 'resources/stages/gen.sh'), [folder, String(CANDIDATES)], {
+        env: { ...options.env, AIXEL_DRAW_EFFORT: undefined }, cwd: folder, timeout: 20 * 60_000
+      }, signal)
     } catch (error) {
+      signal?.throwIfAborted()
       generationError = error
     }
     try {
-      await exec(options.pythonPath, ['-B', join(options.resourceRoot, 'python/stage.py'), '--layer-candidates', folder], { cwd: folder })
+      await runPictureProcess(options.pythonPath, ['-B', join(options.resourceRoot, 'python/stage.py'), '--layer-candidates', folder], { cwd: folder }, signal)
     } catch (error) {
+      signal?.throwIfAborted()
       throw pythonToolsError(error) ?? new Error((error as { stderr?: string }).stderr?.trim() || '받은 그림을 픽셀로 맞추지 못했습니다.', { cause: error })
     }
     const candidates: LayerPictureCandidate[] = []
@@ -215,8 +263,13 @@ export async function drawLayerPictures(workRoot: string, doc: LayeredDoc, base:
         problems.push(await readFile(join(folder, 'out', `candidate-${number}-error.txt`), 'utf8').catch(() => `후보 ${number}의 그림을 받지 못했습니다.`))
       }
     }
+    signal?.throwIfAborted()
+    if (generationError instanceof Error) {
+      const stderr = 'stderr' in generationError && typeof generationError.stderr === 'string' ? generationError.stderr.trim() : ''
+      problems.unshift(stderr || generationError.message)
+    }
     if (!candidates.length) {
-      const message = generationError ? 'Codex에서 후보를 받지 못했습니다. Codex 로그인과 설정을 확인해 주세요.' : problems.join(' ')
+      const message = problems.join(' ')
       throw new Error(message, { cause: generationError })
     }
     return { candidates, problems }

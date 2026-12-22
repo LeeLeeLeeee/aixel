@@ -662,6 +662,7 @@ export interface AixelStagesApi extends AixelCharacterTaskCommands {
   /** Asks for a PNG and keeps it as a decoration picture; null when the window is closed. */
   importBaseDeco(target: StageTarget): Promise<{ ok: true; picture: { hash: string; ext: 'png' }; url: string; name: string } | { ok: false; error: string } | null>
   layerPictureHistory(target: StageTarget): Promise<LayerPictureHistory>
+  cancelLayerPictures(runId: string): Promise<boolean>
   requestLayerPictures(target: StageTarget, seenHash: string, request: LayerPictureRequest): Promise<LayerPictureResult>
   putLayerImage(target: StageTarget, seenHash: string, layerId: string, png: string | LayerPictureSelection | LayerPicturePaint): Promise<StageResult>
   resizeLayerPicture(target: StageTarget, seenHash: string, layerId: string, resize: LayerPictureResize): Promise<StageResult>
@@ -795,6 +796,7 @@ export const STAGE_IPC = {
   saveBaseMap: 'stages:save-base-map',
   importBaseDeco: 'stages:import-base-deco',
   requestLayerPictures: 'stages:request-layer-pictures',
+  cancelLayerPictures: 'stages:cancel-layer-pictures',
   layerPictureHistory: 'stages:layer-picture-history',
   putLayerImage: 'stages:put-layer-image',
   resizeLayerPicture: 'stages:resize-layer-picture',

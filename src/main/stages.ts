@@ -56,7 +56,7 @@ import { RIG_CONFIGURATIONS_IPC, STAGE_SETUP_IPC, type AixelStageSetupApi, type 
 import { findTool, listAccounts, toolEnv, withAccount } from './runner/executable'
 import { resizeLayerPicture } from '../core/layerPictureSize'
 import { applyLayerPicture, drawLayerPictures, layerPictureReference, pictureLayer } from '../core/ai/layerPictures'
-import { currentLayerPictureRun, newLayerPictureRunId, readLayerPictureRuns, saveLayerPictureRun, verifyLayerPictureSelection } from '../core/ai/layerPictureRuns'
+import { currentLayerPictureRun, layerPictureRunIdPattern, newLayerPictureRunId, readLayerPictureRuns, saveLayerPictureRun, verifyLayerPictureSelection } from '../core/ai/layerPictureRuns'
 import { effectMethodFor } from '../core/effectAssets'
 import { hashJson } from '../core/hash'
 import { characterMannequinReference, CLEAN, DESIGN, PIXEL, TOUCH, stageAsset } from '../core/stages/character'
@@ -548,26 +548,43 @@ export function registerStageIpc(): void {
     return result.ok ? { ...result, ...(message ? { message } : {}), ...(handedOff === undefined ? {} : { handedOff }),
       ...(pixelNext ? { pixelNext } : {}) } : result
   })
-  handleErrorIpc(STAGE_IPC.requestLayerPictures, '그림 요청', 'ipc-rejected', async (_event, target: StageTarget, hash: string, request: LayerPictureRequest): Promise<LayerPictureResult> => {
+  const layerPictureRequests = new Map<string, { owner: number; abort: AbortController; finished: boolean }>()
+  ipcMain.handle(STAGE_IPC.cancelLayerPictures, (event, id: string): boolean => {
+    const active = layerPictureRequests.get(id)
+    if (!active || active.finished || active.owner !== event.sender.id) return false
+    active.abort.abort(new Error('그림 요청을 취소했습니다.'))
+    return true
+  })
+  handleErrorIpc(STAGE_IPC.requestLayerPictures, '그림 요청', 'ipc-rejected', async (event, target: StageTarget, hash: string, request: LayerPictureRequest): Promise<LayerPictureResult> => {
+    const id = request.runId ?? newLayerPictureRunId()
+    if (!layerPictureRunIdPattern.test(id) || layerPictureRequests.has(id)) return { ok: false, error: '이미 사용 중인 그림 요청 번호입니다.' }
+    const abort = new AbortController()
+    const active = { owner: event.sender.id, abort, finished: false }
+    layerPictureRequests.set(id, active)
+    const startedAt = new Date().toISOString()
     try {
       const { asset, document, layered, basis } = await layerPictureDraft(target, hash)
       const { layer } = pictureLayer(layered, request.layerId, request.part)
       const reference = layerPictureReference(layer, request.part, request.cutId)
       if (typeof request.prompt !== 'string' || !request.prompt.trim() || request.prompt.length > 2000) throw new Error('그림 요청을 1자부터 2000자까지 적어 주세요.')
-      const id = newLayerPictureRunId()
-      const startedAt = new Date().toISOString()
-      const result = await (async () => {
+      if (await exists(join(asset.dir, 'layer-picture-runs', `${id}.json`))) throw new Error('이미 사용한 그림 요청 번호입니다.')
+      let result: Awaited<ReturnType<typeof drawLayerPictures>> & { status: 'success' | 'failed' | 'canceled' }
+      try {
+        abort.signal.throwIfAborted()
         const options = await getSettings()
         const { located, env } = await layerPictureTool(options.runDefaults.codex.account)
-        return drawLayerPictures(app.getPath('temp'), layered, await framePng(asset, document), document.palette, request, {
+        const pictures = await drawLayerPictures(app.getPath('temp'), layered, await framePng(asset, document), document.palette, request, {
           resourceRoot: app.getAppPath(), pythonPath: options.pythonPath,
           layerReference: reference ? await asset.blobs.get(reference) : undefined,
-          env: { ...env, AIXEL_CODEX_EXECUTABLE: located.path }
+          env: { ...env, AIXEL_CODEX_EXECUTABLE: located.path }, signal: abort.signal
         })
-      })().catch((error) => {
-        captureError(error, { target: { tool: 'codex' } })
-        return { candidates: [], problems: [messageOf(error)] }
-      })
+        abort.signal.throwIfAborted()
+        result = { ...pictures, status: 'success' }
+      } catch (error) {
+        if (!abort.signal.aborted) captureError(error, { target: { tool: 'codex' } })
+        result = { status: abort.signal.aborted ? 'canceled' : 'failed', candidates: [], problems: [messageOf(abort.signal.aborted ? abort.signal.reason : error)] }
+      }
+      active.finished = true
       const run = await saveLayerPictureRun(asset, basis, request, id, startedAt, result)
       if (!run.candidates.length) return { ok: false, runId: id, error: run.problems.join(' · ') }
       const current = await layerPictureDraft(target).then(({ basis }) => currentLayerPictureRun(run, basis), () => false)
@@ -576,6 +593,8 @@ export function registerStageIpc(): void {
     } catch (error) {
       captureError(error)
       return { ok: false, error: messageOf(error) }
+    } finally {
+      layerPictureRequests.delete(id)
     }
   })
   ipcMain.handle(STAGE_IPC.layerPictureHistory, async (_event, target: StageTarget): Promise<LayerPictureHistory> => {

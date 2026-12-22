@@ -4,7 +4,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { WEAPON_POSES, WEAPON_POSE_ANGLES, WEAPON_POSE_LABELS, type KindSettings, type PoseCell } from '../../shared/kinds'
-import { MissingFinishValuesError, RUN_TOOL_LABELS, type RunTask } from '../../shared/runs'
+import { calculatesItemPoses, MissingFinishValuesError, RUN_TOOL_LABELS, type RunTask } from '../../shared/runs'
 import { itemPointsSubmissionPath, openAiDraft } from '../aiDraft'
 import { exists, writeJsonAtomic } from '../fsx'
 import type { PixelDocument } from '../methods/pixel/document'
@@ -58,7 +58,8 @@ export function prepareKindDraft(stage: string, settings: KindSettings, base: Pi
       return null
     }
     if (cuts) throw new Error('네 자세를 작업본에 먼저 넣어 주세요.')
-    const next = pixelDocument(base.width, base.height, base.palette)
+    const size = settings.kind === 'item' && calculatesItemPoses(task) ? settings.item.size : null
+    const next = pixelDocument(size ?? base.width, size ?? base.height, base.palette)
     next.frames = WEAPON_POSES.map(() => ({ id: newCutId(), durationMs: 100 }))
     const cell = (i: number): PoseCell => ({ frameId: next.frames[i].id, grip: null, tip: null })
     next.finish = { kind: 'poses', poses: { held: cell(0), raised: cell(1), swing_a: cell(2), swing_b: cell(3) } }

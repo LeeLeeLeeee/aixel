@@ -1158,6 +1158,9 @@ describe('runner: the stage functions it calls', () => {
     const check = codexArgs(spec)
     expect(check).not.toContain('image_generation')
     expect(check).toContain('read-only')
+    for (const args of [drawing, check]) {
+      expect(args).toContain('developer_instructions="이 실행에는 개인 규칙과 개인 스킬을 적용하지 않습니다."')
+    }
     expect(check.at(-1)).toContain('그림은 aixel MCP 도구로만 읽고 고칩니다.')
   })
 

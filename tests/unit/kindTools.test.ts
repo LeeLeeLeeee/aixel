@@ -11,14 +11,14 @@ import { checkEffect } from '../../src/core/kinds/effectChecks'
 import { kindExporter } from '../../src/core/kinds/export'
 import type { KindPyRequest, KindPySpec } from '../../src/core/kinds/folder'
 import { finishEdit } from '../../src/core/kinds/finishChanges'
-import { prepareKindPython, runKindPython } from '../../src/core/kinds/run'
+import { framePng, prepareKindPython, runKindPython } from '../../src/core/kinds/run'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { createCharacter } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
-import { prepareStageRun } from '../../src/core/stages/runs'
+import { acceptPixelStage, prepareStageRun, runPixelStage } from '../../src/core/stages/runs'
 import { versionRef } from '../../src/core/stages/state'
 import { WEAPON_POSES, type KindFinish } from '../../src/shared/kinds'
 import type { RunStartRequest } from '../../src/shared/runs'
@@ -72,7 +72,7 @@ it('05 잡는 점, 06 그리기와 점 찍기에 서로 다른 범위를 적용�
   expect(python.request.args).toMatchObject({ madeFor: true })
   expect(python.pictures['character.png']).toBeUndefined()
   const itemRef = versionRef(asset, await item.commitVersion('human'))
-  const drawing = await prepare('06-poses')
+  const drawing = await prepare('06-poses', null, { kind: 'stage', drawPoses: true })
   expect(drawing).toMatchObject({ aiDraft: { from: 'document' }, scope: { cells: true, finish: null } })
   expect(await prepareKindStageCli(drawing, await tempDir())).toMatchObject({ write: true, images: expect.any(Array), draws: 1, prompt: expect.stringContaining('총 1장까지만') })
   if (drawing.aiDraft?.from !== 'document') throw new Error('자세를 그릴 문서가 필요합니다.')
@@ -80,7 +80,7 @@ it('05 잡는 점, 06 그리기와 점 찍기에 서로 다른 범위를 적용�
   const store = new StageStore<PixelDocument>(asset, '06-poses')
   await store.createDraft(poses, 'human', { inputs: [itemRef], startedFrom: itemRef })
   const seen = documentHash((await store.readDraft()).document)
-  const points = await prepare('06-poses', seen)
+  const points = await prepare('06-poses', seen, { kind: 'stage', drawPoses: true })
   expect(points).toMatchObject({ aiDraft: { from: 'draft' }, scope: { cells: false, finish: { kind: 'poses', poses: [...WEAPON_POSES] } } })
   // 흠 5: 점 찍기 실행은 들 캐릭터와 05 확정 아이콘 값을 받습니다.
   const pointRun = await prepareKindStageCli(points, await tempDir())
@@ -99,6 +99,53 @@ it('05 잡는 점, 06 그리기와 점 찍기에 서로 다른 범위를 적용�
 })
 
 describe.skipIf(!pythonPath)('M6a Python과 효과 시트', () => {
+  it('확정한 아이콘을 앱에서 돌려 네 자세와 점을 만들고 외곽선 빈 곳을 알립니다', async () => {
+    const { root } = await tempLibrary()
+    const { asset: holder } = await createCharacter(root, { name: '손', request: '막대를 드는 캐릭터', gameId: null })
+    const { asset } = await createKindAsset({ root, name: '막대', request: '손에 드는 막대', gameId: null,
+      settings: { kind: 'item', item: { size: 16, held: true, madeFor: holder.meta.assetId } } })
+    const source = blankImage(16, 16)
+    for (let x = 2; x <= 12; x++) setPixel(source, x, 8, DARK)
+    for (let x = 5; x <= 10; x++) setPixel(source, x, 7, RED)
+    const blob = await asset.blobs.put(encodePng(source), 'png')
+    const base = pixelDocument(16, 16, [DARK, RED], blob)
+    const touch = new StageStore<PixelDocument>(asset, '04-touch')
+    await touch.createDraft(base, 'human')
+    const pin = versionRef(asset, await touch.commitVersion('human'))
+    const item = new StageStore<PixelDocument>(asset, '05-item')
+    await item.createDraft({ ...base, finish: { kind: 'item', grip: { x: 3, y: 8 } } }, 'human',
+      { inputs: [pin], startedFrom: pin })
+    const itemRef = versionRef(asset, await item.commitVersion('human'))
+    const target = { root, assetId: asset.meta.assetId, stageId: '06-poses' }
+    const prepared = await prepareStageRun({ worker, target, task: { kind: 'stage' }, seenDraftHash: null })
+    expect(prepared.worker.type).toBe('app')
+    const result = await runPixelStage(prepared, await tempDir(), { pythonPath })
+    const { document, checks } = result
+    expect(checks.filter(({ ok, level }) => !ok && level === 'block')).toEqual([])
+    expect(checks).toEqual(expect.arrayContaining([expect.objectContaining({ id: expect.stringMatching(/\.outlineGaps$/), ok: false,
+      level: 'notice' })]))
+    if (document.finish?.kind !== 'poses') throw new Error('자세가 필요합니다.')
+    for (const pose of WEAPON_POSES) {
+      const { frameId, grip, tip } = document.finish.poses[pose]
+      if (!grip || !tip) throw new Error('잡는 점과 끝점이 필요합니다.')
+      const frame = decodePng(await framePng(asset, document, frameId))
+      expect(pixelAt(frame, grip.x, grip.y)).toBe(DARK)
+      expect(pixelAt(frame, tip.x, tip.y)).toBe(DARK)
+      const colors = new Set(Array.from({ length: 256 }, (_, i) => pixelAt(frame, i % 16, Math.floor(i / 16))))
+      expect(colors).toEqual(new Set([null, RED, DARK]))
+    }
+    const store = new StageStore<PixelDocument>(asset, '06-poses')
+    await acceptPixelStage(prepared, result, 'calculated-poses')
+    expect(await store.readDraft()).toMatchObject({ document, origin: { inputs: [itemRef], startedFrom: itemRef } })
+    const seenDraftHash = documentHash(document)
+    const restart = { kind: 'redo', redo: { kind: 'restart', reason: null } } as const
+    const native = await prepareStageRun({ worker, target, task: restart, seenDraftHash })
+    expect(native.worker.type).toBe('app')
+    const ai = await prepareStageRun({ worker, target, task: { ...restart, drawPoses: true }, seenDraftHash })
+    expect(ai.worker.type).toBe('cli')
+    expect(await prepareKindStageCli(ai, await tempDir())).toMatchObject({ write: true, draws: 1 })
+  })
+
   it('잡는 점과 기준점이 이미 있어도 이번 실행에서 finish_set으로 제출해야 합니다', async () => {
     const { root } = await tempLibrary()
     const { asset } = await createKindAsset({ root, name: '칼', request: '짧은 칼', gameId: null,

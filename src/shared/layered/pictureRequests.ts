@@ -1,6 +1,7 @@
 export type LayerPicturePart = 'picture' | 'pattern' | 'mask'
 
 export interface LayerPictureRequest {
+  runId?: string
   layerId: string
   part: LayerPicturePart
   /** A current frames-layer cut, e.g. cut-1. Omit to replace the whole layer. */
@@ -35,6 +36,7 @@ export interface LayerPictureRun {
   prompt: string
   startedAt: string
   finishedAt: string
+  status?: 'success' | 'failed' | 'canceled'
   candidates: LayerPictureCandidate[]
   problems: string[]
 }

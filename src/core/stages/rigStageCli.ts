@@ -205,10 +205,10 @@ export async function prepareRigStageCli(prepared: PreparedStageRun, dir: string
 }
 
 export async function completeRigStageCli(
-  prepared: PreparedStageRun, dir: string, message: string | null, guard: () => void, first?: string | null
+  prepared: PreparedStageRun, dir: string, message: string | null, guard: () => void, first?: string | null, note?: (message: string) => void
 ): Promise<PixelDocument | null> {
   if (prepared.ctx.id === PARTS && prepared.task.kind === 'check') return completeRigLook(prepared, dir, message, first, guard)
-  if (prepared.ctx.id === PARTS && prepared.task.kind === 'stage' && prepared.task.rig?.job === 'draw-hidden') return completeRigDraw(prepared, dir, guard)
+  if (prepared.ctx.id === PARTS && prepared.task.kind === 'stage' && prepared.task.rig?.job === 'draw-hidden') return completeRigDraw(prepared, dir, guard, note)
   if (prepared.ctx.id === PARTS && prepared.task.kind === 'stage' && prepared.task.rig?.job === 'redraw-part') return completeRigRedraw(prepared, dir, guard)
   if (prepared.ctx.id !== DIRECTIONS_STAGE) return null
   const { asset, task, baseDocument, resourceRoot, pythonPath } = prepared

@@ -28,7 +28,7 @@
   - `offsetX`, `offsetY`: 붙는 점에서 옮긴 칸(-64–64).
   - `scale`: 0.25–4.
 - 선택 값:
-  - `curves.size`, `curves.opacity`: 수명 비율 `t`(0–1)마다 `value`인 점 2–6개.
+  - `curves.size`, `curves.opacity`: 수명 비율 `t`(0–1)인 `value` 점 3개. 시작(`t=0`), 가운데(`0<t<1`), 끝(`t=1`) 순서로 씁니다.
   - `colorRamp`: `t`(0–1)마다 `color`인 점 2–6개.
 
 ## 후보를 만드는 법

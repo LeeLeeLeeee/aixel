@@ -33,6 +33,7 @@ import { codexCleanupJudge, codexStyleDraw } from './runner/runner'
 import { cancelStyleInference, cancelStylePixelization, cancelStyleRedraw, inferJobKey, redrawJobKey, styleRun } from './styleRunJobs'
 import { registerStyleRunHandlers } from './styles'
 import { pixelizeStyle } from './stylePixelization'
+import { recordStyleRun } from './styleRunLog'
 
 const errorText = (error: unknown): string => error instanceof Error ? error.message : String(error)
 
@@ -67,53 +68,53 @@ async function draw(
     for (const file of files) await copyFile(file, join(saved, basename(file)))
     return saved
   }
-  const result = await codexStyleDraw(choice, dir, signal, (notice, originals) => {
-    generationNotice = notice
-    extraOriginals = originals
-  })({
-    images: [...design, ...references],
-    prompt: [
-      '내장 이미지 생성 도구 image_gen으로 그림 한 장을 그립니다. 대표 그림과 시안의 역할은 아래 각 지시를 따릅니다.',
-      drawingLimit(1),
-      generationImages.length ? `이미지 생성 도구에는 아래 PNG만 순서대로 보냅니다.\n${generationImages.join('\n')}` : '',
-      sheet?.name,
-      prompt,
-      `도구가 만든 PNG를 원본 크기 그대로 "${output}"에 복사합니다. 생성 또는 저장에 실패하면 원인을 답합니다.`
-    ].filter(Boolean).join('\n\n')
-  }).catch(async (error: unknown) => {
-    signal.throwIfAborted()
-    const bytes = await readPng().catch(() => null)
-    const recovery = error instanceof PictureRecoveryError ? error : null
-    if (!bytes && !recovery) throw error
-    let saved: string
-    try {
-      if (recovery) {
-        saved = await saveBundle(recovery.originals)
-        if (bytes) await writeFile(join(saved, 'candidate-1.png'), bytes, { flag: 'wx' })
-      } else {
-        await mkdir(folder, { recursive: true })
-        saved = join(folder, `${randomUUID()}.png`)
-        await writeFile(saved, bytes!, { flag: 'wx' })
+  const request = [
+    '내장 이미지 생성 도구 image_gen으로 그림 한 장을 그립니다. 대표 그림과 시안의 역할은 아래 각 지시를 따릅니다.',
+    drawingLimit(1),
+    generationImages.length ? `이미지 생성 도구에는 아래 PNG만 순서대로 보냅니다.\n${generationImages.join('\n')}` : '',
+    sheet?.name,
+    prompt,
+    `도구가 만든 PNG를 원본 크기 그대로 "${output}"에 복사합니다. 생성 또는 저장에 실패하면 원인을 답합니다.`
+  ].filter(Boolean).join('\n\n')
+  return recordStyleRun(root, source ? '이미지 개선' : '시험 그림', request, signal, async (log) => {
+    const result = await codexStyleDraw(choice, dir, signal, (notice, originals) => {
+      generationNotice = notice
+      extraOriginals = originals
+    }, log)({ images: [...design, ...references], prompt: request }).catch(async (error: unknown) => {
+      signal.throwIfAborted()
+      const bytes = await readPng().catch(() => null)
+      const recovery = error instanceof PictureRecoveryError ? error : null
+      if (!bytes && !recovery) throw error
+      let saved: string
+      try {
+        if (recovery) {
+          saved = await saveBundle(recovery.originals)
+          if (bytes) await writeFile(join(saved, 'candidate-1.png'), bytes, { flag: 'wx' })
+        } else {
+          await mkdir(folder, { recursive: true })
+          saved = join(folder, `${randomUUID()}.png`)
+          await writeFile(saved, bytes!, { flag: 'wx' })
+        }
+      } catch (cause) {
+        const message = recovery ? generationNotice : errorText(error)
+        throw new Error(`${message} · 그린 PNG 보관 실패 (${errorText(cause)})`, { cause: error })
       }
-    } catch (cause) {
-      const message = recovery ? generationNotice : errorText(error)
-      throw new Error(`${message} · 그린 PNG 보관 실패 (${errorText(cause)})`, { cause: error })
-    }
-    if (recovery) throw new Error(`${recovery.message} ${generationNotice} · 보관 위치 ${saved}`, { cause: error })
-    throw new Error(`${errorText(error)} · 그린 PNG를 ${saved}에 보관했습니다.`, { cause: error })
-  })
-  if (extraOriginals) {
-    const saved = await saveBundle(extraOriginals).catch((cause: unknown) => {
-      throw new Error(`${generationNotice} · 그린 PNG 보관 실패 (${errorText(cause)})`, { cause })
+      if (recovery) throw new Error(`${recovery.message} ${generationNotice} · 보관 위치 ${saved}`, { cause: error })
+      throw new Error(`${errorText(error)} · 그린 PNG를 ${saved}에 보관했습니다.`, { cause: error })
     })
-    generationNotice += ` · 보관 위치 ${saved}`
-  }
-  signal.throwIfAborted()
-  try {
-    return { bytes: await readPng(), generationNotice }
-  } catch {
-    throw new Error(result.trim() ? `AI가 그린 PNG를 읽을 수 없습니다. ${result.trim().slice(0, 400)}` : 'AI가 그림을 보내지 않았습니다.')
-  }
+    if (extraOriginals) {
+      const saved = await saveBundle(extraOriginals).catch((cause: unknown) => {
+        throw new Error(`${generationNotice} · 그린 PNG 보관 실패 (${errorText(cause)})`, { cause })
+      })
+      generationNotice += ` · 보관 위치 ${saved}`
+    }
+    signal.throwIfAborted()
+    try {
+      return { bytes: await readPng(), generationNotice }
+    } catch {
+      throw new Error(result.trim() ? `AI가 그린 PNG를 읽을 수 없습니다. ${result.trim().slice(0, 400)}` : 'AI가 그림을 보내지 않았습니다.')
+    }
+  })
 }
 
 async function styleCandidate(target: StyleCandidateTarget) {
@@ -142,10 +143,9 @@ export function registerStyleRuns(getStageRunOptions: () => Promise<PrepareStage
           }
           const images = await Promise.all(references.map((image) => styleImagePath(lib, target, image)))
           const options = await getStageRunOptions()
-          const answer = await codexCleanupJudge(codexChoice(options), dir, { signal })({
-            prompt: styleInferencePrompt(images.length), images
-          })
-          return parseInferredStyle(answer)
+          const prompt = styleInferencePrompt(images.length)
+          return recordStyleRun(lib.root, '초안 채우기', prompt, signal, async (output) =>
+            parseInferredStyle(await codexCleanupJudge(codexChoice(options), dir, { signal, output })({ prompt, images })))
         }, key))
       } catch (error) {
         if (error instanceof Error && error.name === 'AbortError') {
@@ -210,12 +210,10 @@ export function registerStyleRuns(getStageRunOptions: () => Promise<PrepareStage
         await writeFile(source, png)
         const options = await getStageRunOptions()
         const { composition } = ctx.asset.meta
-        const answer = await codexCleanupJudge(codexChoice(options), dir, { signal })({
-          prompt: [styleFeaturePrompt(candidate, kind, composition && composition.face !== 'visible'),
-            preserveCharacterComposition(composition)].filter(Boolean).join('\n\n'),
-          images: [source]
-        })
-        return suggestedStyleFeatures(answer, candidate)
+        const prompt = [styleFeaturePrompt(candidate, kind, composition && composition.face !== 'visible'),
+          preserveCharacterComposition(composition)].filter(Boolean).join('\n\n')
+        return recordStyleRun(ctx.asset.lib.root, '남길 특징 제안', prompt, signal, async (output) =>
+          suggestedStyleFeatures(await codexCleanupJudge(codexChoice(options), dir, { signal, output })({ prompt, images: [source] }), candidate))
       }))
     },
     async redraw(input) {

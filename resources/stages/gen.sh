@@ -25,7 +25,7 @@ effort=${3:-${AIXEL_DRAW_EFFORT:-medium}}
 effort=${effort//\\/\\\\}
 effort=${effort//\"/\\\"}
 prompt=$(cat "$run_dir/prompt.txt")
-exec "${AIXEL_CODEX_EXECUTABLE:-codex}" exec -c "model_reasoning_effort=\"$effort\"" --skip-git-repo-check -s workspace-write -C "$run_dir" "${images[@]}" -- \
+exec "${AIXEL_CODEX_EXECUTABLE:-codex}" exec -c "model_reasoning_effort=\"$effort\"" -c 'developer_instructions="이 실행에는 개인 규칙과 개인 스킬을 적용하지 않습니다."' --skip-git-repo-check -s workspace-write -C "$run_dir" "${images[@]}" -- \
   "$prompt
 
 위 지시를 따라 내장 image_gen으로 시안 ${count}장을 그리세요. 각 결과 PNG를 out/candidate-1.png부터 out/candidate-${count}.png까지 저장하세요. 직접 생성한 PNG를 각각 확인한 뒤 짧게 보고하세요." < /dev/null

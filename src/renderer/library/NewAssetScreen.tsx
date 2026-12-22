@@ -363,9 +363,10 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const appliedStart = useRef<StartingPicture['from'] | null>(null)
   const editBody = (): void => { bodyEditAt.current = Date.now() }
   const [mannequinReference, setMannequinReference] = useState(false)
-  const styleEnabled = !specialEffect && method === '픽셀'
-  const pasted = styleEnabled ? pastedPicture : null
+  const pixel = !specialEffect && method === '픽셀'
   const painting = !specialEffect && method === '2D 그림'
+  const styleEnabled = pixel || painting
+  const pasted = pixel ? pastedPicture : null
   const acceptsPropPicture = kind === 'prop' && method === '픽셀'
   const design = selectedDesign?.propPicture && !acceptsPropPicture ? null : selectedDesign
   const hasStartingPicture = !!(design || pasted)
@@ -868,7 +869,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const batchNameOf = (request: string, index: number): string => batchNames[index] || nameFromRequest(request)
   const batchPlan = batchEntries(batchRows, batchNameOf)
   const needsCommonStyle = !batchMode || batchPlan.entries.some((row) => !row.assetId && row.style === undefined)
-  const mannequinReferenceProblem = kind === 'character' && styleEnabled && !portrait && mannequinReference && !modelable
+  const mannequinReferenceProblem = kind === 'character' && pixel && !portrait && mannequinReference && !modelable
     ? '마네킹 자세 참고 · 몸 틀 필요' : null
   const requestWhy = !madeRequest && !characterStart && !pasted && !cover && !boxWall && tile?.settings.kind !== 'door' ? '요청 글 필요' : null
   const why = effectSet ? (busy ? '만드는 중입니다…' : null) : layersEffect ? (busy ? '만드는 중입니다…' : paletteWhy ?? (
@@ -1119,7 +1120,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       : cover ? '위 재질부터 시안 3장 · 확정 뒤 덮개'
       : batchMode ? batchWords
       : styleEnabled && selectedStyle
-        ? `시안 ${count}장 · ${selectedStyle.name} ${selectedStyle.version}판 · 대표 그림 ${selectedStyle.representativeImages.length}장`
+        ? `시안 ${count}장 · ${selectedStyle.name} ${selectedStyle.version}판 ${pixel ? ` · 대표 그림 ${selectedStyle.representativeImages.length}장` : ''}`
         : `시안 ${count}장`)
   const paletteStatus = paletteWhy ?? [
     palette.colors ? `${palette.colors.length}색` : valueEffect || layersEffect ? '레이어 색' : usesAi ? '시안에서 제안' : '팔레트 없음',
@@ -1127,7 +1128,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     pickedGone ? '팔레트 삭제됨 · 선택 해제' : null
   ].filter(Boolean).join(' · ')
 
-  const styleStatus = !styleEnabled ? '픽셀에서만' : styleProblem ?? [
+  const styleStatus = !styleEnabled ? '픽셀·2D 그림에서 사용' : styleProblem ?? [
     selectedStyle && gameDefault?.ref && styleKey(selectedStyle) === styleKey(gameDefault.ref) ? '게임 기본' : '',
     styleList?.warning
   ].filter(Boolean).join(' · ')
@@ -1584,7 +1585,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
           </div>
         </div>}
         <DesignInput root={root} outputs={designOutputs} selected={design} onChange={setDesign}
-          paste={styleEnabled ? { picture: pasted, onPicture: setPastedPicture } : undefined} designs={libraryDesigns} showPreview={false} showCuts={false} />
+          paste={pixel ? { picture: pasted, onPicture: setPastedPicture } : undefined} designs={libraryDesigns} showPreview={false} showCuts={false} />
         {templateLeft && request.trim() && kind === 'prop' ? <p className="hint hint-warn">템플릿 글 수정됨 · {templateLeft}</p> : null}
       </div> : null}
 

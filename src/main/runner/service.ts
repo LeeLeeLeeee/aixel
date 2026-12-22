@@ -131,7 +131,7 @@ export function stagesBridge(
         for (const line of notices) note?.(line)
         return null
       }
-      return await completeRigStageCli(prepared, runDir, message, guard, first) ??
+      return await completeRigStageCli(prepared, runDir, message, guard, first, note) ??
         await completeKindStageCli(prepared, runDir, guard, runId, note)
     },
     motionPreview,

@@ -183,6 +183,7 @@ const stagesApi: AixelStagesApi = {
   saveBaseMap: (target, map, base) => ipcRenderer.invoke(STAGE_IPC.saveBaseMap, target, map, base),
   importBaseDeco: (target) => ipcRenderer.invoke(STAGE_IPC.importBaseDeco, target),
   layerPictureHistory: (target) => ipcRenderer.invoke(STAGE_IPC.layerPictureHistory, target),
+  cancelLayerPictures: (runId) => ipcRenderer.invoke(STAGE_IPC.cancelLayerPictures, runId),
   requestLayerPictures: (target, hash, request) => ipcRenderer.invoke(STAGE_IPC.requestLayerPictures, target, hash, request),
   resizeLayerPicture: (target, hash, layerId, resize) => ipcRenderer.invoke(STAGE_IPC.resizeLayerPicture, target, hash, layerId, resize),
   putLayerImage: (target, hash, layerId, png) => ipcRenderer.invoke(STAGE_IPC.putLayerImage, target, hash, layerId, png),
