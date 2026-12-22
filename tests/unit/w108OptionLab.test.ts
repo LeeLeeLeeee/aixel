@@ -11,6 +11,7 @@ import { characterPictureInput } from '../../src/core/stages/picturePixels'
 import { prepareDesignRun, prepareStageRun } from '../../src/core/stages/runs'
 import { createStyleDraft, publishStyleDraft, putStyleImages } from '../../src/core/styles'
 import { labPixels, labRequests } from '../../src/main/optionLab'
+import { requestOptions, shownOptions } from '../../src/renderer/lab/labOptions'
 import { labSentences, type LabPixelSettings, type LabRequestSettings } from '../../src/shared/optionLab'
 import type { StyleRef } from '../../src/shared/styles'
 
@@ -164,4 +165,16 @@ it('바뀐 문장만 표시하고, 이으면 원래 글이 된다', () => {
   expect(marked.compare.map(({ text }) => text).join('')).toBe(b)
   expect(marked.now.filter(({ changed }) => changed).map(({ text }) => text.trim())).toEqual(['팔을 벌립니다.'])
   expect(marked.compare.filter(({ changed }) => changed).map(({ text }) => text.trim())).toEqual(['팔을 내립니다.', '새 줄'])
+})
+
+it('새 에셋이 숨기는 옵션은 두 설정 모두 숨길 때만 뺀다', () => {
+  const options = requestOptions({ profiles: [], styles: [], palettes: [], tools: ['codex'] })
+  const hidden = (a: Partial<LabRequestSettings>, b: Partial<LabRequestSettings>): string[] => {
+    const shown = shownOptions(options, { now: { ...now, ...a }, compare: { ...now, ...b } })
+    return options.filter((option) => !shown.includes(option)).map(({ key }) => key)
+  }
+  expect(hidden({}, {})).toEqual(['view'])
+  expect(hidden({}, { range: 'upper' })).toEqual([])
+  expect(hidden({ range: 'face' }, { range: 'upper' })).toEqual(['pose', 'mannequinReference', 'goal'])
+  expect(hidden({ mannequinReference: true }, { mannequinReference: true })).toEqual(['view', 'pose'])
 })

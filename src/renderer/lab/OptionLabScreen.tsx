@@ -10,7 +10,7 @@ import type { PixelizationSize } from '../../shared/styles'
 import { useStageSettings } from '../common/StageSettings'
 import { TopBar } from '../common/TopBar'
 import { LAST_PROFILE_KEY } from '../library/NewAssetScreen'
-import { pixelEffectWords, pixelOptions, requestEffectWords, requestOptions, type LabLibrary, type LabOption } from './labOptions'
+import { pixelEffectWords, pixelOptions, requestEffectWords, requestOptions, shownOptions, type LabLibrary, type LabOption } from './labOptions'
 import './optionLab.css'
 
 const SIDES = [['now', '지금 설정'], ['compare', '견줄 설정']] as const
@@ -50,7 +50,7 @@ const indexOfValue = <T,>({ key, values }: LabOption<T>, settings: T): number =>
 
 function OptionRows<T extends object>({ options, pair, onChange }: { options: LabOption<T>[]; pair: LabPair<T>; onChange: (pair: LabPair<T>) => void }) {
   const different = labDifferences(pair)
-  return options.map((option) => <div key={String(option.key)} className="lab-row" data-different={different.includes(option.key)}>
+  return shownOptions(options, pair).map((option) => <div key={String(option.key)} className="lab-row" data-different={different.includes(option.key)}>
     <span className="lab-name">{option.label}</span>
     {SIDES.map(([side, name]) => <select key={side} className="input input-sm" aria-label={`${option.label} · ${name}`} value={indexOfValue(option, pair[side])}
       onChange={(event) => onChange({ ...pair, [side]: { ...pair[side], [option.key]: option.values[Number(event.currentTarget.value)].value } })}>
@@ -112,10 +112,10 @@ function PixelResult({ pixels, marks, name }: { pixels: LabPixels; marks: string
   </section>
 }
 
-function Why({ rows, same }: { rows: { label: string; from: string; to: string; sent: boolean; text: string }[]; same: boolean }) {
+function Why({ rows }: { rows: { label: string; from: string; to: string; sent: boolean; text: string }[] }) {
   return <section className="lab-why" aria-label="까닭">
     <h2>까닭</h2>
-    {same ? <p className="hint">두 설정이 같습니다. 왼쪽에서 옵션 하나를 바꿔 보세요.</p> : <ul>
+    {!rows.length ? <p className="hint">두 설정이 같습니다. 왼쪽에서 옵션 하나를 바꿔 보세요.</p> : <ul>
       {rows.map(({ label, from, to, sent, text }) => <li key={label}>
         <strong>{label}</strong><span>{from} → {to}</span><span className={sent ? 'lab-sent' : 'lab-unsent'}>{text}</span>
       </li>)}
@@ -130,7 +130,7 @@ function Status({ busy, error, children }: { busy: boolean; error: string | null
 /** Rows of 까닭, from the settings the shown result was made with. */
 function whyRows<T extends object, E extends { key: keyof T }>(options: LabOption<T>[], pair: LabPair<T>, effects: E[], words: (effect: E) => { sent: boolean; text: string }) {
   return effects.flatMap((effect) => {
-    const option = options.find(({ key }) => key === effect.key)
+    const option = shownOptions(options, pair).find(({ key }) => key === effect.key)
     const label = (settings: T): string => option?.values[indexOfValue(option, settings)]?.label ?? ''
     return option ? [{ label: option.label, from: label(pair.now), to: label(pair.compare), ...words(effect) }] : []
   })
@@ -159,7 +159,7 @@ function RequestLab({ root, library, first }: { root: string; library: LabLibrar
         <div className="lab-results">
           {SIDES.map(([side, name]) => <RequestResult key={side} name={name} request={value.view[side]} sentences={sentences[side]} />)}
         </div>
-        <Why same={!value.view.effects.length} rows={whyRows(options, value.pair, value.view.effects, requestEffectWords)} />
+        <Why rows={whyRows(options, value.pair, value.view.effects, requestEffectWords)} />
       </>}
     </main>
   </>
@@ -230,7 +230,7 @@ function PixelLab({ root, library, designs }: { root: string; library: LabLibrar
           {SIDES.map(([side, name]) => <PixelResult key={side} name={name} pixels={value.view[side]}
             marks={side === 'compare' && marked ? value.view.changed?.url ?? null : null} />)}
         </div>
-        <Why same={!value.view.effects.length} rows={rows} />
+        <Why rows={rows} />
         <details className="lab-touch" key={String(textChanged)} open={textChanged}>
           <summary>손질 AI에 보내는 글 · {runWords(value.view.now)}</summary>
           <p className="hint">AI가 찾은 얼굴과 손의 위치, 남길 특징은 실제 픽셀화에서 이 글에 더해집니다.</p>

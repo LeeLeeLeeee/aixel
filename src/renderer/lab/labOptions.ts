@@ -1,5 +1,5 @@
 import { DRAW_RANGES, FACE_VISIBILITY, PORTRAIT_VIEWS } from '../../shared/initialPose'
-import type { LabPixelEffect, LabPixelSettings, LabRequestEffect, LabRequestSettings } from '../../shared/optionLab'
+import type { LabPair, LabPixelEffect, LabPixelSettings, LabRequestEffect, LabRequestSettings } from '../../shared/optionLab'
 import type { PaletteListItem } from '../../shared/palettes'
 import { RUN_TOOL_LABELS, type RunTool } from '../../shared/runs'
 import { gameLabel, type StageDefaults } from '../../shared/stages'
@@ -11,10 +11,17 @@ export interface LabOption<T> {
   key: keyof T
   label: string
   values: { label: string; value: T[keyof T] }[]
+  /** When 새 에셋 shows the option. Left out: always. */
+  shown?: (settings: T) => boolean
 }
 
-function option<T, K extends keyof T>(key: K, label: string, values: [label: string, value: T[K]][]): LabOption<T> {
-  return { key, label, values: values.map(([label, value]) => ({ label, value })) }
+function option<T, K extends keyof T>(key: K, label: string, values: [label: string, value: T[K]][], shown?: (settings: T) => boolean): LabOption<T> {
+  return { key, label, values: values.map(([label, value]) => ({ label, value })), shown }
+}
+
+/** The rows to show: an option 새 에셋 hides for both settings is left out. */
+export function shownOptions<T>(options: LabOption<T>[], { now, compare }: LabPair<T>): LabOption<T>[] {
+  return options.filter(({ shown }) => !shown || shown(now) || shown(compare))
 }
 
 const named = <K extends string>(labels: Record<K, string>): [string, K][] => (Object.keys(labels) as K[]).map((key) => [labels[key], key])
@@ -24,19 +31,20 @@ export interface LabLibrary { profiles: StageDefaults[]; styles: StyleListItem[]
 
 export function requestOptions({ profiles, styles, palettes, tools }: LabLibrary): LabOption<LabRequestSettings>[] {
   type S = LabRequestSettings
+  const fullBody = ({ range }: S): boolean => range === 'full'
   return [
     option<S, 'gameId'>('gameId', '게임 프로필', [...profiles.map((profile): [string, string | null] => [gameLabel(profile), profile.gameId]), ['고르지 않음', null]]),
     option<S, 'camera'>('camera', '시점', [['프로필대로', 'profile'], ['옆모습', 'side'], ['탑다운', 'top-down'], ['쿼터뷰', 'quarter']]),
     option<S, 'range'>('range', '그릴 범위', named(DRAW_RANGES)),
     option<S, 'face'>('face', '얼굴', named(FACE_VISIBILITY)),
-    option<S, 'view'>('view', '보는 쪽', (Object.keys(PORTRAIT_VIEWS) as S['view'][]).map((key) => [PORTRAIT_VIEWS[key].label, key])),
-    option<S, 'pose'>('pose', '초기 자세', [['팔 벌리기', 't'], ['팔 내리기', 'down']]),
-    option<S, 'mannequinReference'>('mannequinReference', '마네킹 자세 참고', [['끔', false], ['켬', true]]),
+    option<S, 'view'>('view', '보는 쪽', (Object.keys(PORTRAIT_VIEWS) as S['view'][]).map((key) => [PORTRAIT_VIEWS[key].label, key]), (settings) => !fullBody(settings)),
+    option<S, 'pose'>('pose', '초기 자세', [['팔 벌리기', 't'], ['팔 내리기', 'down']], (settings) => fullBody(settings) && !settings.mannequinReference),
+    option<S, 'mannequinReference'>('mannequinReference', '마네킹 자세 참고', [['끔', false], ['켬', true]], fullBody),
     option<S, 'styleRef'>('styleRef', '화풍', [['고르지 않음', null], ...styles.map((style): [string, S['styleRef']] =>
       [versionName(style), { styleId: style.styleId, version: style.version }])]),
     option<S, 'palette'>('palette', '팔레트', [['프로필 색', 'profile'], ['고르지 않음', null], ...palettes.map((palette): [string, S['palette']] =>
       [versionName(palette), { paletteId: palette.paletteId, version: palette.version }])]),
-    option<S, 'goal'>('goal', '목표', [['움직임까지', 'move'], ['서 있기만', 'stand']]),
+    option<S, 'goal'>('goal', '목표', [['움직임까지', 'move'], ['서 있기만', 'stand']], fullBody),
     option<S, 'count'>('count', '시안 수', Array.from({ length: 9 }, (_, i) => [`${i + 1}장`, i + 1])),
     option<S, 'tool'>('tool', 'AI', tools.map((tool) => [RUN_TOOL_LABELS[tool], tool]))
   ]
