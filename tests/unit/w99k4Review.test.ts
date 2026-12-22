@@ -258,7 +258,9 @@ describe.skipIf(!pythonPath)('W99 k4 리뷰 반례', () => {
     const plan = await run(stageId, stage, { kind: 'motionPlan' }, cuts(4))
     expect(plan.cli?.prompt).toContain('잡는 팔: 오른팔')
     const draw = await run(stageId, stage, { kind: 'stage' }, '', [1, 2, 3, 4])
-    expect(draw.cli?.prompt).toContain('잡는 팔: 오른팔')
+    // W142: the arm was only picked, so nothing is said to be in it.
+    expect(draw.cli?.prompt).toContain('잡는 팔: 오른팔 (기준 그림에서 이 손에 쥔 물건이 있으면 모든 컷에서 이 손에 쥐고, 없으면 빈손으로 둡니다)')
+    expect(draw.cli?.prompt).not.toContain('쥔 채로')
     await draw.accept()
     const ids = (await readMotion(stage)).aiPlan!.cuts.map(({ cutId }) => cutId)
     const redo = await run(stageId, stage, { kind: 'redo', redo: { kind: 'cuts', reason: '손에 검을 쥐게', frameIds: [ids[0], ids[2]] } }, '', [1, 2])

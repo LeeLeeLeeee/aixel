@@ -164,7 +164,9 @@ export async function heldArmLine(asset: AssetHandle): Promise<string | null> {
   const layer = parts ? rigLayer(parts.document) : undefined
   const held = layer?.skeleton ? await heldArmOf(asset, layer) : asset.meta.heldArm ? { arm: asset.meta.heldArm, item: null } : null
   if (!held || held.arm === 'none') return null
-  return `잡는 팔: ${HELD_ARM_WORDS[held.arm]}${held.item ? ` · ${held.item}` : ''} (이 팔은 컷마다 물건을 쥔 채로 둡니다)`
+  // W142: an arm only picked for the game's items holds nothing yet; told that it does, the AI put the hip pouch in it.
+  return held.item ? `잡는 팔: ${HELD_ARM_WORDS[held.arm]} · ${held.item} (이 팔은 컷마다 물건을 쥔 채로 둡니다)`
+    : `잡는 팔: ${HELD_ARM_WORDS[held.arm]} (기준 그림에서 이 손에 쥔 물건이 있으면 모든 컷에서 이 손에 쥐고, 없으면 빈손으로 둡니다)`
 }
 
 /** The plan run's request: the rules file, the motion and the reference motion's beat, as words. */
