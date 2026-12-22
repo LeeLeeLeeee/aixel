@@ -34,6 +34,11 @@ describe('W116 레이어 이펙트 직접 조작', () => {
     expect(at(480 - 1440 - 8)).toBe('once')
     expect(at(700 - 1440)).toEqual({ ms: 700 })
     expect(projectLayerTime(layer, 1000, 0.5, 'end', 0)).toEqual({ startMs: 100, durationMs: 1440 })
+    // 정한 시간이 시전 끝과 같은 길이여도 그 자리에 놓으면 바뀐다고 알린다. 이미 시전 동안이면 알릴 것이 없다.
+    const ends = (lasts: 'cast' | { ms: number }) => [0, 8].map((deltaMs) =>
+      !!projectLayerTime(play({ ...layer, play: { ...layer.play!, lasts, delayMs: 0 } }), 960, 0.5, 'end', deltaMs).changed)
+    expect(ends({ ms: 960 })).toEqual([true, true])
+    expect(ends('cast')).toEqual([false, false])
   })
 
   it('시전 줄을 넘으면 앞뒤가 바뀌고, 저장 규칙을 지킨다', () => {

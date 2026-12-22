@@ -42,6 +42,7 @@
 .path-tip { position: absolute; width: 18px; height: 18px; padding: 0; border: 2px solid #81c2fa; border-radius: 50%; background: rgb(129 194 250 / .25); color: #fff; transform: translate(-50%, -50%); pointer-events: none; }
 .path-tip[aria-pressed='true'] { background: #81c2fa; }
 .path-tip > span { position: absolute; left: 20px; top: -2px; padding: 0 5px; border-radius: 4px; background: rgb(0 0 0 / .75); font-size: 12px; line-height: 18px; white-space: nowrap; }
+.path-tip.is-left > span { right: 20px; left: auto; }
 .path-held { position: absolute; padding: 1px 6px; border-radius: 4px; background: #fff; color: #111; font-size: 12px; line-height: 18px; white-space: nowrap; transform: translate(-50%, 14px); }
 .path-timing { margin: 0; }
 .path-options { padding-block: 5px; }

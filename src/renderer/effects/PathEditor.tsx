@@ -435,7 +435,9 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
     const box = event.currentTarget.getBoundingClientRect()
     const x = (event.clientX - box.left) * size.width / box.width
     const y = (event.clientY - box.top) * size.height / box.height
-    const near = tips.find((item) => Math.hypot(item.x - x, item.y - y) <= 12)
+    // 걷는 두 발처럼 가까이 있으면 더 가까운 쪽.
+    const far = (item: { x: number; y: number }): number => Math.hypot(item.x - x, item.y - y)
+    const near = tips.filter((item) => far(item) <= 12).sort((a, b) => far(a) - far(b))[0]
     if (near) return { boneId: near.boneId }
     const image = motion && cut !== null ? images.current.get(motion.frames[cut].image) : undefined
     if (!motion || !image?.complete) return null
@@ -770,7 +772,7 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
               <canvas ref={canvas} width={size.width} height={size.height} className="path-canvas" data-testid="path-canvas" aria-label="경로 캔버스"
                 onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={cancelDraw} onLostPointerCapture={cancelDraw} />
               <div className="path-handles">
-                {!playing ? tips.map((item) => <button key={item.boneId} type="button" className="path-tip" aria-label={`${item.label} 따라가기`} disabled={busy}
+                {!playing ? tips.map((item) => <button key={item.boneId} type="button" className={item.x < size.width / 2 ? 'path-tip is-left' : 'path-tip'} aria-label={`${item.label} 따라가기`} disabled={busy}
                   aria-pressed={method === 'tip' && item.boneId === tipBone} style={{ left: item.x, top: item.y }} onClick={() => followTip(item.boneId)}><span>{item.label}</span></button>) : null}
                 {!timed ? ([1, -1] as const).map((side) => {
                   const corner = toScreen({ x: work.canvas.width / 2 * side, y: work.canvas.height / 2 * side })
