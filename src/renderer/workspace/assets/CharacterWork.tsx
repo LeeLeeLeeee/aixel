@@ -1762,6 +1762,12 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
         run: () => void motionAct('캔버스 넓히는 중', () => window.aixelMotions.widenPlan(motionTarget!, wide)) }
       slots.state = '캔버스보다 넓은 컷'
       slots.note = '이 동작의 캔버스만 넓힙니다. 몸과 발의 위치는 그대로입니다. 넓힌 뒤 저장한 시트로 빈 컷을 채울 수 있습니다.'
+    } else if (available?.resize) {
+      slots.next = { id: 'fill', label: `저장한 시트로 다시 처리 · ${available.frameIds.length}컷`, disabledWhy: rescueWhy ?? runChoice.why,
+        run: () => void sendRedo(available.frameIds, false, '', available.runId) }
+      slots.state = `크기가 다른 컷 ${cutWords(available.frameIds)}번`
+      slots.note = [endedTask?.kind === 'redo' && endedTask.fillFrom && ended?.end === 'failed' && ended.run.failure?.detail,
+        `${cutWords(available.frameIds)}번만 이웃 컷 크기에 맞춥니다. 새 그림을 만들지 않고 얼굴·손만 AI로 손질합니다.`].filter(Boolean).join(' · ')
     } else if (plan.redraw.length && shownView) {
       const failed = endedTask?.kind === 'redo' && endedTask.fillFrom && ended?.end === 'failed' ? ended.run.failure?.detail : null
       if (fill && 'reason' in fill) slots.note = fill.reason

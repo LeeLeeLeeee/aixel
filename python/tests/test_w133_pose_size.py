@@ -27,7 +27,10 @@ def picture(name):
 
 class PoseSize(unittest.TestCase):
     def size_off(self, name, scales=(1, 1, 1, 1), cuts=(1, 2, 3, 4), steady=True):
-        """The sheet with each cut's body drawn at its scale, on the row it stood on."""
+        return [cut["sizeOff"] for cut in self.sheet(name, scales, cuts, steady)]
+
+    def sheet(self, name, scales, cuts, steady=True, area=None):
+        """The sheet with each cut's body drawn at its scale, on the row it stood on. `area`: what the cuts beside it are painted with."""
         base = picture(f'{name}-base')
         w, h = base.size
         sheet = Image.new("RGBA", (w * ZOOM * len(cuts), h * ZOOM))
@@ -42,9 +45,13 @@ class PoseSize(unittest.TestCase):
                     palette=dict(colors=stage.suggested_palette(source, 32)), draftMethod="area", rules=RULES)
         if steady:
             spec["steady"] = {}
+        if area:
+            spec["cuts"][0]["redrawFit"] = dict(area=area)
         with tempfile.TemporaryDirectory() as folder:
             result = pp.process(spec, source, np.array(sheet), Path(folder))
-        return [cut["sizeOff"] for cut in result["cuts"]]
+            for cut in result["cuts"]:
+                cut["area"] = np.count_nonzero(np.array(Image.open(cut["draft"]))[..., 3]) ** .5
+        return result["cuts"]
 
     def test_bent_cut_passes(self):
         for name in HEIGHTS:
@@ -73,6 +80,21 @@ class PoseSize(unittest.TestCase):
             scales[cut - 1] = scale
             with self.subTest(name, cut=cut, scale=scale):
                 self.assertEqual(self.size_off(name, scales), [i == cut - 1 for i in range(4)])
+
+    def test_one_cut_drawn_again_takes_the_size_of_the_cuts_beside_it(self):
+        for name, cut in (('hero28', 3), ('hooded43', 1), ('hooded43', 3), ('fall42', 5)):
+            with self.subTest(name, cut=cut):
+                [own] = self.sheet(name, (1,), (cut,))
+                [small] = self.sheet(name, (.75,), (cut,), area=own["area"])
+                self.assertAlmostEqual(small["area"] / own["area"], 1, delta=.04)
+                self.assertFalse(small["sizeOff"])
+                # A pose may paint a little more or less than the cuts beside it: that is not its size.
+                [near] = self.sheet(name, (1,), (cut,), area=own["area"] * 1.1)
+                self.assertEqual(near["area"], own["area"])
+                # Too far off to be the same drawing at another size: left as it is, and stopped.
+                [far] = self.sheet(name, (.5,), (cut,), area=own["area"])
+                self.assertTrue(far["sizeOff"])
+                self.assertIn("이웃 컷 보정 보류", " ".join(far["warnings"]))
 
     def test_whole_sheet_drawn_too_small_is_caught(self):
         for name in ('hero28', 'hooded43'):

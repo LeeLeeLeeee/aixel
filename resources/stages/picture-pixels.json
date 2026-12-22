@@ -17,5 +17,5 @@
   "sizeTolerance": 0.15,
   "minStandingCuts": 3,
   "steady": { "minCells": 4, "vividPenalty": 2, "vividSlack": 0.03, "phases": 9, "headKeep": 0.5, "headReach": 4 },
-  "redrawFit": { "neighborCountPerSide": 1, "searchRadiusPx": 1 }
+  "redrawFit": { "neighborCountPerSide": 1, "searchRadiusPx": 1, "areaTolerance": 0.12, "areaReach": 1.6 }
 }

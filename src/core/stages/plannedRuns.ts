@@ -39,7 +39,7 @@ import { isGait, isSideView } from './poseMotion'
 import { drawPoses, headBoxes, poseFrames, poseSheet, sheetZoom } from './poseSheet'
 import { emptyCuts, floorReferences, plannedFill, readSheet, runRecordPath, samePicturePlan, scalePath, type RunRecord, type SavedSheet } from './plannedFill'
 import { recentred, wideOf, widened } from './planCanvas'
-import { redrawTargets } from './redrawFit'
+import { areaTargets, redrawTargets } from './redrawFit'
 import { walkName } from './walkChecks'
 import { graphLock, readPinned, versionRef } from './state'
 
@@ -103,7 +103,8 @@ export async function preparePlannedDraw(prepared: PlannedPrepared): Promise<Pla
     if (!saved) throw new Error('채울 빈 컷이 없습니다.')
     if ('reason' in saved) throw new Error(saved.reason)
     if (saved.fill.runId !== task.fillFrom || !equal(saved.send, task.redo.frameIds)) throw new Error('채울 컷이 바뀌었습니다.')
-    return { send: saved.send, features, fill: saved.fill, previousScale: saved.previousScale }
+    return { send: saved.send, features, fill: saved.fill, previousScale: saved.previousScale,
+      ...(saved.fill.resize && { redrawTargets: await areaTargets(prepared.asset, draft.document, settings, await readPlanChecks(stage), saved.send) }) }
   }
   const previousScale = await exists(scalePath(stage)) ? await readJson(scalePath(stage)) as { step: number; cellStep: number } : undefined
   if (task.kind === 'stage') {
@@ -129,10 +130,12 @@ export async function preparePlannedDraw(prepared: PlannedPrepared): Promise<Pla
   }
   const run: PlannedRun = { send: frameIds, features, ...(previousScale && { previousScale }) }
   const walking = walkName.test(settings.request.name) || walkName.test(plan.reference.name)
-  if (walking && frameIds.length < plan.cuts.length) {
+  if ((walking || plan.pose) && frameIds.length < plan.cuts.length) {
     // The stored cells follow the plan even when the user selects the cuts in reverse order.
     run.send = plan.cuts.map(({ cutId }) => cutId).filter(id => frameIds.includes(id))
-    run.redrawTargets = await redrawTargets(prepared.asset, draft, settings, await readPlanChecks(stage), frameIds, rules.footTolerance)
+    const checks = await readPlanChecks(stage)
+    run.redrawTargets = walking ? await redrawTargets(prepared.asset, draft, settings, checks, frameIds, rules.footTolerance)
+      : await areaTargets(prepared.asset, draft.document, settings, checks, frameIds)
   }
   return run
 }
@@ -380,7 +383,7 @@ export async function completePlannedCli(
   }))
   for (const cut of input.cuts) {
     const target = run.redrawTargets?.[cut.cutId]
-    if (target) cut.redrawFit = target.floor === undefined && input.groundY !== null ? { ...target, floor: input.groundY } : target
+    if (target) cut.redrawFit = target.height !== undefined && target.floor === undefined && input.groundY !== null ? { ...target, floor: input.groundY } : target
   }
   const { pose } = prepared.settings.aiPlan!
   if (pose) input.steady = await steadyHeads(prepared, pose, folder, input)
@@ -472,19 +475,20 @@ export async function acceptPlannedRun(prepared: PlannedPrepared, document: Pixe
     const current = await stage.hasDraft() ? await stage.readDraft() : null
     if (!!current !== !!prepared.draft) throw new Error('실행 중에 작업본이 바뀌었습니다. 다시 그려 주세요.')
     if (run.fill && (!samePicturePlan(settings, prepared.settings) || !current?.origin ||
-        (settings.aiPlan.fillRunId ?? current.origin.runId) !== run.fill.runId ||
+        (!run.fill.resize && (settings.aiPlan.fillRunId ?? current.origin.runId) !== run.fill.runId) ||
         !sameSource(current.origin.inputs[0], settings.source))) throw new Error('실행 중 기준 그림이나 계획이 바뀌었습니다.')
     if (run.fill && current && (current.document.width !== document.width || current.document.height !== document.height ||
-        !equal(current.document.palette, document.palette) || !equal(run.previousScale, await readJson(scalePath(stage))))) {
+        !equal(current.document.palette, document.palette) || (!run.fill.resize && !equal(run.previousScale, await readJson(scalePath(stage)))))) {
       throw new Error('실행 중 크기, 팔레트 또는 축척이 바뀌었습니다.')
     }
-    const empty = run.fill && current ? await emptyCuts(stage, settings, current) : run.send
+    const empty = run.fill && !run.fill.resize && current ? await emptyCuts(stage, settings, current) : run.send
     const eligible = run.send.filter((id) => empty.includes(id) && nowKeys[id] && nowKeys[id] === thenKeys[id] && celKey(current?.document, id) === celKey(prepared.draft?.document, id))
     if (!eligible.length) throw new Error('보낸 뒤 계획이나 그림이 바뀌어 받을 컷이 없습니다. 바뀐 컷을 다시 그려 주세요.')
     const previousChecks = await readPlanChecks(stage)
     const rules = readPlanRules(prepared.resourceRoot)
     // Reselect and measure neighbours from the live plan and pictures. A finished touch-up cannot be rescaled safely.
-    const targets = current && run.redrawTargets
+    // An area that a neighbour's own redraw changed a little still fits.
+    const targets = current && Object.values(run.redrawTargets ?? {}).some(({ height }) => height !== undefined)
       ? await redrawTargets(asset, current, settings, previousChecks, run.send, rules.footTolerance) : undefined
     const held = eligible.filter(id => targets && !equal(targets[id], run.redrawTargets?.[id]))
     const take = eligible.filter(id => !held.includes(id))
@@ -580,7 +584,7 @@ export async function acceptPlannedRun(prepared: PlannedPrepared, document: Pixe
         prepare: async (locked) => {
           if (!equal(locked.history, current.history) || !equal(locked.origin, current.origin) ||
               !equal(await readMotion(stage), settings) || !equal(await readPlanChecks(stage), previousChecks) ||
-              (run.fill && !equal(await readJson(scalePath(stage)), run.previousScale))) {
+              (run.fill && !run.fill.resize && !equal(await readJson(scalePath(stage)), run.previousScale))) {
             throw new Error('받기 직전에 계획이나 작업본이 바뀌었습니다. 다시 확인해 주세요.')
           }
           return documentHash(next) === documentHash(current.document) ? [] : changesBetween(current.document, next)

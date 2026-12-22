@@ -410,6 +410,10 @@ export const PLAN_RESULT_TEXT = {
   noFeet: '발을 찾지 못함 · 맨 아래 줄로 봄', kept: '새 그림 없음 · 이전 컷 유지', ground: '바닥선 · 발을 찾지 못해 기준 그림 맨 아래 줄로 정함'
 } as const
 
+/** The pixel step found this picture of the cut too large or too small. */
+export const isSizeOff = (check: PlanCheckFile[string] | undefined, key: string | null): boolean =>
+  !!key && check?.image === key && check.items.some(({ text }) => text === PLAN_RESULT_TEXT.size)
+
 /** What stops confirming that the app sees in a cut's picture itself: nothing painted, colors off the palette. */
 export function cutPictureBlocks(image: Rgba, cut: AiPlanCut, palette: readonly string[]): PlanCheck[] {
   if (!paintedBox(image)) return [{ cutId: cut.cutId, level: 'block', text: PLAN_RESULT_TEXT.missing }]

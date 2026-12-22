@@ -591,7 +591,8 @@ export interface MotionView extends MotionSummary {
     posed?: true
     /** Cuts a person painted since a run drew them: 「다시 그리기」 sends them only with 「손질한 컷도」. */
     handCuts: string[]
-    fill?: { runId: string; frameIds: string[]; kept: number; unverifiedRegions: boolean } | { reason: string }
+    /** `resize`: the cuts are not empty but drawn at another size than the ones beside them (W145). */
+    fill?: { runId: string; frameIds: string[]; kept: number; unverifiedRegions: boolean; resize?: true } | { reason: string }
     /** W137: the canvas is too narrow: 「캔버스 넓히기」 makes it `wide`, `by` cells more on each side. `blocked`: a cut is left empty by it. */
     widen?: { wide: number; by: number; blocked: boolean }
     /** The 기준 그림's feet were not found (no 부위 뼈대, no 모형): its lowest row is the floor, for a person to check. */
