@@ -111,7 +111,7 @@ export async function prepareRigDraw(prepared: PreparedStageRun, dir: string) {
   })
 }
 
-export async function completeRigDraw(prepared: PreparedStageRun, dir: string, guard: () => void) {
+export async function completeRigDraw(prepared: PreparedStageRun, dir: string, guard: () => void, note?: (message: string) => void) {
   guard()
   await assertStageInputs(prepared)
   await assertRigRunGuides(prepared)
@@ -122,23 +122,33 @@ export async function completeRigDraw(prepared: PreparedStageRun, dir: string, g
     for (const { name } of names) await writeFile(join(draw, `${name}.in.json`), await result.read(`draw/${name}.in.json`))
     const out = join(await realpath(dir), 'out')
     let document = baseDocument
+    const rejected: string[] = []
     for (const [index, { id, name }] of names.entries()) {
       guard()
       const candidate = join(out, `candidate-${index + 1}.png`)
-      const info = await lstat(candidate).catch(() => null)
-      if (!info?.isFile() || info.size > 32 * 1024 * 1024 || await realpath(candidate) !== candidate) {
-        throw new Error(`${id}의 후보 PNG가 없거나 읽을 수 있는 크기를 넘었습니다`)
-      }
-      await writeFile(join(draw, `${name}.png`), await readFile(candidate))
-      const taken = await runRigPython(folder, 'take-drawn', source, options, { name })
-      const report = asRecord(await taken.json(`draw/${name}.take.json`), '가려진 곳 채움 결과')
-      if (report.part !== id || !asBool(report.ok, '보이는 칸 일치 여부')) {
-        throw new Error(`${id}의 후보가 보이는 칸과 85% 이상 일치하지 않아 받지 않았습니다`)
+      let filled: RigFolderPart
+      try {
+        const info = await lstat(candidate).catch(() => null)
+        if (!info?.isFile() || info.size > 32 * 1024 * 1024 || await realpath(candidate) !== candidate) {
+          throw new Error('후보 PNG가 없거나 읽을 수 있는 크기를 넘었습니다.')
+        }
+        await writeFile(join(draw, `${name}.png`), await readFile(candidate))
+        const taken = await runRigPython(folder, 'take-drawn', source, options, { name })
+        const report = asRecord(await taken.json(`draw/${name}.take.json`), '가려진 곳 채움 결과')
+        if (report.part !== id || !asBool(report.ok, '보이는 칸 일치 여부')) {
+          throw new Error('후보가 보이는 칸과 85% 이상 일치하지 않습니다.')
+        }
+        filled = await taken.json(`parts/${id}.json`) as RigFolderPart
+      } catch (error) {
+        guard()
+        const message = `${id} 제외. ${error instanceof Error ? error.message : String(error)}`
+        rejected.push(message)
+        note?.(message)
+        continue
       }
       const placement = layer.frames[frameId]?.find(({ partId }) => partId === id)
       const shape = layer.shapes.find(({ id: shapeId }) => shapeId === placement?.shapeId)
       if (!placement || !shape) throw new Error(`${id}의 기준 모양을 찾을 수 없습니다`)
-      const filled = await taken.json(`parts/${id}.json`) as RigFolderPart
       const before = decodePng(await ctx.blobs.get(shape.image))
       const after = rowsToImage(filled.rows, files.rig.symbols, id)
       const changes = []
@@ -159,6 +169,7 @@ export async function completeRigDraw(prepared: PreparedStageRun, dir: string, g
         document = edits.filter(isValueChange).reduce((doc, edit) => applyValueChange(doc, edit, 'forward'), document)
       }
     }
+    if (rejected.length === names.length) throw new Error(rejected.join(' '))
     await assertRigRunGuides(prepared)
     guard()
     return document

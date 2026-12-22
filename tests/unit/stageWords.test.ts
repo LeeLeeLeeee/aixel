@@ -312,14 +312,16 @@ describe('redo requests', () => {
       .toBe('보냈습니다. game-workbench의 「aixel에서 가져오기」에서 설치하세요. 옛 기준 그림으로 확정한 동작도 함께 보냈습니다 (run v1).')
   })
 
-  it('자세: 첫 실행은 그림, 그린 뒤에는 점, 정한 컷만 다시는 고른 컷의 그림과 점', () => {
+  it('자세: 앱은 그림과 점을 계산하고 AI는 필요한 그림이나 점만 편집', () => {
     const POSES = def('06-poses', '자세', { inputs: ['05-item'], editable: true, kindPanel: 'poses' })
     const panel = (finish: KindPanelView['finish']): KindPanelView => ({ panel: 'poses', firstRun: true, finish, suggestedCollision: null, tileSize: null, review: [] })
     const cell = (frameId: string) => ({ frameId, grip: null, tip: null })
     const drawn: KindPanelView['finish'] = { kind: 'poses', poses: { held: cell('p1'), raised: cell('p2'), swing_a: cell('p3'), swing_b: cell('p4') } }
-    expect(scopeText(view(POSES, { kindPanel: panel(null) }), { kind: 'stage' }, '마무리 v1', 'Codex')).toBe('네 자세 그림 · 점은 비워 둠 · 지금 작업본(마무리 v1에서 시작) · Codex')
+    const empty = view(POSES, { kindPanel: panel(null) })
+    expect(scopeText(empty, { kind: 'stage' }, '마무리 v1', '앱')).toBe('네 자세 그림과 점 · 마무리 v1에서 · 앱')
+    expect(scopeText(empty, { kind: 'stage', drawPoses: true }, '마무리 v1', 'Codex')).toBe('네 자세 그림 · 점은 비워 둠 · 지금 작업본(마무리 v1에서 시작) · Codex')
     const withPoses = view(POSES, { draft, kindPanel: panel(drawn) })
-    expect(scopeText(withPoses, { kind: 'stage' }, '마무리 v1', 'Codex')).toBe('네 자세의 점 · 그림은 그대로 · 지금 작업본(마무리 v1에서 시작) · Codex')
+    expect(scopeText(withPoses, { kind: 'stage', drawPoses: true }, '마무리 v1', 'Codex')).toBe('네 자세의 점 · 그림은 그대로 · 지금 작업본(마무리 v1에서 시작) · Codex')
     expect(poseCuts(withPoses).map(({ frameId }) => frameId)).toEqual(['p1', 'p2', 'p3', 'p4'])
     expect(takesCuts(withPoses)).toBe(true)
     expect(redoBlock(withPoses, form({ kind: 'cuts', reason: '칼끝이 짧음' }), null)).toBe('다시 그릴 자세를 하나 이상 골라 주세요.')
@@ -329,7 +331,7 @@ describe('redo requests', () => {
     expect(takesCuts(view(TOUCH))).toBe(false)
     // The points are still empty: the plain redo marks them, no reason needed, as a stage run.
     expect(redoBlock(withPoses, form(), null)).toBeNull()
-    expect(redoTask(withPoses, form())).toEqual({ kind: 'stage' })
+    expect(redoTask(withPoses, form())).toEqual({ kind: 'stage', drawPoses: true })
     expect(redoTask(withPoses, form({ reason: '칼끝을 더 위로' }))).toEqual({ kind: 'redo', redo: { kind: 'reason', reason: '칼끝을 더 위로' } })
   })
 

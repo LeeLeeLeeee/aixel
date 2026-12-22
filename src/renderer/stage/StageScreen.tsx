@@ -25,7 +25,7 @@ import { PropCanvasCard } from './kinds/PropCanvasCard'
 import { lastSentText, SENT_SUCCESS, sendCount, type AssetGameInfo } from '../../shared/api'
 import { OpenFolderButton, SentNext } from '../common/SentNext'
 import { EffectSendDialog, EffectSendNext, EffectSendTodo } from '../effects/EffectSendDialog'
-import { AGY_ONE_DIRECTION, cleanCellSpans, type CleanupOverrides, type OverlapCell, type RunResult, type RunLog, type RunRigSnapshot, type RunTask, type RunView, type TilePaletteChoice, type WallTone } from '../../shared/runs'
+import { AGY_ONE_DIRECTION, calculatesItemPoses, cleanCellSpans, type CleanupOverrides, type OverlapCell, type RunResult, type RunLog, type RunRigSnapshot, type RunTask, type RunView, type TilePaletteChoice, type WallTone } from '../../shared/runs'
 import { DIRECTION_WORDS as RIG_DIRECTION_WORDS, DIRECTION_SET_LABELS, DIRECTION_SETS, DIRECTIONS_STAGE, directionPictureOrder, partsStageDirection, RIG_STAGES, type Direction, type DirectionPicture, type DirectionSetName } from '../../shared/rig'
 import type { CellPoint, InputVersionRef, PartEditCounts, StageGraph, StageResult, StageVersionRow, StageView, TilePalettePreview, TilePaletteReview } from '../../shared/stages'
 import { ModelNextActions } from '../mannequin/ModelNextActions'
@@ -678,8 +678,13 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     } satisfies PaintDesignRunTask['payload']
   } : task
   const tileRedo = stage.def.redoRunner === 'ai' && task.kind === 'redo' && (task.redo.kind === 'reason' || task.redo.kind === 'painted')
-  const worker = tileRedo ? { type: 'cli' as const, choice: pickedWorker.choice }
-    : sceneRenderStage ? { type: 'app' as const, job: 'render' as const, name: stage.def.label } : workerFor(stage.def, pickedWorker.choice)
+  const poseStage = stage.def.kindPanel === 'poses'
+  const aiWorker = { type: 'cli' as const, choice: pickedWorker.choice }
+  const workerForTask = (requested: RunTask) => poseStage && calculatesItemPoses(requested)
+    ? { type: 'app' as const, job: 'script' as const, name: '아이템 자세 계산' }
+    : tileRedo ? aiWorker : sceneRenderStage ? { type: 'app' as const, job: 'render' as const, name: stage.def.label }
+      : workerFor(stage.def, pickedWorker.choice)
+  const worker = workerForTask(task)
   // A run on the draft names the input version the draft started from, not the newest one.
   const draftStart = stage.draft?.startedFrom
   const draftInput = draftStart && input && stage.def.inputs.includes(draftStart.stageId) ? draftStart.version : null
@@ -727,6 +732,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const workerWhy = worker.type === 'cli' ? pickedWorker.why : null
   const sendWhy = requestWhy ?? logicalWhy ?? workerWhy
   const gridRetryWhy = requestWhy ?? gridRetry.why ?? workerWhy
+  const drawPosesWhy = (firstRun ? stageWhy : redoBlock(stage, { ...form, kind: 'restart' }, run)) ?? pickedWorker.why
   // M54 경계 다듬기: a tileset joined from two materials redraws the band where they meet, from the joined 시안.
   const designList = stage.design?.candidates ?? []
   const pickedDesign = designList.find((c) => c.id === stage.design?.pickedId)
@@ -749,11 +755,13 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     const band = requested.kind === 'redo' && requested.design?.band === true
     const recalculateCleanup = mode === 'cleanup'
     const retryingGrid = mode === 'grid-retry'
-    if (painted ? p.busy || going || waiting || worker.type !== 'cli' || pickedWorker.why : recalculateCleanup ? cleanupWhy : band ? p.busy || bandWhy : retryingGrid ? gridRetryWhy
+    const drawPoses = poseStage && requested.kind === 'redo' && requested.redo.kind === 'restart' && requested.drawPoses === true
+    if (drawPoses ? p.busy || drawPosesWhy : painted ? p.busy || going || waiting || worker.type !== 'cli' || pickedWorker.why : recalculateCleanup ? cleanupWhy : band ? p.busy || bandWhy : retryingGrid ? gridRetryWhy
       : scriptInput === undefined ? sendWhy : p.busy || going || waiting) return false
     let startedRun = false
     const version = recalculateCleanup ? (form.kind === 'restart' ? form.inputVersion : null) : scriptInput ?? inputVersion
     const start = async (task: RunTask, pinned: number | null) => {
+      const worker = workerForTask(task)
       if (worker.type === 'cli') saveTool(worker.choice.tool, pickedWorker.offerBoth ? pickedWorker.both : undefined)
       const started = await window.aixelRuns.startRun({
         target, task,
@@ -1969,6 +1977,15 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         {stopped?.state === 'failed' ? <StoppedCard run={stopped} scope={runScope(stopped)} retry={retry} /> : null}
         {band}
         {card}
+        {poseStage && <details className="card">
+          <summary>AI로 다시 그리기</summary>
+          <RunChoiceFields pick={pickedWorker} />
+          <button type="button" className="btn btn-sm" disabled={p.busy || drawPosesWhy !== null}
+            onClick={() => void send({ kind: 'redo', redo: { kind: 'restart', reason: null }, drawPoses: true })}>
+            AI에 네 자세 요청
+          </button>
+          {drawPosesWhy && <p className="hint hint-warn">{drawPosesWhy}</p>}
+        </details>}
       </>
     )
   })()
@@ -2003,7 +2020,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
 
   const cleanupStatus = going ? run?.progress.lastLine === 'AI 판단을 받는 중' ? 'AI 판단을 받는 중' : '후보를 찾는 중'
     : cleanupReview ? (cleanupReview.plan.candidates.length ? '후보 있음' : '후보 없음') : null
-  const cleanupAiStatus = cleanupReview?.ai.status === 'unavailable' ? 'AI 판단 실패'
+  const cleanupAiStatus = cleanupReview?.ai.warnings?.length ? cleanupReview.ai.warnings.join(' ')
+    : cleanupReview?.ai.status === 'unavailable' ? 'AI 판단 실패'
     : cleanupReview && !cleanupReview.ai.requested ? 'AI 판단 안 함' : null
 
   if (tileWorkspaceOn && !p.classic) {
@@ -2319,7 +2337,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         checkZoom={checks.chosen && <ZoomCard src={checks.preview ?? stage.draft?.preview ?? stage.versions.at(-1)?.preview ?? null}
           title={checks.zoom.title} text={checks.zoom.text} cell={checks.zoom.cell} emptyWithoutCell />}
         checks={(stage.checks?.checks ?? []).flatMap((check) => check.ok ? [] : [{
-          id: checkKey(check), label: check.label, level: check.level === 'block' ? 'block' : 'warn', where: check.text,
+          id: checkKey(check), label: check.label, level: check.level === 'block' ? 'block' : 'warn',
+          where: poseStage && check.id.endsWith('.outlineGaps') ? `${check.text} · ${check.amount}` : check.text,
           spot: { frameId: check.frameId ?? undefined, cells: check.cells }
         }])}
         selectedCheck={checks.selected} onCheck={({ id }) => selectCheck(id)}

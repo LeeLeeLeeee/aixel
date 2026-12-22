@@ -8,7 +8,7 @@ import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { acceptPixelStage, appendDesignCandidates, confirmStage, createCharacter, openStage, pickCandidate, prepareStageRun } from '../../src/core/stages'
-import { cleanupReviewStart, judgeCleanup } from '../../src/core/stages/cleanupReview'
+import { cleanupRecommendations, cleanupReviewStart, judgeCleanup } from '../../src/core/stages/cleanupReview'
 import { body, pixelDocument } from '../../src/core/stages/pictures'
 import { createRunner, type Runner } from '../../src/main/runner/runner'
 import { stagesBridge } from '../../src/main/runner/service'
@@ -120,6 +120,17 @@ it('인접한 두 자리 후보 번호를 안 겹치게 표시하고 확대 그�
   expect(pixelAt(marked, x, y + 12)).toBeNull()
   expect(pixelAt(crop10, 18, 1)).toBe('#ffffff')
   expect(pixelAt(crop11, 18, 1)).toBe('#20202a')
+})
+
+it('keeps a usable cleanup decision and identifies the discarded row', () => {
+  const group = ['c1', 'c2'].map((id) => ({ id, cells: '1,1,1', options: [] }))
+  const raw = JSON.stringify({ decisions: [
+    { id: 'c1', choice: 'keep', reason: '장식입니다.' },
+    { id: 'c2', choice: 'alternative', optionId: 'o9', reason: '바꿉니다.' }
+  ] })
+  expect(cleanupRecommendations(raw, group, false)).toMatchObject({
+    recommendations: { c1: { optionId: null } }, warnings: [expect.stringContaining('c2')]
+  })
 })
 
 describe.skipIf(!pythonPath)('W72 정리 실행', () => {
@@ -242,18 +253,19 @@ describe.skipIf(!pythonPath)('W72 정리 실행', () => {
     expect((await runner.result(runId))?.cleaned?.dots).toBe(14)
   }, 30_000)
 
-  it('누락·중복·없는 대안·뒤 묶음 실패는 추천 전체를 보류한다', async () => {
-    const { clean, pixel, fake, makeRunner, calls } = await setup(15)
+  it('누락·중복·없는 대안·뒤 묶음 실패가 있어도 유효한 추천을 남긴다', async () => {
+    const { clean, fake, makeRunner, calls } = await setup(15)
     const runner = makeRunner()
     for (const mode of ['missing', 'duplicate', 'badOption', 'failLater']) {
       fake(mode)
       const runId = await start(runner, clean, ai)
       const { result, review } = await pending(runner, runId)
-      expect(review.ai).toMatchObject({ requested: true, status: 'unavailable', outline: null, recommendations: {} })
-      expect(review.selection.options).toEqual({})
-      expect(result.aiHash).toBe(pixel.versions[0].documentHash)
+      expect(review.ai).toMatchObject({ requested: true, status: 'completed', warnings: expect.any(Array) })
+      expect(review.ai.warnings?.length).toBeGreaterThan(0)
+      expect(Object.keys(review.ai.recommendations).length).toBeGreaterThan(0)
+      expect(result.cleaned?.dots).toBeGreaterThan(0)
     }
-    expect((await calls()).filter(({ ids }) => ids.length).map(({ ids }) => ids.length)).toEqual([12, 12, 12, 12, 3])
+    expect((await calls()).filter(({ ids }) => ids.length).map(({ ids }) => ids.length)).toEqual([12, 3, 12, 3, 12, 3, 12, 3])
     expect((await openStage(clean)).draft ?? null).toBeNull()
   }, 30_000)
 

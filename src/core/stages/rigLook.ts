@@ -127,6 +127,9 @@ export async function rigLookChecks(stageDir: string, doc: PixelDocument): Promi
     ...rigCheck(checkId(item), false, `${item.part} · ${item.kind} · ${item.note}`), label: '다른 모델의 부위 검토',
     amount: findingCurrent(look, layer, item.part, now) ? '' : '지난 결과'
   }))
+  for (const [index, warning] of (look.warnings ?? []).entries()) {
+    checks.push({ ...rigCheck(`look-ignored-${index}`, false, warning), label: '받지 못한 검토 답', amount })
+  }
   if (!checks.length) checks.push({ ...rigCheck('look', true, '두 번 검토한 그림에 새로 알릴 지적이 없습니다.'), amount })
   return [...checks, ...look.accepted.map((item) => ({
     ...rigCheck(`passed-${checkId(item)}`, true, `${item.part} · ${item.kind} · ${item.reason}`), label: '넘어간 지적', amount: '넘기기 기록'
@@ -153,20 +156,37 @@ export async function passRigLook(target: StageTarget, request: PassRigLookReque
   return viewStage(ctx)
 }
 
-function parseAnswer(answer: string, group: string[]): RigLookProblem[] {
-  const match = answer.trim().match(/^```(?:json)?\s*([\s\S]*)\s*```$/)
-  const raw = asRecord(JSON.parse(match?.[1] ?? answer) as unknown, '부위 검토 답')
-  return asArray(raw.problems, '부위 검토 지적').map((value) => {
-    const item = asRecord(value, '부위 검토 지적')
-    const part = asString(item.part, '검토 부위')
-    const kind = asString(item.kind, '지적 종류')
-    const pose = asString(item.pose, '지적 자세')
-    const severity = item.severity
-    if (!group.includes(part) || !kinds.includes(kind) || !poses.includes(pose) || (severity !== 'visible' && severity !== 'minor')) {
-      throw new Error('검토 답에 범위 밖의 부위나 약속과 다른 지적 항목이 있습니다')
+export function parseRigLookAnswer(answer: string, group: string[]): { problems: RigLookProblem[]; warnings: string[]; usable: boolean } {
+  const problems: RigLookProblem[] = []
+  const warnings: string[] = []
+  let rows: unknown[]
+  try {
+    const match = answer.trim().match(/^`{3}(?:json)?\s*([\s\S]*)\s*`{3}$/)
+    const raw = asRecord(JSON.parse(match?.[1] ?? answer) as unknown, '부위 검토 답')
+    rows = asArray(raw.problems, '부위 검토 지적')
+  } catch {
+    return { problems, warnings: ['검토 답을 읽을 수 없습니다.'], usable: false }
+  }
+  for (const [index, value] of rows.entries()) {
+    let name = `${index + 1}번 지적`
+    try {
+      const item = asRecord(value, '부위 검토 지적')
+      const part = asString(item.part, '검토 부위')
+      name += `(${part})`
+      const kind = asString(item.kind, '지적 종류')
+      const pose = asString(item.pose, '지적 자세')
+      const severity = item.severity
+      if (!group.includes(part) || !kinds.includes(kind) || !poses.includes(pose) || (severity !== 'visible' && severity !== 'minor')) {
+        throw new Error('범위 밖의 부위나 약속과 다른 지적입니다.')
+      }
+      const problem = { part, kind, pose, severity, note: asString(item.note, '지적 내용'), both: false } satisfies RigLookProblem
+      if (problems.some((accepted) => key(accepted) === key(problem))) throw new Error('같은 지적이 이미 있습니다.')
+      problems.push(problem)
+    } catch (error) {
+      warnings.push(`${name} 제외. ${error instanceof Error ? error.message : String(error)}`)
     }
-    return { part, kind, pose, severity, note: asString(item.note, '지적 내용'), both: false }
-  })
+  }
+  return { problems, warnings, usable: !rows.length || problems.length > 0 }
 }
 
 export async function completeRigLook(
@@ -179,9 +199,15 @@ export async function completeRigLook(
   const answers = [...asArray(JSON.parse(earlier) as unknown, '부위 검토 답'), last].map((value) => asString(value, '부위 검토 답'))
   if (answers.length !== 2 * groups.length) throw new Error('부위 검토 답의 수가 맞지 않습니다')
   const asks = groups.map((group, i) => ({ group, answers: [answers[2 * i], answers[2 * i + 1]] as [string, string] }))
-  const problems = asks.flatMap(({ group, answers: [a, b] }) => {
-    const first = new Map(parseAnswer(a, group).map((item) => [key(item), item]))
-    const second = new Map(parseAnswer(b, group).map((item) => [key(item), item]))
+  const warnings: string[] = []
+  let usable = false
+  const problems = asks.flatMap(({ group, answers }, index) => {
+    const [first, second] = answers.map((answer, judge) => {
+      const parsed = parseRigLookAnswer(answer, group)
+      usable ||= parsed.usable
+      warnings.push(...parsed.warnings.map((warning) => `${index + 1}번 부위 묶음, ${judge + 1}번째 답. ${warning}`))
+      return new Map(parsed.problems.map((item) => [key(item), item]))
+    })
     return [...new Set([...first.keys(), ...second.keys()])].flatMap((id) => {
       const left = first.get(id), right = second.get(id)
       const found = left?.severity === 'visible' ? left : right?.severity === 'visible' ? right : left ?? right
@@ -189,6 +215,7 @@ export async function completeRigLook(
       return found && (found.severity === 'visible' || both) ? [{ ...found, both }] : []
     })
   })
+  if (!usable) throw new Error(warnings.join(' '))
   const report = readRigCheckReport(await readJson(join(dir, 'look-checks.json')), bodyPartNames(stageBody(asset.meta)))
   await graphLock(asset, async () => {
     guard()
@@ -199,7 +226,7 @@ export async function completeRigLook(
     const accepted = await readAccepted(stageDir)
     const known = new Set(accepted.map(key))
     const shown = problems.filter((item) => !known.has(key(item)))
-    const look: RigLookJson = { rigHash: hashJson(layer), partHashes: lookPartHashes(layer), asks, problems: shown, accepted }
+    const look: RigLookJson = { rigHash: hashJson(layer), partHashes: lookPartHashes(layer), asks, problems: shown, accepted, warnings }
     await writeJsonAtomic(join(stageDir, 'look.json'), look)
     await saveStageArtifacts(ctx, baseDocument, { ...report, proposals: [] })
   })

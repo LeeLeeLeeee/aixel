@@ -196,7 +196,7 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
     const holder = /^[\w-]+$/.test(madeFor) ? await openAsset(lib, madeFor).catch(() => null) : null
     if (holder?.meta.kind !== 'character') throw new Error('들 캐릭터는 이 라이브러리의 캐릭터 에셋으로 골라 주세요')
   }
-  const styleRef = method.id === 'pixel' && !(kind === 'effect' && layered) ? input.styleRef : null
+  const styleRef = !(kind === 'effect' && layered) ? input.styleRef : null
   const create = (material?: AssetHandle) => createAsset(lib, { name, kind, method: method.id, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
     const style = styleRef ? await pinAssetStyle(staged, styleRef) : {}
     const references: KindRequestFile['references'] = []
