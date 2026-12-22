@@ -42,6 +42,8 @@ export interface PlanWorkArgs {
   last: RunView | null
   /** Why it is not known yet whether a drawn sheet is kept (`view` or the runs are being read), or null. */
   reading: string | null
+  /** W144: the runs could not be read: nothing is drawn (and paid for) until they are read again. */
+  runsFailed: { error: unknown; again: () => void } | null
   busy: string | null
   setBusy: (busy: string | null) => void
   setNote: (text: string) => void
@@ -337,6 +339,9 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
     const reason = a.last?.failure?.detail || a.last?.failure?.reason
     state = failed ? `계획 요청 ${a.last!.state === 'failed' ? '실패' : '그만둠'}${reason ? ` · ${reason}` : ''}` : '계획 전'
     next = { id: 'plan-again', label: '계획 다시 요청', run: () => void askPlan(), disabledWhy: a.busy ?? (a.run ? '실행 중' : a.workerWhy) }
+  } else if (plan && !drawn && a.runsFailed && !a.run) {
+    state = `실행 기록 읽기 실패 · ${messageOf(a.runsFailed.error)}`
+    next = { id: 'read-runs', label: '실행 기록 다시 읽기', run: a.runsFailed.again, disabledWhy: a.busy }
   } else if (plan && !drawn) {
     const drawing = a.run && (a.run.task.kind === 'stage' || a.run.task.kind === 'redo')
     state = drawing ? (a.run!.state === 'queued' ? '그리기 대기 중' : `그리는 중 · ${phase ?? length}`) : `계획 확인 · ${length}`
