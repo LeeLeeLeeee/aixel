@@ -35,6 +35,10 @@ export interface PoseWork {
   /** The state is the live work (a calculation, a run, a question): kept over the last note. */
   live: boolean
   overlay?: (at: CanvasAt) => ReactNode
+  fitted?: (at: CanvasAt) => ReactNode
+  /** W132: the fitted 모형 confirmed alone, without 관절 and 부위. Null once confirmed, or when the character has 부위. */
+  confirmModel: WorkspaceCommand | null
+  modelState: string
   checks: WorkspaceCheck[]
   modelMenu: WorkspaceCommand[]
   modelMethods: ReactNode
@@ -81,6 +85,8 @@ export function usePoseWork(p: {
   reload: (editor: boolean) => Promise<unknown>
   reading: boolean
   mapped: boolean
+  /** On the 모형 place: the first 모형 is put down by itself. */
+  modelPlace: boolean
   onModel: () => void
   onBody: (id: string) => void
   onJoints: () => void
@@ -235,6 +241,38 @@ export function usePoseWork(p: {
     return r.message ?? null
   }, '새 손질 판 쓰기 실패')
 
+  // ── 모형만 확정 (W132) ──
+  const modelStage = stage(MANNEQUIN_STAGE)
+  const hasParts = !!stage('06-parts')?.versions.length
+  const needsModel = p.modelPlace && !busy && !p.reading && pose?.status === 'fit' && !!modelStage && !modelStage.draft &&
+    !modelStage.versions.length && !!stage('04-touch')?.versions.length
+  const placed = useRef(false)
+  useEffect(() => {
+    if (!needsModel || placed.current) return
+    placed.current = true
+    void job('모형 맞추는 중', async () => {
+      const r = await prepareModelDraft({ root, assetId })
+      if (!r.ok) throw new Error(r.error)
+      await p.reload(false)
+      return null
+    }, '모형 맞추기 실패')
+  }, [needsModel])
+  const [modelReason, setModelReason] = useState('')
+  const askModel = modelStage?.confirmReason
+  const calculating = calc?.state === 'running' ? '관절과 부위 다시 계산 중' : null
+  const confirmModel: WorkspaceCommand | null = p.modelPlace && modelStage?.draft && !modelStage.draft.matchesLatest && !hasParts ? {
+    id: 'confirm-model', label: '모형만 확정',
+    disabledWhy: busy ?? calculating ?? (p.reading ? '모형 읽는 중' : modelStage.confirmWhy ?? (askModel && !modelReason.trim() ? '확정 까닭 먼저' : null)),
+    run: () => void job('모형 확정 중', async () => {
+      const r = await window.aixelStages.confirmStage({ root, assetId, stageId: MANNEQUIN_STAGE }, modelStage.draft!.documentHash,
+        askModel ? { reason: modelReason.trim(), checks: askModel.checks } : undefined)
+      if (!r.ok) throw new Error(r.error)
+      setModelReason('')
+      await p.reload(true)
+      return '모형을 확정함 · 관절과 부위 없이 방향 그림과 동작을 만들 수 있음'
+    }, '모형 확정 실패')
+  } : null
+
   // ── 확정 ──
   const [reason, setReason] = useState('')
   const [reasonFor, setReasonFor] = useState<string | null>(null)
@@ -261,14 +299,15 @@ export function usePoseWork(p: {
     }) }
   const fitButton = () => { setFailed(null); setFitAsk({ words: '' }) }
   const modelWhy = busy ?? (modelRun || waiting ? '모형 맞추기 결과 먼저 확인' : blocksHold ? '덩어리 결과 먼저 확인' : null)
+  const openModel = () => void job('모형 여는 중', async () => {
+    const result = await prepareModelDraft({ root, assetId })
+    if (!result.ok) throw new Error(result.error)
+    p.onModel()
+    return null
+  }, '모형 열기 실패')
   const fitMethods = <>
     <button type="button" className="ws-btn" disabled={!!modelWhy} title={modelWhy ?? undefined}
-      onClick={() => void job('모형 여는 중', async () => {
-        const result = await prepareModelDraft({ root, assetId })
-        if (!result.ok) throw new Error(result.error)
-        p.onModel()
-        return null
-      }, '모형 열기 실패')}>모형 맞추기</button>
+      onClick={openModel}>모형 맞추기</button>
     <RunButton pick={runChoice} className="ws-btn" label="AI로 모형 맞추기" disabled={!!modelWhy}
       title={modelWhy ?? undefined} onClick={fitButton} />
   </>
@@ -350,6 +389,8 @@ export function usePoseWork(p: {
         <button type="button" className="ws-btn" disabled={!!busy} onClick={() => void upstream('fresh')}>처음부터 다시</button>
       </> : pose?.upstream ? <span className="wa-bar-text">픽셀 손질 {pose.upstream.used.version}판 기준 · 최신 아님</span> : null}
       {!p.mapped && askReason && canConfirm ? reasonField : null}
+      {confirmModel && askModel ? <input className="ws-input" aria-label="모형 확정 까닭" placeholder="그대로 확정하는 까닭" title={askModel.text} maxLength={200}
+        value={modelReason} onChange={(e) => setModelReason(e.target.value)} /> : null}
     </>
     if (modelRun) {
       state = modelRun.state === 'queued' ? 'AI 대기 중' : 'AI가 모형 맞추는 중'
@@ -418,7 +459,14 @@ export function usePoseWork(p: {
     live = true
   }
   const overlay = waiting && result?.afterPreview ? (at: CanvasAt) => <ModelCandidate src={result.afterPreview!} at={at} opacity={opacity} /> : undefined
-  return { bar, next, state, live, overlay, checks, modelMenu, modelMethods: fitMethods, dialog, refit, recutActions,
+  const guide = modelStage?.model?.guide
+  const fitted = guide ? (at: CanvasAt) => <button type="button" className="wa-candidate wa-fitted" aria-label="맞춘 모형" disabled={!!modelWhy}
+    title="눌러서 끌어 고치기" style={{ width: at.width * at.zoom, height: at.height * at.zoom }} onPointerDown={(e) => e.stopPropagation()} onClick={openModel}>
+    <img src={guide} alt="" draggable={false} style={{ left: 0, top: 0, width: '100%', height: '100%' }} />
+  </button> : undefined
+  const modelState = failed ?? busy ?? calculating ?? (calcFailed ? `관절과 부위 계산 실패 · ${calcFailed}`
+    : confirmModel ? askModel?.text ?? '모형을 그림에 맞춤 · 확정 전' : '모형 확정')
+  return { bar, next, state, live, overlay, fitted, confirmModel, modelState, checks, modelMenu, modelMethods: fitMethods, dialog, refit, recutActions,
     onReason: askReason && canConfirm && !busy ? openReason : undefined,
     reasonField: reasonOpen && askReason && canConfirm ? reasonField : null,
     guideDetails: () => setGuideOpen(true),

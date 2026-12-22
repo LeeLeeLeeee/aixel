@@ -712,7 +712,7 @@ export const stepWords = {
 export const goalWords = {
   title: '이 캐릭터의 목표',
   stand: { label: '서 있기만', hint: '몸 단계 선택' },
-  move: { label: '움직임까지', hint: '모형 · 관절 추천' },
+  move: { label: '움직임까지', hint: '모형 추천' },
   note: '목표는 「추천」과 「선택」만 바꾼다. 단계와 판은 그대로다.'
 } as const
 
@@ -727,7 +727,7 @@ export const mapWords = {
   wait: '기다리는 동안 다른 단계를 열어도 된다',
   stale: '앞 단계에 새 판이 있다',
   choose: '앞 단계에 새 판이 있다 · 어느 판을 쓸지 골라 주세요',
-  bodyFirst: '몸을 확정하면 열림', modelFirst: '모형을 맞추면 열림', touchFirst: '기준 그림을 확정하면 열림',
+  bodyFirst: '모형을 확정하면 열림', modelFirst: '모형을 맞추면 열림', jointsFirst: '모형에서 「관절로」를 누르면 열림', touchFirst: '기준 그림을 확정하면 열림',
   absent: '손질에서 단계를 더하면 열림', stand: '이 캐릭터는 서 있기 한 컷이 필요 없다',
   import: 'game-workbench에서 「aixel에서 가져오기」를 연다', closeSend: '확인 칸 닫기',
   newMotion: (name: string) => '새 동작 · ' + name,

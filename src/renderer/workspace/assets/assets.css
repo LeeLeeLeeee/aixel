@@ -49,6 +49,7 @@
 .ws-timeline .wa-span { width: calc(100% + 2px); }
 .wa-candidate { overflow: hidden; }
 .wa-candidate img { position: absolute; image-rendering: pixelated; max-width: none; }
+.wa-fitted { padding: 0; border: 0; background: none; opacity: 0.6; pointer-events: auto; cursor: pointer; }
 /* W81 joint 첫 맞춤: the 모형 over the picture before the 관절 exist. */
 .wa-pose-first-picture { position: relative; width: 320px; height: 320px; }
 .wa-pose-first-picture img, .wa-pose-first-picture .wa-candidate { position: absolute; left: 0; top: 0; width: 320px; height: 320px; image-rendering: pixelated; object-fit: contain; }

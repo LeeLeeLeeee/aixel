@@ -1,4 +1,5 @@
 import { configurationRoot } from '../asset'
+import { DIRECTIONS_MODEL_WHY } from '../../shared/characterTasks'
 import { isArmPose, isPortrait, readCharacterComposition, readInitialPose } from '../../shared/initialPose'
 import { readFile, realpath } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
@@ -139,7 +140,7 @@ export async function bodyBaseDirection(asset: AssetHandle, touch?: PixelDocumen
 export async function directionsModelWhy(ctx: StageContext): Promise<string | null> {
   const { meta } = ctx.asset
   if (ctx.id !== DIRECTIONS_STAGE || !meta.mannequin || (!meta.partRig && meta.directionSet !== 'quarter')) return null
-  return await new StageStore(ctx.asset, MANNEQUIN_STAGE).latestVersion() ? null : '모형 단계를 확정하면 방향 그림을 그릴 수 있습니다.'
+  return await new StageStore(ctx.asset, MANNEQUIN_STAGE).latestVersion() ? null : DIRECTIONS_MODEL_WHY
 }
 
 /** 「방향 그림 더하기」: gives the asset a direction set, so 07 joins its stages after 04 (or 06). */

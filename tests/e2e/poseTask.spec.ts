@@ -97,11 +97,11 @@ test('녹 병정 · 디자인을 다시 골라 손질한 뒤 자세 확인 검�
       await ground.press('ArrowRight')
       await expect(page.locator('.mq-history')).toContainText('바닥 기준점')
       await returnToModel.click()
-      await expect(next).toHaveText(/관절로|관절과 부위 준비/)
+      await expect(next).toHaveText('모형만 확정')
       expect((await readTodos()).rows.map(({ problem }) => problem)).not.toEqual(
         expect.arrayContaining([expect.stringContaining('손질 기준 그림이 없습니다.')])
       )
-      await next.click()
+      await button(page, '관절로').click()
       await expect(next).toHaveText('부위로', { timeout: 90_000 })
       await next.click()
       await readyToConfirm()

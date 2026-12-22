@@ -1,6 +1,6 @@
 import { isArmPose, isPortrait } from '../../shared/initialPose'
 import { configurationRoot } from '../asset'
-import { activePoseInputs, POSE_GUIDE_RECUT, POSE_TASK_CONFIRM_WHY, poseGuidesChanged, readPoseBaseline, resolveStageSource } from './taskInputs'
+import { activePoseInputs, confirmsWithPose, POSE_GUIDE_RECUT, POSE_TASK_CONFIRM_WHY, poseGuidesChanged, readPoseBaseline, resolveStageSource } from './taskInputs'
 import type { PoseDraftInputs } from '../stage'
 import { SCENE_METHOD, SCENE_STAGES } from '../../shared/scene'
 import { randomUUID } from 'node:crypto'
@@ -1149,7 +1149,7 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
         || (ctx.id === DIRECTIONS_STAGE && id.endsWith('-ground')))?.text ?? confirmWhy({
       ...facts, design: ctx.id === DESIGN, duplicateScript, blocked, confirmReason: !!confirmReason,
       rigBodyWhy: artifacts.checks.find(({ id, ok }) => id === 'rigBody' && !ok)?.text ?? null
-    }) ?? (pose ? POSE_TASK_CONFIRM_WHY : null),
+    }) ?? (await confirmsWithPose(ctx.asset, ctx.id, ready?.origin) ? POSE_TASK_CONFIRM_WHY : null),
     redoWhy: lostInput ?? (guidePending ? POSE_GUIDE_RECUT : null) ?? poseWhy ?? inputProblem ?? await directionsModelWhy(ctx) ?? (upstream.length ? '바뀐 앞 판을 어떻게 쓸지 골라 주세요.' :
       missingInput && !ready ? '앞 단계를 먼저 확정해 주세요.' : null),
     kindPanel: await kindPanelView(ctx.asset, ctx.def, 'kind' in artifacts ? artifacts.kind : undefined, await needsFirstRun(ctx, versions.length, ready?.document ?? null),
@@ -1338,13 +1338,13 @@ export async function confirmPixelStageInLock(ctx: StageContext, seenHash: strin
   if (!draft || draft.origin?.pending || documentHash(draft.document) !== seenHash) {
     throw new Error('확정하려던 사이 작업본이 바뀌었습니다. 바뀐 작업본을 보고 다시 확정해 주세요.')
   }
-  if (activePoseInputs(ctx.id, draft.origin)) throw new Error(POSE_TASK_CONFIRM_WHY)
+  if (await confirmsWithPose(ctx.asset, ctx.id, draft.origin)) throw new Error(POSE_TASK_CONFIRM_WHY)
   const view = await viewStage(ctx)
   if (view.confirmWhy && !(again && view.confirmWhy === ALREADY_CONFIRMED)) throw new Error(view.confirmWhy)
   const checked = confirmNote(view, note)
   // M19: the keys the view above actually left out (judged under the graph lock).
   const off = (view.checksOff ?? []).map(({ key }) => key)
-  await store(ctx).commitVersion('human', undefined, seenHash, (current) => {
+  const version = await store(ctx).commitVersion('human', undefined, seenHash, (current) => {
     if (hashJson(current) !== hashJson(draft)) throw new Error('작업본의 시작 판이나 편집 기록이 바뀌었습니다.')
   }, view.design?.candidates.at(-1)?.number, checked, undefined, off, kindPixelization)
   // M10f: each drawn direction of a character with a 모형 gets its 08 부위 stage (kept once made: its versions stay).
@@ -1353,7 +1353,13 @@ export async function confirmPixelStageInLock(ctx: StageContext, seenHash: strin
     ctx.asset.meta.directionParts = [...new Set([...(ctx.asset.meta.directionParts ?? []), ...drawn])]
     await saveAssetMeta(ctx.asset)
   }
-  if (ctx.id === MANNEQUIN_STAGE) await saveConfirmedModelSettings(ctx.asset, draft.document)
+  if (ctx.id !== MANNEQUIN_STAGE) return
+  // W132: a 모형 confirmed alone is a fitted one; 관절 and 부위 made later start from this version.
+  const { origin } = draft
+  if (origin?.pose) await store(ctx).withLock(() => store(ctx).alignOriginInLock(draft, {
+    ...origin, startedFrom: versionRef(ctx.asset, version), pose: { ...origin.pose!, initialModel: null }
+  }))
+  await saveConfirmedModelSettings(ctx.asset, draft.document)
 }
 
 export async function saveConfirmedModelSettings(asset: AssetHandle, document: PixelDocument): Promise<void> {

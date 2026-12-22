@@ -27,9 +27,8 @@ export function ModelNextActions({ rigged, parts, onStage, onMotions, onAddParts
   )
   return (
     <div className="sc-actions" role="group" aria-label="모형 확정 다음 단계">
-      {parts && parts.versions.length > 0 && parts.state !== 'upstream-changed' ? (
-        <button type="button" className="btn btn-sm" onClick={onMotions}>동작 고르기</button>
-      ) : RIG_STAGES.map((stageId) => (
+      {(!parts?.versions.length || parts.state !== 'upstream-changed') && <button type="button" className="btn btn-sm" onClick={onMotions}>동작 고르기</button>}
+      {parts && parts.versions.length > 0 && parts.state !== 'upstream-changed' ? null : RIG_STAGES.map((stageId) => (
         <button type="button" className="btn btn-sm" key={stageId} onClick={() => onStage(stageId)}>{RIG_STAGE_LABELS[stageId]}</button>
       ))}
     </div>

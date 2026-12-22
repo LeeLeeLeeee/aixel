@@ -242,6 +242,13 @@ describe('픽셀 캐릭터 단계 지도', () => {
     expect(next(0, [stood], 'stand')).toBe('send')
   })
 
+  it('W132: 부위 없는 캐릭터는 방향 그림 뒤에 방향별 부위 대신 동작을 추천한다', () => {
+    const directions = stage(DIRECTIONS_STAGE, 1)
+    directions.versions[0].directionPictures = [{ direction: 's', kind: 'base' }, { direction: 'e', kind: 'drawn' }] as unknown as StageView['directionPictures']
+    const view = character([...drawing, stage('mannequin', 1), stage('05-joints'), stage('06-parts'), directions, stage(directionPartsStage('e'))])
+    expect(nextAfterDirections('move', characterSteps({ ...view, goal: 'move' }, []), view, [])).toBe('new')
+  })
+
   it('한쪽 동작이 확정되면 게임이 뒤집어 쓰는 반대쪽 동작과 부위는 남은 일로 세지 않는다', () => {
     const directions = stage('07-directions', 1, { '06-parts': 1 })
     directions.versions[0].directionPictures = [
@@ -267,27 +274,28 @@ describe('픽셀 캐릭터 단계 지도', () => {
 
   it('방향 화면은 게임이 뒤집어 쓰는 쪽의 부위를 확정하라고 하지 않는다', () => {
     const right: MotionSummary = { ...walk, version: 1, hasDraft: false, stageId: 'motion-e', name: '걷기-e', direction: { dir: 'e', of: '걷기' } }
-    const rows = (motions: MotionSummary[]) => renderToStaticMarkup(createElement(DirectionRows, {
+    const rows = (motions: MotionSummary[], base = 1) => renderToStaticMarkup(createElement(DirectionRows, {
       current: '07-directions', directions: { ...stage('07-directions', 1), directionBase: 's' }, slots: [], set: 'top-down', pictures: [],
-      parts: [stage('06-parts', 1), stage(directionPartsStage('e'), 1), stage(directionPartsStage('w'))],
+      parts: [stage('06-parts', base), stage(directionPartsStage('e'), base), stage(directionPartsStage('w'))],
       motions, onStage: () => {}, onMotions: () => {}, motionWhy: null
     }))
     expect(rows([])).toContain('왼쪽 · 부위 확정 필요')
     expect(rows([right])).not.toContain('부위 확정 필요')
+    expect(rows([], 0)).not.toContain('부위 확정 필요')
     // The parts row itself stays, to draw the left side apart.
     expect(rows([right])).toContain('왼쪽 · 만들기 전')
     expect(rows([{ ...right, name: '대기-e', direction: { dir: 'e', of: '대기' } }])).toContain('왼쪽 · 부위 확정 필요')
   })
 
-  it('서 있기가 필요하고 부위 판이 없으면 모형 · 관절 · 부위가 필요하다', () => {
+  it('서 있기가 필요하면 모형만 필요하고 관절과 부위는 선택이다', () => {
     const kinds = (view: CharacterTasksView, required: boolean, motions: MotionSummary[] = []) =>
       characterSteps(view, motions, undefined, { initialStandRequired: required }).filter((s) => s.group === 'body').map((s) => s.status)
     const graphless = character(drawing)
-    expect(kinds(graphless, true)).toEqual(['필요', '필요', '필요'])
+    expect(kinds(graphless, true)).toEqual(['필요', '선택', '선택'])
     expect(characterSteps(graphless, [], undefined, { initialStandRequired: true }).find((s) => s.kind === 'blocks')).toMatchObject({ add: true })
     expect(nextAfterBasis('stand', characterSteps(graphless, [], undefined, { initialStandRequired: true }))).toBe('stand')
     expect(kinds(graphless, false)).toEqual(['선택', '선택', '선택'])
-    expect(kinds({ ...character([...drawing, stage('mannequin', 1), stage('05-joints'), stage('06-parts')]), goal: 'move' }, true)).toEqual(['끝', '필요', '필요'])
+    expect(kinds({ ...character([...drawing, stage('mannequin', 1), stage('05-joints'), stage('06-parts')]), goal: 'move' }, true)).toEqual(['끝', '선택', '선택'])
     expect(kinds(character([...drawing, ...body(2)]), true)).toEqual(['끝', '끝', '끝'])
     expect(kinds(character([...drawing, stage('mannequin'), stage('05-joints'), stage('06-parts')]), true, [{ ...walk, name: '대기', version: 1 }]))
       .toEqual(['선택', '선택', '선택'])

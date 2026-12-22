@@ -228,7 +228,7 @@ test('B9 · 몸이 없으면 모형으로 가고 대기 틀이 없는 몸은 잠
       await expect(next).toHaveText('서 있기 만들기')
       await next.click()
       await expect(page.locator('.ws-map [data-tab=blocks]')).toHaveAttribute('aria-current', 'step')
-      await expect(page.getByText('서 있기는 모형 자세로 그립니다. 모형, 관절, 부위를 먼저 확정해 주세요.')).toBeVisible()
+      await expect(page.getByText('서 있기는 모형 자세로 그립니다. 모형을 먼저 확정해 주세요.')).toBeVisible()
       expect((await openAsset(fixture.library, asset.meta.assetId)).meta.motions).toEqual({})
       await button(page, '라이브러리').click()
       await button(page, '물고기 연습').click()

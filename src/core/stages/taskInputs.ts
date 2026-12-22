@@ -32,6 +32,15 @@ export function activePoseInputs(stageId: string, origin: DraftOrigin | undefine
   return origin.inputs.some(({ stageId: id }) => id === confirmedInput) ? undefined : origin.pose
 }
 
+/**
+ * W132: a 자세 확인 draft its own stage may not confirm. The 모형 may be confirmed alone until the character has 부위,
+ * so 방향 그림 and motions need none; with 부위 the three stay together.
+ */
+export async function confirmsWithPose(asset: AssetHandle, stageId: string, origin: DraftOrigin | undefined): Promise<boolean> {
+  if (!activePoseInputs(stageId, origin)) return false
+  return stageId !== MANNEQUIN_STAGE || (await new StageStore(asset, PARTS).listVersions()).length > 0
+}
+
 export async function readPoseDraft(asset: AssetHandle, stageId: string): Promise<DraftFile<PixelDocument> | null> {
   const stage = new StageStore<PixelDocument>(asset, stageId)
   return await stage.hasDraft() ? stage.readDraft() : null

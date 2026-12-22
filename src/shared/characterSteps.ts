@@ -160,7 +160,7 @@ export function characterSteps(view: CharacterTasksView, motions: MotionSummary[
   }
   const body = characterGoal(view, motions) === 'move' ? '추천' : '선택'
   stage('body', 'blocks', MANNEQUIN_STAGE, body)
-  stage('body', 'joints', joints, body)
+  stage('body', 'joints', joints, '선택')
   stage('body', 'pose', parts, '선택')
   const standing = standingMotion(motions)
   const stands = standsInGame(motions.map(({ name, version, direction }) => ({ name, confirmed: !!version, direction: !!direction })), view.baseMotions ?? [])
@@ -179,9 +179,10 @@ export function characterSteps(view: CharacterTasksView, motions: MotionSummary[
       ...(m.version === null && !busy && !(m.mirroredFrom && !m.hasDraft) && { need: m.hasDraft ? '확정 필요' as const : '그림 필요' as const }),
       needsChoice, stale: staleConfirmed.has(m.stageId) })
   }
-  // B9: 서 있기 draws the 모형's pose with the 06 parts, so a needed one needs the body stages it does not have yet.
-  if (steps.some(({ kind, status }) => kind === 'stand' && status === '필요') && !last(parts)) {
-    for (const step of steps) if (step.group === 'body' && (step.status === '추천' || step.status === '선택')) step.status = '필요'
+  // B9·W132: 서 있기 is drawn from the 모형's pose, so a needed one needs the 모형. 관절 and 부위 stay optional.
+  if (steps.some(({ kind, status }) => kind === 'stand' && status === '필요')) {
+    const model = steps.find(({ kind }) => kind === 'blocks')!
+    if (model.status === '추천' || model.status === '선택') model.status = '필요'
   }
   steps.push({ id: 'new', group: 'motions', kind: 'new', status: null, running: running.has('new') })
   const directionStageId = improvement.directionStageId
@@ -215,6 +216,7 @@ export function sideMirrored(base: Direction, direction: Direction, motions: rea
 /**
  * The next action once the direction pictures (or one direction's 부위) are confirmed; `send` only when nothing is left.
  * `motions` includes the direction motions: a side the game mirrors from a confirmed motion needs no 부위 of its own.
+ * W132: a character without 부위 is drawn whole in every direction, so none are left to make.
  */
 export function nextAfterDirections(goal: CharacterGoal, steps: readonly CharacterStep[], view: CharacterTasksView, motions: readonly MotionSummary[]): string {
   const next = nextAfterBasis(goal, steps)
@@ -222,9 +224,9 @@ export function nextAfterDirections(goal: CharacterGoal, steps: readonly Charact
   const stages = new Map(view.stages.map((stage) => [stage.def.id, stage]))
   const drawn = stages.get(DIRECTIONS_STAGE)?.versions.at(-1)?.directionPictures ?? []
   const base = drawn.find(({ kind }) => kind === 'base')?.direction
-  const parts = drawn.filter(({ kind, direction }) => kind === 'drawn' && !(base && sideMirrored(base, direction, motions))).map(({ direction }) => directionPartsStage(direction))
+  const directionParts = !stages.get(parts)?.versions.length ? undefined : drawn.filter(({ kind, direction }) => kind === 'drawn' && !(base && sideMirrored(base, direction, motions))).map(({ direction }) => directionPartsStage(direction))
     .find((id) => stages.get(id)?.versions.length === 0)
-  if (parts) return parts
+  if (directionParts) return directionParts
   const moves = steps.some(({ kind, status }) => kind === 'motion' && status === '끝') || view.baseMotions?.some((name) => !standingName(name))
   return next === 'new' && moves ? 'send' : next
 }

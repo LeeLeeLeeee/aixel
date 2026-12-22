@@ -1,4 +1,4 @@
-import { access, readdir, readFile, writeFile } from 'node:fs/promises'
+import { access, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { applyValueChange, isValueChange } from '../../src/core/edits'
@@ -633,10 +633,41 @@ describe.skipIf(!pythonPath)('자세 확인 일', { timeout: 60_000 }, () => {
     expect(rigLayer((await joints.readDraft()).document)?.skeleton).toEqual(skeleton)
   })
 
+  it('W132: 모형만 확정한 뒤 관절과 부위를 함께 확정하면 그 모형 판을 그대로 쓴다', async () => {
+    const { asset, target, modelStage, joints, parts, current, confirm } = await preparedPose()
+    // As a new character starts: the 모형 the app put down, with no 관절 or 부위 yet.
+    for (const stage of [modelStage, joints, parts]) await rm(stage.dir, { recursive: true })
+    await preparePose(target, { kind: 'model' }, options)
+    const pose = async () => (await readCharacterTasks(target)).pose
+    expect((await pose())?.status).toBe('fit')
+    const model = { ...target, stageId: MANNEQUIN_STAGE }
+    const hash = documentHash((await modelStage.readDraft()).document)
+    const { confirmReason } = (await readCharacterTasks(target)).stages.find(({ def }) => def.id === MANNEQUIN_STAGE)!
+    const first = await confirmStage(model, hash, confirmReason ? { reason: '그대로 씀', checks: confirmReason.checks } : undefined)
+    expect(first.versions).toHaveLength(1)
+    expect(first.confirmWhy).toBe('이미 확정한 판입니다.')
+    expect((await pose())?.status).toBe('calculate')
+    expect(await parts.latestVersion()).toBeNull()
+
+    await preparePose(target, { kind: 'calculate' }, options)
+    expect((await current()).confirmWhy).toBeNull()
+    await confirm()
+    expect(await modelStage.listVersions()).toEqual([1])
+    expect((await joints.latestVersion())?.inputs).toContainEqual(versionRef(asset, await modelStage.readVersion(1)))
+
+    // With 부위 the three stay together, as before.
+    const draft = await modelStage.readDraft()
+    await modelStage.replaceDraft({ ...draft.document, layers: draft.document.layers.map((item) => ({ ...item, name: '다시' })) }, 'human',
+      { ...draft.origin!, startedFrom: draft.origin!.pose!.touch }, draft)
+    await expect(confirmStage(model, documentHash((await modelStage.readDraft()).document))).rejects.toThrow('함께 확정합니다')
+  })
+
   it('W4-01: 자세 확인 작업본은 옛 단계 화면에서 미리 확정을 끄고 까닭을 말하며, 자세 확인 일은 그대로 확정한다', async () => {
     const { target, current, confirm } = await preparedPose()
     const stages = (await readCharacterTasks(target)).stages
-    for (const id of [MANNEQUIN_STAGE, JOINTS, PARTS]) {
+    // W132: the 모형 may go alone while the character has no 부위.
+    expect(stages.find(({ def }) => def.id === MANNEQUIN_STAGE)?.confirmWhy).toBeNull()
+    for (const id of [JOINTS, PARTS]) {
       expect(stages.find(({ def }) => def.id === id)?.confirmWhy).toBe('자세 확인 일에서 모형, 관절, 부위를 함께 확정합니다.')
     }
     expect((await current()).confirmWhy).toBeNull()
@@ -1053,7 +1084,6 @@ describe.skipIf(!pythonPath)('자세 확인 일', { timeout: 60_000 }, () => {
     const modelStage = new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE)
     await modelStage.createDraft(model, 'human', { inputs: [touchRef], startedFrom: touchRef })
     await preparePose(target, { kind: 'model' }, options)
-    await expect(confirmStage({ ...target, stageId: MANNEQUIN_STAGE }, documentHash((await modelStage.readDraft()).document))).rejects.toThrow('자세 확인')
     const abort = new AbortController()
     await expect(preparePose(target, { kind: 'calculate' }, { ...options, signal: abort.signal, progress: (message) => {
       if (message === '부위 계산을 마쳤습니다') abort.abort(new Error('부위 계산 중단'))
