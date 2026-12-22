@@ -3,7 +3,7 @@
 // 3. 자세 넷의 잡는 점과 끝점. 4. 픽셀 이펙트의 기준점과 반복.
 // 각각 끌기 · Esc · 방향키 · 되돌리기를 저장된 작업본으로 확인하고, 1440×900과 1280×760에서 넘치지 않는지 본다.
 // AIXEL_E2E_SHOTS: 화면을 찍어 둘 폴더.
-import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -21,10 +21,12 @@ import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { createMotion } from '../../src/core/stages/motions'
 import { acceptPixelStage, prepareStageRun, runPixelStage } from '../../src/core/stages/runs'
-import { openStage, versionRef } from '../../src/core/stages/state'
-import { EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE, type KindFinish, type PropView } from '../../src/shared/kinds'
+import { openStage, setFinish, versionRef } from '../../src/core/stages/state'
+import { EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE, PROP_LIGHT_COLORS, type KindFinish, type PropView } from '../../src/shared/kinds'
+import { STAGE_IPC } from '../../src/shared/stages'
 import { requirePrereqs } from './prereqs'
 import { tallCopy } from './w81AssetFixture'
+import { pauseIpc } from './taskFixture'
 import { onboarding } from './w74LnFixture'
 
 requirePrereqs('python')
@@ -78,7 +80,7 @@ async function drag(page: Page, name: string, dx: number, dy: number, { escape =
   if (escape) await page.waitForTimeout(500)
 }
 
-async function withApp(root: string, temp: string, work: (page: Page) => Promise<void>): Promise<void> {
+async function withApp(root: string, temp: string, work: (page: Page, app: ElectronApplication) => Promise<void>): Promise<void> {
   const user = join(temp, 'user')
   await mkdir(user, { recursive: true })
   await writeFile(join(user, 'stage-settings.json'), JSON.stringify({ defaultTool: 'codex', agyDraw: false, pythonPath }))
@@ -87,7 +89,7 @@ async function withApp(root: string, temp: string, work: (page: Page) => Promise
     const page = await app.firstWindow()
     page.setDefaultTimeout(15_000)
     await page.setViewportSize({ width: 1280, height: 760 })
-    await work(page)
+    await work(page, app)
   } finally {
     await app.close()
   }
@@ -134,7 +136,7 @@ test('손에 쥔 아이템을 다른 손으로 끌고 그리는 순서를 캐릭
       const finish = (await item.readDraft()).document.finish
       return finish?.kind === 'item' ? finish.hold ?? null : null
     }
-    await open(async (page) => {
+    await open(async (page, app) => {
       await openAt(page, '짧은 막대', '마무리')
       await button(page, '손에 쥔 참고').click()
       const held = button(page, '쥐는 손 끌기')
@@ -156,7 +158,6 @@ test('손에 쥔 아이템을 다른 손으로 끌고 그리는 순서를 캐릭
       await expect(select).toHaveValue(other)
       await undo(page).click()
       await expect.poll(hold).toBeNull()
-      await expect(held).toBeEnabled()
       await held.focus()
       await page.keyboard.press(by.x < 0 ? 'ArrowLeft' : 'ArrowRight')
       await expect.poll(hold).toMatchObject({ hand: other })
@@ -169,6 +170,15 @@ test('손에 쥔 아이템을 다른 손으로 끌고 그리는 순서를 캐릭
       if (shots) await page.screenshot({ path: join(shots, '01-쥐는-손-바꾼-뒤.png') })
       await page.locator('.f3-kind-properties label').filter({ hasText: '그리는 순서' }).locator('select').selectOption('')
       await expect.poll(hold).toEqual({ hand: other })
+      // 저장하는 사이에 누른 것도 차례로 저장된다.
+      const saving = await pauseIpc(app, STAGE_IPC.setFinish)
+      await select.selectOption(side)
+      await saving.wait()
+      await next.click()
+      await held.focus()
+      await page.keyboard.press(by.x < 0 ? 'ArrowLeft' : 'ArrowRight')
+      await saving.resume()
+      await expect.poll(hold).toEqual({ hand: other, layer: expect.stringMatching(/front|back/) })
     })
   } finally {
     await fixture.dispose()
@@ -197,7 +207,7 @@ for (const view of ['side', 'quarter'] as const satisfies readonly PropView[]) {
         const saved = (await store.readDraft()).document.finish
         return saved?.kind === 'prop' ? saved.light : null
       }
-      await withApp(root, temp, async (page) => {
+      await withApp(root, temp, async (page, app) => {
         await openAt(page, '등불', '마무리')
         await button(page, '빛 반지름').click()
         await fits(page, `02-빛-반지름-${view}`, ['빛 반지름 끌기'])
@@ -231,6 +241,36 @@ for (const view of ['side', 'quarter'] as const satisfies readonly PropView[]) {
         await undo(page).click()
         await expect.poll(light).toEqual({ ...finish.light, radius: 41 })
 
+        // 저장하는 사이에 누른 방향키, 색, 숫자, 되돌리기가 모두 남는다. 이어 누른 방향키는 한 번에 저장된다.
+        const saving = await pauseIpc(app, STAGE_IPC.setFinish)
+        await button(page, '빛 반지름 끌기').focus()
+        await page.keyboard.press('ArrowRight')
+        await saving.wait()
+        await page.keyboard.press('ArrowRight')
+        await page.keyboard.press('ArrowRight')
+        await page.getByRole('group', { name: '빛 색' }).getByRole('button', { name: '흰색' }).click()
+        await field.fill('60')
+        await field.press('Enter')
+        await expect(field).toHaveValue('60')
+        await undo(page).click()
+        await expect(field).toHaveValue('44')
+        await saving.resume()
+        await expect.poll(light).toEqual({ ...finish.light, radius: 44, color: PROP_LIGHT_COLORS.white })
+        for (let i = 0; i < 3; i++) await undo(page).click()
+        await expect.poll(light).toEqual({ ...finish.light, radius: 41 })
+        // 다른 곳에서 바뀌어 저장이 거절되면 까닭과 바뀐 값이 보인다.
+        const refused = await pauseIpc(app, STAGE_IPC.setFinish, { before: true })
+        await button(page, '빛 반지름 끌기').focus()
+        await page.keyboard.press('ArrowRight')
+        await refused.wait()
+        const target = { root, assetId: asset.meta.assetId, stageId: '05-prop' }
+        const elsewhere = await openStage(target)
+        await setFinish(target, { ...finish, light: { ...finish.light!, radius: 50 } }, elsewhere.draft!.documentHash)
+        await refused.resume()
+        await expect(page.locator('.ws-note').first()).toHaveText('화면을 연 뒤 작업본이 바뀌었습니다. 다시 열어 주세요')
+        await expect(field).toHaveValue('50')
+        await undo(page).click()
+        await expect.poll(light).toEqual({ ...finish.light, radius: 41 })
         // 고른 것의 숫자칸만 보이고, 값을 넣거나 영역 단추를 누르면 바로 저장한다.
         const box = async () => {
           const saved = (await store.readDraft()).document.finish
@@ -239,12 +279,10 @@ for (const view of ['side', 'quarter'] as const satisfies readonly PropView[]) {
         await button(page, '충돌 편집').click()
         await expect(page.getByRole('spinbutton')).toHaveCount(4)
         const wide = page.getByRole('spinbutton', { name: '너비' })
-        await expect(wide).toBeEnabled()
         await wide.fill('6')
         await wide.press('Enter')
         await expect.poll(box).toEqual({ ...finish.collision, width: 6 })
         const base = page.getByRole('button', { name: /^기본 영역/ })
-        await expect(base).toBeEnabled()
         await base.click()
         await expect.poll(box).toMatchObject({ x: 0, width })
         await expect(base).toBeDisabled()
@@ -324,7 +362,7 @@ test('네 자세의 잡는 점과 끝점을 그림 위에서 끌고, 없는 점�
       return finish.poses
     }
     const before = await poses()
-    await withApp(root, temp, async (page) => {
+    await withApp(root, temp, async (page, app) => {
       await openAt(page, '막대', '자세')
       const names = await page.locator('.fd-pose > figcaption').allTextContents()
       expect(names).toHaveLength(4)
@@ -356,21 +394,29 @@ test('네 자세의 잡는 점과 끝점을 그림 위에서 끌고, 없는 점�
       await expect(page.getByRole('spinbutton', { name: 'x', exact: true })).toHaveValue(String(moved.x))
       await undo(page).click()
       await expect.poll(poses).toEqual(before)
-      await expect(button(page, tip)).toBeEnabled()
       await button(page, tip).focus()
       await page.keyboard.press('ArrowLeft')
       await expect.poll(async () => (await poses()).held.tip).toEqual({ ...end!, x: end!.x - 1 })
-      // The handle keeps the focus while it saves, so the arrow keys go on.
-      await expect(button(page, tip)).toBeEnabled()
+      // The handle keeps the focus, so the arrow keys go on.
       await page.keyboard.press('ArrowLeft')
       await expect.poll(async () => (await poses()).held.tip).toEqual({ ...end!, x: end!.x - 2 })
-      await expect(undo(page)).toBeEnabled()
       await undo(page).click()
       await expect.poll(async () => (await poses()).held.tip).toEqual({ ...end!, x: end!.x - 1 })
-      await expect(undo(page)).toBeEnabled()
       await undo(page).click()
       await expect.poll(poses).toEqual(before)
-      await expect(button(page, tip)).toBeEnabled()
+      // 저장하는 사이에 누른 방향키와 다른 컷의 점 끌기가 모두 남는다.
+      const saving = await pauseIpc(app, STAGE_IPC.setFinish)
+      await button(page, tip).focus()
+      await page.keyboard.press('ArrowLeft')
+      await saving.wait()
+      await page.keyboard.press('ArrowUp')
+      const other = before.raised
+      await drag(page, `${names[1]} · 끝점 끌기`, 0, (other.grip!.y > other.tip!.y ? 1 : -1) * scale, { alt: true })
+      await saving.resume()
+      await expect.poll(poses).toEqual({ ...before, held: { ...before.held, tip: { x: end!.x - 1, y: end!.y - 1 } },
+        raised: { ...other, tip: { ...other.tip!, y: other.tip!.y + (other.grip!.y > other.tip!.y ? 1 : -1) } } })
+      for (let i = 0; i < 3; i++) await undo(page).click()
+      await expect.poll(poses).toEqual(before)
       // Taken off, then dropped back from beside the picture; a drop outside places nothing.
       await button(page, tip).focus()
       await button(page, '점 빼기').click()
@@ -423,7 +469,7 @@ test('픽셀 이펙트의 기준점을 끌고 시간표에서 반복을 바꾼�
       const saved = (await store.readDraft()).document.finish
       return saved?.kind === 'effect' ? { anchor: saved.anchor, loop: saved.loop } : null
     }
-    await withApp(root, temp, async (page) => {
+    await withApp(root, temp, async (page, app) => {
       await openAt(page, '불씨', '마무리')
       await button(page, '마무리').last().click()
       await expect(button(page, '기준점 끌기')).toBeEnabled({ timeout: 30_000 })
@@ -456,36 +502,71 @@ test('픽셀 이펙트의 기준점을 끌고 시간표에서 반복을 바꾼�
       await expect.poll(finish).toEqual({ anchor: { x: 11, y: 10 }, loop: true })
       expect(await offset()).toEqual([11, 10])
       // 그림을 누르면 그 자리로 옮긴다.
-      await expect(button(page, '기준점 끌기')).toBeEnabled({ timeout: 30_000 })
       const art = (await page.locator('.fx-preview-art').boundingBox())!
       await page.mouse.click(art.x + 2 * scale, art.y + 3 * scale)
       await expect.poll(finish).toEqual({ anchor: { x: 2, y: 3 }, loop: true })
-      await expect(undo(page)).toBeEnabled({ timeout: 30_000 })
       await undo(page).click()
       await expect.poll(finish).toEqual({ anchor: { x: 11, y: 10 }, loop: true })
-      await expect(button(page, '기준점 끌기')).toBeEnabled({ timeout: 30_000 })
       // The change was checked again, so the new values can be confirmed.
       await expect.poll(async () => (await openStage({ ...target, stageId: EFFECT_FINISH_STAGE })).checks?.checks.find(({ id }) => id === 'finish-run')?.ok, { timeout: 20_000 }).toBe(true)
-      await expect(undo(page)).toBeEnabled()
       await undo(page).click()
       await expect.poll(finish).toEqual(start)
-      await expect(button(page, '기준점 끌기')).toBeEnabled({ timeout: 30_000 })
       await button(page, '기준점 끌기').focus()
       await page.keyboard.press('ArrowUp')
       await expect.poll(finish).toEqual({ anchor: { x: 8, y: 7 }, loop: true })
       const loop = page.getByRole('switch', { name: '반복' })
-      await expect(loop).toBeEnabled({ timeout: 30_000 })
       await loop.click()
       await expect.poll(finish).toEqual({ anchor: { x: 8, y: 7 }, loop: false })
       await expect(loop).toHaveAttribute('aria-checked', 'false')
       await fits(page, '08-이펙트-한-번', ['기준점 끌기'])
-      await expect(loop).toBeEnabled({ timeout: 30_000 })
       await page.locator('.fxf-loop').first().click()
       await expect.poll(finish).toEqual({ anchor: { x: 8, y: 7 }, loop: true })
       const field = page.getByRole('spinbutton', { name: 'x', exact: true })
-      await expect(field).toBeEnabled({ timeout: 30_000 })
       await field.fill('5')
       await field.press('Enter')
+      await expect.poll(finish).toEqual({ anchor: { x: 5, y: 7 }, loop: true })
+      // 저장하는 사이에 누른 방향키, 반복, 그림 누르기가 모두 남는다.
+      const saving = await pauseIpc(app, STAGE_IPC.setFinish)
+      await button(page, '기준점 끌기').focus()
+      await page.keyboard.press('ArrowUp')
+      await saving.wait()
+      await page.keyboard.press('ArrowUp')
+      await page.keyboard.press('ArrowLeft')
+      await loop.click()
+      await expect(loop).toHaveAttribute('aria-checked', 'false')
+      await saving.resume()
+      await expect.poll(finish).toEqual({ anchor: { x: 4, y: 5 }, loop: false })
+      // 되돌리는 사이에 누른 방향키는 되돌린 값에서 움직인다.
+      const undoing = await pauseIpc(app, STAGE_IPC.undoFinish)
+      await undo(page).click()
+      await undoing.wait()
+      await undo(page).click()
+      await button(page, '기준점 끌기').focus()
+      await page.keyboard.press('ArrowRight')
+      await undoing.resume()
+      await expect.poll(finish).toEqual({ anchor: { x: 6, y: 6 }, loop: true })
+      await undo(page).click()
+      await undo(page).click()
+      await expect.poll(finish).toEqual({ anchor: { x: 5, y: 7 }, loop: true })
+      // 다른 곳에서 바뀌어 저장이 거절되면 까닭과 바뀐 값이 보이고, 이어서 고칠 수 있다.
+      const refused = await pauseIpc(app, STAGE_IPC.setFinish, { before: true })
+      await button(page, '기준점 끌기').focus()
+      await page.keyboard.press('ArrowUp')
+      await refused.wait()
+      const elsewhere = await openStage({ ...target, stageId: EFFECT_FINISH_STAGE })
+      await setFinish({ ...target, stageId: EFFECT_FINISH_STAGE }, { kind: 'effect', anchor: { x: 9, y: 9 }, loop: true }, elsewhere.draft!.documentHash)
+      await loop.click()
+      await refused.resume()
+      await expect(page.locator('.ws-note').first()).toHaveText('화면을 연 뒤 작업본이 바뀌었습니다. 다시 열어 주세요')
+      await expect(loop).toHaveAttribute('aria-checked', 'true')
+      await expect(field).toHaveValue('9')
+      expect(await finish()).toEqual({ anchor: { x: 9, y: 9 }, loop: true })
+      await button(page, '기준점 끌기').focus()
+      await page.keyboard.press('ArrowLeft')
+      await expect.poll(finish).toEqual({ anchor: { x: 8, y: 9 }, loop: true })
+      await expect(page.locator('.ws-note').first()).not.toContainText('작업본이 바뀌었습니다')
+      await undo(page).click()
+      await undo(page).click()
       await expect.poll(finish).toEqual({ anchor: { x: 5, y: 7 }, loop: true })
       // 바꾼 값은 「마무리」로 새 판이 된다.
       const before = (await store.latestVersion())!.version

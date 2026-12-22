@@ -1069,10 +1069,9 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     }
   }
   // M6a: values typed in the kind panel, or picked on the picture, go in as one edit on the draft the person sees.
-  const finish = useFinishEditing({ stage, target, size, busy: p.busy, setBusy: p.setBusy, onSaved: (r) => {
-    p.applyStage(r, stage.def.id)
-    if (!r.ok || !r.stage.draft || r.stage.kindPanel?.firstRun || !KIND_JUDGED_STAGES.includes(r.stage.def.id)) return
-    checks.checkSaved(r.stage.draft.documentHash)
+  const finish = useFinishEditing({ stage, target, size, busy: p.busy, setBusy: p.setBusy, onSaved: (r) => p.applyStage(r, stage.def.id), onSettled: (saved) => {
+    if (!saved.draft || saved.kindPanel?.firstRun || !KIND_JUDGED_STAGES.includes(saved.def.id)) return
+    checks.checkSaved(saved.draft.documentHash)
   } })
   const { edit: finishEditing, picking, pickedCells, pickOnPicture } = finish
   const itemAnchor = useItemAnchor(target, !p.classic && stage.kindPanel?.panel === 'item',
@@ -2219,7 +2218,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
 
     const undoOldAnchor = finishValue?.kind === 'item' && finishValue.anchor === undefined ? itemAnchor.undo : undefined
     const workspaceFinishEditing = finishEditing && undoOldAnchor
-      ? { ...finishEditing, undoWhy: busyWhy, onUndo: undoOldAnchor } : finishEditing
+      ? { ...finishEditing, undoWhy: busyWhy, onUndo: undoOldAnchor,
+        writes: { ...finishEditing.writes, undoable: true, undo: async () => { undoOldAnchor(); return true } } } : finishEditing
     const settings = <>
       {kindFinish && kindPanel && <KindCard view={kindPanel} edit={workspaceFinishEditing} form={false} />}
       <AssetInputsCard root={root} inputs={stage.assetInputs ?? []} changes={stage.upstream} why={stage.heldWhy ?? rigBusyWhy} onChoose={choose} />

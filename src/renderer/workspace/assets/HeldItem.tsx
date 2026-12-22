@@ -52,7 +52,8 @@ export function HeldItem({ src, width, height, grip, anchor, hand, side, layer, 
             : far('left') === far('right') ? side : far('left') < far('right') ? 'left' : 'right'
           if (!commit) return setDrag({ ...at, side: near })
           setDrag(null)
-          if (near !== side) onHand(near)
+          // An arrow key names the hand, even the one shown now: an undo may be about to change it.
+          if (keyboard ? dx : near !== side) onHand(near)
         }
       }} cancel={() => setDrag(null)} /> : null}
   </>

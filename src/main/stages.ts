@@ -291,8 +291,8 @@ const messageOf = (error: unknown): string => error instanceof Error ? error.mes
 async function act(target: StageTarget, operation: () => Promise<StageView>, message: () => string | null = () => null, readBack = openStage): Promise<StageResult> {
   try {
     const stage = await operation()
-    // Discard watcher reads of the previous design selection or effect draft before the renderer uses this reply.
-    if (target.stageId === EFFECT_FRAMES_STAGE || target.stageId === DESIGN) notifyStageChanged(target)
+    // Discard watcher reads of the previous design selection, effect draft or finish values before the renderer uses this reply.
+    if (target.stageId === EFFECT_FRAMES_STAGE || target.stageId === DESIGN || stage.kindPanel?.finish) notifyStageChanged(target)
     return { ok: true, stage: withRun(target.root, stage), message: message() }
   } catch (error) {
     captureError(error)

@@ -25,7 +25,7 @@ export function LightRing({ light, width, height, tileSize, disabled, onRadius }
   height: number
   tileSize: number | null
   disabled: boolean
-  onRadius: (radius: number) => void
+  onRadius: (radius: number, byKey: boolean) => void
 }): React.JSX.Element {
   const [drag, setDrag] = useState<{ base: Light; radius: number } | null>(null)
   const pointer = useRef({ x: 0, y: 0, alt: false })
@@ -49,7 +49,7 @@ export function LightRing({ light, width, height, tileSize, disabled, onRadius }
       next = Math.max(1, next)
       if (!commit) return setDrag({ base: light, radius: next })
       setDrag(null)
-      if (next !== light.radius) onRadius(next)
+      if (next !== light.radius) onRadius(next, keyboard)
     }
   }
   const left = `${light.at.x * 100 / width}%`

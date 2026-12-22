@@ -22,7 +22,7 @@ import { registerPaletteIpc } from '../../src/main/palettes'
 import { notifyStageChanged, registerStageIpc } from '../../src/main/stages'
 import type { PictureSetFile } from '../../src/shared/assetInputs'
 import { CHARACTER_TASK_IPC, type CharacterTasksResult } from '../../src/shared/characterTasks'
-import { EFFECT_FRAMES_STAGE, KIND_CARDS } from '../../src/shared/kinds'
+import { EFFECT_FRAMES_STAGE, KIND_CARDS, type KindFinish } from '../../src/shared/kinds'
 import { PALETTE_IPC } from '../../src/shared/palettes'
 import { STAGE_SETUP_IPC } from '../../src/shared/stageSetup'
 import { STAGE_IPC, type StageResult, type StageView } from '../../src/shared/stages'
@@ -224,6 +224,50 @@ it('그림을 칠하고 읽은 단계가 늦게 도착한 감시 결과로 되�
     release(snapshot)
     list.mockRestore()
     editor.close()
+    sender.emit('destroyed')
+  }
+})
+
+it('마무리 값을 저장하면 저장 전에 읽던 감시 결과를 버리고, 마무리 값이 없는 단계는 따로 알리지 않는다', async () => {
+  const { root } = await tempLibrary()
+  const { asset } = await createKindAsset({ root, name: '막대', request: '막대', gameId: null,
+    settings: { kind: 'item', item: { size: 16, held: true, madeFor: null } }
+  })
+  const picture = pixelDocument(16, 16, ['#ffffff'])
+  const saved: KindFinish = { kind: 'item', grip: { x: 3, y: 12 }, anchor: { x: 8, y: 16 } }
+  await new StageStore<PixelDocument>(asset, '02-pixel').createDraft(picture, 'human')
+  await new StageStore<PixelDocument>(asset, '05-item').createDraft({ ...picture, finish: saved }, 'human')
+  const target = { root, assetId: asset.meta.assetId, stageId: '05-item' }
+  const before = await openStage(target)
+  const snapshot = await stageState.listStagesReadOnly(target, true)
+  // This watcher never fires, so every push here is one the app asked for.
+  const watcher: FSWatcher = Object.assign(new EventEmitter(), { close: vi.fn(), ref: vi.fn(), unref: vi.fn() })
+  const sender = Object.assign(new EventEmitter(), { isDestroyed: () => false, send: vi.fn<(channel: string, stage: StageView) => void>() })
+  const pushes = () => sender.send.mock.calls.filter(([channel, stage]) => channel === STAGE_IPC.changed && stage.def.id === target.stageId)
+    .map(([, stage]) => stage.draft?.documentHash)
+  let release!: (value: typeof snapshot) => void
+  const delayed = new Promise<typeof snapshot>((resolve) => { release = resolve })
+  const list = vi.spyOn(stageState, 'listStagesReadOnly')
+  try {
+    vi.mocked(watch).mockReturnValueOnce(watcher)
+    await expect(invoke(STAGE_IPC.list, { sender }, target)).resolves.toMatchObject({ ok: true })
+    await expect(invoke(STAGE_IPC.open, { sender }, { ...target, stageId: '02-pixel' })).resolves.toMatchObject({ ok: true })
+    await new Promise<void>((resolve) => setTimeout(resolve, 300))
+    expect(pushes()).toEqual([])
+
+    list.mockClear()
+    list.mockImplementationOnce(() => delayed)
+    notifyStageChanged(target)
+    await expect.poll(() => list.mock.calls.length).toBe(1)
+    const reply = await invoke(STAGE_IPC.setFinish, { sender }, target, { ...saved, anchor: { x: 8, y: 15 } }, before.draft?.documentHash) as StageResult
+    if (!reply.ok) throw new Error(reply.error)
+    release(snapshot)
+    await expect.poll(() => pushes().length).toBeGreaterThan(0)
+    await new Promise<void>((resolve) => setTimeout(resolve, 200))
+    expect(pushes()).toEqual([reply.stage.draft?.documentHash])
+  } finally {
+    release(snapshot)
+    list.mockRestore()
     sender.emit('destroyed')
   }
 })

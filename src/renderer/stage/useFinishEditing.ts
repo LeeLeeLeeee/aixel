@@ -7,7 +7,7 @@ import type { PaintHandler } from './Picture'
  * M6a finishing values in the kind panel (05 마무리, 06 자세): typed or picked on the picture until saved, then saved or
  * undone as one edit on the draft the person sees. Typed values start again when the stage's saved values change.
  */
-export function useFinishEditing({ stage, target, size, busy, setBusy, onSaved }: {
+export function useFinishEditing({ stage, target, size, busy, setBusy, onSaved, onSettled }: {
   stage: StageView
   target: StageTarget
   /** The shown picture's size in cells. */
@@ -16,6 +16,8 @@ export function useFinishEditing({ stage, target, size, busy, setBusy, onSaved }
   setBusy: (busy: boolean) => void
   /** A save or an undo answered. */
   onSaved: (result: StageResult) => void
+  /** The saved values are ready to be checked. */
+  onSettled: (stage: StageView) => void
 }): {
   /** The kind panel's editing, or null where the panel edits nothing (an effect's cuts). */
   edit: FinishEditing | null
@@ -34,16 +36,21 @@ export function useFinishEditing({ stage, target, size, busy, setBusy, onSaved }
   }, [finishKey])
 
   const finishWhy = !stage.draft ? '작업본 없음' : busy ? '처리 중' : null
-  // Saved or undone values are checked again at once (the stage screen's `onSaved`), as an accepted run is (흠 8).
-  const save = (job: (hash: string) => Promise<StageResult>): void => {
+  const write = async (job: (hash: string) => Promise<StageResult>): Promise<StageView | null> => {
     const hash = stage.draft?.documentHash
-    if (!hash) return
+    if (!hash) return null
     setBusy(true)
-    void job(hash).then((r) => {
-      setBusy(false)
+    try {
+      const r = await job(hash)
       onSaved(r)
-    }, () => setBusy(false))
+      return r.ok ? r.stage : null
+    } finally {
+      setBusy(false)
+    }
   }
+  // Saved or undone values are checked again at once (the stage screen's `onSettled`), as an accepted run is (흠 8).
+  const save = (job: (hash: string) => Promise<StageResult>): void =>
+    void write(job).then((saved) => { if (saved) onSettled(saved) }, () => undefined)
   const edit: FinishEditing | null = stage.kindPanel?.panel === 'effect-frames' ? null : {
     why: finishWhy,
     onSave: (finish) => save((hash) => window.aixelStages.setFinish(target, finish, hash)),
@@ -55,7 +62,13 @@ export function useFinishEditing({ stage, target, size, busy, setBusy, onSaved }
       setPicking(field)
     },
     undoWhy: finishWhy ?? (stage.kindPanel?.lastFinishEdit ? null : '되돌릴 저장 없음'),
-    onUndo: () => save((hash) => window.aixelStages.undoFinish(target, hash))
+    onUndo: () => save((hash) => window.aixelStages.undoFinish(target, hash)),
+    writes: {
+      locked: !stage.draft, busy, undoable: !!stage.kindPanel?.lastFinishEdit,
+      save: async (finish) => !!await write((hash) => window.aixelStages.setFinish(target, finish, hash)),
+      undo: async () => !!await write((hash) => window.aixelStages.undoFinish(target, hash)),
+      settled: () => onSettled(stage)
+    }
   }
 
   // 그림에서 찍기: a cell, a cell corner, or a box dragged from the cell first pressed.
