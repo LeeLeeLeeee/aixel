@@ -137,6 +137,8 @@ export function PropStage({ value, onChange, sel, onSel, busy, game, layered, ex
           </g>
           <Tag x={corner.x + ROOM / 2} y={corner.y + ROOM + (form.exitFrame ? 34 : 90)} tone={sel === 'exit' ? 'hot' : ''}
             text={why ?? (form.exitFrame ? `출구 문틀 · ${sideName(form)}` : '출구 문틀 아님')} />
+          {sel === 'exit' && form.exitFrame && !drag ? <Choices x={corner.x + ROOM / 2} y={corner.y + ROOM + 70} label="문의 상태 고르기" options={STATES} now={form.exitState || null}
+            onPick={(exitState) => { if (!busy) onChange({ ...form, exitState }) }} /> : null}
           {sel === 'light' ? null : viewpoint.tag(look, W / 2, Math.min(H - 116, bottom + 34), onChange)}
         </>
       }

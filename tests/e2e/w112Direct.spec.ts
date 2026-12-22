@@ -115,6 +115,8 @@ test('소품은 바닥 모서리로 칸을, 전구로 빛을, 작은 방의 벽�
     await page.mouse.up()
     await expect(exit).toHaveAttribute('aria-label', '출구 문틀 위')
     await expect(page.getByLabel('문틀 상태')).toHaveValue('closed')
+    await page.getByRole('group', { name: '문의 상태 고르기' }).getByRole('button', { name: '잠김' }).click()
+    await expect(page.getByLabel('문틀 상태')).toHaveValue('locked')
 
     // 1×1칸을 벗어나면 문틀이 풀리고, 되돌리기 한 번에 둘 다 돌아옵니다.
     await openPart(page, 'prop')
