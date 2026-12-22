@@ -1,5 +1,5 @@
 import { configurationRoot } from '../asset'
-import { compositionRule, initialArmAngles, isArmPose, isPortrait, poseGuide } from '../../shared/initialPose'
+import { compositionRule, initialArmAngles, isArmPose, isPortrait, portraitView, poseGuide } from '../../shared/initialPose'
 import materialPattern from '../../../resources/rules/materialPattern.json'
 import { minMaterialMotifPixels } from '../kinds/materialDensity'
 import { CodedError, knownErrorCode, PAINTED_SIZE_ERROR } from '../errorCauses'
@@ -642,10 +642,11 @@ function stagePrompt(ctx: StageContext, { guide, spec, tile, design, task, reaso
   const portrait = isPortrait(composition)
   const sized = portrait ? null : promptSize(spec.defaults, !!design,
     spec.defaults.bodySize?.measure === 'length' ? planSideAspect(ctx.asset.meta) : null, camera === 'side')
-  const view = design && initialPose && !design.mannequinReference ? poseGuide(initialPose, camera, partRig, undefined, composition).view : DEFAULTS_VIEW[camera]
+  const portraitLabel = portraitView(composition)?.label
+  const view = portraitLabel ?? (design && initialPose && !design.mannequinReference ? poseGuide(initialPose, camera, partRig, undefined, composition).view : DEFAULTS_VIEW[camera])
   const canvas = design
     ? tile ? '' : `시점 ${view}${sized?.design ?? ''}`
-    : `기준 캔버스 ${width}×${height}${tile ? '' : ` · ${DEFAULTS_VIEW[camera]}${sized ? ` · ${sized.size}` : ''}`}`
+    : `기준 캔버스 ${width}×${height}${tile ? '' : ` · ${portraitLabel ?? DEFAULTS_VIEW[camera]}${sized ? ` · ${sized.size}` : ''}`}`
   const palette = design || (ctx.id === DESIGN && tile?.settings.kind === 'tileset') ? ''
     : spec.defaults.palette ? `팔레트 ${spec.defaults.palette.join(' ')}` : `최대 ${spec.defaults.maxColors}색`
   const settings = tile?.settings
@@ -1814,8 +1815,8 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string) 
   const painted = prepared.task.kind === 'redo' && prepared.task.redo.kind === 'painted'
   const composition = asset.meta.composition
   if (composition) rules.push(compositionRule(composition))
-  if (asset.meta.kind === 'character' && !painted) {
-    if (design.mannequinReference && !isPortrait(composition)) {
+  if (asset.meta.kind === 'character' && !painted && !isPortrait(composition)) {
+    if (design.mannequinReference) {
       const plan = assetBodyPlan(asset.meta)
       if (!plan) throw new Error('마네킹 자세를 그릴 몸 틀이 없습니다.')
       await addReference('마네킹 자세', 'mannequin.png', drawPoseGuidePng(bodyPlanFor(plan), await characterView(asset)))
@@ -1827,7 +1828,7 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string) 
       if (!initialPose) rules.push(standardDesignPoseRule(camera, composition))
       else if (prepared.task.kind !== 'redo' || !prepared.task.redo.reason?.trim()) {
         rules.push(poseGuide(initialPose, camera, partRig, bodyPlan?.id, composition).prompt)
-        if (isArmPose(initialPose) && !isPortrait(composition)) {
+        if (isArmPose(initialPose)) {
           const ref = assetBodyPlan(asset.meta)
           if (!ref) throw new Error('팔 자세를 그릴 몸 틀이 없습니다.')
           const plan = bodyPlanFor(ref)

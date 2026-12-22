@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { bodyPlan, latestBodyPlan, readBodyPlan, type BodyExample } from '../../shared/bodyPlan'
 import { initialDrawPose } from '../../shared/drawPose'
-import type { CharacterComposition, PoseChoice } from '../../shared/initialPose'
+import { portraitView, type CharacterComposition, type PoseChoice } from '../../shared/initialPose'
 import { modelView, resolvePose } from '../../shared/mannequin'
 import { guideRgba, partMask, posedModel, screenBounds } from '../../shared/mannequinModel'
 import { guideFit, SIZE, VIEWS } from './BodyPlanEditor'
@@ -16,10 +16,10 @@ export function BodyPlanThumb({ id, version, label, example, preview }: {
   version: number | null
   label: string
   example?: BodyExample
-  preview?: { camera: 'side' | 'quarter' | 'top-down'; rig?: string; pose: PoseChoice | 'reference'; range?: CharacterComposition['range'] }
+  preview?: { camera: 'side' | 'quarter' | 'top-down'; rig?: string; pose: PoseChoice | 'reference'; composition?: CharacterComposition }
 }): React.JSX.Element {
   const ref = useRef<HTMLCanvasElement | null>(null)
-  const { camera, rig, pose: choice, range } = preview ?? {}
+  const { camera, rig, pose: choice, composition } = preview ?? {}
   useEffect(() => {
     const canvas = ref.current
     if (!canvas) return
@@ -32,11 +32,11 @@ export function BodyPlanThumb({ id, version, label, example, preview }: {
       const plan = example ? readBodyPlan({ ...example.plan, id: `~example-${example.id}`, version: 1 }, example.label)
         : version === null ? latestBodyPlan(id) : bodyPlan(id, version)
       if (!plan) return
-      const view = camera ? modelView(camera, rig) : VIEWS.side.view
+      const view = portraitView(composition)?.view ?? (camera ? modelView(camera, rig) : VIEWS.side.view)
       const pose = resolvePose(plan, camera ? initialDrawPose(plan, view, choice === 't') : {})
       let placed = guideFit(plan, pose, view)
       let model = posedModel(placed, pose)
-      if (range === 'face') {
+      if (composition?.range === 'face') {
         const facialPart = /^(head|muzzle|snout|ear|eye|jaw|beak|horn)(_|$)/
         model = { ...model, parts: model.parts.filter(({ id }) => facialPart.test(id)) }
         if (!model.parts.length) return
@@ -56,6 +56,6 @@ export function BodyPlanThumb({ id, version, label, example, preview }: {
       image.data.set(guideRgba(partMask(placed, model, SIZE, SIZE), null))
       context.putImageData(image, 0, 0)
     } catch { /* A plan that does not pose stays an empty box; its own editor says why. */ }
-  }, [id, version, example, camera, rig, choice, range])
+  }, [id, version, example, camera, rig, choice, composition])
   return <canvas ref={ref} className="body-thumb" data-plan={`${id}@${version ?? 'latest'}`} role="img" aria-label={`${label} 몸 틀 모양`} />
 }

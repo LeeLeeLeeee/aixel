@@ -36,7 +36,7 @@ import type { SetTemplateId } from '../../shared/effectSets'
 import { startRequestedValueCandidates } from '../effects/startRequestedValueCandidates'
 import { DesignInput, DesignPreview, NewStyleField, PicturePickFields, uniquePrefix, type DesignSelection, type StartingPicture } from './InputFields'
 import { characterViewpoint } from '../../shared/mannequin'
-import { DRAW_RANGES, FACE_VISIBILITY, isPortrait, poseChoice, poseGuide, type ArmInitialPose, type CharacterComposition, type PoseChoice } from '../../shared/initialPose'
+import { DRAW_RANGES, FACE_VISIBILITY, PORTRAIT_VIEWS, isPortrait, poseChoice, poseGuide, type ArmInitialPose, type CharacterComposition, type PoseChoice } from '../../shared/initialPose'
 import type { CharacterGoal } from '../../shared/characterTasks'
 import { NewCharacterHeader } from './NewCharacterHeader'
 import { InitialArmPreview } from './InitialArmPreview'
@@ -1322,7 +1322,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
                       <InitialArmPreview key={`${camera}-${choice}`} camera={camera} base={drawnArms?.base ?? (choice === 't' ? 't' : 'down')}
                         angles={drawnArms?.angles} label={body.label} disabled={busy} onChange={setArmPose} />
                     </div> : preview ? <BodyPlanThumb id={preview.id} version={preview.version} example={body.example} label={body.label}
-                  preview={{ camera, rig: body.partRig, pose: mannequinReference && !portrait ? 'reference' : choice, range: composition.range }} /> : null)}
+                  preview={{ camera, rig: body.partRig, pose: portrait ? 'down' : mannequinReference ? 'reference' : choice, composition }} /> : null)}
                   {composition.face !== 'visible' && <span className="new-preview-face">얼굴 {FACE_VISIBILITY[composition.face]}</span>}
                 </div>
                 {composition.range !== 'face' && <span>{hasStartingPicture ? '시작할 그림의 자세 유지' : !preview ? '몸 틀을 고르면 예시가 보입니다.' : mannequinReference ? '마네킹 자세' : !drawnArms && choice === 'custom' ? '몸 틀 예시 · 설명한 자세는 시안에 반영' : guide.label}</span>}
@@ -1366,6 +1366,10 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
                 onChange={(e) => setComposition({ ...composition, face: e.target.value as CharacterComposition['face'] })}>
                 {Object.entries(FACE_VISIBILITY).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
               </select></label>
+              {portrait && <label>보는 쪽 <select className="input" value={composition.view ?? 'front'} disabled={busy}
+                onChange={(e) => setComposition({ ...composition, view: e.target.value as keyof typeof PORTRAIT_VIEWS })}>
+                {Object.entries(PORTRAIT_VIEWS).map(([id, { label }]) => <option key={id} value={id}>{label}</option>)}
+              </select></label>}
             </div>
               {!portrait && <div className="s01-pose" role="group" aria-label="초기 자세">
                 {!effectivePose ? <p>{hasStartingPicture ? '시작할 그림을 그대로 씁니다.' : '참고할 마네킹의 자세를 우선합니다.'}</p> : <>
