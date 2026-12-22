@@ -32,7 +32,15 @@ test('그림 세트 넣기가 PNG와 폴더의 실제 컷 수를 표시한다', 
       await card.getByRole('button', { name: 'PNG 고르기' }).click()
       await expect(status).toHaveText('가져온 그림 · 방향 1 · 컷 1장')
       await chooseFile(app, folder)
-      await card.getByRole('button', { name: '폴더 고르기' }).click()
+      // 넣은 그림을 바꾸기 전에 묻는다. 취소하면 그대로다.
+      const replace = card.getByRole('button', { name: '폴더 고르기' })
+      let asked = ''
+      page.once('dialog', async (dialog) => { asked = dialog.message(); await dialog.dismiss() })
+      await replace.click()
+      expect(asked).toBe('작업본의 그림을 바꿀까요?')
+      await expect(status).toHaveText('가져온 그림 · 방향 1 · 컷 1장')
+      page.once('dialog', (dialog) => dialog.accept())
+      await replace.click()
       await expect(status).toHaveText('가져온 그림 · 방향 1 · 컷 2장')
       await page.locator('.top').getByRole('button', { name: '라이브러리' }).click()
       await asset.click()

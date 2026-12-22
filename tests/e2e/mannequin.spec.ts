@@ -619,6 +619,8 @@ test('R10 · W70m 모형 단계의 겹쳐 보기, 검사 값과 체형 편집', 
       await button('모형 맞추기').click()
       const pixelPanel = (await page.locator('.mq-overlay-large').boundingBox())!
       await setRest(lib, assetId, 'arm_l_up.spread', 90)
+      // 틀의 너비는 그대로일 수 있으니, 앱이 바뀐 작업본을 다시 읽은 것은 되돌리기 글로 기다립니다.
+      await expect(page.locator('.mq-history')).toContainText('왼 위팔')
       const frameFit = await savedFit(lib, assetId)
       const bounds = screenBounds(frameFit, posedModel(frameFit))
       const frameWidth = Math.max(38, Math.ceil(bounds.right) + 1) - Math.min(26, Math.floor(bounds.left) - 1)

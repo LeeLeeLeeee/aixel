@@ -10,7 +10,7 @@ import { layerGrid } from '../../src/core/methods/pixel/grid'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { appendDesignCandidates, confirmStage, createCharacter, pickCandidate } from '../../src/core/stages'
-import { CLEAN, JOINTS, PARTS, PIXEL, TOUCH, readCharacterSpec, stageContext, writeCharacterSpec } from '../../src/core/stages/character'
+import { CLEAN, JOINTS, PARTS, PIXEL, TOUCH, stageContext } from '../../src/core/stages/character'
 import { readMotion, recordMotionReview, settingsPath } from '../../src/core/stages/motions'
 import { EDITOR_IPC } from '../../src/shared/api'
 import { saveStageArtifacts, versionRef } from '../../src/core/stages/state'
@@ -86,9 +86,7 @@ test('W100 B3 · 지도에서 부위 리그 메뉴를 열고 모형과 방향을
   const f = await lnFixture('단계 더하기')
   try {
     await f.settings()
-    const { asset } = await createCharacter(f.library.root, { name: '몸 없음', request: '새 캐릭터', gameId: null })
-    const spec = await readCharacterSpec(asset)
-    await writeCharacterSpec(asset, { ...spec, defaults: { ...spec.defaults, view: 'top', camera: 'top-down' } })
+    await createCharacter(f.library.root, { name: '몸 없음', request: '새 캐릭터', gameId: null, viewpoint: 'top-down' })
     await f.run(async (page) => {
       await button(page, '몸 없음').click()
       const add = page.getByRole('dialog', { name: '단계 더하기' })
@@ -319,7 +317,7 @@ test('W100 B3 · 앞선 디자인 판 열기를 취소하면 지운 곳과 되�
       })
       await tools.getByRole('group', { name: '판', exact: true })
         .getByRole('button', { name: '디자인 1판', exact: true }).click()
-      expect(warning).toContain('지운 곳을 저장하지 않았습니다')
+      expect(warning).toContain('붓으로 고친 곳이 남아 있습니다')
       await expect(canvas).toBeVisible()
       await expect.poll(centerAlpha).toBe(0)
       await expect(next).toBeEnabled()

@@ -176,7 +176,7 @@ test('KindTileset · 조각을 8열 격자로, 고른 조각의 견본 방 쓰�
     const grid = page.getByRole('group', { name: '조각 격자' })
     await expect(room).toBeVisible()
     await expect(grid.getByRole('button')).toHaveCount(48)
-    await expect(page.locator('.tw-piece-grid > strong')).toHaveText('조각 48 · 8 × 6')
+    await expect(page.locator('.tw-piece-grid > strong')).toHaveText('조각 47장 · 8 × 6칸 · 빈칸 1개')
     await expect(page.locator('.tw-list')).toHaveCount(0)
     // The room fits beside the grid (맞춰 보기), the grid is 8 pieces wide and all of it is in the window.
     const { width } = tilesetCanvas(tileset)
@@ -184,7 +184,7 @@ test('KindTileset · 조각을 8열 격자로, 고른 조각의 견본 방 쓰�
     expect(roomBox.width).toBeLessThan(width)
     expect((await boxOf(grid)).width).toBe(8 * 48)
     expect((await boxOf(grid)).x).toBeGreaterThan(roomBox.x + roomBox.width)
-    await expect(grid.getByRole('button', { name: '조각 48' })).toBeInViewport({ ratio: 1 })
+    await expect(grid.getByRole('button', { name: '빈칸 · 아래 바탕' })).toBeInViewport({ ratio: 1 })
     await heights([button(page, '견본 방'), button(page, '타일 보기')])
 
     // Picking a piece: the line under the grid says where it is used, the room outlines those places, nothing moves.
