@@ -39,6 +39,8 @@ import { onOpenPathEditor, pathEditorBack, type PathOpenRequest } from './effect
 import { EffectSetNavContext, type EffectSetNav } from './effects/effectSetNav'
 import { EffectSetScreen } from './effects/EffectSetScreen'
 import { StartShapesScreen } from './effects/StartShapesScreen'
+import { OptionLabNavContext } from './lab/optionLabNav'
+import { OptionLabScreen } from './lab/OptionLabScreen'
 import type { OpenDelivery } from '../shared/openRequest'
 import { CharacterWork, type CharacterWant } from './workspace/assets/CharacterWork'
 import type { MotionMaking } from './workspace/assets/MotionSource'
@@ -83,6 +85,8 @@ type Screen =
   /** M33c 스킬 그림 묶음과 시작 모양 관리. */
   | { kind: 'effectSet'; setId: string }
   | { kind: 'startShapes' }
+  /** W108 옵션 확인, opened from the settings. */
+  | { kind: 'optionLab' }
 
 export function App(): React.JSX.Element {
   return <StageSettingsProvider><Screens /></StageSettingsProvider>
@@ -128,6 +132,7 @@ function Screens(): React.JSX.Element {
     openSet: (setId) => navigate(() => setScreen({ kind: 'effectSet', setId })),
     openStartShapes: () => navigate(() => setScreen({ kind: 'startShapes' }))
   }
+  const openOptionLab = (): void => { navigate(() => setScreen({ kind: 'optionLab' })) }
   // M36a 「aixel에서 열기」: game-workbench asks for a screen; the window takes the request on start and when told.
   const [openNote, setOpenNote] = useState<string | null>(null)
   /** The path editor's unsaved drawing lives only in its state: an open request asks before it goes (M36a review). */
@@ -186,8 +191,10 @@ function Screens(): React.JSX.Element {
       <EffectSetNavContext.Provider value={effectSetNav}>
         <ErrorNavigationContext.Provider value={errorNav}>
           <LibraryEditorExitContext.Provider value={libraryEditorExit}>
+            <OptionLabNavContext.Provider value={result?.ok ? openOptionLab : null}>
             <ScreenOf result={result} setResult={setResult} screen={screen} setScreen={setScreen} onWorkPlace={onWorkPlace} pathDirty={pathDirty} layerExitGuard={layerExitGuard}
               onLost={(error) => setOpenNote(`떠난 화면의 편집 저장 안 됨 · ${error}`)} />
+            </OptionLabNavContext.Provider>
           </LibraryEditorExitContext.Provider>
         </ErrorNavigationContext.Provider>
         {asking ? <dialog ref={openConfirm} className="card open-request-confirm" role="alertdialog"
@@ -362,6 +369,7 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
     }
     return editorMenu(<EffectSetScreen key={setId} root={library.root} setId={setId} onBack={toLibrary} onEdit={edit} onOpenSet={(id) => setScreen({ kind: 'effectSet', setId: id })} />, 'assets')
   }
+  if (library && screen.kind === 'optionLab') return <OptionLabScreen root={library.root} onBack={toLibrary} />
   if (library && screen.kind === 'startShapes') {
     return editorMenu(<StartShapesScreen root={library.root} onBack={toLibrary} />, 'assets')
   }

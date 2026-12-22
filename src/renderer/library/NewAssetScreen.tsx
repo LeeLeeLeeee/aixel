@@ -79,7 +79,7 @@ function Section({ title, note, children }: { title: string; note?: string | nul
 
 // ── 새 에셋 만들기 ─────────────────────────────────────────
 
-const LAST_PROFILE_KEY = 'aixel.newAsset.gameId'
+export const LAST_PROFILE_KEY = 'aixel.newAsset.gameId'
 const METHODS = ['픽셀', PICTURE_SET_LABEL, '2D 그림', '3D'] as const
 /** 4-2: what each method makes, shown under the picks for the picked one. */
 const METHOD_HINTS: Record<(typeof METHODS)[number], string> = {

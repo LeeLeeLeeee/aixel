@@ -6,7 +6,7 @@ import { BOX_WALL_VARIANTS, BOX_WALL_MATERIAL_SLOT, DOOR_LEAF_SLOT, DOOR_WALL_SL
 import { StepChips } from '../common/StepChips'
 import { MaterialRepeatPreview, MaterialSizePreview, MaterialVariantsPreview, MaterialViewPreview } from './MaterialPreview'
 
-const VIEWS: Record<TileView, string> = { side: '옆모습', 'top-down': '탑다운', quarter: '쿼터뷰' }
+export const VIEWS: Record<TileView, string> = { side: '옆모습', 'top-down': '탑다운', quarter: '쿼터뷰' }
 
 export const tileKind = (value: string): value is TileKind => value === 'material' || value === 'tileset' || value === 'wall' || value === 'door'
 
@@ -47,7 +47,7 @@ export const EMPTY_TILE: TileForm = { size: '', view: '', repeat: 'both', varian
 
 const VIEW_NOW: Record<TileView, string> = { side: '옆 단면', 'top-down': '탑다운 바닥', quarter: '마름모 바닥' }
 const REPEAT_NOW: Record<TileForm['repeat'], string> = { horizontal: '좌우 이음', vertical: '위아래 이음', both: '사방 이음' }
-const SIZE_STEPS = [16, 24, 32, 48, 64]
+export const SIZE_STEPS = [16, 24, 32, 48, 64]
 
 interface Card<T> { value: T; text: string; picture: React.ReactNode }
 

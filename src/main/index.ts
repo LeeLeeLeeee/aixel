@@ -179,6 +179,10 @@ app.once('quit', () => { for (const watchdog of quitWatchdogs) clearTimeout(watc
 import { registerStageIpc } from './stages'
 void app.whenReady().then(registerStageIpc)
 
+// 옵션 확인 (W108).
+import { registerOptionLabIpc } from './optionLabIpc'
+void app.whenReady().then(registerOptionLabIpc)
+
 import { registerErrorsIpc } from './errorsIpc'
 void app.whenReady().then(registerErrorsIpc)
 

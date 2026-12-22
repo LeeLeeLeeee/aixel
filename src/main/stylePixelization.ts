@@ -9,6 +9,7 @@ import { readCharacterSpec, PIXEL, TOUCH, type StageContext } from '../core/stag
 import { readKindPixelization } from '../core/stages/kindPixelization'
 import { runDesignPixelization } from '../core/stages/designRedraw'
 import { parseStyleFeatures, readCandidateDesignStyle } from '../core/stages/stylePrompts'
+import { characterPictureInput } from '../core/stages/picturePixels'
 import { measureKindDraft, parsePixelizationSize, validatePixelization } from '../core/stages/pixelization'
 import { convertCharacterDesign, kindPixelizationSettings, type candidatePng, type PrepareStageOptions } from '../core/stages/runs'
 import { hashJson } from '../core/hash'
@@ -85,15 +86,13 @@ export async function pixelizeStyle(
       const normalize = ({ x, y, width, height }: typeof features[number]['box']) => ({
         x: x / design.width, y: y / design.height, width: width / design.width, height: height / design.height
       })
-      const output = await runPicturePixels(asset, stageId, choice, {
-        ...size, kind: 'character', source: { path: original, hash: design.hash }, groundY: size.height - 2,
-        style: style?.pixelization, draftMethod: draftMethod ?? 'area', rows: 1, columns: 1, loop: false,
+      const output = await runPicturePixels(asset, stageId, choice, characterPictureInput({
+        size, source: { path: original, hash: design.hash }, style: style?.pixelization, draftMethod: draftMethod ?? 'area',
         palette: defaults.palette ? { colors: defaults.palette, revision: String(ref?.version ?? '') } : { maxColors: defaults.maxColors },
         features: features.map(({ id, name, note, sample }) => ({ id, name, note, sample: sample && {
           ...normalize(sample), erase: sample.erase?.map(normalize)
-        } })),
-        cuts: [{ cutId: 'f1', cell: 1, grounded: true, poseText: '' }]
-      }, { folder: cwd, resourceRoot, progress, pythonPath: options.pythonPath ?? 'python3', picture: async () => large }, signal, startAi)
+        } }))
+      }), { folder: cwd, resourceRoot, progress, pythonPath: options.pythonPath ?? 'python3', picture: async () => large }, signal, startAi)
       const [cut] = output.cuts
       if (!cut?.draft || !cut.result) throw new Error('픽셀화할 본체를 찾을 수 없습니다.')
       return {

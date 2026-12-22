@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { promisify } from 'node:util'
 import type { PictureCut, PictureCutResult, PicturePixelsInput, PicturePixelsResult, PicturePixelsServices, PictureRegion } from '../../shared/picturePixels'
+import type { PixelizationSize } from '../../shared/styles'
 import { hashJson, sha256 } from '../hash'
 import { decodePng, encodePng, pixelAt, type Rgba } from '../png'
 import { isBox } from './designRedraw'
@@ -87,6 +88,15 @@ function missingAccents(image: Rgba, checks: AccentCheck[]): number {
   const counts = checks.map(() => 0)
   for (const { index } of owners.values()) counts[index]++
   return checks.filter(({ minCount }, index) => counts[index] < minCount).length
+}
+
+/** A character 시안's one-cut input, shared by 픽셀화 and 옵션 확인. */
+export function characterPictureInput({ size, ...input }: Pick<PicturePixelsInput, 'source' | 'style' | 'draftMethod' | 'palette' | 'features'> & { size: PixelizationSize }): PicturePixelsInput {
+  const { source, style, draftMethod, palette, features } = input
+  return {
+    ...size, kind: 'character', source, groundY: size.height - 2, style, draftMethod, rows: 1, columns: 1, loop: false,
+    palette, features, cuts: [{ cutId: 'f1', cell: 1, grounded: true, poseText: '' }]
+  }
 }
 
 interface PictureActions {

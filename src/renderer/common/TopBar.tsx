@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useContext, useEffect, useState } from 'react'
 import { isAssetRun, modelProblem, RUN_TOOLS, RUN_TOOL_LABELS, type RunTool, type RunQueueView, type RunView } from '../../shared/runs'
 import { PIXELIZATION_MODELS } from '../../shared/styles'
 import { ACCOUNT_TOOLS, pythonModuleProblems, type StagePythonStatus, type StageSettings } from '../../shared/stageSetup'
@@ -9,6 +9,7 @@ import { RunsMenu } from './RunsMenu'
 import { watchRunQueue } from './runQueue'
 import { ErrorMenu } from '../errors/ErrorMenu'
 import type { LeaveForError } from '../errors/errorNavigation'
+import { OptionLabNavContext } from '../lab/optionLabNav'
 
 /** The library's run queue, read again whenever a run changes. */
 export function useRunQueue(root: string | null): RunQueueView | null {
@@ -82,7 +83,7 @@ export function TopBar({ crumbs, root, children, localWork, after, leaveForError
           설정
         </button>
       </div>
-      {settingsTab ? <SettingsPanel onClose={() => setSettingsTab(null)} /> : null}
+      {settingsTab ? <SettingsPanel onClose={() => setSettingsTab(null)} leaveWhy={runDisabledWhy} /> : null}
     </header>
   )
 }
@@ -115,7 +116,9 @@ function pythonStatusText(python: StagePythonStatus | null): string {
   return `사용 불가 · ${problems.join(' · ') || python.error}`
 }
 
-function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.Element {
+/** `leaveWhy`: why the screen under it cannot be left now, as for the run list. */
+function SettingsPanel({ onClose, leaveWhy }: { onClose: () => void; leaveWhy?: string }): React.JSX.Element {
+  const openOptionLab = useContext(OptionLabNavContext)
   const { settings, error, saveSettings, reloadSettings, settingsTab, setSettingsTab } = useStageSettings()
   const [edited, setEdited] = useState<StageSettings | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
@@ -239,6 +242,10 @@ function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.Element 
               </label>
             </fieldset>
           </div>
+          {openOptionLab && <div className="pill-row">
+            <button type="button" className="btn btn-sm" disabled={!!leaveWhy} title={leaveWhy} onClick={() => { onClose(); openOptionLab() }}>옵션 확인</button>
+            <span className="hint">옵션을 바꾸면 요청과 결과가 어떻게 달라지는지 봅니다.</span>
+          </div>}
           <div className="settings-foot">
             <span className={why || saveError ? 'hint hint-warn' : 'hint'}>{why ?? saveError ?? (changed ? '저장 전' : '저장됨')}</span>
             <button type="button" className="btn btn-sm" disabled={!changed || !!why || saving} onClick={() => void save()}>

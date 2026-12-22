@@ -487,6 +487,17 @@ const stylesApi: AixelStylesApi = {
 
 contextBridge.exposeInMainWorld('aixelStyles', stylesApi)
 
+// W108 옵션 확인.
+import { OPTION_LAB_IPC, type AixelOptionLabApi } from '../shared/optionLab'
+
+const optionLabApi: AixelOptionLabApi = {
+  request: (...args) => ipcRenderer.invoke(OPTION_LAB_IPC.request, ...args),
+  pixels: (...args) => ipcRenderer.invoke(OPTION_LAB_IPC.pixels, ...args),
+  kind: (...args) => ipcRenderer.invoke(OPTION_LAB_IPC.kind, ...args),
+  pose: (...args) => ipcRenderer.invoke(OPTION_LAB_IPC.pose, ...args)
+}
+contextBridge.exposeInMainWorld('aixelOptionLab', optionLabApi)
+
 // M33c 스킬 그림 묶음, 색 변형, 시작 모양, 값 후보.
 import { EFFECT_SETS_IPC, type AixelEffectSetsApi } from '../shared/effectSets'
 import { START_SHAPES_IPC, type AixelStartShapesApi } from '../shared/startShapes'

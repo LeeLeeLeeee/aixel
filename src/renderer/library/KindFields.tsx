@@ -38,8 +38,8 @@ export const EMPTY_KIND_FORM: KindForm = {
   frameWidth: '32', frameHeight: '32', frameCount: '6', durationMs: '100', loop: true
 }
 
-const VIEW_NAMES: Record<PropView, string> = { side: '옆모습', 'top-down': '탑다운', quarter: '쿼터뷰' }
-const RANGE_NAMES: Record<PropLightRange, string> = { small: '좁게', medium: '보통', large: '넓게' }
+export const VIEW_NAMES: Record<PropView, string> = { side: '옆모습', 'top-down': '탑다운', quarter: '쿼터뷰' }
+export const RANGE_NAMES: Record<PropLightRange, string> = { small: '좁게', medium: '보통', large: '넓게' }
 
 function profileTile(profile: StageDefaults | null): number {
   const tile = profile?.tileSize
