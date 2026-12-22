@@ -252,7 +252,8 @@ export function PaletteEditor({ root, paletteId, onBack, onLibrary }: {
               <input type="color" aria-label="색 고르기" value={current ?? '#000000'} onChange={(e) => changeText(e.target.value)} />
               <input className="input mono" aria-label="색 값" placeholder="#rrggbb" value={text} onChange={(e) => changeText(e.target.value)} />
             </div>
-            {text && textWhy ? <p className="hint">{textWhy}</p> : null}
+            {text && textWhy ? <p className="hint">{textWhy}</p>
+              : current && usage && !readingUsage ? <p className="hint">쓰는 에셋 {usage.colorAssetCounts[current] ?? 0}개</p> : null}
             <div className="pal-picked-row">
               <button type="button" className="btn btn-sm" disabled={picked === 0} onClick={() => move(picked, picked - 1)}>앞으로</button>
               <button type="button" className="btn btn-sm" disabled={picked === colors.length - 1} onClick={() => move(picked, picked + 1)}>뒤로</button>
