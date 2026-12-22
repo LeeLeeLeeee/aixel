@@ -185,7 +185,8 @@ export function runPicturePixels(
     },
     async edit(cut, draft, palette, images, allowed, differences) {
       const request = await pixelizationPrompt(resourceRoot, { width, height, characterHeight }, palette, style, features, kind === 'motion', composition)
-      const partsGuide = (await read('pixelize-parts.md')).replace('{{scope}}', hiddenFace ? '에서만' : ' 안의 얼굴과 손에만')
+      const partsGuide = kind === 'character' ? await read('pixelize-character-parts.md')
+        : (await read('pixelize-parts.md')).replace('{{scope}}', hiddenFace ? '에서만' : ' 안의 얼굴과 손에만')
       request.prompt += '\n\n' + partsGuide + JSON.stringify({ cell: cut.cell, pose: cut.poseText, allowed, reference, ...(reference && { differences }) })
       const tool = { ...choice, effort: choice.tool === 'agy' ? null : 'high' }
       if (kind === 'character') {
