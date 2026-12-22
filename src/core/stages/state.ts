@@ -16,7 +16,7 @@ import { wordJosa } from '../../shared/korean'
 import { assetInputOutputChange, assetInputViews, tilesetMaterialUpdates, choiceRef, latestAssetInput, materialVariantStrip, pinnedAssetInputs, readAssetInputs, readAssetOutput } from './assetInputs'
 import type { PixelLogicalSize } from '../../shared/runs'
 import type { DesignCandidate, InputVersionRef, KindDesignTake, StageBody, StageCheck, StageGraph, StageTarget, StageView, UpstreamChange, UpstreamChoice } from '../../shared/stages'
-import { openAsset, outlineRule, saveAssetMeta, supportsOutline, type AssetHandle } from '../asset'
+import { openAsset, outlineRule, rigConfigurationNumber, rigConfigurationRevision, saveAssetMeta, supportsOutline, type AssetHandle } from '../asset'
 import { assetFinishView, finishPreviewFor } from './finishStep'
 import { parseFinishSettings } from '../../shared/finish'
 import { isValueChange, type EditChange } from '../edits'
@@ -119,6 +119,24 @@ export function store(ctx: StageContext): StageStore<PixelDocument> {
 
 export function graphLock<T>(asset: AssetHandle, work: () => Promise<T>): Promise<T> {
   return withTaskGraphLock(asset, work)
+}
+
+const waitingReads = new Map<string, Promise<unknown>>()
+/**
+ * W144: every screen reads the asset again on each change, one read at a time. The same reads waiting for the lock pile up,
+ * and a screen just opened waits for all of them. One that has not begun yet answers everyone: it sees all saved by then.
+ * Not across a body setting change: the lock refuses a read asked before it.
+ */
+export function sharedRead<T>(asset: AssetHandle, name: string, read: () => Promise<T>): Promise<T> {
+  const key = [asset.dir, rigConfigurationNumber(asset.meta), rigConfigurationRevision(asset.meta), name].join('\n')
+  const waiting = waitingReads.get(key)
+  if (waiting) return waiting as Promise<T>
+  const next = graphLock(asset, () => {
+    waitingReads.delete(key)
+    return read()
+  }).finally(() => { if (waitingReads.get(key) === next) waitingReads.delete(key) })
+  waitingReads.set(key, next)
+  return next
 }
 
 /** 리뷰 1: the 그림 칸 크기 each confirmed design version was converted at (`{ "<version>": { width, height } }`). */
@@ -1205,7 +1223,7 @@ export async function openStage(target: StageTarget): Promise<StageView> {
   const ctx = await stageContext(target)
   await ensureDesign(ctx)
   await ensureTouch(ctx)
-  if (ctx.asset.meta.kind === 'character') return graphLock(ctx.asset, async () => viewStage(await stageContext(target)))
+  if (ctx.asset.meta.kind === 'character') return sharedRead(ctx.asset, `open ${target.stageId}`, async () => viewStage(await stageContext(target)))
   return viewStage(ctx)
 }
 
@@ -1248,7 +1266,7 @@ export async function listStagesReadOnly(target: Pick<StageTarget, 'root' | 'ass
     return listStagesFromAsset(target, asset, graph, false, true)
   }
   if (graph.kind !== 'character' || graph.method !== 'pixel') return listStages(target)
-  return graphLock(asset, async () => {
+  return sharedRead(asset, 'list', async () => {
     const current = await stageAsset(target)
     return listStagesFromAsset(target, current, await stageGraph(current), true)
   })
