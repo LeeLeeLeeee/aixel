@@ -868,7 +868,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     : importing ? (busy ? '그림을 읽는 중입니다…' : file ? null : 'PNG 또는 그림 세트 선택 필요')
     : (painting ? null : paletteWhy) ?? (styleEnabled && needsCommonStyle ? styleProblem : null)
     ?? (mannequinReferenceProblem && (!batchMode || batchPlan.entries.some((row) => !row.assetId)) ? mannequinReferenceProblem : null)
-    ?? (batchMode ? batchPlan.why : requestWhy) ?? (
+    ?? (batchMode ? batchPlan.why : layeredPick.why ?? tile?.why ?? requestWhy) ?? (
       typed === 'missing' && !other ? '캐릭터 키 필요'
         : sizeWhy && !other ? sizeWhy
         : timesWhy && !other ? timesWhy
