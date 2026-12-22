@@ -169,12 +169,16 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
     if (request.seenDraftHash !== (draft ? documentHash(draft.document) : null)) {
       throw new Error('보고 있던 작업본이 바뀌었습니다. 다시 보고 실행해 주세요.')
     }
-    const guide = await readFile(join(resourceRoot, 'resources', 'stages', 'motion.md'), 'utf8')
+    const { composition } = asset.meta
+    const guide = (await readFile(join(resourceRoot, 'resources', 'stages', 'motion.md'), 'utf8')).replace(
+      '{{visibleFeatures}}', composition && composition.face !== 'visible'
+        ? '가슴의 핵이나 문장처럼 요청에서 꼭 보여야 하는' : '눈, 가슴의 핵, 문장처럼 꼭 보일'
+    )
     const generation = await motionGeneration(stage, draft)
     const generationKind = generation?.kind ?? settings.plan.kind
     const snapshot: PreparedMotionRun = {
       motion: true, asset, stage, settings, target, task, worker, draft, inputs, latestAtStart, generationKind,
-      aiDraft: null, prompt: [guide, preserveCharacterComposition(asset.meta.composition)].filter(Boolean).join('\n\n'), resourceRoot, pythonPath: options.pythonPath ?? 'python3'
+      aiDraft: null, prompt: [guide, preserveCharacterComposition(composition)].filter(Boolean).join('\n\n'), resourceRoot, pythonPath: options.pythonPath ?? 'python3'
     }
     if (task.kind === 'stage' && task.polish) {
       if (!tool || !settings.model) throw new Error('키를 확정한 동작에서 Claude 또는 Codex를 골라 주세요.')

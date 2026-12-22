@@ -2,6 +2,7 @@ import { openAsset } from '../../src/core/asset'
 import { characterView } from '../../src/core/partsToBody'
 import { drawPoseGuidePng, standardDesignPoseRule } from '../../src/core/methods/pixel/mannequin'
 import { latestBodyPlan } from '../../src/shared/bodyPlan'
+import { initialDrawPose } from '../../src/shared/drawPose'
 import { initialArmAngles } from '../../src/shared/initialPose'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -98,6 +99,22 @@ describe('M50 디자인에 그리기 자세 마네킹 붙이기', () => {
         expect(request.prompt).toContain('고칠 이유가 자세 변경을 요청하면 그 이유를 가이드보다 우선합니다.')
       }
     }
+  })
+
+  it.each(['t', 'down'] as const)('옆모습의 정해진 자세 %s는 정확한 옆모습 가이드를 붙인다', async (initialPose) => {
+    const lib = await tempLibrary()
+    const { asset } = await createCharacter(lib.root, {
+      name: '나무 마네킹', request: '양손을 비운 나무 마네킹', gameId: null,
+      partRig: 'biped', initialPose, mannequin: true, mannequinReference: false,
+      composition: { range: 'full', face: 'absent' }
+    })
+    const { images, prompt } = await (await design(asset)).run()
+    expect(images).toEqual([expect.stringMatching(/-arm-pose\.png$/)])
+    const plan = latestBodyPlan('humanoid')!
+    const view = { azimuth: 270, elevation: 0 }
+    expect(await readFile(images[0])).toEqual(drawPoseGuidePng(plan, view, initialDrawPose(plan, view, initialPose === 't')))
+    expect(prompt).toContain('옆모습 · 오른쪽')
+    if (initialPose === 't') expect(prompt).toContain('두 팔은 보는 쪽 앞뒤로 겹쳐 보일 수 있습니다.')
   })
 
   it('비인간형의 기본 범위와 얼굴 설정은 사람 그림 지시를 추가하지 않는다', async () => {

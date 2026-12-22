@@ -64,8 +64,15 @@ export async function pixelizeStyle(
         const { width, height } = decodePng(bytes)
         return { ...await asset.blobs.put(bytes, 'png'), ext: 'png', width, height, name }
       }
-      const prompt = await readFile(join(resourceRoot, 'resources/stages/picture-character.md'), 'utf8')
-        + '\n' + preserveCharacterComposition(asset.meta.composition) + '\n' + JSON.stringify({ style: style?.pixelization, description: style?.description,
+      const { composition } = asset.meta
+      const rules = preserveCharacterComposition(composition)
+      const guide = (await readFile(join(resourceRoot, 'resources/stages/picture-character.md'), 'utf8')).replace(
+        '{{readableFeatures}}', composition && composition.face !== 'visible'
+          ? '남길 특징을 지키고 게임에서 줄여도 원본의 특징이 읽히는'
+          : '얼굴과 남길 특징을 지키고 게임에서 줄여도 눈과 손이 읽히는'
+      )
+      const prompt = guide + (rules ? '\n' + rules + '\n' : '')
+        + JSON.stringify({ style: style?.pixelization, description: style?.description,
           features: features.map(({ id, name, note, box }) => ({ id, name, note, box })) })
       const picture = input.source === 'improved' ? source : await cachedPicture(hashJson([design.hash, prompt]), async () => {
         const drawing = await draw(asset.lib.root, prompt, [], cwd, options, signal, original,

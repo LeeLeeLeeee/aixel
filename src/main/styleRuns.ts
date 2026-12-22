@@ -209,8 +209,10 @@ export function registerStyleRuns(getStageRunOptions: () => Promise<PrepareStage
         const source = join(dir, 'design.png')
         await writeFile(source, png)
         const options = await getStageRunOptions()
+        const { composition } = ctx.asset.meta
         const answer = await codexCleanupJudge(codexChoice(options), dir, { signal })({
-          prompt: [styleFeaturePrompt(candidate, kind), preserveCharacterComposition(ctx.asset.meta.composition)].filter(Boolean).join('\n\n'),
+          prompt: [styleFeaturePrompt(candidate, kind, composition && composition.face !== 'visible'),
+            preserveCharacterComposition(composition)].filter(Boolean).join('\n\n'),
           images: [source]
         })
         return suggestedStyleFeatures(answer, candidate)

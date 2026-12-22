@@ -47,7 +47,7 @@ describe('오류 기록', () => {
       failure: { code: 'unknown', reason: '실행 결과를 정리하지 못했습니다.', detail: reason }
     } })
     const store = createErrorStore(await tempDir())
-    expect(await store.detail(root, 'painted')).toMatchObject({ code: 'painted-size', label: reason })
+    expect(await store.detail(root, 'painted')).toMatchObject({ code: 'painted-size', label: '칠한 곳만 다시 그린 시안의 가로세로 비율이 원본과 같아야 합니다' })
   })
 
   it('도구·계정과 시도 ID로 묶고 라이브러리마다 발생 확인을 기억한다', async () => {

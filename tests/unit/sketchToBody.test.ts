@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { actBodyPlan, listBodyPlans, openBodyPlan, readBodyPlanSketchSource, startBodyPlanFromSketch } from '../../src/core/bodyPlanLibrary'
+import { bodySketchPrompt, createBodySketch } from '../../src/core/bodySketchStore'
 import { createLibrary, openLibrary } from '../../src/core/library'
 import { blankImage, decodePng, encodePng, setPixel } from '../../src/core/png'
 import { sketchToBody } from '../../src/core/sketchToBody'
@@ -60,9 +61,9 @@ describe('그림으로 몸 틀 초안', () => {
     const parts = [
       part('body', null, [80, 25], [80, 65], 0),
       part('head', 'body', [80, 25], [80, 10], 1),
-      part('arm_left_up', 'body', [74, 29], [49, 29], 2),
+      part('arm_left_up', 'body', [74, 29], [49, 29], 2, '왼팔 위'),
       part('arm_left_low', 'arm_left_up', [49, 29], [30, 29], 3, '왼쪽 아래팔'),
-      part('arm_right_up', 'body', [86, 29], [111, 29], 4),
+      part('arm_right_up', 'body', [86, 29], [111, 29], 4, '오른팔 위'),
       part('arm_right_low', 'arm_right_up', [111, 29], [138, 29], 5, '오른쪽 아래팔'),
       part('leg_left_up', 'body', [75, 64], [65, 88], 6),
       part('leg_left_low', 'leg_left_up', [65, 88], [62, 113], 7),
@@ -80,11 +81,36 @@ describe('그림으로 몸 틀 초안', () => {
     expect(plan.parts.map((p) => p.id)).toEqual(expect.arrayContaining(['arm_l_low', 'arm_r_low']))
     expect(plan.parts.find((p) => p.id === 'arm_l_low')?.label).toBe('왼 아래팔')
     expect(plan.parts.find((p) => p.id === 'arm_r_low')?.label).toBe('오른 아래팔')
+    expect(plan.parts.find((p) => p.id === 'arm_l_up')?.label).toBe('왼 팔 위')
+    expect(plan.parts.find((p) => p.id === 'arm_r_up')?.label).toBe('오른 팔 위')
     const flip = (id: string) => id.replace(/left|right/g, (side) => side === 'left' ? 'right' : 'left')
     const anatomicalIds = parts.map((p) => ({ ...p, id: flip(p.id), parent: p.parent && flip(p.parent) }))
     expect(sketchToBody(picture(parts), { parts: anatomicalIds, view: 'front' }).input).toEqual(result.input)
     expect(plan.chainKinds?.filter((chain) => chain.kind === 'limb')).toHaveLength(4)
     expect(() => sketchToBody(picture(parts), { parts: parts.slice(0, -1), view: 'front' })).toThrow('좌우 부위')
+  })
+
+  it('정면 응답의 한 손에만 든 가방을 좌우로 복제하지 않는다', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'aixel-sketch-bag-'))
+    roots.push(root)
+    await createLibrary(root)
+    const meta = await createBodySketch(root, '우체부', '한 손에 든 가방', 'front')
+    const prompt = await bodySketchPrompt(join(__dirname, '../..'), meta, { count: 1 }, root)
+    expect(prompt).toContain('한쪽에만 있는 부위는 id에 `left`나 `right`를 쓰지 않습니다')
+    const parts = [
+      part('body', null, [80, 25], [80, 65], 0),
+      part('hand_left', 'body', [39, 29], [25, 29], 1, '왼손'),
+      part('hand_right', 'body', [120, 29], [134, 29], 2, '오른손'),
+      part('bag', 'hand_left', [25, 29], [25, 52], 3, '가방')
+    ]
+    const { input, choices } = sketchToBody(picture(parts), { view: 'front', parts })
+    expect(input.parts.find(({ id }) => id === 'bag')?.parent).toBe('hand_far')
+    const plan = readBodyPlan(buildBodyPlan(input, { label: '우체부', parts: choices }, null, 'front-bag'), '우체부')
+    expect(plan.parts.filter(({ label }) => label === '가방')).toEqual([
+      expect.objectContaining({ id: 'bag' })
+    ])
+    expect(plan.parts.find(({ id }) => id === 'hand_l')?.label).toBe('왼 손')
+    expect(plan.parts.find(({ id }) => id === 'hand_r')?.label).toBe('오른 손')
   })
 
   it('실제 Codex 정면 응답에서 화면 좌우 이름을 캐릭터 좌우로 바로잡는다', async () => {

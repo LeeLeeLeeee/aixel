@@ -189,7 +189,7 @@ export function sketchToBody(png: Uint8Array, raw: unknown): { input: PartsInput
   }
   const bodyParts: PartsPart[] = parts.map((p) => ({
     id: p.id, label: p.source.label.replace(front && sides.has(p.source.id)
-      ? /^(?:(?:왼쪽|오른쪽|왼|오른|left|right|가까운|먼)[\s-]+)/i : /^(가까운|먼)\s+/, ''), parent: p.parent, joint: p.id, bones: [p.id], cells: p.cells
+      ? /^(?:(?:왼쪽|오른쪽)[\s-]*|(?:왼|오른)(?:[\s-]+|(?=팔|손|발|다리|어깨|무릎|허벅지|종아리|날개))|(?:left|right|가까운|먼)[\s-]+)/i : /^(가까운|먼)\s+/, ''), parent: p.parent, joint: p.id, bones: [p.id], cells: p.cells
   }))
   const choices: Record<string, PartChoice> = {}
   for (const p of parts) {

@@ -305,6 +305,11 @@ describe('여러 방향의 바탕 (M10f)', () => {
         expect.objectContaining({ id: `${direction}-ground`, ok: true })
       ]))
       if ('hat' in example) {
+        const hiddenFace = { ...check, asset: {
+          ...check.asset, meta: { ...check.asset.meta, composition: { range: 'full', face: 'absent' } as const }
+        } }
+        const review = await prepareRigStageCli(hiddenFace, join(root, 'hidden-face-review'))
+        expect(review?.prompt).toMatch(/눈.*코.*입/)
         const store = new StageStore<PixelDocument>(asset, DIRECTIONS_STAGE)
         const original = await store.readDraft()
         const frameId = original.document.directions!.drawn[direction]!

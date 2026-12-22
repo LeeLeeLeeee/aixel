@@ -370,7 +370,7 @@ describe('픽셀 캐릭터 단계', () => {
     await prepareDesignRun(prepared, dir)
     const file = join(dir, 'out', 'candidate-1.png')
     const edge = { ...prepared, design: { ...prepared.design!, edge: true } }
-    await writeFile(file, encodePng(blankImage(416, 415)))
+    await writeFile(file, encodePng(blankImage(416, 414)))
     await expect(readDesignOutputs(edge, dir)).rejects.toMatchObject({ errorCode: 'painted-size' })
 
     // 20261217035120-671b7048, source crop around the first marked cell.
@@ -382,6 +382,35 @@ describe('픽셀 캐릭터 단계', () => {
     const merged = decodePng(await readFile(file))
     original.data.set([233, 228, 222, 250], (65 * original.width + 300) * 4)
     expect(merged).toEqual(original)
+  })
+
+  it.each([
+    [800, 533, 1536, 1024],
+    [416, 416, 416, 415]
+  ])('부분 재요청은 %i×%i 시안에 %i×%i 결과를 칠한 칸에만 합친다', async (width, height, rawWidth, rawHeight) => {
+    const { target } = await newCharacter()
+    const stage = target(DESIGN)
+    const original = blankImage(width, height)
+    setPixel(original, 1, 0, RED)
+    const candidate = await makeDesign(stage, undefined, undefined, encodePng(original))
+    const prepared = await prepareStageRun(setup(stage, await openStage(stage), {
+      kind: 'redo', redo: { kind: 'painted', reason: '색 변경', cells: [{ x: 0, y: 0 }] },
+      design: { fromCandidate: candidate.id, count: 1 }
+    }, codex))
+    const dir = await tempDir()
+    const request = await prepareDesignRun(prepared, dir)
+    expect(request.prompt).toContain('표시 밖이 달라도 저장합니다.')
+    expect(request.prompt).toContain('aixel이 흰 칸만 가져오고 나머지는 원본으로 되돌립니다.')
+    expect(request.prompt).not.toContain('통과한 PNG만')
+    const raw = blankImage(rawWidth, rawHeight)
+    setPixel(raw, 0, 0, '#226644')
+    setPixel(raw, rawWidth - 1, rawHeight - 1, '#226644')
+    await writeFile(join(dir, 'out', 'candidate-1.png'), encodePng(raw))
+    const [{ file }] = await readDesignOutputs(prepared, dir)
+    setPixel(original, 0, 0, '#226644')
+    const merged = decodePng(await readFile(file))
+    expect([merged.width, merged.height]).toEqual([width, height])
+    expect(Buffer.from(merged.data).equals(Buffer.from(original.data))).toBe(true)
   })
 
   it.skipIf(!pythonPath).each([

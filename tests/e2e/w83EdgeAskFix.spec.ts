@@ -296,13 +296,13 @@ test('W83 E2fix: 지난 단계로 가기 · 검사 실패 복구 · 재요청 �
 
     // ── 막힌 조각만 다시 요청이 실패: 앞 결과(막힘)는 그대로, 실패와 길은 따로 ──
     const wrongSize = join(pictures, 'edge-ai-wrong-aspect.png')
-    await writeFile(wrongSize, encodePng(blankImage(64, 63)))
+    await writeFile(wrongSize, encodePng(blankImage(64, 32)))
     await fake.setPlan({ style: { design: { png: wrongSize, waitMs: 500 } } })
     await next(page).click()
     const blocked = page.getByRole('dialog', { name: '막힌 조각' })
     await blocked.getByRole('button', { name: '막힌 조각만 다시 요청' }).click()
     const retry = page.getByRole('alert').filter({ hasText: '다시 요청 실패' })
-    const sizeError = '칠한 곳만 다시 그린 시안의 크기는 원본과 같아야 합니다'
+    const sizeError = '칠한 곳만 다시 그린 시안의 가로세로 비율이 원본과 같아야 합니다'
     await expect(retry).toContainText(sizeError, { timeout: 60_000 })
     await expect(retry).toContainText('앞 결과는 그대로')
     await expect(state(page)).toHaveText('검사 막힘 · 1조각')
