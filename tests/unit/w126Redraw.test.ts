@@ -123,6 +123,13 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     expect(back[2]).toContain('화면 오른쪽 발을 앞에 두고 두 발로 디딤, 때리는 팔(화면 오른쪽 팔)은 앞(화면 안쪽)으로 쭉 뻗음')
     const { cli } = await run('공격-e', { kind: 'stage' })
     expect(cli.prompt).toContain('이 캐릭터의 옆모습입니다')
+    // What the game puts in the hand swings with that arm; the other hand only holds.
+    const settings = await readMotion(await stageOf('공격-e'))
+    const frames = settings.aiPlan!.cuts.map(({ cutId }) => ({ id: cutId }))
+    const version = { version: 99, document: { width: 128, height: 128, frames } } as never
+    const { hand } = await poseHandFields(await openAsset(lib, assetId), await stageOf('공격-e'), settings, version, null)
+    expect(hand!.hands.right!.map((grip) => grip!.pose)).toEqual(['held', 'raised', 'swing_a', 'swing_b', 'held'])
+    expect(new Set(hand!.hands.left!.map((grip) => grip!.pose))).toEqual(new Set(['held']))
   }, 60_000)
 
   it('시트 한 장을 기준 그림과 모형 시트만 주고 요청하고, 받은 컷에 발 줄이 남는다', async () => {

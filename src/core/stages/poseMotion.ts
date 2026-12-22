@@ -26,15 +26,15 @@ import { withStageLock } from '../stageLock'
 import { stageAsset } from './character'
 import { drawnReference, latestReference, motionReferenceImage, motionStageId, readMotion, settingsPath, type MotionSettings } from './motions'
 import { planRows, POSE_EDIT, savePlan } from './plannedMotion'
+import { armReach } from './poseHands'
 import { drawPoses, measurePose, soleRow, type PosedFrame } from './poseSheet'
 import { graphLock, versionRef } from './state'
 
 /** A foot this far (키 단위) off the floor, or ahead of the other, is said so. */
 const LIFTED = 0.02
 const APART = 0.05
-/** W134: the trunk this far (°) from upright leans, and an arm this straight (share of its length) is stretched out. */
+/** W134: the trunk this far (°) from upright leans. */
 const LEANING = 10
-const STRETCHED = 0.95
 
 /** The standing foot changes sides: the picture must keep whose turn it is. */
 export const isGait = (loop: boolean, support: readonly (readonly string[])[]): boolean =>
@@ -88,20 +88,16 @@ export async function poseSheetPictures(asset: AssetHandle, session: PoseSession
  * pose so an edited key is told as it is. `toward` says how 앞 looks in this view.
  */
 function strikeWords({ model }: PosedFrame, chain: readonly [string, string], arm: string, toward: string): string[] {
-  const at = (id: string) => new Vector3().setFromMatrixPosition(model.world.get(id)!)
   const { parts } = model.template
-  const hand = parts.find(({ parent }) => parent === chain[1])?.id
   const trunk = parts.find(({ id }) => id === chain[0])!.parent
-  if (!hand || !trunk) return []
-  const [shoulder, elbow, end] = [at(chain[0]), at(chain[1]), at(hand)]
-  const way = end.clone().sub(shoulder)
-  const straight = way.length() / (shoulder.distanceTo(elbow) + elbow.distanceTo(end)) > STRETCHED
+  const arms = armReach(model, chain)
+  if (!arms || !trunk) return []
   const up = new Vector3(0, 1, 0).transformDirection(model.world.get(trunk)!)
   const lean = Math.atan2(up.z, up.y) * 180 / Math.PI
-  way.normalize()
-  const reach = way.y > 0.4 ? (elbow.z > end.z ? '머리 뒤로 젖혀 듦' : '머리 위로 듦')
-    : way.y < -0.6 ? (way.z > 0.15 ? '몸 앞 아래로 내려감' : '아래로 내림')
-      : way.z < -0.4 ? '뒤로 뺌' : `앞${toward}으로 ${straight ? '쭉 뻗음' : '내밂'}`
+  const reach = {
+    up: arms.behind ? '머리 뒤로 젖혀 듦' : '머리 위로 듦', down: '몸 앞 아래로 내려감', rest: '아래로 내림', back: '뒤로 뺌',
+    ahead: `앞${toward}으로 ${arms.straight ? '쭉 뻗음' : '내밂'}`
+  }[arms.way]
   return [`${arm}은 ${reach}`, ...(lean > LEANING ? ['몸을 앞으로 숙임'] : lean < -LEANING ? ['몸을 뒤로 젖힘'] : [])]
 }
 

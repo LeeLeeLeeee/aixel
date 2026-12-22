@@ -131,6 +131,7 @@ export function parseLibraryDoc(value: unknown, what: string): MannequinLibraryD
       kind: 'motion', ...base, cuts, keys, loop: raw.loop === true, travel: typeof raw.travel === 'number' ? raw.travel : 0,
       ...(ground && { ground }), ...(raw.rootYCells === true && { rootYCells: true }), ...(waves && { waves }), ...(requires && { requires }),
       hit: hit ? { cutId: asString(hit.cutId, `${what}.hit.cutId`), chain: asString(hit.chain, `${what}.hit.chain`) } : null,
+      ...(raw.swings === undefined ? {} : { swings: asString(raw.swings, `${what}.swings`) }),
       ...(raw.from === undefined ? {} : { from: templateSource(raw.from, `${what}.from`) })
     } satisfies MotionDoc
   } else throw new Error(`${what}: 모르는 종류 ${String(raw.kind)}`)

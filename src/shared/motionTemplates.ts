@@ -241,6 +241,7 @@ interface Made {
   poses: MannequinPose[]
   travel: number
   hit: MotionDoc['hit']
+  swings?: string
   /** W56b: each cut's weapon angle (°), when the template turns the weapon. */
   weapon?: number[]
 }
@@ -316,7 +317,7 @@ function steppedAttack(plan: GaitPlan, values: Record<string, number>, { leg }: 
   const made = stepPoses(plan, { leg, base, drops: [0.08, 0.24, 0.05, 0.12, 0.07].map((drop) => drop * leg), feet: front.map((foot) => ({ leg_l: back, leg_r: foot })) })
   // W56b: the weapon tips back as the arm comes up and snaps forward on the blow (+ counter-clockwise on screen).
   const swing = values.weapon ?? 0
-  return { ...made, travel: 0, hit: { cutId: 'c3', chain: 'arm_r' }, weapon: [0, swing, -swing, -swing, 0] }
+  return { ...made, travel: 0, hit: { cutId: 'c3', chain: 'arm_r' }, swings: 'arm_r', weapon: [0, swing, -swing, -swing, 0] }
 }
 
 /**
@@ -356,7 +357,7 @@ export function templateMotion(template: MotionTemplate, given: Record<string, n
   })
   return {
     kind: 'motion', name: template.name, template: plan, templateVersion: PLAN_VERSION, cuts, keys, loop: template.loop,
-    travel: Math.round(made.travel * 1000) / 1000, hit: made.hit,
+    travel: Math.round(made.travel * 1000) / 1000, hit: made.hit, ...(made.swings && { swings: made.swings }),
     from: { template: template.id, version: template.version, values, basis: { leg: basis.leg, scale: basis.scale } }
   }
 }
