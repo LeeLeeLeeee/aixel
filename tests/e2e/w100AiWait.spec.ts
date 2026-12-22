@@ -2,7 +2,11 @@ import { openSheetSource } from './w82Tabs'
 import { expect, test } from '@playwright/test'
 import { access, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { libraryPaths } from '../../src/core/library'
+import { openAsset } from '../../src/core/asset'
+import { libraryPaths, openLibrary } from '../../src/core/library'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { findRigLayer, setPartOrder } from '../../src/core/methods/pixel/rigChanges'
+import { documentHash, StageStore } from '../../src/core/stage'
 import { RUN_IPC } from '../../src/shared/runs'
 import { tallCopy } from './w81AssetFixture'
 import { toTaskScreen } from './stageScreen'
@@ -139,15 +143,16 @@ test('W100 B3 · 직접 연 부위 상세의 시간과 로그인 도움, 다시 
         .filter((r) => r.worker.type === 'cli' && r.task.kind === 'check'), { root, assetId })
       const previous = new Set((await reviews()).map((r) => r.runId))
       const newReviews = async () => (await reviews()).filter((r) => !previous.has(r.runId))
+      const lastRun = () => page.evaluate(async ({ root, assetId }) => {
+        const [last] = await window.aixelRuns.assetRuns(root, assetId)
+        return [last.task.kind, last.worker.type, last.state]
+      }, { root, assetId })
       const review = details.getByRole('button', { name: /^부위 검토 요청/ })
       await review.click()
       await expect.poll(() => access(started).then(() => true, () => false), { timeout: 20_000 }).toBe(true)
       await expect(todo.locator('.ws-state')).toHaveText(/^AI 검토 중 · \d+:\d\d/)
       await ownCheck.resume()
-      await expect.poll(() => page.evaluate(async ({ root, assetId }) => {
-        const [last] = await window.aixelRuns.assetRuns(root, assetId)
-        return [last.task.kind, last.worker.type, last.state]
-      }, { root, assetId }), { timeout: 20_000 }).toEqual(['check', 'app', 'done'])
+      await expect.poll(lastRun, { timeout: 20_000 }).toEqual(['check', 'app', 'done'])
       await expect(todo.locator('.ws-state')).toHaveText(/^AI 검토 중 · \d+:\d\d/)
       await writeFile(gate, '')
       await expect.poll(newReviews, { timeout: 20_000 }).toEqual([expect.objectContaining({
@@ -165,6 +170,23 @@ test('W100 B3 · 직접 연 부위 상세의 시간과 로그인 도움, 다시 
 
       await expect.poll(async () => (await newReviews()).map((r) => [r.target.stageId, r.state]), { timeout: 20_000 })
         .toEqual([['06-parts', 'failed'], ['06-parts', 'failed']])
+
+      // W144: once the 부위 changed and the app checked them after that failure, the old failure is no longer the thing to do.
+      await expect(login).toHaveCount(1)
+      const store = new StageStore<PixelDocument>(await openAsset(await openLibrary(root), assetId), '06-parts')
+      const { document } = await store.readDraft()
+      const layer = findRigLayer(document)!
+      await store.applyEdit({ author: 'human', reason: '부위 순서', baseHash: documentHash(document),
+        changes: setPartOrder(document, layer.id, layer.parts[0].id, { before: 0, after: 1 }) })
+      const recheck = await page.evaluate((request) => window.aixelRuns.startRun(request), {
+        target: { root, assetId, stageId: '06-parts' }, task: { kind: 'check' as const, question: '다시 검사' },
+        worker: { type: 'app' as const, job: 'script' as const, name: '부위 검사' }, seenDraftHash: documentHash((await store.readDraft()).document)
+      })
+      expect(recheck.ok).toBe(true)
+      // While the check runs the button is away in any case: looked at once it is done and drawn.
+      await expect.poll(lastRun, { timeout: 20_000 }).toEqual(['check', 'app', 'done'])
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+      await expect(login).toHaveCount(0)
     })
   } finally {
     await fixture.dispose()
