@@ -38,7 +38,7 @@ async function redrawView(page: Page, target: StageTarget) {
   return result.view
 }
 
-test('작업 화면에서 시안 비교, 개선 중단과 늦은 응답, 픽셀화 실패와 복귀, 크기를 바꿔 다시 받기', async () => {
+test('작업 화면에서 시안 비교, 개선 중단과 늦은 응답, 픽셀화 초안 받기와 복귀, 크기를 바꿔 다시 받기', async () => {
   test.skip(!pythonPath, '픽셀화 스크립트에 Python 필요')
   test.setTimeout(180_000)
   registerBuiltinMethods()
@@ -142,10 +142,16 @@ test('작업 화면에서 시안 비교, 개선 중단과 늦은 응답, 픽셀�
       await page.keyboard.press('Escape')
       await ai.setPlan({ style: { pixelize: { error: '칸 손질 도구 응답 없음' } } })
       await next(page).click()
-      await expect(state(page)).toHaveText('픽셀화하지 못함', { timeout: 60_000 })
+      await expect(next(page)).toHaveText('받기 · 손질로', { timeout: 60_000 })
+      await expect(next(page)).toBeEnabled()
+      await expect(page.locator('.ws-note')).toContainText('AI 손질을 받지 못해 앱 초안을 남겼습니다.')
       await expect(page.locator('.ws-note')).toContainText('칸 손질 도구 응답 없음')
+      const fallback = (await redrawView(page, target)).candidates[candidate.id].pixelization.last
+      if (fallback?.state !== 'ready') throw new Error('받을 픽셀화 초안이 없습니다.')
+      expect(fallback.result).toBe(fallback.draft)
+      await button(page, '결과 버리기').click()
       await ai.setPlan({ style: { pixelize: { waitMs: 60_000 } } })
-      await next(page).click()
+      await button(page, '픽셀화 요청 · AI').click()
       await expect(button(page, '그만두기')).toBeVisible()
       await button(page, '그만두기').click()
       await expect(state(page)).toHaveText('그만둠', { timeout: 30_000 })
@@ -213,11 +219,14 @@ test('작업 화면에서 시안 비교, 개선 중단과 늦은 응답, 픽셀�
       await openPrevious(second.result)
       await ai.setPlan({ style: { pixelize: { error: '크기를 바꾼 요청 실패' } } })
       await next(page).click()
-      await expect(state(page)).toHaveText('픽셀화하지 못함', { timeout: 60_000 })
+      await expect(next(page)).toHaveText('받기 · 손질로', { timeout: 60_000 })
+      await expect(page.locator('.ws-note')).toContainText('크기를 바꾼 요청 실패')
+      await button(page, '결과 버리기').click()
+      await expect(next(page)).toHaveText('픽셀화 요청 · AI')
       await openPrevious(second.result)
       const viewport = page.viewportSize()!
       await page.setViewportSize({ width: 1280, height: 760 })
-      await ai.setPlan({ style: { pixelize: { waitMs: 4000 } } })
+      await ai.setPlan({ style: { pixelize: { waitMs: 4000, error: '칸 손질 도구 응답 없음' } } })
       await next(page).click()
       await expect(button(page, '그만두기')).toBeVisible()
       await expect(page.locator('.ws-note')).not.toContainText('다시 픽셀화')
@@ -238,6 +247,8 @@ test('작업 화면에서 시안 비교, 개선 중단과 늦은 응답, 픽셀�
       const third = await ready()
       expect(third.targetSize.width).toBe(first.targetSize.width + 16)
       expect(third.sourceKind).toBe('design')
+      expect(third.result).toBe(third.draft)
+      await expect(page.locator('.ws-note')).toContainText('AI 손질을 받지 못해 앱 초안을 남겼습니다.')
       const facts = page.locator('.dw-result-facts')
       await expect(facts).toContainText(`팔레트 밖 색 · ${third.resultFacts?.outside}개`)
       await expect(facts).toContainText(`키 · ${third.resultFacts?.height}px`)
