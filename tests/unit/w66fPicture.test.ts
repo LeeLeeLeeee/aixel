@@ -41,8 +41,10 @@ vi.mock('../../src/renderer/stage/useRunReview', () => ({
   useRunReview: () => ({ result: review.result, error: null, keep: new Map(), picks: [], picksMissing: 0 })
 }))
 vi.mock('../../src/renderer/stage/useStageChecks', async (importOriginal) => {
-  const { useStageChecks } = await importOriginal<typeof import('../../src/renderer/stage/useStageChecks')>()
+  const original = await importOriginal<typeof import('../../src/renderer/stage/useStageChecks')>()
+  const { useStageChecks } = original
   return {
+    ...original,
     useStageChecks(props: Parameters<typeof useStageChecks>[0]) {
       const checks = useStageChecks(props)
       if (props.cleanup.length && !checks.selected) checks.select(`clean:${review.rule}`)

@@ -92,6 +92,8 @@ export interface CharacterSlots extends CharacterNavigation {
   /** W81 F2b: the motion's own checks (계획 검사, 그림 검사 지적, 알림) in place of the editor's; a check goes to its cut and cell. */
   checks?: WorkspaceCheck[] | null
   checkActions?: WorkspaceCommand[]
+  /** Why the motion's last 다시 검사 could not run. */
+  checkNote?: string | null
   /** A new number opens the check list (「막힌 곳 보기」). */
   openChecks?: number
   /** Drawn over the picture (a run's candidate on its cut). */

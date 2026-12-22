@@ -14,7 +14,7 @@ import { AiNote, cleanAiNote } from './AiNote'
 import { RigQualityCard } from './Cards'
 import type { useCheckSettings } from './CheckSettings'
 import type { StageTraits } from './stageModel'
-import type { StageChecks } from './useStageChecks'
+import { checkFailure, type StageChecks } from './useStageChecks'
 import { isEnded, runLockWhy, workerLabel, workerScope } from './words'
 
 /**
@@ -101,8 +101,7 @@ export function useRigActions({
   // (size, floor, palette) without a model.
   const directionRecheck = traits.directions && reviewOffWhy !== null
   const directionRecheckWhy = rigBusyWhy ?? (checks.checking ? '검사 중' : null)
-  const directionRecheckFailed = !checks.checking && checks.checkRun?.state === 'failed'
-    ? `실행 ${checks.checkRun.number} 검사 실패 · ${checks.checkRun.failure?.reason ?? '까닭을 남기지 않았습니다.'}` : null
+  const directionRecheckFailed = checks.checking ? null : checkFailure(checks.checkRun)
   const passWhy = rigBusyWhy ?? (!passReason.trim() ? '까닭 입력 필요' : null)
   // M12d (design-m12d 1-3): 「부위로 몸 틀 초안 만들기」 runs on the confirmed 06 and edits the character's 몸 틀 only.
   // 2판 2-12: a character jointed from the 모형 makes its 몸 틀 in the 모형 editor; with no draft the card would be a dead end.

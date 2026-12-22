@@ -27,6 +27,7 @@ import { motionConfirmWhy, splitCells } from '../../stage/motionChecks'
 import { readFitWarnings, type FitRead } from './fitRead'
 import { clearMotionRedoDraft, getMotionRedoRules, keepMyRedoDraft, loadMotionRedoDrafts, motionRedoConflict, motionRedoDraftKey, motionRedoDraftsState, motionRedoReason, motionRedoSaveProblem, onMotionRedoDrafts, readMotionRedoDraft, saveMotionRedoDraft, showOtherRedoDraft } from '../../stage/motionRedoReason'
 import { useRunReview } from '../../stage/useRunReview'
+import { checkFailure } from '../../stage/useStageChecks'
 import { OpacityControl } from '../../common/OpacityControl'
 import { isMotionStage, isPictureRigIssue, motionPictureWords } from '../../../shared/motions'
 import { characterTaskGroups, designTabs, type CharacterTabState } from '../characterTabs'
@@ -1601,6 +1602,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
       // The refusal's whole reason is in the check list too; the second line cuts a long one.
       checks: rejection ? [{ id: 'refused', level: 'block', label: `자세 검토 거절 · ${rejection.note}`, where: '' }, ...checks] : arrangeChecks([...checks, ...plan.checks]),
       checkActions: [recheck, ...(leave ? [leave] : [])],
+      checkNote: motionRun ? null : checkFailure(stageRuns.find((r) => r.task.kind === 'check' && r.worker.type === 'app')),
       openChecks: checksSeq,
       body,
       timelineRows,

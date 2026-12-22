@@ -187,6 +187,26 @@ test('W100 B3 · 직접 연 부위 상세의 시간과 로그인 도움, 다시 
       await expect.poll(lastRun, { timeout: 20_000 }).toEqual(['check', 'app', 'done'])
       await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
       await expect(login).toHaveCount(0)
+
+      // W144: a check that could not run says why beside 「다시 검사」, until a check passes.
+      const settings = join(fixture.userData, 'stage-settings.json')
+      const saved = await readFile(settings, 'utf8')
+      const now = (await store.readDraft()).document
+      await store.applyEdit({ author: 'human', reason: '부위 순서', baseHash: documentHash(now),
+        changes: setPartOrder(now, layer.id, layer.parts[0].id, { before: 1, after: 2 }) })
+      await writeFile(settings, JSON.stringify({ ...JSON.parse(saved), pythonPath: '/nonexistent/python' }))
+      await page.locator('.ws-checks-btn').click()
+      const list = page.getByRole('dialog', { name: '검사 목록' })
+      const again = list.getByRole('button', { name: '다시 검사', exact: true }).first()
+      const failure = list.getByText('검사 실패 · 그림 도구(Pillow, NumPy)가 있는 Python이 필요합니다.', { exact: true })
+      await expect(list.getByText('다시 검사 필요', { exact: true })).toBeVisible()
+      await expect(failure).toHaveCount(0)
+      await again.click()
+      await expect(failure).toBeVisible({ timeout: 20_000 })
+      await writeFile(settings, saved)
+      await again.click()
+      await expect.poll(lastRun, { timeout: 20_000 }).toEqual(['check', 'app', 'done'])
+      await expect(list.getByText(/검사 실패/)).toHaveCount(0)
     })
   } finally {
     await fixture.dispose()
