@@ -8,18 +8,23 @@ import type { FinishEditing } from '../../stage/kinds/KindCard'
 import { Icon } from '../../common/IconButton'
 import { ToolGroup } from '../WorkspaceTools'
 import { placeOf, rememberPlace } from '../place'
+import { ValueNumber } from '../../effects/ValueFields'
+import { HeldItem } from './HeldItem'
+import { LightRing, ringFit } from './LightRing'
 import { StageWorkspace, type StageWorkspaceProps } from './StageWorkspace'
 
 type Finish = Extract<KindFinish, { kind: 'item' | 'prop' }>
 type Size = { width: number; height: number }
-type Tool = 'anchor' | 'collision' | 'light' | 'grip'
-const TOOLS = { anchor: '기준점', collision: '충돌 모양', light: '빛 위치', grip: '잡는 점' }
+const sameBox = (a: EdgeBox, b: EdgeBox): boolean => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
+type Tool = 'anchor' | 'collision' | 'light' | 'radius' | 'grip'
+const TOOLS = { anchor: '기준점', collision: '충돌 모양', light: '빛 위치', radius: '빛 반지름', grip: '잡는 점' }
 const HAND_NAMES = { left: '왼손', right: '오른손' }
 const FACING_NAMES = { front: '정면', back: '뒷면' }
 const LAYER_NAMES = { front: '캐릭터 앞', back: '캐릭터 뒤' }
 const SIDES = ['left', 'right'] as const
 const FACINGS = ['front', 'back'] as const
-const ICONS = { anchor: 'anchor', collision: 'rect', light: 'light', grip: 'hand' } as const
+const LIGHT_NAMES: Record<string, string> = { [PROP_LIGHT_COLORS.warm]: '따뜻한 색', [PROP_LIGHT_COLORS.white]: '흰색' }
+const ICONS = { anchor: 'anchor', collision: 'rect', light: 'light', radius: 'circle', grip: 'hand' } as const
 
 export function useItemAnchor(target: StageTarget, enabled: boolean, finishEditId: string | null) {
   const { root, assetId, stageId } = target
@@ -78,8 +83,9 @@ export function KindWorkspace({ target, finish, view, size, src, edit, onSize, p
   }
   const handle = (label: string, at: CellPoint, update: (x: number, y: number, commit: boolean) => void,
     symbol: string, offset = 0) =>
-    <DragHandle className={`f3-handle f3-mark-${tool}`} aria-label={label} title={label} style={position(at, offset)} disabled={disabled}
+    <DragHandle className={`f3-handle f3-mark-${tool}`} aria-label={label} title={label} style={position(at, offset)} aria-disabled={disabled}
       start={() => {
+        if (disabled) return null
         const bounds = picture.current?.getBoundingClientRect()
         if (!bounds?.width || !bounds.height) return null
         return (dx, dy, commit, keyboard) => {
@@ -107,6 +113,10 @@ export function KindWorkspace({ target, finish, view, size, src, edit, onSize, p
     : referencePicture?.hand
   const hand = chosenGrip?.at
   const layer = hold?.layer ?? chosenGrip?.layer
+  const heldSide = hold?.hand ?? sides.find(side => {
+    const at = referencePicture?.hands?.[side]?.at
+    return at && hand && at.x === hand.x && at.y === hand.y
+  }) ?? null
   const saveHold = (side: HoldSide | undefined, depth: ItemHold['layer']) => {
     if (finish.kind !== 'item') return
     const { hold: _old, ...item } = finish
@@ -117,7 +127,23 @@ export function KindWorkspace({ target, finish, view, size, src, edit, onSize, p
   const itemAnchor = move(savedAnchor ?? { x: Math.floor(width / 2), y: height }, 0, 0)
   const unsavedAnchor = shown.kind === 'item' && !savedAnchor
   const displayAnchor = shown.kind === 'prop' ? shown.anchor : itemAnchor
-  const toolList: Tool[] = shown.kind === 'prop' ? ['anchor', 'collision', 'light'] : held ? ['anchor', 'grip'] : ['anchor']
+  const saveLight = (change: Partial<NonNullable<typeof light>>) => {
+    if (finish.kind === 'prop' && finish.light) save({ ...finish, light: { ...finish.light, ...change } })
+  }
+  const number = (label: string, value: number, min: number, max: number, onValue: (value: number) => void) =>
+    <ValueNumber key={label} label={label} value={value} min={min} max={max} step={1} slider={false} onValue={(next) => onValue(Math.round(next))} />
+  /** `inset` 1: the point is a cell, 0: a corner between cells. */
+  const pointFields = (at: CellPoint, onPoint: (at: CellPoint) => void, inset = 0) => <>
+    {number('x', at.x, 0, width - inset, (x) => onPoint({ ...at, x }))}
+    {number('y', at.y, 0, height - inset, (y) => onPoint({ ...at, y }))}
+  </>
+  const boxFields = (box: EdgeBox, onBox: (box: EdgeBox) => void) => <>
+    {number('x', box.x, 0, width - box.width, (x) => onBox({ ...box, x }))}
+    {number('y', box.y, 0, height - box.height, (y) => onBox({ ...box, y }))}
+    {number('너비', box.width, 1, width - box.x, (next) => onBox({ ...box, width: next }))}
+    {number('높이', box.height, 1, height - box.y, (next) => onBox({ ...box, height: next }))}
+  </>
+  const toolList: Tool[] = shown.kind === 'prop' ? ['anchor', 'collision', 'light', 'radius'] : held ? ['anchor', 'grip'] : ['anchor']
   const selectTool = (key: Tool) => { setTool(key); setReference(false) }
   const title = shown.kind === 'prop' ? '소품 속성' : '아이템 속성'
   const pointText = ({ x, y }: CellPoint) => `${x}, ${y}`
@@ -130,6 +156,7 @@ export function KindWorkspace({ target, finish, view, size, src, edit, onSize, p
     info={`${width} × ${height}px · 기준점 ${displayAnchor.x}, ${displayAnchor.y}${unsavedAnchor ? ' (저장 전)' : ''}${grip ? ` · 잡는 점 ${grip.x}, ${grip.y}` : held ? ' · 잡는 점 없음' : ''}`}
     tools={<ToolGroup tools={toolList.map((key) => ({
       id: key, icon: ICONS[key], label: TOOLS[key], pressed: !reference && tool === key,
+      disabledWhy: key === 'radius' && !light ? '빛 없음' : null,
       run: () => selectTool(key)
     }))} />}
     bar={<>
@@ -197,27 +224,53 @@ export function KindWorkspace({ target, finish, view, size, src, edit, onSize, p
         <button className="ws-btn" type="button" disabled={!light} aria-pressed={!!light && tool === 'light'}
           onClick={() => selectTool('light')}>빛 위치 편집</button>
       </div>}
+      {finish.kind === 'item' && !reference && <fieldset className="fd-fields" aria-label={TOOLS[tool]} disabled={disabled}>
+        {tool === 'grip' && finish.grip && <>
+          {pointFields(finish.grip, (grip) => save({ ...finish, grip }), 1)}
+          <button type="button" className="ws-btn" onClick={() => save({ ...finish, grip: null })}>점 빼기</button>
+        </>}
+        {tool === 'anchor' && <>
+          {pointFields(itemAnchor, (anchor) => save({ ...finish, anchor }))}
+          {savedAnchor && <button type="button" className="ws-btn" onClick={() => save({ ...finish, anchor: null })}>점 빼기</button>}
+        </>}
+      </fieldset>}
+      {finish.kind === 'prop' && tool === 'anchor' && <fieldset className="fd-fields" aria-label="기준점" disabled={disabled}>
+        {pointFields(finish.anchor, (anchor) => save({ ...finish, anchor }))}
+      </fieldset>}
+      {finish.kind === 'prop' && tool === 'collision' && <fieldset className="fd-fields" aria-label="충돌 모양" disabled={disabled}>
+        {boxFields(finish.collision, (collision) => save({ ...finish, collision }))}
+        {view.suggestedCollision && <button type="button" className="ws-btn" disabled={sameBox(view.suggestedCollision, finish.collision)}
+          onClick={() => save({ ...finish, collision: view.suggestedCollision! })}>제안 영역 쓰기</button>}
+        {view.defaultCollision && <button type="button" className="ws-btn" disabled={sameBox(view.defaultCollision, finish.collision)}
+          onClick={() => save({ ...finish, collision: view.defaultCollision! })}>
+          {view.defaultCollision.height === view.tileSize ? '기본 영역(맨 아래 한 칸)으로' : '기본 영역(바닥 칸)으로'}</button>}
+      </fieldset>}
+      {light && (tool === 'light' || tool === 'radius') && <fieldset className="fd-fields" aria-label="빛" disabled={disabled}>
+        {tool === 'light' && pointFields(light.at, (at) => saveLight({ at }))}
+        <ValueNumber key={light.radius} label="반지름" unit="px" value={light.radius} min={1} max={Math.max(4096, light.radius)} step={1} slider={false}
+          onValue={radius => saveLight({ radius })} />
+        <div className="fd-choice" role="group" aria-label="빛 색">
+          {[...new Set([...Object.values(PROP_LIGHT_COLORS), light.color])].map(color => <button key={color} type="button" className="ws-btn"
+            aria-pressed={light.color === color} onClick={() => { if (color !== light.color) saveLight({ color }) }}>
+            <span className="f3-light-color" style={{ background: color }} /> {LIGHT_NAMES[color] ?? `기존 색 ${color}`}</button>)}
+        </div>
+      </fieldset>}
       {onSize && <button className="ws-btn" type="button" onClick={onSize}>그림판 크기</button>}
     </section>}
     canvas={reference ? <div className="f3-center f3-holder-preview">
-      <span className="f3-preview-label">보기 전용</span>
+      {hand && grip && <div className="fd-choice fd-layer" role="group" aria-label="그리는 순서 바꾸기">
+        {FACINGS.map(value => <button key={value} type="button" className="ws-btn" disabled={disabled} aria-pressed={layer === value}
+          onClick={() => { if (layer !== value) saveHold(hold?.hand, value) }}>{LAYER_NAMES[value]}</button>)}
+      </div>}
       {referencePicture ? <div className="f3-picture" style={{ '--f3-w': referencePicture.width, '--f3-h': referencePicture.height } as CSSProperties}>
         <img src={referencePicture.preview} alt={holder?.name} draggable={false} style={{ position: 'relative', zIndex: 1 }} />
-        {hand && grip && <img className="f3-held-item" src={src} alt="손에 쥔 아이템" draggable={false} style={{
-          zIndex: layer === 'back' ? 0 : 2,
-          left: `${(hand.x - grip.x) * 100 / referencePicture.width}%`,
-          top: `${(hand.y - grip.y) * 100 / referencePicture.height}%`,
-          width: `${width * 100 / referencePicture.width}%`, height: `${height * 100 / referencePicture.height}%`
-        }} />}
-        {hand && grip && <span className="f3-mark f3-mark-anchor" title="기준점" style={{
-          zIndex: 3,
-          left: `${(hand.x - grip.x + itemAnchor.x) * 100 / referencePicture.width}%`,
-          top: `${(hand.y - grip.y + itemAnchor.y) * 100 / referencePicture.height}%`
-        }} />}
+        {hand && grip && <HeldItem src={src} width={width} height={height} grip={grip} anchor={itemAnchor} hand={hand} side={heldSide} layer={layer}
+          picture={referencePicture} disabled={disabled} onHand={side => saveHold(side, hold?.layer)} />}
         {!(hand && grip) && <p className="f3-caption">{grip ? '확정한 손 위치 없음' : '아이템의 잡는 점을 먼저 정해 주세요'}</p>}
       </div> : <p>{holder ? `${holder.name} · 확정 그림 없음` : '들 캐릭터를 지정하지 않았습니다'}</p>}
     </div> : <div className="f3-center">
-      <div ref={picture} className="f3-picture" style={{ '--f3-w': width, '--f3-h': height } as CSSProperties}>
+      <div ref={picture} className="f3-picture" style={{ '--f3-w': width, '--f3-h': height,
+        ...(tool === 'radius' && light && { width: ringFit(light, width, height) }) } as CSSProperties}>
         <img src={src} alt={shown.kind === 'item' ? '아이템 작업본' : '소품 작업본'} draggable={false}
           style={finish.kind === 'item' && !disabled ? { cursor: 'crosshair' } : undefined}
           onClick={(event) => {
@@ -244,7 +297,7 @@ export function KindWorkspace({ target, finish, view, size, src, edit, onSize, p
               backgroundSize: `${100 * view.tileSize / width}% ${100 * view.tileSize / height}%`
             }} />}
             <div className="f3-collision" style={sizeStyle(shown.collision)} />
-            {light && <div className="f3-light-radius" style={radius} />}
+            {light && tool !== 'radius' && <div className="f3-light-radius" style={radius} />}
           </div>
           {tool === 'anchor' && finishHandle('기준점 끌기', shown.anchor, (x, y) => ({ ...shown, anchor: move(shown.anchor, x, y) }), '+')}
           {tool !== 'anchor' && <span className="f3-mark f3-mark-anchor" title="기준점" style={position(shown.anchor)} />}
@@ -260,6 +313,8 @@ export function KindWorkspace({ target, finish, view, size, src, edit, onSize, p
           {tool === 'light' && light && finishHandle('빛 위치 끌기', light.at, (x, y) => ({
             ...shown, light: { ...light, at: move(light.at, x, y) }
           }), '☀')}
+          {tool === 'radius' && light && <LightRing light={light} width={width} height={height} tileSize={view.tileSize}
+            disabled={disabled} onRadius={radius => saveLight({ radius })} />}
         </>}
       </div>
     </div>} />

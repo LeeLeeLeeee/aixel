@@ -7,14 +7,16 @@ const SIDES: { value: PropCanvasSide; label: string }[] = [
   { value: 'both', label: '양옆에 나눠서' }, { value: 'left', label: '왼쪽에서' }, { value: 'right', label: '오른쪽에서' }
 ]
 
-/** W61c: 「그림판 크기 바꾸기」 on a one-picture prop's 손질 (차지하는 칸과 위쪽 여유를 늘리거나 줄이기). */
-export function PropCanvasCard({ target, view, draftHash, why, onOpen }: {
+interface Props {
   target: Omit<StageTarget, 'stageId'>
   view: PropCanvasView
   draftHash: string | null
   why: string | null
   onOpen: (stageId: string, message?: string) => void
-}) {
+}
+
+/** The new canvas size being chosen, typed or dragged, until 「바꾸고 손질 확정」. */
+export function usePropCanvasSize({ target, view, draftHash, why, onOpen }: Props) {
   const start = { cols: String(view.size.cols), rows: String(view.size.rows), heightAllowance: String(view.size.heightAllowance) }
   const [open, setOpen] = useState(false)
   const [form, setForm] = useState(start)
@@ -70,6 +72,20 @@ export function PropCanvasCard({ target, view, draftHash, why, onOpen }: {
     }
   }
 
+  return {
+    view, open, setOpen, form, set, side, busy, cut, error, size, settings, plan, same, unavailable, stop, close, resize,
+    setSide: (next: PropCanvasSide) => { setSide(next); setCut(null) }
+  }
+}
+export type PropCanvasWork = ReturnType<typeof usePropCanvasSize>
+
+/** W61c: 「그림판 크기 바꾸기」 on a one-picture prop's 손질 (차지하는 칸과 위쪽 여유를 늘리거나 줄이기). */
+export function PropCanvasCard(props: Props) {
+  return <PropCanvasForm work={usePropCanvasSize(props)} />
+}
+
+export function PropCanvasForm({ work }: { work: PropCanvasWork }) {
+  const { view, open, setOpen, form, set, side, setSide, busy, cut, error, plan, same, unavailable, stop, close, resize } = work
   const change = typeof plan === 'string' ? null : plan
   const rows = change ? change.to.height - change.from.height : 0
   const wider = change ? change.to.width - change.from.width : 0
@@ -99,10 +115,7 @@ export function PropCanvasCard({ target, view, draftHash, why, onOpen }: {
         {view.exitFrame ? <p className="hint">문틀 바닥 1×1칸 고정</p> : null}
         {wider !== 0 ? (
           <label className="kind-field"><span className="hint">{wider > 0 ? '옆 칸을 늘릴 곳' : '옆 칸을 줄일 곳'}</span>
-            <select className="input input-sm" value={side} disabled={busy} onChange={(e) => {
-              setSide(e.target.value as PropCanvasSide)
-              setCut(null)
-            }}>
+            <select className="input input-sm" value={side} disabled={busy} onChange={(e) => setSide(e.target.value as PropCanvasSide)}>
               {SIDES.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>
