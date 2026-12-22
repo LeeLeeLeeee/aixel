@@ -28,7 +28,7 @@ import { layeredEffect, magicCircle } from '../fixtures/layeredEffects'
 import { createLibrary, type Library } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { templateEffect } from '../../src/shared/effectTemplates'
-import { openNewAsset } from './newAsset'
+import { openNewAsset, pickMethod } from './newAsset'
 
 type App = Awaited<ReturnType<typeof electron.launch>>
 
@@ -111,10 +111,10 @@ test('4-2, 4-8: 그림 방식과 이펙트 시작 방식 선택, 값 이펙트 �
 
     await button(page, '이펙트').click()
     for (const mode of ['값으로 만들기', '그림으로 만들기', '레이어로 만들기', '스킬 그림 묶음']) {
-      await button(page, mode).click()
-      await expect(button(page, mode)).toHaveAttribute('aria-pressed', 'true')
+      await pickMethod(page, mode, '만드는 법')
+      await expect(button(page, '만드는 법')).toHaveText(`${mode} ▾`)
     }
-    await button(page, '값으로 만들기').click()
+    await pickMethod(page, '값으로 만들기', '만드는 법')
     await expect(side.getByRole('combobox', { name: /^팔레트/ }).locator('option').last()).toHaveText('고르지 않음 (레이어 색 그대로)')
     await expect(side).not.toContainText('시안에서 제안')
 
@@ -159,10 +159,9 @@ test('4-3, 4-4: 템플릿 카드는 그림과 이름이 한 카드 안, 시작 �
   await withApp('shapes', async () => {}, async (page) => {
     await openNewAsset(page)
     await button(page, '이펙트').click()
-    await button(page, '값으로 만들기').click()
-    await button(page, '템플릿에서 시작').click()
+    await pickMethod(page, '값으로 만들기', '만드는 법')
     const choices = page.locator('[aria-label="시작 모양"]').getByRole('button')
-    await expect(choices.first()).toHaveText('+ 새 모양 만들기')
+    await expect(button(page, '직접 그리기')).toHaveAttribute('aria-pressed', 'true')
     const cards = choices.filter({ has: page.locator('canvas') })
     await expect(cards).toHaveCount(7)
     const boxes = await cards.evaluateAll((buttons) => buttons.map((b) => {

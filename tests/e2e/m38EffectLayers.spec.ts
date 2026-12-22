@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import { createLibrary, listAssetIds } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
-import { openNewAsset } from './newAsset'
+import { openNewAsset, openPart, pickMethod } from './newAsset'
 import { toStageScreen } from './stageScreen'
 
 // M38 E2: 새 이펙트 → 레이어로 만들기 → 템플릿에서 → 마법진. 만들면 바로 레이어 편집(캐릭터 무대)으로 가고, 목록에는
@@ -38,14 +38,16 @@ test('M38 E2: 마법진 템플릿으로 레이어 이펙트를 만들고 캐릭�
 
     await openNewAsset(page)
     await button('이펙트').click()
-    await button('레이어로 만들기').click()
+    await pickMethod(page, '레이어로 만들기', '만드는 법')
     const templates = page.getByLabel('이펙트 템플릿')
     await expect(templates.getByRole('button')).toHaveCount(2)
     const make = page.getByRole('button', { name: '레이어 이펙트 만들기' })
     await expect(make).toBeDisabled()
     await templates.getByRole('button', { name: /^마법진/ }).click()
-    await expect(page.getByLabel('캔버스 가로')).toHaveValue('80')
-    await expect(page.getByLabel('캔버스 세로')).toHaveValue('40')
+    await openPart(page, 'canvas')
+    await expect(page.getByLabel('캔버스 가로', { exact: true })).toHaveValue('80')
+    await expect(page.getByLabel('캔버스 세로', { exact: true })).toHaveValue('40')
+    await button('템플릿 관리').click()
     await expect(page.getByLabel('고른 템플릿의 레이어 (위가 앞)')).toContainText('뒤')
     await shot(page, 'm38-1-new')
 

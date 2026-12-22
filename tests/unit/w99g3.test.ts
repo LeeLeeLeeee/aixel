@@ -7,7 +7,8 @@ import type { StageCheck, StageDefaults, StageView } from '../../src/shared/stag
 import { ChecksCard } from '../../src/renderer/stage/Cards'
 import { checkWallPattern, WallMaterialNotice } from '../../src/renderer/stage/MaterialPatternNotice'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
-import { EMPTY_KIND_FORM, KindFields } from '../../src/renderer/library/KindFields'
+import { EMPTY_KIND_FORM } from '../../src/renderer/library/KindFields'
+import { EffectStage } from '../../src/renderer/library/direct/EffectStage'
 import { EMPTY_TILE, TileFields } from '../../src/renderer/library/TileFields'
 import { mapTabStatus, regionRequest } from '../../src/renderer/workspace/TileWorkspace'
 
@@ -23,7 +24,7 @@ describe('W99 g3 B18 이펙트 컷 수는 「컷」 한 이름으로 한 곳에�
     expect(effectSettingsProblem({ ...effect, durationMs: 5 })).toBe('한 컷 시간은 20부터 60000ms까지로 적어 주세요.')
   })
   it('이펙트 설정 칸 아래에는 오류를 다시 쓰지 않는다(아래 막대 한 곳)', () => {
-    const text = shown(h(KindFields, { kind: 'effect', form: { ...EMPTY_KIND_FORM, frameCount: '0' }, onChange: () => {}, profile: null, characters: [] }))
+    const text = shown(h(EffectStage, { value: { ...EMPTY_KIND_FORM, frameCount: '0' }, onChange: () => {}, sel: 'film', onSel: () => {}, busy: false, game: null, layers: false, picture: null }))
     expect(text).toContain('컷 수')
     expect(text).not.toMatch(/1부터 64/)
   })

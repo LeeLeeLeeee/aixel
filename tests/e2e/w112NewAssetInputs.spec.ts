@@ -164,18 +164,19 @@ const CASES: Record<string, (page: Page) => Promise<void>> = {
   },
   '이펙트 그림': async (page) => {
     await pick(page, '이펙트')
+    await openPart(page, 'canvas')
     await page.getByLabel('가로', { exact: true }).fill('48')
     await page.getByLabel('세로', { exact: true }).fill('24')
-    await page.getByLabel('컷 수').fill('8')
+    await openPart(page, 'film')
+    await page.getByLabel('컷 수', { exact: true }).fill('8')
     await page.getByLabel('한 컷 (ms)').fill('80')
-    await pick(page, '한 번')
+    await inPanel(page, '한 번').click()
     await request(page, '불꽃')
   },
   '이펙트 값 템플릿': async (page) => {
     await pick(page, '이펙트')
     await pickMethod(page, '값으로 만들기', '만드는 법')
-    await pick(page, '템플릿에서 시작')
-    await expect(page.locator('.value-start-shapes [aria-pressed=true]')).toBeVisible()
+    await page.getByRole('group', { name: '시작 모양' }).getByRole('button').first().click()
   },
   '이펙트 레이어 템플릿': async (page) => {
     await pick(page, '이펙트')

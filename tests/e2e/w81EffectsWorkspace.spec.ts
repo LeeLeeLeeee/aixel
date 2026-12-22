@@ -13,7 +13,7 @@ import { openAsset } from '../../src/core/asset'
 import { importPicture } from '../../src/core/importPicture'
 import { createMotion } from '../../src/core/stages/motions'
 import { colors, layeredEffect, magicCircle } from '../fixtures/layeredEffects'
-import { openNewAsset } from './newAsset'
+import { openNewAsset, pickMethod } from './newAsset'
 import { createLibrary, libraryPaths } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
@@ -985,17 +985,17 @@ test('빈 값 이펙트에 첫 경로 선을 그려 저장한다', async () => {
       const button = (name: string) => page.getByRole('button', { name, exact: true })
       await openNewAsset(page)
       await button('이펙트').click()
-      await button('값으로 만들기').click()
-      await button('템플릿에서 시작').click()
-      const shapes = page.locator('.value-start-shapes')
-      await expect(shapes.getByRole('button').first()).toHaveText('+ 새 모양 만들기')
+      await pickMethod(page, '값으로 만들기', '만드는 법')
+      const shapes = page.getByRole('group', { name: '시작 모양' })
+      await shapes.getByRole('button').first().click()
+      await expect(button('직접 그리기')).toHaveAttribute('aria-pressed', 'false')
+      await button('직접 그리기').click()
       const reuse = page.getByText(/시작 모양으로 저장.*다시 쓸 수 있습니다/)
       await expect(reuse).toBeVisible()
       if (process.env.W102_SHOTS) {
         await reuse.scrollIntoViewIfNeeded()
         await page.screenshot({ path: join(process.env.W102_SHOTS, 'value-start-shapes.png') })
       }
-      await button('+ 새 모양 만들기').click()
       await expect(button('직접 그리기')).toHaveAttribute('aria-pressed', 'true')
       await page.getByRole('textbox', { name: '이름', exact: true }).fill('첫 베기')
       await button('빈 편집기').click()
@@ -1049,7 +1049,7 @@ test('값 이펙트에서 표본 컷을 손질하고 색을 맞춘 뒤 끊긴 �
       const capture = async (name: string) => { if (shots) await page.screenshot({ path: join(shots, name + '.png') }) }
       await openNewAsset(page)
       await button('이펙트').click()
-      await button('값으로 만들기').click()
+      await pickMethod(page, '값으로 만들기', '만드는 법')
       await page.getByLabel('게임 프로필').selectOption('w81-d4')
       await page.getByRole('textbox', { name: '이름', exact: true }).fill(name)
       const pendingCheck = await pauseIpc(app, EFFECT_EDITOR_IPC.checks, { before: true })

@@ -12,7 +12,7 @@ import { gameLabel, NO_PROFILE_DEFAULTS, type StageDefaults } from '../../shared
 import { KIND_CARDS, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, type KindId, type M6aKind } from '../../shared/kinds'
 import { roomCompatibilityWarning } from '../../shared/profileCompatibility'
 import type { EffectTemplate } from '../../shared/effectLayerTemplates'
-import { EFFECT_LAYERED_START, EffectLayeredFields, effectLayeredRequestFor, type EffectLayeredChoice } from './EffectLayeredFields'
+import { EFFECT_LAYERED_START, effectLayeredRequestFor, EffectTemplatePanel, EffectTemplateStrip, useEffectTemplates, type EffectLayeredChoice } from './EffectLayeredFields'
 import { boardForHeight, type CharacterSize, type LibraryDesign, type RigBody } from '../../shared/stageSetup'
 import { wordRo } from '../../shared/korean'
 import { exitSetClash, type ExitSetRow } from '../../shared/exitSets'
@@ -20,7 +20,7 @@ import { boxWallWords, isBoxWall, joinedTilesetWords, tilesetJoinsMaterials, til
 import { offForNewAsset, offSummary } from '../../shared/checkSettings'
 import { RunChoiceFields, RunPopover, saveTool, useRunChoice } from '../common/RunChoice'
 import { RUN_TOOL_LABELS } from '../../shared/runs'
-import { EMPTY_KIND_FORM, KindFields, kindSettings, type KindForm } from './KindFields'
+import { EMPTY_KIND_FORM, kindSettings, type KindForm } from './KindFields'
 import { layeredRequestFor, ONE_PICTURE, PropTemplatePanel, PropTemplateStrip, usePropTemplates, type PropLayeredChoice } from './PropLayeredFields'
 import type { PropTemplate } from '../../shared/propTemplates'
 import { EFFECT_VALUES_METHOD, EFFECT_VALUES_STAGE } from '../../shared/effects/editor'
@@ -30,8 +30,7 @@ import { valueStageEffect } from '../effects/valueStageEffect'
 import { EffectPicture } from '../effects/EffectPicture'
 import { openPathEditor } from '../effects/pathNav'
 import { useEffectSetNav } from '../effects/effectSetNav'
-import { setNameFor } from '../effects/EffectSetTemplateFields'
-import type { SetTemplateId } from '../../shared/effectSets'
+import { SET_TEMPLATE_LABELS, type SetTemplateId } from '../../shared/effectSets'
 import { startRequestedValueCandidates } from '../effects/startRequestedValueCandidates'
 import { DesignInput, DesignPicture, NewStyleField, pictureFromBlob, PicturePickFields, uniquePrefix, useDesignPicture, type DesignSelection, type StartingPicture } from './InputFields'
 import { assetViewpoint } from '../../shared/mannequin'
@@ -46,7 +45,6 @@ import type { PaletteListReply } from '../../shared/palettes'
 import { lastPaletteKey, paletteOptions, pickedPalette, profilePaletteProblem, propPaletteKey, type PaletteOption } from './paletteField'
 import type { LibraryStyle, StyleImageRef, StyleListItem, StyleRef } from '../../shared/styles'
 import { sameEdit } from './styleLibraryModel'
-import { PixelSizePreview } from '../common/PixelSize'
 import { pixelSizeProblem, type CharacterSizeFields } from '../../shared/pixelSize'
 import { openTilesetStart } from '../workspace/tileTabs'
 import { hasTestMap } from '../../shared/tileTestMap'
@@ -55,6 +53,7 @@ import { MaterialRepeatPreview, MaterialViewPreview } from './MaterialPreview'
 import { characterFacts, EMPTY_CHARACTER, NO_POSE, type CharacterForm } from './direct/characterForm'
 import { CharacterStage } from './direct/CharacterStage'
 import { KindIcon } from './direct/icons'
+import { EffectSetStage, EffectStage, ValueEffectStage } from './direct/EffectStage'
 import { ItemStage } from './direct/ItemStage'
 import { PropStage } from './direct/PropStage'
 import { useHistory } from './direct/history'
@@ -217,6 +216,7 @@ interface BackForm {
   /** W66 리뷰 8: the start shape picked before 「시작 모양 관리」, given back unless it was removed there. */
   shape?: { id: string; name: string }
   composition?: CharacterComposition
+  effectView?: KindForm['effectView']
 }
 function takeBackForm(): BackForm | null {
   const raw = sessionStorage.getItem(BACK_FORM_KEY)
@@ -319,7 +319,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const [libraryDesigns, setLibraryDesigns] = useState<LibraryDesign[]>([])
   const [selectedDesign, setDesign] = useState<DesignSelection | null>(initialDesign ?? null)
   const [pastedPicture, setPastedPicture] = useState<StartingPicture | null>(null)
-  const [kindForm, setKindForm] = useState<KindForm>(EMPTY_KIND_FORM)
+  const [kindForm, setKindForm] = useState<KindForm>(() => ({ ...EMPTY_KIND_FORM, effectView: back?.effectView ?? '' }))
   // M37b: 소품의 「한 장 그림 / 레이어로 만들기」와 고른 템플릿.
   const [propChoice, setPropChoice] = useState<PropLayeredChoice>(ONE_PICTURE)
   const [propTemplate, setPropTemplate] = useState<PropTemplate | null>(null)
@@ -387,7 +387,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   }, [])
 
   useEffect(() => {
-    if (!valueEffect || effectStart !== 'template') return
+    if (!valueEffect) return
     let active = true
     void window.aixelStartShapes.list(root).then((reply) => {
       if (!active) return
@@ -404,7 +404,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       } else setShapeError(reply.error)
     })
     return () => { active = false }
-  }, [root, valueEffect, effectStart])
+  }, [root, valueEffect])
 
   // Read again after a refused request: the game may have written a newer profile meanwhile.
   const loadProfiles = useCallback(async (active: () => boolean = () => true): Promise<void> => {
@@ -482,6 +482,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
         setRequest(text?.request ?? '')
         setTemplateText(text)
       }
+      if (then.effectTemplate?.id !== effectTemplate?.id && request === (effectTemplate?.request ?? '')) setRequest(then.effectTemplate?.request ?? '')
       setCharacter(then.character)
       setBodyValue(then.bodyValue)
       setGoal(then.goal)
@@ -508,7 +509,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const saveBackForm = (): void => {
     const shape = shapes.find((s) => s.id === shapeId)
     sessionStorage.setItem(BACK_FORM_KEY, JSON.stringify({
-      kind, effectMode, effectStart, request, name, composition,
+      kind, effectMode, effectStart, request, name, composition, effectView: kindForm.effectView,
       ...(paletteChoice?.gameId === gameId ? { palette: { gameId, value: paletteChoice.value } } : {}),
       ...(effectStart === 'template' && shape ? { shape: { id: shape.id, name: shape.name } } : {})
     } satisfies BackForm))
@@ -805,12 +806,18 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const timesWhy = times !== null && typeof times === 'object' ? times.why : null
   const sizeTimes = typeof times === 'number' ? times : undefined
   const effectPick = layersEffect ? effectLayeredRequestFor(effectChoice, effectTemplate) : { why: null }
-  const pickEffectTemplate = useCallback((template: EffectTemplate | null, options?: { refresh: boolean }): void => {
+  // 이름이 바뀌거나 지워진 템플릿은 고른 것만 바꾸고 캔버스와 요청 글은 적은 대로 둡니다.
+  const effectTemplates = useEffectTemplates(root, effectChoice, layersEffect && !hidden, (template) => {
     setEffectTemplate(template)
-    if (!template || options?.refresh) return
+    if (!template) setEffectChoice((choice) => ({ ...choice, templateId: null }))
+  })
+  const pickEffectTemplate = (choice: EffectLayeredChoice, template: EffectTemplate | null): void => {
+    setEffectChoice(choice)
+    setEffectTemplate(template)
+    if (!template) return
     setKindForm((form) => ({ ...form, frameWidth: String(template.canvas.width), frameHeight: String(template.canvas.height) }))
     setRequest(template.request)
-  }, [])
+  }
   const importing = !specialEffect && method === PICTURE_SET_LABEL
   const modeling = !specialEffect && method === '3D'
   const sceneWhy = kind === 'character' ? null : '3D는 지금 캐릭터만 만들 수 있습니다.'
@@ -1061,12 +1068,13 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   }
 
   /** W66g 리뷰 7: the bar's 「묶음 만들기」: the set from the picked template, then its screen. */
+  const setTitle = name.trim() || SET_TEMPLATE_LABELS[setTemplate]
   const makeSet = async (): Promise<void> => {
     if (why) return
     setBusy(true)
     setError(null)
     try {
-      const made = await window.aixelEffectSets.create(root, { template: setTemplate, name: setNameFor(name, setTemplate), gameId: chosen?.gameId ?? null })
+      const made = await window.aixelEffectSets.create(root, { template: setTemplate, name: setTitle, gameId: chosen?.gameId ?? null })
       if (!live.current) return
       if (!made.ok) return setError(made.error)
       effectNav?.openSet(made.value.file.setId)
@@ -1159,31 +1167,22 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const settings = made?.settings
   let assetPreview: React.ReactNode = null
   if (valueDirect) {
-    assetPreview = <button type="button" className="btn" aria-describedby="new-asset-why" disabled={why !== null}
+    assetPreview = <><button type="button" className="btn" aria-describedby="new-asset-why" disabled={why !== null}
       onClick={() => {
         saveBackForm()
         openPathEditor({
           use: 'effectShape', target: {
             kind: 'valueLayer', assetId: null, name: madeName,
-            newEffect: { gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion, palette: palette.ref, request: request.trim() }
+            newEffect: { gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion, palette: palette.ref, request: request.trim(), ...assetView }
           }
         })
       }}>선으로 모양 그리기</button>
+      <p className="hint">만든 모양은 값 편집기의 「시작 모양으로 저장」에서 다시 쓸 수 있습니다.</p></>
   } else if (valueEffect) {
     assetPreview = <EffectThumb effect={shapePreview} width={240} height={240}
-      label={chosenShape?.name ?? '시작 모양 미리 보기'} empty="시작 모양을 고르면 여기에서 재생됩니다." />
-  } else if (settings && !valueEffect && !effectSet) {
+      label={chosenShape?.name ?? '시작 모양 미리 보기'} empty={shapeGone && !shapeId ? `시작 모양 삭제됨 · ${shapeGone}` : '시작 모양을 고르면 여기에서 재생됩니다.'} />
+  } else if (settings) {
     switch (settings.kind) {
-      case 'item': {
-        const { size } = settings.item
-        assetPreview = <><PixelSizePreview target={{ kind: 'item', width: size, height: size }} game={null} picture={startPicture} /><span>{size}×{size}px</span></>
-        break
-      }
-      case 'prop': {
-        const { view, tileSize, footprint, heightAllowance } = settings.prop
-        assetPreview = <><MaterialViewPreview view={view} /><span>{VIEW_WORDS[view]} · 바닥 {footprint.cols}×{footprint.rows}칸 · 한 칸 {tileSize}px{heightAllowance > 0 && ` · 위로 ${heightAllowance}칸`}</span></>
-        break
-      }
       case 'material': {
         const { view, tileSize, repeat } = settings.material
         assetPreview = <><div className="new-preview-diagrams"><MaterialViewPreview view={view} /><MaterialRepeatPreview repeat={repeat} /></div><span>{VIEW_WORDS[view]} · 한 칸 {tileSize}×{tileSize}px</span></>
@@ -1202,11 +1201,6 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       case 'door': {
         const { view, tileSize } = settings.door
         if (tileForm.doorWall) assetPreview = <><MaterialViewPreview view={view} /><span>{VIEW_WORDS[view]} · 한 칸 {tileSize}×{tileSize}px</span></>
-        break
-      }
-      case 'effect': {
-        const { frameWidth: width, frameHeight: height, frameCount } = settings.effect
-        assetPreview = <><PixelSizePreview target={{ kind: 'effect', width, height }} game={null} picture={startPicture} /><span>{width}×{height}px{!layersEffect && ` · ${frameCount}컷`}</span></>
         break
       }
     }
@@ -1304,6 +1298,30 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     </PropStage>
     : kind === 'item' && normal
       ? <ItemStage {...stage} value={kindForm} onChange={edit(setKindForm)} game={chosen} characters={characters} startPicture={startPicture}>{corner}</ItemStage>
+      : valueEffect ? <ValueEffectStage {...stage} value={kindForm} onChange={edit(setKindForm)} game={chosen} picture={assetPreview} shape={chosenShape?.name ?? null}>
+        {corner}
+        <div className="new-strip">
+          <button type="button" aria-pressed={effectStart === 'direct'} disabled={busy} onClick={edit(() => setEffectStart('direct'))}><b aria-hidden="true">＋</b><span>직접 그리기</span></button>
+          <div role="group" aria-label="시작 모양">
+            {shapes.map((shape) => <button key={shape.id} type="button" aria-pressed={effectStart === 'template' && shape.id === shapeId} disabled={busy}
+              title={shape.builtin ? undefined : '내가 만듦'} onClick={edit(() => { setEffectStart('template'); setShapeId(shape.id) })}>
+              <EffectPicture layers={shape.layers} palettes={{ game: palette.colors ?? undefined }} /><span>{shape.name}</span></button>)}
+          </div>
+          <button type="button" disabled={!effectNav || busy} onClick={() => {
+            saveBackForm()
+            effectNav?.openStartShapes()
+          }}><b aria-hidden="true">⋯</b><span>시작 모양 관리</span></button>
+        </div>
+      </ValueEffectStage>
+      : effectSet ? <EffectSetStage name={setTitle} template={setTemplate} busy={busy} onTemplate={edit(setSetTemplate)}>{corner}</EffectSetStage>
+      : kind === 'effect' && (layersEffect || normal) ? <EffectStage key={effectMode} {...stage} value={kindForm} onChange={edit(setKindForm)} game={chosen} layers={layersEffect} picture={startPicture}
+        templatePanel={<EffectTemplatePanel root={root} templates={effectTemplates} />}
+        sizeNote={layersEffect && effectTemplate && (String(effectTemplate.canvas.width) !== kindForm.frameWidth || String(effectTemplate.canvas.height) !== kindForm.frameHeight)
+          ? `템플릿 ${effectTemplate.canvas.width}×${effectTemplate.canvas.height}px · 크기를 바꾸면 기준점과 레이어가 함께 이동` : null}>
+        {corner}
+        {layersEffect ? <EffectTemplateStrip choice={effectChoice} templates={effectTemplates} disabled={busy} open={sel === 'template'} onPick={edit(pickEffectTemplate)}
+          onOpen={() => setSel(sel === 'template' ? null : 'template')} /> : null}
+      </EffectStage>
       : <div className="new-stage">
         {corner}
         <div className="new-plain">
@@ -1335,34 +1353,8 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
             <p className="hint">{file ? file.split(/[\/\\]/).at(-1) : '그림 세트 폴더 · set.json + 컷 PNG'}</p>
           </div> : assetPreview ? <div className="new-create-preview" aria-label={`${kindLabel} 미리 보기`}>{assetPreview}</div> : null}
         </div>
-        {specialEffect || normal ? <aside className="new-stage-panel" aria-label={specialEffect ? '이펙트 설정' : `${kindLabel} 설정`}>
-          {valueEffect ? <>
-            <div className="field-label">시작 방식</div>
-            <div className="pill-row">
-              <button type="button" className="pill" aria-pressed={effectStart === 'direct'} onClick={() => setEffectStart('direct')}>직접 그리기</button>
-              <button type="button" className="pill" aria-pressed={effectStart === 'template'} onClick={() => setEffectStart('template')}>템플릿에서 시작</button>
-            </div>
-            {effectStart === 'template' ? <div className="value-start-shapes" aria-label="시작 모양">
-              <button type="button" className="pill value-create-shape" onClick={() => setEffectStart('direct')}>+ 새 모양 만들기</button>
-              {shapes.map((shape) => <button key={shape.id} type="button" className="pill" aria-pressed={shape.id === shapeId}
-                onClick={() => setShapeId(shape.id)}><EffectPicture layers={shape.layers} palettes={{ game: palette.colors ?? undefined }} />
-                <span>{shape.name}{shape.builtin ? '' : ' · 내가 만듦'}</span>
-              </button>)}
-            </div> : null}
-            <p className="hint">만든 모양은 값 편집기의 「시작 모양으로 저장」에서 다시 쓸 수 있습니다.</p>
-            {effectStart === 'template' && shapeGone && !shapeId ? <p className="hint hint-warn">시작 모양 삭제됨 · {shapeGone}</p> : null}
-            {effectStart === 'template' ? <button type="button" className="btn" disabled={!effectNav || busy} onClick={() => {
-              saveBackForm()
-              effectNav?.openStartShapes()
-            }}>시작 모양 관리</button> : null}
-          </> : null}
-          {layersEffect ? <EffectLayeredFields root={root} choice={effectChoice} width={kindForm.frameWidth} height={kindForm.frameHeight}
-            onChange={setEffectChoice} onTemplate={pickEffectTemplate} onSize={({ width, height }) => setKindForm((form) => ({ ...form, frameWidth: width, frameHeight: height }))} /> : null}
-          {effectSet ? <KindFields kind="effect" form={kindForm} onChange={setKindForm} profile={chosen} characters={characters}
-            effectSet={{ name, template: setTemplate, onTemplate: setSetTemplate }} /> : null}
-          {normal ? tileKind(kind) ? <TileFields root={root} kind={kind} onRedoMaterial={onRedoMaterial} form={tileForm} onChange={edit(setTileForm)} profile={chosen} profiles={profiles} outputs={outputs} exitSetTaken={exitSetTaken} /> : <>
-            <KindFields kind={kind as M6aKind} form={kindForm} onChange={edit(setKindForm)} profile={chosen} characters={characters} layered={layeredProp && propChoice.layered} exitSetTaken={exitSetTaken} onRecommendDoor={recommendDoor} />
-          </> : null}
+        {normal ? <aside className="new-stage-panel" aria-label={`${kindLabel} 설정`}>
+          {tileKind(kind) ? <TileFields root={root} kind={kind} onRedoMaterial={onRedoMaterial} form={tileForm} onChange={edit(setTileForm)} profile={chosen} profiles={profiles} outputs={outputs} exitSetTaken={exitSetTaken} /> : null}
         </aside> : null}
       </div>
 

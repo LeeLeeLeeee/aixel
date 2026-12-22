@@ -93,7 +93,7 @@
   border: 1px solid transparent; border-radius: 7px; background: transparent; color: #d4d4d4; font: inherit; font-size: 11px; font-weight: 600; cursor: pointer;
 }
 .new-strip button:hover:not(:disabled) { background: #222; }
-.new-strip button[aria-pressed="true"] { border-color: var(--new-hot); background: #2a1d17; color: #fff; }
+.new-strip button:is([aria-pressed="true"], [aria-checked="true"]) { border-color: var(--new-hot); background: #2a1d17; color: #fff; }
 .new-strip .body-thumb { width: 34px; height: 34px; background: transparent; }
 .new-strip b { font-size: 18px; }
 
@@ -176,3 +176,13 @@
 .new-stage-panel fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .new-numbers .size-field { display: grid; gap: 3px; }
 .new-layers { max-height: 150px; overflow: auto; }
+.new-fx { fill: none; stroke: #f2f2f2; stroke-width: 5; opacity: .75; pointer-events: none; }
+.new-cut { fill: #1d2027; stroke: #4b5260; }
+.new-cut[data-on="true"] { fill: #4a2b1f; stroke: var(--new-hot); }
+.new-center { position: absolute; left: 50%; top: calc(50% - 40px); transform: translate(-50%, -50%); display: grid; justify-items: center; gap: 10px; text-align: center; pointer-events: none; }
+.new-center button { pointer-events: auto; }
+.new-set ol { display: flex; gap: 40px; margin: 0; padding: 0; list-style: none; }
+.new-set li { position: relative; width: 150px; height: 110px; display: grid; place-content: center; gap: 8px; border: 1px dashed #4a4a4a; border-radius: 8px; color: #8f8f8f; font-size: 12px; }
+.new-set li[data-on="true"] { border: 1px solid #7d8596; background: #1f232e99; color: #fff; }
+.new-set li + li::before { content: '→'; position: absolute; left: -27px; top: calc(50% - 9px); color: #8a8a8a; }
+.new-strip .value-picture { width: 34px; height: 34px; }

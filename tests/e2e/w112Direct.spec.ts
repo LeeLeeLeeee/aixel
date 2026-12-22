@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { libraryPaths } from '../../src/core/library'
-import { openNewAsset, openPart } from './newAsset'
+import { inPanel, openNewAsset, openPart, pickMethod } from './newAsset'
 import { button, lnFixture } from './w74LnFixture'
 
 /** W112: 새 에셋 화면을 그림 위에서 끌어 정합니다. 만들기까지 가지 않으므로 AI 요청은 없습니다. */
@@ -116,6 +116,43 @@ test('소품은 바닥 모서리로 칸을, 전구로 빛을, 작은 방의 벽�
   })
 })
 
+test('이펙트는 모서리로 캔버스를, 띠의 끝으로 컷 수를, 자로 한 컷 시간을 정한다', async () => {
+  await screen(async (page) => {
+    await button(page, '이펙트').click()
+    const canvas = page.locator('.new-stage [data-s="canvas"]'), film = page.locator('.new-stage [data-s="film"]'), time = page.locator('.new-stage [data-s="time"]')
+    await expect(canvas).toHaveAttribute('aria-label', '캔버스 32×32px')
+    await openPart(page, 'canvas')
+    const edge = page.getByRole('slider', { name: '캔버스 오른쪽 끌기' })
+    await grab(page, edge, 70, 0)
+    await page.keyboard.press('Escape')
+    await page.mouse.up()
+    await expect(canvas).toHaveAttribute('aria-label', '캔버스 32×32px')
+    await grab(page, edge, 70, 0)
+    await page.mouse.up()
+    await expect(canvas).toHaveAttribute('aria-label', '캔버스 48×32px')
+
+    await openPart(page, 'film')
+    await grab(page, page.getByRole('slider', { name: '컷 수 끌기' }), 120, 0)
+    await page.mouse.up()
+    await expect(film).toHaveAttribute('aria-label', '컷 8개')
+    await expect(page.getByLabel('컷 수', { exact: true })).toHaveValue('8')
+    await openPart(page, 'time')
+    await page.getByRole('slider', { name: '한 컷 시간 끌기' }).focus()
+    await page.keyboard.press('Shift+ArrowRight')
+    await expect(time).toHaveAttribute('aria-label', '한 컷 200ms')
+    for (const [part, label] of [[time, '한 컷 100ms'], [film, '컷 6개'], [canvas, '캔버스 32×32px']] as const) {
+      await button(page, '되돌리기').click()
+      await expect(part).toHaveAttribute('aria-label', label)
+    }
+
+    // 만드는 법을 바꿔도 이 에셋의 시점은 그대로입니다.
+    await openPart(page, 'view')
+    await inPanel(page, '옆모습').click()
+    await pickMethod(page, '값으로 만들기', '만드는 법')
+    await expect(page.locator('.new-stage [data-s="view"][tabindex="0"]')).toHaveAttribute('aria-label', '시점 옆모습')
+  })
+})
+
 test('요청 글은 그림의 되돌리기로 지워지지 않는다', async () => {
   await screen(async (page) => {
     await openPart(page, 'frame')
@@ -130,7 +167,7 @@ test('요청 글은 그림의 되돌리기로 지워지지 않는다', async () 
 test('가장 작은 창(1280×760)에서도 넘치지 않고 만들기 단추가 보인다', async () => {
   await screen(async (page) => {
     await page.setViewportSize({ width: 1280, height: 760 })
-    for (const [kind, part] of [['캐릭터', 'pose'], ['아이템', 'item'], ['소품', 'exit']] as const) {
+    for (const [kind, part] of [['캐릭터', 'pose'], ['아이템', 'item'], ['소품', 'exit'], ['이펙트', 'film']] as const) {
       await button(page, kind).click()
       await openPart(page, part)
       const over = await page.evaluate(() => Array.from(document.querySelectorAll('html, .new-screen, .new-ask, .new-stage'))
