@@ -1,10 +1,12 @@
-import { useRef, type PointerEvent } from 'react'
+import { useState } from 'react'
 import { PARAM_SPECS, parameterBounds } from '../../../shared/effects/params'
 import type { EffectLayer } from '../../../shared/effects/types'
 import { STAGE_H, STAGE_W } from '../../effects/EffectStage'
-import { ValueNumber } from '../../effects/ValueFields'
+import { StrokeTimes, ValueNumber } from '../../effects/ValueFields'
+import { DragHandle, type HandleDrag } from './DragHandle'
+import { useShown, type Draft } from './draft'
+import { parameter, sparkPath, valueHandles, valueReach, withParam } from './valueHandleModel'
 
-const handles = ['startRadius', 'endRadius', 'radius', 'thickness', 'width', 'fromDeg', 'toDeg', 'spreadDeg']
 const numbers = [
   { key: 'offsetX', label: '위치 X', unit: 'px', min: -128, max: 128, step: 1 },
   { key: 'offsetY', label: '위치 Y', unit: 'px', min: -128, max: 128, step: 1 },
@@ -13,94 +15,73 @@ const numbers = [
 ] as const
 type Place = { x: number; y: number; scale: number; facing: 'left' | 'right' }
 
-function parameter(layer: EffectLayer, key: string): number {
-  return Number(Object.entries(layer.params).find(([name]) => name === key)?.[1])
-}
-
-const bounded = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, Math.round(value)))
-const withParam = (layer: EffectLayer, key: string, value: number): EffectLayer =>
-  ({ ...layer, params: { ...layer.params, [key]: value } } as EffectLayer)
-
-export function ValueHandleNumbers({ layer, disabled, onChange }: {
-  layer: EffectLayer; disabled: boolean; onChange: (next: EffectLayer, reason: string) => void
+export function ValueHandleNumbers({ draft, layer: saved, disabled, onChange }: {
+  draft: Draft<EffectLayer>; layer: EffectLayer; disabled: boolean; onChange: (next: EffectLayer, reason: string) => void
 }): React.JSX.Element {
+  const layer = useShown(draft, saved)
   return <fieldset className="d4-handle-numbers" disabled={disabled} aria-label="레이어 수치">
-    {PARAM_SPECS[layer.style].filter(({ key }) => handles.includes(key) || key === 'speed' || key === 'count').map((spec) => <ValueNumber key={spec.key} label={spec.label} unit={spec.unit} step={spec.step} {...parameterBounds(layer, spec)}
+    {PARAM_SPECS[layer.style].map((spec) => <ValueNumber key={spec.key} label={spec.label} unit={spec.unit} step={spec.step} {...parameterBounds(layer, spec)}
       value={parameter(layer, spec.key)} slider={false}
       onValue={(value) => onChange(withParam(layer, spec.key, value), `${spec.label} 바꾸기`)} />)}
+    {layer.style === 'stroke' ? <StrokeTimes layer={layer} slider={false} onChange={onChange} /> : null}
     {numbers.map(({ key, min, max, ...spec }) => <ValueNumber key={key} {...spec} value={layer[key]} slider={false}
       min={Math.min(min, layer[key])} max={Math.max(max, layer[key])}
       onValue={(value) => onChange({ ...layer, [key]: value }, `${spec.label} 바꾸기`)} />)}
   </fieldset>
 }
 
-export function ValueHandles({ place, layer, disabled, onPreview, onChange }: {
-  place: Place; layer: EffectLayer; disabled: boolean; onPreview: (next: EffectLayer | null) => void
-  onChange: (next: EffectLayer, reason: string) => void
+const inside = (value: number, size: number): number => Math.min(size - 10, Math.max(10, value))
+
+/** 그림 위 손잡이. 값 이펙트와, 레이어 이펙트 안의 값 레이어가 함께 씁니다. */
+export function ValueHandles({ place, draft, layer: saved, disabled }: {
+  place: Place; draft: Draft<EffectLayer>; layer: EffectLayer; disabled: boolean
 }): React.JSX.Element {
-  const drag = useRef<{ id: number; start: { x: number; y: number }; basis: EffectLayer } | null>(null)
+  const layer = useShown(draft, saved)
+  const [held, setHeld] = useState<string | null>(null)
   const facing = place.facing === 'left' ? -1 : 1
-  const scale = place.scale * layer.scale
   const x = place.x + facing * layer.offsetX * place.scale
   const y = place.y + layer.offsetY * place.scale
-  const radius = layer.style === 'slash' ? layer.params.radius : 14
-  const scalePoint = (event: PointerEvent<HTMLButtonElement>): { x: number; y: number } => {
-    const rect = event.currentTarget.parentElement!.getBoundingClientRect()
-    return { x: (event.clientX - rect.left) * STAGE_W / rect.width, y: (event.clientY - rect.top) * STAGE_H / rect.height }
-  }
-  const render = (key: string, label: string, dx: number, dy: number, project: (dx: number, dy: number) => EffectLayer) => {
-    const next = (event: PointerEvent<HTMLButtonElement>): EffectLayer | null => {
-      const active = drag.current
-      if (active?.id !== event.pointerId) return null
-      const point = scalePoint(event)
-      const moved = { x: (point.x - active.start.x) * facing, y: point.y - active.start.y }
-      if (moved.x === 0 && moved.y === 0) return active.basis
-      return project(moved.x, moved.y)
+  const scale = place.scale * layer.scale
+  const handles = valueHandles(layer, place.scale)
+
+  function start(key: string, label: string, box: DOMRect): HandleDrag | null {
+    const from = draft.from(saved)
+    const handle = from && valueHandles(from, place.scale).find((item) => item.key === key)
+    if (!handle) return null
+    setHeld(key)
+    return {
+      move: (dx, dy, { alt }) => draft.show(handle.project(dx * STAGE_W / box.width * facing, dy * STAGE_H / box.height, alt)),
+      end: () => { setHeld(null); draft.drop(`${label} 바꾸기`) },
+      cancel: () => { setHeld(null); draft.cancel() }
     }
-    return <button type="button" key={key} className="d4-handle" data-handle={key} title={label} aria-label={`${label} 손잡이`}
-      style={{ left: `${(x + dx * facing) / STAGE_W * 100}%`, top: `${(y + dy) / STAGE_H * 100}%` }} disabled={disabled}
-      onPointerDown={(event) => {
-        if (event.button !== 0 || drag.current) return
-        event.currentTarget.setPointerCapture(event.pointerId)
-        drag.current = { id: event.pointerId, start: scalePoint(event), basis: layer }
-      }}
-      onPointerMove={(event) => { const preview = next(event); if (preview) onPreview(preview) }}
-      onPointerUp={(event) => {
-        const changed = next(event)
-        const basis = drag.current?.basis
-        drag.current = null
-        onPreview(null)
-        if (changed && JSON.stringify(changed) !== JSON.stringify(basis)) onChange(changed, `${label} 바꾸기`)
-      }}
-      onLostPointerCapture={() => { drag.current = null; onPreview(null) }} />
+  }
+  function nudge(key: string, dx: number, dy: number, big: boolean): void {
+    const from = draft.from(saved)
+    const next = from && valueHandles(from, place.scale).find((item) => item.key === key)?.nudge(key === 'position' ? dx * facing : dx, dy, big)
+    if (next) draft.show(next)
   }
 
+  const reach = valueReach(layer) * scale
+  const box = handles.find(({ key }) => key === 'scale')
+  const tag = handles.find(({ key }) => key === held)
+  const spot = (handle: { x: number; y: number }) => ({ x: inside(x + handle.x * facing, STAGE_W), y: inside(y + handle.y, STAGE_H) })
   return <div className="d4-handles">
-    {render('position', '위치', 0, 0, (dx, dy) => {
-      const basis = drag.current!.basis
-      return { ...basis, offsetX: bounded(basis.offsetX + dx / place.scale, -128, 128), offsetY: bounded(basis.offsetY + dy / place.scale, -128, 128) }
+    <svg className="d4-guides" viewBox={`0 0 ${STAGE_W} ${STAGE_H}`} aria-hidden="true">
+      {box ? <rect x={x - box.x} y={y + box.y} width={box.x * 2} height={-box.y * 2} /> : null}
+      {layer.style === 'ring' || layer.style === 'slash' ? <ellipse cx={x} cy={y} rx={reach} ry={reach * layer.params.squash / 100} /> : null}
+      {layer.style === 'sparks' ? <polyline points={Array.from({ length: 13 }, (_, i) => {
+        const at = sparkPath(layer, i / 12)
+        return `${x + at.x * scale * facing},${y + at.y * scale}`
+      }).join(' ')} /> : null}
+    </svg>
+    {handles.map((handle) => {
+      const at = spot(handle)
+      return <DragHandle key={handle.key} name={handle.key} label={`${handle.label} 손잡이`} value={handle.text} disabled={disabled}
+        style={{ left: `${at.x / STAGE_W * 100}%`, top: `${at.y / STAGE_H * 100}%`, cursor: handle.cursor }}
+        start={(event) => start(handle.key, handle.label, event.currentTarget.parentElement!.getBoundingClientRect())}
+        nudge={(dx, dy, big) => nudge(handle.key, dx, dy, big)} settle={() => draft.drop(`${handle.label} 바꾸기`)} />
     })}
-    {PARAM_SPECS[layer.style].filter(({ key }) => handles.includes(key) || key === 'speed' || key === 'count').map((spec) => {
-      const { key, label, unit } = spec
-      const angle = unit === '°'
-      const thickness = key === 'thickness' || key === 'width'
-      const size = parameter(layer, key)
-      const start = key === 'startRadius' || key === 'fromDeg'
-      const radians = (key === 'spreadDeg' ? size / 2 : size) * Math.PI / 180
-      const dx = angle ? Math.cos(radians) * (radius * scale + 18) : thickness ? -28 : (size * scale + 12) * (start ? -1 : 1)
-      const dy = angle ? Math.sin(radians) * (radius * scale + 18) : thickness ? -(size * scale + 12) : 0
-      return render(key, label, dx, dy, (moveX, moveY) => {
-        const basis = drag.current!.basis
-        const initial = parameter(basis, key)
-        const initialRadius = basis.style === 'slash' ? basis.params.radius : 14
-        const initialAngle = (key === 'spreadDeg' ? initial / 2 : initial) * Math.PI / 180
-        const reach = initialRadius * scale + 18
-        const degrees = Math.atan2(Math.sin(initialAngle) * reach + moveY, Math.cos(initialAngle) * reach + moveX) * 180 / Math.PI
-        const change = angle ? (key === 'spreadDeg' ? Math.abs(degrees) * 2 : degrees)
-          : initial + (thickness ? -moveY : moveX * (start ? -1 : 1)) / scale
-        const { min, max } = parameterBounds(basis, spec)
-        return withParam(basis, key, bounded(change, min, max))
-      })
-    })}
+    {tag ? <span className="d4-drag-tag" style={{ left: `${spot(tag).x / STAGE_W * 100}%`, top: `${spot(tag).y / STAGE_H * 100}%` }}>
+      {tag.label} {tag.text}</span> : null}
   </div>
 }

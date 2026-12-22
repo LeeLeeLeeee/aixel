@@ -241,3 +241,79 @@
   border-radius: 6px;
 }
 .d4-touch-pair :is(canvas, img) { width: min(80%, 280px); max-height: 100%; object-fit: contain; }
+
+/* W116 직접 조작: 그림 위 안내선과 값, 시간줄의 점, 곡선과 색 띠. */
+.d4-guides { position: absolute; inset: 0; width: 100%; height: 100%; }
+.d4-guides :is(rect, ellipse, polyline, line) { fill: none; stroke: #a3d7ff; stroke-dasharray: 4 4; opacity: .55; vector-effect: non-scaling-stroke; }
+.d4-handle[data-handle='scale'] { border-radius: 2px; background: #d9e8f4; outline-color: #a3d7ff; }
+.d4-handle:is([data-handle='squash'], [data-handle='spread'], [data-handle='rise'], [data-handle='size'], [data-handle='gravity'], [data-handle='inner'], [data-handle='length']) { background: #ffe15e; outline-color: #ffe99a; }
+.d4-handle[data-handle='spread'] { transform: translate(-50%, calc(-50% + 22px)); }
+.d4-drag-tag, .d4-time-mark > span, .d4-point > span, .d4-stop > span {
+  position: absolute;
+  z-index: 3;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #fff;
+  color: #111;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.d4-drag-tag { transform: translate(-50%, 14px); }
+.d4-row-order { position: relative; height: 100%; min-height: 0; }
+.d4-row-order .ws-row:not([data-row-id='character'], [data-row-id='character-cast'], [data-row-id^='touch/'], [data-row-id^='lane/']) .wt-row-name { cursor: grab; touch-action: none; }
+.d4-row-order[data-dragging] .wt-row-name { cursor: grabbing !important; }
+.d4-row-line { position: absolute; left: 0; right: 0; height: 2px; margin-top: -1px; background: var(--ws-orange); pointer-events: none; z-index: 4; }
+.d4-touch-cut {
+  position: absolute;
+  inset-block: 4px;
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid #3b3b3b;
+  border-radius: 3px;
+  background: #161616;
+  color: #b5b5b5;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.d4-touch-cut:hover { background: #262626; }
+.d4-touch-cut[aria-pressed='true'] { background: #292929; box-shadow: inset 0 0 0 1px #aaa; color: #fff; }
+.d4-time-mark, .d4-point, .d4-stop {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 2px solid #25160f;
+  border-radius: 50%;
+  background: #ffe15e;
+  outline: 1px solid #ffe99a;
+  transform: translate(-50%, -50%);
+  touch-action: none;
+}
+.d4-time-mark { top: 15px; z-index: 1; cursor: ew-resize; }
+.d4-time-mark > span { left: 16px; top: -4px; }
+:is(.d4-time-mark, .d4-point, .d4-stop) > span { display: none; }
+:is(.d4-time-mark, .d4-point, .d4-stop):is(:active, :focus-visible) > span { display: block; }
+:is(.d4-time-mark, .d4-point, .d4-stop):focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.d4-curves .d4-actions { gap: 4px; }
+.d4-curves .ws-btn { padding: 0 8px; }
+.d4-curve { display: grid; gap: 4px; }
+.d4-curve-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.d4-plot { position: relative; height: 72px; margin: 4px 7px; border: 1px solid #42454b; background: #111; }
+.d4-plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.d4-plot polyline { fill: none; stroke: #ffb078; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.d4-plot polyline.d4-off { stroke: #555; stroke-dasharray: 4 4; }
+.d4-plot line { stroke: #444; vector-effect: non-scaling-stroke; }
+.d4-point > span { bottom: 14px; left: 50%; transform: translateX(-50%); }
+.d4-point:first-of-type > span { left: 0; transform: none; }
+.d4-point:last-of-type > span { left: auto; right: 0; transform: none; }
+.d4-ramp { position: relative; height: 44px; margin: 0 7px; }
+.d4-ramp-band { width: 100%; height: 18px; border: 1px solid #555; border-radius: 4px; cursor: copy; }
+.d4-stop { top: 30px; }
+button.d4-stop { cursor: ew-resize; }
+.d4-stop-cut { opacity: .5; border-style: dashed; }
+.d4-stop > span { bottom: 14px; left: 50%; transform: translateX(-50%); }
+.d4-details .d4-actions .ws-btn { padding: 0 8px; }
+.d4-details .d4-actions .ws-btn[aria-pressed='true'] { border-color: #fff; background: #2f2f2f; }
