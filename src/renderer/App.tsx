@@ -385,8 +385,9 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
       name: nameOf(from.assetId),
       crumbs: [{ label: '라이브러리', onClick: toLibrary }, { label: nameOf(from.assetId), onClick: () => open({ assetId: from.assetId, stageId: null }) }, { label: '동작', onClick: toPicker }]
     } : undefined
-    return <PoseMotionEditor key={`${screen.docKind}/${screen.id}`} root={library.root} kind={screen.docKind} id={screen.id} previewAssetId={from?.assetId}
-      from={fromCharacter} onBack={toPicker} />
+    const editor = <PoseMotionEditor key={`${screen.docKind}/${screen.id}`} root={library.root} kind={screen.docKind} id={screen.id} previewAssetId={from?.assetId}
+      from={fromCharacter} onBack={toPicker} libraryBack={from ? undefined : toLibrary} />
+    return from ? editor : editorMenu(editor, 'motions')
   }
   if (library && (screen.kind === 'editor' || screen.kind === 'stage') && screen.stageId === EFFECT_VALUES_STAGE) {
     const { assetId, stageId, note } = screen
