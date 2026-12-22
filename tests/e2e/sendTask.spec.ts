@@ -567,6 +567,92 @@ for (const change of ['같은 내용', '마무리 변경', '몸 설정 변경', 
   })
 }
 
+for (const change of ['같은 내용', '마무리 변경'] as const) {
+  test(`S03 「그대로 보내기」를 누르고 떼는 사이에 파일 알림이 온다 · ${change}`, async () => {
+    await withSendFixture('확인 재조회', fixture => seedSendPlan(fixture, 'old'), async (app, data) => {
+      const page = await app.firstWindow()
+      await page.getByRole('button', { name: '톨', exact: true }).click()
+      await openTaskSend(page)
+      const before = await data.readManifest()
+      const send = page.locator('.ws-next').filter({ hasText: /^보내기$/ })
+      await send.click()
+      const warning = page.getByRole('group', { name: '옛 기준 동작과 함께 보내기' })
+      const confirm = warning.getByRole('button', { name: '그대로 보내기' })
+      await expect(confirm).toBeEnabled()
+      const pending = await pauseIpc(app, EXPORT_IPC.inspectCharacterSend, { all: true })
+      const target = { root: data.lib.root, assetId: data.asset.meta.assetId }
+      await confirm.hover()
+      await page.mouse.down()
+      const finish = { ...FINISH_OFF, outline: FINISH_STEP_ON.outline }
+      if (change === '마무리 변경') await setAssetFinish(target, finish)
+      await notifyCharacterChanged(app, target)
+      await pending.wait()
+      await page.mouse.up()
+      await expect(page.locator('.ws-state')).toHaveText('보낼 내용 확인 중')
+      expect(await data.readManifest()).toBe(before)
+      await pending.resume()
+      if (change === '같은 내용') {
+        await expect(sentBundle(page)).toContainText('2번째 묶음')
+        expect(JSON.parse(await data.readManifest())).toMatchObject({ exportVersion: 2 })
+        return
+      }
+      await expect(page.getByRole('status').filter({ hasText: '몸 설정과 마무리' })).toContainText('다시 보내 주세요.')
+      await expect(warning).toHaveCount(0)
+      expect(await data.readManifest()).toBe(before)
+      // The new content is asked about again before it goes out.
+      await send.click()
+      await confirm.click()
+      await expect(sentBundle(page)).toContainText('2번째 묶음')
+      expect(JSON.parse(await data.readManifest())).toMatchObject({ exportVersion: 2, finish })
+    })
+  })
+}
+
+test('S03 「이대로 보내기」를 다시 읽는 동안 취소하면 보내지 않는다', async () => {
+  await withSendFixture('빠진 동작 재조회', async fixture => {
+    const data = await seedSendPlan(fixture, 'sent')
+    const assetId = data.asset.meta.assetId
+    await switchRigConfiguration({ root: data.lib.root, assetId }, {
+      expected: 1, body: { partRig: 'quadruped' }, initialPose: { description: '네 발로 서기' }, reuseBasis: false
+    })
+    const current = await openAsset(data.lib, assetId)
+    const image = blankImage(32, 32)
+    setPixel(image, 9, 9, '#c0602e')
+    await seedTouch(current, image, profiles.palette)
+    await seedPixel(current)
+    return data
+  }, async (app, data) => {
+    const page = await app.firstWindow()
+    await page.getByRole('button', { name: '톨', exact: true }).click()
+    await openTaskSend(page)
+    const before = await data.readManifest()
+    const send = page.locator('.ws-next').filter({ hasText: /^보내기$/ })
+    const ask = page.getByRole('group', { name: '이전 동작이 빠진 묶음 보내기' })
+    const state = page.locator('.ws-state')
+    const target = { root: data.lib.root, assetId: data.asset.meta.assetId }
+    const pressWhileReading = async () => {
+      await send.click()
+      await expect(ask).toBeVisible()
+      const pending = await pauseIpc(app, EXPORT_IPC.inspectCharacterSend, { all: true })
+      await notifyCharacterChanged(app, target)
+      await pending.wait()
+      await ask.getByRole('button', { name: '이대로 보내기' }).click()
+      await expect(state).toHaveText('보낼 내용 확인 중')
+      return pending
+    }
+    const first = await pressWhileReading()
+    await ask.getByRole('button', { name: '취소' }).click()
+    await first.resume()
+    await expect(send).toBeEnabled()
+    await expect(state).toHaveText(/^보낼 것/)
+    expect(await data.readManifest()).toBe(before)
+    const second = await pressWhileReading()
+    await second.resume()
+    await expect(sentBundle(page)).toContainText('2번째 묶음')
+    expect(JSON.parse(await data.readManifest()).motions).not.toHaveProperty('걷기')
+  })
+})
+
 for (const mode of ['밀어 보기', '겹쳐 보기'] as const) {
   test(`S02 ${mode}로 지난 묶음과 새 덧그리기를 비교한 뒤 보낸다`, async () => {
     await withSendFixture('덧그리기', (fixture) => seedSendPlan(fixture, 'sent'), async (app, data) => {

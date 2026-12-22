@@ -94,7 +94,7 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
   const openOnce = useSendOnce(setOpening)
   const request = useRef(0)
   const lastPlan = useRef<ExportPreview | null>(null)
-  const [queued, setQueued] = useState<ExportPreview | null>(null)
+  const [queued, setQueued] = useState<{ plan: ExportPreview; approved: boolean } | null>(null)
   const compare = useTaskCompare(null)
 
   const reload = useCallback(async (background = false) => {
@@ -180,9 +180,17 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
   useEffect(() => {
     if (queued === null || reading) return
     setQueued(null)
-    if (planKey(queued) === pressKey) send()
-    else if (preview) setAttempt({ kind: 'changed', error: planChange(queued, preview) })
+    if (planKey(queued.plan) === pressKey) return send(queued.approved)
+    if (!preview) return
+    // An approval covers only the plan it was shown with: close it, so the new one is asked about again.
+    setAsk(null)
+    setAttempt({ kind: 'changed', error: planChange(queued.plan, preview) })
   }, [queued, reading, pressKey, preview])
+  const press = (approved: boolean): void => {
+    const plan = approved && ask ? ask : preview
+    if (reading === 'background' && plan) setQueued({ plan, approved })
+    else send(approved)
+  }
   const deliver = (): void => {
     void openOnce(async () => {
       setDelivered(false)
@@ -207,7 +215,7 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
         : {
           id: 'send', pressKey, label: kind === 'retry' ? '다시 보내기' : '보내기', pending,
           disabledWhy: canSend ? null : preview?.blockers[0] ? blockerLabel(preview.blockers[0]) : '보낼 판을 읽어 주세요.',
-          run: () => reading === 'background' && preview ? setQueued(preview) : send()
+          run: () => press(false)
         }
 
   return <CharacterStageFrame root={root} navigation={navigation} onLibrary={onLibrary} legacy={null}
@@ -272,11 +280,11 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
             {item.source ? ` · 쓴 기준 ${sourceLabel(labels, item.source)}` : ''}
             {item.latestSource ? ` · 최신 ${sourceLabel(labels, item.latestSource)}` : ''}
           </li>)}</ul>
-          {ask && !omitted.length && <OldMotionsAsk className="send-step-ask" names={older.map(item => item.label)} sendDisabled={busy || !canSend}
-            onSend={() => send(true)} onFix={() => onFix(older.find(item => !item.direction) ?? older[0], rows)} />}
+          {ask && !omitted.length && <OldMotionsAsk className="send-step-ask" names={older.map(item => item.label)} sendDisabled={pending || !canSend}
+            onSend={() => press(true)} onFix={() => onFix(older.find(item => !item.direction) ?? older[0], rows)} />}
         </section>}
-        {!!omitted.length && <OmittedMotionsAsk names={omitted} confirming={!!ask} hasOlder={!!older.length} disabled={busy || !canSend}
-          onSend={() => send(true)} onCancel={() => setAsk(null)} />}
+        {!!omitted.length && <OmittedMotionsAsk names={omitted} confirming={!!ask} hasOlder={!!older.length} disabled={pending || !canSend}
+          onSend={() => press(true)} onCancel={() => { setQueued(null); setAsk(null) }} />}
         {rows.some(item => item.sideUnknown) && <p className="hint hint-warn">{UNKNOWN_HAND_SIDE_NOTE}</p>}
         {!readError && attempt?.kind === 'changed' && <p role="status"><span>보낼 내용이 바뀌었습니다</span>{changeHint && `. ${changeHint}`}</p>}
         {error && (readError || !changeHint) && <details open={!!readError}><summary>실패 상세</summary><p role="alert">{error}</p></details>}
