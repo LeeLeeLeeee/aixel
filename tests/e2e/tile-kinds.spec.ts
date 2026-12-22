@@ -43,7 +43,10 @@ test('tile settings and the pinned material version', async () => {
     }
     await publish('#a6a091')
     await writeTestSettings(join(folder, 'user-data'))
-    app = await electron.launch({ args: ['.', `--user-data-dir=${join(folder, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    const fake = await prepareFakeAi(folder)
+    await fake.setPlan({ loginRequired: true })
+    app = await electron.launch({ args: ['.', `--user-data-dir=${join(folder, 'user-data')}`],
+      env: { ...process.env, ...fake.env, AIXEL_LIBRARY: lib.root } })
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 960 })
     const dir = process.env.AIXEL_E2E_SHOTS
@@ -66,8 +69,6 @@ test('tile settings and the pinned material version', async () => {
     await shot('2-wall')
     await form.getByRole('button', { name: '타일셋', exact: true }).click()
     await form.locator('#new-request').fill('돌바닥이 진흙을 둘러싼 섬')
-    // U7: the name is under 「더 정하기」.
-    await form.locator('.new-more > summary').click()
     await form.locator('#new-name').fill('돌섬')
     await form.getByLabel('시점', { exact: true }).selectOption('top-down')
     await form.getByLabel('타일 구성').selectOption('16')
@@ -357,7 +358,6 @@ test('W74 T01b · 확정 재질만 골라 타일셋에 넣고 원래 재질 판 
     await newTileset()
     await upper.selectOption({ label: '이끼 바닥 · 1판' })
     await form.locator('#new-request').fill('이끼 바닥과 물')
-    await form.locator('.new-more > summary').click()
     await form.locator('#new-name').fill('이끼 섬')
     await form.getByLabel('아래 재질 설명').fill('짙은 물')
     await selected.publish('#827b73')
