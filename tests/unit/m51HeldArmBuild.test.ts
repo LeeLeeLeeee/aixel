@@ -7,6 +7,7 @@ import { openAsset } from '../../src/core/asset'
 import { createLibrary, type Library } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { addLibraryMotion } from '../../src/core/mannequinLibrary'
+import { poseSession } from '../../src/core/stages/motionPose'
 import { setHeldArm, startPick } from '../../src/core/stages/motionPick'
 import { findMotions } from '../../src/core/stages/motions'
 import * as rigPython from '../../src/core/stages/rigPython'
@@ -135,4 +136,17 @@ it('keeps the authored right-arm strike in a moving library motion', async () =>
   expect(before.poses[1].ik?.arm_r).toBeDefined()
   expect(after.hit).toEqual(before.hit)
   expect(after.poses[1].ik?.arm_r).toEqual(before.poses[1].ik?.arm_r)
+}, 60_000)
+
+it('strikes with the left arm only in an attack made after the person chose it (W134)', async () => {
+  const attack = async (name: string) => {
+    const { view } = await poseSession(target, { type: 'create', name, request: '', template: 'humanoid-attack' }, options)
+    return { id: view!.id, doc: view!.document as MotionDoc }
+  }
+  await setHeldArm(target, 'right')
+  const right = await attack('오른손 공격')
+  await setHeldArm(target, 'left')
+  const left = await attack('왼손 공격')
+  expect([right, left].map(({ doc }) => [doc.hit!.chain, doc.swings, doc.from!.basis.hand])).toEqual([['arm_r', 'arm_r', undefined], ['arm_l', 'arm_l', 'left']])
+  expect((await poseSession(target, { type: 'open', id: right.id }, options)).view!.document).toEqual(right.doc)
 }, 60_000)

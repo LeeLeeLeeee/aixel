@@ -133,6 +133,10 @@ export interface HeldArmChoice {
   item: string | null
 }
 
+/** W134: the hand a new 공격 strikes with, when the person chose the left arm. The app's own guess does not change it. */
+export const strikingHand = (held: HeldArmChoice | null | undefined): 'left' | undefined =>
+  held?.arm === 'left' && !held.guessed ? 'left' : undefined
+
 /** What the motion screen and a built motion say about the held arm (M51; it replaces 2판's 「든 팔도 흔들립니다」). */
 export function heldArmNote(held: HeldArmChoice | null | undefined): string | null {
   if (!held) return null

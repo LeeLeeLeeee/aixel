@@ -97,6 +97,12 @@ function strikeWords({ model }: PosedFrame, chain: readonly [string, string], ar
   return [`${arm}은 ${reach}`]
 }
 
+/** W134: a blow with the left arm came back drawn with the right one, so its cuts also say 왼손잡이 and what the arm that does not strike does. */
+function idleArmWords({ model }: PosedFrame, chain: readonly [string, string], arm: string): string[] {
+  const arms = armReach(model, chain)
+  return arms ? [`${arm}은 치지 않고 ${{ up: '들고만 있음', ahead: '몸 앞에 둠', down: '몸 앞에 내림', rest: '아래로 내림', back: '뒤로 뺌' }[arms.way]}`] : []
+}
+
 /** Which way an upright body's trunk leans, in the body's own directions. */
 function leanWords({ model }: PosedFrame): string[] {
   if (model.template.contacts.length !== 2 || !model.world.has('torso')) return []
@@ -145,6 +151,7 @@ export function poseCuts(pose: PlanPose, doc: MotionDoc, frames: PosedFrame[]): 
   }
   const foot = (id: string): string => limb(id, '발')
   const hitting = doc.hit && template.chains[doc.hit.chain]
+  const idle = doc.hit?.chain === 'arm_l' ? template.chains.arm_r : undefined
   const toward = side ? '' : camera.d.z > 0 ? '(보는 사람 쪽)' : '(화면 안쪽)'
   const standing = (i: number): string | undefined => {
     const { support, raw } = frames[i]
@@ -183,7 +190,8 @@ export function poseCuts(pose: PlanPose, doc: MotionDoc, frames: PosedFrame[]): 
       if (heights[i] === low) words.push('몸이 가장 낮음')
       if (heights[i] === high) words.push('몸이 가장 높음')
     }
-    if (hitting) words.push(...strikeWords(frames[i], hitting, `때리는 팔(${limb(hitting[0], '팔')})`, toward))
+    if (hitting) words.push(...strikeWords(frames[i], hitting, `때리는 팔(${idle ? '왼손잡이라 ' : ''}${limb(hitting[0], '팔')})`, toward))
+    if (idle) words.push(...idleArmWords(frames[i], idle, limb(idle[0], '팔')))
     if (!gait && !down) words.push(...leanWords(frames[i]))
     const planted = main && partSide(main)
     return {

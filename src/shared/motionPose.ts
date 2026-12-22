@@ -32,6 +32,8 @@ export interface PoseSession {
   directions: PoseDirection[]
   view?: MannequinDocView
   weapon: boolean
+  /** W134: a new 공격 strikes with this arm; unset is the right one. */
+  hand?: 'left'
 }
 type WalkLook = Pick<PoseCopy, 'frontWalk' | 'sideWalk'>
 /** The look a copy made now from this motion has. */

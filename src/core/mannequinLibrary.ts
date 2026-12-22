@@ -88,7 +88,7 @@ function templateSource(value: unknown, what: string): TemplateSource {
   return {
     template: asString(raw.template, `${what}.template`), version: finite(raw.version, `${what}.version`),
     values: pose(raw.values, `${what}.values`),
-    basis: { leg: finite(basis.leg, `${what}.basis.leg`), scale: finite(basis.scale, `${what}.basis.scale`) }
+    basis: { leg: finite(basis.leg, `${what}.basis.leg`), scale: finite(basis.scale, `${what}.basis.scale`), ...(basis.hand === 'left' && { hand: 'left' as const }) }
   }
 }
 
