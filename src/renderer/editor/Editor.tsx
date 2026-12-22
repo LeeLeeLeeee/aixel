@@ -1424,11 +1424,11 @@ export function Editor({
       <p className="note ed-open-note">{openError ? `편집기 열기 실패 · ${openError.text}` : '작업본 읽는 중…'}</p>
       <ErrorDetail detail={openError?.detail} className="ed-open-detail" />
     </>
-    // Keep the same frame mounted through restore so menus and their controls retain their state.
+    // Keep navigation mounted through restore and show stage controls with the restored view.
     const navigation = character ?? inherited
     if (navigation?.map) return (
       <WorkspaceFrame {...navigation} root={target.root} crumbs={[libraryCrumb]} state={openError?.text ?? mapWords.loading}
-        next={null} tools={null} palette={null} info="" showCanvasBackground
+        bar={undefined} next={null} tools={null} palette={null} info="" showCanvasBackground
         canvas={<div className="ws-stage-content">{loading}</div>} checks={[]} checked={false} onChecksOpen={setChecksOpen}
         undo={{ id: 'undo', label: mapWords.undo, disabledWhy: mapWords.beforeEdit, run: () => undefined }}
         redo={{ id: 'redo', label: mapWords.redo, disabledWhy: mapWords.beforeEdit, run: () => undefined }} />
