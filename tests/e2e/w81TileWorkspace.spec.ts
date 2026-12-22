@@ -472,6 +472,8 @@ test('E03 · 타일셋의 두 시작 방식, 47번째 조각과 쿼터뷰 움직
       if (step === '마무리') {
         await expect(page.getByLabel('쿼터뷰 견본 방')).toBeVisible()
         // W82 Tkind: 조각은 견본 방 옆 격자에, 견본 방 쓰임은 조각마다(title)와 격자 아래 줄에.
+        await expect(page.getByText('조각 47장 · 8 × 6칸 · 빈칸 1개', { exact: true })).toBeVisible()
+        await expect(button(page, '빈칸 · 아래 바탕')).toBeVisible()
         await expect(button(page, '조각 1')).toHaveAttribute('title', /방에서 \d+곳/)
         const room = page.getByLabel('쿼터뷰 견본 방')
         const isolated = { x: (8 - 5 + rules.island.length - 1) * 8 + 8, y: (8 + 5) * 4 + 4 }
