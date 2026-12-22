@@ -95,14 +95,14 @@ export function useRunChoice(agy: AgyOffer = 'none', from: RunChoice | null = nu
 
 export function AccountSelect({ value, accounts, onChange, disabled }: {
   value: string
-  accounts: { name: string; home: string }[]
+  accounts: { name: string }[]
   onChange: (value: string) => void
   disabled?: boolean
 }): React.JSX.Element {
   return (
-    <select className="input input-sm" value={value} title={accounts.find((account) => account.name === value)?.home} onChange={(e) => onChange(e.target.value)} disabled={disabled}>
+    <select className="input input-sm" value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled}>
       <option value="">기본 계정</option>
-      {accounts.map(({ name, home }) => <option key={name} value={name} title={home}>{name}</option>)}
+      {accounts.map(({ name }) => <option key={name} value={name}>{name}</option>)}
       {value && !accounts.some((item) => item.name === value) ? <option value={value} disabled>{value} (폴더 없음)</option> : null}
     </select>
   )
