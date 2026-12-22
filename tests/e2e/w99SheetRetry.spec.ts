@@ -16,7 +16,9 @@ test('부위 찾기 시간 초과 후 앱을 다시 열어 저장한 시트만 �
   test.setTimeout(180_000)
   const { fixture, open, assetId } = await tallCopy('저장한 시트로 다시 처리')
   const dir = dirname(fixture.library.root)
-  const mock = join(dir, 'bin', 'codex')
+  // Codex draws the sheet; 픽셀화's own default AI (Claude) finds the parts and touches the cuts up.
+  const mocks = ['codex', 'claude'].map((tool) => join(dir, 'bin', tool))
+  const writeMocks = (text: string) => Promise.all(mocks.map((mock) => writeFile(mock, text)))
   const select = async (page: Page) => {
     await page.getByRole('textbox', { name: '이름으로 찾기' }).fill('톨')
     await page.getByRole('button', { name: '톨', exact: true }).click()
@@ -31,8 +33,8 @@ test('부위 찾기 시간 초과 후 앱을 다시 열어 저장한 시트만 �
     })
   }, channel)
   try {
-    const script = (await readFile(mock, 'utf8')).replace('  node ', '  echo draw >>"$(dirname "$0")/draws"\n  node ')
-    const failReview = (command: string) => writeFile(mock, script.replace('#!/bin/sh\n',
+    const script = (await readFile(mocks[0], 'utf8')).replace('  node ', '  echo draw >>"$(dirname "$0")/draws"\n  node ')
+    const failReview = (command: string) => writeMocks(script.replace('#!/bin/sh\n',
       `#!/bin/sh\ncase "$*" in *"픽셀화용 영역을 찾습니다"*) ${command};; esac\n`))
     const plan = join(dir, 'bin', 'plan-answer.json')
     const validPlan = await readFile(plan)
@@ -53,7 +55,7 @@ test('부위 찾기 시간 초과 후 앱을 다시 열어 저장한 시트만 �
       await next.click()
       await expect(page.locator('.ws-state')).toHaveText(/^계획 확인 · /, { timeout: 20_000 })
       await expect(next).toHaveText('그림 만들기 · AI', { timeout: 20_000 })
-      await writeFile(mock, script.replace('"$dir" || exit 1', '"$dir" || exit 1\n  exit 1'))
+      await writeMocks(script.replace('"$dir" || exit 1', '"$dir" || exit 1\n  exit 1'))
       await next.click()
       await expect(page.locator('.ws-state')).toContainText('그림 만들기 실패', { timeout: 20_000 })
     }, app)
@@ -64,7 +66,7 @@ test('부위 찾기 시간 초과 후 앱을 다시 열어 저장한 시트만 �
       await expect(next).toHaveText('그림 만들기 · AI', { timeout: 15_000 })
       await next.click()
       await expect(page.locator('.ws-state')).toContainText('받기 실패', { timeout: 20_000 })
-      await expect(page.locator('.ws-note')).toContainText('부위 찾는 중 · Codex 판단 시간이 초과')
+      await expect(page.locator('.ws-note')).toContainText('부위 찾는 중 · Claude 판단 시간이 초과')
       await expect(next).toHaveText('저장한 시트로 다시 처리')
     }, app)
 
@@ -74,7 +76,7 @@ test('부위 찾기 시간 초과 후 앱을 다시 열어 저장한 시트만 �
     for (const run of await readdir(runs)) {
       const file = join(runs, run, 'run.json')
       const record = JSON.parse(await readFile(file, 'utf8'))
-      if (!record.view.failure?.detail?.includes('Codex 판단 시간이 초과')) {
+      if (!record.view.failure?.detail?.includes('Claude 판단 시간이 초과')) {
         expect(record.view.sheetRunId).toBeUndefined()
         continue
       }
@@ -119,20 +121,20 @@ test('부위 찾기 시간 초과 후 앱을 다시 열어 저장한 시트만 �
       await select(page)
       const next = page.locator('.ws-next')
       await expect(next).toHaveText('저장한 시트로 다시 처리', { timeout: 15_000 })
-      await failReview(`echo '{"type":"item.completed","item":{"type":"agent_message","text":"{}"}}'; echo '{"type":"turn.completed"}'; exit 0`)
+      await failReview(`echo '{"type":"result","subtype":"success","result":"{}"}'; exit 0`)
       await next.click()
       await expect(page.locator('.ws-note')).toContainText('부위 찾기 응답')
       await expect(next).toHaveText('저장한 시트로 다시 처리')
       await failReview('exit 1')
       await next.click()
-      await expect(page.locator('.ws-note')).toContainText('Codex 응답을 받지 못했습니다 (종료 1)', { timeout: 15_000 })
+      await expect(page.locator('.ws-note')).toContainText('Claude 응답을 받지 못했습니다 (종료 1)', { timeout: 15_000 })
       await expect(next).toHaveText('저장한 시트로 다시 처리')
-      await writeFile(mock, script.replace('#!/bin/sh\n', '#!/bin/sh\ncase "$*" in *"위의 모든 손질"*) exit 1;; esac\n'))
+      await writeMocks(script.replace('#!/bin/sh\n', '#!/bin/sh\ncase "$*" in *"위의 모든 손질"*) exit 1;; esac\n'))
       await next.click()
       await expect(page.locator('.ws-note')).toContainText('손질 실패', { timeout: 30_000 })
       await expect(page.locator('.ws-state')).toContainText('받기 실패')
       await expect(next).toHaveText('저장한 시트로 다시 처리')
-      await writeFile(mock, script)
+      await writeMocks(script)
       await failOnce(electron, RUN_IPC.result)
       await next.click()
       await expect(next).toHaveText('후보 다시 읽기', { timeout: 60_000 })
