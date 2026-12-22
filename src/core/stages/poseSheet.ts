@@ -159,10 +159,16 @@ export function measurePose(base: PoseBase, fit: MannequinFit, picture: Rgba): P
 
   const bottom = row(chinRow)
   // The hands can reach the chin's rows; the head is read above them.
-  let left = Infinity, right = -Infinity
+  const spans: [number, number][] = []
   for (let y = to.top; y < to.top + (bottom - to.top) * 0.75; y++) {
-    for (let x = to.left; x <= to.right; x++) if (pixelAt(picture, x, y)) { left = Math.min(left, x); right = Math.max(right, x) }
+    const xs: number[] = []
+    for (let x = to.left; x <= to.right; x++) if (pixelAt(picture, x, y)) xs.push(x)
+    if (xs.length) spans.push([xs[0], xs.at(-1)!])
   }
+  // W132: under a 모형 set a little low, held-out arms are in these rows too; they are far wider than the head.
+  const usual = spans.map(([a, b]) => b - a + 1).sort((a, b) => a - b)[spans.length >> 1]
+  const headRows = spans.filter(([a, b]) => b - a + 1 <= usual * 2)
+  const left = Math.min(...headRows.map(([a]) => a)), right = Math.max(...headRows.map(([, b]) => b))
   const raise = between(share * (hipRow - shoulderRow) / (hip.y - shoulder.y), 0.2)
   const neck = jointAt(fit, rest, 'head')
   const joint = { x: hip.x + (neck.x - hip.x) * raise, y: row(hipRow) - (hip.y - neck.y) * raise }

@@ -63,6 +63,8 @@ export const BlocksCanvas = forwardRef<CanvasRef, {
   onZoom: (zoom: number) => void
   onPointer: (at: Pixel | null) => void
   handlers: CanvasHandlers
+  /** Laid over the picture at its place and zoom. */
+  over?: (zoom: number) => React.ReactNode
 }>(function BlocksCanvas(p, ref) {
   const scroll = useRef<HTMLDivElement>(null)
   const [area, setArea] = useState({ w: 0, h: 0 })
@@ -248,6 +250,7 @@ export const BlocksCanvas = forwardRef<CanvasRef, {
           {labels.map(({ id, name, x, y }) => (
             <span key={id} className="bk-label" style={{ left: x * z, top: y * z, background: blockColor(id) }}>{name}</span>
           ))}
+          {p.over?.(z)}
           <svg className="bk-svg" width={picW} height={picH} aria-hidden="true">
             {shapes.map((s) => <ShapeLine key={s.id} shape={s} zoom={z} dim={!!p.only && s.blockId !== p.only} />)}
             {p.candidate && p.candidateView === 'joints' ? <Joints candidate={p.candidate} zoom={z} /> : null}

@@ -18,7 +18,7 @@ import { FinishSetting } from './FinishSetting'
 import { DesignMannequinReference } from './tasks/DesignMannequinReference'
 import { SendTask } from './tasks/SendTask'
 import type { CharacterTodo, TodoFocus } from '../../shared/characterTodos'
-import type { PixelConfirmNext } from '../../shared/characterTasks'
+import { DIRECTIONS_MODEL_WHY, type PixelConfirmNext } from '../../shared/characterTasks'
 import type { EditorStart } from '../editor/editorEntry'
 import { CharacterTodos, useCharacterTodos } from './CharacterTodos'
 import { TilesetRebuildCard } from './kinds/TilesetRebuildCard'
@@ -1591,6 +1591,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         secondary: directionStage ? [...secondary, directionRequestCommand] : secondary
       }
     }
+    if (directionStage && stage.redoWhy === DIRECTIONS_MODEL_WHY && navigation?.basis) return {
+      next: { id: 'blocks', label: '모형 맞추기', run: navigation.basis.refit }, secondary }
     if (directionStage) return { next: directionRequestCommand, secondary }
     if (step?.kind === 'first-run') return { next: { id: 'direction-parts-run', label: '부위 만들기',
       disabledWhy: p.busy ? '처리 중' : sendWhy, run: () => void send() }, secondary }

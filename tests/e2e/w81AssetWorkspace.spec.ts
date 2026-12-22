@@ -956,8 +956,8 @@ test('W81 F2: 동작 0개 → 자세만 보내기 → 첫 걷기 6컷 → 칠하
       await expect(next).toHaveText('관절과 부위 계산', { timeout: 15_000 })
       await page.locator('.ws-map [data-tab="new"]').click()
       await expect(currentStage(page)).toHaveText('관절')
-      await expect(page.locator('.ws-todo')).toContainText('몸을 확정하면 열림')
-      await expect(page.locator('.ws-todo')).not.toContainText('몸을 확정하면 열림')
+      await expect(page.locator('.ws-todo')).toContainText('모형을 확정하면 열림')
+      await expect(page.locator('.ws-todo')).not.toContainText('모형을 확정하면 열림')
       await page.getByRole('button', { name: /^되돌리기/ }).last().click()
       await expect(next).toHaveText('부위로', { timeout: 15_000 })
       await next.click()
@@ -994,7 +994,7 @@ test('W81 F2: 동작 0개 → 자세만 보내기 → 첫 걷기 6컷 → 칠하
   }
 })
 
-test('W100 B2: 목표를 바꾸면 모형과 관절의 추천과 선택만 바뀐다', async () => {
+test('W100 B2: 목표를 바꾸면 모형의 추천과 선택만 바뀐다', async () => {
   const { fixture, assetId, open } = await tallCopy('W100 B2 목표')
   try {
     const asset = await openAsset(fixture.library, assetId)
@@ -1024,7 +1024,7 @@ test('W100 B2: 목표를 바꾸면 모형과 관절의 추천과 선택만 바�
         await button.click()
         await page.getByRole('menuitemradio', { name: new RegExp(label) }).click()
         await expect(button).toContainText(label)
-        await expect(body).toHaveText([status, status])
+        await expect(body).toHaveText([status, '선택'])
         await expect(page.locator('.ws-map [data-tab=pose] .ws-tab-word')).toHaveText('선택')
         expect((await openAsset(fixture.library, assetId)).meta.goal).toBe(value)
       }
@@ -1039,7 +1039,7 @@ test('W100 B2: 목표를 바꾸면 모형과 관절의 추천과 선택만 바�
       await other.getByRole('button', { name: '톨', exact: true }).first().click()
       await other.evaluate((target) => window.aixelMotions.setGoal(target, 'move'), target)
       await expect(button).toContainText('움직임까지')
-      await expect(body).toHaveText(['추천', '추천'])
+      await expect(body).toHaveText(['추천', '선택'])
     })
   } finally {
     await fixture.dispose()

@@ -73,7 +73,7 @@ export type PoseAction =
 
 /**
  * W126: a new motion is drawn whole from its poses. One already made from 부위 stays so, as does a walk made again in an
- * older walk's place; a motion that hardly moves (대기) keeps the parts, which do not tremble between cuts.
+ * older walk's place; a motion that hardly moves (대기) keeps the parts, which do not tremble between cuts, when there are any.
  */
 export function drawnWhole(session: PoseSession): boolean {
   const copy = session.copies.find(({ id }) => id === session.view?.id)
@@ -82,7 +82,7 @@ export function drawnWhole(session: PoseSession): boolean {
   if (made.length) return made.every(({ redrawn }) => redrawn)
   const doc = session.view!.document as MotionDoc
   const template = doc.from && templateById(doc.from.template)
-  return !replacesWalk(copy) && ![copy.name, template?.name ?? ''].some((name) => isGameMotionName(name, 'idle'))
+  return !replacesWalk(copy) && (!session.directions[0].ready || ![copy.name, template?.name ?? ''].some((name) => isGameMotionName(name, 'idle')))
 }
 
 export const idleCutsLocked = '그린 컷이 있어 자세 화면에서 바꿉니다'

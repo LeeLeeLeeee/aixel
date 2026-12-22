@@ -358,7 +358,11 @@ async function poseModelForTol(lib: Library, onboarding: boolean) {
     await model.createDraft({ ...document, layers: [...document.layers, {
       id: 'model', name: '모형', kind: 'rig-part', visible: true, parts: [], shapes: [], frames: {}, mannequin: fit
     }] }, 'human', { inputs: [ref], startedFrom: ref })
-    await model.commitVersion('human')
+    const modelRef = versionRef(asset, await model.commitVersion('human'))
+    // W132: a 모형 is confirmed with its 관절 and 부위 only on a character that has 부위 already.
+    const parts = new StageStore<PixelDocument>(asset, PARTS)
+    await parts.createDraft(document, 'human', { inputs: [ref, modelRef], startedFrom: modelRef })
+    await parts.commitVersion('human')
   }
   const ref = versionRef(asset, (await touch.latestVersion())!)
   const confirmed = (await model.latestVersion())!

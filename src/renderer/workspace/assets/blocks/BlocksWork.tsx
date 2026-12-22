@@ -48,6 +48,9 @@ const elapsed = (from: string | null, now: number): string => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
 
+/** What follows a fitted 모형: painting 덩어리 comes before these while it goes on. */
+const MODEL_NEXT = ['joints', 'confirm-model', 'stand', 'directions', 'motion', 'new']
+
 export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send, hint, model }: {
   hint?: string
   root: string
@@ -68,6 +71,8 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send, 
     bar: ReactNode
     dialog: ReactNode
     overlay?: (at: CanvasAt) => ReactNode
+    /** W132: the 모형 as it is fitted now, over the picture. */
+    fitted?: (at: CanvasAt) => ReactNode
     picture?: string | null
   }
 }): React.JSX.Element {
@@ -350,7 +355,7 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send, 
   }, [])
 
   const toolOf = (id: BlockTool, icon: WorkspaceTool['icon'], label: string, key: string, why: string | null = editWhy): WorkspaceTool =>
-    ({ id, icon, label, keyHint: key, pressed: tool === id, disabledWhy: why, run: () => { setTool(id); if (id !== 'move') setShapeId(null) } })
+    ({ id, icon, label, keyHint: key, pressed: tool === id, disabledWhy: why, run: () => { setTool(id); if (id !== 'hand') setPaintingBlocks(true); if (id !== 'move') setShapeId(null) } })
   const paintTools = [toolOf('brush', 'brush', '덩어리 칠하기 · 덮어 칠함', 'B'), toolOf('eraser', 'eraser', '덩어리 지우기 · 덩어리 없음으로', 'E'),
     toolOf('fill', 'fill', '덩어리 채우기 · 이어진 픽셀', 'G')]
   const shapeTools = [toolOf('rect', 'rect', '사각형 덩어리', 'M'), toolOf('circle', 'circle', '원 덩어리', 'C'), toolOf('capsule', 'capsule', '원통 덩어리', 'L')]
@@ -448,9 +453,14 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send, 
     if (next?.id === 'request') next = { ...next, label: '관절로',
       disabledWhy: complete < sheet.items.length ? '모든 덩어리를 먼저 칠하기' : next.disabledWhy }
   }
-  if (modelMode?.next && !data.conflict && !data.saveError && !failed &&
-    (modelMode.next.id !== 'joints' || (!paintingBlocks && !d.touched))) {
+  const painting = paintingBlocks || d.touched
+  let secondary: NonNullable<CharacterNavigation['todo']>['secondary'] =
+    painting && modelMode?.next?.id === 'confirm-model' ? [modelMode.next] : undefined
+  let modelOver = modelMode?.overlay
+  if (modelMode?.next && !data.conflict && !data.saveError && !failed && (!MODEL_NEXT.includes(modelMode.next.id) || !painting)) {
     next = modelMode.next
+    secondary = modelMode.secondary
+    if (MODEL_NEXT.includes(next.id)) modelOver ??= modelMode.fitted
     state = modelMode.state ?? state
   }
   if (modelOnly && !modelMode?.state && !failed && !data.conflict && !data.saveError && !busy && !data.saving) state = '모형 확정'
@@ -530,7 +540,7 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send, 
         {sheet.items.map((item) => (
           <button key={item.id} type="button" className="bk-row" aria-pressed={item.id === pickedBlock?.id}
             title={item.parent ? `붙는 덩어리 · ${sheet.items.find((i) => i.id === item.parent)?.name ?? ''}` : undefined}
-            onClick={() => setSelected(item.id)}>
+            onClick={() => { setSelected(item.id); setPaintingBlocks(true) }}>
             <span className="bk-swatch" style={{ background: blockColor(item.id) }} aria-hidden="true" />
             <span className="bk-row-name">{item.name}</span>
             <span className={`bk-row-word${counts(item.id) === '남음' ? ' bk-left' : ''}`}>{counts(item.id)}</span>
@@ -630,7 +640,7 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send, 
         } satisfies WorkspaceCrumbMenu] : [])
       ]}
       {...navigation}
-      todo={navigation.todo && { ...navigation.todo, secondary: modelMode?.secondary }}
+      todo={navigation.todo && { ...navigation.todo, secondary }}
       bar={model ? modelMode?.bar : bar}
       canvasBar={model ? {
         controls: bar,
@@ -650,8 +660,8 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send, 
           colors={colors || running} opacity={opacity} only={only && pickedBlock ? pickedBlock.id : null}
           marks={checked && !candidate && !running} focus={checked ? empty[emptyAt] ?? null : null}
           showShapes={shapeMode && !candidate && !running} selectedShape={shapeId} preview={preview} tool={tool} editable={!editWhy} brush={brush}
-          candidate={candidate} candidateView={candidateView} startZoom={lastZoom} onZoom={setZoom} onPointer={setPointer} handlers={handlers} />
-        {modelMode?.overlay?.({ frameId: '', width: d.width, height: d.height, zoom, flip: false })}
+          candidate={candidate} candidateView={candidateView} startZoom={lastZoom} onZoom={setZoom} onPointer={setPointer} handlers={handlers}
+          over={modelOver && ((zoom) => modelOver({ frameId: '', width: d.width, height: d.height, zoom, flip: false }))} />
         {modelMode?.dialog}
         {modelMode?.picture && showModel && <div className="bk-pop bk-model-preview" role="dialog" aria-label="모형 결과">
           <button type="button" className="ws-btn" onClick={() => setShowModel(false)}>닫기</button>

@@ -141,6 +141,8 @@ export interface CleanupAdviceRequest {
   candidates?: string[]
 }
 
+/** W132: 방향 그림 waits for the 모형; its screen leads there. */
+export const DIRECTIONS_MODEL_WHY = '모형 단계를 확정하면 방향 그림을 그릴 수 있습니다.'
 /** W74 wfix 21: a 자세 확인 draft (모형, 관절, 부위) is confirmed by the pose task only; its stage screens say so first. */
 export const POSE_TASK_CONFIRM_WHY = '자세 확인 일에서 모형, 관절, 부위를 함께 확정합니다.'
 export const POSE_CUT_CANCELLED = '자르기를 그만뒀습니다.'

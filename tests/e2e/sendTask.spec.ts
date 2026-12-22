@@ -395,7 +395,7 @@ test('B13 서 있기 막힘에서 B9 모형 준비를 연다', async () => {
     const stand = page.locator('.ws-next').filter({ hasText: '서 있기 만들기' })
     await expect(stand).toBeEnabled()
     await stand.click()
-    await expect(page.getByText('서 있기는 모형 자세로 그립니다. 모형, 관절, 부위를 먼저 확정해 주세요.')).toBeVisible()
+    await expect(page.getByText('서 있기는 모형 자세로 그립니다. 모형을 먼저 확정해 주세요.')).toBeVisible()
     await expect(page.getByRole('region', { name: '게임에 보내기', exact: true })).toHaveCount(0)
     await expect(data.readManifest()).rejects.toMatchObject({ code: 'ENOENT' })
   })

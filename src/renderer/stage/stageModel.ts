@@ -610,6 +610,8 @@ export function motionFromStage(stages: readonly Pick<StageView, 'def'>[]): stri
 }
 
 export function motionButtonFor(stages: readonly Pick<StageView, 'def' | 'versions'>[], labels: ReadonlyMap<string, string>): { label: string; why: string | null } {
+  // W132: a confirmed 모형 is enough to draw a motion whole.
+  if (stages.some(({ def, versions }) => def.id === MANNEQUIN_STAGE && versions.length > 0)) return motionButton('', true)
   const from = motionFromStage(stages)
   return motionButton(labels.get(from) ?? (from === '04-touch' ? '손질' : '부위'), stages.some(({ def, versions }) => def.id === from && versions.length > 0))
 }

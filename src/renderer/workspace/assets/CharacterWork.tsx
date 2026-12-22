@@ -750,7 +750,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
     root, assetId, active: !legacyRig && (place?.kind === 'joints' || place?.kind === 'pose' || (mapped && place?.kind === 'blocks')), autoCalc: (place?.kind === 'joints' && !pickParts) || (!mapped && firstFit), tools: (place?.kind === 'joints' && !pickParts) || firstFit,
     tasks: read?.tasks ?? null, list: read?.list ?? null, runs, runChoice, busy, setBusy,
     setNote: (text) => setNoteAt({ text, at: placeRef.current }), reload: reloadPose, reading: poseReading || editorAhead,
-    mapped, onModel, onBody,
+    mapped, modelPlace: mapped && place?.kind === 'blocks', onModel, onBody,
     onJoints: () => setPlace((current) => current?.kind === 'blocks' ? { kind: 'joints' } : current),
     confirm: (note) => confirmPose(note)
   })
@@ -874,7 +874,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
     setPlace(motionPlace(list, stageId))
   }
   const standing = standingMotion(motions)
-  const standingBody = [MANNEQUIN_STAGE, JOINTS, PARTS].every(id => tasks.stages.some(stage => stage.def.id === id && stage.versions.length))
+  const standingBody = tasks.stages.some(({ def, versions }) => def.id === MANNEQUIN_STAGE && versions.length)
   const standingFit = source?.context?.fit ?? fit
   const standWhy = busy ?? (standing || !standingBody ? null
     : !standingFit ? '모형 읽는 중' : templatesFor(standingFit).some(t => isGameMotionName(t.name, 'idle')) ? null : noIdleTemplate)
@@ -883,7 +883,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
     if (standing) return openMotion(standing.stageId)
     setSendOpen(false)
     if (!standingBody) {
-      setNote('서 있기는 모형 자세로 그립니다. 모형, 관절, 부위를 먼저 확정해 주세요.', 'blocks')
+      setNote('서 있기는 모형 자세로 그립니다. 모형을 먼저 확정해 주세요.', 'blocks')
       setPlace({ kind: 'blocks' })
       return
     }
@@ -1198,7 +1198,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
       await load()
     } }, todo: { current, name, keyboardTarget, run, history: runs, running: waiting }, map: map.map((s) => {
       const action = actions.get(s.id)
-      const lock = action?.disabledWhy ? s.kind === 'new' ? mapWords.bodyFirst : s.group === 'body' ? mapWords.modelFirst : action.disabledWhy : null
+      const lock = action?.disabledWhy ? s.kind === 'new' ? mapWords.bodyFirst : s.group === 'body' ? standingBody ? mapWords.jointsFirst : mapWords.modelFirst : action.disabledWhy : null
       // 손질은 픽셀 원본을 준비하는 화면도 맡는다. 준비 전에도 그곳에서 시작할 수 있다.
       const held = s.kind === 'touch' ? tasks.stages.find(({ def }) => def.id === '04-touch')?.heldWhy : s.lockedWhy
       const lockedWhy = s.id === current ? null : s.add ? mapWords.absent : lock ?? held ?? (action?.open ? null : mapWords.touchFirst)
@@ -1269,15 +1269,24 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
         <p className="hint">{mapWords.touchFirst}</p>
       </CharacterStageFrame>
     }
-    const modelNext = poseWork.refit ?? (poseWork.next && ['take', 'stop', 'fit', 'calc'].includes(poseWork.next.id)
+    // W132: the 모형 alone is enough for 방향 그림 and motions; 관절 and 부위 stay a choice beside it.
+    const bodyNext = poseWork.refit ?? (poseWork.next && ['take', 'stop', 'fit', 'calc'].includes(poseWork.next.id)
       ? poseWork.next.id === 'calc' && tasks.pose?.status === 'calculate' ? { ...poseWork.next, label: '관절로' } : poseWork.next
       : jointsPrepared ? { id: 'joints', label: '관절로', run: () => setPlace({ kind: 'joints' }) } : null)
+    const drawNext: WorkspaceCommand | null = !mapped || !standingBody || posePrepared ? null
+      : standNeeded ? standCommand
+      : directionsToDraw(tasks) ? { id: 'directions', label: '방향 그림', run: () => openStage(DIRECTIONS_STAGE) }
+      : motions.length ? { id: 'motion', label: `${motions[0].name} 열기`, run: () => openMotion(motions[0].stageId) }
+      : { id: 'new', label: '동작 추가', run: () => setPlace({ kind: 'new', name: '걷기' }) }
+    const alone = poseWork.confirmModel ?? drawNext
+    const modelNext = alone && (!bodyNext || ['calc', 'joints'].includes(bodyNext.id)) ? alone : bodyNext
     return <BlocksWork root={root} assetId={assetId} onLibrary={onLibrary} tasks={navigation} send={sendBox ? { side: sendBox, next: sendNext } : null}
       hint={note?.at === 'blocks' ? note.text : undefined}
       model={mapped ? {
         methods: hasMannequin ? poseWork.modelMethods : null,
-        menu: poseWork.modelMenu, next: modelNext, state: poseWork.state,
-        bar: poseWork.bar, dialog: poseWork.dialog, overlay: poseWork.overlay,
+        menu: poseWork.modelMenu, next: modelNext, state: modelNext === alone ? poseWork.modelState : poseWork.state,
+        secondary: modelNext === alone && bodyNext ? [bodyNext] : undefined,
+        bar: poseWork.bar, dialog: poseWork.dialog, overlay: poseWork.overlay, fitted: poseWork.fitted,
         picture: tasks.stages.find(({ def }) => def.id === MANNEQUIN_STAGE)?.model?.guide
       } : undefined}
       onAccepted={(recut) => {
