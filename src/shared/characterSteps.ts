@@ -1,7 +1,7 @@
 import type { CharacterGoal, CharacterTasksView } from './characterTasks'
 import { MANNEQUIN_STAGE } from './mannequin'
 import type { MotionSummary } from './motions'
-import { DIRECTIONS_STAGE, partsStageDirection, RIG_STAGES } from './rig'
+import { DIRECTIONS_STAGE, directionPartsStage, partsStageDirection, RIG_STAGES } from './rig'
 import { isGameMotionName } from './gameMotionNames'
 import { PIXEL_CHARACTER_BASE, type DesignCandidateRedraw, type StageCheck } from './stages'
 
@@ -22,6 +22,8 @@ export interface CharacterStep {
   add?: boolean
   running?: boolean
   lockedWhy?: string | null
+  /** A motion with no confirmed picture: what it still needs, said on the map in place of the status. */
+  need?: '그림 필요' | '확정 필요'
 }
 
 const [design, pixel, clean, touch] = PIXEL_CHARACTER_BASE
@@ -172,6 +174,7 @@ export function characterSteps(view: CharacterTasksView, motions: MotionSummary[
     const status = m.version && !active ? '끝' : m === standing && standRequired && !m.version ? '필요' : '지금'
     steps.push({ id: m.stageId, group: 'motions', kind: m === standing ? 'stand' : 'motion', name: m.name,
       status, version: status === '끝' ? m.version ?? undefined : undefined, running: busy,
+      ...(m.version === null && !busy && { need: m.hasDraft ? '확정 필요' as const : '그림 필요' as const }),
       needsChoice, stale: staleConfirmed.has(m.stageId) })
   }
   // B9: 서 있기 draws the 모형's pose with the 06 parts, so a needed one needs the body stages it does not have yet.
@@ -195,4 +198,17 @@ export function nextAfterBasis(goal: CharacterGoal, steps: readonly CharacterSte
   if (active) return active.id
   if (goal === 'stand') return 'send'
   return steps.some((step) => (step.group === 'body' || step.kind === 'motion') && (step.status === '끝' && (step.version !== undefined || step.kind === 'pose') || step.stale)) ? 'new' : 'blocks'
+}
+
+/** The next action once the direction pictures (or one direction's 부위) are confirmed; `send` only when nothing is left. */
+export function nextAfterDirections(goal: CharacterGoal, steps: readonly CharacterStep[], view: CharacterTasksView): string {
+  const next = nextAfterBasis(goal, steps)
+  if (goal === 'stand' || next === 'stand' || steps.some(({ id, group }) => id === next && group === 'body')) return next
+  const stages = new Map(view.stages.map((stage) => [stage.def.id, stage]))
+  const drawn = stages.get(DIRECTIONS_STAGE)?.versions.at(-1)?.directionPictures ?? []
+  const parts = drawn.filter(({ kind }) => kind === 'drawn').map(({ direction }) => directionPartsStage(direction))
+    .find((id) => stages.get(id)?.versions.length === 0)
+  if (parts) return parts
+  const moves = steps.some(({ kind, status }) => kind === 'motion' && status === '끝') || view.baseMotions?.some((name) => !standingName(name))
+  return next === 'new' && moves ? 'send' : next
 }

@@ -326,7 +326,7 @@ esac`))
         await expect(pose.locator('.mp-cuts article').first()).toBeVisible({ timeout: 30000 })
         const count = await pose.locator('.mp-cuts article').count()
         await pose.getByText('▶ 원래 속도').click()
-        await pose.getByRole('button', { name: '확정하고 다듬기 · AI', exact: true }).click()
+        await pose.getByRole('button', { name: '자세 정하고 다듬기 · AI', exact: true }).click()
         const work = page.locator('.motion-polish')
         const group = work.getByRole('region', { name: '검토와 확정' })
         const receive = async (dir: Direction) => {

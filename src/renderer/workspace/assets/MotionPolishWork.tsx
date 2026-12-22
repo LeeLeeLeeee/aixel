@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { PoseSession } from '../../../shared/motionPose'
-import type { MotionGroup, MotionView, PolishView } from '../../../shared/motions'
+import { motionPictureWords, type MotionGroup, type MotionView, type PolishView } from '../../../shared/motions'
 import { partNamesIn } from '../../../shared/partNames'
 import { DIRECTION_WORDS } from '../../../shared/rig'
 import type { PolishJob, RunView } from '../../../shared/runs'
@@ -112,6 +112,7 @@ export function MotionPolishWork(props: Props) {
       {props.rewalk && <button disabled={!!props.rewalk.disabledWhy} onClick={props.rewalk.run}>{props.rewalk.label}</button>}
       <span>› 다듬기 › 검토 › 확정</span>
       {view?.confirmedSame && <strong>{view.version}판 확정 · {view.versionReview}</strong>}
+      {view && !view.confirmedSame && <strong>{motionPictureWords({ version: view.version, hasDraft: !!view.draftHash, draftChanged: true, poseId })}</strong>}
       {count > 0 && <span>받기 전 {count}방향</span>}
       {frame && !live && !pending && <button disabled={!!busy} onClick={() => props.edit(frame.id)}>직접 손질</button>}
     </header>

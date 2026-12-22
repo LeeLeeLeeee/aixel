@@ -391,7 +391,7 @@ test('B13 서 있기 막힘에서 B9 모형 준비를 연다', async () => {
     const page = await app.firstWindow()
     await page.getByRole('button', { name: '톨', exact: true }).click()
     await openTaskSend(page)
-    await expect(page.getByRole('region', { name: '보낼 수 없는 까닭' })).toContainText('서 있기 없음')
+    await expect(page.getByRole('region', { name: '보낼 수 없는 까닭' })).toContainText('서 있기 그림 확정 전')
     const stand = page.locator('.ws-next').filter({ hasText: '서 있기 만들기' })
     await expect(stand).toBeEnabled()
     await stand.click()

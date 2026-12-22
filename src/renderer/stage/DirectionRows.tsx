@@ -1,4 +1,4 @@
-import type { MotionSummary } from '../../shared/motions'
+import { motionPictureWords, type MotionSummary } from '../../shared/motions'
 import { DIRECTIONS_STAGE, DIRECTION_SETS, DIRECTION_WORDS, directionPartsStage, RIG_STAGES,
   type Direction, type DirectionPicture, type DirectionSetName } from '../../shared/rig'
 import type { StageView } from '../../shared/stages'
@@ -73,7 +73,7 @@ export function DirectionRows(p: {
       <h2>방향 동작</h2>
       {motions.map(({ direction, motion }) => <button type="button" className="ws-btn" key={motion.stageId}
         onClick={() => p.onMotion?.(motion.stageId)} disabled={!p.onMotion}>
-        {motion.name} · {DIRECTION_WORDS[direction]} · {motion.hasDraft ? '작업본' : '확정'}{motion.version ? ` · ${motion.version}판` : ''}
+        {motion.name} · {DIRECTION_WORDS[direction]} · {motionPictureWords(motion)}
         {(motion.upstreamChanged || motion.confirmedOnOld) && ' · 앞 판 바뀜'}
       </button>)}
       {partNeeded.map(({ direction, part }) => <button type="button" className="ws-btn" key={part.def.id}

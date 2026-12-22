@@ -540,7 +540,8 @@ export function PixelTask(p: {
     : basis.next.id === 'blocks' ? [basis.plan, refitCommand ?? send]
       : basis.next.id === 'send' ? refitCommand ? [refitCommand] : []
         : refitCommand ? [refitCommand, send] : [send]
-  const recommendation = basis?.next.id === 'blocks' ? { label: '모형', reason: '동작 그림이 몸 비율과 바닥선을 지킵니다.' } : undefined
+  const recommendation = basis?.next.id === 'blocks' ? { label: '모형', reason: '동작 그림이 몸 비율과 바닥선을 지킵니다.' }
+    : basis?.reason ? { label: basis.next.label, reason: basis.reason } : undefined
   // Preparation adds final checks and already carries the blocking source rows.
   const source = pixelStage?.checks?.checks ?? []
   const finalReport = pixel?.checks

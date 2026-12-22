@@ -314,7 +314,7 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
       disabledWhy: c.problem ?? null, run: () => { pickCard(c); a.onPick(c.doc.name) }
     })),
     // A walk being made again has two copies; the older one opens from its own 다듬기 screen.
-    ...(a.sheet ? [] : context?.copies ?? []).filter((c, i, all) => !all.slice(i + 1).some(n => n.name === c.name)).map((c): WorkspaceCommand => ({ id: `pose-${c.id}`, label: `자세 · ${c.name}${c.version ? ' · 키 확정' : ''}`, run: () => void open({ type: 'open', id: c.id }) })),
+    ...(a.sheet ? [] : context?.copies ?? []).filter((c, i, all) => !all.slice(i + 1).some(n => n.name === c.name)).map((c): WorkspaceCommand => ({ id: `pose-${c.id}`, label: `자세 · ${c.name}${c.version ? ' · 자세 정함' : ''}`, run: () => void open({ type: 'open', id: c.id }) })),
     ...stopped.map((j): WorkspaceCommand => ({ id: `job-${j.name}`, label: `만들다 멈춘 동작 · ${j.name}`, run: () => a.onResume(j.name) }))
   ]
   const heldItems: WorkspaceCommand[] = pick?.held ? HELD_ARMS.map((arm) => ({

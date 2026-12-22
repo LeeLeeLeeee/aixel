@@ -88,7 +88,7 @@ test('W117 · 라이브러리에서 만든 걷기: 메뉴에서 다시 만들고
       expect(await readMotion(await stage())).toEqual(old)
 
       await pose.getByText('▶ 원래 속도').click()
-      await pose.getByRole('button', { name: '확정하고 다듬기 · AI', exact: true }).click()
+      await pose.getByRole('button', { name: '자세 정하고 다듬기 · AI', exact: true }).click()
       const polish = page.locator('.motion-polish')
       await polish.getByRole('button', { name: /컷 받기/ }).click({ timeout: 60_000 })
       await expect(polish.getByRole('region', { name: '검토와 확정' })).toBeVisible({ timeout: 30_000 })

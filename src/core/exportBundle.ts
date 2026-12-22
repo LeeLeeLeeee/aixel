@@ -301,7 +301,8 @@ async function selectPixelBundle(asset: AssetHandle, version: VersionFile<unknow
     const { stage, latest, settings } = item
     const { of, dir, request: { name } } = settings
     if (!latest) {
-      motions.push({ ...item, exclusion: { kind: 'unconfirmed', reason: '확정한 동작 판이 없습니다.' } })
+      motions.push({ ...item, exclusion: { kind: 'unconfirmed', reason: await stage.hasDraft() ? '그림을 아직 확정하지 않았습니다.'
+        : settings.model ? '자세만 정했고 그림이 아직 없습니다.' : '그림이 아직 없습니다.' } })
       continue
     }
     // A direction motion can go only with both its original motion and the direction drawing in 07.
