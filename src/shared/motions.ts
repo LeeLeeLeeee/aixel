@@ -230,6 +230,11 @@ export interface MotionSummary {
   hasDraft: boolean
   draftChanged?: boolean
   canDiscard?: true
+  /**
+   * W117: a walk from the app's 걷기 틀 without the new look, which can be made again. `poseId`: the copy already
+   * started for it. `edited`: a person changed its poses by hand; the new draft does not have them.
+   */
+  rewalk?: { poseId?: string; edited?: true }
   upstreamChanged: boolean
   /**
    * W81jointfix: the confirmed version was confirmed on an older 기준 그림 or 자세 판 than the newest (and the person did

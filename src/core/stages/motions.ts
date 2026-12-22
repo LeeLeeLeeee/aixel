@@ -9,7 +9,7 @@ import { checkIsOff, checkKeyOf } from '../../shared/checkSettings'
 import { isMotionStage, isPictureRigIssue, MOTION_REVIEW_CHECK, reviewNoWords, type ModelSource, type MotionKind, type MotionList, type MotionMeasurement, type MotionPicture, type MotionPlan, type MotionRequest, type MotionReviewIssue, type MotionView, type PoseOverride, type PoseReview, type RigMotionIssue } from '../../shared/motions'
 import { CONFIRM_REASON_LIMIT } from '../../shared/tileKinds'
 import { planStaleCuts, type AiMotionPlan } from '../../shared/motionPlan'
-import { isPoseCopy, lookOf } from './motionPose'
+import { isPoseCopy, lookOf, rewalkOffer } from './motionPose'
 import { polishPlan } from './motionPolishPlan'
 import type { CellsChange } from '../methods/pixel/cells'
 import { nearestColor } from '../methods/pixel/tools/color'
@@ -273,19 +273,21 @@ export async function listMotions(target: AssetTarget, options?: { resourceRoot:
   const latest = await basisReference(asset)
   const found = await findMotions(asset)
   const protectedGroups = found.some(({ latest }) => !latest) ? await protectedMotionGroups(asset, found) : new Set<string>()
-  const copies = found.some(item => item.settings.model && !item.latest) ? (await lookOf(asset)).copies : []
+  const copies = found.some(item => item.settings.model) ? (await lookOf(asset)).copies : []
   const motions = await Promise.all(found.map(async (item) => {
     const { stage, settings, latest: version } = item
     const draft = await stage.hasDraft() ? await stage.readDraft() : null
     const upstream = await motionReference(asset, settings)
     const source = draft?.origin?.inputs[0] ?? settings.source
+    const rewalk = settings.model && !settings.dir && await rewalkOffer(asset, settings.request.name)
     return {
       stageId: stage.stageId, name: settings.request.name, version: version?.version ?? null,
-      ...(settings.model && (version ? version.source === 'model-draft' : copies.some(c => isPoseCopy(settings, c))) &&
+      ...(settings.model && (version?.source === 'model-draft' || copies.some(c => isPoseCopy(settings, c))) &&
         { poseId: settings.model.motionId }),
       hasDraft: draft !== null,
       draftChanged: !!draft && (documentHash(draft.document) !== version?.documentHash
         || hashJson(draft.origin?.inputs ?? []) !== hashJson(version.inputs)),
+      ...(rewalk && { rewalk }),
       ...(!version && !protectedGroups.has(motionGroup(item)) && { canDiscard: true as const }),
       sourceVersion: source.version,
       ...(settings.dir && settings.of && { direction: { dir: settings.dir, of: settings.of } }),
@@ -418,7 +420,7 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
   const handConflicts = await handConflictView(stage, draft)
   const handCarried = await handCarryView(stage, draft)
   const polish = polished && draft ? await polishView(stage, polished, draft.document, settings, handCuts) : undefined
-  const modelDraft = polish && (confirmed ? confirmed.source === 'model-draft' : (await lookOf(asset)).copies.some(c => isPoseCopy(settings, c)))
+  const modelDraft = polish && (confirmed?.source === 'model-draft' || (await lookOf(asset)).copies.some(c => isPoseCopy(settings, c)))
   const pictureIssueCount = polish
     ? polish.frames.reduce((n, f) => n + Object.values(f.checks).filter(value => value > 0).length, 0)
     : blockingIssues.filter((issue) => !issue.recheck && isPictureRigIssue(issue)).length

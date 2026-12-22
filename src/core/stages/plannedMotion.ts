@@ -32,6 +32,7 @@ import { PARTS, stageAsset } from './character'
 import { characterModel } from './modelOffer'
 import { type FootRecord, oppositeSupport, walkMask, walkName, walkNotes } from './walkChecks'
 import { heldArmOf } from './heldArm'
+import { REWALK_REASON } from './motionPolishState'
 import { basisReference, findMotions, latestReference, motionContext, motionReferenceImage, motionStageId, producerPath, readMotion, settingsPath, type MotionSettings } from './motions'
 import { rigLayer } from './rigStages'
 import { graphLock, readPinned, versionRef } from './state'
@@ -561,6 +562,10 @@ export async function handEditedCuts(stage: StageStore<PixelDocument>, draft: Dr
   const out = new Set<string>((await readMotion(stage)).aiPlan?.handKept ?? [])
   for (const id of [...draft.history.done]) {
     const edit = await stage.readEdit(id)
+    if (edit.reason === REWALK_REASON) {
+      out.clear()
+      continue
+    }
     if (edit.author.startsWith('run:')) {
       const path = producerPath(stage, edit.author.slice(4))
       const record = await exists(path) ? await readJson(path) as { taken?: string[] } : null

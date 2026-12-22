@@ -11,7 +11,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { polishPlan } from './motionPolishPlan'
-import { readPolish, syncPolishCuts } from './motionPolishState'
+import { readPolish, recordPolish, REWALK_REASON, syncPolishCuts } from './motionPolishState'
 import type { MannequinFit } from '../../shared/mannequin'
 import { motionFit, motionGround, motionPose } from '../../shared/bodyMotion'
 import { previewFit, type MotionDoc } from '../../shared/mannequinMotion'
@@ -309,29 +309,36 @@ export type PoseProjection = (fit: MannequinFit, dir?: Direction, previous?: Mot
   frames: NonNullable<Parameters<typeof modelPlan>[4]>
 }
 
+async function modelSettings(asset: AssetHandle, base: string, motionId: string, doc: MotionDoc, version: number, { name, dir, source }: MadeMotion, later: string[], options: PythonOptions, project?: PoseProjection, baseModel?: ModelSource): Promise<MotionSettings> {
+  const { ref, fit } = await characterModel(asset, source)
+  const projection = project?.(fit, dir)
+  const applied = projection?.fit ?? (baseModel ? { ...fit, motionRest: baseModel.motionRest } : motionFit(fit, asset.meta.initialPose))
+  const built = await planFromModel(asset, source.document, applied, doc, options, 0, projection?.frames)
+  const model: ModelSource = {
+    motionId, version, motionRest: applied.motionRest, ...(applied.newWalk && { newWalk: true }), hash: hashJson(doc), mannequin: ref, cutIds: doc.cuts.map((c) => c.id),
+    notes: dir ? built.notes : [...built.notes, ...later], cutNotes: built.cutNotes, blocks: built.blocks, loop: built.loop, shapes: built.shapes
+  }
+  return {
+    request: { name, description: `${motionSourceLine(doc, version, base)}${dir ? ` 「${base}」의 ${DIRECTION_WORDS[dir]} 방향 동작입니다.` : ''}`, frameCount: doc.cuts.length, loop: doc.loop },
+    source: versionRef(asset, source), plan: built.plan, model,
+    ...(dir && { dir, of: base })
+  }
+}
+
 type MadeMotion = { freshId?: string; dir?: Direction; name: string; source: VersionFile<PixelDocument> }
 
 /** Writes one rig motion per item from library motion `doc` v`version`, all pinned to it; the first id. */
 async function writeModelMotions(asset: AssetHandle, base: string, motionId: string, doc: MotionDoc, version: number, made: MadeMotion[], later: string[], options: PythonOptions, picture: MotionPicture, project?: PoseProjection, baseModel?: ModelSource): Promise<string> {
   let firstId = ''
   for (const item of made) {
-    const { ref, fit } = await characterModel(asset, item.source)
-    const projection = project?.(fit, item.dir)
-    const applied = projection?.fit ?? (baseModel ? { ...fit, motionRest: baseModel.motionRest } : motionFit(fit, asset.meta.initialPose))
-    const built = await planFromModel(asset, item.source.document, applied, doc, options, 0, projection?.frames)
+    const built = await modelSettings(asset, base, motionId, doc, version, item, later, options, project, baseModel)
     const motionIdForName = item.freshId ?? motionIdFor(asset.meta, item.name)
     asset.meta.motions[item.name] = motionIdForName
     const id = motionStageId(motionIdForName)
     firstId ||= id
     const stage = new StageStore<PixelDocument>(asset, id)
-    const model: ModelSource = {
-      motionId, version, motionRest: applied.motionRest, ...(applied.newWalk && { newWalk: true }), hash: hashJson(doc), mannequin: ref, cutIds: doc.cuts.map((c) => c.id),
-      notes: item.dir ? built.notes : [...built.notes, ...later], cutNotes: built.cutNotes, blocks: built.blocks, loop: built.loop, shapes: built.shapes
-    }
     const settings: MotionSettings = {
-      request: { name: item.name, description: `${motionSourceLine(doc, version, base)}${item.dir ? ` 「${base}」의 ${DIRECTION_WORDS[item.dir]} 방향 동작입니다.` : ''}`, frameCount: doc.cuts.length, loop: doc.loop },
-      source: versionRef(asset, item.source), plan: built.plan, model,
-      ...(item.dir && { dir: item.dir, of: base }),
+      ...built,
       // W71 사용자 결정 3: a new motion is drawn; `parts` only when a caller asks (the old way, kept for tests).
       ...(picture === 'drawn' && { picture })
     }
@@ -418,6 +425,48 @@ export async function addModelDirections(target: { root: string; assetId: string
     }
     return { added, later }
   }))
+}
+
+/**
+ * W117: the motions `stageIds` of `base` move to another library motion where they are. Their 판 and motionId stay, so
+ * the game keeps the last confirmed pictures until new ones are confirmed. The draft starts over from the new poses as
+ * one edit; undoing it brings the old motion, pictures and polish back.
+ */
+export async function replaceModelMotions(target: { root: string; assetId: string }, base: string, stageIds: string[], motion: { motionId: string; version: number }, options: PythonOptions, project: PoseProjection): Promise<void> {
+  const first = await stageAsset(target)
+  await graphLock(first, async () => {
+    const asset = await stageAsset(target)
+    const { doc, version } = await libraryMotion(asset, motion.motionId, motion.version)
+    const made = await Promise.all(stageIds.map(async (id) => {
+      const stage = new StageStore<PixelDocument>(asset, id)
+      const { dir, of, request } = await readMotion(stage)
+      if ((of ?? request.name) !== base) throw new Error(`같은 이름의 다른 동작이 있습니다: ${request.name}`)
+      const source = await latestReference(asset, 'rig', dir)
+      if (!source) throw new Error(`${dir ? directionPartsLabel(dir) : '부위'}에서 기준 그림을 먼저 확정해 주세요`)
+      const settings = await modelSettings(asset, base, motion.motionId, doc, version, { name: request.name, dir, source }, [], options, project)
+      const draft = await stage.hasDraft() ? await stage.readDraft() : null
+      return { stage, settings, draft, polish: draft && await polishPlan(asset, settings, options) }
+    }))
+    for (const { stage, settings, draft, polish } of made) {
+      if (!draft || !polish) {
+        await writeJsonAtomic(settingsPath(stage), settings)
+        continue
+      }
+      const before = draft.document
+      const inputs = [settings.source, settings.model!.mannequin]
+      const changes = (['width', 'height', 'palette', 'ramps', 'frames', 'tags', 'layers'] as const).flatMap((key): EditChange[] => {
+        const [old, next] = [before[key] ?? null, polish.shaded[key] ?? null] as unknown as JsonValue[]
+        return hashJson(old) === hashJson(next) ? [] : [{ type: 'value', path: [key], before: old, after: next }]
+      })
+      await stage.saveEdit({
+        author: 'tool:motion-polish', reason: REWALK_REASON, baseHash: documentHash(before), builds: true, changes, origin: { inputs, startedFrom: inputs[0] },
+        linked: [
+          { name: basename(settingsPath(stage)), after: settings as unknown as JsonValue },
+          { name: 'polish.json', after: recordPolish(null, polish, [], polish.raw, polish.shaded, undefined) as unknown as JsonValue }
+        ]
+      })
+    }
+  })
 }
 
 export interface CutDiff {

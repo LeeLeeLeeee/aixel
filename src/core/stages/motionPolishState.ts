@@ -17,6 +17,9 @@ export interface PolishState {
   tool?: 'claude' | 'codex'
 }
 
+/** W117: the edit that starts a walk's draft over from its new poses. Hand edits before it are no longer in the draft. */
+export const REWALK_REASON = '새 걷기로 다시 만들기'
+
 const path = (stage: StageStore<PixelDocument>) => join(stage.dir, 'polish.json')
 export async function readPolish(stage: StageStore<PixelDocument>): Promise<PolishState | null> {
   return await exists(path(stage)) ? await readJson(path(stage)) as PolishState : null

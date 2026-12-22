@@ -78,7 +78,8 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
   const angle = selected?.angles.find(a => a.name === angleName)
   const label = (id: string) => partDef(model.template, id)?.label ?? id
   const picture = pictures.find(p => p.dir === source.dir)
-  const ready = directions.filter(d => d.ready && !d.registered).map(d => DIRECTION_WORDS[d.dir]).join(' · ')
+  const ready = directions.filter(d => d.ready && !d.registered && !d.kept).map(d => DIRECTION_WORDS[d.dir]).join(' · ')
+  const kept = directions.filter(d => d.kept).map(d => DIRECTION_WORDS[d.dir]).join(', ')
   const drag = useRef<{ x: number; y: number; id: string; next?: MannequinPose } | null>(null)
   const move = (index: number) => { play(false); select(index) }
   const act = async (action: MannequinDocAction) => {
@@ -209,7 +210,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
     const asset = { root, assetId }
     const data = confirmed && type === 'confirm' && !ready ? session
       : await window.aixelMotions.pose(asset, { type, id: view.id, hash: view.hash })
-    const stageId = data.directions.find(d => d.dir === source.dir)?.stageId ?? data.directions[0].stageId
+    const stageId = data.directions.find(d => d.dir === source.dir)?.stageId ?? data.directions.find(d => d.stageId)?.stageId
     if (!stageId) throw new Error('기준 방향의 부위 판을 먼저 확정해 주세요.')
     onPolish(stageId, await polishDirections(asset, data, worker))
     return data
@@ -231,14 +232,14 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
       <button className="primary" disabled={busy || mismatch || seen !== view.hash || (confirmed && (!ready || !directions[0].ready))}
         title={seen !== view.hash ? '원래 속도로 한 주기를 재생하세요' : undefined}
         onClick={() => request({ type: 'confirm', id: view.id, hash: view.hash }, status)}>
-        {confirmed ? ready ? '방향 등록' : '키 확정' : '키 컷 확정'} · {ready || (directions[0].registered ? '등록됨' : '부위 판 대기')} {doc.cuts.length}컷</button>
+        {confirmed ? ready ? '방향 등록' : '키 확정' : '키 컷 확정'} · {ready || (directions.some(d => d.registered) ? '등록됨' : '부위 판 대기')} {doc.cuts.length}컷</button>
       {!mismatch && directions[0].ready && <RunButton pick={pickAI} label={confirmed && !ready ? '다듬기' : '확정하고 다듬기'}
         disabled={busy || !!workerWhy || seen !== view.hash} title={workerWhy ?? undefined} onClick={() => void polish('confirm')} />}
       {polishedStage && !mismatch && <button disabled={busy} onClick={() => onPolish(polishedStage, '')}>다듬기 열기</button>}
     </header>
     <nav>
       {directions.map(d => <button key={d.dir} aria-pressed={dir === d.dir} onClick={() => choose(d.dir)}>
-        {DIRECTION_WORDS[d.dir]} · {d.flip ? `${DIRECTION_WORDS[d.flip]} 뒤집기` : !d.ready ? '부위 판 없음' : d.registered ? '자세 끝' : '자세'}</button>)}
+        {DIRECTION_WORDS[d.dir]} · {d.flip ? `${DIRECTION_WORDS[d.flip]} 뒤집기` : d.kept ? '지금 그림 유지' : !d.ready ? '부위 판 없음' : d.registered ? '자세 끝' : '자세'}</button>)}
       {!source.ready && <button disabled={busy} onClick={() => onDirection(source === directions[0])}>
         {source === directions[0] ? '부위 만들기' : '방향 만들기'}</button>}
       <button aria-pressed={parallel} onClick={() => compare(!parallel)}>방향 나란히</button>
@@ -266,7 +267,8 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
       {seen !== view.hash && '원래 속도로 한 주기를 먼저 재생하세요.'}
       {note}
       <button disabled={busy} onClick={() => request({ type: 'restoreCuts', id: view.id, hash: view.hash })}>등록한 컷 구성으로 되돌리기</button>
-    </> : note || (confirmed ? status : '관절을 끌어 컷마다 자세를 고칩니다 · 놓으면 1배 초안이 바뀝니다')}{questions > 0 && ` · 물을 컷 ${questions}`}</div>
+    </> : note || (confirmed ? status : '관절을 끌어 컷마다 자세를 고칩니다 · 놓으면 1배 초안이 바뀝니다')}{questions > 0 && ` · 물을 컷 ${questions}`}
+      {kept && <p>{kept} 걷기는 바꾸지 않고 지금 그림을 그대로 씁니다.</p>}</div>
     <div className="mp-stage">
       <div className="mp-model" style={{ aspectRatio: box.width / box.height }}>
         <canvas ref={canvas} width={box.width} height={box.height} style={{ transform: chip.flip ? 'scaleX(-1)' : '' }} />
@@ -310,6 +312,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
         {(parallel ? directions : [chip]).map(d => {
           const p = pictures.find(p => p.dir === (d.flip ?? d.dir))!
           const src = p.pictures?.[i]
+          if (p.kept) return <div key={d.dir}>{DIRECTION_WORDS[d.dir]} · 지금 그림 유지</div>
           if (p.models) return <div key={d.dir}>{DIRECTION_WORDS[d.dir]} · 부위 판 없음
             <img src={p.models[i]} alt={`${DIRECTION_WORDS[d.dir]} 모형`} style={{ transform: d.flip ? 'scaleX(-1)' : '' }} /></div>
           return <div key={d.dir}>{DIRECTION_WORDS[d.dir]} {src ? [1, 2].map(scale => <span key={scale}>{scale}배 <img src={src} alt={`${DIRECTION_WORDS[d.dir]} ${scale}배 초안`}
