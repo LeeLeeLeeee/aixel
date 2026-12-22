@@ -157,19 +157,29 @@ export function WorkspaceFrame(props: CharacterNavigation & {
   const blocks = p.checks?.filter((c) => c.level === 'block').length ?? 0
   const warns = p.checks?.filter((c) => c.level === 'warn').length ?? 0
   const unverified = p.checks?.filter((c) => c.level === 'unverified') ?? []
+  const pickCheck = (check: WorkspaceCheck): void => {
+    p.onCheck?.(check)
+    if (!check.redraw) return
+    setOpen(null)
+    check.redraw()
+  }
+  const checkLevel = ({ level }: WorkspaceCheck): React.ReactNode => level === 'unverified' ? null
+    : <span className={level === 'block' ? 'ws-check-block' : 'ws-check-warn'}>{level === 'block' ? '막힘' : '알림'}</span>
   const checkRow = (check: WorkspaceCheck): React.JSX.Element => (
     <li key={check.id}>
-      <button type="button" className="ws-check" aria-pressed={p.selectedCheck === undefined ? undefined : p.selectedCheck === check.id} disabled={!p.onCheck || (!check.spot && !p.report)} onClick={() => {
-        p.onCheck?.(check)
-        if (!check.redraw) return
-        setOpen(null)
-        check.redraw()
-      }}>
-        {check.level !== 'unverified' && <span className={check.level === 'block' ? 'ws-check-block' : 'ws-check-warn'}>{check.level === 'block' ? '막힘' : '알림'}</span>}
+      {check.cuts ? <div className="ws-check ws-check-cuts" role="group" aria-label={`${check.label} · ${check.where}`}>
+        {checkLevel(check)}
         <span className="ws-check-label">{check.label}</span>
-        <span className="ws-check-where">{check.where}</span>
-      </button>
-      {check.text ? <p className="ws-check-text">{check.text}</p> : null}
+        <span className="ws-check-where">컷 {check.cuts.map((one) => (
+          <button key={one.id} type="button" className="ws-check-cut" aria-label={`${one.where} · ${one.text ?? '이 컷 보기'}`} disabled={!p.onCheck || !one.spot}
+            onClick={() => pickCheck(one)}>{one.cut?.number}{one.cut?.note ? ` · ${one.cut.note}` : ''}</button>
+        ))}</span>
+      </div> : <button type="button" className="ws-check" aria-pressed={p.selectedCheck === undefined ? undefined : p.selectedCheck === check.id} disabled={!p.onCheck || (!check.spot && !p.report)} onClick={() => pickCheck(check)}>
+        {checkLevel(check)}
+        <span className="ws-check-label">{check.label}</span>
+        <span className="ws-check-where">{check.where}{check.cut?.note ? ` · ${check.cut.note}` : ''}</span>
+      </button>}
+      {check.cuts?.some(({ redraw }) => redraw) ? <p className="ws-check-text">컷 번호를 누르면 그 컷 다시 그리기</p> : check.text ? <p className="ws-check-text">{check.text}</p> : null}
     </li>
   )
   const menu = (which: 'edit' | 'view', label: string, items: WorkspaceCommand[] = [], canvas?: CanvasBackground): React.ReactNode => items.length || canvas ? (

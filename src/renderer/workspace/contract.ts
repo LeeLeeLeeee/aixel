@@ -187,6 +187,12 @@ export interface WorkspaceCheck {
   where: string
   spot?: WorkspaceSpot
   redraw?: () => void
+  /** The screen has a button that fixes it: listed before the other 알림. */
+  fix?: boolean
+  /** The one cut it is about: checks of the same words are one row (`arrangeChecks`). */
+  cut?: { number: number; note?: string }
+  /** The checks this row stands for, one per cut. */
+  cuts?: WorkspaceCheck[]
 }
 
 /**
