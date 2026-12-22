@@ -51,6 +51,7 @@ import { checkMotionCuts } from './motionCheck'
 import { polishPlan, shadeMotionCut } from './motionPolishPlan'
 import { runMotionPolish, type PolishOptions, type PolishPlan } from './motionPolish'
 import { measurePolish, outdatedCuts, polishProducers, readPolish, recordPolish, savePolish, type PolishState } from './motionPolishState'
+import { wideOf } from './planCanvas'
 import { handEditedCuts, isPlanned, readPlanRules } from './plannedMotion'
 import { acceptPlannedRun, completePlannedCli, preparePlannedCli, preparePlannedDraw, recordPlannedNotes, type PlannedCli, type PlannedLive, type PlannedRun, type RunPicturePixels } from './plannedRuns'
 
@@ -122,7 +123,7 @@ async function plannedDocument(
   generation: Awaited<ReturnType<typeof motionGeneration>>
 ): Promise<PixelDocument> {
   const source = (await readPinned(asset, settings.source)).document
-  const document = pixelDocument(source.width, source.height, source.palette)
+  const document = pixelDocument(source.width + 2 * wideOf(settings), source.height, source.palette)
   const sameOrder = draft && generation?.frameIds && generation.frameIds.length === plan.rows.length &&
     draft.document.frames.length === plan.rows.length &&
     draft.document.frames.every(({ id }, i) => id === generation.frameIds![i]) &&

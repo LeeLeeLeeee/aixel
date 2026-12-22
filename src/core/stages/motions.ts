@@ -17,6 +17,7 @@ import { motionParts } from './motionLayers'
 import { foreignCells } from './motionResultChecks'
 import { keepCut, polishProducers, poseStamp, readPolish, savePolish } from './motionPolishState'
 import { polishView } from './motionPolishView'
+import { poseWide, wideAsked, wideOf, widened } from './planCanvas'
 import { plannedFill } from './plannedFill'
 import { handEditedCuts, planChecks, planGround, planWithDraftTimes } from './plannedMotion'
 import { DIRECTION_WORDS, DIRECTIONS_STAGE, directionPartsLabel, directionPartsStage, mirroredMotionFrom, type Direction, type RigMotionPlan } from '../../shared/rig'
@@ -403,6 +404,7 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
   const saved = aiPlan && draft ? await plannedFill(asset, stage, settings, draft, handCuts) : undefined
   const fill = saved && ('reason' in saved ? saved : { runId: saved.fill.runId, frameIds: saved.send, kept: saved.kept, unverifiedRegions: saved.fill.unverifiedRegions })
   // W99 k4 리뷰 14: a 기준 판 whose feet were not found sends its lowest row as the floor, for a person to check.
+  const wide = aiPlan && (draft ? wideAsked(aiPlan, plannedChecks) : await poseWide(asset, settings))
   const groundGuess = !!aiPlan && !!(await planGround(asset, (await readPinned(asset, used)).document, undefined, settings.dir, aiPlan.pose))?.guessed
   const cutNumber = (id: string): number => (aiPlan?.cuts.findIndex(({ cutId }) => cutId === id) ?? -1) + 1
   drawnBlocks.push(...plannedChecks.filter(({ level }) => level === 'block').map(({ cutId, text }) => `${cutNumber(cutId)}번 컷 · ${text}`))
@@ -456,7 +458,7 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
   const planRigRefresh = settings.model ? await rigRefreshStage(asset, planVersion).catch(() => undefined) : undefined
   const rigRefresh = planRigRefresh && latest && latest.version !== planVersion.version
     ? (await rigRefreshStage(asset, latest).catch(() => planRigRefresh)) ?? 'source' : planRigRefresh
-  const imageUrl = async (document: PixelDocument): Promise<string> => pngUrl(encodePng(await motionReferenceImage(asset, document, settings.dir)))
+  const imageUrl = async (document: PixelDocument): Promise<string> => pngUrl(encodePng(widened(await motionReferenceImage(asset, document, settings.dir), wideOf(settings))))
   const reference = await imageUrl(usedDocument)
   const planBones = settings.plan.kind === 'rig' && !settings.model
     ? findRigLayer(planDocument)?.skeleton?.bones.map(({ id, parent }) => ({ id, parent })) : undefined
@@ -470,7 +472,7 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
     ...(rigRefresh && { rigRefresh }),
     ...(settings.dir && settings.of && { direction: { dir: settings.dir, of: settings.of } }),
     ...(picture && { picture }),
-    ...(aiPlan && { aiPlan: { state: aiPlan.state, cuts: aiPlan.cuts, stale, reference: aiPlan.reference, handCuts, ...(aiPlan.pose && { posed: true as const }), ...(fill && { fill }), ...(aiPlan.loopText && { loopText: aiPlan.loopText }), ...(aiPlan.plannedBy && { plannedAt: aiPlan.plannedBy.at }), ...(groundGuess && { groundGuess: true as const }) } }),
+    ...(aiPlan && { aiPlan: { state: aiPlan.state, cuts: aiPlan.cuts, stale, reference: aiPlan.reference, handCuts, ...(aiPlan.pose && { posed: true as const }), ...(fill && { fill }), ...(wide && { widen: { wide, by: wide - wideOf(settings), blocked: plannedChecks.some((check) => check.level === 'block' && check.wide) } }), ...(aiPlan.loopText && { loopText: aiPlan.loopText }), ...(aiPlan.plannedBy && { plannedAt: aiPlan.plannedBy.at }), ...(groundGuess && { groundGuess: true as const }) } }),
     ...(aiPlan && draft && { planChecks: plannedChecks }),
     ...(drawnHistory && { drawnHistory }),
     ...(drawnBlocks.length > 0 && { drawnBlocks }),

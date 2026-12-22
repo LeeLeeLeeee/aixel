@@ -8,6 +8,7 @@ import numpy as np
 from PIL import Image
 
 import pixel
+import sheet_cells
 import stage
 import steady_cells
 from image_ops import N4, connected_components
@@ -698,7 +699,13 @@ def render(spec, cell, cut, step, pitch, palette, folder, result, reference, acc
         def fit(offset, coords, size):
             low, high = -int(coords.min()), size-1-int(coords.max())
             return min(high, max(low, offset)) if low <= high else offset
+        wanted = x
         x, y = fit(x, sx, width), fit(y, sy, height)
+        # Cells the canvas lacks on its worse side for the cut to stay where it was drawn.
+        lack = max(0, -wanted-int(sx.min()), wanted+int(sx.max())-width+1)
+        if lack:
+            result["lack"] = lack
+            result["pulled"] = x - wanted
     dx, dy = sx+x, sy+y
     inside = (dx >= 0) & (dy >= 0) & (dx < width) & (dy < height)
     if not character and inside.all():
@@ -715,6 +722,8 @@ def render(spec, cell, cut, step, pitch, palette, folder, result, reference, acc
                   belowFloor=max(0, int(dy.max())-floor) if floor is not None else 0,
                   sizeOff=bool(abs((int(sy.max()-sy.min())+1)/spec["characterHeight"]-1) > rules["sizeTolerance"]),
                   allowed=(dy[allowed]*width+dx[allowed]).tolist())
+    if not inside.all():
+        result["over"] = [max(0, int(np.ptp(sx))+1-width), max(0, int(np.ptp(sy))+1-height)]
     if spec["kind"] == "motion":
         result["hands"] = [dict(x=round(cx+x, 2), y=round(cy+y, 2)) for cx, cy in hands]
     if foot_y is not None:
@@ -744,28 +753,29 @@ def pose_size_off(spec, source, results):
 def process(spec, source, picture, folder):
     h, w = picture.shape[:2]
     rows, columns = spec["rows"], spec["columns"]
-    cells, bodies, periods = [], [], []
-    for cut in spec["cuts"]:
-        y, x = divmod(cut["cell"]-1, columns)
-        cell = picture[round(y*h/rows):round((y+1)*h/rows), round(x*w/columns):round((x+1)*w/columns)]
+    # A saved sheet keeps the cells it was drawn with when the motion's canvas was widened after it.
+    cell_step = w / columns / max(spec.get("sheetWidth", spec["width"]), spec["height"])
+    cuts, cells, bodies, periods = [], [], [], []
+    split = sheet_cells.split(picture, rows, columns, spec["cuts"], cell_step)
+    for cell, cut, _, _ in split:
+        cuts.append(cut)
         cells.append(cell)
         bodies.append(stage.source_body(cell))
         grid = pixel.detect_grid(cell, spec["characterHeight"])[1] if bodies[-1] else None
         periods.append(grid["blockSize"] if grid and grid["gridContrast"] >= spec["rules"]["gridContrast"] else [])
     strong = [s for sizes in periods for s in sizes]
     pitch = float(np.median(strong)) if strong else 1
-    cell_step = w / columns / max(spec["width"], spec["height"])
     if spec["kind"] == "character" and not bodies[0]:
         raise ValueError("불투명한 본체가 없습니다.")
     step = scale_for(spec, source, bodies, cell_step)
     print("palette", flush=True)
-    palette = choose_colors(spec, source, contacts(spec["cuts"], cells))
+    palette = choose_colors(spec, source, contacts(cuts, cells))
     first = (spec.get("steady") or {}).get("first")
     if first:
         spec["steady"]["patch"] = steady_cells.first_head(steady_cells.cells_of(pixel.load_rgba(first["path"]), palette[0]), first["head"])
     accents = reference_accents(source, palette[0]) if spec["kind"] == "motion" else []
     results = []
-    for cut, cell, body, sizes in zip(spec["cuts"], cells, bodies, periods):
+    for (cell, cut, joined, edge), body, sizes in zip(split, bodies, periods):
         result = dict(cutId=cut["cutId"], cell=cut["cell"], drawn=False, touches=False, sizeOff=False,
                       clipped=0, changed=0, reverted=0, warnings=[], allowed=[])
         results.append(result)
@@ -773,7 +783,9 @@ def process(spec, source, picture, folder):
             result["warnings"].append("빈 칸입니다.")
             continue
         x, y, bw, bh = body
-        result["touches"] = x == 0 or y == 0 or x+bw == cell.shape[1] or y+bh == cell.shape[0]
+        result["touches"] = edge if edge is not None else x == 0 or y == 0 or x+bw == cell.shape[1] or y+bh == cell.shape[0]
+        if joined:
+            result["joined"] = True
         result["warnings"].extend("색 구분 어려움 · " + key for key in palette[3])
         aligned = sizes and all(abs(s/pitch - 1) <= spec["rules"]["gridTolerance"] for s in sizes)
         render(spec, cell, cut, step, pitch if aligned else 1, palette, folder, result, source, accents)
