@@ -27,6 +27,8 @@ export interface EffectSetScreenProps {
   onBack: () => void
   /** [편집]: 그 이펙트의 편집기나 프레임 단계. 돌아오면 이 묶음으로. */
   onEdit: (assetId: string) => void
+  /** W144: 다른 단계나 보내기 창으로 옮김. 기다리던 [편집]은 열지 않습니다. */
+  onMoved: () => void
   /** 색 변형으로 만든 새 묶음 열기. */
   onOpenSet: (setId: string) => void
 }
@@ -89,7 +91,7 @@ export function EffectSetScreen(props: EffectSetScreenProps): React.JSX.Element 
         {/* 4-7: with changes not saved, saving is the next step, so it takes the one orange button. */}
         <button type="button" className={view.changed ? 'btn btn-primary' : 'btn'} disabled={busy || !view.changed} onClick={() => void act(window.aixelEffectSets.saveVersion(root, setId))}>판으로 저장</button>
         <button type="button" className={view.changed || sentNow ? 'btn' : 'btn btn-primary'} disabled={busy || !!sendWhy}
-          title={sendWhy ?? undefined} onClick={() => setSending(true)}>게임에 보내기</button>
+          title={sendWhy ?? undefined} onClick={() => { props.onMoved(); setSending(true) }}>게임에 보내기</button>
       </div>
       <nav className="effect-flow" aria-label="흐름">
         <span className="hint">흐름</span>
@@ -106,6 +108,7 @@ export function EffectSetScreen(props: EffectSetScreenProps): React.JSX.Element 
               aria-pressed={selectedPhase === p.phase} onClick={() => {
                 details.current?.scrollTo(0, 0)
                 if (selectedPhase === p.phase) return
+                props.onMoved()
                 setSelectedPhase(p.phase)
                 setComparing(null)
               }}>

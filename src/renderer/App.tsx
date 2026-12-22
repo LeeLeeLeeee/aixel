@@ -370,12 +370,14 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
     const { setId } = screen
     // [편집] opens the effect's own screen; its 「라이브러리」 comes back to this set.
     const edit = (assetId: string): void => {
+      const asked = ++opens.current
       void window.aixelStages.listStages({ root: library.root, assetId }).then((r) => {
+        if (asked !== opens.current) return
         const status = r.ok ? assetStatus(r.stages, []) : null
         if (status) setScreen({ kind: 'stage', assetId, stageId: status.openStageId, note: null, fromSet: setId })
       })
     }
-    return editorMenu(<EffectSetScreen key={setId} root={library.root} setId={setId} onBack={toLibrary} onEdit={edit} onOpenSet={(id) => setScreen({ kind: 'effectSet', setId: id })} />, 'assets')
+    return editorMenu(<EffectSetScreen key={setId} root={library.root} setId={setId} onBack={toLibrary} onEdit={edit} onMoved={dropOpen} onOpenSet={(id) => setScreen({ kind: 'effectSet', setId: id })} />, 'assets')
   }
   if (library && screen.kind === 'optionLab') return <OptionLabScreen root={library.root} onBack={toLibrary} />
   if (library && screen.kind === 'startShapes') {
