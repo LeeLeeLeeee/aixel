@@ -25,6 +25,13 @@ export function withLibraryScope<T>(root: string, run: () => T): T {
   return openedLibrary.run(root, run)
 }
 
+const scratchWork = new AsyncLocalStorage<true>()
+
+/** W108: work on a throwaway library (옵션 확인). What it opens never becomes the app's last opened library. */
+export function withScratchLibrary<T>(root: string, run: () => T): T {
+  return scratchWork.run(true, () => withLibraryScope(root, run))
+}
+
 export const LIBRARY_SCHEMA_VERSION = 1
 
 /** `library.json`: the library's fixed ID and format version. */
@@ -84,7 +91,7 @@ export async function openLibrary(rootPath: string): Promise<Library> {
   }
   // M11b: the library's own body plans, so its characters read their plan by id and version.
   await loadLibraryBodyPlans({ root })
-  lastOpened = root
+  if (!scratchWork.getStore()) lastOpened = root
   return { root, info }
 }
 
