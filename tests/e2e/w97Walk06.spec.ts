@@ -219,11 +219,13 @@ test('저장한 시트로 빈 컷 채우기 · 받은 컷과 시간 보존', asy
   test.setTimeout(180_000)
   const { fixture, open, assetId } = await tallCopy('저장한 시트로 빈 컷 채우기')
   const bin = join(dirname(fixture.library.root), 'bin')
-  const mock = join(bin, 'codex')
+  // Codex draws the sheet; 픽셀화's own default AI (Claude) touches the cuts up.
+  const mocks = ['codex', 'claude'].map((tool) => join(bin, tool))
   try {
-    const script = await readFile(mock, 'utf8')
+    const script = await readFile(mocks[0], 'utf8')
     const editThird = '*"위의 모든 손질"*\'"cell":3,\'*'
-    await writeFile(mock, script.replace('#!/bin/sh\n', `#!/bin/sh\ncase "$*" in ${editThird}) exit 1;; esac\n`))
+    const mockAll = (head: string) => Promise.all(mocks.map((mock) => writeFile(mock, script.replace('#!/bin/sh\n', head))))
+    await mockAll(`#!/bin/sh\ncase "$*" in ${editThird}) exit 1;; esac\n`)
     await open(async (page) => {
       await page.getByRole('textbox', { name: '이름으로 찾기' }).fill('톨')
       await page.getByRole('button', { name: '톨', exact: true }).click()
@@ -248,13 +250,13 @@ test('저장한 시트로 빈 컷 채우기 · 받은 컷과 시간 보존', asy
       const layer = (doc: PixelDocument) => doc.layers.find((l) => l.kind === 'pixel')!
       expect(layer(before).cels[third]).toBeUndefined()
       // A second drawing, another region lookup or an edit of any other cell fails the test.
-      await writeFile(mock, script.replace('#!/bin/sh\n', `#!/bin/sh
+      await mockAll(`#!/bin/sh
 case "$*" in
   ${editThird}) echo 3 >>"$(dirname "$0")/fill-calls";;
   "mcp list "*) ;;
   *) echo other >>"$(dirname "$0")/fill-calls"; exit 1;;
 esac
-`))
+`)
       await next.click()
       await preview()
       await expect(page.locator('.ws-note')).toContainText('바닥 높이를 추정했습니다. 받은 컷과 발 위치를 비교해 주세요.')
