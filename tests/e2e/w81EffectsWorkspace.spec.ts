@@ -1035,6 +1035,7 @@ test('값 이펙트에서 표본 컷을 손질하고 색을 맞춘 뒤 끊긴 �
       await openNewAsset(page)
       await button('이펙트').click()
       await button('값으로 만들기').click()
+      await page.locator('#new-create-settings > summary').click()
       await page.getByLabel('게임 프로필').selectOption('w81-d4')
       await page.getByRole('textbox', { name: '이름', exact: true }).fill(name)
       const pendingCheck = await pauseIpc(app, EFFECT_EDITOR_IPC.checks, { before: true })
