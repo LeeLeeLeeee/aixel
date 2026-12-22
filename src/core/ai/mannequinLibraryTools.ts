@@ -408,11 +408,15 @@ const templateTool = defineTool({
     const opened = await openDoc(ctx)
     const run = ctx.key.mannequinDoc!.poseRun!
     const asset = await stageAsset({ root: ctx.key.libraryRoot, assetId: run.assetId })
-    const { fit, weapon } = await poseContext(asset, opened.id)
+    const { fit, weapon, hand } = await poseContext(asset, opened.id)
+    const { document } = opened.view
+    const from = document.kind === 'motion' ? document.from : undefined
+    // The attack this copy already is keeps its arm.
+    const basisFor = (id: string) => basisOf(fit, from?.template === id ? from.basis.hand : hand)
     const templates = templatesFor(fit)
     if (!args.template) {
       const list = templates.map(t => {
-        const doc = templateMotion(t, defaultValues(t, weapon), basisOf(fit))
+        const doc = templateMotion(t, defaultValues(t, weapon), basisFor(t.id))
         return { id: t.id, name: t.name, values: templateValues(t, weapon), cuts: doc.cuts, keys: Object.keys(doc.keys), loop: doc.loop, hit: doc.hit }
       })
       return { text: JSON.stringify(list), images: [] }
@@ -424,7 +428,7 @@ const templateTool = defineTool({
       const def = templateValues(t, weapon).find(d => d.id === id)
       if (!def || value < def.min || value > def.max || def.choices && !def.choices.includes(value)) throw new Error(`${id} 범위 밖 · ${def ? def.choices ?? [def.min, def.max] : '없는 값'}`)
     }
-    const next = templateMotion(t, values, basisOf(fit), true)
+    const next = templateMotion(t, values, basisFor(t.id), true)
     return saveDoc(ctx, opened, { baseHash: args.baseHash, reason: args.reason }, { ...next, name: opened.view.document.name }, [t.name])
   }
 })

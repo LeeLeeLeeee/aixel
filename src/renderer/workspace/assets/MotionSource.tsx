@@ -14,7 +14,7 @@ import { motionLength, type MotionDoc } from '../../../shared/mannequinMotion'
 import {
   basisOf, clampValue, defaultValues, matchedParts, templateMotion, templatesFor, templateValues, type MotionTemplate
 } from '../../../shared/motionTemplates'
-import { HELD_ARMS, HELD_ARM_WORDS, holdsArmIn, type HeldArm } from '../../../shared/heldArm'
+import { HELD_ARMS, HELD_ARM_WORDS, holdsArmIn, strikingHand, type HeldArm } from '../../../shared/heldArm'
 import { MODEL_FIRST, type MotionList, type MotionSummary, type PickInfo, type PickRequest, type PickTry } from '../../../shared/motions'
 import { basicMotions } from '../../../shared/basicMotions'
 import { useLibraryMotions } from '../../mannequin/useLibraryMotions'
@@ -161,6 +161,7 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
   const canvas = pick?.canvas
   const fit = a.sheet ? pick?.fit : context?.fit
   const weapon = a.sheet ? !!pick?.weapon : context?.weapon ?? false
+  const hand = a.sheet ? strikingHand(pick?.held) : context?.hand
   const [request, setRequest] = useState('')
   const [standingCuts, setStandingCuts] = useState(1)
   const wasStanding = useRef(false)
@@ -190,7 +191,7 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
 
   const cards: SourceCard[] = useMemo(() => {
     if (!fit) return []
-    const basis = basisOf(fit)
+    const basis = basisOf(fit, hand)
     return [
       ...templates.map((template): SourceCard => {
         const doc = templateMotion(template, values[template.id] ?? defaultValues(template, weapon), basis, !a.sheet)
@@ -213,7 +214,7 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
         doc: option.doc, parts: matchedParts(option.doc, fit), otherBody: !sameBody(option.doc, fit), problem: option.problem, template: null
       }))
     ]
-  }, [fit, pick, templates, values, weapon, a.sheet, library])
+  }, [fit, pick, templates, values, weapon, hand, a.sheet, library])
   const groups = pickGroups(cards)
   const card = a.standing ? cards.find(c => c.template && isGameMotionName(c.template.name, 'idle'))
     : cards.find((c) => choice && keyOf(c.choice) === keyOf(choice))
@@ -424,7 +425,7 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
     const points: { value: number; x: number; y: number }[] = []
     for (let i = 0; i < steps; i++) {
       const value = clampValue(def, def.min + ((def.max - def.min) * i) / (steps - 1))
-      const made = templateMotion(template, { ...current, [def.id]: value }, basisOf(fit))
+      const made = templateMotion(template, { ...current, [def.id]: value }, basisOf(fit, hand))
       const model = posedModel(direction.fit, motionPose(direction.fit, motionForBody(made, fit), shown), motionGround(made))
       const at = handlePoint(direction.fit, model, h.part, h.tip)
       if (at) points.push({ value, ...at })

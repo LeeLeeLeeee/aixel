@@ -301,7 +301,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
           </select> : <><input type="number" min={v.min} max={v.max} step={v.step} value={values[v.id] ?? v.value}
             onChange={e => change({ ...values, [v.id]: +e.target.value })} />{v.unit}</>}</label>)}
         <button disabled={busy || doc.cuts.some(c => c.held)} title="고친 컷은 잠금을 풀고 다시 만드세요"
-          onClick={() => edit({ ...templateMotion(template, values, basisOf(fit), true), name: copy.name }, '틀 값')}>값으로 다시 만들기</button>
+          onClick={() => edit({ ...templateMotion(template, values, basisOf(fit, doc.from?.basis.hand), true), name: copy.name }, '틀 값')}>값으로 다시 만들기</button>
       </section></details>}
       <input aria-label="자세 요청" placeholder="어떤 자세인가요?" value={prompt} onChange={e => write(e.target.value)} />
       {runId ? <button onClick={() => window.aixelRuns.cancelRun(runId)}>멈추기</button>

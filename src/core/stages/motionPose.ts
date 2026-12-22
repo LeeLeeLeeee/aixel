@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { defaultMotions, MS_LIMIT, type MotionDoc } from '../../shared/mannequinMotion'
 import { motionFileNameBad, type MotionSummary } from '../../shared/motions'
 import { isGameMotionName } from '../../shared/gameMotionNames'
+import { strikingHand } from '../../shared/heldArm'
 import { bodyPlanFor } from '../../shared/bodyPlan'
 import { projectMotion } from '../../shared/motionPoseChecks'
 import { changedCutOrder, changedCutsMessage, cutFit, drawnWhole, hasWorkedPoseCuts, idleCutsLocked, noIdleTemplate, restoreCutOrder, poseOrigin, poseDirections, poseDirectionFit, newWalkLook, NEW_WALK_DIRECTIONS, replacesWalk, type PoseCopy, type PoseSession, type PoseAction } from '../../shared/motionPose'
@@ -47,7 +48,8 @@ export function isPoseCopy(settings: MotionSettings, copy: PoseCopy): boolean {
 }
 
 export async function poseContext(asset: AssetHandle, id?: string): Promise<PoseSession> {
-  const { fit, weapon } = await draftBody(asset)
+  const { fit, weapon, held } = await draftBody(asset)
+  const hand = strikingHand(held)
   const defaults = await directionDefaults(asset)
   const { camera, base } = characterViewpoint(defaults, asset.meta)
   const look = await lookOf(asset)
@@ -83,7 +85,7 @@ export async function poseContext(asset: AssetHandle, id?: string): Promise<Pose
       amount: look.exaggeration[flip ?? dir] ?? exaggeration.default
     }
   }))
-  return { fit: { ...fit, motionRest: copy ? copy.motionRest : fit.motionRest, view: defaultView(camera, dirs[0].dir) }, camera, weapon, directions, copies: look.copies,
+  return { fit: { ...fit, motionRest: copy ? copy.motionRest : fit.motionRest, view: defaultView(camera, dirs[0].dir) }, camera, weapon, ...(hand && { hand }), directions, copies: look.copies,
     view: id ? await openLibraryDoc(asset.lib, 'motion', id) : undefined }
 }
 
@@ -117,7 +119,7 @@ async function createCopy(asset: AssetHandle, action: Extract<PoseAction, { type
   if (action.type === 'migrate' && !legacy?.aiPlan?.cuts.length) throw new Error('가져올 계획이 없습니다.')
   const name = input.name.trim().normalize('NFC')
   if (motionFileNameBad(name)) throw new Error('PNG 파일 이름으로 쓸 수 있는 동작 이름을 입력해 주세요.')
-  const { fit, directions, weapon } = await poseContext(asset)
+  const { fit, directions, weapon, hand } = await poseContext(asset)
   const look = await lookOf(asset)
   const taken = [...Object.keys(asset.meta.motions).filter(n => !legacy || n !== name), ...look.copies.map(c => c.name)]
   if (taken.some(n => n.normalize('NFC').toLowerCase() === name.toLowerCase())) throw new Error('같은 이름의 동작이 있습니다.')
@@ -143,7 +145,7 @@ async function createCopy(asset: AssetHandle, action: Extract<PoseAction, { type
     }))
     empty.keys = Object.fromEntries(empty.cuts.map(c => [c.id, { pose: {}, ease: 'linear' }]))
   }
-  const doc = legacy ? empty : source ? motionFor(source, fit) : [...defaultMotions(fit.template), ...bodyDefaultsFor(fit)].find(p => p.id === input.preset)?.doc ?? (template ? templateMotion(template, input.values ?? defaultValues(template, weapon), basisOf(fit), true) : empty)
+  const doc = legacy ? empty : source ? motionFor(source, fit) : [...defaultMotions(fit.template), ...bodyDefaultsFor(fit)].find(p => p.id === input.preset)?.doc ?? (template ? templateMotion(template, input.values ?? defaultValues(template, weapon), basisOf(fit, hand), true) : empty)
   const { id } = await addLibraryMotion(asset.lib, 'motion-pose', { ...doc, name }, false)
   look.copies.push({ name, id, motionRest: fit.motionRest, ...(!legacy && newWalkLook(doc)), request: legacy?.request.description ?? input.request.trim(), origin: legacy ? `sheet:${legacyStage}` : poseOrigin(input), legacyStage })
   await writeJsonAtomic(path(asset), look)

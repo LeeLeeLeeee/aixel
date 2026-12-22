@@ -7,9 +7,9 @@
 import { bodyPlan, bodyPlanFor } from './bodyPlan'
 import { motionMatch } from './bodyMotion'
 import { knownPartLabel } from './partNames'
-import { clampPoseValue, poseKeys, type MannequinFit, type MannequinPose, type MannequinTemplateId } from './mannequin'
+import { clampPoseValue, otherSidePart, poseKeys, type MannequinFit, type MannequinPose, type MannequinTemplateId } from './mannequin'
 import { onFloor, runPoses, standPoses, stepPoses, walkPoses, type GaitPlan } from './gaits'
-import { motionLength, type MotionCut, type MotionDoc, type MotionKey } from './mannequinMotion'
+import { flipPose, motionLength, type MotionCut, type MotionDoc, type MotionKey } from './mannequinMotion'
 
 /** One value a person slides. `choices` (컷 수) takes only those numbers. */
 export interface TemplateValue {
@@ -48,6 +48,8 @@ export interface MotionTemplate {
 export interface TemplateBasis {
   leg: number
   scale: number
+  /** W134: the person said the character holds things in its left hand, so 공격 strikes with the left arm. */
+  hand?: 'left'
 }
 
 /** What a motion made from a template remembers (`MotionDoc.from`). */
@@ -149,8 +151,8 @@ export const MOTION_TEMPLATES: readonly MotionTemplate[] = [
     id: 'humanoid-attack', version: ATTACK_VERSION, plan: 'humanoid', name: '공격', label: '사람형 공격', loop: false, holdArm: false,
     values: [
       value('speed', '빠르기', 'ms 한 번', 300, 1200, 20, 600),
-      value('raise', '들어 올림', '°', 90, 180, 1, 150, { hint: '힘을 모을 때 오른 위팔을 드는 각도입니다. 180°면 머리 위로 똑바로 듭니다' }),
-      value('step', '내디딤', '다리 길이', 0, 0.8, 0.01, 0.42, { hint: '칠 때 오른발을 앞으로 내딛는 거리입니다. 다리 길이에 대한 값입니다' }),
+      value('raise', '들어 올림', '°', 90, 180, 1, 150, { hint: '힘을 모을 때 치는 팔의 위팔을 드는 각도입니다. 180°면 머리 위로 똑바로 듭니다' }),
+      value('step', '내디딤', '다리 길이', 0, 0.8, 0.01, 0.42, { hint: '칠 때 치는 팔 쪽 발을 앞으로 내딛는 거리입니다. 다리 길이에 대한 값입니다' }),
       value('lean', '몸 숙임', '°', 0, 40, 1, 24, { hint: '칠 때 몸을 앞으로 숙이는 각도입니다. 힘을 모을 때는 그 절반만큼 뒤로 젖힙니다' }),
       value('weapon', '무기 휘두름', '°', 0, 90, 1, 15, {
         hint: '힘을 모을 때 무기를 뒤로 젖히고 칠 때 앞으로 꺾는 각도입니다. 무기 부위가 없으면 쓰지 않습니다', missing: 0
@@ -242,10 +244,10 @@ export function clampValue(def: TemplateValue, n: number): number {
   return Math.round(stepped * 1000) / 1000
 }
 
-export function basisOf(fit: MannequinFit): TemplateBasis {
+export function basisOf(fit: MannequinFit, hand?: TemplateBasis['hand']): TemplateBasis {
   const plan = bodyPlanFor(fit)
   const leg = fit.body.leg ?? plan.body.find((b) => b.id === 'leg')?.value ?? 0.5
-  return { leg, scale: fit.scale }
+  return { leg, scale: fit.scale, ...(hand && { hand }) }
 }
 
 /** The poses, travel and 타격 of a template's motion before the cut times. */
@@ -301,7 +303,10 @@ function inPlace({ id, version }: MotionTemplate, plan: GaitPlan, values: Record
     const swing = values.weapon ?? 0
     return { poses: standPoses(plan, { leg: basis.leg, base, drops }), travel: 0, hit: { cutId: 'c3', chain: 'arm_r' }, weapon: [0, swing, -swing, 0] }
   }
-  if (id === 'humanoid-attack') return steppedAttack(plan, values, basis)
+  if (id === 'humanoid-attack') {
+    const right = steppedAttack(plan, values, basis)
+    return basis.hand === 'left' ? leftHanded(plan, right) : right
+  }
   if (id === 'humanoid-hurt') return struck(plan, values, basis)
   if (id === 'humanoid-fall') return fall(plan, basis)
   const { crouch, reach } = values
@@ -335,6 +340,16 @@ function steppedAttack(plan: GaitPlan, values: Record<string, number>, { leg }: 
   // W56b: the weapon tips back as the arm comes up and snaps forward on the blow (+ counter-clockwise on screen).
   const swing = values.weapon ?? 0
   return { ...made, travel: 0, hit: { cutId: 'c3', chain: 'arm_r' }, swings: 'arm_r', weapon: [0, swing, -swing, -swing, 0] }
+}
+
+/** The attack turned over left to right. The weapon keeps its angles: it still tips back and snaps forward as seen from the side. */
+function leftHanded(plan: GaitPlan, made: Made): Made {
+  const { parts } = bodyPlanFor(ref(plan))
+  const other = (id: string): string => otherSidePart(parts, parts.find((part) => part.id === id)!) ?? id
+  return {
+    ...made, poses: made.poses.map((pose) => flipPose(ref(plan), pose)), support: made.support?.map((ids) => ids.map(other)),
+    hit: made.hit && { ...made.hit, chain: 'arm_l' }, swings: 'arm_l'
+  }
 }
 
 /**
@@ -410,7 +425,7 @@ export function templateMotion(template: MotionTemplate, given: Record<string, n
   return {
     kind: 'motion', name: template.name, template: plan, templateVersion: PLAN_VERSION, cuts, keys, loop: template.loop,
     travel: Math.round(made.travel * 1000) / 1000, hit: made.hit, ...(made.swings && { swings: made.swings }),
-    from: { template: template.id, version: template.version, values, basis: { leg: basis.leg, scale: basis.scale } }
+    from: { template: template.id, version: template.version, values, basis: { leg: basis.leg, scale: basis.scale, ...(basis.hand && made.swings && { hand: basis.hand }) } }
   }
 }
 
