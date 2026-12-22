@@ -127,7 +127,7 @@ export async function polishPlan(asset: AssetHandle, settings: MotionSettings, o
     const pose = await asset.blobs.put(encodePng({ width, height, data }), 'png')
     const root = frame.model.template.parts.find(p => !p.parent)!.id
     const center = placements.get(id)?.find(p => info[p.partId]?.center)
-    const targets = motionAnchors(projectJoints(fit, frame.model), root, frame.support, dy, center, fit.frontWalk ? dy : 0)
+    const targets = motionAnchors(projectJoints(fit, frame.model), root, frame.support, dy, center, fit.newWalk ? dy : 0)
     const cut: PolishCut = { id, key: !!doc.keys[id], pose, poseHash: poseHash(frame), rear: [...depthShade(fit, frame.model)],
       ...targets, feet: footTargets[i], footShift: dy, support: frame.support }
     cuts.push(cut)

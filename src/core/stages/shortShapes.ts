@@ -67,7 +67,7 @@ export async function motionModelContext(asset: AssetHandle, settings: MotionSet
   if (motion.kind !== 'motion') throw new Error('모형 동작이 아닙니다')
   const source = await readPinned(asset, settings.source)
   const projected = await characterModel(asset, { stageId: source.stageId, inputs: [model.mannequin, ...source.inputs] })
-  const fit: MannequinFit = { ...projected.fit, motionRest: model.motionRest, frontWalk: model.frontWalk }
+  const fit: MannequinFit = { ...projected.fit, motionRest: model.motionRest, newWalk: model.newWalk }
   const setup = source.document
   return { model, fit, motion: motionForBody({ ...motion, ground: motionGround(motion) }, fit), skeleton: rigOf(setup).skeleton!, width: setup.width, height: setup.height }
 }

@@ -325,7 +325,7 @@ async function writeModelMotions(asset: AssetHandle, base: string, motionId: str
     firstId ||= id
     const stage = new StageStore<PixelDocument>(asset, id)
     const model: ModelSource = {
-      motionId, version, motionRest: applied.motionRest, ...(applied.frontWalk && { frontWalk: true }), hash: hashJson(doc), mannequin: ref, cutIds: doc.cuts.map((c) => c.id),
+      motionId, version, motionRest: applied.motionRest, ...(applied.newWalk && { newWalk: true }), hash: hashJson(doc), mannequin: ref, cutIds: doc.cuts.map((c) => c.id),
       notes: item.dir ? built.notes : [...built.notes, ...later], cutNotes: built.cutNotes, blocks: built.blocks, loop: built.loop, shapes: built.shapes
     }
     const settings: MotionSettings = {
@@ -534,7 +534,7 @@ export async function takeModelVersion(target: { root: string; assetId: string; 
     const setup = source.document
     const { fit } = await characterModel(asset, { stageId: source.stageId, inputs: [model.mannequin, ...source.inputs] })
     const projection = project?.(fit, settings.dir)
-    const made = await planFromModel(asset, setup, projection?.fit ?? { ...fit, motionRest: model.motionRest, frontWalk: model.frontWalk }, doc, options, 0, projection?.frames)
+    const made = await planFromModel(asset, setup, projection?.fit ?? { ...fit, motionRest: model.motionRest, newWalk: model.newWalk }, doc, options, 0, projection?.frames)
     const oldPlan = validatePlan(settings, settings.plan) as MotionPlan & { rig: RigMotionPlan }
     const newIds = doc.cuts.map((c) => c.id)
     const previous = (await libraryMotion(asset, model.motionId, model.version)).doc
@@ -713,7 +713,7 @@ export async function rebaseAnyMotion(target: { root: string; assetId: string; s
     if (!latest) throw new Error(`${settings.dir ? directionPartsLabel(settings.dir) : '부위'}에서 기준 그림을 먼저 확정해 주세요`)
     const { ref, fit } = await characterModel(asset, latest)
     const { doc } = await libraryMotion(asset, model.motionId, model.version)
-    const made = await planFromModel(asset, latest.document, { ...fit, motionRest: model.motionRest, frontWalk: model.frontWalk }, doc, options)
+    const made = await planFromModel(asset, latest.document, { ...fit, motionRest: model.motionRest, newWalk: model.newWalk }, doc, options)
     const next: MotionSettings = {
       ...settings, source: versionRef(asset, latest), plan: made.plan,
       model: { ...model, mannequin: ref, notes: made.notes, cutNotes: made.cutNotes, blocks: made.blocks, loop: made.loop, shapes: made.shapes, shortBase: {} }

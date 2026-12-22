@@ -22,9 +22,9 @@ it.skipIf(!pythonPath)('새 걷기의 정면 초안만 짧아 보이는 팔다�
   const template = templateById('humanoid-walk')!
   const doc = templateMotion(template, defaultValues(template), basisOf(fit), true)
   const front = { ...fit, view: { azimuth: 0, elevation: 50 } }
-  const draft = async (frontWalk: boolean) => {
+  const draft = async (newWalk: boolean) => {
     let made: DraftPlacement | undefined
-    const { pictures } = await draftPictures(asset, setup, { ...front, ...(frontWalk && { frontWalk }) }, doc, 0, { resourceRoot: resolve(__dirname, '../..'), pythonPath }, (d) => { made = d })
+    const { pictures } = await draftPictures(asset, setup, { ...front, ...(newWalk && { newWalk }) }, doc, 0, { resourceRoot: resolve(__dirname, '../..'), pythonPath }, (d) => { made = d })
     expect(pictures).toHaveLength(6)
     const shapes = new Set(findRigLayer(made!.document)!.shapes.filter((s) => s.short).map((s) => s.id))
     return { shapes, used: [...made!.placements.values()].flat().filter((p) => shapes.has(p.shapeId)).length }

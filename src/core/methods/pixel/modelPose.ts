@@ -416,8 +416,8 @@ export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig, c
     const xs = models.map((model) => toScreen(fit, camera, tipAt(model, lower)).x)
     strideMiddle.set(name, (Math.min(...xs) + Math.max(...xs)) / 2)
   }
-  // W107: the first cut of a front walk continues from its last one, as every other cut does from the one before.
-  const joined = !!fit.frontWalk && motion.loop
+  // W107: the first cut of a new walk continues from its last one, as every other cut does from the one before.
+  const joined = !!fit.newWalk && motion.loop
   if (joined) for (const model of models) {
     const now = seenAll(fit, camera, model)
     for (const [bone, part] of map) {

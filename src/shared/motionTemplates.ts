@@ -319,18 +319,18 @@ export function templateMotion(template: MotionTemplate, given: Record<string, n
   }
 }
 
-/** W107: how far (칸) a new walk seen from the front sinks after each landing, unless a person set 몸 오르내림. */
-const FRONT_BOB = 4
+/** W107: how far (칸) a new walk sinks after each landing, unless a person set 몸 오르내림. */
+const NEW_WALK_BOB = 4
 
 /**
- * The walk as its front view shows it. Only the change from sinking is added to each cut's own angles, so what a person
+ * The walk as the directions with the new look show it. Only the change from sinking is added to each cut's own angles, so what a person
  * moved stays moved by as much. The result records the 몸 오르내림 it has, so it is not added twice.
  */
-export function frontWalk(doc: MotionDoc): MotionDoc {
+export function sunkWalk(doc: MotionDoc): MotionDoc {
   const { from } = doc
   const template = from?.template === 'humanoid-walk' && templateById(from.template, from.version)
   if (!from || !template || from.values.bob) return doc
-  const values = { ...from.values, bob: FRONT_BOB }
+  const values = { ...from.values, bob: NEW_WALK_BOB }
   const level = templateMotion(template, from.values, from.basis).keys
   const sunk = templateMotion(template, values, from.basis).keys
   const keys = Object.fromEntries(Object.entries(doc.keys).map(([id, key]) => {

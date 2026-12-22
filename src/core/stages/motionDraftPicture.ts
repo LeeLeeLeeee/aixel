@@ -76,11 +76,11 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
   // The IK solver needs the projected joint/contact displacement, including the cycle shift.
   const shifted = { ...fit, ground: { ...fit.ground, y: fit.ground.y + dy } }
   for (const frame of frames) for (const foot of Object.values(frame.feet)) foot.screen.y += dy
-  const { plan, skeleton, shapes } = await draftModelPlan(asset, setup, fit, doc, 0, frames, fit.frontWalk ? dy : 0)
-  // W107: the front of a new walk attaches the app's own first drawing of each shortened part instead of turning the
+  const { plan, skeleton, shapes } = await draftModelPlan(asset, setup, fit, doc, 0, frames, fit.newWalk ? dy : 0)
+  // W107: a new walk attaches the app's own first drawing of each shortened part instead of turning the
   // full-length one.
   const context = { fit, motion: motionForBody(doc, fit), skeleton, width: setup.width, height: setup.height }
-  const short = fit.frontWalk ? await Promise.all(shapes.map(async group => ({ group, shape: await makeShortShape(asset, context, source, group) }))) : []
+  const short = fit.newWalk ? await Promise.all(shapes.map(async group => ({ group, shape: await makeShortShape(asset, context, source, group) }))) : []
   if (short.length) {
     const soles = new Set(Object.values(skeleton.ik).map(({ bones }) => bones[1]))
     const support = new Set(plan.rig.support ?? source.parts.filter(p => soles.has(skeleton.bones.find(b => b.id === (p.joint ?? p.id))?.parent ?? '')).map(p => p.id))

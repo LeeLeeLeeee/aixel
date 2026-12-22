@@ -46,8 +46,8 @@ export interface MannequinFit {
   rest: MannequinPose
   /** Drawing-only axes to reset for motion, supplied by the character's initial pose. */
   motionRest?: MannequinPose
-  /** W107: this direction shows a new walk from the front. The library motion itself stays as made. */
-  frontWalk?: boolean
+  /** W107: this direction shows a new walk (legs in, sinking, shortened limbs). The library motion itself stays as made. */
+  newWalk?: boolean
   /** The base direction's camera, degrees (M9: azimuth 0 looks at the front, `s`). */
   view: { azimuth: number; elevation: number }
   /** Cells per 키 1. */

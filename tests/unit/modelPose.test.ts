@@ -110,7 +110,7 @@ describe('모형 동작을 리그 자세로 (M10d)', () => {
       return Object.fromEntries(modelPlan(fit, { ...doc, cuts }, rig).cuts.map((c, i) => [cuts[i].id, c.pose.rot]))
     }
     const starts = [0, 1, 2, 3, 4, 5]
-    const front = { ...base, frontWalk: true }
+    const front = { ...base, newWalk: true }
     for (const from of starts) expect(angles(front, from)).toEqual(angles(front, 0))
     expect(starts.some((from) => JSON.stringify(angles(base, from)) !== JSON.stringify(angles(base, 0)))).toBe(true)
   })

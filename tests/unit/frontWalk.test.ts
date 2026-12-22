@@ -37,7 +37,7 @@ const poses = (session: Awaited<ReturnType<typeof poseContext>>, dir: 's' | 'e' 
   projectMotion(poseDirectionFit(session, { dir }), session.view!.document as MotionDoc, 0).map(f => f.pose)
 
 const walk = (values: Record<string, number> = {}) => templateMotion(templateById('humanoid-walk')!, values, { leg: 0.4, scale: 50 }, true)
-const front: MannequinFit = { ...fit, frontWalk: true }
+const front: MannequinFit = { ...fit, newWalk: true }
 const shown = (doc: MotionDoc, body = front) => projectMotion(body, doc, 0).map(f => f.pose)
 
 describe('새 걷기의 정면 (W107)', () => {
