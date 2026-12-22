@@ -262,7 +262,7 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
     await new StageStore<PixelDocument>(asset, '01-design').commitVersion('human')
     const a = await improvedPicture(asset)
     const ai = await prepareFakeAi(workDir(fixture))
-    await ai.setPlan({ expectedModel: 'opus', style: { pixelize: { waitMs: 1500 } } })
+    await ai.setPlan({ expectedModel: 'sonnet', style: { pixelize: { waitMs: 1500 } } })
     const app = await launchTaskApp(fixture.userData, lib.root, ai.env)
     try {
       const fake = await fakeStyleRuns(app)
@@ -355,7 +355,7 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
       await expect(status(page)).toHaveText(/^(큰 그림|격자 복원|손질 1\/1)/)
       await expect(openSize).toBeDisabled()
       await expect(status(page)).toHaveText('받기 전', { timeout: 60_000 })
-      expect((await ai.styleCalls()).at(-1)).toMatchObject({ kind: 'pixelize', tool: 'claude', model: 'opus' })
+      expect((await ai.styleCalls()).at(-1)).toMatchObject({ kind: 'pixelize', tool: 'claude', model: 'sonnet' })
       await expect(openSize).toBeEnabled()
       const pictures = page.locator('.dw-pictures')
       await expect(pictures.getByRole('img', { name: '픽셀화 결과' })).toBeVisible()
@@ -451,12 +451,23 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
       await fake.release({ state: 'draw-failed', error: 'AI 응답 없음' })
       await expect(status(page)).toHaveText('개선하지 못함')
 
+      // A tool picked for one asset stays with it; another asset opens with the default.
+      await openStage(page, /^픽셀화$/)
+      await openSize.click()
+      await tool.selectOption('codex')
+      await apply.click()
+      await reopen()
+      await openStage(page, /^픽셀화$/)
+      await openSize.click()
+      await expect(tool).toHaveValue('codex')
+      await page.keyboard.press('Escape')
+
       await button(page, '라이브러리').click()
       await button(page, '횃불').click()
       await pickFirst(page)
       await openStage(page, /^픽셀화$/)
       await openSize.click()
-      await expect(tool).toHaveValue('codex')
+      await expect(tool).toHaveValue('claude')
     } finally {
       await app.close()
     }

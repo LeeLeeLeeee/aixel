@@ -306,7 +306,7 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       expect(pixelAt(checkPixels(pixelized.draft, 64, 64, 48), 13, 31)).toBeNull()
       expect(pixelAt(checkPixels(pixelized.result, 64, 64, 48), 13, 31)).toBeNull()
       const pxCall = (await ai.styleCalls()).at(-1)!
-      expect(pxCall).toMatchObject({ kind: 'pixelize', tool: 'codex', model: 'gpt-6.2-sol', effort: 'high' })
+      expect(pxCall).toMatchObject({ kind: 'pixelize', tool: 'claude', model: 'sonnet', effort: 'high' })
       expect(pxCall.prompt).toContain('외곽선: 한 색 (#14121a)')
       expect(pxCall.prompt).toContain('디더링은 그림자 경계에만')
       expect(pxCall.prompt).toContain('경계 중간색은 안 씁니다.')
@@ -320,7 +320,9 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       expect(pxCall.prompt).not.toMatch(/가림점 바로 앞|같은 역할을 하는 안쪽 선 두 줄|역할을 찾을 수 없는 점|해당 수정만 되돌리세요/)
       expect(pxCall.prompt).toContain('끝 행−첫 행+1=48')
       expect(pxCall.prompt).not.toMatch(/https?:|\.\.\/|{{/)
-      expect(pxCall.prompt).toContain((await readFile('tests/fixtures/w99-pixelization/character.txt', 'utf8')).trimEnd())
+      // The saved request is the Codex form: its first paragraph is the run notice, which Claude gets separately.
+      const savedRequest = (await readFile('tests/fixtures/w99-pixelization/character.txt', 'utf8')).trimEnd()
+      expect(pxCall.prompt).toContain(savedRequest.slice(savedRequest.indexOf('\n\n') + 2))
       const received = await choose({ kind: 'decide-pixelization', candidateId: candidate.id, runId: px.runId, take: true })
       expect(received.pixelization.received?.resultHash).toBe(pixelized.resultHash)
       expect(received.use).toBe('redraw')
@@ -362,9 +364,9 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       const pixelCallCount = (await ai.styleCalls()).length
       const paused = { ...px, runId: 'test-cancel-pixels' }
       const pixelTask = runPixelization(paused)
-      await expect.poll(async () => (await ai.styleCalls()).length).toBe(pixelCallCount + 1)
+      await expect.poll(async () => (await ai.styleCalls()).slice(pixelCallCount).map((call) => call.kind)).toEqual(['locate', 'pixelize'])
       await expect(stat(aiPath)).resolves.toBeDefined()
-      expect((await read()).pixelization.running).toMatchObject({ runId: paused.runId, phase: 'ai', tool: 'codex' })
+      expect((await read()).pixelization.running).toMatchObject({ runId: paused.runId, phase: 'ai', tool: 'claude' })
       expect(await runPixelization({ ...paused, runId: 'test-overlap' })).toMatchObject({ ok: false, error: expect.stringContaining('진행 중') })
       expect(await page.evaluate((args) => window.aixelStyles.cancelPixelize(args), paused)).toMatchObject({ ok: true })
       unwrap(await pixelTask)

@@ -148,7 +148,7 @@ test('작업 화면에서 시안 비교, 개선 중단과 늦은 응답, 픽셀�
       await button(page, /^픽셀화 요청 · AI와 모델 고르기$/).click()
       const engine = page.getByLabel('픽셀화 AI')
       await engine.selectOption('claude')
-      await expect(engine.locator('option:checked')).toHaveText('Claude · opus · high')
+      await expect(engine.locator('option:checked')).toHaveText('Claude · sonnet · high')
       await engine.selectOption('codex')
       await page.keyboard.press('Escape')
       await ai.setPlan({ style: { pixelize: { waitMs: 3000 } } })
@@ -651,7 +651,7 @@ test('아이템·소품·그림 이펙트에서 종류별 크기로 픽셀화해
           await button(page, '건너뛰기').click()
         }
         await expect(toolbar).toContainText(size)
-        await expect(toolbar.getByLabel('픽셀화 AI').locator('option:checked')).toHaveText('Codex · gpt-6.2-sol · high')
+        await expect(toolbar.getByLabel('픽셀화 AI').locator('option:checked')).toHaveText('Claude · sonnet · high')
         if (kind === 'prop') {
           await page.setViewportSize({ width: 1280, height: 760 })
           await ai.setPlan({ style: { pixelize: { error: '팔레트를 적용하지 못했습니다. AI 응답을 재확인하세요.' } } })
