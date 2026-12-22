@@ -58,10 +58,10 @@ export async function shadeMotionCut(asset: AssetHandle, info: Record<string, Pa
   return skipped
 }
 
-/** Only shoes move to fit the floor, and the body with them by `lift`. Keep the drawn root and its 3D comparison. */
-export function motionAnchors(joints: ReturnType<typeof projectJoints>, root: string, support: string[], dy: number, center?: PlacedPart, lift = 0) {
+/** Only shoes move to fit the floor. Keep the drawn root and its unshifted 3D comparison. */
+export function motionAnchors(joints: ReturnType<typeof projectJoints>, root: string, support: string[], dy: number, center?: PlacedPart) {
   const joint = joints.find(j => j.kind === 'joint' && j.part === root)!
-  const projected = { x: joint.x, y: joint.y + lift }
+  const projected = { x: joint.x, y: joint.y }
   const placed = center?.pivot ? { x: center.x + center.pivot.x, y: center.y + center.pivot.y } : projected
   const ankles = joints.filter(j => j.kind === 'joint' && support.includes(j.part) && j.part !== root)
     .map(j => ({ x: j.x, y: j.y + dy }))
@@ -127,7 +127,7 @@ export async function polishPlan(asset: AssetHandle, settings: MotionSettings, o
     const pose = await asset.blobs.put(encodePng({ width, height, data }), 'png')
     const root = frame.model.template.parts.find(p => !p.parent)!.id
     const center = placements.get(id)?.find(p => info[p.partId]?.center)
-    const targets = motionAnchors(projectJoints(fit, frame.model), root, frame.support, dy, center, fit.newWalk ? dy : 0)
+    const targets = motionAnchors(projectJoints(fit, frame.model), root, frame.support, dy, center)
     const cut: PolishCut = { id, key: !!doc.keys[id], pose, poseHash: poseHash(frame), rear: [...depthShade(fit, frame.model)],
       ...targets, feet: footTargets[i], footShift: dy, support: frame.support }
     cuts.push(cut)

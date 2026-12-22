@@ -8,7 +8,7 @@ import type { MannequinDocAction } from '../../../shared/mannequinLibrary'
 import { posedModel, projectJoints } from '../../../shared/mannequinModel'
 import { MS_LIMIT, copyToOtherSide, cutPose, flipPose, motionLength, type Ease, type MotionDoc } from '../../../shared/mannequinMotion'
 import { cutRgba, sheetFrame } from '../../../shared/mannequinSheet'
-import { changedCutOrder, changedCutsMessage, poseDirectionFit, posePreview, type PoseAction, type PoseSession } from '../../../shared/motionPose'
+import { changedCutOrder, changedCutsMessage, poseDirectionFit, type PoseAction, type PoseSession } from '../../../shared/motionPose'
 import { projectMotion } from '../../../shared/motionPoseChecks'
 import { basisOf, templateById, templateMotion, templateValues } from '../../../shared/motionTemplates'
 import { RunButton, type useRunChoice } from '../../common/RunChoice'
@@ -65,8 +65,12 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
   const frames = useMemo(() => projectMotion(facing, doc, source.amount), [facing, doc, source.amount])
   const ground = motionGround(doc)
   const box = useMemo(() => sheetFrame(facing, frames.map(f => f.pose), null, ground), [frames])
-  const pose = preview ? posePreview(facing, doc, i, preview) : frames[i].pose
-  const model = preview ? posedModel(box.fit, pose, ground) : frames[i].model
+  const { pose, model } = useMemo(() => {
+    if (!preview) return frames[i]
+    if (!facing.newWalk) return { pose: preview, model: posedModel(box.fit, preview, ground) }
+    // What a new walk adds to the pose shows while dragging too, so nothing jumps on release.
+    return projectMotion(facing, { ...doc, keys: { ...doc.keys, [cut.id]: { pose: preview, ease: 'step' } } }, source.amount)[i]
+  }, [preview, frames, i])
   const joints = projectJoints(box.fit, model).filter(j => j.kind === 'joint')
   const selected = partDef(model.template, part)
   const angle = selected?.angles.find(a => a.name === angleName)

@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import { Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
 import sample from '../fixtures/motion-polish/quarter.json'
 import { writeJsonAtomic } from '../../src/core/fsx'
@@ -7,11 +8,11 @@ import { guideImage } from '../../src/core/methods/pixel/mannequin'
 import { createCharacter } from '../../src/core/stages/character'
 import { poseContext, poseSession } from '../../src/core/stages/motionPose'
 import { motionForBody } from '../../src/shared/bodyMotion'
-import { projectJoints } from '../../src/shared/mannequinModel'
-import { motionAnchors } from '../../src/core/stages/motionPolishPlan'
+import { footContact } from '../../src/shared/footLock'
+import { cameraFor, posedModel, toScreen, type PosedModel } from '../../src/shared/mannequinModel'
 import type { MannequinFit } from '../../src/shared/mannequin'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
-import { poseDirectionFit, posePreview, type PoseAction } from '../../src/shared/motionPose'
+import { poseDirectionFit, type PoseAction } from '../../src/shared/motionPose'
 import { templateById, templateMotion } from '../../src/shared/motionTemplates'
 import { projectMotion } from '../../src/shared/motionPoseChecks'
 import { seedTouch, confirmTestFit } from '../fixtures/rigCharacter'
@@ -41,11 +42,24 @@ const front: MannequinFit = { ...fit, newWalk: true }
 const shown = (doc: MotionDoc, body = front) => projectMotion(body, doc, 0).map(f => f.pose)
 
 describe('새 걷기의 정면 (W107)', () => {
-  it('발을 바닥 줄로 올린 만큼 골반의 기준점도 옮긴다', () => {
-    const [{ model }] = projectMotion(front, walk(), 0)
-    const at = (lift: number) => motionAnchors(projectJoints(front, model), 'pelvis', ['foot_l'], -3, undefined, lift)
-    expect(at(-3).projected.y).toBe(at(0).projected.y - 3)
-    expect(at(-3).anchors.slice(1)).toEqual(at(0).anchors.slice(1))
+  it.each([[40, 0], [50, 17], [61, 9], [72, 30]])('정면은 서 있는 그림의 발 자리와 몸 높이에서 걷는다 (크기 %i, 다리 벌림 %i도)', (scale, wide) => {
+    const drawn: MannequinFit = { ...fit, scale, rest: { ...fit.rest, 'leg_l_up.spread': wide, 'leg_r_up.spread': wide } }
+    const doc = templateMotion(templateById('humanoid-walk')!, {}, { leg: 0.4, scale }, true)
+    const row = (point: Vector3) => toScreen(drawn, cameraFor(drawn.view), point).y
+    const root = (model: PosedModel) => row(new Vector3().setFromMatrixPosition(model.world.get('pelvis')!))
+    const standing = posedModel(drawn, drawn.rest)
+    const floor = row(footContact(standing, 'foot_l'))
+    const frames = projectMotion({ ...drawn, newWalk: true }, doc, 0)
+    const sunk = frames.map(({ model }) => Math.round(root(model) - root(standing)) + 0)
+    expect(Math.min(...sunk)).toBe(0)
+    expect(Math.max(...sunk)).toBeGreaterThan(0)
+    expect(Math.max(...sunk)).toBeLessThanOrEqual(2)
+    for (const { feet, support } of frames) {
+      expect(Math.max(...support.map((id) => feet[id].screen.y))).toBeCloseTo(floor, 0)
+      for (const foot of Object.values(feet)) expect(foot.screen.y).toBeLessThanOrEqual(floor + 0.5)
+    }
+    // Standing in place is the look, not a foot that slides.
+    expect(frames.flatMap((f) => f.warnings)).toEqual(projectMotion(drawn, doc, 0).flatMap((f) => f.warnings))
   })
 
   it('정면만 몸이 4칸 내려앉고 문서의 키는 바뀌지 않는다', () => {
@@ -60,15 +74,13 @@ describe('새 걷기의 정면 (W107)', () => {
     expect(motionForBody(own, front).keys).toEqual(motionForBody(own, { ...fit, motionRest: { 'leg_l_up.spread': 0, 'leg_r_up.spread': 0 } }).keys)
   })
 
-  it('사람이 고친 각도는 고친 만큼 정면에도 그대로 남고, 끄는 동안과 놓은 뒤가 같다', () => {
+  it('사람이 고친 각도는 고친 만큼 정면에도 그대로 남는다', () => {
     const doc = walk(), pose = { ...doc.keys.c2.pose, 'leg_l_up.raise': doc.keys.c2.pose['leg_l_up.raise'] + 6, 'arm_l_up.raise': 40 }
     const edited: MotionDoc = { ...doc, keys: { ...doc.keys, c2: { ...doc.keys.c2, pose } } }
     const [a, b] = [motionForBody(doc, front).keys, motionForBody(edited, front).keys]
     expect(b.c2.pose['leg_l_up.raise'] - a.c2.pose['leg_l_up.raise']).toBeCloseTo(6, 9)
     expect(b.c2.pose['arm_l_up.raise']).toBe(40)
     expect({ ...b, c2: null }).toEqual({ ...a, c2: null })
-    expect(posePreview(front, doc, 1, pose)).toEqual(b.c2.pose)
-    expect(posePreview(fit, doc, 1, pose)).toBe(pose)
   })
 
   it('새 걷기만 정면에서 두 다리를 모으고, 옆과 뒤와 앞서 만든 사본은 그대로 둔다', async () => {

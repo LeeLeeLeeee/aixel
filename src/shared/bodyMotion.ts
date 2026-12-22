@@ -116,10 +116,13 @@ export function motionFit(fit: MannequinFit, initialPose?: InitialPose): Mannequ
 /** W107: a new walk brings the legs in from the 04 picture's stance. A keyed 옆 벌림 stays. */
 const NEW_WALK_REST: MannequinPose = { 'leg_l_up.spread': 0, 'leg_r_up.spread': 0 }
 
+/** The pose a motion starts from on this body. */
+export const motionRestPose = (fit: MannequinFit): MannequinPose => ({ ...fit.rest, ...fit.motionRest, ...(fit.newWalk && NEW_WALK_REST) })
+
 export function motionForBody(source: MotionDoc, fit: MannequinFit, match = motionMatch(source, fit)): MotionDoc {
   if (match.problem) throw new Error(match.problem)
   const motion = fit.newWalk ? sunkWalk(source) : source
-  const rest = { ...fit.rest, ...fit.motionRest, ...(fit.newWalk && NEW_WALK_REST) }
+  const rest = motionRestPose(fit)
   // M12d (검토 1-3): on the same plan, joints the motion never moves keep the character's rest pose (a tail a walk leaves
   // alone); a joint the motion moves reads a missing value as 0 in each key, as the motion was made.
   // M13e 리뷰 중간 2: so does a motion of theirs on a character's unchanged copy of them; the same body on another plan

@@ -76,7 +76,7 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
   // The IK solver needs the projected joint/contact displacement, including the cycle shift.
   const shifted = { ...fit, ground: { ...fit.ground, y: fit.ground.y + dy } }
   for (const frame of frames) for (const foot of Object.values(frame.feet)) foot.screen.y += dy
-  const { plan, skeleton, shapes } = await draftModelPlan(asset, setup, fit, doc, 0, frames, fit.newWalk ? dy : 0)
+  const { plan, skeleton, shapes } = await draftModelPlan(asset, setup, fit, doc, 0, frames)
   // W107: a new walk attaches the app's own first drawing of each shortened part instead of turning the
   // full-length one.
   const context = { fit, motion: motionForBody(doc, fit), skeleton, width: setup.width, height: setup.height }

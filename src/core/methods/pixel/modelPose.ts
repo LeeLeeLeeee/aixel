@@ -304,7 +304,7 @@ export const UNMAPPED_BONES_GUIDE = '이 알림은 짓기를 막지 않습니다
  * The rig plan of `motion` on this character: one pose per cut (rot, root move, part moves, IK for planted feet and
  * the hit, depth order, turn), the motion's air, loop, travel and hit. `ground` is not fitted here (see the stage).
  */
-export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig, cutOffset = 0, frames?: ReturnType<typeof import('../../../shared/motionPoseChecks').projectMotion>, lift = 0): ModelPlan {
+export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig, cutOffset = 0, frames?: ReturnType<typeof import('../../../shared/motionPoseChecks').projectMotion>): ModelPlan {
   const match = motionMatch(source, fit)
   const motion = motionForBody(source, fit, match)
   const ground = motionGround(source)
@@ -398,6 +398,8 @@ export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig, c
   const legs = Object.keys(template.chains).filter((name) => chains.has(name) && plant.includes(limbEnd(template, template.chains[name][1]) ?? ''))
   const legRatios = legs.flatMap((name) => limbRatio.get(chains.get(name)!) ?? [])
   const bodyRatio = legRatios.length ? legRatios.reduce((a, b) => a + b, 0) / legRatios.length : 1
+  // W111: the front of a new walk has its height in picture cells already, so long drawn legs do not sink it further.
+  const rootRatio = fit.newWalk && fit.view.elevation ? Math.min(1, bodyRatio) : bodyRatio
   const poses = frames?.map(f => f.pose) ?? motion.cuts.map((_, index) => motionPose(fit, motion, index, undefined, false))
   const models = frames?.map(f => f.model) ?? poses.map((pose) => posedModel(fit, pose, ground))
   const standing = frames?.map(f => new Set(f.support)) ?? models.map((model) => new Set(plant.filter((id) => {
@@ -501,8 +503,7 @@ export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig, c
     const move: Record<string, Point> = {}
     const rootNow = now.get(top)!.joint
     const rootRest = rest.get(top)!.joint
-    // W107: `lift` carries the body along when the whole cycle was raised onto the floor row.
-    const rootMove = { x: Math.round((rootNow.x - rootRest.x) * bodyRatio), y: Math.round((rootNow.y - (strideTop ?? rootRest.y)) * bodyRatio) + lift }
+    const rootMove = { x: Math.round((rootNow.x - rootRest.x) * rootRatio), y: Math.round((rootNow.y - (strideTop ?? rootRest.y)) * rootRatio) }
     if (rootMove.x || rootMove.y) move[rootBone.id] = rootMove
     for (const [bone, part] of map) {
       if (bone === rootBone.id) continue
