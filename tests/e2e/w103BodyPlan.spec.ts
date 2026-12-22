@@ -52,7 +52,7 @@ test('몸 틀에서 좌우 부위를 끌어 더하고 길이를 바꾼다', asyn
       const button = (name: string) => page.getByRole('button', { name, exact: true })
       await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
       await button('팔 네 개 몸 틀').click()
-      await page.getByLabel('보는 쪽').selectOption('front')
+      await page.getByRole('group', { name: '보는 쪽' }).getByRole('button', { name: '정면', exact: true }).click()
       const tree = page.getByRole('navigation', { name: '부위 나무' })
       await tree.getByRole('button', { name: /^몸통/ }).click()
       await expect(page.getByLabel('길이 배율', { exact: true })).toHaveValue('1')
@@ -112,7 +112,7 @@ test('몸 틀에서 좌우 부위를 끌어 더하고 길이를 바꾼다', asyn
       await page.locator('.bp-page .crumb-link', { hasText: '라이브러리' }).click()
       for (const copy of firstCopies) {
         await button(copy.name).click()
-        await page.getByLabel('보는 쪽').selectOption('front')
+        await page.getByRole('group', { name: '보는 쪽' }).getByRole('button', { name: '정면', exact: true }).click()
         const initial = await openBodyPlan(lib, copy.id)
         const plan = expanded(initial.document)
         registerBodyPlans([plan])

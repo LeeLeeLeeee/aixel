@@ -1,0 +1,50 @@
+/* W116 몸 틀 직접 조작: the mode and side buttons, place handles, outlines, 체형 값 gauges and the 게임 크기 scene. */
+.bp-app .bp-modes { gap: 6px 14px; }
+.bp-app .bp-heading { white-space: nowrap; }
+.bp-choices { display: inline-flex; gap: 2px; }
+.bp-app .bp-choices .ed-btn-sm { min-height: 30px; padding-inline: 9px; }
+.bp-app :is(.bp-choices .ed-btn-sm, .bp-pick-to)[aria-pressed='true'] { color: #111; background: #eaeaea; }
+
+.bp-app .bp-viewport { display: flex; flex-direction: column; container-type: normal; position: relative; overflow: hidden; }
+.bp-model-area { flex: 1; min-height: 0; width: 100%; display: grid; place-items: center; container-type: size; }
+
+.bp-app :is(.bp-handle-attach, .bp-handle-across, .bp-handle-min, .bp-handle-value, .bp-handle-max, .bp-handle-times) { width: 20px; height: 20px; border: 2px solid #171717; background: #fb925c; }
+.bp-app :is(.bp-handle-across, .bp-handle-min, .bp-handle-max, .bp-handle-times) { border-radius: 5px; }
+.bp-app :is(.bp-handle-attach, .bp-handle-across, .bp-handle-min, .bp-handle-value, .bp-handle-max, .bp-handle-times):is(:hover, :focus-visible) { background: #ffe3a4; }
+.bp-place, .bp-outlines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.bp-place line { stroke: #7cc8ff; stroke-width: 2; stroke-dasharray: 4 4; vector-effect: non-scaling-stroke; }
+.bp-place .bp-place-spread { stroke: #fb925c; stroke-dasharray: none; }
+.bp-outlines polygon { fill: none; stroke: #fff; stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.bp-outlines polygon[data-kind='web'] { stroke: #7cc8ff; stroke-dasharray: 5 4; }
+
+.bp-preview:is([data-mode='value'], [data-mode='size']) figcaption { top: 8px; bottom: auto; }
+.bp-preview[data-mode='value'] .bp-pixel-guide { top: 7px; bottom: auto; }
+.bp-preview[data-mode='size'] .bp-pixel-guide { display: none; }
+
+.bp-gauges { flex: none; width: 100%; max-height: 45%; overflow-y: auto; box-sizing: border-box; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 4px 18px; padding: 8px 14px 10px; border-top: 1px solid #303238; background: #1b1d21; }
+.bp-gauge { min-width: 0; }
+.bp-gauge-name { display: flex; justify-content: space-between; gap: 8px; width: 100%; padding: 2px 0; border: 0; background: none; color: #d4d4d4; font-size: 12px; text-align: left; cursor: pointer; }
+.bp-gauge-numbers { color: #a3a3a3; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bp-gauge-track { position: relative; height: 24px; margin: 0 10px; }
+.bp-gauge-track::before, .bp-gauge-range { content: ''; position: absolute; top: 10px; height: 4px; border-radius: 2px; background: #3a3a3a; }
+.bp-gauge-track::before { left: 0; right: 0; }
+.bp-gauge-range { background: #8a8a8a; }
+.bp-gauge[data-picked='true'] .bp-gauge-range { background: #fb925c; }
+.bp-gauge[data-picked='true'] .bp-gauge-name { color: #fff; }
+
+.bp-size-stage { position: absolute; inset: 0; container-type: size; display: grid; place-items: center; background: #14161b; }
+.bp-size-frame { position: relative; }
+.bp-size-picture { position: absolute; image-rendering: pixelated; pointer-events: none; }
+.bp-size-human { opacity: 0.6; }
+.bp-size-floor, .bp-size-person { position: absolute; left: 0; right: 0; pointer-events: none; border-top: 1px solid #555b66; }
+.bp-size-person { border-top: 1px dashed #6a6a6a; }
+.bp-size-person span { position: absolute; left: 4px; bottom: 2px; font-size: 12px; color: #a3a3a3; }
+.bp-ruler { position: absolute; padding: 0; border: 0; background: none; cursor: pointer; color: #7a7a7a; }
+.bp-ruler::before { content: ''; position: absolute; box-sizing: border-box; }
+.bp-ruler-height { width: 24px; transform: translateX(-50%); }
+.bp-ruler-height::before { inset: 0 6px; border-block: 2px solid; background: linear-gradient(currentColor, currentColor) center / 2px 100% no-repeat; }
+.bp-ruler-length { height: 24px; transform: translateY(-50%); }
+.bp-ruler-length::before { inset: 6px 0; border-inline: 2px solid; background: linear-gradient(currentColor, currentColor) center / 100% 2px no-repeat; }
+.bp-ruler:hover { color: #fff; }
+.bp-ruler[aria-pressed='true'] { color: #fb925c; }
+.bp-chain-picked { min-height: 2.8em; margin: 0; }

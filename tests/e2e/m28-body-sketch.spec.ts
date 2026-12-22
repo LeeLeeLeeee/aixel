@@ -215,8 +215,8 @@ test('L12 몸 그림 후보를 읽고 폭을 고친 몸 틀로 캐릭터의 모�
       await sheet.getByRole('button', { name: '등고선', exact: true }).click()
       await expect(page.getByRole('img', { name: '원본 등고선 그림', exact: true })).toBeVisible()
       await shot('4-4-volume')
-      await page.getByLabel('보는 쪽').selectOption('top')
-      await expect(page.getByLabel('보는 쪽')).toHaveValue('top')
+      await page.getByRole('group', { name: '보는 쪽' }).getByRole('button', { name: '위', exact: true }).click()
+      await expect(page.getByRole('group', { name: '보는 쪽' }).getByRole('button', { name: '위', exact: true })).toHaveAttribute('aria-pressed', 'true')
       await expect.configure({ soft: true }).poll(async () => {
         return page.getByLabel('가이드 1배').evaluate((canvas: HTMLCanvasElement) => {
           const { width, height } = canvas
@@ -234,7 +234,7 @@ test('L12 몸 그림 후보를 읽고 폭을 고친 몸 틀로 캐릭터의 모�
       }, { message: '위에서 본 모형의 세로 중심이 캔버스 중심에 맞아야 합니다' }).toBeLessThanOrEqual(2)
       await button('그림과 겹쳐 보기').click()
       await expect(page.getByLabel('시험 자세', { exact: true })).toHaveValue('sketch')
-      await expect(page.getByLabel('보는 쪽')).toHaveValue('side')
+      await expect(page.getByRole('group', { name: '보는 쪽' }).getByRole('button', { name: '옆', exact: true })).toHaveAttribute('aria-pressed', 'true')
       await expect(page.getByRole('img', { name: '겹쳐 본 등고선 그림' })).toBeVisible()
       await sheet.getByRole('button', { name: '단색', exact: true }).click()
       await expect(page.getByRole('img', { name: '겹쳐 본 원본 그림' })).toBeVisible()

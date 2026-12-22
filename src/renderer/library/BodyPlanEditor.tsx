@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Vector3 } from 'three'
 import { bodyPlan, readBodyPlan, registerBodyPlans, SIZE_RANGE } from '../../shared/bodyPlan'
 import {
@@ -17,11 +17,18 @@ import { EditorHeader } from '../editor/Editor'
 import { SelectionInspector } from '../common/SelectionInspector'
 import { createMannequinView } from '../mannequin/mannequinView'
 import { LibraryEditorFrame } from './LibraryEditorFrame'
-import { BodyPlanHandles, partBindings, type DimensionEdit } from './BodyPlanHandles'
+import { BodyPlanHandles, partBindings, placeHidden, type DimensionEdit } from './BodyPlanHandles'
+import { BodyValueGauges, GameSizeStage, PartOutlines } from './BodyPlanDirect'
+import './bodyPlanDirect.css'
 import type { SketchCharacterFields } from './Library'
 import { GAME_SIZE_TIMES, MEASURE_WORDS, type BodyGameSize, type BodyMeasure } from '../../shared/bodySize'
 
 type Raw = Record<string, unknown>
+
+/** The sides hold still while a handle is dragged: only what is dragged is drawn again. `seen` lists what still shows on them. */
+const Still = memo(function Still({ children }: { held: boolean; seen: readonly unknown[]; children: ReactNode }) {
+  return children
+}, (before, after) => after.held && before.seen.every((value, i) => value === after.seen[i]))
 
 /** The pixel guide and sketch registration share the same coordinate space. */
 export const SIZE = 96
@@ -31,6 +38,9 @@ export const VIEWS = {
   quarter: { label: '쿼터뷰', view: defaultView('quarter', 'se') },
   top: { label: '위', view: { ...defaultView('side', 'e'), elevation: 90 } }
 } as const
+
+/** W116: what the model is pressed and dragged for. The right side shows only the picked thing's values. */
+const MODES = { part: '부위', value: '체형 값', size: '게임 크기', chain: '사슬' } as const
 
 /** The draft read in this window under its own id, so it never reads as a confirmed version of the plan. */
 function draftPlan(view: BodyPlanView): MannequinTemplate {
@@ -77,7 +87,11 @@ export function GameSizeField({ size, busy, onChange, onWhy }: {
   const typed = Number(times)
   const why = gameSizeTypedWhy(times, size)
   const ok = why === null
-  useEffect(() => onWhy(why), [why, onWhy])
+  // A wrong multiple goes with the field, so it never keeps the confirm buttons locked out of sight.
+  useEffect(() => {
+    onWhy(why)
+    return () => onWhy(null)
+  }, [why, onWhy])
   const send = (measure: BodyMeasure | '', value: number): void => {
     const next = measure ? { measure, times: value } : null
     if (JSON.stringify(next) !== JSON.stringify(size)) onChange(next)
@@ -132,11 +146,6 @@ function partLine(plan: MannequinTemplate, pose: MannequinPose, placed: Mannequi
 const sizeSteps = (short: string, long: string): Step<number>[] =>
   [[0.5, `아주 ${short}`], [0.75, short], [1, '처음'], [1.25, long], [1.5, `아주 ${long}`]]
     .map(([value, word]) => ({ value: value as number, text: `${String(word)} ×${String(value)}` }))
-/** A step's value in three digits when that stays inside lo–hi, else exactly (a small plan's values stay usable). */
-const nice = (n: number, lo: number, hi: number): number => {
-  const short = Number(n.toPrecision(3))
-  return short > lo && short <= hi ? short : n
-}
 
 function drawGuide(canvases: (HTMLCanvasElement | null)[], plan: MannequinTemplate, pose: MannequinPose, placed: MannequinFit): void {
   registerBodyPlans([plan])
@@ -197,6 +206,10 @@ export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, onUse
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [structureOpen, setStructureOpen] = useState(false)
+  const [mode, setMode] = useState<keyof typeof MODES>('part')
+  const [bodyValue, setBodyValue] = useState<string | null>(null)
+  /** 날개 사슬: a pressed part goes into the 막 instead of the parts. */
+  const [webPick, setWebPick] = useState(false)
   const [selected, setSelected] = useState<string | null>(null)
   const [rightPick, setRightPick] = useState<string | null>(null)
   const [selectedAngle, setSelectedAngle] = useState<string | null>(null)
@@ -294,33 +307,46 @@ export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, onUse
       return undefined
     }
   }, [ready])
+  // 최소 and 최대 do not change the body shown.
+  const shapeTrial = dimension?.type === 'body' && dimension.value === view?.draft.body.find((b) => b.id === dimension.id)?.value ? null : dimension
   const model = useMemo(() => {
+    const dimension = shapeTrial
     if (!plan || !placed || !view) return null
     registerBodyPlans([plan])
     if (dimension === null) return posedModel(placed, pose)
     try {
       const document = dimension.type === 'size'
         ? resizeBodyPart(view.document, dimension.part, dimension, dimension.axis)
-        : editStructure(view.document, dimension).document
+        : dimension.type === 'body'
+          ? { ...view.document, body: (view.document.body as Raw[]).map((b) => b.id === dimension.id ? { ...b, value: dimension.value } : b) }
+          : editStructure(view.document, dimension).document
       return previewResizedModel(plan, draftPlan({ ...view, document }), placed, pose)
     } catch {
       // Invalid trials leave the last saved model visible. The normal edit reports the validation error on release.
       return posedModel(placed, pose)
     }
-  }, [plan, view, pose, placed, dimension])
+  }, [plan, view, pose, placed, shapeTrial])
   useEffect(() => {
     if (guide?.error) return setError(guide.error)
     if (!plan || !placed) return
     try {
       if (renderer.current && model) {
         renderer.current.setGuideFrame(placed, SIZE)
-        renderer.current.setModel(model, rightPick === selected ? selected?.replace(/_l(?=_|$)/, '_r') ?? null : selected)
+        renderer.current.setModel(model, mode !== 'part' ? null : rightPick === selected ? selected?.replace(/_l(?=_|$)/, '_r') ?? null : selected)
       }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }, [plan, placed, guide, model, mode, selected, rightPick])
+  // The pixel guide shows the saved plan, so a drag on the model never draws it again.
+  useEffect(() => {
+    if (guide?.error || !plan || !placed) return
+    try {
       drawGuide(renderer.current ? [one.current] : [one.current, four.current], plan, pose, placed)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     }
-  }, [plan, pose, placed, guide, model, selected, rightPick])
+  }, [plan, pose, placed, guide])
 
   const send = (action: { type: 'edit'; edit: BodyPlanEdit } | { type: 'confirm' | 'undo' | 'redo' }, after?: (updated: BodyPlanView) => void): void => {
     if (!view || busy) return
@@ -328,6 +354,9 @@ export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, onUse
     const request = action.type === 'edit' ? { ...action, hash: view.hash } : { type: action.type, hash: view.hash }
     void window.aixelMannequinLibrary.actBody(root, id, request).then((r) => {
       setBusy(false)
+      // The released shape stays drawn until it is written (or refused).
+      setDimension(null)
+      setFixedFit(null)
       if (!r.ok) {
         setNote('')
         return setError(r.error)
@@ -342,6 +371,16 @@ export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, onUse
     })
   }
   const edit = (e: BodyPlanEdit, after?: () => void): void => send({ type: 'edit', edit: e }, after)
+  const hold = (): void => {
+    setFixedFit(placed ?? null)
+    setLimitNote('')
+  }
+  /** The end of a drag: `send` lets go once the change is written. */
+  const release = (next: BodyPlanEdit | null): void => {
+    if (next && !busy) return edit(next)
+    setDimension(null)
+    setFixedFit(null)
+  }
   // M12d (design-m12d 1-4): a plan drafted from a character's 06 is confirmed and goes onto that character in one press.
   const use = (assetId: string): void => {
     if (busy) return
@@ -382,6 +421,7 @@ export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, onUse
   const locks = bodyPlanLocks(view.confirmWhy, gameSizeWhy, alreadyConfirmed)
   const confirmWhy = locks.confirm
   const toggleOverlay = (): void => {
+    if (mode === 'size') setMode('part')
     if (picture === 'overlay') return setPicture('guide')
     setPicture('overlay')
     if (sketchFit) {
@@ -430,7 +470,7 @@ export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, onUse
   }
   const angle = part?.angles.find((a) => a.name === selectedAngle) ?? part?.angles[0]
   const beginPoseDrag = (e: React.PointerEvent<HTMLCanvasElement>): void => {
-    if (e.button !== 0 || !plan || !placed || !part || !angle || picture === 'picture') return
+    if (mode !== 'part' || e.button !== 0 || !plan || !placed || !part || !angle || picture === 'picture') return
     registerBodyPlans([plan])
     const joint = projectJoints(placed, posedModel(placed, pose)).find((j) => j.part === part.id && j.kind === 'joint')
     if (!joint) return
@@ -456,7 +496,7 @@ export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, onUse
     setPoseValue(d.key, Math.max(d.min, Math.min(d.max, value)))
   }
   const turnBy = (step: number): void => {
-    if (!part || !angle) return
+    if (mode !== 'part' || !part || !angle) return
     const key = `${part.id}.${angle.name}`
     const want = (pose[key] ?? 0) + step
     const value = Math.max(angle.min, Math.min(angle.max, want))
@@ -465,7 +505,7 @@ export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, onUse
   }
   const partWhy = !chosen ? '나무에서 부모 부위 먼저' : null
   // M15c (원칙 1): the new part's 붙는 자리 is a point dragged along its parent on the 4× guide, 0.05 at a time.
-  const attachLine = structureOpen && plan && placed && chosen && picture === 'guide' ? (() => {
+  const attachLine = mode === 'part' && structureOpen && plan && placed && chosen && picture === 'guide' ? (() => {
     try {
       return partLine(plan, pose, placed, String(chosen.id))
     } catch {
@@ -516,7 +556,7 @@ export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, onUse
   const placement = chosenSize && plan ? partPlacement(view, chosenSize.id) : null
   const dimensionField = (label: string, value: number, min: number, max: number, put: (n: number) => void, open = false): React.JSX.Element => (
     <label key={label} className="bp-dimension">{label}
-      <input key={`${view.hash}-${selected}-${label}`} type="number" step="any" min={min} max={max} defaultValue={value} disabled={busy}
+      <input key={`${view.hash}-${selected}-${label}`} type="number" step="any" min={min} max={Number.isFinite(max) ? max : undefined} defaultValue={value} disabled={busy}
         onBlur={(e) => {
           const n = e.currentTarget.valueAsNumber
           if (Number.isFinite(n) && (open ? n > min : n >= min) && n <= max && n !== value) put(n)
@@ -529,6 +569,51 @@ export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, onUse
     </label>
   )
   const boundValues = draft.body.filter((value) => bindings?.has(value.id))
+  const unseen = placement && model && placed && displayedPart ? placeHidden(model, placed, displayedPart, placement) : []
+  const boundRows = (value: string): typeof rows => rows.filter((r) => partBindings(document, r.id).has(value))
+  const boundText = (value: string): string => boundRows(value).map((r) => `${r.label}${r.pair ? ' (좌우)' : ''}`).join(', ')
+  const pickedValue = draft.body.find((b) => b.id === bodyValue) ?? null
+  /** The written row a part of the model comes from (a right part is its left twin's row). */
+  const rowOf = (part: string): (typeof rows)[number] | undefined => rows.find((row) => row.id === part || (row.pair && row.id.replace(/_l(?=_|$)/, '_r') === part))
+  const chainKey = chain.kind === 'wing' && webPick ? 'web' : 'parts'
+  /** A press on the tree or the model: `part` is the side pressed (the row's own on the tree). */
+  const press = (row: (typeof rows)[number] | undefined, part?: string): void => {
+    if (mode === 'chain') {
+      if (row) setChain({ ...chain, [chainKey]: toggle(chain[chainKey], row.id) })
+      return
+    }
+    if (mode === 'value') {
+      setBodyValue(row ? draft.body.find((b) => partBindings(document, row.id).has(b.id))?.id ?? null : null)
+      return
+    }
+    setMode('part')
+    setRightPick(row && part && row.id !== part ? row.id : null)
+    setSelected(row?.id ?? null)
+  }
+  const bound = new Set(mode === 'value' && pickedValue ? boundRows(pickedValue.id).map((r) => r.id) : [])
+  const outlined = (part: string): 'part' | 'web' | null => {
+    const row = rowOf(part)?.id
+    if (!row) return null
+    if (mode === 'value') return bound.has(row) ? 'part' : null
+    return chain.parts.includes(row) ? 'part' : chain.kind === 'wing' && chain.web.includes(row) ? 'web' : null
+  }
+  const treeState = (row: string): string => mode === 'chain'
+    ? chain.parts.includes(row) ? '넣음' : chain.kind === 'wing' && chain.web.includes(row) ? '막' : ''
+    : mode === 'part' && row === selected ? '고름' : ''
+  const changeMode = (next: keyof typeof MODES): void => {
+    setMode(next)
+    setLimitNote('')
+    if (picture === 'picture' || (next === 'size' && picture === 'overlay')) setPicture('guide')
+  }
+  const gameSize = (document.gameSize as BodyGameSize | null | undefined) ?? null
+  const caption = {
+    part: angle ? `${angle.label} · 관절 중심으로 끌기 · 화살표 1° · Shift 15°` : selected ? '' : '부위를 고르면 손잡이가 나옵니다.',
+    value: '동그라미는 기본, 양 끝 네모는 최소와 최대',
+    size: gameSize ? '자 끝을 끌면 배수, 다른 자를 누르면 잴 곳' : '키나 몸길이 자를 누르면 크기를 정합니다.',
+    chain: '부위를 누르면 사슬에 넣거나 뺍니다.'
+  }[mode]
+  const onSides = [custom, bodyValue, busy]
+  const inspected = mode === 'part' ? selected : mode === 'value' ? pickedValue && `value:${pickedValue.id}` : mode
   const setSize = (axis: 'length' | 'thick', value: number): void => {
     if (!chosenSize) return
     edit({ type: 'size', part: chosenSize.id, ...chosenSize.size, [axis]: value, axis })
@@ -562,7 +647,7 @@ export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, onUse
         <div className="bp-sketch-bar">
           <span>그림에서 만든 초안 · 후보 {view.fromSketch?.candidateId.split('-').at(-1)}</span>
           <button type="button" className="ed-btn-sm" aria-pressed={picture === 'picture'} disabled={!source?.png}
-            onClick={() => setPicture(picture === 'picture' ? 'guide' : 'picture')}>그림 보기 <span className="lib-picked" aria-hidden="true">고름</span></button>
+            onClick={() => { if (mode === 'size') setMode('part'); setPicture(picture === 'picture' ? 'guide' : 'picture') }}>그림 보기 <span className="lib-picked" aria-hidden="true">고름</span></button>
           <button type="button" className="ed-btn-sm" aria-pressed={picture === 'overlay'} disabled={!source?.png} onClick={toggleOverlay}>그림과 겹쳐 보기 <span className="lib-picked" aria-hidden="true">고름</span></button>
           <span className="bp-sheet" role="group" aria-label="보일 그림" style={{ visibility: source?.png && source.volume ? 'visible' : 'hidden' }}>
             <button type="button" className="ed-btn-sm" aria-pressed={sheet === 'flat'} onClick={() => setSheet('flat')}>단색 <span className="lib-picked" aria-hidden="true">고름</span></button>
@@ -583,17 +668,18 @@ export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, onUse
         </div>
       ) : null}
       <div className="bp-body">
-        <aside className="bp-sidebar">
+        <Still held={fixedFit !== null} seen={onSides}><aside className="bp-sidebar">
         <nav className="bp-tree" aria-label="부위 나무">
           <span className="field-label">부위 {rows.length}개{plan ? ` · 좌우 합쳐 ${plan.parts.length}개` : ''}</span>
-          {rows.map((r) => (
-            <button key={r.id} type="button" className="mq-part" aria-pressed={r.id === selected} style={{ paddingLeft: 6 + r.depth * 10,
-              background: r.id === selected ? '#262626' : 'transparent', color: r.id === selected ? '#ffffff' : '#a3a3a3' }}
-              onClick={() => { setRightPick(null); setSelected(r.id) }}>
+          {rows.map((r) => {
+            const state = treeState(r.id)
+            return <button key={r.id} type="button" className="mq-part" aria-pressed={state !== ''} style={{ paddingLeft: 6 + r.depth * 10,
+              background: state ? '#262626' : 'transparent', color: state ? '#ffffff' : '#a3a3a3' }}
+              onClick={() => press(r)}>
               <span>{r.label}{r.pair ? ' (좌우)' : ''}</span>
-              <span className="mq-part-state">{r.id === selected ? '고름' : ''}</span>
+              <span className="mq-part-state">{state}</span>
             </button>
-          ))}
+          })}
         </nav>
         <section className="bp-fields" aria-label="몸 틀 값">
           <label className="field-label" htmlFor="bp-label">이름</label>
@@ -604,9 +690,6 @@ export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, onUse
             {view.from ? `시작한 틀 · ${from?.label ?? '이름 없음'} ${view.from.version}판` : ' '}
             {document.geometry !== 'parts' ? ' 첫 부위·사슬·닿는 곳 편집 시 부위 목록으로 전환 · 모양 유지' : ''}
           </p>
-          <GameSizeField key={`${view.hash}-game-size`} size={(document.gameSize as BodyGameSize | undefined) ?? null} busy={busy}
-            onChange={(size) => edit({ type: 'gameSize', size })} onWhy={setGameSizeWhy} />
-
           <details className="bp-structure" open={structureOpen} onToggle={(e) => setStructureOpen(e.currentTarget.open)}>
             <summary>더 보기 <span className="hint">몸 틀 구조 편집</span></summary>
             <div className="bp-structure-fields">
@@ -636,34 +719,6 @@ export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, onUse
                 <p className="hint">붙는 자리 · 부모 길이의 {newPart.attach} · {chosen ? '모형의 점 끌기' : '부모 먼저'}</p>
                 <button type="button" className="ed-btn-sm" disabled={busy || !!partWhy} title={partWhy ?? undefined}
                   onClick={() => chosen && edit({ type: 'addPart', part: { ...newPart, id: newPart.id || nextId('part', writtenIds), parent: String(chosen.id) } }, () => setNewPart({ ...newPart, id: '', label: '' }))}>부위 더하기</button>
-              </div>
-
-              <h3>사슬</h3>
-              <div className="bp-group" role="group" aria-label="사슬">
-                {chainRows.length ? chainRows.map(({ chain: name, label }) => (
-                  <div key={name} className="bp-line">
-                    <span>{label}</span>
-                    <button type="button" className="ed-btn-sm" disabled={busy} aria-label={`사슬 ${label} 빼기`} onClick={() => edit({ type: 'removeChain', name })}>빼기</button>
-                  </div>
-                )) : <p className="hint">사슬 없음</p>}
-                <div className="bp-grid">
-                  <label>종류<select aria-label="사슬 종류" value={chain.kind} onChange={(e) => setChain({ ...chain, kind: e.target.value as NewChain['kind'] })}>{CHAIN_KINDS.map((k) => <option key={k} value={k}>{CHAIN_WORDS[k]}</option>)}</select></label>
-                  <label>나누기<select aria-label="사슬 나누기" value={chain.spread} disabled={chain.kind !== 'segments'} onChange={(e) => setChain({ ...chain, spread: e.target.value as NewChain['spread'] })}><option value="even">고르게</option><option value="tip">끝으로 갈수록 크게</option></select></label>
-                  <label className="bp-check"><input type="checkbox" aria-label="사슬 좌우 짝" checked={chain.pair} onChange={(e) => setChain({ ...chain, pair: e.target.checked })} />좌우 짝</label>
-                  <details className="bp-ids"><summary className="hint">영문 이름 · 비우면 자동</summary>
-                    <label>영문 이름<input className="input" aria-label="사슬 이름" value={chain.name} placeholder="자동" onChange={(e) => setChain({ ...chain, name: e.target.value })} /></label>
-                  </details>
-                </div>
-                <fieldset className="bp-pick" aria-label="사슬 부위">
-                  <legend className="hint">부위 · 나무 순서</legend>
-                  {rows.map((r) => <label key={r.id} className="bp-check"><input type="checkbox" aria-label={`사슬 부위 ${r.label}`} checked={chain.parts.includes(r.id)} onChange={() => setChain({ ...chain, parts: toggle(chain.parts, r.id) })} />{r.label}</label>)}
-                </fieldset>
-                <fieldset className="bp-pick" aria-label="날개 막" disabled={chain.kind !== 'wing'}>
-                  <legend className="hint">날개 막 (날개 사슬만)</legend>
-                  {rows.map((r) => <label key={r.id} className="bp-check"><input type="checkbox" aria-label={`날개 막 ${r.label}`} checked={chain.web.includes(r.id)} onChange={() => setChain({ ...chain, web: toggle(chain.web, r.id) })} />{r.label}</label>)}
-                </fieldset>
-                <button type="button" className="ed-btn-sm" disabled={busy}
-                  onClick={() => edit({ type: 'chain', chain: { ...chain, name: chain.name || nextId('chain', chainNames) } }, () => setChain(EMPTY_CHAIN))}>사슬 만들기</button>
               </div>
 
               <h3>조절값</h3>
@@ -698,42 +753,35 @@ export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, onUse
                   onClick={() => edit({ type: 'control', id: control.id || nextId('ctl', controlIds), label: control.label, pair: control.pair, pose }, () => { setControl({ id: '', label: '', pair: false }); setCustom(null) })}>지금 자세를 조절값으로</button>
                 <p className="hint">각도를 돌려 자세 만들기 · 조절값 1에 저장</p>
               </div>
-
-              <h3>체형 값</h3>
-              {draft.body.map((b) => (
-                <div key={b.id} className="bp-group" role="group" aria-label={`체형 값 ${b.label}`}>
-                  <p className="hint">{b.label} · {b.min}–{b.max} · 기본 {b.value}</p>
-                  {chips(`${b.label} 최소`, b.min, [0.5, 0.75, 1].map((k) => ({ value: k === 1 ? b.value : nice(b.value * k, 0, b.value), text: k === 1 ? '기본과 같게' : `기본의 ${k}배` })),
-                    (n) => edit({ type: 'body', id: b.id, min: n, max: b.max, value: b.value }), { min: 0, max: Infinity, open: true })}
-                  {chips(`${b.label} 기본`, b.value, [{ value: b.min, text: '최소' }, { value: nice((b.min + b.max) / 2, b.min, b.max), text: '가운데' }, { value: b.max, text: '최대' }],
-                    (n) => edit({ type: 'body', id: b.id, min: b.min, max: b.max, value: n }), { min: 0, max: Infinity, open: true })}
-                  {chips(`${b.label} 최대`, b.max, [1, 1.5, 2].map((k) => ({ value: k === 1 ? b.value : nice(b.value * k, b.value, Infinity), text: k === 1 ? '기본과 같게' : `기본의 ${k}배` })),
-                    (n) => edit({ type: 'body', id: b.id, min: b.min, max: n, value: b.value }), { min: 0, max: Infinity, open: true })}
-                </div>
-              ))}
             </div>
           </details>
         </section>
-        </aside>
+        </aside></Still>
         <section className="bp-previews" aria-label="미리보기">
-          {libraryBack ? <h1 className="bp-heading">몸 틀 · 편집기</h1> : null}
+          <div className="bp-line bp-modes">
+            {libraryBack ? <h1 className="bp-heading">몸 틀 · 편집기</h1> : null}
+            <div className="bp-choices" role="group" aria-label="편집할 것">
+              {(Object.keys(MODES) as (keyof typeof MODES)[]).map((k) =>
+                <button key={k} type="button" className="ed-btn-sm" aria-pressed={mode === k} onClick={() => changeMode(k)}>{MODES[k]}</button>)}
+            </div>
+            <div className="bp-choices" role="group" aria-label="보는 쪽" style={{ visibility: mode === 'size' ? 'hidden' : 'visible' }}>
+              {(Object.keys(VIEWS) as (keyof typeof VIEWS)[]).map((k) =>
+                <button key={k} type="button" className="ed-btn-sm" aria-pressed={side === k} onClick={() => { setSide(k); setPicture('guide') }}>{VIEWS[k].label}</button>)}
+            </div>
+          </div>
           <div className="bp-line">
-            <label>시험 자세
+            <label style={{ visibility: mode === 'size' ? 'hidden' : 'visible' }}>시험 자세
               <select aria-label="시험 자세" value={custom ? 'custom' : poseId} onChange={(e) => { setPoseId(e.target.value); setCustom(null); setPicture('guide') }}>
                 {tests.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
                 {sketchFit ? <option value="sketch">그림 자세</option> : null}
                 <option value="custom" disabled={!custom}>직접 잡은 자세</option>
               </select>
             </label>
-            <label>보는 쪽
-              <select aria-label="보는 쪽" value={side} onChange={(e) => { setSide(e.target.value as keyof typeof VIEWS); setPicture('guide') }}>
-                {Object.entries(VIEWS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
-              </select>
-            </label>
             <p className={error ? 'hint hint-warn bp-message' : 'hint bp-message'} role="status">{error || note}</p>
           </div>
-          <figure className="bp-preview">
+          <figure className="bp-preview" data-mode={mode}>
             <div className="bp-viewport">
+              <div className="bp-model-area">
               <div className="bp-four-box">
                 <canvas ref={four} className="bp-four" width={SIZE} height={SIZE} tabIndex={picture === 'picture' ? -1 : 0} aria-hidden={picture === 'picture'} aria-label="3D 몸 틀"
                   onPointerDown={(e) => {
@@ -748,9 +796,7 @@ export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, onUse
                     poseDrag.current = null
                     if (picture === 'picture' || (drag && Math.hypot(e.clientX - drag.clientX, e.clientY - drag.clientY) >= 4)) return
                     const hit = renderer.current?.pick(e.clientX, e.clientY)
-                    const row = rows.find((row) => row.id === hit || (row.pair && row.id.replace(/_l(?=_|$)/, '_r') === hit))
-                    setRightPick(row && row.id !== hit ? row.id : null)
-                    setSelected(row?.id ?? null)
+                    press(hit ? rowOf(hit) : undefined, hit ?? undefined)
                   }}
                   onLostPointerCapture={() => {
                     canvasPointer.current = null
@@ -794,17 +840,15 @@ export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, onUse
                       }} />
                   </svg>
                 ) : null}
-                {picture !== 'picture' && !attachLine && model && placed && plan && chosen && chosenSize ? <BodyPlanHandles
+                {(mode === 'value' || mode === 'chain') && picture !== 'picture' && model && placed
+                  ? <PartOutlines model={model} fit={placed} cells={SIZE} picked={outlined} /> : null}
+                {mode === 'part' && picture !== 'picture' && !attachLine && model && placed && plan && chosen && chosenSize ? <BodyPlanHandles
                   key={chosenSize.id} model={model} fit={placed} cells={SIZE} pose={pose} part={displayedPart ?? chosenSize.id} writtenPart={chosenSize.id}
-                  pair={chosen.pair === true} size={chosenSize.size} handleSize={displayedPart !== chosenSize.id ? rightSize : undefined} disabled={busy} rootPart={!chosen.parent} restHeight={restHeight}
-                  onStart={() => { setFixedFit(placed); setLimitNote('') }}
+                  pair={chosen.pair === true} size={chosenSize.size} handleSize={displayedPart !== chosenSize.id ? rightSize : undefined} placement={placement} disabled={busy} rootPart={!chosen.parent} restHeight={restHeight}
+                  onStart={hold}
                   onPreview={setDimension} onLimit={setLimitNote}
                   onPose={setCustom} custom={custom}
-                  onEnd={(next) => {
-                    if (next) edit(next)
-                    setDimension(null)
-                    setFixedFit(null)
-                  }}
+                  onEnd={release}
                   onAdd={(way, pair, attach, length) => {
                     const partId = nextId('part', writtenIds)
                     edit({ type: 'addPart', part: { ...EMPTY_PART, id: partId, label: `부위 ${partId.split('_').at(-1)}`,
@@ -814,16 +858,56 @@ export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, onUse
                     })
                   }} /> : null}
               </div>
+              </div>
+              {mode === 'value' ? <BodyValueGauges values={draft.body} trial={dimension} picked={bodyValue} disabled={busy}
+                onPick={setBodyValue} onStart={hold} onPreview={setDimension} onLimit={setLimitNote} onEnd={release} /> : null}
+              {mode === 'size' && plan ? <GameSizeStage plan={plan} size={gameSize} disabled={busy}
+                onStart={hold} onEnd={(size) => release(size && { type: 'gameSize', size })} onLimit={setLimitNote} /> : null}
             </div>
             <details className="bp-pixel-guide"><summary>가이드 1배</summary>
               <canvas ref={one} className="bp-one" width={SIZE} height={SIZE} aria-label="가이드 1배" />
             </details>
-            <figcaption className="hint" aria-live="polite">{limitNote || (angle ? `${angle.label} · 관절 중심으로 끌기 · 화살표 1° · Shift 15°` : selected ? '' : '부위를 고르면 손잡이가 나옵니다.')}</figcaption>
+            <figcaption className="hint" aria-live="polite">{limitNote || caption}</figcaption>
           </figure>
           <p className="hint">{users}</p>
         </section>
-        <SelectionInspector selection={selected} title={chosenSize?.label ?? ''} className="bp-inspector">
-          {chosen && chosenSize ? (
+        <Still held={fixedFit !== null} seen={onSides}><SelectionInspector selection={inspected} title={mode === 'part' ? chosenSize?.label ?? '' : mode === 'value' ? pickedValue?.label ?? '' : MODES[mode]} className="bp-inspector">
+          {mode === 'size' ? (
+            <GameSizeField key={`${view.hash}-game-size`} size={gameSize} busy={busy}
+              onChange={(size) => edit({ type: 'gameSize', size })} onWhy={setGameSizeWhy} />
+          ) : mode === 'value' ? pickedValue ? (
+            <div className="bp-group" role="group" aria-label={`체형 값 ${pickedValue.label}`}>
+              {dimensionField(`${pickedValue.label} 최소`, pickedValue.min, 0, pickedValue.value, (min) => edit({ type: 'body', id: pickedValue.id, min, max: pickedValue.max, value: pickedValue.value }), true)}
+              {dimensionField(`${pickedValue.label} 기본`, pickedValue.value, pickedValue.min, pickedValue.max, (value) => edit({ type: 'body', id: pickedValue.id, min: pickedValue.min, max: pickedValue.max, value }))}
+              {dimensionField(`${pickedValue.label} 최대`, pickedValue.max, pickedValue.value, Infinity, (max) => edit({ type: 'body', id: pickedValue.id, min: pickedValue.min, max, value: pickedValue.value }))}
+              <p className="hint">함께 바뀌는 부위 · {boundText(pickedValue.id) || '없음'}</p>
+            </div>
+          ) : null : mode === 'chain' ? (
+            <div className="bp-group" role="group" aria-label="사슬">
+              <div className="bp-grid">
+                <label>종류<select aria-label="사슬 종류" value={chain.kind} onChange={(e) => setChain({ ...chain, kind: e.target.value as NewChain['kind'] })}>{CHAIN_KINDS.map((k) => <option key={k} value={k}>{CHAIN_WORDS[k]}</option>)}</select></label>
+                <label>나누기<select aria-label="사슬 나누기" value={chain.spread} disabled={chain.kind !== 'segments'} onChange={(e) => setChain({ ...chain, spread: e.target.value as NewChain['spread'] })}><option value="even">고르게</option><option value="tip">끝으로 갈수록 크게</option></select></label>
+                <label className="bp-check"><input type="checkbox" aria-label="사슬 좌우 짝" checked={chain.pair} onChange={(e) => setChain({ ...chain, pair: e.target.checked })} />좌우 짝</label>
+                <details className="bp-ids"><summary className="hint">영문 이름 · 비우면 자동</summary>
+                  <label>영문 이름<input className="input" aria-label="사슬 이름" value={chain.name} placeholder="자동" onChange={(e) => setChain({ ...chain, name: e.target.value })} /></label>
+                </details>
+              </div>
+              {chain.kind === 'wing' ? <div className="bp-line" role="group" aria-label="누르면 넣을 곳">
+                <span className="hint">누르면 넣을 곳</span>
+                {([[false, '부위'], [true, '날개 막']] as const).map(([web, word]) =>
+                  <button key={word} type="button" className="ed-btn-sm bp-pick-to" aria-pressed={webPick === web} onClick={() => setWebPick(web)}>{word}</button>)}
+              </div> : null}
+              <p className="hint bp-chain-picked">{chain.parts.map(labelOf).join(', ') || '모형이나 나무에서 부위를 누르세요.'}{chain.kind === 'wing' && chain.web.length ? ` · 막 ${chain.web.map(labelOf).join(', ')}` : ''}</p>
+              <button type="button" className="ed-btn-sm" disabled={busy}
+                onClick={() => edit({ type: 'chain', chain: { ...chain, name: chain.name || nextId('chain', chainNames) } }, () => setChain(EMPTY_CHAIN))}>사슬 만들기</button>
+              {chainRows.length ? chainRows.map(({ chain: name, label }) => (
+                <div key={name} className="bp-line">
+                  <span>{label}</span>
+                  <button type="button" className="ed-btn-sm" disabled={busy} aria-label={`사슬 ${label} 빼기`} onClick={() => edit({ type: 'removeChain', name })}>빼기</button>
+                </div>
+              )) : <p className="hint">사슬 없음</p>}
+            </div>
+          ) : chosen && chosenSize ? (
             <div className="bp-group" role="group" aria-label="고른 부위">
               <label className="bp-line">부위 이름
                 <input key={`${view.hash}-${chosenSize.id}`} className="input" defaultValue={chosenSize.label} disabled={busy}
@@ -842,14 +926,16 @@ export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, onUse
               {dimensionField('길이 배율', chosenSize.size.length, ...SIZE_RANGE, (n) => setSize('length', n))}
               {dimensionField('굵기 배율', chosenSize.size.thick, ...SIZE_RANGE, (n) => setSize('thick', n))}
               {placement?.depth ? dimensionField('폭', 1, 0.3, 3, (depth) => edit({ type: 'place', part: chosenSize.id, depth })) : null}
+              {placement?.attach != null ? dimensionField('붙는 자리', placement.attach, 0, 1, (attach) => edit({ type: 'place', part: chosenSize.id, attach })) : null}
+              {placement?.across ? dimensionField('벌림', 1, 0, 2, (across) => edit({ type: 'place', part: chosenSize.id, across })) : null}
+              {unseen.length ? <p className="hint">{unseen.join(', ')} · 보는 쪽을 바꾸면 끌 수 있습니다.</p> : null}
               {rightSize ? <p className="hint">오른쪽에 저장된 배율 · 길이 ×{rightSize.length} · 굵기 ×{rightSize.thick}</p> : null}
               {rightSize || chosenSize.size.length !== 1 || chosenSize.size.thick !== 1 ? <button type="button" className="ed-btn-sm"
                 disabled={busy} onClick={() => edit({ type: 'size', part: chosenSize.id, length: 1, thick: 1 })}>×1로 되돌리기</button> : null}
               {boundValues.map((b) => <div key={b.id}>
                 {dimensionField(`체형 값 · ${b.label}`, b.value, b.min, b.max,
                   (value) => edit({ type: 'body', id: b.id, min: b.min, max: b.max, value }), true)}
-                <p className="hint">함께 바뀌는 부위 · {rows.filter((r) => partBindings(document, r.id).has(b.id))
-                  .map((r) => `${r.label}${r.pair ? ' (좌우)' : ''}`).join(', ')}</p>
+                <p className="hint">함께 바뀌는 부위 · {boundText(b.id)}</p>
               </div>)}
               <details key={chosenSize.id} className="bp-part-details">
                 <summary>치수 고르기 · 관절 · 닿는 곳 · 부위 빼기</summary>
@@ -890,7 +976,7 @@ export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, onUse
               </details>
             </div>
           ) : <p className="hint">나무에서 부위 먼저</p>}
-        </SelectionInspector>
+        </SelectionInspector></Still>
       </div>
   </>
   const leave = (open: () => void): boolean => {
