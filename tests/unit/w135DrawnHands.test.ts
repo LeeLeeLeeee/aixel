@@ -4,7 +4,7 @@ import { behindDrawing, drawnHands } from '../../src/core/stages/poseHands'
 
 const at = (x: number, y: number) => ({ x, y })
 const cut = (left: [number, number], right: [number, number], found?: [number, number][], nearer: 'hand_l' | 'hand_r' = 'hand_r') =>
-  ({ model: { hand_l: at(...left), hand_r: at(...right) }, nearer, ...(found && { found: found.map(([x, y]) => at(x, y)) }) })
+  ({ model: { hand_l: at(...left), hand_r: at(...right) }, shoulders: { hand_l: 20, hand_r: 20 }, nearer, ...(found && { found: found.map(([x, y]) => at(x, y)) }) })
 
 describe('W135 그림에서 찾은 손을 캐릭터의 손에 잇는다', () => {
   it('찾은 순서와 상관없이 정면은 화면 반대쪽, 뒤는 같은 쪽 손이 된다', () => {
@@ -25,6 +25,11 @@ describe('W135 그림에서 찾은 손을 캐릭터의 손에 잇는다', () => 
   it('W146: 순서가 뒤집힌 채 다시 받은 컷은 모형을 따른다', () => {
     const cuts = [cut([37, 36], [17, 43], [[34, 40], [20, 41]]), cut([37, 40], [17, 36], [[20, 37], [34, 40]]), cut([37, 41], [17, 37], [[34, 40], [20, 38]])]
     expect(drawnHands(cuts, 52)[1]).toEqual({ hand_l: at(34, 40), hand_r: at(20, 37) })
+  })
+
+  it('W146: 끝까지 안 보인 먼 손은 어깨 높이 차만큼 내려온다', () => {
+    const side = { ...cut([28, 23], [28, 40], [[28, 35]]), shoulders: { hand_l: 5, hand_r: 20 } }
+    expect(drawnHands([side], 62)).toEqual([{ hand_l: at(28, 33), hand_r: at(28, 35) }])
   })
 
   it('못 찾은 손은 다른 컷에서 그 손이 어긋난 만큼 옮긴다', () => {
