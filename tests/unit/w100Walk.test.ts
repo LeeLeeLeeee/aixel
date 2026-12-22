@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { blankImage, decodePng } from '../../src/core/png'
 import type { AiPlanCut } from '../../src/shared/motionPlan'
-import { oppositeSupport, walkMask, walkMetrics, walkName, walkNotes } from '../../src/core/stages/walkChecks'
+import { drawnSupport, oppositeSupport, turnedWalk, walkMask, walkMetrics, walkName, walkNotes } from '../../src/core/stages/walkChecks'
 
 it('걷기만 검사하고 알파 128 미만의 빈 컷을 건너뛴다', () => {
   expect(['사람형 걷기', '걸음', 'Walk', '뛰기', '대기'].map(name => walkName.test(name))).toEqual([true, true, true, false, false])
@@ -41,10 +41,11 @@ it.each([
   expect(walkNotes(frames, true)).toEqual(notes.map(text => ({ cutId: '1', level: 'note', text: expect.stringContaining(text) })))
 })
 
-const feet: Record<string, { footY: (number | null)[]; supportFoot?: ('left' | 'right' | null)[] }> = JSON.parse(readFileSync(join(images, 'feet.json'), 'utf8'))
+const feet: Record<string, { footY: (number | null)[]; supportFoot?: ('left' | 'right' | null)[]; feet?: { x: number; y: number }[][] }> = JSON.parse(readFileSync(join(images, 'feet.json'), 'utf8'))
 const plan: AiPlanCut[] = JSON.parse(readFileSync(join(images, 'A3-plan.json'), 'utf8'))
 
-it.each(['A', 'B', 'A2', 'B2', 'A3'])('%s 실제 계획과 받은 밑창이 반대인 컷만 찾는다', name => {
+// 정답은 확대한 그림에서 눈으로 읽었다(W140). A 8번처럼 가리기 어려운 컷은 보류한다.
+it.each([['A', [4, 6]], ['B', [4]], ['A2', []], ['B2', [2, 3, 4, 6, 7, 8]], ['A3', [4, 7]]] as const)('%s 실제 계획과 받은 밑창이 반대인 컷만 찾는다', (name, wrong) => {
   const { footY, supportFoot } = feet[name]
   const swapped = footY.flatMap((y, i) => {
     if (y === null) return []
@@ -52,7 +53,14 @@ it.each(['A', 'B', 'A2', 'B2', 'A3'])('%s 실제 계획과 받은 밑창이 반�
     const cut = supportFoot ? { grounded: true, supportFoot: supportFoot[i] ?? undefined } : plan[i]
     return oppositeSupport(mask, cut, { footY: y }, 62, 's') ? [i + 1] : []
   })
-  expect(swapped).toEqual(name === 'A3' ? [4, 7] : [])
+  expect(swapped).toEqual(wrong)
+})
+
+it('손과 가방 사이가 벌어진 W136 정면에서 반대로 디딘 1~4컷을 찾는다', () => {
+  const { footY, supportFoot, feet: found } = feet.W136
+  const read = footY.map((y, i) => drawnSupport(walkMask(String(i + 1), decodePng(readFileSync(join(images, `W136-final-${i + 1}.png`))))!,
+    { grounded: true, supportFoot: supportFoot![i]! }, { footY: y!, feet: found![i] }, 54, 's')?.opposite)
+  expect(read).toEqual([true, true, true, true, false, false])
 })
 
 it('정면과 뒷면은 좌우가 반대이고 측면, 대각선, 방향 미확인, 공중, 디딤발 미지정은 보류한다', () => {
@@ -82,7 +90,8 @@ function legs(bottom = 14, raised = 10, mirror = false) {
 it('양발을 모두 검출하면 footY는 낮은 발이며 양발의 위치와 바닥을 대조한다', () => {
   const both = { footY: 14, feet: [{ x: 13, y: 10 }, { x: 4, y: 14 }] }
   expect(oppositeSupport(legs(), plan[3], both, 14, 's')).toEqual({ raised: 10, standing: 14 })
-  expect(oppositeSupport(legs(), plan[3], { footY: 14 }, 14, 's')).toBeNull()
+  expect(oppositeSupport(legs(), plan[3], { footY: 14 }, 14, 's')).toBeTruthy()
+  expect(oppositeSupport(legs(), plan[3], { footY: 10 }, 14, 's')).toBeNull()
   expect(oppositeSupport(legs(14, 10, true), plan[3], both, 14, 's')).toBeNull()
   expect(oppositeSupport(legs(14, 10, true), plan[6], { footY: 14, feet: [{ x: 4, y: 10 }, { x: 13, y: 14 }] }, 14, 's')).toBeTruthy()
   expect(oppositeSupport(legs(14, 13), plan[3], { footY: 14 }, 14, 's')).toBeNull()
@@ -98,10 +107,28 @@ it('양발이 10행에 닿거나 11행에 뜨고 소품만 아래로 이어지�
   expect(oppositeSupport(prop, plan[3], both, 15, 's')).toBeNull()
 })
 
-it('다리가 교차하거나 밑창이 끊기거나 가는 선이나 다른 물체가 있으면 보류한다', () => {
-  for (const [row, left, right, value] of [[5, 7, 11, 1], [12, 2, 7, 0], [13, 2, 6, 0], [14, 15, 16, 1]]) {
+it('밑창이 끊기거나 가는 선이나 다른 물체가 있으면 보류한다', () => {
+  for (const [row, left, right, value] of [[12, 2, 7, 0], [13, 2, 6, 0], [14, 15, 16, 1]]) {
     const mask = legs()
     mask.legs.subarray(row * mask.width).fill(value, left, right)
     expect(oppositeSupport(mask, plan[3], { footY: 14, feet: [{ x: 4, y: 14 }, { x: 13, y: 10 }] }, 14, 's')).toBeNull()
   }
+})
+
+it('다리 위쪽이 붙거나 손과 몸 사이가 벌어져도 밑창부터 읽는다', () => {
+  const both = { footY: 14, feet: [{ x: 4, y: 14 }, { x: 13, y: 10 }] }
+  const mask = legs()
+  mask.legs.subarray(5 * mask.width).fill(1, 7, 11)
+  expect(oppositeSupport(mask, plan[3], both, 14, 's')).toBeTruthy()
+  // 두 발의 자리가 윤곽과 어긋나면 보류한다.
+  expect(oppositeSupport(mask, plan[3], { footY: 14, feet: [{ x: 13, y: 14 }, { x: 4, y: 10 }] }, 14, 's')).toBeNull()
+  expect(drawnSupport(mask, plan[6], both, 14, 's')).toEqual({ opposite: false, raised: 10, standing: 14 })
+})
+
+it('읽은 컷이 모두 반대이고 두 발이 번갈아 디디면 절뚝이지 않는 걸음으로 본다', () => {
+  const cuts = (opposite: boolean[]) => opposite.map((value, i) => ({ supportFoot: i < 3 ? 'left' as const : 'right' as const, opposite: value }))
+  expect(turnedWalk(cuts([true, true, true, true, true, true]))).toBe(true)
+  expect(turnedWalk(cuts([true, true, true, true, false, false]))).toBe(false)
+  expect(turnedWalk(cuts([true, true, true]))).toBe(false)
+  expect(turnedWalk([])).toBe(false)
 })
