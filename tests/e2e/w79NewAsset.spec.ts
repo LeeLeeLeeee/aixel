@@ -159,7 +159,7 @@ test('게임 기본 화풍의 과거 판, 자세 참고, 붙여넣기, 화풍 �
         await button(page, method).click()
         await expect(styleButton(page)).toBeDisabled()
         await expect(styleButton(page)).toContainText('고르지 않음')
-        await expect(page.locator('#new-style-status')).toContainText('픽셀에서만')
+        await expect(page.locator('#new-style-status')).toContainText('픽셀·2D 그림에서 사용')
       }
       await button(page, '픽셀').click()
       await button(page, '이펙트').click()
