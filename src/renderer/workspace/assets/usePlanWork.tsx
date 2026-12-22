@@ -111,7 +111,10 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
   const [, refresh] = useState(0)
   const cuts = queue.pending ?? plan?.cuts ?? []
   const planKey = JSON.stringify(cuts)
-  const problems = limits && plan?.state === 'ready' ? planProblems(cuts, limits) : []
+  const settled = a.view?.confirmedSame && !queue.pending
+  const problems = limits && plan?.state === 'ready'
+    ? planProblems(cuts, limits).filter(p => !settled || p.field !== 'poseText' || p.text !== '자세 글 없음')
+    : []
   const drawn = !!a.view?.draftHash
   const sel = cuts.find(({ cutId }) => cutId === selected) ?? cuts[0] ?? null
   const selIndex = sel ? cuts.indexOf(sel) : -1

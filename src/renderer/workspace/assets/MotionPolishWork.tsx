@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { PoseSession } from '../../../shared/motionPose'
 import type { MotionGroup, MotionView, PolishView } from '../../../shared/motions'
+import { partNamesIn } from '../../../shared/partNames'
+import { DIRECTION_WORDS } from '../../../shared/rig'
 import type { PolishJob, RunView } from '../../../shared/runs'
 import type { StageTarget } from '../../../shared/stages'
 import { RunButton, useRunChoice } from '../../common/RunChoice'
@@ -32,7 +34,7 @@ interface Props {
 
 type Frame = PolishView['frames'][number]
 const failures = (f: Frame) => Object.entries(f.checks).filter(([, n]) => n > 0).map(([name, n]) => name + ' ' + n)
-const problems = (f: Frame) => [...failures(f), ...(f.foreign ? [`팔레트 밖 색 ${f.foreign}칸`] : []), ...f.notices]
+const problems = (f: Frame) => [...failures(f), ...(f.foreign ? [`팔레트 밖 색 ${f.foreign}칸`] : []), ...f.notices.map(note => partNamesIn(note))]
 const active = (run: RunView) => run.state === 'running' || run.state === 'queued'
 const progress = (run: RunView) => run.state === 'queued' ? 'AI 대기 중' : run.task.kind === 'check' ? '검토 중'
   : run.progress.total ? `↻ ${run.progress.done ?? 0}/${run.progress.total}` : '다듬는 중'
@@ -116,9 +118,9 @@ export function MotionPolishWork(props: Props) {
       const state = !d.stageId ? '부위 판 대기' : current ? progress(current) : history.some(waiting) ? '받기 전'
         : history[0]?.state === 'failed' ? '실패' : history[0]?.state === 'canceled' ? '멈춤' : received ? '결과' : '초안'
       return <button key={d.dir} disabled={!!busy || !d.stageId} aria-pressed={dir === d.dir}
-        onClick={() => d.stageId && props.open(d.stageId)}>{d.dir} · {state}</button>
+        onClick={() => d.stageId && props.open(d.stageId)}>{DIRECTION_WORDS[d.dir]} · {state}</button>
     })}</nav>
-    <div role="status">{busy || (live ? `${dir ?? name} · ${progress(live)}` : props.note)}
+    <div role="status">{busy || (live ? `${dir ? DIRECTION_WORDS[dir] : name} · ${progress(live)}` : props.note)}
       {stopped && !live && (last.failure?.reason ?? '실행을 멈췄습니다.')}
       {error && <span role="alert">{error}</span>}
     </div>
@@ -132,7 +134,7 @@ export function MotionPolishWork(props: Props) {
       </>}
       <button disabled={!!busy} onClick={props.discard}>버리기</button>
       <button className="primary" disabled={!!busy || !data || candidate.reading || !candidate.picks} onClick={props.take}>
-        {dir} {pending.task.kind === 'stage' && pending.task.polish?.cuts.length}컷 받기</button>
+        {dir && DIRECTION_WORDS[dir]} {pending.task.kind === 'stage' && pending.task.polish?.cuts.length}컷 받기</button>
     </section>}
     {!pending && !live && foreign > 0 && view?.draftHash && <section role="alert">
       팔레트 밖 색 {foreign}칸
@@ -224,24 +226,24 @@ function MotionReview({ target, view, runs, busy, act }: Pick<Props, 'target' | 
     const result = review
       ? await window.aixelMotions.reviewGroup(target, group.hash, { type: 'cli', choice: pick.choice })
       : await window.aixelMotions.confirmGroup(target, group.hash, issues > 0, reason)
-    const done = ready.filter(d => result.completed.includes(d.dir)).map(d => review ? d.dir : `${d.name} ${d.nextVersion}판`)
+    const done = ready.filter(d => result.completed.includes(d.dir)).map(d => review ? DIRECTION_WORDS[d.dir] : `${d.name} ${d.nextVersion}판`)
     tell([done.length ? (review ? '검토 요청 · ' : '확정 · ') + done.join(' · ') : '',
-      ...result.failed.map(d => `${d.dir} 실패 · ${d.error}`)].filter(Boolean).join(' · '))
+      ...result.failed.map(d => `${DIRECTION_WORDS[d.dir]} 실패 · ${d.error}`)].filter(Boolean).join(' · '))
     return window.aixelMotions.open(target)
   })
   return <section aria-label="검토와 확정">
     {error && <span role="alert">{error}</span>}
     {message && <span>{message}</span>}
     {view.review && <details><summary>그림 검토 · {view.review.tool}</summary>{view.review.report}</details>}
-    {!!group?.waiting.length && <span>{group.waiting.join(' · ')} 방향 기다림</span>}
+    {!!group?.waiting.length && <span>{group.waiting.map(d => DIRECTION_WORDS[d]).join(' · ')} 방향 기다림</span>}
     {!!ready.length && <>
       <span>{ready.map(d => `${d.name} ${d.nextVersion}판`).join(' · ')}</span>
-      {!!eligible.length && <RunButton pick={pick} label={single.size > 1 ? eligible.map(d => d.dir).join(' · ') + ' 검토 요청' : '검토 요청'}
+      {!!eligible.length && <RunButton pick={pick} label={single.size > 1 ? eligible.map(d => DIRECTION_WORDS[d.dir]).join(' · ') + ' 검토 요청' : '검토 요청'}
         title="그림만 보고 동작이 읽히는지 봅니다" disabled={!!busy || !!pick.why} onClick={() => submit(true)} />}
       {single.size > 1 && <span>검토 모델을 바꾸면 다른 방향을 검토할 수 있습니다.</span>}
-      {mixed.map(d => <span key={d.dir}>{d.dir} · 독립 검토 불가 · 두 모델이 모두 그려서 검토 없이 확정할 수 있습니다.</span>)}
-      {blocked.map(d => <span key={d.dir} role="alert">{d.dir} 방향의 자세와 결과를 확인해 주세요.</span>)}
-      {refused.map(d => <span key={d.dir}>{d.dir} · {d.reviewNo}</span>)}
+      {mixed.map(d => <span key={d.dir}>{DIRECTION_WORDS[d.dir]} · 독립 검토 불가 · 두 모델이 모두 그려서 검토 없이 확정할 수 있습니다.</span>)}
+      {blocked.map(d => <span key={d.dir} role="alert">{DIRECTION_WORDS[d.dir]} 방향의 자세와 결과를 확인해 주세요.</span>)}
+      {refused.map(d => <span key={d.dir}>{DIRECTION_WORDS[d.dir]} · {d.reviewNo}</span>)}
       {needsReason && <input aria-label="확정 까닭" placeholder="확정 까닭" value={reason} onChange={e => explain(e.target.value)} />}
       {issues > 0 && <span>지적 {issues}건{skip && ' · 검토 없이 확정'}</span>}
       <button className="primary" disabled={!!busy || !!blocked.length || (needsReason && !reason.trim())} onClick={() => submit(false)}>

@@ -203,10 +203,11 @@ export async function runKindFinishing(prepared: PreparedStageRun, dir: string, 
   const source = prepared.baseDocument
   if (!source) throw new Error('마무리할 그림을 먼저 넣어 주세요.')
   const check = task.kind === 'check'
-  const base = ctx.id === '06-poses' && prepared.worker.type === 'app' && !check && prepared.aiDraft?.from === 'document'
+  const rotated = ctx.id === '06-poses' && prepared.worker.type === 'app' && !check && prepared.aiDraft?.from === 'document'
     ? await rotateItemPoses(asset, decodePng(await framePng(asset, source)), source.finish?.kind === 'item' ? source.finish.grip : null,
       structuredClone(prepared.aiDraft.document))
-    : source
+    : null
+  const base = rotated?.document ?? source
   let document: PixelDocument = base
   let checks: StageCheck[]
   const skipped: SkippedCheck[] = []
@@ -258,6 +259,7 @@ export async function runKindFinishing(prepared: PreparedStageRun, dir: string, 
       if (bytes) kind.review.push({ label, blob: await asset.blobs.put(bytes, 'png') })
     }
   }
+  if (rotated) checks.push(...rotated.checks)
   if (check && persist) await graphLock(asset, async () => {
     guard?.()
     options.signal?.throwIfAborted()

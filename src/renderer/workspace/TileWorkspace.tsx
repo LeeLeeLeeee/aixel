@@ -772,7 +772,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
         </> : null}
       </aside> : null}
       {pieceGrid ? <PieceGrid pieces={sheetPieces} picked={finish ? picked : cut?.id ?? null} uses={useCount} counted={placements.length > 0}
-        columns={finish?.tiles.length === 16 ? 4 : undefined} onPick={pickItem}>
+        lastIsLower={finish?.tiles.length === 47 && !!finish.lower} columns={finish?.tiles.length === 16 ? 4 : undefined} onPick={pickItem}>
         {finish ? <TilesetVariantRows finish={finish} names={variantNames} picked={picked} preview={previewOf}
           uses={placements.length ? useCount : undefined} why={finishWhy}
           onPick={pickItem} onAdd={changeVariant} /> : null}

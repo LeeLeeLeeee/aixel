@@ -143,3 +143,6 @@
 .dw-cleanup-review { flex: 0 1 420px; min-width: 260px; overflow: auto; padding: 0 8px; }
 .dw-cleanup-review > .run-actions { position: sticky; top: 0; z-index: 1; padding-block: 4px; background: var(--ws-canvas-background, #191919); }
 .dw-touch-canvas > .card { align-self: flex-start; }
+
+.dw-request-form { display: grid; gap: 8px; }
+.dw-request-form textarea { display: block; width: 100%; box-sizing: border-box; }
