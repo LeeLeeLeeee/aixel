@@ -214,7 +214,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
   const [building, setBuilding] = useState<{ name: string; dir: Direction | null } | null>(null)
   /** The AI that draws the new motion's cuts, as on the old 「이 캐릭터에 만들기」. */
   const runChoice = useRunChoice('none', null, { root, assetId })
-  const { runs, read: runsRead } = useAssetRunsRead(root, assetId)
+  const { runs, read: runsRead, failed: runsFailed } = useAssetRunsRead(root, assetId)
   /** The runs as now, for answers that come after the render they were asked in (the build's settling). */
   const runsNow = useRef(runs)
   runsNow.current = runs
@@ -812,6 +812,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
     target: motionTarget, view: motion?.stageId === motionStage ? motion : null, run: motionRun, last: stageRuns[0] ?? null,
     // Whether a drawn sheet is kept is known from both: until then nothing is drawn (and paid for) again.
     reading: motion?.stageId !== motionStage ? (motionError?.stageId === motionStage ? motionError.reason : '동작 읽는 중') : runsRead ? null : '실행 기록 읽는 중',
+    runsFailed,
     busy, setBusy, setNote: (text) => setNote(text), clearNote: () => setNoteAt(null), workerWhy: runChoice.why,
     worker: () => { saveTool(runChoice.choice.tool); return { type: 'cli', choice: runChoice.choice } },
     onView: takeView, onFrames: () => setOpened((n) => n + 1),
@@ -1670,7 +1671,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
         {openPose && <button type="button" className="ws-btn" disabled={!!rescueWhy} title={rescueWhy ?? undefined} onClick={openPose}>자세</button>}
         {plan.bar}
         {savedSheet && plan.next && <button type="button" className="ws-btn" disabled={!!plan.next.disabledWhy}
-          title={plan.next.disabledWhy ?? undefined} onClick={plan.next.run}>그림 새로 만들기</button>}
+          title={plan.next.disabledWhy ?? undefined} onClick={plan.next.run}>{plan.next.id === 'read-runs' ? plan.next.label : '그림 새로 만들기'}</button>}
         {redrawCuts.length > 0 && <button type="button" className="ws-btn" disabled={!!(rescueWhy ?? runChoice.why)}
           title={rescueWhy ?? runChoice.why ?? undefined} onClick={() => setAsk({ frameIds: redrawCuts, overwrite: false })}>
           다시 그리기 · {redrawCuts.length}컷</button>}
@@ -1821,6 +1822,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
   }
   if (place.kind === 'new') slots.side = sendBox
   if (note && note.at === placeKey(place) && !live) slots.state = note.text
+  if (slots.next?.id === 'read-runs') slots.state = plan.state
   if (plan.saveError) slots.state = plan.saveError
   // Several motions going on at once: said and stopped in the same two places as one motion being made.
   if (rebuild?.going && !sendOpen && !ask && (place.kind === 'motion' || (place.kind === 'new' && !job?.running))) {

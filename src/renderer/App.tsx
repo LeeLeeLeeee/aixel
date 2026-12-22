@@ -306,6 +306,10 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
       {child}
     </LibraryEditorMenuContext.Provider>
   )
+  // W144: `open` may wait for the asset's stages. Its late answer is dropped once the person opened or went to something else.
+  const opens = useRef(0)
+  const dropOpen = useCallback((): void => { opens.current += 1 }, [])
+  useEffect(dropOpen, [dropOpen, screen, root])
   const open = (t: OpenTarget, fromLibrary?: boolean): void => {
     if (t.stageId === EFFECT_VALUES_STAGE) return setScreen({
       kind: 'editor', assetId: t.assetId, stageId: t.stageId, note: t.note
@@ -315,7 +319,9 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
       fromLibrary, materialRedoReason: t.materialRedoReason })
     if (!library) return
     // The row did not know its stages yet: ask, then open the stage screen, or the editor for an asset without stages.
+    const asked = ++opens.current
     void window.aixelStages.listStages({ root: library.root, assetId: t.assetId }).then((r) => {
+      if (asked !== opens.current) return
       const status = r.ok ? assetStatus(r.stages, []) : null
       if (status?.openStageId) open({ ...t, stageId: status.openStageId }, fromLibrary)
       else setScreen({ kind: 'editor', assetId: t.assetId, stageId: null })
@@ -486,7 +492,7 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
   const origin = screen.kind === 'editor' ? screen.back : screen
   const fromBatch = origin?.kind === 'stage' && origin.fromBatch === true
   const materialRedoReason = origin?.kind === 'stage' ? origin.materialRedoReason : undefined
-  const libraryPane = <Library hidden={!!materialRedoReason} result={result} onResult={setResult} onOpen={(t) => open(t, true)}
+  const libraryPane = <Library hidden={!!materialRedoReason} result={result} onResult={setResult} onOpen={(t) => open(t, true)} onMoved={dropOpen}
     onOpenDesign={({ assetId, stageId }) => {
       if (stageId) setScreen({ kind: 'stage', assetId, stageId, note: null, fromBatch: true })
     }}

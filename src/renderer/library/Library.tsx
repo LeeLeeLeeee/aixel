@@ -140,9 +140,9 @@ function useStageViews(library: LibraryView | null): { views: Map<string, StageV
 
 export type { LibTab } from './LibraryEditorFrame'
 
-export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpenDoc, onMotionBoard, bodies, onOpenBody, onBodiesChanged, onOpenPalette, onOpenCleanupPath, taskOrder, setTaskOrder, initialDesign, initialBody, initialDoorWall, sketchId, sketchVisit, initialTab, showList, onSketch }: {
+export function Library({ hidden, result, onResult, onOpen, onMoved, onOpenDesign, onOpenDoc, onMotionBoard, bodies, onOpenBody, onBodiesChanged, onOpenPalette, onOpenCleanupPath, taskOrder, setTaskOrder, initialDesign, initialBody, initialDoorWall, sketchId, sketchVisit, initialTab, showList, onSketch }: {
   onMotionBoard: () => void
-  hidden?: boolean; result: LibraryResult | null; onResult: (r: LibraryResult) => void; onOpen: (t: OpenTarget) => void; onOpenDoc: (kind: MannequinDocKind, id: string) => void
+  hidden?: boolean; result: LibraryResult | null; onResult: (r: LibraryResult) => void; onOpen: (t: OpenTarget) => void; /** W144: another tab, the new-asset form or a style was shown. */ onMoved: () => void; onOpenDoc: (kind: MannequinDocKind, id: string) => void
   onOpenDesign?: (t: OpenTarget) => void
   /** M11b 몸 틀: the library's plans (new characters pick one), opening a user plan, and reading them again. */
   bodies: BodyPlanList | null; onOpenBody: (id: string) => void; onBodiesChanged: () => void
@@ -204,6 +204,7 @@ export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpen
   const [styleRev, setStyleRev] = useState(0)
   const [savedStyle, setSavedStyle] = useState<LibraryStyle | null>(null)
   const [styleEditor, setStyleEditor] = useState<{ target?: StyleTarget; fromForm?: boolean; showUsage?: boolean } | null>(null)
+  useEffect(onMoved, [onMoved, tab, page.making, styleEditor])
   const closeStyle = (): void => {
     setStyleRev((rev) => rev + 1)
     setStyleEditor(null)

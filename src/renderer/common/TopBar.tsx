@@ -30,10 +30,15 @@ export function useAssetRuns(root: string, assetId: string): RunView[] {
   return useAssetRunsRead(root, assetId).runs
 }
 
-/** `read` is false until the asset's saved runs have come: an empty list then says nothing yet. */
-export function useAssetRunsRead(root: string, assetId: string): { runs: RunView[]; read: boolean } {
+/**
+ * `read` is false until the asset's saved runs have come: an empty list then says nothing yet.
+ * W144: `failed` is set when they could not be read (`read` stays false), with a way to read them again.
+ */
+export function useAssetRunsRead(root: string, assetId: string): { runs: RunView[]; read: boolean; failed: { error: unknown; again: () => void } | null } {
   const [runs, setRuns] = useState<RunView[]>([])
   const [readKey, setReadKey] = useState<string | null>(null)
+  const [failure, setFailure] = useState<{ key: string; error: unknown } | null>(null)
+  const [attempt, setAttempt] = useState(0)
   const key = JSON.stringify([root, assetId])
   useEffect(() => {
     let live = true
@@ -41,7 +46,7 @@ export function useAssetRunsRead(root: string, assetId: string): { runs: RunView
       if (!live) return
       setRuns(list)
       setReadKey(key)
-    }, () => undefined)
+    }, (error: unknown) => { if (live) setFailure({ key, error }) })
     const off = window.aixelRuns.onRunChanged((run) => {
       // Asset ids are unique; the root may be written another way (resolved path), so only the id is compared.
       if (!isAssetRun(run) || run.target.assetId !== assetId) return
@@ -51,8 +56,12 @@ export function useAssetRunsRead(root: string, assetId: string): { runs: RunView
       live = false
       off()
     }
-  }, [root, assetId])
-  return { runs, read: readKey === key }
+  }, [root, assetId, attempt])
+  const again = (): void => {
+    setFailure(null)
+    setAttempt((n) => n + 1)
+  }
+  return { runs, read: readKey === key, failed: failure?.key === key ? { error: failure.error, again } : null }
 }
 
 export interface Crumb {
