@@ -24,7 +24,7 @@ import type { AssetInputChoice } from '../../src/shared/assetInputs'
 import { MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, type TilesetSettings, type TileView } from '../../src/shared/tileKinds'
 import type { RunStartRequest } from '../../src/shared/runs'
 import { frameFaults } from './frameFaults'
-import { openNewAsset, pickTool } from './newAsset'
+import { inPanel, openNewAsset, openPart, pickIn, pickTool } from './newAsset'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { lnFixture } from './w74LnFixture'
 import { currentStage, openStage } from './w82Tabs'
@@ -119,7 +119,9 @@ test('라이브러리와 새 에셋의 재질 목록은 합성 PNG를 쓰거나 
       await openNewAsset(page)
       const form = page.locator('.new-screen')
       await form.getByRole('button', { name: '타일셋', exact: true }).click()
-      await form.getByRole('button', { name: '16px', exact: true }).click()
+      await openPart(page, 'tile')
+      await form.locator('.new-stage-panel').getByRole('button', { name: /16px$/ }).click()
+      await openPart(page, 'upper')
       const upper = form.getByRole('combobox', { name: '위 재질', exact: true })
       for (const { words } of FLOW_CASES) await expect(upper).toContainText(words)
       expect(await files()).toEqual(before)
@@ -147,22 +149,25 @@ test('W84 덮개 (가): 말로 설명 + 빈 곳 → 재질부터 → 마무리 �
         await openNewAsset(page)
         const form = page.locator('.new-screen')
         await form.getByRole('button', { name: '타일셋', exact: true }).click()
-        await form.getByRole('button', { name: '16px', exact: true }).click()
+        await openPart(page, 'tile')
+        await form.locator('.new-stage-panel').getByRole('button', { name: /16px$/ }).click()
         // W84 rfcover: 47장 picked over 재질, then 「빈 곳」: the cover is 16장, 47장 cannot be picked, and the line says why.
-        const layout = form.getByLabel('타일 구성')
-        await form.getByLabel('아래쪽', { exact: true }).selectOption('material')
-        await layout.selectOption('47')
+        await pickIn(page, 'lower', '재질')
+        await pickIn(page, 'layout', '47장 · 여덟 이웃')
         await expect(form).not.toContainText('빈 곳 덮개는 16장만')
-        await form.getByLabel('시점', { exact: true }).selectOption(view)
-        await form.getByLabel('아래쪽', { exact: true }).selectOption('empty')
-        await expect(layout).toHaveValue('16')
-        await expect(layout.locator('option[value="47"]')).toHaveAttribute('disabled', '')
+        await openPart(page, 'view')
+        await form.locator('.new-stage-panel').getByRole('button', { name: new RegExp(`^${FLOW_CASES[i].label}`) }).click()
+        await pickIn(page, 'lower', '빈 곳')
+        await openPart(page, 'layout')
+        await expect(inPanel(page, '16장 · 꼭짓점')).toHaveAttribute('aria-pressed', 'true')
+        await expect(inPanel(page, '47장 · 여덟 이웃')).toBeDisabled()
         await expect(form).toContainText('빈 곳 덮개는 16장만')
-        await layout.scrollIntoViewIfNeeded()
         await shot(page, `cover-layout-${view}`)
+        await openPart(page, 'upper')
         await form.getByRole('combobox', { name: '위 재질', exact: true }).selectOption('')
         await form.getByLabel('위 재질 설명').fill(words)
         await form.locator('#new-request').fill(request)
+        await openPart(page, 'lower')
         await expect(form).toContainText('말로 설명한 위 재질 · 재질부터 만들고 확정 뒤 덮개')
         await pickTool(page, 'codex')
         const make = form.getByRole('button', { name: /^재질부터 만들기/ })

@@ -34,6 +34,12 @@ export async function openStart(page: Page): Promise<void> {
 /** 오른쪽 칸의 단추. 그림 위에도 같은 이름의 고르기가 있을 수 있습니다. */
 export const inPanel = (page: Page, name: string): Locator => page.locator('.new-stage-panel').getByRole('button', { name, exact: true })
 
+/** 그림에서 부품을 고른 뒤 오른쪽 칸의 단추를 누릅니다. */
+export async function pickIn(page: Page, part: string, name: string): Promise<void> {
+  await openPart(page, part)
+  await inPanel(page, name).click()
+}
+
 /** 몸 틀 띠의 「더 보기」에서 고릅니다. */
 export async function pickOtherBody(page: Page, name: string): Promise<void> {
   const others = page.getByRole('group', { name: '몸 틀 선택' })

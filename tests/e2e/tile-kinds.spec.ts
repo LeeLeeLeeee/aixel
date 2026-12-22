@@ -15,7 +15,7 @@ import { pixelDocument } from '../../src/core/stages/pictures'
 import { onboarding, prepareFakeAi, prepareTaskFixture, writeTestSettings } from './taskFixture'
 import { toStageScreen } from './stageScreen'
 import { openStage } from './w82Tabs'
-import { openNewAsset, pickTool } from './newAsset'
+import { openNewAsset, openPart, pickIn, pickTool } from './newAsset'
 import { requirePrereqs } from './prereqs'
 
 requirePrereqs('python', 'onboarding')
@@ -54,27 +54,29 @@ test('tile settings and the pinned material version', async () => {
     await openNewAsset(page)
     const form = page.locator('.new-screen')
     await form.getByRole('button', { name: '재질', exact: true }).click()
-    await expect(form.getByLabel('반복 방향')).toBeVisible()
+    await openPart(page, 'repeat')
+    await expect(form.locator('.new-stage-panel').getByRole('group', { name: '반복 방향' })).toBeVisible()
     // M15c: 한 칸 크기 is picked from common sizes; the game's default comes first.
-    const size = form.getByRole('group', { name: '한 칸 크기' })
+    await openPart(page, 'tile')
+    const size = form.locator('.new-stage-panel')
     await size.getByRole('button', { name: '32px', exact: true }).click()
     await expect(size).toContainText('한 칸 32×32px')
     await size.getByRole('button', { name: /^게임 기본/ }).click()
     await expect(size).toContainText('한 칸 16×16px')
-    await form.getByLabel('반복 방향').scrollIntoViewIfNeeded()
     await shot('1-material')
     await form.getByRole('button', { name: '벽 세트', exact: true }).click()
+    await openPart(page, 'actor')
     await expect(form.getByLabel('견본 방의 캐릭터')).toBeVisible()
-    await form.getByLabel('견본 방의 캐릭터').scrollIntoViewIfNeeded()
     await shot('2-wall')
     await form.getByRole('button', { name: '타일셋', exact: true }).click()
     await form.locator('#new-request').fill('돌바닥이 진흙을 둘러싼 섬')
     await form.locator('#new-name').fill('돌섬')
-    await form.getByLabel('시점', { exact: true }).selectOption('top-down')
-    await form.getByLabel('타일 구성').selectOption('16')
+    await openPart(page, 'view')
+    await form.locator('.new-stage-panel').getByRole('button', { name: /^탑다운/ }).click()
+    await pickIn(page, 'layout', '16장 · 꼭짓점')
+    await openPart(page, 'upper')
     await form.getByRole('combobox', { name: '위 재질', exact: true }).selectOption({ label: '돌바닥 · 1판' })
     await form.getByLabel('아래 재질 설명').fill('짙은 진흙')
-    await form.getByLabel('아래 재질 설명').scrollIntoViewIfNeeded()
     await shot('3-tileset')
     await publish('#827b73')
     // The 01 run goes to Codex alone: the default 「Codex와 agy 둘 다」 would also start the installed agy.
@@ -334,8 +336,10 @@ test('W74 T01b · 확정 재질만 골라 타일셋에 넣고 원래 재질 판 
     const newTileset = async () => {
       await openNewAsset(page)
       await form.getByRole('button', { name: '타일셋', exact: true }).click()
-      await form.getByLabel('시점', { exact: true }).selectOption('top-down')
-      await form.getByLabel('타일 구성').selectOption('16')
+      await openPart(page, 'view')
+      await form.locator('.new-stage-panel').getByRole('button', { name: /^탑다운/ }).click()
+      await pickIn(page, 'layout', '16장 · 꼭짓점')
+      await openPart(page, 'upper')
     }
     await newTileset()
     await expect(upper.getByRole('option', { name: /이끼 바닥/ })).toHaveCount(0)

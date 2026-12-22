@@ -28,7 +28,7 @@ import { layeredEffect, magicCircle } from '../fixtures/layeredEffects'
 import { createLibrary, type Library } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { templateEffect } from '../../src/shared/effectTemplates'
-import { openNewAsset, pickMethod } from './newAsset'
+import { inPanel, openNewAsset, openPart, pickMethod, pickOtherBody } from './newAsset'
 
 type App = Awaited<ReturnType<typeof electron.launch>>
 
@@ -83,7 +83,7 @@ test('4-5: 오른쪽은 새 에셋 양식만, 내보내기·팔레트·경로·�
     // The new-asset form points at the 몸 틀 tab and opens it.
     await tab(page, /^에셋/).click()
     await openNewAsset(page)
-    await side.getByRole('group', { name: '몸 틀 모양' }).getByRole('button', { name: '직접 설명' }).click()
+    await pickOtherBody(page, '몸 틀 없음 (나중에 더할 수 있음)')
     await side.getByRole('button', { name: '그림으로 새 몸 틀' }).click()
     await expect(page.locator('.lib-main').getByRole('form', { name: '몸 그림 요청' })).toBeVisible()
     await expect(page.getByLabel('몸 틀 이름')).toBeFocused()
@@ -94,20 +94,25 @@ test('4-2, 4-8: 그림 방식과 이펙트 시작 방식 선택, 값 이펙트 �
   await withApp('words', async () => {}, async (page) => {
     await openNewAsset(page)
     const side = page.locator('.new-screen')
-    await expect(button(page, '픽셀')).toHaveAttribute('aria-pressed', 'true')
-    await expect(button(page, '2D 그림')).toHaveCount(0)
-    await expect(side).toContainText('2D 그림 · 꺼짐: 2D 캐릭터 그림을 게임에 등록하는 방법이 아직 없습니다.')
-    await button(page, '내 그림 가져오기').click()
+    const methods = page.getByRole('group', { name: '그림 방식' })
+    await button(page, '그림 방식').click()
+    await expect(methods.getByRole('button', { name: '픽셀', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect(methods.getByRole('button', { name: '2D 그림', exact: true })).toBeDisabled()
+    await expect(methods.getByRole('button', { name: '2D 그림', exact: true })).toContainText('2D 캐릭터 그림을 게임에 등록하는 방법이 아직 없습니다.')
+    await methods.getByRole('button', { name: '내 그림 가져오기', exact: true }).click()
     await expect(button(page, '그림 세트 가져오기')).toBeDisabled()
-    await button(page, '3D').click()
+    await pickMethod(page, '3D')
     await expect(button(page, 'GLB 파일 고르기')).toBeVisible()
     await expect(side).not.toContainText('2D 에셋')
 
     await button(page, '소품').click()
-    await expect(button(page, '3D')).toHaveCount(0)
+    await button(page, '그림 방식').click()
+    await expect(methods.getByRole('button', { name: '3D', exact: true })).toBeDisabled()
+    await expect(methods.getByRole('button', { name: '3D', exact: true })).toContainText('3D는 지금 캐릭터만 만들 수 있습니다.')
+    await page.keyboard.press('Escape')
     await expect(side.getByRole('checkbox', { name: '그림자', exact: true })).toHaveCount(0)
-    await expect(side.getByRole('combobox', { name: '시점', exact: true })).toBeVisible()
-    await expect(side).toContainText('3D · 꺼짐: 3D는 지금 캐릭터만 만들 수 있습니다.')
+    await openPart(page, 'view')
+    await expect(side.locator('.new-stage-panel').getByRole('group', { name: '시점' })).toBeVisible()
 
     await button(page, '이펙트').click()
     for (const mode of ['값으로 만들기', '그림으로 만들기', '레이어로 만들기', '스킬 그림 묶음']) {
@@ -119,17 +124,17 @@ test('4-2, 4-8: 그림 방식과 이펙트 시작 방식 선택, 값 이펙트 �
     await expect(side).not.toContainText('시안에서 제안')
 
     await button(page, '타일셋').click()
-    const layout = side.getByLabel('타일 구성')
     // W84 rfcover: a side-view game's tileset starts over 「빈 곳」, which is 16장 only.
-    await expect(layout).toHaveValue('16')
+    await openPart(page, 'layout')
+    await expect(inPanel(page, '16장 · 꼭짓점')).toHaveAttribute('aria-pressed', 'true')
+    await expect(inPanel(page, '47장 · 여덟 이웃')).toBeDisabled()
     await expect(side).toContainText('빈 곳 덮개는 16장만')
-    await layout.selectOption('16')
-    await expect(layout).toHaveValue('16')
-    const lowerMode = side.getByRole('combobox', { name: '아래쪽', exact: true })
-    await expect(lowerMode).toHaveValue('empty')
+    await openPart(page, 'lower')
+    await expect(inPanel(page, '빈 곳')).toHaveAttribute('aria-pressed', 'true')
     await expect(side.getByRole('combobox', { name: '아래 재질', exact: true })).toHaveCount(0)
-    await lowerMode.selectOption('material')
-    for (const [label, material] of [['위 재질', '잔디'], ['아래 재질', '물']]) {
+    await inPanel(page, '재질').click()
+    for (const [part, label, material] of [['upper', '위 재질', '잔디'], ['lower', '아래 재질', '물']]) {
+      await openPart(page, part)
       await expect(side.getByRole('combobox', { name: label, exact: true })).toHaveValue('')
       const description = side.getByRole('textbox', { name: `${label} 설명` })
       await description.fill(material)

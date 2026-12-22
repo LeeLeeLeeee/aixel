@@ -20,7 +20,7 @@ import { createKindAsset, readTileRequest } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { appendDesignCandidates, readCandidates } from '../../src/core/stages/state'
 import type { StageTarget } from '../../src/shared/stages'
-import { openNewAsset } from './newAsset'
+import { openNewAsset, openPart, pickIn } from './newAsset'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { workDir } from './w74Tasks'
 import { currentStage, openStage } from './w82Tabs'
@@ -165,10 +165,11 @@ test('W95 · 상자 안 벽: 재질 에셋을 골라 05까지 확정하고 게�
     await openNewAsset(page)
     await page.locator('#new-profile').selectOption('top-game')
     await button(page, '벽 세트').click()
-    const shape = page.getByRole('group', { name: '벽 모양' })
+    await openPart(page, 'wall')
+    const shape = page.locator('.new-stage-panel').getByRole('group', { name: '벽 모양' })
     await expect(shape.getByRole('button', { name: '상자 안', exact: true })).toHaveAttribute('aria-pressed', 'true')
     await shape.getByRole('button', { name: '앞면만', exact: true }).click()
-    await expect(page.getByLabel('앞면 높이 (칸)')).toBeVisible()
+    await expect(page.getByRole('group', { name: '앞면 높이 (칸)' })).toBeVisible()
     await expect(page.getByLabel('재질', { exact: true })).toHaveCount(0)
     await shape.getByRole('button', { name: '상자 안', exact: true }).click()
     await expect(page.getByLabel('앞면 높이 (칸)')).toHaveCount(0)
@@ -176,6 +177,7 @@ test('W95 · 상자 안 벽: 재질 에셋을 골라 05까지 확정하고 게�
     await shot('00-form-words')
     await page.getByLabel('재질', { exact: true }).selectOption({ label: '세 빛 돌 · 1판' })
     await expect(page.getByText('변형 모두 사용', { exact: true })).toBeVisible()
+    await openPart(page, 'floor')
     await page.getByLabel('견본 방의 바닥').selectOption({ label: '흙바닥' })
     await shot('00-form-material')
     await button(page, '에셋 만들기').click()
@@ -302,6 +304,7 @@ test('W95 · 상자 안 벽: 재질 에셋을 골라 05까지 확정하고 게�
     // W96: 「이 벽에 맞는 문틀 벌 만들기」 opens 새 에셋 as 문틀 벌 with this wall set picked.
     await button(page, '이 벽에 맞는 문틀 벌 만들기').click()
     await expect(page.getByRole('button', { name: '문틀 벌', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await openPart(page, 'wall')
     await expect(page.getByLabel('벽 세트', { exact: true }).locator('option:checked')).toContainText('세 빛 돌 벽')
     await shot('07-문틀-벌로')
     await button(page, '그만두기').click()
@@ -395,16 +398,18 @@ test('W95 · 위에서 본 문틀: 바닥에 눕힘과 오른쪽 방향은 위�
     await openNewAsset(page)
     await page.locator('#new-profile').selectOption('top-game')
     await button(page, '소품').click()
+    await openPart(page, 'exit')
     const floor = page.getByLabel('바닥에 눕힘')
     await expect(floor).toHaveCount(0)
-    await page.getByLabel(/방 출구 문틀/).check()
+    await page.getByRole('checkbox', { name: /방 출구 문틀/ }).check()
     const side = page.getByLabel('문틀 방향')
     await expect(side.locator('option')).toHaveText(['미지정', '위', '아래', '왼쪽', '오른쪽'])
     await floor.check()
     await side.selectOption({ label: '오른쪽' })
     await shotter(page)('07-문틀-바닥에-눕힘')
     // Another view has neither: the box is gone and the right side is dropped with it.
-    await page.getByLabel('시점').selectOption({ label: '옆모습' })
+    await pickIn(page, 'view', '옆모습')
+    await openPart(page, 'exit')
     await expect(floor).toHaveCount(0)
     await expect(side.locator('option')).toHaveText(['미지정', '위', '아래', '옆'])
     await expect(side).toHaveValue('')
@@ -434,6 +439,7 @@ test('W95 · 상자 안 벽: 말로 설명한 재질을 실제 AI가 그리고 0
     await page.locator('#new-profile').selectOption('top-game')
     await button(page, '벽 세트').click()
     await page.getByLabel('재질 설명').fill('이끼 낀 푸른 회색 돌벽돌')
+    await openPart(page, 'floor')
     await page.getByLabel('견본 방의 바닥').selectOption({ label: '흙바닥' })
     await shot('ai-00-form')
     await page.getByRole('button', { name: /^에셋 만들기 · / }).click()
@@ -478,7 +484,8 @@ test('W96 · 쿼터뷰 상자 안 벽의 조각 안내선, 견본 방 회전과 
     await openNewAsset(page)
     await page.locator('#new-profile').selectOption('top-game')
     await button(page, '벽 세트').click()
-    await page.getByLabel('변형 수').selectOption('3')
+    await pickIn(page, 'variants', '3장')
+    await openPart(page, 'wall')
     await page.getByLabel('재질', { exact: true }).selectOption({ label: '세 빛 돌 · 1판' })
     await shot('00-quarter')
     await button(page, '에셋 만들기').click()
@@ -540,8 +547,11 @@ test('W96 · 쿼터뷰 상자 안 벽의 조각 안내선, 견본 방 회전과 
     // W96 qdoor: the quarter wall set makes its door set too; 05 shows the wall's turnable rooms, closed beside open.
     await button(page, '이 벽에 맞는 문틀 벌 만들기').click()
     await expect(button(page, '문틀 벌')).toHaveAttribute('aria-pressed', 'true')
+    await openPart(page, 'wall')
     await expect(page.getByLabel('벽 세트', { exact: true }).locator('option:checked')).toContainText('세 빛 돌')
+    await openPart(page, 'states')
     await expect(page.getByText(/앞벽 낮게 아래·오른쪽/)).toBeVisible()
+    await openPart(page, 'leaf')
     await page.getByLabel('문짝 재질', { exact: true }).selectOption({ label: '세 빛 돌 · 1판' })
     await page.getByLabel('벌 이름', { exact: true }).fill('quarter_gate')
     await shot('10-door-form')

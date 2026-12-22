@@ -67,7 +67,7 @@ test('새 에셋 종류마다 이름과 요청 글을 스크롤 없이 입력할
           for (const part of ['frame', 'pose']) await expect(page.locator(`.new-stage [data-s="${part}"][tabindex="0"]`).first()).toBeInViewport({ ratio: 1 })
           await expect(page.getByLabel('이 캐릭터의 목표')).toBeInViewport({ ratio: 1 })
         }
-        if (id === 'door') await expect(page.locator('.new-create-preview')).toContainText('벽 세트를 고르면')
+        if (id === 'door') await expect(page.locator('.new-stage')).toContainText('이 시점의 벽 세트 없음')
         await shot(id)
         if (id === 'character') {
           await openPart(page, 'frame')

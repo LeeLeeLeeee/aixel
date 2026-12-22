@@ -1,10 +1,10 @@
 import { createElement as h } from 'react'
-import { readFileSync } from 'node:fs'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Library, MadeNoticeBar } from '../../src/renderer/library/Library'
 import { BatchRows } from '../../src/renderer/library/BatchRows'
 import { NewAssetScreen } from '../../src/renderer/library/NewAssetScreen'
+import { EMPTY_SCENE, SceneStage } from '../../src/renderer/library/direct/SceneStage'
 import { StageSettingsProvider } from '../../src/renderer/common/StageSettings'
 import { BACK_FORM_KEY, FRESH_BATCH, fixLeftPick, justMadeFirst, libraryPage, madeSummary, resentChange, routeTableChange, type BatchDrafts, type LibraryPage, type MadeNotice } from '../../src/renderer/library/libraryModel'
 import { TopBar } from '../../src/renderer/common/TopBar'
@@ -166,14 +166,15 @@ describe('W66g 만들기 화면의 고정 줄', () => {
     back('character')
     const end = bar(screen())
     expect(end.indexOf('id="new-tool"')).toBeGreaterThan(end.indexOf('new-bar-go'))
-    const source = readFileSync('src/renderer/library/NewAssetScreen.tsx', 'utf8')
-    expect(source).toContain('<option key={id} value={id}>{DIRECTION_WORDS[id]}</option>')
+    const scene = renderToStaticMarkup(h(SceneStage, { value: EMPTY_SCENE, onChange: () => {}, sel: 'base', onSel: () => {}, busy: false, game: null, file: null }))
+    const bases = scene.slice(scene.indexOf('role="group" aria-label="기준 방향"'))
+    expect([...bases.matchAll(/<button type="button" class="pill"[^>]*>([^<]*)</g)].map(([, name]) => name)).toEqual(['동', '남', '북', '서'])
   })
 
-  it('종류마다 「종류 → 그림 방식 → 종류별 설정 → 만들 것」 순서다', () => {
+  it('종류마다 「종류 → 종류별 그림 → 그림 방식 → 만들 것」 순서다', () => {
     back('material')
     const html = screen()
-    const order = ['aria-label="종류"', 'aria-label="그림 방식"', 'aria-label="재질 설정"', 'aria-label="만들 것"'].map((label) => html.indexOf(label))
+    const order = ['aria-label="종류"', 'aria-label="재질 미리 보기"', 'aria-label="그림 방식"', 'aria-label="만들 것"'].map((label) => html.indexOf(label))
     expect(order.every((at) => at >= 0)).toBe(true)
     expect([...order].sort((a, b) => a - b)).toEqual(order)
   })

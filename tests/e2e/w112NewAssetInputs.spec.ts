@@ -7,7 +7,7 @@ import type { AssetOutputChoice } from '../../src/shared/assetInputs'
 import { SCENE_IPC } from '../../src/shared/sceneEditor'
 import { STAGE_SETUP_IPC } from '../../src/shared/stageSetup'
 import { assetViewpoint } from '../../src/shared/mannequin'
-import { inPanel, openNewAsset, openPart, pickMethod } from './newAsset'
+import { inPanel, openNewAsset, openPart, pickIn, pickMethod } from './newAsset'
 import { button, lnFixture } from './w74LnFixture'
 
 /**
@@ -185,18 +185,19 @@ const CASES: Record<string, (page: Page) => Promise<void>> = {
   },
   '재질 직접 크기': async (page) => {
     await pick(page, '재질')
+    await openPart(page, 'tile')
     await page.getByLabel('한 칸 크기 직접 (px)').fill('20')
-    await page.getByRole('group', { name: '시점' }).getByRole('button', { name: '쿼터뷰' }).click()
-    await page.getByRole('group', { name: '반복 방향' }).getByRole('button').first().click()
-    await pick(page, '3가지')
+    await pickIn(page, 'view', '쿼터뷰')
+    await pickIn(page, 'repeat', '가로')
+    await pickIn(page, 'variants', '3가지')
     await request(page, '이끼 낀 돌')
   },
   '타일셋 말로 47장, 움직임': async (page) => {
     await pick(page, '타일셋')
-    await page.getByRole('group', { name: '한 칸 크기' }).getByRole('button', { name: '32px' }).click()
-    await page.getByLabel('시점', { exact: true }).selectOption('top-down')
-    await page.getByLabel('타일 구성').selectOption('47')
-    await page.getByLabel('아래쪽').selectOption('material')
+    await pickIn(page, 'tile', '32px')
+    await pickIn(page, 'view', '탑다운')
+    await pickIn(page, 'lower', '재질')
+    await pickIn(page, 'layout', '47장 · 여덟 이웃')
     await page.getByLabel('위 재질 설명').fill('잔디')
     await page.getByLabel('아래 재질 설명').fill('물')
     await pick(page, '흐르는 물')
@@ -205,53 +206,60 @@ const CASES: Record<string, (page: Page) => Promise<void>> = {
   '타일셋 재질 둘': async (page) => {
     await pick(page, '타일셋')
     await game(page, 'top')
+    await openPart(page, 'upper')
     await page.getByLabel('위 재질', { exact: true }).selectOption('a-stone/1')
+    await openPart(page, 'lower')
     await page.getByLabel('아래 재질', { exact: true }).selectOption('b-grass/1')
   },
   '타일셋 빈 곳 덮개': async (page) => {
     await pick(page, '타일셋')
     await game(page, 'top')
-    await page.getByLabel('아래쪽').selectOption('empty')
+    await pickIn(page, 'lower', '빈 곳')
     await page.getByLabel('위 재질 설명').fill('눈')
   },
   '벽 상자 안': async (page) => {
     await pick(page, '벽 세트')
     await game(page, 'quarter')
     await page.getByLabel('재질 설명').fill('푸른 돌벽')
-    await page.getByLabel('변형 수').selectOption('2')
+    await pickIn(page, 'variants', '2장')
+    await openPart(page, 'floor')
     await page.getByLabel('견본 방의 바닥').selectOption('a-stone')
+    await openPart(page, 'actor')
     await page.getByLabel('견본 방의 캐릭터').selectOption('d-hero')
   },
   '벽 앞면과 윗면': async (page) => {
     await pick(page, '벽 세트')
     await game(page, 'top')
-    await page.getByRole('group', { name: '벽 모양' }).getByRole('button', { pressed: false }).click()
-    await page.getByLabel('앞면 높이 (칸)').selectOption('2')
+    await pickIn(page, 'wall', '앞면만')
+    await inPanel(page, '2칸').click()
     await page.getByLabel('윗면 높이 (px)').fill('5')
     await request(page, '벽돌벽')
   },
   '벽 기존 조각': async (page) => {
     await pick(page, '벽 세트')
     await game(page, 'quarter')
-    await pick(page, '기존 조각')
-    await page.getByLabel('높이 (칸)').selectOption('3')
-    await page.getByLabel('조각 수').selectOption('10')
+    await pickIn(page, 'wall', '기존 조각')
+    await inPanel(page, '3칸').click()
+    await inPanel(page, '10조각').click()
     await request(page, '성벽')
   },
   '문틀 벌': async (page) => {
     await pick(page, '문틀 벌')
     await game(page, 'top')
+    await openPart(page, 'wall')
     await page.getByLabel('벽 세트', { exact: true }).selectOption('c-wall/1')
+    await openPart(page, 'leaf')
     await page.getByLabel('문짝 재질').selectOption('a-stone/1')
+    await openPart(page, 'states')
     await page.getByLabel('잠김도 만들기').check()
     await page.getByLabel('벌 이름').fill('root_gate')
   },
   '3D 게임 없음 8방향': async (page) => {
     await pickMethod(page, '3D')
     await pick(page, 'GLB 파일 고르기')
-    await page.locator('#new-3d-view').selectOption('quarter')
-    await page.locator('#new-3d-count').selectOption('8')
-    await page.locator('#new-3d-base').selectOption('w')
+    await pickIn(page, 'view', '쿼터뷰')
+    await page.getByRole('group', { name: '방향 수' }).getByRole('button', { name: '8방향' }).click()
+    await pickIn(page, 'base', '서')
   },
   '그림 세트 가져오기': async (page) => {
     await pickMethod(page, '내 그림 가져오기')

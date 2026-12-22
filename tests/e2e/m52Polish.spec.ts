@@ -71,12 +71,11 @@ test('7: 새 에셋 만들기에서 종류를 바꾸면 앞서 적은 이름은 
   await withApp('name', async () => {}, async (page) => {
     await openNewAsset(page)
     const side = page.locator('.new-screen')
-    await side.locator('summary', { hasText: '게임 크기' }).click()
     await side.locator('#new-name').fill('불꽃 묶음')
     await expect(side.locator('#new-name')).toHaveValue('불꽃 묶음')
     await side.getByRole('button', { name: '타일셋', exact: true }).click()
     await expect(side.locator('#new-name')).toHaveValue('')
-    await expect(side.locator('summary', { hasText: '더 정하기' })).not.toContainText('불꽃 묶음')
+    await expect(side).not.toContainText('불꽃 묶음')
   })
 })
 

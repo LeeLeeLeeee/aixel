@@ -41,7 +41,7 @@ describe('문틀 벌의 벽 세트와 게임 시점', () => {
     for (const [picked, now] of [['top-down', 'quarter'], ['quarter', 'top-down']] as const) {
       expect(doorWallFits(wall(picked), game(now))).toBe(false)
       const made = buildTile('door', form(wall(picked)), game(now), null)
-      expect(made.why).toBe('게임과 시점이 다른 벽 세트 · 다시 고르기')
+      expect(made.why).toBe('시점이 다른 벽 세트 · 다시 고르기')
       expect(made.inputs).toEqual([])
     }
     expect(doorWallFits(null, game('quarter'))).toBe(true)
