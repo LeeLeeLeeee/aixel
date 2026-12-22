@@ -26,6 +26,7 @@ export async function remakeWithCurrentProfile(root: string, assetId: string): P
   const made = await createCharacter(root, {
     name: old.meta.name,
     request: spec.request,
+    composition: old.meta.composition,
     gameId: profile.gameId, profileVersion: profile.to,
     ...(spec.defaults.personSize ? { size: { characterHeight: spec.defaults.characterHeight, ...spec.defaults.canvas } } : {}),
     ...(spec.palette?.paletteId !== undefined ? { palette: { paletteId: spec.palette.paletteId, version: spec.palette.version } } : {}),

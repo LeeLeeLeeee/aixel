@@ -400,7 +400,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const cleanupStage = stage.def.id === '03-clean' && graph.kind === 'character' && graph.method === 'pixel'
   const { paintRefine, paintDesign, scene, pixel02, sceneRenderStage, aiJoints, pictureSet, directions: directionStage, parts: partsStage } = traits
   // The buttons beside the stage strip (동작, 방향 세트, 모형, 부위 틀) are a drawn character's.
-  const characterExtras = !pictureSet && !scene && traits.character
+  const characterExtras = !graph.pngOnly && !pictureSet && !scene && traits.character
   const motion = motionButtonFor(stages, labels)
   const navigation = useContext(CharacterStageContext)
   const mapped = !!navigation?.map
@@ -720,7 +720,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const runInput = input && motionInput !== undefined ? { ...input, draftVersion: motionInput }
     : input && fittedModel ? { ...input, model: fittedModel.version } : input
   // W80: an item's, a prop's and a drawn effect's 디자인 goes through 남길 특징 → 이미지 개선 → 픽셀화 → 받기 as a character's does.
-  const kindDesignOn = isKindDesign(graph.kind, graph.method, stage.def.id)
+  const kindDesignOn = isKindDesign(graph.kind, graph.method, stage.def.id) || (!!graph.pngOnly && stage.def.id === '01-design')
   const kindDesign = useKindDesign({ enabled: kindDesignOn, root, assetId, stage, runs, busy: p.busy, going, setBusy: p.setBusy,
     apply: (r) => p.applyStage(r, stage.def.id), onStage: p.onStage, nextLabel: labels.get('02-pixel') ?? '픽셀' })
   const requestWhy = kindDesign.why ?? stageWhy ?? directionWhy ?? tileWhy ?? modelWhy
@@ -744,22 +744,25 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const cleanupScope = scopeText(stage, cleanupTask,
     input && form.kind === 'restart' ? `${input.label} ${form.inputVersion ?? input.versions.at(-1) ?? '?'}판` : null, workerLabel(worker))
   const [designStart, setDesignStart] = useState<string | null>(null)
-  const send = async (requested: RunTask = requestTask, scriptInput?: number, mode?: 'cleanup' | 'grid-retry'): Promise<void> => {
+  const send = async (requested: RunTask = requestTask, scriptInput?: number, mode?: 'cleanup' | 'grid-retry'): Promise<boolean> => {
+    const painted = requested.kind === 'redo' && requested.redo.kind === 'painted' && !!requested.design
     const band = requested.kind === 'redo' && requested.design?.band === true
     const recalculateCleanup = mode === 'cleanup'
     const retryingGrid = mode === 'grid-retry'
-    if (recalculateCleanup ? cleanupWhy : band ? p.busy || bandWhy : retryingGrid ? gridRetryWhy
-      : scriptInput === undefined ? sendWhy : p.busy || going || waiting) return
+    if (painted ? p.busy || going || waiting || worker.type !== 'cli' || pickedWorker.why : recalculateCleanup ? cleanupWhy : band ? p.busy || bandWhy : retryingGrid ? gridRetryWhy
+      : scriptInput === undefined ? sendWhy : p.busy || going || waiting) return false
+    let startedRun = false
     const version = recalculateCleanup ? (form.kind === 'restart' ? form.inputVersion : null) : scriptInput ?? inputVersion
     const start = async (task: RunTask, pinned: number | null) => {
       if (worker.type === 'cli') saveTool(worker.choice.tool, pickedWorker.offerBoth ? pickedWorker.both : undefined)
       const started = await window.aixelRuns.startRun({
         target, task,
         worker, seenDraftHash: stage.draft?.documentHash ?? null,
-        ...(pickedWorker.both && stage.def.candidates && requested.kind !== 'check' && !band ? { withAgy: true } : {}),
+        ...(pickedWorker.both && stage.def.candidates && requested.kind !== 'check' && !band && !painted ? { withAgy: true } : {}),
         ...(pinned !== null ? { inputVersion: pinned } : {})
       })
       if (!started.ok) return p.setMessage(started.error)
+      startedRun = true
       if (stage.def.candidates) setDesignStart(started.message)
       p.setMessage(directionStage ? null : started.message)
       setChosenDirections(null)
@@ -784,6 +787,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       }
       await start(task, version)
     })
+    return startedRun
   }
   const retryGrid = () => gridFailure && void send(gridFailure.task, failedGridInput, 'grid-retry')
   const paletteDialog = paletteReview && <TilePaletteDialog preview={paletteReview.preview} refresh={paletteReview.refresh}
@@ -1019,6 +1023,14 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   // 흠 14: a refused send is said as an error on the send card, not in the line under the title.
   const [sendError, setSendError] = useState<{ version: number; text: string } | null>(null)
   const sendToGame = async (): Promise<void> => {
+    if (graph.pngOnly && sendable) {
+      await once(async () => {
+        const r = await window.aixelExport.savePng({ root, assetId }, sendable.version)
+        setSendError(r.ok ? null : { version: sendable.version, text: `PNG를 내보내지 못했습니다. ${r.error}` })
+        if (r.ok && r.saved) p.setMessage('PNG를 저장했습니다.')
+      })
+      return
+    }
     if (navigation?.asset) return navigation.asset.onSend()
     if (!sendable) return
     if (graph.kind === 'effect') {
@@ -1738,6 +1750,12 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       case 'send': {
         // M20 3: 게임에 보내기 is the last orange button of 「할 일」, not a card fixed at the bottom.
         const { version: sendable, sent, motionFirst, oldMotions } = step
+        if (graph.pngOnly) return (
+          <NextAction title="PNG 내보내기" text={`${sendable.version}판을 PNG로 저장합니다.`}>
+            <button type="button" className="btn-primary" disabled={p.busy} onClick={() => void sendToGame()}>PNG 내보내기</button>
+            {sendError?.version === sendable.version && <p className="hint hint-warn" role="alert">{sendError.text}</p>}
+          </NextAction>
+        )
         const old = oldMotions.length > 0
         // 2판 2-3: with no confirmed motion, sending gives the game a character that only stands; motions come first.
         // W60m: motions on an older 기준 그림 come first too (the game would show them in the old colours).
@@ -1963,7 +1981,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     disabledWhy: stage.versions.length ? null : '디자인을 먼저 확정해 주세요'
   } : null
 
-  if (p.workspace && kindDesignOn) return (
+  if ((p.workspace || (graph.pngOnly && !p.classic)) && kindDesignOn) return (
     <div ref={stagePage} className="app" data-method={graph.method}>
       <DesignWorkspace root={root} assetId={assetId} assetName={p.assetName} stage={stage} runs={runs}
         flow={kindDesign.improve} busy={p.busy} onLibrary={p.onLibrary} onClassic={() => p.onClassic?.(stage.def.id)}
@@ -1973,7 +1991,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           setText: (text) => setForm({ ...form, [firstRun ? 'designRequest' : 'reason']: text }),
           restart: form.kind === 'restart',
           setRestart: (restart) => setForm({ ...form, kind: restart ? 'restart' : 'reason' }),
-          worker: pick, send: () => void send(), why: sendWhy }}
+          worker: pick, send: () => void send(), why: sendWhy }} sendPainted={send}
         confirm={{ id: 'confirm', label: '현재 그림으로 디자인 확정', run: () => void confirm(),
           disabledWhy: p.busy ? '작업 중' : kindDesign.why ?? (kindDesign.again && stage.confirmWhy === ALREADY_CONFIRMED ? null : stage.confirmWhy) }}
         taskLinks={stages.filter(({ def }) => def.id !== stage.def.id).map(({ def, blocked }) => ({
@@ -2173,6 +2191,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     }
     else if (needsConfirm) command = { id: 'confirm', label: confirmLabel(stage, next), run: () => void confirm(),
       disabledWhy: busyWhy ?? stage.confirmWhyWithoutBodyRun ?? stage.confirmWhy ?? (stage.confirmReason && !confirmReason.trim() ? '확정 까닭 필요' : null) }
+    else if (sendable && graph.pngOnly) command = { id: 'send', label: 'PNG 내보내기', run: () => void sendToGame(), disabledWhy: busyWhy }
     else if (sendable && !sendable.exportVersion) command = { id: 'send', label: '게임에 보내기', run: () => void sendToGame(),
       disabledWhy: busyWhy ?? stage.sendWhy ?? gameError ?? (game ? null : '내보내기 상태를 읽는 중입니다…') }
     else if (sendable?.exportVersion) command = { id: 'sent', label: '보냄', run: () => {}, disabledWhy: SENT_SUCCESS }
@@ -2321,7 +2340,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         {graph.finish?.settings ? <FinishToggle /> : null}
         <CheckSettingsMenu target={{ root, assetId }} settings={checkSettings} open={checksOpen} onOpen={setChecksOpen}
           outline={graph.outline !== undefined} onSaved={checksChanged} setMessage={p.setMessage} />
-        <span className="hint asset-export">
+        {!graph.pngOnly && <span className="hint asset-export">
           내보내기: {scene ? '다른 에셋을 거쳐 보냄' : gameError ? '읽지 못함' : game ? (game.exported ? sendCount(game.exported.exportVersion)
             : game.includedIn?.length ? `${game.includedIn.join(' · ')} · 따로 안 보냄` : '아직 안 보냄') : '읽는 중'}
           {graph.finish?.sent ? <span title={graph.finish.sent}> · 보낼 때 외곽선이 지난번과 다름</span> : null}
@@ -2330,10 +2349,10 @@ export function StageBody(p: BodyProps): React.JSX.Element {
               다시 읽기
             </button>
           ) : null}
-        </span>
+        </span>}
       </div>
       <div className="asset-actions">
-        {graph.kind === 'character' && graph.method === 'pixel' && stage.def.id === '01-design'
+        {characterExtras && graph.method === 'pixel' && stage.def.id === '01-design'
           ? <DesignMannequinReference key={root} root={root} assetId={assetId} disabled={p.busy} setBusy={p.setBusy} /> : null}
         {p.taskBack ? <button type="button" className="btn btn-sm task-back" onClick={p.taskBack.onClick}>{p.taskBack.label ?? (tileWorkspaceOn ? '타일 작업으로 돌아가기' : '작업 화면으로 돌아가기')}</button> : null}
         {/* 07 comes after the picture motions start from, so a finished character lands there: 동작 stays at hand. M42: once

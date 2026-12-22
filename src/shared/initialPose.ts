@@ -3,6 +3,35 @@ import { characterViewpoint, type CharacterCamera } from './mannequin'
 import type { RigBody } from './stageSetup'
 
 export type InitialPose = 't' | 'down' | { description: string }
+export const DRAW_RANGES = { full: '전신', upper: '상반신', face: '얼굴만' } as const
+export const FACE_VISIBILITY = { visible: '보임', covered: '가려짐', absent: '없음' } as const
+
+export interface CharacterComposition {
+  range: keyof typeof DRAW_RANGES
+  face: keyof typeof FACE_VISIBILITY
+}
+
+export function readCharacterComposition(value: unknown): CharacterComposition | undefined {
+  if (!value || typeof value !== 'object' || !('range' in value) || !('face' in value)) return
+  const { range, face } = value
+  if ((range === 'full' || range === 'upper' || range === 'face') &&
+      (face === 'visible' || face === 'covered' || face === 'absent')) return { range, face }
+}
+
+export function isPortrait(composition?: CharacterComposition): boolean {
+  return composition !== undefined && composition.range !== 'full'
+}
+
+export function compositionRule({ range, face }: CharacterComposition): string {
+  const crop = range === 'full' ? '머리부터 발끝까지 전신을 한 화면에 담습니다.'
+    : range === 'upper' ? '머리부터 허리까지 상반신만 담습니다. 허리 아래와 바닥은 화면 밖입니다.'
+    : '머리와 얼굴이 있을 자리만 크게 담습니다. 어깨 아래와 몸통, 팔다리, 바닥은 화면 밖입니다.'
+  const features = face === 'visible' ? '시점에서 보이는 얼굴 특징을 읽을 수 있게 그립니다.'
+    : face === 'covered' ? '가림막이나 장비로 얼굴 전체를 가립니다. 눈, 코, 입을 드러내지 않습니다.'
+    : '얼굴이 없는 캐릭터입니다. 눈, 코, 입과 얼굴 무늬를 그리지 않습니다. 요청 글이나 참고 그림과 다를 때도 이 조건을 따릅니다.'
+  return crop + '\n' + features
+}
+
 export type PoseChoice = 't' | 'down' | 'custom'
 
 export function readInitialPose(value: unknown): InitialPose | undefined {
@@ -19,7 +48,7 @@ export function poseChoice(rig: RigBody | undefined, goal: CharacterGoal, picked
 }
 
 /** The same instruction appears under the preview and in the first design request. */
-export function poseGuide(pose: InitialPose, camera: CharacterCamera, rig?: RigBody, plan?: string) {
+export function poseGuide(pose: InitialPose, camera: CharacterCamera, rig?: RigBody, plan?: string, composition?: CharacterComposition) {
   const human = rig === 'biped'
   const { base } = characterViewpoint({ camera }, { partRig: rig })
   const direction = { s: '아래쪽', e: '오른쪽', se: '오른쪽 아래' }[base]
@@ -33,6 +62,8 @@ export function poseGuide(pose: InitialPose, camera: CharacterCamera, rig?: RigB
   const instruction = pose === 't' ? '두 팔을 어깨 높이로 양옆에 펼치고 다리를 조금 벌립니다.'
     : pose === 'down' ? '두 팔을 몸 옆으로 자연스럽게 내리고 섭니다.'
     : pose.description.trim() || '요청 글에 맞춰 특징이 잘 드러나는 기본 자세로 그립니다.'
-  const visible = `보이게 할 것 · ${features} · ${separation}`
-  return { label, view, direction, visible, instruction, prompt: `초기 자세 · ${label}\n${instruction}\n${visible}` }
+  const visible = composition && (isPortrait(composition) || composition.face !== 'visible')
+    ? compositionRule(composition) : `보이게 할 것 · ${features} · ${separation}`
+  const posePrompt = isPortrait(composition) ? '' : `초기 자세 · ${label}\n${instruction}\n`
+  return { label, view, direction, visible, instruction, prompt: posePrompt + visible }
 }

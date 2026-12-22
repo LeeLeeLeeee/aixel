@@ -10,7 +10,7 @@
  * cancel and the run log work as they do for asset runs. Pictures are drawn by Codex only (사용자 2026-12-10).
  */
 
-import type { BodySketchStructure } from './bodySketch'
+import type { BodySketchStructure, BodySketchViewAngle } from './bodySketch'
 import type { Cell } from './partsToBody'
 import type { AnyRunView, BodySketchRunTarget, RunActResult, RunView } from './runs'
 
@@ -33,6 +33,7 @@ export interface BodySketchStartRequest {
   label: string
   /** 몸 설명(「다리 여섯 개 거미 로봇」). */
   request: string
+  view?: BodySketchViewAngle
   count?: number
   choice?: BodySketchChoice
 }

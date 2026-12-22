@@ -56,6 +56,32 @@ afterEach(async () => {
 })
 
 describe('그림으로 몸 틀 초안', () => {
+  it('정면 T자의 양쪽 팔다리를 각각의 위치에서 읽는다', () => {
+    const parts = [
+      part('body', null, [80, 25], [80, 65], 0),
+      part('head', 'body', [80, 25], [80, 10], 1),
+      part('arm_left_up', 'body', [74, 29], [49, 29], 2),
+      part('arm_left_low', 'arm_left_up', [49, 29], [30, 29], 3),
+      part('arm_right_up', 'body', [86, 29], [111, 29], 4),
+      part('arm_right_low', 'arm_right_up', [111, 29], [138, 29], 5),
+      part('leg_left_up', 'body', [75, 64], [65, 88], 6),
+      part('leg_left_low', 'leg_left_up', [65, 88], [62, 113], 7),
+      part('leg_right_up', 'body', [85, 64], [95, 88], 8),
+      part('leg_right_low', 'leg_right_up', [95, 88], [98, 113], 9)
+    ]
+    const result = sketchToBody(picture(parts), { parts, view: 'front' })
+    expect(result.input.parts).toHaveLength(parts.length)
+    expect(result.input.view).toEqual({ azimuth: 0, elevation: 0 })
+    const plan = readBodyPlan(buildBodyPlan(result.input, { label: '사람형', parts: result.choices }, null, 'front'), '사람형')
+    expect(measureParts(result.input).parts.filter((p) => p.planId === 'arm_l_low')).toEqual(expect.arrayContaining([
+      expect.objectContaining({ side: 'far', joint: { x: 49.5, y: 29.5 }, tip: { x: 30.5, y: 29.5 } }),
+      expect.objectContaining({ side: 'near', joint: { x: 111.5, y: 29.5 }, tip: { x: 138.5, y: 29.5 } })
+    ]))
+    expect(plan.parts.map((p) => p.id)).toEqual(expect.arrayContaining(['arm_l_low', 'arm_r_low']))
+    expect(plan.chainKinds?.filter((chain) => chain.kind === 'limb')).toHaveLength(4)
+    expect(() => sketchToBody(picture(parts), { parts: parts.slice(0, -1), view: 'front' })).toThrow('좌우 부위')
+  })
+
   it('여섯 다리: 세 마디 다리도 걷기 사슬과 발 디딤으로 만들고 자동 걷기를 낸다', async () => {
     const parts = spider()
     // Input order is not guaranteed: the foot and shin may precede the thigh.

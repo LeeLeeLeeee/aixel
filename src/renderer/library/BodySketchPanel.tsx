@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import type { BodySketchViewAngle } from '../../shared/bodySketch'
 import { BODY_SKETCH_COUNT, type BodySketchCandidate, type BodySketchRunView, type BodySketchSummary, type BodySketchView } from '../../shared/bodySketchRuns'
 import { useFocusCount } from '../useFocus'
 import { reconnectingWords, runEndWords } from '../workspace/runEndWords'
@@ -82,6 +83,7 @@ function SketchRequest({ root, onStarted, onClose }: {
 }): React.JSX.Element {
   const [label, setLabel] = useState('')
   const [request, setRequest] = useState('')
+  const [view, setView] = useState<BodySketchViewAngle>('side')
   const [count, setCount] = useState<number>(BODY_SKETCH_COUNT.default)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -94,7 +96,7 @@ function SketchRequest({ root, onStarted, onClose }: {
     setBusy(true)
     setError('')
     try {
-      const result = await window.aixelBodySketch.start({ root, label, request, count })
+      const result = await window.aixelBodySketch.start({ root, label, request, count, view })
       if (!result.ok) return setError(result.error)
       if (form.current) onStarted(result.sketchId)
     } catch (err) {
@@ -110,12 +112,16 @@ function SketchRequest({ root, onStarted, onClose }: {
       <label className="field-label" htmlFor="body-sketch-request">몸 설명</label>
       <textarea id="body-sketch-request" className="input textarea" rows={3} value={request} onChange={(event) => setRequest(event.target.value)}
         placeholder="예: 다리가 여섯 개인 거미 로봇. 몸통은 납작한 원반." />
+      <div className="pill-row" role="group" aria-label="몸 종류">
+        <button type="button" className="pill pill-sm" aria-pressed={view === 'front'} onClick={() => setView('front')}>사람형 · 정면 T자</button>
+        <button type="button" className="pill pill-sm" aria-pressed={view === 'side'} onClick={() => setView('side')}>다른 몸 · 옆모습</button>
+      </div>
       <div className="body-sketch-options">
         <div className="pill-row" role="group" aria-label="후보 수">
           <span className="field-label">후보</span>
           {[1, 2, 3].map((n) => <button key={n} type="button" className="pill pill-sm" aria-pressed={count === n} onClick={() => setCount(n)}>{n}장</button>)}
         </div>
-        <span className="hint">옆모습 · Codex</span>
+        <span className="hint">Codex</span>
       </div>
       <div className="pill-row">
         <button type="submit" className="btn-primary" disabled={!ready}>몸 그림 요청</button>

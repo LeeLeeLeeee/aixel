@@ -24,10 +24,11 @@ export function eraserRadius(width: number, height: number): number {
  * half-transparent ones (a floor shadow). The picture shown is only a preview: the cells erased are sent, and the app
  * clears them in the 시안's own PNG.
  */
-export const DesignEraser = forwardRef<EraserHandle, { src: string; name: string; onState: (state: EraserState) => void }>(
-  function DesignEraser({ src, name, onState }, ref) {
+export const DesignEraser = forwardRef<EraserHandle, { src: string; name: string; paint?: boolean; onState: (state: EraserState) => void }>(
+  function DesignEraser({ src, name, paint, onState }, ref) {
     const canvas = useRef<HTMLCanvasElement>(null)
     const work = useRef<{ image: ImageData; mask: Uint8Array; before: { image: ImageData; mask: Uint8Array } | null; radius: number } | null>(null)
+    const active = useRef<{ pointer: number; previous: NonNullable<typeof work.current>['before'] } | null>(null)
     const last = useRef<{ x: number; y: number } | null>(null)
     const [ring, setRing] = useState<{ x: number; y: number; size: number } | null>(null)
     const [ready, setReady] = useState(false)
@@ -82,8 +83,15 @@ export const DesignEraser = forwardRef<EraserHandle, { src: string; name: string
       for (let y = Math.max(0, Math.floor(cy - r)); y <= Math.min(height - 1, Math.ceil(cy + r)); y++) {
         for (let x = Math.max(0, Math.floor(cx - r)); x <= Math.min(width - 1, Math.ceil(cx + r)); x++) {
           if ((x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2 > r * r) continue
-          w.mask[y * width + x] = 1
-          data.fill(0, (y * width + x) * 4, (y * width + x) * 4 + 4)
+          const index = y * width + x
+          if (w.mask[index]) continue
+          w.mask[index] = 1
+          if (paint) {
+            data[index * 4] = (data[index * 4] + 255) / 2
+            data[index * 4 + 1] /= 2
+            data[index * 4 + 2] = (data[index * 4 + 2] + 200) / 2
+            data[index * 4 + 3] = 255
+          } else data.fill(0, index * 4, index * 4 + 4)
         }
       }
     }
@@ -102,12 +110,27 @@ export const DesignEraser = forwardRef<EraserHandle, { src: string; name: string
       setRing({ x: event.clientX - parent.left, y: event.clientY - parent.top, size: work.current.radius * 2 * box.width / el.width })
     }
 
+    const cancel = (): void => {
+      const w = work.current
+      if (!active.current || !w?.before) return
+      w.image = w.before.image
+      w.mask = w.before.mask
+      w.before = active.current.previous
+      active.current = null
+      last.current = null
+      draw()
+    }
+
     return (
       <div className="dw-eraser">
-        <canvas ref={canvas} aria-label={`${name} 지우개`} className="dw-eraser-canvas"
+        <canvas ref={canvas} aria-label={`${name} ${paint ? '고칠 곳 칠하기' : '지우개'}`} className="dw-eraser-canvas"
+          tabIndex={0} onKeyDown={(event) => { if (event.key === 'Escape') cancel() }}
+          onPointerCancel={cancel}
           onPointerDown={(event) => {
             const w = work.current
-            if (!w || event.button !== 0) return
+            if (!w || active.current || event.button !== 0) return
+            event.currentTarget.focus()
+            active.current = { pointer: event.pointerId, previous: w.before }
             event.currentTarget.setPointerCapture(event.pointerId)
             w.before = { image: new ImageData(new Uint8ClampedArray(w.image.data), w.image.width, w.image.height), mask: w.mask.slice() }
             last.current = null
@@ -115,10 +138,11 @@ export const DesignEraser = forwardRef<EraserHandle, { src: string; name: string
           }}
           onPointerMove={(event) => {
             showRing(event)
-            if (event.buttons & 1 && last.current) eraseTo(cell(event))
+            if (active.current?.pointer === event.pointerId && last.current) eraseTo(cell(event))
           }}
-          onPointerUp={() => {
-            if (!last.current) return
+          onPointerUp={(event) => {
+            if (active.current?.pointer !== event.pointerId) return
+            active.current = null
             last.current = null
             onState({ changed: !!work.current?.mask.some(Boolean), canUndo: true })
           }}

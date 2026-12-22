@@ -1,6 +1,7 @@
+import { exportPixelPng } from '../core/methods/pixel/exportPng'
 import { SendCheckError } from '../core/sendCheckError'
 import { captureError, handleErrorIpc } from './errorJournal'
-import { app, ipcMain, shell } from 'electron'
+import { app, dialog, ipcMain, shell } from 'electron'
 import { openLibrary, libraryPaths } from '../core/library'
 import { assetGameState, inspectLayeredProp, readExportPreview, sendToGame } from '../core/sendToGame'
 import { inspectEffects, sendEffect, sendEffectSet } from '../core/sendEffects'
@@ -22,6 +23,15 @@ const messageOf = (error: unknown): string => error instanceof Error ? error.mes
 
 /** 게임에 보내기 (M3). The stage watcher sees `exported/v<N>.json` and tells the screens. */
 export function registerExportIpc(): void {
+  handleErrorIpc(EXPORT_IPC.png, 'PNG 내보내기', 'send-publish', async (_event, target: AssetTarget, version: number) => {
+    const lib = await openLibrary(target.root)
+    const asset = await openAsset(lib, target.assetId)
+    const name = asset.meta.name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').trim() || target.assetId
+    const path = await dialog.showSaveDialog({ defaultPath: `${name}.png`, filters: [{ name: 'PNG', extensions: ['png'] }] })
+    if (path.canceled || !path.filePath) return { ok: true as const, saved: false }
+    await exportPixelPng(lib, target.assetId, path.filePath, { mode: 'merged', version })
+    return { ok: true as const, saved: true }
+  })
   handleErrorIpc(EXPORT_IPC.send, '게임에 보내기', 'send-publish', async (_event, target: AssetTarget, version: number, gameId?: string | null, expectedVersions?: ExpectedExportVersions, allowOmittedPriorMotions?: boolean): Promise<SendResult> => {
     try {
       const sent = await sendToGame(await openLibrary(target.root), target.assetId, version, {

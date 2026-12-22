@@ -81,6 +81,7 @@ export interface StageGraph {
   kind: string
   method: string
   stages: StageDef[]
+  pngOnly?: true
   outline?: boolean
   /** M14b 「마무리」, on assets that can take an outline (the same ones as `outline`). */
   finish?: AssetFinishView
