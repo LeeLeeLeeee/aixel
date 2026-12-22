@@ -1,0 +1,72 @@
+/* W116 가: the finishing values dragged on the picture (쥐는 손, 빛 반지름, 그림판 크기, 자세 넷, 이펙트 기준점). */
+.fd-tag {
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  translate: -50% 4px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #161616e6;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 18px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.fd-choice { display: flex; flex-wrap: wrap; gap: 4px; }
+.fd-choice .ws-btn { padding: 0 10px; font-size: 12px; }
+.fd-choice .ws-btn[aria-pressed='true'] { background: #3d3d3d; border-color: #fb794d; }
+.fd-fields { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; font-size: 12px; }
+.fd-fields p { margin: 0; color: #ccc; }
+.fd-fields .value-number { display: grid; grid-template-columns: minmax(0, 1fr) 84px; align-items: center; gap: 6px; }
+.fd-fields .value-number input { width: 100%; }
+
+.fd-layer { position: absolute; z-index: 5; top: 12px; left: 50%; translate: -50% 0; flex-wrap: nowrap; }
+.fd-layer .ws-btn { background: #161616; white-space: nowrap; }
+.fd-held { position: absolute; z-index: 4; padding: 0; border: 1px dashed transparent; border-radius: 6px; background: transparent; cursor: grab; touch-action: none; }
+.fd-held:hover, .fd-held:focus-visible { border-color: #fff; }
+.fd-held:active { cursor: grabbing; }
+.fd-held[aria-disabled='true'] { cursor: default; border-color: transparent; }
+.fd-drop { position: absolute; z-index: 3; width: 52px; height: 52px; translate: -50% -50%; border: 1px dashed #aaa; border-radius: 50%; background: #ffffff10; pointer-events: none; }
+.fd-drop[data-near] { border: 2px solid #fb794d; background: #fb794d22; }
+
+.fd-light { position: absolute; inset: 0; pointer-events: none; }
+.fd-light > button { pointer-events: auto; }
+.fd-ring { position: absolute; aspect-ratio: 1; padding: 0; translate: -50% -50%; border: 0; border-radius: 50%; background: transparent; cursor: ew-resize; touch-action: none; }
+.fd-ring:hover { background: #f2c94c55; }
+.fd-ring[aria-disabled='true'] { cursor: default; background: transparent; }
+.fd-light .f3-handle { cursor: ew-resize; }
+.fd-light-tag { left: auto; translate: -50% 18px; }
+
+.fd-size-form { padding: 12px; }
+.fd-size-form > .card { margin: 0; padding: 0; border: 0; background: transparent; }
+.fd-size-form .kind-field-row { display: grid; gap: 6px; }
+.fd-size-form .run-actions { flex-wrap: wrap; }
+.fd-size { background: none; }
+.fd-size > img { position: relative; }
+.fd-board { position: absolute; outline: 1px solid #aaa; background: repeating-conic-gradient(#242424 0% 25%, #303030 0% 50%) 0 / 20px 20px; }
+.fd-board > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.fd-board polygon { fill: #8ab2e922; stroke: #8ab2e9; vector-effect: non-scaling-stroke; }
+.fd-tiles { position: absolute; inset: 0; background-image: linear-gradient(to right, #ffffff33 1px, transparent 1px), linear-gradient(to bottom, #ffffff33 1px, transparent 1px); }
+.fd-board-tag { top: auto; bottom: 100%; translate: -50% -20px; }
+.fd-edge[data-edge='up'], .fd-edge[data-edge='rows'] { cursor: ns-resize; }
+.fd-edge[data-edge='left'], .fd-edge[data-edge='right'] { cursor: ew-resize; }
+.fd-edge[data-edge='cols'] { cursor: nwse-resize; }
+
+.fd-poses { box-sizing: border-box; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-content: center; gap: 20px; width: 100%; height: 100%; padding: 12px 20px 140px; container-type: size; }
+.fd-pose { display: grid; justify-items: center; align-content: end; gap: 10px; min-width: 0; margin: 0; }
+.fd-pose > figcaption { font-size: 12px; color: #ccc; white-space: nowrap; }
+.fd-pose-picture { width: min(calc(25cqw - 15px), calc(80cqh * var(--f3-w) / var(--f3-h)), calc(12px * var(--f3-w))); }
+.fd-pose-lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.fd-pose-lines line { stroke: #fff; stroke-width: 1.5; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
+.fd-zone { fill: #8fd18a22; stroke: #8fd18a; vector-effect: non-scaling-stroke; }
+.fd-pose-lines[data-bad] .fd-zone { fill: #f2c94c1c; stroke: #f2c94c; }
+.fd-point { width: 20px; height: 20px; border: 2px solid #fbab60; background: #fbab6055; }
+.fd-point.fd-tip { border-color: #8ab2e9; background: #8ab2e955; }
+.fd-point[data-on] { border-color: #fff; z-index: 2; }
+.fd-point[data-off] { border-style: dashed; }
+.fd-point[data-above] > .fd-tag { top: auto; bottom: 100%; translate: -50% -4px; }
+.fd-pose-state { position: absolute; top: 100%; left: 50%; translate: -50% 0; display: grid; justify-items: center; margin: 24px 0 0; font-size: 12px; line-height: 18px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.fd-pose-state strong { color: #8fd18a; }
+.fd-pose-state[data-bad] strong { color: #f2c94c; }

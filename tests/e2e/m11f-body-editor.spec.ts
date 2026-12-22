@@ -97,34 +97,37 @@ FAKE_PLAN='${JSON.stringify({ message: JSON.stringify(result) })}' exec node "${
       await expect(status).toHaveText('고침: 이름: 용')
       box = await preview.boundingBox()
 
-      // M15c 리뷰 3: 직접 적기 takes what saving takes (a 체형 값 just above 0, new parts up to 5), and 「기본과 같게」
-      // sends the value itself, not a rounded one. Six edits, then six undos put the value back.
-      await page.locator('.bp-structure > summary').click()
-      const body = page.getByRole('group', { name: /^체형 값 / }).first()
+      const mode = (name: string): Promise<void> => page.getByRole('group', { name: '편집할 것' }).getByRole('button', { name, exact: true }).click()
+      // M15c 리뷰 3: the number boxes take what saving takes (a 체형 값 just above 0). Six edits, then six undos put the value back.
+      await mode('체형 값')
+      await page.locator('.bp-gauge-name').first().click()
+      const body = page.getByRole('group', { name: /^체형 값 (?!눈금)/ })
       const name = (await body.getAttribute('aria-label'))!.replace('체형 값 ', '')
-      const was = await body.locator('.hint').innerText()
+      const box3 = (which: string) => body.getByLabel(`${name} ${which}`, { exact: true })
+      const values = async (): Promise<string[]> => Promise.all(['최소', '기본', '최대'].map((which) => box3(which).inputValue()))
+      const was = await values()
       const type = async (which: string, value: string): Promise<void> => {
-        const chips = body.getByRole('group', { name: `${name} ${which}`, exact: true })
-        await chips.getByRole('button', { name: '직접 적기' }).click()
-        await chips.getByLabel(`${name} ${which} 직접 적기`).fill(value)
-        await chips.getByLabel(`${name} ${which} 직접 적기`).press('Enter')
+        await box3(which).fill(value)
+        await box3(which).press('Enter')
         await expect(status).toContainText(`고침: 체형 값: ${name}`)
+        await expect(box3(which)).toHaveValue(value)
+        await expect(box3(which)).toBeEnabled()
       }
-      const same = async (which: string): Promise<void> =>
-        body.getByRole('group', { name: `${name} ${which}`, exact: true }).getByRole('button', { name: '기본과 같게' }).click()
       await type('최소', '0.003')
       await type('기본', '0.004')
-      await same('최대')
-      await expect(body.locator('.hint')).toHaveText(`${name} · 0.003–0.004 · 기본 0.004`)
+      await type('최대', '0.004')
+      await expect.poll(values).toEqual(['0.003', '0.004', '0.004'])
       await type('최대', '3')
       await type('기본', '0.487')
-      await same('최소')
-      await expect(body.locator('.hint')).toHaveText(`${name} · 0.487–3 · 기본 0.487`)
+      await type('최소', '0.487')
+      await expect.poll(values).toEqual(['0.487', '0.487', '3'])
       for (let n = 0; n < 6; n++) {
         await button('되돌리기').click()
         await expect(status).toContainText('되돌림: 체형 값')
       }
-      await expect(body.locator('.hint')).toHaveText(was)
+      await expect.poll(values).toEqual(was)
+      await mode('부위')
+      await page.locator('.bp-structure > summary').click()
       const lengthChips = page.getByRole('group', { name: '새 부위 길이', exact: true })
       await lengthChips.getByRole('button', { name: '직접 적기' }).click()
       await lengthChips.getByLabel('새 부위 길이 직접 적기').fill('4.5')
@@ -136,6 +139,7 @@ FAKE_PLAN='${JSON.stringify({ message: JSON.stringify(result) })}' exec node "${
       await expect(lengthChips).toContainText('0 초과, 5 이하')
 
       const addPart = async (parent: string, p: { id: string; label: string; shape?: string; kind: string; length: string; thick: string; way: string; attach: string; pair?: boolean; bind?: string }): Promise<void> => {
+        await mode('부위')
         await tree(parent).click()
         await still()
         const form = page.getByRole('group', { name: '부위 더하기' })
@@ -166,14 +170,18 @@ FAKE_PLAN='${JSON.stringify({ message: JSON.stringify(result) })}' exec node "${
         await still()
       }
       const makeChain = async (c: { kind: string; name: string; parts: string[]; web?: string[]; spread?: string; pair?: boolean }): Promise<void> => {
+        await mode('사슬')
+        await still()
         const form = page.getByRole('group', { name: '사슬', exact: true })
         await form.getByLabel('사슬 종류', { exact: true }).selectOption({ label: c.kind })
         if (!await form.getByLabel('사슬 이름', { exact: true }).isVisible()) await form.locator('.bp-ids summary').click()
         await form.getByLabel('사슬 이름', { exact: true }).fill(c.name)
         if (c.spread) await form.getByLabel('사슬 나누기', { exact: true }).selectOption({ label: c.spread })
         await form.getByLabel('사슬 좌우 짝', { exact: true }).setChecked(c.pair === true)
-        for (const part of c.parts) await form.getByLabel(`사슬 부위 ${part}`, { exact: true }).check()
-        for (const part of c.web ?? []) await form.getByLabel(`날개 막 ${part}`, { exact: true }).check()
+        // W116: parts go in by pressing them (the tree here, or the model); 「날개 막」 sends the next presses to the web.
+        for (const part of c.parts) await tree(part).click()
+        if (c.web) await form.getByRole('button', { name: '날개 막', exact: true }).click()
+        for (const part of c.web ?? []) await tree(part).click()
         await form.getByRole('button', { name: '사슬 만들기' }).click()
       }
 
@@ -183,8 +191,8 @@ FAKE_PLAN='${JSON.stringify({ message: JSON.stringify(result) })}' exec node "${
       // 잘못된 사슬: refused in words, nothing changes.
       await makeChain({ kind: '두 마디', name: 'bad', parts: ['가슴', '꼬리 1'] })
       await expect(status).toHaveText('사슬을 만들 수 없습니다: 두 마디 사슬은 부모와 자식인 두 부위입니다: 가슴, 꼬리 1')
-      await page.getByRole('group', { name: '사슬 부위' }).getByLabel('사슬 부위 가슴', { exact: true }).uncheck()
-      await page.getByRole('group', { name: '사슬 부위' }).getByLabel('사슬 부위 꼬리 1', { exact: true }).uncheck()
+      await tree('가슴').click()
+      await tree('꼬리 1').click()
       await makeChain({ kind: '여러 마디', name: 'tail', parts: [], spread: '고르게' })
       await expect(status).toHaveText('사슬을 만들 수 없습니다: 여러 마디 사슬에 넣을 부위를 골라 주세요')
       await makeChain({ kind: '여러 마디', name: 'tail', parts: ['꼬리 1', '꼬리 2', '꼬리 3', '꼬리 4', '꼬리 5'], spread: '끝으로 갈수록 크게' })
@@ -198,6 +206,7 @@ FAKE_PLAN='${JSON.stringify({ message: JSON.stringify(result) })}' exec node "${
       await expect(status).toHaveText('고침: 사슬 만들기: 날개 왼 날개')
 
       // 조절값: the pose shown (날개 1 젖히기, 날개 2 접기) saved as 1, both sides.
+      await mode('부위')
       await tree('날개 1').click()
       // M15c: an angle is turned on the 4× guide (drag, or the arrow keys: 1°, Shift 15°); its value reads as words.
       const setAngle = async (label: string, value: number): Promise<void> => {

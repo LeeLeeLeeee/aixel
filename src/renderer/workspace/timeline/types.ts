@@ -44,6 +44,8 @@ export interface TimelineRow {
   control?: ReactNode
   cells?: Readonly<Record<string, ReactNode>>
   intervals?: readonly TimelineInterval[]
+  /** W116: the row's own things on a time track, over its intervals (손질 컷, 막대 안의 점, 한 바퀴). */
+  track?: ReactNode
 }
 
 export type TimelineAxis =

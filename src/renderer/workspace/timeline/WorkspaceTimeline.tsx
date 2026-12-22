@@ -152,6 +152,7 @@ export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, 
               return <Interval key={interval.id} row={row} interval={interval} shown={shown} pxPerMs={pxPerMs}
                 hash={draftHash} bind={gesture.bind} select={() => onCommand({ type: 'selectRow', rowId: row.id })} />
             }) : null}
+            {axis.kind === 'time' ? row.track : null}
             {line}
           </div>
         }

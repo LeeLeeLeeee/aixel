@@ -41,8 +41,10 @@ function fixedColors(layer: EffectLayer): string[] {
   }
 }
 
-const FLAT: CurvePoint[] = [{ t: 0, value: 1 }, { t: 0.5, value: 1 }, { t: 1, value: 1 }]
-const CURVE_PRESETS = [
+export const startRamp = (layer: EffectLayer): ColorStop[] => [{ t: 0, color: fixedColors(layer)[0] }, { t: 1, color: '#ffffff' }]
+
+export const FLAT: CurvePoint[] = [{ t: 0, value: 1 }, { t: 0.5, value: 1 }, { t: 1, value: 1 }]
+export const CURVE_PRESETS = [
   { label: '빠르게 퍼짐', curves: { size: [{ t: 0, value: 0.4 }, { t: 0.25, value: 1.3 }, { t: 1, value: 1.6 }],
     opacity: [{ t: 0, value: 1 }, { t: 0.4, value: 0.8 }, { t: 1, value: 0 }] } },
   { label: '부드럽게 사라짐', curves: { size: FLAT, opacity: [{ t: 0, value: 1 }, { t: 0.55, value: 0.8 }, { t: 1, value: 0 }] } },
@@ -119,6 +121,23 @@ function FixedColor({ label, value, onColor, caption }: {
   </span>
 }
 
+/** 경로 선의 시간 둘. 펼침 시간을 바꿔도 옅어지는 시간은 그대로입니다. */
+export function StrokeTimes({ layer, slider, onChange }: {
+  layer: Extract<EffectLayer, { style: 'stroke' }>; slider: boolean; onChange: (layer: EffectLayer, reason: string) => void
+}): React.JSX.Element {
+  const { drawMs, lifeMs } = layer.params
+  const change = (params: Partial<typeof layer.params>, reason: string): void => onChange({ ...layer, params: { ...layer.params, ...params } }, reason)
+  return <>
+    {layer.trace.kind === 'shape' ? <ValueNumber label="펼침 시간" unit="ms" value={drawMs}
+      min={STROKE_LIMITS.drawMs.min} max={Math.min(STROKE_LIMITS.drawMs.max, STROKE_LIMITS.lifeMs.max - lifeMs + drawMs)} step={1} slider={slider}
+      onValue={(next) => change({ drawMs: next, lifeMs: next + lifeMs - drawMs }, '펼침 시간 바꾸기')} />
+      : <span>경로 길이 {drawMs} ms</span>}
+    <ValueNumber label="옅어짐" unit="ms" value={lifeMs - drawMs}
+      min={0} max={STROKE_LIMITS.lifeMs.max - drawMs} step={1} slider={slider}
+      onValue={(fade) => change({ lifeMs: drawMs + fade }, '옅어짐 바꾸기')} />
+  </>
+}
+
 /** M49: one part of the fields, for the layer editor's narrow column (no sliders, no size strip). Absent: all of them. */
 export type ValueFieldsPart = 'numbers' | 'color' | 'curves' | 'place'
 
@@ -159,15 +178,7 @@ export function ValueFields({ layer, palettes, seed, onChange, part }: {
         return <ValueNumber key={spec.key} label={spec.label} unit={spec.unit} step={spec.step} value={value} min={min} max={max} slider={slider}
           onValue={(next) => changeParams({ [spec.key]: next }, `${spec.label} 바꾸기`)} />
       })}
-      {layer.style === 'stroke' ? <>
-        {layer.trace.kind === 'shape' ? <ValueNumber label="펼침 시간" unit="ms" value={layer.params.drawMs}
-          min={STROKE_LIMITS.drawMs.min} max={Math.min(STROKE_LIMITS.drawMs.max, STROKE_LIMITS.lifeMs.max - layer.params.lifeMs + layer.params.drawMs)} step={1} slider={slider}
-          onValue={(drawMs) => changeParams({ drawMs, lifeMs: drawMs + layer.params.lifeMs - layer.params.drawMs }, '펼침 시간 바꾸기')} />
-          : <span>경로 길이 {layer.params.drawMs} ms</span>}
-        <ValueNumber label="옅어짐" unit="ms" value={layer.params.lifeMs - layer.params.drawMs}
-          min={0} max={STROKE_LIMITS.lifeMs.max - layer.params.drawMs} step={1} slider={slider}
-          onValue={(fade) => changeParams({ lifeMs: layer.params.drawMs + fade }, '옅어짐 바꾸기')} />
-      </> : null}
+      {layer.style === 'stroke' ? <StrokeTimes layer={layer} slider={slider} onChange={onChange} /> : null}
     </div> : null}
     {show('color') ? <><div className="value-row">
       {colors.map((color, i) => <FixedColor key={i} label={`색${colors.length > 1 ? ` ${i + 1}` : ''}`} caption={`색${colors.length > 1 ? ` ${i + 1}` : ''}`} value={color}
@@ -177,7 +188,7 @@ export function ValueFields({ layer, palettes, seed, onChange, part }: {
         <option value="star">별</option><option value="square">네모</option>
       </select></label> : null}
       {layer.style !== 'trail' ? <label><input type="checkbox" checked={!!layer.colorRamp}
-        onChange={(event) => onChange({ ...layer, colorRamp: event.target.checked ? [{ t: 0, color: colors[0] }, { t: 1, color: '#ffffff' }] : undefined }, '시간에 따라 바뀌는 색')} /> 시간에 따라 바뀌는 색</label> : null}
+        onChange={(event) => onChange({ ...layer, colorRamp: event.target.checked ? startRamp(layer) : undefined }, '시간에 따라 바뀌는 색')} /> 시간에 따라 바뀌는 색</label> : null}
     </div>
     {layer.colorRamp ? <RampFields ramp={layer.colorRamp} palettes={palettes}
       onRamp={(colorRamp) => onChange({ ...layer, colorRamp }, '시간에 따라 바뀌는 색')} /> : null}

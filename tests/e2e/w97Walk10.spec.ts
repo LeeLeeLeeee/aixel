@@ -167,7 +167,7 @@ test('10. 등불 아이템과 소품, 재질과 타일셋으로 갈라지는 곳
         await dragRight('잡는 점 끌기')
         await expect(page.locator('.ws-info')).toContainText('잡는 점 17, 20')
         await button('손에 쥔 참고').click()
-        await expect(page.getByLabel('쥐는 손')).toBeVisible()
+        await expect(page.getByRole('combobox', { name: /^쥐는 손/ })).toBeVisible()
         await shot('01-item-grip')
         await button('손에 쥔 참고').click()
         await confirm({ assetId: asset.meta.assetId, stageId: '05-item' })

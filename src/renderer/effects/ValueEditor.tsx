@@ -7,6 +7,7 @@ import type { PathRef, PathUse } from '../../shared/effects/paths'
 import { newEffectLayer, STYLE_LABEL, TEMPLATES, type StartShape } from '../../shared/effects/params'
 import type { EffectFile, EffectLayer } from '../../shared/effects/types'
 import { ValueEffectsWorkspace } from '../workspace/effects/ValueEffectsWorkspace'
+import { assignLayerOrder } from '../workspace/effects/valueTime'
 import type { MethodEditorProps } from '../editor/methodEditors'
 import { EffectSendDialog, useEffectSendGame } from './EffectSendDialog'
 import { PathPicker } from './PathCard'
@@ -15,10 +16,6 @@ import { valueStageEffect } from './valueStageEffect'
 import './valueEditor.css'
 
 type Action = EffectEditorAction extends infer T ? T extends { hash: string } ? Omit<T, 'hash'> : never : never
-
-function assignLayerOrder(layers: EffectLayer[]): EffectLayer[] {
-  return layers.map((layer, i) => ({ ...layer, order: layer.order < 0 ? i - layers.length : i }))
-}
 
 export function ValueEditor({ target, onBack, onOpen, note }: MethodEditorProps & {
   onOpen: (assetId: string) => void; note?: string | null
