@@ -172,7 +172,7 @@ test('게임 기본 화풍의 과거 판, 자세 참고, 붙여넣기, 화풍 �
       await button(page, '아이템').click()
       await button(page, '들지 않음 (물약, 열쇠)').click()
       await button(page, '2D 그림').click()
-      await expect(styleButton(page)).toBeDisabled()
+      await expect(styleButton(page)).toBeEnabled()
       await button(page, '픽셀').click()
       await nameField(page).fill('복제 화풍 아이템')
       await requestField(page).fill('낡은 동전')
@@ -371,7 +371,7 @@ test('한꺼번에 만든 캐릭터의 손질을 확정한 뒤 모형을 열고 
       const touch = new StageStore(asset, '04-touch')
       await expect.poll(() => touch.listVersions()).toEqual([1])
       await expect(page.locator('.ws-state')).toHaveText('확정 1판')
-      await expect(page.locator('.ws-next')).toHaveText('서 있기 만들기')
+      await expect(page.locator('.ws-next')).toHaveText('모형 맞추기')
       await page.locator('.ws-map [data-tab=blocks]').click()
       await expect(currentStage(page)).toHaveText('모형')
       await page.evaluate(async (target) => {
