@@ -150,6 +150,8 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     expect(cli.images!.map((file) => file.split('/').at(-1))).toEqual(['reference-01.png', 'reference-02.png'])
     expect(cli.prompt).toContain('가로 3칸, 세로 2칸')
     expect(cli.prompt).toMatch(/1 화면 오른쪽 발로 디딤, 화면 왼쪽 발은/)
+    // W140: the front view drew the wrong foot down when each cut was told alone.
+    expect(cli.prompt).toContain('\n1~3컷은 걸음의 한쪽, 4~6컷은 그 좌우를 뒤집은 다른 한쪽입니다. 1, 2, 3컷은 모두 화면 오른쪽 발이 바닥을 딛고 화면 왼쪽 발이 떠 있습니다. 4, 5, 6컷은 모두 화면 왼쪽 발이')
     expect(cli.prompt).not.toMatch(/\{\{|undefined/)
     const stage = await stageOf('걷기')
     const view = await openMotion({ ...target(), stageId: stage.stageId })
@@ -163,6 +165,7 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     const [front, back] = await Promise.all([runs - 1, runs].map((i) => readFile(join(temp, `run-${i}`, 'reference-01.png'))))
     expect(front.equals(back)).toBe(false)
     expect(n.cli.prompt).toContain('얼굴은 보이지 않습니다')
+    expect(n.cli.prompt).not.toContain('걸음의 한쪽')
   }, 60_000)
 
   it('자세를 고쳐 다시 확정하면 그 컷만 다시 그리기를 기다리고 그림은 남는다', async () => {
@@ -187,6 +190,7 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     expect(after[cut]).toHaveLength(1)
     expect({ ...after, [cut]: before[cut] }).toEqual(before)
     expect(cli.prompt).toContain('고칠 점: 고개를 더 숙임')
+    expect(cli.prompt).not.toContain('걸음의 한쪽')
     // The cut not sent that the others were matched to goes along as the head to keep.
     const input = JSON.parse(await readFile(join(temp, `run-${runs}`, 'pixels', 'picture-input.json'), 'utf8')) as PicturePixelsInput
     expect(input.steady?.first?.path).toContain('first-cut.png')

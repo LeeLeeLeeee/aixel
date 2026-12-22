@@ -30,7 +30,7 @@ import { documentHash, StageStore, type DraftFile, type InputRef } from '../stag
 import { withStageLock } from '../stageLock'
 import { PARTS, stageAsset } from './character'
 import { characterModel } from './modelOffer'
-import { type FootRecord, oppositeSupport, walkMask, walkName, walkNotes } from './walkChecks'
+import { drawnSupport, type FootRecord, turnedWalk, walkMask, walkName, walkNotes } from './walkChecks'
 import { heldArmOf } from './heldArm'
 import { REWALK_REASON } from './motionPolishState'
 import { basisReference, findMotions, latestReference, motionContext, motionReferenceImage, motionStageId, producerPath, readMotion, settingsPath, type MotionSettings } from './motions'
@@ -525,9 +525,15 @@ export async function planChecks(asset: AssetHandle, stage: StageStore<PixelDocu
     ? await walkBasis(asset, draft.origin?.inputs[0] ?? settings.source, settings.dir, plan.pose).catch(() => null) : null
   const frames = []
   const out: PlanCheck[] = []
-  for (const cut of plan.cuts) {
+  const drawn = await Promise.all(plan.cuts.map(async (cut) => {
     const image = await renderFrame(draft.document, { blobs: asset.blobs }, cut.cutId, PREVIEW_KINDS, walking).catch(() => null)
     const mask = walking && image ? walkMask(cut.cutId, image) : null
+    const record = saved[cut.cutId]
+    const current = record?.image === celKey(draft.document, cut.cutId) && !stale.includes(cut.cutId)
+    return { cut, image, mask, support: mask && basis && current ? drawnSupport(mask, cut, record, basis.floor, basis.direction) : null }
+  }))
+  const turned = turnedWalk(drawn.map(({ cut, support }) => ({ supportFoot: cut.supportFoot, opposite: support?.opposite })))
+  for (const { cut, image, mask, support } of drawn) {
     if (mask) frames.push(mask)
     const blocks = image ? cutPictureBlocks(image, cut, draft.document.palette) : []
     // A missing cut says 누락 only; a drawn one whose plan changed waits on 「다시 그리기」.
@@ -536,8 +542,7 @@ export async function planChecks(asset: AssetHandle, stage: StageStore<PixelDocu
     const record = saved[cut.cutId]
     const key = celKey(draft.document, cut.cutId)
     const items = currentPlanItems(record, cut.cutId, key)
-    const swapped = mask && basis && record?.image === key && !stale.includes(cut.cutId)
-      ? oppositeSupport(mask, cut, record, basis.floor, basis.direction) : null
+    const swapped = support?.opposite && !turned ? support : null
     const replaced = swapped && basis && record.footY === swapped.raised
       ? PLAN_RESULT_TEXT.foot(Math.abs(basis.floor - swapped.raised)) : null
     if (swapped && cut.supportFoot) out.push({

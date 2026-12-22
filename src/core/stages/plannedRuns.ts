@@ -277,6 +277,8 @@ export async function readPoseSheet(folder: string): Promise<PoseSheetRecord & {
 export const farSide = (fit: BodyPlanRef, faceShown: boolean): string =>
   bodyPlanFor(fit).geometry !== 'humanoid-v1' ? '다른 몸' : faceShown ? '얼굴 보임' : '얼굴 안 보임'
 
+const fill = (text: string, values: Record<string, string>): string => text.replace(/\{\{(\w+)\}\}/g, (_, key: string) => values[key])
+
 /** W126: the whole picture and the model sheet of the same poses. The character's parts are in neither. */
 async function poseCli(prepared: PlannedPrepared, pose: PlanPose, folder: string, base: { document: PixelDocument; image: Rgba },
   { targets, neighbours, reason }: { targets: string[]; neighbours: string[]; reason: string }): Promise<PlannedCli> {
@@ -301,6 +303,10 @@ async function poseCli(prepared: PlannedPrepared, pose: PlanPose, folder: string
   const words = Object.fromEntries((await readFile(join(resourceRoot, 'resources', 'stages', 'motion-pose-sheet.md'), 'utf8'))
     .split(/^<!-- /m).slice(1).map((part) => part.split(/ -->\r?\n/)).map(([key, text]) => [key, text.trim()]))
   const kind = isGait(doc.loop, frames.map(({ support }) => support)) ? '발 순서' : '큰 자세'
+  const half = cuts.length / 2
+  // The body's left foot is on the right of a front view. A first half on one foot and a second on the other is said as such (W140).
+  const feet = cuts.map(({ grounded, supportFoot }) => grounded && supportFoot ? { left: '오른쪽', right: '왼쪽' }[supportFoot] : null)
+  const halves = kind === '발 순서' && send.length === plan.cuts.length && !!feet[0] && !!feet[half] && feet[0] !== feet[half] && feet.every((foot, i) => foot === feet[i < half ? 0 : half])
   const { d } = cameraFor(pose.fit.view)
   const view = pose.mirror || d.z < -0.3 ? '뒷모습' : isSideView(d) ? '옆모습' : '앞모습'
   const { generationLimit } = readPlanRules(resourceRoot)
@@ -308,11 +314,15 @@ async function poseCli(prepared: PlannedPrepared, pose: PlanPose, folder: string
     name: (settings.dir && settings.of) || settings.request.name, count: String(cuts.length), columns: String(columns), rows: String(rows), generationLimit: String(generationLimit),
     view: words[view], far: words[`먼 쪽 ${farSide(pose.fit, view !== '뒷모습' && (prepared.asset.meta.composition?.face ?? 'visible') === 'visible')}`], face: view === '뒷모습' ? `${words['뒷모습 얼굴']} ` : '', follow: words[`${kind} 참고`], motion: words[`${kind} 움직임`],
     cuts: cuts.map(({ poseText }, i) => `${i + 1} ${poseText.trim()}`).join('\n'),
+    halves: halves && view === '앞모습' ? `${fill(words['앞모습 두 걸음'], {
+      half: String(half), next: String(half + 1), count: String(cuts.length), one: feet[0]!, other: feet[half]!,
+      first: cuts.slice(0, half).map((_, i) => i + 1).join(', '), second: cuts.slice(half).map((_, i) => half + i + 1).join(', ')
+    })}\n` : '',
     empty: columns * rows > cuts.length ? `${cuts.length + 1}번 칸부터는 비워 두세요. ` : ''
   }
   const names = (files: string[]): string => files.map((file) => basename(file)).join(', ')
   const prompt = [
-    words['본문'].replace(/\{\{(\w+)\}\}/g, (_, key: string) => values[key]),
+    fill(words['본문'], values),
     preserveCharacterComposition(prepared.asset.meta.composition),
     await heldArmLine(prepared.asset) ?? '',
     reason ? `고칠 점: ${reason}` : '',

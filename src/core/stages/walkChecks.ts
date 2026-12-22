@@ -36,57 +36,69 @@ function spans({ width, bottom, legs }: Mask, y: number) {
 type Span = { left: number; right: number }
 const overlaps = (a: Span, b: Span) => a.left <= b.right && b.left <= a.right
 
-// Trace both legs separately. A merge followed by another split can be crossed legs.
+/**
+ * Read from the sole up (W140): the first cells beside the standing foot are the other foot's sole. What is above it
+ * (a hand's gap, a pouch, legs that touch) says nothing about which foot is lower.
+ */
 function soles(mask: Mask) {
-  const { minWidthPx, minSplitRows } = rules.support
-  let pair: Span[] | undefined
-  let splitRows = 0
-  let standing: number | undefined
+  const { minWidthPx, minBesidePx } = rules.support
   let lower: Span | undefined
-  let raised = 0
-  for (let y = mask.bottom + 1 - mask.legs.length / mask.width; y <= mask.bottom; y++) {
+  for (let y = mask.bottom; y > mask.bottom - mask.legs.length / mask.width; y--) {
     const row = spans(mask, y)
-    if (!pair && row.length === 1) continue
-    if (row.some(run => run.right - run.left + 1 < minWidthPx)) return null
-    if (row.length === 2 && standing === undefined) {
-      if (pair && (!overlaps(pair[0], row[0]) || !overlaps(pair[1], row[1]))) return null
-      pair = row
-      splitRows++
-      continue
-    }
-    if (!pair || splitRows < minSplitRows || row.length !== 1) return null
-    const [sole] = row
-    standing ??= overlaps(pair[0], sole) ? 0 : 1
-    if (!overlaps(lower ?? pair[standing], sole) || overlaps(pair[1 - standing], sole)) return null
-    if (!lower) raised = y - 1
-    lower = sole
+    if (!lower && row.length !== 1) return null
+    const sole: Span = lower ?? row[0]
+    const own = row.find(run => overlaps(run, sole))
+    if (!own || own.right - own.left + 1 < minWidthPx) return null
+    // One cell either side is the shoe's own outline.
+    const [low, high] = [sole.left - 1, sole.right + 1]
+    const left = row.reduce((sum, run) => sum + Math.max(0, Math.min(run.right + 1, low) - run.left), 0)
+    const right = row.reduce((sum, run) => sum + Math.max(0, run.right - Math.max(run.left - 1, high)), 0)
+    if (left >= minBesidePx && right >= minBesidePx) return null
+    if (left >= minBesidePx || right >= minBesidePx) return { standing: left >= minBesidePx ? 1 : 0, lower: sole, ankle: own, raised: y }
+    lower = { left: Math.min(sole.left, Math.max(own.left, low)), right: Math.max(sole.right, Math.min(own.right, high)) }
   }
-  if (!pair || standing === undefined || !lower) return null
-  return { standing, lower, upper: pair[1 - standing], ankle: pair[standing], raised }
+  return null
 }
 
 export type FootRecord = Pick<PictureCutResult, 'footY' | 'feet'>
 
-export function oppositeSupport(mask: Mask, cut: Pick<AiPlanCut, 'grounded' | 'supportFoot'>,
-  record: FootRecord, floor: number, direction?: Direction) {
+/** Which foot the picture stands on against the plan, or null when it cannot be told. */
+export function drawnSupport(mask: Mask, cut: Pick<AiPlanCut, 'grounded' | 'supportFoot'>,
+  record: FootRecord, floor: number, direction?: Direction): { opposite: boolean; raised: number; standing: number } | null {
   const { screenLeftFoot, contactTolerancePx } = rules.support
   const sides: Record<string, string> = screenLeftFoot
   const left = direction && sides[direction]
   if (!left || !cut.grounded || !cut.supportFoot || record.footY === undefined) return null
   if (Math.abs(mask.bottom - floor) > contactTolerancePx) return null
   const pair = soles(mask)
-  if (!pair || (cut.supportFoot === left ? 0 : 1) === pair.standing) return null
-  const { lower, upper, ankle, raised } = pair
+  if (!pair) return null
+  const { standing, lower, ankle, raised } = pair
   if (floor - raised <= contactTolerancePx || mask.bottom - raised <= contactTolerancePx) return null
-  if (record.footY !== raised && record.footY !== mask.bottom) return null
-  // A foot box on each side must corroborate both rows. Never substitute a prop for a detected foot.
-  const feet = record.feet ?? []
-  const matches = (span: Span, row: number) => feet.some(({ x, y }) => x >= span.left && x <= span.right && y === row)
-  const confirmed = Number(matches(upper, raised)) + Number(matches(lower, mask.bottom))
-  if (confirmed !== feet.length) return null
-  // With no second box, require a distinct widening on both sides of the supporting ankle.
-  if (feet.length < 2 && (lower.left >= ankle.left || lower.right <= ankle.right)) return null
-  return { raised, standing: mask.bottom }
+  const at = (y: number, row: number): boolean => Math.abs(y - row) <= contactTolerancePx
+  const onSole = at(record.footY, mask.bottom)
+  if (!onSole && !at(record.footY, raised)) return null
+  if (record.feet?.length === 2) {
+    const [low, high] = [...record.feet].sort((a, b) => b.y - a.y)
+    if (low.y - high.y <= contactTolerancePx || (low.x < high.x ? 0 : 1) !== standing) return null
+  }
+  // The lowest shape was not found as a foot: only one that widens like a shoe is taken for it, not a prop.
+  if (!onSole && (lower.left >= ankle.left || lower.right <= ankle.right)) return null
+  return { opposite: (cut.supportFoot === left ? 0 : 1) !== standing, raised, standing: mask.bottom }
+}
+
+export function oppositeSupport(...args: Parameters<typeof drawnSupport>): { raised: number; standing: number } | null {
+  const drawn = drawnSupport(...args)
+  return drawn?.opposite ? { raised: drawn.raised, standing: drawn.standing } : null
+}
+
+/**
+ * Every cut on the other foot, both feet in turn: the walk only starts half a turn later, without a limp. `opposite` is
+ * undefined for a cut that cannot be told; most of them must be.
+ */
+export function turnedWalk(cuts: readonly { supportFoot?: AiPlanCut['supportFoot']; opposite?: boolean }[]): boolean {
+  const planned = cuts.filter(({ supportFoot }) => supportFoot)
+  const told = planned.filter(({ opposite }) => opposite !== undefined)
+  return told.length * 2 > planned.length && told.every(({ opposite }) => opposite) && new Set(told.map(({ supportFoot }) => supportFoot)).size > 1
 }
 
 // Frames share one canvas width. Compare equal numbers of rows, aligned at the soles.
