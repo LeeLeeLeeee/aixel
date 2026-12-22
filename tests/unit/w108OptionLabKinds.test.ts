@@ -182,4 +182,19 @@ describe('옵션 확인의 종류별 탭', () => {
       expect(spec.make({ ...spec.first, gameId: 'game' }, spec.words).why).toBe('옆모습 게임에서는 벽 세트를 만들 수 없습니다.')
     })
   })
+
+  it('이펙트: 컷 수는 프레임 AI에만, 컷 시간과 재생은 어느 AI에도 가지 않는다', async () => {
+    const [frames, time, size, one] = await Promise.all([
+      open('effect', {}, { frameCount: '4' }), open('effect', {}, { durationMs: '50', loop: false }),
+      open('effect', {}, { frameWidth: '64' }), open('effect', {}, { frameCount: '1' })
+    ])
+    expect(frames.text('frameCount')).toMatch(/^시안 AI에 전달되지 않음 · 프레임 AI의 요청 글 \d+문장 바뀜/)
+    expect(frames.view.compare.later?.prompt).toContain('4번째 순간')
+    expect(frames.view.compare.later?.prompt).not.toContain('5번째 순간')
+    expect(time.text('durationMs')).toBe('AI에 전달되지 않음 · 컷 시간으로 게임에 보냅니다.')
+    expect(time.text('loop')).toBe('AI에 전달되지 않음 · 반복할지를 게임에 보냅니다.')
+    expect(size.text('frameWidth')).toMatch(/^요청 글 1문장 바뀜.*캔버스 바뀜/)
+    expect(one.view.compare.later).toBeNull()
+    await expectAppRequests(size)
+  }, 60_000)
 })

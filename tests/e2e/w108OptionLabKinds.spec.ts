@@ -40,6 +40,11 @@ const LAMP = drawn([
   '......bb......', '......bb......', '......bb......', '......bb......', '......bb......', '.....bbbb.....', '....obbbbo....', '...oooooooo...'
 ], { o: '#14121a', y: '#e8c45a', w: '#dde3ec', b: '#5a3622' })
 
+const FLAME = drawn([
+  '.......r........', '......rr...r....', '...r..ror..rr...', '...rr.roorroor..', '..roorooooooor..', '..rooooyyooooor.', '.rooyyyyyyyooor.', '.rooyyywwyyyoor.',
+  '.royyywwwwyyyor.', '.royyywwwwyyyor.', '..royyywwyyyor..', '...rooyyyyoor...', '....rrooorr.....'
+], { r: '#8a3a20', o: '#c0602e', y: '#e8c45a', w: '#dde3ec' })
+
 test.beforeAll(async () => {
   temp = await realpath(await mkdtemp(join(tmpdir(), 'aixel-w108-kinds-e2e-')))
   root = (await createLibrary(join(temp, 'library'), '옵션 시험')).root
@@ -51,15 +56,21 @@ test.beforeAll(async () => {
   const make = (name: string, settings: KindSettings, startingPng: Uint8Array) => createKindAsset({ root, name, request: name, gameId: 'game', settings, startingPng })
   await make('은빛 검', { kind: 'item', item: { size: 32, held: true, madeFor: null } }, SWORD)
   await make('가로등', { kind: 'prop', prop: { footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 1, view: 'top-down', light: null, exitFrame: false } }, LAMP)
+  await make('불꽃', { kind: 'effect', effect: { frameWidth: 32, frameHeight: 32, frameCount: 6, durationMs: 100, loop: true } }, FLAME)
   await confirmedMaterial(root, '이끼 돌', 'upper', 16, '#5f7a45', '#3d5230')
   await confirmedMaterial(root, '흙바닥', 'upper', 16, '#8a5a36', '#5a3622')
   app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'electron')}`], env: { ...process.env, AIXEL_LIBRARY: root } })
   page = await app.firstWindow()
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1440, 900))
   await expect(page.locator('.lib-new')).toBeVisible()
-  before = await contents(root)
   await page.getByRole('button', { name: '설정', exact: true }).click()
   await page.getByRole('button', { name: '옵션 확인' }).click()
+  await expect(why('초기 자세')).toBeVisible(slow)
+  // The library list holds short locks while it opens; two equal readings mean they are gone.
+  await expect(async () => {
+    before = await contents(root)
+    expect(await contents(root)).toEqual(before)
+  }).toPass(slow)
 })
 test.afterAll(async () => {
   await app?.close()
@@ -131,4 +142,12 @@ test('벽 세트', async () => {
   await expect(why('견본 방의 바닥')).toContainText('앱이 만든 그림 바뀜', slow)
   await expect(panel().getByRole('img', { name: '견줄 설정의 견본 방' })).toBeVisible()
   await finish('wall')
+})
+
+test('이펙트', async () => {
+  await openTab('이펙트')
+  await expect(why('컷 수')).toContainText('프레임 AI의 요청 글', slow)
+  await pick('재생', '견줄', '한 번')
+  await expect(why('재생')).toContainText('AI에 전달되지 않음', slow)
+  await finish('effect')
 })

@@ -223,6 +223,29 @@ function wallLab(library: LabKindLibrary, common: LabCommon): KindLabSpec<LabWal
   }
 }
 
+type LabEffect = LabCommon & Pick<KindForm, 'frameWidth' | 'frameHeight' | 'frameCount' | 'durationMs' | 'loop'>
+
+function effectLab(library: LabKindLibrary, common: LabCommon): KindLabSpec<LabEffect> {
+  const { gameId, styleRef, palette, count, tool } = commonOptions(library)
+  const { frameWidth, frameHeight, frameCount, durationMs, loop } = EMPTY_KIND_FORM
+  return {
+    words: '불꽃 폭발', example: true, first: { ...common, frameWidth, frameHeight, frameCount, durationMs, loop }, second: { frameCount: '4' },
+    options: [
+      gameId,
+      typed<LabEffect, 'frameWidth'>('frameWidth', '가로', 'number'), typed<LabEffect, 'frameHeight'>('frameHeight', '세로', 'number'),
+      typed<LabEffect, 'frameCount'>('frameCount', '컷 수', 'number'), typed<LabEffect, 'durationMs'>('durationMs', '한 컷 (ms)', 'number'),
+      option<LabEffect, 'loop'>('loop', '재생', [['반복', true], ['한 번', false]]),
+      styleRef, palette, count, tool
+    ],
+    change: (settings, key, value) => ({ ...settings, [key]: value }),
+    make: (settings, words) => {
+      const { settings: kind, why } = kindSettings('effect', { ...EMPTY_KIND_FORM, ...settings }, profileOf(library, settings.gameId))
+      return { sent: sentOf(settings, words, kind), why }
+    },
+    used: { palette: '픽셀화할 때 색으로 씁니다.', durationMs: '컷 시간으로 게임에 보냅니다.', loop: '반복할지를 게임에 보냅니다.' }
+  }
+}
+
 function sentOf({ gameId, styleRef, palette, count, tool }: LabCommon, request: string, settings: LabKindSettings['settings']): LabKindSettings {
   return { request, gameId, styleRef, palette, count, tool, settings, assetInputs: [], appStart: false }
 }
@@ -236,7 +259,8 @@ export const LAB_KINDS = [
   { kind: 'item', label: '아이템', open: lab(itemLab) },
   { kind: 'prop', label: '소품', open: lab(propLab) },
   { kind: 'tileset', label: '타일셋', open: lab(tilesetLab) },
-  { kind: 'wall', label: '벽 세트', open: lab(wallLab) }
+  { kind: 'wall', label: '벽 세트', open: lab(wallLab) },
+  { kind: 'effect', label: '이펙트', open: lab(effectLab) }
 ] as const
 
 const sentenceWords = (count: number): string | 0 => count && `요청 글 ${count}문장 바뀜`
