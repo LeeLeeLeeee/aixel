@@ -170,6 +170,10 @@ test('얼굴만 미리 보고 칠한 곳만 AI에 요청해 원래 시안과 마
       }
       expect(different.length).toBeGreaterThan(0)
       expect(different.every((at) => Math.hypot(at % width - width * 0.45, Math.floor(at / width) - height * 0.5) <= radius)).toBe(true)
+      if (shots) {
+        await choose(page, 2)
+        await page.screenshot({ path: join(shots, 'painted-result.png'), scale: 'css' })
+      }
     } finally {
       await app.close()
     }

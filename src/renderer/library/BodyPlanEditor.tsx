@@ -796,7 +796,7 @@ export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, onUse
                 ) : null}
                 {picture !== 'picture' && !attachLine && model && placed && plan && chosen && chosenSize ? <BodyPlanHandles
                   key={chosenSize.id} model={model} fit={placed} cells={SIZE} pose={pose} part={displayedPart ?? chosenSize.id} writtenPart={chosenSize.id}
-                  pair={chosen.pair === true} size={chosenSize.size} disabled={busy} rootPart={!chosen.parent} restHeight={restHeight}
+                  pair={chosen.pair === true} size={chosenSize.size} handleSize={displayedPart !== chosenSize.id ? rightSize : undefined} disabled={busy} rootPart={!chosen.parent} restHeight={restHeight}
                   onStart={() => { setFixedFit(placed); setLimitNote('') }}
                   onPreview={setDimension} onLimit={setLimitNote}
                   onPose={setCustom} custom={custom}

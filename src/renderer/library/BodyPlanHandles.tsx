@@ -46,10 +46,10 @@ interface Handle {
 
 const limit = (n: number, min: number, max: number): number => Math.max(min, Math.min(max, n))
 
-export function BodyPlanHandles({ model, fit, cells, pose, size, part, writtenPart, pair, rootPart, restHeight, disabled,
+export function BodyPlanHandles({ model, fit, cells, pose, size, handleSize = size, part, writtenPart, pair, rootPart, restHeight, disabled,
   onStart, onPreview, onLimit, onEnd, onPose, custom, onAdd }: {
   model: PosedModel; fit: MannequinFit; cells: number; pose: MannequinPose
-  size: { length: number; thick: number }; part: string; writtenPart: string; pair: boolean; rootPart: boolean; restHeight: number
+  size: { length: number; thick: number }; handleSize?: { length: number; thick: number }; part: string; writtenPart: string; pair: boolean; rootPart: boolean; restHeight: number
   disabled: boolean
   onStart(): void
   onPreview(edit: DimensionEdit | null): void
@@ -108,7 +108,7 @@ export function BodyPlanHandles({ model, fit, cells, pose, size, part, writtenPa
     ? { type: 'place', part: writtenPart, depth: n }
     : { type: 'size', part: writtenPart, ...size, [kind]: n, axis: kind }
   const dimension = (kind: Dimension, point: Vector2, axis: Vector2, label: string, symbol: string): void => {
-    const old = kind === 'depth' ? 1 : size[kind]
+    const old = kind === 'depth' ? 1 : handleSize[kind]
     const length = axis.length()
     if (length < 0.01) return
     const direction = axis.normalize()

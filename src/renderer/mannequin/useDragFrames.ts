@@ -18,6 +18,21 @@ export function useDragFrames() {
       finish = null
       done?.()
     }
+    const cancel = (): void => {
+      if (frame) cancelAnimationFrame(frame)
+      frame = 0
+      move = finish = null
+    }
+    const flush = (): boolean => {
+      const done = finish
+      if (!done) return false
+      if (frame) cancelAnimationFrame(frame)
+      frame = 0
+      while (move?.() && --remaining > 0) { /* Finish without drawing intermediate frames. */ }
+      cancel()
+      done()
+      return true
+    }
     return {
       move(next: () => boolean): void {
         move = next
@@ -28,13 +43,13 @@ export function useDragFrames() {
         if (frame) finish = done
         else done()
       },
-      cancel(): void {
-        if (frame) cancelAnimationFrame(frame)
-        frame = 0
-        move = finish = null
-      }
+      cancel,
+      flush
     }
   }, [])
-  useEffect(() => frames.cancel, [frames])
+  useEffect(() => () => {
+    // A released drag belongs to the draft even if its last frame is pending.
+    if (!frames.flush()) frames.cancel()
+  }, [frames])
   return frames
 }

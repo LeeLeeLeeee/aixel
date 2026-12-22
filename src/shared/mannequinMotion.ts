@@ -254,6 +254,7 @@ export function libraryDocProblem(doc: MannequinLibraryDoc): string | null {
     const at = doc.cuts.findIndex((c) => c.id === id)
     if (at < 0) return `없는 컷의 키가 있습니다: ${id}`
     if (!EASES.includes(key.ease)) return `컷 ${at + 1}: 모르는 보간 ${String(key.ease)}`
+    if (doc.rootYCells && (key.pose['root.y'] ?? 0) < 0) return `컷 ${at + 1}: 바닥에서 띄우기 · 0–2픽셀`
     const problem = poseProblem(doc, key.pose)
     if (problem) return `컷 ${at + 1}: ${problem}`
   }

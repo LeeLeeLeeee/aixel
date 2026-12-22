@@ -628,7 +628,22 @@ test('R10 · W70m 모형 단계의 겹쳐 보기, 검사 값과 체형 편집', 
       await expect.poll(async () => (await page.locator('.mq-handles').boundingBox())?.width).toBe(frameWidth * zoom)
       expect((await page.locator('.mq-handles').boundingBox())?.height).toBe(frameHeight * zoom)
       const shots = process.env.AIXEL_E2E_SHOTS
-      if (shots) await page.screenshot({ path: join(shots, '13-overlay-joint.png') })
+      if (shots) await page.screenshot({ path: join(shots, '13-overlay-joint.png'), scale: 'css' })
+      await button('자세 옮기기').click()
+      await page.locator('.mq-part', { hasText: '왼 정강이' }).click()
+      await expect(selectedJoint).toBeVisible()
+      if (shots) await page.screenshot({ path: join(shots, 'mannequin.png'), scale: 'css' })
+      const exitBox = (await selectedJoint.boundingBox())!
+      const beforeExit = await savedFit(lib, assetId)
+      await page.mouse.move(exitBox.x + exitBox.width / 2, exitBox.y + exitBox.height / 2)
+      await page.mouse.down()
+      // Hold the next animation frame until after navigation. Pointerup must still save.
+      await page.evaluate(() => { window.requestAnimationFrame = () => 1 })
+      await page.mouse.move(exitBox.x + 20, exitBox.y - 17)
+      await page.mouse.up()
+      expect(await savedFit(lib, assetId)).toEqual(beforeExit)
+      await button('단계 화면으로').evaluate((element: HTMLButtonElement) => element.click())
+      await expect.poll(async () => (await savedFit(lib, assetId)).rest).not.toEqual(beforeExit.rest)
     } finally {
       await app.close()
     }

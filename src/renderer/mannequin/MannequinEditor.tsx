@@ -256,6 +256,11 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
   }
   /** Saves the value not saved yet before leaving the screen, then leaves; a refused save keeps the editor open and says what was not saved. */
   const leave = (go: () => void) => (): void => {
+    if (reachDrag.current && !jointFrames.flush()) return
+    if (jointSave.current) {
+      void jointSave.current.then((failed) => { if (failed === null) go() })
+      return
+    }
     const last = wheelFit.current
     if (!last || !view) return go()
     const unsaved = unsavedWords(view.fit, last)
@@ -454,6 +459,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
 
   const pull = useRef<{ kind: 'ground' | 'scale'; start: MannequinFit; x: number; y: number; zoom: number; height: number; last?: MannequinFit } | null>(null)
   const jointFrames = useDragFrames()
+  const jointSave = useRef<Promise<string | null> | null>(null)
   const reachDrag = useRef<{ pointer: number; x: number; y: number; zoom: number; fit: MannequinFit;
     reach: NonNullable<ReturnType<typeof createMannequinReach>>; last: MannequinFit | null; released?: boolean } | null>(null)
   const jointPoint = part && mode !== 'translate' ? { part: part.id, at: 'joint' as const } : null
@@ -491,8 +497,13 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
     drag.released = true
     jointFrames.finish(() => {
       reachDrag.current = null
-      if (drag.last) void commit(drag.last)
-      else if (wheelFit.current) saveSoon()
+      if (!drag.last) {
+        if (wheelFit.current) saveSoon()
+        return
+      }
+      const saving = commit(drag.last)
+      jointSave.current = saving
+      void saving.then(() => { if (jointSave.current === saving) jointSave.current = null })
     })
   }
   const cancelJoint = (): void => {

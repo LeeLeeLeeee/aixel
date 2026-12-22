@@ -22,20 +22,24 @@ export interface Viewport {
 }
 
 /**
- * Makes the 3D view on the panel's canvas and keeps it the size of its box. The view is made again when `drag`
- * changes (each editor makes its `drag` once); `dragStart` and `dragEnd` are the ones given when it was made.
+ * Makes the 3D view on the panel's canvas. Keep its size and use the editor's current drag handlers.
  */
 export function useMannequinViewport(events: { dragStart: () => void; drag: (standIn: Object3D, turned: RingTurn) => void; dragEnd: () => void }): Viewport {
   const live = useRef<HTMLCanvasElement>(null)
   const liveBox = useRef<HTMLDivElement>(null)
   const viewer = useRef<MannequinView | null>(null)
   const [viewSize, setViewSize] = useState({ width: 0, height: 0 })
-  const { drag } = events
+  const handlers = useRef(events)
+  handlers.current = events
   useLayoutEffect(() => {
     const canvas = live.current
     const box = liveBox.current
     if (!canvas || !box) return
-    const created = createMannequinView(canvas, { dragStart: events.dragStart, drag: (standIn, turned) => drag(standIn, turned), dragEnd: events.dragEnd })
+    const created = createMannequinView(canvas, {
+      dragStart: () => handlers.current.dragStart(),
+      drag: (standIn, turned) => handlers.current.drag(standIn, turned),
+      dragEnd: () => handlers.current.dragEnd()
+    })
     viewer.current = created
     const resize = (): void => {
       created.resize(box.clientWidth, box.clientHeight)
@@ -49,8 +53,7 @@ export function useMannequinViewport(events: { dragStart: () => void; drag: (sta
       created.dispose()
       viewer.current = null
     }
-    // The view is made again only for a new drag, as before the hook (see above).
-  }, [drag])
+  }, [])
   return { live, liveBox, viewer, viewSize }
 }
 

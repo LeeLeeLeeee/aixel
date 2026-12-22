@@ -1,9 +1,9 @@
 import { Vector3 } from 'three'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { BODY_EXAMPLES, readBodyPlan, registerBodyPlans } from '../../src/shared/bodyPlan'
-import { posedModel } from '../../src/shared/mannequinModel'
+import { parentFrame, posedModel } from '../../src/shared/mannequinModel'
 import { previewFit } from '../../src/shared/mannequinMotion'
-import { createMannequinReach, reachParts, reachPosition, type ReachPoint } from '../../src/shared/mannequinReach'
+import { createFootHold, createMannequinReach, reachParts, reachPosition, type ReachPoint } from '../../src/shared/mannequinReach'
 
 beforeAll(() => registerBodyPlans(BODY_EXAMPLES.map(({ id, plan }) => readBodyPlan({ ...plan, id: `reach-${id}`, version: 1 }, id))))
 
@@ -107,6 +107,40 @@ describe('관절 끝 끌기', () => {
       previous = next.pose
     }
     expect(previous['root.y']).toBe(-0.02)
+  })
+
+  it.each([
+    ['humanoid', ['foot_l']],
+    ['humanoid', ['foot_l', 'foot_r']],
+    ['quadruped', ['fl_l_foot', 'fl_r_foot']]
+  ] as const)('%s · 고정한 발 %j은 빠르게 몸을 내려도 움직이지 않고 처음 자세로 돌아온다', (template, parts) => {
+    const fit = fitFor(template)
+    const initial = {}
+    const modelAt = (pose: Record<string, number>) => posedModel(fit, pose, 'floor')
+    const model = modelAt(initial)
+    const bodyY = (pose: Record<string, number>) => parentFrame(fit, modelAt(pose), pose, null).elements[13]
+    const contact = (pose: Record<string, number>, part: string) => reachPosition(modelAt(pose), { part, at: 'tip' })!
+    for (const part of parts) expect(model.template.contacts).toContain(part)
+    const markers = new Map(parts.map((part) => [part, contact(initial, part)]))
+    for (const stride of [0.0025, 0.01, 0.02]) {
+      const hold = createFootHold(fit, initial, (pose) => pose, 'floor', markers, true)
+      let previous: Record<string, number> = initial
+      const frame = (y: number): void => {
+        const next = hold({ 'root.y': y }, previous)
+        for (const [part, target] of markers) expect(contact(next, part).distanceTo(target)).toBeLessThanOrEqual(0.002)
+        for (const key of new Set([...Object.keys(previous), ...Object.keys(next)])) {
+          if (key !== 'root.y') expect(Math.abs((next[key] ?? 0) - (previous[key] ?? 0))).toBeLessThanOrEqual(8.000001)
+        }
+        previous = next
+      }
+      for (let step = stride; step < 0.2; step += stride) frame(-step)
+      for (let i = 0; i < 40; i++) frame(-0.2)
+      expect(bodyY(previous) - bodyY(initial), `down stride ${stride}`).toBeCloseTo(-0.2, 5)
+      for (let step = 0.2 - stride; step > 0; step -= stride) frame(-step)
+      for (let i = 0; i < 40; i++) frame(0)
+      expect(bodyY(previous) - bodyY(initial), `return stride ${stride}`).toBeCloseTo(0, 5)
+      for (const value of Object.values(previous)) expect(Math.abs(value)).toBeLessThan(1)
+    }
   })
 
   it('닿지 않는 자리에서 더 가까워지고 한계를 넘지 않는다', () => {

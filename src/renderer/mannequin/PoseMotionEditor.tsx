@@ -21,7 +21,7 @@ import {
   EASES, EASE_WORDS, MS_LIMIT, WEAPON_ANGLE_LIMIT, copyToOtherSide, cutPose, cutStarts, flipPose, motionLength, newCutId, otherSideLabel, previewFit,
   type MotionDoc, type MotionWave, type PoseEntry, type PoseSetDoc
 } from '../../shared/mannequinMotion'
-import { createMannequinReach, reachParts, reachPosition } from '../../shared/mannequinReach'
+import { createFootHold, createMannequinReach, reachParts, reachPosition } from '../../shared/mannequinReach'
 import { cutRgba, motionForSheet, sheetFrame } from '../../shared/mannequinSheet'
 import { followsValues, remadeMotion, templateById, valueLine } from '../../shared/motionTemplates'
 import type { Crumb } from '../common/TopBar'
@@ -70,6 +70,9 @@ function poseWords(ref: BodyPlanRef, before: MannequinPose, after: MannequinPose
   return `${info.partLabel} ${info.label} ${numberText(before[changed[0]] ?? 0)}${info.unit} → ${numberText(after[changed[0]] ?? 0)}${info.unit}`
 }
 
+const poseMoved = (before: MannequinPose, after: MannequinPose): boolean =>
+  [...new Set([...Object.keys(before), ...Object.keys(after)])].some((key) => Math.abs((after[key] ?? 0) - (before[key] ?? 0)) > 0.0001)
+
 type FootHold = (pose: MannequinPose, previous: MannequinPose) => MannequinPose
 
 interface DragStart {
@@ -111,6 +114,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
   const [view, setView] = useState<MannequinDocView | null>(null)
   const [busy, setBusy] = useState(false)
   const busyRef = useRef(false)
+  const leaveAfterSave = useRef<(() => void) | null>(null)
   const [error, setError] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
   const [angleProblems, setAngleProblems] = useState<Record<string, string | null>>({})
@@ -173,9 +177,11 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
     setError('')
     try {
       await work()
+      leaveAfterSave.current?.()
     } catch (e) {
       setError(message(e))
     } finally {
+      leaveAfterSave.current = null
       busyRef.current = false
       setBusy(false)
     }
@@ -364,34 +370,14 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
     setProblem('발 위치 고정 · 닿을 수 있는 곳에서 멈춤')
     return fallback
   }
-  const startFootHold = (): FootHold | null => {
+  const startFootHold = (fixedHeight = false): FootHold | null => {
     if (!footPins?.size) return null
     const sample = (raw: MannequinPose): MannequinPose => motion ? motionPose(baseFit, motion, cutIndex, raw) : raw
-    const pins = [...footPins].map(([part, target]) => {
-      const point = { part, at: 'tip' as const }
-      return { point, target, reach: createMannequinReach(baseFit, sampled, point, ground, current) }
-    })
-    const cellsPerUnit = keyNow.current.cellsPerUnit
+    const hold = createFootHold(baseFit, current, sample, ground, footPins, fixedHeight)
     return (pose, previous) => {
-      const from = sample(previous)
-      const keys = [...new Set([...Object.keys(pose), ...Object.keys(previous)])]
-      // Work toward the request in smaller increments if a full step would pull a planted foot off its mark.
-      for (const fraction of [1, 0.5, 0.25, 0.125, 0.0625]) {
-        let kept = Object.fromEntries(keys.map((key) => {
-          const start = previous[key] ?? 0
-          return [key, start + ((pose[key] ?? 0) - start) * fraction]
-        }))
-        for (const { target, reach } of pins) {
-          if (!reach) continue
-          const base = sample(kept)
-          const solved = reach.hold(target, base, from).pose
-          kept = keptPose(kept, base, solved, Object.keys(solved), cellsPerUnit).pose
-        }
-        const model = posedModel(baseFit, sample(kept), ground)
-        if (pins.every(({ point, target }) => (reachPosition(model, point)?.distanceTo(target) ?? Infinity) <= 0.002)) return kept
-      }
-      setProblem('발 위치 고정 · 닿을 수 있는 곳에서 멈춤')
-      return previous
+      const next = hold(pose, previous)
+      if (next === previous) setProblem('발 위치 고정 · 닿을 수 있는 곳에서 멈춤')
+      return next
     }
   }
   const selectedRef = useRef(selected)
@@ -413,7 +399,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
       const previous = start.last ?? start.kept
       start.last = start.hold?.(pose, previous) ?? pose
       setPreview(start.last)
-      return Object.keys(start.last).some((key) => Math.abs(start.last![key] - (previous[key] ?? 0)) > 0.0001)
+      return poseMoved(previous, start.last)
     })
   }
 
@@ -439,10 +425,16 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
     // Every value comes from the pose taken when the drag began (the 모형 editor builds on its current fit instead).
     const { rest, stopped } = def ? partMove(start.pose, start.pose, def, delta.applyMatrix4(start.toParent)) : rootMove(start.pose, start.pose, delta)
     const axes = (['x', 'y', 'z'] as const).map((axis) => `${pid ?? ROOT}.${axis}`)
+    const pinnedHeight = !def && start.hold && start.cellsPerUnit === null
+    const startHeight = start.pose['root.y'] ?? 0
+    if (!def && start.cellsPerUnit === null && (pinnedHeight || startHeight < 0)) {
+      const max = ROOT_MOVE.y[1]
+      rest['root.y'] = Math.min(max, Math.max(pinnedHeight ? -max : startHeight, startHeight + delta.y))
+    }
     const kept = keptPose(start.kept, start.pose, rest, axes, start.cellsPerUnit)
     // A rootYCells height has its own range in cells; below the floor the common root words would say 「배」.
     const cellsStop = !def && start.cellsPerUnit !== null && (kept.stopped || (start.pose['root.y'] ?? 0) + delta.y < ROOT_MOVE.y[0])
-    const why = cellsStop ? '바닥에서 띄우기 · 0–2픽셀' : stopped
+    const why = cellsStop ? '바닥에서 띄우기 · 0–2픽셀' : pinnedHeight && delta.y !== 0 ? null : stopped
     setProblem(why ? `${why} · 끝에서 멈춤` : null)
     previewDrag(start, kept.pose)
   }, [gizmoFrames])
@@ -456,7 +448,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
       const world = pid ? posed.world.get(pid) ?? parent : parent
       dragStart.current = {
         pose: now.rest, standIn: new Vector3().setFromMatrixPosition(world), toParent: new Matrix4().extractRotation(parent).invert(),
-        ...keyNow.current, last: null, hold: startFootHold()
+        ...keyNow.current, last: null, hold: startFootHold(!pid && modeRef.current === 'translate' && keyNow.current.cellsPerUnit === null)
       }
     },
     drag: onDrag,
@@ -602,7 +594,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
           const previous = drag.last ?? current
           drag.last = drag.hold?.(next.pose, previous) ?? next.pose
           setPreview(drag.last)
-          return next.settling || (!!drag.hold && Object.keys(drag.last).some((key) => Math.abs(drag.last![key] - (previous[key] ?? 0)) > 0.0001))
+          return next.settling || (!!drag.hold && poseMoved(previous, drag.last))
         })
       }}
       onPointerUp={(event) => endReach(event.pointerId, true)}
@@ -697,7 +689,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
     <>
       <div className="mq-group">
         {keys.filter((k) => k.unit === '키').map((k) => k.key === 'root.y' && motion?.rootYCells
-          ? <ReadRow key={k.key} label={k.label} value={`${numberText(shown[k.key] ?? 0)}픽셀`} range="0–2픽셀" />
+          ? <ReadRow key={k.key} label="바닥에서 띄우기" value={`${numberText(shown[k.key] ?? 0)}픽셀`} range="0–2픽셀" />
           : <ReadRow key={k.key} label={k.label} value={heightText(shown[k.key] ?? 0)} range={rangeWords(k)} />)}
       </div>
       <p className="dim-text pm-why">길이·굵기·관절 자리 · 캐릭터의 모형에서 조절</p>
@@ -1137,7 +1129,16 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
   const character = motion ? from?.name : undefined
 
   const leave = (open: () => void): boolean => {
-    if (busyRef.current || dragStart.current || reachDrag.current) return false
+    if (busyRef.current) return false
+    if (dragStart.current || reachDrag.current) {
+      if (!gizmoFrames.flush() && !reachFrames.flush()) return false
+      if (busyRef.current) {
+        leaveAfterSave.current = open
+        return false
+      }
+      open()
+      return true
+    }
     if ((preview || angleProblem) && !window.confirm('미리 보는 값을 취소하고 나갈까요?')) return false
     open()
     return true

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { actBodyPlan, openBodyPlan, startBodyPlan } from '../../src/core/bodyPlanLibrary'
 import { createLibrary, openLibrary } from '../../src/core/library'
+import { toParts } from '../../src/shared/bodyPlanEdit'
 import { readBodyPlan, registerBodyPlans } from '../../src/shared/bodyPlan'
 import { cameraFor, fitWithin, posedModel, toScreen } from '../../src/shared/mannequinModel'
 import { Vector3 } from 'three'
@@ -20,7 +21,7 @@ test('몸 틀에서 좌우 부위를 끌어 더하고 길이를 바꾼다', asyn
     await writeTestSettings(userData)
     const lib = await openLibrary(root)
     const id = await startBodyPlan(lib, { plan: { id: 'humanoid', version: 1 } }, '팔 네 개 몸 틀')
-    const firstCopies = [] as { id: string; name: string; picked: string }[]
+    const firstCopies = [] as { id: string; name: string; picked: string; asymmetric?: boolean }[]
     for (const template of ['humanoid', 'quadruped']) {
       for (const side of ['l', 'r']) {
         const name = `${template} ${side} 첫 편집`
@@ -28,6 +29,13 @@ test('몸 틀에서 좌우 부위를 끌어 더하고 길이를 바꾼다', asyn
         firstCopies.push({ id: copy, name, picked: `${template === 'humanoid' ? 'arm' : 'fl'}_${side}_up` })
       }
     }
+    const legacy = await startBodyPlan(lib, { plan: { id: 'humanoid', version: 1 } }, '오른 위팔만 긴 몸 틀')
+    const legacyView = await openBodyPlan(lib, legacy)
+    const document = toParts(legacyView.document)
+    const arm = (document.parts as { id: string; rightSize?: { length: number; thick: number } }[]).find(({ id }) => id === 'arm_l_up')!
+    arm.rightSize = { length: 1.67, thick: 1.23 }
+    await actBodyPlan(lib, legacy, { type: 'replace', hash: legacyView.hash, document, reason: '옛 좌우 배율' })
+    firstCopies.push({ id: legacy, name: '오른 위팔만 긴 몸 틀', picked: 'arm_r_up', asymmetric: true })
     const read = () => openBodyPlan(lib, id)
     const expanded = (document: Record<string, unknown>) => readBodyPlan({ ...document, version: 1 }, '시험 몸 틀')
     const confirmed = await actBodyPlan(lib, id, { type: 'confirm', hash: (await read()).hash })
@@ -121,6 +129,21 @@ test('몸 틀에서 좌우 부위를 끌어 더하고 길이를 바꾼다', asyn
         const length = button('길이 끌기')
         await expect(length).toBeVisible()
         await expect(button('굵기 끌기')).toBeVisible()
+        if (copy.asymmetric) {
+          const joint = toScreen(fit, cameraFor(fit.view), new Vector3().applyMatrix4(world))
+          const dx = center.x - joint.x
+          const dy = center.y - joint.y
+          const distance = Math.hypot(dx, dy)
+          await move(length, 8 * dx / distance, 8 * dy / distance)
+          await page.mouse.up()
+          await expect.poll(async () => {
+            const saved = expanded((await openBodyPlan(lib, copy.id)).document)
+            return saved.parts.find(({ id }) => id === 'arm_r_up')?.size?.length
+          }).toBeGreaterThan(1.67)
+          const saved = expanded((await openBodyPlan(lib, copy.id)).document)
+          expect(saved.parts.find(({ id }) => id === 'arm_r_up')?.size?.thick).toBe(1.23)
+          continue
+        }
         const add = button('관절에 부위 더하기')
         // A straight inward drag does not make a downward part.
         await move(add, (48 - center.x) > 0 ? 75 : -75, 0)

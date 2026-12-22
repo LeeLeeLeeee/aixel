@@ -1,4 +1,5 @@
 import { Matrix3, Vector3 } from 'three'
+import { keptPose } from './bodyMotion'
 import type { MannequinFit, MannequinPose, MannequinTemplate, PartDef } from './mannequin'
 import { angleFrame, preparePosedModel, type PosedModel } from './mannequinModel'
 
@@ -112,17 +113,23 @@ export function createMannequinReach(fit: MannequinFit, initial: MannequinPose, 
   const reached = (error: number): boolean => error <= TOLERANCE ** 2
   const distance = (values: number[]): number => values.reduce((sum, value, i) => sum + (value - start[i]) ** 2, 0)
 
-  const solve = (target: Vector3, base: MannequinPose, near?: MannequinPose): { values: number[]; error: number } => {
+  const solve = (target: Vector3, base: MannequinPose, near?: MannequinPose, preferred = start, guideHinge = false): { values: number[]; error: number } => {
     if (!near && base === initial && reached(target.distanceToSquared(origin))) {
       return { values: start, error: target.distanceToSquared(origin) }
     }
-    const bounds = near ? dofs.map(({ key, min, max }) => {
+    const bounds = near ? dofs.map(({ key, min, max }, i) => {
       const center = limit(near[key] ?? 0, min, max)
-      return { min: Math.max(min, center - FRAME_TURN), max: Math.min(max, center + FRAME_TURN) }
+      const lower = Math.max(min, center - FRAME_TURN)
+      const upper = Math.min(max, center + FRAME_TURN)
+      if (i === bend && guideHinge) {
+        const angle = limit(preferred[i], lower, upper)
+        return { min: angle, max: angle }
+      }
+      return { min: lower, max: upper }
     }) : dofs
     const constrain = (value: number, i: number): number => limit(value, bounds[i].min, bounds[i].max)
     const positionAt = (values: number[]): Vector3 => at(values, base)
-    let best = near ? dofs.map(({ key }, i) => constrain(near[key] ?? 0, i)) : start
+    let best = near ? preferred.map(constrain) : start
     let bestError = positionAt(best).distanceToSquared(target)
     const consider = (values: number[], error: number): void => {
       if (reached(bestError) ? reached(error) && distance(values) < distance(best) : error < bestError) {
@@ -142,6 +149,7 @@ export function createMannequinReach(fit: MannequinFit, initial: MannequinPose, 
           const { min, max } = bounds[i]
           const toward = Math.min(value + PROBE, max)
           const other = toward > value + 1e-6 ? toward : Math.max(value - PROBE, min)
+          if (Math.abs(other - value) < 1e-8) return new Vector3()
           const probe = values.slice()
           probe[i] = other
           const derivative = positionAt(probe).sub(position).divideScalar(other - value)
@@ -209,9 +217,10 @@ export function createMannequinReach(fit: MannequinFit, initial: MannequinPose, 
       updateGoal(target, base)
       return result(goal, base)
     },
-    hold(target: Vector3, base: MannequinPose, previous: MannequinPose): ReachResult {
-      const { values, error } = solve(target, base, previous)
-      return result(values, base, error)
+    hold(target: Vector3, base: MannequinPose, previous: MannequinPose, guideHinge = true): ReachResult {
+      updateGoal(target, base)
+      const solved = solve(target, base, previous, goal, guideHinge)
+      return result(solved.values, base, solved.error)
     },
     step(target: Vector3, base = initial): ReachResult & { settling: boolean } {
       updateGoal(target, base)
@@ -220,5 +229,70 @@ export function createMannequinReach(fit: MannequinFit, initial: MannequinPose, 
       shown = settling ? shown.map((value, i) => value + (goal[i] - value) * FRAME_TURN / delta) : goal
       return { ...result(shown, base), settling }
     }
+  }
+}
+
+/** Move the body only as far as the feet can stay planted in this frame. Each leg
+ * aims from the original pose, so bending the body back also unwinds the legs. */
+export function createFootHold(fit: MannequinFit, initial: MannequinPose, sample: (raw: MannequinPose) => MannequinPose,
+  ground: 'floor' | 'none', markers: ReadonlyMap<string, Vector3>, fixedHeight = false) {
+  const solveGround = fixedHeight ? 'none' : ground
+  const modelAt = preparePosedModel(fit, solveGround)
+  const shownAt = fixedHeight && ground === 'floor' ? preparePosedModel(fit, ground) : null
+  const initialPose = sample(initial)
+  const top = modelAt(initialPose).template.parts.find(({ parent }) => !parent)?.id
+  // Express a grounded pose in the fixed frame while solving, then put its height
+  // back relative to the floor of the solved pose when previewing and saving.
+  const offset = (pose: MannequinPose): number => {
+    if (!shownAt || !top) return 0
+    const y = (model: PosedModel): number => model.world.get(top)!.elements[13]
+    return y(shownAt(pose)) - y(modelAt(pose))
+  }
+  const toFixed = (pose: MannequinPose, by: number): MannequinPose => {
+    if (!by) return pose
+    return { ...pose, 'root.y': (pose['root.y'] ?? 0) + by }
+  }
+  const originOffset = offset(initialPose)
+  const origin = toFixed(initialPose, originOffset)
+  const feet = [...markers].map(([part, target]) => {
+    const point = { part, at: 'tip' as const }
+    return { point, target, reach: createMannequinReach(fit, origin, point, solveGround, initial) }
+  })
+  const template = modelAt(origin).template
+  const owns = new Set(feet.flatMap(({ point }) => reachParts(template, point))
+    .flatMap(({ id, angles }) => angles.filter(({ name }) => name !== 'spin').map(({ name }) => `${id}.${name}`)))
+
+  return (wanted: MannequinPose, previous: MannequinPose): MannequinPose => {
+    const previousPose = sample(previous)
+    const previousOffset = offset(previousPose)
+    const from = toFixed(previousPose, previousOffset)
+    const keys = new Set([...Object.keys(initial), ...Object.keys(wanted), ...Object.keys(previous)])
+    // A big pointer jump can require more than one frame to bend a straight knee.
+    for (const fraction of [1, 0.5, 0.25, 0.125, 0.0625, 0.03125, 0.015625, 0.0078125, 0]) {
+      const kept = { ...wanted }
+      for (const key of keys) {
+        const baseline = key === 'root.y' ? (previous[key] ?? 0) + previousOffset - originOffset : previous[key] ?? 0
+        const value = owns.has(key) ? initial[key] : fraction === 1 ? wanted[key]
+          : baseline + ((wanted[key] ?? 0) - baseline) * fraction
+        if (value === undefined) delete kept[key]
+        else kept[key] = value
+      }
+      let solved = kept
+      for (const { target, reach } of feet) {
+        if (!reach) continue
+        const base = toFixed(sample(solved), originOffset)
+        const pose = reach.hold(target, base, from, fraction > 0).pose
+        solved = keptPose(solved, base, pose, Object.keys(pose), null).pose
+      }
+      if (shownAt) {
+        const height = (solved['root.y'] ?? 0) + originOffset - offset(sample(solved))
+        if (Math.abs(height) > 1e-9) solved['root.y'] = height
+        else if (initial['root.y'] === undefined) delete solved['root.y']
+        else solved['root.y'] = 0
+      }
+      const model = (shownAt ?? modelAt)(sample(solved))
+      if (feet.every(({ point, target }) => (reachPosition(model, point)?.distanceTo(target) ?? Infinity) <= TOLERANCE)) return solved
+    }
+    return previous
   }
 }

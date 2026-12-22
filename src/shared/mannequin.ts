@@ -260,7 +260,7 @@ export function poseKeys(template: MannequinTemplate): PoseKeyInfo[] {
   }
   for (const axis of ['x', 'y', 'z'] as const) {
     const key = `root.${axis}`
-    out.push({ key, part: 'root', partLabel: ROOT_LABEL, label: axis === 'y' ? '바닥에서 띄우기' : `${POSITION_LABEL[axis]} 옮기기`, min: ROOT_MOVE[axis][0], max: ROOT_MOVE[axis][1], unit: '키', mirror: { key, sign: axis === 'x' ? -1 : 1 } })
+    out.push({ key, part: 'root', partLabel: ROOT_LABEL, label: axis === 'y' ? '높이 옮기기' : `${POSITION_LABEL[axis]} 옮기기`, min: axis === 'y' ? -ROOT_MOVE.y[1] : ROOT_MOVE[axis][0], max: ROOT_MOVE[axis][1], unit: '키', mirror: { key, sign: axis === 'x' ? -1 : 1 } })
   }
   // 리뷰 3: the editors, the MCP tools, flipping and the save checks read a control's key, range and 짝 from here.
   for (const c of template.controls ?? []) {
