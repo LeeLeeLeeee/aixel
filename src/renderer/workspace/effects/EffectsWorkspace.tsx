@@ -21,6 +21,7 @@ import { timelineFrameIndex, timelineSpans, useTimelinePlayback } from '../timel
 import type { TimelineColumn, TimelineCommand } from '../timeline/types'
 import { EffectFinishCanvas, EffectFinishFields, LoopSwitch, loopCells, type EffectFinishValue } from './EffectFinish'
 import { EffectFloor, FloorPicker } from './EffectFloor'
+import { useFinishQueue } from '../assets/useFinishQueue'
 import { EffectPreviewCanvas, EffectWorkspaceCanvas, type PriorComparison } from './EffectWorkspaceCanvas'
 import { useEffectWorkspaceRuns } from './useEffectWorkspaceRuns'
 import './d4.css'
@@ -33,6 +34,9 @@ const COLOR = '#ffffff'
 const active = (run?: RunView) => run?.state === 'queued' || run?.state === 'running'
 const waiting = (run?: RunView) => run?.state === 'done' && run.decision === 'waiting'
 const cutDrawing = (cut: Cut) => cut.blank ? '빈 컷' : cut.visibleDrawing ? '그림' : '미리보기에 숨겨진 그림'
+
+/** Stands in for the values while there are none to change (the queue is locked then). */
+const NO_FINISH: EffectFinishValue = { kind: 'effect', anchor: { x: 0, y: 0 }, loop: false }
 
 export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLibrary, onStage, onClassic,
   framesStage, finishStage, runs, applyStage }: {
@@ -86,6 +90,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   const [pickingPath, setPickingPath] = useState(false)
   const [editing, setEditing] = useState(false)
   const [checkStarting, setCheckStarting] = useState(false)
+  const [finishRefused, setFinishRefused] = useState<string | null>(null)
   const editingRef = useRef(false)
   const run = useEffectWorkspaceRuns({ target, frames: framesStage, finish: finishStage, runs, applyStage, note: setMessage })
   const cutActive = active(run.cutRun)
@@ -241,22 +246,21 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
       setCheckStarting(false)
     }
   }
-  async function changeFinish(job: (hash: string) => Promise<StageResult>) {
-    if (!finishDraft) return
-    let saved: StageView | null = null
-    await edit(async () => {
-      const result = await job(finishDraft.documentHash)
-      if (result.ok) saved = result.stage
-      return result
-    })
-    const { draft, checks } = (saved ?? {}) as Partial<StageView>
-    if (draft && checks?.checks.some(({ id, ok }) => id === 'finish-run' && !ok)) await checkFinish(draft.documentHash)
+  const writeFinish = async (job: (hash: string) => Promise<StageResult>): Promise<boolean> => {
+    const problem = finishDraft ? await edit(() => job(finishDraft.documentHash)) : null
+    setFinishRefused(problem)
+    return !!finishDraft && !problem
   }
-  const saveFinish = (next: EffectFinishValue) => void changeFinish((hash) => window.aixelStages.setFinish(finishTarget, next, hash))
+  // Changes made while one is being saved wait behind it, and the last one is checked.
+  const finishQueue = useFinishQueue(finishValue ?? NO_FINISH, {
+    locked: !finishValue || run.editingBlocked, busy: editing, undoable: !!finishStage.kindPanel?.lastFinishEdit,
+    save: (next) => writeFinish((hash) => window.aixelStages.setFinish(finishTarget, next, hash)),
+    undo: () => writeFinish((hash) => window.aixelStages.undoFinish(finishTarget, hash)),
+    settled: () => { if (finishUnchecked && finishDraft) void checkFinish(finishDraft.documentHash) }
+  })
   const toggleLoop = () => {
-    if (!finishValue || finishWhy) return
     setRepeat(null)
-    saveFinish({ ...finishValue, loop: !finishValue.loop })
+    finishQueue.change({ ...finishQueue.value, loop: !finishQueue.value.loop })
   }
 
   const finishActive = active(run.finishRun)
@@ -286,7 +290,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   const play = useTimelinePlayback({
     startMs: 0, endMs: cuts.length > 1 ? playSpans.at(-1)?.endMs ?? 0 : 0,
     selectedMs: seam ? 0 : spans[selectedIndex]?.startMs,
-    playing, setPlaying, repeat: repeat ?? (finishValue ?? frames)?.loop ?? false, setRepeat,
+    playing, setPlaying, repeat: repeat ?? (finishValue ? finishQueue.value : frames)?.loop ?? false, setRepeat,
     speedControl: {
       speed: preview?.timelineSpeed ?? preview?.speed ?? 1,
       setSpeed: (speed) => saveScene({ speed: speed === 2 ? 1 : speed, timelineSpeed: speed === 2 ? 2 : undefined })
@@ -370,8 +374,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
     setPickingPath(false)
   }
   const undo = finishValue ? { id: 'undo', label: '되돌리기',
-    disabledWhy: finishWhy ?? (finishStage.kindPanel?.lastFinishEdit ? null : '되돌릴 저장 없음'),
-    run: () => void changeFinish((hash) => window.aixelStages.undoFinish(finishTarget, hash)) } : { id: 'undo', label: '되돌리기', disabledWhy: readOnly || !view?.canUndo ? '되돌릴 편집이 없습니다.' : null,
+    disabledWhy: run.editingBlocked ? finishWhy : finishQueue.undoWhy, run: finishQueue.undo } : { id: 'undo', label: '되돌리기', disabledWhy: readOnly || !view?.canUndo ? '되돌릴 편집이 없습니다.' : null,
     run: () => void edit(() => window.aixelEditor.editorUndo(target)) }
   const redoEdit = { id: 'redo', label: '다시 하기', disabledWhy: finishValue || readOnly || !view?.canRedo ? '다시 할 편집이 없습니다.' : null,
     run: () => void edit(() => window.aixelEditor.editorRedo(target)) }
@@ -501,9 +504,9 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
         <img src={reviewIds[id]} alt="" /><figcaption>컷 {cuts.length + index + 1} 후보</figcaption>
       </figure>)}
     </div> : frames && shown ? <EffectFloor floor={floor} tileset={floorTiles} zoom={scale} groundY={frames.anchor.y}>{showFinish && finishValue ?
-      <EffectFinishCanvas preview={{ frames, current: shown, zoom: scale, seam: false, character: motion, time: characterMs, flip, ghosts }} finish={finishValue}
-        why={finishWhy ?? (play.playing ? '재생 중입니다.' : null)} character={character?.motion ?? null} characterName={character?.name ?? null}
-        onAnchor={(anchor) => saveFinish({ ...finishValue, anchor })} />
+      <EffectFinishCanvas preview={{ frames, current: shown, zoom: scale, seam: false, character: motion, time: characterMs, flip, ghosts }} finish={finishQueue.value}
+        locked={finishQueue.locked || play.playing} character={character?.motion ?? null} characterName={character?.name ?? null}
+        onAnchor={(anchor, byKey) => finishQueue.change({ ...finishQueue.value, anchor }, byKey)} />
       : play.playing || seam || candidate || prior || !view || view.frameId !== shown.id || view.docHash !== hash ?
       <EffectPreviewCanvas frames={frames} current={shown} zoom={scale} candidate={candidate} prior={prior} keys={keys} seam={seam && seamGhost && !play.playing} character={motion} time={characterMs} flip={flip} ghosts={ghosts} />
       : <EffectWorkspaceCanvas reference={reference} key={`${shown.id}:${paintLayer?.id ?? ''}`} view={view} layer={paintLayer} zoom={scale} zoomBy={zoomBy} tool={tool} color={ink}
@@ -512,7 +515,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
         })) : null} ghosts={ghosts} character={motion ? { motion, time: characterMs } : undefined} flip={flip} light={floor.kind === 'light'} anchor={frames.anchor} />}</EffectFloor>
       : <p className="fx-empty">{preserveEmpty ? '전체 컷 요청 중' : loading ? '작업본을 읽는 중입니다.' : '첫 컷을 받은 뒤 여기에서 프레임을 손질합니다.'}</p>}
     right={showFinish ? 'list' : 'palette'}
-    palette={showFinish && finishValue && frames ? <EffectFinishFields width={frames.width} height={frames.height} finish={finishValue} why={finishWhy} onFinish={saveFinish} />
+    palette={showFinish && finishValue && frames ? <EffectFinishFields width={frames.width} height={frames.height} finish={finishQueue.value} locked={finishQueue.locked} onFinish={finishQueue.change} />
       : view ? <div className="fx-palette">{view.palette.map((swatch) => (
       <button type="button" key={swatch} className="ws-swatch" aria-label={swatch} aria-pressed={swatch === ink}
         style={{ backgroundColor: swatch }} onClick={() => setColor(swatch)} />
@@ -545,13 +548,13 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
         ...layerRows.map(({ id, name, previews }) => ({ id, name, cells: previews
           ? Object.fromEntries(Object.entries(previews).map(([cutId, src]) => [cutId, <img src={src} alt="" />]))
           : summaryCells })),
-        ...finishValue ? [{ id: 'loop', name: '반복', control: <LoopSwitch loop={finishValue.loop} disabled={!!finishWhy} onLoop={toggleLoop} />,
-          cells: loopCells(cuts.map(({ id }) => id), finishValue.loop) }] : [],
+        ...finishValue ? [{ id: 'loop', name: '반복', control: <LoopSwitch loop={finishQueue.value.loop} disabled={finishQueue.locked} onLoop={toggleLoop} />,
+          cells: loopCells(cuts.map(({ id }) => id), finishQueue.value.loop) }] : [],
         { id: 'character', name: '캐릭터 참고', visible: showCharacter, note: characterNote },
         { id: 'floor', name: '바닥', control: <FloorPicker floor={floor} tilesets={tilesets} disabled={!preview} onFloor={(next) => saveScene({ floor: next })} /> }
       ]} />}
     checks={checks} onCheck={(check) => { if (check.spot?.frameId) select(check.spot.frameId) }} undo={undo} redo={redoEdit}
-    note={staleFinish ? '마무리를 실행한 뒤 확정한 프레임 판이 바뀌었습니다.' : failures || candidateBlocked || previewProblem || message} info={frames && shown ? `${frames.width} × ${frames.height} · ${scale}배 · 컷 ${shownIndex + 1} · ${shown.durationMs}ms` : ''}>
+    note={staleFinish ? '마무리를 실행한 뒤 확정한 프레임 판이 바뀌었습니다.' : (finishValue && finishRefused) || failures || candidateBlocked || previewProblem || message} info={frames && shown ? `${frames.width} × ${frames.height} · ${scale}배 · 컷 ${shownIndex + 1} · ${shown.durationMs}ms` : ''}>
     {pickingPath ? <PathPicker root={root} use="effectShape" onClose={() => setPickingPath(false)}
       onPick={attachGuide}
       onEdit={(open) => openPathEditor({ open, target: guideTarget })}

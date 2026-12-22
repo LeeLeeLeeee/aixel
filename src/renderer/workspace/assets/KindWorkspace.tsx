@@ -11,6 +11,7 @@ import { placeOf, rememberPlace } from '../place'
 import { ValueNumber } from '../../effects/ValueFields'
 import { HeldItem } from './HeldItem'
 import { LightRing, ringFit } from './LightRing'
+import { useFinishQueue } from './useFinishQueue'
 import { StageWorkspace, type StageWorkspaceProps } from './StageWorkspace'
 
 type Finish = Extract<KindFinish, { kind: 'item' | 'prop' }>
@@ -43,7 +44,7 @@ export function useItemAnchor(target: StageTarget, enabled: boolean, finishEditI
   }
 }
 
-export function KindWorkspace({ target, finish, view, size, src, edit, onSize, propSize, legacyAnchor, ...frame }: Omit<StageWorkspaceProps, 'canvas' | 'timeline' | 'tools' | 'info'> & {
+export function KindWorkspace({ target, finish: saved, view, size, src, edit, onSize, propSize, legacyAnchor, ...frame }: Omit<StageWorkspaceProps, 'canvas' | 'timeline' | 'tools' | 'info'> & {
   target: StageTarget
   finish: Finish
   view: KindPanelView
@@ -55,6 +56,8 @@ export function KindWorkspace({ target, finish, view, size, src, edit, onSize, p
   legacyAnchor?: CellPoint
 }) {
   const { width, height } = size
+  const queue = useFinishQueue(saved, edit?.writes ?? null)
+  const finish = queue.value
   const picture = useRef<HTMLDivElement>(null)
   const [tool, setTool] = useState<Tool>(finish.kind === 'item' && view.held ? 'grip' : 'anchor')
   const [reference, setReference] = useState(false)
@@ -67,7 +70,7 @@ export function KindWorkspace({ target, finish, view, size, src, edit, onSize, p
   const [grid, setGrid] = useState(false)
   const [drag, setDrag] = useState<{ base: Finish; value: Finish } | null>(null)
   const shown = drag?.base === finish ? drag.value : finish
-  const disabled = !edit || !!edit.why
+  const disabled = queue.locked
   const position = (at: CellPoint, offset = 0): CSSProperties => ({
     left: `${100 * (at.x + offset) / width}%`, top: `${100 * (at.y + offset) / height}%`
   })
@@ -77,11 +80,11 @@ export function KindWorkspace({ target, finish, view, size, src, edit, onSize, p
   const move = (at: CellPoint, x: number, y: number, maxX = width, maxY = height): CellPoint =>
     ({ x: clamp(Math.round(at.x + x), 0, maxX), y: clamp(Math.round(at.y + y), 0, maxY) })
   const grip = shown.kind === 'item' ? shown.grip : null
-  const save = (value: Finish) => {
+  const save = (value: Finish, byKey = false) => {
     setDrag(null)
-    if (!disabled && JSON.stringify(value) !== JSON.stringify(finish)) edit?.onSave(value)
+    queue.change(value, byKey)
   }
-  const handle = (label: string, at: CellPoint, update: (x: number, y: number, commit: boolean) => void,
+  const handle = (label: string, at: CellPoint, update: (x: number, y: number, commit: boolean, byKey: boolean) => void,
     symbol: string, offset = 0) =>
     <DragHandle className={`f3-handle f3-mark-${tool}`} aria-label={label} title={label} style={position(at, offset)} aria-disabled={disabled}
       start={() => {
@@ -89,14 +92,14 @@ export function KindWorkspace({ target, finish, view, size, src, edit, onSize, p
         const bounds = picture.current?.getBoundingClientRect()
         if (!bounds?.width || !bounds.height) return null
         return (dx, dy, commit, keyboard) => {
-          update(keyboard ? dx : dx * width / bounds.width, keyboard ? dy : dy * height / bounds.height, commit)
+          update(keyboard ? dx : dx * width / bounds.width, keyboard ? dy : dy * height / bounds.height, commit, keyboard)
         }
       }} cancel={() => setDrag(null)}>{symbol}</DragHandle>
   const finishHandle = (label: string, at: CellPoint, update: (x: number, y: number) => Finish, symbol: string, offset = 0, saveOnClick = false) =>
-    handle(label, at, (x, y, commit) => {
+    handle(label, at, (x, y, commit, byKey) => {
       if (commit && !x && !y && !saveOnClick) { setDrag(null); return }
       const value = update(x, y)
-      if (commit) save(value)
+      if (commit) save(value, byKey)
       else setDrag({ base: finish, value })
     }, symbol, offset)
 
@@ -122,13 +125,21 @@ export function KindWorkspace({ target, finish, view, size, src, edit, onSize, p
     const { hold: _old, ...item } = finish
     save({ ...item, ...(side || depth ? { hold: { ...(side && { hand: side }), ...(depth && { layer: depth }) } } : {}) })
   }
+  const takeHand = (side: HoldSide) => {
+    if (finish.kind !== 'item') return
+    const { hold: from, ...item } = finish
+    queue.change({ ...item, hold: { ...from, hand: side } }, false, { ...item, hold: { ...from, hand: undefined } })
+  }
   const light = shown.kind === 'prop' ? shown.light : null
-  const savedAnchor = shown.kind === 'item' ? (shown.anchor === undefined ? legacyAnchor : shown.anchor) : null
+  const anchorOf = (value: Finish) => value.kind !== 'item' ? null : value.anchor === undefined ? legacyAnchor : value.anchor
+  const savedAnchor = anchorOf(shown)
   const itemAnchor = move(savedAnchor ?? { x: Math.floor(width / 2), y: height }, 0, 0)
   const unsavedAnchor = shown.kind === 'item' && !savedAnchor
+  // Said until the first one is on disk, though it shows where it goes at once.
+  const anchorNote = shown.kind === 'item' && (!savedAnchor || !anchorOf(saved)) ? ' (저장 전)' : ''
   const displayAnchor = shown.kind === 'prop' ? shown.anchor : itemAnchor
-  const saveLight = (change: Partial<NonNullable<typeof light>>) => {
-    if (finish.kind === 'prop' && finish.light) save({ ...finish, light: { ...finish.light, ...change } })
+  const saveLight = (change: Partial<NonNullable<typeof light>>, byKey = false) => {
+    if (finish.kind === 'prop' && finish.light) save({ ...finish, light: { ...finish.light, ...change } }, byKey)
   }
   const number = (label: string, value: number, min: number, max: number, onValue: (value: number) => void) =>
     <ValueNumber key={label} label={label} value={value} min={min} max={max} step={1} slider={false} onValue={(next) => onValue(Math.round(next))} />
@@ -152,8 +163,8 @@ export function KindWorkspace({ target, finish, view, size, src, edit, onSize, p
   }) : undefined
 
   return <StageWorkspace {...frame} showCanvasBackground right={shown.kind === 'prop' ? 'wide' : 'list'}
-    undo={edit ? { id: 'undo', label: '되돌리기', disabledWhy: edit.undoWhy, run: edit.onUndo } : undefined}
-    info={`${width} × ${height}px · 기준점 ${displayAnchor.x}, ${displayAnchor.y}${unsavedAnchor ? ' (저장 전)' : ''}${grip ? ` · 잡는 점 ${grip.x}, ${grip.y}` : held ? ' · 잡는 점 없음' : ''}`}
+    undo={edit ? { id: 'undo', label: '되돌리기', disabledWhy: queue.undoWhy, run: queue.undo } : undefined}
+    info={`${width} × ${height}px · 기준점 ${displayAnchor.x}, ${displayAnchor.y}${anchorNote}${grip ? ` · 잡는 점 ${grip.x}, ${grip.y}` : held ? ' · 잡는 점 없음' : ''}`}
     tools={<ToolGroup tools={toolList.map((key) => ({
       id: key, icon: ICONS[key], label: TOOLS[key], pressed: !reference && tool === key,
       disabledWhy: key === 'radius' && !light ? '빛 없음' : null,
@@ -190,7 +201,7 @@ export function KindWorkspace({ target, finish, view, size, src, edit, onSize, p
           <div><dt>빛 반지름</dt><dd>{light ? `${light.radius}px` : '—'}</dd></div>
           <div><dt>빛 색</dt><dd>{light ? <><span className="f3-light-color" style={{ background: light.color }} /> {light.color}</> : '—'}</dd></div>
         </>}
-        <div><dt>기준점</dt><dd>{pointText(displayAnchor)}{unsavedAnchor && ' (저장 전)'}</dd></div>
+        <div><dt>기준점</dt><dd>{pointText(displayAnchor)}{anchorNote}</dd></div>
         {held && <>
           <div><dt>잡는 점</dt><dd>{grip ? pointText(grip) : '없음'}</dd></div>
           {holder && <div><dt>들 캐릭터</dt><dd>{holder.name}</dd></div>}
@@ -247,7 +258,7 @@ export function KindWorkspace({ target, finish, view, size, src, edit, onSize, p
       </fieldset>}
       {light && (tool === 'light' || tool === 'radius') && <fieldset className="fd-fields" aria-label="빛" disabled={disabled}>
         {tool === 'light' && pointFields(light.at, (at) => saveLight({ at }))}
-        <ValueNumber key={light.radius} label="반지름" unit="px" value={light.radius} min={1} max={Math.max(4096, light.radius)} step={1} slider={false}
+        <ValueNumber label="반지름" unit="px" value={light.radius} min={1} max={Math.max(4096, light.radius)} step={1} slider={false}
           onValue={radius => saveLight({ radius })} />
         <div className="fd-choice" role="group" aria-label="빛 색">
           {[...new Set([...Object.values(PROP_LIGHT_COLORS), light.color])].map(color => <button key={color} type="button" className="ws-btn"
@@ -265,7 +276,7 @@ export function KindWorkspace({ target, finish, view, size, src, edit, onSize, p
       {referencePicture ? <div className="f3-picture" style={{ '--f3-w': referencePicture.width, '--f3-h': referencePicture.height } as CSSProperties}>
         <img src={referencePicture.preview} alt={holder?.name} draggable={false} style={{ position: 'relative', zIndex: 1 }} />
         {hand && grip && <HeldItem src={src} width={width} height={height} grip={grip} anchor={itemAnchor} hand={hand} side={heldSide} layer={layer}
-          picture={referencePicture} disabled={disabled} onHand={side => saveHold(side, hold?.layer)} />}
+          picture={referencePicture} disabled={disabled} onHand={takeHand} />}
         {!(hand && grip) && <p className="f3-caption">{grip ? '확정한 손 위치 없음' : '아이템의 잡는 점을 먼저 정해 주세요'}</p>}
       </div> : <p>{holder ? `${holder.name} · 확정 그림 없음` : '들 캐릭터를 지정하지 않았습니다'}</p>}
     </div> : <div className="f3-center">
@@ -314,7 +325,7 @@ export function KindWorkspace({ target, finish, view, size, src, edit, onSize, p
             ...shown, light: { ...light, at: move(light.at, x, y) }
           }), '☀')}
           {tool === 'radius' && light && <LightRing light={light} width={width} height={height} tileSize={view.tileSize}
-            disabled={disabled} onRadius={radius => saveLight({ radius })} />}
+            disabled={disabled} onRadius={(radius, byKey) => saveLight({ radius }, byKey)} />}
         </>}
       </div>
     </div>} />

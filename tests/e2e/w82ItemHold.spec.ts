@@ -61,8 +61,8 @@ test('keeps the chosen hand, layer and reference direction after reopening the i
     const picked = { ...initial, hold: { hand: 'right', layer: 'back' } }
     await fixture.run(async page => {
       await reference(page)
-      const hand = page.getByLabel('쥐는 손')
-      const layer = page.getByLabel('그리는 순서')
+      const hand = page.getByRole('combobox', { name: '쥐는 손' })
+      const layer = page.getByRole('combobox', { name: '그리는 순서' })
       await expect(hand).toHaveValue('')
       await expect(layer).toHaveValue('')
       await expect(button(page, '정면')).toHaveAttribute('aria-pressed', 'true')
@@ -86,8 +86,8 @@ test('keeps the chosen hand, layer and reference direction after reopening the i
     })
     await fixture.run(async page => {
       await reference(page)
-      await expect(page.getByLabel('쥐는 손')).toHaveValue('right')
-      await expect(page.getByLabel('그리는 순서')).toHaveValue('back')
+      await expect(page.getByRole('combobox', { name: '쥐는 손' })).toHaveValue('right')
+      await expect(page.getByRole('combobox', { name: '그리는 순서' })).toHaveValue('back')
       await expect(button(page, '뒷면')).toHaveAttribute('aria-pressed', 'true')
       await expect(page.getByText('이 그림에는 오른손 자리만 있음')).toBeVisible()
       expect(await draftFinish()).toEqual(picked)
@@ -109,8 +109,8 @@ test('keeps the chosen hand, layer and reference direction after reopening the i
       await reference(page)
       await expect(button(page, '뒷면')).toHaveAttribute('aria-pressed', 'true')
       await expect(page.getByText('이 캐릭터는 좌우를 알 수 없어 기본 손으로 그림')).toBeVisible()
-      await expect(page.getByLabel('쥐는 손')).toHaveValue('right')
-      await expect(page.getByLabel('쥐는 손').locator('option[value="left"]')).toHaveJSProperty('disabled', false)
+      await expect(page.getByRole('combobox', { name: '쥐는 손' })).toHaveValue('right')
+      await expect(page.getByRole('combobox', { name: '쥐는 손' }).locator('option[value="left"]')).toHaveJSProperty('disabled', false)
       await expect(page.locator('.f3-held-item')).toBeVisible()
       await expect(page.locator('.f3-held-item')).toHaveCSS('z-index', '0')
     })

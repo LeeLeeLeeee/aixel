@@ -58,6 +58,8 @@ export interface DrawnRecord {
 const EMPTY: DrawnRecord = { version: 1, cuts: {} }
 
 export const isDrawn = (settings: Pick<MotionSettings, 'picture'>): boolean => settings.picture === 'drawn'
+/** A confirmed drawn 판 stays drawn after its motion moved on to new poses (W117). */
+export const drawnVersion = (settings: Pick<MotionSettings, 'picture'>, document: PixelDocument): boolean => isDrawn(settings) || !!drawnLayer(document)
 export const pictureOf = (settings: Pick<MotionSettings, 'picture' | 'plan'>): MotionPicture | undefined =>
   settings.plan.kind === 'rig' ? settings.picture ?? 'parts' : undefined
 /**

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { measurePose, tipZone, toPainted } from '../../src/renderer/workspace/assets/poseMeasure'
 import { draggedSize, floorCorners } from '../../src/renderer/workspace/assets/propEdges'
+import { rebase, withChange, withUndo, type FinishStep } from '../../src/renderer/workspace/assets/useFinishQueue'
 import type { CellPoint } from '../../src/shared/stages'
 
 const row = ({ x, y }: CellPoint): boolean => y === 8 && x >= 2 && x <= 12
@@ -50,5 +51,36 @@ describe('W116 그림판 변 끌기', () => {
     expect(draggedSize(from, 'rows', 16, -8, 16, true, true)).toEqual({ size: { ...from, rows: 3 }, side: 'both' })
     expect(floorCorners(from, 16, true)).toEqual([[8, 16], [24, 24], [16, 28], [0, 20]])
     expect(floorCorners(from, 16, false)).toEqual([[0, 16], [32, 16], [32, 32], [0, 32]])
+  })
+})
+
+describe('W116 저장하는 사이의 입력', () => {
+  it('바뀐 칸만 다른 값 위에 옮긴다', () => {
+    const from = { anchor: { x: 8, y: 8 }, loop: true }
+    expect(rebase(from, { ...from, loop: false }, { anchor: { x: 1, y: 2 }, loop: true }, false)).toEqual({ anchor: { x: 1, y: 2 }, loop: false })
+    // An arrow key moves by one from wherever the value is; a drag puts it where it was dropped.
+    const to = { ...from, anchor: { x: 8, y: 7 } }
+    expect(rebase(from, to, { ...from, anchor: { x: 1, y: 2 } }, true)).toEqual({ anchor: { x: 1, y: 1 }, loop: true })
+    expect(rebase(from, to, { ...from, anchor: { x: 1, y: 2 } }, false)).toEqual({ anchor: { x: 1, y: 7 }, loop: true })
+    expect(rebase({ at: { x: 1 } }, { at: null }, { at: { x: 5 } }, true)).toEqual({ at: null })
+    expect(rebase({ at: null }, { at: { x: 1 } }, { at: null }, true)).toEqual({ at: { x: 1 } })
+    expect(rebase({ grip: 1, hold: 'left' }, { grip: 1 }, { grip: 2, hold: 'left' }, false)).toEqual({ grip: 2 })
+  })
+
+  it('보내지 않은 방향키만 합치고, 되돌리기는 기다리는 것을 먼저 뺀다', () => {
+    const key = (from: number, to: number) => ({ from, to, relative: true })
+    const drop = { from: 3, to: 9, relative: false }
+    const first = withChange([], 0, key(0, 1))
+    // The first is being sent: it stays as it is.
+    const two = withChange(first, 1, key(1, 2))
+    expect(two).toEqual([key(0, 1), key(1, 2)])
+    expect(withChange(two, 1, key(2, 3))).toEqual([key(0, 1), key(1, 3)])
+    const dropped = withChange(two, 1, drop)
+    expect(dropped).toEqual([key(0, 1), key(1, 2), drop])
+    expect(withUndo(dropped, 1)).toEqual(two)
+    expect(withUndo(first, 1)).toEqual([key(0, 1), 'undo'])
+    const undone: FinishStep[] = ['undo']
+    expect(withUndo(undone, 0)).toEqual(['undo', 'undo'])
+    expect(withChange(undone, 0, key(2, 3))).toEqual(['undo', key(2, 3)])
   })
 })

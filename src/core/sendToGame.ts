@@ -34,6 +34,7 @@ import { characterViewpoint } from '../shared/mannequin'
 import { directionDefaults, readSavedCharacterSpec } from './stages/character'
 import { exportStageOf, readKindRequest, readTileRequest } from './stages/kinds'
 import { findMotions } from './stages/motions'
+import { drawnVersion } from './stages/drawnCuts'
 import { getMethod } from './method'
 import { DIRECTION_SETS, DIRECTION_WORDS, RIG_STAGES, type Direction } from '../shared/rig'
 import { EXPORT_PLAN_CHANGED, type ExportHistoryEntry, type ExportPreview, type ExportPreviewComparison, type ExportPreviewRow } from '../shared/exportPreview'
@@ -283,7 +284,7 @@ async function previewRows(asset: AssetHandle, version: VersionFile<unknown>, se
       frameCount: latest?.document.frames.length ?? 0, exclusion, olderSource, source: source ?? latest?.inputs[0], latestSource
     }, cut: latest && !exclusion ? {
       doc: latest.document, frameId: latest.document.frames[0].id, frameIds: latest.document.frames.map(({ id }) => id),
-      hiddenRig: settings.picture === 'drawn'
+      hiddenRig: drawnVersion(settings, latest.document)
     } : undefined })
   }
   const layout = published ? await publishedFile(published, 'asset.json').then((bytes) => JSON.parse(bytes.toString()) as PublishedLayout).catch(() => null) : null
