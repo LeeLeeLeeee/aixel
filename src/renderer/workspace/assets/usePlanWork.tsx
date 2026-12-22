@@ -5,11 +5,12 @@
  * editor's cut row under the drawn cuts (the editor's own time edits are the plan's times).
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { newPlanCutId, PLAN_FOOT_WORDS, PLAN_PIXEL_PHASE, planLength, planProblems, type AiPlanCut, type AiPlanLimits, type PlanProblem } from '../../../shared/motionPlan'
+import { newPlanCutId, PLAN_FOOT_WORDS, PLAN_PIXEL_PHASE, planLength, planProblems, unverifiedFeature, type AiPlanCut, type AiPlanLimits, type PlanProblem } from '../../../shared/motionPlan'
 import type { MotionView } from '../../../shared/motions'
 import type { RunView, RunWorker } from '../../../shared/runs'
 import type { StageTarget } from '../../../shared/stages'
 import type { WorkspaceCheck, WorkspaceCommand } from '../contract'
+import { planNoteChecks } from '../checkList'
 import { WorkspaceTimeline } from '../timeline/WorkspaceTimeline'
 import type { TimelineColumn, TimelineRow } from '../timeline/types'
 import type { CanvasAt, CharacterSlots } from './types'
@@ -222,8 +223,11 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
     </select>
   )
   const checkCell = (cut: AiPlanCut): React.ReactNode => {
+    const own = (a.view?.planChecks ?? []).filter(({ cutId }) => cutId === cut.cutId)
+    const unverified = own.filter(unverifiedFeature).length
     const words = [problemAt(problems, cut.cutId, 'durationMs'), problemAt(problems, cut.cutId, 'poseText'),
-      ...(a.view?.planChecks ?? []).filter(({ cutId }) => cutId === cut.cutId).map(({ level, text }) => level === 'block' ? text : `확인 · ${text}`)].filter(Boolean)
+      ...own.filter((check) => !unverifiedFeature(check)).map(({ level, text }) => level === 'block' ? text : `확인 · ${text}`)].filter(Boolean)
+    if (!words.length && unverified) return <span className="ms-word">앱이 확인하지 못한 특징 {unverified}곳</span>
     return words.length ? <span className="ms-word-warn" title={words.join(' / ')}>{words.join(' · ')}</span> : <span className="ms-word">없음</span>
   }
   const rows: TimelineRow[] = [
@@ -284,12 +288,7 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
   const checks: WorkspaceCheck[] = [
     ...problems.map((p, i): WorkspaceCheck => ({ id: `plan-${i}`, level: 'block', label: p.text, where: p.cutId ? `컷 ${cuts.findIndex(({ cutId }) => cutId === p.cutId) + 1}` : '계획' })),
     // What stops confirming is in the motion's own check list (drawnBlocks); the notes are added here.
-    ...(a.view?.planChecks ?? []).filter(({ level }) => level === 'note').map(({ cutId, text, redrawReason }, i): WorkspaceCheck => {
-      const index = cuts.findIndex(cut => cut.cutId === cutId)
-      const check: WorkspaceCheck = { id: `plan-check-${i}`, level: 'warn', label: text, where: `컷 ${index + 1}` }
-      if (!redrawReason || !a.onRedraw || queue.pending || index < 0) return check
-      return { ...check, spot: { frameId: cutId }, text: '이 컷 다시 그리기', redraw: () => a.onRedraw?.(cutId, redrawReason) }
-    }),
+    ...planNoteChecks(a.view?.planChecks ?? [], cuts, queue.pending ? undefined : a.onRedraw),
     // 리뷰 14: the floor sent with the motion was not found from the feet; a person checks it.
     ...(plan?.groundGuess ? [{ id: 'plan-ground', level: 'warn' as const, label: '바닥선 · 발을 찾지 못해 기준 그림 맨 아래 줄로 정함', where: '기준 그림' }] : [])
   ]

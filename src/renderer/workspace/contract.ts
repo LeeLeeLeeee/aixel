@@ -179,14 +179,20 @@ export interface WorkspaceSpot {
 /** One 막힘 or 알림 of the status bar's check list. */
 export interface WorkspaceCheck {
   id: string
-  /** 막힘 stops 받기·확정·보내기; 알림 does not. */
-  level: 'block' | 'warn'
+  /** 막힘 stops 받기·확정·보내기; 알림 does not. `unverified`: the app could not tell; folded at the end, not counted. */
+  level: 'block' | 'warn' | 'unverified'
   label: string
   text?: string
   /** 「컷 4 · 2픽셀」. */
   where: string
   spot?: WorkspaceSpot
   redraw?: () => void
+  /** The screen has a button that fixes it: listed before the other 알림. */
+  fix?: boolean
+  /** The one cut it is about: checks of the same words are one row (`arrangeChecks`). */
+  cut?: { number: number; note?: string }
+  /** The checks this row stands for, one per cut. */
+  cuts?: WorkspaceCheck[]
 }
 
 /**

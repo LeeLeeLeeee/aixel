@@ -31,6 +31,7 @@ import { OpacityControl } from '../../common/OpacityControl'
 import { isMotionStage, isPictureRigIssue, motionPictureWords } from '../../../shared/motions'
 import { characterTaskGroups, designTabs, type CharacterTabState } from '../characterTabs'
 import { WorkspaceFrame } from '../WorkspaceFrame'
+import { arrangeChecks, blockCheck } from '../checkList'
 import type { CharacterNavigation, WorkspaceCheck, WorkspaceCommand, WorkspaceTask } from '../contract'
 import type { TimelineRow } from '../timeline/types'
 import { SendStep } from './SendStep'
@@ -130,7 +131,7 @@ function motionChecks(motion: MotionView): WorkspaceCheck[] {
   const missing: WorkspaceCheck[] = motion.frames.flatMap(({ id, drawn }, i) => drawn?.state === 'missing'
     ? [{ id: `missing-${id}`, level: 'block' as const, label: `컷 ${i + 1} 그림 없음`, where: '', spot: { frameId: id, cells: [] } }] : [])
   const blocks: WorkspaceCheck[] = [...missing, ...(motion.drawnBlocks ?? []).filter((text) => !missing.length || !/안 그린 컷/.test(text))
-    .map((text, i) => ({ id: `drawn-${i}`, level: 'block' as const, label: text, where: '' }))]
+    .map((text, i) => blockCheck(text, i, motion.aiPlan?.cuts))]
   const issues: WorkspaceCheck[] = (motion.rigFailures ?? []).map((issue, i) => {
     const frameId = issue.cell?.frameId ?? issue.frameId
     const n = cutOf(frameId)
@@ -1588,7 +1589,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
       ...(!noCuts && plan.planned && { onHistory }),
       ...(noCuts ? { timeline: plan.timeline } : {}),
       // The refusal's whole reason is in the check list too; the second line cuts a long one.
-      checks: rejection ? [{ id: 'refused', level: 'block', label: `자세 검토 거절 · ${rejection.note}`, where: '' }, ...checks] : plan.checks.length ? [...checks, ...plan.checks] : checks,
+      checks: rejection ? [{ id: 'refused', level: 'block', label: `자세 검토 거절 · ${rejection.note}`, where: '' }, ...checks] : arrangeChecks([...checks, ...plan.checks]),
       checkActions: [recheck, ...(leave ? [leave] : [])],
       openChecks: checksSeq,
       body,
