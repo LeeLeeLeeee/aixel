@@ -34,7 +34,7 @@ import {
   celKey, currentPlanItems, cutPictureChecks, draftForPlan, drawnKeys, heldArmLine, paintedBox, placePlannedResult, planChecksPath, planGround, planNeighbours, planPixelInput, planPrompt,
   readPlanChecks, readPlanRules, handEditedCuts, savePlanAnswer, sheetLayout, sheetTable, type PlanCheckFile, type PlanRules
 } from './plannedMotion'
-import { isGait } from './poseMotion'
+import { isGait, isSideView } from './poseMotion'
 import { drawPoses, headBoxes, poseFrames, poseSheet, SHEET_ZOOM } from './poseSheet'
 import { emptyCuts, floorReferences, plannedFill, readSheet, runRecordPath, samePicturePlan, scalePath, type RunRecord, type SavedSheet } from './plannedFill'
 import { redrawTargets } from './redrawFit'
@@ -292,8 +292,8 @@ async function poseCli(prepared: PlannedPrepared, pose: PlanPose, folder: string
   const words = Object.fromEntries((await readFile(join(resourceRoot, 'resources', 'stages', 'motion-pose-sheet.md'), 'utf8'))
     .split(/^<!-- /m).slice(1).map((part) => part.split(/ -->\r?\n/)).map(([key, text]) => [key, text.trim()]))
   const kind = isGait(doc.loop, frames.map(({ support }) => support)) ? '발 순서' : '큰 자세'
-  const { x, z } = cameraFor(pose.fit.view).d
-  const view = pose.mirror || z < -0.3 ? '뒷모습' : Math.abs(x) > 0.7 ? '옆모습' : '앞모습'
+  const { d } = cameraFor(pose.fit.view)
+  const view = pose.mirror || d.z < -0.3 ? '뒷모습' : isSideView(d) ? '옆모습' : '앞모습'
   const { generationLimit } = readPlanRules(resourceRoot)
   const values: Record<string, string> = {
     name: (settings.dir && settings.of) || settings.request.name, count: String(cuts.length), columns: String(columns), rows: String(rows), generationLimit: String(generationLimit),

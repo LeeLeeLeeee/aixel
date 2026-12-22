@@ -106,6 +106,20 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     expect(back).toContain('화면 왼쪽 발로 디딤')
   }, 60_000)
 
+  it('공격은 내딛은 발, 때리는 팔의 방향, 몸의 기울기를 그 방향에서 본 말로 적고, 옆은 옆모습으로 요청한다 (W134)', async () => {
+    const made = await poseSession(target(), { type: 'create', name: '공격', request: '', template: 'humanoid-attack' }, options)
+    await poseSession(target(), { type: 'draw', id: made.view!.id, hash: made.view!.hash }, options)
+    const texts = await Promise.all(['공격', '공격-e', '공격-n'].map(async (name) => (await readMotion(await stageOf(name))).aiPlan!.cuts.map(({ poseText }) => poseText)))
+    const [front, side, back] = texts
+    expect(side[1]).toContain('먼 쪽 발로 디딤, 가까운 쪽 발은 앞에서 들림')
+    expect(side[1]).toContain('때리는 팔(가까운 쪽 팔)은 머리 뒤로 젖혀 듦, 몸을 뒤로 젖힘')
+    expect(side[2]).toBe('내디뎌 침, 가장 세게 닿는 순간, 가까운 쪽 발을 앞에 두고 두 발로 디딤, 때리는 팔(가까운 쪽 팔)은 앞으로 쭉 뻗음, 몸을 앞으로 숙임')
+    expect(front[2]).toContain('화면 왼쪽 발을 앞에 두고 두 발로 디딤, 때리는 팔(화면 왼쪽 팔)은 앞(보는 사람 쪽)으로 쭉 뻗음')
+    expect(back[2]).toContain('화면 오른쪽 발을 앞에 두고 두 발로 디딤, 때리는 팔(화면 오른쪽 팔)은 앞(화면 안쪽)으로 쭉 뻗음')
+    const { cli } = await run('공격-e', { kind: 'stage' })
+    expect(cli.prompt).toContain('이 캐릭터의 옆모습입니다')
+  }, 60_000)
+
   it('시트 한 장을 기준 그림과 모형 시트만 주고 요청하고, 받은 컷에 발 줄이 남는다', async () => {
     const cli = await drawAndTake('걷기', { kind: 'stage' })
     expect(cli.images!.map((file) => file.split('/').at(-1))).toEqual(['reference-01.png', 'reference-02.png'])

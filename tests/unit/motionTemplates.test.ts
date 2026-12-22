@@ -49,7 +49,7 @@ describe('동작 틀 (M11d-2)', () => {
     for (const template of MOTION_TEMPLATES) {
       const doc = templateMotion(template, defaultValues(template), DEFAULT_BASIS[template.plan as 'humanoid'])
       expect(libraryDocProblem(doc)).toBeNull()
-      expect(doc.from).toEqual({ template: template.id, version: TEMPLATE_VERSION, values: defaultValues(template), basis: DEFAULT_BASIS[template.plan as 'humanoid'] })
+      expect(doc.from).toEqual({ template: template.id, version: template.id === 'humanoid-attack' ? 3 : TEMPLATE_VERSION, values: defaultValues(template), basis: DEFAULT_BASIS[template.plan as 'humanoid'] })
       // A library document keeps `from` as written.
       expect(parseLibraryDoc(JSON.parse(JSON.stringify(doc)), '시험')).toEqual(doc)
     }
@@ -135,15 +135,15 @@ describe('W55b 기본 대기와 공격', () => {
     expect(templateById('quadruped-bite')!.label).toBe('네발 공격 (물기)')
     for (const id of ['humanoid-idle', 'humanoid-attack', 'quadruped-idle', 'quadruped-bite']) {
       expect(made(id).travel).toBe(0)
-      expect(made(id).cuts).toHaveLength(4)
+      expect(made(id).cuts).toHaveLength(id === 'humanoid-attack' ? 5 : 4)
       expect(motionLength(made(id).cuts)).toBe(defaultValues(templateById(id)!).speed)
     }
   })
 
-  it('대기와 공격은 디딘 발이 그 자리에 있고, 대기는 몸이 셋째 컷에서 가장 낮다', () => {
+  it('대기와 네발 공격은 디딘 발이 그 자리에 있고, 대기는 몸이 셋째 컷에서 가장 낮다', () => {
     const human = ['foot_l', 'foot_r']
     const quad = ['fl_l_foot', 'fl_r_foot', 'hl_l_foot', 'hl_r_foot']
-    for (const [id, feet] of [['humanoid-attack', human], ['quadruped-bite', quad]] as const) {
+    for (const [id, feet] of [['quadruped-bite', quad]] as const) {
       const doc = made(id)
       for (const foot of feet) {
         const z = doc.cuts.map((_, i) => at(doc, i, foot).z)
@@ -164,14 +164,48 @@ describe('W55b 기본 대기와 공격', () => {
     }
   })
 
-  it('사람형 공격은 오른팔을 들었다가 내려 베고, 내려 벤 컷이 오른팔 타격이다', () => {
-    const doc = made('humanoid-attack', { raise: 160, depth: 80 })
-    expect(cutPose(doc, 1)['arm_r_up.raise']).toBe(160)
-    expect(cutPose(doc, 2)['arm_r_up.raise']).toBe(10)
-    // 깊이가 클수록 더 내려 벤다 (W55b agy 검토: 「크게」가 덜 내려 베면 안 됨).
-    expect(cutPose(made('humanoid-attack', { depth: 110 }), 2)['arm_r_up.raise']).toBeLessThan(cutPose(made('humanoid-attack', { depth: 40 }), 2)['arm_r_up.raise'])
+  it('사람형 공격은 뒤로 힘을 모았다가 오른발을 크게 내디디며 팔을 앞으로 뻗고, 그 컷이 오른팔 타격이다 (W134)', () => {
+    const doc = made('humanoid-attack')
+    const z = (part: string) => doc.cuts.map((_, i) => at(doc, i, part).z)
+    expect(doc.cuts.map((c) => c.label)).toEqual(['준비', '힘 모음', '내디뎌 침', '여운', '돌아옴'])
     expect(doc.hit).toEqual({ cutId: 'c3', chain: 'arm_r' })
-    expect(doc.cuts.map((c) => c.label)).toEqual(['준비', '들어 올림', '내려 벰', '돌아옴'])
+    // The left foot never slides; the right one steps out for the blow and stays through 여운.
+    expect(Math.max(...z('foot_l')) - Math.min(...z('foot_l'))).toBeLessThan(0.01)
+    expect(z('foot_r')[2] - z('foot_r')[0]).toBeGreaterThan(0.15)
+    expect(z('foot_r')[3]).toBeCloseTo(z('foot_r')[2], 2)
+    // The weight goes back, then forward; the hand reaches furthest ahead on the 타격, with the arm straight.
+    expect(z('pelvis')[1]).toBeLessThan(z('pelvis')[0])
+    expect(z('pelvis')[2]).toBeGreaterThan(z('pelvis')[0])
+    expect(Math.max(...z('hand_r'))).toBe(z('hand_r')[2])
+    expect(z('hand_r')[1]).toBeLessThan(z('arm_r_up')[1])
+    // What the hand holds follows the forearm: it points back in 힘 모음 and ahead on the 타격.
+    expect(z('hand_r')[1]).toBeLessThan(z('arm_r_lo')[1])
+    expect(z('hand_r')[2]).toBeGreaterThan(z('arm_r_lo')[2])
+    expect(cutPose(doc, 2)['arm_r_lo.bend'] ?? 0).toBe(0)
+    const short = made('humanoid-attack', { step: 0 })
+    expect(at(short, 2, 'foot_r').z).toBeLessThan(z('foot_r')[2])
+    // 닿는 컷이 가장 짧고 여운은 그보다 길다.
+    const ms = doc.cuts.map((c) => c.ms)
+    expect(Math.min(...ms)).toBe(ms[2])
+    expect(ms[3]).toBeGreaterThan(ms[2])
+  })
+
+  it('2판 공격으로 만든 동작은 그대로 값을 따르고 다시 만들어도 같다 (W134)', () => {
+    const template = templateById('humanoid-attack', 2)!
+    expect(templatesFor({ template: 'humanoid', templateVersion: 1 })).not.toContain(template)
+    expect(templateById('humanoid-attack')!.version).toBe(3)
+    // As W131's library saved it.
+    const doc = templateMotion(template, { speed: 520, raise: 150, depth: 70, lean: 12 }, { leg: 0.48, scale: 52.5 })
+    expect(doc.cuts).toEqual([
+      { id: 'c1', label: '준비', ms: 120 }, { id: 'c2', label: '들어 올림', ms: 140 }, { id: 'c3', label: '내려 벰', ms: 80 }, { id: 'c4', label: '돌아옴', ms: 180 }
+    ])
+    expect(doc.keys.c3.pose).toEqual({
+      'arm_r_up.raise': 20, 'arm_r_up.spread': 15, 'arm_r_lo.bend': 10, 'hand_r.bend': 20, 'torso.bend': 12, 'torso.twist': 15, 'arm_l_up.raise': -15,
+      'leg_l_up.raise': 17.5, 'leg_l_lo.bend': 36.7, 'foot_l.bend': 19.2, 'leg_r_up.raise': 17.5, 'leg_r_lo.bend': 36.7, 'foot_r.bend': 19.2
+    })
+    expect(doc.hit).toEqual({ cutId: 'c3', chain: 'arm_r' })
+    expect(followsValues(doc)).toBe(true)
+    expect(remadeMotion(doc)).toEqual(doc)
   })
 
   it('네발 공격(물기)은 웅크렸다가 목을 숙여 물고, 머리 사슬이 없어 타격은 비운다', () => {
