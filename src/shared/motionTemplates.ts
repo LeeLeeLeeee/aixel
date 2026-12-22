@@ -8,7 +8,7 @@ import { bodyPlan, bodyPlanFor } from './bodyPlan'
 import { motionMatch } from './bodyMotion'
 import { knownPartLabel } from './partNames'
 import { clampPoseValue, poseKeys, type MannequinFit, type MannequinPose, type MannequinTemplateId } from './mannequin'
-import { runPoses, standPoses, stepPoses, walkPoses, type GaitPlan } from './gaits'
+import { onFloor, runPoses, standPoses, stepPoses, walkPoses, type GaitPlan } from './gaits'
 import { motionLength, type MotionCut, type MotionDoc, type MotionKey } from './mannequinMotion'
 
 /** One value a person slides. `choices` (컷 수) takes only those numbers. */
@@ -81,6 +81,8 @@ const OWN_CUTS: Record<string, MotionCut[]> = {
   'quadruped-run': [cut('c1', '앞발 닿음', 100), cut('c2', '모아 뜸', 100), cut('c3', '뒷발 닿음', 100), cut('c4', '뻗어 뜸', 100)],
   'humanoid-idle': [cut('c1', '숨 들이쉼', 400), cut('c2', '숨 내쉼', 400), cut('c3', '가장 낮음', 400), cut('c4', '다시 들이쉼', 400)],
   'humanoid-attack': [cut('c1', '준비', 100), cut('c2', '힘 모음', 170), cut('c3', '내디뎌 침', 70), cut('c4', '여운', 150), cut('c5', '돌아옴', 110)],
+  'humanoid-hurt': [cut('c1', '맞음', 70), cut('c2', '젖혀짐', 130), cut('c3', '버팀', 140), cut('c4', '돌아옴', 120)],
+  'humanoid-fall': [cut('c1', '휘청임', 100), cut('c2', '무릎 꺾임', 140), cut('c3', '넘어감', 110), cut('c4', '바닥에 떨어짐', 110), cut('c5', '눈 감고 누움', 540)],
   'quadruped-idle': [cut('c1', '숨 들이쉼', 400), cut('c2', '숨 내쉼', 400), cut('c3', '가장 낮음', 400), cut('c4', '다시 들이쉼', 400)],
   'quadruped-bite': [cut('c1', '웅크림', 140), cut('c2', '뻗음', 90), cut('c3', '묾', 90), cut('c4', '돌아옴', 160)]
 }
@@ -166,6 +168,17 @@ export const MOTION_TEMPLATES: readonly MotionTemplate[] = [
     ]
   },
   {
+    id: 'humanoid-hurt', version: TEMPLATE_VERSION, plan: 'humanoid', name: '맞기', label: '사람형 맞기', loop: false, holdArm: false,
+    values: [
+      value('speed', '빠르기', 'ms 한 번', 200, 1000, 20, 460),
+      value('lean', '젖혀짐', '°', 0, 30, 1, 24, { hint: '맞고 몸이 뒤로 젖혀지는 각도입니다' })
+    ]
+  },
+  {
+    id: 'humanoid-fall', version: TEMPLATE_VERSION, plan: 'humanoid', name: '쓰러지기', label: '사람형 쓰러지기', loop: false, holdArm: false,
+    values: [value('speed', '빠르기', 'ms 한 번', 500, 2400, 20, 1000)]
+  },
+  {
     id: 'quadruped-bite', version: TEMPLATE_VERSION, plan: 'quadruped', name: '공격', label: '네발 공격 (물기)', loop: false, holdArm: false,
     values: [
       value('speed', '빠르기', 'ms 한 번', 300, 1200, 20, 480),
@@ -238,6 +251,8 @@ export function basisOf(fit: MannequinFit): TemplateBasis {
 /** The poses, travel and 타격 of a template's motion before the cut times. */
 interface Made {
   support?: string[][]
+  /** Cuts with no foot to stand on though the body is not in the air of its own (쓰러짐): said on the cut, not read from the pose. */
+  down?: number[]
   poses: MannequinPose[]
   travel: number
   hit: MotionDoc['hit']
@@ -287,6 +302,8 @@ function inPlace({ id, version }: MotionTemplate, plan: GaitPlan, values: Record
     return { poses: standPoses(plan, { leg: basis.leg, base, drops }), travel: 0, hit: { cutId: 'c3', chain: 'arm_r' }, weapon: [0, swing, -swing, 0] }
   }
   if (id === 'humanoid-attack') return steppedAttack(plan, values, basis)
+  if (id === 'humanoid-hurt') return struck(plan, values, basis)
+  if (id === 'humanoid-fall') return fall(plan, basis)
   const { crouch, reach } = values
   const base: MannequinPose[] = [
     { 'neck.nod': -15, 'tail_1.raise': 20 },
@@ -318,6 +335,41 @@ function steppedAttack(plan: GaitPlan, values: Record<string, number>, { leg }: 
   // W56b: the weapon tips back as the arm comes up and snaps forward on the blow (+ counter-clockwise on screen).
   const swing = values.weapon ?? 0
   return { ...made, travel: 0, hit: { cutId: 'c3', chain: 'arm_r' }, swings: 'arm_r', weapon: [0, swing, -swing, -swing, 0] }
+}
+
+/**
+ * W134 맞기: struck from the front. The head and chest are thrown back while the arms, bent, come after; the right foot leaves
+ * the floor and lands again to hold the body up. The left foot, behind, never moves.
+ */
+function struck(plan: GaitPlan, { lean }: Record<string, number>, { leg }: TemplateBasis): Made {
+  const base: MannequinPose[] = [
+    { 'root.z': -0.12 * leg, 'torso.bend': -0.3 * lean, 'torso.twist': 10, 'head.nod': 12, 'arm_r_up.raise': 20, 'arm_r_up.spread': 25, 'arm_r_lo.bend': 60, 'arm_l_up.raise': 30, 'arm_l_up.spread': 20, 'arm_l_lo.bend': 70 },
+    { 'root.z': -0.3 * leg, 'torso.bend': -lean, 'torso.side': 12, 'torso.twist': 25, 'head.nod': -22, 'head.tilt': 10, 'arm_r_up.raise': 50, 'arm_r_up.spread': 40, 'arm_r_lo.bend': 55, 'arm_l_up.raise': 15, 'arm_l_up.spread': 60, 'arm_l_lo.bend': 40 },
+    { 'root.z': -0.22 * leg, 'torso.bend': 0.9 * lean, 'torso.side': -4, 'torso.twist': 10, 'head.nod': 12, 'arm_r_up.raise': 30, 'arm_r_up.spread': 20, 'arm_r_lo.bend': 100, 'arm_l_up.raise': 5, 'arm_l_up.spread': 35, 'arm_l_lo.bend': 45 },
+    { 'root.z': -0.15 * leg, 'torso.bend': 0.3 * lean, 'torso.twist': 5, 'arm_r_up.raise': 20, 'arm_r_up.spread': 12, 'arm_r_lo.bend': 60, 'arm_l_up.raise': 10, 'arm_l_up.spread': 15, 'arm_l_lo.bend': 40 }
+  ]
+  const back = { z: -0.4 * leg }
+  const front = [{ z: 0.12 * leg }, { z: 0.15 * leg, lift: 0.16 * leg }, { z: 0.1 * leg }, { z: 0.1 * leg }]
+  return { ...stepPoses(plan, { leg, base, drops: [0.05, 0.1, 0.26, 0.1].map((drop) => drop * leg), feet: front.map((foot) => ({ leg_l: back, leg_r: foot })) }), travel: 0, hit: null }
+}
+
+/**
+ * W134 쓰러지기: the knees give way, then the body goes over backward and to its own left and stays there. It lies at a slant
+ * because straight back is upright on the screen in 정면 and 뒤, and straight to the side is upright in 옆.
+ */
+function fall(plan: GaitPlan, { leg }: TemplateBasis): Made {
+  const base: MannequinPose[] = [
+    { 'root.z': -0.1 * leg, 'torso.bend': -10, 'torso.side': 8, 'torso.twist': 10, 'head.nod': -12, 'arm_r_up.raise': 25, 'arm_r_up.spread': 30, 'arm_r_lo.bend': 50, 'arm_l_up.raise': 10, 'arm_l_up.spread': 35, 'arm_l_lo.bend': 40 },
+    { 'root.z': -0.15 * leg, 'torso.bend': 18, 'torso.side': 10, 'torso.twist': 5, 'head.nod': 25, 'arm_r_up.raise': 5, 'arm_r_up.spread': 15, 'arm_r_lo.bend': 25, 'arm_l_up.raise': 0, 'arm_l_up.spread': 20, 'arm_l_lo.bend': 20 }
+  ]
+  const feet = { leg_l: { z: -0.25 * leg }, leg_r: { z: 0.12 * leg } }
+  const stood = stepPoses(plan, { leg, base, drops: [0.08 * leg, 0.5 * leg], feet: [feet, feet] })
+  const down: MannequinPose[] = [
+    { 'root.yaw': 20, 'root.pitch': -32, 'root.roll': 42, 'root.z': -0.1 * leg, 'head.nod': 8, 'arm_r_up.raise': 60, 'arm_r_up.spread': 35, 'arm_r_lo.bend': 35, 'arm_l_up.raise': 20, 'arm_l_up.spread': 60, 'arm_l_lo.bend': 30, 'leg_l_up.raise': 75, 'leg_l_lo.bend': 115, 'leg_r_up.raise': 65, 'leg_r_lo.bend': 70 },
+    { 'root.yaw': 45, 'root.pitch': -65, 'root.roll': 82, 'torso.bend': 8, 'head.nod': 10, 'arm_r_up.raise': 60, 'arm_r_up.spread': 45, 'arm_r_lo.bend': 40, 'arm_l_up.raise': 15, 'arm_l_up.spread': 80, 'arm_l_lo.bend': 30, 'leg_l_up.raise': 35, 'leg_l_lo.bend': 60, 'leg_r_up.raise': 60, 'leg_r_lo.bend': 65 },
+    { 'root.yaw': 45, 'root.pitch': -75, 'root.roll': 90, 'head.turn': 15, 'arm_r_up.raise': 0, 'arm_r_up.spread': 25, 'arm_r_lo.bend': 20, 'arm_l_up.raise': 0, 'arm_l_up.spread': 20, 'arm_l_lo.bend': 15, 'leg_l_up.raise': 5, 'leg_l_lo.bend': 15, 'leg_r_up.raise': 20, 'leg_r_lo.bend': 45 }
+  ]
+  return { support: [...stood.support, [], [], []], down: [2, 3, 4], poses: [...stood.poses, ...down.map((pose) => onFloor(plan, leg, pose))], travel: 0, hit: null }
 }
 
 /**
@@ -353,7 +405,7 @@ export function templateMotion(template: MotionTemplate, given: Record<string, n
     }
     keys[id] = { pose, ease: 'step' }
     const weapon = made.weapon?.[i] ?? 0
-    return { id, ...(poseCopy && made.support ? { support: made.support[i] } : {}), label: same ? own[i].label : `${template.name} ${i + 1}/${count}`, ms: Math.max(20, Math.round(ms)), ...(weapon ? { weaponAngle: weapon } : {}) }
+    return { id, ...(poseCopy && made.support ? { support: made.support[i] } : {}), label: same ? own[i].label : `${template.name} ${i + 1}/${count}`, ...(made.down?.includes(i) && { air: true }), ms: Math.max(20, Math.round(ms)), ...(weapon ? { weaponAngle: weapon } : {}) }
   })
   return {
     kind: 'motion', name: template.name, template: plan, templateVersion: PLAN_VERSION, cuts, keys, loop: template.loop,

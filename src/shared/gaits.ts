@@ -229,6 +229,13 @@ function gaitFit(plan: GaitPlan, leg: number): MannequinFit {
   return { template: plan, templateVersion: 1, body: { leg }, joints: {}, extras: [], rest: {}, view: { azimuth: 270, elevation: 0 }, scale: 48, ground: { x: 0, y: 0 } }
 }
 
+/** The pose raised so that whatever part is lowest, not the feet, rests on the floor (a body lying down). */
+export function onFloor(plan: GaitPlan, leg: number, pose: MannequinPose): MannequinPose {
+  const model = posedModel(gaitFit(plan, leg), pose)
+  const low = Math.min(...model.template.parts.flatMap(({ id }) => partLowest(model, id) ?? []))
+  return { ...pose, 'root.y': (pose['root.y'] ?? 0) - low }
+}
+
 const LEGS: Record<GaitPlan, { walk: GaitLeg[]; run: GaitLeg[] }> = {
   // 두발: the left foot at the front of its step in cut 1, the right half a cycle later.
   humanoid: { walk: [{ chain: 'leg_l', phase: 0 }, { chain: 'leg_r', phase: 0.5 }], run: [{ chain: 'leg_l', phase: 0 }, { chain: 'leg_r', phase: 0.5 }] },

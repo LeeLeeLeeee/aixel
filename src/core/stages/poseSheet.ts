@@ -189,24 +189,29 @@ const about = (fit: MannequinFit, k: number, from: Point, to: Point): MannequinF
 type Place = (cut: number, part: string) => MannequinFit
 
 /** `placed`, with each cut whose head or trunk left the picture's side (a roll moves along, W133) shifted back into it. */
-export function posePlacer(pose: PlanPose, frames: PosedFrame[], width: number): Place {
+export function posePlacer(pose: PlanPose, frames: PosedFrame[], { width, height }: { width: number; height: number }): Place {
   const place = placed(pose, frames)
-  const shifts = frames.map(({ model }, cut) => {
+  const shifts = frames.map(({ model, support }, cut) => {
     const limbs = [...limbsOf(model.template).values()].flatMap(({ parts }) => parts)
-    const across = (parts: string[]): { left: number; right: number } => {
-      const boxes = parts.map((id) => screenBounds(place(cut, id), only(model, [id])))
-      return { left: Math.min(...boxes.map(({ left }) => left)), right: Math.max(...boxes.map(({ right }) => right)) }
+    const lying = !support.length && pose.size && headTilt(pose, model) ? [headBounds(head(pose, model, place, cut))] : []
+    const across = (parts: string[]): { left: number; right: number; top: number; bottom: number } => {
+      const boxes = [...parts.map((id) => screenBounds(place(cut, id), only(model, [id]))), ...lying]
+      return { left: Math.min(...boxes.map(({ left }) => left)), right: Math.max(...boxes.map(({ right }) => right)), top: Math.min(...boxes.map(({ top }) => top)), bottom: Math.max(...boxes.map(({ bottom }) => bottom)) }
     }
     const all = model.template.parts.map(({ id }) => id)
-    const body = across(all.filter((id) => !limbs.includes(id)))
-    if (body.left >= 0 && body.right <= width) return 0
+    // A body lying down shows its arms and legs too, not only its head and trunk.
+    const body = across(lying.length ? all : all.filter((id) => !limbs.includes(id)))
+    // Seen from above, what lies nearer is lower: a body lying toward the viewer is moved up into the picture (W134), one away from it down.
+    const y = lying.length ? Math.min(Math.max(0, Math.ceil(1 - body.top)), Math.floor(height - 1 - body.bottom)) : 0
+    if (body.left >= 0 && body.right <= width) return { x: 0, y }
     const { left, right } = across(all)
-    if (right - left > width - 2) return Math.round((width - left - right) / 2)
-    return left < 1 ? Math.ceil(1 - left) : right > width - 1 ? Math.floor(width - 1 - right) : 0
+    if (right - left > width - 2) return { x: Math.round((width - left - right) / 2), y }
+    return { x: left < 1 ? Math.ceil(1 - left) : right > width - 1 ? Math.floor(width - 1 - right) : 0, y }
   })
   return (cut, part) => {
     const fit = place(cut, part)
-    return shifts[cut] ? { ...fit, ground: { ...fit.ground, x: fit.ground.x + shifts[cut] } } : fit
+    const { x, y } = shifts[cut]
+    return x || y ? { ...fit, ground: { x: fit.ground.x + x, y: fit.ground.y + y } } : fit
   }
 }
 
@@ -259,7 +264,7 @@ const mirrorId = (id: string): string => id.replace(/(^|_)([lr])(?=_|$)/, (_, be
 
 /** One picture per cut, `SHEET_ZOOM` dots a cell. */
 export function drawPoses(pose: PlanPose, frames: PosedFrame[], canvas: { width: number; height: number }): Rgba[] {
-  const place = posePlacer(pose, frames, canvas.width)
+  const place = posePlacer(pose, frames, canvas)
   const width = canvas.width * CAST
   const height = canvas.height * CAST
   return frames.map(({ model }, cut) => {
@@ -308,10 +313,36 @@ export function drawPoses(pose: PlanPose, frames: PosedFrame[], canvas: { width:
 const zoomed = (fit: MannequinFit, zoom: number): MannequinFit =>
   ({ ...fit, scale: fit.scale * zoom, ground: { x: fit.ground.x * zoom, y: fit.ground.y * zoom } })
 
+/** W134: a head leaning less than this on the screen is drawn upright; past it the body is falling or lying, and the head goes along. */
+const TILTED = Math.PI / 4
+
+/** How far the head leans to the right on the screen (radians); 0 while the body is up. */
+function headTilt(pose: PlanPose, model: PosedModel): number {
+  const { r, u } = cameraFor(pose.fit.view)
+  const up = new Vector3(0, 1, 0).transformDirection(model.world.get('head')!)
+  // Past TILTED in space first: from above, a head nodding down can lean far on the screen while the body stands.
+  if (Math.acos(Math.min(1, up.y)) < TILTED) return 0
+  const tilt = Math.atan2(up.dot(r), up.dot(u))
+  return Math.abs(tilt) < TILTED / 2 ? 0 : tilt
+}
+
+/** The measured head on its joint, `tilt` about its middle. */
 function head(pose: PlanPose, model: PosedModel, place: Place, cut: number) {
   const { width, height, x, bottom } = pose.size!.head
   const joint = jointAt(place(cut, 'head'), model, 'head')
-  return { left: joint.x + x - width / 2, right: joint.x + x + width / 2, top: joint.y + bottom - height, bottom: joint.y + bottom }
+  const tilt = headTilt(pose, model)
+  const [cos, sin] = [Math.cos(tilt), Math.sin(tilt)]
+  const y = bottom - height / 2
+  const [cx, cy] = [joint.x + x * cos - y * sin, joint.y + x * sin + y * cos]
+  return { left: cx - width / 2, right: cx + width / 2, top: cy - height / 2, bottom: cy + height / 2, tilt }
+}
+
+function headBounds({ left, right, top, bottom, tilt }: Box): { left: number; right: number; top: number; bottom: number } {
+  const [cos, sin] = [Math.abs(Math.cos(tilt)), Math.abs(Math.sin(tilt))]
+  const [cx, cy, rx, ry] = [(left + right) / 2, (top + bottom) / 2, (right - left) / 2, (bottom - top) / 2]
+  // A rounded box reaches a little less than its corners.
+  const [x, y] = [Math.max(rx * cos, ry * sin, 0.85 * (rx * cos + ry * sin)), Math.max(ry * cos, rx * sin, 0.85 * (ry * cos + rx * sin))]
+  return { left: cx - x, right: cx + x, top: cy - y, bottom: cy + y }
 }
 
 type Box = ReturnType<typeof head>
@@ -322,7 +353,7 @@ const SAME_HEAD = Math.PI / 6
 /** Where each cut's head is, as shares of its sheet cell; null for a body without a measured head and for a head turned over. */
 export function headBoxes(pose: PlanPose, frames: PosedFrame[], canvas: { width: number; height: number }): (PictureBox | null)[] {
   if (!pose.size) return frames.map(() => null)
-  const place = posePlacer(pose, frames, canvas.width)
+  const place = posePlacer(pose, frames, canvas)
   const turn = ({ model }: PosedFrame): Quaternion => new Quaternion().setFromRotationMatrix(model.world.get('head')!)
   return frames.map((frame, cut) => {
     if (turn(frame).angleTo(turn(frames[0])) > SAME_HEAD) return null
@@ -334,9 +365,11 @@ export function headBoxes(pose: PlanPose, frames: PosedFrame[], canvas: { width:
 
 function drawHead(owner: Uint8Array, width: number, height: number, id: number, box: Box): void {
   const [cx, cy, rx, ry] = [(box.left + box.right) / 2, (box.top + box.bottom) / 2, (box.right - box.left) / 2, (box.bottom - box.top) / 2]
+  const [cos, sin] = [Math.cos(box.tilt), Math.sin(box.tilt)]
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
-      const [a, b] = [((x + 0.5) / CAST - cx) / rx, ((y + 0.5) / CAST - cy) / ry]
+      const [dx, dy] = [(x + 0.5) / CAST - cx, (y + 0.5) / CAST - cy]
+      const [a, b] = [(dx * cos + dy * sin) / rx, (dy * cos - dx * sin) / ry]
       // A rounded box: a big-headed character's hair fills more than an oval.
       if (a ** 4 + b ** 4 <= 1) owner[y * width + x] = id
     }
@@ -359,14 +392,18 @@ function mirrored(image: Rgba, axis: number): Rgba {
 
 /** Two dots where the face looks, so a front, side and back view cannot be taken for each other. */
 function drawEyes(image: Rgba, pose: PlanPose, model: PosedModel, box: Box): void {
-  const { r, d } = cameraFor(pose.fit.view)
+  const { r, u, d } = cameraFor(pose.fit.view)
   const turn = model.world.get('head')!
   const half = (box.right - box.left) / 2
   for (const side of [-0.4, 0.4]) {
     const eye = new Vector3(side, 0, 0.9).transformDirection(turn)
     if (eye.dot(d) <= 0.1) continue
-    const x = (box.left + half + eye.dot(r) * half * 0.85) * SHEET_ZOOM
-    const y = (box.top + (box.bottom - box.top) * 0.68) * SHEET_ZOOM
+    const [cos, sin] = [Math.cos(box.tilt), Math.sin(box.tilt)]
+    // Across the head as it stands on the screen, then turned with it.
+    const across = (box.tilt ? eye.dot(r) * cos - eye.dot(u) * sin : eye.dot(r)) * half * 0.85
+    const down = (box.bottom - box.top) * 0.18
+    const x = (box.left + half + across * cos - down * sin) * SHEET_ZOOM
+    const y = ((box.top + box.bottom) / 2 + across * sin + down * cos) * SHEET_ZOOM
     for (let dy = -SHEET_ZOOM; dy <= SHEET_ZOOM; dy++) {
       for (let dx = -SHEET_ZOOM / 2; dx <= SHEET_ZOOM / 2; dx++) {
         const [a, b] = [Math.round(x + dx), Math.round(y + dy)]
