@@ -457,7 +457,6 @@ test('E03 · 타일셋의 두 시작 방식, 47번째 조각과 쿼터뷰 움직
     await page.getByLabel('타일 구성').selectOption('47')
     await page.getByLabel('위 재질', { exact: true }).selectOption({ label: '풀밭 · 1판' })
     await page.getByLabel('아래 재질', { exact: true }).selectOption({ label: '샘물 · 1판' })
-    await page.locator('.new-more > summary').click()
     await page.locator('#new-name').fill('합성 샘터')
     await page.getByRole('button', { name: /^에셋 만들기/ }).click()
     await expect(page.getByLabel('합성 견본 방')).toBeVisible()
