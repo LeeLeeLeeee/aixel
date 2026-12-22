@@ -7,6 +7,7 @@ import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { readMotion, openMotion } from '../../src/core/stages/motions'
 import { openLibraryDoc, readLibraryVersion } from '../../src/core/mannequinLibrary'
 import { openAsset } from '../../src/core/asset'
+import { DIRECTION_WORDS } from '../../src/shared/rig'
 import { readCharacterSpec, writeCharacterSpec } from '../../src/core/stages/character'
 import { tallCopy } from './w81AssetFixture'
 import { requirePrereqs } from './prereqs'
@@ -227,7 +228,8 @@ test('B7c · 시트에서 자세로 돌아가 더 보기로 사본을 열고 자
       const screen = page.locator('.motion-pose')
       const second = screen.locator('nav button').nth(1)
       await second.click()
-      const screenDir = (await second.innerText()).split(' ')[0]
+      const screenWord = (await second.innerText()).split(' · ')[0]
+      const screenDir = Object.entries(DIRECTION_WORDS).find(([, word]) => word === screenWord)![0]
       const cut = screen.locator('.mp-cuts article').nth(2)
       await cut.locator('button').first().click()
       await screen.getByText('더 보기').click()

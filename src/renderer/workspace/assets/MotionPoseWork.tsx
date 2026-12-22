@@ -67,8 +67,12 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
   const frames = useMemo(() => projectMotion(facing, doc, source.amount), [facing, doc, source.amount])
   const ground = motionGround(doc)
   const box = useMemo(() => sheetFrame(facing, frames.map(f => f.pose), null, ground), [frames])
-  const pose = preview ?? frames[i].pose
-  const model = preview ? posedModel(box.fit, pose, ground) : frames[i].model
+  const { pose, model } = useMemo(() => {
+    if (!preview) return frames[i]
+    if (!facing.newWalk) return { pose: preview, model: posedModel(box.fit, preview, ground) }
+    // What a new walk adds to the pose shows while dragging too, so nothing jumps on release.
+    return projectMotion(facing, { ...doc, keys: { ...doc.keys, [cut.id]: { pose: preview, ease: 'step' } } }, source.amount)[i]
+  }, [preview, frames, i])
   const joints = projectJoints(box.fit, model).filter(j => j.kind === 'joint')
   const selected = partDef(model.template, part)
   const angle = selected?.angles.find(a => a.name === angleName)
@@ -243,7 +247,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
         onBlur={e => { if (+e.target.value !== source.amount) void request({ type: 'look', id: view.id, dir: source.dir, amount: +e.target.value }) }}
         onPointerUp={e => e.currentTarget.blur()} /> {source.amount}</label>
       {template && <details><summary>틀 ▾</summary><section>
-        {templateValues(template, session.weapon).map(v => <label key={v.id}>{v.label}
+        {templateValues(template, session.weapon).map(v => <label key={v.id} title={v.hint}>{v.label}
           {isGameMotionName(template.name, 'idle') && v.id === 'cuts' ? <select value={values[v.id] ?? v.value}
             onChange={e => change({ ...values, [v.id]: +e.target.value })}>
             {v.choices?.map(cuts => <option key={cuts} value={cuts}>{cuts}컷</option>)}

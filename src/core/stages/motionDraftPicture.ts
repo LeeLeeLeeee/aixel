@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { MannequinFit } from '../../shared/mannequin'
 import { partMask, partSilhouetteBottom } from '../../shared/mannequinModel'
-import { motionGround } from '../../shared/bodyMotion'
+import { motionForBody, motionGround } from '../../shared/bodyMotion'
 import { cutRgba, sheetFrame } from '../../shared/mannequinSheet'
 import type { MotionDoc } from '../../shared/mannequinMotion'
 import { expectedOcclusions, focalSilhouette, projectMotion, redrawWarning, visibleChecks, type VisibleCut } from '../../shared/motionPoseChecks'
@@ -22,6 +22,8 @@ import { rigLayer } from './rigStages'
 import { motionAllowed, type PlacedPart } from './motionLayers'
 import { opaque as isOpaque } from './motionLocks'
 import { draftReach, fitReach } from './motionDraftReach'
+import { makeShortShape, shortPose } from './shortShapes'
+import { sideWalk } from './sideWalk'
 
 export interface DraftPlacement {
   frames: ReturnType<typeof projectMotion>
@@ -30,6 +32,9 @@ export interface DraftPlacement {
   allowed: Record<string, string[]>
   dy: number
   footTargets: Record<string, Point>[]
+  /** What the cuts were drawn with: a side walk sees the model level and draws with adjusted parts. */
+  fit: MannequinFit
+  setup: PixelDocument
 }
 
 /** Keep projected contact X for foot lock; the shoe's Y follows the posed silhouette. */
@@ -55,7 +60,8 @@ export function exposedFill(hidden: [number, number][], layers: string[], id: st
   return count
 }
 
-export async function draftPictures(asset: AssetHandle, setup: PixelDocument | undefined, fit: MannequinFit, doc: MotionDoc, amount: number, options: { resourceRoot: string; pythonPath?: string }, capture?: (draft: DraftPlacement) => void) {
+export async function draftPictures(asset: AssetHandle, parts: PixelDocument | undefined, facing: MannequinFit, doc: MotionDoc, amount: number, options: { resourceRoot: string; pythonPath?: string }, capture?: (draft: DraftPlacement) => void) {
+  const { fit, setup } = parts ? await sideWalk(asset, facing, parts) : { fit: facing, setup: parts }
   const frames = projectMotion(fit, doc, amount)
   const warnings = frames.map(f => f.warnings)
   if (!setup) {
@@ -75,8 +81,18 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
   // The IK solver needs the projected joint/contact displacement, including the cycle shift.
   const shifted = { ...fit, ground: { ...fit.ground, y: fit.ground.y + dy } }
   for (const frame of frames) for (const foot of Object.values(frame.feet)) foot.screen.y += dy
-  const { plan, skeleton } = await draftModelPlan(asset, setup, fit, doc, 0, frames)
-  const document = probeDocument(setup, doc.cuts)
+  const { plan, skeleton, shapes } = await draftModelPlan(asset, setup, fit, doc, 0, frames)
+  // W107: a new walk attaches the app's own first drawing of each shortened part instead of turning the
+  // full-length one.
+  const context = { fit, motion: motionForBody(doc, fit), skeleton, width: setup.width, height: setup.height }
+  const short = fit.newWalk ? await Promise.all(shapes.map(async group => ({ group, shape: await makeShortShape(asset, context, source, group) }))) : []
+  if (short.length) {
+    const soles = new Set(Object.values(skeleton.ik).map(({ bones }) => bones[1]))
+    const support = new Set(plan.rig.support ?? source.parts.filter(p => soles.has(skeleton.bones.find(b => b.id === (p.joint ?? p.id))?.parent ?? '')).map(p => p.id))
+    plan.rig.poses = plan.rig.poses.map((pose, i) =>
+      shortPose(skeleton, source.parts, pose, short.filter(({ group }) => group.cutIds.includes(doc.cuts[i].id)), support).pose)
+  }
+  const document = probeDocument(setup, doc.cuts, short.map(({ shape }) => shape))
   const folder = await mkdtemp(join(tmpdir(), 'aixel-pose-'))
   try {
     const hidden = Object.fromEntries((await hiddenPartGuides(setup, asset)).map(({ id, spans }) =>
@@ -125,7 +141,8 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
         visible[part] = 0
         const foot = footTargets[i][part]
         const solid = foot ? cells.filter(j => isOpaque(image, j)) : []
-        if (foot && solid.length) {
+        // A side walk's lifted foot stays on its shin. Only a standing one goes to the floor.
+        if (foot && solid.length && (!fit.sideWalk || frame.support.includes(part))) {
           const row = Math.floor(solid.at(-1)! / image.width)
           const sole = solid.filter(j => Math.floor(j / image.width) === row)
           x = foot.x - sole[Math.floor(sole.length / 2)] % image.width
@@ -206,7 +223,7 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
       return `data:image/png;base64,${encodePng(flat).toString('base64')}`
     })
     visibleChecks(checks, doc.loop).forEach((issues, i) => warnings[i].push(...issues))
-    capture?.({ document, frames, placements: captured, allowed, dy, footTargets })
+    capture?.({ document, frames, placements: captured, allowed, dy, footTargets, fit, setup })
     return { warnings, pictures }
   } finally {
     await rm(folder, { recursive: true, force: true })

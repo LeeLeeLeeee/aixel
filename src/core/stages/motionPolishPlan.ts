@@ -17,6 +17,7 @@ import { characterModel } from './modelOffer'
 import type { MotionSettings } from './motions'
 import { body } from './pictures'
 import { rigLayer } from './rigStages'
+import { onSideFloor } from './sideWalk'
 import { readPinned } from './state'
 
 /** Apply the preview's depth rule to the exposed cells only. Keep hidden artwork intact. */
@@ -82,8 +83,10 @@ export async function currentPoses(asset: AssetHandle, settings: MotionSettings,
     doc.cuts.some((c, i) => c.id !== plan.cuts[i].id)) {
     return { live: { ...plan, cuts: plan.cuts.map(c => ({ ...c, poseHash: '' })) } }
   }
-  const placed = settings.dir ? (await characterModel(asset, await readPinned(asset, settings.source))).fit : undefined
-  const fit = poseDirectionFit(session, { dir: direction.dir, fit: placed })
+  const source = settings.dir ? await readPinned(asset, settings.source) : undefined
+  const placed = source && (await characterModel(asset, source)).fit
+  const facing = poseDirectionFit(session, { dir: direction.dir, fit: placed })
+  const fit = source ? onSideFloor(facing, source.document) : facing
   const frames = projectMotion(fit, doc, direction.amount)
   const live = { ...plan, loop: doc.loop, cuts: plan.cuts.map((c, i) => ({
     ...c, key: !!doc.keys[c.id], poseHash: poseHash(frames[i])
@@ -109,12 +112,11 @@ export async function polishPlan(asset: AssetHandle, settings: MotionSettings, o
   }
   const source = await readPinned(asset, settings.source)
   const placed = settings.dir ? (await characterModel(asset, source)).fit : undefined
-  const fit = poseDirectionFit(session, { dir: direction.dir, fit: placed })
-  const setup = source.document
+  const facing = poseDirectionFit(session, { dir: direction.dir, fit: placed })
   let draft: DraftPlacement | undefined
-  await draftPictures(asset, setup, fit, doc, direction.amount, options, result => { draft = result })
+  await draftPictures(asset, source.document, facing, doc, direction.amount, options, result => { draft = result })
   if (!draft) throw new Error('부위 배치를 만들 수 없습니다.')
-  const { frames, document, placements, allowed, dy, footTargets } = draft
+  const { frames, document, placements, allowed, dy, footTargets, fit, setup } = draft
   const { width, height } = document
   const { raw, info } = await motionLayerDraft(asset, document, rigLayer(setup)!, placements)
   raw.tags = [{ name: settings.request.name, from: raw.frames[0].id, to: raw.frames.at(-1)!.id, direction: 'forward', repeat: doc.loop ? 0 : 1 }]
@@ -133,6 +135,6 @@ export async function polishPlan(asset: AssetHandle, settings: MotionSettings, o
     cuts.push(cut)
     cut.shadeSkipped = await shadeMotionCut(asset, info, shaded, cut, allowed)
   }
-  const reference = await asset.blobs.put(encodePng(await body(asset, setup)), 'png')
+  const reference = await asset.blobs.put(encodePng(await body(asset, source.document)), 'png')
   return { action: settings.request.name, direction: direction.dir, loop: doc.loop, cuts, reference, raw, shaded, info, allowed }
 }
