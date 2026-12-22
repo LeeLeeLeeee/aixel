@@ -40,7 +40,7 @@ class PoseSize(unittest.TestCase):
             body = body.resize([round(n * ZOOM * scale) for n in body.size], Image.Resampling.NEAREST)
             sheet.paste(body, (w * ZOOM * i + (w * ZOOM - body.width) // 2, drawn.getbbox()[3] * ZOOM - body.height))
         source = np.array(base)
-        spec = dict(kind="motion", width=w, height=h, characterHeight=dict(HEIGHTS, fall42=42).get(name, 28), groundY=None, rows=1, columns=len(cuts),
+        spec = dict(kind="motion", width=w, height=h, characterHeight=dict(HEIGHTS, fall42=42, back46=46).get(name, 28), groundY=None, rows=1, columns=len(cuts),
                     cuts=[dict(cell=i + 1, cutId=str(cut), grounded=True) for i, cut in enumerate(cuts)],
                     palette=dict(colors=stage.suggested_palette(source, 32)), draftMethod="area", rules=RULES)
         if steady:
@@ -67,6 +67,12 @@ class PoseSize(unittest.TestCase):
         cuts = (1, 2, 3, 4, 5)
         self.assertEqual(self.size_off('fall42', (1,) * 5, cuts), [False] * 5)
         self.assertEqual(self.size_off('fall42', (1, 1, 1, 1, .75), cuts), [False] * 4 + [True])
+
+    def test_body_with_its_legs_still_up_is_lying(self):
+        # W145: 44x24 cells, painted like the cuts beside it, and stopped as 24 cells tall.
+        cuts = (1, 2, 3, 4, 5)
+        self.assertEqual(self.size_off('back46', (1,) * 5, cuts), [False] * 5)
+        self.assertEqual(self.size_off('back46', (1, 1, 1, .75, 1), cuts), [False] * 3 + [True, False])
 
     def test_bent_cut_drawn_again_alone_passes(self):
         for name in HEIGHTS:
