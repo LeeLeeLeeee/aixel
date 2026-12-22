@@ -164,10 +164,10 @@ describe('W66g 만들기 화면의 고정 줄', () => {
     expect(source).toContain('<option key={id} value={id}>{DIRECTION_WORDS[id]}</option>')
   })
 
-  it('종류마다 「종류 → 그림 방식 → 공통 설정 → 만들 것 → 종류별 설정」 순서다', () => {
+  it('종류마다 「종류 → 그림 방식 → 공통 설정 → 종류별 설정 → 만들 것」 순서다', () => {
     back('material')
     const html = screen()
-    const order = ['aria-label="종류"', 'aria-label="그림 방식"', 'aria-label="공통 설정"', 'aria-label="만들 것"', 'aria-label="재질 설정"'].map((label) => html.indexOf(label))
+    const order = ['aria-label="종류"', 'aria-label="그림 방식"', 'aria-label="공통 설정"', 'aria-label="재질 설정"', 'aria-label="만들 것"'].map((label) => html.indexOf(label))
     expect(order.every((at) => at >= 0)).toBe(true)
     expect([...order].sort((a, b) => a - b)).toEqual(order)
     back('character')
@@ -180,7 +180,7 @@ describe('W66g 만들기 화면의 고정 줄', () => {
       set: { baseDirection: 'single', loop: false, directions: [] }
     } as unknown as DesignSelection
     const html = screen({ design })
-    expect(html).toMatch(/disabled=""[^>]*>여러 개 한꺼번에<\/button><span id="new-batch-why" class="hint new-batch-why">시작할 그림 · 하나씩<\/span>/)
+    expect(html).toMatch(/disabled=""[^>]*>여러 개 한꺼번에<\/button><\/div><span id="new-batch-why" class="hint new-batch-why">시작할 그림 · 하나씩<\/span>/)
     expect(screen()).toMatch(/<span id="new-batch-why" class="hint new-batch-why"><\/span>/)
   })
 })
