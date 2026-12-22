@@ -858,9 +858,6 @@ input.step-chips-type {
 /* Words for screen readers only: a disabled choice's reason, also its title. */
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-/* 사용성 14: 새 에셋의 「더 정하기」. Closed, its line says the defaults in words. */
-/* W65: one line whatever the palette's name, so picking one never moves the fields below; the whole text on hover. */
-
 /* M26 팔레트: the library card and 「라이브러리 › 팔레트 › 이름」 */
 .pal-card { margin-top: 16px; }
 .pal-row { gap: 2px; padding: 4px 0; }
