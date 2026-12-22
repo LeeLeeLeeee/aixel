@@ -1533,7 +1533,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
     const onCut = (id: string): boolean => !!shownView?.frames.some((f) => f.id === id)
     const fill = shownView?.aiPlan?.fill
     const available = fill && 'frameIds' in fill ? fill : null
-    const redrawCuts = available ? plan.redraw : savedSheet && !plan.next && endedTask?.kind === 'redo' && endedTask.redo.kind === 'cuts'
+    const redrawCuts = available || shownView?.aiPlan?.widen ? plan.redraw : savedSheet && !plan.next && endedTask?.kind === 'redo' && endedTask.redo.kind === 'cuts'
       ? endedTask.redo.frameIds.filter(onCut) : []
     // 리뷰 4–6: a failed AI run is sent again as it was (its cuts, 고른 칸 and layer, 「손질한 컷도」); a stopped one asks
     // the same of its kind: the build, the cuts it drew, or the cut request with its words and 「손질한 컷도」.
