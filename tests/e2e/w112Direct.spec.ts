@@ -36,7 +36,7 @@ const output = (assetId: string, name: string, kind: string, more: Partial<Asset
   output: { shape: 'picture', picture: { hash: assetId, ext: 'png' }, width: 24, height: 24, palette: ['#55606e', '#6d7a8a', '#3c4551'] }, ...more
 })
 const OUTPUTS = [
-  output('stone', '돌바닥', 'material'), output('water', '샘물', 'material'),
+  output('stone', '돌바닥', 'material'), output('water', '샘물', 'material'), output('dirt', '흙바닥', 'material', { view: 'top-down' }),
   output('wall-q', '쿼터뷰 돌벽', 'wall', { boxWall: { tileSize: 24, view: 'quarter' } }), output('wall-t', '탑다운 돌벽', 'wall', { boxWall: { tileSize: 24, view: 'top-down' } })
 ]
 const part = (page: Page, id: string) => page.locator(`.new-stage [data-s="${id}"][tabindex="0"]`).first()
@@ -242,6 +242,37 @@ test('벽 세트는 벽에 재질을 놓고, 윗선으로 높이를 정한다', 
   })
 })
 
+test('벽 세트의 바닥은 탑다운 재질만 받고, 못 받는 재질은 흐리게 까닭과 함께 보인다', async () => {
+  await screen(async (page) => {
+    await button(page, '벽 세트').click()
+    const piece = (name: string) => page.getByRole('group', { name: '끌어 놓을 것' }).getByRole('button', { name, exact: true })
+    // 귀퉁이의 「한 칸」도 바닥입니다.
+    const floor = page.locator('.new-stage [data-zone="floor"] .new-cell-middle'), why = page.locator('.new-stage-note')
+    // 쿼터뷰 재질도 벽에는 놓을 수 있으므로 처음에는 흐리지 않습니다.
+    await expect(piece('돌바닥')).not.toHaveAttribute('aria-disabled')
+    await expect(why).toBeEmpty()
+    await piece('돌바닥').dragTo(floor)
+    await expect(why).toHaveText('바닥은 탑다운 재질만 받습니다.')
+    await expect(part(page, 'floor')).toHaveAttribute('aria-label', '바닥 고르지 않음')
+
+    await openPart(page, 'floor')
+    await expect(piece('돌바닥')).toHaveAttribute('aria-disabled', 'true')
+    await expect(piece('돌바닥')).toHaveAttribute('title', '바닥은 탑다운 재질만 받습니다.')
+    await expect(piece('흙바닥')).not.toHaveAttribute('aria-disabled')
+    await expect(why).toHaveText('바닥은 탑다운 재질만 받습니다.')
+    await piece('돌바닥').click({ force: true })
+    await expect(part(page, 'floor')).toHaveAttribute('aria-label', '바닥 고르지 않음')
+    await piece('흙바닥').dragTo(floor)
+    await expect(part(page, 'floor')).toHaveAttribute('aria-label', '바닥 흙바닥')
+    // 바닥을 고른 채로도 벽에는 끌어 놓을 수 있습니다.
+    await piece('돌바닥').dragTo(page.locator('.new-stage [data-zone="wall"] .new-ground').last(), { targetPosition: { x: 30, y: 60 } })
+    await expect(part(page, 'wall')).toHaveAttribute('aria-label', '벽 돌바닥')
+    await openPart(page, 'wall')
+    await expect(why).toBeEmpty()
+    await expect(piece('돌바닥')).not.toHaveAttribute('aria-disabled')
+  })
+})
+
 test('문틀 벌은 고른 시점의 벽 세트만 보이고, 띠의 끝으로 잠김까지 만든다', async () => {
   await screen(async (page) => {
     await button(page, '문틀 벌').click()
@@ -270,9 +301,12 @@ test('옆모습 게임에서도 벽 세트와 문틀 벌의 시점을 골라 만
       await button(page, kind).click()
       await expect(page.locator('#new-asset-why')).toHaveText(/에는 옆모습이 없습니다\.$/)
       const views = page.getByRole('group', { name: '시점 고르기' })
+      const warning = page.locator('.new-screen').getByText(/새 방의 기본 설정과 맞지 않을 수 있습니다/)
+      await expect(warning).toHaveCount(0)
       await expect(views.getByRole('button')).toHaveText(['쿼터뷰', '탑다운'])
       await views.getByRole('button', { name: '탑다운' }).click()
       await expect(part(page, 'view')).toContainText('게임 시점과 다름')
+      await expect(warning).toContainText(`시점은 게임이 옆모습, 이 ${kind}`)
       await expect(page.locator('#new-asset-why')).not.toHaveText(/에는 옆모습이 없습니다\.$/)
       await button(page, '되돌리기').click()
       await expect(views).toBeVisible()

@@ -36,7 +36,7 @@ import { DesignInput, DesignPicture, NewStyleField, pictureFromBlob, PicturePick
 import { assetViewpoint } from '../../shared/mannequin'
 import type { CharacterComposition } from '../../shared/initialPose'
 import type { CharacterGoal } from '../../shared/characterTasks'
-import { buildTile, doorWallChoices, doorWallFits, EMPTY_TILE, tileKind, wallGameView } from './TileFields'
+import { buildTile, doorWallChoices, doorWallFits, EMPTY_TILE, tileKind, wallGameView, wallView } from './TileFields'
 import { goalWords, nameFromRequest } from '../stage/words'
 import { useFocusCount, useProfileRefresh } from '../useFocus'
 import type { SceneView } from '../../shared/scene'
@@ -788,7 +788,9 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     pickKind('door')
     setTileForm((form) => ({ ...form, doorWall: matchingWalls.length === 1 ? matchingWalls[0] : null, view: wallPick(matchingWalls[0]) }))
   } : undefined
-  const roomWarning = other ? roomCompatibilityWarning(chosen, other.settings) : null
+  // 옆모습 게임의 벽 세트와 문틀 벌은 시점을 고르기 전에는 견줄 시점이 없습니다.
+  const viewToPick = (kind === 'wall' || kind === 'door') && wallView(chosen, tileForm) === 'side'
+  const roomWarning = other && !viewToPick ? roomCompatibilityWarning(chosen, other.settings) : null
   const typedHeight = typed && typed !== 'missing' ? typed.characterHeight : null
   const typedBoard = typed && typed !== 'missing' && typed.width !== undefined && typed.height !== undefined ? { width: typed.width, height: typed.height } : null
   const autoBoard = boardForHeight(sizeBase, typedHeight ?? sizeBase.characterHeight)

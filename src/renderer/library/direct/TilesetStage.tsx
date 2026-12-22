@@ -77,7 +77,7 @@ export function TilesetStage({ value, onChange, sel, onSel, busy, game, profiles
             <path className="new-ground" data-over={over === 'upper'} style={{ fill: paint('upper', upper, '#4a5a44') }} d={outline(PATCH.map(([x, y]) => at(x, y)))} />
           </Part></g>
           <path className="new-grid" d={lines} />
-          <Part id="tile" drag="turn" label={`한 칸 ${n}×${n}px`} on={sel === 'tile'} outline={<path d={outline(cellAt(at, 4, 4))} />}><path className="new-cell-middle" d={outline(cellAt(at, 4, 4))} /></Part>
+          <g data-zone="lower"><Part id="tile" drag="turn" label={`한 칸 ${n}×${n}px`} on={sel === 'tile'} outline={<path d={outline(cellAt(at, 4, 4))} />}><path className="new-cell-middle" d={outline(cellAt(at, 4, 4))} /></Part></g>
           <Tag x={corner[0] + 62} y={corner[1] + 2} text={`한 칸 ${n}px`} tone={sel === 'tile' ? 'hot' : ''} />
           {sel === 'tile' && drag !== 'turn' ? <Grip drag="size" x={corner[0]} y={corner[1]} label="한 칸 크기 끌기" text={`${n}px`} cursor="nwse-resize" /> : null}
           {upper ? name('upper', upper, at(2.5, 2.5)) : null}

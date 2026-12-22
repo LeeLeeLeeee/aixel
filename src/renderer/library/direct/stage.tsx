@@ -38,6 +38,10 @@ export interface Scene<V> {
   fields?(look: Look<V>): ReactNode
   /** 아래 띠의 조각(`PieceStrip`)을 놓을 때. */
   drop?(piece: string, zone: string, value: V): V | null
+  /** 그 자리가 조각을 받지 못하는 까닭. 끄는 동안과 놓은 뒤에 보입니다. */
+  refuse?(piece: string, zone: string, value: V): string | null
+  /** 띠에서 흐리게 한 조각의 까닭. */
+  note?(look: Look<V>): string | null
 }
 
 export const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value))
@@ -78,6 +82,8 @@ export function DirectStage<V>({ name, label, scene, value, sel, busy, onChange,
   const [live, setLive] = useState<Live<V> | null>(null)
   const [reveal, setReveal] = useState(false)
   const [over, setOver] = useState<string | null>(null)
+  const piece = useRef<string | null>(null)
+  const [refused, setRefused] = useState<{ why: string; value: V; sel: string | null } | null>(null)
   const press = useRef<Press<V> | null>(null)
   const tween = useRef(0)
   const wantFocus = useRef<string | null>(null)
@@ -130,6 +136,7 @@ export function DirectStage<V>({ name, label, scene, value, sel, busy, onChange,
     cancelAnimationFrame(tween.current)
     setLive(null)
     setReveal(false)
+    setRefused(null)
     const owner = target.closest<SVGElement>('[data-s]')?.dataset.s ?? null
     const dragName = target.closest<SVGElement>('[data-d]')?.dataset.d ?? null
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
@@ -223,10 +230,17 @@ export function DirectStage<V>({ name, label, scene, value, sel, busy, onChange,
   const panel = sel ? scene.panel(look) : null
   const zoneAt = (event: DragEvent): string | null => (!busy && scene.drop && event.dataTransfer.types.includes(PIECE)
     ? (event.target as Element).closest<HTMLElement | SVGElement>('[data-zone]')?.dataset.zone ?? null : null)
-  return <div className="new-stage" ref={box} role="region" aria-label={label} onDragOver={(event) => {
+  // 끄는 동안에는 자료를 읽을 수 없어, 끌기를 시작할 때 조각을 적어 둡니다.
+  const note = (refused && same(refused.value, value) && refused.sel === sel ? refused.why : null) ?? scene.note?.(look) ?? null
+  return <div className="new-stage" ref={box} role="region" aria-label={label} onDragStart={(event) => {
+    piece.current = event.dataTransfer.getData(PIECE) || null
+    setRefused(null)
+  }} onDragOver={(event) => {
     const zone = zoneAt(event)
+    const why = zone && piece.current ? scene.refuse?.(piece.current, zone, value) ?? null : null
     if (zone) event.preventDefault()
-    setOver(zone)
+    setOver(why ? null : zone)
+    if (why !== (refused?.why ?? null)) setRefused(why ? { why, value, sel } : null)
   }} onDragLeave={() => setOver(null)} onDrop={(event) => {
     const zone = zoneAt(event)
     setOver(null)
@@ -241,6 +255,7 @@ export function DirectStage<V>({ name, label, scene, value, sel, busy, onChange,
       {reveal && !look.drag ? hots.map(([text, x, y]) => <Tag key={text} x={Math.max(100, x)} y={y} text={text} tone="tip" />) : null}
     </svg>
     {scene.fields?.(look)}
+    {scene.refuse ? <p className="new-stage-note" role="status">{note}</p> : null}
     {children}
     {hots.length ? <button type="button" className="btn new-stage-help" aria-pressed={reveal} onClick={() => setReveal(!reveal)}>끌 수 있는 곳</button> : null}
     {panel ? <aside className="new-stage-panel" aria-label={panel.title}>
@@ -255,11 +270,11 @@ const PIECE = 'application/x-aixel-piece'
 
 /** 그림 위에 끌어 놓거나 눌러서 넣는 조각의 띠. */
 export function PieceStrip({ label, pieces, disabled, onPick }: {
-  label: string; pieces: readonly { id: string; text: string; title?: string; picture: ReactNode; on: boolean }[]; disabled: boolean; onPick: (id: string) => void
+  label: string; pieces: readonly { id: string; text: string; title?: string; why?: string | null; picture: ReactNode; on: boolean }[]; disabled: boolean; onPick: (id: string) => void
 }): React.JSX.Element | null {
   return pieces.length ? <div className="new-strip" role="group" aria-label={label}>
-    {pieces.map(({ id, text, title, picture, on }) => <button key={id} type="button" draggable={!disabled} aria-pressed={on} disabled={disabled} title={title}
-      onDragStart={(event) => event.dataTransfer.setData(PIECE, id)} onClick={() => onPick(id)}>{picture}<span>{text}</span></button>)}
+    {pieces.map(({ id, text, title, why, picture, on }) => <button key={id} type="button" draggable={!disabled} aria-pressed={on} disabled={disabled} title={why ?? title} aria-disabled={why ? true : undefined}
+      onDragStart={(event) => event.dataTransfer.setData(PIECE, id)} onClick={() => { if (!why) onPick(id) }}>{picture}<span>{text}</span></button>)}
   </div> : null
 }
 
