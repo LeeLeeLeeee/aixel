@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createLineReader } from '../../src/main/runner/activity'
+import { createLineReader, pictureRefusedBriefly } from '../../src/main/runner/activity'
 import { aiRun, generationWarning, runGenerationWarning, usualTime, waitText } from '../../src/renderer/workspace/runWaitWords'
 import type { RunView } from '../../src/shared/runs'
 
@@ -85,4 +85,13 @@ it('review-runexit 6: the run line says both a broken picture limit and a count 
   expect(runGenerationWarning(run({ generation: { count: 2, limit: 1 } }))).toEqual({ violation: true, text: '규칙 위반 · 그림을 2번 생성함' })
   expect(runGenerationWarning(run({ generation: { count: 1, limit: 1 } }))).toBeNull()
   expect(runGenerationWarning(undefined)).toBeNull()
+})
+
+it.each([
+  ['Please try again in 806ms.', true], ['Please try again in 1m30s.', true], ['', true],
+  ['Please try again in 7h12m.', false], ['Limit reached on requests per day (RPD).', false],
+  ['You have hit your weekly usage limit.', false], ['insufficient_quota', false]
+])('429 「%s」 잠깐 기다리면 풀리는 거절인지: %s', (message, brief) => {
+  expect(pictureRefusedBriefly(`ERROR codex_core::tools::router: error=image generation failed: http 429 Too Many Requests: Some("${message}")`)).toBe(brief)
+  expect(pictureRefusedBriefly(`ERROR codex_core: image generation failed: http 500: ${message}`)).toBe(false)
 })

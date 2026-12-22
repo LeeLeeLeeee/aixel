@@ -62,7 +62,7 @@ import { withStageLock } from '../../core/stageLock'
 import { prepareAgyPixelization } from './agy'
 import { completePictures, PictureRecoveryError } from './pictureFiles'
 import { CodexPictures } from './codexPictures'
-import { createLineReader, oneLine, type LineEvent } from './activity'
+import { createLineReader, oneLine, pictureRefusedBriefly, type LineEvent } from './activity'
 import { CODEX_FAILURES, watchCodexReconnect, type CodexFailure } from './codexReconnect'
 import { ACCOUNT_ENV, findTool, toolEnv, withAccount } from './executable'
 import { claudeImageTurn, codexReviewServers, MCP_NAME, TOOL_SPECS, unseenReason, type LaunchSpec, type Looking, type ToolState } from './launch'
@@ -263,9 +263,9 @@ function generationWarning({ count, limit, command }: Generation): string {
   return `${generationStop} 추가 생성이 시작돼 비용이 들었을 수 있습니다. ${confirmed}`
 }
 
-// A completion without a start still uses the budget. A gen.sh result confirms no exact picture count.
 const RESTORED = 'AI가 저장하지 않은 그림을 되살렸습니다. 방향과 내용을 확인한 뒤 고르세요.'
 
+// A completion without a start still uses the budget. A gen.sh result confirms no exact picture count.
 function generationReader(tool: RunTool, env: NodeJS.ProcessEnv, fixedLimit?: number, reportingLimit?: number) {
   const pictures = tool === 'codex' && fixedLimit ? new CodexPictures(env) : undefined
   const limit = fixedLimit ?? reportingLimit
@@ -273,10 +273,23 @@ function generationReader(tool: RunTool, env: NodeJS.ProcessEnv, fixedLimit?: nu
   const completions = new Set<string>()
   const starts = new Set<string>()
   const attempts = new Set<string>()
+  // Calls the server refused for a moment drew nothing: each requested picture may be asked for once more.
+  let refused = 0
+  const drawn = (): number => Math.max(0, completions.size - refused)
+  const counted = (limit: number): Generation => ({
+    count: tool === 'codex' && drawn() ? drawn() : null,
+    ...(tool === 'claude' && { command: 'gen.sh' }),
+    started: starts.size, attempted: attempts.size * perCall, limit
+  })
   return {
     pictures,
-    get completed() { return completions.size },
-    get exceeded() { return fixedLimit !== undefined && attempts.size * perCall > fixedLimit },
+    get completed() { return drawn() },
+    get exceeded() { return fixedLimit !== undefined && attempts.size * perCall > fixedLimit + Math.min(refused, fixedLimit) },
+    refuse(): Generation | undefined {
+      if (!fixedLimit) return
+      refused++
+      return counted(fixedLimit)
+    },
     read({ generationId, generationStart, session }: LineEvent): Generation | undefined {
       if (pictures && session) pictures.thread ??= session
       const completed = generationId && !completions.has(generationId)
@@ -287,11 +300,7 @@ function generationReader(tool: RunTool, env: NodeJS.ProcessEnv, fixedLimit?: nu
       if (fixedLimit && attempt) attempts.add(attempt)
       if (!limit || (!completed && !started)) return
       if (!fixedLimit) return { count: completions.size, limit }
-      return {
-        count: tool === 'codex' && completions.size ? completions.size : null,
-        ...(tool === 'claude' && { command: 'gen.sh' }),
-        started: starts.size, attempted: attempts.size * perCall, limit
-      }
+      return counted(limit)
     }
   }
 }
@@ -1619,6 +1628,12 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         writeOutput(l, `[stderr] ${line}`)
         const stderr = line.trim()
         if (stderr) output.lastStderr = oneLine(line, 300)
+        const refused = choice.tool === 'codex' && pictureRefusedBriefly(stderr) ? drawings.refuse() : undefined
+        if (refused) {
+          l.observedGeneration = refused
+          note(l, '이미지 서버가 바빠 그림 요청 하나를 거절했습니다. 거절된 요청은 그린 장수로 세지 않습니다.')
+          saveGeneration(l)
+        }
         if (spec.design && !output.imageModeration && imageModerationBlocked(stderr)) output.imageModeration = stderr
         const stop = tool.stopOnStderr
         if (output.end?.forced || !stop?.pattern.test(stderr)) return

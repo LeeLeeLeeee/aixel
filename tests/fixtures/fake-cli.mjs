@@ -89,10 +89,11 @@ if (codex && plan.codexEvents) {
   }
   if (plan.ignoreTerm) process.on('SIGTERM', () => {})
   if (plan.pidFile) await writeFile(plan.pidFile, String(process.pid))
-  for (const { delayMs, waitForFile, event } of plan.codexEvents) {
+  for (const { delayMs, waitForFile, event, stderr } of plan.codexEvents) {
     while (waitForFile && !existsSync(waitForFile)) await sleep(30)
     if (delayMs) await sleep(delayMs)
-    out(event)
+    if (stderr) process.stderr.write(`${stderr}\n`)
+    else out(event)
   }
   if (!plan.continueCodexRun) {
     await sleep(plan.holdMs ?? 0)

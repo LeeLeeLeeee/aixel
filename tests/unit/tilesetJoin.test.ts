@@ -418,6 +418,7 @@ describe('W107 글로 설명한 재질을 따로 그려 타일셋으로 합치�
     expect(run.prompt).toContain('image_gen을 4번 따로 호출')
     expect(run.prompt).toContain('candidate-4.png까지')
     expect(run.prompt).not.toContain('섬 본보기')
+    expect(run.prompt).toContain('거절된 그 그림만 한 번 더 부릅니다')
     const claude = await designRun(asset, 9, undefined, { type: 'cli', choice: { tool: 'claude', account: null, model: null, effort: null } })
     expect(claude.prompt).toMatch(/gen\.sh" ".+" 18 명령/)
   })
