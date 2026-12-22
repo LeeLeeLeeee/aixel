@@ -105,11 +105,13 @@ async function pictureFromBlob(image: Blob): Promise<StartingPicture> {
   return { preview, png: Uint8Array.from(bytes, (byte) => byte.charCodeAt(0)) }
 }
 
-export function DesignInput({ root, outputs, selected, onChange, paste, designs = [] }: {
+export function DesignInput({ root, outputs, selected, onChange, paste, designs = [], showPreview = true, showCuts = true }: {
   root: string; outputs: AssetOutputChoice[]; selected: DesignSelection | null; onChange: (value: DesignSelection | null) => void
   paste?: { picture: StartingPicture | null; onPicture: (picture: StartingPicture | null) => void }
   /** W90 토리 ③: the library's 시안 (with `paste`), confirmed or not. */
   designs?: LibraryDesign[]
+  showPreview?: boolean
+  showCuts?: boolean
 }) {
   const [pasteStatus, setPasteStatus] = useState('')
   const [reading, setReading] = useState(false)
@@ -188,11 +190,11 @@ export function DesignInput({ root, outputs, selected, onChange, paste, designs 
       <span className="hint" role="status">{pasteStatus}</span>
     </div> : null}
     {paste?.picture ? <div className="new-design-preview">
-      <img src={paste.picture.preview} alt={from ? `시작 그림 · ${from.label}` : '붙여넣은 시작 그림'} />
+      {showPreview && <img src={paste.picture.preview} alt={from ? `시작 그림 · ${from.label}` : '붙여넣은 시작 그림'} />}
       <button className="btn" type="button" disabled={reading} onClick={() => { paste.onPicture(null); setPasteStatus('') }}>그림 빼기</button>
     </div> : null}
-    {selected && cut ? <DesignPreview key={`${value}/${cut.direction}/${cut.frame}`} root={root} selected={selected} cut={cut} /> : null}
-    {selected && !selected.propPicture && selected.choice.pick ? <PicturePickFields set={selected.set} pick={selected.choice.pick}
+    {showPreview && selected && cut ? <DesignPreview key={`${value}/${cut.direction}/${cut.frame}`} root={root} selected={selected} cut={cut} /> : null}
+    {showCuts && selected && !selected.propPicture && selected.choice.pick ? <PicturePickFields set={selected.set} pick={selected.choice.pick}
       onPick={(pick) => onChange({ ...selected, choice: { ...selected.choice, pick } })} /> : null}
 
   </div>
@@ -274,7 +276,7 @@ export function NewStyleField({ root, styles, selected, gameDefault, label, stat
   </div>
 }
 
-function DesignPreview({ root, selected, cut }: { root: string; selected: DesignSelection; cut: PictureSetPick['design'] }): React.JSX.Element {
+export function DesignPreview({ root, selected, cut }: { root: string; selected: DesignSelection; cut: PictureSetPick['design'] }): React.JSX.Element {
   const { assetId, stageId, version, hash } = selected.choice.version
   const { direction, frame } = cut
   const pinnedPng = selected.set.directions.find(({ id }) => id === direction)?.frames[frame]?.png

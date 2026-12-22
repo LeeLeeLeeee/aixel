@@ -20,6 +20,7 @@ import { waitForTaskScreen } from './stageScreen'
 import { backToLibrary, button, chooseFile, expectHitHeight, lnFixture, rows } from './w74LnFixture'
 
 const more = (page: Page) => page.locator('.new-screen .new-more > summary')
+const settings = (page: Page) => page.locator('#new-create-settings > summary')
 const make = (page: Page) => button(page, /^(에셋 만들기|시안 요청 · AI$)/)
 const request = (page: Page) => page.locator('#new-request')
 const namedRow = (page: Page, name: string) => rows(page).filter({ has: button(page, name) })
@@ -59,6 +60,7 @@ test('N01 캐릭터 키와 몸 틀, 아이템, 소품의 입력과 취소', asyn
       await button(page, '사람형 (두발)').click()
       await expect(button(page, '움직임까지')).toHaveAttribute('aria-pressed', 'true')
       await expect(form.locator('.s01-preview').getByRole('img')).toBeVisible()
+      await settings(page).click()
       await more(page).click()
       await page.locator('#new-name').fill('키 시험')
       await page.getByLabel('이 캐릭터만 키 따로 정하기').check()
@@ -115,6 +117,10 @@ test('N01 캐릭터 키와 몸 틀, 아이템, 소품의 입력과 취소', asyn
       await page.getByLabel(/방 출구 문틀/).press('Tab')
       for (const label of ['문틀 방향', '문틀 상태', '문틀 벌 이름']) {
         await expect(page.getByLabel(label)).toBeFocused()
+        await page.keyboard.press('Tab')
+      }
+      await expect(button(page, '하나만')).toBeFocused()
+      for (let step = 0; step < 12 && await cancel.evaluate((node) => node !== document.activeElement); step++) {
         await page.keyboard.press('Tab')
       }
       await expect(cancel).toBeFocused()
@@ -186,6 +192,7 @@ test('W82 I4 · 몸 틀에 키 배수가 있어도 직접 입력한 크기로 �
     await actBodyPlan(library, id, { type: 'confirm', hash })
     await fixture.run(async (page) => {
       await openNewAsset(page)
+      await settings(page).click()
       await page.getByLabel('게임 프로필').selectOption('side')
       await page.getByRole('group', { name: '몸 틀 모양' }).getByRole('button', { name: '직접 설명' }).click()
       await button(page, '큰 고릴라 1판 (라이브러리)').click()
@@ -260,7 +267,7 @@ test('게임 프로필 읽기 오류의 원인을 펼쳐 보고 복구 뒤 다�
     await writeFile(invalid, '{')
     await fixture.run(async (page) => {
       await openNewAsset(page)
-      await more(page).click()
+      await settings(page).click()
       const common = page.getByRole('region', { name: '공통 설정' })
       const error = common.getByText('게임 프로필 읽기 실패')
       const detail = page.locator('.new-profile-error')
@@ -627,6 +634,7 @@ async function writeCameraProfile(fixture: Awaited<ReturnType<typeof lnFixture>>
 
 async function openCamera(page: Page, camera: string) {
   await openNewAsset(page)
+  await settings(page).click()
   await more(page).click()
   await page.locator('#new-profile').selectOption(camera)
   if (camera !== 'side') await page.locator('#new-directions').selectOption(camera)
@@ -755,6 +763,7 @@ test('B8 세 시점, 몸 틀과 자세, 마네킹 우선순위와 단축키', as
       const profile = page.locator('#new-profile')
       const directions = page.locator('#new-directions')
       const standing = page.locator('.s01-map [data-tab="stand"]')
+      await settings(page).click()
       await more(page).click()
       await profile.selectOption('side')
       await expect(preview).toContainText('옆모습 · 오른쪽')
@@ -839,6 +848,7 @@ test('B8 옛 탑뷰 프로필에서 쿼터뷰와 마네킹 자세 참고를 함�
     }))
     await fixture.run(async (page) => {
       await openNewAsset(page)
+      await settings(page).click()
       await more(page).click()
       await page.locator('#new-profile').selectOption('old')
       await page.locator('#new-directions').selectOption('quarter')
