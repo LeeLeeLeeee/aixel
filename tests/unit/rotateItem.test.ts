@@ -60,3 +60,24 @@ it('restores lost outline cells without recoloring the rotation or moving its po
   const openBaseline = await rotateItemPoses(noOutline, source, grip, poseDraft(32, 32))
   expect(open.document).toEqual(openBaseline.document)
 })
+
+it('reports restored outline cells that would fall outside the canvas', async () => {
+  const lib = await tempLibrary()
+  const { asset } = await createKindAsset({ root: lib.root, name: '아이템', request: '아이템', gameId: null,
+    settings: { kind: 'item', item: { size: 32, held: true, madeFor: null } } })
+  const source = blankImage(16, 16)
+  const shape = ['..###.', '..##+#', '#.#.##', '##+#+#', '#++##.', '###.##']
+  for (const [y, row] of shape.entries()) {
+    for (const [x, color] of [...row].entries()) {
+      if (color !== '.') setPixel(source, x + 4, y + 4, color === '#' ? line : fill)
+    }
+  }
+  const { document, checks } = await rotateItemPoses(asset, source, { x: 7, y: 7 }, poseDraft(7, 7))
+  expect(checks.map(({ id, frameId, cellCount }) => ({ id, frameId, cellCount }))).toEqual([
+    { id: 'rotatedOutlineClipped', frameId: 'swing_a', cellCount: 1 },
+    { id: 'rotatedOutlineClipped', frameId: 'swing_b', cellCount: 1 }
+  ])
+  for (const pose of WEAPON_POSES) {
+    expect(decodePng(await framePng(asset, document, pose))).toMatchObject({ width: 7, height: 7 })
+  }
+})
