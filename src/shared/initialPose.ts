@@ -33,31 +33,45 @@ export function initialArmAngles(plan: MannequinTemplate, view: MannequinFit['vi
 }
 export const DRAW_RANGES = { full: '전신', upper: '상반신', face: '얼굴만' } as const
 export const FACE_VISIBILITY = { visible: '보임', covered: '가려짐', absent: '없음' } as const
+export const PORTRAIT_VIEWS = {
+  front: { label: '정면', direction: '정면을 봅니다.', view: { azimuth: 0, elevation: 0 } },
+  angled: { label: '비스듬히', direction: '오른쪽으로 비스듬히 돌린 3/4 시점입니다.', view: { azimuth: 315, elevation: 0 } },
+  side: { label: '옆', direction: '오른쪽을 보는 정확한 옆모습입니다.', view: { azimuth: 270, elevation: 0 } }
+} as const
 
 export interface CharacterComposition {
   range: keyof typeof DRAW_RANGES
   face: keyof typeof FACE_VISIBILITY
+  view?: keyof typeof PORTRAIT_VIEWS
 }
 
 export function readCharacterComposition(value: unknown): CharacterComposition | undefined {
   if (!value || typeof value !== 'object' || !('range' in value) || !('face' in value)) return
   const { range, face } = value
+  const view = 'view' in value ? value.view : undefined
   if ((range === 'full' || range === 'upper' || range === 'face') &&
-      (face === 'visible' || face === 'covered' || face === 'absent')) return { range, face }
+      (face === 'visible' || face === 'covered' || face === 'absent')) {
+    return { range, face, ...(range !== 'full' && (view === 'front' || view === 'angled' || view === 'side') ? { view } : {}) }
+  }
 }
 
 export function isPortrait(composition?: CharacterComposition): boolean {
   return composition !== undefined && composition.range !== 'full'
 }
 
-export function compositionRule({ range, face }: CharacterComposition): string {
+export function portraitView(composition?: CharacterComposition) {
+  return composition && isPortrait(composition) ? PORTRAIT_VIEWS[composition.view ?? 'front'] : null
+}
+
+export function compositionRule(composition: CharacterComposition): string {
+  const { range, face } = composition
   const crop = range === 'full' ? '머리부터 발끝까지 전신을 한 화면에 담습니다.'
     : range === 'upper' ? '머리부터 허리까지 상반신만 담습니다. 허리 아래와 바닥은 화면 밖입니다.'
     : '머리와 얼굴이 있을 자리만 크게 담습니다. 어깨 아래와 몸통, 팔다리, 바닥은 화면 밖입니다.'
   const features = face === 'visible' ? '시점에서 보이는 얼굴 특징을 읽을 수 있게 그립니다.'
     : face === 'covered' ? '가림막이나 장비로 얼굴 전체를 가립니다. 눈, 코, 입을 드러내지 않습니다.'
-    : '얼굴이 없는 캐릭터입니다. 눈, 코, 입과 얼굴 무늬를 그리지 않습니다. 요청 글이나 참고 그림과 다를 때도 이 조건을 따릅니다.'
-  return crop + '\n' + features
+    : '머리 모양은 그대로 그리고 눈, 코, 입과 얼굴 무늬를 그리지 않습니다. 요청 글에서 머리도 없다고 명시한 경우에는 머리를 그리지 않습니다.'
+  return [portraitView(composition)?.direction, crop, features].filter(Boolean).join('\n')
 }
 
 export type PoseChoice = 't' | 'down' | 'custom'
@@ -99,5 +113,5 @@ export function poseGuide(pose: InitialPose, camera: CharacterCamera, rig?: RigB
   const visible = composition && (isPortrait(composition) || composition.face !== 'visible')
     ? compositionRule(composition) : `보이게 할 것 · ${features} · ${separation}`
   const posePrompt = isPortrait(composition) ? '' : `초기 자세 · ${label}\n${instruction}\n`
-  return { label, view, direction, visible, instruction, prompt: posePrompt + visible }
+  return { label, view: portraitView(composition)?.label ?? view, direction, visible, instruction, prompt: posePrompt + visible }
 }

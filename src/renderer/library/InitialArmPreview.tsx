@@ -72,7 +72,7 @@ export function InitialArmPreview({ camera, base, angles, label, disabled, onCha
           event.currentTarget.focus()
           event.currentTarget.setPointerCapture(event.pointerId)
           setDrag({ hand, id: event.pointerId, x: event.clientX, y: event.clientY, fit, reach, pose,
-            pixelsPerUnit: canvas.current.clientWidth * fit.scale / SIZE, stopped: false })
+            pixelsPerUnit: canvas.current.getBoundingClientRect().width * fit.scale / SIZE, stopped: false })
         }}
         onPointerMove={event => {
           if (!drag || event.pointerId !== drag.id) return

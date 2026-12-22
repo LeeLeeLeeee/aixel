@@ -1,4 +1,4 @@
-import { initialArmAngles, isPortrait, type ArmInitialPose, type CharacterComposition } from '../../../shared/initialPose'
+import { initialArmAngles, portraitView, type ArmInitialPose, type CharacterComposition } from '../../../shared/initialPose'
 /**
  * M10a 모형 stage, core side: reading the fit, value edits checked by the same rules as the editor, the first fit
  * over the 04 picture, the fitting checks and the guide PNG.
@@ -211,17 +211,18 @@ export function mannequinDesignRule(file: string, composition?: CharacterComposi
     '- 시점과 보는 방향, 머리·몸통·팔다리의 길이 비율, 두 다리의 각도와 벌림, 무릎이 굽은 방향, 발이 닿는 바닥 줄을 마네킹에 맞춥니다.',
     '- 마네킹의 부위 색, 네모난 모양, 배경은 그림에 옮기지 않습니다. 옷, 머리카락, 장비는 마네킹 위에 입히고 팔다리가 어디 있는지 알아볼 수 있게 둡니다.',
     '- 손잡이를 자연스럽게 쥐고 장비를 쓸 수 있도록 팔의 각도와 팔꿈치가 굽는 방향을 바꿀 수 있습니다.',
-    ...(composition?.face === 'absent' ? ['- 마네킹의 머리는 위치 참조입니다. 눈, 코, 입, 얼굴 윤곽은 그리지 않습니다.'] : [])
+    ...(composition?.face === 'absent' ? ['- 마네킹의 머리 위치를 따릅니다. 머리 모양을 유지하고 눈, 코, 입과 얼굴 무늬를 그리지 않습니다. 요청 글에 머리도 없다고 명시하면 머리를 그리지 않습니다.'] : [])
   ].join('\n')
 }
 
 export function standardDesignPoseRule(camera: 'side' | 'top-down' | 'quarter', composition?: CharacterComposition): string {
-  const direction = camera === 'side' ? '별도 방향이 없으면 오른쪽을 봅니다.' : '지정한 방향을 따릅니다.'
-  if (isPortrait(composition)) return direction
+  const direction = camera === 'side' ? '오른쪽을 보는 정확한 옆모습입니다. 가슴이나 몸통의 정면이 드러나는 사선 시점은 쓰지 않습니다.' : '지정한 방향을 따릅니다.'
+  const portrait = portraitView(composition)
+  if (portrait) return portrait.direction
   return [
     '표준 자세',
     `- ${direction} 본체가 닿는 바닥 줄을 분명히 합니다.`,
-    '- 두 다리로 서는 캐릭터는 다리를 앞뒤로 조금 벌려 가까운 쪽과 먼 쪽 다리를 알아볼 수 있게 합니다.',
+    '- 두 다리로 서는 캐릭터는 지정한 시점을 유지한 채 다리를 앞뒤로 조금 벌려 가까운 쪽과 먼 쪽 다리를 알아볼 수 있게 합니다.',
     '- 손에 든 장비는 손잡이를 자연스럽게 쥐고 팔과 장비가 몸통 전체를 가리지 않게 둡니다.'
   ].join('\n')
 }

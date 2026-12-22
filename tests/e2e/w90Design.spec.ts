@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import { libraryPaths, listAssetIds, type Library } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
+import { KIND_CARDS } from '../../src/shared/kinds'
 import { blankImage, decodePng, encodePng } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { appendDesignCandidates, createCharacter, pickCandidate } from '../../src/core/stages'
@@ -36,6 +37,71 @@ async function assetsNamed(lib: Library, name: string) {
   return assets.filter(({ meta }) => meta.name === name)
 }
 
+test('새 에셋 종류마다 이름과 요청 글을 스크롤 없이 입력할 수 있다', async () => {
+  const fixture = await prepareTaskFixture('새 에셋 미리 보기')
+  const { root } = fixture.library
+  try {
+    await writeFile(join(libraryPaths.profiles(root), 'forest.json'), JSON.stringify({
+      schemaVersion: 1, gameId: 'forest', name: '숲 마을', version: 1, view: 'top', camera: 'quarter',
+      tileSize: { width: 24, height: 24 }, palette: null, style: null, referenceHeight: 36, characters: [], items: []
+    }))
+    const app = await launchTaskApp(fixture.userData, root)
+    try {
+      const page = await openPage(app, 1440, 900)
+      const shots = process.env.AIXEL_W103_FINAL_SHOTS
+      if (shots) await mkdir(shots, { recursive: true })
+      const shot = async (name: string) => {
+        if (shots) await page.screenshot({ path: join(shots, `${name}.png`), scale: 'css' })
+      }
+      await openNewAsset(page)
+      await expect(page.locator('#new-asset-why')).not.toContainText('읽는 중')
+      for (const { id, label } of KIND_CARDS) {
+        await button(page, label).click()
+        await page.locator('.new-screen-scroll').evaluate((element) => { element.scrollTop = 0 })
+        const name = page.locator('#new-name')
+        const request = page.locator('#new-request')
+        for (const field of [name, request, page.getByLabel('시작할 그림', { exact: true })]) {
+          await expect(field).toBeInViewport({ ratio: 1 })
+        }
+        if (id !== 'character') await expect(page.locator('.new-create-preview')).toBeInViewport()
+        if (id === 'character') {
+          await expect(page.locator('.new-preview-picture')).toBeInViewport({ ratio: 1 })
+          await expect(page.locator('.new-character-goal')).toBeInViewport({ ratio: 1 })
+          await expect(page.getByRole('group', { name: '초기 자세' })).toBeVisible()
+        }
+        if (id === 'door') await expect(page.locator('.new-create-preview')).toContainText('벽 세트를 고르면')
+        await shot(id)
+        if (id === 'character') {
+          await page.getByLabel('그릴 범위').selectOption('face')
+          await expect(page.getByRole('group', { name: '초기 자세' })).toHaveCount(0)
+          await expect(page.getByText('팔 벌리기', { exact: true })).toHaveCount(0)
+          await shot('character-face')
+        }
+        if (id === 'effect') {
+          await button(page, '값으로 만들기').click()
+          await expect(page.getByText('말로 요청 (선택)', { exact: false })).toBeInViewport({ ratio: 1 })
+          const preview = page.locator('.new-create-preview')
+          await expect(preview.getByRole('button', { name: '선으로 모양 그리기' })).toBeVisible()
+          await shot('effect-values')
+          await button(page, '템플릿에서 시작').click()
+          await expect(preview.getByRole('img')).not.toHaveAccessibleName('시작 모양 미리 보기')
+          const frame = await preview.locator('canvas').evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
+          await expect.poll(() => preview.locator('canvas').evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())).not.toBe(frame)
+          await shot('effect-values-template')
+          await button(page, '레이어로 만들기').click()
+          await shot('effect-layers')
+          await button(page, '스킬 그림 묶음').click()
+          await shot('effect-set')
+        }
+      }
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await fixture.dispose()
+  }
+})
+
 test('얼굴만 미리 보고 칠한 곳만 AI에 요청해 원래 시안과 마스크 밖을 보존한다', async () => {
   registerBuiltinMethods()
   const fixture = await prepareTaskFixture('W103 시안')
@@ -51,8 +117,14 @@ test('얼굴만 미리 보고 칠한 곳만 AI에 요청해 원래 시안과 마
     const resultFile = join(workDir(fixture), 'painted.png')
     await writeFile(resultFile, encodePng(redrawn))
     const ai = await prepareFakeAi(workDir(fixture))
-    await ai.setPlan({ designFiles: [resultFile] })
-    const app = await launchTaskApp(fixture.userData, root, ai.env)
+    await ai.setPlan({
+      savedOriginal: resultFile,
+      codexEvents: [
+        { event: { type: 'item.completed', item: { type: 'tool_call', tool: 'image_generation', id: 'draw' } } },
+        { event: { type: 'turn.completed' } }
+      ]
+    })
+    const app = await launchTaskApp(fixture.userData, root, ai.env, { agyDraw: false })
     try {
       const page = await openPage(app, 1440, 900)
       const shots = process.env.AIXEL_W103_SHOTS
@@ -61,6 +133,13 @@ test('얼굴만 미리 보고 칠한 곳만 AI에 요청해 원래 시안과 마
       await expect(page.locator('#new-create-settings')).not.toHaveAttribute('open', '')
       await page.getByLabel('그릴 범위').selectOption('face')
       await page.getByLabel('얼굴', { exact: true }).selectOption('covered')
+      const direction = page.getByLabel('보는 쪽')
+      await expect(direction).toHaveValue('front')
+      await direction.selectOption('angled')
+      await page.getByLabel('그릴 범위').selectOption('upper')
+      await expect(direction).toHaveValue('angled')
+      await page.getByLabel('그릴 범위').selectOption('face')
+      await direction.selectOption('front')
       await expect(page.locator('.new-preview-picture')).toHaveAttribute('data-range', 'face')
       await expect(page.getByText('얼굴 가려짐')).toBeVisible()
       if (shots) await page.screenshot({ path: join(shots, 'new-asset.png'), scale: 'css' })
