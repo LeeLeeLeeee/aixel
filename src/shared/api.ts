@@ -37,6 +37,8 @@ export interface AssetRow {
   /** W60m. Confirmed motions built on an older 기준 그림 than the newest (their names); absent when none. */
   oldMotions?: string[]
   pendingMotions?: string[]
+  /** W148. Every motion is drawn whole from a pose: 관절 and 부위 not made yet are not the person's turn. */
+  wholeMotions?: true
   /** W65. The tilesets and effect sets a material or effect goes out in; absent when none. They are not sent on their own. */
   includedIn?: string[]
   /** W65 리뷰 1. The versions those tilesets and sets hold: only these are left out of 「안 보낸 판 보내기」. */

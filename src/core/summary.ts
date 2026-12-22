@@ -61,6 +61,8 @@ export interface AssetSummary {
   /** W60m: confirmed motions built on an older 기준 그림 (their names), empty when none. */
   oldMotions: string[]
   pendingMotions: string[]
+  /** W148: the character has motions and every one is drawn whole from a pose, so no 관절 or 부위 is left to make. */
+  wholeMotions?: true
   /** W65: the tilesets and effect sets a material or effect goes out in (「타일셋 종탑 돌바닥에 들어감」); empty when none. */
   includedIn: string[]
   /** W65 리뷰 1: the versions of it those tilesets and sets hold; a newer version is not in them yet and is sent as usual. */
@@ -194,6 +196,7 @@ async function summarize(lib: Library, assetId: string, include: (id: string, la
         ...(roomWarning && { roomWarning }),
         oldMotions: (await oldBaseMotions(asset, motions)).map(({ label }) => label),
         pendingMotions: pendingMotions.filter((name) => name !== null),
+        ...(motions.length > 0 && motions.every(({ settings }) => settings.aiPlan?.pose) && { wholeMotions: true as const }),
         includedIn: [],
         includedVersions: [],
         problem: null

@@ -249,6 +249,22 @@ describe('픽셀 캐릭터 단계 지도', () => {
     expect(nextAfterDirections('move', characterSteps({ ...view, goal: 'move' }, []), view, [])).toBe('new')
   })
 
+  it('W148: 동작이 모두 새 방식이면 부위를 연 화면에서도 부위는 선택이고, 옛 방식 동작이 섞이면 필요하다', () => {
+    const directions = stage(DIRECTIONS_STAGE, 1)
+    directions.versions[0].directionPictures = [{ direction: 's', kind: 'base' }, { direction: 'e', kind: 'drawn' }] as unknown as StageView['directionPictures']
+    const east = directionPartsStage('e')
+    const view = { ...character([...drawing, ...body(2), directions, stage(east)]), goal: 'move' as const }
+    const old = { ...walk, version: 1, hasDraft: false }
+    const read = (motions: MotionSummary[]) => {
+      const steps = characterSteps(view, motions, undefined, { directionStageId: east })
+      return [steps.find(({ kind }) => kind === 'directions')?.status, nextAfterDirections('move', steps, view, motions)]
+    }
+    expect(read([{ ...old, whole: true }])).toEqual(['선택', 'send'])
+    expect(read([old])).toEqual(['필요', east])
+    expect(read([{ ...old, whole: true }, { ...old, stageId: 'motion-hit', name: '맞기' }])).toEqual(['필요', east])
+    expect(read([])).toEqual(['필요', east])
+  })
+
   it('한쪽 동작이 확정되면 게임이 뒤집어 쓰는 반대쪽 동작과 부위는 남은 일로 세지 않는다', () => {
     const directions = stage('07-directions', 1, { '06-parts': 1 })
     directions.versions[0].directionPictures = [

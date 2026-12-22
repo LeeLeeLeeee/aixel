@@ -303,6 +303,7 @@ export async function listMotions(target: AssetTarget, options?: { resourceRoot:
       ...(settings.model && (version?.source === 'model-draft' || copies.some(c => isPoseCopy(settings, c))) &&
         { poseId: settings.model.motionId }),
       ...(poseId && copies.some((c) => c.id === poseId) && { drawnFrom: poseId }),
+      ...(settings.aiPlan?.pose && { whole: true as const }),
       hasDraft: draft !== null,
       draftChanged: !!draft && (documentHash(draft.document) !== version?.documentHash
         || hashJson(draft.origin?.inputs ?? []) !== hashJson(version.inputs)),

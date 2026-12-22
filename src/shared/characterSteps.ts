@@ -189,11 +189,19 @@ export function characterSteps(view: CharacterTasksView, motions: MotionSummary[
   steps.push({ id: 'new', group: 'motions', kind: 'new', status: null, running: running.has('new') })
   const directionStageId = improvement.directionStageId
   const directionParts = directionStageId && partsStageDirection(directionStageId) && stages.has(directionStageId)
-  stage('other', 'directions', directionParts ? directionStageId : DIRECTIONS_STAGE, directionParts ? '필요' : '선택')
+  stage('other', 'directions', directionParts ? directionStageId : DIRECTIONS_STAGE, directionParts && partsWanted(view, motions) ? '필요' : '선택')
   const sent = last(view.graph.exportStage ?? touch)
   steps.push({ id: 'send', group: 'game', kind: 'send', status: sent?.exported ? '끝' : '필요', version: sent?.exportVersion ?? undefined })
   steps.push({ id: 'import', group: 'game', kind: 'import', status: '필요' })
   return steps
+}
+
+/**
+ * Whether a direction's 부위 are still something to make: only for a character with 부위 of its own (W132), and not once
+ * it has motions that are all drawn whole from a pose (W148).
+ */
+export function partsWanted(view: Pick<CharacterTasksView, 'stages'>, motions: readonly MotionSummary[]): boolean {
+  return !!view.stages.find(({ def }) => def.id === parts)?.versions.length && !(motions.length > 0 && motions.every(({ whole }) => whole))
 }
 
 /** The next explicit action on a confirmed basis. An initial standing picture gates both goals. */
@@ -226,7 +234,7 @@ export function nextAfterDirections(goal: CharacterGoal, steps: readonly Charact
   const stages = new Map(view.stages.map((stage) => [stage.def.id, stage]))
   const drawn = stages.get(DIRECTIONS_STAGE)?.versions.at(-1)?.directionPictures ?? []
   const base = drawn.find(({ kind }) => kind === 'base')?.direction
-  const directionParts = !stages.get(parts)?.versions.length ? undefined : drawn.filter(({ kind, direction }) => kind === 'drawn' && !(base && sideMirrored(base, direction, motions))).map(({ direction }) => directionPartsStage(direction))
+  const directionParts = !partsWanted(view, motions) ? undefined : drawn.filter(({ kind, direction }) => kind === 'drawn' && !(base && sideMirrored(base, direction, motions))).map(({ direction }) => directionPartsStage(direction))
     .find((id) => stages.get(id)?.versions.length === 0)
   if (directionParts) return directionParts
   const moves = steps.some(({ kind, status }) => kind === 'motion' && status === '끝') || view.baseMotions?.some((name) => !standingName(name))

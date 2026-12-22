@@ -251,7 +251,7 @@ export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpen
         const stageViews = views.get(row.assetId) ?? []
         const stages = character ? stageViews.map((stage) => stage.def.id === '01-design'
           ? { ...stage, def: { ...stage.def, label: stepWords.design[0] } } : stage) : stageViews
-        const stageStatus = assetStatus(stages, runs.filter((run) => run.target.assetId === row.assetId), row.oldMotions, now, row.pendingMotions)
+        const stageStatus = assetStatus(stages, runs.filter((run) => run.target.assetId === row.assetId), row.oldMotions, now, row.pendingMotions, row.wholeMotions)
         const actions = row.problem || row.migrationState ? [] : (motionActions ?? []).filter(({ target }) => target.assetId === row.assetId)
         const firstAction = actions[0]
         const status: AssetStatus | null = firstAction ? {
