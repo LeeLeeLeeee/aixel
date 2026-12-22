@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { MannequinFit } from '../../shared/mannequin'
 import { partMask, partSilhouetteBottom } from '../../shared/mannequinModel'
-import { motionGround } from '../../shared/bodyMotion'
+import { motionForBody, motionGround } from '../../shared/bodyMotion'
 import { cutRgba, sheetFrame } from '../../shared/mannequinSheet'
 import type { MotionDoc } from '../../shared/mannequinMotion'
 import { expectedOcclusions, focalSilhouette, projectMotion, redrawWarning, visibleChecks, type VisibleCut } from '../../shared/motionPoseChecks'
@@ -22,6 +22,7 @@ import { rigLayer } from './rigStages'
 import { motionAllowed, type PlacedPart } from './motionLayers'
 import { opaque as isOpaque } from './motionLocks'
 import { draftReach, fitReach } from './motionDraftReach'
+import { makeShortShape, shortPose } from './shortShapes'
 
 export interface DraftPlacement {
   frames: ReturnType<typeof projectMotion>
@@ -75,8 +76,18 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
   // The IK solver needs the projected joint/contact displacement, including the cycle shift.
   const shifted = { ...fit, ground: { ...fit.ground, y: fit.ground.y + dy } }
   for (const frame of frames) for (const foot of Object.values(frame.feet)) foot.screen.y += dy
-  const { plan, skeleton } = await draftModelPlan(asset, setup, fit, doc, 0, frames, fit.frontWalk ? dy : 0)
-  const document = probeDocument(setup, doc.cuts)
+  const { plan, skeleton, shapes } = await draftModelPlan(asset, setup, fit, doc, 0, frames, fit.frontWalk ? dy : 0)
+  // W107: the front of a new walk attaches the app's own first drawing of each shortened part instead of turning the
+  // full-length one.
+  const context = { fit, motion: motionForBody(doc, fit), skeleton, width: setup.width, height: setup.height }
+  const short = fit.frontWalk ? await Promise.all(shapes.map(async group => ({ group, shape: await makeShortShape(asset, context, source, group) }))) : []
+  if (short.length) {
+    const soles = new Set(Object.values(skeleton.ik).map(({ bones }) => bones[1]))
+    const support = new Set(plan.rig.support ?? source.parts.filter(p => soles.has(skeleton.bones.find(b => b.id === (p.joint ?? p.id))?.parent ?? '')).map(p => p.id))
+    plan.rig.poses = plan.rig.poses.map((pose, i) =>
+      shortPose(skeleton, source.parts, pose, short.filter(({ group }) => group.cutIds.includes(doc.cuts[i].id)), support).pose)
+  }
+  const document = probeDocument(setup, doc.cuts, short.map(({ shape }) => shape))
   const folder = await mkdtemp(join(tmpdir(), 'aixel-pose-'))
   try {
     const hidden = Object.fromEntries((await hiddenPartGuides(setup, asset)).map(({ id, spans }) =>
