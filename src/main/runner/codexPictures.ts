@@ -70,6 +70,7 @@ export class CodexPictures {
   async restoreDesigns(work: string, count: number, note: string): Promise<number> {
     const kept = await this.keep(work)
     if (!kept) return 0
+    if ((await readdir(kept.out)).some((name) => /^candidate-\d+\.png$/.test(name))) return 0
     const pictures = kept.visible.slice(0, count)
     for (const [i, bytes] of pictures.entries()) {
       const file = join(kept.out, `candidate-${i + 1}`)

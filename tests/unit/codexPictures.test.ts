@@ -125,5 +125,9 @@ it('저장하지 않고 끝난 시안은 보이는 원본을 그린 순서대로
     expect(await readFile(join(out, 'candidate-2.png'))).toEqual(pictures[1])
     expect(await readFile(join(out, 'candidate-2.note.txt'), 'utf8')).toBe('메모\n')
     expect(await readdir(join(out, 'originals'))).toHaveLength(3)
+    // A picture the AI saved itself stays (one of a tileset's two materials): which number the others belong to is unknown.
+    await rm(join(out, 'candidate-1.png'))
+    expect(await run.restoreDesigns(work, 3, '메모')).toBe(0)
+    expect(await readdir(out)).not.toContain('candidate-1.png')
   } finally { await rm(work, { recursive: true, force: true }) }
 })
