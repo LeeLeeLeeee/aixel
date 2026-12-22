@@ -17,6 +17,7 @@ import { PLAN_PIXEL_PHASE, planKeys, planProblems, type PlanPose } from '../../s
 import type { RunChoice, RunStartRequest } from '../../shared/runs'
 import type { AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
+import { bodyPlanFor, type BodyPlanRef } from '../../shared/bodyPlan'
 import { cameraFor } from '../../shared/mannequinModel'
 import { hashJson, sha256 } from '../hash'
 import type { JsonValue } from '../json'
@@ -269,6 +270,10 @@ export async function readPoseSheet(folder: string): Promise<PoseSheetRecord & {
   return { ...saved as PoseSheetRecord, model, picture }
 }
 
+/** What a far limb's colour is told by (W132): the face, the near hand when no face is seen, or the near limb of another body. */
+export const farSide = (fit: BodyPlanRef, faceShown: boolean): string =>
+  bodyPlanFor(fit).geometry !== 'humanoid-v1' ? '다른 몸' : faceShown ? '얼굴 보임' : '얼굴 안 보임'
+
 /** W126: the whole picture and the model sheet of the same poses. The character's parts are in neither. */
 async function poseCli(prepared: PlannedPrepared, pose: PlanPose, folder: string, base: { document: PixelDocument; image: Rgba },
   { targets, neighbours, reason }: { targets: string[]; neighbours: string[]; reason: string }): Promise<PlannedCli> {
@@ -297,7 +302,7 @@ async function poseCli(prepared: PlannedPrepared, pose: PlanPose, folder: string
   const { generationLimit } = readPlanRules(resourceRoot)
   const values: Record<string, string> = {
     name: (settings.dir && settings.of) || settings.request.name, count: String(cuts.length), columns: String(columns), rows: String(rows), generationLimit: String(generationLimit),
-    view: words[view], face: view === '뒷모습' ? `${words['뒷모습 얼굴']} ` : '', follow: words[`${kind} 참고`], motion: words[`${kind} 움직임`],
+    view: words[view], far: words[`먼 쪽 ${farSide(pose.fit, view !== '뒷모습' && (prepared.asset.meta.composition?.face ?? 'visible') === 'visible')}`], face: view === '뒷모습' ? `${words['뒷모습 얼굴']} ` : '', follow: words[`${kind} 참고`], motion: words[`${kind} 움직임`],
     cuts: cuts.map(({ poseText }, i) => `${i + 1} ${poseText.trim()}`).join('\n'),
     empty: columns * rows > cuts.length ? `${cuts.length + 1}번 칸부터는 비워 두세요. ` : ''
   }
