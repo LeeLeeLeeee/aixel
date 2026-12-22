@@ -438,6 +438,7 @@ test('L07 그림과 빈 팔레트에서 시작하고 끌어서 고친 판을 보
       await button(page, '확정 · 2판').click()
       await expect(page.locator('.sub:visible')).toContainText('2판 · 3색')
       await page.getByLabel('팔레트 이름').fill('취소할 이름')
+      page.once('dialog', (dialog) => void dialog.accept())
       await button(page, '취소').click()
       await tab(page, '팔레트').click()
       await button(page, '빈 색').click()

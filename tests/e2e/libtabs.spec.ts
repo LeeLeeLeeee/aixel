@@ -2,6 +2,7 @@ import { expect, test, type ElectronApplication, type Page } from '@playwright/t
 import { resolve } from 'node:path'
 import { writeFile } from 'node:fs/promises'
 import { createAsset } from '../../src/core/asset'
+import { createKindAsset } from '../../src/core/stages/kinds'
 import { BODY_SKETCH_IPC } from '../../src/shared/bodySketchRuns'
 import { MANNEQUIN_LIBRARY_IPC } from '../../src/shared/mannequinLibrary'
 import { STAGE_SETUP_IPC } from '../../src/shared/stageSetup'
@@ -33,7 +34,10 @@ test('에셋 목록은 캐릭터의 첫 단계만 시안으로 표시한다', as
   const fixture = await lnFixture('첫 단계 이름')
   try {
     await createAsset(fixture.library, { kind: 'character', method: 'pixel', name: '로봇' })
-    await createAsset(fixture.library, { kind: 'item', method: 'pixel', name: '수정' })
+    await createKindAsset({
+      root: fixture.library.root, name: '수정', request: '작은 수정', gameId: null,
+      settings: { kind: 'item', item: { size: 32, held: false, madeFor: null } }
+    })
     await fixture.run(async (page) => {
       const robot = rows(page).filter({ has: button(page, '로봇') })
       const item = rows(page).filter({ has: button(page, '수정') })

@@ -26,6 +26,7 @@ test('L10 팔레트 취소 다음에 경로를 그리고 점 이동을 되돌린
       await tab(page, '팔레트').click()
       await button(page, palette.name).click()
       await page.getByLabel('팔레트 이름').fill('취소할 색')
+      page.once('dialog', (dialog) => void dialog.accept())
       await button(page, '취소').click()
       await tab(page, '경로').click()
       await page.getByLabel('새 경로의 쓰임').selectOption('projectile')
