@@ -152,6 +152,7 @@ test('R09 · M12d 부위로 몸 틀: 초안 실행 → 몸 틀 열기 → 확정
       await expect(page.getByText(/모형 작업본을 만들었습니다/)).toBeVisible()
       await page.getByRole('button', { name: '모형 단계에서 다시 맞추기', exact: true }).click()
       await expect(page.getByRole('heading', { name: '모형 맞추기', exact: true })).toBeVisible()
+      await button('몸 전체').click()
       await expect(page.getByRole('group', { name: '몸 틀', exact: true })).toContainText('꼬리 생쥐 몸 틀 1판')
     } finally {
       await app.close()

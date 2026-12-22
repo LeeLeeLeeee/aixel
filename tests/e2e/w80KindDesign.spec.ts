@@ -126,7 +126,11 @@ test('K02 소품 · 이펙트 목표 글, 버리고 그대로 확정, 재질에�
       const itemPrompt = (await ai.styleCalls()).at(-1)!.prompt
       expect(itemPrompt).toMatch(/아이템 긴 변 \d+칸/)
       expect(itemPrompt).not.toMatch(/벽 조각|이웃 조각|소품이 맨 아랫줄|그림 이펙트 첫 컷/)
-      expect(itemPrompt).toBe((await readFile('tests/fixtures/w99-pixelization/item.txt', 'utf8')).trimEnd())
+      // The saved request is the Codex form: its first paragraph is the run notice, which Claude gets separately with the pictures listed last.
+      const saved = (await readFile('tests/fixtures/w99-pixelization/item.txt', 'utf8')).trimEnd()
+      const [words, pictures] = itemPrompt.split('\n\n볼 그림 1장')
+      expect(words).toBe(saved.slice(saved.indexOf('\n\n') + 2))
+      expect(pictures).toContain('design.png')
 
       // 재질: the 시안 list as before.
       await button(page, '라이브러리').click()

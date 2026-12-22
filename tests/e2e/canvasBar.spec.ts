@@ -395,11 +395,15 @@ test('B4 개선 결과가 없는 시안도 보이고, 판을 바꾸기 전에 �
       await expect(undo).toBeEnabled()
       await version(page).click()
       const old = doc(page).getByRole('button', { name: '디자인 1판', exact: true })
-      page.once('dialog', async (dialog) => {
-        expect(dialog.message()).toContain('지운 곳을 저장하지 않았습니다')
-        await dialog.dismiss()
-      })
-      await old.click()
+      const [discard] = await Promise.all([
+        page.waitForEvent('dialog').then(async (dialog) => {
+          const message = dialog.message()
+          await dialog.dismiss()
+          return message
+        }),
+        old.click()
+      ])
+      expect(discard).toBe('붓으로 고친 곳이 남아 있습니다. 버리고 다른 그림을 볼까요?')
       await expect(canvas).toBeVisible()
       await expect(undo).toBeEnabled()
       page.once('dialog', (dialog) => dialog.accept())

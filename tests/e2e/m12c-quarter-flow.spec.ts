@@ -94,11 +94,12 @@ test('M12c 부위 리그 없는 쿼터뷰 캐릭터: 몸 구조 고르기, 04에
       await page.locator('.strip-box[title="모형"]').click()
       await button('모형 맞추기').click()
       await expect(page.locator('h1')).toHaveText('모형 맞추기')
+      await button('몸 전체').click()
       const angles = page.locator('summary', { hasText: '손질 그림을 보는 방향' })
       await angles.click()
       await expect(page.locator('.mq-elevation:visible')).toHaveCount(4)
       await expect(page.getByText('방향 그림 가이드와 부위에 적용')).toBeVisible()
-      await expect(page.getByText(/검은 점은 관절 · 어두운 둘레는 캔버스 밖/)).toBeVisible()
+      await expect(page.getByRole('button', { name: /30° · 지금/ })).toBeDisabled()
       const first = await savedFit(lib, assetId)
       expect(first.view.elevation).toBe(30)
       // Under the feet (x 32), not the painted box's middle (39).
@@ -215,6 +216,8 @@ test('M12c 부위 리그 없는 쿼터뷰 캐릭터: 몸 구조 고르기, 04에
       await button('모형 맞추기').click()
       await expect(page.locator('h1')).toHaveText('모형 맞추기')
 
+      await button('몸 전체').click()
+
       // M18c: when that save is refused (the draft changed elsewhere meanwhile), the editor stays and says what was not saved.
       await button('바닥 기준점').focus()
       await page.keyboard.down('ArrowRight')
@@ -308,6 +311,7 @@ test('W74 E04a · 옛 모형을 편집기와 단계 화면에서 각각 단독 �
       const model = new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE)
       expect(await model.listVersions()).toEqual([])
       const before = (await savedFit(lib, assetId)).scale
+      await button('몸 전체').click()
       await button('크기').focus()
       await page.keyboard.press('ArrowUp')
       await expect.poll(async () => (await savedFit(lib, assetId)).scale).toBeGreaterThan(before)
