@@ -8,6 +8,11 @@ const LIB_TABS: readonly (readonly [LibTab, string])[] = [
   ['assets', '에셋'], ['export', '내보내기'], ['palettes', '팔레트'], ['styles', '화풍'], ['bodies', '몸 틀'], ['motions', '자세·동작'], ['cleanup', '정리']
 ]
 
+export function libraryTitle(name?: string): string {
+  if (!name) return '라이브러리'
+  return name.trimEnd().endsWith('라이브러리') ? name : name + ' 라이브러리'
+}
+
 export function LibraryTabs({ tab, count, panel, onTab }: {
   tab?: LibTab; count?: number; panel?: string; onTab: (tab: LibTab) => void
 }): React.JSX.Element {
@@ -41,7 +46,7 @@ export function LibraryEditorFrame({ top, className, children, onLeave }: {
   return <div className={className ? `app ${className}` : 'app'}>
     <TopBar {...top} />
     {menu ? <div className="library-editor-menu">
-      <div className="library-editor-title">{menu.name ? `${menu.name} 라이브러리` : '라이브러리'}</div>
+      <div className="library-editor-title">{libraryTitle(menu.name)}</div>
       <LibraryTabs tab={menu.tab} count={menu.count} onTab={(tab) => {
         const open = (): void => menu.onTab(tab)
         if (onLeave) onLeave(open)
