@@ -96,7 +96,7 @@ export function PathCard({ root, use: initialUse = 'weaponTip', onEdit, onNew, o
         {[...(list?.paths ?? [])].sort((a, b) => Number(b.use === initialUse) - Number(a.use === initialUse)).map((p) => {
           const ref = { pathId: p.pathId, revision: p.revision }
           const edit = (chosen: PathRef) => onEdit ? onEdit(chosen) : openPathEditor({ open: chosen })
-          return <div key={p.pathId} className="mannequin-row pal-row">
+          return <div key={p.pathId} className="path-card-row">
             <div className="path-list-label">
               <button type="button" className="name name-link" disabled={busy} aria-pressed={onPick ? picked?.pathId === p.pathId : undefined}
                 onClick={() => onPick ? void choose(p) : edit(ref)}>{p.name}</button>

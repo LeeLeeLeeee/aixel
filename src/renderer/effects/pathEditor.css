@@ -36,7 +36,7 @@
 .path-use-dialog::backdrop { background: rgb(0 0 0 / 0.65); }
 .path-picker { width: min(650px, calc(100% - 32px)); }
 .path-picker .pal-card { padding: 8px; }
-.path-picker .pal-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px; padding: 6px 0; }
+.path-card-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px; padding: 6px 0; }
 .path-list-label { display: grid; justify-items: start; min-width: 0; gap: 2px; overflow-wrap: anywhere; }
 .path-picker .name[aria-pressed='true'] { color: #ffa65a; }
 .path-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; min-height: 34px; }
