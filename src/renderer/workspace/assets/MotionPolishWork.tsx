@@ -120,7 +120,7 @@ export function MotionPolishWork(props: Props) {
       return <button key={d.dir} disabled={!!busy || !d.stageId} aria-pressed={dir === d.dir}
         onClick={() => d.stageId && props.open(d.stageId)}>{DIRECTION_WORDS[d.dir]} · {state}</button>
     })}</nav>
-    <div role="status">{busy || (live ? `${dir ?? name} · ${progress(live)}` : props.note)}
+    <div role="status">{busy || (live ? `${dir ? DIRECTION_WORDS[dir] : name} · ${progress(live)}` : props.note)}
       {stopped && !live && (last.failure?.reason ?? '실행을 멈췄습니다.')}
       {error && <span role="alert">{error}</span>}
     </div>
@@ -134,7 +134,7 @@ export function MotionPolishWork(props: Props) {
       </>}
       <button disabled={!!busy} onClick={props.discard}>버리기</button>
       <button className="primary" disabled={!!busy || !data || candidate.reading || !candidate.picks} onClick={props.take}>
-        {dir} {pending.task.kind === 'stage' && pending.task.polish?.cuts.length}컷 받기</button>
+        {dir && DIRECTION_WORDS[dir]} {pending.task.kind === 'stage' && pending.task.polish?.cuts.length}컷 받기</button>
     </section>}
     {!pending && !live && foreign > 0 && view?.draftHash && <section role="alert">
       팔레트 밖 색 {foreign}칸
@@ -235,7 +235,7 @@ function MotionReview({ target, view, runs, busy, act }: Pick<Props, 'target' | 
     {error && <span role="alert">{error}</span>}
     {message && <span>{message}</span>}
     {view.review && <details><summary>그림 검토 · {view.review.tool}</summary>{view.review.report}</details>}
-    {!!group?.waiting.length && <span>{group.waiting.join(' · ')} 방향 기다림</span>}
+    {!!group?.waiting.length && <span>{group.waiting.map(d => DIRECTION_WORDS[d]).join(' · ')} 방향 기다림</span>}
     {!!ready.length && <>
       <span>{ready.map(d => `${d.name} ${d.nextVersion}판`).join(' · ')}</span>
       {!!eligible.length && <RunButton pick={pick} label={single.size > 1 ? eligible.map(d => DIRECTION_WORDS[d.dir]).join(' · ') + ' 검토 요청' : '검토 요청'}
