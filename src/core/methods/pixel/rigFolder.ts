@@ -113,6 +113,7 @@ export interface RigFitJson {
  * marked it `visible`; findings in `accepted` are left out with their reason kept.
  */
 export interface RigLookJson {
+  warnings?: string[]
   /** Hash of the rig layer the pictures were made from. */
   rigHash: string
   /** M29: each part's hash (`lookPartHashes`); a finding turns 「지난 결과」 when its own part changes. Missing before M29: the whole rig. */

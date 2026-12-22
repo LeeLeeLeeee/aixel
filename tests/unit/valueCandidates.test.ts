@@ -55,6 +55,8 @@ describe('M33c 값 후보 실행', () => {
     expect(prompt).toContain('endRadius 2–64px')
     expect(prompt).toContain(join(work, 'out', 'candidate-3.json'))
     expect(prompt).toContain('## 값 이펙트 파일 꼴')
+    expect(prompt).toMatch(/curves.size.*, .*curves.opacity.*점 3개/)
+    expect(prompt).toMatch(/colorRamp.*점 2–6개/)
     expect(JSON.parse(await readFile(join(work, 'start.json'), 'utf8'))).toEqual(base)
 
     const view = await values.latest(lib.root, asset.meta.assetId)

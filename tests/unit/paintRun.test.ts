@@ -11,6 +11,7 @@ import { getMethod } from '../../src/core/method'
 import { compositePaint } from '../../src/core/methods/paint/composite'
 import { paintDocumentFromPng, storePaintTile } from '../../src/core/methods/paint/tiles'
 import { blankImage, decodePng, encodePng, type Rgba } from '../../src/core/png'
+import { createStyleDraft, publishStyleDraft } from '../../src/core/styles'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { createRunner, type Runner } from '../../src/main/runner/runner'
 import type { PreparedRun, ScriptResult, StageBridge } from '../../src/main/runner/stageBridge'
@@ -33,10 +34,15 @@ function solid(width: number, height: number, rgba: readonly number[]) {
   return image
 }
 
-async function setup(generated: Rgba = solid(32, 32, red), waitForCancel = false) {
+async function setup(generated: Rgba = solid(32, 32, red), waitForCancel = false, styled = false) {
   const lib = await tempLibrary()
+  const styleDraft = styled ? await createStyleDraft(lib) : null
+  const styleRef = styleDraft ? await publishStyleDraft(lib, styleDraft.draftId, {
+    name: '각진 색면', description: '굵고 짙은 외곽선과 세 단계 명암을 씁니다.', paletteRef: null,
+    pixelization: { outline: { mode: 'none' }, dithering: 'off', edgeMidtones: false }, representativeImages: []
+  }, styleDraft.revision) : null
   const { asset } = await createKindAsset({
-    root: lib.root, name: '시험 물약', request: '빛나는 물약', gameId: null, method: 'paint',
+    root: lib.root, name: '시험 물약', request: '빛나는 물약', gameId: null, method: 'paint', styleRef: styleRef && { styleId: styleRef.styleId, version: styleRef.version },
     settings: { kind: 'item', item: { size: 16, held: false, madeFor: null } }
   })
   const dir = await tempDir()
@@ -173,7 +179,7 @@ if (${stop}) {
   })
 
   it.each(['claude', 'codex'] as const)('%s 시안 PNG를 등록하고 그림을 고른다', async (tool) => {
-    const s = await setup()
+    const s = await setup(undefined, false, tool === 'codex')
     const start = await s.runner.start({
       target: { ...s.target, stageId: '01-design' }, worker: { type: 'cli', choice: { tool, account: null, model: null, effort: null } }, seenDraftHash: null,
       task: { kind: 'method', payload: { kind: 'paint-design', count: 1 } }
@@ -191,6 +197,9 @@ if (${stop}) {
       expect(args).toContain('model_reasoning_effort="medium"')
       expect(args).toContain('image_generation')
       expect(args.at(-1)).toContain('out/candidate-1.png')
+      expect(args.at(-1)).toContain('화풍 「각진 색면」')
+      expect(args.at(-1)).toContain('굵고 짙은 외곽선과 세 단계 명암을 씁니다.')
+      expect(args.at(-1)).not.toContain('부드러운 경계를 사용할 수 있습니다.')
     }
     const result = await s.runner.result(runId)
     expect(result?.candidateIds).toHaveLength(1)

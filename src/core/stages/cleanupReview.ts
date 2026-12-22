@@ -40,11 +40,12 @@ const planSource = z.object({
 })
 const reason = z.string().trim().min(1).max(300).regex(/^[^\r\n]*[가-힣][^\r\n]*$/u)
 const outlineAnswer = z.strictObject({ use: z.boolean(), reason })
-const candidateAnswer = z.strictObject({ decisions: z.array(z.discriminatedUnion('choice', [
+const candidateDecision = z.discriminatedUnion('choice', [
   z.strictObject({ id: candidateId, choice: z.literal('keep'), reason }),
   z.strictObject({ id: candidateId, choice: z.literal('apply'), reason }),
   z.strictObject({ id: candidateId, choice: z.literal('alternative'), optionId, reason })
-])) })
+])
+const candidateAnswer = z.strictObject({ decisions: z.array(z.unknown()) })
 const overridesSchema = z.strictObject({ outline: z.boolean().optional(), options: z.record(candidateId, optionId.nullable()) })
 const reviewSchema = z.object({
   schemaVersion: z.literal(1), previewRevision: z.number().int().nonnegative(), planHash: hash,
@@ -52,7 +53,8 @@ const reviewSchema = z.object({
   ai: z.object({
     requested: z.boolean(), model: z.string().nullable(), status: z.enum(['notRequested', 'noCandidates', 'completed', 'unavailable']),
     outline: outlineAnswer.nullable(),
-    recommendations: z.record(candidateId, z.object({ optionId: optionId.nullable(), reason }))
+    recommendations: z.record(candidateId, z.object({ optionId: optionId.nullable(), reason })),
+    warnings: z.array(z.string()).optional()
   }),
   overrides: overridesSchema,
   selection: z.object({ outline: z.boolean(), options: z.record(candidateId, optionId) })
@@ -113,22 +115,38 @@ function answerJson(text: string): unknown {
   return JSON.parse(fenced?.[1] ?? trimmed) as unknown
 }
 
-export function cleanupRecommendations(raw: string, group: Candidate[], useOutline: boolean): CleanupReview['ai']['recommendations'] {
+export function cleanupRecommendations(raw: string, group: Candidate[], useOutline: boolean) {
   const { decisions } = candidateAnswer.parse(answerJson(raw))
   const candidates = new Map(group.map((candidate) => [candidate.id, candidate]))
   const recommendations: CleanupReview['ai']['recommendations'] = {}
-  for (const decision of decisions) {
+  const warnings: string[] = []
+  const mentioned = new Set<string>()
+  for (const [index, row] of decisions.entries()) {
+    const id = z.object({ id: candidateId }).safeParse(row).data?.id
+    if (id) mentioned.add(id)
+    const parsed = candidateDecision.safeParse(row)
+    if (!parsed.success) {
+      warnings.push(`${id ?? `${index + 1}번 답`} 제외. 선택이나 까닭을 읽을 수 없습니다.`)
+      continue
+    }
+    const decision = parsed.data
     const candidate = candidates.get(decision.id)
-    if (!candidate || Object.hasOwn(recommendations, decision.id)) throw new Error('정리 판단에 없거나 겹친 후보 번호가 있습니다.')
+    if (!candidate || Object.hasOwn(recommendations, decision.id)) {
+      warnings.push(`${decision.id} 제외. 없거나 겹친 후보입니다.`)
+      continue
+    }
     const option = decision.choice === 'apply' ? candidate.options[0]
       : decision.choice === 'alternative' ? candidate.options.slice(1).find(({ id }) => id === decision.optionId) : null
     if (decision.choice !== 'keep' && (!option || (!useOutline && option.requiresOutline))) {
-      throw new Error('정리 판단에 고를 수 없는 수정안이 있습니다.')
+      warnings.push(`${decision.id} 제외. 고를 수 없는 수정안입니다.`)
+      continue
     }
     recommendations[decision.id] = { optionId: option?.id ?? null, reason: decision.reason }
   }
-  if (decisions.length !== group.length) throw new Error('정리 판단에 빠진 후보가 있습니다.')
-  return recommendations
+  for (const { id } of group) {
+    if (!mentioned.has(id)) warnings.push(`${id}의 답이 빠졌습니다.`)
+  }
+  return { recommendations, warnings }
 }
 
 interface Area { left: number; top: number; right: number; bottom: number }
@@ -253,7 +271,7 @@ async function candidatePictures(source: Rgba, candidate: Candidate, dir: string
 }
 
 export async function judgeCleanup(
-  review: CleanupReview, source: Rgba, dir: string, judge: CleanupJudge, reference?: Buffer, candidates?: readonly string[]
+  review: CleanupReview, source: Rgba, dir: string, judge: CleanupJudge, reference?: Buffer, candidates?: readonly string[], signal?: AbortSignal
 ): Promise<CleanupReview> {
   const { plan } = review
   await mkdir(dir, { recursive: true })
@@ -266,6 +284,7 @@ export async function judgeCleanup(
   const guide = '첫 그림은 원래 픽셀 판입니다. reference.png가 있으면 이 판이 참조한 시안입니다. 눈, 장식, 명암과 의도한 틈을 유지하고 애매하면 그대로 둡니다. 한국어 한 문장 이유를 담은 JSON만 답합니다.'
   const scope = candidates && new Set(candidates)
   const selected = plan.candidates.filter(({ id }) => !scope || scope.has(id))
+  const warnings: string[] = []
   let outline = scope ? review.ai.outline : null
   if (plan.outline && (!scope || !outline && selected.some(({ options }) => options.some(({ requiresOutline }) => requiresOutline)))) {
     const { color, darkest } = plan.outline
@@ -278,15 +297,21 @@ export async function judgeCleanup(
       }
     }
     await writeFile(mapped, encodePng(highlights))
-    const raw = await judge({
-      images: [...context, mapped],
-      prompt: `${guide}\n분홍은 외곽선 후보 ${color}의 위치입니다. 청록은 후보와 다를 때 가장 어두운 색 ${darkest}의 위치입니다. 후보가 실제로 일관된 외곽선이면 use를 true로 답합니다. {"use":false,"reason":"부위마다 외곽선 색이 다릅니다."}`
-    })
-    outline = outlineAnswer.parse(answerJson(raw))
+    try {
+      const raw = await judge({
+        images: [...context, mapped],
+        prompt: `${guide}\n분홍은 외곽선 후보 ${color}의 위치입니다. 청록은 후보와 다를 때 가장 어두운 색 ${darkest}의 위치입니다. 후보가 실제로 일관된 외곽선이면 use를 true로 답합니다. {"use":false,"reason":"부위마다 외곽선 색이 다릅니다."}`
+      })
+      outline = outlineAnswer.parse(answerJson(raw))
+    } catch {
+      signal?.throwIfAborted()
+      warnings.push('외곽선 추천을 읽지 못했습니다.')
+    }
   }
   const positioned = selected.map((candidate) => ({ candidate, area: areaOf(candidate.cells) }))
     .sort((a, b) => Math.floor(a.area.top / 24) - Math.floor(b.area.top / 24) || a.area.left - b.area.left || a.area.top - b.area.top)
   const recommendations: CleanupReview['ai']['recommendations'] = scope ? { ...review.ai.recommendations } : {}
+  let accepted = 0
   for (let start = 0; start < positioned.length; start += 12) {
     const group = positioned.slice(start, start + 12).map(({ candidate }) => candidate)
     const marker = join(dir, `marked-${start}.png`)
@@ -295,17 +320,25 @@ export async function judgeCleanup(
     const rows = group.map((candidate, index) =>
       `${candidate.id} | 그림 ${pictures[index].map((file) => basename(file)).join(', ')} | ${candidate.options.map(({ id, rule, color, requiresOutline }) =>
         `${id} ${rule} ${color ?? '지움'}${requiresOutline && !outline?.use ? ' (선택 불가)' : ''}`).join(' / ')}`)
-    const raw = await judge({
-      images: [...context, marker, ...pictures.flat()],
-      prompt: [
-        guide, `외곽선 후보 사용: ${outline?.use === true}. marked 그림의 오른쪽 후보 번호에서 분홍 표시까지 선이 이어집니다.`,
-        '확대 그림 맨 위에는 후보 번호가 있습니다. 그 아래의 0은 원래 모양, 1은 기본안, 2부터는 대안입니다.',
-        '모든 후보마다 keep(유지), apply(o1), alternative(표에 있는 o2 이상과 optionId) 중 하나를 답합니다. 선택 불가 수정안은 고르지 않습니다.',
-        '{"decisions":[{"id":"c1","choice":"keep","reason":"장식으로 보입니다."}]}',
-        ...rows
-      ].join('\n')
-    })
-    Object.assign(recommendations, cleanupRecommendations(raw, group, outline?.use ?? false))
+    try {
+      const raw = await judge({
+        images: [...context, marker, ...pictures.flat()],
+        prompt: [
+          guide, `외곽선 후보 사용: ${outline?.use === true}. marked 그림의 오른쪽 후보 번호에서 분홍 표시까지 선이 이어집니다.`,
+          '확대 그림 맨 위에는 후보 번호가 있습니다. 그 아래의 0은 원래 모양, 1은 기본안, 2부터는 대안입니다.',
+          '모든 후보마다 keep(유지), apply(o1), alternative(표에 있는 o2 이상과 optionId) 중 하나를 답합니다. 선택 불가 수정안은 고르지 않습니다.',
+          '{"decisions":[{"id":"c1","choice":"keep","reason":"장식으로 보입니다."}]}',
+          ...rows
+        ].join('\n')
+      })
+      const partial = cleanupRecommendations(raw, group, outline?.use ?? false)
+      Object.assign(recommendations, partial.recommendations)
+      accepted += Object.keys(partial.recommendations).length
+      warnings.push(...partial.warnings)
+    } catch {
+      signal?.throwIfAborted()
+      warnings.push(`${group.map(({ id }) => id).join(', ')}의 추천을 읽지 못했습니다.`)
+    }
   }
-  return withCleanupSelection({ ...review, ai: { ...review.ai, status: 'completed', outline, recommendations } }, review.overrides)
+  return withCleanupSelection({ ...review, ai: { ...review.ai, status: !accepted && selected.length && !outline ? 'unavailable' : 'completed', outline, recommendations, warnings } }, review.overrides)
 }

@@ -14,6 +14,7 @@ import { aiDraftStageId, createAiDraft, openAiDraft, removeAiDraft } from '../co
 import { PREVIEW_KINDS, renderFrame } from '../core/methods/pixel/render'
 import { pixelDocument } from '../core/stages/pictures'
 import { aiKeys, issueRunKey, startAiServer } from './aiServer'
+import { recordStyleRun } from './styleRunLog'
 import { runPictureReview, runPixelization } from './runner/runner'
 
 interface PixelizationStyleRules {
@@ -90,7 +91,7 @@ export async function pixelizationPrompt(
 export async function editPixels(
   asset: AssetHandle, stageId: string, choice: RunChoice, cwd: string, signal: AbortSignal,
   image: Rgba, palette: string[], images: string[], request: { prompt: string; timeoutSeconds: number },
-  startAi?: () => Promise<void>
+  startAi?: () => Promise<void>, output?: (line: string) => void
 ): Promise<Rgba> {
   const { prompt, timeoutSeconds } = request
   const draft = await asset.blobs.put(encodePng(image), 'png')
@@ -110,7 +111,7 @@ export async function editPixels(
     try {
       await startAi?.()
       await runPixelization(choice, cwd, signal,
-        { url: server.url, token: key.token, timeoutSeconds })({ prompt, images })
+        { url: server.url, token: key.token, timeoutSeconds }, output)({ prompt, images })
     } finally {
       signal.removeEventListener('abort', onAbort)
       await revoke()
@@ -173,16 +174,25 @@ export function runPicturePixels(
       const prompt = guide + (rules ? '\n' + rules + '\n' : '') + JSON.stringify({ rows, columns, cuts, features, reference })
       const { timeoutSeconds } = pixelizationRules(await read('pixelize.json'))
       const images = [referencePath, picture]
-      const review = (dir: string, files: string[]) => runPictureReview(choice, dir, signal, timeoutSeconds)({ prompt, images: files })
-      const text = await (choice.tool === 'agy' ? withReferences(folder, images, review) : review(folder, images))
-      return parseRegionAnswer(text, cuts)
+      const review = (dir: string, files: string[]) => {
+        const request = (output?: (line: string) => void) =>
+          runPictureReview(choice, dir, signal, timeoutSeconds, output)({ prompt, images: files })
+        return kind === 'character' ? recordStyleRun(asset.lib.root, '픽셀화 부위 찾기', prompt, signal,
+          async (output) => parseRegionAnswer(await request(output), cuts))
+          : request().then((text) => parseRegionAnswer(text, cuts))
+      }
+      return choice.tool === 'agy' ? withReferences(folder, images, review) : review(folder, images)
     },
     async edit(cut, draft, palette, images, allowed, differences) {
       const request = await pixelizationPrompt(resourceRoot, { width, height, characterHeight }, palette, style, features, kind === 'motion', composition)
       const partsGuide = (await read('pixelize-parts.md')).replace('{{scope}}', hiddenFace ? '에서만' : ' 안의 얼굴과 손에만')
       request.prompt += '\n\n' + partsGuide + JSON.stringify({ cell: cut.cell, pose: cut.poseText, allowed, reference, ...(reference && { differences }) })
       const tool = { ...choice, effort: choice.tool === 'agy' ? null : 'high' }
-      if (kind !== 'motion' || tool.tool !== 'agy') {
+      if (kind === 'character') {
+        return recordStyleRun(asset.lib.root, '픽셀화 손질', request.prompt, signal, (output) =>
+          editPixels(asset, stageId, tool, folder, signal, draft, palette, images, request, startAi, output))
+      }
+      if (tool.tool !== 'agy') {
         return editPixels(asset, stageId, tool, folder, signal, draft, palette, images, request, startAi)
       }
       return withReferences(folder, images, (dir, copies) =>

@@ -20,6 +20,7 @@ import { exportStageOf, readKindRequest, type KindArtifacts } from '../stages/ki
 import { graphLock, readPinned, saveStageArtifacts, type SkippedCheck } from '../stages/state'
 import type { PixelStageOptions, PixelStageResult, PreparedStageRun } from '../stages/runs'
 import { checkEffect } from './effectChecks'
+import { rotateItemPoses } from './rotateItem'
 import type { KindPyMode, KindPyRequest, KindPyResult, KindPySpec } from './folder'
 import { pythonToolsError } from '../pythonTools'
 
@@ -199,9 +200,13 @@ export async function prepareKindPython(prepared: PreparedStageRun, document: Pi
 
 export async function runKindFinishing(prepared: PreparedStageRun, dir: string, options: PixelStageOptions, persist = true, guard?: () => void): Promise<PixelStageResult> {
   const { ctx, task, asset } = prepared
-  const base: PixelDocument | null = prepared.baseDocument
-  if (!base) throw new Error('마무리할 그림을 먼저 넣어 주세요.')
+  const source = prepared.baseDocument
+  if (!source) throw new Error('마무리할 그림을 먼저 넣어 주세요.')
   const check = task.kind === 'check'
+  const base = ctx.id === '06-poses' && prepared.worker.type === 'app' && !check && prepared.aiDraft?.from === 'document'
+    ? await rotateItemPoses(asset, decodePng(await framePng(asset, source)), source.finish?.kind === 'item' ? source.finish.grip : null,
+      structuredClone(prepared.aiDraft.document))
+    : source
   let document: PixelDocument = base
   let checks: StageCheck[]
   const skipped: SkippedCheck[] = []

@@ -52,7 +52,8 @@ export function LayeredEffectsWorkspace({ root, assetId, assetName, stage, view,
   const [prompt, setPrompt] = useState<string | null>(null)
   const [history, setHistory] = useState<Run[]>([])
   const [candidate, setCandidate] = useState<{ id: string; index: number } | null>(null)
-  const [asking, setAsking] = useState(false)
+  const [asking, setAsking] = useState<string | null>(null)
+  const [stopping, setStopping] = useState(false)
   const [busy, setBusy] = useState(false)
   const pending = useRef(false)
   const [note, setNote] = useState<string | null>(null)
@@ -199,12 +200,13 @@ export function LayeredEffectsWorkspace({ root, assetId, assetName, stage, view,
     setPlaying(false)
     setInPaint(false)
     setCandidate(null)
-    setAsking(true)
+    const id = crypto.randomUUID()
+    setAsking(id)
     setPanel(null)
     setNote(null)
     try {
       const result = await window.aixelStages.requestLayerPictures(target, hash, {
-        layerId: layer.id, part, cutId, prompt: text, count: 1, placement: { x: layer.x, y: layer.y },
+        runId: id, layerId: layer.id, part, cutId, prompt: text, count: 1, placement: { x: layer.x, y: layer.y },
         source: candidateImage ? [candidateImage] : undefined
       })
       const recorded = await window.aixelStages.layerPictureHistory(target)
@@ -214,7 +216,19 @@ export function LayeredEffectsWorkspace({ root, assetId, assetName, stage, view,
     } catch (error) {
       setNote(error instanceof Error ? error.message : String(error))
     } finally {
-      setAsking(false)
+      setAsking(null)
+      setStopping(false)
+    }
+  }
+
+  async function cancel(): Promise<void> {
+    if (!asking) return
+    setStopping(true)
+    try {
+      if (!await window.aixelStages.cancelLayerPictures(asking)) setStopping(false)
+    } catch (error) {
+      setNote(error instanceof Error ? error.message : String(error))
+      setStopping(false)
     }
   }
 
@@ -241,8 +255,8 @@ export function LayeredEffectsWorkspace({ root, assetId, assetName, stage, view,
   return <WorkspaceFrame showCanvasBackground root={root} crumbs={[{ label: '라이브러리', onClick: onLibrary }, { label: assetName }]}
     task="레이어 편집" tasks={[{ tasks: [{ id: 'layers', label: '레이어 편집', status: '지금', current: true, open: () => {} }] }]}
     viewMenu={onClassic ? [{ id: 'classic', label: '단계 화면으로 열기', run: () => onClassic(stageId) }] : undefined}
-    state={asking ? '그림 요청 중' : review ? review.current ? '후보 확인' : '작업본이 바뀐 후보' : label}
-    next={review ? { id: 'accept', label: '후보 받기', disabledWhy: writable ?? (!review.current ? '요청 뒤에 작업본이 바뀌었습니다.' : null), run: accept }
+    state={stopping ? '멈추는 중' : asking ? '그림 요청 중' : review?.candidates.length ? review.current ? '후보 확인' : '작업본이 바뀐 후보' : label}
+    next={review?.candidates.length ? { id: 'accept', label: '후보 받기', disabledWhy: writable ?? (!review.current ? '요청 뒤에 작업본이 바뀌었습니다.' : null), run: accept }
       : version !== undefined && stage.draft?.matchesLatest ? { id: 'send', label: '게임에 보내기', disabledWhy: stage.sendWhy ?? null, run: () => void send() }
       : { id: 'save', label: '판으로 확정', disabledWhy: writable ?? stage.confirmWhy, run: () => hash && void change(() => window.aixelStages.confirmStage(target, hash)) }}
     bar={<>
@@ -259,8 +273,11 @@ export function LayeredEffectsWorkspace({ root, assetId, assetName, stage, view,
       {historyHere.length ? <select className="input input-sm" aria-label="그림 요청 기록" value={review?.id ?? ''}
         onChange={(event) => { setPlaying(false); setInPaint(false); setCandidate(event.target.value ? { id: event.target.value, index: 0 } : null) }}>
         <option value="">후보 기록</option>
-        {historyHere.filter((run) => run.candidates.length).map((run) => <option value={run.id} key={run.id}>{run.prompt.slice(0, 28)}{run.current ? '' : ' · 이전'}</option>)}
+        {historyHere.map((run) => <option value={run.id} key={run.id}>{run.prompt.slice(0, 28)} · {
+          run.status === 'canceled' ? '취소' : run.candidates.length ? '성공' : '실패'}{run.current ? '' : ' · 이전'}</option>)}
       </select> : null}
+      {asking ? <button type="button" className="ws-btn" disabled={stopping} onClick={() => void cancel()}>그림 요청 취소</button> : null}
+      {review?.problems.length ? <span className="hint hint-warn">{review.problems.join(' · ')}</span> : null}
       {review && review.candidates.length > 1 ? <select className="input input-sm" aria-label="그림 후보" value={index}
         onChange={(event) => setCandidate({ id: review.id, index: Number(event.target.value) })}>
         {review.candidates.map((item, i) => <option key={item.number} value={i}>후보 {item.number}</option>)}
@@ -297,7 +314,7 @@ export function LayeredEffectsWorkspace({ root, assetId, assetName, stage, view,
         onSubmit={(event) => { event.preventDefault(); void ask() }}>
         <input className="input input-sm" aria-label="레이어 그림 요청 글" placeholder="그릴 내용"
           maxLength={2000} value={prompt ?? layer?.prompt ?? ''} onChange={(event) => setPrompt(event.target.value)} />
-        <button type="submit" className="ws-btn" disabled={!!writable || asking || !(prompt ?? layer?.prompt)?.trim()}>그림 요청</button>
+        <button type="submit" className="ws-btn" disabled={!!writable || !!asking || !(prompt ?? layer?.prompt)?.trim()}>그림 요청</button>
       </form> : null}
       {panel === 'settings' && layer ? <LayerMenu key={layer.id} layer={layer} view={view} disabled={!!writable}
         edit={edit} onClose={() => setPanel(null)} onResize={(width, height) => {
