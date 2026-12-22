@@ -166,6 +166,8 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     expect(front.equals(back)).toBe(false)
     expect(n.cli.prompt).toContain('얼굴은 보이지 않습니다')
     expect(n.cli.prompt).not.toContain('걸음의 한쪽')
+    expect(n.cli.prompt).toContain('똑같이 지키세요. 허리나 등처럼 몸에 달린 물건은 모든 컷에서 기준 그림과 화면의 같은 쪽, 같은 자리에 두세요. 걸음이 바뀔 때 좌우가 바뀌는 것은 팔다리뿐입니다. 서 있는')
+    expect(cli.prompt).not.toContain('몸에 달린 물건은')
   }, 60_000)
 
   it('자세를 고쳐 다시 확정하면 그 컷만 다시 그리기를 기다리고 그림은 남는다', async () => {
