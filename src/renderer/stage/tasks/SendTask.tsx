@@ -80,7 +80,7 @@ export function SendPlanTable({ rows, selected, labels, onSelect }: {
               </th>
               <td>
                 {row.version === null ? '확정 판 없음' : `${row.version}판 · ${row.frameCount}컷`}
-                {row.exclusion ? <span className="hint hint-warn">보내지 않음</span> : null}
+                {row.exclusion ? <span className={row.exclusion.kind === 'mirrored' ? 'hint' : 'hint hint-warn'}>{row.exclusion.kind === 'mirrored' ? '뒤집어 씀' : '보내지 않음'}</span> : null}
               </td>
               <td>
                 {row.source ? sourceLabel(labels, row.source) : '—'}

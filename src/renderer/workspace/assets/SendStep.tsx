@@ -53,11 +53,15 @@ function GameConnection({ preview }: { preview: ExportPreview }): React.JSX.Elem
     const substitutes = primary && !preview.sideView ? (preview.gameDirections ?? []).flatMap(direction => {
       if (direction === (primary.direction ?? base)) return []
       const reflected = reflections.find(row => row.direction === direction)?.reflectedFrom
-      const source = reflected ?? direction
-      const variant = motions.find(row => row.direction === source && row.originalMotion === name)
-      const picture = use === 'idle' ? rows.find(row => row.kind === 'direction' && row.direction === source) : undefined
-      if (variant || picture) return [`${direction}는 ${variant?.label ?? picture?.label}${reflected ? ' 뒤집기' : ''}`]
-      return [`${direction}는 ${primary.direction ?? base} ${reflected ? '뒤집기' : '그림으로 대신'}`]
+      // The game's order (game-workbench `directionChoice`): its own, the side it reflects, the other of e and w, the base.
+      const opposite = direction === 'e' ? 'w' : direction === 'w' ? 'e' : undefined
+      for (const source of new Set([direction, reflected, opposite])) {
+        if (!source) continue
+        const own = source === base && !primary.direction ? primary : motions.find(row => row.direction === source && row.originalMotion === name)
+          ?? (use === 'idle' ? rows.find(row => row.kind === 'direction' && row.direction === source && !row.reflectedFrom) : undefined)
+        if (own) return [`${direction}는 ${own === primary ? base : own.label}${source === direction ? '' : ' 뒤집기'}`]
+      }
+      return [`${direction}는 ${primary.direction ?? base} ${['w', 'sw', 'nw'].includes(direction) ? '뒤집기' : '그림으로 대신'}`]
     }) : []
     return <li key={use}>{[label + ' · ' + name, ...substitutes].join(' · ')}</li>
   })}{preview.sideView ? <li>옆모습 1장 · 게임에서 왼쪽을 볼 때 좌우 반전</li> : null}</ul>
@@ -125,7 +129,8 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
 
   const rows = preview?.rows ?? []
   const included = rows.filter(row => !row.exclusion)
-  const excluded = rows.filter(row => row.exclusion)
+  const excluded = rows.filter(row => row.exclusion && row.exclusion.kind !== 'mirrored')
+  const mirrored = rows.filter(row => row.exclusion?.kind === 'mirrored')
   const omitted = (ask ?? preview)?.omittedPriorMotions ?? []
   const older = (ask?.rows ?? included).filter(row => !row.exclusion && row.olderSource)
   const labels = new Map(navigation.asset?.view.stages.map(({ def }) => [def.id, def.label]))
@@ -243,6 +248,13 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
             {item.olderSource ? ' · 최신 아님' : ''}
             {item.reflectedFrom ? ` · ${item.reflectedFrom} 뒤집기` : ''}
           </button>)}</div>
+        </section>}
+        {!!mirrored.length && <section aria-label="뒤집어 쓰는 것">
+          <h3>뒤집어 쓰는 것</h3>
+          <ul>{mirrored.map(item => <li key={item.id}>
+            {item.originalMotion} · {item.exclusion?.reason}
+            <button type="button" className="ws-btn" onClick={() => onFix(item, rows)}>동작 열기</button>
+          </li>)}</ul>
         </section>}
         {!!excluded.length && <section aria-label="빠지는 것">
           <h3>빠지는 것</h3>

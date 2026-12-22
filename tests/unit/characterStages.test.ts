@@ -3,6 +3,7 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { describe, expect, it } from 'vitest'
+import { saveAssetMeta, type AssetHandle } from '../../src/core/asset'
 import { writeExportBundle } from '../../src/core/exportBundle'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { blit } from '../../src/core/methods/paint/runPixels'
@@ -15,6 +16,7 @@ import {
   acceptFreshDocument, acceptPixelStage, addDirections, addMannequin, appendDesignCandidates, chooseUpstream, confirmStage, createCharacter, listStages,
   openStage, pickCandidate, prepareDesignRun, prepareStageRun, readDesignOutputs, restorePreparedRun, runPixelStage, serializePreparedRun
 } from '../../src/core/stages'
+import { readCharacterSpec, writeCharacterSpec } from '../../src/core/stages/character'
 import { probePixelGrid } from '../../src/core/stages/runs'
 import type { RunStartRequest } from '../../src/shared/runs'
 import { DIRECTIONS_STAGE, RIG_STAGES } from '../../src/shared/rig'
@@ -50,6 +52,14 @@ async function newCharacter() {
   const { asset, defaults } = await createCharacter(lib.root, { name: '바람 정령', request: '오른쪽을 보는 빨간 정령', gameId: null })
   const target = (stageId: string): StageTarget => ({ root: lib.root, assetId: asset.meta.assetId, stageId })
   return { asset, defaults, lib, target }
+}
+
+/** An asset made before W112: neither its meta nor its request says which view it was made in. */
+async function forgetViewpoint(asset: AssetHandle): Promise<void> {
+  delete asset.meta.viewpoint
+  await saveAssetMeta(asset)
+  const { defaults: { camera: _camera, ...defaults }, ...spec } = await readCharacterSpec(asset)
+  await writeCharacterSpec(asset, { ...spec, defaults })
 }
 
 /** A long low body (a lying dog): 220×75 drawn cells. */
@@ -105,7 +115,8 @@ describe('픽셀 캐릭터 단계', () => {
 
   it('후보를 덧붙이고 다른 시안을 확정해도 이전 판을 보존한다', async () => {
     const { defaults, target } = await newCharacter()
-    expect(defaults).toEqual(NO_PROFILE_DEFAULTS)
+    // W112: the view it is made in (side without a game) is written down, so a game picked later does not change it.
+    expect(defaults).toEqual({ ...NO_PROFILE_DEFAULTS, camera: 'side' })
     const { graph, stages } = await listStages(target(DESIGN))
     expect(graph.stages.map(({ id }) => id)).toEqual([...PIXEL_CHARACTER_BASE])
     expect(stages.map(({ state }) => state)).toEqual(['empty', 'empty', 'empty', 'empty'])
@@ -135,11 +146,11 @@ describe('픽셀 캐릭터 단계', () => {
     const wolf = await createCharacter(lib.root, { name: '늑대', request: '네발 늑대', gameId: 'top', partRig: 'quadruped' })
     const plain = await listStages({ root: lib.root, assetId: wolf.asset.meta.assetId })
     expect(plain.graph.stages.slice(-2).map(({ id, inputs }) => ({ id, inputs }))).toEqual([{ id: joints, inputs: [TOUCH] }, { id: parts, inputs: [joints] }])
-    // A quarter set does not go with parts (game-workbench), so only the top-down set can be added later.
+    // W112: made for a top-view game without a camera, it is top-down from then on, so only that set can be added later.
     expect(plain.graph.directionSetsToAdd).toEqual(['top-down'])
     await expect(createCharacter(lib.root, { name: '늑대 2', request: '네발 늑대', gameId: 'top', partRig: 'quadruped', directionSet: 'quarter' }))
       .rejects.toThrow('쿼터뷰의 부위 캐릭터는 모형 단계가 있어야 방향 세트를 붙일 수 있습니다')
-    await expect(addDirections({ root: lib.root, assetId: wolf.asset.meta.assetId }, 'quarter')).rejects.toThrow('쿼터뷰의 부위 캐릭터')
+    await expect(addDirections({ root: lib.root, assetId: wolf.asset.meta.assetId }, 'quarter')).rejects.toThrow('탑다운 게임은 탑다운 4방향 세트만 씁니다')
 
     await addDirections({ root: lib.root, assetId: wolf.asset.meta.assetId }, 'top-down')
     const added = await listStages({ root: lib.root, assetId: wolf.asset.meta.assetId })
@@ -194,23 +205,26 @@ describe('픽셀 캐릭터 단계', () => {
     })
   })
 
-  it('세부 시점 없이 만든 에셋은 지금 게임 프로필의 세부 시점을 따른다', async () => {
+  it('시점을 적지 않은 옛 에셋은 지금 게임 프로필의 세부 시점을 따른다', async () => {
     const lib = await tempLibrary()
-    const write = (camera?: 'top-down') => writeJsonAtomic(join(lib.root, 'profiles', 'old.json'), {
+    const write = (camera?: 'top-down' | 'quarter') => writeJsonAtomic(join(lib.root, 'profiles', 'old.json'), {
       schemaVersion: 1, gameId: 'old', version: 1, view: 'top', ...(camera ? { camera } : {}), tileSize: null, referenceHeight: null,
       palette: null, style: null, characters: [], items: []
     })
     await write()
     const made = await createCharacter(lib.root, { name: '정찰병', request: '정찰병', gameId: 'old' })
     const target = { root: lib.root, assetId: made.asset.meta.assetId }
-    expect(made.defaults.camera).toBeUndefined()
+    expect(made.defaults.camera).toBe('top-down')
+    await forgetViewpoint(made.asset)
     expect((await listStages(target)).graph.directionSetsToAdd).toEqual(['top-down'])
+    await write('quarter')
+    expect((await listStages(target)).graph.directionSetsBlocked).toContainEqual({ set: 'top-down', why: '쿼터뷰 게임은 쿼터뷰 대각 4방향 세트만 씁니다' })
     await write('top-down')
     expect((await listStages(target)).graph.directionSetsToAdd).toEqual(['top-down'])
     await expect(addDirections(target, 'quarter')).rejects.toThrow('탑다운 게임은')
   })
 
-  it('저장한 옆모습보다 지금 프로필의 세부 시점을 따르고, 옆모습이면 까닭을 한 번 보인다', async () => {
+  it('만들 때 적은 옆모습은 게임 시점이 바뀌어도 그대로이고, 시점을 적지 않은 옛 에셋은 지금 프로필을 따른다', async () => {
     const lib = await tempLibrary()
     const write = (camera?: 'top-down') => writeJsonAtomic(join(lib.root, 'profiles', 'side.json'), {
       schemaVersion: 1, gameId: 'side', version: 1, view: 'side', ...(camera ? { camera } : {}), tileSize: null, referenceHeight: null,
@@ -223,8 +237,10 @@ describe('픽셀 캐릭터 단계', () => {
     expect((await listStages(target)).graph).toMatchObject({
       directionSetsToAdd: [], directionSetsBlocked: [{ set: 'top-down', why: side }, { set: 'quarter', why: side }]
     })
-    // game-workbench writes the game's view and the making camera apart: the camera decides.
     await write('top-down')
+    expect((await listStages(target)).graph.directionSetsToAdd).toEqual([])
+    await forgetViewpoint(made.asset)
+    // game-workbench writes the game's view and the making camera apart: the camera decides.
     expect((await listStages(target)).graph.directionSetsToAdd).toEqual(['top-down'])
     await addDirections(target, 'top-down')
     expect((await listStages(target)).graph.directionSet).toBe('top-down')

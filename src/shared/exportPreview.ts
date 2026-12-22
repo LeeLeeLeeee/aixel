@@ -18,7 +18,8 @@ export interface ExpectedExportVersions {
 }
 
 export type ExportPreviewExclusion = {
-  kind: 'unconfirmed' | 'missing-original' | 'missing-direction'
+  /** `mirrored`: not in the bundle, and the game plays the other side mirrored, so nothing is missing. */
+  kind: 'unconfirmed' | 'missing-original' | 'missing-direction' | 'mirrored'
   reason: string
 }
 

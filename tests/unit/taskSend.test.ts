@@ -15,7 +15,7 @@ import type { PixelDocument, RigPartLayer } from '../../src/core/methods/pixel/d
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { readExportPreview, sendToGame } from '../../src/core/sendToGame'
 import { StageStore, type InputRef } from '../../src/core/stage'
-import { motionStageId, readMotion, settingsPath, type MotionSettings } from '../../src/core/stages/motions'
+import { listMotions, motionStageId, readMotion, settingsPath, type MotionSettings } from '../../src/core/stages/motions'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { setAssetFinish, versionRef } from '../../src/core/stages/state'
 import { STAND_MISSING, type ExpectedExportVersions } from '../../src/shared/exportPreview'
@@ -148,6 +148,37 @@ describe('게임에 보낼 판 미리 보기', () => {
     const actual = decodePng(await readFile(join(f.dir, '걷기.png')))
     expect(cut.width).toBe(6)
     for (let y = 0; y < cut.height; y++) for (let x = 0; x < cut.width; x++) expect(pixelAt(cut, x, y)).toBe(pixelAt(actual, x, y))
+  })
+
+  it('says a missing side is played mirrored from the confirmed one, as the game does, and keeps it missing with neither side', async () => {
+    const f = await fixture()
+    const set = async (drawn: Direction[]) => {
+      const doc = pixelDocument(6, 4, [DARK, RED], await f.cut(1))
+      doc.directions = withFlips({ set: 'top-down', base: 's', drawn: Object.fromEntries(drawn.map((direction) => [direction, 'f1'])), flip: {} })
+      await f.confirm(f.directions, doc)
+    }
+    const { stageId: left } = await f.addMotion('걷기-w', { dir: 'w', of: '걷기', draft: true })
+    const { stageId: idle } = await f.addMotion('대기-w', { dir: 'w', of: '대기', draft: true })
+    await f.addMotion('걷기')
+    await f.addMotion('대기')
+    await f.addMotion('대기-e', { dir: 'e', of: '대기' })
+    const read = async () => {
+      const preview = await f.preview()
+      const { motions } = await listMotions({ root: f.lib.root, assetId: f.assetId })
+      const of = (id: string) => [preview.rows.find((row) => row.id === id)?.exclusion?.kind, motions.find((m) => m.stageId === id)?.mirroredFrom]
+      return { preview, walk: of(left), stand: of(idle) }
+    }
+    await set(['e', 'n', 'w'])
+    expect(await read()).toMatchObject({ walk: ['unconfirmed', undefined], stand: ['unconfirmed', undefined] })
+    const right = await f.addMotion('걷기-e', { dir: 'e', of: '걷기' })
+    // 대기 on the left stands in the drawn left picture, so the right 대기 is not played there.
+    const { preview, ...both } = await read()
+    expect(both).toEqual({ walk: ['mirrored', 'e'], stand: ['unconfirmed', undefined] })
+    expect(preview.rows.find(({ id }) => id === left)?.exclusion?.reason).toBe('왼쪽은 오른쪽을 뒤집어 씀 · 확정 전 그림 있음')
+    expect(preview.expectedVersions.stages).toHaveProperty(right.stageId)
+    expect(preview.expectedVersions.stages).not.toHaveProperty(left)
+    await set(['e', 'n'])
+    expect(await read()).toMatchObject({ walk: ['mirrored', 'e'], stand: ['mirrored', 'e'] })
   })
 
   it('refuses a different base stage with the same confirmed version number', async () => {

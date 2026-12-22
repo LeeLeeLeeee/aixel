@@ -13,9 +13,12 @@ import type { AssetOutputChoice } from '../../src/shared/assetInputs'
 import { confirmedMaterial } from '../fixtures/confirmedMaterial'
 import { labDifferences, type LabKindSettings, type LabKindView } from '../../src/shared/optionLab'
 import { NO_PROFILE_DEFAULTS, type StageDefaults } from '../../src/shared/stages'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 registerBuiltinMethods()
-const options = { resourceRoot: process.cwd(), pythonPath: process.env.AIXEL_PYTHON ?? 'python3', agyDraw: true }
+const options = { resourceRoot: process.cwd(), pythonPath: process.env.AIXEL_TEST_PYTHON, agyDraw: true }
 const common: LabCommon = { gameId: 'game', styleRef: null, palette: 'profile', count: 3, tool: 'codex' }
 const PROFILE = { gameId: 'game', version: 1, view: 'top', camera: 'top-down', tileSize: { width: 16, height: 16 } } as const
 let temp: string

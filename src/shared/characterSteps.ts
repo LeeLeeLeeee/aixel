@@ -1,7 +1,7 @@
 import type { CharacterGoal, CharacterTasksView } from './characterTasks'
 import { MANNEQUIN_STAGE } from './mannequin'
 import type { MotionSummary } from './motions'
-import { DIRECTIONS_STAGE, directionPartsStage, partsStageDirection, RIG_STAGES } from './rig'
+import { DIRECTIONS_STAGE, directionPartsStage, mirroredMotionFrom, partsStageDirection, RIG_STAGES, type Direction } from './rig'
 import { isGameMotionName } from './gameMotionNames'
 import { PIXEL_CHARACTER_BASE, type DesignCandidateRedraw, type StageCheck } from './stages'
 
@@ -171,10 +171,12 @@ export function characterSteps(view: CharacterTasksView, motions: MotionSummary[
     const state = stages.get(m.stageId)?.state
     const needsChoice = m.upstreamChanged || state === 'upstream-changed'
     const active = busy || state === 'review' || state === 'working' || (m.draftChanged ?? (needsChoice && m.hasDraft))
-    const status = m.version && !active ? '끝' : m === standing && standRequired && !m.version ? '필요' : '지금'
+    const status = m.version && !active ? '끝' : m === standing && standRequired && !m.version ? '필요'
+      // The game plays the confirmed other side mirrored, so this side is there to draw apart, not left to do.
+      : m.mirroredFrom && !busy ? '선택' : '지금'
     steps.push({ id: m.stageId, group: 'motions', kind: m === standing ? 'stand' : 'motion', name: m.name,
       status, version: status === '끝' ? m.version ?? undefined : undefined, running: busy,
-      ...(m.version === null && !busy && { need: m.hasDraft ? '확정 필요' as const : '그림 필요' as const }),
+      ...(m.version === null && !busy && !(m.mirroredFrom && !m.hasDraft) && { need: m.hasDraft ? '확정 필요' as const : '그림 필요' as const }),
       needsChoice, stale: staleConfirmed.has(m.stageId) })
   }
   // B9: 서 있기 draws the 모형's pose with the 06 parts, so a needed one needs the body stages it does not have yet.
@@ -200,13 +202,19 @@ export function nextAfterBasis(goal: CharacterGoal, steps: readonly CharacterSte
   return steps.some((step) => (step.group === 'body' || step.kind === 'motion') && (step.status === '끝' && (step.version !== undefined || step.kind === 'pose') || step.stale)) ? 'new' : 'blocks'
 }
 
-/** The next action once the direction pictures (or one direction's 부위) are confirmed; `send` only when nothing is left. */
-export function nextAfterDirections(goal: CharacterGoal, steps: readonly CharacterStep[], view: CharacterTasksView): string {
+/**
+ * The next action once the direction pictures (or one direction's 부위) are confirmed; `send` only when nothing is left.
+ * `motions` includes the direction motions: a side the game mirrors from a confirmed motion needs no 부위 of its own.
+ */
+export function nextAfterDirections(goal: CharacterGoal, steps: readonly CharacterStep[], view: CharacterTasksView, motions: readonly MotionSummary[]): string {
   const next = nextAfterBasis(goal, steps)
   if (goal === 'stand' || next === 'stand' || steps.some(({ id, group }) => id === next && group === 'body')) return next
   const stages = new Map(view.stages.map((stage) => [stage.def.id, stage]))
   const drawn = stages.get(DIRECTIONS_STAGE)?.versions.at(-1)?.directionPictures ?? []
-  const parts = drawn.filter(({ kind }) => kind === 'drawn').map(({ direction }) => directionPartsStage(direction))
+  const base = drawn.find(({ kind }) => kind === 'base')?.direction
+  const mirrored = (direction: Direction): boolean => !!base && !!mirroredMotionFrom({ base, drawn: {}, flip: {} }, direction, false, (side) =>
+    motions.some(({ name, version, direction: of }) => version !== null && !standingName(of?.of ?? name) && (of?.dir ?? base) === side))
+  const parts = drawn.filter(({ kind, direction }) => kind === 'drawn' && !mirrored(direction)).map(({ direction }) => directionPartsStage(direction))
     .find((id) => stages.get(id)?.versions.length === 0)
   if (parts) return parts
   const moves = steps.some(({ kind, status }) => kind === 'motion' && status === '끝') || view.baseMotions?.some((name) => !standingName(name))

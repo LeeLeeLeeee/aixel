@@ -15,7 +15,7 @@ import { expectStepStatus, openStage } from './w82Tabs'
 import { tallCopy } from './w81AssetFixture'
 import { requirePrereqs } from './prereqs'
 
-requirePrereqs('python')
+requirePrereqs('python', 'onboarding')
 
 const python = process.env.AIXEL_TEST_PYTHON
 const shot = (page: Page, name: string) => {
