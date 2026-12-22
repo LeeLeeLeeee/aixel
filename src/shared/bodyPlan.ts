@@ -131,14 +131,16 @@ export function readBodyPlan(raw: unknown, what: string): MannequinTemplate {
       if (new Set(angles.map((a) => a.name)).size !== angles.length) fail(`${at}: 각도 이름이 겹칩니다`)
       const parent = p.parent === null || p.parent === undefined ? null : text(p.parent, `${at}.parent`)
       const sz = size(p.size, `${at}.size`)
+      const rightSize = pair ? size(p.rightSize, `${at}.rightSize`) ?? sz : sz
       const slot = p.slot === undefined ? null : text(p.slot, `${at}.slot`)
       const sides: [PartDef['side'], (s: string) => string, string][] = pair
         ? [['l', (s) => s, `왼 ${label}`], ['r', rightName, `오른 ${label}`]]
         : [[null, (s) => s, label]]
       for (const [side, name, sideLabel] of sides) {
+        const partSize = side === 'r' ? rightSize : sz
         parts.push({
           id: name(pid), label: sideLabel, parent: parent && side === 'r' && parts.some((q) => q.id === name(parent)) ? name(parent) : parent,
-          side, angles, move, ...(kind ? { kind } : {}), build, ...(sz ? { size: sz } : {})
+          side, angles, move, ...(kind ? { kind } : {}), build, ...(partSize ? { size: partSize } : {})
         })
         if (slot) slots[name(pid)] = side === 'r' ? name(slot) : slot
       }

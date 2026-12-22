@@ -1,3 +1,4 @@
+import { isArmPose, isPortrait } from '../../shared/initialPose'
 import { configurationRoot } from '../asset'
 import { activePoseInputs, POSE_GUIDE_RECUT, POSE_TASK_CONFIRM_WHY, poseGuidesChanged, readPoseBaseline, resolveStageSource } from './taskInputs'
 import type { PoseDraftInputs } from '../stage'
@@ -570,7 +571,8 @@ async function mannequinDraft(ctx: StageContext, touch: PixelDocument): Promise<
   // M11b: the plan and version the asset names (design v4 2-9), so a later version never changes a new draft.
   const template = assetBodyPlan(ctx.asset.meta)
   if (!template) throw new Error('몸 틀이 있는 부위 캐릭터만 모형을 씁니다')
-  const fit = drawPoseFit(template, await initialCharacterView(ctx.asset, touch), await body(ctx.asset, touch), ctx.asset.meta.initialPose === 't')
+  const { initialPose } = ctx.asset.meta
+  const fit = drawPoseFit(template, await initialCharacterView(ctx.asset, touch), await body(ctx.asset, touch), isArmPose(initialPose) ? initialPose : initialPose === 't')
   const layer = { id: 'mannequin', name: '모형', visible: true, kind: 'rig-part' as const, parts: [], shapes: [], frames: {}, mannequin: fit }
   return { ...touch, layers: [...touch.layers, layer] }
 }
@@ -1302,7 +1304,8 @@ export async function confirmStage(target: StageTarget, seenHash: string, note?:
   }
   const ctx = await stageContext(target)
   await graphLock(ctx.asset, async () => {
-    const kindDesign = ctx.id === DESIGN && ctx.asset.meta.kind !== 'character' && ctx.asset.meta.method === 'pixel'
+    const kindDesign = ctx.id === DESIGN && ctx.asset.meta.method === 'pixel' &&
+      (ctx.asset.meta.kind !== 'character' || isPortrait(ctx.asset.meta.composition))
     if (!take) {
       const latest = kindDesign ? await store(ctx).latestVersion() : null
       return confirmPixelStageInLock(ctx, seenHash, note, Boolean(latest?.kindPixelization))

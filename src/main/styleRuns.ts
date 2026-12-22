@@ -7,6 +7,7 @@ import { asInt, asString } from '../core/json'
 import { libraryPaths, openLibrary } from '../core/library'
 import { decodePng } from '../core/png'
 import { refuseHeld } from '../core/migrationHold'
+import { preserveCharacterComposition } from '../shared/initialPose'
 import { readKindPixelization } from '../core/stages/kindPixelization'
 import { DESIGN, PIXEL, stageContext } from '../core/stages/character'
 import {
@@ -123,7 +124,7 @@ async function styleCandidate(target: StyleCandidateTarget) {
     throw new Error('이미지 개선과 픽셀화를 지원하는 시안을 골라 주세요.')
   }
   await refuseHeld(ctx.asset.dir, 'edit')
-  return { ctx, kind: kind?.targetSize.kind, ...await candidatePng(ctx, target.candidateId) }
+  return { ctx, kind: kind?.targetSize.kind === 'character' ? undefined : kind?.targetSize.kind, ...await candidatePng(ctx, target.candidateId) }
 }
 
 export function registerStyleRuns(getStageRunOptions: () => Promise<PrepareStageOptions>): void {
@@ -204,12 +205,15 @@ export function registerStyleRuns(getStageRunOptions: () => Promise<PrepareStage
     },
     async suggestFeatures(target) {
       return ok(await styleRun(async (dir, signal) => {
-        const { candidate, png, kind } = await styleCandidate(target)
+        const { ctx, candidate, png, kind } = await styleCandidate(target)
         const source = join(dir, 'design.png')
         await writeFile(source, png)
         const options = await getStageRunOptions()
+        const { composition } = ctx.asset.meta
         const answer = await codexCleanupJudge(codexChoice(options), dir, { signal })({
-          prompt: styleFeaturePrompt(candidate, kind), images: [source]
+          prompt: [styleFeaturePrompt(candidate, kind, composition && composition.face !== 'visible'),
+            preserveCharacterComposition(composition)].filter(Boolean).join('\n\n'),
+          images: [source]
         })
         return suggestedStyleFeatures(answer, candidate)
       }))
@@ -239,6 +243,7 @@ export function registerStyleRuns(getStageRunOptions: () => Promise<PrepareStage
               effect: '이펙트 첫 컷의 발광 중심, 띠, 의도한 불꽃과 점을 유지하며 픽셀풍으로 그립니다.'
             }[kind] : '시안의 실루엣, 자세, 방향, 장비와 색 배치를 유지하며 픽셀풍으로 새로 그립니다.',
             '투명 바탕에 본체 전체를 가운데에 놓고 둘레에 여백을 둡니다.',
+            preserveCharacterComposition(asset.meta.composition),
             style ? styleDescription(style) : '',
             references.length ? STYLE_REFERENCE_RULE : '',
             features.length ? `남길 특징\n${styleFeatureLines(features)}` : ''

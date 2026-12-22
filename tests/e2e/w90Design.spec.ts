@@ -1,12 +1,13 @@
 // W90 토리 가 묶음: 시안 지우개(①), 지금 기준으로 새로 만들기(②), 라이브러리 시안에서 시작(③), 시안 다시 요청 줄(④),
 // 밀어 보기 맞춤(⑤).
 import { expect, test, type Page } from '@playwright/test'
-import { readFile, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import { libraryPaths, listAssetIds, type Library } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
-import { decodePng } from '../../src/core/png'
+import { KIND_CARDS } from '../../src/shared/kinds'
+import { blankImage, decodePng, encodePng } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { appendDesignCandidates, createCharacter, pickCandidate } from '../../src/core/stages'
 import { readCandidates } from '../../src/core/stages/state'
@@ -35,6 +36,151 @@ async function assetsNamed(lib: Library, name: string) {
   const assets = await Promise.all((await listAssetIds(lib)).map((id) => openAsset(lib, id)))
   return assets.filter(({ meta }) => meta.name === name)
 }
+
+test('새 에셋 종류마다 이름과 요청 글을 스크롤 없이 입력할 수 있다', async () => {
+  const fixture = await prepareTaskFixture('새 에셋 미리 보기')
+  const { root } = fixture.library
+  try {
+    await writeFile(join(libraryPaths.profiles(root), 'forest.json'), JSON.stringify({
+      schemaVersion: 1, gameId: 'forest', name: '숲 마을', version: 1, view: 'top', camera: 'quarter',
+      tileSize: { width: 24, height: 24 }, palette: null, style: null, referenceHeight: 36, characters: [], items: []
+    }))
+    const app = await launchTaskApp(fixture.userData, root)
+    try {
+      const page = await openPage(app, 1440, 900)
+      const shots = process.env.AIXEL_W103_FINAL_SHOTS
+      if (shots) await mkdir(shots, { recursive: true })
+      const shot = async (name: string) => {
+        if (shots) await page.screenshot({ path: join(shots, `${name}.png`), scale: 'css' })
+      }
+      await openNewAsset(page)
+      await expect(page.locator('#new-asset-why')).not.toContainText('읽는 중')
+      for (const { id, label } of KIND_CARDS) {
+        await button(page, label).click()
+        await page.locator('.new-screen-scroll').evaluate((element) => { element.scrollTop = 0 })
+        const name = page.locator('#new-name')
+        const request = page.locator('#new-request')
+        for (const field of [name, request, page.getByLabel('시작할 그림', { exact: true })]) {
+          await expect(field).toBeInViewport({ ratio: 1 })
+        }
+        if (id !== 'character') await expect(page.locator('.new-create-preview')).toBeInViewport()
+        if (id === 'character') {
+          await expect(page.locator('.new-preview-picture')).toBeInViewport({ ratio: 1 })
+          await expect(page.locator('.new-character-goal')).toBeInViewport({ ratio: 1 })
+          await expect(page.getByRole('group', { name: '초기 자세' })).toBeVisible()
+        }
+        if (id === 'door') await expect(page.locator('.new-create-preview')).toContainText('벽 세트를 고르면')
+        await shot(id)
+        if (id === 'character') {
+          await page.getByLabel('그릴 범위').selectOption('face')
+          await expect(page.getByRole('group', { name: '초기 자세' })).toHaveCount(0)
+          await expect(page.getByText('팔 벌리기', { exact: true })).toHaveCount(0)
+          await shot('character-face')
+        }
+        if (id === 'effect') {
+          await button(page, '값으로 만들기').click()
+          await expect(page.getByText('말로 요청 (선택)', { exact: false })).toBeInViewport({ ratio: 1 })
+          const preview = page.locator('.new-create-preview')
+          await expect(preview.getByRole('button', { name: '선으로 모양 그리기' })).toBeVisible()
+          await shot('effect-values')
+          await button(page, '템플릿에서 시작').click()
+          await expect(preview.getByRole('img')).not.toHaveAccessibleName('시작 모양 미리 보기')
+          const frame = await preview.locator('canvas').evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
+          await expect.poll(() => preview.locator('canvas').evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())).not.toBe(frame)
+          await shot('effect-values-template')
+          await button(page, '레이어로 만들기').click()
+          await shot('effect-layers')
+          await button(page, '스킬 그림 묶음').click()
+          await shot('effect-set')
+        }
+      }
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('얼굴만 미리 보고 칠한 곳만 AI에 요청해 원래 시안과 마스크 밖을 보존한다', async () => {
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('W103 시안')
+  try {
+    const { root } = fixture.library
+    const { asset } = await createCharacter(root, { name: '가면 여행자', request: '등불을 든 가면 여행자', gameId: null, partRig: 'biped' })
+    const target = { root, assetId: asset.meta.assetId, stageId: '01-design' }
+    const bytes = await readFile(join(DESIGN_PICTURES, 'cand1.png'))
+    const [source] = await appendDesignCandidates(target, [{ bytes }])
+    const { width, height } = source
+    const redrawn = blankImage(width, height)
+    for (let i = 0; i < redrawn.data.length; i += 4) redrawn.data.set([255, 32, 90, 255], i)
+    const resultFile = join(workDir(fixture), 'painted.png')
+    await writeFile(resultFile, encodePng(redrawn))
+    const ai = await prepareFakeAi(workDir(fixture))
+    await ai.setPlan({
+      savedOriginal: resultFile,
+      codexEvents: [
+        { event: { type: 'item.completed', item: { type: 'tool_call', tool: 'image_generation', id: 'draw' } } },
+        { event: { type: 'turn.completed' } }
+      ]
+    })
+    const app = await launchTaskApp(fixture.userData, root, ai.env, { agyDraw: false })
+    try {
+      const page = await openPage(app, 1440, 900)
+      const shots = process.env.AIXEL_W103_SHOTS
+      if (shots) await mkdir(shots, { recursive: true })
+      await openNewAsset(page)
+      await expect(page.locator('#new-create-settings')).not.toHaveAttribute('open', '')
+      await page.getByLabel('그릴 범위').selectOption('face')
+      await page.getByLabel('얼굴', { exact: true }).selectOption('covered')
+      const direction = page.getByLabel('보는 쪽')
+      await expect(direction).toHaveValue('front')
+      await direction.selectOption('angled')
+      await page.getByLabel('그릴 범위').selectOption('upper')
+      await expect(direction).toHaveValue('angled')
+      await page.getByLabel('그릴 범위').selectOption('face')
+      await direction.selectOption('front')
+      await expect(page.locator('.new-preview-picture')).toHaveAttribute('data-range', 'face')
+      await expect(page.getByText('얼굴 가려짐')).toBeVisible()
+      if (shots) await page.screenshot({ path: join(shots, 'new-asset.png'), scale: 'css' })
+      await button(page, '그만두기').click()
+
+      await button(page, '가면 여행자').click()
+      await expect(design(page)).toBeVisible()
+      await choose(page)
+      await button(page, '고칠 곳 칠하기').click()
+      const canvas = page.getByLabel('시안 1 고칠 곳 칠하기')
+      await expect(canvas).toBeVisible()
+      const box = (await canvas.boundingBox())!
+      await page.mouse.click(box.x + box.width * 0.45, box.y + box.height * 0.5)
+      await page.getByLabel('고칠 내용').fill('등불만 분홍색으로')
+      if (shots) await page.screenshot({ path: join(shots, 'painted-design.png'), scale: 'css' })
+      await next(page).click()
+      await expect.poll(async () => (await readCandidates(asset)).length, { timeout: 30_000 }).toBe(2)
+      const [kept, painted] = await readCandidates(asset)
+      expect(kept.blob).toBe(source.blob)
+      expect(painted.fromCandidate).toBe(source.id)
+      const original = decodePng(bytes)
+      const result = decodePng(await asset.blobs.get({ hash: painted.blob, ext: 'png' }))
+      const radius = Math.max(2, Math.round(Math.max(width, height) / 48)) + 2
+      const different: number[] = []
+      for (let i = 0; i < width * height; i++) {
+        const at = i * 4
+        if (result.data.subarray(at, at + 4).some((v, channel) => v !== original.data[at + channel])) different.push(i)
+      }
+      expect(different.length).toBeGreaterThan(0)
+      expect(different.every((at) => Math.hypot(at % width - width * 0.45, Math.floor(at / width) - height * 0.5) <= radius)).toBe(true)
+      if (shots) {
+        await choose(page, 2)
+        await page.screenshot({ path: join(shots, 'painted-result.png'), scale: 'css' })
+      }
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await fixture.dispose()
+  }
+})
 
 test('시안 지우개로 새 시안을 더하고, 다시 요청 줄 실행 대상과 이름표가 창 안에 있고, 밀어 보기가 같은 자리를 맞춘다', async () => {
   test.skip(!pythonPath, '픽셀화 스크립트에 Python 필요')

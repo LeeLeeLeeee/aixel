@@ -370,11 +370,13 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
   }
   if (library && screen.kind === 'bodyPlan') {
     const from = screen.from
-    return <BodyPlanEditor key={screen.id} root={library.root} id={screen.id} onChanged={bodies.reload}
+    const editor = <BodyPlanEditor key={screen.id} root={library.root} id={screen.id} onChanged={bodies.reload}
+      libraryBack={from ? undefined : toLibrary}
       onBack={() => { bodies.reload(); if (from) setScreen({ kind: 'stage', ...from, note: null }); else toLibraryTab('bodies') }}
       onSketch={(sketchId) => { bodies.reload(); setScreen({ kind: 'library', sketchId }) }}
       onNewCharacter={(fields) => setScreen({ kind: 'library', fromBody: { root: library.root, fields } })}
       onUsed={(assetId, message) => setScreen({ kind: 'stage', assetId, stageId: MANNEQUIN_STAGE, note: message })} />
+    return from ? editor : editorMenu(editor, 'bodies')
   }
   if (library && screen.kind === 'mannequinDoc') {
     // M11d-2: opened from a character's 「동작 고르기」, the editor shows that character's 모형 and goes back there.
@@ -385,8 +387,9 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
       name: nameOf(from.assetId),
       crumbs: [{ label: '라이브러리', onClick: toLibrary }, { label: nameOf(from.assetId), onClick: () => open({ assetId: from.assetId, stageId: null }) }, { label: '동작', onClick: toPicker }]
     } : undefined
-    return <PoseMotionEditor key={`${screen.docKind}/${screen.id}`} root={library.root} kind={screen.docKind} id={screen.id} previewAssetId={from?.assetId}
-      from={fromCharacter} onBack={toPicker} />
+    const editor = <PoseMotionEditor key={`${screen.docKind}/${screen.id}`} root={library.root} kind={screen.docKind} id={screen.id} previewAssetId={from?.assetId}
+      from={fromCharacter} onBack={toPicker} libraryBack={from ? undefined : toLibrary} />
+    return from ? editor : editorMenu(editor, 'motions')
   }
   if (library && (screen.kind === 'editor' || screen.kind === 'stage') && screen.stageId === EFFECT_VALUES_STAGE) {
     const { assetId, stageId, note } = screen
@@ -626,11 +629,13 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
 }
 
 /** W81 F: what the character's work screen opens for this screen, or null for the screen as it is. */
-function characterWant(screen: Screen, assets: readonly { assetId: string; kind?: string }[]): CharacterWant | null {
+function characterWant(screen: Screen, assets: readonly { assetId: string; kind?: string; pngOnly?: true }[]): CharacterWant | null {
   // W87: 컷 다시 요청(frameIds) also opens here, on the character's own cut redo (no longer the old motion screen).
   if (screen.kind === 'motion' && screen.making) return { kind: 'new', making: screen.making }
   if (screen.kind === 'motion') return { kind: 'motion', stageId: screen.stageId, frameIds: screen.frameIds, currentCut: screen.currentCut, todoFocus: screen.todoFocus, showResult: screen.showResult }
-  if ((screen.kind !== 'stage' && screen.kind !== 'editor') || assets.find(({ assetId }) => assetId === screen.assetId)?.kind !== 'character') return null
+  if (screen.kind !== 'stage' && screen.kind !== 'editor') return null
+  const asset = assets.find(({ assetId }) => assetId === screen.assetId)
+  if (asset?.kind !== 'character' || asset.pngOnly) return null
   if (!screen.stageId) return null
   const stage: CharacterWant = { kind: 'stage', stageId: screen.kind === 'stage' && screen.send ? 'send' : screen.stageId }
   if (screen.kind === 'editor' || screen.old || screen.classic || screen.inspect || screen.fromSet || screen.send) return stage

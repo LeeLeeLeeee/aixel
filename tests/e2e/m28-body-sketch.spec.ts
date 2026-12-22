@@ -162,7 +162,6 @@ test('L12 몸 그림 후보를 읽고 폭을 고친 몸 틀로 캐릭터의 모�
         expect(before.fromSketch?.candidateId).toMatch(/-2$/)
         const parts = page.getByRole('navigation', { name: '부위 나무' })
         await expect(parts.getByRole('button', { name: /머리/ })).toHaveCount(0)
-        await page.locator('.bp-structure > summary').click()
         await parts.getByRole('button', { name: /몸통/ }).click()
         await button('그림과 겹쳐 보기').click()
         const overlay = page.getByRole('img', { name: '겹쳐 본 원본 그림', exact: true })
@@ -174,11 +173,13 @@ test('L12 몸 그림 후보를 읽고 폭을 고친 몸 틀로 캐릭터의 모�
         const slider = page.getByRole('slider', { name: '투명도' })
         await slider.press('ArrowLeft')
         await expect(slider).toHaveValue('49')
-        await page.getByRole('group', { name: '몸통 폭' }).getByRole('button', { name: '넓게 ×1.25' }).click()
+        await page.getByLabel('폭', { exact: true }).fill('1.25')
+        await page.getByLabel('폭', { exact: true }).press('Enter')
         await expect(page.locator('.bp-message')).toContainText('몸통 깊이 ×1.25')
         const widened = await openBodyPlan(lib, secondPlan.id)
         expect(widened.hash).not.toBe(before.hash)
         await page.getByRole('navigation', { name: '부위 나무' }).getByRole('button', { name: /다리 1 아래/ }).click()
+        await page.locator('.bp-part-details summary').click()
         await page.getByRole('group', { name: '다리 1 아래 붙는 자리', exact: true }).getByRole('button', { name: '가운데', exact: true }).click()
         await expect(page.getByRole('group', { name: '다리 1 아래 붙는 자리', exact: true }).getByRole('button', { name: '가운데', exact: true })).toHaveAttribute('aria-pressed', 'true')
         await expect.poll(async () => (await openBodyPlan(lib, secondPlan.id)).hash).not.toBe(widened.hash)
@@ -195,11 +196,12 @@ test('L12 몸 그림 후보를 읽고 폭을 고친 몸 틀로 캐릭터의 모�
       const parts = page.getByRole('navigation', { name: '부위 나무' })
       const structure = page.locator('.bp-structure')
       await expect(structure).not.toHaveAttribute('open', '')
-      await structure.locator(':scope > summary').click()
       await parts.getByRole('button', { name: /다리 1 위/ }).click()
+      await page.locator('.bp-part-details summary').click()
       await expect(page.getByRole('group', { name: '다리 1 위 벌림', exact: true })).toBeVisible()
       await expect.soft(page.getByRole('group', { name: '다리 1 위 붙는 자리', exact: true })).toHaveCount(0)
       await parts.getByRole('button', { name: /다리 1 아래/ }).click()
+      await page.locator('.bp-part-details summary').click()
       const attach = page.getByRole('group', { name: '다리 1 아래 붙는 자리', exact: true })
       await attach.getByRole('button', { name: '가운데', exact: true }).click()
       await expect(attach.getByRole('button', { name: '가운데', exact: true })).toHaveAttribute('aria-pressed', 'true')
@@ -231,7 +233,7 @@ test('L12 몸 그림 후보를 읽고 폭을 고친 몸 틀로 캐릭터의 모�
         })
       }, { message: '위에서 본 모형의 세로 중심이 캔버스 중심에 맞아야 합니다' }).toBeLessThanOrEqual(2)
       await button('그림과 겹쳐 보기').click()
-      await expect(page.getByLabel('시험 자세')).toHaveValue('sketch')
+      await expect(page.getByLabel('시험 자세', { exact: true })).toHaveValue('sketch')
       await expect(page.getByLabel('보는 쪽')).toHaveValue('side')
       await expect(page.getByRole('img', { name: '겹쳐 본 등고선 그림' })).toBeVisible()
       await sheet.getByRole('button', { name: '단색', exact: true }).click()
@@ -240,7 +242,8 @@ test('L12 몸 그림 후보를 읽고 폭을 고친 몸 틀로 캐릭터의 모�
       await slider.press('ArrowLeft')
       await expect(slider).toHaveValue('49')
       await page.getByRole('navigation', { name: '부위 나무' }).getByRole('button', { name: /몸통/ }).click()
-      await page.getByRole('group', { name: '몸통 폭' }).getByRole('button', { name: '넓게 ×1.25' }).click()
+      await page.getByLabel('폭', { exact: true }).fill('1.25')
+      await page.getByLabel('폭', { exact: true }).press('Enter')
       await expect(page.locator('.bp-message')).toContainText('몸통 깊이 ×1.25')
       expect((await openBodyPlan(lib, planId)).hash).not.toBe(before.hash)
       await page.locator('#bp-label').fill(editedName)
@@ -254,7 +257,8 @@ test('L12 몸 그림 후보를 읽고 폭을 고친 몸 틀로 캐릭터의 모�
       await expect(body.locator('canvas')).toHaveAttribute('data-plan', planId + '@1')
       await expect(page.locator('#new-request')).toHaveValue(request)
       await expect(page.getByLabel('이 캐릭터의 목표')).toHaveValue('move')
-      await page.locator('.new-more > summary').click()
+      await page.locator('#new-create-settings > summary').click()
+      await page.locator('#new-size > summary').click()
       await expect(page.locator('#new-name')).toHaveValue(editedName)
       await writeJsonAtomic(planFile, { designFile: resolve('tests/fixtures/m2-design/cand1.png') })
       await page.getByRole('button', { name: '시안 요청 · AI' }).click()
@@ -294,11 +298,61 @@ test('L12 몸 그림 후보를 읽고 폭을 고친 몸 틀로 캐릭터의 모�
       await expect(page.getByRole('heading', { name: '모형 맞추기' })).toBeVisible()
       await expect(page.locator('.mq-parts')).toContainText('몸통')
       await expect(page.locator('.mq-parts')).toContainText(/다리 3 아래/)
-      await expect(page.getByRole('group', { name: '몸 틀', exact: true })).toContainText(editedName + ' 1판')
+      await page.getByRole('button', { name: /^더 보기/ }).click()
+      await expect(page.getByRole('group', { name: '몸 틀 바꾸기' })).toContainText(editedName + ' 1판')
       const model = await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).readDraft()
       expect(mannequinLayer(model.document)?.layer.mannequin).toMatchObject(ref)
     } finally {
       await rm(gate, { force: true })
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('실제 정면 몸 그림의 뒤바뀐 좌우 이름으로 몸 틀을 열어도 부위 이름이 맞는다', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-front-sketch-'))
+  try {
+    const root = join(temp, 'lib'), bin = join(temp, 'bin'), userData = join(temp, 'user')
+    await createLibrary(root, '정면 몸 틀')
+    await mkdir(bin)
+    await mkdir(userData)
+    await writeJsonAtomic(join(userData, 'stage-settings.json'), { pythonPath: process.env.AIXEL_TEST_PYTHON ?? null, agyDraw: false })
+    await writeFile(join(bin, 'codex'), '#!/bin/sh\nexec node "$AIXEL_SKETCH_TEST_CLI" "$@"\n', { mode: 0o755 })
+    const fixture = resolve('tests/fixtures/body-sketch/human-front')
+    const app = await electron.launch({
+      args: ['.', '--user-data-dir=' + userData],
+      env: {
+        ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
+        AIXEL_LIBRARY: root, PATH: bin + ':' + (process.env.PATH ?? ''),
+        AIXEL_SKETCH_TEST_CLI: resolve('tests/fixtures/fake-cli.mjs'),
+        FAKE_PLAN: JSON.stringify({ sketch: [{ png: fixture + '.png', json: fixture + '.json' }] })
+      }
+    })
+    try {
+      const page = await app.firstWindow()
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
+      await button('그림으로 새 몸 틀').click()
+      const form = page.getByRole('form', { name: '몸 그림 요청' })
+      await form.getByLabel('몸 틀 이름').fill('사람형 우체부')
+      await form.getByLabel('몸 설명').fill('정면에서 보는 우체부')
+      await button('사람형 · 정면 T자').click()
+      await button('1장').click()
+      await button('몸 그림 요청').click()
+      const choices = page.getByRole('region', { name: '몸 그림 후보' })
+      const candidate = choices.getByRole('radio', { name: '실행 1 후보 1 고르기', exact: true })
+      await expect(candidate).toBeEnabled({ timeout: 20_000 })
+      await candidate.check()
+      await button('이 그림으로 몸 틀 초안').click()
+      await expect(page.getByRole('heading', { name: '몸 틀 · 편집기' })).toBeVisible()
+      const parts = page.getByRole('navigation', { name: '부위 나무' })
+      for (const label of ['위팔', '아래팔', '손', '위다리', '아래다리', '발']) {
+        await expect(parts.getByRole('button', { name: label + ' (좌우)', exact: true })).toBeVisible()
+      }
+      await expect(parts).not.toContainText(/왼쪽|오른쪽/)
+    } finally {
       await app.close()
     }
   } finally {

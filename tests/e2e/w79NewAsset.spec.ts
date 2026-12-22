@@ -72,6 +72,7 @@ async function assetNamed(lib: Library, name: string) {
 }
 
 async function selectStyle(page: Page, name: string | RegExp) {
+  if (!await styleButton(page).isVisible()) await page.locator('#new-create-settings > summary').click()
   await styleButton(page).click()
   await page.getByRole('group', { name: '고를 화풍' }).getByRole('button', { name }).click()
 }
@@ -91,6 +92,7 @@ test('게임 기본 화풍의 과거 판, 자세 참고, 붙여넣기, 화풍 �
       await expect(tab(page, '화풍')).toHaveAttribute('aria-selected', 'true')
 
       await openNewAsset(page)
+      await page.locator('#new-create-settings > summary').click()
       await page.locator('#new-profile').selectOption('quarter')
       await expect(styleButton(page)).toContainText('먹선 1판')
       await expect(page.locator('#new-style-status')).toContainText('게임 기본')
@@ -152,6 +154,7 @@ test('게임 기본 화풍의 과거 판, 자세 참고, 붙여넣기, 화풍 �
       await backToLibrary(page)
       await openNewAsset(page)
       await expect(page.getByLabel('마네킹 자세 참고')).not.toBeChecked()
+      await page.locator('#new-create-settings > summary').click()
       for (const method of ['내 그림 가져오기', '3D']) {
         await button(page, method).click()
         await expect(styleButton(page)).toBeDisabled()
@@ -188,6 +191,7 @@ test('게임 기본 화풍의 과거 판, 자세 참고, 붙여넣기, 화풍 �
       await backToLibrary(page)
       await openNewAsset(page)
       await button(page, '캐릭터').click()
+      await page.locator('#new-create-settings > summary').click()
       await page.locator('#new-profile').selectOption('quarter')
       await expect(styleButton(page)).toContainText('먹선 1판')
       await button(page, '사람형 (두발)').click()
@@ -247,6 +251,7 @@ test('묶음 화풍과 줄별 예외, 대기열, 생성·전송·실행 실패�
         }, { create: STAGE_SETUP_IPC.createCharacter, start: RUN_IPC.start, batchRuns: RUN_IPC.batchRuns })
 
         await openNewAsset(page)
+        await page.locator('#new-create-settings > summary').click()
         await page.locator('#new-profile').selectOption('quarter')
         await button(page, '여러 개 한꺼번에').click()
         await expect(styleButton(page)).toContainText('먹선 1판')
@@ -466,6 +471,7 @@ test('게임 기본 화풍을 기다리는 줄이 있으면 묶음을 만들기 
         await page.getByLabel(`${index + 1}번째 요청 글`).fill('녹슨 투구의 경비병')
       }
       await page.getByLabel('2번째 화풍').selectOption({ label: '새 먹선 2판' })
+      await page.locator('#new-create-settings > summary').click()
       await page.locator('#new-profile').selectOption('quarter')
       const batchMake = button(page, /^2개 만들기/)
       await expect(page.locator('#new-asset-why')).toHaveText('게임 기본 화풍 읽는 중')
@@ -482,6 +488,63 @@ test('게임 기본 화풍을 기다리는 줄이 있으면 묶음을 만들기 
       expect(await readAssetStyleSnapshot(await assetNamed(fixture.library, '묶음 화풍 줄'))).toBeNull()
       expect(await readAssetStyleSnapshot(await assetNamed(fixture.library, '개별 화풍 줄')))
         .toMatchObject({ styleId: latest.styleId, version: 2 })
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('새 캐릭터의 팔 끝을 끌어 시안 요청에 보냅니다', async () => {
+  const fixture = await lnFixture('새 캐릭터 팔 자세')
+  try {
+    await writeFile(join(libraryPaths.profiles(fixture.library.root), 'quarter.json'), JSON.stringify({
+      schemaVersion: 1, gameId: 'quarter', version: 1, view: 'top', camera: 'quarter', referenceHeight: 48,
+      tileSize: null, palette: null, style: null, characters: [], items: []
+    }))
+    await fixture.ai.setPlan({ designFiles: drawings })
+    await fixture.run(async (page) => {
+      await openNewAsset(page)
+      await page.locator('#new-create-settings > summary').click()
+      await page.locator('#new-profile').selectOption('quarter')
+      await page.locator('#new-create-settings > summary').click()
+      await nameField(page).fill('팔을 들어 길을 가리키는 기사')
+      await requestField(page).fill('철갑을 입고 길을 안내하는 기사')
+      const pose = page.getByRole('group', { name: '초기 자세' })
+      const handle = button(page, '오른팔 끝 끌기')
+      await expect(handle).toBeVisible()
+      await handle.scrollIntoViewIfNeeded()
+      const center = async () => {
+        const box = (await handle.boundingBox())!
+        return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+      }
+      const start = await center()
+      const shots = process.env.AIXEL_E2E_SHOTS
+      if (shots) await page.screenshot({ path: join(shots, 'new-arm-before.png') })
+      await page.mouse.move(start.x, start.y)
+      await page.mouse.down()
+      await page.mouse.move(start.x + 18, start.y - 36, { steps: 5 })
+      await expect.poll(async () => (await center()).y).toBeLessThan(start.y - 8)
+      await page.keyboard.press('Escape')
+      await page.mouse.up()
+      await expect.poll(center).toEqual(start)
+      await expect(pose.getByRole('button', { name: '팔 벌리기' })).toHaveAttribute('aria-pressed', 'true')
+
+      await page.mouse.move(start.x, start.y)
+      await page.mouse.down()
+      await page.mouse.move(start.x + 18, start.y - 36, { steps: 5 })
+      await page.mouse.up()
+      await pose.getByText('자세 안내', { exact: true }).click()
+      await expect(pose.getByText('가이드 그림에 맞춰 두 팔과 팔꿈치의 각도를 유지합니다.', { exact: false })).toBeVisible()
+      await pose.getByText('자세 안내', { exact: true }).click()
+      await expect(pose.getByRole('button', { name: '팔 벌리기' })).toHaveAttribute('aria-pressed', 'false')
+      if (shots) await page.screenshot({ path: join(shots, 'new-arm-after.png') })
+      await make(page).click()
+      await expect.poll(() => listAssetIds(fixture.library)).toHaveLength(1)
+      const asset = await assetNamed(fixture.library, '팔을 들어 길을 가리키는 기사')
+      expect(asset.meta.initialPose).toMatchObject({ base: 't', angles: { 'arm_l_up.spread': 90 } })
+      expect(asset.meta.initialPose).not.toMatchObject({ angles: { 'arm_r_up.spread': 90, 'arm_r_up.raise': 0, 'arm_r_lo.bend': 0 } })
+      await expect.poll(async () => (await readCandidates(asset)).length, { timeout: 15_000 }).toBe(3)
+      expect(JSON.stringify(await fixture.calls())).toContain('-arm-pose.png')
     })
   } finally {
     await fixture.dispose()

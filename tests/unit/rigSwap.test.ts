@@ -54,7 +54,8 @@ describe('몸 설정 전환', () => {
   it('옛 설정을 읽을 때 쓰지 않고, 바꾼 뒤 이전 판과 손수정 작업본을 복원한다', async () => {
     const lib = await tempLibrary()
     const { asset } = await createCharacter(lib.root, {
-      gameId: null, name: '시험 캐릭터', request: '사람', partRig: 'biped', initialPose: 't'
+      gameId: null, name: '시험 캐릭터', request: '사람', partRig: 'biped', initialPose: 't',
+      composition: { range: 'full', face: 'absent' }
     })
     const target = { root: lib.root, assetId: asset.meta.assetId }
     const metaPath = assetPaths.meta(asset.dir)
@@ -84,6 +85,7 @@ describe('몸 설정 전환', () => {
     await expect(later.commitVersion('human')).rejects.toThrow('몸 설정이 바뀌었습니다.')
     const changed = await openAsset(lib, target.assetId)
     expect(changed.meta.partRig).toBe('quadruped')
+    expect(changed.meta.composition).toEqual(asset.meta.composition)
     expect((await new StageStore(changed, '04-touch').latestVersion())?.documentHash).toBe(before.documentHash)
     expect(await new StageStore(changed, '05-joints').hasDraft()).toBe(false)
     expect((await snapshot(changed)).choices).toEqual({})
@@ -92,6 +94,7 @@ describe('몸 설정 전환', () => {
     await switchRigConfiguration(target, { expected: 2, restore: 1 })
     const restored = await openAsset(lib, target.assetId)
     expect(restored.meta.initialPose).toBe('t')
+    expect(restored.meta.composition).toEqual(asset.meta.composition)
     expect(await new StageStore<PixelDocument>(restored, '05-joints').readDraft()).toEqual(draft)
     expect((await snapshot(restored)).choices.mode).toEqual(mode)
     expect(await hasSavedBlocks(restored)).toBe(true)

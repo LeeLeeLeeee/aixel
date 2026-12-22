@@ -1,3 +1,4 @@
+import type { BodyPlanRef } from './bodyPlan'
 import type { BodyGameSize } from './bodySize'
 import type { MannequinFit, MannequinTemplateId } from './mannequin'
 import type { MannequinLibraryDoc } from './mannequinMotion'
@@ -173,7 +174,7 @@ export interface BodyPlanSketchSource {
 export type BodyPlanEdit =
   | { type: 'label'; label: string }
   | { type: 'body'; id: string; min: number; max: number; value: number }
-  | { type: 'size'; part: string; length: number; thick: number }
+  | { type: 'size'; part: string; length: number; thick: number; axis?: 'length' | 'thick' }
   /** W75 size: the plan's game size (bodySize.ts); null takes it away (키 ×1, as 사람형). */
   | { type: 'gameSize'; size: BodyGameSize | null }
   | BodyPlanStructureEdit
@@ -191,8 +192,8 @@ type Reply<T> = { ok: true; value: T } | { ok: false; error: string }
 
 export interface AixelMannequinLibraryApi {
   list(root: string, withRemoval?: boolean): Promise<Reply<MannequinLibraryItem[]>>
-  startMotion(root: string, defaultId: string): Promise<Reply<string>>
-  startPoseSet(root: string, plan: MannequinTemplateId): Promise<Reply<string>>
+  startMotion(root: string, start: string | BodyPlanRef): Promise<Reply<string>>
+  startPoseSet(root: string, plan: MannequinTemplateId | BodyPlanRef): Promise<Reply<string>>
   remove(root: string, kind: MannequinDocKind, id: string): Promise<Reply<void>>
   open(root: string, kind: MannequinDocKind, id: string): Promise<Reply<MannequinDocView>>
   act(root: string, kind: MannequinDocKind, id: string, action: MannequinDocAction): Promise<Reply<MannequinDocView>>

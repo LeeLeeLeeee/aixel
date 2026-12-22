@@ -1,10 +1,11 @@
+import { useDragFrames } from './useDragFrames'
 /**
  * M10b 자세 모음과 모형 동작 편집기. The same part editing as the 모형 stage (part tree, 3D view with one ring per
  * angle, number fields, ranges, undo), on a library document: a 자세 모음 (one pose at a time) or a 모형 동작 (one key
  * cut at a time, with the cut strip, key fields, stepped playback and 「PNG로 저장」).
  */
 import { shortcutKey } from '../common/shortcutKey'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Matrix4, Vector3, type Object3D } from 'three'
 import { keptPose, motionGround, motionPose, rootCellsPerUnit } from '../../shared/bodyMotion'
 import { ro } from '../../shared/korean'
@@ -20,9 +21,12 @@ import {
   EASES, EASE_WORDS, MS_LIMIT, WEAPON_ANGLE_LIMIT, copyToOtherSide, cutPose, cutStarts, flipPose, motionLength, newCutId, otherSideLabel, previewFit,
   type MotionDoc, type MotionWave, type PoseEntry, type PoseSetDoc
 } from '../../shared/mannequinMotion'
+import { createFootHold, createMannequinReach, reachParts, reachPosition } from '../../shared/mannequinReach'
 import { cutRgba, motionForSheet, sheetFrame } from '../../shared/mannequinSheet'
 import { followsValues, remadeMotion, templateById, valueLine } from '../../shared/motionTemplates'
 import type { Crumb } from '../common/TopBar'
+import { LibraryEditorFrame } from '../library/LibraryEditorFrame'
+import { SelectionInspector } from '../common/SelectionInspector'
 import { EditorHeader } from '../editor/Editor'
 import { NumberField, OnOff } from '../scene/SceneFields'
 import type { Orbit, RingTurn } from './mannequinView'
@@ -34,8 +38,8 @@ import '../scene/sceneEditor.css'
 import './mannequinEditor.css'
 import './poseMotion.css'
 import { modeHelp } from './modeHelp'
+import { pixelFrame, pixelZoom, usePixelPanel } from './pixelFrame'
 
-const ZOOM_BOX = 200
 /** M15a: values picked from named steps instead of number fields. */
 const MS_STEPS: Step<number>[] = [80, 90, 100, 120, 150, 200].map((n) => ({ text: String(n), value: n }))
 /** W56b: a cut's 무기 각도 from the hand (+ counter-clockwise on screen). */
@@ -66,7 +70,13 @@ function poseWords(ref: BodyPlanRef, before: MannequinPose, after: MannequinPose
   return `${info.partLabel} ${info.label} ${numberText(before[changed[0]] ?? 0)}${info.unit} → ${numberText(after[changed[0]] ?? 0)}${info.unit}`
 }
 
+const poseMoved = (before: MannequinPose, after: MannequinPose): boolean =>
+  [...new Set([...Object.keys(before), ...Object.keys(after)])].some((key) => Math.abs((after[key] ?? 0) - (before[key] ?? 0)) > 0.0001)
+
+type FootHold = (pose: MannequinPose, previous: MannequinPose) => MannequinPose
+
 interface DragStart {
+  hold: FootHold | null
   pose: MannequinPose
   standIn: Vector3
   /** World → the part's parent frame (rotation only), for moving a part. */
@@ -86,7 +96,7 @@ export function fromCharacterLine(name: string): string {
   return `고친 키는 판 확정 뒤 「${name}」에서 다시 만들어야 컷에 들어갑니다.`
 }
 
-export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack, poseCopy }: {
+export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack, poseCopy, libraryBack }: {
   poseCopy?: { cutId: string; direction: string; elevation: number }
   root: string
   kind: MannequinDocKind
@@ -99,10 +109,12 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
    */
   from?: { name: string; crumbs: Crumb[] }
   onBack: () => void
+  libraryBack?: () => void
 }): React.JSX.Element {
   const [view, setView] = useState<MannequinDocView | null>(null)
   const [busy, setBusy] = useState(false)
   const busyRef = useRef(false)
+  const leaveAfterSave = useRef<(() => void) | null>(null)
   const [error, setError] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
   const [angleProblems, setAngleProblems] = useState<Record<string, string | null>>({})
@@ -110,7 +122,12 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
   const moreButton = useRef<HTMLButtonElement>(null)
   const [dragging, setDragging] = useState(false)
   const [preview, setPreview] = useState<MannequinPose | null>(null)
-  const [selected, setSelected] = useState(ROOT)
+  const [selected, setSelected] = useState<string | null>(null)
+  const [partsOpen, setPartsOpen] = useState(true)
+  const [pins, setPins] = useState<{ cut?: string; points: Map<string, Vector3> }>({ points: new Map() })
+  const reachFrames = useDragFrames()
+  const gizmoFrames = useDragFrames()
+  const reachDrag = useRef<{ pointer: number; x: number; y: number; reach: NonNullable<ReturnType<typeof createMannequinReach>>; last: MannequinPose | null; hold: FootHold | null; released?: boolean } | null>(null)
   const [mode, setMode] = useState<'rotate' | 'translate'>('rotate')
   const [ring, setRing] = useState<string | null>(null)
   const [orbit, setOrbit] = useState<Orbit>({ azimuth: poseCopy ? DIRECTION_AZIMUTH[poseCopy.direction] : 315, elevation: poseCopy?.elevation ?? 15, zoom: 1 })
@@ -146,7 +163,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
   const templateVersion = doc?.templateVersion ?? 1
   const ref: BodyPlanRef = useMemo(() => ({ template: templateId, templateVersion }), [templateId, templateVersion])
   const template = bodyPlanFor(ref)
-  const part: PartDef | null = selected === ROOT ? null : partDef(template, selected) ?? null
+  const part: PartDef | null = selected === ROOT || selected === null ? null : partDef(template, selected) ?? null
   const partLabel = part?.label ?? ROOT_LABEL
   const partAngles = part ? part.angles.filter((angle) => !motion || angle.name !== 'spin') : rootAngles()
   const ringAngle = partAngles.find((a) => a.name === ring) ?? partAngles[0] ?? null
@@ -160,9 +177,11 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
     setError('')
     try {
       await work()
+      leaveAfterSave.current?.()
     } catch (e) {
       setError(message(e))
     } finally {
+      leaveAfterSave.current = null
       busyRef.current = false
       setBusy(false)
     }
@@ -187,6 +206,16 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
     void perform(async () => {
       const result = await window.aixelMannequinLibrary.act(root, kind, id, action)
       if (!result.ok) throw new Error(result.error)
+      if (footPins?.size && (action.type === 'edit' || action.type === 'undo' || action.type === 'redo')) {
+        const points = pinsAt(result.value.document)
+        if (action.type === 'undo' || action.type === 'redo') {
+          setPins({ cut: angleTarget, points })
+          setProblem(null)
+        } else if ([...footPins].some(([part, target]) => (points.get(part)?.distanceTo(target) ?? Infinity) > 0.002)) {
+          setPins({ points: new Map() })
+          setProblem('자세나 바닥이 바뀌어 발 위치 고정이 풀렸습니다.')
+        }
+      }
       setView(result.value)
       if (kind === 'poses') setSetView2(result.value)
       await readItems()
@@ -241,13 +270,16 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
     : 'step'
   const entry: PoseEntry | null = poseSet ? poseSet.poses.find((p) => p.id === poseId) ?? poseSet.poses[0] ?? null : null
   const angleTarget = cut?.id ?? entry?.id
+  const footPins = pins.cut === angleTarget ? pins.points : null
   useEffect(() => setAngleProblems({}), [angleTarget, selected])
+  useEffect(() => setPins({ points: new Map() }), [angleTarget, previewId])
   const angleProblem = Object.values(angleProblems).find((message) => message !== null)
-  const current: MannequinPose = motion ? cutPose(motion, cutIndex) : entry?.pose ?? {}
+  const current = useMemo<MannequinPose>(() => motion ? cutPose(motion, cutIndex) : entry?.pose ?? {}, [motion, cutIndex, entry])
   const shown = preview ?? current
   const where = motion && cut ? `컷 ${cutIndex + 1}` : entry ? entry.name : ''
-  const editWhy = busy ? '저장 중' : !view ? '읽는 중' : playing ? '재생 중 · 고치기 잠김'
+  const editLock = !view ? '읽는 중' : playing ? '재생 중 · 고치기 잠김'
     : motion && !isKey ? `계산 컷 ${cutIndex + 1}` : poseSet && !entry ? '자세 없음' : null
+  const editWhy = busy ? '저장 중' : editLock
 
   const withPose = (pose: MannequinPose, note?: string | null): MotionDoc | PoseSetDoc | null => {
     if (motion && cut) {
@@ -258,7 +290,8 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
     if (poseSet && entry) return { ...poseSet, poses: poseSet.poses.map((p) => (p.id === entry.id ? { ...p, pose } : p)) }
     return null
   }
-  const commitPose = (pose: MannequinPose, words?: string): void => {
+  const commitPose = (requested: MannequinPose, words?: string): void => {
+    const pose = withFixedFeet(requested, current)
     const next = withPose(pose)
     if (!next) return setPreview(null)
     if (JSON.stringify(pose) === JSON.stringify(current)) return setPreview(null)
@@ -276,8 +309,8 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
   const sampled = useMemo(() => motion ? motionPose(baseFit, motion, cutIndex, shown) : shown, [baseFit, motion, cutIndex, shown])
   const fit: MannequinFit = useMemo(() => ({ ...baseFit, rest: sampled }), [baseFit, sampled])
   const model = useMemo(() => posedModel(baseFit, sampled, ground), [baseFit, sampled, ground])
-  const latest = useRef(fit)
-  latest.current = fit
+  const latest = useRef({ fit, model })
+  latest.current = { fit, model }
   // The key pose and, for a rootYCells motion, its cells per 키 unit: a drag saves into these (keptPose).
   const keyNow = useRef({ kept: shown, cellsPerUnit: null as number | null })
   keyNow.current = { kept: shown, cellsPerUnit: motion?.rootYCells ? rootCellsPerUnit(baseFit) : null }
@@ -301,6 +334,52 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
   const frame = useMemo(() => sheetFrame(baseFit, sampledPreview ? [...allPoses, sampledPreview] : allPoses, canvas, ground), [baseFit, allPoses, sampledPreview, canvas, ground])
   const outsideCuts = motion ? frame.outside.filter((i) => i < motion.cuts.length).map((i) => i + 1) : []
 
+  const pinsAt = (document: MotionDoc | PoseSetDoc): Map<string, Vector3> => {
+    const points = new Map<string, Vector3>()
+    if (!footPins?.size) return points
+    const index = document.kind === 'motion' ? document.cuts.findIndex(({ id }) => id === angleTarget) : -1
+    const pose = document.kind === 'motion' ? (index < 0 ? null : motionPose(baseFit, document, index))
+      : document.poses.find(({ id }) => id === angleTarget)?.pose
+    if (!pose) return points
+    const posed = posedModel(baseFit, pose, document.kind === 'motion' ? motionGround(document) : 'floor')
+    for (const part of footPins.keys()) {
+      const at = reachPosition(posed, { part, at: 'tip' })
+      if (at) points.set(part, at)
+    }
+    return points
+  }
+
+  const withFixedFeet = (pose: MannequinPose, fallback: MannequinPose): MannequinPose => {
+    if (!footPins?.size) return pose
+    let kept = pose
+    const sample = (raw: MannequinPose): MannequinPose => motion ? motionPose(baseFit, motion, cutIndex, raw) : raw
+    const holds = (model: PosedModel): boolean => [...footPins].every(([part, target]) =>
+      (reachPosition(model, { part, at: 'tip' })?.distanceTo(target) ?? Infinity) <= 0.002)
+    if (holds(posedModel(baseFit, sample(kept), ground))) return pose
+    for (let pass = 0; pass < 3; pass++) {
+      for (const [part, target] of footPins) {
+        const before = sample(kept)
+        const reach = createMannequinReach(baseFit, before, { part, at: 'tip' }, ground, kept)
+        if (!reach) continue
+        const { pose: solved } = reach.aim(target)
+        kept = keptPose(kept, before, solved, Object.keys(solved), keyNow.current.cellsPerUnit).pose
+      }
+      if (holds(posedModel(baseFit, sample(kept), ground))) return kept
+      if (footPins.size === 1) break
+    }
+    setProblem('발 위치 고정 · 닿을 수 있는 곳에서 멈춤')
+    return fallback
+  }
+  const startFootHold = (fixedHeight = false): FootHold | null => {
+    if (!footPins?.size) return null
+    const sample = (raw: MannequinPose): MannequinPose => motion ? motionPose(baseFit, motion, cutIndex, raw) : raw
+    const hold = createFootHold(baseFit, current, sample, ground, footPins, fixedHeight)
+    return (pose, previous) => {
+      const next = hold(pose, previous)
+      if (next === previous) setProblem('발 위치 고정 · 닿을 수 있는 곳에서 멈춤')
+      return next
+    }
+  }
   const selectedRef = useRef(selected)
   selectedRef.current = selected
   const modeRef = useRef(mode)
@@ -310,9 +389,23 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
   const lockRef = useRef(editWhy)
   lockRef.current = editWhy
 
+  const previewDrag = (start: DragStart, pose: MannequinPose): void => {
+    if (!start.hold) {
+      start.last = pose
+      setPreview(pose)
+      return
+    }
+    gizmoFrames.move(() => {
+      const previous = start.last ?? start.kept
+      start.last = start.hold?.(pose, previous) ?? pose
+      setPreview(start.last)
+      return poseMoved(previous, start.last)
+    })
+  }
+
   const onDrag = useCallback((standIn: Object3D, turned: RingTurn): void => {
     const start = dragStart.current
-    const now = latest.current
+    const { fit: now } = latest.current
     if (!start || lockRef.current) return
     const t = bodyPlanFor(now)
     const pid = selectedRef.current === ROOT ? null : selectedRef.current
@@ -323,9 +416,8 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
       if (!name || !angle || turned.axis !== angle.axis) return
       const key = `${pid ?? ROOT}.${name}`
       const { rest, stopped } = ringValue({ ...now, rest: start.pose }, pid, name, start.pose[key] ?? 0, turned.degrees, turned.snap)
-      start.last = keptPose(start.kept, start.pose, rest, [key], start.cellsPerUnit).pose
-      setPreview(start.last)
       setProblem(stopped ? `${stopped} · 끝에서 멈춤` : null)
+      previewDrag(start, keptPose(start.kept, start.pose, rest, [key], start.cellsPerUnit).pose)
       return
     }
     standIn.updateMatrixWorld(true)
@@ -333,70 +425,205 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
     // Every value comes from the pose taken when the drag began (the 모형 editor builds on its current fit instead).
     const { rest, stopped } = def ? partMove(start.pose, start.pose, def, delta.applyMatrix4(start.toParent)) : rootMove(start.pose, start.pose, delta)
     const axes = (['x', 'y', 'z'] as const).map((axis) => `${pid ?? ROOT}.${axis}`)
+    const pinnedHeight = !def && start.hold && start.cellsPerUnit === null
+    const startHeight = start.pose['root.y'] ?? 0
+    if (!def && start.cellsPerUnit === null && (pinnedHeight || startHeight < 0)) {
+      const max = ROOT_MOVE.y[1]
+      rest['root.y'] = Math.min(max, Math.max(pinnedHeight ? -max : startHeight, startHeight + delta.y))
+    }
     const kept = keptPose(start.kept, start.pose, rest, axes, start.cellsPerUnit)
-    start.last = kept.pose
-    setPreview(kept.pose)
     // A rootYCells height has its own range in cells; below the floor the common root words would say 「배」.
     const cellsStop = !def && start.cellsPerUnit !== null && (kept.stopped || (start.pose['root.y'] ?? 0) + delta.y < ROOT_MOVE.y[0])
-    const why = cellsStop ? '바닥에서 띄우기 · 0–2픽셀' : stopped
+    const why = cellsStop ? '바닥에서 띄우기 · 0–2픽셀' : pinnedHeight && delta.y !== 0 ? null : stopped
     setProblem(why ? `${why} · 끝에서 멈춤` : null)
-  }, [])
+    previewDrag(start, kept.pose)
+  }, [gizmoFrames])
 
   const viewport = useMannequinViewport({
     dragStart: () => {
       setDragging(true)
-      const now = latest.current
+      const { fit: now, model: posed } = latest.current
       const pid = selectedRef.current === ROOT ? null : selectedRef.current
-      const posed = posedModel(now)
       const parent = parentFrame(now, posed, now.rest, pid)
       const world = pid ? posed.world.get(pid) ?? parent : parent
       dragStart.current = {
         pose: now.rest, standIn: new Vector3().setFromMatrixPosition(world), toParent: new Matrix4().extractRotation(parent).invert(),
-        ...keyNow.current, last: null
+        ...keyNow.current, last: null, hold: startFootHold(!pid && modeRef.current === 'translate' && keyNow.current.cellsPerUnit === null)
       }
     },
     drag: onDrag,
     dragEnd: () => {
-      setDragging(false)
       const start = dragStart.current
-      dragStart.current = null
-      if (start && !lockRef.current) commitRef.current(start.last ?? start.kept)
+      gizmoFrames.finish(() => {
+        setDragging(false)
+        dragStart.current = null
+        if (start && !lockRef.current) commitRef.current(start.last ?? start.kept)
+      })
     }
   })
   const { viewer, viewSize } = viewport
 
   useEffect(() => viewer.current?.setModel(model, selected === ROOT ? null : selected), [model, selected])
+  const fitIdentity = view ? `${templateId}/${templateVersion}/${previewModel?.assetId ?? ''}` : ''
+  useEffect(() => {
+    if (fitIdentity) viewer.current?.fitModel()
+  }, [viewer, fitIdentity, more])
+  const [fitCount, setFitCount] = useState(0)
+  const fitView = (): void => {
+    viewer.current?.fitModel()
+    setOrbit((o) => ({ ...o, zoom: 1 }))
+    setFitCount((n) => n + 1)
+  }
   useEffect(() => viewer.current?.setOrbit(orbit), [orbit])
   useEffect(() => {
-    if (!dragging) viewer.current?.setGizmo(gizmoFor(fit, model, selected, mode, !!editWhy, ringAngle?.name ?? null))
+    if (!dragging) viewer.current?.setGizmo(selected ? gizmoFor(fit, model, selected, mode, !!editWhy, ringAngle?.name ?? null) : null)
   }, [fit, model, selected, mode, editWhy, ringAngle, dragging])
   useEffect(() => {
     // The canvas can take the pointer while keyboard focus is outside the editor.
     const cancelDrag = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape' || !dragStart.current) return
+      if (event.key !== 'Escape' || (!dragStart.current && !reachDrag.current)) return
       event.preventDefault()
       event.stopPropagation()
+      const gizmo = !!dragStart.current
+      gizmoFrames.cancel()
+      reachFrames.cancel()
       dragStart.current = null
+      reachDrag.current = null
+      reachStart.current = null
+      if (gizmo) viewer.current?.resetGizmo()
+      setDragging(false)
       setPreview(null)
       setProblem(null)
     }
     window.addEventListener('keydown', cancelDrag, true)
     return () => window.removeEventListener('keydown', cancelDrag, true)
-  }, [])
-  const [ringLabel, setRingLabel] = useState<{ x: number; y: number } | null>(null)
+  }, [viewer, gizmoFrames, reachFrames])
+  const [handles, setHandles] = useState<{ ring: { x: number; y: number } | null; tip: { x: number; y: number } | null }>({ ring: null, tip: null })
+  const reachPoint = useMemo(() => part ? { part: part.id, at: 'tip' as const } : null, [part])
   useEffect(() => {
     const v = viewer.current
-    if (!v || mode !== 'rotate' || !ringAngle || editWhy) return setRingLabel(null)
-    setRingLabel(v.project(new Vector3().setFromMatrixPosition(angleFrame(fit, model, fit.rest, selected === ROOT ? null : selected, ringAngle.name))))
-  }, [fit, model, selected, mode, editWhy, ringAngle, orbit, viewSize])
+    const ring = v && selected && mode === 'rotate' && ringAngle && !editWhy
+      ? v.project(new Vector3().setFromMatrixPosition(angleFrame(fit, model, fit.rest, selected === ROOT ? null : selected, ringAngle.name)))
+      : null
+    const endpoint = reachPoint && reachParts(template, reachPoint).some(({ angles }) => angles.some(({ name }) => name !== 'spin'))
+      ? reachPosition(model, reachPoint) : null
+    setHandles({ ring, tip: v && endpoint && !editLock ? v.project(endpoint) : null })
+  }, [fit, model, selected, mode, editWhy, editLock, ringAngle, orbit, viewSize, reachPoint, template, fitCount])
+  const tip = handles.tip
+  const canPin = !!part && (template.contactWays ? template.contactWays[part.id] === 'plant' : template.contacts.includes(part.id))
+  const togglePin = (): void => {
+    if (!reachPoint) return
+    const points = new Map(footPins)
+    if (!points.delete(reachPoint.part)) {
+      const at = reachPosition(model, reachPoint)
+      if (at) points.set(reachPoint.part, at)
+    }
+    setPins({ cut: angleTarget, points })
+    setProblem(null)
+  }
+  const reachAt = (reach: NonNullable<ReturnType<typeof createMannequinReach>>, dx: number, dy: number, animate = false): { pose: MannequinPose; settling: boolean } | null => {
+    const delta = viewer.current?.planeDelta(dx, dy)
+    if (!delta) return null
+    const target = reach.origin.clone().add(delta)
+    const { pose, stopped, settling } = animate ? reach.step(target) : { ...reach.aim(target), settling: false }
+    const sampledStart = reachStart.current
+    if (!sampledStart) return null
+    setProblem(stopped ? '닿을 수 있는 곳에서 멈춤' : null)
+    return { pose: keptPose(sampledStart.kept, sampledStart.sampled, pose, Object.keys(pose), keyNow.current.cellsPerUnit).pose, settling }
+  }
+  const reachStart = useRef<{ kept: MannequinPose; sampled: MannequinPose } | null>(null)
+  const startReach = (): ReturnType<typeof createMannequinReach> => {
+    if (!reachPoint || editWhy || (footPins?.has(reachPoint.part) ?? false)) return null
+    reachStart.current = { kept: current, sampled }
+    return createMannequinReach(baseFit, sampled, reachPoint, ground, current)
+  }
+  const endReach = (pointer: number, save: boolean): void => {
+    const drag = reachDrag.current
+    if (!drag || drag.released || drag.pointer !== pointer) return
+    const finish = (): void => {
+      reachDrag.current = null
+      reachStart.current = null
+      setDragging(false)
+      if (save && drag.last) commitPose(drag.last)
+      else {
+        setPreview(null)
+        setProblem(null)
+      }
+    }
+    if (save) {
+      drag.released = true
+      reachFrames.finish(finish)
+    } else {
+      reachFrames.cancel()
+      finish()
+    }
+  }
+  const queuedTip = useRef<{ dx: number; dy: number } | null>(null)
+  useEffect(() => { queuedTip.current = null }, [angleTarget, selected, previewId])
+  const stepTip = (dx: number, dy: number): void => {
+    const reach = startReach()
+    if (!reach) return
+    const next = reachAt(reach, dx, dy)
+    reachStart.current = null
+    if (next) commitPose(next.pose)
+  }
+  useEffect(() => {
+    const queued = queuedTip.current
+    if (busy || !queued) return
+    queuedTip.current = null
+    stepTip(queued.dx, queued.dy)
+  })
+  const tipHandle = tip && reachPoint && !footPins?.has(reachPoint.part) ? (
+    <button key={selected} type="button" className="mq-reach-handle" aria-label={`${partLabel} 끝 끌기`} title="끝 끌기 · 방향키로 옮기기"
+      style={{ left: tip.x, top: tip.y }}
+      onPointerDown={(event) => {
+        if (event.button !== 0 || reachDrag.current) return
+        const reach = startReach()
+        if (!reach) return
+        event.currentTarget.setPointerCapture(event.pointerId)
+        reachDrag.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, reach, last: null, hold: startFootHold() }
+        setDragging(true)
+      }}
+      onPointerMove={(event) => {
+        const drag = reachDrag.current
+        if (!drag || drag.released || drag.pointer !== event.pointerId) return
+        const dx = event.clientX - drag.x, dy = event.clientY - drag.y
+        reachFrames.move(() => {
+          const next = reachAt(drag.reach, dx, dy, true)
+          if (!next) return false
+          const previous = drag.last ?? current
+          drag.last = drag.hold?.(next.pose, previous) ?? next.pose
+          setPreview(drag.last)
+          return next.settling || (!!drag.hold && poseMoved(previous, drag.last))
+        })
+      }}
+      onPointerUp={(event) => endReach(event.pointerId, true)}
+      onPointerCancel={(event) => endReach(event.pointerId, false)}
+      onLostPointerCapture={(event) => endReach(event.pointerId, false)}
+      onKeyDown={(event) => {
+        const delta = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key]
+        if (!delta || reachDrag.current) return
+        event.preventDefault()
+        const step = event.shiftKey ? 16 : 4
+        const dx = delta[0] * step, dy = delta[1] * step
+        if (!busyRef.current) return stepTip(dx, dy)
+        const queued = queuedTip.current
+        queuedTip.current = { dx: (queued?.dx ?? 0) + dx, dy: (queued?.dy ?? 0) + dy }
+      }} />
+  ) : null
 
   // ── 가이드 ──
 
-  const guideZoom = Math.max(1, Math.min(4, Math.floor(ZOOM_BOX / Math.max(frame.width, frame.height))))
+  const { panel: guidePanel, size: guideSize } = usePixelPanel()
+  const guideCells = useMemo(() => more
+    ? new ImageData(new Uint8ClampedArray(cutRgba(frame.fit, guidePose, frame.width, frame.height, joints, ground)), frame.width, frame.height)
+    : null, [frame, guidePose, joints, ground, more])
+  const guideFrame = useMemo(() => pixelFrame(guideCells, { x: 0, y: 0, width: frame.width, height: frame.height }),
+    [guideCells, frame.width, frame.height])
+  const guideZoom = pixelZoom(guideFrame, guideSize)
   useEffect(() => {
-    const cells = new ImageData(new Uint8ClampedArray(cutRgba(frame.fit, guidePose, frame.width, frame.height, joints, ground)), frame.width, frame.height)
-    drawScaled(cells, [[small.current, 1], [zoomed.current, guideZoom]])
-  }, [frame, guidePose, joints, guideZoom, ground])
+    if (guideCells) drawScaled(guideCells, [[small.current, 1], [zoomed.current, guideZoom, guideFrame]])
+  }, [guideCells, guideZoom, guideFrame])
 
   // ── 재생 ──
 
@@ -432,7 +659,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
   const stops = controls.length ? controlStops(template, shown) : []
   const previewValue = (key: string, value: number | null): void => {
     if (value === null) return setPreview(null)
-    setPreview({ ...shown, [key]: value })
+    setPreview(withFixedFeet({ ...current, [key]: value }, current))
   }
   const commitValue = (key: string, value: number): void => {
     const next = { ...current }
@@ -460,15 +687,9 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
   ) : <p className="dim-text pm-why">{partLabel} · 안 돌림 · 옮기기 가능</p>
   const moreFields = (
     <>
-      <div className="pm-actions" role="group" aria-label="손잡이 조작">
-        {(['rotate', 'translate'] as const).map((value) => (
-          <button key={value} type="button" className="ed-btn-sm" aria-pressed={mode === value}
-            onClick={() => { setMode(value); setProblem(null) }}>{modeHelp(value === 'translate' && part ? 'nudge' : value, !!part)}</button>
-        ))}
-      </div>
       <div className="mq-group">
         {keys.filter((k) => k.unit === '키').map((k) => k.key === 'root.y' && motion?.rootYCells
-          ? <ReadRow key={k.key} label={k.label} value={`${numberText(shown[k.key] ?? 0)}픽셀`} range="0–2픽셀" />
+          ? <ReadRow key={k.key} label="바닥에서 띄우기" value={`${numberText(shown[k.key] ?? 0)}픽셀`} range="0–2픽셀" />
           : <ReadRow key={k.key} label={k.label} value={heightText(shown[k.key] ?? 0)} range={rangeWords(k)} />)}
       </div>
       <p className="dim-text pm-why">길이·굵기·관절 자리 · 캐릭터의 모형에서 조절</p>
@@ -496,8 +717,11 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
   const flip = (): void => {
     const pose = flipPose(ref, current)
     // W56b: mirrored, the weapon turns the other way from the hand.
-    const next = motion && cut?.weaponAngle ? withPose(pose) : null
-    if (!next || next.kind !== 'motion' || !cut) return commitPose(pose, '좌우 뒤집기')
+    if (!motion || !cut?.weaponAngle) return commitPose(pose, '좌우 뒤집기')
+    const kept = withFixedFeet(pose, current)
+    if (kept === current && kept !== pose) return
+    const next = withPose(kept)
+    if (!next || next.kind !== 'motion') return
     edit({ ...next, cuts: next.cuts.map((c) => (c.id === cut.id ? { ...c, weaponAngle: -(c.weaponAngle ?? 0) } : c)) }, `${where} · 좌우 뒤집기`)
   }
   const copy = (): void => {
@@ -541,23 +765,16 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
   }
   const loadPose = (): void => {
     if (!chosen || !motion || !cut) return
-    const next: MotionDoc = { ...motion, keys: { ...motion.keys, [cut.id]: { pose: chosen.pose, ease: motion.keys[cut.id]?.ease ?? 'step', note: `자세: ${chosen.name}` } } }
-    edit(next, `컷 ${cutIndex + 1} · 자세 「${chosen.name}」 불러오기`)
+    const kept = withFixedFeet(chosen.pose, current)
+    if (kept === current && kept !== chosen.pose) return
+    const next = withPose(kept, `자세: ${chosen.name}`)
+    if (next) edit(next, `컷 ${cutIndex + 1} · 자세 「${chosen.name}」 불러오기`)
   }
   const saveWhy = busy ? '저장 중' : !panelDoc ? '자세 모음 읽는 중' : playing ? '재생 멈춤 먼저' : null
   const loadWhy = busy ? '저장 중' : playing ? '재생 멈춤 먼저' : !chosen ? '자세 고르기' : null
 
   const posePanel = kind === 'poses' && poseSet ? (
     <>
-      <div className="pm-list" role="list" aria-label="자세 목록">
-        {poseSet.poses.map((p) => (
-          <button key={p.id} type="button" role="listitem" className="pm-item" aria-pressed={p.id === entry?.id}
-            style={{ background: p.id === entry?.id ? '#262626' : 'transparent' }} onClick={() => { setPoseId(p.id); setPreview(null); setProblem(null) }}>
-            <span className="pm-item-name">{p.name}</span>
-            <span className="dim-text pm-item-note">{p.id === entry?.id ? '고름 · ' : ''}{p.note || '메모 없음'}</span>
-          </button>
-        ))}
-      </div>
       <div className="pm-actions">
         <button type="button" className="ed-btn-sm" disabled={!!saveWhy} onClick={() => {
           const added: PoseEntry = { id: newPoseId(poseSet.poses), name: `새 자세 ${poseSet.poses.length + 1}`, note: '', pose: {} }
@@ -575,29 +792,33 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
         }}>이름 바꾸기</button>
       </div>
     </>
-  ) : panelDoc ? (
-    <>
-      <label className="sc-field"><span>자세 모음</span>
-        <select value={setId ?? ''} onChange={(e) => { setSetId(e.target.value); setListPose(null) }}>
-          {sets.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-        </select>
-        <span />
-      </label>
-      <div className="pm-list" role="list" aria-label="자세 목록">
-        {panelDoc.poses.map((p) => (
-          <button key={p.id} type="button" role="listitem" className="pm-item" aria-pressed={p.id === listPose}
-            style={{ background: p.id === listPose ? '#262626' : 'transparent' }} onClick={() => setListPose(p.id)}>
-            <span className="pm-item-name">{p.name}</span>
-            <span className="dim-text pm-item-note">{p.id === listPose ? '고름 · ' : ''}{p.note || '메모 없음'}</span>
+  ) : null
+
+  const poseStrip = panelDoc ? (
+    <div className="pm-pose-strip" role="group" aria-label="자세 고르기">
+      {motion ? (
+        <div className="pm-pose-source">
+          <select aria-label="자세 모음" value={setId ?? ''} onChange={(e) => { setSetId(e.target.value); setListPose(null) }}>
+            {sets.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+          <button type="button" className="ed-btn-sm" disabled={!!loadWhy} title={loadWhy ?? undefined} onClick={loadPose}>이 컷에 불러오기</button>
+        </div>
+      ) : null}
+      <div className="pm-strip">
+        {panelDoc.poses.map((pose) => (
+          <button key={pose.id} type="button" className="pm-pose-tile" aria-pressed={pose.id === (motion ? listPose : entry?.id)}
+            disabled={busy || dragging} title={pose.note || pose.name}
+            onClick={() => {
+              if (motion) setListPose(pose.id)
+              else { setPoseId(pose.id); setPreview(null); setProblem(null) }
+            }}>
+            <PoseThumbnail fit={baseFit} pose={pose.pose} ground={ground} />
+            <span>{pose.name}</span>
           </button>
         ))}
       </div>
-      <div className="pm-actions">
-        <button type="button" className="ed-btn-sm" disabled={!!loadWhy} onClick={loadPose}>이 컷에 불러오기</button>
-        {loadWhy ? <span className="dim-text">{loadWhy}</span> : null}
-      </div>
-    </>
-  ) : <p className="dim-text">자세 모음 읽는 중</p>
+    </div>
+  ) : null
 
   // ── 컷 띠와 키 칸 ──
 
@@ -692,6 +913,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
     setCuts({ ...motion, keys: { ...motion.keys, [cut.id]: { pose: current, ease: 'step' } } }, `컷 ${cutIndex + 1} 고정`)
   }
 
+  const cutThumbnails = useMemo(() => motion?.cuts.map((_, i) => motionPose(baseFit, motion, i)) ?? [], [baseFit, motion])
   const strip = motion ? (
     <div className="pm-strip" role="list" aria-label="컷 띠">
       {motion.cuts.map((c, i) => {
@@ -699,6 +921,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
         return (
           <button key={c.id} type="button" role="listitem" className="pm-cut" aria-pressed={i === cutIndex} aria-label={`컷 ${i + 1}`}
             style={{ background: i === cutIndex ? '#333333' : '#1a1a1a' }} onClick={() => { pickCut(i); setPreview(null); setProblem(null) }}>
+            <PoseThumbnail fit={baseFit} pose={cutThumbnails[i]} ground={ground} />
             <span className="pm-cut-head">컷 {i + 1}{i === cutIndex ? ' · 고름' : ''}</span>
             <span className="pm-cut-line">{c.label || '이름 없음'}</span>
             <span className="pm-cut-line">{msDrag?.id === c.id ? msDrag.ms : c.ms}ms · {key ? i === 0 ? '첫 컷 · 고정' : '고정' : '계산'}</span>
@@ -846,11 +1069,6 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
   const resultWarning = saved?.outside.length ? `저장한 PNG에서 컷 ${saved.outside.join(', ')} 잘림` : null
   const viewRow = (
     <div className="pm-actions">
-      {VIEW_PRESETS.map((p) => (
-        <button key={p.label} type="button" className="ed-btn-sm" aria-pressed={sheetView.direction === p.direction && sheetView.elevation === p.elevation}
-          style={{ background: sheetView.direction === p.direction && sheetView.elevation === p.elevation ? '#404040' : 'transparent' }}
-          onClick={() => { setSheetView({ direction: p.direction, elevation: p.elevation }); setOrbit((o) => ({ ...o, azimuth: DIRECTION_AZIMUTH[p.direction], elevation: p.elevation })) }}>{p.label}</button>
-      ))}
       <label className="pm-inline">PNG 방향
         <select value={sheetView.direction} aria-label="방향" onChange={(e) => setSheetView((v) => ({ ...v, direction: e.target.value }))}>
           {Object.keys(DIRECTION_AZIMUTH).map((d) => <option key={d} value={d}>{DIRECTION_WORDS[d]}</option>)}
@@ -901,6 +1119,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
       moreButton.current?.focus()
       return
     }
+    if (dragging) return
     if (!(event.ctrlKey || event.metaKey) || shortcutKey(event) !== 'z' || typing || !view) return
     event.preventDefault()
     if (event.shiftKey ? !redoWhy : !undoWhy) act({ type: event.shiftKey ? 'redo' : 'undo', hash: view.hash })
@@ -909,42 +1128,74 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
   const title = kind === 'poses' ? '자세 모음' : '내 동작'
   const character = motion ? from?.name : undefined
 
-  return (
-    <div className={`app ed-app sc-app mq-app pm-app ${motion ? 'pm-motion' : 'pm-poses'}`} onKeyDown={key}>
-      <EditorHeader name={doc?.name ?? title} stage={title} onBack={onBack} crumbs={poseCopy ? [{ label: '자세', onClick: onBack }] : from?.crumbs}>
-        <span className="ed-state" role="status" title={saveState}>{saveState}</span>
-        <button type="button" className="ed-commit" disabled={confirmWhy !== null} title={confirmWhy ?? undefined}
-          onClick={() => view && act({ type: 'confirm', hash: view.hash })}>판 확정</button>
-        <button type="button" className="ed-btn-sm" disabled={!!undoWhy} title={undoWhy ?? view?.undoReason ?? undefined} onClick={() => view && act({ type: 'undo', hash: view.hash })}>되돌리기</button>
-        <button type="button" className="ed-btn-sm" disabled={!!redoWhy} title={redoWhy ?? view?.redoReason ?? undefined} onClick={() => view && act({ type: 'redo', hash: view.hash })}>다시 하기</button>
-        <button ref={moreButton} type="button" className="ed-btn-sm" aria-expanded={more} aria-controls="pm-more"
-          onClick={() => setMore((open) => !open)}>더 보기</button>
-      </EditorHeader>
-      <div className="ed-body mq-body pm-body">
-        <nav className="mq-parts" aria-label="부위">
-          <span className="mq-group-label">부위 · {template.label}</span>
-          {[{ id: ROOT, label: ROOT_LABEL, level: 0 }, ...template.parts.map((def) => ({ id: def.id, label: def.label, level: depth(def) }))].map((row) => (
-            <button key={row.id} type="button" className="mq-part" aria-pressed={row.id === selected} style={{ paddingLeft: 8 + row.level * 8,
-              background: row.id === selected ? '#262626' : 'transparent', color: row.id === selected ? '#ffffff' : '#a3a3a3' }}
-              onClick={() => { setSelected(row.id); setProblem(null) }}>
-              <span>{row.label}</span>
-              <span className="mq-part-state" aria-hidden="true">{row.id === selected ? '고름' : ''}</span>
-            </button>
-          ))}
-        </nav>
+  const leave = (open: () => void): boolean => {
+    if (busyRef.current) return false
+    if (dragStart.current || reachDrag.current) {
+      if (!gizmoFrames.flush() && !reachFrames.flush()) return false
+      if (busyRef.current) {
+        leaveAfterSave.current = open
+        return false
+      }
+      open()
+      return true
+    }
+    if ((preview || angleProblem) && !window.confirm('미리 보는 값을 취소하고 나갈까요?')) return false
+    open()
+    return true
+  }
+  const back = (): void => { leave(onBack) }
+  const toolbar = (
+    <div className="pm-toolbar" role="toolbar" aria-label="자세 편집 도구">
+      {(['rotate', 'translate'] as const).map((value) => (
+        <button key={value} type="button" className="ed-btn-sm" aria-pressed={mode === value} disabled={dragging}
+          onClick={() => { setMode(value); setProblem(null) }}>{modeHelp(value === 'translate' && part ? 'nudge' : value, !!part)}</button>
+      ))}
+      {VIEW_PRESETS.map((p) => (
+        <button key={p.label} type="button" className="ed-btn-sm" disabled={dragging} aria-pressed={sheetView.direction === p.direction && sheetView.elevation === p.elevation}
+          onClick={() => { setSheetView({ direction: p.direction, elevation: p.elevation }); setOrbit((o) => ({ ...o, azimuth: DIRECTION_AZIMUTH[p.direction], elevation: p.elevation })) }}>{p.label}</button>
+      ))}
+      <button type="button" className="ed-btn-sm" disabled={dragging} onClick={fitView}>맞춰 보기</button>
+      <button type="button" className="ed-btn-sm" disabled={dragging || !!undoWhy} title={undoWhy ?? view?.undoReason ?? undefined} onClick={() => view && act({ type: 'undo', hash: view.hash })}>되돌리기</button>
+      <button type="button" className="ed-btn-sm" disabled={dragging || !!redoWhy} title={redoWhy ?? view?.redoReason ?? undefined} onClick={() => view && act({ type: 'redo', hash: view.hash })}>다시 하기</button>
+      <span className="ed-state" role="status" title={saveState}>{saveState}</span>
+      <button type="button" className="ed-commit" disabled={dragging || confirmWhy !== null} title={confirmWhy ?? undefined}
+        onClick={() => view && act({ type: 'confirm', hash: view.hash })}>판 확정</button>
+      <button ref={moreButton} type="button" className="ed-btn-sm" aria-expanded={more} aria-controls="pm-more"
+        onClick={() => setMore((open) => !open)}>더 보기</button>
+    </div>
+  )
+  const editor = (
+    <div className="pm-work" onKeyDown={key}>
+      {character ? <button type="button" className="ed-btn-sm pm-back" onClick={back}>{character} 동작으로 돌아가기</button> : null}
+      {toolbar}
+      {angleProblem || problem || (!busy && view && editWhy) ? <p className="pm-check mq-problem" role="status">{angleProblem ?? problem ?? editWhy}</p> : null}
+      <div className="ed-body mq-body pm-body" data-more={more}>
+        <div className="mq-part-rail" data-open={partsOpen}>
+          <button type="button" className="ed-btn-sm mq-parts-toggle" aria-controls="pm-parts" aria-expanded={partsOpen} onClick={() => setPartsOpen((value) => !value)}>부위</button>
+          <nav id="pm-parts" className="mq-parts" aria-label="부위" hidden={!partsOpen}>
+            <span className="mq-group-label">{template.label}</span>
+            {[{ id: ROOT, label: ROOT_LABEL, level: 0 }, ...template.parts.map((def) => ({ id: def.id, label: def.label, level: depth(def) }))].map((row) => (
+              <button key={row.id} type="button" className="mq-part" aria-pressed={row.id === selected} title={row.label} style={{ paddingLeft: 8 + Math.min(3, row.level) * 4,
+                background: row.id === selected ? '#262626' : 'transparent', color: row.id === selected ? '#ffffff' : '#a3a3a3' }}
+                onClick={() => { setSelected(row.id); setProblem(null) }}>
+                <span>{row.label}</span>
+              </button>
+            ))}
+          </nav>
+        </div>
         <section className="pm-center">
           <MannequinViewport viewport={viewport} setOrbit={setOrbit} tabIndex={0} onPick={(hit) => { setSelected(hit); setProblem(null) }}
-            label={`${partLabel} · ${modeHelp(mode === 'translate' && part ? 'nudge' : mode, !!part)}`}
-            ring={ringLabel && ringAngle ? { at: ringLabel, text: `${numberText(shown[`${part?.id ?? ROOT}.${ringAngle.name}`] ?? 0)}°` } : null} />
+            onEmptyPick={() => { setSelected(null); setProblem(null) }}
+            label={selected ? `${partLabel} · ${modeHelp(mode === 'translate' && part ? 'nudge' : mode, !!part)}` : undefined}
+            note={footPins?.size ? `고정한 발 ${footPins.size}개` : undefined}
+            ring={handles.ring && ringAngle ? { at: handles.ring, text: `${numberText(shown[`${part?.id ?? ROOT}.${ringAngle.name}`] ?? 0)}°` } : null}>
+            {tipHandle}
+          </MannequinViewport>
         </section>
-        <aside className="ed-side">
-          <section className="ed-side-sec pm-props">
-            {character ? <button type="button" className="ed-btn-sm pm-back" style={{ minHeight: 36 }} onClick={onBack}>{character} 동작으로 돌아가기</button> : null}
-            <h2>{entry ? `${entry.name} · ${partLabel}` : partLabel}</h2>
-            <div className="mq-fields">{angles}</div>
-            <p className="dim-text pm-why mq-problem">{angleProblem ?? problem ?? (!busy && view ? editWhy : null) ?? ''}</p>
-          </section>
-        </aside>
+        <SelectionInspector className="pm-props" selection={selected} title={entry ? `${entry.name} · ${partLabel}` : partLabel}>
+          {canPin ? <button type="button" className="ed-btn-sm pm-pin" aria-pressed={!!part && !!footPins?.has(part.id)} disabled={!!editWhy || dragging} onClick={togglePin}>발 위치 고정</button> : null}
+          <div className="mq-fields">{angles}</div>
+        </SelectionInspector>
         <aside id="pm-more" className="pm-more-panel" aria-label="편집 옵션" hidden={!more}>
           {view?.undoReason || motion?.from || character ? <section className="pm-more-section">
             <h2>작업본</h2>
@@ -985,15 +1236,9 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
           <section className="pm-more-section">
             <h2>3D 보기와 가이드</h2>
             {viewRow}
-            <div className="pm-guide">
-              <div className="mq-overlay-one">
-                <div className="mq-box pm-box-small"><canvas ref={small} className="mq-pixel" aria-label="가이드 1배" /></div>
-                <span className="dim-text">1배</span>
-              </div>
-              <div className="mq-overlay-one">
-                <div className="mq-box" style={{ width: ZOOM_BOX, height: ZOOM_BOX }}><canvas ref={zoomed} className="mq-pixel" aria-label={`가이드 ${guideZoom}배`} /></div>
-                <span className="dim-text">{guideZoom}배 · {frame.width}×{frame.height}px</span>
-              </div>
+            <div ref={guidePanel} className="pm-guide mq-box">
+              <canvas ref={zoomed} className="mq-pixel" aria-label={`가이드 ${guideZoom}배`} />
+              <div className="mq-pixel-inset mq-box"><canvas ref={small} className="mq-pixel" aria-label="가이드 1배" /></div>
             </div>
           </section>
           {motion ? <section className="pm-more-section">
@@ -1002,6 +1247,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
           </section> : null}
         </aside>
       </div>
+      {poseStrip}
       {motion ? (
         <div className="pm-bottom">
           {strip}
@@ -1010,7 +1256,29 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
       ) : null}
     </div>
   )
+  const classes = `ed-app sc-app mq-app pm-app ${motion ? 'pm-motion' : 'pm-poses'}`
+  if (libraryBack) return (
+    <LibraryEditorFrame className={classes} onLeave={leave} top={{ root, crumbs: [
+      { label: '라이브러리', onClick: () => { leave(libraryBack) } }, { label: '자세·동작', onClick: back }, { label: doc?.name ?? title }
+    ], after: <><span className="crumb-sep">/</span><h1 className="ed-title">{title} · 편집기</h1></> }} >{editor}</LibraryEditorFrame>
+  )
+  return (
+    <div className={`app ${classes}`}>
+      <EditorHeader name={doc?.name ?? title} stage={title} onBack={back} crumbs={poseCopy ? [{ label: '자세', onClick: back }] : from?.crumbs} />
+      {editor}
+    </div>
+  )
 }
+
+const PoseThumbnail = memo(function PoseThumbnail({ fit, pose, ground }: { fit: MannequinFit; pose: MannequinPose; ground: 'floor' | 'none' }): React.JSX.Element {
+  const canvas = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    const frame = sheetFrame(fit, [pose], null, ground)
+    const rgba = cutRgba(frame.fit, pose, frame.width, frame.height, false, ground)
+    drawScaled(new ImageData(new Uint8ClampedArray(rgba), frame.width, frame.height), [[canvas.current, 1]])
+  }, [fit, pose, ground])
+  return <canvas ref={canvas} aria-hidden="true" />
+})
 
 /** For rotate, the chosen angle's own frame with only its ring; for move, the part's frame (or the root's). */
 function gizmoFor(fit: MannequinFit, model: PosedModel, selected: string, mode: 'rotate' | 'translate', locked: boolean, ring: string | null) {

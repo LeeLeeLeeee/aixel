@@ -1,7 +1,7 @@
 import { cp, mkdir, mkdtemp, readdir, rename, rm } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { characterPlanProblem, assetBodyPlan, bodyPlanFor, type BodyPlanRef } from '../../shared/bodyPlan'
-import { readInitialPose } from '../../shared/initialPose'
+import { isArmPose, readInitialPose } from '../../shared/initialPose'
 import { characterViewpoint, MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { boardForHeight, type RigConfigurationChange, type RigConfigurationView } from '../../shared/stageSetup'
 import {
@@ -203,7 +203,7 @@ export async function switchRigConfiguration(
           if (problem) throw new Error(problem)
         }
         const initialPose = readInitialPose(change.initialPose)
-        if (!initialPose || (typeof initialPose === 'string' && body.partRig !== 'biped')) throw new Error('시작 자세를 확인해 주세요.')
+        if (!initialPose || ((typeof initialPose === 'string' || isArmPose(initialPose)) && body.partRig !== 'biped')) throw new Error('시작 자세를 확인해 주세요.')
         const plan = assetBodyPlan(body)
         if (!plan) throw new Error('직접 구성에 사용할 몸 틀을 골라 주세요.')
         nextPlan = plan
@@ -222,7 +222,7 @@ export async function switchRigConfiguration(
         const disk = parseAssetMeta(await readJson(path))
         const current = { ...asset, meta: disk }
         if (!('restore' in change)) {
-          fields = { ...fields, directionSet: disk.directionSet, heldArm: fields.partRig === 'biped' ? disk.heldArm : undefined }
+          fields = { ...fields, directionSet: disk.directionSet, composition: disk.composition, heldArm: fields.partRig === 'biped' ? disk.heldArm : undefined }
           if (change.reuseBasis) {
             const touch = await new StageStore<PixelDocument>(current, TOUCH).latestVersion()
             const nextBase = characterViewpoint(await directionDefaults(current), fields).base

@@ -1,3 +1,4 @@
+import type { BodyPlanRef } from '../shared/bodyPlan'
 import { dialog, ipcMain } from 'electron'
 import { DIRECTION_AZIMUTH, ELEVATION_RANGE, MANNEQUIN_STAGE, type MannequinTemplateId } from '../shared/mannequin'
 import {
@@ -90,8 +91,8 @@ async function reply<T>(operation: () => Promise<T>) {
 
 export function registerMannequinLibraryIpc(): void {
   ipcMain.handle(MANNEQUIN_LIBRARY_IPC.list, (_e, root: string, withRemoval?: boolean) => reply(async () => listMannequinLibrary(await openLibrary(root), withRemoval)))
-  ipcMain.handle(MANNEQUIN_LIBRARY_IPC.startMotion, (_e, root: string, defaultId: string) => reply(async () => startMotion(await openLibrary(root), defaultId)))
-  ipcMain.handle(MANNEQUIN_LIBRARY_IPC.startPoseSet, (_e, root: string, plan: MannequinTemplateId) => reply(async () => startPoseSet(await openLibrary(root), plan)))
+  ipcMain.handle(MANNEQUIN_LIBRARY_IPC.startMotion, (_e, root: string, defaultId: string | BodyPlanRef) => reply(async () => startMotion(await openLibrary(root), defaultId)))
+  ipcMain.handle(MANNEQUIN_LIBRARY_IPC.startPoseSet, (_e, root: string, plan: MannequinTemplateId | BodyPlanRef) => reply(async () => startPoseSet(await openLibrary(root), plan)))
   ipcMain.handle(MANNEQUIN_LIBRARY_IPC.remove, (_e, root: string, kind: MannequinDocKind, id: string) =>
     reply(async () => {
       await removeLibraryDoc(await openLibrary(root), kind, id)

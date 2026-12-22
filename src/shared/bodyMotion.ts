@@ -1,5 +1,5 @@
 import restRules from '../../resources/rules/motionRest.json'
-import type { InitialPose } from './initialPose'
+import { initialPoseBase, isArmPose, type InitialPose } from './initialPose'
 import { bodyPlanFor, bodyPlanName, isBuiltInBodyPlan, sameBody, samePlan } from './bodyPlan'
 import { ROOT_MOVE, clampPoseValue, controlKey, poseKeys, type ChainSpec, type MannequinFit, type MannequinPose, type MannequinTemplate } from './mannequin'
 import { posedModel } from './mannequinModel'
@@ -99,9 +99,17 @@ const motionRest: Record<string, Record<string, MannequinPose>> = restRules
 
 /** Keep the original fit.rest for projecting the source drawing. Only the motion reads the overrides. */
 export function motionFit(fit: MannequinFit, initialPose?: InitialPose): MannequinFit {
-  if (typeof initialPose !== 'string') return fit
-  const axes = motionRest[bodyPlanFor(fit).geometry]?.[initialPose]
-  return axes ? { ...fit, motionRest: axes } : fit
+  const base = initialPoseBase(initialPose)
+  if (!base) return fit
+  const rules = motionRest[bodyPlanFor(fit).geometry]
+  if (rules?.[base]) return { ...fit, motionRest: rules[base] }
+  if (!isArmPose(initialPose) || !rules?.t) return fit
+
+  // On an arms-down base, only reset a lifted arm when it is nearer shoulder height than hanging down.
+  const spread = Object.keys(rules.t).filter((key) => key.endsWith('.spread') && Math.abs(fit.rest[key] ?? 0) >= 45)
+  if (!spread.length) return fit
+  const arms = spread.map((key) => key.split('_')[1])
+  return { ...fit, motionRest: Object.fromEntries(Object.entries(rules.t).filter(([key]) => arms.includes(key.split('_')[1]))) }
 }
 
 export function motionForBody(motion: MotionDoc, fit: MannequinFit, match = motionMatch(motion, fit)): MotionDoc {

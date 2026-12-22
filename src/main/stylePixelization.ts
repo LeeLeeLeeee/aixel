@@ -1,5 +1,6 @@
 import { readFile, realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { preserveCharacterComposition } from '../shared/initialPose'
 import { RUN_TOOLS, type RunChoice } from '../shared/runs'
 import { DEFAULT_PIXELIZATION_TOOL, pixelizationChoice, type PixelizationDisplay, type PixelizationRequest, type StyleImageRef } from '../shared/styles'
 import { decodePng, encodePng } from '../core/png'
@@ -63,7 +64,14 @@ export async function pixelizeStyle(
         const { width, height } = decodePng(bytes)
         return { ...await asset.blobs.put(bytes, 'png'), ext: 'png', width, height, name }
       }
-      const prompt = await readFile(join(resourceRoot, 'resources/stages/picture-character.md'), 'utf8')
+      const { composition } = asset.meta
+      const rules = preserveCharacterComposition(composition)
+      const guide = (await readFile(join(resourceRoot, 'resources/stages/picture-character.md'), 'utf8')).replace(
+        '{{readableFeatures}}', composition && composition.face !== 'visible'
+          ? '남길 특징을 지키고 게임에서 줄여도 원본의 특징이 읽히는'
+          : '얼굴과 남길 특징을 지키고 게임에서 줄여도 눈과 손이 읽히는'
+      )
+      const prompt = guide + (rules ? '\n' + rules + '\n' : '')
         + JSON.stringify({ style: style?.pixelization, description: style?.description,
           features: features.map(({ id, name, note, box }) => ({ id, name, note, box })) })
       const picture = input.source === 'improved' ? source : await cachedPicture(hashJson([design.hash, prompt]), async () => {
@@ -103,7 +111,7 @@ export async function pixelizeStyle(
     progress('색 확인 중')
     const { image, palette } = converted
     const size = target.kind ? measureKindDraft(image, target, palette) : target
-    const { prompt, timeoutSeconds } = await pixelizationPrompt(resourceRoot, size, palette, style?.pixelization, features)
+    const { prompt, timeoutSeconds } = await pixelizationPrompt(resourceRoot, size, palette, style?.pixelization, features, false, asset.meta.composition)
     const draft: StyleImageRef = { ...await asset.blobs.put(converted.bytes, 'png'), ext: 'png', width: image.width, height: image.height, name: '앱 초안' }
     progress('손질 1/1')
     const final = await editPixels(asset, stageId, choice, cwd, signal, image, palette, [sourcePath],

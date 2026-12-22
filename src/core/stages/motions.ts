@@ -1,3 +1,4 @@
+import { isPortrait } from '../../shared/initialPose'
 import { readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { assetBodyTemplate, bodySlides, motionBodyNames, motionPartText } from '../../shared/bodyWords'
@@ -521,6 +522,7 @@ export async function createMotion(target: AssetTarget, input: MotionRequest): P
   const first = await stageAsset(target)
   const stageId = await graphLock(first, () => withStageLock(join(first.dir, '.export-lock'), async () => {
     const asset = await stageAsset(target)
+    if (isPortrait(asset.meta.composition)) throw new Error('상반신과 얼굴만 그린 캐릭터는 동작을 만들 수 없습니다')
     const kind = asset.meta.partRig ? 'rig' : 'draw'
     const source = await latestReference(asset, kind)
     if (!source) throw new Error(`${motionSourceLabel(kind)}에서 기준 그림을 먼저 확정해 주세요`)

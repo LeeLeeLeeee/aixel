@@ -2,7 +2,7 @@
  * M10a: the mannequin built from a fit and a pose, and its orthographic projection (관절 칸, 부위 마스크, 가이드).
  * Pure three.js math, no WebGL: the main process, tests and the editor get the same cells for the same input.
  */
-import { Matrix4, Vector3 } from 'three'
+import { Box3, Matrix4, Vector3 } from 'three'
 import { bodyPlanFor } from './bodyPlan'
 import { BODY_GEOMETRIES, ROOT_LABEL, resolvePose, rootAngles, type AngleDef, type Expr, type MannequinFit, type MannequinPose, type MannequinTemplate, type PartDef, type ShapeSpec, type Vec3Expr } from './mannequin'
 
@@ -237,13 +237,26 @@ export function bodyValues(template: MannequinTemplate, body: Record<string, num
  * makes the head bigger and the rest smaller.
  */
 export function templateGeometry(template: MannequinTemplate, body: Record<string, number>): PartGeometry[] {
-  const sized = RAW[template.geometry as (typeof BODY_GEOMETRIES)[number]] as (typeof RAW)[keyof typeof RAW] | undefined
-  if (!sized) throw new Error(`${template.label} 몸 틀의 모양 계산 ${template.geometry}를 이 앱이 모릅니다`)
-  const raw = sizedParts(template, sized(bodyValues(template, body), template))
-  const parts = template.parts.map((def) => ({ id: def.id, ...raw[def.id] }))
-  const world = worldMatrices(template, parts, {}, {})
-  const { min, max } = yRange(parts, world)
-  const k = 1 / (max - min)
+  const parts = unscaledParts(template, body)
+  return normalizeParts(parts, restHeight(template, parts))
+}
+
+function unscaledParts(template: MannequinTemplate, body: Record<string, number>): PartGeometry[] {
+  const raw = sizedParts(template, rawGeometry(template, bodyValues(template, body)))
+  return template.parts.map((def) => ({ id: def.id, ...raw[def.id] }))
+}
+
+export function bodyRestHeight(template: MannequinTemplate, body: Record<string, number>): number {
+  return restHeight(template, unscaledParts(template, body))
+}
+
+function restHeight(template: MannequinTemplate, parts: PartGeometry[]): number {
+  const { min, max } = yRange(parts, worldMatrices(template, parts, {}, {}))
+  return max - min
+}
+
+function normalizeParts(parts: PartGeometry[], height: number): PartGeometry[] {
+  const k = 1 / height
   return parts.map((p) => ({ id: p.id, joint: p.joint.clone().multiplyScalar(k), prims: p.prims.map((prim) => scalePrim(prim, k)), tip: p.tip.clone().multiplyScalar(k) }))
 }
 
@@ -355,13 +368,34 @@ export interface PosedModel {
 
 /** The model in `pose` (the fit's rest pose when omitted), lifted so its lowest point is `root.y` above the floor. */
 export function posedModel(fit: MannequinFit, pose: MannequinPose = fit.rest, ground: 'floor' | 'none' = 'floor'): PosedModel {
+  return preparePosedModel(fit, ground)(pose)
+}
+
+/** Keep the original scale and floor while previewing a change to one part. */
+export function previewResizedModel(base: MannequinTemplate, edited: MannequinTemplate, fit: MannequinFit, pose: MannequinPose): PosedModel {
+  const original = unscaledParts(base, fit.body)
+  const height = restHeight(base, original)
+  const baseline = normalizeParts(original, height)
+  const parts = normalizeParts(unscaledParts(edited, fit.body), height)
+  const supports = baseline.filter(({ id }) => base.contactWays?.[id])
+  const before = worldMatrices(base, baseline, pose, fit.joints)
+  const floor = yRange(supports.length ? supports : baseline, before).min
+  return modelAtPose(fit, edited, parts, pose, 'floor', floor)
+}
+
+/** Reuses the fit's geometry while evaluating many poses during a single drag. */
+export function preparePosedModel(fit: MannequinFit, ground: 'floor' | 'none' = 'floor'): (pose: MannequinPose) => PosedModel {
   const template = bodyPlanFor(fit)
   const parts = templateGeometry(template, fit.body)
+  return (pose) => modelAtPose(fit, template, parts, pose, ground)
+}
+
+function modelAtPose(fit: MannequinFit, template: MannequinTemplate, parts: PartGeometry[], pose: MannequinPose, ground: 'floor' | 'none', floor?: number): PosedModel {
   const world = worldMatrices(template, parts, pose, fit.joints)
   const supports = parts.filter(({ id }) => template.contactWays?.[id])
   const base = ground === 'none' && pose !== fit.rest ? worldMatrices(template, parts, fit.rest, fit.joints) : world
   // An airborne cut keeps the registration pose's origin. Its own low point is free to move.
-  const lift = -yRange(supports.length ? supports : parts, base).min + (pose['root.y'] ?? 0)
+  const lift = -(floor ?? yRange(supports.length ? supports : parts, base).min) + (pose['root.y'] ?? 0)
   const up = new Matrix4().makeTranslation(0, lift, 0)
   for (const [id, m] of world) {
     const matrix = up.clone().multiply(m)
@@ -452,6 +486,25 @@ export function projectJoints(fit: MannequinFit, model: PosedModel): JointCell[]
     }
   }
   return out
+}
+
+/** A world-space box that encloses all of the posed body, independent of the view. */
+export function posedBounds(model: PosedModel): Box3 {
+  const bounds = new Box3()
+  const extent = new Vector3()
+  for (const part of model.parts) {
+    const world = model.world.get(part.id)
+    if (!world) continue
+    for (const prim of part.prims) {
+      const { points, r } = primPoints(prim, world)
+      extent.setScalar(r)
+      for (const point of points) {
+        bounds.expandByPoint(point.clone().sub(extent))
+        bounds.expandByPoint(point.clone().add(extent))
+      }
+    }
+  }
+  return bounds
 }
 
 /** The model's screen box in cell edges for a camera, at the fit's scale and ground. */

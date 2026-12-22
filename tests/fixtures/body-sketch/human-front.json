@@ -1,0 +1,263 @@
+{
+  "label": "사람형 우체부",
+  "width": 1254,
+  "height": 1254,
+  "parts": [
+    {
+      "id": "body",
+      "label": "몸통",
+      "parent": null,
+      "color": "#e6194b",
+      "joint": [
+        626,
+        529
+      ],
+      "tip": [
+        626,
+        274
+      ],
+      "section": "flat",
+      "depth": 0.72
+    },
+    {
+      "id": "neck",
+      "label": "목",
+      "parent": "body",
+      "color": "#3cb44b",
+      "joint": [
+        626,
+        274
+      ],
+      "tip": [
+        626,
+        243
+      ],
+      "section": "round",
+      "depth": 1
+    },
+    {
+      "id": "head",
+      "label": "머리",
+      "parent": "neck",
+      "color": "#ffe119",
+      "joint": [
+        626,
+        243
+      ],
+      "tip": [
+        626,
+        40
+      ],
+      "section": "round",
+      "depth": 1
+    },
+    {
+      "id": "pelvis",
+      "label": "골반",
+      "parent": "body",
+      "color": "#0082c8",
+      "joint": [
+        626,
+        529
+      ],
+      "tip": [
+        626,
+        658
+      ],
+      "section": "flat",
+      "depth": 0.75
+    },
+    {
+      "id": "arm_left_up",
+      "label": "왼쪽 위팔",
+      "parent": "body",
+      "color": "#f58230",
+      "joint": [
+        501,
+        317
+      ],
+      "tip": [
+        336,
+        317
+      ],
+      "section": "round",
+      "depth": 1
+    },
+    {
+      "id": "arm_left_low",
+      "label": "왼쪽 아래팔",
+      "parent": "arm_left_up",
+      "color": "#911eb4",
+      "joint": [
+        336,
+        317
+      ],
+      "tip": [
+        156,
+        316
+      ],
+      "section": "round",
+      "depth": 1
+    },
+    {
+      "id": "hand_left",
+      "label": "왼쪽 손",
+      "parent": "arm_left_low",
+      "color": "#46f0f0",
+      "joint": [
+        156,
+        316
+      ],
+      "tip": [
+        45,
+        316
+      ],
+      "section": "flat",
+      "depth": 0.55
+    },
+    {
+      "id": "arm_right_up",
+      "label": "오른쪽 위팔",
+      "parent": "body",
+      "color": "#f032e6",
+      "joint": [
+        750,
+        317
+      ],
+      "tip": [
+        916,
+        317
+      ],
+      "section": "round",
+      "depth": 1
+    },
+    {
+      "id": "arm_right_low",
+      "label": "오른쪽 아래팔",
+      "parent": "arm_right_up",
+      "color": "#d2f53c",
+      "joint": [
+        916,
+        317
+      ],
+      "tip": [
+        1096,
+        316
+      ],
+      "section": "round",
+      "depth": 1
+    },
+    {
+      "id": "hand_right",
+      "label": "오른쪽 손",
+      "parent": "arm_right_low",
+      "color": "#fabebe",
+      "joint": [
+        1096,
+        316
+      ],
+      "tip": [
+        1207,
+        316
+      ],
+      "section": "flat",
+      "depth": 0.55
+    },
+    {
+      "id": "leg_left_up",
+      "label": "왼쪽 위다리",
+      "parent": "pelvis",
+      "color": "#008080",
+      "joint": [
+        558,
+        652
+      ],
+      "tip": [
+        534,
+        881
+      ],
+      "section": "round",
+      "depth": 1
+    },
+    {
+      "id": "leg_left_low",
+      "label": "왼쪽 아래다리",
+      "parent": "leg_left_up",
+      "color": "#aa6e28",
+      "joint": [
+        534,
+        881
+      ],
+      "tip": [
+        526,
+        1125
+      ],
+      "section": "round",
+      "depth": 1
+    },
+    {
+      "id": "foot_left",
+      "label": "왼쪽 발",
+      "parent": "leg_left_low",
+      "color": "#800000",
+      "joint": [
+        526,
+        1125
+      ],
+      "tip": [
+        516,
+        1210
+      ],
+      "section": "wide",
+      "depth": 1.9
+    },
+    {
+      "id": "leg_right_up",
+      "label": "오른쪽 위다리",
+      "parent": "pelvis",
+      "color": "#808000",
+      "joint": [
+        694,
+        652
+      ],
+      "tip": [
+        718,
+        881
+      ],
+      "section": "round",
+      "depth": 1
+    },
+    {
+      "id": "leg_right_low",
+      "label": "오른쪽 아래다리",
+      "parent": "leg_right_up",
+      "color": "#000080",
+      "joint": [
+        718,
+        881
+      ],
+      "tip": [
+        725,
+        1125
+      ],
+      "section": "round",
+      "depth": 1
+    },
+    {
+      "id": "foot_right",
+      "label": "오른쪽 발",
+      "parent": "leg_right_low",
+      "color": "#db2424",
+      "joint": [
+        725,
+        1125
+      ],
+      "tip": [
+        735,
+        1210
+      ],
+      "section": "wide",
+      "depth": 1.9
+    }
+  ]
+}

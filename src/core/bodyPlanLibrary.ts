@@ -19,7 +19,7 @@ import { exists, readJson, writeJsonAtomic } from './fsx'
 import { hashJson } from './hash'
 import { asRecord } from './json'
 import { listAssetIds, type Library } from './library'
-import { editStructure } from '../shared/bodyPlanEdit'
+import { resizeBodyPart, toParts, editStructure } from '../shared/bodyPlanEdit'
 import { gameSizeProblem, MEASURE_WORDS, timesText, type BodyGameSize } from '../shared/bodySize'
 import { buildBodyPlan } from '../shared/partsToBody'
 import { draftPlan, FROM_MODEL_WHY, partsDraftReport, partsFit, partsSourceProblem, readPartsSource } from './partsToBody'
@@ -28,6 +28,7 @@ import type { PartsBodyStatus } from '../shared/stages'
 import type { BodySketchOrigin } from '../shared/bodySketch'
 import { readBodySketch } from './bodySketchStore'
 import { sketchToBody } from './sketchToBody'
+import { bodyRestHeight } from '../shared/mannequinModel'
 
 type Raw = Record<string, unknown>
 
@@ -188,8 +189,9 @@ async function makeBodyPlanFromSketch(
     await actBodyPlan(lib, id, { type: 'replace', hash: view.hash, document, reason: '그림에서 다시 짓기' })
     return id
   }
-  const fit = partsFit(draftPlan({ id, document }), { input })
-  const fromSketch: BodySketchOrigin = { ...source, fit: { ...fit, width: input.width, height: input.height } }
+  const plan = draftPlan({ id, document })
+  const fit = partsFit(plan, { input })
+  const fromSketch: BodySketchOrigin = { ...source, restHeight: bodyRestHeight(plan, {}), fit: { ...fit, width: input.width, height: input.height } }
   await mkdir(bodiesDir(lib), { recursive: true })
   const dir = planDir(lib, id)
   await mkdir(dir)
@@ -267,7 +269,7 @@ function freeId(base: string, used: Set<string>): string {
 
 function draftOf(document: Raw): BodyPlanDraft {
   const plan = readBodyPlan(document, '작업본')
-  const parts = (document.parts as Raw[]).map((p) => {
+  const parts = (toParts(document).parts as Raw[]).map((p) => {
     const size = p.size as { length: number; thick: number } | undefined
     const id = String(p.id)
     return { id, label: plan.parts.find((d) => d.id === id)?.label.replace(/^왼 /, '') ?? id, pair: p.pair === true, size: size ?? { length: 1, thick: 1 } }
@@ -295,11 +297,22 @@ export async function openBodyPlan(lib: Library, id: string): Promise<BodyPlanVi
   const hash = hashJson(document)
   const same = version !== null && hashJson({ ...await readVersion(lib, id, version), version: null }) === hashJson({ ...document, version: null })
   const draft = draftOf(document)
+  let sketch = fromSketch ?? null
+  if (fromSketch && !fromSketch.restHeight) {
+    const dir = planDir(lib, id)
+    const original = await Promise.all([readFile(join(dir, 'sketch.png')), readJson(join(dir, 'sketch.json'))])
+      .then(([png, structure]) => {
+        const { input, choices } = sketchToBody(png, structure)
+        const document = buildBodyPlan(input, { label: draft.label, parts: choices }, null, id)
+        return bodyRestHeight(draftPlan({ id, document }), {})
+      }).catch(() => null)
+    if (original) sketch = { ...fromSketch, restHeight: original }
+  }
   return {
     id, draft, document, hash, undoReason: undo?.at(-1)?.reason ?? null, redoReason: redo?.at(-1)?.reason ?? null,
     version, next: (version ?? 0) + 1, confirmWhy: same ? '이미 확정한 판입니다.' : null,
     from: (document.from as BodyPlanView['from'] | undefined) ?? null, users: await users(lib, id), forAsset: forAsset ?? null,
-    fromSketch: fromSketch ?? null
+    fromSketch: sketch
   }
 }
 
@@ -454,13 +467,9 @@ function valueEdited(document: Raw, edit: Extract<BodyPlanEdit, { type: 'label' 
       return out
     }
     case 'size': {
-      const part = (out.parts as Raw[]).find((p) => p.id === edit.part)
-      if (!part) throw new Error(`부위가 없습니다: ${edit.part}`)
       const [length, thick] = [finite(edit.length, '길이 배율'), finite(edit.thick, '굵기 배율')]
       if (![length, thick].every((n) => n >= SIZE_RANGE[0] && n <= SIZE_RANGE[1])) throw new Error(`치수 배율은 ${SIZE_RANGE[0]}–${SIZE_RANGE[1]}입니다`)
-      if (length === 1 && thick === 1) delete part.size
-      else part.size = { length, thick }
-      return out
+      return resizeBodyPart(document, edit.part, { length, thick }, edit.axis)
     }
   }
 }

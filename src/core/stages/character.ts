@@ -1,5 +1,5 @@
 import { configurationRoot } from '../asset'
-import { readInitialPose } from '../../shared/initialPose'
+import { isArmPose, isPortrait, readCharacterComposition, readInitialPose } from '../../shared/initialPose'
 import { readFile, realpath } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
 import { createAsset, openAsset, parseDirectionSet, saveAssetMeta, type AssetHandle, type AssetMeta } from '../asset'
@@ -48,6 +48,7 @@ export function characterGraph(asset: AssetHandle): StageGraph {
   const { kind, method, partRig, directionSet } = asset.meta
   if (kind !== 'character' || method !== 'pixel') return { kind, method, stages: [] }
   const graph = structuredClone(stages)
+  if (isPortrait(asset.meta.composition)) return { kind, method, stages: graph, directionSet: null, pngOnly: true }
   // M10a: the 모형 stage sits between 04 and 05 for a part character with a body plan that chose it (M11b: any plan,
   // `custom` with `meta.bodyPlan` too). M10c: 05 takes [04, 모형] and fills its joints from the model; 04 stays first,
   // so 06 and the export find it as before (design 6-1).
@@ -76,6 +77,7 @@ export function characterGraph(asset: AssetHandle): StageGraph {
 /** Why the asset can take no direction set at all, whatever the set, or null. */
 function directionAssetProblem(meta: DirectionMeta): string | null {
   if (meta.kind !== 'character' || meta.method !== 'pixel') return '픽셀 캐릭터만 방향 그림을 더할 수 있습니다'
+  if (isPortrait(meta.composition)) return '상반신과 얼굴만 그린 캐릭터는 방향 그림을 만들 수 없습니다'
   if (meta.directionSet) return '이미 방향 세트가 있습니다'
   if (meta.assetFields?.directions !== undefined) return '게임에서 옮겨 온 방향 그림이 이미 있습니다'
   return null
@@ -149,8 +151,9 @@ export async function addDirections(target: StageAssetTarget, set: DirectionSetN
 }
 
 /** Why the asset cannot take the 모형 stage now, or null (M10a: a biped or quadruped pixel character without it; M12c: one without a part rig too). */
-export function mannequinProblem(meta: Pick<AssetMeta, 'kind' | 'method' | 'partRig' | 'mannequin' | 'bodyPlan'>): string | null {
+export function mannequinProblem(meta: Pick<AssetMeta, 'kind' | 'method' | 'partRig' | 'mannequin' | 'bodyPlan' | 'composition'>): string | null {
   if (meta.kind !== 'character' || meta.method !== 'pixel') return '픽셀 캐릭터만 모형 단계를 넣습니다'
+  if (isPortrait(meta.composition)) return '상반신과 얼굴만 그린 캐릭터는 모형을 만들 수 없습니다'
   if (meta.mannequin) return '이미 모형 단계가 있습니다'
   if (meta.partRig && !assetBodyPlan(meta)) return '몸 틀을 고르지 않은 직접 구성 리그는 모형 틀이 없습니다'
   return null
@@ -176,8 +179,9 @@ export async function addMannequin(target: StageAssetTarget, body?: { id: string
 }
 
 /** M12c: why the asset cannot take a part rig (05, 06) now, or null: a pixel character without one whose 모형 named its body, or (M12d) without a 모형. */
-export function partRigProblem(meta: Pick<AssetMeta, 'kind' | 'method' | 'partRig' | 'mannequin' | 'bodyPlan'>): string | null {
+export function partRigProblem(meta: Pick<AssetMeta, 'kind' | 'method' | 'partRig' | 'mannequin' | 'bodyPlan' | 'composition'>): string | null {
   if (meta.kind !== 'character' || meta.method !== 'pixel') return '픽셀 캐릭터만 부위 리그를 넣습니다'
+  if (isPortrait(meta.composition)) return '상반신과 얼굴만 그린 캐릭터는 부위 리그를 만들 수 없습니다'
   if (meta.partRig) return '이미 부위 리그가 있습니다'
   // M12d 이어서: without a 모형 the rig is 직접 구성 (a body the app has no plan of, 게), its 05 jointed by AI.
   if (meta.mannequin && !meta.bodyPlan) return '모형 단계에서 몸 틀을 먼저 고르면 부위 리그를 더할 수 있습니다'
@@ -201,7 +205,7 @@ export async function addPartRig(target: StageAssetTarget): Promise<void> {
   await saveAssetMeta(asset)
 }
 
-type DirectionMeta = Pick<AssetMeta, 'kind' | 'method' | 'partRig' | 'directionSet' | 'assetFields' | 'mannequin' | 'bodyPlan'>
+type DirectionMeta = Pick<AssetMeta, 'kind' | 'method' | 'partRig' | 'directionSet' | 'assetFields' | 'mannequin' | 'bodyPlan' | 'composition'>
 type DirectionDefaults = Pick<StageDefaults, 'view' | 'camera'>
 const DIRECTION_SET_NAMES = Object.keys(DIRECTION_SETS).filter((name): name is DirectionSetName => name in DIRECTION_SETS)
 
@@ -243,6 +247,7 @@ export function stageContextOf(asset: AssetHandle, def: StageDef): StageContext 
 export interface CharacterRequest {
   goal?: AssetMeta['goal']
   initialPose?: AssetMeta['initialPose']
+  composition?: AssetMeta['composition']
   assetInputs?: AssetInputChoice[]
   startingPng?: Uint8Array
   /** W90 토리 ③: another asset's 시안, copied with its hash checked. */
@@ -364,31 +369,33 @@ export async function createCharacter(root: string, input: CharacterRequest, inh
   const base = defaultsFor(profile)
   const palette = await chosenPalette(lib, input.palette, base)
   const defaults = withSize(withPalette(base, palette), input.size ?? null)
-  const directionSet = input.directionSet === undefined ? undefined : parseDirectionSet(input.directionSet)
+  const composition = readCharacterComposition(input.composition)
+  const portrait = isPortrait(composition)
+  const directionSet = portrait || input.directionSet === undefined ? undefined : parseDirectionSet(input.directionSet)
   if (input.bodyPlan && input.bodyExample !== undefined) throw new Error('쓸 몸 틀을 하나만 골라 주세요')
-  const pickedPlan = input.bodyPlan !== undefined || input.bodyExample !== undefined
+  const pickedPlan = !portrait && (input.bodyPlan !== undefined || input.bodyExample !== undefined)
   if (pickedPlan && input.partRig !== undefined && input.partRig !== 'custom') throw new Error('몸 틀을 고른 캐릭터의 부위 리그는 직접 구성입니다')
   if (input.bodyPlan) {
     const why = characterPlanProblem(input.bodyPlan)
     if (why) throw new Error(why)
   }
-  const partRig = pickedPlan ? 'custom' as const : input.partRig
-  const initialPose = start || startsFromPicture || input.mannequinReference ? undefined : readInitialPose(input.initialPose)
-  if (typeof initialPose === 'string' && partRig !== 'biped') throw new Error('팔 자세는 사람형만 고를 수 있습니다.')
-  const mannequin = (input.goal ? input.goal === 'move' : input.mannequin === true) && (pickedPlan || assetBodyPlan({ partRig }) !== null)
+  const partRig = portrait ? undefined : pickedPlan ? 'custom' as const : input.partRig
+  const initialPose = portrait || start || startsFromPicture || input.mannequinReference ? undefined : readInitialPose(input.initialPose)
+  if ((typeof initialPose === 'string' || isArmPose(initialPose)) && partRig !== 'biped') throw new Error('팔 자세는 사람형만 고를 수 있습니다.')
+  const mannequin = !portrait && (input.goal ? input.goal === 'move' : input.mannequin === true) && (pickedPlan || assetBodyPlan({ partRig }) !== null)
   // An existing set can predate a rig added without a model. Only attaching a new set requires one.
   const problem = directionSet && (directionSet === inheritedSet
     ? directionCameraWhy(defaults, directionSet)
     : directionSetWhy(defaults, !!partRig, directionSet, mannequin))
   if (problem) throw new Error(problem)
-  const plan = input.bodyExample === undefined ? input.bodyPlan : await useBodyExample(lib, input.bodyExample)
+  const plan = portrait ? undefined : input.bodyExample === undefined ? input.bodyPlan : await useBodyExample(lib, input.bodyExample)
   const body = { partRig, ...(plan ? { bodyPlan: { id: plan.id, version: plan.version } } : {}) }
   if (plan) await loadLibraryBodyPlans(lib)
   const template = plan ? bodyPlan(plan.id, plan.version) : null
   const sized = input.size && template?.gameSize?.measure === 'height' ? defaults
     : withBodySize(defaults, template, input.sizeTimes, base.characterHeight)
   const styleRef = input.styleRef
-  const create = () => createAsset(lib, { name, kind: 'character', method: 'pixel', ...body, directionSet, mannequin, goal: input.goal, initialPose, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
+  const create = () => createAsset(lib, { name, kind: 'character', method: 'pixel', ...body, directionSet, mannequin, goal: portrait ? undefined : input.goal, initialPose, composition, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
     const style = styleRef ? await pinAssetStyle(staged, styleRef) : {}
     const references: CharacterSpec['references'] = []
     for (const entry of profile?.characters ?? []) references.push({ name: entry.name, blob: await staged.blobs.put(await profilePicture(lib, entry), 'png') })
@@ -396,9 +403,9 @@ export async function createCharacter(root: string, input: CharacterRequest, inh
     for (const entry of profile?.items ?? []) items.push({ name: entry.name, blob: await staged.blobs.put(await profilePicture(lib, entry), 'png'), grip: entry.grip })
     await writeJsonAtomic(join(staged.dir, 'character-request.json'), {
       request, defaults: sized, profile, references, items, ...(palette ? { palette } : {}), ...style,
-      ...(input.mannequinReference === true ? { mannequinReference: true } : {})
+      ...(!portrait && input.mannequinReference === true ? { mannequinReference: true } : {})
     } satisfies CharacterSpec)
-    if (input.mannequinReference === true) await checkMannequinReference(staged)
+    if (!portrait && input.mannequinReference === true) await checkMannequinReference(staged)
     await writeAssetInputs(staged, input.assetInputs ?? [])
     await addStartingPicture(staged, start?.bytes, start?.note, input.pickStart)
     // A remake can spend time copying references and picking the design while the staged asset is still hidden.

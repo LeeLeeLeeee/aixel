@@ -1,5 +1,6 @@
 import { configurationRoot } from '../asset'
-import { poseGuide } from '../../shared/initialPose'
+import { initialDrawPose } from '../../shared/drawPose'
+import { compositionRule, initialArmAngles, isArmPose, isPortrait, portraitView, poseGuide, preserveCharacterComposition } from '../../shared/initialPose'
 import materialPattern from '../../../resources/rules/materialPattern.json'
 import { minMaterialMotifPixels } from '../kinds/materialDensity'
 import { CodedError, knownErrorCode, PAINTED_SIZE_ERROR } from '../errorCauses'
@@ -21,7 +22,7 @@ import { promisify } from 'node:util'
 import { BOX_WALL_MATERIAL_SLOT, BOX_WALL_VARIANTS, DOOR_FINISH_STAGE, REPEAT_LABELS, isBoxWall, isFrontWall, takenPastCheck, tilesetJoinsMaterials, tilesetJoinsShape, type TilesetSettings } from '../../shared/tileKinds'
 import { tileMortarCells } from '../kinds/tileProtection'
 import { DIRECTIONS_STAGE, partsStageDirection } from '../../shared/rig'
-import { characterViewpoint, MANNEQUIN_STAGE } from '../../shared/mannequin'
+import { characterViewpoint, defaultView, MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { poseContext } from './motionPose'
 import { motionDraftRunPrompt } from './motionDraft'
 import { SCENE_METHOD } from '../../shared/scene'
@@ -214,7 +215,9 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
   let guideName: string = isDirectionParts(ctx.id) ? PARTS : ctx.id
   if (ctx.id === DESIGN && (kindRequest || tile)) guideName = `01-${(kindRequest ?? tile)!.settings.kind}`
   else if (ctx.id === PIXEL && tileGuide) guideName = `02-pixel-${tileGuide}`
+  else if (ctx.id === PIXEL && isPortrait(ctx.asset.meta.composition)) guideName = '02-pixel-portrait'
   else if (ctx.id === TOUCH && (tileGuide === 'tiles' || tileGuide === 'wall')) guideName = `04-touch-${tileGuide}`
+  else if (ctx.id === TOUCH && ctx.asset.meta.composition && ctx.asset.meta.composition.face !== 'visible') guideName = '04-touch-hidden-face'
   // W95: a box wall asks for its material only (a repeating swatch); its pieces are composed by the app.
   const wall = guideName === '01-wall' && tile?.settings.kind === 'wall' ? tile.settings.wall : null
   const guide = wall && isFrontWall(wall) ? topWallDesignGuide(wall)
@@ -638,12 +641,15 @@ function stagePrompt(ctx: StageContext, { guide, spec, tile, design, task, reaso
   const scope = task.kind === 'redo' && task.redo.kind === 'restart' ? '시작점은 앞 단계의 지정된 확정 판입니다.' : ''
   const { width, height } = spec.defaults.canvas
   const camera = requestCamera(spec, ctx.asset.meta)
-  const sized = promptSize(spec.defaults, !!design, spec.defaults.bodySize?.measure === 'length' ? planSideAspect(ctx.asset.meta) : null, camera === 'side')
-  const { initialPose, partRig } = ctx.asset.meta
-  const view = design && initialPose && !design.mannequinReference ? poseGuide(initialPose, camera, partRig).view : DEFAULTS_VIEW[camera]
+  const { initialPose, partRig, composition } = ctx.asset.meta
+  const portrait = isPortrait(composition)
+  const sized = portrait ? null : promptSize(spec.defaults, !!design,
+    spec.defaults.bodySize?.measure === 'length' ? planSideAspect(ctx.asset.meta) : null, camera === 'side')
+  const portraitLabel = portraitView(composition)?.label
+  const view = portraitLabel ?? (design && initialPose && !design.mannequinReference ? poseGuide(initialPose, camera, partRig, undefined, composition).view : DEFAULTS_VIEW[camera])
   const canvas = design
-    ? tile ? '' : `시점 ${view}${sized.design}`
-    : `기준 캔버스 ${width}×${height}${tile ? '' : ` · ${DEFAULTS_VIEW[camera]} · ${sized.size}`}`
+    ? tile ? '' : `시점 ${view}${sized?.design ?? ''}`
+    : `기준 캔버스 ${width}×${height}${tile ? '' : ` · ${portraitLabel ?? DEFAULTS_VIEW[camera]}${sized ? ` · ${sized.size}` : ''}`}`
   const palette = design || (ctx.id === DESIGN && tile?.settings.kind === 'tileset') ? ''
     : spec.defaults.palette ? `팔레트 ${spec.defaults.palette.join(' ')}` : `최대 ${spec.defaults.maxColors}색`
   const settings = tile?.settings
@@ -652,7 +658,7 @@ function stagePrompt(ctx: StageContext, { guide, spec, tile, design, task, reaso
       : null
   const motif = motifTileSize === null ? '' : materialPattern.request.replace('{pixels}', String(minMaterialMotifPixels(motifTileSize)))
   return [guide, `에셋 요청 글\n${spec.request}`, spec.profile?.style ? `게임 그림체\n${spec.profile.style}` : '',
-    canvas, palette, motif, work, scope, rigScope].filter(Boolean).join('\n\n')
+    canvas, palette, motif, !design && preserveCharacterComposition(composition), work, scope, rigScope].filter(Boolean).join('\n\n')
 }
 
 /**
@@ -973,10 +979,15 @@ async function designConversionSettings(ctx: StageContext, spec: CharacterSpec, 
   const { width, height } = widenedFrom ?? canvas
   return {
     stageId: PIXEL, width, height, characterHeight, ...bodyLength(spec.defaults), maxColors, palette,
+    fit: characterPictureFit(ctx),
     widen: canWiden(spec), outline: outlineRule(ctx.asset.meta), check: false, logicalSize, fromDesign: true,
     fromScene: await designFromScene(ctx, candidateId),
     skip: skipPatterns(PIXEL, await readCheckSettings(ctx.asset), checkTrial())
   }
+}
+
+function characterPictureFit(ctx: StageContext): PictureFit | undefined {
+  return isPortrait(ctx.asset.meta.composition) ? 'object' : undefined
 }
 
 export async function candidateConversion(ctx: StageContext, candidateId: string, logicalSize?: PixelLogicalSize) {
@@ -992,7 +1003,8 @@ export function pixelizationSettings(ctx: StageContext, defaults: CharacterSpec[
   const { palette, maxColors } = defaults
   return {
     stageId: PIXEL, ...size, maxColors, palette, widen: false, outline: outlineRule(ctx.asset.meta),
-    check: false, logicalSize: undefined, fromDesign: true, fromScene: false, skip: [], directHeight: true
+    check: false, logicalSize: undefined, fromDesign: true, fromScene: false, skip: [],
+    fit: characterPictureFit(ctx), directHeight: !isPortrait(ctx.asset.meta.composition)
   }
 }
 
@@ -1006,7 +1018,7 @@ export function kindPixelizationSettings(ctx: StageContext, kind: NonNullable<Aw
 
 export function styleTestConversionSettings(): StyleConversionSettings {
   return {
-    stageId: PIXEL, width: 64, height: 64, characterHeight: 48, maxColors: 32, palette: null,
+    stageId: PIXEL, width: 64, height: 64, characterHeight: 48, maxColors: 32, palette: null, fit: undefined,
     widen: false, outline: 'darkest', check: false, logicalSize: undefined, fromDesign: true, fromScene: false, skip: []
   }
 }
@@ -1068,7 +1080,7 @@ function validatePixelOutput(image: Rgba, palette: string[], inputPalette: strin
 
 async function checkedKindPixelizationInput(prepared: PreparedStageRun) {
   const { ctx } = prepared
-  if (ctx.id !== PIXEL || prepared.aiDraft?.from !== 'document' || isCharacterPixelStage(ctx)) return null
+  if (ctx.id !== PIXEL || prepared.aiDraft?.from !== 'document') return null
   const { kindPixelization: taken } = await readPinned(ctx.asset, prepared.inputs[0])
   if (!taken) return null
   const kind = await readKindPixelization(ctx.asset)
@@ -1119,7 +1131,8 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   }
   await mkdir(runDir, { recursive: true })
   const fromDesign = !options.tileRepair && ctx.id === PIXEL && prepared.aiDraft?.from === 'document'
-  if (fromDesign && isCharacterPixelStage(ctx)) {
+  const kindInput = options.tileRepair ? null : await checkedKindPixelizationInput(prepared)
+  if (fromDesign && !kindInput && isCharacterPixelStage(ctx)) {
     const input = prepared.inputs[0]
     const { candidateId } = await readPinned(ctx.asset, input)
     const { task } = prepared
@@ -1130,7 +1143,6 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
     const { bytes, image, palette, checks, proposals, skipped } = converted
     return { document: pixelDocument(image.width, image.height, palette, await ctx.asset.blobs.put(bytes, 'png')), checks, proposals, skipped }
   }
-  const kindInput = options.tileRepair ? null : await checkedKindPixelizationInput(prepared)
   if (kindInput) {
     const { taken, kind } = kindInput
     const bytes = await ctx.asset.blobs.get(taken.result)
@@ -1196,7 +1208,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
       wallTone, boxLines, boxFloor: !!floor, boxMaterial: !!boxMaterial, boxMaterialTileSize,
       boxMaterialScale: boxTexture?.scale, boxReference: !!boxTexture?.reference
     }),
-    inputs: prepared.inputs, fit: tile?.fit ?? (await readKindRequest(ctx.asset))?.fit,
+    inputs: prepared.inputs, fit: tile?.fit ?? (await readKindRequest(ctx.asset))?.fit ?? characterPictureFit(ctx),
     skip,
     cleanupReview: cleanupReview || undefined,
     ...(tile && { kindSpec: tileStageSpec(tile.settings, await acceptedEdge(ctx.asset)), requiredColors }),
@@ -1309,7 +1321,7 @@ export async function planTaskCleanup(
   const dither = [...marks].map((i) => ({ x: i % document.width, y: Math.floor(i / document.width) }))
   const spec = {
     stageId: CLEAN, width: document.width, height: document.height, characterHeight, ...bodyLength(defaults), maxColors,
-    palette: document.palette, ...settings, fromDesign: false, widen: false, check: false,
+    palette: document.palette, ...settings, fit: characterPictureFit(ctx), fromDesign: false, widen: false, check: false,
     cleanupReview: true, cells: null, inputs: [reference],
     ...(dither.length ? { dither: dither.map(({ x, y }) => [x, y]) } : {})
   }
@@ -1804,19 +1816,40 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string) 
     styleRefs = refs.slice(start)
   }
   const painted = prepared.task.kind === 'redo' && prepared.task.redo.kind === 'painted'
-  if (asset.meta.kind === 'character' && !painted) {
+  const composition = asset.meta.composition
+  if (composition && (asset.meta.partRig === 'biped' || isPortrait(composition) || composition.face !== 'visible')) {
+    rules.push(compositionRule(composition))
+  }
+  if (asset.meta.kind === 'character' && !painted && !isPortrait(composition)) {
     if (design.mannequinReference) {
       const plan = assetBodyPlan(asset.meta)
       if (!plan) throw new Error('마네킹 자세를 그릴 몸 틀이 없습니다.')
       await addReference('마네킹 자세', 'mannequin.png', drawPoseGuidePng(bodyPlanFor(plan), await characterView(asset)))
-      rules.push(mannequinDesignRule(basename(refs[refs.length - 1].file)))
+      rules.push(mannequinDesignRule(basename(refs[refs.length - 1].file), composition))
     } else {
       const camera = requestCamera(spec, asset.meta)
       const { initialPose, partRig, bodyPlan } = asset.meta
-      // A free-text revision can replace the pose. Do not give it a conflicting preset.
-      if (!initialPose) rules.push(standardDesignPoseRule(camera))
-      else if (prepared.task.kind !== 'redo' || !prepared.task.redo.reason?.trim()) {
-        rules.push(poseGuide(initialPose, camera, partRig, bodyPlan?.id).prompt)
+      // A free-text revision replaces the preset, but an edited pose remains a guide unless the reason overrides it.
+      if (!initialPose) rules.push(standardDesignPoseRule(camera, composition))
+      else if (isArmPose(initialPose) || prepared.task.kind !== 'redo' || !prepared.task.redo.reason?.trim()) {
+        rules.push(poseGuide(initialPose, camera, partRig, bodyPlan?.id, composition).prompt)
+        const dragged = isArmPose(initialPose)
+        const sidePreset = camera === 'side' && partRig === 'biped' && typeof initialPose === 'string'
+        if (dragged || sidePreset) {
+          const ref = assetBodyPlan(asset.meta)
+          if (!ref) throw new Error('팔 자세를 그릴 몸 틀이 없습니다.')
+          const plan = bodyPlanFor(ref)
+          const view = dragged ? await characterView(asset) : defaultView('side', 'e')
+          const pose = dragged ? initialArmAngles(plan, view, initialPose) : initialDrawPose(plan, view, initialPose === 't')
+          await addReference(dragged ? '끌어 정한 팔 자세' : '옆모습 자세', 'arm-pose.png', drawPoseGuidePng(plan, view, pose))
+          rules.push(`${basename(refs[refs.length - 1].file)}의 시점과 팔 자세를 따릅니다. 가이드의 부위 색과 네모난 모양은 그림에 옮기지 않습니다.`)
+          if (sidePreset && initialPose === 't') {
+            rules.push('몸은 정확히 옆으로 둡니다. 양옆으로 벌린 두 팔은 보는 쪽 앞뒤로 겹쳐 보일 수 있습니다. 팔을 둘 다 보이게 하려고 몸을 정면이나 비스듬히 돌리지 않습니다.')
+          }
+          if (prepared.task.kind === 'redo' && prepared.task.redo.reason?.trim()) {
+            rules.push('고칠 이유가 자세 변경을 요청하면 그 이유를 가이드보다 우선합니다.')
+          }
+        }
       }
     }
   }
@@ -1847,7 +1880,8 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string) 
       for (const { x, y } of redo.cells) setPixel(mask, x, y, '#ffffff')
       const maskPath = join(dirPath, 'painted-mask.png')
       await writeFile(maskPath, encodePng(mask))
-      refs.push({ file: maskPath, name: '흰 칸은 수정 영역입니다. 표시 밖은 그대로 유지합니다.' })
+      refs.push({ file: maskPath, name: '흰 칸은 수정 영역입니다. aixel은 표시 밖을 원본으로 되돌립니다.' })
+      rules.push('흰 칸을 고치고 원본과 같은 구도와 가로세로 비율로 그립니다. 표시 밖이 달라져도 생성한 PNG를 그대로 저장합니다. aixel이 흰 칸만 가져오고 나머지는 원본으로 되돌립니다.')
     }
   }
   const promptFile = join(dirPath, 'prompt.txt')
@@ -1891,7 +1925,9 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string) 
   const steps = [
     `1. 내장 이미지 생성 도구 image_gen을 호출합니다. "${promptFile}"의 전체 글을 프롬프트로 쓰고, ${generationRefs.length ? '아래에 파일 경로가 적힌 참조 PNG만 도구에 전달하세요. ' : ''}서로 다른 시안 ${design.count}장을 그립니다.`,
     '2. 도구가 돌려준 PNG 경로를 확인합니다. 생성 원본은 보통 CODEX_HOME 아래 generated_images에 저장됩니다.',
-    tileBackground
+    painted
+      ? `3. 생성한 PNG를 원본 크기 그대로 셸에서 복사해 "${out}/candidate-1.png"부터 candidate-${design.count}.png까지 각각 저장하고, 그 파일들이 있는지 확인합니다. 표시 밖이 달라도 저장합니다. aixel이 흰 칸만 가져오고 나머지는 원본으로 되돌립니다.`
+      : tileBackground
       // M44: a tile kind's picture is opaque by its own guide, and its grid is judged and fixed by the app (02, 05).
       ? `3. 파일 보기 도구로 생성한 PNG를 열어 아래 지침의 바탕 규칙, 요청한 그림인지, 시점과 가로세로 비율을 확인합니다. 원본 PNG 크기로 거르지 않습니다. 경계나 칸이 참조와 조금 달라도 다시 그리지 말고 저장합니다. 칸 판정은 앱이 합니다. 만든 PNG를 모두 원본 크기 그대로 셸에서 복사해 "${out}/candidate-1.png"부터 candidate-${design.count}.png까지 각각 저장하고, 그 파일들이 있는지 확인합니다.`
       : `3. 파일 보기 도구로 생성한 PNG를 열어 투명 배경, 요청한 그림인지, 요청한 시점과 가로세로 비율을 확인합니다. 원본 PNG 크기로 거르지 않습니다. 통과한 PNG만 원본 크기 그대로 셸에서 복사해 "${out}/candidate-1.png"부터 candidate-${design.count}.png까지 각각 저장하고, 그 파일들이 있는지 확인합니다.`,
@@ -1926,8 +1962,9 @@ export async function readDesignOutputs(
       continue
     }
     if (original && redo?.kind === 'painted') {
-      if ((image.width !== original.width || image.height !== original.height) &&
-        (!design.edge || image.width * original.height !== image.height * original.width)) {
+      // Allow one pixel of height rounding after scaling to the original width.
+      const heightDifference = Math.abs(image.height * original.width - image.width * original.height)
+      if (heightDifference > image.width) {
         throw new CodedError(PAINTED_SIZE_ERROR, 'painted-size')
       }
       const aligned = resize(image, original.width, original.height, true)

@@ -1,3 +1,4 @@
+import { preserveCharacterComposition } from '../../shared/initialPose'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import rules from '../../../resources/rules/motionPolish.json'
@@ -146,7 +147,8 @@ interface Receipt {
 /** Persist only complete cuts. A continuation never reads an interrupted private draft. */
 export async function runMotionPolish(plan: PolishPlan, current: PixelDocument, job: PolishJob, options: PolishOptions) {
   const { folder, asset, signal, progress } = options
-  const guide = await readFile(join(options.resourceRoot, 'resources/stages/motion-pixel-draw.md'), 'utf8')
+  const guide = [await readFile(join(options.resourceRoot, 'resources/stages/motion-pixel-draw.md'), 'utf8'),
+    preserveCharacterComposition(asset.meta.composition)].filter(Boolean).join('\n\n')
   const selected = plan.cuts.filter(c => job.cuts.includes(c.id))
   if (!selected.length || selected.length !== job.cuts.length) throw new Error('다듬을 컷을 다시 골라 주세요.')
   for (const cut of selected) {

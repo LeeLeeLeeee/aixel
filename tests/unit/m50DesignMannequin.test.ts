@@ -1,3 +1,9 @@
+import { openAsset } from '../../src/core/asset'
+import { characterView } from '../../src/core/partsToBody'
+import { drawPoseGuidePng, standardDesignPoseRule } from '../../src/core/methods/pixel/mannequin'
+import { latestBodyPlan } from '../../src/shared/bodyPlan'
+import { initialDrawPose } from '../../src/shared/drawPose'
+import { initialArmAngles } from '../../src/shared/initialPose'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -63,6 +69,66 @@ describe('M50 디자인에 그리기 자세 마네킹 붙이기', () => {
     expect(changed).toContain('팔을 내려 주세요')
     expect(changed).not.toMatch(/팔 벌리기|어깨 높이/)
     expect(await restart(null)).toContain('초기 자세 · 팔 벌리기')
+  })
+
+  it('끌어 정한 팔을 재요청에도 보내고 이유에서 자세를 바꾸면 그 이유를 우선합니다', async () => {
+    const lib = await tempLibrary()
+    const initialPose = { base: 'down', angles: { 'arm_l_up.raise': 45, 'arm_l_up.spread': 35, 'arm_l_lo.bend': 72 } } as const
+    const { asset } = await createCharacter(lib.root, {
+      name: '기사', request: '기사', gameId: null, partRig: 'biped', initialPose,
+      composition: { range: 'full', face: 'absent' }
+    })
+    const reopened = await openAsset(lib, asset.meta.assetId)
+    expect(reopened.meta.initialPose).toEqual(initialPose)
+    const { images, prompt } = await (await design(reopened)).run()
+    expect(images).toEqual([expect.stringMatching(/-arm-pose\.png$/)])
+    const plan = latestBodyPlan('humanoid')!
+    const view = await characterView(reopened)
+    const attached = await readFile(images[0])
+    expect(attached.equals(drawPoseGuidePng(plan, view, initialArmAngles(plan, view, initialPose)))).toBe(true)
+    expect(attached.equals(drawPoseGuidePng(plan, view))).toBe(false)
+    expect(prompt).toContain(images[0].split('/').pop()!)
+    expect(prompt).toContain('가이드 그림에 맞춰 두 팔과 팔꿈치의 각도를 유지합니다.')
+    expect(prompt).toContain('눈, 코, 입과 얼굴 무늬를 그리지 않습니다.')
+    for (const reason of [null, '망토를 빨간색으로 바꿉니다.', '팔을 내립니다.']) {
+      const redo = { kind: 'restart', reason } as const
+      const request = await (await design(reopened, { kind: 'redo', redo, design: { count: 1, fromCandidate: null } })).run()
+      expect(request.images).toEqual([expect.stringMatching(/-arm-pose\.png$/)])
+      if (reason) {
+        expect(request.prompt).toContain(reason)
+        expect(request.prompt).toContain('고칠 이유가 자세 변경을 요청하면 그 이유를 가이드보다 우선합니다.')
+      }
+    }
+  })
+
+  it.each(['t', 'down'] as const)('옆모습의 정해진 자세 %s는 정확한 옆모습 가이드를 붙인다', async (initialPose) => {
+    const lib = await tempLibrary()
+    const { asset } = await createCharacter(lib.root, {
+      name: '나무 마네킹', request: '양손을 비운 나무 마네킹', gameId: null,
+      partRig: 'biped', initialPose, mannequin: true, mannequinReference: false,
+      composition: { range: 'full', face: 'absent' }
+    })
+    const { images, prompt } = await (await design(asset)).run()
+    expect(images).toEqual([expect.stringMatching(/-arm-pose\.png$/)])
+    const plan = latestBodyPlan('humanoid')!
+    const view = { azimuth: 270, elevation: 0 }
+    expect(await readFile(images[0])).toEqual(drawPoseGuidePng(plan, view, initialDrawPose(plan, view, initialPose === 't')))
+    expect(prompt).toContain('옆모습 · 오른쪽')
+    if (initialPose === 't') expect(prompt).toContain('두 팔은 보는 쪽 앞뒤로 겹쳐 보일 수 있습니다.')
+  })
+
+  it('비인간형의 기본 범위와 얼굴 설정은 사람 그림 지시를 추가하지 않는다', async () => {
+    const lib = await tempLibrary()
+    const { asset } = await createCharacter(lib.root, {
+      name: '배', request: '노 젓는 작은 배', gameId: null, bodyPlan: { id: 'vehicle', version: 1 },
+      initialPose: { description: '물 위에 떠 있음' }, composition: { range: 'full', face: 'visible' }
+    })
+    const { prompt } = await (await design(asset)).run()
+    expect(prompt).not.toMatch(/머리부터 발끝까지|얼굴 특징을 읽을 수 있게/)
+  })
+
+  it('정확한 옆모습의 오른쪽 기본값은 방향을 따로 정하면 적용하지 않는다', () => {
+    expect(standardDesignPoseRule('side')).toContain('정확한 옆모습입니다. 별도 방향이 없으면 오른쪽을 봅니다.')
   })
 
   it('예전 캐릭터는 표준 자세를 글로 보냅니다', async () => {

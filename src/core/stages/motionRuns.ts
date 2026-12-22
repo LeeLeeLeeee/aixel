@@ -1,3 +1,4 @@
+import { preserveCharacterComposition } from '../../shared/initialPose'
 import { drawingLimit } from '../ai/drawingLimit'
 import type { SkippedCuts } from '../../shared/motionPlan'
 import { assetBodyTemplate, motionBodyNames } from '../../shared/bodyWords'
@@ -168,12 +169,16 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
     if (request.seenDraftHash !== (draft ? documentHash(draft.document) : null)) {
       throw new Error('보고 있던 작업본이 바뀌었습니다. 다시 보고 실행해 주세요.')
     }
-    const guide = await readFile(join(resourceRoot, 'resources', 'stages', 'motion.md'), 'utf8')
+    const { composition } = asset.meta
+    const guide = (await readFile(join(resourceRoot, 'resources', 'stages', 'motion.md'), 'utf8')).replace(
+      '{{visibleFeatures}}', composition && composition.face !== 'visible'
+        ? '가슴의 핵이나 문장처럼 요청에서 꼭 보여야 하는' : '눈, 가슴의 핵, 문장처럼 꼭 보일'
+    )
     const generation = await motionGeneration(stage, draft)
     const generationKind = generation?.kind ?? settings.plan.kind
     const snapshot: PreparedMotionRun = {
       motion: true, asset, stage, settings, target, task, worker, draft, inputs, latestAtStart, generationKind,
-      aiDraft: null, prompt: guide, resourceRoot, pythonPath: options.pythonPath ?? 'python3'
+      aiDraft: null, prompt: [guide, preserveCharacterComposition(composition)].filter(Boolean).join('\n\n'), resourceRoot, pythonPath: options.pythonPath ?? 'python3'
     }
     if (task.kind === 'stage' && task.polish) {
       if (!tool || !settings.model) throw new Error('키를 확정한 동작에서 Claude 또는 Codex를 골라 주세요.')
@@ -505,7 +510,7 @@ async function prepareDrawnCli(prepared: PreparedMotionRun, run: DrawnRun, folde
   const files = await writeDrawnFiles(asset, settings, source, document, await readDrawn(stage), run, folder, held)
   await python(prepared, folder, 'draw-sheet')
   const guide = await readFile(join(prepared.resourceRoot, 'resources', 'stages', 'motion-draw.md'), 'utf8')
-  const prompt = `${guide}\n\n${await drawnPrompt(asset, settings, document, run, files, held)}\n\n${drawingLimit(1)}`
+  const prompt = `${[guide, preserveCharacterComposition(asset.meta.composition)].filter(Boolean).join("\n\n")}\n\n${await drawnPrompt(asset, settings, document, run, files, held)}\n\n${drawingLimit(1)}`
   await writeFile(join(folder, 'prompt.txt'), prompt)
   return { prompt, references: await drawnReferences(folder) }
 }

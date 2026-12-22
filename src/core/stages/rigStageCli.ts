@@ -1,4 +1,5 @@
 import { drawingLimit } from '../ai/drawingLimit'
+import { preserveCharacterComposition } from '../../shared/initialPose'
 import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { DIRECTION_WORDS, DIRECTIONS_STAGE, DIRECTION_SETS, withFlips, type Direction, type DirectionSet, type DirectionTarget } from '../../shared/rig'
@@ -126,9 +127,11 @@ export async function prepareRigStageCli(prepared: PreparedStageRun, dir: string
     const aiCheck = rigCheck('directions', false, '')
     if (checkIsOff(prepared.ctx.id, aiCheck, await readCheckSettings(asset), checkTrial())) throw new Error('다른 모델의 검토 꺼 둠')
     const images = await writeDirectionCheckInputs(prepared, dir)
+    const composition = preserveCharacterComposition(asset.meta.composition)
     return { prompt: [
       `첫 그림은 기준(${baseDocument.directions.base})입니다. 다음 그림은 ${Object.keys(baseDocument.directions.drawn).join(', ')} 방향입니다.`,
       '각 그림이 같은 캐릭터이며 표시한 방향인지 확인하세요. 얼굴, 장비, 실루엣과 무기 쥔 손을 보세요.',
+      ...(composition ? [composition] : []),
       '문제의 방향과 근거를 짧은 한국어로 적고 그림을 고치지 마세요.',
       task.question
     ].join('\n'), imagesOnly: true, images }

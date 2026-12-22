@@ -8,6 +8,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { assetBodyTemplate, motionBodyNames } from '../../shared/bodyWords'
+import { preserveCharacterComposition } from '../../shared/initialPose'
 import type { PartNames } from '../../shared/partNames'
 import { motionForBody, motionGround } from '../../shared/bodyMotion'
 import type { MannequinFit } from '../../shared/mannequin'
@@ -450,6 +451,7 @@ export async function prepareShortDraw(asset: AssetHandle, settings: MotionSetti
   }
   const prompt = [
     `모형 동작 「${settings.request.name}」에서 짧아 보이거나 다른 면이 보이는 부위의 새 모양을 그립니다. 그림 AI로 컷을 다시 그리지 않고, 아래 모양만 aixel MCP 도구로 칠합니다.`,
+    ...[preserveCharacterComposition(asset.meta.composition)].filter(Boolean),
     '모양은 기준 자세의 방향으로 그립니다. 짓기가 컷마다 뼈의 각도만큼 돌리고, 이 묶음의 모든 컷이 이 모양 하나를 같이 씁니다.',
     '순서:',
     '1. rig_read에 shapeIds로 모양을 주어 칸 표와 baseHash를 받습니다.',

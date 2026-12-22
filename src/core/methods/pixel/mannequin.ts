@@ -1,3 +1,4 @@
+import { initialArmAngles, portraitView, type ArmInitialPose, type CharacterComposition } from '../../../shared/initialPose'
 /**
  * M10a 모형 stage, core side: reading the fit, value edits checked by the same rules as the editor, the first fit
  * over the 04 picture, the fitting checks and the guide PNG.
@@ -185,17 +186,17 @@ export function initialFit(ref: BodyPlanRef | MannequinTemplateId, view: Mannequ
  * by `placeOnPicture`. It replaces the old 자동 맞춤 (`initialFit`: 차렷, scaled over the picture's box), which hid the
  * far leg behind the near one from the side.
  */
-export function drawPoseFit(ref: BodyPlanRef | MannequinTemplateId, view: MannequinFit['view'], picture: Rgba, armsOut = false): MannequinFit {
+export function drawPoseFit(ref: BodyPlanRef | MannequinTemplateId, view: MannequinFit['view'], picture: Rgba, pose: boolean | ArmInitialPose = false): MannequinFit {
   const plan = typeof ref === 'string' ? latestBodyPlan(ref) : bodyPlanFor(ref)
   if (!plan) throw new Error(`모르는 틀 ${String(ref)}`)
-  const fit: MannequinFit = { template: plan.id, templateVersion: plan.version, body: {}, joints: {}, extras: [], rest: initialDrawPose(plan, view, armsOut), view, scale: 40, ground: { x: picture.width / 2, y: picture.height } }
+  const fit: MannequinFit = { template: plan.id, templateVersion: plan.version, body: {}, joints: {}, extras: [], rest: typeof pose === 'boolean' ? initialDrawPose(plan, view, pose) : initialArmAngles(plan, view, pose), view, scale: 40, ground: { x: picture.width / 2, y: picture.height } }
   return { ...fit, ...placeOnPicture(fit, picture) }
 }
 
 /** The design request's 마네킹 picture: 96×96 cells, the model up to 80 tall and 88 wide in its 그리기 자세, each cell 8×8 px (768 px). */
-export function drawPoseGuidePng(plan: MannequinTemplate, view: MannequinFit['view']): Buffer {
+export function drawPoseGuidePng(plan: MannequinTemplate, view: MannequinFit['view'], pose = drawPose(plan, view)): Buffer {
   const size = 96
-  let fit: MannequinFit = { template: plan.id, templateVersion: plan.version, body: {}, joints: {}, extras: [], rest: drawPose(plan, view), view, scale: 40, ground: { x: size / 2, y: size - 8 } }
+  let fit: MannequinFit = { template: plan.id, templateVersion: plan.version, body: {}, joints: {}, extras: [], rest: pose, view, scale: 40, ground: { x: size / 2, y: size - 8 } }
   const b = screenBounds(fit, posedModel(fit))
   fit = { ...fit, scale: fit.scale * Math.min(80 / Math.max(1e-6, b.bottom - b.top), 88 / Math.max(1e-6, b.right - b.left)) }
   const b2 = screenBounds(fit, posedModel(fit))
@@ -204,21 +205,24 @@ export function drawPoseGuidePng(plan: MannequinTemplate, view: MannequinFit['vi
 }
 
 /** The design request's lines that point at the attached 마네킹 picture by its file name (not reference-1: a profile's). */
-export function mannequinDesignRule(file: string): string {
+export function mannequinDesignRule(file: string, composition?: CharacterComposition): string {
   return [
     `이 캐릭터는 마네킹을 바탕으로 부위로 움직입니다. ${file}의 마네킹을 자세 기준으로 삼습니다. 다른 참고 그림은 생김새만 따르고 자세는 따르지 않습니다.`,
     '- 시점과 보는 방향, 머리·몸통·팔다리의 길이 비율, 두 다리의 각도와 벌림, 무릎이 굽은 방향, 발이 닿는 바닥 줄을 마네킹에 맞춥니다.',
     '- 마네킹의 부위 색, 네모난 모양, 배경은 그림에 옮기지 않습니다. 옷, 머리카락, 장비는 마네킹 위에 입히고 팔다리가 어디 있는지 알아볼 수 있게 둡니다.',
-    '- 손잡이를 자연스럽게 쥐고 장비를 쓸 수 있도록 팔의 각도와 팔꿈치가 굽는 방향을 바꿀 수 있습니다.'
+    '- 손잡이를 자연스럽게 쥐고 장비를 쓸 수 있도록 팔의 각도와 팔꿈치가 굽는 방향을 바꿀 수 있습니다.',
+    ...(composition?.face === 'absent' ? ['- 마네킹의 머리 위치를 따릅니다. 머리 모양을 유지하고 눈, 코, 입과 얼굴 무늬를 그리지 않습니다. 요청 글에 머리도 없다고 명시하면 머리를 그리지 않습니다.'] : [])
   ].join('\n')
 }
 
-export function standardDesignPoseRule(camera: 'side' | 'top-down' | 'quarter'): string {
-  const direction = camera === 'side' ? '별도 방향이 없으면 오른쪽을 봅니다.' : '지정한 방향을 따릅니다.'
+export function standardDesignPoseRule(camera: 'side' | 'top-down' | 'quarter', composition?: CharacterComposition): string {
+  const direction = camera === 'side' ? '정확한 옆모습입니다. 별도 방향이 없으면 오른쪽을 봅니다. 가슴이나 몸통의 정면이 드러나는 사선 시점은 쓰지 않습니다.' : '지정한 방향을 따릅니다.'
+  const portrait = portraitView(composition)
+  if (portrait) return portrait.direction
   return [
     '표준 자세',
     `- ${direction} 본체가 닿는 바닥 줄을 분명히 합니다.`,
-    '- 두 다리로 서는 캐릭터는 다리를 앞뒤로 조금 벌려 가까운 쪽과 먼 쪽 다리를 알아볼 수 있게 합니다.',
+    '- 두 다리로 서는 캐릭터는 지정한 시점을 유지한 채 다리를 앞뒤로 조금 벌려 가까운 쪽과 먼 쪽 다리를 알아볼 수 있게 합니다.',
     '- 손에 든 장비는 손잡이를 자연스럽게 쥐고 팔과 장비가 몸통 전체를 가리지 않게 둡니다.'
   ].join('\n')
 }

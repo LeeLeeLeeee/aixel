@@ -1,3 +1,4 @@
+import { SelectionInspector } from '../../common/SelectionInspector'
 import { skipCleanResult } from '../skipClean'
 import { CharacterStageContext } from '../../workspace/assets/CharacterStage'
 import type { CanvasBarProps } from '../../workspace/CanvasBar'
@@ -720,7 +721,10 @@ export function PixelTask(p: {
             </div>
             {cleanup}
           </section> : null}</div>}
-        side={runPanel ? null : panel || (showStyle ? <StyleImagesColumn style={workStyle} on /> : null)} palette={null}
+        side={runPanel ? null : panel || showStyle ? <SelectionInspector
+          selection={after.src ? (panel ? 'review' : 'style') : null} title={panel ? '그림 작업' : '화풍'}>
+          {panel || <StyleImagesColumn style={workStyle} on />}
+        </SelectionInspector> : null} palette={null}
         checkStageId={inspectStage?.def.id ?? (finalReport ? TOUCH : undefined)} onChecksOpen={setChecksOpen}
         checks={checks} selectedCheck={selectedCheck} onCheck={selectCheck} openCheckSettings={checkSettings} checked={!!report}
         report={report} recheck={p.taskChecks.recheck} checkZoom={selected && cells?.length

@@ -1,3 +1,5 @@
+import type { RunTask } from '../../../shared/runs'
+import { SelectionInspector } from '../../common/SelectionInspector'
 import { CharacterStageContext } from '../../workspace/assets/CharacterStage'
 import { useContext } from 'react'
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
@@ -5,7 +7,7 @@ import { hasDesignPixelDraft, improveStatus } from '../../../shared/characterSte
 import { IMAGE_MODERATION_REASON, savedImageModerationBlocked } from '../../../shared/errors'
 import { RUN_TOOLS, RUN_TOOL_LABELS, runEffort, type RunView } from '../../../shared/runs'
 import { pixelizationChoice } from '../../../shared/styles'
-import type { DesignCandidate, PixelizationFit, StageView } from '../../../shared/stages'
+import type { CellPoint, DesignCandidate, PixelizationFit, StageView } from '../../../shared/stages'
 import { characterTaskGroups, takeDesignStep, type CharacterTab, type CharacterTabState } from '../../workspace/characterTabs'
 import { useCanvasStillPreview } from '../../workspace/CanvasPreview'
 import type { CanvasBarProps } from '../../workspace/CanvasBar'
@@ -57,6 +59,7 @@ export interface DesignWorkspaceProps {
     send: () => void
     why: string | null
   }
+  sendPainted?: (task: RunTask) => Promise<boolean>
   confirm: WorkspaceCommand
   localPixel?: WorkspaceCommand
   handoff?: () => void
@@ -115,6 +118,8 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
   const [showDraft, setShowDraft] = useState(false)
   const [sizeOpen, setSizeOpen] = useState(false)
   // W90 토리 ①: 지우개 on the picked 시안, saved as a new 시안 beside it.
+  const [painting, setPainting] = useState(false)
+  const [paintReason, setPaintReason] = useState('')
   const [erasing, setErasing] = useState<string | null>(null)
   const [eraser, setEraser] = useState<EraserState>({ changed: false, canUndo: false })
   const [erasingSave, setErasingSave] = useState(false)
@@ -139,7 +144,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
   const navigated = useRef(false)
   const setView = model.setView
   const open = useCallback((next: Step): void => {
-    if (next !== step && erasingNow && (erasingSave || (eraser.changed && !window.confirm('지운 곳을 저장하지 않았습니다. 버리고 다른 단계를 열까요?')))) return
+    if (next !== step && erasingNow && (erasingSave || (eraser.changed && !window.confirm('붓으로 고친 곳이 남아 있습니다. 버리고 다른 단계를 열까요?')))) return
     navigated.current = true
     setPrior(null)
     setMakingRequest(false)
@@ -246,6 +251,19 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     const save = (): void => {
       const erased = eraserRef.current?.erased()
       if (!erased) return
+      if (painting) {
+        const cells: CellPoint[] = []
+        for (let i = 0; i < erased.length; i++) {
+          if (erased[i]) cells.push({ x: i % picked.width, y: Math.floor(i / picked.width) })
+        }
+        const reason = paintReason.trim()
+        if (!reason || !cells.length || !p.sendPainted) return
+        setErasingSave(true)
+        void p.sendPainted({ kind: 'redo', redo: { kind: 'painted', reason, cells }, design: { count: 1, fromCandidate: picked.id } })
+          .then((started) => { if (started) setErasing(null) })
+          .finally(() => setErasingSave(false))
+        return
+      }
       setErasingSave(true)
       void window.aixelStages.addErasedCandidate({ root: p.root, assetId: p.assetId, stageId: stage.def.id }, picked.id, picked.blob, erased).then((result) => {
         if (!result.ok) return setRenderNote(result.error)
@@ -253,15 +271,17 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
         setRenderNote(result.message)
       }).finally(() => setErasingSave(false))
     }
-    next = { ...action('새 시안으로 저장', save, erasingSave ? '저장 중' : locked ? '작업 중' : !eraser.changed ? '지운 곳 없음' : null),
+    next = { ...action(painting ? '칠한 곳만 다시 요청' : '새 시안으로 저장', save,
+      erasingSave ? '보내는 중' : locked ? '작업 중' : !eraser.changed ? (painting ? '그림 위에 먼저 칠해 주세요' : '지운 곳 없음')
+        : painting && !paintReason.trim() ? '고칠 내용을 적어 주세요' : null),
       pending: mapped && (locked || erasingSave) }
-    state = `시안 ${picked.number} 지우는 중`
+    state = `시안 ${picked.number} ${painting ? '고칠 곳 칠하기' : '지우는 중'}`
     bar = (
       <>
         <button type="button" className="ws-btn" disabled={erasingSave} onClick={() => setErasing(null)}>그만두기</button>
       </>
     )
-    canvas = picked.preview ? <DesignEraser key={picked.id} ref={eraserRef} src={picked.preview} name={picture(picked).name} onState={onEraserState} /> : null
+    canvas = picked.preview ? <DesignEraser key={`${picked.id}-${painting}`} paint={painting} ref={eraserRef} src={picked.preview} name={picture(picked).name} onState={onEraserState} /> : null
   } else if (step === '시안 고르기') {
     const readOnly = !request.first && request.restart
     const field = {
@@ -548,7 +568,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     ...(p.taskLinks ?? []).flatMap(({ id, label: _label, ...rest }): [CharacterTab, CharacterTabState][] => TASK_TABS[id] ? [[TASK_TABS[id], rest]] : [])
   ])
   const leaveEraser = (): boolean => {
-    if (erasingSave || (erasingNow && eraser.changed && !window.confirm('지운 곳을 저장하지 않았습니다. 버리고 다른 그림을 볼까요?'))) return false
+    if (erasingSave || (erasingNow && eraser.changed && !window.confirm('붓으로 고친 곳이 남아 있습니다. 버리고 다른 그림을 볼까요?'))) return false
     setErasing(null)
     return true
   }
@@ -605,20 +625,31 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
           },
           displays: prior !== null ? undefined : step === '남길 특징' || step === '이미지 개선' ? [{
             id: 'features', label: canvasWords.features, on: model.showFeatures, run: () => model.setShowFeatures(!model.showFeatures)
-          }] : step === '시안 고르기' && picked?.preview ? [action(erasingNow ? '그만두기' : '지우개', () => {
-            if (erasingNow && eraser.changed && !window.confirm('지운 곳을 저장하지 않았습니다. 버릴까요?')) return
-            setRenderNote(null)
-            setErasing(erasingNow ? null : picked.id)
-          }, erasingSave || locked ? '작업 중' : null)] : undefined
+          }] : step === '시안 고르기' && picked?.preview ? (erasingNow ? [action('그만두기', () => {
+            if (!eraser.changed || window.confirm('붓으로 고친 곳이 남아 있습니다. 버릴까요?')) setErasing(null)
+          }, erasingSave ? '작업 중' : null)] : [
+            action('지우개', () => { setRenderNote(null); setPainting(false); setErasing(picked.id) }, locked ? '작업 중' : null),
+            ...(p.sendPainted ? [action('고칠 곳 칠하기', () => {
+              setRenderNote(null)
+              setPaintReason('')
+              setPainting(true)
+              setErasing(picked.id)
+            }, locked ? '작업 중' : null)] : [])
+          ]) : undefined
         }}
         showCanvasBackground={step !== '픽셀화'}
         viewMenu={!mapped ? [action('단계 화면', () => { if (leaveEraser()) p.onClassic() }), ...navigation ? versions.map(v => action(v.label, v.open)) : []] : undefined}
-        side={renderPicker ? <section className="dw-side">
+        side={erasingNow && painting ? <SelectionInspector selection={picked?.id ?? null} title="칠한 곳만 다시">
+          <label className="field-label" htmlFor={resultMenu + '-reason'}>고칠 내용</label>
+          <textarea id={resultMenu + '-reason'} className="input textarea" rows={4} value={paintReason}
+            onChange={(event) => setPaintReason(event.currentTarget.value)} disabled={erasingSave} />
+          {request.worker}
+        </SelectionInspector> : renderPicker ? <section className="dw-side">
           <button type="button" className="ws-btn" onClick={() => setRenderPicker(false)}>닫기</button>
           <DesignRenderPicker target={{ root: p.root, assetId: p.assetId, stageId: stage.def.id }} disabled={locked}
             onAdded={(message) => { setRenderPicker(false); setRenderNote(message); open('시안 고르기') }} />
-        </section> : showSettings ? <section className="dw-side"><button className="ws-btn" type="button" onClick={() => setShowSettings(false)}>닫기</button>
-          {p.settings}{flow.useSeg}</section> : undefined}
+        </section> : showSettings ? <SelectionInspector selection={`${step}:${picked?.id ?? "설정"}`} title={step}>
+          {p.settings}{flow.useSeg}</SelectionInspector> : undefined}
         bar={mapped ? (erasingNow ? null : bar) : <>{!pixelControls && confirm}{bar}</>} measureTools={step !== '시안 고르기'} toolWidth={step === '시안 고르기' ? 670 + confirmWidth : undefined}
         state={state} stateDetail={state} next={next}
         tools={<>
@@ -638,6 +669,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
             else if (event.key.toLowerCase() === 'e' && picked?.preview) {
               event.preventDefault()
               setRenderNote(null)
+              setPainting(false)
               setErasing(picked.id)
             }
           }}>
@@ -649,7 +681,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
             <div className="dw-preview-error"><ErrorDetail text={model.preview.failed} />
               <button className="ws-btn" type="button" onClick={model.preview.retry}>다시 계산</button></div>}
         </div>} palette={null}
-        checks={null} undo={erasingNow ? { ...undo, run: () => eraserRef.current?.undo(), disabledWhy: eraser.canUndo && !erasingSave ? null : '되돌릴 지우개 없음' } : undo}
+        checks={null} undo={erasingNow ? { ...undo, run: () => eraserRef.current?.undo(), disabledWhy: eraser.canUndo && !erasingSave ? null : (painting ? '되돌릴 칠하기 없음' : '되돌릴 지우개 없음') } : undo}
         redo={redo} note={withGenerationNotice(workspaceNote, generationNotice)}
         info={[provenance(shownCandidate), shownStyle ? `화풍 ${styleWord(shownStyle)}` : '', step === '픽셀화' ? `팔레트 · ${pixel.paletteName}${assets?.palette ? ` · ${assets.palette.colors.length}색` : ''}` : assets?.palette ? `${assets.palette.name ?? '팔레트'} · ${assets.palette.colors.length}색` : ''].filter(Boolean).join(' · ')}>
         {p.dialogs}

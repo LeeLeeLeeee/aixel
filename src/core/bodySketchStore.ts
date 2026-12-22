@@ -10,7 +10,7 @@ import { drawingLimit } from './ai/drawingLimit'
 import { randomUUID } from 'node:crypto'
 import { lstat, mkdir, readdir, readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { readBodySketchStructure, type BodySketchStructure } from '../shared/bodySketch'
+import { readBodySketchStructure, type BodySketchStructure, type BodySketchViewAngle } from '../shared/bodySketch'
 import { sketchColours } from '../shared/bodySketchColours'
 import { readBodyPlan } from '../shared/bodyPlan'
 import { buildBodyPlan } from '../shared/partsToBody'
@@ -26,6 +26,7 @@ export interface BodySketchMeta {
   label: string
   request: string
   createdAt: string
+  view?: BodySketchViewAngle
 }
 
 const SKETCH_ID = /^[0-9]{14}-[0-9a-f]{8}$/
@@ -47,14 +48,14 @@ function assertSketchId(sketchId: string): void {
   if (!isSketchId(sketchId)) throw new Error('몸 그림 id가 올바르지 않습니다')
 }
 
-export async function createBodySketch(root: string, label: string, request: string): Promise<BodySketchMeta> {
+export async function createBodySketch(root: string, label: string, request: string, view?: BodySketchViewAngle): Promise<BodySketchMeta> {
   const name = label.trim()
   const words = request.trim()
   if (!name) throw new Error('몸 틀 이름을 적어 주세요')
   if (!words) throw new Error('몸 설명을 적어 주세요')
   const createdAt = new Date().toISOString()
   const sketchId = `${createdAt.replace(/[-:.TZ]/g, '').slice(0, 14)}-${randomUUID().slice(0, 8)}`
-  const meta: BodySketchMeta = { schemaVersion: 1, sketchId, label: name, request: words, createdAt }
+  const meta: BodySketchMeta = { schemaVersion: 1, sketchId, label: name, request: words, createdAt, ...(view === 'front' || view === 'side' ? { view } : {}) }
   await mkdir(sketchRunsDir(root, sketchId), { recursive: true })
   await writeJsonAtomic(join(sketchDir(root, sketchId), 'sketch.json'), meta)
   return meta
@@ -68,7 +69,7 @@ export async function readBodySketch(root: string, sketchId: string): Promise<Bo
   if (raw === null || typeof raw !== 'object') return null
   const r = raw as Partial<BodySketchMeta>
   if (typeof r.label !== 'string' || typeof r.request !== 'string' || typeof r.createdAt !== 'string') return null
-  return { schemaVersion: 1, sketchId, label: r.label, request: r.request, createdAt: r.createdAt }
+  return { schemaVersion: 1, sketchId, label: r.label, request: r.request, createdAt: r.createdAt, ...(r.view === 'front' || r.view === 'side' ? { view: r.view } : {}) }
 }
 
 /** Every sketch with a readable sketch.json, newest first. */
@@ -83,7 +84,14 @@ export async function listBodySketches(root: string): Promise<BodySketchMeta[]> 
 export async function bodySketchPrompt(
   resourceRoot: string, meta: BodySketchMeta, task: { count: number; reason?: string }, workDir: string
 ): Promise<string> {
-  const guide = await readFile(join(resourceRoot, 'resources', 'stages', 'body-sketch.md'), 'utf8')
+  const front = meta.view === 'front'
+  const guide = (await readFile(join(resourceRoot, 'resources', 'stages', 'body-sketch.md'), 'utf8'))
+    .replace('{{viewRules}}', front
+      ? '- 정확히 정면인 사람형 전신입니다. 두 팔을 좌우로 수평하게 벌린 T자, 두 다리는 어깨 너비로 벌립니다. 양쪽 위팔, 아래팔, 손, 위다리, 아래다리, 발이 각각 보이게 그립니다.\n- 좌우 부위와 가운데 부위 모두 각각 고유한 단색으로 칠합니다. 회색은 쓰지 않습니다.'
+      : '- 정확히 옆모습이고 오른쪽을 봅니다. 가만히 서 있는 기본 자세입니다. 각 다리가 옆에서 포개지지 않게 벌리고 꼬리와 날개는 몸통을 가리지 않게 펴서 끝까지 보여 줍니다.\n- 가까운 쪽의 부위마다 다른 단색 하나를 씁니다. 먼 쪽 다리와 날개는 가까운 쪽과 떨어져 보이면 회색 #808080으로 그려도 됩니다. 앱은 가까운 쪽을 읽고 좌우 짝을 만듭니다.')
+    .replace('{{sideIds}}', front
+      ? '- 부위 id와 이름의 좌우는 캐릭터 기준입니다. 정면에서 화면 오른쪽은 캐릭터의 왼쪽(`left`), 화면 왼쪽은 캐릭터의 오른쪽(`right`)입니다. 예: `arm_left_up`, `arm_right_up`, `arm_left_low`, `arm_right_low`. 한 쌍의 나머지 id는 같아야 합니다. 몸통과 머리는 방향 토큰을 쓰지 않습니다. 한쪽에만 있는 부위는 id에 `left`나 `right`를 쓰지 않습니다(예: 한 손에만 든 가방은 `bag`). 양쪽에 있는 모든 좌우 마디를 적습니다.'
+      : '- 좌우 짝은 id에 `near`를 넣습니다(예: `leg_near_1_up`). 똑같이 한가운데 있는 부위에는 넣지 않습니다. 먼 쪽의 회색 부위는 적지 않습니다.')
   const out = join(resolve(workDir), 'out')
   await mkdir(out, { recursive: true })
   const { count } = task
@@ -100,7 +108,7 @@ export async function bodySketchPrompt(
     '## 순서',
     `1. 내장 이미지 생성 도구 image_gen으로 아래 「그림 규칙」에 맞는 단색 부위 그림 ${count}장을 그립니다.`,
     '2. 도구가 돌려준 PNG 경로를 확인합니다. 생성 원본은 보통 CODEX_HOME 아래 generated_images에 있습니다.',
-    '3. 파일 보기 도구로 그림을 열어 옆모습, 흰 배경, 부위 색을 확인하고, 원본 크기 그대로 셸에서 아래 단색 그림 경로로 복사합니다.',
+    '3. 파일 보기 도구로 그림을 열어 요청한 시점과 자세, 흰 배경, 부위 색을 확인하고, 원본 크기 그대로 셸에서 아래 단색 그림 경로로 복사합니다.',
     '4. 단색 그림마다 그 그림을 image_gen의 입력 그림으로 넣어 편집하는 방식으로 등고선 그림을 그립니다. 아래 「등고선 그림」 규칙을 따릅니다. 코드로 선을 긋거나 칠해서 만들지 않습니다. 편집이 안 되면 이유를 남기고 추가로 생성하지 않습니다.',
     '5. 등고선 그림도 원본 크기 그대로 아래 등고선 그림 경로로 복사합니다. 단색 그림과 크기가 달라도 크기를 바꾸지 않습니다.',
     '6. 단색 그림마다 그 그림을 보고 「구조 글」을 같은 번호의 JSON으로 씁니다. 좌표는 단색 그림의 픽셀입니다.',
@@ -151,7 +159,7 @@ function parseCandidateId(id: string): { runId: string; index: number } | null {
   return { runId: m[1], index: Number(m[2]) }
 }
 
-async function readStructure(file: string): Promise<{ structure: BodySketchStructure | null; raw: unknown; problem: string | null }> {
+async function readStructure(file: string, view?: BodySketchViewAngle): Promise<{ structure: BodySketchStructure | null; raw: unknown; problem: string | null }> {
   if (!(await isFile(file))) return { structure: null, raw: null, problem: '구조 글이 없습니다' }
   let raw: unknown
   try {
@@ -160,7 +168,12 @@ async function readStructure(file: string): Promise<{ structure: BodySketchStruc
     return { structure: null, raw: null, problem: '구조 글이 JSON이 아닙니다' }
   }
   try {
-    return { structure: readBodySketchStructure(raw), raw, problem: null }
+    let structure = readBodySketchStructure(raw)
+    if (view) {
+      structure = { ...structure, view }
+      raw = { ...(raw as Record<string, unknown>), view }
+    }
+    return { structure, raw, problem: null }
   } catch (error) {
     return { structure: null, raw, problem: error instanceof Error ? error.message : String(error) }
   }
@@ -172,7 +185,8 @@ function readParts(bytes: Uint8Array, raw: unknown, notes: string[]): BodySketch
   const document = buildBodyPlan(input, { label: '그림 후보', parts: choices }, null, 'body')
   const plan = readBodyPlan(document, '그림 후보')
   // Each paired limb is mirrored by the plan. Count the written near side just once.
-  const legPairs = Object.values(plan.chains).filter(([id]) => plan.parts.some((p) => p.id === id && p.side === 'l')).length
+  const legPairs = Object.values(plan.chains).filter(([id]) => plan.parts.some((p) => p.id === id && p.side === 'l'
+    && (!input.front || /leg|thigh|shin|calf|foot|paw|다리|허벅지|정강이|발/i.test(`${p.id} ${p.label}`)))).length
   const mask = blankImage(width, height)
   const colours = sketchColours(parts.length + 2).slice(2).map((colour) => [...parseHex(colour), 192])
   parts.forEach((part, i) => {
@@ -189,6 +203,7 @@ function readParts(bytes: Uint8Array, raw: unknown, notes: string[]): BodySketch
 export async function readSketchCandidates(root: string, sketchId: string, runs: RunView<BodySketchRunTarget>[]): Promise<BodySketchCandidate[]> {
   assertSketchId(sketchId)
   const list: BodySketchCandidate[] = []
+  const view = (await readBodySketch(root, sketchId))?.view
   for (const run of runs) {
     if (run.state !== 'done' || run.task.kind !== 'bodySketch') continue
     const out = sketchOutDir(root, sketchId, run.runId)
@@ -203,7 +218,7 @@ export async function readSketchCandidates(root: string, sketchId: string, runs:
       } catch {
         pngProblem = bytes ? 'PNG가 아닙니다' : '후보 그림을 읽지 못했습니다'
       }
-      const { structure, raw, problem } = await readStructure(join(out, `candidate-${index}.json`))
+      const { structure, raw, problem } = await readStructure(join(out, `candidate-${index}.json`), view)
       const volume = pngProblem ? null : await readVolume(join(out, volumeName(index)))
       let read: BodySketchRead | null = null
       let readProblem = pngProblem ?? problem
@@ -232,7 +247,7 @@ export async function readBodySketchCandidate(root: string, sketchId: string, id
   const out = sketchOutDir(root, sketchId, parsed.runId)
   const png = join(out, `candidate-${parsed.index}.png`)
   if (!(await isFile(png))) throw new Error('후보 그림이 없습니다')
-  const { raw, problem } = await readStructure(join(out, `candidate-${parsed.index}.json`))
+  const { raw, problem } = await readStructure(join(out, `candidate-${parsed.index}.json`), (await readBodySketch(root, sketchId))?.view)
   if (raw === null) throw new Error(`읽지 못함: ${problem}`)
   const volume = await readVolume(join(out, volumeName(parsed.index)))
   return { png: new Uint8Array(await readFile(png)), structure: raw, volume: volume ? new Uint8Array(volume) : null }

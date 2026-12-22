@@ -7,7 +7,7 @@
  */
 import { mkdir, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { bodyPlanName, latestBodyPlan } from '../shared/bodyPlan'
+import { bodyPlanName, latestBodyPlan, type BodyPlanRef } from '../shared/bodyPlan'
 import { bodyMotionDefaults } from '../shared/bodyMotionDefaults'
 import { listBodyPlans } from './bodyPlanLibrary'
 import type { MannequinTemplateId } from '../shared/mannequin'
@@ -276,27 +276,48 @@ export async function listMannequinLibrary(lib: Library, withRemoval = false): P
 }
 
 /** 「기본 동작에서 시작」: a copy of one default motion as a new motion draft. */
-export function startMotion(lib: Library, defaultId: string): Promise<string> {
+async function selectedPlan(lib: Library, ref: BodyPlanRef): Promise<string> {
+  const { items } = await listBodyPlans(lib)
+  const chosen = items.find((item) => item.id === ref.template && item.version === ref.templateVersion)
+  if (!chosen?.confirmed) throw new Error('확정한 몸 틀을 다시 골라 주세요.')
+  return chosen.confirmed.label
+}
+
+export function startMotion(lib: Library, start: string | BodyPlanRef): Promise<string> {
   return locked(lib, 'motion', '.new-motion', async () => {
-    const source = bodyMotionDefaults((await listBodyPlans(lib)).items).find((m) => m.id === defaultId)
-    if (!source) throw new Error(`기본 동작이 없습니다: ${defaultId}`)
+    const source = typeof start === 'string'
+      ? bodyMotionDefaults((await listBodyPlans(lib)).items).find((m) => m.id === start)
+      : {
+          id: `${start.template}-motion`,
+          doc: {
+            kind: 'motion' as const, name: `${await selectedPlan(lib, start)} 새 동작`, template: start.template, templateVersion: start.templateVersion,
+            loop: false, travel: 0, hit: null, cuts: [{ id: 'a', label: '', ms: 100 }], keys: { a: { pose: {}, ease: 'step' as const } }
+          }
+        }
+    if (!source) throw new Error(`기본 동작이 없습니다: ${start}`)
     const used = new Set(await ids(lib, 'motion'))
     let n = 1
-    while (used.has(`${defaultId}-${n}`)) n++
-    const id = `${defaultId}-${n}`
+    while (used.has(`${source.id}-${n}`)) n++
+    const id = `${source.id}-${n}`
     await locked(lib, 'motion', id, () => newDoc(lib, 'motion', id, n === 1 ? source.doc : { ...source.doc, name: `${source.doc.name} ${n}` }))
     return id
   })
 }
 
-export function startPoseSet(lib: Library, plan: MannequinTemplateId): Promise<string> {
+export function startPoseSet(lib: Library, start: MannequinTemplateId | BodyPlanRef): Promise<string> {
   return locked(lib, 'poses', '.new-poses', async () => {
-    const source = defaultPoseSet(plan)
+    const label = typeof start === 'string' ? null : await selectedPlan(lib, start)
+    const copy = typeof start === 'string' || (start.templateVersion === 1 && DEFAULT_POSE_PLANS.includes(start.template))
+    const source: PoseSetDoc = typeof start === 'string'
+      ? defaultPoseSet(start)
+      : copy
+        ? defaultPoseSet(start.template)
+        : { kind: 'poses', name: `${label} 자세`, template: start.template, templateVersion: start.templateVersion, poses: [{ id: 'p1', name: '선 자세', note: '', pose: {} }] }
     const used = new Set(await ids(lib, 'poses'))
     let n = 1
-    while (used.has(`${plan}-poses-${n}`)) n++
-    const id = `${plan}-poses-${n}`
-    await locked(lib, 'poses', id, () => newDoc(lib, 'poses', id, { ...source, name: `${source.name} 사본${n === 1 ? '' : ` ${n}`}` }))
+    while (used.has(`${source.template}-poses-${n}`)) n++
+    const id = `${source.template}-poses-${n}`
+    await locked(lib, 'poses', id, () => newDoc(lib, 'poses', id, { ...source, name: `${source.name}${copy ? ' 사본' : ''}${n === 1 ? '' : ` ${n}`}` }))
     return id
   })
 }

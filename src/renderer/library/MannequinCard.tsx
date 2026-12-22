@@ -2,7 +2,6 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { BodyPlanItem, BodyPlanList, BodyPlanSource, MannequinDocKind, MannequinLibraryItem } from '../../shared/mannequinLibrary'
 import { bodyPlan } from '../../shared/bodyPlan'
 import { bodyMotionDefaults } from '../../shared/bodyMotionDefaults'
-import { DEFAULT_POSE_PLANS, defaultPoseSet } from '../../shared/mannequinMotion'
 import { useFocusCount } from '../useFocus'
 import { BodyPlanThumb } from './BodyPlanThumb'
 import { BodySketchPanel } from './BodySketchPanel'
@@ -113,7 +112,10 @@ export function MannequinCard({ active, root, onOpen, bodies }: {
   const defaults = bodyMotionDefaults(bodies?.items ?? [])
   const [selected, setStart] = useState('')
   const start = defaults.find((motion) => motion.id === selected)?.id ?? defaults[0]?.id ?? ''
-  const [posePlan, setPosePlan] = useState(DEFAULT_POSE_PLANS[0])
+  const plans = (bodies?.items ?? []).filter((item) => item.confirmed && item.version !== null)
+  const [planId, setPlanId] = useState('humanoid')
+  const body = plans.find((item) => item.id === planId) ?? plans[0]
+  const plan = body?.version ? { template: body.id, templateVersion: body.version } : null
   const [busy, setBusy] = useState('')
   const focus = useFocusCount()
   useEffect(() => {
@@ -129,12 +131,12 @@ export function MannequinCard({ active, root, onOpen, bodies }: {
     return () => { active = false }
   }, [root, focus, retry])
   const stillHere = useCardVisit(active)
-  const begin = (kind: MannequinDocKind): void => {
-    if (busy) return
+  const begin = (kind: MannequinDocKind, blank = false): void => {
+    if (busy || !plan) return
     setBusy('만드는 중…')
     setError('')
     const api = window.aixelMannequinLibrary
-    const create = kind === 'poses' ? api.startPoseSet(root, posePlan) : api.startMotion(root, start)
+    const create = kind === 'poses' ? api.startPoseSet(root, plan) : api.startMotion(root, blank ? plan : start)
     void create.then((r) => {
       setBusy('')
       if (!r.ok) return setError(r.error)
@@ -181,10 +183,11 @@ export function MannequinCard({ active, root, onOpen, bodies }: {
         )
       })}
       <div className="mannequin-start">
-        <select className="input" value={posePlan} aria-label="기본 자세 모음" onChange={(e) => setPosePlan(e.target.value)}>
-          {DEFAULT_POSE_PLANS.map((plan) => <option key={plan} value={plan}>{defaultPoseSet(plan).name}</option>)}
+        <select className="input" value={body?.id ?? ''} aria-label="몸 틀 고르기" onChange={(e) => setPlanId(e.target.value)}>
+          {plans.map((item) => <option key={item.id} value={item.id}>{item.confirmed?.label}</option>)}
         </select>
-        <button type="button" className="btn" disabled={!!busy} onClick={() => begin('poses')}>복사해 새 자세 모음 만들기</button>
+        <button type="button" className="btn" disabled={!!busy || !plan} onClick={() => begin('poses')}>새 자세 모음 만들기</button>
+        <button type="button" className="btn" disabled={!!busy || !plan} onClick={() => begin('motion', true)}>빈 동작 만들기</button>
       </div>
       <div className="mannequin-start">
         <select className="input" value={start} aria-label="기본 동작" onChange={(e) => setStart(e.target.value)}>

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { batchEntries, FRESH_BATCH, keepBatch, keepForm, keepPick, keptForm, runBatch, type BatchRow } from '../../src/renderer/library/libraryModel'
 import { paletteOptions, pickedPalette } from '../../src/renderer/library/paletteField'
 import { boardForHeight, characterSizeProblem } from '../../src/shared/stageSetup'
-import { poseChoice, poseGuide } from '../../src/shared/initialPose'
+import { portraitView, poseChoice, poseGuide, type CharacterComposition } from '../../src/shared/initialPose'
 import { withSize } from '../../src/core/stages/character'
 import type { PaletteListItem } from '../../src/shared/palettes'
 import { join } from 'node:path'
@@ -252,6 +252,25 @@ describe('W66a 팔레트 목록: 게임마다 쓰는 에셋 수 (리뷰 4)', () 
 })
 
 describe('B8 시안에 들어가는 초기 자세', () => {
+  it.each([
+    [{ range: 'face', face: 'absent' }, '정면'],
+    [{ range: 'upper', face: 'absent', view: 'angled' }, '비스듬히'],
+    [{ range: 'face', face: 'absent', view: 'side' }, '옆']
+  ] satisfies [CharacterComposition, string][])('부분 캐릭터 시안의 보는 쪽이 미리 보기와 같다 (%j)', async (composition, label) => {
+    const lib = await tempLibrary()
+    const { asset } = await createCharacter(lib.root, { name: '밀랍 인형', request: '밀랍 인형', gameId: null, composition })
+    const target = { root: lib.root, assetId: asset.meta.assetId, stageId: PIXEL_CHARACTER_BASE[0] }
+    const prepared = await prepareStageRun({ target, worker: codex, task: { kind: 'stage', design: { count: 1 } }, seenDraftHash: null })
+    const prompt = (await prepareDesignRun(prepared, await tempDir())).prompt
+    const view = portraitView(composition)!
+    expect(asset.meta.composition).toEqual(composition)
+    expect(view.label).toBe(label)
+    expect(prompt).toContain(`시점 ${label}\n`)
+    expect(prompt).toContain(view.direction)
+    expect(prompt).toContain('머리 모양은 그대로 그리고 눈, 코, 입과 얼굴 무늬를 그리지 않습니다.')
+    expect(prompt).not.toContain('표준 자세')
+  })
+
   it.each(['biped', 'quadruped', 'custom', undefined])('옆뷰는 한 방향, 쿼터뷰는 대각선으로 시작한다 (%s)', (partRig) => {
     expect(characterViewpoint({ camera: 'side', view: 'top' }, { partRig })).toEqual({ camera: 'side', base: 'e', singleOnly: true })
     expect(characterViewpoint({ camera: 'quarter', view: 'side' }, { partRig })).toEqual({ camera: 'quarter', base: 'se', singleOnly: false })

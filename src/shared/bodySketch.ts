@@ -1,6 +1,6 @@
 import type { MannequinFit } from './mannequin'
 
-/** The structure written for one generated side-view body sketch. Coordinates are PNG pixels. */
+/** The structure written for one generated body sketch. Coordinates are PNG pixels. */
 export interface BodySketchPart {
   id: string
   label: string
@@ -18,7 +18,10 @@ export const BODY_SKETCH_SECTIONS = ['round', 'flat', 'wide'] as const
 export type BodySketchSection = typeof BODY_SKETCH_SECTIONS[number]
 export const BODY_SKETCH_DEPTH = { min: 0.3, max: 3 } as const
 
+export type BodySketchViewAngle = 'front' | 'side'
+
 export interface BodySketchStructure {
+  view?: BodySketchViewAngle
   label?: string
   width?: number
   height?: number
@@ -32,6 +35,7 @@ export interface BodySketchOrigin {
   sketchId: string
   candidateId: string
   fit: MannequinFit & { width: number; height: number }
+  restHeight?: number
 }
 
 const object = (value: unknown): value is Record<string, unknown> =>
@@ -63,6 +67,7 @@ export function readBodySketchStructure(value: unknown): BodySketchStructure {
     return { id: part.id, label, parent, color: part.color, joint: part.joint, tip: part.tip, ...volumeOf(part, label, notes) }
   })
   return {
+    ...(value.view === 'front' || value.view === 'side' ? { view: value.view } : {}),
     ...(typeof value.label === 'string' ? { label: value.label } : {}),
     ...(typeof value.width === 'number' ? { width: value.width } : {}),
     ...(typeof value.height === 'number' ? { height: value.height } : {}),
