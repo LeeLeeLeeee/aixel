@@ -227,7 +227,7 @@ describe('M33e 붙이기', () => {
     // 공격자 중심 기준에 발밑 길을 맞춥니다.
     expect(doc.layers[0].offsetY).toBe(32)
     expect((await readPreview(lib.root, made.ownerId)).attach).toBe('attacker')
-    await expect(removePath(lib, ref)).rejects.toThrow('이펙트 「새 값 이펙트」')
+    await expect(removePath(lib, ref)).rejects.toThrow('이펙트 「반달 궤적」')
     const other = await createEffectValues(lib, { name: '불꽃', startShape: 'ring' })
     await attachPath(lib, ref, { kind: 'valueLayer', assetId: other.meta.assetId, name: '불꽃' })
     const after = (await new StageStore<EffectFile>(other, EFFECT_VALUES_STAGE).readDraft()).document
