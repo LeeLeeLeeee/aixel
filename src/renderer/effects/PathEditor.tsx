@@ -28,7 +28,7 @@ const TIP_STATUS: Record<string, string> = {
 }
 const SHAPE_METHODS = { drag: '한 획', stamp: '점 잇기' }
 
-type Base = { pathId: string; latest: number; saved: string }
+type Base = { pathId: string; latest: number; revision: number; saved: string }
 
 function Pills<T extends string | number>({ label, values, value, words, onPick, disabled }: {
   label: string; values: readonly T[]; value: T; words: (v: T) => string; onPick: (v: T) => void; disabled?: boolean
@@ -56,6 +56,48 @@ function uro(word: string): string {
 const targetWords = (target: PathTarget): string =>
   target.kind === 'valueLayer' ? `${target.name}의 경로 선` : target.kind === 'frameGuide' ? `${target.name} 밑그림` : `${target.name} 투사체 경로`
 
+type LoadMotion = (assetId: string, stageId: string) => ReturnType<Window['aixelEffectStage']['motion']>
+
+function MotionCard({ assetId, stageId, name, selected, load, onPick }: {
+  assetId: string; stageId: string; name: string; selected: boolean; load: LoadMotion; onPick: () => void
+}): React.JSX.Element {
+  const [motion, setMotion] = useState<StageMotion | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [hover, setHover] = useState(false)
+  const [focused, setFocused] = useState(false)
+  const [frame, setFrame] = useState(0)
+  const [reduce, setReduce] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches)
+  useEffect(() => {
+    let live = true
+    void load(assetId, stageId).then((result) => {
+      if (!live) return
+      if (result.ok) setMotion(result.value)
+      else setFailed(true)
+    })
+    return () => { live = false }
+  }, [load, assetId, stageId])
+  useEffect(() => {
+    const media = matchMedia('(prefers-reduced-motion: reduce)')
+    const change = () => setReduce(media.matches)
+    media.addEventListener('change', change)
+    return () => media.removeEventListener('change', change)
+  }, [])
+  const animate = !reduce && (hover || focused)
+  useEffect(() => {
+    if (!animate || !motion || motion.frames.length < 2) { setFrame(0); return }
+    const timer = window.setTimeout(() => setFrame((frame + 1) % motion.frames.length), motion.frames[frame].durationMs)
+    return () => window.clearTimeout(timer)
+  }, [animate, motion, frame])
+  const image = motion?.frames[animate ? frame : 0]?.image
+  return <button type="button" className="path-motion" aria-pressed={selected} onClick={onPick}
+    onPointerEnter={(event) => { if (event.pointerType === 'mouse') setHover(true) }} onPointerLeave={() => setHover(false)}
+    onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}>
+    <span className="path-motion-picture">{image ? <img src={image} alt="" /> : null}</span>
+    <span>{name}</span>
+    <small>{motion ? `${motion.frames.length}컷` : failed ? '읽기 실패' : '읽는 중'}</small>
+  </button>
+}
+
 export function PathEditor({ root, open, use, target, backdrop, onAttached, onClose, onDirty }: PathEditorProps): React.JSX.Element {
   const newEffectTarget = target?.kind === 'valueLayer' && target.assetId === null && target.newEffect ? target : null
   const [work, setWorkState] = useState<PathWork>(() => ({
@@ -67,7 +109,8 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
   const [base, setBase] = useState<Base | null>(null)
   const [loading, setLoading] = useState(!!open)
   const [method, setMethod] = useState<DrawMethod>('drag')
-  const [moving, setMoving] = useState(false)
+  const [size, setSize] = useState({ width: VIEW_W, height: VIEW_H })
+  const [paintTick, setPaintTick] = useState(0)
   const [t, setT] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(0.5)
@@ -84,11 +127,24 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [usingPath, setUsingPath] = useState(false)
+  const [saveForm, setSaveForm] = useState<{ name: string; meaning: string; attach: boolean } | null>(null)
+  const saveDialog = useRef<HTMLDialogElement>(null)
   const useDialog = useRef<HTMLDialogElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const images = useRef(new Map<string, HTMLImageElement>())
-  const drag = useRef<{ kind: 'draw'; start: number; samples: TimedPoint[]; clipped: boolean } | { kind: 'move'; index: number } | null>(null)
+  const drag = useRef<{ kind: 'draw'; start: number; samples: TimedPoint[]; clipped: boolean } | { kind: 'move'; index: number; before: PathWork; latest: PathWork } | null>(null)
 
+  const readMotion = useMemo<LoadMotion>(() => {
+    const requests = new Map<string, ReturnType<LoadMotion>>()
+    return (assetId, stageId) => {
+      const key = `${assetId}/${stageId}`
+      const existing = requests.get(key)
+      if (existing) return existing
+      const request = window.aixelEffectStage.motion(root, assetId, stageId)
+      requests.set(key, request)
+      return request
+    }
+  }, [root])
   const timed = isTimed(work.use)
   const length = pathLength(work.points)
   const durations = useMemo(() => motion?.frames.map((f) => f.durationMs) ?? [], [motion])
@@ -101,6 +157,14 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
     dialog?.showModal()
     return () => dialog?.close()
   }, [usingPath])
+
+  const saving = saveForm !== null
+  useEffect(() => {
+    if (!saving) return
+    const dialog = saveDialog.current
+    dialog?.showModal()
+    return () => dialog?.close()
+  }, [saving])
 
   const setWork = (next: PathWork, record = true): void => {
     if (record) setHistory((h) => ({ past: [...h.past.slice(-99), work], future: [] }))
@@ -133,7 +197,7 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
         if (!path.ok) return setMessage(`경로 읽기 실패 · ${path.error}`)
         const loaded = workFromPath(path.value)
         setWorkState(loaded)
-        setBase({ pathId: open.pathId, latest: revisions.ok ? revisions.value[0] ?? open.revision : open.revision, saved: JSON.stringify(loaded) })
+        setBase({ pathId: open.pathId, latest: revisions.ok ? revisions.value[0] ?? open.revision : open.revision, revision: open.revision, saved: JSON.stringify(loaded) })
       })
     }
     return () => { live = false }
@@ -153,8 +217,9 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
   useEffect(() => {
     if (!timed || !work.attacker) { setMotion(null); return }
     let live = true
+    setMotion(null)
     setMotionWhy('동작 컷 읽는 중')
-    void window.aixelEffectStage.motion(root, work.attacker.assetId, work.attacker.motion).then((r) => {
+    void readMotion(work.attacker.assetId, work.attacker.motion).then((r) => {
       if (!live) return
       if (!r.ok) { setMotion(null); setMotionWhy(`동작 읽기 실패 · ${r.error}`); return }
       setMotionWhy('')
@@ -162,13 +227,14 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
       for (const f of r.value.frames) {
         if (images.current.has(f.image)) continue
         const img = new Image()
+        img.addEventListener('load', () => setPaintTick((n) => n + 1), { once: true })
         img.src = f.image
         images.current.set(f.image, img)
       }
     })
     return () => { live = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [root, timed, attackerKey])
+  }, [readMotion, timed, attackerKey])
 
   // 리그 뼈 끝.
   useEffect(() => {
@@ -205,23 +271,34 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
     return () => cancelAnimationFrame(frame)
   }, [playing, speed, sceneLength])
 
+  useEffect(() => {
+    const element = canvas.current?.parentElement
+    if (!element) return
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect
+      if (width && height) setSize({ width: Math.round(width), height: Math.round(height) })
+    })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+
   // 보기 자리: 칸 → 화면.
   const view = useMemo(() => {
     if (!timed) {
-      const zoom = Math.min(VIEW_W / (work.canvas.width + 8), VIEW_H / (work.canvas.height + 8))
-      return { zoom, ox: VIEW_W / 2, oy: VIEW_H / 2 }
+      const zoom = Math.min(size.width / (work.canvas.width + 8), size.height / (work.canvas.height + 8))
+      return { zoom, ox: size.width / 2, oy: size.height / 2 }
     }
     const w = Math.max(128, (motion?.width ?? 64) + 48)
     const h = Math.max(96, (motion?.height ?? 64) + 24)
-    const zoom = Math.min(VIEW_W / w, VIEW_H / h)
-    return { zoom, ox: VIEW_W / 2, oy: VIEW_H - 12 * zoom }
-  }, [timed, motion, work.canvas])
+    const zoom = Math.min(size.width / w, size.height / h)
+    return { zoom, ox: size.width / 2, oy: size.height - 12 * zoom }
+  }, [timed, motion, work.canvas, size])
   const flip = timed && work.facing === 'left' ? -1 : 1
   const toScreen = (p: { x: number; y: number }): { x: number; y: number } => ({ x: view.ox + p.x * flip * view.zoom, y: view.oy + p.y * view.zoom })
   const toCell = (event: React.PointerEvent<HTMLCanvasElement>) => {
     const box = event.currentTarget.getBoundingClientRect()
-    const sx = (event.clientX - box.left) * (VIEW_W / box.width)
-    const sy = (event.clientY - box.top) * (VIEW_H / box.height)
+    const sx = (event.clientX - box.left) * size.width / box.width
+    const sy = (event.clientY - box.top) * size.height / box.height
     const x = (sx - view.ox) / view.zoom
     const y = (sy - view.oy) / view.zoom
     if (timed) return { at: { x: Math.round(x) * flip || 0, y: Math.round(y) }, clipped: false }
@@ -239,9 +316,10 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
     const ctx = canvas.current?.getContext('2d')
     if (!ctx) return
     ctx.imageSmoothingEnabled = false
-    ctx.clearRect(0, 0, VIEW_W, VIEW_H)
+    ctx.lineWidth = 1
+    ctx.clearRect(0, 0, size.width, size.height)
     ctx.fillStyle = '#1c1c1c'
-    ctx.fillRect(0, 0, VIEW_W, VIEW_H)
+    ctx.fillRect(0, 0, size.width, size.height)
     const z = view.zoom
     if (timed) {
       const image = motion && cut !== null ? images.current.get(motion.frames[cut].image) : undefined
@@ -256,7 +334,7 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
       ctx.strokeStyle = '#4a4a4a'
       ctx.beginPath()
       ctx.moveTo(0, view.oy + 0.5)
-      ctx.lineTo(VIEW_W, view.oy + 0.5)
+      ctx.lineTo(size.width, view.oy + 0.5)
       ctx.stroke()
     } else {
       ctx.strokeStyle = '#4a4a4a'
@@ -286,29 +364,25 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
         ctx.fillStyle = '#fff'
         ctx.beginPath(); ctx.arc(s.x, s.y, 6, 0, Math.PI * 2); ctx.fill()
       } else line(pts, '#ff9a3c', [])
-      if (method === 'stamp' || moving) {
-        ctx.fillStyle = '#ffe15e'
-        for (const p of pts) { const s = toScreen(p); ctx.fillRect(s.x - 3, s.y - 3, 6, 6) }
-      }
+      ctx.fillStyle = '#ffe15e'
+      for (const p of pts) { const s = toScreen(p); ctx.fillRect(s.x - 3, s.y - 3, 6, 6) }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [work, shownT, motion, under, view, flip, method, moving, timed, cut, playing])
+  }, [work, shownT, motion, under, view, flip, timed, cut, paintTick, size])
 
   const canvasHint = '캔버스 밖'
   const onDown = (event: React.PointerEvent<HTMLCanvasElement>): void => {
     if (busy) return
     const { at, clipped } = toCell(event)
     if (!timed) setMessage(clipped ? canvasHint : '')
-    if (moving || (method === 'stamp' && timed)) {
-      const index = nearestPoint(work.points, at, 4 / Math.min(1, view.zoom / 4))
-      if (index !== null && (moving || work.points[index].tMs === stampTime(durations, work.startCut, shownT))) {
-        setHistory((h) => ({ past: [...h.past.slice(-99), work], future: [] }))
-        drag.current = { kind: 'move', index }
-        event.currentTarget.setPointerCapture(event.pointerId)
-        return
-      }
+    const reach = Math.max(1, 9 / view.zoom)
+    const index = nearestPoint(work.points, at, reach)
+    if (index !== null) {
+      setPlaying(false)
+      drag.current = { kind: 'move', index, before: work, latest: work }
+      event.currentTarget.setPointerCapture(event.pointerId)
+      return
     }
-    if (moving) return
     if (method === 'stamp') {
       if (!timed) {
         setWork(stampPoint(work, at, 0))
@@ -327,19 +401,31 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
   }
   const onMove = (event: React.PointerEvent<HTMLCanvasElement>): void => {
     const d = drag.current
-    if (!d) return
+    if (!d) { event.currentTarget.style.cursor = nearestPoint(work.points, toCell(event).at, Math.max(1, 9 / view.zoom)) === null ? 'crosshair' : 'grab'; return }
     const { at, clipped } = toCell(event)
     if (clipped) setMessage(canvasHint)
-    if (d.kind === 'move') { setWorkState((w) => movePoint(w, d.index, at)); return }
+    if (d.kind === 'move') {
+      d.latest = movePoint(d.before, d.index, at)
+      setWorkState(d.latest)
+      return
+    }
     d.clipped ||= clipped
     const tMs = Math.round((performance.now() - d.start) * (timed ? speed : 1))
     d.samples.push({ ...at, tMs })
-    setT(timed ? tMs : 0)
+    if (timed) setT(tMs)
+    else setPaintTick((n) => n + 1)
   }
   const onUp = (): void => {
     const d = drag.current
     drag.current = null
-    if (!d || d.kind === 'move') return
+    if (!d) return
+    if (d.kind === 'move') {
+      if (JSON.stringify(d.latest.points) !== JSON.stringify(d.before.points)) {
+        setHistory((h) => ({ past: [...h.past.slice(-99), d.before], future: [] }))
+      }
+      return
+    }
+    setPaintTick((n) => n + 1)
     setPlaying(false)
     const result = simplifyStroke(d.samples)
     if (!result.ok) { setMessage(d.clipped ? `${canvasHint} · ${result.message}` : result.message); setT(0); return }
@@ -384,29 +470,37 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
     setT(0)
   }
 
-  const drafted = workToDraft(work, timed && motion ? { width: motion.width, height: motion.height, heightCells: motion.heightCells } : null)
+  const drafted = workToDraft({ ...work, name: work.name.trim() || '새 경로' }, motion)
+  const startSave = (attach: boolean): void => {
+    setMessage('')
+    setSaveForm({ name: work.name, meaning: work.meaning, attach })
+  }
   const dirty = JSON.stringify(work) !== (base?.saved ?? JSON.stringify(initial))
-  useEffect(() => { onDirty?.(dirty) }, [dirty, onDirty])
+  const hasUnsavedChanges = dirty || !!saveForm && (saveForm.name !== work.name || saveForm.meaning !== work.meaning)
+  useEffect(() => { onDirty?.(hasUnsavedChanges) }, [hasUnsavedChanges, onDirty])
   useEffect(() => () => onDirty?.(false), [onDirty])
-  const savedText = loading ? '읽는 중' : base ? (dirty ? `${base.latest}판 · 저장 전` : `${base.latest}판 저장됨`) : '저장 전'
+  const savedText = loading ? '읽는 중' : base ? (dirty ? `${base.revision}판 · 저장 전` : `${base.revision}판 저장됨`) : '저장 전'
   const close = (): void => {
     if (!busy && (!dirty || window.confirm('경로 변경을 저장하지 않았습니다. 버리고 돌아갈까요?'))) onClose()
   }
 
   /** 저장할 것이 있으면 새 판으로 저장하고 그 판을 돌려줍니다. */
-  async function ensureSaved(): Promise<PathRef | null> {
+  async function ensureSaved(next: PathWork): Promise<PathRef | null> {
+    const drafted = workToDraft(next, motion)
     if (!drafted.ok) { setMessage(drafted.why); return null }
-    if (base && !dirty) return { pathId: base.pathId, revision: base.latest }
+    if (base && JSON.stringify(next) === base.saved) return { pathId: base.pathId, revision: base.revision }
     const r = await window.aixelEffectPath.save(root, base ? { pathId: base.pathId, latestRevision: base.latest } : null, drafted.draft)
     if (!r.ok) { setMessage(r.error); return null }
-    setBase({ pathId: r.value.id, latest: r.value.revision, saved: JSON.stringify(work) })
+    setWorkState(next)
+    setBase({ pathId: r.value.id, latest: r.value.revision, revision: r.value.revision, saved: JSON.stringify(next) })
     return { pathId: r.value.id, revision: r.value.revision }
   }
-  const save = async (): Promise<void> => {
+  const save = async (next: PathWork): Promise<void> => {
     setBusy(true)
     try {
-      const ref = await ensureSaved()
+      const ref = await ensureSaved(next)
       if (!ref) return
+      setSaveForm(null)
       setMessage('')
       setUsingPath(true)
     } catch (error: unknown) {
@@ -415,11 +509,11 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
       setBusy(false)
     }
   }
-  const attach = (to: PathTarget): void => {
+  const attach = (to: PathTarget, next = work): void => {
     setBusy(true)
     setMessage('')
     void (async () => {
-      const ref = await ensureSaved()
+      const ref = await ensureSaved(next)
       if (!ref) return
       let result: PathAttached
       if (to.kind === 'setTravel') {
@@ -433,6 +527,7 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
       }
       setMessage(`${targetWords(to)} · 붙임`)
       await onAttached?.(result)
+      setSaveForm(null)
       setUsingPath(false)
     })().catch((error: unknown) => setMessage(error instanceof Error ? error.message : String(error))).finally(() => setBusy(false))
   }
@@ -444,7 +539,7 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
   const methods: DrawMethod[] = timed ? ['drag', 'stamp', 'tip'] : ['drag', 'stamp']
   const where = timed ? `컷 ${cut === null ? '-' : cut + 1} · ${Math.round(shownT)} / ${length}ms` : `점 ${work.points.length}개`
   const travelWhy = !timed ? '시간이 있는 경로만 가능' : sets === null ? '묶음 읽는 중' : sets.length ? '' : '스킬 그림 묶음 없음'
-  const replacesStamp = !moving && timed && method === 'stamp' && work.points.some((point) => point.tMs === stampTime(durations, work.startCut, shownT))
+  const replacesStamp = timed && method === 'stamp' && work.points.some((point) => point.tMs === stampTime(durations, work.startCut, shownT))
   const pathNotice = replacesStamp ? '현재 컷의 경로 점 1개를 바꿈'
     : work.points.length ? `새로 그리기·비우기 · 기존 점 ${work.points.length}개 바꿈` : ''
   const name = work.name.trim() || '새 경로'
@@ -458,13 +553,13 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
           <button type="button" className="btn btn-sm" disabled={!history.past.length || busy} onClick={undo}>되돌리기</button>
           <button type="button" className="btn btn-sm" disabled={!history.future.length || busy} onClick={redo}>다시 하기</button>
           <span className="hint path-saved" data-testid="path-saved">{`경로 · ${savedText}${target ? ` · ${targetLabel}에서 열림` : ''}`}</span>
-          <button type="button" className="btn btn-sm" disabled={busy || !drafted.ok || (!!base && !dirty)} onClick={() => void save()}>판으로 저장</button>
+          <button type="button" className="btn btn-sm" disabled={loading || busy || !drafted.ok} onClick={() => startSave(false)}>판으로 저장</button>
           <button type="button" className="btn btn-sm" disabled={busy || !base || dirty || !drafted.ok} onClick={() => {
             setMessage('')
             setUsingPath(true)
           }}>이 경로 사용</button>
           <button type="button" className="btn btn-sm" disabled={busy} onClick={close}>돌아가기</button>
-          {target ? <button type="button" className="btn btn-sm btn-primary" disabled={busy || !drafted.ok} onClick={() => attach(target)}>
+          {target ? <button type="button" className="btn btn-sm btn-primary" disabled={loading || busy || !drafted.ok} onClick={() => startSave(true)}>
             {newEffectTarget ? '저장하고 붙이기' : `저장하고 ${targetLabel}${uro(targetLabel)} 붙이기`}
           </button> : null}
         </div>
@@ -473,120 +568,131 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
           <Pills label="쓰임" values={PATH_USES} value={work.use} words={(v) => PATH_USE_WORDS[v]} onPick={pickUse} />
           <span className="hint why-slot">{work.points.length ? `캔버스 유형을 바꾸면 경로 점 ${work.points.length}개 지움` : ''}</span>
         </div>
-        {timed ? (
-          <div className="path-rows">
-            <span className="hint">바탕</span>
-            <label className="path-field"><span className="hint">공격자</span>
-              <select className="input input-sm" aria-label="공격자" value={work.attacker?.assetId ?? ''} onChange={(e) => {
-                const c = characters.find((x) => x.assetId === e.target.value)
-                setWork({ ...work, attacker: c ? { assetId: c.assetId, motion: c.motions[0].stageId } : null, startCut: 1 })
-              }}>
-                {characters.length ? null : <option value="">동작 있는 캐릭터 없음</option>}
-                {characters.map((c) => <option key={c.assetId} value={c.assetId}>{c.name}</option>)}
-              </select>
-            </label>
-            <label className="path-field"><span className="hint">동작</span>
-              <select className="input input-sm" aria-label="동작" disabled={!attacker} value={work.attacker?.motion ?? ''}
-                onChange={(e) => work.attacker && setWork({ ...work, attacker: { ...work.attacker, motion: e.target.value }, startCut: 1 })}>
-                {attacker ? attacker.motions.map((m) => <option key={m.stageId} value={m.stageId}>{m.name}</option>) : <option value="">없음</option>}
-              </select>
-            </label>
-            <label className="path-field"><span className="hint">시작 컷</span>
-              <select className="input input-sm" aria-label="시작 컷" disabled={!cutCount} value={work.startCut}
-                onChange={(e) => { setWork({ ...work, startCut: Number(e.target.value) }); setT(0) }}>
-                {(cutCount ? Array.from({ length: cutCount }, (_, i) => i + 1) : [work.startCut]).map((n) => <option key={n} value={n}>{n}</option>)}
-              </select>
-            </label>
-            <Pills label="보는 쪽" values={['right', 'left'] as const} value={work.facing} words={(v) => v === 'right' ? '오른쪽' : '왼쪽'}
-              onPick={(v) => setWork({ ...work, facing: v })} />
-            <span className="hint">기준점 · 공격자 발 아래 가운데</span>
-          </div>
-        ) : (
-          <div className="path-rows">
-            <span className="hint">바탕</span>
-            <label className="path-field"><span className="hint">캔버스</span>
-              <select className="input input-sm" aria-label="캔버스" value={work.canvas.width}
-                onChange={(e) => resizeShape(Number(e.target.value))}>
-                {SHAPE_SIZES.map((n) => <option key={n} value={n}>{`${n}×${n}px`}</option>)}
-              </select>
-            </label>
-            <Pills label="선" values={['open', 'closed'] as const} value={work.closed ? 'closed' : 'open'} words={(v) => v === 'open' ? '열린 선' : '닫힌 선'}
-              onPick={(v) => setWork({ ...work, closed: v === 'closed' })} />
-            <span className="hint">기준점 · 캔버스 가운데 · 시간 없음</span>
-          </div>
-        )}
-
         <div className="path-body">
-          <section className="card path-side" aria-label="그리는 법">
-            <h3>그리는 법</h3>
-            {methods.map((m) => {
-              const off = m === 'tip' && !tip?.ok
-              const label = timed || m === 'tip' ? TIMED_METHODS[m] : SHAPE_METHODS[m]
-              return (
-                <button key={m} type="button" className="btn path-method" aria-pressed={method === m && !moving} disabled={off || busy}
-                  onClick={() => { setMoving(false); if (m === 'tip') followTip(); else setMethod(m) }}>
-                  <span className="strong">{`${label}${method === m && !moving ? ' · 고름' : ''}`}</span>
-                </button>
-              )
-            })}
-            {timed ? <span className="hint why-slot" role="status">{tipWhy}</span> : null}
-            {timed && tip?.ok ? (
-              <label className="path-field"><span className="hint">따라갈 관절 끝</span>
-                <select className="input input-sm" aria-label="따라갈 관절 끝" value={tipBone} onChange={(e) => setTipBone(e.target.value)}>
-                  {tip.tips.map((tip) => <option key={tip.boneId} value={tip.boneId}>{tip.label}</option>)}
-                </select>
-              </label>
-            ) : null}
-            <div className="path-buttons">
-              <button type="button" className="btn btn-sm path-move" aria-pressed={moving} disabled={!work.points.length} onClick={() => setMoving(!moving)}>점 끌어 옮기기</button>
-              {timed ? <button type="button" className="btn btn-sm" disabled={!cutCount} onClick={() => { setMoving(false); setMethod('stamp') }}>이 컷 점만 다시 찍기</button> : null}
-              <button type="button" className="btn btn-sm" disabled={work.points.length < 2} onClick={() => setWork(reverseWork(work))}>그린 순서 뒤집기</button>
-              <button type="button" className="btn btn-sm" disabled={!work.points.length} onClick={() => { setWork({ ...work, points: [] }); setT(0) }} title={work.points.length ? `경로 점 ${work.points.length}개를 지움` : undefined}>경로 비우기</button>
-            </div>
-            <p className="hint why-slot">{[moving && '점 이동 켬 · 그린 점을 끌어 옮김', pathNotice].filter(Boolean).join(' · ')}</p>
-            {timed ? (
-              <label className="path-field"><span className="hint">{`재생 시간 · ${length}ms`}</span>
-                <input type="range" aria-label="재생 시간" min={20} max={Math.max(2000, length * 2)} step={10} value={length || 20} disabled={work.points.length < 2}
-                  onPointerDown={() => setHistory((h) => ({ past: [...h.past.slice(-99), work], future: [] }))}
-                  onChange={(e) => setWorkState(retimeWork(work, e.currentTarget.valueAsNumber))} />
-                <span className="hint">속도 비율 유지</span>
-              </label>
-            ) : null}
-            <label className="path-field"><span className="hint">이름</span>
-              <input className="input" aria-label="경로 이름" maxLength={40} value={work.name} onChange={(e) => setWork({ ...work, name: e.target.value }, false)} />
+          {timed ? <section className="card path-side" aria-label="공격자와 동작">
+            <label className="path-field"><span className="strong">공격자</span>
+              <select className="input" aria-label="공격자" value={work.attacker?.assetId ?? ''} disabled={!characters.length} onChange={(event) => {
+                const character = characters.find((item) => item.assetId === event.target.value)
+                if (!character) return
+                setPlaying(false)
+                setT(0)
+                setWork({ ...work, attacker: { assetId: character.assetId, motion: character.motions[0].stageId }, startCut: 1 })
+              }}>
+                {!attacker ? <option value={work.attacker?.assetId ?? ''}>{characters.length ? '공격자 고르기' : '동작 있는 캐릭터 없음'}</option> : null}
+                {characters.map((character) => <option key={character.assetId} value={character.assetId}>{character.name}</option>)}
+              </select>
             </label>
-            <label className="path-field"><span className="hint">뜻</span>
-              <input className="input" aria-label="경로 뜻" maxLength={300} value={work.meaning} onChange={(e) => setWork({ ...work, meaning: e.target.value }, false)} />
-            </label>
-          </section>
+            {attacker ? <div className="path-motions" role="group" aria-label="동작">
+              {attacker.motions.map(({ stageId, name }) => <MotionCard key={`${attacker.assetId}/${stageId}`}
+                assetId={attacker.assetId} stageId={stageId} name={name} load={readMotion} selected={work.attacker?.motion === stageId}
+                onPick={() => {
+                  if (work.attacker?.motion === stageId) return
+                  setPlaying(false)
+                  setT(0)
+                  setWork({ ...work, attacker: { assetId: attacker.assetId, motion: stageId }, startCut: 1 })
+                }} />)}
+            </div> : null}
+          </section> : null}
           <section className="path-middle" aria-label="경로 캔버스">
-            <div className="path-head">
-              <span className="strong">경로 캔버스</span>
-              <span className="hint">{timed ? '동작 컷 · 지나온 경로(실선) · 남은 경로(점선)' : '십자 · 기준점'}</span>
+            <div className="path-rows path-tools" role="group" aria-label="그리는 법">
+              {methods.map((m) => {
+                const label = timed || m === 'tip' ? TIMED_METHODS[m] : SHAPE_METHODS[m]
+                return <button key={m} type="button" className="pill" title={m === 'tip' ? tipWhy : undefined}
+                  aria-pressed={method === m} disabled={(m === 'tip' && !tip?.ok) || busy}
+                  onClick={() => m === 'tip' ? followTip() : setMethod(m)}>{label}</button>
+              })}
+              {timed && tip?.ok ? <label className="path-field">
+                <select className="input input-sm" aria-label="따라갈 관절 끝" value={tipBone} onChange={(event) => setTipBone(event.target.value)}>
+                  {tip.tips.map(({ boneId, label }) => <option key={boneId} value={boneId}>{label}</option>)}
+                </select>
+              </label> : null}
+              {timed && tipWhy ? <span className="hint" role="status">{tipWhy}</span> : null}
+              {!timed ? <>
+                <label className="path-inline">캔버스 <select className="input input-sm" value={work.canvas.width}
+                  onChange={(event) => resizeShape(Number(event.target.value))}>
+                  {SHAPE_SIZES.map((n) => <option key={n} value={n}>{`${n}×${n}px`}</option>)}
+                </select></label>
+                <Pills label="선" values={['open', 'closed'] as const} value={work.closed ? 'closed' : 'open'} words={(v) => v === 'open' ? '열린 선' : '닫힌 선'}
+                  onPick={(v) => setWork({ ...work, closed: v === 'closed' })} />
+              </> : null}
             </div>
             <div className="path-canvas-box">
-              <canvas ref={canvas} width={VIEW_W} height={VIEW_H} className="path-canvas" data-testid="path-canvas" aria-label="경로 캔버스"
+              <canvas ref={canvas} width={size.width} height={size.height} className="path-canvas" data-testid="path-canvas" aria-label="경로 캔버스"
                 onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} />
             </div>
-            <p className="hint">{timed ? '발밑 선 · 기준점' : ''}</p>
-            <div className="path-play" style={{ visibility: timed ? 'visible' : 'hidden' }}>
-              <button type="button" className="btn btn-sm path-play-btn" onClick={() => { if (!playing && shownT >= sceneLength) setT(0); setPlaying(!playing) }}>{playing ? '멈춤' : '재생'}</button>
-              <button type="button" className="btn btn-sm" onClick={() => step(-1)}>◀ 컷</button>
-              <button type="button" className="btn btn-sm" onClick={() => step(1)}>컷 ▶</button>
-              <input type="range" aria-label="시간" min={0} max={Math.max(1, Math.round(sceneLength))} value={Math.round(shownT)}
-                onChange={(e) => { setPlaying(false); setT(e.currentTarget.valueAsNumber) }} />
+            {timed ? <div className="path-play">
+              <div className="path-play-buttons">
+                <button type="button" className="btn btn-sm path-play-btn"
+                  onClick={() => { if (!playing && shownT >= sceneLength) setT(0); setPlaying(!playing) }}>{playing ? '멈춤' : '재생'}</button>
+                <button type="button" className="btn btn-sm" onClick={() => step(-1)}>◀ 컷</button>
+                <button type="button" className="btn btn-sm" onClick={() => step(1)}>컷 ▶</button>
+              </div>
+              <div className="path-scrub">
+                {cutCount ? <fieldset className="path-cuts">
+                  <legend>시작 컷</legend>
+                  <div className="path-cut-marks">
+                    {durations.map((duration, i) => <label key={i} style={{ flexGrow: duration }}>
+                      <input type="radio" name="path-start-cut" aria-label={`${i + 1}컷`} checked={work.startCut === i + 1}
+                        onChange={() => { setPlaying(false); setT(0); setWork({ ...work, startCut: i + 1 }) }} />
+                      <span aria-hidden="true">{i + 1}</span>
+                    </label>)}
+                  </div>
+                </fieldset> : null}
+                <input type="range" aria-label="시간" min={0} max={Math.max(1, Math.round(sceneLength))} value={Math.round(shownT)}
+                  onChange={(event) => { setPlaying(false); setT(event.currentTarget.valueAsNumber) }} />
+              </div>
               <span className="mono path-where" data-testid="path-where">{where}</span>
-            </div>
-            <div className="path-play" style={{ visibility: timed ? 'visible' : 'hidden' }}>
-              <Pills label="속도" values={SPEEDS} value={speed} words={(v) => `${v}×`} onPick={setSpeed} />
-              <label className="path-field path-under"><span className="hint">{`밑바탕 투명도 · ${under}%`}</span>
-                <input type="range" aria-label="밑바탕 투명도" min={0} max={100} value={under} onChange={(e) => setUnder(e.currentTarget.valueAsNumber)} />
-              </label>
-            </div>
-            <p className="hint why-slot" data-testid="path-timing">{timed ? motionWhy || timingLine(durations, work.startCut, length) : `점 ${work.points.length}개 · ${work.closed ? '닫힌 선' : '열린 선'}`}</p>
+            </div> : null}
+            <p className="hint why-slot path-timing" data-testid="path-timing">{timed ? motionWhy || timingLine(durations, work.startCut, length) : where}</p>
+            <details className="path-options">
+              <summary>경로 옵션</summary>
+              <div className="path-rows">
+                {timed ? <>
+                  <Pills label="보는 쪽" values={['right', 'left'] as const} value={work.facing} words={(v) => v === 'right' ? '오른쪽' : '왼쪽'}
+                    onPick={(v) => setWork({ ...work, facing: v })} />
+                  <Pills label="속도" values={SPEEDS} value={speed} words={(v) => `${v}×`} onPick={setSpeed} />
+                  <label className="path-inline">밑바탕 투명도 · {under}%
+                    <input type="range" aria-label="밑바탕 투명도" min={0} max={100} value={under} onChange={(event) => setUnder(event.currentTarget.valueAsNumber)} />
+                  </label>
+                  <label className="path-inline">재생 시간 · {length}ms
+                    <input type="range" aria-label="재생 시간" min={20} max={Math.max(2000, length * 2)} step={10} value={length || 20} disabled={work.points.length < 2}
+                      onChange={(event) => setWork(retimeWork(work, event.currentTarget.valueAsNumber))} />
+                  </label>
+                </> : null}
+                <button type="button" className="btn btn-sm" disabled={work.points.length < 2} onClick={() => setWork(reverseWork(work))}>그린 순서 뒤집기</button>
+                <button type="button" className="btn btn-sm" disabled={!work.points.length}
+                  onClick={() => { setWork({ ...work, points: [] }); setT(0) }}>경로 비우기</button>
+              </div>
+              <p className="hint">{pathNotice}</p>
+            </details>
           </section>
-
         </div>
+
+        {saveForm ? <dialog ref={saveDialog} className="card path-use-dialog" aria-labelledby="path-save-title"
+          onCancel={(event) => { event.preventDefault(); if (!busy) setSaveForm(null) }}>
+          <form onSubmit={(event) => {
+            event.preventDefault()
+            if (busy || !saveForm.name.trim()) return
+            const next = { ...work, name: saveForm.name.trim(), meaning: saveForm.meaning.trim() }
+            if (saveForm.attach && target) attach(target, next)
+            else void save(next)
+          }}>
+            <h2 id="path-save-title">{saveForm.attach ? '경로를 저장하고 붙이기' : '경로 저장'}</h2>
+            <label className="path-field">이름
+              <input className="input" aria-label="경로 이름" maxLength={40} required value={saveForm.name}
+                onChange={(event) => setSaveForm({ ...saveForm, name: event.target.value })} />
+            </label>
+            <label className="path-field">뜻
+              <input className="input" aria-label="경로 뜻" maxLength={300} value={saveForm.meaning}
+                onChange={(event) => setSaveForm({ ...saveForm, meaning: event.target.value })} />
+            </label>
+            <p className="hint path-message" role="status">{busy ? '저장 중' : message}</p>
+            <div className="path-rows">
+              <button type="button" className="btn" disabled={busy} onClick={() => setSaveForm(null)}>취소</button>
+              <button type="submit" className="btn btn-primary" disabled={busy || !saveForm.name.trim()}>{saveForm.attach ? '저장하고 붙이기' : '저장'}</button>
+            </div>
+          </form>
+        </dialog> : null}
 
         {usingPath ? (
           <dialog ref={useDialog} className="card path-use-dialog" aria-labelledby="path-use-title" onCancel={(event) => {

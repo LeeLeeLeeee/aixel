@@ -157,7 +157,7 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
       await page.setViewportSize({ width, height })
       await shot(page, `m33c-set-${width}`)
       for (const control of [phaseStrip, canvas, save, send, travel.getByRole('button', { name: '편집', exact: true }),
-        travel.getByRole('button', { name: '길 그리기', exact: true })]) {
+        travel.getByRole('button', { name: '경로 고르기', exact: true })]) {
         await expect(control).toBeInViewport({ ratio: 1 })
       }
       const stage = await box(canvas)
@@ -228,9 +228,11 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
     await expect(head).toHaveText('스킬 그림 묶음 · 2판 · 템플릿 「불덩이」에서 시작')
 
     // 날아감 길: 저장한 경로를 고르면 그 이름이 적히고, 「곧게로 되돌리기」로 돌아간다.
-    await travel.getByRole('button', { name: '길 고르기', exact: true }).click()
-    await travel.getByLabel('날아감 길').selectOption({ label: '포물선 · 1판 · 투사체' })
-    await travel.getByRole('button', { name: '이 길 쓰기', exact: true }).click()
+    await travel.getByRole('button', { name: '경로 고르기', exact: true }).click()
+    const picker = page.getByRole('dialog', { name: '경로 고르기' })
+    await picker.getByRole('button', { name: '포물선', exact: true }).click()
+    await shot(page, 'path-picker-travel')
+    await picker.getByRole('button', { name: '이 경로 쓰기', exact: true }).click()
     await expect(travel.getByTestId('travel-path')).toHaveText('길 · 포물선 1판')
     // 이어 보기는 길로 날고, 비행 거리와 시간은 길에서 온다.
     await expect(preview.locator('.effect-set-strip span')).toHaveText(['시전 320ms', '날아감 500ms', '맞음 380ms'])

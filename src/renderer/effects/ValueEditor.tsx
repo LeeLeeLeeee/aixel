@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { PathListItem } from '../../shared/effectPaths'
+import type { PathTarget } from '../../shared/effectPaths'
 import type { StageCompare } from '../../shared/effectStage'
 import { COLOR_PRESETS, COLOR_PRESET_LABELS, type ColorPreset } from '../../shared/effectSets'
 import type { EffectEditorAction, EffectEditorView } from '../../shared/effects/editor'
-import type { PathRef } from '../../shared/effects/paths'
+import type { PathRef, PathUse } from '../../shared/effects/paths'
 import { newEffectLayer, STYLE_LABEL, TEMPLATES, type StartShape } from '../../shared/effects/params'
 import type { EffectFile, EffectLayer } from '../../shared/effects/types'
 import { ValueEffectsWorkspace } from '../workspace/effects/ValueEffectsWorkspace'
 import type { MethodEditorProps } from '../editor/methodEditors'
 import { EffectSendDialog, useEffectSendGame } from './EffectSendDialog'
+import { PathPicker } from './PathCard'
 import { openPathEditor } from './pathNav'
 import { valueStageEffect } from './valueStageEffect'
 import './valueEditor.css'
@@ -25,9 +26,7 @@ export function ValueEditor({ target, onBack, onOpen, note }: MethodEditorProps 
   const { root, assetId, stageId } = target
   const [view, setView] = useState<EffectEditorView | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [paths, setPaths] = useState<PathListItem[] | null>(null)
-  const [path, setPath] = useState<PathRef | null>(null)
-  const [revisions, setRevisions] = useState<number[]>([])
+  const [pathPicker, setPathPicker] = useState<{ layerId?: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [sending, setSending] = useState(false)
   const gameCheck = useEffectSendGame(root, view?.profile?.gameId ?? null)
@@ -108,13 +107,7 @@ export function ValueEditor({ target, onBack, onOpen, note }: MethodEditorProps 
   const layerId = () => `layer-${crypto.randomUUID()}`
   const addLayer = (kind: StartShape | 'stroke'): void => {
     if (kind === 'stroke') {
-      void run(async () => {
-        const result = await window.aixelEffectPath.list(root)
-        if (!result.ok) throw new Error(result.error)
-        setPaths(result.value.paths)
-        setPath(null)
-        setRevisions([])
-      })
+      setPathPicker({})
       return
     }
     const layer = newEffectLayer(layerId(), TEMPLATES[kind])
@@ -141,39 +134,25 @@ export function ValueEditor({ target, onBack, onOpen, note }: MethodEditorProps 
     onPick: (key) => { setComparison(null); setCompareVersion(key ? Number(key) : null) },
     effect: comparedEffect
   } : null)
-  const drawPath = (layer?: Extract<EffectLayer, { style: 'stroke' }>): void => {
+  const pathTarget: PathTarget = { kind: 'valueLayer', assetId, name: document.name, layerId: pathPicker?.layerId }
+  const drawPath = (use: PathUse, open?: PathRef): void => {
     void run(async () => {
       const result = await window.aixelEffectStage.readPreview(root, assetId)
       const preview = result.ok ? result.value : null
+      setPathPicker(null)
       openPathEditor({
-        target: { kind: 'valueLayer', assetId, name: document.name, layerId: layer?.id },
-        open: layer?.path,
-        use: 'weaponTip',
+        target: pathTarget, open, use,
         backdrop: preview?.attacker ? {
           characterAssetId: preview.attacker.assetId, motion: preview.attacker.motion, startCut: preview.startCut
         } : undefined
       })
     })
   }
-  const pickPath = (pathId: string): void => {
-    setPath(null)
-    setRevisions([])
-    if (!pathId) return
-    void run(async () => {
-      const result = await window.aixelEffectPath.revisions(root, pathId)
-      if (!result.ok) throw new Error(result.error)
-      setRevisions(result.value)
-      const revision = result.value[0]
-      if (revision !== undefined) setPath({ pathId, revision })
-    })
-  }
-  const attachPath = (ref: PathRef): void => {
-    void run(async () => {
-      const result = await window.aixelEffectPath.attach(root, ref, { kind: 'valueLayer', assetId, name: document.name })
-      if (!result.ok) throw new Error(result.error)
-      setPaths(null)
-      await reload()
-    })
+  const attachPath = async (ref: PathRef): Promise<void> => {
+    const result = await window.aixelEffectPath.attach(root, ref, pathTarget)
+    if (!result.ok) throw new Error(result.error)
+    setPathPicker(null)
+    await reload()
   }
   const startForm = (next: 'shape' | 'variant'): void => {
     setForm(next)
@@ -196,21 +175,6 @@ export function ValueEditor({ target, onBack, onOpen, note }: MethodEditorProps 
     })
   }
 
-  const pathOptions = paths ? <div className="value-row">
-      {paths.length ? <select className="input" aria-label="붙일 경로" value={path?.pathId ?? ''} onChange={(event) => pickPath(event.target.value)}>
-        <option value="">경로 고르기</option>
-        {paths.map(({ pathId, name }) => <option key={pathId} value={pathId}>{name}</option>)}
-      </select> : <span className="hint">저장한 경로 없음</span>}
-      {path ? <>
-        <select className="input" aria-label="붙일 경로 판" value={path.revision}
-          onChange={(event) => setPath({ ...path, revision: Number(event.target.value) })}>
-          {revisions.map((revision) => <option key={revision} value={revision}>{revision}판</option>)}
-        </select>
-        <button type="button" className="btn" onClick={() => attachPath(path)}>경로 붙이기</button>
-      </> : null}
-      <button type="button" className="btn" onClick={() => drawPath()}>경로 그리기</button>
-      <button type="button" className="btn" onClick={() => setPaths(null)}>취소</button>
-    </div> : null
   const extraForm = form ? <div className="value-row">
       <label>이름 <input className="input" maxLength={40} value={formName} onChange={(event) => setFormName(event.target.value)} /></label>
       {form === 'variant' ? <select className="input" aria-label="바꿀 색" value={preset}
@@ -238,8 +202,9 @@ export function ValueEditor({ target, onBack, onOpen, note }: MethodEditorProps 
   return <ValueEffectsWorkspace target={target} view={view} gameId={gameId} profileRevision={gameCheck.revision} layers={layers} selected={selected} busy={busy}
     note={error ?? message} compare={compare} onCompare={setCandidateCompare} onBack={onBack}
     onPick={setSelectedId} onAdd={addLayer} onLayer={updateLayer} onLayers={updateLayers} onMove={moveLayer} onCopy={copyLayer}
-    onDrawPath={() => { if (selected?.style === 'stroke') drawPath(selected) }}
+    onDrawPath={() => { if (selected?.style === 'stroke') setPathPicker({ layerId: selected.id }) }}
     onUse={useCandidate} onSeed={changeSeed} onExtra={openExtra} onSave={() => void act({ type: 'save' })}
     onUndo={undo} onRedo={redo} onSend={() => setSending(true)} onTouch={act}
-    extras={paths ? pathOptions : form ? extraForm : null} dialog={sendDialog} />
+    extras={extraForm} dialog={pathPicker ? <PathPicker root={root} onClose={() => setPathPicker(null)}
+      onPick={attachPath} onNew={drawPath} onEdit={(ref) => drawPath('weaponTip', ref)} /> : sendDialog} />
 }

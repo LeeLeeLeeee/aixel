@@ -58,7 +58,7 @@ export async function importPictureSet(
   }
   if (options.assetId !== undefined) {
     const asset = await openAsset(lib, options.assetId)
-    if (asset.meta.method !== PICTURE_SET_METHOD) throw new Error('가져온 그림 세트 에셋을 골라 주세요.')
+    if (asset.meta.method !== PICTURE_SET_METHOD) throw new Error('「내 그림 가져오기」로 만든 에셋을 골라 주세요.')
     await save(asset)
     return asset
   }
