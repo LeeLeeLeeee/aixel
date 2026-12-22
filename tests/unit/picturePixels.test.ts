@@ -163,9 +163,18 @@ it('distinguishes an empty region response from malformed JSON or invalid cuts a
   const parse = (text: string) => parseRegionAnswer(text, [{ cutId: 'a' }])
   expect(parse('[]').size).toBe(0)
   expect(parse('[{"cutId":"a","regions":[]}]').get('a')).toEqual([])
-  for (const text of ['malformed', '{}', '[{}]', '[{"cutId":"b","regions":[]}]', '[{"cutId":"a","regions":[{}]}]']) {
+  for (const text of ['malformed', '{}', '[{}]', '[{"cutId":"b","regions":[{"id":"hand","part":"hand","box":{"x":0,"y":0,"width":0.1,"height":0.1}}]}]', '[{"cutId":"a","regions":[{}]}]']) {
     expect(() => parse(text)).toThrow(/JSON|부위/)
   }
+})
+
+it('5컷 시트에서 남는 여섯째 칸을 AI가 비워 답해도 나머지 컷을 받는다', () => {
+  const cuts = ['c1', 'c2', 'c3', 'c4', 'c5'].map((cutId) => ({ cutId }))
+  const hand = { id: 'hand', part: 'hand', box: { x: 0, y: 0, width: 0.1, height: 0.1 } }
+  const answer = [...cuts.map(({ cutId }) => ({ cutId, regions: [hand] })), { cutId: 'c6', regions: [] }]
+  const regions = parseRegionAnswer(JSON.stringify(answer), cuts)
+  expect([...regions.keys()]).toEqual(cuts.map(({ cutId }) => cutId))
+  expect(regions.get('c5')).toHaveLength(1)
 })
 
 it('빈 컷을 채울 때 발보다 아래로 내려온 꼬리를 바닥에 맞추지 않는다', async () => {
