@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { TIP_NO_POSES, TIP_NO_RIG, TIP_NO_TIPS } from '../../core/rigTipTrack'
 import type { AssetRow } from '../../shared/api'
-import { PATH_USES, PATH_USE_MEANINGS, shapePointInside, simplifyStroke, type PathRef, type PathUse, type TimedPoint } from '../../shared/effects/paths'
+import { PATH_USES, PATH_USE_MEANINGS, shapePointInside, simplifyStroke, type PathPoint, type PathRef, type PathUse, type TimedPoint } from '../../shared/effects/paths'
 import type { PathAttached, PathEditorProps, PathTarget, TipTrack } from '../../shared/effectPaths'
 import type { EffectSetSummary } from '../../shared/effectSets'
 import type { StageCharacter, StageMotion } from '../../shared/effectStage'
@@ -27,6 +27,13 @@ const TIP_STATUS: Record<string, string> = {
   [TIP_NO_POSES]: '따라갈 관절 자세 없음'
 }
 const SHAPE_METHODS = { drag: '한 획', stamp: '점 잇기' }
+
+type PathTool = DrawMethod | 'move'
+type PointGesture = {
+  kind: 'point'; pointerId: number; index: number | null; stamp: number | null
+  before: PathWork; startX: number; startY: number; moved: boolean
+}
+type DrawGesture = { kind: 'draw'; pointerId: number; start: number; samples: TimedPoint[]; clipped: boolean }
 
 type Base = { pathId: string; latest: number; revision: number; saved: string }
 
@@ -108,7 +115,7 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
   const [history, setHistory] = useState<{ past: PathWork[]; future: PathWork[] }>({ past: [], future: [] })
   const [base, setBase] = useState<Base | null>(null)
   const [loading, setLoading] = useState(!!open)
-  const [method, setMethod] = useState<DrawMethod>('drag')
+  const [method, setMethod] = useState<PathTool>('drag')
   const [size, setSize] = useState({ width: VIEW_W, height: VIEW_H })
   const [paintTick, setPaintTick] = useState(0)
   const [t, setT] = useState(0)
@@ -132,7 +139,8 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
   const useDialog = useRef<HTMLDialogElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const images = useRef(new Map<string, HTMLImageElement>())
-  const drag = useRef<{ kind: 'draw'; start: number; samples: TimedPoint[]; clipped: boolean } | { kind: 'move'; index: number; before: PathWork; latest: PathWork } | null>(null)
+  const drag = useRef<DrawGesture | PointGesture | null>(null)
+  const retiming = useRef<{ pointerId: number; before: PathWork; latest: PathWork } | null>(null)
 
   const readMotion = useMemo<LoadMotion>(() => {
     const requests = new Map<string, ReturnType<LoadMotion>>()
@@ -166,8 +174,11 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
     return () => dialog?.close()
   }, [saving])
 
+  const recordWork = (before: PathWork): void => {
+    setHistory((h) => ({ past: [...h.past.slice(-99), before], future: [] }))
+  }
   const setWork = (next: PathWork, record = true): void => {
-    if (record) setHistory((h) => ({ past: [...h.past.slice(-99), work], future: [] }))
+    if (record) recordWork(work)
     setWorkState(next)
     setMessage('')
   }
@@ -175,13 +186,36 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
     const last = history.past.at(-1)
     if (!last) return
     setHistory({ past: history.past.slice(0, -1), future: [work, ...history.future] })
-    setWorkState(last)
+    setWorkState({ ...last, name: work.name, meaning: work.meaning })
   }
   const redo = (): void => {
     const next = history.future[0]
     if (!next) return
     setHistory({ past: [...history.past, work], future: history.future.slice(1) })
-    setWorkState(next)
+    setWorkState({ ...next, name: work.name, meaning: work.meaning })
+  }
+
+  const changeDuration = (duration: number): void => {
+    const gesture = retiming.current
+    const before = gesture?.before ?? work
+    const lengthBefore = pathLength(before.points)
+    // A loaded length can fall between ticks of the native range input.
+    if (duration === Math.max(20, Math.round(lengthBefore / 10) * 10)) {
+      if (gesture) {
+        gesture.latest = before
+        setWork(before, false)
+      }
+      return
+    }
+    const next = retimeWork(before, duration)
+    if (gesture) gesture.latest = next
+    setWork(next, !gesture)
+  }
+  const finishRetiming = (pointerId: number): void => {
+    const gesture = retiming.current
+    if (!gesture || gesture.pointerId !== pointerId) return
+    retiming.current = null
+    if (gesture.latest !== gesture.before) recordWork(gesture.before)
   }
 
   // 열 경로와 바탕 목록.
@@ -371,42 +405,43 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
   }, [work, shownT, motion, under, view, flip, timed, cut, paintTick, size])
 
   const canvasHint = '캔버스 밖'
+  const timeToStamp = timed ? stampTime(durations, work.startCut, shownT) : 0
+  const moveIndex = (at: PathPoint): number | null => {
+    if (method !== 'stamp' && method !== 'move') return null
+    const reach = Math.max(1, 9 / view.zoom)
+    if (method === 'move' || !timed) return nearestPoint(work.points, at, reach)
+    const index = work.points.findIndex((point) => point.tMs === timeToStamp)
+    return index >= 0 && nearestPoint([work.points[index]], at, reach) !== null ? index : null
+  }
   const onDown = (event: React.PointerEvent<HTMLCanvasElement>): void => {
-    if (busy) return
+    if (busy || event.button !== 0 || drag.current || method === 'tip') return
     const { at, clipped } = toCell(event)
     if (!timed) setMessage(clipped ? canvasHint : '')
-    const reach = Math.max(1, 9 / view.zoom)
-    const index = nearestPoint(work.points, at, reach)
-    if (index !== null) {
+    if (method === 'drag') {
+      drag.current = { kind: 'draw', pointerId: event.pointerId, start: performance.now(), samples: [{ ...at, tMs: 0 }], clipped }
+      if (timed) { setT(0); setPlaying(true) }
+    } else {
+      const index = moveIndex(at)
+      if (method === 'move' && index === null) return
       setPlaying(false)
-      drag.current = { kind: 'move', index, before: work, latest: work }
-      event.currentTarget.setPointerCapture(event.pointerId)
-      return
+      drag.current = { kind: 'point', pointerId: event.pointerId, index, before: work,
+        stamp: method === 'stamp' ? timeToStamp : null, startX: event.clientX, startY: event.clientY, moved: false }
     }
-    if (method === 'stamp') {
-      if (!timed) {
-        setWork(stampPoint(work, at, 0))
-        if (clipped) setMessage(canvasHint)
-        return
-      }
-      const stamp = stampTime(durations, work.startCut, shownT)
-      setWork(stampPoint(work, at, stamp))
-      step(1)
-      return
-    }
-    if (method !== 'drag') return
-    drag.current = { kind: 'draw', start: performance.now(), samples: [{ ...at, tMs: 0 }], clipped }
     event.currentTarget.setPointerCapture(event.pointerId)
-    if (timed) { setT(0); setPlaying(true) }
   }
   const onMove = (event: React.PointerEvent<HTMLCanvasElement>): void => {
     const d = drag.current
-    if (!d) { event.currentTarget.style.cursor = nearestPoint(work.points, toCell(event).at, Math.max(1, 9 / view.zoom)) === null ? 'crosshair' : 'grab'; return }
     const { at, clipped } = toCell(event)
+    if (!d) {
+      event.currentTarget.style.cursor = moveIndex(at) === null ? 'crosshair' : 'grab'
+      return
+    }
+    if (d.pointerId !== event.pointerId) return
     if (clipped) setMessage(canvasHint)
-    if (d.kind === 'move') {
-      d.latest = movePoint(d.before, d.index, at)
-      setWorkState(d.latest)
+    if (d.kind === 'point') {
+      if (d.index === null) return
+      d.moved ||= Math.hypot(event.clientX - d.startX, event.clientY - d.startY) >= 4
+      if (d.moved) setWorkState(movePoint(d.before, d.index, at))
       return
     }
     d.clipped ||= clipped
@@ -415,14 +450,37 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
     if (timed) setT(tMs)
     else setPaintTick((n) => n + 1)
   }
-  const onUp = (): void => {
+  const cancelDraw = (event: React.PointerEvent<HTMLCanvasElement>): void => {
     const d = drag.current
+    if (!d || d.pointerId !== event.pointerId) return
     drag.current = null
-    if (!d) return
-    if (d.kind === 'move') {
-      if (JSON.stringify(d.latest.points) !== JSON.stringify(d.before.points)) {
-        setHistory((h) => ({ past: [...h.past.slice(-99), d.before], future: [] }))
+    if (d.kind === 'point') {
+      if (d.moved) setWorkState(d.before)
+    } else {
+      setPlaying(false)
+      setT(0)
+      setPaintTick((n) => n + 1)
+    }
+  }
+  const onUp = (event: React.PointerEvent<HTMLCanvasElement>): void => {
+    const d = drag.current
+    if (!d || d.pointerId !== event.pointerId) return
+    drag.current = null
+    if (d.kind === 'point') {
+      const { at, clipped } = toCell(event)
+      if (d.index !== null && (d.moved || Math.hypot(event.clientX - d.startX, event.clientY - d.startY) >= 4)) {
+        const original = d.before.points[d.index]
+        if (original.x !== at.x || original.y !== at.y) {
+          recordWork(d.before)
+          setWork(movePoint(d.before, d.index, at), false)
+        } else {
+          setWorkState(d.before)
+        }
+      } else if (d.stamp !== null) {
+        setWork(stampPoint(d.before, at, d.stamp))
+        if (timed) step(1)
       }
+      if (clipped) setMessage(canvasHint)
       return
     }
     setPaintTick((n) => n + 1)
@@ -539,10 +597,10 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
   const attacker = characters.find((c) => c.assetId === work.attacker?.assetId)
   const cutCount = durations.length
   const tipWhy = !work.attacker ? '공격자 선택 필요' : tip === null ? '관절 끝 찾는 중' : tip.ok ? '' : `${TIP_STATUS[tip.reason] ?? tip.reason} · 컷마다 누르기`
-  const methods: DrawMethod[] = timed ? ['drag', 'stamp', 'tip'] : ['drag', 'stamp']
+  const methods: PathTool[] = timed ? ['drag', 'stamp', 'tip', 'move'] : ['drag', 'stamp', 'move']
   const where = timed ? `컷 ${cut === null ? '-' : cut + 1} · ${Math.round(shownT)} / ${length}ms` : `점 ${work.points.length}개`
   const travelWhy = !timed ? '시간이 있는 경로만 가능' : sets === null ? '묶음 읽는 중' : sets.length ? '' : '스킬 그림 묶음 없음'
-  const replacesStamp = timed && method === 'stamp' && work.points.some((point) => point.tMs === stampTime(durations, work.startCut, shownT))
+  const replacesStamp = timed && method === 'stamp' && work.points.some((point) => point.tMs === timeToStamp)
   const pathNotice = replacesStamp ? '현재 컷의 경로 점 1개를 바꿈'
     : work.points.length ? `새로 그리기·비우기 · 기존 점 ${work.points.length}개 바꿈` : ''
   const name = work.name.trim() || '새 경로'
@@ -600,7 +658,7 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
           <section className="path-middle" aria-label="경로 캔버스">
             <div className="path-rows path-tools" role="group" aria-label="그리는 법">
               {methods.map((m) => {
-                const label = timed || m === 'tip' ? TIMED_METHODS[m] : SHAPE_METHODS[m]
+                const label = m === 'move' ? '점 옮기기' : timed || m === 'tip' ? TIMED_METHODS[m] : SHAPE_METHODS[m]
                 return <button key={m} type="button" className="pill" title={m === 'tip' ? tipWhy : undefined}
                   aria-pressed={method === m} disabled={(m === 'tip' && !tip?.ok) || busy}
                   onClick={() => m === 'tip' ? followTip() : setMethod(m)}>{label}</button>
@@ -622,7 +680,7 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
             </div>
             <div className="path-canvas-box">
               <canvas ref={canvas} width={size.width} height={size.height} className="path-canvas" data-testid="path-canvas" aria-label="경로 캔버스"
-                onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} />
+                onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={cancelDraw} onLostPointerCapture={cancelDraw} />
             </div>
             {timed ? <div className="path-play">
               <div className="path-play-buttons">
@@ -659,8 +717,18 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
                     <input type="range" aria-label="밑바탕 투명도" min={0} max={100} value={under} onChange={(event) => setUnder(event.currentTarget.valueAsNumber)} />
                   </label>
                   <label className="path-inline">재생 시간 · {length}ms
-                    <input type="range" aria-label="재생 시간" min={20} max={Math.max(2000, length * 2)} step={10} value={length || 20} disabled={work.points.length < 2}
-                      onChange={(event) => setWork(retimeWork(work, event.currentTarget.valueAsNumber))} />
+                    <input type="range" aria-label="재생 시간" min={20}
+                      max={Math.max(2000, pathLength(retiming.current?.before.points ?? work.points) * 2)}
+                      step={10} value={length || 20} disabled={work.points.length < 2}
+                      onPointerDown={(event) => {
+                        if (event.button !== 0 || retiming.current) return
+                        retiming.current = { pointerId: event.pointerId, before: work, latest: work }
+                        event.currentTarget.setPointerCapture(event.pointerId)
+                      }}
+                      onPointerUp={(event) => finishRetiming(event.pointerId)}
+                      onPointerCancel={(event) => finishRetiming(event.pointerId)}
+                      onLostPointerCapture={(event) => finishRetiming(event.pointerId)}
+                      onChange={(event) => changeDuration(event.currentTarget.valueAsNumber)} />
                   </label>
                 </> : null}
                 <button type="button" className="btn btn-sm" disabled={work.points.length < 2} onClick={() => setWork(reverseWork(work))}>그린 순서 뒤집기</button>
