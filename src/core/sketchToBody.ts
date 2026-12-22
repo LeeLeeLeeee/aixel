@@ -15,7 +15,7 @@ const grey = (rgb: number[]): boolean => Math.max(...rgb) - Math.min(...rgb) < 2
 const idOf = (id: string): string => {
   let out = id.toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/_+/g, '_').replace(/^_+|_+$/g, '')
   if (!/^[a-z]/.test(out)) out = `part_${out || 'new'}`
-  if (out.startsWith('near_')) out = `part_${out}`
+  if (out.startsWith('near_') || out.startsWith('far_')) out = `part_${out}`
   return out
 }
 
@@ -41,8 +41,12 @@ export function sketchToBody(png: Uint8Array, raw: unknown): { input: PartsInput
     y: Math.max(0, Math.min(height - 1, Math.round(y * height / sourceHeight)))
   })
 
+  const front = structure.view === 'front'
+  const sideWord = (id: string) => id.replace(/(^|_)(left|right)(?=_|$)/gi, (_, start: string, side: string) =>
+    `${start}${side.toLowerCase() === 'right' ? 'near' : 'far'}`)
+  const stemOf = (id: string) => idOf(front ? sideWord(id) : id)
   // A far part's children belong to the far side even if their own names omit it.
-  const removed = new Set(structure.parts.filter((p) => /(^|_)far(?=_|$)/i.test(p.id) || grey(parseHex(p.color.toLowerCase()))).map((p) => p.id))
+  const removed = new Set((front ? [] : structure.parts).filter((p) => /(^|_)far(?=_|$)/i.test(p.id) || grey(parseHex(p.color.toLowerCase()))).map((p) => p.id))
   for (;;) {
     const before = removed.size
     for (const p of structure.parts) if (p.parent && removed.has(p.parent)) removed.add(p.id)
@@ -50,10 +54,16 @@ export function sketchToBody(png: Uint8Array, raw: unknown): { input: PartsInput
   }
   const kept = structure.parts.filter((p) => !removed.has(p.id))
   if (!kept.length) throw new Error('가까운 쪽에서 읽을 부위가 없습니다')
-  const reserved = new Set(kept.map((p) => idOf(p.id)))
+  if (front) {
+    const pairIds = new Set(kept.map((p) => stemOf(p.id)))
+    const paired = [...pairIds].filter((id) => /(^|_)(near|far)(?=_|$)/.test(id))
+    if (!paired.length || paired.some((id) => !pairIds.has(id.replace(/(^|_)(near|far)(?=_|$)/, (_, start: string, side: string) =>
+      `${start}${side === 'near' ? 'far' : 'near'}`)))) throw new Error('정면 그림의 좌우 부위를 모두 적어 주세요')
+  }
+  const reserved = new Set(kept.map((p) => stemOf(p.id)))
   const used = new Set<string>(), firstId = new Map<string, string>()
   const parts: SketchPart[] = kept.map((source) => {
-    const stem = idOf(source.id)
+    const stem = stemOf(source.id)
     let id = stem
     for (let n = 2; used.has(id); n++) {
       id = `${stem}_${n}`
@@ -140,10 +150,11 @@ export function sketchToBody(png: Uint8Array, raw: unknown): { input: PartsInput
   }
   const skeleton: PartsSkeleton = {
     groundY: maxY, height: maxY - minY + 1, groundTolerance: Math.max(1, Math.ceil((maxY - minY + 1) * 0.03)),
-    bones: parts.map((p) => ({ id: p.id, parent: p.parent, pivot: p.joint, side: /(^|_)near(?=_|$)/.test(p.id) ? 'near' : 'centre' })),
+    bones: parts.map((p) => ({ id: p.id, parent: p.parent, pivot: p.joint, side: /(^|_)near(?=_|$)/.test(p.id) ? 'near' : /(^|_)far(?=_|$)/.test(p.id) ? 'far' : 'centre' })),
     ik: {}, tips: Object.fromEntries(parts.map((p) => [p.id, p.tip]))
   }
-  const leg = (p: SketchPart): boolean => /leg|thigh|shin|calf|foot|paw|다리|허벅지|정강이|발/i.test(`${p.id} ${p.source.label}`)
+  const limb = (p: SketchPart): boolean => /leg|thigh|shin|calf|foot|paw|다리|허벅지|정강이|발/i.test(`${p.id} ${p.source.label}`)
+    || (front && /arm|elbow|hand|팔|손/i.test(`${p.id} ${p.source.label}`))
   const usedBones = new Set<string>()
   const depth = (part: SketchPart): number => {
     let count = 0, parent = part.parent
@@ -151,12 +162,12 @@ export function sketchToBody(png: Uint8Array, raw: unknown): { input: PartsInput
     return count
   }
   for (const part of [...parts].sort((a, b) => depth(a) - depth(b))) {
-    if (!part.parent || !leg(part) || usedBones.has(part.id)) continue
+    if (!part.parent || !limb(part) || usedBones.has(part.id)) continue
     const children = parts.filter((p) => p.parent === part.id)
-    if (children.length !== 1 || !leg(children[0])) continue
+    if (children.length !== 1 || !limb(children[0])) continue
     const child = children[0]
     const grandchildren = parts.filter((p) => p.parent === child.id)
-    if (grandchildren.length > 1 || (grandchildren.length === 1 && !leg(grandchildren[0]))) continue
+    if (grandchildren.length > 1 || (grandchildren.length === 1 && !limb(grandchildren[0]))) continue
     let name = part.id.replace(/_(up|upper|top|high)$/i, '')
     if (name === part.id) name = `${name}_chain`
     if (skeleton.ik[name]) name = `${name}_${Object.keys(skeleton.ik).length + 1}`
@@ -173,5 +184,5 @@ export function sketchToBody(png: Uint8Array, raw: unknown): { input: PartsInput
     if (!boxed && (p.parent !== null || depth === undefined)) continue
     choices[planPartId(p.id)] = { ...(boxed ? { shape: 'box' as const } : {}), ...(depth !== undefined ? { depth } : {}) }
   }
-  return { input: { width, height, skeleton, parts: bodyParts, view: { azimuth: 270, elevation: 0 } }, fallback, choices }
+  return { input: { width, height, skeleton, parts: bodyParts, view: { azimuth: front ? 0 : 270, elevation: 0 }, ...(front && { front }) }, fallback, choices }
 }

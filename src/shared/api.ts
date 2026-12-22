@@ -33,6 +33,7 @@ export interface AssetRow {
   roomWarning?: string
   /** M6a. The kind id (`character`, `item`…), for lists that pick assets of one kind (들 캐릭터). */
   kind?: string
+  pngOnly?: true
   /** W60m. Confirmed motions built on an older 기준 그림 than the newest (their names); absent when none. */
   oldMotions?: string[]
   pendingMotions?: string[]
@@ -175,6 +176,7 @@ export interface CharacterSendRequest {
 }
 
 export interface AixelExportApi {
+  savePng(target: { root: string; assetId: string }, version: number): Promise<{ ok: true; saved: boolean } | { ok: false; error: string }>
   /** Sends the confirmed `version` the person saw; a newer one confirmed meanwhile, or one already sent, is refused. */
   sendToGame(target: { root: string; assetId: string }, version: number, gameId?: string | null, expectedVersions?: ExpectedExportVersions, allowOmittedPriorMotions?: boolean): Promise<SendResult>
   openWorkbench(target: { root: string; assetId: string; gameId?: string | null }, exportVersion: number): Promise<{ ok: true } | { ok: false; error: string }>
@@ -190,6 +192,7 @@ export interface AixelExportApi {
 
 export const EXPORT_IPC = {
   send: 'export:send',
+  png: 'export:png',
   workbench: 'export:workbench',
   inspectLayeredProp: 'export:inspect-layered-prop',
   inspectCharacterSend: 'export:inspect-character-send',

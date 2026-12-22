@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CharacterTaskView, DesignPreview } from '../../../shared/characterTasks'
-import type { PixelLogicalSize, RunView } from '../../../shared/runs'
+import type { PixelLogicalSize, RunTask, RunView } from '../../../shared/runs'
 import type { StageTarget, StageView } from '../../../shared/stages'
 import type { PixelizationDraftMethod, PixelizationTargetSize } from '../../../shared/styles'
 import { RunChoiceFields, saveTool, useRunChoice } from '../../common/RunChoice'
@@ -308,18 +308,20 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
     : busy ? '작업 중입니다…' : going ? '시안 요청 중' : redrawing ? '이미지 개선 중' : pixelizing ? '픽셀화 중'
     : (firstRun ? stage.redoWhy : redoBlock(stage, requestForm, run)) ?? (worker.type === 'cli' ? pickedWorker.why : null)
   const redoCard = useRef<HTMLElement>(null)
-  const send = async (): Promise<void> => {
-    if (sendWhy) return
+  const send = async (task: RunTask = runTask): Promise<boolean> => {
+    if (task === runTask ? sendWhy : locked || (worker.type === 'cli' ? pickedWorker.why : 'CLI 필요')) return false
     setBusy('sending')
     try {
       if (worker.type === 'cli') saveTool(worker.choice.tool, pickedWorker.offerBoth ? pickedWorker.both : undefined)
       const started = await window.aixelRuns.startRun({
-        target, task: runTask, worker, seenDraftHash: stage.draft?.documentHash ?? null, ...(pickedWorker.both ? { withAgy: true } : {})
+        target, task, worker, seenDraftHash: stage.draft?.documentHash ?? null, ...(task === runTask && pickedWorker.both ? { withAgy: true } : {})
       })
       setMessage(started.ok ? started.message : started.error)
       if (started.ok) setForm({ ...EMPTY_FORM, kind: form.kind, count: form.count })
+      return started.ok
     } catch (e) {
       setMessage(errorText(e))
+      return false
     } finally {
       setBusy(false)
     }
@@ -456,7 +458,7 @@ export function DesignTask(p: Parameters<typeof useDesignTask>[0] & {
       setText: (text) => d.setForm({ ...d.form, [d.firstRun ? 'designRequest' : 'reason']: text }),
       restart: d.form.kind === 'restart' || !p.stage.design?.pickedId,
       setRestart: (restart) => d.setForm({ ...d.form, kind: restart ? 'restart' : 'reason' }),
-      worker: d.pick, scope: d.scope, send: () => void d.send(), why: d.sendWhy }}
+      worker: d.pick, scope: d.scope, send: () => void d.send(), why: d.sendWhy }} sendPainted={d.send}
     localPixel={{ id: 'local-pixel', label: 'AI 없이 픽셀화 · 손질로', disabledWhy: d.localWhy,
       title: '앱 변환에는 남길 특징이 반영되지 않습니다.', run: () => void d.confirm(true) }}
     confirm={{ id: 'confirm', label: '현재 그림으로 디자인 확정', disabledWhy: d.confirmWhy ?? (d.locked || !d.confirmHash ? '확정할 수 없음' : null),

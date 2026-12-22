@@ -72,6 +72,7 @@ async function assetNamed(lib: Library, name: string) {
 }
 
 async function selectStyle(page: Page, name: string | RegExp) {
+  if (!await styleButton(page).isVisible()) await page.locator('#new-create-settings > summary').click()
   await styleButton(page).click()
   await page.getByRole('group', { name: '고를 화풍' }).getByRole('button', { name }).click()
 }
@@ -91,6 +92,7 @@ test('게임 기본 화풍의 과거 판, 자세 참고, 붙여넣기, 화풍 �
       await expect(tab(page, '화풍')).toHaveAttribute('aria-selected', 'true')
 
       await openNewAsset(page)
+      await page.locator('#new-create-settings > summary').click()
       await page.locator('#new-profile').selectOption('quarter')
       await expect(styleButton(page)).toContainText('먹선 1판')
       await expect(page.locator('#new-style-status')).toContainText('게임 기본')
@@ -152,6 +154,7 @@ test('게임 기본 화풍의 과거 판, 자세 참고, 붙여넣기, 화풍 �
       await backToLibrary(page)
       await openNewAsset(page)
       await expect(page.getByLabel('마네킹 자세 참고')).not.toBeChecked()
+      await page.locator('#new-create-settings > summary').click()
       for (const method of ['내 그림 가져오기', '3D']) {
         await button(page, method).click()
         await expect(styleButton(page)).toBeDisabled()
@@ -188,6 +191,7 @@ test('게임 기본 화풍의 과거 판, 자세 참고, 붙여넣기, 화풍 �
       await backToLibrary(page)
       await openNewAsset(page)
       await button(page, '캐릭터').click()
+      await page.locator('#new-create-settings > summary').click()
       await page.locator('#new-profile').selectOption('quarter')
       await expect(styleButton(page)).toContainText('먹선 1판')
       await button(page, '사람형 (두발)').click()
@@ -247,6 +251,7 @@ test('묶음 화풍과 줄별 예외, 대기열, 생성·전송·실행 실패�
         }, { create: STAGE_SETUP_IPC.createCharacter, start: RUN_IPC.start, batchRuns: RUN_IPC.batchRuns })
 
         await openNewAsset(page)
+        await page.locator('#new-create-settings > summary').click()
         await page.locator('#new-profile').selectOption('quarter')
         await button(page, '여러 개 한꺼번에').click()
         await expect(styleButton(page)).toContainText('먹선 1판')
@@ -466,6 +471,7 @@ test('게임 기본 화풍을 기다리는 줄이 있으면 묶음을 만들기 
         await page.getByLabel(`${index + 1}번째 요청 글`).fill('녹슨 투구의 경비병')
       }
       await page.getByLabel('2번째 화풍').selectOption({ label: '새 먹선 2판' })
+      await page.locator('#new-create-settings > summary').click()
       await page.locator('#new-profile').selectOption('quarter')
       const batchMake = button(page, /^2개 만들기/)
       await expect(page.locator('#new-asset-why')).toHaveText('게임 기본 화풍 읽는 중')

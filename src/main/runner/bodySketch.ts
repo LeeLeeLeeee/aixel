@@ -27,11 +27,11 @@ async function startRun(runner: Runner, root: string, sketchId: string, request:
 
 export function bodySketchService(runner: Runner, startPlan: StartPlanFromSketch) {
   return {
-    async start({ root, label, request, count, choice }: BodySketchStartRequest): Promise<BodySketchStartResult> {
+    async start({ root, label, request, count, choice, view }: BodySketchStartRequest): Promise<BodySketchStartResult> {
       const n = countOf(count)
       if (!Number.isInteger(n) || n < BODY_SKETCH_COUNT.min || n > BODY_SKETCH_COUNT.max) return { ok: false, error: `후보 수는 ${BODY_SKETCH_COUNT.min}–${BODY_SKETCH_COUNT.max}장입니다` }
       try {
-        const meta = await createBodySketch(root, label, request)
+        const meta = await createBodySketch(root, label, request, view)
         return await startRun(runner, root, meta.sketchId, meta.request, n, undefined, choice)
       } catch (error) {
         return { ok: false, error: errorText(error) }

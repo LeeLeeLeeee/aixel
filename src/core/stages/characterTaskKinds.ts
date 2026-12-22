@@ -1,3 +1,4 @@
+import { isPortrait } from '../../shared/initialPose'
 import { assetBodyPlan } from '../../shared/bodyPlan'
 import type { CharacterTaskId } from '../../shared/characterTasks'
 import { RIG_STAGES } from '../../shared/rig'
@@ -6,7 +7,7 @@ import type { AssetHandle } from '../asset'
 import { StageStore } from '../stage'
 
 export async function characterTaskIds(asset: AssetHandle): Promise<CharacterTaskId[]> {
-  if (asset.meta.kind !== 'character' || asset.meta.method !== 'pixel') return []
+  if (asset.meta.kind !== 'character' || asset.meta.method !== 'pixel' || isPortrait(asset.meta.composition)) return []
   // A one-picture character with a model and a part rig keeps the pose task.
   if (await hasPoseTask(asset)) return ['design', 'pixel', 'pose']
   if (await startedAtTouch(asset)) return []

@@ -626,11 +626,13 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
 }
 
 /** W81 F: what the character's work screen opens for this screen, or null for the screen as it is. */
-function characterWant(screen: Screen, assets: readonly { assetId: string; kind?: string }[]): CharacterWant | null {
+function characterWant(screen: Screen, assets: readonly { assetId: string; kind?: string; pngOnly?: true }[]): CharacterWant | null {
   // W87: 컷 다시 요청(frameIds) also opens here, on the character's own cut redo (no longer the old motion screen).
   if (screen.kind === 'motion' && screen.making) return { kind: 'new', making: screen.making }
   if (screen.kind === 'motion') return { kind: 'motion', stageId: screen.stageId, frameIds: screen.frameIds, currentCut: screen.currentCut, todoFocus: screen.todoFocus, showResult: screen.showResult }
-  if ((screen.kind !== 'stage' && screen.kind !== 'editor') || assets.find(({ assetId }) => assetId === screen.assetId)?.kind !== 'character') return null
+  if (screen.kind !== 'stage' && screen.kind !== 'editor') return null
+  const asset = assets.find(({ assetId }) => assetId === screen.assetId)
+  if (asset?.kind !== 'character' || asset.pngOnly) return null
   if (!screen.stageId) return null
   const stage: CharacterWant = { kind: 'stage', stageId: screen.kind === 'stage' && screen.send ? 'send' : screen.stageId }
   if (screen.kind === 'editor' || screen.old || screen.classic || screen.inspect || screen.fromSet || screen.send) return stage

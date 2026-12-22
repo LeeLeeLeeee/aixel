@@ -5,7 +5,8 @@ import { RunChoiceFields, RunPopover, type useRunChoice } from '../common/RunCho
 import { goalWords, stepGroupNames, stepWords } from '../stage/words'
 import './newCharacter.css'
 
-export function NewCharacterHeader({ goal, onGoal, standing, busy, blocked, pick, requests, batchSize, onCancel, onMake }: {
+export function NewCharacterHeader({ goal, portrait, onGoal, standing, busy, blocked, pick, requests, batchSize, onCancel, onMake }: {
+  portrait: boolean
   goal: CharacterGoal
   onGoal: (goal: CharacterGoal) => void
   standing: boolean
@@ -48,7 +49,7 @@ export function NewCharacterHeader({ goal, onGoal, standing, busy, blocked, pick
   return <>
     <nav className="ws-map s01-map" aria-label="단계 지도">
       <div className="ws-map-steps">
-        {groups.map(([group, steps]) => <div className="ws-tabs" role="group" aria-label={stepGroupNames[group]} key={group}>
+        {groups.filter(([group]) => !portrait || group === 'drawing').map(([group, steps]) => <div className="ws-tabs" role="group" aria-label={stepGroupNames[group]} key={group}>
           <span className="ws-group-label">{stepGroupNames[group]}</span>
           {steps.map(([kind, status]) => {
             const reason = status === '해당 없음' ? '팔 벌리기로 시작할 때만 서 있기 한 컷이 필요합니다.' : '캐릭터를 만든 뒤 단계를 열 수 있습니다.'
@@ -60,16 +61,16 @@ export function NewCharacterHeader({ goal, onGoal, standing, busy, blocked, pick
           })}
         </div>)}
       </div>
-      <label className="ws-goal"><span>목표</span>
+      {!portrait && <label className="ws-goal"><span>목표</span>
         <select className="input" aria-label={goalWords.title} disabled={busy} value={goal} onChange={(e) => onGoal(e.target.value === 'move' ? 'move' : 'stand')}>
           <option value="move">{goalWords.move.label}</option>
           <option value="stand">{goalWords.stand.label}</option>
         </select>
-      </label>
+      </label>}
     </nav>
     <section className="ws-todo" aria-label="지금 할 일">
       <div className="ws-todo-text">
-        <div><strong>새 캐릭터</strong><span role="status">{notice || (requests === null ? '시작할 그림의 자세를 그대로 씁니다.' : '움직일 부분이 잘 보이도록 초기 자세를 정하세요.')}</span></div>
+        <div><strong>새 캐릭터</strong><span role="status">{notice || (portrait ? '미리 보기에서 그릴 범위와 얼굴을 정하세요.' : requests === null ? '시작할 그림의 자세를 그대로 씁니다.' : '움직일 부분이 잘 보이도록 초기 자세를 정하세요.')}</span></div>
         <div className="ws-todo-done">끝 · <b>{action}</b>{requests !== null && ` · AI 요청 ${requests}회`}</div>
       </div>
       <button type="button" className="btn" disabled={busy} onClick={onCancel}>그만두기</button>

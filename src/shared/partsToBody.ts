@@ -50,6 +50,7 @@ export interface PartsInput {
   skeleton: PartsSkeleton
   parts: PartsPart[]
   view: MannequinFit['view']
+  front?: boolean
 }
 
 export interface MeasuredPart {
@@ -86,6 +87,7 @@ export interface Measured {
   /** Plan part ids, parents first, each once (a 좌우 짝 by its `_l` id). */
   order: string[]
   view: MannequinFit['view']
+  front?: boolean
 }
 
 export type BendWay = 'forward' | 'back' | 'up' | 'down'
@@ -259,7 +261,7 @@ export function measureParts(input: PartsInput): Measured {
     order.push(planId)
   }
   for (const m of measured) visit(m.planId)
-  return { parts: measured, unit, order, view }
+  return { parts: measured, unit, order, view, front: input.front }
 }
 
 /** The 06 part that sizes a plan part: the near side of a pair when it is drawn. */
@@ -651,7 +653,8 @@ export function partTargets(measured: Measured, view: MannequinFit['view'], plan
       out.set(m.planId, m)
       continue
     }
-    const id = sideFor(view, m.side) === 'l' ? m.planId : rightName(m.planId)
+    const side = measured.front ? (m.side === 'near' ? 'l' : 'r') : sideFor(view, m.side)
+    const id = side === 'l' ? m.planId : rightName(m.planId)
     out.set(id, m)
   }
   return out

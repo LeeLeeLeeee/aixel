@@ -1,3 +1,4 @@
+import { isPortrait } from '../shared/initialPose'
 import { openAsset, type AssetHandle, type AssetKind } from './asset'
 import { listAssetIds, assetProfileState, paletteWarning, profileText, type Library } from './library'
 import { assetPaletteState } from './palette'
@@ -32,6 +33,7 @@ const STAGE_LABELS: Record<string, string> = {
 
 /** One row of the library list: everything in words, nothing that needs a colour to understand. */
 export interface AssetSummary {
+  pngOnly?: true
   assetId: string
   createdAt: string | null
   name: string
@@ -159,7 +161,8 @@ async function summarize(lib: Library, assetId: string, include: (id: string, la
         ? `${method.label} · ${output.set.directions.length}방향 · ${output.set.directions[0].frames.length}컷` : method.label
       const migrationState = asset.meta.migration?.state ?? null
       const migrationLabel = migrationState === 'deferred' ? '이전 보류' : '이전 중'
-      const exportText = method.id === PICTURE_SET_METHOD ? PICTURE_SET_SEND_WHY : method.id === SCENE_METHOD ? SCENE_SEND_WHY : exported ? sendCount(exported.exportVersion) : '아직 안 보냄'
+      const pngOnly = isPortrait(asset.meta.composition)
+      const exportText = pngOnly ? 'PNG로 내보내기' : method.id === PICTURE_SET_METHOD ? PICTURE_SET_SEND_WHY : method.id === SCENE_METHOD ? SCENE_SEND_WHY : exported ? sendCount(exported.exportVersion) : '아직 안 보냄'
       const motions = await findMotions(asset)
       const pendingMotions = await Promise.all(motions.filter(({ settings }) => !settings.dir)
         .map(async ({ stage, settings, latest }) => {
@@ -173,6 +176,7 @@ async function summarize(lib: Library, assetId: string, include: (id: string, la
         createdAt,
         name: asset.meta.name,
         kind: asset.meta.kind,
+        ...(pngOnly && { pngOnly: true as const }),
         method: method.id,
         methodLabel,
         stageLabel: current.label,

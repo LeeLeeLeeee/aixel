@@ -38,6 +38,7 @@ async function view(root: string): Promise<LibraryView> {
         name: row.name,
         kindLabel: KIND_LABELS.get(row.kind) ?? row.kind,
         kind: row.kind,
+        ...(row.pngOnly && { pngOnly: true as const }),
         method: row.method,
         methodLabel: row.methodLabel,
         stageLabel: row.stageLabel,

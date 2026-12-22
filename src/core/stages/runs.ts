@@ -1,5 +1,5 @@
 import { configurationRoot } from '../asset'
-import { poseGuide } from '../../shared/initialPose'
+import { compositionRule, isPortrait, poseGuide } from '../../shared/initialPose'
 import materialPattern from '../../../resources/rules/materialPattern.json'
 import { minMaterialMotifPixels } from '../kinds/materialDensity'
 import { CodedError, knownErrorCode, PAINTED_SIZE_ERROR } from '../errorCauses'
@@ -638,12 +638,14 @@ function stagePrompt(ctx: StageContext, { guide, spec, tile, design, task, reaso
   const scope = task.kind === 'redo' && task.redo.kind === 'restart' ? '시작점은 앞 단계의 지정된 확정 판입니다.' : ''
   const { width, height } = spec.defaults.canvas
   const camera = requestCamera(spec, ctx.asset.meta)
-  const sized = promptSize(spec.defaults, !!design, spec.defaults.bodySize?.measure === 'length' ? planSideAspect(ctx.asset.meta) : null, camera === 'side')
-  const { initialPose, partRig } = ctx.asset.meta
-  const view = design && initialPose && !design.mannequinReference ? poseGuide(initialPose, camera, partRig).view : DEFAULTS_VIEW[camera]
+  const { initialPose, partRig, composition } = ctx.asset.meta
+  const portrait = isPortrait(composition)
+  const sized = portrait ? null : promptSize(spec.defaults, !!design,
+    spec.defaults.bodySize?.measure === 'length' ? planSideAspect(ctx.asset.meta) : null, camera === 'side')
+  const view = design && initialPose && !design.mannequinReference ? poseGuide(initialPose, camera, partRig, undefined, composition).view : DEFAULTS_VIEW[camera]
   const canvas = design
-    ? tile ? '' : `시점 ${view}${sized.design}`
-    : `기준 캔버스 ${width}×${height}${tile ? '' : ` · ${DEFAULTS_VIEW[camera]} · ${sized.size}`}`
+    ? tile ? '' : `시점 ${view}${sized?.design ?? ''}`
+    : `기준 캔버스 ${width}×${height}${tile ? '' : ` · ${DEFAULTS_VIEW[camera]}${sized ? ` · ${sized.size}` : ''}`}`
   const palette = design || (ctx.id === DESIGN && tile?.settings.kind === 'tileset') ? ''
     : spec.defaults.palette ? `팔레트 ${spec.defaults.palette.join(' ')}` : `최대 ${spec.defaults.maxColors}색`
   const settings = tile?.settings
@@ -973,10 +975,15 @@ async function designConversionSettings(ctx: StageContext, spec: CharacterSpec, 
   const { width, height } = widenedFrom ?? canvas
   return {
     stageId: PIXEL, width, height, characterHeight, ...bodyLength(spec.defaults), maxColors, palette,
+    fit: characterPictureFit(ctx),
     widen: canWiden(spec), outline: outlineRule(ctx.asset.meta), check: false, logicalSize, fromDesign: true,
     fromScene: await designFromScene(ctx, candidateId),
     skip: skipPatterns(PIXEL, await readCheckSettings(ctx.asset), checkTrial())
   }
+}
+
+function characterPictureFit(ctx: StageContext): PictureFit | undefined {
+  return isPortrait(ctx.asset.meta.composition) ? 'object' : undefined
 }
 
 export async function candidateConversion(ctx: StageContext, candidateId: string, logicalSize?: PixelLogicalSize) {
@@ -992,7 +999,8 @@ export function pixelizationSettings(ctx: StageContext, defaults: CharacterSpec[
   const { palette, maxColors } = defaults
   return {
     stageId: PIXEL, ...size, maxColors, palette, widen: false, outline: outlineRule(ctx.asset.meta),
-    check: false, logicalSize: undefined, fromDesign: true, fromScene: false, skip: [], directHeight: true
+    check: false, logicalSize: undefined, fromDesign: true, fromScene: false, skip: [],
+    fit: characterPictureFit(ctx), directHeight: !isPortrait(ctx.asset.meta.composition)
   }
 }
 
@@ -1006,7 +1014,7 @@ export function kindPixelizationSettings(ctx: StageContext, kind: NonNullable<Aw
 
 export function styleTestConversionSettings(): StyleConversionSettings {
   return {
-    stageId: PIXEL, width: 64, height: 64, characterHeight: 48, maxColors: 32, palette: null,
+    stageId: PIXEL, width: 64, height: 64, characterHeight: 48, maxColors: 32, palette: null, fit: undefined,
     widen: false, outline: 'darkest', check: false, logicalSize: undefined, fromDesign: true, fromScene: false, skip: []
   }
 }
@@ -1196,7 +1204,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
       wallTone, boxLines, boxFloor: !!floor, boxMaterial: !!boxMaterial, boxMaterialTileSize,
       boxMaterialScale: boxTexture?.scale, boxReference: !!boxTexture?.reference
     }),
-    inputs: prepared.inputs, fit: tile?.fit ?? (await readKindRequest(ctx.asset))?.fit,
+    inputs: prepared.inputs, fit: tile?.fit ?? (await readKindRequest(ctx.asset))?.fit ?? characterPictureFit(ctx),
     skip,
     cleanupReview: cleanupReview || undefined,
     ...(tile && { kindSpec: tileStageSpec(tile.settings, await acceptedEdge(ctx.asset)), requiredColors }),
@@ -1309,7 +1317,7 @@ export async function planTaskCleanup(
   const dither = [...marks].map((i) => ({ x: i % document.width, y: Math.floor(i / document.width) }))
   const spec = {
     stageId: CLEAN, width: document.width, height: document.height, characterHeight, ...bodyLength(defaults), maxColors,
-    palette: document.palette, ...settings, fromDesign: false, widen: false, check: false,
+    palette: document.palette, ...settings, fit: characterPictureFit(ctx), fromDesign: false, widen: false, check: false,
     cleanupReview: true, cells: null, inputs: [reference],
     ...(dither.length ? { dither: dither.map(({ x, y }) => [x, y]) } : {})
   }
@@ -1804,19 +1812,21 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string) 
     styleRefs = refs.slice(start)
   }
   const painted = prepared.task.kind === 'redo' && prepared.task.redo.kind === 'painted'
+  const composition = asset.meta.composition
+  if (composition) rules.push(compositionRule(composition))
   if (asset.meta.kind === 'character' && !painted) {
-    if (design.mannequinReference) {
+    if (design.mannequinReference && !isPortrait(composition)) {
       const plan = assetBodyPlan(asset.meta)
       if (!plan) throw new Error('마네킹 자세를 그릴 몸 틀이 없습니다.')
       await addReference('마네킹 자세', 'mannequin.png', drawPoseGuidePng(bodyPlanFor(plan), await characterView(asset)))
-      rules.push(mannequinDesignRule(basename(refs[refs.length - 1].file)))
+      rules.push(mannequinDesignRule(basename(refs[refs.length - 1].file), composition))
     } else {
       const camera = requestCamera(spec, asset.meta)
       const { initialPose, partRig, bodyPlan } = asset.meta
       // A free-text revision can replace the pose. Do not give it a conflicting preset.
-      if (!initialPose) rules.push(standardDesignPoseRule(camera))
+      if (!initialPose) rules.push(standardDesignPoseRule(camera, composition))
       else if (prepared.task.kind !== 'redo' || !prepared.task.redo.reason?.trim()) {
-        rules.push(poseGuide(initialPose, camera, partRig, bodyPlan?.id).prompt)
+        rules.push(poseGuide(initialPose, camera, partRig, bodyPlan?.id, composition).prompt)
       }
     }
   }

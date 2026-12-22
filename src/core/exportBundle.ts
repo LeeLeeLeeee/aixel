@@ -1,3 +1,4 @@
+import { isPortrait } from '../shared/initialPose'
 import { CodedError } from './errorCauses'
 import { SendCheckError } from './sendCheckError'
 import { DIRECTIONS_STAGE, directionPartsStage, RIG_STAGE_LABELS, RIG_STAGES, type Direction } from '../shared/rig'
@@ -231,6 +232,7 @@ async function pendingPublication(asset: AssetHandle, pending: PendingExport, nu
  */
 export async function writeExportBundle(lib: Library, assetId: string, options?: ExportOptions, version?: number): Promise<ExportWritten> {
   const asset = await openAsset(lib, assetId)
+  if (isPortrait(asset.meta.composition)) throw new Error('상반신과 얼굴 그림은 PNG로 내보낼 수 있습니다')
   if (!options?.migration) await refuseHeld(asset.dir, 'export')
   return withStageLock(join(asset.dir, '.export-lock'), () => writeLocked(lib, assetId, options, version))
 }
