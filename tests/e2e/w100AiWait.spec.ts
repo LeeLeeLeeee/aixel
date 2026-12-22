@@ -3,9 +3,11 @@ import { expect, test } from '@playwright/test'
 import { access, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { libraryPaths } from '../../src/core/library'
+import { RUN_IPC } from '../../src/shared/runs'
 import { tallCopy } from './w81AssetFixture'
 import { toTaskScreen } from './stageScreen'
 import { requirePrereqs } from './prereqs'
+import { pauseIpc } from './taskFixture'
 
 requirePrereqs('onboarding')
 
@@ -122,12 +124,15 @@ test('W100 B3 · 직접 연 부위 상세의 시간과 로그인 도움, 다시 
         ''
       ].join('\n'))
     }
-    await open(async (page) => {
+    await open(async (page, app) => {
       await page.getByRole('button', { name: '톨', exact: true }).click()
       await toTaskScreen(page, '자세 확인')
+      // The app's own check, sent as the details open, arrives late: it is the newer run of the two (W144).
+      const ownCheck = await pauseIpc(app, RUN_IPC.start, { before: true })
       await page.getByRole('button', { name: '부위 검토 · AI ▾', exact: true }).click()
       const details = page.getByRole('dialog', { name: '부위 검토' })
       await expect(details).toBeVisible()
+      await ownCheck.wait()
 
       const todo = page.locator('.ws-todo')
       const reviews = () => page.evaluate(async ({ root, assetId }) => (await window.aixelRuns.assetRuns(root, assetId))
@@ -137,6 +142,12 @@ test('W100 B3 · 직접 연 부위 상세의 시간과 로그인 도움, 다시 
       const review = details.getByRole('button', { name: /^부위 검토 요청/ })
       await review.click()
       await expect.poll(() => access(started).then(() => true, () => false), { timeout: 20_000 }).toBe(true)
+      await expect(todo.locator('.ws-state')).toHaveText(/^AI 검토 중 · \d+:\d\d/)
+      await ownCheck.resume()
+      await expect.poll(() => page.evaluate(async ({ root, assetId }) => {
+        const [last] = await window.aixelRuns.assetRuns(root, assetId)
+        return [last.task.kind, last.worker.type, last.state]
+      }, { root, assetId }), { timeout: 20_000 }).toEqual(['check', 'app', 'done'])
       await expect(todo.locator('.ws-state')).toHaveText(/^AI 검토 중 · \d+:\d\d/)
       await writeFile(gate, '')
       await expect.poll(newReviews, { timeout: 20_000 }).toEqual([expect.objectContaining({
