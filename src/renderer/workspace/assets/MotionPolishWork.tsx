@@ -119,7 +119,7 @@ export function MotionPolishWork(props: Props) {
       const history = runs.filter(r => r.target.stageId === d.stageId)
       const current = history.find(active)
       const received = d.stageId === stageId ? frames.some(f => f.received) : !!d.polishedStage
-      const state = !d.stageId ? '부위 판 대기' : current ? progress(current) : history.some(waiting) ? '받기 전'
+      const state = d.kept ? '지금 그림 유지' : !d.stageId ? '부위 판 대기' : current ? progress(current) : history.some(waiting) ? '받기 전'
         : history[0]?.state === 'failed' ? '실패' : history[0]?.state === 'canceled' ? '멈춤' : received ? '결과' : '초안'
       return <button key={d.dir} disabled={!!busy || !d.stageId} aria-pressed={dir === d.dir}
         onClick={() => d.stageId && props.open(d.stageId)}>{DIRECTION_WORDS[d.dir]} · {state}</button>

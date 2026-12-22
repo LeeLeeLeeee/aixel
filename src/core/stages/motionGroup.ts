@@ -24,7 +24,7 @@ async function snapshot(target: StageTarget, runs: Runs) {
   const ready: MotionGroup['ready'] = []
   const entries: { stage: StageStore<PixelDocument>; view: MotionView }[] = []
   for (const [i, direction] of session.directions.entries()) {
-    if (direction.flip) continue
+    if (direction.flip || direction.kept) continue
     const { dir } = direction
     const label = i ? `${name}-${dir}` : name
     const stageId = motionStageId(asset.meta.motions[label])

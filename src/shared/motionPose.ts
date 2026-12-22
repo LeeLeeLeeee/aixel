@@ -21,7 +21,8 @@ export interface PoseCopy {
   confirmed?: Pick<MotionCut, 'id' | 'support' | 'held'>[]
   amounts?: Partial<Record<Direction, number>>
 }
-export interface PoseDirection { dir: Direction; fit?: MannequinFit; flip?: Direction; stageId?: string; polishedStage?: string; polishedIds?: string[]; ready: boolean; registered?: boolean; amount: number; pictures?: string[]; models?: string[]; warnings?: string[][]; error?: string }
+/** `kept`: another copy's motion holds this direction, and confirming this one leaves it as it is (W117). */
+export interface PoseDirection { dir: Direction; fit?: MannequinFit; flip?: Direction; stageId?: string; polishedStage?: string; polishedIds?: string[]; ready: boolean; registered?: boolean; kept?: true; amount: number; pictures?: string[]; models?: string[]; warnings?: string[][]; error?: string }
 export interface PoseSession {
   fit: MannequinFit
   camera: PoseCamera
@@ -47,6 +48,9 @@ export function cutFit({ sideWalk, newWalk, ...fit }: MannequinFit): MannequinFi
 
 /** W117: a walk made again with the new look. It is confirmed in the old walk's own stage, unlike a moved sheet. */
 export const replacesWalk = (copy: PoseCopy): boolean => !!copy.legacyStage && !!copy.frontWalk
+
+/** W111 changed only these views, so a remade walk leaves an older back view alone. */
+export const NEW_WALK_DIRECTIONS: readonly Direction[] = ['s', 'e']
 
 export type PoseAction =
   | { type: 'list' }

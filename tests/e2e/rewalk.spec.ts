@@ -1,15 +1,16 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { openAsset } from '../../src/core/asset'
+import { openAsset, saveAssetMeta } from '../../src/core/asset'
 import { addLibraryMotion } from '../../src/core/mannequinLibrary'
 import { readCharacterSpec, writeCharacterSpec } from '../../src/core/stages/character'
 import { createModelMotion } from '../../src/core/stages/modelMotion'
 import { poseContext, poseSession } from '../../src/core/stages/motionPose'
 import { prepareMotionRun } from '../../src/core/stages/motionRuns'
-import { motionStageId, readMotion } from '../../src/core/stages/motions'
+import { latestReference, motionStageId, readMotion } from '../../src/core/stages/motions'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { StageStore } from '../../src/core/stage'
+import { directionPartsStage } from '../../src/shared/rig'
 import { basisOf, defaultValues, templateById, templateMotion } from '../../src/shared/motionTemplates'
 import { requirePrereqs } from './prereqs'
 import { tallCopy } from './w81AssetFixture'
@@ -42,6 +43,12 @@ test('W117 · 라이브러리에서 만든 걷기: 메뉴에서 다시 만들고
   test.setTimeout(120_000)
   const { fixture, asset, target, stage, open } = await topDown('W117 라이브러리 걷기')
   try {
+    const parts = (await latestReference(asset, 'rig'))!
+    const turned = new StageStore<PixelDocument>(asset, directionPartsStage('n'))
+    await turned.createDraft(parts.document, 'human', { inputs: parts.inputs, startedFrom: null })
+    await turned.commitVersion('human')
+    asset.meta.directionParts = ['n']
+    await saveAssetMeta(asset)
     const { fit } = await poseContext(asset)
     const template = templateById('humanoid-walk')!
     const doc = templateMotion(template, defaultValues(template), basisOf(fit))
@@ -75,6 +82,8 @@ test('W117 · 라이브러리에서 만든 걷기: 메뉴에서 다시 만들고
       await expect(pose).toContainText('걷기 / 자세')
       await expect(pose.locator('.mp-cuts article')).toHaveCount(6)
       await expect(pose.locator('.mp-images img').first()).toBeVisible({ timeout: 30_000 })
+      await expect(pose).toContainText('위쪽(뒷면) 걷기는 바꾸지 않고 지금 그림을 그대로 씁니다.')
+      await expect(pose.getByRole('button', { name: '위쪽(뒷면) · 지금 그림 유지' })).toBeVisible()
       await shot(page, '2-새 자세 초안')
       expect(await readMotion(await stage())).toEqual(old)
 
@@ -84,8 +93,12 @@ test('W117 · 라이브러리에서 만든 걷기: 메뉴에서 다시 만들고
       await polish.getByRole('button', { name: /컷 받기/ }).click({ timeout: 60_000 })
       await expect(polish.getByRole('region', { name: '검토와 확정' })).toBeVisible({ timeout: 30_000 })
       await expect(polish.getByRole('button', { name: LABEL })).toHaveCount(0)
+      await expect(polish.getByRole('button', { name: '위쪽(뒷면) · 지금 그림 유지' })).toBeDisabled()
       await shot(page, '3-새 걷기 다듬기')
       expect((await readMotion(await stage())).model).toMatchObject({ newWalk: true })
+      const now = await openAsset(fixture.library, asset.meta.assetId)
+      const back = await readMotion(new StageStore<PixelDocument>(now, motionStageId(now.meta.motions['걷기-n'])))
+      expect(back.model).toMatchObject({ motionId: saved.id, version: saved.version })
     })
   } finally {
     await fixture.dispose()

@@ -5,7 +5,7 @@ import { motionFileNameBad, type MotionSummary } from '../../shared/motions'
 import { isGameMotionName } from '../../shared/gameMotionNames'
 import { bodyPlanFor } from '../../shared/bodyPlan'
 import { projectMotion } from '../../shared/motionPoseChecks'
-import { changedCutOrder, changedCutsMessage, cutFit, hasWorkedPoseCuts, idleCutsLocked, noIdleTemplate, restoreCutOrder, poseOrigin, poseDirections, poseDirectionFit, replacesWalk, type PoseCopy, type PoseSession, type PoseAction } from '../../shared/motionPose'
+import { changedCutOrder, changedCutsMessage, cutFit, hasWorkedPoseCuts, idleCutsLocked, noIdleTemplate, restoreCutOrder, poseOrigin, poseDirections, poseDirectionFit, NEW_WALK_DIRECTIONS, replacesWalk, type PoseCopy, type PoseSession, type PoseAction } from '../../shared/motionPose'
 import { basisOf, defaultValues, templateById, templateMotion, templatesFor } from '../../shared/motionTemplates'
 import { characterViewpoint, defaultView } from '../../shared/mannequin'
 import { DIRECTIONS_STAGE, type Direction } from '../../shared/rig'
@@ -64,12 +64,17 @@ export async function poseContext(asset: AssetHandle, id?: string): Promise<Pose
     const polishedIds = (await store.readDraft()).document.frames.map(f => f.id)
     return { registered: true, stageId: store.stageId, polishedStage: store.stageId, polishedIds }
   }
+  // The walk that was made again keeps its back view with the old copy, and the new copy has the rest.
+  const newer = copy && look.copies.find(c => c !== copy && replacesWalk(c) && c.version && c.name === copy.name)
+  const keeps = (dir: Direction) => !!copy && !!asset.meta.motions[dir === base ? copy.name : `${copy.name}-${dir}`] &&
+    (replacesWalk(copy) ? !NEW_WALK_DIRECTIONS.includes(dir) : !!newer)
   const directions = await Promise.all(dirs.map(async ({ dir, flip }, i) => {
     const source = !flip && (!i || asset.meta.directionParts?.includes(dir)) && await latestReference(asset, 'rig', i ? dir : undefined)
     const rigFit = i && source ? (await characterModel(asset, source)).fit : undefined
     const placed = i && !flip ? rigFit ?? placements?.[dir]?.fit : undefined
+    const own = flip ? undefined : await registration(i ? dir : undefined)
     return {
-      dir, flip, ...(!flip && await registration(i ? dir : undefined)),
+      dir, flip, ...own, ...(!flip && !own && keeps(dir) && { kept: true as const }),
       ready: !!source, ...(placed && { fit: placed }),
       amount: look.exaggeration[flip ?? dir] ?? exaggeration.default
     }
@@ -81,7 +86,7 @@ export async function poseContext(asset: AssetHandle, id?: string): Promise<Pose
 export async function previewDirections(asset: AssetHandle, session: PoseSession, doc: MotionDoc, options: Options) {
   const { directions } = session
   return Promise.all(directions.map(async (direction, i) => {
-    if (direction.flip) return direction
+    if (direction.flip || direction.kept) return direction
     const facing = poseDirectionFit(session, direction)
     try {
       const setup = direction.ready ? (await latestReference(asset, 'rig', i ? direction.dir : undefined))?.document : undefined
@@ -274,7 +279,7 @@ export async function poseSession(target: Target, action: PoseAction, options: O
     await writeJsonAtomic(path(asset), look)
   })
   const replaced = replacesWalk(copy) && session.directions[0].ready
-    ? session.directions.filter(d => !d.flip && d.ready && !d.registered && asset.meta.motions[nameOf(d.dir)]) : []
+    ? session.directions.filter(d => !d.flip && d.ready && !d.registered && !d.kept && asset.meta.motions[nameOf(d.dir)]) : []
   if (replaced.length) {
     // The polish drafts of the new walk are read through the confirmed copy.
     await saveConfirmed()
@@ -283,12 +288,12 @@ export async function poseSession(target: Target, action: PoseAction, options: O
   if (session.directions[0].ready) {
     if (!asset.meta.motions[copy.name] || (!replacesWalk(copy) && asset.meta.motions[copy.name] === copy.legacyStage)) {
       await createModelMotion(target, { name: copy.name, motionId: copy.id, version: confirmed.version!, picture: 'parts' }, options, project, copy.legacyStage)
-    } else if (session.directions[0].registered || replaced.length) {
+    } else if (registered.length || replaced.length) {
       for (const stage of registered) {
         const result = await takeModelVersion({ ...target, stageId: stage.stageId }, [], options, false, project)
         if (result.conflicts.length) throw new Error('손질한 컷이 있습니다. 동작에서 새 판을 확인해 주세요.')
       }
-      await addModelDirections(target, copy.name, session.directions.slice(1).filter(d => d.ready && !d.registered && !replaced.includes(d)).map(d => d.dir), options, project)
+      await addModelDirections(target, copy.name, session.directions.slice(1).filter(d => d.ready && !d.registered && !d.kept && !replaced.includes(d)).map(d => d.dir), options, project)
     } else throw new Error('같은 이름의 동작이 있습니다.')
   }
   await saveConfirmed()
