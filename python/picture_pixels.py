@@ -722,6 +722,25 @@ def render(spec, cell, cut, step, pitch, palette, folder, result, reference, acc
         result["feet"] = [dict(x=cx+x, y=row+y) for cx, row in feet]
 
 
+def pose_size_off(spec, source, results):
+    """Model poses bend, and the drawing bends further than its model, so a cut's height is not its scale (W133).
+    The painted area keeps it: a cut is off when its height and its area against the reference, or against
+    the sheet's usual cut, are both off the same way."""
+    limit = spec["rules"]["sizeTolerance"]
+    base = np.count_nonzero(source[..., 3])
+    drawn = []
+    for result in results:
+        if result["drawn"]:
+            alpha = pixel.load_rgba(result["draft"])[..., 3]
+            rows = np.flatnonzero(alpha.any(1))
+            if len(rows):
+                drawn.append((result, (rows[-1] - rows[0] + 1) / spec["characterHeight"], (np.count_nonzero(alpha) / base) ** .5))
+    usual = float(np.median([area for _, _, area in drawn])) if drawn else 1
+    for result, height, area in drawn:
+        result["sizeOff"] = any(min(height, scale) > 1 + limit or max(height, scale) < 1 - limit
+                                for scale in (area, area / usual))
+
+
 def process(spec, source, picture, folder):
     h, w = picture.shape[:2]
     rows, columns = spec["rows"], spec["columns"]
@@ -758,6 +777,8 @@ def process(spec, source, picture, folder):
         result["warnings"].extend("색 구분 어려움 · " + key for key in palette[3])
         aligned = sizes and all(abs(s/pitch - 1) <= spec["rules"]["gridTolerance"] for s in sizes)
         render(spec, cell, cut, step, pitch if aligned else 1, palette, folder, result, source, accents)
+    if spec.get("steady") is not None:
+        pose_size_off(spec, source, results)
     return dict(palette=palette[0], featureColors=palette[2], cuts=results, step=step, cellStep=cell_step)
 
 

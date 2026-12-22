@@ -53,10 +53,14 @@ function limbsOf(template: MannequinTemplate) {
   return limbs
 }
 
-/** A person's two legs and a head: the lengths can be read from the picture. */
-function measurable(template: MannequinTemplate): boolean {
-  const limbs = [...limbsOf(template).values()]
-  return template.parts.some(({ id }) => id === 'head') && limbs.filter(({ leg }) => leg).length === 2 && limbs.some(({ leg }) => !leg)
+/** A person's two legs and a head, standing with the head above the hips: the lengths can be read from the picture. */
+function measurable({ template, world }: PosedModel): boolean {
+  const limbs = [...limbsOf(template)]
+  const legs = limbs.filter(([, { leg }]) => leg)
+  if (!template.parts.some(({ id }) => id === 'head') || legs.length !== 2 || legs.length === limbs.length) return false
+  const at = (id: string): Vector3 => new Vector3().setFromMatrixPosition(world.get(id)!)
+  const up = at('head').sub(at(legs[0][0]).add(at(legs[1][0])).divideScalar(2))
+  return up.y > Math.hypot(up.x, up.z)
 }
 
 export const jointAt = (fit: MannequinFit, model: PosedModel, id: string) =>
@@ -118,12 +122,13 @@ export interface PoseBase { fit: MannequinFit; picture: Rgba }
 
 /**
  * How the direction's picture differs from its 모형. The base picture shows the whole body from the front with its legs
- * apart, so the shares of the height (chin, shoulder, hip) are read there and looked for in this picture.
+ * apart, so the shares of the height (chin, shoulder, hip) are read there and looked for in this picture. Undefined: a
+ * body that does not stand so, or lengths no such body has (W133); the 모형 is then drawn as it was fitted.
  */
 export function measurePose(base: PoseBase, fit: MannequinFit, picture: Rgba): PoseSize | undefined {
   const drawn = posedModel(base.fit)
   const { contacts, parts } = drawn.template
-  if (!measurable(drawn.template)) return undefined
+  if (!measurable(drawn)) return undefined
   const from = opaqueBox(base.picture)
   const to = opaqueBox(picture)
   if (!from || !to) return undefined
@@ -140,8 +145,7 @@ export function measurePose(base: PoseBase, fit: MannequinFit, picture: Rgba): P
   const rest = posedModel(fit)
   const hip = middle(fit, rest, true)
   const shoulder = middle(fit, rest, false)
-  const between = (value: number, low = 0.4, high = 1.6): number => Number.isFinite(value) ? Math.max(low, Math.min(high, value)) : 1
-  const leg = between(share * (from.bottom + 1 - hipRow) / (lowest(fit, rest, contacts) - hip.y))
+  const leg = share * (from.bottom + 1 - hipRow) / (lowest(fit, rest, contacts) - hip.y)
 
   const middleX = Math.round((to.left + to.right) / 2)
   const waist: number[] = []
@@ -151,11 +155,11 @@ export function measurePose(base: PoseBase, fit: MannequinFit, picture: Rgba): P
   }
   waist.sort((a, b) => a - b)
   const trunk = parts.filter(({ side, id }) => !side && id !== 'head').map(({ id }) => id)
-  const body = between(waist[waist.length >> 1] / widthOf(fit, rest, trunk))
+  const body = waist[waist.length >> 1] / widthOf(fit, rest, trunk)
   // A held-out arm shows its whole length in the base picture; one that hangs keeps the legs' share.
   const arms = [...limbsOf(drawn.template).values()].filter((limb) => !limb.leg).flatMap((limb) => limb.parts)
   const reach = widthOf(base.fit, drawn, arms)
-  const arm = reach > widthOf(base.fit, drawn, trunk) * 2 ? between(share * (from.right - from.left + 1) / reach) : leg
+  const arm = reach > widthOf(base.fit, drawn, trunk) * 2 ? share * (from.right - from.left + 1) / reach : leg
 
   const bottom = row(chinRow)
   // The hands can reach the chin's rows; the head is read above them.
@@ -163,7 +167,8 @@ export function measurePose(base: PoseBase, fit: MannequinFit, picture: Rgba): P
   for (let y = to.top; y < to.top + (bottom - to.top) * 0.75; y++) {
     for (let x = to.left; x <= to.right; x++) if (pixelAt(picture, x, y)) { left = Math.min(left, x); right = Math.max(right, x) }
   }
-  const raise = between(share * (hipRow - shoulderRow) / (hip.y - shoulder.y), 0.2)
+  const raise = share * (hipRow - shoulderRow) / (hip.y - shoulder.y)
+  if (![body, arm, leg].every((value) => value > 0.4 && value < 1.6) || !(raise > 0.2 && raise < 1.6)) return undefined
   const neck = jointAt(fit, rest, 'head')
   const joint = { x: hip.x + (neck.x - hip.x) * raise, y: row(hipRow) - (hip.y - neck.y) * raise }
   const round = (value: number): number => Math.round(value * 1000) / 1000
@@ -181,14 +186,38 @@ function widthOf(fit: MannequinFit, model: PosedModel, ids: readonly string[]): 
 const about = (fit: MannequinFit, k: number, from: Point, to: Point): MannequinFit =>
   ({ ...fit, scale: fit.scale * k, ground: { x: to.x - k * (from.x - fit.ground.x), y: to.y - k * (from.y - fit.ground.y) } })
 
+type Place = (cut: number, part: string) => MannequinFit
+
+/** `placed`, with each cut whose head or trunk left the picture's side (a roll moves along, W133) shifted back into it. */
+export function posePlacer(pose: PlanPose, frames: PosedFrame[], width: number): Place {
+  const place = placed(pose, frames)
+  const shifts = frames.map(({ model }, cut) => {
+    const limbs = [...limbsOf(model.template).values()].flatMap(({ parts }) => parts)
+    const across = (parts: string[]): { left: number; right: number } => {
+      const boxes = parts.map((id) => screenBounds(place(cut, id), only(model, [id])))
+      return { left: Math.min(...boxes.map(({ left }) => left)), right: Math.max(...boxes.map(({ right }) => right)) }
+    }
+    const all = model.template.parts.map(({ id }) => id)
+    const body = across(all.filter((id) => !limbs.includes(id)))
+    if (body.left >= 0 && body.right <= width) return 0
+    const { left, right } = across(all)
+    if (right - left > width - 2) return Math.round((width - left - right) / 2)
+    return left < 1 ? Math.ceil(1 - left) : right > width - 1 ? Math.floor(width - 1 - right) : 0
+  })
+  return (cut, part) => {
+    const fit = place(cut, part)
+    return shifts[cut] ? { ...fit, ground: { ...fit.ground, x: fit.ground.x + shifts[cut] } } : fit
+  }
+}
+
 /** How each part of each cut is put on the picture: its group's own size, about the joint the group hangs from. */
-export function posePlacer(pose: PlanPose, frames: PosedFrame[]): (cut: number, part: string) => MannequinFit {
+function placed(pose: PlanPose, frames: PosedFrame[]): Place {
   const { fit, size, floor } = pose
   const settle = (soles: number[]): number => soles.length ? floor + 1 - Math.max(...soles) : 0
   if (!size) {
     const dy = settle(frames.flatMap(({ model, support }) => support.map((id) => lowest(fit, model, [id]))))
-    const placed = { ...fit, ground: { ...fit.ground, y: fit.ground.y + dy } }
-    return () => placed
+    const settled = { ...fit, ground: { ...fit.ground, y: fit.ground.y + dy } }
+    return () => settled
   }
   const home = middle(fit, posedModel(fit), true)
   const hips = frames.map(({ model }) => middle(fit, model, true))
@@ -230,7 +259,7 @@ const mirrorId = (id: string): string => id.replace(/(^|_)([lr])(?=_|$)/, (_, be
 
 /** One picture per cut, `SHEET_ZOOM` dots a cell. */
 export function drawPoses(pose: PlanPose, frames: PosedFrame[], canvas: { width: number; height: number }): Rgba[] {
-  const place = posePlacer(pose, frames)
+  const place = posePlacer(pose, frames, canvas.width)
   const width = canvas.width * CAST
   const height = canvas.height * CAST
   return frames.map(({ model }, cut) => {
@@ -279,7 +308,7 @@ export function drawPoses(pose: PlanPose, frames: PosedFrame[], canvas: { width:
 const zoomed = (fit: MannequinFit, zoom: number): MannequinFit =>
   ({ ...fit, scale: fit.scale * zoom, ground: { x: fit.ground.x * zoom, y: fit.ground.y * zoom } })
 
-function head(pose: PlanPose, model: PosedModel, place: ReturnType<typeof posePlacer>, cut: number) {
+function head(pose: PlanPose, model: PosedModel, place: Place, cut: number) {
   const { width, height, x, bottom } = pose.size!.head
   const joint = jointAt(place(cut, 'head'), model, 'head')
   return { left: joint.x + x - width / 2, right: joint.x + x + width / 2, top: joint.y + bottom - height, bottom: joint.y + bottom }
@@ -293,7 +322,7 @@ const SAME_HEAD = Math.PI / 6
 /** Where each cut's head is, as shares of its sheet cell; null for a body without a measured head and for a head turned over. */
 export function headBoxes(pose: PlanPose, frames: PosedFrame[], canvas: { width: number; height: number }): (PictureBox | null)[] {
   if (!pose.size) return frames.map(() => null)
-  const place = posePlacer(pose, frames)
+  const place = posePlacer(pose, frames, canvas.width)
   const turn = ({ model }: PosedFrame): Quaternion => new Quaternion().setFromRotationMatrix(model.world.get('head')!)
   return frames.map((frame, cut) => {
     if (turn(frame).angleTo(turn(frames[0])) > SAME_HEAD) return null
