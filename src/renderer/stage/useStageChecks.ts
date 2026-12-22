@@ -7,6 +7,7 @@ import { checkSuperseded } from '../../shared/checkSuperseded'
 import { checkKey, numberChecks, type NumberedCheck } from './Cards'
 import type { Mark } from './Picture'
 import type { CleanRule, StageTraits } from './stageModel'
+import { errorText } from './useRunReview'
 import { isEnded, sheetCell } from './words'
 
 /**
@@ -111,16 +112,23 @@ export function useStageChecks({ stage, traits, firstRun, sameAsLatest, runs, ta
     onRun: () => void runCheck()
   } : null
   const startCheck = async (review: RunChoice | null, draftHash: string): Promise<void> => {
+    // A start the main process rejected is only in the error log; the screen says why too.
     const started = await window.aixelRuns.startRun({
       target, task: { kind: 'check', question: review ? '지금 작업본의 그림을 검토합니다' : '알림 검사를 지금 작업본으로 다시 합니다' },
       worker: review ? { type: 'cli', choice: review } : { type: 'app', job: 'script', name: `${stage.def.label} 검사` },
       seenDraftHash: draftHash
-    })
+    }).catch((error: unknown) => ({ ok: false as const, error: errorText(error) }))
     if (!started.ok) setMessage(started.error)
   }
   const runCheck = async (review: RunChoice | null = null, draftHash = stage.draft?.documentHash): Promise<void> => {
     if (!draftHash) return
     await once(() => startCheck(review, draftHash))
+  }
+  // W144: not through `once`. It locks the screen, and a press the person made at that moment was dropped without a word.
+  const startAuto = async (draftHash: string): Promise<void> => {
+    setAutoStarting(true)
+    await startCheck(null, draftHash)
+    setAutoStarting(false)
   }
   // 흠 23: a finishing stage that opens with 「다시 검사 필요」 (05 started again from a new 04, which keeps its values)
   // checks itself once per draft, as a save does. A failed check stays beside 다시 검사, except that a check
@@ -132,9 +140,7 @@ export function useStageChecks({ stage, traits, firstRun, sameAsLatest, runs, ta
   useEffect(() => {
     if (!autoCheck || autoChecked.current.has(autoCheck)) return
     autoChecked.current.add(autoCheck)
-    // W144: not through `once`. It locks the screen, and a press the person made at that moment was dropped without a word.
-    setAutoStarting(true)
-    void startCheck(null, autoCheck).finally(() => setAutoStarting(false))
+    void startAuto(autoCheck)
   }, [autoCheck])
   // A rig stage brought in by migration (or confirmed elsewhere) has no script checks under its draft yet. When the
   // draft is the confirmed version unchanged, 다시 검사 runs once on opening instead of a red 「다시 검사 필요」.
@@ -143,7 +149,7 @@ export function useStageChecks({ stage, traits, firstRun, sameAsLatest, runs, ta
   useEffect(() => {
     if (!rigAutoCheck || autoChecked.current.has(rigAutoCheck)) return
     autoChecked.current.add(rigAutoCheck)
-    void runCheck(null, rigAutoCheck)
+    void startAuto(rigAutoCheck)
   }, [rigAutoCheck])
   const checkSaved = (draftHash: string): void => {
     autoChecked.current.add(draftHash)

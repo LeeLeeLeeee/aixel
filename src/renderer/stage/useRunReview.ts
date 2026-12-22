@@ -32,7 +32,7 @@ export interface RunReview {
   pixelAccept: (action: PixelAccept) => RunAcceptRequest | null
 }
 
-const errorText = (error: unknown): string =>
+export const errorText = (error: unknown): string =>
   (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '')
 
 /** `runId`: the run whose result waits, or null. Picks start again when the result's AI draft or the draft changes. */

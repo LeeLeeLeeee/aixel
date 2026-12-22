@@ -288,7 +288,9 @@ test('W84: 경계 모양 밀어 보기 · 비교선 왼쪽은 직선 경계만, 
       // Both canvases as drawn, then the window as shown.
       const read = (canvas: Locator) => canvas.evaluate((el: HTMLCanvasElement) =>
         ({ width: el.width, height: el.height, data: Array.from(el.getContext('2d')!.getImageData(0, 0, el.width, el.height).data) }))
-      await expect.poll(async () => (await read(straight)).data.some((v, i) => i % 4 === 3 && v === 255)).toBe(true)
+      // Judged in the page: carrying every pixel out takes seconds on a busy machine.
+      await expect.poll(() => straight.evaluate((el: HTMLCanvasElement) =>
+        el.getContext('2d')!.getImageData(0, 0, el.width, el.height).data.some((v, i) => i % 4 === 3 && v === 255))).toBe(true)
       const [a, b] = [await read(now), await read(straight)]
       const box = (await now.boundingBox())!
       const line = (await page.locator('.tm-wipe').boundingBox())!.x - box.x

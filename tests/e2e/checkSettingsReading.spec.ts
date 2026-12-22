@@ -175,6 +175,48 @@ test('M19b: 검사 설정을 읽는 동안 꺼 둔 AI 검토 버튼도 꺼 둠',
   } finally { await rm(temp,{recursive:true,force:true}) }
 })
 
+// W144: a confirmed 부위 with no checks yet runs its check by itself on opening. Sending it leaves the screen's buttons on,
+// and a start the main process rejects says why, whoever asked for it.
+test('부위를 열 때의 자동 검사는 단추를 잠그지 않고, 시작하지 못하면 까닭을 알린다', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'w144-rig-check-'))
+  try {
+    const { root } = await makeLibrary(temp)
+    const userData = join(temp, 'user')
+    await mkdir(userData)
+    await writeTestSettings(userData)
+    const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: root } })
+    try {
+      const page = await app.firstWindow()
+      page.setDefaultTimeout(10_000)
+      await page.setViewportSize({ width: 1440, height: 900 })
+      // The first start waits, then every start is rejected.
+      await app.evaluate(({ ipcMain }) => {
+        let count = 0
+        ipcMain.removeHandler('runs:start')
+        ipcMain.handle('runs:start', async () => {
+          const nth = ++count
+          if (nth === 1) await new Promise<void>((resolve) => ipcMain.once('test:reject-start', () => resolve()))
+          throw new Error(`시험 거절 ${nth}`)
+        })
+      })
+      await page.getByRole('button', { name: '대상', exact: true }).click()
+      await page.locator('.strip-box[title="부위"]').click()
+      await page.getByRole('button', { name: '보기', exact: true }).click()
+      await page.getByRole('menuitem', { name: '단계 화면', exact: true }).click()
+      await expect(page.locator('.stage-title h1')).toHaveText('부위')
+      await expect.poll(() => app.evaluate(({ ipcMain }) => ipcMain.listenerCount('test:reject-start'))).toBe(1)
+      const recheck = page.getByRole('button', { name: '다시 검사', exact: true })
+      await expect(recheck).toBeDisabled()
+      await expect(button(page, '부위 다시 계산')).toBeEnabled()
+      await app.evaluate(({ ipcMain }) => { ipcMain.emit('test:reject-start') })
+      await expect(page.getByText('시험 거절 1', { exact: true })).toBeVisible()
+      await recheck.click()
+      await expect(page.getByText('시험 거절 2', { exact: true })).toBeVisible()
+      await expect(recheck).toBeEnabled()
+    } finally { await app.close() }
+  } finally { await rm(temp, { recursive: true, force: true }) }
+})
+
 // M19c review 1: 07 has no 다시 검사; with its AI review off, 「방향 다시 검사」 runs the app's Python direction checks.
 test('M19c: 방향 AI 검토를 끄면 「방향 다시 검사」가 앱 검사만 돌림', async () => {
   test.skip(!pythonPath, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
