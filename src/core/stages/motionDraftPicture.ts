@@ -75,7 +75,7 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
   // The IK solver needs the projected joint/contact displacement, including the cycle shift.
   const shifted = { ...fit, ground: { ...fit.ground, y: fit.ground.y + dy } }
   for (const frame of frames) for (const foot of Object.values(frame.feet)) foot.screen.y += dy
-  const { plan, skeleton } = await draftModelPlan(asset, setup, fit, doc, 0, frames)
+  const { plan, skeleton } = await draftModelPlan(asset, setup, fit, doc, 0, frames, fit.frontWalk ? dy : 0)
   const document = probeDocument(setup, doc.cuts)
   const folder = await mkdtemp(join(tmpdir(), 'aixel-pose-'))
   try {

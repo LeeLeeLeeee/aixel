@@ -115,6 +115,14 @@ describe('모형 동작을 리그 자세로 (M10d)', () => {
     expect(starts.some((from) => JSON.stringify(angles(base, from)) !== JSON.stringify(angles(base, 0)))).toBe(true)
   })
 
+  it('바닥 줄로 올린 칸만큼 몸도 옮긴다 (W107)', () => {
+    const fit = fitFor(0)
+    const rig = rigOf(fit)
+    const root = rig.skeleton.bones.find((b) => b.parent === null)!.id
+    const ys = (lift: number) => modelPlan(fit, walk(), rig, 0, undefined, lift).cuts.map((c) => c.pose.move[root]?.y ?? 0)
+    expect(ys(-3)).toEqual(ys(0).map((y) => y - 3))
+  })
+
   it('정면에서는 제자리 이동 검사를 하지 않는다고 알린다', () => {
     const fit = fitFor(0)
     const plan = modelPlan(fit, walk(), rigOf(fit))

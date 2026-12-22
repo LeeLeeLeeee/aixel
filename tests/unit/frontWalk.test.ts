@@ -7,6 +7,8 @@ import { guideImage } from '../../src/core/methods/pixel/mannequin'
 import { createCharacter } from '../../src/core/stages/character'
 import { poseContext, poseSession } from '../../src/core/stages/motionPose'
 import { motionForBody } from '../../src/shared/bodyMotion'
+import { projectJoints } from '../../src/shared/mannequinModel'
+import { motionAnchors } from '../../src/core/stages/motionPolishPlan'
 import type { MannequinFit } from '../../src/shared/mannequin'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
 import { poseDirectionFit, posePreview, type PoseAction } from '../../src/shared/motionPose'
@@ -39,6 +41,13 @@ const front: MannequinFit = { ...fit, frontWalk: true }
 const shown = (doc: MotionDoc, body = front) => projectMotion(body, doc, 0).map(f => f.pose)
 
 describe('새 걷기의 정면 (W107)', () => {
+  it('발을 바닥 줄로 올린 만큼 골반의 기준점도 옮긴다', () => {
+    const [{ model }] = projectMotion(front, walk(), 0)
+    const at = (lift: number) => motionAnchors(projectJoints(front, model), 'pelvis', ['foot_l'], -3, undefined, lift)
+    expect(at(-3).projected.y).toBe(at(0).projected.y - 3)
+    expect(at(-3).anchors.slice(1)).toEqual(at(0).anchors.slice(1))
+  })
+
   it('정면만 몸이 4칸 내려앉고 문서의 키는 바뀌지 않는다', () => {
     const doc = walk(), before = structuredClone(doc)
     expect(shown(doc)).toEqual(shown(walk({ bob: 4 })))

@@ -131,10 +131,10 @@ const label = (text: string, i: number): string => text.trim().slice(0, 400) || 
  * The rig plan of a model motion on this 06: projected poses, then each ground cut moved so its lowest painted row is
  * the floor row (Python plan checks read the rows, up to three times).
  */
-export async function draftModelPlan(asset: AssetHandle, setup: PixelDocument, fit: MannequinFit, motion: MotionDoc, cutOffset = 0, frames?: Parameters<typeof modelPlan>[4]) {
+export async function draftModelPlan(asset: AssetHandle, setup: PixelDocument, fit: MannequinFit, motion: MotionDoc, cutOffset = 0, frames?: Parameters<typeof modelPlan>[4], lift = 0) {
   const layer = rigOf(setup)
   const skeleton = layer.skeleton!
-  const projected = modelPlan(fit, motion, { skeleton, parts: layer.parts, canvas: setup }, cutOffset, frames)
+  const projected = modelPlan(fit, motion, { skeleton, parts: layer.parts, canvas: setup }, cutOffset, frames, lift)
   const rows = motion.cuts.map((cut, i) => ({ pose: label(cut.label, i), durationMs: cut.ms, x: 0, y: 0 }))
   const rig: RigMotionPlan = {
     poses: projected.cuts.map((c) => c.pose), cuts: projected.cuts.map((c) => c.cut),

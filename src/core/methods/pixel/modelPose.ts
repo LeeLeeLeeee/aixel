@@ -304,7 +304,7 @@ export const UNMAPPED_BONES_GUIDE = '이 알림은 짓기를 막지 않습니다
  * The rig plan of `motion` on this character: one pose per cut (rot, root move, part moves, IK for planted feet and
  * the hit, depth order, turn), the motion's air, loop, travel and hit. `ground` is not fitted here (see the stage).
  */
-export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig, cutOffset = 0, frames?: ReturnType<typeof import('../../../shared/motionPoseChecks').projectMotion>): ModelPlan {
+export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig, cutOffset = 0, frames?: ReturnType<typeof import('../../../shared/motionPoseChecks').projectMotion>, lift = 0): ModelPlan {
   const match = motionMatch(source, fit)
   const motion = motionForBody(source, fit, match)
   const ground = motionGround(source)
@@ -501,7 +501,8 @@ export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig, c
     const move: Record<string, Point> = {}
     const rootNow = now.get(top)!.joint
     const rootRest = rest.get(top)!.joint
-    const rootMove = { x: Math.round((rootNow.x - rootRest.x) * bodyRatio), y: Math.round((rootNow.y - (strideTop ?? rootRest.y)) * bodyRatio) }
+    // W107: `lift` carries the body along when the whole cycle was raised onto the floor row.
+    const rootMove = { x: Math.round((rootNow.x - rootRest.x) * bodyRatio), y: Math.round((rootNow.y - (strideTop ?? rootRest.y)) * bodyRatio) + lift }
     if (rootMove.x || rootMove.y) move[rootBone.id] = rootMove
     for (const [bone, part] of map) {
       if (bone === rootBone.id) continue
