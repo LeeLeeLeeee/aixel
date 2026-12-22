@@ -165,7 +165,8 @@ test('6. 걷기와 등불 휘두르기 만들기', async ({}, testInfo) => {
         await page.getByRole('textbox', { name: '만들 동작 이름' }).fill('등불 휘두르기')
         await expect(next).toHaveText('계획 요청 · AI')
         await openMenu()
-        await source('잡는 팔 · 오른팔').click()
+        // 앱이 짐작한 팔이면 「(짐작)」이 붙어 있다.
+        await source(/^잡는 팔 · 오른팔/).click()
         await openMenu()
         await expect(source('잡는 팔 · 오른팔')).toHaveAttribute('aria-checked', 'true')
         await expect.poll(async () => (await openAsset(fixture.library, assetId)).meta.heldArm).toBe('right')

@@ -23,6 +23,7 @@ import { assertLive, author, baseHashArg, defineTool, png, reasonArg, requireEdi
 import { valueNames } from './mannequinTools'
 import { stageAsset } from '../stages/character'
 import { poseContext } from '../stages/motionPose'
+import { strikingHand } from '../../shared/heldArm'
 import { basisOf, defaultValues, templateMotion, templatesFor, templateValues } from '../../shared/motionTemplates'
 import { characterPreview, currentPose, stagePose } from './motionPoseRun'
 import { sideBySide } from './view'
@@ -408,11 +409,11 @@ const templateTool = defineTool({
     const opened = await openDoc(ctx)
     const run = ctx.key.mannequinDoc!.poseRun!
     const asset = await stageAsset({ root: ctx.key.libraryRoot, assetId: run.assetId })
-    const { fit, weapon, hand } = await poseContext(asset, opened.id)
+    const { fit, weapon, held } = await poseContext(asset, opened.id)
     const { document } = opened.view
     const from = document.kind === 'motion' ? document.from : undefined
     // The attack this copy already is keeps its arm.
-    const basisFor = (id: string) => basisOf(fit, from?.template === id ? from.basis.hand : hand)
+    const basisFor = (id: string) => basisOf(fit, from?.template === id ? from.basis.hand : strikingHand(held))
     const templates = templatesFor(fit)
     if (!args.template) {
       const list = templates.map(t => {

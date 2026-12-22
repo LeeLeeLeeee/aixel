@@ -30,7 +30,7 @@ import { exportStageOf, readTileRequest } from './stages/kinds'
 import { findMotions, motionReference, sameSource, type MotionSettings } from './stages/motions'
 import { plannedGroundY } from './stages/plannedMotion'
 import { drawnVersion } from './stages/drawnCuts'
-import { heldArmOf } from './stages/heldArm'
+import { heldArmOf, modelHeldArm } from './stages/heldArm'
 import { poseHandFields } from './stages/poseHands'
 import { StageStore, type InputRef, type VersionFile } from './stage'
 import { body, changedCells } from './stages/pictures'
@@ -347,7 +347,7 @@ async function selectPixelBundle(asset: AssetHandle, version: VersionFile<unknow
   if (requireStand && initialPoseBase(asset.meta.initialPose) === 't' && !standing) blockers.push(STAND_MISSING)
   // W56b: without a weapon part the grip falls back to the hand of the 「들고 있는 팔」.
   const rig = (rigDoc ?? doc).layers.find((layer): layer is RigPartLayer => layer.kind === 'rig-part')
-  const held = rig ? asset.meta.heldArm ?? (await heldArmOf(asset, rig))?.arm ?? null : null
+  const held = rig ? asset.meta.heldArm ?? (await heldArmOf(asset, rig))?.arm ?? null : (await modelHeldArm(asset))?.arm ?? null
   const finish = finishOn(asset.meta.finish) ? asset.meta.finish : null
   const motionSettings = motions.filter(({ exclusion }) => !exclusion).map(({ stage, settings, latest }) => [stage.stageId, {
     name: settings.request.name, drawn: drawnVersion(settings, latest!.document), ...motionLayoutSettings(settings)

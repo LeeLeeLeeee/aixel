@@ -161,7 +161,8 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
   const canvas = pick?.canvas
   const fit = a.sheet ? pick?.fit : context?.fit
   const weapon = a.sheet ? !!pick?.weapon : context?.weapon ?? false
-  const hand = a.sheet ? strikingHand(pick?.held) : context?.hand
+  const holding = pick?.held ?? context?.held
+  const hand = strikingHand(holding)
   const [request, setRequest] = useState('')
   const [standingCuts, setStandingCuts] = useState(1)
   const wasStanding = useRef(false)
@@ -318,8 +319,8 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
     ...(a.sheet ? [] : context?.copies ?? []).filter((c, i, all) => !all.slice(i + 1).some(n => n.name === c.name)).map((c): WorkspaceCommand => ({ id: `pose-${c.id}`, label: `자세 · ${c.name}${c.version ? ' · 자세 정함' : ''}`, run: () => void open({ type: 'open', id: c.id }) })),
     ...stopped.map((j): WorkspaceCommand => ({ id: `job-${j.name}`, label: `만들다 멈춘 동작 · ${j.name}`, run: () => a.onResume(j.name) }))
   ]
-  const heldItems: WorkspaceCommand[] = pick?.held ? HELD_ARMS.map((arm) => ({
-    id: `held-${arm}`, label: `잡는 팔 · ${HELD_ARM_WORDS[arm]}`, on: pick.held!.arm === arm, disabledWhy: a.busy, run: () => void setHeld(arm)
+  const heldItems: WorkspaceCommand[] = holding ? HELD_ARMS.map((arm) => ({
+    id: `held-${arm}`, label: `잡는 팔 · ${HELD_ARM_WORDS[arm]}${holding.guessed && holding.arm === arm ? ' (짐작)' : ''}`, on: holding.arm === arm, disabledWhy: a.busy, run: () => void setHeld(arm)
   })) : []
 
   if (!a.sheet) {
@@ -406,7 +407,7 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
       </>
     }
   }
-  if (pick?.planOnly && !fit) return { ...planOnlySource(a, pick.planOnly, choice, setChoice, nameOverride, setNameOverride), prepareStanding }
+  if (pick?.planOnly && !fit) return { ...planOnlySource(a, pick.planOnly, choice, setChoice, nameOverride, setNameOverride), ...(heldItems.length && { heldItems }), prepareStanding }
   if (!pick || !fit || !canvas || !direction) return null
 
   const setValue = (template: MotionTemplate, id: string, n: number): void => {
