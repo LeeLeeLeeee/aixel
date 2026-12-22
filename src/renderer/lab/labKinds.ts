@@ -1,8 +1,8 @@
 import type { AssetOutputChoice } from '../../shared/assetInputs'
-import { ITEM_SIZES } from '../../shared/kinds'
+import { EXIT_STATES, exitSidesOf, ITEM_SIZES } from '../../shared/kinds'
 import type { LabKindEffect, LabKindSettings } from '../../shared/optionLab'
-import { EMPTY_KIND_FORM, kindSettings, type KindForm } from '../library/KindFields'
-import { commonOptions, option, type LabCommon, type LabLibrary, type LabOption } from './labOptions'
+import { EMPTY_KIND_FORM, kindSettings, RANGE_NAMES, VIEW_NAMES, type KindForm } from '../library/KindFields'
+import { commonOptions, named, option, type LabCommon, type LabLibrary, type LabOption } from './labOptions'
 
 export type { LabCommon }
 
@@ -47,6 +47,65 @@ function itemLab(library: LabKindLibrary, common: LabCommon): KindLabSpec<LabIte
   }
 }
 
+type LabProp = LabCommon & Pick<KindForm, 'cols' | 'rows' | 'heightAllowance' | 'tileSize' | 'view' | 'light' | 'lightRange' | 'exitFrame' | 'exitSide' | 'exitState' | 'exitSet' | 'exitFloor'>
+
+const typed = <T, K extends keyof T>(key: K, label: string, kind: 'number' | 'text', more: Partial<LabOption<T>> = {}): LabOption<T> => ({ ...option<T, K>(key, label, []), typed: kind, ...more })
+
+function propLab(library: LabKindLibrary, common: LabCommon): KindLabSpec<LabProp> {
+  const { gameId, styleRef, palette, count, tool } = commonOptions(library)
+  const { cols, rows, heightAllowance, tileSize, view, light, lightRange, exitFrame, exitSide, exitState, exitSet, exitFloor } = EMPTY_KIND_FORM
+  const read = (settings: LabProp) => kindSettings('prop', { ...EMPTY_KIND_FORM, ...settings }, profileOf(library, settings.gameId))
+  const propOf = (settings: LabProp) => {
+    const { settings: made } = read(settings)
+    if (made.kind !== 'prop') throw new Error('소품 설정이 아닙니다.')
+    return made.prop
+  }
+  const top = (settings: LabProp): boolean => propOf(settings).view === 'top-down'
+  const single = (settings: LabProp): boolean => settings.cols === '1' && settings.rows === '1'
+  const framed = (settings: LabProp): boolean => settings.exitFrame
+  return {
+    words: '돌기둥 등불', first: { ...common, cols, rows, heightAllowance, tileSize, view, light, lightRange, exitFrame, exitSide, exitState, exitSet, exitFloor },
+    second: { light: 'warm' },
+    options: [
+      gameId,
+      typed<LabProp, 'cols'>('cols', '가로 칸', 'number'), typed<LabProp, 'rows'>('rows', '세로 칸', 'number'),
+      typed<LabProp, 'heightAllowance'>('heightAllowance', '위쪽 여유', 'number'),
+      typed<LabProp, 'tileSize'>('tileSize', '한 칸 px', 'number', { placeholder: (settings) => String(propOf({ ...settings, tileSize: '' }).tileSize) }),
+      option<LabProp, 'view'>('view', '시점', [['게임 시점 따르기', ''], ...named(VIEW_NAMES)]),
+      option<LabProp, 'light'>('light', '빛', [['내지 않음', 'none'], ['따뜻한 색', 'warm'], ['흰색', 'white']]),
+      { ...option<LabProp, 'lightRange'>('lightRange', '빛 범위', named(RANGE_NAMES)), off: (settings) => settings.light === 'none' },
+      { ...option<LabProp, 'exitFrame'>('exitFrame', '방 출구 문틀', [['끔', false], ['켬', true]]), off: (settings) => !single(settings) },
+      option<LabProp, 'exitFloor'>('exitFloor', '바닥에 눕힘', [['끔', false], ['켬', true]], (settings) => framed(settings) && top(settings)),
+      option<LabProp, 'exitSide'>('exitSide', '문틀 방향', [['미지정', ''], ...exitSidesOf('top-down').map(([side, label]): [string, KindForm['exitSide']] => [label, side])], framed),
+      option<LabProp, 'exitState'>('exitState', '문틀 상태', [['미지정', ''], ...named(EXIT_STATES)], framed),
+      typed<LabProp, 'exitSet'>('exitSet', '문틀 벌 이름', 'text', { shown: framed }),
+      styleRef, palette, count, tool
+    ],
+    // The same resets as KindFields: a frame stands on 1×1, and only a top-down one lies flat or faces right.
+    change: (settings, key, value) => {
+      const next = { ...settings, [key]: value }
+      if (key === 'exitFrame') {
+        next.exitFloor = false
+        if (top(next)) next.heightAllowance = value ? '0' : heightAllowance
+      }
+      if (key === 'exitFloor' && value) next.heightAllowance = '0'
+      if (!single(next)) next.exitFrame = false
+      if (!next.exitFrame || !top(next)) next.exitFloor = false
+      if (!top(next) && next.exitSide === 'side-right') next.exitSide = ''
+      return next
+    },
+    make: (settings, words) => {
+      const { settings: kind, why } = read(settings)
+      return { sent: sentOf(settings, words, kind), why }
+    },
+    used: {
+      palette: '픽셀화할 때 색으로 씁니다.', lightRange: '빛을 낼 때 게임에 보냅니다.',
+      exitSide: '방향, 상태, 벌 이름을 모두 정하면 게임에 보냅니다.', exitState: '방향, 상태, 벌 이름을 모두 정하면 게임에 보냅니다.',
+      exitSet: '방향, 상태, 벌 이름을 모두 정하면 게임에 보냅니다.'
+    }
+  }
+}
+
 function sentOf({ gameId, styleRef, palette, count, tool }: LabCommon, request: string, settings: LabKindSettings['settings']): LabKindSettings {
   return { request, gameId, styleRef, palette, count, tool, settings, assetInputs: [], appStart: false }
 }
@@ -57,7 +116,8 @@ const lab = <T extends LabCommon>(open: (library: LabKindLibrary, common: LabCom
   (library: LabKindLibrary, common: LabCommon): OpenLab => ({ with: (use) => use(open(library, common)) })
 
 export const LAB_KINDS = [
-  { kind: 'item', label: '아이템', open: lab(itemLab) }
+  { kind: 'item', label: '아이템', open: lab(itemLab) },
+  { kind: 'prop', label: '소품', open: lab(propLab) }
 ] as const
 
 const sentenceWords = (count: number): string | 0 => count && `요청 글 ${count}문장 바뀜`

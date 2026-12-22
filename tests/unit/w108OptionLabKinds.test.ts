@@ -104,4 +104,29 @@ describe('옵션 확인의 종류별 탭', () => {
     expect(holder.text('madeFor')).toContain('단계 바뀜')
     await expectAppRequests(size)
   }, 60_000)
+
+  it('소품: 빛과 문틀은 게임에 보내는 값만, 칸 수는 비율까지 바꾼다', async () => {
+    const [light, cells, frame, range, tile] = await Promise.all([
+      open('prop', {}, { light: 'warm' }), open('prop', {}, { cols: '2' }),
+      open('prop', { heightAllowance: '0' }, { heightAllowance: '0', exitFrame: true, exitSide: 'up', exitState: 'open', exitSet: 'root_gate' }),
+      open('prop', {}, { lightRange: 'large' }), open('prop', {}, { tileSize: '32' })
+    ])
+    expect(JSON.parse(light.view.compare.values!)).toMatchObject({ light: { color: '#ffc773', radius: 96 } })
+    expect(light.text('light')).toBe('시안 AI에 전달되지 않음 · 앱이 만든 그림 바뀜 · 게임에 보내는 값 바뀜')
+    expect(cells.text('cols')).toMatch(/^요청 글 \d+문장 바뀜.*캔버스 바뀜/)
+    expect(JSON.parse(frame.view.compare.values!)).toMatchObject({ exitFrame: true, exitSide: 'up', exitState: 'open', exitSet: 'root_gate' })
+    expect(range.text('lightRange')).toBe('AI에 전달되지 않음 · 빛을 낼 때 게임에 보냅니다.')
+    expect(tile.view.compare.canvas).toEqual({ width: 32, height: 64 })
+    expect(tile.text('tileSize')).toMatch(/^시안 AI에 전달되지 않음 · 캔버스 바뀜/)
+    await expectAppRequests(cells)
+  }, 60_000)
+
+  it('소품: 문틀은 새 에셋처럼 1×1칸에서만 켜고 탑다운에서만 눕힌다', () => {
+    LAB_KINDS.find(({ kind }) => kind === 'prop')!.open(library(), common).with((spec) => {
+      const change = (settings: object, key: string, value: unknown) => spec.change({ ...spec.first, ...settings }, key as never, value as never)
+      expect(change({}, 'exitFrame', true)).toMatchObject({ exitFrame: true, heightAllowance: '0' })
+      expect(change({ exitFrame: true, exitFloor: true, exitSide: 'side-right' }, 'cols', '2')).toMatchObject({ exitFrame: false, exitFloor: false })
+      expect(change({ exitFrame: true, exitFloor: true, exitSide: 'side-right' }, 'view', 'side')).toMatchObject({ exitFrame: true, exitFloor: false, exitSide: '' })
+    })
+  })
 })

@@ -89,3 +89,18 @@ test('아이템', async () => {
   await expect(why('캔버스 크기')).toContainText('캔버스 바뀜', slow)
   await finish('item')
 })
+
+test('소품', async () => {
+  await openTab('소품')
+  await expect(why('빛')).toContainText('게임에 보내는 값 바뀜', slow)
+  await expect(panel().getByLabel('견줄 설정의 게임에 보내는 값').locator('mark')).not.toHaveCount(0)
+  await expect(panel().getByLabel('바닥에 눕힘 · 견줄 설정')).toHaveCount(0)
+  await pick('방 출구 문틀', '견줄', '켬')
+  await expect(panel().getByLabel('바닥에 눕힘 · 견줄 설정')).toBeVisible()
+  await pick('방 출구 문틀', '견줄', '끔')
+  await panel().getByLabel('가로 칸 · 견줄 설정').fill('9')
+  await expect(panel().getByRole('status')).toContainText('견줄 설정 ·')
+  await panel().getByLabel('가로 칸 · 견줄 설정').fill('2')
+  await expect(why('가로 칸')).toContainText('캔버스 바뀜', slow)
+  await finish('prop')
+})
