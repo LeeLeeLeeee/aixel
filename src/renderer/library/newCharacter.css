@@ -90,3 +90,5 @@
   .new-kind-picker .pill-row { display: flex; }
   .new-kind-picker .pill { width: auto; }
 }
+.new-preview-picture .new-arm-handle { z-index: 1; }
+.new-arm-handle[data-stopped=true] { background: #ffdf94; }

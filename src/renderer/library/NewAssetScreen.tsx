@@ -34,9 +34,10 @@ import type { SetTemplateId } from '../../shared/effectSets'
 import { startRequestedValueCandidates } from '../effects/startRequestedValueCandidates'
 import { DesignInput, NewStyleField, uniquePrefix, type DesignSelection, type StartingPicture } from './InputFields'
 import { characterViewpoint } from '../../shared/mannequin'
-import { DRAW_RANGES, FACE_VISIBILITY, isPortrait, poseChoice, poseGuide, type CharacterComposition, type PoseChoice } from '../../shared/initialPose'
+import { DRAW_RANGES, FACE_VISIBILITY, isPortrait, poseChoice, poseGuide, type ArmInitialPose, type CharacterComposition, type PoseChoice } from '../../shared/initialPose'
 import type { CharacterGoal } from '../../shared/characterTasks'
 import { NewCharacterHeader } from './NewCharacterHeader'
+import { InitialArmPreview } from './InitialArmPreview'
 import { BodyPlanThumb } from './BodyPlanThumb'
 import { buildTile, doorWallChoices, doorWallFits, EMPTY_TILE, TileFields, tileKind } from './TileFields'
 import { nameFromRequest } from '../stage/words'
@@ -345,6 +346,11 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const portrait = kind === 'character' && method === '픽셀' && isPortrait(composition)
   const [goal, setGoal] = useState<CharacterGoal>('move')
   const [pickedPose, setPickedPose] = useState<PoseChoice>()
+  const [armPose, setArmPose] = useState<ArmInitialPose>()
+  const pickPose = (next?: PoseChoice): void => {
+    setPickedPose(next)
+    setArmPose(undefined)
+  }
   const [description, setDescription] = useState('')
   const [designCount, setDesignCount] = useState(3)
   // W91 ④: the plan version a picked 시안's character uses, offered in 몸 틀 (see `bodyChoices`).
@@ -660,7 +666,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     const next = choices.find((c) => c.value === value) ?? choices[0]
     if (next.value === bodyValue) return
     setBodyValue(next.value)
-    setPickedPose(undefined)
+    pickPose()
     setDescription('')
   }
   // W91 ④: a 시안 picked from a character starts the form on that character's body kind, 모형 stage and direction set when
@@ -676,7 +682,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       setStartPlan(start.bodyPlan ?? null)
       setBodyValue(startBodyValue(start))
       setGoal(start.mannequin ? 'move' : 'stand')
-      setPickedPose(undefined)
+      pickPose()
       setDescription('')
     }
     if (start.directionSet) setDirectionSet(start.directionSet)
@@ -692,7 +698,9 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const extraBody = !primaryBodies.includes(body)
   const preview = choicePlan(body)
   const choice = poseChoice(body.partRig, goal, pickedPose)
-  const pose = choice === 'custom' ? { description: description.trim() } : choice
+  const armEditable = body.value === 'biped' && !portrait && !mannequinReference && !hasStartingPicture
+  const drawnArms = armEditable ? armPose : undefined
+  const pose = drawnArms ?? (choice === 'custom' ? { description: description.trim() } : choice)
   const effectivePose = portrait || mannequinReference || hasStartingPicture ? undefined : pose
   const characterStart = kind === 'character' && method === '픽셀' && design?.choice.pick?.design ? design.choice : null
   const chosenShape = effectStart === 'template' ? shapes.find((shape) => shape.id === shapeId) : null
@@ -962,7 +970,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       setName('')
       setBodyValue('biped')
       setGoal('move')
-      setPickedPose(undefined)
+      pickPose()
       setDescription('')
       setDesignCount(3)
       setMannequinReference(false)
@@ -1282,26 +1290,30 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
               <div className="s01-preview">
                 <strong>{guide.view}</strong>
                 <div className="new-preview-picture" data-range={composition.range} data-face={composition.face}>
-                  {sizePicture ? <img src={sizePicture} alt="시작할 그림" /> : preview ? <BodyPlanThumb id={preview.id} version={preview.version} example={body.example} label={body.label}
+                  {sizePicture ? <img src={sizePicture} alt="시작할 그림" /> : armEditable
+                    ? <InitialArmPreview key={`${camera}-${choice}`} camera={camera} base={drawnArms?.base ?? (choice === 't' ? 't' : 'down')}
+                      angles={drawnArms?.angles} label={body.label} disabled={busy} onChange={setArmPose} />
+                    : preview ? <BodyPlanThumb id={preview.id} version={preview.version} example={body.example} label={body.label}
                   preview={{ camera, rig: body.partRig, pose: mannequinReference && !portrait ? 'reference' : choice }} /> : null}
                   {composition.face !== 'visible' && <span className="new-preview-face">얼굴 {FACE_VISIBILITY[composition.face]}</span>}
                 </div>
-                <span>{hasStartingPicture ? '시작할 그림의 자세 유지' : !preview ? '몸 틀을 고르면 예시가 보입니다.' : mannequinReference ? '마네킹 자세' : choice === 'custom' ? '몸 틀 예시 · 설명한 자세는 시안에 반영' : guide.label}</span>
+                <span>{hasStartingPicture ? '시작할 그림의 자세 유지' : !preview ? '몸 틀을 고르면 예시가 보입니다.' : mannequinReference ? '마네킹 자세' : drawnArms ? guide.label : choice === 'custom' ? '몸 틀 예시 · 설명한 자세는 시안에 반영' : guide.label}</span>
               </div>
               {!portrait && <div className="s01-pose" role="group" aria-label="초기 자세">
                 <strong>초기 자세</strong>
                 {!effectivePose ? <p>{hasStartingPicture ? '시작할 그림을 그대로 씁니다.' : '참고할 마네킹의 자세를 우선합니다.'}</p> : <>
                   <div className="pill-row">
                     {body.partRig === 'biped' && <>
-                      <button type="button" className="pill" disabled={busy} aria-pressed={choice === 't'} onClick={() => setPickedPose('t')}>팔 벌리기</button>
-                      <button type="button" className="pill" disabled={busy} aria-pressed={choice === 'down'} onClick={() => setPickedPose('down')}>팔 내리기</button>
+                      <button type="button" className="pill" disabled={busy} aria-pressed={!drawnArms && choice === 't'} onClick={() => pickPose('t')}>팔 벌리기</button>
+                      <button type="button" className="pill" disabled={busy} aria-pressed={!drawnArms && choice === 'down'} onClick={() => pickPose('down')}>팔 내리기</button>
                     </>}
-                    <button type="button" className="pill" disabled={busy} aria-pressed={choice === 'custom'} onClick={() => setPickedPose('custom')}>직접 설명</button>
+                    <button type="button" className="pill" disabled={busy} aria-pressed={!drawnArms && choice === 'custom'} onClick={() => pickPose('custom')}>직접 설명</button>
                   </div>
-                  {choice === 'custom' ? <textarea aria-label="자세 설명" className="input textarea" disabled={busy} value={description}
+                  {armEditable && <p className="hint">미리 보기에서 팔 끝을 끌거나 방향키로 움직입니다.</p>}
+                  {!drawnArms && choice === 'custom' ? <textarea aria-label="자세 설명" className="input textarea" disabled={busy} value={description}
                     placeholder={guide.instruction} onChange={(e) => setDescription(e.target.value)} /> : <p>{guide.instruction}</p>}
                   <p className="hint">{guide.visible}</p>
-                  {choice === 't' && <p className="hint">팔을 벌리면 부위를 나누기 쉽습니다. 게임에서 팔을 내리고 서 있을 한 컷은 모형 자세로 그립니다. 모형, 관절, 부위 단계가 필요합니다.</p>}
+                  {!drawnArms && choice === 't' && <p className="hint">팔을 벌리면 부위를 나누기 쉽습니다. 게임에서 팔을 내리고 서 있을 한 컷은 모형 자세로 그립니다. 모형, 관절, 부위 단계가 필요합니다.</p>}
                 </>}
                 <label className="check-line body-check">
                   <input type="checkbox" checked={mannequinReference} disabled={busy}

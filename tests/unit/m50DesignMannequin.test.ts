@@ -1,3 +1,8 @@
+import { openAsset } from '../../src/core/asset'
+import { characterView } from '../../src/core/partsToBody'
+import { drawPoseGuidePng } from '../../src/core/methods/pixel/mannequin'
+import { latestBodyPlan } from '../../src/shared/bodyPlan'
+import { initialArmAngles } from '../../src/shared/initialPose'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -63,6 +68,32 @@ describe('M50 디자인에 그리기 자세 마네킹 붙이기', () => {
     expect(changed).toContain('팔을 내려 주세요')
     expect(changed).not.toMatch(/팔 벌리기|어깨 높이/)
     expect(await restart(null)).toContain('초기 자세 · 팔 벌리기')
+  })
+
+  it('끌어 정한 팔을 에셋에서 다시 읽어 자세 그림에 붙이고 자유 재요청에는 붙이지 않습니다', async () => {
+    const lib = await tempLibrary()
+    const initialPose = { base: 'down', angles: { 'arm_l_up.raise': 45, 'arm_l_up.spread': 35, 'arm_l_lo.bend': 72 } } as const
+    const { asset } = await createCharacter(lib.root, {
+      name: '기사', request: '기사', gameId: null, partRig: 'biped', initialPose,
+      composition: { range: 'full', face: 'absent' }
+    })
+    const reopened = await openAsset(lib, asset.meta.assetId)
+    expect(reopened.meta.initialPose).toEqual(initialPose)
+    const { images, prompt } = await (await design(reopened)).run()
+    expect(images).toEqual([expect.stringMatching(/-arm-pose\.png$/)])
+    const plan = latestBodyPlan('humanoid')!
+    const view = await characterView(reopened)
+    const attached = await readFile(images[0])
+    expect(attached.equals(drawPoseGuidePng(plan, view, initialArmAngles(plan, view, initialPose)))).toBe(true)
+    expect(attached.equals(drawPoseGuidePng(plan, view))).toBe(false)
+    expect(prompt).toContain(images[0].split('/').pop()!)
+    expect(prompt).toContain('가이드 그림에 맞춰 두 팔과 팔꿈치의 각도를 유지합니다.')
+    expect(prompt).toContain('눈, 코, 입과 얼굴 무늬를 그리지 않습니다.')
+    for (const reason of [null, '팔을 내립니다.']) {
+      const redo = { kind: 'restart', reason } as const
+      const request = await (await design(reopened, { kind: 'redo', redo, design: { count: 1, fromCandidate: null } })).run()
+      expect(request.images).toEqual(reason ? [] : [expect.stringMatching(/-arm-pose\.png$/)])
+    }
   })
 
   it('예전 캐릭터는 표준 자세를 글로 보냅니다', async () => {
