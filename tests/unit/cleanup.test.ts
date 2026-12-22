@@ -110,6 +110,22 @@ describe('M7a 라이브러리 정리', () => {
     expect(paths).toContain(blobPath(knight, gone.materials!.lower!))
   })
 
+  it('남는 시안의 「경계 보정 전」 그림은 지우지 않고, 지우는 시안의 것은 함께 지운다', async () => {
+    const { lib, knight } = await library()
+    await appendDesignCandidates(design(knight), [
+      { bytes: picture('#abcdef'), tool: 'compose', tileJoinBefore: picture('#123456') },
+      { bytes: picture('#fedcba'), tool: 'compose', tileJoinBefore: picture('#654321') }
+    ])
+    const [kept, gone] = (await readCandidates(knight)).slice(-2)
+    await pickCandidate(design(knight), kept.id)
+    const { preview } = await previewCleanup(lib.root, { olderThanDays: 7, now: LATER() })
+    const paths = preview.targets.map(({ path }) => path)
+    expect(paths).not.toContain(blobPath(knight, kept.tileJoinBeforeBlob!))
+    expect(paths).toContain(blobPath(knight, gone.tileJoinBeforeBlob!))
+    await applyCleanup({ previewId: preview.previewId, library: preview.library })
+    expect((await openStage(design(knight))).design?.candidates.find(({ id }) => id === kept.id)?.tileJoinBefore).toMatch(/^data:image/)
+  })
+
   it('지우기 직전에 다시 읽어 그사이 쓰게 된 blob, 바뀐 파일, 이전 중이 된 에셋은 건너뛴다', async () => {
     const { lib, knight, goneCache, loose } = await library()
     const { assetId } = await importPicture(lib, await writeSamplePng(await tempDir()), { name: '생쥐', palette: [DARK, RED] })
