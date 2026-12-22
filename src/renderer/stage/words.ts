@@ -702,7 +702,7 @@ export const stepWords = {
   blocks: ['모형', '동작 그림이 몸 비율과 바닥선을 지키도록 그림에 맞춘다', '키·바닥·체형·방향 확인'],
   joints: ['관절', '동작 계획의 자세와 손 위치의 기준이 된다', '꺾이는 점을 그림에 맞추기'],
   pose: ['부위', '조각 동작, 가려진 곳 칠하기, 방향 회전에 쓴다', '몸 확인 · 합친 그림 = 기준 그림'],
-  stand: ['서 있기', '게임에서 가만히 있을 때 보이는 모습이다', '서 있기 한 컷 확정'],
+  stand: ['서 있기', '게임에서 가만히 있을 때 보이는 모습이다', '서 있기 그림 확정'],
   motion: ['동작', '컷마다 자세와 그림이 자연스럽게 이어지는지 본다', '계획 → 그림 → 특징 확인 → 검토 → 확정'],
   new: ['＋ 동작', '이름과 요청 글로 AI가 컷 계획을 짠다', '계획 요청'],
   directions: ['방향', '다른 방향에서 본 몸과 동작의 기준을 만든다', '방향 그림 확정'],
@@ -732,6 +732,7 @@ export const mapWords = {
   import: 'game-workbench에서 「aixel에서 가져오기」를 연다', closeSend: '확인 칸 닫기',
   newMotion: (name: string) => '새 동작 · ' + name,
   removeCut: '줄일 컷을 하나 이상 빼 주세요', keepTwoCuts: '남길 컷을 두 개 이상 골라 주세요',
+  standFirst: '게임에 보내려면 서 있기 그림까지 확정해야 한다', directionParts: '이 방향의 동작을 만드는 기준이 된다',
   recommend: (name: string) => '다음 추천 · ' + name,
   base: (version?: number) => '기준 그림 · ' + (version ? version + '판' : '작업본'),
   reference: '참고 시안', stop: '멈추기', stopping: '멈추는 중'

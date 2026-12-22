@@ -7,14 +7,15 @@ import { addDirections, createCharacter } from '../../src/core/stages/character'
 import { rigCheck } from '../../src/core/stages/rigStages'
 import { readCharacterTasks } from '../../src/core/stages/characterTasks'
 import { setGoal } from '../../src/core/stages/motionPick'
+import { DIRECTIONS_STAGE, directionPartsStage } from '../../src/shared/rig'
 import { tempLibrary } from './helpers'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { TodoBar } from '../../src/renderer/workspace/assets/TodoBar'
 import { describe, expect, it } from 'vitest'
-import { characterGoal, characterSteps, nextAfterBasis, standsInGame, usesCharacterMap } from '../../src/shared/characterSteps'
+import { characterGoal, characterSteps, nextAfterBasis, nextAfterDirections, standsInGame, usesCharacterMap } from '../../src/shared/characterSteps'
 import type { CharacterTasksView } from '../../src/shared/characterTasks'
-import type { MotionSummary } from '../../src/shared/motions'
+import { motionPictureWords, type MotionSummary } from '../../src/shared/motions'
 import type { DesignCandidateRedraw, StageView } from '../../src/shared/stages'
 
 function stage(id: string, version = 0, from: Record<string, number> = {}): StageView {
@@ -201,6 +202,43 @@ describe('픽셀 캐릭터 단계 지도', () => {
       .toEqual([{ name: '서 있기', status: '끝', version: 1 }])
     expect(stand([motion('서 있기-e', 1, { direction: { dir: 'e', of: '서 있기' } })])).toEqual([{ name: undefined, status: '필요', version: undefined }])
     expect(stand([motion('기준그림', 1)])).toEqual([{ name: undefined, status: '필요', version: undefined }])
+  })
+
+  it('자세만 정한 동작과 그림까지 확정한 동작을 다른 말로 표시한다', () => {
+    const pose: MotionSummary = { ...walk, poseId: 'p', hasDraft: false }
+    const need = (motion: MotionSummary, running?: ReadonlySet<string>) =>
+      characterSteps(character(drawing), [motion], running, { initialStandRequired: true }).find((s) => s.id === motion.stageId)?.need
+    for (const name of ['서 있기', '걷기']) {
+      expect(need({ ...pose, name })).toBe('그림 필요')
+      expect(need({ ...pose, name }, new Set([pose.stageId]))).toBeUndefined()
+      expect(need({ ...pose, name, hasDraft: true })).toBe('확정 필요')
+      expect(need({ ...pose, name, version: 1 })).toBeUndefined()
+    }
+    expect(motionPictureWords(pose)).toBe('자세 정함 · 그림 전')
+    expect(motionPictureWords({ ...pose, poseId: undefined })).toBe('그림 전')
+    expect(motionPictureWords({ ...pose, hasDraft: true })).toBe('그림 확정 전')
+    expect(motionPictureWords({ ...pose, hasDraft: true, version: 2 })).toBe('그림 확정 · 2판')
+    expect(motionPictureWords({ ...pose, hasDraft: true, draftChanged: true, version: 2 })).toBe('작업본 · 그림 확정 2판')
+  })
+
+  it('방향 그림을 확정한 뒤 서 있기 · 방향별 부위 · 동작이 남아 있으면 보내기보다 먼저 추천한다', () => {
+    const directions = stage(DIRECTIONS_STAGE, 1)
+    directions.versions[0].directionPictures = [
+      { direction: 's', image: '', kind: 'base' }, { direction: 'e', image: '', kind: 'drawn' }, { direction: 'w', image: '', kind: 'flip', flipFrom: 'e' }
+    ] as unknown as StageView['directionPictures']
+    const next = (parts: number, motions: MotionSummary[], goal: 'stand' | 'move' = 'move') => {
+      const view = character([...drawing, ...body(2), directions, stage(directionPartsStage('e'), parts)])
+      return nextAfterDirections(goal, characterSteps({ ...view, goal }, motions, undefined, { initialStandRequired: true }), view)
+    }
+    const stand: MotionSummary = { ...walk, stageId: 'motion-stand', name: '서 있기', hasDraft: false, poseId: 'p' }
+    const stood = { ...stand, version: 1 }
+    expect(next(0, [stand])).toBe('stand')
+    expect(next(0, [stood])).toBe(directionPartsStage('e'))
+    expect(next(1, [stood])).toBe('new')
+    expect(next(1, [stood, { ...walk, hasDraft: false }])).toBe(walk.stageId)
+    expect(next(1, [stood, { ...walk, hasDraft: false, version: 1 }])).toBe('send')
+    expect(next(0, [stand], 'stand')).toBe('stand')
+    expect(next(0, [stood], 'stand')).toBe('send')
   })
 
   it('서 있기가 필요하고 부위 판이 없으면 모형 · 관절 · 부위가 필요하다', () => {

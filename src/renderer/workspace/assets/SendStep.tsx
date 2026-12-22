@@ -193,7 +193,7 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
     : readError ? '읽기 실패' : attempt?.kind === 'records-pending' ? '기록 오류'
       : completed ? `${recent}번째 묶음 보냄`
         : attempt?.kind === 'changed' ? '내용 변경' : kind === 'retry' ? '다시 시도'
-          : stuck ? '막힘 · 서 있기 없음' : kind === 'blocked' ? '보낼 수 없음'
+          : stuck ? '막힘 · 서 있기 그림 확정 전' : kind === 'blocked' ? '보낼 수 없음'
             : ask ? '동작 확인' : `보낼 것 ${included.length} · 빠짐 ${excluded.length}`
   const next: WorkspaceCommand | null = ask || deliveryError && completed ? null
     : completed ? { id: 'open-workbench', label: 'game-workbench에서 가져오기 열기', pending: opening || busy, run: deliver }
