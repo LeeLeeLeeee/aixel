@@ -2,6 +2,7 @@
 
 fixtures/w133-attack: the base picture and the four reduced cuts of real 「공격」 sheets (W129, W131). Cut 3 bends down.
 roll28 is a real 「구르기」 of the same character: every cut is curled up, 0.54 to 0.61 of its height.
+fall42 is a real 「쓰러지기」 (W129): cut 5 lies flat, 0.29 of its height and 0.88 of its length.
 """
 import json
 import tempfile
@@ -36,7 +37,7 @@ class PoseSize(unittest.TestCase):
             body = body.resize([round(n * ZOOM * scale) for n in body.size], Image.Resampling.NEAREST)
             sheet.paste(body, (w * ZOOM * i + (w * ZOOM - body.width) // 2, drawn.getbbox()[3] * ZOOM - body.height))
         source = np.array(base)
-        spec = dict(kind="motion", width=w, height=h, characterHeight=HEIGHTS.get(name, 28), groundY=None, rows=1, columns=len(cuts),
+        spec = dict(kind="motion", width=w, height=h, characterHeight=dict(HEIGHTS, fall42=42).get(name, 28), groundY=None, rows=1, columns=len(cuts),
                     cuts=[dict(cell=i + 1, cutId=str(cut), grounded=True) for i, cut in enumerate(cuts)],
                     palette=dict(colors=stage.suggested_palette(source, 32)), draftMethod="area", rules=RULES)
         if steady:
@@ -54,6 +55,11 @@ class PoseSize(unittest.TestCase):
         self.assertEqual(self.size_off('roll28', steady=False), [True] * 4)
         self.assertEqual(self.size_off('roll28'), [False] * 4)
         self.assertEqual(self.size_off('roll28', (.8,) * 4), [True] * 4)
+
+    def test_lying_cut_passes_and_a_small_one_is_caught(self):
+        cuts = (1, 2, 3, 4, 5)
+        self.assertEqual(self.size_off('fall42', (1,) * 5, cuts), [False] * 5)
+        self.assertEqual(self.size_off('fall42', (1, 1, 1, 1, .75), cuts), [False] * 4 + [True])
 
     def test_bent_cut_drawn_again_alone_passes(self):
         for name in HEIGHTS:

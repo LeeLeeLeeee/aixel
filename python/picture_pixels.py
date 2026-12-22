@@ -725,16 +725,16 @@ def render(spec, cell, cut, step, pitch, palette, folder, result, reference, acc
 def pose_size_off(spec, source, results):
     """Model poses bend, and the drawing bends further than its model, so a cut's height is not its scale (W133).
     The painted area keeps it: a cut is off when its height and its area against the reference, or against
-    the sheet's usual cut, are both off the same way."""
+    the sheet's usual cut, are both off the same way. A body lying flat is as long as it stands tall."""
     limit = spec["rules"]["sizeTolerance"]
     base = np.count_nonzero(source[..., 3])
     drawn = []
     for result in results:
         if result["drawn"]:
             alpha = pixel.load_rgba(result["draft"])[..., 3]
-            rows = np.flatnonzero(alpha.any(1))
-            if len(rows):
-                drawn.append((result, (rows[-1] - rows[0] + 1) / spec["characterHeight"], (np.count_nonzero(alpha) / base) ** .5))
+            if alpha.any():
+                height, width = (np.ptp(np.flatnonzero(alpha.any(axis))) + 1 for axis in (1, 0))
+                drawn.append((result, (width if width > height * 2 else height) / spec["characterHeight"], (np.count_nonzero(alpha) / base) ** .5))
     usual = float(np.median([area for _, _, area in drawn])) if drawn else 1
     for result, height, area in drawn:
         result["sizeOff"] = any(min(height, scale) > 1 + limit or max(height, scale) < 1 - limit
