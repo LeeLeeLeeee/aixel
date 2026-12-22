@@ -2,7 +2,7 @@
  * M51 「들고 있는 팔」 of a character: the person's choice (meta `heldArm`), or the app's guess from the 06 `equip` part
  * or the design request (「횃불을 든 …」), on the arm drawn nearer the camera.
  */
-import { hasArms, heldInRequest, type HeldArm, type HeldArmChoice } from '../../shared/heldArm'
+import { hasArms, heldInRequest, heldSideInRequest, type HeldArm, type HeldArmChoice } from '../../shared/heldArm'
 import { bodyPlanFor } from '../../shared/bodyPlan'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import type { PixelDocument, RigPartLayer } from '../methods/pixel/document'
@@ -12,8 +12,8 @@ import { StageStore } from '../stage'
 import { readCharacterSpec } from './character'
 import { heldPart } from './directionParts'
 
-/** The arm the item hangs on: the equip part's arm, else the near arm (오른팔 when the sides are not known). */
-function guessSide(layer: RigPartLayer, equip: RigPartLayer['parts'][number] | undefined): HeldArm {
+/** The arm the item hangs on: the equip part's arm, else the one the request says, else the near arm (오른팔 when the sides are not known). */
+function guessSide(layer: RigPartLayer, equip: RigPartLayer['parts'][number] | undefined, request: string): HeldArm {
   const skeleton = layer.skeleton!
   const parentOf = new Map(skeleton.bones.map((b) => [b.id, b.parent]))
   const jointOf = new Map(layer.parts.map((p) => [p.id, p.joint ?? p.id]))
@@ -21,7 +21,7 @@ function guessSide(layer: RigPartLayer, equip: RigPartLayer['parts'][number] | u
     if (skeleton.ik.arm_l.bones.includes(bone)) return 'left'
     if (skeleton.ik.arm_r.bones.includes(bone)) return 'right'
   }
-  return skeleton.bones.find((b) => b.id === skeleton.ik.arm_l.bones[0])?.side === 'near' ? 'left' : 'right'
+  return heldSideInRequest(request) ?? (skeleton.bones.find((b) => b.id === skeleton.ik.arm_l.bones[0])?.side === 'near' ? 'left' : 'right')
 }
 
 /** The character's held arm on this 06 (or 08), or null for a body without two arms. */
@@ -31,12 +31,12 @@ export async function heldArmOf(asset: AssetHandle, layer: RigPartLayer | undefi
   const request = asset.meta.kind === 'character' ? (await readCharacterSpec(asset).catch(() => null))?.request ?? '' : ''
   const item = equip ? equip.name || equip.id : heldInRequest(request)
   if (asset.meta.heldArm) return { arm: asset.meta.heldArm, guessed: false, item }
-  return item ? { arm: guessSide(layer, equip), guessed: true, item } : { arm: 'none', guessed: true, item: null }
+  return item ? { arm: guessSide(layer, equip, request), guessed: true, item } : { arm: 'none', guessed: true, item: null }
 }
 
 /**
  * W134: the held arm of a character with only a confirmed 모형 (no 부위), or null for a body without two arms. With no parts to read,
- * the app's guess is the right arm. What is sent to the game and a new 공격 both follow it.
+ * the app's guess is the arm the request says, else the right one. What is sent to the game and a new 공격 both follow it.
  */
 export async function modelHeldArm(asset: AssetHandle): Promise<HeldArmChoice | null> {
   const version = await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).latestVersion()
@@ -44,7 +44,7 @@ export async function modelHeldArm(asset: AssetHandle): Promise<HeldArmChoice | 
   if (!fit || !hasArms({ ik: bodyPlanFor(fit).chains })) return null
   const request = asset.meta.kind === 'character' ? (await readCharacterSpec(asset).catch(() => null))?.request ?? '' : ''
   const item = heldInRequest(request)
-  return asset.meta.heldArm ? { arm: asset.meta.heldArm, guessed: false, item } : { arm: item ? 'right' : 'none', guessed: true, item }
+  return asset.meta.heldArm ? { arm: asset.meta.heldArm, guessed: false, item } : { arm: item ? heldSideInRequest(request) ?? 'right' : 'none', guessed: true, item }
 }
 
 export async function saveHeldArm(asset: AssetHandle, arm: HeldArm): Promise<void> {

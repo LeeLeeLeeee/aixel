@@ -283,6 +283,8 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     const spec = JSON.parse(await readFile(path, 'utf8'))
     await writeFile(path, JSON.stringify({ ...spec, request: '칼을 든 기사' }))
     expect(await modelHeldArm(await openAsset(lib, assetId))).toEqual({ arm: 'right', guessed: true, item: '칼' })
+    await writeFile(path, JSON.stringify({ ...spec, request: '왼손에 칼을 든 기사' }))
+    expect(await attack('짐작한 왼팔 공격')).toEqual({ held: { arm: 'left', guessed: true, item: '칼' }, chain: 'arm_l' })
     // The arm pressed on the 공격 card is this motion's own: what the character holds stays, and the item is in the hand that strikes.
     await setHeldArm(target(), 'none')
     const made = await poseSession(target(), { type: 'create', name: '이번만 왼팔', request: '', template: 'humanoid-attack', arm: 'left' }, options)

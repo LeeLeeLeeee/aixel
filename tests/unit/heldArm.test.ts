@@ -1,12 +1,13 @@
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { frontHeldArm, heldArmLine, heldArmNote, heldInRequest, holdArm, holdModelPose, holdsArmIn, strikingHand, type ArmSkeleton } from '../../src/shared/heldArm'
+import { frontHeldArm, heldArmLine, heldArmNote, heldInRequest, holdArm, holdModelPose, holdsArmIn, heldSideInRequest, strikingHand, type ArmSkeleton } from '../../src/shared/heldArm'
 import { defaultValues, templateById, templateMotion } from '../../src/shared/motionTemplates'
 import type { RigMotionPlan, RigPose } from '../../src/shared/rig'
 import type { AssetHandle } from '../../src/core/asset'
 import type { RigPartLayer } from '../../src/core/methods/pixel/document'
 import { heldArmOf } from '../../src/core/stages/heldArm'
+import { weaponFacts } from '../../src/core/stages/rigWeapon'
 import { motionSourceLine } from '../../src/core/stages/modelMotion'
 import { sendCardTitle } from '../../src/renderer/stage/stageModel'
 import { freeName, pickedName } from '../../src/renderer/stage/pickCards'
@@ -79,6 +80,20 @@ describe('M51 the held item from the design request', () => {
     expect(heldInRequest('들고양이 수인')).toBeNull()
   })
 
+  it('reads which hand holds it only when the request is clear (W134)', () => {
+    for (const request of ['왼손에 칼을 든 기사', '칼을 왼손에 든 기사', '왼손에 든 칼', '왼팔로 방패를 든 병사', '왼쪽 손에 긴 창을 쥔 병사', '왼손으로 횃불을 들고 오른쪽을 본다',
+      '오른손은 비어 있고 왼손에 칼을 든 기사', '왼손에 칼을 들고 오른손은 비어 있다', '왼손은 칼을 들고 있다', '빨간 모자, 왼손에 칼을 쥐었다. 오른쪽을 본다.']) {
+      expect([request, heldSideInRequest(request)]).toEqual([request, 'left'])
+    }
+    for (const request of ['왼손은 비어 있고 오른손에 칼을 든 기사', '긴 쇠 열쇠를 오른손에 칼처럼 든다', '왼손에는 아무것도 없고 오른손에 창을 든다']) {
+      expect([request, heldSideInRequest(request)]).toEqual([request, 'right'])
+    }
+    for (const request of ['칼을 든 기사', '두 손으로 철퇴를 든다', '왼손에 방패를 들고 오른손에 칼을 든 기사', '오른손에 칼, 왼손에 방패를 든 기사', '왼손은 비어 있고 칼을 든 기사',
+      '오른손으로 칼을 휘두르고 왼손에 방패를 든 기사', '왼손을 든 소년', '오른손에 비수, 왼손에 방패를 든 도적', '왼손에 반지를 끼고 칼을 든 기사', '왼손목에 끈을 감은 칼 든 기사', '한 손에 긴 창을 들고 왼쪽을 본다', '왼손에 붕대를 감았다', '']) {
+      expect([request, heldSideInRequest(request)]).toEqual([request, null])
+    }
+  })
+
   async function goblin(request: string, heldArm?: 'left' | 'none'): Promise<AssetHandle> {
     const dir = await tempDir()
     await writeFile(join(dir, 'character-request.json'), JSON.stringify({ request, defaults: {}, profile: null, references: [] }))
@@ -94,6 +109,13 @@ describe('M51 the held item from the design request', () => {
     const guess = await heldArmOf(await goblin('횃불을 든 작은 고블린 광부'), near)
     // W134: sent to the game in that hand, so a new 공격 strikes with it.
     expect([guess, strikingHand(guess)]).toEqual([{ arm: 'left', guessed: true, item: '횃불' }, 'left'])
+    // The hand the request says goes before the near arm, and the person's choice before both.
+    expect(await heldArmOf(await goblin('왼손에 횃불을 든 고블린'), layer)).toEqual({ arm: 'left', guessed: true, item: '횃불' })
+    expect(await heldArmOf(await goblin('오른손에 횃불을 든 고블린'), near)).toEqual({ arm: 'right', guessed: true, item: '횃불' })
+    expect(await heldArmOf(await goblin('오른손에 횃불을 든 고블린', 'left'), layer)).toMatchObject({ arm: 'left', guessed: false })
+    // 05's 「무기 더하기」 reads the same hand.
+    const facts = async (request: string) => (await weaponFacts(await goblin(request), null, null, skeleton as never)).requestedArm
+    expect(await Promise.all(['왼손에 칼을 든 기사', '왼손은 비어 있고 오른손에 칼을 든 기사', '기사'].map(facts))).toEqual(['left', 'right', 'right'])
     const legs = { ...layer, skeleton: { ...skeleton, ik: { leg_l: skeleton.ik.leg_l } } } as unknown as RigPartLayer
     expect(await heldArmOf(await goblin('횃불을 든 쥐'), legs)).toBeNull()
   })

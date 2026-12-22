@@ -4,7 +4,7 @@ import { activePoseInputs, resolvePoseRigInputs } from './taskInputs'
  * and 「무기 빼기」. The bone is made by itself only when the design request names a held item or the character's
  * 「들고 있는 팔」 is one arm, so a character without a weapon gets the same joints as before.
  */
-import { HELD_ARM_WORDS, hasArms, heldInRequest, type HeldArm } from '../../shared/heldArm'
+import { HELD_ARM_WORDS, hasArms, heldInRequest, heldSideInRequest, type HeldArm } from '../../shared/heldArm'
 import { MANNEQUIN_STAGE, type MannequinFit } from '../../shared/mannequin'
 import type { StageCheck, StageTarget, StageView } from '../../shared/stages'
 import type { AssetHandle } from '../asset'
@@ -40,7 +40,7 @@ export async function weaponFacts(asset: AssetHandle, fit: MannequinFit | null, 
   return {
     items: fit && picture && hasArms(skeleton) ? findHeldItems(fit, picture, skeleton) : [],
     requested: heldInRequest(request),
-    requestedArm: /왼손|왼팔/.test(request) ? 'left' : 'right',
+    requestedArm: heldSideInRequest(request) ?? (/왼손|왼팔/.test(request) ? 'left' : 'right'),
     heldArm: asset.meta.heldArm,
     model: fit !== null && picture !== null
   }
