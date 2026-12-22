@@ -1,20 +1,21 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
-  LAB_EXAMPLES, labDifferences, labSentences, type LabPair, type LabPicture, type LabPixels, type LabPixelSettings, type LabPixelView,
-  type LabReply, type LabRequest, type LabRequestSettings, type LabRequestView, type LabRun, type LabSentence
+  labSentences, type LabPair, type LabPixels, type LabPixelSettings, type LabPixelView,
+  type LabReply, type LabRequest, type LabRequestSettings, type LabRequestView, type LabSentence
 } from '../../shared/optionLab'
+import type { AssetOutputChoice } from '../../shared/assetInputs'
 import { pixelSizeProblem } from '../../shared/pixelSize'
-import { RUN_TOOL_LABELS, RUN_TOOLS } from '../../shared/runs'
-import type { LibraryDesign, LibraryDesignPick } from '../../shared/stageSetup'
+import { RUN_TOOLS } from '../../shared/runs'
+import type { LibraryDesign } from '../../shared/stageSetup'
 import type { PixelizationSize } from '../../shared/styles'
 import { useStageSettings } from '../common/StageSettings'
 import { TopBar } from '../common/TopBar'
 import { LAST_PROFILE_KEY } from '../library/NewAssetScreen'
-import { pixelEffectWords, pixelOptions, requestEffectWords, requestOptions, shownOptions, type LabLibrary, type LabOption } from './labOptions'
+import { ExamplePicture, KindLab, usePicture } from './KindLab'
+import { LAB_KINDS, type LabCommon } from './labKinds'
+import { pixelEffectWords, pixelOptions, requestEffectWords, requestOptions, type LabLibrary } from './labOptions'
+import { LabHead, OptionRows, RequestText, runWords, SIDES, Status, useLatest, Why, whyRows, type Side } from './labParts'
 import './optionLab.css'
-
-const SIDES = [['now', '지금 설정'], ['compare', '견줄 설정']] as const
-type Side = typeof SIDES[number][0]
 
 const PIXELS: LabPixelSettings = {
   size: { width: 64, height: 64, characterHeight: 48 }, draftMethod: 'area', palette: null,
@@ -22,43 +23,6 @@ const PIXELS: LabPixelSettings = {
   mix: 'off', mixWidth: 2, finishOutline: false, shade: false, antialias: false
 }
 const SIZE_FIELDS = [['width', '가로'], ['height', '세로'], ['characterHeight', '키']] as const
-const RESULT_DELAY_MS = 250
-
-/** The newest answer. The one before it stays in view while the next is made. */
-function useLatest<T>(ask: (() => Promise<LabReply<T>>) | null): { value: T | null; error: string | null; busy: boolean } {
-  const [state, setState] = useState<{ value: T | null; error: string | null; busy: boolean }>({ value: null, error: null, busy: true })
-  useEffect(() => {
-    if (!ask) return
-    let live = true
-    setState((last) => ({ ...last, busy: true }))
-    const timer = setTimeout(() => {
-      void ask().then(
-        (reply) => { if (live) setState((last) => reply.ok ? { value: reply.value, error: null, busy: false } : { ...last, error: reply.error, busy: false }) },
-        (error: unknown) => { if (live) setState((last) => ({ ...last, error: String(error), busy: false })) }
-      )
-    }, RESULT_DELAY_MS)
-    return () => {
-      live = false
-      clearTimeout(timer)
-    }
-  }, [ask])
-  return state
-}
-
-const indexOfValue = <T,>({ key, values }: LabOption<T>, settings: T): number =>
-  values.findIndex(({ value }) => JSON.stringify(value) === JSON.stringify(settings[key]))
-
-function OptionRows<T extends object>({ options, pair, onChange }: { options: LabOption<T>[]; pair: LabPair<T>; onChange: (pair: LabPair<T>) => void }) {
-  const different = labDifferences(pair)
-  return shownOptions(options, pair).map((option) => <div key={String(option.key)} className="lab-row" data-different={different.includes(option.key)}>
-    <span className="lab-name">{option.label}</span>
-    {SIDES.map(([side, name]) => <select key={side} className="input input-sm" aria-label={`${option.label} · ${name}`} value={indexOfValue(option, pair[side])}
-      onChange={(event) => onChange({ ...pair, [side]: { ...pair[side], [option.key]: option.values[Number(event.currentTarget.value)].value } })}>
-      {option.values.map(({ label }, i) => <option key={i} value={i}>{label}</option>)}
-    </select>)}
-  </div>)
-}
-
 function SizeRow({ pair, onChange }: { pair: LabPair<LabPixelSettings>; onChange: (pair: LabPair<LabPixelSettings>) => void }) {
   const change = (side: Side, field: keyof PixelizationSize, value: string): void => {
     if (/^\d{0,3}$/.test(value)) onChange({ ...pair, [side]: { ...pair[side], size: { ...pair[side].size, [field]: Number(value) } } })
@@ -68,21 +32,6 @@ function SizeRow({ pair, onChange }: { pair: LabPair<LabPixelSettings>; onChange
     {SIDES.map(([side, name]) => <input key={side} className="input input-sm" inputMode="numeric" aria-label={`${label} · ${name}`}
       value={pair[side].size[field] || ''} onChange={(event) => change(side, field, event.currentTarget.value)} />)}
   </div>)
-}
-
-function runWords({ tool, model, effort }: LabRun): string {
-  return [RUN_TOOL_LABELS[tool], model ?? 'CLI 기본 모델', effort ? `추론 강도 ${effort}` : '추론 강도 전달 안 함'].join(' · ')
-}
-
-function RequestText({ sentences, label }: { sentences: LabSentence[]; label: string }) {
-  const box = useRef<HTMLPreElement>(null)
-  useEffect(() => {
-    const first = box.current?.querySelector('mark')
-    if (box.current && first) box.current.scrollTop = Math.max(0, first.offsetTop - 40)
-  }, [sentences])
-  return <pre ref={box} className="lab-text" aria-label={label} tabIndex={0}>
-    {sentences.map(({ text, changed }, i) => changed ? <mark key={i}>{text}</mark> : text)}
-  </pre>
 }
 
 function RequestResult({ request, sentences, name }: { request: LabRequest; sentences: LabSentence[]; name: string }) {
@@ -110,30 +59,6 @@ function PixelResult({ pixels, marks, name }: { pixels: LabPixels; marks: string
       </div>
     </div>
   </section>
-}
-
-function Why({ rows }: { rows: { label: string; from: string; to: string; sent: boolean; text: string }[] }) {
-  return <section className="lab-why" aria-label="까닭">
-    <h2>까닭</h2>
-    {!rows.length ? <p className="hint">두 설정이 같습니다. 왼쪽에서 옵션 하나를 바꿔 보세요.</p> : <ul>
-      {rows.map(({ label, from, to, sent, text }) => <li key={label}>
-        <strong>{label}</strong><span>{from} → {to}</span><span className={sent ? 'lab-sent' : 'lab-unsent'}>{text}</span>
-      </li>)}
-    </ul>}
-  </section>
-}
-
-function Status({ busy, error, children }: { busy: boolean; error: string | null; children?: ReactNode }) {
-  return <p className={error ? 'hint hint-warn' : 'hint'} role="status">{error ?? (busy ? '계산하는 중' : children)}</p>
-}
-
-/** Rows of 까닭, from the settings the shown result was made with. */
-function whyRows<T extends object, E extends { key: keyof T }>(options: LabOption<T>[], pair: LabPair<T>, effects: E[], words: (effect: E) => { sent: boolean; text: string }) {
-  return effects.flatMap((effect) => {
-    const option = shownOptions(options, pair).find(({ key }) => key === effect.key)
-    const label = (settings: T): string => option?.values[indexOfValue(option, settings)]?.label ?? ''
-    return option ? [{ label: option.label, from: label(pair.now), to: label(pair.compare), ...words(effect) }] : []
-  })
 }
 
 function RequestLab({ root, library, first }: { root: string; library: LabLibrary; first: LabRequestSettings }) {
@@ -165,32 +90,20 @@ function RequestLab({ root, library, first }: { root: string; library: LabLibrar
   </>
 }
 
-function LabHead({ onSame }: { onSame: () => void }) {
-  return <div className="lab-row lab-head">
-    <button type="button" className="btn btn-sm" title="견줄 설정을 지금 설정과 같게 합니다" onClick={onSame}>두 설정 같게</button>
-    {SIDES.map(([side, name]) => <strong key={side}>{name}</strong>)}
-  </div>
-}
-
 function PixelLab({ root, library, designs }: { root: string; library: LabLibrary; designs: LibraryDesign[] }) {
   const [pair, setPair] = useState<LabPair<LabPixelSettings>>({ now: PIXELS, compare: { ...PIXELS, draftMethod: 'dominant' } })
-  const [pictureKey, setPictureKey] = useState<string>(LAB_EXAMPLES[0].id)
+  const example = usePicture(designs)
+  const { picture } = example
   const [marked, setMarked] = useState(true)
-  const picks = useMemo(() => designs.flatMap(({ assetId, name, candidates }) => candidates.map(({ candidateId, number, blob }) => {
-    const pick: LibraryDesignPick = { assetId, candidateId, blob }
-    return { key: `${assetId}:${candidateId}`, label: `${name} · 시안 ${number}`, pick }
-  })), [designs])
   const groups = useMemo(() => pixelOptions(library.palettes), [library])
   const problem = pixelSizeProblem(pair.now.size) ?? pixelSizeProblem(pair.compare.size)
   const ask = useMemo(() => {
     if (problem) return null
-    const design = picks.find(({ key }) => key === pictureKey)
-    const picture: LabPicture = design ? { kind: 'design', pick: design.pick } : { kind: 'example', id: pictureKey }
     return async (): Promise<LabReply<{ view: LabPixelView; pair: typeof pair }>> => {
       const reply = await window.aixelOptionLab.pixels(root, picture, pair)
       return reply.ok ? { ok: true, value: { view: reply.value, pair } } : reply
     }
-  }, [root, picks, pictureKey, pair, problem])
+  }, [root, picture, pair, problem])
   const { value, busy, error } = useLatest(ask)
   const sentences = useMemo(() => value && labSentences(value.view.now.prompt, value.view.compare.prompt), [value])
   const sizeWords = ({ size: { width, height, characterHeight } }: LabPixelSettings): string => `${width}×${height}px, 키 ${characterHeight}px`
@@ -204,14 +117,7 @@ function PixelLab({ root, library, designs }: { root: string; library: LabLibrar
   const textChanged = !!value?.view.effects.some((effect) => effect.sentences)
   return <>
     <aside className="lab-options" aria-label="옵션">
-      <div className="lab-source">
-        {value && <img src={value.view.source} alt="원본 시안" />}
-        <label><span className="field-label">예시 그림</span>
-          <select className="input" value={pictureKey} onChange={(event) => setPictureKey(event.currentTarget.value)}>
-            <optgroup label="앱의 예시">{LAB_EXAMPLES.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</optgroup>
-            {picks.length > 0 && <optgroup label="라이브러리 시안">{picks.map(({ key, label }) => <option key={key} value={key}>{label}</option>)}</optgroup>}
-          </select></label>
-      </div>
+      <ExamplePicture {...example} source={value?.view.source ?? null} />
       <LabHead onSame={() => setPair({ ...pair, compare: pair.now })} />
       {groups.map(({ group, options }, i) => <section key={group} aria-label={group}>
         <h3>{group}</h3>
@@ -243,22 +149,24 @@ function PixelLab({ root, library, designs }: { root: string; library: LabLibrar
   </>
 }
 
-const TABS = [['request', '새 에셋 · 캐릭터 시안 요청'], ['pixels', '픽셀화']] as const
+const TABS = [['request', '캐릭터'], ...LAB_KINDS.map(({ kind, label }) => [kind, label] as const), ['pixels', '픽셀화']] as const
 
 /** W108 옵션 확인: what each option does, with the app's own requests and calculations. Nothing here is saved. */
 export function OptionLabScreen({ root, onBack }: { root: string; onBack: () => void }): React.JSX.Element {
   const { settings } = useStageSettings()
   const [tab, setTab] = useState<typeof TABS[number][0]>('request')
-  const [read, setRead] = useState<{ library: Omit<LabLibrary, 'tools'>; designs: LibraryDesign[]; gameId: string | null; styleRef: LabRequestSettings['styleRef'] } | null>(null)
+  const [opened, setOpened] = useState<string[]>([TABS[0][0]])
+  const [read, setRead] = useState<{ library: Omit<LabLibrary, 'tools'>; designs: LibraryDesign[]; outputs: AssetOutputChoice[]; gameId: string | null; styleRef: LabRequestSettings['styleRef'] } | null>(null)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
     let live = true
     const load = async (): Promise<void> => {
-      const [profiles, styles, palettes, designs] = await Promise.all([
-        window.aixelStageSetup.listProfiles(root), window.aixelStyles.list(root), window.aixelPalettes.list(root), window.aixelStageSetup.listLibraryDesigns(root)
+      const [profiles, styles, palettes, designs, outputs] = await Promise.all([
+        window.aixelStageSetup.listProfiles(root), window.aixelStyles.list(root), window.aixelPalettes.list(root), window.aixelStageSetup.listLibraryDesigns(root),
+        window.aixelStageSetup.listAssetOutputs(root)
       ])
-      for (const reply of [profiles, styles, palettes, designs]) if (!reply.ok) throw new Error(reply.error)
-      if (!profiles.ok || !styles.ok || !palettes.ok || !designs.ok) return
+      for (const reply of [profiles, styles, palettes, designs, outputs]) if (!reply.ok) throw new Error(reply.error)
+      if (!profiles.ok || !styles.ok || !palettes.ok || !designs.ok || !outputs.ok) return
       const last = localStorage.getItem(LAST_PROFILE_KEY)
       const known = profiles.profiles.some(({ gameId }) => gameId === last)
       const gameId = last === '' ? null : known ? last : profiles.profiles[0]?.gameId ?? null
@@ -268,7 +176,7 @@ export function OptionLabScreen({ root, onBack }: { root: string; onBack: () => 
       if (!live) return
       setRead({
         library: { profiles: profiles.profiles, styles: styles.value.styles, palettes: palettes.value },
-        designs: designs.designs.filter(({ kind }) => kind === 'character'), gameId,
+        designs: designs.designs, outputs: outputs.outputs, gameId,
         styleRef: style ? { styleId: style.styleId, version: style.version } : null
       })
     }
@@ -279,18 +187,27 @@ export function OptionLabScreen({ root, onBack }: { root: string; onBack: () => 
     ...read.library, tools: RUN_TOOLS.filter((tool) => tool !== 'agy' || settings.agyDraw)
   }, [read, settings])
   const tool = library?.tools.find((name) => name === settings?.defaultTool) ?? 'codex'
+  const common = read && { gameId: read.gameId, styleRef: read.styleRef, palette: 'profile' as const, count: 3, tool } satisfies LabCommon
+  const panel = (id: string, library: LabLibrary, first: LabCommon, designs: LibraryDesign[], outputs: AssetOutputChoice[]): React.JSX.Element => {
+    if (id === 'request') return <RequestLab root={root} library={library} first={{
+      ...first, camera: 'profile', pose: 't', range: 'full', face: 'visible', view: 'front', mannequinReference: false, goal: 'move'
+    }} />
+    const kind = LAB_KINDS.find((entry) => entry.kind === id)
+    if (!kind) return <PixelLab root={root} library={library} designs={designs.filter(({ kind }) => kind === 'character')} />
+    return <KindLab root={root} lab={kind.open({ ...library, outputs }, first)} designs={designs.filter((design) => design.kind === id)} />
+  }
   return <div className="app option-lab">
     <TopBar crumbs={[{ label: '라이브러리', onClick: onBack }, { label: '옵션 확인' }]} root={root} />
     <div className="lib-tabs" role="tablist" aria-label="옵션 확인">
-      {TABS.map(([id, label]) => <button key={id} type="button" role="tab" className="lib-tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}
+      {TABS.map(([id, label]) => <button key={id} type="button" role="tab" className="lib-tab" aria-selected={tab === id} onClick={() => {
+        setTab(id)
+        setOpened((ids) => ids.includes(id) ? ids : [...ids, id])
+      }}>{label}</button>)}
       <span className="hint">여기서 바꾼 값은 저장하지 않습니다.</span>
     </div>
-    {!library || !read ? <p className="hint lab-loading" role="status">{error ?? '라이브러리 읽는 중'}</p> : TABS.map(([id]) =>
-      <div key={id} className="lab-body" role="tabpanel" hidden={tab !== id}>
-        {id === 'request' ? <RequestLab root={root} library={library} first={{
-          gameId: read.gameId, camera: 'profile', pose: 't', range: 'full', face: 'visible', view: 'front', mannequinReference: false,
-          styleRef: read.styleRef, palette: 'profile', goal: 'move', count: 3, tool
-        }} /> : <PixelLab root={root} library={library} designs={read.designs} />}
+    {!library || !read || !common ? <p className="hint lab-loading" role="status">{error ?? '라이브러리 읽는 중'}</p>
+      : TABS.filter(([id]) => opened.includes(id)).map(([id]) => <div key={id} className="lab-body" role="tabpanel" hidden={tab !== id}>
+        {panel(id, library, common, read.designs, read.outputs)}
       </div>)}
   </div>
 }

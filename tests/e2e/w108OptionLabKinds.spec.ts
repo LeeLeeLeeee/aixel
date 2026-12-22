@@ -1,0 +1,91 @@
+import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createLibrary, libraryPaths } from '../../src/core/library'
+import { registerBuiltinMethods } from '../../src/core/methods'
+import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { createKindAsset } from '../../src/core/stages/kinds'
+import type { KindSettings } from '../../src/shared/kinds'
+
+registerBuiltinMethods()
+let temp: string
+let root: string
+let app: ElectronApplication
+let page: Page
+let before: string[]
+
+async function contents(dir: string): Promise<string[]> {
+  const entries = (await readdir(dir, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile())
+  return (await Promise.all(entries.map(async ({ parentPath, name }) => `${join(parentPath, name)} ${(await readFile(join(parentPath, name))).toString('base64')}`))).sort()
+}
+
+/** A 시안 drawn as text, each letter a block of `size` cells. */
+function drawn(rows: string[], colors: Record<string, string>, size = 24): Uint8Array {
+  const image = blankImage(rows[0].length * size, rows.length * size)
+  rows.forEach((row, y) => [...row].forEach((letter, x) => {
+    if (!colors[letter]) return
+    for (let i = 0; i < size * size; i++) setPixel(image, x * size + i % size, y * size + Math.floor(i / size), colors[letter])
+  }))
+  return encodePng(image)
+}
+
+const SWORD = drawn([
+  '............ooo', '...........osso', '..........osSso', '.........osSso.', '........osSso..', '.......osSso...', '......osSso....', '.....osSso.....',
+  '.oo.osSso......', 'oggosSso.......', '.oggoso........', '..oggo.........', '.obogo.........', 'oboo.oo........', 'ooo............'
+], { o: '#14121a', s: '#dde3ec', S: '#a3abbb', g: '#e8c45a', b: '#8a5a36' })
+const LAMP = drawn([
+  '....oooooo....', '...oyyyyyyo...', '..oyywwwwyyo..', '..oywwwwwwyo..', '..oyywwwwyyo..', '...oyyyyyyo...', '....oooooo....', '......bb......',
+  '......bb......', '......bb......', '......bb......', '......bb......', '......bb......', '.....bbbb.....', '....obbbbo....', '...oooooooo...'
+], { o: '#14121a', y: '#e8c45a', w: '#dde3ec', b: '#5a3622' })
+
+test.beforeAll(async () => {
+  temp = await realpath(await mkdtemp(join(tmpdir(), 'aixel-w108-kinds-e2e-')))
+  root = (await createLibrary(join(temp, 'library'), '옵션 시험')).root
+  await mkdir(libraryPaths.profiles(root), { recursive: true })
+  await writeFile(join(libraryPaths.profiles(root), 'game.json'), JSON.stringify({
+    schemaVersion: 1, gameId: 'game', name: '숲의 기사', version: 1, view: 'top', camera: 'top-down', tileSize: { width: 16, height: 16 },
+    palette: ['#14121a', '#dde3ec', '#a3abbb', '#e8c45a', '#8a5a36', '#5a3622', '#5f7a45', '#3d5230'], style: '어두운 숲', referenceHeight: 48, characters: [], items: []
+  }))
+  const make = (name: string, settings: KindSettings, startingPng: Uint8Array) => createKindAsset({ root, name, request: name, gameId: 'game', settings, startingPng })
+  await make('은빛 검', { kind: 'item', item: { size: 32, held: true, madeFor: null } }, SWORD)
+  await make('가로등', { kind: 'prop', prop: { footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 1, view: 'top-down', light: null, exitFrame: false } }, LAMP)
+  app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'electron')}`], env: { ...process.env, AIXEL_LIBRARY: root } })
+  page = await app.firstWindow()
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1440, 900))
+  await expect(page.locator('.lib-new')).toBeVisible()
+  before = await contents(root)
+  await page.getByRole('button', { name: '설정', exact: true }).click()
+  await page.getByRole('button', { name: '옵션 확인' }).click()
+})
+test.afterAll(async () => {
+  await app?.close()
+  await rm(temp, { recursive: true, force: true })
+})
+
+const panel = () => page.getByRole('tabpanel').filter({ visible: true })
+const why = (label: string) => panel().getByRole('region', { name: '까닭' }).getByRole('listitem').filter({ hasText: label })
+const pick = (label: string, side: string, value: string) => panel().getByLabel(`${label} · ${side} 설정`).selectOption({ label: value })
+const slow = { timeout: 30_000 }
+
+async function openTab(name: string): Promise<void> {
+  await page.getByRole('tab', { name, exact: true }).click()
+}
+async function finish(name: string): Promise<void> {
+  await expect(panel().locator('.lab-main')).toHaveAttribute('aria-busy', 'false', slow)
+  await panel().locator('.lab-main').evaluate((main) => { main.scrollTop = 0 })
+  await page.screenshot({ path: test.info().outputPath(`${name}.png`) })
+  expect(await contents(root)).toEqual(before)
+}
+
+test('아이템', async () => {
+  await openTab('아이템')
+  await expect(why('손에 들기')).toContainText('시안 AI에 전달되지 않음', slow)
+  await expect(why('손에 들기')).toContainText('마무리 AI의 요청 글')
+  await expect(panel().getByLabel('지금 설정의 마무리 요청 글')).toBeVisible()
+  await expect(why('손에 들기')).toBeInViewport()
+  await expect(panel().getByLabel('들 캐릭터 · 견줄 설정')).toBeDisabled()
+  await pick('캔버스 크기', '견줄', '16×16px')
+  await expect(why('캔버스 크기')).toContainText('캔버스 바뀜', slow)
+  await finish('item')
+})

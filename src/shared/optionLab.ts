@@ -1,6 +1,8 @@
 /** W108 「옵션 확인」: two sets of options side by side. Nothing asked here is saved, and no AI is called. */
+import type { AssetInputChoice } from './assetInputs'
 import type { FinishSettings } from './finish'
 import { DRAW_RANGES, FACE_VISIBILITY, PORTRAIT_VIEWS } from './initialPose'
+import type { KindSettings } from './kinds'
 import type { CharacterCamera } from './mannequin'
 import type { PaletteRef } from './palettes'
 import type { RunTool } from './runs'
@@ -89,14 +91,67 @@ export interface LabPixelView extends LabPair<LabPixels> {
   changed: { cells: number; url: string } | null
 }
 
+/** What 새 에셋 would make for an item, a prop, an effect or a tile kind. */
+export interface LabKindSettings {
+  request: string
+  gameId: string | null
+  styleRef: StyleRef | null
+  palette: 'profile' | PaletteRef | null
+  count: number
+  tool: RunTool
+  settings: KindSettings
+  assetInputs: AssetInputChoice[]
+  /** The app makes the first 시안 itself, so no AI is asked. */
+  appStart: boolean
+}
+
+export interface LabKind {
+  request: LabRequest | null
+  /** The request of a later AI stage, made from the app's draft of the example picture. */
+  later: (LabRequest & { stage: string }) | null
+  stages: string[]
+  canvas: { width: number; height: number }
+  /** Pictures the app makes without an AI; `changed` is counted on the first one. */
+  pictures: { name: string; url: string; width: number; height: number }[]
+  /** The JSON the game gets. */
+  values: string | null
+}
+
+export interface LabKindEffect {
+  key: string
+  /** false: the option cannot be changed alone on either side. */
+  alone: boolean
+  sentences: number
+  images: boolean
+  run: boolean
+  /** One side asks the AI for the 시안 and the other does not. */
+  start: boolean
+  stages: boolean
+  canvas: boolean
+  cells: number
+  pictures: boolean
+  later: { stage: string; sentences: number; images: boolean } | null
+  values: boolean
+}
+
+/** One differing option swapped alone; null: the settings it gives cannot be made. */
+export interface LabSwap extends LabPair<LabKindSettings | null> { key: string }
+
+export interface LabKindView extends LabPair<LabKind> {
+  effects: LabKindEffect[]
+  source: string | null
+  changed: { cells: number; url: string } | null
+}
+
 export type LabReply<T> = { ok: true; value: T } | { ok: false; error: string }
 
 export interface AixelOptionLabApi {
   request(root: string, words: string, pair: LabPair<LabRequestSettings>): Promise<LabReply<LabRequestView>>
   pixels(root: string, picture: LabPicture, pair: LabPair<LabPixelSettings>): Promise<LabReply<LabPixelView>>
+  kind(root: string, picture: LabPicture, pair: LabPair<LabKindSettings>, swaps: LabSwap[]): Promise<LabReply<LabKindView>>
 }
 
-export const OPTION_LAB_IPC = { request: 'optionLab:request', pixels: 'optionLab:pixels' } as const
+export const OPTION_LAB_IPC = { request: 'optionLab:request', pixels: 'optionLab:pixels', kind: 'optionLab:kind' } as const
 
 export function labDifferences<T extends object>({ now, compare }: LabPair<T>): (keyof T)[] {
   return (Object.keys(now) as (keyof T)[]).filter((key) => JSON.stringify(now[key]) !== JSON.stringify(compare[key]))

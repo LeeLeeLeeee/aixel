@@ -13,9 +13,14 @@ export interface LabOption<T> {
   values: { label: string; value: T[keyof T] }[]
   /** When 새 에셋 shows the option. Left out: always. */
   shown?: (settings: T) => boolean
+  /** When 새 에셋 turns the option off. */
+  off?: (settings: T) => boolean
+  /** Typed by hand instead of picked. */
+  typed?: 'number' | 'text'
+  placeholder?: (settings: T) => string
 }
 
-function option<T, K extends keyof T>(key: K, label: string, values: [label: string, value: T[K]][], shown?: (settings: T) => boolean): LabOption<T> {
+export function option<T, K extends keyof T>(key: K, label: string, values: [label: string, value: T[K]][], shown?: (settings: T) => boolean): LabOption<T> {
   return { key, label, values: values.map(([label, value]) => ({ label, value })), shown }
 }
 
@@ -24,29 +29,44 @@ export function shownOptions<T>(options: LabOption<T>[], { now, compare }: LabPa
   return options.filter(({ shown }) => !shown || shown(now) || shown(compare))
 }
 
-const named = <K extends string>(labels: Record<K, string>): [string, K][] => (Object.keys(labels) as K[]).map((key) => [labels[key], key])
+export const named = <K extends string>(labels: Record<K, string>): [string, K][] => (Object.keys(labels) as K[]).map((key) => [labels[key], key])
 const versionName = ({ name, version }: { name: string; version: number }): string => `${name} ${version}판`
 
 export interface LabLibrary { profiles: StageDefaults[]; styles: StyleListItem[]; palettes: PaletteListItem[]; tools: RunTool[] }
 
-export function requestOptions({ profiles, styles, palettes, tools }: LabLibrary): LabOption<LabRequestSettings>[] {
+/** Options every kind of 새 에셋 has. */
+export type LabCommon = Pick<LabRequestSettings, 'gameId' | 'styleRef' | 'palette' | 'count' | 'tool'>
+
+export function commonOptions({ profiles, styles, palettes, tools }: LabLibrary): Record<keyof LabCommon, Pick<LabOption<LabCommon>, 'key' | 'label' | 'values'>> {
+  type S = LabCommon
+  return {
+    gameId: option<S, 'gameId'>('gameId', '게임 프로필', [...profiles.map((profile): [string, string | null] => [gameLabel(profile), profile.gameId]), ['고르지 않음', null]]),
+    styleRef: option<S, 'styleRef'>('styleRef', '화풍', [['고르지 않음', null], ...styles.map((style): [string, S['styleRef']] =>
+      [versionName(style), { styleId: style.styleId, version: style.version }])]),
+    palette: option<S, 'palette'>('palette', '팔레트', [['프로필 색', 'profile'], ['고르지 않음', null], ...palettes.map((palette): [string, S['palette']] =>
+      [versionName(palette), { paletteId: palette.paletteId, version: palette.version }])]),
+    count: option<S, 'count'>('count', '시안 수', Array.from({ length: 9 }, (_, i) => [`${i + 1}장`, i + 1])),
+    tool: option<S, 'tool'>('tool', 'AI', tools.map((tool) => [RUN_TOOL_LABELS[tool], tool]))
+  }
+}
+
+export function requestOptions(library: LabLibrary): LabOption<LabRequestSettings>[] {
   type S = LabRequestSettings
   const fullBody = ({ range }: S): boolean => range === 'full'
+  const common = commonOptions(library)
   return [
-    option<S, 'gameId'>('gameId', '게임 프로필', [...profiles.map((profile): [string, string | null] => [gameLabel(profile), profile.gameId]), ['고르지 않음', null]]),
+    common.gameId,
     option<S, 'camera'>('camera', '시점', [['프로필대로', 'profile'], ['옆모습', 'side'], ['탑다운', 'top-down'], ['쿼터뷰', 'quarter']]),
     option<S, 'range'>('range', '그릴 범위', named(DRAW_RANGES)),
     option<S, 'face'>('face', '얼굴', named(FACE_VISIBILITY)),
     option<S, 'view'>('view', '보는 쪽', (Object.keys(PORTRAIT_VIEWS) as S['view'][]).map((key) => [PORTRAIT_VIEWS[key].label, key]), (settings) => !fullBody(settings)),
     option<S, 'pose'>('pose', '초기 자세', [['팔 벌리기', 't'], ['팔 내리기', 'down']], (settings) => fullBody(settings) && !settings.mannequinReference),
     option<S, 'mannequinReference'>('mannequinReference', '마네킹 자세 참고', [['끔', false], ['켬', true]], fullBody),
-    option<S, 'styleRef'>('styleRef', '화풍', [['고르지 않음', null], ...styles.map((style): [string, S['styleRef']] =>
-      [versionName(style), { styleId: style.styleId, version: style.version }])]),
-    option<S, 'palette'>('palette', '팔레트', [['프로필 색', 'profile'], ['고르지 않음', null], ...palettes.map((palette): [string, S['palette']] =>
-      [versionName(palette), { paletteId: palette.paletteId, version: palette.version }])]),
+    common.styleRef,
+    common.palette,
     option<S, 'goal'>('goal', '목표', [['움직임까지', 'move'], ['서 있기만', 'stand']], fullBody),
-    option<S, 'count'>('count', '시안 수', Array.from({ length: 9 }, (_, i) => [`${i + 1}장`, i + 1])),
-    option<S, 'tool'>('tool', 'AI', tools.map((tool) => [RUN_TOOL_LABELS[tool], tool]))
+    common.count,
+    common.tool
   ]
 }
 

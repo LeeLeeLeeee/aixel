@@ -26,7 +26,7 @@ import { pixelizationPrompt } from './picturePixels'
 
 const GAME = 'option-lab'
 
-async function inTemp<T>(work: (dir: string) => Promise<T>): Promise<T> {
+export async function inTemp<T>(work: (dir: string) => Promise<T>): Promise<T> {
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'aixel-option-lab-')))
   try {
     return await work(dir)
@@ -36,17 +36,21 @@ async function inTemp<T>(work: (dir: string) => Promise<T>): Promise<T> {
 }
 
 /** Copies what a request reads. The real library is only read. */
-async function copyInputs(from: string, to: string, { now, compare }: LabPair<LabRequestSettings>): Promise<void> {
+export async function copyInputs(from: string, to: string, styleIds: (string | undefined)[], assetIds: string[] = []): Promise<void> {
   const copy = async (source: string, target: string): Promise<void> => {
     if (!(await exists(source))) return
     await cp(source, target, { recursive: true, mode: constants.COPYFILE_FICLONE })
   }
   const paths = [libraryPaths.profiles, libraryPaths.palettes, (root: string) => join(root, 'game-choices')]
-  for (const styleId of new Set([now, compare].map(({ styleRef }) => styleRef?.styleId))) {
+  for (const styleId of new Set(styleIds)) {
     if (!styleId) continue
     if (/[/\\]|^\./.test(styleId)) throw new Error('화풍을 다시 골라 주세요.')
     await mkdir(libraryPaths.styles(to), { recursive: true })
     paths.push((root) => join(libraryPaths.styles(root), `${styleId}.json`), (root) => join(libraryPaths.styles(root), styleId))
+  }
+  for (const assetId of new Set(assetIds)) {
+    if (!/^[\w-]+$/.test(assetId)) throw new Error('에셋을 다시 골라 주세요.')
+    paths.push((root) => libraryPaths.asset(root, assetId))
   }
   for (const path of paths) await copy(path(from), path(to))
 }
@@ -65,32 +69,46 @@ async function profileFor(root: string, { gameId, camera }: LabRequestSettings):
 }
 
 /** The request the app would send for a new character: the asset is really made, in a library thrown away afterwards. */
-async function designRequest(root: string, dir: string, words: string, settings: LabRequestSettings, options: PrepareStageOptions): Promise<LabRequest & { hashes: string }> {
+async function designRequest(root: string, dir: string, words: string, settings: LabRequestSettings, options: PrepareStageOptions): Promise<HashedRequest> {
   const { range, face, view, pose, mannequinReference, styleRef, palette, goal, count, tool } = settings
   const { asset } = await createCharacter(root, {
     name: '옵션 확인', request: words, gameId: await profileFor(root, settings), partRig: 'biped', goal, mannequin: goal === 'move',
     composition: { range, face, ...(range === 'full' ? {} : { view }) }, initialPose: pose, mannequinReference,
     styleRef, palette: palette === 'profile' ? undefined : palette
   })
-  const defaults = options.runDefaults?.[tool]
-  const choice: RunChoice = { tool, account: null, model: defaults?.model ?? null, effort: null }
+  return firstRequest(root, asset.meta.assetId, dir, { count, tool }, options)
+}
+
+export type HashedRequest = LabRequest & { hashes: string }
+
+/** `hashes` tells whether two requests send the same pictures. */
+export function hashedRequest(choice: RunChoice, prompt: string, files: { name: string; bytes: Buffer }[], notice?: string): HashedRequest {
+  return {
+    tool: choice.tool, model: choice.model, effort: runEffort(choice), prompt, ...(notice && { notice }),
+    images: files.map(({ name, bytes }) => ({ name, url: pngUrl(bytes) })), hashes: files.map(({ bytes }) => sha256(bytes)).join()
+  }
+}
+
+export function labChoice(tool: RunChoice['tool'], options: PrepareStageOptions): RunChoice {
+  return { tool, account: null, model: options.runDefaults?.[tool]?.model ?? null, effort: null }
+}
+
+/** The 시안 request of an asset just made. */
+export async function firstRequest(root: string, assetId: string, dir: string, { count, tool }: { count: number; tool: RunChoice['tool'] }, options: PrepareStageOptions): Promise<HashedRequest> {
+  const choice = labChoice(tool, options)
   const prepared = await prepareStageRun({
-    target: { root, assetId: asset.meta.assetId, stageId: DESIGN }, worker: { type: 'cli', choice },
+    target: { root, assetId, stageId: DESIGN }, worker: { type: 'cli', choice },
     task: { kind: 'stage', design: { count } }, seenDraftHash: null
   }, options)
   await mkdir(dir, { recursive: true })
   const { images, prompt, notice } = await prepareDesignRun(prepared, dir)
   const saved = await readJson(join(dir, 'design.json')) as { references: { name: string; file: string }[] }
-  const files = await Promise.all(images.map(async (file) => ({
+  return hashedRequest(choice, prompt.replaceAll(dir, '<실행 폴더>'), await Promise.all(images.map(async (file) => ({
     name: saved.references.find((ref) => ref.file === file)?.name ?? '', bytes: await readFile(file)
-  })))
-  return {
-    tool, model: choice.model, effort: runEffort(choice), prompt: prompt.replaceAll(dir, '<실행 폴더>'), ...(notice && { notice }),
-    images: files.map(({ name, bytes }) => ({ name, url: pngUrl(bytes) })), hashes: files.map(({ bytes }) => sha256(bytes)).join()
-  }
+  }))), notice)
 }
 
-function remembered<S, R>(work: (settings: S) => Promise<R>): (settings: S) => Promise<R> {
+export function remembered<S, R>(work: (settings: S) => Promise<R>): (settings: S) => Promise<R> {
   const known = new Map<string, Promise<R>>()
   return (settings) => {
     const key = JSON.stringify(settings)
@@ -100,11 +118,13 @@ function remembered<S, R>(work: (settings: S) => Promise<R>): (settings: S) => P
   }
 }
 
+export const plainRequest = ({ hashes: _, ...request }: HashedRequest): LabRequest => request
+
 export function labRequests(root: string, words: string, pair: LabPair<LabRequestSettings>, options: PrepareStageOptions): Promise<LabRequestView> {
   return inTemp(async (temp) => {
     const scratch = join(temp, 'library')
     await createLibrary(scratch, '옵션 확인')
-    await copyInputs(root, scratch, pair)
+    await copyInputs(root, scratch, [pair.now, pair.compare].map(({ styleRef }) => styleRef?.styleId))
     return withScratchLibrary(scratch, async () => {
       let runs = 0
       const ask = remembered((settings: LabRequestSettings) => designRequest(scratch, join(temp, `run-${++runs}`), words, settings, options))
@@ -120,13 +140,12 @@ export function labRequests(root: string, words: string, pair: LabPair<LabReques
           run: swaps.some(([a, b]) => a.tool !== b.tool || a.model !== b.model || a.effort !== b.effort)
         })
       }
-      const plain = ({ hashes: _, ...request }: typeof now): LabRequest => request
-      return { now: plain(now), compare: plain(compare), effects }
+      return { now: plainRequest(now), compare: plainRequest(compare), effects }
     })
   })
 }
 
-async function labPicture(root: string, picture: LabPicture, resourceRoot: string): Promise<{ bytes: Uint8Array; name: string }> {
+export async function labPicture(root: string, picture: LabPicture, resourceRoot: string): Promise<{ bytes: Uint8Array; name: string }> {
   if (picture.kind === 'design') {
     const { bytes, note } = await readLibraryDesign(root, picture.pick)
     return { bytes, name: note }
@@ -136,7 +155,7 @@ async function labPicture(root: string, picture: LabPicture, resourceRoot: strin
   return { bytes: await readFile(join(resourceRoot, 'resources', 'examples', `${example.id}.png`)), name: example.name }
 }
 
-function changedCells(before: Rgba, after: Rgba): { cells: number; marks: Rgba } | null {
+export function changedCells(before: Rgba, after: Rgba): { cells: number; marks: Rgba } | null {
   if (before.width !== after.width || before.height !== after.height) return null
   const marks = blankImage(before.width, before.height)
   let cells = 0

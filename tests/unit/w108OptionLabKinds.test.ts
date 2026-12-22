@@ -1,0 +1,107 @@
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { createLibrary, libraryPaths, type Library } from '../../src/core/library'
+import { registerBuiltinMethods } from '../../src/core/methods'
+import { createCharacter } from '../../src/core/stages/character'
+import { createKindAsset } from '../../src/core/stages/kinds'
+import { prepareDesignRun, prepareStageRun } from '../../src/core/stages/runs'
+import { labKinds } from '../../src/main/optionLabKinds'
+import { kindEffectWords, LAB_KINDS, type LabCommon, type LabKindLibrary } from '../../src/renderer/lab/labKinds'
+import type { AssetOutputChoice } from '../../src/shared/assetInputs'
+import { labDifferences, type LabKindSettings, type LabKindView } from '../../src/shared/optionLab'
+import { NO_PROFILE_DEFAULTS, type StageDefaults } from '../../src/shared/stages'
+
+registerBuiltinMethods()
+const options = { resourceRoot: process.cwd(), pythonPath: process.env.AIXEL_PYTHON ?? 'python3', agyDraw: true }
+const common: LabCommon = { gameId: 'game', styleRef: null, palette: 'profile', count: 3, tool: 'codex' }
+const PROFILE = { gameId: 'game', version: 1, view: 'top', camera: 'top-down', tileSize: { width: 16, height: 16 } } as const
+let temp: string
+let lib: Library
+let outputs: AssetOutputChoice[]
+
+async function files(dir: string): Promise<string[]> {
+  const names = (await readdir(dir, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile())
+  return (await Promise.all(names.map(async ({ parentPath, name }) => `${join(parentPath, name)} ${(await readFile(join(parentPath, name))).toString('base64')}`))).sort()
+}
+
+beforeEach(async () => {
+  temp = await realpath(await mkdtemp(join(tmpdir(), 'aixel-w108-kinds-')))
+  lib = await createLibrary(join(temp, 'library'), '시험')
+  await writeFile(join(libraryPaths.profiles(lib.root), 'game.json'), JSON.stringify({
+    schemaVersion: 1, ...PROFILE, palette: ['#14121a', '#8a5a36', '#c0602e', '#dde3ec'], style: '어두운 숲', referenceHeight: 48, characters: [], items: []
+  }))
+  outputs = []
+})
+afterEach(() => rm(temp, { recursive: true, force: true }))
+
+const library = (): LabKindLibrary => ({
+  profiles: [{ ...NO_PROFILE_DEFAULTS, ...PROFILE } as unknown as StageDefaults], styles: [], palettes: [], tools: ['codex', 'claude'], outputs
+})
+
+/** What the tab does with a form: the same reading, swaps and words. */
+async function open(kind: string, now: object, compare: object, words?: string) {
+  const entry = LAB_KINDS.find((lab) => lab.kind === kind)!
+  return entry.open(library(), common).with(async (spec) => {
+    const sides = { now: { ...spec.first, ...now }, compare: { ...spec.first, ...compare } }
+    const make = (settings: typeof spec.first) => spec.make(settings, words ?? spec.words)
+    const swap = (side: typeof spec.first, from: typeof spec.first, key: keyof typeof spec.first) => {
+      const { sent, why } = make(spec.change(side, key, from[key]))
+      return why ? null : sent
+    }
+    const swaps = labDifferences(sides).map((key) => ({ key: String(key), now: swap(sides.now, sides.compare, key), compare: swap(sides.compare, sides.now, key) }))
+    const made = { now: make(sides.now), compare: make(sides.compare) }
+    expect([made.now.why, made.compare.why]).toEqual([null, null])
+    const pair = { now: made.now.sent, compare: made.compare.sent }
+    const view = await labKinds(lib.root, { kind: 'example', id: 'side-knight' }, pair, swaps, options, new AbortController().signal)
+    const text = (key: string): string => kindEffectWords(view.effects.find((effect) => effect.key === key)!, spec.used[key as keyof typeof spec.used]).text
+    return { view, pair, made, text }
+  })
+}
+
+/** The request the app writes when the asset is made in the library itself. */
+async function appRequest(sent: LabKindSettings, run: string) {
+  const { request, gameId, settings, assetInputs, styleRef, palette, count, tool } = sent
+  const { asset } = await createKindAsset({ root: lib.root, name: '이름', request, gameId, settings, assetInputs, styleRef, palette: palette === 'profile' ? undefined : palette })
+  const prepared = await prepareStageRun({
+    target: { root: lib.root, assetId: asset.meta.assetId, stageId: '01-design' }, seenDraftHash: null,
+    worker: { type: 'cli', choice: { tool, account: null, model: null, effort: null } }, task: { kind: 'stage', design: { count } }
+  }, options)
+  const dir = join(temp, run)
+  await mkdir(dir)
+  const { prompt, images } = await prepareDesignRun(prepared, dir)
+  return { prompt: prompt.replaceAll(dir, '<실행 폴더>'), images: await Promise.all(images.map(async (path) => (await readFile(path)).toString('base64'))) }
+}
+
+async function expectAppRequests({ view, pair }: { view: LabKindView; pair: { now: LabKindSettings; compare: LabKindSettings } }) {
+  for (const side of ['now', 'compare'] as const) {
+    const app = await appRequest(pair[side], side)
+    expect(view[side].request?.prompt).toBe(app.prompt)
+    expect(view[side].request?.images.map(({ url }) => url.split(',')[1])).toEqual(app.images)
+  }
+}
+
+describe('옵션 확인의 종류별 탭', () => {
+  it('아이템: 앱의 요청 그대로 보이고, 크기와 손에 들기는 뒤 단계에서만 바뀐다', async () => {
+    const { asset } = await createCharacter(lib.root, { name: '기사', request: '기사', gameId: 'game', partRig: 'biped', goal: 'stand' })
+    outputs = [{ assetId: asset.meta.assetId, name: '기사', kind: 'character', version: null, output: null }]
+    const before = await files(lib.root)
+    const [size, held, holder] = await Promise.all([
+      open('item', {}, { itemSize: 16, tool: 'claude' }), open('item', {}, { held: false }), open('item', {}, { madeFor: asset.meta.assetId })
+    ])
+    expect(await files(lib.root)).toEqual(before)
+    expect(size.view.compare.pictures[0]).toMatchObject({ name: '앱 초안', width: 16, height: 16 })
+    expect(size.text('itemSize')).toMatch(/^시안 AI에 전달되지 않음.*캔버스 바뀜/)
+    expect(size.text('tool')).toContain('실행할 AI 바뀜')
+    expect(held.view.now.later?.stage).toBe('마무리')
+    expect(held.view.now.later?.prompt).not.toContain(temp)
+    expect(held.view.compare.later).toBeNull()
+    expect(held.view.changed?.cells).toBe(0)
+    expect(held.text('held')).toMatch(/^시안 AI에 전달되지 않음 · 마무리 AI의 요청 글/)
+    expect(holder.view.compare.stages.at(-1)).toBe('자세')
+    expect(holder.view.compare.later?.prompt).toContain('들 캐릭터: 기사')
+    expect(holder.text('madeFor')).toContain('단계 바뀜')
+    await expectAppRequests(size)
+  }, 60_000)
+})

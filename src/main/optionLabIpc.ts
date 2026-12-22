@@ -1,6 +1,7 @@
 import { ipcMain } from 'electron'
-import { OPTION_LAB_IPC, type LabPair, type LabPicture, type LabPixelSettings, type LabReply, type LabRequestSettings } from '../shared/optionLab'
+import { OPTION_LAB_IPC, type LabKindSettings, type LabPair, type LabPicture, type LabPixelSettings, type LabReply, type LabRequestSettings, type LabSwap } from '../shared/optionLab'
 import { labPixels, labRequests } from './optionLab'
+import { labKinds } from './optionLabKinds'
 import { getStageRunOptions } from './stages'
 
 async function reply<T>(work: () => Promise<T>): Promise<LabReply<T>> {
@@ -13,12 +14,21 @@ async function reply<T>(work: () => Promise<T>): Promise<LabReply<T>> {
 
 /** W108 옵션 확인. A newer picture request stops the one before it. */
 export function registerOptionLabIpc(): void {
-  let latest: AbortController | null = null
+  const running = new Map<string, AbortController>()
+  const newest = (name: string): AbortSignal => {
+    running.get(name)?.abort()
+    const controller = new AbortController()
+    running.set(name, controller)
+    return controller.signal
+  }
   ipcMain.handle(OPTION_LAB_IPC.request, (_event, root: string, words: string, pair: LabPair<LabRequestSettings>) =>
     reply(async () => labRequests(root, words, pair, await getStageRunOptions())))
   ipcMain.handle(OPTION_LAB_IPC.pixels, (_event, root: string, picture: LabPicture, pair: LabPair<LabPixelSettings>) => {
-    latest?.abort()
-    const { signal } = latest = new AbortController()
+    const signal = newest('pixels')
     return reply(async () => labPixels(root, picture, pair, await getStageRunOptions(), signal))
+  })
+  ipcMain.handle(OPTION_LAB_IPC.kind, (_event, root: string, picture: LabPicture, pair: LabPair<LabKindSettings>, swaps: LabSwap[]) => {
+    const signal = newest(pair.now.settings.kind)
+    return reply(async () => labKinds(root, picture, pair, swaps, await getStageRunOptions(), signal))
   })
 }

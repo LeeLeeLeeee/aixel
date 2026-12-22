@@ -40,3 +40,9 @@
 .lab-unsent { color: #f2c94c; font-weight: 600; }
 .lab-touch summary { cursor: pointer; }
 .lab-touch .lab-text { height: 280px; }
+.lab-made { display: flex; gap: 12px; }
+.lab-made figure { margin: 0; flex: 1 1 0; min-width: 0; }
+.lab-made .lab-board > div { height: 260px; }
+.lab-made figcaption { margin-top: 4px; font-size: 11px; color: #a3a3a3; }
+.lab-touch .lab-pictures { min-height: 0; }
+.lab-touch > .hint { margin: 4px 0; }
