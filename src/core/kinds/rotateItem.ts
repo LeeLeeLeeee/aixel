@@ -1,8 +1,8 @@
-import { WEAPON_POSE_ANGLES, WEAPON_POSES } from '../../shared/kinds'
-import type { CellPoint } from '../../shared/stages'
-import type { AssetHandle } from '../asset'
+import { WEAPON_POSE_ANGLES, WEAPON_POSE_LABELS, WEAPON_POSES } from '../../shared/kinds'
+import type { CellPoint, StageCheck } from '../../shared/stages'
+import { outlineRule, type AssetHandle } from '../asset'
 import type { PixelDocument } from '../methods/pixel/document'
-import { blankImage, encodePng, paste, type Rgba } from '../png'
+import { blankImage, encodePng, parseHex, paste, type Rgba } from '../png'
 
 const offset = (image: Rgba, x: number, y: number): number => (y * image.width + x) * 4
 const squaredDistance = (a: CellPoint, b: CellPoint): number => (a.x - b.x) ** 2 + (a.y - b.y) ** 2
@@ -19,10 +19,64 @@ function sourceTip(image: Rgba, grip: CellPoint): CellPoint {
   return tip
 }
 
-function rotate(source: Rgba, grip: CellPoint, tip: CellPoint, angle: number, width: number, height: number) {
+const SIDES = [[0, -1], [-1, 0], [1, 0], [0, 1]] as const
+
+function opaque(image: Rgba, x: number, y: number): boolean {
+  return x >= 0 && y >= 0 && x < image.width && y < image.height && image.data[offset(image, x, y) + 3] !== 0
+}
+
+type OutlineColor = ReturnType<typeof parseHex>
+const luma = ([r, g, b]: OutlineColor): number => 0.299 * r + 0.587 * g + 0.114 * b
+
+function matchesOutline(image: Rgba, x: number, y: number, line: OutlineColor): boolean {
+  if (!opaque(image, x, y)) return false
+  const start = offset(image, x, y)
+  return image.data[start + 3] === 255 && line.every((value, channel) => image.data[start + channel] === value)
+}
+
+function atEdge(image: Rgba, x: number, y: number): boolean {
+  return SIDES.some(([dx, dy]) => !opaque(image, x + dx, y + dy))
+}
+
+function restoreOutline(source: Rgba, rotated: Rgba, frame: Rgba, line: OutlineColor,
+  mapToSource: (x: number, y: number) => CellPoint, left: number, top: number): number {
+  const samples = [-0.375, 0, 0.375]
+  let clipped = 0
+  for (let y = -1; y <= frame.height; y++) {
+    for (let x = -1; x <= frame.width; x++) {
+      const rx = x - left, ry = y - top
+      if (opaque(rotated, rx, ry)) continue
+      // Only close a newly exposed fill edge, never a fill edge already open in the source.
+      const neighbors = SIDES.filter(([dx, dy]) => opaque(rotated, rx + dx, ry + dy) &&
+        !matchesOutline(rotated, rx + dx, ry + dy, line))
+      if (neighbors.length === 0 || neighbors.some(([dx, dy]) => {
+        const { x: sx, y: sy } = mapToSource(rx + dx, ry + dy)
+        return atEdge(source, sx, sy)
+      })) continue
+
+      // The target cell must overlap the original outline under the inverse rotation.
+      if (!samples.some((dx) => samples.some((dy) => {
+        const { x: sx, y: sy } = mapToSource(rx + dx, ry + dy)
+        return matchesOutline(source, sx, sy, line) && atEdge(source, sx, sy)
+      }))) continue
+      if (x < 0 || y < 0 || x >= frame.width || y >= frame.height) {
+        clipped++
+        continue
+      }
+      frame.data.set([...line, 255], offset(frame, x, y))
+    }
+  }
+  return clipped
+}
+
+function rotate(source: Rgba, grip: CellPoint, tip: CellPoint, angle: number, width: number, height: number, line?: OutlineColor) {
   const radius = Math.ceil(Math.hypot(source.width, source.height))
   const image = blankImage(radius * 2 + 1, radius * 2 + 1)
   const cos = Math.cos(angle), sin = Math.sin(angle)
+  const mapToSource = (x: number, y: number) => ({
+    x: Math.round(grip.x + (x - radius) * cos + (y - radius) * sin),
+    y: Math.round(grip.y - (x - radius) * sin + (y - radius) * cos)
+  })
   const desiredTip = {
     x: radius + (tip.x - grip.x) * cos - (tip.y - grip.y) * sin,
     y: radius + (tip.x - grip.x) * sin + (tip.y - grip.y) * cos
@@ -33,8 +87,7 @@ function rotate(source: Rgba, grip: CellPoint, tip: CellPoint, angle: number, wi
   for (let y = 0; y < image.height; y++) {
     for (let x = 0; x < image.width; x++) {
       // Inverse nearest-neighbor sampling keeps the original colors and avoids holes from forward mapping.
-      const sx = Math.round(grip.x + (x - radius) * cos + (y - radius) * sin)
-      const sy = Math.round(grip.y - (x - radius) * sin + (y - radius) * cos)
+      const { x: sx, y: sy } = mapToSource(x, y)
       if (sx < 0 || sy < 0 || sx >= source.width || sy >= source.height) continue
       const start = offset(source, sx, sy)
       const alpha = source.data[start + 3]
@@ -58,10 +111,11 @@ function rotate(source: Rgba, grip: CellPoint, tip: CellPoint, angle: number, wi
   const x = Math.floor(spareX / 2) - left, y = Math.floor(spareY / 2) - top
   const frame = blankImage(width, height)
   paste(frame, image, x, y, undefined, true)
-  return { frame, grip: { x: radius + x, y: radius + y }, tip: { x: nearestTip.x + x, y: nearestTip.y + y } }
+  const clipped = line ? restoreOutline(source, image, frame, line, mapToSource, x, y) : 0
+  return { frame, clipped, grip: { x: radius + x, y: radius + y }, tip: { x: nearestTip.x + x, y: nearestTip.y + y } }
 }
 
-export async function rotateItemPoses(asset: AssetHandle, source: Rgba, grip: CellPoint | null, draft: PixelDocument): Promise<PixelDocument> {
+export async function rotateItemPoses(asset: AssetHandle, source: Rgba, grip: CellPoint | null, draft: PixelDocument): Promise<{ document: PixelDocument; checks: StageCheck[] }> {
   const { width, height, finish, layers: [layer] } = draft
   if (!grip || grip.x < 0 || grip.x >= source.width || grip.y < 0 || grip.y >= source.height ||
       source.data[offset(source, grip.x, grip.y) + 3] !== 255) {
@@ -70,12 +124,20 @@ export async function rotateItemPoses(asset: AssetHandle, source: Rgba, grip: Ce
   if (finish?.kind !== 'poses' || layer?.kind !== 'pixel') throw new Error('아이템 자세의 작업본을 만들지 못했습니다.')
   const tip = sourceTip(source, grip)
   const from = Math.atan2(tip.y - grip.y, tip.x - grip.x)
+  const line = outlineRule(asset.meta) === 'darkest'
+    ? draft.palette.map(parseHex).sort((a, b) => luma(a) - luma(b))[0] : undefined
+  const checks: StageCheck[] = []
   for (const pose of WEAPON_POSES) {
     const angle = -WEAPON_POSE_ANGLES[pose] * Math.PI / 180 - from
-    const result = rotate(source, grip, tip, angle, width, height)
+    const result = rotate(source, grip, tip, angle, width, height, line)
     const { frameId } = finish.poses[pose]
+    if (result.clipped) checks.push({
+      id: 'rotatedOutlineClipped', label: '외곽선 빈 곳', level: 'notice', ok: false,
+      text: `${WEAPON_POSE_LABELS[pose]} 자세에서 돌린 외곽선이 그림 칸을 벗어나 메우지 못했습니다.`,
+      amount: `${result.clipped}칸`, cells: [], cellCount: result.clipped, frameId, candidateId: null, proposalId: null
+    })
     finish.poses[pose] = { frameId, grip: result.grip, tip: result.tip }
     layer.cels[frameId] = { image: await asset.blobs.put(encodePng(result.frame), 'png'), x: 0, y: 0, z: 0 }
   }
-  return draft
+  return { document: draft, checks }
 }
