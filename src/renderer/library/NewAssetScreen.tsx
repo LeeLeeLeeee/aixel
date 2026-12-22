@@ -58,6 +58,7 @@ import { ItemStage } from './direct/ItemStage'
 import { PropStage } from './direct/PropStage'
 import { MaterialStage } from './direct/MaterialStage'
 import { TilesetStage } from './direct/TilesetStage'
+import { WallStage } from './direct/WallStage'
 import { useHistory } from './direct/history'
 import './w79NewAsset.css'
 
@@ -1326,6 +1327,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       </EffectStage>
       : kind === 'material' && normal ? <MaterialStage {...stage} value={tileForm} onChange={edit(setTileForm)} game={chosen} startPicture={startPicture}>{corner}</MaterialStage>
       : kind === 'tileset' && normal ? <TilesetStage {...stage} value={tileForm} onChange={edit(setTileForm)} game={chosen} profiles={profiles} outputs={outputs}>{corner}</TilesetStage>
+      : kind === 'wall' && normal ? <WallStage {...stage} root={root} value={tileForm} onChange={edit(setTileForm)} game={chosen} profiles={profiles} outputs={outputs} onRedoMaterial={onRedoMaterial}>{corner}</WallStage>
       : <div className="new-stage">
         {corner}
         <div className="new-plain">
