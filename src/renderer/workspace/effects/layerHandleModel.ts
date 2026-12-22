@@ -146,15 +146,19 @@ export function projectLayerTime(layer: LoopLayer & { play: EffectLayerPlay }, c
   const { play } = layer
   const startMs = play.delayMs
   const durationMs = shownLife(layer, castMs)
-  if (!deltaMs) return { startMs, durationMs }
+  const stops = [castMs - startMs, onceLife(layer, castMs)].filter((ms) => ms >= LIMITS.lastsMs.min)
+  // 정한 시간이 시전 끝이나 한 바퀴 끝과 같은 길이여도, 끌어서 그 자리에 놓으면 반복이 바뀝니다.
+  const fixed = typeof play.lasts === 'object'
+  if (!deltaMs) return handle === 'end' && fixed && stops.includes(durationMs)
+    ? { startMs, durationMs, requestedDurationMs: durationMs, changed: true } : { startMs, durationMs }
   if (handle === 'move') {
     const delayMs = clamp(startMs + deltaMs, LIMITS.delayMs.min, LIMITS.delayMs.max)
     return { startMs: delayMs, durationMs: shownLife({ ...layer, play: { ...play, delayMs } }, castMs) }
   }
   const wanted = clamp(durationMs + deltaMs, LIMITS.lastsMs.min, LIMITS.lastsMs.max)
-  const stop = [castMs - startMs, onceLife(layer, castMs)].find((ms) => ms >= LIMITS.lastsMs.min && Math.abs(ms - wanted) * pxPerMs < 6)
+  const stop = stops.find((ms) => Math.abs(ms - wanted) * pxPerMs < 6)
   // 붙은 동안에는 붙은 자리를 보이고, 놓으면 돌던 바퀴를 마칠 때까지 늘어납니다.
-  if (stop !== undefined) return { startMs, durationMs: stop, requestedDurationMs: stop }
+  if (stop !== undefined) return { startMs, durationMs: stop, requestedDurationMs: stop, changed: fixed }
   return { startMs, durationMs: shownLife({ ...layer, play: { ...play, lasts: { ms: wanted } } }, castMs), requestedDurationMs: wanted }
 }
 

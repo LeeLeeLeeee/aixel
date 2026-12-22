@@ -26,6 +26,8 @@ interface Gesture {
   change(deltaMs: number, finishing?: boolean): Edit
   original: Edit
   msPerPx: number
+  /** 누르기만 한 것이 아니라 끌었는지. */
+  moved: boolean
 }
 
 export function useTimelineGesture(emit: (edit: Edit) => void) {
@@ -51,8 +53,9 @@ export function useTimelineGesture(emit: (edit: Edit) => void) {
     const dx = event.clientX - gesture.x + (gesture.scroll?.scrollLeft ?? 0) - gesture.scrollLeft
     return gesture.change(Math.round(dx * gesture.msPerPx / 10) * 10, finishing)
   }
-  const commit = (original: Edit, next: Edit): void => {
-    if (next.durationMs === original.durationMs && (
+  const commit = (original: Edit, next: Edit, moved: boolean): void => {
+    const changed = moved && next.type === 'setInterval' && next.changed
+    if (!changed && next.durationMs === original.durationMs && (
       next.type !== 'setInterval' || (original.type === 'setInterval' && next.startMs === original.startMs)
     )) return
     emit(next)
@@ -65,20 +68,22 @@ export function useTimelineGesture(emit: (edit: Edit) => void) {
       const scroll = target.closest<HTMLElement>('.ws-rows')
       active.current = {
         pointerId: event.pointerId, x: event.clientX, scroll, scrollLeft: scroll?.scrollLeft ?? 0,
-        change, original: change(0), msPerPx
+        change, original: change(0), msPerPx, moved: false
       }
       target.setPointerCapture(event.pointerId)
       target.focus({ preventScroll: true })
     },
     onPointerMove: (event: PointerEvent<HTMLElement>): void => {
       const gesture = active.current
-      if (gesture?.pointerId === event.pointerId) setPreview(valueAt(gesture, event))
+      if (gesture?.pointerId !== event.pointerId) return
+      gesture.moved ||= Math.abs(event.clientX - gesture.x) >= 4
+      setPreview(valueAt(gesture, event))
     },
     onPointerUp: (event: PointerEvent<HTMLElement>): void => {
       const gesture = active.current
       if (gesture?.pointerId !== event.pointerId) return
       cancel()
-      commit(gesture.original, valueAt(gesture, event, true))
+      commit(gesture.original, valueAt(gesture, event, true), gesture.moved)
     },
     onPointerCancel: (event: PointerEvent<HTMLElement>): void => {
       if (active.current?.pointerId === event.pointerId) cancel()
@@ -90,7 +95,7 @@ export function useTimelineGesture(emit: (edit: Edit) => void) {
       if (active.current || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
       event.preventDefault()
       event.stopPropagation()
-      commit(change(0), change(event.key === 'ArrowRight' ? keyStepMs : -keyStepMs, true))
+      commit(change(0), change(event.key === 'ArrowRight' ? keyStepMs : -keyStepMs, true), true)
     }
   })
   return { preview, bind }
