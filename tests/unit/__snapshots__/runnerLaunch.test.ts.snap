@@ -88,6 +88,8 @@ exports[`runner CLI launch contract > passes the codex command, arguments, envir
     "exec",
     "--json",
     "--skip-git-repo-check",
+    "-c",
+    "developer_instructions="이 실행에는 개인 규칙과 개인 스킬을 적용하지 않습니다."",
     "--enable",
     "image_generation",
     "-m",

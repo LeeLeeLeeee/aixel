@@ -193,6 +193,7 @@ export function codexArgs(spec: LaunchSpec): string[] {
     'exec',
     '--json',
     '--skip-git-repo-check',
+    '-c', `developer_instructions=${toml('이 실행에는 개인 규칙과 개인 스킬을 적용하지 않습니다.')}`,
     ...(spec.design ? ['--enable', 'image_generation'] : []),
     ...(model ? ['-m', model] : []),
     ...(effort ? ['-c', `model_reasoning_effort=${toml(effort)}`] : []),
