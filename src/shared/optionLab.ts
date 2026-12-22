@@ -149,9 +149,11 @@ export interface AixelOptionLabApi {
   request(root: string, words: string, pair: LabPair<LabRequestSettings>): Promise<LabReply<LabRequestView>>
   pixels(root: string, picture: LabPicture, pair: LabPair<LabPixelSettings>): Promise<LabReply<LabPixelView>>
   kind(root: string, picture: LabPicture, pair: LabPair<LabKindSettings>, swaps: LabSwap[]): Promise<LabReply<LabKindView>>
+  /** The request of 「자세 잡기」. */
+  pose(tool: RunTool, words: LabPair<string>): Promise<LabReply<LabPair<LabRequest>>>
 }
 
-export const OPTION_LAB_IPC = { request: 'optionLab:request', pixels: 'optionLab:pixels', kind: 'optionLab:kind' } as const
+export const OPTION_LAB_IPC = { request: 'optionLab:request', pixels: 'optionLab:pixels', kind: 'optionLab:kind', pose: 'optionLab:pose' } as const
 
 export function labDifferences<T extends object>({ now, compare }: LabPair<T>): (keyof T)[] {
   return (Object.keys(now) as (keyof T)[]).filter((key) => JSON.stringify(now[key]) !== JSON.stringify(compare[key]))

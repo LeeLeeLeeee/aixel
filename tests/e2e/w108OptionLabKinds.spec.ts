@@ -151,3 +151,16 @@ test('이펙트', async () => {
   await expect(why('재생')).toContainText('AI에 전달되지 않음', slow)
   await finish('effect')
 })
+
+test('동작', async () => {
+  await openTab('동작')
+  await expect(why('보폭')).toContainText('칸 바뀜', slow)
+  await pick('과장', '견줄', '0.5')
+  await expect(why('과장')).toContainText('칸 바뀜')
+  await panel().getByLabel('자세 요청 · 견줄 설정').fill('다리를 절며 걷기')
+  await expect(panel().getByLabel('견줄 설정의 자세 요청 글', { exact: true }).locator('mark')).toHaveCount(1, slow)
+  await panel().getByLabel('재생', { exact: true }).uncheck()
+  await finish('motion')
+  await panel().getByLabel('기본 동작').selectOption({ label: '네발 공격 (물기)' })
+  await expect(panel().getByLabel('웅크림 · 지금 설정')).toBeVisible()
+})

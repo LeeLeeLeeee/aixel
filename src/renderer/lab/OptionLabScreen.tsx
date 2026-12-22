@@ -14,6 +14,7 @@ import { LAST_PROFILE_KEY } from '../library/NewAssetScreen'
 import { ExamplePicture, KindLab, usePicture } from './KindLab'
 import { LAB_KINDS, type LabCommon } from './labKinds'
 import { pixelEffectWords, pixelOptions, requestEffectWords, requestOptions, type LabLibrary } from './labOptions'
+import { MotionLab } from './MotionLab'
 import { LabHead, OptionRows, RequestText, runWords, SIDES, Status, useLatest, Why, whyRows, type Side } from './labParts'
 import './optionLab.css'
 
@@ -149,7 +150,7 @@ function PixelLab({ root, library, designs }: { root: string; library: LabLibrar
   </>
 }
 
-const TABS = [['request', '캐릭터'], ...LAB_KINDS.map(({ kind, label }) => [kind, label] as const), ['pixels', '픽셀화']] as const
+const TABS = [['request', '캐릭터'], ...LAB_KINDS.map(({ kind, label }) => [kind, label] as const), ['motion', '동작'], ['pixels', '픽셀화']] as const
 
 /** W108 옵션 확인: what each option does, with the app's own requests and calculations. Nothing here is saved. */
 export function OptionLabScreen({ root, onBack }: { root: string; onBack: () => void }): React.JSX.Element {
@@ -192,6 +193,7 @@ export function OptionLabScreen({ root, onBack }: { root: string; onBack: () => 
     if (id === 'request') return <RequestLab root={root} library={library} first={{
       ...first, camera: 'profile', pose: 't', range: 'full', face: 'visible', view: 'front', mannequinReference: false, goal: 'move'
     }} />
+    if (id === 'motion') return <MotionLab tool={first.tool} />
     const kind = LAB_KINDS.find((entry) => entry.kind === id)
     if (!kind) return <PixelLab root={root} library={library} designs={designs.filter(({ kind }) => kind === 'character')} />
     return <KindLab root={root} lab={kind.open({ ...library, outputs }, first)} designs={designs.filter((design) => design.kind === id)} />

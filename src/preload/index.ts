@@ -493,7 +493,8 @@ import { OPTION_LAB_IPC, type AixelOptionLabApi } from '../shared/optionLab'
 const optionLabApi: AixelOptionLabApi = {
   request: (...args) => ipcRenderer.invoke(OPTION_LAB_IPC.request, ...args),
   pixels: (...args) => ipcRenderer.invoke(OPTION_LAB_IPC.pixels, ...args),
-  kind: (...args) => ipcRenderer.invoke(OPTION_LAB_IPC.kind, ...args)
+  kind: (...args) => ipcRenderer.invoke(OPTION_LAB_IPC.kind, ...args),
+  pose: (...args) => ipcRenderer.invoke(OPTION_LAB_IPC.pose, ...args)
 }
 contextBridge.exposeInMainWorld('aixelOptionLab', optionLabApi)
 

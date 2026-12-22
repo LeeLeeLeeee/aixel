@@ -1,6 +1,7 @@
 import { ipcMain } from 'electron'
+import type { RunTool } from '../shared/runs'
 import { OPTION_LAB_IPC, type LabKindSettings, type LabPair, type LabPicture, type LabPixelSettings, type LabReply, type LabRequestSettings, type LabSwap } from '../shared/optionLab'
-import { labPixels, labRequests } from './optionLab'
+import { labPixels, labPoses, labRequests } from './optionLab'
 import { labKinds } from './optionLabKinds'
 import { getStageRunOptions } from './stages'
 
@@ -31,4 +32,6 @@ export function registerOptionLabIpc(): void {
     const signal = newest(pair.now.settings.kind)
     return reply(async () => labKinds(root, picture, pair, swaps, await getStageRunOptions(), signal))
   })
+  ipcMain.handle(OPTION_LAB_IPC.pose, (_event, tool: RunTool, words: LabPair<string>) =>
+    reply(async () => labPoses(tool, words, await getStageRunOptions())))
 }

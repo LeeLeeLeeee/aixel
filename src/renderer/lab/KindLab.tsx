@@ -37,7 +37,7 @@ type Sentences = LabPair<LabSentence[]>
 const textsOf = ({ now, compare }: LabPair<LabKind>, text: (kind: LabKind) => string): Sentences => labSentences(text(now), text(compare))
 
 /** Both sides of a text, open when an option changes it. */
-function Texts({ title, name, hint, open, sentences, requests }: {
+export function Texts({ title, name, hint, open, sentences, requests }: {
   title: string; name: string; hint?: string; open: boolean; sentences: Sentences; requests?: LabPair<LabRequest | null>
 }) {
   return <details className="lab-touch" key={String(open)} open={open}>

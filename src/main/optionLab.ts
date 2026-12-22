@@ -21,7 +21,7 @@ import { readLibraryDesign } from '../core/stages/libraryDesigns'
 import { characterPictureInput, processPicture } from '../core/stages/picturePixels'
 import { pngUrl } from '../core/stages/pictures'
 import { parsePixelizationSize } from '../core/stages/pixelization'
-import { prepareDesignRun, prepareStageRun, type PrepareStageOptions } from '../core/stages/runs'
+import { prepareDesignRun, poseRunPrompt, prepareStageRun, type PrepareStageOptions } from '../core/stages/runs'
 import { pixelizationPrompt } from './picturePixels'
 
 const GAME = 'option-lab'
@@ -119,6 +119,12 @@ export function remembered<S, R>(work: (settings: S) => Promise<R>): (settings: 
 }
 
 export const plainRequest = ({ hashes: _, ...request }: HashedRequest): LabRequest => request
+
+export async function labPoses(tool: RunChoice['tool'], words: LabPair<string>, options: PrepareStageOptions): Promise<LabPair<LabRequest>> {
+  const ask = async (request: string): Promise<LabRequest> =>
+    plainRequest(hashedRequest(labChoice(tool, options), await poseRunPrompt(options.resourceRoot ?? process.cwd(), request), []))
+  return { now: await ask(words.now), compare: await ask(words.compare) }
+}
 
 export function labRequests(root: string, words: string, pair: LabPair<LabRequestSettings>, options: PrepareStageOptions): Promise<LabRequestView> {
   return inTemp(async (temp) => {

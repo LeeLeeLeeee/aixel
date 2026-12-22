@@ -682,6 +682,11 @@ async function prepareBodyRun(request: RunStartRequest, ctx: StageContext, optio
   }
 }
 
+/** What 「자세 잡기」 tells the AI; the motion itself is read with a tool. */
+export async function poseRunPrompt(resourceRoot: string, request: string): Promise<string> {
+  return await readFile(join(resourceRoot, 'resources/stages/motion-pose.md'), 'utf8') + `\n요청 · ${request}`
+}
+
 /** W55b 「AI 초안 받기」: a words-only run beside the 모형; its answer goes to the library, not to this stage. */
 async function prepareMotionDraftRun(request: RunStartRequest, ctx: StageContext, options: PrepareStageOptions): Promise<PreparedStageRun> {
   const { task } = request
@@ -690,7 +695,7 @@ async function prepareMotionDraftRun(request: RunStartRequest, ctx: StageContext
   const session = task.poseId ? await poseContext(ctx.asset, task.poseId) : undefined
   const base = session?.view
   const poseRun = base ? { assetId: request.target.assetId, resourceRoot, pythonPath: options.pythonPath, base, edits: [] } : undefined
-  const prompt = poseRun ? await readFile(join(resourceRoot, 'resources/stages/motion-pose.md'), 'utf8') + `\n요청 · ${task.request}`
+  const prompt = poseRun ? await poseRunPrompt(resourceRoot, task.request)
     : await motionDraftRunPrompt(ctx.asset, task)
   return {
     asset: ctx.asset, ctx, target: request.target, task, worker: request.worker, draft: await readDraft(ctx), baseDocument: null, aiDraft: null,
