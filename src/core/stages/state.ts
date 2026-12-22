@@ -1092,6 +1092,7 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
   } : undefined
   const bodyWords = ctx.asset.meta.kind === 'character' ? stageBody(ctx.asset.meta) : null
   const finishToUndo = ready ? await lastFinishEdit(ctx, ready) : null
+  const iconRef = (origin?.inputs ?? latest?.inputs)?.find(({ stageId }) => stageId === ITEM_FINISH_STAGE)
   return {
     assetId: ctx.asset.meta.assetId, def: ctx.def, state, blocked,
     ...(candidates ? { designRequest: await designRequestText(ctx.asset).catch(() => '') } : {}),
@@ -1156,7 +1157,7 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
         lastFinishEdit: finishToUndo?.reason ?? null,
         ...(ctx.def.kindPanel === 'item' && { lastFinishEditId: finishToUndo?.id ?? null }),
         firstCut: ctx.id === EFFECT_FRAMES_STAGE ? (ready ?? latest)?.document.frames[0]?.id ?? null : null
-      }, (draft ?? latest)?.document)
+      }, (draft ?? latest)?.document, ctx.id === ITEM_POSES_STAGE && iconRef ? await pinnedDocument(iconRef) ?? undefined : undefined)
   }
 }
 

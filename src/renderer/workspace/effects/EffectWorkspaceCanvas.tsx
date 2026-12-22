@@ -74,7 +74,7 @@ export interface PriorComparison {
   opacity: number
 }
 
-export function EffectPreviewCanvas({ frames, current, zoom, candidate, prior, keys, seam, character, time, flip = false, ghosts }: {
+export function EffectPreviewCanvas({ frames, current, zoom, candidate, prior, keys, seam, character, time, flip = false, ghosts, mark, beside }: {
   frames: EffectFramesView
   current: Cut
   zoom: number
@@ -86,6 +86,9 @@ export function EffectPreviewCanvas({ frames, current, zoom, candidate, prior, k
   time: number
   flip?: boolean
   ghosts: { preview: string; opacity: number }[]
+  /** Drawn over the picture, and after it (마무리: the anchor to drag, and the hit it lands on). */
+  mark?: React.ReactNode
+  beside?: React.ReactNode
 }): React.JSX.Element {
   const [wipe, setWipe] = useState(50)
   useEffect(() => setWipe(50), [candidate, prior?.version])
@@ -115,6 +118,7 @@ export function EffectPreviewCanvas({ frames, current, zoom, candidate, prior, k
           <input type="range" className="d4-compare-divider" aria-label="이전 판과 작업본 비교" aria-valuetext={`${wipe}%`} min={0} max={100} value={wipe}
             onChange={(event) => setWipe(event.target.valueAsNumber)} />
         </> : null}
+        {mark}
       </div>
       {overlay ? <label className="fx-compare">후보 <input type="range" aria-label="후보와 작업본 비교" min={0} max={100} value={wipe}
         onChange={(event) => setWipe(event.target.valueAsNumber)} /> 작업본</label> : null}
@@ -128,5 +132,6 @@ export function EffectPreviewCanvas({ frames, current, zoom, candidate, prior, k
       <figure><div className="fx-preview-art" style={style}><img src={candidate} alt="후보" /></div><figcaption>후보</figcaption></figure>
       <figure><div className="fx-preview-art" style={style}><img src={keys[1].preview} alt="" /></div><figcaption>뒤 키컷</figcaption></figure>
     </> : null}
+    {beside}
   </div>
 }

@@ -1,0 +1,26 @@
+/* W116 가: 픽셀 이펙트의 마무리 (기준점, 맞은 자리, 반복). */
+.fxf-mark { position: absolute; inset: 0; }
+.fxf-anchor { background: #8ab2e999; }
+.fxf-guide { position: absolute; pointer-events: none; border: 0 dashed #ffffff88; }
+.fxf-guide-x { inset-inline: 0; border-top-width: 1px; }
+.fxf-guide-y { inset-block: 0; border-left-width: 1px; }
+/* Above the floor drawn behind the picture. */
+.fx-preview .fxf-hit { position: relative; overflow: hidden; border: 1px solid #404040; border-radius: 6px; background: #161616; }
+.fx-stage .fxf-hit figcaption { max-width: 240px; margin: 0; border-radius: 0; font-size: 12px; }
+.fxf-hit-box { position: relative; overflow: hidden; }
+.fxf-person { position: absolute; }
+.fxf-person > img { position: absolute; image-rendering: pixelated; pointer-events: none; }
+.fxf-person > img:first-child { inset: 0; width: 100%; height: 100%; opacity: 0.6; }
+.fxf-person > i { position: absolute; width: 24px; height: 24px; translate: -50% -50%; pointer-events: none;
+  background: linear-gradient(#ffffffaa 0 0) center / 1px 100% no-repeat, linear-gradient(#ffffffaa 0 0) center / 100% 1px no-repeat; }
+.fxf-loop-switch { flex: 1; height: 36px; padding: 0 4px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.fxf-loop-switch:hover:not(:disabled) { background: #262626; }
+.fxf-loop-switch:disabled { color: #8f8f8f; cursor: default; }
+.fxf-loop { position: relative; width: 100%; height: 100%; display: grid; place-items: center start; padding-left: 8px; box-sizing: border-box; color: #8ab2e9; font-size: 12px; }
+.fxf-loop::before { content: ''; position: absolute; inset: 50% 0 auto; border-top: 2px dashed #575757; }
+.fxf-loop[data-loop]::before { border-top: 2px solid #8ab2e9; }
+.fxf-loop[data-loop][data-first]::before { left: 78px; }
+.fxf-loop[data-last] { place-items: center end; padding-right: 8px; }
+.fxf-loop[data-last]::before { right: 28px; }
+.fxf-loop:not([data-loop]) { color: #a3a3a3; }
+.fxf-loop[data-loop][data-last]::after { content: ''; position: absolute; right: 28px; top: 0; height: 50%; border-right: 2px solid #8ab2e9; }

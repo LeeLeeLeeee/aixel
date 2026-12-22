@@ -1,0 +1,500 @@
+// W116 가: 마무리 값을 그림 위에서 끌어 고친다.
+// 1. 아이템: 손에 쥔 아이템을 다른 손으로 끌기, 그리는 순서. 2. 소품: 빛 반지름과 색, 그림판의 변.
+// 3. 자세 넷의 잡는 점과 끝점. 4. 픽셀 이펙트의 기준점과 반복.
+// 각각 끌기 · Esc · 방향키 · 되돌리기를 저장된 작업본으로 확인하고, 1440×900과 1280×760에서 넘치지 않는지 본다.
+// AIXEL_E2E_SHOTS: 화면을 찍어 둘 폴더.
+import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { existsSync } from 'node:fs'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { prepareEffectWorkspace } from '../../src/core/effectFrames'
+import { openAsset } from '../../src/core/asset'
+import { importPicture } from '../../src/core/importPicture'
+import { createLibrary, openLibrary } from '../../src/core/library'
+import { registerBuiltinMethods } from '../../src/core/methods'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { StageStore } from '../../src/core/stage'
+import { createCharacter } from '../../src/core/stages'
+import { createKindAsset } from '../../src/core/stages/kinds'
+import { pixelDocument } from '../../src/core/stages/pictures'
+import { createMotion } from '../../src/core/stages/motions'
+import { acceptPixelStage, prepareStageRun, runPixelStage } from '../../src/core/stages/runs'
+import { openStage, versionRef } from '../../src/core/stages/state'
+import { EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE, type KindFinish, type PropView } from '../../src/shared/kinds'
+import { requirePrereqs } from './prereqs'
+import { tallCopy } from './w81AssetFixture'
+import { onboarding } from './w74LnFixture'
+
+requirePrereqs('python')
+const pythonPath = process.env.AIXEL_TEST_PYTHON
+const shots = process.env.AIXEL_E2E_SHOTS
+const DARK = '#14121a', RED = '#c0602e'
+const SIZES = [[1440, 900], [1280, 760]] as const
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const undo = (page: Page) => page.locator('.ws-status').getByRole('button', { name: '되돌리기', exact: true })
+
+/** Both window sizes: nothing scrolls sideways, and every named mark is inside the canvas and on top there. */
+async function fits(page: Page, name: string, marks: string[]): Promise<void> {
+  for (const [width, height] of SIZES) {
+    await page.setViewportSize({ width, height })
+    await page.waitForTimeout(250)
+    if (shots) await page.screenshot({ path: join(shots, `${name}-${width}x${height}.png`) })
+    const found = await page.evaluate((marks) => {
+      const canvas = document.querySelector('.ws-canvas')!.getBoundingClientRect()
+      const wrong: string[] = []
+      if (document.documentElement.scrollWidth > innerWidth + 1) wrong.push('화면이 옆으로 넘침')
+      for (const side of Array.from(document.querySelectorAll<HTMLElement>('.ws-palette'))) if (side.scrollWidth > side.clientWidth + 1) wrong.push('오른쪽 칸이 옆으로 넘침')
+      for (const label of marks) {
+        const mark = document.querySelector(`button[aria-label="${label}"]`)
+        if (!mark) { wrong.push(`${label} 없음`); continue }
+        const r = mark.getBoundingClientRect()
+        if (r.left < canvas.left - 1 || r.right > canvas.right + 1 || r.top < canvas.top - 1 || r.bottom > canvas.bottom + 1) wrong.push(`${label} 화면 밖`)
+        const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+        if (!top || !mark.contains(top)) wrong.push(`${label} 가려짐: ${top?.className}`)
+      }
+      return wrong
+    }, marks)
+    expect(found, `${name} ${width}×${height}`).toEqual([])
+  }
+}
+
+/** Drags a handle by screen pixels, with a real mouse. */
+async function drag(page: Page, name: string, dx: number, dy: number, { escape = false, alt = false } = {}): Promise<void> {
+  const handle = button(page, name)
+  await expect(handle).toBeEnabled()
+  const at = (await handle.boundingBox())!
+  const x = at.x + at.width / 2, y = at.y + at.height / 2
+  await page.mouse.move(x, y)
+  if (alt) await page.keyboard.down('Alt')
+  await page.mouse.down()
+  await page.mouse.move(x + dx, y + dy, { steps: 6 })
+  if (escape) await page.keyboard.press('Escape')
+  await page.mouse.up()
+  if (alt) await page.keyboard.up('Alt')
+  // Long enough for a save that should not happen to reach the disk.
+  if (escape) await page.waitForTimeout(500)
+}
+
+async function withApp(root: string, temp: string, work: (page: Page) => Promise<void>): Promise<void> {
+  const user = join(temp, 'user')
+  await mkdir(user, { recursive: true })
+  await writeFile(join(user, 'stage-settings.json'), JSON.stringify({ defaultTool: 'codex', agyDraw: false, pythonPath }))
+  const app = await electron.launch({ args: ['.', `--user-data-dir=${user}`], env: { ...process.env, AIXEL_LIBRARY: root } })
+  try {
+    const page = await app.firstWindow()
+    page.setDefaultTimeout(15_000)
+    await page.setViewportSize({ width: 1280, height: 760 })
+    await work(page)
+  } finally {
+    await app.close()
+  }
+}
+
+async function library(name: string): Promise<{ temp: string; root: string }> {
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-w116-'))
+  const root = join(temp, 'library')
+  await createLibrary(root, name)
+  return { temp, root }
+}
+
+/** Opens a stage of the only asset from its library card. */
+async function openAt(page: Page, asset: string, label: string): Promise<void> {
+  await button(page, asset).click()
+  const tab = page.locator('.ws-tabs').getByRole('button', { name: new RegExp(label) }).or(page.locator('.ws-tabs').getByRole('tab', { name: new RegExp(label) }))
+  const strip = page.locator(`.strip-box[title="${label}"]`)
+  await expect(tab.or(strip).first()).toBeVisible()
+  await tab.or(strip).first().click()
+}
+
+const stick = () => {
+  const image = blankImage(16, 16)
+  for (let x = 2; x <= 12; x++) setPixel(image, x, 8, DARK)
+  for (let x = 5; x <= 10; x++) setPixel(image, x, 7, RED)
+  return image
+}
+
+test('손에 쥔 아이템을 다른 손으로 끌고 그리는 순서를 캐릭터 위에서 고른다', async () => {
+  test.skip(!existsSync(onboarding), '온보딩 라이브러리 원본이 없습니다')
+  test.setTimeout(120_000)
+  const { fixture, assetId: holder, open } = await tallCopy('W116 쥐는 손')
+  const { root } = fixture.library
+  try {
+    const { asset } = await createKindAsset({ root, name: '짧은 막대', request: '막대', gameId: null, settings: { kind: 'item', item: { size: 16, held: true, madeFor: holder } } })
+    const base = pixelDocument(16, 16, [DARK, RED], await asset.blobs.put(encodePng(stick()), 'png'))
+    const touch = new StageStore<PixelDocument>(asset, '04-touch')
+    await touch.createDraft(base, 'human')
+    const pin = versionRef(asset, await touch.commitVersion('human'))
+    const item = new StageStore<PixelDocument>(asset, '05-item')
+    await item.createDraft({ ...base, finish: { kind: 'item', grip: { x: 3, y: 8 } } }, 'human', { inputs: [pin], startedFrom: pin })
+    const hold = async () => {
+      const finish = (await item.readDraft()).document.finish
+      return finish?.kind === 'item' ? finish.hold ?? null : null
+    }
+    await open(async (page) => {
+      await openAt(page, '짧은 막대', '마무리')
+      await button(page, '손에 쥔 참고').click()
+      const held = button(page, '쥐는 손 끌기')
+      await expect(held).toBeVisible()
+      await fits(page, '01-쥐는-손', ['쥐는 손 끌기'])
+      const select = page.locator('.f3-kind-properties label').filter({ hasText: '쥐는 손' }).locator('select')
+      const spots = (await openStage({ root, assetId: asset.meta.assetId, stageId: '05-item' })).kindPanel!.holder!.base!
+      const picture = (await page.locator('.f3-picture').boundingBox())!
+      const scale = picture.width / spots.width
+      const { left, right } = spots.hands as Required<NonNullable<typeof spots.hands>>
+      const side = spots.hand!.at.x === left.at.x && spots.hand!.at.y === left.at.y ? 'left' : 'right'
+      const other = side === 'left' ? 'right' : 'left'
+      const by = { x: (spots.hands![other]!.at.x - spots.hand!.at.x) * scale, y: (spots.hands![other]!.at.y - spots.hand!.at.y) * scale }
+      expect(right.at).not.toEqual(left.at)
+      await drag(page, '쥐는 손 끌기', by.x, by.y, { escape: true })
+      expect(await hold()).toBeNull()
+      await drag(page, '쥐는 손 끌기', by.x, by.y)
+      await expect.poll(hold).toMatchObject({ hand: other })
+      await expect(select).toHaveValue(other)
+      await undo(page).click()
+      await expect.poll(hold).toBeNull()
+      await expect(held).toBeEnabled()
+      await held.focus()
+      await page.keyboard.press(by.x < 0 ? 'ArrowLeft' : 'ArrowRight')
+      await expect.poll(hold).toMatchObject({ hand: other })
+      const order = page.getByRole('group', { name: '그리는 순서 바꾸기' })
+      const next = order.locator('button[aria-pressed="false"]')
+      const label = (await next.textContent())!
+      await next.click()
+      await expect(order.getByRole('button', { name: label, exact: true })).toHaveAttribute('aria-pressed', 'true')
+      await expect.poll(hold).toMatchObject({ hand: other, layer: expect.stringMatching(/front|back/) })
+      if (shots) await page.screenshot({ path: join(shots, '01-쥐는-손-바꾼-뒤.png') })
+      await page.locator('.f3-kind-properties label').filter({ hasText: '그리는 순서' }).locator('select').selectOption('')
+      await expect.poll(hold).toEqual({ hand: other })
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+for (const view of ['side', 'quarter'] as const satisfies readonly PropView[]) {
+  test(`소품(${view === 'side' ? '옆' : '쿼터뷰'})의 빛 반지름과 그림판을 그림 위에서 끈다`, async () => {
+    test.setTimeout(120_000)
+    const { temp, root } = await library('소품 시험')
+    try {
+      const { asset } = await createKindAsset({ root, name: '등불', request: '등불', gameId: null, settings: { kind: 'prop', prop: {
+        footprint: { cols: 2, rows: 1 }, tileSize: 16, heightAllowance: 1, view, light: null, exitFrame: false } } })
+      const [width, height] = view === 'side' ? [32, 32] : [24, 28]
+      const image = blankImage(width, height)
+      for (let y = 10; y < height - 4; y++) for (let x = 8; x < width - 8; x++) setPixel(image, x, y, RED)
+      const document = pixelDocument(width, height, [DARK, RED], await asset.blobs.put(encodePng(image), 'png'))
+      const touch = new StageStore<PixelDocument>(asset, '04-touch')
+      await touch.createDraft(document, 'human')
+      const pin = versionRef(asset, await touch.commitVersion('human'))
+      const store = new StageStore<PixelDocument>(asset, '05-prop')
+      const finish: Extract<KindFinish, { kind: 'prop' }> = { kind: 'prop', anchor: { x: width / 2, y: height - 4 }, collision: { x: 8, y: 16, width: 8, height: 8 },
+        light: { at: { x: width / 2, y: 12 }, radius: 24, color: '#ffd78a' } }
+      await store.createDraft({ ...document, finish }, 'human', { inputs: [pin], startedFrom: pin })
+      const light = async () => {
+        const saved = (await store.readDraft()).document.finish
+        return saved?.kind === 'prop' ? saved.light : null
+      }
+      await withApp(root, temp, async (page) => {
+        await openAt(page, '등불', '마무리')
+        await button(page, '빛 반지름').click()
+        await fits(page, `02-빛-반지름-${view}`, ['빛 반지름 끌기'])
+        const scale = async () => (await page.locator('.f3-picture').boundingBox())!.width / width
+        await drag(page, '빛 반지름 끌기', 10 * await scale(), 0, { escape: true })
+        expect(await light()).toEqual(finish.light)
+        // 24 + 7.8 → 32 (네 반 칸), Alt: 1px씩.
+        await drag(page, '빛 반지름 끌기', 7.8 * await scale(), 0)
+        await expect.poll(light).toEqual({ ...finish.light, radius: 32 })
+        await drag(page, '빛 반지름 끌기', 1.1 * await scale(), 0, { alt: true })
+        await expect.poll(light).toMatchObject({ radius: 33 })
+        await button(page, '빛 반지름 끌기').focus()
+        await page.keyboard.press('ArrowLeft')
+        await expect.poll(light).toMatchObject({ radius: 32 })
+        // The ring itself, away from the round mark: straight below the light.
+        const ring = (await page.getByRole('button', { name: '빛 둘레 끌기' }).boundingBox())!
+        const s = await scale()
+        await page.mouse.move(ring.x + ring.width / 2, ring.y + ring.height - 9)
+        await page.mouse.down()
+        await page.mouse.move(ring.x + ring.width / 2, ring.y + ring.height - 9 - 8 * s, { steps: 6 })
+        await page.mouse.up()
+        await expect.poll(light).toMatchObject({ radius: 24 })
+        await undo(page).click()
+        await expect.poll(light).toMatchObject({ radius: 32 })
+        const field = page.getByRole('spinbutton', { name: '반지름 px' })
+        await field.fill('41')
+        await field.press('Enter')
+        await expect.poll(light).toMatchObject({ radius: 41 })
+        await page.getByRole('group', { name: '빛 색' }).getByRole('button', { name: '흰색' }).click()
+        await expect.poll(async () => (await light())?.color).not.toBe('#ffd78a')
+        await undo(page).click()
+        await expect.poll(light).toEqual({ ...finish.light, radius: 41 })
+
+        // 고른 것의 숫자칸만 보이고, 값을 넣거나 영역 단추를 누르면 바로 저장한다.
+        const box = async () => {
+          const saved = (await store.readDraft()).document.finish
+          return saved?.kind === 'prop' ? saved.collision : null
+        }
+        await button(page, '충돌 편집').click()
+        await expect(page.getByRole('spinbutton')).toHaveCount(4)
+        const wide = page.getByRole('spinbutton', { name: '너비' })
+        await expect(wide).toBeEnabled()
+        await wide.fill('6')
+        await wide.press('Enter')
+        await expect.poll(box).toEqual({ ...finish.collision, width: 6 })
+        const base = page.getByRole('button', { name: /^기본 영역/ })
+        await expect(base).toBeEnabled()
+        await base.click()
+        await expect.poll(box).toMatchObject({ x: 0, width })
+        await expect(base).toBeDisabled()
+        await fits(page, `02-부딪히는-영역-${view}`, [])
+        await button(page, '마무리 설정').click()
+        await expect(page.locator('.kind-card')).toBeVisible()
+        await expect(page.getByRole('button', { name: /마무리 값 저장|입력 취소/ })).toHaveCount(0)
+        await button(page, '마무리 설정').click()
+        await page.getByRole('region', { name: '소품 속성' }).getByRole('button', { name: '그림판 크기', exact: true }).click()
+        const number = (name: string) => page.getByRole('spinbutton', { name })
+        const cols = number('가로 칸'), rows = number('세로 칸'), up = number('위쪽 여유')
+        await expect(cols).toHaveValue('2')
+        const edges = view === 'side' ? ['위쪽 여유 끌기', '왼쪽으로 가로 칸 끌기', '오른쪽으로 가로 칸 끌기', '세로 칸 끌기'] : ['위쪽 여유 끌기', '가로 칸 끌기', '세로 칸 끌기']
+        await fits(page, `03-그림판-${view}`, edges)
+        const tile = 16 * await scale()
+        const side = page.locator('.fd-size-form select')
+        if (view === 'side') {
+          await drag(page, '오른쪽으로 가로 칸 끌기', tile, 0, { escape: true })
+          await expect(cols).toHaveValue('2')
+          await drag(page, '왼쪽으로 가로 칸 끌기', -tile, 0)
+          await expect(cols).toHaveValue('3')
+          await expect(side).toHaveValue('left')
+          await drag(page, '오른쪽으로 가로 칸 끌기', 16 * await scale(), 0, { alt: true })
+          await expect(cols).toHaveValue('4')
+          await expect(side).toHaveValue('both')
+          await button(page, '위쪽 여유 끌기').focus()
+          await page.keyboard.press('ArrowUp')
+          await expect(up).toHaveValue('2')
+        } else {
+          await drag(page, '세로 칸 끌기', tile / 2, -tile / 4, { escape: true })
+          await expect(rows).toHaveValue('1')
+          await drag(page, '세로 칸 끌기', tile / 2, -tile / 4)
+          await expect(rows).toHaveValue('2')
+          await expect(side).toHaveValue('right')
+          await button(page, '가로 칸 끌기').focus()
+          await page.keyboard.press('ArrowLeft')
+          await expect(cols).toHaveValue('3')
+          await expect(side).toHaveValue('left')
+        }
+        await fits(page, `04-그림판-바꾼-뒤-${view}`, edges)
+        expect((await touch.latestVersion())?.version).toBe(1)
+        await button(page, '바꾸고 손질 확정').click()
+        await expect.poll(async () => {
+          const version = await touch.latestVersion()
+          return [version?.version, version?.document.width, version?.document.height]
+        }).toEqual(view === 'side' ? [2, 64, 48] : [2, 40, 36])
+      })
+    } finally {
+      await rm(temp, { recursive: true, force: true })
+    }
+  })
+}
+
+test('네 자세의 잡는 점과 끝점을 그림 위에서 끌고, 없는 점을 끌어 놓는다', async () => {
+  test.setTimeout(120_000)
+  const { temp, root } = await library('자세 시험')
+  try {
+    const { asset: holder } = await createCharacter(root, { name: '손', request: '막대를 드는 캐릭터', gameId: null })
+    const { asset } = await createKindAsset({ root, name: '막대', request: '손에 드는 막대', gameId: null,
+      settings: { kind: 'item', item: { size: 16, held: true, madeFor: holder.meta.assetId } } })
+    const base = pixelDocument(16, 16, [DARK, RED], await asset.blobs.put(encodePng(stick()), 'png'))
+    const touch = new StageStore<PixelDocument>(asset, '04-touch')
+    await touch.createDraft(base, 'human')
+    const pin = versionRef(asset, await touch.commitVersion('human'))
+    const item = new StageStore<PixelDocument>(asset, '05-item')
+    await item.createDraft({ ...base, finish: { kind: 'item', grip: { x: 3, y: 8 } } }, 'human', { inputs: [pin], startedFrom: pin })
+    await item.commitVersion('human')
+    const target = { root, assetId: asset.meta.assetId, stageId: '06-poses' }
+    const prepared = await prepareStageRun({ worker: { type: 'app', job: 'script', name: '스크립트' }, target, task: { kind: 'stage' }, seenDraftHash: null })
+    const out = join(temp, 'run')
+    await mkdir(out)
+    await acceptPixelStage(prepared, await runPixelStage(prepared, out, { pythonPath }), 'w116-poses')
+    const store = new StageStore<PixelDocument>(asset, '06-poses')
+    const poses = async () => {
+      const finish = (await store.readDraft()).document.finish
+      if (finish?.kind !== 'poses') throw new Error('자세 값 없음')
+      return finish.poses
+    }
+    const before = await poses()
+    await withApp(root, temp, async (page) => {
+      await openAt(page, '막대', '자세')
+      const names = await page.locator('.fd-pose > figcaption').allTextContents()
+      expect(names).toHaveLength(4)
+      await expect(page.locator('.fd-pose-state strong')).toHaveText(['맞음', '맞음', '맞음', '맞음'])
+      await fits(page, '05-자세-넷', names.flatMap((name) => [`${name} · 잡는 점 끌기`, `${name} · 끝점 끌기`]))
+      const tip = `${names[0]} · 끝점 끌기`
+      const scale = (await page.locator('.fd-pose-picture').first().boundingBox())!.width / 16
+      // Dragged off the angle: only the zone and the words change until Esc.
+      const handle = (await button(page, tip).boundingBox())!
+      const at = { x: handle.x + handle.width / 2, y: handle.y + handle.height / 2 }
+      await page.mouse.move(at.x, at.y)
+      await page.mouse.down()
+      await page.mouse.move(at.x, at.y + 5 * scale, { steps: 6 })
+      await expect(page.locator('.fd-zone')).toHaveCount(1)
+      await expect(page.locator('.fd-pose-state strong').first()).not.toHaveText('맞음')
+      if (shots) await page.screenshot({ path: join(shots, '05-자세-끄는-중.png') })
+      await page.keyboard.press('Escape')
+      await page.mouse.up()
+      await page.waitForTimeout(500)
+      await expect(page.locator('.fd-pose-state strong').first()).toHaveText('맞음')
+      expect(await poses()).toEqual(before)
+      // Along the blade by one cell and back with the undo.
+      const { grip, tip: end } = before.held
+      const toward = { x: Math.sign(grip!.x - end!.x), y: Math.abs(grip!.y - end!.y) > 2 ? Math.sign(grip!.y - end!.y) : 0 }
+      await drag(page, tip, toward.x * scale, toward.y * scale)
+      await expect.poll(async () => (await poses()).held.tip).not.toEqual(end)
+      const moved = (await poses()).held.tip!
+      expect((await poses()).held.grip).toEqual(grip)
+      await expect(page.getByRole('spinbutton', { name: 'x', exact: true })).toHaveValue(String(moved.x))
+      await undo(page).click()
+      await expect.poll(poses).toEqual(before)
+      await expect(button(page, tip)).toBeEnabled()
+      await button(page, tip).focus()
+      await page.keyboard.press('ArrowLeft')
+      await expect.poll(async () => (await poses()).held.tip).toEqual({ ...end!, x: end!.x - 1 })
+      // The handle keeps the focus while it saves, so the arrow keys go on.
+      await expect(button(page, tip)).toBeEnabled()
+      await page.keyboard.press('ArrowLeft')
+      await expect.poll(async () => (await poses()).held.tip).toEqual({ ...end!, x: end!.x - 2 })
+      await expect(undo(page)).toBeEnabled()
+      await undo(page).click()
+      await expect.poll(async () => (await poses()).held.tip).toEqual({ ...end!, x: end!.x - 1 })
+      await expect(undo(page)).toBeEnabled()
+      await undo(page).click()
+      await expect.poll(poses).toEqual(before)
+      await expect(button(page, tip)).toBeEnabled()
+      // Taken off, then dropped back from beside the picture; a drop outside places nothing.
+      await button(page, tip).focus()
+      await button(page, '점 빼기').click()
+      await expect.poll(async () => (await poses()).held.tip).toBeNull()
+      await expect(page.locator('.fd-pose-state strong').first()).toHaveText('끝점 없음')
+      await fits(page, '06-끝점-없음', [tip])
+      await drag(page, tip, 0, 12)
+      expect((await poses()).held.tip).toBeNull()
+      const picture = (await page.locator('.fd-pose-picture').first().boundingBox())!
+      const off = (await button(page, tip).boundingBox())!
+      await drag(page, tip, picture.x + (end!.x + 0.5) * picture.width / 16 - off.x - off.width / 2, picture.y + (end!.y + 0.5) * picture.height / 16 - off.y - off.height / 2)
+      await expect.poll(poses).toEqual(before)
+      const field = page.getByRole('spinbutton', { name: 'y', exact: true })
+      await field.fill(String(end!.y - 1))
+      await field.press('Enter')
+      await expect.poll(async () => (await poses()).held.tip).toEqual({ ...end!, y: end!.y - 1 })
+    })
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('픽셀 이펙트의 기준점을 끌고 시간표에서 반복을 바꾼다', async () => {
+  test.setTimeout(120_000)
+  const { temp, root } = await library('이펙트 시험')
+  try {
+    const { asset } = await createKindAsset({ root, name: '불씨', request: '불씨', gameId: null, settings: { kind: 'effect', effect: { frameWidth: 16, frameHeight: 16, frameCount: 3, durationMs: 120, loop: true } } })
+    const image = blankImage(16, 16)
+    for (let y = 5; y < 11; y++) for (let x = 5; x < 11; x++) setPixel(image, x, y, RED)
+    const first = new StageStore<PixelDocument>(asset, '02-pixel')
+    await first.createDraft(pixelDocument(16, 16, [RED], await asset.blobs.put(encodePng(image), 'png')), 'human')
+    await first.commitVersion('human')
+    const target = { root, assetId: asset.meta.assetId, stageId: EFFECT_FRAMES_STAGE }
+    await prepareEffectWorkspace(target)
+    const frames = new StageStore<PixelDocument>(asset, EFFECT_FRAMES_STAGE)
+    await frames.commitVersion('human')
+    const hero = blankImage(16, 24)
+    for (let y = 4; y < 23; y++) for (let x = 5; x < 11; x++) setPixel(hero, x, y, DARK)
+    const png = join(temp, 'hero.png')
+    await writeFile(png, encodePng(hero))
+    const lib = await openLibrary(root)
+    const { assetId: heroId } = await importPicture(lib, png, { name: '인형', palette: [DARK, RED] })
+    const heroTouch = new StageStore<PixelDocument>(await openAsset(lib, heroId), '04-touch')
+    await heroTouch.commitVersion('human')
+    const { stageId: motion } = await createMotion({ root, assetId: heroId }, { name: '서기', description: '서 있습니다', frameCount: 2, loop: true })
+    const heroBase = (await heroTouch.latestVersion())!.document
+    await new StageStore<PixelDocument>(await openAsset(lib, heroId), motion).createDraft({ ...heroBase, frames: [...heroBase.frames, { id: 'm2', durationMs: 100 }] }, 'human')
+    const store = new StageStore<PixelDocument>(asset, EFFECT_FINISH_STAGE)
+    const finish = async () => {
+      const saved = (await store.readDraft()).document.finish
+      return saved?.kind === 'effect' ? { anchor: saved.anchor, loop: saved.loop } : null
+    }
+    await withApp(root, temp, async (page) => {
+      await openAt(page, '불씨', '마무리')
+      await button(page, '마무리').last().click()
+      await expect(button(page, '기준점 끌기')).toBeEnabled({ timeout: 30_000 })
+      const start = (await finish())!
+      expect(start).toEqual({ anchor: { x: 8, y: 8 }, loop: true })
+      await fits(page, '07-이펙트-기준점', ['기준점 끌기'])
+      // 캐릭터의 맞은 자리에 기준점이 놓인다.
+      const hit = page.getByRole('figure', { name: '맞은 자리에서 보기' })
+      await expect(hit).toBeVisible()
+      const offset = () => hit.evaluate((node) => {
+        const mark = node.querySelector('i')!.getBoundingClientRect(), effect = node.querySelector('img[alt="맞은 자리의 이펙트"]')!.getBoundingClientRect()
+        return [(mark.left + mark.width / 2 - effect.left) * 16 / effect.width, (mark.top + mark.height / 2 - effect.top) * 16 / effect.height].map(Math.round)
+      })
+      expect(await offset()).toEqual([8, 8])
+      // 바닥 띠가 이 칸을 덮지 않는다.
+      expect(await hit.evaluate((node) => {
+        const r = node.getBoundingClientRect()
+        const cover = document.elementsFromPoint(r.left + r.width / 2, r.bottom - 8)[0]
+        return node.contains(cover)
+      })).toBe(true)
+      // 확대 · 축소는 그대로 듣는다.
+      const wide = (await page.locator('.fx-preview-art').boundingBox())!.width
+      await button(page, '축소').click()
+      expect((await page.locator('.fx-preview-art').boundingBox())!.width).toBeLessThan(wide)
+      await button(page, '확대').click()
+      const scale = (await page.locator('.fx-preview-art').boundingBox())!.width / 16
+      await drag(page, '기준점 끌기', 3 * scale, 2 * scale, { escape: true })
+      expect(await finish()).toEqual(start)
+      await drag(page, '기준점 끌기', 3 * scale, 2 * scale)
+      await expect.poll(finish).toEqual({ anchor: { x: 11, y: 10 }, loop: true })
+      expect(await offset()).toEqual([11, 10])
+      // 그림을 누르면 그 자리로 옮긴다.
+      await expect(button(page, '기준점 끌기')).toBeEnabled({ timeout: 30_000 })
+      const art = (await page.locator('.fx-preview-art').boundingBox())!
+      await page.mouse.click(art.x + 2 * scale, art.y + 3 * scale)
+      await expect.poll(finish).toEqual({ anchor: { x: 2, y: 3 }, loop: true })
+      await expect(undo(page)).toBeEnabled({ timeout: 30_000 })
+      await undo(page).click()
+      await expect.poll(finish).toEqual({ anchor: { x: 11, y: 10 }, loop: true })
+      await expect(button(page, '기준점 끌기')).toBeEnabled({ timeout: 30_000 })
+      // The change was checked again, so the new values can be confirmed.
+      await expect.poll(async () => (await openStage({ ...target, stageId: EFFECT_FINISH_STAGE })).checks?.checks.find(({ id }) => id === 'finish-run')?.ok, { timeout: 20_000 }).toBe(true)
+      await expect(undo(page)).toBeEnabled()
+      await undo(page).click()
+      await expect.poll(finish).toEqual(start)
+      await expect(button(page, '기준점 끌기')).toBeEnabled({ timeout: 30_000 })
+      await button(page, '기준점 끌기').focus()
+      await page.keyboard.press('ArrowUp')
+      await expect.poll(finish).toEqual({ anchor: { x: 8, y: 7 }, loop: true })
+      const loop = page.getByRole('switch', { name: '반복' })
+      await expect(loop).toBeEnabled({ timeout: 30_000 })
+      await loop.click()
+      await expect.poll(finish).toEqual({ anchor: { x: 8, y: 7 }, loop: false })
+      await expect(loop).toHaveAttribute('aria-checked', 'false')
+      await fits(page, '08-이펙트-한-번', ['기준점 끌기'])
+      await expect(loop).toBeEnabled({ timeout: 30_000 })
+      await page.locator('.fxf-loop').first().click()
+      await expect.poll(finish).toEqual({ anchor: { x: 8, y: 7 }, loop: true })
+      const field = page.getByRole('spinbutton', { name: 'x', exact: true })
+      await expect(field).toBeEnabled({ timeout: 30_000 })
+      await field.fill('5')
+      await field.press('Enter')
+      await expect.poll(finish).toEqual({ anchor: { x: 5, y: 7 }, loop: true })
+      // 바꾼 값은 「마무리」로 새 판이 된다.
+      const before = (await store.latestVersion())!.version
+      await expect(page.locator('.ws-bar').getByRole('button', { name: '마무리', exact: true }).last()).toBeEnabled({ timeout: 30_000 })
+      await page.locator('.ws-bar').getByRole('button', { name: '마무리', exact: true }).last().click()
+      await expect.poll(async () => (await store.latestVersion())!.version, { timeout: 20_000 }).toBe(before + 1)
+      expect((await store.latestVersion())!.document.finish).toEqual({ kind: 'effect', anchor: { x: 5, y: 7 }, loop: true })
+    })
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
