@@ -869,7 +869,7 @@ input.step-chips-type {
 .bp-page .crumb-wrap:last-of-type { min-width: 0; }
 .bp-page .crumb-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Two lines kept for the message, so a longer one never moves the previews. */
-.bp-message { flex: 1 1 12em; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.bp-message { flex: 1 1 12em; min-width: 0; height: 2.8em; margin: 0; overflow-y: auto; overflow-wrap: anywhere; }
 .bp-preview { position: relative; display: flex; flex: 1; flex-direction: column; gap: 6px; min-height: 0; margin: 0; }
 .bp-viewport { display: grid; justify-items: center; align-items: center; flex: 1; min-height: 0; container-type: size; background: #14161b; border: 1px solid #303238; border-radius: 5px; }
 .bp-four-box { position: relative; width: min(100cqw, 100cqh); aspect-ratio: 1; }

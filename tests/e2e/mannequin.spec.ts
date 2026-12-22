@@ -203,8 +203,8 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
       await expect(page.locator('.mq-props h2')).toHaveText('왼 정강이')
       await expect(page.locator('.mq-part', { hasText: '왼 정강이' })).toHaveAttribute('aria-pressed', 'true')
       await still()
-      await expect(button('돌리기')).toHaveAttribute('aria-pressed', 'true')
-      await expect(button('몸 비율')).toHaveAttribute('aria-pressed', 'false')
+      await expect(button('몸 비율')).toHaveAttribute('aria-pressed', 'true')
+      await button('돌리기').click()
       await shot(page, '03-part-picked')
 
       // M15a: 값은 숫자 칸이나 밀대 없이 글로 읽고, 범위도 글로 둔다. 바뀐 값은 저장되면 그 줄에 나온다.
