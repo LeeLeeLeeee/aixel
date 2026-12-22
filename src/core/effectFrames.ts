@@ -10,6 +10,11 @@ import { documentHash } from './stage'
 import { stageContext } from './stages/character'
 import { graphLock, inputDraft, newestInputs, readDraft, store, viewStage } from './stages/state'
 import type { StageTarget, StageView } from '../shared/stages'
+import type { Cel } from './methods/pixel/document'
+import type { Point } from './methods/pixel/tools/grid'
+import { blankImage, decodePng, encodePng } from './png'
+import type { AssetHandle } from './asset'
+import type { JsonValue } from './json'
 
 export async function prepareEffectWorkspace(target: StageTarget): Promise<StageView> {
   const ctx = await stageContext(target)
@@ -43,6 +48,51 @@ export async function setEffectCutMark(target: StageTarget, frameId: string, mar
       const marks = before ?? effectCutMarks(document)
       const after = { ...marks, [frameId]: { ...effectCutMark(document, frameId), [mark]: on } }
       return [{ type: 'value', path: ['effectCuts'], before, after }]
+    }
+  })
+  return viewStage(ctx)
+}
+
+/** `cel` a quarter turn clockwise on a `size` × `size` frame: every pixel moves whole, so colours and alpha stay. */
+async function quarterTurn(asset: AssetHandle, cel: Cel, size: number): Promise<Cel> {
+  const from = decodePng(await asset.blobs.get(cel.image))
+  const to = blankImage(from.height, from.width)
+  const turned = ({ x, y }: Point): Point => ({ x: from.height - 1 - y, y: x })
+  for (let y = 0; y < from.height; y++) for (let x = 0; x < from.width; x++) {
+    const at = (y * from.width + x) * 4
+    const next = turned({ x, y })
+    to.data.set(from.data.subarray(at, at + 4), (next.y * to.width + next.x) * 4)
+  }
+  return {
+    ...cel, image: await asset.blobs.put(encodePng(to), 'png'), x: size - cel.y - from.height, y: cel.x,
+    ...(cel.dither && { dither: cel.dither.map(turned) }),
+    ...(cel.overdraw && { overdraw: cel.overdraw.map(({ layerId, cells }) => ({ layerId, cells: cells.map(turned) })) })
+  }
+}
+
+/** W107: an exact 90° turn is computed, not drawn by the AI. The cut becomes the cut before it, turned clockwise. */
+export async function turnEffectCut(target: StageTarget, frameId: string, draftHash: string): Promise<StageView> {
+  const ctx = await stageContext(target)
+  if (ctx.id !== EFFECT_FRAMES_STAGE || ctx.asset.meta.kind !== 'effect') throw new Error('그림 이펙트의 컷을 돌립니다.')
+  await store(ctx).saveEdit({
+    author: 'human', reason: '앞 컷을 90° 돌려 넣기', baseHash: draftHash,
+    async prepare({ document }) {
+      const index = document.frames.findIndex(({ id }) => id === frameId)
+      if (index < 1) throw new Error('두 번째 이후 컷을 골라 주세요.')
+      if (document.width !== document.height) throw new Error('가로와 세로가 같은 그림만 90° 돌릴 수 있습니다.')
+      if (effectCutMark(document, frameId).locked) throw new Error('잠긴 컷은 바꿀 수 없습니다.')
+      const previous = document.frames[index - 1].id
+      if (!await effectCutHasDrawing(ctx.asset, document, previous)) throw new Error('앞 컷에 그림이 없습니다.')
+      const changes: EditChange[] = []
+      for (const [at, layer] of document.layers.entries()) {
+        if (!layer.visible || (layer.kind !== 'pixel' && layer.kind !== 'fx')) continue
+        const { [frameId]: _old, ...cels } = layer.cels
+        const source = layer.cels[previous]
+        if (source) cels[frameId] = await quarterTurn(ctx.asset, source, document.width)
+        changes.push({ type: 'value', path: ['layers', at, 'cels'],
+          before: layer.cels as unknown as JsonValue, after: cels as unknown as JsonValue })
+      }
+      return changes
     }
   })
   return viewStage(ctx)

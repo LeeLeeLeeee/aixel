@@ -20,6 +20,8 @@ import { framePng, holderPicture, prepareKindPython, runKindFinishing, runKindPy
 import { pythonToolsError } from '../pythonTools'
 import { EFFECT_MAX_CUTS } from '../../shared/effectStage'
 import { betweenRedo, effectCutRedo, extendEffectCuts, hasPixels } from './effectBetween'
+import { largeScale } from '../ai/view'
+import { magnify } from './tileReferences'
 import { FRAME_GUIDE_DETAIL, frameGuideSheet } from '../pathAttach'
 
 const exec = promisify(execFile)
@@ -253,7 +255,7 @@ export async function prepareKindStageCli(prepared: PreparedStageRun, folder: st
         paste(current, image, (i % columns) * document.width, Math.floor(i / columns) * document.height)
       }
       referenceNames.push('reference-04-end.png')
-      detail = 'reference-01.png는 앞 키컷, reference-04-end.png는 뒤 키컷입니다. 색과 기준 위치를 유지하며 두 그림을 시간 순서대로 이어 주세요. 키컷은 출력에 넣지 않습니다.'
+      detail = 'reference-01-large.png는 앞 키컷, reference-04-end.png는 뒤 키컷입니다. 색과 기준 위치를 유지하며 두 그림을 시간 순서대로 이어 주세요. 키컷은 출력에 넣지 않습니다.'
       if (hasPixels(current)) {
         await writeFile(join(folder, 'reference-05-current.png'), encodePng(current))
         referenceNames.push('reference-05-current.png')
@@ -263,6 +265,11 @@ export async function prepareKindStageCli(prepared: PreparedStageRun, folder: st
     if (extension) detail = '첫 참조는 기존 컷 중 마지막으로 그린 컷입니다. 색과 기준 위치를 유지하며 뒤에 이어질 새 컷만 그려 주세요.'
     await writeDrawSheet(folder, reference, referenceId ? document.palette : source.palette, input, rows)
     await motionScript(prepared, folder, 'guide', false)
+    // The AI sees and draws the cuts large (W107); motion.py keeps reading reference-01.png at the frame's size.
+    const scale = largeScale(document.width, document.height)
+    await writeFile(join(folder, 'reference-01-large.png'), encodePng(magnify(decodePng(reference), scale)))
+    referenceNames[0] = 'reference-01-large.png'
+    detail += ` 첫 참조가 ${scale}배 확대되어 있습니다. 시트를 큰 투명 PNG로 그려 생성 원본 그대로 저장하세요. 컷을 자르거나 줄이는 프로그램을 실행하지 마세요. 앱이 컷의 칸을 읽고 기준 캔버스로 줄입니다.`
     // M33e 밑그림: 시간 있는 경로면 컷마다 그 컷 시각까지 지난 길을 세 번째 참조로.
     const guide = await frameGuideSheet(prepared.asset, document.frames.map(({ durationMs }) => durationMs), rowIndexes,
       sheetColumns(rows.length), document.width, document.height)
@@ -271,6 +278,7 @@ export async function prepareKindStageCli(prepared: PreparedStageRun, folder: st
       referenceNames.push('reference-03-path.png')
       detail += ` ${FRAME_GUIDE_DETAIL}`
     }
+    await writeFile(join(folder, 'generation-references.txt'), `${referenceNames.join('\n')}\n`)
   } else return null
   const columns = sheetColumns(rows.length)
   const layout = `${columns}열 × ${Math.ceil(rows.length / columns)}행의 같은 크기 칸에, 왼쪽 위부터 행 순으로 ${rows.length}장을 놓습니다. 남는 칸은 비우고 배경·테두리·글자는 투명하게 둡니다.`
