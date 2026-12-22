@@ -1,6 +1,5 @@
 import { configurationRoot } from '../asset'
-import { initialDrawPose } from '../../shared/drawPose'
-import { compositionRule, initialArmAngles, isArmPose, isPortrait, portraitView, poseGuide, preserveCharacterComposition } from '../../shared/initialPose'
+import { compositionRule, DESIGN_VIEW_RULES, initialArmAngles, isArmPose, isPortrait, portraitView, poseGuide, preserveCharacterComposition } from '../../shared/initialPose'
 import materialPattern from '../../../resources/rules/materialPattern.json'
 import { minMaterialMotifPixels } from '../kinds/materialDensity'
 import { CodedError, knownErrorCode, PAINTED_SIZE_ERROR } from '../errorCauses'
@@ -22,7 +21,7 @@ import { promisify } from 'node:util'
 import { BOX_WALL_MATERIAL_SLOT, BOX_WALL_VARIANTS, DOOR_FINISH_STAGE, REPEAT_LABELS, isBoxWall, isFrontWall, takenPastCheck, tilesetJoinsMaterials, tilesetJoinsShape, type TilesetSettings } from '../../shared/tileKinds'
 import { tileMortarCells } from '../kinds/tileProtection'
 import { DIRECTIONS_STAGE, partsStageDirection } from '../../shared/rig'
-import { characterViewpoint, defaultView, MANNEQUIN_STAGE } from '../../shared/mannequin'
+import { characterViewpoint, MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { poseContext } from './motionPose'
 import { motionDraftRunPrompt } from './motionDraft'
 import { SCENE_METHOD } from '../../shared/scene'
@@ -1834,23 +1833,23 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string) 
     } else {
       const camera = requestCamera(spec, asset.meta)
       const { initialPose, partRig, bodyPlan } = asset.meta
+      const viewRule = partRig === 'biped' && DESIGN_VIEW_RULES[camera]
+      if (viewRule) rules.push(viewRule)
       // A free-text revision replaces the preset, but an edited pose remains a guide unless the reason overrides it.
       if (!initialPose) rules.push(standardDesignPoseRule(camera, composition))
       else if (isArmPose(initialPose) || prepared.task.kind !== 'redo' || !prepared.task.redo.reason?.trim()) {
         rules.push(poseGuide(initialPose, camera, partRig, bodyPlan?.id, composition).prompt)
-        const dragged = isArmPose(initialPose)
-        const sidePreset = camera === 'side' && partRig === 'biped' && typeof initialPose === 'string'
-        if (dragged || sidePreset) {
+        if (camera === 'side' && partRig === 'biped' && initialPose === 't') {
+          rules.push('몸은 정확히 옆으로 둡니다. 양옆으로 벌린 두 팔은 보는 쪽 앞뒤로 겹쳐 보일 수 있습니다. 팔을 둘 다 보이게 하려고 몸을 정면이나 비스듬히 돌리지 않습니다.')
+        }
+        // Only a pose the person dragged is attached: with a preset's guide the picture copied its square head and part colours (W107).
+        if (isArmPose(initialPose)) {
           const ref = assetBodyPlan(asset.meta)
           if (!ref) throw new Error('팔 자세를 그릴 몸 틀이 없습니다.')
           const plan = bodyPlanFor(ref)
-          const view = dragged ? await characterView(asset) : defaultView('side', 'e')
-          const pose = dragged ? initialArmAngles(plan, view, initialPose) : initialDrawPose(plan, view, initialPose === 't')
-          await addReference(dragged ? '끌어 정한 팔 자세' : '옆모습 자세', 'arm-pose.png', drawPoseGuidePng(plan, view, pose))
+          const view = await characterView(asset)
+          await addReference('끌어 정한 팔 자세', 'arm-pose.png', drawPoseGuidePng(plan, view, initialArmAngles(plan, view, initialPose)))
           rules.push(`${basename(refs[refs.length - 1].file)}의 시점과 팔 자세를 따릅니다. 가이드의 부위 색과 네모난 모양은 그림에 옮기지 않습니다.`)
-          if (sidePreset && initialPose === 't') {
-            rules.push('몸은 정확히 옆으로 둡니다. 양옆으로 벌린 두 팔은 보는 쪽 앞뒤로 겹쳐 보일 수 있습니다. 팔을 둘 다 보이게 하려고 몸을 정면이나 비스듬히 돌리지 않습니다.')
-          }
           if (prepared.task.kind === 'redo' && prepared.task.redo.reason?.trim()) {
             rules.push('고칠 이유가 자세 변경을 요청하면 그 이유를 가이드보다 우선합니다.')
           }

@@ -90,6 +90,12 @@ export function preserveCharacterComposition(composition?: CharacterComposition)
   return rule ? `현재 캐릭터의 그릴 범위와 얼굴 설정을 유지합니다. 아래 규칙을 다른 그림 지시보다 우선합니다.\n${rule}` : ''
 }
 
+/** The 시안 request's sentence for a 사람형's game view. A side view needs none: it gave the same pictures without one (W107). */
+export const DESIGN_VIEW_RULES: Partial<Record<CharacterCamera, string>> = {
+  'top-down': '위에서 비스듬히 내려다본 게임 시점. 화면 아래를 본다. 머리 꼭대기와 두 어깨 윗면이 넓게, 얼굴은 짧게 보인다.',
+  quarter: '위에서 약 30도 비스듬히 내려다본 게임 시점. 캐릭터는 화면 오른쪽 아래를 본다. 머리와 두 어깨의 윗면이 보이고, 몸통의 앞면과 옆면이 함께 보인다.'
+}
+
 export type PoseChoice = 't' | 'down' | 'custom'
 
 export function readInitialPose(value: unknown): InitialPose | undefined {
