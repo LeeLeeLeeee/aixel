@@ -481,7 +481,7 @@ test('S02 다른 라이브러리의 같은 에셋을 열 때 이전 보내기 �
   })
 })
 
-test('S02 마무리 저장과 파일 알림이 겹쳐도 보내기를 취소한 까닭을 알린다', async () => {
+test('S02 마무리 저장과 파일 알림이 겹치면 새 보낼 내용을 읽을 때까지 기다린다', async () => {
   await withSendFixture('마무리 재조회', fixture => seedSendPlan(fixture, 'new'), async (app, data) => {
     const page = await app.firstWindow()
     await page.getByRole('button', { name: '톨', exact: true }).click()
@@ -493,18 +493,22 @@ test('S02 마무리 저장과 파일 알림이 겹쳐도 보내기를 취소한 
     const first = await pauseIpc(app, EXPORT_IPC.inspectCharacterSend, { before: true })
     await finish.getByRole('checkbox', { name: '보낼 때 외곽선', exact: true }).check()
     await first.wait()
+    const savedFinish = { ...FINISH_OFF, outline: FINISH_STEP_ON.outline }
+    const saved = await openAsset(data.lib, data.asset.meta.assetId)
+    expect(saved?.meta.finish).toEqual(savedFinish)
     const second = await pauseIpc(app, STAGE_IPC.list, { all: true })
     await notifyCharacterChanged(app, { root: data.lib.root, assetId: data.asset.meta.assetId })
     await second.wait()
     await first.resume()
+    await expect(page.locator('.ws-state')).not.toHaveText('저장 중')
+    await expect(send).toBeDisabled()
+    await expect(page.locator('.ws-state')).toHaveText('보낼 내용 확인 중')
+    await expect(data.readManifest()).rejects.toMatchObject({ code: 'ENOENT' })
+    await second.resume()
     await expect(send).toBeEnabled()
     await send.click()
-    await expect(page.locator('.ws-state')).toHaveText('보낼 내용 확인 중')
-    await second.resume()
-    await expect(page.getByRole('status').filter({ hasText: '몸 설정과 마무리' })).toContainText('다시 보내 주세요.')
-    await expect(data.readManifest()).rejects.toMatchObject({ code: 'ENOENT' })
-    await send.click()
     await expect(sentBundle(page)).toContainText('1번째 묶음')
+    expect(JSON.parse(await data.readManifest())).toMatchObject({ exportVersion: 1, finish: savedFinish })
   })
 })
 
