@@ -19,7 +19,7 @@ import { createCharacter } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { acceptPixelStage, prepareStageRun, runPixelStage } from '../../src/core/stages/runs'
-import { versionRef } from '../../src/core/stages/state'
+import { openStage, versionRef } from '../../src/core/stages/state'
 import { WEAPON_POSES, type KindFinish } from '../../src/shared/kinds'
 import type { RunStartRequest } from '../../src/shared/runs'
 import { DARK, RED, tempDir, tempLibrary } from './helpers'
@@ -137,6 +137,10 @@ describe.skipIf(!pythonPath)('M6a Python과 효과 시트', () => {
     const store = new StageStore<PixelDocument>(asset, '06-poses')
     await acceptPixelStage(prepared, result, 'calculated-poses')
     expect(await store.readDraft()).toMatchObject({ document, origin: { inputs: [itemRef], startedFrom: itemRef } })
+    // The workspace draws the four cuts and measures the points against the icon: its grip at 3,8, its far end at 12,8.
+    const { kindPanel } = await openStage(target)
+    expect(kindPanel?.poseCuts?.map(({ id }) => id)).toEqual(document.frames.map(({ id }) => id))
+    expect(kindPanel?.iconLength).toBe(9)
     const seenDraftHash = documentHash(document)
     const restart = { kind: 'redo', redo: { kind: 'restart', reason: null } } as const
     const native = await prepareStageRun({ worker, target, task: restart, seenDraftHash })

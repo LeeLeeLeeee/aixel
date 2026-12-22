@@ -165,13 +165,20 @@ export async function processPicture(
   }))
   for (const [index, cut] of cuts.entries()) {
     signal.throwIfAborted()
-    const { allowed, featureChecks = [], accentChecks = [], ...result } = output.cuts[index]
+    const { allowed: locatedCells, featureChecks = [], accentChecks = [], ...result } = output.cuts[index]
     result.regions = cut.regions
     results.push(result)
     if (input.editCuts && !input.editCuts.includes(cut.cutId)) continue
     const draft = drafts[index]
     if (!draft || result.clipped) continue
     result.result = result.draft
+    let allowed = locatedCells
+    if (kind === 'character') {
+      allowed = []
+      for (let i = 0; i < draft.width * draft.height; i++) {
+        if (draft.data[4 * i + 3] === 255) allowed.push(i)
+      }
+    }
     if (input.aiReference && !accentChecks.length && !input.features?.length && !cut.regions.some((r) => r.part === 'feature')) {
       result.warnings.push('특징 미확인 · 기준 그림과 대조할 특징을 찾지 못했습니다.')
     }
@@ -189,7 +196,7 @@ export async function processPicture(
     if (!allowed.length) {
       warn(differences)
       warnAccents(draft)
-      result.warnings.push('손질할 얼굴·손 위치를 확인해 주세요.')
+      if (kind === 'motion') result.warnings.push('손질할 얼굴·손 위치를 확인해 주세요.')
       continue
     }
     const at = input.editCuts?.indexOf(cut.cutId) ?? index
@@ -205,20 +212,27 @@ export async function processPicture(
       signal.throwIfAborted()
       const { image, changed, reverted } = mergePictureEdit(draft, edit, allowed, output.palette)
       validate(image)
+      const resultPath = join(folder, `result-${cut.cell}.png`)
+      await writeFile(resultPath, encodePng(image))
       warn(featureDifferences(image, featureChecks))
       warnAccents(image)
       result.changed = changed
       result.reverted = reverted
       if (reverted) result.warnings.push(`허용 범위를 벗어난 ${reverted}칸을 되돌렸습니다.`)
-      result.result = join(folder, `result-${cut.cell}.png`)
-      await writeFile(result.result, encodePng(image))
+      result.result = resultPath
       edited = true
     } catch (error) {
       signal.throwIfAborted()
-      if (kind !== 'motion') throw error
+      const message = error instanceof Error ? error.message : String(error)
+      if (kind === 'character') {
+        result.warnings.unshift(`AI 손질을 받지 못해 앱 초안을 남겼습니다. ${message}`)
+        warn(differences)
+        warnAccents(draft)
+        continue
+      }
       result.drawn = false
       delete result.result
-      const reason = `손질 실패 · ${error instanceof Error ? error.message : String(error)}`
+      const reason = `손질 실패 · ${message}`
       firstFailure ??= reason
       result.warnings.push(reason)
     }

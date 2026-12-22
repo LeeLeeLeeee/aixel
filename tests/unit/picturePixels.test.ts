@@ -32,6 +32,60 @@ it('rejects invalid boxes and unrecognized parts', () => {
   expect(parsePictureRegions([face, null, { ...face, part: 'coat' }, { ...face, box: { ...face.box, width: 1 } }])).toEqual([face])
 })
 
+it.each([false, true])('손질할 부위를 찾지 못해도 캐릭터의 불투명한 모든 칸을 보낸다 (손질 실패: %s)', async (fail) => {
+  const folder = await mkdtemp(join(tmpdir(), 'picture-character-'))
+  try {
+    const picture = blankImage(64, 64)
+    for (let y = 8; y < 56; y++) {
+      for (let x = 20; x < 44; x++) picture.data.set([34, 51, 68, 255], 4 * (y * 64 + x))
+    }
+    const path = join(folder, 'picture.png')
+    await writeFile(path, encodePng(picture))
+    const input = {
+      ...picturePixelsExample.input, kind: 'character' as const, columns: 1, loop: false,
+      source: { path, hash: 'picture' }, palette: { colors: ['#223344', '#ffffff'] },
+      cuts: [{ cell: 1, cutId: '1', grounded: false, poseText: '' }]
+    }
+    const services = { folder, resourceRoot: process.cwd(), pythonPath: process.env.AIXEL_TEST_PYTHON!, picture: async () => path }
+    let request: { allowed: number[]; opaque: number[] } | undefined
+    const { cuts: [cut] } = await processPicture(input, services, new AbortController().signal, {
+      locate: async () => new Map(),
+      edit: async (_, draft, _palette, _images, allowed) => {
+        const opaque = Array.from({ length: draft.width * draft.height }, (_, i) => i)
+          .filter((i) => draft.data[4 * i + 3] === 255)
+        request = { allowed, opaque }
+        if (fail) throw new Error('도구 응답 없음')
+        const edited = { ...draft, data: draft.data.slice() }
+        edited.data.set([255, 255, 255, 255], 4 * opaque[0])
+        edited.data.set([1, 2, 3, 255], 4 * opaque[1])
+        edited.data[4 * opaque[2] + 3] = 0
+        edited.data.set([255, 255, 255, 255], 0)
+        return edited
+      }
+    })
+    expect(request?.opaque.length).toBeGreaterThan(0)
+    expect(request?.allowed).toEqual(request?.opaque)
+    expect(cut.warnings.join()).not.toContain('손질할 얼굴·손')
+    if (fail) {
+      expect(cut.result).toBe(cut.draft)
+      expect(cut.warnings).toContain('AI 손질을 받지 못해 앱 초안을 남겼습니다. 도구 응답 없음')
+      const actions = {
+        locate: async () => { throw new Error('부위 찾기 실패') },
+        edit: async () => { throw new Error('손질을 시작하면 안 됩니다.') }
+      }
+      const signal = new AbortController().signal
+      await expect(processPicture(input, services, signal, actions)).rejects.toThrow('부위 찾기 실패')
+      await expect(processPicture(input, {
+        ...services, picture: async () => { throw new Error('큰 그림 실패') }
+      }, signal, actions)).rejects.toThrow('큰 그림 실패')
+    } else {
+      expect(cut).toMatchObject({ changed: 1, reverted: 3 })
+    }
+  } finally {
+    await rm(folder, { recursive: true, force: true })
+  }
+})
+
 it('keeps the original color sample distinct from the whole feature', () => {
   const size = { width: 80, height: 60 }
   const feature = { name: '소매', note: '', box: { x: 5, y: 10, width: 30, height: 15 } }

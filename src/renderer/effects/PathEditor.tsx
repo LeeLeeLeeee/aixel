@@ -10,9 +10,10 @@ import type { PathAttached, PathEditorProps, PathTarget, TipTrack } from '../../
 import type { EffectSetSummary } from '../../shared/effectSets'
 import type { StageCharacter, StageMotion } from '../../shared/effectStage'
 import { LibraryEditorFrame } from '../library/LibraryEditorFrame'
+import { DragHandle, type HandleDrag } from '../workspace/effects/DragHandle'
 import {
-  clampShapePoint, headAt, isTimed, motionCutAt, movePoint, nearestPoint, newWork, PATH_USE_WORDS, pathLength, retimeWork, reverseWork, SHAPE_SIZES, stampPoint,
-  stampTime, timingLine, workFromPath, workToDraft, type DrawMethod, type PathWork
+  canPullEnd, clampShapePoint, headAt, isTimed, motionCutAt, movePoint, nearestPoint, nearestSize, newWork, PATH_USE_WORDS, pathEndAt, pathLength, pullEnd, resizeWork,
+  retimeWork, reverseWork, SHAPE_SIZES, stampPoint, stampTime, startCutAt, timingLine, workFromPath, workToDraft, type DrawMethod, type PathWork
 } from './pathDraft'
 import { cutStartMs } from './previewScene'
 import './pathEditor.css'
@@ -33,7 +34,12 @@ type PointGesture = {
   kind: 'point'; pointerId: number; index: number | null; stamp: number | null
   before: PathWork; startX: number; startY: number; moved: boolean
 }
-type DrawGesture = { kind: 'draw'; pointerId: number; start: number; samples: TimedPoint[]; clipped: boolean }
+type DrawGesture = {
+  kind: 'draw'; pointerId: number; start: number; samples: TimedPoint[]; clipped: boolean
+  startX: number; startY: number; moved: boolean; press: Press | null
+}
+/** 끌지 않고 누르기만 하면: 따라갈 관절 끝, 또는 캐릭터(보는 쪽). */
+type Press = { boneId: string } | 'character'
 
 type Base = { pathId: string; latest: number; revision: number; saved: string }
 
@@ -140,6 +146,11 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
   const canvas = useRef<HTMLCanvasElement>(null)
   const images = useRef(new Map<string, HTMLImageElement>())
   const drag = useRef<DrawGesture | PointGesture | null>(null)
+  const [heldTotal, setHeldTotal] = useState<number | null>(null)
+  const [heldCanvas, setHeldCanvas] = useState<PathWork['canvas'] | null>(null)
+  const [held, setHeld] = useState<{ x: number; y: number; text: string } | null>(null)
+  const nudging = useRef<PathWork | null>(null)
+  const pressing = useRef<{ pointerId: number; x: number; y: number; press: Press } | null>(null)
   const retiming = useRef<{ pointerId: number; before: PathWork; latest: PathWork } | null>(null)
 
   const readMotion = useMemo<LoadMotion>(() => {
@@ -316,17 +327,18 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
     return () => observer.disconnect()
   }, [])
 
-  // 보기 자리: 칸 → 화면.
+  // 보기 자리: 칸 → 화면. 캔버스 모서리를 끄는 동안에는 배율을 그대로 둡니다.
+  const fitted = heldCanvas ?? work.canvas
   const view = useMemo(() => {
     if (!timed) {
-      const zoom = Math.min(size.width / (work.canvas.width + 8), size.height / (work.canvas.height + 8))
+      const zoom = Math.min(size.width / (fitted.width + 8), size.height / (fitted.height + 8))
       return { zoom, ox: size.width / 2, oy: size.height / 2 }
     }
     const w = Math.max(128, (motion?.width ?? 64) + 48)
     const h = Math.max(96, (motion?.height ?? 64) + 24)
     const zoom = Math.min(size.width / w, size.height / h)
     return { zoom, ox: size.width / 2, oy: size.height - 12 * zoom }
-  }, [timed, motion, work.canvas, size])
+  }, [timed, motion, fitted.width, fitted.height, size])
   const flip = timed && work.facing === 'left' ? -1 : 1
   const toScreen = (p: { x: number; y: number }): { x: number; y: number } => ({ x: view.ox + p.x * flip * view.zoom, y: view.oy + p.y * view.zoom })
   const toCell = (event: React.PointerEvent<HTMLCanvasElement>) => {
@@ -413,12 +425,45 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
     const index = work.points.findIndex((point) => point.tMs === timeToStamp)
     return index >= 0 && nearestPoint([work.points[index]], at, reach) !== null ? index : null
   }
+  const tips = timed && work.use === 'weaponTip' && tip?.ok ? tip.tips.flatMap((item) => {
+    const at = headAt(item.points, shownT)
+    return at ? [{ ...item, ...toScreen(at) }] : []
+  }) : []
+  /** 누른 자리의 관절 끝이나 캐릭터. 캐릭터는 그려진 픽셀만 칩니다. */
+  const pressAt = (event: React.PointerEvent<HTMLCanvasElement>): Press | null => {
+    if (!timed) return null
+    const box = event.currentTarget.getBoundingClientRect()
+    const x = (event.clientX - box.left) * size.width / box.width
+    const y = (event.clientY - box.top) * size.height / box.height
+    // 걷는 두 발처럼 가까이 있으면 더 가까운 쪽.
+    const far = (item: { x: number; y: number }): number => Math.hypot(item.x - x, item.y - y)
+    const near = tips.filter((item) => far(item) <= 12).sort((a, b) => far(a) - far(b))[0]
+    if (near) return { boneId: near.boneId }
+    const image = motion && cut !== null ? images.current.get(motion.frames[cut].image) : undefined
+    if (!motion || !image?.complete) return null
+    const probe = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
+    const at = { x: Math.floor((x - view.ox) * flip / view.zoom + motion.foot.x), y: Math.floor((y - view.oy) / view.zoom + motion.foot.y) }
+    if (!probe || at.x < 0 || at.y < 0 || at.x >= motion.width || at.y >= motion.height) return null
+    probe.imageSmoothingEnabled = false
+    probe.drawImage(image, -at.x, -at.y, motion.width, motion.height)
+    return probe.getImageData(0, 0, 1, 1).data[3] ? 'character' : null
+  }
+  const runPress = (press: Press): void => {
+    if (press !== 'character') return followTip(press.boneId)
+    setWork({ ...work, facing: work.facing === 'left' ? 'right' : 'left' })
+  }
   const onDown = (event: React.PointerEvent<HTMLCanvasElement>): void => {
-    if (busy || event.button !== 0 || drag.current || method === 'tip') return
+    if (busy || event.button !== 0 || drag.current) return
+    const press = method === 'stamp' ? null : pressAt(event)
+    if (method === 'tip' || method === 'move' && press && moveIndex(toCell(event).at) === null) {
+      pressing.current = press && { pointerId: event.pointerId, x: event.clientX, y: event.clientY, press }
+      return
+    }
     const { at, clipped } = toCell(event)
     if (!timed) setMessage(clipped ? canvasHint : '')
     if (method === 'drag') {
-      drag.current = { kind: 'draw', pointerId: event.pointerId, start: performance.now(), samples: [{ ...at, tMs: 0 }], clipped }
+      drag.current = { kind: 'draw', pointerId: event.pointerId, start: performance.now(), samples: [{ ...at, tMs: 0 }], clipped,
+        startX: event.clientX, startY: event.clientY, moved: false, press }
       if (timed) { setT(0); setPlaying(true) }
     } else {
       const index = moveIndex(at)
@@ -433,7 +478,7 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
     const d = drag.current
     const { at, clipped } = toCell(event)
     if (!d) {
-      event.currentTarget.style.cursor = moveIndex(at) === null ? 'crosshair' : 'grab'
+      event.currentTarget.style.cursor = moveIndex(at) !== null ? 'grab' : method !== 'stamp' && pressAt(event) ? 'pointer' : 'crosshair'
       return
     }
     if (d.pointerId !== event.pointerId) return
@@ -445,12 +490,14 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
       return
     }
     d.clipped ||= clipped
+    d.moved ||= Math.hypot(event.clientX - d.startX, event.clientY - d.startY) >= 4
     const tMs = Math.round((performance.now() - d.start) * (timed ? speed : 1))
     d.samples.push({ ...at, tMs })
     if (timed) setT(tMs)
     else setPaintTick((n) => n + 1)
   }
   const cancelDraw = (event: React.PointerEvent<HTMLCanvasElement>): void => {
+    pressing.current = null
     const d = drag.current
     if (!d || d.pointerId !== event.pointerId) return
     drag.current = null
@@ -463,6 +510,9 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
     }
   }
   const onUp = (event: React.PointerEvent<HTMLCanvasElement>): void => {
+    const pressed = pressing.current
+    pressing.current = null
+    if (pressed?.pointerId === event.pointerId && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) < 4) return runPress(pressed.press)
     const d = drag.current
     if (!d || d.pointerId !== event.pointerId) return
     drag.current = null
@@ -485,6 +535,7 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
     }
     setPaintTick((n) => n + 1)
     setPlaying(false)
+    if (!d.moved && d.press) { setT(0); return runPress(d.press) }
     const result = simplifyStroke(d.samples)
     if (!result.ok) { setMessage(d.clipped ? `${canvasHint} · ${result.message}` : result.message); setT(0); return }
     setWork({ ...work, points: timed ? result.value : result.value.map((p, i) => ({ ...p, tMs: i })) })
@@ -513,19 +564,58 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
     setWork({ ...work, use: next, meaning, points: keep ? work.points : [] })
     if (!isTimed(next) && method === 'tip') setMethod('drag')
   }
+  const endCell = (work.closed ? work.points[0] : work.points.at(-1)) ?? { x: 0, y: 0 }
+  const endAt = toScreen(endCell)
+  const firstAt = toScreen(work.points[0] ?? { x: 0, y: 0 })
+  const clippedText = (count: number): string => count ? `경로 점 ${count}개를 테두리로 옮김` : ''
   const resizeShape = (size: number): void => {
-    const canvas = { width: size, height: size }
-    const clipped = work.points.filter((point) => !shapePointInside(point, canvas)).length
-    const points = clipped ? work.points.map((point) => ({ ...point, ...clampShapePoint(point, canvas) })) : work.points
-    setWork({ ...work, canvas, points })
-    if (clipped) setMessage(`경로 점 ${clipped}개를 테두리로 옮김`)
+    const resized = resizeWork(work, size)
+    setWork(resized.work)
+    setMessage(clippedText(resized.clipped))
   }
-  const followTip = (): void => {
+  const followTip = (boneId = tipBone): void => {
     if (!tip?.ok) return
-    const found = tip.tips.find((x) => x.boneId === tipBone) ?? tip.tips[0]
+    const found = tip.tips.find((x) => x.boneId === boneId) ?? tip.tips[0]
+    setTipBone(found.boneId)
     setMethod('tip')
     setWork({ ...work, points: found.points })
     setT(0)
+  }
+
+  // W116 끌기: 끄는 동안은 화면만 바뀌고, 놓으면 되돌리기 한 번, Esc는 처음으로.
+  const hold = (move: (before: PathWork, dx: number, dy: number, alt: boolean) => PathWork): HandleDrag => {
+    const before = work
+    let latest = before
+    const finish = (): void => { setHeldTotal(null); setHeldCanvas(null); setHeld(null) }
+    setPlaying(false)
+    setMessage('')
+    return {
+      move: (dx, dy, { alt }) => { latest = move(before, dx, dy, alt); setWorkState(latest) },
+      end: () => { finish(); if (JSON.stringify(latest) !== JSON.stringify(before)) recordWork(before) },
+      cancel: () => { finish(); setMessage(''); setWorkState(before) }
+    }
+  }
+  const nudge = (change: (before: PathWork, now: PathWork) => PathWork): void => {
+    nudging.current ??= work
+    setPlaying(false)
+    setWorkState(change(nudging.current, work))
+  }
+  const settle = (): void => {
+    const before = nudging.current
+    nudging.current = null
+    if (before && JSON.stringify(before) !== JSON.stringify(work)) recordWork(before)
+  }
+
+  // 시간줄의 눈금: 동작 전체와 경로를 한 줄에 둡니다. 끄는 동안에는 눈금이 늘거나 줄지 않습니다.
+  const pathStart = cutStartMs(durations, work.startCut)
+  const motionTotal = durations.reduce((sum, duration) => sum + duration, 0)
+  const total = heldTotal ?? Math.max(motionTotal, pathStart + length, 100) * 1.1
+  const percent = (ms: number): string => `${ms / total * 100}%`
+  const tickMs = [20, 50, 100, 200, 500, 1000, 2000].find((ms) => total / ms <= 9) ?? 5000
+  const msPerPx = (element: HTMLElement): number => total / element.closest('.path-track')!.getBoundingClientRect().width
+  const moveStart = (before: PathWork, startCut: number): PathWork => {
+    setT(0)
+    return startCut === before.startCut ? before : { ...before, startCut }
   }
 
   const drafted = workToDraft({ ...work, name: work.name.trim() || '새 경로' }, motion)
@@ -681,6 +771,52 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
             <div className="path-canvas-box">
               <canvas ref={canvas} width={size.width} height={size.height} className="path-canvas" data-testid="path-canvas" aria-label="경로 캔버스"
                 onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={cancelDraw} onLostPointerCapture={cancelDraw} />
+              <div className="path-handles">
+                {!playing ? tips.map((item) => <button key={item.boneId} type="button" className={item.x < size.width / 2 ? 'path-tip is-left' : 'path-tip'} aria-label={`${item.label} 따라가기`} disabled={busy}
+                  aria-pressed={method === 'tip' && item.boneId === tipBone} style={{ left: item.x, top: item.y }} onClick={() => followTip(item.boneId)}><span>{item.label}</span></button>) : null}
+                {!timed ? ([1, -1] as const).map((side) => {
+                  const corner = toScreen({ x: work.canvas.width / 2 * side, y: work.canvas.height / 2 * side })
+                  return <DragHandle key={side} className="path-corner" label={side > 0 ? '캔버스 크기 손잡이' : '캔버스 크기 왼쪽 위 손잡이'}
+                    value={`${work.canvas.width}×${work.canvas.height}px`} disabled={busy}
+                    style={{ left: Math.max(8, Math.min(size.width - 8, corner.x)), top: Math.max(8, Math.min(size.height - 8, corner.y)) }}
+                    start={() => {
+                      setHeldCanvas(work.canvas)
+                      return hold((before, dx, dy) => {
+                        const far = Math.max(corner.x * side - view.ox * side + dx * side, corner.y * side - view.oy * side + dy * side)
+                        const wanted = nearestSize(Math.max(0, far) * 2 / view.zoom)
+                        const { work: next, clipped } = resizeWork(before, dx || dy ? wanted : before.canvas.width)
+                        setHeld({ x: view.ox, y: 24, text: `${next.canvas.width}×${next.canvas.height}px` })
+                        setMessage(clippedText(clipped))
+                        return next
+                      })
+                    }}
+                    nudge={(dx, dy) => nudge((before, now) => {
+                      const at = SHAPE_SIZES.findIndex((n) => n === nearestSize(now.canvas.width)) + (dx || dy) * side
+                      const { work: next, clipped } = resizeWork(before, SHAPE_SIZES[Math.max(0, Math.min(SHAPE_SIZES.length - 1, at))])
+                      setMessage(clippedText(clipped))
+                      return next
+                    })} settle={settle} />
+                }) : null}
+                {canPullEnd(work) ? <>
+                  {!work.closed ? <span className="path-close-spot" aria-hidden="true" style={{ left: firstAt.x, top: firstAt.y }} /> : null}
+                  <DragHandle className="path-end" label={work.closed ? '닫힌 선 열기 손잡이' : '끝점 손잡이'} disabled={busy}
+                    value={work.closed ? '끌어내면 열린 선' : '시작점에 놓으면 닫힌 선'}
+                    style={{ left: endAt.x + (work.closed ? 16 : 0), top: endAt.y - (work.closed ? 16 : 0) }}
+                    start={() => hold((before, dx, dy) => {
+                      const at = { x: endCell.x + dx / view.zoom, y: endCell.y + dy / view.zoom }
+                      const onStart = Math.hypot(at.x - before.points[0].x, at.y - before.points[0].y) * view.zoom < 14
+                      const next = dx || dy ? pullEnd(before, at, onStart) : before
+                      setHeld({ ...toScreen(at), text: next.closed ? '놓으면 닫힌 선' : '열린 선' })
+                      return next
+                    })}
+                    nudge={(dx, dy, big) => nudge((_before, now) => {
+                      const from = now.closed ? now.points[0] : now.points[now.points.length - 1]
+                      const at = { x: from.x + dx * (big ? 8 : 1), y: from.y + dy * (big ? 8 : 1) }
+                      return pullEnd(now, at, at.x === now.points[0].x && at.y === now.points[0].y)
+                    })} settle={settle} />
+                </> : null}
+                {held ? <span className="path-held" style={{ left: held.x, top: held.y }}>{held.text}</span> : null}
+              </div>
             </div>
             {timed ? <div className="path-play">
               <div className="path-play-buttons">
@@ -690,18 +826,48 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
                 <button type="button" className="btn btn-sm" onClick={() => step(1)}>컷 ▶</button>
               </div>
               <div className="path-scrub">
-                {cutCount ? <fieldset className="path-cuts">
-                  <legend>시작 컷</legend>
-                  <div className="path-cut-marks">
-                    {durations.map((duration, i) => <label key={i} style={{ flexGrow: duration }}>
+                <span aria-hidden="true">{cutCount ? '동작' : ''}</span>
+                <div className="path-track">
+                  {cutCount ? <fieldset className="path-cuts">
+                    <legend className="sr-only">시작 컷</legend>
+                    {durations.map((duration, i) => <label key={i} style={{ left: percent(cutStartMs(durations, i + 1)), width: percent(duration) }}>
                       <input type="radio" name="path-start-cut" aria-label={`${i + 1}컷`} checked={work.startCut === i + 1}
                         onChange={() => { setPlaying(false); setT(0); setWork({ ...work, startCut: i + 1 }) }} />
                       <span aria-hidden="true">{i + 1}</span>
                     </label>)}
-                  </div>
-                </fieldset> : null}
-                <input type="range" aria-label="시간" min={0} max={Math.max(1, Math.round(sceneLength))} value={Math.round(shownT)}
-                  onChange={(event) => { setPlaying(false); setT(event.currentTarget.valueAsNumber) }} />
+                  </fieldset> : null}
+                </div>
+                <span aria-hidden="true">경로</span>
+                <div className="path-track">
+                  {length ? <>
+                    <DragHandle className="path-span" label="경로 막대 끌기" value={`시작 컷 ${work.startCut}`} disabled={busy || !cutCount}
+                      style={{ left: percent(pathStart), width: percent(length) }}
+                      start={(event) => {
+                        const ms = msPerPx(event.currentTarget)
+                        setHeldTotal(total)
+                        return hold((before, dx) => moveStart(before, startCutAt(durations, cutStartMs(durations, before.startCut) + dx * ms)))
+                      }}
+                      nudge={(dx, dy) => nudge((_before, now) => moveStart(now, Math.max(1, Math.min(cutCount, now.startCut + (dx || -dy)))))}
+                      settle={settle}><span>{heldTotal && cutCount ? `컷 ${work.startCut}부터 · ` : ''}{length}ms</span></DragHandle>
+                    <DragHandle className="path-span-end" label="재생 시간 끌기" value={`${length}ms`} disabled={busy || work.points.length < 2}
+                      style={{ left: percent(pathStart + length) }}
+                      start={(event) => {
+                        const ms = msPerPx(event.currentTarget)
+                        setHeldTotal(total)
+                        return hold((before, dx, _dy, alt) => dx ? retimeWork(before, pathEndAt(durations, before.startCut, pathLength(before.points) + dx * ms, alt ? 0 : 6 * ms)) : before)
+                      }}
+                      nudge={(dx, dy, big) => nudge((before, now) =>
+                        retimeWork(before, Math.max(20, Math.min(10_000, pathLength(now.points) + (dx || -dy) * (big ? 80 : 10)))))}
+                      settle={settle} />
+                  </> : null}
+                </div>
+                <span aria-hidden="true">시각</span>
+                <div className="path-track path-ruler">
+                  {Array.from({ length: Math.floor(total / tickMs) + 1 }, (_, i) => <span key={i} aria-hidden="true" style={{ left: percent(i * tickMs) }}>{i * tickMs}</span>)}
+                  <input type="range" aria-label="시간" min={0} max={Math.max(1, Math.round(sceneLength))} value={Math.round(shownT)}
+                    style={{ left: `calc(${percent(pathStart)} - 8px)`, width: `calc(${percent(sceneLength)} + 16px)` }}
+                    onChange={(event) => { setPlaying(false); setT(event.currentTarget.valueAsNumber) }} />
+                </div>
               </div>
               <span className="mono path-where" data-testid="path-where">{where}</span>
             </div> : null}

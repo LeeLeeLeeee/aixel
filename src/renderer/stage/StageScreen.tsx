@@ -9,6 +9,8 @@ import { reconnectingWords, runEndWords } from '../workspace/runEndWords'
 import { LayeredEffectsWorkspace } from '../workspace/effects/LayeredEffectsWorkspace'
 import { LayeredSendDialog } from '../layers/LayeredSendDialog'
 import { KindWorkspace, useItemAnchor } from '../workspace/assets/KindWorkspace'
+import { PosesWorkspace } from '../workspace/assets/PosesWorkspace'
+import { PropTouchWorkspace } from '../workspace/assets/PropTouchWorkspace'
 import { StageWorkspace, stageWorkspaceTasks, type StageWorkspaceProps } from '../workspace/assets/StageWorkspace'
 import { LayersStage } from './LayersStage'
 import { useContext, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -2182,7 +2184,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
 
   const kindPanel = stage.kindPanel
   const finishValue = kindPanel?.finish
-  const kindFinish = kindPanel?.panel === 'item' || kindPanel?.panel === 'prop'
+  const kindFinish = kindPanel?.panel === 'item' || kindPanel?.panel === 'prop' || poseStage
   const propLayers = kindPanel?.layered?.kind === 'prop' ? kindPanel.layered : null
   const paintWork = paintRefine || (traits.paint && !!stage.methodScript)
   if (!p.classic && (kindFinish || propLayers || stage.propCanvas || paintWork || sceneRenderStage)) {
@@ -2219,10 +2221,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     const workspaceFinishEditing = finishEditing && undoOldAnchor
       ? { ...finishEditing, undoWhy: busyWhy, onUndo: undoOldAnchor } : finishEditing
     const settings = <>
-      {stage.propCanvas && <PropCanvasCard key={assetId} target={target} view={stage.propCanvas} draftHash={draftHash ?? null}
-        why={stage.heldWhy ?? rigBusyWhy ?? busyWhy} onOpen={p.onStage} />}
-      {kindFinish && kindPanel && <KindCard view={undoOldAnchor ? { ...kindPanel, lastFinishEdit: '기준점 옮김' } : kindPanel}
-        edit={workspaceFinishEditing} pickOnPicture={false} />}
+      {kindFinish && kindPanel && <KindCard view={kindPanel} edit={workspaceFinishEditing} form={false} />}
       <AssetInputsCard root={root} inputs={stage.assetInputs ?? []} changes={stage.upstream} why={stage.heldWhy ?? rigBusyWhy} onChoose={choose} />
       {step?.kind === 'send' || step?.kind === 'first-run' ? nextNode : null}
       {stage.confirmReason && <section className="card">
@@ -2241,18 +2240,11 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       checked: !!stage.checks,
       onCheck: ({ id }) => checks.select(checks.selected === id ? null : id),
       note: sendError?.version === sendable?.version && sendError ? withGenerationNotice(sendError.text, generationNotice) : shownMessage,
-      settings, settingsLabel: stage.propCanvas ? '그림판 크기' : sceneRenderStage ? '렌더 설정' : kindFinish ? '마무리 설정' : '설정',
+      settings, settingsLabel: sceneRenderStage ? '렌더 설정' : poseStage ? '자세 설정' : kindFinish ? '마무리 설정' : '설정',
       viewMenu: p.onClassic ? [{ id: 'classic', label: '단계 화면', run: () => p.onClassic?.(stage.def.id) }] : undefined
     }
     const propSize = kindPanel?.panel === 'prop' ? stages.find(({ propCanvas }) => !!propCanvas)?.propCanvas?.size : undefined
-    const content = kindPanel && (finishValue?.kind === 'item' || finishValue?.kind === 'prop') && size && shownPreview && !waiting && !upstreamShown
-      ? <KindWorkspace key={stage.def.id} {...frame}
-        target={target} finish={finishValue} view={kindPanel} size={size} src={shownPreview} edit={workspaceFinishEditing}
-        legacyAnchor={itemAnchor.point}
-        propSize={propSize} onSize={propSize ? () => p.onStage('04-touch') : undefined} />
-      : scenePlayer ? renderScene(frame)
-        : <StageWorkspace key={stage.def.id} {...frame}
-          bar={<>{onEditor && !propLayers && <button type="button" className="ws-btn" disabled={p.busy || !!editWhy}
+    const plainBar = <>{onEditor && !propLayers && <button type="button" className="ws-btn" disabled={p.busy || !!editWhy}
             onClick={() => openEditor()}>{paintRefine ? '2D 편집기 열기' : editLabel}</button>}
             {kindFinish && upstreamShown && internalUpstream && <>
               <button type="button" className="ws-btn" disabled={p.busy || !!stage.heldWhy}
@@ -2260,10 +2252,26 @@ export function StageBody(p: BodyProps): React.JSX.Element {
               <button type="button" className="ws-btn" disabled={p.busy || !!stage.heldWhy}
                 onClick={() => void choose(internalUpstream.stageId, 'restart')}>새 판에서 다시</button>
             </>}
-            {waiting && !paintRefine && <button type="button" className="ws-btn" disabled={p.busy} onClick={() => void discard()}>버리기</button>}</>}
-          canvas={<div className="f3-stage-canvas">{propLayers ? <LayersStage target={target} stage={stage} view={propLayers}
+            {waiting && !paintRefine && <button type="button" className="ws-btn" disabled={p.busy} onClick={() => void discard()}>버리기</button>}</>
+    const plainCanvas = <div className="f3-stage-canvas">{propLayers ? <LayersStage target={target} stage={stage} view={propLayers}
             seenHash={draftHash ?? null} busy={p.busy} onApply={(reply) => p.applyStage(reply, stage.def.id)}
-            onEditPaint={openEditor} onEditBase={() => openEditor()} /> : picture}</div>} />
+            onEditPaint={openEditor} onEditBase={() => openEditor()} /> : picture}</div>
+    const content = kindPanel && (finishValue?.kind === 'item' || finishValue?.kind === 'prop') && size && shownPreview && !waiting && !upstreamShown
+      ? <KindWorkspace key={stage.def.id} {...frame}
+        target={target} finish={finishValue} view={kindPanel} size={size} src={shownPreview} edit={workspaceFinishEditing}
+        legacyAnchor={itemAnchor.point}
+        propSize={propSize} onSize={propSize ? () => {
+          openSettingsOnArrival(root, assetId, '04-touch')
+          p.onStage('04-touch')
+        } : undefined} />
+      : kindPanel?.poseCuts && finishValue?.kind === 'poses' && size && !waiting && !upstreamShown && !painting
+      ? <PosesWorkspace key={stage.def.id} {...frame} finish={finishValue} view={kindPanel} size={size} edit={stage.draft ? finishEditing : null}
+        bar={onEditor && <button type="button" className="ws-btn" disabled={p.busy || !!editWhy} onClick={() => openEditor()}>{editLabel}</button>} />
+      : scenePlayer ? renderScene(frame)
+        : stage.propCanvas
+          ? <PropTouchWorkspace key={stage.def.id} {...frame} bar={plainBar} canvas={plainCanvas} target={target} view={stage.propCanvas}
+            draftHash={draftHash ?? null} why={stage.heldWhy ?? rigBusyWhy ?? busyWhy} onOpen={p.onStage} src={shownPreview} />
+          : <StageWorkspace key={stage.def.id} {...frame} bar={plainBar} canvas={plainCanvas} />
     return <>
       {content}
       {layeredSend !== null && <LayeredSendDialog root={root} assetId={assetId} title={p.assetName} version={layeredSend}

@@ -18,6 +18,8 @@ export interface TimelineIntervalTime {
   durationMs: number
   /** The value to save when a resize is displayed in whole loops. */
   requestedDurationMs?: number
+  /** Letting go here saves something even though the times shown are the same (정한 시간 → 시전 동안). */
+  changed?: boolean
 }
 
 export interface TimelineInterval extends TimelineIntervalTime {
@@ -44,6 +46,8 @@ export interface TimelineRow {
   control?: ReactNode
   cells?: Readonly<Record<string, ReactNode>>
   intervals?: readonly TimelineInterval[]
+  /** W116: the row's own things on a time track, over its intervals (손질 컷, 막대 안의 점, 한 바퀴). */
+  track?: ReactNode
 }
 
 export type TimelineAxis =

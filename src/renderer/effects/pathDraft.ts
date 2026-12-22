@@ -147,3 +147,41 @@ export function timingLine(durations: readonly number[], startCut: number, lengt
 
 /** 재생 중 머리 자리. */
 export const headAt = (points: readonly TimedPoint[], t: number): PathPoint | null => points.length ? pathPointAt(points, t) : null
+
+// ── W116: 그림과 시간줄에서 끌기 ─────────────────────────────
+
+/** 캔버스 크기 바꾸기. 밖으로 나가는 점은 테두리로 옮기고 그 수를 알려 줍니다. */
+export function resizeWork(work: PathWork, size: number): { work: PathWork; clipped: number } {
+  const canvas = { width: size, height: size }
+  const clipped = work.points.filter((point) => !shapePointInside(point, canvas)).length
+  const points = clipped ? work.points.map((point) => ({ ...point, ...clampShapePoint(point, canvas) })) : work.points
+  return { work: { ...work, canvas, points }, clipped }
+}
+
+const nearest = (value: number, choices: readonly number[]): number =>
+  choices.reduce((best, choice) => Math.abs(choice - value) < Math.abs(best - value) ? choice : best)
+export const nearestSize = (size: number): number => nearest(size, SHAPE_SIZES)
+
+/** 경로 막대를 옮긴 자리(동작 시각)에서 가장 가까운 컷. 1부터. */
+export function startCutAt(durations: readonly number[], ms: number): number {
+  const starts = durations.map((_, i) => cutStartMs(durations, i + 1))
+  return starts.length ? starts.indexOf(nearest(ms, starts)) + 1 : 1
+}
+
+/** 막대 끝: 컷이 끝나는 시각에 `reachMs` 안으로 오면 붙고, 그 밖은 10ms씩. */
+export function pathEndAt(durations: readonly number[], startCut: number, ms: number, reachMs: number): number {
+  const start = cutStartMs(durations, startCut)
+  const ends = durations.map((duration, i) => cutStartMs(durations, i + 1) + duration - start).filter((end) => end > 0)
+  const end = ends.length ? nearest(ms, ends) : NaN
+  return Math.max(20, Math.min(10_000, Math.abs(end - ms) < reachMs ? end : Math.round(ms / 10) * 10))
+}
+
+/** 끝점을 끌 수 있는 이펙트 모양: 닫아도 점이 셋은 남아야 합니다. */
+export const canPullEnd = (work: PathWork): boolean => !isTimed(work.use) && work.points.length > (work.closed ? 2 : 3)
+
+/** 끝점을 시작점에 놓으면 두 점을 합쳐 닫고(점 하나가 줄어듦), 닫힌 선에서 끌어내면 그 자리에 끝점이 생기며 열립니다. */
+export function pullEnd(work: PathWork, at: PathPoint, onStart: boolean): PathWork {
+  const open = work.closed ? work.points : work.points.slice(0, -1)
+  if (onStart) return work.closed ? work : { ...work, closed: true, points: open }
+  return { ...work, closed: false, points: [...open, { ...clampShapePoint({ x: Math.round(at.x), y: Math.round(at.y) }, work.canvas), tMs: open.length }] }
+}

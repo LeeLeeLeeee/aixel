@@ -64,7 +64,7 @@ const painted = (canvas: ReturnType<Page['locator']>) => canvas.evaluate((el: HT
   return n
 })
 
-test('4-5: 오른쪽은 새 에셋 양식만, 내보내기·팔레트·경로·묶음·몸 틀·자세·동작·정리는 위쪽 탭', async () => {
+test('4-5: 오른쪽은 새 에셋 양식만, 내보내기·팔레트·몸 틀·자세·동작·정리는 위쪽 탭', async () => {
   await withApp('tabs', async () => {}, async (page) => {
     // W66 (U6b): the form is its own screen, opened from 「새 에셋 만들기」.
     const side = page.locator('.new-screen')
@@ -73,8 +73,8 @@ test('4-5: 오른쪽은 새 에셋 양식만, 내보내기·팔레트·경로·�
     for (const selector of ['.export-card', '.pal-card', '.mannequin-card', '.cleanup-card']) await expect(side.locator(selector)).toHaveCount(0)
     await button(page, '그만두기').click()
     await expect(tab(page, /^에셋 0/)).toHaveAttribute('aria-selected', 'true')
-    const cards: [string, string][] = [['내보내기', '.export-card'], ['팔레트', '[aria-label="팔레트"]'], ['경로', '[aria-label="경로"]'],
-      ['스킬 그림 묶음', '[aria-label="스킬 그림 묶음"]'], ['몸 틀', '.mannequin-plan-row:first-child'], ['자세·동작', '[aria-label="기본 동작"]'], ['정리', '.cleanup-card']]
+    const cards: [string, string][] = [['내보내기', '.export-card'], ['팔레트', '[aria-label="팔레트"]'],
+      ['몸 틀', '.mannequin-plan-row:first-child'], ['자세·동작', '[aria-label="기본 동작"]'], ['정리', '.cleanup-card']]
     for (const [name, selector] of cards) {
       await tab(page, name).click()
       await expect(tab(page, name)).toHaveAttribute('aria-selected', 'true')
@@ -205,8 +205,8 @@ test('4-3, 4-4: 템플릿 카드는 그림과 이름이 한 카드 안, 시작 �
 
 test('4-7: 묶음에 저장 안 한 고친 것이 있으면 주황 단추는 「판으로 저장」, 단추 자리는 그대로', async () => {
   await withApp('set-save', async (lib) => { await createEffectSet(lib, { template: 'fireball', name: '불덩이' }) }, async (page) => {
-    await tab(page, '스킬 그림 묶음').click()
-    await page.getByRole('region', { name: '스킬 그림 묶음' }).getByRole('button', { name: '불덩이', exact: true }).click()
+    // 묶음은 탭 없이 에셋 목록의 한 줄입니다.
+    await page.getByRole('row').getByRole('button', { name: '불덩이', exact: true }).click()
     const head = page.locator('.effect-set-head')
     const save = head.getByRole('button', { name: '판으로 저장', exact: true })
     const send = head.getByRole('button', { name: '게임에 보내기', exact: true })

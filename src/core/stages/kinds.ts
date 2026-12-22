@@ -12,7 +12,7 @@ import { createAsset, openAsset, type AssetHandle } from '../asset'
 import { framePng, holderPicture } from '../kinds/run'
 import { effectCutHasDrawing, effectCutMark, hasPixels } from '../kinds/effectBetween'
 import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
-import { encodePng } from '../png'
+import { decodePng, encodePng } from '../png'
 import type { EffectFramesView } from '../../shared/effectStage'
 import type { PixelDocument } from '../methods/pixel/document'
 import type { BlobRef } from '../blobs'
@@ -337,10 +337,22 @@ export function posesPointsCheck(def: StageDef, finish: KindFinish | null | unde
   }]
 }
 
+/** The confirmed icon's length as the pose check measures it (kinds_item.py icon_length), or null without a grip. */
+async function iconLength(asset: AssetHandle, icon: PixelDocument): Promise<number | null> {
+  if (icon.finish?.kind !== 'item' || !icon.finish.grip) return null
+  const { grip } = icon.finish
+  const { width, data } = decodePng(await framePng(asset, icon))
+  let length = 0
+  for (let i = 0; i < data.length / 4; i++) {
+    if (data[i * 4 + 3] === 255) length = Math.max(length, Math.hypot(i % width - grip.x, Math.floor(i / width) - grip.y))
+  }
+  return length || null
+}
+
 /** What the kind panel beside the picture shows. `finish`: the draft's values, or the latest version's without a draft. */
 export async function kindPanelView(
   asset: AssetHandle, def: StageDef, saved: KindArtifacts | undefined, firstRun: boolean, finish: KindFinish | null,
-  more: Pick<KindPanelView, 'lastFinishEdit' | 'lastFinishEditId' | 'firstCut'>, document?: PixelDocument
+  more: Pick<KindPanelView, 'lastFinishEdit' | 'lastFinishEditId' | 'firstCut'>, document?: PixelDocument, icon?: PixelDocument
 ): Promise<KindPanelView | undefined> {
   if (!def.kindPanel) return
   const request = await readKindRequest(asset)
@@ -356,6 +368,10 @@ export async function kindPanelView(
     ...(tile && { tileSettings: tile.settings, found: saved?.found }),
     ...(tile && document?.finish && tile.settings.kind !== 'wall' && {
       tileCuts: await Promise.all(document.frames.map(async ({ id }) => ({ id, preview: pngUrl(await framePng(asset, document, id)) })))
+    }),
+    ...(def.kindPanel === 'poses' && document && {
+      poseCuts: await Promise.all(document.frames.map(async ({ id }) => ({ id, preview: pngUrl(await framePng(asset, document, id)) }))),
+      iconLength: icon ? await iconLength(asset, icon) : null
     }),
     ...(def.kindPanel === 'layers' && document && request && { layered: await layeredStageView(asset, def.id, document, request) }),
     ...(def.kindPanel === 'tile-motion' && document && { tileMotion: await tileMotionView(asset, document, saved) }),

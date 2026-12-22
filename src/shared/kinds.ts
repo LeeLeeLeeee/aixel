@@ -267,6 +267,9 @@ export interface KindPanelView {
   /** 05 아이템: the item is held, so its grip can be set even while it is empty. */
   held?: boolean
   holder?: { name: string; base?: HolderPicture; facings?: Partial<Record<HolderFacing, HolderPicture>> }
+  /** 06 자세: the document's cuts, and the confirmed icon's length from its grip to its far end (null: not readable). */
+  poseCuts?: { id: string; preview: string }[]
+  iconLength?: number | null
   /** Why the newest draft edit is the finishing values one 「되돌리기」 takes back (its reason), or null when the newest
    * edit is something else or there is none. */
   lastFinishEdit?: string | null
