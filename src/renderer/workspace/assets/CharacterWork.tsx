@@ -32,6 +32,7 @@ import { isMotionStage, isPictureRigIssue, motionPictureWords } from '../../../s
 import { characterTaskGroups, designTabs, type CharacterTabState } from '../characterTabs'
 import { WorkspaceFrame } from '../WorkspaceFrame'
 import { arrangeChecks, blockCheck } from '../checkList'
+import { waitWords } from '../runWaitWords'
 import type { CharacterNavigation, WorkspaceCheck, WorkspaceCommand, WorkspaceTask } from '../contract'
 import type { TimelineRow } from '../timeline/types'
 import { SendStep } from './SendStep'
@@ -1543,7 +1544,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
     // Once the motion is to be built again (a new 기준), only its build is asked again; cut requests on the old draft are moot.
     const moot = needsFrames && !(endedTask?.kind === 'stage' && !endedTask.drawCuts)
     const again: WorkspaceCommand | null = !ended || !shownView || !endedTask || moot || (endedTask.kind === 'redo' && endedTask.fillFrom) ? null
-      : (ended.end === 'failed' || savedSheet) && ended.run.worker.type === 'cli' ? { id: 'again', label: savedSheet ? '저장한 시트로 다시 처리' : '다시 요청', disabledWhy: rescueWhy,
+      : (ended.end === 'failed' || savedSheet) && ended.run.worker.type === 'cli' ? { id: 'again', label: savedSheet ? waitWords.button('저장한 시트로 다시 처리') : '다시 요청', disabledWhy: rescueWhy,
         run: () => void motionAct('다시 요청 보내는 중', async () => {
           const answer = await window.aixelRuns.retryRun(ended.run.runId)
           if (!answer.ok) throw new Error(answer.error)
@@ -1765,7 +1766,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
       slots.state = '캔버스보다 넓은 컷'
       slots.note = '이 동작의 캔버스만 넓힙니다. 몸과 발의 위치는 그대로입니다. 넓힌 뒤 저장한 시트로 빈 컷을 채울 수 있습니다.'
     } else if (available?.resize) {
-      slots.next = { id: 'fill', label: `저장한 시트로 다시 처리 · ${available.frameIds.length}컷`, disabledWhy: rescueWhy ?? runChoice.why,
+      slots.next = { id: 'fill', label: waitWords.button(`저장한 시트로 다시 처리 · ${available.frameIds.length}컷`), disabledWhy: rescueWhy ?? runChoice.why,
         run: () => void sendRedo(available.frameIds, false, '', available.runId) }
       slots.state = `크기가 다른 컷 ${cutWords(available.frameIds)}번`
       slots.note = [endedTask?.kind === 'redo' && endedTask.fillFrom && ended?.end === 'failed' && ended.run.failure?.detail,
@@ -1775,7 +1776,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
       if (fill && 'reason' in fill) slots.note = fill.reason
       if (available) slots.note = [failed, available.unverifiedRegions && '이전 기록이라 부위 변경 여부를 확인할 수 없습니다.',
         `${cutWords(available.frameIds)}번만 채웁니다. 받은 ${available.kept}컷은 그대로 둡니다. 새 그림을 만들지 않고 얼굴·손만 AI로 손질합니다.`].filter(Boolean).join(' · ')
-      slots.next = available ? { id: 'fill', label: `저장한 시트로 빈 컷 채우기 · ${available.frameIds.length}컷`, disabledWhy: rescueWhy ?? runChoice.why,
+      slots.next = available ? { id: 'fill', label: waitWords.button(`저장한 시트로 빈 컷 채우기 · ${available.frameIds.length}컷`), disabledWhy: rescueWhy ?? runChoice.why,
         run: () => void sendRedo(available.frameIds, false, '', available.runId) }
         : { id: 'redraw', label: `다시 그리기 · ${plan.redraw.length}컷`, disabledWhy: rescueWhy ?? runChoice.why,
         run: () => setAsk({ frameIds: plan.redraw, overwrite: false }) }

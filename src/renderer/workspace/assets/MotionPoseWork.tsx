@@ -270,6 +270,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
       {whole ? <>
         {drawnStage && <button disabled={busy} onClick={() => onPolish(drawnStage, '')}>그림 보기</button>}
         {undrawn > 0 ? <RunButton pick={pickAI} className="primary" label="자세 정하고 그리기" generations={undrawn}
+          note="「자세 잡기」와 큰 그림에만 씁니다. 부위 찾기와 손질은 Claude가 합니다."
           disabled={busy || !!workerWhy || seen !== view.hash} title={seen !== view.hash ? '원래 속도로 한 주기를 재생하세요' : workerWhy ?? undefined} onClick={() => void draw()} />
           : <button className="primary" disabled={busy || confirmed || seen !== view.hash}
             title={seen !== view.hash ? '원래 속도로 한 주기를 재생하세요' : undefined} onClick={() => void draw()}>{confirmed ? '자세 정함' : '바뀐 자세 정하기'}</button>}
