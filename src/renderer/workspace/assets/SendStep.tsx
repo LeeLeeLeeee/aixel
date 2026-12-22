@@ -75,7 +75,7 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
   const { gameId, gameName, picker } = useSendGame(root, assetId)
   const [preview, setPreview] = useState<ExportPreview | null>(null)
   const [finish, setFinish] = useState<AssetFinishView | null>(null)
-  const [reading, setReading] = useState(true)
+  const [reading, setReading] = useState<'foreground' | 'background' | null>('foreground')
   const [readError, setReadError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState<SendAttempt | null>(null)
   const [settingsError, setSettingsError] = useState<string | null>(null)
@@ -96,7 +96,8 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
   const reload = useCallback(async (background = false) => {
     if (!background) lastPlan.current = null
     const id = ++request.current
-    setReading(true)
+    // A file notification can supersede the save's read without making the old plan sendable.
+    setReading(current => background && current !== 'foreground' ? 'background' : 'foreground')
     const target = { root, assetId, gameId }
     const [result, settings] = await Promise.all([
       window.aixelExport.inspectCharacterSend(target).catch(failed),
@@ -112,7 +113,7 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
     setPreview(fresh)
     setReadError(result.ok ? null : result.error)
     setFinish(settings.ok ? settings.graph.finish ?? null : null)
-    setReading(false)
+    setReading(null)
   }, [root, assetId, gameId])
 
   useEffect(() => {
@@ -138,11 +139,11 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
   const completed = !!preview && preview.blockers.length === 1 && sentBlocker.test(preview.blockers[0])
   const stuck = preview?.blockers.find(reason => reason.startsWith(STAND_MISSING))
   const needsDirection = preview?.blockers.some(reason => reason.startsWith('방향 ') || reason.startsWith('부위 ') && reason.includes('방향 단계'))
-  const loading = reading && !preview
+  const loading = reading !== null && !preview
   const kind = sendActionKind(preview, attempt)
-  const canSend = !!preview && !sending && !editing && kind !== 'blocked'
-  const pending = sending || editing || queued !== null || (reading && !canSend)
-  const busy = pending || reading
+  const canSend = !!preview && !sending && !editing && reading !== 'foreground' && kind !== 'blocked'
+  const pending = sending || editing || queued !== null || (reading !== null && !canSend)
+  const busy = pending || reading !== null
   const changeHint = attempt?.kind === 'changed' && !attempt.error.startsWith(EXPORT_PLAN_CHANGED) ? attempt.error : null
   const error = readError ?? (attempt && (attempt.kind !== 'sent' && (attempt.kind !== 'failed' || recent <= attempt.previousExport)) ? attempt.error : null)
   const name = row ? row.label + (row.kind === 'motion' ? ' · 첫 컷' : '') : '보낼 그림'
@@ -190,7 +191,7 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
     if (!result.ok) setSettingsError(result.error)
   }
   const state = queued !== null ? '보낼 내용 확인 중' : sending ? '보내는 중' : editing ? '저장 중' : loading ? '읽는 중'
-    : readError ? '읽기 실패' : attempt?.kind === 'records-pending' ? '기록 오류'
+    : reading === 'foreground' ? '보낼 내용 확인 중' : readError ? '읽기 실패' : attempt?.kind === 'records-pending' ? '기록 오류'
       : completed ? `${recent}번째 묶음 보냄`
         : attempt?.kind === 'changed' ? '내용 변경' : kind === 'retry' ? '다시 시도'
           : stuck ? '막힘 · 서 있기 그림 확정 전' : kind === 'blocked' ? '보낼 수 없음'
@@ -201,7 +202,7 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
         : {
           id: 'send', pressKey, label: kind === 'retry' ? '다시 보내기' : '보내기', pending,
           disabledWhy: canSend ? null : preview?.blockers[0] ? blockerLabel(preview.blockers[0]) : '보낼 판을 읽어 주세요.',
-          run: () => reading && preview ? setQueued(preview) : send()
+          run: () => reading === 'background' && preview ? setQueued(preview) : send()
         }
 
   return <CharacterStageFrame root={root} navigation={navigation} onLibrary={onLibrary} legacy={null}
