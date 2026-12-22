@@ -238,6 +238,7 @@ async function motionUsers(dirs: string[]): Promise<Map<string, Set<string>>> {
         const settings = await readOptional<MotionSettings>(join(stages, stage.name, 'motion.json'))
         add(settings?.model?.motionId)
         add(settings?.aiPlan?.reference.motionId)
+        add(settings?.aiPlan?.pose?.motionId)
       }
     }
   }

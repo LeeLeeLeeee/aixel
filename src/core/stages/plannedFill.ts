@@ -82,7 +82,7 @@ async function savedSheet(asset: AssetHandle, stage: Stage, settings: MotionSett
       !sameSource(draft.origin.inputs[0], settings.source)) throw new Error('저장한 실행의 기준 그림이 다릅니다.')
   const plan = settings.aiPlan!
   const source = (await readPinned(asset, settings.source)).document
-  const base = await motionReferenceImage(asset, source)
+  const base = await motionReferenceImage(asset, source, settings.dir)
   const hash = sha256(encodePng(base))
   const targetMatches = (target: RunTarget) => target.assetId === asset.meta.assetId && target.stageId === stage.stageId
   const folder = join(work(asset, runId), 'pixels')

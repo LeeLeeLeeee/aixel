@@ -1,0 +1,139 @@
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { openAsset } from '../../src/core/asset'
+import { createLibrary, type Library } from '../../src/core/library'
+import { actLibraryDoc } from '../../src/core/mannequinLibrary'
+import { registerBuiltinMethods } from '../../src/core/methods'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
+import { documentHash, StageStore } from '../../src/core/stage'
+import { poseSession } from '../../src/core/stages/motionPose'
+import { acceptMotion, completeMotionCli, prepareMotionCli, prepareMotionRun } from '../../src/core/stages/motionRuns'
+import { motionStageId, openMotion, readMotion } from '../../src/core/stages/motions'
+import { savePlannedCuts, readPlanRules } from '../../src/core/stages/plannedMotion'
+import { processPicture } from '../../src/core/stages/picturePixels'
+import type { RunPicturePixels } from '../../src/core/stages/plannedRuns'
+import type { MotionDoc } from '../../src/shared/mannequinMotion'
+import type { RunTask, RunWorker } from '../../src/shared/runs'
+import { topDownPerson } from '../fixtures/topDownPerson'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
+
+const pythonPath = process.env.AIXEL_TEST_PYTHON!
+const options = { resourceRoot: resolve(__dirname, '../..'), pythonPath }
+const worker: RunWorker = { type: 'cli', choice: { tool: 'codex', model: null, account: null, effort: null } }
+const pixels: RunPicturePixels = (_asset, _stageId, _choice, input, services, signal) => processPicture(input, services, signal, {
+  locate: async (_, reference) => {
+    expect(reference).toBe(input.aiReference?.path)
+    return new Map(input.cuts.map(({ cutId }) => [cutId, [{ id: 'hand', part: 'hand' as const, box: { x: 0.4, y: 0.4, width: 0.2, height: 0.2 }, outline: [[0.42, 0.42], [0.58, 0.42], [0.58, 0.58], [0.42, 0.58]] as [number, number][] }]]))
+  },
+  edit: async (_cut, draft) => draft
+})
+
+describe('W126 모형을 보고 새로 그리는 동작', () => {
+  let temp: string
+  let lib: Library
+  let assetId: string
+  let runs = 0
+  const target = () => ({ root: lib.root, assetId })
+  const stageOf = async (name: string) => {
+    const asset = await openAsset(lib, assetId)
+    return new StageStore<PixelDocument>(asset, motionStageId(asset.meta.motions[name]))
+  }
+
+  beforeAll(async () => {
+    registerBuiltinMethods()
+    temp = await mkdtemp(join(tmpdir(), 'aixel-w126-'))
+    lib = await createLibrary(join(temp, 'lib'), 'W126')
+    assetId = (await topDownPerson(lib)).assetId
+  }, 60_000)
+  afterAll(() => rm(temp, { recursive: true, force: true }))
+
+  async function run(name: string, task: RunTask) {
+    const stage = await stageOf(name)
+    const seen = await stage.hasDraft() ? documentHash((await stage.readDraft()).document) : null
+    const prepared = await prepareMotionRun({ target: { ...target(), stageId: stage.stageId }, task, worker, seenDraftHash: seen }, options)
+    const folder = join(temp, `run-${++runs}`)
+    await mkdir(folder, { recursive: true })
+    const cli = (await prepareMotionCli(prepared, folder))!
+    return { prepared, folder, cli, stage }
+  }
+
+  /** The fake AI paints the model sheet itself in the character's colour, one figure a cell. */
+  async function drawAndTake(name: string, task: RunTask) {
+    const { prepared, folder, cli } = await run(name, task)
+    const guide = decodePng(await readFile(join(folder, 'reference-02.png')))
+    const sheet = blankImage(guide.width, guide.height)
+    for (let y = 0; y < guide.height; y++) for (let x = 0; x < guide.width; x++) if (pixelAt(guide, x, y) !== '#ffffff') setPixel(sheet, x, y, '#e0a458')
+    await writeFile(join(folder, 'out', 'candidate-1.png'), encodePng(sheet))
+    const result = await completeMotionCli(prepared, folder, '', () => {}, undefined, `w126-${runs}`, pixels)
+    await acceptMotion(prepared, result!, `w126-${runs}`)
+    return cli
+  }
+
+  async function walk(name: string) {
+    const made = await poseSession(target(), { type: 'create', name, request: '', template: 'humanoid-walk' }, options)
+    return poseSession(target(), { type: 'draw', id: made.view!.id, hash: made.view!.hash }, options)
+  }
+
+  it('부위 없이 04와 07 그림만으로 세 방향 동작을 등록한다', async () => {
+    const session = await walk('걷기')
+    expect(session.directions.map(({ dir, ready, drawable, redrawn }) => [dir, ready, !!drawable, !!redrawn])).toEqual([
+      ['s', false, true, true], ['e', false, true, true], ['n', false, true, true], ['w', false, false, false]
+    ])
+    const doc = session.view!.document as MotionDoc
+    const settings = await Promise.all(['걷기', '걷기-e', '걷기-n'].map(async (name) => readMotion(await stageOf(name))))
+    expect(settings.map(({ source }) => source.stageId)).toEqual(['04-touch', '07-directions', '07-directions'])
+    expect(settings.map(({ dir, of }) => [dir, of])).toEqual([[undefined, undefined], ['e', '걷기'], ['n', '걷기']])
+    for (const { aiPlan } of settings) {
+      expect(aiPlan!.cuts.map(({ cutId, durationMs }) => [cutId, durationMs])).toEqual(doc.cuts.map(({ id, ms }) => [id, ms]))
+      expect(aiPlan!.cuts.map(({ supportFoot }) => supportFoot)).toEqual(['left', 'left', 'left', 'right', 'right', 'right'])
+    }
+    // The same poses, in each view's own words.
+    const [front, side, back] = settings.map(({ aiPlan }) => aiPlan!.cuts[0].poseText)
+    expect(front).toContain('화면 오른쪽 발로 디딤')
+    expect(side).toContain('먼 쪽 발로 디딤')
+    expect(back).toContain('화면 왼쪽 발로 디딤')
+  }, 60_000)
+
+  it('시트 한 장을 기준 그림과 모형 시트만 주고 요청하고, 받은 컷에 발 줄이 남는다', async () => {
+    const cli = await drawAndTake('걷기', { kind: 'stage' })
+    expect(cli.images!.map((file) => file.split('/').at(-1))).toEqual(['reference-01.png', 'reference-02.png'])
+    expect(cli.prompt).toContain('가로 3칸, 세로 2칸')
+    expect(cli.prompt).toMatch(/1 화면 오른쪽 발로 디딤, 화면 왼쪽 발은/)
+    expect(cli.prompt).not.toMatch(/\{\{|undefined/)
+    const stage = await stageOf('걷기')
+    const view = await openMotion({ ...target(), stageId: stage.stageId })
+    expect(view.frames).toHaveLength(6)
+    expect(view.aiPlan!.stale).toEqual([])
+    const n = await run('걷기-n', { kind: 'stage' })
+    expect(n.cli.prompt).toContain('얼굴은 보이지 않습니다')
+  }, 60_000)
+
+  it('자세를 고쳐 다시 확정하면 그 컷만 다시 그리기를 기다리고 그림은 남는다', async () => {
+    const list = await poseSession(target(), { type: 'list' }, options)
+    const id = list.copies.find(({ name }) => name === '걷기')!.id
+    const open = await poseSession(target(), { type: 'open', id }, options)
+    const doc = open.view!.document as MotionDoc
+    const cut = doc.cuts[1].id
+    const pose = { ...doc.keys[cut].pose, 'head.nod': 20 }
+    const edited = await actLibraryDoc(lib, 'motion', id, { type: 'edit', hash: open.view!.hash, reason: '고개', document: { ...doc, keys: { ...doc.keys, [cut]: { ...doc.keys[cut], pose } } } })
+    await poseSession(target(), { type: 'draw', id, hash: edited.hash }, options)
+    const stage = await stageOf('걷기')
+    const view = await openMotion({ ...target(), stageId: stage.stageId })
+    expect(view.aiPlan!.stale).toEqual([cut])
+    expect(view.frames).toHaveLength(6)
+    const cli = await drawAndTake('걷기', { kind: 'redo', redo: { kind: 'cuts', frameIds: [cut], reason: '고개를 더 숙임' } })
+    expect(cli.prompt).toContain('고칠 점: 고개를 더 숙임')
+    expect((await openMotion({ ...target(), stageId: stage.stageId })).aiPlan!.stale).toEqual([])
+  }, 60_000)
+
+  it('컷을 더하거나 빼는 일은 자세 화면에서만 한다', async () => {
+    const stage = await stageOf('걷기')
+    const { aiPlan } = await readMotion(stage)
+    await expect(savePlannedCuts({ ...target(), stageId: stage.stageId }, aiPlan!.cuts.slice(1), readPlanRules(options.resourceRoot))).rejects.toThrow('자세 화면에서')
+  })
+})

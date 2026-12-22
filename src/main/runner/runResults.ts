@@ -34,6 +34,7 @@ import { directionPictures, FRAME_SHEET_STAGES, frameSheet, pngUrl, sheetPreview
 import { assertCleanupPlan, scriptCleanupReview } from '../../core/stages/cleanupReview'
 import { drawnBeforeDocument, drawnJob } from '../../core/stages/drawnCuts'
 import { runRecordPath, type RunRecord } from '../../core/stages/plannedFill'
+import { readPoseSheet } from '../../core/stages/plannedRuns'
 import { exists, readJson, writeJsonAtomic } from '../../core/fsx'
 import { hashJson, sha256 } from '../../core/hash'
 import { compareRigRedraw, takeRigRedraw } from '../../core/stages/rigRedraw'
@@ -509,6 +510,9 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     const floorWarnings = view.task.kind === 'redo' && view.task.fillFrom ? (await readJson(runRecordPath(stage, runId)) as RunRecord).floorWarnings : undefined
     const fitWarnings = drawn ? await bridge.motionFitWarnings?.(stage, runId) : undefined
     const before = motion && !frameId ? mineDraft?.document ?? base : base
+    const after = motion && !frameId && bridge.motionAfterDocument
+      ? await bridge.motionAfterDocument(asset, view.target.stageId, runId, aiDraft.document) : aiDraft.document
+    const poseSheet = motion && !frameId ? await readPoseSheet(l.workDir) : null
     return {
       ...empty,
       ...(motion && view.task.kind === 'stage' && view.task.polish && {
@@ -533,8 +537,9 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
       rig,
       ...(finish ? { finish } : {}),
       beforePreview: await preview(drawn ? drawnBeforeDocument(before) : before, ctx),
-      afterPreview: await preview(motion && !frameId && bridge.motionAfterDocument
-        ? await bridge.motionAfterDocument(asset, view.target.stageId, runId, aiDraft.document) : aiDraft.document, ctx),
+      afterPreview: await preview(after, ctx),
+      ...(poseSheet && { poseSheet: { ...poseSheet, model: pngUrl(poseSheet.model), picture: pngUrl(poseSheet.picture),
+        frameIds: after.frames.map(({ id }) => id), width: after.width, height: after.height } }),
       ...(comparesJoints(view.target.stageId) ? { jointComparison: { before: rigSnapshot(base), after: rigSnapshot(aiDraft.document) } } : {}),
       ...(view.task.kind === 'stage' && view.task.rig ? { partPictures: await partPictures(base, aiDraft.document, view.task.rig.parts, ctx) } : {}),
       directionPictures: view.target.stageId === DIRECTIONS_STAGE ? await directionPictures(asset, aiDraft.document, await runSetup(asset, view)) : null,

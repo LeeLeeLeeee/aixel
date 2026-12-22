@@ -40,6 +40,7 @@ import { reconnectingWords, RUN_END_WORDS, runEndWords } from '../runEndWords'
 import { directionsToDraw, liveStop, motionRunEnd, pressEnd, pressResult, pressRun, pressStopStage, runEndWhy, stillAtMotionStart, type LeftResult } from './motionRunEnd'
 import { usePlanWork } from './usePlanWork'
 import { MotionPolishWork } from './MotionPolishWork'
+import { MotionCompareWork } from './MotionCompareWork'
 import { MotionPoseWork } from './MotionPoseWork'
 import { noIdleTemplate, type PoseSession } from '../../../shared/motionPose'
 import { useMotionSource, type MotionMaking } from './MotionSource'
@@ -232,6 +233,8 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
   const [historyTop, setHistoryTop] = useState<string | null>(null)
   const motionStage = place?.kind === 'motion' ? place.stageId : null
   const [handStage, handEdit] = useState<string | null>(null)
+  /** W126: the run whose result is looked at on the canvas instead of beside its model sheet. */
+  const [onCanvas, setOnCanvas] = useState<string | null>(null)
   const selectedMotion = read?.list.motions.find(({ stageId }) => stageId === motionStage)
   const polishStage = selectedMotion?.poseId ? selectedMotion : undefined
   useEffect(() => { handEdit(null) }, [motionStage])
@@ -1234,6 +1237,22 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
       reload={() => { clearReceiveErrors(); candidate.reload() }}
       receiveError={candidate.error || localStorage.getItem(readErrorKey) || localStorage.getItem(receiveKey)} />
   }
+  const drawnFrom = selectedMotion?.drawnFrom
+  const openPose = drawnFrom ? (): void => {
+    setBusy('자세 여는 중')
+    void window.aixelMotions.pose({ root, assetId }, { type: 'open', id: drawnFrom })
+      .then((session) => setPoses({ session, details: false }), (error: unknown) => setNote(messageOf(error)))
+      .finally(() => setBusy(null))
+  } : null
+  const poseSheet = waitingRun && onCanvas !== waitingRun.runId && !candidate.reading && !sendOpen ? candidate.result?.poseSheet : undefined
+  if (poseSheet && place.kind === 'motion') {
+    return <MotionCompareWork key={waitingRun!.runId} name={selectedMotion?.name ?? '동작'} result={candidate.result!} sheet={poseSheet}
+      view={motion?.stageId === motionStage ? motion : null} busy={busy} onPose={openPose}
+      takeWhy={candidate.picks === null ? `겹친 픽셀 ${candidate.picksMissing}개 고르기 먼저 · 그림 위에서 보기` : busy}
+      note={localStorage.getItem(receiveKey) ?? (note?.at === motionStage ? note.text : null)}
+      onBack={() => setPlace({ kind: 'new', name: selectedMotion?.direction?.of ?? selectedMotion?.name ?? '' })}
+      onCanvas={() => setOnCanvas(waitingRun!.runId)} onTake={() => void take()} onDiscard={() => void discard()} />
+  }
   if (place.kind === 'stage') return <CharacterStageContext.Provider value={navigation()}>{children}</CharacterStageContext.Provider>
   if (place.kind === 'blocks') {
     if (mapped && !tasks.stages.find(({ def }) => def.id === '04-touch')?.versions.length) {
@@ -1606,6 +1625,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
         {cleanupButton}
         {mapped || rebuild?.going ? null : <button type="button" className="ws-btn" disabled={!!busy || motionRun.stopping} onClick={() => void (pressed ? stopMaking(pressed.name) : cancel(motionRun.runId))}>취소</button>}
       </> : waitingRun ? <>
+        {result?.poseSheet && <button type="button" className="ws-btn" onClick={() => setOnCanvas(null)}>모형과 견주기</button>}
         <span className="wa-bar-text">후보{resultWords ? ` · 컷 ${resultWords}` : ''}</span>
         <OpacityControl label="후보" value={candidateOpacity} onChange={setCandidateOpacity} />
         {result?.overlaps.length ? <>
@@ -1628,6 +1648,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
         {handToggle}
         {keepButton}
       </> : <>
+        {openPose && <button type="button" className="ws-btn" disabled={!!rescueWhy} title={rescueWhy ?? undefined} onClick={openPose}>자세</button>}
         {plan.bar}
         {savedSheet && plan.next && <button type="button" className="ws-btn" disabled={!!plan.next.disabledWhy}
           title={plan.next.disabledWhy ?? undefined} onClick={plan.next.run}>그림 새로 만들기</button>}

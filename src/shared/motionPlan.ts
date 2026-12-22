@@ -2,6 +2,8 @@
  * W99 k4 동작 ②안: the AI plans a motion's cuts first (`AiMotionPlan`), a person edits the plan in the cut row, and only
  * 「그림 만들기」 draws one sheet from a frozen copy of it. The plan's limits come from `resources/stages/motion-plan.json`.
  */
+import type { MannequinFit } from './mannequin'
+
 /** One planned cut. `cutId` is the app's and never changes while the cut lives (order, time and words may). */
 export interface AiPlanCut {
   cutId: string
@@ -9,6 +11,38 @@ export interface AiPlanCut {
   poseText: string
   grounded: boolean
   supportFoot?: 'left' | 'right'
+  /** W126: the confirmed model pose the cut is drawn from (`PlanPose`). A changed pose waits on 「다시 그리기」. */
+  poseKey?: string
+}
+
+/** W126: the model poses a motion's sheet is drawn from, frozen when the pose was confirmed. */
+export interface PlanPose {
+  /** The confirmed 판 of the character's pose copy. */
+  motionId: string
+  version: number
+  /** The 모형 as this direction sees it, in the reference picture's cells. */
+  fit: MannequinFit
+  amount: number
+  /** The standing parts of each cut as confirmed: the library's 판 does not keep them. */
+  support: Record<string, string[]>
+  /** The row the standing sole is painted on. */
+  floor: number
+  /** A walk seen from behind is shown as its front view turned over: the standing leg must read lowest and longest. */
+  mirror?: true
+  /** The picture's own proportions; absent: a body the app cannot measure is drawn as the 모형 has it. */
+  size?: PoseSize
+}
+
+/** Scales of the model's groups (each about its own root), and the picture's landmarks in cells from the hip or neck. */
+export interface PoseSize {
+  body: number
+  arm: number
+  leg: number
+  /** Share of the model's hip-to-shoulder line at which the arms start. */
+  shoulder: number
+  /** Hip row above the floor at rest. */
+  hip: number
+  head: { width: number; height: number; x: number; bottom: number }
 }
 
 export interface PlanCheck { cutId: string; level: 'block' | 'note'; text: string; redrawReason?: string }
@@ -47,6 +81,8 @@ export interface AiMotionPlan {
   handKept?: string[]
   /** A fitted redraw with a missing touch-up. Editing a few cuts keeps the draft's original producer. */
   fillRunId?: string
+  /** W126: made from a confirmed model pose, whose sheet goes along with the drawing request. */
+  pose?: PlanPose
 }
 
 export type PlanProblem = { cutId: string | null; field: 'cuts' | 'durationMs' | 'poseText'; text: string }
@@ -80,7 +116,7 @@ export const planLength = (cuts: readonly AiPlanCut[]): number => cuts.reduce((s
  */
 export function planCutKey(cuts: readonly AiPlanCut[], index: number, loop: boolean): string {
   const at = (i: number): AiPlanCut | undefined => loop ? cuts[(i + cuts.length) % cuts.length] : cuts[i]
-  const look = (cut: AiPlanCut | undefined) => cut ? { id: cut.cutId, pose: cut.poseText.trim(), grounded: cut.grounded, foot: cut.supportFoot ?? null } : null
+  const look = (cut: AiPlanCut | undefined) => cut ? { id: cut.cutId, pose: cut.poseText.trim(), grounded: cut.grounded, foot: cut.supportFoot ?? null, ...(cut.poseKey && { key: cut.poseKey }) } : null
   const cut = cuts[index]
   const prev = cuts.length > 1 ? at(index - 1) : undefined
   const next = cuts.length > 1 ? at(index + 1) : undefined
