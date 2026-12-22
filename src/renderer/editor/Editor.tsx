@@ -1824,7 +1824,7 @@ export function Editor({
         ? { id: 'recut-guides', label: '돌아가서 다시 자르기', run: () => returnFromGuides(true) }
       : onStage ? { id: 'back', label: returnLabel, run: () => rig?.guidesEditable ? returnFromGuides() : onStage() }
         : view.commitWhy && character?.afterCommit ? character.afterCommit
-          : { id: 'commit', label: character?.commitLabel ?? '판 확정', run: () => commit(), disabledWhy: view.commitWhy }
+          : { id: 'commit', label: character?.commitLabel ?? '판 확정', run: () => commit(), pending: !view.commitWhy && !!character?.commitWait, disabledWhy: view.commitWhy ?? character?.commitWait ?? null }
   const stateText = confirmingDraft ? (reasonFor ? '확정 중' : '확인 창에서 「판 확정」 또는 「그만두기」를 선택하세요')
     : layerPaint ? `${tilePaint ? '움직임' : '레이어'}에 넣기 전` : fence.kind ? '울타리 ' + fence.shapes.length + (cutting ? ' · 자르는 중' : ' · 자르기 전') : reasonFor ? `그림 검토 · ${reasonFor}` : character?.state ?? (onStage ? view.stateText : view.commitWhy ?? view.stateText)
   // W81 F 자세 확인: the part tools come first; a task can keep only its own tools.

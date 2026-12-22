@@ -38,6 +38,7 @@ import { documentHash, StageStore } from '../../src/core/stage'
 import { drawnLayer } from '../../src/core/stages/drawnCuts'
 import { notePickStop, readPick } from '../../src/core/stages/motionPick'
 import { recordMotionReview, recordRigMotionChecks } from '../../src/core/stages/motions'
+import { MOTIONS_IPC } from '../../src/shared/motions'
 import { EDITOR_IPC } from '../../src/shared/api'
 import type { EditorAction } from '../../src/shared/editor'
 import { pauseIpc } from './taskFixture'
@@ -907,11 +908,17 @@ test('W81 F2: 동작 0개 → 자세만 보내기 → 첫 걷기 6컷 → 칠하
       await shot(page, '5-reopened')
       // Undo still reaches the stroke after reopening; back to the walk as built (the test pixel would get a
       // picture-check note before 걷기 확정).
+      const next = page.locator('.ws-next')
+      await expect(next).toHaveText('검토 요청 · AI')
+      const reading = await pauseIpc(app, MOTIONS_IPC.open)
       await page.getByRole('button', { name: /^되돌리기/ }).last().click()
       await expect.poll(draftHash).toBe(edited.before)
+      // While the motion is read again for the undone draft, 걷기 확정 cannot be pressed in place of 검토 요청.
+      await reading.wait()
+      await expect(next).toBeDisabled()
+      await reading.resume()
 
       // 4. The painted draft asks for a picture review first, then 걷기 확정; 게임에 보내기 is next.
-      const next = page.locator('.ws-next')
       await expect(next).toHaveText('검토 요청 · AI')
       await expect(page.locator('.ws-state')).toContainText('검토')
       await next.click()
@@ -1129,6 +1136,11 @@ test('W81 F2b: 검사 목록 · 자동 정리 · 고른 컷만 다시 요청 · 
         const was = await hashOf(motionStage())
         for (const [x, y] of [[32, 6], [33, 6], [31, 7]]) await dot(x, y)
         await expect.poll(() => hashOf(motionStage())).not.toBe(was)
+      }
+      // Changing cuts waits for every dot, so the review is asked on the draft they made (an older one is refused).
+      for (const cut of [0, 1]) {
+        await page.locator('.wt-cut').nth(cut).click()
+        await expect(page.locator('.wt-cut').nth(cut)).toHaveAttribute('aria-pressed', 'true')
       }
       await expect(next).toHaveText('검토 요청 · AI')
       await next.click()
