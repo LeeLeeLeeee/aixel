@@ -1,4 +1,4 @@
-import { isPortrait } from '../shared/initialPose'
+import { initialPoseBase, isPortrait } from '../shared/initialPose'
 import { CodedError } from './errorCauses'
 import { SendCheckError } from './sendCheckError'
 import { DIRECTIONS_STAGE, directionPartsStage, RIG_STAGE_LABELS, RIG_STAGES, type Direction } from '../shared/rig'
@@ -323,7 +323,7 @@ async function selectPixelBundle(asset: AssetHandle, version: VersionFile<unknow
   // B13: a character drawn from a T pose stands in the game in its T pose until a base-direction 대기 is confirmed. A
   // comparison bundle (migration) carries what the game already had, so it is not held back.
   const standing = standsInGame(found.map(({ latest, settings }) => ({ name: settings.request.name, confirmed: !!latest, direction: !!settings.dir })), baseMotions(doc))
-  if (requireStand && asset.meta.initialPose === 't' && !standing) blockers.push(STAND_MISSING)
+  if (requireStand && initialPoseBase(asset.meta.initialPose) === 't' && !standing) blockers.push(STAND_MISSING)
   // W56b: without a weapon part the grip falls back to the hand of the 「들고 있는 팔」.
   const rig = (rigDoc ?? doc).layers.find((layer): layer is RigPartLayer => layer.kind === 'rig-part')
   const held = rig ? asset.meta.heldArm ?? (await heldArmOf(asset, rig))?.arm ?? null : null

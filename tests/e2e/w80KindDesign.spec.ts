@@ -6,6 +6,8 @@ import type { Library } from '../../src/core/library'
 import { StageStore } from '../../src/core/stage'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { appendDesignCandidates } from '../../src/core/stages'
+import { createCharacter } from '../../src/core/stages/character'
+import { blankImage, decodePng, encodePng, setPixel } from '../../src/core/png'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import type { KindSettings } from '../../src/shared/kinds'
 import type { DesignRedrawView } from '../../src/shared/stages'
@@ -133,6 +135,81 @@ test('K02 소품 · 이펙트 목표 글, 버리고 그대로 확정, 재질에�
       await pick(page, 1)
       await expect(design(page)).toHaveCount(0)
       await expect(page.getByRole('navigation', { name: '고른 시안 흐름' })).toHaveCount(0)
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('상반신과 얼굴만 시안을 픽셀화해 받아 손질을 거쳐 PNG로 내보낸다', async () => {
+  test.setTimeout(180_000)
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('portrait')
+  try {
+    const lib = fixture.library
+    const cases = [
+      { name: '넓은 상반신', composition: { range: 'upper', face: 'covered', view: 'side' } },
+      { name: '무표식 얼굴', composition: { range: 'face', face: 'absent', view: 'front' } }
+    ] as const
+    const source = blankImage(320, 80)
+    for (let y = 12; y < 68; y++) {
+      for (let x = 12; x < 308; x++) setPixel(source, x, y, x < 160 ? '#8a3850' : '#355e76')
+    }
+    const sourcePng = encodePng(source)
+    const assets = await Promise.all(cases.map(async ({ name, composition }) => {
+      const { asset } = await createCharacter(lib.root, { name, composition, request: name, gameId: null })
+      await appendDesignCandidates({ root: lib.root, assetId: asset.meta.assetId, stageId: '01-design' }, [
+        { bytes: sourcePng, runId: 'design-run', tool: 'codex' }
+      ])
+      return asset
+    }))
+    const ai = await prepareFakeAi(workDir(fixture))
+    await ai.setPlan({ style: { pixelize: {} } })
+    const app = await launchTaskApp(fixture.userData, lib.root, ai.env)
+    try {
+      const page = await openPage(app)
+      for (const [index, { name, composition }] of cases.entries()) {
+        const asset = assets[index]
+        await button(page, name).click()
+        await pick(page, 1)
+        await openStage(page, /^픽셀화$/)
+        await expect(target(page)).toContainText('캔버스 64×64px')
+        const [candidateId] = Object.keys((await redrawView(page, lib.root, asset.meta.assetId)).candidates)
+        const preview = await page.evaluate(({ root, assetId, candidateId }) => window.aixelDesignRedraw.preview(
+          { root, assetId, stageId: '01-design' }, { candidateId, source: 'design' }
+        ), { root: lib.root, assetId: asset.meta.assetId, candidateId })
+        expect(preview).toMatchObject({ ok: true, view: { targetSize: { width: 64, height: 64 } } })
+        await next(page).click()
+        await expect(next(page)).toHaveText('받기 · 픽셀 단계로', { timeout: 60_000 })
+        const prompt = (await ai.styleCalls()).at(-1)!.prompt
+        expect(prompt).toContain('캔버스 안에 그림 전체를 맞추고')
+        expect(prompt).toContain(composition.face === 'covered' ? '가림' : '그리지 않습니다')
+        expect(prompt).not.toMatch(/기준 키|발 위치|바닥|시선과 표정/)
+        await next(page).click()
+        await expect(design(page)).toHaveCount(0, { timeout: 30_000 })
+        const received = Object.values((await redrawView(page, lib.root, asset.meta.assetId)).candidates)[0].pixelization.received
+        expect(received?.targetSize).toMatchObject({ kind: 'character', width: 64, height: 64 })
+        await expect.poll(() => new StageStore(asset, '01-design').listVersions()).toEqual([1])
+
+        await button(page, '받기').click({ timeout: 60_000 })
+        await button(page, '1판으로 확정').click()
+        await expect.poll(() => new StageStore(asset, '02-pixel').listVersions()).toEqual([1])
+        await page.getByRole('button', { name: /^정리/ }).click()
+        await button(page, '정리 없이 넘기기').click()
+        await button(page, '1판으로 확정').click()
+        await expect.poll(() => new StageStore(asset, '04-touch').listVersions()).toEqual([1])
+        const destination = join(workDir(fixture), `portrait-${index}.png`)
+        await app.evaluate(({ dialog }, file) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: file }) }, destination)
+        await button(page, 'PNG 내보내기').click()
+        await expect.poll(async () => (await readFile(destination).catch(() => Buffer.alloc(0))).length).toBeGreaterThan(0)
+        const output = decodePng(await readFile(destination))
+        const accepted = decodePng(await asset.blobs.get({ hash: received!.resultHash, ext: 'png' }))
+        expect(output).toMatchObject({ width: 64, height: 64 })
+        expect(output.data).toEqual(accepted.data)
+        if (index === 0) await button(page, '라이브러리').click()
+      }
     } finally {
       await app.close()
     }

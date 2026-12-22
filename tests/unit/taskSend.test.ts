@@ -462,29 +462,31 @@ describe('B13 묶음에 더하는 것', () => {
     expect((await manifest(standing)).goal).toBe('move')
   })
 
-  it('T자로 시작한 캐릭터는 기준 방향 대기 이름 동작을 확정해야 보내고, 묶음 옮기기는 막지 않는다', async () => {
-    const f = await fixture()
-    await setMeta(f, (meta) => { meta.initialPose = 't' })
-    expect((await f.preview()).blockers).toEqual([STAND_MISSING])
-    await expect(sendToGame(f.lib, f.assetId, 1)).rejects.toThrow(STAND_MISSING)
-    await f.drawDirections('ne')
-    await f.addMotion('서 있기-ne', { dir: 'ne', of: '서 있기' })
-    await f.addMotion(' Stand ', { draft: true })
-    expect((await f.preview()).blockers).toContain(STAND_MISSING)
-    const migrated = await writeExportBundle(f.lib, f.assetId, { migration: { dir: join(await tempDir(), 'bundle'), exportVersion: 1 } })
-    expect(migrated.exportJson.exportVersion).toBe(1)
+  it.each(['t', { base: 't', angles: { 'arm_l_up.spread': 80 } }] as const)(
+    'T자로 시작한 캐릭터(%j)는 기준 방향 대기를 확정해야 보내고, 묶음 옮기기는 막지 않는다', async (initialPose) => {
+      const f = await fixture()
+      await setMeta(f, (meta) => { meta.initialPose = initialPose })
+      expect((await f.preview()).blockers).toEqual([STAND_MISSING])
+      await expect(sendToGame(f.lib, f.assetId, 1)).rejects.toThrow(STAND_MISSING)
+      await f.drawDirections('ne')
+      await f.addMotion('서 있기-ne', { dir: 'ne', of: '서 있기' })
+      await f.addMotion(' Stand ', { draft: true })
+      expect((await f.preview()).blockers).toContain(STAND_MISSING)
+      const migrated = await writeExportBundle(f.lib, f.assetId, { migration: { dir: join(await tempDir(), 'bundle'), exportVersion: 1 } })
+      expect(migrated.exportJson.exportVersion).toBe(1)
 
-    await f.addMotion('IDLE')
-    expect((await f.preview()).blockers).toEqual([])
-    await setMeta(f, (meta) => { meta.initialPose = 'down' })
-    const other = await fixture()
-    expect((await other.preview()).blockers).toEqual([])
+      await f.addMotion('IDLE')
+      expect((await f.preview()).blockers).toEqual([])
+      await setMeta(f, (meta) => { meta.initialPose = 'down' })
+      const other = await fixture()
+      expect((await other.preview()).blockers).toEqual([])
 
-    // A 대기 already named on the 기준 그림 (an old motion) stands the character, as the 지도 reads it (standsInGame).
-    const tagged = await fixture((doc) => { doc.tags = [{ name: 'idle', from: doc.frames[0].id, to: doc.frames[0].id, direction: 'forward', repeat: 0 }] })
-    await setMeta(tagged, (meta) => { meta.initialPose = 't' })
-    expect((await tagged.preview()).blockers).toEqual([])
-  })
+      // A 대기 already named on the 기준 그림 (an old motion) stands the character, as the 지도 reads it (standsInGame).
+      const tagged = await fixture((doc) => { doc.tags = [{ name: 'idle', from: doc.frames[0].id, to: doc.frames[0].id, direction: 'forward', repeat: 0 }] })
+      await setMeta(tagged, (meta) => { meta.initialPose = 't' })
+      expect((await tagged.preview()).blockers).toEqual([])
+    }
+  )
 
   it.each(['top-down', 'side', 'quarter'] as const)('%s에서 옛 자동 그림자를 빼고 기준·방향 그림과 동작을 보낸다', async (camera) => {
     const addLegacy = async (doc: PixelDocument, asset: AssetHandle, empty = false) => {

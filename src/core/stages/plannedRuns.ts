@@ -1,3 +1,4 @@
+import { preserveCharacterComposition } from '../../shared/initialPose'
 /**
  * W99 k4 ②안: the runs of an AI-planned motion. 「계획 요청」 (`motionPlan`) answers words only; 「그림 만들기」 (the first
  * `stage` run) and 「다시 그리기」 (`redo` cuts) draw one sheet of the cuts sent and hand it to the shared pixel step.
@@ -167,7 +168,8 @@ export async function preparePlannedCli(prepared: PlannedPrepared, folder: strin
     // A confirmed 모형, when the character has one, goes along as a reference for the body's proportions.
     const model = await modelPicture(prepared.asset)
     if (model) await writeFile(join(folder, 'model.png'), model)
-    const prompt = await planPrompt(prepared.resourceRoot, settings, plan.reference.name, readPlanRules(prepared.resourceRoot), !!model, await heldArmLine(prepared.asset))
+    const rules = await planPrompt(prepared.resourceRoot, settings, plan.reference.name, readPlanRules(prepared.resourceRoot), !!model, await heldArmLine(prepared.asset))
+    const prompt = [rules, preserveCharacterComposition(prepared.asset.meta.composition)].filter(Boolean).join('\n\n')
     await writeFile(join(folder, 'prompt.txt'), prompt)
     return { images: [join(folder, 'base.png'), ...(model ? [join(folder, 'model.png')] : [])], imagesOnly: true, prompt }
   }
@@ -218,7 +220,8 @@ export async function preparePlannedCli(prepared: PlannedPrepared, folder: strin
   const { request } = settings
   const names = (files: string[]): string => files.map((file) => basename(file)).join(', ')
   const prompt = [
-    guide.trim().replace('{{generationLimit}}', String(generationLimit)), '',
+    guide.trim().replace('{{generationLimit}}', String(generationLimit)),
+    preserveCharacterComposition(prepared.asset.meta.composition),
     `확정한 기준 그림 ${base.image.width}×${base.image.height} · 부분 그림판에 특징별로 확대`,
     `등록 색 ${base.document.palette.join(', ')}`,
     run.features?.length ? `남길 특징(참고) ${JSON.stringify(run.features)}` : '',

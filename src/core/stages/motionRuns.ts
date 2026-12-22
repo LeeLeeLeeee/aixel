@@ -1,3 +1,4 @@
+import { preserveCharacterComposition } from '../../shared/initialPose'
 import { drawingLimit } from '../ai/drawingLimit'
 import type { SkippedCuts } from '../../shared/motionPlan'
 import { assetBodyTemplate, motionBodyNames } from '../../shared/bodyWords'
@@ -173,7 +174,7 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
     const generationKind = generation?.kind ?? settings.plan.kind
     const snapshot: PreparedMotionRun = {
       motion: true, asset, stage, settings, target, task, worker, draft, inputs, latestAtStart, generationKind,
-      aiDraft: null, prompt: guide, resourceRoot, pythonPath: options.pythonPath ?? 'python3'
+      aiDraft: null, prompt: [guide, preserveCharacterComposition(asset.meta.composition)].filter(Boolean).join('\n\n'), resourceRoot, pythonPath: options.pythonPath ?? 'python3'
     }
     if (task.kind === 'stage' && task.polish) {
       if (!tool || !settings.model) throw new Error('키를 확정한 동작에서 Claude 또는 Codex를 골라 주세요.')
@@ -505,7 +506,7 @@ async function prepareDrawnCli(prepared: PreparedMotionRun, run: DrawnRun, folde
   const files = await writeDrawnFiles(asset, settings, source, document, await readDrawn(stage), run, folder, held)
   await python(prepared, folder, 'draw-sheet')
   const guide = await readFile(join(prepared.resourceRoot, 'resources', 'stages', 'motion-draw.md'), 'utf8')
-  const prompt = `${guide}\n\n${await drawnPrompt(asset, settings, document, run, files, held)}\n\n${drawingLimit(1)}`
+  const prompt = `${[guide, preserveCharacterComposition(asset.meta.composition)].filter(Boolean).join("\n\n")}\n\n${await drawnPrompt(asset, settings, document, run, files, held)}\n\n${drawingLimit(1)}`
   await writeFile(join(folder, 'prompt.txt'), prompt)
   return { prompt, references: await drawnReferences(folder) }
 }

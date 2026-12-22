@@ -198,7 +198,7 @@ export type StyleRedrawResult =
 
 export type KindPixelizationSize = { width: number; height: number; characterHeight?: undefined } & (
   | { kind: 'item'; longSide?: number }
-  | { kind: 'prop' | 'effect'; longSide?: undefined }
+  | { kind: 'prop' | 'effect' | 'character'; longSide?: undefined }
 )
 
 export type PixelizationTargetSize = PixelizationSize | KindPixelizationSize

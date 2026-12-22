@@ -1,5 +1,6 @@
 import { readFile, realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { preserveCharacterComposition } from '../shared/initialPose'
 import { RUN_TOOLS, type RunChoice } from '../shared/runs'
 import { DEFAULT_PIXELIZATION_TOOL, pixelizationChoice, type PixelizationDisplay, type PixelizationRequest, type StyleImageRef } from '../shared/styles'
 import { decodePng, encodePng } from '../core/png'
@@ -64,7 +65,7 @@ export async function pixelizeStyle(
         return { ...await asset.blobs.put(bytes, 'png'), ext: 'png', width, height, name }
       }
       const prompt = await readFile(join(resourceRoot, 'resources/stages/picture-character.md'), 'utf8')
-        + JSON.stringify({ style: style?.pixelization, description: style?.description,
+        + '\n' + preserveCharacterComposition(asset.meta.composition) + '\n' + JSON.stringify({ style: style?.pixelization, description: style?.description,
           features: features.map(({ id, name, note, box }) => ({ id, name, note, box })) })
       const picture = input.source === 'improved' ? source : await cachedPicture(hashJson([design.hash, prompt]), async () => {
         const drawing = await draw(asset.lib.root, prompt, [], cwd, options, signal, original,
@@ -103,7 +104,7 @@ export async function pixelizeStyle(
     progress('색 확인 중')
     const { image, palette } = converted
     const size = target.kind ? measureKindDraft(image, target, palette) : target
-    const { prompt, timeoutSeconds } = await pixelizationPrompt(resourceRoot, size, palette, style?.pixelization, features)
+    const { prompt, timeoutSeconds } = await pixelizationPrompt(resourceRoot, size, palette, style?.pixelization, features, false, asset.meta.composition)
     const draft: StyleImageRef = { ...await asset.blobs.put(converted.bytes, 'png'), ext: 'png', width: image.width, height: image.height, name: '앱 초안' }
     progress('손질 1/1')
     const final = await editPixels(asset, stageId, choice, cwd, signal, image, palette, [sourcePath],

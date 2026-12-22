@@ -216,7 +216,7 @@ export function mannequinDesignRule(file: string, composition?: CharacterComposi
 }
 
 export function standardDesignPoseRule(camera: 'side' | 'top-down' | 'quarter', composition?: CharacterComposition): string {
-  const direction = camera === 'side' ? '오른쪽을 보는 정확한 옆모습입니다. 가슴이나 몸통의 정면이 드러나는 사선 시점은 쓰지 않습니다.' : '지정한 방향을 따릅니다.'
+  const direction = camera === 'side' ? '정확한 옆모습입니다. 별도 방향이 없으면 오른쪽을 봅니다. 가슴이나 몸통의 정면이 드러나는 사선 시점은 쓰지 않습니다.' : '지정한 방향을 따릅니다.'
   const portrait = portraitView(composition)
   if (portrait) return portrait.direction
   return [

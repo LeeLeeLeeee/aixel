@@ -1,3 +1,4 @@
+import { preserveCharacterComposition, type CharacterComposition } from '../shared/initialPose'
 import { randomUUID } from 'node:crypto'
 import { copyFile, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -47,7 +48,8 @@ function pixelizationRules(config: string) {
 
 export async function pixelizationPrompt(
   resourceRoot: string, target: PixelizationTargetSize, palette: string[],
-  style: StylePixelization | undefined, features: Pick<StyleFeature, 'name' | 'note'>[], motion = false
+  style: StylePixelization | undefined, features: Pick<StyleFeature, 'name' | 'note'>[], motion = false,
+  composition?: CharacterComposition
 ): Promise<{ prompt: string; timeoutSeconds: number }> {
   const read = (name: string) => readFile(join(resourceRoot, 'resources', 'stages', name), 'utf8').then((text) => text.trim())
   const [config, template, edits, featureTemplate] = await Promise.all([
@@ -57,7 +59,7 @@ export async function pixelizationPrompt(
   const rules = pixelizationRules(config)
   const { timeoutSeconds } = rules
   const [kindRules, silhouette] = await Promise.all([
-    target.kind ? read(`pixelize-${target.kind}.md`) : '',
+    target.kind ? read(target.kind === 'character' ? 'pixelize-portrait.md' : `pixelize-${target.kind}.md`) : '',
     target.kind === 'item' || target.kind === 'prop' ? read('pixelize-silhouette.md') : ''
   ])
   const extras: Record<string, string> = !motion && !target.kind && rules.characterExtras
@@ -67,6 +69,8 @@ export async function pixelizationPrompt(
     canvasWidth: String(target.width),
     canvasHeight: String(target.height),
     characterHeight: String(target.characterHeight),
+    faceDetails: composition && composition.face !== 'visible' ? '' :
+      '시안에서 보이는 눈은 1×1이나 세로 1×2칸으로 시험하세요. 머리 그림자와 눈이 붙어 보이면 피부색 한 칸을 남기세요. 시선과 표정이 읽히면 잔선을 더하지 마세요.',
     palette: palette.join(', '),
     style: pixelStyleRules(rules.style, style, target.kind !== 'effect'),
     features: fillRules(motion ? '{{featureList}}' : featureTemplate, { featureList: features.map(({ name, note }) => `- ${name}${note ? ` — ${note}` : ''}`).join('\n') }),
@@ -74,7 +78,7 @@ export async function pixelizationPrompt(
     silhouette,
     edits
   }
-  return { prompt: fillRules(template, values), timeoutSeconds }
+  return { prompt: [fillRules(template, values), preserveCharacterComposition(composition)].filter(Boolean).join('\n\n'), timeoutSeconds }
 }
 
 export async function editPixels(
@@ -154,7 +158,7 @@ export function runPicturePixels(
     async locate(picture, referencePath) {
       const { rows, columns } = input
       const cuts = input.cuts.map(({ cutId, cell, poseText, supportFoot }) => ({ cutId, cell, poseText, supportFoot }))
-      const prompt = await read('picture-regions.md') + JSON.stringify({ rows, columns, cuts, features, reference })
+      const prompt = await read('picture-regions.md') + '\n' + preserveCharacterComposition(asset.meta.composition) + '\n' + JSON.stringify({ rows, columns, cuts, features, reference })
       const { timeoutSeconds } = pixelizationRules(await read('pixelize.json'))
       const images = [referencePath, picture]
       const review = (dir: string, files: string[]) => runPictureReview(choice, dir, signal, timeoutSeconds)({ prompt, images: files })
@@ -162,7 +166,7 @@ export function runPicturePixels(
       return parseRegionAnswer(text, cuts)
     },
     async edit(cut, draft, palette, images, allowed, differences) {
-      const request = await pixelizationPrompt(resourceRoot, { width, height, characterHeight }, palette, style, features, kind === 'motion')
+      const request = await pixelizationPrompt(resourceRoot, { width, height, characterHeight }, palette, style, features, kind === 'motion', asset.meta.composition)
       request.prompt += '\n\n' + await read('pixelize-parts.md') + JSON.stringify({ cell: cut.cell, pose: cut.poseText, allowed, reference, ...(reference && { differences }) })
       const tool = { ...choice, effort: choice.tool === 'agy' ? null : 'high' }
       if (kind !== 'motion' || tool.tool !== 'agy') {

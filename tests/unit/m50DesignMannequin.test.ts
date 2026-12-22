@@ -1,6 +1,6 @@
 import { openAsset } from '../../src/core/asset'
 import { characterView } from '../../src/core/partsToBody'
-import { drawPoseGuidePng } from '../../src/core/methods/pixel/mannequin'
+import { drawPoseGuidePng, standardDesignPoseRule } from '../../src/core/methods/pixel/mannequin'
 import { latestBodyPlan } from '../../src/shared/bodyPlan'
 import { initialArmAngles } from '../../src/shared/initialPose'
 import { readFile, writeFile } from 'node:fs/promises'
@@ -70,7 +70,7 @@ describe('M50 디자인에 그리기 자세 마네킹 붙이기', () => {
     expect(await restart(null)).toContain('초기 자세 · 팔 벌리기')
   })
 
-  it('끌어 정한 팔을 에셋에서 다시 읽어 자세 그림에 붙이고 자유 재요청에는 붙이지 않습니다', async () => {
+  it('끌어 정한 팔을 재요청에도 보내고 이유에서 자세를 바꾸면 그 이유를 우선합니다', async () => {
     const lib = await tempLibrary()
     const initialPose = { base: 'down', angles: { 'arm_l_up.raise': 45, 'arm_l_up.spread': 35, 'arm_l_lo.bend': 72 } } as const
     const { asset } = await createCharacter(lib.root, {
@@ -89,11 +89,29 @@ describe('M50 디자인에 그리기 자세 마네킹 붙이기', () => {
     expect(prompt).toContain(images[0].split('/').pop()!)
     expect(prompt).toContain('가이드 그림에 맞춰 두 팔과 팔꿈치의 각도를 유지합니다.')
     expect(prompt).toContain('눈, 코, 입과 얼굴 무늬를 그리지 않습니다.')
-    for (const reason of [null, '팔을 내립니다.']) {
+    for (const reason of [null, '망토를 빨간색으로 바꿉니다.', '팔을 내립니다.']) {
       const redo = { kind: 'restart', reason } as const
       const request = await (await design(reopened, { kind: 'redo', redo, design: { count: 1, fromCandidate: null } })).run()
-      expect(request.images).toEqual(reason ? [] : [expect.stringMatching(/-arm-pose\.png$/)])
+      expect(request.images).toEqual([expect.stringMatching(/-arm-pose\.png$/)])
+      if (reason) {
+        expect(request.prompt).toContain(reason)
+        expect(request.prompt).toContain('고칠 이유가 자세 변경을 요청하면 그 이유를 가이드보다 우선합니다.')
+      }
     }
+  })
+
+  it('비인간형의 기본 범위와 얼굴 설정은 사람 그림 지시를 추가하지 않는다', async () => {
+    const lib = await tempLibrary()
+    const { asset } = await createCharacter(lib.root, {
+      name: '배', request: '노 젓는 작은 배', gameId: null, bodyPlan: { id: 'vehicle', version: 1 },
+      initialPose: { description: '물 위에 떠 있음' }, composition: { range: 'full', face: 'visible' }
+    })
+    const { prompt } = await (await design(asset)).run()
+    expect(prompt).not.toMatch(/머리부터 발끝까지|얼굴 특징을 읽을 수 있게/)
+  })
+
+  it('정확한 옆모습의 오른쪽 기본값은 방향을 따로 정하면 적용하지 않는다', () => {
+    expect(standardDesignPoseRule('side')).toContain('정확한 옆모습입니다. 별도 방향이 없으면 오른쪽을 봅니다.')
   })
 
   it('예전 캐릭터는 표준 자세를 글로 보냅니다', async () => {

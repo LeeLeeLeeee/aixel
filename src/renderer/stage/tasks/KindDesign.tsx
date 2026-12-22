@@ -32,6 +32,7 @@ export function kindTargetWords(target: PixelizationTargetSize | null, longSide:
       const long = target.longSide ?? longSide
       return `캔버스 ${target.width}×${target.height}px · 긴 변 ${long ? `${long}px` : '계산 중'}`
     }
+    case 'character': return `캔버스 ${target.width}×${target.height}px`
     case 'prop': return `${target.width}×${target.height}px · 바닥선 맨 아래 줄`
     case 'effect': return `프레임 ${target.width}×${target.height}px · 첫 컷`
     default: return targetWords(target)

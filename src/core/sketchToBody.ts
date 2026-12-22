@@ -42,9 +42,6 @@ export function sketchToBody(png: Uint8Array, raw: unknown): { input: PartsInput
   })
 
   const front = structure.view === 'front'
-  const sideWord = (id: string) => id.replace(/(^|_)(left|right)(?=_|$)/gi, (_, start: string, side: string) =>
-    `${start}${side.toLowerCase() === 'right' ? 'near' : 'far'}`)
-  const stemOf = (id: string) => idOf(front ? sideWord(id) : id)
   // A far part's children belong to the far side even if their own names omit it.
   const removed = new Set((front ? [] : structure.parts).filter((p) => /(^|_)far(?=_|$)/i.test(p.id) || grey(parseHex(p.color.toLowerCase()))).map((p) => p.id))
   for (;;) {
@@ -54,12 +51,28 @@ export function sketchToBody(png: Uint8Array, raw: unknown): { input: PartsInput
   }
   const kept = structure.parts.filter((p) => !removed.has(p.id))
   if (!kept.length) throw new Error('가까운 쪽에서 읽을 부위가 없습니다')
+  const sides = new Map<string, 'near' | 'far'>()
+  const sideToken = /(^|_)(left|right|near|far)(?=_|$)/i
   if (front) {
-    const pairIds = new Set(kept.map((p) => stemOf(p.id)))
-    const paired = [...pairIds].filter((id) => /(^|_)(near|far)(?=_|$)/.test(id))
-    if (!paired.length || paired.some((id) => !pairIds.has(id.replace(/(^|_)(near|far)(?=_|$)/, (_, start: string, side: string) =>
-      `${start}${side === 'near' ? 'far' : 'near'}`)))) throw new Error('정면 그림의 좌우 부위를 모두 적어 주세요')
+    const pairs = new Map<string, (typeof kept)[number][]>()
+    for (const part of kept) {
+      if (!sideToken.test(part.id)) continue
+      const key = part.id.toLowerCase().replace(sideToken, '$1side')
+      const pair = pairs.get(key) ?? []
+      pair.push(part)
+      pairs.set(key, pair)
+    }
+    if (!pairs.size || [...pairs.values()].some((pair) => pair.length !== 2 || pair[0].id.toLowerCase() === pair[1].id.toLowerCase())) {
+      throw new Error('정면 그림의 좌우 부위를 모두 적어 주세요')
+    }
+    const horizontal = (part: (typeof kept)[number]) => part.joint[0] + part.tip[0]
+    for (const pair of pairs.values()) {
+      const [left, right] = pair.sort((a, b) => horizontal(a) - horizontal(b) || a.id.localeCompare(b.id))
+      sides.set(left.id, 'far')
+      sides.set(right.id, 'near')
+    }
   }
+  const stemOf = (id: string) => idOf(sides.has(id) ? id.replace(sideToken, '$1' + sides.get(id)) : id)
   const reserved = new Set(kept.map((p) => stemOf(p.id)))
   const used = new Set<string>(), firstId = new Map<string, string>()
   const parts: SketchPart[] = kept.map((source) => {
@@ -175,7 +188,8 @@ export function sketchToBody(png: Uint8Array, raw: unknown): { input: PartsInput
     usedBones.add(part.id).add(child.id)
   }
   const bodyParts: PartsPart[] = parts.map((p) => ({
-    id: p.id, label: p.source.label.replace(/^(가까운|먼)\s+/, ''), parent: p.parent, joint: p.id, bones: [p.id], cells: p.cells
+    id: p.id, label: p.source.label.replace(front && sides.has(p.source.id)
+      ? /^(?:(?:왼쪽|오른쪽|왼|오른|left|right|가까운|먼)[\s-]+)/i : /^(가까운|먼)\s+/, ''), parent: p.parent, joint: p.id, bones: [p.id], cells: p.cells
   }))
   const choices: Record<string, PartChoice> = {}
   for (const p of parts) {
