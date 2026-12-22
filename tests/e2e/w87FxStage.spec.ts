@@ -17,6 +17,7 @@ import { createMotion } from '../../src/core/stages/motions'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { EFFECT_FRAMES_STAGE } from '../../src/shared/kinds'
 import { layeredEffect, magicCircle } from '../fixtures/layeredEffects'
+import { pauseClock } from './pausedClock'
 
 const FX = '푸른 불꽃'
 const SIZE = 32
@@ -190,7 +191,7 @@ test('W87: 프레임 이펙트에서 바닥을 바꾸고 한 컷씩 넘기며 �
         await expect(heads.nth(5)).toHaveAttribute('aria-pressed', 'true')
         await button('다음 컷').click()
         await expect(heads.first()).toHaveAttribute('aria-pressed', 'true')
-        await page.clock.install()
+        await pauseClock(page)
         await button('재생').click()
         await page.clock.runFor(350)
         await expect(state).toHaveText('재생 중 · 컷 4')

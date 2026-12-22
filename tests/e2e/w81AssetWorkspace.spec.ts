@@ -50,6 +50,7 @@ import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { quarterBiped, quarterBipedStages } from '../fixtures/quarterBiped'
 import { openSheetSource, currentStage, expectMotion, expectNewMotion, openStage as openTab } from './w82Tabs'
 import { requirePrereqs } from './prereqs'
+import { pauseClock } from './pausedClock'
 
 requirePrereqs('python', 'onboarding')
 
@@ -706,10 +707,7 @@ test('W81 F3: 3D 장면에서 고른 방향과 컷을 픽셀 디자인 원본으
           await expect(info).toContainText('서 · 컷 1/2')
           await press('이전 컷')
           await expect(info).toContainText('서 · 컷 2/2')
-          // 멈춰 두지 않으면 누르고 고르는 데 걸린 실제 시간만큼도 재생이 나아간다.
-          const now = Date.now()
-          await page.clock.install({ time: now })
-          await page.clock.pauseAt(now + 60_000)
+          await pauseClock(page)
           await page.getByLabel('재생 속도').selectOption('0.5')
           await press('재생')
           await page.clock.runFor(150)
