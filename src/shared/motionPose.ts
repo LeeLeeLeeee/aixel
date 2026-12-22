@@ -16,6 +16,7 @@ export interface PoseCopy {
   request: string
   version?: number
   origin?: string
+  /** The motion this copy takes the place of: its sheet stage, or (`replacesWalk`) the old walk it is confirmed over. */
   legacyStage?: string
   confirmed?: Pick<MotionCut, 'id' | 'support' | 'held'>[]
   amounts?: Partial<Record<Direction, number>>
@@ -44,10 +45,14 @@ export function cutFit({ sideWalk, newWalk, ...fit }: MannequinFit): MannequinFi
   return sideWalk ? { ...fit, view: { ...fit.view, elevation: sideWalk.elevation } } : { ...fit, ...(newWalk && { newWalk }) }
 }
 
+/** W117: a walk made again with the new look. It is confirmed in the old walk's own stage, unlike a moved sheet. */
+export const replacesWalk = (copy: PoseCopy): boolean => !!copy.legacyStage && !!copy.frontWalk
+
 export type PoseAction =
   | { type: 'list' }
   | { type: 'create'; name: string; request: string; source?: { id: string; version: number }; preset?: string; template?: string; values?: Record<string, number> }
   | { type: 'migrate'; name: string }
+  | { type: 'rewalk'; name: string }
   | { type: 'open' | 'preview' | 'discard'; id: string }
   | { type: 'resizeIdle'; id: string; hash: string; cuts: number }
   | { type: 'look'; id: string; dir: Direction; amount: number }

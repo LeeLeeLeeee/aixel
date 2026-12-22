@@ -1001,6 +1001,19 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
         } catch (error) { setNote(String(error)) }
       } })
   }
+  // W117: a walk from before the new look is made again in its own place.
+  const oldWalk = pathBase?.rewalk
+  const rewalk: WorkspaceCommand | undefined = oldWalk && {
+    id: 'rewalk', label: '새 걷기로 다시 만들기', disabledWhy: busy,
+    run: async () => {
+      if (oldWalk.edited && !window.confirm('손으로 고친 자세는 새 초안에 들어가지 않습니다. 새 걷기로 다시 만들까요?')) return
+      try {
+        const session = await window.aixelMotions.pose({ root, assetId }, oldWalk.poseId ? { type: 'open', id: oldWalk.poseId } : { type: 'rewalk', name: pathBase.name })
+        setPoses({ session, details: false })
+      } catch (error) { setNote(messageOf(error)) }
+    }
+  }
+  if (rewalk) motionMenu.splice(motions.length, 0, rewalk)
   if (draftMotion) motionMenu.push({ id: 'discard-draft', label: '초안 버리기', disabledWhy: discardWhy, run: () => void discardDraft() })
   const copyDirection = (dir: Direction, name: string): void => {
     if (!pathBase) return
@@ -1203,7 +1216,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
     onBack={() => { setPoses(null); void load() }} />
   if (polishStage?.poseId && motionTarget && handStage !== motionStage && !sendOpen) {
     return <MotionPolishWork key={polishStage.stageId} target={motionTarget} poseId={polishStage.poseId} name={polishStage.name}
-      view={motion?.stageId === motionStage ? motion : null} runs={runs} busy={busy} pick={runChoice} act={motionAct}
+      view={motion?.stageId === motionStage ? motion : null} runs={runs} busy={busy} pick={runChoice} act={motionAct} rewalk={rewalk}
       note={note?.at === motionStage ? note.text : undefined}
       open={openMotion} pose={session => setPoses({ session, details: false })}
       back={() => setPlace({ kind: 'new', name: polishStage.direction?.of ?? polishStage.name })}

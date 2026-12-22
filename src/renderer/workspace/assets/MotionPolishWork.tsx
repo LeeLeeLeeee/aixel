@@ -6,6 +6,7 @@ import { DIRECTION_WORDS } from '../../../shared/rig'
 import type { PolishJob, RunView } from '../../../shared/runs'
 import type { StageTarget } from '../../../shared/stages'
 import { RunButton, useRunChoice } from '../../common/RunChoice'
+import type { WorkspaceCommand } from '../contract'
 import type { RunReview } from '../../stage/useRunReview'
 import { partialPolish, pendingCuts, startPolish } from './startPolish'
 import './motionPolish.css'
@@ -26,6 +27,8 @@ interface Props {
   edit: (frameId: string) => void
   pose: (session: PoseSession) => void
   back: () => void
+  /** W117: only for a walk without the new look. */
+  rewalk?: WorkspaceCommand
   take: () => void
   reload: () => void
   discard: () => void
@@ -106,6 +109,7 @@ export function MotionPolishWork(props: Props) {
       <button disabled={!!busy} onClick={props.back}>‹ 동작</button>
       <strong>{name}</strong>
       <button disabled={!!busy || !session} onClick={() => session && props.pose(session)}>자세</button>
+      {props.rewalk && <button disabled={!!props.rewalk.disabledWhy} onClick={props.rewalk.run}>{props.rewalk.label}</button>}
       <span>› 다듬기 › 검토 › 확정</span>
       {view?.confirmedSame && <strong>{view.version}판 확정 · {view.versionReview}</strong>}
       {count > 0 && <span>받기 전 {count}방향</span>}

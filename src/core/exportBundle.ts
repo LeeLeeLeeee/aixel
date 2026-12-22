@@ -27,6 +27,7 @@ import { finishOn, sameFinish, type FinishSettings } from '../shared/finish'
 import { exportStageOf, readTileRequest } from './stages/kinds'
 import { findMotions, motionReference, sameSource, type MotionSettings } from './stages/motions'
 import { plannedGroundY } from './stages/plannedMotion'
+import { drawnVersion } from './stages/drawnCuts'
 import { heldArmOf } from './stages/heldArm'
 import { StageStore, type InputRef, type VersionFile } from './stage'
 import { body, changedCells } from './stages/pictures'
@@ -328,8 +329,8 @@ async function selectPixelBundle(asset: AssetHandle, version: VersionFile<unknow
   const rig = (rigDoc ?? doc).layers.find((layer): layer is RigPartLayer => layer.kind === 'rig-part')
   const held = rig ? asset.meta.heldArm ?? (await heldArmOf(asset, rig))?.arm ?? null : null
   const finish = finishOn(asset.meta.finish) ? asset.meta.finish : null
-  const motionSettings = motions.filter(({ exclusion }) => !exclusion).map(({ stage, settings }) => [stage.stageId, {
-    name: settings.request.name, drawn: settings.picture === 'drawn', ...motionLayoutSettings(settings)
+  const motionSettings = motions.filter(({ exclusion }) => !exclusion).map(({ stage, settings, latest }) => [stage.stageId, {
+    name: settings.request.name, drawn: drawnVersion(settings, latest!.document), ...motionLayoutSettings(settings)
   }])
   const omittedPriorMotions = asset.meta.rigConfigurations ? await previouslySentMotionsMissing(asset, names, target) : []
   const expectedVersions: ExpectedExportVersions = {
@@ -804,7 +805,7 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
       if (olderSource) olderSourceMotions.push(name)
       const { document } = latest
       const cutIds = document.frames.map(({ id }) => id)
-      const rigFields = await exportRigFields(document, cutIds, asset.blobs, held, settings.picture === 'drawn', partNames)
+      const rigFields = await exportRigFields(document, cutIds, asset.blobs, held, drawnVersion(settings, document), partNames)
       // The game reads partRig.groundY first; a motion without one takes its plan's or its 모형's ground row.
       const groundY = await plannedGroundY(asset, settings, latest) ?? (rigFields.partRig ? undefined : await modelGroundY(asset, settings, document, rigDoc))
       layout[name] = {
