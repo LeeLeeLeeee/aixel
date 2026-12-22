@@ -7,6 +7,8 @@ export type PoseCamera = 'side' | 'quarter' | 'top-down'
 export interface PoseCopy {
   /** Saved at creation. Older motions use the unmodified fit. */
   motionRest?: MannequinFit['motionRest']
+  /** W107: a walk made from the template since the front walk was settled. Older walks keep their look. */
+  frontWalk?: boolean
   id: string
   name: string
   request: string
@@ -26,9 +28,11 @@ export interface PoseSession {
   weapon: boolean
 }
 export function poseDirectionFit(session: PoseSession, direction: Pick<PoseDirection, 'dir' | 'fit'>): MannequinFit {
-  return direction.fit
+  const fit = direction.fit
     ? { ...direction.fit, motionRest: session.fit.motionRest }
     : fitFacing(session.fit, session.directions[0].dir, direction.dir)
+  const copy = session.copies.find(c => c.id === session.view?.id)
+  return copy?.frontWalk && direction.dir === 's' ? { ...fit, frontWalk: true } : fit
 }
 
 export type PoseAction =
