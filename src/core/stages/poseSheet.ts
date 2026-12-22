@@ -194,12 +194,32 @@ const about = (fit: MannequinFit, k: number, from: Point, to: Point): MannequinF
 
 type Place = (cut: number, part: string) => MannequinFit
 
-/** `placed`, with each cut whose head or trunk left the picture's side (a roll moves along, W133) shifted back into it. */
+interface Edges { left: number; right: number; top: number; bottom: number }
+
+/** The shift that brings low…high inside 0…size with a cell to spare, or as near as it goes when it is longer. */
+function into(low: number, high: number, size: number): number {
+  if (low >= 0 && high <= size) return 0
+  if (high - low > size - 2) return Math.round((size - low - high) / 2)
+  return low < 1 ? Math.ceil(1 - low) : high > size - 1 ? Math.floor(size - 1 - high) : 0
+}
+
+/** The edges of `parts` where `place` puts them. */
+function edgesOf(place: Place, model: PosedModel, cut: number, parts: readonly string[]): Edges {
+  const boxes = parts.map((id) => screenBounds(place(cut, id), only(model, [id])))
+  return {
+    left: Math.min(...boxes.map(({ left }) => left)), right: Math.max(...boxes.map(({ right }) => right)),
+    top: Math.min(...boxes.map(({ top }) => top)), bottom: Math.max(...boxes.map(({ bottom }) => bottom))
+  }
+}
+
+/** `placed`, kept inside the sheet's cell (W133). */
 export function posePlacer(pose: PlanPose, frames: PosedFrame[], { width, height }: { width: number; height: number }): Place {
   const place = placed(pose, frames)
+  if (!pose.size) return wholeInCell(pose, frames, { width, height }, place(0, ''))
+  // A cut whose head or trunk left the picture's side (a roll moves along) is shifted back into it.
   const shifts = frames.map(({ model, support }, cut) => {
     const limbs = [...limbsOf(model.template).values()].flatMap(({ parts }) => parts)
-    const lying = !support.length && pose.size && headTilt(pose, model) ? [headBounds(head(pose, model, place, cut))] : []
+    const lying = !support.length && headTilt(pose, model) ? [headBounds(head(pose, model, place, cut))] : []
     const across = (parts: string[]): { left: number; right: number; top: number; bottom: number } => {
       const boxes = [...parts.map((id) => screenBounds(place(cut, id), only(model, [id]))), ...lying]
       return { left: Math.min(...boxes.map(({ left }) => left)), right: Math.max(...boxes.map(({ right }) => right)), top: Math.min(...boxes.map(({ top }) => top)), bottom: Math.max(...boxes.map(({ bottom }) => bottom)) }
@@ -219,6 +239,43 @@ export function posePlacer(pose: PlanPose, frames: PosedFrame[], { width, height
     const { x, y } = shifts[cut]
     return x || y ? { ...fit, ground: { x: fit.ground.x + x, y: fit.ground.y + y } } : fit
   }
+}
+
+/**
+ * A 모형 drawn as fitted, whole in its cell. A cut in the air is moved, as the pixel step moves its picture. A standing
+ * one keeps its floor line, so where it reaches over the top the whole motion is drawn smaller, every cut alike.
+ */
+function wholeInCell(pose: PlanPose, frames: PosedFrame[], { width, height }: { width: number; height: number }, fit: MannequinFit): Place {
+  const floor = { x: fit.ground.x, y: pose.floor + 1 }
+  const cuts = frames.map(({ model, support }) => ({ ...screenBounds(fit, model), stands: support.length > 0 }))
+  const less = (length: number, size: number): number => length > size ? (size - 2) / length : 1
+  const k = Math.min(...cuts.flatMap(({ left, right, top, bottom, stands }) => [less(right - left, width),
+    !stands ? less(bottom - top, height) : top < 0 ? (floor.y - 1) / (floor.y - top) : 1]))
+  const small = cuts.map(({ left, right, top, bottom, stands }) => ({
+    left: floor.x + (left - floor.x) * k, right: floor.x + (right - floor.x) * k,
+    top: floor.y + (top - floor.y) * k, bottom: floor.y + (bottom - floor.y) * k, stands
+  }))
+  // A motion all in the air moves together first, so its body jumps no more than it has to.
+  const together = small.some(({ stands }) => stands) ? 0
+    : into(Math.min(...small.map(({ top }) => top)), Math.max(...small.map(({ bottom }) => bottom)), height)
+  const fits = small.map(({ left, right, top, bottom, stands }) => about(fit, k, floor, {
+    x: floor.x + into(left, right, width), y: floor.y + (stands ? 0 : together + into(top + together, bottom + together, height))
+  }))
+  return (cut) => fits[cut]
+}
+
+/** Whether each cut, at the character's own size, reaches past the canvas its picture must fit in. */
+export function cutsOutside(pose: PlanPose, frames: PosedFrame[], { width, height }: { width: number; height: number }): boolean[] {
+  const measured = !!pose.size
+  const place = measured ? posePlacer(pose, frames, { width, height }) : placed(pose, frames)
+  // Less than half a cell paints nothing.
+  const out = (low: number, high: number, size: number, moves: boolean): boolean => moves ? high - low > size + 1 : low < -0.5 || high > size + 0.5
+  return frames.map(({ model, support }, cut) => {
+    const body = edgesOf(place, model, cut, model.template.parts.map(({ id }) => id).filter((id) => !measured || id !== 'head'))
+    const top = measured ? Math.min(body.top, headBounds(head(pose, model, place, cut)).top) : body.top
+    const { left, right, bottom } = body
+    return out(left, right, width, !measured) || out(top, bottom, height, !measured && !support.length)
+  })
 }
 
 /** How each part of each cut is put on the picture: its group's own size, about the joint the group hangs from. */
@@ -343,7 +400,7 @@ function head(pose: PlanPose, model: PosedModel, place: Place, cut: number) {
   return { left: cx - width / 2, right: cx + width / 2, top: cy - height / 2, bottom: cy + height / 2, tilt }
 }
 
-function headBounds({ left, right, top, bottom, tilt }: Box): { left: number; right: number; top: number; bottom: number } {
+function headBounds({ left, right, top, bottom, tilt }: Box): Edges {
   const [cos, sin] = [Math.abs(Math.cos(tilt)), Math.abs(Math.sin(tilt))]
   const [cx, cy, rx, ry] = [(left + right) / 2, (top + bottom) / 2, (right - left) / 2, (bottom - top) / 2]
   // A rounded box reaches a little less than its corners.

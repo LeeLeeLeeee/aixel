@@ -27,7 +27,7 @@ import { stageAsset } from './character'
 import { drawnReference, latestReference, motionReferenceImage, motionStageId, readMotion, settingsPath, type MotionSettings } from './motions'
 import { planRows, POSE_EDIT, savePlan } from './plannedMotion'
 import { armReach } from './poseHands'
-import { drawPoses, measurePose, soleRow, type PosedFrame } from './poseSheet'
+import { cutsOutside, drawPoses, measurePose, soleRow, type PosedFrame } from './poseSheet'
 import { graphLock, versionRef } from './state'
 
 /** A foot this far (키 단위) off the floor, or ahead of the other, is said so. */
@@ -35,6 +35,9 @@ const LIFTED = 0.02
 const APART = 0.05
 /** W134: the trunk this far (°) from upright leans. */
 const LEANING = 10
+
+/** W133: said on the pose screen, before the AI draws a cut its canvas cannot hold. */
+export const OUTSIDE = '캔버스 밖으로 나감 · 그림이 잘릴 수 있으니 자세를 안으로 고쳐 주세요'
 
 /** The standing foot changes sides: the picture must keep whose turn it is. */
 export const isGait = (loop: boolean, support: readonly (readonly string[])[]): boolean =>
@@ -77,9 +80,10 @@ export async function poseSheetPictures(asset: AssetHandle, session: PoseSession
   const planned = await planPose(asset, session, 0, dir)
   if (!planned) throw new Error('방향 그림을 먼저 만들어 주세요.')
   const { document } = (await drawnReference(asset, dir))!
+  const outside = cutsOutside(planned.pose, planned.frames, document)
   return {
     sheet: drawPoses(planned.pose, planned.frames, document).map((image) => `data:image/png;base64,${encodePng(image).toString('base64')}`),
-    warnings: planned.frames.map(({ warnings }) => warnings)
+    warnings: planned.frames.map(({ warnings }, i) => outside[i] ? [...warnings, OUTSIDE] : warnings)
   }
 }
 
