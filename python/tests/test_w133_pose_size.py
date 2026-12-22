@@ -1,0 +1,83 @@
+"""W133: a bent cut of a motion drawn from the model is not a size error; a body drawn too small or large still is.
+
+fixtures/w133-attack: the base picture and the four reduced cuts of real 「공격」 sheets (W129, W131). Cut 3 bends down.
+roll28 is a real 「구르기」 of the same character: every cut is curled up, 0.54 to 0.61 of its height.
+"""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+import picture_pixels as pp
+import stage
+
+HERE = Path(__file__).parent
+RULES = json.loads((HERE.parents[1] / 'resources/stages/picture-pixels.json').read_text())
+HEIGHTS = dict(hero28=28, knight100=100, hooded43=43)
+ZOOM = 4
+
+
+def picture(name):
+    return Image.open(HERE / f'fixtures/w133-attack/{name}.png').convert("RGBA")
+
+
+class PoseSize(unittest.TestCase):
+    def size_off(self, name, scales=(1, 1, 1, 1), cuts=(1, 2, 3, 4), steady=True):
+        """The sheet with each cut's body drawn at its scale, on the row it stood on."""
+        base = picture(f'{name}-base')
+        w, h = base.size
+        sheet = Image.new("RGBA", (w * ZOOM * len(cuts), h * ZOOM))
+        for i, (cut, scale) in enumerate(zip(cuts, scales)):
+            drawn = picture(f'{name}-{cut}')
+            body = drawn.crop(drawn.getbbox())
+            body = body.resize([round(n * ZOOM * scale) for n in body.size], Image.Resampling.NEAREST)
+            sheet.paste(body, (w * ZOOM * i + (w * ZOOM - body.width) // 2, drawn.getbbox()[3] * ZOOM - body.height))
+        source = np.array(base)
+        spec = dict(kind="motion", width=w, height=h, characterHeight=HEIGHTS.get(name, 28), groundY=None, rows=1, columns=len(cuts),
+                    cuts=[dict(cell=i + 1, cutId=str(cut), grounded=True) for i, cut in enumerate(cuts)],
+                    palette=dict(colors=stage.suggested_palette(source, 32)), draftMethod="area", rules=RULES)
+        if steady:
+            spec["steady"] = {}
+        with tempfile.TemporaryDirectory() as folder:
+            result = pp.process(spec, source, np.array(sheet), Path(folder))
+        return [cut["sizeOff"] for cut in result["cuts"]]
+
+    def test_bent_cut_passes(self):
+        for name in HEIGHTS:
+            with self.subTest(name):
+                self.assertEqual(self.size_off(name), [False] * 4)
+
+    def test_rolling_cuts_pass_and_a_small_roll_is_caught(self):
+        self.assertEqual(self.size_off('roll28', steady=False), [True] * 4)
+        self.assertEqual(self.size_off('roll28'), [False] * 4)
+        self.assertEqual(self.size_off('roll28', (.8,) * 4), [True] * 4)
+
+    def test_bent_cut_drawn_again_alone_passes(self):
+        for name in HEIGHTS:
+            with self.subTest(name):
+                self.assertEqual(self.size_off(name, (1,), (3,)), [False])
+
+    def test_one_cut_drawn_too_small_or_large_is_caught(self):
+        # Too large is tried where the canvas has the room, on an upright cut: a bent one stands as tall as the character.
+        for name, cut, scale in (('hero28', 1, .75), ('hero28', 3, .75), ('hooded43', 1, .75), ('hooded43', 2, 1.3), ('hooded43', 3, .75)):
+            scales = [1] * 4
+            scales[cut - 1] = scale
+            with self.subTest(name, cut=cut, scale=scale):
+                self.assertEqual(self.size_off(name, scales), [i == cut - 1 for i in range(4)])
+
+    def test_whole_sheet_drawn_too_small_is_caught(self):
+        for name in ('hero28', 'hooded43'):
+            with self.subTest(name):
+                self.assertTrue(all(self.size_off(name, (.7,) * 4)))
+
+    def test_motion_without_a_model_keeps_the_height_rule(self):
+        for name in HEIGHTS:
+            with self.subTest(name):
+                self.assertEqual(self.size_off(name, steady=False), [False, False, True, False])
+
+
+if __name__ == '__main__':
+    unittest.main()

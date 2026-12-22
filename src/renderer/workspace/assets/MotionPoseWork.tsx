@@ -30,6 +30,9 @@ interface Props {
   onBack: () => void
 }
 
+/** 자세 잡기 runs whose end is not told yet, by pose copy: the screen can be left and opened again meanwhile (W133). */
+const asking = new Map<string, { runId: string; hash: string }>()
+
 export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack, onDirection, onPolish, pickAI }: Props) {
   const worker = { type: 'cli' as const, choice: pickAI.choice }
   const workerWhy = pickAI.why
@@ -50,11 +53,14 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
   const [byParts, useParts] = useState(false)
   const whole = drawnWhole(session) && !byParts
   const [prompt, write] = useState(copy.request)
-  const [runId, track] = useState('')
+  const [runId, track] = useState(asking.get(view.id)?.runId ?? '')
   const [asked, mark] = useState(false)
   const busy = saving || !!runId
   const timing = useRef<{ x: number; ms: number } | null>(null)
-  const [note, tell] = useState('')
+  const [note, setNote] = useState('')
+  /** The AI's whole answer behind the one-line result. */
+  const [answer, setAnswer] = useState('')
+  const tell = (text: string, full = '') => { setNote(text); setAnswer(full) }
   const [naming, name] = useState(false)
   const [details, more] = useState(initialDetails)
   const [locked, lock] = useState(true)
@@ -66,7 +72,8 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
   const [preview, show] = useState<MannequinPose | null>(null)
   const [pictures, render] = useState(directions)
   const [values, change] = useState(doc.from?.values ?? {})
-  const template = doc.from && templateById(doc.from.template)
+  // An older 판 keeps its own values; one this app no longer has starts from the newest.
+  const template = doc.from && (templateById(doc.from.template, doc.from.version) ?? templateById(doc.from.template))
   const canvas = useRef<HTMLCanvasElement>(null)
   const facing = useMemo(() => poseDirectionFit(session, source), [session, dir])
   const frames = useMemo(() => projectMotion(facing, doc, source.amount), [facing, doc, source.amount])
@@ -177,6 +184,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
         task: { kind: 'motionDraft', name: copy.name, request: prompt || copy.name, cuts: doc.cuts.length, loop: doc.loop, poseId: view.id }
       })
       if (!result.ok) throw new Error(result.error)
+      asking.set(view.id, { runId: result.run.runId, hash: view.hash })
       track(result.run.runId)
       tell('자세 잡기 대기')
     } catch (error) {
@@ -194,10 +202,13 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
       if (item.state === 'queued' || item.state === 'running') return tell(item.stopping ? '멈추는 중' : item.state === 'queued' ? '자세 잡기 대기' : '자세 잡는 중')
       const data = await window.aixelMotions.pose({ root, assetId }, { type: 'open', id: view.id })
       if (!live) return
+      const same = data.view?.hash === asking.get(view.id)?.hash
+      asking.delete(view.id)
       if (!data.view) return onBack()
       update(data)
       change((data.view.document as MotionDoc).from?.values ?? {})
-      tell(item.state === 'done' ? `자세 잡기 끝 · ${item.message ?? ''}` : `자세 잡기 안 됨 · ${item.failure?.reason ?? '취소'}`)
+      if (item.state === 'done') tell(same ? '자세 잡기 끝 · 바뀐 자세 없음' : '자세 잡기 끝', item.message ?? '')
+      else tell(`자세 잡기 안 됨 · ${item.failure?.reason ?? '취소'}`)
       track('')
     }, 600)
     return () => { live = false; clearInterval(timer) }
@@ -240,7 +251,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
   const status = whole ? '자세 정함' : directions[0].ready ? '자세 정함 · 다듬기에서 그림을 확정해 주세요' : '자세 정함 · 부위 판 대기'
   return <main className="motion-pose" aria-busy={busy}>
     <header>
-      <button disabled={busy} onClick={onBack}>‹ 동작</button>
+      <button disabled={saving} onClick={onBack}>‹ 동작</button>
       <strong>{copy.name} / 자세</strong>
       <span>한 주기 {motionLength(doc.cuts) / 1000}초 · {doc.loop ? '반복' : '한 번'} · {doc.cuts.length}컷
         {doc.hit && ` · 타격 컷 ${doc.cuts.findIndex(c => c.id === doc.hit!.cutId) + 1}`}</span>
@@ -303,6 +314,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
       {note}
       <button disabled={busy} onClick={() => request({ type: 'restoreCuts', id: view.id, hash: view.hash })}>등록한 컷 구성으로 되돌리기</button>
     </> : note || (confirmed ? status : whole ? '관절을 끌어 컷마다 자세를 고칩니다 · 오른쪽 모형 시트를 보고 AI가 모든 컷을 새로 그립니다' : '관절을 끌어 컷마다 자세를 고칩니다 · 놓으면 1배 초안이 바뀝니다')}{questions > 0 && ` · 물을 컷 ${questions}`}
+      {answer && <details className="mp-answer"><summary>AI 답 ▾</summary><p>{answer}</p></details>}
       {kept && <p>{kept} 걷기는 바꾸지 않고 지금 그림을 그대로 씁니다.</p>}</div>
     <div className="mp-stage">
       <div className="mp-model" style={{ aspectRatio: box.width / box.height }}>

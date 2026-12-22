@@ -1,6 +1,6 @@
 /**
- * W126: where the hands and the weapon's end are in a motion drawn from the model. Its pictures have no parts, so the
- * points are the model's own, on the picture's lengths. The drawing may differ a little; the game's motion screen moves them.
+ * W126: where the hands and the weapon's end are in a motion drawn from the model. Its pictures have no parts: a hand is
+ * where it was found in the drawing (W135), and the model says whose it is, how it turns and where an unseen one goes.
  */
 import { join } from 'node:path'
 import { Vector3 } from 'three'
@@ -14,13 +14,69 @@ import type { AssetHandle } from '../asset'
 import { weaponPose, weaponTipOf, type Grip, type RigFields } from '../exportRig'
 import { exists, readJson } from '../fsx'
 import type { PixelDocument, Point, RigPartLayer } from '../methods/pixel/document'
+import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
 import { rotate } from '../methods/pixel/rigSolve'
+import { pixelAt, type Rgba } from '../png'
 import { StageStore } from '../stage'
 import type { MotionSettings } from './motions'
 import { jointAt, LEVEL, poseFrames, posePlacer } from './poseSheet'
 
 const SIDES = { hand_l: 'left', hand_r: 'right' } as const
 type Hand = (typeof ARM_ENDS)[number]
+type HandPoints = Record<Hand, Point>
+
+/** Model hands nearer than this (키 단위) cannot tell whose the only hand in the picture is: it is the one in front. */
+const TOGETHER = 1 / 8
+
+/**
+ * Each cut's hands on its drawing. `found` has no order and its names differ by run, so the model's layout says whose
+ * each is. A hand not found keeps the model's place, moved as far as the drawing is off the model in the other cuts.
+ */
+export function drawnHands(cuts: readonly { model: HandPoints; nearer: Hand; found?: readonly Point[] }[], height: number): HandPoints[] {
+  const [left, right] = ARM_ENDS
+  const minus = (a: Point, b: Point): Point => ({ x: a.x - b.x, y: a.y - b.y })
+  const far = (a: Point, b: Point): number => (a.x - b.x) ** 2 + (a.y - b.y) ** 2
+  const taken = cuts.map(({ model, found = [] }): Partial<HandPoints> => {
+    const pairs = found.flatMap((a) => found.filter((b) => b !== a).map((b) => ({ [left]: a, [right]: b }) as HandPoints))
+    const cost = (pair: HandPoints): number => far(pair[left], model[left]) + far(pair[right], model[right])
+    return pairs.length ? pairs.reduce((best, pair) => cost(pair) < cost(best) ? pair : best) : {}
+  })
+  const middle = (values: number[]): number => {
+    const sorted = values.sort((a, b) => a - b)
+    return sorted.length ? (sorted[(sorted.length - 1) >> 1] + sorted[sorted.length >> 1]) / 2 : 0
+  }
+  /** How far the drawn hand is off the model's. One never found takes the other's height only: arms may both be drawn closer in. */
+  const shift = (id: Hand): Point => {
+    const off = (hand: Hand): Point[] => taken.flatMap((hands, i) => hands[hand] ? [minus(hands[hand], cuts[i].model[hand])] : [])
+    const own = off(id)
+    const heights = own.length ? own : off(id === left ? right : left)
+    return { x: middle(own.map(({ x }) => x)), y: middle(heights.map(({ y }) => y)) }
+  }
+  const moved = (id: Hand, i: number, by: Point): Point => ({ x: cuts[i].model[id].x + by.x, y: cuts[i].model[id].y + by.y })
+  const pairShift = { [left]: shift(left), [right]: shift(right) } as HandPoints
+  cuts.forEach(({ model, nearer, found }, i) => {
+    if (found?.length !== 1) return
+    const [l, r] = ARM_ENDS.map((id) => far(found[0], moved(id, i, pairShift[id])))
+    const id = Math.sqrt(far(model[left], model[right])) < height * TOGETHER ? nearer : l < r ? left : right
+    taken[i] = { [id]: found[0] }
+  })
+  const rest = { [left]: shift(left), [right]: shift(right) } as HandPoints
+  // A cut taken before the hands were kept stays where it was.
+  return cuts.map(({ model, found }, i) => found
+    ? { [left]: taken[i][left] ?? moved(left, i, rest[left]), [right]: taken[i][right] ?? moved(right, i, rest[right]) } as HandPoints
+    : model)
+}
+
+/** The painted cell nearest to `at`: a hand that is not seen is behind the drawing, never in the open. */
+export function behindDrawing(image: Rgba, at: Point): Point {
+  let best = at
+  let least = Infinity
+  for (let y = 0; y < image.height; y++) for (let x = 0; x < image.width; x++) {
+    const far = (x - at.x) ** 2 + (y - at.y) ** 2
+    if (far < least && pixelAt(image, x, y)) [best, least] = [{ x, y }, far]
+  }
+  return best
+}
 
 /** The weapon of the direction's confirmed parts: its end from its grip, as the reference picture shows it. */
 async function weaponAt(asset: AssetHandle, settings: MotionSettings) {
@@ -35,12 +91,12 @@ export async function poseHandFields(asset: AssetHandle, stage: StageStore<Pixel
   version: { version: number; document: PixelDocument }, held: HeldArm | null | undefined): Promise<RigFields> {
   if (!settings.aiPlan?.pose) return {}
   const path = join(stage.dir, 'plans', `${version.version}.json`)
-  const pose = (await exists(path) ? await readJson(path) as AiMotionPlan : settings.aiPlan).pose
+  const { pose, hands: found } = await exists(path) ? await readJson(path) as AiMotionPlan : settings.aiPlan
   if (!pose) return {}
   const { doc, frames } = await poseFrames(asset, pose)
   if (!frames.length || !ARM_ENDS.every((id) => frames[0].model.world.has(id))) return {}
 
-  const place = posePlacer(pose, frames)
+  const place = posePlacer(pose, frames, version.document.width)
   // Along the floor: seen from above, a hand that only hangs low is not behind the body.
   const d = cameraFor(pose.fit.view).d.setY(0).normalize()
   const { template } = frames[0].model
@@ -60,6 +116,14 @@ export async function poseHandFields(asset: AssetHandle, stage: StageStore<Pixel
   const weapon = held === 'none' ? null : await weaponAt(asset, settings)
   const reach = weapon && (pose.mirror ? { x: -weapon.reach.x, y: weapon.reach.y } : weapon.reach)
 
+  const shown = version.document.frames.flatMap(({ id: cutId }) => {
+    const cut = doc.cuts.findIndex(({ id }) => id === cutId)
+    const model = frames[cut]?.model
+    if (!model) return []
+    const at = Object.fromEntries(ARM_ENDS.map((id) => [id, turned(jointAt(place(cut, id), model, id))])) as HandPoints
+    return [{ cutId, model: at, nearer: depth(model, 'hand_l') > depth(model, 'hand_r') ? 'hand_l' as const : 'hand_r' as const, found: found?.[cutId] }]
+  })
+  const placed = new Map(drawnHands(shown, pose.fit.scale).map((points, i) => [shown[i].cutId, points]))
   const hands: Record<HoldSide, (Grip | null)[]> = { left: [], right: [] }
   const parts: NonNullable<RigFields['partRig']>['frames'] = []
   for (const { id: cutId } of version.document.frames) {
@@ -71,10 +135,12 @@ export async function poseHandFields(asset: AssetHandle, stage: StageStore<Pixel
       hands.right.push(null)
       continue
     }
+    const seen = found?.[cutId]
+    const image = seen && seen.length < ARM_ENDS.length ? await renderFrame(version.document, { blobs: asset.blobs }, cutId, PREVIEW_KINDS) : null
     const shoulders = ARM_ENDS.reduce((sum, id) => sum + depth(model, parent(parent(id))), 0) / 2
     for (const id of ARM_ENDS) {
-      const grip = jointAt(place(cut, id), model, id)
-      const at = cell(turned(grip))
+      const grip = placed.get(cutId)![id]
+      const at = image && !seen!.includes(grip) ? behindDrawing(image, cell(grip)) : cell(grip)
       const behind = shoulders - depth(model, id)
       const track = hands[SIDES[id]]
       if (!inside(at)) { track.push(null); continue }
@@ -82,7 +148,7 @@ export async function poseHandFields(asset: AssetHandle, stage: StageStore<Pixel
       const hold = weapon && reach && id === main
       if (!hold) { track.push({ at: [at.x, at.y], pose: 'held', layer }); continue }
       const swing = rotate(reach, forearm(model, id) - forearm(rest, id) + (doc.cuts[cut].weaponAngle ?? 0))
-      const tip = cell(turned({ x: grip.x + swing.x, y: grip.y + swing.y }))
+      const tip = cell({ x: grip.x + (pose.mirror ? -swing.x : swing.x), y: grip.y + swing.y })
       track.push({ at: [at.x, at.y], pose: weaponPose([at.x, at.y], [tip.x, tip.y]), layer })
       const end = { x: Math.max(0, Math.min(version.document.width - 1, tip.x)), y: Math.max(0, Math.min(version.document.height - 1, tip.y)) }
       parts.at(-1)!.parts.push({

@@ -66,7 +66,7 @@ beforeAll(async () => {
 describe('무기 각도 값과 문서', () => {
   it('공격 틀의 「무기 휘두름」이 들어 올릴 때 뒤로, 벨 때 앞으로 무기를 돌린다', () => {
     const attack = template('humanoid-attack', { weapon: 30 })
-    expect(attack.cuts.map((cut) => cut.weaponAngle ?? 0)).toEqual([0, 30, -30, 0])
+    expect(attack.cuts.map((cut) => cut.weaponAngle ?? 0)).toEqual([0, 30, -30, -30, 0])
     expect(followsValues(attack)).toBe(true)
     expect(libraryDocProblem(attack)).toBeNull()
   })
@@ -144,8 +144,8 @@ describe('무기 부위가 있는 리그', () => {
     const still = await planFromModel(asset, doc, fit, template('humanoid-attack', { weapon: 0 }), options)
     const swung = await planFromModel(asset, doc, fit, template('humanoid-attack', { weapon: 30 }), options)
     const rot = (built: typeof still, bone: string) => built.plan.rig.poses.map((pose) => pose.rot[bone] ?? 0)
-    expect(rot(swung, 'weapon')).toEqual([0, 30, -30, 0])
-    expect(rot(still, 'weapon')).toEqual([0, 0, 0, 0])
+    expect(rot(swung, 'weapon')).toEqual([0, 30, -30, -30, 0])
+    expect(rot(still, 'weapon')).toEqual([0, 0, 0, 0, 0])
     for (const bone of ARM_R) expect(rot(swung, bone)).toEqual(rot(still, bone))
     expect(rot(still, 'arm_r_up').some((n) => n !== 0)).toBe(true)
   }, 120_000)
@@ -176,7 +176,9 @@ describe('무기 부위가 있는 리그', () => {
 
   it('검 끝이 그림 밖으로 나가는 컷을 알린다', async () => {
     const { doc, layer } = await setup()
-    const built = await planFromModel(asset, doc, fit, template('humanoid-attack', { weapon: 45 }), options)
+    // 2판 공격은 팔을 높이 들어 검 끝이 나간다.
+    const old = templateById('humanoid-attack', 2)!
+    const built = await planFromModel(asset, doc, fit, templateMotion(old, { ...defaultValues(old), weapon: 45 }, basisOf(fit)), options)
     const off = weaponTipsOff(layer.skeleton!, 'weapon', built.plan.rig.poses, doc)
     expect(off.length).toBeGreaterThan(0)
     expect(built.notes).toContain(`무기 끝이 그림 밖으로 나갑니다: ${off.map((n) => `컷 ${n}`).join(', ')}`)

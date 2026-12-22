@@ -398,7 +398,7 @@ export function sheetTable(plan: AiMotionPlan, send: readonly string[]): string 
 }
 
 export const PLAN_RESULT_TEXT = {
-  missing: '누락 · 그려지지 않음', size: '크기 규격 오류', palette: (n: number) => `등록 밖 색 ${n}칸`, clipped: (n: number) => `잘림 ${n}칸`,
+  missing: '누락 · 그려지지 않음', size: '크기 규격 오류 · 편집 메뉴의 「고른 컷만 다시 요청」으로 이 컷을 다시 그려 주세요', palette: (n: number) => `등록 밖 색 ${n}칸`, clipped: (n: number) => `잘림 ${n}칸`,
   touches: '칸 경계 닿음', below: (n: number) => `바닥 아래 ${n}칸`, foot: (n: number) => `발 접점 ${n}칸 어긋남`,
   air: '뜬 컷인데 바닥에 닿음', height: (h: number, base: number) => `키 ${h}칸(기준 ${base}칸)`,
   noFeet: '발을 찾지 못함 · 맨 아래 줄로 봄', kept: '새 그림 없음 · 이전 컷 유지', ground: '바닥선 · 발을 찾지 못해 기준 그림 맨 아래 줄로 정함'

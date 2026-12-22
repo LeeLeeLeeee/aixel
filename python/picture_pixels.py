@@ -522,12 +522,26 @@ def keep_area_colors(source, draft):
     draft[..., :3] = unpack_colors(chosen).reshape(rows, cols, 3)
 
 
+def hand_centres(cut, shape):
+    """The middle of each hand found in the sheet cell, in source pixels. Pieces under one id are one hand."""
+    masks = {}
+    for region in cut.get("regions", []):
+        if region["part"] != "hand":
+            continue
+        area = box_slice(region["box"], shape)
+        mask = masks.setdefault(region["id"], np.zeros(shape, bool))
+        inside = inside_outline(region.get("outline", []), area, shape)
+        mask[area] |= inside if inside.any() else True
+    return [(xs.mean() + .5, ys.mean() + .5) for ys, xs in map(np.nonzero, masks.values()) if len(ys)]
+
+
 def sample_cell(spec, cut, mapped, owner, colors, grid, pitch, tw, th):
     rules = spec["rules"]
     character = spec["kind"] == "character"
     steady = spec.get("steady")
+    moved = (0, 0)
     if steady is not None:
-        draft, owner = steady_cells.steady_cells(mapped, owner, colors, tw, th, cut.get("head"), steady.get("patch"), rules["steady"])
+        draft, owner, moved = steady_cells.steady_cells(mapped, owner, colors, tw, th, cut.get("head"), steady.get("patch"), rules["steady"])
     else:
         # Preserve one-block details when each destination cell represents one grid block.
         native = grid["method"] == "grid" and all(abs(n / (target * pitch) - 1) <= rules["gridTolerance"]
@@ -565,7 +579,9 @@ def sample_cell(spec, cut, mapped, owner, colors, grid, pitch, tw, th):
             columns = np.nonzero((marked == 255) & (draft[..., 3] > 0))[1]
             feet.append((int(np.median(columns)), bottom))
     foot_y = max((row for _, row in feet), default=None)
-    return draft, coverage, foot_y, feet
+    hands = [((cx - moved[1]) * tw / owner.shape[1], (cy - moved[0]) * th / owner.shape[0])
+             for cx, cy in hand_centres(cut, owner.shape)]
+    return draft, coverage, foot_y, (feet, hands)
 
 
 def fit_redraw(spec, target, mapped, step, sample):
@@ -655,7 +671,7 @@ def render(spec, cell, cut, step, pitch, palette, folder, result, reference, acc
             result["warnings"].append(fit_record["warning"])
     else:
         reduced = sample(step)
-    draft, coverage, foot_y, feet = reduced
+    draft, coverage, foot_y, (feet, hands) = reduced
     if steady is not None and not steady.get("patch"):
         steady["patch"] = steady_cells.first_head(steady_cells.cells_of(draft, colors), cut.get("head"))
     th, tw = draft.shape[:2]
@@ -699,9 +715,30 @@ def render(spec, cell, cut, step, pitch, palette, folder, result, reference, acc
                   belowFloor=max(0, int(dy.max())-floor) if floor is not None else 0,
                   sizeOff=bool(abs((int(sy.max()-sy.min())+1)/spec["characterHeight"]-1) > rules["sizeTolerance"]),
                   allowed=(dy[allowed]*width+dx[allowed]).tolist())
+    if spec["kind"] == "motion":
+        result["hands"] = [dict(x=round(cx+x, 2), y=round(cy+y, 2)) for cx, cy in hands]
     if foot_y is not None:
         result["footY"] = foot_y + y
         result["feet"] = [dict(x=cx+x, y=row+y) for cx, row in feet]
+
+
+def pose_size_off(spec, source, results):
+    """Model poses bend, and the drawing bends further than its model, so a cut's height is not its scale (W133).
+    The painted area keeps it: a cut is off when its height and its area against the reference, or against
+    the sheet's usual cut, are both off the same way."""
+    limit = spec["rules"]["sizeTolerance"]
+    base = np.count_nonzero(source[..., 3])
+    drawn = []
+    for result in results:
+        if result["drawn"]:
+            alpha = pixel.load_rgba(result["draft"])[..., 3]
+            rows = np.flatnonzero(alpha.any(1))
+            if len(rows):
+                drawn.append((result, (rows[-1] - rows[0] + 1) / spec["characterHeight"], (np.count_nonzero(alpha) / base) ** .5))
+    usual = float(np.median([area for _, _, area in drawn])) if drawn else 1
+    for result, height, area in drawn:
+        result["sizeOff"] = any(min(height, scale) > 1 + limit or max(height, scale) < 1 - limit
+                                for scale in (area, area / usual))
 
 
 def process(spec, source, picture, folder):
@@ -740,6 +777,8 @@ def process(spec, source, picture, folder):
         result["warnings"].extend("색 구분 어려움 · " + key for key in palette[3])
         aligned = sizes and all(abs(s/pitch - 1) <= spec["rules"]["gridTolerance"] for s in sizes)
         render(spec, cell, cut, step, pitch if aligned else 1, palette, folder, result, source, accents)
+    if spec.get("steady") is not None:
+        pose_size_off(spec, source, results)
     return dict(palette=palette[0], featureColors=palette[2], cuts=results, step=step, cellStep=cell_step)
 
 

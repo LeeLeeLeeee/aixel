@@ -4,6 +4,7 @@
  */
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { Vector3 } from 'three'
 import { opaqueBox } from '../../shared/mannequinHandles'
 import { cameraFor } from '../../shared/mannequinModel'
 import type { MannequinFit } from '../../shared/mannequin'
@@ -31,10 +32,16 @@ import { graphLock, versionRef } from './state'
 /** A foot this far (키 단위) off the floor, or ahead of the other, is said so. */
 const LIFTED = 0.02
 const APART = 0.05
+/** W134: the trunk this far (°) from upright leans, and an arm this straight (share of its length) is stretched out. */
+const LEANING = 10
+const STRETCHED = 0.95
 
 /** The standing foot changes sides: the picture must keep whose turn it is. */
 export const isGait = (loop: boolean, support: readonly (readonly string[])[]): boolean =>
   loop && new Set(support.filter((ids) => ids.length === 1).map(([id]) => id)).size > 1
+
+/** Seen from the side, however high the camera is (W134: at 50° a side view was told as the front). */
+export const isSideView = ({ x, z }: { x: number; z: number }): boolean => Math.abs(x) > 0.75 * Math.hypot(x, z)
 
 /** The confirmed pose as `dir` shows it, on the lengths of the picture `source` holds. */
 export async function planPose(asset: AssetHandle, session: PoseSession, version: number, dir?: Direction): Promise<{ pose: PlanPose; frames: PosedFrame[]; doc: MotionDoc } | null> {
@@ -76,22 +83,47 @@ export async function poseSheetPictures(asset: AssetHandle, session: PoseSession
   }
 }
 
+/**
+ * W134: what the hitting arm and the body do in this cut, in the body's own directions (앞 is where it faces), worked out from the
+ * pose so an edited key is told as it is. `toward` says how 앞 looks in this view.
+ */
+function strikeWords({ model }: PosedFrame, chain: readonly [string, string], arm: string, toward: string): string[] {
+  const at = (id: string) => new Vector3().setFromMatrixPosition(model.world.get(id)!)
+  const { parts } = model.template
+  const hand = parts.find(({ parent }) => parent === chain[1])?.id
+  const trunk = parts.find(({ id }) => id === chain[0])!.parent
+  if (!hand || !trunk) return []
+  const [shoulder, elbow, end] = [at(chain[0]), at(chain[1]), at(hand)]
+  const way = end.clone().sub(shoulder)
+  const straight = way.length() / (shoulder.distanceTo(elbow) + elbow.distanceTo(end)) > STRETCHED
+  const up = new Vector3(0, 1, 0).transformDirection(model.world.get(trunk)!)
+  const lean = Math.atan2(up.z, up.y) * 180 / Math.PI
+  way.normalize()
+  const reach = way.y > 0.4 ? (elbow.z > end.z ? '머리 뒤로 젖혀 듦' : '머리 위로 듦')
+    : way.y < -0.6 ? (way.z > 0.15 ? '몸 앞 아래로 내려감' : '아래로 내림')
+      : way.z < -0.4 ? '뒤로 뺌' : `앞${toward}으로 ${straight ? '쭉 뻗음' : '내밂'}`
+  return [`${arm}은 ${reach}`, ...(lean > LEANING ? ['몸을 앞으로 숙임'] : lean < -LEANING ? ['몸을 뒤로 젖힘'] : [])]
+}
+
 /** Each cut's plan row, in the words that proved out: which foot stands, where the other is, how high the body is. */
 export function poseCuts(pose: PlanPose, doc: MotionDoc, frames: PosedFrame[]): AiPlanCut[] {
   const { template } = frames[0].model
   const gait = isGait(doc.loop, frames.map(({ support }) => support))
   const camera = cameraFor(pose.fit.view)
-  const side = Math.abs(camera.d.x) > 0.7
+  const side = isSideView(camera.d)
   const root = template.parts.find(({ parent }) => !parent)!.id
   const heights = frames.map(({ model }) => model.world.get(root)!.elements[13])
   const [low, high] = [Math.min(...heights), Math.max(...heights)]
   const partSide = (id: string) => template.parts.find((part) => part.id === id)?.side
-  const foot = (id: string): string => {
+  const limb = (id: string, word: string): string => {
     // The body's left is on the right of a front view; from the side the limb nearer the camera is the white one.
     const left = partSide(id) === 'l' ? 1 : -1
-    if (side) return left * camera.d.x > 0 ? '가까운 쪽 발' : '먼 쪽 발'
-    return left * camera.r.x * (pose.mirror ? -1 : 1) > 0 ? '화면 오른쪽 발' : '화면 왼쪽 발'
+    if (side) return `${left * camera.d.x > 0 ? '가까운' : '먼'} 쪽 ${word}`
+    return `화면 ${left * camera.r.x * (pose.mirror ? -1 : 1) > 0 ? '오른쪽' : '왼쪽'} ${word}`
   }
+  const foot = (id: string): string => limb(id, '발')
+  const hitting = doc.hit && template.chains[doc.hit.chain]
+  const toward = side ? '' : camera.d.z > 0 ? '(보는 사람 쪽)' : '(화면 안쪽)'
   const standing = (i: number): string | undefined => {
     const { support, raw } = frames[i]
     const before = frames[i - 1] ?? (doc.loop ? frames.at(-1) : undefined)
@@ -107,7 +139,16 @@ export function poseCuts(pose: PlanPose, doc: MotionDoc, frames: PosedFrame[]): 
     if (doc.hit?.cutId === cut.id) words.push('가장 세게 닿는 순간')
     if (!main) words.push(template.contacts.length ? '발이 모두 바닥에서 뜸' : '떠 있음')
     else if (!other) words.push(`디딤: ${support.map((id) => partLabel(id)).join(', ')}`)
-    else if (support.includes(other) && !gait) words.push('두 발로 디딤')
+    else if (support.includes(other) && !gait) {
+      const [front, back] = raw[main].z >= raw[other].z ? [main, other] : [other, main]
+      const apart = raw[front].z - raw[back].z
+      if (apart < APART) words.push('두 발로 디딤')
+      else {
+        // The weight is on the foot the hips are nearer to.
+        const share = (frames[i].model.world.get(root)!.elements[14] - raw[back].z) / apart
+        words.push(`${foot(front)}을 앞에 두고 두 발로 디딤${share > 0.6 ? ', 무게는 앞발' : share < 0.4 ? ', 무게는 뒷발' : ''}`)
+      }
+    }
     else {
       const ahead = raw[other].z - raw[main].z
       const where = pose.mirror || Math.abs(ahead) < APART ? '' : ahead > 0 ? '앞에서 ' : '뒤에서 '
@@ -118,6 +159,7 @@ export function poseCuts(pose: PlanPose, doc: MotionDoc, frames: PosedFrame[]): 
       if (heights[i] === low) words.push('몸이 가장 낮음')
       if (heights[i] === high) words.push('몸이 가장 높음')
     }
+    if (hitting) words.push(...strikeWords(frames[i], hitting, `때리는 팔(${limb(hitting[0], '팔')})`, toward))
     const planted = main && partSide(main)
     return {
       cutId: cut.id, durationMs: cut.ms, poseText: words.join(', '), grounded: support.length > 0,

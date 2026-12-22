@@ -123,7 +123,6 @@ export function stagesBridge(
           const result = edits.at(-1)
           if (result) await actLibraryDocAs(prepared.asset.lib, 'motion', base.id, runId ?? 'motion-pose',
             { type: 'edit', hash: base.hash, reason: 'AI 편집', document: result.document }, guard)
-          if (message) note?.(message)
           return null
         }
         const { record, notices } = await saveMotionDraft(prepared.asset, prepared.task, message ?? '', runId ?? '')

@@ -140,6 +140,12 @@ export function solveLeg(
   return { raise, bend, turn: rad((raise - from.raise) * leg.raise.sign) + turn2 }
 }
 
+/** Where a foot is put in one cut: ahead of its rest place (키 단위), and how high when it is off the floor. */
+export interface FootPlace {
+  z: number
+  lift?: number
+}
+
 export interface GaitCut {
   support: string[]
   pose: MannequinPose
@@ -153,8 +159,9 @@ export interface GaitCut {
  * The leg angles of `cuts` evenly spaced cuts of a gait on this body (cut 1 at the start of the cycle), each laid on
  * `base[i]` (the rest of the body: arms, lean, root height) and lowered by `drops[i]` (몸 오르내림, 키 단위). A gait
  * leg's base angles are where its foot rests (an arm hanging down from a leaning body); legs not in the gait keep them.
+ * `feet[i]` puts cut i's feet by chain instead of along the gait's path.
  */
-export function gaitCuts(fit: MannequinFit, gait: Gait, base: MannequinPose[], drops: number[] = []): GaitCut[] {
+export function gaitCuts(fit: MannequinFit, gait: Gait, base: MannequinPose[], drops: number[] = [], feet?: Record<string, FootPlace>[]): GaitCut[] {
   const template = bodyPlanFor(fit)
   const legs = gait.legs.flatMap((g) => {
     const shape = legShape(template, g.chain)
@@ -167,7 +174,8 @@ export function gaitCuts(fit: MannequinFit, gait: Gait, base: MannequinPose[], d
     const model = posedModel(fit, pose, 'none')
     const steps = legs.map((leg) => {
       const p = (((phase - leg.phase) % 1) + 1) % 1
-      const down = p < gait.duty
+      const place = feet?.[i][leg.chain]
+      const down = place ? !place.lift : p < gait.duty
       const ankle = leg.shape.tipEnd ? tipAt(model, leg.shape.lower) : jointAt(model, leg.shape.end)
       const low = Math.min(partLowest(model, leg.shape.end) ?? ankle.y, ankle.y)
       const sole = ankle.y - low
@@ -178,8 +186,9 @@ export function gaitCuts(fit: MannequinFit, gait: Gait, base: MannequinPose[], d
       const swing = gait.duty >= 1 ? 0 : (p - gait.duty) / (1 - gait.duty)
       const front = gait.reach * gait.cycle
       const back = front - gait.duty * gait.cycle
-      const x = down ? front - p * gait.cycle : back + (front - back) * ease(swing)
-      const lift = down ? 0 : gait.lift * Math.sin(Math.PI * swing)
+      // The body moves over a placed foot: root.z carried the foot along, so it is taken off again.
+      const x = place ? place.z - (given['root.z'] ?? 0) : down ? front - p * gait.cycle : back + (front - back) * ease(swing)
+      const lift = place ? place.lift ?? 0 : down ? 0 : gait.lift * Math.sin(Math.PI * swing)
       return { leg, down, ankle, sole, hip, reach, x, lift, swing }
     })
     // The floor as high as the standing legs need (the body as low): each standing foot within its reach.
@@ -303,6 +312,12 @@ const STAND_LEGS: Record<GaitPlan, GaitLeg[]> = {
  * (키 단위) lowers it, the knees bending to keep the feet on the floor (대기의 숨, 공격의 웅크림).
  */
 export function standPoses(plan: GaitPlan, o: { leg: number; base: MannequinPose[]; drops: number[] }): MannequinPose[] {
+  return stepPoses(plan, o).poses
+}
+
+/** W134: the same with each cut's feet put where `feet` says (공격의 내디딤); a foot with a `lift` is off the floor. */
+export function stepPoses(plan: GaitPlan, o: { leg: number; base: MannequinPose[]; drops: number[]; feet?: Record<string, FootPlace>[] }): { poses: MannequinPose[]; support: string[][] } {
   const gait: Gait = { legs: STAND_LEGS[plan], duty: 1, cycle: 0, reach: 0, lift: 0, toe: 0, crouch: 0 }
-  return gaitCuts(gaitFit(plan, o.leg), gait, o.base, o.drops).map((c) => c.pose)
+  const cuts = gaitCuts(gaitFit(plan, o.leg), gait, o.base, o.drops, o.feet)
+  return { poses: cuts.map((c) => c.pose), support: cuts.map((c) => c.support) }
 }

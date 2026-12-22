@@ -34,7 +34,7 @@ import {
   celKey, currentPlanItems, cutPictureChecks, draftForPlan, drawnKeys, heldArmLine, paintedBox, placePlannedResult, planChecksPath, planGround, planNeighbours, planPixelInput, planPrompt,
   readPlanChecks, readPlanRules, handEditedCuts, savePlanAnswer, sheetLayout, sheetTable, type PlanCheckFile, type PlanRules
 } from './plannedMotion'
-import { isGait } from './poseMotion'
+import { isGait, isSideView } from './poseMotion'
 import { drawPoses, headBoxes, poseFrames, poseSheet, SHEET_ZOOM } from './poseSheet'
 import { emptyCuts, floorReferences, plannedFill, readSheet, runRecordPath, samePicturePlan, scalePath, type RunRecord, type SavedSheet } from './plannedFill'
 import { redrawTargets } from './redrawFit'
@@ -292,8 +292,8 @@ async function poseCli(prepared: PlannedPrepared, pose: PlanPose, folder: string
   const words = Object.fromEntries((await readFile(join(resourceRoot, 'resources', 'stages', 'motion-pose-sheet.md'), 'utf8'))
     .split(/^<!-- /m).slice(1).map((part) => part.split(/ -->\r?\n/)).map(([key, text]) => [key, text.trim()]))
   const kind = isGait(doc.loop, frames.map(({ support }) => support)) ? '발 순서' : '큰 자세'
-  const { x, z } = cameraFor(pose.fit.view).d
-  const view = pose.mirror || z < -0.3 ? '뒷모습' : Math.abs(x) > 0.7 ? '옆모습' : '앞모습'
+  const { d } = cameraFor(pose.fit.view)
+  const view = pose.mirror || d.z < -0.3 ? '뒷모습' : isSideView(d) ? '옆모습' : '앞모습'
   const { generationLimit } = readPlanRules(resourceRoot)
   const values: Record<string, string> = {
     name: (settings.dir && settings.of) || settings.request.name, count: String(cuts.length), columns: String(columns), rows: String(rows), generationLimit: String(generationLimit),
@@ -391,8 +391,9 @@ export async function completePlannedCli(
     }
   }
   const fits = Object.fromEntries(result.cuts.flatMap(c => c.redrawFit ? [[c.cutId, c.redrawFit] as const] : []))
+  const hands = Object.fromEntries(result.cuts.flatMap((c) => c.hands && placed.drawn.includes(c.cutId) ? [[c.cutId, c.hands] as const] : []))
   if (runId) await writeJsonAtomic(runRecordPath(prepared.stage, runId), {
-    checks: placed.checks, scale: { step: result.step, cellStep: result.cellStep }, drawn: placed.drawn,
+    checks: placed.checks, scale: { step: result.step, cellStep: result.cellStep }, drawn: placed.drawn, hands,
     ...(Object.keys(fits).length && { fits }),
     sheetHash: result.picture.hash, inputHash: result.inputHash, ...(floorWarnings.length && { floorWarnings })
   } satisfies RunRecord as unknown as JsonValue)
@@ -486,11 +487,16 @@ export async function acceptPlannedRun(prepared: PlannedPrepared, document: Pixe
     const taken = take.filter((id) => drew.has(id) && celKey(next, id))
     const handKept = run.rebase ? hand.filter((id) => !taken.includes(id)) : (settings.aiPlan.handKept ?? []).filter((id) => !taken.includes(id))
     const earlier = run.rebase ? Object.fromEntries(Object.entries(settings.aiPlan.drawn ?? {}).filter(([id]) => handKept.includes(id))) : settings.aiPlan.drawn
-    const { handKept: _old, fillRunId: previousFill, ...plan } = settings.aiPlan
+    const { handKept: _old, fillRunId: previousFill, hands: earlierHands = {}, ...plan } = settings.aiPlan
+    const hands = Object.fromEntries([
+      ...Object.entries(earlierHands).filter(([id]) => !taken.includes(id) && (!run.rebase || handKept.includes(id))),
+      ...Object.entries(record?.hands ?? {}).filter(([id]) => taken.includes(id))
+    ])
     const retryFit = take.some(id => record?.fits?.[id] && !drew.has(id) && !celKey(next, id))
     const fillRunId = retryFit ? runId : previousFill
     const nextSettings: MotionSettings = { ...settings, aiPlan: {
       ...plan, drawn: drawnKeys({ ...plan, drawn: earlier }, settings.request.loop, taken),
+      ...(Object.keys(hands).length > 0 && { hands }),
       ...(handKept.length > 0 && { handKept }),
       ...(!run.fill && !run.rebase && fillRunId && { fillRunId })
     } }
