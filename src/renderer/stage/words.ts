@@ -2,7 +2,7 @@
  * Words and requests the stage and library screens build from the M2 contract values. Pure functions: no DOM,
  * no window bridges, so the unit tests read them directly.
  */
-import { RUN_TOOL_LABELS, type OverlapCell, type OverlapPick, type RunChoice, type RunTask, type RunView, type RunWorker } from '../../shared/runs'
+import { calculatesItemPoses, RUN_TOOL_LABELS, type OverlapCell, type OverlapPick, type RunChoice, type RunTask, type RunView, type RunWorker } from '../../shared/runs'
 import type { CellPoint, FrameSheet, RedoRequest, StageDef, StageView, UpstreamChange } from '../../shared/stages'
 import { josa, wordJosa, wordRo } from '../../shared/korean'
 import { WEAPON_POSES, WEAPON_POSE_LABELS } from '../../shared/kinds'
@@ -373,7 +373,7 @@ export function redoTask(stage: StageView, form: RedoForm): RunTask {
   const reason = form.reason.trim()
   // 06's point run on the drawn poses is a stage run (m6a-kinds.md 2-1); with a reason it goes as a redo, which marks
   // the points again with that reason (it never draws).
-  if (marksPoints(stage, form) && !reason) return { kind: 'stage' }
+  if (marksPoints(stage, form) && !reason) return { kind: 'stage', drawPoses: true }
   const redo: RedoRequest =
     form.kind === 'reason' ? { kind: 'reason', reason }
       : form.kind === 'painted' ? { kind: 'painted', reason, cells: form.painted, ...(form.omitReference ? { omitReference: true } : {}) }
@@ -400,7 +400,7 @@ export function workerFor(def: StageDef, choice: RunChoice): RunWorker {
 export function takesInputVersion(stage: StageView, task: RunTask): boolean {
   if (stage.def.inputs.length === 0) return false
   if (task.kind === 'redo') return task.redo.kind === 'restart'
-  return task.kind === 'stage' && stage.def.runner === 'script'
+  return task.kind === 'stage' && (stage.def.runner === 'script' || stage.kindPanel?.panel === 'poses' && calculatesItemPoses(task))
 }
 
 /**
@@ -428,6 +428,9 @@ export function scopeText(stage: StageView, task: RunTask, inputText: string | n
     if (task.kind === 'poseNote') return '자세 검토 · 알림만 남김'
     if (task.kind === 'motionPlan') return '동작 계획 · 그림 없음'
     if (task.directions?.length) return `선택한 방향 ${task.directions.map((name) => DIRECTION_WORDS[name]).join(', ')}`
+    if (stage.def.kindPanel === 'poses' && calculatesItemPoses(task)) {
+      return `네 자세 그림과 점 · ${inputText ?? '잡는 점 확정 판'}에서`
+    }
     if (stage.def.kindPanel === 'tile-motion' && (task.kind === 'stage' || task.redo.kind === 'restart')) {
       return `움직임 · ${inputText ?? '마무리 확정 판'}에서`
     }

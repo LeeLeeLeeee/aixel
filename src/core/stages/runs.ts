@@ -38,7 +38,7 @@ import { agyDrawSteps } from './agyDraw'
 import { doorWall } from './doorRoom'
 import { finishedMaterialTileSize, readAssetOutput, pinnedAssetInputs } from './assetInputs'
 import { EFFECT_FRAMES_STAGE, KIND_JUDGED_STAGES, type RunScope } from '../../shared/kinds'
-import { cleanCellSpans, PIXEL_LOGICAL_SIZE_MAX, readCleanFields, type CleanupPlan, type CleanupReview, type RunCleanupPreviewRequest, type RunResult, type PixelLogicalSize, type RunStartRequest, type RunTask } from '../../shared/runs'
+import { calculatesItemPoses, cleanCellSpans, PIXEL_LOGICAL_SIZE_MAX, readCleanFields, type CleanupPlan, type CleanupReview, type RunCleanupPreviewRequest, type RunResult, type PixelLogicalSize, type RunStartRequest, type RunTask } from '../../shared/runs'
 import type { CellPoint, Proposal, StageCheck, StageDefaults, StageTarget, TilePalettePreview, TilePaletteReview } from '../../shared/stages'
 import type { PixelBox } from '../../shared/characterTasks'
 import { MEASURE_WORDS, timesText } from '../../shared/bodySize'
@@ -368,8 +368,9 @@ async function refuseRequest(ctx: StageContext, request: RunStartRequest, option
   const makeEffect = task.kind === 'stage' || (task.kind === 'redo' && task.redo.kind === 'restart')
   const nativeDirectionCheck = family === 'directions' && aiCheck &&
     checkIsOff(ctx.id, { id: 'directions', level: 'notice' }, await readCheckSettings(ctx.asset), checkTrial())
-  const workerOverride: PreparedStageRun['workerOverride'] = singleEffect && makeEffect
-    ? { type: 'app', job: 'script', name: '확정 그림 가져오기' }
+  const workerOverride: PreparedStageRun['workerOverride'] = family === 'poses' && calculatesItemPoses(task)
+    ? { type: 'app', job: 'script', name: '아이템 자세 계산' }
+    : singleEffect && makeEffect ? { type: 'app', job: 'script', name: '확정 그림 가져오기' }
     : nativeDirectionCheck ? { type: 'app', job: 'script', name: '방향 그림 검사' } : undefined
   const worker = workerOverride ?? request.worker
   // The app's Python makes 02, 03 and a judged kind stage that has no AI redo; the AI only checks them.
@@ -415,7 +416,7 @@ async function pickInputs(ctx: StageContext, request: RunStartRequest, options: 
   const inputVersion = request.inputVersion ?? options.inputVersion
   const tileMotionRun = ctx.def.kindPanel === 'tile-motion' && (task.kind === 'stage' || redo?.kind === 'restart')
   const draftVersion = tileMotionRun ? old?.inputs.find(({ stageId }) => stageId === upstreamStage)?.version : undefined
-  const startsFromNewest = run.family === 'convert' || (run.tileFinish && !old) || ((run.family === 'rig' || run.family === 'directions') && !draft)
+  const startsFromNewest = run.family === 'convert' || (run.family === 'poses' && run.worker.type === 'app') || (run.tileFinish && !old) || ((run.family === 'rig' || run.family === 'directions') && !draft)
   const freshInput = tileMotionRun
     ? draftVersion === undefined || (inputVersion !== undefined && inputVersion !== draftVersion)
     : (startsFromNewest && task.kind === 'stage') || redo?.kind === 'restart'
@@ -525,7 +526,7 @@ async function startDocument(ctx: StageContext, request: RunStartRequest, draft:
     baseDocument = draft.document
   } else {
     const continuesDraft = run.family === 'touch' || run.family === 'mannequin' || (!!draft &&
-      (run.family === 'grip' || run.family === 'poses' || ((run.family === 'rig' || run.family === 'directions') && !draft.origin?.pending)))
+      (run.family === 'grip' || (run.family === 'poses' && run.worker.type === 'cli') || ((run.family === 'rig' || run.family === 'directions') && !draft.origin?.pending)))
     const usesDraft = !(run.tileFinish && run.worker.type === 'app') && (redo?.kind === 'reason' || redo?.kind === 'painted' || redo?.kind === 'cuts' ||
       (redo?.kind !== 'restart' && continuesDraft))
     if (usesDraft) {
@@ -543,7 +544,8 @@ async function startDocument(ctx: StageContext, request: RunStartRequest, draft:
   // 06 자세 and 04 프레임 hand the AI a document laid out for drawing the cuts.
   if (drawsCuts(run.family) && task.kind !== 'check' && baseDocument && run.kindRequest) {
     const drawingBase = run.family === 'frames' ? await inputDraft(ctx, inputs) : baseDocument
-    const drawing = prepareKindDraft(ctx.id, run.kindRequest.settings, drawingBase, draft?.document ?? null, task)
+    const old = run.family === 'poses' && run.worker.type === 'app' ? null : draft?.document ?? null
+    const drawing = prepareKindDraft(ctx.id, run.kindRequest.settings, drawingBase, old, task)
     if (drawing) aiDraft = { from: 'document', document: drawing, inputs }
   }
   return { inputs, design, baseDocument, aiDraft }

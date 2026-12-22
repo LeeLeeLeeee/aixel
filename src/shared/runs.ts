@@ -116,10 +116,10 @@ export interface PolishJob {
 
 export type RunTask =
   | { kind: 'blocks'; job: string; transfer?: true }
-  | { kind: 'stage'; design?: Pick<DesignRedo, 'count' | 'mannequinReference'> & { request?: string }; rig?: RigRunJob; directions?: Direction[]; material?: { variants: number }; logicalSize?: PixelLogicalSize; tilePalette?: TilePaletteChoice; wallTone?: WallTone; skipCutCleanup?: boolean; drawCuts?: DrawCutsJob; polish?: PolishJob; effectWorkspaceFinish?: true
+  | { kind: 'stage'; design?: Pick<DesignRedo, 'count' | 'mannequinReference'> & { request?: string }; rig?: RigRunJob; directions?: Direction[]; material?: { variants: number }; logicalSize?: PixelLogicalSize; tilePalette?: TilePaletteChoice; wallTone?: WallTone; skipCutCleanup?: boolean; drawCuts?: DrawCutsJob; polish?: PolishJob; effectWorkspaceFinish?: true; drawPoses?: true
     /** W99 k4: an AI-planned motion drawn again on a new 기준 그림 paints over the cuts a person painted too. */
     overwriteHand?: true }
-  | { kind: 'redo'; redo: RedoRequest; fillFrom?: string; design?: DesignRedo; directions?: Direction[]; tileCut?: string; logicalSize?: PixelLogicalSize; tilePalette?: TilePaletteChoice; wallTone?: WallTone; skipCutCleanup?: boolean; cleanupAi?: Omit<RunChoice, 'tool'> }
+  | { kind: 'redo'; redo: RedoRequest; fillFrom?: string; design?: DesignRedo; directions?: Direction[]; tileCut?: string; logicalSize?: PixelLogicalSize; tilePalette?: TilePaletteChoice; wallTone?: WallTone; skipCutCleanup?: boolean; cleanupAi?: Omit<RunChoice, 'tool'>; drawPoses?: true }
   | { kind: 'check'; question: string }
   /** M12d 「부위로 몸 틀 초안 만들기」 on 06 (design-m12d 3-3): the AI edits a library 몸 틀, never the 06 draft. */
   | { kind: 'body' }
@@ -644,4 +644,8 @@ export class PoseRefusedError extends Error {
   constructor(readonly note: string) {
     super(`다른 모델이 자세에서 문제를 찾았습니다. ${note}`)
   }
+}
+
+export function calculatesItemPoses(task: RunTask): boolean {
+  return (task.kind === 'stage' || task.kind === 'redo' && task.redo.kind === 'restart') && task.drawPoses !== true
 }
