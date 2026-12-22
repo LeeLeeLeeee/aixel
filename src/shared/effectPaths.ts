@@ -51,6 +51,7 @@ export const EFFECT_PATH_IPC = {
   get: 'effect-path:get',
   revisions: 'effect-path:revisions',
   save: 'effect-path:save',
+  remove: 'effect-path:remove',
   tipTrack: 'effect-path:tip-track',
   attach: 'effect-path:attach'
 } as const
@@ -62,6 +63,8 @@ export interface AixelEffectPathApi {
   revisions(root: string, pathId: string): Promise<PathReply<number[]>>
   /** `base`가 null이면 새 경로(판 1). 아니면 `latestRevision` 다음 판; 그사이 판이 늘었으면 거절합니다. */
   save(root: string, base: { pathId: string; latestRevision: number } | null, draft: PathDraft): Promise<PathReply<PathRevision>>
+  /** 목록에 보인 판이 여전히 마지막이고 어디에서도 쓰지 않는 경로의 모든 판을 지웁니다. */
+  remove(root: string, ref: PathRef): Promise<PathReply<null>>
   /** 캐릭터 동작의 시작 컷(1부터)부터 컷마다 리그 뼈 끝 자리(발밑 기준). */
   tipTrack(root: string, assetId: string, motion: string, facing: 'right' | 'left', startCut: number): Promise<PathReply<TipTrack>>
   attach(root: string, ref: PathRef, target: PathTarget): Promise<PathReply<PathAttached>>

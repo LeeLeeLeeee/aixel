@@ -189,7 +189,7 @@ interface WorkspaceStage {
   overlay?: (place: { x: number; y: number; scale: number; facing: 'left' | 'right' }) => React.ReactNode
 }
 
-export function EffectStage(props: EffectStageProps & { workspace?: WorkspaceStage }): React.JSX.Element {
+export function EffectStage(props: EffectStageProps & { workspace?: WorkspaceStage; fixedAttachment?: boolean }): React.JSX.Element {
   const background = useCanvasBackground()
   const { effect, preview, onPreview, characters, loadMotion, tilesets, tileSize, compare, caption, workspace } = props
   const distance = props.targetDistance ?? DISTANCE
@@ -394,11 +394,11 @@ export function EffectStage(props: EffectStageProps & { workspace?: WorkspaceSta
         </select>
       </label>
     </div>
-    <label className="fxs-field"><span className="hint">붙는 곳</span>
+    {!props.fixedAttachment ? <label className="fxs-field"><span className="hint">붙는 곳</span>
       <select className="input input-sm" aria-label="붙는 곳" disabled={!onCharacters} value={preview.attach} onChange={(e) => set({ attach: e.target.value as EffectPreview['attach'] })}>
         {STAGE_ATTACHES.map((a) => <option key={a} value={a}>{STAGE_ATTACH_LABELS[a]}</option>)}
       </select>
-    </label>
+    </label> : null}
     <label className="fxs-field"><span className="hint">대상</span>
       <select className="input input-sm" aria-label="대상" disabled={!onCharacters} value={preview.target ?? ''} onChange={(e) => set({ target: e.target.value || null })}>
         <option value="">없음</option>
@@ -415,7 +415,7 @@ export function EffectStage(props: EffectStageProps & { workspace?: WorkspaceSta
     <button type="button" className="pill" aria-pressed={preview.grid} onClick={() => set({ grid: !preview.grid })}>격자 {preview.grid ? '켬' : '끔'}</button>
     <button type="button" className="pill" aria-pressed={preview.cross} onClick={() => set({ cross: !preview.cross })}>붙는 점 {preview.cross ? '켬' : '끔'}</button>
   </>
-  const gridNote = <p className="hint">타일 격자 {tileSize}×{tileSize} · 십자 · 붙는 곳</p>
+  const gridNote = <p className="hint">타일 격자 {tileSize}×{tileSize} · 십자 · {props.fixedAttachment ? '붙는 점' : '붙는 곳'}</p>
   const canvasBox = (
     <div className="fxs-canvas-box">
       <div className="fxs-canvas-fit">
@@ -516,7 +516,7 @@ export function EffectStage(props: EffectStageProps & { workspace?: WorkspaceSta
   if (props.compact) {
     // M45 좁은 칸(값 편집기, 레이어 이펙트): 무대와 재생만 펼치고, 장면·속도·배율·크기는 무대 위에 여는 칸으로. 지금 값은 한 줄 글로.
     const summary = [
-      onCharacters ? `캐릭터 위 · ${attacker?.name ?? '모형'} · ${STAGE_ATTACH_LABELS[preview.attach]}` : '원본 크기',
+      onCharacters ? `캐릭터 위 · ${attacker?.name ?? '모형'}${props.fixedAttachment ? '' : ` · ${STAGE_ATTACH_LABELS[preview.attach]}`}` : '원본 크기',
       `속도 ${preview.speed}× · 배율 ${preview.scale}× · 반복 ${repeat ? '켬' : '끔'}`,
       size?.line ?? null, size?.notice ? `알림: ${size.notice}` : null
     ].filter(Boolean).join(' · ')
@@ -582,7 +582,7 @@ export function EffectStage(props: EffectStageProps & { workspace?: WorkspaceSta
 }
 
 /** 에셋 하나에 붙은 무대: `preview.json`, 캐릭터, 타일셋을 읽어 `EffectStage`를 그립니다. */
-export function EffectStageHost(props: EffectStageHostProps & { workspace?: WorkspaceStage }): React.JSX.Element {
+export function EffectStageHost(props: EffectStageHostProps & { workspace?: WorkspaceStage; fixedAttachment?: boolean }): React.JSX.Element {
   const { root, assetId } = props
   const api = window.aixelEffectStage
   const [own, setOwn] = useState<EffectPreview | null>(null)
@@ -616,7 +616,7 @@ export function EffectStageHost(props: EffectStageHostProps & { workspace?: Work
     <>
       <EffectStage effect={props.effect} preview={preview} onPreview={onPreview} characters={scene.characters} loadMotion={loadMotion}
         tilesets={scene.tilesets} tileSize={scene.tileSize} compare={props.compare} caption={props.caption} targetDistance={props.targetDistance}
-        narrow={props.narrow} compact={props.compact} workspace={props.workspace} />
+        narrow={props.narrow} compact={props.compact} workspace={props.workspace} fixedAttachment={props.fixedAttachment} />
       {problem ? <p className="hint">{problem}</p> : null}
     </>
   )

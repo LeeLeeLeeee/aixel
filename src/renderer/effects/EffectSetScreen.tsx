@@ -300,7 +300,7 @@ function SetPreviewPanel({ root, setId, view, comparing, onView, onError }: {
       {hostAsset ? (
         <EffectStageHost root={root} assetId={hostAsset} effect={shown} compare={compare}
           caption={target ? undefined : (_scene, effectMs) => sequenceCaption(strip, effectMs)}
-          targetDistance={Math.max(16, travel.distance)} preview={stagePreview} compact
+          targetDistance={Math.max(16, travel.distance)} preview={stagePreview} compact fixedAttachment
           onPreview={(stage) => save({ ...preview, stage: { ...stage, attach: preview.stage.attach } })} />
       ) : <p className="hint effect-set-empty">이어 볼 이펙트 없음</p>}
       <div className="effect-set-timing">
@@ -313,7 +313,7 @@ function SetPreviewPanel({ root, setId, view, comparing, onView, onError }: {
           <label className="hint">비행 거리
             <input className="input input-sm" type="number" min={0} max={1024} value={travel.distance} aria-label="비행 거리" disabled={!!pathPoints}
               onChange={(e) => save({ ...preview, distance: Math.max(0, Math.min(1024, Math.round(e.currentTarget.valueAsNumber || 0))) })} />
-            칸</label>
+            px</label>
           <label className="hint">비행 시간
             <input className="input input-sm" type="number" min={0} max={10000} step={50} value={travel.travelMs} aria-label="비행 시간" disabled={!!pathPoints}
               onChange={(e) => save({ ...preview, travelMs: Math.max(0, Math.min(10000, Math.round(e.currentTarget.valueAsNumber || 0))) })} />

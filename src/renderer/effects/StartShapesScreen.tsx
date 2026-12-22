@@ -100,13 +100,11 @@ export function StartShapesScreen({ root, onBack }: { root: string; onBack: () =
               <button type="button" className="btn" disabled={busy || !shape || index <= 0} onClick={() => shape && void act(window.aixelStartShapes.move(root, shape.id, -1))}>위로</button>
               <button type="button" className="btn" disabled={busy || !shape || !list || index >= list.length - 1} onClick={() => shape && void act(window.aixelStartShapes.move(root, shape.id, 1))}>아래로</button>
               <button type="button" className="btn" disabled={busy || !shape} onClick={() => shape && void duplicate(shape.id)}>복제</button>
-              <button type="button" className="btn" disabled={busy || !shape || shape.builtin} onClick={() => shape && void act(window.aixelStartShapes.remove(root, shape.id))}>지우기</button>
+              <button type="button" className="btn" disabled={busy || !shape || shape.builtin} onClick={() => {
+                if (shape && window.confirm(`「${shape.name}」 시작 모양을 지울까요?`)) void act(window.aixelStartShapes.remove(root, shape.id))
+              }}>지우기</button>
             </div>
             <p className="hint" role="status">{error ?? (shape?.builtin ? '기본 모양은 지울 수 없음' : '')}</p>
-          </section>
-          <section className="card" aria-label="시작 모양으로 저장">
-            <h2>시작 모양으로 저장</h2>
-            <p className="hint">원본과 따로 저장 · 게임에 보내지 않음</p>
           </section>
         </div>
       </main>
