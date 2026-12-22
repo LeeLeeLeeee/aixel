@@ -31,6 +31,8 @@ export const CATEGORIES: CleanupCategory[] = ['unused-design', 'review-cache', '
 interface Candidate {
   id: string
   blob: string
+  /** The one-cell tiles a tileset design was joined from. */
+  pictures: string[]
   createdAt: string
   fromCandidate: string | null
 }
@@ -104,7 +106,7 @@ function parseCandidates(value: unknown): Candidate[] {
     if (!raw || typeof raw.id !== 'string' || typeof raw.blob !== 'string' || typeof raw.createdAt !== 'string') {
       throw new Error(`candidates.json ${i + 1}번째 시안의 id, blob, createdAt을 읽지 못했습니다`)
     }
-    return { id: raw.id, blob: raw.blob, createdAt: raw.createdAt, fromCandidate: typeof raw.fromCandidate === 'string' ? raw.fromCandidate : null }
+    return { id: raw.id, blob: raw.blob, pictures: Object.values(record(raw.materials) ?? {}).map(String), createdAt: raw.createdAt, fromCandidate: typeof raw.fromCandidate === 'string' ? raw.fromCandidate : null }
   })
 }
 
@@ -206,7 +208,7 @@ function eligible(scan: AssetScan, others: Set<string>, candidatesBefore: number
       grew = true
     }
   }
-  const named = new Set([...scan.refs, ...scan.cacheRefs, ...others, ...scan.candidates.filter(({ id }) => kept.has(id)).map(({ blob }) => blob)])
+  const named = new Set([...scan.refs, ...scan.cacheRefs, ...others, ...scan.candidates.filter(({ id }) => kept.has(id)).flatMap(({ blob, pictures }) => [blob, ...pictures])])
   const unusedBlobs = new Set(scan.candidates.filter(({ id, blob }) => !kept.has(id) && !named.has(blob)).map(({ blob }) => blob))
   for (const cache of scan.caches) {
     if (!scan.refs.has(cache.hash) && cache.mtimeMs < candidatesBefore) out.set(cache.path, 'review-cache')
@@ -228,7 +230,7 @@ function union(sets: Iterable<Set<string>>): Set<string> {
 /** Every hash named anywhere in the library outside `assetId`, any design of another asset included. */
 function namedOutside(assetId: string, scans: AssetScan[], library: Set<string>): Set<string> {
   return union([library, ...scans.filter((s) => s.assetId !== assetId)
-    .flatMap((s) => [s.refs, s.cacheRefs, new Set(s.candidates.map(({ blob }) => blob))])])
+    .flatMap((s) => [s.refs, s.cacheRefs, new Set(s.candidates.flatMap(({ blob, pictures }) => [blob, ...pictures]))])])
 }
 
 async function sha256File(path: string): Promise<string> {

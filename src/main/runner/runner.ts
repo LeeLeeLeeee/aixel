@@ -1412,7 +1412,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       write: designRun || stageCli?.write ? [l.workDir] : [],
       commands: command ? [command] : [],
       design: designRun !== null,
-      draws: designRun?.count ?? stageCli?.draws,
+      draws: designRun?.draws ?? designRun?.count ?? stageCli?.draws,
       standalone,
       imagesOnly: stageCli?.imagesOnly,
       textOnly: stageCli?.textOnly,
@@ -2071,7 +2071,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         let outputs = await opts.bridge.readDesignOutputs(l.prepared, l.workDir, unreadableDesign(l))
         let restored = 0
         if (outputs.length === 0 && !generationStopped && l.codexPictures) {
-          restored = await l.codexPictures.restoreDesigns(l.workDir, l.record.view.progress.total ?? 1,
+          restored = await l.codexPictures.restoreDesigns(l.workDir, generation?.limit ?? l.record.view.progress.total ?? 1,
             [RESTORED, answer].filter(Boolean).join('\n'))
           if (l.cancelRequested) return await finishCanceled(l)
           if (restored) outputs = await opts.bridge.readDesignOutputs(l.prepared, l.workDir, unreadableDesign(l))
@@ -2085,7 +2085,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
           view.target,
           files.map((o) => {
             const from = o.fromCandidate ?? fromCandidate
-            return { file: o.file, runId: view.runId, tool: toolId, ...(from ? { fromCandidate: from } : {}), ...(o.band && { band: o.band }), ...(o.note ? { note: o.note } : {}), ...(o.inputs ? { inputs: o.inputs } : {}) }
+            return { file: o.file, runId: view.runId, tool: toolId, ...(from ? { fromCandidate: from } : {}), ...(o.band && { band: o.band }), ...(o.materials && { materials: o.materials }), ...(o.note ? { note: o.note } : {}), ...(o.inputs ? { inputs: o.inputs } : {}) }
           }),
           () => {
             if (l.cancelRequested) throw new Error('취소한 실행의 시안은 받지 않습니다')

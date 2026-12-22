@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdir, readFile, readdir, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import rules from '../../resources/rules/tilesetRules.json'
-import { tilesetComposed, tilesetReferencePng } from '../../src/core/kinds/tileReferences'
+import { tilesetComposed } from '../../src/core/kinds/tileReferences'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { libraryPaths } from '../../src/core/library'
 import { framePng } from '../../src/core/kinds/run'
@@ -22,7 +22,7 @@ import { readTileWorkspace } from '../../src/core/stages/tileWorkspace'
 import type { StageTarget } from '../../src/shared/stages'
 import { TILE_KIND_BUNDLE_FILES, wallSlots, type FrontWallSettings, type TilesetSettings, type WallSettings } from '../../src/shared/tileKinds'
 import { openNewAsset } from './newAsset'
-import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
+import { prepareFakeAi, prepareTaskFixture, writeDrawnMaterials } from './taskFixture'
 import { currentStage, openStage } from './w82Tabs'
 import { requirePrereqs } from './prereqs'
 
@@ -436,16 +436,17 @@ test('E03 · 타일셋의 두 시작 방식, 47번째 조각과 쿼터뷰 움직
     const { asset: wordsAsset } = await createKindAsset({ root, name: '글로 만드는 섬', request: '풀밭에 둘러싸인 샘물', gameId: null,
       settings: { kind: 'tileset', tileset: words } })
     const fake = await prepareFakeAi(dirname(fixture.userData))
-    const designFile = join(dirname(fixture.userData), 'island.png')
-    await writeFile(designFile, tilesetReferencePng(words, 1))
-    await fake.setPlan({ designFile })
+    // W107: one 시안 is two pictures, 위 재질 then 아래 재질, joined by the app.
+    const designFiles = await writeDrawnMaterials(dirname(fixture.userData), [['#5aa050', '#3c8c3c'], ['#3c64b4', '#2850a0']])
+    await fake.setPlan({ designFiles, waitBeforeOutputMs: 3_000 })
     app = await workspace(fixture, fake.env)
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 960 })
     await button(page, '글로 만드는 섬').click()
     await expect(page.getByLabel('합성 견본 방')).toHaveCount(0)
     await button(page, '시안 받기').click()
-    await button(page, '시안 1').click()
+    await expect(page.locator('.ws-note')).toContainText('시간도 약 두 배 걸립니다')
+    await button(page, '시안 1').click({ timeout: 30_000 })
     await button(page, '시안 1로 확정').click()
     await expect(page.locator('.ws-state')).toHaveText('확정함')
     expect(await new StageStore<PixelDocument>(wordsAsset, '01-design').latestVersion()).toMatchObject({ version: 1 })
@@ -667,20 +668,19 @@ test('W82 · 글로 요청한 타일셋: 픽셀 실행 실패의 이유와 다�
   let app: Awaited<ReturnType<typeof workspace>> | undefined
   try {
     const { root } = fixture.library
-    // Two 시안 as image_gen draws them (python/tests/w82_ai_pictures.py): the patch drawn as a small island, and the
-    // patch a little off its slot with lines between its tiles.
+    // 시안 1 is an older one the AI drew as a whole island (python/tests/w82_ai_pictures.py), its patch off its slot. 시안 2
+    // is asked for now: two materials the app joins (W107).
     const pictures = dirname(fixture.userData)
     execFileSync(python!, ['python/tests/w82_ai_pictures.py', pictures])
     const settings: TilesetSettings = { tileSize: 16, view: 'top-down', layout: 47,
       upper: { source: 'words', description: '풀밭' }, lower: { source: 'words', description: '호수' } }
-    await createKindAsset({ root, name: '글 섬', request: '호수에 둘러싸인 풀밭', gameId: null, settings: { kind: 'tileset', tileset: settings } })
+    const { asset } = await createKindAsset({ root, name: '글 섬', request: '호수에 둘러싸인 풀밭', gameId: null, settings: { kind: 'tileset', tileset: settings } })
+    await appendDesignCandidates({ root, assetId: asset.meta.assetId, stageId: '01-design' }, [{ file: join(pictures, 'bad.png'), tool: 'codex' }])
     const fake = await prepareFakeAi(pictures)
-    await fake.setPlan({ designFile: join(pictures, 'bad.png') })
     app = await workspace(fixture, fake.env)
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 960 })
     await button(page, '글 섬').click()
-    await button(page, '시안 받기').click()
     await button(page, '시안 1').click({ timeout: 30_000 })
     await button(page, '시안 1로 확정').click()
     await expect(page.locator('.ws-state')).toHaveText('확정함')
@@ -697,11 +697,11 @@ test('W82 · 글로 요청한 타일셋: 픽셀 실행 실패의 이유와 다�
     await expect(failed).toContainText('재질 조합')
     await expect(page.locator('button.ws-next')).toHaveText('다른 시안 고르기')
 
-    // 「시안 다시 요청」 opens the design with its request; a 시안 image_gen drew a little off goes through.
+    // 「시안 다시 요청」 opens the design with its request; the two materials drawn apart go through.
     await failed.getByRole('button', { name: '시안 다시 요청' }).click()
     const dialog = page.getByRole('dialog', { name: '작업 값·실행' })
     await expect(dialog).toBeVisible()
-    await fake.setPlan({ designFile: join(pictures, 'good.png') })
+    await fake.setPlan({ designFiles: await writeDrawnMaterials(pictures, [['#5aa050', '#3c8c3c'], ['#3c64b4', '#2850a0']]) })
     await dialog.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('변형 견본을 위 재질로만 칸에 맞춰 주세요')
     await dialog.getByRole('button', { name: 'Codex에 다시 요청' }).click()
     await dialog.getByRole('button', { name: '닫기' }).click()

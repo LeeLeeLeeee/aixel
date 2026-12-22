@@ -217,8 +217,8 @@ if (codex && plan.directionPicture && prompt?.includes('확정 그림은')) {
   process.exit(0)
 }
 
-if (codex && plan.designFile) {
-  await copyFile(plan.designFile, join(process.cwd(), 'out', 'candidate-1.png'))
+if (codex && (plan.designFile || plan.designFiles)) {
+  for (const [i, file] of (plan.designFiles ?? [plan.designFile]).entries()) await copyFile(file, join(process.cwd(), 'out', `candidate-${i + 1}.png`))
   out({ type: 'turn.completed' })
   process.exit(0)
 }

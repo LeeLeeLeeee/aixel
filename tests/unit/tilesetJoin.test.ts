@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { describe, expect, it } from 'vitest'
@@ -15,7 +15,7 @@ import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/c
 import { documentHash, StageStore } from '../../src/core/stage'
 import { summarizeAssets } from '../../src/core/summary'
 import {
-  acceptPixelStage, appendDesignCandidates, chooseUpstream, confirmStage, openStage, pickCandidate, prepareDesignRun, prepareStageRun, runPixelStage
+  acceptPixelStage, appendDesignCandidates, chooseUpstream, confirmStage, openStage, pickCandidate, prepareDesignRun, prepareStageRun, readDesignOutputs, runPixelStage
 } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
@@ -374,4 +374,136 @@ assert (folder / "join-drift.png").exists()
       `, work], { env: { ...process.env, PYTHONPATH: join(process.cwd(), 'python') } })
     }
   }, 30000)
+})
+
+/** A material as image_gen draws it: 2×2 tiles of a small pattern, magnified, with a little colour noise. */
+function drawnMaterial([base, spot]: string[], tileSize = 16, scale = 32): Uint8Array {
+  const size = tileSize * 2
+  const image = blankImage(size * scale, size * scale)
+  const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
+  for (let y = 0; y < image.height; y++) for (let x = 0; x < image.width; x++) {
+    const [lx, ly] = [Math.floor(x / scale) % tileSize, Math.floor(y / scale) % tileSize]
+    const color = rgb((lx * 3 + ly * 5) % 7 < 2 ? spot : base)
+    image.data.set([...color.map((value) => value + (x * 7 + y * 11) % 3), 255], (y * image.width + x) * 4)
+  }
+  return encodePng(image)
+}
+
+async function wordsTileset(shape: Partial<TilesetSettings> = {}) {
+  const lib = await tempLibrary()
+  const settings: TilesetSettings = { tileSize: 16, view: 'top-down', layout: 16,
+    upper: { source: 'words', description: '풀밭' }, lower: { source: 'words', description: '호수', opaque: true }, ...shape }
+  const { asset } = await createKindAsset({ root: lib.root, name: '글 섬', request: '호수에 둘러싸인 섬', gameId: null, settings: { kind: 'tileset', tileset: settings } })
+  return { asset, settings }
+}
+
+async function designRun(asset: AssetHandle, count: number, task?: RunTask, worker = codex) {
+  const prepared = await prepareStageRun({ target: target(asset), worker, task: task ?? { kind: 'stage', design: { count } }, seenDraftHash: null }, { pythonPath })
+  const dir = await tempDir()
+  const run = await prepareDesignRun(prepared, dir)
+  const { references } = JSON.parse(await readFile(join(dir, 'design.json'), 'utf8')) as { references: { name: string }[] }
+  await mkdir(join(dir, 'out'), { recursive: true })
+  const draw = (n: number, picture: Uint8Array) => writeFile(join(dir, 'out', `candidate-${n}.png`), picture)
+  const append = async () => appendDesignCandidates(target(asset), (await readDesignOutputs(prepared, dir)).map((output) => ({ ...output, tool: 'codex', runId: 'test' })))
+  return { ...run, references: references.map(({ name }) => name), draw, append }
+}
+
+describe('W107 글로 설명한 재질을 따로 그려 타일셋으로 합치기', () => {
+  it('두 쪽이 글이면 시안마다 재질 두 장을 번호 순서로 요청하고 두 배 걸린다고 알린다', async () => {
+    const { asset } = await wordsTileset()
+    const run = await designRun(asset, 2)
+    expect(run).toMatchObject({ count: 2, draws: 4, references: [] })
+    expect(run.notice).toContain('약 두 배')
+    expect(run.prompt).toContain('candidate-1.png · 위 재질\ncandidate-2.png · 아래 재질\ncandidate-3.png · 위 재질\ncandidate-4.png · 아래 재질')
+    expect(run.prompt).toContain('image_gen을 4번 따로 호출')
+    expect(run.prompt).toContain('candidate-4.png까지')
+    expect(run.prompt).not.toContain('섬 본보기')
+    const claude = await designRun(asset, 9, undefined, { type: 'cli', choice: { tool: 'claude', account: null, model: null, effort: null } })
+    expect(claude.prompt).toMatch(/gen\.sh" ".+" 18 명령/)
+  })
+
+  it('한쪽만 글이면 그쪽만 그리고 재질 에셋은 참조로 보낸다', async () => {
+    const { asset } = await tileset({ lower: { source: 'words', description: '진흙' } })
+    const run = await designRun(asset, 2)
+    expect(run).toMatchObject({ count: 2, draws: 2, references: ['옆에 놓일 재질(그리지 않고 색과 밀도만 맞춥니다)'] })
+    expect(run.notice).toBeUndefined()
+    expect(run.prompt).toContain('candidate-1.png · 아래 재질\ncandidate-2.png · 아래 재질')
+  })
+
+  it('아래가 빈 곳일 수 있는 옆모습은 지금처럼 섬을 한 장에 그린다', async () => {
+    const { asset } = await wordsTileset({ view: 'side', lower: { source: 'words', description: '하늘' } })
+    const run = await designRun(asset, 2)
+    expect(run).toMatchObject({ count: 2, draws: 2 })
+    expect(run.references).toContain('섬 본보기')
+  })
+
+  it.skipIf(!pythonPath)('짝이 모자란 시안은 빼고, 합치지 못한 시안은 메모에 남긴다', async () => {
+    const { asset } = await wordsTileset()
+    const run = await designRun(asset, 3)
+    await run.draw(1, drawnMaterial(GRASS))
+    await run.draw(2, drawnMaterial(LAKE))
+    await run.draw(3, Buffer.from('not a png'))
+    await run.draw(4, drawnMaterial(LAKE))
+    await run.draw(5, drawnMaterial(GRASS))
+    const added = await run.append()
+    expect(added).toHaveLength(1)
+    expect(added[0].note).toContain('위 재질과 아래 재질을 따로 그려')
+    expect(added[0].note).toContain('합치지 못한 시안 1장')
+  }, 60_000)
+
+  it.skipIf(!pythonPath).each([[16, 'top-down'], [47, 'top-down'], [16, 'quarter'], [47, 'quarter'], [16, 'side'], [47, 'side']] as const)(
+    '따로 그린 두 재질은 마무리까지 막힘 없이 간다 (%s장 %s)', async (layout, view) => {
+    const { asset, settings } = await wordsTileset({ layout, view })
+    const run = await designRun(asset, 1)
+    await run.draw(1, drawnMaterial(GRASS))
+    await run.draw(2, drawnMaterial(LAKE))
+    const [joined] = await run.append()
+    expect(joined).toMatchObject({ tool: 'codex', ...tilesetCanvas(settings).width && { width: tilesetCanvas(settings).width } })
+    const picked = await pickCandidate(target(asset), joined.id)
+    await confirmStage(target(asset), picked.draft!.documentHash)
+    for (const stageId of ['02-pixel', '03-clean', '04-touch', '05-tileset']) {
+      const seenDraftHash = (await openStage(target(asset, stageId))).draft?.documentHash ?? null
+      if (stageId !== '04-touch') {
+        const prepared = await prepareStageRun({ target: target(asset, stageId), worker: script, task: { kind: 'stage' }, seenDraftHash }, { pythonPath })
+        const dir = await tempDir()
+        const result = await runPixelStage(prepared, dir)
+        expect(result.checks.filter(({ ok, level }) => !ok && level === 'block').map(({ id, text }) => `${stageId} ${id}: ${text}`)).toEqual([])
+        if (stageId === '02-pixel') {
+          expect(result.document.tileContactsPrepared).toBe(true)
+          expect(await readFile(join(dir, 'result.png')).then(decodePng)).toEqual(await readFile(join(dir, 'island-base.png')).then(decodePng))
+        }
+        await acceptPixelStage(prepared, result, `${stageId}-test`)
+      }
+      const { draft } = await openStage(target(asset, stageId))
+      await confirmStage(target(asset, stageId), draft!.documentHash)
+    }
+  }, 60_000)
+
+  it.skipIf(!pythonPath)('합친 시안을 다시 요청하면 지난 그림을 키워 참고로 보내고 재질을 다시 그린다', async () => {
+    const { asset } = await wordsTileset()
+    const run = await designRun(asset, 1)
+    await run.draw(1, drawnMaterial(GRASS))
+    await run.draw(2, drawnMaterial(LAKE))
+    const [joined] = await run.append()
+    const redo = await designRun(asset, 1, { kind: 'redo', redo: { kind: 'reason', reason: '풀을 더 어둡게' }, design: { count: 1, fromCandidate: joined.id } })
+    expect(redo).toMatchObject({ draws: 2, references: [`지난 시안 ${joined.number}(재질과 색만 참고하고 섬 모양은 그리지 않습니다)`] })
+    expect(decodePng(await readFile(redo.images[0])).width).toBeGreaterThanOrEqual(joined.width * 4)
+    expect(redo.prompt).toContain('풀을 더 어둡게')
+    await redo.draw(1, drawnMaterial(STONE))
+    await redo.draw(2, drawnMaterial(LAKE))
+    expect((await redo.append())[0]).toMatchObject({ fromCandidate: joined.id })
+    // 칠한 곳만 다시: the island is redrawn as one picture, seen magnified and put back at 1:1.
+    const painted = await designRun(asset, 1, { kind: 'redo', redo: { kind: 'painted', cells: [{ x: 100, y: 100 }], reason: '꽃' }, design: { count: 1, fromCandidate: joined.id } })
+    expect(painted).toMatchObject({ draws: 1, references: [`다시 그릴 시안 ${joined.number}`, '섬 본보기', expect.stringContaining('흰 칸')] })
+    const [source, mask] = await Promise.all([painted.images[0], painted.images[2]].map(async (file) => decodePng(await readFile(file))))
+    expect([source.width, mask.width]).toEqual([joined.width * 4, joined.width * 4])
+    const picture = blankImage(source.width, source.height)
+    for (let i = 0; i < picture.data.length; i += 4) picture.data.set([255, 0, 0, 255], i)
+    await painted.draw(1, encodePng(picture))
+    const [kept] = await painted.append()
+    const [was, now] = await Promise.all([joined, kept].map(async ({ blob }) => decodePng(await asset.blobs.get({ hash: blob, ext: 'png' }))))
+    expect(pixelAt(now, 100, 100)).toBe('#ff0000')
+    setPixel(now, 100, 100, pixelAt(was, 100, 100)!)
+    expect(now).toEqual(was)
+  }, 60_000)
 })

@@ -7,10 +7,11 @@ import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
+import { appendDesignCandidates } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { tilesetCanvas, wallSlots, type TilesetSettings, type WallSettings } from '../../src/shared/tileKinds'
-import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
+import { prepareFakeAi, prepareTaskFixture, writeDrawnMaterials } from './taskFixture'
 import { currentStage, openStage } from './w82Tabs'
 import { requirePrereqs } from './prereqs'
 
@@ -227,14 +228,14 @@ test('KindTileEmpty · 결과가 없을 때 목표 틀과 마지막 실행이 �
     execFileSync(python!, ['python/tests/w82_ai_pictures.py', pictures])
     const settings: TilesetSettings = { tileSize: 16, view: 'top-down', layout: 47,
       upper: { source: 'words', description: '풀밭' }, lower: { source: 'words', description: '호수' } }
-    await createKindAsset({ root: fixture.library.root, name: '숲길', request: '호수에 둘러싸인 풀밭', gameId: null, settings: { kind: 'tileset', tileset: settings } })
+    const { asset } = await createKindAsset({ root: fixture.library.root, name: '숲길', request: '호수에 둘러싸인 풀밭', gameId: null, settings: { kind: 'tileset', tileset: settings } })
+    await appendDesignCandidates({ root: fixture.library.root, assetId: asset.meta.assetId, stageId: '01-design' }, [{ file: join(pictures, 'bad.png'), tool: 'codex' }])
     const fake = await prepareFakeAi(pictures)
-    await fake.setPlan({ designFile: join(pictures, 'bad.png') })
+    await fake.setPlan({ designFiles: await writeDrawnMaterials(pictures, [['#5aa050', '#3c8c3c'], ['#3c64b4', '#2850a0']]) })
     app = await workspace(fixture, fake.env)
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1280, height: 760 })
     await button(page, '숲길').click()
-    await button(page, '시안 받기').click()
     await button(page, '시안 1').click({ timeout: 30_000 })
     await button(page, '시안 1로 확정').click()
     await expect(page.locator('.ws-state')).toHaveText('확정함')

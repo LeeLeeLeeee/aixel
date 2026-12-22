@@ -31,6 +31,8 @@ import { tileStageSpec } from '../kinds/tileRun'
 import { isTileKind } from '../kinds/tileStages'
 import { bandMaskImage, magnify, tilesetReferencePng, tilesetScale, topWallDesignGuide, topWallReferencePng, wallReferencePngs } from '../kinds/tileReferences'
 import { composedIsland } from '../kinds/tileCompose'
+import { drawnMaterialInput, drawnMaterialsPrompt, drawnSides, joinDrawnMaterials } from './drawnMaterials'
+import { largeScale } from '../ai/view'
 import { acceptedEdge, askedEdge } from '../kinds/tileEdgeAsk'
 import { wordJosa } from '../../shared/korean'
 import { agyDrawSteps } from './agyDraw'
@@ -635,7 +637,7 @@ function requestCamera(spec: CharacterSpec, meta: StageContext['asset']['meta'])
   return characterViewpoint({ view: spec.defaults.view, camera: spec.defaults.camera ?? spec.profile?.camera }, meta).camera
 }
 
-function stagePrompt(ctx: StageContext, { guide, spec, tile, design, task, reason, rigScope }: PromptParts): string {
+export function stagePrompt(ctx: StageContext, { guide, spec, tile, design, task, reason, rigScope }: PromptParts): string {
   const work = task.kind === 'check' ? `읽기 전용 검사\n${task.question}` : reason ? `다시 요청한 이유\n${reason}` : ''
   const scope = task.kind === 'redo' && task.redo.kind === 'restart' ? '시작점은 앞 단계의 지정된 확정 판입니다.' : ''
   const { width, height } = spec.defaults.canvas
@@ -1349,7 +1351,7 @@ export async function planTaskCleanup(
   }
 }
 
-async function runPixelScript(prepared: Pick<PreparedStageRun, 'resourceRoot'>, python: string, dir: string, options: PixelStageOptions): Promise<void> {
+export async function runPixelScript(prepared: Pick<PreparedStageRun, 'resourceRoot'>, python: string, dir: string, options: PixelStageOptions): Promise<void> {
   const failure = join(dir, 'failure.json')
   await rm(failure, { force: true })
   options.progress?.('픽셀 스크립트를 실행합니다', 0, 1)
@@ -1363,7 +1365,7 @@ async function runPixelScript(prepared: Pick<PreparedStageRun, 'resourceRoot'>, 
   }
 }
 
-async function readPixelReport(dir: string): Promise<{
+export async function readPixelReport(dir: string): Promise<{
   palette: string[]; checks: StageCheck[]; proposals: Proposal[]; skipped?: SkippedCheck[]; cleaned?: unknown; cleanedCells?: unknown; fit?: unknown; boxMaterialScale?: unknown
 }> {
   const report = await readJson(join(dir, 'checks.json')).catch((error: unknown) => {
@@ -1618,7 +1620,10 @@ async function prepareTilePixelInputs(
   prepared: Pick<PreparedStageRun, 'asset' | 'inputs'>, tile: TileKindRequestFile | null,
   fromDesign: boolean, runDir: string, palette: StageDefaults['palette']
 ) {
-  const materials = tile?.settings.kind === 'tileset' && fromDesign ? await tileMaterialPictures(prepared) : {}
+  const design = tile?.settings.kind === 'tileset' && fromDesign ? await pinnedDesign(prepared.asset, prepared.inputs[0]) : undefined
+  const drawn = Object.fromEntries(await Promise.all(Object.entries(design?.materials ?? {})
+    .map(async ([side, hash]) => [side, drawnMaterialInput(await prepared.asset.blobs.get({ hash, ext: 'png' }))] as const)))
+  const materials = tile?.settings.kind === 'tileset' && fromDesign ? { ...await tileMaterialPictures(prepared), ...drawn } : {}
   // W96: a door set composes at 02 from its pinned wall set's atlas, beside the leaf material in input.png.
   // Its wall set's floor (when chosen) goes beside it: the leaf and the lit lines are drawn apart from it.
   await rm(join(runDir, 'wall.png'), { force: true })
@@ -1636,8 +1641,9 @@ async function prepareTilePixelInputs(
   await rm(join(runDir, 'materials'), { recursive: true, force: true })
   // W83 E2: after 받기 by a 경계 모양 the island and band follow the shape the pieces were received with.
   const edge = tile?.settings.kind === 'tileset' ? await acceptedEdge(prepared.asset) : null
-  const island = tile?.settings.kind === 'tileset' && fromDesign && await joinedDesign(prepared.asset, prepared.inputs[0])
-    ? await composedIsland(prepared.asset.lib.root, tile.settings.tileset, await pinnedAssetInputs(prepared.asset, prepared), undefined, edge, palette) : null
+  const island = tile?.settings.kind === 'tileset' && (design?.tool === 'compose' || design?.band || design?.materials)
+    ? await composedIsland(prepared.asset.lib.root, tile.settings.tileset, await pinnedAssetInputs(prepared.asset, prepared),
+      design.materials && Object.fromEntries(Object.entries(drawn).map(([side, { bytes }]) => [side, decodePng(bytes)])), edge, palette) : null
   return writeTileFitInputs(runDir, tile?.settings.kind === 'tileset' ? tile.settings.tileset : null, materials, island, !!edge, palette, !!tile)
 }
 
@@ -1699,11 +1705,10 @@ export function emptyLowerMaterial(tileset: TilesetSettings): { bytes: Uint8Arra
   return { bytes: encodePng(blankImage(tileset.tileSize, tileset.tileSize)), palette: [] }
 }
 
-/** M54: whether the confirmed design is the joined island or its 경계 다듬기 redraw. */
-async function joinedDesign(asset: AssetHandle, design: InputRef): Promise<boolean> {
+/** The 시안 a confirmed design was made from. */
+async function pinnedDesign(asset: AssetHandle, design: InputRef) {
   const { candidateId } = await readPinned(asset, design)
-  const candidate = candidateId ? (await readCandidates(asset)).find(({ id }) => id === candidateId) : null
-  return candidate?.tool === 'compose' || candidate?.band === true
+  return candidateId ? (await readCandidates(asset)).find(({ id }) => id === candidateId) : undefined
 }
 
 export async function tileMaterialPictures(prepared: Pick<PreparedStageRun, 'asset' | 'inputs'>): Promise<Partial<Record<'upper' | 'lower', { bytes: Uint8Array; palette: string[] }>>> {
@@ -1762,9 +1767,17 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string) 
   const settings = tile?.settings
   const viewLabel = (view: 'side' | 'top-down' | 'quarter') => ({ side: '옆모습', 'top-down': '탑다운', quarter: '쿼터뷰' })[view]
   const rules: string[] = []
+  const sides = drawnSides(prepared, tile)
+  const draws = design.count * (sides.length || 1)
+  let request = prepared.prompt
   if (settings?.kind === 'material') {
     const { view, repeat } = settings.material
     rules.push(`${viewLabel(view)} · ${REPEAT_LABELS[repeat]} 반복`)
+  } else if (settings?.kind === 'tileset' && sides.length) {
+    request = await drawnMaterialsPrompt(prepared, tile!, settings.tileset, sides)
+    for (const [side, material] of Object.entries(await tileMaterialPictures(prepared))) {
+      await addReference('옆에 놓일 재질(그리지 않고 색과 밀도만 맞춥니다)', `material-${side}.png`, materialSwatch(material.bytes))
+    }
   } else if (settings?.kind === 'tileset') {
     const shape = settings.tileset
     rules.push(`${viewLabel(shape.view)} · 경계 타일 ${shape.layout}장`)
@@ -1876,15 +1889,19 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string) 
   } else if (design.fromCandidate) {
     const candidate = (await readCandidates(asset)).find(({ id }) => id === design.fromCandidate)
     if (!candidate) throw new Error('다시 그릴 시안이 없습니다')
-    const file = join(dirPath, 'source-candidate.png')
-    await writeFile(file, await asset.blobs.get({ hash: candidate.blob, ext: 'png' }))
-    refs.unshift({ file, name: `다시 그릴 시안 ${candidate.number}` })
+    const before = await asset.blobs.get({ hash: candidate.blob, ext: 'png' })
+    await writeFile(join(dirPath, 'source-candidate.png'), before)
+    // A 시안 joined from drawn materials is 1:1 pixels: the AI sees it magnified, the result is put back at 1:1.
+    const scale = sides.length || candidate.materials ? largeScale(candidate.width, candidate.height) : 1
+    const file = join(dirPath, scale > 1 ? 'source-candidate-large.png' : 'source-candidate.png')
+    if (scale > 1) await writeFile(file, encodePng(magnify(decodePng(before), scale)))
+    refs.unshift({ file, name: sides.length ? `지난 시안 ${candidate.number}(재질과 색만 참고하고 섬 모양은 그리지 않습니다)` : `다시 그릴 시안 ${candidate.number}` })
     const redo = prepared.task.kind === 'redo' ? prepared.task.redo : null
     if (redo?.kind === 'painted') {
       const mask = blankImage(candidate.width, candidate.height)
       for (const { x, y } of redo.cells) setPixel(mask, x, y, '#ffffff')
       const maskPath = join(dirPath, 'painted-mask.png')
-      await writeFile(maskPath, encodePng(mask))
+      await writeFile(maskPath, encodePng(magnify(mask, scale)))
       refs.push({ file: maskPath, name: '흰 칸은 수정 영역입니다. aixel은 표시 밖을 원본으로 되돌립니다.' })
       rules.push('흰 칸을 고치고 원본과 같은 구도와 가로세로 비율로 그립니다. 표시 밖이 달라져도 생성한 PNG를 그대로 저장합니다. aixel이 흰 칸만 가져오고 나머지는 원본으로 되돌립니다.')
     }
@@ -1908,8 +1925,9 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string) 
   const originals = refs.filter((ref) => selected.has(ref) || (sheet && selected.has(sheet) && styleRefs.includes(ref)))
   const attachments = originals.length <= IMAGE_GEN_REFERENCE_LIMIT + 1 ? originals : generationRefs
   const images = attachments.map(({ file }) => file)
-  const run = { count: design.count, images, ...(notice && { notice }) }
-  const drawingPrompt = [prepared.prompt, rules.join('\n'), references].filter(Boolean).join('\n\n')
+  const twice = sides.length > 1 ? '위 재질과 아래 재질을 따로 그려 앱이 합칩니다. 그림이 두 배라 시간도 약 두 배 걸립니다.' : undefined
+  const run = { count: design.count, draws, images, ...((notice || twice) && { notice: [notice, twice].filter(Boolean).join(' ') }) }
+  const drawingPrompt = [request, rules.join('\n'), references].filter(Boolean).join('\n\n')
   await writeFile(promptFile, `${drawingPrompt}\n`)
   await writeJsonAtomic(join(dirPath, 'design.json'), {
     ...design, references: attachments,
@@ -1919,22 +1937,25 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string) 
   const worker = prepared.worker
   const claude = worker.type === 'cli' && worker.choice.tool === 'claude'
   const tileBackground = tile !== null && candidateAlphaRule(tile.fit, 'codex') === 'some-opaque'
+  const make = sides.length ? `재질 그림 ${draws}장을 만듭니다.` : `서로 다른 안 ${design.count}장을 만듭니다.`
   if (worker.type === 'cli' && worker.choice.tool === 'agy') {
-    return { ...run, prompt: `${drawingPrompt}\n\n서로 다른 안 ${design.count}장을 만듭니다. 확정은 사람이 합니다.\n\n${agyDrawSteps(design.count, generationRefs.map(({ file }) => file), tileBackground)}` }
+    return { ...run, prompt: `${drawingPrompt}\n\n${make} 확정은 사람이 합니다.\n\n${agyDrawSteps(draws, generationRefs.map(({ file }) => file), tileBackground)}` }
   }
   if (claude) {
     await writeFile(join(dirPath, 'generation-references.txt'), generationRefs.map(({ file }) => `${basename(file)}\n`).join(''))
-    const command = `셸에서 "${join(prepared.resourceRoot, 'resources', 'stages', 'gen.sh')}" "${dirPath}" ${design.count} 명령을 한 번 실행하세요.`
-    return { ...run, prompt: `${drawingPrompt}\n\n서로 다른 안 ${design.count}장을 만듭니다. ${command}\n확정은 사람이 합니다.` }
+    const command = `셸에서 "${join(prepared.resourceRoot, 'resources', 'stages', 'gen.sh')}" "${dirPath}" ${draws} 명령을 한 번 실행하세요.`
+    return { ...run, prompt: `${drawingPrompt}\n\n${make} ${command}\n확정은 사람이 합니다.` }
   }
   const steps = [
-    `1. 내장 이미지 생성 도구 image_gen을 호출합니다. "${promptFile}"의 전체 글을 프롬프트로 쓰고, ${generationRefs.length ? '아래에 파일 경로가 적힌 참조 PNG만 도구에 전달하세요. ' : ''}서로 다른 시안 ${design.count}장을 그립니다.`,
+    sides.length
+      ? `1. 내장 이미지 생성 도구 image_gen을 ${draws}번 따로 호출합니다. 부를 때마다 "${promptFile}"에서 그 번호의 재질 글과 「공통」 글을 프롬프트로 쓰고${generationRefs.length ? ', 아래에 파일 경로가 적힌 참조 PNG만 도구에 전달하세요' : ' 한 장을 그립니다'}. 앞 그림이 끝난 뒤 다음 그림을 부릅니다.`
+      : `1. 내장 이미지 생성 도구 image_gen을 호출합니다. "${promptFile}"의 전체 글을 프롬프트로 쓰고, ${generationRefs.length ? '아래에 파일 경로가 적힌 참조 PNG만 도구에 전달하세요. ' : ''}서로 다른 시안 ${design.count}장을 그립니다.`,
     '2. 도구가 돌려준 PNG 경로를 확인합니다. 생성 원본은 보통 CODEX_HOME 아래 generated_images에 저장됩니다.',
     painted
       ? `3. 생성한 PNG를 원본 크기 그대로 셸에서 복사해 "${out}/candidate-1.png"부터 candidate-${design.count}.png까지 각각 저장하고, 그 파일들이 있는지 확인합니다. 표시 밖이 달라도 저장합니다. aixel이 흰 칸만 가져오고 나머지는 원본으로 되돌립니다.`
       : tileBackground
       // M44: a tile kind's picture is opaque by its own guide, and its grid is judged and fixed by the app (02, 05).
-      ? `3. 파일 보기 도구로 생성한 PNG를 열어 아래 지침의 바탕 규칙, 요청한 그림인지, 시점과 가로세로 비율을 확인합니다. 원본 PNG 크기로 거르지 않습니다. 경계나 칸이 참조와 조금 달라도 다시 그리지 말고 저장합니다. 칸 판정은 앱이 합니다. 만든 PNG를 모두 원본 크기 그대로 셸에서 복사해 "${out}/candidate-1.png"부터 candidate-${design.count}.png까지 각각 저장하고, 그 파일들이 있는지 확인합니다.`
+      ? `3. 파일 보기 도구로 생성한 PNG를 열어 아래 지침의 바탕 규칙, 요청한 그림인지, 시점과 가로세로 비율을 확인합니다. 원본 PNG 크기로 거르지 않습니다. 경계나 칸이 참조와 조금 달라도 다시 그리지 말고 저장합니다. 칸 판정은 앱이 합니다. 만든 PNG를 모두 원본 크기 그대로 셸에서 복사해 "${out}/candidate-1.png"부터 candidate-${draws}.png까지 각각 저장하고, 그 파일들이 있는지 확인합니다.`
       : `3. 파일 보기 도구로 생성한 PNG를 열어 투명 배경, 요청한 그림인지, 요청한 시점과 가로세로 비율을 확인합니다. 원본 PNG 크기로 거르지 않습니다. 통과한 PNG만 원본 크기 그대로 셸에서 복사해 "${out}/candidate-1.png"부터 candidate-${design.count}.png까지 각각 저장하고, 그 파일들이 있는지 확인합니다.`,
     '4. 요청 장수를 채우려고 다시 그리지 않습니다. 모자라면 첫 줄에 이유를 적고, 저장한 파일을 알려 주세요. 도구 호출이나 저장에 실패하면 어느 단계에서 왜 막혔는지 마지막 답에 남깁니다.'
   ]
@@ -1943,7 +1964,7 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string) 
 
 export async function readDesignOutputs(
   prepared: PreparedStageRun, dir: string, onUnreadableDesign?: (file: string) => void
-): Promise<{ file: string; note?: string; fromCandidate?: string; band?: true; inputs: InputRef[] }[]> {
+): Promise<{ file: string; note?: string; fromCandidate?: string; band?: true; materials?: Partial<Record<'upper' | 'lower', Uint8Array>>; inputs: InputRef[] }[]> {
   const { design, task, worker } = prepared
   if (!design) throw new Error('이 실행에는 새 시안 요청이 없습니다')
   const runDir = resolve(dir)
@@ -1953,6 +1974,12 @@ export async function readDesignOutputs(
   const original = redo?.kind === 'painted' ? decodePng(await readFile(join(runDir, 'source-candidate.png'))) : null
   const names = await readdir(out)
   const files: Awaited<ReturnType<typeof readDesignOutputs>> = []
+  const tile = await readTileRequest(prepared.asset)
+  const sides = drawnSides(prepared, tile)
+  if (sides.length && tile?.settings.kind === 'tileset') {
+    return (await joinDrawnMaterials(prepared, tile.settings.tileset, sides, runDir))
+      .map((joined) => ({ ...joined, inputs: prepared.inputs, ...(design.fromCandidate ? { fromCandidate: design.fromCandidate } : {}) }))
+  }
   for (let n = 1; n <= design.count; n++) {
     const stem = `candidate-${n}`
     const file = join(out, `${stem}.png`)

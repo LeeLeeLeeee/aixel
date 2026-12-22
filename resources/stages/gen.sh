@@ -3,8 +3,8 @@ set -eo pipefail
 
 run_dir=$(cd "${1:?실행 폴더를 지정해 주세요}" && pwd)
 count=${2:?시안 수를 지정해 주세요}
-if [[ ! "$count" =~ ^[1-9]$ ]]; then
-  printf '%s\n' '시안은 1장부터 9장까지 요청할 수 있습니다.' >&2
+if [[ ! "$count" =~ ^([1-9]|1[0-8])$ ]]; then
+  printf '%s\n' '그림은 1장부터 18장까지 요청할 수 있습니다.' >&2
   exit 1
 fi
 
