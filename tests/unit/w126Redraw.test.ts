@@ -12,6 +12,7 @@ import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { renderFrame } from '../../src/core/methods/pixel/render'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
+import { summarizeAssets } from '../../src/core/summary'
 import { modelHeldArm } from '../../src/core/stages/heldArm'
 import { setHeldArm } from '../../src/core/stages/motionPick'
 import { poseSession, previewDirections } from '../../src/core/stages/motionPose'
@@ -529,4 +530,17 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     expect(Math.abs(await area(3) / ((await area(2) + await area(4)) / 2) - 1)).toBeLessThan(0.05)
     expect((await openMotion(at)).drawnBlocks ?? []).toEqual([])
   }, 60_000)
+
+  it('W148: 새 방식 동작만 있는 캐릭터라고 목록에 알리고, 확정하지 않은 방향 동작도 확정 전으로 센다', async () => {
+    const row = async () => (await summarizeAssets(lib)).find((item) => item.assetId === assetId)!
+    expect(await row()).toMatchObject({ wholeMotions: true })
+    const { motions } = await listMotions(target())
+    expect(motions.every(({ whole }) => whole)).toBe(true)
+    // A side whose picture is there but was never confirmed.
+    const { name } = motions.find(({ hasDraft, version, direction }) => hasDraft && version && !direction)!
+    const { dir } = await stageOf(name)
+    await writeFile(join(dir, 'motion.json'), JSON.stringify({ ...JSON.parse(await readFile(join(dir, 'motion.json'), 'utf8')), dir: 'e', of: name }))
+    await rm(join(dir, 'versions'), { recursive: true })
+    expect((await row()).pendingMotions).toContain(`${name} · 오른쪽`)
+  }, 30_000)
 })

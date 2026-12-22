@@ -18,7 +18,7 @@ import { TILESET_FINISH_STAGE } from '../shared/tileKinds'
 import { findMotions, oldBaseMotions } from './stages/motions'
 import type { StageId } from '../shared/stages'
 import { KIND_STAGE_LABELS } from '../shared/kinds'
-import { RIG_STAGE_LABELS } from '../shared/rig'
+import { DIRECTION_WORDS, RIG_STAGE_LABELS } from '../shared/rig'
 import { TILE_KIND_STAGE_LABELS } from '../shared/tileKinds'
 import type { MigrationHold } from '../shared/migration'
 import { layeredEffectStill } from './layeredBake'
@@ -166,12 +166,13 @@ async function summarize(lib: Library, assetId: string, include: (id: string, la
       const pngOnly = isPortrait(asset.meta.composition)
       const exportText = pngOnly ? 'PNG로 내보내기' : method.id === PICTURE_SET_METHOD ? PICTURE_SET_SEND_WHY : method.id === SCENE_METHOD ? SCENE_SEND_WHY : exported ? sendCount(exported.exportVersion) : '아직 안 보냄'
       const motions = await findMotions(asset)
-      const pendingMotions = await Promise.all(motions.filter(({ settings }) => !settings.dir)
+      const pendingMotions = await Promise.all(motions.filter(({ settings }) => !settings.dir || settings.aiPlan?.pose)
         .map(async ({ stage, settings, latest }) => {
           if (!await stage.hasDraft()) return null
-          if (!latest) return settings.request.name
+          const name = settings.dir && settings.of ? `${settings.of} · ${DIRECTION_WORDS[settings.dir]}` : settings.request.name
+          if (!latest) return name
           const { document } = await stage.readDraft()
-          return documentHash(document) === documentHash(latest.document) ? null : settings.request.name
+          return documentHash(document) === documentHash(latest.document) ? null : name
         }))
       return {
         assetId,
