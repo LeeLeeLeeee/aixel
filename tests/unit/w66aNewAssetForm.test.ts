@@ -277,12 +277,20 @@ describe('B8 시안에 들어가는 초기 자세', () => {
   })
 
   it('목표에 따라 기본값만 바꾸고 직접 선택한 자세는 지킨다', () => {
-    expect(poseChoice('biped', 'move')).toBe('t')
-    expect(poseChoice('biped', 'stand')).toBe('down')
-    expect(poseChoice('biped', 'stand', 't')).toBe('t')
-    expect(poseChoice('biped', 'move', 'down')).toBe('down')
-    expect(poseChoice('quadruped', 'move', 't')).toBe('custom')
-    expect(poseChoice('custom', 'stand')).toBe('custom')
+    expect(poseChoice('biped', 'move', false)).toBe('t')
+    expect(poseChoice('biped', 'stand', false)).toBe('down')
+    expect(poseChoice('biped', 'stand', false, 't')).toBe('t')
+    expect(poseChoice('biped', 'move', false, 'down')).toBe('down')
+    expect(poseChoice('quadruped', 'move', true, 't')).toBe('custom')
+    expect(poseChoice('custom', 'stand', true)).toBe('custom')
+  })
+
+  it('옆모습 사람형은 목표와 관계없이 앞뒤로 조금 벌린 자세로 시작하고, 다른 시점에는 그 자세가 넘어가지 않는다', () => {
+    expect(poseChoice('biped', 'move', true)).toBe('stride')
+    expect(poseChoice('biped', 'stand', true)).toBe('stride')
+    expect(poseChoice('biped', 'move', true, 't')).toBe('t')
+    expect(poseChoice('biped', 'move', false, 'stride')).toBe('t')
+    expect(poseChoice('biped', 'stand', false, 'stride')).toBe('down')
   })
 
   it.each([

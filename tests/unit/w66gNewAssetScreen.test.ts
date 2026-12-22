@@ -128,7 +128,9 @@ describe('W66g 만들기 화면의 고정 줄', () => {
     expect(html).toContain('aria-label="지금 할 일"')
     expect(html).toContain('시안 요청 · AI')
     expect(html).toContain('AI와 모델 고르기')
-    expect(html).toContain('data-tab="stand" data-status="필요"')
+    // With no profile the view is from the side, where a 사람형 starts with its limbs a little apart front and back.
+    expect(html).toContain('aria-pressed="true">앞뒤로 조금 벌리기</button>')
+    expect(html).toContain('data-tab="stand" data-status="해당 없음"')
     expect(bar(html)).toContain('막힘')
     expect(bar(html)).toContain('⌘Enter')
   })

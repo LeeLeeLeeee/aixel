@@ -1842,6 +1842,7 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string) 
         if (camera === 'side' && partRig === 'biped' && initialPose === 't') {
           rules.push('몸은 정확히 옆으로 둡니다. 양옆으로 벌린 두 팔은 보는 쪽 앞뒤로 겹쳐 보일 수 있습니다. 팔을 둘 다 보이게 하려고 몸을 정면이나 비스듬히 돌리지 않습니다.')
         }
+        if (initialPose === 'stride') rules.push('몸은 정확히 옆으로 둡니다.')
         // Only a pose the person dragged is attached: with a preset's guide the picture copied its square head and part colours (W107).
         if (isArmPose(initialPose)) {
           const ref = assetBodyPlan(asset.meta)

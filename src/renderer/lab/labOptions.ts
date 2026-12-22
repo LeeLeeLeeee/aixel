@@ -1,4 +1,4 @@
-import { DRAW_RANGES, FACE_VISIBILITY, PORTRAIT_VIEWS } from '../../shared/initialPose'
+import { DRAW_RANGES, FACE_VISIBILITY, PORTRAIT_VIEWS, POSE_LABELS } from '../../shared/initialPose'
 import type { LabPair, LabPixelEffect, LabPixelSettings, LabRequestEffect, LabRequestSettings } from '../../shared/optionLab'
 import type { PaletteListItem } from '../../shared/palettes'
 import { RUN_TOOL_LABELS, type RunTool } from '../../shared/runs'
@@ -60,7 +60,7 @@ export function requestOptions(library: LabLibrary): LabOption<LabRequestSetting
     option<S, 'range'>('range', '그릴 범위', named(DRAW_RANGES)),
     option<S, 'face'>('face', '얼굴', named(FACE_VISIBILITY)),
     option<S, 'view'>('view', '보는 쪽', (Object.keys(PORTRAIT_VIEWS) as S['view'][]).map((key) => [PORTRAIT_VIEWS[key].label, key]), (settings) => !fullBody(settings)),
-    option<S, 'pose'>('pose', '초기 자세', [['팔 벌리기', 't'], ['팔 내리기', 'down']], (settings) => fullBody(settings) && !settings.mannequinReference),
+    option<S, 'pose'>('pose', '초기 자세', named(POSE_LABELS), (settings) => fullBody(settings) && !settings.mannequinReference),
     option<S, 'mannequinReference'>('mannequinReference', '마네킹 자세 참고', [['끔', false], ['켬', true]], fullBody),
     common.styleRef,
     common.palette,

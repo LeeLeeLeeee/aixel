@@ -36,7 +36,7 @@ import type { SetTemplateId } from '../../shared/effectSets'
 import { startRequestedValueCandidates } from '../effects/startRequestedValueCandidates'
 import { DesignInput, DesignPreview, NewStyleField, PicturePickFields, uniquePrefix, type DesignSelection, type StartingPicture } from './InputFields'
 import { characterViewpoint } from '../../shared/mannequin'
-import { DRAW_RANGES, FACE_VISIBILITY, PORTRAIT_VIEWS, isPortrait, poseChoice, poseGuide, type ArmInitialPose, type CharacterComposition, type PoseChoice } from '../../shared/initialPose'
+import { DRAW_RANGES, FACE_VISIBILITY, PORTRAIT_VIEWS, isPortrait, POSE_LABELS, poseChoice, poseGuide, type ArmInitialPose, type CharacterComposition, type PoseChoice } from '../../shared/initialPose'
 import type { CharacterGoal } from '../../shared/characterTasks'
 import { NewCharacterHeader } from './NewCharacterHeader'
 import { InitialArmPreview } from './InitialArmPreview'
@@ -700,7 +700,9 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     choices.find((c) => c.value === id || c.bodyPlan?.id === id))
   const extraBody = !primaryBodies.includes(body)
   const preview = choicePlan(body)
-  const choice = poseChoice(body.partRig, goal, pickedPose)
+  // A profile's camera takes precedence over its older view field.
+  const topView = !characterViewpoint(chosen, {}).singleOnly
+  const choice = poseChoice(body.partRig, goal, !topView, pickedPose)
   const armEditable = body.value === 'biped' && !portrait && !mannequinReference && !hasStartingPicture
   const drawnArms = armEditable ? armPose : undefined
   const pose = drawnArms ?? (choice === 'custom' ? { description: description.trim() } : choice)
@@ -828,8 +830,6 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const openedView: SceneView = chosen ? chosen.camera ?? (chosen.view === 'side' ? 'side' : 'top-down') : sceneView
   const openedSet = SCENE_DIRECTIONS[openedView].slice(0, openedView === 'side' ? 1 : eightDirections ? 8 : 4) as SceneDirectionId[]
   const openedBase = sceneBase && openedSet.includes(sceneBase) ? sceneBase : openedSet[0]
-  // A profile's camera takes precedence over its older view field.
-  const topView = !characterViewpoint(chosen, {}).singleOnly
   const setWhy = (set: DirectionSetName): string | null => (chosen ? directionSetWhy(chosen, partRig !== '', set, withModel) : null)
   const directions = !portrait && topView && directionSet && setWhy(directionSet) === null ? directionSet : undefined
   const { camera } = characterViewpoint(chosen, { directionSet: directions, partRig: body.partRig })
@@ -1375,6 +1375,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
                 {!effectivePose ? <p>{hasStartingPicture ? '시작할 그림을 그대로 씁니다.' : '참고할 마네킹의 자세를 우선합니다.'}</p> : <>
                   <div className="pill-row">
                     {body.partRig === 'biped' && <>
+                      {!topView && <button type="button" className="pill" disabled={busy} aria-pressed={!drawnArms && choice === 'stride'} onClick={() => pickPose('stride')}>{POSE_LABELS.stride}</button>}
                       <button type="button" className="pill" disabled={busy} aria-pressed={!drawnArms && choice === 't'} onClick={() => pickPose('t')}>팔 벌리기</button>
                       <button type="button" className="pill" disabled={busy} aria-pressed={!drawnArms && choice === 'down'} onClick={() => pickPose('down')}>팔 내리기</button>
                     </>}

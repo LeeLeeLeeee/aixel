@@ -101,7 +101,7 @@ describe('M50 디자인에 그리기 자세 마네킹 붙이기', () => {
     }
   })
 
-  it.each(['t', 'down'] as const)('옆모습의 정해진 자세 %s는 글로만 보내고 자세 그림을 붙이지 않는다', async (initialPose) => {
+  it.each(['stride', 't', 'down'] as const)('옆모습의 정해진 자세 %s는 글로만 보내고 자세 그림을 붙이지 않는다', async (initialPose) => {
     const lib = await tempLibrary()
     const { asset } = await createCharacter(lib.root, {
       name: '나무 마네킹', request: '양손을 비운 나무 마네킹', gameId: null,
@@ -115,6 +115,10 @@ describe('M50 디자인에 그리기 자세 마네킹 붙이기', () => {
     expect(prompt).toContain('옆모습 · 오른쪽')
     for (const rule of Object.values(DESIGN_VIEW_RULES)) expect(prompt).not.toContain(rule)
     expect(prompt.includes('몸은 정확히 옆으로 둡니다. 양옆으로 벌린 두 팔은 보는 쪽 앞뒤로 겹쳐 보일 수 있습니다.')).toBe(initialPose === 't')
+    if (initialPose === 'stride') {
+      expect(prompt).toContain('초기 자세 · 앞뒤로 조금 벌리기\n팔다리를 앞뒤로 조금 벌린 자세입니다.')
+      expect(prompt).toContain('\n몸은 정확히 옆으로 둡니다.\n')
+    }
   })
 
   it.each([
