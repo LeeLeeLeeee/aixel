@@ -23,6 +23,7 @@ import { TopBar, useRunQueue } from '../common/TopBar'
 import { assetStatus, CHIP_WORDS, elapsedText, filterCounts, stepWords, todoOrder, type AssetStatus, type ChipTone, type FilterKey } from '../stage/words'
 import { StateChip } from '../stage/StateChip'
 import { useFocusCount, useProfileRefresh } from '../useFocus'
+import { LibraryTabs, type LibTab } from './LibraryEditorFrame'
 import { StyleLibrary } from './StyleLibrary'
 import { StyleEditor } from './StyleEditor'
 import type { LibraryStyle, StyleTarget } from '../../shared/styles'
@@ -89,11 +90,7 @@ function useStageViews(library: LibraryView | null): { views: Map<string, StageV
   return { views, exportStages, read: readFor === library }
 }
 
-/** 4-5: the library's tabs above the list. W66 (U6b): the new-asset form is a screen of its own (`NewAssetScreen`). */
-export type LibTab = 'assets' | 'export' | 'palettes' | 'styles' | 'paths' | 'sets' | 'bodies' | 'motions' | 'cleanup'
-const LIB_TABS: readonly (readonly [LibTab, string])[] = [
-  ['assets', '에셋'], ['export', '내보내기'], ['palettes', '팔레트'], ['styles', '화풍'], ['paths', '경로'], ['sets', '스킬 그림 묶음'], ['bodies', '몸 틀'], ['motions', '자세·동작'], ['cleanup', '정리']
-]
+export type { LibTab } from './LibraryEditorFrame'
 
 export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpenDoc, bodies, onOpenBody, onBodiesChanged, onOpenPalette, initialDesign, initialBody, initialDoorWall, sketchId, sketchVisit, initialTab, onSketch }: {
   hidden?: boolean; result: LibraryResult | null; onResult: (r: LibraryResult) => void; onOpen: (t: OpenTarget) => void; onOpenDoc: (kind: MannequinDocKind, id: string) => void
@@ -326,10 +323,8 @@ export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpen
           {result.error ? <details><summary>오류 상세</summary><p className="hint">{result.error}</p></details> : null}
           <button type="button" className="btn-primary lib-new" onClick={() => void open()} disabled={opening}>라이브러리 열기</button>
         </div> : null}
-        {library ? <div className="lib-tabs" role="tablist" aria-label="라이브러리">
-          {LIB_TABS.map(([id, label]) => <button key={id} type="button" role="tab" id={`lib-tab-${id}`} aria-selected={tab === id}
-            aria-controls="lib-tab-panel" className="lib-tab" onClick={() => { if (id !== tab) setSketchBackTab(null); setTab(id) }}>{id === 'assets' ? `${label} ${library.assets.length}` : label}<span className="lib-picked" aria-hidden="true"> · 선택</span></button>)}
-        </div> : null}
+        {library ? <LibraryTabs tab={tab} count={library.assets.length} panel="lib-tab-panel"
+          onTab={(id) => { if (id !== tab) setSketchBackTab(null); setTab(id) }} /> : null}
         {library ? <div hidden={tab === 'assets'} id={tab === 'assets' ? undefined : 'lib-tab-panel'} role="tabpanel" aria-labelledby={`lib-tab-${tab}`} className="lib-tab-panel">
           {tab === 'export' ? <ExportCard key={JSON.stringify([library.root, library.libraryId])} library={library} views={views} exportStages={exportStages}
             read={read} onSets={() => setTab('sets')} onSent={() => window.aixel.currentLibrary().then(onResult)} /> : null}

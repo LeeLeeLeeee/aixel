@@ -1,0 +1,23 @@
+.library-editor-menu {
+  display: flex;
+  flex: none;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 24px;
+  padding: 0 20px;
+  border-bottom: 1px solid #262626;
+}
+.library-editor-title {
+  margin-block: 7px;
+  color: #d4d4d4;
+  font-size: 13px;
+  font-weight: 600;
+}
+.library-editor-menu .lib-tabs {
+  margin: 0;
+  border-bottom: 0;
+}
+.library-editor-menu .lib-tab {
+  height: 32px;
+  font-size: 13px;
+}
