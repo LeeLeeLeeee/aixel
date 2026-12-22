@@ -129,6 +129,8 @@ function RequestPart({ layer, part, target, seenHash, view, onApplied, onBusy }:
   const [cut, setCut] = useState(0)
   const [marking, setMarking] = useState(false)
   const [marked, setMarked] = useState(false)
+  const [runId, setRunId] = useState<string | null>(null)
+  const [stopping, setStopping] = useState(false)
   const [busy, setBusy] = useState<'draw' | 'save' | null>(null)
   const [error, setError] = useState('')
   const guide = useRef<HTMLCanvasElement>(null)
@@ -183,12 +185,14 @@ function RequestPart({ layer, part, target, seenHash, view, onApplied, onBusy }:
   }
 
   async function draw(refine = false) {
+    const id = crypto.randomUUID()
+    setRunId(id)
     setBusy('draw')
     onBusy(true)
     setError('')
     try {
       const response = await window.aixelStages.requestLayerPictures(target, seenHash, {
-        layerId: layer.id, part, prompt, count, placement: { x, y },
+        runId: id, layerId: layer.id, part, prompt, count, placement: { x, y },
         guide: marked ? guide.current?.toDataURL('image/png') : undefined,
         source: refine ? selected?.cuts : undefined
       })
@@ -200,8 +204,21 @@ function RequestPart({ layer, part, target, seenHash, view, onApplied, onBusy }:
     } catch (reason) {
       setError(messageOf(reason))
     } finally {
+      setRunId(null)
+      setStopping(false)
       setBusy(null)
       onBusy(false)
+    }
+  }
+
+  async function cancel() {
+    if (!runId) return
+    setStopping(true)
+    try {
+      if (!await window.aixelStages.cancelLayerPictures(runId)) setStopping(false)
+    } catch (error) {
+      setError(messageOf(error))
+      setStopping(false)
     }
   }
 
@@ -232,7 +249,9 @@ function RequestPart({ layer, part, target, seenHash, view, onApplied, onBusy }:
         <button type="button" className="btn-sm" disabled={disabled} onClick={() => void draw()}>{stale ? '다시 요청' : '후보 3장 요청'}</button>
         {selected && <button type="button" className="btn-sm" disabled={disabled || stale || count !== selected.cuts.length} onClick={() => void draw(true)}>이 후보 다시 그리기</button>}
       </div>
-      {busy === 'draw' && <p role="status">그리는 중</p>}
+      {busy === 'draw' && <p role="status">{stopping ? '멈추는 중' : '그리는 중'}
+        <button type="button" className="btn-sm" disabled={!runId || stopping} onClick={() => void cancel()}>취소</button>
+      </p>}
       {error && <p role="alert" className="hint hint-warn">{error}</p>}
       {result?.problems.map((problem) => <p key={problem} className="hint hint-warn">{problem}</p>)}
       {result && <div className="layer-picture-candidates" aria-label="그림 후보">

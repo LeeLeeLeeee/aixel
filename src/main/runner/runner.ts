@@ -1,3 +1,4 @@
+import { signalGroup } from '../../core/processGroup'
 import pixelize from '../../../resources/stages/pixelize.json'
 import { errorCodeFor, PAINTED_SIZE_ERROR } from '../../core/errorCauses'
 import { imageModerationBlocked, type ErrorCode } from '../../shared/errors'
@@ -248,19 +249,6 @@ function onDisk(progress: RunView['progress'], generation: RunView['progress']['
 /** After SIGTERM, how long a process group gets before SIGKILL: stage runs and standalone picture runs alike. */
 const STOP_GRACE_MS = 5000
 
-/** Kills a process group: SIGTERM, SIGKILL after the grace. */
-function signalGroup(child: ChildProcess, signal: NodeJS.Signals): void {
-  if (child.pid === undefined) return
-  try {
-    process.kill(-child.pid, signal)
-  } catch {
-    try {
-      child.kill(signal)
-    } catch {
-      /* already gone */
-    }
-  }
-}
 
 type PixelizationRun = { url: string; token: string; timeoutSeconds: number }
 

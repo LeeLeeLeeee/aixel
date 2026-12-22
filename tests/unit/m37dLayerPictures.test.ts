@@ -133,3 +133,32 @@ for i in 1 2 3; do cp "$LAYER_TEST_DRAWING" "out/candidate-$i.png"; done
   })
   return { root, result }
 }
+
+it('레이어 그림을 취소하면 하위 도구까지 끝내고 픽셀 변환을 시작하지 않습니다', async () => {
+  const root = await tempDir()
+  const scripts = join(root, 'resources', 'stages')
+  const ready = join(root, 'ready')
+  const survived = join(root, 'survived')
+  await mkdir(scripts, { recursive: true })
+  await writeFile(join(scripts, 'gen.sh'), `#!/bin/sh
+(trap '' TERM; sleep 1; touch "$SURVIVED") &
+touch "$READY"
+wait
+`, { mode: 0o755 })
+  const base = blankImage(8, 6)
+  setPixel(base, 1, 1, DARK)
+  const abort = new AbortController()
+  const result = drawLayerPictures(root, doc, encodePng(base), [DARK, RED], frames, {
+    resourceRoot: root, pythonPath: '/missing-python', signal: abort.signal,
+    env: { ...process.env, READY: ready, SURVIVED: survived }
+  })
+  const canceled = expect(result).rejects.toThrow('그림 요청을 취소했습니다.')
+  try {
+    await expect.poll(async () => readFile(ready).then(() => true, () => false)).toBe(true)
+  } finally {
+    abort.abort(new Error('그림 요청을 취소했습니다.'))
+  }
+  await canceled
+  await new Promise((resolve) => setTimeout(resolve, 1100))
+  await expect(readFile(survived)).rejects.toMatchObject({ code: 'ENOENT' })
+}, 10_000)
