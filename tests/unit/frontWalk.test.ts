@@ -12,7 +12,7 @@ import { footContact } from '../../src/shared/footLock'
 import { cameraFor, posedModel, toScreen, type PosedModel } from '../../src/shared/mannequinModel'
 import type { MannequinFit } from '../../src/shared/mannequin'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
-import { poseDirectionFit, type PoseAction } from '../../src/shared/motionPose'
+import { cutFit, poseDirectionFit, type PoseAction } from '../../src/shared/motionPose'
 import { templateById, templateMotion } from '../../src/shared/motionTemplates'
 import { projectMotion } from '../../src/shared/motionPoseChecks'
 import { seedTouch, confirmTestFit } from '../fixtures/rigCharacter'
@@ -41,7 +41,7 @@ const walk = (values: Record<string, number> = {}) => templateMotion(templateByI
 const front: MannequinFit = { ...fit, newWalk: true }
 const shown = (doc: MotionDoc, body = front) => projectMotion(body, doc, 0).map(f => f.pose)
 
-describe('새 걷기의 정면 (W107)', () => {
+describe('새 걷기의 정면과 옆 (W107)', () => {
   it.each([[40, 0], [50, 17], [61, 9], [72, 30]])('정면은 서 있는 그림의 발 자리와 몸 높이에서 걷는다 (크기 %i, 다리 벌림 %i도)', (scale, wide) => {
     const drawn: MannequinFit = { ...fit, scale, rest: { ...fit.rest, 'leg_l_up.spread': wide, 'leg_r_up.spread': wide } }
     const doc = templateMotion(templateById('humanoid-walk')!, {}, { leg: 0.4, scale }, true)
@@ -83,17 +83,31 @@ describe('새 걷기의 정면 (W107)', () => {
     expect({ ...b, c2: null }).toEqual({ ...a, c2: null })
   })
 
-  it('새 걷기만 정면에서 두 다리를 모으고, 옆과 뒤와 앞서 만든 사본은 그대로 둔다', async () => {
+  it('새 걷기만 정면과 옆에서 두 다리를 모으고, 뒤와 앞서 만든 사본은 그대로 둔다', async () => {
     const { lib, asset, pose } = await topDown()
     const fresh = await pose({ type: 'create', name: '걷기', request: '', template: 'humanoid-walk' })
     expect(fresh.directions.map(d => d.dir)).toEqual(['s', 'e', 'n', 'w'])
-    for (const p of poses(fresh, 's')) expect(p).toMatchObject({ 'leg_l_up.spread': 0, 'leg_r_up.spread': 0 })
+    for (const dir of ['s', 'e'] as const) for (const p of poses(fresh, dir)) expect(p).toMatchObject({ 'leg_l_up.spread': 0, 'leg_r_up.spread': 0 })
 
     const { id } = await addLibraryMotion(lib, 'motion-pose', fresh.view!.document as MotionDoc, false)
     await writeJsonAtomic(join(asset.dir, 'motion-look.json'), { copies: [...fresh.copies, { id, name: '기존 걷기', request: '' }] })
     const old = await poseContext(asset, id)
-    for (const p of poses(old, 's')) expect(p).toMatchObject(spread)
-    for (const dir of ['e', 'n'] as const) expect(poses(fresh, dir)).toEqual(poses(old, dir))
+    for (const dir of ['s', 'e'] as const) for (const p of poses(old, dir)) expect(p).toMatchObject(spread)
+    expect(poses(fresh, 'n')).toEqual(poses(old, 'n'))
+  })
+
+  it('새 걷기의 옆은 수평에서 보고, 등록하는 계획은 부위를 나눈 높이를 쓴다', async () => {
+    const { pose } = await topDown()
+    const fresh = await pose({ type: 'create', name: '걷기', request: '', template: 'humanoid-walk' })
+    const { view, sideWalk } = poseDirectionFit(fresh, { dir: 'e' })
+    expect([view, sideWalk]).toEqual([{ azimuth: 270, elevation: 0 }, { elevation: 50 }])
+    expect(poseDirectionFit(fresh, { dir: 's' }).view.elevation).toBe(50)
+    const old = { ...fresh, copies: [] }
+    expect(cutFit(poseDirectionFit(fresh, { dir: 'e' }))).toEqual(poseDirectionFit(old, { dir: 'e' }))
+    expect(cutFit(poseDirectionFit(fresh, { dir: 's' }))).toEqual(poseDirectionFit(fresh, { dir: 's' }))
+    // 옆모습 게임의 기준 방향은 이미 수평에서 그린다.
+    const [front, ...rest] = fresh.directions
+    expect(poseDirectionFit({ ...fresh, directions: [{ ...front, dir: 'e' }, ...rest] }, { dir: 'e' }).sideWalk).toBeUndefined()
   })
 
   it('라이브러리에서 가져온 걷기와 다른 동작에는 적용하지 않는다', async () => {

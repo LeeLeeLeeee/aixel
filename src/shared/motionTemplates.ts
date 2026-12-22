@@ -98,7 +98,7 @@ export const MOTION_TEMPLATES: readonly MotionTemplate[] = [
     values: [
       value('stride', '보폭', '다리 길이', 0.3, 1.3, 0.01, 0.75, { hint: STRIDE_HINT }),
       value('speed', '빠르기', 'ms 한 바퀴', 300, 2000, 20, 660),
-      value('bob', '몸 오르내림', '칸', 0, 4, 1, 0, { hint: '0이면 새로 만든 탑뷰 걷기의 정면만 4칸 내려앉습니다' }),
+      value('bob', '몸 오르내림', '칸', 0, 4, 1, 0, { hint: '0이면 새로 만든 탑뷰 걷기의 정면과 옆만 4칸 내려앉습니다' }),
       value('swing', '팔 흔들기', '°', 0, 60, 0.5, 22.5),
       value('cuts', '컷 수', '컷', 4, 8, 2, 6, { choices: [4, 6, 8] })
     ]

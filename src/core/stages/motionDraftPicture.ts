@@ -23,6 +23,7 @@ import { motionAllowed, type PlacedPart } from './motionLayers'
 import { opaque as isOpaque } from './motionLocks'
 import { draftReach, fitReach } from './motionDraftReach'
 import { makeShortShape, shortPose } from './shortShapes'
+import { sideWalk } from './sideWalk'
 
 export interface DraftPlacement {
   frames: ReturnType<typeof projectMotion>
@@ -31,6 +32,9 @@ export interface DraftPlacement {
   allowed: Record<string, string[]>
   dy: number
   footTargets: Record<string, Point>[]
+  /** What the cuts were drawn with: a side walk sees the model level and draws with adjusted parts. */
+  fit: MannequinFit
+  setup: PixelDocument
 }
 
 /** Keep projected contact X for foot lock; the shoe's Y follows the posed silhouette. */
@@ -56,7 +60,8 @@ export function exposedFill(hidden: [number, number][], layers: string[], id: st
   return count
 }
 
-export async function draftPictures(asset: AssetHandle, setup: PixelDocument | undefined, fit: MannequinFit, doc: MotionDoc, amount: number, options: { resourceRoot: string; pythonPath?: string }, capture?: (draft: DraftPlacement) => void) {
+export async function draftPictures(asset: AssetHandle, parts: PixelDocument | undefined, facing: MannequinFit, doc: MotionDoc, amount: number, options: { resourceRoot: string; pythonPath?: string }, capture?: (draft: DraftPlacement) => void) {
+  const { fit, setup } = parts ? await sideWalk(asset, facing, parts) : { fit: facing, setup: parts }
   const frames = projectMotion(fit, doc, amount)
   const warnings = frames.map(f => f.warnings)
   if (!setup) {
@@ -136,7 +141,8 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
         visible[part] = 0
         const foot = footTargets[i][part]
         const solid = foot ? cells.filter(j => isOpaque(image, j)) : []
-        if (foot && solid.length) {
+        // A side walk's lifted foot stays on its shin. Only a standing one goes to the floor.
+        if (foot && solid.length && (!fit.sideWalk || frame.support.includes(part))) {
           const row = Math.floor(solid.at(-1)! / image.width)
           const sole = solid.filter(j => Math.floor(j / image.width) === row)
           x = foot.x - sole[Math.floor(sole.length / 2)] % image.width
@@ -217,7 +223,7 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
       return `data:image/png;base64,${encodePng(flat).toString('base64')}`
     })
     visibleChecks(checks, doc.loop).forEach((issues, i) => warnings[i].push(...issues))
-    capture?.({ document, frames, placements: captured, allowed, dy, footTargets })
+    capture?.({ document, frames, placements: captured, allowed, dy, footTargets, fit, setup })
     return { warnings, pictures }
   } finally {
     await rm(folder, { recursive: true, force: true })

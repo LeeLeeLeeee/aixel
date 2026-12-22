@@ -5,7 +5,7 @@ import { motionFileNameBad } from '../../shared/motions'
 import { isGameMotionName } from '../../shared/gameMotionNames'
 import { bodyPlanFor } from '../../shared/bodyPlan'
 import { projectMotion } from '../../shared/motionPoseChecks'
-import { changedCutOrder, changedCutsMessage, hasWorkedPoseCuts, idleCutsLocked, noIdleTemplate, restoreCutOrder, poseOrigin, poseDirections, poseDirectionFit, type PoseCopy, type PoseSession, type PoseAction } from '../../shared/motionPose'
+import { changedCutOrder, changedCutsMessage, cutFit, hasWorkedPoseCuts, idleCutsLocked, noIdleTemplate, restoreCutOrder, poseOrigin, poseDirections, poseDirectionFit, type PoseCopy, type PoseSession, type PoseAction } from '../../shared/motionPose'
 import { basisOf, defaultValues, templateMotion, templatesFor } from '../../shared/motionTemplates'
 import { characterViewpoint, defaultView } from '../../shared/mannequin'
 import { DIRECTIONS_STAGE, type Direction } from '../../shared/rig'
@@ -127,7 +127,7 @@ async function createCopy(asset: AssetHandle, action: Extract<PoseAction, { type
   }
   const doc = legacy ? empty : source ? motionForBody(source, fit) : defaultMotions(fit.template).find(p => p.id === input.preset)?.doc ?? (template ? templateMotion(template, input.values ?? defaultValues(template, weapon), basisOf(fit), true) : empty)
   const { id } = await addLibraryMotion(asset.lib, 'motion-pose', { ...doc, name }, false)
-  look.copies.push({ name, id, motionRest: fit.motionRest, ...(!source && !legacy && doc.from?.template === 'humanoid-walk' && { frontWalk: true }), request: legacy?.request.description ?? input.request.trim(), origin: legacy ? `sheet:${legacyStage}` : poseOrigin(input), legacyStage })
+  look.copies.push({ name, id, motionRest: fit.motionRest, ...(!source && !legacy && doc.from?.template === 'humanoid-walk' && { frontWalk: true, sideWalk: true }), request: legacy?.request.description ?? input.request.trim(), origin: legacy ? `sheet:${legacyStage}` : poseOrigin(input), legacyStage })
   await writeJsonAtomic(path(asset), look)
   return id
 }
@@ -191,7 +191,8 @@ export async function poseSession(target: Target, action: PoseAction, options: O
   const base = session.directions[0]
   const project: PoseProjection = (sourceFit, direction, previous) => {
     const dir = direction ?? base.dir
-    const fit = poseDirectionFit(session, { dir, fit: direction ? sourceFit : undefined })
+    // The registered plan is on the parts as they were cut. The side walk's changes come with its drafts (`draftPictures`).
+    const fit = cutFit(poseDirectionFit(session, { dir, fit: direction ? sourceFit : undefined }))
     const amount = previous ? copy.amounts?.[dir] : session.directions.find(d => d.dir === dir)?.amount
     return { fit, frames: projectMotion(fit, previous ? restored(previous) : document, amount) }
   }

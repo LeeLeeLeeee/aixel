@@ -9,6 +9,8 @@ export interface PoseCopy {
   motionRest?: MannequinFit['motionRest']
   /** W107: a walk made from the template since the front walk was settled. Older walks keep their look. */
   frontWalk?: boolean
+  /** W107: the same for its side view, kept apart so either look can change alone. */
+  sideWalk?: boolean
   id: string
   name: string
   request: string
@@ -32,7 +34,14 @@ export function poseDirectionFit(session: PoseSession, direction: Pick<PoseDirec
     ? { ...direction.fit, motionRest: session.fit.motionRest }
     : fitFacing(session.fit, session.directions[0].dir, direction.dir)
   const copy = session.copies.find(c => c.id === session.view?.id)
-  return copy?.frontWalk && direction.dir === 's' ? { ...fit, newWalk: true } : fit
+  if (copy?.frontWalk && direction.dir === 's') return { ...fit, newWalk: true }
+  if (!copy?.sideWalk || direction.dir !== 'e' || session.directions[0].dir !== 's') return fit
+  return { ...fit, newWalk: true, view: { ...fit.view, elevation: 0 }, sideWalk: { elevation: fit.view.elevation } }
+}
+
+/** The direction as its parts were cut, without the side walk's changes. */
+export function cutFit({ sideWalk, newWalk, ...fit }: MannequinFit): MannequinFit {
+  return sideWalk ? { ...fit, view: { ...fit.view, elevation: sideWalk.elevation } } : { ...fit, ...(newWalk && { newWalk }) }
 }
 
 export type PoseAction =

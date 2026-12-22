@@ -9,7 +9,7 @@ import { Vector3 } from 'three'
 import { bodySlides, motionBodyNames } from '../../../shared/bodyWords'
 import type { PartNames } from '../../../shared/partNames'
 import { bodyPlanFor } from '../../../shared/bodyPlan'
-import { limbEnd, motionForBody, motionGround, motionMatch, motionPose, wheelRadius, wheelSpin } from '../../../shared/bodyMotion'
+import { limbEnd, motionForBody, motionGround, motionMatch, motionPose, motionRestPose, wheelRadius, wheelSpin } from '../../../shared/bodyMotion'
 import type { MannequinFit, MannequinPose, MannequinTemplate } from '../../../shared/mannequin'
 import { cameraFor, partLowest, partMask, posedModel, toScreen, type Camera, type PosedModel } from '../../../shared/mannequinModel'
 import { cutInAir, type MotionDoc } from '../../../shared/mannequinMotion'
@@ -314,9 +314,23 @@ export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig, c
   const camera = cameraFor(fit.view)
   const map = modelBoneMap(skeleton, fit)
   const chains = rigChains(template, skeleton, map)
-  const restModel = posedModel(fit, fit.rest, ground)
+  // A side walk compares lengths as the walk holds them: seen level, the 04 picture's raised arms have none.
+  const restModel = posedModel(fit, fit.sideWalk ? motionRestPose(fit) : fit.rest, ground)
   const moves = (pose: MannequinPose, parts: string[]): boolean => movesFrom(fit.rest, pose, parts)
   const rest = seenAll(fit, camera, restModel)
+  if (fit.sideWalk) {
+    // The arms were drawn as the cut's own camera shows them.
+    const cut = seenAll(fit, cameraFor({ ...fit.view, elevation: fit.sideWalk.elevation }), posedModel(fit, fit.rest, ground))
+    for (const [id, now] of rest) if (/^(arm|hand)_/.test(id)) rest.set(id, { ...now, angle: cut.get(id)!.angle })
+    for (const { far, near } of fit.sideWalk.borrowed ?? []) {
+      const from = rest.get(near[0])!.joint
+      const to = rest.get(far[0])!.joint
+      far.forEach((id, i) => {
+        const twin = rest.get(near[i])!
+        rest.set(id, { ...twin, depth: rest.get(id)!.depth, joint: { x: twin.joint.x - from.x + to.x, y: twin.joint.y - from.y + to.y } })
+      })
+    }
+  }
   const top = template.parts.find((p) => p.parent === null)!.id
   const rootBone = skeleton.bones.find((b) => b.parent === null)
   if (!rootBone) throw new Error('뼈대에 부모 없는 뼈가 없습니다')
@@ -536,6 +550,13 @@ export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig, c
       const contact = frames?.[index].feet[end]
       if (contact) {
         const center = toScreen(fit, camera, contact.world)
+        if (fit.sideWalk) {
+          // The drawn ankle sits higher over its sole than the model's: aim the shin at the drawn one (cells, not edges).
+          const foot = [...map].find(([, part]) => part === end)?.[0]
+          const drawn = foot ? skeleton.groundY + 0.5 - pivots.get(foot)!.y : 0
+          const up = drawn - (fit.ground.y - rest.get(end)!.joint.y)
+          return { x: b.x + contact.screen.x - center.x - off.x - 0.5, y: b.y + contact.screen.y - center.y - off.y - 0.5 - up }
+        }
         return { x: b.x + contact.screen.x - center.x - off.x, y: b.y + contact.screen.y - center.y - off.y }
       }
       const k = limbRatio.get(rigName) ?? 1
