@@ -201,10 +201,3 @@
 .new-file-pick .hint { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .new-import { position: absolute; inset: 0; margin: auto; width: min(420px, 60%); height: min(300px, 60%); display: grid; place-content: center; justify-items: center; gap: 10px; border: 1px dashed #5a5a5a; border-radius: 12px; background: #0f0f0f88; }
 .new-import .hint { margin: 4px 0 0; max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.new-plain { position: absolute; inset: 60px 300px 60px 12px; display: grid; place-items: center; overflow: auto; }
-.new-create-preview { display: grid; place-content: center; justify-items: center; gap: 10px; padding: 16px; text-align: center; }
-.new-create-preview > img { max-width: 100%; max-height: 190px; object-fit: contain; }
-.new-create-preview .material-preview { width: min(34vw, 420px); height: auto; }
-.new-preview-diagrams { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; }
-.new-preview-diagrams .material-preview { width: min(23vw, 290px); }
-.new-create-preview .pixel-size-preview { width: min(512px, 50vw); --pixel-size-preview-height: min(335px, 40vh); }

@@ -39,8 +39,7 @@ import type { CharacterGoal } from '../../shared/characterTasks'
 import { buildTile, doorWallChoices, doorWallFits, EMPTY_TILE, tileKind, wallGameView } from './TileFields'
 import { goalWords, nameFromRequest } from '../stage/words'
 import { useFocusCount, useProfileRefresh } from '../useFocus'
-import { SCENE_DIRECTIONS, type SceneDirectionId, type SceneView } from '../../shared/scene'
-import { DIRECTION_WORDS } from '../scene/sceneValues'
+import type { SceneView } from '../../shared/scene'
 import type { PaletteListReply } from '../../shared/palettes'
 import { lastPaletteKey, paletteOptions, pickedPalette, profilePaletteProblem, propPaletteKey, type PaletteOption } from './paletteField'
 import type { LibraryStyle, StyleImageRef, StyleListItem, StyleRef } from '../../shared/styles'
@@ -59,6 +58,7 @@ import { MaterialStage } from './direct/MaterialStage'
 import { TilesetStage } from './direct/TilesetStage'
 import { WallStage } from './direct/WallStage'
 import { DoorStage } from './direct/DoorStage'
+import { EMPTY_SCENE, sceneImport, SceneStage, type SceneForm } from './direct/SceneStage'
 import { useHistory } from './direct/history'
 import './w79NewAsset.css'
 
@@ -313,9 +313,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const [effectTemplate, setEffectTemplate] = useState<EffectTemplate | null>(null)
   const [method, setMethod] = useState<(typeof METHODS)[number]>('픽셀')
   const [glb, setGlb] = useState<string | null>(null)
-  const [sceneView, setSceneView] = useState<SceneView>('top-down')
-  const [eightDirections, setEightDirections] = useState(false)
-  const [sceneBase, setSceneBase] = useState<SceneDirectionId | null>(null)
+  const [sceneForm, setSceneForm] = useState<SceneForm>(EMPTY_SCENE)
   const [file, setFile] = useState<string | null>(null)
   const [tileForm, setTileForm] = useState(EMPTY_TILE)
   const [outputs, setOutputs] = useState<AssetOutputChoice[]>([])
@@ -461,7 +459,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const history = useHistory({
     enabled: !hidden && !busy,
     now: {
-      kind, effectMode, effectStart, shapeId, method, sceneView, eightDirections, sceneBase, effectChoice, effectTemplate, tileForm, kindForm, propChoice, propTemplate,
+      kind, effectMode, effectStart, shapeId, method, sceneForm, effectChoice, effectTemplate, tileForm, kindForm, propChoice, propTemplate,
       character, bodyValue, goal, designCount, gameId, paletteChoice, styleChoice, setTemplate, batch, selectedDesign, pastedPicture
     },
     // 요청 글과 이름은 되돌리지 않습니다. 그 칸의 되돌리기가 따로 있습니다.
@@ -470,9 +468,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       setEffectStart(then.effectStart)
       setShapeId(then.shapeId)
       setMethod(then.method)
-      setSceneView(then.sceneView)
-      setEightDirections(then.eightDirections)
-      setSceneBase(then.sceneBase)
+      setSceneForm(then.sceneForm)
       setEffectChoice(then.effectChoice)
       setEffectTemplate(then.effectTemplate)
       setTileForm(then.tileForm)
@@ -861,10 +857,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   useEffect(() => {
     if ((painting && paintWhy) || (modeling && sceneWhy)) setMethod('픽셀')
   }, [painting, paintWhy, modeling, sceneWhy])
-  // 3D import: a profile's camera fixes the view; without one the person picks it, the direction count and the base.
-  const openedView: SceneView = chosen ? chosen.camera ?? (chosen.view === 'side' ? 'side' : 'top-down') : sceneView
-  const openedSet = SCENE_DIRECTIONS[openedView].slice(0, openedView === 'side' ? 1 : eightDirections ? 8 : 4) as SceneDirectionId[]
-  const openedBase = sceneBase && openedSet.includes(sceneBase) ? sceneBase : openedSet[0]
+  const opened = sceneImport(sceneForm, chosen)
   // M20 11: the default's keys this kind and method would show; the others stay in the default, not counted here.
   const defaultsOff = offForNewAsset(checkDefaults ?? [], kind, modeling)
   // W66 (U6a): the table makes assets the way the one-asset form does with no starting picture: a design run each.
@@ -947,7 +940,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       if (modeling && glb) {
         const result = await window.aixelScene.importGlb({
           root, file: glb, name: name.trim() || glbName, profileId: chosen?.gameId ?? null,
-          view: chosen ? null : sceneView, eightDirections: openedView !== 'side' && eightDirections, baseDirection: openedBase
+          view: chosen ? sceneForm.view || null : opened.view, eightDirections: opened.view !== 'side' && sceneForm.eight, baseDirection: opened.base
         })
         if (!result.ok) return setError(result.error)
         setGlb(null)
@@ -1201,6 +1194,15 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     }, () => setNote('그림 읽기 실패'))
   }
   const takesPicture = normal && pixel && !busy && !hidden
+  const takesFile = (modeling || importing) && !busy && !hidden
+  const readFile = (dropped: File): void => {
+    const path = window.aixelStageSetup.droppedPath(dropped)
+    if (!path || (modeling && !/\.glb$/i.test(path))) return setNote(modeling ? 'GLB 파일이 아닙니다.' : '파일을 읽지 못했습니다.')
+    setNote(null)
+    setError(null)
+    if (modeling) setGlb(path)
+    else setFile(path)
+  }
   const readPasted = useRef<(event: ClipboardEvent) => void>(() => {})
   readPasted.current = (event) => {
     if (!takesPicture || event.defaultPrevented || document.querySelector('dialog[open]')) return
@@ -1296,40 +1298,25 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
         {layersEffect ? <EffectTemplateStrip choice={effectChoice} templates={effectTemplates} disabled={busy} open={sel === 'template'} onPick={edit(pickEffectTemplate)}
           onOpen={() => setSel(sel === 'template' ? null : 'template')} /> : null}
       </EffectStage>
+      : modeling ? <SceneStage {...stage} value={sceneForm} onChange={edit(setSceneForm)} game={chosen} file={glb ? glbFileName : null}>
+        {corner}
+        <div className="new-file-pick">
+          <button type="button" className="btn" disabled={busy} onClick={() => void window.aixelScene.chooseGlb().then((path) => { if (path) { setGlb(path); setError(null) } })}>GLB 파일 고르기</button>
+          <span className="hint" title={glb ? glbFileName : undefined}>{glb ? glbFileName : '자체 포함 GLB · 64 MiB까지'}</span>
+        </div>
+      </SceneStage>
       : kind === 'material' && normal ? <MaterialStage {...stage} value={tileForm} onChange={edit(setTileForm)} game={chosen} startPicture={startPicture}>{corner}</MaterialStage>
       : kind === 'tileset' && normal ? <TilesetStage {...stage} value={tileForm} onChange={edit(setTileForm)} game={chosen} profiles={profiles} outputs={outputs}>{corner}</TilesetStage>
       : kind === 'wall' && normal ? <WallStage {...stage} root={root} value={tileForm} onChange={edit(setTileForm)} game={chosen} profiles={profiles} outputs={outputs} onRedoMaterial={onRedoMaterial}>{corner}</WallStage>
       : kind === 'door' && normal ? <DoorStage {...stage} value={tileForm} onChange={edit(setTileForm)} game={chosen} profiles={profiles} outputs={outputs} exitSetTaken={exitSetTaken}>{corner}</DoorStage>
-      : <div className="new-stage">
+      : <div className="new-stage" role="region" aria-label="그림 세트 가져오기">
         {corner}
-        <div className="new-plain">
-          {modeling ? <div className="kind-fields scene-import-fields">
-            <button type="button" className="btn" onClick={() => void window.aixelScene.chooseGlb().then((path) => { if (path) { setGlb(path); setError(null) } })}>GLB 파일 고르기</button>
-            <p className="hint">{glb ? <span className="scene-import-filename" title={glbFileName}>{glbFileName}</span> : '자체 포함 GLB · 64 MiB까지'}</p>
-            <label className="field-label" htmlFor="new-3d-view">시점</label>
-            <select id="new-3d-view" className="input" value={openedView} disabled={!!chosen}
-              onChange={(e) => { setSceneView(e.target.value as SceneView); setSceneBase(null) }}>
-              {(Object.keys(VIEW_WORDS) as SceneView[]).map((view) => <option key={view} value={view}>{VIEW_WORDS[view]}</option>)}
-            </select>
-            <label className="field-label" htmlFor="new-3d-count">방향 수</label>
-            <select id="new-3d-count" className="input" value={openedView === 'side' ? '1' : eightDirections ? '8' : '4'} disabled={openedView === 'side'}
-              onChange={(e) => { setEightDirections(e.target.value === '8'); setSceneBase(null) }}>
-              {openedView === 'side' ? <option value="1">한 방향</option> : <><option value="4">4방향</option><option value="8">8방향</option></>}
-            </select>
-            <p className="hint">{openedView === 'side' ? '오른쪽 한 방향' : '게임 등록은 4방향'}</p>
-            <label className="field-label" htmlFor="new-3d-base">기준 방향</label>
-            <select id="new-3d-base" className="input" value={openedBase} disabled={openedSet.length < 2} onChange={(e) => setSceneBase(e.target.value as SceneDirectionId)}>
-              {openedSet.map((id) => <option key={id} value={id}>{DIRECTION_WORDS[id]}</option>)}
-            </select>
-          </div> : importing ? <div className="kind-fields">
-            <div className="pill-row">
-              {[false, true].map((folder) => <button key={String(folder)} type="button" className="btn"
-                onClick={() => void window.aixelStageSetup.choosePictureSet(folder).then((path) => { if (path) setFile(path) })}>
-                {folder ? '그림 세트 폴더 고르기' : 'PNG 한 장 고르기'}
-              </button>)}
-            </div>
-            <p className="hint">{file ? file.split(/[\/\\]/).at(-1) : '그림 세트 폴더 · set.json + 컷 PNG'}</p>
-          </div> : null}
+        <div className="new-import">
+          {[false, true].map((folder) => <button key={String(folder)} type="button" className="btn" disabled={busy}
+            onClick={() => void window.aixelStageSetup.choosePictureSet(folder).then((path) => { if (path) setFile(path) })}>
+            {folder ? '그림 세트 폴더 고르기' : 'PNG 한 장 고르기'}
+          </button>)}
+          <p className="hint">{file ? file.split(/[\/\\]/).at(-1) : '그림 세트 폴더 · set.json + 컷 PNG'}</p>
         </div>
       </div>
 
@@ -1337,13 +1324,15 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     <div className="new-screen" hidden={hidden} onDragOver={(event) => {
       if (!event.dataTransfer.types.includes('Files')) return
       event.preventDefault()
-      setDropping(takesPicture)
+      setDropping(takesPicture || takesFile)
     }} onDragLeave={(event) => {
       if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropping(false)
     }} onDrop={(event) => {
       event.preventDefault()
       setDropping(false)
-      if (takesPicture && event.dataTransfer.files.length) readPicture(event.dataTransfer.files[0])
+      const dropped = event.dataTransfer.files[0]
+      if (dropped && takesPicture) readPicture(dropped)
+      if (dropped && takesFile) readFile(dropped)
     }}>
       <div className="new-head">
         <h1>새 에셋 만들기</h1>
@@ -1360,7 +1349,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
             title={card.closedWhy ?? card.examples} onClick={() => { if (card.id !== kind) edit(pickKind)(card.id) }}><KindIcon kind={card.id} />{card.label}</button>)}
         </nav>
         {picture}
-        {dropping ? <div className="new-dropping">여기에 놓으면 시작할 그림</div> : null}
+        {dropping ? <div className="new-dropping">{takesPicture ? '여기에 놓으면 시작할 그림' : '여기에 놓으면 가져올 파일'}</div> : null}
       </div>
       <div className="new-ask" role="group" aria-label="만들 것">
         <div className="new-ask-notes">

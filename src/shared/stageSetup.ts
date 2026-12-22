@@ -134,6 +134,8 @@ export interface AixelStageSetupApi {
   /** W90 토리 ②: a new character on the profile as it is now, from the old one's picked 시안. */
   remakeWithCurrentProfile(root: string, assetId: string): Promise<{ ok: true; assetId: string; note: string } | { ok: false; error: string }>
   choosePictureSet(folder: boolean): Promise<string | null>
+  /** 창에 끌어 놓은 파일이나 폴더의 경로. 디스크에 없는 파일이면 빈 글입니다. */
+  droppedPath(file: File): string
   importPictureSet(input: { root: string; path: string; name: string; kind: KindId; assetId?: string }): Promise<{ ok: true; assetId: string } | { ok: false; error: string }>
   watchProfiles(root: string | null): void
   onProfilesChanged(callback: (root: string) => void): () => void
