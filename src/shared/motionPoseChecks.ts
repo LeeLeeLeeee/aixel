@@ -1,6 +1,6 @@
 import limits from '../../resources/rules/motionPose.json'
 import { bodyPlanFor } from './bodyPlan'
-import { limbEnd, motionForBody, motionGround, motionPose } from './bodyMotion'
+import { limbEnd, motionForBody, motionGround, motionPose, motionRestPose, rootCellsPerUnit } from './bodyMotion'
 import { footContact, placeContact } from './footLock'
 import type { MannequinFit } from './mannequin'
 import { cameraFor, partMask, projectJoints, surfaceDepth, posedModel, toScreen, type PartMask, type PosedModel } from './mannequinModel'
@@ -14,6 +14,21 @@ export function supportAt(fit: MannequinFit, doc: MotionDoc, i: number): string[
   if (cut.support) return cut.support
   if (cut.air || motionGround(doc) === 'none') return []
   return plantedParts(fit, motionPose(fit, doc, i))
+}
+
+/**
+ * W111: seen from above, a foot in front of the body lands below the floor row and one behind above it, so a walk's feet
+ * and the standing picture's do not meet. The front of a new walk puts its front standing foot where the feet of the
+ * picture are, and lowers the body by what bringing the legs in added to its height.
+ */
+function frontStance(fit: MannequinFit) {
+  if (!fit.newWalk || !fit.view.elevation) return
+  const legsIn = posedModel(fit, motionRestPose(fit))
+  const drawn = posedModel(fit, motionRestPose({ ...fit, newWalk: undefined }))
+  const root = bodyPlanFor(fit).parts.find(p => !p.parent)!.id
+  const height = (model: PosedModel) => model.world.get(root)!.elements[13]
+  // Almost half a cell higher: the highest cut still rounds to the standing row, and the lowest to at most two below it.
+  return { lower: height(legsIn) - height(drawn) - 0.45 / rootCellsPerUnit(fit), z: (id: string) => footContact(legsIn, id).z }
 }
 
 export function projectMotion(fit: MannequinFit, doc: MotionDoc, amount?: number) {
@@ -32,8 +47,9 @@ export function projectMotion(fit: MannequinFit, doc: MotionDoc, amount?: number
     if (Object.values(raw).some(p => p.y < -1e-9)) warnings.push('바닥 아래 발')
     return { model, pose, raw, support, warnings }
   })
+  const stance = frontStance(fit)
   const frames = series.map((frame, i) => {
-    const feet = Object.fromEntries(template.contacts.map(id => {
+    const goals = template.contacts.map(id => {
       let start = i
       if (frame.support.includes(id)) {
         while (start > (doc.loop ? i - series.length + 1 : 0) && series.at(start - 1)!.support.includes(id)) start--
@@ -43,10 +59,19 @@ export function projectMotion(fit: MannequinFit, doc: MotionDoc, amount?: number
       if (frame.support.includes(id)) {
         goal.y = 0
         goal.z -= (i - start) * travel
-        placeContact(frame.model, id, goal)
       }
+      return { id, goal, locked: goal.clone() }
+    })
+    if (stance) {
+      const [front] = goals.filter(({ id }) => frame.support.includes(id)).sort((a, b) => b.goal.z - a.goal.z)
+      for (const foot of goals) foot.goal.z = foot === front ? stance.z(foot.id) : Math.min(foot.goal.z, stance.z(foot.id))
+      for (const matrix of frame.model.world.values()) matrix.elements[13] -= stance.lower
+    }
+    const feet = Object.fromEntries(goals.map(({ id, goal, locked }) => {
+      if (stance || frame.support.includes(id)) placeContact(frame.model, id, goal)
       const world = footContact(frame.model, id)
-      return [id, { world, screen: toScreen(fit, camera, world), rawSlip: 0, slip: 0 }]
+      // A foot kept in place by the stance does not slide: the walk itself says how far it moved.
+      return [id, { world, locked: stance ? locked : world, screen: toScreen(fit, camera, world), rawSlip: 0, slip: 0 }]
     }))
     return { ...frame, feet }
   })
@@ -62,7 +87,7 @@ export function projectMotion(fit: MannequinFit, doc: MotionDoc, amount?: number
         return Math.hypot(b.x - a.x + delta.x, b.y - a.y + delta.y)
       }
       foot.rawSlip = slip(previous.raw[id], frame.raw[id])
-      foot.slip = slip(previous.feet[id].world, foot.world)
+      foot.slip = slip(previous.feet[id].locked, foot.locked)
       if (foot.slip > limits.slipPx) frame.warnings.push(`디딤 미끄러짐 ${foot.slip.toFixed(2)}px`)
     }
   }

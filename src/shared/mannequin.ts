@@ -33,6 +33,14 @@ export interface MannequinExtra {
   role: 'equip' | 'fx'
 }
 
+/** W107: a new walk's side view, seen level. Set per direction, never saved. */
+export interface SideWalk {
+  /** The height angle the direction's parts were cut at. */
+  elevation: number
+  /** Far parts drawn with the near ones, each group from the joint it hangs from down. */
+  borrowed?: { far: string[]; near: string[] }[]
+}
+
 /** `RigPartLayer.mannequin`: one character's model as fitted to its 04 picture. */
 export interface MannequinFit {
   template: MannequinTemplateId
@@ -46,6 +54,9 @@ export interface MannequinFit {
   rest: MannequinPose
   /** Drawing-only axes to reset for motion, supplied by the character's initial pose. */
   motionRest?: MannequinPose
+  /** W107: this direction shows a new walk (legs in, sinking, shortened limbs). The library motion itself stays as made. */
+  newWalk?: boolean
+  sideWalk?: SideWalk
   /** The base direction's camera, degrees (M9: azimuth 0 looks at the front, `s`). */
   view: { azimuth: number; elevation: number }
   /** Cells per 키 1. */

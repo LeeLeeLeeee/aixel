@@ -326,7 +326,7 @@ export async function replanPick(target: AssetTarget, name: string, change: Pick
     const edited: MotionDoc = { ...original, cuts, keys, hit: original.hit && keep.has(original.hit.cutId) ? original.hit : null, from: undefined }
     const source = await readPinned(asset, settings.source)
     const { fit } = await characterModel(asset, { stageId: source.stageId, inputs: [model.mannequin, ...source.inputs] })
-    const planned = await planFromModel(asset, source.document, { ...fit, motionRest: model.motionRest }, edited, options)
+    const planned = await planFromModel(asset, source.document, { ...fit, motionRest: model.motionRest, newWalk: model.newWalk }, edited, options)
     const same = await sameLibraryMotion(asset.lib, 'shorter-motion', edited)
     const saved = same ?? await addLibraryMotion(asset.lib, 'shorter-motion', edited, true, asset.meta.name)
     const version = saved.version!

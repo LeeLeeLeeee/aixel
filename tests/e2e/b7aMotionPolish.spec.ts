@@ -14,7 +14,7 @@ import { layerFrameImage } from '../../src/core/ai/view'
 import { takeRun } from '../../src/core/aiDraft'
 import { readCharacterSpec, writeCharacterSpec } from '../../src/core/stages/character'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
-import { directionPartsStage } from '../../src/shared/rig'
+import { DIRECTION_WORDS, directionPartsStage, type Direction } from '../../src/shared/rig'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { completeMotionCli, polishMotion, prepareMotionCli, prepareMotionRun, withMotionAcceptance } from '../../src/core/stages/motionRuns'
 import { renderFrame, BODY_KINDS, PREVIEW_KINDS } from '../../src/core/methods/pixel/render'
@@ -329,10 +329,10 @@ esac`))
         await pose.getByRole('button', { name: '확정하고 다듬기 · AI', exact: true }).click()
         const work = page.locator('.motion-polish')
         const group = work.getByRole('region', { name: '검토와 확정' })
-        const receive = async (dir: string) => {
-          await work.getByRole('button', { name: `${dir} ${count}컷 받기`, exact: true }).click({ timeout: 90000 })
+        const receive = async (dir: Direction) => {
+          await work.getByRole('button', { name: `${DIRECTION_WORDS[dir]} ${count}컷 받기`, exact: true }).click({ timeout: 90000 })
           await expect(work.getByRole('button', { name: '직접 손질' })).toBeVisible({ timeout: 30000 })
-          await expect(work.locator('nav button[aria-pressed=true]')).toHaveText(`${dir} · 결과`)
+          await expect(work.locator('nav button[aria-pressed=true]')).toHaveText(`${DIRECTION_WORDS[dir]} · 결과`)
         }
         if (camera === 'quarter') {
           await receive('se')
@@ -343,8 +343,8 @@ esac`))
           await expect(work.getByAltText('1배 결과')).toHaveCSS('clip-path', 'inset(0px 0px 0px 0%)')
           await compare.press('End')
           await expect(work.getByAltText('1배 결과')).toHaveCSS('clip-path', 'inset(0px 0px 0px 100%)')
-          await expect(group).toContainText('ne 방향 기다림', { timeout: 30000 })
-          await expect(work.locator('nav')).toContainText(/ne · (↻|다듬는 중)/)
+          await expect(group).toContainText('오른쪽 위 방향 기다림', { timeout: 30000 })
+          await expect(work.locator('nav')).toContainText(/오른쪽 위 · (↻|다듬는 중)/)
           await group.getByRole('button', { name: '검토 요청 · AI', exact: true }).click()
           await writeFile(release, '')
           await expect(group).toContainText('그림 검토', { timeout: 90000 })
@@ -354,9 +354,9 @@ esac`))
           await expect(work.getByRole('button', { name: /^다듬기 ·|다시 다듬기/ })).toHaveCount(0)
           await resume.click()
           await receive('s')
-          await work.locator('nav button').filter({ hasText: /^e ·/ }).click()
+          await work.locator('nav button').filter({ hasText: /^오른쪽 ·/ }).click()
           await receive('e')
-          await expect(group).toContainText('n 방향 기다림', { timeout: 30000 })
+          await expect(group).toContainText('위쪽(뒷면) 방향 기다림', { timeout: 30000 })
           await expect(group).toContainText('걷기 1판 · 걷기-e 1판')
           await expect(group).toContainText('검토 없이 확정')
           const review = group.getByRole('button', { name: '검토 요청 · AI', exact: true })

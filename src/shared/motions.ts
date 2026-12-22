@@ -99,6 +99,7 @@ export interface PinnedInput {
 export interface ModelSource {
   /** Saved at creation. Older motions use the unmodified fit. */
   motionRest?: MannequinFit['motionRest']
+  newWalk?: boolean
   motionId: string
   version: number
   /** `hashJson` of the motion document of that 판. */
