@@ -110,7 +110,9 @@ export function EffectLayeredFields({ root, choice, width, height, onChange, onT
               <button type="button" className="btn" disabled={busy || !mine || !name.trim() || name.trim() === picked?.name}
                 onClick={() => picked && void act(window.aixelEffectTemplates.rename(root, picked.id, name))}>이름 바꾸기</button>
               <button type="button" className="btn" disabled={busy || !mine}
-                onClick={() => picked && void act(window.aixelEffectTemplates.remove(root, picked.id))}>지우기</button>
+                onClick={() => {
+                  if (picked && window.confirm(`「${picked.name}」 이펙트 템플릿을 지울까요?`)) void act(window.aixelEffectTemplates.remove(root, picked.id))
+                }}>지우기</button>
               <button type="button" className="btn" disabled={busy || !mine || ownIndex <= 0}
                 onClick={() => picked && void act(window.aixelEffectTemplates.move(root, picked.id, -1))}>위로</button>
               <button type="button" className="btn" disabled={busy || !mine || ownIndex >= own.length - 1}

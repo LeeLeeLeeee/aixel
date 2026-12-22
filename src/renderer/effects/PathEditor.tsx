@@ -62,6 +62,7 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
     ...newWork(use ?? 'weaponTip', backdrop),
     name: newEffectTarget?.name ?? ''
   }))
+  const [initial, setInitial] = useState(work)
   const [history, setHistory] = useState<{ past: PathWork[]; future: PathWork[] }>({ past: [], future: [] })
   const [base, setBase] = useState<Base | null>(null)
   const [loading, setLoading] = useState(!!open)
@@ -140,10 +141,12 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
 
   // 새 길이면 첫 캐릭터를 바탕으로.
   useEffect(() => {
-    if (!timed || work.attacker || work.points.length || !characters.length || loading) return
+    if (open || base || !timed || work.attacker || work.points.length || !characters.length) return
     const c = characters[0]
-    setWorkState((w) => ({ ...w, attacker: { assetId: c.assetId, motion: c.motions[0].stageId } }))
-  }, [timed, work.attacker, work.points.length, characters, loading])
+    const attacker = { assetId: c.assetId, motion: c.motions[0].stageId }
+    setWorkState((w) => ({ ...w, attacker }))
+    setInitial((w) => !w.attacker && isTimed(w.use) ? { ...w, attacker } : w)
+  }, [open, base, timed, work.attacker, work.points.length, characters])
 
   // 바탕 동작의 컷.
   const attackerKey = work.attacker ? `${work.attacker.assetId}/${work.attacker.motion}` : ''
@@ -382,10 +385,13 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
   }
 
   const drafted = workToDraft(work, timed && motion ? { width: motion.width, height: motion.height, heightCells: motion.heightCells } : null)
-  const dirty = base ? JSON.stringify(work) !== base.saved : work.points.length > 0 || !!work.name
+  const dirty = JSON.stringify(work) !== (base?.saved ?? JSON.stringify(initial))
   useEffect(() => { onDirty?.(dirty) }, [dirty, onDirty])
   useEffect(() => () => onDirty?.(false), [onDirty])
   const savedText = loading ? '읽는 중' : base ? (dirty ? `${base.latest}판 · 저장 전` : `${base.latest}판 저장됨`) : '저장 전'
+  const close = (): void => {
+    if (!busy && (!dirty || window.confirm('경로 변경을 저장하지 않았습니다. 버리고 돌아갈까요?'))) onClose()
+  }
 
   /** 저장할 것이 있으면 새 판으로 저장하고 그 판을 돌려줍니다. */
   async function ensureSaved(): Promise<PathRef | null> {
@@ -446,7 +452,7 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
 
   return (
     <div className="app">
-      <TopBar crumbs={[{ label: '라이브러리', onClick: onClose }, { label: '경로', onClick: onClose }, { label: name }]} root={root} />
+      <TopBar crumbs={[{ label: '라이브러리', onClick: close }, { label: '경로', onClick: close }, { label: name }]} root={root} />
       <main className="page path-page">
         <div className="path-bar">
           <button type="button" className="btn btn-sm" disabled={!history.past.length || busy} onClick={undo}>되돌리기</button>
@@ -457,7 +463,7 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
             setMessage('')
             setUsingPath(true)
           }}>이 경로 사용</button>
-          <button type="button" className="btn btn-sm" disabled={busy} onClick={onClose}>돌아가기</button>
+          <button type="button" className="btn btn-sm" disabled={busy} onClick={close}>돌아가기</button>
           {target ? <button type="button" className="btn btn-sm btn-primary" disabled={busy || !drafted.ok} onClick={() => attach(target)}>
             {newEffectTarget ? '저장하고 붙이기' : `저장하고 ${targetLabel}${uro(targetLabel)} 붙이기`}
           </button> : null}

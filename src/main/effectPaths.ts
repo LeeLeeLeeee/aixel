@@ -1,7 +1,7 @@
 import { ipcMain } from 'electron'
 import { openAsset } from '../core/asset'
 import { stageMotion } from '../core/effectPreview'
-import { listPaths, pathRevisions, readPath, savePath } from '../core/effectPaths'
+import { listPaths, pathRevisions, readPath, removePath, savePath, withPathLock } from '../core/effectPaths'
 import { openLibrary } from '../core/library'
 import { attachPath } from '../core/pathAttach'
 import { rigTipTrack } from '../core/rigTipTrack'
@@ -35,8 +35,13 @@ export function registerEffectPathIpc(): void {
   ipcMain.handle(EFFECT_PATH_IPC.revisions, (_event, root: string, pathId: string) => reply(() => pathRevisions(root, pathId)))
   ipcMain.handle(EFFECT_PATH_IPC.save, (_event, root: string, base: { pathId: string; latestRevision: number } | null, draft: PathDraft) =>
     reply(() => savePath(root, base, draft)))
+  ipcMain.handle(EFFECT_PATH_IPC.remove, (_event, root: string, ref: PathRef) =>
+    reply(async () => removePath(await openLibrary(root), ref)))
   ipcMain.handle(EFFECT_PATH_IPC.tipTrack, (_event, root: string, assetId: string, motion: string, facing: 'right' | 'left', startCut: number) =>
     reply(() => motionTipTrack(root, assetId, motion, facing, startCut)))
   ipcMain.handle(EFFECT_PATH_IPC.attach, (_event, root: string, ref: PathRef, target: PathTarget) =>
-    reply(async () => attachPath(await openLibrary(root), ref, target)))
+    reply(async () => {
+      const lib = await openLibrary(root)
+      return withPathLock(lib.root, ref.pathId, () => attachPath(lib, ref, target))
+    }))
 }
