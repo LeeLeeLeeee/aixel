@@ -355,8 +355,17 @@ export interface PosedModel {
 
 /** The model in `pose` (the fit's rest pose when omitted), lifted so its lowest point is `root.y` above the floor. */
 export function posedModel(fit: MannequinFit, pose: MannequinPose = fit.rest, ground: 'floor' | 'none' = 'floor'): PosedModel {
+  return preparePosedModel(fit, ground)(pose)
+}
+
+/** Reuses the fit's geometry while evaluating many poses during a single drag. */
+export function preparePosedModel(fit: MannequinFit, ground: 'floor' | 'none' = 'floor'): (pose: MannequinPose) => PosedModel {
   const template = bodyPlanFor(fit)
   const parts = templateGeometry(template, fit.body)
+  return (pose) => modelAtPose(fit, template, parts, pose, ground)
+}
+
+function modelAtPose(fit: MannequinFit, template: MannequinTemplate, parts: PartGeometry[], pose: MannequinPose, ground: 'floor' | 'none'): PosedModel {
   const world = worldMatrices(template, parts, pose, fit.joints)
   const supports = parts.filter(({ id }) => template.contactWays?.[id])
   const base = ground === 'none' && pose !== fit.rest ? worldMatrices(template, parts, fit.rest, fit.joints) : world
