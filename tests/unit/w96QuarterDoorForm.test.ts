@@ -17,6 +17,17 @@ const leaf: AssetOutputChoice = { assetId: 'leaf', name: '문짝', kind: 'materi
 const form = (doorWall: AssetOutputChoice) => ({ ...EMPTY_TILE, doorWall, doorLeaf: leaf, exitSet: 'gate' })
 
 describe('문틀 벌의 벽 세트와 게임 시점', () => {
+  it('벽 세트와 문짝 재질 중 먼저 골라야 하는 것을 알린다', () => {
+    const profile = game('quarter')
+    expect(buildTile('door', EMPTY_TILE, profile, null).why).toBe('벽 세트 선택 필요')
+    expect(buildTile('door', { ...form(wall('quarter')), doorLeaf: null }, profile, null).why).toBe('문짝 재질 선택 필요')
+  })
+
+  it('상자 벽에 재질을 고르거나 재질을 설명하도록 알린다', () => {
+    const box = { ...EMPTY_TILE, shape: 'box' as const }
+    expect(buildTile('wall', box, game('top-down'), null).why).toBe('재질 선택 또는 설명 필요')
+  })
+
   it('lets a wall set of the game view make the door set', () => {
     for (const view of ['top-down', 'quarter'] as const) {
       const made = buildTile('door', form(wall(view)), game(view), null)

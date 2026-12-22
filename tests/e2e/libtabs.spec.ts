@@ -1,10 +1,12 @@
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { resolve } from 'node:path'
 import { writeFile } from 'node:fs/promises'
+import { createAsset } from '../../src/core/asset'
+import { createKindAsset } from '../../src/core/stages/kinds'
 import { BODY_SKETCH_IPC } from '../../src/shared/bodySketchRuns'
 import { MANNEQUIN_LIBRARY_IPC } from '../../src/shared/mannequinLibrary'
 import { STAGE_SETUP_IPC } from '../../src/shared/stageSetup'
-import { button, lnFixture, tab } from './w74LnFixture'
+import { button, lnFixture, rows, tab } from './w74LnFixture'
 import { openNewAsset } from './newAsset'
 
 // Hold one reply while the user changes tabs. A successful reply still comes from the real handler on the test library.
@@ -27,6 +29,23 @@ async function release(app: ElectronApplication) {
 }
 
 const sample = { png: resolve('tests/fixtures/body-sketch/run1.png'), json: resolve('tests/fixtures/body-sketch/run1.json') }
+
+test('에셋 목록은 캐릭터의 첫 단계만 시안으로 표시한다', async () => {
+  const fixture = await lnFixture('첫 단계 이름')
+  try {
+    await createAsset(fixture.library, { kind: 'character', method: 'pixel', name: '로봇' })
+    await createKindAsset({
+      root: fixture.library.root, name: '수정', request: '작은 수정', gameId: null,
+      settings: { kind: 'item', item: { size: 32, held: false, madeFor: null } }
+    })
+    await fixture.run(async (page) => {
+      const robot = rows(page).filter({ has: button(page, '로봇') })
+      const item = rows(page).filter({ has: button(page, '수정') })
+      await expect(robot.getByText('시안', { exact: true })).toBeVisible()
+      await expect(item.getByText('디자인', { exact: true })).toBeVisible()
+    })
+  } finally { await fixture.dispose() }
+})
 
 async function sketch(page: Page) {
   await tab(page, '몸 틀').click()

@@ -284,7 +284,17 @@ test('대표 그림 3장으로 초안을 채우고 시험한 뒤 새 판과 사�
       expect(await listStyleDrafts(lib)).toHaveLength(0)
       await expect(history.getByRole('button', { name: '시험 2 · 저장 안 한 값' })).toBeVisible()
       await history.getByRole('button', { name: '시험 1 · 저장 안 한 값' }).click()
-      await button(page, '기록 지우기').click()
+      const remove = button(page, '기록 지우기')
+      await Promise.all([
+        page.waitForEvent('dialog').then(async (dialog) => {
+          await dialog.dismiss()
+          expect(dialog.message()).toBe('시험 1 · 저장 안 한 값 기록을 지울까요?')
+        }),
+        remove.click()
+      ])
+      await expect(history.getByRole('button')).toHaveCount(2)
+      page.once('dialog', (dialog) => void dialog.accept())
+      await remove.click()
       await expect(history.getByRole('button')).toHaveCount(1)
       await tab(page, '화풍 기준').click()
       await page.getByLabel('설명 글').fill('검은 선과 납작한 면')

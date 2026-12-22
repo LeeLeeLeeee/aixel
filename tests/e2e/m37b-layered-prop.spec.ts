@@ -9,6 +9,7 @@ import { createLibrary, listAssetIds } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { savePropTemplateFrom } from '../../src/core/propTemplates'
 import { StageStore } from '../../src/core/stage'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { openNewAsset } from './newAsset'
@@ -140,6 +141,26 @@ test('M37b: 폭포 템플릿으로 레이어 소품을 만들고 바탕 뒤 레�
     const layers = page.getByTestId('layer-editor')
     for (const name of ['반짝이는 줄', '물안개', '물보라', '아래 거품', '물줄기', '바위']) await expect(layers).toContainText(name)
     await shot(page, 'm37b-3-layers-stage')
+
+    await savePropTemplateFrom(lib, { assetId: asset.meta.assetId, name: '내 폭포' })
+    await button('라이브러리').click()
+    await openNewAsset(page)
+    await button('소품').click()
+    await button('레이어로 만들기').click()
+    await button('템플릿에서').click()
+    const own = templates.getByRole('button', { name: /^내 폭포/ })
+    await own.click()
+    if (!(await manage.isVisible())) await templateMore.click()
+    const remove = manage.getByRole('button', { name: '지우기' })
+    const dismiss = page.waitForEvent('dialog').then(async (dialog) => {
+      await dialog.dismiss()
+      expect(dialog.message()).toBe('「내 폭포」 소품 템플릿을 지울까요?')
+    })
+    await Promise.all([dismiss, remove.click()])
+    await expect(own).toBeVisible()
+    const accept = page.waitForEvent('dialog').then((dialog) => dialog.accept())
+    await Promise.all([accept, remove.click()])
+    await expect(own).toHaveCount(0)
   } finally {
     await app?.close()
     await rm(temp, { recursive: true, force: true })

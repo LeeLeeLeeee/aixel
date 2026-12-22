@@ -3,6 +3,7 @@ import { EFFECT_SETS_IPC, type ColorSwap, type SetPhase, type SetPreview, type S
 import { START_SHAPES_IPC, type StartShapeReply } from '../shared/startShapes'
 import { openAsset } from '../core/asset'
 import { readEffectData } from '../core/effectAssets'
+import { readPath, withPathLock } from '../core/effectPaths'
 import {
   createEffectSet, effectChoices, effectSetView, listEffectSets, makeEffectSetVariant, makeEffectVariant, newPhaseEffect,
   redoEffectSet, saveEffectSetVersion, saveSetPreview, setPhaseEffect, setTravelPath, undoEffectSet, upgradePhase
@@ -31,7 +32,10 @@ export function registerEffectSetIpc(): void {
     reply(root, (lib) => setPhaseEffect(lib, setId, phase, assetId)))
   ipcMain.handle(S.upgrade, (_e, root: string, setId: string, phase: SetPhase) => reply(root, (lib) => upgradePhase(lib, setId, phase)))
   ipcMain.handle(S.setTravelPath, (_e, root: string, setId: string, path: { pathId: string; revision: number } | null) =>
-    reply(root, (lib) => setTravelPath(lib, setId, path)))
+    reply(root, (lib) => path ? withPathLock(lib.root, path.pathId, async () => {
+      await readPath(lib.root, path)
+      return setTravelPath(lib, setId, path)
+    }) : setTravelPath(lib, setId, null)))
   ipcMain.handle(S.savePreview, (_e, root: string, setId: string, preview: SetPreview) => reply(root, (lib) => saveSetPreview(lib, setId, preview)))
   ipcMain.handle(S.saveVersion, (_e, root: string, setId: string) => reply(root, (lib) => saveEffectSetVersion(lib, setId)))
   ipcMain.handle(S.undo, (_e, root: string, setId: string) => reply(root, (lib) => undoEffectSet(lib, setId)))

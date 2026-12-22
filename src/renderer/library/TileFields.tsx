@@ -93,6 +93,7 @@ export function buildTile(kind: TileKind, form: TileForm, profile: StageDefaults
   const inputs: AssetInputChoice[] = []
   const palette = new Set(paletteColors ?? [])
   let inputWhy: string | null = null
+  let prerequisite: string | null = null
   const choice = (side: 'upper' | 'lower') => {
     const found = form[`${side}Asset`]
     if (!found) return { source: 'words' as const, description: form[side].trim(), ...(side === 'lower' && { opaque: true as const }) }
@@ -110,6 +111,7 @@ export function buildTile(kind: TileKind, form: TileForm, profile: StageDefaults
     if (quarter && form.shape !== 'box') return { view: 'quarter' as const, height: form.height, layout: form.walls }
     if (form.shape !== 'box') return { view: 'top-down' as const, frontHeight: form.frontHeight, capHeight: form.capHeight === '' ? defaultTopWallCapHeight(tileSize) : Number(form.capHeight) }
     const found = form.wallAsset
+    if (!found && !form.wallWords.trim()) prerequisite = '재질 선택 또는 설명 필요'
     if (found && !found.version) inputWhy = '마무리를 확정한 재질 선택 필요'
     else if (found?.version) inputs.push({ slot: BOX_WALL_MATERIAL_SLOT, assetId: found.assetId, version: found.version })
     return { view: quarter ? 'quarter' as const : 'top-down' as const, shape: 'box' as const, ...(quarter && { variants: form.wallVariants }), floor: form.floor || null,
@@ -118,7 +120,8 @@ export function buildTile(kind: TileKind, form: TileForm, profile: StageDefaults
   const door = () => {
     const wall = form.doorWall ?? null
     const leaf = form.doorLeaf ?? null
-    if (!wall?.version || !leaf?.version) inputWhy = '벽 세트와 문짝 재질 선택 필요'
+    if (!wall?.version) prerequisite = '벽 세트 선택 필요'
+    else if (!leaf?.version) prerequisite = '문짝 재질 선택 필요'
     else if (!doorWallFits(wall, profile)) inputWhy = '게임과 시점이 다른 벽 세트 · 다시 고르기'
     else inputs.push({ slot: DOOR_WALL_SLOT, assetId: wall.assetId, version: wall.version }, { slot: DOOR_LEAF_SLOT, assetId: leaf.assetId, version: leaf.version })
     return { view: wallView(profile) === 'quarter' ? 'quarter' as const : 'top-down' as const, tileSize: wall?.boxWall?.tileSize ?? tileSize, wall: wall?.assetId ?? '', leaf: leaf?.assetId ?? '',
@@ -131,7 +134,7 @@ export function buildTile(kind: TileKind, form: TileForm, profile: StageDefaults
       : { kind, wall: { tileSize, actor: form.actor || null, ...wallFields() } }
   const wallWhy = kind === 'wall' && wallView(profile) === 'side' ? '옆모습 게임에서는 벽 세트를 만들 수 없습니다.'
     : kind === 'door' && wallView(profile) === 'side' ? '문틀 벌은 탑다운이나 쿼터뷰 게임에서 만들 수 있습니다.' : null
-  const why = wallWhy ?? tileKindSettingsProblem(settings) ?? inputWhy ?? (palette.size > 64 ? `재질 포함 ${palette.size}색 · 최대 64색` : null)
+  const why = wallWhy ?? prerequisite ?? tileKindSettingsProblem(settings) ?? inputWhy ?? (palette.size > 64 ? `재질 포함 ${palette.size}색 · 최대 64색` : null)
   return { settings, why, inputs }
 }
 

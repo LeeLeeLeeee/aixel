@@ -1,7 +1,8 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { listPaths, pathRevisions, PATH_STALE, PATH_UNCHANGED, readPath, savePath } from '../../src/core/effectPaths'
+import { listPaths, pathRevisions, PATH_STALE, PATH_UNCHANGED, readPath, removePath, savePath } from '../../src/core/effectPaths'
+import { createEffectSet, saveEffectSetVersion, setTravelPath } from '../../src/core/effectSets'
 import { createEffectValues } from '../../src/core/methods/effectValues'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { attachPath, frameGuideSheet, guideCutPictures, withStrokeLayer } from '../../src/core/pathAttach'
@@ -98,6 +99,32 @@ describe('M33e 경로 판 저장', () => {
     const listed = await listPaths(lib.root)
     expect(listed.paths).toEqual([expect.objectContaining({ pathId: first.id, revision: 2, name: '큰 반달', use: 'weaponTip' })])
     expect(listed.problems).toEqual([])
+  })
+
+  it('경로 목록에서 마지막 판을 확인한 뒤 쓰지 않는 경로의 모든 판을 지운다', async () => {
+    const lib = await tempLibrary()
+    const first = await savePath(lib.root, null, draftOf(crescent))
+    await savePath(lib.root, { pathId: first.id, latestRevision: 1 }, { ...draftOf(crescent), name: '큰 반달' })
+    const other = await savePath(lib.root, null, draftOf(crescent))
+
+    await expect(removePath(lib, { pathId: first.id, revision: 1 })).rejects.toThrow('경로 목록이 바뀌었습니다')
+    expect(await pathRevisions(lib.root, first.id)).toEqual([2, 1])
+    await removePath(lib, { pathId: first.id, revision: 2 })
+    expect(await pathRevisions(lib.root, first.id)).toEqual([])
+    expect((await listPaths(lib.root)).paths.map((path) => path.pathId)).toEqual([other.id])
+  })
+
+  it('묶음의 현재 작업본에서 경로를 빼도 저장한 판에서 쓰면 지울 수 없다', async () => {
+    const lib = await tempLibrary()
+    const saved = await savePath(lib.root, null, { ...draftOf(crescent), use: 'projectile' })
+    const ref = { pathId: saved.id, revision: saved.revision }
+    const setId = await createEffectSet(lib, { template: 'fireball', name: '불덩이' })
+    await setTravelPath(lib, setId, ref)
+    await saveEffectSetVersion(lib, setId)
+    await setTravelPath(lib, setId, null)
+
+    await expect(removePath(lib, ref)).rejects.toThrow('스킬 그림 묶음 「불덩이」')
+    expect(await pathRevisions(lib.root, saved.id)).toEqual([1])
   })
 })
 
@@ -200,6 +227,7 @@ describe('M33e 붙이기', () => {
     // 공격자 중심 기준에 발밑 길을 맞춥니다.
     expect(doc.layers[0].offsetY).toBe(32)
     expect((await readPreview(lib.root, made.ownerId)).attach).toBe('attacker')
+    await expect(removePath(lib, ref)).rejects.toThrow('이펙트 「반달 궤적」')
     const other = await createEffectValues(lib, { name: '불꽃', startShape: 'ring' })
     await attachPath(lib, ref, { kind: 'valueLayer', assetId: other.meta.assetId, name: '불꽃' })
     const after = (await new StageStore<EffectFile>(other, EFFECT_VALUES_STAGE).readDraft()).document
@@ -216,6 +244,7 @@ describe('M33e 붙이기', () => {
     await attachPath(lib, ref, { kind: 'frameGuide', assetId: asset.meta.assetId, name: '불꽃' })
     const request = JSON.parse(await readFile(join(asset.dir, 'kind-request.json'), 'utf8')) as { guide: unknown; references: { name: string }[] }
     expect(request.guide).toEqual({ path: ref, name: '반달', kind: 'timed' })
+    await expect(removePath(lib, ref)).rejects.toThrow('이펙트 「불꽃」')
     expect(request.references.filter((r) => r.name.startsWith('밑그림 · '))).toHaveLength(1)
     // 프레임 그리기 요청: 고른 컷(2, 3, 4번)마다 한 칸, 2열 시트.
     const sheet = await frameGuideSheet(asset, [80, 80, 80, 80], [1, 2, 3], 2, 32, 32)

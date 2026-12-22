@@ -66,6 +66,16 @@ test('M45: 내가 만든 이펙트 템플릿의 이름과 순서를 바꿈', asy
     // 내 템플릿의 맨 위라 더 올리지 못합니다.
     await expect(manage.getByRole('button', { name: '위로', exact: true })).toBeDisabled()
     await expect(manage.getByRole('button', { name: '아래로', exact: true })).toBeEnabled()
+
+    const remove = manage.getByRole('button', { name: '지우기', exact: true })
+    let prompt = ''
+    page.once('dialog', async (dialog) => { prompt = dialog.message(); await dialog.dismiss() })
+    await remove.click()
+    expect(prompt).toBe('「불꽃 폭발」 이펙트 템플릿을 지울까요?')
+    await expect(names()).toHaveText(['마법진', '폭발', '불꽃 폭발', '큰 폭발'])
+    page.once('dialog', (dialog) => dialog.accept())
+    await remove.click()
+    await expect(names()).toHaveText(['마법진', '폭발', '큰 폭발'])
   } finally {
     await app?.close()
     await rm(temp, { recursive: true, force: true })

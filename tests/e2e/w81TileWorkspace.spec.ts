@@ -866,7 +866,7 @@ test('W93 · 위에서 본 벽의 두 높이를 확정하고 문틀과 게임 �
     const sizes = page.getByRole('group', { name: '한 칸 크기' })
     await sizes.getByRole('button', { name: '24px', exact: true }).click()
     await profile.selectOption('side-game')
-    await expect(page.getByText(/옆모습.*벽 세트/)).toBeVisible()
+    await expect(page.getByText('옆모습 게임에서는 벽 세트를 만들 수 없습니다.', { exact: true })).toBeVisible()
     await shot('wall-form-side')
     await profile.selectOption('quarter-game')
     await expect(page.locator('.kind-fields').getByText('쿼터뷰 · 게임 제작 시점 따름', { exact: true })).toBeVisible()

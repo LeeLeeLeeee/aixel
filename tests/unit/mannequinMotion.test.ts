@@ -1,10 +1,12 @@
-import { mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
-  actLibraryDoc, ensureMannequinDefaults, listMannequinLibrary, openLibraryDoc, readLibraryVersion, startMotion
+  actLibraryDoc, ensureMannequinDefaults, listMannequinLibrary, openLibraryDoc, readLibraryVersion, removeLibraryDoc, startMotion, startPoseSet
 } from '../../src/core/mannequinLibrary'
+import { assetPaths, configurationRoot, createAsset, saveAssetMeta } from '../../src/core/asset'
+import { writeJsonAtomic } from '../../src/core/fsx'
 import { motionSheet, sheetClashes, writeMotionSheet } from '../../src/core/mannequinSheet'
 import { decodePng } from '../../src/core/png'
 import { motionGround, motionPose } from '../../src/shared/bodyMotion'
@@ -162,6 +164,49 @@ describe('PNG 시트와 라이브러리 문서 (M10b)', () => {
     const again = motionSheet((await readLibraryVersion(lib, 'motion', id, 1)) as MotionDoc, fit, 'se', null, { zoom: 1, joints: true })
     expect(again.sheet.equals(first.sheet)).toBe(true)
     expect(again.json).toEqual(first.json)
+  })
+
+  it('기본 자세 모음은 지우지 못하고 복사한 자세 모음은 지울 수 있다', async () => {
+    const lib = await tempLibrary()
+    const [copy, otherCopy] = await Promise.all([startPoseSet(lib, 'humanoid'), startPoseSet(lib, 'humanoid')])
+    expect(copy).not.toBe(otherCopy)
+    const original = defaultPoseSet('humanoid')
+    const copied = await openLibraryDoc(lib, 'poses', copy)
+    expect(copied.document).toEqual({ ...original, name: `${original.name} 사본` })
+    await actLibraryDoc(lib, 'poses', copy, { type: 'confirm', hash: copied.hash })
+    const items = await listMannequinLibrary(lib, true)
+    expect(items.find((item) => item.id === 'humanoid-poses')?.removeWhy).toBe('기본 자세 모음은 지울 수 없습니다.')
+    await expect(removeLibraryDoc(lib, 'poses', 'humanoid-poses')).rejects.toThrow('기본 자세 모음')
+    await removeLibraryDoc(lib, 'poses', copy)
+    await expect(openLibraryDoc(lib, 'poses', copy)).rejects.toThrow()
+    await expect(readLibraryVersion(lib, 'poses', copy, 1)).rejects.toThrow()
+    expect((await listMannequinLibrary(lib)).map((item) => item.id)).toContain('humanoid-poses')
+  })
+
+  it('현재 작업과 보관한 몸 설정에서 쓰는 동작은 메인 저장소에서 지우지 못한다', async () => {
+    const lib = await tempLibrary()
+    const asset = await createAsset(lib, { kind: 'character', name: '시험 병정', method: 'pixel' })
+    asset.meta.rigConfigurations = { active: 1, revision: 0, saved: { 2: { motions: {} } } }
+    await saveAssetMeta(asset)
+    const model = await startMotion(lib, 'humanoid-walk')
+    const copy = await startMotion(lib, 'humanoid-walk')
+    const draft = await startMotion(lib, 'humanoid-walk')
+    const unused = await startMotion(lib, 'humanoid-walk')
+    const stage = assetPaths.stage(configurationRoot(asset, 2), 'motion-walk')
+    await writeJsonAtomic(join(stage, 'motion.json'), { model: { motionId: model, version: 1 } })
+    await writeJsonAtomic(join(asset.dir, 'motion-look.json'), { copies: [{ id: copy }] })
+    await writeJsonAtomic(join(asset.dir, 'motion-drafts.json'), [{ libraryId: draft }])
+
+    const items = await listMannequinLibrary(lib, true)
+    for (const id of [model, copy, draft]) {
+      expect(items.find((item) => item.id === id)?.removeWhy).toContain('시험 병정')
+      await expect(removeLibraryDoc(lib, 'motion', id)).rejects.toThrow('시험 병정')
+    }
+    expect(items.find((item) => item.id === unused)?.removeWhy).toBeNull()
+    await removeLibraryDoc(lib, 'motion', unused)
+    await expect(openLibraryDoc(lib, 'motion', unused)).rejects.toThrow()
+    await rm(stage, { recursive: true })
+    await removeLibraryDoc(lib, 'motion', model)
   })
 
   it('같은 이름 시트는 바꿀 파일을 먼저 알리고, 바꾸면 옛 컷 PNG가 남지 않는다', async () => {

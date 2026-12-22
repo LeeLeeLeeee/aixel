@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { BodyPlanItem, BodyPlanList, BodyPlanSource, MannequinDocKind, MannequinLibraryItem } from '../../shared/mannequinLibrary'
 import { bodyPlan } from '../../shared/bodyPlan'
 import { bodyMotionDefaults } from '../../shared/bodyMotionDefaults'
+import { DEFAULT_POSE_PLANS, defaultPoseSet } from '../../shared/mannequinMotion'
 import { useFocusCount } from '../useFocus'
 import { BodyPlanThumb } from './BodyPlanThumb'
 import { BodySketchPanel } from './BodySketchPanel'
@@ -112,11 +113,12 @@ export function MannequinCard({ active, root, onOpen, bodies }: {
   const defaults = bodyMotionDefaults(bodies?.items ?? [])
   const [selected, setStart] = useState('')
   const start = defaults.find((motion) => motion.id === selected)?.id ?? defaults[0]?.id ?? ''
-  const [busy, setBusy] = useState(false)
+  const [posePlan, setPosePlan] = useState(DEFAULT_POSE_PLANS[0])
+  const [busy, setBusy] = useState('')
   const focus = useFocusCount()
   useEffect(() => {
     let active = true
-    void window.aixelMannequinLibrary.list(root).then((r) => {
+    void window.aixelMannequinLibrary.list(root, true).then((r) => {
       if (!active) return
       if (r.ok) {
         setItems(r.value)
@@ -127,13 +129,28 @@ export function MannequinCard({ active, root, onOpen, bodies }: {
     return () => { active = false }
   }, [root, focus, retry])
   const stillHere = useCardVisit(active)
-  const begin = (): void => {
-    setBusy(true)
+  const begin = (kind: MannequinDocKind): void => {
+    if (busy) return
+    setBusy('만드는 중…')
     setError('')
-    void window.aixelMannequinLibrary.startMotion(root, start).then((r) => {
-      setBusy(false)
+    const api = window.aixelMannequinLibrary
+    const create = kind === 'poses' ? api.startPoseSet(root, posePlan) : api.startMotion(root, start)
+    void create.then((r) => {
+      setBusy('')
       if (!r.ok) return setError(r.error)
-      if (stillHere()) onOpen('motion', r.value)
+      setRetry((n) => n + 1)
+      if (stillHere()) onOpen(kind, r.value)
+    })
+  }
+  const remove = (item: MannequinLibraryItem): void => {
+    if (busy || item.removeWhy) return
+    if (!window.confirm(`「${item.name}」 ${item.kind === 'poses' ? '자세 모음' : '동작'}을 지울까요?`)) return
+    setBusy('지우는 중…')
+    setError('')
+    void window.aixelMannequinLibrary.remove(root, item.kind, item.id).then((r) => {
+      setBusy('')
+      setRetry((n) => n + 1)
+      if (!r.ok) setError(r.error)
     })
   }
   return (
@@ -153,20 +170,29 @@ export function MannequinCard({ active, root, onOpen, bodies }: {
             {items && rows.length === 0 ? <p className="hint">{kind === 'motion' ? '동작 없음' : '자세 모음 없음'}</p> : null}
             {rows.map((item) => (
               <div key={item.id} className="mannequin-row">
-                <button type="button" className="name name-link" disabled={item.problem !== null} onClick={() => onOpen(item.kind, item.id)}>{item.name}</button>
+                <button type="button" className="name name-link" disabled={!!busy || item.problem !== null} onClick={() => onOpen(item.kind, item.id)}>{item.name}</button>
                 <span className="hint">{itemWords(item)}</span>
+                <button type="button" className="btn" disabled={!!busy || !!item.removeWhy} onClick={() => remove(item)}
+                  aria-label={`${item.name} 지우기`}>지우기</button>
+                {item.removeWhy ? <span className="hint">{item.removeWhy}</span> : null}
               </div>
             ))}
           </div>
         )
       })}
       <div className="mannequin-start">
+        <select className="input" value={posePlan} aria-label="기본 자세 모음" onChange={(e) => setPosePlan(e.target.value)}>
+          {DEFAULT_POSE_PLANS.map((plan) => <option key={plan} value={plan}>{defaultPoseSet(plan).name}</option>)}
+        </select>
+        <button type="button" className="btn" disabled={!!busy} onClick={() => begin('poses')}>복사해 새 자세 모음 만들기</button>
+      </div>
+      <div className="mannequin-start">
         <select className="input" value={start} aria-label="기본 동작" onChange={(e) => setStart(e.target.value)}>
           {defaults.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
         </select>
-        <button type="button" className="btn" disabled={busy || !start} onClick={begin}>복사해 새 동작 만들기</button>
+        <button type="button" className="btn" disabled={!!busy || !start} onClick={() => begin('motion')}>복사해 새 동작 만들기</button>
       </div>
-      <p className="hint mannequin-note" role="status">{error || (busy ? '만드는 중…' : '')}</p>
+      <p className="hint mannequin-note" role="status">{error || busy}</p>
     </section>
   )
 }

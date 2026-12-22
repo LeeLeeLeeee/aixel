@@ -17,10 +17,15 @@ import {
 } from '../shared/mannequinMotion'
 import type { MannequinDocAction, MannequinDocKind, MannequinDocView, MannequinLibraryItem } from '../shared/mannequinLibrary'
 import type { TemplateSource } from '../shared/motionTemplates'
+import type { PoseCopy } from '../shared/motionPose'
+import type { MotionDraftRecord } from '../shared/motions'
+import { assetPaths, configurationNumbers, configurationRoot, parseAssetMeta } from './asset'
 import { exists, readJson, writeJsonAtomic } from './fsx'
 import { hashJson } from './hash'
 import { asArray, asRecord, asString } from './json'
-import type { Library } from './library'
+import { libraryPaths, listAssetIds, type Library } from './library'
+import { withStageLock } from './stageLock'
+import type { MotionSettings } from './stages/motions'
 
 const FOLDER: Record<MannequinDocKind, string> = { poses: 'poses', motion: 'motions' }
 
@@ -185,22 +190,85 @@ async function ids(lib: Library, kind: MannequinDocKind): Promise<string[]> {
   return (await readdir(dir, { withFileTypes: true })).filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => e.name).sort()
 }
 
+function isDefaultPoseSet(id: string): boolean {
+  return DEFAULT_POSE_PLANS.some((plan) => id === `${plan}-poses`)
+}
+
+async function characterDirs(lib: Library): Promise<string[]> {
+  const dirs: string[] = []
+  for (const id of await listAssetIds(lib)) {
+    const dir = join(libraryPaths.assets(lib.root), id)
+    if (parseAssetMeta(await readJson(assetPaths.meta(dir))).kind === 'character') dirs.push(dir)
+  }
+  return dirs
+}
+
+async function readOptional<T>(path: string): Promise<T | undefined> {
+  try {
+    return await readJson(path) as T
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+    throw error
+  }
+}
+
+async function motionUsers(dirs: string[]): Promise<Map<string, Set<string>>> {
+  const users = new Map<string, Set<string>>()
+  for (const dir of dirs) {
+    const meta = parseAssetMeta(await readJson(assetPaths.meta(dir)))
+    const add = (id: string | undefined): void => {
+      if (!id) return
+      const names = users.get(id) ?? new Set<string>()
+      names.add(meta.name)
+      users.set(id, names)
+    }
+    for (const number of configurationNumbers(meta)) {
+      const root = configurationRoot({ dir, meta }, number)
+      const drafts = await readOptional<MotionDraftRecord[]>(join(root, 'motion-drafts.json'))
+      for (const draft of drafts ?? []) add(draft.libraryId)
+      const look = await readOptional<{ copies?: PoseCopy[] }>(join(root, 'motion-look.json'))
+      for (const copy of look?.copies ?? []) add(copy.id)
+      const stages = assetPaths.stage(root, '')
+      const stageDirs = await readdir(stages, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return []
+        throw error
+      })
+      for (const stage of stageDirs) {
+        if (!stage.isDirectory() || !stage.name.startsWith('motion-')) continue
+        const settings = await readOptional<MotionSettings>(join(stages, stage.name, 'motion.json'))
+        add(settings?.model?.motionId)
+        add(settings?.aiPlan?.reference.motionId)
+      }
+    }
+  }
+  return users
+}
+
+function removalReason(kind: MannequinDocKind, id: string, users: Map<string, Set<string>> | null): string | null {
+  if (kind === 'poses') return isDefaultPoseSet(id) ? '기본 자세 모음은 지울 수 없습니다.' : null
+  if (!users) return '캐릭터에서 사용하는 동작을 확인하지 못했습니다. 다시 시도해 주세요.'
+  const names = users.get(id)
+  return names ? `${Array.from(names).join(', ')}에서 쓰는 동작은 지울 수 없습니다.` : null
+}
+
 /** The 「자세와 동작」 card rows; a document that cannot be read shows why instead. */
-export async function listMannequinLibrary(lib: Library): Promise<MannequinLibraryItem[]> {
+export async function listMannequinLibrary(lib: Library, withRemoval = false): Promise<MannequinLibraryItem[]> {
   await ensureMannequinDefaults(lib)
+  const users = withRemoval ? await characterDirs(lib).then(motionUsers).catch(() => null) : null
   const out: MannequinLibraryItem[] = []
   for (const kind of ['poses', 'motion'] as const) {
     for (const id of await ids(lib, kind)) {
+      const removal = withRemoval ? { removeWhy: removalReason(kind, id, users) } : {}
       try {
         const { document } = await readDraft(lib, kind, id)
         const version = (await libraryVersions(lib, kind, id)).at(-1) ?? null
         out.push({
-          kind, id, name: document.name, template: document.template, templateVersion: document.templateVersion, templateName: bodyPlanName(document), version, problem: null,
+          ...removal, kind, id, name: document.name, template: document.template, templateVersion: document.templateVersion, templateName: bodyPlanName(document), version, problem: null,
           count: document.kind === 'poses' ? document.poses.length : document.cuts.length,
           totalMs: document.kind === 'motion' ? motionLength(document.cuts) : null
         })
       } catch (error) {
-        out.push({ kind, id, name: id, template: null, templateVersion: null, templateName: null, version: null, problem: error instanceof Error ? error.message : String(error), count: 0, totalMs: null })
+        out.push({ ...removal, kind, id, name: id, template: null, templateVersion: null, templateName: null, version: null, problem: error instanceof Error ? error.message : String(error), count: 0, totalMs: null })
       }
     }
   }
@@ -208,15 +276,44 @@ export async function listMannequinLibrary(lib: Library): Promise<MannequinLibra
 }
 
 /** 「기본 동작에서 시작」: a copy of one default motion as a new motion draft. */
-export async function startMotion(lib: Library, defaultId: string): Promise<string> {
-  const source = bodyMotionDefaults((await listBodyPlans(lib)).items).find((m) => m.id === defaultId)
-  if (!source) throw new Error(`기본 동작이 없습니다: ${defaultId}`)
-  const used = new Set(await ids(lib, 'motion'))
-  let n = 1
-  while (used.has(`${defaultId}-${n}`)) n++
-  const id = `${defaultId}-${n}`
-  await newDoc(lib, 'motion', id, n === 1 ? source.doc : { ...source.doc, name: `${source.doc.name} ${n}` })
-  return id
+export function startMotion(lib: Library, defaultId: string): Promise<string> {
+  return locked(lib, 'motion', '.new-motion', async () => {
+    const source = bodyMotionDefaults((await listBodyPlans(lib)).items).find((m) => m.id === defaultId)
+    if (!source) throw new Error(`기본 동작이 없습니다: ${defaultId}`)
+    const used = new Set(await ids(lib, 'motion'))
+    let n = 1
+    while (used.has(`${defaultId}-${n}`)) n++
+    const id = `${defaultId}-${n}`
+    await locked(lib, 'motion', id, () => newDoc(lib, 'motion', id, n === 1 ? source.doc : { ...source.doc, name: `${source.doc.name} ${n}` }))
+    return id
+  })
+}
+
+export function startPoseSet(lib: Library, plan: MannequinTemplateId): Promise<string> {
+  return locked(lib, 'poses', '.new-poses', async () => {
+    const source = defaultPoseSet(plan)
+    const used = new Set(await ids(lib, 'poses'))
+    let n = 1
+    while (used.has(`${plan}-poses-${n}`)) n++
+    const id = `${plan}-poses-${n}`
+    await locked(lib, 'poses', id, () => newDoc(lib, 'poses', id, { ...source, name: `${source.name} 사본${n === 1 ? '' : ` ${n}`}` }))
+    return id
+  })
+}
+
+export async function removeLibraryDoc(lib: Library, kind: MannequinDocKind, id: string): Promise<void> {
+  if ((kind !== 'poses' && kind !== 'motion') || typeof id !== 'string' || !id || id.startsWith('.') || /[/\\\0]/.test(id)) {
+    throw new Error('지울 자세 모음 또는 동작을 찾을 수 없습니다.')
+  }
+  const dirs = kind === 'motion' ? await characterDirs(lib) : []
+  const remove = () => locked(lib, kind, id, async () => {
+    const reason = removalReason(kind, id, await motionUsers(dirs))
+    if (reason) throw new Error(reason)
+    if (!await exists(docDir(lib, kind, id))) throw new Error('이미 지운 자료입니다.')
+    await rm(docDir(lib, kind, id), { recursive: true })
+  })
+  // Character writes take the graph lock before editing a library motion.
+  await dirs.reduceRight((next, dir) => () => withStageLock(join(dir, '.stage-graph-lock'), next), remove)()
 }
 
 function versionDocument(doc: MannequinLibraryDoc): MannequinLibraryDoc {

@@ -396,8 +396,10 @@ contextBridge.exposeInMainWorld('aixelMannequin', mannequinApi)
 import { MANNEQUIN_LIBRARY_IPC, type AixelMannequinLibraryApi } from '../shared/mannequinLibrary'
 
 const mannequinLibraryApi: AixelMannequinLibraryApi = {
-  list: (root) => ipcRenderer.invoke(MANNEQUIN_LIBRARY_IPC.list, root),
+  list: (root, withRemoval) => ipcRenderer.invoke(MANNEQUIN_LIBRARY_IPC.list, root, withRemoval),
   startMotion: (root, defaultId) => ipcRenderer.invoke(MANNEQUIN_LIBRARY_IPC.startMotion, root, defaultId),
+  startPoseSet: (root, plan) => ipcRenderer.invoke(MANNEQUIN_LIBRARY_IPC.startPoseSet, root, plan),
+  remove: (root, kind, id) => ipcRenderer.invoke(MANNEQUIN_LIBRARY_IPC.remove, root, kind, id),
   open: (root, kind, id) => ipcRenderer.invoke(MANNEQUIN_LIBRARY_IPC.open, root, kind, id),
   act: (root, kind, id, action) => ipcRenderer.invoke(MANNEQUIN_LIBRARY_IPC.act, root, kind, id, action),
   previews: (root) => ipcRenderer.invoke(MANNEQUIN_LIBRARY_IPC.previews, root),
@@ -579,6 +581,7 @@ const effectPathApi: AixelEffectPathApi = {
   get: (root, ref) => ipcRenderer.invoke(EFFECT_PATH_IPC.get, root, ref),
   revisions: (root, pathId) => ipcRenderer.invoke(EFFECT_PATH_IPC.revisions, root, pathId),
   save: (root, base, draft) => ipcRenderer.invoke(EFFECT_PATH_IPC.save, root, base, draft),
+  remove: (root, ref) => ipcRenderer.invoke(EFFECT_PATH_IPC.remove, root, ref),
   tipTrack: (root, assetId, motion, facing, startCut) => ipcRenderer.invoke(EFFECT_PATH_IPC.tipTrack, root, assetId, motion, facing, startCut),
   attach: (root, ref, target) => ipcRenderer.invoke(EFFECT_PATH_IPC.attach, root, ref, target)
 }

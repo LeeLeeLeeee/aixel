@@ -5,6 +5,7 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openAsset } from '../../src/core/asset'
+import { savePath } from '../../src/core/effectPaths'
 import { importPicture } from '../../src/core/importPicture'
 import { readValueDraft } from '../../src/core/effectAssets'
 import { createLibrary, libraryPaths } from '../../src/core/library'
@@ -74,6 +75,11 @@ test('M33e 저장 팝업에서 원래 값 이펙트에 붙이면 게임·팔레�
       params: { color: '#66ccff', lifeMs: 240, startRadius: 2, endRadius: 20, thickness: 1, squash: 80 },
       trigger: 'inherit', delayMs: 0, follow: 'world', order: 0, offsetX: 0, offsetY: 0, scale: 1 }] }] })
     await fixture.run(async (page) => {
+      const confirms: string[] = []
+      page.on('dialog', async (dialog) => {
+        confirms.push(dialog.message())
+        await dialog.dismiss()
+      })
       const name = '윤곽 불꽃'
       const request = '푸른 불꽃이 튀는 자리를 둘러싼 선'
       await openNewAsset(page)
@@ -100,6 +106,7 @@ test('M33e 저장 팝업에서 원래 값 이펙트에 붙이면 게임·팔레�
       await expect(attach).toBeEnabled({ timeout: 2_000 })
       await attach.click()
       await expect(usePath).toHaveCount(0)
+      expect(confirms).toEqual([])
       const ids = await effectValuesAssets(root)
       expect(ids).toHaveLength(1)
       const asset = await openAsset(fixture.library, ids[0])
@@ -124,6 +131,66 @@ test('M33e 저장 팝업에서 원래 값 이펙트에 붙이면 게임·팔레�
       await expect.poll(async () => (await readValueDraft(asset)).layers)
         .toMatchObject([{ id: layers[0].id, style: 'stroke', path: { revision: 2 } }])
       expect(await effectValuesAssets(root)).toEqual(ids)
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('M33e 경로를 나갈 때 저장할 변경만 묻고, 목록에서 지우기를 확인한다', async () => {
+  const fixture = await lnFixture('경로를 나가거나 지우기')
+  try {
+    const name = '시험 곡선'
+    await savePath(fixture.library.root, null, {
+      kind: 'shape', view: 'side', name, meaning: '시험 선', use: 'effectShape', anchor: 'canvasCenter',
+      backdrop: { width: 48, height: 48 }, closed: false, points: [{ x: 0, y: 0 }, { x: 10, y: 10 }]
+    })
+    await fixture.run(async (page) => {
+      const confirms: string[] = []
+      let accept = false
+      page.on('dialog', async (dialog) => {
+        confirms.push(dialog.message())
+        if (accept) await dialog.accept()
+        else await dialog.dismiss()
+      })
+      await page.getByRole('tab', { name: '경로', exact: true }).click()
+      const card = page.getByRole('region', { name: '경로', exact: true })
+      const row = card.getByRole('button', { name, exact: true })
+      const meaning = page.getByLabel('경로 뜻', { exact: true })
+
+      await card.getByRole('button', { name: '새 경로 그리기' }).click()
+      await button(page, '돌아가기').click()
+      await expect(row).toBeVisible()
+
+      await row.click()
+      await meaning.fill('바꾼 뜻')
+      await meaning.fill('시험 선')
+      await button(page, '경로').click()
+      await expect(row).toBeVisible()
+      expect(confirms).toEqual([])
+
+      await row.click()
+      await meaning.fill('저장 전')
+      for (const label of ['라이브러리', '경로', '돌아가기']) {
+        await button(page, label).click()
+        await expect(meaning).toHaveValue('저장 전')
+      }
+      expect(confirms).toEqual(Array(3).fill('경로 변경을 저장하지 않았습니다. 버리고 돌아갈까요?'))
+
+      await button(page, '판으로 저장').click()
+      const usePath = page.getByRole('dialog', { name: '이 경로 사용' })
+      await usePath.getByRole('button', { name: '닫기', exact: true }).click()
+      await button(page, '돌아가기').click()
+      await expect(row).toBeVisible()
+      expect(confirms).toHaveLength(3)
+
+      const remove = card.getByRole('button', { name: `${name} 경로 지우기`, exact: true })
+      await remove.click()
+      await expect(row).toBeVisible()
+      expect(confirms.at(-1)).toBe(`「${name}」 경로의 모든 판을 지울까요?`)
+      accept = true
+      await remove.click()
+      await expect(card).toContainText('경로 없음')
     })
   } finally {
     await fixture.dispose()

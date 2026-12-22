@@ -173,6 +173,13 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
 
     // 이어 보기: stepping through the chain, the caption names the phases in order.
     const preview = page.getByRole('region', { name: '이어 보기' })
+    await preview.getByRole('button', { name: '장면·보기 설정', exact: true }).click()
+    const settings = preview.getByRole('group', { name: '장면·보기 설정' })
+    await expect(settings.getByLabel('대상', { exact: true })).toBeVisible()
+    await expect(settings.getByLabel('붙는 곳', { exact: true })).toHaveCount(0)
+    await expect(preview.getByTestId('fxs-summary')).toHaveText(/^캐릭터 위 · [^·]+ · 속도 /)
+    await preview.getByRole('button', { name: '설정 닫기', exact: true }).click()
+    await expect(preview.locator('label').filter({ hasText: '비행 거리' })).toHaveText(/비행 거리\s*px/)
     /** Steps cut by cut through one whole 날아감 and gives the stage picture at its middle cut. */
     const flightMiddle = async (): Promise<Buffer> => {
       const caption = page.getByTestId('fxs-caption')
@@ -287,5 +294,16 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
     await expect(list.locator('.start-shape-row').first()).toContainText('1 큰 고리 ← 고름')
     await expect(list.locator('.start-shape-row').first()).toContainText('내가 만듦')
     await shot(page, 'm33c-start-shapes')
+
+    await expect(page.getByText('시작 모양으로 저장', { exact: true })).toHaveCount(0)
+    const removeShape = picked.getByRole('button', { name: '지우기', exact: true })
+    let prompt = ''
+    page.once('dialog', async (dialog) => { prompt = dialog.message(); await dialog.dismiss() })
+    await removeShape.click()
+    expect(prompt).toBe('「큰 고리」 시작 모양을 지울까요?')
+    await expect(list.getByRole('button', { name: /큰 고리/ })).toBeVisible()
+    page.once('dialog', (dialog) => dialog.accept())
+    await removeShape.click()
+    await expect(list.getByRole('button', { name: /큰 고리/ })).toHaveCount(0)
   })
 })
