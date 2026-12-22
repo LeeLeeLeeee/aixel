@@ -312,7 +312,9 @@ async function poseCli(prepared: PlannedPrepared, pose: PlanPose, folder: string
   const { generationLimit } = readPlanRules(resourceRoot)
   const values: Record<string, string> = {
     name: (settings.dir && settings.of) || settings.request.name, count: String(cuts.length), columns: String(columns), rows: String(rows), generationLimit: String(generationLimit),
-    view: words[view], far: words[`먼 쪽 ${farSide(pose.fit, view !== '뒷모습' && (prepared.asset.meta.composition?.face ?? 'visible') === 'visible')}`], face: view === '뒷모습' ? `${words['뒷모습 얼굴']} ` : '', follow: words[`${kind} 참고`], motion: words[`${kind} 움직임`],
+    view: words[view], far: words[`먼 쪽 ${farSide(pose.fit, view !== '뒷모습' && (prepared.asset.meta.composition?.face ?? 'visible') === 'visible')}`], face: view === '뒷모습' ? `${words['뒷모습 얼굴']} ` : '', follow: words[`${kind} 참고`],
+    // W142: from behind, a pouch changed sides with the feet. From the front it stayed.
+    carried: view === '뒷모습' && kind === '발 순서' ? `${words['뒷모습 걸음 물건']} ` : '', motion: words[`${kind} 움직임`],
     cuts: cuts.map(({ poseText }, i) => `${i + 1} ${poseText.trim()}`).join('\n'),
     halves: halves && view === '앞모습' ? `${fill(words['앞모습 두 걸음'], {
       half: String(half), next: String(half + 1), count: String(cuts.length), one: feet[0]!, other: feet[half]!,
