@@ -45,9 +45,9 @@ describe('관절 끝 끌기', () => {
   })
 
   it.each([
-    ['humanoid', 'foot_l', { 'leg_l_lo.bend': 45 }, new Vector3(0, 1, 0), 95],
-    ['humanoid', 'foot_l', {}, new Vector3(0, 1, 1), 75],
-    ['humanoid', 'hand_l', {}, new Vector3(0, 1, -1), 95],
+    ['humanoid', 'foot_l', { 'leg_l_lo.bend': 45 }, new Vector3(0, 1, 0), 90],
+    ['humanoid', 'foot_l', {}, new Vector3(0, 1, 1), 94],
+    ['humanoid', 'hand_l', {}, new Vector3(0, 1, -1), 90],
     ['quadruped', 'fl_l_foot', {}, new Vector3(0, 1, 1), 95]
   ] as const)('%s · %s 끝을 0.0025배씩 끌면 한 걸음의 각도가 급변하지 않는다', (template, part, initial, direction, minReached) => {
     const step = direction.clone().normalize().multiplyScalar(0.0025)
@@ -57,15 +57,56 @@ describe('관절 끝 끌기', () => {
     let near = 0
     for (let i = 1; i <= 100; i++) {
       const target = reach.origin.clone().addScaledVector(step, i)
-      const result = reach.aim(target)
+      const result = reach.step(target)
       for (const key of Object.keys(result.pose)) {
         maxChange = Math.max(maxChange, Math.abs((previous[key] ?? 0) - result.pose[key]))
       }
       previous = result.pose
-      if (!result.stopped) near++
+      if (result.position.distanceTo(target) <= 0.002) near++
     }
     expect(near).toBeGreaterThanOrEqual(minReached)
     expect(maxChange).toBeLessThanOrEqual(8.000001)
+  })
+
+  it.each([0.0025, 0.0049, 0.0051, 0.01])('곧은 다리 · %f 간격으로 올렸다 내리면 같은 목표와 처음 자세에 닿는다', (stride) => {
+    const reach = createMannequinReach(fitFor('humanoid'), {}, { part: 'foot_l', at: 'tip' })!
+    const target = reach.origin.clone().add(new Vector3(0, 0.25, 0))
+    const end = reach.aim(target)
+    let previous: Record<string, number> = {}
+    let hits = 0
+    const frame = (at: Vector3): ReturnType<typeof reach.step> => {
+      const next = reach.step(at)
+      for (const key of Object.keys({ ...previous, ...next.pose })) {
+        expect(Math.abs((next.pose[key] ?? 0) - (previous[key] ?? 0))).toBeLessThanOrEqual(8.000001)
+      }
+      previous = next.pose
+      return next
+    }
+    for (let y = stride; y < 0.25; y += stride) {
+      const at = reach.origin.clone().add(new Vector3(0, y, 0))
+      if (frame(at).position.distanceTo(at) <= 0.002) hits++
+    }
+    if (stride === 0.0025) expect(hits).toBeGreaterThanOrEqual(90)
+    for (let i = 0; i < 16; i++) frame(target)
+    expect(previous).toEqual(end.pose)
+    expect(end.position.distanceTo(target)).toBeLessThanOrEqual(0.002)
+    for (let y = 0.25 - stride; y > 0; y -= stride) frame(reach.origin.clone().add(new Vector3(0, y, 0)))
+    for (let i = 0; i < 16; i++) frame(reach.origin)
+    expect(previous).toEqual({})
+  })
+
+  it('왼발을 같은 곳에 두고 몸을 내릴 때 매 프레임의 무릎과 발목은 8도 안에서 움직인다', () => {
+    const reach = createMannequinReach(fitFor('humanoid'), { 'leg_l_lo.bend': 18 }, { part: 'foot_l', at: 'tip' }, 'none')!
+    let previous: Record<string, number> = { 'leg_l_lo.bend': 18 }
+    for (let i = 1; i <= 20; i++) {
+      const next = reach.hold(reach.origin, { 'root.y': -i * 0.001 }, previous)
+      expect(next.position.distanceTo(reach.origin)).toBeLessThanOrEqual(0.002)
+      for (const [key, value] of Object.entries(next.pose)) {
+        if (key !== 'root.y') expect(Math.abs(value - (previous[key] ?? 0))).toBeLessThanOrEqual(8.000001)
+      }
+      previous = next.pose
+    }
+    expect(previous['root.y']).toBe(-0.02)
   })
 
   it('닿지 않는 자리에서 더 가까워지고 한계를 넘지 않는다', () => {

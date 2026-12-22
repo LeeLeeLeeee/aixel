@@ -1,3 +1,4 @@
+import { useDragFrames } from './useDragFrames'
 import { CharacterStageFrame } from '../stage/CharacterStageFrame'
 import { shortcutKey } from '../common/shortcutKey'
 import { modeHelp } from './modeHelp'
@@ -388,7 +389,8 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
 
   // ── 04 겹쳐 보기 ──
 
-  const frame = useMemo(() => {
+  const [pullView, setPullView] = useState<{ frame: ReturnType<typeof pixelFrame>; zoom: number } | null>(null)
+  const fittedFrame = useMemo(() => {
     const margin = view ? outsideCells(view.canvas) : 0
     const width = view?.canvas.width ?? 64
     const height = view?.canvas.height ?? 64
@@ -401,7 +403,8 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
     return { x, y, width: Math.max(x + 1, pictureFrame.x + pictureFrame.width, Math.ceil(right) + 1) - x,
       height: Math.max(y + 1, pictureFrame.y + pictureFrame.height, Math.ceil(bottom) + 1) - y }
   }, [picture, view?.canvas, fit, model])
-  const zoom = pixelZoom(frame, pixelSize)
+  const frame = pullView?.frame ?? fittedFrame
+  const zoom = pullView?.zoom ?? pixelZoom(frame, pixelSize)
   const widthPx = frame.width * zoom
   const heightPx = frame.height * zoom
   const handleAt = (x: number, y: number) => ({
@@ -437,7 +440,10 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
       const px = x + frame.x, py = y + frame.y
       const i = (y * frame.width + x) * 4
       if (px < 0 || py < 0 || px >= width || py >= height) cells.data[i + 3] = 110
-      else if (px < picture.width && py < picture.height) cells.data.set(picture.data.subarray((py * picture.width + px) * 4, (py * picture.width + px) * 4), i)
+      else if (px < picture.width && py < picture.height) {
+        const from = (py * picture.width + px) * 4
+        cells.data.set(picture.data.subarray(from, from + 4), i)
+      }
     }
     drawScaled(picture, [[smallPicture.current, 1]])
     drawScaled(cells, [[zoomedPicture.current, zoom]])
@@ -446,16 +452,16 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
 
   // ── M15a: 배율과 바닥 기준점은 큰 그림 위에서 끕니다 ──
 
-  const handleBox = useRef<HTMLDivElement>(null)
-  const pull = useRef<{ kind: 'ground' | 'scale'; start: MannequinFit; at: { x: number; y: number }; height: number } | null>(null)
+  const pull = useRef<{ kind: 'ground' | 'scale'; start: MannequinFit; x: number; y: number; zoom: number; height: number; last?: MannequinFit } | null>(null)
+  const jointFrames = useDragFrames()
   const reachDrag = useRef<{ pointer: number; x: number; y: number; zoom: number; fit: MannequinFit;
-    reach: NonNullable<ReturnType<typeof createMannequinReach>>; last: MannequinFit | null } | null>(null)
+    reach: NonNullable<ReturnType<typeof createMannequinReach>>; last: MannequinFit | null; released?: boolean } | null>(null)
   const jointPoint = part && mode !== 'translate' ? { part: part.id, at: 'joint' as const } : null
   const jointWorld = model && template && jointPoint && reachParts(template, jointPoint).length
     ? reachPosition(model, jointPoint) : null
   const jointScreen = fit && jointWorld ? toScreen(fit, cameraFor(fit.view), jointWorld) : null
   const startJoint = (event: React.PointerEvent<HTMLButtonElement>): void => {
-    if (editWhy || !fit || !jointPoint || !event.isPrimary || event.button !== 0) return
+    if (editWhy || !fit || !jointPoint || reachDrag.current || !event.isPrimary || event.button !== 0) return
     const reach = createMannequinReach(fit, fit.rest, jointPoint)
     if (!reach) return
     event.preventDefault()
@@ -466,34 +472,36 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
   }
   const moveJoint = (event: React.PointerEvent<HTMLButtonElement>): void => {
     const drag = reachDrag.current
-    if (!drag || drag.pointer !== event.pointerId) return
+    if (!drag || drag.released || drag.pointer !== event.pointerId) return
     const camera = cameraFor(drag.fit.view)
     const unit = drag.fit.scale * drag.zoom
     const target = drag.reach.origin.clone().addScaledVector(camera.r, (event.clientX - drag.x) / unit)
       .addScaledVector(camera.u, (drag.y - event.clientY) / unit)
-    const result = drag.reach.aim(target)
-    drag.last = { ...drag.fit, rest: result.pose }
-    setPreview(drag.last)
-    setProblem(result.stopped ? '관절 · 닿을 수 있는 곳에서 멈춤' : null)
+    jointFrames.move(() => {
+      const result = drag.reach.step(target)
+      drag.last = { ...drag.fit, rest: result.pose }
+      setPreview(drag.last)
+      setProblem(result.stopped ? '관절 · 닿을 수 있는 곳에서 멈춤' : null)
+      return result.settling
+    })
   }
   const endJoint = (event: React.PointerEvent<HTMLButtonElement>): void => {
     const drag = reachDrag.current
-    if (!drag || drag.pointer !== event.pointerId) return
-    reachDrag.current = null
-    if (drag.last) void commit(drag.last)
-    else if (wheelFit.current) saveSoon()
+    if (!drag || drag.released || drag.pointer !== event.pointerId) return
+    drag.released = true
+    jointFrames.finish(() => {
+      reachDrag.current = null
+      if (drag.last) void commit(drag.last)
+      else if (wheelFit.current) saveSoon()
+    })
   }
   const cancelJoint = (): void => {
-    if (!reachDrag.current) return
+    if (!reachDrag.current || reachDrag.current.released) return
+    jointFrames.cancel()
     reachDrag.current = null
     dropPending()
   }
   const top = fit && model ? screenBounds(fit, model).top : null
-  const cellAt = (clientX: number, clientY: number): { x: number; y: number } | null => {
-    const box = handleBox.current?.getBoundingClientRect()
-    if (!box || !view || !box.width || !box.height) return null
-    return { x: ((clientX - box.left) / box.width) * frame.width + frame.x, y: ((clientY - box.top) / box.height) * frame.height + frame.y }
-  }
   /** The scale that puts the model's top at `height` cells over the ground, kept in range and said when it stops. */
   const scaleTo = (start: MannequinFit, from: number, height: number): MannequinFit => {
     const raw = from > 0 ? start.scale * (Math.max(0, height) / from) : start.scale
@@ -502,25 +510,27 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
     return { ...start, scale }
   }
   const startPull = (kind: 'ground' | 'scale', event: React.PointerEvent<HTMLElement>): void => {
-    const at = cellAt(event.clientX, event.clientY)
-    if (editWhy || !base || !model || top === null || !at) return
+    if (editWhy || !base || !model || top === null || !event.isPrimary || event.button !== 0) return
     event.preventDefault()
     // A dragged handle keeps the focus, so the arrow keys go on from it.
     event.currentTarget.focus()
     event.currentTarget.setPointerCapture(event.pointerId)
     // The drag starts from the wheel's unsaved scale and saves it with the drag, as one edit.
     window.clearTimeout(wheelTimer.current)
-    pull.current = { kind, start: base, at, height: base.ground.y - top }
+    pull.current = { kind, start: base, x: event.clientX, y: event.clientY, zoom, height: base.ground.y - top }
+    setPullView({ frame, zoom })
   }
   const movePull = (event: React.PointerEvent<HTMLElement>): void => {
     const p = pull.current
-    const at = cellAt(event.clientX, event.clientY)
-    if (!p || !at) return
+    if (!p) return
     // Both handles stop on half cells, so one drag lands where it was let go.
     const half = (n: number): number => Math.round(n * 2) / 2
     // The model's top follows the pointer by the distance dragged, from wherever the handle was grabbed.
-    if (p.kind === 'scale') return setPreview(scaleTo(p.start, p.height, p.height - half(at.y - p.at.y)))
-    setPreview({ ...p.start, ground: groundTo({ x: p.start.ground.x + half(at.x - p.at.x), y: p.start.ground.y + half(at.y - p.at.y) }) })
+    const dx = half((event.clientX - p.x) / p.zoom)
+    const dy = half((event.clientY - p.y) / p.zoom)
+    p.last = p.kind === 'scale' ? scaleTo(p.start, p.height, p.height - dy)
+      : { ...p.start, ground: groundTo({ x: p.start.ground.x + dx, y: p.start.ground.y + dy }) }
+    setPreview(p.last)
   }
   const groundTo = (raw: { x: number; y: number }): { x: number; y: number } => {
     const ground = { x: Math.min(3000, Math.max(-1000, raw.x)), y: Math.min(3000, Math.max(-1000, raw.y)) }
@@ -528,14 +538,17 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
     return ground
   }
   const cancelPull = (): void => {
+    if (!pull.current) return
     pull.current = null
+    setPullView(null)
     dropPending()
   }
   const endPull = (): void => {
-    if (!pull.current) return
+    const p = pull.current
+    if (!p) return
     pull.current = null
-    const now = latest.current
-    if (now) void commit(now)
+    setPullView(null)
+    if (p.last ?? wheelFit.current) void commit(p.last ?? p.start)
   }
   /** Saves the value not saved yet once the wheel or the arrow keys have rested a moment. */
   const saveSoon = (): void => {
@@ -740,6 +753,8 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((event.target as HTMLElement).tagName)
     if (event.key === 'Escape' && !typing && (preview || pull.current || dragStart.current || reachDrag.current)) {
       pull.current = null
+      setPullView(null)
+      jointFrames.cancel()
       reachDrag.current = null
       dragStart.current = null
       viewer.current?.resetGizmo()
@@ -755,7 +770,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
   const checks = view?.checks.filter((check) => !check.ok) ?? []
   const blockers = checks.filter((check) => check.level === 'block')
   const pick = (id: string | null): void => {
-    if (id !== selected) setMode('rotate')
+    if (id !== selected && part && mode === 'translate') setMode('rotate')
     setSelected(id)
     setProblem(null)
   }
@@ -828,18 +843,18 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
               <OpacityControl label="모형" visible={!!picture && !!model} value={guideOpacity} onChange={setGuideOpacity} />
             </div>
             <div ref={pixelPanel} className="mq-overlay-large" onWheel={selected === ROOT ? wheelScale : undefined}>
-                <div ref={handleBox} className="mq-handles mq-box" style={{ width: widthPx, height: heightPx }}>
+                <div className="mq-handles mq-box" style={{ width: widthPx, height: heightPx }}>
                   <canvas ref={zoomedPicture} hidden={!picture} className="mq-pixel" aria-hidden="true" />
                   <canvas ref={zoomed} className="mq-pixel mq-guide" style={{ opacity: overlayOpacity }} aria-label={`손질 그림과 모형 ${zoom}배`} />
                   {selected === ROOT && fit && top !== null && view ? <>
                     <button type="button" className="mq-handle mq-handle-ground" aria-label="바닥 기준점"
                       title="←↑↓→ · 0.5픽셀 · Shift 5픽셀"
                       style={handleAt(fit.ground.x, fit.ground.y)}
-                      onPointerDown={(e) => startPull('ground', e)} onPointerMove={movePull} onPointerUp={endPull} onPointerCancel={cancelPull} onKeyDown={(e) => keyHandle('ground', e)} onKeyUp={keyRest} />
+                      onPointerDown={(e) => startPull('ground', e)} onPointerMove={movePull} onPointerUp={endPull} onPointerCancel={cancelPull} onLostPointerCapture={cancelPull} onKeyDown={(e) => keyHandle('ground', e)} onKeyUp={keyRest} />
                     <button type="button" className="mq-handle mq-handle-scale" aria-label="크기"
                       title="바닥 기준점 고정 · ↕ · 휠 · ↑↓"
                       style={handleAt(fit.ground.x, top)}
-                      onPointerDown={(e) => startPull('scale', e)} onPointerMove={movePull} onPointerUp={endPull} onPointerCancel={cancelPull} onKeyDown={(e) => keyHandle('scale', e)} onKeyUp={keyRest}>↕</button>
+                      onPointerDown={(e) => startPull('scale', e)} onPointerMove={movePull} onPointerUp={endPull} onPointerCancel={cancelPull} onLostPointerCapture={cancelPull} onKeyDown={(e) => keyHandle('scale', e)} onKeyUp={keyRest}>↕</button>
                   </> : null}
                   {jointScreen && part ? <button type="button" className="mq-reach-handle"
                     aria-label={`${part.label} 관절 끌기`} disabled={!!editWhy} style={handleAt(jointScreen.x, jointScreen.y)}

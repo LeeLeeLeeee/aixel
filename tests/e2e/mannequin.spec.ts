@@ -524,6 +524,32 @@ test('R10 · W70m 모형 단계의 겹쳐 보기, 검사 값과 체형 편집', 
       await button('모형 맞추기').click()
       await expect(direction).toHaveAttribute('aria-pressed', 'true')
       await page.getByRole('navigation', { name: '부위', exact: true }).getByRole('button', { name: '몸 전체' }).click()
+      const pictureCanvas = page.locator('.mq-overlay-large canvas.mq-pixel:not(.mq-guide)').first()
+      await expect.poll(() => pictureCanvas.evaluate((canvas: HTMLCanvasElement) => {
+        const pixels = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data
+        return pixels.some((r, i) => i % 4 === 0 && r === 192 && pixels[i + 1] === 96 && pixels[i + 2] === 46 && pixels[i + 3] === 255)
+      })).toBe(true)
+      for (const [name, key, dy] of [['크기', 'scale', -44], ['바닥 기준점', 'ground', 65]] as const) {
+        const handle = button(name)
+        const box = (await handle.boundingBox())!
+        const frame = page.locator('.mq-overlay-large .mq-handles')
+        const size = await frame.getAttribute('style')
+        const before = await savedFit(lib, assetId)
+        const x = box.x + box.width / 2, y = box.y + box.height / 2
+        await page.mouse.move(x, y)
+        await page.mouse.down()
+        await page.mouse.move(x + 6, y + dy)
+        const after = await handle.getAttribute('style')
+        await expect(frame).toHaveAttribute('style', size!)
+        await handle.evaluate((element, point) => {
+          for (let i = 0; i < 4; i++) element.dispatchEvent(new PointerEvent('pointermove', { ...point, pointerId: 1, bubbles: true }))
+        }, { clientX: x + 6, clientY: y + dy })
+        await expect(handle).toHaveAttribute('style', after!)
+        await page.mouse.up()
+        await expect.poll(async () => (await savedFit(lib, assetId))[key]).not.toEqual(before[key])
+        await button('되돌리기').click()
+        await expect.poll(() => savedFit(lib, assetId)).toEqual(before)
+      }
       const live = await page.locator('.sc-live').boundingBox()
       await expect(page.locator('summary', { hasText: '손질 그림을 보는 방향' })).toBeInViewport()
       const body = page.locator('summary', { hasText: '체형' })
@@ -543,7 +569,10 @@ test('R10 · W70m 모형 단계의 겹쳐 보기, 검사 값과 체형 편집', 
       expect((await moveJoint.boundingBox())?.y).toBe(move?.y)
       await moveJoint.click()
       await expect(page.locator('.sc-view-label')).toContainText('몸 비율 · 관절 기준 위치와 몸 비율 변경')
+      await page.locator('.mq-part', { hasText: '왼 허벅지' }).click()
+      await expect(moveJoint).toHaveAttribute('aria-pressed', 'false')
       await button('자세 옮기기').click()
+      await page.locator('.mq-part', { hasText: '왼 정강이' }).click()
       await expect(page.locator('.sc-view-label')).toContainText('자세 옮기기 · 관절 자리는 그대로')
       const partButton = page.getByRole('navigation', { name: '부위', exact: true }).getByRole('button').nth(1)
       expect((await partButton.boundingBox())?.height).toBeGreaterThanOrEqual(36)

@@ -1,6 +1,6 @@
 import { Matrix3, Vector3 } from 'three'
 import type { MannequinFit, MannequinPose, MannequinTemplate, PartDef } from './mannequin'
-import { preparePosedModel, type PosedModel } from './mannequinModel'
+import { angleFrame, preparePosedModel, type PosedModel } from './mannequinModel'
 
 export interface ReachPoint {
   part: string
@@ -41,10 +41,16 @@ const PROBE = 0.25
 const DAMPING = 0.000002
 const limit = (n: number, min: number, max: number): number => Math.max(min, Math.min(max, n))
 
-/**
- * Makes a bounded reach calculation in model coordinates. Subsequent aims follow the last solution
- * so a gradual pointer move keeps the same bend. Only angles on the selected chain change.
- */
+const FRAME_TURN = 8
+const AXES = { x: new Vector3(1, 0, 0), y: new Vector3(0, 1, 0), z: new Vector3(0, 0, 1) }
+
+interface ReachResult {
+  pose: MannequinPose
+  position: Vector3
+  stopped: boolean
+}
+
+/** The target determines the solution. Rendering may approach that solution over several frames. */
 export function createMannequinReach(fit: MannequinFit, initial: MannequinPose, point: ReachPoint, ground: 'floor' | 'none' = 'floor', editable = initial) {
   const modelAt = preparePosedModel(fit, ground)
   const model = modelAt(initial)
@@ -60,108 +66,159 @@ export function createMannequinReach(fit: MannequinFit, initial: MannequinPose, 
   if (!origin || !dofs.length) return null
 
   const start = dofs.map(({ start, min, max }) => limit(start, min, max))
-  const poseAt = (values: readonly number[]): MannequinPose => {
-    const pose = { ...initial }
-    dofs.forEach(({ key, start }, i) => {
-      if (Math.abs(start - values[i]) > 1e-7) pose[key] = values[i]
+  const poseAt = (values: readonly number[], base: MannequinPose): MannequinPose => {
+    const pose = { ...base }
+    dofs.forEach(({ key }, i) => {
+      if (Math.abs((base[key] ?? 0) - values[i]) > 1e-7) pose[key] = values[i]
     })
     return pose
   }
-  const at = (values: readonly number[]): Vector3 => reachPosition(modelAt(poseAt(values)), point)!
+  const at = (values: readonly number[], base: MannequinPose): Vector3 => reachPosition(modelAt(poseAt(values, base)), point)!
 
   const middle = parts.length > 2 ? parts[1] : parts[0]
-  const bend = dofs.findIndex(({ key }) => key === `${middle?.id}.bend` || key === `${middle?.id}.curl`)
-  const upper = dofs.findIndex(({ key }) => key === `${parts.at(-1)?.id}.raise`)
-  let previous = start
-  let previousTarget = origin
+  const hinge = middle?.angles.find(({ name }) => name === 'bend' || name === 'curl')
+  const bend = dofs.findIndex(({ key }) => key === `${middle?.id}.${hinge?.name}`)
+  const upperPart = parts.at(-1)
+  const upper = dofs.findIndex(({ key }) => key === `${upperPart?.id}.raise`)
 
+  // With the last joint held still, the endpoint travels on a circle about the hinge.
+  // Use the cosine rule to find the hinge angles at the target's shoulder/hip distance.
+  const hingeSeeds = (target: Vector3, base: MannequinPose): number[] => {
+    if (!hinge || bend < 0 || !upperPart || upperPart.id === middle.id) return []
+    const reference = poseAt(start, base)
+    const posed = base === initial ? model : modelAt(reference)
+    const frame = angleFrame(fit, posed, reference, middle.id, hinge.name)
+    const pivot = new Vector3().setFromMatrixPosition(frame)
+    const root = new Vector3().setFromMatrixPosition(posed.world.get(upperPart.id)!)
+    const axis = AXES[hinge.axis].clone().transformDirection(frame)
+    const a = pivot.clone().sub(root)
+    const b = reachPosition(posed, point)!.sub(pivot)
+    const cosine = a.dot(b) - a.dot(axis) * b.dot(axis)
+    const sine = a.dot(new Vector3().crossVectors(axis, b))
+    const amplitude = Math.hypot(cosine, sine)
+    if (amplitude < 1e-8) return []
+    const phase = Math.atan2(sine, cosine)
+    const offset = Math.acos(limit((target.distanceToSquared(root) - a.lengthSq() - b.lengthSq()
+      - 2 * a.dot(axis) * b.dot(axis)) / (2 * amplitude), -1, 1))
+    const sign = hinge.sign * (middle.side === 'r' && hinge.axis !== 'x' ? -1 : 1)
+    return [phase + offset, phase - offset].map((rad) => start[bend] + Math.atan2(Math.sin(rad), Math.cos(rad)) * 180 / Math.PI / sign)
+  }
+
+  let lastTarget: Vector3 | null = null
+  let lastBase: MannequinPose | null = null
+  let goal = start
+  let goalError = 0
+  let shown = start
+  const reached = (error: number): boolean => error <= TOLERANCE ** 2
+  const distance = (values: number[]): number => values.reduce((sum, value, i) => sum + (value - start[i]) ** 2, 0)
+
+  const solve = (target: Vector3, base: MannequinPose, near?: MannequinPose): { values: number[]; error: number } => {
+    if (!near && base === initial && reached(target.distanceToSquared(origin))) {
+      return { values: start, error: target.distanceToSquared(origin) }
+    }
+    const bounds = near ? dofs.map(({ key, min, max }) => {
+      const center = limit(near[key] ?? 0, min, max)
+      return { min: Math.max(min, center - FRAME_TURN), max: Math.min(max, center + FRAME_TURN) }
+    }) : dofs
+    const constrain = (value: number, i: number): number => limit(value, bounds[i].min, bounds[i].max)
+    const positionAt = (values: number[]): Vector3 => at(values, base)
+    let best = near ? dofs.map(({ key }, i) => constrain(near[key] ?? 0, i)) : start
+    let bestError = positionAt(best).distanceToSquared(target)
+    const consider = (values: number[], error: number): void => {
+      if (reached(bestError) ? reached(error) && distance(values) < distance(best) : error < bestError) {
+        [best, bestError] = [values, error]
+      }
+    }
+
+    const improve = (seed: number[]): void => {
+      let values = seed
+      let position = positionAt(values)
+      for (let step = 0; step < 28; step++) {
+        const error = position.distanceToSquared(target)
+        consider(values, error)
+        if (reached(error)) return
+        const residual = target.clone().sub(position)
+        const columns = values.map((value, i) => {
+          const { min, max } = bounds[i]
+          const toward = Math.min(value + PROBE, max)
+          const other = toward > value + 1e-6 ? toward : Math.max(value - PROBE, min)
+          const probe = values.slice()
+          probe[i] = other
+          const derivative = positionAt(probe).sub(position).divideScalar(other - value)
+          const direction = derivative.dot(residual)
+          if ((value <= min + 1e-6 && direction < 0) || (value >= max - 1e-6 && direction > 0)) derivative.set(0, 0, 0)
+          return derivative
+        })
+        // Damped least squares in endpoint space: solve the same 3×3 system even for long chains.
+        let xx = DAMPING, yy = DAMPING, zz = DAMPING, xy = 0, xz = 0, yz = 0
+        for (const { x, y, z } of columns) {
+          xx += x * x; yy += y * y; zz += z * z
+          xy += x * y; xz += x * z; yz += y * z
+        }
+        const correction = residual.applyMatrix3(new Matrix3().set(xx, xy, xz, xy, yy, yz, xz, yz, zz).invert())
+        const stepBy = columns.map((column) => limit(column.dot(correction), -30, 30))
+        let advanced = false
+        for (const scale of [1, 0.5, 0.25, 0.125]) {
+          const next = values.map((value, i) => constrain(value + stepBy[i] * scale, i))
+          const now = positionAt(next)
+          const nowError = now.distanceToSquared(target)
+          if (nowError >= error - 1e-10) continue
+          values = next
+          position = now
+          consider(next, nowError)
+          advanced = true
+          break
+        }
+        if (!advanced) break
+      }
+    }
+
+    const tryHinges = (turns: number[]): void => {
+      for (const value of new Set(turns.map((turn) => constrain(turn, bend)))) {
+        if (value === start[bend]) continue
+        const seed = start.slice()
+        seed[bend] = value
+        if (upper >= 0 && upper !== bend) seed[upper] = constrain(seed[upper] + (value - start[bend]) / 2, upper)
+        improve(seed)
+        if (reached(bestError)) return
+      }
+    }
+    // A straight knee has almost no first-order response along the length of the leg.
+    if (!near && bend >= 0 && hinge?.axis === 'x' && start[bend] === 0) tryHinges(hingeSeeds(target, base))
+    if (!reached(bestError)) improve(best)
+    if (!near && !reached(bestError) && bend >= 0) {
+      tryHinges([...hingeSeeds(target, base), ...[30, -30, 60, -60, 90, -90].map(turn => start[bend] + turn)])
+    }
+    return { values: best, error: bestError }
+  }
+  const updateGoal = (target: Vector3, base: MannequinPose): void => {
+    if (lastBase === base && lastTarget?.equals(target)) return
+    lastBase = base
+    lastTarget = target.clone()
+    const { values, error } = solve(target, base)
+    goal = values
+    goalError = error
+  }
+  const result = (values: number[], base: MannequinPose, error = goalError): ReachResult =>
+    values === start && base === initial
+      ? { pose: initial, position: origin, stopped: !reached(error) }
+      : { pose: poseAt(values, base), position: at(values, base), stopped: !reached(error) }
   return {
     origin,
-    aim(target: Vector3): { pose: MannequinPose; position: Vector3; stopped: boolean } {
-      if (target.distanceToSquared(previousTarget) <= 1e-14 && previous === start) {
-        return { pose: initial, position: origin, stopped: false }
-      }
-      const gradual = previousTarget.distanceToSquared(target) <= 0.005 ** 2
-      // At a singularity, keep tiny pointer steps on the current bend even if there is a distant solution.
-      const ranges = gradual ? dofs.map(({ min, max }, i) => ({
-        min: Math.max(min, previous[i] - 8), max: Math.min(max, previous[i] + 8)
-      })) : dofs
-      const constrain = (value: number, i: number): number => limit(value, ranges[i].min, ranges[i].max)
-      const distance = (values: number[]): number => values.reduce((sum, value, i) => sum + (value - previous[i]) ** 2, 0)
-      let best = previous
-      let bestAt = at(best)
-      let bestError = bestAt.distanceToSquared(target)
-      const reached = (error: number): boolean => error <= TOLERANCE ** 2
-      const consider = (values: number[], position: Vector3, error: number): void => {
-        if (reached(bestError) ? reached(error) && distance(values) < distance(best) : error < bestError) {
-          [best, bestAt, bestError] = [values, position, error]
-        }
-      }
-
-      const improve = (seed: number[]): void => {
-        let values = seed
-        let position = at(values)
-        for (let step = 0; step < 28; step++) {
-          const error = position.distanceToSquared(target)
-          consider(values, position, error)
-          if (reached(error)) return
-          const residual = target.clone().sub(position)
-          const columns = values.map((value, i) => {
-            const { min, max } = ranges[i]
-            const toward = Math.min(value + PROBE, max)
-            const other = toward > value + 1e-6 ? toward : Math.max(value - PROBE, min)
-            const probe = values.slice()
-            probe[i] = other
-            const derivative = at(probe).sub(position).divideScalar(other - value)
-            const direction = derivative.dot(residual)
-            if ((value <= min + 1e-6 && direction < 0) || (value >= max - 1e-6 && direction > 0)) derivative.set(0, 0, 0)
-            return derivative
-          })
-          // Damped least squares in endpoint space: solve the same 3×3 system even for long chains.
-          let xx = DAMPING, yy = DAMPING, zz = DAMPING, xy = 0, xz = 0, yz = 0
-          for (const { x, y, z } of columns) {
-            xx += x * x; yy += y * y; zz += z * z
-            xy += x * y; xz += x * z; yz += y * z
-          }
-          const correction = residual.applyMatrix3(new Matrix3().set(xx, xy, xz, xy, yy, yz, xz, yz, zz).invert())
-          const stepBy = columns.map((column) => limit(column.dot(correction), -30, 30))
-          let advanced = false
-          for (const scale of [1, 0.5, 0.25, 0.125]) {
-            const next = values.map((value, i) => constrain(value + stepBy[i] * scale, i))
-            const now = at(next)
-            const nowError = now.distanceToSquared(target)
-            if (nowError >= error - 1e-10) continue
-            values = next
-            position = now
-            consider(next, now, nowError)
-            advanced = true
-            break
-          }
-          if (!advanced) break
-        }
-      }
-
-      improve(previous)
-      // A straight limb may need to bend outward first. Seed the knee or elbow, then counter with the upper limb.
-      if (!reached(bestError) && bend >= 0) {
-        const seeds = new Set<string>()
-        for (const turn of [60, -60, 30, -30]) {
-          const seed = previous.slice()
-          seed[bend] = constrain(seed[bend] + turn, bend)
-          if (seed[bend] === previous[bend]) continue
-          if (upper >= 0 && upper !== bend) {
-            const change = (seed[bend] - previous[bend]) / 2
-            seed[upper] = constrain(seed[upper] + change, upper)
-          }
-          const key = seed.join(',')
-          if (seeds.has(key)) continue
-          seeds.add(key)
-          improve(seed)
-        }
-      }
-      previous = best
-      previousTarget = target.clone()
-      return { pose: poseAt(best), position: bestAt, stopped: !reached(bestError) }
+    aim(target: Vector3, base = initial): ReachResult {
+      updateGoal(target, base)
+      return result(goal, base)
+    },
+    hold(target: Vector3, base: MannequinPose, previous: MannequinPose): ReachResult {
+      const { values, error } = solve(target, base, previous)
+      return result(values, base, error)
+    },
+    step(target: Vector3, base = initial): ReachResult & { settling: boolean } {
+      updateGoal(target, base)
+      const delta = Math.max(...shown.map((value, i) => Math.abs(goal[i] - value)))
+      const settling = delta > FRAME_TURN
+      shown = settling ? shown.map((value, i) => value + (goal[i] - value) * FRAME_TURN / delta) : goal
+      return { ...result(shown, base), settling }
     }
   }
 }
