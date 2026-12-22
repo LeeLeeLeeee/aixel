@@ -1233,7 +1233,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
     </CharacterStageFrame>
   }
   if (poses) return <MotionPoseWork root={root} assetId={assetId} initial={poses.session} initialDetails={poses.details}
-    pickAI={runChoice}
+    pickAI={runChoice} runs={runs}
     onPolish={(stageId, error) => { setPoses(null); openMotion(stageId); setNote(error, stageId); void load() }}
     onDirection={base => { setPoses(null); openStage(base ? PARTS : DIRECTIONS_STAGE) }}
     onBack={() => { setPoses(null); void load() }} />

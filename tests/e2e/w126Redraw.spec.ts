@@ -89,6 +89,16 @@ FAKE_PLAN='${answer}' exec node "${resolve('tests/fixtures/fake-cli.mjs')}" "$@"
     await expect(page.locator('.wt-cut')).toHaveCount(6, { timeout: 30_000 })
     await expect(page.locator('.ws-next')).not.toContainText('그림 만들기')
     await shots('03-received')
+    // W148: the other directions wait to be taken, so they are taken from here, not drawn again.
+    await expect(page.locator('.ws-todo')).toContainText('자세 → 그림 → 특징 확인 → 검토 → 확정')
+    await page.getByRole('button', { name: '자세', exact: true }).first().click()
+    await expect(pose.locator('.primary')).toHaveText('받을 결과 보기', { timeout: 60_000 })
+    await expect(pose.getByRole('button', { name: /자세 정하고 그리기/ })).toHaveCount(0)
+    await shots('03b-waiting')
+    await pose.locator('.primary').click()
+    await expect(compare.getByRole('button', { name: '6컷 받기' })).toBeEnabled({ timeout: 40_000 })
+    await compare.getByRole('button', { name: '‹ 동작' }).click()
+    await page.locator('.ws-map').getByRole('button', { name: /^걷기 / }).first().click()
 
     const asset = await openAsset(fixture.library, assetId)
     expect(Object.keys(asset.meta.motions).sort()).toEqual(['걷기', '걷기-e', '걷기-n'])
