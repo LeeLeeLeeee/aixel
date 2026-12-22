@@ -604,7 +604,6 @@ input.step-chips-type {
 }
 
 /* 새 에셋 요청의 크기 칸 */
-.size-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .size-field { display: flex; flex-direction: column; gap: 2px; }
 .size-field .input { width: 100%; min-width: 0; }
 /* W66 (U4): the character's own height, then the folded board (그림판) under it. */
@@ -667,40 +666,8 @@ input.step-chips-type {
 .palette-strip span { flex: 1 1 0; min-width: 0; }
 .kind-fields { display: flex; flex-direction: column; gap: 8px; }
 .new-effect-name-status { min-block-size: 1lh; }
-/* W66 (U6b), W66g 리뷰 8: a material's picks as cards with their example pictures; 시점 and 반복 방향 share a row. */
-.material-grid { display: block; }
-.material-grid > * + * { margin-top: 16px; }
-.material-pair { display: flex; gap: 32px; }
-.material-preview { display: block; width: 100%; height: auto; }
-.mat-pick { display: block; min-width: 0; }
-.mat-pick > * + * { margin-top: 6px; }
-.mat-pick-row { display: flex; flex-wrap: wrap; gap: 8px; }
-.mat-card {
-  width: 80px; display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 4px 4px 6px;
-  border: 1px solid #333; border-radius: 6px; background: #0d0d0d; color: #e5e5e5; font: inherit; font-size: 12px; font-weight: 700;
-  text-align: center; cursor: pointer;
-}
-.mat-card[aria-pressed='true'], .mat-card.mat-card-on { background: #fff; color: #000; }
-.mat-card-picture { display: block; border-radius: 4px; overflow: hidden; background: #0d0d0d; }
-.mat-card-name { min-height: 2lh; display: flex; align-items: center; justify-content: center; gap: 2px; line-height: 1.25; }
-.mat-card-input { width: 30px; padding: 0 2px; text-align: center; }
-.mat-pick-now { min-height: 2lh; }
-/* 4-9: 「움직임」 of a new tileset is a field like the others, not a box with the system's light border. */
-.tile-motion-pick { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
-.tile-motion-pick legend { padding: 0; margin-bottom: 6px; color: #a3a3a3; font-size: 12px; }
-.tile-motion-pick .seg button { min-block-size: 36px; }
-.tile-motion-chosen { font-size: 11px; }
-.tile-motion-pick [aria-pressed="false"] .tile-motion-chosen { visibility: hidden; }
 .kind-fields .check-line { margin-top: 0; }
-/* M37b 새 소품: 한 장 그림 / 레이어로 만들기, 템플릿 */
-.prop-layered { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
-.prop-template-more > summary, .bp-structure > summary { cursor: pointer; padding: 4px 0; }
-.prop-template-more[open] > summary { margin-bottom: 4px; }
-.prop-templates { display: grid; gap: 6px; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
-.prop-templates button { display: grid; gap: 2px; justify-items: start; align-content: start; text-align: left; white-space: normal; height: auto; min-height: 56px; padding: 8px 10px; border-radius: 8px; }
-.prop-templates button[aria-pressed="true"] .hint { color: #333; }
-.prop-template-layers { block-size: 112px; overflow: auto; }
-.prop-template-layers ol { margin: 4px 0 0; padding-left: 18px; display: grid; gap: 2px; }
+.bp-structure > summary { cursor: pointer; padding: 4px 0; }
 .prop-template-manage { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 6px; background: var(--panel-2, #0d0d0d); }
 /* M37b 레이어 편집 자리 (A3가 채움) */
 .layers-stage { display: flex; flex-direction: column; gap: 10px; }
@@ -709,12 +676,7 @@ input.step-chips-type {
 /* M11b 리뷰 6: the 몸 틀 hint keeps two lines (every body's hint fits) and the 모형 box's hint its own line, so picking a
    body never moves the fields below. */
 .body-hint { min-height: 2lh; }
-.body-check { flex-wrap: wrap; row-gap: 2px; }
 .body-check-hint { flex-basis: 100%; }
-.scene-import-fields .hint { min-block-size: 2lh; }
-.scene-import-filename { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.kind-range { width: auto; height: 30px; }
-.kind-wide { grid-column: span 2; }
 .hint.exit-set-note {
   height: 1lh;
   min-width: 0;
@@ -723,7 +685,6 @@ input.step-chips-type {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.exit-frame-choice { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 
 /* 라이브러리 정리 (M7a). The four lines stay before and after a preview, so nothing below moves. */
 .cleanup-card {
@@ -898,11 +859,7 @@ input.step-chips-type {
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* 사용성 14: 새 에셋의 「더 정하기」. Closed, its line says the defaults in words. */
-.new-more { margin-top: 14px; }
-.new-more > summary { cursor: pointer; }
-.new-more > summary .hint { display: block; margin-top: 2px; }
 /* W65: one line whatever the palette's name, so picking one never moves the fields below; the whole text on hover. */
-.new-more > summary .hint { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* M26 팔레트: the library card and 「라이브러리 › 팔레트 › 이름」 */
 .pal-card { margin-top: 16px; }
