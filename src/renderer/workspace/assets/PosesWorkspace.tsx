@@ -7,6 +7,7 @@ import { clamp, DragHandle } from '../../scene/DragHandle'
 import type { FinishEditing } from '../../stage/kinds/KindCard'
 import { measurePose, tipZone, toPainted, type Painted } from './poseMeasure'
 import { StageWorkspace, type StageWorkspaceProps } from './StageWorkspace'
+import { useFinishQueue } from './useFinishQueue'
 import './finishDirect.css'
 
 type Poses = Extract<KindFinish, { kind: 'poses' }>
@@ -15,26 +16,24 @@ const POINTS = [['grip', '잡는 점'], ['tip', '끝점']] as const
 const pointText = (at: CellPoint | null): string => at ? `${at.x}, ${at.y}` : '없음'
 
 /** 06 자세: the four cuts side by side, with each one's grip and far end to drag. */
-export function PosesWorkspace({ finish, view, size, edit, ...frame }: Omit<StageWorkspaceProps, 'canvas' | 'timeline' | 'tools' | 'info'> & {
+export function PosesWorkspace({ finish: saved, view, size, edit, ...frame }: Omit<StageWorkspaceProps, 'canvas' | 'timeline' | 'tools' | 'info'> & {
   finish: Poses
   view: KindPanelView
   size: { width: number; height: number }
   edit: FinishEditing | null
 }): React.JSX.Element {
   const [selected, setSelected] = useState<{ pose: WeaponPose; which: Which } | null>(null)
-  const why = edit ? edit.why : '작업본 없음'
-  const move = (pose: WeaponPose, which: Which, at: CellPoint | null): void => {
-    if (why || JSON.stringify(finish.poses[pose][which]) === JSON.stringify(at)) return
-    edit?.onSave({ kind: 'poses', poses: { ...finish.poses, [pose]: { ...finish.poses[pose], [which]: at } } })
-  }
+  const { value: finish, locked, undoWhy, change, undo } = useFinishQueue(saved, edit?.writes ?? null)
+  const move = (pose: WeaponPose, which: Which, at: CellPoint | null, byKey = false): void =>
+    change({ kind: 'poses', poses: { ...finish.poses, [pose]: { ...finish.poses[pose], [which]: at } } }, byKey)
   const point = selected && finish.poses[selected.pose][selected.which]
   const placed = WEAPON_POSES.reduce((count, pose) => count + (finish.poses[pose].grip ? 1 : 0) + (finish.poses[pose].tip ? 1 : 0), 0)
   return <StageWorkspace {...frame} showCanvasBackground right="wide"
-    undo={edit ? { id: 'undo', label: '되돌리기', disabledWhy: edit.undoWhy, run: edit.onUndo } : undefined}
+    undo={edit ? { id: 'undo', label: '되돌리기', disabledWhy: undoWhy, run: undo } : undefined}
     info={`${size.width} × ${size.height}px · 점 ${placed}/${WEAPON_POSES.length * 2}`}
     properties={<section className="f3-kind-properties" aria-label="자세 속성">
       <h2>자세 속성</h2>
-      {selected ? <fieldset key={`${selected.pose}.${selected.which}`} className="fd-fields" disabled={!!why}
+      {selected ? <fieldset key={`${selected.pose}.${selected.which}`} className="fd-fields" disabled={locked}
         aria-label={`${WEAPON_POSE_LABELS[selected.pose]} ${selected.which === 'grip' ? '잡는 점' : '끝점'}`}>
         <p>{WEAPON_POSE_LABELS[selected.pose]}<br /><strong>{selected.which === 'grip' ? '잡는 점' : '끝점'}</strong></p>
         {point ? <>
@@ -54,8 +53,8 @@ export function PosesWorkspace({ finish, view, size, edit, ...frame }: Omit<Stag
       {WEAPON_POSES.map((pose) => {
         const cell = finish.poses[pose]
         return <PoseCut key={pose} pose={pose} cell={cell} size={size} src={view.poseCuts?.find(({ id }) => id === cell.frameId)?.preview ?? null}
-          iconLength={view.iconLength ?? null} selected={selected?.pose === pose ? selected.which : null} why={why}
-          onSelect={(which) => setSelected({ pose, which })} onMove={(which, at) => move(pose, which, at)} />
+          iconLength={view.iconLength ?? null} selected={selected?.pose === pose ? selected.which : null} locked={locked}
+          onSelect={(which) => setSelected({ pose, which })} onMove={(which, at, byKey) => move(pose, which, at, byKey)} />
       })}
     </div>} />
 }
@@ -72,23 +71,21 @@ function usePainted(src: string | null): Painted {
   return ({ x, y }) => !data || (x >= 0 && y >= 0 && x < data.width && y < data.height && data.data[(y * data.width + x) * 4 + 3] === 255)
 }
 
-function PoseCut({ pose, cell, size: { width, height }, src, iconLength, selected, why, onSelect, onMove }: {
+function PoseCut({ pose, cell, size: { width, height }, src, iconLength, selected, locked, onSelect, onMove }: {
   pose: WeaponPose
   cell: PoseCell
   size: { width: number; height: number }
   src: string | null
   iconLength: number | null
   selected: Which | null
-  why: string | null
+  locked: boolean
   onSelect: (which: Which) => void
-  onMove: (which: Which, at: CellPoint) => void
+  onMove: (which: Which, at: CellPoint, byKey?: boolean) => void
 }): React.JSX.Element {
   const picture = useRef<HTMLDivElement>(null)
   const alt = useRef(false)
   const painted = usePainted(src)
-  // A dropped point stays where it was dropped until the save answers, so it never jumps back in between.
   const [drag, setDrag] = useState<{ base: PoseCell; which: Which; at: CellPoint | null } | null>(null)
-  useEffect(() => { if (!why) setDrag(null) }, [why])
   const shown = drag?.base === cell ? { ...cell, [drag.which]: drag.at } : cell
   const angle = WEAPON_POSE_ANGLES[pose]
   const measured = measurePose(shown, angle, iconLength, painted)
@@ -97,7 +94,7 @@ function PoseCut({ pose, cell, size: { width, height }, src, iconLength, selecte
   const snap = (at: CellPoint): CellPoint => alt.current ? at : toPainted(at, painted)
   const track = (event: PointerEvent): void => { alt.current = event.altKey }
   const start = (which: Which) => (element: HTMLButtonElement) => {
-    if (why) return null
+    if (locked) return null
     const bounds = picture.current?.getBoundingClientRect()
     if (!bounds?.width) return null
     const scale = width / bounds.width
@@ -112,18 +109,18 @@ function PoseCut({ pose, cell, size: { width, height }, src, iconLength, selecte
         const outside = x < -1 || y < -1 || x > width || y > height
         at = !from && outside ? null : !dx && !dy ? from : snap(inside(x, y))
       }
-      if (commit && (!at || (at.x === from?.x && at.y === from.y))) return setDrag(null)
-      setDrag({ base: cell, which, at })
-      if (commit && at) onMove(which, at)
+      if (!commit) return setDrag({ base: cell, which, at })
+      setDrag(null)
+      if (at) onMove(which, at, keyboard)
     }
   }
   const zone = selected && shown.grip && iconLength ? tipZone(shown.grip, angle, iconLength) : null
   return <figure className="fd-pose" aria-label={name} onPointerDownCapture={track} onPointerMoveCapture={track} onPointerUpCapture={track}>
     <figcaption>{name}</figcaption>
     <div ref={picture} className="f3-picture fd-pose-picture" style={{ '--f3-w': width, '--f3-h': height } as CSSProperties}>
-      {src ? <img src={src} alt={`${name} 자세`} draggable={false} style={selected && !why ? { cursor: 'crosshair' } : undefined}
+      {src ? <img src={src} alt={`${name} 자세`} draggable={false} style={selected && !locked ? { cursor: 'crosshair' } : undefined}
         onClick={(event) => {
-          if (!selected || why) return
+          if (!selected || locked) return
           const bounds = event.currentTarget.getBoundingClientRect()
           onMove(selected, snap(inside(Math.floor((event.clientX - bounds.left) * width / bounds.width), Math.floor((event.clientY - bounds.top) * height / bounds.height))))
         }} /> : null}
@@ -136,7 +133,7 @@ function PoseCut({ pose, cell, size: { width, height }, src, iconLength, selecte
         const other = shown[which === 'grip' ? 'tip' : 'grip']
         const above = !!at && (other ? at.y < other.y || (at.y === other.y && which === 'tip') : at.y > height / 2)
         return <DragHandle key={which} className={`f3-handle fd-point fd-${which}`} data-off={!at || undefined} data-on={selected === which || undefined} data-above={above || undefined}
-          aria-label={`${name} · ${label} 끌기`} title={`${label} ${pointText(at)}`} aria-disabled={!!why}
+          aria-label={`${name} · ${label} 끌기`} title={`${label} ${pointText(at)}`} aria-disabled={locked}
           style={at ? { left: `${100 * (at.x + 0.5) / width}%`, top: `${100 * (at.y + 0.5) / height}%` } : { left: `${index ? 75 : 25}%`, top: 'calc(100% + 100px)' }}
           onFocus={() => onSelect(which)} start={start(which)} cancel={() => setDrag(null)}><span className="fd-tag">{label}</span></DragHandle>
       })}

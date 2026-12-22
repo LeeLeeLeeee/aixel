@@ -17,43 +17,39 @@ const HIT_HEIGHT = 0.45
 const HIT_BOX = 240
 
 /** 마무리 of a drawn effect: the cut with its 기준점 to drag, and the effect laid on a character's hit spot by that point. */
-export function EffectFinishCanvas({ preview, finish, why, character, characterName, onAnchor }: {
+export function EffectFinishCanvas({ preview, finish, locked, character, characterName, onAnchor }: {
   preview: Omit<ComponentProps<typeof EffectPreviewCanvas>, 'mark' | 'beside'>
   finish: EffectFinishValue
-  /** Why the values cannot be changed now, or null. */
-  why: string | null
+  locked: boolean
   character: StageMotion | null
   characterName: string | null
-  onAnchor: (at: CellPoint) => void
+  onAnchor: (at: CellPoint, byKey: boolean) => void
 }): React.JSX.Element {
   const { zoom, flip = false, current, frames: { width, height } } = preview
-  const [drag, setDrag] = useState<{ base: EffectFinishValue; at: CellPoint; held: boolean } | null>(null)
-  // The dropped point stays put until the save answers.
-  useEffect(() => { if (!why) setDrag(null) }, [why])
+  const [drag, setDrag] = useState<{ base: EffectFinishValue; at: CellPoint } | null>(null)
   const at = drag?.base === finish ? drag.at : finish.anchor
   const move = (x: number, y: number): CellPoint => ({ x: clamp(Math.round(x), 0, width), y: clamp(Math.round(y), 0, height) })
-  const place = (next: CellPoint): void => {
-    if (next.x === finish.anchor.x && next.y === finish.anchor.y) return setDrag(null)
-    setDrag({ base: finish, at: next, held: false })
-    onAnchor(next)
+  const place = (next: CellPoint, byKey = false): void => {
+    setDrag(null)
+    onAnchor(next, byKey)
   }
   // 보는 쪽 · 왼쪽 shows the picture mirrored, and the point with it.
   const position: CSSProperties = { left: (flip ? width - at.x : at.x) * zoom, top: at.y * zoom }
   // The click surface is beside the handle, not around it: letting go after Esc is not a click on the picture.
   const mark = <>
-    <div className="fxf-mark" style={why ? undefined : { cursor: 'crosshair' }} onClick={(event) => {
-      if (why) return
+    <div className="fxf-mark" style={locked ? undefined : { cursor: 'crosshair' }} onClick={(event) => {
+      if (locked) return
       const bounds = event.currentTarget.getBoundingClientRect()
       const x = (event.clientX - bounds.left) / zoom
       place(move(flip ? width - x : x, (event.clientY - bounds.top) / zoom))
     }} />
-    {drag?.held ? <><i className="fxf-guide fxf-guide-x" style={{ top: position.top }} /><i className="fxf-guide fxf-guide-y" style={{ left: position.left }} /></> : null}
-    <DragHandle className="f3-handle f3-mark-anchor fxf-anchor" aria-label="기준점 끌기" title="기준점" style={position} aria-disabled={!!why}
-      start={() => why ? null : (dx, dy, commit, keyboard) => {
+    {drag ? <><i className="fxf-guide fxf-guide-x" style={{ top: position.top }} /><i className="fxf-guide fxf-guide-y" style={{ left: position.left }} /></> : null}
+    <DragHandle className="f3-handle f3-mark-anchor fxf-anchor" aria-label="기준점 끌기" title="기준점" style={position} aria-disabled={locked}
+      start={() => locked ? null : (dx, dy, commit, keyboard) => {
         const scale = keyboard ? 1 : 1 / zoom
         const next = move(finish.anchor.x + (flip ? -dx : dx) * scale, finish.anchor.y + dy * scale)
-        if (commit) place(next)
-        else setDrag({ base: finish, at: next, held: true })
+        if (commit) place(next, keyboard)
+        else setDrag({ base: finish, at: next })
       }} cancel={() => setDrag(null)}>+<span className="fd-tag">기준점 {at.x}, {at.y}</span></DragHandle>
   </>
   return <EffectPreviewCanvas {...preview} mark={mark} beside={character
@@ -101,16 +97,16 @@ function HitPreview({ character, name, src, width, height, anchor, flip }: {
   </figure>
 }
 
-export function EffectFinishFields({ width, height, finish, why, onFinish }: {
-  width: number; height: number; finish: EffectFinishValue; why: string | null; onFinish: (next: EffectFinishValue) => void
+export function EffectFinishFields({ width, height, finish, locked, onFinish }: {
+  width: number; height: number; finish: EffectFinishValue; locked: boolean; onFinish: (next: EffectFinishValue) => void
 }): React.JSX.Element {
   const { anchor, loop } = finish
   return <section className="f3-kind-properties" aria-label="이펙트 속성">
     <h2>기준점</h2>
-    <fieldset className="fd-fields" aria-label="기준점" disabled={!!why}>
-      <ValueNumber key={`x${anchor.x}`} label="x" value={anchor.x} min={0} max={width} step={1} slider={false}
+    <fieldset className="fd-fields" aria-label="기준점" disabled={locked}>
+      <ValueNumber label="x" value={anchor.x} min={0} max={width} step={1} slider={false}
         onValue={(x) => onFinish({ ...finish, anchor: { ...anchor, x: Math.round(x) } })} />
-      <ValueNumber key={`y${anchor.y}`} label="y" value={anchor.y} min={0} max={height} step={1} slider={false}
+      <ValueNumber label="y" value={anchor.y} min={0} max={height} step={1} slider={false}
         onValue={(y) => onFinish({ ...finish, anchor: { ...anchor, y: Math.round(y) } })} />
     </fieldset>
     <dl className="f3-properties-values">

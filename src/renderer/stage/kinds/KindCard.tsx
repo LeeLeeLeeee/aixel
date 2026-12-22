@@ -1,3 +1,4 @@
+import type { FinishWrites } from '../../workspace/assets/useFinishQueue'
 import { PROP_LIGHT_COLORS, WEAPON_POSES, WEAPON_POSE_LABELS, type EdgeBox, type KindFinish, type KindPanelView } from '../../../shared/kinds'
 import type { CellPoint } from '../../../shared/stages'
 
@@ -151,6 +152,8 @@ export interface FinishEditing {
   /** Why 「되돌리기」 is off, or null. */
   undoWhy: string | null
   onUndo: () => void
+  /** The same saves for a workspace that changes values on the picture and queues them (`useFinishQueue`). */
+  writes: FinishWrites
 }
 
 /** Typed finishing values, saved as one undoable edit (`setFinish`). The stage screen resets them when the values change. */
