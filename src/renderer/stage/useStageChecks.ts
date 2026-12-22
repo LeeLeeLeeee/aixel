@@ -100,7 +100,8 @@ export function useStageChecks({ stage, traits, firstRun, sameAsLatest, runs, ta
 
   // ── 다시 검사 (04): the app's Python checks on the draft now, queued like any run, no version made ──
   const checkRun = runs.filter((r) => r.target.stageId === stage.def.id && r.task.kind === 'check' && r.worker.type === 'app').sort((a, b) => b.number - a.number)[0] ?? null
-  const checking = checkRun !== null && !isEnded(checkRun)
+  const [autoStarting, setAutoStarting] = useState(false)
+  const checking = autoStarting || (checkRun !== null && !isEnded(checkRun))
   const checkWasSuperseded = checkRun?.state === 'failed' && checkSuperseded(checkRun.failure?.detail)
   const stale = checksStale(stage)
   // 다시 검사 also on finishing stages (05, 06): their 마무리 검사 row says 「다시 검사 필요」 once the draft changed.
@@ -109,16 +110,17 @@ export function useStageChecks({ stage, traits, firstRun, sameAsLatest, runs, ta
     note: !checking && checkRun?.state === 'failed' && !checkWasSuperseded ? `검사 실패${checkRun.failure?.reason ? ` · ${checkRun.failure.reason}` : ''}` : null,
     onRun: () => void runCheck()
   } : null
+  const startCheck = async (review: RunChoice | null, draftHash: string): Promise<void> => {
+    const started = await window.aixelRuns.startRun({
+      target, task: { kind: 'check', question: review ? '지금 작업본의 그림을 검토합니다' : '알림 검사를 지금 작업본으로 다시 합니다' },
+      worker: review ? { type: 'cli', choice: review } : { type: 'app', job: 'script', name: `${stage.def.label} 검사` },
+      seenDraftHash: draftHash
+    })
+    if (!started.ok) setMessage(started.error)
+  }
   const runCheck = async (review: RunChoice | null = null, draftHash = stage.draft?.documentHash): Promise<void> => {
     if (!draftHash) return
-    await once(async () => {
-      const started = await window.aixelRuns.startRun({
-        target, task: { kind: 'check', question: review ? '지금 작업본의 그림을 검토합니다' : '알림 검사를 지금 작업본으로 다시 합니다' },
-        worker: review ? { type: 'cli', choice: review } : { type: 'app', job: 'script', name: `${stage.def.label} 검사` },
-        seenDraftHash: draftHash
-      })
-      if (!started.ok) setMessage(started.error)
-    })
+    await once(() => startCheck(review, draftHash))
   }
   // 흠 23: a finishing stage that opens with 「다시 검사 필요」 (05 started again from a new 04, which keeps its values)
   // checks itself once per draft, as a save does. A failed check stays beside 다시 검사, except that a check
@@ -130,7 +132,9 @@ export function useStageChecks({ stage, traits, firstRun, sameAsLatest, runs, ta
   useEffect(() => {
     if (!autoCheck || autoChecked.current.has(autoCheck)) return
     autoChecked.current.add(autoCheck)
-    void runCheck(null, autoCheck)
+    // W144: not through `once`. It locks the screen, and a press the person made at that moment was dropped without a word.
+    setAutoStarting(true)
+    void startCheck(null, autoCheck).finally(() => setAutoStarting(false))
   }, [autoCheck])
   // A rig stage brought in by migration (or confirmed elsewhere) has no script checks under its draft yet. When the
   // draft is the confirmed version unchanged, 다시 검사 runs once on opening instead of a red 「다시 검사 필요」.

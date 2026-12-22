@@ -266,15 +266,20 @@ function StagesScreen(props: StagesScreenProps): React.JSX.Element {
     }
   }, [root, assetId, relist])
 
+  /** How many answers to the person's own changes each stage has taken (`applyStage`). */
+  const applied = useRef(new Map<string, number>())
+
   // W83 W2: the stage whose openStage came back (the tile workspace says 읽는 중 until then).
   const [opened, setOpened] = useState<string | null>(null)
   const openKey = `${root}\n${assetId}\n${stageId}`
   // The effect workspace prepares its own frame draft when it opens.
   useEffect(() => {
     if (deferOpeningFrames) return
+    const seen = applied.current.get(stageId)
     void window.aixelStages.openStage({ root, assetId, stageId }).then((r) => {
       setOpened(`${root}\n${assetId}\n${stageId}`)
-      if (r.stage) {
+      // W144: changed on the screen while this was read, the stage here is the older one.
+      if (r.stage && applied.current.get(stageId) === seen) {
         const opened = r.stage
         setStages((list) => list.map((s) => (s.def.id === opened.def.id ? opened : s)))
       }
@@ -290,6 +295,7 @@ function StagesScreen(props: StagesScreenProps): React.JSX.Element {
   const applyStage = useCallback((r: StageResult, on: string) => {
     if (r.stage) {
       const next = r.stage
+      applied.current.set(next.def.id, (applied.current.get(next.def.id) ?? 0) + 1)
       setStages((list) => list.map((s) => (s.def.id === next.def.id ? next : s)))
     }
     setSaid({ stageId: on, text: r.ok ? r.message : r.error })
