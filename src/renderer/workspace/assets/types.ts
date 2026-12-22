@@ -57,6 +57,8 @@ export interface CharacterSlots extends CharacterNavigation {
   next?: WorkspaceCommand | null
   /** The editor's 「판 확정」 under the kind's own name (「걷기 확정」). */
   commitLabel?: string
+  /** Why the editor's own 판 확정 waits, over the editor's reason (what comes next is not read yet). */
+  commitWait?: string | null
   /** The next action once the draft is the same as its last version (나머지는 「○○ 확정」): 「게임에 보내기」. */
   afterCommit?: WorkspaceCommand
   state?: string | null

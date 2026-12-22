@@ -1535,6 +1535,8 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
     slots = {
       crumbMenus, ...navigation(), task: `동작 · ${name}`,
       commitLabel: `${name} 확정`,
+      // The draft just changed: it may need a review first, so 확정 is not offered until the motion is read again.
+      commitWait: fresh || motionError ? null : '동작 읽는 중',
       afterCommit: sendNext,
       side: sendBox,
       onDraft: noCuts ? onPoseDraft : onDraft,
