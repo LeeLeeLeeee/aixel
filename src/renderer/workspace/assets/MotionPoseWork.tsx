@@ -66,7 +66,8 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
   const [preview, show] = useState<MannequinPose | null>(null)
   const [pictures, render] = useState(directions)
   const [values, change] = useState(doc.from?.values ?? {})
-  const template = doc.from && templateById(doc.from.template)
+  // An older 판 keeps its own values; one this app no longer has starts from the newest.
+  const template = doc.from && (templateById(doc.from.template, doc.from.version) ?? templateById(doc.from.template))
   const canvas = useRef<HTMLCanvasElement>(null)
   const facing = useMemo(() => poseDirectionFit(session, source), [session, dir])
   const frames = useMemo(() => projectMotion(facing, doc, source.amount), [facing, doc, source.amount])
