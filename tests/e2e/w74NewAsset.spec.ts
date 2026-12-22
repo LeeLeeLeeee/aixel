@@ -640,6 +640,38 @@ async function openCamera(page: Page, camera: string) {
   if (camera !== 'side') await page.locator('#new-directions').selectOption(camera)
 }
 
+test('Codex가 저장하지 않고 끝낸 시안을 되살려 메모와 함께 고르기 화면에 보여 준다', async () => {
+  const fixture = await lnFixture('되살린 시안')
+  const reason = '방향이 조금 달라 저장하지 않았습니다.'
+  const restored = 'AI가 저장하지 않은 그림을 되살렸습니다.'
+  try {
+    await fixture.ai.setPlan({
+      generatedOriginals: [1, 2].map((i) => resolve(`tests/fixtures/m2-design/cand${i}.png`)),
+      codexEvents: [
+        ...['1', '2'].map((id) => ({ event: { type: 'item.completed', item: { type: 'tool_call', tool: 'image_generation', id } } })),
+        { event: { type: 'item.completed', item: { type: 'agent_message', text: reason } } }, { event: { type: 'turn.completed' } }
+      ]
+    })
+    await writeCameraProfile(fixture, 'side')
+    await fixture.run(async (page) => {
+      await openCamera(page, 'side')
+      await page.getByLabel('시안 수', { exact: true }).selectOption('2')
+      await request(page).fill('망토를 입은 여행자')
+      await make(page).click()
+      await waitForTaskScreen(page, '디자인 고르기')
+      await expect(designChoices(page)).toHaveCount(2, { timeout: 10_000 })
+      const notes = page.locator('.dw-candidates figcaption')
+      await expect(notes).toHaveCount(2)
+      await expect(notes.first()).toContainText(restored)
+      await expect(notes.first()).toHaveAttribute('title', new RegExp(reason))
+      await expect(page.getByRole('contentinfo')).toContainText(restored)
+      await page.screenshot({ path: test.info().outputPath('restored-design.png') })
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
 for (const camera of ['side', 'top-down', 'quarter']) {
   test(`${camera} 시안 3장 요청에서 후보 2장과 남은 한 장의 사유를 보여 준다`, async () => {
     const fixture = await lnFixture('시안 상한')
