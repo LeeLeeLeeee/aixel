@@ -396,26 +396,27 @@ test('끝 끌기를 한 번에 되돌리고 몸을 옮겨도 이 컷의 발 위�
 })
 
 
-test('고정한 발로 몸을 내리고 놓자마자 나가도 발 위치를 저장한다', async () => {
+test('무릎을 굽힌 자세에서 두 발을 고정해 몸을 내리고 놓자마자 나가도 저장한다', async () => {
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-motion-crouch-'))
   try {
     const lib = await createLibrary(join(temp, 'lib'), '발 고정 시험')
+    const standing = { 'leg_l_lo.bend': 18, 'leg_r_lo.bend': 18 }
     const motion: MotionDoc = {
       kind: 'motion', name: '고정 발로 앉기', template: 'humanoid', templateVersion: 1, ground: 'floor',
-      cuts: [{ id: 'c1', label: '1', ms: 100 }], keys: { c1: { pose: {}, ease: 'step' } },
+      cuts: [{ id: 'c1', label: '1', ms: 100 }], keys: { c1: { pose: standing, ease: 'step' } },
       loop: false, travel: 0, hit: null
     }
     const { id } = await addLibraryMotion(lib, 'crouch', motion, false)
     const saved = async () => (await openLibraryDoc(lib, 'motion', id)).document as MotionDoc
     const fit = previewFit(motion, { azimuth: 270, elevation: 0 })
-    const initial = posedModel(fit)
-    const at = new Vector3().setFromMatrixPosition(parentFrame(fit, initial, {}, null))
-    const foot = (model: typeof initial) => reachPosition(model, { part: 'foot_l', at: 'tip' })!
+    const initial = posedModel(fit, standing)
+    const at = new Vector3().setFromMatrixPosition(parentFrame(fit, initial, standing, null))
+    const foot = (model: typeof initial, part: string) => reachPosition(model, { part, at: 'tip' })!
     const bodyY = (doc: MotionDoc) => {
       const pose = motionPose(fit, doc, 0)
       const model = posedModel(fit, pose)
-      expect(foot(model).distanceTo(foot(initial))).toBeLessThanOrEqual(0.002)
+      for (const part of ['foot_l', 'foot_r']) expect(foot(model, part).distanceTo(foot(initial, part))).toBeLessThanOrEqual(0.002)
       return parentFrame(fit, model, pose, null).elements[13]
     }
     await writeTestSettings(join(temp, 'electron'))
@@ -426,11 +427,13 @@ test('고정한 발로 몸을 내리고 놓자마자 나가도 발 위치를 저
       const button = (name: string) => page.getByRole('button', { name, exact: true })
       await page.getByRole('tab', { name: '자세·동작', exact: true }).click()
       await button(motion.name).click()
-      await page.locator('.mq-part').getByText('왼발', { exact: true }).click()
-      await button('발 위치 고정').click()
+      for (const label of ['왼발', '오른발']) {
+        await page.locator('.mq-part').getByText(label, { exact: true }).click()
+        await button('발 위치 고정').click()
+      }
       await page.locator('.mq-part').getByText('몸 전체', { exact: true }).click()
       await button('몸 전체 옮기기').click()
-      await expect(page.getByText('고정한 발 1개', { exact: true })).toBeVisible()
+      await expect(page.getByText('고정한 발 2개', { exact: true })).toBeVisible()
       const start = at.clone().add(new Vector3(0, 0.12, 0))
       const end = start.clone().add(new Vector3(0, -0.2, 0))
       await drag(page, start, end, initial)
@@ -438,7 +441,7 @@ test('고정한 발로 몸을 내리고 놓자마자 나가도 발 위치를 저
       const shots = process.env.AIXEL_E2E_SHOTS
       if (shots) await page.screenshot({ path: join(shots, 'human-pinned.png'), scale: 'css' })
       await button('되돌리기').click()
-      await expect.poll(async () => (await saved()).keys.c1.pose).toEqual({})
+      await expect.poll(async () => (await saved()).keys.c1.pose).toEqual(standing)
 
       const a = await screenOf(page, start, initial)
       const b = await screenOf(page, end, initial)
@@ -448,7 +451,7 @@ test('고정한 발로 몸을 내리고 놓자마자 나가도 발 위치를 저
       await page.evaluate(() => { window.requestAnimationFrame = () => 1 })
       await page.mouse.move(b.x, b.y)
       await page.mouse.up()
-      expect((await saved()).keys.c1.pose).toEqual({})
+      expect((await saved()).keys.c1.pose).toEqual(standing)
       await back.evaluate((element: HTMLButtonElement) => element.click())
       await expect.poll(async () => bodyY(await saved())).toBeCloseTo(at.y - 0.2, 2)
       await expect(page.locator('.mannequin-card').getByRole('button', { name: motion.name, exact: true })).toBeVisible()

@@ -107,13 +107,14 @@ export function createMannequinReach(fit: MannequinFit, initial: MannequinPose, 
 
   let lastTarget: Vector3 | null = null
   let lastBase: MannequinPose | null = null
+  let lastHold = false
   let goal = start
   let goalError = 0
   let shown = start
   const reached = (error: number): boolean => error <= TOLERANCE ** 2
   const distance = (values: number[]): number => values.reduce((sum, value, i) => sum + (value - start[i]) ** 2, 0)
 
-  const solve = (target: Vector3, base: MannequinPose, near?: MannequinPose, preferred = start, guideHinge = false): { values: number[]; error: number } => {
+  const solve = (target: Vector3, base: MannequinPose, hold: boolean, near?: MannequinPose, preferred = start, guideHinge = false): { values: number[]; error: number } => {
     if (!near && base === initial && reached(target.distanceToSquared(origin))) {
       return { values: start, error: target.distanceToSquared(origin) }
     }
@@ -191,19 +192,21 @@ export function createMannequinReach(fit: MannequinFit, initial: MannequinPose, 
         if (reached(bestError)) return
       }
     }
-    // A straight knee has almost no first-order response along the length of the leg.
-    if (!near && bend >= 0 && hinge?.axis === 'x' && start[bend] === 0) tryHinges(hingeSeeds(target, base))
+    // Seed the knee before the ankle can absorb a planted foot's body motion.
+    // Free dragging needs this seed only when the knee is straight.
+    if (!near && bend >= 0 && hinge?.axis === 'x' && (hold || start[bend] === 0)) tryHinges(hingeSeeds(target, base))
     if (!reached(bestError)) improve(best)
     if (!near && !reached(bestError) && bend >= 0) {
       tryHinges([...hingeSeeds(target, base), ...[30, -30, 60, -60, 90, -90].map(turn => start[bend] + turn)])
     }
     return { values: best, error: bestError }
   }
-  const updateGoal = (target: Vector3, base: MannequinPose): void => {
-    if (lastBase === base && lastTarget?.equals(target)) return
+  const updateGoal = (target: Vector3, base: MannequinPose, hold = false): void => {
+    if (lastBase === base && lastTarget?.equals(target) && lastHold === hold) return
     lastBase = base
     lastTarget = target.clone()
-    const { values, error } = solve(target, base)
+    lastHold = hold
+    const { values, error } = solve(target, base, hold)
     goal = values
     goalError = error
   }
@@ -218,8 +221,8 @@ export function createMannequinReach(fit: MannequinFit, initial: MannequinPose, 
       return result(goal, base)
     },
     hold(target: Vector3, base: MannequinPose, previous: MannequinPose, guideHinge = true): ReachResult {
-      updateGoal(target, base)
-      const solved = solve(target, base, previous, goal, guideHinge)
+      updateGoal(target, base, true)
+      const solved = solve(target, base, true, previous, goal, guideHinge)
       return result(solved.values, base, solved.error)
     },
     step(target: Vector3, base = initial): ReachResult & { settling: boolean } {

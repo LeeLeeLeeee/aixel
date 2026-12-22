@@ -1,6 +1,8 @@
 import { Vector3 } from 'three'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { BODY_EXAMPLES, readBodyPlan, registerBodyPlans } from '../../src/shared/bodyPlan'
+import { BODY_EXAMPLES, bodyPlanFor, readBodyPlan, registerBodyPlans } from '../../src/shared/bodyPlan'
+import { drawPose } from '../../src/shared/drawPose'
+import type { MannequinPose } from '../../src/shared/mannequin'
 import { parentFrame, posedModel } from '../../src/shared/mannequinModel'
 import { previewFit } from '../../src/shared/mannequinMotion'
 import { createFootHold, createMannequinReach, reachParts, reachPosition, type ReachPoint } from '../../src/shared/mannequinReach'
@@ -109,24 +111,31 @@ describe('관절 끝 끌기', () => {
     expect(previous['root.y']).toBe(-0.02)
   })
 
-  it.each([
-    ['humanoid', ['foot_l']],
-    ['humanoid', ['foot_l', 'foot_r']],
-    ['quadruped', ['fl_l_foot', 'fl_r_foot']]
-  ] as const)('%s · 고정한 발 %j은 빠르게 몸을 내려도 움직이지 않고 처음 자세로 돌아온다', (template, parts) => {
+  const human = fitFor('humanoid')
+  const sideDraw = drawPose(bodyPlanFor(human), { azimuth: 270, elevation: 0 })
+  const crouches: { name: string; template: string; parts: string[]; initial: MannequinPose; strides: number[] }[] = [
+    { name: '사람형 한 발', template: 'humanoid', parts: ['foot_l'], initial: {}, strides: [0.0025, 0.01, 0.02] },
+    { name: '사람형 두 발', template: 'humanoid', parts: ['foot_l', 'foot_r'], initial: {}, strides: [0.0025, 0.01, 0.02] },
+    { name: '네발 앞발 둘', template: 'quadruped', parts: ['fl_l_foot', 'fl_r_foot'], initial: {}, strides: [0.0025, 0.01, 0.02] },
+    ...[0, 5, 18, 40].map((bend) => ({
+      name: `사람형 무릎 ${bend}°`, template: 'humanoid', parts: ['foot_l', 'foot_r'],
+      initial: { 'leg_l_lo.bend': bend, 'leg_r_lo.bend': bend }, strides: [0.005, 0.02]
+    })),
+    { name: '사람형 옆모습 그리기 자세', template: 'humanoid', parts: ['foot_l'], initial: sideDraw, strides: [0.005, 0.02] }
+  ]
+  it.each(crouches)('$name · 고정한 발을 유지하고 몸을 내렸다가 처음 자세로 돌아온다', ({ template, parts, initial, strides }) => {
     const fit = fitFor(template)
-    const initial = {}
     const modelAt = (pose: Record<string, number>) => posedModel(fit, pose, 'floor')
     const model = modelAt(initial)
     const bodyY = (pose: Record<string, number>) => parentFrame(fit, modelAt(pose), pose, null).elements[13]
     const contact = (pose: Record<string, number>, part: string) => reachPosition(modelAt(pose), { part, at: 'tip' })!
     for (const part of parts) expect(model.template.contacts).toContain(part)
     const markers = new Map(parts.map((part) => [part, contact(initial, part)]))
-    for (const stride of [0.0025, 0.01, 0.02]) {
+    for (const stride of strides) {
       const hold = createFootHold(fit, initial, (pose) => pose, 'floor', markers, true)
       let previous: Record<string, number> = initial
       const frame = (y: number): void => {
-        const next = hold({ 'root.y': y }, previous)
+        const next = hold({ ...initial, 'root.y': y }, previous)
         for (const [part, target] of markers) expect(contact(next, part).distanceTo(target)).toBeLessThanOrEqual(0.002)
         for (const key of new Set([...Object.keys(previous), ...Object.keys(next)])) {
           if (key !== 'root.y') expect(Math.abs((next[key] ?? 0) - (previous[key] ?? 0))).toBeLessThanOrEqual(8.000001)
@@ -139,7 +148,9 @@ describe('관절 끝 끌기', () => {
       for (let step = 0.2 - stride; step > 0; step -= stride) frame(-step)
       for (let i = 0; i < 40; i++) frame(0)
       expect(bodyY(previous) - bodyY(initial), `return stride ${stride}`).toBeCloseTo(0, 5)
-      for (const value of Object.values(previous)) expect(Math.abs(value)).toBeLessThan(1)
+      for (const key of new Set([...Object.keys(initial), ...Object.keys(previous)])) {
+        if (key !== 'root.y') expect(Math.abs((previous[key] ?? 0) - (initial[key] ?? 0))).toBeLessThan(1)
+      }
     }
   })
 
