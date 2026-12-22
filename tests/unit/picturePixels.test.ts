@@ -249,3 +249,10 @@ it.each([
     await rm(folder, { recursive: true, force: true })
   }
 })
+
+it('옆 컷과 이어진 컷은 잘린 수 대신 까닭을 막힘으로 알린다', () => {
+  const cut = { cutId: 'c1', cell: 1, drawn: false, clipped: 12, touches: true, sizeOff: false, changed: 0, reverted: 0, warnings: [] }
+  expect(resultChecks({ ...cut, joined: true }).map(({ level, text }) => [level, text.split(' · ')[0]]))
+    .toEqual([['block', '누락'], ['block', '옆 컷과 그림이 이어져 나누지 못함'], ['note', '칸 경계 닿음']])
+  expect(resultChecks(cut).map(({ text }) => text)).toContain('잘림 12칸')
+})

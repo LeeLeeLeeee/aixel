@@ -72,7 +72,11 @@ export interface PictureCutResult {
   grid?: { step: number; offset: [number, number]; contrast: number; method: 'grid' | 'area' }
   fit?: { source: PictureBox; result: PictureBox } // pixel bounds on the large picture and draft
   clipped: number
+  /** W137: how many cells wider and taller than the canvas a clipped cut is. */
+  over?: [number, number]
   touches: boolean
+  /** W137: drawn into another cut's body on the sheet, so the two could not be told apart. */
+  joined?: boolean
   sizeOff: boolean
   belowFloor?: number
   feet?: { x: number; y: number }[] // horizontal centre and sole row of each detected foot
