@@ -28,11 +28,18 @@ import { stopStyleRuns } from '../styleRunJobs'
 import { createRunner, type Runner } from './runner'
 import { defaultBridge, type PreparedRun, type ScriptResult, type StageBridge } from './stageBridge'
 import { runPicturePixels } from '../picturePixels'
+import { DEFAULT_PIXELIZATION_TOOL, pixelizationChoice } from '../../shared/styles'
+import type { RunPicturePixels } from '../../core/stages/plannedRuns'
 
 export interface RunService extends Runner {
   /** Every run change (state, progress line, decision). Returns an unsubscribe function. */
   onChanged(listener: (run: AnyRunView) => void): () => void
 }
+
+/** A motion's pixels are touched up by the AI every pixelization uses, whichever AI drew the sheet. */
+export const motionPixels = (options: () => Promise<PrepareStageOptions>): RunPicturePixels =>
+  async (asset, stageId, _drawnBy, input, services, signal) =>
+    runPicturePixels(asset, stageId, pixelizationChoice(DEFAULT_PIXELIZATION_TOOL, (await options()).runDefaults), input, services, signal)
 
 let bridge: StageBridge<PreparedRun> = defaultBridge
 let service: RunService | null = null
@@ -115,7 +122,7 @@ export function stagesBridge(
     async completeStageCli(prepared, runDir, message, guard, first, runId, note, live) {
       if ('methodScript' in prepared) return null
       // W99 k4: an AI-planned motion's sheet goes through the shared pixel step (px-core).
-      if ('motion' in prepared) return completeMotionCli(prepared, runDir, message, guard, first, runId, runPicturePixels, live)
+      if ('motion' in prepared) return completeMotionCli(prepared, runDir, message, guard, first, runId, motionPixels(options), live)
       if (prepared.task.kind === 'motionDraft') {
         guard()
         if (prepared.poseRun) {
