@@ -24,7 +24,7 @@ import type { AssetInputChoice } from '../../src/shared/assetInputs'
 import { MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, type TilesetSettings, type TileView } from '../../src/shared/tileKinds'
 import type { RunStartRequest } from '../../src/shared/runs'
 import { frameFaults } from './frameFaults'
-import { openNewAsset } from './newAsset'
+import { openNewAsset, pickTool } from './newAsset'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { lnFixture } from './w74LnFixture'
 import { currentStage, openStage } from './w82Tabs'
@@ -164,7 +164,7 @@ test('W84 덮개 (가): 말로 설명 + 빈 곳 → 재질부터 → 마무리 �
         await form.getByLabel('위 재질 설명').fill(words)
         await form.locator('#new-request').fill(request)
         await expect(form).toContainText('말로 설명한 위 재질 · 재질부터 만들고 확정 뒤 덮개')
-        await form.locator('#new-tool').selectOption('codex')
+        await pickTool(page, 'codex')
         const make = form.getByRole('button', { name: /^재질부터 만들기/ })
         await expect(make).toHaveText('재질부터 만들기 · Codex')
         await expect(form).toContainText('위 재질부터 시안 3장 · 확정 뒤 덮개')

@@ -19,7 +19,7 @@ import { emptyTestMap } from '../../src/shared/tileTestMap'
 import type { AssetInputChoice } from '../../src/shared/assetInputs'
 import type { TilesetSettings } from '../../src/shared/tileKinds'
 import { frameFaults } from './frameFaults'
-import { openNewAsset } from './newAsset'
+import { openNewAsset, pickTool } from './newAsset'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { lnFixture } from './w74LnFixture'
 import { currentStage, openStage } from './w82Tabs'
@@ -117,7 +117,7 @@ test('W83 W2: 그림 재질 16조각 타일셋은 「에셋 만들기」 → AI 
       await form.getByLabel('위 재질 설명').fill('갈색 흙')
       await form.getByLabel('아래 재질 설명').fill('푸른 물')
       await form.locator('#new-request').fill('흙과 물')
-      await form.locator('#new-tool').selectOption('codex')
+      await pickTool(page, 'codex')
       await expect(make(page)).toHaveText('에셋 만들기 · Codex')
     })
     // 실행 기록 없음: 그림 재질 두 타일셋은 AI를 부르지 않았음.

@@ -7,7 +7,7 @@ import type { AssetOutputChoice } from '../../src/shared/assetInputs'
 import { SCENE_IPC } from '../../src/shared/sceneEditor'
 import { STAGE_SETUP_IPC } from '../../src/shared/stageSetup'
 import { assetViewpoint } from '../../src/shared/mannequin'
-import { openNewAsset, openPart, pickMethod } from './newAsset'
+import { inPanel, openNewAsset, openPart, pickMethod } from './newAsset'
 import { button, lnFixture } from './w74LnFixture'
 
 /**
@@ -63,9 +63,9 @@ const CASES: Record<string, (page: Page) => Promise<void>> = {
     await openPart(page, 'frame')
     await pick(page, '상반신')
     await openPart(page, 'face')
-    await page.locator('.new-stage-panel').getByRole('button', { name: '가려짐', exact: true }).click()
+    await inPanel(page, '가려짐').click()
     await openPart(page, 'view')
-    await page.locator('.new-stage-panel').getByRole('button', { name: '옆', exact: true }).click()
+    await inPanel(page, '옆').click()
     await request(page, '투구 기사')
   },
   '캐릭터 얼굴만, 얼굴 없음': async (page) => {
@@ -134,19 +134,23 @@ const CASES: Record<string, (page: Page) => Promise<void>> = {
   },
   '소품 칸과 빛': async (page) => {
     await pick(page, '소품')
-    await page.getByLabel('가로 칸').fill('2')
-    await page.getByLabel('세로 칸').fill('3')
-    await page.getByLabel('위쪽 여유').fill('2')
+    await openPart(page, 'prop')
+    await page.getByLabel('가로 칸', { exact: true }).fill('2')
+    await page.getByLabel('세로 칸', { exact: true }).fill('3')
+    await page.getByLabel('위쪽 여유', { exact: true }).fill('2')
     await page.getByLabel('한 칸 px').fill('24')
-    await page.getByLabel('시점', { exact: true }).selectOption('quarter')
-    await pick(page, '흰색')
-    await page.getByLabel('빛 범위').selectOption('large')
+    await openPart(page, 'view')
+    await inPanel(page, '쿼터뷰').click()
+    await openPart(page, 'light')
+    await inPanel(page, '흰색').click()
+    await page.getByLabel('빛 범위', { exact: true }).selectOption('large')
     await request(page, '가로등')
   },
   '소품 문틀 바닥': async (page) => {
     await pick(page, '소품')
     await game(page, 'top')
-    await page.getByLabel('방 출구 문틀').check()
+    await openPart(page, 'exit')
+    await page.getByRole('checkbox', { name: '방 출구 문틀' }).check()
     await page.getByLabel('바닥에 눕힘').check()
     await page.getByLabel('문틀 방향').selectOption('side-right')
     await page.getByLabel('문틀 상태').selectOption('open')
@@ -155,8 +159,7 @@ const CASES: Record<string, (page: Page) => Promise<void>> = {
   },
   '소품 레이어 빈 문서': async (page) => {
     await pick(page, '소품')
-    await pick(page, '레이어로 만들기')
-    await pick(page, /^빈 레이어/)
+    await pick(page, '빈 레이어')
     await request(page, '모닥불')
   },
   '이펙트 그림': async (page) => {

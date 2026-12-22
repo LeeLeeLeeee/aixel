@@ -14,7 +14,7 @@ import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { createCharacter } from '../../src/core/stages'
 import { readAssetInputs } from '../../src/core/stages/assetInputs'
-import { openNewAsset } from './newAsset'
+import { openNewAsset, pickTool } from './newAsset'
 import { waitForTaskScreen } from './stageScreen'
 
 // M26 P3: the new-asset form's 팔레트 box and the warning an asset made with an older palette version shows.
@@ -159,7 +159,7 @@ for (const failure of ['list', 'linked'] as const) {
       await openNewAsset(page)
       await page.locator('#new-request').fill('횃불을 든 고블린')
       await page.getByRole('button', { name: 'AI와 모델 고르기' }).click()
-      await page.locator('#new-tool').selectOption('codex')
+      await pickTool(page, 'codex')
       await page.keyboard.press('Escape')
       await expect(page.locator('#new-palette-hint')).toHaveText(failure === 'list' ? '팔레트 목록 읽기 실패' : '게임 팔레트 읽기 실패')
       await expect(page.getByRole('button', { name: '시안 요청 · AI', exact: true })).toBeDisabled()

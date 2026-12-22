@@ -88,6 +88,34 @@ test('아이템은 모서리로 크기를, 놓는 곳으로 손에 들기를 정
   })
 })
 
+test('소품은 바닥 모서리로 칸을, 전구로 빛을, 작은 방의 벽으로 출구 문틀을 정한다', async () => {
+  await screen(async (page) => {
+    await button(page, '소품').click()
+    const prop = page.locator('.new-stage [data-s="prop"]')
+    await expect(prop).toHaveAttribute('aria-label', '소품 바닥 1×1칸, 위로 1칸')
+    const exit = page.locator('.new-stage [data-s="exit"]'), room = (await page.locator('.new-room').boundingBox())!, door = (await exit.boundingBox())!
+    await grab(page, exit, room.x + room.width / 2 - door.x - door.width / 2, room.y - door.y - door.height / 2)
+    await page.mouse.up()
+    await expect(exit).toHaveAttribute('aria-label', '출구 문틀 위')
+    await expect(page.getByLabel('문틀 상태')).toHaveValue('closed')
+
+    // 1×1칸을 벗어나면 문틀이 풀리고, 되돌리기 한 번에 둘 다 돌아옵니다.
+    await openPart(page, 'prop')
+    await grab(page, page.getByRole('slider', { name: '가로 칸 끌기' }), 120, 60)
+    await page.mouse.up()
+    await expect(prop).not.toHaveAttribute('aria-label', /바닥 1×1칸/)
+    await expect(exit).toHaveAttribute('aria-label', '출구 문틀 아님')
+    await button(page, '되돌리기').click()
+    await expect(prop).toHaveAttribute('aria-label', '소품 바닥 1×1칸, 위로 1칸')
+    await expect(exit).toHaveAttribute('aria-label', '출구 문틀 위')
+
+    const light = page.locator('.new-stage [data-s="light"]')
+    await light.focus()
+    await page.keyboard.press('ArrowRight')
+    await expect(light).toHaveAttribute('aria-label', '빛 좁게')
+  })
+})
+
 test('요청 글은 그림의 되돌리기로 지워지지 않는다', async () => {
   await screen(async (page) => {
     await openPart(page, 'frame')
@@ -102,7 +130,7 @@ test('요청 글은 그림의 되돌리기로 지워지지 않는다', async () 
 test('가장 작은 창(1280×760)에서도 넘치지 않고 만들기 단추가 보인다', async () => {
   await screen(async (page) => {
     await page.setViewportSize({ width: 1280, height: 760 })
-    for (const [kind, part] of [['캐릭터', 'pose'], ['아이템', 'item']] as const) {
+    for (const [kind, part] of [['캐릭터', 'pose'], ['아이템', 'item'], ['소품', 'exit']] as const) {
       await button(page, kind).click()
       await openPart(page, part)
       const over = await page.evaluate(() => Array.from(document.querySelectorAll('html, .new-screen, .new-ask, .new-stage'))

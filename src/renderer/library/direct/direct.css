@@ -164,3 +164,15 @@
 .new-preview-diagrams { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; }
 .new-preview-diagrams .material-preview { width: min(23vw, 290px); }
 .new-create-preview .pixel-size-preview { width: min(512px, 50vw); --pixel-size-preview-height: min(335px, 40vh); }
+.new-strip [role="group"] { display: contents; }
+.new-through { pointer-events: none; }
+.new-cell { fill: #35545266; stroke: #8fb3a9; }
+.new-cell-ghost { fill: none; stroke: #4a4a4a; stroke-dasharray: 3 4; pointer-events: none; }
+.new-cell-up { fill: #7cc8ff14; stroke: #5f7f94; stroke-dasharray: 4 4; }
+.new-room { fill: #ffffff08; stroke: #7a7a7a; stroke-width: 3; }
+.new-room[data-on="true"] { stroke: #d4d4d4; }
+.new-door { fill: #2c2c2c; stroke: #d4d4d4; }
+.new-door[data-on="true"] { fill: var(--new-hot); }
+.new-stage-panel fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.new-numbers .size-field { display: grid; gap: 3px; }
+.new-layers { max-height: 150px; overflow: auto; }

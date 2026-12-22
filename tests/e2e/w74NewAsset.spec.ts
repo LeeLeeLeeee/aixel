@@ -15,7 +15,7 @@ import { DIRECTION_WORDS } from '../../src/shared/rig'
 import { SCENE_STAGES, type SceneDocument } from '../../src/shared/scene'
 import type { PictureSet } from '../../src/shared/assetInputs'
 import type { AixelRunsApi } from '../../src/shared/runs'
-import { openNewAsset, openPart, openStart, pickMethod, pickOtherBody } from './newAsset'
+import { inPanel, openNewAsset, openPart, openStart, pickMethod, pickOtherBody } from './newAsset'
 import { waitForTaskScreen } from './stageScreen'
 import { backToLibrary, button, chooseFile, expectHitHeight, lnFixture, rows } from './w74LnFixture'
 
@@ -101,14 +101,20 @@ test('N01 캐릭터 키와 몸 틀, 아이템, 소품의 입력과 취소', asyn
       await expect(height).toBeHidden()
       await button(page, '소품').click()
       await expect(held).toBeHidden()
-      await page.getByLabel('가로 칸').fill('3')
-      await expect(page.getByLabel(/방 출구 문틀/)).toBeDisabled()
+      const exit = page.getByRole('checkbox', { name: /방 출구 문틀/ })
+      await openPart(page, 'prop')
+      await page.getByLabel('가로 칸', { exact: true }).fill('3')
+      await openPart(page, 'exit')
+      await expect(exit).toBeDisabled()
       await expect(form).toContainText('바닥 1×1칸일 때만')
-      await button(page, '따뜻한 색').click()
-      await page.getByLabel('빛 범위').selectOption({ label: '넓게' })
-      await page.getByLabel('가로 칸').fill('1')
-      await page.getByLabel('세로 칸').fill('1')
-      await page.getByLabel(/방 출구 문틀/).check()
+      await openPart(page, 'light')
+      await inPanel(page, '따뜻한 색').click()
+      await page.getByLabel('빛 범위', { exact: true }).selectOption({ label: '넓게' })
+      await openPart(page, 'prop')
+      await page.getByLabel('가로 칸', { exact: true }).fill('1')
+      await page.getByLabel('세로 칸', { exact: true }).fill('1')
+      await openPart(page, 'exit')
+      await exit.check()
       const cancel = button(page, '그만두기')
       const initialScale = await page.evaluate(() => window.devicePixelRatio)
       const appWindow = await app.browserWindow(page)
@@ -116,7 +122,7 @@ test('N01 캐릭터 키와 몸 틀, 아이템, 소품의 입력과 취소', asyn
       await expect.poll(() => page.evaluate(() => globalThis.devicePixelRatio)).toBeCloseTo(initialScale * 1.25)
       await expect(cancel).toBeInViewport({ ratio: 1 })
       await expect(make(page)).toBeInViewport({ ratio: 1 })
-      await page.getByLabel(/방 출구 문틀/).press('Tab')
+      await exit.press('Tab')
       for (const label of ['문틀 방향', '문틀 상태', '문틀 벌 이름']) {
         await expect(page.getByLabel(label)).toBeFocused()
         await page.keyboard.press('Tab')

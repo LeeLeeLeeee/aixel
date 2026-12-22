@@ -21,7 +21,7 @@ import { offForNewAsset, offSummary } from '../../shared/checkSettings'
 import { RunChoiceFields, RunPopover, saveTool, useRunChoice } from '../common/RunChoice'
 import { RUN_TOOL_LABELS } from '../../shared/runs'
 import { EMPTY_KIND_FORM, KindFields, kindSettings, type KindForm } from './KindFields'
-import { layeredRequestFor, ONE_PICTURE, PropLayeredFields, type PropLayeredChoice } from './PropLayeredFields'
+import { layeredRequestFor, ONE_PICTURE, PropTemplatePanel, PropTemplateStrip, usePropTemplates, type PropLayeredChoice } from './PropLayeredFields'
 import type { PropTemplate } from '../../shared/propTemplates'
 import { EFFECT_VALUES_METHOD, EFFECT_VALUES_STAGE } from '../../shared/effects/editor'
 import type { StartShape } from '../../shared/startShapes'
@@ -56,6 +56,7 @@ import { characterFacts, EMPTY_CHARACTER, NO_POSE, type CharacterForm } from './
 import { CharacterStage } from './direct/CharacterStage'
 import { KindIcon } from './direct/icons'
 import { ItemStage } from './direct/ItemStage'
+import { PropStage } from './direct/PropStage'
 import { useHistory } from './direct/history'
 import './w79NewAsset.css'
 
@@ -475,6 +476,12 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       setKindForm(then.kindForm)
       setPropChoice(then.propChoice)
       setPropTemplate(then.propTemplate)
+      // 템플릿이 채운 요청 글은 템플릿과 함께 돌아갑니다. 사람이 고친 글은 그대로 둡니다.
+      if (then.propTemplate?.id !== propTemplate?.id && (request === '' || request === templateText?.request)) {
+        const text = then.propTemplate && { name: then.propTemplate.name, request: then.propTemplate.baseRequest }
+        setRequest(text?.request ?? '')
+        setTemplateText(text)
+      }
       setCharacter(then.character)
       setBodyValue(then.bodyValue)
       setGoal(then.goal)
@@ -832,10 +839,12 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     setTemplateText({ name: template.name, request: template.baseRequest })
     setTemplateLeft(null)
   }
-  const choosePropLayered = useCallback((choice: PropLayeredChoice): void => {
+  const propTemplates = usePropTemplates(root, propChoice, layeredProp && !hidden, leavePropTemplate)
+  const choosePropLayered = (choice: PropLayeredChoice, template: PropTemplate | null): void => {
+    pickPropTemplate(template)
     setPropChoice(choice)
     if (choice.layered) setKindForm((form) => form.exitFrame ? { ...form, exitFrame: false } : form)
-  }, [])
+  }
   // A kind or setting that rules 2D out puts the choice back on 픽셀, so a disabled pill never stays pressed.
   useEffect(() => {
     if ((painting && paintWhy) || (modeling && sceneWhy)) setMethod('픽셀')
@@ -1287,6 +1296,12 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
         why: sizeWhy, times: sizeTimes, timesWhy, board: sizePreview, auto: autoBoard,
         words: typedHeight === null ? '캐릭터 키 필요' : typedBoard ? `캔버스 ${typedBoard.width}×${typedBoard.height}px 고정` : `키 ${typedHeight}px · 자동 캔버스 ${autoBoard.width}×${autoBoard.height}px`
       }}>{corner}</CharacterStage>
+    : kind === 'prop' && normal ? <PropStage {...stage} value={kindForm} onChange={edit(setKindForm)} game={chosen} layered={layeredProp && propChoice.layered}
+      exitSetTaken={exitSetTaken} onRecommendDoor={recommendDoor && edit(recommendDoor)} startPicture={startPicture} templatePanel={<PropTemplatePanel root={root} templates={propTemplates} />}>
+      {corner}
+      {layeredProp ? <PropTemplateStrip choice={propChoice} templates={propTemplates} disabled={busy} open={sel === 'template'} onPick={edit(choosePropLayered)}
+        onOpen={() => setSel(sel === 'template' ? null : 'template')} /> : null}
+    </PropStage>
     : kind === 'item' && normal
       ? <ItemStage {...stage} value={kindForm} onChange={edit(setKindForm)} game={chosen} characters={characters} startPicture={startPicture}>{corner}</ItemStage>
       : <div className="new-stage">
@@ -1346,7 +1361,6 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
           {effectSet ? <KindFields kind="effect" form={kindForm} onChange={setKindForm} profile={chosen} characters={characters}
             effectSet={{ name, template: setTemplate, onTemplate: setSetTemplate }} /> : null}
           {normal ? tileKind(kind) ? <TileFields root={root} kind={kind} onRedoMaterial={onRedoMaterial} form={tileForm} onChange={edit(setTileForm)} profile={chosen} profiles={profiles} outputs={outputs} exitSetTaken={exitSetTaken} /> : <>
-            {layeredProp ? <PropLayeredFields root={root} choice={propChoice} onChange={choosePropLayered} onTemplate={pickPropTemplate} /> : null}
             <KindFields kind={kind as M6aKind} form={kindForm} onChange={edit(setKindForm)} profile={chosen} characters={characters} layered={layeredProp && propChoice.layered} exitSetTaken={exitSetTaken} onRecommendDoor={recommendDoor} />
           </> : null}
         </aside> : null}
