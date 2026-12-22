@@ -15,6 +15,7 @@ import { pinnedAssetInputs } from '../../src/core/stages/assetInputs'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { changeTileVariant } from '../../src/core/stages/tileEdits'
+import { RUN_IPC } from '../../src/shared/runs'
 import { STAGE_IPC } from '../../src/shared/stages'
 import type { TilesetSettings } from '../../src/shared/tileKinds'
 import { pauseIpc, prepareTaskFixture, writeTestSettings } from './taskFixture'
@@ -293,6 +294,73 @@ test('W87 TileVar · 비율 없는 변형의 기본값 표시와 저장', async 
     await button(page, '비율 저장').click()
     await expect(button(page, '위 변형 1')).toHaveAttribute('title', '위 변형 1 · 비율 0 · 방에서 0곳')
     expect((await finishOf(store)).finish.weights).toEqual({ upper: [3, 0], lower: [3, 1, 1] })
+  } finally {
+    await app?.close()
+    await fixture.dispose()
+  }
+})
+
+test('W87 TileVar · 화면을 연 응답이 늦게 와도 지운 변형과 뒤집기 비교를 되돌리지 않는다', async () => {
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('타일셋 늦은 열기')
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+  try {
+    const { target, store } = await buildTileset(fixture.library.root, dirname(fixture.userData), 16)
+    await changeTileVariant(target, 'upper', (await finishOf(store)).documentHash)
+    await writeTestSettings(fixture.userData, { agyDraw: false })
+    app = await electron.launch(fixture.launch)
+    const page = await app.firstWindow()
+    await showTileset(page)
+    await openWorkspaceStage(page, /^손질/)
+    const opening = await pauseIpc(app, STAGE_IPC.open)
+    await openWorkspaceStage(page, /^마무리/)
+    await opening.wait()
+    const variant = button(page, '위 변형 1')
+    await variant.click()
+    await button(page, '지우기').click()
+    await expect(variant).toHaveCount(0)
+    await button(page, '조각 7').click()
+    await button(page, '좌우 뒤집기').click()
+    const before = page.getByRole('img', { name: '바꾸기 전' })
+    await expect(before).toBeVisible()
+    await opening.resume()
+    // A read-only answer sent after the held one: the screen has taken both. (Opening the stage again would push it anew.)
+    await page.evaluate((t) => window.aixelStages.listStages(t), target)
+    await expect(variant).toHaveCount(0)
+    await expect(before).toBeVisible()
+  } finally {
+    await app?.close()
+    await fixture.dispose()
+  }
+})
+
+test('W87 TileVar · 변형을 지운 뒤 자동 검사를 보내는 동안에도 뒤집기를 누를 수 있다', async () => {
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('타일셋 자동 검사 중 뒤집기')
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+  try {
+    const { target, store } = await buildTileset(fixture.library.root, dirname(fixture.userData), 16)
+    await changeTileVariant(target, 'upper', (await finishOf(store)).documentHash)
+    await writeTestSettings(fixture.userData, { agyDraw: false })
+    app = await electron.launch(fixture.launch)
+    const page = await app.firstWindow()
+    await showTileset(page)
+    const starting = await pauseIpc(app, RUN_IPC.start, { before: true })
+    const variant = button(page, '위 변형 1')
+    await variant.click()
+    await button(page, '지우기').click()
+    await expect(variant).toHaveCount(0)
+    await starting.wait()
+    await button(page, '조각 7').click()
+    await button(page, '좌우 뒤집기').click({ timeout: 5000 })
+    await expect(page.getByRole('img', { name: '바꾸기 전' })).toBeVisible()
+    await starting.resume()
+    // The check itself still runs, and leaves the comparison as it is.
+    await expect.poll(() => page.evaluate(async (t) => {
+      const read = await window.aixelStages.listStages(t)
+      return read.ok && read.stages.find(({ def }) => def.id === t.stageId)?.checks?.checks.some(({ amount }) => amount === '다시 검사 필요')
+    }, target), { timeout: 20_000 }).toBe(false)
+    await expect(page.getByRole('img', { name: '바꾸기 전' })).toBeVisible()
   } finally {
     await app?.close()
     await fixture.dispose()
