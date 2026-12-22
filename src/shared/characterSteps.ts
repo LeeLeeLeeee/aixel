@@ -130,7 +130,9 @@ export function characterSteps(view: CharacterTasksView, motions: MotionSummary[
       kind === 'joints' && calculated && !row?.checks?.checks.some(({ id, ok }) => isJointModelCheck({ id }) && !ok)
     )
     const confirmed = group === 'body' && version && view.pose?.status === 'confirmed' && !running.has(id)
-    const active = !ready && !confirmed && ((needsChoice && changedDraft && !(group === 'body' && version)) || row?.state === 'working' || row?.state === 'review' || running.has(id) || (kind === 'blocks' && view.blocks === 'draft'))
+    // W132: the first 모형 the app put down by itself is not work begun until the person changes or confirms it.
+    const untouched = kind === 'blocks' && view.pose?.status === 'fit' && view.blocks !== 'draft' && !needsChoice && !running.has(id)
+    const active = !ready && !confirmed && !untouched && ((needsChoice && changedDraft && !(group === 'body' && version)) || row?.state === 'working' || row?.state === 'review' || running.has(id) || (kind === 'blocks' && view.blocks === 'draft'))
     const status = add ? '선택' : active ? '지금' : version || ready ? '끝' : initial
     steps.push({ id: kind, kind, group, status, add, running: running.has(id), lockedWhy: row?.heldWhy ?? view.tasks.find((t) => t.representativeStageId === id)?.lockedWhy,
       version: numbered && status === '끝' ? version : undefined, stale: group === 'body' || kind === 'directions' ? staleConfirmed.has(id) : needsChoice || changed.has(id), needsChoice })
