@@ -2003,7 +2003,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
 
   const cleanupStatus = going ? run?.progress.lastLine === 'AI 판단을 받는 중' ? 'AI 판단을 받는 중' : '후보를 찾는 중'
     : cleanupReview ? (cleanupReview.plan.candidates.length ? '후보 있음' : '후보 없음') : null
-  const cleanupAiStatus = cleanupReview?.ai.status === 'unavailable' ? 'AI 판단 실패'
+  const cleanupAiStatus = cleanupReview?.ai.warnings?.length ? cleanupReview.ai.warnings.join(' ')
+    : cleanupReview?.ai.status === 'unavailable' ? 'AI 판단 실패'
     : cleanupReview && !cleanupReview.ai.requested ? 'AI 판단 안 함' : null
 
   if (tileWorkspaceOn && !p.classic) {

@@ -138,6 +138,21 @@ export function styleFeatureLines(features: StyleFeature[]): string {
   return features.map(({ name, note, box }) => `- ${name} (${box.x}, ${box.y}, ${box.width}×${box.height})${note ? `: ${note}` : ''}`).join('\n')
 }
 
-export function suggestedStyleFeatures(answer: string, size: { width: number; height: number }): StyleFeature[] {
-  return parseStyleFeatures(answerJson(answer), size).slice(0, 5)
+export function suggestedStyleFeatures(answer: string, size: { width: number; height: number }): { features: StyleFeature[]; warnings: string[] } {
+  const rows = asArray(answerJson(answer), '남길 특징')
+  const features: StyleFeature[] = []
+  const warnings: string[] = []
+  for (const [index, value] of rows.entries()) {
+    try {
+      const row = asRecord(value, '특징')
+      const [feature] = parseStyleFeatures([{ ...row, id: row.id ?? `feature-${index + 1}` }], size)
+      if (features.some(({ id }) => id === feature.id)) throw new Error('같은 특징 ID가 있습니다.')
+      if (features.length === 5) throw new Error('특징은 최대 5개까지 받습니다.')
+      features.push(feature)
+    } catch (error) {
+      warnings.push(`${index + 1}번 특징 제외. ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+  if (rows.length && !features.length) throw new Error(warnings.join(' '))
+  return { features, warnings }
 }

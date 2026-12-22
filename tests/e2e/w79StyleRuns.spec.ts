@@ -226,7 +226,8 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       const feature = { name: '등불', note: '둥근 붉은 빛', box: { x: 20, y: 30, width: 10, height: 10 } }
       await ai.setPlan({ style: { features: { json: [feature] }, redraw: { png: raw } } })
       const selected = { ...target, candidateId: candidate.id }
-      const features = unwrap(await page.evaluate((args) => window.aixelStyles.suggestFeatures(args), selected))
+      const { features, warnings } = unwrap(await page.evaluate((args) => window.aixelStyles.suggestFeatures(args), selected))
+      expect(warnings).toEqual([])
       expect(features).toEqual([{ id: 'feature-1', ...feature }])
       const redraw = { ...selected, features, runId: 'test-ready' }
       const improved = unwrap(await page.evaluate((args) => window.aixelStyles.redraw(args), redraw))

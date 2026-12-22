@@ -464,6 +464,7 @@ export interface CleanupReview {
     status: 'notRequested' | 'noCandidates' | 'completed' | 'unavailable'
     outline: { use: boolean; reason: string } | null
     recommendations: Record<string, { optionId: string | null; reason: string }>
+    warnings?: string[]
   }
   overrides: CleanupOverrides
   selection: CleanupSelection

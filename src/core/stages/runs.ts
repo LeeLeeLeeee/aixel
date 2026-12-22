@@ -1415,7 +1415,7 @@ async function startCleanupReview(
     options.progress?.('AI 판단을 받는 중', null, null)
     try {
       const picture = reference ? await designPng(prepared.ctx, reference).catch(() => undefined) : undefined
-      const reviewed = await judgeCleanup(initial, original, join(dir, 'cleanup-ai'), options.cleanupJudge, picture)
+      const reviewed = await judgeCleanup(initial, original, join(dir, 'cleanup-ai'), options.cleanupJudge, picture, undefined, options.signal)
       options.signal?.throwIfAborted()
       if (!Object.keys(reviewed.selection.options).length) return cleanupResult(prepared, dir, original, reviewed)
       return await applyCleanupPreview(prepared, dir, python, source, reviewed, options)

@@ -243,7 +243,7 @@ export interface AixelStyleRunApi {
   infer(input: StyleInferenceInput): Promise<StyleInferenceReply>
   cancelInfer(input: StyleInferenceCancelInput): Promise<StyleReply<void>>
   test(input: StyleTestRequest): Promise<StyleReply<StyleTestResult>>
-  suggestFeatures(target: StyleCandidateTarget): Promise<StyleReply<StyleFeature[]>>
+  suggestFeatures(target: StyleCandidateTarget): Promise<StyleReply<{ features: StyleFeature[]; warnings: string[] }>>
   redraw(input: StyleRedrawRequest): Promise<StyleReply<StyleRedrawResult>>
   cancelRedraw(input: Pick<StyleRedrawRequest, 'root' | 'assetId' | 'stageId' | 'candidateId' | 'runId'>): Promise<StyleReply<void>>
   pixelize(input: PixelizationRequest, progress?: (display: PixelizationDisplay) => void): Promise<StyleReply<void>>

@@ -143,6 +143,7 @@ export function PixelChoices({ pixel, focus, onFocus, onAction, onAdvice, busy, 
         {adviceBusy ? 'AI 추천 받는 중' : ai.status === 'completed' ? 'AI 추천 도착 · 현재 선택 유지'
           : ai.status === 'unavailable' ? 'AI 추천 실패' : canAsk ? '' : '추천받을 후보 없음'}
       </p>
+      {ai.warnings?.map((warning, index) => <p key={index} className="hint hint-warn">{warning}</p>)}
       {adviceError ? <p className="hint hint-warn" role="alert">{adviceError}</p> : null}
       <div className="run-actions">
         <button type="button" className="btn" style={controlSize} disabled={blocked || adviceBusy || !hasAdvice}

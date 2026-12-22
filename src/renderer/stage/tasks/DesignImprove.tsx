@@ -100,11 +100,11 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
       const r = await window.aixelStyles.suggestFeatures({ root, assetId, stageId, candidateId })
       if (!r.ok) return setSuggest({ candidateId, busy: false, error: r.error, empty: false })
       const size = candidates.find(({ id }) => id === candidateId) ?? { width: 1, height: 1 }
-      const shared = r.value.map((f) => ({ ...f, box: boxToShare(f.box, size), ...(f.sample && { sample: {
+      const shared = r.value.features.map((f) => ({ ...f, box: boxToShare(f.box, size), ...(f.sample && { sample: {
         ...boxToShare(f.sample, size), ...(f.sample.erase && { erase: f.sample.erase.map((area) => boxToShare(area, size)) })
       } }) }))
       const saved = await redraw.act({ kind: 'features', candidateId, features: shared, removed: [] })
-      setSuggest({ candidateId, busy: false, error: saved, empty: saved === null && r.value.length === 0 })
+      setSuggest({ candidateId, busy: false, error: saved ?? (r.value.warnings.join(' ') || null), empty: saved === null && r.value.features.length === 0 })
     } catch (e) {
       setSuggest({ candidateId, busy: false, error: errorText(e), empty: false })
     }
