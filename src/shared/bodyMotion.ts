@@ -6,6 +6,7 @@ import { posedModel } from './mannequinModel'
 import { cutPose, cutStarts, motionLength, type MotionDoc } from './mannequinMotion'
 import { wordJosa } from './korean'
 import { chainLabel, partLabel } from './partNames'
+import { frontWalk } from './motionTemplates'
 
 export const motionGround = (motion: MotionDoc): 'floor' | 'none' => motion.ground ?? bodyPlanFor(motion).ground ?? 'floor'
 
@@ -115,8 +116,9 @@ export function motionFit(fit: MannequinFit, initialPose?: InitialPose): Mannequ
 /** W107: seen from the front, a walk brings the legs in from the 04 picture's stance. A keyed 옆 벌림 stays. */
 const FRONT_WALK_REST: MannequinPose = { 'leg_l_up.spread': 0, 'leg_r_up.spread': 0 }
 
-export function motionForBody(motion: MotionDoc, fit: MannequinFit, match = motionMatch(motion, fit)): MotionDoc {
+export function motionForBody(source: MotionDoc, fit: MannequinFit, match = motionMatch(source, fit)): MotionDoc {
   if (match.problem) throw new Error(match.problem)
+  const motion = fit.frontWalk ? frontWalk(source) : source
   const rest = { ...fit.rest, ...fit.motionRest, ...(fit.frontWalk && FRONT_WALK_REST) }
   // M12d (검토 1-3): on the same plan, joints the motion never moves keep the character's rest pose (a tail a walk leaves
   // alone); a joint the motion moves reads a missing value as 0 in each key, as the motion was made.

@@ -6,9 +6,11 @@ import { addLibraryMotion } from '../../src/core/mannequinLibrary'
 import { guideImage } from '../../src/core/methods/pixel/mannequin'
 import { createCharacter } from '../../src/core/stages/character'
 import { poseContext, poseSession } from '../../src/core/stages/motionPose'
+import { motionForBody } from '../../src/shared/bodyMotion'
 import type { MannequinFit } from '../../src/shared/mannequin'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
-import { poseDirectionFit, type PoseAction } from '../../src/shared/motionPose'
+import { poseDirectionFit, posePreview, type PoseAction } from '../../src/shared/motionPose'
+import { templateById, templateMotion } from '../../src/shared/motionTemplates'
 import { projectMotion } from '../../src/shared/motionPoseChecks'
 import { seedTouch, confirmTestFit } from '../fixtures/rigCharacter'
 import { tempLibrary } from './helpers'
@@ -32,7 +34,34 @@ async function topDown() {
 const poses = (session: Awaited<ReturnType<typeof poseContext>>, dir: 's' | 'e' | 'n') =>
   projectMotion(poseDirectionFit(session, { dir }), session.view!.document as MotionDoc, 0).map(f => f.pose)
 
+const walk = (values: Record<string, number> = {}) => templateMotion(templateById('humanoid-walk')!, values, { leg: 0.4, scale: 50 }, true)
+const front: MannequinFit = { ...fit, frontWalk: true }
+const shown = (doc: MotionDoc, body = front) => projectMotion(body, doc, 0).map(f => f.pose)
+
 describe('새 걷기의 정면 (W107)', () => {
+  it('정면만 몸이 4칸 내려앉고 문서의 키는 바뀌지 않는다', () => {
+    const doc = walk(), before = structuredClone(doc)
+    expect(shown(doc)).toEqual(shown(walk({ bob: 4 })))
+    expect(shown(doc)).not.toEqual(shown(doc, { ...fit, motionRest: { 'leg_l_up.spread': 0, 'leg_r_up.spread': 0 } }))
+    expect(doc).toEqual(before)
+  })
+
+  it('몸 오르내림을 직접 정한 걷기는 그 값을 쓴다', () => {
+    const own = walk({ bob: 1 })
+    expect(motionForBody(own, front).keys).toEqual(motionForBody(own, { ...fit, motionRest: { 'leg_l_up.spread': 0, 'leg_r_up.spread': 0 } }).keys)
+  })
+
+  it('사람이 고친 각도는 고친 만큼 정면에도 그대로 남고, 끄는 동안과 놓은 뒤가 같다', () => {
+    const doc = walk(), pose = { ...doc.keys.c2.pose, 'leg_l_up.raise': doc.keys.c2.pose['leg_l_up.raise'] + 6, 'arm_l_up.raise': 40 }
+    const edited: MotionDoc = { ...doc, keys: { ...doc.keys, c2: { ...doc.keys.c2, pose } } }
+    const [a, b] = [motionForBody(doc, front).keys, motionForBody(edited, front).keys]
+    expect(b.c2.pose['leg_l_up.raise'] - a.c2.pose['leg_l_up.raise']).toBeCloseTo(6, 9)
+    expect(b.c2.pose['arm_l_up.raise']).toBe(40)
+    expect({ ...b, c2: null }).toEqual({ ...a, c2: null })
+    expect(posePreview(front, doc, 1, pose)).toEqual(b.c2.pose)
+    expect(posePreview(fit, doc, 1, pose)).toBe(pose)
+  })
+
   it('새 걷기만 정면에서 두 다리를 모으고, 옆과 뒤와 앞서 만든 사본은 그대로 둔다', async () => {
     const { lib, asset, pose } = await topDown()
     const fresh = await pose({ type: 'create', name: '걷기', request: '', template: 'humanoid-walk' })

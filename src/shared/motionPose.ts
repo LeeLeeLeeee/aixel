@@ -1,4 +1,5 @@
-import { fitFacing, type MannequinFit } from './mannequin'
+import { motionForBody } from './bodyMotion'
+import { fitFacing, type MannequinFit, type MannequinPose } from './mannequin'
 import type { MannequinDocView } from './mannequinLibrary'
 import { cutPose, type MotionDoc, type MotionCut } from './mannequinMotion'
 import type { Direction } from './rig'
@@ -33,6 +34,13 @@ export function poseDirectionFit(session: PoseSession, direction: Pick<PoseDirec
     : fitFacing(session.fit, session.directions[0].dir, direction.dir)
   const copy = session.copies.find(c => c.id === session.view?.id)
   return copy?.frontWalk && direction.dir === 's' ? { ...fit, frontWalk: true } : fit
+}
+
+/** The pose a drag shows before it is saved: the front of a new walk adds what `motionForBody` will add. */
+export function posePreview(fit: MannequinFit, doc: MotionDoc, i: number, pose: MannequinPose): MannequinPose {
+  if (!fit.frontWalk) return pose
+  const { id } = doc.cuts[i]
+  return motionForBody({ ...doc, keys: { ...doc.keys, [id]: { pose, ease: 'step' } } }, fit).keys[id].pose
 }
 
 export type PoseAction =

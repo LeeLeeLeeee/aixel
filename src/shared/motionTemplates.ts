@@ -7,7 +7,7 @@
 import { bodyPlan, bodyPlanFor } from './bodyPlan'
 import { motionMatch } from './bodyMotion'
 import { knownPartLabel } from './partNames'
-import { poseKeys, type MannequinFit, type MannequinPose, type MannequinTemplateId } from './mannequin'
+import { clampPoseValue, poseKeys, type MannequinFit, type MannequinPose, type MannequinTemplateId } from './mannequin'
 import { runPoses, standPoses, walkPoses, type GaitPlan } from './gaits'
 import { motionLength, type MotionCut, type MotionDoc, type MotionKey } from './mannequinMotion'
 
@@ -98,7 +98,7 @@ export const MOTION_TEMPLATES: readonly MotionTemplate[] = [
     values: [
       value('stride', '보폭', '다리 길이', 0.3, 1.3, 0.01, 0.75, { hint: STRIDE_HINT }),
       value('speed', '빠르기', 'ms 한 바퀴', 300, 2000, 20, 660),
-      value('bob', '몸 오르내림', '칸', 0, 4, 1, 0),
+      value('bob', '몸 오르내림', '칸', 0, 4, 1, 0, { hint: '0이면 새로 만든 탑뷰 걷기의 정면만 4칸 내려앉습니다' }),
       value('swing', '팔 흔들기', '°', 0, 60, 0.5, 22.5),
       value('cuts', '컷 수', '컷', 4, 8, 2, 6, { choices: [4, 6, 8] })
     ]
@@ -317,6 +317,31 @@ export function templateMotion(template: MotionTemplate, given: Record<string, n
     travel: Math.round(made.travel * 1000) / 1000, hit: made.hit,
     from: { template: template.id, version: template.version, values, basis: { leg: basis.leg, scale: basis.scale } }
   }
+}
+
+/** W107: how far (칸) a new walk seen from the front sinks after each landing, unless a person set 몸 오르내림. */
+const FRONT_BOB = 4
+
+/**
+ * The walk as its front view shows it. Only the change from sinking is added to each cut's own angles, so what a person
+ * moved stays moved by as much. The result records the 몸 오르내림 it has, so it is not added twice.
+ */
+export function frontWalk(doc: MotionDoc): MotionDoc {
+  const { from } = doc
+  const template = from?.template === 'humanoid-walk' && templateById(from.template, from.version)
+  if (!from || !template || from.values.bob) return doc
+  const values = { ...from.values, bob: FRONT_BOB }
+  const level = templateMotion(template, from.values, from.basis).keys
+  const sunk = templateMotion(template, values, from.basis).keys
+  const keys = Object.fromEntries(Object.entries(doc.keys).map(([id, key]) => {
+    const pose = { ...key.pose }
+    for (const name of Object.keys({ ...level[id]?.pose, ...sunk[id]?.pose })) {
+      const change = (sunk[id].pose[name] ?? 0) - (level[id].pose[name] ?? 0)
+      if (change) pose[name] = clampPoseValue(bodyPlanFor(doc), name, Math.round(((pose[name] ?? 0) + change) * 10) / 10)
+    }
+    return [id, { ...key, pose }]
+  }))
+  return { ...doc, keys, from: { ...from, values } }
 }
 
 const shape = (doc: MotionDoc, weapon: boolean) =>
