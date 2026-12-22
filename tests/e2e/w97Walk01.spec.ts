@@ -139,10 +139,10 @@ test('W97 01 토리의 새 에셋 시작', async () => {
         await shot(page, '04-시안에서-만들기')
       })
 
-      await test.step('「그림 방식」 → 「가져온 그림 세트」, 「2D 그림」, 「3D」', async () => {
+      await test.step('「그림 방식」 → 「내 그림 가져오기」, 「2D 그림」, 「3D」', async () => {
         await backToLibrary(page)
         await control('새 에셋 만들기').click()
-        await control('가져온 그림 세트').click()
+        await control('내 그림 가져오기').click()
         await chooseFile(app, drawing)
         await control('PNG 한 장 고르기').click()
         await expect(page.getByText('cand1.png', { exact: true })).toBeVisible()

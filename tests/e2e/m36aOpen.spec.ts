@@ -14,6 +14,8 @@ import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import type { OpenRequest } from '../../src/shared/openRequest'
+import { openNewAsset } from './newAsset'
+import { button, tab } from './w74LnFixture'
 import { toStageScreen } from './stageScreen'
 import { writeTestSettings } from './taskFixture'
 
@@ -41,7 +43,7 @@ function handOff(userData: string, request: OpenRequest): Promise<number | null>
 }
 
 const lastLibrary = async (userData: string): Promise<string> => (JSON.parse(await readFile(join(userData, 'settings.json'), 'utf8')) as { lastLibrary: string }).lastLibrary
-const pathName = (page: Page) => page.getByLabel('경로 이름')
+const pathCanvas = (page: Page) => page.getByTestId('path-canvas')
 
 test('M36a 리뷰: 열기 요청은 저장 안 한 경로를 묻고, 실패하면 화면과 마지막 라이브러리를 그대로 두고, 요청마다 새 편집기로 엽니다', async () => {
   test.setTimeout(120_000)
@@ -55,16 +57,16 @@ test('M36a 리뷰: 열기 요청은 저장 안 한 경로를 묻고, 실패하�
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 900 })
 
-    // A 게임에서 경로 그리기를 열고 이름만 적어 둡니다(저장 안 함).
+    // A 게임에서 경로 그리기를 열고 모양을 바꿉니다(저장 안 함).
     expect(await handOff(userData, { library: a.root, screen: 'path' })).toBe(0)
-    await expect(pathName(page)).toBeVisible()
-    await pathName(page).fill('첫 경로')
+    await expect(pathCanvas(page)).toBeVisible()
+    await page.getByRole('button', { name: '이펙트 모양', exact: true }).click()
     expect(await lastLibrary(userData)).toBe(a.root)
 
     // B 라이브러리에 없는 에셋: 글로 알리고, 그리던 경로와 마지막 라이브러리는 그대로(막힘 2, 5).
     expect(await handOff(userData, { library: b.root, screen: 'asset', assetId: a.assetId })).toBe(0)
     await expect(page.getByRole('status').filter({ hasText: `이 라이브러리에 그 에셋이 없습니다 (aixel ID ${a.assetId}).` })).toBeVisible()
-    await expect(pathName(page)).toHaveValue('첫 경로')
+    await expect(page.getByRole('button', { name: '이펙트 모양', exact: true })).toHaveAttribute('aria-pressed', 'true')
     expect(await lastLibrary(userData)).toBe(a.root)
 
     // B 게임의 경로 그리기: 먼저 묻습니다. 「계속 그리기」면 아무것도 바뀌지 않습니다(막힘 2).
@@ -73,19 +75,48 @@ test('M36a 리뷰: 열기 요청은 저장 안 한 경로를 묻고, 실패하�
     await expect(ask).toContainText('저장 전 경로 1개')
     await expect(ask).toBeVisible()
     await ask.getByRole('button', { name: '계속 그리기' }).click()
-    await expect(pathName(page)).toHaveValue('첫 경로')
+    await expect(page.getByRole('button', { name: '이펙트 모양', exact: true })).toHaveAttribute('aria-pressed', 'true')
     expect(await lastLibrary(userData)).toBe(a.root)
 
-    // 「버리고 열기」: B 라이브러리의 새 편집기, A의 이름은 따라오지 않습니다(막힘 1).
+    // 「버리고 열기」: B 라이브러리의 새 편집기, A의 모양은 따라오지 않습니다(막힘 1).
     expect(await handOff(userData, { library: b.root, screen: 'path' })).toBe(0)
     await ask.getByRole('button', { name: '버리고 열기' }).click()
-    await expect(pathName(page)).toHaveValue('')
+    await expect(page.getByRole('button', { name: '이펙트 모양', exact: true })).toHaveAttribute('aria-pressed', 'false')
     expect(await lastLibrary(userData)).toBe(b.root)
+
+    // 점을 저장한 뒤 이름과 뜻만 바꿔도 저장 창 위에서 묻고, 계속하면 입력값을 보존합니다.
+    await page.getByRole('button', { name: '이펙트 모양', exact: true }).click()
+    await page.getByRole('button', { name: '점 잇기', exact: true }).click()
+    const canvas = pathCanvas(page)
+    const box = (await canvas.boundingBox())!
+    await canvas.click({ position: { x: box.width * 0.46, y: box.height * 0.5 } })
+    await canvas.click({ position: { x: box.width * 0.54, y: box.height * 0.5 } })
+    const saveButton = page.getByRole('button', { name: '판으로 저장', exact: true })
+    const save = page.getByRole('dialog', { name: '경로 저장', exact: true })
+    const name = save.getByLabel('경로 이름')
+    const meaning = save.getByLabel('경로 뜻')
+    await saveButton.click()
+    await name.fill('저장한 이름')
+    await save.getByRole('button', { name: '저장', exact: true }).click()
+    await page.getByRole('dialog', { name: '이 경로 사용' }).getByRole('button', { name: '닫기', exact: true }).click()
+    await saveButton.click()
+    await name.fill('입력 중인 이름')
+    await meaning.fill('입력 중인 뜻')
+    expect(await handOff(userData, { library: a.root, screen: 'path' })).toBe(0)
+    await expect(ask).toBeVisible()
+    await expect(ask.and(page.locator('dialog:modal'))).toBeVisible()
+    if (process.env.W102_SHOTS) await page.screenshot({ path: join(process.env.W102_SHOTS, 'path-save-open-confirm.png') })
+    await ask.getByRole('button', { name: '계속 그리기' }).click()
+    await expect(name).toHaveValue('입력 중인 이름')
+    await expect(meaning).toHaveValue('입력 중인 뜻')
+    await expect(ask).toHaveCount(0)
+    expect(await lastLibrary(userData)).toBe(b.root)
+    await page.keyboard.press('Escape')
 
     // 그리던 것이 없으면 묻지 않고 엽니다.
     expect(await handOff(userData, { library: b.root, screen: 'asset', assetId: b.assetId })).toBe(0)
     await expect(page.getByText('B 인형').first()).toBeVisible()
-    await expect(pathName(page)).toHaveCount(0)
+    await expect(pathCanvas(page)).toHaveCount(0)
   } finally {
     await app?.close()
     await rm(temp, { recursive: true, force: true })
@@ -124,6 +155,46 @@ test('W70s: 동작 열기 요청은 단계 화면과 같은 기준으로 확정 
     await expect(page.getByRole('textbox', { name: '동작 이름' })).toHaveValue('걷기')
     await expect(openNote).toContainText('「걷기」 동작 없음')
     await expect(page.getByRole('button', { name: '모형 맞추기', exact: true })).toBeEnabled()
+  } finally {
+    await app?.close()
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('W102 앱에서 연 경로는 새 에셋으로, 게임에서 연 경로는 목록으로 돌아간다', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-w102-path-return-'))
+  const userData = join(temp, 'user-data')
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+  try {
+    const { root } = await library(temp, 'A')
+    await writeTestSettings(userData)
+    app = await electron.launch({ args: ['.'], env: { ...process.env, AIXEL_USER_DATA: userData, AIXEL_LIBRARY: '' } })
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    expect(await handOff(userData, { library: root, screen: 'path' })).toBe(0)
+    await tab(page, '팔레트').click()
+    await tab(page, /^에셋 /).click()
+    await openNewAsset(page)
+    await button(page, '이펙트').click()
+    await button(page, '값으로 만들기').click()
+    const name = page.getByLabel('이름', { exact: true })
+    const request = page.getByLabel('말로 요청 (선택)')
+    await name.fill('손으로 그린 불꽃')
+    await request.fill('푸른 테두리')
+    await button(page, '선으로 모양 그리기').click()
+    await expect(pathCanvas(page)).toBeVisible()
+    await button(page, '돌아가기').click()
+    await expect(name).toHaveValue('손으로 그린 불꽃')
+    await expect(request).toHaveValue('푸른 테두리')
+
+    await button(page, '선으로 모양 그리기').click()
+    await expect(pathCanvas(page)).toBeVisible()
+    await expect(button(page, '이펙트 모양')).toHaveAttribute('aria-pressed', 'true')
+    expect(await handOff(userData, { library: root, screen: 'path' })).toBe(0)
+    await expect(button(page, '이펙트 모양')).toHaveAttribute('aria-pressed', 'false')
+    await button(page, '돌아가기').click()
+    await expect(page.locator('.new-screen')).toBeHidden()
+    await expect(button(page, 'A 인형')).toBeVisible()
   } finally {
     await app?.close()
     await rm(temp, { recursive: true, force: true })

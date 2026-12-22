@@ -18,11 +18,8 @@ export function onOpenPathEditor(listener: (request: PathOpenRequest) => void): 
   return () => window.removeEventListener(EVENT, handler)
 }
 
-/**
- * W74 wfix-d (W1-03): 경로 그리기를 닫으면 돌아갈 화면. 라이브러리 탭은 라이브러리 안의 상태라 화면 주소에 다른 탭(팔레트)이
- * 남아 있을 수 있습니다. 경로 탭에서 연 것(대상 없음)은 경로 탭으로 돌아갑니다.
- */
-export function pathEditorBack<S extends { kind: string }>(back: S, request: PathOpenRequest): S {
-  if (back.kind !== 'library' || request.target) return back
-  return { ...back, tab: 'paths' }
+/** A path drawn for a new effect returns to the saved form, even when an editor menu opened the library. */
+export function pathEditorBack<S extends { kind: string }>(back: S, request: PathOpenRequest): S | { kind: 'library' } {
+  if (back.kind === 'library' && request.target?.kind === 'valueLayer' && request.target.assetId === null && request.target.newEffect) return { kind: 'library' }
+  return back
 }

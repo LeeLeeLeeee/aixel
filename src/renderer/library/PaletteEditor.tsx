@@ -1,14 +1,11 @@
 import { useEffect, useState } from 'react'
-import type { AssetRow } from '../../shared/api'
 import type { LibraryPalette, PaletteColorUsage, PaletteSavePreview, PaletteUsage } from '../../shared/palettes'
 import { gameLabel } from '../../shared/stages'
-import { TopBar } from '../common/TopBar'
-import { fitScale } from '../common/images'
+import { LibraryEditorFrame } from './LibraryEditorFrame'
 import { useProfileRefresh } from '../useFocus'
 
 const MAX_COLORS = 256
 const MIN_COLORS = 2
-const THUMB = { width: 96, height: 64 }
 
 /** A whole `#rrggbb` (the # may be left out), lower case; a half-typed or short value is not a color yet (리뷰 1). */
 const fullHex = (value: string): string | null => {
@@ -35,13 +32,12 @@ export function deleteRefusal(result: PaletteUsage): string {
 }
 
 /**
- * M26 「라이브러리 › 팔레트 › 이름」: the colors in order (drag to move, [+] to add), the picked color, the assets that use
- * the palette, and saving. A changed color list saves as the next version after a preview of who is told; a new name
- * alone keeps the version.
+ * M26 「라이브러리 › 팔레트 › 이름」: the colors in order (drag to move, [+] to add), the picked color, and saving.
+ * A changed color list saves as the next version after a preview of who is told; a new name alone keeps the version.
  */
-export function PaletteEditor({ root, paletteId, assets, onBack, onLibrary }: {
+export function PaletteEditor({ root, paletteId, onBack, onLibrary }: {
   /** W66 (U2, At1-7): `onBack` goes to the library's 팔레트 tab, `onLibrary` to its assets. */
-  root: string; paletteId: string; assets: AssetRow[]; onBack: () => void; onLibrary: () => void
+  root: string; paletteId: string; onBack: () => void; onLibrary: () => void
 }): React.JSX.Element {
   const [saved, setSaved] = useState<LibraryPalette | null>(null)
   const [usage, setUsage] = useState<PaletteColorUsage | null>(null)
@@ -53,8 +49,8 @@ export function PaletteEditor({ root, paletteId, assets, onBack, onLibrary }: {
   const [preview, setPreview] = useState<PaletteSavePreview | null>(null)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
-  const [usageError, setUsageError] = useState('')
   const [blockedUsage, setBlockedUsage] = useState<PaletteUsage | null>(null)
+  const [usageError, setUsageError] = useState('')
   const [busy, setBusy] = useState(false)
   const [removing, setRemoving] = useState(false)
   const [reread, setReread] = useState(0)
@@ -89,8 +85,7 @@ export function PaletteEditor({ root, paletteId, assets, onBack, onLibrary }: {
 
   if (!saved) {
     return (
-      <div className="app">
-        <TopBar crumbs={[{ label: '라이브러리', onClick: onLibrary }, { label: '팔레트', onClick: onBack }]} root={root} />
+      <LibraryEditorFrame top={{ root, crumbs: [{ label: '라이브러리', onClick: onLibrary }, { label: '팔레트', onClick: onBack }] }}>
         <main className="page lib-empty">
           <p className="hint" role="status">{error ? '팔레트 읽기 실패' : '팔레트 읽는 중…'}</p>
           {error ? <>
@@ -98,7 +93,7 @@ export function PaletteEditor({ root, paletteId, assets, onBack, onLibrary }: {
             <details><summary>오류 상세</summary><p className="hint">{error}</p></details>
           </> : null}
         </main>
-      </div>
+      </LibraryEditorFrame>
     )
   }
 
@@ -107,13 +102,12 @@ export function PaletteEditor({ root, paletteId, assets, onBack, onLibrary }: {
   const current = colors[picked] ?? null
   const typed = fullHex(text)
   const textWhy = typed === null ? '색 값 형식 · #ff8800' : typed !== current && colors.includes(typed) ? '이미 있는 색' : null
-  // D6: assets that paint the color in an opaque cell (P1 counts them), not request copies that list it (리뷰 4).
-  const usingPicked = current ? usage?.colorAssetCounts[current] ?? 0 : 0
   const dirty = colorsChanged || nameChanged
-  const leave = (close: () => void): void => {
-    if (busy) return
-    const hasEdits = dirty || (current !== null && typed !== current)
-    if (!hasEdits || window.confirm('저장하지 않은 팔레트 변경을 버릴까요?')) close()
+  const hasEdits = dirty || (current !== null && typed !== current)
+  const leave = (close: () => void): boolean => {
+    if (busy || (hasEdits && !window.confirm('저장하지 않은 팔레트 변경을 버릴까요?'))) return false
+    close()
+    return true
   }
   const saveWhy = busy ? '저장하는 중…'
     : current !== null && typed !== current ? `고른 색 값 확인 · ${textWhy ?? ''}`
@@ -210,16 +204,16 @@ export function PaletteEditor({ root, paletteId, assets, onBack, onLibrary }: {
     : preview
       ? `${preview.fromVersion}판 → ${preview.toVersion}판 · 바뀐 색 ${preview.changedColors}개 · 에셋 ${preview.assetCount}개에 알림 · 그림 그대로`
       : message || saveWhy || (colorsChanged ? '새 판 저장 · 기존 에셋 그림 그대로' : `이름만 저장 · ${saved.version}판 유지`))
-  const rowOf = (assetId: string): AssetRow | undefined => assets.find((a) => a.assetId === assetId)
 
   return (
-    <div className="app">
-      <TopBar crumbs={[{ label: '라이브러리', onClick: () => leave(onLibrary) }, { label: '팔레트', onClick: () => leave(onBack) }, { label: saved.name }]} root={root} />
+    <LibraryEditorFrame onLeave={leave} top={{ root, crumbs: [
+      { label: '라이브러리', onClick: () => leave(onLibrary) }, { label: '팔레트', onClick: () => leave(onBack) }, { label: saved.name }
+    ] }}>
       <main className="page pal-page">
         <div className="page-head">
           <div>
             <h1>{saved.name}</h1>
-            <p className="sub">{`${saved.version}판 · ${saved.colors.length}색 · 쓰는 에셋 ${usage?.assets.length ?? '…'} · 게임 ${usage?.profiles.length ?? '…'}`}</p>
+            <p className="sub">{`${saved.version}판 · ${saved.colors.length}색`}</p>
           </div>
         </div>
         {/* 리뷰 2: closed while a save runs, so nothing typed then is replaced by the saved answer. */}
@@ -258,47 +252,32 @@ export function PaletteEditor({ root, paletteId, assets, onBack, onLibrary }: {
               <input type="color" aria-label="색 고르기" value={current ?? '#000000'} onChange={(e) => changeText(e.target.value)} />
               <input className="input mono" aria-label="색 값" placeholder="#rrggbb" value={text} onChange={(e) => changeText(e.target.value)} />
             </div>
-            <p className="hint why-slot">{text && textWhy ? textWhy : `쓰는 에셋 ${usingPicked}개`}</p>
+            {text && textWhy ? <p className="hint">{textWhy}</p> : null}
             <div className="pal-picked-row">
               <button type="button" className="btn btn-sm" disabled={picked === 0} onClick={() => move(picked, picked - 1)}>앞으로</button>
               <button type="button" className="btn btn-sm" disabled={picked === colors.length - 1} onClick={() => move(picked, picked + 1)}>뒤로</button>
               <button type="button" className="btn btn-sm" disabled={colors.length <= MIN_COLORS} onClick={remove}>이 색 빼기</button>
             </div>
-            <p className="hint why-slot">{colors.length <= MIN_COLORS ? `최소 ${MIN_COLORS}색` : ' '}</p>
+            {colors.length <= MIN_COLORS ? <p className="hint">{`최소 ${MIN_COLORS}색`}</p> : null}
           </section>
         </div>
         </fieldset>
-        <section className="card" aria-label="이 팔레트를 쓰는 에셋">
-          <h2>이 팔레트를 쓰는 에셋</h2>
-          {usage && usage.assets.length === 0 ? <p className="hint">쓰는 에셋 없음</p> : null}
-          <div className="pal-assets">
-            {(usage?.assets ?? []).map((a) => {
-              const row = rowOf(a.assetId)
-              const scale = row?.preview && row.previewSize ? fitScale(row.previewSize, THUMB) : 0
-              return (
-                <div key={a.assetId} className="pal-asset">
-                  <div className="thumb">{row?.preview && row.previewSize ? <img src={row.preview} alt="" width={row.previewSize.width * scale} height={row.previewSize.height * scale} /> : '그림 없음'}</div>
-                  <span>{a.name}</span>
-                  <span className="hint">{a.version === saved.version ? `${a.version}판 기준` : `${a.version}판 기준 · 지금 ${saved.version}판`}</span>
-                </div>
-              )
-            })}
-          </div>
-        </section>
         <div className="pal-actions">
           <button type="button" className="btn" disabled={busy || dirty} onClick={() => void exportGpl()}>.gpl 내보내기</button>
-          <span className="hint pal-export-why">{dirty ? '저장 먼저' : ''}</span>
-          <button type="button" className="btn pal-remove" disabled={busy || readingUsage} onClick={() => void removePalette()}>{removing ? '모든 판 지우기' : '팔레트 지우기'}</button>
-          <span className="pal-spacer" />
+          <button type="button" className="btn pal-remove" disabled={busy || readingUsage || hasEdits} onClick={() => void removePalette()}>{removing ? '모든 판 지우기' : '팔레트 지우기'}</button>
+          <span className="pal-spacer hint">{dirty ? '저장 먼저' : ''}</span>
           <button type="button" className="btn" onClick={() => leave(onBack)}>취소</button>
           <button type="button" className="btn-primary pal-save" disabled={saveWhy !== null} onClick={() => void save()}>{saveLabel}</button>
         </div>
-        <div className="pal-retry">
-          <button type="button" className="btn" disabled={busy || readingUsage} onClick={() => { setRemoving(false); setUsageReads((n) => n + 1) }}>쓰는 곳 다시 읽기</button>
-          {usageError ? <details><summary>오류 상세</summary><p className="hint">{usageError}</p></details> : null}
-        </div>
         <p className={problem ? 'hint hint-warn pal-note' : 'hint pal-note'} role="status">{note}</p>
+        {blockedUsage && <div className="pal-retry">
+          <button type="button" className="btn" disabled={busy || readingUsage} onClick={() => {
+            setRemoving(false)
+            setUsageReads((n) => n + 1)
+          }}>쓰는 곳 다시 확인</button>
+          {usageError ? <p className="hint hint-warn" role="status">{usageError}</p> : null}
+        </div>}
       </main>
-    </div>
+    </LibraryEditorFrame>
   )
 }

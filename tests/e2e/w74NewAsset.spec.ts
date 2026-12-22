@@ -314,7 +314,7 @@ test('N03a PNG와 네 방향 12컷을 가져와 확정하고 다시 열기', asy
         await test.step(name, async () => {
           await chooseFile(app, path)
           await openNewAsset(page)
-          await button(page, '가져온 그림 세트').click()
+          await button(page, '내 그림 가져오기').click()
           await button(page, picker).click()
           await expect(page.locator('.new-screen')).toContainText(path.split('/').at(-1)!)
           await button(page, '그림 세트 가져오기').click()
@@ -323,6 +323,30 @@ test('N03a PNG와 네 방향 12컷을 가져와 확정하고 다시 열기', asy
           const cuts = counts.reduce<number>((total, count) => total + count, 0)
           const importStatus = page.locator('.stage-side').getByRole('status').filter({ hasText: /^가져온 그림 · / })
           await expect(importStatus).toHaveText(`가져온 그림 · 방향 ${counts.length} · 컷 ${cuts}장`)
+          if (name === '한 장') {
+            if (process.env.W102_SHOTS) await page.screenshot({ path: join(process.env.W102_SHOTS, 'picture-set-draft.png') })
+            await app.evaluate(({ dialog }) => {
+              dialog.showOpenDialog = async () => { throw new Error('교체를 거절한 뒤 파일 선택 창을 열었습니다') }
+            })
+            for (const replacement of ['PNG 고르기', '폴더 고르기']) {
+              const asking = page.waitForEvent('dialog')
+              const clicking = button(page, replacement).click()
+              const dialog = await asking
+              expect(dialog.type()).toBe('confirm')
+              expect(dialog.message()).toContain('작업본의 그림을 바꿀까요?')
+              await dialog.dismiss()
+              await clicking
+              await expect(importStatus).toHaveText('가져온 그림 · 방향 1 · 컷 1장')
+            }
+            await chooseFile(app, files.folder)
+            page.once('dialog', (dialog) => void dialog.accept())
+            await button(page, '폴더 고르기').click()
+            await expect(importStatus).toHaveText('가져온 그림 · 방향 4 · 컷 12장')
+            await chooseFile(app, files.single)
+            page.once('dialog', (dialog) => void dialog.accept())
+            await button(page, 'PNG 고르기').click()
+            await expect(importStatus).toHaveText('가져온 그림 · 방향 1 · 컷 1장')
+          }
           const confirm = button(page, /1판.*확정|확정.*1판/)
           await expect(confirm).toBeEnabled()
           await confirm.click()

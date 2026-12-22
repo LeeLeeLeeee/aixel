@@ -11,7 +11,7 @@ import { elapsedText, queueText, workerLabel } from '../stage/words'
 /** U2 (27): what the top bar's run list needs from the app: the screen a run belongs to, and names to show. */
 export interface RunNav {
   open: (entry: Pick<RunView, 'target'> & { showResult?: boolean; blockCandidate?: boolean }) => void
-  actions: MotionAction[]
+  actions: MotionAction[] | null
   /** M28: a body sketch run opens the library's 몸 틀 card at that sketch. */
   openSketch: (sketchId: string) => void
   nameOf: (assetId: string) => string
@@ -27,7 +27,7 @@ export const MOTION_ACTION_WORDS: Record<MotionAction['kind'], string> = {
 
 const noActions: MotionAction[] = []
 
-export function useMotionActions(root: string | null): MotionAction[] {
+export function useMotionActions(root: string | null): MotionAction[] | null {
   const [snapshot, setSnapshot] = useState<{ root: string; items: MotionAction[] } | null>(null)
   useEffect(() => {
     if (!root) return
@@ -40,7 +40,9 @@ export function useMotionActions(root: string | null): MotionAction[] {
       timer = setTimeout(() => {
         void window.aixelMotions.actions(root).then((items) => {
           if (live && request === revision) setSnapshot({ root, items })
-        }, () => undefined)
+        }, () => {
+          if (live && request === revision) setSnapshot((current) => current?.root === root ? current : { root, items: noActions })
+        })
       }, 100)
     }
     const offMotion = window.aixelMotions.onActionsChanged(read)
@@ -57,7 +59,7 @@ export function useMotionActions(root: string | null): MotionAction[] {
       window.removeEventListener('focus', read)
     }
   }, [root])
-  return snapshot?.root === root ? snapshot.items : noActions
+  return snapshot?.root === root ? snapshot.items : null
 }
 
 

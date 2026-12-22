@@ -8,13 +8,14 @@ import { createCharacter, openStage } from '../../src/core/stages'
 import { readCharacterTasks } from '../../src/core/stages/characterTasks'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { confirmPoseTask, preparePose } from '../../src/core/stages/poseTaskWork'
+import { EDITOR_IPC } from '../../src/shared/api'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { StageStore } from '../../src/core/stage'
 import { readCharacterSpec, writeCharacterSpec } from '../../src/core/stages/character'
 import { motionStageId } from '../../src/core/stages/motions'
 import { colorsOf } from '../fixtures/rigCharacter'
 import { tallCopy } from './w81AssetFixture'
-import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
+import { pauseIpc, prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { button, launchTaskApp, openPage, pixelReady, spirit, workDir } from './w74Tasks'
 import { requirePrereqs } from './prereqs'
 
@@ -36,7 +37,7 @@ for (const { camera, base, waiting } of [
       asset.meta.directionSet = camera === 'side' ? undefined : camera
       asset.meta.directionParts = []
       await saveAssetMeta(asset)
-      await open(async page => {
+      await open(async (page, app) => {
         await page.getByRole('button', { name: '톨', exact: true }).first().click()
         const next = page.locator('.ws-next')
         const step = page.locator('button.ws-tab[data-tab="stand"]')
@@ -51,7 +52,15 @@ for (const { camera, base, waiting } of [
           await page.getByText('틀 ▾', { exact: true }).click()
           await page.locator('.ws-map [data-tab=touch]').click()
           await expect(next).toHaveText('서 있기 만들기')
-          await next.click()
+          const restore = await pauseIpc(app, EDITOR_IPC.open, { all: true })
+          try {
+            await next.click()
+            await restore.wait()
+            await expect(page.getByText('작업본 읽는 중…', { exact: true })).toBeVisible()
+            await expect(page.getByLabel('동작 이름', { exact: true })).toBeHidden()
+          } finally {
+            await restore.resume()
+          }
         } else {
           await step.click()
         }

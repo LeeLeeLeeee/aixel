@@ -442,6 +442,7 @@ option {
 }
 .lib-filters {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   margin-bottom: 12px;
@@ -530,9 +531,9 @@ input.step-chips-type {
   flex-wrap: wrap;
   gap: 8px;
 }
-.lib-search {
-  width: 180px;
-}
+.lib-list-options { display: flex; flex-wrap: wrap; gap: 8px; }
+.lib-list-options > select { width: 126px; }
+.lib-list-options > .lib-search { width: 144px; }
 .lib-profile-issue > summary { width: fit-content; cursor: pointer; }
 .lib-profile-issue > div { overflow-wrap: anywhere; }
 .lib-state .chip {
@@ -933,6 +934,8 @@ input.step-chips-type {
 .pal-edit { display: flex; gap: 16px; align-items: stretch; }
 .pal-colors { flex: 1; }
 .pal-picked { width: 280px; flex: none; }
+.pal-picked .hint { margin: 4px 0 0; }
+.pal-picked-row + .pal-picked-row { margin-top: 8px; }
 .pal-swatches { grid-template-columns: repeat(auto-fill, 36px); align-content: start; min-height: 76px; }
 .pal-swatches .ed-swatch { width: 36px; height: 36px; }
 .pal-add { background: #262626; color: #d4d4d4; font-size: 14px; line-height: 20px; text-align: center; }
@@ -940,18 +943,19 @@ input.step-chips-type {
 .pal-picked-row { display: flex; gap: 8px; align-items: center; }
 .pal-picked-row input[type='color'] { width: 40px; height: 36px; padding: 0; border: 0; background: none; }
 .pal-picked-row .input { width: 120px; }
-.pal-assets { display: flex; flex-wrap: wrap; gap: 12px; min-height: 72px; }
-.pal-asset { display: flex; flex-direction: column; gap: 2px; width: 112px; font-size: 13px; }
 .pal-actions { display: flex; gap: 8px; align-items: center; }
 .pal-spacer { flex: 1; }
-.pal-export-why { min-width: 5em; }
 .pal-save { width: 200px; height: 36px; }
 .pal-actions .pal-remove { min-width: 10em; }
 .pal-retry { align-self: flex-start; }
-.pal-note { min-height: 2.8em; margin: 0; }
+.pal-note { margin: 0; }
 .pal-fields { display: flex; flex-direction: column; gap: 16px; border: 0; padding: 0; margin: 0; min-width: 0; }
 
 /* M36a 「aixel에서 열기」: what an open request from the game could not do, over the screen (nothing moves). */
+.open-request-confirm { color: inherit; }
+.open-request-confirm::backdrop { background: #0008; }
+.open-request-confirm p { margin: 0 0 12px; }
+.open-request-confirm div { display: flex; gap: 8px; }
 .open-note {
   position: fixed;
   right: 16px;

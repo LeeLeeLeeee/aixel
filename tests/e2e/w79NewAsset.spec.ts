@@ -152,7 +152,7 @@ test('게임 기본 화풍의 과거 판, 자세 참고, 붙여넣기, 화풍 �
       await backToLibrary(page)
       await openNewAsset(page)
       await expect(page.getByLabel('마네킹 자세 참고')).not.toBeChecked()
-      for (const method of ['가져온 그림 세트', '3D']) {
+      for (const method of ['내 그림 가져오기', '3D']) {
         await button(page, method).click()
         await expect(styleButton(page)).toBeDisabled()
         await expect(styleButton(page)).toContainText('고르지 않음')

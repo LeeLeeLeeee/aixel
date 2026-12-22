@@ -67,11 +67,11 @@ describe('W65a 묶음·타일셋에 들어간 항목은 따로 보내지 않음'
   it('「안 보낸 판 보내기」는 묶음·타일셋에 들어간 판만 빼고, 그 뒤 확정한 새 판은 보낸다', () => {
     const row = (assetId: string, includedVersions?: number[]): AssetRow => ({
       assetId, name: assetId, kindLabel: '', methodLabel: '', stageLabel: '', migrationState: null, stateText: '', exportText: '',
-      exportDate: null, preview: null, previewSize: null, problem: null,
+      createdAt: null, exportDate: null, preview: null, previewSize: null, problem: null,
       ...(includedVersions && { includedIn: ['묶음 불덩이 안'], includedVersions })
     })
     const library: LibraryView = {
-      root: '/lib', name: '시험', libraryId: 'x', assets: [row('torch'), row('stone', [1]), row('spark', [1]), row('spark2', [1])]
+      root: '/lib', name: '시험', libraryId: 'x', effectSets: [], assets: [row('torch'), row('stone', [1]), row('spark', [1]), row('spark2', [1])]
     }
     const latest = (version: number) => [{ def: { id: '04-touch' }, versions: [{ version, exported: false }] } as unknown as StageView]
     const views = new Map([['torch', latest(1)], ['stone', latest(1)], ['spark', latest(1)], ['spark2', latest(2)]])

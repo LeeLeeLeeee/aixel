@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { STYLE_LABEL } from '../../shared/effects/params'
 import type { EffectStyle } from '../../shared/effects/types'
 import type { StartShape, StartShapeReply } from '../../shared/startShapes'
-import { TopBar } from '../common/TopBar'
+import { LibraryEditorFrame } from '../library/LibraryEditorFrame'
 import { EffectThumb } from './EffectThumb'
 import { valueStageEffect } from './valueStageEffect'
 import './effectSet.css'
@@ -56,9 +56,18 @@ export function StartShapesScreen({ root, onBack }: { root: string; onBack: () =
   }
   const index = shape && list ? list.indexOf(shape) : -1
 
+  const leave = (open: () => void): boolean => {
+    const dirty = shape && !shape.builtin && name.trim() !== shape.name
+    if (busy || (dirty && !window.confirm('저장하지 않은 시작 모양 이름을 버릴까요?'))) return false
+    open()
+    return true
+  }
+  const close = (): void => { leave(onBack) }
+
   return (
-    <div className="app">
-      <TopBar crumbs={[{ label: '새 에셋 만들기', onClick: onBack }, { label: '시작 모양' }]} root={root} />
+    <LibraryEditorFrame onLeave={leave} top={{ crumbs: [
+      { label: '새 에셋 만들기', onClick: close }, { label: '시작 모양' }
+    ], root }}>
       <main className="start-shapes-main">
         <section className="card start-shapes-list" aria-label="시작 모양 목록">
           <div className="value-candidate-row">
@@ -69,7 +78,7 @@ export function StartShapesScreen({ root, onBack }: { root: string; onBack: () =
           {list?.length === 0 ? (
             <div className="value-candidate-row">
               <span className="hint">시작 모양 없음</span>
-              <button type="button" className="btn" onClick={onBack}>새 에셋 만들기로 돌아가기</button>
+              <button type="button" className="btn" onClick={close}>새 에셋 만들기로 돌아가기</button>
             </div>
           ) : null}
           {(list ?? []).map((s, i) => (
@@ -108,6 +117,6 @@ export function StartShapesScreen({ root, onBack }: { root: string; onBack: () =
           </section>
         </div>
       </main>
-    </div>
+    </LibraryEditorFrame>
   )
 }

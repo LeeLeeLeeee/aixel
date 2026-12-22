@@ -33,6 +33,7 @@ const STAGE_LABELS: Record<string, string> = {
 /** One row of the library list: everything in words, nothing that needs a colour to understand. */
 export interface AssetSummary {
   assetId: string
+  createdAt: string | null
   name: string
   kind: AssetKind
   method: string
@@ -133,8 +134,10 @@ export async function summarizeAssets(lib: Library): Promise<AssetSummary[]> {
 }
 
 async function summarize(lib: Library, assetId: string, include: (id: string, label: string, versions: number[]) => void): Promise<AssetSummary> {
+  let createdAt: string | null = null
   try {
     const asset = await openAsset(lib, assetId)
+    createdAt = asset.meta.createdAt
     return await withTaskGraphLock(asset, async () => {
       for (const { assetId: id, versions } of await tilesetMaterials(asset)) include(id, tilesetLabel(asset.meta.name), versions)
       const method = getMethod(asset.meta.method)
@@ -167,6 +170,7 @@ async function summarize(lib: Library, assetId: string, include: (id: string, la
         }))
       return {
         assetId,
+        createdAt,
         name: asset.meta.name,
         kind: asset.meta.kind,
         method: method.id,
@@ -194,6 +198,7 @@ async function summarize(lib: Library, assetId: string, include: (id: string, la
   } catch (error) {
     return {
       assetId,
+      createdAt,
       name: assetId,
       kind: 'character',
       method: '?',

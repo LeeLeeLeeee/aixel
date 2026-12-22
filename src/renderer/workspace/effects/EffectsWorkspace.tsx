@@ -2,12 +2,15 @@ import { DesignReferenceButton, useDesignReference } from '../../common/DesignRe
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { EditorResult, EditorView } from '../../../shared/editor'
 import { DEFAULT_PREVIEW, EFFECT_MAX_CUTS, type EffectCutMarks, type EffectFramesView, type EffectPreview, type StageCharacter, type StageMotion, type StageTileset } from '../../../shared/effectStage'
+import type { PathRef } from '../../../shared/effects/paths'
 import { EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE } from '../../../shared/kinds'
 import type { RunChoice, RunView } from '../../../shared/runs'
 import type { StageResult, StageView } from '../../../shared/stages'
 import { IconButton } from '../../common/IconButton'
 import { RunChoiceFields, saveTool, useRunChoice } from '../../common/RunChoice'
 import { EffectSendDialog } from '../../effects/EffectSendDialog'
+import { PathPicker } from '../../effects/PathCard'
+import { openPathEditor } from '../../effects/pathNav'
 import { cutStartMs, seamOrder } from '../../effects/previewScene'
 import { usePreview } from '../../layers/EffectLayerStage'
 import { WorkspaceFrame } from '../WorkspaceFrame'
@@ -79,6 +82,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   const [countHash, setCountHash] = useState<string | null>(null)
   const [wholeRequest, setWholeRequest] = useState<{ hash: string | null } | null>(null)
   const [sending, setSending] = useState<{ gameId?: string } | null>(null)
+  const [pickingPath, setPickingPath] = useState(false)
   const [editing, setEditing] = useState(false)
   const editingRef = useRef(false)
   const run = useEffectWorkspaceRuns({ target, frames: framesStage, finish: finishStage, runs, applyStage, note: setMessage })
@@ -310,6 +314,17 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   const floorTiles = floor.kind === 'tileset' ? tilesets.find(({ assetId: id }) => id === floor.assetId) : undefined
   const finishVersion = finishStage.versions.at(-1)
   const finishStep = stageId === EFFECT_FINISH_STAGE
+  const guideTarget = { kind: 'frameGuide', assetId, name: assetName } as const
+  async function attachGuide(ref: PathRef): Promise<void> {
+    const problem = await edit(async () => {
+      const attached = await window.aixelEffectPath.attach(root, ref, guideTarget)
+      if (!attached.ok) throw new Error(attached.error)
+      const editor = await window.aixelEditor.openEditor(target)
+      return editor.ok ? { ...editor, message: '경로를 밑그림으로 붙였습니다.' } : editor
+    })
+    if (problem) throw new Error(problem)
+    setPickingPath(false)
+  }
   const undo = { id: 'undo', label: '되돌리기', disabledWhy: readOnly || !view?.canUndo ? '되돌릴 편집이 없습니다.' : null,
     run: () => void edit(() => window.aixelEditor.editorUndo(target)) }
   const redoEdit = { id: 'redo', label: '다시 하기', disabledWhy: readOnly || !view?.canRedo ? '다시 할 편집이 없습니다.' : null,
@@ -356,7 +371,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
       { id: 'frames', label: '프레임', status: finishStep ? '끝' : '지금', current: !finishStep, open: () => onStage(EFFECT_FRAMES_STAGE) },
       { id: 'finish', label: '마무리', status: run.complete ? '끝' : '남음', current: finishStep, open: () => onStage(EFFECT_FINISH_STAGE) }
     ] }]}
-    state={status} next={next} toolWidth={730}
+    state={status} next={next} toolWidth={finishStep ? 730 : 840}
     bar={<>
       {/* 한 자리, 세 가지: 「캐릭터 참고」 줄을 고르면 그 줄의 장면(공격자 · 시작 컷 · 보는 쪽), 비교 중이면 비교 방식, 아니면 고른 컷의 조작. */}
       <div className="fx-slot">{showReferenceRow ? <>
@@ -411,6 +426,8 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
         : current ? <span className="fx-prior-status" role="status">이전 컷 없음</span> : null}
       {cutActive && run.cutRun ? <button type="button" className="ws-btn" disabled={run.busy}
         onClick={() => void run.cancel(run.cutRun!)}>그만두기</button> : null}
+      {!finishStep ? <button type="button" className="ws-btn" disabled={readOnly}
+        onClick={() => setPickingPath(true)}>경로 고르기</button> : null}
       {!cutActive && !cutWaiting && workCuts[0]?.visibleDrawing && workCuts.slice(1).every(({ blank }) => blank)
         ? <button type="button" className="ws-btn" disabled={readOnly} onClick={openWhole}>전체 컷 요청</button> : null}
       {cutWaiting && run.cutRun ? <div className="fx-candidate-actions">
@@ -475,6 +492,10 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
       ]} />}
     checks={checks} onCheck={(check) => { if (check.spot?.frameId) select(check.spot.frameId) }} undo={undo} redo={redoEdit}
     note={staleFinish ? '마무리를 실행한 뒤 확정한 프레임 판이 바뀌었습니다.' : failures || candidateBlocked || previewProblem || message} info={frames && shown ? `${frames.width} × ${frames.height} · ${scale}배 · 컷 ${shownIndex + 1} · ${shown.durationMs}ms` : ''}>
+    {pickingPath ? <PathPicker root={root} use="effectShape" onClose={() => setPickingPath(false)}
+      onPick={attachGuide}
+      onEdit={(open) => openPathEditor({ open, target: guideTarget })}
+      onNew={(use) => openPathEditor({ use, target: guideTarget })} /> : null}
     {wholeRequest ? <WholeCutsDialog busy={run.busy} message={message} onClose={() => setWholeRequest(null)}
       onRequest={async (reason, choice) => {
         if (await run.request({ kind: 'restart', reason: reason || null }, choice, wholeRequest.hash)) setWholeRequest(null)

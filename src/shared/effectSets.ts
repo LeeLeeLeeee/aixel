@@ -47,6 +47,7 @@ export interface EffectSetFile {
   template?: SetTemplateId
   /** 색 변형으로 만든 묶음: 원본 묶음과 그 판, 그때의 이름. 원본을 고쳐도 따라 바뀌지 않습니다. */
   variantOf?: { setId: string; version: number; name: string }
+  createdAt: string
   updatedAt: string
 }
 
@@ -115,7 +116,10 @@ export interface EffectSetSummary {
   version: number
   filled: number
   newer: number
+  changed: boolean
+  blocked: number
   variantOf: string | null
+  createdAt: string
   updatedAt: string
   sent: SetSent | null
 }

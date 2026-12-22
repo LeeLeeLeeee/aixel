@@ -7,13 +7,14 @@ import {
 import { effectColors, recolorEffect, swapMap } from '../../shared/effectTemplates'
 import type { PathListItem } from '../../shared/effectPaths'
 import type { StartShape } from '../../shared/startShapes'
-import { TopBar } from '../common/TopBar'
+import { LibraryEditorFrame } from '../library/LibraryEditorFrame'
 import { EffectSendDialog } from './EffectSendDialog'
 import { EffectStageHost } from './EffectStage'
 import { EffectThumb, useLoadedImages } from './EffectThumb'
+import { PathPicker } from './PathCard'
 import { openPathEditor } from './pathNav'
 import { buildSetSequence, frameImages, phaseStageEffect, sequenceCaption, travelOf } from './setSequence'
-import type { TimedPoint } from '../../shared/effects/paths'
+import type { PathRef, PathUse, TimedPoint } from '../../shared/effects/paths'
 import './effectSet.css'
 
 const METHOD_WORDS = { values: '값', frames: '그림', layers: '레이어' } as const
@@ -52,12 +53,19 @@ export function EffectSetScreen(props: EffectSetScreenProps): React.JSX.Element 
   const reload = (): void => void act(window.aixelEffectSets.read(root, setId))
   useEffect(reload, [root, setId])
 
+  const leave = (open: () => void): boolean => {
+    // Phase edits are already written to the working copy.
+    if (busy) return false
+    open()
+    return true
+  }
+  const close = (): void => { leave(onBack) }
+
   if (!view) {
     return (
-      <div className="app">
-        <TopBar crumbs={[{ label: '라이브러리', onClick: onBack }, { label: '스킬 그림 묶음' }]} root={root} />
+      <LibraryEditorFrame onLeave={leave} top={{ root, crumbs: [{ label: '라이브러리', onClick: close }, { label: '스킬 그림 묶음' }] }}>
         <main className="page"><p className="hint">{error ? `묶음을 읽지 못했습니다 · ${error}` : '묶음 읽는 중'}</p></main>
-      </div>
+      </LibraryEditorFrame>
     )
   }
 
@@ -71,8 +79,9 @@ export function EffectSetScreen(props: EffectSetScreenProps): React.JSX.Element 
   const sentNow = view.sent?.current === true
 
   return (
-    <div className="app effect-set-screen">
-      <TopBar crumbs={[{ label: '라이브러리', onClick: onBack }, { label: file.name }, { label: '스킬 그림 묶음' }]} root={root} />
+    <LibraryEditorFrame className="effect-set-screen" onLeave={leave} top={{ root, crumbs: [
+      { label: '라이브러리', onClick: close }, { label: file.name }, { label: '스킬 그림 묶음' }
+    ] }}>
       <div className="effect-set-head">
         <button type="button" className="btn" disabled={busy || !view.canUndo} onClick={() => void act(window.aixelEffectSets.undo(root, setId))}>되돌리기</button>
         <button type="button" className="btn" disabled={busy || !view.canRedo} onClick={() => void act(window.aixelEffectSets.redo(root, setId))}>다시 하기</button>
@@ -118,7 +127,7 @@ export function EffectSetScreen(props: EffectSetScreenProps): React.JSX.Element 
           onClose={() => setSending(false)}
           onEdit={(assetId) => { setSending(false); props.onEdit(assetId) }} onSent={reload} />
       ) : null}
-    </div>
+    </LibraryEditorFrame>
   )
 }
 
@@ -201,37 +210,29 @@ function TravelPath({ root, setId, setName, phase: p, busy, onAct }: {
 }): React.JSX.Element {
   const [paths, setPaths] = useState<PathListItem[] | null>(null)
   const [picking, setPicking] = useState(false)
-  const [pick, setPick] = useState('')
   const path = p.ref?.path ?? null
   useEffect(() => {
     if (!path && !picking) return
     void window.aixelEffectPath.list(root).then((r) => setPaths(r.ok ? r.value.paths : []))
   }, [root, path?.pathId, picking])
-  // Projectile paths first: they are the ones drawn for 날아감.
-  const listed = [...(paths ?? [])].sort((a, b) => Number(b.use === 'projectile') - Number(a.use === 'projectile'))
   const name = path ? paths?.find((x) => x.pathId === path.pathId)?.name ?? '경로' : null
-  const put = async (): Promise<void> => {
-    const chosen = listed.find((x) => x.pathId === pick)
-    if (!chosen) return
-    await onAct(window.aixelEffectSets.setTravelPath(root, setId, { pathId: chosen.pathId, revision: chosen.revision }))
+  const put = async (ref: PathRef): Promise<void> => {
+    const result = await window.aixelEffectSets.setTravelPath(root, setId, ref)
+    if (!result.ok) throw new Error(result.error)
+    await onAct(Promise.resolve(result))
     setPicking(false)
+  }
+  const draw = (use: PathUse, open?: PathRef): void => {
+    setPicking(false)
+    openPathEditor({ use, open, target: { kind: 'setTravel', setId, name: setName } })
   }
   return (
     <div className="effect-phase-path">
       <span className="hint" data-testid="travel-path">길 · {path ? `${name} ${path.revision}판` : '곧게'}</span>
-      <button type="button" className="btn" disabled={!p.ref} aria-pressed={picking} onClick={() => { setPicking(!picking); setPick('') }}>길 고르기</button>
-      <button type="button" className="btn" disabled={!p.ref}
-        onClick={() => openPathEditor({ use: 'projectile', open: path, target: { kind: 'setTravel', setId, name: setName } })}>{path ? '길 고치기' : '길 그리기'}</button>
+      <button type="button" className="btn" disabled={busy} onClick={() => setPicking(true)}>경로 고르기</button>
       {path ? <button type="button" className="btn" disabled={busy} onClick={() => void onAct(window.aixelEffectSets.setTravelPath(root, setId, null))}>곧게로 되돌리기</button> : null}
-      {picking ? (
-        <div className="effect-phase-pick">
-          <select className="input input-sm" aria-label="날아감 길" value={pick} onChange={(e) => setPick(e.target.value)}>
-            <option value="">{paths === null ? '읽는 중' : listed.length ? '경로 고르기' : '저장한 경로가 없습니다'}</option>
-            {listed.map((x) => <option key={x.pathId} value={x.pathId}>{x.name} · {x.revision}판{x.use === 'projectile' ? ' · 투사체' : ''}</option>)}
-          </select>
-          <button type="button" className="btn" disabled={busy || !pick} onClick={() => void put()}>이 길 쓰기</button>
-        </div>
-      ) : null}
+      {picking ? <PathPicker root={root} use="projectile" onClose={() => setPicking(false)}
+        onPick={put} onNew={draw} onEdit={(ref) => draw('projectile', ref)} /> : null}
       <span className="hint">{path ? '미리 보기 전용 · 길은 안내로 보냄' : '미리 보기 전용'}</span>
     </div>
   )

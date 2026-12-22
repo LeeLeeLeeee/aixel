@@ -57,10 +57,13 @@ async function withVersionedSet(work: (page: Page, app: Awaited<ReturnType<typeo
 }
 
 async function openSet(page: Page): Promise<void> {
-  await page.getByRole('tab', { name: '스킬 그림 묶음', exact: true }).click()
-  const card = page.getByRole('region', { name: '스킬 그림 묶음' })
-  await expect(card.getByText('1판 · 단계 3/4 · 안 보냄 · 새 판 있음 1')).toBeVisible()
-  await card.getByRole('button', { name: '불덩이', exact: true }).click()
+  const row = page.getByRole('row').filter({ has: page.getByRole('button', { name: '불덩이', exact: true }) })
+  await expect(row).toContainText('스킬 그림 묶음')
+  await expect(row).toContainText('단계 3/4')
+  await expect(row).toContainText('1판')
+  await expect(row).toContainText('안 보냄')
+  await expect(row).toContainText('새 판 있음 1개')
+  await row.getByRole('button', { name: '불덩이', exact: true }).click()
 }
 
 test('스킬 그림 묶음: 1280×760에서 125%로 확대해도 단계 명령을 쓸 수 있다', async () => {
@@ -157,7 +160,7 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
       await page.setViewportSize({ width, height })
       await shot(page, `m33c-set-${width}`)
       for (const control of [phaseStrip, canvas, save, send, travel.getByRole('button', { name: '편집', exact: true }),
-        travel.getByRole('button', { name: '길 그리기', exact: true })]) {
+        travel.getByRole('button', { name: '경로 고르기', exact: true })]) {
         await expect(control).toBeInViewport({ ratio: 1 })
       }
       const stage = await box(canvas)
@@ -228,9 +231,11 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
     await expect(head).toHaveText('스킬 그림 묶음 · 2판 · 템플릿 「불덩이」에서 시작')
 
     // 날아감 길: 저장한 경로를 고르면 그 이름이 적히고, 「곧게로 되돌리기」로 돌아간다.
-    await travel.getByRole('button', { name: '길 고르기', exact: true }).click()
-    await travel.getByLabel('날아감 길').selectOption({ label: '포물선 · 1판 · 투사체' })
-    await travel.getByRole('button', { name: '이 길 쓰기', exact: true }).click()
+    await travel.getByRole('button', { name: '경로 고르기', exact: true }).click()
+    const picker = page.getByRole('dialog', { name: '경로 고르기' })
+    await picker.getByRole('button', { name: '포물선', exact: true }).click()
+    await shot(page, 'path-picker-travel')
+    await picker.getByRole('button', { name: '이 경로 쓰기', exact: true }).click()
     await expect(travel.getByTestId('travel-path')).toHaveText('길 · 포물선 1판')
     // 이어 보기는 길로 날고, 비행 거리와 시간은 길에서 온다.
     await expect(preview.locator('.effect-set-strip span')).toHaveText(['시전 320ms', '날아감 500ms', '맞음 380ms'])
@@ -258,14 +263,16 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
     await expect(endTab).toContainText('불덩이 사라짐')
     await expect(preview.locator('.effect-set-strip span')).toHaveText(['시전 320ms', '날아감 600ms', '맞음 380ms', '사라짐 420ms'])
 
-    // 묶음 색 변형: a new set 「원본: 불덩이」 opens.
-    await page.setViewportSize({ width: 1280, height: 760 })
+    // 묶음 색 변형: a shorter window exercises scrolling the details under the pinned preview.
+    await page.setViewportSize({ width: 1280, height: 680 })
     await page.getByText('묶음 색 변형 만들기').click()
     const variant = page.getByRole('region', { name: '묶음 색 변형' })
     await expect(variant.getByRole('button', { name: '→ 그림자', exact: true })).toHaveCount(0)
     await variant.getByRole('button', { name: '→ 얼음', exact: true }).click()
     await variant.getByLabel('새 묶음 이름').fill('얼음덩이')
-    await expect.poll(() => page.locator('.effect-set-details').evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
+    const details = page.locator('.effect-set-details')
+    await details.evaluate((element) => element.scrollTo(0, element.scrollHeight))
+    await expect.poll(() => details.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
     for (const control of [canvas, save, send]) await expect(control).toBeInViewport({ ratio: 1 })
     await shot(page, 'm33c-set-scrolled-1280')
     await variant.getByRole('button', { name: '얼음덩이 만들기', exact: true }).click()
@@ -275,7 +282,7 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
 
     // 시작 모양 관리: 기본은 지우지 못하고, 복제한 것은 바로 아래에서 이름을 바꾸고 올린다.
     await page.getByRole('button', { name: '라이브러리', exact: true }).first().click()
-    await page.getByRole('tab', { name: '스킬 그림 묶음', exact: true }).click()
+    await expect(page.getByRole('tab', { name: /^에셋 / })).toHaveAttribute('aria-selected', 'true')
     await expect(page.getByRole('button', { name: '시작 모양 관리' })).toHaveCount(0)
     await openNewAsset(page)
     for (const name of ['이펙트', '값으로 만들기', '템플릿에서 시작', '시작 모양 관리']) {
@@ -293,7 +300,9 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
     await picked.getByRole('button', { name: '위로', exact: true }).click()
     await expect(list.locator('.start-shape-row').first()).toContainText('1 큰 고리 ← 고름')
     await expect(list.locator('.start-shape-row').first()).toContainText('내가 만듦')
+    await page.setViewportSize({ width: 1440, height: 900 })
     await shot(page, 'm33c-start-shapes')
+    if (process.env.W102_SHOTS) await page.screenshot({ path: join(process.env.W102_SHOTS, 'a-start-shapes.png') })
 
     await expect(page.getByText('시작 모양으로 저장', { exact: true })).toHaveCount(0)
     const removeShape = picked.getByRole('button', { name: '지우기', exact: true })

@@ -84,7 +84,7 @@ test('palette card and editor: v2 after a color edit, same version on a rename, 
     expect(version).toBe(2)
     await writeFile(request, JSON.stringify({ ...spec, palette: { paletteId, version, colors } }, null, 2))
     await card.getByRole('button', { name: '숲 팔레트' }).click()
-    await expect(page.getByRole('region', { name: '이 팔레트를 쓰는 에셋' })).toContainText('기사')
+    await expect(page.getByRole('button', { name: '쓰는 곳 다시 확인' })).toHaveCount(0)
     await page.getByRole('button', { name: '팔레트 지우기' }).click()
     await expect(note).toContainText('기사 2판')
     await expect(page.getByRole('button', { name: '모든 판 지우기' })).toHaveCount(0)

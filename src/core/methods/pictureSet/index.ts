@@ -1,4 +1,4 @@
-import type { PictureSet, PictureSetDirection } from '../../../shared/assetInputs'
+import { PICTURE_SET_LABEL, type PictureSet, type PictureSetDirection } from '../../../shared/assetInputs'
 import { isBlobRef } from '../../blobs'
 import { asArray, asBool, asInt, asRecord } from '../../json'
 import type { DrawingMethod } from '../../method'
@@ -60,7 +60,7 @@ export function parsePictureSet(value: unknown): PictureSet {
 
 export const pictureSetMethod: DrawingMethod<PictureSet> = {
   id: PICTURE_SET_METHOD,
-  label: '가져온 그림 세트',
+  label: PICTURE_SET_LABEL,
   exportStage: PICTURE_SET_STAGE,
   graph: (asset) => ({
     kind: asset.meta.kind, method: PICTURE_SET_METHOD, exportStage: PICTURE_SET_STAGE,

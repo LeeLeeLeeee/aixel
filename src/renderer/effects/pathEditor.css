@@ -1,35 +1,49 @@
-/* 글이 바뀌는 칸은 자리를 잡아 두어 재생과 그리기 중 화면이 밀리지 않습니다. */
-/* W74 e2eA: the page fills the window, and a grid may shrink a row down to its min-height (34px) when the rows do not fit.
-   So when the drawing area grew after loading, the rows above it shrank below their 36px buttons and the canvas moved up
-   (19px to 52px). Each row keeps its content's height; the page scrolls if the whole does not fit. */
 .path-page { display: grid; gap: 10px; grid-auto-rows: max-content; scrollbar-gutter: stable; }
-.path-rows { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-height: 34px; }
-.path-pills { display: inline-flex; align-items: center; gap: 4px; }
-.path-field { display: grid; gap: 2px; }
-.path-body { display: grid; grid-template-columns: 300px minmax(0, min(640px, 77vh)); justify-content: center; gap: 12px; align-items: start; }
-.path-side { display: grid; gap: 8px; }
-.path-side h3, .path-middle h3 { margin: 0; font-size: 14px; }
-.path-move[aria-pressed='true'] { background: #f2f2f2; color: #111; }
-.path-method { display: grid; gap: 2px; text-align: left; padding: 8px 10px; border-radius: 6px; border: 1px solid #3a3a3a; background: none; color: inherit; font: inherit; cursor: pointer; }
-.path-method[aria-pressed='true'] { background: #f2f2f2; color: #111; }
-.path-method[aria-pressed='true'] .hint { color: #333; }
-.path-method:disabled { cursor: default; opacity: 0.7; }
-.path-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.path-rows { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 34px; }
+.path-pills, .path-inline { display: inline-flex; align-items: center; gap: 5px; }
+.path-field { display: grid; gap: 4px; }
+.path-body { display: grid; grid-template-columns: minmax(180px, 238px) minmax(0, 1fr); gap: 12px; align-items: start; }
+.path-body:has(> .path-middle:only-child) { grid-template-columns: minmax(0, 1fr); }
+.path-side { display: grid; gap: 8px; padding: 12px; min-width: 0; }
+.path-motions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; max-height: 58vh; overflow-y: auto; padding: 3px; }
+.path-motion { display: grid; align-content: start; gap: 4px; padding: 6px; text-align: center; background: #242424; color: inherit; border: 1px solid #474747; border-radius: 6px; font: inherit; cursor: pointer; overflow-wrap: anywhere; }
+.path-motion[aria-pressed='true'] { border-color: #ffa65a; background: #3a2c20; }
+.path-motion-picture { display: grid; place-items: center; height: 60px; background: #171717; border-radius: 4px; }
+.path-motion-picture img { width: 100%; height: 60px; object-fit: contain; image-rendering: pixelated; }
+.path-motion small { color: #ccc; }
 .path-middle { display: grid; gap: 6px; min-width: 0; }
-.path-head { display: flex; justify-content: space-between; gap: 8px; }
-.path-canvas-box { width: 100%; max-width: 640px; aspect-ratio: 3 / 2; }
-.path-canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; border-radius: 6px; touch-action: none; cursor: crosshair; }
-.path-play { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.path-play input[type='range'] { flex: 1; min-width: 80px; }
+.path-canvas-box { width: 100%; height: clamp(250px, 51vh, 760px); position: relative; }
+.path-canvas { position: absolute; display: block; width: 100%; height: 100%; image-rendering: pixelated; border-radius: 6px; background: #1c1c1c; touch-action: none; cursor: crosshair; }
+.path-play { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.path-play-buttons { display: flex; gap: 5px; align-items: center; }
 .path-play-btn { width: 52px; }
-.path-where { width: 22ch; flex: none; font-size: 12px; white-space: nowrap; }
-.path-under { flex: 1; min-width: 160px; }
+.path-where { min-width: 22ch; font-size: 12px; white-space: nowrap; }
+.path-scrub { flex: 1; min-width: 120px; display: grid; }
+.path-cuts { min-width: 0; border: 0; padding: 0; margin: 0; }
+.path-cuts legend { font-size: 12px; }
+.path-cut-marks { display: flex; overflow-x: auto; gap: 2px; }
+.path-cut-marks label { min-width: 20px; display: grid; justify-items: center; font-size: 12px; cursor: pointer; }
+.path-cut-marks input { margin: 2px; accent-color: #ff9a3c; }
+.path-timing { margin: 0; }
+.path-options { padding-block: 5px; }
+.path-options summary { cursor: pointer; }
+.path-options .path-rows { margin-top: 6px; }
 .path-saved { white-space: nowrap; }
 .path-message { min-height: 1lh; margin: 0; }
 .path-use-dialog { width: min(400px, calc(100% - 32px)); max-height: calc(100% - 32px); overflow: auto; border: 1px solid #555; }
-.path-use-dialog[open] { display: grid; gap: 8px; }
+.path-use-dialog[open], .path-use-dialog form { display: grid; gap: 8px; }
 .path-use-dialog .btn-primary { height: auto; overflow-wrap: anywhere; }
 .path-use-dialog::backdrop { background: rgb(0 0 0 / 0.65); }
+.path-picker { width: min(650px, calc(100% - 32px)); }
+.path-picker .pal-card { padding: 8px; }
+.path-card-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px; padding: 6px 0; }
+.path-list-label { display: grid; justify-items: start; min-width: 0; gap: 2px; overflow-wrap: anywhere; }
+.path-picker .name[aria-pressed='true'] { color: #ffa65a; }
 .path-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; min-height: 34px; }
 .path-bar .path-saved { margin-right: auto; order: -1; }
 .path-bar .btn-primary { width: auto; flex: none; }
+@media (max-width: 740px) {
+  .path-body { grid-template-columns: minmax(0, 1fr); }
+  .path-motions { display: flex; overflow: auto; }
+  .path-motion { min-width: 90px; }
+}

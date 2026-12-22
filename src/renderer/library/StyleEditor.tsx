@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { LibraryPalette } from '../../shared/palettes'
 import {
   STYLE_INFERENCE_MIN_IMAGES, STYLE_TEST_LIMIT, type LibraryStyle, type StyleDraft, type StyleEdit, type StyleFields,
@@ -6,7 +6,7 @@ import {
 } from '../../shared/styles'
 import { StyleImageInput } from '../common/StyleImageInput'
 import { styleDraftSaver } from '../common/styleDraftSaver'
-import { TopBar } from '../common/TopBar'
+import { LibraryEditorFrame } from './LibraryEditorFrame'
 import { useProfileRefresh } from '../useFocus'
 import { StyleFieldsForm } from './StyleFieldsForm'
 import { StyleError, StyleUseList } from './StyleLibraryParts'
@@ -68,7 +68,13 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
   const profileRefresh = useProfileRefresh(root)
   const [activity, setActivity] = useState<'save' | 'test' | 'remove' | 'leave' | 'stop' | null>(null)
   const [importing, setImporting] = useState(false)
-  const [leaveConfirmation, setLeaveConfirmation] = useState<() => void>()
+  const [leaveConfirmation, setLeaveConfirmation] = useState<{ back: () => void; overDialog: boolean }>()
+  const leaveDialog = useRef<HTMLDialogElement>(null)
+  useLayoutEffect(() => {
+    const dialog = leaveDialog.current
+    dialog?.showModal()
+    return () => dialog?.close()
+  }, [leaveConfirmation])
   const [error, setError] = useState('')
   const [draftError, setDraftError] = useState('')
   const [message, setMessage] = useState('')
@@ -86,6 +92,7 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
   const target = styleId ? { styleId } : draftId ? { draftId } : null
   const edit: StyleEdit | null = fields && { ...fields, name: fields.name.trim(), representativeImages: images }
   const dirty = !!edit && !!saved && !sameEdit(edit, saved)
+  useEffect(() => { if (!dirty) setLeaveConfirmation(undefined) }, [dirty])
   const working = activity !== null || inference === 'running'
   const busy = working || importing
   const enoughImages = new Set(images.map(({ hash }) => hash)).size >= STYLE_INFERENCE_MIN_IMAGES
@@ -257,17 +264,26 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
     }
   }
 
-  async function leave(back: () => void, discard = false) {
-    if (busy) return
+  function leave(back: () => void, discard = false): boolean {
+    if (busy) return false
     if (dirty && !discard) {
-      setLeaveConfirmation(() => back)
-      return
+      if (!leaveConfirmation) setLeaveConfirmation({ back, overDialog: !!document.querySelector('dialog:modal') })
+      return false
     }
     setLeaveConfirmation(undefined)
+    if (!draft) {
+      back()
+      return true
+    }
+    void leaveDraft(draft, back, discard)
+    return false
+  }
+
+  async function leaveDraft(draft: StyleDraft, back: () => void, discard: boolean): Promise<void> {
     setActivity('leave')
     setError('')
     try {
-      if (draft && (discard || (!images.length && !fields))) {
+      if (discard || (!images.length && !fields)) {
         await writes.current
         value(await api.discardDraft(root, draft.draftId))
       } else if (!(await flushDraft())) {
@@ -432,18 +448,20 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
     {added && <span className="style-note" role="status">{added}</span>}
   </section>
 
-  return <div className="app style-editor">
-    <TopBar root={root} localWork={inference === 'running' ? '초안 채우는 중' : activity === 'test' ? '시험 그림 그리는 중' : undefined}
-      leaveForError={(open) => {
-        if (busy) return false
-        void leave(open)
-        return true
-      }}
-      crumbs={[
-        { label: '라이브러리', onClick: () => void leave(onLibrary), disabledWhy: busy ? '처리 중' : null },
-        { label: '화풍', onClick: () => void leave(onBack), disabledWhy: busy ? '처리 중' : null },
-        { label: title }
-      ]} />
+  const leaveControls = dirty && leaveConfirmation && <>
+    <span className="style-warning" role="status">저장하지 않은 수정이 있습니다.</span>
+    <button type="button" className="btn" disabled={busy} onClick={() => leave(leaveConfirmation.back, true)}>수정 버리고 나가기</button>
+    <button type="button" className="btn" onClick={() => setLeaveConfirmation(undefined)}>계속 고치기</button>
+  </>
+  return <LibraryEditorFrame className="style-editor" onLeave={leave} top={{
+    root,
+    localWork: inference === 'running' ? '초안 채우는 중' : activity === 'test' ? '시험 그림 그리는 중' : undefined,
+    crumbs: [
+      { label: '라이브러리', onClick: () => void leave(onLibrary), disabledWhy: busy ? '처리 중' : null },
+      { label: '화풍', onClick: () => void leave(onBack), disabledWhy: busy ? '처리 중' : null },
+      { label: title }
+    ]
+  }}>
     <header className="style-editor-heading">
       <h1>{title}</h1>
       <span className="style-note" role="status">{saved
@@ -518,12 +536,14 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
           if (inference === 'running') void stopInference()
           else void leave(onBack)
         }}>{saved ? '취소' : '그만두기'}</button>
-        {draft && <button type="button" className="btn" disabled={busy} onClick={() => void leave(onBack, true)}>초안 버리기</button>}
-        {dirty && leaveConfirmation && <>
-          <span className="style-warning" role="status">저장하지 않은 수정이 있습니다.</span>
-          <button type="button" className="btn" disabled={busy} onClick={() => void leave(leaveConfirmation, true)}>수정 버리고 나가기</button>
-          <button type="button" className="btn" onClick={() => setLeaveConfirmation(undefined)}>계속 고치기</button>
-        </>}
+        {draft && <button type="button" className="btn" disabled={busy} onClick={() => {
+          if (window.confirm('화풍 초안을 버릴까요?')) void leave(onBack, true)
+        }}>초안 버리기</button>}
+        {leaveConfirmation?.overDialog ? <dialog ref={leaveDialog} className="card open-request-confirm"
+          role="alertdialog" aria-label="저장하지 않은 화풍 수정" onCancel={(event) => {
+            event.preventDefault()
+            setLeaveConfirmation(undefined)
+          }}>{leaveControls}</dialog> : leaveControls}
       </div>
       <div className="style-actions style-footer-right">
         {dirty && usage && usage.assets.length > 0 && <span className="style-note">쓰는 에셋 {usage.assets.length} · 기존 판 유지</span>}
@@ -541,5 +561,5 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
             onClick={() => void save()}>{saved ? dirty ? `새 판 저장 · ${saved.version + 1}판` : '저장' : '저장 · 1판'}</button>}
       </div>
     </footer>
-  </div>
+  </LibraryEditorFrame>
 }

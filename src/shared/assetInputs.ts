@@ -1,3 +1,5 @@
+export const PICTURE_SET_LABEL = '내 그림 가져오기'
+
 /**
  * M6b 약속: 에셋 입력 연결 (plan 4-5 「다른 에셋의 결과를 입력으로 받을 수 있습니다」, 3d-structure.md 8절).
  * One asset's confirmed version used as another asset's input, pinned by asset id, stage, version and hash, with the
@@ -48,7 +50,7 @@ export interface PictureSet {
 }
 
 /**
- * The folder `aixel import-set` and 새 에셋 > 가져온 그림 세트 read: `set.json` (this shape) beside the PNGs. A single
+ * The folder `aixel import-set` and 새 에셋 > 내 그림 가져오기 read: `set.json` (this shape) beside the PNGs. A single
  * PNG without `set.json` becomes `{ baseDirection: 'single', directions: [{ id: 'single', frames: [that PNG, 100 ms] }] }`.
  */
 export interface PictureSetFile {
