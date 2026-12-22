@@ -11,6 +11,7 @@ import { readKindRequest } from '../../src/core/stages/kinds'
 import { readCandidates } from '../../src/core/stages/state'
 import { readCandidateDesignStyle } from '../../src/core/stages/stylePrompts'
 import { createStyleDraft, publishStyleDraft, putStyleImages, readAssetStyleSnapshot, recordStyleTest, saveStyle } from '../../src/core/styles'
+import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { RUN_IPC } from '../../src/shared/runs'
 import { STAGE_SETUP_IPC } from '../../src/shared/stageSetup'
 import { STYLE_IPC, type StyleEdit } from '../../src/shared/styles'
@@ -374,6 +375,8 @@ test('한꺼번에 만든 캐릭터의 손질을 확정한 뒤 모형을 열고 
       await expect(page.locator('.ws-next')).toHaveText('모형 맞추기')
       await page.locator('.ws-map [data-tab=blocks]').click()
       await expect(currentStage(page)).toHaveText('모형')
+      // Opening 모형 for the first time makes its draft; blocks read before that are refused as changed.
+      await expect.poll(() => new StageStore(asset, MANNEQUIN_STAGE).hasDraft()).toBe(true)
       await page.evaluate(async (target) => {
         const opened = await window.aixelBlocks.open(target)
         if (!opened.ok) throw new Error(opened.error)

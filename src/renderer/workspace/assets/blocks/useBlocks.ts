@@ -13,6 +13,8 @@ interface Store {
   assetId: string
   view: BlockView | null
   reading: Promise<Result> | null
+  /** A refused save is reading the book again to send its stroke once more: the canvas stays, and takes the next stroke. */
+  catchingUp: boolean
   readError: string | null
   sending: Promise<boolean> | null
   saveRevision: number
@@ -46,7 +48,7 @@ function storeOf(root: string, assetId: string): Store {
   const found = stores.get(k)
   if (found) return found
   const s: Store = {
-    root, assetId, view: null, reading: null, readError: null, sending: null, saveRevision: 0, acting: false,
+    root, assetId, view: null, reading: null, catchingUp: false, readError: null, sending: null, saveRevision: 0, acting: false,
     saveError: null, line: [], history: new Map(), localError: false,
     queueId: '', loading: null, writing: Promise.resolve(), legacy: null
   }
@@ -267,7 +269,9 @@ async function drain(s: Store): Promise<boolean> {
     if (!result.ok) {
       if (!refreshed && result.error.includes('다시 열어')) {
         refreshed = true
-        if (await read(s) && !s.view.runId) continue
+        s.catchingUp = true
+        const caughtUp = await read(s).finally(() => { s.catchingUp = false })
+        if (caughtUp && !s.view.runId) continue
       }
       s.saveError = reason(result.error)
       return false
@@ -502,7 +506,7 @@ export function useBlocks(root: string, assetId: string, runs: RunView[]) {
   }, [s, ended])
 
   return {
-    view: s.view, run, ready: opened === s && !!s.view && !s.reading && !s.readError,
+    view: s.view, run, ready: opened === s && !!s.view && (!s.reading || s.catchingUp) && !s.readError,
     error: s.readError, saving: !!s.sending || !!s.line.length, saveError: s.saveError, localError: s.localError, acting: s.acting,
     conflict: changedPicture(s),
     resolvePicture: (choice: PictureChoice) => resolveBlockPicture(root, assetId, choice),

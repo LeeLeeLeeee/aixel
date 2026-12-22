@@ -13,7 +13,7 @@ import { toTaskScreen } from './stageScreen'
 import { requirePrereqs } from './prereqs'
 import { pauseIpc } from './taskFixture'
 
-requirePrereqs('onboarding')
+requirePrereqs('python', 'onboarding')
 
 test('AI 대기 중 취소와 로그인 실패, 다른 캐릭터를 연 뒤 그림 받기', async () => {
   test.setTimeout(150_000)

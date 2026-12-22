@@ -655,6 +655,58 @@ for (const choice of ['새 판에 얹기', '이전 편집 버리기']) {
   })
 }
 
+test('W144 다른 곳에서 바뀐 작업본을 다시 읽는 동안 긋던 획도 저장된다', async () => {
+  const copy = await tallCopy('W144 덩어리 이어 칠하기')
+  try {
+    const target = { root: copy.fixture.library.root, assetId: copy.assetId }
+    await copy.open(async (page, app) => {
+      await page.getByRole('button', { name: '톨', exact: true }).first().click()
+      await expect(page.locator('.ws-map')).toBeVisible({ timeout: 60_000 })
+      await openStage(page, '모형')
+      await row(page, '머리').click()
+      const d = (await open(page, target)).directions[0]
+      const cells = [0.3, 0.7].map((part) => d.ink[Math.floor(d.ink.length * part)])
+      const box = (await page.locator('.bk-picture').boundingBox())!
+      const move = (cell: number) => page.mouse.move(box.x + (cell % d.width + 0.5) * box.width / d.width, box.y + (Math.floor(cell / d.width) + 0.5) * box.height / d.height)
+      // Something else changes the character just before the first save (as the first 모형 draft does), and the screen's next read is held.
+      await app.evaluate(({ ipcMain }, settings) => {
+        const { _invokeHandlers: handlers } = ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => Promise<unknown>> }
+        const save = handlers.get('blocks:save')!, open = handlers.get('blocks:open')!
+        handlers.set('blocks:save', async (...args) => {
+          handlers.set('blocks:save', save)
+          process.getBuiltinModule('node:fs').writeFileSync(settings, JSON.stringify({ schemaVersion: 1, off: ['look'] }))
+          handlers.set('blocks:open', async (...read) => {
+            handlers.set('blocks:open', open)
+            const answer = await open(...read)
+            const released = new Promise(resolve => ipcMain.once('test:release-open', resolve))
+            ipcMain.emit('test:open-held')
+            await released
+            return answer
+          })
+          return save(...args)
+        })
+        ;(globalThis as unknown as { held: Promise<void> }).held = new Promise(resolve => ipcMain.once('test:open-held', () => resolve()))
+      }, join(target.root, 'assets', target.assetId, 'check-settings.json'))
+      await move(cells[0])
+      await page.mouse.down()
+      await page.mouse.up()
+      await move(cells[1])
+      await page.mouse.down()
+      await app.evaluate(() => (globalThis as unknown as { held: Promise<void> }).held)
+      await page.mouse.up()
+      await expect(page.locator('.bk-picture')).toBeVisible()
+      await app.evaluate(({ ipcMain }) => { ipcMain.emit('test:release-open') })
+      await expect.poll(async () => {
+        const { brush } = (await open(page, target)).directions[0].sheet.paint
+        return cells.map((cell) => brush[cell])
+      }).toEqual(['head', 'head'])
+      await expect(page.locator('.ws-state')).toHaveText(/^안 칠한 픽셀 \d+/)
+    })
+  } finally {
+    await copy.fixture.dispose()
+  }
+})
+
 test('W82 I5: 탭을 떠난 뒤 끊긴 저장 · 오류 기록과 상태줄 · 읽기 실패 후 다시 시도', async () => {
   test.setTimeout(120_000)
   const copy = await tallCopy('W82 덩어리 저장 실패')
