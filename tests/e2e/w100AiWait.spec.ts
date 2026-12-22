@@ -192,8 +192,13 @@ test('W100 B3 · 직접 연 부위 상세의 시간과 로그인 도움, 다시 
       const settings = join(fixture.userData, 'stage-settings.json')
       const saved = await readFile(settings, 'utf8')
       const now = (await store.readDraft()).document
+      // The editor reads another window's edit a moment later; 다시 검사 pressed before that is refused as a changed draft.
+      const followed = page.evaluate(() => new Promise<void>((resolve) => {
+        const off = window.aixelEditor.onEditorChanged(() => { off(); requestAnimationFrame(() => requestAnimationFrame(() => resolve())) })
+      }))
       await store.applyEdit({ author: 'human', reason: '부위 순서', baseHash: documentHash(now),
         changes: setPartOrder(now, layer.id, layer.parts[0].id, { before: 1, after: 2 }) })
+      await followed
       await writeFile(settings, JSON.stringify({ ...JSON.parse(saved), pythonPath: '/nonexistent/python' }))
       await page.locator('.ws-checks-btn').click()
       const list = page.getByRole('dialog', { name: '검사 목록' })
