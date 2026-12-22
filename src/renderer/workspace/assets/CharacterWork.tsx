@@ -1688,7 +1688,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
       if (redoRules && 'error' in redoRules) slots.note = redoRules.error
     } else if (motionRun) {
       const words = reconnectingWords(motionRun) ?? (motionRun.state === 'queued' ? 'AI 대기 중' : motionRun.task.kind === 'check' ? (motionRun.worker.type === 'app' ? '동작 검사 중' : '그림 검토 중')
-        : motionRun.task.kind === 'redo' ? motionRun.task.fillFrom ? '빈 컷 채우는 중' : '컷 그리는 중' : 'AI 실행 중')
+        : motionRun.task.kind === 'redo' ? motionRun.task.fillFrom ? available?.resize ? '크기 맞추는 중' : '빈 컷 채우는 중' : '컷 그리는 중' : 'AI 실행 중')
       slots.next = mapped ? rebuild?.going ? stopRebuild : {
         id: 'stop', label: mapWords.stop, disabledWhy: motionRun.stopping ? mapWords.stopping : busy,
         run: () => void (pressed ? stopMaking(pressed.name) : cancel(motionRun.runId))
