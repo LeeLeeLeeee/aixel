@@ -117,7 +117,6 @@ test('W83 W2: 그림 재질 16조각 타일셋은 「에셋 만들기」 → AI 
       await form.getByLabel('위 재질 설명').fill('갈색 흙')
       await form.getByLabel('아래 재질 설명').fill('푸른 물')
       await form.locator('#new-request').fill('흙과 물')
-      await form.locator('.new-more > summary').click()
       await form.locator('#new-tool').selectOption('codex')
       await expect(make(page)).toHaveText('에셋 만들기 · Codex')
     })

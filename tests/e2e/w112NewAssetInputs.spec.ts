@@ -6,7 +6,8 @@ import { createCharacter } from '../../src/core/stages/character'
 import type { AssetOutputChoice } from '../../src/shared/assetInputs'
 import { SCENE_IPC } from '../../src/shared/sceneEditor'
 import { STAGE_SETUP_IPC } from '../../src/shared/stageSetup'
-import { openNewAsset } from './newAsset'
+import { assetViewpoint } from '../../src/shared/mannequin'
+import { openNewAsset, openPart, pickMethod } from './newAsset'
 import { button, lnFixture } from './w74LnFixture'
 
 /**
@@ -27,30 +28,25 @@ const OUTPUTS: AssetOutputChoice[] = [
 
 const pick = (page: Page, name: string | RegExp) => button(page, name).click()
 const request = (page: Page, text: string) => page.locator('#new-request').fill(text)
-async function game(page: Page, id: string): Promise<void> {
-  if (!await page.locator('#new-profile').isVisible()) await page.locator('#new-create-settings > summary').click()
-  await page.locator('#new-profile').selectOption(id)
-}
-async function more(page: Page): Promise<void> {
-  if (!await page.locator('#new-size').isVisible()) await page.locator('#new-create-settings > summary').click()
-  await page.locator('#new-size > summary').click()
-}
+const game = (page: Page, id: string) => page.locator('#new-profile').selectOption(id)
 
 const CASES: Record<string, (page: Page) => Promise<void>> = {
   '캐릭터 처음 값': async (page) => { await request(page, '횃불을 든 고블린') },
   '캐릭터 서 있기만, 팔 내리기, 탑다운 4방향': async (page) => {
     await game(page, 'top')
-    await more(page)
+    await openPart(page, 'view')
     await page.locator('#new-directions').selectOption('top-down')
-    await pick(page, '서 있기만')
+    await page.getByLabel('이 캐릭터의 목표').selectOption('stand')
+    await openPart(page, 'pose')
     await pick(page, '팔 내리기')
     await request(page, '경비병')
   },
   '캐릭터 쿼터뷰 4방향, 팔 끝 방향키': async (page) => {
     await game(page, 'quarter')
-    await more(page)
+    await openPart(page, 'view')
     await page.locator('#new-directions').selectOption('quarter')
-    const hand = button(page, '왼팔 끝 끌기')
+    await openPart(page, 'pose')
+    const hand = page.getByRole('slider', { name: '왼팔 끝 끌기' })
     await hand.focus()
     await page.keyboard.press('ArrowUp')
     await page.keyboard.press('Shift+ArrowLeft')
@@ -58,24 +54,29 @@ const CASES: Record<string, (page: Page) => Promise<void>> = {
   },
   '캐릭터 옆모습 자세': async (page) => {
     await game(page, 'side')
+    await openPart(page, 'pose')
     await pick(page, '팔 벌리기')
     await pick(page, '앞뒤로 조금 벌리기')
     await request(page, '정찰병')
   },
   '캐릭터 상반신, 가려진 얼굴, 옆': async (page) => {
-    await page.getByLabel('그릴 범위').selectOption('upper')
-    await page.getByLabel('얼굴', { exact: true }).selectOption('covered')
-    await page.getByLabel('보는 쪽').selectOption('side')
+    await openPart(page, 'frame')
+    await pick(page, '상반신')
+    await openPart(page, 'face')
+    await page.locator('.new-stage-panel').getByRole('button', { name: '가려짐', exact: true }).click()
+    await openPart(page, 'view')
+    await page.locator('.new-stage-panel').getByRole('button', { name: '옆', exact: true }).click()
     await request(page, '투구 기사')
   },
   '캐릭터 얼굴만, 얼굴 없음': async (page) => {
-    await page.getByLabel('그릴 범위').selectOption('face')
-    await page.getByLabel('얼굴', { exact: true }).selectOption('absent')
+    await openPart(page, 'frame')
+    await pick(page, '얼굴만')
+    await pick(page, '없음')
     await request(page, '민얼굴 인형')
   },
   '캐릭터 키 따로': async (page) => {
     await game(page, 'quarter')
-    await more(page)
+    await openPart(page, 'size')
     await page.getByLabel('이 캐릭터만 키 따로 정하기').check()
     await page.getByLabel('캐릭터 키 (px)').fill('60')
     await page.getByLabel('캔버스 가로 (px)').fill('80')
@@ -84,44 +85,51 @@ const CASES: Record<string, (page: Page) => Promise<void>> = {
   },
   '캐릭터 네발, 자세 설명': async (page) => {
     await pick(page, '네발짐승 (네발)')
+    await openPart(page, 'pose')
     await page.getByLabel('자세 설명').fill('웅크림')
     await request(page, '늑대')
   },
   '캐릭터 마네킹 참고': async (page) => {
+    await openPart(page, 'pose')
     await page.getByLabel('마네킹 자세 참고').check()
     await request(page, '참고 기사')
   },
   '캐릭터 물고기, 배수': async (page) => {
     await pick(page, /^물고기/)
-    await more(page)
+    await openPart(page, 'size')
     await page.getByLabel('사람 키의 배수').fill('0.4')
     await request(page, '잉어')
   },
   '캐릭터 몸 틀 없음': async (page) => {
-    await page.getByRole('group', { name: '몸 틀 모양' }).getByRole('button', { name: '직접 설명' }).click()
+    await page.getByRole('group', { name: '몸 틀 모양' }).getByRole('button', { name: '더 보기' }).click()
+    await pick(page, '몸 틀 없음 (나중에 더할 수 있음)')
     await request(page, '유령')
   },
   '캐릭터 직접 구성': async (page) => {
-    await page.getByRole('group', { name: '몸 틀 모양' }).getByRole('button', { name: '직접 설명' }).click()
+    await page.getByRole('group', { name: '몸 틀 모양' }).getByRole('button', { name: '더 보기' }).click()
     await pick(page, '직접 구성 (모형 없음)')
     await request(page, '슬라임')
   },
   '아이템 들지 않음 16': async (page) => {
     await pick(page, '아이템')
+    await openPart(page, 'item')
     await pick(page, '16×16px')
     await pick(page, '들지 않음 (물약, 열쇠)')
     await request(page, '물약')
   },
   '아이템 들 캐릭터 48': async (page) => {
     await pick(page, '아이템')
+    await openPart(page, 'item')
     await pick(page, '48×48px')
-    await page.getByLabel('들 캐릭터').selectOption({ label: '견본 기사' })
+    await openPart(page, 'holder')
+    await page.locator('#new-made-for').selectOption({ label: '견본 기사' })
     await request(page, '큰 칼')
   },
   '아이템 2D 그림': async (page) => {
     await pick(page, '아이템')
+    await openPart(page, 'item')
     await pick(page, '들지 않음 (물약, 열쇠)')
-    await pick(page, '2D 그림')
+    await pickMethod(page, '2D 그림')
     await request(page, '열쇠')
   },
   '소품 칸과 빛': async (page) => {
@@ -162,13 +170,13 @@ const CASES: Record<string, (page: Page) => Promise<void>> = {
   },
   '이펙트 값 템플릿': async (page) => {
     await pick(page, '이펙트')
-    await pick(page, '값으로 만들기')
+    await pickMethod(page, '값으로 만들기', '만드는 법')
     await pick(page, '템플릿에서 시작')
     await expect(page.locator('.value-start-shapes [aria-pressed=true]')).toBeVisible()
   },
   '이펙트 레이어 템플릿': async (page) => {
     await pick(page, '이펙트')
-    await pick(page, '레이어로 만들기')
+    await pickMethod(page, '레이어로 만들기', '만드는 법')
     await page.getByLabel('이펙트 템플릿').getByRole('button').first().click()
   },
   '재질 직접 크기': async (page) => {
@@ -235,15 +243,14 @@ const CASES: Record<string, (page: Page) => Promise<void>> = {
     await page.getByLabel('벌 이름').fill('root_gate')
   },
   '3D 게임 없음 8방향': async (page) => {
-    await pick(page, '3D')
+    await pickMethod(page, '3D')
     await pick(page, 'GLB 파일 고르기')
-    await page.locator('.scene-import-fields details > summary').click()
     await page.locator('#new-3d-view').selectOption('quarter')
     await page.locator('#new-3d-count').selectOption('8')
     await page.locator('#new-3d-base').selectOption('w')
   },
   '그림 세트 가져오기': async (page) => {
-    await pick(page, '내 그림 가져오기')
+    await pickMethod(page, '내 그림 가져오기')
     await pick(page, '그림 세트 폴더 고르기')
   }
 }
@@ -289,7 +296,7 @@ test('같은 선택으로 만들면 전 화면과 같은 입력을 보낸다', a
           await page.reload()
           await openNewAsset(page)
           await steps(page)
-          const go = page.locator('.new-bar-go, .ws-next:not(.run-arrow)').first()
+          const go = page.locator('.new-bar-go')
           await expect(go).toBeEnabled()
           await go.click()
           const read = () => app.evaluate(() => (globalThis as unknown as { w112Seen: unknown[] }).w112Seen)
@@ -299,8 +306,17 @@ test('같은 선택으로 만들면 전 화면과 같은 입력을 보낸다', a
         }).catch((error: Error) => { got[name] = error.message.slice(0, 300) })
       }
       const text = JSON.stringify(got, null, 1).replaceAll(fixture.library.root, '<라이브러리>').replaceAll(heroId, '<견본 기사>') + '\n'
-      if (process.env.W112_RECORD) await writeFile(RECORDED, text)
-      expect(JSON.parse(text)).toEqual(JSON.parse(await readFile(RECORDED, 'utf8')))
+      const sent = JSON.parse(text) as Record<string, { channel: string; input: { settings?: { kind: string }; gameId?: string | null; viewpoint?: string } }>
+      // 시점은 이번에 더한 값이라 전 화면의 기록에 없습니다. 고르지 않으면 게임의 시점을 보냅니다.
+      for (const [name, { channel, input }] of Object.entries(sent)) {
+        if (!input) continue
+        const camera = ({ quarter: 'quarter', side: 'side', top: 'top-down' } as const)[input.gameId ?? ''] ?? assetViewpoint(null)
+        const told = channel === STAGE_SETUP_IPC.createCharacter || (channel === STAGE_SETUP_IPC.createAsset && ['item', 'effect'].includes(input.settings?.kind ?? ''))
+        expect.soft(input.viewpoint, name).toBe(told ? camera : undefined)
+        delete input.viewpoint
+      }
+      const recorded = JSON.parse(await readFile(RECORDED, 'utf8')) as typeof sent
+      for (const name of Object.keys(CASES)) expect.soft(sent[name], name).toEqual(recorded[name])
     })
   } finally {
     await fixture.dispose()

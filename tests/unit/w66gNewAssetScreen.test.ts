@@ -118,62 +118,64 @@ describe('W66g 만들기 화면의 고정 줄', () => {
   })))
   const back = (kind: string, effectMode = 'frames', effectStart = 'direct'): void =>
     sessionStorage.setItem(BACK_FORM_KEY, JSON.stringify({ kind, effectMode, effectStart, request: '', name: '' }))
-  /** The bar: what comes after the scrolling form. */
-  const bar = (html: string): string => html.slice(html.indexOf('<div class="new-bar">'))
+  /** 아래 줄: 시작할 그림, 요청 글과 설정, 만들기 단추. */
+  const bar = (html: string): string => html.slice(html.indexOf('<div class="new-ask" role="group" aria-label="만들 것">'))
 
-  it('픽셀 캐릭터는 지도와 지금 할 일에 목표와 요청을 놓고 아래 줄에 검사 상태를 남긴다', () => {
+  it('픽셀 캐릭터는 단계 지도 없이 그림에서 고르고, 아래 줄에 목표와 요청과 막힌 까닭을 놓는다', () => {
     back('character')
     const html = screen()
-    expect(html).toContain('aria-label="단계 지도"')
-    expect(html).toContain('aria-label="지금 할 일"')
-    expect(html).toContain('시안 요청 · AI')
-    expect(html).toContain('AI와 모델 고르기')
+    expect(html).not.toContain('aria-label="단계 지도"')
+    expect(html).toContain('role="region" aria-label="캐릭터 설정"')
     // With no profile the view is from the side, where a 사람형 starts with its limbs a little apart front and back.
-    expect(html).toContain('aria-pressed="true">앞뒤로 조금 벌리기</button>')
-    expect(html).toContain('data-tab="stand" data-status="해당 없음"')
-    expect(bar(html)).toContain('막힘')
+    expect(html).toContain('aria-label="초기 자세 앞뒤로 조금 벌리기"')
+    expect(html).toContain('aria-label="시점 옆모습"')
+    expect(html).toContain('aria-label="키 48px"')
+    expect(bar(html)).toContain('aria-label="이 캐릭터의 목표"')
+    expect(bar(html)).toContain('id="new-request"')
+    expect(bar(html)).toContain('시안 요청 · AI')
+    expect(bar(html)).toContain('AI와 모델 고르기')
+    expect(bar(html)).toMatch(/<p id="new-asset-why" class="hint hint-warn">[^<]*(<a [^>]*>)?[^<]+/)
+    expect(bar(html)).toMatch(/class="btn-primary new-bar-go"[^>]*disabled=""/)
     expect(bar(html)).toContain('⌘Enter')
   })
 
-  it('픽셀 캐릭터 외의 종류를 바꿔도 아래 줄에 「그만두기」가 왼쪽, 보이는 주 단추가 오른쪽에 그대로 있다', () => {
-    const bars = (['item', 'prop', 'material', 'tileset', 'wall'] as const).map((kind) => { back(kind); return bar(screen()) })
-    bars.push((back('effect', 'values'), bar(screen())), (back('effect', 'set'), bar(screen())), (back('effect', 'layers'), bar(screen())))
-    for (const html of bars) {
-      expect(html).toMatch(/^<div class="new-bar"><div class="new-bar-in"><button type="button" class="btn">그만두기<\/button><p id="new-asset-why"[^>]*>.*<\/p><button type="button" class="btn-primary new-bar-go"/)
+  it('종류를 바꿔도 「그만두기」는 머리 줄에, 보이는 주 단추는 아래 줄에 그대로 있다', () => {
+    const screens = (['character', 'item', 'prop', 'material', 'tileset', 'wall'] as const).map((kind) => { back(kind); return screen() })
+    screens.push((back('effect', 'values'), screen()), (back('effect', 'set'), screen()), (back('effect', 'layers'), screen()))
+    for (const html of screens) {
+      expect(html.slice(0, html.indexOf('aria-label="종류"'))).toMatch(/되돌리기<\/button>.*다시 하기<\/button>.*그만두기<\/button>/)
+      const end = bar(html)
+      expect(end).toMatch(/<p id="new-asset-why"[^>]*>.*<\/p><span class="run-split" id="new-ai" tabindex="-1"><button type="button" class="btn-primary new-bar-go"/)
       // 리뷰 11: the button is shown (not hidden or made invisible) for every kind.
-      const go = html.slice(html.indexOf('<button type="button" class="btn-primary new-bar-go"'))
+      const go = end.slice(end.indexOf('<button type="button" class="btn-primary new-bar-go"'))
       expect(go.slice(0, go.indexOf('>'))).not.toMatch(/style=|hidden/)
     }
   })
 
-  it('스킬 그림 묶음은 아래 고정 줄의 주 단추 「만들고 묶음 열기」로 만들고, 폼 안에는 따로 단추가 없다 (리뷰 7)', () => {
+  it('스킬 그림 묶음은 아래 줄의 주 단추 「만들고 묶음 열기」로 만들고, 다른 곳에는 따로 단추가 없다 (리뷰 7)', () => {
     back('effect', 'set')
     const html = screen()
-    const go = bar(html)
-    expect(go).toMatch(/<button type="button" class="btn-primary new-bar-go" aria-describedby="new-asset-why">만들고 묶음 열기<\/button>/)
-    const form = html.slice(0, html.indexOf('<div class="new-bar">'))
-    expect(form).toContain('aria-label="템플릿"')
-    expect(form).not.toContain('만들고 묶음 열기</button>')
-    expect(form).not.toContain('이펙트 하나.')
+    expect(bar(html)).toMatch(/<button type="button" class="btn-primary new-bar-go"[^>]*>만들고 묶음 열기<\/button>/)
+    const above = html.slice(0, html.indexOf(bar(html)))
+    expect(above).toContain('aria-label="템플릿"')
+    expect(above).not.toContain('만들고 묶음 열기</button>')
+    expect(above).not.toContain('이펙트 하나.')
   })
 
-  it('접힌 「게임 크기」 줄에 AI, 계정, 캐릭터 키가 보이고 3D 기준 방향은 한글 이름만 (리뷰 9, 10)', () => {
+  it('AI와 계정은 만들기 단추 옆에서 고르고 3D 기준 방향은 한글 이름만 (리뷰 9, 10)', () => {
     back('character')
-    const summary = screen().match(/<summary>게임 크기 <span class="hint" title="([^"]*)"/)?.[1] ?? ''
-    expect(summary).toMatch(/ · Codex · 기본 계정 · /)
-    expect(summary).toContain('키는 기본 48px')
+    const end = bar(screen())
+    expect(end.indexOf('id="new-tool"')).toBeGreaterThan(end.indexOf('new-bar-go'))
     const source = readFileSync('src/renderer/library/NewAssetScreen.tsx', 'utf8')
     expect(source).toContain('<option key={id} value={id}>{DIRECTION_WORDS[id]}</option>')
   })
 
-  it('종류마다 「종류 → 그림 방식 → 공통 설정 → 종류별 설정 → 만들 것」 순서다', () => {
+  it('종류마다 「종류 → 그림 방식 → 종류별 설정 → 만들 것」 순서다', () => {
     back('material')
     const html = screen()
-    const order = ['aria-label="종류"', 'aria-label="그림 방식"', 'aria-label="공통 설정"', 'aria-label="재질 설정"', 'aria-label="만들 것"'].map((label) => html.indexOf(label))
+    const order = ['aria-label="종류"', 'aria-label="그림 방식"', 'aria-label="재질 설정"', 'aria-label="만들 것"'].map((label) => html.indexOf(label))
     expect(order.every((at) => at >= 0)).toBe(true)
     expect([...order].sort((a, b) => a - b)).toEqual(order)
-    back('character')
-    expect(screen()).toContain('aria-label="캐릭터 설정"')
   })
 
   it('시작할 그림을 고르면 「여러 개 한꺼번에」는 자리를 지킨 채 꺼지고 이유를 말한다', () => {
@@ -182,8 +184,10 @@ describe('W66g 만들기 화면의 고정 줄', () => {
       set: { baseDirection: 'single', loop: false, directions: [] }
     } as unknown as DesignSelection
     const html = screen({ design })
-    expect(html).toMatch(/disabled=""[^>]*>여러 개 한꺼번에<\/button><\/div><span id="new-batch-why" class="hint new-batch-why">시작할 그림 · 하나씩<\/span>/)
-    expect(screen()).toMatch(/<span id="new-batch-why" class="hint new-batch-why"><\/span>/)
+    expect(html).toMatch(/disabled=""[^>]*aria-describedby="new-batch-why"[^>]*>여러 개 한꺼번에<\/button>/)
+    expect(html).toMatch(/id="new-batch-why">시작할 그림 · 하나씩<\/p>/)
+    expect(screen()).not.toContain('new-batch-why')
+    expect(screen()).toContain('여러 개 한꺼번에</button>')
   })
 })
 

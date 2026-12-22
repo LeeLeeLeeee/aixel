@@ -88,7 +88,7 @@ export function uniquePrefix(id: string, ids: readonly string[]): string {
 
 const designValue = ({ assetId, candidateId }: Pick<LibraryDesignPick, 'assetId' | 'candidateId'>): string => `design:${assetId}:${candidateId}`
 
-async function pictureFromBlob(image: Blob): Promise<StartingPicture> {
+export async function pictureFromBlob(image: Blob): Promise<StartingPicture> {
   const bitmap = await createImageBitmap(image)
   const canvas = document.createElement('canvas')
   canvas.width = bitmap.width
@@ -276,26 +276,33 @@ export function NewStyleField({ root, styles, selected, gameDefault, label, stat
   </div>
 }
 
-export function DesignPreview({ root, selected, cut }: { root: string; selected: DesignSelection; cut: PictureSetPick['design'] }): React.JSX.Element {
-  const { assetId, stageId, version, hash } = selected.choice.version
-  const { direction, frame } = cut
-  const pinnedPng = selected.set.directions.find(({ id }) => id === direction)?.frames[frame]?.png
-  const isRender = stageId === SCENE_STAGES.render
-  const [preview, setPreview] = useState<string | null>()
+/** 고른 시안 컷의 그림. 읽는 중이면 undefined, 없으면 null입니다. */
+export function useDesignPicture(root: string, selected: DesignSelection | null, cut: PictureSetPick['design'] | null): string | null | undefined {
+  const { assetId, stageId, version, hash } = selected?.choice.version ?? {}
+  const { direction, frame } = cut ?? {}
+  const pinnedPng = selected?.set.directions.find(({ id }) => id === direction)?.frames[frame ?? 0]?.png
+  const key = `${assetId}/${stageId}/${version}/${hash}/${direction}/${frame}`
+  const [preview, setPreview] = useState<{ key: string; png: string | null }>()
   useEffect(() => {
-    if (pinnedPng) return
+    if (pinnedPng || !assetId || !stageId || version === undefined || !hash || !direction || frame === undefined) return
     let active = true
     void window.aixelStageSetup.designPreview(root, { assetId, stageId, version, hash }, { direction, frame })
-      .then((png) => { if (active) setPreview(png) }, () => { if (active) setPreview(null) })
+      .then((png) => { if (active) setPreview({ key, png }) }, () => { if (active) setPreview({ key, png: null }) })
     return () => { active = false }
-  }, [root, assetId, stageId, version, hash, direction, frame, pinnedPng])
+  }, [root, key, pinnedPng])
+  return pinnedPng ?? (preview?.key === key ? preview.png : undefined)
+}
 
-  const png = pinnedPng ?? preview
+export function DesignPicture({ selected, cut, png }: { selected: DesignSelection; cut: PictureSetPick['design']; png: string | null | undefined }): React.JSX.Element {
   const caption = png
-    ? selected.propPicture ? '기준 그림' : `${directionWord(direction)} · 컷 ${frame + 1}`
-    : preview === undefined ? '그림 읽는 중' : '미리 보기 없음'
+    ? selected.propPicture ? '기준 그림' : `${directionWord(cut.direction)} · 컷 ${cut.frame + 1}`
+    : png === undefined ? '그림 읽는 중' : '미리 보기 없음'
   return <div className="new-design-preview">
-    {png ? <img src={png} alt={isRender ? '고른 렌더 그림' : '시작할 그림 미리 보기'} /> : null}
+    {png ? <img src={png} alt={selected.choice.version.stageId === SCENE_STAGES.render ? '고른 렌더 그림' : '시작할 그림 미리 보기'} /> : null}
     <span>{caption}</span>
   </div>
+}
+
+function DesignPreview({ root, selected, cut }: { root: string; selected: DesignSelection; cut: PictureSetPick['design'] }): React.JSX.Element {
+  return <DesignPicture selected={selected} cut={cut} png={useDesignPicture(root, selected, cut)} />
 }

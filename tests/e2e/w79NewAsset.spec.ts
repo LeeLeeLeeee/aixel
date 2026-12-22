@@ -14,7 +14,7 @@ import { createStyleDraft, publishStyleDraft, putStyleImages, readAssetStyleSnap
 import { RUN_IPC } from '../../src/shared/runs'
 import { STAGE_SETUP_IPC } from '../../src/shared/stageSetup'
 import { STYLE_IPC, type StyleEdit } from '../../src/shared/styles'
-import { openNewAsset } from './newAsset'
+import { openNewAsset, openPart, openStart, pickMethod, pickOtherBody } from './newAsset'
 import { toTaskScreen, waitForTaskScreen } from './stageScreen'
 import { backToLibrary, button, lnFixture, tab } from './w74LnFixture'
 import { currentStage } from './w82Tabs'
@@ -72,7 +72,6 @@ async function assetNamed(lib: Library, name: string) {
 }
 
 async function selectStyle(page: Page, name: string | RegExp) {
-  if (!await styleButton(page).isVisible()) await page.locator('#new-create-settings > summary').click()
   await styleButton(page).click()
   await page.getByRole('group', { name: '고를 화풍' }).getByRole('button', { name }).click()
 }
@@ -92,7 +91,6 @@ test('게임 기본 화풍의 과거 판, 자세 참고, 붙여넣기, 화풍 �
       await expect(tab(page, '화풍')).toHaveAttribute('aria-selected', 'true')
 
       await openNewAsset(page)
-      await page.locator('#new-create-settings > summary').click()
       await page.locator('#new-profile').selectOption('quarter')
       await expect(styleButton(page)).toContainText('먹선 1판')
       await expect(page.locator('#new-style-status')).toContainText('게임 기본')
@@ -105,17 +103,19 @@ test('게임 기본 화풍의 과거 판, 자세 참고, 붙여넣기, 화풍 �
       await expect(latestStyle.getByAltText('최근 시험 그림')).toHaveAttribute('src', pngUrl(await readFile(drawings[2])))
       await defaultStyle.click()
       const posture = page.getByLabel('마네킹 자세 참고')
-      const model = button(page, '움직임까지')
+      const goal = page.getByLabel('이 캐릭터의 목표')
+      await openPart(page, 'pose')
       await expect(posture).not.toBeChecked()
       await button(page, '사람형 (두발)').click()
-      await expect(model).toHaveAttribute('aria-pressed', 'true')
-      await button(page, '서 있기만').click()
+      await expect(goal).toHaveValue('move')
+      await goal.selectOption('stand')
       await posture.check()
-      await expect(model).toHaveAttribute('aria-pressed', 'false')
+      await expect(goal).toHaveValue('stand')
 
       await page.locator('#new-palette').selectOption('none')
       await expect(page.getByText('어울리는 팔레트 먹선 전용 팔레트 1판 · 지금 팔레트와 다름')).toBeVisible()
       await nameField(page).fill('붙여넣은 경비병')
+      await openStart(page)
       const pictureInput = page.getByRole('group', { name: '시작할 그림 입력' })
       await pictureInput.evaluate((element, base64) => {
         const picture = new File([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], 'paste.png', { type: 'image/png' })
@@ -153,27 +153,28 @@ test('게임 기본 화풍의 과거 판, 자세 참고, 붙여넣기, 화풍 �
 
       await backToLibrary(page)
       await openNewAsset(page)
+      await openPart(page, 'pose')
       await expect(page.getByLabel('마네킹 자세 참고')).not.toBeChecked()
-      await page.locator('#new-create-settings > summary').click()
       for (const method of ['내 그림 가져오기', '3D']) {
-        await button(page, method).click()
+        await pickMethod(page, method)
         await expect(styleButton(page)).toBeDisabled()
         await expect(styleButton(page)).toContainText('고르지 않음')
         await expect(page.locator('#new-style-status')).toContainText('픽셀·2D 그림에서 사용')
       }
-      await button(page, '픽셀').click()
+      await pickMethod(page, '픽셀')
       await button(page, '이펙트').click()
       for (const mode of ['값으로 만들기', '레이어로 만들기', '스킬 그림 묶음']) {
-        await button(page, mode).click()
+        await pickMethod(page, mode, '만드는 법')
         await expect(styleButton(page)).toBeDisabled()
       }
-      await button(page, '그림으로 만들기').click()
+      await pickMethod(page, '그림으로 만들기', '만드는 법')
       await expect(styleButton(page)).toBeEnabled()
       await button(page, '아이템').click()
+      await openPart(page, 'item')
       await button(page, '들지 않음 (물약, 열쇠)').click()
-      await button(page, '2D 그림').click()
+      await pickMethod(page, '2D 그림')
       await expect(styleButton(page)).toBeEnabled()
-      await button(page, '픽셀').click()
+      await pickMethod(page, '픽셀')
       await nameField(page).fill('복제 화풍 아이템')
       await requestField(page).fill('낡은 동전')
       await selectStyle(page, '화풍 만들기')
@@ -191,11 +192,11 @@ test('게임 기본 화풍의 과거 판, 자세 참고, 붙여넣기, 화풍 �
       await backToLibrary(page)
       await openNewAsset(page)
       await button(page, '캐릭터').click()
-      await page.locator('#new-create-settings > summary').click()
       await page.locator('#new-profile').selectOption('quarter')
       await expect(styleButton(page)).toContainText('먹선 1판')
       await button(page, '사람형 (두발)').click()
-      await button(page, '서 있기만').click()
+      await page.getByLabel('이 캐릭터의 목표').selectOption('stand')
+      await openPart(page, 'pose')
       await page.getByLabel('마네킹 자세 참고').check()
       await nameField(page).fill('자세 시안 경비병')
       await requestField(page).fill('길을 지키는 경비병')
@@ -251,7 +252,6 @@ test('묶음 화풍과 줄별 예외, 대기열, 생성·전송·실행 실패�
         }, { create: STAGE_SETUP_IPC.createCharacter, start: RUN_IPC.start, batchRuns: RUN_IPC.batchRuns })
 
         await openNewAsset(page)
-        await page.locator('#new-create-settings > summary').click()
         await page.locator('#new-profile').selectOption('quarter')
         await button(page, '여러 개 한꺼번에').click()
         await expect(styleButton(page)).toContainText('먹선 1판')
@@ -347,7 +347,7 @@ test('한꺼번에 만든 캐릭터의 손질을 확정한 뒤 모형을 열고 
       await openNewAsset(page)
       await button(page, '여러 개 한꺼번에').click()
       await button(page, '사람형 (두발)').click()
-      await expect(button(page, '움직임까지')).toHaveAttribute('aria-pressed', 'true')
+      await expect(page.getByLabel('이 캐릭터의 목표')).toHaveValue('move')
       const names = ['첫 손질 병정', '기다리는 병정']
       for (const [index, name] of names.entries()) {
         await page.getByLabel(`${index + 1}번째 이름`).fill(name)
@@ -421,8 +421,9 @@ test('몸 틀이 없는 자세 참고는 등록을 막고 기존 에셋에서는
 
     await fixture.run(async (page) => {
       await openNewAsset(page)
-      await page.getByRole('group', { name: '몸 틀 모양' }).getByRole('button', { name: '직접 설명' }).click()
+      await pickOtherBody(page, '몸 틀 없음 (나중에 더할 수 있음)')
       await requestField(page).fill(input.request)
+      await openPart(page, 'pose')
       await page.getByLabel('마네킹 자세 참고').check()
       await expect(make(page)).toBeDisabled()
       await expect(page.locator('#new-asset-why')).toHaveText('마네킹 자세 참고 · 몸 틀 필요')
@@ -471,7 +472,6 @@ test('게임 기본 화풍을 기다리는 줄이 있으면 묶음을 만들기 
         await page.getByLabel(`${index + 1}번째 요청 글`).fill('녹슨 투구의 경비병')
       }
       await page.getByLabel('2번째 화풍').selectOption({ label: '새 먹선 2판' })
-      await page.locator('#new-create-settings > summary').click()
       await page.locator('#new-profile').selectOption('quarter')
       const batchMake = button(page, /^2개 만들기/)
       await expect(page.locator('#new-asset-why')).toHaveText('게임 기본 화풍 읽는 중')
@@ -504,13 +504,12 @@ test('새 캐릭터의 팔 끝을 끌어 시안 요청에 보냅니다', async (
     await fixture.ai.setPlan({ designFiles: drawings })
     await fixture.run(async (page) => {
       await openNewAsset(page)
-      await page.locator('#new-create-settings > summary').click()
       await page.locator('#new-profile').selectOption('quarter')
-      await page.locator('#new-create-settings > summary').click()
       await nameField(page).fill('팔을 들어 길을 가리키는 기사')
       await requestField(page).fill('철갑을 입고 길을 안내하는 기사')
-      const pose = page.getByRole('group', { name: '초기 자세' })
-      const handle = button(page, '오른팔 끝 끌기')
+      await openPart(page, 'pose')
+      const pose = page.locator('.new-stage-panel')
+      const handle = page.getByRole('slider', { name: '오른팔 끝 끌기' })
       await expect(handle).toBeVisible()
       await handle.scrollIntoViewIfNeeded()
       const center = async () => {

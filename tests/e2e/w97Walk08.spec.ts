@@ -83,7 +83,6 @@ test('8. 토리의 동작을 보며 불꽃 이펙트 만들기', async ({}, test
         await button(page, '이펙트').click()
         await button(page, mode).click()
         const nameField = page.locator('#new-name').or(page.getByLabel('이름', { exact: true }))
-        if (!(await nameField.isVisible())) await page.locator('.new-more > summary').click()
         await nameField.fill(name)
       }
       await test.step('「이펙트」 → 「만드는 법」 → 「그림으로 만들기」 → 「첫 컷」', async () => {

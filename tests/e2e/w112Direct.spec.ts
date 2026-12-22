@@ -1,0 +1,116 @@
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { libraryPaths } from '../../src/core/library'
+import { openNewAsset, openPart } from './newAsset'
+import { button, lnFixture } from './w74LnFixture'
+
+/** W112: 새 에셋 화면을 그림 위에서 끌어 정합니다. 만들기까지 가지 않으므로 AI 요청은 없습니다. */
+async function screen(run: (page: Page) => Promise<void>, width?: number): Promise<void> {
+  const fixture = await lnFixture('끌어서 정하기')
+  try {
+    await writeFile(join(libraryPaths.profiles(fixture.library.root), 'quarter.json'), JSON.stringify({
+      schemaVersion: 1, gameId: 'quarter', version: 1, view: 'top', camera: 'quarter', referenceHeight: 48,
+      tileSize: { width: 24, height: 24 }, palette: null, style: null, characters: [], items: []
+    }))
+    await fixture.run(async (page) => {
+      page.setDefaultTimeout(5_000)
+      await openNewAsset(page)
+      await page.locator('#new-profile').selectOption('quarter')
+      await run(page)
+    }, width)
+  } finally {
+    await fixture.dispose()
+  }
+}
+async function grab(page: Page, target: Locator, dx: number, dy: number): Promise<void> {
+  const box = (await target.boundingBox())!
+  const x = box.x + box.width / 2, y = box.y + box.height / 2
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + dx / 2, y + dy / 2, { steps: 4 })
+  await page.mouse.move(x + dx, y + dy, { steps: 4 })
+}
+const angles = (page: Page) => page.locator('.new-stage-panel input[type="number"], .new-stage-panel .new-numbers input').evaluateAll((all) => all.map((one) => (one as HTMLInputElement).value))
+
+test('캐릭터의 손을 끌면 팔 각도가 바뀌고, Esc는 끌기를 버리고, 되돌리기 한 번에 돌아온다', async () => {
+  await screen(async (page) => {
+    await openPart(page, 'pose')
+    const before = await angles(page)
+    expect(before).toHaveLength(8)
+    const hand = page.getByRole('slider', { name: '왼팔 끝 끌기' })
+    await grab(page, hand, -30, 90)
+    await page.keyboard.press('Escape')
+    await page.mouse.up()
+    expect(await angles(page)).toEqual(before)
+    await grab(page, hand, -30, 90)
+    await page.mouse.up()
+    await expect.poll(() => angles(page)).not.toEqual(before)
+    await button(page, '되돌리기').click()
+    await expect.poll(() => angles(page)).toEqual(before)
+    await button(page, '다시 하기').click()
+    await expect.poll(() => angles(page)).not.toEqual(before)
+  })
+})
+
+test('시점을 끌어 바꾸면 게임 시점과 다르다고 알리고, 게임 시점으로 돌아간다', async () => {
+  await screen(async (page) => {
+    const view = page.locator('.new-stage [data-s="view"][aria-label^="시점 "]').last()
+    await expect(view).toHaveAttribute('aria-label', '시점 쿼터뷰')
+    await grab(page, view, 160, 0)
+    await page.mouse.up()
+    const panel = page.locator('.new-stage-panel')
+    await expect(panel).toContainText('게임 시점과 다름')
+    await expect(panel.getByRole('button', { name: '탑다운', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await panel.getByRole('button', { name: '게임 시점으로', exact: true }).click()
+    await expect(panel).not.toContainText('게임 시점과 다름')
+    await expect(panel.getByRole('button', { name: '쿼터뷰 · 게임', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  })
+})
+
+test('아이템은 모서리로 크기를, 놓는 곳으로 손에 들기를 정한다', async () => {
+  await screen(async (page) => {
+    await button(page, '아이템').click()
+    const item = page.locator('.new-stage [data-s="item"]')
+    await expect(item).toHaveAttribute('aria-label', '아이템 32×32px, 손에 듦')
+    await openPart(page, 'item')
+    await grab(page, page.getByRole('slider', { name: '크기 오른쪽 위 모서리' }), 110, -110)
+    await page.mouse.up()
+    await expect(item).toHaveAttribute('aria-label', '아이템 48×48px, 손에 듦')
+    await page.getByRole('slider', { name: '크기 오른쪽 위 모서리' }).focus()
+    await page.keyboard.press('ArrowLeft')
+    await expect(item).toHaveAttribute('aria-label', '아이템 32×32px, 손에 듦')
+    await grab(page, item, 230, 160)
+    await page.mouse.up()
+    await expect(item).toHaveAttribute('aria-label', '아이템 32×32px, 들지 않음')
+    await button(page, '되돌리기').click()
+    await expect(item).toHaveAttribute('aria-label', '아이템 32×32px, 손에 듦')
+  })
+})
+
+test('요청 글은 그림의 되돌리기로 지워지지 않는다', async () => {
+  await screen(async (page) => {
+    await openPart(page, 'frame')
+    await page.locator('.new-stage-panel').getByRole('button', { name: '상반신', exact: true }).click()
+    await page.locator('#new-request').fill('횃불을 든 고블린')
+    await button(page, '되돌리기').click()
+    await expect(page.locator('.new-stage [data-s="frame"]')).toHaveAttribute('aria-label', '그릴 범위 전신')
+    await expect(page.locator('#new-request')).toHaveValue('횃불을 든 고블린')
+  })
+})
+
+test('가장 작은 창(1280×760)에서도 넘치지 않고 만들기 단추가 보인다', async () => {
+  await screen(async (page) => {
+    await page.setViewportSize({ width: 1280, height: 760 })
+    for (const [kind, part] of [['캐릭터', 'pose'], ['아이템', 'item']] as const) {
+      await button(page, kind).click()
+      await openPart(page, part)
+      const over = await page.evaluate(() => Array.from(document.querySelectorAll('html, .new-screen, .new-ask, .new-stage'))
+        .filter((one) => one.scrollWidth > one.clientWidth + 1 || one.scrollHeight > one.clientHeight + 1).map((one) => one.className))
+      expect(over).toEqual([])
+      const go = (await page.locator('.new-bar-go').boundingBox())!, stage = (await page.locator('.new-stage').boundingBox())!
+      expect(go.y + go.height).toBeLessThanOrEqual(760)
+      expect(stage.height).toBeGreaterThan(420)
+    }
+  }, 1280)
+})

@@ -851,7 +851,6 @@ test('W93 · 위에서 본 벽의 두 높이를 확정하고 문틀과 게임 �
       if (shots) await page.screenshot({ path: join(shots, `${name}.png`) })
     }
     await openNewAsset(page)
-    await page.locator('#new-create-settings > summary').click()
     const profile = page.locator('#new-profile')
     await profile.selectOption('top-game')
     await button(page, '벽 세트').click()

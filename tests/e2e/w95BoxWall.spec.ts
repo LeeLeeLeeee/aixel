@@ -163,7 +163,6 @@ test('W95 · 상자 안 벽: 재질 에셋을 골라 05까지 확정하고 게�
 
     // 새 에셋: a top-down wall is 「상자 안」 unless 「앞면만」 is picked; its fields change with the shape.
     await openNewAsset(page)
-    await page.locator('#new-create-settings > summary').click()
     await page.locator('#new-profile').selectOption('top-game')
     await button(page, '벽 세트').click()
     const shape = page.getByRole('group', { name: '벽 모양' })
@@ -394,7 +393,6 @@ test('W95 · 위에서 본 문틀: 바닥에 눕힘과 오른쪽 방향은 위�
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 960 })
     await openNewAsset(page)
-    await page.locator('#new-create-settings > summary').click()
     await page.locator('#new-profile').selectOption('top-game')
     await button(page, '소품').click()
     const floor = page.getByLabel('바닥에 눕힘')
@@ -433,7 +431,6 @@ test('W95 · 상자 안 벽: 말로 설명한 재질을 실제 AI가 그리고 0
     await page.setViewportSize({ width: 1440, height: 960 })
     const shot = shotter(page)
     await openNewAsset(page)
-    await page.locator('#new-create-settings > summary').click()
     await page.locator('#new-profile').selectOption('top-game')
     await button(page, '벽 세트').click()
     await page.getByLabel('재질 설명').fill('이끼 낀 푸른 회색 돌벽돌')
@@ -479,7 +476,6 @@ test('W96 · 쿼터뷰 상자 안 벽의 조각 안내선, 견본 방 회전과 
     await page.setViewportSize({ width: 1440, height: 960 })
     const shot = shotter(page)
     await openNewAsset(page)
-    await page.locator('#new-create-settings > summary').click()
     await page.locator('#new-profile').selectOption('top-game')
     await button(page, '벽 세트').click()
     await page.getByLabel('변형 수').selectOption('3')

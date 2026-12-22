@@ -164,7 +164,6 @@ test('W84 덮개 (가): 말로 설명 + 빈 곳 → 재질부터 → 마무리 �
         await form.getByLabel('위 재질 설명').fill(words)
         await form.locator('#new-request').fill(request)
         await expect(form).toContainText('말로 설명한 위 재질 · 재질부터 만들고 확정 뒤 덮개')
-        await form.locator('#new-create-settings > summary').click()
         await form.locator('#new-tool').selectOption('codex')
         const make = form.getByRole('button', { name: /^재질부터 만들기/ })
         await expect(make).toHaveText('재질부터 만들기 · Codex')

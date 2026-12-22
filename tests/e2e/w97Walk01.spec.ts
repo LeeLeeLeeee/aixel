@@ -65,7 +65,6 @@ test('W97 01 토리의 새 에셋 시작', async () => {
       })
 
       await test.step('「게임 프로필」, 「화풍」, 「팔레트」, 「게임 크기」 → 「방향 세트」', async () => {
-        await page.locator('#new-create-settings > summary').click()
         await page.getByLabel('게임 프로필').selectOption('quarter')
         const styleButton = control('화풍')
         await expect(styleButton).toContainText('등불 마을 1판')

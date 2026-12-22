@@ -534,7 +534,6 @@ test('W83 E3: 빈 곳 선택, 시험 맵 칠하기, 옆뷰의 방향별 값을 �
   const make = async (form: Awaited<ReturnType<typeof startForm>>, name: string) => {
     await form.getByRole('combobox', { name: '위 재질', exact: true }).selectOption({ label: `갈색 흙 · ${soil.version.version}판` })
     await form.locator('#new-request').fill('갈색 흙과 빈 곳')
-    await form.locator('.new-more > summary').click()
     await form.locator('#new-name').fill(name)
     await form.getByRole('button', { name: '에셋 만들기', exact: true }).click()
   }

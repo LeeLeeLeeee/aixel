@@ -157,14 +157,15 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
       await expect(choice('물고기')).toBeVisible()
       const goal = page.getByLabel('이 캐릭터의 목표')
       // 리뷰 6: no 몸 구조 moves the fields below it, in a wide and a narrow window.
-      for (const width of [1440, 900]) {
+      for (const width of [1440, 1280]) {
         await page.setViewportSize({ width, height: 900 })
         for (const group of [structure, page.getByRole('group', { name: '몸 틀 선택' })]) {
+          if (group !== structure && !await group.isVisible()) await choice('더 보기').click()
           const ys = new Set<number>()
           for (const button of await group.getByRole('button').all()) {
+            if ((await button.innerText()).includes('더 보기')) continue
             await button.click()
             await expect(button).toHaveAttribute('aria-pressed', 'true')
-            if (await button.innerText() === '직접 설명') continue
             ys.add(await page.locator('#new-request').evaluate((node: HTMLElement) => node.offsetTop))
           }
           expect([...ys], `${width} 창`).toHaveLength(1)
@@ -176,13 +177,12 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
       await choice('물고기').press('Space')
       await expect(goal).toHaveValue('move')
       await goal.selectOption('stand')
-      await expect(page.getByText('모형 단계를 뺍니다.')).toBeVisible()
+      await expect(goal).toHaveAttribute('title', '모형 단계를 뺍니다.')
       await goal.selectOption('move')
-      await choice('직접 설명').first().click()
       await choice('직접 구성 (모형 없음)').press('Enter')
       await expect(page.getByText(/모형 단계에는 몸 틀이 필요/)).toBeVisible()
       await choice('용 1판 (라이브러리)').click()
-      await expect(page.getByText('모형 단계를 넣습니다.')).toBeVisible()
+      await expect(goal).toHaveAttribute('title', '모형 단계를 넣습니다.')
       await shot(page, '02-new-character')
       await button('그만두기').click()
 

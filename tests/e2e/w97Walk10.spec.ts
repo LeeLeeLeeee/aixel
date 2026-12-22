@@ -102,7 +102,6 @@ test('10. 등불 아이템과 소품, 재질과 타일셋으로 갈라지는 곳
       const make = () => form.getByRole('button', { name: /^에셋 만들기|^재질부터 만들기/ }).click()
       const nameRequest = async (name: string, description: string) => {
         const nameField = form.locator('#new-name')
-        if (!(await nameField.isVisible())) await form.locator('.new-more > summary').click()
         await nameField.fill(name)
         await form.locator('#new-request').fill(description)
       }

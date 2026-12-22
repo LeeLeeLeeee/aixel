@@ -3,11 +3,10 @@ import { BACK_FORM_KEY, batchEntries, FRESH_BATCH, keepBatch, keepForm, keepPick
 import { BatchRows } from './BatchRows'
 import type { OpenTarget } from './Library'
 import { ASSET_BODY_EXAMPLES, bodyPlan, type BodyExample, type StartBody } from '../../shared/bodyPlan'
-import { bodySizeLine, bodySizeSummary, gameSizeProblem, type BodyGameSize } from '../../shared/bodySize'
+import { gameSizeProblem, type BodyGameSize } from '../../shared/bodySize'
 import type { BodyPlanList } from '../../shared/mannequinLibrary'
 import { PICTURE_SET_LABEL, type AssetOutputChoice } from '../../shared/assetInputs'
 import type { AssetRow } from '../../shared/api'
-import { DIRECTION_SET_LABELS, DIRECTION_SETS, directionSetWhy, type DirectionSetName } from '../../shared/rig'
 import { paintSettingsProblem } from '../../shared/paint'
 import { gameLabel, NO_PROFILE_DEFAULTS, type StageDefaults } from '../../shared/stages'
 import { KIND_CARDS, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, type KindId, type M6aKind } from '../../shared/kinds'
@@ -15,11 +14,11 @@ import { roomCompatibilityWarning } from '../../shared/profileCompatibility'
 import type { EffectTemplate } from '../../shared/effectLayerTemplates'
 import { EFFECT_LAYERED_START, EffectLayeredFields, effectLayeredRequestFor, type EffectLayeredChoice } from './EffectLayeredFields'
 import { boardForHeight, type CharacterSize, type LibraryDesign, type RigBody } from '../../shared/stageSetup'
-import { wordJosa, wordRo } from '../../shared/korean'
+import { wordRo } from '../../shared/korean'
 import { exitSetClash, type ExitSetRow } from '../../shared/exitSets'
 import { boxWallWords, isBoxWall, joinedTilesetWords, tilesetJoinsMaterials, tilesetJoinsShape, type CoverPlan, type TileKindSettings } from '../../shared/tileKinds'
 import { offForNewAsset, offSummary } from '../../shared/checkSettings'
-import { RunAccountFields, RunToolField, saveTool, useRunChoice } from '../common/RunChoice'
+import { RunChoiceFields, RunPopover, saveTool, useRunChoice } from '../common/RunChoice'
 import { RUN_TOOL_LABELS } from '../../shared/runs'
 import { EMPTY_KIND_FORM, KindFields, kindSettings, type KindForm } from './KindFields'
 import { layeredRequestFor, ONE_PICTURE, PropLayeredFields, type PropLayeredChoice } from './PropLayeredFields'
@@ -34,15 +33,12 @@ import { useEffectSetNav } from '../effects/effectSetNav'
 import { setNameFor } from '../effects/EffectSetTemplateFields'
 import type { SetTemplateId } from '../../shared/effectSets'
 import { startRequestedValueCandidates } from '../effects/startRequestedValueCandidates'
-import { DesignInput, DesignPreview, NewStyleField, PicturePickFields, uniquePrefix, type DesignSelection, type StartingPicture } from './InputFields'
-import { characterViewpoint } from '../../shared/mannequin'
-import { DRAW_RANGES, FACE_VISIBILITY, PORTRAIT_VIEWS, isPortrait, POSE_LABELS, poseChoice, poseGuide, type ArmInitialPose, type CharacterComposition, type PoseChoice } from '../../shared/initialPose'
+import { DesignInput, DesignPicture, NewStyleField, pictureFromBlob, PicturePickFields, uniquePrefix, useDesignPicture, type DesignSelection, type StartingPicture } from './InputFields'
+import { assetViewpoint } from '../../shared/mannequin'
+import type { CharacterComposition } from '../../shared/initialPose'
 import type { CharacterGoal } from '../../shared/characterTasks'
-import { NewCharacterHeader } from './NewCharacterHeader'
-import { InitialArmPreview } from './InitialArmPreview'
-import { BodyPlanThumb } from './BodyPlanThumb'
 import { buildTile, doorWallChoices, doorWallFits, EMPTY_TILE, TileFields, tileKind } from './TileFields'
-import { nameFromRequest } from '../stage/words'
+import { goalWords, nameFromRequest } from '../stage/words'
 import { useFocusCount, useProfileRefresh } from '../useFocus'
 import { SCENE_DIRECTIONS, type SceneDirectionId, type SceneView } from '../../shared/scene'
 import { DIRECTION_WORDS } from '../scene/sceneValues'
@@ -50,31 +46,23 @@ import type { PaletteListReply } from '../../shared/palettes'
 import { lastPaletteKey, paletteOptions, pickedPalette, profilePaletteProblem, propPaletteKey, type PaletteOption } from './paletteField'
 import type { LibraryStyle, StyleImageRef, StyleListItem, StyleRef } from '../../shared/styles'
 import { sameEdit } from './styleLibraryModel'
-import { PixelSizeFields, PixelSizePreview } from '../common/PixelSize'
+import { PixelSizePreview } from '../common/PixelSize'
 import { pixelSizeProblem, type CharacterSizeFields } from '../../shared/pixelSize'
 import { openTilesetStart } from '../workspace/tileTabs'
 import { hasTestMap } from '../../shared/tileTestMap'
 import { COVER_MATERIAL_NOTE, coverFirst, coverMaterialName as coverMaterialNameOf, coverMaterialSettings } from './coverFirst'
 import { MaterialRepeatPreview, MaterialViewPreview } from './MaterialPreview'
+import { characterFacts, EMPTY_CHARACTER, NO_POSE, type CharacterForm } from './direct/characterForm'
+import { CharacterStage } from './direct/CharacterStage'
+import { KindIcon } from './direct/icons'
+import { ItemStage } from './direct/ItemStage'
+import { useHistory } from './direct/history'
 import './w79NewAsset.css'
 
 export interface SketchCharacterFields {
   bodyPlan: { id: string; version: number }
   name: string
   request: string
-}
-
-/** One section of the screen: its name and what it is for on the left, its fields on the right. */
-function Section({ title, note, children }: { title: string; note?: string | null; children: React.ReactNode }): React.JSX.Element {
-  return (
-    <section className="new-sec" aria-label={title}>
-      <div className="new-sec-h">
-        <h2>{title}</h2>
-        {note ? <p className="hint">{note}</p> : null}
-      </div>
-      <div className="new-sec-b">{children}</div>
-    </section>
-  )
 }
 
 // ── 새 에셋 만들기 ─────────────────────────────────────────
@@ -200,7 +188,8 @@ function choicePlan(choice: BodyChoice): { id: string; version: number | null } 
   return null
 }
 
-const DIRECTION_NAMES = Object.keys(DIRECTION_SETS) as DirectionSetName[]
+/** 몸 틀 띠의 앞 네 칸. */
+const PRIMARY_BODIES = ['biped', 'quadruped', 'fish', 'vehicle'] as const
 const VIEW_WORDS: Record<SceneView, string> = { 'top-down': '탑다운', quarter: '쿼터뷰', side: '옆모습' }
 
 /** W65: a character's profile line names its height; every other kind the cell size and the view it is drawn for. */
@@ -344,17 +333,9 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const [profiles, setProfiles] = useState<StageDefaults[]>([])
   const [gameId, setGameId] = useState<string>('')
   const [bodyValue, setBodyValue] = useState(initialBody ? `plan:${initialBody.bodyPlan.id}@${initialBody.bodyPlan.version}` : 'biped')
-  const [directionSet, setDirectionSet] = useState<DirectionSetName | ''>('')
-  const [composition, setComposition] = useState<CharacterComposition>(back?.composition ?? { range: 'full', face: 'visible' })
-  const portrait = kind === 'character' && method === '픽셀' && isPortrait(composition)
+  const [character, setCharacter] = useState<CharacterForm>(() => ({ ...EMPTY_CHARACTER, ...(back?.composition && { composition: back.composition }) }))
+  const { composition, mannequinReference, ownHeight, size, timesTyped } = character
   const [goal, setGoal] = useState<CharacterGoal>('move')
-  const [pickedPose, setPickedPose] = useState<PoseChoice>()
-  const [armPose, setArmPose] = useState<ArmInitialPose>()
-  const pickPose = (next?: PoseChoice): void => {
-    setPickedPose(next)
-    setArmPose(undefined)
-  }
-  const [description, setDescription] = useState('')
   const [designCount, setDesignCount] = useState(3)
   // W91 ④: the plan version a picked 시안's character uses, offered in 몸 틀 (see `bodyChoices`).
   const [startPlan, setStartPlan] = useState<{ id: string; version: number } | null>(null)
@@ -362,7 +343,6 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const bodyEditAt = useRef(0)
   const appliedStart = useRef<StartingPicture['from'] | null>(null)
   const editBody = (): void => { bodyEditAt.current = Date.now() }
-  const [mannequinReference, setMannequinReference] = useState(false)
   const pixel = !specialEffect && method === '픽셀'
   const painting = !specialEffect && method === '2D 그림'
   const styleEnabled = pixel || painting
@@ -374,9 +354,6 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const pick = useRunChoice(painting ? 'none' : 'pair')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [size, setSize] = useState<SizeForm>({ width: '', height: '', characterHeight: '' })
-  const [ownHeight, setOwnHeight] = useState(false)
-  const [timesTyped, setTimesTyped] = useState('')
   const [setupRetry, setSetupRetry] = useState(0)
   const [profileError, setProfileError] = useState<string | null>(null)
   const retrySetup = (): void => {
@@ -472,10 +449,55 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   }
   const madeOne = (target: OpenTarget): void => {
     if (!live.current) return
+    history.forget()
     keepForm(root, { drafts: { ...drafts, [hereKey]: { name: '', request: '' } }, batches: { ...batches, [hereKey]: { rows: batchRows, outcomes } } })
     onMade(target)
   }
-  const pickKind = (id: KindId): void => switchTo({ kind: id })
+  const [sel, setSel] = useState<string | null>(initialBody ? 'body' : null)
+  const history = useHistory({
+    enabled: !hidden && !busy,
+    now: {
+      kind, effectMode, effectStart, shapeId, method, sceneView, eightDirections, sceneBase, effectChoice, effectTemplate, tileForm, kindForm, propChoice, propTemplate,
+      character, bodyValue, goal, designCount, gameId, paletteChoice, styleChoice, setTemplate, batch, selectedDesign, pastedPicture
+    },
+    // 요청 글과 이름은 되돌리지 않습니다. 그 칸의 되돌리기가 따로 있습니다.
+    restore: (then) => {
+      if (then.kind !== kind || then.effectMode !== effectMode) switchTo({ kind: then.kind, effectMode: then.effectMode })
+      setEffectStart(then.effectStart)
+      setShapeId(then.shapeId)
+      setMethod(then.method)
+      setSceneView(then.sceneView)
+      setEightDirections(then.eightDirections)
+      setSceneBase(then.sceneBase)
+      setEffectChoice(then.effectChoice)
+      setEffectTemplate(then.effectTemplate)
+      setTileForm(then.tileForm)
+      setKindForm(then.kindForm)
+      setPropChoice(then.propChoice)
+      setPropTemplate(then.propTemplate)
+      setCharacter(then.character)
+      setBodyValue(then.bodyValue)
+      setGoal(then.goal)
+      setDesignCount(then.designCount)
+      setGameId(then.gameId)
+      localStorage.setItem(LAST_PROFILE_KEY, then.gameId)
+      setPaletteChoice(then.paletteChoice)
+      setStyleChoice(then.styleChoice)
+      setSetTemplate(then.setTemplate)
+      setBatch(then.batch)
+      setDesign(then.selectedDesign)
+      setPastedPicture(then.pastedPicture)
+    }
+  })
+  /** 사람이 바꾸는 값은 모두 이것을 거쳐 되돌릴 수 있습니다. */
+  const edit = <A extends unknown[]>(change: (...args: A) => void) => (...args: A): void => {
+    history.remember()
+    change(...args)
+  }
+  const pickKind = (id: KindId): void => {
+    setSel(null)
+    switchTo({ kind: id })
+  }
   const saveBackForm = (): void => {
     const shape = shapes.find((s) => s.id === shapeId)
     sessionStorage.setItem(BACK_FORM_KEY, JSON.stringify({
@@ -484,7 +506,10 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       ...(effectStart === 'template' && shape ? { shape: { id: shape.id, name: shape.name } } : {})
     } satisfies BackForm))
   }
-  const pickEffectMode = (id: EffectMode): void => switchTo({ effectMode: id })
+  const pickEffectMode = (id: EffectMode): void => {
+    setSel(null)
+    switchTo({ effectMode: id })
+  }
   useEffect(() => {
     if (!ask) return
     switchTo({ kind: ask.kind, effectMode: ask.effectMode })
@@ -507,7 +532,8 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       // W96: a 문틀 벌's wall set seen another way than the new game is let go (its list hides it there too).
       const next = profiles.find((profile) => profile.gameId === id) ?? null
       setTileForm((form) => ({ ...form, size: '', view: '', capHeight: '', ...(!doorWallFits(form.doorWall, next) && { doorWall: null }) }))
-      setKindForm((form) => ({ ...form, tileSize: '', view: '' }))
+      setKindForm((form) => ({ ...form, tileSize: '', view: '', itemView: '', effectView: '' }))
+      setCharacter((form) => ({ ...form, viewpoint: '' }))
     }
     setGameId(id)
   }
@@ -670,8 +696,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     const next = choices.find((c) => c.value === value) ?? choices[0]
     if (next.value === bodyValue) return
     setBodyValue(next.value)
-    pickPose()
-    setDescription('')
+    setCharacter((form) => ({ ...form, ...NO_POSE }))
   }
   // W91 ④: a 시안 picked from a character starts the form on that character's body kind, 모형 stage and direction set when
   // the form makes a character (리뷰 4: also once it is switched to one). 리뷰 2, 3: a 시안 whose character has no body or
@@ -686,31 +711,23 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       setStartPlan(start.bodyPlan ?? null)
       setBodyValue(startBodyValue(start))
       setGoal(start.mannequin ? 'move' : 'stand')
-      pickPose()
-      setDescription('')
+      setCharacter((form) => ({ ...form, ...NO_POSE }))
     }
-    if (start.directionSet) setDirectionSet(start.directionSet)
+    const { directionSet } = start
+    if (directionSet) setCharacter((form) => ({ ...form, directionSet }))
   }, [startFrom, kind])
   const body = choices.find((c) => c.value === bodyValue) ?? choices[0]
   const partRig = body.partRig ?? ''
-  // A body plan (사람형, 네발 or another) may take the 모형 stage; 직접 구성 and no rig take none.
-  const modelable = !portrait && partRig !== '' && body.value !== 'custom'
-  const withModel = goal === 'move' && modelable
   const pickGoal = (next: CharacterGoal): void => { editBody(); setGoal(next) }
-  const primaryBodies = ['biped', 'quadruped', 'fish', 'vehicle'].map((id) =>
-    choices.find((c) => c.value === id || c.bodyPlan?.id === id))
-  const extraBody = !primaryBodies.includes(body)
-  const preview = choicePlan(body)
-  // A profile's camera takes precedence over its older view field.
-  const topView = !characterViewpoint(chosen, {}).singleOnly
-  const choice = poseChoice(body.partRig, goal, !topView, pickedPose)
-  const armEditable = body.value === 'biped' && !portrait && !mannequinReference && !hasStartingPicture
-  const drawnArms = armEditable ? armPose : undefined
-  const pose = drawnArms ?? (choice === 'custom' ? { description: description.trim() } : choice)
-  const effectivePose = portrait || mannequinReference || hasStartingPicture ? undefined : pose
+  const changeCharacter = (next: CharacterForm): void => {
+    if (next.directionSet !== character.directionSet) editBody()
+    setCharacter(next)
+  }
+  const pixelCharacter = kind === 'character' && method === '픽셀'
+  const characterContext = { body: { ...body, plan: choicePlan(body) }, goal, game: chosen, hasStartingPicture, framed: pixelCharacter }
+  const { portrait, effectivePose, modelable, withModel, directions, camera } = characterFacts(character, characterContext)
   const characterStart = kind === 'character' && method === '픽셀' && design?.choice.pick?.design ? design.choice : null
   const chosenShape = effectStart === 'template' ? shapes.find((shape) => shape.id === shapeId) : null
-  const pixelCharacter = kind === 'character' && method === '픽셀'
   const count = designCount
   const bodyName = body.name ?? '캐릭터'
   const libraryDesignName = pasted?.from?.name.trim()
@@ -772,18 +789,14 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const sizeWhy = typedHeight === null ? null : partialBoard
     ? '캔버스 가로와 세로를 모두 적거나 모두 비워 주세요.' : pixelSizeProblem(sizePreview)
   const startCut = design?.choice.pick?.design ?? (design && { direction: design.set.baseDirection, frame: 0 })
-  const sizePicture = pasted?.preview ?? (startCut ? design?.set.directions
-    .find(({ id }) => id === startCut.direction)?.frames[startCut.frame]?.png : null)
-  const selectedPicture = design && startCut ? <DesignPreview key={`${design.choice.version.hash}/${startCut.direction}/${startCut.frame}`} root={root} selected={design} cut={startCut} /> : null
-  const currentHeight = typedHeight ?? chosen?.characterHeight ?? NO_PROFILE_DEFAULTS.characterHeight
+  const designPicture = useDesignPicture(root, design, startCut)
+  const startPicture = pasted?.preview ?? designPicture ?? null
   // W75 size: a plan with a game size says what it fits and takes this character's multiple.
   const bodyGameSize = kind === 'character' && !portrait ? choiceGameSize(body) : null
   const gameSize = portrait || (ownHeight && bodyGameSize?.size.measure === 'height') ? null : bodyGameSize
   const times = gameSize ? typedTimes(timesTyped, gameSize.size.measure) : null
   const timesWhy = times !== null && typeof times === 'object' ? times.why : null
   const sizeTimes = typeof times === 'number' ? times : undefined
-  const heightHint = typedHeight === null && (!chosen || chosen.referenceHeight === null)
-    ? `기본 키 ${currentHeight}px` : `키 ${currentHeight}px`
   const effectPick = layersEffect ? effectLayeredRequestFor(effectChoice, effectTemplate) : { why: null }
   const pickEffectTemplate = useCallback((template: EffectTemplate | null, options?: { refresh: boolean }): void => {
     setEffectTemplate(template)
@@ -831,31 +844,8 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const openedView: SceneView = chosen ? chosen.camera ?? (chosen.view === 'side' ? 'side' : 'top-down') : sceneView
   const openedSet = SCENE_DIRECTIONS[openedView].slice(0, openedView === 'side' ? 1 : eightDirections ? 8 : 4) as SceneDirectionId[]
   const openedBase = sceneBase && openedSet.includes(sceneBase) ? sceneBase : openedSet[0]
-  const setWhy = (set: DirectionSetName): string | null => (chosen ? directionSetWhy(chosen, partRig !== '', set, withModel) : null)
-  const directions = !portrait && topView && directionSet && setWhy(directionSet) === null ? directionSet : undefined
-  const { camera } = characterViewpoint(chosen, { directionSet: directions, partRig: body.partRig })
-  const guide = poseGuide(pose, camera, body.partRig, body.bodyPlan?.id, composition)
-  const blockedText = topView ? DIRECTION_NAMES.flatMap((set) => {
-    const reason = setWhy(set)
-    return reason ? [`${DIRECTION_SET_LABELS[set]}${wordJosa(DIRECTION_SET_LABELS[set], '은', '는')} 고를 수 없습니다: ${reason}.`] : []
-  }).join(' ') : ''
   // M20 11: the default's keys this kind and method would show; the others stay in the default, not counted here.
   const defaultsOff = offForNewAsset(checkDefaults ?? [], kind, modeling)
-  const moreWords = [
-    // W65 리뷰 7: the name the asset gets (typed, from the request, or the joined tileset's), first so the one line shows it.
-    cover ? `재질 이름 ${coverMaterialName || '설명에서'}` : madeName ? `이름 ${madeName}` : '이름은 요청 글에서',
-    // W66g 리뷰 9: the AI and its account sit folded here, so the line says them.
-    ...(!specialEffect && !importing && !modeling && !hasStartingPicture && !appStart ? [pick.both ? 'Codex와 agy' : RUN_TOOL_LABELS[pick.choice.tool], pick.choice.account ?? '기본 계정'] : []),
-    ...(kind === 'character' ? [
-      // W75real2-10: a plan with a game size says its measure, as the 몸 틀 line does.
-      typedHeight === null && gameSize ? bodySizeSummary({ ...gameSize.size, times: sizeTimes ?? gameSize.size.times }, sizeBase.characterHeight)
-        : typedHeight === null ? `키는 ${chosen && chosen.referenceHeight !== null ? '게임 기준' : '기본'} ${currentHeight}px`
-        : typedBoard ? `키 ${typedHeight}px · 캔버스 ${typedBoard.width}×${typedBoard.height}px` : `키 ${typedHeight}px`,
-      directions ? DIRECTION_SET_LABELS[directions] : '방향 그림 없음'] : []),
-    // The palette is in its own box above; its long name comes after the folded values.
-    ...(painting ? [] : [paletteWhy ? '팔레트 확인 필요' : palette.short]),
-    ...(defaultsOff.length ? [`검사 ${offSummary(defaultsOff)}`] : [])
-  ].join(' · ')
   // W66 (U6a): the table makes assets the way the one-asset form does with no starting picture: a design run each.
   const batchable = !specialEffect && !importing && !modeling && !hasStartingPicture && !appStart && !cover
   const batchMode = batch && batchable
@@ -896,6 +886,8 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     : modeling ? 'GLB 가져오기' : importing ? '그림 세트 가져오기'
     : hasStartingPicture || appStart ? '에셋 만들기' : cover ? `재질부터 만들기 · ${pick.both ? 'Codex와 agy' : RUN_TOOL_LABELS[pick.choice.tool]}` : `${batchMode ? `${batchPlan.entries.length}개 만들기` : '에셋 만들기'} · ${pick.both ? 'Codex와 agy' : RUN_TOOL_LABELS[pick.choice.tool]}`
 
+  // 아이템과 이펙트는 만들 때의 시점을 에셋에 적습니다. 다른 종류의 시점은 종류별 설정 안에 있습니다.
+  const assetView = kind === 'item' || kind === 'effect' ? { viewpoint: kindForm[`${kind}View`] || assetViewpoint(chosen) } : {}
   const make = async (): Promise<void> => {
     if (why) return
     setBusy(true)
@@ -903,7 +895,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     try {
       if (layersEffect && other && effectPick.layered) {
         const made = await window.aixelStageSetup.createAsset({
-          root, assetInputs: [], name: madeName, request: request.trim(), gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion,
+          root, ...assetView, assetInputs: [], name: madeName, request: request.trim(), gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion,
           settings: other.settings, ...(palette.ref === undefined ? {} : { palette: palette.ref }), layered: effectPick.layered
         })
         if (!made.ok) {
@@ -918,7 +910,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       if (valueEffect && other) {
         const description = request.trim()
         const made = await window.aixelStageSetup.createAsset({
-          root, name: madeName, request: description, gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion,
+          root, ...assetView, name: madeName, request: description, gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion,
           settings: other.settings, method: EFFECT_VALUES_METHOD, palette: palette.ref, startShapeId: chosenShape?.id
         })
         if (!made.ok) {
@@ -975,15 +967,10 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       setName('')
       setBodyValue('biped')
       setGoal('move')
-      pickPose()
-      setDescription('')
+      setCharacter({ ...EMPTY_CHARACTER, composition, timesTyped })
       setDesignCount(3)
-      setMannequinReference(false)
       setPastedPicture(null)
       setStartPlan(null)
-      setDirectionSet('')
-      setSize({ width: '', height: '', characterHeight: '' })
-      setOwnHeight(false)
       if (shapeStart && tileset) openTilesetStart(root, made.assetId, tileset)
       madeOne({ assetId: made.assetId, stageId: '01-design', note: made.note ?? undefined })
     } finally {
@@ -1009,10 +996,10 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       ...(pasted ? pasted.from ? { startingDesign: pasted.from.pick } : { startingPng: pasted.png } : {}),
       ...(painting || palette.ref === undefined ? {} : { palette: palette.ref }) }
     const made = other
-      ? await window.aixelStageSetup.createAsset({ ...asked, coverPlan, settings: settings ?? other.settings, ...(painting ? { method: 'paint' } : {}),
+      ? await window.aixelStageSetup.createAsset({ ...asked, ...assetView, coverPlan, settings: settings ?? other.settings, ...(painting ? { method: 'paint' } : {}),
         ...(acceptsPropPicture && palette.propRef ? { propPalette: palette.propRef } : {}),
         ...(layeredPick.layered ? { layered: layeredPick.layered } : {}) })
-      : await window.aixelStageSetup.createCharacter({ ...asked, goal, composition, initialPose: effectivePose, size: typed === 'missing' ? null : typed, partRig: partRig || undefined, bodyPlan: body.bodyPlan, bodyExample: body.example?.id, directionSet: directions, mannequin: withModel,
+      : await window.aixelStageSetup.createCharacter({ ...asked, viewpoint: camera, goal, composition, initialPose: effectivePose, size: typed === 'missing' ? null : typed, partRig: partRig || undefined, bodyPlan: body.bodyPlan, bodyExample: body.example?.id, directionSet: directions, mannequin: withModel,
         mannequinReference: !portrait && mannequinReference, ...(sizeTimes === undefined ? {} : { sizeTimes }) })
     if (!made.ok) return made
     if (!hasStartingPicture && !appStart) saveTool(pick.choice.tool, pick.offerBoth ? pick.both : undefined)
@@ -1106,14 +1093,16 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   }
   const batchWords = [`${batchPlan.entries.length}개`, `줄마다 시안 ${count}장`,
     ...Array.from(batchStyleCounts, ([label, count]) => `${label} ${count}줄`)].join(' · ')
-  const fixTarget = !pixelCharacter || !why || busy ? null
-    : why === paletteWhy ? 'new-palette-hint'
-    : why === styleProblem ? 'new-style-status'
-    : why === mannequinReferenceProblem ? 'new-mannequin-reference-problem'
-    : batchMode && why === batchPlan.why ? 'new-batch-why'
-    : why === requestWhy ? 'new-request'
-    : why === sizeWhy || why === timesWhy || why === '캐릭터 키 필요' ? 'new-size'
-    : why === pick.why ? 'new-ai' : null
+  /** 막힌 까닭의 칸. 그림에서 고르는 값이면 그것을 골라 오른쪽 칸을 엽니다. */
+  const fix: { id: string; sel?: string } | null = !why || busy ? null
+    : why === paletteWhy ? { id: 'new-palette' }
+    : why === styleProblem ? { id: 'new-style' }
+    : why === mannequinReferenceProblem ? { id: 'new-mannequin-reference-problem', sel: 'pose' }
+    : batchMode && why === batchPlan.why ? { id: 'new-batch' }
+    : why === requestWhy ? { id: 'new-request' }
+    : pixelCharacter && (why === sizeWhy || why === timesWhy || why === '캐릭터 키 필요') ? { id: 'new-size', sel: 'size' }
+    : why === pick.why ? { id: 'new-ai' } : null
+  const requests = usesAi && pixelCharacter ? (batchMode ? batchPlan.entries.length : 1) * (pick.both ? 2 : 1) : null
   const barWords = busy ? (modeling || importing ? why : '만드는 중…') : why ?? (
     effectSet || specialEffect || modeling || importing ? ''
       : hasStartingPicture ? '고른 그림으로 시작' : appStart ? startWords
@@ -1121,7 +1110,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       : batchMode ? batchWords
       : styleEnabled && selectedStyle
         ? `시안 ${count}장 · ${selectedStyle.name} ${selectedStyle.version}판 ${pixel ? ` · 대표 그림 ${selectedStyle.representativeImages.length}장` : ''}`
-        : `시안 ${count}장`)
+        : `시안 ${count}장${requests === null ? '' : ` · AI 요청 ${requests}회`}`)
   const paletteStatus = paletteWhy ?? [
     palette.colors ? `${palette.colors.length}색` : valueEffect || layersEffect ? '레이어 색' : usesAi ? '시안에서 제안' : '팔레트 없음',
     palette.note,
@@ -1138,24 +1127,21 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     testImages={testImages}
     paletteName={(ref) => `${palettes.find(({ paletteId }) => paletteId === ref.paletteId)?.name ?? '팔레트'} ${ref.version}판`}
     retry={styleEnabled && (gameDefault?.error || styleList?.warning) ? () => setStyleRetry((n) => n + 1) : undefined}
-    onSelect={(style) => setStyleChoice({ gameId, style })} onNew={onNewStyle} />
+    onSelect={edit((style: LibraryStyle | null) => setStyleChoice({ gameId, style }))} onNew={onNewStyle} />
 
-  const paletteField = showsPalette ? <>
-    <label className="field-label" htmlFor="new-palette">팔레트</label>
-    <select id="new-palette" className="input" value={paletteWhy ? '' : palette.value} disabled={paletteWhy !== null} aria-describedby="new-palette-hint"
-      onChange={(e) => choosePalette(e.target.value)}>
+  const paletteField = showsPalette ? <div className="new-chip">
+    <label htmlFor="new-palette"><b>팔레트</b></label>
+    <select id="new-palette" value={paletteWhy ? '' : palette.value} disabled={paletteWhy !== null || busy} aria-describedby="new-palette-hint"
+      onChange={(e) => edit(choosePalette)(e.target.value)}>
       {paletteWhy ? <option value="">팔레트 확인 필요</option>
         : paletteChoices.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
     </select>
-    <div className="palette-strip" aria-hidden="true">
-      {paletteWhy ? null : palette.colors?.map((color, i) => <span key={`${i}-${color}`} style={{ background: color }} />)}
-    </div>
-    <p className="hint" id="new-palette-hint" role="status">{paletteStatus}</p>
-    {paletteWhy && paletteList ? <button type="button" className="btn" onClick={retrySetup}>다시 시도</button> : null}
-  </> : painting ? <>
-    <span className="field-label">팔레트</span>
-    <p className="hint">팔레트 없음</p>
-  </> : null
+    {!paletteWhy && palette.colors ? <div className="palette-strip" aria-hidden="true">
+      {palette.colors.map((color, i) => <span key={`${i}-${color}`} style={{ background: color }} />)}
+    </div> : null}
+    <span className="hint" id="new-palette-hint" role="status" title={paletteStatus}>{paletteStatus}</span>
+    {paletteWhy && paletteList ? <button type="button" className="btn btn-sm" onClick={retrySetup}>다시 시도</button> : null}
+  </div> : painting ? <span className="new-chip"><b>팔레트</b> 팔레트 없음</span> : null
 
   const shapeColors = palette.colors
   const shapePreview = useMemo(() => chosenShape ? valueStageEffect({
@@ -1181,7 +1167,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     switch (settings.kind) {
       case 'item': {
         const { size } = settings.item
-        assetPreview = <><PixelSizePreview target={{ kind: 'item', width: size, height: size }} game={null} picture={sizePicture} /><span>{size}×{size}px</span></>
+        assetPreview = <><PixelSizePreview target={{ kind: 'item', width: size, height: size }} game={null} picture={startPicture} /><span>{size}×{size}px</span></>
         break
       }
       case 'prop': {
@@ -1211,7 +1197,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       }
       case 'effect': {
         const { frameWidth: width, frameHeight: height, frameCount } = settings.effect
-        assetPreview = <><PixelSizePreview target={{ kind: 'effect', width, height }} game={null} picture={sizePicture} /><span>{width}×{height}px{!layersEffect && ` · ${frameCount}컷`}</span></>
+        assetPreview = <><PixelSizePreview target={{ kind: 'effect', width, height }} game={null} picture={startPicture} /><span>{width}×{height}px{!layersEffect && ` · ${frameCount}컷`}</span></>
         break
       }
     }
@@ -1219,405 +1205,270 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   if (kind === 'door' && !assetPreview) {
     assetPreview = <p className="hint">벽 세트를 고르면 문틀 벌의 시점과 한 칸 크기가 여기에 표시됩니다.</p>
   }
-  if (!pixelCharacter && (selectedPicture || pasted) && normal) {
-    assetPreview = <>{selectedPicture ?? (pasted && settings?.kind !== 'item' && settings?.kind !== 'effect' &&
+  if ((design || pasted) && normal) {
+    assetPreview = <>{(design && startCut && <DesignPicture selected={design} cut={startCut} png={designPicture} />) ?? (pasted && settings?.kind !== 'item' && settings?.kind !== 'effect' &&
       <img src={pasted.preview} alt={pasted.from ? `시작 그림 · ${pasted.from.label}` : '붙여넣은 시작 그림'} />)}{assetPreview}</>
   }
 
-  return (
-    <div className="new-screen" hidden={hidden}>
-      {pixelCharacter && !hidden && <NewCharacterHeader goal={goal} portrait={portrait} onGoal={pickGoal} standing={effectivePose === 't'}
-        busy={busy} blocked={why !== null} pick={pick} onCancel={onCancel} onMake={() => void (batchMode ? makeMany() : make())}
-        batchSize={batchMode ? batchPlan.entries.length : null} requests={usesAi ? (batchMode ? batchPlan.entries.length : 1) * (pick.both ? 2 : 1) : null} />}
-      <div className="new-screen-scroll">
-        <div className="new-screen-form">
-          <div className="new-screen-head">
-            <h1>새 에셋 만들기</h1>
-            <p className="sub">라이브러리 · {libraryName}</p>
-          </div>
-          <aside className="new-kind-picker"><Section title="종류">
+  // ── 시작할 그림: 화면 어디에나 끌어다 놓거나 붙여넣습니다 ──
+  const [dropping, setDropping] = useState(false)
+  const [note, setNote] = useState<string | null>(null)
+  const readPicture = (image: Blob | null | undefined): void => {
+    if (!image?.type.startsWith('image/')) return setNote('그림 파일이 아닙니다.')
+    setNote(null)
+    void pictureFromBlob(image).then((picture) => {
+      if (!live.current) return
+      history.remember()
+      setDesign(null)
+      setPastedPicture(picture)
+    }, () => setNote('그림 읽기 실패'))
+  }
+  const takesPicture = normal && pixel && !busy && !hidden
+  const readPasted = useRef<(event: ClipboardEvent) => void>(() => {})
+  readPasted.current = (event) => {
+    if (!takesPicture || event.defaultPrevented || document.querySelector('dialog[open]')) return
+    if (event.target instanceof Element && event.target.closest('input, textarea')) return
+    const image = Array.from(event.clipboardData?.files ?? []).find(({ type }) => type.startsWith('image/'))
+    if (!image) return
+    event.preventDefault()
+    readPicture(image)
+  }
+  useEffect(() => {
+    const paste = (event: ClipboardEvent): void => readPasted.current(event)
+    document.addEventListener('paste', paste)
+    return () => document.removeEventListener('paste', paste)
+  }, [])
+  const go = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (hidden) return
+    const enter = (event: KeyboardEvent): void => {
+      if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || event.repeat || event.isComposing || event.defaultPrevented) return
+      if (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest('input, textarea, select'))) return
+      if (document.querySelector('dialog[open], [role="dialog"]:not([hidden]), :popover-open, [role="menu"], [aria-modal="true"]')) return
+      event.preventDefault()
+      go.current?.click()
+    }
+    window.addEventListener('keydown', enter)
+    return () => window.removeEventListener('keydown', enter)
+  }, [hidden])
+
+  const showsRequest = normal || valueEffect || layersEffect
+  const nameHint = modeling ? '이름 (비우면 파일 이름)' : importing ? '이름 (비우면 파일이나 폴더 이름)' : specialEffect ? '이름'
+    : `이름 (비우면 ${pixelCharacter || libraryDesignName ? '자동으로 지음' : '요청 글에서 지음'})`
+  const namePlaceholder = modeling ? glbName || '예: 여우' : importing ? '비우면 파일 이름' : effectSet ? '템플릿 이름'
+    : defaultName ? `비우면 「${defaultName}」${wordRo(defaultName)} 지음` : '예: 고블린 정찰병'
+  const goalHint = pixelCharacter && !portrait && goal === 'move' && !modelable ? '모형 단계에는 몸 틀이 필요합니다. 아래 그림에서 몸 틀을 고르세요.' : null
+  const corner = <div className="new-corner">
+    {kind === 'effect' ? <>
+      <button type="button" className="new-chip" popoverTarget="new-effect-modes" aria-label="만드는 법" disabled={busy}>{EFFECT_MODES.find(([id]) => id === effectMode)?.[1]} ▾</button>
+      <div id="new-effect-modes" className="new-menu" popover="auto" role="group" aria-label="만드는 법">
+        {EFFECT_MODES.map(([id, label, hint]) => <button key={id} type="button" className="new-option" aria-label={label} aria-pressed={effectMode === id}
+          popoverTarget="new-effect-modes" popoverTargetAction="hide" onClick={() => edit(pickEffectMode)(id)}>{label}<small>{hint}</small></button>)}
+      </div>
+    </> : null}
+    {!specialEffect ? <>
+      <button type="button" className="new-chip" popoverTarget="new-methods" aria-label="그림 방식" disabled={busy}>{method} ▾</button>
+      <div id="new-methods" className="new-menu" popover="auto" role="group" aria-label="그림 방식">
+        {METHODS.map((m) => {
+          const off = m === '2D 그림' ? paintWhy : m === '3D' ? sceneWhy : null
+          return <button key={m} type="button" className="new-option" aria-label={m} aria-pressed={m === method} disabled={!!off} popoverTarget="new-methods" popoverTargetAction="hide"
+            onClick={edit(() => { if (kind === 'prop' && m !== '픽셀') leavePropTemplate(); setSel(null); setMethod(m); setError(null) })}>{m}<small>{off ?? METHOD_HINTS[m]}</small></button>
+        })}
+      </div>
+    </> : null}
+  </div>
+  const stage = { sel, onSel: setSel, busy }
+  const picture = pixelCharacter
+    ? <CharacterStage {...stage} value={character} onChange={edit(changeCharacter)} context={characterContext} startPicture={startPicture}
+      primary={PRIMARY_BODIES.map((id) => choices.find((c) => c.value === id || c.bodyPlan?.id === id)).map((c) => c && { ...c, plan: choicePlan(c) })}
+      others={choices.filter((c) => !PRIMARY_BODIES.some((id) => c.value === id || c.bodyPlan?.id === id)).map((c) => ({ ...c, plan: choicePlan(c) }))}
+      onBody={edit(pickBody)} onNewBodySketch={onNewBodySketch} base={sizeBase} tile={pixelSizeGame} gameSize={gameSize} referenceWhy={mannequinReferenceProblem}
+      size={{
+        why: sizeWhy, times: sizeTimes, timesWhy, board: sizePreview, auto: autoBoard,
+        words: typedHeight === null ? '캐릭터 키 필요' : typedBoard ? `캔버스 ${typedBoard.width}×${typedBoard.height}px 고정` : `키 ${typedHeight}px · 자동 캔버스 ${autoBoard.width}×${autoBoard.height}px`
+      }}>{corner}</CharacterStage>
+    : kind === 'item' && normal
+      ? <ItemStage {...stage} value={kindForm} onChange={edit(setKindForm)} game={chosen} characters={characters} startPicture={startPicture}>{corner}</ItemStage>
+      : <div className="new-stage">
+        {corner}
+        <div className="new-plain">
+          {modeling ? <div className="kind-fields scene-import-fields">
+            <button type="button" className="btn" onClick={() => void window.aixelScene.chooseGlb().then((path) => { if (path) { setGlb(path); setError(null) } })}>GLB 파일 고르기</button>
+            <p className="hint">{glb ? <span className="scene-import-filename" title={glbFileName}>{glbFileName}</span> : '자체 포함 GLB · 64 MiB까지'}</p>
+            <label className="field-label" htmlFor="new-3d-view">시점</label>
+            <select id="new-3d-view" className="input" value={openedView} disabled={!!chosen}
+              onChange={(e) => { setSceneView(e.target.value as SceneView); setSceneBase(null) }}>
+              {(Object.keys(VIEW_WORDS) as SceneView[]).map((view) => <option key={view} value={view}>{VIEW_WORDS[view]}</option>)}
+            </select>
+            <label className="field-label" htmlFor="new-3d-count">방향 수</label>
+            <select id="new-3d-count" className="input" value={openedView === 'side' ? '1' : eightDirections ? '8' : '4'} disabled={openedView === 'side'}
+              onChange={(e) => { setEightDirections(e.target.value === '8'); setSceneBase(null) }}>
+              {openedView === 'side' ? <option value="1">한 방향</option> : <><option value="4">4방향</option><option value="8">8방향</option></>}
+            </select>
+            <p className="hint">{openedView === 'side' ? '오른쪽 한 방향' : '게임 등록은 4방향'}</p>
+            <label className="field-label" htmlFor="new-3d-base">기준 방향</label>
+            <select id="new-3d-base" className="input" value={openedBase} disabled={openedSet.length < 2} onChange={(e) => setSceneBase(e.target.value as SceneDirectionId)}>
+              {openedSet.map((id) => <option key={id} value={id}>{DIRECTION_WORDS[id]}</option>)}
+            </select>
+          </div> : importing ? <div className="kind-fields">
             <div className="pill-row">
-              {KIND_CARDS.map((card) => (
-                <button key={card.id} type="button" className="pill" aria-pressed={kind === card.id} disabled={busy || card.closedWhy !== null}
-                  title={card.closedWhy ?? card.examples} onClick={() => pickKind(card.id)}>
-                  {card.label}
-                </button>
-              ))}
+              {[false, true].map((folder) => <button key={String(folder)} type="button" className="btn"
+                onClick={() => void window.aixelStageSetup.choosePictureSet(folder).then((path) => { if (path) setFile(path) })}>
+                {folder ? '그림 세트 폴더 고르기' : 'PNG 한 장 고르기'}
+              </button>)}
             </div>
-            {kind === 'effect' ? <>
-              <div className="field-label">만드는 법</div>
-              <div className="pill-row">
-                {EFFECT_MODES.map(([id, label]) =>
-                  <button key={id} type="button" className="pill" aria-pressed={effectMode === id} disabled={busy}
-                    onClick={() => pickEffectMode(id)}>{label}</button>)}
-              </div>
-              <p className="hint">{EFFECT_MODES.find(([id]) => id === effectMode)?.[2]}</p>
-            </> : null}
-          </Section></aside>
-
-          <main className="new-create-main">
-          {!specialEffect ? <div className="new-method">
-            <div className="new-method-row">
-              <div className="pill-row" role="group" aria-label="그림 방식">
-                {METHODS.filter((m) => m === '2D 그림' ? !paintWhy : m === '3D' ? !sceneWhy : true).map((m) => (
-                  <button key={m} type="button" className="pill" aria-pressed={m === method} disabled={busy}
-                    title={METHOD_HINTS[m]} onClick={() => { if (kind === 'prop' && m !== '픽셀') leavePropTemplate(); setMethod(m); setError(null) }}>
-                    {m}
-                  </button>
-                ))}
-              </div>
-              <span className="hint">{METHOD_HINTS[method]}</span>
-              {(paintWhy || sceneWhy) && <details className="new-method-help">
-                <summary>다른 방식 안내</summary>
-                <div>{paintWhy && <p>2D 그림 · {paintWhy}</p>}{sceneWhy && <p>3D · {sceneWhy}</p>}</div>
-              </details>}
+            <p className="hint">{file ? file.split(/[\/\\]/).at(-1) : '그림 세트 폴더 · set.json + 컷 PNG'}</p>
+          </div> : assetPreview ? <div className="new-create-preview" aria-label={`${kindLabel} 미리 보기`}>{assetPreview}</div> : null}
+        </div>
+        {specialEffect || normal ? <aside className="new-stage-panel" aria-label={specialEffect ? '이펙트 설정' : `${kindLabel} 설정`}>
+          {valueEffect ? <>
+            <div className="field-label">시작 방식</div>
+            <div className="pill-row">
+              <button type="button" className="pill" aria-pressed={effectStart === 'direct'} onClick={() => setEffectStart('direct')}>직접 그리기</button>
+              <button type="button" className="pill" aria-pressed={effectStart === 'template'} onClick={() => setEffectStart('template')}>템플릿에서 시작</button>
             </div>
-            {modeling ? <div className="kind-fields scene-import-fields">
-              <label>이름 (비우면 파일 이름)
-                <input className="input" value={name} placeholder={glbName || '예: 여우'} onChange={(event) => setName(event.target.value)} />
-              </label>
-              <div className="pill-row">
-                <button type="button" className="btn" onClick={() => void window.aixelScene.chooseGlb().then((path) => { if (path) { setGlb(path); setError(null) } })}>GLB 파일 고르기</button>
-              </div>
-              <p className="hint">{glb ? <span className="scene-import-filename" title={glbFileName}>{glbFileName}</span> : '자체 포함 GLB · 64 MiB까지'}</p>
-              <details className="new-more">
-                <summary>더 정하기 <span className="hint">{VIEW_WORDS[openedView]} · {openedSet.length}방향 · 기준 {DIRECTION_WORDS[openedBase]}</span></summary>
-                <div className="kind-fields">
-                  <label className="field-label" htmlFor="new-3d-view">시점</label>
-                  <select id="new-3d-view" className="input" value={openedView} disabled={!!chosen}
-                    onChange={(e) => { setSceneView(e.target.value as SceneView); setSceneBase(null) }}>
-                    {(Object.keys(VIEW_WORDS) as SceneView[]).map((view) => <option key={view} value={view}>{VIEW_WORDS[view]}</option>)}
-                  </select>
-                  <p className="hint">{chosen ? `${gameLabel(chosen)} 시점` : '시점 직접 선택'}</p>
-                  <label className="field-label" htmlFor="new-3d-count">방향 수</label>
-                  <select id="new-3d-count" className="input" value={openedView === 'side' ? '1' : eightDirections ? '8' : '4'} disabled={openedView === 'side'}
-                    onChange={(e) => { setEightDirections(e.target.value === '8'); setSceneBase(null) }}>
-                    {openedView === 'side' ? <option value="1">한 방향</option> : <><option value="4">4방향</option><option value="8">8방향</option></>}
-                  </select>
-                  <p className="hint">{openedView === 'side' ? '오른쪽 한 방향' : '게임 등록은 4방향'}</p>
-                  <label className="field-label" htmlFor="new-3d-base">기준 방향</label>
-                  <select id="new-3d-base" className="input" value={openedBase} disabled={openedSet.length < 2} onChange={(e) => setSceneBase(e.target.value as SceneDirectionId)}>
-                    {openedSet.map((id) => <option key={id} value={id}>{DIRECTION_WORDS[id]}</option>)}
-                  </select>
-                </div>
-              </details>
-            </div> : importing ? <div className="kind-fields">
-              <label>이름 (비우면 파일이나 폴더 이름)
-                <input className="input" value={name} onChange={(event) => setName(event.target.value)} />
-              </label>
-              <div className="pill-row">
-                {[false, true].map((folder) => <button key={String(folder)} type="button" className="btn"
-                  onClick={() => void window.aixelStageSetup.choosePictureSet(folder).then((path) => { if (path) setFile(path) })}>
-                  {folder ? '그림 세트 폴더 고르기' : 'PNG 한 장 고르기'}
-                </button>)}
-              </div>
-              <p className="hint">{file ? file.split(/[\/\\]/).at(-1) : '그림 세트 폴더 · set.json + 컷 PNG'}</p>
+            {effectStart === 'template' ? <div className="value-start-shapes" aria-label="시작 모양">
+              <button type="button" className="pill value-create-shape" onClick={() => setEffectStart('direct')}>+ 새 모양 만들기</button>
+              {shapes.map((shape) => <button key={shape.id} type="button" className="pill" aria-pressed={shape.id === shapeId}
+                onClick={() => setShapeId(shape.id)}><EffectPicture layers={shape.layers} palettes={{ game: palette.colors ?? undefined }} />
+                <span>{shape.name}{shape.builtin ? '' : ' · 내가 만듦'}</span>
+              </button>)}
             </div> : null}
-          </div> : null}
+            <p className="hint">만든 모양은 값 편집기의 「시작 모양으로 저장」에서 다시 쓸 수 있습니다.</p>
+            {effectStart === 'template' && shapeGone && !shapeId ? <p className="hint hint-warn">시작 모양 삭제됨 · {shapeGone}</p> : null}
+            {effectStart === 'template' ? <button type="button" className="btn" disabled={!effectNav || busy} onClick={() => {
+              saveBackForm()
+              effectNav?.openStartShapes()
+            }}>시작 모양 관리</button> : null}
+          </> : null}
+          {layersEffect ? <EffectLayeredFields root={root} choice={effectChoice} width={kindForm.frameWidth} height={kindForm.frameHeight}
+            onChange={setEffectChoice} onTemplate={pickEffectTemplate} onSize={({ width, height }) => setKindForm((form) => ({ ...form, frameWidth: width, frameHeight: height }))} /> : null}
+          {effectSet ? <KindFields kind="effect" form={kindForm} onChange={setKindForm} profile={chosen} characters={characters}
+            effectSet={{ name, template: setTemplate, onTemplate: setSetTemplate }} /> : null}
+          {normal ? tileKind(kind) ? <TileFields root={root} kind={kind} onRedoMaterial={onRedoMaterial} form={tileForm} onChange={edit(setTileForm)} profile={chosen} profiles={profiles} outputs={outputs} exitSetTaken={exitSetTaken} /> : <>
+            {layeredProp ? <PropLayeredFields root={root} choice={propChoice} onChange={choosePropLayered} onTemplate={pickPropTemplate} /> : null}
+            <KindFields kind={kind as M6aKind} form={kindForm} onChange={edit(setKindForm)} profile={chosen} characters={characters} layered={layeredProp && propChoice.layered} exitSetTaken={exitSetTaken} onRecommendDoor={recommendDoor} />
+          </> : null}
+        </aside> : null}
+      </div>
 
-          {pixelCharacter && <section className="new-character-stage" aria-label="캐릭터 설정">
-              <div className="s01-preview">
-                <strong>{guide.view}</strong>
-                <div className="new-preview-picture" data-range={composition.range} data-face={composition.face}>
-                  {selectedPicture ?? (pasted ? <img src={pasted.preview} alt={pasted.from ? `시작 그림 · ${pasted.from.label}` : '붙여넣은 시작 그림'} /> : armEditable ?
-                    <div className="new-arm-preview">
-                      <InitialArmPreview key={`${camera}-${choice}`} camera={camera} base={drawnArms?.base ?? (choice === 't' ? 't' : 'down')}
-                        angles={drawnArms?.angles} label={body.label} disabled={busy} onChange={setArmPose} />
-                    </div> : preview ? <BodyPlanThumb id={preview.id} version={preview.version} example={body.example} label={body.label}
-                  preview={{ camera, rig: body.partRig, pose: portrait ? 'down' : mannequinReference ? 'reference' : choice, composition }} /> : null)}
-                  {composition.face !== 'visible' && <span className="new-preview-face">얼굴 {FACE_VISIBILITY[composition.face]}</span>}
-                </div>
-                {composition.range !== 'face' && <span>{hasStartingPicture ? '시작할 그림의 자세 유지' : !preview ? '몸 틀을 고르면 예시가 보입니다.' : mannequinReference ? '마네킹 자세' : !drawnArms && choice === 'custom' ? '몸 틀 예시 · 설명한 자세는 시안에 반영' : guide.label}</span>}
-              </div>
-            <div className="new-character-tools">
-            <div className="pill-row" role="group" aria-label="몸 틀 모양">
-              {primaryBodies.map((c, index) => (
-                <button key={index} type="button" className="pill" aria-label={c?.label} aria-pressed={c === body} disabled={busy || !c}
-                  onClick={() => c && pickBody(c.value)}>{['사람형', '네발', '물고기', '탈것'][index]}</button>
-              ))}
-              <button type="button" className="pill" aria-pressed={extraBody} disabled={busy} onClick={() => !extraBody && pickBody('')}>직접 설명</button>
-            </div>
-            {extraBody && <>
-              <div className="field-label">몸 틀 선택</div>
-              <div className="body-thumbs" role="group" aria-label="몸 틀 선택" aria-describedby="new-part-rig-hint">
-                {choices.filter((c) => !primaryBodies.includes(c)).map((c) => {
-                  const plan = choicePlan(c)
-                  return (
-                    <button key={c.value} type="button" className="body-thumb-pick" aria-label={c.label} aria-pressed={c.value === body.value}
-                      title={c.label} disabled={busy} onClick={() => pickBody(c.value)}>
-                      {plan ? <BodyPlanThumb id={plan.id} version={plan.version} label={c.label} example={c.example} /> : null}
-                      <span className="body-thumb-name">{c.label.replace(c.bodyPlan ? / \d+판 \(라이브러리\)$/ : / \(.+\)$/, '')}</span>
-                      {c.example ? <span>예시</span> : null}
-                      {c.label.endsWith(' (라이브러리)') && c.bodyPlan ? <span>{c.bodyPlan.version}판</span> : null}
-                      <span className="body-thumb-selected" aria-hidden="true">선택됨</span>
-                    </button>
-                  )
-                })}
-              </div>
-              <p className="hint body-hint" id="new-part-rig-hint">{body.hint}</p>
-              <div className="pill-row">
-                <button type="button" className="btn" disabled={busy} onClick={onNewBodySketch}>그림으로 새 몸 틀</button>
-              </div>
-            </>}
-            <div className="new-framing">
-              <label>그릴 범위 <select className="input" value={composition.range} disabled={busy}
-                onChange={(e) => setComposition({ ...composition, range: e.target.value as CharacterComposition['range'] })}>
-                {Object.entries(DRAW_RANGES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-              </select></label>
-              <label>얼굴 <select className="input" aria-label="얼굴" value={composition.face} disabled={busy}
-                onChange={(e) => setComposition({ ...composition, face: e.target.value as CharacterComposition['face'] })}>
-                {Object.entries(FACE_VISIBILITY).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-              </select></label>
-              {portrait && <label>보는 쪽 <select className="input" value={composition.view ?? 'front'} disabled={busy}
-                onChange={(e) => setComposition({ ...composition, view: e.target.value as keyof typeof PORTRAIT_VIEWS })}>
-                {Object.entries(PORTRAIT_VIEWS).map(([id, { label }]) => <option key={id} value={id}>{label}</option>)}
-              </select></label>}
-            </div>
-              {!portrait && <div className="s01-pose" role="group" aria-label="초기 자세">
-                {!effectivePose ? <p>{hasStartingPicture ? '시작할 그림을 그대로 씁니다.' : '참고할 마네킹의 자세를 우선합니다.'}</p> : <>
-                  <div className="pill-row">
-                    {body.partRig === 'biped' && <>
-                      {!topView && <button type="button" className="pill" disabled={busy} aria-pressed={!drawnArms && choice === 'stride'} onClick={() => pickPose('stride')}>{POSE_LABELS.stride}</button>}
-                      <button type="button" className="pill" disabled={busy} aria-pressed={!drawnArms && choice === 't'} onClick={() => pickPose('t')}>팔 벌리기</button>
-                      <button type="button" className="pill" disabled={busy} aria-pressed={!drawnArms && choice === 'down'} onClick={() => pickPose('down')}>팔 내리기</button>
-                    </>}
-                    <button type="button" className="pill" disabled={busy} aria-pressed={!drawnArms && choice === 'custom'} onClick={() => pickPose('custom')}>직접 설명</button>
-                  </div>
-                  {!drawnArms && choice === 'custom' ? <textarea aria-label="자세 설명" className="input textarea" disabled={busy} value={description}
-                    placeholder={guide.instruction} onChange={(e) => setDescription(e.target.value)} /> : null}
-                  <details className="new-pose-help">
-                    <summary>자세 안내</summary>
-                    {armEditable && <p>미리 보기에서 팔 끝을 끌거나 방향키로 움직입니다.</p>}
-                    <p>{guide.instruction} {guide.visible}</p>
-                    {!drawnArms && choice === 't' && <p>팔을 벌리면 부위를 나누기 쉽습니다. 팔을 내리고 서 있을 한 컷은 모형 자세로 그립니다.</p>}
-                  </details>
-                </>}
-                <label className="check-line body-check">
-                  <input type="checkbox" checked={mannequinReference} disabled={busy}
-                    aria-describedby={mannequinReferenceProblem ? 'new-mannequin-reference-problem' : undefined}
-                    onChange={(e) => setMannequinReference(e.target.checked)} />
-                  마네킹 자세 참고{hasStartingPicture && ' (다시 요청할 때)'}
-                </label>
-                {mannequinReferenceProblem ? <p className="hint hint-warn" id="new-mannequin-reference-problem">{mannequinReferenceProblem}</p> : null}
-              </div>}
-            </div>
-            <div className="new-character-goal">
-            {portrait ? <p className="hint">그림을 손질한 뒤 PNG 파일로 저장할 수 있습니다.</p> : <div className="pill-row" role="group" aria-label="목표">
-              <button type="button" className="pill" aria-pressed={goal === 'stand'} disabled={busy} onClick={() => pickGoal('stand')}>서 있기만</button>
-              <button type="button" className="pill" aria-pressed={goal === 'move'} disabled={busy} onClick={() => pickGoal('move')}>움직임까지</button>
-              <span className="hint">{withModel ? '모형 단계를 넣습니다.' : modelable ? '모형 단계를 뺍니다.' : '모형 단계에는 몸 틀이 필요합니다. 위에서 몸 틀을 고르세요.'}</span>
-            </div>}
-            </div>
-          </section>}
-          {!pixelCharacter && assetPreview && <div className="new-create-preview" aria-label={`${kindLabel} 미리 보기`}>{assetPreview}</div>}
-          {normal && batchMode ? <BatchRows rows={batchRows} onChange={setBatchRows} busy={busy} outcomes={outcomes} nameOf={batchNameOf} duplicateWarnings={batchPlan.duplicateWarnings}
-              styleSettings={styleEnabled ? { styles: availableStyles, labelFor: styleLabelFor } : undefined} /> : null}
-          {error ? <details id="new-asset-error" className="hint hint-warn" open>
-            <summary>만들기 실패</summary>
-            <p>{error}</p>
-          </details> : null}
-          </main>
-          <aside className="new-create-settings">
-            {normal && design && !design.propPicture && design.choice.pick && <Section title="참고 그림 설정">
-              <PicturePickFields set={design.set} pick={design.choice.pick}
-                onPick={(pick) => setDesign({ ...design, choice: { ...design.choice, pick } })} />
-            </Section>}
-            <details id="new-create-settings">
-              <summary>설정</summary>
-          {importing ? <Section title="공통 설정">{styleField}</Section> : null}
-          {/* W65: every way of making but a picture import takes the game. */}
-          {!importing ? <Section title="공통 설정" note={batchMode ? '모든 줄에 적용' : null}>
-            <div className="new-common w79-new-common">
-              <div className="new-common-cell">
-                <label className="field-label" htmlFor="new-profile">게임 프로필</label>
-                <select id="new-profile" className="input" value={gameId} onChange={(e) => chooseGame(e.target.value)}>
-                  {profiles.map((p) => <option key={p.gameId} value={p.gameId ?? ''}>{profileText(p, kind, profiles)}</option>)}
-                  <option value="">고르지 않음</option>
-                </select>
-                {profileError !== null ? <>
-                  <div className="pill-row">
-                    <span className="hint hint-warn" role="status">게임 프로필 읽기 실패</span>
-                    <button type="button" className="btn" onClick={retrySetup}>다시 시도</button>
-                  </div>
-                  <details className="new-profile-error">
-                    <summary>오류 상세</summary>
-                    <p className="hint">{profileError}</p>
-                  </details>
-                </> : <p className="hint">{[
-                  profiles.length === 0 ? '연결된 게임 없음' : null,
-                  kind === 'character' && !modeling ? heightHint : null,
-                  kind === 'character' && chosen && normal ? VIEW_WORDS[camera] : null
-                ].filter(Boolean).join(' · ')}</p>}
-              </div>
-              {!pixelCharacter && <div className="new-common-cell">
-                {normal ? <RunToolField pick={pick} toolLabel="시안을 그릴 AI" toolId="new-tool" disabled={!usesAi} /> : null}
-                {normal && !usesAi ? <p className="hint">AI 시안 없음</p> : null}
-              </div>}
-              <div className="new-common-cell">{styleField}</div>
-              <div className="new-common-cell">{paletteField}</div>
-            </div>
-            {!specialEffect && !modeling && roomWarning ? <p className="hint hint-warn">{roomWarning}</p> : null}
-            {normal ? <details className="new-more" id="new-size">
-              <summary>{pixelCharacter ? '게임 크기' : '더 정하기'} <span className="hint" title={moreWords}>{moreWords}</span></summary>
-              {!pixelCharacter && <div className="new-more-group">
-                <h3>AI 계정과 모델</h3>
-                <div className="run-choice"><RunAccountFields pick={pick} disabled={!usesAi} /></div>
-                <p className="hint">{usesAi ? '비우면 기본 계정과 모델' : 'AI 시안 없음'}</p>
-              </div>}
-              {defaultsOff.length ? <p className="hint">검사: 라이브러리 기본으로 시작 · {offSummary(defaultsOff)}</p> : null}
-              {kind === 'character' && !portrait ? (
-                <div className="kind-fields">
-                  <div className="new-more-group">
-                    <h3>크기</h3>
-                    <label className="check-line">
-                      <input type="checkbox" checked={ownHeight} onChange={(e) => setOwnHeight(e.target.checked)} /> 이 캐릭터만 키 따로 정하기
-                    </label>
-                    {ownHeight ? <div className="size-own">
-                      <PixelSizeFields fields={size} defaults={{ ...autoBoard, characterHeight: sizeBase.characterHeight }}
-                        game={pixelSizeGame} onChange={setSize} />
-                      <p className={sizeWhy ? 'hint hint-warn' : 'hint'} aria-live="polite">{sizeWhy ?? (typedHeight === null ? '캐릭터 키 필요'
-                        : typedBoard ? `캔버스 ${typedBoard.width}×${typedBoard.height}px 고정`
-                          : `키 ${typedHeight}px · 자동 캔버스 ${autoBoard.width}×${autoBoard.height}px`)}</p>
-                      <PixelSizePreview target={sizeWhy ? { ...sizeBase.canvas, characterHeight: sizeBase.characterHeight } : sizePreview}
-                        game={pixelSizeGame} picture={sizePicture} />
-                    </div> : null}
-                  </div>
-                  {gameSize ? (
-                    <div className="body-size" role="group" aria-label="게임 크기">
-                      <p className="hint">{bodySizeLine(gameSize.label, { ...gameSize.size, times: sizeTimes ?? gameSize.size.times }, sizeBase.characterHeight)}</p>
-                      <label className="size-field">
-                        <span className="hint">사람 키의 배수</span>
-                        <input className="input input-sm" inputMode="decimal" aria-label="사람 키의 배수" placeholder={String(gameSize.size.times)} disabled={busy}
-                          value={timesTyped} onChange={(e) => setTimesTyped(e.target.value.replace(/[^0-9.]/g, ''))} />
-                      </label>
-                      <p className={timesWhy ? 'hint hint-warn' : 'hint'}>{timesWhy ?? `비우면 ${gameSize.size.times}배`}</p>
-                    </div>
-                  ) : null}
-                  <div className="new-more-group">
-                    <h3><label htmlFor="new-directions">방향 세트</label></h3>
-                    <select id="new-directions" className="input" value={directions ?? ''} disabled={!topView} aria-describedby="new-directions-hint"
-                      onChange={(e) => { editBody(); setDirectionSet(e.target.value as DirectionSetName | '') }}>
-                      <option value="">만들지 않음</option>
-                      {DIRECTION_NAMES.map((value) => (
-                        <option key={value} value={value} disabled={setWhy(value) !== null}>{DIRECTION_SET_LABELS[value]}</option>
-                      ))}
-                    </select>
-                    <p className="hint" id="new-directions-hint">
-                      {topView ? [directions ? `4방향 · 기준 ${guide.direction}` : '한 방향', blockedText].filter(Boolean).join(' ') : '방향 세트 없음'}
-                    </p>
-                  </div>
-                </div>
-              ) : null}
-            </details> : null}
-          </Section> : null}
-
-            </details>
-          {specialEffect ? <Section title="이펙트 설정">
-            {valueEffect ? <>
-              <div className="field-label">시작 방식</div>
-              <div className="pill-row">
-                <button type="button" className="pill" aria-pressed={effectStart === 'direct'} onClick={() => setEffectStart('direct')}>직접 그리기</button>
-                <button type="button" className="pill" aria-pressed={effectStart === 'template'} onClick={() => setEffectStart('template')}>템플릿에서 시작</button>
-              </div>
-              {effectStart === 'template' ? <div className="value-start-shapes" aria-label="시작 모양">
-                <button type="button" className="pill value-create-shape" onClick={() => setEffectStart('direct')}>+ 새 모양 만들기</button>
-                {shapes.map((shape) => <button key={shape.id} type="button" className="pill" aria-pressed={shape.id === shapeId}
-                  onClick={() => setShapeId(shape.id)}><EffectPicture layers={shape.layers} palettes={{ game: palette.colors ?? undefined }} />
-                  <span>{shape.name}{shape.builtin ? '' : ' · 내가 만듦'}</span>
-                </button>)}
-              </div> : null}
-              <p className="hint">만든 모양은 값 편집기의 「시작 모양으로 저장」에서 다시 쓸 수 있습니다.</p>
-              {effectStart === 'template' && shapeGone && !shapeId ? <p className="hint hint-warn">시작 모양 삭제됨 · {shapeGone}</p> : null}
-              {effectStart === 'template' ? <div className="pill-row">
-                <button type="button" className="btn" disabled={!effectNav || busy} onClick={() => {
-                  saveBackForm()
-                  effectNav?.openStartShapes()
-                }}>시작 모양 관리</button>
-              </div> : null}
-            </> : null}
-            {layersEffect ? <EffectLayeredFields root={root} choice={effectChoice} width={kindForm.frameWidth} height={kindForm.frameHeight}
-              onChange={setEffectChoice} onTemplate={pickEffectTemplate} onSize={({ width, height }) => setKindForm((form) => ({ ...form, frameWidth: width, frameHeight: height }))} /> : null}
-            {effectSet ? <KindFields kind="effect" form={kindForm} onChange={setKindForm} profile={chosen} characters={characters}
-              effectSet={{ name, template: setTemplate, onTemplate: setSetTemplate }} /> : null}
-          </Section> : null}
-
-          {normal && !pixelCharacter ? <Section title={`${kindLabel} 설정`}>
-            {tileKind(kind) ? <TileFields root={root} kind={kind} onRedoMaterial={onRedoMaterial} form={tileForm} onChange={setTileForm} profile={chosen} profiles={profiles} outputs={outputs} exitSetTaken={exitSetTaken} /> : <>
-              {layeredProp ? <PropLayeredFields root={root} choice={propChoice} onChange={choosePropLayered} onTemplate={pickPropTemplate} /> : null}
-              <KindFields kind={kind as M6aKind} form={kindForm} onChange={setKindForm} profile={chosen} characters={characters} layered={layeredProp && propChoice.layered} exitSetTaken={exitSetTaken} onRecommendDoor={recommendDoor} />
-            </>}
-          </Section> : null}
-          </aside>
+  return (
+    <div className="new-screen" hidden={hidden} onDragOver={(event) => {
+      if (!event.dataTransfer.types.includes('Files')) return
+      event.preventDefault()
+      setDropping(takesPicture)
+    }} onDragLeave={(event) => {
+      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropping(false)
+    }} onDrop={(event) => {
+      event.preventDefault()
+      setDropping(false)
+      if (takesPicture && event.dataTransfer.files.length) readPicture(event.dataTransfer.files[0])
+    }}>
+      <div className="new-head">
+        <h1>새 에셋 만들기</h1>
+        <p className="sub">라이브러리 · {libraryName}</p>
+        <div className="new-head-actions">
+          <button type="button" className="btn" title="⌘Z" disabled={busy || !history.canUndo} onClick={history.undo}>되돌리기</button>
+          <button type="button" className="btn" title="⇧⌘Z" disabled={busy || !history.canRedo} onClick={history.redo}>다시 하기</button>
+          <button type="button" className="btn" disabled={busy} onClick={onCancel}>그만두기</button>
         </div>
       </div>
-      {normal ? <div className="new-create-inputs" role="group" aria-label="만들 것">
-        <div className="new-batch-pick" role="group" aria-label="만들 개수">
-          <div className="pill-row">
-          <button type="button" className="pill" aria-pressed={!batchMode} disabled={busy} onClick={() => pickBatch(false)}>하나만</button>
-          <button type="button" className="pill" aria-pressed={batchMode} disabled={busy || !batchable} aria-describedby="new-batch-why"
-            onClick={() => pickBatch(true)}>여러 개 한꺼번에</button>
-          </div>
-          {usesAi && <label>시안 수 <select aria-label="시안 수" className="input" disabled={busy} value={count} onChange={(e) => setDesignCount(Number(e.target.value))}>
-            {Array.from({ length: 9 }, (_, i) => <option key={i} value={i + 1}>{i + 1}장</option>)}
-          </select></label>}
-          <span id="new-batch-why" className="hint new-batch-why">{batchWhy ?? ''}</span>
+      <div className="new-work">
+        <nav className="new-kind-picker" aria-label="종류">
+          {KIND_CARDS.map((card) => <button key={card.id} type="button" aria-pressed={kind === card.id} disabled={busy || card.closedWhy !== null}
+            title={card.closedWhy ?? card.examples} onClick={() => { if (card.id !== kind) edit(pickKind)(card.id) }}><KindIcon kind={card.id} />{card.label}</button>)}
+        </nav>
+        {picture}
+        {dropping ? <div className="new-dropping">여기에 놓으면 시작할 그림</div> : null}
+      </div>
+      <div className="new-ask" role="group" aria-label="만들 것">
+        <div className="new-ask-notes">
+          {error ? <details id="new-asset-error" className="hint hint-warn" open><summary>만들기 실패</summary><p>{error}</p></details> : null}
+          {profileError !== null ? <div className="new-profile-error">
+            <p className="hint hint-warn" role="status">게임 프로필 읽기 실패</p>
+            <button type="button" className="btn btn-sm" onClick={retrySetup}>다시 시도</button>
+            <details><summary>오류 상세</summary><p className="hint">{profileError}</p></details>
+          </div> : profiles.length === 0 ? <p className="hint">연결된 게임 없음</p> : null}
+          {!specialEffect && !modeling && !importing && roomWarning ? <p className="hint hint-warn">{roomWarning}</p> : null}
+          {goalHint ? <p className="hint">{goalHint}</p> : null}
+          {!batchMode && sameName ? <p className="hint hint-warn" role="status">{sameName}</p> : null}
+          {normal && !batchMode && libraryDesignName && defaultName && !name.trim() ? <p className="hint">자동 이름 · {defaultName}</p> : null}
+          {normal && !batchMode && libraryDesignName && !defaultName?.startsWith(libraryDesignName + ' ') ? <p className="hint">원본 이름 · {libraryDesignName}</p> : null}
+          {normal && templateLeft && request.trim() && kind === 'prop' ? <p className="hint hint-warn">템플릿 글 수정됨 · {templateLeft}</p> : null}
+          {normal && defaultsOff.length ? <p className="hint">검사: 라이브러리 기본으로 시작 · {offSummary(defaultsOff)}</p> : null}
+          {normal && batchWhy ? <p className="hint" id="new-batch-why">{batchWhy}</p> : null}
+          {note ? <p className="hint hint-warn" role="status">{note}</p> : null}
         </div>
-        {!batchMode && <div className="new-one">
-          <div>
-            <label className="field-label" htmlFor="new-name">
-              이름 (비우면 {pixelCharacter || libraryDesignName ? '자동으로 지음' : '요청 글에서 지음'})
-            </label>
-            <input
-              id="new-name"
-              className="input"
-              placeholder={defaultName ? `비우면 「${defaultName}」${wordRo(defaultName)} 지음` : '예: 고블린 정찰병'}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
-            {libraryDesignName && defaultName && !name.trim() ? <p className="hint" style={{ overflowWrap: 'anywhere' }}>자동 이름 · {defaultName}</p> : null}
-            {libraryDesignName && !defaultName?.startsWith(libraryDesignName + ' ') ? <p className="hint" style={{ overflowWrap: 'anywhere' }}>원본 이름 · {libraryDesignName}</p> : null}
-            {sameName ? <p className="hint hint-warn">{sameName}</p> : null}
+        {normal ? <div>
+          <button type="button" className="new-start" popoverTarget="new-start-menu" aria-label="시작할 그림 고르기" disabled={busy}>
+            {design && startCut ? <DesignPicture selected={design} cut={startCut} png={designPicture} />
+              : pasted ? <img src={pasted.preview} alt={pasted.from ? `시작 그림 · ${pasted.from.label}` : '붙여넣은 시작 그림'} /> : <>시작할 그림{pixel ? <><br />끌어 놓기</> : null}</>}
+          </button>
+          <div id="new-start-menu" className="new-menu up" popover="auto" role="group" aria-label="시작할 그림 목록">
+            {pixel ? <label className="btn new-file">파일 고르기<input type="file" accept="image/*" onChange={(event) => {
+              if (event.currentTarget.files?.length) readPicture(event.currentTarget.files[0])
+              event.currentTarget.value = ''
+            }} /></label> : null}
+            <DesignInput root={root} outputs={designOutputs} selected={design} onChange={edit(setDesign)}
+              paste={pixel ? { picture: pasted, onPicture: edit(setPastedPicture) } : undefined} designs={libraryDesigns} showPreview={false} showCuts={false} />
+            {design && !design.propPicture && design.choice.pick ? <section aria-label="참고 그림 설정"><PicturePickFields set={design.set} pick={design.choice.pick}
+              onPick={edit((cuts: NonNullable<DesignSelection['choice']['pick']>) => setDesign({ ...design, choice: { ...design.choice, pick: cuts } }))} /></section> : null}
           </div>
-          <div>
-            <label className="field-label" htmlFor="new-request">
-              요청 글
-            </label>
-            <textarea id="new-request" className="input textarea" placeholder={characterStart ? '비우면 고른 그림을 시안으로 넣습니다' : '무엇을 그릴지 한두 문장. 예: 횃불을 든 고블린 정찰병'} value={request} onChange={(e) => setRequest(e.target.value)} />
+        </div> : <span />}
+        <div className="new-ask-main">
+          {normal && batchMode ? <div id="new-batch" tabIndex={-1}><BatchRows rows={batchRows} onChange={setBatchRows} busy={busy} outcomes={outcomes} nameOf={batchNameOf} duplicateWarnings={batchPlan.duplicateWarnings}
+            styleSettings={styleEnabled ? { styles: availableStyles, labelFor: styleLabelFor } : undefined} /></div>
+            : showsRequest ? <textarea id="new-request" className="input textarea" aria-label={normal ? '요청 글' : layersEffect ? '요청 글 (선택)' : '말로 요청 (선택)'} maxLength={normal ? undefined : 300} value={request}
+              placeholder={normal ? characterStart ? '비우면 고른 그림을 시안으로 넣습니다' : '무엇을 그릴지 한두 문장. 예: 횃불을 든 고블린 정찰병' : layersEffect ? '예: 발밑에 푸른 마법진이 돌고 빛 가루가 오른다' : '예: 푸른 불꽃이 튀는 맞은 자리'}
+              onChange={(e) => setRequest(e.target.value)} /> : null}
+          <div className="new-chips">
+            {!batchMode ? <label className="new-chip"><b>이름</b><input id="new-name" aria-label={nameHint} title={nameHint} maxLength={specialEffect ? 40 : undefined}
+              placeholder={namePlaceholder} value={name} onChange={(e) => setName(e.target.value)} /></label> : null}
+            {/* W65: every way of making but a picture import takes the game. */}
+            {!importing ? <div className="new-chip"><label htmlFor="new-profile"><b>게임</b></label>
+              <select id="new-profile" aria-label="게임 프로필" value={gameId} disabled={busy} onChange={(e) => edit(chooseGame)(e.target.value)}>
+                {profiles.map((p) => <option key={p.gameId} value={p.gameId ?? ''}>{profileText(p, kind, profiles)}</option>)}
+                <option value="">고르지 않음</option>
+              </select></div> : null}
+            {styleField}
+            {!importing ? paletteField : null}
+            {pixelCharacter && !portrait ? <label className="new-chip"><b>목표</b>
+              <select aria-label={goalWords.title} title={withModel ? '모형 단계를 넣습니다.' : '모형 단계를 뺍니다.'} disabled={busy} value={goal} onChange={(e) => edit(pickGoal)(e.target.value === 'move' ? 'move' : 'stand')}>
+                <option value="move">{goalWords.move.label}</option>
+                <option value="stand">{goalWords.stand.label}</option>
+              </select></label> : null}
+            {usesAi ? <label className="new-chip"><b>시안</b>
+              <select aria-label="시안 수" disabled={busy} value={count} onChange={(e) => edit(setDesignCount)(Number(e.target.value))}>
+                {Array.from({ length: 9 }, (_, i) => <option key={i} value={i + 1}>{i + 1}장</option>)}
+              </select></label> : null}
+            {normal ? <div className="new-count" role="group" aria-label="만들 개수">
+              <button type="button" className="new-chip" aria-pressed={!batchMode} disabled={busy} onClick={() => edit(pickBatch)(false)}>하나만</button>
+              <button type="button" className="new-chip" aria-pressed={batchMode} disabled={busy || !batchable} aria-describedby={batchWhy ? 'new-batch-why' : undefined}
+                onClick={() => edit(pickBatch)(true)}>여러 개 한꺼번에</button>
+            </div> : null}
           </div>
-        </div>}
-        <DesignInput root={root} outputs={designOutputs} selected={design} onChange={setDesign}
-          paste={pixel ? { picture: pasted, onPicture: setPastedPicture } : undefined} designs={libraryDesigns} showPreview={false} showCuts={false} />
-        {templateLeft && request.trim() && kind === 'prop' ? <p className="hint hint-warn">템플릿 글 수정됨 · {templateLeft}</p> : null}
-      </div> : null}
-
-      {specialEffect ? <div className="new-create-inputs new-effect-inputs" role="group" aria-label="만들 것">
-        <div className="new-one">
-          <div><label>이름 <input className="input" maxLength={40} value={name} placeholder={valueEffect || layersEffect ? defaultName : '템플릿 이름'} onChange={(event) => setName(event.target.value)} /></label>
-          {sameName && <p className="hint hint-warn" role="status">{sameName}</p>}</div>
-          {valueEffect || layersEffect ? <div>
-            <label>{layersEffect ? '요청 글 (선택)' : '말로 요청 (선택)'} <textarea className="input textarea" maxLength={300} value={request}
-              placeholder={layersEffect ? '예: 발밑에 푸른 마법진이 돌고 빛 가루가 오른다' : '예: 푸른 불꽃이 튀는 맞은 자리'} onChange={(event) => setRequest(event.target.value)} /></label>
-            <p className="hint">{layersEffect ? '레이어 그림 요청에 포함' : 'Codex 값 후보 3개'}</p>
-          </div> : null}
         </div>
-      </div> : null}
-
-      <div className="new-bar">
-        <div className="new-bar-in">
-          {pixelCharacter ? <span>막힘 {why && !busy || error ? 1 : 0} · 알림 {batchMode ? batchPlan.duplicateWarnings.length : sameName ? 1 : 0}</span>
-            : <button type="button" className="btn" disabled={busy} onClick={onCancel}>그만두기</button>}
-          <p id="new-asset-why" className={error || (why && !busy) ? 'hint hint-warn new-bar-words' : 'hint new-bar-words'}>{error ? <a href="#new-asset-error">만들기 실패 · 자세히</a>
-            : fixTarget ? <a href={`#${fixTarget}`} onClick={() => {
-              let parent = document.getElementById(fixTarget)?.parentElement
-              while (parent) {
-                if (parent instanceof HTMLDetailsElement) parent.open = true
-                parent = parent.parentElement
-              }
+        <div className="new-go">
+          <p id="new-asset-why" className={error || (why && !busy) ? 'hint hint-warn' : 'hint'}>{error ? <a href="#new-asset-error">만들기 실패 · 자세히</a>
+            : fix ? <a href={`#${fix.id}`} onClick={() => {
+              if (fix.sel) setSel(fix.sel)
+              window.setTimeout(() => {
+                const field = document.getElementById(fix.id)
+                field?.scrollIntoView({ block: 'nearest' })
+                field?.focus()
+              })
             }}>{barWords}</a> : barWords}</p>
-          {pixelCharacter ? <span className="hint">⌘Enter</span> : <button type="button" className="btn-primary new-bar-go" aria-describedby="new-asset-why" disabled={why !== null}
-            onClick={() => void (effectSet ? makeSet() : batchMode ? makeMany() : make())}>
-            {barLabel}
-          </button>}
+          <span className="run-split" id="new-ai" tabIndex={-1}>
+            <button type="button" ref={go} className="btn-primary new-bar-go" title="⌘Enter" aria-describedby="new-asset-why" disabled={why !== null}
+              onClick={() => void (effectSet ? makeSet() : batchMode ? makeMany() : make())}>
+              {pixelCharacter ? busy ? '만드는 중…' : !usesAi ? '에셋 만들기' : batchMode ? `${batchPlan.entries.length}개 만들기 · AI` : '시안 요청 · AI' : barLabel}
+            </button>
+            {usesAi ? <RunPopover label="AI와 모델 고르기" className="ws-next" arrow>
+              <RunChoiceFields pick={pick} toolLabel="시안을 그릴 AI" toolId="new-tool" />
+              <p className="hint">비우면 기본 계정과 모델</p>
+              {pick.why && <p className="hint hint-warn">{pick.why}</p>}
+            </RunPopover> : null}
+          </span>
         </div>
       </div>
     </div>

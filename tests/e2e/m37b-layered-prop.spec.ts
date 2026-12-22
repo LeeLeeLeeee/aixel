@@ -115,7 +115,6 @@ test('M37b: 폭포 템플릿으로 레이어 소품을 만들고 바탕 뒤 레�
     await expect(manage).toBeHidden()
     await shot(page, 'm37b-2-manage')
 
-    await page.locator('#new-create-settings > summary').click()
     await page.locator('#new-tool').selectOption('codex')
     const before = new Set(await listAssetIds(lib))
     await page.getByRole('button', { name: '에셋 만들기' }).click()

@@ -386,45 +386,9 @@ option {
   flex-direction: column;
 }
 .new-screen[hidden] { display: none; }
-.new-screen-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  /* The scroll bar's room is kept from the start, so fields that load late never narrow the form and move what is below. */
-  scrollbar-gutter: stable;
-}
-.new-screen-form { max-width: 960px; margin: 0 auto; padding: 24px 24px 32px; }
-.new-screen-head { margin-bottom: 20px; }
-.new-sec { display: flex; flex-wrap: wrap; gap: 12px 24px; padding: 20px 0; border-top: 1px solid #262626; }
-.new-sec-h { flex: 0 0 180px; }
-.new-sec-h h2 { margin: 0; font-size: 14px; font-weight: 600; }
-.new-sec-h .hint { margin: 6px 0 0; }
-.new-sec-b { flex: 999 1 480px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-.new-sec-b .hint { margin: 0; }
-.new-sec-b .field-label { margin: 4px 0 0; }
-/* 그림 방식: why 2D or 3D is off, in two lines kept whether or not they are. */
-.new-method-off { min-height: 2lh; display: flex; flex-direction: column; gap: 2px; }
-/* 공통 설정: 게임 프로필, 팔레트, 시안을 그릴 AI on one line. */
-.new-common { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; }
-.new-common-cell { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.new-profile-error > summary { min-block-size: 36px; cursor: pointer; }
-.new-profile-error > p { overflow-wrap: anywhere; }
-.new-common-cell .field-label { margin: 0; }
-.new-common-cell .run-pick { display: grid; gap: 6px; }
-.new-common-cell .run-pick .hint { font-size: 12px; }
-.new-common-cell .run-pick .input { height: auto; }
-.new-more-group { display: flex; flex-direction: column; gap: 6px; padding: 12px 0 0; margin-top: 12px; border-top: 1px solid #262626; }
-.new-more-group h3 { margin: 0; font-size: 13px; font-weight: 600; }
-/* 만들 것: 「여러 개 한꺼번에」 keeps its place, and its reason keeps a line. */
-.new-batch-pick { align-items: center; }
-.new-batch-why { min-height: 1lh; }
-.new-one { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 12px; }
-.new-one .field-label { margin-top: 0; }
-/* The bar: 「그만두기」 left, the words in the middle, the make button right at its least width. */
-.new-bar { flex: none; border-top: 1px solid #262626; background: #0a0a0a; scrollbar-gutter: stable; overflow: hidden; }
-.new-bar-in { max-width: 960px; margin: 0 auto; padding: 12px 24px; display: flex; align-items: center; gap: 12px; }
-.new-bar-words { flex: 1; min-width: 0; margin: 0; min-height: 2lh; display: flex; align-items: center; }
-.new-bar-go { flex: none; width: auto; min-width: 260px; padding: 0 18px; }
+.new-profile-error { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.new-profile-error summary { cursor: pointer; }
+.new-profile-error details > p { overflow-wrap: anywhere; }
 .new-design-preview {
   display: flex;
   align-items: center;

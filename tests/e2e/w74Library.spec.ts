@@ -227,7 +227,6 @@ test('L04 도구별 계정과 모델은 저장한 값만 다음 요청에 전달
       await dialog.getByRole('button', { name: '닫기', exact: true }).click()
       for (const [i, tool] of (['codex', 'claude'] as const).entries()) {
         await openNewAsset(page)
-        await page.locator('.new-screen details.new-more > summary').click()
         await button(page, 'AI와 모델 고르기').click()
         await page.locator('#new-tool').selectOption(tool)
         await expect(page.locator('.run-options .run-choice select:not(#new-tool)')).toHaveValue(saved[tool].account)

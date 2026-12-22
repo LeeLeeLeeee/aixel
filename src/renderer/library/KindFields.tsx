@@ -2,6 +2,7 @@ import {
   EXIT_SIDES, EXIT_STATES, exitSidesOf, ITEM_SIZES, kindSettingsProblem, propCanvas, type ItemSize, type KindSettings, type M6aKind, type PropLightColor, type PropLightRange, type PropView
 } from '../../shared/kinds'
 import { EffectSetTemplateFields } from '../effects/EffectSetTemplateFields'
+import type { AssetViewpoint } from '../../shared/mannequin'
 import type { StageDefaults } from '../../shared/stages'
 import { lengthInCells } from '../../shared/pixelSize'
 
@@ -10,6 +11,9 @@ export interface KindForm {
   itemSize: ItemSize
   held: boolean
   madeFor: string
+  /** Empty: the game's viewpoint. A prop's own is `view`. */
+  itemView: AssetViewpoint | ''
+  effectView: AssetViewpoint | ''
   cols: string
   rows: string
   heightAllowance: string
@@ -33,7 +37,7 @@ export interface KindForm {
 }
 
 export const EMPTY_KIND_FORM: KindForm = {
-  itemSize: 32, held: true, madeFor: '',
+  itemSize: 32, held: true, madeFor: '', itemView: '', effectView: '',
   cols: '1', rows: '1', heightAllowance: '1', tileSize: '', view: '', light: 'none', lightRange: 'medium', exitFrame: false, exitSide: '', exitState: '', exitSet: '', exitFloor: false,
   frameWidth: '32', frameHeight: '32', frameCount: '6', durationMs: '100', loop: true
 }
@@ -41,7 +45,7 @@ export const EMPTY_KIND_FORM: KindForm = {
 export const VIEW_NAMES: Record<PropView, string> = { side: '옆모습', 'top-down': '탑다운', quarter: '쿼터뷰' }
 export const RANGE_NAMES: Record<PropLightRange, string> = { small: '좁게', medium: '보통', large: '넓게' }
 
-function profileTile(profile: StageDefaults | null): number {
+export function profileTile(profile: StageDefaults | null): number {
   const tile = profile?.tileSize
   return tile && tile.width === tile.height ? tile.width : 16
 }
@@ -81,7 +85,7 @@ export function kindSettings(kind: M6aKind, form: KindForm, profile: StageDefaul
   return { settings, why: kindSettingsProblem(settings) }
 }
 
-function NumberField({ label, value, onChange, placeholder }: { label: string; value: string; onChange: (v: string) => void; placeholder?: string }): React.JSX.Element {
+export function NumberField({ label, value, onChange, placeholder }: { label: string; value: string; onChange: (v: string) => void; placeholder?: string }): React.JSX.Element {
   return (
     <label className="size-field">
       <span className="hint">{label}</span>
