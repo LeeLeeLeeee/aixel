@@ -1468,6 +1468,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     const { process, output, tool: toolState } = l
     const located = await findTool(choice.tool, opts.toolPaths?.[choice.tool] ?? null)
     if ('problem' in located) return finishFailed(l, located.problem, null, located.code)
+    const next = stageCli?.alsoNeeds ? await findTool(stageCli.alsoNeeds) : null
+    if (next && 'problem' in next) return finishFailed(l, next.problem, null, next.code)
     let env = await toolEnv(located.path)
     try {
       env = withAccount(choice.tool, choice.account, env)

@@ -1,5 +1,6 @@
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { readFile, readdir, rename, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { mkdir, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
@@ -182,6 +183,39 @@ test('부위 찾기 시간 초과 후 앱을 다시 열어 저장한 시트만 �
       await pose.press('Enter')
       await page.getByRole('button', { name: '다시 그리기 · 1컷', exact: true }).click()
       await expect(next).toHaveText('다시 요청 · 1컷 · AI')
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('부위를 찾을 Claude가 없으면 시트를 그리기 전에 알린다', async () => {
+  test.skip(['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'].some((folder) => existsSync(join(folder, 'claude'))),
+    '모두가 쓰는 폴더에 Claude가 설치되어 있어 없는 컴퓨터를 흉내 낼 수 없습니다')
+  const { fixture, open, launch } = await tallCopy('Claude 없이 시트 그리기')
+  const dir = dirname(fixture.library.root)
+  const bin = join(dir, 'bin')
+  const mock = join(bin, 'codex')
+  const draws = join(bin, 'draws')
+  try {
+    await writeFile(mock, (await readFile(mock, 'utf8')).replace('  node ', '  echo draw >>"$(dirname "$0")/draws"\n  node '))
+    await rm(join(bin, 'claude'))
+    await symlink(process.execPath, join(bin, 'node'))
+    // Only the stand-ins are left: no claude on the PATH, in the login shell's PATH or in the home folder.
+    await mkdir(join(dir, 'home'))
+    Object.assign(launch.env, { PATH: `${bin}:/usr/bin:/bin`, HOME: join(dir, 'home'), SHELL: '/usr/bin/false' })
+    await open(async (page) => {
+      await page.getByRole('textbox', { name: '이름으로 찾기' }).fill('톨')
+      await page.getByRole('button', { name: '톨', exact: true }).click()
+      await expectNewMotion(page, 15_000)
+      const next = page.locator('.ws-next')
+      await next.click()
+      await expect(next).toHaveText('그림 만들기 · AI', { timeout: 20_000 })
+      await next.click()
+      await expect(page.locator('.ws-state')).toContainText(/실패/, { timeout: 40_000 })
+      await expect(page.locator('.ws')).toContainText('Claude(claude)를 찾지 못했습니다')
+      expect(existsSync(draws)).toBe(false)
+      await expect(next).toHaveText('그림 만들기 · AI')
     })
   } finally {
     await fixture.dispose()

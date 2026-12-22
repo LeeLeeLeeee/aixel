@@ -5,7 +5,7 @@
 import type { SkippedCuts } from '../../shared/motionPlan'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { RunResult, RunStartRequest, RunTarget, RunTask, RunWorker } from '../../shared/runs'
+import type { RunResult, RunStartRequest, RunTarget, RunTask, RunTool, RunWorker } from '../../shared/runs'
 import type { CellPoint, StageCheck } from '../../shared/stages'
 import { KIND_STAGE_LABELS, type RunScope } from '../../shared/kinds'
 import { openAsset, type AssetHandle } from '../../core/asset'
@@ -91,6 +91,8 @@ export interface StageBridge<P extends PreparedRun = PreparedRun, S extends Scri
     /** A drawing run: how many PNGs it leaves as `out/candidate-1.png` … (an agy run's pictures are copied there). */
     draws?: number
     generationLimit?: number
+    /** Another AI that works on the drawing afterwards: it has to be installed before the drawing is paid for. */
+    alsoNeeds?: RunTool
   } | null>
   completeStageCli?(prepared: P, runDir: string, message: string | null, guard: () => void, first?: string | null, runId?: string, note?: (text: string) => void,
     /** The run's stop and a progress line, for work done after the CLI answered (W99 k4: the shared pixel step). */

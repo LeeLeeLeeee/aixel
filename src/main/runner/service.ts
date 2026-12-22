@@ -104,7 +104,10 @@ export function stagesBridge(
     },
     async prepareStageCli(prepared, runDir) {
       if ('methodScript' in prepared) return null
-      if ('motion' in prepared) return prepareMotionCli(prepared, runDir)
+      if ('motion' in prepared) {
+        const cli = await prepareMotionCli(prepared, runDir)
+        return cli && prepared.planned ? { ...cli, alsoNeeds: DEFAULT_PIXELIZATION_TOOL } : cli
+      }
       if (prepared.task.kind === 'motionDraft') return prepared.poseRun ? { prompt: prepared.prompt, withMcp: true } : { prompt: prepared.prompt, textOnly: true }
       if (prepared.ctx.id === DESIGN && prepared.task.kind === 'check') {
         const selected = prepared.baseDocument?.layers[0]
