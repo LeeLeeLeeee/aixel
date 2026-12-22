@@ -16,8 +16,8 @@ import { blankImage, encodePng, type Rgba } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { acceptPixelStage, confirmStage, createCharacter, openStage, prepareStageRun, runPixelStage } from '../../src/core/stages'
 import { pixelDocument } from '../../src/core/stages/pictures'
-import { bodyPlan, builtInBodyPlanSource, readBodyPlan, registerBodyPlans } from '../../src/shared/bodyPlan'
-import { editStructure, testPoses, toParts, type BodyPlanStructureEdit, type NewChain } from '../../src/shared/bodyPlanEdit'
+import { BODY_EXAMPLES, bodyPlan, builtInBodyPlanSource, readBodyPlan, registerBodyPlans } from '../../src/shared/bodyPlan'
+import { editStructure, resizeBodyPart, testPoses, toParts, type BodyPlanStructureEdit, type NewChain } from '../../src/shared/bodyPlanEdit'
 import { MANNEQUIN_STAGE, poseKeys, poseValueProblem, resolvePose, type MannequinFit } from '../../src/shared/mannequin'
 import type { BodyPlanEdit } from '../../src/shared/mannequinLibrary'
 import { fitWithin, templateGeometry } from '../../src/shared/mannequinModel'
@@ -67,6 +67,45 @@ describe('M11f 몸 틀 편집', () => {
         b.forEach((n, i) => expect(Math.abs(n - a[i]), `${id} ${i}`).toBeLessThan(1e-9))
       }
     }
+  })
+
+  it.each([
+    builtInBodyPlanSource('humanoid', 1)!, builtInBodyPlanSource('quadruped', 1)!,
+    ...BODY_EXAMPLES.map(({ plan }) => plan)
+  ].map((plan) => [String(plan.id), plan] as const))('%s 복사본의 모든 부위에서 길이·굵기를 따로 저장한다', (id, doc) => {
+    const read = (source: Raw) => readBodyPlan(source, id)
+    const original = read(doc)
+    for (const part of original.parts) {
+      const first = resizeBodyPart(doc, part.id, { length: 1.25, thick: 1 }, 'length')
+      const next = resizeBodyPart(first, part.id, { length: 1.25, thick: 0.75 }, 'thick')
+      const resized = read(next)
+      expect(resized.body).toEqual(original.body)
+      const pair = original.parts.find((other) => other.id === part.id.replace(/_([lr])(?=_|$)/, (_, side: string) => side === 'l' ? '_r' : '_l'))
+      for (const result of resized.parts) {
+        expect(result.size, result.id).toEqual(result.id === part.id || result.id === pair?.id
+          ? { length: 1.25, thick: 0.75 } : original.parts.find((other) => other.id === result.id)?.size)
+      }
+    }
+  })
+
+  it('옛 오른쪽 배율은 구조 편집과 다른 축의 좌우 편집에 남는다', () => {
+    const source = structuredClone(builtInBodyPlanSource('humanoid', 1)!)
+    const original = (source.parts as Raw[]).find((part) => part.id === 'arm_r_up')!
+    original.size = { length: 1.67, thick: 1.3 }
+    const edited = editStructure(source, { type: 'partDetails', part: 'arm_l_up', label: '시험 팔' }).document
+    const sized = resizeBodyPart(edited, 'arm_r_up', { length: 1, thick: 1.5 }, 'thick')
+    const plan = readBodyPlan(sized, '시험 몸 틀')
+    expect(plan.parts.find(({ id }) => id === 'arm_l_up')?.size).toEqual({ length: 1, thick: 1.5 })
+    expect(plan.parts.find(({ id }) => id === 'arm_r_up')?.size).toEqual({ length: 1.67, thick: 1.5 })
+  })
+
+  it('앱이 정한 팔꿈치 한계를 관절 종류를 되돌릴 때 복원한다', () => {
+    const source = builtInBodyPlanSource('humanoid', 1)!
+    const arm = (doc: Raw) => readBodyPlan(doc, '시험 몸 틀').parts.find(({ id }) => id === 'arm_l_lo')!
+    const changed = editStructure(source, { type: 'partDetails', part: 'arm_l_lo', kind: 'ball' }).document
+    expect(arm(changed).angles).not.toEqual(arm(source).angles)
+    const reverted = editStructure(changed, { type: 'partDetails', part: 'arm_l_lo', kind: null }).document
+    expect(arm(reverted).angles).toEqual(arm(source).angles)
   })
 
   it('네발에서 날개와 꼬리 마디를 더해 용을 만들고, 사슬과 시험 자세가 생긴다', () => {

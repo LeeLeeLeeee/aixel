@@ -246,6 +246,10 @@ function unscaledParts(template: MannequinTemplate, body: Record<string, number>
   return template.parts.map((def) => ({ id: def.id, ...raw[def.id] }))
 }
 
+export function bodyRestHeight(template: MannequinTemplate, body: Record<string, number>): number {
+  return restHeight(template, unscaledParts(template, body))
+}
+
 function restHeight(template: MannequinTemplate, parts: PartGeometry[]): number {
   const { min, max } = yRange(parts, worldMatrices(template, parts, {}, {}))
   return max - min

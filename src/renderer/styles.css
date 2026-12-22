@@ -837,6 +837,10 @@ input.step-chips-type {
 .bp-tree, .bp-previews { min-width: 0; }
 :is(.bp-fields, .bp-inspector) :is(.input, select, input[type='number']) { min-width: 0; max-width: 100%; box-sizing: border-box; }
 .bp-sidebar .bp-fields { flex-shrink: 0; overflow: visible; }
+.bp-dimension { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+.bp-dimension input { width: 6em; color: inherit; background: #24262b; border: 1px solid #494b52; border-radius: 4px; padding: 4px 6px; text-align: right; }
+.bp-extension { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; fill: #ffe3a4; stroke: #ffe3a4; stroke-width: 0.45; }
+.bp-part-details > summary { margin: 6px 0; font-size: 13px; cursor: pointer; }
 .bp-inspector { --inspector-width: var(--bp-inspector-width); justify-self: end; }
 .bp-page { overflow: hidden; }
 .bp-grid label > .input, .bp-grid label > select { width: 100%; }
@@ -860,17 +864,17 @@ input.step-chips-type {
 .bp-table { border-collapse: collapse; }
 .bp-table th, .bp-table td { text-align: left; padding: 2px 6px 2px 0; font-weight: normal; }
 .bp-num { width: 72px; }
-.bp-previews { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: hidden; }
+.bp-previews { position: relative; display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: hidden; }
 .bp-heading { font-size: 15px; margin: 0; }
 .bp-page .crumb-wrap:last-of-type { min-width: 0; }
 .bp-page .crumb-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Two lines kept for the message, so a longer one never moves the previews. */
-.bp-message { height: 2.8em; margin: 0; overflow-y: auto; overflow-wrap: anywhere; }
+.bp-message { flex: 1 1 12em; min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .bp-preview { position: relative; display: flex; flex: 1; flex-direction: column; gap: 6px; min-height: 0; margin: 0; }
 .bp-viewport { display: grid; justify-items: center; align-items: center; flex: 1; min-height: 0; container-type: size; background: #14161b; border: 1px solid #303238; border-radius: 5px; }
 .bp-four-box { position: relative; width: min(100cqw, 100cqh); aspect-ratio: 1; }
 .bp-four { display: block; width: 100%; height: 100%; background: #14161b; cursor: grab; touch-action: none; }
-.bp-pixel-guide { position: absolute; right: 7px; bottom: 2.6em; padding: 3px 6px; color: #ddd; background: #24262b; z-index: 2; }
+.bp-pixel-guide { position: absolute; right: 7px; bottom: 7px; padding: 3px 6px; color: #ddd; background: #24262b; z-index: 2; }
 .bp-one { display: block; width: 96px; height: 96px; image-rendering: pixelated; }
 .bp-handles { position: absolute; inset: 0; pointer-events: none; }
 .bp-handle { position: absolute; transform: translate(-50%, -50%); width: 25px; height: 25px; padding: 0; border: 1px solid #eaeaea; border-radius: 50%; background: #26282d; color: white; font-size: 16px; line-height: 1; cursor: grab; touch-action: none; pointer-events: auto; }
@@ -896,7 +900,9 @@ input.step-chips-type {
 .bp-attach circle:focus { outline: none; }
 .bp-attach circle:focus-visible { stroke: #fb923c; }
 .bp-angle-value { font-size: 12px; color: #d4d4d4; }
-.bp-preview figcaption { width: 100%; height: 2lh; margin: 0; overflow-y: auto; }
+.bp-preview figcaption { position: absolute; left: 8px; bottom: 7px; max-width: calc(100% - 120px); margin: 0; pointer-events: none; }
+.bp-preview figcaption:not(:empty) { padding: 3px 6px; background: #24262b; }
+.bp-previews > p { margin: 0 0 4px; }
 @media (max-width: 1100px) {
   .bp-body { grid-template-columns: 160px minmax(0, 1fr) var(--bp-inspector-width); gap: 10px; padding-left: 10px; }
   .bp-app .ed-state { width: 200px; white-space: normal; line-height: 1.2; }

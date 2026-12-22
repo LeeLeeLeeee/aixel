@@ -35,6 +35,7 @@ export interface BodySketchOrigin {
   sketchId: string
   candidateId: string
   fit: MannequinFit & { width: number; height: number }
+  restHeight?: number
 }
 
 const object = (value: unknown): value is Record<string, unknown> =>

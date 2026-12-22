@@ -441,6 +441,7 @@ FAKE_PLAN='${JSON.stringify({ message: JSON.stringify(result) })}' exec node "${
       await expect(page.locator('h1:visible')).toHaveText('몸 틀 · 편집기')
       await expect(page.locator('.bp-previews')).toContainText('용 시험 1판')
       await tree('꼬리 5').click()
+      await page.locator('.bp-part-details summary').click()
       await page.getByLabel('닿는 곳').selectOption({ label: '미끄러짐' })
       await expect(status).toHaveText('고침: 닿는 곳: 꼬리 5 미끄러짐')
       await button('판 확정').click()

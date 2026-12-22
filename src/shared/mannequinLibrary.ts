@@ -174,7 +174,7 @@ export interface BodyPlanSketchSource {
 export type BodyPlanEdit =
   | { type: 'label'; label: string }
   | { type: 'body'; id: string; min: number; max: number; value: number }
-  | { type: 'size'; part: string; length: number; thick: number }
+  | { type: 'size'; part: string; length: number; thick: number; axis?: 'length' | 'thick' }
   /** W75 size: the plan's game size (bodySize.ts); null takes it away (키 ×1, as 사람형). */
   | { type: 'gameSize'; size: BodyGameSize | null }
   | BodyPlanStructureEdit

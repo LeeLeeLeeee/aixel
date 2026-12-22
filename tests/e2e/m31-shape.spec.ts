@@ -1,12 +1,10 @@
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
 import { writeTestSettings } from './taskFixture'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { actBodyPlan, openBodyPlan, startBodyPlan } from '../../src/core/bodyPlanLibrary'
 import { createLibrary, openLibrary } from '../../src/core/library'
-import type { PartBuild } from '../../src/shared/mannequin'
-import { exprValue } from '../../src/shared/mannequinModel'
 import { registerBuiltinMethods } from '../../src/core/methods'
 
 // M31: 몸통이 캡슐인 고래 몸 틀에서, 사람이 몸 틀 편집기의 「모양」으로 몸통을 상자로 바꾸면 「폭」 조절이 나오고,
@@ -43,13 +41,6 @@ test('M31 부위 모양 바꾸기: 캡슐 몸통을 상자로, 폭을 넓히면 
     const lib = await openLibrary(root)
     const planId = await startBodyPlan(lib, { example: 'whale' }, '')
     await actBodyPlan(lib, planId, { type: 'edit', hash: (await openBodyPlan(lib, planId)).hash, edit: { type: 'shape', part: 'body_1', shape: 'capsule' } })
-    // Free the capsule's radius from the shared body height so this screen edits only the box's depth.
-    const path = join(root, 'mannequin', 'bodies', planId, 'draft.json')
-    const file = JSON.parse(await readFile(path, 'utf8')) as { document: { body: { id: string; value: number }[]; parts: (PartBuild & { id: string })[] } }
-    const main = file.document.parts.find(({ id }) => id === 'body_1')!.shapes[0]
-    if (main.kind !== 'capsule') throw new Error('몸 앞이 캡슐이 아닙니다')
-    main.r = exprValue(main.r, Object.fromEntries(file.document.body.map(({ id, value }) => [id, value])))
-    await writeFile(path, JSON.stringify(file))
     const planName = (await openBodyPlan(lib, planId)).draft.label
     const userData = join(temp, 'user')
     await mkdir(userData)
@@ -71,7 +62,7 @@ test('M31 부위 모양 바꾸기: 캡슐 몸통을 상자로, 폭을 넓히면 
       await page.getByRole('navigation', { name: '부위 나무' }).getByRole('button', { name: /^몸 앞/ }).click()
 
       const shape = page.getByLabel('몸 앞 모양', { exact: true })
-      const depth = page.getByRole('group', { name: '몸 앞 폭', exact: true })
+      const depth = page.getByLabel('폭', { exact: true })
       await expect(shape).toHaveValue('capsule')
       await expect(depth).toHaveCount(0)
       const preview = await page.locator('.bp-preview').boundingBox()
@@ -86,11 +77,11 @@ test('M31 부위 모양 바꾸기: 캡슐 몸통을 상자로, 폭을 넓히면 
       await shot('1-box')
 
       // 폭 넓게 twice: seen from above the body gets wider across (down the canvas) and no longer.
-      const widen = depth.getByRole('button', { name: '넓게 ×1.25' })
-      await widen.click()
+      const widen = async (): Promise<void> => { await depth.fill('1.25'); await depth.press('Enter') }
+      await widen()
       await expect.poll(async () => (await extent(page)).tall).toBeGreaterThan(square.tall)
       const once = await extent(page)
-      await widen.click()
+      await widen()
       await expect.poll(async () => (await extent(page)).tall).toBeGreaterThan(once.tall)
       await expect(status).toHaveText('고침: 부위 놓기: 몸 앞 깊이 ×1.25')
       const wide = await extent(page)

@@ -68,7 +68,7 @@ export type BodyPlanStructureEdit =
   | { type: 'place'; part: string; way?: Reach | { x: number; y: number; z: number }; attach?: number; across?: number; depth?: number }
   /** M31: a part already in the plan drawn as another shape; its length, thickness, joint, tip and children stay. */
   | { type: 'shape'; part: string; shape: PartShape }
-  | { type: 'partDetails'; part: string; label?: string; kind?: JointKind }
+  | { type: 'partDetails'; part: string; label?: string; kind?: JointKind | null }
 
 export interface Edited {
   document: Raw
@@ -155,12 +155,16 @@ export function toParts(document: Raw): Raw {
   for (const def of plan.parts) {
     if (def.side === 'r' && partDef(plan, def.id.replace(/_r(?=_|$)/, '_l'))) continue
     const pair = def.side === 'l' && partDef(plan, rightName(def.id)) !== undefined
-    const size = raw.find((p) => p.id === def.id)?.size
+    const size = raw.find((p) => p.id === def.id)?.size as PartSize | undefined
+    const rightSize = pair ? raw.find((p) => p.id === rightName(def.id))?.size as PartSize | undefined : undefined
+    const right = rightSize ?? DEFAULT_PART_SIZE
+    const left = size ?? DEFAULT_PART_SIZE
     parts.push({
       id: def.id, label: pair ? def.label.replace(/^왼 ?/, '') : def.label, parent: def.parent, ...(pair ? { pair: true } : {}),
       joint: vec(def.id, (g) => g.joint), tip: vec(def.id, (g) => g.tip), shapes: shapes(def.id),
       angles: def.angles.map((a) => ({ ...a })), move: def.move,
-      ...(plan.slots[def.id] ? { slot: plan.slots[def.id] } : {}), ...(size ? { size } : {})
+      ...(plan.slots[def.id] ? { slot: plan.slots[def.id] } : {}), ...(size ? { size } : {}),
+      ...(pair && (left.length !== right.length || left.thick !== right.thick) ? { rightSize: right } : {})
     })
   }
   const paired = (id: string, list: readonly string[]): boolean => /_l(?=_|$)/.test(id) && list.includes(rightName(id))
@@ -179,6 +183,22 @@ export function toParts(document: Raw): Raw {
     ground: document.ground ?? 'floor'
   }
   delete out.slots
+  return out
+}
+
+type PartSize = { length: number; thick: number }
+const DEFAULT_PART_SIZE: PartSize = { length: 1, thick: 1 }
+
+export function resizeBodyPart(document: Raw, id: string, size: PartSize, axis?: keyof PartSize): Raw {
+  const out = toParts(structuredClone(document))
+  const part = (out.parts as Raw[]).find((p) => p.id === writtenId(out.parts as Raw[], id))
+  if (!part) throw new Error(`부위가 없습니다: ${id}`)
+  const right = part.rightSize as PartSize | undefined
+  if (size.length === 1 && size.thick === 1) delete part.size
+  else part.size = size
+  const rightSize = right && axis ? { ...right, [axis]: size[axis] } : size
+  if (rightSize.length === size.length && rightSize.thick === size.thick) delete part.rightSize
+  else part.rightSize = rightSize
   return out
 }
 
@@ -244,7 +264,7 @@ function addPart(document: Raw, p: NewPart): Edited {
   parts.push({ id, label: p.label.trim(), parent: parent.id, ...(p.pair ? { pair: true } : {}), kind: p.kind, joint, tip, shapes: [shape] })
   const reason = `부위 더하기: ${p.label.trim()}${p.pair ? ' (좌우)' : ''}`
   const chains = out.chains as Raw[]
-  if (!p.autoChain || !parent.parent || parent.kind !== 'bend' || (parent.pair === true) !== p.pair ||
+  if (!p.autoChain || p.attach <= 0 || !parent.parent || parent.kind !== 'bend' || (parent.pair === true) !== p.pair ||
       chains.some((chain) => chain.part === parent.id || (chain.parts as string[] | undefined)?.includes(String(parent.id)))) {
     return { document: out, reason }
   }
@@ -692,9 +712,18 @@ function partDetails(document: Raw, edit: Extract<BodyPlanStructureEdit, { type:
     part.label = edit.label.trim()
   }
   if (edit.kind !== undefined) {
-    if (!JOINT_KINDS.includes(edit.kind)) throw new Error('모르는 관절 종류입니다')
-    part.kind = edit.kind
-    delete part.angles
+    if (edit.kind !== null && !JOINT_KINDS.includes(edit.kind)) throw new Error('모르는 관절 종류입니다')
+    const saved = (part.savedJointAngles as Record<string, unknown> | undefined) ?? {}
+    const old = String(part.kind ?? 'original')
+    const next = edit.kind ?? 'original'
+    if (old !== next) {
+      if (part.angles !== undefined) saved[old] = part.angles
+      if (saved[next] !== undefined) part.angles = saved[next]
+      else delete part.angles
+      if (Object.keys(saved).length) part.savedJointAngles = saved
+      if (edit.kind === null) delete part.kind
+      else part.kind = edit.kind
+    }
   }
   return { document: out, reason: `부위 값: ${String(part.label)}` }
 }

@@ -4,7 +4,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { actBodyPlan, openBodyPlan, startBodyPlan } from '../../src/core/bodyPlanLibrary'
 import { createLibrary, openLibrary } from '../../src/core/library'
-import { readBodyPlan } from '../../src/shared/bodyPlan'
+import { readBodyPlan, registerBodyPlans } from '../../src/shared/bodyPlan'
+import { cameraFor, fitWithin, posedModel, toScreen } from '../../src/shared/mannequinModel'
+import { Vector3 } from 'three'
+import type { MannequinFit } from '../../src/shared/mannequin'
 import { writeTestSettings } from './taskFixture'
 
 test('몸 틀에서 좌우 부위를 끌어 더하고 길이를 바꾼다', async () => {
@@ -17,6 +20,14 @@ test('몸 틀에서 좌우 부위를 끌어 더하고 길이를 바꾼다', asyn
     await writeTestSettings(userData)
     const lib = await openLibrary(root)
     const id = await startBodyPlan(lib, { plan: { id: 'humanoid', version: 1 } }, '팔 네 개 몸 틀')
+    const firstCopies = [] as { id: string; name: string; picked: string }[]
+    for (const template of ['humanoid', 'quadruped']) {
+      for (const side of ['l', 'r']) {
+        const name = `${template} ${side} 첫 편집`
+        const copy = await startBodyPlan(lib, { plan: { id: template, version: 1 } }, name)
+        firstCopies.push({ id: copy, name, picked: `${template === 'humanoid' ? 'arm' : 'fl'}_${side}_up` })
+      }
+    }
     const read = () => openBodyPlan(lib, id)
     const expanded = (document: Record<string, unknown>) => readBodyPlan({ ...document, version: 1 }, '시험 몸 틀')
     const confirmed = await actBodyPlan(lib, id, { type: 'confirm', hash: (await read()).hash })
@@ -36,7 +47,8 @@ test('몸 틀에서 좌우 부위를 끌어 더하고 길이를 바꾼다', asyn
       await page.getByLabel('보는 쪽').selectOption('front')
       const tree = page.getByRole('navigation', { name: '부위 나무' })
       await tree.getByRole('button', { name: /^몸통/ }).click()
-      await expect(page.locator('.bp-bound')).toContainText(['길이에 쓰는 체형 값', '굵기에 쓰는 체형 값'])
+      await expect(page.getByLabel('길이 배율', { exact: true })).toHaveValue('1')
+      await expect(page.locator('.bp-inspector')).toContainText('함께 바뀌는 부위')
       await expect(page.locator('.bp-structure')).not.toHaveAttribute('open', '')
       await shot('body-plan')
       const move = async (handle: Locator, dx: number, dy: number): Promise<void> => {
@@ -48,6 +60,9 @@ test('몸 틀에서 좌우 부위를 끌어 더하고 길이를 바꾼다', asyn
         await page.mouse.move(x + dx, y + dy, { steps: 6 })
       }
       await move(button('옆 관절에 좌우 부위 더하기'), 105, 0)
+      await expect(page.locator('.bp-extension')).toBeVisible()
+      await expect(page.locator('.bp-preview figcaption')).toContainText('길이')
+      await shot('body-adding')
       await page.mouse.up()
       await expect(tree.getByRole('button', { name: /^부위 1.*고름/ })).toBeVisible()
       await expect.poll(async () => expanded((await read()).document).parts.filter(({ id }) => /^part_1_[lr]$/.test(id)).length).toBe(2)
@@ -86,6 +101,47 @@ test('몸 틀에서 좌우 부위를 끌어 더하고 길이를 바꾼다', asyn
       await expect.poll(async () => (await read()).hash).toBe(before.hash)
       expect(await readFile(versionPath, 'utf8')).toBe(version)
       expect(confirmed.version).toBe(1)
+      await page.locator('.bp-page .crumb-link', { hasText: '라이브러리' }).click()
+      for (const copy of firstCopies) {
+        await button(copy.name).click()
+        await page.getByLabel('보는 쪽').selectOption('front')
+        const initial = await openBodyPlan(lib, copy.id)
+        const plan = expanded(initial.document)
+        registerBodyPlans([plan])
+        const base: MannequinFit = { template: plan.id, templateVersion: 1, body: {}, joints: {}, extras: [], rest: {},
+          view: { azimuth: 0, elevation: 0 }, scale: 40, ground: { x: 48, y: 90 } }
+        const fit = { ...base, ...fitWithin(base, { left: 6, top: 6, right: 89, bottom: 89 }) }
+        const model = posedModel(fit)
+        const world = model.world.get(copy.picked)!
+        const part = model.parts.find(({ id }) => id === copy.picked)!
+        const center = toScreen(fit, cameraFor(fit.view), new Vector3().lerp(part.tip, 0.55).applyMatrix4(world))
+        const canvas = page.getByLabel('3D 몸 틀')
+        const box = (await canvas.boundingBox())!
+        await canvas.click({ position: { x: center.x * box.width / 96, y: center.y * box.height / 96 } })
+        const length = button('길이 끌기')
+        await expect(length).toBeVisible()
+        await expect(button('굵기 끌기')).toBeVisible()
+        const add = button('관절에 부위 더하기')
+        // A straight inward drag does not make a downward part.
+        await move(add, (48 - center.x) > 0 ? 75 : -75, 0)
+        await page.mouse.up()
+        await expect(page.locator('.bp-preview figcaption')).toHaveText('이쪽으로는 붙일 수 없음')
+        expect((await openBodyPlan(lib, copy.id)).hash).toBe(initial.hash)
+        await move(add, 0, 65)
+        await expect(page.locator('.bp-extension')).toBeVisible()
+        await page.mouse.up()
+        await expect(tree.getByRole('button', { name: /^부위 1.*고름/ })).toBeVisible()
+        const built = await openBodyPlan(lib, copy.id)
+        const parent = copy.picked.replace(/_r_/, '_l_')
+        const parts = built.document.parts as Record<string, unknown>[]
+        expect(parts.find(({ id }) => id === 'part_1_l')).toMatchObject({ parent, pair: true })
+        expect(parts.find(({ id }) => id === 'part_1_l')?.joint).toEqual(parts.find(({ id }) => id === parent)?.tip)
+        await length.focus()
+        for (let step = 0; step < 3; step++) await page.keyboard.press('ArrowUp')
+        await expect(length).toBeFocused()
+        await expect.poll(async () => Number((await openBodyPlan(lib, copy.id)).draft.parts.find(({ id }) => id === 'part_1_l')?.size.length)).toBe(1.15)
+        await page.locator('.bp-page .crumb-link', { hasText: '라이브러리' }).click()
+      }
     } finally {
       await app.close()
     }
