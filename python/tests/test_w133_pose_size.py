@@ -1,6 +1,7 @@
 """W133: a bent cut of a motion drawn from the model is not a size error; a body drawn too small or large still is.
 
 fixtures/w133-attack: the base picture and the four reduced cuts of real 「공격」 sheets (W129, W131). Cut 3 bends down.
+roll28 is a real 「구르기」 of the same character: every cut is curled up, 0.54 to 0.61 of its height.
 """
 import json
 import tempfile
@@ -35,7 +36,7 @@ class PoseSize(unittest.TestCase):
             body = body.resize([round(n * ZOOM * scale) for n in body.size], Image.Resampling.NEAREST)
             sheet.paste(body, (w * ZOOM * i + (w * ZOOM - body.width) // 2, drawn.getbbox()[3] * ZOOM - body.height))
         source = np.array(base)
-        spec = dict(kind="motion", width=w, height=h, characterHeight=HEIGHTS[name], groundY=None, rows=1, columns=len(cuts),
+        spec = dict(kind="motion", width=w, height=h, characterHeight=HEIGHTS.get(name, 28), groundY=None, rows=1, columns=len(cuts),
                     cuts=[dict(cell=i + 1, cutId=str(cut), grounded=True) for i, cut in enumerate(cuts)],
                     palette=dict(colors=stage.suggested_palette(source, 32)), draftMethod="area", rules=RULES)
         if steady:
@@ -48,6 +49,11 @@ class PoseSize(unittest.TestCase):
         for name in HEIGHTS:
             with self.subTest(name):
                 self.assertEqual(self.size_off(name), [False] * 4)
+
+    def test_rolling_cuts_pass_and_a_small_roll_is_caught(self):
+        self.assertEqual(self.size_off('roll28', steady=False), [True] * 4)
+        self.assertEqual(self.size_off('roll28'), [False] * 4)
+        self.assertEqual(self.size_off('roll28', (.8,) * 4), [True] * 4)
 
     def test_bent_cut_drawn_again_alone_passes(self):
         for name in HEIGHTS:
