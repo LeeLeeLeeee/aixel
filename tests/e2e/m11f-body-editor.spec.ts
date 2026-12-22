@@ -205,7 +205,7 @@ FAKE_PLAN='${JSON.stringify({ message: JSON.stringify(result) })}' exec node "${
         await controls.getByRole('button', { name: `${label} 돌리기` }).click()
         const shown = controls.locator('.bp-angle-value', { hasText: label })
         const now = Number(/(-?\d+)°/.exec(await shown.innerText())?.[1])
-        await page.getByLabel('가이드 4배').focus()
+        await page.getByLabel('3D 몸 틀').focus()
         let left = value - now
         while (Math.abs(left) >= 15) {
           await page.keyboard.press(left > 0 ? 'Shift+ArrowRight' : 'Shift+ArrowLeft')
@@ -217,7 +217,7 @@ FAKE_PLAN='${JSON.stringify({ message: JSON.stringify(result) })}' exec node "${
       await setAngle('앞으로 젖히기', -40)
       await tree('날개 2').click()
       await setAngle('접기', 120)
-      await expect(page.getByLabel('시험 자세')).toHaveValue('custom')
+      await expect(page.getByLabel('시험 자세', { exact: true })).toHaveValue('custom')
       await still()
       await shot(page, '01-pose-1440')
       const controls = page.getByRole('group', { name: '조절값' })
@@ -237,7 +237,7 @@ FAKE_PLAN='${JSON.stringify({ message: JSON.stringify(result) })}' exec node "${
       await expect(status).toHaveText('다시 함: 조절값 만들기: 날개 접기 (2각도, 좌우)')
 
       // 시험 자세: 서기, every chain bent all the way, each control at 1; 1× and 4× in the same place.
-      const tests = page.getByLabel('시험 자세')
+      const tests = page.getByLabel('시험 자세', { exact: true })
       await expect(tests.locator('option')).toHaveText(['서기', '왼 앞다리 끝까지 굽히기', '오른 앞다리 끝까지 굽히기', '왼 뒷다리 끝까지 굽히기', '오른 뒷다리 끝까지 굽히기', '꼬리 끝까지 굽히기', '왼 날개 끝까지 굽히기', '오른 날개 끝까지 굽히기', '왼 날개 접기 1', '오른 날개 접기 1', '꼬리 휨 1', '직접 잡은 자세'])
       // 리뷰 2: the tail chain's 휨 is listed with the controls, made from its 나누기.
       await expect(controls).toContainText('꼬리 휨 −1–1 · 사슬 꼬리의 나누기로 만듦')
@@ -276,7 +276,7 @@ FAKE_PLAN='${JSON.stringify({ message: JSON.stringify(result) })}' exec node "${
       await expect(page.locator('.ed-state')).toHaveText('이미 확정한 판입니다.')
       await shot(page, '04-editor-900')
       await page.setViewportSize({ width: 1440, height: 900 })
-      await page.locator('.ed-crumb-link').click()
+      await page.locator('.bp-page .crumb-link', { hasText: '라이브러리' }).click()
 
       // 그 틀로 캐릭터: 04 = the model's own guide (quality not judged), the 모형 fitted; 확정, 05, 06 in the app.
       const planId = (await readdir(join(root, 'mannequin', 'bodies')))[0]
@@ -306,6 +306,7 @@ FAKE_PLAN='${JSON.stringify({ message: JSON.stringify(result) })}' exec node "${
       await button('모형 맞추기').click()
       await expect(page.locator('h1:visible')).toHaveText('모형 맞추기')
       await expect(page.locator('.mq-parts')).toContainText('왼 날개 막')
+      await button('몸 전체').click()
       await expect(page.getByRole('group', { name: '몸 틀', exact: true })).toContainText('용 1판 · 최신 판')
       await expect(button('판 확정')).toBeEnabled({ timeout: 15_000 })
       await button('판 확정').click()
@@ -440,20 +441,20 @@ FAKE_PLAN='${JSON.stringify({ message: JSON.stringify(result) })}' exec node "${
       await expect(page.locator('h1:visible')).toHaveText('몸 틀 · 편집기')
       await expect(page.locator('.bp-previews')).toContainText('용 시험 1판')
       await tree('꼬리 5').click()
-      await page.locator('.bp-structure > summary').click()
       await page.getByLabel('닿는 곳').selectOption({ label: '미끄러짐' })
       await expect(status).toHaveText('고침: 닿는 곳: 꼬리 5 미끄러짐')
       await button('판 확정').click()
       await expect(status).toHaveText('2판 확정')
       const revised = await openBodyPlan(lib, planId)
       expect(revised.version).toBe(2)
-      await page.locator('.ed-crumb-link').click()
+      await page.locator('.bp-page .crumb-link', { hasText: '라이브러리' }).click()
       await expect(page.getByRole('tab', { name: '몸 틀', exact: true })).toHaveAttribute('aria-selected', 'true')
       await page.getByRole('tab', { name: /^에셋/ }).click()
       await button('용 시험').click()
       await toStageScreen(page, '모형')
       await button('모형 맞추기').click()
       // U6: the panel shows the active plan and lets the user take the new version.
+      await button('몸 전체').click()
       const panelPlan = page.getByRole('group', { name: '몸 틀', exact: true })
       const more = page.getByRole('button', { name: /^더 보기/ })
       const planGroup = page.getByRole('group', { name: '몸 틀 바꾸기' })

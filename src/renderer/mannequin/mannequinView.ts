@@ -8,6 +8,7 @@ import {
   Object3D, OrthographicCamera, Quaternion, Raycaster, Scene, SphereGeometry, Vector2, Vector3, WebGLRenderer
 } from 'three'
 import { TransformControls } from 'three/addons/controls/TransformControls.js'
+import type { MannequinFit } from '../../shared/mannequin'
 import { cameraFor, guideColor, posedBounds, type PosedModel, type Prim } from '../../shared/mannequinModel'
 
 export interface Orbit {
@@ -138,6 +139,7 @@ export function createMannequinView(canvas: HTMLCanvasElement, events: ViewEvent
   let orbit: Orbit = { azimuth: 315, elevation: 15, zoom: 1 }
   const meshes = new Map<Mesh, string>()
   let frame: Box3 | null = null
+  let guide: { fit: Pick<MannequinFit, 'view' | 'scale' | 'ground'>; cells: number } | null = null
   let shown: PosedModel | null = null
 
   function render(): void {
@@ -146,18 +148,31 @@ export function createMannequinView(canvas: HTMLCanvasElement, events: ViewEvent
 
   function placeCamera(): void {
     const aspect = size.width / size.height
-    const { d, target, half } = cameraFrame(orbit, aspect, frame)
+    const fit = guide?.fit
+    const aligned = fit && guide ? (() => {
+      const { d, r, u } = cameraFor(fit.view)
+      const half = guide.cells / 2 / fit.scale
+      const target = r.multiplyScalar((guide.cells / 2 - fit.ground.x) / fit.scale)
+        .addScaledVector(u, (fit.ground.y - guide.cells / 2) / fit.scale)
+      return { d, u, target, half }
+    })() : null
+    const { d, target, half } = aligned ?? cameraFrame(orbit, aspect, frame)
     camera.left = -half * aspect
     camera.right = half * aspect
     camera.top = half
     camera.bottom = -half
     camera.position.copy(target).addScaledVector(d, 10)
-    camera.up.copy(UP)
+    camera.up.copy(aligned?.u ?? UP)
     camera.lookAt(target)
     camera.updateProjectionMatrix()
   }
 
   return {
+    setGuideFrame(fit: Pick<MannequinFit, 'view' | 'scale' | 'ground'>, cells: number): void {
+      guide = { fit, cells }
+      grid.visible = false
+      placeCamera()
+    },
     setModel(posed: PosedModel, selected: string | null): void {
       shown = posed
       for (const child of [...model.children]) {
@@ -261,6 +276,12 @@ export function createMannequinView(canvas: HTMLCanvasElement, events: ViewEvent
       for (const type of ['pointerdown', 'pointermove', 'keydown', 'keyup'] as const) window.removeEventListener(type, readShift, true)
       controls.detach()
       controls.dispose()
+      for (const mesh of meshes.keys()) {
+        mesh.geometry.dispose()
+        ;(mesh.material as MeshLambertMaterial).dispose()
+      }
+      grid.geometry.dispose()
+      grid.material.dispose()
       renderer.dispose()
     }
   }

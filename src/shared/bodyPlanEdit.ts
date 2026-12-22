@@ -42,6 +42,7 @@ export interface NewPart {
   pair: boolean
   /** A body value the length follows (「팔 길이」에 묶기), or null for a fixed length. */
   bind: string | null
+  autoChain?: boolean
 }
 
 export interface NewChain {
@@ -67,6 +68,7 @@ export type BodyPlanStructureEdit =
   | { type: 'place'; part: string; way?: Reach | { x: number; y: number; z: number }; attach?: number; across?: number; depth?: number }
   /** M31: a part already in the plan drawn as another shape; its length, thickness, joint, tip and children stay. */
   | { type: 'shape'; part: string; shape: PartShape }
+  | { type: 'partDetails'; part: string; label?: string; kind?: JointKind }
 
 export interface Edited {
   document: Raw
@@ -182,7 +184,7 @@ export function toParts(document: Raw): Raw {
 
 // ── 편집 ────────────────────────────────────────────────────
 
-const WAY: Record<Reach, [number, number, number]> = { down: [0, -1, 0], up: [0, 1, 0], forward: [0, 0, 1], back: [0, 0, -1], out: [1, 0, 0] }
+export const WAY: Record<Reach, [number, number, number]> = { down: [0, -1, 0], up: [0, 1, 0], forward: [0, 0, 1], back: [0, 0, -1], out: [1, 0, 0] }
 /** The second side of a 납작 모양: across the reach, flat for wings and legs, upright for tails. */
 const ACROSS_WAY: Record<Reach, [number, number, number]> = { down: [0, 0, -1], up: [0, 0, -1], forward: [0, -1, 0], back: [0, -1, 0], out: [0, 0, -1] }
 
@@ -240,7 +242,16 @@ function addPart(document: Raw, p: NewPart): Edited {
   // A pair on a middle part starts at that part's side.
   if (p.pair && parent.pair !== true) joint = { ...joint, x: addExpr(joint.x, halfWidth(parent)) }
   parts.push({ id, label: p.label.trim(), parent: parent.id, ...(p.pair ? { pair: true } : {}), kind: p.kind, joint, tip, shapes: [shape] })
-  return { document: out, reason: `부위 더하기: ${p.label.trim()}${p.pair ? ' (좌우)' : ''}` }
+  const reason = `부위 더하기: ${p.label.trim()}${p.pair ? ' (좌우)' : ''}`
+  const chains = out.chains as Raw[]
+  if (!p.autoChain || !parent.parent || parent.kind !== 'bend' || (parent.pair === true) !== p.pair ||
+      chains.some((chain) => chain.part === parent.id || (chain.parts as string[] | undefined)?.includes(String(parent.id)))) {
+    return { document: out, reason }
+  }
+  let number = 1
+  while (chains.some((chain) => chain.name === `limb_${number}` || chain.name === `limb_${number}_l` || chain.name === `limb_${number}_r`)) number++
+  const added = addChain(out, { kind: 'limb', name: `limb_${number}`, parts: [p.parent, id], pair: p.pair, web: [], spread: 'even' })
+  return { document: added.document, reason: `${reason} · ${added.reason}` }
 }
 
 /** The written id a part of the expanded plan comes from (`wing_r_1` → `wing_l_1` when that one is a pair). */
@@ -471,7 +482,7 @@ function turnShape(m: Mat3, shape: Raw): Raw {
  * The level axis across a part (its 폭): x (across the body) unless the part reaches mostly sideways, then z (front
  * to back), so 폭 never stretches the length of a part that reaches out (M32).
  */
-function acrossAxis(tip: number[]): 'x' | 'z' {
+export function acrossAxis(tip: number[]): 'x' | 'z' {
   const [x, y, z] = tip.map(Math.abs)
   return x > 1e-9 && x >= y && x >= z ? 'z' : 'x'
 }
@@ -668,7 +679,24 @@ function reshape(document: Raw, partId: string, shape: PartShape): Edited {
 const REFUSED: Record<BodyPlanStructureEdit['type'], string> = {
   addPart: '부위를 더할 수 없습니다', removePart: '부위를 뺄 수 없습니다', chain: '사슬을 만들 수 없습니다', removeChain: '사슬을 뺄 수 없습니다',
   contact: '닿는 곳을 바꿀 수 없습니다', control: '조절값을 만들 수 없습니다', removeControl: '조절값을 뺄 수 없습니다',
-  place: '부위를 놓을 수 없습니다', shape: '모양을 바꿀 수 없습니다'
+  place: '부위를 놓을 수 없습니다', shape: '모양을 바꿀 수 없습니다', partDetails: '부위 값을 바꿀 수 없습니다'
+}
+
+function partDetails(document: Raw, edit: Extract<BodyPlanStructureEdit, { type: 'partDetails' }>): Edited {
+  const out = toParts(clone(document))
+  const parts = out.parts as Raw[]
+  const part = parts.find((p) => p.id === edit.part)
+  if (!part) throw new Error('부위가 없습니다')
+  if (edit.label !== undefined) {
+    if (!edit.label.trim()) throw new Error('부위 이름을 적어 주세요')
+    part.label = edit.label.trim()
+  }
+  if (edit.kind !== undefined) {
+    if (!JOINT_KINDS.includes(edit.kind)) throw new Error('모르는 관절 종류입니다')
+    part.kind = edit.kind
+    delete part.angles
+  }
+  return { document: out, reason: `부위 값: ${String(part.label)}` }
 }
 
 /** One structural edit, the result read as a plan (so a chain that breaks the kind's rule is refused in words). */
@@ -686,6 +714,7 @@ export function editStructure(document: Raw, edit: BodyPlanStructureEdit): Edite
         case 'removeControl': return removeControl(document, edit.id)
         case 'place': return placePart(document, edit)
         case 'shape': return reshape(document, edit.part, edit.shape)
+        case 'partDetails': return partDetails(document, edit)
       }
     })()
     readBodyPlan(result.document, '고친 몸 틀')

@@ -370,11 +370,13 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
   }
   if (library && screen.kind === 'bodyPlan') {
     const from = screen.from
-    return <BodyPlanEditor key={screen.id} root={library.root} id={screen.id} onChanged={bodies.reload}
+    const editor = <BodyPlanEditor key={screen.id} root={library.root} id={screen.id} onChanged={bodies.reload}
+      libraryBack={from ? undefined : toLibrary}
       onBack={() => { bodies.reload(); if (from) setScreen({ kind: 'stage', ...from, note: null }); else toLibraryTab('bodies') }}
       onSketch={(sketchId) => { bodies.reload(); setScreen({ kind: 'library', sketchId }) }}
       onNewCharacter={(fields) => setScreen({ kind: 'library', fromBody: { root: library.root, fields } })}
       onUsed={(assetId, message) => setScreen({ kind: 'stage', assetId, stageId: MANNEQUIN_STAGE, note: message })} />
+    return from ? editor : editorMenu(editor, 'bodies')
   }
   if (library && screen.kind === 'mannequinDoc') {
     // M11d-2: opened from a character's 「동작 고르기」, the editor shows that character's 모형 and goes back there.
