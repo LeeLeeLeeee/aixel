@@ -7,7 +7,7 @@ import { bodyPlanFor } from '../../shared/bodyPlan'
 import { projectMotion } from '../../shared/motionPoseChecks'
 import { changedCutOrder, changedCutsMessage, cutFit, hasWorkedPoseCuts, idleCutsLocked, noIdleTemplate, restoreCutOrder, poseOrigin, poseDirections, poseDirectionFit, NEW_WALK_DIRECTIONS, replacesWalk, type PoseCopy, type PoseSession, type PoseAction } from '../../shared/motionPose'
 import { basisOf, defaultValues, templateById, templateMotion, templatesFor } from '../../shared/motionTemplates'
-import { characterViewpoint, defaultView } from '../../shared/mannequin'
+import { characterViewpoint, defaultView, type MannequinFit } from '../../shared/mannequin'
 import { DIRECTIONS_STAGE, type Direction } from '../../shared/rig'
 import exaggeration from '../../../resources/rules/motionExaggerate.json'
 import type { AssetHandle } from '../asset'
@@ -17,7 +17,7 @@ import { actLibraryDoc, addLibraryMotion, openLibraryDoc, readLibraryVersion } f
 import { directionDefaults, stageAsset } from './character'
 import { draftBody } from './motionDraft'
 import { graphLock } from './state'
-import { motionForBody } from '../../shared/bodyMotion'
+import { motionForBody, motionMatch } from '../../shared/bodyMotion'
 import { StageStore } from '../stage'
 import type { PixelDocument } from '../methods/pixel/document'
 import { latestReference, motionStageId, readMotion, type MotionSettings } from './motions'
@@ -97,6 +97,12 @@ export async function previewDirections(asset: AssetHandle, session: PoseSession
   }))
 }
 
+/** On the same body the keys stay as saved: each view fills in this character's own standing pose when it is drawn. */
+function motionFor(source: MotionDoc, fit: MannequinFit): MotionDoc {
+  const match = motionMatch(source, fit)
+  return match.same ? { ...source, template: fit.template, templateVersion: fit.templateVersion } : motionForBody(source, fit, match)
+}
+
 async function createCopy(asset: AssetHandle, action: Extract<PoseAction, { type: 'create' | 'migrate' }>) {
   const input = action.type === 'create' ? action : { type: 'create' as const, name: action.name, request: '' }
   const legacyStage = action.type === 'migrate' ? asset.meta.motions[action.name] : undefined
@@ -131,9 +137,9 @@ async function createCopy(asset: AssetHandle, action: Extract<PoseAction, { type
     }))
     empty.keys = Object.fromEntries(empty.cuts.map(c => [c.id, { pose: {}, ease: 'linear' }]))
   }
-  const doc = legacy ? empty : source ? motionForBody(source, fit) : defaultMotions(fit.template).find(p => p.id === input.preset)?.doc ?? (template ? templateMotion(template, input.values ?? defaultValues(template, weapon), basisOf(fit), true) : empty)
+  const doc = legacy ? empty : source ? motionFor(source, fit) : defaultMotions(fit.template).find(p => p.id === input.preset)?.doc ?? (template ? templateMotion(template, input.values ?? defaultValues(template, weapon), basisOf(fit), true) : empty)
   const { id } = await addLibraryMotion(asset.lib, 'motion-pose', { ...doc, name }, false)
-  look.copies.push({ name, id, motionRest: fit.motionRest, ...(!source && !legacy && doc.from?.template === 'humanoid-walk' && { frontWalk: true, sideWalk: true }), request: legacy?.request.description ?? input.request.trim(), origin: legacy ? `sheet:${legacyStage}` : poseOrigin(input), legacyStage })
+  look.copies.push({ name, id, motionRest: fit.motionRest, ...(!legacy && doc.from?.template === 'humanoid-walk' && { frontWalk: true, sideWalk: true }), request: legacy?.request.description ?? input.request.trim(), origin: legacy ? `sheet:${legacyStage}` : poseOrigin(input), legacyStage })
   await writeJsonAtomic(path(asset), look)
   return id
 }
