@@ -323,11 +323,19 @@ test('AI 결과를 밑바탕으로 받고 U 또는 단추로 따라 칠하기를
     await expect(dialog).toBeHidden()
     await requestButton.click()
     await expect(reason).toHaveValue('편집기에서 요청')
+    // W144: this click paints a dot too. A request sent before that save is back waits for it, and takes the dot along.
+    let saveNow = (): void => undefined
+    const held = touch.withLock(() => new Promise<void>((resolve) => { saveNow = resolve }))
     await page.locator('.ed-hit').click({ position: { x: 1, y: 1 } })
     await expect(dialog).toBeHidden()
     await requestButton.click()
     await dialog.locator('.run-choice .run-pick select').first().selectOption('codex')
     await dialog.getByRole('button', { name: '다시 요청' }).click()
+    await expect(dialog.getByRole('status')).toHaveText('보내는 중…')
+    await page.waitForTimeout(500)
+    await expect(dialog.getByRole('status')).toHaveText('보내는 중…')
+    saveNow()
+    await held
     await expect(dialog).toHaveCount(0)
     await page.getByRole('button', { name: '단계 화면으로' }).click()
     await expect(accept).toBeVisible({ timeout: 40_000 })
