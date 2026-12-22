@@ -175,6 +175,9 @@ test('W97 02 시안에서 토리의 픽셀 그림 받기', async () => {
       await test.step('「시안」 → 「시안 요청」 또는 「시안 다시 요청」 → 「시안 요청 보내기」', async () => {
         await control('등불지기 토리').click()
         await expect(currentStage(page)).toHaveText('시안')
+        const stand = page.locator('.ws-map .ws-tab[data-tab="stand"]')
+        await expect(stand).toHaveAttribute('data-status', '해당 없음')
+        await expect(stand).toBeDisabled()
         await page.setViewportSize({ width: 1280, height: 900 })
         const confirm = control('시안 1로 확정')
         const confirmX = (await confirm.boundingBox())!.x
@@ -460,7 +463,12 @@ test('W97 02 시안에서 토리의 픽셀 그림 받기', async () => {
         await control('결과 버리기').click()
         await expect(control('결과 버리기')).toHaveCount(0)
         expect((await readDesignRedraw(target)).candidates[originalCandidate.id].pixelization.last?.state).not.toBe('ready')
-        await control('픽셀화 요청 · AI').click()
+        const retry = control(/^(픽셀화 요청|다시 픽셀화)( · AI)?$/).filter({ visible: true })
+        const resumePixelization = control('픽셀화로')
+        await expect(retry.or(resumePixelization).first()).toBeVisible()
+        if (await resumePixelization.isVisible()) await resumePixelization.click()
+        await expect(retry).toBeEnabled()
+        await retry.click()
         await expect(take).toBeEnabled({ timeout: 90_000 })
         await expect(page.getByAltText('픽셀화 결과', { exact: true })).toBeVisible()
         const dominant = (await readDesignRedraw(target)).candidates[originalCandidate.id].pixelization.last

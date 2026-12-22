@@ -164,7 +164,7 @@ test('W84 덮개 (가): 말로 설명 + 빈 곳 → 재질부터 → 마무리 �
         await form.getByLabel('위 재질 설명').fill(words)
         await form.locator('#new-request').fill(request)
         await expect(form).toContainText('말로 설명한 위 재질 · 재질부터 만들고 확정 뒤 덮개')
-        await form.locator('.new-more > summary').click()
+        await form.locator('#new-create-settings > summary').click()
         await form.locator('#new-tool').selectOption('codex')
         const make = form.getByRole('button', { name: /^재질부터 만들기/ })
         await expect(make).toHaveText('재질부터 만들기 · Codex')
@@ -174,6 +174,11 @@ test('W84 덮개 (가): 말로 설명 + 빈 곳 → 재질부터 → 마무리 �
         // The material's design run (Codex) — no tileset yet, so no 16조각 design run fills the 빈 곳.
         await expect(page.locator('.ws-tabs .ws-tab-name').first()).toBeVisible()
         await expect.poll(async () => (await fixture.calls()).length, { timeout: 30_000 }).toBe(i + 1)
+        const ids = await listAssetIds(fixture.library)
+        const assets = await Promise.all(ids.map(id => openAsset(fixture.library, id)))
+        const created = assets.find(asset => asset.meta.name === words)!
+        await expect.poll(async () => (await readStage({ root, assetId: created.meta.assetId, stageId: '01-design' })).design?.candidates.length ?? 0,
+          { timeout: 30_000 }).toBeGreaterThan(0)
         expect(await frameFaults(page)).toEqual([])
       }
     })

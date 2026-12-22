@@ -46,7 +46,7 @@ export function StepMap({ asset, onAdd, map, todo, goal, goalOpen, toggleGoal, .
               const newerBundle = step.kind === 'send' && !!info?.exported?.newer?.length
               const word = bundle ? `끝 · ${bundle}번째 묶음` : canAdd ? step.status + ' · ' + mapWords.add : step.version && step.kind !== 'blocks' && step.kind !== 'joints' ? step.status + ' · ' + step.version + '판' : step.status
               return <button key={step.id} ref={current === step ? active : null} type="button" className="ws-tab" data-tab={step.id}
-                data-locked={!canAdd && !!step.lockedWhy} data-status={step.status} aria-current={current === step ? 'step' : undefined}
+                disabled={step.status === '해당 없음'} data-locked={!canAdd && !!step.lockedWhy} data-status={step.status} aria-current={current === step ? 'step' : undefined}
                 onClick={(event) => {
                   if (canAdd) return onAdd(step.id)
                   if (step.lockedWhy) return explain(name + ' · ' + step.lockedWhy)

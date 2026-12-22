@@ -4,7 +4,8 @@ import { dirname, join } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { documentHash, StageStore } from '../../src/core/stage'
-import { openMotion, readMotion } from '../../src/core/stages/motions'
+import { openMotion, readMotion, settingsPath } from '../../src/core/stages/motions'
+import { planKeys } from '../../src/shared/motionPlan'
 import { tallCopy } from './w81AssetFixture'
 import { expectMotion, expectNewMotion, openSheetSource } from './w82Tabs'
 import { requirePrereqs } from './prereqs'
@@ -186,6 +187,26 @@ test('6. 걷기와 등불 휘두르기 만들기', async ({}, testInfo) => {
         const store = await motionStore('등불 휘두르기')
         expect((await store.readDraft()).document.frames).toHaveLength(4)
         await shot('08-swing-cuts')
+      })
+    })
+    await test.step('예전에 확정한 시트에 빈 자세 글이 있어도 검사에서 막지 않는다', async () => {
+      const asset = await openAsset(fixture.library, assetId)
+      const stageId = 'motion-' + asset.meta.motions['걷기']
+      const walk = new StageStore<PixelDocument>(asset, stageId)
+      const settings = await readMotion(walk)
+      if (!settings.aiPlan) throw new Error('저장한 걷기 계획이 없습니다.')
+      settings.aiPlan.cuts[1].poseText = ''
+      settings.aiPlan.drawn = planKeys(settings.aiPlan.cuts, settings.request.loop)
+      await writeFile(settingsPath(walk), JSON.stringify(settings))
+      expect((await openMotion({ root: fixture.library.root, assetId, stageId })).confirmedSame).toBe(true)
+      await open(async page => {
+        await page.getByRole('row').getByRole('button', { name: '톨', exact: true }).click()
+        await page.locator('.ws-map .ws-tab[data-tab="' + stageId + '"]').click()
+        await expect(page.getByRole('textbox', { name: '2번 컷 자세 글', exact: true })).toHaveValue('')
+        await page.locator('.ws-checks-btn').click()
+        const checks = page.getByRole('dialog', { name: '검사 목록' })
+        await expect(checks).toBeVisible()
+        await expect(checks.getByText('자세 글 없음', { exact: true })).toHaveCount(0)
       })
     })
   } finally {

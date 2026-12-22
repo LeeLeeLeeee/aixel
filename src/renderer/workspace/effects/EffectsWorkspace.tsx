@@ -374,7 +374,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
       { id: 'frames', label: '프레임', status: finishStep ? '끝' : '지금', current: !finishStep, open: () => onStage(EFFECT_FRAMES_STAGE) },
       { id: 'finish', label: '마무리', status: run.complete ? '끝' : '남음', current: finishStep, open: () => onStage(EFFECT_FINISH_STAGE) }
     ] }]}
-    state={status} next={next} toolWidth={finishStep ? 730 : 840}
+    state={status} next={next} measureTools
     bar={<>
       {/* 한 자리, 세 가지: 「캐릭터 참고」 줄을 고르면 그 줄의 장면(공격자 · 시작 컷 · 보는 쪽), 비교 중이면 비교 방식, 아니면 고른 컷의 조작. */}
       <div className="fx-slot">{showReferenceRow ? <>

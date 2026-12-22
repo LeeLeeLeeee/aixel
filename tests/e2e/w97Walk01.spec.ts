@@ -65,6 +65,7 @@ test('W97 01 토리의 새 에셋 시작', async () => {
       })
 
       await test.step('「게임 프로필」, 「화풍」, 「팔레트」, 「게임 크기」 → 「방향 세트」', async () => {
+        await page.locator('#new-create-settings > summary').click()
         await page.getByLabel('게임 프로필').selectOption('quarter')
         const styleButton = control('화풍')
         await expect(styleButton).toContainText('등불 마을 1판')
@@ -73,7 +74,7 @@ test('W97 01 토리의 새 에셋 시작', async () => {
         const palettes = page.getByLabel('팔레트', { exact: true })
         const paletteName = palettes.getByRole('option', { name: /등불 팔레트 1판/ })
         await palettes.selectOption(await paletteName.getAttribute('value') ?? '')
-        await page.locator('.new-more > summary').click()
+        await page.locator('#new-size > summary').click()
         await directions.selectOption({ label: '쿼터뷰 대각 4방향' })
         await expect(directions).toHaveValue('quarter')
         await expect(directions.getByRole('option', { name: /탑다운/ })).toBeDisabled()
@@ -147,7 +148,8 @@ test('W97 01 토리의 새 에셋 시작', async () => {
         await control('PNG 한 장 고르기').click()
         await expect(page.getByText('cand1.png', { exact: true })).toBeVisible()
         await expect(control('그림 세트 가져오기')).toBeEnabled()
-        await expect(page.getByText(/2D 그림 · 꺼짐: 2D 캐릭터 그림을 게임에 등록하는 방법이 아직 없습니다/)).toBeVisible()
+        await page.locator('.new-method-help > summary').click()
+        await expect(page.getByText(/2D 그림 · 2D 캐릭터 그림을 게임에 등록하는 방법이 아직 없습니다/)).toBeVisible()
         await shot(page, '05-그림-방식')
         const previousAssets = new Set(await listAssetIds(lib))
         await control('그림 세트 가져오기').click()

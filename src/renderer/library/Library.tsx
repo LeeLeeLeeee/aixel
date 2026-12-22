@@ -24,7 +24,7 @@ import { TopBar, useRunQueue } from '../common/TopBar'
 import { assetStatus, CHIP_WORDS, elapsedText, filterCounts, stepWords, todoOrder, type AssetStatus, type ChipTone, type FilterKey } from '../stage/words'
 import { StateChip } from '../stage/StateChip'
 import { useProfileRefresh } from '../useFocus'
-import { LibraryEditorMenuContext, LibraryTabs, type LibTab } from './LibraryEditorFrame'
+import { LibraryEditorMenuContext, LibraryTabs, libraryTitle, type LibTab } from './LibraryEditorFrame'
 import { StyleLibrary } from './StyleLibrary'
 import { StyleEditor } from './StyleEditor'
 import type { LibraryStyle, StyleTarget } from '../../shared/styles'
@@ -371,7 +371,7 @@ export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpen
       <main className="page lib-main" hidden={making}>
         <div className="page-head">
           <div>
-            <h1>{library ? `${library.name} 라이브러리` : '라이브러리'}</h1>
+            <h1>{libraryTitle(library?.name)}</h1>
             {/* M52-9: the folder's own name; the whole path only on hover. */}
             <p className="sub" title={library?.root}>{library ? `${library.root.split(/[\/\\]/).filter(Boolean).at(-1) ?? library.root} 폴더 · 에셋 ${rows.length}개` : ' '}</p>
           </div>

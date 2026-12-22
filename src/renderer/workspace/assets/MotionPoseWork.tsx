@@ -11,6 +11,8 @@ import { cutRgba, sheetFrame } from '../../../shared/mannequinSheet'
 import { changedCutOrder, changedCutsMessage, poseDirectionFit, type PoseAction, type PoseSession } from '../../../shared/motionPose'
 import { projectMotion } from '../../../shared/motionPoseChecks'
 import { basisOf, templateById, templateMotion, templateValues } from '../../../shared/motionTemplates'
+import { partNamesIn } from '../../../shared/partNames'
+import { DIRECTION_WORDS } from '../../../shared/rig'
 import { RunButton, type useRunChoice } from '../../common/RunChoice'
 import { polishDirections } from './startPolish'
 import { PoseMotionEditor } from '../../mannequin/PoseMotionEditor'
@@ -76,7 +78,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
   const angle = selected?.angles.find(a => a.name === angleName)
   const label = (id: string) => partDef(model.template, id)?.label ?? id
   const picture = pictures.find(p => p.dir === source.dir)
-  const ready = directions.filter(d => d.ready && !d.registered).map(d => d.dir).join(' · ')
+  const ready = directions.filter(d => d.ready && !d.registered).map(d => DIRECTION_WORDS[d.dir]).join(' · ')
   const drag = useRef<{ x: number; y: number; id: string; next?: MannequinPose } | null>(null)
   const move = (index: number) => { play(false); select(index) }
   const act = async (action: MannequinDocAction) => {
@@ -236,12 +238,12 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
     </header>
     <nav>
       {directions.map(d => <button key={d.dir} aria-pressed={dir === d.dir} onClick={() => choose(d.dir)}>
-        {d.dir} · {d.flip ? `${d.flip} 뒤집기` : !d.ready ? '부위 판 없음' : d.registered ? '자세 끝' : '자세'}</button>)}
+        {DIRECTION_WORDS[d.dir]} · {d.flip ? `${DIRECTION_WORDS[d.flip]} 뒤집기` : !d.ready ? '부위 판 없음' : d.registered ? '자세 끝' : '자세'}</button>)}
       {!source.ready && <button disabled={busy} onClick={() => onDirection(source === directions[0])}>
         {source === directions[0] ? '부위 만들기' : '방향 만들기'}</button>}
       <button aria-pressed={parallel} onClick={() => compare(!parallel)}>방향 나란히</button>
       <label>과장 <input key={source.dir + source.amount} type="range" min="0" max="1" step=".01" defaultValue={source.amount} disabled={busy}
-        onChange={e => tell(`${source.dir} 과장 ${e.target.value}`)}
+        onChange={e => tell(`${DIRECTION_WORDS[source.dir]} 과장 ${e.target.value}`)}
         onBlur={e => { if (+e.target.value !== source.amount) void request({ type: 'look', id: view.id, dir: source.dir, amount: +e.target.value }) }}
         onPointerUp={e => e.currentTarget.blur()} /> {source.amount}</label>
       {template && <details><summary>틀 ▾</summary><section>
@@ -308,9 +310,9 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
         {(parallel ? directions : [chip]).map(d => {
           const p = pictures.find(p => p.dir === (d.flip ?? d.dir))!
           const src = p.pictures?.[i]
-          if (p.models) return <div key={d.dir}>{d.dir} · 부위 판 없음
-            <img src={p.models[i]} alt={`${d.dir} 모형`} style={{ transform: d.flip ? 'scaleX(-1)' : '' }} /></div>
-          return <div key={d.dir}>{d.dir} {src ? [1, 2].map(scale => <span key={scale}>{scale}배 <img src={src} alt={`${d.dir} ${scale}배 초안`}
+          if (p.models) return <div key={d.dir}>{DIRECTION_WORDS[d.dir]} · 부위 판 없음
+            <img src={p.models[i]} alt={`${DIRECTION_WORDS[d.dir]} 모형`} style={{ transform: d.flip ? 'scaleX(-1)' : '' }} /></div>
+          return <div key={d.dir}>{DIRECTION_WORDS[d.dir]} {src ? [1, 2].map(scale => <span key={scale}>{scale}배 <img src={src} alt={`${DIRECTION_WORDS[d.dir]} ${scale}배 초안`}
             style={{ zoom: scale, transform: d.flip ? 'scaleX(-1)' : '' }} /></span>) : p.error ?? (p.ready ? '초안 그리는 중' : '부위 판 없음 · 모형만 표시')}</div>
         })}
         <button onClick={() => { select(0); play(!playing) }}>{playing ? '■ 멈춤' : '▶ 원래 속도'}</button>
@@ -353,7 +355,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
         </div>}
         <button onClick={() => move(n)}>{picture?.pictures?.[n] && <img src={picture.pictures[n]} alt="" />}디딤 · {frames[n].support.map(label).join(' ') || '없음'}</button>
         {pictures.some(d => d.warnings?.[n]?.length) && <strong>물을 것</strong>}
-        {pictures.flatMap(d => d.warnings?.[n]?.map((message, k) => <button className="mp-alert" key={d.dir + k} onClick={() => { choose(d.dir); move(n) }}>{d.dir} {message}</button>) ?? [])}
+        {pictures.flatMap(d => d.warnings?.[n]?.map((message, k) => <button className="mp-alert" key={d.dir + k} onClick={() => { choose(d.dir); move(n) }}>{DIRECTION_WORDS[d.dir]} {partNamesIn(message)}</button>) ?? [])}
       </article>)}
     </div>
   </main>

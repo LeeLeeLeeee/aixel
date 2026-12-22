@@ -276,12 +276,14 @@ export function KindCard({ view, edit, pickOnPicture = true }: { view: KindPanel
       {view.finish && edit ? <FinishForm finish={view.finish} view={view} edit={edit} pickOnPicture={pickOnPicture} /> : null}
       {view.review.length ? (
         <div className="kind-review">
-          {view.review.map(({ label, image }) => (
-            <figure key={label} className="kind-figure">
-              <img src={image} alt={label} />
-              <figcaption className="hint">{label}</figcaption>
+          {view.review.map(({ label, image }) => {
+            const pose = view.panel === 'poses' && WEAPON_POSES.find((name) => label.startsWith(`${name} · `))
+            const caption = pose ? WEAPON_POSE_LABELS[pose] + label.slice(pose.length) : label
+            return <figure key={label} className="kind-figure">
+              <img src={image} alt={caption} />
+              <figcaption className="hint">{caption}</figcaption>
             </figure>
-          ))}
+          })}
         </div>
       ) : null}
     </section>

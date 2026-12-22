@@ -458,7 +458,6 @@ test('E03 · 타일셋의 두 시작 방식, 47번째 조각과 쿼터뷰 움직
     await page.getByLabel('타일 구성').selectOption('47')
     await page.getByLabel('위 재질', { exact: true }).selectOption({ label: '풀밭 · 1판' })
     await page.getByLabel('아래 재질', { exact: true }).selectOption({ label: '샘물 · 1판' })
-    await page.locator('.new-more > summary').click()
     await page.locator('#new-name').fill('합성 샘터')
     await page.getByRole('button', { name: /^에셋 만들기/ }).click()
     await expect(page.getByLabel('합성 견본 방')).toBeVisible()
@@ -474,6 +473,8 @@ test('E03 · 타일셋의 두 시작 방식, 47번째 조각과 쿼터뷰 움직
       if (step === '마무리') {
         await expect(page.getByLabel('쿼터뷰 견본 방')).toBeVisible()
         // W82 Tkind: 조각은 견본 방 옆 격자에, 견본 방 쓰임은 조각마다(title)와 격자 아래 줄에.
+        await expect(page.getByText('조각 47장 · 8 × 6칸 · 빈칸 1개', { exact: true })).toBeVisible()
+        await expect(button(page, '빈칸 · 아래 바탕')).toBeVisible()
         await expect(button(page, '조각 1')).toHaveAttribute('title', /방에서 \d+곳/)
         const room = page.getByLabel('쿼터뷰 견본 방')
         const isolated = { x: (8 - 5 + rules.island.length - 1) * 8 + 8, y: (8 + 5) * 4 + 4 }
@@ -850,6 +851,7 @@ test('W93 · 위에서 본 벽의 두 높이를 확정하고 문틀과 게임 �
       if (shots) await page.screenshot({ path: join(shots, `${name}.png`) })
     }
     await openNewAsset(page)
+    await page.locator('#new-create-settings > summary').click()
     const profile = page.locator('#new-profile')
     await profile.selectOption('top-game')
     await button(page, '벽 세트').click()

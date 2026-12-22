@@ -121,8 +121,12 @@ test('소품', async () => {
 
 test('타일셋', async () => {
   await openTab('타일셋')
-  await expect(why('타일 구성')).toContainText('참고 그림 바뀜', slow)
+  // The AI draws the two materials and the app joins them, so the layout is not in the request.
+  await expect(why('타일 구성')).toContainText('시안 AI에 전달되지 않음 · 캔버스 바뀜', slow)
+  await panel().getByLabel('위 재질 설명 · 견줄 설정').fill('이끼 낀 돌바닥')
+  await expect(why('위 재질 설명')).toContainText('문장 바뀜', slow)
   await expect(panel().getByLabel('견줄 설정의 요청 글').locator('mark')).not.toHaveCount(0)
+  await expect(panel().getByText('위 재질과 아래 재질을 따로 그려 앱이 합칩니다.').first()).toBeVisible()
   await pick('움직임', '견줄', '흐르는 물')
   await expect(why('움직임')).toContainText('단계 바뀜', slow)
   await finish('tileset')

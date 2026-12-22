@@ -372,6 +372,8 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send, 
   const stage: BlocksStage = (running && !transferring) || candidate || recut ? 'joints' : 'blocks'
   const navigation = tasks(stage)
   const modelMode = stage === 'blocks' && !running ? model : undefined
+  const modelOnly = !!modelMode?.picture && !paintingBlocks && !d.touched &&
+    navigation.map?.some(step => step.id === 'blocks' && step.status === '끝')
   const dirWords = (x: BlockDirection): string => x.state === 'mirror' && x.mirrorOf ? `뒤집음 · ${DIRECTION_WORDS[x.mirrorOf]}`
     : x.state === 'base' ? `기준 · ${x.check.empty.length || !x.ink.length ? '칠하는 중' : '칠함'}` : STATE_WORDS[x.state]
   const shapeMode = tool === 'rect' || tool === 'circle' || tool === 'capsule' || tool === 'move'
@@ -382,6 +384,7 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send, 
       const p = candidate.parts.filter((x) => x.blockId === id).length
       return `관절 ${j} · 부위 ${p}`
     }
+    if (modelOnly) return ''
     if (shapeMode) {
       const mine = sheet.paint.shapes.filter((s) => s.blockId === id)
       if (!mine.length) return '도형 없음'
@@ -450,6 +453,7 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send, 
     next = modelMode.next
     state = modelMode.state ?? state
   }
+  if (modelOnly && !modelMode?.state && !failed && !data.conflict && !data.saveError && !busy && !data.saving) state = '모형 확정'
   if (failed && !running && !candidate && !data.saveError) state = failed.state === 'canceled' ? '그만둠 · 덩어리 그대로' : `요청 실패 · ${failed.failure?.reason ?? '이유 없음'}`
 
   // ── 둘째 줄 ──
