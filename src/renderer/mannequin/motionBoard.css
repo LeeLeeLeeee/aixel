@@ -34,3 +34,4 @@
 .mb-pick:disabled { opacity: .55; cursor: default; }
 .mb-picker .mb-item { scroll-margin-top: 12px; }
 .mb-picker { position: absolute; inset: 0; background: #141414; color: #eee; font-size: 14px; }
+.input.mb-name-field { width: 200px; }

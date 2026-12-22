@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { mkdir, readFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { actLibraryDoc, copyMotion, listMannequinLibrary, openLibraryDoc, removeLibraryDoc, startBasicMotion, startMotion } from '../../src/core/mannequinLibrary'
 import { mannequinChanges, mannequinLayer } from '../../src/core/methods/pixel/mannequin'
@@ -184,4 +184,12 @@ it('사람형의 인사도 기본 동작에서 골라 사본을 만든다', asyn
   const wave = basicMotions({ template: 'humanoid', templateVersion: 1 }).find(({ name }) => name === '손 흔들어 인사')!
   const { view } = await poseSession(target, { type: 'create', name: '인사', request: '', preset: wave.id }, { resourceRoot: 'resources' })
   expect((view!.document as MotionDoc).cuts.map(({ ms }) => ms)).toEqual(wave.doc.cuts.map(({ ms }) => ms))
+})
+
+it('읽을 수 없는 캐릭터가 있어도 동작을 복사한다', async () => {
+  const lib = await tempLibrary()
+  const id = await startMotion(lib, 'humanoid-walk')
+  const broken = await openAsset(lib, await armsOutCharacter(lib.root))
+  await writeFile(join(broken.dir, 'meta.json'), '{')
+  expect((await openLibraryDoc(lib, 'motion', await copyMotion(lib, id, '연습'))).document).toMatchObject({ name: '연습' })
 })

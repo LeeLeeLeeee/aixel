@@ -502,8 +502,8 @@ export async function draftMotion(lib: Library, id: string): Promise<MotionDoc> 
 
 async function addNamed(lib: Library, doc: MotionDoc, wanted: string): Promise<string> {
   // A character's own copy is listed apart, so its 「걷기」 does not number the person's.
-  const { owners } = await motionUse(await characterDirs(lib))
-  const names = await libraryMotionNames(lib, doc.template, owners)
+  const use = await characterDirs(lib).then(motionUse).catch(() => null)
+  const names = await libraryMotionNames(lib, doc.template, use?.owners)
   let name = wanted
   for (let n = 2; names.has(name.toLowerCase()); n++) name = `${wanted} ${n}`
   return (await addLibraryMotion(lib, `${doc.template}-motion`, { ...doc, name }, false)).id

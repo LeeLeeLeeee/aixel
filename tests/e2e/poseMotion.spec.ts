@@ -413,7 +413,7 @@ test('M10b 자세 모음과 동작: 저장, 불러오기, 뒤집기, 위치, 재
   }
 })
 
-test('동작 관리에서 호환 모형 04 캔버스와 잘린 컷을 표시하고 같은 그림을 저장한다', async ({}) => {
+test('동작 관리에서 폭 좁은 04 캐릭터의 모형도 잘리지 않고 같은 그림을 저장한다', async ({}) => {
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-motionboard-model-'))
   try {
@@ -431,22 +431,25 @@ test('동작 관리에서 호환 모형 04 캔버스와 잘린 컷을 표시하�
       await page.getByRole('tab', { name: '자세·동작', exact: true }).click()
       await page.getByRole('button', { name: '동작 관리', exact: true }).click()
       await page.getByLabel('모형', { exact: true }).selectOption(model)
-      await page.getByLabel('시점').selectOption('side')
+      await page.locator(`[data-motion="${motion}"] .mb-pick`).click()
       const row = page.locator('[data-sheet-direction="e"]')
       const firstCut = row.locator('canvas').first()
-      await expect(firstCut).toHaveAttribute('width', '14')
-      await expect(firstCut).toHaveAttribute('height', '64')
-      const outside = row.getByText('캔버스 밖', { exact: true })
-      await expect(outside.first()).toBeVisible()
-      await page.getByLabel('캔버스 밖 표시').uncheck()
-      await expect(outside).toHaveCount(0)
-      await page.getByLabel('캔버스 밖 표시').check()
-      await expect(outside.first()).toBeVisible()
+      // W125: the whole figure on one box, as the 자세 screen draws it, not cut to the narrow 04.
+      await expect(firstCut).toBeVisible()
+      expect(Number(await firstCut.getAttribute('width'))).toBeGreaterThan(14)
+      await page.getByLabel('바닥선').uncheck()
+      await expect(firstCut).toBeVisible()
+      const edges = await row.locator('canvas').evaluateAll((all) => (all as HTMLCanvasElement[]).map((canvas) => {
+        const { width, height } = canvas
+        const { data } = canvas.getContext('2d')!.getImageData(0, 0, width, height)
+        return Array.from({ length: height }, (_, y) => data[y * width * 4 + 3] + data[(y * width + width - 1) * 4 + 3]).reduce((sum, a) => sum + a, 0)
+      }))
+      expect(edges).toEqual(edges.map(() => 0))
       await app.evaluate(({ dialog }, path) => {
         dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
       }, temp)
       await row.getByRole('button', { name: 'PNG로 저장' }).click()
-      await expect(page.getByRole('status')).toContainText('잘린 컷')
+      await expect(page.locator('.mb-sheets [role="status"]')).toContainText('PNG 시트 저장')
       const bytes = await firstCut.evaluate((canvas: HTMLCanvasElement) => Array.from(canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data))
       expect(Array.from(decodePng(await readFile(join(temp, `${doc.name}-e`, '1.png'))).data)).toEqual(bytes)
     } finally { await app.close() }

@@ -188,11 +188,11 @@ export function NameField({ name, onDone }: { name: string; onDone: (name: strin
     onDone(value)
   }
   useEffect(() => { field.current?.select() }, [])
-  return <input ref={field} className="input" aria-label="동작 이름" maxLength={80} defaultValue={name} autoFocus
+  return <><input ref={field} className="input mb-name-field" aria-label="동작 이름" title="Enter 저장 · Esc 취소" maxLength={80} defaultValue={name} autoFocus
     onBlur={() => finish(null)}
     onKeyDown={(event) => {
       if (event.nativeEvent.isComposing) return
       if (event.key === 'Enter') finish(event.currentTarget.value)
       if (event.key === 'Escape') finish(null)
-    }} />
+    }} /><small>Enter 저장 · Esc 취소</small></>
 }
