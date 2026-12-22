@@ -56,6 +56,7 @@ import { KindIcon } from './direct/icons'
 import { EffectSetStage, EffectStage, ValueEffectStage } from './direct/EffectStage'
 import { ItemStage } from './direct/ItemStage'
 import { PropStage } from './direct/PropStage'
+import { MaterialStage } from './direct/MaterialStage'
 import { useHistory } from './direct/history'
 import './w79NewAsset.css'
 
@@ -1322,6 +1323,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
         {layersEffect ? <EffectTemplateStrip choice={effectChoice} templates={effectTemplates} disabled={busy} open={sel === 'template'} onPick={edit(pickEffectTemplate)}
           onOpen={() => setSel(sel === 'template' ? null : 'template')} /> : null}
       </EffectStage>
+      : kind === 'material' && normal ? <MaterialStage {...stage} value={tileForm} onChange={edit(setTileForm)} game={chosen} startPicture={startPicture}>{corner}</MaterialStage>
       : <div className="new-stage">
         {corner}
         <div className="new-plain">

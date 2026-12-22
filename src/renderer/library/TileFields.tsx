@@ -5,12 +5,11 @@ import { NO_PROFILE_DEFAULTS, gameLabel, type StageDefaults } from '../../shared
 import { BOX_WALL_VARIANTS, BOX_WALL_MATERIAL_SLOT, DOOR_LEAF_SLOT, DOOR_WALL_SLOT, defaultTopWallCapHeight, REPEAT_LABELS, tileKindSettingsProblem, tileMotionSettingsProblem, TOP_WALL_SHAPE_LABELS, type TileKind, type TileKindSettings, type TileView, type TopWallShape } from '../../shared/tileKinds'
 import { StepChips } from '../common/StepChips'
 import { MaterialRepeatPreview, MaterialSizePreview, MaterialVariantsPreview, MaterialViewPreview } from './MaterialPreview'
-
 export const VIEWS: Record<TileView, string> = { side: '옆모습', 'top-down': '탑다운', quarter: '쿼터뷰' }
 
 export const tileKind = (value: string): value is TileKind => value === 'material' || value === 'tileset' || value === 'wall' || value === 'door'
 
-interface TileForm {
+export interface TileForm {
   size: string
   view: TileView | ''
   repeat: 'horizontal' | 'vertical' | 'both'
@@ -45,46 +44,33 @@ interface TileForm {
 
 export const EMPTY_TILE: TileForm = { size: '', view: '', repeat: 'both', variants: 1, layout: 16, upper: '', lower: '', upperAsset: null, lowerAsset: null, height: 2, frontHeight: 1, capHeight: '', walls: 6, actor: '', shape: 'box', wallVariants: BOX_WALL_VARIANTS, wallWords: '', wallAsset: null, floor: '', motion: false }
 
-const VIEW_NOW: Record<TileView, string> = { side: '옆 단면', 'top-down': '탑다운 바닥', quarter: '마름모 바닥' }
-const REPEAT_NOW: Record<TileForm['repeat'], string> = { horizontal: '좌우 이음', vertical: '위아래 이음', both: '사방 이음' }
 export const SIZE_STEPS = [16, 24, 32, 48, 64]
 
-interface Card<T> { value: T; text: string; picture: React.ReactNode }
+export const defaultSize = (profile: StageDefaults | null) => profile?.tileSize?.width === profile?.tileSize?.height ? profile?.tileSize?.width ?? 16 : 16
+export const wallGameView = (profile: StageDefaults | null): TileView => profile ? profileView(profile) : 'quarter'
+/** 벽과 문틀 벌의 시점. 옆모습 규격이 없어, 다른 종류에서 고른 옆모습은 게임 시점으로 봅니다. */
+export const wallView = (profile: StageDefaults | null, form: Pick<TileForm, 'view'>): TileView => form.view && form.view !== 'side' ? form.view : wallGameView(profile)
 
-/**
- * W66g 리뷰 8: a material pick as cards, each with its own example picture, so the choices are seen side by side. The line underneath shows the current value or a validation message.
- */
-export function PickCards<T extends string | number>({ label, cards, value, onPick, now, extra }: {
-  label: string; cards: readonly Card<T>[]; value: T; onPick: (value: T) => void; now: string; extra?: React.ReactNode
-}): React.JSX.Element {
-  return <div className="mat-pick" role="group" aria-label={label}>
-    <div className="field-label">{label}</div>
-    <div className="mat-pick-row">
-      {cards.map((card) => <button key={String(card.value)} type="button" className="mat-card" aria-pressed={card.value === value} onClick={() => onPick(card.value)}>
-        <span className="mat-card-picture" aria-hidden="true">{card.picture}</span>
-        <span className="mat-card-name">{card.text}</span>
-      </button>)}
-      {extra}
-    </div>
-    <p className="hint mat-pick-now">{now}</p>
-  </div>
+/** W96: a 문틀 벌's wall set must be seen the way the door set is (a top-down set for a top-down one, a quarter one for quarter). */
+export function doorWallFits(wall: AssetOutputChoice | null | undefined, profile: StageDefaults | null, view: TileView = wallGameView(profile)): boolean {
+  return !wall?.boxWall || wall.boxWall.view === view
+}
+export function doorWallChoices(outputs: readonly AssetOutputChoice[], profile: StageDefaults | null, view: TileView = wallGameView(profile)): AssetOutputChoice[] {
+  return outputs.filter((row) => row.kind === 'wall' && row.version && row.boxWall && doorWallFits(row, profile, view))
+}
+/** 확정된 재질. 상자 안 벽과 문짝은 한 칸 크기가 달라도 받습니다(W95). */
+export const confirmedMaterials = (outputs: readonly AssetOutputChoice[]): AssetOutputChoice[] => outputs.filter(({ kind, output, version }) => kind === 'material' && version && output?.shape === 'picture')
+/** 타일셋에 놓을 수 있는 재질과, 크기가 다르거나 확정하지 않아 놓을 수 없는 재질. */
+export function tilesetMaterials(outputs: readonly AssetOutputChoice[], size: number): { usable: AssetOutputChoice[]; unavailable: AssetOutputChoice[] } {
+  const materials = outputs.filter(({ kind }) => kind === 'material')
+  const usable = materials.filter(({ output, version }) => version && output?.shape === 'picture' && output.width === size && output.height === size)
+  return { usable, unavailable: materials.filter((row) => !usable.includes(row)) }
 }
 
-const defaultSize = (profile: StageDefaults | null) => profile?.tileSize?.width === profile?.tileSize?.height ? profile?.tileSize?.width ?? 16 : 16
-const wallView = (profile: StageDefaults | null): TileView => profile ? profileView(profile) : 'quarter'
-
-/** W96: a 문틀 벌's wall set must be seen the way its game is (a top-down set for a top-down game, a quarter one for quarter). */
-export function doorWallFits(wall: AssetOutputChoice | null | undefined, profile: StageDefaults | null): boolean {
-  return !wall?.boxWall || wall.boxWall.view === wallView(profile)
-}
-export function doorWallChoices(outputs: AssetOutputChoice[], profile: StageDefaults | null): AssetOutputChoice[] {
-  return outputs.filter((row) => row.kind === 'wall' && row.version && row.boxWall && doorWallFits(row, profile))
-}
-
-const lowerModeOf = (form: TileForm, view: TileView) => form.lowerMode ?? (view === 'side' ? 'empty' : 'material')
+export const lowerModeOf = (form: TileForm, view: TileView) => form.lowerMode ?? (view === 'side' ? 'empty' : 'material')
 /** W84 rfcover: a new 빈 곳 덮개 is 16 pieces only (its edge goes by 맵 칠하기 · 경계 모양); 47장 빈 곳 assets made before stay as they are. */
-const layoutOf = (form: TileForm, view: TileView): 16 | 47 => lowerModeOf(form, view) === 'empty' ? 16 : form.layout
-const profileView = (profile: StageDefaults | null): TileView => profile?.camera ?? (profile?.view === 'top' ? 'top-down' : 'side')
+export const layoutOf = (form: TileForm, view: TileView): 16 | 47 => lowerModeOf(form, view) === 'empty' ? 16 : form.layout
+export const profileView = (profile: StageDefaults | null): TileView => profile?.camera ?? (profile?.view === 'top' ? 'top-down' : 'side')
 
 /** `paletteColors`: the new-asset form's picked palette (M26 D3), which the run adds the materials' colours to. */
 export function buildTile(kind: TileKind, form: TileForm, profile: StageDefaults | null, paletteColors: string[] | null) {
@@ -107,7 +93,7 @@ export function buildTile(kind: TileKind, form: TileForm, profile: StageDefaults
     return { source: 'asset' as const, assetId: id }
   }
   const wallFields = () => {
-    const quarter = wallView(profile) === 'quarter'
+    const quarter = wallView(profile, form) === 'quarter'
     if (quarter && form.shape !== 'box') return { view: 'quarter' as const, height: form.height, layout: form.walls }
     if (form.shape !== 'box') return { view: 'top-down' as const, frontHeight: form.frontHeight, capHeight: form.capHeight === '' ? defaultTopWallCapHeight(tileSize) : Number(form.capHeight) }
     const found = form.wallAsset
@@ -122,9 +108,9 @@ export function buildTile(kind: TileKind, form: TileForm, profile: StageDefaults
     const leaf = form.doorLeaf ?? null
     if (!wall?.version) prerequisite = '벽 세트 선택 필요'
     else if (!leaf?.version) prerequisite = '문짝 재질 선택 필요'
-    else if (!doorWallFits(wall, profile)) inputWhy = '게임과 시점이 다른 벽 세트 · 다시 고르기'
+    else if (!doorWallFits(wall, profile, wallView(profile, form))) inputWhy = '시점이 다른 벽 세트 · 다시 고르기'
     else inputs.push({ slot: DOOR_WALL_SLOT, assetId: wall.assetId, version: wall.version }, { slot: DOOR_LEAF_SLOT, assetId: leaf.assetId, version: leaf.version })
-    return { view: wallView(profile) === 'quarter' ? 'quarter' as const : 'top-down' as const, tileSize: wall?.boxWall?.tileSize ?? tileSize, wall: wall?.assetId ?? '', leaf: leaf?.assetId ?? '',
+    return { view: wallView(profile, form) === 'quarter' ? 'quarter' as const : 'top-down' as const, tileSize: wall?.boxWall?.tileSize ?? tileSize, wall: wall?.assetId ?? '', leaf: leaf?.assetId ?? '',
       states: form.locked ? ['closed' as const, 'open' as const, 'locked' as const] : ['closed' as const, 'open' as const], exitSet: (form.exitSet ?? '').trim() }
   }
   const settings: TileKindSettings = kind === 'door' ? { kind, door: door() } : kind === 'material'
@@ -132,8 +118,8 @@ export function buildTile(kind: TileKind, form: TileForm, profile: StageDefaults
     : kind === 'tileset'
       ? { kind, tileset: { tileSize, view, layout: layoutOf(form, view), upper: choice('upper'), lower: lowerModeOf(form, view) === 'empty' ? { source: 'empty' } : choice('lower'), ...(form.motion && { motion: 'scroll' as const }) } }
       : { kind, wall: { tileSize, actor: form.actor || null, ...wallFields() } }
-  const wallWhy = kind === 'wall' && wallView(profile) === 'side' ? '옆모습 게임에서는 벽 세트를 만들 수 없습니다.'
-    : kind === 'door' && wallView(profile) === 'side' ? '문틀 벌은 탑다운이나 쿼터뷰 게임에서 만들 수 있습니다.' : null
+  const wallWhy = kind === 'wall' && wallView(profile, form) === 'side' ? '벽 세트에는 옆모습이 없습니다.'
+    : kind === 'door' && wallView(profile, form) === 'side' ? '문틀 벌에는 옆모습이 없습니다.' : null
   const why = wallWhy ?? prerequisite ?? tileKindSettingsProblem(settings) ?? inputWhy ?? (palette.size > 64 ? `재질 포함 ${palette.size}색 · 최대 64색` : null)
   return { settings, why, inputs }
 }
@@ -144,7 +130,7 @@ function materialGame(row: AssetOutputChoice, profiles: readonly StageDefaults[]
   return row.view ? `${game} ${VIEWS[row.view]}` : game
 }
 
-function groupedByGame(rows: readonly AssetOutputChoice[], profile: StageDefaults | null, profiles: readonly StageDefaults[]): [string, AssetOutputChoice[]][] {
+export function groupedByGame(rows: readonly AssetOutputChoice[], profile: StageDefaults | null, profiles: readonly StageDefaults[]): [string, AssetOutputChoice[]][] {
   const groups = new Map<string, AssetOutputChoice[]>()
   const own = rows.filter((row) => (row.gameId ?? null) === (profile?.gameId ?? null))
   for (const row of [...own, ...rows.filter((row) => !own.includes(row))]) {
@@ -155,12 +141,56 @@ function groupedByGame(rows: readonly AssetOutputChoice[], profile: StageDefault
 }
 
 /** W85: a short line when the chosen material was made for another game or view, with the colours it adds. */
-function otherGameNote(row: AssetOutputChoice, profile: StageDefaults | null, view: TileView, profiles: readonly StageDefaults[]): string | null {
+export function otherGameNote(row: AssetOutputChoice, profile: StageDefaults | null, view: TileView, profiles: readonly StageDefaults[]): string | null {
   const otherGame = (row.gameId ?? null) !== (profile?.gameId ?? null)
   if (!otherGame && (!row.view || row.view === view)) return null
   const fixed = profile?.palette ? new Set(profile.palette.map((color) => color.toLowerCase())) : null
   const added = fixed && row.output?.shape === 'picture' ? row.output.palette.filter((color) => !fixed.has(color.toLowerCase())).length : 0
   return `${otherGame ? '다른 게임' : '다른 시점'} 재질 · ${materialGame(row, profiles)}${added ? ` · 게임 팔레트 밖 ${added}색 더함` : ''}`
+}
+
+/** 상자 안 벽에 고른 재질의 무늬가 촘촘한지 미리 봅니다. */
+export function useWallPattern(root: string, form: TileForm, profile: StageDefaults | null): { dense: boolean; error?: string } | null {
+  const size = form.size ? Number(form.size) : defaultSize(profile), view = wallView(profile, form)
+  const material = form.shape === 'box' ? form.wallAsset?.version : null
+  const variants = view === 'quarter' ? form.wallVariants : undefined
+  const key = material && buildTile('wall', form, profile, null).why === null ? JSON.stringify([root, material, view, size, variants]) : null
+  const [pattern, setPattern] = useState<{ key: string; dense: boolean; error?: string } | null>(null)
+  useEffect(() => {
+    if (!key || !material || view === 'side') return
+    let active = true
+    void window.aixelStageSetup.wallMaterialPattern(root, material, { view, tileSize: size, variants }).then((result) => {
+      if (!active) return
+      setPattern(result.ok ? { key, dense: result.dense } : { key, dense: false, error: result.error })
+    }, (error: unknown) => {
+      if (active) setPattern({ key, dense: false, error: String(error) })
+    })
+    return () => { active = false }
+  }, [root, key])
+  return pattern?.key === key ? pattern : null
+}
+
+const VIEW_NOW: Record<TileView, string> = { side: '옆 단면', 'top-down': '탑다운 바닥', quarter: '마름모 바닥' }
+const REPEAT_NOW: Record<TileForm['repeat'], string> = { horizontal: '좌우 이음', vertical: '위아래 이음', both: '사방 이음' }
+interface Card<T> { value: T; text: string; picture: React.ReactNode }
+
+/**
+ * W66g 리뷰 8: a material pick as cards, each with its own example picture, so the choices are seen side by side. The line underneath shows the current value or a validation message.
+ */
+export function PickCards<T extends string | number>({ label, cards, value, onPick, now, extra }: {
+  label: string; cards: readonly Card<T>[]; value: T; onPick: (value: T) => void; now: string; extra?: React.ReactNode
+}): React.JSX.Element {
+  return <div className="mat-pick" role="group" aria-label={label}>
+    <div className="field-label">{label}</div>
+    <div className="mat-pick-row">
+      {cards.map((card) => <button key={String(card.value)} type="button" className="mat-card" aria-pressed={card.value === value} onClick={() => onPick(card.value)}>
+        <span className="mat-card-picture" aria-hidden="true">{card.picture}</span>
+        <span className="mat-card-name">{card.text}</span>
+      </button>)}
+      {extra}
+    </div>
+    <p className="hint mat-pick-now">{now}</p>
+  </div>
 }
 
 export function TileFields({ root, kind, form, profile, profiles, outputs, onChange, onRedoMaterial, exitSetTaken }: {
@@ -175,7 +205,7 @@ export function TileFields({ root, kind, form, profile, profiles, outputs, onCha
   // W95: a box wall takes a material of any tile size (its repeat is laid along the wall as it is).
   const confirmedMaterials = materials.filter(({ output, version }) => version && output?.shape === 'picture')
   const wallMaterial = kind === 'wall' && form.shape === 'box' ? form.wallAsset?.version : null
-  const camera = wallView(profile)
+  const camera = wallView(profile, form)
   const wallVariants = camera === 'quarter' ? form.wallVariants : undefined
   const patternKey = wallMaterial && buildTile('wall', form, profile, null).why === null
     ? JSON.stringify([root, wallMaterial, camera, size, wallVariants]) : null
@@ -274,14 +304,14 @@ export function TileFields({ root, kind, form, profile, profiles, outputs, onCha
         <input className="input" aria-label="벌 이름" aria-describedby="door-set-name-note" aria-invalid={!!exitSetTaken} placeholder="예: root_gate" maxLength={32} value={form.exitSet ?? ''} onChange={(e) => onChange({ ...form, exitSet: e.target.value })} />
       </label>
       <p className="hint exit-set-note" id="door-set-name-note" aria-live="polite" title={exitSetTaken ?? undefined}>{exitSetTaken}</p>
-      <p className="hint">닫힘과 열림{form.locked ? ', 잠김' : ''} × 위·아래·왼쪽·오른쪽{wallView(profile) === 'quarter' ? ' · 앞벽 낮게 아래·오른쪽' : ''} · 한 칸 {form.doorWall?.boxWall?.tileSize ?? size}px</p>
+      <p className="hint">닫힘과 열림{form.locked ? ', 잠김' : ''} × 위·아래·왼쪽·오른쪽{wallView(profile, form) === 'quarter' ? ' · 앞벽 낮게 아래·오른쪽' : ''} · 한 칸 {form.doorWall?.boxWall?.tileSize ?? size}px</p>
     </div>
   }
   return <div className="kind-fields">
     {sizeField}
     {kind === 'wall' ? <div>
       <div className="field-label">시점</div>
-      <span>{wallView(profile) === 'top-down' ? '위에서 봄' : VIEWS[wallView(profile)]}{profile ? <span className="hint"> · 게임 제작 시점 따름</span> : null}</span>
+      <span>{wallView(profile, form) === 'top-down' ? '위에서 봄' : VIEWS[wallView(profile, form)]}{profile ? <span className="hint"> · 게임 제작 시점 따름</span> : null}</span>
     </div> : viewField}
     {kind === 'tileset' ? <>
       {/* The reason sits on the label line, so picking 빈 곳 moves nothing below. */}
@@ -343,10 +373,10 @@ export function TileFields({ root, kind, form, profile, profiles, outputs, onCha
       </p>)}
     </> : null}
     {kind === 'wall' ? <>
-      {wallView(profile) !== 'side' ? <>
+      {wallView(profile, form) !== 'side' ? <>
       <div className="seg" role="group" aria-label="벽 모양">
         {(Object.keys(TOP_WALL_SHAPE_LABELS) as TopWallShape[]).map((shape) => <button key={shape} type="button" aria-pressed={form.shape === shape}
-          onClick={() => onChange({ ...form, shape })}>{shape === 'front' && wallView(profile) === 'quarter' ? '기존 조각' : TOP_WALL_SHAPE_LABELS[shape]}</button>)}
+          onClick={() => onChange({ ...form, shape })}>{shape === 'front' && wallView(profile, form) === 'quarter' ? '기존 조각' : TOP_WALL_SHAPE_LABELS[shape]}</button>)}
       </div>
       {form.shape === 'box' ? <>
       <label>재질
@@ -369,7 +399,7 @@ export function TileFields({ root, kind, form, profile, profiles, outputs, onCha
         {checkedPattern?.dense && wallMaterial ? <button type="button" className="btn btn-sm"
           onClick={() => onRedoMaterial(wallMaterial.assetId, materialPattern.redo.reason)}>{materialPattern.redo.label}</button> : null}
       </div>
-      {wallView(profile) === 'quarter' && <label>변형 수<select className="input" value={form.wallVariants}
+      {wallView(profile, form) === 'quarter' && <label>변형 수<select className="input" value={form.wallVariants}
         onChange={(e) => onChange({ ...form, wallVariants: Number(e.target.value) })}>
         {Array.from({ length: BOX_WALL_VARIANTS }, (_, i) => <option key={i} value={i + 1}>{i + 1}장</option>)}
       </select></label>}
@@ -378,7 +408,7 @@ export function TileFields({ root, kind, form, profile, profiles, outputs, onCha
         {outputs.filter(({ kind, version, view }) => (kind === 'material' || kind === 'tileset') && version && view === 'top-down')
           .map(({ assetId, name }) => <option key={assetId} value={assetId}>{name}</option>)}
       </select></label>
-      </> : wallView(profile) === 'top-down' ? <>
+      </> : wallView(profile, form) === 'top-down' ? <>
       <label>앞면 높이 (칸)
         <select className="input" value={form.frontHeight} onChange={(e) => onChange({ ...form, frontHeight: e.target.value === '2' ? 2 : 1 })}>
           <option value={1}>1</option><option value={2}>2</option>

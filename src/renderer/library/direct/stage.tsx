@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import './direct.css'
 
 /** 끄는 동안에만 쓰는 화면 자리(각도, 위치). 저장하는 값은 `value`에 있고, 놓으면 `rest`까지 움직인 뒤 사라집니다. */
@@ -10,6 +10,8 @@ export interface Look<V> {
   sel: string | null
   /** 끄는 중인 끌기 이름. 4px 넘게 움직이기 전에는 null입니다. */
   drag: string | null
+  /** 아래 띠의 조각을 끌어 온 자리(`data-zone`). */
+  over: string | null
   W: number
   H: number
 }
@@ -32,6 +34,10 @@ export interface Scene<V> {
   /** 고른 것을 한 번 더 누를 때. */
   again?: Record<string, (value: V) => V>
   panel(look: Look<V>): { title: string; body: ReactNode } | null
+  /** 그림 위에 바로 적는 칸. */
+  fields?(look: Look<V>): ReactNode
+  /** 아래 띠의 조각(`PieceStrip`)을 놓을 때. */
+  drop?(piece: string, zone: string, value: V): V | null
 }
 
 export const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value))
@@ -71,10 +77,11 @@ export function DirectStage<V>({ name, label, scene, value, sel, busy, onChange,
   const [size, setSize] = useState({ W: 900, H: 560 })
   const [live, setLive] = useState<Live<V> | null>(null)
   const [reveal, setReveal] = useState(false)
+  const [over, setOver] = useState<string | null>(null)
   const press = useRef<Press<V> | null>(null)
   const tween = useRef(0)
   const wantFocus = useRef<string | null>(null)
-  const look: Look<V> = { value: live?.value ?? value, free: live?.free ?? null, drag: live?.drag ?? null, sel, ...size }
+  const look: Look<V> = { value: live?.value ?? value, free: live?.free ?? null, drag: live?.drag ?? null, over, sel, ...size }
 
   useLayoutEffect(() => {
     const element = box.current
@@ -214,12 +221,26 @@ export function DirectStage<V>({ name, label, scene, value, sel, busy, onChange,
 
   const { svg: picture, hots } = scene.draw(look)
   const panel = sel ? scene.panel(look) : null
-  return <div className="new-stage" ref={box} role="region" aria-label={label}>
+  const zoneAt = (event: DragEvent): string | null => (!busy && scene.drop && event.dataTransfer.types.includes(PIECE)
+    ? (event.target as Element).closest<HTMLElement | SVGElement>('[data-zone]')?.dataset.zone ?? null : null)
+  return <div className="new-stage" ref={box} role="region" aria-label={label} onDragOver={(event) => {
+    const zone = zoneAt(event)
+    if (zone) event.preventDefault()
+    setOver(zone)
+  }} onDragLeave={() => setOver(null)} onDrop={(event) => {
+    const zone = zoneAt(event)
+    setOver(null)
+    if (!zone) return
+    event.preventDefault()
+    const next = scene.drop?.(event.dataTransfer.getData(PIECE), zone, value)
+    if (next && !same(next, value)) onChange(next)
+  }}>
     <svg ref={svg} className="new-stage-svg" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel}
       onMouseDown={(event) => event.preventDefault()} onKeyDown={keys}>
       {picture}
       {reveal && !look.drag ? hots.map(([text, x, y]) => <Tag key={text} x={Math.max(100, x)} y={y} text={text} tone="tip" />) : null}
     </svg>
+    {scene.fields?.(look)}
     {children}
     {hots.length ? <button type="button" className="btn new-stage-help" aria-pressed={reveal} onClick={() => setReveal(!reveal)}>끌 수 있는 곳</button> : null}
     {panel ? <aside className="new-stage-panel" aria-label={panel.title}>
@@ -227,6 +248,19 @@ export function DirectStage<V>({ name, label, scene, value, sel, busy, onChange,
       {panel.body}
     </aside> : null}
   </div>
+}
+
+/** 끌어 놓는 조각의 자료 이름. 파일 끌어 놓기(시작할 그림)와 섞이지 않습니다. */
+const PIECE = 'application/x-aixel-piece'
+
+/** 그림 위에 끌어 놓거나 눌러서 넣는 조각의 띠. */
+export function PieceStrip({ label, pieces, disabled, onPick }: {
+  label: string; pieces: readonly { id: string; text: string; title?: string; picture: ReactNode; on: boolean }[]; disabled: boolean; onPick: (id: string) => void
+}): React.JSX.Element | null {
+  return pieces.length ? <div className="new-strip" role="group" aria-label={label}>
+    {pieces.map(({ id, text, title, picture, on }) => <button key={id} type="button" draggable={!disabled} aria-pressed={on} disabled={disabled} title={title}
+      onDragStart={(event) => event.dataTransfer.setData(PIECE, id)} onClick={() => onPick(id)}>{picture}<span>{text}</span></button>)}
+  </div> : null
 }
 
 // ── 그림 조각 ─────────────────────────────────────────
@@ -274,7 +308,7 @@ export function Choices<T extends string>({ x, y, label, options, now, onPick }:
       const left = at
       at += widths[i]
       return <g key={value} className="new-choice" data-p="" data-k={`p-${value}`} tabIndex={0} role="button" aria-pressed={value === now} aria-label={text} onClick={() => onPick(value)}>
-        <rect x={left} y={y - 12} width={widths[i]} height={24} rx={6} /><text x={left + widths[i] / 2} y={y + 4.5} textAnchor="middle">{text}</text>
+        <path className="new-clear" d={`M${left} ${y - 18}h${widths[i]}v36h${-widths[i]}z`} /><rect x={left} y={y - 12} width={widths[i]} height={24} rx={6} /><text x={left + widths[i] / 2} y={y + 4.5} textAnchor="middle">{text}</text>
       </g>
     })}
   </g>

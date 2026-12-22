@@ -16,7 +16,7 @@ import { viewNow, viewpointScene } from './viewpoint'
 interface Holder { src: string; all: Bounds; hand: { x: number; y: number } }
 const holders = new Map<AssetViewpoint, Holder>()
 /** 그 시점으로 선 사람형. 그림 오른쪽에 오는 손을 앞으로 듭니다. */
-function holderAt(camera: AssetViewpoint): Holder {
+export function holderAt(camera: AssetViewpoint): Holder {
   const kept = holders.get(camera)
   if (kept) return kept
   const plan = latestBodyPlan('humanoid')!
