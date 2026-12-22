@@ -36,7 +36,7 @@ import { DesignInput, DesignPicture, NewStyleField, pictureFromBlob, PicturePick
 import { assetViewpoint } from '../../shared/mannequin'
 import type { CharacterComposition } from '../../shared/initialPose'
 import type { CharacterGoal } from '../../shared/characterTasks'
-import { buildTile, doorWallChoices, doorWallFits, EMPTY_TILE, TileFields, tileKind } from './TileFields'
+import { buildTile, doorWallChoices, doorWallFits, EMPTY_TILE, tileKind, wallGameView } from './TileFields'
 import { goalWords, nameFromRequest } from '../stage/words'
 import { useFocusCount, useProfileRefresh } from '../useFocus'
 import { SCENE_DIRECTIONS, type SceneDirectionId, type SceneView } from '../../shared/scene'
@@ -49,7 +49,6 @@ import { pixelSizeProblem, type CharacterSizeFields } from '../../shared/pixelSi
 import { openTilesetStart } from '../workspace/tileTabs'
 import { hasTestMap } from '../../shared/tileTestMap'
 import { COVER_MATERIAL_NOTE, coverFirst, coverMaterialName as coverMaterialNameOf, coverMaterialSettings } from './coverFirst'
-import { MaterialRepeatPreview, MaterialViewPreview } from './MaterialPreview'
 import { characterFacts, EMPTY_CHARACTER, NO_POSE, type CharacterForm } from './direct/characterForm'
 import { CharacterStage } from './direct/CharacterStage'
 import { KindIcon } from './direct/icons'
@@ -59,6 +58,7 @@ import { PropStage } from './direct/PropStage'
 import { MaterialStage } from './direct/MaterialStage'
 import { TilesetStage } from './direct/TilesetStage'
 import { WallStage } from './direct/WallStage'
+import { DoorStage } from './direct/DoorStage'
 import { useHistory } from './direct/history'
 import './w79NewAsset.css'
 
@@ -531,11 +531,13 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   }, [ask?.n])
   // W96: the wall set a 문틀 벌 was asked for, picked once the outputs list has it.
   const askedWall = useRef<string | null>(null)
+  /** 문틀 벌은 벽 세트의 시점으로 만듭니다. 게임 시점과 같으면 게임을 따릅니다. */
+  const wallPick = ({ boxWall }: AssetOutputChoice): typeof tileForm.view => (!boxWall || boxWall.view === wallGameView(chosen) ? '' : boxWall.view)
   useEffect(() => {
     const wall = askedWall.current && outputs.find((row) => row.assetId === askedWall.current && row.boxWall && row.version)
     if (!wall) return
     askedWall.current = null
-    setTileForm((form) => ({ ...form, doorWall: wall }))
+    setTileForm((form) => ({ ...form, doorWall: wall, view: wallPick(wall) }))
   }, [outputs, ask?.n])
   const chooseGame = (id: string): void => {
     localStorage.setItem(LAST_PROFILE_KEY, id)
@@ -785,10 +787,10 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const other = made && exitSetTaken && !made.why ? { ...made, why: '벌 이름 겹침 · 다른 이름으로' } : made
   const prop = made?.settings.kind === 'prop' ? made.settings.prop : null
   const matchingWalls = prop
-    ? doorWallChoices(outputs, chosen).filter(({ boxWall }) => boxWall?.view === prop.view && boxWall.tileSize === prop.tileSize) : []
+    ? doorWallChoices(outputs, chosen, prop.view).filter(({ boxWall }) => boxWall?.tileSize === prop.tileSize) : []
   const recommendDoor = matchingWalls.length ? () => {
     pickKind('door')
-    setTileForm((form) => ({ ...form, doorWall: matchingWalls.length === 1 ? matchingWalls[0] : null }))
+    setTileForm((form) => ({ ...form, doorWall: matchingWalls.length === 1 ? matchingWalls[0] : null, view: wallPick(matchingWalls[0]) }))
   } : undefined
   const roomWarning = other ? roomCompatibilityWarning(chosen, other.settings) : null
   const typedHeight = typed && typed !== 'missing' ? typed.characterHeight : null
@@ -1167,7 +1169,6 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const shapePreview = useMemo(() => chosenShape ? valueStageEffect({
     version: 2, id: chosenShape.id, name: chosenShape.name, description: '', layers: chosenShape.layers
   }, { game: shapeColors ?? undefined }) : null, [chosenShape, shapeColors])
-  const settings = made?.settings
   let assetPreview: React.ReactNode = null
   if (valueDirect) {
     assetPreview = <><button type="button" className="btn" aria-describedby="new-asset-why" disabled={why !== null}
@@ -1184,36 +1185,6 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   } else if (valueEffect) {
     assetPreview = <EffectThumb effect={shapePreview} width={240} height={240}
       label={chosenShape?.name ?? '시작 모양 미리 보기'} empty={shapeGone && !shapeId ? `시작 모양 삭제됨 · ${shapeGone}` : '시작 모양을 고르면 여기에서 재생됩니다.'} />
-  } else if (settings) {
-    switch (settings.kind) {
-      case 'material': {
-        const { view, tileSize, repeat } = settings.material
-        assetPreview = <><div className="new-preview-diagrams"><MaterialViewPreview view={view} /><MaterialRepeatPreview repeat={repeat} /></div><span>{VIEW_WORDS[view]} · 한 칸 {tileSize}×{tileSize}px</span></>
-        break
-      }
-      case 'tileset': {
-        const { view, tileSize, layout } = settings.tileset
-        assetPreview = <><MaterialViewPreview view={view} /><span>{VIEW_WORDS[view]} · 한 칸 {tileSize}×{tileSize}px · {layout}조각</span></>
-        break
-      }
-      case 'wall': {
-        const { view, tileSize } = settings.wall
-        assetPreview = <><MaterialViewPreview view={view} /><span>{VIEW_WORDS[view]} · 한 칸 {tileSize}×{tileSize}px</span></>
-        break
-      }
-      case 'door': {
-        const { view, tileSize } = settings.door
-        if (tileForm.doorWall) assetPreview = <><MaterialViewPreview view={view} /><span>{VIEW_WORDS[view]} · 한 칸 {tileSize}×{tileSize}px</span></>
-        break
-      }
-    }
-  }
-  if (kind === 'door' && !assetPreview) {
-    assetPreview = <p className="hint">벽 세트를 고르면 문틀 벌의 시점과 한 칸 크기가 여기에 표시됩니다.</p>
-  }
-  if ((design || pasted) && normal) {
-    assetPreview = <>{(design && startCut && <DesignPicture selected={design} cut={startCut} png={designPicture} />) ?? (pasted && settings?.kind !== 'item' && settings?.kind !== 'effect' &&
-      <img src={pasted.preview} alt={pasted.from ? `시작 그림 · ${pasted.from.label}` : '붙여넣은 시작 그림'} />)}{assetPreview}</>
   }
 
   // ── 시작할 그림: 화면 어디에나 끌어다 놓거나 붙여넣습니다 ──
@@ -1328,6 +1299,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       : kind === 'material' && normal ? <MaterialStage {...stage} value={tileForm} onChange={edit(setTileForm)} game={chosen} startPicture={startPicture}>{corner}</MaterialStage>
       : kind === 'tileset' && normal ? <TilesetStage {...stage} value={tileForm} onChange={edit(setTileForm)} game={chosen} profiles={profiles} outputs={outputs}>{corner}</TilesetStage>
       : kind === 'wall' && normal ? <WallStage {...stage} root={root} value={tileForm} onChange={edit(setTileForm)} game={chosen} profiles={profiles} outputs={outputs} onRedoMaterial={onRedoMaterial}>{corner}</WallStage>
+      : kind === 'door' && normal ? <DoorStage {...stage} value={tileForm} onChange={edit(setTileForm)} game={chosen} profiles={profiles} outputs={outputs} exitSetTaken={exitSetTaken}>{corner}</DoorStage>
       : <div className="new-stage">
         {corner}
         <div className="new-plain">
@@ -1357,11 +1329,8 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
               </button>)}
             </div>
             <p className="hint">{file ? file.split(/[\/\\]/).at(-1) : '그림 세트 폴더 · set.json + 컷 PNG'}</p>
-          </div> : assetPreview ? <div className="new-create-preview" aria-label={`${kindLabel} 미리 보기`}>{assetPreview}</div> : null}
+          </div> : null}
         </div>
-        {normal ? <aside className="new-stage-panel" aria-label={`${kindLabel} 설정`}>
-          {tileKind(kind) ? <TileFields root={root} kind={kind} onRedoMaterial={onRedoMaterial} form={tileForm} onChange={edit(setTileForm)} profile={chosen} profiles={profiles} outputs={outputs} exitSetTaken={exitSetTaken} /> : null}
-        </aside> : null}
       </div>
 
   return (
