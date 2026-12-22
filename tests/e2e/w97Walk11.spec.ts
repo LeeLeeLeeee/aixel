@@ -111,7 +111,7 @@ test('11. 벽 세트와 문틀 벌로 방 입구 만들기', async ({}, testInfo
 
         await test.step('「벽 세트」 → 「벽 모양」의 「상자 안」 → 「재질」, 「견본 방의 바닥」', async () => {
           await button(page, '새 에셋 만들기').click()
-          await page.locator('#new-create-settings > summary').click()
+          if (!(await page.getByLabel('게임 프로필').isVisible())) await page.locator('#new-create-settings > summary').click()
           await page.getByLabel('게임 프로필').selectOption(camera)
           await button(page, '벽 세트').click()
           const shape = page.getByRole('group', { name: '벽 모양' })
@@ -326,7 +326,7 @@ test('11. 벽 세트와 문틀 벌로 방 입구 만들기', async ({}, testInfo
 
         await test.step('「소품」 → 「방 출구 문틀」에서 이름 확인과 「문틀 벌 만들기」', async () => {
           await button(page, '새 에셋 만들기').click()
-          await page.locator('#new-create-settings > summary').click()
+          if (!(await page.getByLabel('게임 프로필').isVisible())) await page.locator('#new-create-settings > summary').click()
           await page.getByLabel('게임 프로필').selectOption(camera)
           await button(page, '소품').click()
           const suggestDoor = button(page, '문틀 벌 만들기')
@@ -375,7 +375,7 @@ test('W98 리뷰 · 문틀 벌 권유에서 크기가 다른 벽을 비우고 �
           version: { assetId, stageId: '05-wall', version: 1, hash: `wall-hash-${index}` }, boxWall: { tileSize, view: 'top-down' } }
       }))
       await button(page, '새 에셋 만들기').click()
-      await page.locator('#new-create-settings > summary').click()
+      if (!(await page.getByLabel('게임 프로필').isVisible())) await page.locator('#new-create-settings > summary').click()
       await page.getByLabel('게임 프로필').selectOption('top-down')
       await button(page, '문틀 벌').click()
       const walls = page.getByLabel('벽 세트', { exact: true })
@@ -401,7 +401,7 @@ test('W98 리뷰 · 긴 벌 이름 충돌에도 양쪽 안내 높이가 고정�
     await fixture.run(async (page, app) => {
       await useAssetOutputs(app, [{ assetId: 'long-door', name: owner, kind: 'door', version: null, output: null, exitSet }])
       await button(page, '새 에셋 만들기').click()
-      await page.locator('#new-create-settings > summary').click()
+      if (!(await page.getByLabel('게임 프로필').isVisible())) await page.locator('#new-create-settings > summary').click()
       await page.getByLabel('게임 프로필').selectOption('top-down')
       for (const kind of ['소품', '문틀 벌']) {
         await test.step(kind, async () => {

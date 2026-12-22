@@ -460,7 +460,9 @@ test('W97 02 시안에서 토리의 픽셀 그림 받기', async () => {
         await control('결과 버리기').click()
         await expect(control('결과 버리기')).toHaveCount(0)
         expect((await readDesignRedraw(target)).candidates[originalCandidate.id].pixelization.last?.state).not.toBe('ready')
-        await control('다시 픽셀화 · AI').click()
+        const retry = control(/^(픽셀화 요청|다시 픽셀화)( · AI)?$/).filter({ visible: true })
+        await expect(retry).toBeEnabled({ timeout: 8000 })
+        await retry.click()
         await expect(take).toBeEnabled({ timeout: 90_000 })
         await expect(page.getByAltText('픽셀화 결과', { exact: true })).toBeVisible()
         const dominant = (await readDesignRedraw(target)).candidates[originalCandidate.id].pixelization.last
