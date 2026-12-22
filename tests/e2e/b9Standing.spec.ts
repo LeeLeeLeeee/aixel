@@ -22,9 +22,9 @@ import { requirePrereqs } from './prereqs'
 requirePrereqs('onboarding', 'python')
 
 for (const { camera, base, waiting } of [
-  { camera: 'side', base: 'e', waiting: '' },
-  { camera: 'top-down', base: 's', waiting: 'e · n 방향 기다림' },
-  { camera: 'quarter', base: 'se', waiting: 'ne 방향 기다림' }
+  { camera: 'side', base: '오른쪽', waiting: '' },
+  { camera: 'top-down', base: '아래쪽(정면)', waiting: '오른쪽 · 위쪽(뒷면) 방향 기다림' },
+  { camera: 'quarter', base: '오른쪽 아래', waiting: '오른쪽 위 방향 기다림' }
 ] as const) {
   test(`B9 · ${camera} · 서 있기 한 컷 확정`, async () => {
     test.setTimeout(120_000)
@@ -100,7 +100,7 @@ for (const { camera, base, waiting } of [
         await next.click()
         const pose = page.locator('.motion-pose')
         await expect(pose).toContainText('서 있기 / 자세')
-        await expect(pose.locator('nav > button').first()).toHaveText(new RegExp(`^${base} ·`))
+        await expect(pose.locator('nav > button').first()).toContainText(`${base} ·`)
         await expect(pose.locator('.mp-cuts article')).toHaveCount(1)
         if (camera === 'side') {
           const back = pose.getByRole('button', { name: '‹ 동작', exact: true })

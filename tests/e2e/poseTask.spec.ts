@@ -91,6 +91,7 @@ test('녹 병정 · 디자인을 다시 골라 손질한 뒤 자세 확인 검�
       await page.getByRole('group', { name: '만드는 방법' }).getByRole('button', { name: '모형 맞추기', exact: true }).click()
       const returnToModel = button(page, '모형 칸으로')
       await expect(returnToModel).toBeEnabled({ timeout: 60_000 })
+      await button(page, '몸 전체').click()
       const ground = button(page, '바닥 기준점')
       await expect(ground).toBeVisible({ timeout: 30_000 })
       await ground.press('ArrowRight')
