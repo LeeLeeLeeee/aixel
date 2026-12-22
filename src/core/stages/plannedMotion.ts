@@ -532,7 +532,7 @@ export async function planChecks(asset: AssetHandle, stage: StageStore<PixelDocu
     const current = record?.image === celKey(draft.document, cut.cutId) && !stale.includes(cut.cutId)
     return { cut, image, mask, support: mask && basis && current ? drawnSupport(mask, cut, record, basis.floor, basis.direction) : null }
   }))
-  const turned = turnedWalk(drawn.flatMap(({ cut, support }) => support ? [{ supportFoot: cut.supportFoot, opposite: support.opposite }] : []))
+  const turned = turnedWalk(drawn.map(({ cut, support }) => ({ supportFoot: cut.supportFoot, opposite: support?.opposite })))
   for (const { cut, image, mask, support } of drawn) {
     if (mask) frames.push(mask)
     const blocks = image ? cutPictureBlocks(image, cut, draft.document.palette) : []

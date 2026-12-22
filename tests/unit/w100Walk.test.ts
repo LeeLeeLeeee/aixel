@@ -126,9 +126,11 @@ it('다리 위쪽이 붙거나 손과 몸 사이가 벌어져도 밑창부터 �
 })
 
 it('읽은 컷이 모두 반대이고 두 발이 번갈아 디디면 절뚝이지 않는 걸음으로 본다', () => {
-  const cuts = (opposite: boolean[]) => opposite.map((value, i) => ({ supportFoot: i < 3 ? 'left' as const : 'right' as const, opposite: value }))
+  const cuts = (opposite: (boolean | undefined)[]) => opposite.map((value, i) => ({ supportFoot: i < 3 ? 'left' as const : 'right' as const, opposite: value }))
   expect(turnedWalk(cuts([true, true, true, true, true, true]))).toBe(true)
   expect(turnedWalk(cuts([true, true, true, true, false, false]))).toBe(false)
+  expect(turnedWalk(cuts([true, undefined, true, true, true, true]))).toBe(true)
+  expect(turnedWalk(cuts([true, undefined, undefined, true, undefined, undefined]))).toBe(false)
   expect(turnedWalk(cuts([true, true, true]))).toBe(false)
   expect(turnedWalk([])).toBe(false)
 })

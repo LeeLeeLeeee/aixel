@@ -91,9 +91,15 @@ export function oppositeSupport(...args: Parameters<typeof drawnSupport>): { rai
   return drawn?.opposite ? { raised: drawn.raised, standing: drawn.standing } : null
 }
 
-/** Every cut that can be told on the other foot, both feet in turn: the walk only starts half a turn later, without a limp. */
-export const turnedWalk = (cuts: readonly { supportFoot?: AiPlanCut['supportFoot']; opposite: boolean }[]): boolean =>
-  cuts.every(({ opposite }) => opposite) && new Set(cuts.map(({ supportFoot }) => supportFoot)).size > 1
+/**
+ * Every cut on the other foot, both feet in turn: the walk only starts half a turn later, without a limp. `opposite` is
+ * undefined for a cut that cannot be told; most of them must be.
+ */
+export function turnedWalk(cuts: readonly { supportFoot?: AiPlanCut['supportFoot']; opposite?: boolean }[]): boolean {
+  const planned = cuts.filter(({ supportFoot }) => supportFoot)
+  const told = planned.filter(({ opposite }) => opposite !== undefined)
+  return told.length * 2 > planned.length && told.every(({ opposite }) => opposite) && new Set(told.map(({ supportFoot }) => supportFoot)).size > 1
+}
 
 // Frames share one canvas width. Compare equal numbers of rows, aligned at the soles.
 function legChange(a: Uint8Array, b: Uint8Array) {
