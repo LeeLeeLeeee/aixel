@@ -265,6 +265,11 @@ if (agy) {
   url = config.mcpServers.aixel.url
   token = config.mcpServers.aixel.headers.Authorization.replace('Bearer ', '')
   out({ type: 'system', subtype: 'init', model: 'fake' })
+  // Like the real CLI, an edit run opens the pictures it was given; the app refuses a touch-up that did not.
+  for (const file_path of plan.skipRead ? [] : args.filter((a) => /^Read\(\/\/.+\)$/.test(a)).map((a) => a.slice('Read(/'.length, -1))) {
+    out({ type: 'assistant', message: { content: [{ type: 'tool_use', id: `open-${file_path}`, name: 'Read', input: { file_path } }] } })
+    out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: `open-${file_path}`, content: [{ type: 'image' }] }] } })
+  }
 }
 
 async function withMcp(work) {
