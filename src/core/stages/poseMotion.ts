@@ -25,6 +25,7 @@ import { StageStore } from '../stage'
 import { withStageLock } from '../stageLock'
 import { stageAsset } from './character'
 import { drawnReference, latestReference, motionReferenceImage, motionStageId, readMotion, settingsPath, type MotionSettings } from './motions'
+import { movedPose, wideOf } from './planCanvas'
 import { planRows, POSE_EDIT, savePlan, sheetLayout } from './plannedMotion'
 import { armReach } from './poseHands'
 import { cutsOutside, drawPoses, measurePose, sheetZoom, soleRow, type PosedFrame } from './poseSheet'
@@ -38,6 +39,8 @@ const LEANING = 10
 
 /** W133: said on the pose screen, before the AI draws a cut its canvas cannot hold. */
 export const OUTSIDE = '캔버스 밖으로 나감 · 그림이 잘릴 수 있으니 자세를 안으로 고쳐 주세요'
+/** W137: out at the sides only, which the motion's own wider canvas can hold. */
+export const OUTSIDE_SIDES = '캔버스 옆으로 나감 · 자세를 안으로 고치거나, 확정한 뒤 동작 화면에서 「캔버스 넓히기」를 눌러 주세요'
 
 /** The standing foot changes sides: the picture must keep whose turn it is. */
 export const isGait = (loop: boolean, support: readonly (readonly string[])[]): boolean =>
@@ -80,11 +83,17 @@ export async function poseSheetPictures(asset: AssetHandle, session: PoseSession
   const planned = await planPose(asset, session, 0, dir)
   if (!planned) throw new Error('방향 그림을 먼저 만들어 주세요.')
   const { document } = (await drawnReference(asset, dir))!
-  const outside = cutsOutside(planned.pose, planned.frames, document)
-  const zoom = sheetZoom(document, sheetLayout(planned.frames.length, true))
+  const made = asset.meta.motions[nameOf(session.copies.find(({ id }) => id === session.view!.id)!, dir)]
+  const stage = made && new StageStore<PixelDocument>(asset, motionStageId(made))
+  const wide = wideOf(stage && await exists(settingsPath(stage)) ? await readMotion(stage) : null)
+  const outsideWith = (by: number): boolean[] => cutsOutside(movedPose(planned.pose, by), planned.frames, { width: document.width + 2 * by, height: document.height })
+  const outside = outsideWith(wide)
+  const tall = outside.some(Boolean) ? outsideWith(wide + document.width) : outside
+  const canvas = { width: document.width + 2 * wide, height: document.height }
+  const zoom = sheetZoom(canvas, sheetLayout(planned.frames.length, true))
   return {
-    sheet: (await drawPoses(planned.pose, planned.frames, document, zoom)).map((image) => `data:image/png;base64,${encodePng(image).toString('base64')}`),
-    warnings: planned.frames.map(({ warnings }, i) => outside[i] ? [...warnings, OUTSIDE] : warnings)
+    sheet: (await drawPoses(movedPose(planned.pose, wide), planned.frames, canvas, zoom)).map((image) => `data:image/png;base64,${encodePng(image).toString('base64')}`),
+    warnings: planned.frames.map(({ warnings }, i) => outside[i] ? [...warnings, tall[i] ? OUTSIDE : OUTSIDE_SIDES] : warnings)
   }
 }
 
@@ -258,7 +267,7 @@ export async function savePoseMotions(target: Omit<StageTarget, 'stageId'>, sess
         ...(dir && { dir, of: copy.name }),
         source: before?.source ?? source,
         plan: { kind: 'draw', rows: planRows(cuts) },
-        aiPlan: { state: 'ready', reference: { name: copy.name }, basis: 'draw', ...kept, cuts, pose }
+        aiPlan: { state: 'ready', reference: { name: copy.name }, basis: 'draw', ...kept, cuts, pose: movedPose(pose, wideOf(before)) }
       }
       await savePlan(stage, before, settings, POSE_EDIT)
     }

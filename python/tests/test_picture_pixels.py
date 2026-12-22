@@ -45,6 +45,29 @@ class PicturePixels(unittest.TestCase):
             self.assertLess(abs(hand["x"] - xs.mean() - .5), .6)
             self.assertLess(abs(hand["y"] - ys.mean() - .5), .6)
 
+    def test_a_wider_canvas_holds_the_same_picture_where_it_was_drawn(self):
+        """A bar from the middle past the right edge, and a body near it: both ask for the same cells on each side."""
+        sheet = np.zeros((640, 640, 4), np.uint8)
+        sheet[100:600, 280:360] = 200, 60, 50, 255
+        aside, past = sheet.copy(), np.zeros((640, 1280, 4), np.uint8)
+        past[:, :640] = sheet
+        past[300:340, 60:740] = 200, 60, 50, 255
+        options = dict(source=sheet, palette=dict(colors=["#c83c32"]), columns=2)
+        cuts = [dict(cell=1, cutId="a", grounded=False)]
+        cut = self.run_sheet(past, cuts=cuts, **options)["cuts"][0]
+        self.assertEqual((cut["over"], cut["lack"], cut["pulled"]), ([4, 0], 10, 0))
+        wide = self.run_sheet(past, cuts=cuts, **options, width=84, sheetWidth=64)["cuts"][0]
+        self.assertEqual((wide["clipped"], wide.get("lack")), (0, None))
+        drawn = np.array(Image.open(wide["draft"]))
+        self.assertEqual((np.ptp(np.nonzero(drawn[..., 3])[1]) + 1, np.nonzero(drawn[:20, :, 3])[1].min()), (68, 38))
+
+        aside[300:340, 340:640] = 200, 60, 50, 255
+        past[:, :] = 0
+        past[:, :640] = aside
+        past[300:340, 640:700] = 200, 60, 50, 255
+        cut = self.run_sheet(past, cuts=cuts, **options)["cuts"][0]
+        self.assertEqual((cut["clipped"], cut["lack"], cut["pulled"]), (0, 6, -6))
+
     def test_common_period_local_phase_retains_both_eyes(self):
         sheet = np.array(Image.open(HERE / 'fixtures/picture-grid.png').convert("RGBA"))
         old, fit = pixel.block_mode(sheet[418:836, :418], 340/48, 0, 340/48, 0)

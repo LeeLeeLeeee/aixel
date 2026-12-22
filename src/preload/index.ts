@@ -281,6 +281,7 @@ const motionsApi: AixelMotionsApi = {
   requestPlan: (target, worker) => ipcRenderer.invoke(MOTIONS_IPC.requestPlan, target, worker),
   planDirection: (target, dir, name) => ipcRenderer.invoke(MOTIONS_IPC.planDirection, target, dir, name),
   editPlan: (target, cuts) => ipcRenderer.invoke(MOTIONS_IPC.editPlan, target, cuts),
+  widenPlan: (target, wide) => ipcRenderer.invoke(MOTIONS_IPC.widenPlan, target, wide),
   actions: (root) => ipcRenderer.invoke(MOTIONS_IPC.actions, root),
   onActionsChanged: (listener) => {
     ipcRenderer.on(MOTIONS_IPC.actionsChanged, listener)

@@ -6,6 +6,7 @@ import { createModelMotion, diffMotion, rebaseAnyMotion, takeModelVersion } from
 import { attachShortShapes } from '../core/stages/shortShapes'
 import { chooseHandConflicts, confirmMotion, createMotion, discardMotionDraft, fixPolishPalette, keepMotionSource, keepPolishCut, listMotions, motionContext, openMotion, readMotion, saveMotionPlan, switchMotionPicture } from '../core/stages/motions'
 import { keyEditDraft, setGoal, setHeldArm, tryCut } from '../core/stages/motionPick'
+import { widenPlan } from '../core/stages/planCanvas'
 import { createPlannedDirection, createPlannedMotion, readPlanRules, savePlannedCuts } from '../core/stages/plannedMotion'
 import { readRedoDrafts, saveRedoDraft } from '../core/stages/redoDrafts'
 import type { AiPlanCut } from '../shared/motionPlan'
@@ -111,6 +112,10 @@ export function registerMotionsIpc(): void {
     withMotionActions(createPlannedDirection(target, dir, name)))
   ipcMain.handle(MOTIONS_IPC.editPlan, async (_event, target: StageTarget, cuts: AiPlanCut[]) => {
     await savePlannedCuts(target, cuts, readPlanRules((await python()).resourceRoot), 'draft')
+    return openMotion(target)
+  })
+  ipcMain.handle(MOTIONS_IPC.widenPlan, async (_event, target: StageTarget, wide: number) => {
+    await widenPlan(target, wide)
     return openMotion(target)
   })
   ipcMain.handle(MOTIONS_IPC.tryCut, async (_event, target: Omit<StageTarget, 'stageId'>, doc: MotionDoc, cut: number, dir: Direction | null, skipCutCleanup?: boolean) =>
