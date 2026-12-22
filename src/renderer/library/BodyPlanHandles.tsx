@@ -175,6 +175,8 @@ export function BodyPlanHandles({ model, fit, cells, pose, size, part, pair, bin
       const out = directions.find(({ way }) => way === 'out')
       if (out) directions.push({ way: 'out', axis: out.axis.clone().negate() })
     }
+    // Keep the add handle usable when this view projects the joint and tip close together.
+    while (handles.some((handle) => point.distanceTo(handle.point) < 4.5)) point = point.clone().addScaledVector(side, -5)
     handles.push({
       id, point, label, symbol: '+',
       start: () => {

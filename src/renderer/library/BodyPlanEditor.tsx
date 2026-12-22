@@ -797,7 +797,7 @@ export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, onUse
             <details className="bp-pixel-guide"><summary>가이드 1배</summary>
               <canvas ref={one} className="bp-one" width={SIZE} height={SIZE} aria-label="가이드 1배" />
             </details>
-            <figcaption className="hint" aria-live="polite">{limitNote || (angle ? `${angle.label} · 관절 중심으로 끌기 · 화살표 1° · Shift 15°` : '부위를 고르면 손잡이가 나옵니다.')}</figcaption>
+            <figcaption className="hint" aria-live="polite">{limitNote || (angle ? `${angle.label} · 관절 중심으로 끌기 · 화살표 1° · Shift 15°` : selected ? '' : '부위를 고르면 손잡이가 나옵니다.')}</figcaption>
           </figure>
           <p className="hint">{users}</p>
         </section>
