@@ -30,10 +30,15 @@ requirePrereqs('python')
 const pythonPath = process.env.AIXEL_TEST_PYTHON!
 const options = { resourceRoot: resolve(__dirname, '../..'), pythonPath }
 const worker: RunWorker = { type: 'cli', choice: { tool: 'codex', model: null, account: null, effort: null } }
+/** Where the fake AI finds the hands in every sheet cell, the screen's right one first. */
+let foundHands: [number, number][] = [[0.7, 0.6], [0.3, 0.5]]
 const pixels: RunPicturePixels = (_asset, _stageId, _choice, input, services, signal) => processPicture(input, services, signal, {
   locate: async (_, reference) => {
     expect(reference).toBe(input.aiReference?.path)
-    return new Map(input.cuts.map(({ cutId }) => [cutId, [{ id: 'hand', part: 'hand' as const, box: { x: 0.4, y: 0.4, width: 0.2, height: 0.2 }, outline: [[0.42, 0.42], [0.58, 0.42], [0.58, 0.58], [0.42, 0.58]] as [number, number][] }]]))
+    return new Map(input.cuts.map(({ cutId }) => [cutId, foundHands.map(([x, y], i) => {
+      const [a, b, c, d] = [x - 0.03, x + 0.03, y - 0.03, y + 0.03]
+      return { id: `${cutId}-${i}`, part: 'hand' as const, box: { x: a, y: c, width: 0.06, height: 0.06 }, outline: [[a, c], [b, c], [b, d], [a, d]] as [number, number][] }
+    })]))
   },
   edit: async (_cut, draft) => draft
 })
@@ -153,7 +158,14 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     const view = await openMotion({ ...target(), stageId: stage.stageId })
     expect(view.aiPlan!.stale).toEqual([cut])
     expect(view.frames).toHaveLength(6)
+    const before = (await readMotion(stage)).aiPlan!.hands!
+    foundHands = [[0.3, 0.45]]
     const cli = await drawAndTake('걷기', { kind: 'redo', redo: { kind: 'cuts', frameIds: [cut], reason: '고개를 더 숙임' } })
+    // Only the redrawn cut's hands are new.
+    const after = (await readMotion(stage)).aiPlan!.hands!
+    expect(Object.keys(after).sort()).toEqual(doc.cuts.map(({ id: cutId }) => cutId).sort())
+    expect(after[cut]).toHaveLength(1)
+    expect({ ...after, [cut]: before[cut] }).toEqual(before)
     expect(cli.prompt).toContain('고칠 점: 고개를 더 숙임')
     // The cut not sent that the others were matched to goes along as the head to keep.
     const input = JSON.parse(await readFile(join(temp, `run-${runs}`, 'pixels', 'picture-input.json'), 'utf8')) as PicturePixelsInput
@@ -161,7 +173,7 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     expect((await openMotion({ ...target(), stageId: stage.stageId })).aiPlan!.stale).toEqual([])
   }, 60_000)
 
-  it('손 위치와 앞뒤, 발 줄을 모형에서 계산해 게임에 보낸다', async () => {
+  it('그림에서 찾은 손 위치와 모형의 앞뒤, 발 줄을 게임에 보낸다', async () => {
     const stage = await stageOf('걷기')
     const at = { ...target(), stageId: stage.stageId }
     const view = await openMotion(at)
@@ -177,8 +189,19 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     expect([hand.frames, hand.hands.left, hand.hands.right].map((track) => track.length)).toEqual([6, 6, 6])
     // Seen from the front, the character's own left hand is on the right of the screen.
     hand.hands.left.forEach((grip: { at: number[] }, i: number) => expect(grip.at[0]).toBeGreaterThan(hand.hands.right[i].at[0]))
-    // The arms swing against each other: half a walk later the hands have changed places.
-    const rows = (side: 'left' | 'right') => hand.hands[side].map((grip: { at: number[] }) => grip.at[1])
+    const { aiPlan } = await readMotion(stage)
+    const cell = ({ x, y }: { x: number; y: number }): number[] => [Math.floor(x), Math.floor(y)]
+    aiPlan!.cuts.forEach(({ cutId }, i) => {
+      const found = aiPlan!.hands![cutId]
+      expect(hand.hands.right[i].at).toEqual(cell(found.at(-1)!))
+      if (found.length > 1) expect(hand.hands.left[i].at).toEqual(cell(found[0]))
+    })
+    // A motion taken before the hands were kept goes out with the model's: half a walk later they have changed places.
+    const { hands: _hands, ...old } = aiPlan!
+    const asset = await openAsset(lib, assetId)
+    const version = { ...(await stage.latestVersion())!, version: 99 }
+    const model = (await poseHandFields(asset, stage, { ...await readMotion(stage), aiPlan: old }, version, null)).hand!.hands
+    const rows = (side: 'left' | 'right') => model[side]!.map((grip) => grip!.at[1])
     expect(rows('left').slice(0, 3)).toEqual(rows('right').slice(3))
     expect(new Set(hand.hands.left.map((grip: { layer: string }) => grip.layer))).toEqual(new Set(['front', 'back']))
   }, 60_000)

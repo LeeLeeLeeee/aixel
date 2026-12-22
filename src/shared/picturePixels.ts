@@ -76,6 +76,7 @@ export interface PictureCutResult {
   sizeOff: boolean
   belowFloor?: number
   feet?: { x: number; y: number }[] // horizontal centre and sole row of each detected foot
+  hands?: { x: number; y: number }[] // `motion`: the middle of each hand found, in canvas cells (fractions kept)
   footY?: number // canvas row of the lowest foot pixel, when the cut's feet were found (`part: 'foot'`)
   changed: number
   reverted: number
