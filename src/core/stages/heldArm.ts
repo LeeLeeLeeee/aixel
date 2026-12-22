@@ -3,8 +3,12 @@
  * or the design request (「횃불을 든 …」), on the arm drawn nearer the camera.
  */
 import { hasArms, heldInRequest, type HeldArm, type HeldArmChoice } from '../../shared/heldArm'
-import type { RigPartLayer } from '../methods/pixel/document'
+import { bodyPlanFor } from '../../shared/bodyPlan'
+import { MANNEQUIN_STAGE } from '../../shared/mannequin'
+import type { PixelDocument, RigPartLayer } from '../methods/pixel/document'
+import { mannequinLayer } from '../methods/pixel/mannequin'
 import { saveAssetMeta, type AssetHandle } from '../asset'
+import { StageStore } from '../stage'
 import { readCharacterSpec } from './character'
 import { heldPart } from './directionParts'
 
@@ -28,6 +32,19 @@ export async function heldArmOf(asset: AssetHandle, layer: RigPartLayer | undefi
   const item = equip ? equip.name || equip.id : heldInRequest(request)
   if (asset.meta.heldArm) return { arm: asset.meta.heldArm, guessed: false, item }
   return item ? { arm: guessSide(layer, equip), guessed: true, item } : { arm: 'none', guessed: true, item: null }
+}
+
+/**
+ * W134: the held arm of a character with only a confirmed 모형 (no 부위), or null for a body without two arms. With no parts to read,
+ * the app's guess is the right arm. What is sent to the game and a new 공격 both follow it.
+ */
+export async function modelHeldArm(asset: AssetHandle): Promise<HeldArmChoice | null> {
+  const version = await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).latestVersion()
+  const fit = version && mannequinLayer(version.document)?.layer.mannequin
+  if (!fit || !hasArms({ ik: bodyPlanFor(fit).chains })) return null
+  const request = asset.meta.kind === 'character' ? (await readCharacterSpec(asset).catch(() => null))?.request ?? '' : ''
+  const item = heldInRequest(request)
+  return asset.meta.heldArm ? { arm: asset.meta.heldArm, guessed: false, item } : { arm: item ? 'right' : 'none', guessed: true, item }
 }
 
 export async function saveHeldArm(asset: AssetHandle, arm: HeldArm): Promise<void> {

@@ -13,9 +13,9 @@ const hero = heroFit as unknown as MannequinFit
 const attack = (hand?: 'left', version = 3): MotionDoc => templateMotion(templateById('humanoid-attack', version)!, {}, basisOf(hero, hand), true)
 
 describe('W134 왼손에 드는 캐릭터는 새 「공격」을 왼팔로 친다', () => {
-  it('사람이 왼팔로 정했을 때만 왼팔이다', () => {
-    expect(strikingHand({ arm: 'left', guessed: false, item: null })).toBe('left')
-    for (const held of [null, { arm: 'left', guessed: true, item: '칼' }, { arm: 'right', guessed: false, item: null }, { arm: 'both', guessed: false, item: null }] as const) {
+  it('아이템을 드는 팔이 왼팔이면, 앱이 짐작한 것이어도 왼팔이다', () => {
+    for (const guessed of [false, true]) expect(strikingHand({ arm: 'left', guessed, item: null })).toBe('left')
+    for (const held of [null, { arm: 'none', guessed: true, item: null }, { arm: 'right', guessed: false, item: null }, { arm: 'both', guessed: false, item: null }] as const) {
       expect(strikingHand(held)).toBeUndefined()
     }
   })

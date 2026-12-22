@@ -25,7 +25,7 @@ export function heldChains(arm: HeldArm): string[] {
 }
 
 /** A body has both arm chains (사람형); others get no choice. */
-export const hasArms = (skeleton: Pick<ArmSkeleton, 'ik'>): boolean => !!skeleton.ik.arm_r && !!skeleton.ik.arm_l
+export const hasArms = (skeleton: { ik: Record<string, unknown> }): boolean => !!skeleton.ik.arm_r && !!skeleton.ik.arm_l
 
 /** A word that is 「들다」 or 「쥐다」 (든, 든다, 들고, 들었다, 쥔, 쥔다, 쥐고, 쥐었다), optionally after its object (「칼을든」). */
 const HOLD_WORD = /^(?:(\S+?)[을를])?(?:든다?|들고|들었\S*|쥔다?|쥐고|쥐었\S*)$/
@@ -133,9 +133,9 @@ export interface HeldArmChoice {
   item: string | null
 }
 
-/** W134: the hand a new 공격 strikes with, when the person chose the left arm. The app's own guess does not change it. */
+/** W134: the hand a new 공격 strikes with: the one the item is sent to the game in, chosen by the person or guessed by the app. */
 export const strikingHand = (held: HeldArmChoice | null | undefined): 'left' | undefined =>
-  held?.arm === 'left' && !held.guessed ? 'left' : undefined
+  held?.arm === 'left' ? 'left' : undefined
 
 /** What the motion screen and a built motion say about the held arm (M51; it replaces 2판's 「든 팔도 흔들립니다」). */
 export function heldArmNote(held: HeldArmChoice | null | undefined): string | null {

@@ -1,7 +1,7 @@
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { frontHeldArm, heldArmLine, heldArmNote, heldInRequest, holdArm, holdModelPose, holdsArmIn, type ArmSkeleton } from '../../src/shared/heldArm'
+import { frontHeldArm, heldArmLine, heldArmNote, heldInRequest, holdArm, holdModelPose, holdsArmIn, strikingHand, type ArmSkeleton } from '../../src/shared/heldArm'
 import { defaultValues, templateById, templateMotion } from '../../src/shared/motionTemplates'
 import type { RigMotionPlan, RigPose } from '../../src/shared/rig'
 import type { AssetHandle } from '../../src/core/asset'
@@ -90,6 +90,10 @@ describe('M51 the held item from the design request', () => {
     expect(await heldArmOf(await goblin('횃불을 든 작은 고블린 광부'), layer)).toEqual({ arm: 'right', guessed: true, item: '횃불' })
     expect(await heldArmOf(await goblin('작은 고블린 광부'), layer)).toEqual({ arm: 'none', guessed: true, item: null })
     expect(await heldArmOf(await goblin('횃불을 든 작은 고블린 광부', 'left'), layer)).toEqual({ arm: 'left', guessed: false, item: '횃불' })
+    const near = { ...layer, skeleton: { ...skeleton, bones: skeleton.bones.map((b) => b.id.startsWith('arm_') ? { ...b, side: b.id.startsWith('arm_l') ? 'near' : 'far' } : b) } } as unknown as RigPartLayer
+    const guess = await heldArmOf(await goblin('횃불을 든 작은 고블린 광부'), near)
+    // W134: sent to the game in that hand, so a new 공격 strikes with it.
+    expect([guess, strikingHand(guess)]).toEqual([{ arm: 'left', guessed: true, item: '횃불' }, 'left'])
     const legs = { ...layer, skeleton: { ...skeleton, ik: { leg_l: skeleton.ik.leg_l } } } as unknown as RigPartLayer
     expect(await heldArmOf(await goblin('횃불을 든 쥐'), legs)).toBeNull()
   })

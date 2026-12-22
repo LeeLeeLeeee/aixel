@@ -2,6 +2,7 @@ import { fitFacing, type MannequinFit } from './mannequin'
 import type { MannequinDocView } from './mannequinLibrary'
 import { cutPose, type MotionDoc, type MotionCut } from './mannequinMotion'
 import { isGameMotionName } from './gameMotionNames'
+import type { HeldArmChoice } from './heldArm'
 import { templateById } from './motionTemplates'
 import type { Direction } from './rig'
 
@@ -32,8 +33,8 @@ export interface PoseSession {
   directions: PoseDirection[]
   view?: MannequinDocView
   weapon: boolean
-  /** W134: a new 공격 strikes with this arm; unset is the right one. */
-  hand?: 'left'
+  /** W134: the arm that holds things, and whether the app guessed it; unset for a body without two arms. */
+  held?: HeldArmChoice
 }
 type WalkLook = Pick<PoseCopy, 'frontWalk' | 'sideWalk'>
 /** The look a copy made now from this motion has. */

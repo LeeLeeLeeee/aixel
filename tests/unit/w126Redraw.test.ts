@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { openAsset } from '../../src/core/asset'
+import { openAsset, saveAssetMeta } from '../../src/core/asset'
 import { writeExportBundle } from '../../src/core/exportBundle'
 import { createLibrary, openLibrary, type Library } from '../../src/core/library'
 import { actLibraryDoc } from '../../src/core/mannequinLibrary'
@@ -10,6 +10,8 @@ import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
+import { modelHeldArm } from '../../src/core/stages/heldArm'
+import { setHeldArm } from '../../src/core/stages/motionPick'
 import { poseSession } from '../../src/core/stages/motionPose'
 import { acceptMotion, completeMotionCli, prepareMotionCli, prepareMotionRun } from '../../src/core/stages/motionRuns'
 import { poseHandFields } from '../../src/core/stages/poseHands'
@@ -18,6 +20,7 @@ import { stageGraph } from '../../src/core/stages/kinds'
 import { savePlannedCuts, readPlanRules } from '../../src/core/stages/plannedMotion'
 import { processPicture } from '../../src/core/stages/picturePixels'
 import type { RunPicturePixels } from '../../src/core/stages/plannedRuns'
+import type { HeldArm } from '../../src/shared/heldArm'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
 import { motionPictureWords } from '../../src/shared/motions'
 import type { RunTask, RunWorker } from '../../src/shared/runs'
@@ -203,6 +206,16 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
       expect(hand.hands.right[i].at).toEqual(cell(found.at(-1)!))
       if (found.length > 1) expect(hand.hands.left[i].at).toEqual(cell(found[0]))
     })
+    // W134: the arm the person set holds what the game puts in the hand, without 부위 too.
+    const heldIn = async (arm: HeldArm) => {
+      await setHeldArm(target(), arm)
+      const { dir } = await writeExportBundle(await openLibrary(lib.root), assetId, options)
+      return JSON.parse(await readFile(join(dir, 'asset.json'), 'utf8')).motions['걷기'].hand
+    }
+    const left = await heldIn('left')
+    expect(left.frames).toEqual(left.hands.left)
+    const right = await heldIn('right')
+    expect(right.frames).toEqual(right.hands.right)
     // A motion taken before the hands were kept goes out with the model's: half a walk later they have changed places.
     const { hands: _hands, ...old } = aiPlan!
     const asset = await openAsset(lib, assetId)
@@ -256,4 +269,21 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     const { aiPlan } = await readMotion(stage)
     await expect(savePlannedCuts({ ...target(), stageId: stage.stageId }, aiPlan!.cuts.slice(1), readPlanRules(options.resourceRoot))).rejects.toThrow('자세 화면에서')
   })
+
+  it('부위가 없어도 잡는 팔을 고르고, 새 공격은 그 팔로 친다. 고르지 않으면 짐작한 값이라고 알린다 (W134)', async () => {
+    const attack = async (name: string) => {
+      const session = await poseSession(target(), { type: 'create', name, request: '', template: 'humanoid-attack' }, options)
+      return { held: session.held, chain: (session.view!.document as MotionDoc).hit!.chain }
+    }
+    const asset = await openAsset(lib, assetId)
+    delete asset.meta.heldArm
+    await saveAssetMeta(asset)
+    expect(await attack('고르지 않은 공격')).toEqual({ held: { arm: 'none', guessed: true, item: null }, chain: 'arm_r' })
+    const path = join(asset.dir, 'character-request.json')
+    const spec = JSON.parse(await readFile(path, 'utf8'))
+    await writeFile(path, JSON.stringify({ ...spec, request: '칼을 든 기사' }))
+    expect(await modelHeldArm(await openAsset(lib, assetId))).toEqual({ arm: 'right', guessed: true, item: '칼' })
+    await setHeldArm(target(), 'left')
+    expect(await attack('왼손 공격')).toEqual({ held: { arm: 'left', guessed: false, item: '칼' }, chain: 'arm_l' })
+  }, 60_000)
 })
