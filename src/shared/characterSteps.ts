@@ -203,6 +203,16 @@ export function nextAfterBasis(goal: CharacterGoal, steps: readonly CharacterSte
 }
 
 /**
+ * A direction with no confirmed motion of its own, which the game mirrors from a confirmed motion of the other side: its
+ * 부위 are not left to make. A 대기 does not count, since the game stands in the direction's own picture.
+ */
+export function sideMirrored(base: Direction, direction: Direction, motions: readonly MotionSummary[]): boolean {
+  const has = (side: Direction): boolean => motions.some(({ name, version, direction: of }) =>
+    version !== null && !standingName(of?.of ?? name) && (of?.dir ?? base) === side)
+  return !has(direction) && !!mirroredMotionFrom({ base, drawn: {}, flip: {} }, direction, false, has)
+}
+
+/**
  * The next action once the direction pictures (or one direction's 부위) are confirmed; `send` only when nothing is left.
  * `motions` includes the direction motions: a side the game mirrors from a confirmed motion needs no 부위 of its own.
  */
@@ -212,9 +222,7 @@ export function nextAfterDirections(goal: CharacterGoal, steps: readonly Charact
   const stages = new Map(view.stages.map((stage) => [stage.def.id, stage]))
   const drawn = stages.get(DIRECTIONS_STAGE)?.versions.at(-1)?.directionPictures ?? []
   const base = drawn.find(({ kind }) => kind === 'base')?.direction
-  const mirrored = (direction: Direction): boolean => !!base && !!mirroredMotionFrom({ base, drawn: {}, flip: {} }, direction, false, (side) =>
-    motions.some(({ name, version, direction: of }) => version !== null && !standingName(of?.of ?? name) && (of?.dir ?? base) === side))
-  const parts = drawn.filter(({ kind, direction }) => kind === 'drawn' && !mirrored(direction)).map(({ direction }) => directionPartsStage(direction))
+  const parts = drawn.filter(({ kind, direction }) => kind === 'drawn' && !(base && sideMirrored(base, direction, motions))).map(({ direction }) => directionPartsStage(direction))
     .find((id) => stages.get(id)?.versions.length === 0)
   if (parts) return parts
   const moves = steps.some(({ kind, status }) => kind === 'motion' && status === '끝') || view.baseMotions?.some((name) => !standingName(name))

@@ -1,3 +1,4 @@
+import { DirectionRows } from '../../src/renderer/stage/DirectionRows'
 import { join } from 'node:path'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { readFile } from 'node:fs/promises'
@@ -262,6 +263,20 @@ describe('픽셀 캐릭터 단계 지도', () => {
     expect(step({ ...left, mirroredFrom: 'e' })).toMatchObject({ status: '선택' })
     expect(step({ ...left, mirroredFrom: 'e' })).not.toHaveProperty('need')
     expect(step({ ...left, mirroredFrom: 'e', hasDraft: true })).toMatchObject({ status: '선택', need: '확정 필요' })
+  })
+
+  it('방향 화면은 게임이 뒤집어 쓰는 쪽의 부위를 확정하라고 하지 않는다', () => {
+    const right: MotionSummary = { ...walk, version: 1, hasDraft: false, stageId: 'motion-e', name: '걷기-e', direction: { dir: 'e', of: '걷기' } }
+    const rows = (motions: MotionSummary[]) => renderToStaticMarkup(createElement(DirectionRows, {
+      current: '07-directions', directions: { ...stage('07-directions', 1), directionBase: 's' }, slots: [], set: 'top-down', pictures: [],
+      parts: [stage('06-parts', 1), stage(directionPartsStage('e'), 1), stage(directionPartsStage('w'))],
+      motions, onStage: () => {}, onMotions: () => {}, motionWhy: null
+    }))
+    expect(rows([])).toContain('왼쪽 · 부위 확정 필요')
+    expect(rows([right])).not.toContain('부위 확정 필요')
+    // The parts row itself stays, to draw the left side apart.
+    expect(rows([right])).toContain('왼쪽 · 만들기 전')
+    expect(rows([{ ...right, name: '대기-e', direction: { dir: 'e', of: '대기' } }])).toContain('왼쪽 · 부위 확정 필요')
   })
 
   it('서 있기가 필요하고 부위 판이 없으면 모형 · 관절 · 부위가 필요하다', () => {
