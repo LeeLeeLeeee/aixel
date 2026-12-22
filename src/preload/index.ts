@@ -200,6 +200,7 @@ const stagesApi: AixelStagesApi = {
   undoFinish: (target, hash) => ipcRenderer.invoke(STAGE_IPC.undoFinish, target, hash),
   prepareEffectWorkspace: (target) => ipcRenderer.invoke(STAGE_IPC.prepareEffectWorkspace, target),
   setEffectCutMark: (target, frameId, mark, on, hash) => ipcRenderer.invoke(STAGE_IPC.setEffectCutMark, target, frameId, mark, on, hash),
+  turnEffectCut: (target, frameId, hash) => ipcRenderer.invoke(STAGE_IPC.turnEffectCut, target, frameId, hash),
   shrinkEffectCuts: (target, count, hash) => ipcRenderer.invoke(STAGE_IPC.shrinkEffectCuts, target, count, hash),
   setCutDurations: (target, durations, hash) => ipcRenderer.invoke(STAGE_IPC.setCutDurations, target, durations, hash),
   checkSettings: (target) => ipcRenderer.invoke(STAGE_IPC.checkSettings, target),

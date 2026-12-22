@@ -13,7 +13,7 @@ import type { PixelizationDraftMethod, PixelizationSize, StylePixelization, Styl
 export interface LabRequestSettings {
   gameId: string | null
   camera: 'profile' | CharacterCamera
-  pose: 't' | 'down'
+  pose: 't' | 'down' | 'stride'
   range: keyof typeof DRAW_RANGES
   face: keyof typeof FACE_VISIBILITY
   view: keyof typeof PORTRAIT_VIEWS

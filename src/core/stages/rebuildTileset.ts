@@ -81,7 +81,7 @@ export async function rebuildTileset(
         const finish = old.document.finish
         const side = pins[0].slot === 'upper' ? 'lower' : 'upper'
         const frame = side === 'upper' ? finish.tiles.at(-1) : finish.lower ?? finish.tiles[0]
-        if (frame) previous = { side, picture: decodePng(await framePng(asset, old.document, frame)) }
+        if (frame) previous = { [side]: decodePng(await framePng(asset, old.document, frame)) }
       }
       const view = await restartTilesetDesign(at(DESIGN), pins, previous)
       design = await confirm(DESIGN, view.draft!.documentHash)

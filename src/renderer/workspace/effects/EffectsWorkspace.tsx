@@ -274,6 +274,9 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   const mark = (which: keyof EffectCutMarks) => {
     if (current && hash && !readOnly) void edit(() => window.aixelStages.setEffectCutMark(target, current.id, which, !current[which], hash))
   }
+  const turnWhy = readOnly || !current ? '컷을 고칠 수 없습니다.' : current.locked ? '잠긴 컷입니다.'
+    : !cuts[selectedIndex - 1]?.visibleDrawing ? '앞 컷에 그림이 필요합니다.'
+      : frames?.width !== frames?.height ? '가로와 세로가 같은 그림만 돌립니다.' : null
   const select = (id: string) => { setPlaying(false); setSeam(false); setCutId(id) }
   function onTimeline(command: TimelineCommand) {
     if (command.type === 'selectRow' || (command.type === 'selectCell' && command.rowId !== 'floor')) {
@@ -441,6 +444,8 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
       <DesignReferenceButton control={reference} />
       <IconButton icon="pencil" label="연필" tip="right" pressed={tool === 'pen' && !prior} disabledWhy={prior ? '비교 중 · 읽기만' : null} onClick={() => setTool('pen')} />
       <IconButton icon="eraser" label="지우개" tip="right" pressed={tool === 'erase' && !prior} disabledWhy={prior ? '비교 중 · 읽기만' : null} onClick={() => setTool('erase')} />
+      <IconButton icon="pivot" label="앞 컷을 90° 돌려 넣기" tip="right" note="AI 없이 바로 넣습니다." disabledWhy={turnWhy}
+        onClick={() => { if (current && hash) void edit(() => window.aixelStages.turnEffectCut(target, current.id, hash)) }} />
       <IconButton icon="zoom_in" label="확대" tip="right" onClick={() => zoomBy(1)} />
       <IconButton icon="zoom_out" label="축소" tip="right" onClick={() => zoomBy(-1)} />
     </>}

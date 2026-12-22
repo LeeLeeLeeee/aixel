@@ -125,7 +125,8 @@ async function drawTerrain(asset: AssetHandle, settings: TilesetSettings) {
   const dir = await tempDir()
   await prepareDesignRun(prepared, dir)
   const runFiles = JSON.parse(await readFile(join(dir, 'design.json'), 'utf8'))
-  expect(runFiles.references.map(({ name }: { name: string }) => name).slice(0, 2)).toEqual(['섬 본보기', '위 재질 첫 타일'])
+  expect(runFiles.references.map(({ name }: { name: string }) => name)).toEqual(
+    settings.lower.source === 'words' ? ['옆에 놓일 재질(그리지 않고 색과 밀도만 맞춥니다)'] : ['섬 본보기', '위 재질 첫 타일', '아래 재질 첫 타일'])
   const [candidate] = await appendDesignCandidates(target(asset), [{ bytes: tilesetReferencePng(settings, 1), inputs: prepared.inputs, tool: 'codex' }])
   return candidate
 }

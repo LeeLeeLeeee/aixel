@@ -23,20 +23,22 @@ export interface ComposedIsland {
 }
 
 /**
- * Joins pinned material pictures, using a previous confirmed tile for the side described in words when rebuilding.
+ * Joins pinned material pictures. `given`: tiles for the sides described in words, a previous confirmed one when rebuilding or
+ * the ones the AI drew for this 시안 (W107).
  * W83 E2: `edge` paints a 16-piece island by its 경계 모양 and makes the band its 허용 띠.
  */
 export async function composedIsland(root: string, tileset: TilesetSettings, inputs: readonly InputRef[],
-  previous?: { side: 'upper' | 'lower'; picture: Rgba }, edge?: TileEdgeRun | null, palette?: readonly string[] | null): Promise<ComposedIsland | null> {
+  given?: Partial<Record<'upper' | 'lower', Rgba>>, edge?: TileEdgeRun | null, palette?: readonly string[] | null): Promise<ComposedIsland | null> {
   // W83 E2: by a 경계 모양 the lower side may be 「빈 곳」: a clear picture.
   const empty = !!edge && tileset.lower.source === 'empty'
-  if (!previous && !tilesetJoinsMaterials(tileset) && !(edge && tilesetJoinsShape(tileset))) return null
+  if (!given && !tilesetJoinsMaterials(tileset) && !(edge && tilesetJoinsShape(tileset))) return null
   const pictures: Partial<Record<'upper' | 'lower', Rgba>> = {}
   const materialColors: string[] = []
   const names: Partial<Record<'upper' | 'lower', string>> = {}
-  if (previous) {
-    pictures[previous.side] = previous.picture
-    names[previous.side] = '이전 타일셋'
+  for (const side of ['upper', 'lower'] as const) {
+    if (!given?.[side]) continue
+    pictures[side] = given[side]
+    names[side] = '이전 타일셋'
   }
   for (const pin of inputs) {
     if (!isAssetInputRef(pin) || (pin.slot !== 'upper' && pin.slot !== 'lower')) continue

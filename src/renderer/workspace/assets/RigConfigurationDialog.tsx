@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { rigForPlan } from '../../../shared/bodyPlan'
 import { characterViewpoint } from '../../../shared/mannequin'
-import { isArmPose, type ArmInitialPose, type InitialPose, type PoseChoice } from '../../../shared/initialPose'
+import { isArmPose, POSE_LABELS, type ArmInitialPose, type InitialPose, type PoseChoice } from '../../../shared/initialPose'
 import type { RigBody, RigConfigurationChange, RigConfigurationView } from '../../../shared/stageSetup'
 import { useBodyPlans } from '../../library/bodyPlans'
 
@@ -33,7 +33,9 @@ export function RigConfigurationDialog({ root, assetId, close, changed }: {
       if (current?.partRig) setRig(current.partRig)
       if (current?.bodyPlan) setPlanId(current.bodyPlan.id)
       const initial = current?.initialPose
-      if (typeof initial === 'string') setPose(initial)
+      const side = result.view.camera === 'side'
+      if (typeof initial === 'string') setPose(initial === 'stride' && !side ? 't' : initial)
+      else if (side) setPose('stride')
       if (isArmPose(initial)) {
         setArmPose(initial)
         setPose('arms')
@@ -80,7 +82,7 @@ export function RigConfigurationDialog({ root, assetId, close, changed }: {
       <label>설정 <select aria-label="설정" value={mode} onChange={event => setMode(event.target.value)}>
         <option value="new">새 설정으로 시작</option>
         {view.configurations.filter(config => config.number !== view.active).map(config =>
-          <option key={config.number} value={config.number}>{config.number}번 설정 · {config.partRig ? rigLabels[config.partRig] : '몸 틀 없음'}{config.initialPose && ` · ${config.initialPose === 't' ? '팔 벌리기' : config.initialPose === 'down' ? '팔 내리기' : isArmPose(config.initialPose) ? '끌어 정한 팔 자세' : config.initialPose.description}`}</option>)}
+          <option key={config.number} value={config.number}>{config.number}번 설정 · {config.partRig ? rigLabels[config.partRig] : '몸 틀 없음'}{config.initialPose && ` · ${typeof config.initialPose === 'string' ? POSE_LABELS[config.initialPose] : isArmPose(config.initialPose) ? '끌어 정한 팔 자세' : config.initialPose.description}`}</option>)}
       </select></label>
       {mode === 'new' && <>
         <label>몸 종류 <select value={rig} onChange={event => setRig(event.target.value as RigBody)}>
@@ -92,6 +94,7 @@ export function RigConfigurationDialog({ root, assetId, close, changed }: {
         </select></label>}
         {rig === 'biped' && <label>시작 자세 <select value={pose} onChange={event => setPose(event.target.value as PoseChoice | 'arms')}>
           {armPose && <option value="arms">끌어 정한 팔 자세</option>}
+          {view.camera === 'side' && <option value="stride">{POSE_LABELS.stride}</option>}
           <option value="t">팔 벌리기</option><option value="down">팔 내리기</option><option value="custom">직접 설명</option>
         </select></label>}
         {(rig !== 'biped' || pose === 'custom') && <label>시작 자세 설명 <input value={description} onChange={event => setDescription(event.target.value)} /></label>}

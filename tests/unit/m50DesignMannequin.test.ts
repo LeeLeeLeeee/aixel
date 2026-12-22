@@ -1,9 +1,9 @@
 import { openAsset } from '../../src/core/asset'
+import { libraryPaths } from '../../src/core/library'
 import { characterView } from '../../src/core/partsToBody'
 import { drawPoseGuidePng, standardDesignPoseRule } from '../../src/core/methods/pixel/mannequin'
 import { latestBodyPlan } from '../../src/shared/bodyPlan'
-import { initialDrawPose } from '../../src/shared/drawPose'
-import { initialArmAngles } from '../../src/shared/initialPose'
+import { DESIGN_VIEW_RULES, initialArmAngles } from '../../src/shared/initialPose'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -101,7 +101,7 @@ describe('M50 디자인에 그리기 자세 마네킹 붙이기', () => {
     }
   })
 
-  it.each(['t', 'down'] as const)('옆모습의 정해진 자세 %s는 정확한 옆모습 가이드를 붙인다', async (initialPose) => {
+  it.each(['stride', 't', 'down'] as const)('옆모습의 정해진 자세 %s는 글로만 보내고 자세 그림을 붙이지 않는다', async (initialPose) => {
     const lib = await tempLibrary()
     const { asset } = await createCharacter(lib.root, {
       name: '나무 마네킹', request: '양손을 비운 나무 마네킹', gameId: null,
@@ -109,12 +109,36 @@ describe('M50 디자인에 그리기 자세 마네킹 붙이기', () => {
       composition: { range: 'full', face: 'absent' }
     })
     const { images, prompt } = await (await design(asset)).run()
-    expect(images).toEqual([expect.stringMatching(/-arm-pose\.png$/)])
-    const plan = latestBodyPlan('humanoid')!
-    const view = { azimuth: 270, elevation: 0 }
-    expect(await readFile(images[0])).toEqual(drawPoseGuidePng(plan, view, initialDrawPose(plan, view, initialPose === 't')))
+    expect(images).toEqual([])
+    expect(prompt).toContain('참조 없음: 요청 글만으로 그립니다.')
+    expect(prompt).not.toContain('가이드')
     expect(prompt).toContain('옆모습 · 오른쪽')
-    if (initialPose === 't') expect(prompt).toContain('두 팔은 보는 쪽 앞뒤로 겹쳐 보일 수 있습니다.')
+    for (const rule of Object.values(DESIGN_VIEW_RULES)) expect(prompt).not.toContain(rule)
+    expect(prompt.includes('몸은 정확히 옆으로 둡니다. 양옆으로 벌린 두 팔은 보는 쪽 앞뒤로 겹쳐 보일 수 있습니다.')).toBe(initialPose === 't')
+    if (initialPose === 'stride') {
+      expect(prompt).toContain('초기 자세 · 앞뒤로 조금 벌리기\n팔다리를 앞뒤로 조금 벌린 자세입니다.')
+      expect(prompt).toContain('\n몸은 정확히 옆으로 둡니다.\n')
+    }
+  })
+
+  it.each([
+    ['quarter', '위에서 약 30도 비스듬히 내려다본 게임 시점. 캐릭터는 화면 오른쪽 아래를 본다.'],
+    ['top-down', '위에서 비스듬히 내려다본 게임 시점. 화면 아래를 본다.']
+  ] as const)('%s 사람형 시안에 시점 문장을 한 번 보내고 그림은 붙이지 않는다', async (camera, sentence) => {
+    const lib = await tempLibrary()
+    await writeFile(join(libraryPaths.profiles(lib.root), 'v.json'), JSON.stringify({
+      schemaVersion: 1, gameId: 'v', version: 1, view: 'top', camera,
+      tileSize: null, palette: null, style: null, referenceHeight: 48, characters: [], items: []
+    }))
+    const make = async (partRig: 'biped' | 'quadruped') => (await createCharacter(lib.root, {
+      name: partRig, request: '정원사', gameId: 'v', partRig, directionSet: camera, mannequin: true,
+      initialPose: partRig === 'biped' ? 't' : { description: '서 있기' }
+    })).asset
+    const { images, prompt } = await (await design(await make('biped'))).run()
+    expect(images).toEqual([])
+    expect(prompt.split(sentence)).toHaveLength(2)
+    // The sentence names shoulders and the 사람형's facing, so other bodies do not get it.
+    expect((await (await design(await make('quadruped'))).run()).prompt).not.toContain(sentence)
   })
 
   it('비인간형의 기본 범위와 얼굴 설정은 사람 그림 지시를 추가하지 않는다', async () => {

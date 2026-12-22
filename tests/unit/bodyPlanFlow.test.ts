@@ -1,3 +1,4 @@
+import { initialPoseBase } from '../../src/shared/initialPose'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -177,6 +178,7 @@ describe('B8 초기 자세와 몸 틀을 다시 열기', () => {
     ['biped', 'move', 't'],
     ['biped', 'stand', 't'],
     ['biped', 'move', 'down'],
+    ['biped', 'move', 'stride'],
     ['quadruped', 'stand', { description: '꼬리를 올림' }]
   ] as const)('%s · %s · %j', async (partRig, goal, initialPose) => {
     const lib = await tempLibrary()
@@ -197,6 +199,22 @@ describe('B8 초기 자세와 몸 틀을 다시 열기', () => {
       expect((await openAsset(lib, asset.meta.assetId)).meta.initialPose).toBeUndefined()
     }
   })
+})
+
+it('앞뒤로 조금 벌리기 시안 위의 첫 모형은 팔다리를 앞뒤로 벌리고, 서 있기 한 컷을 따로 요구하지 않는다', async () => {
+  const lib = await tempLibrary()
+  const { asset } = await createCharacter(lib.root, {
+    name: '기사', request: '기사', gameId: null, partRig: 'biped', initialPose: 'stride', mannequin: true
+  })
+  const pic = blankImage(64, 64)
+  for (let y = 8; y < 56; y++) setPixel(pic, 32, y, '#112233')
+  await seedTouch(asset, pic)
+  await openStage({ root: lib.root, assetId: asset.meta.assetId, stageId: MANNEQUIN_STAGE })
+  const { rest } = mannequinLayer((await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).readDraft()).document)!.layer.mannequin!
+  expect(rest['arm_l_up.raise']! * rest['arm_r_up.raise']!).toBeLessThan(0)
+  expect(rest['leg_l_up.raise']! * rest['leg_r_up.raise']!).toBeLessThan(0)
+  expect(rest['arm_l_up.spread'] ?? 0).toBe(0)
+  expect(initialPoseBase(asset.meta.initialPose)).toBe('down')
 })
 
 it('B8 팔 벌리기 시안 위의 첫 모형도 양팔을 어깨 높이에 편다', async () => {

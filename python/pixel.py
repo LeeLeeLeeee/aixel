@@ -327,7 +327,7 @@ def fits(img):
                                          or img[:, 0, 3].any() or img[:, -1, 3].any()))
 
 
-def resize_character(fig, want, line, method="area", *, exact=False):
+def resize_character(fig, want, line, *, exact=False):
     """Small corrections remove repeated lines; large ones resample without a DP deletion limit."""
     fig = drop_specks(fig)
     ys, xs = np.nonzero(fig[..., 3])
@@ -340,7 +340,7 @@ def resize_character(fig, want, line, method="area", *, exact=False):
     if want < h <= want * (1 + FIT_MAX):
         return shrink(fig, want, line, keep_width=exact), "line-removal"
     width = max(1, round(w * want / h))
-    if h < want or method == "nearest":
+    if h < want:
         return np.array(Image.fromarray(crop).resize((width, want), Image.Resampling.NEAREST)), "nearest"
     return block_mode(crop, w / width, 0, h / want, 0)[0], "area"
 

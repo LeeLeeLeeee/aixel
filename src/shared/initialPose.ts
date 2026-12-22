@@ -8,7 +8,8 @@ export interface ArmInitialPose {
   base: 't' | 'down'
   angles: MannequinPose
 }
-export type InitialPose = 't' | 'down' | { description: string } | ArmInitialPose
+/** `stride`: arms and legs a little apart front and back, the 모형's own 그리기 자세 seen from the side. */
+export type InitialPose = 't' | 'down' | 'stride' | { description: string } | ArmInitialPose
 
 export const ARM_ENDS = ['hand_l', 'hand_r'] as const
 
@@ -29,6 +30,7 @@ export function isArmPose(pose?: InitialPose): pose is ArmInitialPose {
 }
 
 export function initialPoseBase(pose?: InitialPose): ArmInitialPose['base'] | undefined {
+  if (pose === 'stride') return 'down'
   return typeof pose === 'string' ? pose : isArmPose(pose) ? pose.base : undefined
 }
 
@@ -90,10 +92,17 @@ export function preserveCharacterComposition(composition?: CharacterComposition)
   return rule ? `현재 캐릭터의 그릴 범위와 얼굴 설정을 유지합니다. 아래 규칙을 다른 그림 지시보다 우선합니다.\n${rule}` : ''
 }
 
-export type PoseChoice = 't' | 'down' | 'custom'
+/** The 시안 request's sentence for a 사람형's game view. A side view needs none: it gave the same pictures without one (W107). */
+export const DESIGN_VIEW_RULES: Partial<Record<CharacterCamera, string>> = {
+  'top-down': '위에서 비스듬히 내려다본 게임 시점. 화면 아래를 본다. 머리 꼭대기와 두 어깨 윗면이 넓게, 얼굴은 짧게 보인다.',
+  quarter: '위에서 약 30도 비스듬히 내려다본 게임 시점. 캐릭터는 화면 오른쪽 아래를 본다. 머리와 두 어깨의 윗면이 보이고, 몸통의 앞면과 옆면이 함께 보인다.'
+}
+
+export type PoseChoice = 't' | 'down' | 'stride' | 'custom'
+export const POSE_LABELS = { t: '팔 벌리기', down: '팔 내리기', stride: '앞뒤로 조금 벌리기' } as const
 
 export function readInitialPose(value: unknown): InitialPose | undefined {
-  if (value === 't' || value === 'down') return value
+  if (value === 't' || value === 'down' || value === 'stride') return value
   if (value && typeof value === 'object' && 'base' in value && (value.base === 't' || value.base === 'down')
     && 'angles' in value && value.angles && typeof value.angles === 'object' && !Array.isArray(value.angles)) {
     const angles = readArmAngles({ ...value.angles })
@@ -105,9 +114,11 @@ export function readInitialPose(value: unknown): InitialPose | undefined {
   return undefined
 }
 
-export function poseChoice(rig: RigBody | undefined, goal: CharacterGoal, picked?: PoseChoice): PoseChoice {
+/** `stride` is offered in a side view only, where it is the default. */
+export function poseChoice(rig: RigBody | undefined, goal: CharacterGoal, side: boolean, picked?: PoseChoice): PoseChoice {
   if (rig !== 'biped') return 'custom'
-  return picked ?? (goal === 'move' ? 't' : 'down')
+  if (side) return picked ?? 'stride'
+  return (picked === 'stride' ? undefined : picked) ?? (goal === 'move' ? 't' : 'down')
 }
 
 /** The same instruction appears under the preview and in the first design request. */
@@ -121,9 +132,10 @@ export function poseGuide(pose: InitialPose, camera: CharacterCamera, rig?: RigB
     : plan === 'vehicle' ? '차체 · 바퀴 · 진행 방향' : '몸의 윤곽 · 움직일 부분'
   const separation = camera === 'quarter' ? '가까운 쪽과 먼 쪽을 구별합니다.'
     : camera === 'side' ? '겹치는 부분의 윤곽을 구별합니다.' : '위에서 보이는 부위 사이에 간격을 둡니다.'
-  const label = pose === 't' ? '팔 벌리기' : pose === 'down' ? '팔 내리기' : isArmPose(pose) ? '끌어 정한 팔 자세' : '직접 설명'
+  const label = typeof pose === 'string' ? POSE_LABELS[pose] : isArmPose(pose) ? '끌어 정한 팔 자세' : '직접 설명'
   const instruction = pose === 't' ? '두 팔을 어깨 높이로 양옆에 펼치고 다리를 조금 벌립니다.'
     : pose === 'down' ? '두 팔을 몸 옆으로 자연스럽게 내리고 섭니다.'
+    : pose === 'stride' ? '팔다리를 앞뒤로 조금 벌린 자세입니다.'
     : isArmPose(pose) ? '가이드 그림에 맞춰 두 팔과 팔꿈치의 각도를 유지합니다.'
     : pose.description.trim() || '요청 글에 맞춰 특징이 잘 드러나는 기본 자세로 그립니다.'
   const visible = composition && (isPortrait(composition) || composition.face !== 'visible')
