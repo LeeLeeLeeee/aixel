@@ -27,6 +27,8 @@ import { StepChips, type Step } from '../common/StepChips'
 import { OpacityControl } from '../common/OpacityControl'
 import { ReadRow, heightText, rangeWords } from './ReadRow'
 import { MoreMenu } from './MoreMenu'
+import { SelectionInspector } from '../common/SelectionInspector'
+import { MannequinSplitView } from './MannequinSplitView'
 import '../editor/editor.css'
 import '../scene/sceneEditor.css'
 import './mannequinEditor.css'
@@ -36,9 +38,8 @@ type HandleMode = 'rotate' | 'translate' | 'nudge'
 /** M15a: the 내려다보기 steps when the character has no 방향 그림 choices. */
 const ELEVATION_STEPS: Step<number>[] = [0, 20, 30, 40, 50].map((n) => ({ text: `${n}°`, value: n }))
 /** The zoomed overlay box keeps this size whatever the canvas size (smaller in a narrow window): nothing around it moves. */
-// 2판 2-15: large enough for a 64-cell picture (and its 8-cell rim) at 4 times.
+// Large enough for a 64-cell picture and its surrounding band at 4×.
 const ZOOM_BOX = 320
-const ZOOM_BOX_NARROW = 160
 const NARROW = '(max-width: 1279px)'
 /** M29: cells drawn round the canvas in the overlay, dimmed, so a model past the edge shows where it went. */
 const outsideCells = (canvas: { width: number; height: number }): number => Math.max(4, Math.ceil(Math.max(canvas.width, canvas.height) / 8))
@@ -106,7 +107,8 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
   const [error, setError] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
   const [preview, setPreview] = useState<MannequinFit | null>(null)
-  const [selected, setSelected] = useState<string>(ROOT)
+  const [selected, setSelected] = useState<string | null>(null)
+  const [partsOpen, setPartsOpen] = useState(true)
   const [mode, setMode] = useState<HandleMode>('rotate')
   /** The angle the rotate ring turns (one ring per angle); null means the part's first angle. */
   const [ring, setRing] = useState<string | null>(null)
@@ -130,7 +132,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
   const reading = useRef(0)
   const focus = useFocusCount()
   const narrow = useNarrow()
-  const zoomBox = narrow ? ZOOM_BOX_NARROW : ZOOM_BOX
+  const zoomBox = ZOOM_BOX
 
   const fit = preview ?? view?.fit ?? null
   latest.current = fit
@@ -347,6 +349,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
     },
     drag: onDrag,
     dragEnd: () => {
+      if (!dragStart.current) return
       dragStart.current = null
       const now = latest.current
       if (now) commitRef.current(now)
@@ -361,6 +364,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
   useEffect(() => {
     const v = viewer.current
     if (!v || !fit || !model) return
+    if (selected === null) return v.setGizmo(null)
     v.setGizmo(gizmoFor(fit, model, selected, mode, busy, ringAngle?.name ?? null))
   }, [fit, model, selected, mode, busy, ringAngle])
 
@@ -368,7 +372,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
   const [ringLabel, setRingLabel] = useState<{ x: number; y: number } | null>(null)
   useEffect(() => {
     const v = viewer.current
-    if (!v || !fit || !model || mode !== 'rotate' || !ringAngle || busy) return setRingLabel(null)
+    if (!v || !fit || !model || selected === null || mode !== 'rotate' || !ringAngle || busy) return setRingLabel(null)
     const at = new Vector3().setFromMatrixPosition(angleFrame(fit, model, fit.rest, selected === ROOT ? null : selected, ringAngle.name))
     setRingLabel(v.project(at))
   }, [fit, model, selected, mode, busy, ringAngle, orbit, viewSize])
@@ -457,6 +461,10 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
     const ground = { x: Math.min(3000, Math.max(-1000, raw.x)), y: Math.min(3000, Math.max(-1000, raw.y)) }
     setProblem(ground.x !== raw.x || ground.y !== raw.y ? '바닥 기준점 · −1000–3000픽셀 · 끝에서 멈춤' : null)
     return ground
+  }
+  const cancelPull = (): void => {
+    pull.current = null
+    dropPending()
   }
   const endPull = (): void => {
     if (!pull.current) return
@@ -664,13 +672,21 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
 
   function key(event: React.KeyboardEvent): void {
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((event.target as HTMLElement).tagName)
-    if (event.key === 'Escape' && !typing && preview) return dropPending()
+    if (event.key === 'Escape' && !typing && (preview || pull.current || dragStart.current)) {
+      pull.current = null
+      dragStart.current = null
+      return dropPending()
+    }
     if (!(event.ctrlKey || event.metaKey) || shortcutKey(event) !== 'z' || typing) return
     event.preventDefault()
     history(event.shiftKey ? 'redo' : 'undo')
   }
 
   const depth = (def: PartDef): number => def.parent && template ? 1 + depth(template.parts.find((p) => p.id === def.parent) ?? { ...def, parent: null }) : 1
+
+  const checks = view?.checks.filter((check) => !check.ok) ?? []
+  const blockers = checks.filter((check) => check.level === 'block').length
+  const pick = (id: string | null): void => { setSelected(id); setProblem(null) }
 
   const actions = <>
         {onStage && !taskLabel && <button type="button" className="ed-toggle sc-head-btn" onClick={leave(onStage)}>단계 화면으로</button>}
@@ -717,23 +733,30 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
         legacy={<EditorHeader name={view?.name ?? MANNEQUIN_STAGE_LABEL} stage={MANNEQUIN_STAGE_LABEL} title="모형 맞추기" onBack={leave(onBack)}>{actions}</EditorHeader>}
         bar={<div className="ed-head-right">{actions}</div>}>
       <div className="ed-body mq-body">
-        <nav className="mq-parts" aria-label="부위">
-          <span className="mq-group-label">부위 · {template?.label ?? ''}</span>
+        <div className="mq-part-rail" data-open={partsOpen}>
+          <button type="button" className="ed-btn-sm mq-parts-toggle" aria-expanded={partsOpen} aria-controls="mq-parts"
+            aria-label={partsOpen ? '부위 접기' : '부위 펼치기'} onClick={() => setPartsOpen(!partsOpen)}>부위 <span aria-hidden="true">{partsOpen ? '‹' : '›'}</span></button>
+          <nav id="mq-parts" className="mq-parts" aria-label="부위" hidden={!partsOpen}>
+          <span className="mq-group-label">{template?.label}</span>
           {[{ id: ROOT, label: ROOT_LABEL, level: 0 }, ...(template?.parts ?? []).map((def) => ({ id: def.id, label: def.label, level: depth(def) }))].map((row) => (
             <button key={row.id} type="button" className="mq-part" aria-pressed={row.id === selected} style={{ paddingLeft: 8 + row.level * (narrow ? 4 : 10),
               background: row.id === selected ? '#262626' : 'transparent', color: row.id === selected ? '#ffffff' : '#a3a3a3' }}
-              onClick={() => { setSelected(row.id); setProblem(null) }}>
+              onClick={() => pick(row.id)}>
               <span>{row.label}</span>
               <span className="mq-part-state" aria-hidden="true">{row.id === selected ? '고름' : ''}</span>
             </button>
           ))}
-        </nav>
+          </nav>
+        </div>
         <section className="mq-center">
-          <MannequinViewport viewport={viewport} setOrbit={setOrbit} onPick={(hit) => { setSelected(hit); setProblem(null) }}
+          <MannequinSplitView narrow={narrow} model={<MannequinViewport viewport={viewport} setOrbit={setOrbit} onPick={pick} onEmptyPick={() => pick(null)}
             ring={ringLabel && ringAngle && fit ? { at: ringLabel, text: `${ringAngle.label} ${numberText(fit.rest[`${part?.id ?? ROOT}.${ringAngle.name}`] ?? 0)}°` } : null}
-            label={`${partLabel} · ${modeWords}${modeDetail ? ` · ${modeDetail}` : ''}`} />
-          <div className="mq-overlay">
-            <div className="mq-overlay-one">
+            label={selected ? `${partLabel} · ${modeWords}${modeDetail ? ` · ${modeDetail}` : ''}` : '3D 모형'} />} picture={<div className="mq-overlay">
+            <div className="mq-overlay-heading">
+              <strong>손질 그림</strong>
+              <OpacityControl label="모형" visible={!!picture && !!model} value={guideOpacity} onChange={setGuideOpacity} />
+            </div>
+            <div className="mq-overlay-one mq-overlay-small">
               <div className="mq-box" style={{ width: drawn.width, height: drawn.height }}>
                 <div className="mq-image-stack">
                   <canvas ref={smallPicture} hidden={!picture} className="mq-pixel" aria-hidden="true" />
@@ -742,29 +765,26 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
               </div>
               <span className="dim-text">1배</span>
             </div>
-            <div className="mq-overlay-one">
-              <div className="mq-box" style={{ width: zoomBox, height: zoomBox }} onWheel={wheelScale}>
+            <div className="mq-overlay-one mq-overlay-large">
+              <div className="mq-box" style={{ width: zoomBox, height: zoomBox }} onWheel={selected === ROOT ? wheelScale : undefined}>
                 <div ref={handleBox} className="mq-handles" style={{ width: drawn.width * zoom, height: drawn.height * zoom }}>
                   <canvas ref={zoomedPicture} hidden={!picture} className="mq-pixel" aria-hidden="true" />
                   <canvas ref={zoomed} className="mq-pixel mq-guide" style={{ opacity: overlayOpacity }} aria-label={`손질 그림과 모형 ${zoom}배`} />
-                  {fit && top !== null && view ? <>
+                  {selected === ROOT && fit && top !== null && view ? <>
                     <button type="button" className="mq-handle mq-handle-ground" aria-label="바닥 기준점"
                       title="←↑↓→ · 0.5픽셀 · Shift 5픽셀"
                       style={{ transform: 'translate(-50%, -50%) scale(2)', left: edgeClamp((fit.ground.x + margin) * zoom, drawn.width * zoom), top: edgeClamp((fit.ground.y + margin) * zoom, drawn.height * zoom) }}
-                      onPointerDown={(e) => startPull('ground', e)} onPointerMove={movePull} onPointerUp={endPull} onPointerCancel={endPull} onKeyDown={(e) => keyHandle('ground', e)} onKeyUp={keyRest} />
+                      onPointerDown={(e) => startPull('ground', e)} onPointerMove={movePull} onPointerUp={endPull} onPointerCancel={cancelPull} onKeyDown={(e) => keyHandle('ground', e)} onKeyUp={keyRest} />
                     <button type="button" className="mq-handle mq-handle-scale" aria-label="크기"
                       title="바닥 기준점 고정 · ↕ · 휠 · ↑↓"
                       style={{ transform: 'translate(-50%, -50%) scale(2)', left: edgeClamp((fit.ground.x + margin) * zoom, drawn.width * zoom), top: edgeClamp((top + margin) * zoom, drawn.height * zoom) }}
-                      onPointerDown={(e) => startPull('scale', e)} onPointerMove={movePull} onPointerUp={endPull} onPointerCancel={endPull} onKeyDown={(e) => keyHandle('scale', e)} onKeyUp={keyRest}>↕</button>
+                      onPointerDown={(e) => startPull('scale', e)} onPointerMove={movePull} onPointerUp={endPull} onPointerCancel={cancelPull} onKeyDown={(e) => keyHandle('scale', e)} onKeyUp={keyRest}>↕</button>
                   </> : null}
                 </div>
               </div>
               <span className="dim-text">{zoom}배 · 색으로 부위 구분 · 검은 점은 관절 · 어두운 둘레는 캔버스 밖</span>
             </div>
-            <div className="mq-overlay-side">
-              <OpacityControl label="모형" visible={!!picture && !!model} value={guideOpacity} onChange={setGuideOpacity} />
-            </div>
-          </div>
+          </div>} />
           <footer className="sc-footer mq-tools">
             <div className="mq-tools-group" role="group" aria-label="조작">
               <span className="sc-footer-label">조작</span>
@@ -791,28 +811,23 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
             <button className="ed-btn-sm" type="button" disabled={!!redoWhy} onClick={() => history('redo')}>다시 하기</button>
             <span className="mq-history">{undoWhy ?? `마지막 편집: ${view?.lastEdit?.reason ?? '없음'}`}{redoWhy && redoWhy !== undoWhy ? ` · ${redoWhy}` : ''}</span>
           </footer>
-          <div className="sc-status" aria-live="polite">
-            <span>{error || (busy ? '작업본 저장 중' : preview ? '미리 보기 · Esc로 취소' : '작업본')}</span>
+          <div className="sc-status mq-status" aria-live="polite">
+            <span>{error || (busy ? '작업본 저장 중' : preview ? '미리 보기 · Esc로 취소' : problem ?? '작업본')}</span>
+            <span id="mq-fit-help" className="dim-text">{note ? <strong>{note} </strong> : null}{fitWhy ?? '크기·바닥점 · 손질 그림에 맞춤'}</span>
           </div>
+          <section className="mq-checks" aria-label="검사" aria-live="polite">
+            <p>{!view ? '검사 읽는 중' : checks.length === 0 ? '검사 통과' : `검사 · 막음 ${blockers} · 알림 ${checks.length - blockers}`}</p>
+            {checks.map((check) => (
+              <p key={check.id} className="mq-check">
+                <span className="sc-check-level">{checkStateWord(check)}</span> {check.label} · {check.text}
+              </p>
+            ))}
+          </section>
         </section>
-        <aside className="ed-side mq-side">
-          <p id="mq-fit-help" className="dim-text mq-fit-help">{note ? <strong>{note} </strong> : null}{fitWhy ?? '크기·바닥점 · 손질 그림에 맞춤'}</p>
-          <section className="ed-side-sec mq-props">
-            <h2>{partLabel}</h2>
-            <div className="mq-fields">{panel}</div>
-            <p className="dim-text sc-line mq-problem">{problem ?? editWhy ?? ''}</p>
-          </section>
-          <section className="ed-side-sec">
-            <div className="ed-side-head"><h2>검사</h2><span className="dim-text">{view ? `막음 ${view.checks.filter((c) => c.level === 'block' && !c.ok).length} · 저장한 값 기준` : '읽는 중'}</span></div>
-            <div className="sc-checks">
-              {view?.checks.map((check) => (
-                <p key={check.id} className="mq-check">
-                  <span className="sc-check-level">{checkStateWord(check)}</span> {check.label} · {check.text}
-                </p>
-              )) ?? <p className="dim-text">검사 읽는 중</p>}
-            </div>
-          </section>
-        </aside>
+        <SelectionInspector selection={selected} title={partLabel} className="mq-props">
+          <div className="mq-fields">{panel}</div>
+          <p className="dim-text sc-line mq-problem">{problem ?? editWhy ?? ''}</p>
+        </SelectionInspector>
       </div>
       </CharacterStageFrame>
     </div>

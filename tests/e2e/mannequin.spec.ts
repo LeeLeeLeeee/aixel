@@ -145,9 +145,35 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
       await shot(page, '01-stage-model-added')
       await button('모형 맞추기').click()
       await expect(page.locator('h1')).toHaveText('모형 맞추기')
-      await expect(page.locator('.mq-check').first()).toBeVisible()
+      await expect(page.getByRole('region', { name: '검사', exact: true })).not.toContainText('읽는 중')
       // U6: fitting, size, ground, turning and 판 확정 are on screen; the PNG save and the toggles wait in 「더 보기」.
-      for (const name of ['손질 그림에 맞추기', '크기', '바닥 기준점', '돌리기', '판 확정']) await expect(button(name)).toBeInViewport()
+      for (const name of ['손질 그림에 맞추기', '돌리기', '판 확정']) await expect(button(name)).toBeInViewport()
+      await expect(button('값 펼치기')).toBeDisabled()
+      await expect(button('크기')).toBeHidden()
+      const modelPane = page.getByRole('region', { name: '3D 모형', exact: true })
+      const picturePane = page.getByRole('region', { name: '손질 그림', exact: true })
+      const divider = page.getByRole('separator', { name: '보기 너비' })
+      const original = (await modelPane.boundingBox())!.width
+      const at = (await divider.boundingBox())!
+      await page.mouse.move(at.x + at.width / 2, at.y + 48)
+      await page.mouse.down()
+      await page.mouse.move(at.x + 52, at.y + 48, { steps: 4 })
+      await expect.poll(async () => (await modelPane.boundingBox())!.width).toBeGreaterThan(original)
+      await page.keyboard.press('Escape')
+      await page.mouse.up()
+      await expect.poll(async () => (await modelPane.boundingBox())!.width).toBe(original)
+      await divider.press('ArrowLeft')
+      await expect.poll(async () => (await modelPane.boundingBox())!.width).toBeLessThan(original)
+      await divider.press('ArrowRight')
+      await page.getByRole('button', { name: '부위 접기' }).click()
+      await expect(page.getByRole('navigation', { name: '부위', exact: true })).toBeHidden()
+      await page.getByRole('button', { name: '부위 펼치기' }).click()
+      await page.getByRole('navigation', { name: '부위', exact: true }).getByRole('button', { name: '몸 전체' }).click()
+      expect((await modelPane.boundingBox())!.width + (await picturePane.boundingBox())!.width).toBeGreaterThanOrEqual(1440 * 0.7)
+      for (const name of ['크기', '바닥 기준점']) await expect(button(name)).toBeInViewport()
+      await button('값 접기').click()
+      await expect(page.locator('.mq-fields')).toBeHidden()
+      await button('값 펼치기').click()
       await expect(button('자세 PNG 저장 · 1배')).toHaveCount(0)
       await expect(page.getByRole('group', { name: '몸 틀', exact: true }).getByRole('button', { name: '새 판 받기' })).toBeDisabled()
       await expect(page.getByRole('button', { name: /^관절 점/ })).toHaveCount(0)
@@ -161,7 +187,7 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
       await shot(page, '02-editor-opened')
       await orbitForHandles(page)
 
-      // Nothing moves when a part is picked.
+      // Picking a part keeps the open inspector's width and both view sizes.
       const undoBox = await button('되돌리기').boundingBox()
       const zoomBox = await page.locator('.mq-box').nth(1).boundingBox()
       const still = async (): Promise<void> => {
@@ -328,7 +354,9 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
         await page.setViewportSize({ width, height: width === 900 ? 720 : 900 })
         await expect(next).toBeVisible()
         const before = await positions()
-        await setRest(lib, biped, 'leg_l_lo.bend', kept.rest['leg_l_lo.bend'] === 40 ? 35 : 40)
+        const changedBend = kept.rest['leg_l_lo.bend'] === 40 ? 35 : 40
+        await setRest(lib, biped, 'leg_l_lo.bend', changedBend)
+        await expect(bend).toContainText(`${changedBend}°`)
         await expect(next).toBeHidden()
         await expect.poll(positions).toEqual(before)
         await button('되돌리기').click()
@@ -346,7 +374,13 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
         expect(box).not.toBeNull()
         expect(box!.x + box!.width).toBeLessThanOrEqual(900)
       }
+      await expect(picturePane).toBeHidden()
+      await button('손질 그림').click()
+      await expect(modelPane).toBeHidden()
+      await expect(picturePane).toBeVisible()
       await shot(page, '09b-narrow-900')
+      await button('3D 모형').click()
+      await expect(modelPane).toBeVisible()
       await page.setViewportSize({ width: 1440, height: 900 })
 
       // 네발: the mouse picture with the stage chosen at creation.
@@ -397,7 +431,7 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
       await expect(button('판 확정')).toBeDisabled()
       await shot(page, '12-off-canvas-blocked')
       await button('되돌리기').click()
-      await expect(canvasCheck).toContainText('통과')
+      await expect(canvasCheck).toHaveCount(0)
       await expect(button('판 확정')).toBeEnabled({ timeout: 10_000 })
       await button('판 확정').click()
       await expect(page.locator('.ed-state')).toHaveText('이미 확정한 판입니다.')
@@ -423,7 +457,7 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
       await shot(page, '13-restart-offered')
       await restart.click()
       await button('모형 맞추기').click()
-      await expect(page.locator('.mq-check').first()).toBeVisible()
+      await expect(page.getByRole('region', { name: '검사', exact: true })).not.toContainText('읽는 중')
       expect(await savedFit(lib, side)).toEqual(before)
       await shot(page, '14-restart-opened')
     } finally {
@@ -477,6 +511,7 @@ test('R10 · W70m 모형 단계의 겹쳐 보기, 검사 값과 체형 편집', 
       await expect(opacity).toBeVisible()
       await button('모형 맞추기').click()
       await expect(direction).toHaveAttribute('aria-pressed', 'true')
+      await page.getByRole('navigation', { name: '부위', exact: true }).getByRole('button', { name: '몸 전체' }).click()
       const live = await page.locator('.sc-live').boundingBox()
       await expect(page.locator('summary', { hasText: '손질 그림을 보는 방향' })).toBeInViewport()
       const body = page.locator('summary', { hasText: '체형' })

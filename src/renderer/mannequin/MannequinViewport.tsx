@@ -57,10 +57,11 @@ export function useMannequinViewport(events: { dragStart: () => void; drag: (sta
  * The 3D view panel: dragging an empty spot turns the view, a click picks the part under it, the wheel zooms. The
  * chosen angle's value sits beside its ring. Each editor can supply more context under the view.
  */
-export function MannequinViewport({ viewport, setOrbit, onPick, ring, label, note, tabIndex }: {
+export function MannequinViewport({ viewport, setOrbit, onPick, onEmptyPick, ring, label, note, tabIndex }: {
   viewport: Viewport
   setOrbit: Dispatch<SetStateAction<Orbit>>
   onPick: (part: string) => void
+  onEmptyPick?: () => void
   /** Where the ring's words go (the ring's point on screen), and the words; null shows none. */
   ring: { at: { x: number; y: number }; text: string } | null
   label?: string
@@ -93,6 +94,7 @@ export function MannequinViewport({ viewport, setOrbit, onPick, ring, label, not
           if (t && !t.moved) {
             const hit = viewer.current?.pick(e.clientX, e.clientY)
             if (hit) onPick(hit)
+            else onEmptyPick?.()
           }
         }}
         onPointerCancel={() => { turn.current = null }}
