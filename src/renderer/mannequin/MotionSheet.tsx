@@ -19,21 +19,25 @@ function rowsOf(motion: MotionDoc, model: SheetModel, id?: string): SheetRow[] {
   return 'camera' in model ? bodyRows(motion, model.camera) : characterRows(model.session, motion, id)
 }
 
-/** All cuts in the first direction, small. */
+/** All cuts in the first direction, small. A changed motion takes the place of the old picture once it is drawn. */
 export function MotionStrip({ motion, id, model, plans }: {
   motion: MotionDoc; id?: string; model: SheetModel; plans: readonly unknown[]
 }): React.JSX.Element {
   const request = useMemo(() => ({ motion, rows: rowsOf(motion, model, id).slice(0, 1), plans, joints: false, floor: false }), [motion, model, id, plans])
   const { rows, error } = useMotionSheet(request)
-  const row = rows[request.rows[0].dir]
+  const drawn = useRef<BoardRow>(undefined)
+  const row = rows[request.rows[0].dir] ?? drawn.current
+  useEffect(() => { drawn.current = row }, [row])
   if (error) return <span className="hint">{error}</span>
   return <span className="mb-strip" aria-hidden="true">{row?.cuts.map((pixels, i) => <CutCanvas key={i} row={row} pixels={pixels} zoom={1} />)}</span>
 }
 
 /** One motion of a list: its strip, and once pressed its whole sheet with what can be done to it. */
-export function MotionCard({ id, name, words, open, disabled, onPick, actions, motion, model, docId, ...sheet }: {
+export function MotionCard({ id, name, words, open, disabled, onPick, tools, actions, motion, model, docId, ...sheet }: {
   id: string; name: string; words: string; open: boolean; disabled?: boolean
   onPick: () => void; actions: React.ReactNode
+  /** What can be set on the card without opening it. */
+  tools?: React.ReactNode
   /** Null: nothing to draw (a blank motion, or one this body cannot use). */
   motion: MotionDoc | null; model: SheetModel | null
   /** The library motion whose own look the sheet keeps, with its hash for PNG. */
@@ -45,6 +49,7 @@ export function MotionCard({ id, name, words, open, disabled, onPick, actions, m
       <small>{motion ? `${motion.cuts.length}컷 · ${motionLength(motion.cuts)}ms${words && ` · ${words}`}` : words}</small>
       {motion && model && !open ? <MotionStrip motion={motion} id={docId} model={model} plans={sheet.plans} /> : null}
     </button>
+    {tools}
     {open ? <div className="mb-tools" role="group" aria-label={`${name} 바꾸기`}>{actions}</div> : null}
     {open && motion && model ? <MotionSheets {...sheet} id={docId} motion={motion} model={model} /> : null}
   </article>

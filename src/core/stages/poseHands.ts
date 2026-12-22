@@ -147,7 +147,9 @@ export async function poseHandFields(asset: AssetHandle, stage: StageStore<Pixel
   const inside = ({ x, y }: Point): boolean => x >= 0 && y >= 0 && x < version.document.width && y < version.document.height
   const cell = ({ x, y }: Point): Point => ({ x: Math.floor(x), y: Math.floor(y) })
   const nearer: Hand = depth(rest, 'hand_l') - depth(rest, 'hand_r') > LEVEL ? 'hand_l' : 'hand_r'
-  const main: Hand = held === 'left' ? 'hand_l' : held === 'right' ? 'hand_r' : nearer
+  // W134: with no one arm holding things, the item is in the hand that strikes while it does.
+  const striking = ARM_ENDS.find((id) => doc.swings && template.chains[doc.swings]?.[1] === parent(id))
+  const main: Hand = held === 'left' ? 'hand_l' : held === 'right' ? 'hand_r' : striking ?? nearer
   const weapon = held === 'none' ? null : await weaponAt(asset, settings)
   const reach = weapon && (pose.mirror ? { x: -weapon.reach.x, y: weapon.reach.y } : weapon.reach)
 

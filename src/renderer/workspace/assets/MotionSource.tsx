@@ -53,6 +53,7 @@ const BAR_VALUES = ['stride', 'speed', 'cuts']
 const TEMPLATE_ONLY = '기본 동작일 때만'
 const messageOf = (error: unknown): string =>
   (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '')
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
 const keyOf = (choice: Choice): string => `${choice.kind}:${choice.id}`
 
 /** A motion the press of its name stopped or left directions of (its 「이어서 만들기」). */
@@ -153,7 +154,7 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
   useEffect(() => {
     let active = true
     if (list) void window.aixelMotions.pose({ root, assetId }, { type: 'list' }).then(
-      data => { if (active) { setContext(data); setWhy('') } },
+      data => { if (active) { setContext(now => now && same({ ...now, held: null }, { ...data, held: null }) ? { ...now, held: data.held } : data); setWhy('') } },
       error => { if (active) { setContext(null); setWhy(messageOf(error)) } })
     return () => { active = false }
   }, [root, assetId, list])
@@ -162,7 +163,10 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
   const fit = a.sheet ? pick?.fit : context?.fit
   const weapon = a.sheet ? !!pick?.weapon : context?.weapon ?? false
   const holding = pick?.held ?? context?.held
-  const hand = strikingHand(holding)
+  /** W134: the arm just pressed on the 공격 card, until the held arm it is saved to (or another one) is read again. */
+  const [strike, setStrike] = useState<'right' | 'left' | null>(null)
+  useEffect(() => setStrike(null), [assetId, holding?.arm])
+  const hand = strikingHand(strike && !a.sheet ? { arm: strike } : holding)
   const [request, setRequest] = useState('')
   const [standingCuts, setStandingCuts] = useState(1)
   const wasStanding = useRef(false)
@@ -190,12 +194,15 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
     wasStanding.current = a.standing
   }, [a.standing])
 
+  const rightDocs = useMemo(() => fit ? templates.map((t) => templateMotion(t, values[t.id] ?? defaultValues(t, weapon), basisOf(fit), !a.sheet)) : [], [fit, templates, values, weapon, a.sheet])
+  // Only the 공격 is another motion with the left arm; the others stay the same ones, so their pictures are not drawn again.
+  const templateDocs = useMemo(() => !fit || !hand ? rightDocs : templates.map((t, i) => isGameMotionName(t.name, 'attack')
+    ? templateMotion(t, values[t.id] ?? defaultValues(t, weapon), basisOf(fit, hand), !a.sheet) : rightDocs[i]), [rightDocs, hand])
   const cards: SourceCard[] = useMemo(() => {
     if (!fit) return []
-    const basis = basisOf(fit, hand)
     return [
-      ...templates.map((template): SourceCard => {
-        const doc = templateMotion(template, values[template.id] ?? defaultValues(template, weapon), basis, !a.sheet)
+      ...templates.map((template, i): SourceCard => {
+        const doc = templateDocs[i]
         return { choice: { kind: 'template', id: template.id }, title: template.label, kind: '기본 동작', doc, parts: matchedParts(doc, fit), otherBody: false, template }
       }),
       // 「서 있기」 has its own button here.
@@ -215,7 +222,7 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
         doc: option.doc, parts: matchedParts(option.doc, fit), otherBody: !sameBody(option.doc, fit), problem: option.problem, template: null
       }))
     ]
-  }, [fit, pick, templates, values, weapon, hand, a.sheet, library])
+  }, [fit, pick, templates, templateDocs, a.sheet, library])
   const groups = pickGroups(cards)
   const card = a.standing ? cards.find(c => c.template && isGameMotionName(c.template.name, 'idle'))
     : cards.find((c) => choice && keyOf(c.choice) === keyOf(choice))
@@ -286,6 +293,12 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
       a.setBusy(null)
     }
   }
+  // 「없음」 and 「둘 다」 say nothing about which arm strikes: the press is for this 공격 only, and what the character holds stays.
+  const strikeOnly = holding?.arm === 'none' || holding?.arm === 'both'
+  const strikeWith = (arm: 'right' | 'left'): void => {
+    setStrike(arm)
+    if (!strikeOnly && holding?.arm !== arm) void setHeld(arm)
+  }
   const setHeld = async (arm: HeldArm): Promise<void> => {
     if (a.busy) return
     a.setBusy('잡는 팔 바꾸는 중')
@@ -293,6 +306,7 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
       await window.aixelMotions.heldArm({ root: a.root, assetId: a.assetId }, arm)
       await a.reload()
     } catch (e) {
+      setStrike(null)
       a.setNote(messageOf(e))
     } finally {
       a.setBusy(null)
@@ -353,7 +367,8 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
     const input: Extract<PoseAction, { type: 'create' }> = {
       type: 'create', name, request, template: template?.id, values: currentValues,
       source: card?.version !== undefined ? { id: card.choice.id, version: card.version } : undefined,
-      preset: card?.choice.kind === 'default' ? card.choice.id : undefined
+      preset: card?.choice.kind === 'default' ? card.choice.id : undefined,
+      ...(poseTemplate && isGameMotionName(poseTemplate.name, 'attack') && { arm: hand ?? 'right' })
     }
     const start = (details: boolean) => {
       if (copy && copy.origin !== poseOrigin(input) &&
@@ -368,10 +383,22 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
     const groupOf = (c: SourceCard): string => c.problem ? '쓸 수 없음' : c.otherBody ? '다른 몸 틀' : c.choice.kind !== 'library' ? '기본 동작'
       : !c.owner ? '내 동작' : c.owner.assetId === assetId ? '이 캐릭터의 동작' : '다른 캐릭터의 동작'
     const order = ['내 동작', '이 캐릭터의 동작', '다른 캐릭터의 동작', '기본 동작', '다른 몸 틀', '쓸 수 없음']
+    const strikeTools = (name: string): React.ReactNode => {
+      const saved = context?.copies.some((c) => normalizeMotionName(c.name) === normalizeMotionName(name))
+      const words = [holding?.guessed && !strikeOnly && !strike && '앱이 짐작한 팔', strikeOnly && strike && `이 공격에만 · 잡는 팔 「${HELD_ARM_WORDS[holding!.arm]}」 그대로`,
+        saved && `저장된 「${name}」은 만들 때의 팔 그대로`].filter(Boolean).join(' · ')
+      return <div className="mb-tools" role="group" aria-label="치는 팔">
+        <span>치는 팔</span>
+        {(['right', 'left'] as const).map((arm) => <button key={arm} type="button" className="btn" aria-pressed={(hand ?? 'right') === arm} disabled={!!a.busy}
+          onClick={() => strikeWith(arm)}>{HELD_ARM_WORDS[arm]}</button>)}
+        {words && <small>{words}</small>}
+      </div>
+    }
     const pickCards: PickCard[] = [
       { key: 'empty', group: '내 동작', name: '＋ 빈 동작', words: '빈 컷 두 개로 시작', motion: null },
       ...cards.map((c): PickCard => ({ key: keyOf(c.choice), group: groupOf(c), name: c.template?.name ?? c.title,
-        words: [c.owner?.assetId !== assetId && c.owner?.name, c.otherBody && `맞는 부위 ${c.parts.match}/${c.parts.total}`].filter(Boolean).join(' · '), motion: c.doc, problem: c.problem }))
+        words: [c.owner?.assetId !== assetId && c.owner?.name, c.otherBody && `맞는 부위 ${c.parts.match}/${c.parts.total}`].filter(Boolean).join(' · '), motion: c.doc, problem: c.problem,
+        ...(holding && c.template && isGameMotionName(c.template.name, 'attack') && { tools: strikeTools(c.template.name) }) }))
     ].sort((x, y) => order.indexOf(x.group) - order.indexOf(y.group))
     const picked = card ? keyOf(card.choice) : template ? keyOf({ kind: 'template', id: template.id }) : 'empty'
     const picker = context && !a.standing ? <MotionPick root={root} session={context} cards={pickCards} open={picked}

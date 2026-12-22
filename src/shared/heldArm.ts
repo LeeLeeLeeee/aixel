@@ -56,6 +56,36 @@ export function heldInRequest(request: string): string | null {
   return somewhere ? '든 물건' : null
 }
 
+/** A word placing something in one hand or arm (왼손에, 오른팔로, 왼손은). */
+const SIDE_WORD = /^(왼|오른)[손팔](?:에는?|엔|에만|으로는?|로는?|[이은])$/
+/** A word that ends what was said before it (「비어 있고 칼을 든」), so a hand named there is not this item's. */
+const TURN_WORD = /(?:고|며|면서|지만|는데|은데|서)$/
+const EMPTY_WORD = /^(?:비[어었]|빈손|없|아무것도)/
+
+/**
+ * W134: the hand the request clearly says holds the item (「왼손에 칼을 든」 → left), or null: no hand named, both hands
+ * holding things, or anything said of the other hand but that it is empty.
+ */
+export function heldSideInRequest(request: string): 'left' | 'right' | null {
+  const sides = new Set<string | null>()
+  const named: { side: string; empty: boolean }[] = []
+  const text = request.replace(/(왼|오른)(?:쪽)?\s*([손팔])(?=[에엔으로이은\s])/g, '$1$2')
+  for (const clause of text.split(/[,.!?…\n]+/)) {
+    const words = clause.split(/\s+/).filter(Boolean)
+    words.forEach((word, at) => {
+      const side = word.match(SIDE_WORD)?.[1]
+      if (side) named.push({ side, empty: words.slice(at + 1, at + 3).some((next) => EMPTY_WORD.test(next)) })
+      if (!HOLD_WORD.test(word)) return
+      let back = at - 1
+      while (back >= 0 && !SIDE_WORD.test(words[back]) && !TURN_WORD.test(words[back])) back--
+      sides.add(words[back]?.match(SIDE_WORD)?.[1] ?? null)
+    })
+  }
+  const [side] = sides
+  if (sides.size !== 1 || !side || named.some((hand) => hand.side !== side && !hand.empty)) return null
+  return side === '왼' ? 'left' : 'right'
+}
+
 /**
  * The bones and parts an arm choice holds still: each chain's bones and every bone under its lower one (the hand),
  * and the parts on those bones.
@@ -134,7 +164,7 @@ export interface HeldArmChoice {
 }
 
 /** W134: the hand a new 공격 strikes with: the one the item is sent to the game in, chosen by the person or guessed by the app. */
-export const strikingHand = (held: HeldArmChoice | null | undefined): 'left' | undefined =>
+export const strikingHand = (held: HeldArmChoice | Pick<HeldArmChoice, 'arm'> | null | undefined): 'left' | undefined =>
   held?.arm === 'left' ? 'left' : undefined
 
 /** What the motion screen and a built motion say about the held arm (M51; it replaces 2판's 「든 팔도 흔들립니다」). */
