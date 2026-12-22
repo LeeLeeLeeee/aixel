@@ -334,7 +334,7 @@ async function selectPixelBundle(asset: AssetHandle, version: VersionFile<unknow
   for (const item of motions) {
     const { of, dir } = item.settings
     if (!set || !of || !dir || item.exclusion?.kind !== 'unconfirmed') continue
-    const from = mirroredMotionFrom(set, dir, isGameMotionName(of, 'idle'), (side) => side === set.base ? names.has(of)
+    const from = mirroredMotionFrom(set, dir, (side) => side === set.base ? names.has(of)
       : motions.some(({ settings, exclusion }) => !exclusion && settings.of === of && settings.dir === side))
     if (!from) continue
     const [side, source] = [DIRECTION_WORDS[dir], DIRECTION_WORDS[from]]
@@ -345,8 +345,10 @@ async function selectPixelBundle(asset: AssetHandle, version: VersionFile<unknow
   // comparison bundle (migration) carries what the game already had, so it is not held back.
   const standing = standsInGame(found.map(({ latest, settings }) => ({ name: settings.request.name, confirmed: !!latest, direction: !!settings.dir })), baseMotions(doc))
   if (requireStand && initialPoseBase(asset.meta.initialPose) === 't' && !standing) blockers.push(STAND_MISSING)
-  const armsOut = initialPoseBase(asset.meta.initialPose) === 't' && standing ? Object.keys(set?.drawn ?? {}).filter((dir) =>
-    !motions.some(({ settings, exclusion }) => !exclusion && settings.dir === dir && isGameMotionName(settings.of ?? '', 'idle'))) as Direction[] : []
+  const stands = (dir: Direction): boolean => dir === set?.base ||
+    motions.some(({ settings, exclusion }) => !exclusion && settings.dir === dir && isGameMotionName(settings.of ?? '', 'idle'))
+  const armsOut = set && initialPoseBase(asset.meta.initialPose) === 't' && standing
+    ? (Object.keys(set.drawn) as Direction[]).filter((dir) => !stands(dir) && !mirroredMotionFrom(set, dir, stands)) : []
   const standNote = armsOut.length ? `${armsOut.map((dir) => DIRECTION_WORDS[dir]).join(', ')} 방향은 「서 있기」 그림이 없어 게임에서 팔을 벌리고 섭니다.` : undefined
   // W56b: without a weapon part the grip falls back to the hand of the 「들고 있는 팔」.
   const rig = (rigDoc ?? doc).layers.find((layer): layer is RigPartLayer => layer.kind === 'rig-part')

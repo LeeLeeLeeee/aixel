@@ -215,12 +215,12 @@ export function nextAfterBasis(goal: CharacterGoal, steps: readonly CharacterSte
 
 /**
  * A direction with no confirmed motion of its own, which the game mirrors from a confirmed motion of the other side: its
- * 부위 are not left to make. A 대기 does not count, since the game stands in the direction's own picture.
+ * 부위 are not left to make. A 대기 does not count: the side's other motions are still to make.
  */
 export function sideMirrored(base: Direction, direction: Direction, motions: readonly MotionSummary[]): boolean {
   const has = (side: Direction): boolean => motions.some(({ name, version, direction: of }) =>
     version !== null && !standingName(of?.of ?? name) && (of?.dir ?? base) === side)
-  return !has(direction) && !!mirroredMotionFrom({ base, drawn: {}, flip: {} }, direction, false, has)
+  return !has(direction) && !!mirroredMotionFrom({ base, flip: {} }, direction, has)
 }
 
 /**

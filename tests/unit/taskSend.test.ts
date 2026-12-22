@@ -169,11 +169,11 @@ describe('게임에 보낼 판 미리 보기', () => {
       return { preview, walk: of(left), stand: of(idle) }
     }
     await set(['e', 'n', 'w'])
-    expect(await read()).toMatchObject({ walk: ['unconfirmed', undefined], stand: ['unconfirmed', undefined] })
+    expect(await read()).toMatchObject({ walk: ['unconfirmed', undefined], stand: ['mirrored', 'e'] })
     const right = await f.addMotion('걷기-e', { dir: 'e', of: '걷기' })
-    // 대기 on the left stands in the drawn left picture, so the right 대기 is not played there.
+    // 대기 too: the game mirrors the right 대기 before it stands in the drawn left picture (game-workbench 2aba5645).
     const { preview, ...both } = await read()
-    expect(both).toEqual({ walk: ['mirrored', 'e'], stand: ['unconfirmed', undefined] })
+    expect(both).toEqual({ walk: ['mirrored', 'e'], stand: ['mirrored', 'e'] })
     expect(preview.rows.find(({ id }) => id === left)?.exclusion?.reason).toBe('왼쪽은 오른쪽을 뒤집어 씀 · 확정 전 그림 있음')
     expect(preview.expectedVersions.stages).toHaveProperty(right.stageId)
     expect(preview.expectedVersions.stages).not.toHaveProperty(left)

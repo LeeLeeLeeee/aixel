@@ -21,7 +21,6 @@ import { poseWide, wideAsked, wideOf, widened } from './planCanvas'
 import { plannedFill } from './plannedFill'
 import { handEditedCuts, planChecks, planGround, planWithDraftTimes } from './plannedMotion'
 import { DIRECTION_WORDS, DIRECTIONS_STAGE, directionPartsLabel, directionPartsStage, mirroredMotionFrom, type Direction, type RigMotionPlan } from '../../shared/rig'
-import { isGameMotionName } from '../../shared/gameMotionNames'
 import type { RunWorker } from '../../shared/runs'
 import type { StageTarget } from '../../shared/stages'
 import { motionIdFor, outlineRule, rigConfigurationNumber, saveAssetMeta, type AssetHandle } from '../asset'
@@ -288,7 +287,7 @@ export async function listMotions(target: AssetTarget, options?: { resourceRoot:
   const copies = found.some(item => item.settings.model || item.settings.aiPlan?.pose) ? (await lookOf(asset)).copies : []
   const set = (await new StageStore<PixelDocument>(asset, DIRECTIONS_STAGE).latestVersion())?.document.directions
   const mirrored = ({ settings: { dir, of }, latest }: (typeof found)[number]): Direction | undefined =>
-    set && dir && of && !latest ? mirroredMotionFrom(set, dir, isGameMotionName(of, 'idle'), (side) => found.some((other) =>
+    set && dir && of && !latest ? mirroredMotionFrom(set, dir, (side) => found.some((other) =>
       !!other.latest && (side === set.base ? !other.settings.dir && other.settings.request.name === of : other.settings.dir === side && other.settings.of === of))) : undefined
   const motions = await Promise.all(found.map(async (item) => {
     const { stage, settings, latest: version } = item
