@@ -29,15 +29,31 @@ type HandPoints = Record<Hand, Point>
 /** Model hands nearer than this (키 단위) cannot tell whose the only hand in the picture is: it is the one in front. */
 const TOGETHER = 1 / 8
 
+/** The model's two hands and the drawn two lie the other way round for sure from this (cosine) on. */
+const OPPOSITE = -0.5
+
 /**
- * Each cut's hands on its drawing. `found` has no order and its names differ by run, so the model's layout says whose
- * each is. A hand not found keeps the model's place, moved as far as the drawing is off the model in the other cuts.
+ * Each cut's hands on its drawing. The finder lists the same hand first in every cut, and the model's layout over the whole
+ * motion says whose that is (W146): in one cut alone the drawn arms can lie across the model's. A cut clearly the other way
+ * round goes by the model, as one drawn again can be listed the other way. A hand not found keeps the model's place, moved
+ * as far as the drawing is off the model in the other cuts.
  */
 export function drawnHands(cuts: readonly { model: HandPoints; nearer: Hand; found?: readonly Point[] }[], height: number): HandPoints[] {
   const [left, right] = ARM_ENDS
   const minus = (a: Point, b: Point): Point => ({ x: a.x - b.x, y: a.y - b.y })
   const far = (a: Point, b: Point): number => (a.x - b.x) ** 2 + (a.y - b.y) ** 2
-  const taken = cuts.map(({ model, found = [] }): Partial<HandPoints> => {
+  /** How far the two hands found lie as the model's do with the first one the left: 1 the same way, -1 the other way round. */
+  const firstLeft = cuts.map(({ model, found }): number => {
+    if (found?.length !== 2) return 0
+    const [a, b] = [minus(model[left], model[right]), minus(found[0], found[1])]
+    return (a.x * b.x + a.y * b.y) / (Math.hypot(a.x, a.y) * Math.hypot(b.x, b.y) || 1)
+  })
+  const order = firstLeft.reduce((sum, way) => sum + way, 0) < 0 ? -1 : 1
+  const taken = cuts.map(({ model, found = [] }, i): Partial<HandPoints> => {
+    if (found.length === 2) {
+      const leftFirst = (firstLeft[i] * order < OPPOSITE ? -order : order) > 0
+      return { [left]: found[leftFirst ? 0 : 1], [right]: found[leftFirst ? 1 : 0] }
+    }
     const pairs = found.flatMap((a) => found.filter((b) => b !== a).map((b) => ({ [left]: a, [right]: b }) as HandPoints))
     const cost = (pair: HandPoints): number => far(pair[left], model[left]) + far(pair[right], model[right])
     return pairs.length ? pairs.reduce((best, pair) => cost(pair) < cost(best) ? pair : best) : {}
