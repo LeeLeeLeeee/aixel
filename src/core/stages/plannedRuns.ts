@@ -391,8 +391,9 @@ export async function completePlannedCli(
     }
   }
   const fits = Object.fromEntries(result.cuts.flatMap(c => c.redrawFit ? [[c.cutId, c.redrawFit] as const] : []))
+  const hands = Object.fromEntries(result.cuts.flatMap((c) => c.hands && placed.drawn.includes(c.cutId) ? [[c.cutId, c.hands] as const] : []))
   if (runId) await writeJsonAtomic(runRecordPath(prepared.stage, runId), {
-    checks: placed.checks, scale: { step: result.step, cellStep: result.cellStep }, drawn: placed.drawn,
+    checks: placed.checks, scale: { step: result.step, cellStep: result.cellStep }, drawn: placed.drawn, hands,
     ...(Object.keys(fits).length && { fits }),
     sheetHash: result.picture.hash, inputHash: result.inputHash, ...(floorWarnings.length && { floorWarnings })
   } satisfies RunRecord as unknown as JsonValue)
@@ -486,11 +487,16 @@ export async function acceptPlannedRun(prepared: PlannedPrepared, document: Pixe
     const taken = take.filter((id) => drew.has(id) && celKey(next, id))
     const handKept = run.rebase ? hand.filter((id) => !taken.includes(id)) : (settings.aiPlan.handKept ?? []).filter((id) => !taken.includes(id))
     const earlier = run.rebase ? Object.fromEntries(Object.entries(settings.aiPlan.drawn ?? {}).filter(([id]) => handKept.includes(id))) : settings.aiPlan.drawn
-    const { handKept: _old, fillRunId: previousFill, ...plan } = settings.aiPlan
+    const { handKept: _old, fillRunId: previousFill, hands: earlierHands = {}, ...plan } = settings.aiPlan
+    const hands = Object.fromEntries([
+      ...Object.entries(earlierHands).filter(([id]) => !taken.includes(id) && (!run.rebase || handKept.includes(id))),
+      ...Object.entries(record?.hands ?? {}).filter(([id]) => taken.includes(id))
+    ])
     const retryFit = take.some(id => record?.fits?.[id] && !drew.has(id) && !celKey(next, id))
     const fillRunId = retryFit ? runId : previousFill
     const nextSettings: MotionSettings = { ...settings, aiPlan: {
       ...plan, drawn: drawnKeys({ ...plan, drawn: earlier }, settings.request.loop, taken),
+      ...(Object.keys(hands).length > 0 && { hands }),
       ...(handKept.length > 0 && { handKept }),
       ...(!run.fill && !run.rebase && fillRunId && { fillRunId })
     } }

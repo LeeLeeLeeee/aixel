@@ -29,6 +29,22 @@ class PicturePixels(unittest.TestCase):
         spec.update(options)
         return pp.process(spec, picture if source is None else source, picture, Path(root.name))
 
+    def test_hands_land_on_the_drawn_hand(self):
+        """Two blue hands on a body, one of them found in two pieces: each middle is where its colour ends up."""
+        for steady in (None, {}):
+            sheet = np.zeros((640, 640, 4), np.uint8)
+            sheet[100:600, 220:420] = 200, 60, 50, 255
+            sheet[303:363, 423:483] = 40, 80, 220, 255
+            piece = lambda name, x, y, w, h: dict(id=name, part="hand", box=dict(x=x/640, y=y/640, width=w/640, height=h/640))
+            regions = [piece("a", 423, 303, 30, 60), piece("a", 453, 303, 30, 60), dict(id="face", part="face", box=dict(x=.4, y=.2, width=.1, height=.1))]
+            options = dict(steady=steady) if steady is not None else {}
+            cut = self.run_sheet(sheet, palette=dict(colors=["#c83c32", "#2850dc"]), **options,
+                                 cuts=[dict(cell=1, cutId="a", grounded=False, regions=regions)])["cuts"][0]
+            ys, xs = np.nonzero(np.array(Image.open(cut["draft"]))[..., 2] == 220)
+            (hand,) = cut["hands"]
+            self.assertLess(abs(hand["x"] - xs.mean() - .5), .6)
+            self.assertLess(abs(hand["y"] - ys.mean() - .5), .6)
+
     def test_common_period_local_phase_retains_both_eyes(self):
         sheet = np.array(Image.open(HERE / 'fixtures/picture-grid.png').convert("RGBA"))
         old, fit = pixel.block_mode(sheet[418:836, :418], 340/48, 0, 340/48, 0)

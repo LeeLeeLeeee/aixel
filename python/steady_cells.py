@@ -63,7 +63,7 @@ def best_offset(cells, patch, at, reach):
 
 
 def steady_cells(mapped, owner, colors, tw, th, head, patch, rules):
-    """The draft of one cut and `owner` moved with it. `patch`: the first cut's head, or None for that cut."""
+    """The draft of one cut, `owner` moved with it and that move (dy, dx). `patch`: the first cut's head, or None for that cut."""
     height, width = mapped.shape[:2]
     rgb = pixel.rgbs(colors).astype(int)
     packed = mapped[..., :3].astype(int) @ [65536, 256, 1]
@@ -119,7 +119,7 @@ def steady_cells(mapped, owner, colors, tw, th, head, patch, rules):
     draft = np.zeros((th, tw, 4), np.uint8)
     draft[cells >= 0] = np.c_[rgb[cells[cells >= 0]], np.full((cells >= 0).sum(), 255)]
     moved = np.pad(owner, margin)[margin + dy:margin + dy + height, margin + dx:margin + dx + width]
-    return draft, moved
+    return draft, moved, (dy, dx)
 
 
 def first_head(cells, head):
