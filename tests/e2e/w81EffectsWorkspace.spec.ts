@@ -30,6 +30,7 @@ import { RUN_IPC } from '../../src/shared/runs'
 import { STAGE_IPC, type StageTarget } from '../../src/shared/stages'
 import { pauseIpc } from './taskFixture'
 import { requirePrereqs } from './prereqs'
+import { pauseClock } from './pausedClock'
 
 requirePrereqs('python')
 
@@ -131,15 +132,19 @@ test('그림 이펙트 작업 화면에서 컷을 잠그고, 빈 컷을 받고, 
       await expect(heads).toHaveCount(4)
       await button('이음새 보기').click()
       await expect(page.getByRole('img', { name: '첫 컷 겹쳐 보기' })).toBeVisible()
-      await page.clock.install()
+      await pauseClock(page)
       await button('재생').click()
       const playback = page.locator('.ws-state')
+      await expect(playback).toHaveText('재생 중 · 컷 3')
+      // 컷 하나가 120ms. 프레임(16ms) 단위로 나아가므로 경계가 아니라 컷 가운데에서 본다.
+      await page.clock.runFor(60)
       await expect(playback).toHaveText('재생 중 · 컷 3')
       for (const cut of [4, 1, 2]) {
         await page.clock.runFor(120)
         await expect(playback).toHaveText(`재생 중 · 컷 ${cut}`)
       }
       await button('멈춤').click()
+      await page.clock.resume()
       await expect(page.getByRole('img', { name: '첫 컷 겹쳐 보기' })).toBeVisible()
       await button('이음새 보기').click()
       await expect(page.getByRole('img', { name: '첫 컷 겹쳐 보기' })).toHaveCount(0)
@@ -501,7 +506,7 @@ test('W85: 그림 이펙트에서 첫 컷 겹침만 끄고, 캐릭터 참고의 
       expect(await places()).toEqual(before)
 
       // 0.25배: 100ms 컷 하나가 400ms.
-      await page.clock.install()
+      await pauseClock(page)
       await button('재생').click()
       await expect(page.locator('.ws-state')).toHaveText('재생 중 · 컷 1')
       await page.clock.runFor(300)
@@ -510,6 +515,7 @@ test('W85: 그림 이펙트에서 첫 컷 겹침만 끄고, 캐릭터 참고의 
       await expect(page.locator('.ws-state')).toHaveText('재생 중 · 컷 2')
       expect(await places()).toEqual(before)
       await button('멈춤').click()
+      await page.clock.resume()
 
       // 고른 값은 옛 무대와 같은 preview.json에 남고, 다시 열어도 그대로.
       await expect.poll(async () => readPreview(root, asset.meta.assetId))
