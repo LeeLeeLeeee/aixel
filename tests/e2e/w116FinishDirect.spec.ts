@@ -336,26 +336,70 @@ for (const view of ['side', 'quarter'] as const satisfies readonly PropView[]) {
   })
 }
 
+/** 자세까지 만든 막대 아이템. 그림판의 한 변은 16px의 배수입니다. */
+async function poseItem(root: string, temp: string, size: 16 | 32 | 48) {
+  const { asset: holder } = await createCharacter(root, { name: '손', request: '막대를 드는 캐릭터', gameId: null })
+  const { asset } = await createKindAsset({ root, name: '막대', request: '손에 드는 막대', gameId: null,
+    settings: { kind: 'item', item: { size, held: true, madeFor: holder.meta.assetId } } })
+  const times = size / 16, image = blankImage(size, size)
+  for (let y = 7 * times; y < 9 * times; y++) for (let x = 2 * times; x < 13 * times; x++) {
+    const [row, column] = [Math.floor(y / times), Math.floor(x / times)]
+    if (row === 8) setPixel(image, x, y, DARK)
+    else if (column >= 5 && column <= 10) setPixel(image, x, y, RED)
+  }
+  const base = pixelDocument(size, size, [DARK, RED], await asset.blobs.put(encodePng(image), 'png'))
+  const touch = new StageStore<PixelDocument>(asset, '04-touch')
+  await touch.createDraft(base, 'human')
+  const pin = versionRef(asset, await touch.commitVersion('human'))
+  const item = new StageStore<PixelDocument>(asset, '05-item')
+  await item.createDraft({ ...base, finish: { kind: 'item', grip: { x: 3 * times, y: 8 * times } } }, 'human', { inputs: [pin], startedFrom: pin })
+  await item.commitVersion('human')
+  const target = { root, assetId: asset.meta.assetId, stageId: '06-poses' }
+  const prepared = await prepareStageRun({ worker: { type: 'app', job: 'script', name: '스크립트' }, target, task: { kind: 'stage' }, seenDraftHash: null })
+  const out = join(temp, 'run')
+  await mkdir(out)
+  await acceptPixelStage(prepared, await runPixelStage(prepared, out, { pythonPath }), 'w116-poses')
+  return new StageStore<PixelDocument>(asset, '06-poses')
+}
+
+for (const size of [32, 48] as const) test(`${size}px 아이템의 네 자세가 두 창 크기에서 겹치지 않는다`, async () => {
+  test.setTimeout(120_000)
+  const { temp, root } = await library('큰 아이템 자세')
+  try {
+    await poseItem(root, temp, size)
+    await withApp(root, temp, async (page) => {
+      await openAt(page, '막대', '자세')
+      await expect(page.locator('.fd-pose-picture > img')).toHaveCount(4)
+      const names = await page.locator('.fd-pose > figcaption').allTextContents()
+      for (const [width, height] of SIZES) {
+        await page.setViewportSize({ width, height })
+        await page.waitForTimeout(250)
+        if (shots) await page.screenshot({ path: join(shots, `06-자세-${size}px-${width}x${height}.png`) })
+        const wrong = await page.evaluate(() => {
+          const canvas = document.querySelector('.ws-canvas')!.getBoundingClientRect(), found: string[] = []
+          for (const kind of ['.fd-pose-picture', '.fd-pose-state', '.fd-pose > figcaption']) {
+            const boxes = Array.from(document.querySelectorAll(kind), (one) => one.getBoundingClientRect())
+            boxes.forEach((box, i) => {
+              if (box.left < canvas.left || box.right > canvas.right || box.top < canvas.top || box.bottom > canvas.bottom) found.push(`${kind} ${i} 화면 밖`)
+              if (i && box.left < boxes[i - 1].right) found.push(`${kind} ${i - 1}과 ${i} 겹침`)
+            })
+          }
+          return found
+        })
+        expect(wrong, `${size}px ${width}×${height}`).toEqual([])
+      }
+      await fits(page, `06-자세-${size}px-점`, names.flatMap((name) => [`${name} · 잡는 점 끌기`, `${name} · 끝점 끌기`]))
+    })
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
 test('네 자세의 잡는 점과 끝점을 그림 위에서 끌고, 없는 점을 끌어 놓는다', async () => {
   test.setTimeout(120_000)
   const { temp, root } = await library('자세 시험')
   try {
-    const { asset: holder } = await createCharacter(root, { name: '손', request: '막대를 드는 캐릭터', gameId: null })
-    const { asset } = await createKindAsset({ root, name: '막대', request: '손에 드는 막대', gameId: null,
-      settings: { kind: 'item', item: { size: 16, held: true, madeFor: holder.meta.assetId } } })
-    const base = pixelDocument(16, 16, [DARK, RED], await asset.blobs.put(encodePng(stick()), 'png'))
-    const touch = new StageStore<PixelDocument>(asset, '04-touch')
-    await touch.createDraft(base, 'human')
-    const pin = versionRef(asset, await touch.commitVersion('human'))
-    const item = new StageStore<PixelDocument>(asset, '05-item')
-    await item.createDraft({ ...base, finish: { kind: 'item', grip: { x: 3, y: 8 } } }, 'human', { inputs: [pin], startedFrom: pin })
-    await item.commitVersion('human')
-    const target = { root, assetId: asset.meta.assetId, stageId: '06-poses' }
-    const prepared = await prepareStageRun({ worker: { type: 'app', job: 'script', name: '스크립트' }, target, task: { kind: 'stage' }, seenDraftHash: null })
-    const out = join(temp, 'run')
-    await mkdir(out)
-    await acceptPixelStage(prepared, await runPixelStage(prepared, out, { pythonPath }), 'w116-poses')
-    const store = new StageStore<PixelDocument>(asset, '06-poses')
+    const store = await poseItem(root, temp, 16)
     const poses = async () => {
       const finish = (await store.readDraft()).document.finish
       if (finish?.kind !== 'poses') throw new Error('자세 값 없음')
