@@ -44,6 +44,7 @@ test('④ 라이브러리 시안에서 시작하면 원래 캐릭터의 몸 틀�
     for (const asset of [tori, plain]) await appendDesignCandidates({ root: lib.root, assetId: asset.meta.assetId, stageId: '01-design' }, [{ bytes: cand, tool: 'codex' }])
     await fixture.run(async (page, app) => {
       await openNewAsset(page)
+      await page.locator('#new-create-settings > summary').click()
       await page.locator('#new-profile').selectOption('w91')
       const body = (label: string) => page.getByRole('button', { name: label, exact: true })
       const goal = page.getByLabel('이 캐릭터의 목표')
@@ -65,7 +66,7 @@ test('④ 라이브러리 시안에서 시작하면 원래 캐릭터의 몸 틀�
       await expect(body('사람형 (두발)')).toHaveAttribute('aria-pressed', 'true')
       await expect(goal).toHaveValue('move')
       await expect(directions).toHaveValue('top-down')
-      await page.locator('details').filter({ has: directions }).locator('summary').click()
+      await page.locator('#new-size > summary').click()
       await shot(page, 'w91-04-토리-시안-방향')
       await body('사람형 (두발)').scrollIntoViewIfNeeded()
       await shot(page, 'w91-04-토리-시안-몸틀')

@@ -1220,7 +1220,8 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     assetPreview = <p className="hint">벽 세트를 고르면 문틀 벌의 시점과 한 칸 크기가 여기에 표시됩니다.</p>
   }
   if (!pixelCharacter && (selectedPicture || pasted) && normal) {
-    assetPreview = <>{selectedPicture ?? (settings?.kind !== 'item' && settings?.kind !== 'effect' && <img src={pasted?.preview} alt="붙여넣은 시작 그림" />)}{assetPreview}</>
+    assetPreview = <>{selectedPicture ?? (pasted && settings?.kind !== 'item' && settings?.kind !== 'effect' &&
+      <img src={pasted.preview} alt={pasted.from ? `시작 그림 · ${pasted.from.label}` : '붙여넣은 시작 그림'} />)}{assetPreview}</>
   }
 
   return (
