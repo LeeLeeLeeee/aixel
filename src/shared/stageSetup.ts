@@ -1,3 +1,4 @@
+import type { AssetViewpoint } from './mannequin'
 import type { CharacterGoal } from './characterTasks'
 import type { CharacterComposition, InitialPose } from './initialPose'
 import type { KindId } from './kinds'
@@ -118,7 +119,7 @@ export interface AixelStageSetupApi {
    * `size`: the canvas and character height the person typed; null or left out uses the profile or the defaults.
    * `profileVersion`: the profile version shown; a different one in the library refuses the request.
    */
-  createCharacter(input: { goal?: CharacterGoal; initialPose?: InitialPose; composition?: CharacterComposition; root: string; name: string; request: string; gameId: string | null; size?: CharacterSize | null; profileVersion?: number; palette?: PaletteRef | null; styleRef?: StyleRef | null; partRig?: RigBody; bodyPlan?: { id: string; version: number }; bodyExample?: string; directionSet?: DirectionSetName; mannequin?: boolean; mannequinReference?: boolean; assetInputs?: AssetInputChoice[]; startingPng?: Uint8Array; startingDesign?: LibraryDesignPick; sizeTimes?: number }): Promise<
+  createCharacter(input: { viewpoint?: AssetViewpoint; goal?: CharacterGoal; initialPose?: InitialPose; composition?: CharacterComposition; root: string; name: string; request: string; gameId: string | null; size?: CharacterSize | null; profileVersion?: number; palette?: PaletteRef | null; styleRef?: StyleRef | null; partRig?: RigBody; bodyPlan?: { id: string; version: number }; bodyExample?: string; directionSet?: DirectionSetName; mannequin?: boolean; mannequinReference?: boolean; assetInputs?: AssetInputChoice[]; startingPng?: Uint8Array; startingDesign?: LibraryDesignPick; sizeTimes?: number }): Promise<
     { ok: true; assetId: string; defaults: StageDefaults } | { ok: false; error: string }
   >
   mannequinReference(target: { root: string; assetId: string }, enabled?: boolean): Promise<{ ok: true; enabled: boolean } | { ok: false; error: string }>

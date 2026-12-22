@@ -12,6 +12,7 @@ import type { GameProfile } from '../../profile'
 import { StageStore } from '../../stage'
 
 export interface CreateEffectValuesInput {
+  viewpoint?: AssetMeta['viewpoint']
   name: string
   description?: string
   profile?: GameProfile | null

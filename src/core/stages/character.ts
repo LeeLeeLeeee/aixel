@@ -245,6 +245,7 @@ export function stageContextOf(asset: AssetHandle, def: StageDef): StageContext 
 }
 
 export interface CharacterRequest {
+  viewpoint?: AssetMeta['viewpoint']
   goal?: AssetMeta['goal']
   initialPose?: AssetMeta['initialPose']
   composition?: AssetMeta['composition']

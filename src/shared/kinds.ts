@@ -1,3 +1,4 @@
+import type { AssetViewpoint } from './mannequin'
 import type { StartShape } from './effects/params'
 /**
  * M6a 약속: 캐릭터 말고 종류(아이템, 소품, 이펙트). M6b(재질, 타일셋, 벽 세트)도 같은 표로 들어옵니다.
@@ -352,6 +353,8 @@ export interface KindExportFields {
 
 /** `createAsset` (stageSetup.ts) for the M6a kinds. Characters keep `createCharacter`. */
 export interface KindAssetRequest {
+  /** Item and effect viewpoint. Other kinds keep the view in their settings. */
+  viewpoint?: AssetViewpoint
   /** Saved with the material, then passed back when making the cover from that material. */
   coverPlan?: CoverPlan
   legacyCoverPlan?: true

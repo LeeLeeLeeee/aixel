@@ -392,14 +392,30 @@ export function defaultView(camera: 'side' | 'top-down' | 'quarter' | undefined,
   return { azimuth, elevation: camera === 'top-down' ? 50 : camera === 'quarter' ? 30 : 0 }
 }
 
-export type CharacterCamera = 'side' | 'top-down' | 'quarter'
+export const ASSET_VIEWPOINTS = ['side', 'top-down', 'quarter'] as const
+export type AssetViewpoint = (typeof ASSET_VIEWPOINTS)[number]
+export type CharacterCamera = AssetViewpoint
+
+type GameViewpoint = { camera?: AssetViewpoint; view?: 'side' | 'top' }
+
+export function isAssetViewpoint(value: unknown): value is AssetViewpoint {
+  return ASSET_VIEWPOINTS.some(viewpoint => viewpoint === value)
+}
+
+/** An asset without a saved viewpoint still uses the game camera and the legacy direction-set fallback. */
+export function assetViewpoint(
+  game: GameViewpoint | null | undefined,
+  asset?: { viewpoint?: AssetViewpoint; directionSet?: 'top-down' | 'quarter' }
+): AssetViewpoint {
+  return asset?.viewpoint ?? game?.camera ?? (game?.view === 'top' ? asset?.directionSet ?? 'top-down' : 'side')
+}
 
 /** M29/M10f: a top-down biped faces front. Keep s for legacy characters without a rig. */
 export function characterViewpoint(
-  game: { camera?: CharacterCamera; view?: 'side' | 'top' } | null | undefined,
-  meta: { partRig?: string; directionSet?: 'top-down' | 'quarter' }
+  game: GameViewpoint | null | undefined,
+  meta: { viewpoint?: AssetViewpoint; partRig?: string; directionSet?: 'top-down' | 'quarter' }
 ) {
-  const camera = game?.camera ?? (game?.view === 'top' ? meta.directionSet ?? 'top-down' : 'side')
+  const camera = assetViewpoint(game, meta)
   if (camera === 'side') return { camera, base: 'e', singleOnly: true } as const
   if (camera === 'quarter') return { camera, base: 'se', singleOnly: false } as const
   return { camera, base: !meta.partRig || meta.partRig === 'biped' ? 's' : 'e', singleOnly: false } as const
