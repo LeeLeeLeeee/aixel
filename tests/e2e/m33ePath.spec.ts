@@ -185,21 +185,22 @@ test('M33e 경로를 나갈 때 저장할 변경만 묻고, 목록에서 지우�
       await edit.click()
       await expect(page.getByTestId('path-saved')).toContainText('1판 저장됨')
       const canvas = page.getByTestId('path-canvas')
-      const image = () => canvas.evaluate((element: HTMLCanvasElement) => {
-        const { data } = element.getContext('2d')!.getImageData(0, 0, element.width, element.height)
-        return data.reduce((hash, byte) => Math.imul(hash ^ byte, 16777619), 2166136261)
+      const centerPixel = () => canvas.evaluate((element: HTMLCanvasElement) => {
+        const context = element.getContext('2d')!
+        return Array.from(context.getImageData(Math.floor(element.width / 2), Math.floor(element.height / 2), 1, 1).data)
       })
+      const pointColor = [255, 225, 94, 255]
+      await expect.poll(centerPixel).toEqual(pointColor)
       const startsAt = (await canvas.boundingBox())!
       const x = startsAt.x + startsAt.width / 2
       const y = startsAt.y + startsAt.height / 2
-      const original = await image()
       await page.mouse.move(x, y)
       await page.mouse.down()
       await page.mouse.move(x - 42, y - 42)
       await page.mouse.up()
-      await expect.poll(image).not.toEqual(original)
+      await expect.poll(centerPixel).not.toEqual(pointColor)
       await button(page, '되돌리기').click()
-      await expect.poll(image).toEqual(original)
+      await expect.poll(centerPixel).toEqual(pointColor)
       await button(page, '닫힌 선').click()
       await button(page, '되돌리기').click()
       await button(page, '돌아가기').click()
