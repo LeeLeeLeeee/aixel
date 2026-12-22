@@ -79,6 +79,7 @@ export function WorkspaceFrame(props: CharacterNavigation & {
   selectedCheck?: string | null
   onCheck?: (check: WorkspaceCheck) => void
   checkActions?: WorkspaceCommand[]
+  checkNote?: string | null
   onFixCheck?: () => void
   /** Told when the check list (or its 「검사 설정」) opens and closes: the kind marks the picked check's cells meanwhile. */
   onChecksOpen?: (open: boolean) => void
@@ -265,6 +266,7 @@ export function WorkspaceFrame(props: CharacterNavigation & {
               p.onCheck(hit)
               return true
             }} /></div>}
+            {p.checkNote ? <p className="ws-check-none" role="status">{p.checkNote}</p> : null}
             <div className="ws-pop-foot">
               {p.onFixCheck && p.checks.length > 0 ? <button type="button" className="ws-btn" onClick={() => {
                 setOpen(null)

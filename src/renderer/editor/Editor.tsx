@@ -2475,6 +2475,7 @@ export function Editor({
       onFixCheck={character?.legacyRig && !comparing ? fixRig : undefined}
       report={mapped && useOwnChecks ? report : null} recheck={recheck}
       checkActions={character?.checkActions ?? (!mapped && recheck ? [{ id: 'recheck', label: '다시 검사', run: recheck.onRun, disabledWhy: recheck.why ?? null }] : [])}
+      checkNote={character?.checkNote}
       undo={{ id: 'undo', label: '되돌리기', key: '⌘Z', run: undo, disabledWhy: comparing ? '비교 끄기 먼저' : view.canUndo ? null : '되돌릴 것 없음' }}
       redo={{ id: 'redo', label: '다시 하기', key: '⇧⌘Z', run: redo, disabledWhy: comparing ? '비교 끄기 먼저' : view.canRedo ? null : '다시 할 것 없음' }}
       history={<HistoryPanel rows={view.history} />}

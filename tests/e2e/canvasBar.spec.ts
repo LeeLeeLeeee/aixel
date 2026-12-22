@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { existsSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import { readCharacterTasks } from '../../src/core/stages/characterTasks'
@@ -413,5 +413,33 @@ test('B4 개선 결과가 없는 시안도 보이고, 판을 바꾸기 전에 �
     })
   } finally {
     await f.dispose()
+  }
+})
+
+test('W144 동작 검사를 못 하면 「다시 검사」 위에 까닭이 나오고, 다시 검사하면 사라진다', async () => {
+  const { fixture, assetId, open } = await tallCopy('W144 동작 검사', { keepMotions: true })
+  try {
+    const { library, userData } = fixture
+    const name = Object.keys((await openAsset(library, assetId)).meta.motions)[0]
+    const settings = join(userData, 'stage-settings.json')
+    const saved = await readFile(settings, 'utf8')
+    await open(async (page) => {
+      await page.getByRole('button', { name: '톨', exact: true }).first().click()
+      if (!(await tools(page).isVisible())) await openStage(page, name)
+      await expectMotion(page, name)
+      await page.locator('.ws-checks-btn').click()
+      const list = page.getByRole('dialog', { name: '검사 목록' })
+      const again = list.getByRole('button', { name: '다시 검사', exact: true })
+      await writeFile(settings, JSON.stringify({ ...JSON.parse(saved), pythonPath: '/nonexistent/python' }))
+      await again.click()
+      await expect(list.getByText('검사 실패 · 그림 도구(Pillow, NumPy)가 있는 Python이 필요합니다.', { exact: true })).toBeVisible({ timeout: 20_000 })
+      await writeFile(settings, saved)
+      await again.click()
+      await expect.poll(() => page.evaluate(async ({ root, assetId }) => (await window.aixelRuns.assetRuns(root, assetId))[0].state,
+        { root: library.root, assetId }), { timeout: 30_000 }).toBe('done')
+      await expect(list.getByText(/검사 실패/)).toHaveCount(0)
+    })
+  } finally {
+    await fixture.dispose()
   }
 })

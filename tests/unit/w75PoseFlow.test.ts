@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RunRigSnapshot } from '../../src/shared/runs'
 import type { StageCheck, StageGraph, StageView } from '../../src/shared/stages'
 import { StageSettingsProvider } from '../../src/renderer/common/StageSettings'
-import { recheckAfterAccept } from '../../src/renderer/stage/useStageChecks'
+import { checkFailure, recheckAfterAccept } from '../../src/renderer/stage/useStageChecks'
 import { partRunMarks } from '../../src/renderer/stage/Picture'
 import { runLockWhy, taskActionWords } from '../../src/renderer/stage/words'
 import { PoseParts } from '../../src/renderer/stage/tasks/PoseParts'
@@ -185,5 +185,28 @@ describe('poseflow 리뷰 — 자세 확인의 단추', () => {
     const html = screen([touch, model, joints, stale], task({ confirmHash: null }), null, true)
     expect(html).toContain('>다시 검사</button>')
     expect(html.indexOf('>다시 검사</button>')).toBeLessThan(html.indexOf('>자세 확인 확정</button>'))
+  })
+})
+
+describe('W144 「다시 검사」 옆의 실패한 까닭', () => {
+  const failed = (detail: string | null, state = 'failed'): RunView =>
+    ({ state, failure: { reason: '단계 스크립트가 실패했습니다.', detail } } as RunView)
+
+  it('무엇이 막았는지 첫 문장만 말한다', () => {
+    expect(checkFailure(failed('그림 도구(Pillow, NumPy)가 있는 Python이 필요합니다. 「설정」에서 고르세요.')))
+      .toBe('검사 실패 · 그림 도구(Pillow, NumPy)가 있는 Python이 필요합니다.')
+  })
+
+  it('프로그램이 남긴 글은 그대로 옮기지 않는다', () => {
+    for (const detail of [null, 'Traceback (most recent call last):\nValueError: bad']) {
+      expect(checkFailure(failed(detail))).toBe('검사 실패 · 단계 스크립트가 실패했습니다.')
+    }
+  })
+
+  it('편집에 밀려난 검사와 끝난 검사는 실패로 말하지 않는다', () => {
+    for (const detail of ['검사하는 사이 리그 작업본이 바뀌었습니다', '검사하는 사이 방향 작업본이 바뀌었습니다',
+      '실행 중에 손질본이 바뀌어 결과를 넣지 않았습니다.']) expect(checkFailure(failed(detail))).toBeNull()
+    expect(checkFailure(failed(null, 'done'))).toBeNull()
+    expect(checkFailure(null)).toBeNull()
   })
 })

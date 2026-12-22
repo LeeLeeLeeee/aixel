@@ -7,6 +7,7 @@ import { checkSuperseded } from '../../shared/checkSuperseded'
 import { checkKey, numberChecks, type NumberedCheck } from './Cards'
 import type { Mark } from './Picture'
 import type { CleanRule, StageTraits } from './stageModel'
+import { failureWords } from './todoRows'
 import { errorText } from './useRunReview'
 import { isEnded, sheetCell } from './words'
 
@@ -28,6 +29,17 @@ export function checksStale(stage: StageView): boolean {
  */
 export function recheckAfterAccept(stage: StageView, rig: boolean): string | null {
   return rig && stage.draft && checksStale(stage) ? stage.draft.documentHash : null
+}
+
+/**
+ * Why the app's last check could not run, in one line beside 다시 검사: the first sentence of what stopped it (the run's
+ * own reason only says that the script failed). Null for a check that an edit replaced: that is no failure.
+ */
+export function checkFailure(run: RunView | null | undefined): string | null {
+  if (run?.state !== 'failed' || checkSuperseded(run.failure?.detail)) return null
+  const reason = run.failure?.reason || '까닭을 남기지 않았습니다.'
+  const words = failureWords(run.failure?.detail, null, reason).reason
+  return `검사 실패 · ${words.split(/(?<=\.)\s|\n/)[0]}`
 }
 
 /** 다시 검사 beside the check list: why it is off (or null), the last failed check run, and the press. */
@@ -108,7 +120,7 @@ export function useStageChecks({ stage, traits, firstRun, sameAsLatest, runs, ta
   // 다시 검사 also on finishing stages (05, 06): their 마무리 검사 row says 「다시 검사 필요」 once the draft changed.
   const recheck = !traits.directions && (stage.def.editable || KIND_JUDGED_STAGES.includes(stage.def.id)) && stage.checks && !firstRun ? {
     why: checking ? '검사 중' : busy ? '보내는 중' : !stage.draft ? '작업본 없음' : !stale ? '검사 최신' : null,
-    note: !checking && checkRun?.state === 'failed' && !checkWasSuperseded ? `검사 실패${checkRun.failure?.reason ? ` · ${checkRun.failure.reason}` : ''}` : null,
+    note: checking ? null : checkFailure(checkRun),
     onRun: () => void runCheck()
   } : null
   const startCheck = async (review: RunChoice | null, draftHash: string): Promise<void> => {

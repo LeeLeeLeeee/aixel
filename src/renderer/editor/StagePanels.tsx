@@ -4,7 +4,7 @@ import type { EditorTarget } from '../../shared/editor'
 import type { Proposal, StageCheck, StageView } from '../../shared/stages'
 import { rowOffKey, settingByKey } from '../../shared/checkSettings'
 import { isEnded } from '../stage/words'
-import { checksStale } from '../stage/useStageChecks'
+import { checkFailure, checksStale } from '../stage/useStageChecks'
 import type { RunView } from '../../shared/runs'
 import { KIND_JUDGED_STAGES } from '../../shared/kinds'
 import { DIRECTIONS_STAGE } from '../../shared/rig'
@@ -68,7 +68,7 @@ export function useEditorRecheck(stage: StageView | null, runs: RunView[], targe
   const stale = checksStale(stage) || draftHash !== stage.draft?.documentHash
   return {
     why: checking ? '검사 중…' : sending ? '보내는 중…' : !draftHash ? '검사할 작업본 없음' : !stale ? '검사 값 모두 지금 작업본 것' : null,
-    note: error ?? (!checking && checkRun?.state === 'failed' ? `실행 ${checkRun.number} 검사 실패 · ${checkRun.failure?.reason ?? '까닭 없음'}` : null),
+    note: error ?? (checking ? null : checkFailure(checkRun)),
     onRun: () => {
       if (!draftHash || sending) return
       setSending(true)
