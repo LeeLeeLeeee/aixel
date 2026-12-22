@@ -1,5 +1,5 @@
 import { configurationRoot } from '../asset'
-import { compositionRule, initialArmAngles, isArmPose, isPortrait, portraitView, poseGuide } from '../../shared/initialPose'
+import { compositionRule, initialArmAngles, isArmPose, isPortrait, portraitView, poseGuide, preserveCharacterComposition } from '../../shared/initialPose'
 import materialPattern from '../../../resources/rules/materialPattern.json'
 import { minMaterialMotifPixels } from '../kinds/materialDensity'
 import { CodedError, knownErrorCode, PAINTED_SIZE_ERROR } from '../errorCauses'
@@ -214,6 +214,7 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
   let guideName: string = isDirectionParts(ctx.id) ? PARTS : ctx.id
   if (ctx.id === DESIGN && (kindRequest || tile)) guideName = `01-${(kindRequest ?? tile)!.settings.kind}`
   else if (ctx.id === PIXEL && tileGuide) guideName = `02-pixel-${tileGuide}`
+  else if (ctx.id === PIXEL && isPortrait(ctx.asset.meta.composition)) guideName = '02-pixel-portrait'
   else if (ctx.id === TOUCH && (tileGuide === 'tiles' || tileGuide === 'wall')) guideName = `04-touch-${tileGuide}`
   // W95: a box wall asks for its material only (a repeating swatch); its pieces are composed by the app.
   const wall = guideName === '01-wall' && tile?.settings.kind === 'wall' ? tile.settings.wall : null
@@ -655,7 +656,7 @@ function stagePrompt(ctx: StageContext, { guide, spec, tile, design, task, reaso
       : null
   const motif = motifTileSize === null ? '' : materialPattern.request.replace('{pixels}', String(minMaterialMotifPixels(motifTileSize)))
   return [guide, `에셋 요청 글\n${spec.request}`, spec.profile?.style ? `게임 그림체\n${spec.profile.style}` : '',
-    canvas, palette, motif, work, scope, rigScope].filter(Boolean).join('\n\n')
+    canvas, palette, motif, !design && preserveCharacterComposition(composition), work, scope, rigScope].filter(Boolean).join('\n\n')
 }
 
 /**
@@ -1077,7 +1078,7 @@ function validatePixelOutput(image: Rgba, palette: string[], inputPalette: strin
 
 async function checkedKindPixelizationInput(prepared: PreparedStageRun) {
   const { ctx } = prepared
-  if (ctx.id !== PIXEL || prepared.aiDraft?.from !== 'document' || isCharacterPixelStage(ctx)) return null
+  if (ctx.id !== PIXEL || prepared.aiDraft?.from !== 'document') return null
   const { kindPixelization: taken } = await readPinned(ctx.asset, prepared.inputs[0])
   if (!taken) return null
   const kind = await readKindPixelization(ctx.asset)
@@ -1128,7 +1129,8 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   }
   await mkdir(runDir, { recursive: true })
   const fromDesign = !options.tileRepair && ctx.id === PIXEL && prepared.aiDraft?.from === 'document'
-  if (fromDesign && isCharacterPixelStage(ctx)) {
+  const kindInput = options.tileRepair ? null : await checkedKindPixelizationInput(prepared)
+  if (fromDesign && !kindInput && isCharacterPixelStage(ctx)) {
     const input = prepared.inputs[0]
     const { candidateId } = await readPinned(ctx.asset, input)
     const { task } = prepared
@@ -1139,7 +1141,6 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
     const { bytes, image, palette, checks, proposals, skipped } = converted
     return { document: pixelDocument(image.width, image.height, palette, await ctx.asset.blobs.put(bytes, 'png')), checks, proposals, skipped }
   }
-  const kindInput = options.tileRepair ? null : await checkedKindPixelizationInput(prepared)
   if (kindInput) {
     const { taken, kind } = kindInput
     const bytes = await ctx.asset.blobs.get(taken.result)
@@ -1814,7 +1815,9 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string) 
   }
   const painted = prepared.task.kind === 'redo' && prepared.task.redo.kind === 'painted'
   const composition = asset.meta.composition
-  if (composition) rules.push(compositionRule(composition))
+  if (composition && (asset.meta.partRig === 'biped' || isPortrait(composition) || composition.face !== 'visible')) {
+    rules.push(compositionRule(composition))
+  }
   if (asset.meta.kind === 'character' && !painted && !isPortrait(composition)) {
     if (design.mannequinReference) {
       const plan = assetBodyPlan(asset.meta)
@@ -1824,9 +1827,9 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string) 
     } else {
       const camera = requestCamera(spec, asset.meta)
       const { initialPose, partRig, bodyPlan } = asset.meta
-      // A free-text revision can replace the pose. Do not give it a conflicting preset.
+      // A free-text revision replaces the preset, but an edited pose remains a guide unless the reason overrides it.
       if (!initialPose) rules.push(standardDesignPoseRule(camera, composition))
-      else if (prepared.task.kind !== 'redo' || !prepared.task.redo.reason?.trim()) {
+      else if (isArmPose(initialPose) || prepared.task.kind !== 'redo' || !prepared.task.redo.reason?.trim()) {
         rules.push(poseGuide(initialPose, camera, partRig, bodyPlan?.id, composition).prompt)
         if (isArmPose(initialPose)) {
           const ref = assetBodyPlan(asset.meta)
@@ -1835,6 +1838,9 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string) 
           const view = await characterView(asset)
           await addReference('끌어 정한 팔 자세', 'arm-pose.png', drawPoseGuidePng(plan, view, initialArmAngles(plan, view, initialPose)))
           rules.push(`${basename(refs[refs.length - 1].file)}의 시점과 팔 자세를 따릅니다. 가이드의 부위 색과 네모난 모양은 그림에 옮기지 않습니다.`)
+          if (prepared.task.kind === 'redo' && prepared.task.redo.reason?.trim()) {
+            rules.push('고칠 이유가 자세 변경을 요청하면 그 이유를 가이드보다 우선합니다.')
+          }
         }
       }
     }
@@ -1946,7 +1952,7 @@ export async function readDesignOutputs(
     }
     if (original && redo?.kind === 'painted') {
       if ((image.width !== original.width || image.height !== original.height) &&
-        (!design.edge || image.width * original.height !== image.height * original.width)) {
+        image.width * original.height !== image.height * original.width) {
         throw new CodedError(PAINTED_SIZE_ERROR, 'painted-size')
       }
       const aligned = resize(image, original.width, original.height, true)

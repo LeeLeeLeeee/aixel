@@ -222,7 +222,7 @@ export async function switchRigConfiguration(
         const disk = parseAssetMeta(await readJson(path))
         const current = { ...asset, meta: disk }
         if (!('restore' in change)) {
-          fields = { ...fields, directionSet: disk.directionSet, heldArm: fields.partRig === 'biped' ? disk.heldArm : undefined }
+          fields = { ...fields, directionSet: disk.directionSet, composition: disk.composition, heldArm: fields.partRig === 'biped' ? disk.heldArm : undefined }
           if (change.reuseBasis) {
             const touch = await new StageStore<PixelDocument>(current, TOUCH).latestVersion()
             const nextBase = characterViewpoint(await directionDefaults(current), fields).base

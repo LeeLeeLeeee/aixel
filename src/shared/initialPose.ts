@@ -28,6 +28,10 @@ export function isArmPose(pose?: InitialPose): pose is ArmInitialPose {
   return typeof pose === 'object' && 'angles' in pose
 }
 
+export function initialPoseBase(pose?: InitialPose): ArmInitialPose['base'] | undefined {
+  return typeof pose === 'string' ? pose : isArmPose(pose) ? pose.base : undefined
+}
+
 export function initialArmAngles(plan: MannequinTemplate, view: MannequinFit['view'], pose: ArmInitialPose): MannequinPose {
   return { ...initialDrawPose(plan, view, pose.base === 't'), ...pose.angles }
 }
@@ -64,14 +68,26 @@ export function portraitView(composition?: CharacterComposition) {
 }
 
 export function compositionRule(composition: CharacterComposition): string {
-  const { range, face } = composition
+  const { range } = composition
   const crop = range === 'full' ? '머리부터 발끝까지 전신을 한 화면에 담습니다.'
     : range === 'upper' ? '머리부터 허리까지 상반신만 담습니다. 허리 아래와 바닥은 화면 밖입니다.'
     : '머리와 얼굴이 있을 자리만 크게 담습니다. 어깨 아래와 몸통, 팔다리, 바닥은 화면 밖입니다.'
-  const features = face === 'visible' ? '시점에서 보이는 얼굴 특징을 읽을 수 있게 그립니다.'
+  return [portraitView(composition)?.direction, crop, faceRule(composition.face)].filter(Boolean).join('\n')
+}
+
+function faceRule(face: CharacterComposition['face']): string {
+  return face === 'visible' ? '시점에서 보이는 얼굴 특징을 읽을 수 있게 그립니다.'
     : face === 'covered' ? '가림막이나 장비로 얼굴 전체를 가립니다. 눈, 코, 입을 드러내지 않습니다.'
     : '머리 모양은 그대로 그리고 눈, 코, 입과 얼굴 무늬를 그리지 않습니다. 요청 글에서 머리도 없다고 명시한 경우에는 머리를 그리지 않습니다.'
-  return [portraitView(composition)?.direction, crop, features].filter(Boolean).join('\n')
+}
+
+export function preserveCharacterComposition(composition?: CharacterComposition): string {
+  if (!composition) return ''
+  const crop = composition.range === 'upper' ? '원본에 담긴 상반신의 범위만 유지합니다.'
+    : composition.range === 'face' ? '원본에 담긴 머리와 얼굴 자리의 범위만 유지합니다.' : ''
+  const rule = [portraitView(composition)?.direction, crop, (crop || composition.face !== 'visible') && faceRule(composition.face)]
+    .filter(Boolean).join('\n')
+  return rule ? `현재 캐릭터의 그릴 범위와 얼굴 설정을 유지합니다. 아래 규칙을 다른 그림 지시보다 우선합니다.\n${rule}` : ''
 }
 
 export type PoseChoice = 't' | 'down' | 'custom'

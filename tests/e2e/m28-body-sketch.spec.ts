@@ -307,3 +307,52 @@ test('L12 몸 그림 후보를 읽고 폭을 고친 몸 틀로 캐릭터의 모�
     await rm(temp, { recursive: true, force: true })
   }
 })
+
+test('실제 정면 몸 그림의 뒤바뀐 좌우 이름으로 몸 틀을 열어도 부위 이름이 맞는다', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-front-sketch-'))
+  try {
+    const root = join(temp, 'lib'), bin = join(temp, 'bin'), userData = join(temp, 'user')
+    await createLibrary(root, '정면 몸 틀')
+    await mkdir(bin)
+    await mkdir(userData)
+    await writeJsonAtomic(join(userData, 'stage-settings.json'), { pythonPath: process.env.AIXEL_TEST_PYTHON ?? null, agyDraw: false })
+    await writeFile(join(bin, 'codex'), '#!/bin/sh\nexec node "$AIXEL_SKETCH_TEST_CLI" "$@"\n', { mode: 0o755 })
+    const fixture = resolve('tests/fixtures/body-sketch/human-front')
+    const app = await electron.launch({
+      args: ['.', '--user-data-dir=' + userData],
+      env: {
+        ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
+        AIXEL_LIBRARY: root, PATH: bin + ':' + (process.env.PATH ?? ''),
+        AIXEL_SKETCH_TEST_CLI: resolve('tests/fixtures/fake-cli.mjs'),
+        FAKE_PLAN: JSON.stringify({ sketch: [{ png: fixture + '.png', json: fixture + '.json' }] })
+      }
+    })
+    try {
+      const page = await app.firstWindow()
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
+      await button('그림으로 새 몸 틀').click()
+      const form = page.getByRole('form', { name: '몸 그림 요청' })
+      await form.getByLabel('몸 틀 이름').fill('사람형 우체부')
+      await form.getByLabel('몸 설명').fill('정면에서 보는 우체부')
+      await button('사람형 · 정면 T자').click()
+      await button('1장').click()
+      await button('몸 그림 요청').click()
+      const choices = page.getByRole('region', { name: '몸 그림 후보' })
+      const candidate = choices.getByRole('radio', { name: '실행 1 후보 1 고르기', exact: true })
+      await expect(candidate).toBeEnabled({ timeout: 20_000 })
+      await candidate.check()
+      await button('이 그림으로 몸 틀 초안').click()
+      await expect(page.getByRole('heading', { name: '몸 틀 · 편집기' })).toBeVisible()
+      const parts = page.getByRole('navigation', { name: '부위 나무' })
+      for (const label of ['위팔', '아래팔', '손', '위다리', '아래다리', '발']) {
+        await expect(parts.getByRole('button', { name: label + ' (좌우)', exact: true })).toBeVisible()
+      }
+      await expect(parts).not.toContainText(/왼쪽|오른쪽/)
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})

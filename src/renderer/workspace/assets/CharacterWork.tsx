@@ -1,3 +1,4 @@
+import { initialPoseBase } from '../../../shared/initialPose'
 import { isGameMotionName } from '../../../shared/gameMotionNames'
 import { useGameInfo } from '../../stage/StageScreen'
 import { rigChainInfo, RigChainQuestion, useRigChain, useRigChainBehind } from '../../stage/RigChainCard'
@@ -1091,7 +1092,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
     const directionMotion = list.motions.find((m) => m.direction && m.stageId === (directStage ?? motionStage))
     const map = characterSteps({ ...tasks, goal }, directionMotion ? [...motions, directionMotion] : motions, running, {
       directionStageId: directStage ?? undefined,
-      initialStandRequired: 'initialPose' in tasks && tasks.initialPose === 't',
+      initialStandRequired: 'initialPose' in tasks && initialPoseBase(tasks.initialPose) === 't',
       ...(picked && { record: redraw.view?.candidates[picked], skipped: sessionStorage.getItem(designSourceKey(root, assetId, picked)) === 'skipped' })
     })
     const directionInput = tasks.graph.stages.find((s) => s.id === DIRECTIONS_STAGE)?.inputs[0]
@@ -1108,7 +1109,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
       ...Object.entries(designTabs(tab('design'), root, assetId)),
       ['blocks', { open: () => { setSendOpen(false); setPlace({ kind: 'blocks' }) } }],
       ['directions', { open: () => { setSendOpen(false); openStage(DIRECTIONS_STAGE) }, disabledWhy: !tasks.graph.directionSet ? mapWords.absent : !directionReady ? directionInput === PARTS ? mapWords.bodyFirst : mapWords.touchFirst : null }],
-      ['stand', tasks.initialPose === 't' ? { open: openStanding, disabledWhy: standWhy } : { disabledWhy: mapWords.stand }],
+      ['stand', initialPoseBase(tasks.initialPose) === 't' ? { open: openStanding, disabledWhy: standWhy } : { disabledWhy: mapWords.stand }],
       ['import', { disabledWhy: mapWords.import }]
     ])
     if (standing) actions.set(standing.stageId, { open: openStanding })
@@ -1315,7 +1316,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
     const done: WorkspaceCommand = joints ? { id: 'pose', label: mapped ? '부위로' : '자세 확인으로', run: () => setPlace({ kind: 'pose' }),
       disabledWhy: legacyRig && !posePrepared ? '저장된 부위 없음' : busy ?? (poseReading || editorAhead ? '자세 읽는 중' : null) }
       // W89 a1: the pose confirmed and the other directions not drawn yet: 방향 그림 (07) is the next work.
-      : mapped && poseConfirmed && tasks.initialPose === 't' && !standing?.version ? standCommand
+      : mapped && poseConfirmed && initialPoseBase(tasks.initialPose) === 't' && !standing?.version ? standCommand
       : poseConfirmed && directionsToDraw(tasks) ? { id: 'directions', label: '방향 그림', run: () => openStage(DIRECTIONS_STAGE) }
       : motions.length === 0 ? { id: 'first', label: '첫 동작 만들기', run: () => setPlace({ kind: 'new', name: '걷기' }) }
         : { id: 'motion', label: `${motions[0].name} 열기`, run: () => openMotion(motions[0].stageId) }

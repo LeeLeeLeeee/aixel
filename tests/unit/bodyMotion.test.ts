@@ -41,12 +41,21 @@ describe('M50 기본 동작이 모형 자세를 지킵니다', () => {
     const fit = { ...modelFit('humanoid', 270), rest: { 'arm_l_up.spread': 71, 'arm_r_up.spread': 103, 'leg_l_up.spread': 8 } }
     const armsOut = motionFit(fit, 't')
     expect(armsOut.rest).toEqual(fit.rest)
+    expect(motionFit(fit, { base: 't', angles: fit.rest })).toEqual(armsOut)
     const [first, second] = Object.keys(walk.keys)
     const keys = { ...walk.keys, [first]: { ...walk.keys[first], pose: { ...walk.keys[first].pose, 'arm_l_up.spread': 45 } } }
     const out = motionForBody({ ...walk, keys }, armsOut)
     expect(out.keys[first].pose).toMatchObject({ 'arm_l_up.spread': 45, 'arm_r_up.spread': 0, 'leg_l_up.spread': 8 })
     expect(out.keys[second].pose['arm_l_up.spread']).toBeUndefined()
     expect(motionFit(fit, 'down')).toBe(fit)
+    const asymmetric = { ...fit, rest: { ...fit.rest, 'arm_r_up.spread': 30 } }
+    const draggedDown = motionFit(asymmetric, { base: 'down', angles: asymmetric.rest })
+    expect(draggedDown.rest).toEqual(asymmetric.rest)
+    const walking = motionForBody(walk, draggedDown)
+    walking.cuts.forEach((_, i) => {
+      expect(cutPose(walking, i)['arm_l_up.spread'] ?? 0).toBe(0)
+      expect(cutPose(walking, i)['arm_r_up.spread']).toBe(30)
+    })
     expect(motionFit(fit, { description: '횃불을 든다' })).toBe(fit)
     const four = modelFit('quadruped', 270)
     expect(motionFit(four, 't')).toBe(four)

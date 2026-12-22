@@ -1,4 +1,6 @@
 import type { KindPixelizationSize, PixelizationRequest, StyleImageRef } from '../../shared/styles'
+import { isPortrait } from '../../shared/initialPose'
+import { readCharacterSpec } from './character'
 import { outlineRule, type AssetHandle } from '../asset'
 import { hashJson } from '../hash'
 import { readKindRequest } from './kinds'
@@ -16,7 +18,18 @@ export interface KindPixelizationPin {
 }
 
 export async function readKindPixelization(asset: AssetHandle) {
-  if (asset.meta.method !== 'pixel' || !['item', 'prop', 'effect'].includes(asset.meta.kind)) return null
+  if (asset.meta.method !== 'pixel') return null
+  if (asset.meta.kind === 'character') {
+    const { composition } = asset.meta
+    if (!isPortrait(composition)) return null
+    const { defaults, palette } = await readCharacterSpec(asset)
+    const targetSize: KindPixelizationSize = { ...defaults.canvas, kind: 'character' }
+    const fit = 'object' as const
+    const settingsHash = hashJson({ targetSize, fit, composition, outline: outlineRule(asset.meta),
+      palette: defaults.palette, maxColors: defaults.maxColors, paletteRef: palette })
+    return { targetSize, settingsHash, defaults, fit, palette }
+  }
+  if (!['item', 'prop', 'effect'].includes(asset.meta.kind)) return null
   const request = await readKindRequest(asset)
   if (!request || request.settings.kind !== asset.meta.kind ||
       (request.settings.kind === 'effect' && request.layered)) return null

@@ -1,4 +1,4 @@
-import { isArmPose } from '../../shared/initialPose'
+import { isArmPose, isPortrait } from '../../shared/initialPose'
 import { configurationRoot } from '../asset'
 import { activePoseInputs, POSE_GUIDE_RECUT, POSE_TASK_CONFIRM_WHY, poseGuidesChanged, readPoseBaseline, resolveStageSource } from './taskInputs'
 import type { PoseDraftInputs } from '../stage'
@@ -1304,7 +1304,8 @@ export async function confirmStage(target: StageTarget, seenHash: string, note?:
   }
   const ctx = await stageContext(target)
   await graphLock(ctx.asset, async () => {
-    const kindDesign = ctx.id === DESIGN && ctx.asset.meta.kind !== 'character' && ctx.asset.meta.method === 'pixel'
+    const kindDesign = ctx.id === DESIGN && ctx.asset.meta.method === 'pixel' &&
+      (ctx.asset.meta.kind !== 'character' || isPortrait(ctx.asset.meta.composition))
     if (!take) {
       const latest = kindDesign ? await store(ctx).latestVersion() : null
       return confirmPixelStageInLock(ctx, seenHash, note, Boolean(latest?.kindPixelization))
