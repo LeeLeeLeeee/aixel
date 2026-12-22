@@ -29,10 +29,11 @@ for (const camera of ['side', 'top-down', 'quarter'] as const) {
         await next.click()
         const screen = page.locator('.motion-pose')
         await expect(screen).toContainText('걷기 / 자세')
-        const chips = screen.locator('nav > button').filter({ hasText: /^[a-z]+ ·/ })
-        const dirs = camera === 'side' ? ['e', 'w'] : camera === 'top-down' ? ['s', 'e', 'n', 'w'] : ['se', 'ne', 'sw', 'nw']
+        const chips = screen.locator('nav > button').filter({ hasText: /^(오른쪽|왼쪽|아래쪽|위쪽)/ })
+        const dirs = camera === 'side' ? ['오른쪽', '왼쪽'] : camera === 'top-down'
+          ? ['아래쪽(정면)', '오른쪽', '위쪽(뒷면)', '왼쪽'] : ['오른쪽 아래', '오른쪽 위', '왼쪽 아래', '왼쪽 위']
         await expect(chips).toHaveCount(dirs.length)
-        expect((await chips.allTextContents()).map(t => t.split(' ')[0])).toEqual(dirs)
+        expect((await chips.allTextContents()).map(t => t.split(' · ')[0])).toEqual(dirs)
         await expect(chips.last()).toContainText('뒤집기')
         await expect(screen.locator('.mp-dot').first()).toBeVisible()
         await expect(screen.locator('.mp-images img').first()).toBeVisible({ timeout: 30000 })
