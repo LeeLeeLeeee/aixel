@@ -6,9 +6,10 @@ import {
 } from '../shared/mannequinLibrary'
 import { motionFit } from '../shared/bodyMotion'
 import { previewFit, type MotionDoc } from '../shared/mannequinMotion'
+import { characterRows, rowCuts } from '../shared/motionSheetRows'
 import { openAsset } from '../core/asset'
 import { listAssetIds, openLibrary, type Library } from '../core/library'
-import { actLibraryDoc, listMannequinLibrary, openLibraryDoc, removeLibraryDoc, startMotion, startPoseSet } from '../core/mannequinLibrary'
+import { actLibraryDoc, copyMotion, listMannequinLibrary, openLibraryDoc, removeLibraryDoc, startBasicMotion, startMotion, startPoseSet } from '../core/mannequinLibrary'
 import { motionSheet, sheetClashes, writeMotionSheet } from '../core/mannequinSheet'
 import { actBodyPlan, listBodyPlans, openBodyPlan, readBodyPlanSketchSource, startBodyPlan } from '../core/bodyPlanLibrary'
 import { usePlanForCharacter } from '../core/bodyPlanCharacter'
@@ -16,6 +17,7 @@ import type { PixelDocument } from '../core/methods/pixel/document'
 import { mannequinLayer } from '../core/methods/pixel/mannequin'
 import { weaponBoneOf } from '../core/methods/pixel/modelPose'
 import { PARTS } from '../core/stages/character'
+import { poseContext } from '../core/stages/motionPose'
 import { rigLayer } from '../core/stages/rigStages'
 import type { AssetHandle } from '../core/asset'
 import { StageStore, type VersionFile } from '../core/stage'
@@ -73,7 +75,12 @@ async function saveSheet(lib: Library, id: string, request: SheetRequest): Promi
   const view3d = { azimuth, elevation: request.elevation }
   // A character's 모형 keeps its 04 canvas and ground in every view; the template's own body gets one box for every cut.
   const fit = model ? { ...model.fit, view: view3d } : previewFit(motion, view3d)
-  const result = motionSheet(motion, fit, request.direction, model?.canvas ?? null, { zoom: request.zoom, joints: request.joints, floor: request.floor, mirror: !!flipFrom })
+  const options = { zoom: request.zoom, joints: request.joints, floor: request.floor }
+  const row = request.posed && model ? characterRows(await poseContext(await openAsset(lib, model.assetId)), motion, id).find(({ dir }) => dir === request.direction) : undefined
+  if (request.posed && !row) throw new Error(`이 캐릭터가 쓰지 않는 방향입니다: ${request.direction}`)
+  const result = row && model
+    ? motionSheet(motion, row.fit, row.dir, null, { ...options, mirror: !!row.flip, frames: rowCuts(motion, row).cuts })
+    : motionSheet(motion, fit, request.direction, model?.canvas ?? null, { ...options, mirror: !!flipFrom })
   let folder = request.folder
   if (!folder) {
     const chosen = await dialog.showOpenDialog({ title: 'PNG 시트를 저장할 폴더', properties: ['openDirectory', 'createDirectory'] })
@@ -97,6 +104,8 @@ export function registerMannequinLibraryIpc(): void {
   ipcMain.handle(MANNEQUIN_LIBRARY_IPC.list, (_e, root: string, withRemoval?: boolean) => reply(async () => listMannequinLibrary(await openLibrary(root), withRemoval)))
   ipcMain.handle(MANNEQUIN_LIBRARY_IPC.startMotion, (_e, root: string, defaultId: string | BodyPlanRef) => reply(async () => startMotion(await openLibrary(root), defaultId)))
   ipcMain.handle(MANNEQUIN_LIBRARY_IPC.startPoseSet, (_e, root: string, plan: MannequinTemplateId | BodyPlanRef) => reply(async () => startPoseSet(await openLibrary(root), plan)))
+  ipcMain.handle(MANNEQUIN_LIBRARY_IPC.startBasic, (_e, root: string, plan: BodyPlanRef, id: string) => reply(async () => startBasicMotion(await openLibrary(root), plan, id)))
+  ipcMain.handle(MANNEQUIN_LIBRARY_IPC.copyMotion, (_e, root: string, id: string, name?: string) => reply(async () => copyMotion(await openLibrary(root), id, name)))
   ipcMain.handle(MANNEQUIN_LIBRARY_IPC.remove, (_e, root: string, kind: MannequinDocKind, id: string) =>
     reply(async () => {
       await removeLibraryDoc(await openLibrary(root), kind, id)

@@ -16,6 +16,9 @@ import {
 } from '../../../shared/motionTemplates'
 import { HELD_ARMS, HELD_ARM_WORDS, holdsArmIn, type HeldArm } from '../../../shared/heldArm'
 import { MODEL_FIRST, type MotionList, type MotionSummary, type PickInfo, type PickRequest, type PickTry } from '../../../shared/motions'
+import { basicMotions } from '../../../shared/basicMotions'
+import { useLibraryMotions } from '../../mannequin/useLibraryMotions'
+import { MotionPick, type PickCard } from './MotionPick'
 import { hasWorkedPoseCuts, idleCutsLocked, noIdleTemplate, poseOrigin, type PoseAction, type PoseSession } from '../../../shared/motionPose'
 import type { Direction } from '../../../shared/rig'
 import type { RunWorker } from '../../../shared/runs'
@@ -39,6 +42,8 @@ export interface SourceCard {
   doc: MotionDoc
   parts: ReturnType<typeof matchedParts>
   otherBody: boolean
+  /** The character whose own copy it is. */
+  owner?: { assetId: string; name: string }
   problem?: string
   template: MotionTemplate | null
 }
@@ -107,6 +112,8 @@ export interface MotionSourceArgs {
 export interface MotionSource {
   context?: PoseSession | null
   prepareStanding?: () => void
+  /** W125: the motions to start a pose copy from, as pictures on this character's model. */
+  picker?: React.ReactNode
   /** The 원본 list for the path's 「동작 ▾」 menu, and the held arm's choices (a body with arms). */
   items: WorkspaceCommand[]
   heldItems: WorkspaceCommand[]
@@ -157,6 +164,7 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
   const [request, setRequest] = useState('')
   const [standingCuts, setStandingCuts] = useState(1)
   const wasStanding = useRef(false)
+  const { motions: library, error: libraryError } = useLibraryMotions(a.sheet ? null : root, list)
   const templates = useMemo(() => (fit ? templatesFor(fit) : []), [fit])
   const [choice, setChoice] = useState<Choice | null>(a.making?.choice ?? null)
   const [values, setValues] = useState<Record<string, Record<string, number>>>(a.making?.values ?? {})
@@ -185,18 +193,27 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
     const basis = basisOf(fit)
     return [
       ...templates.map((template): SourceCard => {
-        const doc = templateMotion(template, values[template.id] ?? defaultValues(template, weapon), basis)
+        const doc = templateMotion(template, values[template.id] ?? defaultValues(template, weapon), basis, !a.sheet)
         return { choice: { kind: 'template', id: template.id }, title: template.label, kind: '기본 동작', doc, parts: matchedParts(doc, fit), otherBody: false, template }
       }),
-      ...(pick?.defaults ?? []).map(({ id, doc }): SourceCard => ({
+      // 「서 있기」 has its own button here.
+      ...(a.sheet ? pick?.defaults ?? [] : basicMotions(fit).filter(({ id, name }) => !id.startsWith('template:') && name !== '서 있기')).map(({ id, doc }): SourceCard => ({
         choice: { kind: 'default', id }, title: doc.name, kind: '기본 동작', doc, parts: matchedParts(doc, fit), otherBody: false, template: null
       })),
-      ...(pick?.options ?? []).map((option): SourceCard => ({
+      // The motion as it is now, confirmed or not (version 0). The options are the confirmed ones, once the parts are.
+      ...(a.sheet ? [] : library?.items ?? []).flatMap((item): SourceCard[] => {
+        const view = library!.views.get(item.id)
+        if (!view || !sameBody(view.document, fit) || pick?.options.find(({ id }) => id === item.id)?.problem) return []
+        const doc = view.document as MotionDoc
+        return [{ choice: { kind: 'library', id: item.id }, title: doc.name, kind: '내 동작', version: view.confirmWhy ? view.version ?? 0 : 0, doc,
+          parts: matchedParts(doc, fit), otherBody: false, owner: item.owner, template: null }]
+      }),
+      ...(pick?.options ?? []).filter((option) => a.sheet || option.problem || !sameBody(option.doc, fit)).map((option): SourceCard => ({
         choice: { kind: 'library', id: option.id }, title: option.name, kind: libraryCardLine(option), version: option.version, aiDraft: option.aiDraft,
         doc: option.doc, parts: matchedParts(option.doc, fit), otherBody: !sameBody(option.doc, fit), problem: option.problem, template: null
       }))
     ]
-  }, [fit, pick, templates, values, weapon])
+  }, [fit, pick, templates, values, weapon, a.sheet, library])
   const groups = pickGroups(cards)
   const card = a.standing ? cards.find(c => c.template && isGameMotionName(c.template.name, 'idle'))
     : cards.find((c) => choice && keyOf(c.choice) === keyOf(choice))
@@ -289,7 +306,7 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
     `${prefix} · ${c.template?.name ?? c.title}${c.problem ? '' : c.otherBody ? ` · 맞음 ${c.parts.match}/${c.parts.total}` : c.template ? '' : ` · ${c.doc.cuts.length}컷`}`)
   // W91 ⑤: two lines that read the same say which 판, character or day each is.
   const twins = twinWords(listed.map(([, c], i) => ({ label: labels[i],
-    option: c.choice.kind === 'library' ? pick?.options.find((option) => option.id === c.choice.id) : undefined })))
+    option: c.choice.kind === 'library' ? pick?.options.find((option) => option.id === c.choice.id) ?? { id: c.choice.id, version: c.version!, madeFor: c.owner?.name } : undefined })))
   const items: WorkspaceCommand[] = [
     ...listed.map(([, c], i): WorkspaceCommand => ({
       id: `source-${keyOf(c.choice)}`, on: !!card && keyOf(card.choice) === keyOf(c.choice) && a.here,
@@ -333,7 +350,7 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
     }
     const input: Extract<PoseAction, { type: 'create' }> = {
       type: 'create', name, request, template: template?.id, values: currentValues,
-      source: card?.version ? { id: card.choice.id, version: card.version } : undefined,
+      source: card?.version !== undefined ? { id: card.choice.id, version: card.version } : undefined,
       preset: card?.choice.kind === 'default' ? card.choice.id : undefined
     }
     const start = (details: boolean) => {
@@ -346,7 +363,29 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
       disabledWhy: a.busy ?? (a.standing && !card?.template ? noIdleTemplate : !name.trim() ? '이름을 입력하세요' : card?.problem),
       run: () => void start(false)
     } : { id: 'blocks', label: '모형 맞추기', run: a.onBlocks, disabledWhy: a.busy }
-    return { context, items, heldItems, name, next, prepareStanding, words: template ? ` · ${template.label}` : '',
+    const groupOf = (c: SourceCard): string => c.problem ? '쓸 수 없음' : c.otherBody ? '다른 몸 틀' : c.choice.kind !== 'library' ? '기본 동작'
+      : !c.owner ? '내 동작' : c.owner.assetId === assetId ? '이 캐릭터의 동작' : '다른 캐릭터의 동작'
+    const order = ['내 동작', '이 캐릭터의 동작', '다른 캐릭터의 동작', '기본 동작', '다른 몸 틀', '쓸 수 없음']
+    const pickCards: PickCard[] = [
+      { key: 'empty', group: '내 동작', name: '＋ 빈 동작', words: '빈 컷 두 개로 시작', motion: null },
+      ...cards.map((c): PickCard => ({ key: keyOf(c.choice), group: groupOf(c), name: c.template?.name ?? c.title,
+        words: [c.owner?.assetId !== assetId && c.owner?.name, c.otherBody && `맞는 부위 ${c.parts.match}/${c.parts.total}`].filter(Boolean).join(' · '), motion: c.doc, problem: c.problem }))
+    ].sort((x, y) => order.indexOf(x.group) - order.indexOf(y.group))
+    const picked = card ? keyOf(card.choice) : template ? keyOf({ kind: 'template', id: template.id }) : 'empty'
+    const picker = context && !a.standing ? <MotionPick root={root} session={context} cards={pickCards} open={picked}
+      note={libraryError || (library ? '' : '동작 읽는 중…')}
+      action={<button type="button" className="btn" disabled={!!next.disabledWhy} title={next.disabledWhy ?? undefined} onClick={next.run}>
+        {copy ? `저장된 「${copy.name}」 자세 열기` : '이 동작으로 자세 만들기'}</button>}
+      onPick={(key) => {
+        const found = cards.find((c) => keyOf(c.choice) === key)
+        if (found) pickCard(found)
+        else {
+          setChoice(null)
+          setNameOverride(null)
+        }
+        a.onPick(found?.doc.name ?? pickedName('새 동작', context.copies))
+      }} /> : undefined
+    return { context, picker, items, heldItems, name, next, prepareStanding, words: template ? ` · ${template.label}` : '',
       timeline: null, checks: [], trying: false, overlay: undefined, buildModel: null,
       state: context ? copy ? '저장된 사본' : template || card ? '캐릭터용 사본으로 시작' : '빈 키 두 개로 시작' : why || '모형 읽는 중',
       values: <>

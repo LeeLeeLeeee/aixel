@@ -1801,6 +1801,14 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
         </div>} />
     )
   }
+  if (place.kind === 'new' && source?.picker && !place.standing && !continuing && !job?.running) return (
+    <WorkspaceFrame root={root} crumbs={[{ label: '라이브러리', onClick: onLibrary }]} crumbMenus={slots.crumbMenus} task={slots.task} {...navigation()}
+      bar={slots.bar} state={busy ?? (note && note.at === placeKey(place) ? note.text : null) ?? slots.state ?? ''} next={slots.next ?? null} side={sendBox}
+      tools={null} palette={null} checks={null} info=""
+      undo={{ id: 'undo', label: '되돌리기', disabledWhy: '편집 전', run: () => undefined }}
+      redo={{ id: 'redo', label: '다시 하기', disabledWhy: '편집 전', run: () => undefined }}
+      canvas={source.picker} />
+  )
   const redoEntry = want.kind === 'motion' && want.stageId === stageId ? want : null
   const startFrame = todoFrame ?? (redoEntry?.currentCut ? redoEntry.frameIds?.[0] : undefined) ?? (place.kind === 'motion' ? place.frameId : undefined)
   const checkedCuts = redoEntry?.currentCut ? undefined : redoEntry?.frameIds

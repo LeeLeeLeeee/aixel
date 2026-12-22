@@ -20,10 +20,9 @@ export function motionForSheet(motion: MotionDoc, fit: MannequinFit, canvas: { w
  * `outside` lists the cuts (0-based) that reach past it and are cut off there. Without a canvas, one box that holds
  * every cut, worked out once (cuts are never cropped one by one), with whole-cell ground.
  */
-export function sheetFrame(fit: MannequinFit, poses: readonly MannequinPose[], canvas: { width: number; height: number } | null, ground: 'floor' | 'none' = 'floor'): { fit: MannequinFit; width: number; height: number; outside: number[] } {
+export function sheetFrame(fit: MannequinFit, poses: readonly MannequinPose[], canvas: { width: number; height: number } | null, ground: 'floor' | 'none' = 'floor', models = poses.map((pose) => posedModel(fit, pose, ground))): { fit: MannequinFit; width: number; height: number; outside: number[] } {
   if (canvas) {
-    const outside = poses.flatMap((pose, i) => {
-      const model = posedModel(fit, pose, ground)
+    const outside = models.flatMap((model, i) => {
       const bounds = screenBounds(fit, model)
       // partMask samples cell centres. Cast only the rows and columns outside the canvas.
       const left = Math.ceil(bounds.left - 0.5), right = Math.floor(bounds.right - 0.5) + 1
@@ -44,8 +43,8 @@ export function sheetFrame(fit: MannequinFit, poses: readonly MannequinPose[], c
   }
   const zero = { ...fit, ground: { x: 0, y: 0 } }
   let left = Infinity, top = Infinity, right = -Infinity, bottom = 0
-  for (const pose of poses) {
-    const b = screenBounds(zero, posedModel(zero, pose, ground))
+  for (const model of models) {
+    const b = screenBounds(zero, model)
     left = Math.min(left, b.left)
     top = Math.min(top, b.top)
     right = Math.max(right, b.right)

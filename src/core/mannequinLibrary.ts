@@ -8,6 +8,7 @@
 import { mkdir, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { bodyPlanName, latestBodyPlan, type BodyPlanRef } from '../shared/bodyPlan'
+import { basicMotions } from '../shared/basicMotions'
 import { bodyMotionDefaults } from '../shared/bodyMotionDefaults'
 import { listBodyPlans } from './bodyPlanLibrary'
 import type { MannequinTemplateId } from '../shared/mannequin'
@@ -212,8 +213,19 @@ async function readOptional<T>(path: string): Promise<T | undefined> {
   }
 }
 
-async function motionUsers(dirs: string[]): Promise<Map<string, Set<string>>> {
-  const users = new Map<string, Set<string>>()
+interface MotionUse {
+  /** Motion id → characters that read it. */
+  users: Map<string, Set<string>>
+  /** Motion id → the character whose copy it is. */
+  owners: Map<string, { assetId: string; name: string }>
+  /** Motion id → copies made from it. */
+  started: Map<string, string[]>
+}
+
+async function motionUse(dirs: string[]): Promise<MotionUse> {
+  const users: MotionUse['users'] = new Map()
+  const owners: MotionUse['owners'] = new Map()
+  const started: MotionUse['started'] = new Map()
   for (const dir of dirs) {
     const meta = parseAssetMeta(await readJson(assetPaths.meta(dir)))
     const add = (id: string | undefined): void => {
@@ -227,7 +239,12 @@ async function motionUsers(dirs: string[]): Promise<Map<string, Set<string>>> {
       const drafts = await readOptional<MotionDraftRecord[]>(join(root, 'motion-drafts.json'))
       for (const draft of drafts ?? []) add(draft.libraryId)
       const look = await readOptional<{ copies?: PoseCopy[] }>(join(root, 'motion-look.json'))
-      for (const copy of look?.copies ?? []) add(copy.id)
+      for (const copy of look?.copies ?? []) {
+        add(copy.id)
+        owners.set(copy.id, { assetId: meta.assetId, name: meta.name })
+        const from = /^library:(.+):\d+$/.exec(copy.origin ?? '')?.[1]
+        if (from) started.set(from, [...started.get(from) ?? [], `${meta.name} · ${copy.name}`])
+      }
       const stages = assetPaths.stage(root, '')
       const stageDirs = await readdir(stages, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
         if (error.code === 'ENOENT') return []
@@ -241,10 +258,10 @@ async function motionUsers(dirs: string[]): Promise<Map<string, Set<string>>> {
       }
     }
   }
-  return users
+  return { users, owners, started }
 }
 
-function removalReason(kind: MannequinDocKind, id: string, users: Map<string, Set<string>> | null): string | null {
+function removalReason(kind: MannequinDocKind, id: string, users: MotionUse['users'] | null): string | null {
   if (kind === 'poses') return isDefaultPoseSet(id) ? '기본 자세 모음은 지울 수 없습니다.' : null
   if (!users) return '캐릭터에서 사용하는 동작을 확인하지 못했습니다. 다시 시도해 주세요.'
   const names = users.get(id)
@@ -254,11 +271,13 @@ function removalReason(kind: MannequinDocKind, id: string, users: Map<string, Se
 /** The 「자세와 동작」 card rows; a document that cannot be read shows why instead. */
 export async function listMannequinLibrary(lib: Library, withRemoval = false): Promise<MannequinLibraryItem[]> {
   await ensureMannequinDefaults(lib)
-  const users = withRemoval ? await characterDirs(lib).then(motionUsers).catch(() => null) : null
+  const use = withRemoval ? await characterDirs(lib).then(motionUse).catch(() => null) : null
   const out: MannequinLibraryItem[] = []
   for (const kind of ['poses', 'motion'] as const) {
     for (const id of await ids(lib, kind)) {
-      const removal = withRemoval ? { removeWhy: removalReason(kind, id, users) } : {}
+      const owner = kind === 'motion' ? use?.owners.get(id) : undefined
+      const startedBy = kind === 'motion' ? use?.started.get(id) : undefined
+      const removal = withRemoval ? { removeWhy: removalReason(kind, id, use?.users ?? null), ...(owner && { owner }), ...(startedBy && { startedBy }) } : {}
       try {
         const { document } = await readDraft(lib, kind, id)
         const version = (await libraryVersions(lib, kind, id)).at(-1) ?? null
@@ -281,6 +300,14 @@ async function selectedPlan(lib: Library, ref: BodyPlanRef): Promise<string> {
   const chosen = items.find((item) => item.id === ref.template && item.version === ref.templateVersion)
   if (!chosen?.confirmed) throw new Error('확정한 몸 틀을 다시 골라 주세요.')
   return chosen.confirmed.label
+}
+
+/** W125: one of the plan's basic motions as the person's own. */
+export async function startBasicMotion(lib: Library, ref: BodyPlanRef, id: string): Promise<string> {
+  await selectedPlan(lib, ref)
+  const basic = basicMotions(ref).find((m) => m.id === id)
+  if (!basic) throw new Error('이 몸 틀의 기본 동작이 아닙니다.')
+  return addNamed(lib, basic.doc, basic.doc.name)
 }
 
 export function startMotion(lib: Library, start: string | BodyPlanRef): Promise<string> {
@@ -328,7 +355,7 @@ export async function removeLibraryDoc(lib: Library, kind: MannequinDocKind, id:
   }
   const dirs = kind === 'motion' ? await characterDirs(lib) : []
   const remove = () => locked(lib, kind, id, async () => {
-    const reason = removalReason(kind, id, await motionUsers(dirs))
+    const reason = removalReason(kind, id, (await motionUse(dirs)).users)
     if (reason) throw new Error(reason)
     if (!await exists(docDir(lib, kind, id))) throw new Error('이미 지운 자료입니다.')
     await rm(docDir(lib, kind, id), { recursive: true })
@@ -435,8 +462,8 @@ async function act(lib: Library, kind: MannequinDocKind, id: string, action: Man
  * library); without, it is a draft to open in the key editor (「키 편집으로 열기」).
  */
 /** Names are shared across revisions of the same body plan, including its motion drafts. */
-async function libraryMotionNames(lib: Library, bodyId: string): Promise<Set<string>> {
-  const all = await ids(lib, 'motion')
+async function libraryMotionNames(lib: Library, bodyId: string, except?: ReadonlyMap<string, unknown>): Promise<Set<string>> {
+  const all = (await ids(lib, 'motion')).filter((id) => !except?.has(id))
   const names = await Promise.all(all.map((id) => readDraft(lib, 'motion', id).then(({ document }) =>
     document.template === bodyId ? document.name.toLowerCase() : null, () => null)))
   return new Set(names.filter((name): name is string => name !== null))
@@ -460,6 +487,26 @@ export function addLibraryMotion(lib: Library, base: string, document: MotionDoc
       return { id, version: 1 }
     })
   })
+}
+
+/** A copy of a motion's current draft. A character's own marks on the cuts (디딤, 고친 컷) stay with the character. */
+export async function copyMotion(lib: Library, id: string, name?: string): Promise<string> {
+  const doc = await draftMotion(lib, id)
+  return addNamed(lib, doc, name?.trim() || `${doc.name} 사본`)
+}
+
+/** A motion's current draft as a new one starts from it. */
+export async function draftMotion(lib: Library, id: string): Promise<MotionDoc> {
+  return versionDocument((await readDraft(lib, 'motion', id)).document) as MotionDoc
+}
+
+async function addNamed(lib: Library, doc: MotionDoc, wanted: string): Promise<string> {
+  // A character's own copy is listed apart, so its 「걷기」 does not number the person's.
+  const { owners } = await motionUse(await characterDirs(lib))
+  const names = await libraryMotionNames(lib, doc.template, owners)
+  let name = wanted
+  for (let n = 2; names.has(name.toLowerCase()); n++) name = `${wanted} ${n}`
+  return (await addLibraryMotion(lib, `${doc.template}-motion`, { ...doc, name }, false)).id
 }
 
 /** Do not reuse a generated default while the press that created it can still roll it back. */

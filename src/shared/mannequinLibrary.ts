@@ -24,6 +24,10 @@ export interface MannequinLibraryItem {
   problem: string | null
   /** Why this item cannot be deleted, when requested by the library card. */
   removeWhy?: string | null
+  /** With `removeWhy`: the character whose own copy this motion is (its 자세 screen edits it). */
+  owner?: { assetId: string; name: string }
+  /** With `removeWhy`: 「캐릭터 · 동작」 copies made from this motion. They keep their own poses when it is deleted. */
+  startedBy?: string[]
 }
 
 export interface MannequinDocView {
@@ -64,6 +68,8 @@ export interface SheetRequest {
   floor?: boolean
   /** The direction whose cuts are mirrored for `direction` (왼쪽 from 오른쪽), as the character's motion does. */
   flipFrom?: string
+  /** With `preview`: the cuts as that character's 자세 screen poses them (`characterRows`); `elevation` and `flipFrom` are its own. */
+  posed?: boolean
   /** A character's 모형 (its scale, ground and 04 canvas in every view); null for the template's own body. */
   preview: { assetId: string; version: number } | null
   /** The folder chosen after an earlier answer was a clash; absent to ask for one. */
@@ -197,6 +203,10 @@ export interface AixelMannequinLibraryApi {
   list(root: string, withRemoval?: boolean): Promise<Reply<MannequinLibraryItem[]>>
   startMotion(root: string, start: string | BodyPlanRef): Promise<Reply<string>>
   startPoseSet(root: string, plan: MannequinTemplateId | BodyPlanRef): Promise<Reply<string>>
+  /** One of the plan's `basicMotions` as a new motion. */
+  startBasic(root: string, plan: BodyPlanRef, id: string): Promise<Reply<string>>
+  /** A copy of the motion's current draft as the person's own, named 「X 사본」 without a name. */
+  copyMotion(root: string, id: string, name?: string): Promise<Reply<string>>
   remove(root: string, kind: MannequinDocKind, id: string): Promise<Reply<void>>
   open(root: string, kind: MannequinDocKind, id: string): Promise<Reply<MannequinDocView>>
   act(root: string, kind: MannequinDocKind, id: string, action: MannequinDocAction): Promise<Reply<MannequinDocView>>
@@ -216,6 +226,8 @@ export const MANNEQUIN_LIBRARY_IPC = {
   list: 'mannequin-library:list',
   startMotion: 'mannequin-library:start-motion',
   startPoseSet: 'mannequin-library:start-poses',
+  startBasic: 'mannequin-library:start-basic',
+  copyMotion: 'mannequin-library:copy-motion',
   remove: 'mannequin-library:remove',
   open: 'mannequin-library:open',
   act: 'mannequin-library:act',
