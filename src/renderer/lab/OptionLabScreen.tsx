@@ -4,6 +4,7 @@ import {
   type LabReply, type LabRequest, type LabRequestSettings, type LabRequestView, type LabSentence
 } from '../../shared/optionLab'
 import type { AssetOutputChoice } from '../../shared/assetInputs'
+import { characterViewpoint } from '../../shared/mannequin'
 import { pixelSizeProblem } from '../../shared/pixelSize'
 import { RUN_TOOLS } from '../../shared/runs'
 import type { LibraryDesign } from '../../shared/stageSetup'
@@ -190,8 +191,9 @@ export function OptionLabScreen({ root, onBack }: { root: string; onBack: () => 
   const tool = library?.tools.find((name) => name === settings?.defaultTool) ?? 'codex'
   const common = read && { gameId: read.gameId, styleRef: read.styleRef, palette: 'profile' as const, count: 3, tool } satisfies LabCommon
   const panel = (id: string, library: LabLibrary, first: LabCommon, designs: LibraryDesign[], outputs: AssetOutputChoice[]): React.JSX.Element => {
+    const sideView = characterViewpoint(library.profiles.find(({ gameId }) => gameId === first.gameId), {}).singleOnly
     if (id === 'request') return <RequestLab root={root} library={library} first={{
-      ...first, camera: 'profile', pose: 't', range: 'full', face: 'visible', view: 'front', mannequinReference: false, goal: 'move'
+      ...first, camera: 'profile', pose: sideView ? 'stride' : 't', range: 'full', face: 'visible', view: 'front', mannequinReference: false, goal: 'move'
     }} />
     if (id === 'motion') return <MotionLab tool={first.tool} />
     const kind = LAB_KINDS.find((entry) => entry.kind === id)

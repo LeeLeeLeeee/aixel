@@ -364,7 +364,8 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
           {candidates.map((candidate) => (
             <figure key={candidate.id}>
               {candidate.preview ? <img src={candidate.preview} alt={picture(candidate).name} /> : null}
-              {candidate.tool === 'asset' ? <figcaption>{provenance(candidate)}</figcaption> : null}
+              {candidate.tool === 'asset' ? <figcaption>{provenance(candidate)}</figcaption>
+                : candidate.note ? <figcaption title={candidate.note}>{candidate.note.split('\n')[0]}</figcaption> : null}
               <button type="button" className="ws-btn" aria-pressed={picked?.id === candidate.id} disabled={locked}
                 onClick={() => choose(candidate.id)}>{picture(candidate).name}{picked?.id === candidate.id && <span className="dw-picked" aria-hidden="true">고름</span>}</button>
             </figure>

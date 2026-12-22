@@ -76,6 +76,8 @@ type PixelVersion = VersionFile<PixelDocument>
 type CandidateRecord = Omit<DesignCandidate, 'preview' | 'assetInputs' | 'tileJoinBefore'> & {
   inputs?: InputRef[]
   tileJoinBeforeBlob?: string
+  /** W107: the one-cell tiles this tileset 시안 was joined from, for the sides the AI drew (blob hashes). */
+  materials?: Partial<Record<'upper' | 'lower', string>>
   styleSnapshotId?: string
 }
 
@@ -286,7 +288,7 @@ export async function readCandidates(asset: AssetHandle): Promise<CandidateRecor
 }
 
 async function candidateView(asset: AssetHandle, candidate: CandidateRecord): Promise<DesignCandidate> {
-  const { inputs, tileJoinBeforeBlob, styleSnapshotId: _styleSnapshotId, ...visible } = candidate
+  const { inputs, tileJoinBeforeBlob, materials: _materials, styleSnapshotId: _styleSnapshotId, ...visible } = candidate
   const assetInputs = inputs?.length ? (await assetInputViews(asset, inputs)).flatMap(({ slot, label, source, used }) =>
     used && (!source || used.assetId === source.assetId) ? [{ slot, label,
       source: source ?? { assetId: used.assetId, name: used.assetId }, version: used.version }] : []) : []
@@ -308,6 +310,7 @@ export interface CandidateInput {
   band?: true
   tileJoinCorrections?: number[]
   tileJoinBefore?: Uint8Array
+  materials?: Partial<Record<'upper' | 'lower', Uint8Array>>
   note?: string | null
   inputs?: InputRef[]
   styleSnapshotId?: string
@@ -335,6 +338,8 @@ export async function appendCandidates(ctx: StageContext, inputs: CandidateInput
       tool: input.tool ?? 'human', fromCandidate: input.fromCandidate ?? null, ...(input.band && { band: true as const }), note: input.note ?? null,
       ...(input.tileJoinCorrections && { tileJoinCorrections: input.tileJoinCorrections }),
       ...(input.tileJoinBefore && { tileJoinBeforeBlob: (await ctx.asset.blobs.put(input.tileJoinBefore, 'png')).hash }),
+      ...(input.materials && { materials: Object.fromEntries(await Promise.all(Object.entries(input.materials)
+        .map(async ([side, tile]) => [side, (await ctx.asset.blobs.put(tile, 'png')).hash]))) }),
       ...(input.styleSnapshotId && { styleSnapshotId: input.styleSnapshotId }),
       blob: blob.hash, width, height, createdAt: new Date().toISOString(), inputs: input.inputs ?? defaultInputs
     })

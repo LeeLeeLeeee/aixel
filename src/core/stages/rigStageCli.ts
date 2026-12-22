@@ -7,6 +7,8 @@ import type { MannequinFit } from '../../shared/mannequin'
 import { parseDirectionPlacement, parsePixelDocument, type PixelDocument } from '../methods/pixel/document'
 import { BODY_KINDS, renderFrame } from '../methods/pixel/render'
 import { encodePng } from '../png'
+import { magnify } from '../kinds/tileReferences'
+import { largeScale } from '../ai/view'
 import { outlineRule } from '../asset'
 import { documentHash } from '../stage'
 import { AGY_ONE_DIRECTION } from '../../shared/runs'
@@ -152,7 +154,8 @@ export async function prepareRigStageCli(prepared: PreparedStageRun, dir: string
   }
   const setupPath = join(dir, 'reference-02.png')
   images.push(setupPath)
-  await writeFile(setupPath, encodePng(base))
+  const scale = largeScale(base.width, base.height)
+  await writeFile(setupPath, encodePng(magnify(base, scale)))
   const placements = directionPlacements(model, set.base, selected, base)
   const written = await writeDirectionGuides(dir, placements, selected, base, 3)
   images.push(...written.images)
@@ -181,7 +184,7 @@ export async function prepareRigStageCli(prepared: PreparedStageRun, dir: string
     model ? '모형 가이드는 위치와 크기, 부위의 앞뒤만 알려 줍니다. 색, 옷, 얼굴은 확정 그림을 따르고 가이드의 부위 색을 그리지 마세요.' : '',
     `확정 그림은 ${directionNames[set.base]} 방향입니다. 얼굴, 장비, 기본 자세와 무기를 쥔 손을 유지하세요.`,
     '각 방향에서 앞에 보일 것과 뒤에 가려질 것을 먼저 정한 뒤, 방향 하나마다 투명 배경 PNG를 그리세요.',
-    `기준 캔버스는 ${setup.width}×${setup.height} 픽셀입니다. 그림 둘레에 투명 여백을 1픽셀 이상 남기세요.`,
+    `reference-02.png는 실제 확정 그림을 ${scale}배 확대했습니다. 결과는 각 방향을 큰 투명 PNG로 그린 생성 원본 그대로 저장하고, 줄이는 프로그램을 실행하지 마세요. 앱이 ${setup.width}×${setup.height} 픽셀과 기준색, 발 줄에 맞춥니다. 원본 그림 둘레에는 투명 여백을 남기세요.`,
     drawingLimit(selected.length),
     '요청의 키는 몸 크기의 기준입니다. 방향별 줄 범위는 그 자세로 보이는 그림 전체가 차지할 범위입니다. 줄 번호는 0부터 셉니다.',
     ...selected.map((name, index) => {

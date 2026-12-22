@@ -163,6 +163,21 @@ test('그림 이펙트 작업 화면에서 컷을 잠그고, 빈 컷을 받고, 
       expect((await frames.readDraft()).document.effectCutCount).toBe(3)
       await button('되돌리기').click()
       await expect(heads).toHaveCount(4)
+      // W111: 앞 컷을 90° 돌려 넣고 한 번에 되돌린다. 첫 컷과 앞 컷이 빈 컷에서는 막힌다.
+      const turn = button('앞 컷을 90° 돌려 넣기')
+      await heads.nth(2).click()
+      await expect(turn).toBeDisabled()
+      await heads.nth(1).click()
+      await turn.click()
+      const turnedCels = async () => {
+        const { document } = await frames.readDraft()
+        const [layer] = document.layers
+        return layer.kind === 'pixel' ? document.frames.map(({ id }) => !!layer.cels[id]) : []
+      }
+      await expect.poll(turnedCels).toEqual([true, true, false, false])
+      await expect(button('되돌리기')).toBeEnabled()
+      await button('되돌리기').click()
+      await expect.poll(turnedCels).toEqual([true, false, false, false])
       const initial = await frames.readDraft()
       const [left, second, third, right] = initial.document.frames
       expect(initial.document.effectCuts).toMatchObject({

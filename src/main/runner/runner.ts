@@ -62,7 +62,7 @@ import { withStageLock } from '../../core/stageLock'
 import { prepareAgyPixelization } from './agy'
 import { completePictures, PictureRecoveryError } from './pictureFiles'
 import { CodexPictures } from './codexPictures'
-import { createLineReader, oneLine, type LineEvent } from './activity'
+import { createLineReader, oneLine, pictureRefusedBriefly, type LineEvent } from './activity'
 import { CODEX_FAILURES, watchCodexReconnect, type CodexFailure } from './codexReconnect'
 import { ACCOUNT_ENV, findTool, toolEnv, withAccount } from './executable'
 import { claudeImageTurn, codexReviewServers, MCP_NAME, TOOL_SPECS, unseenReason, type LaunchSpec, type Looking, type ToolState } from './launch'
@@ -263,6 +263,8 @@ function generationWarning({ count, limit, command }: Generation): string {
   return `${generationStop} 추가 생성이 시작돼 비용이 들었을 수 있습니다. ${confirmed}`
 }
 
+const RESTORED = 'AI가 저장하지 않은 그림을 되살렸습니다. 방향과 내용을 확인한 뒤 고르세요.'
+
 // A completion without a start still uses the budget. A gen.sh result confirms no exact picture count.
 function generationReader(tool: RunTool, env: NodeJS.ProcessEnv, fixedLimit?: number, reportingLimit?: number) {
   const pictures = tool === 'codex' && fixedLimit ? new CodexPictures(env) : undefined
@@ -271,10 +273,23 @@ function generationReader(tool: RunTool, env: NodeJS.ProcessEnv, fixedLimit?: nu
   const completions = new Set<string>()
   const starts = new Set<string>()
   const attempts = new Set<string>()
+  // Calls the server refused for a moment drew nothing: each requested picture may be asked for once more.
+  let refused = 0
+  const drawn = (): number => Math.max(0, completions.size - refused)
+  const counted = (limit: number): Generation => ({
+    count: tool === 'codex' && drawn() ? drawn() : null,
+    ...(tool === 'claude' && { command: 'gen.sh' }),
+    started: starts.size, attempted: attempts.size * perCall, limit
+  })
   return {
     pictures,
-    get completed() { return completions.size },
-    get exceeded() { return fixedLimit !== undefined && attempts.size * perCall > fixedLimit },
+    get completed() { return drawn() },
+    get exceeded() { return fixedLimit !== undefined && attempts.size * perCall > fixedLimit + Math.min(refused, fixedLimit) },
+    refuse(): Generation | undefined {
+      if (!fixedLimit) return
+      refused++
+      return counted(fixedLimit)
+    },
     read({ generationId, generationStart, session }: LineEvent): Generation | undefined {
       if (pictures && session) pictures.thread ??= session
       const completed = generationId && !completions.has(generationId)
@@ -285,11 +300,7 @@ function generationReader(tool: RunTool, env: NodeJS.ProcessEnv, fixedLimit?: nu
       if (fixedLimit && attempt) attempts.add(attempt)
       if (!limit || (!completed && !started)) return
       if (!fixedLimit) return { count: completions.size, limit }
-      return {
-        count: tool === 'codex' && completions.size ? completions.size : null,
-        ...(tool === 'claude' && { command: 'gen.sh' }),
-        started: starts.size, attempted: attempts.size * perCall, limit
-      }
+      return counted(limit)
     }
   }
 }
@@ -1398,7 +1409,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       write: designRun || stageCli?.write ? [l.workDir] : [],
       commands: command ? [command] : [],
       design: designRun !== null,
-      draws: designRun?.count ?? stageCli?.draws,
+      draws: designRun?.draws ?? designRun?.count ?? stageCli?.draws,
       standalone,
       imagesOnly: stageCli?.imagesOnly,
       textOnly: stageCli?.textOnly,
@@ -1617,6 +1628,12 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         writeOutput(l, `[stderr] ${line}`)
         const stderr = line.trim()
         if (stderr) output.lastStderr = oneLine(line, 300)
+        const refused = choice.tool === 'codex' && pictureRefusedBriefly(stderr) ? drawings.refuse() : undefined
+        if (refused) {
+          l.observedGeneration = refused
+          note(l, '이미지 서버가 바빠 그림 요청 하나를 거절했습니다. 거절된 요청은 그린 장수로 세지 않습니다.')
+          saveGeneration(l)
+        }
         if (spec.design && !output.imageModeration && imageModerationBlocked(stderr)) output.imageModeration = stderr
         const stop = tool.stopOnStderr
         if (output.end?.forced || !stop?.pattern.test(stderr)) return
@@ -2054,26 +2071,45 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       }
       if (l.record.method) return await finishMethod(l, l.record.method, answer, toolId, generations)
       if (view.target.stageId === '01-design' && request.task.kind !== 'check' && opts.bridge.readDesignOutputs && opts.bridge.appendDesignCandidates && l.prepared) {
-        const outputs = await opts.bridge.readDesignOutputs(l.prepared, l.workDir, unreadableDesign(l))
+        let outputs = await opts.bridge.readDesignOutputs(l.prepared, l.workDir, unreadableDesign(l))
+        let restored = 0
+        if (outputs.length === 0 && !generationStopped && l.codexPictures) {
+          restored = await l.codexPictures.restoreDesigns(l.workDir, generation?.limit ?? l.record.view.progress.total ?? 1,
+            [RESTORED, answer].filter(Boolean).join('\n'))
+          if (l.cancelRequested) return await finishCanceled(l)
+          if (restored) outputs = await opts.bridge.readDesignOutputs(l.prepared, l.workDir, unreadableDesign(l))
+        }
         const fromCandidate = request.task.kind === 'redo' ? request.task.design?.fromCandidate ?? undefined : undefined
         if (outputs.length === 0) return await finishWithoutCandidates(l, toolId, '시안', answer || lastError, generations)
         const prepared = l.prepared
         const verifyStageInputs = opts.bridge.verifyStageInputs
-        const added = await opts.bridge.appendDesignCandidates(
+        const append = opts.bridge.appendDesignCandidates
+        const add = (files: typeof outputs) => append(
           view.target,
-          outputs.map((o) => {
+          files.map((o) => {
             const from = o.fromCandidate ?? fromCandidate
-            return { file: o.file, runId: view.runId, tool: toolId, ...(from ? { fromCandidate: from } : {}), ...(o.band && { band: o.band }), ...(o.note ? { note: o.note } : {}), ...(o.inputs ? { inputs: o.inputs } : {}) }
+            return { file: o.file, runId: view.runId, tool: toolId, ...(from ? { fromCandidate: from } : {}), ...(o.band && { band: o.band }), ...(o.materials && { materials: o.materials }), ...(o.note ? { note: o.note } : {}), ...(o.inputs ? { inputs: o.inputs } : {}) }
           }),
           () => {
             if (l.cancelRequested) throw new Error('취소한 실행의 시안은 받지 않습니다')
           },
           verifyStageInputs && (() => verifyStageInputs(prepared))
         )
+        const added: Awaited<ReturnType<typeof append>> = []
+        if (!restored) added.push(...await add(outputs))
+        // A picture the AI left out can break a candidate rule (a filled background). The others still come in.
+        else for (const output of outputs) {
+          try {
+            added.push(...await add([output]))
+          } catch (error) {
+            if (l.cancelRequested) throw error
+            note(l, `되살린 그림 ${basename(output.file)}을 후보에서 뺐습니다. ${errorText(error)}`)
+          }
+        }
         if (added.length === 0) return await finishWithoutCandidates(l, toolId, '시안', answer, generations)
         l.record.candidateIds = added.map((c) => c.id)
-        l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: added.length } }
-        return await finishDone(l, answer, 'accepted')
+        l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: added.length, ...(restored && { designNotice: RESTORED }) } }
+        return await finishDone(l, restored ? [RESTORED, answer].filter(Boolean).join('\n') : answer, 'accepted')
       }
       if (!(view.task.kind === 'redo' && view.task.fillFrom) && l.prepared && 'planned' in l.prepared && l.prepared.planned && await exists(sheetPath(l))) {
         l.record.view.sheetRunId = view.runId

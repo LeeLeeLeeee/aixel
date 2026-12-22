@@ -34,7 +34,7 @@ test('설정에서 옵션 확인을 열어 두 설정의 요청과 픽셀 그림
       await page.getByRole('button', { name: '옵션 확인' }).click()
       const why = page.getByRole('region', { name: '까닭' }).filter({ visible: true })
 
-      await expect(why.getByRole('listitem')).toHaveText([/초기 자세.*팔 벌리기 → 팔 내리기.*문장 바뀜/])
+      await expect(why.getByRole('listitem')).toHaveText([/초기 자세.*앞뒤로 조금 벌리기 → 팔 내리기.*문장 바뀜/])
       await expect(page.getByLabel('지금 설정의 요청 글')).toContainText('붉은 망토를 두른 기사')
       await expect(page.getByLabel('견줄 설정의 요청 글').locator('mark')).not.toHaveCount(0)
       await expect(page.getByLabel('견줄 설정의 요청 글').locator('mark').first()).toBeInViewport()
