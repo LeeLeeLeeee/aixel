@@ -15,7 +15,7 @@ import { WorkspaceTimeline } from '../timeline/WorkspaceTimeline'
 import type { TimelineColumn, TimelineRow } from '../timeline/types'
 import type { CanvasAt, CharacterSlots } from './types'
 
-const messageOf = (error: unknown): string =>
+export const messageOf = (error: unknown): string =>
   (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '')
 
 /** The plan's limits from `resources/rules/motionPlan.json` (via preload); null with why when the file cannot be read. */

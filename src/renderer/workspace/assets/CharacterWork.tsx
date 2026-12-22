@@ -39,7 +39,7 @@ import { SendBox } from './SendBox'
 import { usePoseWork } from './usePoseWork'
 import { reconnectingWords, RUN_END_WORDS, runEndWords } from '../runEndWords'
 import { directionsToDraw, liveStop, motionRunEnd, pressEnd, pressResult, pressRun, pressStopStage, runEndWhy, stillAtMotionStart, type LeftResult } from './motionRunEnd'
-import { usePlanWork } from './usePlanWork'
+import { messageOf, usePlanWork } from './usePlanWork'
 import { MotionPolishWork } from './MotionPolishWork'
 import { MotionCompareWork } from './MotionCompareWork'
 import { MotionPoseWork } from './MotionPoseWork'
@@ -72,7 +72,6 @@ interface Read {
 /** The place a character's work screen was left on (app side, like the editor's place; not the library's records). */
 const lastKey = (root: string, assetId: string): string => `aixel.workspace.character:${root}|${assetId}`
 const placeKey = (place: CharacterPlace): string => place.kind === 'motion' ? place.stageId : place.kind === 'new' ? `${place.resume ? 'resume' : 'new'}:${place.name}` : place.kind
-const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error)
 
 /** Base motions (a direction's motion follows its base by name) in the order made. */
 function baseMotions(list: MotionList): MotionSummary[] {
@@ -245,6 +244,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
   const motionStageNow = useRef(motionStage)
   motionStageNow.current = motionStage
   const [motionError, setMotionError] = useState<{ stageId: string; reason: string } | null>(null)
+  const [motionReads, setMotionReads] = useState(0)
   const takeView = (view: MotionView): void => {
     if (view.stageId !== motionStageNow.current) return
     setMotionError(null)
@@ -266,7 +266,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
       })
     }, 300)
     return () => { live = false; clearTimeout(timer) }
-  }, [root, assetId, motionStage, draft, !!motionRun, poseOpen, polishStage && stageRuns[0]?.decision, polishStage && handStage])
+  }, [root, assetId, motionStage, draft, !!motionRun, poseOpen, polishStage && stageRuns[0]?.decision, polishStage && handStage, motionReads])
   // An edit step that changes no picture (a planned motion's words, or their undo) reads the view again in place: the
   // screen keeps the view it has meanwhile, so a press in between is not lost. A read that a plan save overtook is
   // dropped (the save brings its own view).
@@ -1232,9 +1232,11 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
         openStage(row.stageId)
       }} />
   }
-  if (mapped && motionError && motionError.stageId === motionStage && !sendOpen) {
-    return <CharacterStageFrame root={root} navigation={navigation()} onLibrary={onLibrary} legacy={null} state={mapWords.motionError}>
-      <p className="note" role="alert">{current?.name} {mapWords.draftError} · {motionError.reason}</p>
+  const motionFailed = motionError && motionError.stageId === motionStage && !sendOpen ? motionError : null
+  const readMotion: WorkspaceCommand = { id: 'read-motion', label: '동작 다시 읽기', disabledWhy: busy, run: () => setMotionReads((n) => n + 1) }
+  if (mapped && motionFailed) {
+    return <CharacterStageFrame root={root} navigation={navigation()} onLibrary={onLibrary} legacy={null} state={mapWords.motionError} next={readMotion}>
+      <p className="note" role="alert">{current?.name} {mapWords.draftError} · {motionFailed.reason}</p>
     </CharacterStageFrame>
   }
   if (poses) return <MotionPoseWork root={root} assetId={assetId} initial={poses.session} initialDetails={poses.details}
@@ -1829,6 +1831,12 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
   if (note && note.at === placeKey(place) && !live) slots.state = note.text
   if (slots.next?.id === 'read-runs') slots.state = plan.state
   if (plan.saveError) slots.state = plan.saveError
+  if (motionFailed) {
+    slots.next = readMotion
+    slots.state = mapWords.motionError
+    slots.note = motionFailed.reason
+    slots.noteKey = `motion:${motionReads}`
+  }
   // Several motions going on at once: said and stopped in the same two places as one motion being made.
   if (rebuild?.going && !sendOpen && !ask && (place.kind === 'motion' || (place.kind === 'new' && !job?.running))) {
     slots.next = stopRebuild
