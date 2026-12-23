@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { latestBodyPlan } from '../../../shared/bodyPlan'
 import { initialDrawPose } from '../../../shared/drawPose'
 import { ARM_ENDS } from '../../../shared/initialPose'
-import { ITEM_SIZES, type ItemSize } from '../../../shared/kinds'
+import { itemMargin, ITEM_SIZES, type ItemSize } from '../../../shared/kinds'
 import { assetViewpoint, modelView, resolvePose, type AssetViewpoint } from '../../../shared/mannequin'
 import { cameraFor } from '../../../shared/mannequinModel'
 import { createMannequinReach } from '../../../shared/mannequinReach'
@@ -65,6 +65,9 @@ export function ItemStage({ value, onChange, sel, onSel, busy, game, characters,
   const height = game?.characterHeight ?? NO_PROFILE_DEFAULTS.characterHeight
   const pickOf = (form: KindForm) => ({ picked: form.itemView, game: assetViewpoint(game), hasGame: game !== null })
   const viewpoint = viewpointScene<KindForm>({ pickOf, put: (form, itemView) => ({ ...form, itemView }) })
+  /** 긴 변이 가장 길 때의 px. 들 캐릭터를 정하면 네 자세로 돌려도 들어가게 작아집니다. */
+  const longest = (form: KindForm) => form.itemSize - 2 * itemMargin(form.itemSize, !!form.madeFor)
+  const longestWords = (form: KindForm) => `긴 변 최대 ${longest(form)}px`
   const setHeld = (form: KindForm, held: boolean): KindForm => ({ ...form, held, ...(!held && { madeFor: '' }) })
   /** 아이템과 캐릭터를 같은 비율로 놓습니다. `px`는 게임 1px의 화면 크기입니다. */
   const place = ({ value: form, free, W, H }: Look<KindForm>) => {
@@ -82,7 +85,7 @@ export function ItemStage({ value, onChange, sel, onSel, busy, game, characters,
       const { value: form, free, drag, W, H } = look, { itemSize: size, held } = form
       const { holder, px, k, x, y, foot, hand, floor, at } = place(look)
       const spot = free?.x === undefined ? at(held, size) : { x: free.x, y: free.y }
-      const side = (free?.size ?? size) * px, left = spot.x - side / 2, top = spot.y - side / 2
+      const side = (free?.size ?? size) * px, gap = itemMargin(size, !!form.madeFor) * px, left = spot.x - side / 2, top = spot.y - side / 2
       const who = characters.find(({ assetId }) => assetId === form.madeFor), moving = drag === 'carry'
       const body = { x: x + holder.all.left * k, y: y + holder.all.top * k, w: (holder.all.right - holder.all.left) * k, h: (holder.all.bottom - holder.all.top) * k }
       return {
@@ -102,8 +105,8 @@ export function ItemStage({ value, onChange, sel, onSel, busy, game, characters,
           </> : null}
           <Part id="item" drag="carry" label={`아이템 ${size}×${size}px, ${held ? '손에 듦' : '들지 않음'}`} on={sel === 'item'} cursor="grab" outline={<rect x={left} y={top} width={side} height={side} />}>
             <PixelGrid x={left} y={top} w={side} h={side} cols={size} rows={size} />
-            {startPicture ? <image className="new-pixels" href={startPicture} x={left + px} y={top + px} width={side - 2 * px} height={side - 2 * px} />
-              : <Ghost rows={held ? SWORD : POTION} x={left + px} y={top + px} size={side - 2 * px} />}
+            {startPicture ? <image className="new-pixels" href={startPicture} x={left + gap} y={top + gap} width={side - 2 * gap} height={side - 2 * gap} />
+              : <Ghost rows={held ? SWORD : POTION} x={left + gap} y={top + gap} size={side - 2 * gap} />}
           </Part>
           {drag?.startsWith('size') ? ITEM_SIZES.map((n) => <rect key={n} className="new-snap" data-on={n === size} x={spot.x - (n * px) / 2} y={spot.y - (n * px) / 2} width={n * px} height={n * px} />) : null}
           <Tag x={spot.x} y={top - 18} text={`${size}×${size}px`} tone={sel === 'item' ? 'hot' : ''} />
@@ -151,11 +154,10 @@ export function ItemStage({ value, onChange, sel, onSel, busy, game, characters,
     panel({ value: form }) {
       if (sel === 'view') return viewpoint.panel(form, onChange)
       if (sel === 'item') {
-        const longest = form.itemSize - 2
         return {
           title: '아이템', body: <>
             <Pills label="캔버스 크기" options={ITEM_SIZES.map((n) => [n, `${n}×${n}px`] as const)} now={form.itemSize} disabled={busy} onPick={(itemSize) => onChange({ ...form, itemSize })}
-              hint={`긴 변 최대 ${longest}px${game?.tileSize ? ` · ${lengthInCells(longest, game.tileSize, true)}` : ''}`} />
+              hint={`${longestWords(form)}${game?.tileSize ? ` · ${lengthInCells(longest(form), game.tileSize, true)}` : ''}${form.madeFor ? ' · 네 자세로 돌릴 자리를 남깁니다' : ''}`} />
             <Pills label="손에 들기" options={[[true, '손에 듦 (칼, 횃불)'], [false, '들지 않음 (물약, 열쇠)']]} now={form.held} disabled={busy} onPick={(held) => onChange(setHeld(form, held))} />
           </>
         }
@@ -167,7 +169,7 @@ export function ItemStage({ value, onChange, sel, onSel, busy, game, characters,
             <option value="">고르지 않음</option>
             {characters.map(({ assetId, name }) => <option key={assetId} value={assetId}>{name}</option>)}
           </select>
-          <p className="hint">{form.madeFor ? '자세 4개' : characters.length ? '' : '캐릭터 없음'}</p>
+          <p className="hint">{form.madeFor ? `자세 4개 · ${form.itemSize}×${form.itemSize}px에서 ${longestWords(form)}` : characters.length ? '' : '캐릭터 없음'}</p>
         </> : <p className="hint">손에 드는 아이템만 고를 수 있습니다.</p>
       }
     }
