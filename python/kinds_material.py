@@ -175,6 +175,17 @@ def tile_checks(tiles, settings, colors, swatch, skips=None, *, both_axes=False)
         checks.append(variants_check(tiles))
     if not swatch and wants_check(skips, "edges"):
         checks.append({"id": "edges", "ok": identical_edges(tiles, settings["repeat"]), "detail": "반복 방향의 가장자리가 모든 변형에서 같음"})
+    texture_check = None
+    if both_axes:
+        from box_wall import SYNTHESIS, material_texture_spread
+        from stage import check
+        caption = "재질 밝기 차이"
+        if skips is None or skips.wants("materialTexture", caption, "notice"):
+            limit = SYNTHESIS["checks"]["texture"]
+            flat = [str(i) for i, tile in enumerate(tiles, 1) if material_texture_spread(tile[..., :3]) < limit]
+            texture_check = check("materialTexture", caption, not flat,
+                                  f"밝기 차이가 작은 변형: {', '.join(flat)}번" if flat else "모든 변형에 밝기 차이가 있습니다.",
+                                  "알림" if flat else "맞음", level="notice")
     seam_id = "selfSeams" if swatch else "seams"
     if wants_check(skips, seam_id):
         seams = [seam_scores(tile, repeat) for tile in tiles]
@@ -191,8 +202,10 @@ def tile_checks(tiles, settings, colors, swatch, skips=None, *, both_axes=False)
         pair_checks = [{**join, "detail": f"{mixed_label(join['axis'], str(join['from']) + '번', str(join['to']) + '번')} {join['score']:.2f} / 1.00"}
                        for join in mixed]
         checks.append(seam_check("mixedSeams", pair_checks, "섞어 붙인 모든 이음새 점수 1 이하"))
-    return [as_check(row, notice=both_axes and row["id"] == "variants" and not row["ok"])
-            for row in checks], meta
+    rows = [as_check(row, notice=both_axes and row["id"] == "variants" and not row["ok"]) for row in checks]
+    if texture_check is not None:
+        rows.append(texture_check)
+    return rows, meta
 
 
 def review_tiles(tiles, review):

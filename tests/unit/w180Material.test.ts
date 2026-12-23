@@ -30,9 +30,11 @@ it('직접 그린 재질은 섞이는 두 축을 검사하고 비슷한 변형�
   const dir = await tempDir()
   const run = await prepareDesignRun(prepared, dir)
   expect(run.direct).toBe(true)
-  expect(run.prompt).toContain('where stones divide')
+  expect(run.prompt).toContain('three readable groups of pixels')
+  expect(run.prompt).toContain('visibly darker than the shadow planes')
+  expect(run.prompt).toContain('belongs to at most one variant')
   const strip = blankImage(48, 16)
-  const colors = ['#484848', '#5a5a5a', '#747474']
+  const colors = ['#484848', '#494949', '#4a4a4a']
   for (let y = 0; y < 16; y++) for (let x = 0; x < 48; x++) {
     const local = x % 16
     const edge = local < 2 || local >= 14 || y < 2 || y >= 14
@@ -65,6 +67,7 @@ it('직접 그린 재질은 섞이는 두 축을 검사하고 비슷한 변형�
     const view = await openStage(where)
     if (stageId === '05-material') {
       expect(view.checks?.checks.find(({ id }) => id === 'variants')).toMatchObject({ ok: false, level: 'notice' })
+      expect(view.checks?.checks.find(({ id }) => id === 'materialTexture')).toMatchObject({ ok: false, level: 'notice' })
     }
     await confirmStage(where, view.draft!.documentHash)
   }

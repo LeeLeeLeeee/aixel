@@ -211,6 +211,11 @@ def end_breaks(period, difference, reach):
     return int(breaks[0]), int(breaks[1:].max(initial=0))
 
 
+def material_texture_spread(rgb):
+    light = rgb @ LUMA
+    return float(light.std() / light.mean()) if light.mean() else 0.
+
+
 def material_checks(source, size, material_tile_size=None, *, depth=None, scale=None):
     """Check the repeat of the same scaled band the wall reads."""
     limits = SYNTHESIS["checks"]
@@ -232,8 +237,7 @@ def material_checks(source, size, material_tile_size=None, *, depth=None, scale=
     if depth is not None and len(band) < depth:
         ends.append(join(band.transpose(1, 0, 2), "위쪽과 아래쪽"))
     failures = [detail for ok, detail in ends if not ok]
-    light = period @ LUMA
-    spread = float(light.std() / light.mean()) if light.mean() else 0.
+    spread = material_texture_spread(period)
     return [
         {"id": "materialOpaque", "ok": not clear, "detail": f"재질 그림의 투명한 칸 {clear}개"},
         {"id": "materialRepeat", "ok": not failures, "detail": " · ".join(failures) or "실제로 읽는 재질 범위의 끝 색이 이어집니다."},
