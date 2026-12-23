@@ -216,32 +216,7 @@ async function configureFourCuts(page: Page) {
   await expect(page.locator('.stage-title .hint')).toContainText('1판 확정')
 }
 
-test('W74 T03a · Codex 무늬와 오른쪽 흐름, 4컷, 1200ms를 확정해 다시 열기', async () => {
-  test.setTimeout(120_000)
-  const fixture = await motionFixture()
-  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
-  try {
-    app = await electron.launch(fixture.launch)
-    const page = await app.firstWindow()
-    await configureFourCuts(page)
-    await page.getByRole('button', { name: '라이브러리', exact: true }).click()
-    await page.getByRole('button', { name: '강가 풀밭', exact: true }).click()
-    await toStageScreen(page, '움직임')
-    const card = page.locator('.tile-motion-card')
-    await expect(card.getByRole('button', { name: '→', exact: true })).toHaveAttribute('aria-pressed', 'true')
-    await expect(card.getByRole('button', { name: '4컷', exact: true })).toHaveAttribute('aria-pressed', 'true')
-    await expect(card.getByRole('textbox', { name: '한 바퀴 시간' })).toHaveValue('1200')
-    await expect(card).toContainText('출처: Codex 요청')
-    expect((await fixture.store.readVersion(1)).document.finish).toMatchObject({
-      kind: 'tileset', motion: { cuts: 4, loopMs: 1200, direction: 'right', patternFrom: 'codex' }
-    })
-  } finally {
-    await app?.close()
-    await fixture.dispose()
-  }
-})
-
-test('W74 T03b · 확정한 물 타일의 네 미리 보기에서 멈춘 컷과 조작 자리 유지', async () => {
+test('W74 T03b · 확정한 물 타일의 네 미리 보기에서 멈춘 컷과 조작 자리 유지, 재열기', async () => {
   test.setTimeout(120_000)
   const fixture = await motionFixture()
   let app: Awaited<ReturnType<typeof electron.launch>> | undefined
@@ -287,6 +262,17 @@ test('W74 T03b · 확정한 물 타일의 네 미리 보기에서 멈춘 컷과 
     await expect(cut).not.toHaveText(selected)
     await button('멈춤').click()
     await expect(button('재생')).toBeVisible()
+
+    await page.getByRole('button', { name: '라이브러리', exact: true }).click()
+    await page.getByRole('button', { name: '강가 풀밭', exact: true }).click()
+    await toStageScreen(page, '움직임')
+    await expect(card.getByRole('button', { name: '→', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect(card.getByRole('button', { name: '4컷', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect(card.getByRole('textbox', { name: '한 바퀴 시간' })).toHaveValue('1200')
+    await expect(card).toContainText('출처: Codex 요청')
+    expect((await fixture.store.readVersion(1)).document.finish).toMatchObject({
+      kind: 'tileset', motion: { cuts: 4, loopMs: 1200, direction: 'right', patternFrom: 'codex' }
+    })
   } finally {
     await app?.close()
     await fixture.dispose()
