@@ -39,6 +39,27 @@ class QuarterDoorTest(unittest.TestCase):
                 atlas, doors = setup(size, count)
                 self.assertEqual(failed(door.checks(doors, atlas, size)), [], (size, count))
 
+    def test_a_drawn_leaf_is_measured_before_it_is_confirmed(self):
+        """01's report names every frame's wall and gives a leaf the same row 05 will."""
+        import stage
+        size = 16
+        atlas = q.compose(blue_stone(), size, 2)
+        with tempfile.TemporaryDirectory() as folder:
+            run = Path(folder)
+            (run / "out").mkdir()
+            Image.fromarray(atlas).save(run / "wall.png")
+            spec = {"palette": None, "maxColors": 16, "candidates": ["candidate-1", "candidate-2", "empty", "missing"],
+                    "kindSpec": {"kind": "door", "door": {"view": "quarter", "tileSize": size, "states": list(door.STATES), "directArt": True}}}
+            wall = stage.door_leaf_report({**spec, "candidates": []}, run)["walls"]
+            self.assertEqual(set(wall), {door.frame_name(*key) for key in door.FRAMES})
+            for name, colour in (("candidate-1", wall["up 높게"]), ("candidate-2", "#d06020"), ("empty", (0, 0, 0, 0))):
+                Image.new("RGBA", (size, size), colour).save(run / "out" / f"{name}.png")
+            leaves = stage.door_leaf_report(spec, run)["leaves"]
+            self.assertEqual({name: row["ok"] for name, row in leaves.items()}, {"candidate-1": False, "candidate-2": True}, leaves)
+            image, _ = stage.box_door_pixelize(np.asarray(Image.open(run / "out" / "candidate-2.png")), spec, run)
+            rows = door.checks(door.from_atlas(image, size, door.STATES), atlas, size, bounded=True)
+            self.assertEqual(next(row["detail"] for row in rows if row["id"] == "doorLeaf"), leaves["candidate-2"]["text"])
+
     def test_frames_are_wall_cells_with_the_wall_anchor(self):
         self.assertEqual(door.FRAMES, (("up", "high"), ("down", "high"), ("side", "high"), ("side-right", "high"),
                                        ("down", "low"), ("side-right", "low")))

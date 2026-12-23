@@ -9,6 +9,7 @@ import { crop } from '../methods/paint/runPixels'
 import { framePng } from '../kinds/run'
 import { decodePng, encodePng, type Rgba } from '../png'
 import { readPinned } from './state'
+import { doorLeafReport } from './doorRoom'
 import { drawsWithCode, lookCommand } from './drawCode'
 import { pixelDocument } from './pictures'
 import type { PreparedStageRun } from './runs'
@@ -55,6 +56,10 @@ export async function prepareBoxSwatch(prepared: PreparedStageRun, folder: strin
   const colors = palette.length ? 'using only the listed game palette colors' : `using at most ${maxColors} colors across each candidate`
   await writeFile(join(folder, 'box-swatch.json'), JSON.stringify(spec, null, 2))
   const command = lookCommand({ resourceRoot, pythonPath }, folder, 'tile_look', worker)
+  const apart = leaf ? await doorLeafReport(prepared, folder, []) : null
+  if (apart) {
+    context.push(`The closed leaf must read apart from the wall it stands in and from the floor. Mean wall colors: ${Object.entries(apart.walls).map(([side, color]) => `${side} ${color}`).join(', ')}. Mean floor color: ${apart.floor}. The leaf's own mean color must differ from every one of these by at least ${apart.need} (Euclidean distance in OKLab). The app may lift the middle shades one step on the brighter walls and measures again after that, so aim well past the minimum. Compute the distances in draw.py. Move hue, saturation or lightness while the material still looks natural.`)
+  }
   const prompt = `Draw ${name} for the ${view === 'quarter' ? 'quarter-view' : view === 'side' ? 'side-view' : 'top-down'} game: ${options.request}
 
 Read box-swatch.json. Draw directly in draw.py with Pillow pixel, line and polygon operations, ${colors}. Use no image generation, resizing, antialiasing or semitransparency. Save out/<candidate>.png as specified in box-swatch.json. The app cuts, lights and assembles the finished pieces.
@@ -70,6 +75,10 @@ ${context.join('\n')}`
   await writeFile(join(folder, 'prompt.txt'), prompt)
   return { count: design.count, prompt, command, direct: true as const, followUp: async () => {
     const issues = await boxSwatchIssues(folder, spec)
+    if (apart) {
+      const { leaves } = (await doorLeafReport(prepared, folder, spec.swatches))!
+      issues.push(...spec.swatches.flatMap((id, index) => leaves[id] && !leaves[id].ok ? [`${name} ${index + 1} · ${leaves[id].text}`] : []))
+    }
     return issues.length ? `Review and correct the following, then run ${commandText(command)}:\n${issues.join('\n')}` : null
   } }
 }

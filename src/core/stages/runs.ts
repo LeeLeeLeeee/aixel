@@ -35,7 +35,7 @@ import { largeScale } from '../ai/view'
 import { acceptedEdge, askedEdge } from '../kinds/tileEdgeAsk'
 import { wordJosa } from '../../shared/korean'
 import { agyDrawSteps } from './agyDraw'
-import { doorWall } from './doorRoom'
+import { doorLeafReport, doorWall } from './doorRoom'
 import { readAssetOutput, pinnedAssetInputs } from './assetInputs'
 import { EFFECT_FRAMES_STAGE, KIND_JUDGED_STAGES, type RunScope } from '../../shared/kinds'
 import { calculatesItemPoses, cleanCellSpans, PIXEL_LOGICAL_SIZE_MAX, readCleanFields, type CleanupPlan, type CleanupReview, type RunCleanupPreviewRequest, type RunResult, type PixelLogicalSize, type RunStartRequest, type RunTask } from '../../shared/runs'
@@ -2170,5 +2170,11 @@ export async function readDesignOutputs(
   }
   if (boxSwatch && original) await verifyBoxSwatches(prepared, runDir, boxSwatch, leaf, variants, !!material)
   if (pieces && original) await verifyPieceWalls(prepared, runDir, pieces)
+  // The AI was asked once to mend a leaf too close to its wall. One still short is shown with why, before it is confirmed.
+  const report = leaf ? await doorLeafReport(prepared, runDir, files.map(({ file }) => basename(file, '.png'))) : null
+  for (const file of files) {
+    const row = report?.leaves[basename(file.file, '.png')]
+    if (row && !row.ok) file.note = [`색 차이가 모자라 마무리에서 막힙니다. ${row.text}`, file.note].filter(Boolean).join('\n')
+  }
   return files
 }
