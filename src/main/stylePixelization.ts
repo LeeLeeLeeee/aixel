@@ -110,6 +110,7 @@ export async function pixelizeStyle(
       const keep = features.map(({ name, note }) => `- ${name}${note ? ` — ${note}` : ''}`)
       const picture: FirstPicture = {
         size: target, design: sourceBytes, palette: defaults.palette, maxColors: defaults.maxColors,
+        turned: request?.settings.kind === 'item' && !!request.settings.item.madeFor,
         request: [`그릴 것 · ${asset.meta.name}`, request?.request, keep.length && `남길 특징\n${keep.join('\n')}`,
           await drawingStyle(resourceRoot, style?.pixelization)].filter(Boolean).join('\n\n')
       }
