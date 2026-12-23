@@ -71,16 +71,13 @@ test('소품의 상태를 빈 자리에서 만들고 AI와 PNG로 그려 게임�
     // The fake AI opens the lid, and hands the picture back three cells to the right and two up.
     await writeFile(join(bin, 'codex'), ['#!/bin/sh', 'mkdir -p out', `"${process.env.AIXEL_TEST_PYTHON ?? 'python3'}" - <<'PYTHON'`,
       'from PIL import Image',
-      'ref = Image.open("reference-01-large.png").convert("RGBA")',
-      'cell = ref.width // 60',
-      'left, top = (60 - 32) // 2, (60 - 48) // 2',
-      'lid = ref.crop(((left + 4) * cell, (top + 28) * cell, (left + 28) * cell, (top + 36) * cell))',
-      'out = ref.copy()',
-      'out.paste((42, 26, 18, 255), ((left + 4) * cell, (top + 28) * cell, (left + 28) * cell, (top + 36) * cell))',
-      'out.paste(lid, ((left + 4) * cell, (top + 18) * cell))',
-      'moved = Image.new("RGBA", ref.size)',
-      'moved.paste(out, (3 * cell, -2 * cell))',
-      'moved.save("out/candidate-1.png")',
+      'out = Image.open("base.png").convert("RGBA")',
+      'lid = out.crop((4, 28, 28, 36))',
+      'out.paste((42, 26, 18, 255), (4, 28, 28, 36))',
+      'out.paste(lid, (4, 18))',
+      'moved = Image.new("RGBA", out.size)',
+      'moved.paste(out, (3, -2))',
+      'moved.save("out/cut-1.png")',
       'PYTHON', 'printf \'%s\\n\' \'{"type":"turn.completed"}\''].join('\n') + '\n', { mode: 0o755 })
     const app = await electron.launch({ args: ['.', `--user-data-dir=${user}`], env: { ...process.env, AIXEL_LIBRARY: lib.root, PATH: `${bin}:${process.env.PATH ?? ''}` } })
     try {

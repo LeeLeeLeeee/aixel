@@ -198,7 +198,7 @@ describe('고른 부위와 편집기', () => {
 })
 
 describe('가려진 픽셀 다시 받기', () => {
-  const pick = { choice: { tool: 'codex' as const, account: null, model: null, effort: null }, tools: ['claude', 'codex'] as RunTool[], accounts: [], model: '', why: null, ready: true, setTool: noop, change: noop, both: false, offerBoth: false }
+  const pick = { choice: { tool: 'codex' as const, account: null, model: null, effort: null }, tools: ['claude', 'codex'] as RunTool[], accounts: [], model: '', why: null, ready: true, setTool: noop, change: noop, both: false, offerBoth: false, fromAgy: false }
 
   it('단추를 눌러도 보내지 않고, 확인 창에서 부위와 AI를 본 뒤 보내기를 누른다', () => {
     const html = partsCard({ picked: 'hand_r' })

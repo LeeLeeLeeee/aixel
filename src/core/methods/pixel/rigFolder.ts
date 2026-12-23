@@ -37,7 +37,6 @@ export type RigPyMode =
   /** Rig motion: outline cleanup per shape (`docs/asset-rules.md` 7절) → `out/proposals.json`. */
   | 'outline'
   /** 07: fit a drawn direction candidate to the base picture's grid, palette and foot line → `out/<dir>.png`. */
-  | 'direction-fit'
   /** 07: height, foot line, margins, palette and outline checks of every drawn direction → `out/checks.json`. */
   | 'direction-check'
   /** Editor: the whole figure with one bone turned by each of `degrees` on top of `rot` (the cut's pose) → `out/turn/<i>.png`, canvas size, 1x. */

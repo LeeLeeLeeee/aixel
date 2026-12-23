@@ -35,6 +35,8 @@ export interface DirectJob {
   palette: string[]
   /** The head's box in the 기준 그림, or null for a body with no measured head. */
   head: Edges | null
+  /** How many times the game's size the pose pictures are. */
+  poseZoom: number
   /** `number`: the cut's place among the ones sent, which names its files. */
   cuts: { cutId: string; number: number; area: CutArea; pose: Rgba }[]
 }
@@ -70,14 +72,14 @@ export async function writeDirectJob(folder: string, job: DirectJob): Promise<{ 
   for (const { number, pose } of job.cuts) await writeFile(join(folder, `pose-${number}.png`), encodePng(pose))
   const edges = ({ left, top, right, bottom }: Edges): number[] => [left, top, right, bottom]
   await writeJsonAtomic(join(folder, 'job.json'), {
-    width: base.width, height: base.height, palette: palette.map(hex), head: job.head && edges(job.head),
+    width: base.width, height: base.height, palette: palette.map(hex), head: job.head && edges(job.head), poseZoom: job.poseZoom,
     cuts: job.cuts.map(({ number, area }) => ({ number, limit: edges(area.limit), headTop: area.headTop }))
   })
   return { zoom, box }
 }
 
 const GREY = [200, 200, 208, 255] as const
-function onGrey(image: Rgba): Rgba {
+export function onGrey(image: Rgba): Rgba {
   for (let i = 0; i < image.data.length; i += 4) if (!image.data[i + 3]) image.data.set(GREY, i)
   return image
 }

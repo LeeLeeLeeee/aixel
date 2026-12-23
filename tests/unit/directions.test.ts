@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -16,7 +16,8 @@ import { guideImage, initialFit, mannequinLayer } from '../../src/core/methods/p
 import { findRigLayer, setPartJoinedPoint } from '../../src/core/methods/pixel/rigChanges'
 import { alignDirectionJoints, pairedPart, applyDirectionJoints, shiftedDirectionCut } from '../../src/core/methods/pixel/directionJoints'
 import { skeletonFromModel } from '../../src/core/methods/pixel/mannequinRig'
-import { blankImage, decodePng, encodePng, pixelAt, setPixel, type Rgba } from '../../src/core/png'
+import { blankImage, decodePng, encodePng, paste, pixelAt, setPixel, type Rgba } from '../../src/core/png'
+import { BODY_KINDS, renderFrame } from '../../src/core/methods/pixel/render'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { acceptPixelStage, confirmStage, createCharacter, listStages, openStage, prepareStageRun, runPixelStage } from '../../src/core/stages'
 import { basisColorOwners, runDirectionParts, directionPartsInputs, directionPlacements, flipNotice, legacyDirectionPlacements, nearSides } from '../../src/core/stages/directionParts'
@@ -262,6 +263,7 @@ describe('여러 방향의 바탕 (M10f)', () => {
       }, options)
       const dir = join(root, 'request')
       const request = await prepareRigStageCli(prepared, dir)
+      if (!request || !('followUp' in request)) throw new Error('바로 그리는 요청이 아님')
       const { target: rows, fit } = directionPlacements(model, base, [direction], picture)[direction]!
       const fitModel = fit!
       const baseBox = opaqueBox(picture)!
@@ -271,16 +273,16 @@ describe('여러 방향의 바탕 (M10f)', () => {
       expect([top, bottom]).toEqual(example.rows)
       if (scale === 'shrink') expect(fitModel.scale).toBeLessThan(model.scale)
       else expect(fitModel.scale).toBe(model.scale)
-      expect(request!.prompt).toContain(`${direction}: ${top}~${bottom}줄, 발 줄 ${bottom}`)
-      expect(request!.prompt).toContain('8배 확대했습니다')
-      expect(request!.prompt).toContain('줄이는 프로그램을 실행하지 마세요')
-      expect(decodePng(await readFile(join(dir, 'reference-02.png')))).toMatchObject({ width: 512, height: 512 })
-      const guide = decodePng(await readFile(join(dir, `reference-03-guide-${direction}.png`)))
+      expect(request).toMatchObject({ direct: true, write: true, command: expect.arrayContaining([dir, 'direct_look']) })
+      expect(request.prompt).toContain(`맨 위 ${top}줄, 바닥 줄 ${bottom}`)
+      expect(request.prompt).toContain('줄이지 않습니다')
+      const guide = decodePng(await readFile(join(dir, 'pose-1.png')))
+      expect(guide.width).toBe(64 * 8)
       const bounds = opaqueBox(guide)!
-      expect(bounds.top).toBeGreaterThanOrEqual(top * 4)
-      expect(bounds.bottom).toBe((bottom + 1) * 4 - 1)
+      expect(bounds.top).toBeGreaterThanOrEqual(top * 8)
+      expect(bounds.bottom).toBe((bottom + 1) * 8 - 1)
 
-      // Copy the guide's silhouette as a fake candidate. The real normalization must leave it in the same cells.
+      // The guide's silhouette as the AI's picture: it is taken as it is.
       const turnedPicture = silhouette(fitModel)
       for (let i = 0; i < turnedPicture.data.length; i += 4) {
         if (turnedPicture.data[i + 3]) turnedPicture.data.set(costume, i)
@@ -294,8 +296,16 @@ describe('여러 방향의 바탕 (M10f)', () => {
         for (let x = topX - 2; x <= topX + 2; x++) setPixel(turnedPicture, x, modelTop - 1, '#c0602e')
         for (let x = topX - 1; x <= topX + 1; x++) setPixel(turnedPicture, x, top, '#c0602e')
       }
-      await writeFile(join(dir, 'out', 'candidate-1.png'), encodePng(turnedPicture))
+      const answer = join(dir, 'out', 'cut-1.png')
+      await mkdir(join(dir, 'out'), { recursive: true })
+      const floating = blankImage(64, 64)
+      paste(floating, turnedPicture, 0, -3)
+      await writeFile(answer, encodePng(floating))
+      expect(await request.followUp()).toContain(`바닥 줄(${bottom})보다 3줄 떠 있음`)
+      await writeFile(answer, encodePng(turnedPicture))
+      expect(await request.followUp()).toBeNull()
       const document = (await completeRigStageCli(prepared, dir, null, () => {}))!
+      expect(encodePng(await renderFrame(document, { blobs: asset.blobs }, `dir-${direction}`, BODY_KINDS))).toEqual(encodePng(turnedPicture))
       await acceptPixelStage(prepared, { document, checks: [], proposals: [], skipped: [] }, 'r-direction')
       const view = await openStage(target(DIRECTIONS_STAGE))
       const check = await prepareStageRun({

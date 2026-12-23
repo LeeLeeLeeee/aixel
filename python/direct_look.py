@@ -27,9 +27,9 @@ wide, tall = view[2] - view[0], view[3] - view[1]
 zoom = max(3, min(16, 800 // max(wide, tall)))
 
 
-def shown(image, z=zoom, area=None, ruler=True):
+def shown(image, z=zoom, area=None, ruler=True, scale=1):
     out = Image.new('RGBA', (wide * z, tall * z), BACK)
-    out.alpha_composite(image.convert('RGBA').crop(view).resize(out.size, Image.NEAREST))
+    out.alpha_composite(image.convert('RGBA').crop([edge * scale for edge in view]).resize(out.size, Image.NEAREST))
     draw = ImageDraw.Draw(out)
     if ruler:
         for y in range(view[1] // 10 * 10 + 10, view[3], 10):
@@ -71,7 +71,7 @@ for cut in job['cuts']:
         print(f'  머리 크기 {found["scale"] * 100:.0f}% · 기울기 {found["tilt"]}도 · 머리끝 {found["top"]}줄' + (f'(목표 {cut["headTop"]}줄)' if cut['headTop'] is not None else '')
               + ('' if found['match'] >= .6 else ' · 가려져 정확하지 않음'))
     pair = Image.new('RGBA', (wide * zoom * 2 + 10, tall * zoom), '#fff')
-    pair.paste(shown(Image.open(f'pose-{n}.png')), (0, 0))
+    pair.paste(shown(Image.open(f'pose-{n}.png'), scale=job['poseZoom']), (0, 0))
     pair.paste(shown(image, area=cut['limit']), (wide * zoom + 10, 0))
     pair.convert('RGB').save(f'view/cut-{n}.png')
 small = max(1, min(4, 2000 // (wide * len(row))))

@@ -178,7 +178,7 @@ export function measurePose(base: PoseBase, fit: MannequinFit, picture: Rgba): P
   const headRows = spans.filter(([a, b]) => b - a + 1 <= usual * 2)
   const left = Math.min(...headRows.map(([a]) => a)), right = Math.max(...headRows.map(([, b]) => b))
   const raise = share * (hipRow - shoulderRow) / (hip.y - shoulder.y)
-  if (![body, arm, leg].every((value) => value > 0.4 && value < 1.6) || !(raise > 0.2 && raise < 1.6)) return undefined
+  if (!(body > 0.4 && body < 2.2) || ![arm, leg].every((value) => value > 0.4 && value < 1.6) || !(raise > 0.2 && raise < 1.6)) return undefined
   const neck = jointAt(fit, rest, 'head')
   const joint = { x: hip.x + (neck.x - hip.x) * raise, y: row(hipRow) - (hip.y - neck.y) * raise }
   const round = (value: number): number => Math.round(value * 1000) / 1000

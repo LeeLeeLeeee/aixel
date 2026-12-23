@@ -170,20 +170,14 @@ export function initialDirectionSet(meta: AssetHandle['meta'], model: MannequinF
   return { set, base: facing === 'e' || facing === 's' ? facing : base, drawn: {}, flip: {} }
 }
 
-/** The 07 guide of each selected direction (part colours, joints, 4×) and what the projection says about it. */
-export async function writeDirectionGuides(dir: string, placements: NonNullable<DirectionSet['placements']>, selected: Direction[], picture: Rgba, first: number) {
-  const images: string[] = []
-  const lines: string[] = []
-  for (const [index, direction] of selected.entries()) {
-    const turned = placements[direction]?.fit
-    if (!turned) continue
-    const filename = `reference-${String(first + index).padStart(2, '0')}-guide-${direction}.png`
-    await writeFile(join(dir, filename), guidePng(turned, turned.rest, picture.width, picture.height, { joints: true, zoom: 4 }))
-    images.push(join(dir, filename))
-    const sides = nearSides(turned)
-    lines.push(`${filename} — ${DIRECTION_WORDS[direction]}(${direction}) 방향의 모형 가이드(부위 색, 관절 검은 점, 4배). 위치와 몸 크기를 맞추고, 팔·다리가 카메라 앞뒤에서 겹치거나 가려지는 자세를 이 가이드대로 그리세요.${sides.length ? ` 이 방향에서 카메라에 가까운 쪽: ${sides.join(', ')}.` : ''}`)
+/** The 07 guide of a direction (part colours, joints) and what the projection says about it; null without a 모형. */
+export function directionGuide(turned: MannequinFit | undefined, { width, height }: Rgba, zoom: number): { picture: Rgba; near: string } | null {
+  if (!turned) return null
+  const sides = nearSides(turned)
+  return {
+    picture: decodePng(guidePng(turned, turned.rest, width, height, { joints: true, zoom })),
+    near: sides.length ? ` 이 방향에서 카메라에 가까운 쪽: ${sides.join(', ')}.` : ''
   }
-  return { images, lines }
 }
 
 /** The picture of one drawn direction in a 07 document. */

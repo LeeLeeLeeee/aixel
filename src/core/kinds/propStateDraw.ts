@@ -1,41 +1,23 @@
 /**
- * W160: 06 상태 「AI로 그리기」, one state's cut at a time. The AI sees the prop's present look enlarged on a square with
- * room around it, and draws the state on the same square; the app shrinks the answer to the prop's cells, moves it so it
- * stands where the present look stands, and cuts it to the canvas.
+ * W160: 06 상태 「AI로 그리기」, one state's cut at a time. The AI paints the state on the prop's own grid beside its present
+ * look (W166); the app moves the answer so it stands where the present look stands.
  */
-import { readFile, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { opaqueBox } from '../../shared/mannequinHandles'
 import { PROP_STATES, PROP_STATE_LABELS, type PropState } from '../../shared/kinds'
-import { drawingLimit } from '../ai/drawingLimit'
-import { largeScale } from '../ai/view'
 import { openAiDraft } from '../aiDraft'
 import type { PixelDocument } from '../methods/pixel/document'
+import { resize } from '../methods/paint/runPixels'
 import { blankImage, decodePng, encodePng, paste, type Rgba } from '../png'
-import { agyDrawSteps } from '../stages/agyDraw'
 import { paintedBox } from '../stages/propStates'
 import type { PreparedStageRun } from '../stages/runs'
 import { readPinned } from '../stages/state'
-import { motionScript, writeDrawSheet } from './draw'
+import { insideCanvas, prepareStills, readStills, stillZoom, writeLook, type StillJob } from '../stages/stillDraw'
 import { framePng } from './run'
-import { magnify } from './tileReferences'
 
 const STATE_WORDS: Readonly<Record<PropState, string>> = {
   open: '열린 모습. 뚜껑이나 문처럼 여는 부분만 열고, 몸통은 그대로 둡니다. 안쪽이 보이면 어둡게 그립니다.',
   broken: '부서진 모습. 같은 물건이 깨지거나 부러져 있습니다. 조각은 원래 서 있던 자리의 바닥에 둡니다.',
   flipped: '뒤집힌 모습. 같은 물건이 넘어지거나 뒤집혀 같은 자리의 바닥에 놓여 있습니다.'
-}
-
-/** The square the AI draws on: the canvas in the middle with an eighth of its longer side free around it. */
-function squareOf({ width, height }: { width: number; height: number }): { side: number; x: number; y: number } {
-  const side = Math.max(width, height) + 2 * Math.ceil(Math.max(width, height) / 8)
-  return { side, x: Math.floor((side - width) / 2), y: Math.floor((side - height) / 2) }
-}
-
-function onSquare(image: Rgba): Rgba {
-  const { side, x, y } = squareOf(image)
-  const out = blankImage(side, side)
-  paste(out, image, x, y)
-  return out
 }
 
 /** The state and cut a run draws. */
@@ -48,48 +30,34 @@ function drawnState(prepared: PreparedStageRun): { state: PropState; frameId: st
   return { state, frameId }
 }
 
+async function stateJob({ asset, inputs }: PreparedStageRun, state: PropState): Promise<StillJob> {
+  const { document: prop } = await readPinned(asset, inputs[0])
+  const base = decodePng(await framePng(asset, prop))
+  const floor = floorRow(base)
+  if (floor === null) throw new Error('소품의 지금 모습이 비었습니다.')
+  const zoom = stillZoom(base)
+  return { base, palette: prop.palette, zoom, stills: [{
+    id: state, name: PROP_STATE_LABELS[state], limit: insideCanvas(base, floor, opaqueBox(base) ?? undefined), guide: resize(base, base.width * zoom, base.height * zoom, true)
+  }] }
+}
+
 export async function prepareStateDrawing(prepared: PreparedStageRun, folder: string) {
   const { asset, worker, task, baseDocument } = prepared
   if (worker.type !== 'cli' || !baseDocument) return null
   const { state, frameId } = drawnState(prepared)
-  const { document: prop } = await readPinned(asset, prepared.inputs[0])
-  const present = await framePng(asset, prop)
-  const square = onSquare(decodePng(present))
-  const scale = largeScale(square.width, square.height)
-  const rows = [{ pose: PROP_STATE_LABELS[state], durationMs: 100 }]
-  // `source`: motion.py keeps the whole square's place and size, and takes the prop's palette.
-  await writeDrawSheet(folder, encodePng(square), prop.palette, { rows, maxCuts: 1, firstCut: 'source' })
-  const names = ['reference-01-large.png']
-  await writeFile(join(folder, names[0]), encodePng(magnify(square, scale)))
-  const now = await framePng(asset, baseDocument, frameId)
-  const redrawn = !Buffer.from(decodePng(now).data).equals(Buffer.from(decodePng(present).data))
-  if (redrawn) {
-    names.push('reference-02-now.png')
-    await writeFile(join(folder, names[1]), encodePng(magnify(onSquare(decodePng(now)), scale)))
-  }
-  await writeFile(join(folder, 'generation-references.txt'), `${names.join('\n')}\n`)
-  const { x, y } = squareOf(prop)
-  // One cell stays free at the top and the sides, unless the prop itself fills them.
-  const box = paintedBox(decodePng(present))
-  const [left, top, right] = box ? [Math.min(1, box.left), Math.min(1, box.top), Math.min(1, prop.width - box.right)] : [0, 0, 0]
+  const job = await stateJob(prepared, state)
+  const now = decodePng(await framePng(asset, baseDocument, frameId))
+  const redrawn = !Buffer.from(now.data).equals(Buffer.from(job.base.data))
+  if (redrawn) await writeLook(folder, 'drawn.png', now, job.zoom)
   const reason = task.kind === 'redo' ? task.redo.reason?.trim() : null
-  const side = square.width * scale
-  const prompt = [
-    prepared.prompt,
-    `그릴 상태 · ${PROP_STATE_LABELS[state]}\n${STATE_WORDS[state]}`,
-    `reference-01-large.png는 이 소품의 지금 모습을 ${scale}배로 키운 ${side}×${side}px 그림입니다. 같은 물건, 같은 시점, 같은 크기로 그립니다. 바닥에 닿는 자리와 몸통의 가로 위치와 크기, 색, 외곽선을 지키고 상태가 바꾸는 부분만 다르게 그립니다. 확대하거나 가운데로 옮기지 마세요.`,
-    redrawn ? 'reference-02-now.png는 지금까지 그린 이 상태의 그림입니다. 요청한 곳만 고칩니다.' : '',
-    `정사각형 투명 PNG 한 장에 물건 하나만 그립니다. 그림은 왼쪽에서 ${(x + left) * scale}–${(x + prop.width - right) * scale}px, 위에서 ${(y + top) * scale}–${(y + prop.height) * scale}px 안에 들어가야 합니다. 조각이나 열린 뚜껑도 이 안에 둡니다. 바닥, 그림자, 배경, 테두리, 글자는 넣지 않습니다. 그린 원본을 자르거나 줄이지 말고 그대로 저장하세요. 앱이 소품의 칸으로 줄입니다.`,
-    reason ? `다시 요청한 내용을 반영합니다. ${reason}` : '',
-    `PNG를 out/candidate-1.png에 저장합니다.\n${drawingLimit(1)}`
-  ].filter(Boolean).join('\n\n')
-  await writeFile(join(folder, 'prompt.txt'), prompt)
-  const command = [join(prepared.resourceRoot, 'resources/stages/gen.sh'), folder, '1']
-  const images = names.map((name) => join(folder, name))
-  if (worker.choice.tool === 'agy') return { write: true, draws: 1, prompt: `${prompt}\n\n${agyDrawSteps(1, images)}` }
-  return worker.choice.tool === 'claude'
-    ? { write: true, draws: 1, command, prompt: `${prompt}\n"${command[0]}" "${folder}" 1 명령을 한 번 실행하세요.` }
-    : { write: true, draws: 1, images, prompt: `${prompt}\n첨부 참조를 내장 image_gen에 전달해 직접 그립니다.` }
+  return prepareStills(folder, job, prepared, {
+    request: [prepared.prompt, `그릴 상태 · ${PROP_STATE_LABELS[state]}\n${STATE_WORDS[state]}`, reason ? `다시 요청한 내용을 반영합니다. ${reason}` : ''].filter(Boolean).join('\n\n'),
+    base: '이 소품의 지금 모습', rules: '상태', compare: '옮겨 간 자리, 달라진 크기와 색, 알아보기 어려운 곳',
+    given: [
+      `pose-1.png: 지금 모습을 ${job.zoom}배로 확대한 것입니다. view 그림의 왼쪽에 나와 자리를 견줄 때 씁니다.`,
+      ...(redrawn ? ['drawn.png: 지금까지 그린 이 상태의 그림입니다. 요청한 곳만 고칩니다.'] : [])
+    ]
+  })
 }
 
 /** The lowest row with two painted cells or more: one stray cell under the drawing is not where it stands. */
@@ -133,13 +101,12 @@ export async function completeStateDrawing(
   const { document } = await openAiDraft(asset, prepared.ctx.id, runId).readDraft()
   const layer = document.layers.find((entry) => entry.kind === 'pixel' && entry.visible)
   if (layer?.kind !== 'pixel') throw new Error('그림을 넣을 보이는 레이어가 없습니다.')
-  await motionScript(prepared, folder, 'import', true)
-  const drawn = decodePng(await readFile(join(folder, 'frame-1.png')))
-  const { document: prop } = await readPinned(asset, prepared.inputs[0])
-  const shift = floorShift(onSquare(decodePng(await framePng(asset, prop))), drawn)
-  const { x, y } = squareOf(prop)
-  const image = blankImage(prop.width, prop.height)
-  paste(image, drawn, shift.x - x, shift.y - y, undefined, true)
+  const job = await stateJob(prepared, state)
+  const [png] = await readStills(folder, job, prepared, note)
+  const drawn = decodePng(png)
+  const shift = floorShift(job.base, drawn)
+  const image = blankImage(drawn.width, drawn.height)
+  paste(image, drawn, shift.x, shift.y, undefined, true)
   const count = ({ data }: Rgba) => data.reduce((sum, value, i) => sum + (i % 4 === 3 && value ? 1 : 0), 0)
   const lost = count(drawn) - count(image)
   if (!paintedBox(image)) throw new Error(`${PROP_STATE_LABELS[state]} 그림이 그림판 밖에 있습니다. 다시 그려 주세요.`)
