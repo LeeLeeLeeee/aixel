@@ -127,7 +127,7 @@ def raised(colour, brightness):
     return wall.scaled(rgb, np.array([brightness / max(luma(colour), 1)]))[0]
 
 
-def leaf_sample(leaf, size):
+def leaf_sample(leaf, size, *, tone=True):
     """The door leaf's material at the wall's scale: one `size` square, toned like a wall material, in its colours."""
     rgb = np.asarray(leaf)[..., :3]
     rows = max(size, rgb.shape[1])
@@ -137,7 +137,8 @@ def leaf_sample(leaf, size):
     rgb = rgb[top:top + rows]
     if rgb.shape[1] > size:
         rgb = np.asarray(Image.fromarray(rgb).resize((size, size), Image.Resampling.BOX))
-    return wall.toned(rgb[:, np.arange(size) % rgb.shape[1]].astype(float))
+    sample = rgb[:, np.arange(size) % rgb.shape[1]].astype(float)
+    return wall.toned(sample) if tone else sample
 
 
 def leaf_gain(depth_rows):
@@ -147,7 +148,25 @@ def leaf_gain(depth_rows):
     return ramp / ramp.mean()
 
 
-def frame(pieces, leaf, side, state, light=None):
+def leaf_shades(leaf, colors):
+    """The original wood and the next brighter palette shade in the same grain."""
+    from pixel import rgbs
+
+    palette = rgbs(colors)
+    levels = palette @ LUMA
+    hues, sats, _ = wall.hsv(palette).T
+    rgb, inverse, counts = np.unique(wall.half_up(leaf).astype(np.uint8).reshape(-1, 3), axis=0,
+                                     return_inverse=True, return_counts=True)
+    base = np.sum((wall.oklab(rgb)[:, None] - wall.oklab(palette)[None]) ** 2, axis=-1).argmin(axis=1)
+    hue, sat, _ = wall.hsv(palette[base[counts.argmax()]])
+    grain = (abs(wall.hue_delta(hue, hues)) <= 22) & (abs(sats - sat) <= .20)
+    higher = levels[None] > levels[base, None] + wall.TIE
+    distance = np.where(grain & higher & (levels[base, None] > 0), levels[None] - levels[base, None], np.inf)
+    step = np.where(np.isfinite(distance).any(axis=1), distance.argmin(axis=1), base)
+    return tuple(palette[slots][inverse.reshape(-1)].reshape(leaf.shape) for slots in (base, step))
+
+
+def frame(pieces, leaf, side, state, light=None, bounded=False):
     """One door frame, RGBA, every pixel opaque. `pieces` is the finished wall set (`box_wall.from_atlas`), `leaf` the
     door leaf's (depth, along) material sample (`leaf_sample`) or None for a set without a closed leaf, `light` the
     set's `lighting` (with no floor when not given)."""
@@ -172,10 +191,12 @@ def frame(pieces, leaf, side, state, light=None):
     line = size - p["gap"] - p["lip"]
     rgb[line:line + p["lip"], opening] = bright
     if state in ("closed", "locked") and leaf is not None:
-        mean = float((leaf[:passage, opening] @ LUMA).mean())
-        gain = leaf_gain(passage)[:, None] * colours["face"] * light["leaf"] / max(mean, 1)
-        lit = wall.scaled(leaf[:passage, opening], np.repeat(gain, size - 2 * p["jamb"], axis=1))
-        rgb[:passage, opening] = lit
+        texel = leaf[:passage, opening]
+        if not bounded:
+            mean = float((texel @ LUMA).mean())
+            gain = leaf_gain(passage)[:, None] * colours["face"] * light["leaf"] / max(mean, 1)
+            texel = wall.scaled(texel, np.repeat(gain, size - 2 * p["jamb"], axis=1))
+        rgb[:passage, opening] = texel
         o = p["outline"]
         rgb[:passage, p["jamb"]:p["jamb"] + o] = colours["foot"]
         rgb[:passage, size - p["jamb"] - o:size - p["jamb"]] = colours["foot"]
@@ -190,11 +211,17 @@ def frame(pieces, leaf, side, state, light=None):
     return from_depth(rgba, face).copy()
 
 
-def compose(pieces, leaf, states=STATES, floor=None):
+def compose(pieces, leaf, states=STATES, floor=None, *, leaf_colors=None):
     """{side: {state: frame}} for the four sides and the given states (`closed` and `open` always), lit apart from
     the given floor (the wall set's; the plain grey of the sample rooms when it chose none)."""
     light = lighting(pieces, floor)
-    return {side: {state: frame(pieces, leaf, side, state, light) for state in states} for side in SIDES}
+    if not leaf_colors or leaf is None:
+        return {side: {state: frame(pieces, leaf, side, state, light) for state in states} for side in SIDES}
+    shades = leaf_shades(leaf, leaf_colors)
+    faces = wall_light(pieces)
+    split = np.median(list(faces.values()))
+    return {side: {state: frame(pieces, shades[int(faces[FACE_OF[side]] > split)], side, state, light, bounded=True)
+                   for state in states} for side in SIDES}
 
 
 def atlas(doors, states=STATES):
@@ -248,8 +275,8 @@ def seam_issues(doors, pieces):
     return issues
 
 
-def leaf_light(doors):
-    """{side: mean brightness} of the closed leaf: the passage between the jambs, outline left out."""
+def leaf_colours(doors):
+    """Mean RGB of the closed leaf between the jambs, excluding its outline."""
     light = {}
     for side, frames in doors.items():
         if "closed" not in frames:
@@ -258,8 +285,23 @@ def leaf_light(doors):
         p = parts(picture.shape[0])
         o = p["outline"]
         part = picture[:picture.shape[0] - p["threshold"] - o, p["jamb"] + o:picture.shape[0] - p["jamb"] - o, :3]
-        light[side] = float((part.reshape(-1, 3) @ LUMA).mean())
+        light[side] = part.mean(axis=(0, 1))
     return light
+
+
+def leaf_light(doors):
+    return {side: luma(colour) for side, colour in leaf_colours(doors).items()}
+
+
+def leaf_contrast(leaf, face, floor):
+    return float(np.linalg.norm(wall.oklab(leaf) - wall.oklab([face, floor]), axis=1).min())
+
+
+def leaf_check(gaps, need, bounded):
+    detail = "색 차이" if bounded else "밝기 차이"
+    return {"id": "doorLeaf", "ok": min(gaps.values()) >= need,
+            "detail": f"닫힌 문짝과 벽·바닥의 {detail} · "
+                      + ", ".join(f"{side} {value:.2f}" for side, value in gaps.items()) + f" (최소 {need})"}
 
 
 def open_lines(doors):
@@ -311,7 +353,7 @@ def same_states(doors):
     return alike
 
 
-def checks(doors, pieces, floor=None):
+def checks(doors, pieces, floor=None, *, bounded=False):
     """05's rows on the finished frames: they meet the wall, the closed leaves keep the wall's order of light and stand
     apart from their wall face and the floor, an open door's lit lines stand above its passage and the floor, and the
     states differ only in the passage."""
@@ -326,17 +368,26 @@ def checks(doors, pieces, floor=None):
         share = {side: light[side] / max(faces[FACE_OF[side]], 1) for side in SIDES}
         spread = max(share.values()) / max(min(share.values()), 1e-6)
         ok = all(light[a] > light[b] for a, b in zip(order, order[1:])) and spread <= 1 + RULES["checks"]["spread"]
+        if bounded:
+            ok = all(light[a] + wall.TIE >= light[b] for a in SIDES for b in SIDES
+                     if faces[FACE_OF[a]] > faces[FACE_OF[b]] + wall.TIE)
         rows.append({"id": "doorLight", "ok": ok, "detail": "닫힌 문짝 밝기(벽 면) " + " > ".join(
             f"{side} {light[side]:.1f}({faces[FACE_OF[side]]:.1f})" for side in order)
-            + f" · 벽 면 대비 차이 {(spread - 1) * 100:.0f}% (최대 {RULES['checks']['spread'] * 100:.0f}%)"})
+            + (" · 원래 나무의 밝기 유지" if bounded else f" · 벽 면 대비 차이 {(spread - 1) * 100:.0f}% (최대 {RULES['checks']['spread'] * 100:.0f}%)")})
     size = pieces[0][wall.ROLES[0]].shape[0]
     ground = floor_light(floor, size)
     if light:
-        faces = wall_light(pieces)
-        need = RULES["checks"]["leafApart"]
-        gaps = {side: min(abs(value - faces[FACE_OF[side]]), abs(value - ground)) for side, value in light.items()}
-        rows.append({"id": "doorLeaf", "ok": min(gaps.values()) >= need, "detail": f"닫힌 문짝과 벽 면·바닥(바닥 {ground:.0f}) 밝기 차 "
-                     + ", ".join(f"{side} {gaps[side]:.0f}" for side in light) + f" (최소 {need})"})
+        if bounded:
+            faces = wall.face_colours(pieces)[0]
+            floor_rgb = wall.floor_tile(floor, size)[..., :3].mean(axis=(0, 1))
+            need = wall.SYNTHESIS["checks"]["floor"]
+            gaps = {side: leaf_contrast(rgb, faces[FACE_OF[side]][FACE_OF[side]], floor_rgb)
+                    for side, rgb in leaf_colours(doors).items()}
+        else:
+            faces = wall_light(pieces)
+            need = RULES["checks"]["leafApart"]
+            gaps = {side: min(abs(value - faces[FACE_OF[side]]), abs(value - ground)) for side, value in light.items()}
+        rows.append(leaf_check(gaps, need, bounded))
     lines = open_lines(doors)
     if lines:
         need = RULES["checks"]["lineApart"]

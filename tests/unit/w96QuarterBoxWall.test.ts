@@ -33,7 +33,7 @@ it('passes both banks to the stages and locates each projected piece in the edit
   for (const variants of [1, 2, 3, 4]) {
     const settings = { ...box, variants }
     expect(wallSettingsProblem(settings)).toBeNull()
-    expect(tileStageSpec({ kind: 'wall', wall: settings })).toEqual({ kind: 'wall', wall: { view: 'quarter', shape: 'box', tileSize: 14, variants } })
+    expect(tileStageSpec({ kind: 'wall', wall: settings })).toEqual({ kind: 'wall', wall: { view: 'quarter', shape: 'box', tileSize: 14, variants, directArt: true } })
     expect(wallPieceHeight(settings)).toBe(28)
     const { width, height, boxes } = wallSlots(settings)
     expect([width, height, boxes.length]).toEqual([168, 56 * variants, 24 * variants])

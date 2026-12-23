@@ -342,7 +342,9 @@ export async function appendCandidates(ctx: StageContext, inputs: CandidateInput
   guard?.()
   const candidates = await readCandidates(ctx.asset)
   const defaultInputs = (await readDraft(ctx))?.origin?.inputs ?? await initialDesignInputs(ctx)
-  const fit = (await readTileRequest(ctx.asset))?.fit ?? (await readKindRequest(ctx.asset))?.fit ?? 'stand'
+  const tile = await readTileRequest(ctx.asset)
+  const fit = tile?.settings.kind === 'door' && tile.settings.door.leafWords ? 'tile'
+    : tile?.fit ?? (await readKindRequest(ctx.asset))?.fit ?? 'stand'
   const added: CandidateRecord[] = []
   for (const input of inputs) {
     const bytes = input.bytes ?? (input.file ? await readFile(input.file) : null)

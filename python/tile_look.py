@@ -10,20 +10,23 @@ import draw_code
 
 def swatches(spec):
     size = spec["size"]
-    parts = Image.new("RGBA", (size * len(spec["swatches"]), size), "#16161f")
-    seams = Image.new("RGBA", (3 * size * len(spec["swatches"]), 3 * size), "#16161f")
+    count = spec.get("variants", 1)
+    grid = 4 if count > 1 else 3
+    parts = Image.new("RGBA", (size * count * len(spec["swatches"]), size), "#16161f")
+    seams = Image.new("RGBA", (grid * size * len(spec["swatches"]), grid * size), "#16161f")
     for i, name in enumerate(spec["swatches"]):
         path = Path("out") / f"{name}.png"
         if path.is_symlink() or not path.is_file():
             continue
         with Image.open(path) as source:
-            if source.size != (size, size):
+            if source.size != (size * count, size):
                 continue
             image = source.convert("RGBA")
-        parts.alpha_composite(image, (i * size, 0))
-        for y in range(3):
-            for x in range(3):
-                seams.alpha_composite(image, ((i * 3 + x) * size, y * size))
+        parts.alpha_composite(image, (i * size * count, 0))
+        cells = [image.crop((j * size, 0, (j + 1) * size, size)) for j in range(count)]
+        for y in range(grid):
+            for x in range(grid):
+                seams.alpha_composite(cells[(x + y) % count], ((i * grid + x) * size, y * size))
     view = Path("view")
     view.mkdir(exist_ok=True)
     for name, image in (("parts", parts), ("seams", seams)):

@@ -18,7 +18,7 @@ import { lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
-import { BOX_WALL_MATERIAL_SLOT, DOOR_FINISH_STAGE, REPEAT_LABELS, isBoxWall, isFrontWall, takenPastCheck, tilesetJoinsMaterials, tilesetJoinsShape, type TilesetSettings } from '../../shared/tileKinds'
+import { BOX_WALL_MATERIAL_SLOT, BOX_WALL_VARIANTS, DOOR_FINISH_STAGE, REPEAT_LABELS, isBoxWall, isFrontWall, takenPastCheck, tilesetJoinsMaterials, tilesetJoinsShape, type TilesetSettings } from '../../shared/tileKinds'
 import { tileMortarCells } from '../kinds/tileProtection'
 import { DIRECTIONS_STAGE, partsStageDirection } from '../../shared/rig'
 import { characterViewpoint, MANNEQUIN_STAGE } from '../../shared/mannequin'
@@ -1290,7 +1290,8 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
         }
         source = encodePng(leaf)
       }
-    } else if (candidate?.width === size && candidate.height === size) {
+    } else if (candidate?.height === size && (candidate.width === size ||
+      (wall?.material.source === 'words' && candidate.width === size * boxWallSwatchVariants(wall)))) {
       boxMaterialTileSize = size
     }
   }
@@ -1845,6 +1846,10 @@ function materialSwatch(bytes: Uint8Array): Buffer {
 /** Codex calls the picture tool itself, so it does the waiting; the app keeps these calls out of the picture limit (`pictureRefusedBriefly`). */
 const REFUSED_PICTURE_RULE = '예외로, 이미지 생성 호출이 HTTP 429(분당 한도)로 거절되면 응답의 「try again in」 시간만큼, 시간이 없으면 60초를 셸의 sleep으로 기다린 뒤 거절된 그 그림만 한 번 더 부릅니다. 두 번째도 거절되면 더 부르지 않습니다. 주간 한도나 사용량 소진처럼 2분 넘게 기다려야 하는 거절은 다시 부르지 않습니다.'
 
+function boxWallSwatchVariants(wall: { view: string; variants?: number }): number {
+  return wall.view === 'quarter' ? wall.variants ?? BOX_WALL_VARIANTS : BOX_WALL_VARIANTS
+}
+
 export async function prepareDesignRun(prepared: PreparedStageRun, dir: string): Promise<{
   count: number; draws: number; prompt: string; images: string[]; notice?: string
   direct?: true; command?: string[]; followUp?(): Promise<string | null>
@@ -1868,16 +1873,17 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string):
       references.push({ name, file })
     }
     const redo = prepared.task.kind === 'redo' ? prepared.task.redo : null
+    const variants = wall ? boxWallSwatchVariants(wall) : 1
     if (design.fromCandidate) {
       const candidate = (await readCandidates(asset)).find(({ id }) => id === design.fromCandidate)
       if (!candidate) throw new Error('다시 그릴 시안이 없습니다')
-      if (redo?.kind === 'painted' && (candidate.width !== piece.tileSize || candidate.height !== piece.tileSize)) {
+      if (redo?.kind === 'painted' && (candidate.width !== piece.tileSize * variants || candidate.height !== piece.tileSize)) {
         throw new Error('이전 시안의 격자가 칸 크기와 다릅니다. 칠한 곳만 고치기 대신 시안 전체를 다시 그려 주세요.')
       }
       await saveReference('이전 시안', 'source-candidate.png', await asset.blobs.get({ hash: candidate.blob, ext: 'png' }))
       context.push('Use source-candidate.png as the earlier design reference.')
       if (redo?.kind === 'painted') {
-        const mask = blankImage(piece.tileSize, piece.tileSize)
+        const mask = blankImage(piece.tileSize * variants, piece.tileSize)
         for (const { x, y } of redo.cells) setPixel(mask, x, y, '#ffffff')
         await writeFile(join(dirPath, 'painted-mask.png'), encodePng(mask))
         context.push('Edit only the painted-mask.png white pixels. Preserve the original pixels outside the mask.')
@@ -1906,7 +1912,7 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string):
     await writeJsonAtomic(join(dirPath, 'design.json'), { ...design, references })
     const description = wall?.material.source === 'words' ? wall.material.description : door?.leafWords
     const request = [...new Set([description, prepared.prompt, redo?.reason].filter(Boolean))].join('\n')
-    const swatch = await prepareBoxSwatch(prepared, dirPath, { size: piece.tileSize, view: piece.view, leaf: !!door, request, context })
+    const swatch = await prepareBoxSwatch(prepared, dirPath, { size: piece.tileSize, view: piece.view, leaf: !!door, variants, request, context })
     return { ...swatch, draws: design.count, images: references.slice(0, IMAGE_GEN_REFERENCE_LIMIT).map(({ file }) => file) }
   }
   const refs: { name: string; file: string }[] = []
@@ -2132,9 +2138,10 @@ export async function readDesignOutputs(
   const tile = await readTileRequest(prepared.asset)
   const settings = tile?.settings
   const leaf = settings?.kind === 'door' && !!settings.door.leafWords
-  const boxSwatch = settings?.kind === 'wall' && isBoxWall(settings.wall) && settings.wall.material.source === 'words'
-    ? settings.wall.tileSize : leaf && settings?.kind === 'door' ? settings.door.tileSize : null
-  if (boxSwatch) await verifyBoxSwatches(prepared, runDir, boxSwatch, leaf)
+  const wall = settings?.kind === 'wall' && isBoxWall(settings.wall) && settings.wall.material.source === 'words' ? settings.wall : null
+  const variants = wall ? boxWallSwatchVariants(wall) : 1
+  const boxSwatch = wall ? wall.tileSize : leaf && settings?.kind === 'door' ? settings.door.tileSize : null
+  if (boxSwatch) await verifyBoxSwatches(prepared, runDir, boxSwatch, leaf, variants)
   const sides = drawnSides(prepared, tile)
   if (sides.length && tile?.settings.kind === 'tileset') {
     return (await joinDrawnMaterials(prepared, tile.settings.tileset, sides, runDir))
@@ -2178,6 +2185,6 @@ export async function readDesignOutputs(
     })
     files.push({ file, inputs: prepared.inputs, ...(note ? { note } : {}), ...(design.fromCandidate ? { fromCandidate: design.fromCandidate } : {}), ...(design.band && { band: true as const }) })
   }
-  if (boxSwatch && original) await verifyBoxSwatches(prepared, runDir, boxSwatch, leaf)
+  if (boxSwatch && original) await verifyBoxSwatches(prepared, runDir, boxSwatch, leaf, variants)
   return files
 }
