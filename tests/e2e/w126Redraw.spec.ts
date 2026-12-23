@@ -43,7 +43,7 @@ FAKE_PLAN='${answer}' exec node "${resolve('tests/fixtures/fake-cli.mjs')}" "$@"
     await chmod(join(bin, tool), 0o755)
     await mkdir(join(dir, `${tool}-account`), { recursive: true })
   }
-  await writeTestSettings(fixture.userData, { agyDraw: false })
+  await writeTestSettings(fixture.userData, { agyDraw: true, defaultTool: 'agy' })
   const app = await electron.launch({ ...fixture.launch, env: { ...fixture.launch.env, PATH: `${bin}:${process.env.PATH ?? ''}`,
     CODEX_HOME: join(dir, 'codex-account'), CLAUDE_CONFIG_DIR: join(dir, 'claude-account'), QUIET_WINDOW: '1' } })
   try {
@@ -75,6 +75,8 @@ FAKE_PLAN='${answer}' exec node "${resolve('tests/fixtures/fake-cli.mjs')}" "$@"
     await pose.getByText('▶ 원래 속도').click()
     const draw = pose.getByRole('button', { name: /자세 정하고 그리기/ })
     await expect(draw).toBeEnabled({ timeout: 20_000 })
+    // W166: agy, the 기본 AI here, cannot draw a motion; the screen says who does.
+    await expect(pose).toContainText('agy는 큰 그림만 만들 수 있어 쓰지 않습니다. 이번에는 Codex(gpt-6.2-sol)로 그립니다.')
     await pose.getByText('■ 멈춤').click()
     await shots('01-pose')
     await draw.click()

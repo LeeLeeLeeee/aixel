@@ -1,34 +1,32 @@
-import { drawingLimit } from '../ai/drawingLimit'
 import { preserveCharacterComposition } from '../../shared/initialPose'
-import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { DIRECTION_WORDS, DIRECTIONS_STAGE, DIRECTION_SETS, withFlips, type Direction, type DirectionSet, type DirectionTarget } from '../../shared/rig'
 import type { MannequinFit } from '../../shared/mannequin'
 import { parseDirectionPlacement, parsePixelDocument, type PixelDocument } from '../methods/pixel/document'
 import { BODY_KINDS, renderFrame } from '../methods/pixel/render'
-import { encodePng } from '../png'
-import { magnify } from '../kinds/tileReferences'
-import { largeScale } from '../ai/view'
-import { outlineRule } from '../asset'
-import { documentHash } from '../stage'
-import { AGY_ONE_DIRECTION } from '../../shared/runs'
+import { encodePng, type Rgba } from '../png'
+import { outlineRule, type AssetHandle } from '../asset'
+import { documentHash, type InputRef } from '../stage'
 import { checkIsOff, skipPatterns } from '../../shared/checkSettings'
 import { checkTrial, readCheckSettings } from '../checkSettings'
-import { agyDrawSteps } from './agyDraw'
 import { pinnedAssetInputs, readAssetOutput } from './assetInputs'
-import { directionDefaults, PARTS } from './character'
+import { DESIGN, directionDefaults, PARTS } from './character'
 import { completeRigDraw, prepareRigDraw } from './rigDraw'
-import { completeRigRedraw, prepareRigRedraw, rigDrawing } from './rigRedraw'
+import { completeRigRedraw, prepareRigRedraw } from './rigRedraw'
 import { completeRigLook, prepareRigLook } from './rigLook'
 import { body, pixelDocument } from './pictures'
 import { runRigPython } from './rigPython'
 import { readRigCheckReport, rigCheck, setupInputs } from './rigStages'
 import { assertStageInputs, type PixelStageOptions, type PreparedStageRun } from './runs'
-import { directionGroundChecks, directionPlacements, initialDirectionSet, legacyDirectionPlacements, modelBehind, writeDirectionGuides } from './directionParts'
+import { directionGroundChecks, directionGuide, directionPlacements, initialDirectionSet, legacyDirectionPlacements, modelBehind } from './directionParts'
 import { readJson, writeJsonAtomic } from '../fsx'
 import { asRecord } from '../json'
 import { wordJosa } from '../../shared/korean'
-import { graphLock, readDraft, saveStageArtifacts } from './state'
+import { graphLock, readDraft, readPinned, saveStageArtifacts } from './state'
+import { AREA_SPARE } from './directDraw'
+import { insideCanvas, prepareStills, readStills, stillZoom, writeLook, type StillJob } from './stillDraw'
+import { resize } from '../methods/paint/runPixels'
 import { bodyPartNames, stageBody } from '../../shared/bodyWords'
 
 const directionNames = DIRECTION_WORDS
@@ -49,6 +47,31 @@ async function directionsOf(prepared: PreparedStageRun, model: MannequinFit | nu
     throw new Error('기준 방향과 겹치지 않는 같은 묶음의 방향을 골라 주세요')
   }
   return { set, selected }
+}
+
+/** The 시안 the pinned picture was made from. */
+async function usedDesign(asset: AssetHandle, input: InputRef): Promise<Buffer | null> {
+  for (let at: InputRef | undefined = input; at; ) {
+    const version: Awaited<ReturnType<typeof readPinned>> = await readPinned(asset, at)
+    if (at.stageId === DESIGN) {
+      const picture = version.document.layers.find((layer) => layer.kind === 'reference')
+      return picture ? asset.blobs.get(picture.image) : null
+    }
+    at = version.inputs[0]
+  }
+  return null
+}
+
+function directionJob(base: Rgba, palette: string[], placements: NonNullable<DirectionSet['placements']>, selected: Direction[]): StillJob {
+  const zoom = stillZoom(base)
+  return { base, palette, zoom, stills: selected.map((name) => {
+    const { target, fit } = placements[name]!
+    const top = target.bottom - target.height
+    return {
+      id: name, name: directionNames[name], top, limit: { ...insideCanvas(base, target.bottom - 1), top: Math.max(0, top - Math.ceil(target.height * AREA_SPARE)) },
+      guide: directionGuide(fit, base, zoom)?.picture ?? resize(base, base.width * zoom, base.height * zoom, true)
+    }
+  }) }
 }
 
 export async function writeDirectionCheckInputs(prepared: PreparedStageRun, dir: string): Promise<string[]> {
@@ -144,64 +167,50 @@ export async function prepareRigStageCli(prepared: PreparedStageRun, dir: string
   const base = await body(asset, setup)
   const model = await modelBehind(asset, prepared.inputs[0])
   const { set, selected } = await directionsOf(prepared, model)
-  const images = []
-  // M10f: with a 모형 the direction's guide replaces the stick-figure reference (design 7-3).
+  const placements = directionPlacements(model, set.base, selected, base)
+  await writeJsonAtomic(join(dir, PLACEMENTS_FILE), { set: set.set, base: set.base, placements })
+  const job = directionJob(base, setup.palette, placements, selected)
+  const given: string[] = selected.map((name, index) => {
+    const guide = directionGuide(placements[name]?.fit, base, job.zoom)
+    return `pose-${index + 1}.png: ${guide
+      ? `${directionNames[name]} 방향으로 돌린 모형을 같은 판에서 ${job.zoom}배로 확대한 것입니다. 부위마다 색이 다르고 검은 점이 관절입니다.${guide.near}`
+      : `base.png를 ${job.zoom}배로 확대한 것입니다. ${directionNames[name]} 방향에서도 이 키와 발 줄을 지킵니다.`}`
+  })
+  const design = await usedDesign(asset, prepared.inputs[0])
+  if (design) {
+    await writeFile(join(dir, 'design.png'), design)
+    given.push('design.png: 이 캐릭터의 시안입니다. 옷과 물건이 무엇인지 자세히 볼 때 씁니다.')
+  }
   const reference = model ? undefined : prepared.spec.references.find(({ name }) => /방향|각도|측면|후면|direction|turnaround/i.test(name))
     ?? prepared.spec.references[0]
   if (reference) {
-    images.push(join(dir, 'reference-01.png'))
-    await writeFile(images[0], await asset.blobs.get(reference.blob))
+    await writeFile(join(dir, 'reference.png'), await asset.blobs.get(reference.blob))
+    given.push('reference.png: 방향을 참고하는 그림입니다. 실제 캐릭터는 base.png입니다.')
   }
-  const setupPath = join(dir, 'reference-02.png')
-  images.push(setupPath)
-  const scale = largeScale(base.width, base.height)
-  await writeFile(setupPath, encodePng(magnify(base, scale)))
-  const placements = directionPlacements(model, set.base, selected, base)
-  const written = await writeDirectionGuides(dir, placements, selected, base, 3)
-  images.push(...written.images)
-  const guides = written.lines
-  await writeJsonAtomic(join(dir, PLACEMENTS_FILE), { set: set.set, base: set.base, placements })
-  const design = (await pinnedAssetInputs(asset, prepared)).find(({ slot }) => slot === 'design')
-  if (design?.pick) {
-    const { output, source } = await readAssetOutput(asset.lib.root, design)
+  const picked = (await pinnedAssetInputs(asset, prepared)).find(({ slot }) => slot === 'design')
+  if (picked?.pick) {
+    const { output, source } = await readAssetOutput(asset.lib.root, picked)
     if (output.shape === 'picture-set') {
-      for (const [index, name] of selected.entries()) {
-        const cut = design.pick.directions.find(({ id }) => id === name)?.frames[0]
-        const guide = cut && output.set.directions.find(({ id }) => id === name)?.frames[cut.frame]
+      for (const name of selected) {
+        const frame = picked.pick.directions.find(({ id }) => id === name)?.frames[0]
+        const guide = frame && output.set.directions.find(({ id }) => id === name)?.frames[frame.frame]
         if (!guide) continue
-        const filename = `reference-${String(index + 3 + (model ? selected.length : 0)).padStart(2, '0')}-${name}.png`
-        const path = join(dir, filename)
-        await writeFile(path, await source.blobs.get(guide.blob))
-        images.push(path)
-        guides.push(`${filename} — ${directionNames[name]} 방향 참고 그림`)
+        await writeFile(join(dir, `design-${name}.png`), await source.blobs.get(guide.blob))
+        given.push(`design-${name}.png: ${directionNames[name]} 방향 참고 그림입니다.`)
       }
     }
   }
-  const prompt = [
-    prepared.prompt,
-    ...guides,
-    reference ? '첫 그림은 방향을 참고하는 데 쓰고, 둘째 그림이 실제 캐릭터입니다.' : model ? 'reference-02.png가 실제 캐릭터의 확정 그림입니다.' : '첨부된 확정 그림의 캐릭터를 사용하세요.',
-    model ? '모형 가이드는 위치와 크기, 부위의 앞뒤만 알려 줍니다. 색, 옷, 얼굴은 확정 그림을 따르고 가이드의 부위 색을 그리지 마세요.' : '',
-    `확정 그림은 ${directionNames[set.base]} 방향입니다. 얼굴, 장비, 기본 자세와 무기를 쥔 손을 유지하세요.`,
-    '각 방향에서 앞에 보일 것과 뒤에 가려질 것을 먼저 정한 뒤, 방향 하나마다 투명 배경 PNG를 그리세요.',
-    `reference-02.png는 실제 확정 그림을 ${scale}배 확대했습니다. 결과는 각 방향을 큰 투명 PNG로 그린 생성 원본 그대로 저장하고, 줄이는 프로그램을 실행하지 마세요. 앱이 ${setup.width}×${setup.height} 픽셀과 기준색, 발 줄에 맞춥니다. 원본 그림 둘레에는 투명 여백을 남기세요.`,
-    drawingLimit(selected.length),
-    '요청의 키는 몸 크기의 기준입니다. 방향별 줄 범위는 그 자세로 보이는 그림 전체가 차지할 범위입니다. 줄 번호는 0부터 셉니다.',
-    ...selected.map((name, index) => {
-      const { target } = placements[name]!
-      const top = target.bottom - target.height
-      const foot = target.bottom - 1
-      return `out/candidate-${index + 1}.png · ${name}: ${top}~${foot}줄, 발 줄 ${foot} (${directionNames[name]})`
-    })
-  ].filter(Boolean).join('\n\n')
-  await mkdir(join(dir, 'out'), { recursive: true })
-  await writeFile(join(dir, 'prompt.txt'), prompt)
-  if (prepared.worker.type === 'cli' && prepared.worker.choice.tool === 'agy') {
-    // agy's pictures carry no direction; one direction a run is the only way each lands where it was asked.
-    if (selected.length !== 1) throw new Error(AGY_ONE_DIRECTION)
-    return { prompt: `${prompt}\n\n${agyDrawSteps(selected.length, images)}`, write: true, draws: selected.length }
+  for (const [name, frameId] of Object.entries(baseDocument.directions?.drawn ?? {}) as [Direction, string][]) {
+    const now = selected.includes(name)
+    if (now && task.kind !== 'redo') continue
+    await writeLook(dir, `drawn-${name}.png`, await renderFrame(baseDocument, { blobs: asset.blobs }, frameId, BODY_KINDS), job.zoom)
+    given.push(`drawn-${name}.png: ${now ? `지금까지 그린 ${directionNames[name]} 그림입니다. 요청한 곳을 고칩니다.` : `이미 그린 ${directionNames[name]} 방향입니다. 옷과 물건이 이 그림과 이어져야 합니다.`}`)
   }
-  return rigDrawing(prepared, dir, prompt, images, selected.length)
+  return prepareStills(dir, job, prepared, {
+    request: prepared.prompt, rules: '방향', given,
+    base: `확정한 캐릭터의 ${directionNames[set.base]} 방향 그림`,
+    compare: '방향이 틀린 곳, 얼굴, 머리 크기, 옷차림 목록, 몸의 높이, 끊긴 관절'
+  })
 }
 
 export async function completeRigStageCli(
@@ -211,11 +220,10 @@ export async function completeRigStageCli(
   if (prepared.ctx.id === PARTS && prepared.task.kind === 'stage' && prepared.task.rig?.job === 'draw-hidden') return completeRigDraw(prepared, dir, guard, note)
   if (prepared.ctx.id === PARTS && prepared.task.kind === 'stage' && prepared.task.rig?.job === 'redraw-part') return completeRigRedraw(prepared, dir, guard)
   if (prepared.ctx.id !== DIRECTIONS_STAGE) return null
-  const { asset, task, baseDocument, resourceRoot, pythonPath } = prepared
+  const { asset, task, baseDocument } = prepared
   if (!baseDocument) throw new Error('방향에 쓸 기준 그림이 없습니다')
   guard()
   await assertStageInputs(prepared)
-  const source = documentHash(baseDocument)
   if (task.kind === 'check') {
     await runDirectionCheck(prepared, dir, message, guard)
     return null
@@ -242,22 +250,10 @@ export async function completeRigStageCli(
   if (layer.kind !== 'pixel') throw new Error('방향 픽셀 레이어를 만들지 못했습니다')
   const directions: DirectionSet = structuredClone(set)
   const recorded = directions.placements ??= {}
-  const work = join(dir, 'fit')
-  await mkdir(work, { recursive: true })
-  await writeFile(join(work, 'base.png'), encodePng(base))
+  const fits = Object.fromEntries(selected.map((name) => [name, parseDirectionPlacement(placements[name], setup.width, setup.height, `방향 배치 ${name}`)]))
+  const pictures = await readStills(dir, directionJob(base, setup.palette, fits, selected), prepared, note)
   for (const [index, name] of selected.entries()) {
     guard()
-    const candidate = join(dir, 'out', `candidate-${index + 1}.png`)
-    if (!(await lstat(candidate).catch(() => null))?.isFile()) throw new Error(`${directionNames[name]} 방향의 후보 PNG가 없습니다`)
-    await writeFile(join(work, 'candidate.png'), await readFile(candidate))
-    const placement = parseDirectionPlacement(placements[name], setup.width, setup.height, `방향 배치 ${name}`)
-    const { target } = placement
-    const result = await runRigPython(work, 'direction-fit', source, { resourceRoot, pythonPath }, {
-      direction: name, candidate: 'candidate.png', targetHeight: target.height, targetBottom: target.bottom, targetCx: target.cx
-    }).catch((error: unknown) => {
-      throw new Error(`${directionNames[name]} 그림 · ${error instanceof Error ? error.message : String(error)}`, { cause: error })
-    })
-    const image = await result.read(`${name}.png`)
     let frameId = directions.drawn[name]
     if (frameId === undefined) {
       frameId = `dir-${name}`
@@ -265,9 +261,9 @@ export async function completeRigStageCli(
       doc.frames.push({ id: frameId, durationMs: 100 })
     }
     for (const item of doc.layers) if (item.kind === 'pixel' || item.kind === 'fx') delete item.cels[frameId]
-    layer.cels[frameId] = { image: await asset.blobs.put(image, 'png'), x: 0, y: 0, z: 0 }
+    layer.cels[frameId] = { image: await asset.blobs.put(pictures[index], 'png'), x: 0, y: 0, z: 0 }
     directions.drawn[name] = frameId
-    recorded[name] = placement
+    recorded[name] = fits[name]
     delete directions.flip[name]
   }
   doc.directions = withFlips(directions)

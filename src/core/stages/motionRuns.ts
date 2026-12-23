@@ -11,7 +11,7 @@ import { promisify } from 'node:util'
 import { MOTION_REVIEW_KINDS, type MotionKind, type MotionMeasurement, type MotionPose, type MotionReviewIssue, type RigMotionIssue } from '../../shared/motions'
 import type { RigMotionPlan, RigPose } from '../../shared/rig'
 import { frontHeldArm } from '../../shared/heldArm'
-import { PoseRefusedError, type RunStartRequest, type RunTask } from '../../shared/runs'
+import { AGY_NO_MOTION, PoseRefusedError, type RunStartRequest, type RunTask } from '../../shared/runs'
 import type { AssetHandle } from '../asset'
 import type { BlobStore } from '../blobs'
 import { applyValueChange, isValueChange, type EditChange } from '../edits'
@@ -53,6 +53,7 @@ import { runMotionPolish, type PolishOptions, type PolishPlan } from './motionPo
 import { measurePolish, outdatedCuts, polishProducers, readPolish, recordPolish, savePolish, type PolishState } from './motionPolishState'
 import { wideOf, widened } from './planCanvas'
 import { writeOutfits } from './directDraw'
+import { drawsWithCode } from './drawCode'
 import { handEditedCuts, isPlanned, readPlanRules } from './plannedMotion'
 import { acceptPlannedRun, completePlannedCli, preparePlannedCli, preparePlannedDraw, recordPlannedNotes, type PlannedCli, type PlannedLive, type PlannedRun, type RunPicturePixels } from './plannedRuns'
 
@@ -156,6 +157,7 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
     const latest = await motionReference(asset, settings)
     const tool = workerTool(worker)
     if (worker.type === 'cli' && worker.choice.tool === 'agy' && !options.agyDraw) throw new Error('설정에서 「그림 요청에 agy 쓰기」를 켠 뒤 다시 실행해 주세요')
+    if (settings.aiPlan?.pose && worker.type === 'cli' && !drawsWithCode(worker)) throw new Error(`${AGY_NO_MOTION} Codex나 Claude를 골라 주세요.`)
     const resourceRoot = options.resourceRoot ?? process.cwd()
     if (!latest) throw new Error(`${motionSourceLabel(motionSourceKind(settings), settings.dir)}에서 기준 그림을 먼저 확정해 주세요.`)
     const latestAtStart = versionRef(asset, latest)

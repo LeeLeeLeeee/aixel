@@ -13,7 +13,8 @@ import { projectMotion } from '../../../shared/motionPoseChecks'
 import { basisOf, templateById, templateMotion, templateValues } from '../../../shared/motionTemplates'
 import { partNamesIn } from '../../../shared/partNames'
 import { DIRECTION_WORDS } from '../../../shared/rig'
-import type { RunView } from '../../../shared/runs'
+import { AGY_NO_MOTION, RUN_TOOL_LABELS, type RunView } from '../../../shared/runs'
+import { PIXELIZATION_MODELS } from '../../../shared/styles'
 import { RunButton, type useRunChoice } from '../../common/RunChoice'
 import { isEnded } from '../../stage/words'
 import { drawDirections, polishDirections } from './startPolish'
@@ -276,7 +277,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
       {whole ? <>
         {drawnStage && <button disabled={busy} onClick={() => onPolish(drawnStage, '')}>그림 보기</button>}
         {undrawn > 0 ? <RunButton pick={pickAI} className={waitingStage ? '' : 'primary'} label="자세 정하고 그리기" generations={undrawn}
-          note="「자세 잡기」와 큰 그림에만 씁니다. 부위 찾기와 손질은 Claude가 합니다."
+          note="「자세 잡기」와 컷 그리기에 씁니다."
           disabled={busy || !!workerWhy || seen !== view.hash} title={seen !== view.hash ? '원래 속도로 한 주기를 재생하세요' : workerWhy ?? undefined} onClick={() => void draw()} />
           : waitingStage && confirmed ? null : <button className={waitingStage ? '' : 'primary'} disabled={busy || confirmed || seen !== view.hash}
             title={seen !== view.hash ? '원래 속도로 한 주기를 재생하세요' : undefined} onClick={() => void draw()}>{confirmed ? '자세 정함' : '바뀐 자세 정하기'}</button>}
@@ -291,6 +292,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
       {polishedStage && !mismatch && <button disabled={busy} onClick={() => onPolish(polishedStage, '')}>다듬기 열기</button>}
       </>}
     </header>
+    {whole && undrawn > 0 && pickAI.fromAgy && <p role="status">{AGY_NO_MOTION} 이번에는 {RUN_TOOL_LABELS[pickAI.choice.tool]}({pickAI.choice.model ?? PIXELIZATION_MODELS[pickAI.choice.tool]})로 그립니다.</p>}
     <nav>
       {directions.map(d => <button key={d.dir} aria-pressed={dir === d.dir} onClick={() => choose(d.dir)}>
         {DIRECTION_WORDS[d.dir]} · {d.flip ? `${DIRECTION_WORDS[d.flip]} 뒤집기` : d.kept ? '지금 그림 유지' : whole ? !d.drawable ? '방향 그림 없음' : d.registered ? '자세 끝' : '자세' : !d.ready ? '부위 판 없음' : d.registered ? '자세 끝' : '자세'}</button>)}
