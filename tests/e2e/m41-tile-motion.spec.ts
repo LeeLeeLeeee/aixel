@@ -13,7 +13,7 @@ import { openAsset } from '../../src/core/asset'
 import { openNewAsset, pickIn } from './newAsset'
 import { StageStore } from '../../src/core/stage'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
-import { prepareTaskFixture } from './taskFixture'
+import { prepareTaskFixture, writeTestSettings } from './taskFixture'
 import { toStageScreen } from './stageScreen'
 import { currentStage, openStage as openWorkspaceStage } from './w82Tabs'
 import { installLegacyTileset } from '../fixtures/legacyTileset'
@@ -62,8 +62,7 @@ test('움직임: 켜기 → 실행 → Codex 무늬 → 재생 → 확정 → �
     const { asset } = await riverside(lib)
 
     const userData = join(folder, 'user-data')
-    await mkdir(userData)
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
+    await writeTestSettings(userData, { agyDraw: false })
     const bin = await fakeCodex(folder)
     app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root, PATH: `${bin}:${process.env.PATH}` } })
     const page = await app.firstWindow()
@@ -172,8 +171,7 @@ async function motionFixture() {
   try {
     const folder = resolve(fixture.userData, '..')
     const { asset } = await riverside(fixture.library)
-    await mkdir(fixture.userData)
-    await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
+    await writeTestSettings(fixture.userData, { agyDraw: false })
     const bin = await fakeCodex(folder)
     const launch = { ...fixture.launch, env: { ...fixture.launch.env, PATH: `${bin}:${process.env.PATH}` } }
     return { ...fixture, launch, store: new StageStore<PixelDocument>(asset, '06-tile-motion') }
