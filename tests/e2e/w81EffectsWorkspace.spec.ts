@@ -94,7 +94,7 @@ test('그림 이펙트 작업 화면에서 컷을 잠그고, 빈 컷을 받고, 
     const failRun = join(temp, 'fail-codex')
     await writeFile(join(bin, 'codex'), [
       '#!/bin/sh',
-      'printf \'%s\\n\' "$@" | grep -Fxq \'model_reasoning_effort="medium"\' || exit 1',
+      'printf \'%s\\n\' "$@" | grep -Fxq \'model_reasoning_effort="high"\' || exit 1',
       'if [ -f "$W89_FAIL_RUN" ]; then exit 1; fi',
       'mkdir -p out',
       '"$AIXEL_TEST_PYTHON" - <<\'PYTHON\'',
