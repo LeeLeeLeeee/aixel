@@ -90,17 +90,15 @@ export type KindStages = Omit<KindEntry, 'exportFiles'>
 export type PictureFit = 'stand' | 'object' | 'floor' | 'canvas'
 
 /**
- * M4 그리기, shared by motions and effect frames (2-1절). M6a-tools takes the drawing part of
+ * M4 그리기 of a motion's sheet (2-1절). M6a-tools takes the drawing part of
  * `src/core/stages/motionRuns.ts` out into a function that takes this.
  */
 export interface DrawFramesInput {
-  /** The confirmed picture drawn from: 04 for a motion, 02 for an effect. */
+  /** The confirmed picture drawn from. */
   source: InputRef
-  /** `draw`: every cut is drawn (motions). `source`: cut 1 is the source picture as it is; cuts 2… are drawn (effects). */
-  firstCut: 'draw' | 'source'
   /** One per cut: what the cut shows and its time. */
   rows: { pose: string; durationMs: number }[]
-  /** 24 for motions, 64 for effects. The request check and the drawing both use it. */
+  /** The request check and the drawing both use it. */
   maxCuts: number
   request: { name: string; description: string; loop: boolean }
 }

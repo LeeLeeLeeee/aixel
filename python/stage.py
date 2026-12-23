@@ -176,52 +176,6 @@ def probe_grid(file, want, from_scene=None):
             "suggested": suggested, "coarse": found and grid_is_coarse(grid, restored, want)}
 
 
-def fit_canvas(image, width, height, colors, part="picture"):
-    """Resize the whole picture, including its transparent margins, with a fixed origin."""
-    image = np.asarray(Image.fromarray(image).resize((width, height), Image.Resampling.BOX))
-    if part == "mask":
-        white = (image[..., 3] >= pixel.ALPHA) & (image[..., :3].mean(axis=2) >= 128)
-        return np.repeat((white[..., None] * 255).astype(np.uint8), 4, axis=2)
-    if part == "pattern" and (image[..., 3] < pixel.ALPHA).any():
-        raise ValueError("무늬는 투명한 칸 없이 타일을 채워야 합니다.")
-    return pixel.to_palette(image, colors)
-
-
-def fit_layer_candidates(run_dir):
-    spec = json.loads((run_dir / "layer.json").read_text(encoding="utf-8"))
-    width, height, count, columns = (spec[key] for key in ("width", "height", "count", "columns"))
-    part = spec["part"]
-    canvas = spec["canvas"]
-    canvas_shape = (canvas["height"], canvas["width"])
-    left, top = spec["placement"]["x"], spec["placement"]["y"]
-    box = (left, top, left + width, top + height)
-    rows = (count + columns - 1) // columns
-    out = run_dir / "out"
-    for candidate in sorted(path for path in out.glob("candidate-*.png") if path.stem.removeprefix("candidate-").isdigit()):
-        try:
-            with Image.open(candidate) as source:
-                sheet = np.asarray(source.convert("RGBA"))
-            h, w = sheet.shape[:2]
-            if w < columns or h < rows:
-                raise ValueError("받은 그림이 요청한 컷 격자보다 작습니다.")
-            cuts = []
-            for i in range(count):
-                x, y = i % columns, i // columns
-                tile = sheet[round(y * h / rows):round((y + 1) * h / rows),
-                             round(x * w / columns):round((x + 1) * w / columns)]
-                if part != "pattern" and tile.shape[:2] == canvas_shape and canvas_shape != (height, width):
-                    tile = np.asarray(Image.fromarray(tile).crop(box))
-                cuts.append(fit_canvas(tile, width, height, spec["palette"], part))
-            if not any(image[..., 3].any() for image in cuts):
-                raise ValueError("받은 그림에 표시할 칸이 없습니다.")
-            for i, image in enumerate(cuts, 1):
-                Image.fromarray(image).save(out / f"{candidate.stem}-cut{i}.png")
-        except (OSError, ValueError) as error:
-            for cut in out.glob(f"{candidate.stem}-cut*.png"):
-                cut.unlink()
-            (out / f"{candidate.stem}-error.txt").write_text(f"{candidate.stem}: {error}", encoding="utf-8")
-
-
 def source_body(working, cols=None, rows=None, keep_specks=False):
     """W79 리뷰 9: [x, y, w, h] in source pixels of the body the converter keeps in its working picture.
     cols and rows give the working column and row of each source column and row (a grid or a resize); None when the
@@ -1258,12 +1212,6 @@ if __name__ == "__main__":
             with Image.open(run_dir / "input.png") as source:
                 print(json.dumps(design_palette(np.asarray(source.convert("RGBA")), spec)))
         except (StageFailure, OSError, ValueError, KeyError, TypeError) as error:
-            sys.exit(str(error))
-        sys.exit(0)
-    if sys.argv[1] == "--layer-candidates":
-        try:
-            fit_layer_candidates(Path(sys.argv[2]))
-        except (OSError, ValueError, KeyError, TypeError) as error:
             sys.exit(str(error))
         sys.exit(0)
     run_dir = Path(sys.argv[1])

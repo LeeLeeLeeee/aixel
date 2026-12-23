@@ -31,12 +31,12 @@ const settings: TilesetSettings = {
   tileSize: 16, view: 'top-down', layout: 16, upper: { source: 'words', description: '풀' }, lower: { source: 'words', description: '물' }
 }
 
-/** A fake `codex` on PATH: copies one prepared pattern into the run folder gen.sh gives it with -C. */
+/** A fake `codex` on PATH: copies one prepared pattern into the run folder it gets with -C. */
 async function fakeCodex(folder: string): Promise<string> {
   const bin = join(folder, 'bin')
   await mkdir(bin)
-  const pattern = blankImage(64, 64)
-  for (let i = 0; i < 64 * 64; i++) pattern.data.set((i % 64 + Math.floor(i / 64)) % 8 < 4 ? [47, 95, 143, 255] : [154, 165, 184, 255], i * 4)
+  const pattern = blankImage(16, 16)
+  for (let i = 0; i < 16 * 16; i++) pattern.data.set((i % 16 + Math.floor(i / 16)) % 8 < 4 ? [47, 95, 143, 255] : [154, 165, 184, 255], i * 4)
   await writeFile(join(folder, 'pattern.png'), encodePng(pattern))
   const script = `#!/bin/sh
 dir=""
@@ -45,8 +45,9 @@ while [ $# -gt 0 ]; do
   shift
 done
 mkdir -p "$dir/out"
-cp "${join(folder, 'pattern.png')}" "$dir/out/candidate-1.png"
-echo "그렸습니다"
+cp "${join(folder, 'pattern.png')}" "$dir/out/cut-1.png"
+echo '{"type":"item.completed","item":{"type":"agent_message","text":"그렸습니다"}}'
+echo '{"type":"turn.completed"}'
 `
   await writeFile(join(bin, 'codex'), script)
   await chmod(join(bin, 'codex'), 0o755)

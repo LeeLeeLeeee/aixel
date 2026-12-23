@@ -430,6 +430,9 @@ function pictureRun(choice: RunChoice, cwd: string, options: PictureRunOptions, 
         killTimer ??= setTimeout(() => signalGroup(child, 'SIGKILL'), options.grace ?? STOP_GRACE_MS)
       }
       signal.addEventListener('abort', stop, { once: true })
+      // The app going away takes the drawing with it: nobody is left to read it.
+      const leave = () => signalGroup(child, 'SIGTERM')
+      process.once('exit', leave)
       let timedOut = false
       const timeout = setTimeout(() => {
         timedOut = true
@@ -479,6 +482,7 @@ function pictureRun(choice: RunChoice, cwd: string, options: PictureRunOptions, 
         if (killTimer) signalGroup(child, 'SIGKILL')
         clearTimeout(killTimer)
         signal.removeEventListener('abort', stop)
+        process.removeListener('exit', leave)
         options.ended?.()
         const unseen = pixelization
           ? unseenReason(end?.message ?? null) ?? cli.unopened?.({ images, opened, failed: new Map() }) : null

@@ -246,7 +246,7 @@ function RequestPart({ layer, part, target, seenHash, view, onApplied, onBusy }:
       {body.kind === 'frames' && <label>컷 수 <input type="number" min={1} max={64} value={count || ''} disabled={Boolean(busy)}
         onChange={(event) => setCount(event.target.valueAsNumber)} /></label>}
       <div className="layer-picture-controls">
-        <button type="button" className="btn-sm" disabled={disabled} onClick={() => void draw()}>{stale ? '다시 요청' : '후보 3장 요청'}</button>
+        <button type="button" className="btn-sm" disabled={disabled} onClick={() => void draw()}>{stale ? '다시 요청' : '그리기 요청'}</button>
         {selected && <button type="button" className="btn-sm" disabled={disabled || stale || count !== selected.cuts.length} onClick={() => void draw(true)}>이 후보 다시 그리기</button>}
       </div>
       {busy === 'draw' && <p role="status">{stopping ? '멈추는 중' : '그리는 중'}

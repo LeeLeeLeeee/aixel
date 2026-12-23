@@ -494,9 +494,9 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     .filter((item) => item.worker.type === 'cli' && item.task.kind !== 'check' && item.target.assetId === assetId && !item.companionOf)
     .sort((a, b) => Number(b.target.stageId === stage.def.id) - Number(a.target.stageId === stage.def.id))
     .map((item) => item.worker.type === 'cli' ? item.worker.choice : null)[0] ?? null
-  // M12e: agy draws new pictures only: 01 시안 (with 둘 다) and an effect's frame sheet. 07 방향, 06 상태 and 06 자세 are painted on the grid (W166, W174).
+  // M12e: agy draws new pictures only: 01 시안 (with 둘 다). 07 방향, 06 상태, 06 자세 and 04 프레임 are painted on the grid (W166, W174, W175).
   const pickedWorker = useRunChoice(stage.def.candidates && !paintDesign ? 'pair'
-    : stage.def.id === '04-frames' ? 'pick' : 'none', lastChoice)
+    : 'none', lastChoice)
   const backdrop = useCanvasBackground()
   const [compareMode, setCompareMode] = useState<CompareMode>('wipe')
   const [showDiff, setShowDiff] = useState(false)
@@ -749,7 +749,11 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   // W80: an item's, a prop's and a drawn effect's 디자인 goes through 남길 특징 → 이미지 개선 → 픽셀화 → 받기 as a character's does.
   const kindDesignOn = isKindDesign(graph.kind, graph.method, stage.def.id) || (!!graph.pngOnly && stage.def.id === '01-design')
   const kindDesign = useKindDesign({ enabled: kindDesignOn, root, assetId, stage, runs, busy: p.busy, going, setBusy: p.setBusy,
-    apply: (r) => p.applyStage(r, stage.def.id), onStage: p.onStage, nextLabel: labels.get('02-pixel') ?? '픽셀' })
+    apply: (r) => {
+      p.applyStage(r, stage.def.id)
+      // W174: a picture painted on the grid turns 「검은 외곽선 두르기」 off.
+      if (r.ok) p.onGraphChanged()
+    }, onStage: p.onStage, nextLabel: labels.get('02-pixel') ?? '픽셀' })
   const requestWhy = kindDesign.why ?? stageWhy ?? directionWhy ?? tileWhy ?? modelWhy
   const workerWhy = worker.type === 'cli' ? pickedWorker.why : null
   const sendWhy = requestWhy ?? logicalWhy ?? workerWhy

@@ -202,13 +202,8 @@ it('표본과 윤곽은 확정본과 각 컷의 범위 안에서만 받는다', 
 
 it.each(['absent', 'covered'] as const)('얼굴 설정 %s에서는 눈을 손질하라는 글을 빼고 설정을 전달한다', async (face) => {
   const size = { width: 64, height: 64, characterHeight: 48 }
-  for (const { target, motion } of [
-    { target: size, motion: false },
-    { target: { width: size.width, height: size.height, kind: 'character' as const }, motion: false },
-    { target: size, motion: true }
-  ]) {
-    const range = 'kind' in target ? 'face' : 'full'
-    const { prompt } = await pixelizationPrompt(process.cwd(), target, colors, undefined, [], motion, { range, face })
+  for (const motion of [false, true]) {
+    const { prompt } = await pixelizationPrompt(process.cwd(), size, colors, undefined, [], motion, { range: 'full', face })
     expect(prompt).toContain(face === 'covered'
       ? '눈, 코, 입을 드러내지 않습니다.'
       : '눈, 코, 입과 얼굴 무늬를 그리지 않습니다.')

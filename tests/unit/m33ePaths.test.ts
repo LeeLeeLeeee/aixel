@@ -5,9 +5,9 @@ import { listPaths, pathRevisions, PATH_STALE, PATH_UNCHANGED, readPath, removeP
 import { createEffectSet, saveEffectSetVersion, setTravelPath } from '../../src/core/effectSets'
 import { createEffectValues } from '../../src/core/methods/effectValues'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
-import { attachPath, frameGuideSheet, guideCutPictures, withStrokeLayer } from '../../src/core/pathAttach'
+import { attachPath, frameGuidePictures, guideCutPictures, withStrokeLayer } from '../../src/core/pathAttach'
 import { readPreview } from '../../src/core/effectPreview'
-import { blankImage, decodePng, encodePng } from '../../src/core/png'
+import { blankImage, encodePng } from '../../src/core/png'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { rigTipTrack, TIP_NO_RIG, TIP_NO_TIPS } from '../../src/core/rigTipTrack'
 import { StageStore } from '../../src/core/stage'
@@ -246,10 +246,9 @@ describe('M33e 붙이기', () => {
     expect(request.guide).toEqual({ path: ref, name: '반달', kind: 'timed' })
     await expect(removePath(lib, ref)).rejects.toThrow('이펙트 「불꽃」')
     expect(request.references.filter((r) => r.name.startsWith('밑그림 · '))).toHaveLength(1)
-    // 프레임 그리기 요청: 고른 컷(2, 3, 4번)마다 한 칸, 2열 시트.
-    const sheet = await frameGuideSheet(asset, [80, 80, 80, 80], [1, 2, 3], 2, 32, 32)
-    const png = decodePng(sheet!)
-    expect([png.width, png.height]).toEqual([64, 64])
+    // 프레임 그리기 요청: 컷마다 한 장, 네 배로 확대.
+    const guides = await frameGuidePictures(asset, [80, 80, 80, 80], 32, 32, 4)
+    expect(guides?.map(({ width, height }) => [width, height])).toEqual(Array(4).fill([128, 128]))
   })
 
   it('밑그림 다시 붙이기: 작업본의 밑그림 층 하나를 같은 자리에서 바꿈', async () => {

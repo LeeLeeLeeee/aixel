@@ -1,4 +1,4 @@
-import { WEAPON_POSE_ANGLES, WEAPON_POSE_LABELS, WEAPON_POSES } from '../../shared/kinds'
+import { posesTooBig, WEAPON_POSE_ANGLES, WEAPON_POSE_LABELS, WEAPON_POSES } from '../../shared/kinds'
 import type { CellPoint, StageCheck } from '../../shared/stages'
 import type { AssetHandle } from '../asset'
 import type { PixelDocument } from '../methods/pixel/document'
@@ -109,7 +109,7 @@ function rotate(source: Rgba, grip: CellPoint, tip: CellPoint, angle: number, wi
   }
   if (!nearestTip) throw new Error('자세를 돌린 뒤 끝점이 놓일 칸을 찾지 못했습니다.')
   const spareX = width - (right - left + 1), spareY = height - (bottom - top + 1)
-  if (spareX < 0 || spareY < 0) throw new Error('돌린 그림이 아이템 크기를 넘습니다. 원본을 줄이거나 AI로 다시 그려 주세요.')
+  if (spareX < 0 || spareY < 0) throw new Error(posesTooBig(width, Math.max(right - left, bottom - top) + 1))
   const x = Math.floor(spareX / 2) - left, y = Math.floor(spareY / 2) - top
   const frame = blankImage(width, height)
   paste(frame, image, x, y, undefined, true)

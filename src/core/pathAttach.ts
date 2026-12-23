@@ -7,6 +7,7 @@ import { openAsset, type AssetHandle } from './asset'
 import { readJson, writeJsonAtomic } from './fsx'
 import { readProfile, type Library } from './library'
 import { createEffectValues } from './methods/effectValues'
+import { resize } from './methods/paint/runPixels'
 import { addReferenceLayer, replaceReferenceImage } from './methods/pixel/docChanges'
 import { isUserReference, type PixelDocument } from './methods/pixel/document'
 import { blankImage, encodePng, setPixel, type Rgba } from './png'
@@ -91,18 +92,6 @@ export function guideCutPictures(path: PathRevision, width: number, height: numb
   })
 }
 
-/** 컷 그림들을 `columns`열 시트 한 장으로(프레임 그리기 요청의 참조와 같은 칸 배치). */
-export function guideSheet(pictures: readonly Rgba[], columns: number): Rgba {
-  const { width, height } = pictures[0]
-  const sheet = blankImage(width * columns, height * Math.ceil(pictures.length / columns))
-  pictures.forEach((picture, i) => {
-    const ox = (i % columns) * width
-    const oy = Math.floor(i / columns) * height
-    for (let y = 0; y < height; y++) sheet.data.set(picture.data.subarray(y * width * 4, (y + 1) * width * 4), ((oy + y) * sheet.width + ox) * 4)
-  })
-  return sheet
-}
-
 // ── 프레임 이펙트 밑그림 ───────────────────────────────────
 
 /** `kind-request.json`의 밑그림(요청 사본). 참조 목록에도 같은 그림이 `밑그림 · …` 이름으로 들어갑니다. */
@@ -154,21 +143,13 @@ async function attachFrameGuide(lib: Library, ref: PathRef, assetId: string): Pr
   })
 }
 
-/**
- * 프레임 그리기 요청에 붙일 컷마다 밑그림 시트. 밑그림이 없거나 시간 없는 경로면 null(모양은 디자인 단계 참조로 이미 붙음).
- * `rows`는 요청에 넣는 컷들의 시작 시각(이펙트 시작부터, ms).
- */
-export async function frameGuideSheet(asset: AssetHandle, durations: readonly number[], rowIndexes: readonly number[], columns: number,
-  width: number, height: number): Promise<Uint8Array | null> {
+/** 프레임 그리기 요청에 붙일 컷마다의 밑그림(`zoom`배). 밑그림이 없거나 시간 없는 경로면 null(모양은 디자인 단계 참조로 이미 붙음). */
+export async function frameGuidePictures(asset: AssetHandle, durations: readonly number[], width: number, height: number, zoom: number): Promise<Rgba[] | null> {
   const guide = await readKindGuide(asset)
-  if (!guide || guide.kind !== 'timed' || !rowIndexes.length) return null
+  if (!guide || guide.kind !== 'timed') return null
   const path = await readPath(asset.lib.root, guide.path).catch(() => null)
-  if (!path) return null
-  const pictures = guideCutPictures(path, width, height, durations)
-  return encodePng(guideSheet(rowIndexes.map((i) => pictures[i]), columns))
+  return path && guideCutPictures(path, width, height, durations).map((picture) => resize(picture, width * zoom, height * zoom, true))
 }
-
-export const FRAME_GUIDE_DETAIL = '세 번째 참조는 밑그림입니다. 칸마다 그 컷 시각까지 지난 길(진한 분홍), 남은 길(옅은 분홍), 지금 머리(노랑)입니다. 이펙트가 이 길을 따라 나아가게 그리고, 선과 점은 그림에 넣지 마세요.'
 
 // ── 값 이펙트 「경로 선」 층 ────────────────────────────────
 

@@ -94,22 +94,17 @@ test('그림 이펙트 작업 화면에서 컷을 잠그고, 빈 컷을 받고, 
     const failRun = join(temp, 'fail-codex')
     await writeFile(join(bin, 'codex'), [
       '#!/bin/sh',
-      'printf \'%s\\n\' "$@" | grep -Fxq \'model_reasoning_effort="medium"\' || exit 1',
+      'printf \'%s\\n\' "$@" | grep -Fxq \'model_reasoning_effort="high"\' || exit 1',
       'if [ -f "$W89_FAIL_RUN" ]; then exit 1; fi',
       'mkdir -p out',
       '"$AIXEL_TEST_PYTHON" - <<\'PYTHON\'',
       'import json, os',
       'from pathlib import Path',
       'from PIL import Image',
-      'motion = json.loads(Path("motion.json").read_text())',
-      'rows, columns = motion["rows"], motion["columns"]',
-      'Path(os.environ["W82_CUT_ROWS"]).write_text(json.dumps(rows))',
-      'ref = Image.open("reference-01.png").convert("RGBA")',
-      'w, h = ref.size',
-      'sheet = Image.new("RGBA", (w * columns, h * ((len(rows) + columns - 1) // columns)))',
-      'for i in range(len(rows)):',
-      '    sheet.paste(ref, (w * (i % columns), h * (i // columns)))',
-      'sheet.save("out/candidate-1.png")',
+      'cuts = json.loads(Path("job.json").read_text())["cuts"]',
+      'Path(os.environ["W82_CUT_ROWS"]).write_text(json.dumps([line for line in Path("prompt.txt").read_text().splitlines() if line.startswith("- out/cut-")]))',
+      'for cut in cuts:',
+      '    Image.open("base.png").save(f"out/cut-{cut[\'number\']}.png")',
       'PYTHON',
       'printf \'%s\\n\' \'{"type":"turn.completed"}\''
     ].join('\n') + '\n', { mode: 0o755 })
@@ -302,8 +297,8 @@ test('그림 이펙트 작업 화면에서 컷을 잠그고, 빈 컷을 받고, 
         await dialog.getByRole('button', { name: '그리기 요청' }).click()
         await expect(button('후보 받기')).toBeEnabled({ timeout: 20_000 })
         expect(JSON.parse(await readFile(rowLog, 'utf8'))).toEqual([
-          { pose: '이펙트가 이어지는 5번째 순간', durationMs: 120 },
-          { pose: '이펙트가 이어지는 6번째 순간', durationMs: 120 }
+          expect.stringContaining('out/cut-1.png · 5번 컷(480ms부터 120ms 동안)'),
+          expect.stringContaining('out/cut-2.png · 6번 컷(600ms부터 120ms 동안)')
         ])
         expect((await frames.readDraft()).document).toEqual(beforeExtension)
       }
@@ -852,7 +847,8 @@ test('레이어 이펙트에서 시간 막대를 저장하고 고른 컷만 칠�
       defaultTool: 'codex', agyDraw: false, pythonPath: process.env.AIXEL_TEST_PYTHON
     }))
     await writeFile(join(bin, 'codex'), [
-      '#!/bin/sh', 'mkdir -p out', 'cp reference-03-layer.png out/candidate-1.png',
+      '#!/bin/sh', 'mkdir -p out', 'cp base.png out/cut-1.png',
+      'printf \'%s\\n\' \'{"type":"item.completed","item":{"type":"agent_message","text":"그렸습니다"}}\'',
       'printf \'%s\\n\' \'{"type":"turn.completed"}\''
     ].join('\n') + '\n', { mode: 0o755 })
     const app = await electron.launch({

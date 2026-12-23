@@ -1,18 +1,15 @@
-import { drawingLimit } from './drawingLimit'
-import { spawn } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { signalGroup } from '../processGroup'
-import { sheetColumns, writeDrawSheet } from '../kinds/draw'
-import { writeJsonAtomic } from '../fsx'
-import { blankImage, decodePng, encodePng, paste, parseHex, type Rgba } from '../png'
-import { pythonToolsError } from '../pythonTools'
+import { opaqueBox } from '../../shared/mannequinHandles'
+import type { RunWorker } from '../../shared/runs'
+import { resize } from '../methods/paint/runPixels'
+import { blankImage, decodePng, paste, parseHex, setPixel, type Rgba } from '../png'
 import { pngUrl } from '../stages/pictures'
+import { prepareStills, readStills, stillZoom, writeLook, type StillJob } from '../stages/stillDraw'
 import type { LayerPictureCandidate, LayerPicturePart, LayerPictureRequest, LayerPictureSelection } from '../../shared/layered/pictureRequests'
 import type { LayerBlob, LayeredDoc, LoopLayer } from '../../shared/layered/types'
 import type { BlobStore } from '../blobs'
 
-const CANDIDATES = 3
 const MAX_PNG_URL = 2_000_000
 
 export function pictureLayer(doc: LayeredDoc, layerId: string, part: LayerPicturePart) {
@@ -102,177 +99,112 @@ export async function applyLayerPicture(doc: LayeredDoc, palette: string[], blob
   return { ...doc, layers: doc.layers.map((entry) => entry.id === layerId ? next : entry) }
 }
 
-function gridSheet(cuts: Rgba[], width: number, height: number): Buffer {
-  const columns = sheetColumns(cuts.length)
-  const sheet = blankImage(columns * width, Math.ceil(cuts.length / columns) * height)
-  cuts.forEach((cut, i) => paste(sheet, cut, i % columns * width, Math.floor(i / columns) * height, undefined, true))
-  return encodePng(sheet)
-}
-
-function boundsGuide(reference: Rgba, placement: { x: number; y: number }, width: number, height: number): Buffer {
+/** The layer's box on the canvas, outlined in orange. */
+function boundsGuide(reference: Rgba, placement: { x: number; y: number }, width: number, height: number): Rgba {
   const guide = { ...reference, data: reference.data.slice() }
-  const color = [255, 145, 64, 255]
   const right = placement.x + width - 1
   const bottom = placement.y + height - 1
   for (let y = Math.max(0, placement.y); y <= Math.min(bottom, guide.height - 1); y++) {
     for (let x = Math.max(0, placement.x); x <= Math.min(right, guide.width - 1); x++) {
-      if (x === placement.x || x === right || y === placement.y || y === bottom) guide.data.set(color, (y * guide.width + x) * 4)
+      if (x === placement.x || x === right || y === placement.y || y === bottom) setPixel(guide, x, y, MARK)
     }
   }
-  return encodePng(guide)
+  return guide
 }
 
-export function layerPicturePrompt(doc: LayeredDoc, request: LayerPictureRequest, palette: string[], hasLayerReference = false): string {
-  const { layer, width, height } = pictureLayer(doc, request.layerId, request.part)
-  const { part, count, prompt, source, guide } = request
-  const { x, y } = request.placement ?? layer
-  const columns = sheetColumns(count)
-  const rows = Math.ceil(count / columns)
-  // M38: an effect has no base picture (its reference is transparent); the anchor is where it sits on a character.
-  const reference = doc.anchor
-    ? `reference-01.png은 비어 있는 이펙트 캔버스입니다. 이펙트 캔버스는 ${doc.canvas.width}×${doc.canvas.height}px, 왼쪽 위가 (0,0)이고 (${doc.anchor.x}, ${doc.anchor.y})이 캐릭터에 붙는 기준점입니다.`
-    : `reference-01.png은 바탕 그림입니다. 소품 캔버스는 ${doc.canvas.width}×${doc.canvas.height}px, 왼쪽 위가 (0,0)입니다.`
-  const region = `reference-02-area.png의 주황 테두리는 그릴 상자 안내입니다. 캔버스에서 왼쪽 위 (${x}, ${y}), ${width}×${height}px입니다. 각 출력 칸의 원점은 이 상자의 왼쪽 위입니다. 상자 전체를 출력하고 투명 여백과 좌표를 그대로 둡니다. 테두리나 바탕은 그리지 않습니다.`
-  const tile = `각 시안은 ${width}×${height} 논리 픽셀의 이음새 없는 무늬 타일 한 장입니다. ${layer.body.kind === 'scroll' ? layer.body.direction : ''} 방향으로 밀어 반복해도 양 끝이 자연스럽게 맞아야 합니다. 무늬가 이미지 전체에 닿도록 채우고 투명 칸을 쓰지 않습니다.`
-  const color = `팔레트: ${palette.join(', ')}.`
+const MARK = '#ff9140'
+const drawn = (image: Rgba): boolean => opaqueBox(image) !== null
+
+/** What the AI is told of a layer: its canvas, its place on it, and the request itself. */
+function layerRequest(doc: LayeredDoc, { layerId, part, cutId, placement, prompt }: LayerPictureRequest): string {
+  const { layer, width, height } = pictureLayer(doc, layerId, part)
+  const { x, y } = placement ?? layer
+  const { canvas, anchor } = doc
   return [
     prompt.trim(),
-    drawingLimit(CANDIDATES),
-    reference,
-    `그릴 레이어는 ${layer.name} (${layer.id})${request.cutId ? `, 선택한 컷은 ${request.cutId}` : ''}입니다.`,
-    hasLayerReference ? 'reference-03-layer.png는 현재 레이어 그림입니다. 기존 그림의 크기와 원점을 확인하는 데 쓰고 요청에서 바꿀 곳을 반영합니다.' : '',
-    part === 'pattern' ? tile : region,
-    part === 'mask' ? '흰색(#ffffff)은 보일 물줄기나 그림 영역, 검은색(#000000)은 가릴 곳입니다. 흰색과 검은색만 사용합니다.' : color,
-    part === 'picture' ? '해당 레이어에 그릴 내용만 투명 배경에 그립니다.' : '',
-    count > 1 ? `컷 ${count}장을 ${columns}열 × ${rows}행의 균일한 격자에 행 순서로 놓습니다. 모든 칸에서 상자와 원점을 유지합니다. 남는 칸은 투명하게 비우고, 칸막이나 글자를 그리지 않습니다. 마지막 컷 다음에 첫 컷이 자연스럽게 이어집니다.` : '',
-    guide ? 'painted-mask.png의 주황 표시를 배치 안내로 참고하고 출력에는 넣지 않습니다.' : '',
-    source?.length ? 'source-candidate.png는 사람이 고른 시안입니다. 구도와 좌표를 유지하고 새 요청을 반영합니다.' : ''
-  ].filter(Boolean).join('\n\n')
-}
-
-function runPictureProcess(command: string, args: string[], options: { cwd: string; env?: NodeJS.ProcessEnv; timeout?: number }, signal?: AbortSignal): Promise<void> {
-  signal?.throwIfAborted()
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { cwd: options.cwd, env: options.env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
-    let error: Error | undefined
-    let stderr = ''
-    let bytes = 0
-    let grace: NodeJS.Timeout | undefined
-    const stop = () => {
-      signalGroup(child, 'SIGTERM')
-      grace ??= setTimeout(() => signalGroup(child, 'SIGKILL'), 5000)
-    }
-    const timeout = options.timeout && setTimeout(() => {
-      error = new Error('그림을 기다리는 시간이 초과됐습니다.')
-      stop()
-    }, options.timeout)
-    const count = (chunk: Buffer) => {
-      bytes += chunk.length
-      if (bytes <= 8 * 1024 * 1024 || error) return
-      error = new Error('그림 실행 출력이 너무 많습니다.')
-      stop()
-    }
-    child.stdout.on('data', count)
-    child.stderr.on('data', (chunk: Buffer) => {
-      if (stderr.length < 8192) stderr += chunk.toString().slice(0, 8192 - stderr.length)
-      count(chunk)
-    })
-    signal?.addEventListener('abort', stop, { once: true })
-    child.on('error', (reason) => { error = reason })
-    child.on('exit', () => {
-      signalGroup(child, 'SIGKILL')
-    })
-    child.on('close', (code, killed) => {
-      if (timeout) clearTimeout(timeout)
-      if (grace) clearTimeout(grace)
-      signal?.removeEventListener('abort', stop)
-      if (signal?.aborted) reject(signal.reason)
-      else if (error) reject(error)
-      else if (code !== 0) reject(Object.assign(new Error(`그림 도구가 종료됐습니다. (${code ?? killed})`), { stderr }))
-      else resolve()
-    })
-  })
+    `그릴 레이어는 ${layer.name}${cutId ? `의 ${pictureCutIndex(layer, cutId) + 1}번 컷` : ''}입니다. ${anchor ? '이펙트' : '소품'} 캔버스는 ${canvas.width}×${canvas.height}칸이고 왼쪽 위가 (0,0)입니다.`,
+    // M38: an effect has no base picture; the anchor is where it sits on a character.
+    anchor && `(${anchor.x}, ${anchor.y})이 캐릭터에 붙는 기준점입니다.`,
+    part !== 'pattern' && `그릴 판은 캔버스의 (${x}, ${y})부터 ${width}×${height}칸입니다. 판의 왼쪽 위가 (0,0)입니다.`,
+    part === 'pattern' && layer.body.kind === 'scroll' && `게임에서 ${{ up: '위로', down: '아래로', left: '왼쪽으로', right: '오른쪽으로' }[layer.body.direction]} 밀립니다.`
+  ].filter(Boolean).join('\n')
 }
 
 export interface LayerPictureOptions {
   resourceRoot: string
   pythonPath: string
-  env: NodeJS.ProcessEnv
+  worker: RunWorker
+  /** Runs the AI in the folder and has it mend what the app finds off. */
+  draw(folder: string, run: Awaited<ReturnType<typeof prepareStills>>): Promise<unknown>
   layerReference?: Buffer
   signal?: AbortSignal
 }
 
+/** W175: the layer's pictures painted on its own grid, from the ones it has (or the candidate picked) when there are any. */
 export async function drawLayerPictures(workRoot: string, doc: LayeredDoc, base: Buffer, palette: string[],
   request: LayerPictureRequest, options: LayerPictureOptions): Promise<{ candidates: LayerPictureCandidate[]; problems: string[] }> {
   const { signal } = options
   signal?.throwIfAborted()
   const { layer, width, height } = pictureLayer(doc, request.layerId, request.part)
-  const { part, prompt, guide, source } = request
+  const { part, prompt, guide, source, cutId } = request
   if (part !== 'mask' && !palette.length) throw new Error('그림을 요청하기 전에 이 에셋의 팔레트를 골라 주세요.')
   const { x, y } = request.placement ?? layer
-  const placement = { x, y }
-  if (request.cutId !== undefined) pictureCutIndex(layer, request.cutId)
-  const count = layer.body.kind === 'frames' && request.cutId === undefined ? request.count : 1
+  const from = cutId === undefined ? 0 : pictureCutIndex(layer, cutId)
+  const count = layer.body.kind === 'frames' && cutId === undefined ? request.count : 1
   if (!Number.isInteger(count) || count < 1 || count > 64) throw new Error('컷 수는 1장부터 64장까지입니다.')
   if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 2000) throw new Error('그림 요청을 1자부터 2000자까지 적어 주세요.')
-  if (![placement.x, placement.y].every(Number.isSafeInteger)) throw new Error('그림 요청 위치를 확인해 주세요.')
+  if (![x, y].every(Number.isSafeInteger)) throw new Error('그림 요청 위치를 확인해 주세요.')
   if (source && (!Array.isArray(source) || source.length !== count)) throw new Error('다시 그릴 시안의 컷 수를 확인해 주세요.')
   const reference = decodePng(base)
-  if (!doc.anchor && !reference.data.some((value, i) => i % 4 === 3 && value > 0)) throw new Error('바탕 그림을 먼저 그려 주세요.')
-  const sourceSheet = source && gridSheet(source.map((url) => layerPng(url, width, height).image), width, height)
-  const guidePng = guide && layerPng(guide, doc.canvas.width, doc.canvas.height).bytes
+  if (!doc.anchor && !drawn(reference)) throw new Error('바탕 그림을 먼저 그려 주세요.')
+  const now = source ? source.map((url) => layerPng(url, width, height).image) : options.layerReference ? [decodePng(options.layerReference)] : []
+  const scene = part === 'pattern' ? reference : boundsGuide(reference, { x, y }, width, height)
+  const place = blankImage(width, height)
+  paste(place, reference, -x, -y, undefined, true)
+  if (guide) {
+    const marks = layerPng(guide, doc.canvas.width, doc.canvas.height).image
+    paste(scene, marks, 0, 0, undefined, true)
+    paste(place, marks, -x, -y, undefined, true)
+  }
+  // A mask is white cells only: there is nothing in the old one to take after but its outline.
+  const start = part !== 'mask' && now[0] && drawn(now[0]) ? now[0] : null
+  const zoom = stillZoom(place)
+  const cuts = layer.body.kind === 'frames'
+  const job: StillJob = {
+    base: start ?? blankImage(width, height), palette: part === 'mask' ? ['#ffffff'] : palette, zoom,
+    stills: Array.from({ length: count }, (_, i) => ({
+      id: `cut-${from + i + 1}`, name: cuts ? `${from + i + 1}번 컷` : layer.name, floats: true,
+      limit: { left: 0, top: 0, right: width - 1, bottom: height - 1 }, guide: resize(place, width * zoom, height * zoom, true),
+      ...(part === 'pattern' && { check: (image: Rgba) => {
+        const empty = image.data.filter((value, k) => k % 4 === 3 && !value).length
+        return empty ? [`무늬에 빈칸 ${empty}개(판 전체를 채워야 함)`] : []
+      } })
+    }))
+  }
   await mkdir(workRoot, { recursive: true })
   const folder = await mkdtemp(join(workRoot, 'layer-pictures-'))
   try {
-    const rows = Array.from({ length: count }, (_, i) => ({ pose: `이어지는 ${i + 1}번째 컷`, durationMs: 100 }))
-    await writeDrawSheet(folder, base, palette, { rows, maxCuts: 64, firstCut: 'draw' })
-    await Promise.all([
-      writeFile(join(folder, 'prompt.txt'), layerPicturePrompt(doc, { ...request, count }, palette, Boolean(options.layerReference))),
-      ...(options.layerReference ? [writeFile(join(folder, 'reference-03-layer.png'), options.layerReference)] : []),
-      writeJsonAtomic(join(folder, 'layer.json'), {
-        fit: 'canvas', width, height, palette, part, count, columns: sheetColumns(count), canvas: doc.canvas, placement
-      }),
-      ...(part !== 'pattern' ? [writeFile(join(folder, 'reference-02-area.png'), boundsGuide(reference, placement, width, height))] : []),
-      ...(guidePng ? [writeFile(join(folder, 'painted-mask.png'), guidePng)] : []),
-      ...(sourceSheet ? [writeFile(join(folder, 'source-candidate.png'), sourceSheet)] : [])
-    ])
-    let generationError: unknown
-    try {
-      // This direct request has no depth choice. Use the script's default even if the app inherited a draw depth.
-      await runPictureProcess(join(options.resourceRoot, 'resources/stages/gen.sh'), [folder, String(CANDIDATES)], {
-        env: { ...options.env, AIXEL_DRAW_EFFORT: undefined }, cwd: folder, timeout: 20 * 60_000
-      }, signal)
-    } catch (error) {
-      signal?.throwIfAborted()
-      generationError = error
-    }
-    try {
-      await runPictureProcess(options.pythonPath, ['-B', join(options.resourceRoot, 'python/stage.py'), '--layer-candidates', folder], { cwd: folder }, signal)
-    } catch (error) {
-      signal?.throwIfAborted()
-      throw pythonToolsError(error) ?? new Error((error as { stderr?: string }).stderr?.trim() || '받은 그림을 픽셀로 맞추지 못했습니다.', { cause: error })
-    }
-    const candidates: LayerPictureCandidate[] = []
-    const problems: string[] = []
-    for (let number = 1; number <= CANDIDATES; number++) {
-      try {
-        const cuts = await Promise.all(rows.map(async (_, i) => pngUrl(await readFile(join(folder, 'out', `candidate-${number}-cut${i + 1}.png`)))))
-        candidates.push({ number, cuts })
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-        problems.push(await readFile(join(folder, 'out', `candidate-${number}-error.txt`), 'utf8').catch(() => `후보 ${number}의 그림을 받지 못했습니다.`))
-      }
-    }
+    const redrawn = start ? now.slice(1) : now
+    for (const [i, image] of redrawn.entries()) await writeLook(folder, `drawn-${now.length - redrawn.length + i + 1}.png`, image, zoom)
+    await writeLook(folder, 'scene.png', scene, stillZoom(scene))
+    const run = await prepareStills(folder, job, options, {
+      request: layerRequest(doc, request),
+      base: source ? '사람이 고른 후보' : '이 레이어의 지금 그림',
+      rules: part === 'mask' ? ['보일 자리'] : part === 'pattern' ? ['흐르는 무늬'] : ['레이어 그림', ...(count > 1 ? ['레이어 컷', layer.play?.lasts === 'once' ? '한 번 나는 레이어' : '되풀이되는 레이어'] : [])],
+      compare: part === 'mask' ? '바탕의 가장자리와 어긋난 칸, 구멍, 떨어진 한 칸'
+        : part === 'pattern' ? '이어 붙였을 때 끊기는 변, 되풀이되어 눈에 띄는 모양, 결의 방향, 비슷해서 구별되지 않는 색'
+          : '요청과 다른 모양, 바탕과 어긋난 자리, 밝은 속에서 가장자리로 가는 색의 차례, 앞뒤 컷과 이어지지 않는 조각, 앞 컷과 거의 같은 컷',
+      given: [
+        `scene.png: ${doc.anchor ? '이펙트 캔버스' : '바탕 그림'} 전체입니다.${part === 'pattern' ? ' 색과 결을 맞출 때 봅니다.' : ' 주황 테두리가 그릴 판의 자리입니다.'}${guide ? ' 주황으로 칠한 곳은 사람이 표시한 자리입니다. 표시는 그리지 않습니다.' : ''}`,
+        `pose-N.png: 그릴 판의 자리에 있는 바탕을 ${zoom}배로 확대한 것입니다. 바탕은 그리지 않습니다.`,
+        ...(redrawn.length ? ['drawn-N.png: N번 컷의 지금 그림입니다. 요청한 곳을 고쳐 새로 그립니다.'] : [])
+      ]
+    })
+    await options.draw(folder, run)
     signal?.throwIfAborted()
-    if (generationError instanceof Error) {
-      const stderr = 'stderr' in generationError && typeof generationError.stderr === 'string' ? generationError.stderr.trim() : ''
-      problems.unshift(stderr || generationError.message)
-    }
-    if (!candidates.length) {
-      const message = problems.join(' ')
-      throw new Error(message, { cause: generationError })
-    }
-    return { candidates, problems }
+    const problems: string[] = []
+    const pictures = await readStills(folder, job, options, (text) => problems.push(text))
+    return { candidates: [{ number: 1, cuts: pictures.map((png) => pngUrl(png)) }], problems }
   } finally {
     await rm(folder, { recursive: true, force: true })
   }
