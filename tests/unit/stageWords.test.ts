@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { sentText } from '../../src/shared/api'
 import { wordJosa, wordRo } from '../../src/shared/korean'
-import type { OverlapCell, RunView } from '../../src/shared/runs'
+import { calculatesItemPoses, type OverlapCell, type RunView } from '../../src/shared/runs'
 import type { StageDef, StageView } from '../../src/shared/stages'
 import type { KindPanelView } from '../../src/shared/kinds'
 import {
-  assetStatus, brushCells, filterCounts, frameTimeChange, josa, motionConfirmedText, nameFromRequest, overlapPicks, paintWaitsFor, poseCuts, queueText, redoBlock, redoTask, ro, scopeText, stageChip, takesCuts, takesInputVersion,
+  assetStatus, brushCells, filterCounts, firstTask, frameTimeChange, josa, motionConfirmedText, nameFromRequest, overlapPicks, paintWaitsFor, poseCuts, queueText, redoBlock, redoTask, ro, scopeText, stageChip, takesCuts, takesInputVersion,
   todoOrder, workerFor, workerScope, type RedoForm
 } from '../../src/renderer/stage/words'
 
@@ -326,7 +326,7 @@ describe('redo requests', () => {
       .toBe('보냈습니다. game-workbench의 「aixel에서 가져오기」에서 설치하세요. 옛 기준 그림으로 확정한 동작도 함께 보냈습니다 (run v1).')
   })
 
-  it('자세: 앱은 그림과 점을 계산하고 AI는 필요한 그림이나 점만 편집', () => {
+  it('자세: 실행하면 AI가 네 자세를 그리고, 그린 뒤에는 필요한 그림이나 점만 편집', () => {
     const POSES = def('06-poses', '자세', { inputs: ['05-item'], editable: true, kindPanel: 'poses' })
     const panel = (finish: KindPanelView['finish']): KindPanelView => ({ panel: 'poses', firstRun: true, finish, suggestedCollision: null, tileSize: null, review: [] })
     const cell = (frameId: string) => ({ frameId, grip: null, tip: null })
@@ -334,6 +334,12 @@ describe('redo requests', () => {
     const empty = view(POSES, { kindPanel: panel(null) })
     expect(scopeText(empty, { kind: 'stage' }, '마무리 v1', '앱')).toBe('네 자세 그림과 점 · 마무리 v1에서 · 앱')
     expect(scopeText(empty, { kind: 'stage', drawPoses: true }, '마무리 v1', 'Codex')).toBe('네 자세 그림과 점 · 지금 작업본(마무리 v1에서 시작) · Codex')
+    // W174: 「실행」 and a restart ask the AI for the four poses; the app turns the icon only when the task leaves drawPoses out.
+    const first = firstTask(empty, 1)
+    expect(first).toEqual({ kind: 'redo', redo: { kind: 'restart', reason: null }, drawPoses: true })
+    expect(calculatesItemPoses(first)).toBe(false)
+    expect(takesInputVersion(empty, first)).toBe(true)
+    expect(scopeText(empty, first, '마무리 v1', 'Codex')).toBe('네 자세 그림과 점 · 마무리 v1에서 · Codex')
     const withPoses = view(POSES, { draft, kindPanel: panel(drawn) })
     expect(scopeText(withPoses, { kind: 'stage', drawPoses: true }, '마무리 v1', 'Codex')).toBe('네 자세의 점 · 그림은 그대로 · 지금 작업본(마무리 v1에서 시작) · Codex')
     expect(poseCuts(withPoses).map(({ frameId }) => frameId)).toEqual(['p1', 'p2', 'p3', 'p4'])
@@ -346,6 +352,7 @@ describe('redo requests', () => {
     // The points are still empty: the plain redo marks them, no reason needed, as a stage run.
     expect(redoBlock(withPoses, form(), null)).toBeNull()
     expect(redoTask(withPoses, form())).toEqual({ kind: 'stage', drawPoses: true })
+    expect(redoTask(withPoses, form({ kind: 'restart', reason: '날을 더 곧게' }))).toEqual({ kind: 'redo', redo: { kind: 'restart', reason: '날을 더 곧게' }, drawPoses: true })
     expect(redoTask(withPoses, form({ reason: '칼끝을 더 위로' }))).toEqual({ kind: 'redo', redo: { kind: 'reason', reason: '칼끝을 더 위로' } })
   })
 

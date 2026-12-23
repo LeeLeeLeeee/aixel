@@ -385,12 +385,15 @@ export function redoTask(stage: StageView, form: RedoForm): RunTask {
       : form.kind === 'painted' ? { kind: 'painted', reason, cells: form.painted, ...(form.omitReference ? { omitReference: true } : {}) }
         : form.kind === 'cuts' ? { kind: 'cuts', reason, frameIds: form.cuts }
           : { kind: 'restart', reason: reason || null }
+  if (stage.def.kindPanel === 'poses' && redo.kind === 'restart') return { kind: 'redo', redo, drawPoses: true }
   if (!stage.def.candidates) return { kind: 'redo', redo }
   return { kind: 'redo', redo, design: { count: form.count, fromCandidate: form.kind === 'restart' ? null : stage.design?.pickedId ?? null } }
 }
 
 /** The first run of a stage (01 candidates from the request, 02·03 from the input version). */
 export function firstTask(stage: StageView, count: number, request?: string): RunTask {
+  // W174: the AI draws the four poses; a restart, so an older icon version can still be picked.
+  if (stage.def.kindPanel === 'poses') return { kind: 'redo', redo: { kind: 'restart', reason: null }, drawPoses: true }
   if (!stage.def.candidates) return { kind: 'stage' }
   const changed = request !== undefined && request !== stage.designRequest
   return { kind: 'stage', design: { count, ...(changed && { request }) } }
@@ -434,7 +437,7 @@ export function scopeText(stage: StageView, task: RunTask, inputText: string | n
     if (task.kind === 'poseNote') return '자세 검토 · 알림만 남김'
     if (task.kind === 'motionPlan') return '동작 계획 · 그림 없음'
     if (task.directions?.length) return `선택한 방향 ${task.directions.map((name) => DIRECTION_WORDS[name]).join(', ')}`
-    if (stage.def.kindPanel === 'poses' && calculatesItemPoses(task)) {
+    if (stage.def.kindPanel === 'poses' && (calculatesItemPoses(task) || task.kind === 'redo' && task.redo.kind === 'restart')) {
       return `네 자세 그림과 점 · ${inputText ?? '잡는 점 확정 판'}에서`
     }
     if (stage.def.kindPanel === 'tile-motion' && (task.kind === 'stage' || task.redo.kind === 'restart')) {

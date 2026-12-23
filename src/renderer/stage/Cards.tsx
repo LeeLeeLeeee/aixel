@@ -868,7 +868,7 @@ export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend
       <div className="tabs" role="tablist">
         {tabs.map((t) => (
           <button key={t.kind} type="button" role="tab" aria-selected={form.kind === t.kind} onClick={() => setForm({ ...form, kind: t.kind })}>
-            {states ? 'AI로 그리기' : t.kind === 'restart' && fromModel(stage) ? '모형으로 다시 채우기'
+            {states ? 'AI로 그리기' : t.kind === 'restart' && poses.length > 0 ? '네 자세 다시' : t.kind === 'restart' && fromModel(stage) ? '모형으로 다시 채우기'
               : t.kind === 'restart' && input?.draftVersion !== undefined ? '앞 판 골라 다시' : t.label}
           </button>
         ))}

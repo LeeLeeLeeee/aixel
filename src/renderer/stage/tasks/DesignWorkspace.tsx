@@ -476,7 +476,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
           <option value="design">{picked?.tool === 'asset' ? provenance(picked) : `시안 ${picked?.number}`}</option>
           <option value="improved" disabled={!improve.received}>개선한 시안</option>
         </select>
-        <button type="button" className="ws-btn dw-pixel-retry" disabled={!working && (!ready || locked || !!pixel.why)}
+        <button type="button" className="ws-btn dw-pixel-retry" disabled={!working && (!(ready || (handed && p.handoff)) || locked || !!pixel.why)}
           title={working ? undefined : pixel.why ?? '다시 픽셀화'}
           onClick={() => void (working ? pixel.stop() : pixel.start())}>{working ? '그만두기' : '다시 픽셀화'}</button>
         <button type="button" className="ws-btn dw-result-menu-button" popoverTarget={resultMenu}
