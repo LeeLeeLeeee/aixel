@@ -21,7 +21,7 @@ import { gridOf } from './paint'
 import { layerTarget, paintTarget, type PaintTarget } from './paintTarget'
 
 export function useAreaSelection({
-  view, active, part, stroke, setNote, setLive, setTool, paintCells, requirePaint, colorSource
+  view, active, part, stroke, setNote, setLive, setTool, paintCells, requirePaint, colorSource, rigPaintPending
 }: {
   view: EditorView | null
   active: EditorLayer | null
@@ -32,6 +32,7 @@ export function useAreaSelection({
   setTool: (tool: 'select') => void
   /** Saves cell edits as one edit where they go (the editor's `paintCells`). */
   paintCells: (to: PaintTarget, cells: CellEdit[], how?: { reason?: string; dither?: true }) => void
+  rigPaintPending: { current: number }
   requirePaint: () => boolean
   colorSource: ColorSource
 }) {
@@ -194,6 +195,7 @@ export function useAreaSelection({
   const paste = (inPlace: boolean): void => {
     if (!view) return
     if (!clip) return setNote({ text: '붙일 것 없음 · ⌘C나 ⌘X로 복사 먼저', refused: false })
+    if (active?.kind === 'rig-part' && rigPaintPending.current > 0) return setNote({ text: '모양 그림 저장 중 · 저장한 뒤 다시 붙이기', refused: true })
     const outside = colorsOutside(clip, view.palette)
     if (outside.length > 0) return setNote({ text: `팔레트 밖 색이 있어 안 붙임 · ${outside.slice(0, 4).join(', ')}`, refused: true })
     const r = region()

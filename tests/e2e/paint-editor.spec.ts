@@ -86,6 +86,9 @@ test('paint editor saves and undoes each gesture, compares versions and previews
     })
     try {
       const page = await app.firstWindow()
+      // Parallel Electron workers can take the foreground while this test drives keyboard gestures.
+      const session = await page.context().newCDPSession(page)
+      await session.send('Emulation.setFocusEmulationEnabled', { enabled: true })
       const button = (name: string) => page.getByRole('button', { name, exact: true })
       const label = (name: string) => page.getByLabel(name, { exact: true })
       await page.setViewportSize({ width: 1280, height: 800 })
@@ -195,9 +198,17 @@ test('paint editor saves and undoes each gesture, compares versions and previews
       await expect(page.getByText(/캔버스 밖은 잘림/)).toBeVisible()
       await button('변형 취소').click()
       await edit(() => drag([[160, 130], [172, 130]]))
-      await edit(() => button('그림 회전').press('ArrowRight'))
       await edit(async () => {
-        const box = await button('그림 크기 바꾸기').boundingBox()
+        const rotate = button('그림 회전')
+        await expect(rotate).toBeEnabled()
+        await rotate.focus()
+        await expect(rotate).toBeFocused()
+        await page.keyboard.press('ArrowRight')
+      })
+      await edit(async () => {
+        const resize = button('그림 크기 바꾸기')
+        await expect(resize).toBeEnabled()
+        const box = await resize.boundingBox()
         if (!box) throw new Error('크기 손잡이가 없습니다.')
         const x = box.x + box.width / 2
         const y = box.y + box.height / 2

@@ -433,8 +433,15 @@ for (const result of ['kept', 'lost'] as const) {
       await expect(notice).toBeInViewport({ ratio: 1 })
       await expect(page.getByRole('dialog')).toHaveCount(0)
       if (result === 'lost') {
-        await button(page, '비율 정하기').click()
-        await expect(page.getByRole('textbox', { name: '직접 입력 비율' })).toBeFocused()
+        const session = await page.context().newCDPSession(page)
+        // Other Electron workers can own the foreground window while this page tests keyboard focus.
+        await session.send('Emulation.setFocusEmulationEnabled', { enabled: true })
+        try {
+          await button(page, '비율 정하기').click()
+          await expect(page.getByRole('textbox', { name: '직접 입력 비율' })).toBeFocused()
+        } finally {
+          await session.detach()
+        }
       }
       const saved = await finishOf(store)
       if (result === 'kept') expect(saved.finish.weights).toEqual({ upper: [3], lower: [2] })

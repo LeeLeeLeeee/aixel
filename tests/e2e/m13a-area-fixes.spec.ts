@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test } from '@playwright/test'
-import { writeTestSettings } from './taskFixture'
+import { pauseIpc, writeTestSettings } from './taskFixture'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -13,6 +13,7 @@ import { readRigFolder } from '../../src/core/methods/pixel/rigFolderIo'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { createMotion, readMotion, settingsPath } from '../../src/core/stages/motions'
+import { EDITOR_IPC } from '../../src/shared/api'
 
 const DARK = '#14121a'
 const RED = '#c0602e'
@@ -133,9 +134,17 @@ test('부위 영역 이동이 모양 그림 밖으로 나가면 통째로 거절
       expect((await stage.readDraft()).history).toEqual(original.history)
 
       await selectArm()
+      const cutting = await pauseIpc(app, EDITOR_IPC.act)
       await page.keyboard.press('Control+x')
+      await cutting.wait()
       await expect.poll(armPixels).toEqual([null, null])
       const cutHash = await hash()
+      await page.keyboard.press('Control+Shift+v')
+      await expect(page.locator('.ws-note')).toContainText('모양 그림 저장 중 · 저장한 뒤 다시 붙이기')
+      const paste = page.getByRole('toolbar', { name: '고른 영역' }).getByRole('button', { name: /^제자리 붙이기/ })
+      await expect(paste).toBeDisabled()
+      await cutting.resume()
+      await expect(paste).toBeEnabled()
       await page.keyboard.press('Control+Shift+v')
       await expect.poll(armPixels).toEqual([LIGHT, LIGHT])
       expect((await stage.readDraft()).history.done).toHaveLength(original.history.done.length + 2)
