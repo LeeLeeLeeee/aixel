@@ -7,6 +7,8 @@ export interface TimelineColumn {
   keyCut?: boolean
   candidate?: boolean
   blocked?: boolean
+  /** A short warning in the cut itself, in the warning colour; `note` explains it. */
+  warn?: string
   note?: string
   durationEdit?: { minMs: number; maxMs: number; gestureMinMs?: number }
 }

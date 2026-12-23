@@ -7,7 +7,8 @@ import { createLibrary } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { paintDocumentFromPng } from '../../src/core/methods/paint/tiles'
-import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { renderFrame } from '../../src/core/methods/pixel/render'
+import { blankImage, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
@@ -172,5 +173,80 @@ test('W154: 총을 거절한 실제 답은 거절로, 빈 결과는 결과 없�
     await expect(note).toContainText('등록할 시안이 없습니다')
     await expect(note).not.toContainText('필터')
     await expect(refused).toHaveCount(0)
+  })
+})
+
+test('W154: 작은 그림의 정리에서 외곽선을 끄면 그림 둘레가 그대로 남고, 다시 열어도 꺼져 있다', async () => {
+  test.setTimeout(120_000)
+  let read = async (): Promise<{ outline: number; cells: number }> => ({ outline: 0, cells: 0 })
+  await withLibrary(async (root) => {
+    const { asset } = await createKindAsset({ root, name: '보석', request: '보석', gameId: null, settings: { kind: 'item', item: { size: 16, held: false, madeFor: null } } })
+    const gem = blankImage(16, 16)
+    for (let y = 2; y < 14; y++) for (let x = 0; x < 16; x++) {
+      if (Math.abs(x - 7.5) + Math.abs(y - 7.5) < 6) setPixel(gem, x, y, x < 8 ? '#6abe30' : '#99e550')
+    }
+    const pixel = new StageStore<PixelDocument>(asset, '02-pixel')
+    await pixel.createDraft(pixelDocument(16, 16, ['#000000', '#6abe30', '#99e550'], await asset.blobs.put(encodePng(gem), 'png')), 'human', { inputs: [], startedFrom: null })
+    await pixel.commitVersion('human')
+    read = async () => {
+      const { document } = await new StageStore<PixelDocument>(asset, '03-clean').readDraft()
+      const image = await renderFrame(document, { blobs: asset.blobs }, document.frames[0].id, ['pixel'])
+      const cells = Array.from({ length: 256 }, (_, i) => pixelAt(image, i % 16, Math.floor(i / 16))).filter(Boolean)
+      return { outline: cells.filter((color) => color?.startsWith('#000000')).length, cells: cells.length }
+    }
+  }, async (page) => {
+    const open = async () => {
+      await page.getByRole('button', { name: '보석', exact: true }).first().click()
+      await page.getByRole('button', { name: /^정리/ }).first().click()
+    }
+    const outline = page.getByRole('checkbox', { name: '검은 외곽선 두르기' })
+    await open()
+    await expect(outline).toBeChecked()
+    await outline.uncheck()
+    await expect(outline).toBeEnabled()
+    await page.getByRole('button', { name: '실행', exact: true }).last().click()
+    await page.getByRole('button', { name: '받기', exact: true }).click()
+    await expect(async () => expect(await read()).toEqual({ outline: 0, cells: 60 })).toPass({ timeout: 30_000 })
+    await shot(page, 'd7-outline-off')
+    await page.reload()
+    await open()
+    await expect(outline).not.toBeChecked()
+  })
+})
+
+test('W154: 이펙트 마무리의 컷 줄에서 갑자기 작아진 컷을 알리고, 사그라드는 끝 컷은 알리지 않는다', async () => {
+  // The drawn boxes of the W129 ground fire.
+  const boxes = [[156, 60], [85, 40], [98, 55], [101, 37], [92, 24], [80, 9]]
+  await withLibrary(async (root) => {
+    const { asset } = await createKindAsset({ root, name: '지면 불길', request: '불길', gameId: null, settings: { kind: 'effect',
+      effect: { frameWidth: 160, frameHeight: 64, frameCount: 6, durationMs: 100, loop: false } } })
+    const blobs = await Promise.all(boxes.map(([width, height]) => {
+      const image = blankImage(160, 64)
+      for (let y = 62 - height; y < 62; y++) for (let x = 80 - Math.floor(width / 2); x < 80 + Math.ceil(width / 2); x++) setPixel(image, x, y, '#8040c0')
+      return asset.blobs.put(encodePng(image), 'png')
+    }))
+    const first = pixelDocument(160, 64, ['#8040c0', '#ffffff'], blobs[0])
+    const [{ id }] = first.frames
+    const ids = [id, ...blobs.slice(1).map((_, i) => `cut-${i + 2}`)]
+    const [layer] = first.layers
+    if (layer.kind !== 'pixel') throw new Error('그림 레이어가 없습니다')
+    const document: PixelDocument = { ...first, frames: ids.map((frameId) => ({ ...first.frames[0], id: frameId, durationMs: 100 })),
+      layers: [{ ...layer, cels: Object.fromEntries(ids.map((frameId, i) => [frameId, { ...layer.cels[id], image: blobs[i] }])) }] }
+    for (const [stageId, doc] of [['02-pixel', first], ['04-frames', document]] as const) {
+      const stage = new StageStore<PixelDocument>(asset, stageId)
+      await stage.createDraft(doc, 'human', { inputs: [], startedFrom: null })
+      await stage.commitVersion('human')
+    }
+  }, async (page) => {
+    await page.getByRole('button', { name: '지면 불길', exact: true }).first().click()
+    const cuts = page.locator('.wt-cut')
+    await expect(cuts).toHaveCount(6)
+    // 프레임 shows the row as before.
+    await expect(page.locator('.wt-mark b')).toHaveCount(0)
+    await page.locator('.ws-tabs').getByRole('button', { name: /마무리/ }).first().click()
+    await page.locator('.ws-next').click()
+    await expect(cuts.nth(1)).toContainText('너비 156→85')
+    await expect(page.locator('.wt-mark b')).toHaveCount(1)
+    await shot(page, 'd7-effect-size')
   })
 })

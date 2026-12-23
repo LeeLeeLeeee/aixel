@@ -77,7 +77,7 @@ export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, 
         <button className="wt-cut" type="button" aria-pressed={chosen} title={column.note}
           onClick={() => onCommand({ type: 'selectCut', cutId: column.id })}>
           <span>{column.label}</span>
-          <span className="wt-mark">{[column.keyCut && '키컷', column.blocked && '막힘', column.candidate && '후보', chosen && '고름'].filter(Boolean).join(' · ')}</span>
+          <span className="wt-mark">{column.warn ? <b>{column.warn}</b> : null}{column.warn && (column.keyCut || column.blocked || column.candidate || chosen) ? ' · ' : null}{[column.keyCut && '키컷', column.blocked && '막힘', column.candidate && '후보', chosen && '고름'].filter(Boolean).join(' · ')}</span>
         </button>
         {canCheck ? (
           <label className="wt-check">

@@ -22,6 +22,7 @@ import type { TimelineColumn, TimelineCommand } from '../timeline/types'
 import { EffectFinishCanvas, EffectFinishFields, LoopSwitch, loopCells, type EffectFinishValue } from './EffectFinish'
 import { EffectFloor, FloorPicker } from './EffectFloor'
 import { useFinishQueue } from '../assets/useFinishQueue'
+import { sizeJumps, useCutSizes } from './cutSizes'
 import { EffectPreviewCanvas, EffectWorkspaceCanvas, type PriorComparison } from './EffectWorkspaceCanvas'
 import { fitZoom, useArea } from '../../common/pictureZoom'
 import { useEffectWorkspaceRuns } from './useEffectWorkspaceRuns'
@@ -282,10 +283,13 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   const comparing = !!previousVersion && previousVersion.version === priorVersion && !!previousFrame && !seam
     && !(selected && reviewIds?.[selected])
   const readOnly = blocked || playing || seam || comparing || cutActive || cutWaiting
+  const cutSizes = useCutSizes(cuts, finishValue ? frames?.width : undefined)
+  const jumps = finishValue && cutSizes ? sizeJumps(cutSizes, finishQueue.value.loop) : null
   const columns: TimelineColumn[] = cuts.map((cut, index) => ({
     id: cut.id, label: `컷 ${index + 1}${removed(index) ? ' · 삭제 예정' : ''}`, durationMs: cut.durationMs, keyCut: cut.key,
     candidate: !partial && !!reviewIds?.[cut.id],
-    note: [cut.locked && '잠김', blankCandidates.has(cut.id) ? '빈 후보' : !cut.visibleDrawing && cutDrawing(cut)].filter(Boolean).join(' · '),
+    warn: jumps?.get(index),
+    note: [jumps?.has(index) && '앞 컷과 그림 크기가 갑자기 달라짐', cut.locked && '잠김', blankCandidates.has(cut.id) ? '빈 후보' : !cut.visibleDrawing && cutDrawing(cut)].filter(Boolean).join(' · '),
     durationEdit: cut.locked ? undefined : { minMs: 20, maxMs: 60000 }
   }))
   const spans = timelineSpans(columns)

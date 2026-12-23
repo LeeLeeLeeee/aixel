@@ -407,6 +407,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const { traits, batch, run, going, waiting, scriptWaiting, stopped, sideRun, firstRun, latest, next, isLatest, sameAsLatest, upstreamShown, sendable } = situation
   const internalUpstream = situation.upstream
   const cleanupStage = stage.def.id === '03-clean' && graph.kind === 'character' && graph.method === 'pixel'
+  // 정리 draws the missing outline cells too, so an item or a prop has the choice beside the picture it changes.
+  const cleansOutline = stage.def.id === '03-clean' && graph.kind !== 'character' && graph.outline !== undefined
   const { paintRefine, paintDesign, scene, pixel02, sceneRenderStage, aiJoints, pictureSet, directions: directionStage, parts: partsStage } = traits
   // The buttons beside the stage strip (동작, 방향 세트, 모형, 부위 틀) are a drawn character's.
   const characterExtras = !graph.pngOnly && !pictureSet && !scene && traits.character
@@ -2393,7 +2395,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         </span>
         {game?.profile?.changed ? <span className="hint hint-warn">{game.profile.text}</span> : null}
         {game?.palette ? <span className="hint hint-warn">{game.palette}</span> : null}
-        {graph.outline !== undefined && <OutlineSetting root={root} assetId={assetId} required={graph.outline}
+        {graph.outline !== undefined && !cleansOutline && <OutlineSetting root={root} assetId={assetId} required={graph.outline}
           byFinish={!!graph.finish?.settings?.outline} onSaved={p.onGraphChanged} setMessage={p.setMessage} />}
         {graph.finish?.settings ? <FinishToggle /> : null}
         <CheckSettingsMenu target={{ root, assetId }} settings={checkSettings} open={checksOpen} onOpen={setChecksOpen}
@@ -2456,6 +2458,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
             <h1>{stage.def.label}</h1>
             {chip ? <StateChip chip={chip} /> : null}
             <span className="hint">{shownTitle}</span>
+            {cleansOutline && <OutlineSetting root={root} assetId={assetId} required={graph.outline !== false} drawing
+              byFinish={!!graph.finish?.settings?.outline} onSaved={p.onGraphChanged} setMessage={p.setMessage} />}
           </div>
           <div ref={statusLine} className="stage-message" tabIndex={shownMessage ? 0 : -1}><AiNote text={shownMessage} /></div>
           {doorRoom && <div className="tw-room-bar door-room-tabs">
@@ -2888,12 +2892,14 @@ function partEditWords(counts: PartEditCounts | null | undefined): string {
   return `옮긴 픽셀 ${counts.moved.toLocaleString()}개 · 가려진 칸 ${counts.hidden.toLocaleString()}개 · 옮긴 점 ${counts.points.toLocaleString()}개`
 }
 
-export function OutlineSetting({ root, assetId, required, byFinish, onSaved, setMessage }: {
+export function OutlineSetting({ root, assetId, required, byFinish, drawing = false, onSaved, setMessage }: {
   root: string
   assetId: string
   required: boolean
   /** M14b: 「마무리」 draws the outline, so the drawn picture's outline checks are off whatever this says. */
   byFinish: boolean
+  /** Beside the 정리 picture: says what the value does there. */
+  drawing?: boolean
   onSaved: () => void
   setMessage: (text: string) => void
 }) {
@@ -2912,9 +2918,9 @@ export function OutlineSetting({ root, assetId, required, byFinish, onSaved, set
   }
   if (byFinish) return <span className="asset-outline hint">외곽선은 보낼 때 그림</span>
   return <label className="asset-outline">
-    <input type="checkbox" aria-label="외곽선 필수" checked={pending ?? required} disabled={pending !== null}
+    <input type="checkbox" aria-label={drawing ? '검은 외곽선 두르기' : '외곽선 필수'} checked={pending ?? required} disabled={pending !== null}
       onChange={(event) => void save(event.currentTarget.checked)} />
     {/* 2판 (4-8에서 넘어옴): the check box is about the outline check, the menu beside it about drawing one when sending. */}
-    <span>외곽선 검사: {(pending ?? required) ? '필수' : '선택'}</span>
+    <span>{drawing ? '검은 외곽선 두르기 · 다음 정리부터 적용' : `외곽선 검사: ${(pending ?? required) ? '필수' : '선택'}`}</span>
   </label>
 }
