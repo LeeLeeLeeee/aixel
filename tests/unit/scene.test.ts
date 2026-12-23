@@ -5,9 +5,11 @@ import { PNG } from 'pngjs'
 import { expect, it, vi } from 'vitest'
 import { previewCommand } from '../../src/cli/commands/preview'
 import { aiDraftStageId } from '../../src/core/aiDraft'
-import type { AssetHandle } from '../../src/core/asset'
+import { openAsset, saveAssetMeta, type AssetHandle } from '../../src/core/asset'
 import type { EditChange } from '../../src/core/edits'
+import { writeExportBundle } from '../../src/core/exportBundle'
 import { hashJson, sha256 } from '../../src/core/hash'
+import { importPicture } from '../../src/core/importPicture'
 import { libraryPaths, listAssetIds } from '../../src/core/library'
 import { pixelMethod } from '../../src/core/methods/pixel'
 import type { MethodRunComparisonContext } from '../../src/core/method'
@@ -18,16 +20,18 @@ import { sceneSettingsHash } from '../../src/core/methods/scene/document'
 import { importScene, inspectSceneModel, replaceSceneModel, sceneCameraPreset } from '../../src/core/methods/scene/import'
 import { readScenePreview, writeScenePreview } from '../../src/core/methods/scene/preview'
 import * as renderer from '../../src/core/methods/scene/renderer'
-import { blankImage, decodePng, encodePng, setPixel } from '../../src/core/png'
+import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import {
   acceptPixelStage, chooseUpstream, confirmStage, createCharacter, openStage, pickCandidate, prepareStageRun, runPixelStage
 } from '../../src/core/stages'
 import { readAssetOutput } from '../../src/core/stages/assetInputs'
 import { exportStageOf } from '../../src/core/stages/kinds'
+import { importMotion, motionImportSources } from '../../src/core/stages/motionImport'
+import { motionStageId, openMotion } from '../../src/core/stages/motions'
 import type { PictureSet } from '../../src/shared/assetInputs'
 import { SCENE_STAGES, type SceneDocument, type SceneRenderInputRef, type SceneTake } from '../../src/shared/scene'
-import { DARK, RED, tempDir, tempLibrary } from './helpers'
+import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
 import { requirePrereqs } from '../testPrereqs'
 
 requirePrereqs('python')
@@ -356,6 +360,77 @@ it('04와 05는 03 입력 판과 계획 종류를 검증하고 확정한 컷을 
   await expect(readAssetOutput(lib.root, { ...motionPin, hash: '0'.repeat(64) })).rejects.toThrow('입력 판의 기록과 그림 해시가 다릅니다')
   expect(await exportStageOf(asset)).toBe(render)
   await expect(sceneMethod.exportFiles(clipDoc, ctx(motion), asset.meta)).rejects.toThrow('픽셀 또는 2D 에셋에서 마무리')
+})
+
+it('여덟 방향 렌더에서 캐릭터의 네 방향과 방향마다 여덟 컷을 가져온다', { timeout: 15_000 }, async () => {
+  const { lib, asset: source } = await makeScene()
+  await confirm(source, model)
+  await confirm(source, materials)
+  await openStage(target(source, camera))
+  const stage = sceneStore(source, camera)
+  const { document: start } = await stage.readDraft()
+  const walk: SceneTake = {
+    id: 'walk', kind: 'motion', clip: { modelHash: start.model.blob.hash, clipIndex: 1 },
+    frames: Array.from({ length: 8 }, (_, i) => ({ takenAtMs: i * 80, durationMs: 70 + i * 10 })),
+    loop: true
+  }
+  await stage.saveEdit({
+    author: 'human', reason: '여덟 방향 동작', baseHash: documentHash(start),
+    changes: [
+      sceneFieldChange(start, 'camera', sceneCameraPreset('quarter', true)),
+      sceneFieldChange(start, 'takes', [...start.takes, walk])
+    ]
+  })
+  await confirm(source, camera)
+  const saved = (await stage.latestVersion())!
+  const input = { assetId: source.meta.assetId, stageId: camera, version: saved.version, hash: saved.documentHash }
+  const doc = await rendered(source, saved.document, input, walk)
+  const color = (direction: number, frame: number) => `#${(32 + direction * 16 + frame).toString(16)}3456`
+  for (const [direction, row] of doc.render.pictureSet.directions.entries()) {
+    for (const [frame, cut] of row.frames.entries()) {
+      const { hash } = await source.blobs.put(figure(doc, color(direction, frame)), 'png')
+      cut.blob = { hash, ext: 'png' }
+    }
+  }
+  doc.render.pictureSetHash = hashJson(doc.render.pictureSet)
+  await sceneStore(source, motion).createDraft(doc, 'tool:scene-test', { inputs: [input], startedFrom: input })
+  await confirm(source, motion)
+
+  const { assetId } = await importPicture(lib, await writeSamplePng(await tempDir()), { name: '쿼터뷰 캐릭터' })
+  const asset = await openAsset(lib, assetId)
+  asset.meta.viewpoint = 'quarter'
+  await saveAssetMeta(asset)
+  await new StageStore(asset, '04-touch').commitVersion('human')
+  const where = { root: lib.root, assetId }
+  const { viewpoint, sources: [listed] } = await motionImportSources(where)
+  expect(viewpoint).toMatchObject({ camera: 'quarter', base: 'se' })
+  expect(listed.directions.map(({ id }) => id)).toEqual(['se', 'ne', 'sw', 'nw', 'e', 's', 'n', 'w'])
+  expect(listed.directions.every(({ preview }) => preview?.startsWith('data:image/png'))).toBe(true)
+  const baseStage = await importMotion(where, { scene: listed.version, smooth: true })
+
+  const imported = (await openAsset(lib, assetId)).meta.motions
+  const names = ['3D 시험', '3D 시험-ne', '3D 시험-sw', '3D 시험-nw']
+  expect(Object.keys(imported)).toEqual(names)
+  expect(baseStage).toBe(motionStageId(imported[names[0]]))
+  const durations = walk.frames.map(cut => cut.durationMs)
+  const { dir } = await writeExportBundle(lib, assetId)
+  const metadata = JSON.parse(await readFile(join(dir, 'asset.json'), 'utf8'))
+  expect(metadata.directions).toMatchObject({ set: 'quarter', base: 'se' })
+  expect(metadata.motions[names[0]]).toMatchObject({
+    frameCount: 8, durations, directionGroundY: doc.renderSettings.anchor.y
+  })
+  for (const [index, dir] of ['ne', 'sw', 'nw'].entries()) {
+    expect(metadata.motions[names[index + 1]]).toMatchObject({ dir, of: names[0], durations })
+  }
+  for (const [direction, name] of names.entries()) {
+    const view = await openMotion({ ...where, stageId: motionStageId(imported[name]) })
+    expect(view.frames.map(row => row.durationMs)).toEqual(durations)
+    for (const [frame, row] of view.frames.entries()) {
+      const image = decodePng(Buffer.from(row.preview.split(',')[1], 'base64'))
+      expect(pixelAt(image, 26 + (image.width - doc.renderSettings.canvas.width) / 2, 10)).toBe(color(direction, frame))
+    }
+  }
+  expect((await sceneStore(source, motion).latestVersion())?.document.render?.pictureSet).toEqual(doc.render.pictureSet)
 })
 
 it.skipIf(!pythonPath).each(['top-down', 'quarter'] as const)('%s 렌더의 고정 PNG를 픽셀 02까지 넘긴다', async (view) => {

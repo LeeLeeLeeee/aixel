@@ -20,7 +20,7 @@ import { polishView } from './motionPolishView'
 import { poseWide, wideAsked, wideOf, widened } from './planCanvas'
 import { plannedFill } from './plannedFill'
 import { handEditedCuts, planChecks, planGround, planWithDraftTimes } from './plannedMotion'
-import { DIRECTION_WORDS, DIRECTIONS_STAGE, directionPartsLabel, directionPartsStage, mirroredMotionFrom, type Direction, type RigMotionPlan } from '../../shared/rig'
+import { DIRECTION_WORDS, DIRECTIONS_STAGE, directionPartsLabel, directionPartsStage, mirroredMotionFrom, type Direction, type DirectionSetName, type RigMotionPlan } from '../../shared/rig'
 import type { RunWorker } from '../../shared/runs'
 import type { StageTarget } from '../../shared/stages'
 import { motionIdFor, outlineRule, rigConfigurationNumber, saveAssetMeta, type AssetHandle } from '../asset'
@@ -61,6 +61,7 @@ export interface MotionSettings {
   plan: MotionPlan
   source: InputRef
   keptThrough?: InputRef
+  imported?: { smooth: boolean; anchor: { x: number; y: number }; directions?: { set: DirectionSetName; base: Direction } }
   /** M10d: made from a library 모형 동작 (its 판, the character's 모형 판, the cut ids and the projection notes). */
   model?: ModelSource
   /**
@@ -159,7 +160,8 @@ export async function basisReference(asset: AssetHandle) {
  * The newest 기준 판 a motion is held to (its 「앞이 바뀜」 and 「새 기준 고르기」): an AI-planned motion follows the
  * character's 기준 판 (`basisReference`), so one planned on 04 is told when 06 is first confirmed; others their kind's.
  */
-export function motionReference(asset: AssetHandle, settings: Pick<MotionSettings, 'plan' | 'aiPlan' | 'dir'>) {
+export function motionReference(asset: AssetHandle, settings: Pick<MotionSettings, 'plan' | 'aiPlan' | 'dir' | 'imported'>) {
+  if (settings.imported) return basisReference(asset)
   if (settings.aiPlan?.pose) return drawnReference(asset, settings.dir)
   return settings.aiPlan && !settings.dir ? basisReference(asset) : latestReference(asset, motionSourceKind(settings), settings.dir)
 }
@@ -303,6 +305,7 @@ export async function listMotions(target: AssetTarget, options?: { resourceRoot:
         { poseId: settings.model.motionId }),
       ...(poseId && copies.some((c) => c.id === poseId) && { drawnFrom: poseId }),
       ...(settings.aiPlan?.pose && { whole: true as const }),
+      ...(settings.imported && { imported: true as const }),
       hasDraft: draft !== null,
       draftChanged: !!draft && (documentHash(draft.document) !== version?.documentHash
         || hashJson(draft.origin?.inputs ?? []) !== hashJson(version.inputs)),
@@ -413,7 +416,7 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
     // W74f: a drawn cut was not cleaned; the count belongs to the hidden pose picture.
     const cleanedCells = layer && !drawnViews ? currentCutCleanup(layer, id)?.cells.length : undefined
     return {
-      id, durationMs, preview: pngUrl(encodePng(await renderFrame(draft.document, { blobs: asset.blobs }, id, cutKinds(settings)))),
+      id, durationMs, preview: pngUrl(encodePng(await renderFrame(draft.document, { blobs: asset.blobs }, id, cutKinds(settings), settings.imported?.smooth))),
       ...(cleanedCells !== undefined && { cleanedCells }),
       ...(drawnViews && { drawn: drawnViews[i] })
     }
@@ -447,7 +450,7 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
     : blockingIssues.filter((issue) => !issue.recheck && isPictureRigIssue(issue)).length
   const confirmedSame = !!draftHash && confirmed?.documentHash === draftHash && confirmed?.inputs[0]?.version === used.version &&
     (!modelDraft || confirmed.poseVersion === settings.model?.version)
-  const readyToConfirm = (polish ? !!modelDraft && polish.frames.every(f => f.received && !f.stale && !f.foreign) : !!review) &&
+  const readyToConfirm = (settings.imported ? !!draft : polish ? !!modelDraft && polish.frames.every(f => f.received && !f.stale && !f.foreign) : !!review) &&
     (!rig || !!rigFailures) && !(settings.model?.blocks?.length) && !drawnBlocks.length &&
     !review?.measurements.some((measurement) => measurement.top === null) && !needsSourceChoice && !handConflicts.length &&
     sameSource(used, settings.source) && !confirmedSame
@@ -490,14 +493,14 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
     draftHash, frames, versions, review, producer: polished ? producers.length === 1 ? producers[0] : null : await motionProducer(stage, draft),
     ...(polished && { producers }),
     needsSourceChoice,
-    canRetryDraw: !!draft && !needsSourceChoice && sameSource(used, settings.source) && settings.plan.kind === 'draw' &&
+    canRetryDraw: !settings.imported && !!draft && !needsSourceChoice && sameSource(used, settings.source) && settings.plan.kind === 'draw' &&
       (generation?.kind ?? settings.plan.kind) === 'draw' && !(await exists(retryPath(stage, used))),
     rigFailures: rigFailures?.map((issue) => ({
       ...issue,
       text: issue.text.replace(/^(\d+번 컷): 바뀐 관절이나 부위 배치로 다시 지어 주세요\.$/, '$1 · 다시 만들기 필요')
     })),
     ...(rig && { outlineRequired: outlineRule(asset.meta) !== null }),
-    finish: await finishPreviewFor(asset, stage.stageId, draft?.document ?? confirmed?.document ?? null),
+    finish: settings.imported ? null : await finishPreviewFor(asset, stage.stageId, draft?.document ?? confirmed?.document ?? null),
     ...(rig ? { poseRejected: await poseRejectedView(stage, settings, draft), poseOverrides: await currentPoseOverrides(stage, draft), poseNote: await poseNoteView(stage, draft) } : {}),
     canConfirm: readyToConfirm && blockingIssues.length === 0 && !pictureIssueCount,
     pictureIssueCount,

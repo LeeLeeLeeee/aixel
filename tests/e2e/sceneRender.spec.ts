@@ -1,7 +1,12 @@
 import { _electron as electron, expect, test } from '@playwright/test'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { openAsset, saveAssetMeta } from '../../src/core/asset'
+import { importPicture } from '../../src/core/importPicture'
+import { encodePng } from '../../src/core/png'
+import { motionStageId, openMotion } from '../../src/core/stages/motions'
+import { button, spiritImage } from './w74Tasks'
 import { createLibrary } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { importScene } from '../../src/core/methods/scene/import'
@@ -15,6 +20,13 @@ test('renders real GLBs in the app, replacing only a selected motion cut', async
   try {
     registerBuiltinMethods()
     const library = await createLibrary(join(temp, 'lib'), '3D 시험')
+    const png = join(temp, '기준.png')
+    await writeFile(png, encodePng(spiritImage()))
+    const { assetId: characterId } = await importPicture(library, png, { name: '쿼터뷰 시험' })
+    const character = await openAsset(library, characterId)
+    character.meta.viewpoint = 'quarter'
+    await saveAssetMeta(character)
+    await new StageStore(character, '04-touch').commitVersion('human')
     const app = await electron.launch({
       args: ['.', `--user-data-dir=${join(temp, 'user')}`],
       env: { ...process.env, AIXEL_LIBRARY: library.root }
@@ -27,15 +39,19 @@ test('renders real GLBs in the app, replacing only a selected motion cut', async
         app.on('browser-window-created', () => { seen.renderWindows++ })
       })
       for (const [file, scale, clip] of [['Fox.glb', 0.01, 1], ['Kenney-character-a.glb', 1, 2]] as const) {
-        const asset = await importScene(library, { file: resolve('tests/fixtures/m9-3d', file), name: file })
+        const fox = file === 'Fox.glb'
+        const asset = await importScene(library, { file: resolve('tests/fixtures/m9-3d', file), name: file,
+          ...(fox && { view: 'quarter', eightDirections: true }) })
         const assetId = asset.meta.assetId
         const model = await new StageStore<SceneDocument>(asset, SCENE_STAGES.model).readDraft()
         const camera = new StageStore<SceneDocument>(asset, SCENE_STAGES.camera)
+        const frames = Array.from({ length: fox ? 8 : 2 }, (_, i) => ({ takenAtMs: i * 90, durationMs: 110 + i * 10 }))
         const doc: SceneDocument = {
           ...model.document,
           model: { ...model.document.model, scale },
+          ...(fox && { camera: { ...model.document.camera, projection: { kind: 'orthographic' as const, span: 3.2 } } }),
           takes: [...model.document.takes, {
-            id: 'walk', kind: 'motion', clip: { modelHash: model.document.model.blob.hash, clipIndex: clip }, loop: true, frames: [0, 300].map((takenAtMs) => ({ takenAtMs, durationMs: 110 }))
+            id: 'walk', kind: 'motion', clip: { modelHash: model.document.model.blob.hash, clipIndex: clip }, loop: true, frames
           }]
         }
         await camera.createDraft(doc, 'human')
@@ -66,7 +82,7 @@ test('renders real GLBs in the app, replacing only a selected motion cut', async
         const still = await run(SCENE_STAGES.render, { scope: 'all', takeId: 'still', input }, null)
         expect(still.render?.context).toMatchObject({ pixelRatio: 1 })
         expect(still.render?.context.webglRenderer).toBeTruthy()
-        expect(still.render?.pictureSet.directions).toHaveLength(4)
+        expect(still.render?.pictureSet.directions).toHaveLength(fox ? 8 : 4)
         const picture = still.render?.pictureSet.directions[0].frames[0].blob
         if (!picture) throw new Error('no PNG')
         const bytes = await asset.blobs.get(picture)
@@ -79,7 +95,29 @@ test('renders real GLBs in the app, replacing only a selected motion cut', async
         const set = motion.render?.pictureSet
         if (!set) throw new Error('no motion set')
         expect(set.directions[0].frames[0].blob.hash).not.toBe(set.directions[0].frames[1].blob.hash)
-        if (file === 'Fox.glb') {
+        if (fox) {
+          await confirmStage({ root: library.root, assetId, stageId: SCENE_STAGES.motion }, documentHash(motion))
+          await button(page, '쿼터뷰 시험').first().click()
+          await button(page, '동작').click()
+          await page.locator('.ws-stage-nav .ws-task').click()
+          await page.getByRole('menuitem', { name: /동작 가져오기/ }).click({ timeout: 8000 })
+          const dialog = page.getByRole('dialog', { name: '동작 가져오기' })
+          await dialog.getByRole('button', { name: 'Fox.glb · 8방향 × 8컷' }).click({ timeout: 8000 })
+          await expect(dialog.getByRole('region', { name: '사용할 방향' }).locator('li')).toHaveText(['se', 'ne', 'sw', 'nw'])
+          await expect(dialog.getByRole('region', { name: '제외할 방향' }).locator('li')).toHaveText(['e', 's', 'n', 'w'])
+          await expect.poll(() => dialog.locator('img').evaluateAll(images => images.every(image => image instanceof HTMLImageElement && image.naturalWidth > 0))).toBe(true)
+          if (shots) await page.screenshot({ path: join(shots, 'j5-render-directions.png') })
+          await dialog.getByRole('button', { name: '동작으로 확정' }).click()
+          await expect(dialog).toBeHidden()
+          const { motions } = (await openAsset(library, characterId)).meta
+          expect(Object.keys(motions)).toEqual(['Fox.glb', 'Fox.glb-ne', 'Fox.glb-sw', 'Fox.glb-nw'])
+          const imported = await openMotion({ root: library.root, assetId: characterId, stageId: motionStageId(motions['Fox.glb']) })
+          expect(imported.frames.map(row => row.durationMs)).toEqual(frames.map(row => row.durationMs))
+          await expect(page.locator('.ws-crumb-menu').filter({ hasText: 'Fox.glb' })).toBeVisible()
+          const directionMenu = page.locator('.ws-crumb-menu').filter({ hasText: '기준 방향' })
+          await directionMenu.click()
+          await page.getByRole('menu', { name: '방향' }).getByRole('menuitemcheckbox', { name: '왼쪽 아래', exact: true }).click()
+          await expect(page.locator('.ws-crumb-menu').filter({ hasText: '왼쪽 아래' })).toBeVisible()
           const rerender = await run(SCENE_STAGES.motion, {
             scope: 'cuts', takeId: 'walk', input, draftHash: documentHash(motion), cuts: [{ direction: set.baseDirection, frame: 1 }]
           }, documentHash(motion))
