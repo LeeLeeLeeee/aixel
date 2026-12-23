@@ -13,7 +13,10 @@ def swatches(spec):
     count = spec.get("variants", 1)
     grid = 4 if count > 1 else 3
     parts = Image.new("RGBA", (size * count * len(spec["swatches"]), size), "#16161f")
-    seams = Image.new("RGBA", (grid * size * len(spec["swatches"]), grid * size), "#16161f")
+    material = spec.get("material")
+    width = (5 * count if material else grid) * size
+    height = (3 * count if material else grid) * size
+    seams = Image.new("RGBA", (width * len(spec["swatches"]), height), "#16161f")
     for i, name in enumerate(spec["swatches"]):
         path = Path("out") / f"{name}.png"
         if path.is_symlink() or not path.is_file():
@@ -24,9 +27,18 @@ def swatches(spec):
             image = source.convert("RGBA")
         parts.alpha_composite(image, (i * size * count, 0))
         cells = [image.crop((j * size, 0, (j + 1) * size, size)) for j in range(count)]
-        for y in range(grid):
-            for x in range(grid):
-                seams.alpha_composite(cells[(x + y) % count], ((i * grid + x) * size, y * size))
+        if material:
+            for a, first in enumerate(cells):
+                for b, second in enumerate(cells):
+                    x, y = i * width + b * 5 * size, a * 3 * size
+                    seams.alpha_composite(first, (x, y))
+                    seams.alpha_composite(second, (x + size, y))
+                    seams.alpha_composite(first, (x + 3 * size, y))
+                    seams.alpha_composite(second, (x + 3 * size, y + size))
+        else:
+            for y in range(grid):
+                for x in range(grid):
+                    seams.alpha_composite(cells[(x + y) % count], (i * width + x * size, y * size))
     view = Path("view")
     view.mkdir(exist_ok=True)
     for name, image in (("parts", parts), ("seams", seams)):
