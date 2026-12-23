@@ -191,7 +191,7 @@ test('W81 F3: 아이템과 소품의 캔버스 손질을 마무리 판과 묶음
           const finish = async () => (await sample.store.readDraft()).document.finish
           await navigate(page, sample.name)
           await expect(page.getByRole('region', { name: isItem ? '아이템 속성' : '소품 속성' })).toBeVisible()
-          await expectKindLayout(page)
+          await expectKindLayout(page, !isItem)
           if (isItem) {
             await drag('잡는 점 끌기', 2, -1)
             await expect.poll(finish).toEqual({ ...initialItem, grip: chosenItem.grip })

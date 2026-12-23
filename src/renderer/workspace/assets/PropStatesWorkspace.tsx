@@ -42,7 +42,7 @@ export function PropStatesStrip({ view, selected, why, onPresent, onShow, onPict
   onPicture: (state: PropState, picture: Picture) => void
   setMessage: (text: string) => void
 }): React.JSX.Element {
-  return <div className="fd-states" role="group" aria-label="소품의 모습">
+  return <div className="fd-states" data-none={view.cells.some(({ preview }) => preview) ? undefined : ''} role="group" aria-label="소품의 모습">
     <button type="button" className="fd-state" aria-pressed={!selected} onClick={onPresent ?? undefined}>
       <span className="fd-state-picture">{view.present ? <img src={view.present} alt="" draggable={false} /> : null}</span>지금 모습</button>
     {view.cells.map((cell) => <StateSlot key={cell.state} {...cell} selected={cell.state === selected} why={why}

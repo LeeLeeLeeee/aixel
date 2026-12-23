@@ -84,3 +84,7 @@
 .fd-state[data-over] .fd-state-picture, .f3-center[data-over] > .fd-state-stage { outline: 2px solid #fb794d; }
 .fd-state-stage > img { position: relative; }
 .fd-state-stage > .fd-state-under { position: absolute; inset: 0; opacity: 0.3; }
+/* 상태가 하나도 없으면 줄 높이는 절반이다. */
+.ws:has(.fd-states[data-none]) { grid-template-rows: 40px 48px minmax(0, 1fr) 90px 40px; }
+.fd-states[data-none] .fd-state { gap: 4px; padding: 4px 8px; }
+.fd-states[data-none] .fd-state-picture, .fd-states[data-none] .fd-state-picture > img { width: 52px; height: 52px; }

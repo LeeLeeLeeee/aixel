@@ -11,6 +11,7 @@ import { StageStore } from '../../src/core/stage'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { openStage } from '../../src/core/stages/state'
+import { STAGE_IPC } from '../../src/shared/stages'
 import { requirePrereqs } from './prereqs'
 
 requirePrereqs('python')
@@ -90,12 +91,15 @@ test('소품의 상태를 빈 자리에서 만들고 AI와 PNG로 그려 게임�
       await button('나무 상자').click()
       const looks = page.getByRole('group', { name: '소품의 모습' })
       await expect(looks.getByRole('button')).toHaveText(['지금 모습', '+열림', '+부서짐', '+뒤집힘'])
+      const strip = page.getByRole('region', { name: '시간표' })
+      expect((await strip.boundingBox())!.height).toBe(90)
       await shot('1-finish')
 
       await button('열림 만들기').click()
       const props = page.getByRole('region', { name: '상태 속성' })
       await expect(props.getByRole('heading')).toHaveText('열림')
       await expect(props).toContainText('아직 지금 모습과 같습니다')
+      expect((await strip.boundingBox())!.height).toBe(180)
       await shot('2-copied')
       await props.getByRole('button', { name: /^그리기/ }).click()
       await expect(button('받기')).toBeVisible({ timeout: 30_000 })
@@ -114,6 +118,16 @@ test('소품의 상태를 빈 자리에서 만들고 AI와 PNG로 그려 게임�
       await expect(looks.getByRole('button')).toHaveText(['지금 모습', '열림', '부서짐', '+뒤집힘'])
       await shot('5-broken')
       await button(/확정/).first().click()
+      await expect(button('게임에 보내기')).toBeEnabled()
+      // The stage list read after this send comes back late, once 05 has been edited and confirmed below.
+      await app.evaluate(({ ipcMain }, channel) => {
+        const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => unknown> })._invokeHandlers
+        const list = handlers.get(channel)!
+        const held = globalThis as { releaseLists?: () => void; heldLists?: number }
+        const released = new Promise<void>((done) => { held.releaseLists = done })
+        held.heldLists = 0
+        handlers.set(channel, async (...args) => { const reply = await list(...args); held.heldLists!++; await released; return reply })
+      }, STAGE_IPC.list)
       await button('게임에 보내기').click()
       const dir = gameExportDir(lib.root, asset.meta.assetId)
       await expect.poll(async () => readFile(join(dir, 'prop.json'), 'utf8').catch(() => '')).toContain('states/broken.png')
@@ -129,6 +143,16 @@ test('소품의 상태를 빈 자리에서 만들고 AI와 PNG로 그려 게임�
       await page.keyboard.press('Enter')
       await button('2판으로 확정').click()
       await expect(page.locator('.ws-state')).toHaveText('2판 확정')
+      // The folder watcher's own update of this confirm goes by first: nothing after the list puts the screen right.
+      await page.waitForTimeout(1000)
+      expect(await app.evaluate(() => {
+        const held = globalThis as { releaseLists?: () => void; heldLists?: number }
+        held.releaseLists!()
+        return held.heldLists
+      })).toBeGreaterThan(0)
+      await page.waitForTimeout(1000)
+      await expect(page.locator('.ws-state')).toHaveText('2판 확정')
+      await expect(page.getByRole('group', { name: '기준점' }).getByLabel('x')).toHaveValue('15')
       await looks.getByRole('button', { name: '열림' }).click()
       await expect(button('그대로 쓰기')).toBeVisible()
       await expect(button('새 판에서 다시')).toBeVisible()

@@ -250,13 +250,20 @@ function StagesScreen(props: StagesScreenProps): React.JSX.Element {
   const runs = useAssetRuns(root, assetId)
   const deferOpeningFrames = stageId === EFFECT_FRAMES_STAGE && !props.classic
 
+  /** How many answers to the person's own changes each stage has taken (`applyStage`). */
+  const applied = useRef(new Map<string, number>())
+
   useEffect(() => {
     let live = true
+    const seen = new Map(applied.current)
     void window.aixelStages.listStages({ root, assetId }).then((r) => {
       if (!live) return
       if (!r.ok) return setError(r.error)
+      // W160: a stage changed on the screen while the list was read stays, and the list is read again for the others.
+      const changed = new Set(r.stages.map((s) => s.def.id).filter((id) => applied.current.get(id) !== seen.get(id)))
       setGraph(r.graph)
-      setStages(r.stages)
+      setStages((list) => r.stages.map((s) => (changed.has(s.def.id) && list.find(({ def }) => def.id === s.def.id)) || s))
+      if (changed.size) setRelist((n) => n + 1)
     })
     const off = window.aixelStages.onStageChanged((stage) => {
       if (stage.assetId !== assetId) return
@@ -267,9 +274,6 @@ function StagesScreen(props: StagesScreenProps): React.JSX.Element {
       off()
     }
   }, [root, assetId, relist])
-
-  /** How many answers to the person's own changes each stage has taken (`applyStage`). */
-  const applied = useRef(new Map<string, number>())
 
   // W83 W2: the stage whose openStage came back (the tile workspace says 읽는 중 until then).
   const [opened, setOpened] = useState<string | null>(null)
