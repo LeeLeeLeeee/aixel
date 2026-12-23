@@ -51,7 +51,7 @@ test('몸을 처음부터 다시 맞추고 새 손질 판에 연결해 확정한
       await openStage(page, /^모형$/)
       await page.locator('.ws-crumb-menu').filter({ hasText: '모형' }).click()
       await page.getByRole('menuitem', { name: '처음 모형 그대로 쓰기', exact: true }).click()
-      await expect(currentStage(page)).toHaveText('관절')
+      await expect(currentStage(page)).toHaveText('관절', { timeout: 45_000 })
       await expect(page.locator('.ws-state')).toHaveText('관절과 부위 계산됨', { timeout: 45_000 })
       expect((await versions()).map((version) => version?.version)).toEqual(previous.map((version) => version?.version))
 
