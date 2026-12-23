@@ -57,7 +57,7 @@ function entry(kind: TileKind, id: string): TileKindStages {
       }
       if (request.settings.kind === 'tileset' && asset.meta.nativeTiles && request.settings.tileset.lower.source === 'empty') {
         return { kind, method: asset.meta.method, stages: [{
-          ...finish, id: MATERIAL_FINISH_STAGE, inputs: [], kindPanel: 'material', redoRunner: undefined
+          ...finish, id: MATERIAL_FINISH_STAGE, inputs: [], kindPanel: request.settings.tileset.view === 'quarter' ? 'tileset' : 'material', redoRunner: undefined
         }], exportStage: MATERIAL_FINISH_STAGE }
       }
       // M41 (m41-tile-motion.md 1-3): a moving tileset gets 06 움직임 after 05. Which of the two is sent is

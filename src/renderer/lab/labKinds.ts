@@ -152,7 +152,7 @@ function tilesetLab(library: LabKindLibrary, common: LabCommon): KindLabSpec<Lab
       option<LabTileset, 'lowerAsset'>('lowerAsset', '아래 재질', materials, (form) => !covers(form)),
       typed<LabTileset, 'lower'>('lower', '아래 재질 설명', 'text', { shown: (form) => !covers(form) && !form.lowerAsset }),
       { ...option<LabTileset, 'motion'>('motion', '움직임', [['없음', false], ['흐르는 물', true]]),
-        off: (form) => covers(form) && tilesetOf(form).view !== 'quarter' },
+        off: covers },
       styleRef, palette, count, tool
     ],
     change: (settings, key, value) => ({ ...settings, [key]: value }),
@@ -160,7 +160,7 @@ function tilesetLab(library: LabKindLibrary, common: LabCommon): KindLabSpec<Lab
       const { settings, why, inputs } = readTile(library, 'tileset', form)
       const tileset = tilesetOf(form)
       const cover = coverFirst(tileset)
-      const native = tileset.view !== 'quarter'
+      const native = tileset.view !== 'quarter' || tileset.lower.source === 'empty'
       if (cover) return { sent: sentOf(form, cover.upper.description, coverMaterialSettings(cover)), why, note: native ? AI_TILE_MATERIAL_NOTE : COVER_MATERIAL_NOTE }
       const missingSide = missingJoinMaterial(tileset)
       const missing = missingSide ? tileset[missingSide] : null

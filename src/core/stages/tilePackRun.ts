@@ -359,9 +359,12 @@ export async function completeTilePackCli(prepared: PreparedStageRun, folder: st
     }
   }
   document.finish = { kind: 'material', route: 'drafts', swatch: null, terrainPack: { weights: only && keep ? keep.weights : [25, 25, 25, 25], pictures } }
-  const checks: StageCheck[] = notices.map((text, index) => ({
+  return { document, checks: tilePackChecks(notices, document.frames[0].id) }
+}
+
+export function tilePackChecks(notices: string[], frameId: string): StageCheck[] {
+  return notices.map((text, index) => ({
     id: `tile-pack-${index}`, label: '타일 이음새와 반복', level: 'notice', ok: false, text,
-    amount: '확인', cells: [], cellCount: 0, frameId: document.frames[0].id, candidateId: null, proposalId: null
+    amount: '확인', cells: [], cellCount: 0, frameId, candidateId: null, proposalId: null
   }))
-  return { document, checks }
 }
