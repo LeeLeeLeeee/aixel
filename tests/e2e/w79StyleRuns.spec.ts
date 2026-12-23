@@ -419,22 +419,17 @@ test('saved style feeds image improvement, pixelization and the accepted pixel d
       expect(log?.lines).toContainEqual(expect.objectContaining({ text: notice }))
       const noOutline = (await readCandidates(legacy.asset)).at(-1)!
       expect(await readCandidateDesignStyle(legacy.asset, noOutline)).toMatchObject({ mannequinReference: true })
-      await ai.setPlan({ expectedModel: 'gemini-4-neon-high', style: { pixelize: {} } })
-      unwrap(await runPixelization({ ...legacyTarget, candidateId: noOutline.id, features: [], runId: 'test-no-outline', source: 'design',
-        tool: 'agy', targetSize: { width: 64, height: 64, characterHeight: 48 } }))
-      expect((await ai.styleCalls()).at(-2)).toMatchObject({ kind: 'locate', tool: 'agy' })
-      const agyCall = (await ai.styleCalls()).at(-1)!
-      expect(agyCall).toMatchObject({ kind: 'pixelize', tool: 'agy', model: 'gemini-4-neon-high', timeout: '600s' })
-      expect(agyCall.effort).toBeUndefined()
-      const noOutlinePrompt = agyCall.prompt
-      expect(noOutlinePrompt).toContain('이번 작업의 목표는 64×64 캔버스에 키 48칸')
+      await ai.setPlan({ style: { pixelize: {} } })
+      const noOutlineRun: PixelizationRequest = { ...legacyTarget, candidateId: noOutline.id, features: [], runId: 'test-no-outline', source: 'design',
+        targetSize: { width: 64, height: 64, characterHeight: 48 } }
+      expect(await runPixelization({ ...noOutlineRun, tool: 'agy' })).toMatchObject({ ok: false, error: expect.stringContaining('agy는 큰 그림만') })
+      unwrap(await runPixelization(noOutlineRun))
+      expect((await ai.styleCalls()).at(-1)!.prompt).toContain('외곽선: 없음.')
       const noOutlineView = await page.evaluate((args) => window.aixelDesignRedraw.read(args), legacyTarget)
       if (!noOutlineView.ok) throw new Error(noOutlineView.error)
-      const agyResult = noOutlineView.view.candidates[noOutline.id].pixelization.last
-      if (agyResult?.state !== 'ready') throw new Error(JSON.stringify(agyResult))
-      checkPixels(agyResult.result, 64, 64, 48)
-      expect(noOutlinePrompt).toContain('외곽선: 없음. 외곽선을 새로 두르지 말고 초안에 생긴 테두리 선도 바깥 면의 색으로 바꿉니다.')
-      expect(noOutlinePrompt).toContain('안쪽 선은 겹치는 곳에만 남기세요.')
+      const drawn = noOutlineView.view.candidates[noOutline.id].pixelization.last
+      if (drawn?.state !== 'ready') throw new Error(JSON.stringify(drawn))
+      checkPixels(drawn.result, 64, 64, 48)
       await page.reload()
       await button(page, '옛 기사').click()
       await expect(page.locator('.ws-note')).toContainText(notice)
