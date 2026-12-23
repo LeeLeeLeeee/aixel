@@ -46,7 +46,8 @@ while [ $# -gt 0 ]; do
 done
 mkdir -p "$dir/out"
 cp "${join(folder, 'pattern.png')}" "$dir/out/cut-1.png"
-echo "그렸습니다"
+echo '{"type":"item.completed","item":{"type":"agent_message","text":"그렸습니다"}}'
+echo '{"type":"turn.completed"}'
 `
   await writeFile(join(bin, 'codex'), script)
   await chmod(join(bin, 'codex'), 0o755)

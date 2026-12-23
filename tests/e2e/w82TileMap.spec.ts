@@ -633,11 +633,11 @@ test('W82 T3: 바탕과 장식 · 변형 네 장과 비율, 무늬 찍기와 고
     console.log(`T3 40×40 paint ms: ${ms} · whole map ${full}`)
     expect(full).toBeLessThan(16)
 
-    // 보내기: rows to check, 게임에 보내기 off with its reason, 확정 stays in aixel.
+    // 보내기: rows to check, sent with the tileset, not from here, 확정 stays in aixel.
     await page.getByRole('group', { name: '바탕과 장식' }).getByRole('button', { name: '보내기' }).click()
-    await expect(page.locator('.tm-send')).toContainText('아직 게임에 보낼 수 없음')
+    await expect(page.locator('.tm-send')).toContainText('타일셋과 함께 보내기')
     await expect(page.locator('.tm-send')).toContainText('돌무더기')
-    await expect(page.getByRole('button', { name: '게임에 보내기' })).toHaveAttribute('aria-disabled', 'true')
+    await expect(page.getByRole('button', { name: '게임에 보내기' })).toHaveCount(0)
     await page.getByRole('button', { name: '바탕 · 장식 확정' }).click()
     await expect.poll(async () => (await read()).confirmed).not.toBeNull()
     await expect(page.locator('.ws-bar')).toContainText('확정함')

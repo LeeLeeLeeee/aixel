@@ -77,6 +77,10 @@ import type { TileKindRequestFile } from '../kinds/tileRegistry'
 import { checkPython } from '../pythonSetup'
 import { assertCleanupPlan, cleanupReviewStart, judgeCleanup, parseCleanupGeometry, parseCleanupReview, withCleanupSelection, type CleanupJudge } from './cleanupReview'
 
+import { drawsWithCode } from './drawCode'
+import { TILE_PACK_ALL_PARTS } from '../../shared/tilePack'
+import { MATERIAL_FINISH_STAGE } from '../../shared/tileKinds'
+
 export { checkPython } from '../pythonSetup'
 
 type AiDraftSource = { from: 'draft' } | { from: 'document'; document: PixelDocument; inputs: InputRef[] } | null
@@ -89,6 +93,7 @@ export interface PreparedStageRun {
   task: RunTask
   draft: PixelDraft | null
   baseDocument: PixelDocument | null
+  tilePackReference?: PixelDocument
   aiDraft: AiDraftSource
   inputs: InputRef[]
   latestAtStart: InputRef[]
@@ -199,6 +204,48 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
   await refuseHeld(ctx.asset.dir, 'edit')
   if (task.kind === 'body') return prepareBodyRun(request, ctx, options)
   if (task.kind === 'motionDraft') return prepareMotionDraftRun(request, ctx, options)
+  if (task.kind === 'stage' && task.tilePack) {
+    const { part } = task.tilePack
+    const tile = await readTileRequest(ctx.asset)
+    if (ctx.id !== MATERIAL_FINISH_STAGE || tile?.settings.kind !== 'material') throw new Error('재질 작업에서 타일 한 벌을 그릴 수 있습니다.')
+    if (!drawsWithCode(request.worker) || request.worker.type !== 'cli') throw new Error('타일 한 벌은 Codex 또는 Claude로 그려 주세요.')
+    const parts = typeof part === 'string' ? [part] : part
+    if (parts !== null && (!Array.isArray(parts) || !parts.length || new Set(parts).size !== parts.length ||
+      parts.some(selected => !TILE_PACK_ALL_PARTS.some(({ id }) => id === selected)))) {
+      throw new Error('다시 그릴 타일 조각을 골라 주세요.')
+    }
+    const spec = await readCharacterSpec(ctx.asset)
+    const palette = tile.defaults.palette?.map((color) => color.toLowerCase())
+    if (!palette?.length) throw new Error('게임 팔레트가 있는 재질을 골라 주세요.')
+    const pythonPath = options.pythonPath ?? 'python3'
+    const python = await checkPython(pythonPath)
+    if (!python.ok) throw new CodedError(python.error, python.code)
+    const size = tile.settings.material.tileSize
+    return graphLock(ctx.asset, async () => {
+      const draft = await readDraft(ctx)
+      const latest = await store(ctx).latestVersion()
+      const current = draft?.document ?? latest?.document
+      if (request.seenDraftHash !== null && (!draft || documentHash(draft.document) !== request.seenDraftHash)) {
+        throw new Error('실행하려던 사이 작업본이 바뀌었습니다. 작업본을 다시 읽어 주세요.')
+      }
+      if (part && (current?.finish?.kind !== 'material' || !current.finish.terrainPack ||
+          current.width !== size || hashJson(current.palette) !== hashJson(palette))) throw new Error('바뀐 설정으로 먼저 한 벌을 그려 주세요.')
+      if (parts?.some(id => /^deep-[123]$/.test(id) &&
+        (current?.finish?.kind !== 'material' || !current.finish.terrainPack?.pictures.some(picture => picture.id === id)))) {
+        throw new Error('지금 타일 한 벌에 있는 깊은 속 조각을 골라 주세요.')
+      }
+      const latestAtStart = await newestInputs(ctx)
+      const inputs = latestAtStart
+      const { choice } = request.worker as Extract<RunStartRequest['worker'], { type: 'cli' }>
+      const baseDocument = part && current ? current : pixelDocument(size, size, palette)
+      return {
+        asset: ctx.asset, ctx, target: request.target, task, worker: { type: 'cli', choice }, draft,
+        aiDraft: null, baseDocument, inputs, latestAtStart, spec, prompt: '', design: null,
+        tilePackReference: latest?.document,
+        resourceRoot: options.resourceRoot ?? process.cwd(), pythonPath
+      }
+    })
+  }
   const run = await refuseRequest(ctx, request, options)
   await ensureDesign(ctx)
   await ensureTouch(ctx)
@@ -809,6 +856,22 @@ async function replaceRunDraft(prepared: PreparedStageRun, document: PixelDocume
   }
 }
 
+export async function saveTilePack(prepared: PreparedStageRun, result: Pick<PixelStageResult, 'document' | 'checks'>, runId: string, guard: () => void) {
+  await graphLock(prepared.asset, async () => {
+    guard()
+    await assertStageInputs(prepared)
+    const tile = await readTileRequest(prepared.asset)
+    const { document } = result
+    if (tile?.settings.kind !== 'material' || tile.request !== prepared.spec.request ||
+        tile.settings.material.tileSize !== document.width ||
+        hashJson(tile.defaults.palette?.map((color) => color.toLowerCase()) ?? []) !== hashJson(document.palette)) {
+      throw new Error('실행 중 재질 요청, 칸 크기 또는 팔레트가 바뀌었습니다. 바뀐 설정으로 다시 그려 주세요.')
+    }
+    await saveStageArtifacts(prepared.ctx, result.document, { checks: result.checks, proposals: [] })
+    await replaceRunDraft(prepared, result.document, runId, guard)
+  })
+}
+
 export async function acceptFreshDocument(prepared: PreparedStageRun, document: PixelDocument, runId: string, guard?: () => void): Promise<void> {
   if (![TOUCH, DIRECTIONS_STAGE, '05-item', '06-poses', '04-frames'].includes(prepared.ctx.id) || prepared.aiDraft?.from !== 'document') throw new Error('이 실행은 새 작업본을 만들지 않습니다')
   await graphLock(prepared.asset, async () => {
@@ -1103,11 +1166,18 @@ async function checkedKindPixelizationInput(prepared: PreparedStageRun) {
   return { taken, kind }
 }
 
+/** W174: whether 03 정리 starts from a picture the AI painted on the grid: its colours and lone cells are meant. */
+async function cleansDrawnPicture({ ctx, inputs, task }: PreparedStageRun): Promise<boolean> {
+  if (ctx.id !== CLEAN || (task.kind === 'redo' && task.redo.kind === 'painted')) return false
+  const [design] = (await readPinned(ctx.asset, inputs[0])).inputs
+  return !!design && design.stageId === DESIGN && !!(await readPinned(ctx.asset, design)).kindPixelization?.drawn
+}
+
 export async function runPixelStage(prepared: PreparedStageRun, dir: string, options: PixelStageOptions = {}): Promise<PixelStageResult> {
   const { ctx } = prepared
   const baseDocument = options.tileRepair ?? prepared.baseDocument
-  const check = !!options.tileRepair || prepared.task.kind === 'check' && prepared.worker.type === 'app'
-  if (check && ctx.id === DIRECTIONS_STAGE) {
+  const asked = !!options.tileRepair || prepared.task.kind === 'check' && prepared.worker.type === 'app'
+  if (asked && ctx.id === DIRECTIONS_STAGE) {
     await assertStageInputs(prepared)
     options.signal?.throwIfAborted()
     await writeDirectionCheckInputs(prepared, dir)
@@ -1130,7 +1200,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
     await assertStageInputs(prepared)
     return { document: prepared.aiDraft.document, checks: [], proposals: [] }
   }
-  if ((!check && ctx.id !== PIXEL && ctx.id !== CLEAN) || (check && ctx.id !== TOUCH && !options.tileRepair) || !baseDocument) throw new Error('이 단계에는 픽셀 스크립트가 없습니다')
+  if ((!asked && ctx.id !== PIXEL && ctx.id !== CLEAN) || (asked && ctx.id !== TOUCH && !options.tileRepair) || !baseDocument) throw new Error('이 단계에는 픽셀 스크립트가 없습니다')
   await assertStageInputs(prepared)
   options.signal?.throwIfAborted()
   const python = options.pythonPath ?? prepared.pythonPath ?? 'python3'
@@ -1171,6 +1241,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
       checks: checked.checks, proposals: checked.proposals, skipped: checked.skipped
     }
   }
+  const check = asked || await cleansDrawnPicture(prepared)
   const dither = new Set<number>()
   const source = fromDesign ? await designPng(ctx, prepared.inputs[0]) : encodePng(await body(ctx.asset, baseDocument, dither))
   const ditherCells = [...dither].map((i) => ({ x: i % baseDocument.width, y: Math.floor(i / baseDocument.width) }))

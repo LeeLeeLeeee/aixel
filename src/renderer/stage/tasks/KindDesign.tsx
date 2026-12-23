@@ -25,13 +25,10 @@ export function isKindDesign(kind: string, method: string, stageId: string): boo
 }
 
 /** 「캔버스 32×32px · 긴 변 24px」, 「48×64px · 바닥선 맨 아래 줄」, 「프레임 64×64px · 첫 컷」; a character's keeps its 키. */
-export function kindTargetWords(target: PixelizationTargetSize | null, longSide: number | null = null): string {
+export function kindTargetWords(target: PixelizationTargetSize | null): string {
   if (!target) return '크기 읽을 수 없음'
   switch (target.kind) {
-    case 'item': {
-      const long = target.longSide ?? longSide
-      return `캔버스 ${target.width}×${target.height}px · 긴 변 ${long ? `${long}px` : '계산 중'}`
-    }
+    case 'item': return `캔버스 ${target.width}×${target.height}px${target.longSide ? ` · 긴 변 ${target.longSide}px` : ''}`
     case 'character': return `캔버스 ${target.width}×${target.height}px`
     case 'prop': return `${target.width}×${target.height}px · 바닥선 맨 아래 줄`
     case 'effect': return `프레임 ${target.width}×${target.height}px · 첫 컷`
@@ -83,10 +80,6 @@ export function useKindDesign({ enabled, root, assetId, stage, runs, busy, going
   }, [root, assetId, picked, pickedCandidate?.blob, tries])
   const shown = preview?.candidateId === picked ? preview : null
   const view = shown?.state === 'done' ? shown.view : null
-  // 리뷰 3: an item's 긴 변 is the draft's of the 픽셀화 원본 picked now, so the 개선한 시안 is worked out too.
-  const [improvedPreview, setImprovedPreview] = useState<KindDesignPreview | null>(null)
-  const longSideOf = (v: KindDesignPreview | null | undefined): number | null => v?.targetSize.kind === 'item' ? v.targetSize.longSide ?? null : null
-  const longSide = longSideOf(view)
 
   // A 시안 already confirmed is confirmed again as a new 판 with another 픽셀화 결과 (the main process checks the run).
   const confirmWhy = stage.confirmWhy === ALREADY_CONFIRMED ? null : stage.confirmWhy
@@ -120,28 +113,16 @@ export function useKindDesign({ enabled, root, assetId, stage, runs, busy, going
     enabled, root, assetId, stageId: DESIGN, candidates, picked, busy, refreshing: false, going, runs,
     preview: pickedCandidate ? {
       src: view?.preview ?? null,
-      line: view ? kindTargetWords(view.targetSize, longSide) : shown?.state === 'failed' ? '계산 실패' : '계산 중',
+      line: view ? kindTargetWords(view.targetSize) : shown?.state === 'failed' ? '계산 실패' : '계산 중',
       failed: shown?.state === 'failed' ? shown.error : null,
       fit: view ? fitShares({ fit: view.fit, sourceSize: pickedCandidate, gameSize: view.targetSize }) : null,
       retry: () => setTries((n) => n + 1)
     } : null,
-    targetText: (t, source) => kindTargetWords(t, source === 'improved' ? longSideOf(improvedPreview) : longSide),
-    itemLongSide: (source) => source === 'improved' ? longSideOf(improvedPreview) : longSide,
+    targetText: kindTargetWords,
     editTarget: false, takeLabel: `받기 · ${nextLabel} 단계로`,
     takeBlock, take: (runId) => take(runId),
     handedVersion: stage.state === 'confirmed' ? stage.design?.confirmed.at(-1)?.version ?? null : null
   })
-  const improvedHash = improve.record?.improved?.hash ?? null
-  useEffect(() => {
-    setImprovedPreview(null)
-    if (!picked || !improvedHash) return
-    let live = true
-    void window.aixelDesignRedraw.preview(target, { candidateId: picked, source: 'improved' }).then(
-      (r) => live && r.ok && setImprovedPreview(r.view), () => undefined)
-    return () => {
-      live = false
-    }
-  }, [root, assetId, picked, improvedHash])
   // What holds the 시안 list, 확정 and a new 시안 request while this flow works.
   const why = improve.redrawing ? '이미지 개선 중' : improve.pixelizing ? '픽셀화 중' : improve.edit ? '남길 특징 고치는 중' : null
   // 확정 hands the 픽셀화 결과 taken when it is the 쓸 그림.

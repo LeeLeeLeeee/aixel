@@ -169,7 +169,7 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
   const run = stageRun(stage, runs)
   const going = run !== null && !isEnded(run)
   // 받기 on a 픽셀화 결과: take it, confirm the 시안 with it, and go on to 픽셀 손질 (the details are fixed there by hand).
-  const takePixelization = async (runId: string, { targetSize, source, draftMethod }: { targetSize: PixelizationTargetSize; source: 'improved' | 'design'; draftMethod: PixelizationDraftMethod }): Promise<void> => {
+  const takePixelization = async (runId: string, { targetSize, source, draftMethod }: { targetSize: PixelizationTargetSize; source: 'improved' | 'design'; draftMethod?: PixelizationDraftMethod }): Promise<void> => {
     // A character's 픽셀화 결과 is made for its 키 (an item's, a prop's or an effect's size is never asked here).
     if (!takeHash || targetSize.kind !== undefined) return
     setBusy(true)

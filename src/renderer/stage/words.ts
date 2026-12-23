@@ -411,13 +411,13 @@ export function takesInputVersion(stage: StageView, task: RunTask): boolean {
 
 /**
  * What an AI run on a kind stage changes (m6a-kinds.md 4절), or null for a picture run. 06's first run draws the four
- * poses and leaves their points empty; once the draft has them, a run marks the points and leaves the picture.
+ * poses with their points; once the draft has them, a run marks the points and leaves the picture.
  */
 function finishTarget(stage: StageView, first: boolean): string | null {
   if (stage.def.runner !== 'ai') return null
   if (stage.kindPanel?.panel === 'item') return '잡는 점'
   if (stage.kindPanel?.panel !== 'poses') return null
-  if (stage.kindPanel.finish?.kind !== 'poses') return '네 자세 그림 · 점은 비워 둠'
+  if (stage.kindPanel.finish?.kind !== 'poses') return '네 자세 그림과 점'
   return first ? '네 자세의 점 · 그림은 그대로' : '네 자세의 점'
 }
 

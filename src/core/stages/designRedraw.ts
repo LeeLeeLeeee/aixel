@@ -66,7 +66,6 @@ type PixelizationOutcome = ({ state: 'ready' } & PixelizationPictures) | { state
 type PixelizationRecord = { runId: string; at: string; targetSize: PixelizationTargetSize; generationNotice?: string }
 
 interface StoredPixelization {
-  cachedPicture?: { key: string; image: StyleImageRef }
   running: DesignPixelizationView['running']
   last: (PixelizationRecord & PixelizationOutcome) | null
   received: (PixelizationRecord & PixelizationPictures) | null
@@ -501,8 +500,7 @@ export async function actDesignRedraw(target: StageTarget, action: DesignRedrawA
 /** Record progress and the decision, while the app works on a separate AI draft. */
 export async function runDesignPixelization(
   asset: AssetHandle, input: PixelizationRequest, design: StyleImageRef, targetSize: PixelizationTargetSize, signal: AbortSignal,
-  work: (source: StyleImageRef, startAi: (size?: PixelizationTargetSize) => Promise<void>,
-    picture: (key: string, draw: () => Promise<StyleImageRef>) => Promise<StyleImageRef>) => Promise<Omit<PixelizationPictures, 'source' | 'draftMethod'>>,
+  work: (source: StyleImageRef, startAi: (size?: PixelizationTargetSize) => Promise<void>) => Promise<Omit<PixelizationPictures, 'source' | 'draftMethod'>>,
   display?: PixelizationDisplay
 ): Promise<void> {
   const { candidateId, runId, tool = 'codex' } = input
@@ -512,7 +510,6 @@ export async function runDesignPixelization(
     change(record, file)
     await writeJsonAtomic(filePath(asset), { ...file, candidates: { ...file.candidates, [candidateId]: record } } satisfies RedrawFile)
   })
-  let cached: StoredPixelization['cachedPicture']
   let source = design
   let started = false
   try {
@@ -524,7 +521,6 @@ export async function runDesignPixelization(
         source = improved.original
       }
       const at = new Date().toISOString()
-      cached = record.pixelization?.cachedPicture
       const { last, received, previous } = record.pixelization ?? emptyPixelization()
       const replaced = last?.state === 'ready' ? last
         : received && (!previous || received.at > previous.at) ? received : previous
@@ -549,14 +545,7 @@ export async function runDesignPixelization(
           running.phase = 'ai'
           running.phaseAt = new Date().toISOString()
         }
-      }), async (key, draw) => {
-        if (cached?.key === key && await asset.blobs.has(cached.image)) return cached.image
-        const image = await draw()
-        await update((record) => {
-          if (record.pixelization) record.pixelization.cachedPicture = { key, image }
-        })
-        return image
-      })
+      }))
       outcome = { state: 'ready', source, sourceKind: input.source, draftMethod: input.draftMethod, ...pictures }
     } catch (error) {
       outcome = { state: 'failed', error: messageOf(error) }
@@ -781,7 +770,7 @@ export async function kindPixelizationTake(asset: AssetHandle, take: KindDesignT
   const { sourceKind, referenceFit } = await checkedKindPixelization(asset, take.candidateId, saved)
   return {
     runId: saved.runId, targetSize: saved.targetSize, settingsHash: saved.settingsHash,
-    sourceKind, source: saved.source, result: saved.result, palette: saved.palette, referenceFit
+    sourceKind, source: saved.source, result: saved.result, palette: saved.palette, referenceFit, ...(!saved.draft && { drawn: true as const })
   }
 }
 

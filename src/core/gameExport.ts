@@ -1,5 +1,6 @@
 import { readdir } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { copiedPerGame } from '../shared/kinds'
 import type { AssetHandle } from './asset'
 import { exists, readJson } from './fsx'
 import { libraryPaths } from './library'
@@ -37,15 +38,14 @@ export async function publishedGameDir(asset: AssetHandle, gameId: string | null
 
 /**
  * Once a dedicated copy exists for the original game, a default send must update that copy.
- * A prop keeps `exports/` for the game it was made with; only another game gets its own copy.
+ * The other kinds keep `exports/` for the game they were made with; only another game gets its own copy.
  */
 export async function exportTargetId(asset: AssetHandle, selected?: string | null): Promise<string | null> {
-  if (asset.meta.method !== 'pixel') return null
-  if (asset.meta.kind === 'prop') {
+  if (copiedPerGame(asset.meta.kind)) {
     const made = asset.meta.profile?.gameId
     return made && selected != null && selected !== made ? checkedGameId(selected) : null
   }
-  if (asset.meta.kind !== 'character') return null
+  if (asset.meta.kind !== 'character' || asset.meta.method !== 'pixel') return null
   if (selected != null) return checkedGameId(selected)
   const own = asset.meta.profile?.gameId
   return own && await exists(join(await publishedGameDir(asset, own), 'export.json')) ? own : null

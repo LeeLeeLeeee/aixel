@@ -3,6 +3,6 @@ export { appendDesignCandidates, assetCheckSettings, setAssetCheckSettings, choo
 export type { CandidateInput } from './state'
 export {
   acceptFreshDocument, acceptPixelStage, assertStageInputs, checkPython, parseScriptResult, prepareDesignRun, prepareStageRun, readDesignOutputs, restorePreparedRun, runPixelStage, serializePreparedRun,
-  withStageAcceptance
+  saveTilePack, withStageAcceptance
 } from './runs'
 export type { PixelStageOptions, PixelStageResult, PrepareStageOptions, PreparedStageRun } from './runs'

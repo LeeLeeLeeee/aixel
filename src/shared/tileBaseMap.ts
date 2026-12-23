@@ -78,6 +78,7 @@ export interface BaseMapView {
   /** Decoration pictures by id (data URLs). */
   decoPictures: Record<string, string>
   decoPaletteProblems: Record<string, string>
+  tilePack?: { room: string; notices: string[]; pictures: { id: string; name: string; url: string }[] }
 }
 
 export const BASE_MAP_START = { cols: 16, rows: 10 } as const

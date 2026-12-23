@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { RUN_TOOL_LABELS, type RunTool } from '../../../shared/runs'
 import { sizeWords, type PixelSizeGame } from '../../../shared/pixelSize'
-import type { PixelizationDraftMethod, PixelizationSize } from '../../../shared/styles'
+import type { PixelizationSize } from '../../../shared/styles'
 import { PixelSizeDialog } from '../../common/PixelSize'
 import type { PixelizationTargetSize } from '../../../shared/styles'
 import { ErrorDetail } from './DesignRedraw'
@@ -208,15 +208,14 @@ export function pixelizeStateWord(state: PixelizeState, received: boolean): stri
  * 픽셀화 card: 목표 크기(바꾸기), 원본, 진행, 그만두기, 실패 까닭. 받기 is the main button (it goes on to 픽셀 손질, where
  * the details are fixed by hand); 다시 픽셀화 and 버리기 stay small. No automatic second pass.
  */
-export function PixelizeCard({ state, received, target, words, setTarget, draftMethod, tool, setTool, game, picture, paletteName, source, setSource, improved, why, takeWhy, heightWhy, busy, takeLabel, onStart, onStop, onDecide }: {
+export function PixelizeCard({ state, received, target, words, setTarget, tool, setTool, game, picture, paletteName, source, setSource, improved, why, takeWhy, heightWhy, busy, takeLabel, onStart, onStop, onDecide }: {
   state: PixelizeState
   received: boolean
   target: PixelizeTarget | null
   /** The target's words on the card. */
   words: string
   /** Null when the asset kind supplies the target through its settings. */
-  setTarget: ((target: PixelizationSize, method: PixelizationDraftMethod) => void) | null
-  draftMethod: PixelizationDraftMethod
+  setTarget: ((target: PixelizationSize) => void) | null
   tool: RunTool
   setTool: (tool: RunTool) => void
   game: PixelSizeGame | null
@@ -250,7 +249,7 @@ export function PixelizeCard({ state, received, target, words, setTarget, draftM
         <span className="hint">팔레트 · {paletteName}</span>
       </div>
       {editing && target && <PixelSizeDialog target={target} game={game} picture={picture} palette={paletteName} tool={tool} onTool={setTool}
-        onApply={setTarget} draftMethod={draftMethod} onClose={() => setEditing(false)} />}
+        onApply={setTarget} onClose={() => setEditing(false)} />}
       <div className="task-line">
         <span className="hint">원본</span>
         <div className="seg" role="group" aria-label="픽셀화 원본">

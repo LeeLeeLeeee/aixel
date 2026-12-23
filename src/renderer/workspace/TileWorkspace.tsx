@@ -42,6 +42,8 @@ type Props = {
   waiting: boolean
   result: RunResult | null
   next: WorkspaceCommand | null
+  /** Shown last on the tool bar: the game to send to. */
+  bar?: React.ReactNode
   /**
    * W82: the stage's newest run failed: its reason and what can be done next, said in place of the picture (or on the
    * second line over a picture kept from before); `also`: a way that is not a button here.
@@ -64,6 +66,7 @@ type Props = {
   opening?: boolean
   settings(close: () => void): React.ReactNode
   onSaveTileset?: (finish: TilesetFinish) => void
+  tilePack?: { worker: React.ReactNode; start(part: string | string[] | null): Promise<string | null> }
   worker: React.ReactNode
   candidate?: {
     view: TileWorkspaceView
@@ -573,7 +576,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   }
   if (mapOn && mapOpen && p.kind === 'material') {
     return <BaseMapScreen key={assetId} target={target} name={p.name} tasks={tasks} onLibrary={p.onLibrary}
-      lockedWhy={p.going ? '실행 중에는 바꾸지 않음' : null}
+      lockedWhy={p.going ? '실행 중에는 바꾸지 않음' : null} tilePack={p.tilePack}
       onMaterialStage={(frameId) => {
         // The picked variant opens in 마무리, whether that stage is open now or opens next.
         if (frameId) {
@@ -658,6 +661,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
         <button className="ws-btn" disabled={!cut || !work?.layerId || !asked?.cells.length || !reason.trim() || !canRegion} onClick={() => {
           if (cut && work?.layerId && asked) p.onRegion?.(cut.id, work.layerId, asked.cells, reason.trim())
         }}>{asked?.label ?? `선택한 ${region.length}칸 다시 요청`}</button></span> : null}
+      {p.bar}
     </div>}
     tools={<>
       {tools.map(({ id, label, icon }) => <IconButton key={id} icon={icon} label={label} tip="right" pressed={activeTool === id}

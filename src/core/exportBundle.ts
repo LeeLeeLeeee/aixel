@@ -7,6 +7,7 @@ import { wordJosa } from '../shared/korean'
 import { randomBytes } from 'node:crypto'
 import { cp, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
+import { copiedPerGame } from '../shared/kinds'
 import { configurationNumbers, configurationRoot, rigConfigurationRevision, rigConfigurationNumber, motionIdFor, openAsset, saveAssetMeta, type AssetHandle, type AssetKind } from './asset'
 import { exists, readJson, writeJsonAtomic } from './fsx'
 import { assetBodyTemplate, motionBodyNames } from '../shared/bodyWords'
@@ -786,10 +787,11 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
   const pixelBundle = !kindOut && method.id === 'pixel'
   const target = !options?.migration ? await exportTargetId(asset, options?.exportGameId) : null
   const selection = pixelBundle ? await selectPixelBundle(asset, version, baseSource, { requireStand: !options?.migration, target }) : null
-  const checked = target && selection && !selection.blockers.length ? await renderPixelExport(asset, selection, ctx) : null
+  // Only a character is drawn for a height and viewpoint the receiving game has to match.
+  const matched = asset.meta.kind === 'character'
+  const checked = matched && target && selection && !selection.blockers.length ? await renderPixelExport(asset, selection, ctx) : null
   if (target && selection && checked) await checkGameTarget(asset, selection, target, checked)
-  // A prop has no selection: its palette was checked against this game while its files were made.
-  const targetProfile = target && !selection ? await readProfile(lib, target).then(({ gameId, version }) => ({ gameId, version })) : selection?.expectedVersions.targetProfile
+  const targetProfile = target && !matched ? await readProfile(lib, target).then(({ gameId, version }) => ({ gameId, version })) : selection?.expectedVersions.targetProfile
   if (expected && (!selection || hashJson(expected) !== hashJson(selection.expectedVersions))) {
     throw new Error(`${EXPORT_PLAN_CHANGED}보낼 판, 기준 판 또는 설정이 바뀌었습니다. 화면을 보고 다시 보내 주세요.`)
   }
@@ -986,7 +988,7 @@ async function lastPublishedVersion(asset: AssetHandle): Promise<number> {
 
 export async function gameFolders(asset: AssetHandle): Promise<string[]> {
   const root = join(asset.lib.root, 'exports-by-game')
-  if (!['character', 'prop'].includes(asset.meta.kind) || !await exists(root)) return []
+  if ((asset.meta.kind !== 'character' && !copiedPerGame(asset.meta.kind)) || !await exists(root)) return []
   return (await readdir(root, { withFileTypes: true })).filter(entry => entry.isDirectory() && !entry.name.startsWith('.')).map(({ name }) => name)
 }
 

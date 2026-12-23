@@ -271,6 +271,7 @@ export interface TileBlobRef {
 export type TileKindFinish =
   | {
       kind: 'material'
+      terrainPack?: NonNullable<TerrainDetailDraft['upper']>
       /**
        * Which game-workbench `material_tile.py` route 05 took (2-1, 2-4절). `swatch`: 2–5 variants cut from the 02
        * swatch; self and mixed seams must both pass, never confirmable with a reason. `drafts`: one variant, or no usable

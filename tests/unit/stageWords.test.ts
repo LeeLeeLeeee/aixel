@@ -333,7 +333,7 @@ describe('redo requests', () => {
     const drawn: KindPanelView['finish'] = { kind: 'poses', poses: { held: cell('p1'), raised: cell('p2'), swing_a: cell('p3'), swing_b: cell('p4') } }
     const empty = view(POSES, { kindPanel: panel(null) })
     expect(scopeText(empty, { kind: 'stage' }, '마무리 v1', '앱')).toBe('네 자세 그림과 점 · 마무리 v1에서 · 앱')
-    expect(scopeText(empty, { kind: 'stage', drawPoses: true }, '마무리 v1', 'Codex')).toBe('네 자세 그림 · 점은 비워 둠 · 지금 작업본(마무리 v1에서 시작) · Codex')
+    expect(scopeText(empty, { kind: 'stage', drawPoses: true }, '마무리 v1', 'Codex')).toBe('네 자세 그림과 점 · 지금 작업본(마무리 v1에서 시작) · Codex')
     const withPoses = view(POSES, { draft, kindPanel: panel(drawn) })
     expect(scopeText(withPoses, { kind: 'stage', drawPoses: true }, '마무리 v1', 'Codex')).toBe('네 자세의 점 · 그림은 그대로 · 지금 작업본(마무리 v1에서 시작) · Codex')
     expect(poseCuts(withPoses).map(({ frameId }) => frameId)).toEqual(['p1', 'p2', 'p3', 'p4'])
