@@ -47,6 +47,17 @@ export function bodyDefaultsFor({ template, templateVersion }: BodyPlanRef, { le
         const { cuts, keys, travel } = motionForBody(walk.doc, fit, match)
         options.unshift(add('walk', '걷기', [], [], { cuts, keys, travel, ground: 'floor', requires: legs }))
       }
+    } else {
+      // W154: a body that only flies moves by its wings, so the game's 걷기 is the 날갯짓; its 공격 is a dive.
+      const [{ doc }] = options
+      const requires = wings.map(({ name }) => name)
+      options.unshift(add('fly', '걷기', [], [], { cuts: doc.cuts, keys: doc.keys, ground: 'none', requires }))
+      const dive = (amount: number, fold: number, y: number, z: number, pitch: number): MannequinPose =>
+        ({ ...flap(amount, fold), 'root.y': y, 'root.z': z, 'root.pitch': pitch })
+      const attack = add('dive', '공격', [140, 110, 80, 110, 130], [
+        dive(45, 0.2, 0.06, -0.08, -15), dive(70, 0, 0.12, -0.12, -25), dive(-10, 1, -0.06, 0.16, 30), dive(-30, 0.4, 0, 0.1, 10), dive(20, 0, 0, 0, 0)
+      ], { loop: false, ground: 'none', requires })
+      options.push({ ...attack, doc: { ...attack.doc, cuts: attack.doc.cuts.map((cut, i) => ({ ...cut, label: ['날개 듦', '물러나 힘 모음', '덮침', '날개로 멈춤', '돌아옴'][i] })) } })
     }
     return options
   }

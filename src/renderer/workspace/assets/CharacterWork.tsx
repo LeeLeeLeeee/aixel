@@ -1595,6 +1595,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
       // The draft just changed: it may need a review first, so 확정 is not offered until the motion is read again.
       // A failed plan save drops that reading; 확정 is then refused with the save's own reason.
       commitWait: fresh || motionError || plan.saveError ? null : '동작 읽는 중',
+      confirmReasonFor: fresh?.canConfirm ? fresh.reviewNo : null,
       afterCommit: mapped && standNeeded && !sendOpen ? standCommand : sendNext,
       side: sendBox,
       onDraft: noCuts ? onPoseDraft : onDraft,

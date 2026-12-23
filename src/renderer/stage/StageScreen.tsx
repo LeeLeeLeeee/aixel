@@ -79,7 +79,7 @@ import { MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, TILESET_MOTION_STAGE } fro
 import { MaterialPatternNotice } from './MaterialPatternNotice'
 import { coverPlanOf, makeCover } from '../library/coverFirst'
 import { TileCard } from './TileCard'
-import { PaintScriptCard } from './PaintScriptCard'
+import { defaultPaintRun, PaintScriptCard } from './PaintScriptCard'
 import { AssetInputsCard } from './AssetInputsCard'
 import { EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE, KIND_CARDS, KIND_JUDGED_STAGES } from '../../shared/kinds'
 import { propFinishChanges } from '../../shared/propFinish'
@@ -421,6 +421,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     `${stage.def.id}:${stage.state}:${stage.versions.length}:${stage.draft?.documentHash ?? ''}`)
   const target = useMemo(() => ({ root, assetId, stageId: stage.def.id }), [root, assetId, stage.def.id])
   const stagePage = useRef<HTMLDivElement>(null)
+  const paintSubmit = useRef<(() => void) | null>(null)
   // Read 할 일 again after the asset's check settings change.
   const [checksOpen, setChecksOpen] = useState(false)
   const [openCheckSettings, setOpenCheckSettings] = useState(0)
@@ -1931,7 +1932,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           <p className="hint">앞 판 바뀜</p>
           <button type="button" className="btn btn-sm" disabled={p.busy} onClick={() => void choose(internalUpstream.stageId, 'keep')}>지금 작업본 유지</button>
         </section>}
-        <PaintScriptCard inputs={stage.methodScript.inputs} inputLabel={input?.label ?? '앞 단계'} busy={p.busy} onSend={(request, version) => void send(request, version)} />
+        <PaintScriptCard inputs={stage.methodScript.inputs} inputLabel={input?.label ?? '앞 단계'} busy={p.busy} submit={paintSubmit} onSend={(request, version) => void send(request, version)} />
       </>
     )
     if (stage.state === 'upstream-changed' && internalUpstream) {
@@ -2202,6 +2203,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     const busyWhy = p.busy ? '처리하는 중' : null
     const canReview = !stage.heldWhy && !upstreamShown
     const needsConfirm = step?.kind === 'confirm' || (canReview && !!stage.draft && !isLatest && !sendable)
+    // 배경 지우기 and 크기 맞춤: a first run, or one on the changed input, starts here with the values on their card.
+    const paintRun = stage.methodScript && traits.paint && !stage.heldWhy && (firstRun || upstreamShown) ? defaultPaintRun(stage.methodScript.inputs) : null
     let command: WorkspaceCommand | null = null
     if (going) command = { id: 'cancel', label: '실행 취소', run: () => void cancel(), disabledWhy: run?.stopping ? '멈추는 중' : null }
     else if (paintRefine && waiting) command = { id: 'compare', label: '보정 결과 비교', run: () => openEditor(), disabledWhy: busyWhy ?? (!ownDraft ? editWhy : null) }
@@ -2216,6 +2219,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     else if (step?.kind === 'first-run' || step?.kind === 'restart-run' || (firstRun && canReview && !paintWork && !sceneRenderStage)) command = { id: 'run', label: '실행',
       disabledWhy: busyWhy ?? sendWhy,
       run: () => void (step?.kind === 'restart-run' ? send({ kind: 'redo', redo: { kind: 'restart', reason: null } }) : send()) }
+    else if (paintRun) command = { id: 'run', label: '실행', disabledWhy: busyWhy,
+      run: () => paintSubmit.current ? paintSubmit.current() : void send(paintRun.task, paintRun.version) }
     else if (kindFinish && needsConfirm && recheck?.why === null && stage.confirmWhy) command = {
       id: 'check', label: '다시 검사', run: recheck.onRun
     }
@@ -2257,11 +2262,11 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     const propSize = kindPanel?.panel === 'prop' ? stages.find(({ propCanvas }) => !!propCanvas)?.propCanvas?.size : undefined
     const plainBar = <>{onEditor && !propLayers && <button type="button" className="ws-btn" disabled={p.busy || !!editWhy}
             onClick={() => openEditor()}>{paintRefine ? '2D 편집기 열기' : editLabel}</button>}
-            {kindFinish && upstreamShown && internalUpstream && <>
+            {(kindFinish || propLayers || stage.propCanvas || stage.methodScript) && !paintRefine && upstreamShown && internalUpstream && <>
               <button type="button" className="ws-btn" disabled={p.busy || !!stage.heldWhy}
                 onClick={() => void choose(internalUpstream.stageId, 'keep')}>그대로 쓰기</button>
-              <button type="button" className="ws-btn" disabled={p.busy || !!stage.heldWhy}
-                onClick={() => void choose(internalUpstream.stageId, 'restart')}>새 판에서 다시</button>
+              {!stage.methodScript && <button type="button" className="ws-btn" disabled={p.busy || !!stage.heldWhy}
+                onClick={() => void choose(internalUpstream.stageId, 'restart')}>새 판에서 다시</button>}
             </>}
             {waiting && !paintRefine && <button type="button" className="ws-btn" disabled={p.busy} onClick={() => void discard()}>버리기</button>}</>
     const plainCanvas = <div className="f3-stage-canvas">{propLayers ? <LayersStage target={target} stage={stage} view={propLayers}

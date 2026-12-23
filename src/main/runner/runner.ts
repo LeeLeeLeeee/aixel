@@ -1,7 +1,7 @@
 import { signalGroup } from '../../core/processGroup'
 import pixelize from '../../../resources/stages/pixelize.json'
 import { errorCodeFor, PAINTED_SIZE_ERROR, TOOL_ERROR_CODES } from '../../core/errorCauses'
-import { imageModerationBlocked, type ErrorCode } from '../../shared/errors'
+import { imageModerationBlocked, savedImageModerationBlocked, type ErrorCode } from '../../shared/errors'
 import { checkSuperseded } from '../../shared/checkSuperseded'
 import type { RunTileRepairRequest, RunTileRepairResult } from '../../shared/runs'
 // The run queue (plan 4-6). One run = one AI draft: at start the stage draft the person was looking at is copied
@@ -1859,7 +1859,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     if (canceledFirst(l)) return finishCanceled(l)
     const { end, lastError, lastStderr, imageModeration } = l.output
     const filtered = isAssetLive(l) && l.record.view.target.stageId === '01-design' && l.record.request.task.kind !== 'check' &&
-      (!!imageModeration || [detail, end?.message, lastError, lastStderr].some((raw) => !!raw && imageModerationBlocked(raw)))
+      (!!imageModeration || (code === 'result-missing' && savedImageModerationBlocked(detail ?? '')) ||
+        [detail, end?.message, lastError, lastStderr].some((raw) => !!raw && imageModerationBlocked(raw)))
     await cutKey(l)
     await dropAiDraft(l)
     if (canceledFirst(l)) return finishCanceled(l)

@@ -5,6 +5,7 @@ import { partNamesIn } from '../../../shared/partNames'
 import { DIRECTION_WORDS } from '../../../shared/rig'
 import type { PolishJob, RunView } from '../../../shared/runs'
 import type { StageTarget } from '../../../shared/stages'
+import { fitZoom, gameZoom, useArea } from '../../common/pictureZoom'
 import { RunButton, useRunChoice } from '../../common/RunChoice'
 import type { WorkspaceCommand } from '../contract'
 import type { RunReview } from '../../stage/useRunReview'
@@ -54,7 +55,8 @@ export function MotionPolishWork(props: Props) {
   const [changed, changes] = useState(false)
   const [hidden, overlap] = useState(false)
   const [split, slide] = useState(0)
-  const [zoom, scale] = useState(4)
+  const [picked, scale] = useState<number | 'game' | 'fit' | null>(null)
+  const { ref, area } = useArea<HTMLDivElement>()
   const [reason, write] = useState('')
   const [overwriteHand, overwrite] = useState(false)
   const here = runs.filter(r => r.target.stageId === stageId)
@@ -67,6 +69,12 @@ export function MotionPolishWork(props: Props) {
   const frames = data?.frames ?? []
   const i = Math.min(index, frames.length - 1)
   const frame = frames[i]
+  const game = gameZoom()
+  // The 1배 picture and the gap (10%) stand beside the large one.
+  const whole = data && area ? fitZoom(data, { width: area.width * 0.9 - data.width, height: area.height }) : 4
+  // A picture too tall for 4배 opens whole, so a boss is not cut to an empty corner.
+  const zoomed = picked ?? (whole < 4 ? 'fit' : 4)
+  const zoom = zoomed === 'game' ? game.zoom : zoomed === 'fit' ? whole : zoomed
   const footLine = frame?.footLine
   const footDelta = footLine ? footLine.row - footLine.ground : 0
   const doc = session?.view?.document
@@ -172,12 +180,15 @@ export function MotionPolishWork(props: Props) {
         <button aria-pressed={shade} onClick={() => depth(!shade)}>깊이 명암</button>
         <button aria-pressed={changed} onClick={() => changes(!changed)}>바뀐 칸</button>
         <button aria-pressed={hidden} onClick={() => overlap(!hidden)}>가림 겹쳐 보기</button>
-        <select aria-label="확대" value={zoom} onChange={e => scale(+e.target.value)}>{[2, 3, 4, 6, 8].map(z => <option key={z} value={z}>{z}배</option>)}</select>
+        <button aria-pressed={zoomed === 'game'} onClick={() => scale('game')}>게임 배율 · {game.times}배</button>
+        <button aria-pressed={zoomed === 'fit'} onClick={() => scale('fit')}>전체 맞춤</button>
+        <select aria-label="확대" value={typeof zoomed === 'number' ? zoomed : ''} onChange={e => scale(+e.target.value)}>
+          {typeof zoomed === 'number' ? null : <option value="" disabled>{Number(zoom.toFixed(2))}배</option>}{[2, 3, 4, 6, 8].map(z => <option key={z} value={z}>{z}배</option>)}</select>
       </section>
-      <div className="mp-stage">
-        {[1, zoom].map(z => <div className="polish-picture" key={z} style={{ width: data.width * z, height: data.height * z }}>
+      <div className="mp-stage" ref={ref}>
+        {[1, zoom].map((z, n) => <div className="polish-picture" key={n} style={{ width: data.width * z, height: data.height * z }}>
           <img src={shade ? frame.draft : frame.before} style={{ clipPath: `inset(0 ${100-split}% 0 0)` }} alt="초안" />
-          <img src={shade ? frame.after : frame.raw} style={{ clipPath: `inset(0 0 0 ${split}%)` }} alt={z + '배 결과'} />
+          <img src={shade ? frame.after : frame.raw} style={{ clipPath: `inset(0 0 0 ${split}%)` }} alt={n ? '크게 본 결과' : '1배 결과'} />
           {changed && <img src={frame.changed} alt="바뀐 칸" />}
           {hidden && <img src={frame.hidden} alt="가림" />}
         </div>)}

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { StageFloor, StageTileset } from '../../../shared/effectStage'
 import { FLOOR_COLORS } from '../../effects/EffectStage'
 
@@ -30,7 +30,8 @@ export function FloorPicker({ floor, tilesets, disabled, onFloor }: {
  * The floor behind the picture, over the whole canvas. The ground starts at the effect's anchor, where the character's
  * feet are, so it follows the picture when the canvas is scrolled, zoomed or resized.
  */
-export function EffectFloor({ floor, tileset, zoom, groundY, children }: {
+export function EffectFloor({ onArea, floor, tileset, zoom, groundY, children }: {
+  onArea?: (node: HTMLDivElement | null) => void
   floor: StageFloor; tileset?: StageTileset; zoom: number; groundY: number; children: React.ReactNode
 }): React.JSX.Element {
   const area = useRef<HTMLDivElement>(null)
@@ -70,7 +71,7 @@ export function EffectFloor({ floor, tileset, zoom, groundY, children }: {
   const height = (shown?.height ?? 0) * zoom
   // 쿼터뷰 마름모는 반 칸 아래, 반 칸 옆으로 엇갈려 맞물린다(옛 무대와 같음).
   const starts = tileset?.quarter ? [[0, -height / 2], [width / 2, 0]] : [[0, 0]]
-  return <div className="fx-stage" ref={area} data-floor={floor.kind} style={{ background: `var(--ws-canvas-background, ${back})` }}>
+  return <div className="fx-stage" ref={useCallback((node: HTMLDivElement | null) => { area.current = node; onArea?.(node) }, [onArea])} data-floor={floor.kind} style={{ background: `var(--ws-canvas-background, ${back})` }}>
     <div className="fx-ground" aria-hidden="true" style={{ top: at.top + groundY * zoom, background: shown ? back : ground,
       ...(shown && { backgroundImage: starts.map(() => `url(${shown.src})`).join(), backgroundSize: `${width}px ${height}px`,
         backgroundPosition: starts.map(([x, y]) => `${at.left + x}px ${y}px`).join() }) }} />

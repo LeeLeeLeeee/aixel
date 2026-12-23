@@ -44,9 +44,12 @@ export function imageModerationBlocked(raw: string): boolean {
   })
 }
 
+/** An AI's own words that the picture was blocked, with the code right after them: 「차단해(moderation_blocked, 사유 illicit)」. */
+const blockedAnswer = new RegExp(`(?:차단|거절|거부)[가-힣]{0,6}\\s?\\(\`?${moderationCodeText}\`?\\s*[,)]`, 'i')
+
 export function savedImageModerationBlocked(detail: string): boolean {
   return imageModerationBlocked(detail) ||
-    /(?:^|[.!?]\s+)(?:prompt\.txt 전문을 전달했으나 )?(?:image_gen )?안전 필터가 출력을 차단했습니다\(moderation_blocked\)(?=[.!?](?:\s|$)|$)/i.test(detail)
+    blockedAnswer.test(detail)
 }
 
 export interface ErrorPoint { x: number; y: number }
