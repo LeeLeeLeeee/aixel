@@ -1,15 +1,12 @@
 """Reconstruct hidden pixels and import hand-drawn fills."""
-from hashlib import sha256
-
 import numpy as np
 import rig2d
-from PIL import Image
 
 from part_checks import JOINT_ANGLE, MOTION_RULES, joint_radius, joint_size, moving_joints, rotate
-from rig_io import replace_bytes, write_json
+from rig_io import replace_bytes
 from image_ops import label_components as label, N4, N8
 
-from .geometry import along, half_thickness, HIDDEN_PX, joints_of, part_text, read, segments
+from .geometry import along, half_thickness, HIDDEN_PX, joints_of, part_text, segments
 from .segment import cleared_hidden, grow, held, line_mask, model_silhouettes, part_bones, small_pieces, surface
 
 
@@ -472,168 +469,9 @@ def complete(rig, slots, images, line, parts_dir, guides=None, *, cutting=False)
     return made
 
 
-DRAW_MIN = 60     # --draw-hidden: a part with at least this many hidden cells gets them drawn by the image model
-
-
-DRAW_SCALE = 8    # the picture the image model edits: each cell an 8x8 block
-
-
-DRAW_MARGIN = 2   # cells of empty canvas around the part in that picture
-
-
-DRAW_MATCH = 0.85 # --take-drawn keeps a drawing only when this share of the part's shown cells comes back as they are
-
-
-DRAW_KEYS = {"magenta": (255, 0, 255), "cyan": (0, 255, 255), "lime": (0, 255, 0)}
-
-
-DRAW_PROMPT = """Pixel art edit. The first image is one body part, "{part}", cut out of a pixel-art character sprite and shown {s}x enlarged: each pixel-art pixel is a {s}x{s} block. The character: {what}. The solid {key} ({hex}) area is the part of "{part}" that other parts drawn in front of it hide in the full sprite. The second image is the whole sprite, for reference.
-
-Repaint ONLY the {key} area so that "{part}" becomes complete, as if the artist had drawn the whole part before the parts in front were placed over it: continue its own colors, pattern (plates, stripes, scales, cloth folds), shading and outline from its visible pixels. Use only colors already present in this part. Keep every other pixel exactly as it is, keep the same image size, the same {s}x{s} pixel grid and the same silhouette (paint nothing outside the {key} area and the existing pixels), transparent background. Add no new features (eyes, spikes, text) unless the visible pixels clearly continue into the hidden area."""
-
-
-DRAW_SHAPE_PROMPT = """
-
-The third image is the outline of "{part}" alone from the character's 3D model, at the same size and position as the first image (each grey {s}x{s} block is a cell the whole part covers, the part's own pixels drawn over it). Where the {key} area meets the grey, it shows how far the hidden part reaches: follow it for the shape of the hidden area."""
-
-
-DRAW_SHAPE_GREY = (150, 150, 150, 255)
-
-
 def hidden_of(images):
     """Per part, its cells a part drawn after it covers: the hidden fill."""
     top = np.full(images[0].shape[:2], -1)
     for i, img in enumerate(images):
         top[img[..., 3] > 0] = i
     return [(img[..., 3] > 0) & (top != i) for i, img in enumerate(images)]
-
-
-def drawing_digest(image, hidden, guides=None):
-    digest = sha256(image.tobytes() + hidden.tobytes())
-    if guides is not None:
-        digest.update(guides.signature)
-    return digest.hexdigest()
-
-
-def draw_inputs(out, rig, slots, images, base, what, least, only=None, guides=None):
-    """Write a keyed PNG and JSON with the prompt and placement for each selected part."""
-    draw = out / "draw"
-    draw.mkdir(exist_ok=True)
-    s = DRAW_SCALE
-    used = np.concatenate([img[img[..., 3] > 0, :3] for img in images]).astype(int)
-    if not used.size:
-        return []
-    key = max(DRAW_KEYS, key=lambda k: np.abs(used - DRAW_KEYS[k]).sum(1).min())
-    Image.fromarray(base).resize((base.shape[1] * s, base.shape[0] * s), Image.NEAREST).save(draw / "whole.png")
-    h, w = base.shape[:2]
-    alone = model_silhouettes(rig, slots, (h, w))
-    made = []
-    for i, (slot, img, hid, outline) in enumerate(zip(slots, images, hidden_of(images), alone)):
-        if guides is not None:
-            if not ((img[..., 3] > 0) & ~hid).any():
-                continue
-            hid = hid & guides.allowed[i]
-            outline = outline & guides.allowed[i]
-        if hid.sum() < max(1, least) or (only is not None and slot["part"] not in only) or slot["part"] in [slots[i]["part"] for i in held(rig, slots)]:
-            continue
-        n = 1 + max([int(f.name[len(slot["part"]) + 2:-len(".in.png")]) for f in draw.glob(f"{slot['part']}-v*.in.png")
-                     if f.name[len(slot["part"]) + 2:-len(".in.png")].isdigit()] or [0])
-        name = f"{slot['part']}-v{n}"
-        ys, xs = np.nonzero(img[..., 3])
-        box = [max(0, int(xs.min()) - DRAW_MARGIN), max(0, int(ys.min()) - DRAW_MARGIN),
-               min(w, int(xs.max()) + 1 + DRAW_MARGIN), min(h, int(ys.max()) + 1 + DRAW_MARGIN)]
-        pic = img.copy()
-        pic[hid] = (*DRAW_KEYS[key], 255)
-        crop = Image.fromarray(pic[box[1]:box[3], box[0]:box[2]])
-        crop.resize((crop.width * s, crop.height * s), Image.NEAREST).save(draw / f"{name}.in.png")
-        prompt = DRAW_PROMPT.format(part=slot["part"], s=s, what=what, key=key, hex="#%02x%02x%02x" % DRAW_KEYS[key])
-        if outline.any():   # M10c: the model's part alone, in the same box and scale as the keyed picture
-            shape = np.zeros_like(img)
-            shape[outline] = DRAW_SHAPE_GREY
-            shape[img[..., 3] > 0] = img[img[..., 3] > 0]
-            crop = Image.fromarray(shape[box[1]:box[3], box[0]:box[2]])
-            crop.resize((crop.width * s, crop.height * s), Image.NEAREST).save(draw / f"{name}.shape.png")
-            prompt += DRAW_SHAPE_PROMPT.format(part=slot["part"], s=s, key=key)
-        write_json(draw / f"{name}.in.json", {
-            "part": slot["part"], "scale": s, "key": key, "cells": [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1],
-            "hidden": int(hid.sum()), "shapeSha256": drawing_digest(img, hid, guides), "prompt": prompt})
-        made.append({"part": slot["part"], "name": name, "hidden": int(hid.sum())})
-    return made
-
-
-def drawn_cells(gen, cells, at, key):
-    """The drawing's median colour (or None) at the centre of each cell, with the drawing's opaque box laid over the
-    part's cell box `cells` [x0, y0, x1, y1) and shifted by `at` cells. A drawing with no transparency has its corner
-    colour taken as the background."""
-    alpha = gen[..., 3] > 128
-    if alpha.all():
-        corner = np.median(np.stack([gen[0, 0], gen[0, -1], gen[-1, 0], gen[-1, -1]])[:, :3], 0)
-        alpha = np.abs(gen[..., :3].astype(int) - corner).sum(-1) > 48
-    gy, gx = np.nonzero(alpha)
-    if not gx.size:
-        raise ValueError("가려진 부위를 그린 PNG에 칠한 칸이 없습니다.")
-    X0, Y0 = gx.min(), gy.min()
-    cw = (gx.max() + 1 - X0) / (cells[2] - cells[0])
-    ch = (gy.max() + 1 - Y0) / (cells[3] - cells[1])
-    r = max(1, int(min(cw, ch) / 4))
-
-    painted = alpha & (gen[..., :3] != key).any(-1)
-
-    def at_cell(x, y):
-        cx = int(X0 + (x - cells[0] + 0.5 + at[0]) * cw)
-        cy = int(Y0 + (y - cells[1] + 0.5 + at[1]) * ch)
-        region = np.s_[max(0, cy - r):cy + r + 1, max(0, cx - r):cx + r + 1]
-        blk = gen[region]
-        ok = painted[region]
-        return np.median(blk[ok][:, :3], 0) if ok.sum() * 2 > ok.size else None
-    return at_cell
-
-
-def take_drawn(out, rig, slots, images, name, line, guides=None):
-    """--take-drawn NAME: the image model's draw/NAME.png laid back on the grid (the best of small shifts), each cell
-    snapped to the nearest colour the part shows; kept only when DRAW_MATCH of the part's shown cells come back as
-    they are, and then only its hidden cells change, so the picture stays. Writes parts/<part>.json and
-    draw/NAME.take.json. {part, match, cells, ok}."""
-    draw = out / "draw"
-    meta = read(draw / f"{name}.in.json", None)
-    if meta is None or not (draw / f"{name}.png").exists():
-        raise ValueError(f"draw/{name}.in.json과 draw/{name}.png가 필요합니다(--draw-hidden 뒤 그림 생성)")
-    i = [s["part"] for s in slots].index(meta["part"])
-    img = images[i]
-    hid = hidden_of(images)[i]
-    shown = (img[..., 3] > 0) & ~hid
-    if guides is not None:
-        hid &= guides.allowed[i]
-    if drawing_digest(img, hid, guides) != meta.get("shapeSha256"):
-        changed = "모양, 울타리 또는 부위 순서가" if guides is not None else "모양이"
-        raise ValueError(f"{meta['part']}의 {changed} {name}을 준비한 뒤 바뀌었습니다. draw-hidden을 다시 실행해 주세요.")
-    if not shown.any():
-        raise ValueError(f"{meta['part']}에서 드러난 칸을 찾을 수 없습니다.")
-    pal = np.unique(img[shown][:, :3], axis=0).astype(int)
-    if line is not None:
-        pal = np.unique(np.vstack([pal, [line]]), axis=0)
-    with Image.open(draw / f"{name}.png") as image:
-        gen = np.array(image.convert("RGBA"))
-
-    def snapped(c):
-        return None if c is None else pal[np.argmin(((pal - c) ** 2).sum(1))]
-    best = None
-    for dx in (-0.25, 0, 0.25):
-        for dy in (-0.25, 0, 0.25):
-            at_cell = drawn_cells(gen, meta["cells"], (dx, dy), DRAW_KEYS[meta["key"]])
-            same = sum(1 for y, x in zip(*np.nonzero(shown)) if (c := snapped(at_cell(x, y))) is not None and (c == img[y, x, :3]).all())
-            if best is None or same > best[0]:
-                best = (same, at_cell)
-    match = best[0] / max(1, int(shown.sum()))
-    result = {"part": meta["part"], "match": round(match, 3), "cells": 0, "ok": match >= DRAW_MATCH}
-    if result["ok"]:
-        new = img.copy()
-        for y, x in zip(*np.nonzero(hid)):
-            c = snapped(best[1](x, y))
-            if c is not None and (c != new[y, x, :3]).any():
-                new[y, x, :3] = c
-                result["cells"] += 1
-        sym = {v: k for k, v in rig["symbols"].items() if v}
-        replace_bytes(out / "parts" / f"{meta['part']}.json", part_text(new, sym).encode("utf-8"))
-    write_json(draw / f"{name}.take.json", result)
-    return result

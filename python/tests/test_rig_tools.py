@@ -161,53 +161,6 @@ class RigToolsTest(unittest.TestCase):
             x, y = tile["dither"][0]
             self.assertEqual(tile["rows"][y][x], "b")
 
-    def test_hidden_draw_only_writes_painted_cells_under_another_part(self):
-        drawn = self.run_tool("split", "draw-hidden", "drawn", base="base.png", rig=".", parts=["torso"])
-        self.assertEqual(len(drawn["draw"]), 1)
-        name = drawn["draw"][0]["name"]
-        metadata = f"drawn/draw/{name}.in.json"
-        keyed = f"drawn/draw/{name}.in.png"
-        taken = self.run_tool("split", "take-drawn", "untouched", base="base.png", rig=".", name=name,
-                              metadata=metadata, candidate=keyed)
-        self.assertEqual(taken["take"]["cells"], 0)
-        with Image.open(self.root / keyed) as source:
-            cells = np.array(source)
-            key = next(p for p in cells.reshape(-1, 4) if p[3] and tuple(p) not in COLORS.values())
-            cells[(cells == key).all(-1)] = COLORS["a"]
-            Image.fromarray(cells).save(self.root / "painted.png")
-        taken = self.run_tool("split", "take-drawn", "taken", base="base.png", rig=".", name=name,
-                              metadata=metadata, candidate="painted.png")
-        self.assertEqual(taken["take"]["cells"], 2)
-        self.assertEqual(self.read("taken/parts/torso.json")["rows"][1], "abbaa")
-        self.assertEqual(self.read("parts/torso.json"), self.parts["torso"])
-        self.run_tool("split", "review", "reviewed", base="base.png", rig="taken")
-        with Image.open(self.root / "reviewed/recompose.png") as actual:
-            self.assertEqual(actual.tobytes(), self.base.tobytes())
-
-    def test_hidden_draw_adds_the_model_outline_when_there_is_a_model(self):
-        plain = self.run_tool("split", "draw-hidden", "plain", base="base.png", rig=".", parts=["torso"])
-        name = plain["draw"][0]["name"]
-        self.assertFalse((self.root / f"plain/draw/{name}.shape.png").exists())
-        outline = [[x, y] for y in range(2, 6) for x in range(2, 9)]
-        self.write("model.json", {"parts": ["torso"], "mask": [[-1] * 11 for _ in range(9)], "silhouettes": {"torso": outline}})
-        drawn = self.run_tool("split", "draw-hidden", "drawn", base="base.png", rig=".", parts=["torso"])
-        name = drawn["draw"][0]["name"]
-        with Image.open(self.root / f"drawn/draw/{name}.in.png") as keyed, \
-                Image.open(self.root / f"drawn/draw/{name}.shape.png") as shape:
-            self.assertEqual(shape.size, keyed.size)
-            grey = (np.array(shape)[..., :3] == 150).all(-1)
-            self.assertTrue(grey.any())
-        self.assertIn("The third image", self.read(f"drawn/draw/{name}.in.json")["prompt"])
-
-    def test_rig_draw_hidden_hands_over_the_model_outline_with_its_prompt(self):
-        # M29 (M27 A ⑤): the prompt named a third image that rig.py never handed over, so the app wrote "null".
-        outline = [[x, y] for y in range(2, 6) for x in range(2, 9)]
-        self.write("model.json", {"parts": ["torso"], "mask": [[-1] * 11 for _ in range(9)], "silhouettes": {"torso": outline}})
-        files = run_rig(self, self.root, "draw-hidden", parts=["torso"])
-        name = next(f[len("draw/"):-len(".in.png")] for f in files if f.endswith(".in.png"))
-        self.assertIn("The third image", (self.root / f"out/draw/{name}.prompt.txt").read_text(encoding="utf-8"))
-        self.assertIn(f"draw/{name}.shape.png", files)
-
     def test_fill_hidden_gives_an_empty_part_the_model_outline_under_the_parts_in_front(self):
         """M10c review 4: a part the cut left empty (a far upper arm behind the torso) gets the model's outline of it
         where the parts in front hide it, so it is not an empty part; the picture stays the same."""

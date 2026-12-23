@@ -1,177 +1,99 @@
-import { drawingLimit } from '../ai/drawingLimit'
-import { resolvePoseRigInputs } from './taskInputs'
-import { lstat, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+/** W166: the cells of a part that other parts hide, painted on the character's own grid. Only those cells are taken. */
+import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { applyValueChange, isValueChange } from '../edits'
-import { asBool, asRecord } from '../json'
-import { hashJson } from '../hash'
-import { hiddenCells, paintShape } from '../methods/pixel/rigChanges'
-import { rigDrawOrder } from '../methods/pixel/render'
-import type { RigFolderPart } from '../methods/pixel/rigFolder'
-import { rowsToImage, writeRigFolder } from '../methods/pixel/rigFolderIo'
-import { decodePng, encodePng, pixelAt } from '../png'
-import { writeJsonAtomic } from '../fsx'
-import { rigCutModel } from '../methods/pixel/mannequinRig'
-import { documentHash } from '../stage'
+import { bodyPartNames, stageBody } from '../../shared/bodyWords'
+import { opaqueBox } from '../../shared/mannequinHandles'
+import { partLabel } from '../../shared/partNames'
+import type { PixelDocument } from '../methods/pixel/document'
+import { resize } from '../methods/paint/runPixels'
+import { blankImage, decodePng, encodePng, paste, pixelAt, setPixel, type Rgba } from '../png'
+import { asLetters, onGrey } from './directDraw'
 import { body } from './pictures'
-import { rigFileName, runRigPython, writeRigInputs } from './rigPython'
-import { rigLayer, setupInputs } from './rigStages'
+import { assertRigRunGuides, coveredCells, redrawRigPicture, setupPart, shapeImage } from './rigRedraw'
 import { assertStageInputs, type PreparedStageRun } from './runs'
-import { assertRigRunGuides, rigDrawing, rigRunGuideHash } from './rigRedraw'
+import { measureStills, prepareStills, stillZoom, type Still, type StillJob } from './stillDraw'
 
-async function drawingInputs(prepared: PreparedStageRun, folder: string) {
-  const { asset, task, baseDocument, resourceRoot, pythonPath } = prepared
-  const layer = baseDocument && rigLayer(baseDocument)
-  if (!baseDocument || !layer || task.kind !== 'stage' || task.rig?.job !== 'draw-hidden') throw new Error('가려진 곳을 그릴 부위 작업본이 없습니다')
-  const { parts } = task.rig
-  const guideHash = rigRunGuideHash(prepared)
-  const frameId = baseDocument.frames[0].id
-  const ctx = { blobs: asset.blobs }
-  const files = await writeRigFolder(baseDocument, layer, ctx, { char: asset.meta.name, frameId, moves: layer.moves ?? [] })
-  const allowed = new Map<string, Set<string>>()
-  if (guideHash) {
-    const placements = rigDrawOrder(layer.parts.map(({ id }) => id), layer.frames[frameId] ?? [])
-    const rank = new Map(placements.map(({ partId }, index) => [partId, index]))
-    files.rig.slots.sort((a, b) => (rank.get(a.name) ?? placements.length) - (rank.get(b.name) ?? placements.length))
-    for (const { partId, shapeId, x: left, y: top } of placements) {
-      if (!parts.includes(partId)) continue
-      const part = files.parts[partId]
-      const [hidden, covered] = await Promise.all([
-        hiddenCells(baseDocument, ctx, layer, frameId, shapeId),
-        hiddenCells(baseDocument, ctx, layer, frameId, shapeId, false)
-      ])
-      const editable = new Set<string>()
-      // The Python recipe keys every covered, painted pixel in its input. Mask out protected ink in this temporary
-      // copy. It is already covered, so its removal leaves the front owner and the visible composite in place.
-      part.rows = part.rows.map((row, y) => [...row].map((symbol, x) => {
-        if (symbol === '.') return symbol
-        const key = `${part.at[0] + x - left},${part.at[1] + y - top}`
-        if (hidden.has(key)) editable.add(key)
-        return covered.has(key) && !hidden.has(key) ? '.' : symbol
-      }).join(''))
-      if (part.dither) part.dither = part.dither.filter(([x, y]) => part.rows[y]?.[x] !== '.')
-      allowed.set(partId, editable)
+/** The cells to paint, in the picture shown to the AI: `must` was a cell of the part, `may` was not. */
+const FILL = { must: '#ff5fd7', may: '#5fd7ff' }
+
+async function partsJob({ asset, baseDocument, task, ctx }: PreparedStageRun) {
+  if (!baseDocument || task.kind !== 'stage' || !task.rig) throw new Error('가려진 곳을 그릴 부위 작업본이 없습니다')
+  const { job, parts: ids } = task.rig
+  const filled = job === 'draw-hidden'
+  const names = bodyPartNames(stageBody(asset.meta))
+  const zoom = stillZoom(baseDocument)
+  const parts = await Promise.all(ids.map(async (id) => {
+    const part = setupPart(baseDocument, id)
+    const shown = blankImage(baseDocument.width, baseDocument.height)
+    paste(shown, await shapeImage(asset, part), part.place.x, part.place.y)
+    const guide: Rgba = structuredClone(shown)
+    const fill = new Map<string, keyof typeof FILL>()
+    for (const cell of await coveredCells(asset, baseDocument, part, ctx.id)) {
+      const [x, y] = [part.place.x + cell.x, part.place.y + cell.y]
+      const kind = pixelAt(shown, x, y) ? 'must' : 'may'
+      if (filled && kind === 'may') continue
+      fill.set(`${x},${y}`, kind)
+      setPixel(shown, x, y, null)
+      setPixel(guide, x, y, FILL[kind])
     }
-  }
-  const { setup, model } = await (prepared.pose ? resolvePoseRigInputs(asset, prepared.ctx.id, prepared.pose.source) : setupInputs(prepared))
-  const picture = await body(asset, setup)
-  await writeRigInputs(folder, files, guideHash ? layer.guides : undefined)
-  await writeFile(join(folder, 'base.png'), encodePng(picture))
-  if (model) await writeJsonAtomic(join(folder, 'model.json'), rigCutModel(model, picture, layer.skeleton))
-  const hash = documentHash(baseDocument)
-  const source = guideHash ? hashJson({ document: hash, guideHash }) : hash
-  const options = { resourceRoot, pythonPath }
-  const result = await runRigPython(folder, 'draw-hidden', source, options, { parts })
-  const names = parts.map((id) => ({ id, name: `${rigFileName(id)}-v1` }))
-  for (const { id, name } of names) {
-    if (!result.files.includes(`draw/${name}.in.png`)) throw new Error(`${id}에는 현재 그림 AI로 채울 가려진 칸이 없습니다`)
-  }
-  return { baseDocument, layer, frameId, ctx, files, source, options, result, names, allowed, guideHash }
-}
-
-async function withDrawingInputs<T>(prepared: PreparedStageRun, use: (folder: string, inputs: Awaited<ReturnType<typeof drawingInputs>>) => Promise<T>) {
-  const folder = await mkdtemp(join(tmpdir(), 'aixel-draw-hidden-'))
-  try {
-    return await use(folder, await drawingInputs(prepared, folder))
-  } finally {
-    await rm(folder, { recursive: true, force: true })
-  }
+    const name = partLabel(id, names)
+    if (!fill.size) throw new Error(`${name}에는 채울 가려진 칸이 없습니다`)
+    return { id, name, shown, fill, limit: opaqueBox(guide)!, guide: onGrey(resize(guide, guide.width * zoom, guide.height * zoom, true)) }
+  }))
+  const still = ({ id, name, shown, fill, limit, guide }: (typeof parts)[number]): Still => ({
+    id, name, limit, guide, floats: true,
+    check(image) {
+      let changed = 0, empty = 0
+      for (let y = 0; y < image.height; y++) for (let x = 0; x < image.width; x++) {
+        const kind = fill.get(`${x},${y}`), cell = pixelAt(image, x, y)
+        if (!kind && cell !== pixelAt(shown, x, y)) changed++
+        if (kind === 'must' && !cell) empty++
+      }
+      return [...(changed ? [`채울 칸이 아닌데 바뀐 칸 ${changed}개`] : []), ...(empty ? [`채우지 않은 칸 ${empty}개`] : [])]
+    }
+  })
+  return { parts, filled, job: { base: await body(asset, baseDocument), palette: baseDocument.palette, zoom, stills: parts.map(still) } satisfies StillJob }
 }
 
 export async function prepareRigDraw(prepared: PreparedStageRun, dir: string) {
   await assertRigRunGuides(prepared)
-  return withDrawingInputs(prepared, async (_folder, { result, names }) => {
-    const whole = join(dir, 'reference-00.png')
-    const images = [whole]
-    await writeFile(whole, await result.read('draw/whole.png'))
-    const instructions = []
-    for (const [index, { name }] of names.entries()) {
-      const file = `reference-0${index + 1}.png`
-      const path = join(dir, file)
-      images.push(path)
-      await writeFile(path, await result.read(`draw/${name}.in.png`))
-      const shape = result.files.includes(`draw/${name}.shape.png`) ? `reference-0${index + 1}-shape.png` : null
-      if (shape) {
-        images.push(join(dir, shape))
-        await writeFile(join(dir, shape), await result.read(`draw/${name}.shape.png`))
-      }
-      const text = (await result.read(`draw/${name}.prompt.txt`)).toString('utf8')
-        .replace('The first image', `The image in ${file}`).replace('The second image', 'The image in reference-00.png')
-      // M29: the outline sentence goes only with its picture (the AI read "The image in null" and drew without it).
-      const prompt = shape ? text.replace('The third image', `The image in ${shape}`) : text.replace(/\s*The third image[\s\S]*$/, '')
-      const seeShape = shape ? ` ${shape}는 모형에서 이 부위만 그린 실루엣(같은 크기, 같은 자리)이니 가려진 곳의 모양을 맞추는 데 쓰세요.` : ''
-      instructions.push(`${file}에서 부위만 손질하고 reference-00.png는 캐릭터 전체를 보는 데 쓰세요.${seeShape} 결과는 out/candidate-${index + 1}.png로 저장하세요.\n${prompt}`)
-    }
-    instructions.push(drawingLimit(names.length))
-    const prompt = instructions.join('\n\n')
-    await writeFile(join(dir, 'prompt.txt'), prompt)
-    await mkdir(join(dir, 'out'), { recursive: true })
-    return rigDrawing(prepared, dir, prompt, images, names.length)
+  const { parts, job } = await partsJob(prepared)
+  await mkdir(join(dir, 'out'), { recursive: true })
+  const given = await Promise.all(parts.map(async ({ name, shown, fill, limit }, i) => {
+    const file = `part-${i + 1}`
+    await writeFile(join(dir, `${file}.png`), encodePng(shown))
+    await writeFile(join(dir, `${file}.txt`), asLetters(shown, limit, (x, y) => ({ must: '#', may: '+' })[fill.get(`${x},${y}`)!]))
+    const may = [...fill.values()].includes('may')
+    return `${file}.png: ${name}에서 보이는 칸만 남긴 것입니다. ${file}.txt는 그것을 칸마다 글자로 적은 것이고 #이 채울 칸입니다.${
+      may ? ' +는 부위가 거기까지 뻗을 때만 채우는 칸입니다.' : ''} pose-${i + 1}.png는 ${job.zoom}배로 확대한 것이고 분홍이 #${may ? ', 하늘색이 +' : ''}입니다.`
+  }))
+  return prepareStills(dir, job, prepared, {
+    request: `「${prepared.asset.meta.name}」을 부위로 나눈 그림에서, 앞에 놓인 부위에 가려진 칸을 채웁니다.`,
+    base: '부위를 모두 합친 캐릭터', rules: ['부위'], given,
+    compare: '채우지 않은 칸, 바뀐 칸, 보이는 곳에서 끊긴 무늬와 명암, 앞 부위가 있던 자리에 남은 선'
   })
 }
 
-export async function completeRigDraw(prepared: PreparedStageRun, dir: string, guard: () => void, note?: (message: string) => void) {
+export async function completeRigDraw(prepared: PreparedStageRun, dir: string, guard: () => void, note?: (message: string) => void): Promise<PixelDocument> {
   guard()
   await assertStageInputs(prepared)
   await assertRigRunGuides(prepared)
-  return withDrawingInputs(prepared, async (folder, { baseDocument, layer, frameId, ctx, files, source, options, result, names, allowed, guideHash }) => {
-    // Recreate the recipe outside the provider's writable folder. Only the candidate PNGs come back from there.
-    const draw = join(folder, 'draw')
-    await mkdir(draw)
-    for (const { name } of names) await writeFile(join(draw, `${name}.in.json`), await result.read(`draw/${name}.in.json`))
-    const out = join(await realpath(dir), 'out')
-    let document = baseDocument
-    const rejected: string[] = []
-    for (const [index, { id, name }] of names.entries()) {
-      guard()
-      const candidate = join(out, `candidate-${index + 1}.png`)
-      let filled: RigFolderPart
-      try {
-        const info = await lstat(candidate).catch(() => null)
-        if (!info?.isFile() || info.size > 32 * 1024 * 1024 || await realpath(candidate) !== candidate) {
-          throw new Error('후보 PNG가 없거나 읽을 수 있는 크기를 넘었습니다.')
-        }
-        await writeFile(join(draw, `${name}.png`), await readFile(candidate))
-        const taken = await runRigPython(folder, 'take-drawn', source, options, { name })
-        const report = asRecord(await taken.json(`draw/${name}.take.json`), '가려진 곳 채움 결과')
-        if (report.part !== id || !asBool(report.ok, '보이는 칸 일치 여부')) {
-          throw new Error('후보가 보이는 칸과 85% 이상 일치하지 않습니다.')
-        }
-        filled = await taken.json(`parts/${id}.json`) as RigFolderPart
-      } catch (error) {
-        guard()
-        const message = `${id} 제외. ${error instanceof Error ? error.message : String(error)}`
-        rejected.push(message)
-        note?.(message)
-        continue
-      }
-      const placement = layer.frames[frameId]?.find(({ partId }) => partId === id)
-      const shape = layer.shapes.find(({ id: shapeId }) => shapeId === placement?.shapeId)
-      if (!placement || !shape) throw new Error(`${id}의 기준 모양을 찾을 수 없습니다`)
-      const before = decodePng(await ctx.blobs.get(shape.image))
-      const after = rowsToImage(filled.rows, files.rig.symbols, id)
-      const changes = []
-      const editable = allowed.get(id)
-      for (let y = 0; y < before.height; y++) {
-        for (let x = 0; x < before.width; x++) {
-          if (editable && !editable.has(`${x},${y}`)) continue
-          const ax = x + placement.x - filled.at[0], ay = y + placement.y - filled.at[1]
-          const old = pixelAt(before, x, y)
-          const color = ax < 0 || ay < 0 || ax >= after.width || ay >= after.height ? null : pixelAt(after, ax, ay)
-          if (old !== color) changes.push({ x, y, before: old, after: color })
-        }
-      }
-      if (changes.length) {
-        const edits = await paintShape(document, ctx, layer.id, shape.id, changes, {
-          mode: 'setup', setupFrameId: frameId, guideState: { stageId: prepared.ctx.id, appliedGuideHash: guideHash }
-        })
-        document = edits.filter(isValueChange).reduce((doc, edit) => applyValueChange(doc, edit, 'forward'), document)
-      }
-    }
-    if (rejected.length === names.length) throw new Error(rejected.join(' '))
-    await assertRigRunGuides(prepared)
+  const { parts, filled, job } = await partsJob(prepared)
+  let document = prepared.baseDocument!
+  const rejected: string[] = []
+  for (const [i, { png, wrong }] of (await measureStills(dir, job, prepared)).entries()) {
     guard()
-    return document
-  })
+    const { id, name } = parts[i]
+    if (!png) {
+      rejected.push(`${name} 제외. ${wrong.join(', ')}`)
+      note?.(rejected.at(-1)!)
+      continue
+    }
+    if (wrong.length) note?.(`${name} · ${wrong.join(' / ')}. 채울 칸만 받았습니다.`)
+    document = await redrawRigPicture(prepared.asset, document, id, decodePng(png), prepared.ctx.id, filled)
+  }
+  if (rejected.length === parts.length) throw new Error(rejected.join(' '))
+  await assertRigRunGuides(prepared)
+  guard()
+  return document
 }

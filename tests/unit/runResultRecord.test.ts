@@ -10,7 +10,7 @@ import { importPicture } from '../../src/core/importPicture'
 import type { CellsChange } from '../../src/core/methods/pixel/cells'
 import { parsePixelDocument, type PixelDocument, type RigPartLayer } from '../../src/core/methods/pixel/document'
 import { paintDocumentFromPng, storePaintTile } from '../../src/core/methods/paint/tiles'
-import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { blankImage, encodePng, paste, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { createCharacter } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
@@ -32,9 +32,9 @@ afterEach(async () => {
   await Promise.all(runners.splice(0).map((runner) => runner.stopAll('시험 끝')))
 })
 
-async function cliProgram(output?: string): Promise<string> {
+async function cliProgram(output?: string, name = 'candidate-1.png'): Promise<string> {
   const program = join(await tempDir(), 'run-fixture')
-  const draw = output ? `require('node:fs').copyFileSync(${JSON.stringify(output)}, 'out/candidate-1.png')\n` : ''
+  const draw = output ? `require('node:fs').copyFileSync(${JSON.stringify(output)}, 'out/${name}')\n` : ''
   await writeFile(program, `#!/usr/bin/env node\n${draw}console.log('{"type":"turn.completed"}')\n`, { mode: 0o755 })
   return program
 }
@@ -307,8 +307,10 @@ describe('부위 작업 결과 (M29)', () => {
     setPixel(picture, 0, 0, DARK)
     setPixel(picture, 0, 1, DARK)
     const output = join(await tempDir(), 'drawn.png')
-    await writeFile(output, encodePng(picture))
-    const runner = runnerFor(stagesBridge(async () => ({}), () => {}), await cliProgram(output))
+    const canvas = blankImage(6, 6)
+    paste(canvas, picture, 1, 1)
+    await writeFile(output, encodePng(canvas))
+    const runner = runnerFor(stagesBridge(async () => ({}), () => {}), await cliProgram(output, 'cut-1.png'))
     const request: RunStartRequest = { target, worker: CLI, task: { kind: 'stage', rig: { job: 'redraw-part', parts: ['arm'] } },
       seenDraftHash: documentHash(document) }
     const invalid = await runner.start({ ...request, task: { kind: 'stage', rig: { job: 'redraw-part', parts: ['arm', 'torso'] } } })

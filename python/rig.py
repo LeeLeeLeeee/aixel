@@ -96,46 +96,6 @@ def fill_hidden(root, out, scratch, _args):
     (review / "checks.json").replace(out / "checks.json")
 
 
-def draw_hidden(root, out, scratch, args):
-    staging = work(scratch, "drawing")
-    previous = staging / "draw"
-    previous.mkdir()
-    existing = set()
-    for path in (root / "draw").glob("*.in.png"):
-        if path.is_file():
-            existing.add(path.name)
-            (previous / path.name).touch()
-    recipe = split.parts_draw({**BASE, **({"parts": args["parts"]} if "parts" in args else {})}, root, staging)
-    target = out / "draw"
-    target.mkdir()
-    (previous / "whole.png").replace(target / "whole.png")
-    for row in recipe["draw"]:
-        name = row["name"]
-        png = f"{name}.in.png"
-        if png in existing:
-            raise ValueError(f"이미 만든 가려진 곳 그림입니다: {name}")
-        (previous / png).replace(target / png)
-        meta = f"{name}.in.json"
-        (previous / meta).replace(target / meta)
-        # M29: the model's outline of the part, which the prompt names as the third image.
-        shape = previous / f"{name}.shape.png"
-        if shape.is_file():
-            shape.replace(target / shape.name)
-        (target / f"{name}.prompt.txt").write_text(read_json(target / meta)["prompt"], encoding="utf-8")
-
-
-def take_drawn(root, out, scratch, args):
-    name = part_name(args.get("name"))
-    taken = work(scratch, "taken")
-    result = split.parts_take({**BASE, "name": name, "candidate": f"draw/{name}.png",
-                               "metadata": f"draw/{name}.in.json"}, root, taken)["take"]
-    path = f'parts/{part_name(result["part"])}.json'
-    (out / "parts").mkdir()
-    (out / "draw").mkdir()
-    (taken / path).replace(out / path)
-    write_json(out / "draw" / f"{name}.take.json", result)
-
-
 LOOK_PROMPT = """첫 그림은 픽셀 캐릭터입니다. 둘째 그림은 이 캐릭터를 애니메이션용 부위로 나눈 뒤 부위를 하나씩 떼어 놓은 것입니다(회색 그림자가 전체 몸, 칸 위 글자가 부위 이름입니다. arm=팔, leg=다리, up=위쪽(위팔·허벅지), lo=아래쪽(아래팔·정강이), far=그림에서 먼 쪽, near=그림에서 가까운 쪽, l=캐릭터의 왼쪽, r=캐릭터의 오른쪽, hand=손, foot=발, pelvis=골반, torso=몸통, neck=목, head=머리, 그 밖의 이름은 그대로 읽습니다).
 셋째 그림이 있으면 팔다리마다 관절을 크게 꺾어 본 전신을 보여 줍니다. 한 줄이 한 팔다리이고(줄 위 글자가 그 팔다리 이름), 왼쪽부터 원래 자세, 앞으로 60°, 뒤로 45°, 가운데 관절 60° 굽힘, 위로 들기입니다.
 볼 부위: {parts}
@@ -294,7 +254,7 @@ def turn(root, out, _scratch, args):
 
 
 MODE_NAMES = {"propose": "관절 제안", "joints": "관절 확인", "recut": "부위 나누기", "fill-hidden": "가려진 곳 채우기",
-              "draw-hidden": "가려진 곳 그리기", "take-drawn": "그린 곳 받기", "look-input": "부위 검토 준비",
+              "look-input": "부위 검토 준비",
               "plan": "자세 계획 검사", "build": "리그 컷 짓기", "inspect": "리그 컷 검사", "outline": "외곽선 정리",
               "direction-check": "방향 그림 검사", "turn": "돌려 보기"}
 
@@ -315,7 +275,7 @@ def plain_failure(mode, error):
 
 
 MODES = {"propose": propose, "joints": joints, "recut": recut, "fill-hidden": fill_hidden,
-         "draw-hidden": draw_hidden, "take-drawn": take_drawn, "look-input": look_input,
+         "look-input": look_input,
          "plan": rig_partrig.plan, "build": rig_partrig.build, "inspect": rig_partrig.inspect, "outline": rig_partrig.outline,
          "direction-check": direction_check, "turn": turn}
 

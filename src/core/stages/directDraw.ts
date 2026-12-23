@@ -17,7 +17,7 @@ import type { PixelDocument } from '../methods/pixel/document'
 import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
 import { resize } from '../methods/paint/runPixels'
 import { opaqueBox } from '../../shared/mannequinHandles'
-import { blankImage, decodePng, encodePng, pixelAt, setPixel, type Rgba } from '../png'
+import { blankImage, decodePng, encodePng, paste, pixelAt, setPixel, type Rgba } from '../png'
 import { fill, lookCommand } from './drawCode'
 import { findMotions, sameSource, type MotionSettings } from './motions'
 import { celKey, PLAN_RESULT_TEXT, type PlanCheckFile } from './plannedMotion'
@@ -72,24 +72,30 @@ async function writeBase(folder: string, base: Rgba): Promise<{ zoom: number; bo
   if (!own) return null
   const box = { left: Math.max(0, own.left - 2), right: Math.min(base.width - 1, own.right + 2), top: Math.max(0, own.top - 2), bottom: Math.min(base.height - 1, own.bottom + 2) }
   const crop = blankImage(box.right - box.left + 1, box.bottom - box.top + 1)
+  paste(crop, base, -box.left, -box.top)
+  const zoom = Math.max(4, Math.min(20, Math.floor(1000 / Math.max(crop.width, crop.height))))
+  await writeFile(join(folder, 'base-big.png'), encodePng(onGrey(resize(crop, crop.width * zoom, crop.height * zoom, true))))
+  await writeFile(join(folder, 'base.txt'), asLetters(base, box))
+  return { zoom, box }
+}
+
+/** The picture cell by cell, a letter for each colour. `mark`: the sign of a cell that is something else than its colour. */
+export function asLetters(image: Rgba, box: Edges, mark?: (x: number, y: number) => string | undefined): string {
   const colors = new Map<string, string>()
   const lines: string[] = []
-  for (let y = 0; y < crop.height; y++) {
+  for (let y = box.top; y <= box.bottom; y++) {
     let line = ''
-    for (let x = 0; x < crop.width; x++) {
-      const cell = pixelAt(base, box.left + x, box.top + y)
-      if (!cell) { line += '.'; continue }
-      setPixel(crop, x, y, cell)
-      const color = hex(cell)
+    for (let x = box.left; x <= box.right; x++) {
+      const cell = pixelAt(image, x, y)
+      const color = cell && hex(cell)
+      const sign = mark?.(x, y)
+      if (sign || !color) { line += sign ?? '.'; continue }
       if (!colors.has(color)) colors.set(color, String.fromCodePoint((colors.size < 26 ? 97 : 65 - 26) + colors.size))
       line += colors.get(color)
     }
-    lines.push(`${String(box.top + y).padStart(3)} ${line}`)
+    lines.push(`${String(y).padStart(3)} ${line}`)
   }
-  const zoom = Math.max(4, Math.min(20, Math.floor(1000 / Math.max(crop.width, crop.height))))
-  await writeFile(join(folder, 'base-big.png'), encodePng(onGrey(resize(crop, crop.width * zoom, crop.height * zoom, true))))
-  await writeFile(join(folder, 'base.txt'), `첫 글자 열은 x=${box.left}\n${[...colors].map(([color, letter]) => `${letter} ${color}`).join('\n')}\n\n${lines.join('\n')}\n`)
-  return { zoom, box }
+  return `첫 글자 열은 x=${box.left}\n${[...colors].map(([color, letter]) => `${letter} ${color}`).join('\n')}\n\n${lines.join('\n')}\n`
 }
 
 const GREY = [200, 200, 208, 255] as const

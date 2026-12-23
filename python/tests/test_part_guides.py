@@ -18,7 +18,7 @@ from split_pkg import segment
 from split_pkg.flex_review import flex
 from split_pkg.geometry import part_text
 from split_pkg.guides import GuideStop, load_guides
-from split_pkg.hidden_fill import DRAW_KEYS, complete, hidden_of, whole
+from split_pkg.hidden_fill import complete, hidden_of, whole
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 REQUEST = {"base": "base.png", "skeleton": "rig.json"}
@@ -384,59 +384,6 @@ def test_held_piece_uses_the_next_touching_hand_for_pixels_outside_first_guide()
     segment.held_pieces(owner, skeleton, slots, np.zeros_like(owner, bool), np.zeros_like(allow), allow)
     assert (owner[4:7, 6:8] == 2).all()
     assert (owner[4:7, 8:10] == 1).all()
-
-
-@pytest.mark.parametrize("change", ["guide", "order"])
-def test_draw_and_take_limit_hidden_pixels_and_reject_a_stale_recipe(tmp_path, change):
-    skeleton = quadruped()
-    write_json(tmp_path / "rig.json", skeleton)
-    images = [np.zeros((16, 20, 4), np.uint8) for _ in skeleton["slots"]]
-    images[2][4:10, 3:12] = COLOUR
-    images[2][4, 3] = FRONT
-    images[3][6, 7:9] = FRONT
-    (tmp_path / "parts").mkdir()
-    for slot, image in zip(skeleton["slots"], images):
-        (tmp_path / "parts" / f"{slot['part']}.json").write_text(
-            part_text(image, {v: k for k, v in skeleton["symbols"].items() if v}), encoding="utf-8")
-    base = images[2].copy()
-    base[6, 7:9] = FRONT
-    Image.fromarray(base).save(tmp_path / "base.png")
-    limit = np.ones(base.shape[:2], bool)
-    limit[6, 8] = False
-    write_guides(tmp_path, ("몸통", ["torso"], limit))
-    recipe = tmp_path / "recipe"
-    recipe.mkdir()
-    request = {"base": "base.png", "rig": ".", "parts": ["torso"]}
-    rows = split.parts_draw(request, tmp_path, recipe)["draw"]
-    name = rows[0]["name"]
-    meta = f"recipe/draw/{name}.in.json"
-    key = (*DRAW_KEYS[read_json(tmp_path / meta)["key"]], 255)
-    with Image.open(recipe / f"draw/{name}.in.png") as image:
-        pixels = np.array(image)
-    assert rows[0]["hidden"] == 1
-    assert (pixels == key).all(-1).sum() == 64
-    # Simulate the image model also repainting the stale hidden pixel beyond the fence.
-    pixels[32:40, 48:64] = FRONT
-    Image.fromarray(pixels).save(tmp_path / "candidate.png")
-    apply = {**request, "name": name, "metadata": meta, "candidate": "candidate.png"}
-    out = tmp_path / "filled"
-    out.mkdir()
-    report = split.parts_take(apply, tmp_path, out)["take"]
-    assert report["ok"] and report["cells"] == 1
-    _, parts = rig2d.load(out)
-    _, filled = split.layout(skeleton, parts)
-    assert filled[2][6, 7:9].tolist() == [list(FRONT), list(COLOUR)]
-    # Keep the image and its editable mask identical while changing the recipe's inputs.
-    if change == "guide":
-        limit[0, 0] = False
-        write_guides(tmp_path, ("몸통", ["torso"], limit))
-    else:
-        skeleton["slots"][:2] = reversed(skeleton["slots"][:2])
-        write_json(tmp_path / "rig.json", skeleton)
-    stale = tmp_path / "stale"
-    stale.mkdir()
-    with pytest.raises(ValueError, match="바뀌었습니다"):
-        split.parts_take(apply, tmp_path, stale)
 
 
 def test_guide_stop_lists_each_short_status():

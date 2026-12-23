@@ -17,14 +17,14 @@ import { rigScope, scopeProblem } from '../../src/core/methods/pixel/rigScope'
 import { BODY_KINDS, renderFrame, rigDrawOrder } from '../../src/core/methods/pixel/render'
 import { createAiDraft, openAiDraft, takeRun } from '../../src/core/aiDraft'
 import type { EditChange } from '../../src/core/edits'
-import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
+import { blankImage, decodePng, encodePng, paste, pixelAt, setPixel, type Rgba } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { EditorSession, type RigTurner } from '../../src/main/editorService'
 import { readCharacterSpec, stageContext } from '../../src/core/stages/character'
 import { listCharacterTodos } from '../../src/core/stages/characterTodos'
 import { completeRigDraw, prepareRigDraw } from '../../src/core/stages/rigDraw'
 import { rigCheck } from '../../src/core/stages/rigStages'
-import { compareRigRedraw, completeRigRedraw, prepareRigRedraw, redrawRigPicture, takeRigRedraw } from '../../src/core/stages/rigRedraw'
+import { compareRigRedraw, redrawRigPicture, takeRigRedraw } from '../../src/core/stages/rigRedraw'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import type { PreparedStageRun } from '../../src/core/stages/runs'
 import { countPartEdits, keepHiddenPartEdits, keepSomeHiddenPartEdits } from '../../src/core/stages/partEdits'
@@ -110,6 +110,13 @@ async function rigAsset(stageId: string, partRig: string | null, rig = rigJson()
   const stage = new StageStore<PixelDocument>(asset, stageId)
   await stage.createDraft(doc, 'tool:test')
   return { lib, assetId, stage }
+}
+
+/** The part's picture where it stands on the character's canvas, as the picture AI paints it. */
+function onBody(document: PixelDocument, picture: Rgba, x: number, y: number): Rgba {
+  const canvas = blankImage(document.width, document.height)
+  paste(canvas, picture, x, y)
+  return canvas
 }
 
 async function guidedAsset(torso = PARTS.torso, arm = PARTS.arm_near_up) {
@@ -330,7 +337,7 @@ it('다시 그린 그림에서 울타리 밖 칸을 버리고 울타리가 바�
   const candidate = decodePng(await ctx.blobs.get(shape.image))
   setPixel(candidate, 1, 2, RED)
   setPixel(candidate, 1, 3, RED)
-  const proposed = await redrawRigPicture(stage.asset, base, 'torso', candidate)
+  const proposed = await redrawRigPicture(stage.asset, base, 'torso', onBody(base, candidate, 1, 0))
   const updated = proposed.layers[0]
   if (updated.kind !== 'rig-part') throw new Error('부위 레이어가 없습니다')
   const image = decodePng(await ctx.blobs.get(updated.shapes.find(({ id }) => id === shape.id)!.image))
@@ -351,7 +358,7 @@ it('울타리 안에서 손칠과 다시 그리기가 모양을 키우면 그림
   const { document: base } = await stage.readDraft()
   const picture = blankImage(3, 6)
   setPixel(picture, 0, 2, LIGHT)
-  const ai = await redrawRigPicture(stage.asset, base, 'torso', picture)
+  const ai = await redrawRigPicture(stage.asset, base, 'torso', onBody(base, picture, 2, 0))
   await stage.applyEdit({ author: 'human', baseHash: documentHash(base), changes:
     await paintShape(base, ctx, layer.id, shape.id, [{ x: -1, y: 2, before: null, after: RED }], { mode: 'setup', guideState }) })
   const draft = await stage.readDraft()
@@ -378,50 +385,41 @@ it('그림 AI 요청과 반영은 같은 가림을 쓰고 요청 뒤 울타리 �
   await stage.replaceDraft(base, 'human', { inputs, startedFrom: null, pose }, await stage.readDraft())
   const target = { root: asset.lib.root, assetId: asset.meta.assetId, stageId: stage.stageId }
   const ctx = await stageContext(target)
-  const resourceRoot = await tempDir()
-  const python = join(process.cwd(), 'python')
-  await mkdir(join(resourceRoot, 'python'))
-  await writeFile(join(resourceRoot, 'python', 'rig.py'), `
-import runpy, sys
-from pathlib import Path
-
-work = Path(sys.argv[2])
-root = Path(${JSON.stringify(resourceRoot)})
-root.joinpath(sys.argv[1] + '.guides.json').write_bytes(work.joinpath('guides.json').read_bytes())
-sys.path.insert(0, ${JSON.stringify(python)})
-runpy.run_path(${JSON.stringify(join(python, 'rig.py'))}, run_name='__main__')
-`)
   const draw: PreparedStageRun = {
     target, asset, ctx, task: { kind: 'stage', rig: { job: 'draw-hidden', parts: ['torso'] } },
     draft: await stage.readDraft(), baseDocument: base, inputs, latestAtStart: await newestInputs(ctx), aiDraft: null,
-    spec: await readCharacterSpec(asset), prompt: '', design: null, resourceRoot,
-    worker: { type: 'app', job: 'script', name: '시험' }, pythonPath: process.env.AIXEL_TEST_PYTHON
+    spec: await readCharacterSpec(asset), prompt: '', design: null, resourceRoot: process.cwd(),
+    worker: { type: 'cli', choice: { tool: 'claude', account: null, model: null, effort: null } }, pythonPath: process.env.AIXEL_TEST_PYTHON
   }
   const redraw: PreparedStageRun = { ...draw, task: { kind: 'stage', rig: { job: 'redraw-part', parts: ['torso'] } } }
   const [drawDir, redrawDir] = await Promise.all([tempDir(), tempDir()])
-  expect(await prepareRigRedraw(redraw, redrawDir)).toMatchObject({ draws: 1, prompt: expect.stringContaining('총 1장까지만') })
-  const mask = decodePng(await readFile(join(redrawDir, 'reference-03.png')))
-  const scale = mask.width / 2
-  expect([pixelAt(mask, scale, 2 * scale), pixelAt(mask, scale, 3 * scale)]).toEqual(['#ffffff', null])
-  const claude = { type: 'cli', choice: { tool: 'claude', account: null, model: null, effort: null } } as const
-  const hidden = await prepareRigDraw({ ...draw, worker: claude }, drawDir)
-  expect(hidden).toMatchObject({ draws: 1, prompt: expect.stringContaining('총 1장까지만') })
-  expect(hidden.prompt).toContain(`gen.sh" "${drawDir}" 1 명령을 한 번`)
-  expect(await readFile(join(drawDir, 'prompt.txt'), 'utf8')).not.toContain('gen.sh')
-  const reference = decodePng(await readFile(join(drawDir, 'reference-01.png')))
-  expect(pixelAt(reference, 16, 16)).toMatch(/^#[0-9a-f]{6}$/)
-  expect(base.palette).not.toContain(pixelAt(reference, 16, 16))
-  expect(pixelAt(reference, 16, 24)).toBeNull()
-  for (let y = 16; y < 32; y++) for (let x = 16; x < 24; x++) setPixel(reference, x, y, RED)
+  const read = async (dir: string, file: string) => decodePng(await readFile(join(dir, file)))
+  const prompts = [await prepareRigDraw(draw, drawDir), await prepareRigDraw(redraw, redrawDir)]
+  for (const [run, dir] of [[prompts[0], drawDir], [prompts[1], redrawDir]] as const) {
+    expect(run).toMatchObject({ direct: true, write: true, prompt: expect.stringContaining('part-1.txt') })
+    // The fenced covered cell is the one to paint: empty in part-1.png, # in its letters.
+    const part = await read(dir, 'part-1.png')
+    expect([part.width, part.height, pixelAt(part, 2, 2), pixelAt(part, 2, 3)]).toEqual([6, 6, null, DARK])
+    expect((await readFile(join(dir, 'part-1.txt'), 'utf8')).split('\n\n')[1].match(/#/g)).toHaveLength(1)
+    expect(await read(dir, 'base.png')).toEqual(visible)
+  }
   const rejected: string[] = []
-  await writeFile(join(drawDir, 'out', 'candidate-1.png'), 'not a PNG')
-  await expect(completeRigDraw(draw, drawDir, () => {}, (line) => rejected.push(line))).rejects.toThrow('torso')
-  expect(rejected).toEqual([expect.stringContaining('torso')])
-  await writeFile(join(drawDir, 'out', 'candidate-1.png'), encodePng(reference))
-  const result = await completeRigDraw(draw, drawDir, () => {})
-  const drawGuides = await readFile(join(resourceRoot, 'draw-hidden.guides.json'), 'utf8')
-  expect(JSON.parse(drawGuides)).toMatchObject({ groups: [{ parts: ['torso'], spans: [[2, 2, 2]] }] })
-  expect(await readFile(join(resourceRoot, 'take-drawn.guides.json'), 'utf8')).toBe(drawGuides)
+  const out = join(drawDir, 'out', 'cut-1.png')
+  await writeFile(out, 'not a PNG')
+  await expect(completeRigDraw(draw, drawDir, () => {}, (line) => rejected.push(line))).rejects.toThrow('제외')
+  expect(rejected).toHaveLength(1)
+  const painted = await read(drawDir, 'part-1.png')
+  await writeFile(out, encodePng(painted))
+  expect(await prompts[0].followUp()).toContain('채우지 않은 칸 1개')
+  setPixel(painted, 2, 2, RED)
+  await writeFile(out, encodePng(painted))
+  expect(await prompts[0].followUp()).toBeNull()
+  setPixel(painted, 2, 3, RED) // Outside the fence: told to the AI, and never taken.
+  await writeFile(out, encodePng(painted))
+  expect(await prompts[0].followUp()).toContain('바뀐 칸 1개')
+  const notes: string[] = []
+  const result = await completeRigDraw(draw, drawDir, () => {}, (line) => notes.push(line))
+  expect(notes).toEqual([expect.stringContaining('바뀐 칸 1개')])
   const updated = result.layers[0]
   if (updated.kind !== 'rig-part') throw new Error('부위 레이어가 없습니다')
   const image = decodePng(await asset.blobs.get(updated.shapes.find(({ id }) => id === shape.id)!.image))
@@ -430,13 +428,13 @@ runpy.run_path(${JSON.stringify(join(python, 'rig.py'))}, run_name='__main__')
   const reordered = { ...base, layers: [{ ...layer, frames: { f1: layer.frames.f1.map((part) =>
     ({ ...part, z: part.partId === 'torso' ? 1 : 0 })) } }] }
   await stage.replaceDraft(reordered, 'human', { inputs, startedFrom: null, pose }, await stage.readDraft())
-  await expect(completeRigRedraw(redraw, redrawDir, () => {})).rejects.toThrow('부위 순서가 바뀌었습니다')
+  await expect(completeRigDraw(redraw, redrawDir, () => {})).rejects.toThrow('부위 순서가 바뀌었습니다')
   const changed = { ...base, layers: [{ ...layer, guides: { ...layer.guides, groups: [
     { ...layer.guides.groups[0], shapes: [{ kind: 'rect' as const, center: { x: 2, y: 3 }, width: 1, height: 1 }] }
   ] } }] }
   await stage.replaceDraft(changed, 'human', { inputs, startedFrom: null, pose }, await stage.readDraft())
   await expect(completeRigDraw(draw, drawDir, () => {})).rejects.toThrow('요청 뒤 울타리')
-  await expect(completeRigRedraw(redraw, redrawDir, () => {})).rejects.toThrow('요청 뒤 울타리')
+  await expect(completeRigDraw(redraw, redrawDir, () => {})).rejects.toThrow('요청 뒤 울타리')
   await expect(prepareRigDraw({ ...draw, draft: await stage.readDraft(), baseDocument: changed }, drawDir)).rejects.toThrow('울타리 바뀜')
 })
 
@@ -458,7 +456,7 @@ it('한 부위의 가려진 칸만 받고 실행 전후의 손칠은 고르게 �
   setPixel(picture, 0, 0, LIGHT) // A visible suggestion cannot become an edit.
   setPixel(picture, 1, 2, LIGHT)
   setPixel(picture, 1, 3, LIGHT)
-  const ai = await redrawRigPicture(stage.asset, base, 'torso', picture)
+  const ai = await redrawRigPicture(stage.asset, base, 'torso', onBody(base, picture, 1, 0))
   expect(await renderFrame(ai, ctx, 'f1', BODY_KINDS)).toEqual(await renderFrame(initial, ctx, 'f1', BODY_KINDS))
   await paint(3)
   const draft = await stage.readDraft()
@@ -497,7 +495,7 @@ it('칠 기록을 알 수 없는 복원 판에는 다시 그린 가려진 칸을
   }, await stage.readDraft())
   const picture = decodePng(await stage.asset.blobs.get(torso.image))
   setPixel(picture, 1, 2, LIGHT)
-  const ai = await redrawRigPicture(stage.asset, document, 'torso', picture)
+  const ai = await redrawRigPicture(stage.asset, document, 'torso', onBody(document, picture, 1, 0))
   const comparison = await compareRigRedraw(stage, 'torso', document, ai, await stage.readDraft())
   expect(comparison.problems).toEqual([])
   expect(comparison.overlaps.map(({ x, y }) => [x, y])).toEqual([[2, 2]])

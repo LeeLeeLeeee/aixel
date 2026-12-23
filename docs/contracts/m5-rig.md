@@ -41,7 +41,7 @@ M5는 이 레이어에 다음을 더합니다.
 | `RigShape.pivot`, `anchors` | 모양 그림 안에서 부모에 붙는 칸, 자식이 붙는 칸 | partrig 변형의 `ref`, `anchors` |
 | `RigShape.angle` | 기준 모양에서 돌린 각도. 기준 모양과 손으로 만든 모양은 `null` | partrig 변형 이름(`p035_1` = +35.1°) |
 | `RigShape.touched` | 짓고 난 뒤 손질한 모양. 다시 지어도 바꾸지 않습니다 | `PART_RIG.md` 「각도가 같은 변형은 손질본을 그대로」 |
-| `RigShape.hidden` | 가려진 곳을 어떻게 채웠는지(`open`, `rule`, `drawn`, `hand`)와 칸 수 | `split.py --fill-hidden`, `--take-drawn`, 손 칠 |
+| `RigShape.hidden` | 가려진 곳을 어떻게 채웠는지(`open`, `rule`, `drawn`, `hand`)와 칸 수 | `split.py --fill-hidden`, 그림 AI(`rigDraw.ts`), 손 칠 |
 | `skeleton` | 05 관절: 몸 종류, 바닥 줄, 키, 뼈(관절 칸, 굵기, 부위), IK, 끝 칸, 기본 자세 | `skeleton.json` + `05-joints/fit.json` |
 | `skeleton.slots` | 05의 슬롯: 06이 자를 부위의 앞뒤 순서, 슬롯이 따라 도는 뼈, 슬롯에 든 뼈 전부, 처음부터 숨김인지, 이펙트인지. 뼈와 슬롯은 일대일이 아닙니다(생쥐는 뼈 26개, 슬롯 15개) | `skeleton.json`·`rig.json`의 `slots` |
 | `RigPlacement.offset` | 있으면 부모를 따르는 자리입니다. 자리 = 부모 자리 + 부모 모양의 `anchors[부위]` − 이 모양의 `pivot` + `offset`. `x`, `y`는 늘 계산해 둡니다 | partrig 동작의 `anchor`, `offset` |
@@ -155,7 +155,7 @@ game-workbench `PART_RIG.md`의 순서를 따릅니다.
   - 그리기 전에 참조 둘을 준비합니다. 첫째는 방향용 참조(그 각도의 몸 모양), 둘째는 확정 그림입니다. 요청에는 그 각도에서 보일 것과 가려질 것, 무기를 쥔 손을 적습니다. 부위 캐릭터면 관절 기준 자세와 장비를 지키라고 적습니다.
   - `direction-fit`으로 맞춘 뒤, 다른 모델이 기준 그림과 결과만 보고 같은 캐릭터인지, 정말 그 방향을 보는지 판단합니다. 그다음 `direction-check`의 숫자 검사를 봅니다.
 - `runs.ts`에 더한 것:
-  - `RunTask` `stage`에 `rig?: RigRunJob`이 붙습니다. `job`은 `draw-hidden`이나 `fix-look`이고, 대상 부위를 `parts`로 받습니다.
+  - `RunTask` `stage`에 `rig?: RigRunJob`이 붙습니다. `job`은 `draw-hidden`, `redraw-part`, `fix-look` 가운데 하나이고, 대상 부위를 `parts`로 받습니다. 앞의 둘은 AI가 캐릭터와 같은 크기의 판에 부위의 가려진 칸만 바로 칠하고, 앱은 그 칸만 받습니다(W166).
   - 같은 자리에 `directions?: Direction[]`가 붙습니다(그릴 방향만 고르기).
   - Python 단계 스크립트는 지금처럼 `RunWorker` `{ type: 'app', job: 'script' }`로 돕니다.
 - `stages.ts`에 더한 것: `Proposal.shapeId`. 이 값이 있으면 제안 칸은 그 모양 그림 안의 칸입니다.
@@ -198,8 +198,6 @@ game-workbench `PART_RIG.md`의 순서를 따릅니다.
 | `joints` | `limb?`(뼈 이름 앞부분) | `review/joints-8x.png`, `review/joints-<limb>-16x.png`, `checks.json` | `split.py --joints` |
 | `recut` | — | `rig.json`(thickness 포함), `parts/*.json`, `recompose.png`, `review/*.png`, `checks.json` | `split.py --recut` |
 | `fill-hidden` | — | `parts/*.json`, `checks.json` | `split.py --fill-hidden` |
-| `draw-hidden` | `parts?` | `draw/<부위>-v<n>.in.png`, `.prompt.txt`, `.in.json`, `draw/whole.png` | `split.py --draw-hidden` |
-| `take-drawn` | `name` | `parts/<부위>.json`, `draw/<name>.take.json` | `split.py --take-drawn` |
 | `look-input` | `group?` | `look/*.png`, `look/prompt.txt` | `split.py --look`(모델을 부르는 일은 코어의 실행기가 함) |
 | `plan` | `keep?`(꼭 보일 색) | `check.json`, `sheet.png`, `feedback.md` | `rigmotion.py plan`, `motion_check.py` |
 | `build` | `keep?`, `cuts?`(다시 지을 컷 id) | `parts/parts.json`, `parts/<부위>.<모양>.json`(새 모양만), `motions/<동작>.json`(프레임 `label`은 컷 id), `check.json` | `rigmotion.py build`, `rig_partrig.py` |
