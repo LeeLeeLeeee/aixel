@@ -4,6 +4,7 @@ import {
   BASE_VARIANT_LIMIT, DECO_COLLISION_LABELS, DECO_PASSAGE_LABELS, DECO_REACTION_LABELS, baseChanged, baseCounts, basePinCount, baseRedo, baseResize, baseUndo, baseWeightsProblem,
   decoFixed, type BaseDeco, type BaseMapFile, type BaseMapView, type DecoCollision, type DecoPassage, type DecoReaction
 } from '../../../shared/tileBaseMap'
+import { TERRAIN_DETAIL_PLACES, terrainDrawLimit, type TerrainPictureRule } from '../../../shared/terrainDetail'
 import { Icon, IconButton } from '../../common/IconButton'
 import type { WorkspaceCommand, WorkspaceTaskGroup } from '../contract'
 import { WorkspaceFrame } from '../WorkspaceFrame'
@@ -145,6 +146,10 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
   const scale = zoom === 'fit' ? fitScale : zoom
   const gridShown = grid && T * scale >= GRID_MIN_PX
   const decos = map?.decos ?? []
+  const terrainWarnings = decos.flatMap(({ id, name, picture, terrain }) => {
+    const problem = terrain && view?.decoPaletteProblems[picture.hash]
+    return problem ? [{ id, name, problem }] : []
+  })
   const deco = decos.find(({ id }) => id === decoId) ?? decos[0] ?? null
   const counts = map ? baseCounts(map) : []
   const pins = map ? basePinCount(map) : 0
@@ -202,7 +207,8 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
     if (!reply.ok) return setError(reply.error)
     const id = `d${Date.now().toString(36)}`
     const added: BaseDeco = { id, name: reply.name, picture: reply.picture, passage: 'open', collision: 'none', reaction: 'none', actionKey: '' }
-    setView((shown) => shown && { ...shown, decoPictures: { ...shown.decoPictures, [id]: reply.url } })
+    setView((shown) => shown && { ...shown, decoPictures: { ...shown.decoPictures, [id]: reply.url },
+      decoPaletteProblems: { ...shown.decoPaletteProblems, ...(reply.paletteProblem && { [reply.picture.hash]: reply.paletteProblem }) } })
     save((file) => baseChanged(file, { decos: [...file.decos, added] }))
     setDecoId(id)
     setClip(null)
@@ -247,6 +253,13 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
         onClick={() => setOn?.(!on)}><Icon name={on ? 'eye' : 'eye_off'} size={16} />{on ? '보임' : '숨김'}</button>
     </span>
   </div>
+  const terrainRule = deco?.terrain
+  const numberRule = (name: string, value: number, min: number, max: number, change: (value: number) => void) =>
+    <label className="tm-row"><span>{name}</span><input type="number" aria-label={name} value={value} min={min} max={max}
+      disabled={!!lockedWhy} onChange={(event) => {
+        const value = event.target.valueAsNumber
+        if (Number.isInteger(value) && value >= min && value <= max) change(value)
+      }} /></label>
   const decoRight = <div className="tm-right">
     <h2>층</h2>
     {layerRow('deco', '장식', `${decoCells}칸`, showDeco, setShowDeco)}
@@ -255,6 +268,29 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
       <h2>{deco.name}</h2>
       <div className="tm-deco-head">{view?.decoPictures[deco.id] ? <img src={view.decoPictures[deco.id]} alt="" /> : null}
         <input aria-label="장식 이름" value={deco.name} maxLength={40} onChange={(event) => { if (event.target.value.trim()) editDeco({ name: event.target.value }) }} /></div>
+      <label className="tm-row"><span>지형 배치</span>
+        <select value={terrainRule?.place ?? ''} disabled={!!lockedWhy} onChange={(event) => {
+          const place = event.target.value as TerrainPictureRule['place'] | ''
+          if (!place) editDeco({ terrain: undefined })
+          else if (place === 'near' || place === 'deep') editDeco({ terrain: { place, weight: 1 } })
+          else editDeco({ terrain: { place, cells: place === 'inside' ? [2, 2] : [1, 1], offset: [0, 0], chance: 10 } })
+        }}>
+          <option value="">시험 맵에서만</option>
+          {Object.entries(TERRAIN_DETAIL_PLACES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select></label>
+      {terrainRule && view?.decoPaletteProblems[deco.picture.hash] ? <p className="tm-size-warn" role="alert">
+        {view.decoPaletteProblems[deco.picture.hash]}</p> : null}
+      {terrainRule && ('cells' in terrainRule ? <>
+        {numberRule('가로 칸', terrainRule.cells[0], 1, 128, (n) => editDeco({ terrain: { ...terrainRule, cells: [n, terrainRule.cells[1]] } }))}
+        {numberRule('세로 칸', terrainRule.cells[1], 1, 128, (n) => editDeco({ terrain: { ...terrainRule, cells: [terrainRule.cells[0], n] } }))}
+        {numberRule('가로 위치 (px)', terrainRule.offset[0], -8192, 8192, (n) => editDeco({ terrain: { ...terrainRule, offset: [n, terrainRule.offset[1]] } }))}
+        {numberRule('세로 위치 (px)', terrainRule.offset[1], -8192, 8192, (n) => editDeco({ terrain: { ...terrainRule, offset: [terrainRule.offset[0], n] } }))}
+        {numberRule('배치 확률 (%)', terrainRule.chance, 0, 100, (chance) => editDeco({ terrain: { ...terrainRule, chance } }))}
+        <p className="tm-dim">그릴 영역 {terrainDrawLimit(terrainRule.cells[0], T)}×{terrainDrawLimit(terrainRule.cells[1], T)} px</p>
+      </> : <>
+        {numberRule('깊이 변형 비율', terrainRule.weight, 1, 10000, (weight) => editDeco({ terrain: { ...terrainRule, weight } }))}
+        <p className="tm-dim">깊이 변형은 {T}×{T} 격자에 그립니다.</p>
+      </>)}
       <span className="tm-dim">통행</span>
       <Segment<DecoPassage> label="통행" value={deco.passage} options={DECO_PASSAGE_LABELS} onPick={(passage) => editDeco({ passage })} />
       <span className="tm-dim">충돌</span>
@@ -280,11 +316,12 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
         <span>{DECO_REACTION_LABELS[d.reaction]}{d.reaction !== 'none' && d.actionKey ? ` · ${d.actionKey}` : ''}</span></div>)}
     </section>
     <section>
-      <h2 className="tm-size-warn">아직 게임에 보낼 수 없음</h2>
-      <p>묶음 규격에 바탕 비율과 장식 속성(통행 · 충돌 · 반응 · 동작 키)이 아직 없음</p>
-      <button type="button" className="ws-btn" aria-disabled="true" title="게임에 보내기 · 규격이 없어 꺼짐">게임에 보내기</button>
-      <h2>지금 할 수 있는 것</h2>
-      <p className="tm-dim">확정하면 바탕 · 장식 · 시험 맵이 aixel에 남음 · 재질은 재질로 따로 보냄</p>
+      <h2>타일셋과 함께 보내기</h2>
+      <p>바탕 비율과 지형 배치를 확정한 뒤, 이 재질을 쓰는 타일셋에서 마무리를 실행하고 게임에 보내세요.</p>
+      {terrainWarnings.length ? <ul className="tm-size-warn" role="alert">
+        {terrainWarnings.map(({ id, name, problem }) => <li key={id}>{name} · {problem}</li>)}
+      </ul> : null}
+      <p className="tm-dim">시험 맵의 위치와 장식의 통행·충돌·반응은 재질에 남습니다.</p>
     </section>
   </div> : null
 
@@ -297,11 +334,11 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
 
   const confirmed = map?.confirmed
   const state = saveFailed ? '저장 못 함 · 다시 시도' : error ? '저장 실패' : saving ? '저장하는 중' : mode === 'base' ? `고정 칸 ${pins}` : mode === 'deco' ? `장식 ${decoCells}칸 · 막힘 ${blockedCells}`
-    : confirmed ? '확정함 · 보낼 수 없음' : '보낼 수 없음 · 규격 없음'
+    : confirmed ? '확정함' : '확정 전'
   const next: WorkspaceCommand = saveFailed ? { id: 'retry', label: '다시 시도', run: retrySave, disabledWhy: saving ? '저장하는 중' : null }
     : mode === 'base' ? { id: 'to-deco', label: '장식으로', run: () => goMode('deco') }
     : mode === 'deco' ? { id: 'to-send', label: '보내기로', run: () => goMode('send') }
-    : { id: 'confirm', label: '바탕 · 장식 확정', disabledWhy: lockedWhy ?? (confirmed ? '이미 확정함 · 바꾸면 다시 확정' : null),
+    : { id: 'confirm', label: '바탕 · 장식 확정', disabledWhy: lockedWhy ?? (terrainWarnings.length ? '지형 그림의 게임 팔레트 경고를 확인해 주세요.' : confirmed ? '이미 확정함 · 바꾸면 다시 확정' : null),
       run: () => save((file) => ({ ...file, confirmed: { at: new Date().toISOString(), revision: line.base?.revision ?? 0 } })) }
   const tools = mode === 'send' ? null : <>
     <ToolGroup tools={mode === 'base'

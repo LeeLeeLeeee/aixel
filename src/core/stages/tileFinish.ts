@@ -1,3 +1,7 @@
+import { readBaseMapFile } from '../kinds/tileBaseMap'
+import { buildTerrainDetail } from '../kinds/terrainDetail'
+import { pinnedAssetInputs, readFinishedMaterial } from './assetInputs'
+import type { TerrainDetailDraft } from '../../shared/terrainDetail'
 import { skipPatterns } from '../../shared/checkSettings'
 import { doorWall } from './doorRoom'
 import { checkTrial, readCheckSettings } from '../checkSettings'
@@ -97,6 +101,24 @@ export async function runTileFinishing(prepared: PreparedStageRun, dir: string, 
           tiles: ids.slice(0, sheet.tiles.length), lower: sheet.lower ? ids[sheet.tiles.length] : null,
           variants: { upper: ids.slice(start, start + sheet.variants.upper.length), lower: ids.slice(start + sheet.variants.upper.length) }
         }, tileContactsPrepared)
+        const detail: TerrainDetailDraft = {}
+        for (const input of await pinnedAssetInputs(asset, prepared)) {
+          const side = input.slot
+          if (side !== 'upper' && side !== 'lower') continue
+          const { source, doc } = await readFinishedMaterial(asset.lib, input)
+          const map = await readBaseMapFile(source, doc.frames.length)
+          if (!map.confirmed || map.weights.reduce((sum, w) => sum + w, 0) !== 100) continue
+          const pictures = await Promise.all(map.decos.flatMap(({ id, name, picture, terrain }) => terrain ? [
+            source.blobs.get(picture).then(async (bytes) => ({ id, name, picture: { hash: (await asset.blobs.put(bytes, 'png')).hash, ext: 'png' as const }, rule: terrain }))
+          ] : []))
+          detail[side] = { weights: map.weights, pictures }
+        }
+        if (detail.upper || detail.lower) {
+          await buildTerrainDetail(asset, detail, width, height, palette, {
+            upper: sheet.variants.upper.length, lower: sheet.variants.lower.length
+          })
+          document.finish.terrainDetail = detail
+        }
         document.layers.push(reference('island', '섬 그림', await asset.blobs.put(island, 'png'), false))
         output = await runTileMode(asset, { mode: 'tileset-check', settings, document, finish: document.finish, island, materials }, dir, toolOptions)
       }
