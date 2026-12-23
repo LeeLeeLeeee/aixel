@@ -189,7 +189,7 @@ test('8. 토리의 동작을 보며 불꽃 이펙트 만들기', async ({}, test
         for (let y = 7; y < 25; y++) for (let x = 9; x < 23; x++) if (Math.abs(x - 16) < (y - 6) / 2) setPixel(frame, x, y, '#ec5a34')
         const frameFile = join(fixture.dir, 'effect-cut.png')
         await writeFile(frameFile, encodePng(frame))
-        await fixture.ai.setPlan({ designFiles: [frameFile] })
+        await fixture.ai.setPlan({ directCutFile: frameFile })
         await button(page, '그림 이펙트').click()
         await cuts.last().click()
         await button(page, '연필').click()
