@@ -274,6 +274,15 @@ if (codex && plan.directionPicture && prompt?.includes('확정 그림은')) {
   process.exit(0)
 }
 
+if (codex && plan.directCutFile) {
+  const { cuts } = JSON.parse(await readFile('job.json', 'utf8'))
+  strictEqual(cuts.length, 1)
+  await mkdir('out', { recursive: true })
+  await copyFile(plan.directCutFile, join('out', `cut-${cuts[0].number}.png`))
+  out({ type: 'turn.completed' })
+  process.exit(0)
+}
+
 if (codex && (plan.designFile || plan.designFiles)) {
   for (const [i, file] of (plan.designFiles ?? [plan.designFile]).entries()) await copyFile(file, join(process.cwd(), 'out', `candidate-${i + 1}.png`))
   out({ type: 'turn.completed' })
