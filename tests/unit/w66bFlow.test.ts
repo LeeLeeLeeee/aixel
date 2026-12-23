@@ -40,9 +40,10 @@ const hash = (view: StageView): string => {
   return view.draft.documentHash
 }
 
+/** A figure drawn on the character's 64×64 cells, as the direct design gives it. */
 function figure(): Buffer {
-  const image = blankImage(80, 96)
-  for (let y = 10; y < 85; y++) for (let x = 25; x < 55; x++) setPixel(image, x, y, x === 25 || y === 84 || x === 54 ? DARK : RED)
+  const image = blankImage(64, 64)
+  for (let y = 4; y < 63; y++) for (let x = 20; x < 44; x++) setPixel(image, x, y, x === 20 || y === 62 || x === 43 ? DARK : RED)
   return encodePng(image)
 }
 
