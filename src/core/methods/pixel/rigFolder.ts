@@ -22,10 +22,6 @@ export type RigPyMode =
   | 'recut'
   /** 06: fill hidden cells again without cutting (rows painted by hand stay). */
   | 'fill-hidden'
-  /** 06: the picture-AI inputs for parts with many hidden cells → `out/draw/<part>-v<n>.{in.png,prompt.txt,in.json}`. */
-  | 'draw-hidden'
-  /** 06: take only the hidden cells from a drawn picture (`draw/<name>.png`) when visible cells match ≥ 85%. */
-  | 'take-drawn'
   /** 06: the pictures the second model looks at (whole, whole-4x, flex-4x) and its prompt; the core asks the model. */
   | 'look-input'
   /** Rig motion: check the plan alone (닿음, 바닥, 디딤 고정, 체중; 알림은 특징·팔다리 보임) → `out/check.json`. */
@@ -36,7 +32,6 @@ export type RigPyMode =
   | 'inspect'
   /** Rig motion: outline cleanup per shape (`docs/asset-rules.md` 7절) → `out/proposals.json`. */
   | 'outline'
-  /** 07: fit a drawn direction candidate to the base picture's grid, palette and foot line → `out/<dir>.png`. */
   /** 07: height, foot line, margins, palette and outline checks of every drawn direction → `out/checks.json`. */
   | 'direction-check'
   /** Editor: the whole figure with one bone turned by each of `degrees` on top of `rot` (the cut's pose) → `out/turn/<i>.png`, canvas size, 1x. */

@@ -8,30 +8,28 @@ import { rebaseAnyMotion } from '../core/stages/modelMotion'
 import { oldBaseMotions, openMotion } from '../core/stages/motions'
 import { stageAsset } from '../core/stages/character'
 import { TEMPLATE_BUILD, type MotionRebuildState } from '../shared/motions'
+import { POSE_FIRST } from '../shared/motionPlan'
 import { RUN_TOOL_LABELS, type RunView, type RunWorker } from '../shared/runs'
-import { buildDrawnMotion, PERSON_STOP, startPoseNote, stopBuild, takeBuild, type BuildPress } from './motionPick'
+import { PERSON_STOP, startPoseNote, stopBuild, takeBuild, type BuildPress } from './motionPick'
 import { runService } from './runner/service'
 
 type AssetTarget = { root: string; assetId: string }
 type PythonOptions = { resourceRoot: string; pythonPath?: string }
 
 const HOLD_BUILD: RunWorker = { type: 'app', job: 'script', name: '한 장 움직이기' }
-type Rebuild = BuildPress & { startedAt: string; current?: { stageId: string; name: string; drawn: boolean } }
+type Rebuild = BuildPress & { startedAt: string; current?: { stageId: string; name: string } }
 const going = new Map<string, Rebuild>()
 /** Where the last press stopped (or null when it went through), by asset. Kept while the app is open. */
 const ended = new Map<string, { at: string; stop: string | null }>()
 const keyOf = (target: AssetTarget): string => `${target.root}\n${target.assetId}`
 
-function rebuildPhase(run: RunView | null, drawn: boolean): string {
+function rebuildPhase(run: RunView | null): string {
   if (!run || (run.state !== 'queued' && run.state !== 'running')) return '동작 짓기 준비 중'
   const waiting = run.state === 'queued'
   if (run.worker.type === 'app') {
-    if (drawn) return waiting ? '자세 그림 짓기 대기 중' : '자세 그림 짓는 중'
     return waiting ? '동작 짓기 대기 중' : '동작 짓는 중'
   }
   const tool = RUN_TOOL_LABELS[run.worker.choice.tool]
-  if (run.task.kind === 'stage' && run.task.drawCuts) return `${waiting ? '컷 그리기 대기 중' : '컷 그리는 중'}(${tool})`
-  if (drawn) return `${waiting ? '자세 검토 대기 중' : '자세 검토 중'}(${tool})`
   return `${waiting ? '자세 검토와 짓기 대기 중' : '자세 검토와 짓기 중'}(${tool})`
 }
 
@@ -43,7 +41,7 @@ export function rebuildState(target: AssetTarget): MotionRebuildState | undefine
   const { current, startedAt } = rebuild
   const run = current ? runService().active({ ...target, stageId: current.stageId }) : null
   return { going: true, at: null, stop: null, progress: {
-    startedAt, phase: rebuildPhase(run, current?.drawn ?? false),
+    startedAt, phase: rebuildPhase(run),
     ...(rebuild.stopped && { stopping: true }),
     ...(current && { stageId: current.stageId, name: current.name })
   } }
@@ -70,21 +68,12 @@ async function rebuildOne(target: AssetTarget, rebuild: Rebuild, stageId: string
   if (still.rebuilt) return null
   // A run the person started is theirs to look at and take: the press neither waits on it nor takes its result.
   if (runs.active(stageTarget)) return `${label} · 다른 실행이 걸려 있어 건너뛰었습니다. 그 실행을 마친 뒤 다시 눌러 주세요`
-  const current = { stageId, name: label, drawn: false }
-  rebuild.current = current
+  rebuild.current = { stageId, name: label }
   let view = await openMotion(stageTarget)
   if (rebuild.stopped) return null
+  if (view.picture === 'drawn' || (view.aiPlan && !view.aiPlan.posed)) return `${label} · ${POSE_FIRST}`
   if (view.selectedSourceVersion !== view.latestSourceVersion) view = await rebaseAnyMotion(stageTarget, options)
   if (rebuild.stopped) return null
-  current.drawn = view.picture === 'drawn'
-  if (current.drawn) {
-    const why = await buildDrawnMotion(stageTarget, view, worker, false, rebuild)
-    if (rebuild.stopped) return null
-    if (why) return `${label} · ${why.text}`
-    const after = await openMotion(stageTarget)
-    if (after.frames.some(({ drawn }) => drawn?.state === 'missing')) return `${label} · 일부 컷 비어 있음`
-    return null
-  }
   // Already built on the newest 기준: it waits on the person's review and confirm.
   if (view.draftHash && view.sourceVersion === view.latestSourceVersion) return null
   if (view.plan.kind === 'draw') return `${label} · 컷마다 새로 그린 동작은 동작 화면에서 하나씩 다시 받아 주세요`

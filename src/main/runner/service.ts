@@ -8,8 +8,6 @@ import type { AnyRunView, RunTarget } from '../../shared/runs'
 import { completeKindStageCli, prepareKindStageCli } from '../../core/kinds/draw'
 import * as stages from '../../core/stages'
 import type { PixelStageResult, PreparedStageRun, PrepareStageOptions } from '../../core/stages'
-import { planPictureKey } from '../../shared/motionPlan'
-import { sameSource } from '../../core/stages/motions'
 import { isMotionStage } from '../../shared/motions'
 import {
   acceptMotion, completeMotionCli, motionPreview, prepareMotionCli, prepareMotionRun,
@@ -29,21 +27,11 @@ import { aiKeys, onAiToolError, startAiServer } from '../aiServer'
 import { stopStyleRuns } from '../styleRunJobs'
 import { createRunner, type Runner } from './runner'
 import { defaultBridge, type PreparedRun, type ScriptResult, type StageBridge } from './stageBridge'
-import { runPicturePixels } from '../picturePixels'
-import { DEFAULT_PIXELIZATION_TOOL, pixelizationChoice } from '../../shared/styles'
-import type { RunPicturePixels } from '../../core/stages/plannedRuns'
 
 export interface RunService extends Runner {
   /** Every run change (state, progress line, decision). Returns an unsubscribe function. */
   onChanged(listener: (run: AnyRunView) => void): () => void
 }
-
-const pixelAi = async (options: () => Promise<PrepareStageOptions>) => pixelizationChoice(DEFAULT_PIXELIZATION_TOOL, (await options()).runDefaults)
-
-/** A motion's pixels are touched up by the AI every pixelization uses, whichever AI drew the sheet. */
-export const motionPixels = (options: () => Promise<PrepareStageOptions>): RunPicturePixels =>
-  async (asset, stageId, _drawnBy, input, services, signal) =>
-    runPicturePixels(asset, stageId, await pixelAi(options), input, services, signal)
 
 let bridge: StageBridge<PreparedRun> = defaultBridge
 let service: RunService | null = null
@@ -98,20 +86,9 @@ export function stagesBridge(
       if (task.kind !== 'redo' || task.redo.kind !== 'painted' || task.redo.omitReference) return []
       return writeRegionReferences(prepared.asset, prepared.ctx.id, prepared.draft, task.redo.cells, runDir)
     },
-    canReuseSheet(before, after) {
-      if (!('motion' in before && 'motion' in after && before.planned && after.planned)) return false
-      const a = before.settings
-      const b = after.settings
-      if (!a.aiPlan || !b.aiPlan || !sameSource(a.source, b.source)) return false
-      return JSON.stringify(before.planned.send) === JSON.stringify(after.planned.send) &&
-        planPictureKey(a.aiPlan.cuts, a.request.loop) === planPictureKey(b.aiPlan.cuts, b.request.loop)
-    },
     async prepareStageCli(prepared, runDir) {
       if ('methodScript' in prepared) return null
-      if ('motion' in prepared) {
-        const cli = await prepareMotionCli(prepared, runDir)
-        return cli && prepared.planned && !cli.direct ? { ...cli, alsoNeeds: await pixelAi(options) } : cli
-      }
+      if ('motion' in prepared) return prepareMotionCli(prepared, runDir)
       if (prepared.task.kind === 'stage' && prepared.task.tilePack) return prepared.tilePackQuarter ?
         prepareQuarterPack(prepared, runDir, prepared.tilePackQuarter) : prepareTilePackCli(prepared, runDir)
       if (prepared.task.kind === 'motionDraft') return prepared.poseRun ? { prompt: prepared.prompt, withMcp: true } : { prompt: prepared.prompt, textOnly: true }
@@ -130,8 +107,7 @@ export function stagesBridge(
     },
     async completeStageCli(prepared, runDir, message, guard, first, runId, note, live) {
       if ('methodScript' in prepared) return null
-      // W99 k4: an AI-planned motion's sheet goes through the shared pixel step (px-core).
-      if ('motion' in prepared) return completeMotionCli(prepared, runDir, message, guard, first, runId, motionPixels(options), live)
+      if ('motion' in prepared) return completeMotionCli(prepared, runDir, message, guard, first, runId, live)
       if (prepared.task.kind === 'stage' && prepared.task.tilePack) {
         const result = prepared.tilePackQuarter ? await completeQuarterPack(prepared, runDir, prepared.tilePackQuarter) :
           await completeTilePackCli(prepared, runDir)

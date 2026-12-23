@@ -13,7 +13,7 @@ from rig_io import part_name, read_json, run_tool, write_json
 from split_pkg.flex_review import crumb_clusters, crumbs, review_parts
 from split_pkg.geometry import fitted, on_canvas, part_text
 from split_pkg.guides import bounds_status, load_guides
-from split_pkg.hidden_fill import DRAW_MIN, complete, draw_inputs, limbs, seam_underpaint, take_drawn
+from split_pkg.hidden_fill import complete, limbs, seam_underpaint
 from split_pkg.joints import joint_checks, joints_image, propose
 from split_pkg.moves import stage_moves
 from split_pkg.segment import cut
@@ -287,36 +287,6 @@ def parts_fill(request, root, out):
     return {"rig": "rig.json", "changed": changed}
 
 
-def parts_draw(request, root, out):
-    rig, parts = rig2d.load(root / request["rig"])
-    rig = with_model(rig, root)
-    base, _, _, _ = inputs(request, root, rig)
-    only = request.get("parts")
-    slots, images = layout(rig, parts)
-    if only is not None and set(only) - {s["part"] for s in slots}:
-        raise ValueError("리그에 없는 부위는 채울 수 없습니다.")
-    return {"draw": draw_inputs(out, rig, slots, images, base, request.get("description", rig["char"]),
-                                request.get("minimum", DRAW_MIN) if only is None else 1, only,
-                                guides=load_guides(root, rig))}
-
-
-def parts_take(request, root, out):
-    source = root / request["rig"]
-    rig, parts = rig2d.load(source)
-    base, _, line, _ = inputs(request, root, rig)
-    before = composite(rig, parts)
-    copy_parts(source, out)
-    save_base(base, out, rig)
-    draw = out / "draw"
-    draw.mkdir()
-    name = part_name(request["name"])
-    shutil.copyfile(root / request["metadata"], draw / f"{name}.in.json")
-    shutil.copyfile(root / request["candidate"], draw / f"{name}.png")
-    taken = take_drawn(out, rig, *layout(rig, parts), name, line, guides=load_guides(root, rig))
-    assert_composite(before, composite(*rig2d.load(out)))
-    return {"rig": "rig.json", "take": taken}
-
-
 def parts_move(request, root, out):
     source = root / request["rig"]
     rig, parts = rig2d.load(source)
@@ -335,7 +305,7 @@ def parts_move(request, root, out):
 OPERATIONS = {
     "joints-propose": joints_propose, "joints-review": joints_review, "split": parts_split,
     "review": parts_review, "prepare-review": parts_prepare, "fill-hidden": parts_fill,
-    "draw-hidden": parts_draw, "take-drawn": parts_take, "move": parts_move,
+    "move": parts_move,
 }
 
 if __name__ == "__main__":

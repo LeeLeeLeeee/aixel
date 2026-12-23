@@ -1,6 +1,5 @@
 {
   "timeoutSeconds": 600,
-  "characterExtras": false,
   "style": {
     "heading": "화풍 픽셀화 값",
     "outline": {

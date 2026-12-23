@@ -17,14 +17,13 @@ import { decodePng } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { readMotion } from '../../src/core/stages/motions'
 import { versionRef } from '../../src/core/stages/state'
-import { MOTIONS_IPC, type MotionView } from '../../src/shared/motions'
 import { EDITOR_IPC } from '../../src/shared/api'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { CHARACTER_TASK_IPC, type CharacterTaskTarget } from '../../src/shared/characterTasks'
 import { appWithRules, pauseIpc, writeTestSettings } from './taskFixture'
-import { SWING_PLAN, tallCopy, WALK_PLAN_6 } from './w81AssetFixture'
+import { tallCopy } from './w81AssetFixture'
 import { openSheetSource, currentStage, expectMotion, openStage } from './w82Tabs'
-import { planAndDraw } from './stageScreen'
+import { poseAndDraw } from './stageScreen'
 import { requirePrereqs } from './prereqs'
 
 requirePrereqs('onboarding', 'python')
@@ -39,13 +38,17 @@ const shot = (page: Page, info: TestInfo, name: string) => {
 }
 
 async function chooseMotion(page: Page, name: string | RegExp) {
-  await page.locator('.ws-crumb-menu').first().click()
-  await page.getByRole('menuitemcheckbox', { name, exact: true }).click()
+  const item = page.getByRole('menuitemcheckbox', { name, exact: true })
+  // 앞 단계의 확정을 다시 읽는 동안 메뉴가 닫힐 수 있다.
+  await expect(async () => {
+    if (!await item.isVisible()) await page.locator('.ws-crumb-menu').first().click()
+    await item.click({ timeout: 1_000 })
+  }).toPass({ timeout: 15_000 })
 }
 
 async function makeWalk(page: Page) {
   await button(page, '톨').first().click()
-  await planAndDraw(page, '걷기')
+  await poseAndDraw(page, '걷기')
   await expectMotion(page, '걷기', 90_000)
 }
 
@@ -117,15 +120,12 @@ async function confirmPose(page: Page, words: string) {
     await reason.fill(words)
     await confirm.click()
   }
-  await expect(state).toHaveText(/^자세 확정(?! 전)/, { timeout: 30_000 })
+  await expect(state).toHaveText(/^자세(?: 확정(?! 전)|를 확정함)/, { timeout: 30_000 })
 }
 
-async function makeSwing(page: Page, setPlan: (plan: typeof SWING_PLAN) => Promise<void>) {
-  await setPlan(SWING_PLAN)
+async function makeSwing(page: Page) {
   await chooseMotion(page, '새 동작 · 공격')
-  await openSheetSource(page)
-  await page.getByRole('textbox', { name: '만들 동작 이름' }).fill('등불 휘두르기')
-  await planAndDraw(page, '등불 휘두르기')
+  await poseAndDraw(page, '등불 휘두르기')
   await expectMotion(page, '등불 휘두르기', 90_000)
 }
 
@@ -256,17 +256,17 @@ exec "$(cat "$dir/python-path")" "$@"
 
 test('7-3. 휘두르기 컷 수와 순서는 편집기에서 고정', async ({}, testInfo) => {
   test.setTimeout(150_000)
-  const { fixture, assetId, open, setPlan } = await tallCopy('W97 휘두르기 컷 복제')
+  const { fixture, assetId, open } = await tallCopy('W97 휘두르기 컷 복제')
   try {
     await open(async page => {
       await page.setViewportSize({ width: 1440, height: 900 })
       await makeWalk(page)
-      await makeSwing(page, setPlan)
+      await makeSwing(page)
       const asset = await openAsset(fixture.library, assetId)
       const store = new StageStore<PixelDocument>(asset, 'motion-' + asset.meta.motions['등불 휘두르기'])
       const cuts = page.locator('.wt-cut')
-      await expect(cuts).toHaveCount(4)
-      expect((await store.readDraft()).document.frames).toHaveLength(4)
+      await expect(cuts).toHaveCount(5)
+      expect((await store.readDraft()).document.frames).toHaveLength(5)
       await cuts.last().click()
       await button(page, '편집').click()
       const duplicate = page.getByRole('menuitem', { name: '컷 복제', exact: true })
@@ -278,8 +278,8 @@ test('7-3. 휘두르기 컷 수와 순서는 편집기에서 고정', async ({},
       await shot(page, testInfo, '03-swing-controls-disabled')
       await button(page, '편집').click()
       await expect(button(page, '컷 더하기')).toBeDisabled()
-      await expect(cuts).toHaveCount(4)
-      expect((await store.readDraft()).document.frames).toHaveLength(4)
+      await expect(cuts).toHaveCount(5)
+      expect((await store.readDraft()).document.frames).toHaveLength(5)
 
       await chooseMotion(page, '새 동작 · 공격')
       const name = '등불 휘두르기 6컷'
@@ -315,7 +315,7 @@ test('7-3. 휘두르기 컷 수와 순서는 편집기에서 고정', async ({},
       const updatedAsset = await openAsset(fixture.library, assetId)
       const newMotion = new StageStore<PixelDocument>(updatedAsset, 'motion-' + updatedAsset.meta.motions[name])
       expect((await newMotion.readDraft()).document.frames).toHaveLength(6)
-      expect((await store.readDraft()).document.frames).toHaveLength(4)
+      expect((await store.readDraft()).document.frames).toHaveLength(5)
       await shot(page, testInfo, '03-character-motion-six-cuts')
     })
   } finally {
@@ -383,58 +383,9 @@ test('7-7. 작업본을 복원하는 동안 연 동작 메뉴가 유지된다', 
   }
 })
 
-test('7-8. 컷 계획을 바꾸고 복원하는 동안 연 동작 메뉴가 유지된다', async () => {
-  test.setTimeout(90_000)
-  const { fixture, open, setPlan } = await tallCopy('W97 복원 중 검사와 동작 메뉴')
-  try {
-    await setPlan(WALK_PLAN_6)
-    await open(async (page, app) => {
-      await makeWalk(page)
-      // Keep the real plan and editor IPC, but make the inspection button deterministic.
-      await app.evaluate(({ ipcMain }, channel) => {
-        const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => unknown> })._invokeHandlers
-        const original = handlers.get(channel)!
-        handlers.set(channel, async (...args) => {
-          const view = await original(...args) as MotionView
-          return view.name === '걷기' && view.draftHash
-            ? { ...view, canConfirm: false, drawnBlocks: ['복원 시험에서 막힌 곳'] }
-            : view
-        })
-      }, MOTIONS_IPC.open)
-      await button(page, '라이브러리').click()
-      await button(page, '톨').first().click()
-      await expectMotion(page, '걷기')
-      const checks = page.getByRole('dialog', { name: '검사 목록' })
-      await page.locator('.ws-next').and(button(page, '막힌 곳 보기')).click()
-      await expect(checks).toBeVisible()
-      await page.keyboard.press('Escape')
-      await expect(checks).toBeHidden()
-
-      const gate = await pauseIpc(app, EDITOR_IPC.open, { all: true })
-      const walk = page.getByRole('menu', { name: '동작' }).getByRole('menuitemcheckbox', { name: /^걷기/ })
-      try {
-        await button(page, '컷 추가').click()
-        await gate.wait()
-        const loading = page.locator('.ws').filter({ has: page.locator('.ed-open-note') })
-        await expect(loading).toBeVisible()
-        await page.keyboard.press('Escape')
-        await loading.locator('.ws-crumb-menu').first().click()
-        await expect(walk).toBeVisible()
-      } finally {
-        await gate.resume()
-      }
-      await expectMotion(page, '걷기')
-      await expect(walk).toBeVisible()
-      await expect(checks).toBeHidden()
-    })
-  } finally {
-    await fixture.dispose()
-  }
-})
-
 test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, testInfo) => {
   test.setTimeout(420_000)
-  const { fixture, assetId, open, setPlan } = await tallCopy('W97 토리와 동작 고치기')
+  const { fixture, assetId, open } = await tallCopy('W97 토리와 동작 고치기')
   try {
     const stage = async (id: string) => new StageStore<PixelDocument>(await openAsset(fixture.library, assetId), id)
     await open(async (page, app) => {
@@ -463,11 +414,10 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
         await hit.click({ position: { x: rect.width / 2, y: rect.height * 0.15 } })
       }
 
-      await setPlan(WALK_PLAN_6)
       await cutBodyWithBaseline(await openAsset(fixture.library, assetId))
       await makeWalk(page)
       await confirmWalk(page)
-      await makeSwing(page, setPlan)
+      await makeSwing(page)
 
       await test.step('「손질」 → 「픽셀 손질 확정」 → 「새 판 쓰기 · 편집 유지」, 「이전 판 그대로」, 「처음부터 다시」', async () => {
         await openStage(page, /^손질/)
@@ -563,7 +513,7 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
                 await expect(basis).toHaveCount(0)
                 const latestAsset = await openAsset(copy.fixture.library, copy.assetId)
                 const walk = new StageStore<PixelDocument>(latestAsset, 'motion-' + latestAsset.meta.motions['걷기'])
-                expect((await readMotion(walk)).source).toEqual(versionRef(asset, oldParts!))
+                expect((await readMotion(walk)).source).toEqual(versionRef(asset, oldTouch))
                 const walkStep = posePage.getByRole('navigation', { name: '단계 지도' })
                   .getByRole('button', { name: /^걷기.*앞 단계에 새 판이 있다/ })
                 await expect(walkStep.getByRole('img', { name: /어느 판을 쓸지 골라 주세요/ })).toBeVisible()
@@ -600,9 +550,10 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
       })
 
       await test.step('「새 기준 고르기」 → 「새 기준으로 만들기」', async () => {
-        const parts = await stage('06-parts')
-        const newBasis = versionRef(parts.asset, (await parts.latestVersion())!)
-        const store = await stage('motion-' + parts.asset.meta.motions['걷기'])
+        // 자세에서 그린 동작의 기준은 부위가 아니라 손질 그림이다.
+        const touch = await stage('04-touch')
+        const newBasis = versionRef(touch.asset, (await touch.latestVersion())!)
+        const store = await stage('motion-' + touch.asset.meta.motions['걷기'])
         const oldBasis = (await readMotion(store)).source
         expect(oldBasis).not.toEqual(newBasis)
         if (!(await page.locator('.ws-crumb-menu').first().textContent())?.includes('걷기')) await menu(/^걷기/)
@@ -619,9 +570,9 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
         await page.locator('.ws-bar-tools').getByRole('button', { name: '새 기준 고르기', exact: true }).click()
         await expect(next).toHaveText('새 기준으로 만들기 · AI')
         await capture('02-new-basis')
-        // W99 k4: 계획한 동작은 새 기준 그림으로 시트 한 장을 다시 그린다(이어서 만들기 없음).
+        // 새 기준 그림으로 모든 컷을 다시 그리고, 견주는 화면에서 받는다.
         await action('새 기준으로 만들기 · AI').click()
-        await action('받기').click({ timeout: 60_000 })
+        await page.locator('.motion-compare').getByRole('button', { name: '6컷 받기' }).click({ timeout: 60_000 })
         await expect(next).toHaveText(/검토 요청/, { timeout: 30_000 })
         // Inspection becomes available when the motion and editor have both read the accepted draft.
         await page.locator('.ws-checks-btn').click()
@@ -649,7 +600,7 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
         const copy = await edit('컷 복제')
         await expect(copy).toBeDisabled()
         await expect(copy).toHaveAttribute('title', planStructureWhy)
-        await expect(cuts).toHaveCount(4)
+        await expect(cuts).toHaveCount(5)
         await button('편집').click()
         await (await edit('레이어 더하기')).click()
         await expect(page.locator('.wt-row-name').filter({ hasText: '새 레이어' }).first()).toBeVisible()
@@ -734,6 +685,7 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
         await capture('04-one-cut-request')
         await page.setViewportSize(size)
         await next.click()
+        await page.locator('.motion-compare').getByRole('button', { name: '그림 위에서 보기' }).click({ timeout: 90_000 })
         const candidateImage = page.locator('.wa-candidate img')
         await expect(candidateImage).toBeVisible({ timeout: 90_000 })
         await expect(next).toHaveText('받기')
@@ -818,7 +770,7 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
           }
           await expect.poll(async () => (await store.latestVersion())?.version).toBe(version)
           const accepted = await store.latestVersion()
-          expect(accepted?.document.frames).toHaveLength(motion === '걷기' ? 6 : 4)
+          expect(accepted?.document.frames).toHaveLength(motion === '걷기' ? 6 : 5)
           if (view.pictureIssueCount) expect(accepted?.pictureIssueOverride).toMatchObject({ accepted: true, count: view.pictureIssueCount })
           const openTori = await reopen()
           await openTori()
@@ -933,7 +885,7 @@ test('7-4. 다시 요청 분류 규칙이 없으면 이유를 보이고 고칠 �
   }
 })
 
-test('7-6. 새 8컷 걷기에서 판 확정 응답을 기다렸다가 취소하고 다시 확정한다', async () => {
+test('7-6. 새 걷기에서 판 확정 응답을 기다렸다가 취소하고 다시 확정한다', async () => {
   const { fixture, assetId, open } = await tallCopy('W97 걷기 확정 대기')
   try {
     await open(async (page, app) => {
@@ -967,7 +919,7 @@ test('7-6. 새 8컷 걷기에서 판 확정 응답을 기다렸다가 취소하�
       await expect(page.locator('.ws-state')).toHaveText(/1판 확정|확정한 1판과 같아/)
       const version = await stage.latestVersion()
       expect(version?.version).toBe(1)
-      expect(version?.document.frames).toHaveLength(8)
+      expect(version?.document.frames).toHaveLength(6)
     })
   } finally {
     await fixture.dispose()

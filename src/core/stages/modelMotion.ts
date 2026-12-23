@@ -38,7 +38,7 @@ import { stageAsset } from './character'
 import { characterModel } from './modelOffer'
 import {
   latestReference, motionContext, motionStageId, openMotion, readMotion, rebaseMotion, recordRigMotionChecks, settingsPath, validatePlan,
-  type MotionSettings
+  type MotionSettings, needsPose
 } from './motions'
 import { pixelDocument } from './pictures'
 import { buildRigMotion, MODEL_MOTION_NOTICES, probeRigPlan, rigMotionSkip } from './rigMotion'
@@ -280,7 +280,8 @@ const motionNameError = 'PNG 파일 이름으로 쓸 수 있는 동작 이름을
  * What stops a new motion `name` and its direction motions `<name>-<dir>` on this character, or null. M11d-2 리뷰 2:
  * 「이 캐릭터에 짓기」 asks before it saves anything to the library.
  */
-export async function modelMotionNameProblem(asset: AssetHandle, rawName: string): Promise<string | null> {
+/** `own`: directions of the same motion already there, which are not in the way. */
+export async function modelMotionNameProblem(asset: AssetHandle, rawName: string, own: readonly Direction[] = []): Promise<string | null> {
   const name = rawName.trim().normalize('NFC')
   if (motionFileNameBad(name)) return motionNameError
   const source = await latestReference(asset, 'rig')
@@ -289,7 +290,7 @@ export async function modelMotionNameProblem(asset: AssetHandle, rawName: string
   const taken = [...Object.keys(asset.meta.motions), ...motionFrames(base?.document ?? source.document).map((motion) => motion.name)].map((n) => n.toLowerCase())
   if (taken.includes(name.toLowerCase())) return '같은 이름의 동작이 있습니다'
   for (const dir of asset.meta.directionParts ?? []) {
-    if (taken.includes(`${name}-${dir}`.toLowerCase())) return `같은 이름의 동작이 있습니다: ${name}-${dir}`
+    if (!own.includes(dir) && taken.includes(`${name}-${dir}`.toLowerCase())) return `같은 이름의 동작이 있습니다: ${name}-${dir}`
   }
   return null
 }
@@ -355,16 +356,17 @@ const laterNote = (dir: Direction): string => `${directionPartsLabel(dir)} 확�
  * 「모형 동작에서」: a new rig motion whose plan comes from a confirmed library motion (its newest 판, or `version`
  * when the request pins one: M11d-2 리뷰 4).
  */
-export async function createModelMotion(target: { root: string; assetId: string }, input: ModelMotionRequest, options: PythonOptions, project?: PoseProjection, legacyStage?: string) {
+export async function createModelMotion(target: { root: string; assetId: string }, input: ModelMotionRequest, options: PythonOptions, project?: PoseProjection, copy?: { legacyStage?: string; redraws?: Direction[] }) {
   const name = input.name.trim().normalize('NFC')
   const first = await stageAsset(target)
   const stageId = await graphLock(first, () => withStageLock(join(first.dir, '.export-lock'), async () => {
     const asset = await stageAsset(target)
     if (!asset.meta.partRig) throw new Error('라이브러리 동작은 부위 리그 캐릭터에만 옮길 수 있습니다')
     // Keep the old sheet and its versions intact. Allocate a fresh stage only for this exact migration.
-    const migrating = legacyStage && asset.meta.motions[name] === legacyStage
+    const migrating = !!copy?.legacyStage && asset.meta.motions[name] === copy.legacyStage
     if (migrating) delete asset.meta.motions[name]
-    const problem = await modelMotionNameProblem(asset, name)
+    const own = migrating ? (asset.meta.directionParts ?? []).filter((dir) => asset.meta.motions[`${name}-${dir}`]) : []
+    const problem = await modelMotionNameProblem(asset, name, own)
     if (problem) throw new Error(problem)
     const source = (await latestReference(asset, 'rig'))!
     const { doc, version } = await libraryMotion(asset, input.motionId, input.version)
@@ -373,9 +375,10 @@ export async function createModelMotion(target: { root: string; assetId: string 
     const later: string[] = []
     const made: MadeMotion[] = [{ name, source, ...(migrating && { freshId: randomUUID() }) }]
     for (const dir of asset.meta.directionParts ?? []) {
+      if (own.includes(dir) && !copy?.redraws?.includes(dir)) continue
       const turned = await latestReference(asset, 'rig', dir)
       if (!turned) later.push(laterNote(dir))
-      else made.push({ dir, name: `${name}-${dir}`, source: turned })
+      else made.push({ dir, name: `${name}-${dir}`, source: turned, ...(own.includes(dir) && { freshId: randomUUID() }) })
     }
     return writeModelMotions(asset, name, input.motionId, doc, version, made, later, options, input.picture ?? 'drawn', project)
   }))
@@ -386,7 +389,7 @@ export async function createModelMotion(target: { root: string; assetId: string 
  * M11d-2 리뷰 3: the direction motions of `base` for drawn directions whose 08 was confirmed after it was made, from
  * the same library motion 판 as `base`. Directions still without a confirmed 08 are returned as `later`.
  */
-export async function addModelDirections(target: { root: string; assetId: string }, base: string, dirs: Direction[], options: PythonOptions, project?: PoseProjection): Promise<{ added: { dir: Direction; stageId: string }[]; later: Direction[] }> {
+export async function addModelDirections(target: { root: string; assetId: string }, base: string, dirs: Direction[], options: PythonOptions, project?: PoseProjection, redraws: readonly Direction[] = []): Promise<{ added: { dir: Direction; stageId: string }[]; later: Direction[] }> {
   const first = await stageAsset(target)
   return graphLock(first, () => withStageLock(join(first.dir, '.export-lock'), async () => {
     const asset = await stageAsset(target)
@@ -406,9 +409,10 @@ export async function addModelDirections(target: { root: string; assetId: string
         continue
       }
       const existing = Object.entries(asset.meta.motions).find(([other]) => other.toLowerCase() === name.toLowerCase())
-      if (existing) {
+      const saved = existing && await readMotion(new StageStore<PixelDocument>(asset, motionStageId(existing[1])))
+      const again = !!saved && redraws.includes(dir) && saved.of === settings.request.name && needsPose(saved)
+      if (existing && saved && !again) {
         const stageId = motionStageId(existing[1])
-        const saved = await readMotion(new StageStore<PixelDocument>(asset, stageId))
         if (saved.dir !== dir || saved.of !== settings.request.name || saved.model?.motionId !== settings.model.motionId || saved.model.version !== settings.model.version) {
           throw new Error(`같은 이름의 다른 동작이 있습니다: ${name}`)
         }
@@ -416,7 +420,7 @@ export async function addModelDirections(target: { root: string; assetId: string
         added.push({ dir, stageId })
         continue
       }
-      const stageId = await writeModelMotions(asset, settings.request.name, settings.model.motionId, doc, version, [{ dir, name, source: turned }], [], options, settings.picture ?? 'parts', project, settings.model)
+      const stageId = await writeModelMotions(asset, settings.request.name, settings.model.motionId, doc, version, [{ dir, name, source: turned, ...(again && { freshId: randomUUID() }) }], [], options, settings.picture ?? 'parts', project, settings.model)
       added.push({ dir, stageId })
     }
     if (added.length) {

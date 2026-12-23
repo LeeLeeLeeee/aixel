@@ -229,6 +229,8 @@ export interface MotionSummary {
   drawnFrom?: string
   /** W148: drawn whole from a pose, so it never waits for 부위. */
   whole?: true
+  /** Made before poses came first: its cuts are drawn again only from 「자세 정하기」 (W166). */
+  poseFirst?: true
   stageId: string
   name: string
   version: number | null
@@ -347,11 +349,8 @@ export interface PickInfo {
   weapon?: boolean
   /** W55b: the AI 초안 this character asked for, oldest first. */
   drafts?: MotionDraftRecord[]
-  /**
-   * W99 k4: no confirmed 모형 but a confirmed 기준 그림: a new motion is planned by the AI from one of these names (its
-   * body's 기본 동작, or every 기본 동작 name without a body kind), the name a reference only. `body`: the body kind's name.
-   */
-  planOnly?: { names: { id: string; name: string; label: string; loop: boolean }[]; body: string | null }
+  /** No confirmed 모형 but a confirmed 기준 그림: 새 동작 opens and sends the person to 「모형 맞추기」. */
+  planOnly?: true
 }
 
 /** 「이 캐릭터에 짓기」: the name and either a 동작 틀's motion (its values in `from`) or a confirmed library motion. */
@@ -595,7 +594,6 @@ export interface MotionView extends MotionSummary {
     /** Cuts a person painted since a run drew them: 「다시 그리기」 sends them only with 「손질한 컷도」. */
     handCuts: string[]
     /** `resize`: the cuts are not empty but drawn at another size than the ones beside them (W145). */
-    fill?: { runId: string; frameIds: string[]; kept: number; unverifiedRegions: boolean; resize?: true } | { reason: string }
     /** W137: the canvas is too narrow: 「캔버스 넓히기」 makes it `wide`, `by` cells more on each side. `blocked`: a cut is left empty by it. */
     widen?: { wide: number; by: number; blocked: boolean }
     /** The 기준 그림's feet were not found (no 부위 뼈대, no 모형): its lowest row is the floor, for a person to check. */
@@ -606,8 +604,6 @@ export interface MotionView extends MotionSummary {
   drawnBlocks?: string[]
   /** The current drawn draft's start and the cuts each drawing result actually contained. */
   drawnHistory?: { since: string; received: Record<string, string[]> }
-  /** W71: on a motion made by turning parts, why 「새로 그리기로 바꾸기」 cannot be used (absent: it can). */
-  switchBlocked?: string
   /** `drawn` (W71): set on every cut of a drawn motion. */
   frames: { id: string; durationMs: number; preview: string; cleanedCells?: number; drawn?: DrawnCutView }[]
   versions: number[]
@@ -684,8 +680,8 @@ export const MOTIONS_IPC = {
   attachShort: 'motions:attach-short',
   pick: 'motions:pick', resumePick: 'motions:resume-pick', discardDraft: 'motions:discard-draft', readRedoDrafts: 'motions:read-redo-drafts', saveRedoDraft: 'motions:save-redo-draft', tryCut: 'motions:try-cut', keyEdit: 'motions:key-edit',
   setGoal: 'motions:set-goal', heldArm: 'motions:held-arm', chooseHand: 'motions:choose-hand', rebuildOld: 'motions:rebuild-old', stopRebuild: 'motions:stop-rebuild',
-  switchPicture: 'motions:switch-picture', stopPick: 'motions:stop-pick',
-  planMotion: 'motions:plan-motion', requestPlan: 'motions:request-plan', editPlan: 'motions:edit-plan', widenPlan: 'motions:widen-plan', planDirection: 'motions:plan-direction'
+  stopPick: 'motions:stop-pick',
+  editPlan: 'motions:edit-plan', widenPlan: 'motions:widen-plan'
 } as const
 
 /** 「새 판 받기」: the conflicts left to choose (nothing changed then), or the changed view and what changed. */
@@ -694,14 +690,6 @@ export type TakeModelAnswer = { conflicts: ModelMotionConflict[]; changes: strin
 type AssetTarget = Omit<StageTarget, 'stageId'>
 
 export type MotionRedoRuleFile = { text: string } | { error: string }
-
-/** W99 k4 「계획 요청」: the new motion's name, the motion picked to start from (shown to the AI as a reference only). */
-export interface PlanMotionRequest {
-  name: string
-  description?: string
-  loop: boolean
-  reference: { name: string; motionId?: string; version?: number }
-}
 
 /** A person's redo request words and, by the cut numbers they name, the cuts those numbers meant when written. */
 export interface StoredRedoDraft {
@@ -725,12 +713,7 @@ export interface AixelMotionsApi {
   redoRules: MotionRedoRuleFile
   /** W99 k4: `resources/rules/motionPlan.json` (cut count, time and word limits of a plan). */
   planRules: MotionRedoRuleFile
-  /** W99 k4 「계획 요청」: makes the motion with an empty plan and asks the AI for its plan; the motion's stage id. */
-  planMotion(target: AssetTarget, request: PlanMotionRequest, worker: RunWorker): Promise<{ stageId: string; error: string | null }>
-  /** W99 k4: asks the plan again for a motion still waiting on one (the last request failed or was stopped). */
-  requestPlan(target: StageTarget, worker: RunWorker): Promise<{ error: string | null }>
   /** W99 k4: the cut row's plan edits (times, words, footing, add, delete, order); a draft follows in the same step. */
-  planDirection(target: StageTarget, dir: Direction, name?: string): Promise<string>
   editPlan(target: StageTarget, cuts: AiPlanCut[]): Promise<MotionView>
   /** W137: 「캔버스 넓히기」 of one planned motion, to `wide` cells more than the 기준 그림 on each side. */
   widenPlan(target: StageTarget, wide: number): Promise<MotionView>
@@ -788,9 +771,6 @@ export interface AixelMotionsApi {
    */
   rebuildOld(target: AssetTarget, worker: RunWorker): Promise<void>
   stopRebuild(target: AssetTarget): Promise<void>
-  /** W71 「새로 그리기로 바꾸기」: a motion made by turning parts becomes a drawn one (one edit; undo takes it back).
-   * Optional until 묶음 C wires the main and preload side. */
-  switchPicture(target: StageTarget, seenDraftHash: string | null): Promise<MotionView>
   /** W71 「짓기 멈추기」: cancels the press's running run and starts no next direction. Optional until 묶음 C wires it. */
   stopPick(target: AssetTarget, name: string): Promise<void>
 }

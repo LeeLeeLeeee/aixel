@@ -4,14 +4,13 @@
  * the character's cut parts.
  */
 import { setImmediate } from 'node:timers/promises'
-import { Quaternion, Vector3 } from 'three'
+import { Vector3 } from 'three'
 import { opaqueBox } from '../../shared/mannequinHandles'
 import { cameraFor, partMask, posedModel, screenBounds, surfaceDepth, toScreen, type PosedModel } from '../../shared/mannequinModel'
 import type { MannequinFit, MannequinTemplate } from '../../shared/mannequin'
 import type { MotionDoc } from '../../shared/mannequinMotion'
 import { projectMotion } from '../../shared/motionPoseChecks'
 import type { PlanPose, PoseSize } from '../../shared/motionPlan'
-import type { PictureBox } from '../../shared/picturePixels'
 import type { AssetHandle } from '../asset'
 import { readLibraryVersion } from '../mannequinLibrary'
 import { blankImage, pixelAt, setPixel, type Rgba } from '../png'
@@ -473,22 +472,6 @@ function headBounds({ left, right, top, bottom, tilt }: Box): Edges {
 }
 
 type Box = ReturnType<typeof head>
-
-/** A head turned further than this from the first cut's shows another picture of it. */
-const SAME_HEAD = Math.PI / 6
-
-/** Where each cut's head is, as shares of its sheet cell; null for a body without a measured head and for a head turned over. */
-export function headBoxes(pose: PlanPose, frames: PosedFrame[], canvas: { width: number; height: number }): (PictureBox | null)[] {
-  if (!pose.size) return frames.map(() => null)
-  const place = posePlacer(pose, frames, canvas)
-  const turn = ({ model }: PosedFrame): Quaternion => new Quaternion().setFromRotationMatrix(model.world.get('head')!)
-  return frames.map((frame, cut) => {
-    if (turn(frame).angleTo(turn(frames[0])) > SAME_HEAD) return null
-    const { left, right, top, bottom } = head(pose, frame.model, place, cut)
-    const x = pose.mirror ? 2 * pose.fit.ground.x - right : left
-    return { x: x / canvas.width, y: top / canvas.height, width: (right - left) / canvas.width, height: (bottom - top) / canvas.height }
-  })
-}
 
 /** Where a cut may be drawn (W166), in canvas cells, edges included. */
 export interface CutArea {

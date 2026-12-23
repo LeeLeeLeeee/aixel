@@ -33,7 +33,7 @@ import { documentHash, StageStore, type DraftFile } from '../../core/stage'
 import { directionPictures, FRAME_SHEET_STAGES, frameSheet, pngUrl, sheetPreview, sheetSize } from '../../core/stages/pictures'
 import { assertCleanupPlan, scriptCleanupReview } from '../../core/stages/cleanupReview'
 import { drawnBeforeDocument, drawnJob } from '../../core/stages/drawnCuts'
-import { runRecordPath, type RunRecord } from '../../core/stages/plannedFill'
+import { runRecordPath, type RunRecord } from '../../core/stages/planRecord'
 import { readPoseSheet } from '../../core/stages/plannedRuns'
 import { exists, readJson, writeJsonAtomic } from '../../core/fsx'
 import { hashJson, sha256 } from '../../core/hash'
@@ -517,7 +517,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     const painted = view.task.kind === 'redo' && view.task.redo.kind === 'painted' ? view.task.redo.cells : null
     const motion = isMotionStage(view.target.stageId)
     const drawn = motion && drawnJob(view.task)
-    const floorWarnings = view.task.kind === 'redo' && view.task.fillFrom ? (await readJson(runRecordPath(stage, runId)) as RunRecord).floorWarnings : undefined
+    const warnings = motion && await exists(runRecordPath(stage, runId)) ? (await readJson(runRecordPath(stage, runId)) as RunRecord).warnings : undefined
     const fitWarnings = drawn ? await bridge.motionFitWarnings?.(stage, runId) : undefined
     const before = motion && !frameId ? mineDraft?.document ?? base : base
     const after = motion && !frameId && bridge.motionAfterDocument
@@ -532,7 +532,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
       ...await posesResult(input, aiDraft.document),
       ...await repairView(view, repair, base),
       ...(fitWarnings?.length && { drawnFitWarnings: fitWarnings }),
-      ...(floorWarnings && { floorWarnings }),
+      ...(warnings && { warnings }),
       aiHash: documentHash(aiDraft.document),
       aiCells: cmp.aiCells,
       mineCount: cmp.mineCount,

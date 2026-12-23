@@ -74,7 +74,7 @@ test('W87 동작: 새 동작 자리의 원본 고르기 · 값 · 모형 안내 
       await expect(cuts).toHaveCount(6)
       await expect(name).toHaveValue('걷기')
       await expect(state).toHaveText(/^기본 동작 · 6컷 · /)
-      await expect(next).toHaveText('계획 요청 · AI')
+      await expect(next).toHaveText(/ 만들기 · AI$/)
       // 새 동작 자리는 그림을 고치지 않는다(도구 없음); 그림 위는 고른 컷의 모형 안내와 손잡이.
       await expect(page.locator('.ws-tools').getByRole('button', { name: '연필', exact: true })).toHaveCount(0)
       await expect(page.locator('.ms-guide-canvas')).toBeVisible()
@@ -196,7 +196,7 @@ test('W87 동작: 새 동작 자리의 원본 고르기 · 값 · 모형 안내 
 
       // 이름을 바꿔 만들기: 「걷기 둘」로 만들어지고 그 동작이 열린다.
       await name.fill('걷기 둘')
-      await expect(next).toHaveText('계획 요청 · AI')
+      await expect(next).toHaveText(/ 만들기 · AI$/)
       await expect(crumb(page)).toHaveText(/동작 없음 · 걷기 둘/)
       await makeFromModel(page)
       await expect(name).toHaveCount(0, { timeout: 300_000 })
@@ -213,6 +213,9 @@ test('W87 동작: 새 동작 자리의 원본 고르기 · 값 · 모형 안내 
       await next.click()
       await expectMotion(page, '걷기 둘')
       await app.evaluate(({ dialog }) => { dialog.showMessageBox = (async () => ({ response: 1, checkboxChecked: false })) as typeof dialog.showMessageBox })
+      // 지은 뒤의 자세 검토가 끝나야 버릴 수 있다.
+      await expect.poll(() => page.evaluate(async ({ root, assetId }) => (await window.aixelRuns.assetRuns(root, assetId)).filter(({ state }) => state === 'queued' || state === 'running').length,
+        { root: fixture.library.root, assetId }), { timeout: 60_000 }).toBe(0)
       await crumb(page).click()
       await page.getByRole('menuitem', { name: '초안 버리기', exact: true }).click()
       await expectNewMotion(page)
@@ -231,7 +234,7 @@ test('W87 동작: 새 동작 자리의 원본 고르기 · 값 · 모형 안내 
       await page.getByRole('button', { name: '동작', exact: true }).first().click()
       await expectNewMotion(page)
       await expect(name).toHaveValue('천천히 대기')
-      await expect(next).toHaveText('계획 요청 · AI')
+      await expect(next).toHaveText(/ 만들기 · AI$/)
       await expect(pace).toHaveAttribute('title', kept!)
       await expect(page.getByRole('button', { name: '자동 정리', exact: true })).toHaveAttribute('aria-pressed', 'false')
     })
@@ -335,28 +338,12 @@ test('W87 동작: 기준 그림이 새 판이 되면 새 기준 고르기 · 옛
       const view = () => page.evaluate((t) => window.aixelMotions.open(t), target)
       const first = await view()
 
-      // 관절 위치를 바꾸면 이 자세를 쓰는 컷들이 다시 지어야 할 컷으로 표시된다.
-      const move = await page.evaluate(async (t) => {
-        const opened = await window.aixelEditor.openEditor(t)
-        if (!opened.ok) throw new Error(opened.error)
-        const part = opened.view.rig?.parts.find(({ id }) => id === 'torso')
-        if (!part) throw new Error('몸통 부위가 없습니다.')
-        const before = part.pivot
-        return window.aixelEditor.editorAct(t, { type: 'rigPoint', partId: part.id, which: 'pivot', before, after: { x: before.x + 1, y: before.y } })
-      }, target)
-      if (!move.ok) throw new Error(move.error)
-      const dirty = move.view.rig?.rebuildCuts ?? []
-      expect(dirty).toContain(first.frames[2].id)
-      await leave()
-      await asset.click()
-      await expectMotion(page, '걷기')
-
       // 동작 만들기를 마친 뒤 시간표에서 고른 컷만 보낸다.
       await page.getByRole('checkbox', { name: '컷 3 고르기', exact: true }).check()
       await page.getByRole('button', { name: '편집', exact: true }).click()
       await page.getByRole('menuitem', { name: '고른 컷만 다시 요청' }).click()
-      await expect(page.locator('.ws')).toBeVisible()
-      await expect(page.getByRole('textbox', { name: '고칠 곳과 이유' })).toBeVisible()
+      // 부위를 돌려 만든 동작은 계획대로 다시 만들어 이유를 묻지 않는다.
+      await expect(page.locator('.ws-bar-tools')).toContainText('요청 글 없음')
       await expect(page.locator('.ws-bar-tools')).toContainText('컷 3')
       await expect(next).toHaveText('다시 요청 · 1컷 · AI')
       await expect(cuts).toHaveCount(6)
@@ -366,11 +353,6 @@ test('W87 동작: 기준 그림이 새 판이 되면 새 기준 고르기 · 옛
       await ai.hold()
       await next.click()
       await expect(state).toHaveText(/^AI 그리는 중 · \d+:\d\d/, { timeout: 60_000 })
-      const rebuilt = await page.evaluate((t) => window.aixelEditor.openEditor(t), target)
-      if (!rebuilt.ok) throw new Error(rebuilt.error)
-      expect(rebuilt.view.docHash).not.toBe(move.view.docHash)
-      expect(rebuilt.view.rig?.rebuildCuts).toEqual(dirty.filter((id) => id !== first.frames[2].id))
-
       // 실행 목록에서 들어온 뒤 다른 동작을 고르면 실행 중인 동작으로 돌아갈 수 있다.
       const runButton = page.locator('.top-runs > button')
       const runList = page.getByRole('list', { name: '도는 실행', exact: true })
@@ -394,6 +376,35 @@ test('W87 동작: 기준 그림이 새 판이 되면 새 기준 고르기 · 옛
       await expect.poll(async () => (await runs()).find(({ task }) => task.kind === 'redo')?.state).toBe('canceled')
       expect((await runs()).find(({ task }) => task.kind === 'redo')?.task).toMatchObject({ redo: { kind: 'cuts', frameIds: [first.frames[2].id] } })
       await expect(stop(page)).toHaveCount(0)
+
+      // 관절 위치를 바꾸면 이 자세를 쓰는 컷들이 다시 지어야 할 컷으로 표시된다.
+      const move = await page.evaluate(async (t) => {
+        const opened = await window.aixelEditor.openEditor(t)
+        if (!opened.ok) throw new Error(opened.error)
+        const part = opened.view.rig?.parts.find(({ id }) => id === 'torso')
+        if (!part) throw new Error('몸통 부위가 없습니다.')
+        const before = part.pivot
+        return window.aixelEditor.editorAct(t, { type: 'rigPoint', partId: part.id, which: 'pivot', before, after: { x: before.x + 1, y: before.y } })
+      }, target)
+      if (!move.ok) throw new Error(move.error)
+      const dirty = move.view.rig?.rebuildCuts ?? []
+      expect(dirty).toContain(first.frames[2].id)
+      await leave()
+      await asset.click()
+      await expectMotion(page, '걷기')
+
+      // 손으로 옮긴 관절이 있는 컷은 다시 짓되 AI에 보내지 않고, 그 까닭을 요청 줄에서 말한다.
+      await page.getByRole('checkbox', { name: '컷 3 고르기', exact: true }).check()
+      await page.getByRole('button', { name: '편집', exact: true }).click()
+      await page.getByRole('menuitem', { name: '고른 컷만 다시 요청' }).click()
+      await expect(next).toHaveText('다시 요청 · 1컷 · AI')
+      await next.click()
+      await expect(page.locator('.ws-note')).toHaveText('고른 컷에 손수정이 있습니다. 편집기에서 그 컷을 직접 고쳐 주세요.', { timeout: 60_000 })
+      const rebuilt = await page.evaluate((t) => window.aixelEditor.openEditor(t), target)
+      if (!rebuilt.ok) throw new Error(rebuilt.error)
+      expect(rebuilt.view.docHash).not.toBe(move.view.docHash)
+      expect(rebuilt.view.rig?.rebuildCuts).toEqual(dirty.filter((id) => id !== first.frames[2].id))
+      await page.getByRole('button', { name: '그만두기', exact: true }).click()
 
       // 부위(기준 그림)를 새 판으로: 열면 「새 기준 고르기」, 둘째 줄 「옛 기준 그대로 쓰기」, 그리기 도구는 꺼짐.
       await leave()
@@ -430,7 +441,7 @@ test('W87 동작: 기준 그림이 새 판이 되면 새 기준 고르기 · 옛
       await next.click()
       await expect.poll(async () => { const v = await view(); return v.selectedSourceVersion === v.latestSourceVersion }, { timeout: 60_000 }).toBe(true)
 
-      // 고른 새 기준으로 컷을 만들어 수습을 끝낸다: 자세 그림을 받고, 빈 컷을 그려 받는다.
+      // 고른 새 기준으로 컷을 만들어 수습을 끝낸다.
       await expect(next).toHaveText('새 기준으로 만들기')
       await expect(page.getByRole('button', { name: '옛 기준 그대로 쓰기', exact: true })).toBeVisible()
       await shot(page, 'w87-motion-rescue-build')
@@ -438,12 +449,7 @@ test('W87 동작: 기준 그림이 새 판이 되면 새 기준 고르기 · 옛
       await expect(next).toHaveText('받기', { timeout: 120_000 })
       await expect(next).toBeEnabled({ timeout: 60_000 })
       await next.click()
-      await expect(next).toHaveText('이어서 만들기 · 6컷 · AI', { timeout: 60_000 })
-      await next.click()
-      await expect(next).toHaveText('받기', { timeout: 120_000 })
-      await expect(next).toBeEnabled({ timeout: 60_000 })
-      await next.click()
-      await expect.poll(async () => { const v = await view(); return [v.sourceVersion === v.latestSourceVersion, v.frames.filter(({ drawn }) => drawn?.state === 'missing').length] }, { timeout: 60_000 }).toEqual([true, 0])
+      await expect.poll(async () => { const v = await view(); return v.sourceVersion === v.latestSourceVersion }, { timeout: 60_000 }).toBe(true)
       await expect(next).not.toHaveText(/새 기준|이어서 만들기|받기/)
 
       // 늦게 온 응답은 그 동작의 것: 걷기의 답을 기다리는 사이 대기로 옮기면 대기 화면은 그대로다.
@@ -557,11 +563,20 @@ test('W87 동작: 첫 자세 검토 거절 수습, 만드는 중 나갔다 오�
       await needsReview.getByRole('button', { name: '그 화면으로' }).click()
       await expect(past).toBeEnabled()
 
-      // 「그래도 만들기」가 컷 그리기를 이어 간다. 그 사이 나갔다 와도 만드는 중과 「멈추기」가 남는다.
+      // 「그래도 만들기」가 컷을 짓는다.
       await ai.allow()
-      await ai.hold()
       await past.click()
-      await expect.poll(async () => (await list()).pick?.jobs.find((j) => j.name === made)?.steps?.[0]?.state, { timeout: 120_000 }).toBe('running')
+      await expect.poll(async () => (await list()).pick?.jobs.find((j) => j.name === made)?.steps?.[0]?.state, { timeout: 120_000 }).toBe('built')
+      await expectMotion(page, made, 60_000)
+
+      // 자세 검토를 기다리는 사이 나갔다 와도 만드는 중과 「멈추기」가 남는다.
+      const second = `${made} 둘`
+      await pickMenu(page, source)
+      await expectNewMotion(page)
+      await name.fill(second)
+      await ai.hold()
+      await next.click()
+      await expect.poll(async () => (await list()).pick?.jobs.find((j) => j.name === second)?.steps?.[0]?.state, { timeout: 120_000 }).toBe('running')
       // The screen's reading every second can be held from here (used after 「그만두기」 below).
       await page.evaluate(() => {
         const set = window.setInterval.bind(window)
@@ -570,7 +585,7 @@ test('W87 동작: 첫 자세 검토 거절 수습, 만드는 중 나갔다 오�
       await leave()
       await asset.click()
       await expect(state).toHaveText(/^AI 그리는 중 · \d+:\d\d$/)
-      await expect(page.locator('.top-runs')).toContainText(`↻ ${made} 그리는 중`)
+      await expect(page.locator('.top-runs')).toContainText(`↻ ${second} 그리는 중`)
       await expectNewMotion(page)
       await expect(stop(page)).toBeEnabled()
       await shot(page, 'w87-motion-back-going')
@@ -605,42 +620,15 @@ test('W87 동작: 첫 자세 검토 거절 수습, 만드는 중 나갔다 오�
       await page.getByRole('button', { name: '이 컷만 시험', exact: true }).click()
       await trying.wait()
       await crumb(page).click()
-      await page.getByRole('menu', { name: '동작' }).getByRole('menuitem', { name: `만들다 멈춘 동작 · ${made}` }).click()
+      await page.getByRole('menu', { name: '동작' }).getByRole('menuitem', { name: `만들다 멈춘 동작 · ${second}` }).click()
       await expectBlocked(page, '시험 중')
       await trying.resume()
       await expect(next).toHaveText('다시 요청 · AI', { timeout: 180_000 })
       await expect(next).toBeEnabled()
 
-      // 미완성 동작도 원본 목록의 재개 항목과 별도로 작업본을 열어 컷을 요청할 수 있다.
-      // W89 a1: 동작을 여러 번 열어도 일반 단계 읽기 오류(「파일을 읽을 수 없습니다」)가 늘지 않는다.
-      const readErrors = async () => (await page.evaluate((library) => window.aixelErrors.list(library), root)).groups
-        .filter(({ code }) => code === 'read-failed').reduce((n, { count }) => n + count, 0)
-      const errorsBefore = await readErrors()
-      for (let i = 0; i < 3; i++) {
-        await pickMenu(page, made)
-        await expectMotion(page, made)
-        await leave()
-        await asset.click()
-        // 동작을 다시 읽는 동안에는 메뉴가 먼저 보인다. 멈춘 작업의 상태와 다음 단추가 돌아온 뒤 연다.
-        await expect(state).toHaveText('그만둠')
-        await expect(next).toHaveText('다시 요청')
-      }
+      // W89 a1 리뷰 10: 고른 컷 다시 요청을 보내고 취소하면 「그만둠」, 「다시 요청」은 같은 컷으로 요청 줄을 다시 연다.
       await pickMenu(page, made)
       await expectMotion(page, made)
-      expect(await readErrors()).toBe(errorsBefore)
-      await page.getByRole('checkbox', { name: '컷 2 고르기', exact: true }).check()
-      await page.getByRole('button', { name: '편집', exact: true }).click()
-      await page.getByRole('menuitem', { name: '고른 컷만 다시 요청' }).click()
-      // 1280px에서 요청 줄이 열리면 단계 탭은 줄의 폭 규칙대로 메뉴로 접힐 수 있어, 동작 이름으로 확인한다.
-      await expect(crumb(page)).toContainText(made)
-      await expect(page.locator('.ws-bar-tools')).toContainText('컷 2')
-      await expect(next).toHaveText('다시 요청 · 1컷 · AI')
-      await page.getByRole('button', { name: '그만두기', exact: true }).click()
-      // W89 a1: 그만둔 컷 그리기는 이 동작에서도 「그만둠」 · 「다시 요청」(그 실행이 그리던 컷을 다시 보냄).
-      await expect(next).toHaveText('다시 요청')
-      await expect(state).toHaveText('그만둠')
-
-      // W89 a1 리뷰 10: 고른 컷 다시 요청을 보내고 취소하면 「그만둠」, 「다시 요청」은 같은 컷과 까닭으로 요청 줄을 다시 연다.
       const cut2 = (await page.evaluate((t) => window.aixelMotions.open(t), { root, assetId, stageId })).frames[1].id
       const redoRuns = async () => (await page.evaluate((t) => window.aixelRuns.assetRuns(t.root, t.assetId), { root, assetId }))
         .filter((run) => run.target.stageId === stageId && run.task.kind === 'redo')
@@ -649,9 +637,8 @@ test('W87 동작: 첫 자세 검토 거절 수습, 만드는 중 나갔다 오�
         await page.getByRole('button', { name: '편집', exact: true }).click()
         await page.getByRole('menuitem', { name: '고른 컷만 다시 요청' }).click()
       }
-      const reason = page.getByRole('textbox', { name: '고칠 곳과 이유' })
       await askCut2()
-      if (await reason.isVisible()) await reason.fill('다리를 벌려 주세요')
+      await expect(page.locator('.ws-bar-tools')).toContainText('요청 글 없음')
       await ai.hold()
       await next.click()
       await expect(state).toHaveText(/AI 그리는 중|AI 대기 중/, { timeout: 60_000 })
@@ -663,7 +650,6 @@ test('W87 동작: 첫 자세 검토 거절 수습, 만드는 중 나갔다 오�
         .toEqual([['canceled', [cut2]]])
       await next.click()
       await expect(page.locator('.ws-bar-tools')).toContainText('컷 2')
-      if (await reason.isVisible()) await expect(reason).toHaveValue('다리를 벌려 주세요')
       await expect(next).toHaveText('다시 요청 · 1컷 · AI')
       await next.click()
       await expect(next).toHaveText('받기', { timeout: 120_000 })
@@ -672,13 +658,6 @@ test('W87 동작: 첫 자세 검토 거절 수습, 만드는 중 나갔다 오�
       expect(sent).toHaveLength(2)
       expect(sent.map((run) => run.task.kind === 'redo' && run.task.redo.kind === 'cuts' ? run.task.redo.frameIds : null)).toEqual([[cut2], [cut2]])
       expect(sent[0].state).toBe('done')
-      // Issue 50: while a cut redo of the press waits to be taken, the press does not go on; its button says why.
-      await crumb(page).click()
-      await page.getByRole('menu', { name: '동작' }).getByRole('menuitem', { name: `만들다 멈춘 동작 · ${made}` }).click()
-      await expectBlocked(page, '컷 재요청 중 · 결과를 받거나 버린 뒤 이어서')
-      await pickMenu(page, made)
-      await expectMotion(page, made)
-      await expect(next).toHaveText('받기')
       await leave()
       await page.getByRole('button', { name: /^내 차례/ }).click()
       const waiting = page.getByRole('button', { name: `${made} · 결과 받기 전`, exact: true })

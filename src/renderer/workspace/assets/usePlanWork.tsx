@@ -1,11 +1,11 @@
 /**
- * W99 k4 동작 ②안 on the work screen: an AI-planned motion's plan is edited in the cut row (time, 자세 글, 디딤, and the
+ * W99 k4 동작 ②안 on the work screen: a motion's plan is edited in the cut row (time, 자세 글, 디딤, and the
  * selected cut's add · delete · order on the second line), its state is said in the one state place, and 「그림 만들기」
- * draws one sheet from it. Before the first drawing the plan is the timeline itself; after it, its rows join the
+ * paints its cuts from the poses. A plan from before poses came first goes to 「자세 정하기」 instead. Before the first drawing the plan is the timeline itself; after it, its rows join the
  * editor's cut row under the drawn cuts (the editor's own time edits are the plan's times).
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { newPlanCutId, PLAN_FOOT_WORDS, PLAN_PIXEL_PHASE, planLength, planProblems, unverifiedFeature, type AiPlanCut, type AiPlanLimits, type PlanProblem } from '../../../shared/motionPlan'
+import { newPlanCutId, PLAN_FOOT_WORDS, planLength, planProblems, unverifiedFeature, type AiPlanCut, type AiPlanLimits, type PlanProblem } from '../../../shared/motionPlan'
 import type { MotionView } from '../../../shared/motions'
 import type { RunView, RunWorker } from '../../../shared/runs'
 import type { StageTarget } from '../../../shared/stages'
@@ -37,10 +37,10 @@ export const seconds = (ms: number): string => `${(ms / 1000).toFixed(2)}초`
 export interface PlanWorkArgs {
   target: StageTarget | null
   view: MotionView | null
-  /** The motion's run going on now, and the last one (a plan request that failed is asked again). */
   run: RunView | null
-  last: RunView | null
-  /** Why it is not known yet whether a drawn sheet is kept (`view` or the runs are being read), or null. */
+  /** 「자세 정하기」 for a plan without poses, else null. */
+  pose: WorkspaceCommand | null
+  /** Why it is not known yet whether a drawing waits (`view` or the runs are being read), or null. */
   reading: string | null
   /** W144: the runs could not be read: nothing is drawn (and paid for) until they are read again. */
   runsFailed: { error: unknown; again: () => void } | null
@@ -102,7 +102,6 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
   useEffect(() => { if (args.view) setKept(args.view) }, [args.view])
   const a = { ...args, view: args.view ?? (kept && kept.stageId === args.target?.stageId ? kept : null) }
   const plan = a.view?.aiPlan ?? null
-  const planning = a.run?.task.kind === 'motionPlan'
   const rules = useMemo(planLimits, [])
   const limits = 'limits' in rules ? rules.limits : null
   const [selected, setSelected] = useState<string | null>(null)
@@ -240,7 +239,7 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
     { id: 'plan-check', name: '확인', cells: Object.fromEntries(cuts.map((cut) => [cut.cutId, checkCell(cut)])) }
   ]
 
-  if (!plan && !planning) return { planned: false, firstDrawing: false, timeline: null, overlay: undefined, rows: [], bar: null, next: null, state: null, checks: [], redraw: [], saves, order, saveError: queue.error }
+  if (!plan) return { planned: false, firstDrawing: false, timeline: null, overlay: undefined, rows: [], bar: null, next: null, state: null, checks: [], redraw: [], saves, order, saveError: queue.error }
 
   const columns: TimelineColumn[] = cuts.map((cut, i) => ({
     id: cut.cutId, label: `${i + 1}`, durationMs: cut.durationMs, note: cut.poseText.trim() || '자세 글 없음',
@@ -311,44 +310,22 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
       a.setBusy(null)
     }
   }
-  const askPlan = async (): Promise<void> => {
-    if (!a.target) return
-    a.setBusy('계획 요청 보내는 중')
-    try {
-      const target = a.target
-      const answer = await run(() => window.aixelMotions.requestPlan(target, a.worker()))
-      if (answer.error) throw new Error(answer.error)
-    } catch (e) {
-      a.setNote(messageOf(e))
-    } finally {
-      a.setBusy(null)
-    }
-  }
-
-  // ── the state place and the next button, in the flow's order (계획 중 → 계획 확인 → 그리는 중 → 확인 필요) ──
+  // ── the state place and the next button, in the flow's order (자세 정하기 → 계획 확인 → 그리는 중 → 확인 필요) ──
   let next: WorkspaceCommand | null = null
   let state: string | null = null
-  // 리뷰 15: the shared pixel step's phase (부위 찾기, 격자 복원, 색, 컷별 손질) as it goes.
-  const line = a.run?.progress.lastLine
-  const phase = line?.startsWith(PLAN_PIXEL_PHASE) ? line.slice(PLAN_PIXEL_PHASE.length) : null
-  if (planning) {
-    state = a.run?.state === 'queued' ? '계획 대기 중' : '계획 중'
-    next = { id: 'draw', label: '그림 만들기', run: () => undefined, disabledWhy: state }
-  } else if (plan?.state === 'planning') {
-    const failed = a.last?.task.kind === 'motionPlan' && (a.last.state === 'failed' || a.last.state === 'canceled')
-    const reason = a.last?.failure?.detail || a.last?.failure?.reason
-    state = failed ? `계획 요청 ${a.last!.state === 'failed' ? '실패' : '그만둠'}${reason ? ` · ${reason}` : ''}` : '계획 전'
-    next = { id: 'plan-again', label: '계획 다시 요청', run: () => void askPlan(), disabledWhy: a.busy ?? (a.run ? '실행 중' : a.workerWhy) }
+  if (a.pose && !drawn && !a.run) {
+    state = '자세 정하기 전'
+    next = a.pose
   } else if (plan && !drawn && a.runsFailed && !a.run) {
     state = `실행 기록 읽기 실패 · ${messageOf(a.runsFailed.error)}`
     next = { id: 'read-runs', label: '실행 기록 다시 읽기', run: a.runsFailed.again, disabledWhy: a.busy }
   } else if (plan && !drawn) {
     const drawing = a.run && (a.run.task.kind === 'stage' || a.run.task.kind === 'redo')
-    state = drawing ? (a.run!.state === 'queued' ? '그리기 대기 중' : `그리는 중 · ${phase ?? length}`) : `계획 확인 · ${length}`
+    state = drawing ? (a.run!.state === 'queued' ? '그리기 대기 중' : `그리는 중 · ${length}`) : `계획 확인 · ${length}`
     next = { id: 'draw', label: '그림 만들기', run: () => void draw(), pending: !drawing && !a.busy && !a.run && !!a.reading,
       disabledWhy: drawing ? state : a.busy ?? (a.run ? '실행 중' : a.reading ?? (problems[0] ? where(problems[0]) : a.workerWhy ?? ('error' in rules ? rules.error : null))) }
   } else if (plan && a.run && (a.run.task.kind === 'stage' || a.run.task.kind === 'redo')) {
-    state = a.run.state === 'queued' ? '그리기 대기 중' : `그리는 중${phase ? ` · ${phase}` : ''}`
+    state = a.run.state === 'queued' ? '그리기 대기 중' : '그리는 중'
   } else if (plan && redraw.length) {
     state = `확인 필요 · 다시 그릴 컷 ${redraw.length}`
   }

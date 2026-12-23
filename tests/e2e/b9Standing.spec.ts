@@ -28,7 +28,7 @@ for (const { camera, base, waiting } of [
 ] as const) {
   test(`B9 · ${camera} · 서 있기 한 컷 확정`, async () => {
     test.setTimeout(120_000)
-    const { fixture, assetId, open, planCalls } = await tallCopy(`B9 ${camera}`)
+    const { fixture, assetId, open } = await tallCopy(`B9 ${camera}`)
     try {
       const asset = await openAsset(fixture.library, assetId)
       const spec = await readCharacterSpec(asset)
@@ -166,7 +166,6 @@ for (const { camera, base, waiting } of [
         await expect(confirm).toBeEnabled()
         await confirm.click()
         await expect(polish.locator('header')).toContainText('1판 확정')
-        expect(await planCalls()).toEqual([])
         const saved = await openAsset(fixture.library, assetId)
         expect(Object.keys(saved.meta.motions)).toEqual(['서 있기'])
         const stage = new StageStore<PixelDocument>(saved, motionStageId(saved.meta.motions['서 있기']))

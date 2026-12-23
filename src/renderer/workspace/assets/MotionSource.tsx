@@ -15,7 +15,7 @@ import {
   basisOf, clampValue, defaultValues, matchedParts, templateMotion, templatesFor, templateValues, type MotionTemplate
 } from '../../../shared/motionTemplates'
 import { HELD_ARMS, HELD_ARM_WORDS, holdsArmIn, strikingHand, type HeldArm } from '../../../shared/heldArm'
-import { MODEL_FIRST, type MotionList, type MotionSummary, type PickInfo, type PickRequest, type PickTry } from '../../../shared/motions'
+import { type MotionList, type MotionSummary, type PickInfo, type PickRequest, type PickTry } from '../../../shared/motions'
 import { basicMotions } from '../../../shared/basicMotions'
 import { useLibraryMotions } from '../../mannequin/useLibraryMotions'
 import { MotionPick, type PickCard } from './MotionPick'
@@ -91,8 +91,6 @@ export interface MotionSourceArgs {
   setNote: (text: string) => void
   /** Why nothing may be made now (자세 확정 전, 다른 동작 만드는 중, the AI's own why); null: it may. */
   makeWhy: string | null
-  /** W99 k4: why a plan may not be asked now without a 모형 (another motion being made, the AI's own why); null: it may. */
-  planWhy: string | null
   runWorker: () => RunWorker
   onOpenDoc: (id: string, making: MotionMaking) => void
   onBuilding: (name: string, resuming: boolean) => void
@@ -101,8 +99,6 @@ export interface MotionSourceArgs {
   onResume: (name: string) => void
   /** A source picked in the path's menu: the 새 동작 place opens on it. */
   onPick: (name: string) => void
-  /** W99 k4 「계획 요청」: the new motion is made and waits on its plan; the place moves to it. */
-  onPlanned: (stageId: string) => void
   /** The 새 동작 place is open (a source item is marked picked only there). */
   here: boolean
   /** Set when the place opens again after the motion editor. */
@@ -133,8 +129,6 @@ export interface MotionSource {
   words: string
   /** 「동작 편집기에서 열기」: the picked motion as a key motion in the motion editor. */
   openEditor?: WorkspaceCommand
-  /** W99 k4: a 기본 동작 built from the 모형's own cuts (the path before the AI plan), kept in the 「동작 ▾」 menu as 「모형 자세 그대로 만들기(예전 방식)」. */
-  buildModel: WorkspaceCommand | null
 }
 
 /** One cut's small 모형 guide in the timeline. */
@@ -415,7 +409,7 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
         a.onPick(found?.doc.name ?? pickedName('새 동작', context.copies))
       }} /> : undefined
     return { context, picker, items, heldItems, name, next, prepareStanding, words: template ? ` · ${template.label}` : '',
-      timeline: null, checks: [], trying: false, overlay: undefined, buildModel: null,
+      timeline: null, checks: [], trying: false, overlay: undefined,
       state: context ? copy ? '저장된 사본' : template || card ? '캐릭터용 사본으로 시작' : '빈 키 두 개로 시작' : why || '모형 읽는 중',
       values: <>
         <input className="ws-input" aria-label="동작 이름" value={name} onChange={e => setNameOverride(e.target.value)} />
@@ -434,7 +428,6 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
       </>
     }
   }
-  if (pick?.planOnly && !fit) return { ...planOnlySource(a, pick.planOnly, choice, setChoice, nameOverride, setNameOverride), ...(heldItems.length && { heldItems }), prepareStanding }
   if (!pick || !fit || !canvas || !direction) return null
 
   const setValue = (template: MotionTemplate, id: string, n: number): void => {
@@ -511,33 +504,7 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
   const buildWhy = pick.why ?? card?.problem ?? (!card ? '고른 동작 없음' : !name.trim() ? '동작 이름 필요'
     : job?.running ? '이 동작 만드는 중' : job?.steps?.some((s) => s.redo) ? '컷 재요청 결과를 받거나 버리기 먼저'
       : existing ? '이미 있는 이름' : tryRun ? '시험 중' : a.makeWhy)
-  // W99 k4 ②안: a new motion (기본 동작) is planned by the AI first; the picked motion goes along as a reference only.
-  // A motion of the library (내 동작, 다른 몸 틀) is still built from its own cuts as before.
-  const plans = !!card && card.choice.kind !== 'library'
-  // 리뷰 12: the AI plan needs the 기준 판 only, not what the 모형 ways wait on (자세 확정, 부위). 리뷰 8: a direction other
-  // than the base one is made from the 모형's direction, the old way; the plan is not asked for it on the base picture.
-  const planWhyNow = !card ? '고른 동작 없음' : !name.trim() ? '동작 이름 필요' : job?.running ? '이 동작 만드는 중'
-    : job?.steps?.some((s) => s.redo) ? '컷 재요청 결과를 받거나 버리기 먼저'
-    : existing ? '이미 있는 이름' : tryRun ? '시험 중' : a.dir ? `${direction?.label ?? '이 방향'} 동작은 「모형 자세 그대로 만들기(예전 방식)」로 만듭니다` : a.planWhy
-  const requestPlan = async (): Promise<void> => {
-    if (!card || planWhyNow) return
-    a.setBusy(`${name} 계획 요청 중`)
-    try {
-      const answer = await window.aixelMotions.planMotion({ root: a.root, assetId: a.assetId }, {
-        name: name.trim(), loop: card.doc.loop !== false,
-        reference: { name: card.title, ...(card.version !== undefined && { motionId: card.choice.id, version: card.version }) }
-      }, a.runWorker())
-      await a.reload()
-      a.onPlanned(answer.stageId)
-      a.setNote(answer.error ? `「${name.trim()}」 계획 요청 안 됨 · ${answer.error}` : `「${name.trim()}」 계획 중`)
-    } catch (e) {
-      a.setNote(messageOf(e))
-    } finally {
-      a.setBusy(null)
-    }
-  }
-  const build = async (fromModel = false): Promise<void> => {
-    if (plans && !fromModel) return requestPlan()
+  const build = async (): Promise<void> => {
     if (!card || buildWhy) return
     a.setBusy(`${name} 만드는 중`)
     try {
@@ -671,9 +638,8 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
     items, heldItems, prepareStanding, values: valuesBar, timeline, overlay, checks, state: shortState, stateDetail: state, name, trying: !!tryRun,
     words: card ? ` · ${count}컷${card.doc.loop === false ? '' : ' · 반복'}` : '',
     next: openDraft ? { id: 'open-draft', label: `「${openDraft.name}」 초안 열기`, run: () => a.onOpenDraft(openDraft.stageId), disabledWhy: a.busy }
-      : { id: 'make', aiTask: plans ? 'motionPlan' : 'stage', label: plans ? '계획 요청' : `${name || '동작'} 만들기`, run: () => void build(), disabledWhy: plans ? planWhyNow : buildWhy },
-    openEditor,
-    buildModel: plans ? { id: 'build-model', label: '모형 자세 그대로 만들기(예전 방식)', run: () => void build(true), disabledWhy: openDraft ? '이미 있는 이름' : buildWhy } : null
+      : { id: 'make', aiTask: 'stage', label: `${name || '동작'} 만들기`, run: () => void build(), disabledWhy: buildWhy },
+    openEditor
   }
 }
 
@@ -685,47 +651,4 @@ function GuideBig({ fit, doc, cut, ground, size, held, width, height }: {
   const ref = useRef<HTMLCanvasElement | null>(null)
   useEffect(() => { drawGuide(ref.current, fit, doc, cut, ground, size, held) }, [fit, doc, cut, ground, size, held])
   return <canvas ref={ref} className="ms-guide-canvas" data-cut={cut} style={{ width, height }} aria-hidden="true" />
-}
-
-/**
- * W99 k4: the 새 동작 place without a confirmed 모형. The person picks a 기본 동작 name (a reference only) and a name, and
- * 「계획 요청」 asks the AI for the plan from the confirmed 기준 그림; the ways that need the 모형 say so.
- */
-function planOnlySource(a: MotionSourceArgs, plan: NonNullable<PickInfo['planOnly']>, choice: Choice | null, setChoice: (choice: Choice) => void,
-  nameOverride: string | null, setNameOverride: (name: string) => void): MotionSource {
-  const entry = plan.names.find(({ id }) => choice?.kind === 'template' && choice.id === id) ?? plan.names.find(({ name }) => name === a.seed) ?? plan.names[0]
-  const name = a.buildingName ?? nameOverride ?? pickedName(entry.name, a.motions)
-  const why = a.planWhy ?? (!name.trim() ? '동작 이름 필요' : a.motions.some((m) => m.name === name.trim()) ? '같은 이름의 동작이 있습니다' : null)
-  const request = async (): Promise<void> => {
-    if (why) return
-    a.setBusy(`${name} 계획 요청 중`)
-    try {
-      const answer = await window.aixelMotions.planMotion({ root: a.root, assetId: a.assetId }, {
-        name: name.trim(), loop: entry.loop, reference: { name: entry.label, ...(plan.body && { body: plan.body }) }
-      }, a.runWorker())
-      await a.reload()
-      a.onPlanned(answer.stageId)
-      a.setNote(answer.error ? `「${name.trim()}」 계획 요청 안 됨 · ${answer.error}` : `「${name.trim()}」 계획 중`)
-    } catch (e) {
-      a.setNote(messageOf(e))
-    } finally {
-      a.setBusy(null)
-    }
-  }
-  const items: WorkspaceCommand[] = plan.names.map((n) => ({
-    id: `source-template:${n.id}`, label: `새 동작 · ${n.name}`, on: n.id === entry.id && a.here,
-    disabledWhy: null, run: () => { setChoice({ kind: 'template', id: n.id }); a.onPick(n.name) }
-  }))
-  const modelFirst = (id: string, label: string): WorkspaceCommand => ({ id, label, run: () => undefined, disabledWhy: MODEL_FIRST })
-  const state = `모형 없이 AI 계획으로 · ${entry.name}${plan.body ? ` · ${plan.body}` : ''}`
-  return {
-    items, heldItems: plan.body ? HELD_ARMS.map((arm) => modelFirst(`held-${arm}`, `잡는 팔 · ${HELD_ARM_WORDS[arm]}`)) : [],
-    values: <div className="wa-bar-group" role="group" aria-label="만들 동작">
-      <input className="ws-input ms-name" aria-label="만들 동작 이름" title="만들 동작 이름" maxLength={80} value={name} readOnly={!!a.buildingName} onChange={(e) => setNameOverride(e.target.value)} />
-    </div>,
-    timeline: null, overlay: undefined, checks: [], state, name, trying: false, words: entry.loop ? ' · 반복' : '',
-    next: { id: 'make', aiTask: 'motionPlan', label: '계획 요청', run: () => void request(), disabledWhy: why },
-    openEditor: modelFirst('open-editor', '동작 편집기에서 열기'),
-    buildModel: modelFirst('build-model', '모형 자세 그대로 만들기(예전 방식)')
-  }
 }

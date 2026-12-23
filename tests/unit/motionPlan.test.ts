@@ -1,29 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { newPlanCutId, parsePlanAnswer, planKeys, planPictureKey, planProblems, planStaleCuts, type AiPlanCut } from '../../src/shared/motionPlan'
+import { newPlanCutId, planKeys, planProblems, planStaleCuts, type AiPlanCut } from '../../src/shared/motionPlan'
 
 const limits = { maxCuts: 16, minMs: 20, maxMs: 2000, maxPoseText: 400 }
 const cut = (cutId: string, poseText: string, durationMs = 100, grounded = true): AiPlanCut => ({ cutId, durationMs, poseText, grounded })
 
 describe('W99 k4 AI motion plan', () => {
-  it('reads a plan answer and gives each cut a new stable id', () => {
-    let n = 0
-    const random = () => (n++ * 0.137) % 1
-    const plan = parsePlanAnswer('```json\n{"cuts":[{"durationMs":100,"poseText":"왼발 디딤","grounded":true,"supportFoot":"left"},{"durationMs":120.4,"poseText":"뜸","grounded":false,"supportFoot":"left"}],"loopText":"오른발로 이어짐"}\n```', limits, random)
-    expect(plan.cuts).toHaveLength(2)
-    expect(plan.cuts[0]).toMatchObject({ durationMs: 100, poseText: '왼발 디딤', grounded: true, supportFoot: 'left' })
-    // A cut in the air has no support foot; times are whole ms.
-    expect(plan.cuts[1]).toEqual({ cutId: plan.cuts[1].cutId, durationMs: 120, poseText: '뜸', grounded: false })
-    expect(new Set(plan.cuts.map(({ cutId }) => cutId)).size).toBe(2)
-    expect(plan.loopText).toBe('오른발로 이어짐')
-  })
-
-  it('refuses an answer it cannot draw from', () => {
-    expect(() => parsePlanAnswer('not json', limits)).toThrow('JSON')
-    expect(() => parsePlanAnswer('{"cuts":[]}', limits)).toThrow('계획한 컷이 없습니다')
-    expect(() => parsePlanAnswer('{"cuts":[{"durationMs":5,"poseText":"a","grounded":true}]}', limits)).toThrow('1번 컷 · 시간은 20–2000ms')
-    expect(() => parsePlanAnswer('{"cuts":[{"poseText":"a"}]}', limits)).toThrow('1번 컷에 시간')
-  })
-
   it('says each problem at its own cut', () => {
     const problems = planProblems([cut('a', 'x'), cut('b', ' ', 100), cut('c', 'y', 10.5)], limits)
     expect(problems).toEqual([
@@ -38,7 +19,6 @@ describe('W99 k4 AI motion plan', () => {
     const drawn = planKeys(cuts, true)
     const timed = cuts.map((c) => ({ ...c, durationMs: c.durationMs + 40 }))
     expect(planStaleCuts({ cuts: timed, drawn }, true)).toEqual([])
-    expect(planPictureKey(timed, true)).toBe(planPictureKey(cuts, true))
   })
 
   it('marks a changed cut, and its neighbours when the order or count changes', () => {

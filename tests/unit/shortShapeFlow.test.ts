@@ -148,7 +148,7 @@ describe.skipIf(!pythonPath)('새로 그릴 모양: 받기, 새 판, 손 배치 
     })
     const confirmed = await old.commitVersion('human')
 
-    const migrated = await createModelMotion(target, { motionId, name, picture: 'parts' }, options, undefined, id)
+    const migrated = await createModelMotion(target, { motionId, name, picture: 'parts' }, options, undefined, { legacyStage: id })
     expect(migrated.stageId).not.toBe(made.stageId)
     expect(await readMotion(old)).toEqual(settings)
     expect(await old.latestVersion()).toEqual(confirmed)

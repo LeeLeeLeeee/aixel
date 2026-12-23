@@ -1,27 +1,28 @@
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { openAsset } from '../../src/core/asset'
-import { exists, readJson, writeJsonAtomic } from '../../src/core/fsx'
+import { exists, writeJsonAtomic } from '../../src/core/fsx'
 import type { JsonValue } from '../../src/core/json'
 import { createLibrary, openLibrary, type Library } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { findRigLayer } from '../../src/core/methods/pixel/rigChanges'
-import { decodePng, encodePng } from '../../src/core/png'
+import { decodePng, encodePng, type Rgba } from '../../src/core/png'
 import { documentHash, type StageStore } from '../../src/core/stage'
 import {
-  celHash, cutStatus, DRAWN_LAYER_ID, drawnAfterDocument, drawnFitWarnings, drawnLayer, fillBaseCuts, fitNotes, posePicture, poseHash, readDrawn, readDrawnResult
+  celHash, cutStatus, DRAWN_LAYER_ID, drawnAfterDocument, drawnLayer, ensureDrawnFile, fillBaseCuts, posePicture, poseHash, readDrawn
 } from '../../src/core/stages/drawnCuts'
 import { readPick, startPick } from '../../src/core/stages/motionPick'
-import { acceptMotion, completeMotionCli, prepareMotionCli, prepareMotionRun, runHoldMotion } from '../../src/core/stages/motionRuns'
-import { confirmMotion, createMotion, findMotions, openMotion, readMotion, recordMotionReview, recordRigMotionChecks, settingsPath, switchMotionPicture } from '../../src/core/stages/motions'
+import { acceptMotion, prepareMotionCli, prepareMotionRun, runHoldMotion, type PreparedMotionRun } from '../../src/core/stages/motionRuns'
+import { confirmMotion, createMotion, findMotions, openMotion, readMotion, recordMotionReview, recordRigMotionChecks, settingsPath } from '../../src/core/stages/motions'
 import { takeModelVersion } from '../../src/core/stages/modelMotion'
 import { exportRigFields } from '../../src/core/exportRig'
 import { cutCleanupSource, PREVIEW_KINDS, renderFrame } from '../../src/core/methods/pixel/render'
 import { actLibraryDoc, openLibraryDoc } from '../../src/core/mannequinLibrary'
 import { readPinned } from '../../src/core/stages/state'
+import { POSE_FIRST } from '../../src/shared/motionPlan'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
 import { basisOf, defaultValues, templateById, templateMotion } from '../../src/shared/motionTemplates'
 import { drawnCutsToSend, TEMPLATE_BUILD } from '../../src/shared/motions'
@@ -31,12 +32,11 @@ import { requirePrereqs } from '../testPrereqs'
 
 requirePrereqs('python')
 
-// W71 (design _lead/w71/design.md 8절 묶음 A): a new motion's cuts are drawn anew by an AI from their pose pictures. The AI
-// is faked: the test writes out/candidate-1.png itself (the app's pose sheet as it is, or with a cell cleared).
+// W71: a motion whose cuts an AI drew over pictures of turned parts. No new one is made or drawn on (W166); what is there
+// is shown, mended, checked, confirmed and taken as before. A result that waited when aixel was updated is made by hand.
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const options = { resourceRoot: resolve(__dirname, '../..'), pythonPath }
 const codex: RunWorker = { type: 'cli', choice: { tool: 'codex', model: null, account: null, effort: null } }
-const noop = (): void => {}
 
 describe.skipIf(!pythonPath)('W71 새로 그리기 동작', () => {
   let temp: string
@@ -65,74 +65,41 @@ describe.skipIf(!pythonPath)('W71 새로 그리기 동작', () => {
   }
   const draftOf = async (stage: StageStore<PixelDocument>) => (await stage.readDraft()).document
 
-  /** 「이 캐릭터에 짓기」's pose build (the app), taken as the press takes it. */
+  /** A motion as it was after its pose pictures were built. */
   async function buildPoses(name: string) {
     await startPick(target(), { name, motion: { kind: 'template', doc: walk } }, options)
     const { stageId, stage, asset } = await stageOf(name)
+    await writeJsonAtomic(settingsPath(stage), { ...await readMotion(stage), picture: 'drawn' } as unknown as JsonValue)
+    await ensureDrawnFile(stage)
     const prepared = await prepareMotionRun({ target: { ...target(), stageId }, task: { kind: 'stage' }, worker: TEMPLATE_BUILD, seenDraftHash: null }, options)
     const { document } = await runHoldMotion(prepared, join(temp, `build-${name}`), {})
     await acceptMotion(prepared, document, `build-${name}`)
     return { stageId, stage, asset }
   }
 
-  /** One drawing run up to its result; `ai` writes the AI's sheet from the app's pose sheet. */
-  async function drawRun(stageId: string, stage: StageStore<PixelDocument>, task: RunTask, ai: (folder: string) => Promise<void> = copyPoseSheet) {
+  /** A drawing run of an older aixel that waits to be taken: `cuts` sent, each with its pose picture drawn unless `ai` gives another or null. */
+  async function drawRun(stageId: string, stage: StageStore<PixelDocument>, cuts: string[], ai: (picture: Rgba, cutId: string) => Rgba | null = (picture) => picture) {
     const runId = `draw-${++runs}`
-    const prepared = await prepareMotionRun({ target: { ...target(), stageId }, task, worker: codex, seenDraftHash: documentHash(await draftOf(stage)) }, options)
-    const folder = join(temp, runId)
-    await mkdir(folder, { recursive: true })
-    const cli = await prepareMotionCli(prepared, folder)
-    await ai(folder)
-    return {
-      runId, prepared, folder, cli,
-      result: () => completeMotionCli(prepared, folder, '', noop, undefined, runId),
-      accept: async () => {
-        const document = await completeMotionCli(prepared, folder, '', noop, undefined, runId)
-        await acceptMotion(prepared, document!, runId)
-      }
+    const draft = await stage.readDraft()
+    const sent = Object.fromEntries(cuts.map((id) => [id, { pose: poseHash(draft.document, id), cel: celHash(draft.document, id) }]))
+    const result = structuredClone(draft.document)
+    const layer = drawnLayer(result)!
+    const taken: string[] = []
+    for (const id of cuts) {
+      const picture = ai(await posePicture(stage.asset, draft.document, id), id)
+      if (!picture) continue
+      layer.cels[id] = { image: await stage.asset.blobs.put(encodePng(picture), 'png'), x: 0, y: 0, z: 0 }
+      taken.push(id)
     }
+    await writeJsonAtomic(join(stage.dir, 'drawn-runs', `${runId}.json`), { taken, notes: {}, fitWarnings: [] })
+    const settings = await readMotion(stage)
+    const prepared = {
+      motion: true, asset: await openAsset(lib, assetId), stage, settings, target: { ...target(), stageId }, worker: codex, draft,
+      task: { kind: 'stage', drawCuts: { cuts } }, inputs: draft.origin!.inputs, generationKind: 'rig',
+      aiDraft: null, prompt: '', resourceRoot: options.resourceRoot, pythonPath: pythonPath!, drawn: { cuts, sent, reason: null }
+    } as unknown as PreparedMotionRun
+    return { runId, prepared, result, accept: () => acceptMotion(prepared, result, runId) }
   }
-  const copyPoseSheet = (folder: string) => copyFile(join(folder, 'reference-02-pose.png'), join(folder, 'out', 'candidate-1.png'))
-
-  it('오래된 오프셋이 들어 있어도 캔버스보다 큰 그림은 컷에 넣지 않는다', async () => {
-    const { asset, stageId, stage } = await buildPoses('넘치는 컷')
-    const doc = await draftOf(stage)
-    const id = doc.frames[0].id
-    const run = await drawRun(stageId, stage, { kind: 'stage', drawCuts: { cuts: [id] } })
-    const { width, height } = doc
-    await writeFile(join(run.folder, 'frame-1.png'), encodePng({ width: width + 1, height, data: new Uint8Array((width + 1) * height * 4) }))
-    await writeFile(join(run.folder, 'import.json'), JSON.stringify({ cuts: [{ number: 1, drawn: true, clipped: 1, celAt: [-1, 0] }] }))
-    await expect(readDrawnResult(asset, stage, { cuts: [id], sent: {}, reason: null }, run.folder, run.runId))
-      .rejects.toThrow('1번 칸이 캔버스 크기와 다릅니다.')
-  }, 60_000)
-
-  it('받기 전에 캔버스 밖으로 잘리는 칸 수를 알린다', () => {
-    expect(fitNotes({ number: 1, drawn: true, clipped: 24 })).toEqual(['24칸이 캔버스 밖으로 잘립니다'])
-  })
-
-  it('그림이 바닥 위에 다 들어가지 않는 컷은 받기 전후에 까닭을 알린다', async () => {
-    const { asset, stageId, stage } = await buildPoses('바닥 위에 들어가지 않는 컷')
-    const doc = await draftOf(stage)
-    const id = doc.frames[2].id
-    const run = await drawRun(stageId, stage, { kind: 'stage', drawCuts: { cuts: [id] } })
-    const spec = await readJson(join(run.folder, 'motion.json'))
-    expect(spec).toMatchObject({ groundY: findRigLayer(doc)!.skeleton!.groundY })
-    const png = await readFile(join(run.folder, 'pose-1.png'))
-    await writeFile(join(run.folder, 'frame-1.png'), png)
-    await writeFile(join(run.folder, 'import.json'), JSON.stringify({ cuts: [{ number: 1, drawn: true, belowFloor: 2 }] }))
-    const result = await readDrawnResult(asset, stage, run.prepared.drawn!, run.folder, run.runId)
-    const note = '그림이 높아 캔버스 안에 넣으면 맨 아래가 바닥보다 2칸 내려갑니다'
-    expect(await drawnFitWarnings(stage, run.runId)).toEqual([`3번 컷 · ${note}`])
-
-    await acceptMotion(run.prepared, result, run.runId)
-    const view = await openMotion({ ...target(), stageId })
-    expect(view.rigFailures).toContainEqual({ frameId: id, text: `3번: ${note}`, check: 'drawn', rule: 'fit', notice: true })
-    const retry = await prepareMotionRun({
-      target: { ...target(), stageId }, task: { kind: 'redo', redo: { kind: 'cuts', reason: note, frameIds: [id] } },
-      worker: codex, seenDraftHash: view.draftHash
-    }, options)
-    expect(retry.drawn?.cuts).toEqual([id])
-  }, 600_000)
 
   /** A person paints one cell of a cut's 「그린 컷」 picture. */
   async function paint(stage: StageStore<PixelDocument>, cutId: string) {
@@ -150,7 +117,7 @@ describe.skipIf(!pythonPath)('W71 새로 그리기 동작', () => {
     await stage.saveEdit({ author: 'human', reason: '칠하기', baseHash: documentHash(doc), changes: [{ type: 'value', path: ['layers'], before: doc.layers as unknown as JsonValue, after: next as unknown as JsonValue }] })
   }
 
-  it('자세 그림을 지으면 리그는 숨고 컷은 「아직 안 그림」, 그린 시트를 받으면 컷이 자세 그림과 칸까지 같다', async () => {
+  it('자세 그림을 지으면 리그는 숨고 컷은 「아직 안 그림」, 기다리던 결과를 받으면 컷이 자세 그림과 칸까지 같다', async () => {
     const { stageId, stage, asset } = await buildPoses('걷기')
     expect((await readMotion(stage)).picture).toBe('drawn')
     const posed = await draftOf(stage)
@@ -164,10 +131,11 @@ describe.skipIf(!pythonPath)('W71 새로 그리기 동작', () => {
     expect(view.canConfirm).toBe(false)
     expect((await readPick(target(), '걷기'))!.steps[0]).toMatchObject({ state: 'stopped', retry: true, text: '자세 그림만 지음' })
 
-    const run = await drawRun(stageId, stage, { kind: 'stage', drawCuts: { cuts: left.cuts } })
-    expect(run.cli?.images?.map((path) => path.split('/').at(-1))).toEqual(expect.arrayContaining(['reference-01-base.png', 'reference-02-pose.png', 'reference-03-model.png']))
-    expect(run.cli?.prompt).toContain('자세 그림을 베끼지 않습니다')
-    expect(run.cli).toMatchObject({ draws: 1, prompt: expect.stringContaining('총 1장까지만') })
+    // W166: no cut is drawn over turned parts any more.
+    for (const task of [{ kind: 'stage', drawCuts: { cuts: left.cuts } }, { kind: 'redo', redo: { kind: 'cuts', reason: '', frameIds: left.cuts } }] satisfies RunTask[]) {
+      await expect(prepareMotionRun({ target: { ...target(), stageId }, task, worker: codex, seenDraftHash: view.draftHash }, options)).rejects.toThrow(POSE_FIRST)
+    }
+    const run = await drawRun(stageId, stage, left.cuts)
     await run.accept()
 
     const drawn = await draftOf(stage)
@@ -221,26 +189,23 @@ describe.skipIf(!pythonPath)('W71 새로 그리기 동작', () => {
     const view = await openMotion({ ...target(), stageId })
     expect(view.rigFailures).toBeUndefined()
     const { cuts } = drawnCutsToSend(view.frames, 'left')
-    const run = await drawRun(stageId, stage, { kind: 'stage', drawCuts: { cuts } }, async (folder) => {
-      const sheet = decodePng(await readFile(join(folder, 'reference-02-pose.png')))
-      const spec = await readJson(join(folder, 'motion.json')) as { size: number }
-      const cell = sheet.width / spec.size
-      // the first cut's top half rubbed out: shorter than its pose picture and overlapping it less
-      const rows = Array.from({ length: cell }, (_, y) => y).filter((y) => sheet.data.subarray(y * sheet.width * 4, (y * sheet.width + cell) * 4).some((v, i) => i % 4 === 3 && v > 0))
-      const cut = Math.floor((rows[0] + rows.at(-1)!) / 2)
-      for (let y = 0; y < cut; y++) sheet.data.fill(0, (y * sheet.width) * 4, (y * sheet.width + cell) * 4)
-      await writeFile(join(folder, 'out', 'candidate-1.png'), encodePng(sheet))
+    // the first cut's top half rubbed out: shorter than its pose picture and overlapping it less
+    const run = await drawRun(stageId, stage, cuts, (picture, id) => {
+      if (id !== cuts[0]) return picture
+      const row = (y: number) => picture.data.subarray(y * picture.width * 4, (y + 1) * picture.width * 4)
+      const rows = Array.from({ length: picture.height }, (_, y) => y).filter((y) => row(y).some((v, i) => i % 4 === 3 && v > 0))
+      for (let y = 0; y < (rows[0] + rows.at(-1)!) / 2; y++) row(y).fill(0)
+      return picture
     })
     await run.accept()
     const after = await openMotion({ ...target(), stageId })
     const first = cuts[0]
     const drawnIssues = after.rigFailures?.filter(({ check, frameId }) => check === 'drawn' && frameId === first) ?? []
     expect(drawnIssues.some(({ notice }) => !notice)).toBe(true)
-    expect(drawnIssues.some(({ notice }) => notice)).toBe(true)
     expect(after.frames.every(({ cleanedCells }) => cleanedCells === undefined)).toBe(true)
   }, 600_000)
 
-  it('둘째와 여섯째 자세 그림이 같아도 여섯 칸을 요청하고 빠진 여섯째 컷만 다시 보낸다', async () => {
+  it('둘째와 여섯째 자세 그림이 같으면 빠진 여섯째 컷만 안 그린 컷으로 남고, 자세가 달라졌는데 그림이 같으면 알린다', async () => {
     const { asset, stageId, stage } = await buildPoses('빈 칸 걷기')
     const draft = await stage.readDraft()
     const doc = structuredClone(draft.document)
@@ -257,17 +222,7 @@ describe.skipIf(!pythonPath)('W71 새로 그리기 동작', () => {
     const view = await openMotion({ ...target(), stageId })
     const { cuts } = drawnCutsToSend(view.frames, 'left')
     expect(cuts).toEqual(doc.frames.map(({ id }) => id))
-    const run = await drawRun(stageId, stage, { kind: 'stage', drawCuts: { cuts } }, async (folder) => {
-      const sheet = decodePng(await readFile(join(folder, 'reference-02-pose.png')))
-      const spec = await readJson(join(folder, 'motion.json')) as { size: number; cuts: { cutId: string }[] }
-      expect(spec.cuts.map(({ cutId }) => cutId)).toEqual(cuts)
-      const cell = sheet.width / spec.size
-      for (let y = cell; y < 2 * cell; y++) {
-        const start = (y * sheet.width + 2 * cell) * 4
-        sheet.data.fill(0, start, start + cell * 4)
-      }
-      await writeFile(join(folder, 'out', 'candidate-1.png'), encodePng(sheet))
-    })
+    const run = await drawRun(stageId, stage, cuts, (picture, id) => id === sixth ? null : picture)
     await run.accept()
     const after = await openMotion({ ...target(), stageId })
     const missing = after.frames.flatMap(({ id, drawn }) => drawn?.state === 'missing' ? [id] : [])
@@ -285,7 +240,7 @@ describe.skipIf(!pythonPath)('W71 새로 그리기 동작', () => {
       .rejects.toThrow('아직 안 그린 컷')
     expect((await readPick(target(), '빈 칸 걷기'))!.steps[0].text).toBe('일부 컷 비어 있음 · 5/6컷 그림')
 
-    const retry = await drawRun(stageId, stage, { kind: 'redo', redo: { kind: 'cuts', reason: '', frameIds: [sixth] } })
+    const retry = await drawRun(stageId, stage, [sixth])
     await retry.accept()
     const repeated = await openMotion({ ...target(), stageId })
     expect(celHash(await draftOf(stage), sixth)).toBe(celHash(await draftOf(stage), second))
@@ -307,7 +262,7 @@ describe.skipIf(!pythonPath)('W71 새로 그리기 동작', () => {
     expect(differentView.canConfirm).toBe(false)
   }, 600_000)
 
-  it('손질한 컷은 한 번에 보내는 일에서 빠지고, 확인 없이 고르면 거절, 확인하면 이전 그림을 남기고 되돌리기 한 번에 돌아간다', async () => {
+  it('손질한 컷에 받은 그림은 이전 그림을 남기고 되돌리기 한 번에 돌아간다', async () => {
     const { stageId, stage } = await stageOf('걷기')
     const cut = (await draftOf(stage)).frames[0].id
     const recordBefore = await readDrawn(stage)
@@ -316,15 +271,12 @@ describe.skipIf(!pythonPath)('W71 새로 그리기 동작', () => {
     expect(view.frames[0].drawn).toMatchObject({ handEdited: true, poseChanged: false })
     expect(drawnCutsToSend(view.frames, 'all')).toMatchObject({ skippedHand: [1] })
     expect(drawnCutsToSend(view.frames, 'all').cuts).not.toContain(cut)
-    await expect(prepareMotionRun({ target: { ...target(), stageId }, task: { kind: 'redo', redo: { kind: 'cuts', reason: '팔이 짧음', frameIds: [cut] } }, worker: codex, seenDraftHash: view.draftHash }, options))
-      .rejects.toThrow('손질한 컷 1번')
 
     const painted = celHash(await draftOf(stage), cut)
     const beforeRun = await draftOf(stage)
     const others = beforeRun.frames.slice(1).map(({ id }) => id)
     const othersBefore = others.map((id) => [celHash(beforeRun, id), recordBefore.cuts[id]])
-    const run = await drawRun(stageId, stage, { kind: 'redo', redo: { kind: 'cuts', reason: '팔이 짧음', frameIds: [cut], overwriteHand: true } })
-    expect(run.cli?.prompt).toContain('고칠 까닭: 팔이 짧음')
+    const run = await drawRun(stageId, stage, [cut])
     await run.accept()
     const after = await draftOf(stage)
     const reference = after.layers.find(({ id }) => id === `previous-cut-${cut}`)
@@ -362,8 +314,7 @@ describe.skipIf(!pythonPath)('W71 새로 그리기 동작', () => {
     const { stageId, stage } = await stageOf('걷기')
     const frames = (await draftOf(stage)).frames
     const [sent, other] = [frames[2].id, frames[3].id]
-    const run = await drawRun(stageId, stage, { kind: 'stage', drawCuts: { cuts: [sent] } })
-    expect(run.cli?.prompt).toContain('reference-04-now.png')
+    const run = await drawRun(stageId, stage, [sent])
     await paint(stage, other)
     const paintedOther = celHash(await draftOf(stage), other)
     const recordOther = (await readDrawn(stage)).cuts[other]
@@ -373,10 +324,9 @@ describe.skipIf(!pythonPath)('W71 새로 그리기 동작', () => {
     expect((await readDrawn(stage)).cuts[other]).toEqual(recordOther)
     expect((await readDrawn(stage)).cuts[sent]).toMatchObject({ by: 'ai', runId: run.runId })
 
-    const again = await drawRun(stageId, stage, { kind: 'stage', drawCuts: { cuts: [sent] } })
+    const again = await drawRun(stageId, stage, [sent])
     await paint(stage, sent)
-    const result = await again.result()
-    await expect(acceptMotion(again.prepared, result!, again.runId)).rejects.toThrow('보낸 뒤 3번 컷을 고쳐')
+    await expect(again.accept()).rejects.toThrow('보낸 뒤 3번 컷을 고쳐')
   }, 600_000)
 
   it('기준 그림과 칸까지 같은 자세는 기준 그대로 채우고, 각도 0으로 자리만 옮긴 컷은 채우지 않는다', async () => {
@@ -399,7 +349,7 @@ describe.skipIf(!pythonPath)('W71 새로 그리기 동작', () => {
   it('새 판 받기에서 지워진 컷의 그린 그림과 기록이 지워지고, 손질한 컷이면 먼저 묻고 남기면 숨긴 참고 그림으로 둔다', async () => {
     const { stageId, stage } = await buildPoses('판 걷기')
     const view = await openMotion({ ...target(), stageId })
-    await (await drawRun(stageId, stage, { kind: 'stage', drawCuts: { cuts: drawnCutsToSend(view.frames, 'left').cuts } })).accept()
+    await (await drawRun(stageId, stage, drawnCutsToSend(view.frames, 'left').cuts)).accept()
     const settings = await readMotion(stage)
     const motionId = settings.model!.motionId
     const opened = await openLibraryDoc(lib, 'motion', motionId)
@@ -460,33 +410,20 @@ describe.skipIf(!pythonPath)('W71 새로 그리기 동작', () => {
     await stage.undo()
   }, 600_000)
 
-  it('옛 요청 시트에 빠진 컷을 나중에 손질해도 받은 컷은 적용하고 손질한 컷은 남긴다', async () => {
+  it('결과에 빠진 컷을 나중에 손질해도 받은 컷은 적용하고 손질한 컷은 남긴다', async () => {
     const { stageId, stage, asset } = await stageOf('걷기')
     const frames = (await draftOf(stage)).frames
     const [other, painted, meanwhile] = [frames[4].id, frames[5].id, frames[1].id]
     const paintedRecord = (await readDrawn(stage)).cuts[painted]
-    const run = await drawRun(stageId, stage, { kind: 'redo', redo: { kind: 'cuts', reason: '다리 다시', frameIds: [painted, other], overwriteHand: true } }, async (folder) => {
-      const sheet = decodePng(await readFile(join(folder, 'reference-02-pose.png')))
-      const specPath = join(folder, 'motion.json')
-      const spec = await readJson(specPath) as { size: number; cuts: { cutId: string }[] }
-      expect(spec.cuts.map(({ cutId }) => cutId)).toEqual([other, painted])
-      await writeJsonAtomic(specPath, { ...spec, cuts: spec.cuts.slice(0, 1) })
-      const cell = sheet.width / spec.size
-      for (let y = 0; y < cell; y++) {
-        const start = (y * sheet.width + cell) * 4
-        sheet.data.fill(0, start, start + cell * 4)
-      }
-      await writeFile(join(folder, 'out', 'candidate-1.png'), encodePng(sheet))
-    })
-    const result = (await run.result())!
+    const run = await drawRun(stageId, stage, [other, painted], (picture, id) => id === painted ? null : picture)
     await paint(stage, painted)
     const paintedCel = celHash(await draftOf(stage), painted)
     await paint(stage, meanwhile)
-    const after = await drawnAfterDocument(asset, stageId, run.runId, result)
+    const after = await drawnAfterDocument(asset, stageId, run.runId, run.result)
     expect(celHash(after, painted)).toBe(paintedCel)
     expect(celHash(after, meanwhile)).toBe(celHash(await draftOf(stage), meanwhile))
-    expect(celHash(after, other)).toBe(celHash(result, other))
-    await acceptMotion(run.prepared, result, run.runId)
+    expect(celHash(after, other)).toBe(celHash(run.result, other))
+    await run.accept()
     const record = await readDrawn(stage)
     const accepted = await draftOf(stage)
     expect(record.cuts[painted]).toEqual(paintedRecord)
@@ -496,29 +433,4 @@ describe.skipIf(!pythonPath)('W71 새로 그리기 동작', () => {
     expect(record.cuts[other]).toMatchObject({ by: 'ai', runId: run.runId })
   }, 600_000)
 
-  it('옛 동작은 「새로 그리기로 바꾸기」로 바뀌고 되돌리기 한 번에 돌아간다', async () => {
-    await startPick(target(), { name: '옛 걷기', motion: { kind: 'template', doc: walk } }, options)
-    const { stageId, stage } = await stageOf('옛 걷기')
-    const { picture: _drawn, ...old } = await readMotion(stage)
-    await writeJsonAtomic(settingsPath(stage), old)
-    await rm(join(stage.dir, 'drawn.json'))
-    const prepared = await prepareMotionRun({ target: { ...target(), stageId }, task: { kind: 'stage' }, worker: TEMPLATE_BUILD, seenDraftHash: null }, options)
-    const { document } = await runHoldMotion(prepared, join(temp, 'build-old'), {})
-    await acceptMotion(prepared, document, 'build-old')
-    let view = await openMotion({ ...target(), stageId })
-    expect(view.picture).toBe('parts')
-    expect(view.switchBlocked).toBeUndefined()
-    expect(findRigLayer(await draftOf(stage))!.visible).toBe(true)
-
-    view = await switchMotionPicture({ ...target(), stageId }, view.draftHash)
-    expect(view.picture).toBe('drawn')
-    expect(findRigLayer(await draftOf(stage))!.visible).toBe(false)
-    expect(await exists(join(stage.dir, 'drawn.json'))).toBe(true)
-    expect(view.frames.every(({ drawn }) => drawn)).toBe(true)
-
-    await stage.undo()
-    expect((await readMotion(stage)).picture).toBeUndefined()
-    expect(findRigLayer(await draftOf(stage))!.visible).toBe(true)
-    expect((await openMotion({ ...target(), stageId })).picture).toBe('parts')
-  }, 600_000)
 })

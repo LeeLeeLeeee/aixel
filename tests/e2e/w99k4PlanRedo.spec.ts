@@ -5,9 +5,10 @@ import { openAsset } from '../../src/core/asset'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { readMotion } from '../../src/core/stages/motions'
+import { posedMotion } from '../fixtures/oldPlan'
 import { tallCopy } from './w81AssetFixture'
-import { expectMotion, expectNewMotion, openSheetSource } from './w82Tabs'
-import { planAndDraw } from './stageScreen'
+import { expectMotion } from './w82Tabs'
+import { poseAndDraw } from './stageScreen'
 import { requirePrereqs } from './prereqs'
 
 requirePrereqs('onboarding')
@@ -37,7 +38,7 @@ async function writePose(page: Page, n: number, text: string): Promise<void> {
   await poseAt(page, n).press('Enter')
 }
 
-// W99 k4 리뷰 18: the new way (계획 요청 → 컷 줄 → 그림 만들기) is the one checked again here: a redraw with its words,
+// W99 k4 리뷰 18: a posed motion's cut row is checked again here: a redraw with its words,
 // a plan edited while its result waits (the cut edited is not taken and keeps its picture), undoing words, and the
 // motion opened again in a new window.
 test('W99 k4 리뷰: 새 흐름에서 다시 그리기, 결과 대기 중 편집, 되돌리기, 다시 열기', async ({}, testInfo) => {
@@ -69,10 +70,10 @@ test('W99 k4 리뷰: 새 흐름에서 다시 그리기, 결과 대기 중 편집
     const state = page.locator('.ws-state')
     await page.getByRole('textbox', { name: '이름으로 찾기' }).fill('톨')
     await page.getByRole('row').filter({ has: page.getByRole('button', { name: '톨', exact: true }) }).getByRole('button', { name: '톨', exact: true }).click()
-    await expectNewMotion(page, 15_000)
-    await planAndDraw(page, '걷기')
+    await poseAndDraw(page, '걷기')
     const ids = (await readMotion(await motionStore())).aiPlan!.cuts.map(({ cutId }) => cutId)
     const drawn = await cels()
+    const third = await poseAt(page, 3).inputValue()
 
     await test.step('자세 글 고침은 한 걸음으로 되돌린다', async () => {
       await writePose(page, 3, '왼발 지나가며 몸 낮춤')
@@ -90,8 +91,8 @@ test('W99 k4 리뷰: 새 흐름에서 다시 그리기, 결과 대기 중 편집
       // The editor reads the step too (its words change no picture) and undoes it as one step.
       await expect(page.getByRole('button', { name: /^되돌리기/ })).toBeEnabled()
       await page.keyboard.press('Meta+z')
-      await expect.poll(async () => (await readMotion(await motionStore())).aiPlan!.cuts[2].poseText).toBe('왼발 지나감')
-      await expect(poseAt(page, 3)).toHaveValue('왼발 지나감')
+      await expect.poll(async () => (await readMotion(await motionStore())).aiPlan!.cuts[2].poseText).toBe(third)
+      await expect(poseAt(page, 3)).toHaveValue(third)
       await expect(next).not.toHaveText(/다시 그리기/)
     })
 
@@ -104,7 +105,7 @@ test('W99 k4 리뷰: 새 흐름에서 다시 그리기, 결과 대기 중 편집
       await next.click()
       await expect(state).toContainText('계획 저장 안 됨')
       expect(await (await motionStore()).latestVersion()).toBeNull()
-      await writePose(page, 3, '왼발 지나감')
+      await writePose(page, 3, third)
       await expect(state).not.toContainText('계획 저장 안 됨')
     })
 
@@ -136,9 +137,11 @@ test('W99 k4 리뷰: 새 흐름에서 다시 그리기, 결과 대기 중 편집
       await store.saveEdit({ author: 'human', reason: '시간', baseHash: documentHash(doc),
         changes: [{ type: 'value', path: ['frames', 0, 'durationMs'], before, after: before + 10 }] })
       await app.evaluate(({ ipcMain }) => ipcMain.emit('test-resume-walk'))
-      // 「받기」 shows (held) while the run goes on; it opens once the result is here.
-      await expect(next).toHaveText('받기', { timeout: 90_000 })
-      await expect(next).toBeEnabled({ timeout: 90_000 })
+      // The result opens beside its poses; over the picture the words can still be changed before it is taken.
+      const compare = page.locator('.motion-compare')
+      await expect(compare.getByRole('button', { name: '2컷 받기' })).toBeEnabled({ timeout: 90_000 })
+      await compare.getByRole('button', { name: '그림 위에서 보기' }).click()
+      await expect(next).toHaveText('받기')
       expect(await readFile(prompts, 'utf8')).toContain('고칠 점: 무릎을 더 굽혀 주세요')
       expect(await readFile(prompts, 'utf8')).toContain('왼발로 체중 받으며 몸 낮춤')
       await writePose(page, 5, '오른발 뒤꿈치 디딤 · 팔 뒤로')
@@ -165,6 +168,7 @@ test('W99 k4 리뷰: 새 흐름에서 다시 그리기, 결과 대기 중 편집
     })
   })
 
+  await posedMotion(fixture.library, assetId, '뛰기', 'humanoid-run')
   await test.step('다시 열어도 고친 계획과 다시 그릴 컷이 그대로', async () => {
     await open(async (page, app) => {
       const next = page.locator('.ws-next')
@@ -199,22 +203,19 @@ test('W99 k4 리뷰: 새 흐름에서 다시 그리기, 결과 대기 중 편집
       await page.getByRole('button', { name: '그만두기', exact: true }).click()
       await expect(next).toHaveText('다시 그리기 · 1컷')
 
-      // Hold one save on 걷기, queue another, and edit 대기 before either finishes.
+      // Hold one save on 걷기, queue another, and edit 뛰기 before either finishes.
       const pick = async (name: string) => {
         await page.locator('.ws-crumb-menu').first().click()
         await page.getByRole('menu', { name: '동작' }).getByRole('menuitemcheckbox', { name, exact: true }).click()
       }
-      await pick('새 동작 · 대기')
-      await openSheetSource(page)
-      await expect(next).toHaveText('계획 요청 · AI')
-      await next.click()
+      await pick('뛰기')
       await expect(next).toHaveText('그림 만들기 · AI', { timeout: 60_000 })
       await pick('걷기')
       await expect(next).toHaveText('다시 그리기 · 1컷')
       await delaySave(app, 'hold')
       await writePose(page, 1, '왼발 디딤')
       await writePose(page, 3, '오른쪽 팔 앞으로')
-      await pick('대기')
+      await pick('뛰기')
       await expect(next).toHaveText('그림 만들기 · AI')
       await writePose(page, 1, '숨 고르기')
       await app.evaluate(({ ipcMain }) => ipcMain.emit('test-resume-walk'))

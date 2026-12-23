@@ -5,40 +5,33 @@
  * The old drawn path (pose pictures, their fitting, the 70% overlap note) is not used here.
  */
 import { join } from 'node:path'
-import { readFile } from 'node:fs/promises'
 import { HELD_ARM_WORDS } from '../../shared/heldArm'
 import { DIRECTION_AZIMUTH, MANNEQUIN_STAGE, type MannequinFit } from '../../shared/mannequin'
 import type { MotionPose } from '../../shared/motions'
 import {
-  newPlanCutId, parsePlanAnswer, planKeys, PLAN_FOOT_WORDS,
-  type AiMotionPlan, type AiPlanCut, type AiPlanLimits, type PlanCheck, type PlanPose
+  newPlanCutId, planKeys, PLAN_FOOT_WORDS, type AiMotionPlan, type AiPlanCut, type AiPlanLimits, type PlanCheck, type PlanPose
 } from '../../shared/motionPlan'
-import type { PicturePixelsInput, PicturePixelsResult } from '../../shared/picturePixels'
-import { DIRECTIONS_STAGE, DIRECTION_WORDS, type Direction } from '../../shared/rig'
+import { DIRECTIONS_STAGE, type Direction } from '../../shared/rig'
 import type { StageTarget } from '../../shared/stages'
-import { motionIdFor, saveAssetMeta, type AssetHandle } from '../asset'
+import { type AssetHandle } from '../asset'
 import { isValueChange, type EditChange, type ValueChange } from '../edits'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import type { JsonValue } from '../json'
-import { BASE_PICTURE, motionFrames } from '../methods/pixel'
 import type { PixelDocument } from '../methods/pixel/document'
 import { mannequinLayer } from '../methods/pixel/mannequin'
 import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
-import { decodePng, type Rgba } from '../png'
+import { type Rgba } from '../png'
 import { readRuleFile } from '../ruleFile'
 import { documentHash, StageStore, type DraftFile, type InputRef } from '../stage'
-import { withStageLock } from '../stageLock'
-import { PARTS, stageAsset } from './character'
 import { characterModel } from './modelOffer'
 import { drawnSupport, type FootRecord, turnedWalk, walkMask, walkName, walkNotes } from './walkChecks'
 import { heldArmOf } from './heldArm'
 import { REWALK_REASON } from './motionPolishState'
-import { basisReference, findMotions, latestReference, motionContext, motionReferenceImage, motionStageId, producerPath, readMotion, settingsPath, type MotionSettings } from './motions'
+import { latestReference, motionContext, motionReferenceImage, producerPath, readMotion, settingsPath, type MotionSettings } from './motions'
 import { poseFrames, poseHeights } from './poseSheet'
 import { rigLayer } from './rigStages'
-import { graphLock, readPinned, versionRef } from './state'
+import { graphLock, readPinned } from './state'
 
-type AssetTarget = Omit<StageTarget, 'stageId'>
 
 /** A plan motion's check of one cut: `block` stops confirming (누락, 잘림, 크기, 등록 밖 색), `note` is for a person to look at. */
 export type { PlanCheck }
@@ -86,75 +79,6 @@ export function sheetLayout(count: number, full = false): { columns: number; row
   return { columns, rows: rowsOf(columns) }
 }
 
-type PlanInput = { name: string; description: string; loop: boolean; reference: AiMotionPlan['reference'] }
-
-export function createPlannedMotion(target: AssetTarget, input: PlanInput): Promise<string> {
-  return registerPlan(target, input)
-}
-
-export function createPlannedDirection(target: StageTarget, dir: Direction, name?: string): Promise<string> {
-  return registerPlan(target, { stageId: target.stageId, dir, name })
-}
-
-/** Copy the base motion's confirmed plan and times. Its pictures and hand edits belong to the original direction. */
-async function directionPlan(target: StageTarget, dir: Direction, name?: string) {
-  const { asset, stage } = await motionContext(target)
-  const { request, dir: parent } = await readMotion(stage)
-  if (!asset.meta.directionParts?.includes(dir)) throw new Error('캐릭터에 없는 방향입니다')
-  const version = await stage.latestVersion()
-  if (parent || !version) throw new Error('기준 방향 동작을 먼저 확정해 주세요')
-  const path = join(stage.dir, 'plans', `${version.version}.json`)
-  const plan = await exists(path) ? await readJson(path) as AiMotionPlan : null
-  if (plan?.state !== 'ready') throw new Error('이 판에 계획 기록이 없습니다. 기준 방향 동작을 다시 확정해 주세요.')
-  if ((await findMotions(asset)).some(({ settings }) => settings.dir === dir && settings.of === request.name)) {
-    throw new Error('이미 이 방향의 동작이 있습니다.')
-  }
-  const { cuts, loopText, reference } = plan
-  return {
-    name: name ?? `${request.name}-${dir}`, loop: request.loop, of: request.name, dir,
-    description: `${request.description} · ${DIRECTION_WORDS[dir]} 방향`,
-    aiPlan: { state: 'ready' as const, cuts, reference, ...(loopText && { loopText }) }
-  }
-}
-
-async function registerPlan(target: AssetTarget, request: PlanInput | { stageId: string; dir: Direction; name?: string }): Promise<string> {
-  const first = await stageAsset(target)
-  return graphLock(first, () => withStageLock(join(first.dir, '.export-lock'), async () => {
-    const asset = await stageAsset(target)
-    const input = 'dir' in request ? await directionPlan({ ...target, stageId: request.stageId }, request.dir, request.name) : request
-    const name = input.name.trim().normalize('NFC')
-    if (name.length > 80) throw new Error('동작 이름은 80자까지입니다')
-    if (!name || name === BASE_PICTURE || /[/\\\u0000-\u001f]|^\.|\.\./.test(name) || ['__proto__', 'constructor', 'prototype'].includes(name)) {
-      throw new Error('PNG 파일 이름으로 쓸 수 있는 동작 이름을 입력해 주세요')
-    }
-    const description = input.description.trim() || name
-    if (description.length > 4000) throw new Error('동작 설명은 4000자까지입니다')
-    // W99 k4: no 모형 is needed; the 기준 판 is the one the bundle goes out from (`basisReference`).
-    const source = 'dir' in input ? await latestReference(asset, 'rig', input.dir) : await basisReference(asset)
-    const base = await latestReference(asset)
-    if (!source) throw new Error('기준 그림을 먼저 확정해 주세요')
-    const aiPlan: AiMotionPlan = 'dir' in input ? input.aiPlan : {
-      state: 'planning', cuts: [], reference: input.reference, ...(source.stageId !== PARTS && { basis: 'draw' as const })
-    }
-    if ([...Object.keys(asset.meta.motions), ...motionFrames(base?.document ?? source.document).map((motion) => motion.name)]
-      .some((other) => other.toLowerCase() === name.toLowerCase())) {
-      throw new Error('같은 이름의 동작이 있습니다. 다른 이름을 적어 주세요')
-    }
-    const stageId = motionStageId(motionIdFor(asset.meta, name))
-    const stage = new StageStore<PixelDocument>(asset, stageId)
-    const settings: MotionSettings = {
-      request: { name, description, frameCount: aiPlan.cuts.length, loop: input.loop },
-      ...('dir' in input && { dir: input.dir, of: input.of }),
-      source: versionRef(asset, source),
-      plan: { kind: 'draw', rows: planRows(aiPlan.cuts) },
-      aiPlan
-    }
-    await writeJsonAtomic(settingsPath(stage), settings as unknown as JsonValue)
-    await saveAssetMeta(asset)
-    return stageId
-  }))
-}
-
 /**
  * The arm the person set to hold the character's item (「잡는 팔」), as a line of the plan and sheet requests, or null
  * when no arm holds anything. Read from the confirmed 부위 like the 기본 동작 do; a character without one keeps the
@@ -168,35 +92,6 @@ export async function heldArmLine(asset: AssetHandle): Promise<string | null> {
   // W142: an arm only picked for the game's items holds nothing yet; told that it does, the AI put the hip pouch in it.
   return held.item ? `잡는 팔: ${HELD_ARM_WORDS[held.arm]} · ${held.item} (이 팔은 컷마다 물건을 쥔 채로 둡니다)`
     : `잡는 팔: ${HELD_ARM_WORDS[held.arm]} (기준 그림에서 이 손에 쥔 물건이 있으면 모든 컷에서 이 손에 쥐고, 없으면 빈손으로 둡니다)`
-}
-
-/** The plan run's request: the rules file, the motion and the reference motion's beat, as words. */
-export async function planPrompt(resourceRoot: string, settings: MotionSettings, reference: string | null, limits: AiPlanLimits, withModel = false, held: string | null = null): Promise<string> {
-  const guide = await readFile(join(resourceRoot, 'resources', 'stages', 'motion-plan.md'), 'utf8')
-  const { request } = settings
-  return [
-    guide.trim(), '',
-    `동작: 「${request.name}」 ${request.description === request.name ? '' : request.description}`.trim(),
-    `반복: ${request.loop ? '예' : '아니요'}`,
-    `컷 수: 1–${limits.maxCuts}컷, 컷 시간: ${limits.minMs}–${limits.maxMs}ms`,
-    ...(reference ? [`참고 동작(따를 필요 없음): ${reference}`] : []),
-    ...(settings.aiPlan?.reference.body ? [`몸 종류: ${settings.aiPlan.reference.body}`] : []),
-    ...(held ? [held] : []),
-    ...(withModel ? ['모형 그림(model.png): 몸의 비율과 관절 위치 참고용입니다. 모형의 자세를 따를 필요는 없습니다.'] : [])
-  ].join('\n')
-}
-
-/** Writes the plan run's answer as the motion's plan, when the motion still waits on it. */
-export async function savePlanAnswer(stage: StageStore<PixelDocument>, asset: AssetHandle, message: string | null, limits: AiPlanLimits, runId: string, guard: () => void): Promise<void> {
-  const answer = parsePlanAnswer(message, limits)
-  await graphLock(asset, async () => {
-    guard()
-    const settings = await readMotion(stage)
-    if (!settings.aiPlan) throw new Error('AI 계획으로 만드는 동작이 아닙니다.')
-    if (settings.aiPlan.state === 'ready' && settings.aiPlan.cuts.length) throw new Error('이미 계획을 받은 동작입니다. 컷 줄에서 고쳐 주세요.')
-    const plan: AiMotionPlan = { ...settings.aiPlan, state: 'ready', ...answer, plannedBy: { runId, at: new Date().toISOString() } }
-    await writeJsonAtomic(settingsPath(stage), { ...settings, request: { ...settings.request, frameCount: answer.cuts.length }, plan: { kind: 'draw', rows: planRows(answer.cuts) }, aiPlan: plan } as unknown as JsonValue)
-  })
 }
 
 /** The cuts sent by a person, checked for shape only (a plan with problems is kept: the cut row says them). */
@@ -351,28 +246,6 @@ export async function plannedGroundY(asset: AssetHandle, settings: MotionSetting
 }
 
 /**
- * The shared pixel step's input for the cuts `send` (a redraw keeps the earlier scale and the cut ids). `near`: each
- * sent cut's real neighbours in the plan that are not sent with it, as pictures (`''`: none), so cuts sent apart are
- * not taken for each other's neighbours.
- */
-export function planPixelInput(args: {
-  plan: AiMotionPlan; send: readonly string[]; loop: boolean; reference: { path: string; hash: string }
-  width: number; height: number; base: Rgba; ground: PlanGround | null; palette: string[]; previousScale?: { step: number; cellStep: number }
-  near?: Record<string, { before?: string; after?: string }>
-}): PicturePixelsInput {
-  const box = paintedBox(args.base)
-  const cuts = args.plan.cuts.filter(({ cutId }) => args.send.includes(cutId))
-  const { columns, rows } = sheetLayout(cuts.length, !!args.plan.pose)
-  return {
-    kind: 'motion', source: args.reference, width: args.width, height: args.height,
-    characterHeight: box ? box.bottom - box.top + 1 : args.height, groundY: args.ground?.row ?? null,
-    palette: { colors: args.palette }, draftMethod: 'area', rows, columns, loop: args.loop,
-    cuts: cuts.map((cut, i) => ({ cutId: cut.cutId, cell: i + 1, grounded: cut.grounded, poseText: cut.poseText, ...(cut.supportFoot && { supportFoot: cut.supportFoot }), ...args.near?.[cut.cutId] })),
-    ...(args.previousScale && { previousScale: args.previousScale })
-  }
-}
-
-/**
  * Each sent cut's neighbours in the plan (a loop's last and first are neighbours): `sent` when it goes in the same
  * sheet (the step's own result is its neighbour), the cut id when it does not, null when there is none.
  */
@@ -389,18 +262,6 @@ export function planNeighbours(plan: AiMotionPlan, send: readonly string[], loop
   }))
 }
 
-/** The sheet table of the drawing request (cell, cut, words, footing, time). */
-export function sheetTable(plan: AiMotionPlan, send: readonly string[]): string {
-  const cuts = plan.cuts.filter(({ cutId }) => send.includes(cutId))
-  const { columns, rows } = sheetLayout(cuts.length)
-  const lines = cuts.map((cut, i) => {
-    const number = plan.cuts.findIndex(({ cutId }) => cutId === cut.cutId) + 1
-    const foot = cut.grounded ? `예${cut.supportFoot ? ` · ${PLAN_FOOT_WORDS[cut.supportFoot]} 지지` : ''}` : '아니요(뜸)'
-    return `${i + 1} | ${number} | ${cut.poseText.trim()} | ${foot} | ${cut.durationMs}ms`
-  })
-  return [`${columns}열 × ${rows}행 시트, 칸 ${cuts.length}개.`, '칸 | 동작 컷 | 자세 글 | 디딤 | 시간', ...lines].join('\n')
-}
-
 export const PLAN_RESULT_TEXT = {
   missing: '누락 · 그려지지 않음', size: '크기 규격 오류 · 편집 메뉴의 「고른 컷만 다시 요청」으로 이 컷을 다시 그려 주세요', palette: (n: number) => `등록 밖 색 ${n}칸`, clipped: (n: number) => `잘림 ${n}칸`,
   over: ([wide, tall]: [number, number]) => `잘림 · 캔버스보다 ${[wide && `가로 ${wide}칸`, tall && `세로 ${tall}칸`].filter(Boolean).join(', ')} 넘침 · ${tall ? '무기나 몸이 캔버스 안에 들어오게 다시 그려 주세요' : '「캔버스 넓히기」를 누르거나 이 컷을 다시 그려 주세요'}`,
@@ -410,10 +271,6 @@ export const PLAN_RESULT_TEXT = {
   air: '뜬 컷인데 바닥에 닿음', height: (h: number, base: number) => `키 ${h}칸(기준 ${base}칸)`,
   noFeet: '발을 찾지 못함 · 맨 아래 줄로 봄', kept: '새 그림 없음 · 이전 컷 유지', ground: '바닥선 · 발을 찾지 못해 기준 그림 맨 아래 줄로 정함'
 } as const
-
-/** The pixel step found this picture of the cut too large or too small. */
-export const isSizeOff = (check: PlanCheckFile[string] | undefined, key: string | null): boolean =>
-  !!key && check?.image === key && check.items.some(({ text }) => text === PLAN_RESULT_TEXT.size)
 
 /** What stops confirming that the app sees in a cut's picture itself: nothing painted, colors off the palette. */
 export function cutPictureBlocks(image: Rgba, cut: AiPlanCut, palette: readonly string[]): PlanCheck[] {
@@ -477,28 +334,6 @@ export function poseHeightNote(image: Rgba, cutId: string, expected: number): Pl
 
 export const cutPictureChecks = (image: Rgba, cut: AiPlanCut, palette: readonly string[], base: Rgba, ground: PlanGround | null, rules: Pick<PlanRules, 'heightTolerance' | 'footTolerance'>, footY?: number, compareBaseHeight = true): PlanCheck[] =>
   [...cutPictureBlocks(image, cut, palette), ...cutPictureNotes(image, cut, base, ground, rules, footY, compareBaseHeight)]
-
-/** A cut moved aside no more than this (cells) does not look like a slide. */
-const SLIDE = 2
-
-/**
- * What the shared pixel step said of a cut. A model motion gets its size check from the drawn pose comparison.
- * `wide`: the `AiMotionPlan.wide` that would hold every cut of the sheet.
- */
-export function resultChecks(cut: PicturePixelsResult['cuts'][number], wide?: number, legacySize = true): PlanCheck[] {
-  const out: PlanCheck[] = []
-  const add = (level: PlanCheck['level'], text: string): void => { out.push({ cutId: cut.cutId, level, text }) }
-  if (!cut.drawn) add('block', PLAN_RESULT_TEXT.missing)
-  if (cut.joined) add('block', PLAN_RESULT_TEXT.joined)
-  else if (cut.clipped > 0 && cut.over) out.push({ cutId: cut.cutId, level: 'block', text: PLAN_RESULT_TEXT.over(cut.over), ...(wide && !cut.over[1] && { wide }) })
-  else if (cut.clipped > 0) add('block', PLAN_RESULT_TEXT.clipped(cut.clipped))
-  if (legacySize && cut.sizeOff) add('block', PLAN_RESULT_TEXT.size)
-  if (Math.abs(cut.pulled ?? 0) > SLIDE) out.push({ cutId: cut.cutId, level: 'note', text: PLAN_RESULT_TEXT.pulled(Math.abs(cut.pulled!)), ...(wide && { wide }) })
-  if (cut.touches) add('note', PLAN_RESULT_TEXT.touches)
-  if (cut.belowFloor) add('note', PLAN_RESULT_TEXT.below(cut.belowFloor))
-  for (const warning of cut.warnings) if (cut.drawn || warning !== '빈 칸입니다.') add('note', warning)
-  return out
-}
 
 /** `plan-checks.json`: per cut, the cel the checks were made on, the shared step's own checks of it and its foot row. */
 /**
@@ -595,43 +430,6 @@ export async function planChecks(asset: AssetHandle, stage: StageStore<PixelDocu
   }
   out.push(...walkNotes(frames, settings.request.loop))
   return out
-}
-
-/**
- * A finished sheet's result for the cuts `send`, put on `base` (the empty planned cuts of a first drawing, or the draft
- * of a redraw). A cut the step left out (`drawn: false`: an empty cell, a failed touch-up) keeps the picture it had, or
- * stays empty under its own id; nothing moves up into its place. `drawn`: the cuts that got a new picture.
- */
-export async function placePlannedResult(asset: AssetHandle, base: PixelDocument, result: PicturePixelsResult, send: readonly string[], wide = 0, legacySize = true): Promise<{ document: PixelDocument; checks: PlanCheckFile; drawn: string[] }> {
-  const document = structuredClone(base)
-  const layer = document.layers.find((item) => item.kind === 'pixel' && item.visible)
-  if (!layer || layer.kind !== 'pixel') throw new Error('그림을 넣을 보이는 픽셀 레이어가 없습니다.')
-  const checks: PlanCheckFile = {}
-  const drawn: string[] = []
-  const byId = new Map(result.cuts.map((cut) => [cut.cutId, cut]))
-  // Asked for the whole sheet: a cut that only fits moved aside slides beside the others.
-  const asked = wide + Math.max(0, ...result.cuts.map(({ lack = 0, over }) => over?.[1] ? 0 : lack))
-  for (const cutId of send) {
-    if (!document.frames.some(({ id }) => id === cutId)) throw new Error('결과의 컷이 작업본에 없습니다.')
-    const cut = byId.get(cutId)
-    if (!cut) throw new Error('공통 처리 결과에 보낸 컷이 빠졌습니다.')
-    if (!cut.drawn || !cut.result) {
-      const kept = celKey(document, cutId) !== null
-      const items = resultChecks(cut, asked, legacySize)
-      checks[cutId] = { image: celKey(document, cutId), items: kept ? [{ cutId, level: 'note', text: PLAN_RESULT_TEXT.kept }, ...items.filter(({ text }) => text !== PLAN_RESULT_TEXT.missing)] : items,
-        ...(cut.clipped > 0 && { unfit: { sheet: result.picture.hash, ...(!cut.over?.[1] && { width: document.width }) } }) }
-      continue
-    }
-    for (const item of document.layers) if (item.kind === 'pixel' && item.visible) delete item.cels[cutId]
-    const bytes = await readFile(cut.result)
-    const image = decodePng(bytes)
-    const full = image.width === document.width && image.height === document.height
-    if (!full && (image.width > document.width || image.height > document.height)) throw new Error(`${cutId} 컷의 결과가 캔버스보다 큽니다.`)
-    layer.cels[cutId] = { image: await asset.blobs.put(bytes, 'png'), x: full ? 0 : cut.x ?? 0, y: full ? 0 : cut.y ?? 0, z: 0 }
-    drawn.push(cutId)
-    checks[cutId] = { image: celKey(document, cutId), items: resultChecks(cut, asked, legacySize), ...(cut.footY !== undefined && { footY: cut.footY, feet: cut.feet }), ...(cut.pulled && { pulled: cut.pulled }) }
-  }
-  return { document, checks, drawn }
 }
 
 /** Keys the cuts were drawn from, merged over the earlier ones (a redraw changes only its own cuts). */

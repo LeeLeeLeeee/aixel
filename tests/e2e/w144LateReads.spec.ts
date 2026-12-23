@@ -7,7 +7,8 @@ import { createLibrary } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { writeTestSettings } from './taskFixture'
 import { holdMotion } from './editorMotionFixture'
-import { expectMotion, openSheetSource } from './w82Tabs'
+import { expectMotion, openStage } from './w82Tabs'
+import { posedMotion } from '../fixtures/oldPlan'
 import { tallCopy } from './w81AssetFixture'
 import { requirePrereqs } from './prereqs'
 
@@ -78,14 +79,13 @@ test('W144: 누른 채 기다리면 늦게 온 단계 목록으로 그 캐릭터
 test('W144: 실행 기록을 읽지 못하면 까닭을 보이고 다시 읽은 뒤에만 그림을 만들 수 있다', async () => {
   test.setTimeout(90_000)
   const { fixture, open, assetId } = await tallCopy('W144 실행 기록')
+  await posedMotion(fixture.library, assetId, '걷기', 'humanoid-walk')
   try {
     await open(async (page, app) => {
       const button = (label: string) => page.getByRole('button', { name: label, exact: true }).first()
       const next = page.locator('.ws-next')
       await button('톨').click()
-      await openSheetSource(page)
-      await expect(next).toHaveText('계획 요청 · AI')
-      await next.click()
+      await openStage(page, /^걷기/)
       await expect(next).toHaveText('그림 만들기 · AI', { timeout: 30_000 })
       await expect(next).toBeEnabled()
       await button('라이브러리').click()

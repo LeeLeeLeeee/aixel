@@ -1,4 +1,4 @@
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { Matrix4 } from 'three'
@@ -10,28 +10,25 @@ import { actLibraryDoc } from '../../src/core/mannequinLibrary'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { renderFrame } from '../../src/core/methods/pixel/render'
-import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
+import { blankImage, decodePng, encodePng, pixelAt, setPixel, type Rgba } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { summarizeAssets } from '../../src/core/summary'
 import { modelHeldArm } from '../../src/core/stages/heldArm'
 import { setHeldArm } from '../../src/core/stages/motionPick'
 import { poseSession, previewDirections } from '../../src/core/stages/motionPose'
-import { acceptMotion, completeMotionCli, prepareMotionCli, prepareMotionRun, serializeMotionRun } from '../../src/core/stages/motionRuns'
+import { acceptMotion, completeMotionCli, prepareMotionCli, prepareMotionRun } from '../../src/core/stages/motionRuns'
 import { movedPose, poseWide, widened, widenPlan } from '../../src/core/stages/planCanvas'
 import { poseHandFields } from '../../src/core/stages/poseHands'
 import { levelShare, OUTSIDE, planPose } from '../../src/core/stages/poseMotion'
-import { cutsOutside, drawPoses, poseFrames, poseSheet, sheetZoom } from '../../src/core/stages/poseSheet'
+import { cutsOutside } from '../../src/core/stages/poseSheet'
 import { confirmMotion, drawnReference, listMotions, motionStageId, openMotion, readMotion, recordMotionReview } from '../../src/core/stages/motions'
 import { stageGraph } from '../../src/core/stages/kinds'
-import { savePlannedCuts, readPlanRules, sheetLayout } from '../../src/core/stages/plannedMotion'
-import { processPicture } from '../../src/core/stages/picturePixels'
-import type { RunPicturePixels } from '../../src/core/stages/plannedRuns'
+import { savePlannedCuts, readPlanRules } from '../../src/core/stages/plannedMotion'
 import type { HeldArm } from '../../src/shared/heldArm'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
 import { poseDirectionFit } from '../../src/shared/motionPose'
 import { motionPictureWords } from '../../src/shared/motions'
 import type { RunTask, RunWorker } from '../../src/shared/runs'
-import type { PicturePixelsInput } from '../../src/shared/picturePixels'
 import { topDownPerson } from '../fixtures/topDownPerson'
 import { requirePrereqs } from '../testPrereqs'
 
@@ -40,18 +37,9 @@ requirePrereqs('python')
 const pythonPath = process.env.AIXEL_TEST_PYTHON!
 const options = { resourceRoot: resolve(__dirname, '../..'), pythonPath }
 const worker: RunWorker = { type: 'cli', choice: { tool: 'codex', model: null, account: null, effort: null } }
-/** Where the fake AI finds the hands in every sheet cell, the screen's right one first. */
-let foundHands: [number, number][] = [[0.7, 0.6], [0.3, 0.5]]
-const pixels: RunPicturePixels = (_asset, _stageId, _choice, input, services, signal) => processPicture(input, services, signal, {
-  locate: async (_, reference) => {
-    expect(reference).toBe(input.aiReference?.path)
-    return new Map(input.cuts.map(({ cutId }) => [cutId, foundHands.map(([x, y], i) => {
-      const [a, b, c, d] = [x - 0.03, x + 0.03, y - 0.03, y + 0.03]
-      return { id: `${cutId}-${i}`, part: 'hand' as const, box: { x: a, y: c, width: 0.06, height: 0.06 }, outline: [[a, c], [b, c], [b, d], [a, d]] as [number, number][] }
-    })]))
-  },
-  edit: async (_cut, draft) => draft
-})
+interface Job { poseZoom: number; cuts: { number: number }[] }
+/** Where the fake AI says the hands are in every cut. */
+let foundHands: [number, number][] = [[44, 38], [20, 32]]
 
 describe('W126 모형을 보고 새로 그리는 동작', () => {
   let temp: string
@@ -82,30 +70,19 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     return { prepared, folder, cli, stage }
   }
 
-  /** The run as an older aixel left it (W166): the AI drew one large sheet of the models, which was then scaled down. */
-  async function sheetRun(name: string, task: RunTask) {
-    const { prepared, folder, cli, stage } = await run(name, task)
-    const pose = prepared.settings.aiPlan!.pose!
-    const cuts = prepared.settings.aiPlan!.cuts.map(({ cutId }) => cutId).filter((id) => prepared.planned!.send.includes(id))
-    const { doc, frames } = await poseFrames(prepared.asset, pose)
-    const base = decodePng(await readFile(join(folder, 'base.png')))
-    const layout = sheetLayout(cuts.length, true)
-    const drawn = await drawPoses(pose, frames, base, sheetZoom(base, layout))
-    await writeFile(join(folder, 'reference-01.png'), encodePng(base))
-    await writeFile(join(folder, 'reference-02.png'), encodePng(poseSheet(cuts.map((id) => drawn[doc.cuts.findIndex((cut) => cut.id === id)]), layout.columns)))
-    await writeFile(join(folder, 'pose-sheet.json'), JSON.stringify({ ...layout, cutIds: cuts }))
-    prepared.worker = { type: 'cli', choice: { tool: 'agy', model: null, account: null, effort: null } }
-    return { prepared, folder, cli, stage }
-  }
-
-  /** The fake AI paints the model sheet itself in the character's colour, one figure a cell. */
-  async function drawAndTake(name: string, task: RunTask) {
-    const { prepared, folder, cli } = await sheetRun(name, task)
-    const guide = decodePng(await readFile(join(folder, 'reference-02.png')))
-    const sheet = blankImage(guide.width, guide.height)
-    for (let y = 0; y < guide.height; y++) for (let x = 0; x < guide.width; x++) if (pixelAt(guide, x, y) !== '#ffffff') setPixel(sheet, x, y, '#e0a458')
-    await writeFile(join(folder, 'out', 'candidate-1.png'), encodePng(sheet))
-    const result = await completeMotionCli(prepared, folder, '', () => {}, undefined, `w126-${runs}`, pixels)
+  /** The fake AI paints each cut's own model in the character's colour. */
+  async function drawAndTake(name: string, task: RunTask, change?: (image: Rgba, number: number) => Rgba) {
+    const { prepared, folder, cli } = await run(name, task)
+    const job = JSON.parse(await readFile(join(folder, 'job.json'), 'utf8')) as Job
+    for (const { number } of job.cuts) {
+      const pose = decodePng(await readFile(join(folder, `pose-${number}.png`)))
+      const image = blankImage(pose.width / job.poseZoom, pose.height / job.poseZoom)
+      const half = job.poseZoom >> 1
+      for (let y = 0; y < image.height; y++) for (let x = 0; x < image.width; x++) if (pixelAt(pose, x * job.poseZoom + half, y * job.poseZoom + half)) setPixel(image, x, y, '#e0a458')
+      await writeFile(join(folder, 'out', `cut-${number}.png`), encodePng(change?.(image, number) ?? image))
+    }
+    await writeFile(join(folder, 'out', 'hands.json'), JSON.stringify(Object.fromEntries(job.cuts.map(({ number }) => [number, foundHands]))))
+    const result = await completeMotionCli(prepared, folder, '', () => {}, undefined, `w126-${runs}`)
     await acceptMotion(prepared, result!, `w126-${runs}`)
     return cli
   }
@@ -158,7 +135,7 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     expect(new Set(hand!.hands.left!.map((grip) => grip!.pose))).toEqual(new Set(['held']))
   }, 60_000)
 
-  it('요청에 컷마다의 발과 걸음의 두 쪽을 적고, 저장된 시트도 전처럼 받는다', async () => {
+  it('요청에 컷마다의 발과 걸음의 두 쪽을 적고, 그린 컷을 받는다', async () => {
     const cli = await drawAndTake('걷기', { kind: 'stage' })
     expect(cli.prompt).toMatch(/1 화면 오른쪽 발로 디딤, 화면 왼쪽 발은/)
     // W140: the front view drew the wrong foot down when each cut was told alone.
@@ -168,9 +145,6 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     const view = await openMotion({ ...target(), stageId: stage.stageId })
     expect(view.frames).toHaveLength(6)
     expect(view.aiPlan!.stale).toEqual([])
-    const input = JSON.parse(await readFile(join(temp, `run-${runs}`, 'pixels', 'picture-input.json'), 'utf8')) as PicturePixelsInput
-    expect(input.steady).toEqual({})
-    expect(input.cuts.every(({ head }) => head && head.y < 0.3 && head.width > 0.1)).toBe(true)
     const n = await run('걷기-n', { kind: 'stage' })
     // Each direction is drawn from its own confirmed picture, not from the front.
     const [front, back] = await Promise.all([runs - 1, runs].map((i) => readFile(join(temp, `run-${i}`, 'base.png'))))
@@ -210,7 +184,7 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     expect(view.aiPlan!.stale).toEqual([cut])
     expect(view.frames).toHaveLength(6)
     const before = (await readMotion(stage)).aiPlan!.hands!
-    foundHands = [[0.3, 0.45]]
+    foundHands = [[19, 29]]
     const cli = await drawAndTake('걷기', { kind: 'redo', redo: { kind: 'cuts', frameIds: [cut], reason: '고개를 더 숙임' } })
     // Only the redrawn cut's hands are new.
     const after = (await readMotion(stage)).aiPlan!.hands!
@@ -219,9 +193,6 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     expect({ ...after, [cut]: before[cut] }).toEqual(before)
     expect(cli.prompt).toContain('고칠 점: 고개를 더 숙임')
     expect(cli.prompt).not.toContain('걸음의 한쪽')
-    // The cut not sent that the others were matched to goes along as the head to keep.
-    const input = JSON.parse(await readFile(join(temp, `run-${runs}`, 'pixels', 'picture-input.json'), 'utf8')) as PicturePixelsInput
-    expect(input.steady?.first?.path).toContain('first-cut.png')
     expect((await openMotion({ ...target(), stageId: stage.stageId })).aiPlan!.stale).toEqual([])
   }, 60_000)
 
@@ -387,80 +358,34 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     expect(await attack('왼손 공격')).toEqual({ held: { arm: 'left', guessed: false, item: '칼' }, chain: 'arm_l' })
   }, 60_000)
 
-  /** An attack whose last cut holds a bar far out to its right, over the empty sixth cell. `lost`: cuts whose touch-up failed. */
-  async function longWeapon(name: string, lost: number[] = []) {
+  it('W137: 캔버스를 넓히면 그림, 손, 모형이 함께 옮겨지고 한 번에 되돌린다', async () => {
+    const name = '긴 무기 공격'
     const made = await poseSession(target(), { type: 'create', name, request: '', template: 'humanoid-attack' }, options)
     await poseSession(target(), { type: 'draw', id: made.view!.id, hash: made.view!.hash }, options)
-    const { prepared, folder, stage } = await sheetRun(name, { kind: 'stage' })
-    const guide = decodePng(await readFile(join(folder, 'reference-02.png')))
-    const sheet = blankImage(guide.width, guide.height)
-    for (let y = 0; y < guide.height; y++) for (let x = 0; x < guide.width; x++) if (pixelAt(guide, x, y) !== '#ffffff') setPixel(sheet, x, y, '#e0a458')
-    const [w, h] = [guide.width / 3, guide.height / 2]
-    for (let y = Math.round(h * 1.5); y < h * 1.54; y++) for (let x = Math.round(w * 1.5); x < w * 2.4; x++) setPixel(sheet, x, y, '#e0a458')
-    await writeFile(join(folder, 'out', 'candidate-1.png'), encodePng(sheet))
-    const runId = `w137-${runs}`
-    const result = await completeMotionCli(prepared, folder, '', () => {}, undefined, runId, async (...args) => {
-      const done = await pixels(...args)
-      for (const i of lost) done.cuts[i].drawn = false
-      return done
-    })
-    await acceptMotion(prepared, result!, runId)
-    const dir = join((await openAsset(lib, assetId)).dir, 'runs', runId)
-    await cp(folder, join(dir, 'work'), { recursive: true })
-    await writeFile(join(dir, 'prepared.json'), JSON.stringify(serializeMotionRun(prepared)))
-    await writeFile(join(dir, 'run.json'), JSON.stringify({ view: { target: prepared.target, runId, state: 'done', decision: 'accepted' } }))
+    await drawAndTake(name, { kind: 'stage' })
+    const stage = await stageOf(name)
     const at = { ...target(), stageId: stage.stageId }
-    const fill = async () => {
-      const { fill: saved } = (await openMotion(at)).aiPlan!
-      if (!saved || !('frameIds' in saved)) throw new Error('채울 컷이 없습니다')
-      const job = await run(name, { kind: 'redo', fillFrom: saved.runId, redo: { kind: 'cuts', reason: '', frameIds: saved.frameIds } })
-      const filled = await completeMotionCli(job.prepared, job.folder, '', () => {}, undefined, `w137-${runs}`, pixels)
-      return acceptMotion(job.prepared, filled!, `w137-${runs}`)
-    }
     const picture = async (cut: number) => {
       const { document } = await stage.readDraft()
       return renderFrame(document, { blobs: (await openAsset(lib, assetId)).blobs }, document.frames[cut].id, ['pixel'])
     }
-    return { stage, at, fill, picture, cuts: (await readMotion(stage)).aiPlan!.cuts.map(({ cutId }) => cutId) }
-  }
-
-  it('W137: 캔버스를 옆으로 넘은 컷은 몇 칸인지 알리고, 캔버스를 넓히면 저장한 시트로 채운다', async () => {
-    const { stage, at, fill, picture } = await longWeapon('긴 무기 공격')
-    const before = await openMotion(at)
-    expect(before.drawnBlocks!.join()).toMatch(/5번 컷 · 잘림 · 캔버스보다 가로 \d+칸 넘침 · 「캔버스 넓히기」/)
-    const { wide, by } = before.aiPlan!.widen!
-    expect(wide).toBe(by)
+    const wide = 6
     const [{ aiPlan: narrow }, { document }, first] = [await readMotion(stage), await stage.readDraft(), await picture(0)]
     const hand = async () => (await poseHandFields(await openAsset(lib, assetId), stage, await readMotion(stage), { version: 99, document: (await stage.readDraft()).document }, null)).hand!.hands
     const held = await hand()
-
     await widenPlan(at, wide)
-    const wider = await openMotion(at)
-    expect(wider.aiPlan!.widen).toBeUndefined()
     const draft = (await stage.readDraft()).document
     expect([draft.width, draft.height]).toEqual([document.width + 2 * wide, document.height])
     // The body, its hands and its model all move by the cells added on the left.
     expect(await picture(0)).toEqual(widened(first, wide))
-    const { aiPlan } = await readMotion(stage)
-    expect(aiPlan!.pose!.fit.ground.x).toBe(narrow!.pose!.fit.ground.x + wide)
+    expect((await readMotion(stage)).aiPlan!.pose!.fit.ground.x).toBe(narrow!.pose!.fit.ground.x + wide)
     const moved = await hand()
     for (const side of ['left', 'right'] as const) {
-      expect(moved[side]!.slice(0, 4).map((grip) => grip!.at)).toEqual(held[side]!.slice(0, 4).map((grip) => [grip!.at[0] + wide, grip!.at[1]]))
+      expect(moved[side]!.map((grip) => grip!.at)).toEqual(held[side]!.map((grip) => [grip!.at[0] + wide, grip!.at[1]]))
     }
-
-    await fill()
-    const done = await openMotion(at)
-    expect(done.drawnBlocks ?? []).toEqual([])
-    const last = await picture(4)
-    expect(last.width).toBe(draft.width)
-    const right = Math.max(...Array.from({ length: last.width * last.height }, (_, i) => last.data[4 * i + 3] ? i % last.width : 0))
-    expect(right).toBeGreaterThan(document.width + wide)
-
-    await stage.undoEdit()
     await stage.undoEdit()
     expect((await stage.readDraft()).document).toEqual(document)
     expect((await readMotion(stage)).aiPlan).toEqual(narrow)
-    expect((await openMotion(at)).aiPlan!.widen).toEqual({ wide, by, blocked: true })
   }, 60_000)
 
   it('W137: 모형이 캔버스 옆으로 나가면 AI를 부르기 전에 넓힐 칸 수를 안다', async () => {
@@ -475,26 +400,6 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     expect([await asked(wide), await asked(wide - 1)]).toEqual([null, wide])
   }, 30_000)
 
-  it('W137: 저장한 시트로 채울 수 있는 컷만 채우고, 넘치는 컷에는 같은 단추를 다시 권하지 않는다', async () => {
-    const { at, fill, stage, cuts } = await longWeapon('긴 무기 연속 공격', [0])
-    const offered = async () => (await openMotion(at)).aiPlan!.fill
-    expect(await offered()).toMatchObject({ frameIds: [cuts[0]] })
-    await fill()
-    expect(await offered()).toEqual({ reason: '저장한 시트에 채울 그림이 없습니다.' })
-    // Records from before this was kept: the sheet is offered once, says why it does not fit, and is not offered again.
-    const path = join(stage.dir, 'plan-checks.json')
-    const checks = JSON.parse(await readFile(path, 'utf8'))
-    checks[cuts[4]] = { image: null, items: [{ cutId: cuts[4], level: 'block', text: '잘림 141칸' }] }
-    await writeFile(path, JSON.stringify(checks))
-    expect(await offered()).toMatchObject({ frameIds: [cuts[4]] })
-    expect(await fill()).toEqual({ changed: [], empty: [5] })
-    const after = await openMotion(at)
-    expect(after.aiPlan!.fill).toEqual({ reason: '저장한 시트에 채울 그림이 없습니다.' })
-    expect(after.drawnBlocks!.join()).toContain('캔버스보다 가로')
-    await widenPlan(at, after.aiPlan!.widen!.wide)
-    expect(await offered()).toMatchObject({ frameIds: [cuts[4]] })
-  }, 60_000)
-
   it('W154: 작게 그려진 모형 컷은 알리기만 하고, 골라 다시 그리면 다른 컷은 그대로다', async () => {
     const name = '작은 컷 공격'
     const made = await poseSession(target(), { type: 'create', name, request: '', template: 'humanoid-attack' }, options)
@@ -502,48 +407,36 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     const stage = await stageOf(name)
     const at = { ...target(), stageId: stage.stageId }
     const cuts = (await readMotion(stage)).aiPlan!.cuts.map(({ cutId }) => cutId)
-    /** Draws the model sheet with one cell's figure at 0.7 of its size, and takes it. */
-    const draw = async (task: RunTask, small: number) => {
-      const { prepared, folder } = await sheetRun(name, task)
-      const { columns } = JSON.parse(await readFile(join(folder, 'pose-sheet.json'), 'utf8'))
-      const guide = decodePng(await readFile(join(folder, 'reference-02.png')))
-      const sheet = blankImage(guide.width, guide.height)
-      const cell = guide.width / columns
-      const [left, top] = [(small % columns) * cell, Math.floor(small / columns) * cell]
-      for (let y = 0; y < guide.height; y++) for (let x = 0; x < guide.width; x++) {
-        const inside = x >= left && x < left + cell && y >= top && y < top + cell
-        const [gx, gy] = inside ? [left + cell / 2 + (x - left - cell / 2) / 0.7, top + cell / 2 + (y - top - cell / 2) / 0.7].map(Math.floor) : [x, y]
-        if (inside && (gx < left || gx >= left + cell || gy < top || gy >= top + cell)) continue
-        if (pixelAt(guide, gx, gy) !== '#ffffff') setPixel(sheet, x, y, '#e0a458')
+    /** One cut's figure at 0.7 of its size, its feet where they were. */
+    const smaller = (small: number) => (image: Rgba, number: number): Rgba => {
+      if (number !== small) return image
+      const out = blankImage(image.width, image.height)
+      const floor = Math.max(...Array.from({ length: image.height }, (_, y) => Array.from({ length: image.width }, (_, x) => pixelAt(image, x, y)).some(Boolean) ? y : 0))
+      for (let y = 0; y < image.height; y++) for (let x = 0; x < image.width; x++) {
+        const [gx, gy] = [Math.round(32 + (x - 32) / 0.7), Math.round(floor + (y - floor) / 0.7)]
+        if (gx >= 0 && gx < image.width && gy >= 0 && gy < image.height && pixelAt(image, gx, gy)) setPixel(out, x, y, '#e0a458')
       }
-      await writeFile(join(folder, 'out', 'candidate-1.png'), encodePng(sheet))
-      const runId = `w154-${runs}`
-      const result = await completeMotionCli(prepared, folder, '', () => {}, undefined, runId, pixels)
-      await acceptMotion(prepared, result!, runId)
-      const dir = join((await openAsset(lib, assetId)).dir, 'runs', runId)
-      await cp(folder, join(dir, 'work'), { recursive: true })
-      await writeFile(join(dir, 'prepared.json'), JSON.stringify(serializeMotionRun(prepared)))
-      await writeFile(join(dir, 'run.json'), JSON.stringify({ view: { target: prepared.target, runId, state: 'done', decision: 'accepted' } }))
+      return out
     }
     const area = async (cut: number) => {
       const { document } = await stage.readDraft()
       const { data } = await renderFrame(document, { blobs: (await openAsset(lib, assetId)).blobs }, cuts[cut], ['pixel'])
       return Math.sqrt(data.filter((alpha, i) => i % 4 === 3 && alpha > 0).length)
     }
-    await draw({ kind: 'stage' }, 1)
+    await drawAndTake(name, { kind: 'stage' }, smaller(2))
     const warned = await openMotion(at)
     const sizes = (motion: typeof warned) => motion.planChecks!.filter(({ text }) => text.startsWith('몸 높이 '))
     expect(sizes(warned)).toContainEqual(expect.objectContaining({ cutId: cuts[1], level: 'note' }))
-    expect([warned.drawnBlocks ?? [], warned.aiPlan!.fill]).toEqual([[], undefined])
+    expect(warned.drawnBlocks ?? []).toEqual([])
     const [small, near] = [await area(1), (await area(0) + await area(2)) / 2]
     expect(small / near).toBeLessThan(0.8)
     const others = await Promise.all([0, 2, 3, 4].map(area))
 
-    await draw({ kind: 'redo', redo: { kind: 'cuts', reason: '', frameIds: [cuts[1]] } }, 0)
+    await drawAndTake(name, { kind: 'redo', redo: { kind: 'cuts', reason: '', frameIds: [cuts[1]] } })
     expect(Math.abs(await area(1) / near - 1)).toBeLessThan(0.05)
     expect(await Promise.all([0, 2, 3, 4].map(area))).toEqual(others)
     const after = await openMotion(at)
-    expect([after.drawnBlocks ?? [], after.aiPlan!.fill]).toEqual([[], undefined])
+    expect(after.drawnBlocks ?? []).toEqual([])
     expect(sizes(after)).toEqual(sizes(warned).filter(({ cutId }) => cutId !== cuts[1]))
   }, 60_000)
 

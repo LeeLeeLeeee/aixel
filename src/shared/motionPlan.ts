@@ -71,6 +71,9 @@ export interface AiPlanLimits {
 
 export interface SkippedCuts { changed: number[]; empty: number[] }
 
+/** W166: cuts are drawn on the game's grid from their poses; a motion from before that has none to draw from. */
+export const POSE_FIRST = '자세를 먼저 정해야 그릴 수 있습니다. 「자세 정하기」를 눌러 주세요.'
+
 /** `motion.json`'s record of the plan path (absent: the motion was made another way). */
 export interface AiMotionPlan {
   /** `planning`: the plan run has not answered yet; `ready`: cuts are there to edit and draw. */
@@ -107,9 +110,6 @@ export interface AiMotionPlan {
 }
 
 export type PlanProblem = { cutId: string | null; field: 'cuts' | 'durationMs' | 'poseText'; text: string }
-
-/** How a planned drawing run's pixel-step progress line begins; the state place says what follows it. */
-export const PLAN_PIXEL_PHASE = '픽셀 처리 · '
 
 export const PLAN_FOOT_WORDS: Record<'left' | 'right', string> = { left: '왼발', right: '오른발' }
 
@@ -154,9 +154,6 @@ export function planStaleCuts(plan: Pick<AiMotionPlan, 'cuts' | 'drawn'>, loop: 
   return plan.cuts.flatMap((cut, i) => plan.drawn![cut.cutId] === planCutKey(plan.cuts, i, loop) ? [] : [cut.cutId])
 }
 
-/** The plan's picture side only (no times): a result asked with another one is not taken over the newer plan. */
-export const planPictureKey = (cuts: readonly AiPlanCut[], loop: boolean): string => JSON.stringify(cuts.map((_, i) => planCutKey(cuts, i, loop)))
-
 /** A new cut id that is not one of `taken`. */
 export function newPlanCutId(taken: Iterable<string>, random: () => number = Math.random): string {
   const used = new Set(taken)
@@ -164,35 +161,4 @@ export function newPlanCutId(taken: Iterable<string>, random: () => number = Mat
     const id = `p${Math.floor(random() * 36 ** 6).toString(36).padStart(6, '0')}`
     if (!used.has(id)) return id
   }
-}
-
-/** Reads the plan run's answer: `{"cuts":[{"durationMs","poseText","grounded","supportFoot"?}],"loopText"?}`. */
-export function parsePlanAnswer(message: string | null, limits: AiPlanLimits, random?: () => number): Pick<AiMotionPlan, 'cuts' | 'loopText'> {
-  let raw: unknown
-  try {
-    raw = JSON.parse((message ?? '').trim().replace(/^```(?:json)?\s*|\s*```$/gi, ''))
-  } catch {
-    throw new Error('AI의 동작 계획을 JSON으로 읽지 못했습니다.')
-  }
-  const list = raw && typeof raw === 'object' && 'cuts' in raw ? (raw as { cuts: unknown }).cuts : null
-  if (!Array.isArray(list)) throw new Error('AI의 동작 계획에 컷 목록이 없습니다.')
-  const ids: string[] = []
-  const cuts = list.map((item: unknown, i): AiPlanCut => {
-    const cut = item && typeof item === 'object' ? item as Record<string, unknown> : {}
-    const foot = cut.supportFoot === 'left' || cut.supportFoot === 'right' ? cut.supportFoot : undefined
-    if (typeof cut.durationMs !== 'number' || typeof cut.poseText !== 'string' || typeof cut.grounded !== 'boolean') {
-      throw new Error(`AI의 동작 계획 ${i + 1}번 컷에 시간·자세 글·디딤이 없습니다.`)
-    }
-    const cutId = newPlanCutId(ids, random)
-    ids.push(cutId)
-    return { cutId, durationMs: Math.round(cut.durationMs), poseText: cut.poseText.trim(), grounded: cut.grounded, ...(foot && cut.grounded && { supportFoot: foot }) }
-  })
-  const problems = planProblems(cuts, limits)
-  if (problems.length) {
-    const where = (p: PlanProblem) => p.cutId ? `${cuts.findIndex(({ cutId }) => cutId === p.cutId) + 1}번 컷 · ` : ''
-    throw new Error(`AI의 동작 계획을 쓸 수 없습니다: ${problems.map((p) => `${where(p)}${p.text}`).join(' / ')}`)
-  }
-  const loopText = raw && typeof raw === 'object' && 'loopText' in raw && typeof (raw as { loopText: unknown }).loopText === 'string'
-    ? ((raw as { loopText: string }).loopText).trim() : ''
-  return { cuts, ...(loopText && { loopText }) }
 }

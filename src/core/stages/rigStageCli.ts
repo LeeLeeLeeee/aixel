@@ -13,7 +13,6 @@ import { checkTrial, readCheckSettings } from '../checkSettings'
 import { pinnedAssetInputs, readAssetOutput } from './assetInputs'
 import { DESIGN, directionDefaults, PARTS } from './character'
 import { completeRigDraw, prepareRigDraw } from './rigDraw'
-import { completeRigRedraw, prepareRigRedraw } from './rigRedraw'
 import { completeRigLook, prepareRigLook } from './rigLook'
 import { body, pixelDocument } from './pictures'
 import { runRigPython } from './rigPython'
@@ -31,6 +30,10 @@ import { bodyPartNames, stageBody } from '../../shared/bodyWords'
 
 const directionNames = DIRECTION_WORDS
 const PLACEMENTS_FILE = 'direction-placements.json'
+
+/** 06 부위: the cells under other parts, filled for several parts or redrawn for one. */
+const drawsParts = ({ ctx, task }: PreparedStageRun): boolean =>
+  ctx.id === PARTS && task.kind === 'stage' && (task.rig?.job === 'draw-hidden' || task.rig?.job === 'redraw-part')
 
 async function directionsOf(prepared: PreparedStageRun, model: MannequinFit | null, planned?: Pick<DirectionSet, 'set' | 'base'>): Promise<{ set: DirectionSet; selected: Direction[] }> {
   const picked = prepared.task.kind === 'stage' || prepared.task.kind === 'redo' ? prepared.task.directions : undefined
@@ -142,8 +145,7 @@ export async function runDirectionCheck(prepared: PreparedStageRun, dir: string,
 
 export async function prepareRigStageCli(prepared: PreparedStageRun, dir: string) {
   if (prepared.ctx.id === PARTS && prepared.task.kind === 'check') return prepareRigLook(prepared, dir)
-  if (prepared.ctx.id === PARTS && prepared.task.kind === 'stage' && prepared.task.rig?.job === 'draw-hidden') return prepareRigDraw(prepared, dir)
-  if (prepared.ctx.id === PARTS && prepared.task.kind === 'stage' && prepared.task.rig?.job === 'redraw-part') return prepareRigRedraw(prepared, dir)
+  if (drawsParts(prepared)) return prepareRigDraw(prepared, dir)
   if (prepared.ctx.id !== DIRECTIONS_STAGE) return null
   const { asset, task, baseDocument } = prepared
   if (!baseDocument) throw new Error('방향에 쓸 기준 그림이 없습니다')
@@ -217,8 +219,7 @@ export async function completeRigStageCli(
   prepared: PreparedStageRun, dir: string, message: string | null, guard: () => void, first?: string | null, note?: (message: string) => void
 ): Promise<PixelDocument | null> {
   if (prepared.ctx.id === PARTS && prepared.task.kind === 'check') return completeRigLook(prepared, dir, message, first, guard)
-  if (prepared.ctx.id === PARTS && prepared.task.kind === 'stage' && prepared.task.rig?.job === 'draw-hidden') return completeRigDraw(prepared, dir, guard, note)
-  if (prepared.ctx.id === PARTS && prepared.task.kind === 'stage' && prepared.task.rig?.job === 'redraw-part') return completeRigRedraw(prepared, dir, guard)
+  if (drawsParts(prepared)) return completeRigDraw(prepared, dir, guard, note)
   if (prepared.ctx.id !== DIRECTIONS_STAGE) return null
   const { asset, task, baseDocument } = prepared
   if (!baseDocument) throw new Error('방향에 쓸 기준 그림이 없습니다')

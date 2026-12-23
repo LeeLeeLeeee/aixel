@@ -1,6 +1,5 @@
 import rules from '../../../resources/rules/motionWalk.json'
 import type { AiPlanCut, PlanCheck } from '../../shared/motionPlan'
-import type { PictureCutResult } from '../../shared/picturePixels'
 import type { Direction } from '../../shared/rig'
 import type { Rgba } from '../png'
 
@@ -60,7 +59,12 @@ function soles(mask: Mask) {
   return null
 }
 
-export type FootRecord = Pick<PictureCutResult, 'footY' | 'feet'>
+export interface FootRecord {
+  /** The canvas row of the lowest foot pixel, when the cut's feet were found. */
+  footY?: number
+  /** The middle and sole row of each foot found. */
+  feet?: { x: number; y: number }[]
+}
 
 /** Which foot the picture stands on against the plan, or null when it cannot be told. */
 export function drawnSupport(mask: Mask, cut: Pick<AiPlanCut, 'grounded' | 'supportFoot'>,
@@ -84,11 +88,6 @@ export function drawnSupport(mask: Mask, cut: Pick<AiPlanCut, 'grounded' | 'supp
   // The lowest shape was not found as a foot: only one that widens like a shoe is taken for it, not a prop.
   if (!onSole && (lower.left >= ankle.left || lower.right <= ankle.right)) return null
   return { opposite: (cut.supportFoot === left ? 0 : 1) !== standing, raised, standing: mask.bottom }
-}
-
-export function oppositeSupport(...args: Parameters<typeof drawnSupport>): { raised: number; standing: number } | null {
-  const drawn = drawnSupport(...args)
-  return drawn?.opposite ? { raised: drawn.raised, standing: drawn.standing } : null
 }
 
 /**
