@@ -21,7 +21,7 @@ const isAssembled = (doc: PreparedStageRun['baseDocument']) =>
   doc?.finish?.kind === 'material' && !!doc.finish.terrainPack?.pictures.some(({ rule }) =>
     'depth' in rule && rule.depth === 'deep')
 
-const commandText = (args: string[]) => args.map((arg) => '"' + arg.replace(/["\\$`]/g, '\\$&') + '"').join(' ')
+export const commandText = (args: string[]) => args.map((arg) => '"' + arg.replace(/["\\$`]/g, '\\$&') + '"').join(' ')
 
 // W167 game palette ramps, ordered from shade to highlight. Other palettes only use their own colors.
 const GAME_RAMPS: Record<string, string[]> = {

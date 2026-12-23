@@ -164,13 +164,18 @@ def margin_cut(source):
     return result, background
 
 
-def tileset_grid(source, settings):
+def tileset_grid(source, settings, native=False):
     """The logical sample of a tileset picture. A same-ratio opaque picture with a flat margin is cut like a
     transparent one, unless the cut empties the sample's faces: then the outer colour was a material (a lake
     reaching the canvas edge), and the picture is read whole as before (M44)."""
     from tileset_geometry import permits_transparent_sky, sample_canvas, sample_mask
     w, h = sample_canvas(settings)
     source_h, source_w = source.shape[:2]
+    if native:
+        ok = (source_w, source_h) == (w, h)
+        return source, {"blockSize": [1, 1], "squareSearch": False, "fitScore": 1.0, "gridContrast": 0,
+                        "logicalSize": [source_w, source_h], "sourceBounds": [0, 0, source_w, source_h], "ok": ok,
+                        "problem": None if ok else "시안의 격자 크기가 다릅니다.", "code": None if ok else "grid-size"}
     if abs(source_w / source_h - w / h) <= (w / h) * SQUARE_TOL and (source[..., 3] > 127).all():
         cut = margin_cut(source)
         if cut is not None:
@@ -869,7 +874,7 @@ def empty_lower_band(placed, island, band):
     return specks, enclosed
 
 
-def fit(kind, source, settings, colors, keep=None, logical_size=None):
+def fit(kind, source, settings, colors, keep=None, logical_size=None, native_tile_grid=False):
     """The material and tileset branches of game-workbench `convert` (wall: kinds_wall.normalize).
 
     `keep` (M54): (island, band, sides) of a tileset joined from two materials. Outside the band the island's opaque
@@ -891,7 +896,7 @@ def fit(kind, source, settings, colors, keep=None, logical_size=None):
     # image_gen leaves 252-253 on opaque pixels: the same threshold as the grid, so only real holes stay empty.
     source = source.copy()
     source[..., 3] = np.where(source[..., 3] >= ALPHA, 255, 0)
-    logical, grid = tileset_grid(source, settings) if tileset else material_grid(source, settings, logical_size)
+    logical, grid = tileset_grid(source, settings, native_tile_grid) if tileset else material_grid(source, settings, logical_size)
     postprocess = alpha_failure = None
     joined_edge = tileset and keep is not None and settings.get("edge")
     quarter_edge = joined_edge and settings["view"] == "quarter"

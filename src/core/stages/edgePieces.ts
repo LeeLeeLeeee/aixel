@@ -97,7 +97,7 @@ async function appShape(ctx: Awaited<ReturnType<typeof stageContext>>, tileset: 
   return graphLock(ctx.asset, async () => {
     const inputs = await newestInputs(ctx)
     const { defaults: { palette } } = await readCharacterSpec(ctx.asset)
-    const island = await composedIsland(ctx.asset.lib.root, tileset, inputs, undefined, edge, palette)
+    const island = await composedIsland(ctx.asset.lib.root, tileset, inputs, undefined, edge, palette, ctx.asset.meta.nativeTiles)
     if (!island) throw new Error('두 재질의 확정 그림을 읽지 못했습니다.')
     // Before the request: a palette 02 would refuse (after the 장식 gave way) is said with what to change.
     const problem = edgePaletteProblem(palette, [...island.materialColors, ...edgeIslandColors(island.image)])
@@ -221,7 +221,7 @@ async function fitted(asset: AssetHandle, tileset: TilesetSettings, candidateId:
   const inputs = candidate.inputs ?? []
   const edge = file.asked.edge
   const { defaults: { palette, maxColors } } = await readCharacterSpec(asset)
-  const island = await composedIsland(asset.lib.root, tileset, inputs, undefined, edge, palette)
+  const island = await composedIsland(asset.lib.root, tileset, inputs, undefined, edge, palette, asset.meta.nativeTiles)
   if (!island) throw new Error('두 재질의 확정 그림을 읽지 못했습니다.')
   const python = options.pythonPath ?? 'python3'
   const probe = await checkPython(python)
@@ -232,7 +232,7 @@ async function fitted(asset: AssetHandle, tileset: TilesetSettings, candidateId:
     const { requiredColors, fixedPalette } = await writeTileFitInputs(dir, tileset, await tileMaterialPictures({ asset, inputs }), island, true, palette)
     await writeFile(join(dir, 'input.png'), await asset.blobs.get({ hash: candidate.blob, ext: 'png' }))
     await writeJsonAtomic(join(dir, 'input.json'), {
-      palette: fixedPalette, requiredColors, maxColors, fit: tile.fit, kindSpec: tileStageSpec(tile.settings, edge), paletteAdditions: []
+      palette: fixedPalette, requiredColors, maxColors, nativeTileGrid: asset.meta.nativeTiles === true, fit: tile.fit, kindSpec: tileStageSpec(tile.settings, edge), paletteAdditions: []
     })
     const { stdout } = await runProcess(python, ['-B', join(options.resourceRoot ?? process.cwd(), 'python', 'stage.py'), '--edge-check', dir], { timeout: 60_000 })
     const report = JSON.parse(stdout) as { ok: true; colors: string[]; cleared: number; specks: number; checks: { id: string; ok: boolean; detail: string }[] } | { ok: false; message: string }

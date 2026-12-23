@@ -945,6 +945,130 @@ for (const camera of ['side', 'top-down'] as const) test(`W180 · ${camera} 타�
   }
 })
 
+for (const { label, layout, motion, lower } of [
+  { label: 'grass-path-16', layout: 16, motion: false, lower: '흙길' },
+  { label: 'grass-path-47', layout: 47, motion: false, lower: '흙길' },
+  { label: 'flowing-water', layout: 47, motion: true, lower: '샘물' }
+]) test(`W180 · 탑다운 두 재질 보내기 · ${label}`, async () => {
+  test.skip(!process.env.AIXEL_TEST_PYTHON, '타일 굽기에 Python이 필요합니다')
+  test.setTimeout(120_000)
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture(label)
+  let app: Awaited<ReturnType<typeof workspace>> | undefined
+  try {
+    const { root } = fixture.library
+    const ramps = {
+      풀밭: ['#385330', '#4b6935', '#698741'],
+      흙길: ['#734e39', '#9b7150', '#bb905f'],
+      샘물: ['#294e68', '#3c7688', '#73a6a8']
+    }
+    const palette = Object.values(ramps).flat()
+    for (const gameId of ['original', 'recipient']) {
+      await writeJsonAtomic(join(libraryPaths.profiles(root), `${gameId}.json`), {
+        schemaVersion: 1, gameId, name: gameId, version: 1, view: 'top', camera: 'top-down',
+        tileSize: { width: 16, height: 16 }, palette, style: null, referenceHeight: null, characters: [], items: []
+      })
+    }
+    for (const [name, ramp] of Object.entries(ramps)) {
+      const { asset } = await createKindAsset({ root, name, request: name, gameId: 'original',
+        settings: { kind: 'material', material: { tileSize: 16, view: 'top-down', repeat: 'both', variants: 1 } } })
+      expect(asset.meta.nativeTiles).toBe(true)
+      const image = blankImage(16, 16)
+      for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+        const ink = name === '샘물'
+          ? ((x + 3 * y) % 17 < 4 && x > 1 && x < 14 ? 2 : y % 4 === 0 ? 0 : 1)
+          : ((x * 19 + y * 13 + x * y) % 31 < 5 ? 0 : (x * 11 + y * 23) % 37 < 4 ? 2 : 1)
+        setPixel(image, x, y, ramp[ink])
+      }
+      const stage = new StageStore<PixelDocument>(asset, '05-material')
+      await stage.createDraft({ ...pixelDocument(16, 16, palette, await asset.blobs.put(encodePng(image), 'png')),
+        finish: { kind: 'material', route: 'drafts', swatch: null } }, 'human')
+      await stage.commitVersion('human')
+    }
+    const fake = await prepareFakeAi(dirname(root))
+    await fake.setPlan({ nativeBoundary: layout === 16 })
+    app = await workspace(fixture, fake.env)
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await openNewAsset(page)
+    await page.locator('#new-profile').selectOption('original')
+    await button(page, '타일셋').click()
+    await openPart(page, 'upper')
+    await button(page, '풀밭').click()
+    await openPart(page, 'lower')
+    await page.getByRole('group', { name: '아래쪽 바탕' }).getByRole('button', { name: '재질', exact: true }).click()
+    await button(page, lower).click()
+    if (layout === 47) await pickIn(page, 'layout', '47장 · 여덟 이웃')
+    if (motion) await button(page, '흐르는 물').click()
+    await page.locator('#new-name').fill(label)
+    await page.getByRole('button', { name: /^에셋 만들기/ }).click()
+    if (layout === 16) {
+      await openStage(page, '경계 모양')
+      await button(page, '16조각 요청으로').click()
+      await page.locator('button.ws-next').click()
+      const phase = page.locator('.ws-state')
+      await expect(phase).toHaveText(/결과 · 받기 전|실패|검사 못 함|막힘/, { timeout: 30_000 })
+      const failure = page.locator('.ep-pop').first()
+      expect(await failure.isVisible() ? await failure.innerText() : await phase.innerText()).toBe('결과 · 받기 전')
+      await page.locator('button.ws-next').click()
+      await expect(currentStage(page)).toContainText('손질', { timeout: 40_000 })
+    } else {
+      await expect(page.getByLabel('합성 견본 방')).toBeVisible()
+      await page.getByRole('button', { name: /^시안 1로 확정/ }).click()
+    }
+    const steps = layout === 16 ? ['손질', '마무리'] : ['픽셀', '정리', '손질', '마무리']
+    for (const step of steps) {
+      if (!(layout === 16 && step === '손질')) await button(page, '다음 단계로').click()
+      await expect(currentStage(page)).toContainText(step)
+      if (step === '픽셀' || step === '마무리') await button(page, '실행').click()
+      if (step !== '손질') await button(page, '받기').click({ timeout: 30_000 })
+      await page.getByRole('button', { name: /^1판으로 확정/ }).click()
+      await expect(page.locator('.ws-state')).toHaveText('확정함')
+    }
+    if (motion) {
+      await button(page, '다음 단계로').click()
+      await expect(currentStage(page)).toContainText('움직임')
+      await button(page, '실행').click()
+      await button(page, '받기').click({ timeout: 30_000 })
+      await page.getByRole('button', { name: /^1판으로 확정/ }).click()
+    }
+    const next = page.locator('button.ws-next')
+    await expect(next).toHaveText('게임에 보내기')
+    const room = page.getByLabel(motion ? '움직이는 견본 방' : '타일셋 견본 방')
+    await expect(room).toBeVisible()
+    const shots = process.env.AIXEL_E2E_SHOTS
+    if (shots) {
+      await mkdir(shots, { recursive: true })
+      await page.screenshot({ path: join(shots, `w180-${label}.png`) })
+    }
+
+    await page.getByRole('combobox', { name: '받는 게임' }).selectOption('recipient')
+    await next.click()
+    await expect(page.getByRole('status').filter({ hasText: '보냈습니다.' })).toBeVisible()
+    const assets = await Promise.all((await listAssetIds(fixture.library)).map(id => openAsset(fixture.library, id)))
+    const made = assets.find(({ meta }) => meta.kind === 'tileset')!
+    expect(made.meta.nativeTiles).toBe(true)
+    const folder = gameExportDir(root, made.meta.assetId, 'recipient')
+    const sheet = decodePng(await readFile(join(folder, 'tiles.png')))
+    expect([sheet.width, sheet.height]).toEqual([128, layout === 16 ? 32 : 96])
+    const tileset = JSON.parse(await readFile(join(folder, 'tileset.json'), 'utf8'))
+    expect(tileset).toMatchObject({ layout, tileWidth: 16, tileHeight: 16 })
+    expect(tileset.tiles).toHaveLength(layout)
+    if (motion) {
+      const cuts = decodePng(await readFile(join(folder, 'motion', 'tiles.png')))
+      expect(tileset.motion).toMatchObject({ cuts: 8, side: 'lower' })
+      expect(tileset.motion.durations).toHaveLength(8)
+      expect([cuts.width, cuts.height]).toEqual([sheet.width, sheet.height * 8])
+      const cutBytes = sheet.width * sheet.height * 4
+      expect(Buffer.from(cuts.data.subarray(0, cutBytes))
+        .equals(cuts.data.subarray(cutBytes, cutBytes * 2))).toBe(false)
+    }
+  } finally {
+    await app?.close()
+    await fixture.dispose()
+  }
+})
+
 // The source is independent of the production reference drawing. Each role carries a
 // different off-center pixel so swapped pieces and incorrect mirroring are visible.
 function w93WallPicture(wall: FrontWallSettings) {

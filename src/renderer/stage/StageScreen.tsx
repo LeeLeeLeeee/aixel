@@ -2149,7 +2149,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     else if (!isLatest && stage.draft && stage.state !== 'upstream-changed') command = { id: 'confirm', label: confirmLabel(stage, next), run: () => void confirm(),
       disabledWhy: p.busy ? '처리하는 중' : stage.confirmWhy ?? (stage.confirmReason && !confirmReason.trim() ? '확정 까닭 필요' : null) }
     else if (coverPlan && stage.def.id === MATERIAL_FINISH_STAGE && stage.state === 'confirmed' && p.onOpenAsset) command = {
-      id: 'make-cover', label: coverPlan.journey === 'ai-tile' ? 'AI 타일 만들기' : '덮개 타일셋 만들기', disabledWhy: p.busy ? '처리하는 중' : null,
+      id: 'make-cover', label: coverPlan.journey === 'ai-tile' ? 'AI 타일 만들기' : coverPlan.journey === 'join-materials' ? (typeof coverPlan.join?.other === 'string' ? '다음 재질 만들기' : '두 재질 합치기') : '덮개 타일셋 만들기', disabledWhy: p.busy ? '처리하는 중' : null,
       run: () => void once(async () => {
         const made = await makeCover(root, assetId, coverPlan, !stage.coverPlan)
         if (made.ok) p.onOpenAsset?.({ assetId: made.assetId, stageId: coverPlan.journey === 'ai-tile' ? MATERIAL_FINISH_STAGE : '01-design', note: made.note })
@@ -2160,7 +2160,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       disabledWhy: stage.sendWhy ?? gameError ?? (game ? null : '내보내기 상태를 읽는 중입니다…') }
     else if (stage.state === 'confirmed' && following) command = { id: 'next', label: '다음 단계로', run: () => p.onStage(following.def.id) }
     const tileSendError = sendError?.version === sendable?.version ? sendError?.text : null
-    const coverWords = coverPlan && !p.message ? (coverPlan.journey === 'ai-tile' ? '재질 마무리를 확정하면 AI 타일을 만듭니다.' : stage.def.id === MATERIAL_FINISH_STAGE && stage.state === 'confirmed'
+    const coverWords = coverPlan && !p.message ? (coverPlan.journey === 'ai-tile' ? '재질 마무리를 확정하면 AI 타일을 만듭니다.' : coverPlan.journey === 'join-materials' ? '두 재질을 모두 확정하면 타일셋을 만듭니다.' : stage.def.id === MATERIAL_FINISH_STAGE && stage.state === 'confirmed'
       ? '빈 곳 덮개 대기 · 덮개 타일셋 만들기' : '빈 곳 덮개 대기 · 마무리 확정 뒤 덮개 타일셋') : null
     // W83 E2: 16조각 요청 (경계 모양으로 맡기는 경계 다듬기) runs here, in the 디자인 단계.
     const edgeWorker = { type: 'cli' as const, choice: pickedWorker.choice }
@@ -2195,7 +2195,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     } : undefined
     return <><TileWorkspace nativeTileset={nativeTileset} tilePack={tilePack} materialRedoReason={stage.def.id === MATERIAL_FINISH_STAGE ? p.materialRedoReason : undefined}
       edgeRun={edgeRun} opening={p.opening} key={stage.def.id} target={target} name={p.assetName} kind={kind} stage={stage} stages={stages}
-      bar={<>{gamePicker}{coverPlan?.journey === 'ai-tile' ? <button type="button" className="ws-btn" disabled={p.busy} onClick={() => void once(async () => {
+      bar={<>{gamePicker}{(coverPlan?.journey === 'ai-tile' || coverPlan?.journey === 'join-materials') ? <button type="button" className="ws-btn" disabled={p.busy} onClick={() => void once(async () => {
         const reply = await window.aixelStageSetup.cancelTileJourney(root, assetId)
         if (reply.ok) p.onGraphChanged()
         else p.setMessage(reply.error)

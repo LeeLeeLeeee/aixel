@@ -89,7 +89,7 @@ export async function readTileRequest(asset: AssetHandle): Promise<(TileKindRequ
 
 export async function readTileDrawingRequest(asset: AssetHandle) {
   const tile = await readTileRequest(asset)
-  if (!tile || tile.settings.kind !== 'tileset' || !asset.meta.nativeTiles) return tile
+  if (!tile || tile.settings.kind !== 'tileset' || !asset.meta.nativeTiles || tile.settings.tileset.lower.source !== 'empty') return tile
   const { tileSize, view } = tile.settings.tileset
   return { ...tile, settings: { kind: 'material', material: { tileSize, view, repeat: 'both', variants: 4 } } as TileKindRequestFile['settings'] }
 }
@@ -151,12 +151,13 @@ export async function readCoverPlan(material: AssetHandle): Promise<CoverPlan | 
   if (file === null) return null
   if (file.madeAssetId || !file.plan) return
   if (file.pendingAssetId && (await listAssetIds(material.lib)).includes(file.pendingAssetId)) return
-  return file.plan
+  const { journey, ...plan } = file.plan
+  return journey === 'ai-tile' || journey === 'join-materials' ? file.plan : plan
 }
 
 export async function cancelTileJourney(material: AssetHandle): Promise<void> {
   await withStageLock(join(material.dir, '.cover.lock'), async () => {
-    if ((await readCoverPlan(material))?.journey === 'ai-tile') await writeJsonAtomic(coverPath(material), {})
+    if ((await readCoverPlan(material))?.journey) await writeJsonAtomic(coverPath(material), {})
   })
 }
 
@@ -240,17 +241,21 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
     const clash = exitSetClash(await libraryExitSets(lib), exitSet, settings.kind === 'door' ? 'door' : 'prop')
     if (clash) throw new Error(clash)
   }
-  const nativeTileset = settings.kind === 'tileset' && (input.nativeTiles === true || input.coverPlan?.journey === 'ai-tile')
+  const nativeTileset = settings.kind === 'tileset' && (input.nativeTiles === true || input.coverPlan?.journey === 'ai-tile' || input.coverPlan?.journey === 'join-materials')
   let materialColors: string[] | undefined
   if (nativeTileset && settings.kind === 'tileset') {
     const { upper, lower, layout, tileSize, motion } = settings.tileset
-    const pin = input.assetInputs?.find(({ slot }) => slot === 'upper')
-    if (upper.source !== 'asset' || lower.source !== 'empty' || layout !== 16 || settings.tileset.view === 'quarter' || motion || start || !pin || pin.assetId !== upper.assetId) {
-      throw new Error('AI 타일에 쓸 한 칸 크기의 확정 재질을 골라 주세요.')
+    if (settings.tileset.view === 'quarter' || start || (lower.source === 'empty' && (layout !== 16 || motion))) {
+      throw new Error('한 칸 크기의 확정 재질로 시작해 주세요.')
     }
-    const { doc } = await readFinishedMaterial(lib, pin.version)
-    if (doc.width !== tileSize || doc.height !== tileSize) throw new Error(`재질의 한 칸을 ${tileSize}×${tileSize}px로 맞춰 주세요.`)
-    materialColors = doc.palette
+    for (const [slot, choice] of [['upper', upper], ['lower', lower]] as const) {
+      if (choice.source === 'empty') continue
+      const pin = input.assetInputs?.find((input) => input.slot === slot)
+      if (choice.source !== 'asset' || pin?.assetId !== choice.assetId) throw new Error('한 칸 크기의 확정 재질을 골라 주세요.')
+      const { doc } = await readFinishedMaterial(lib, pin.version)
+      if (doc.width !== tileSize || doc.height !== tileSize) throw new Error(`재질의 한 칸을 ${tileSize}×${tileSize}px로 맞춰 주세요.`)
+      materialColors = [...new Set([...(materialColors ?? []), ...doc.palette])]
+    }
   }
   const { fit, ...drawingDefaults } = settings.kind === 'background'
     ? withCanvas(profile, settings.background.size, settings.background.size.height, 'object')
@@ -292,22 +297,30 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
       await new StageStore<PaintDocument>(staged, BACKGROUND_PAINT_STAGE).createDraft(doc, 'human')
     }
     // createAsset publishes by renaming the hidden directory immediately after this callback.
-    if (material) await writeJsonAtomic(coverPath(material), { plan: input.coverPlan, pendingAssetId: staged.meta.assetId })
+    if (material) await writeJsonAtomic(coverPath(material), { plan: input.coverFrom?.plan ?? input.coverPlan, pendingAssetId: staged.meta.assetId })
   })
   const publish = (material?: AssetHandle) => styleRef ? withStyleLock(lib, () => create(material)) : create(material)
-  const plan = input.coverPlan
-  if (!plan || settings.kind !== 'tileset') return { asset: await publish(), defaults }
+  const plan = input.coverFrom?.plan ?? (settings.kind === 'tileset' ? input.coverPlan : undefined)
+  if (!plan) return { asset: await publish(), defaults }
 
-  const { upper, lower } = settings.tileset
-  if (lower.source !== 'empty' || upper.source !== 'asset' || !/^[\w-]+$/.test(upper.assetId)) throw new Error('덮개에 쓸 위 재질을 확인해 주세요.')
-  const material = await openAsset(lib, upper.assetId)
+  const tileset = settings.kind === 'tileset' ? settings.tileset : null
+  if ((plan.journey === 'join-materials' && (!plan.join || (tileset && tileset.lower.source !== 'asset'))) ||
+      (plan.journey !== 'join-materials' && tileset?.lower.source !== 'empty')) {
+    throw new Error('타일셋에 쓸 재질을 확인해 주세요.')
+  }
+  const source = tileset?.[plan.join?.side ?? 'upper']
+  const materialId = input.coverFrom?.materialId ?? (source?.source === 'asset' ? source.assetId : '')
+  if (!/^[\w-]+$/.test(materialId) || (input.coverFrom && (settings.kind !== 'material' || plan.journey !== 'join-materials'))) {
+    throw new Error('타일셋에 쓸 재질을 확인해 주세요.')
+  }
+  const material = await openAsset(lib, materialId)
   return withStageLock(join(material.dir, '.cover.lock'), async () => {
     const saved = await readCoverPlan(material)
     const adoptLegacy = saved === null && input.legacyCoverPlan
     if (!adoptLegacy && (!saved || hashJson(saved) !== hashJson(plan))) throw new Error('덮개 계획이 바뀌었거나 이미 만들었습니다. 재질을 다시 열어 주세요.')
     const asset = await publish(material)
     try {
-      await writeJsonAtomic(coverPath(material), { ...(plan.journey !== 'ai-tile' && { plan }), madeAssetId: asset.meta.assetId })
+      await writeJsonAtomic(coverPath(material), { ...(!plan.journey && { plan }), madeAssetId: asset.meta.assetId })
     } catch {
       return { asset, defaults, note: '덮개는 만들었지만 재질에 완료 표시를 남기지 못했습니다. 재질을 다시 열면 저장한 ID로 덮개를 확인합니다.' }
     }

@@ -171,7 +171,10 @@ export async function pinnedStage(asset: AssetHandle, inputs: readonly InputRef[
 export async function newestInputs(ctx: StageContext): Promise<InputRef[]> {
   const inputs = await Promise.all(ctx.def.inputs.map((id) => new StageStore<PixelDocument>(ctx.asset, id).latestVersion()))
   const own = inputs.flatMap((version) => version ? [versionRef(ctx.asset, version)] : [])
-  if (ctx.asset.meta.kind === 'tileset' && ctx.asset.meta.nativeTiles) return (await readAssetInputs(ctx.asset)).map(choiceRef)
+  if (ctx.asset.meta.kind === 'tileset' && ctx.asset.meta.nativeTiles) {
+    const tile = (await readTileRequest(ctx.asset))?.settings
+    if (tile?.kind === 'tileset' && tile.tileset.lower.source === 'empty') return (await readAssetInputs(ctx.asset)).map(choiceRef)
+  }
   if (ctx.id !== DESIGN) return own
   const foreign = await Promise.all((await readAssetInputs(ctx.asset)).map((choice) =>
     latestAssetInput(ctx.asset, choiceRef(choice)).catch(() => null)))
@@ -387,7 +390,7 @@ async function seedDesign(ctx: StageContext, pin: AssetInputRef, inputs: InputRe
 async function seedComposed(ctx: StageContext, inputs: InputRef[], previous?: Parameters<typeof composedIsland>[3]): Promise<boolean> {
   const tile = await readTileRequest(ctx.asset)
   if (tile?.settings.kind !== 'tileset') return false
-  const island = await composedIsland(ctx.asset.lib.root, tile.settings.tileset, inputs, previous)
+  const island = await composedIsland(ctx.asset.lib.root, tile.settings.tileset, inputs, previous, undefined, undefined, ctx.asset.meta.nativeTiles)
   if (!island) return false
   const [added] = await appendCandidates(ctx, [{ bytes: encodePng(island.image), tool: 'compose',
     tileJoinCorrections: island.corrections, tileJoinBefore: encodePng(island.original),

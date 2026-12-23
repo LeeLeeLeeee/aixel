@@ -55,7 +55,7 @@ function entry(kind: TileKind, id: string): TileKindStages {
         candidates: false, editable: kind !== 'wall' && kind !== 'door', autoNext: null, kindPanel: kind,
         ...(kind === 'wall' || kind === 'door' ? {} : { redoRunner: 'ai' })
       }
-      if (kind === 'tileset' && asset.meta.nativeTiles) {
+      if (request.settings.kind === 'tileset' && asset.meta.nativeTiles && request.settings.tileset.lower.source === 'empty') {
         return { kind, method: asset.meta.method, stages: [{
           ...finish, id: MATERIAL_FINISH_STAGE, inputs: [], kindPanel: 'material', redoRunner: undefined
         }], exportStage: MATERIAL_FINISH_STAGE }

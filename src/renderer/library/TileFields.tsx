@@ -66,7 +66,7 @@ export function tilesetMaterials(outputs: readonly AssetOutputChoice[], size: nu
   return { usable, unavailable: materials.filter((row) => !usable.includes(row)) }
 }
 
-export const lowerModeOf = (form: TileForm, view: TileView) => form.lowerMode ?? (view === 'side' ? 'empty' : 'material')
+export const lowerModeOf = (form: TileForm, view: TileView) => form.lowerMode ?? (view === 'quarter' ? 'material' : 'empty')
 /** W84 rfcover: a new 빈 곳 덮개 is 16 pieces only (its edge goes by 맵 칠하기 · 경계 모양); 47장 빈 곳 assets made before stay as they are. */
 export const layoutOf = (form: TileForm, view: TileView): 16 | 47 => lowerModeOf(form, view) === 'empty' ? 16 : form.layout
 export const profileView = (profile: StageDefaults | null): TileView => profile?.camera ?? (profile?.view === 'top' ? 'top-down' : 'side')
@@ -120,7 +120,7 @@ export function buildTile(kind: TileKind, form: TileForm, profile: StageDefaults
   const settings: TileKindSettings = kind === 'door' ? { kind, door: door() } : kind === 'material'
     ? { kind, material: { tileSize, view, repeat: form.repeat, variants: form.variants } }
     : kind === 'tileset'
-      ? { kind, tileset: { tileSize, view, layout: layoutOf(form, view), upper: choice('upper'), lower: lowerModeOf(form, view) === 'empty' ? { source: 'empty' } : choice('lower'), ...(form.motion && { motion: 'scroll' as const }) } }
+      ? { kind, tileset: { tileSize, view, layout: layoutOf(form, view), upper: choice('upper'), lower: lowerModeOf(form, view) === 'empty' ? { source: 'empty' } : choice('lower'), ...(form.motion && (view === 'quarter' || lowerModeOf(form, view) !== 'empty') && { motion: 'scroll' as const }) } }
       : { kind, wall: { tileSize, actor: form.actor || null, ...wallFields() } }
   const wallWhy = kind === 'wall' && wallView(profile, form) === 'side' ? '벽 세트에는 옆모습이 없습니다.'
     : kind === 'door' && wallView(profile, form) === 'side' ? '문틀 벌에는 옆모습이 없습니다.' : null

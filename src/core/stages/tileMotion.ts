@@ -83,7 +83,12 @@ async function materialPattern(asset: AssetHandle, settings: TilesetSettings, si
   const ref = newest ? (await latestAssetInput(asset, pin))?.ref ?? pin : pin
   const { source, output } = await readAssetOutput(asset.lib.root, ref)
   if (output.shape !== 'picture') return null
-  const image = onPalette(resized(decodePng(await source.blobs.get(output.picture)), tileMotionPatternSize(settings.tileset)), palette)
+  const picture = decodePng(await source.blobs.get(output.picture))
+  const size = tileMotionPatternSize(settings.tileset)
+  if (asset.meta.nativeTiles && (picture.width !== size || picture.height !== size)) {
+    throw new Error(`움직임에 쓸 재질의 한 칸을 ${size}×${size}px로 맞춰 주세요.`)
+  }
+  const image = onPalette(resized(picture, size), palette)
   const blob = await asset.blobs.put(encodePng(image), 'png')
   return { pattern: { hash: blob.hash, ext: 'png' as const }, material: { assetId: choice.assetId, version: ref.version } }
 }
