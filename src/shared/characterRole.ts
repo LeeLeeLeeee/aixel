@@ -10,7 +10,13 @@ export const CHARACTER_ROLES = {
 export type CharacterRole = keyof typeof CHARACTER_ROLES
 export const ROLE_IDS = Object.keys(CHARACTER_ROLES) as CharacterRole[]
 
-export const roleHeight = (role: CharacterRole, screenHeight: number): number => Math.max(8, Math.round(screenHeight * CHARACTER_ROLES[role].share))
+/** W195: 높이 540부터는 세상이 넓게 보이도록 몫을 줄입니다(주인공 16%). 더 낮은 화면의 게임은 있던 캐릭터와 크기가 맞게 그대로 둡니다. */
+export function roleShare(role: CharacterRole, screenHeight: number): { share: number; from: number; to: number } {
+  const { share, from, to } = CHARACTER_ROLES[role], fit = screenHeight >= 540 ? 0.7 : 1
+  return { share: share * fit, from: from * fit, to: to * fit }
+}
+
+export const roleHeight = (role: CharacterRole, screenHeight: number): number => Math.max(8, Math.round(screenHeight * roleShare(role, screenHeight).share))
 
 /** 키 1을 기준으로 한 몸의 범위. `up`은 바닥에서 팔이나 무기 끝까지, `wide`는 가장 넓을 때의 폭입니다. */
 export interface BodyReach {
