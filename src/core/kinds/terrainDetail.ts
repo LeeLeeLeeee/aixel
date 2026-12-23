@@ -1,4 +1,4 @@
-import { terrainDrawLimit, type TerrainDetail, type TerrainDetailDraft, type TerrainDetailSide, type TerrainPictureRule } from '../../shared/terrainDetail'
+import { terrainDrawLimit, validTerrainPictureRule, type TerrainDetail, type TerrainDetailDraft, type TerrainDetailSide, type TerrainPictureRule } from '../../shared/terrainDetail'
 import type { AssetHandle } from '../asset'
 import { blankImage, decodePng, encodePng, type Rgba } from '../png'
 
@@ -20,7 +20,11 @@ export function terrainPaletteProblem(image: Rgba, palette: ReadonlySet<string>)
     translucent && `반투명 ${translucent}픽셀`].filter(Boolean).join(' · ') || null
 }
 
-function terrainPicture(image: Rgba, rule: TerrainPictureRule, width: number, height: number, name: string, palette: ReadonlySet<string>): Rgba {
+export function terrainPicture(image: Rgba, rule: TerrainPictureRule, width: number, height: number, name: string, palette: ReadonlySet<string>): Rgba {
+  if (!validTerrainPictureRule(rule)) throw new Error(`${name} · 지형 조각의 배치 값이 올바르지 않습니다.`)
+  if ('cells' in rule && rule.depth === 'deep' && (image.width !== rule.cells[0] * width || image.height !== height)) {
+    throw new Error(`${name} · 깊은 속 조각은 ${rule.cells[0] * width}×${height} 격자가 필요합니다.`)
+  }
   if (!('cells' in rule) && (image.width !== width || image.height !== height)) {
     throw new Error(`${name} · ${width}×${height} 격자에 바로 그려 주세요. 지금 그림은 ${image.width}×${image.height}입니다.`)
   }

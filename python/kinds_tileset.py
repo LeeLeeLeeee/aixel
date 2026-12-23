@@ -681,6 +681,16 @@ def start(folder, spec, args, review, *, skips=None):
     if settings["layout"] == 16:
         lower = tiles[0].copy()
     variants = extra_tiles(sample, tiles, lower, settings)
+    interior = tile_interior(settings)
+    for side, base in (("upper", tiles[-1]), ("lower", lower)):
+        paths = sorted((folder / "variants").glob(f"{side}-*.png"))
+        if not paths:
+            continue
+        variants[side] = []
+        for path in paths:
+            variant = base.copy()
+            variant[interior] = load_rgba(path)[interior]
+            variants[side].append(variant)
     out = folder / "out"
     names = []
     for i, tile in enumerate(tiles):
@@ -703,27 +713,33 @@ def start(folder, spec, args, review, *, skips=None):
                   "variants": found, "harmonized": {"changedPixels": audit["changedPixels"]}}}
 
 
-def variant_rows(variants, tiles, lower, settings, skips=None):
+def variant_rows(variants, tiles, lower, settings, skips=None, bedding=None):
     """Hand-drawn or added variants keep the base tile's transparent area and border and differ enough inside."""
     sides = [(side, base) for side, base in (("upper", tiles[-1]), ("lower", lower))
              if variants[side] and wants_check(skips, f"variants-{side}")]
     if not sides:
         return []
     interior = tile_interior(settings)
-    minimum = variant_minimum(int(interior.sum()))
+    normal_minimum = variant_minimum(int(interior.sum()))
     border = tile_mask(settings) & ~interior
     rows = []
     for side, base in sides:
         bad = []
+        bedding_count = (bedding or {}).get(side, 0)
         for n, tile in enumerate(variants[side], 1):
             same_shape = tile.shape == base.shape
+            minimum = 0 if n <= bedding_count else normal_minimum
             if (not same_shape or not np.array_equal(tile[..., 3], base[..., 3]) or not np.array_equal(tile[border], base[border])
                     or variant_difference(tile[interior, :3], base[interior, :3]) < minimum):
                 bad.append(f"{n}번")
         name = "위" if side == "upper" else "아래"
+        rule = f"테두리 같음, 안쪽 {normal_minimum}칸 이상 다름"
+        if bedding_count:
+            rule = "줄눈 바탕은 테두리 같음" if bedding_count >= len(variants[side]) else f"{rule} (줄눈 바탕은 테두리만 같음)"
         rows.append({"id": f"variants-{side}", "ok": not bad,
-                     "detail": f"{name} 변형 {', '.join(bad)}: 투명 영역과 테두리는 기본 타일과 같게, 안쪽은 {minimum}칸 이상 다르게 그려 주세요."
-                     if bad else f"{name} 변형 {len(variants[side])}장 · 테두리 같음, 안쪽 {minimum}칸 이상 다름"})
+                     "detail": f"{name} 변형 {', '.join(bad)}: "
+                     + (rule if bedding_count else f"투명 영역과 테두리는 기본 타일과 같게, 안쪽은 {normal_minimum}칸 이상 다르게 그려 주세요.")
+                     if bad else f"{name} 변형 {len(variants[side])}장 · {rule}"})
     return rows
 
 
@@ -774,7 +790,7 @@ def check_tiles(folder, spec, args, review, *, skips=None):
     elif wants_check(skips, "neighbours"):
         mismatches, pairs = check_neighbours(tiles, lower, settings)
         checks.append(neighbours_row(mismatches, pairs))
-    checks.extend(variant_rows(variants, tiles, lower, settings, skips))
+    checks.extend(variant_rows(variants, tiles, lower, settings, skips, args.get("beddingVariants")))
     meta = meta_of(tiles, lower, settings, mismatches, pairs)
     counts = {side: len(variants[side]) for side in ("upper", "lower")}
     if extra:

@@ -117,7 +117,7 @@ export interface PolishJob {
 
 export type RunTask =
   | { kind: 'blocks'; job: string; transfer?: true }
-  | { kind: 'stage'; design?: Pick<DesignRedo, 'count' | 'mannequinReference'> & { request?: string }; rig?: RigRunJob; directions?: Direction[]; material?: { variants: number }; logicalSize?: PixelLogicalSize; tilePalette?: TilePaletteChoice; wallTone?: WallTone; skipCutCleanup?: boolean; drawCuts?: DrawCutsJob; polish?: PolishJob; effectWorkspaceFinish?: true; drawPoses?: true
+  | { kind: 'stage'; design?: Pick<DesignRedo, 'count' | 'mannequinReference'> & { request?: string }; rig?: RigRunJob; directions?: Direction[]; material?: { variants: number }; tilePack?: { part: string | string[] | null }; logicalSize?: PixelLogicalSize; tilePalette?: TilePaletteChoice; wallTone?: WallTone; skipCutCleanup?: boolean; drawCuts?: DrawCutsJob; polish?: PolishJob; effectWorkspaceFinish?: true; drawPoses?: true
     /** W99 k4: an AI-planned motion drawn again on a new 기준 그림 paints over the cuts a person painted too. */
     overwriteHand?: true }
   | { kind: 'redo'; redo: RedoRequest; fillFrom?: string; design?: DesignRedo; directions?: Direction[]; tileCut?: string; logicalSize?: PixelLogicalSize; tilePalette?: TilePaletteChoice; wallTone?: WallTone; skipCutCleanup?: boolean; cleanupAi?: Omit<RunChoice, 'tool'>; drawPoses?: true }

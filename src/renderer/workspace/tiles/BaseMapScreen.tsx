@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { MATERIAL_FINISH_STAGE } from '../../../shared/tileKinds'
+import type { AnyRunView } from '../../../shared/runs'
 import type { StageTarget } from '../../../shared/stages'
 import {
   BASE_VARIANT_LIMIT, DECO_COLLISION_LABELS, DECO_PASSAGE_LABELS, DECO_REACTION_LABELS, baseChanged, baseCounts, basePinCount, baseRedo, baseResize, baseUndo, baseWeightsProblem,
@@ -22,12 +24,13 @@ type Props = {
   tasks: WorkspaceTaskGroup[]
   onLibrary(): void
   lockedWhy: string | null
+  tilePack?: { worker: React.ReactNode; start(part: string | string[] | null): Promise<string | null> }
   /** 「고른 무늬 원본 고치기」 (with the picked variant's frame) and 「변형 늘리기」: the material's 마무리. */
   onMaterialStage(frameId: string | null): void
 }
 
-type Mode = 'base' | 'deco' | 'send'
-const MODE_LABELS: Record<Mode, string> = { base: '바탕', deco: '장식', send: '보내기' }
+type Mode = 'base' | 'deco' | 'send' | 'pack'
+const MODE_LABELS: Record<Mode, string> = { base: '바탕', deco: '장식', send: '보내기', pack: 'AI 타일 한 벌' }
 type Zoom = 'fit' | 1 | 2 | 4
 const ZOOM_LABELS: Record<Zoom, string> = { fit: '맞춰 보기', 1: '1배', 2: '2배', 4: '4배' }
 const GRID_MIN_PX = 20
@@ -62,6 +65,11 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
   const { root, assetId } = p.target
   const [view, setView] = useState<BaseMapView | null>(null)
   const [error, setError] = useState('')
+  const [packParts, setPackParts] = useState<string[]>([])
+  const [packStarting, setPackStarting] = useState(false)
+  const [packRun, setPackRun] = useState<{ id: string; active: boolean; message: string } | null>(null)
+  const [packError, setPackError] = useState('')
+  const packBusy = packStarting || !!packRun?.active
   const [saving, setSaving] = useState(false)
   // W82 Tfix2: why the map's last save failed; the painted map stays and 다시 시도 saves it again.
   const [saveFailed, setSaveFailed] = useState<string | null>(null)
@@ -84,6 +92,40 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
   const [decoPictures, setDecoPictures] = useState<ReadonlyMap<string, HTMLImageElement>>(new Map())
   const line = mapSavesOf<BaseMapFile>('base', root, assetId)
 
+  const hasPackTools = !!p.tilePack
+  useEffect(() => {
+    let live = true, received = false
+    const update = (run: AnyRunView) => {
+      if (!('stageId' in run.target) || run.target.root !== root || run.target.assetId !== assetId ||
+          run.target.stageId !== MATERIAL_FINISH_STAGE || run.task.kind !== 'stage' || !run.task.tilePack) return
+      received = true
+      const active = run.state === 'queued' || run.state === 'running'
+      setPackRun({ id: run.runId, active, message: active ? run.progress.lastLine : run.state === 'done' ? '타일을 작업본에 넣었습니다.' : '' })
+      if (run.state === 'failed') setPackError(run.failure?.detail ?? run.failure?.reason ?? '타일 제작이 멈췄습니다. 실행 기록을 확인해 주세요.')
+    }
+    const unsubscribe = window.aixelRuns.onRunChanged(update)
+    if (hasPackTools) void window.aixelRuns.assetRuns(root, assetId).then((runs) => {
+      if (!live || received) return
+      const run = runs.find((item) => item.task.kind === 'stage' && item.task.tilePack)
+      if (run) update(run)
+    }).catch(() => undefined)
+    return () => { live = false; unsubscribe() }
+  }, [root, assetId, hasPackTools])
+
+  async function drawPack(part: string | string[] | null) {
+    if (!p.tilePack || packBusy) return
+    setPackError('')
+    setPackStarting(true)
+    try {
+      const problem = await p.tilePack.start(part)
+      if (problem) setPackError(problem)
+    } catch (cause) {
+      setPackError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setPackStarting(false)
+    }
+  }
+
   useEffect(() => {
     let live = true
     // Saves still on their way (from this screen opened before) land first, then the map is read.
@@ -100,7 +142,7 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
       setView(data)
     }, (cause: unknown) => { if (live) setError(cause instanceof Error ? cause.message : String(cause)) })
     return () => { live = false }
-  }, [root, assetId])
+  }, [root, assetId, packRun?.active])
   useEffect(() => {
     if (!view) return
     let live = true
@@ -168,7 +210,7 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
   }
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
-      if (sizing || (event.target instanceof HTMLElement && /^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName))) return
+      if (mode === 'pack' || sizing || (event.target instanceof HTMLElement && /^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName))) return
       const meta = event.metaKey || event.ctrlKey
       if (meta && event.key.toLowerCase() === 'z') {
         event.preventDefault()
@@ -325,7 +367,10 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
     </section>
   </div> : null
 
-  const canvas = mode === 'send' ? sendBody : map && view && variants.length ? <BaseMapCanvas map={map} tileSize={T} variants={variants} decoPictures={decoPictures}
+  const pack = view?.tilePack
+  const canvas = mode === 'pack' ? pack ? <div className="tw-pack-room"><img alt="타일을 칠한 방 조각" src={pack.room} /></div>
+    : <div className="tw-empty">{packBusy ? '타일을 최종 격자에 그리고 있습니다.' : '재질 요청과 게임 팔레트로 타일 한 벌을 그려 방 조각에 놓습니다.'}</div>
+    : mode === 'send' ? sendBody : map && view && variants.length ? <BaseMapCanvas map={map} tileSize={T} variants={variants} decoPictures={decoPictures}
     scale={scale} tool={tool} layer={layer} variant={variant} deco={deco?.id ?? null} clip={clip} dim={mode === 'deco' && dim} showDeco={showDeco || mode === 'base'}
     showPins={mode === 'base'} grid={gridShown} editable={!lockedWhy} blockedIds={blockedIds} onStroke={onStroke}
     onCopy={(next) => { setClip(next); if (next) setTool('stamp') }}
@@ -333,14 +378,19 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
     : <div className="tw-empty" role={error ? 'alert' : undefined}>{error || noVariants || '바탕 시험 맵을 읽는 중'}</div>
 
   const confirmed = map?.confirmed
-  const state = saveFailed ? '저장 못 함 · 다시 시도' : error ? '저장 실패' : saving ? '저장하는 중' : mode === 'base' ? `고정 칸 ${pins}` : mode === 'deco' ? `장식 ${decoCells}칸 · 막힘 ${blockedCells}`
+  const state = mode === 'pack' ? (packBusy ? '그리는 중' : pack ? '그림 있음' : '제작 전')
+    : saveFailed ? '저장 못 함 · 다시 시도' : error ? '저장 실패' : saving ? '저장하는 중' : mode === 'base' ? `고정 칸 ${pins}` : mode === 'deco' ? `장식 ${decoCells}칸 · 막힘 ${blockedCells}`
     : confirmed ? '확정함' : '확정 전'
   const next: WorkspaceCommand = saveFailed ? { id: 'retry', label: '다시 시도', run: retrySave, disabledWhy: saving ? '저장하는 중' : null }
+    : mode === 'pack' ? packBusy ? { id: 'cancel-pack', label: '그리기 멈추기', disabledWhy: packRun?.id ? null : '시작하는 중',
+      run: () => { if (packRun?.id) void window.aixelRuns.cancelRun(packRun.id) } }
+      : { id: 'draw-pack', label: packParts.length > 1 ? `고른 조각 ${packParts.length}개 다시 그리기` : packParts.length ? '고른 조각 다시 그리기' : pack ? '한 벌 다시 그리기' : '타일 한 벌 그리기',
+        disabledWhy: p.lockedWhy, run: () => void drawPack(packParts.length ? packParts : null) }
     : mode === 'base' ? { id: 'to-deco', label: '장식으로', run: () => goMode('deco') }
     : mode === 'deco' ? { id: 'to-send', label: '보내기로', run: () => goMode('send') }
     : { id: 'confirm', label: '바탕 · 장식 확정', disabledWhy: lockedWhy ?? (terrainWarnings.length ? '지형 그림의 게임 팔레트 경고를 확인해 주세요.' : confirmed ? '이미 확정함 · 바꾸면 다시 확정' : null),
       run: () => save((file) => ({ ...file, confirmed: { at: new Date().toISOString(), revision: line.base?.revision ?? 0 } })) }
-  const tools = mode === 'send' ? null : <>
+  const tools = mode === 'send' || mode === 'pack' ? null : <>
     <ToolGroup tools={mode === 'base'
       ? [pickTool('stamp', 'brush', '무늬 찍기', 'B', true), pickTool('pin', 'anchor', '고정 칸', 'P', true), pickTool('erase', 'eraser', '지우개 · 메인 무늬로', 'E', true)]
       : [{ ...pickTool('stamp', 'brush', clip ? `찍기 · 복사한 ${clip.cells.length}칸` : '찍기', 'B', true), disabledWhy: lockedWhy ?? (deco || clip ? null : '찍을 장식 없음') },
@@ -353,9 +403,9 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
     task="바탕과 장식" tasks={p.tasks} state={state} next={next} editMenu={[]}
     viewMenu={[...(['fit', 1, 2, 4] as const).map((value) => ({ id: `zoom-${value}`, label: ZOOM_LABELS[value], on: zoom === value, run: () => setZoom(value) })),
       { id: 'grid', label: '게임 칸 선', on: grid, run: () => setGrid(!grid) }]}
-    bar={<div className="tm-bar">
+    bar={<div className={mode === 'pack' ? 'tm-bar tw-pack-bar' : 'tm-bar'}>
       {modeBar}
-      {mode === 'base' ? <>
+      {mode === 'pack' ? p.tilePack?.worker : mode === 'base' ? <>
         <span className="tm-size-anchor">
           <button ref={sizeButton} type="button" className="ws-btn" aria-expanded={sizing} aria-label={`시험 맵 크기 · ${map?.cols ?? 0} × ${map?.rows ?? 0}칸`} disabled={!!lockedWhy}
             title={lockedWhy ?? undefined} onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); setSizeAt({ left: box.left, top: box.bottom + 6 }); setSizing(!sizing) }}>
@@ -378,19 +428,27 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
         <IconButton icon="plus" label="장식 더하기 · 그림 가져오기" tip="below" disabledWhy={lockedWhy} onClick={() => void addDeco()} />
         <IconButton icon="overlay" label="다른 층 흐리게" toggle={dim} pressed={dim} tip="below" onClick={() => setDim(!dim)} />
       </> : <span className="tm-dim">바탕 {map?.weights.length ?? 0} · 장식 {decos.length}</span>}
-      {mode !== 'send' ? <><span className="tm-sep" />{gridButton}<span className="tm-sep" />{zoomSelect}</> : null}
+      {mode !== 'send' && mode !== 'pack' ? <><span className="tm-sep" />{gridButton}<span className="tm-sep" />{zoomSelect}</> : null}
     </div>}
     tools={tools}
     right={mode === 'send' ? undefined : 'wide'}
     palette={mode === 'send' && !saveFailed ? null : <>
       {saveFailed && <SaveRecovery reason={saveFailed} busy={saving || !!p.lockedWhy} resolve={resolveSave} />}
-      {mode === 'base' ? baseRight : mode === 'deco' ? decoRight : null}
+      {mode === 'pack' ? pack && <><section className="tw-pack-parts" aria-label="타일 조각">
+        <button type="button" className="ws-btn" aria-pressed={!packParts.length} onClick={() => setPackParts([])}><img src={pack.room} alt="" />한 벌</button>
+        {pack.pictures.map(({ id, name, url }) => <button key={id} type="button" aria-pressed={packParts.includes(id)}
+          className="ws-btn" onClick={() => setPackParts(parts => parts.includes(id) ? parts.filter(part => part !== id) : [...parts, id])}><img src={url} alt="" />{name}</button>)}
+        {pack.notices.length ? <details className="tw-pack-notices"><summary>이음새와 반복 확인 {pack.notices.length}건</summary>
+          <ul>{pack.notices.map((notice) => <li key={notice}>{notice}</li>)}</ul></details> : null}
+      </section>
+        <button type="button" className="ws-btn tw-pack-next" onClick={() => p.onMaterialStage(null)}>마무리에서 확인</button>
+      </> : mode === 'base' ? baseRight : mode === 'deco' ? decoRight : null}
     </>}
     canvas={canvas}
     checks={null}
-    undo={{ id: 'undo', label: '되돌리기', key: '⌘Z', disabledWhy: mode === 'send' ? '보내기에서는 되돌리지 않음' : lockedWhy ?? (map?.undo.length ? null : '되돌릴 것 없음'), run: () => save(baseUndo) }}
-    redo={{ id: 'redo', label: '다시 하기', key: '⇧⌘Z', disabledWhy: mode === 'send' ? '보내기에서는 다시 하지 않음' : lockedWhy ?? (map?.redo.length ? null : '다시 할 것 없음'), run: () => save(baseRedo) }}
-    note={saveFailed || error || (mode === 'base' ? (tool === 'pin' ? '누른 칸의 지금 무늬를 고정 · 다시 누르면 풂' : `${variantName(variant)} 찍기 · 찍은 칸은 고정`)
+    undo={{ id: 'undo', label: '되돌리기', key: '⌘Z', disabledWhy: mode === 'send' || mode === 'pack' ? '이 화면에서는 되돌리지 않음' : lockedWhy ?? (map?.undo.length ? null : '되돌릴 것 없음'), run: () => save(baseUndo) }}
+    redo={{ id: 'redo', label: '다시 하기', key: '⇧⌘Z', disabledWhy: mode === 'send' || mode === 'pack' ? '이 화면에서는 다시 하지 않음' : lockedWhy ?? (map?.redo.length ? null : '다시 할 것 없음'), run: () => save(baseRedo) }}
+    note={mode === 'pack' ? packError || packRun?.message || '' : saveFailed || error || (mode === 'base' ? (tool === 'pin' ? '누른 칸의 지금 무늬를 고정 · 다시 누르면 풂' : `${variantName(variant)} 찍기 · 찍은 칸은 고정`)
       : mode === 'deco' ? (clip ? `복사한 장식 ${clip.cells.length}칸을 찍음` : '지우개는 고른 층에만') : confirmed ? `확정 ${shortTime(confirmed.at)}` : '')}
     info={map ? `${map.cols} × ${map.rows}칸 · ${map.cols * T} × ${map.rows * T} px · ${Number(scale.toFixed(2))}배` : ''} />
 }

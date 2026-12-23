@@ -17,6 +17,7 @@ import { wallActorPng, wallFloor } from './wallRoom'
 import { graphLock, readDraft, readPinned, saveStageArtifacts } from './state'
 import { assertStageInputs, tileMaterialPictures, type PixelStageOptions, type PixelStageResult, type PreparedStageRun } from './runs'
 import { isBoxWall, tilesetTileSize, type TileKindSettings } from '../../shared/tileKinds'
+import { TILE_PACK_BASES } from '../../shared/tilePack'
 
 async function tileCuts(prepared: PreparedStageRun, output: TileRunOutput, files: string[], width: number, height: number, palette: string[],
   material?: { settings: Extract<TileKindSettings, { kind: 'material' }>; firstMortar?: number[] }) {
@@ -87,12 +88,20 @@ export async function runTileFinishing(prepared: PreparedStageRun, dir: string, 
       output = await runTileMode(asset, { mode: 'tileset-check', settings, document, finish: document.finish, island, materials }, dir, toolOptions)
     } else {
       if (check && !options.tileRepair) throw new Error('먼저 마무리를 실행해 타일을 만들어 주세요.')
-      output = await runTileMode(asset, { mode: 'tileset-start', settings, document, materials }, dir, toolOptions)
+      const { width, height } = tilesetTileSize(settings.tileset)
+      const pins = (await pinnedAssetInputs(asset, prepared)).filter(({ slot }) => slot === 'upper' || slot === 'lower')
+      const sources = await Promise.all(pins.map(async (pin) => ({ slot: pin.slot, ...await readFinishedMaterial(asset.lib, pin) })))
+      const materialVariants: Partial<Record<'upper' | 'lower', Uint8Array[]>> = {}
+      for (const { slot, source, doc } of sources) {
+        if (slot !== 'upper' && slot !== 'lower') continue
+        if (doc.finish?.kind !== 'material' || !doc.finish.terrainPack || doc.width !== width || doc.height !== height) continue
+        materialVariants[slot] = await Promise.all(TILE_PACK_BASES.slice(1).map(({ id }) => framePng(source, doc, id)))
+      }
+      output = await runTileMode(asset, { mode: 'tileset-start', settings, document, materials, materialVariants }, dir, toolOptions)
       const sheet = output.result.sheet
       if (sheet) {
         const island = await framePng(asset, document)
         const { palette, tileContactsPrepared } = document
-        const { width, height } = tilesetTileSize(settings.tileset)
         const files = [...sheet.tiles, ...(sheet.lower ? [sheet.lower] : []), ...sheet.variants.upper, ...sheet.variants.lower]
         document = await tileCuts(prepared, output, files, width, height, palette)
         const ids = document.frames.map(({ id }) => id)
@@ -102,16 +111,18 @@ export async function runTileFinishing(prepared: PreparedStageRun, dir: string, 
           variants: { upper: ids.slice(start, start + sheet.variants.upper.length), lower: ids.slice(start + sheet.variants.upper.length) }
         }, tileContactsPrepared)
         const detail: TerrainDetailDraft = {}
-        for (const input of await pinnedAssetInputs(asset, prepared)) {
-          const side = input.slot
+        for (const { slot: side, source, doc } of sources) {
           if (side !== 'upper' && side !== 'lower') continue
-          const { source, doc } = await readFinishedMaterial(asset.lib, input)
           const map = await readBaseMapFile(source, doc.frames.length)
-          if (!map.confirmed || map.weights.reduce((sum, w) => sum + w, 0) !== 100) continue
-          const pictures = await Promise.all(map.decos.flatMap(({ id, name, picture, terrain }) => terrain ? [
-            source.blobs.get(picture).then(async (bytes) => ({ id, name, picture: { hash: (await asset.blobs.put(bytes, 'png')).hash, ext: 'png' as const }, rule: terrain }))
-          ] : []))
-          detail[side] = { weights: map.weights, pictures }
+          const pack = doc.finish?.kind === 'material' ? doc.finish.terrainPack : undefined
+          const confirmed = map.confirmed && map.weights.reduce((sum, weight) => sum + weight, 0) === 100
+          if (!pack && !confirmed) continue
+          const manual = confirmed ? map.decos.flatMap(({ id, name, picture, terrain }) => terrain ? [{ id, name, picture, rule: terrain }] : []) : []
+          const pictures = await Promise.all([...pack?.pictures ?? [], ...manual].map(async (part) => {
+            const picture = await asset.blobs.put(await source.blobs.get(part.picture), 'png')
+            return { ...part, picture: { hash: picture.hash, ext: 'png' as const } }
+          }))
+          detail[side] = { weights: confirmed ? map.weights : pack!.weights, pictures }
         }
         if (detail.upper || detail.lower) {
           await buildTerrainDetail(asset, detail, width, height, palette, {
