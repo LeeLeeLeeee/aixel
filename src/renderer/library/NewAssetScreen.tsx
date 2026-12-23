@@ -776,7 +776,9 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const wallWords = boxWall ? boxWallWords(boxWall.material.source === 'words' ? boxWall.material.description.trim() : tileForm.wallAsset?.name ?? '') : null
   // W96: a door set is drawn by the app from its wall set and leaf material; its name and request come from the wall set.
   const doorWords = tile?.settings.kind === 'door' && tileForm.doorWall ? { request: `${tileForm.doorWall.name} 문틀`, name: `${tileForm.doorWall.name} 문틀` } : null
-  const appStart = background || !!joined || (!!boxWall && !!tileForm.wallAsset) || tile?.settings.kind === 'door'
+  const backgroundDesign = background && !!request.trim()
+  const appStart = (background && !backgroundDesign) || !!joined || (!!boxWall && !!tileForm.wallAsset) || tile?.settings.kind === 'door'
+  const directStart = appStart || (hasStartingPicture && !backgroundDesign)
   const madeRequest = request.trim() || joinedWords?.request || wallWords?.request || doorWords?.request || ''
   const madeName = name.trim() || defaultName || joinedWords?.name || wallWords?.name || doorWords?.name || ''
   // W65 (종합 9): two assets made from like requests got the same name; say so before making, the name stays the person's.
@@ -875,7 +877,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   // M20 11: the default's keys this kind and method would show; the others stay in the default, not counted here.
   const defaultsOff = offForNewAsset(checkDefaults ?? [], kind, modeling)
   // W66 (U6a): the table makes assets the way the one-asset form does with no starting picture: a design run each.
-  const batchable = !specialEffect && !importing && !modeling && !hasStartingPicture && !appStart && !cover
+  const batchable = !background && !specialEffect && !importing && !modeling && !hasStartingPicture && !appStart && !cover
   const batchMode = batch && batchable
   const reserved = new Set([...names, ...batchRows.map(({ name }) => name.trim())])
   const batchNames = batchMode && pixelCharacter ? batchRows.map((row) => {
@@ -906,13 +908,13 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       typed === 'missing' && !other ? '캐릭터 키 필요'
         : sizeWhy && !other ? sizeWhy
         : timesWhy && !other ? timesWhy
-        : layeredPick.why ?? (painting ? paintWhy : other?.why) ?? (busy ? '만드는 중입니다…' : hasStartingPicture || appStart ? null : pick.why)
+        : layeredPick.why ?? (painting ? paintWhy : other?.why) ?? (busy ? '만드는 중입니다…' : directStart ? null : pick.why)
     )
 
   // W65 (종합 2): the button says when it calls an AI, and which.
   const makeLabel = layersEffect ? '레이어 이펙트 만들기 · 편집기 열기' : valueEffect ? (request.trim() ? '만들고 Codex 후보 3개 요청' : '값 이펙트 만들기')
     : modeling ? 'GLB 가져오기' : importing ? '그림 세트 가져오기'
-    : hasStartingPicture || appStart ? '에셋 만들기' : cover ? `재질부터 만들기 · ${pick.both ? 'Codex와 agy' : RUN_TOOL_LABELS[pick.choice.tool]}` : `${batchMode ? `${batchPlan.entries.length}개 만들기` : '에셋 만들기'} · ${pick.both ? 'Codex와 agy' : RUN_TOOL_LABELS[pick.choice.tool]}`
+    : directStart ? '에셋 만들기' : cover ? `재질부터 만들기 · ${pick.both ? 'Codex와 agy' : RUN_TOOL_LABELS[pick.choice.tool]}` : `${batchMode ? `${batchPlan.entries.length}개 만들기` : '에셋 만들기'} · ${pick.both ? 'Codex와 agy' : RUN_TOOL_LABELS[pick.choice.tool]}`
 
   // 아이템과 이펙트는 만들 때의 시점을 에셋에 적습니다. 다른 종류의 시점은 종류별 설정 안에 있습니다.
   const assetView = kind === 'item' || kind === 'effect' ? { viewpoint: kindForm[`${kind}View`] || assetViewpoint(chosen) } : {}
@@ -1000,7 +1002,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       setPastedPicture(null)
       setStartPlan(null)
       if (shapeStart && tileset) openTilesetStart(root, made.assetId, tileset)
-      madeOne({ assetId: made.assetId, stageId: background ? BACKGROUND_PAINT_STAGE : '01-design', note: made.note ?? undefined })
+      madeOne({ assetId: made.assetId, stageId: background && !backgroundDesign ? BACKGROUND_PAINT_STAGE : '01-design', note: made.note ?? undefined })
     } finally {
       setBusy(false)
     }
@@ -1030,13 +1032,13 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       : await window.aixelStageSetup.createCharacter({ ...asked, viewpoint: camera, goal, composition, initialPose: effectivePose, size: typed === 'missing' ? null : typed, partRig: partRig || undefined, bodyPlan: body.bodyPlan, bodyExample: body.example?.id, directionSet: directions, mannequin: withModel,
         mannequinReference: !portrait && mannequinReference, ...(sizeTimes === undefined ? {} : { sizeTimes }) })
     if (!made.ok) return made
-    if (!hasStartingPicture && !appStart) saveTool(pick.choice.tool, pick.offerBoth ? pick.both : undefined)
+    if (!directStart) saveTool(pick.choice.tool, pick.offerBoth ? pick.both : undefined)
     return { ok: true, assetId: made.assetId }
   }
 
   /** The made asset's design run (none for a start picture); 리뷰 3: a batch line asks again with this alone. */
   const startDesign = async (assetId: string): Promise<DesignStart> => {
-    if (hasStartingPicture || appStart) return { ok: true }
+    if (directStart) return { ok: true }
     const started = await window.aixelRuns.startRun({
       target: { root, assetId, stageId: '01-design' },
       task: painting ? { kind: 'method', payload: { kind: 'paint-design', count } } : { kind: 'stage', design: { count } },
@@ -1100,7 +1102,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const kindLabel = KIND_CARDS.find((card) => card.id === kind)?.label ?? '에셋'
   // The side form's last branch: a request made with the AI (or from a start picture), not a special effect or an import.
   const normal = !specialEffect && !importing && !modeling
-  const usesAi = normal && !hasStartingPicture && !appStart
+  const usesAi = normal && !directStart
   const showsPalette = (normal && !painting) || valueEffect || layersEffect
   // W66 (U6b): 「여러 개 한꺼번에」 keeps its place and says why it is off.
   // W83 W2: a tileset by a 경계 모양 says where it opens (W83 qmap: 맵 칠하기 in every view).
@@ -1134,7 +1136,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const requests = usesAi && pixelCharacter ? (batchMode ? batchPlan.entries.length : 1) * (pick.both ? 2 : 1) : null
   const barWords = busy ? (modeling || importing ? why : '만드는 중…') : why ?? (
     effectSet || specialEffect || modeling || importing ? ''
-      : hasStartingPicture ? '고른 그림으로 시작' : appStart ? startWords
+      : hasStartingPicture && !backgroundDesign ? '고른 그림으로 시작' : appStart ? startWords
       : cover ? '위 재질부터 시안 3장 · 확정 뒤 덮개'
       : batchMode ? batchWords
       : styleEnabled && selectedStyle
@@ -1245,7 +1247,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     return () => window.removeEventListener('keydown', enter)
   }, [hidden])
 
-  const showsRequest = (normal && !background) || valueEffect || layersEffect
+  const showsRequest = normal || valueEffect || layersEffect
   const nameHint = modeling ? '이름 (비우면 파일 이름)' : importing ? '이름 (비우면 파일이나 폴더 이름)' : specialEffect ? '이름'
     : `이름 (비우면 ${pixelCharacter || libraryDesignName || background ? '자동으로 지음' : '요청 글에서 지음'})`
   const namePlaceholder = modeling ? glbName || '예: 여우' : importing ? '비우면 파일 이름' : effectSet ? '템플릿 이름'
@@ -1422,7 +1424,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
           {normal && batchMode ? <div id="new-batch" tabIndex={-1}><BatchRows rows={batchRows} onChange={setBatchRows} busy={busy} outcomes={outcomes} nameOf={batchNameOf} duplicateWarnings={batchPlan.duplicateWarnings}
             styleSettings={styleEnabled ? { styles: availableStyles, labelFor: styleLabelFor } : undefined} /></div>
             : showsRequest ? <textarea id="new-request" className="input textarea" aria-label={normal ? '요청 글' : layersEffect ? '요청 글 (선택)' : '말로 요청 (선택)'} maxLength={normal ? undefined : 300} value={request}
-              placeholder={normal ? characterStart ? '비우면 고른 그림을 시안으로 넣습니다' : '무엇을 그릴지 한두 문장. 예: 횃불을 든 고블린 정찰병' : layersEffect ? '예: 발밑에 푸른 마법진이 돌고 빛 가루가 오른다' : '예: 푸른 불꽃이 튀는 맞은 자리'}
+              placeholder={background ? '배경 시안 요청. 고른 그림은 참고로 쓰고, 글을 비우면 그림판에서 시작합니다.' : normal ? characterStart ? '비우면 고른 그림을 시안으로 넣습니다' : '무엇을 그릴지 한두 문장. 예: 횃불을 든 고블린 정찰병' : layersEffect ? '예: 발밑에 푸른 마법진이 돌고 빛 가루가 오른다' : '예: 푸른 불꽃이 튀는 맞은 자리'}
               onChange={(e) => setRequest(e.target.value)} /> : null}
           <div className="new-chips">
             {!batchMode ? <label className="new-chip"><b>이름</b><input id="new-name" aria-label={nameHint} title={nameHint} maxLength={specialEffect ? 40 : undefined}

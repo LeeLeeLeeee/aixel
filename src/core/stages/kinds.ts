@@ -232,11 +232,13 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
     if (holder?.meta.kind !== 'character') throw new Error('들 캐릭터는 이 라이브러리의 캐릭터 에셋으로 골라 주세요')
   }
   const styleRef = !(kind === 'effect' && layered) ? input.styleRef : null
-  const create = (material?: AssetHandle) => createAsset(lib, { name, kind, method: method.id, viewpoint, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
+  const backgroundDesign = kind === 'background' && !!request
+  const create = (material?: AssetHandle) => createAsset(lib, { name, kind, method: method.id, viewpoint, backgroundDesign, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
     const style = styleRef ? await pinAssetStyle(staged, styleRef) : {}
     const references: KindRequestFile['references'] = []
     const pictures = kind === 'item' ? profile?.items ?? [] : []
     for (const entry of pictures) references.push({ name: entry.name, blob: await staged.blobs.put(await profilePicture(lib, entry), 'png') })
+    if (backgroundDesign && start) references.push({ name: '배경 참고 그림', blob: await staged.blobs.put(start.bytes, 'png') })
     const file = { schemaVersion: 1, request, settings, defaults, fit, profile: drawingProfile(profile), references, ...(palette ? { palette } : {}), ...(layered ? { layered } : {}), ...style }
     await writeJsonAtomic(requestPath(staged), file)
     if (kind === 'material' && input.coverPlan) await writeJsonAtomic(coverPath(staged), { plan: input.coverPlan })
@@ -245,11 +247,11 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
       await new StageStore<PixelDocument>(staged, PROP_LAYERS_STAGE).createDraft(effectLayersDocument(file as KindRequestFile, defaults.palette ?? []), 'human')
     }
     await writeAssetInputs(staged, input.assetInputs ?? [])
-    if (settings.kind === 'background') {
+    if (settings.kind !== 'background') {
+      await addStartingPicture(staged, start?.bytes, start?.note)
+    } else if (!backgroundDesign) {
       const doc = await backgroundDocument(settings.background.size, staged.blobs, start?.bytes)
       await new StageStore<PaintDocument>(staged, BACKGROUND_PAINT_STAGE).createDraft(doc, 'human')
-    } else {
-      await addStartingPicture(staged, start?.bytes, start?.note)
     }
     // createAsset publishes by renaming the hidden directory immediately after this callback.
     if (material) await writeJsonAtomic(coverPath(material), { plan: input.coverPlan, pendingAssetId: staged.meta.assetId })
