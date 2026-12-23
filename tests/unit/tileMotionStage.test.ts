@@ -1,5 +1,5 @@
 /**
- * M41 T2: 06 움직임 as a stage (m41-tile-motion.md 1, 3, 5). A words-only tileset goes through 05, turns motion on,
+ * M41 T2: 06 움직임 as a stage (m41-tile-motion.md 1, 3, 5). A saved legacy 05 tileset turns motion on,
  * runs 06 with a drawn pattern and sends; the bundle keeps cut 0 in the usual files and adds `motion/`.
  */
 import { readdir, readFile } from 'node:fs/promises'
@@ -9,9 +9,9 @@ import { libraryPaths, openLibrary, type Library } from '../../src/core/library'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { sendToGame } from '../../src/core/sendToGame'
 import {
-  acceptPixelStage, appendDesignCandidates, chooseUpstream, confirmStage, listStages, openStage, pickCandidate, prepareStageRun, runPixelStage, setFinish, undoFinish
+  acceptPixelStage, chooseUpstream, confirmStage, listStages, openStage, prepareStageRun, runPixelStage, setFinish, undoFinish
 } from '../../src/core/stages'
-import { createKindAsset, stageGraph } from '../../src/core/stages/kinds'
+import { stageGraph } from '../../src/core/stages/kinds'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { framePng } from '../../src/core/kinds/run'
 import { tileEditableMask } from '../../src/core/kinds/tileProtection'
@@ -20,12 +20,12 @@ import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { pixelDocument, pngUrl } from '../../src/core/stages/pictures'
 import { putTileMotionPattern, setTileMotion, setTilesetMotion } from '../../src/core/stages/tileMotion'
 import { openAsset, type AssetHandle } from '../../src/core/asset'
-import { tilesetBoundaryBand, tilesetComposed, tilesetReferencePng } from '../../src/core/kinds/tileReferences'
+import { tilesetBoundaryBand, tilesetComposed } from '../../src/core/kinds/tileReferences'
 import type { RunStartRequest } from '../../src/shared/runs'
 import type { StageTarget, StageView } from '../../src/shared/stages'
 import { TILESET_MOTION_STAGE, tileMotionPatternSize, type TilesetSettings } from '../../src/shared/tileKinds'
-import { tempDir } from './helpers'
-import { libraryBaseline } from '../fixtures/libraryBaseline'
+import { tempDir, tempLibrary } from './helpers'
+import { installLegacyTileset } from '../fixtures/legacyTileset'
 import { requirePrereqs } from '../testPrereqs'
 
 requirePrereqs('python')
@@ -81,24 +81,9 @@ const settings: TilesetSettings = {
 }
 
 describe.skipIf(!pythonPath)('움직임 단계', () => {
-  const copyBaseline = libraryBaseline(async (lib) => {
-    const { asset } = await createKindAsset({ root: lib.root, name: '강가 풀밭', request: '강가 풀밭', gameId: null, settings: { kind: 'tileset', tileset: settings } })
-    const { target, run, confirm } = tilesetStages(lib, asset)
-    const [candidate] = await appendDesignCandidates(target('01-design'), [{ bytes: tilesetReferencePng(settings, 1), runId: 'design-run', tool: 'codex' }])
-    await confirmStage(target('01-design'), hash(await pickCandidate(target('01-design'), candidate.id)))
-    for (const stageId of ['02-pixel', '03-clean']) {
-      await run(stageId)
-      await confirm(stageId)
-    }
-    await openStage(target('04-touch'))
-    await confirm('04-touch')
-    await run('05-tileset')
-    await confirm('05-tileset')
-    return { assetId: asset.meta.assetId }
-  })
   const copyConfirmedTileset = async () => {
-    const { lib, ids } = await copyBaseline()
-    return tilesetStages(lib, await openAsset(lib, ids.assetId))
+    const lib = await tempLibrary()
+    return tilesetStages(lib, await openAsset(lib, await installLegacyTileset(lib.root, 'motion')))
   }
 
   it('첫 움직임 실행에서 직접 고른 마무리 1판을 사용함', async () => {
