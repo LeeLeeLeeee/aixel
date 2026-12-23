@@ -388,7 +388,7 @@ async function preparePngs(prepared: PreparedMotionRun, folder: string) {
   }
   const { plan, request } = prepared.settings
   await writeDrawSheet(folder, reference, source.palette, {
-    source: prepared.inputs[0], firstCut: 'draw', rows: plan.rows, maxCuts: 24, request
+    source: prepared.inputs[0], rows: plan.rows, maxCuts: 24, request
   }, prepared.selectedRows ?? plan.rows)
 }
 

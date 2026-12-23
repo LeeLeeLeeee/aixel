@@ -6,15 +6,15 @@ import { DEFAULT_PIXELIZATION_TOOL, PIXELIZATION_AIS, pixelizationChoice, type P
 import { blankImage, decodePng, encodePng } from '../core/png'
 import { opaqueBox } from '../shared/mannequinHandles'
 import { readAssetStyleSnapshot } from '../core/styles'
-import { readCharacterSpec, PIXEL, TOUCH, type StageContext } from '../core/stages/character'
+import { readCharacterSpec, type StageContext } from '../core/stages/character'
 import { readKindPixelization } from '../core/stages/kindPixelization'
 import { runDesignPixelization } from '../core/stages/designRedraw'
 import { parseStyleFeatures, readCandidateDesignStyle } from '../core/stages/stylePrompts'
 import { firstArea, prepareStills, readStills, stillZoom, type StillJob } from '../core/stages/stillDraw'
-import { measureKindDraft, parsePixelizationSize, validatePixelization } from '../core/stages/pixelization'
-import { convertCharacterDesign, kindPixelizationSettings, type candidatePng, type PrepareStageOptions } from '../core/stages/runs'
+import { parsePixelizationSize, validatePixelization } from '../core/stages/pixelization'
+import type { candidatePng, PrepareStageOptions } from '../core/stages/runs'
 import { hashJson } from '../core/hash'
-import { drawingStyle, editPixels, pixelizationPrompt } from './picturePixels'
+import { drawingStyle } from './picturePixels'
 import { readPalette } from '../core/palette'
 import { prepareFirstPicture, readFirstPicture, usedColors, type FirstPicture } from '../core/kinds/firstDraw'
 import { readKindRequest } from '../core/stages/kinds'
@@ -43,7 +43,6 @@ export async function pixelizeStyle(
   if (kind && draftMethod === 'dominant') throw new Error('가장 많이 쓰인 색은 캐릭터 초안에서 고를 수 있습니다.')
   const defaults = kind?.defaults ?? (await readCharacterSpec(asset)).defaults
   const target = kind?.targetSize ?? parsePixelizationSize(input.targetSize ?? { ...defaults.canvas, characterHeight: defaults.characterHeight })
-  const stageId = kind ? PIXEL : TOUCH
   const features = parseStyleFeatures(input.features, candidate)
   const design = { hash: candidate.blob, ext: 'png' as const, width: candidate.width, height: candidate.height, name: '시안' }
   const engine = ({ tool, model, effort }: RunChoice) => ({ tool, model, effort })
@@ -105,54 +104,23 @@ export async function pixelizeStyle(
     }
     const sourceBytes = await asset.blobs.get({ hash: source.hash, ext: 'png' })
     await writeFile(sourcePath, sourceBytes)
-    if (target.kind === 'item' || target.kind === 'prop') {
-      const request = await readKindRequest(asset)
-      const keep = features.map(({ name, note }) => `- ${name}${note ? ` — ${note}` : ''}`)
-      const picture: FirstPicture = {
-        size: target, design: sourceBytes, palette: defaults.palette, maxColors: defaults.maxColors,
-        turned: request?.settings.kind === 'item' && !!request.settings.item.madeFor,
-        request: [`그릴 것 · ${asset.meta.name}`, request?.request, keep.length && `남길 특징\n${keep.join('\n')}`,
-          await drawingStyle(resourceRoot, style?.pixelization)].filter(Boolean).join('\n\n')
-      }
-      const tools = { resourceRoot, pythonPath: options.pythonPath ?? 'python3' }
-      const run = await prepareFirstPicture(cwd, picture, { ...tools, worker: { type: 'cli', choice } })
-      progress('격자에 그리는 중')
-      await startAi()
-      await recordStyleRun(asset.lib.root, '격자에 바로 그리기', run.prompt, signal, (output) => runDirect(choice, cwd, signal, run, output))
-      const { png, palette, warnings } = await readFirstPicture(cwd, picture, tools)
-      const result: StyleImageRef = { ...await asset.blobs.put(png, 'png'), ext: 'png', width: target.width, height: target.height, name: '픽셀화 결과' }
-      return { result, palette, settingsHash: kind.settingsHash, warnings: warnings.length ? warnings : undefined }
+    if (!target.kind) throw new Error('이 종류의 디자인은 픽셀화할 수 없습니다.')
+    const kindRequest = asset.meta.kind === 'character' ? null : await readKindRequest(asset)
+    const request = asset.meta.kind === 'character' ? await readCharacterSpec(asset) : kindRequest
+    const keep = features.map(({ name, note }) => `- ${name}${note ? ` — ${note}` : ''}`)
+    const picture: FirstPicture = {
+      size: target, design: sourceBytes, palette: defaults.palette, maxColors: defaults.maxColors,
+      turned: kindRequest?.settings.kind === 'item' && !!kindRequest.settings.item.madeFor,
+      request: [`그릴 것 · ${asset.meta.name}`, request?.request, preserveCharacterComposition(asset.meta.composition),
+        keep.length && `남길 특징\n${keep.join('\n')}`, await drawingStyle(resourceRoot, style?.pixelization, target.kind !== 'effect')].filter(Boolean).join('\n\n')
     }
-    const settings = kindPixelizationSettings(ctx, kind)
-    const converted = await convertCharacterDesign(sourceBytes, settings, join(dir, 'fit'),
-      resourceRoot, options.pythonPath ?? 'python3', { signal })
-    progress('색 확인 중')
-    const { image, palette } = converted
-    const size = target.kind ? measureKindDraft(image, target, palette) : target
-    const { prompt, timeoutSeconds } = await pixelizationPrompt(resourceRoot, size, palette, style?.pixelization, features, false, asset.meta.composition)
-    const draft: StyleImageRef = { ...await asset.blobs.put(converted.bytes, 'png'), ext: 'png', width: image.width, height: image.height, name: '앱 초안' }
-    progress('손질 1/1')
-    let touched: { final: typeof image; bounds: ReturnType<typeof validatePixelization> }
-    try {
-      touched = await recordStyleRun(asset.lib.root, '픽셀화 손질', prompt, signal, async (output) => {
-        const result = await editPixels(asset, stageId, choice, cwd, signal, image, palette, [sourcePath],
-          { prompt, timeoutSeconds }, () => startAi(size), output)
-        return { final: result, bounds: validatePixelization(result, size, palette) }
-      })
-    } catch (error) {
-      signal.throwIfAborted()
-      const message = error instanceof Error ? error.message : String(error)
-      return {
-        draft, result: { ...draft, name: '픽셀화 결과' }, palette, settingsHash: kind.settingsHash, fit: converted.fit ?? undefined,
-        warnings: [`AI 손질을 받지 못해 앱 초안을 남겼습니다. ${message}`]
-      }
-    }
-    const { final, bounds } = touched
-    const result: StyleImageRef = { ...await asset.blobs.put(encodePng(final), 'png'), ext: 'png', width: final.width, height: final.height, name: '픽셀화 결과' }
-    const fit = converted.fit
-    const proven = fit && fit.source.width === bounds.width && fit.source.height === bounds.height &&
-      fit.result.x === bounds.x && fit.result.y === bounds.y && fit.result.width === bounds.width && fit.result.height === bounds.height &&
-      image.data.every((value, index) => index % 4 !== 3 || value === final.data[index])
-    return { draft, result, palette, settingsHash: kind?.settingsHash, fit: proven ? fit : undefined }
+    const tools = { resourceRoot, pythonPath: options.pythonPath ?? 'python3' }
+    const run = await prepareFirstPicture(cwd, picture, { ...tools, worker: { type: 'cli', choice } })
+    progress('격자에 그리는 중')
+    await startAi()
+    await recordStyleRun(asset.lib.root, '격자에 바로 그리기', run.prompt, signal, (output) => runDirect(choice, cwd, signal, run, output))
+    const { png, palette, warnings } = await readFirstPicture(cwd, picture, tools)
+    const result: StyleImageRef = { ...await asset.blobs.put(png, 'png'), ext: 'png', width: target.width, height: target.height, name: '픽셀화 결과' }
+    return { result, palette, settingsHash: kind.settingsHash, warnings: warnings.length ? warnings : undefined }
   }, display)
 }

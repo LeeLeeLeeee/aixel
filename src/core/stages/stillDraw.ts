@@ -35,7 +35,7 @@ export interface Still {
   guide?: Rgba
 }
 export interface StillJob {
-  /** An empty canvas when `design` is given. */
+  /** Empty when `design` is given, and for a picture made from its request alone. */
   base: Rgba
   /** The 시안 PNG a first picture is painted from. */
   design?: Uint8Array
@@ -90,19 +90,19 @@ export async function prepareStills(folder: string, job: StillJob, tools: Tools 
   const words = await readWords(tools.resourceRoot, 'still-direct.md')
   const command = lookCommand({ ...tools, pythonPath: tools.pythonPath ?? 'python3' }, folder, 'direct_look', tools.worker)
   const codex = tools.worker.type === 'cli' && tools.worker.choice.tool === 'codex'
-  const prompt = `${told.request}\n\n${fill(words[big ? '본문' : '첫 그림'], {
+  const prompt = `${told.request}\n\n${fill(words[big ? '본문' : job.design ? '첫 그림' : '새 그림'], {
     width: String(job.base.width), height: String(job.base.height), base: told.base ?? '',
     zoom: String(big?.zoom), left: String(big?.box.left), right: String(big?.box.right), top: String(big?.box.top), bottom: String(big?.box.bottom),
     colors: `${job.palette ? 'palette.json에 쓸 수 있는 색이 모두 있습니다. 이 가운데' : '시안에서 재질마다 대표색을 골라'} ${job.maxColors ?? 24}색까지만 씁니다.`,
     given: told.given.map((line) => `- ${line}`).join('\n'), look: command.map((word) => `"${word}"`).join(' '),
     rules: told.rules.map((name) => words[name]).join('\n'), floor: job.stills.every(({ floats }) => floats) ? '' : ' 가장 낮은 칸은 바닥 줄에 놓습니다.', compare: told.compare,
-    pictures: job.stills.map(({ name, limit, top, wide, floats, least }, i) => `- out/cut-${i + 1}.png · ${name}: ${[
+    pictures: job.stills.map(({ name, limit, top, wide, floats, least }, i) => `- out/cut-${i + 1}.png · ${name}: ${[[
       top !== undefined && `맨 위 ${top}줄`, !floats && `바닥 줄 ${limit.bottom}`, wide && `가장 넓은 곳이 약 ${wide}칸`, least && `긴 변 ${least}칸 이상`
-    ].filter(Boolean).join(', ')} · 한계 x ${limit.left}~${limit.right}, y ${limit.top}~${limit.bottom}`).join('\n')
+    ].filter(Boolean).join(', '), `한계 x ${limit.left}~${limit.right}, y ${limit.top}~${limit.bottom}`].filter(Boolean).join(' · ')}`).join('\n')
   })}`
   await writeFile(join(folder, 'prompt.txt'), prompt)
   return {
-    prompt, direct: true as const, write: true, command, images: codex ? [join(folder, big ? 'base-big.png' : 'design.png')] : undefined,
+    prompt, direct: true as const, write: true, command, images: codex ? [join(folder, big ? 'base-big.png' : job.design ? 'design.png' : 'pose-1.png')] : undefined,
     async followUp() {
       const wrong = wrongLines(await measureStills(folder, job, tools))
       return wrong ? fill(words['고쳐 그리기'], { wrong }) : null

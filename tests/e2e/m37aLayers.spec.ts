@@ -190,7 +190,7 @@ test('레이어 편집: 끄고 켜기, 혼자 보기, 재생해도 자리가 그
       await page.getByRole('button', { name: '그림 요청', exact: true }).click()
       const request = page.getByRole('dialog', { name: '물보라 그림 요청' })
       await expect(request).toBeVisible()
-      expect((await box(request.getByRole('button', { name: '후보 3장 요청', exact: true }))).height).toBeGreaterThanOrEqual(36)
+      expect((await box(request.getByRole('button', { name: '그리기 요청', exact: true }))).height).toBeGreaterThanOrEqual(36)
       await page.getByRole('dialog', { name: '물보라 그림 요청' }).getByRole('button', { name: '닫기' }).click()
       await expect(page.getByRole('dialog')).toHaveCount(0)
       await page.getByTestId('layer-row-mist').locator('.layer-pick').click()
@@ -262,7 +262,7 @@ test('레이어 편집: 끄고 켜기, 혼자 보기, 재생해도 자리가 그
       }, { channel: STAGE_IPC.requestLayerPictures, run })
       await request.getByLabel('Codex에 요청').fill('물보라 두 컷')
       await request.getByLabel('컷 수').fill('2')
-      await request.getByRole('button', { name: '후보 3장 요청', exact: true }).click()
+      await request.getByRole('button', { name: '그리기 요청', exact: true }).click()
       await expect(request.getByText('적용하면 2컷 · 끝 2컷 삭제 · 300ms')).toBeVisible()
       await expect(request.getByText('기존 그림 2장 교체')).toBeVisible()
       const savedCuts = async () => {

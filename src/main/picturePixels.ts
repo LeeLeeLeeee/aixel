@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { copyFile, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { RunChoice } from '../shared/runs'
-import type { PixelizationTargetSize, StyleFeature, StylePixelization } from '../shared/styles'
+import type { PixelizationSize, StyleFeature, StylePixelization } from '../shared/styles'
 import type { PicturePixelsInput, PicturePixelsServices, PictureRegion } from '../shared/picturePixels'
 import type { AssetHandle } from '../core/asset'
 import { encodePng, type Rgba } from '../core/png'
@@ -34,10 +34,10 @@ function pixelStyleRules(rules: PixelizationStyleRules, style: StylePixelization
   return lines.length ? [rules.heading, ...lines].join('\n') : ''
 }
 
-/** The 화풍's own pixel values for a picture painted from nothing; without an outline of its own the size's rule holds. */
-export async function drawingStyle(resourceRoot: string, style: StylePixelization | undefined): Promise<string> {
+/** The 화풍's own pixel values for a picture painted from nothing; without an outline of its own the size's rule holds, and an effect has none. */
+export async function drawingStyle(resourceRoot: string, style: StylePixelization | undefined, outline = true): Promise<string> {
   const { style: rules } = pixelizationRules(await readFile(join(resourceRoot, 'resources/stages/pixelize.json'), 'utf8'))
-  return pixelStyleRules(rules, style, !!style && style.outline.mode !== 'keep')
+  return pixelStyleRules(rules, style, outline && !!style && style.outline.mode !== 'keep')
 }
 
 function fillRules(template: string, values: Record<string, string>): string {
@@ -54,19 +54,18 @@ function pixelizationRules(config: string) {
 }
 
 export async function pixelizationPrompt(
-  resourceRoot: string, target: PixelizationTargetSize, palette: string[],
+  resourceRoot: string, target: PixelizationSize, palette: string[],
   style: StylePixelization | undefined, features: Pick<StyleFeature, 'name' | 'note'>[], motion = false,
   composition?: CharacterComposition
 ): Promise<{ prompt: string; timeoutSeconds: number }> {
   const read = (name: string) => readFile(join(resourceRoot, 'resources', 'stages', name), 'utf8').then((text) => text.trim())
   const [config, template, edits, featureTemplate] = await Promise.all([
-    read('pixelize.json'), read(motion ? 'pixelize-motion.md' : target.kind ? 'pixelize-rules.md' : 'pixelize-character.md'),
+    read('pixelize.json'), read(motion ? 'pixelize-motion.md' : 'pixelize-character.md'),
     read('pixelize-edits.md'), features.length && !motion ? read('pixelize-features.md') : ''
   ])
   const rules = pixelizationRules(config)
   const { timeoutSeconds } = rules
-  const kindRules = target.kind ? await read(target.kind === 'character' ? 'pixelize-portrait.md' : `pixelize-${target.kind}.md`) : ''
-  const extras: Record<string, string> = !motion && !target.kind && rules.characterExtras
+  const extras: Record<string, string> = !motion && rules.characterExtras
     ? JSON.parse(await read('pixelize-character-extras.json')) : {}
   const hiddenFace = composition !== undefined && composition.face !== 'visible'
   const values = {
@@ -82,9 +81,8 @@ export async function pixelizationPrompt(
       : '이웃의 눈 크기, 선 굵기, 색을 비교하되 감은 눈이나 가려진 손을 다시 그리지 마세요.',
     allowedParts: hiddenFace ? '칸' : '얼굴·손',
     palette: palette.join(', '),
-    style: pixelStyleRules(rules.style, style, target.kind !== 'effect'),
+    style: pixelStyleRules(rules.style, style, true),
     features: fillRules(motion ? '{{featureList}}' : featureTemplate, { featureList: features.map(({ name, note }) => `- ${name}${note ? ` — ${note}` : ''}`).join('\n') }),
-    kindRules,
     edits
   }
   return { prompt: [fillRules(template, values), preserveCharacterComposition(composition)].filter(Boolean).join('\n\n'), timeoutSeconds }

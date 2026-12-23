@@ -47,7 +47,7 @@ export interface DirectJob {
 const hex = (color: string): string => color.toLowerCase().slice(0, 7)
 const cutFile = (folder: string, number: number): string => join(folder, 'out', `cut-${number}.png`)
 
-/** The palette, each cut's area and either the 시안 (null comes back) or the 기준 그림. */
+/** The palette, each cut's area and either the 시안 or the 기준 그림. null: there is no 기준 그림 to look at. */
 export async function writeDirectJob(folder: string, job: DirectJob): Promise<{ zoom: number; box: Edges } | null> {
   const { base, palette, design } = job
   const edges = ({ left, top, right, bottom }: Edges): number[] => [left, top, right, bottom]
@@ -63,8 +63,10 @@ export async function writeDirectJob(folder: string, job: DirectJob): Promise<{ 
 }
 
 /** The 기준 그림 for the AI to read: as it is, enlarged, and as letters. */
-async function writeBase(folder: string, base: Rgba): Promise<{ zoom: number; box: Edges }> {
-  const own = opaqueBox(base)!
+async function writeBase(folder: string, base: Rgba): Promise<{ zoom: number; box: Edges } | null> {
+  await writeFile(join(folder, 'base.png'), encodePng(base))
+  const own = opaqueBox(base)
+  if (!own) return null
   const box = { left: Math.max(0, own.left - 2), right: Math.min(base.width - 1, own.right + 2), top: Math.max(0, own.top - 2), bottom: Math.min(base.height - 1, own.bottom + 2) }
   const crop = blankImage(box.right - box.left + 1, box.bottom - box.top + 1)
   const colors = new Map<string, string>()
@@ -82,7 +84,6 @@ async function writeBase(folder: string, base: Rgba): Promise<{ zoom: number; bo
     lines.push(`${String(box.top + y).padStart(3)} ${line}`)
   }
   const zoom = Math.max(4, Math.min(20, Math.floor(1000 / Math.max(crop.width, crop.height))))
-  await writeFile(join(folder, 'base.png'), encodePng(base))
   await writeFile(join(folder, 'base-big.png'), encodePng(onGrey(resize(crop, crop.width * zoom, crop.height * zoom, true))))
   await writeFile(join(folder, 'base.txt'), `첫 글자 열은 x=${box.left}\n${[...colors].map(([color, letter]) => `${letter} ${color}`).join('\n')}\n\n${lines.join('\n')}\n`)
   return { zoom, box }
