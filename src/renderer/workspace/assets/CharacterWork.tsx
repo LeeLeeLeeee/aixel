@@ -568,6 +568,8 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
     latestLoad.current = reading
     return reading
   }, [root, assetId])
+  // What is still being read for the character left behind is not this one's.
+  useEffect(() => () => { readOrder.current.applied = readOrder.current.started }, [load])
   // One notification per asset change, including meta.json. onStageChanged fires once per stage.
   useEffect(() => window.aixelStages.onCharacterTodosChanged((target) => {
     if (target.root === root && target.assetId === assetId) void load()
