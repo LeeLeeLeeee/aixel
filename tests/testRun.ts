@@ -16,7 +16,7 @@ export const CAPTURE_DIRS = [
 ] as const
 
 /** Variables that name one file, which the person chose; a run writes exactly there. */
-export const CAPTURE_FILES = ['AIXEL_E2E_TRAVEL_SHOT', 'W84_GOLDEN_OUT'] as const
+export const CAPTURE_FILES = ['AIXEL_E2E_TRAVEL_SHOT', 'AIXEL_J5_GAME_SHOT', 'W84_GOLDEN_OUT'] as const
 
 function branch(): string {
   try {
