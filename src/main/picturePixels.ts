@@ -34,6 +34,12 @@ function pixelStyleRules(rules: PixelizationStyleRules, style: StylePixelization
   return lines.length ? [rules.heading, ...lines].join('\n') : ''
 }
 
+/** The 화풍's own pixel values for a picture painted from nothing; without an outline of its own the size's rule holds. */
+export async function drawingStyle(resourceRoot: string, style: StylePixelization | undefined): Promise<string> {
+  const { style: rules } = pixelizationRules(await readFile(join(resourceRoot, 'resources/stages/pixelize.json'), 'utf8'))
+  return pixelStyleRules(rules, style, !!style && style.outline.mode !== 'keep')
+}
+
 function fillRules(template: string, values: Record<string, string>): string {
   return template.replace(/\{\{(\w+)\}\}/g, (_, key: string) => values[key] ?? '').replace(/\n{3,}/g, '\n\n').trim()
 }

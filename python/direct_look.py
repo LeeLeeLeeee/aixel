@@ -13,12 +13,14 @@ from head_size import Head  # noqa: E402
 BACK = '#c8c8d0'
 job = json.loads(Path('job.json').read_text(encoding='utf-8'))
 size = (job['width'], job['height'])
-colors = {tuple(int(c[i:i + 2], 16) for i in (1, 3, 5)) for c in job['palette']}
+colors = {tuple(int(c[i:i + 2], 16) for i in (1, 3, 5)) for c in job['palette'] or ()}
 draw_code.run()
 
-base = Image.open('base.png').convert('RGBA')
+# A first picture has no base.png: the design it is painted from stands beside it.
+design = None if os.path.exists('base.png') else Image.open('design.png').convert('RGBA')
+base = Image.new('RGBA', size) if design else Image.open('base.png').convert('RGBA')
 head = Head(base, job['head']) if job['head'] else None
-left, top, right, bottom = base.getbbox()
+left, top, right, bottom = base.getbbox() or (*size, 0, 0)
 for cut in job['cuts']:
     l, t, r, b = cut['limit']
     left, top, right, bottom = min(left, l), min(top, t), max(right, r + 1), max(bottom, b + 1)
@@ -44,7 +46,7 @@ def shown(image, z=zoom, area=None, ruler=True, scale=1):
 
 
 os.makedirs('view', exist_ok=True)
-row = [base]
+row = [] if design else [base]
 for cut in job['cuts']:
     n = cut['number']
     path = Path('out') / f'cut-{n}.png'
@@ -61,7 +63,7 @@ for cut in job['cuts']:
         continue
     row.append(image)
     used = {c for _, c in image.getcolors(size[0] * size[1]) if c[3]}
-    off = {c for c in used if c[3] != 255 or c[:3] not in colors}
+    off = {c for c in used if c[3] != 255 or colors and c[:3] not in colors}
     l, t, r, b = cut['limit']
     over = [f'{side} {by}칸' for side, by in (('왼쪽', l - box[0]), ('위', t - box[1]), ('오른쪽', box[2] - 1 - r), ('아래', box[3] - 1 - b)) if by > 0]
     print(f'cut {n}: x {box[0]}~{box[2] - 1}, y {box[1]}~{box[3] - 1} · 영역 ' + (f'넘침({", ".join(over)})' if over else '안')
@@ -71,11 +73,16 @@ for cut in job['cuts']:
         print(f'  머리 크기 {found["scale"] * 100:.0f}% · 기울기 {found["tilt"]}도 · 머리끝 {found["top"]}줄' + (f'(목표 {cut["headTop"]}줄)' if cut['headTop'] is not None else '')
               + ('' if found['match'] >= .6 else ' · 가려져 정확하지 않음'))
     pair = Image.new('RGBA', (wide * zoom * 2 + 10, tall * zoom), '#fff')
-    pair.paste(shown(Image.open(f'pose-{n}.png'), scale=job['poseZoom']), (0, 0))
+    if design:
+        seen = design.crop(design.getbbox())
+        seen.thumbnail((wide * zoom, tall * zoom))
+        pair.alpha_composite(seen, ((wide * zoom - seen.width) // 2, tall * zoom - seen.height))
+    else:
+        pair.paste(shown(Image.open(f'pose-{n}.png'), scale=job['poseZoom']), (0, 0))
     pair.paste(shown(image, area=cut['limit']), (wide * zoom + 10, 0))
     pair.convert('RGB').save(f'view/cut-{n}.png')
-small = max(1, min(4, 2000 // (wide * len(row))))
-strip = Image.new('RGBA', (wide * small * len(row), tall * small), BACK)
+small = max(1, min(4, 2000 // (wide * max(1, len(row)))))
+strip = Image.new('RGBA', (wide * small * max(1, len(row)), tall * small), BACK)
 for i, image in enumerate(row):
     strip.paste(shown(image, small, ruler=False), (i * wide * small, 0))
 strip.convert('RGB').save('view/row.png')

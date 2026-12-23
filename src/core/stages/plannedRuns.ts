@@ -332,7 +332,7 @@ async function directCli(prepared: PlannedPrepared, pose: PlanPose, folder: stri
   { targets, neighbours, reason }: { targets: string[]; neighbours: string[]; reason: string }): Promise<PlannedCli> {
   const { settings, resourceRoot, asset, worker } = prepared
   const { job, cuts, posed } = await directJob(prepared, pose, base)
-  const { zoom, box } = await writeDirectJob(folder, job)
+  const { zoom, box } = (await writeDirectJob(folder, job))!
   const other = await otherMotion(asset, prepared.stage.stageId, settings)
   if (other) await writeFile(join(folder, 'other.png'), other.picture)
   const words = await readWords(resourceRoot, 'motion-direct.md')

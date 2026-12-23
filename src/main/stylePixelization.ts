@@ -1,33 +1,38 @@
-import { readFile, realpath, writeFile } from 'node:fs/promises'
+import { realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { preserveCharacterComposition } from '../shared/initialPose'
-import { RUN_TOOLS, type RunChoice } from '../shared/runs'
-import { DEFAULT_PIXELIZATION_TOOL, pixelizationChoice, type PixelizationDisplay, type PixelizationRequest, type StyleImageRef } from '../shared/styles'
-import { decodePng, encodePng } from '../core/png'
+import { AGY_NO_PIXELS, type RunChoice } from '../shared/runs'
+import { DEFAULT_PIXELIZATION_TOOL, PIXELIZATION_AIS, pixelizationChoice, type PixelizationDisplay, type PixelizationRequest, type StyleImageRef } from '../shared/styles'
+import { blankImage, decodePng, encodePng } from '../core/png'
+import { opaqueBox } from '../shared/mannequinHandles'
 import { readAssetStyleSnapshot } from '../core/styles'
 import { readCharacterSpec, PIXEL, TOUCH, type StageContext } from '../core/stages/character'
 import { readKindPixelization } from '../core/stages/kindPixelization'
 import { runDesignPixelization } from '../core/stages/designRedraw'
 import { parseStyleFeatures, readCandidateDesignStyle } from '../core/stages/stylePrompts'
-import { characterPictureInput } from '../core/stages/picturePixels'
+import { firstArea, prepareStills, readStills, stillZoom, type StillJob } from '../core/stages/stillDraw'
 import { measureKindDraft, parsePixelizationSize, validatePixelization } from '../core/stages/pixelization'
 import { convertCharacterDesign, kindPixelizationSettings, type candidatePng, type PrepareStageOptions } from '../core/stages/runs'
 import { hashJson } from '../core/hash'
-import { editPixels, pixelizationPrompt, runPicturePixels } from './picturePixels'
+import { drawingStyle, editPixels, pixelizationPrompt } from './picturePixels'
 import { readPalette } from '../core/palette'
+import { prepareFirstPicture, readFirstPicture, usedColors, type FirstPicture } from '../core/kinds/firstDraw'
+import { readKindRequest } from '../core/stages/kinds'
+import { runDirect } from './runner/runner'
 import { recordStyleRun } from './styleRunLog'
+
+/** W166: how many colours one character may use. */
+const CHARACTER_COLORS = 24
 
 export async function pixelizeStyle(
   ctx: StageContext, candidate: Awaited<ReturnType<typeof candidatePng>>['candidate'], input: PixelizationRequest,
   dir: string, signal: AbortSignal, getOptions: () => Promise<PrepareStageOptions>,
-  draw: (root: string, prompt: string, references: string[], dir: string, options: PrepareStageOptions,
-    signal: AbortSignal, source: string, onDraw: (choice: RunChoice) => void) => Promise<{ bytes: Buffer; generationNotice?: string }>,
   onProgress?: (display: PixelizationDisplay) => void
 ): Promise<void> {
   if (input.source !== 'design' && input.source !== 'improved') throw new Error('픽셀화할 시안을 골라 주세요.')
   const options = await getOptions()
   const tool = input.tool ?? DEFAULT_PIXELIZATION_TOOL
-  if (!RUN_TOOLS.includes(tool)) throw new Error('픽셀화 AI를 골라 주세요.')
+  if (!PIXELIZATION_AIS.some((option) => option === tool)) throw new Error(tool === 'agy' ? AGY_NO_PIXELS : '픽셀화 AI를 골라 주세요.')
   const choice = pixelizationChoice(tool, options.runDefaults)
   const { asset } = ctx
   const kind = await readKindPixelization(asset)
@@ -42,13 +47,12 @@ export async function pixelizeStyle(
   const features = parseStyleFeatures(input.features, candidate)
   const design = { hash: candidate.blob, ext: 'png' as const, width: candidate.width, height: candidate.height, name: '시안' }
   const engine = ({ tool, model, effort }: RunChoice) => ({ tool, model, effort })
-  const display: PixelizationDisplay = { engine: engine(choice), progress: kind ? '초안 만드는 중' : '큰 그림 확인 중' }
-  const progress = (text: string, active: RunChoice = choice): void => {
+  const display: PixelizationDisplay = { engine: engine(choice), progress: '준비 중' }
+  const progress = (text: string): void => {
     display.progress = text
-    display.engine = engine(active)
     onProgress?.(display)
   }
-  await runDesignPixelization(asset, { ...input, tool }, design, target, signal, async (source, startAi, cachedPicture) => {
+  await runDesignPixelization(asset, { ...input, tool }, design, target, signal, async (source, startAi) => {
     const { styleSnapshotId } = await readCandidateDesignStyle(asset, candidate)
     const style = styleSnapshotId ? await readAssetStyleSnapshot(asset, styleSnapshotId) : null
     const resourceRoot = options.resourceRoot ?? process.cwd()
@@ -60,51 +64,64 @@ export async function pixelizeStyle(
         throw new Error('팔레트를 다시 골라 주세요.')
       }
       const size = parsePixelizationSize(target)
-      const original = sourcePath
-      await writeFile(original, await asset.blobs.get(design))
-      const save = async (bytes: Buffer, name: string): Promise<StyleImageRef> => {
-        const { width, height } = decodePng(bytes)
-        return { ...await asset.blobs.put(bytes, 'png'), ext: 'png', width, height, name }
+      const picture = decodePng(await asset.blobs.get(source))
+      const { palette: fixed, maxColors } = defaults
+      const tall = size.characterHeight
+      const job: StillJob = {
+        base: blankImage(size.width, size.height), design: encodePng(picture), palette: fixed,
+        maxColors: Math.min(CHARACTER_COLORS, fixed?.length ?? maxColors), zoom: stillZoom(size),
+        stills: [{ id: 'base', name: '기준 그림', ...firstArea(picture, size, tall, size.height - 2) }]
       }
-      const { composition } = asset.meta
-      const rules = preserveCharacterComposition(composition)
-      const guide = (await readFile(join(resourceRoot, 'resources/stages/picture-character.md'), 'utf8')).replace(
-        '{{readableFeatures}}', composition && composition.face !== 'visible'
-          ? '남길 특징을 지키고 게임에서 줄여도 원본의 특징이 읽히는'
-          : '얼굴과 남길 특징을 지키고 게임에서 줄여도 눈과 손이 읽히는'
-      )
-      const prompt = guide + (rules ? '\n' + rules + '\n' : '')
-        + JSON.stringify({ style: style?.pixelization, description: style?.description,
-          features: features.map(({ id, name, note, box }) => ({ id, name, note, box })) })
-      const picture = input.source === 'improved' ? source : await cachedPicture(hashJson([design.hash, prompt]), async () => {
-        const drawing = await draw(asset.lib.root, prompt, [], cwd, options, signal, original,
-          (active) => progress('큰 그림 준비 중', active))
-        display.generationNotice = drawing.generationNotice
-        return save(drawing.bytes, '큰 그림')
+      const tools = { resourceRoot, pythonPath: options.pythonPath }
+      const { prompt, command, images, followUp } = await prepareStills(cwd, job, { ...tools, worker: { type: 'cli', choice } }, {
+        rules: ['캐릭터', tall >= 64 ? '큰 캐릭터' : tall >= 40 ? '중간 캐릭터' : '작은 캐릭터'],
+        compare: '머리와 몸의 비율, 몸의 폭, 얼굴, 빠진 특징, 달라진 색, 서로 붙어 버린 팔다리',
+        request: [
+          preserveCharacterComposition(asset.meta.composition), style && `화풍: ${style.description}`,
+          await drawingStyle(resourceRoot, style?.pixelization)
+        ].filter(Boolean).join('\n\n'),
+        given: features.map(({ name, note }) => `남길 특징: ${name}${note ? ` — ${note}` : ''}`)
       })
-      const large = join(cwd, 'picture.png')
-      await writeFile(large, await asset.blobs.get(picture))
-      const normalize = ({ x, y, width, height }: typeof features[number]['box']) => ({
-        x: x / design.width, y: y / design.height, width: width / design.width, height: height / design.height
+      progress('격자에 그리는 중')
+      await startAi()
+      const warnings: string[] = []
+      const png = await recordStyleRun(asset.lib.root, '첫 그림', prompt, signal, async (output) => {
+        await runDirect(choice, cwd, signal, { prompt, command, images, followUp }, output)
+        return (await readStills(cwd, job, tools, (text) => warnings.push(text)))[0]
       })
-      const output = await runPicturePixels(asset, stageId, choice, characterPictureInput({
-        size, source: { path: original, hash: design.hash }, style: style?.pixelization, draftMethod: draftMethod ?? 'area',
-        palette: defaults.palette ? { colors: defaults.palette, revision: String(ref?.version ?? '') } : { maxColors: defaults.maxColors },
-        features: features.map(({ id, name, note, sample }) => ({ id, name, note, sample: sample && {
-          ...normalize(sample), erase: sample.erase?.map(normalize)
-        } }))
-      }), { folder: cwd, resourceRoot, progress, pythonPath: options.pythonPath ?? 'python3', picture: async () => large }, signal, startAi)
-      const [cut] = output.cuts
-      if (!cut?.draft || !cut.result) throw new Error('픽셀화할 본체를 찾을 수 없습니다.')
+      const image = decodePng(png)
+      const box = opaqueBox(image)!
+      const palette = fixed ?? usedColors(image)
+      const bounds = validatePixelization(image, size, palette, false, box.bottom - box.top + 1)
+      const seen = opaqueBox(picture)
+      const fit = seen && {
+        source: { x: seen.left, y: seen.top, width: seen.right - seen.left + 1, height: seen.bottom - seen.top + 1 }, result: bounds
+      }
+      const result: StyleImageRef = { ...await asset.blobs.put(png, 'png'), ext: 'png', width: size.width, height: size.height, name: '픽셀화 결과' }
       return {
-        picture, regions: cut.regions, pictureFit: cut.fit, fit: source.hash === picture.hash ? cut.fit : undefined,
-        palette: output.palette, paletteHash: hashJson([defaults.palette, defaults.maxColors, ref]),
-        inputHash: output.inputHash, featureColors: output.featureColors, warnings: cut.warnings,
-        draft: await save(await readFile(cut.draft), '앱 초안'), result: await save(await readFile(cut.result), '픽셀화 결과')
+        result, palette, paletteHash: hashJson([fixed, maxColors, ref]), warnings: warnings.length ? warnings : undefined,
+        ...(fit && { fit, pictureFit: fit })
       }
     }
     const sourceBytes = await asset.blobs.get({ hash: source.hash, ext: 'png' })
     await writeFile(sourcePath, sourceBytes)
+    if (target.kind === 'item' || target.kind === 'prop') {
+      const request = await readKindRequest(asset)
+      const keep = features.map(({ name, note }) => `- ${name}${note ? ` — ${note}` : ''}`)
+      const picture: FirstPicture = {
+        size: target, design: sourceBytes, palette: defaults.palette, maxColors: defaults.maxColors,
+        request: [`그릴 것 · ${asset.meta.name}`, request?.request, keep.length && `남길 특징\n${keep.join('\n')}`,
+          await drawingStyle(resourceRoot, style?.pixelization)].filter(Boolean).join('\n\n')
+      }
+      const tools = { resourceRoot, pythonPath: options.pythonPath ?? 'python3' }
+      const run = await prepareFirstPicture(cwd, picture, { ...tools, worker: { type: 'cli', choice } })
+      progress('격자에 그리는 중')
+      await startAi()
+      await recordStyleRun(asset.lib.root, '격자에 바로 그리기', run.prompt, signal, (output) => runDirect(choice, cwd, signal, run, output))
+      const { png, palette, warnings } = await readFirstPicture(cwd, picture, tools)
+      const result: StyleImageRef = { ...await asset.blobs.put(png, 'png'), ext: 'png', width: target.width, height: target.height, name: '픽셀화 결과' }
+      return { result, palette, settingsHash: kind.settingsHash, warnings: warnings.length ? warnings : undefined }
+    }
     const settings = kindPixelizationSettings(ctx, kind)
     const converted = await convertCharacterDesign(sourceBytes, settings, join(dir, 'fit'),
       resourceRoot, options.pythonPath ?? 'python3', { signal })

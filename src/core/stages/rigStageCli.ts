@@ -207,7 +207,7 @@ export async function prepareRigStageCli(prepared: PreparedStageRun, dir: string
     given.push(`drawn-${name}.png: ${now ? `지금까지 그린 ${directionNames[name]} 그림입니다. 요청한 곳을 고칩니다.` : `이미 그린 ${directionNames[name]} 방향입니다. 옷과 물건이 이 그림과 이어져야 합니다.`}`)
   }
   return prepareStills(dir, job, prepared, {
-    request: prepared.prompt, rules: '방향', given,
+    request: prepared.prompt, rules: ['방향'], given,
     base: `확정한 캐릭터의 ${directionNames[set.base]} 방향 그림`,
     compare: '방향이 틀린 곳, 얼굴, 머리 크기, 옷차림 목록, 몸의 높이, 끊긴 관절'
   })

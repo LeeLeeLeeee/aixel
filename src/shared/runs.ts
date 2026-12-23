@@ -20,6 +20,7 @@ import type { MotionDraftAsk } from './motionDraft'
 const AGY_NOT_HERE = '게임 격자에 바로 그립니다. agy는 큰 그림만 만들 수 있어 쓰지 않습니다.'
 export const AGY_NO_MOTION = `동작은 ${AGY_NOT_HERE}`
 export const AGY_NO_STILL = `방향과 상태는 ${AGY_NOT_HERE} Codex나 Claude를 골라 주세요.`
+export const AGY_NO_PIXELS = `픽셀화는 ${AGY_NOT_HERE} Codex나 Claude를 골라 주세요.`
 export const RUN_TOOLS = ['claude', 'codex', 'agy'] as const
 export type RunTool = (typeof RUN_TOOLS)[number]
 export const RUN_TOOL_LABELS: Record<RunTool, string> = { claude: 'Claude', codex: 'Codex', agy: 'agy' }

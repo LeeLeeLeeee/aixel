@@ -75,6 +75,17 @@ function middle(fit: MannequinFit, model: PosedModel, leg: boolean): Point {
   return { x: points.reduce((sum, p) => sum + p.x, 0) / points.length, y: points.reduce((sum, p) => sum + p.y, 0) / points.length }
 }
 
+/** The parts of the arms that point along the view, as arms spread wide do when the body is seen from its side. */
+export function armsAlongView(fit: MannequinFit, model: PosedModel): Set<string> {
+  // On the ground: from above, such an arm still rises or hangs in the picture.
+  const ahead = cameraFor(fit.view).d.clone().setY(0).normalize()
+  const at = (id: string): Vector3 => new Vector3().setFromMatrixPosition(model.world.get(id)!)
+  return new Set([...limbsOf(model.template).values()].flatMap(({ leg, parts }) => {
+    const arm = at(parts.at(-1)!).sub(at(parts[0]))
+    return !leg && Math.abs(arm.dot(ahead)) > 0.75 * arm.length() ? parts : []
+  }))
+}
+
 const only = (model: PosedModel, ids: readonly string[]): PosedModel =>
   ({ ...model, parts: model.parts.map((part) => ids.includes(part.id) ? part : { ...part, prims: [] }) })
 

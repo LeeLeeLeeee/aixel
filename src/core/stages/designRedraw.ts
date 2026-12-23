@@ -49,7 +49,8 @@ interface PixelizationPictures {
   warnings?: string[]
   paletteHash?: string
   source: StyleImageRef
-  draft: StyleImageRef
+  /** The shrunk picture the AI touched up; none for one drawn on the grid (W174). */
+  draft?: StyleImageRef
   result: StyleImageRef
   palette: string[]
   fit?: DesignFit
@@ -65,7 +66,6 @@ type PixelizationOutcome = ({ state: 'ready' } & PixelizationPictures) | { state
 type PixelizationRecord = { runId: string; at: string; targetSize: PixelizationTargetSize; generationNotice?: string }
 
 interface StoredPixelization {
-  cachedPicture?: { key: string; image: StyleImageRef }
   running: DesignPixelizationView['running']
   last: (PixelizationRecord & PixelizationOutcome) | null
   received: (PixelizationRecord & PixelizationPictures) | null
@@ -225,7 +225,7 @@ async function outcomeView(asset: AssetHandle, outcome: StoredOutcome, palette: 
 
 async function pixelizationPictures(asset: AssetHandle, saved: PixelizationRecord & PixelizationPictures) {
   const [source, draft, resultBytes] = await Promise.all([
-    blobUrl(asset, saved.source), blobUrl(asset, saved.draft), asset.blobs.get({ hash: saved.result.hash, ext: 'png' })
+    blobUrl(asset, saved.source), saved.draft && blobUrl(asset, saved.draft), asset.blobs.get({ hash: saved.result.hash, ext: 'png' })
   ])
   const result = pngUrl(resultBytes)
   const facts = inspectPixelization(decodePng(resultBytes), saved.palette ?? [], saved.targetSize.kind)
@@ -241,7 +241,7 @@ async function pixelizationPictures(asset: AssetHandle, saved: PixelizationRecor
     sourceSize: { width: saved.source.width, height: saved.source.height }, resultSize: { width: saved.result.width, height: saved.result.height }
   }
   return {
-    runId: saved.runId, at: saved.at, targetSize: saved.targetSize, source, sourceHash: saved.source.hash, draft, result, resultFacts,
+    runId: saved.runId, at: saved.at, targetSize: saved.targetSize, source, sourceHash: saved.source.hash, ...(draft && { draft }), result, resultFacts,
     generationNotice: saved.generationNotice,
     ...(saved.sourceKind && { sourceKind: saved.sourceKind }),
     ...(picture && picture.hash !== saved.source.hash && { picture: await blobUrl(asset, picture) }),
@@ -500,8 +500,7 @@ export async function actDesignRedraw(target: StageTarget, action: DesignRedrawA
 /** Record progress and the decision, while the app works on a separate AI draft. */
 export async function runDesignPixelization(
   asset: AssetHandle, input: PixelizationRequest, design: StyleImageRef, targetSize: PixelizationTargetSize, signal: AbortSignal,
-  work: (source: StyleImageRef, startAi: (size?: PixelizationTargetSize) => Promise<void>,
-    picture: (key: string, draw: () => Promise<StyleImageRef>) => Promise<StyleImageRef>) => Promise<Omit<PixelizationPictures, 'source' | 'draftMethod'>>,
+  work: (source: StyleImageRef, startAi: (size?: PixelizationTargetSize) => Promise<void>) => Promise<Omit<PixelizationPictures, 'source' | 'draftMethod'>>,
   display?: PixelizationDisplay
 ): Promise<void> {
   const { candidateId, runId, tool = 'codex' } = input
@@ -511,7 +510,6 @@ export async function runDesignPixelization(
     change(record, file)
     await writeJsonAtomic(filePath(asset), { ...file, candidates: { ...file.candidates, [candidateId]: record } } satisfies RedrawFile)
   })
-  let cached: StoredPixelization['cachedPicture']
   let source = design
   let started = false
   try {
@@ -523,7 +521,6 @@ export async function runDesignPixelization(
         source = improved.original
       }
       const at = new Date().toISOString()
-      cached = record.pixelization?.cachedPicture
       const { last, received, previous } = record.pixelization ?? emptyPixelization()
       const replaced = last?.state === 'ready' ? last
         : received && (!previous || received.at > previous.at) ? received : previous
@@ -548,14 +545,7 @@ export async function runDesignPixelization(
           running.phase = 'ai'
           running.phaseAt = new Date().toISOString()
         }
-      }), async (key, draw) => {
-        if (cached?.key === key && await asset.blobs.has(cached.image)) return cached.image
-        const image = await draw()
-        await update((record) => {
-          if (record.pixelization) record.pixelization.cachedPicture = { key, image }
-        })
-        return image
-      })
+      }))
       outcome = { state: 'ready', source, sourceKind: input.source, draftMethod: input.draftMethod, ...pictures }
     } catch (error) {
       outcome = { state: 'failed', error: messageOf(error) }
