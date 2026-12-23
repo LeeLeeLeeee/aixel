@@ -424,6 +424,8 @@ export interface GuideOptions {
   zoom?: number
   /** The 04 picture under the guide (겹쳐 보기): part colours at half strength over its cells. */
   under?: Rgba
+  /** Parts to leave out. */
+  without?: ReadonlySet<string>
 }
 
 function overPicture(rgba: Uint8Array, mask: PartMask, picture: Rgba): void {
@@ -448,7 +450,8 @@ function overPicture(rgba: Uint8Array, mask: PartMask, picture: Rgba): void {
 
 /** The guide of a pose: 1x canvas size, or `zoom` times larger cell by cell. */
 export function guideImage(fit: MannequinFit, pose: MannequinPose, width: number, height: number, options: GuideOptions): Rgba {
-  const model = posedModel(fit, pose)
+  const posed = posedModel(fit, pose)
+  const model = options.without ? { ...posed, parts: posed.parts.filter(({ id }) => !options.without!.has(id)) } : posed
   const mask: PartMask = partMask(fit, model, width, height)
   const rgba = guideRgba(mask, options.joints ? projectJoints(fit, model) : null)
   if (options.under) overPicture(rgba, mask, options.under)

@@ -20,10 +20,15 @@ export interface Still {
   id: string
   /** What the prompt calls it. */
   name: string
-  /** Its bottom is the floor row. */
+  /** Its bottom is the floor row, unless it floats (an item in the middle of its canvas). */
   limit: Edges
+  floats?: true
+  /** The fewest cells its longer side may take. */
+  least?: number
   /** The row the picture starts at, when its height is set. */
   top?: number
+  /** About how many columns it takes, by the 시안's proportions. */
+  wide?: number
   /** Shown beside the drawing, `zoom` times the game's size; a first picture is shown beside its 시안. */
   guide?: Rgba
 }
@@ -57,15 +62,17 @@ const directJob = ({ base, design, palette, zoom, stills }: StillJob): DirectJob
 export async function measureStills(folder: string, job: StillJob, tools: Tools): Promise<DirectCut[]> {
   const cuts = await measureDirect(folder, directJob(job), { path: tools.pythonPath ?? 'python3', root: tools.resourceRoot })
   return cuts.map((cut, i) => {
-    const { limit, top } = job.stills[i]
+    const { limit, top, floats, least = 0 } = job.stills[i]
     if (!cut.box) return cut
-    const above = limit.bottom - cut.box.bottom
+    const above = floats ? 0 : limit.bottom - cut.box.bottom
+    const long = Math.max(cut.box.right - cut.box.left, cut.box.bottom - cut.box.top) + 1
     const lower = top === undefined ? 0 : cut.box.top - top
     return { ...cut, wrong: [
       ...cut.wrong,
       ...(above > 0 ? [`바닥 줄(${limit.bottom})보다 ${above}줄 떠 있음`] : []),
       ...(Math.abs(lower) > (job.design ? 0 : Math.max(2, (limit.bottom - top! + 1) * HEIGHT_OFF / 100))
         ? [`맨 위가 정한 줄(${top})보다 ${Math.abs(lower)}줄 ${lower > 0 ? '낮음' : `높음${job.design ? '(머리 위로 솟은 무기 때문이면 그대로 둡니다)' : ''}`}`] : []),
+      ...(long < least ? [`긴 변 ${long}칸(${least}칸 이상이어야 함)`] : []),
       ...(job.maxColors && cut.used > job.maxColors ? [`쓴 색 ${cut.used}개(${job.maxColors}개까지)`] : [])
     ] }
   })
@@ -86,7 +93,9 @@ export async function prepareStills(folder: string, job: StillJob, tools: Tools 
     colors: `${job.palette ? 'palette.json에 쓸 수 있는 색이 모두 있습니다. 이 가운데' : '시안에서 재질마다 대표색을 골라'} ${job.maxColors ?? 24}색까지만 씁니다.`,
     given: told.given.map((line) => `- ${line}`).join('\n'), look: command.map((word) => `"${word}"`).join(' '),
     rules: told.rules.map((name) => words[name]).join('\n'), compare: told.compare,
-    pictures: job.stills.map(({ name, limit, top }, i) => `- out/cut-${i + 1}.png · ${name}: ${top === undefined ? '' : `맨 위 ${top}줄, `}바닥 줄 ${limit.bottom} · 한계 x ${limit.left}~${limit.right}, y ${limit.top}~${limit.bottom}`).join('\n')
+    pictures: job.stills.map(({ name, limit, top, wide, floats, least }, i) => `- out/cut-${i + 1}.png · ${name}: ${[
+      top !== undefined && `맨 위 ${top}줄`, !floats && `바닥 줄 ${limit.bottom}`, wide && `가장 넓은 곳이 약 ${wide}칸`, least && `긴 변 ${least}칸 이상`
+    ].filter(Boolean).join(', ')} · 한계 x ${limit.left}~${limit.right}, y ${limit.top}~${limit.bottom}`).join('\n')
   })}`
   await writeFile(join(folder, 'prompt.txt'), prompt)
   return {
@@ -113,13 +122,15 @@ export async function readStills(folder: string, job: StillJob, tools: Tools, no
  * Where a first picture of `tall` rows goes: as wide as the 시안 is at that height, in the middle, with some room to spare.
  * A 시안 without a clear background says nothing of the width.
  */
-export function firstArea(design: Rgba, canvas: { width: number; height: number }, tall: number, floor: number): Edges {
+export function firstArea(design: Rgba, canvas: { width: number; height: number }, tall: number, floor: number): Required<Pick<Still, 'limit' | 'top'>> & Pick<Still, 'wide'> {
   const inside = insideCanvas(canvas, floor)
-  const top = Math.max(inside.top, floor - tall + 1 - Math.ceil(tall * AREA_SPARE))
+  const top = floor - tall + 1
+  const limit = { ...inside, top: Math.max(inside.top, top - Math.ceil(tall * AREA_SPARE)) }
   const box = opaqueBox(design)
-  if (!box || pixelAt(design, 0, 0)) return { ...inside, top }
-  const half = tall * (box.right - box.left + 1) / (box.bottom - box.top + 1) * (0.5 + AREA_SPARE)
-  return { left: Math.max(inside.left, Math.floor(canvas.width / 2 - half)), right: Math.min(inside.right, Math.ceil(canvas.width / 2 + half)), top, bottom: floor }
+  if (!box || pixelAt(design, 0, 0)) return { limit, top }
+  const wide = tall * (box.right - box.left + 1) / (box.bottom - box.top + 1)
+  const half = wide * (0.5 + AREA_SPARE)
+  return { top, wide: Math.round(wide), limit: { ...limit, left: Math.max(inside.left, Math.floor(canvas.width / 2 - half)), right: Math.min(inside.right, Math.ceil(canvas.width / 2 + half)) } }
 }
 
 /** The canvas down to the floor row without its outermost cells, unless `box` already fills them. */
