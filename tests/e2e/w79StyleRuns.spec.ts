@@ -303,7 +303,7 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       const pixelized = (await read()).pixelization.last
       if (pixelized?.state !== 'ready') throw new Error(JSON.stringify(pixelized))
       expect(Buffer.from(pixelized.source.split(',')[1], 'base64')).toEqual(await readFile(smooth))
-      expect(pixelAt(checkPixels(pixelized.draft, 64, 64, 48), 13, 31)).toBeNull()
+      expect(pixelAt(checkPixels(pixelized.draft!, 64, 64, 48), 13, 31)).toBeNull()
       expect(pixelAt(checkPixels(pixelized.result, 64, 64, 48), 13, 31)).toBeNull()
       const pxCall = (await ai.styleCalls()).at(-1)!
       expect(pxCall).toMatchObject({ kind: 'pixelize', tool: 'claude', model: 'sonnet', effort: 'high' })
@@ -336,7 +336,7 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       const original = (await read()).pixelization.last
       if (original?.state !== 'ready') throw new Error(JSON.stringify(original))
       expect(original.generationNotice).toMatch(/요청 1장.*이미 2장을 생성.*비용/)
-      expect(checkPixels(original.draft, 72, 70, 46)).toEqual(checkPixels(original.result, 72, 70, 46))
+      expect(checkPixels(original.draft!, 72, 70, 46)).toEqual(checkPixels(original.result, 72, 70, 46))
       expect(Buffer.from(original.source.split(',')[1], 'base64')).toEqual(await readFile(raw))
       expect((await ai.styleCalls()).at(-2)).toMatchObject({ kind: 'locate', tool: 'claude' })
       const claudeCall = (await ai.styleCalls()).at(-1)!

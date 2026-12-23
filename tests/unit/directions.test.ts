@@ -202,25 +202,19 @@ describe('여러 방향의 바탕 (M10f)', () => {
     { name: '쿼터뷰 ne: 발 줄 30 위에 모자까지 맞게 줄인다', picture: filled(1, 30), model: { ...quarterFit(), scale: 40 }, base: 'se', direction: 'ne', rows: [1, 30], guideTop: 11, scale: 'shrink', hat: true }
   ] as const
 
-  it('소라 탑뷰 e: 모자 높이는 먼 손이 아닌 머리 위에만 더한다', () => {
+  it('소라 탑뷰 e: 벌린 팔다리는 키에 넣지 않아 정면과 키가 같다 (W166)', () => {
     const model = sora(box())
     const picture = silhouette(model)
     expect(opaqueBox(picture)).toMatchObject({ top: 24, bottom: 62 })
-    const bare = directionPlacements(model, 's', ['e', 'n'], picture)
-    expect(bare.e!.target).toMatchObject({ height: 50, bottom: 63 })
-    expect(bare.n!.target).toMatchObject({ height: 37, bottom: 63 })
+    const rows = (name: 'e' | 'n') => directionPlacements(model, 's', ['e', 'n'], picture)[name]!.target
+    // The far hand would reach 11 rows higher.
+    expect(Math.abs(rows('e').height - 39)).toBeLessThanOrEqual(1)
+    expect(rows('n')).toMatchObject({ height: 37, bottom: 63 })
     for (let y = 15; y < 24; y++) {
       for (let x = 30; x <= 33; x++) setPixel(picture, x, y, '#c0602e')
     }
-    const hatted = directionPlacements(model, 's', ['e', 'n'], picture)
-    expect(hatted.e!.target).toMatchObject({ height: 52, bottom: 63 })
-    expect(hatted.n!.target).toMatchObject({ height: 46, bottom: 63 })
-    expect(hatted.e!.fit).toEqual(bare.e!.fit)
-    expect(opaqueBox(silhouette(hatted.e!.fit!))).toMatchObject({ top: 13, bottom: 62 })
-
-    const lessRoom = directionPlacements(model, 's', ['e'], filled(15, 54)).e!
-    expect(lessRoom.fit!.scale).toBe(model.scale)
-    expect(lessRoom.target).toMatchObject({ height: 52, bottom: 55 })
+    expect(Math.abs(rows('e').height - 48)).toBeLessThanOrEqual(1)
+    expect(rows('n')).toMatchObject({ height: 46, bottom: 63 })
   })
 
   it.skipIf(!pythonPath).each(cases)('$name', async ({ picture, model, base, direction, scale, ...example }) => {

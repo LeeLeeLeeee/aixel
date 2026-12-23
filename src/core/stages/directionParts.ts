@@ -18,7 +18,7 @@ import type { AssetHandle } from '../asset'
 import { checkTrial, readCheckSettings } from '../checkSettings'
 import { writeJsonAtomic } from '../fsx'
 import { parsePixelDocument, type PixelDocument, type RigPartLayer } from '../methods/pixel/document'
-import { guidePng } from '../methods/pixel/mannequin'
+import { guideImage } from '../methods/pixel/mannequin'
 import { alignDirectionJoints, applyDirectionJoints, pairedPart, shiftedDirectionCut } from '../methods/pixel/directionJoints'
 import { partLabel } from '../methods/pixel/rigNames'
 import { asInt } from '../json'
@@ -29,6 +29,7 @@ import { decodePng, encodePng, pixelAt, type Rgba } from '../png'
 import { documentHash, type InputRef, type VersionFile } from '../stage'
 import { isPartsStage, TOUCH } from './character'
 import { characterModel } from './modelOffer'
+import { armsAlongView } from './poseSheet'
 import { body, changedCells, pixelDocument, reference } from './pictures'
 import { runRigPython, writeRigInputs } from './rigPython'
 import { readRigCheckReport, rigCheck, rigLayer, shownSlots } from './rigStages'
@@ -77,12 +78,17 @@ export function directionPlacements(fit: MannequinFit | null, base: Direction, d
       continue
     }
     const turned = fitFacing(fit, base, direction)
-    const model = posedModel(turned)
+    const posed = posedModel(turned)
+    // Arms that point at the camera or away from it would rise above the head or hang under the feet.
+    const along = armsAlongView(turned, posed)
+    const model = { ...posed, parts: posed.parts.filter(({ id }) => !along.has(id)) }
     const to = screenBounds(turned, model)
     const projectedCx = baseCx + (to.left + to.right - baseBounds.left - baseBounds.right) / 2
     const head = { ...model, parts: model.parts.filter((part) => part.id === 'head') }
     const topWithHat = extraTop ? Math.min(to.top, screenBounds(turned, head).top - extraTop) : to.top
-    const factor = Math.min(1, (picture.width - 2) / (to.right - to.left), (bottom - 1) / (to.bottom - topWithHat))
+    // Legs spread as wide as those arms put the near foot lower: turned, the body stands as tall as in the 기준 그림.
+    const tall = along.size ? bottom - box.top : bottom - 1
+    const factor = Math.min(1, (picture.width - 2) / (to.right - to.left), tall / (to.bottom - topWithHat))
     const placed = { ...turned, scale: turned.scale * factor }
     const bounds = factor === 1 ? to : screenBounds(placed, model)
     const halfWidth = (bounds.right - bounds.left) / 2
@@ -174,9 +180,11 @@ export function initialDirectionSet(meta: AssetHandle['meta'], model: MannequinF
 export function directionGuide(turned: MannequinFit | undefined, { width, height }: Rgba, zoom: number): { picture: Rgba; near: string } | null {
   if (!turned) return null
   const sides = nearSides(turned)
+  const without = armsAlongView(turned, posedModel(turned))
   return {
-    picture: decodePng(guidePng(turned, turned.rest, width, height, { joints: true, zoom })),
-    near: sides.length ? ` 이 방향에서 카메라에 가까운 쪽: ${sides.join(', ')}.` : ''
+    picture: guideImage(turned, turned.rest, width, height, { joints: true, zoom, without }),
+    near: (sides.length ? ` 이 방향에서 카메라에 가까운 쪽: ${sides.join(', ')}.` : '')
+      + (without.size ? ' 기준 그림에서 옆으로 벌린 팔은 이 방향에서 앞뒤로 겹치므로 모형에서 뺐습니다. 두 팔을 몸 옆에 자연스럽게 내려 그리세요. 먼 팔은 몸에 가려집니다.' : '')
   }
 }
 

@@ -47,6 +47,12 @@ function pixelizationRules(config: string) {
   return rules
 }
 
+/** The 화풍's outline, dithering and midtone rules, for a picture drawn without a draft. */
+export async function styleRules(resourceRoot: string, style: StylePixelization | undefined): Promise<string> {
+  if (!style) return ''
+  return pixelStyleRules(pixelizationRules(await readFile(join(resourceRoot, 'resources/stages/pixelize.json'), 'utf8')).style, style, true)
+}
+
 export async function pixelizationPrompt(
   resourceRoot: string, target: PixelizationTargetSize, palette: string[],
   style: StylePixelization | undefined, features: Pick<StyleFeature, 'name' | 'note'>[], motion = false,
