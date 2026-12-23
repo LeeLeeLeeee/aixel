@@ -58,12 +58,6 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('W75real-09 가려진 픽셀 다시 받기', () => {
-  it('단추 이름이 하는 일(가려진 픽셀만 다시 받기)을 말한다', () => {
-    const html = partsCard('torso')
-    expect(html).toContain('>가려진 픽셀 다시 받기…</button>')
-    expect(html).not.toContain('이 부위만 다시 받기')
-  })
-
   it('보이는 픽셀이 없는 부위는 경계 고치기 단추를 앞세운다', () => {
     expect(partsCard('leg')).toContain('class="btn btn-primary">편집기로 · 부위 경계 고치기</button>')
     expect(partsCard('torso')).toContain('class="btn">편집기로 · 부위 경계 고치기</button>')

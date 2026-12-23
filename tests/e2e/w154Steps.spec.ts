@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { writeJsonAtomic } from '../../src/core/fsx'
@@ -15,6 +15,7 @@ import { pixelDocument } from '../../src/core/stages/pictures'
 import { confirmStage, openStage } from '../../src/core/stages/state'
 import type { PaintDocument } from '../../src/shared/paint'
 import type { StageId } from '../../src/shared/stages'
+import { writeTestSettings } from './taskFixture'
 import { requirePrereqs } from './prereqs'
 
 requirePrereqs('python')
@@ -30,8 +31,7 @@ async function withLibrary(prepare: (root: string) => Promise<void>, run: (page:
     const lib = await createLibrary(join(temp, 'lib'), 'W154 단계')
     await prepare(lib.root)
     const userData = join(temp, 'electron')
-    await mkdir(userData, { recursive: true })
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath: process.env.AIXEL_TEST_PYTHON, agyDraw: false }))
+    await writeTestSettings(userData, { agyDraw: false })
     const app = await electron.launch({ args: ['.', '--user-data-dir=' + userData], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()

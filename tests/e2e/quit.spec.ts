@@ -53,7 +53,7 @@ test('the app quits after many runs on two assets', async () => {
       await expect(p.getByRole('button', { name: '받기', exact: true })).toBeEnabled({ timeout: 30_000 })
       await p.getByRole('button', { name: '받기', exact: true }).click()
       await expect(p.getByRole('button', { name: '받기', exact: true })).toHaveCount(0)
-      await p.waitForTimeout(500)
+      await expect(p.locator('.stage-message')).toHaveText(/실행 \d+의 결과를 받아들였습니다\(1칸\)/)
     }
 
     for (const name of ['첫째', '둘째']) {

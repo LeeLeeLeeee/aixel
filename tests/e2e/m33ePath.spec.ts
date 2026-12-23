@@ -317,19 +317,25 @@ test('M33e 동작 위에서 무기 끝 길을 그리고 베기 궤적과 밑그�
     await page.getByText('경로 옵션', { exact: true }).click()
     const canvas = page.getByTestId('path-canvas')
     const box = (await canvas.boundingBox())!
+    const clockStart = Date.now()
+    await page.clock.install({ time: clockStart })
+    await page.clock.pauseAt(clockStart + 1000)
     await page.mouse.move(box.x + box.width * 0.55, box.y + box.height * 0.3)
     await page.mouse.down()
     for (let i = 1; i <= 12; i++) {
+      await page.clock.runFor(15)
       await page.mouse.move(box.x + box.width * (0.55 + i * 0.01), box.y + box.height * (0.3 + i * 0.03))
-      await page.waitForTimeout(15)
     }
     await page.mouse.up()
+    await page.clock.resume()
     await expect(page.getByTestId('path-where')).toContainText(/\/ [1-9][0-9]*ms/)
     await expect(page.getByTestId('path-timing')).toContainText(/에서 끝남|더 감/)
 
     // 재생하고 컷을 넘겨도 그리는 칸 자리는 그대로.
+    const where = page.getByTestId('path-where')
+    await expect(where).toHaveText(/ · 0 \/ /)
     await page.getByRole('button', { name: '재생', exact: true }).click()
-    await page.waitForTimeout(150)
+    await expect(where).toHaveText(/ · [1-9]\d* \/ /)
     await page.getByRole('button', { name: '컷 ▶', exact: true }).click()
     expect(await canvas.boundingBox()).toEqual(box)
 

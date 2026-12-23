@@ -196,7 +196,7 @@ test('W74 T02 · 타일 하나를 뒤집어 적용하고 아래 바탕과 재열
   try {
     const { asset, store } = await tilesetSheet(fixture.library)
     await mkdir(fixture.userData)
-    await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({ pythonPath: process.env.AIXEL_TEST_PYTHON }))
+    await writeTestSettings(fixture.userData)
     const readCels = async () => {
       const layer = (await store.readDraft()).document.layers[0]
       if (layer?.kind !== 'pixel') throw new Error('타일 픽셀 레이어를 읽지 못했습니다')
@@ -245,7 +245,6 @@ test('W74 T02 · 타일 하나를 뒤집어 적용하고 아래 바탕과 재열
 })
 
 test('W74 T01a · 옛 이끼 낀 돌벽돌을 한 칸 격자로 다시 그려 버리고 다시 실행해 확정', async () => {
-  test.skip(!process.env.AIXEL_TEST_PYTHON, '재질 견본을 변환할 Python이 필요합니다')
   test.setTimeout(120_000)
   registerBuiltinMethods()
   const fixture = await prepareTaskFixture('재질 견본 시험', onboarding)
@@ -321,7 +320,6 @@ test('W74 T01a · 옛 이끼 낀 돌벽돌을 한 칸 격자로 다시 그려 �
 })
 
 test('W74 T01b · 확정 재질만 골라 타일셋에 넣고 원래 재질 판 유지', async () => {
-  test.skip(!process.env.AIXEL_TEST_PYTHON, '재질 마무리에 Python이 필요합니다')
   test.setTimeout(90_000)
   registerBuiltinMethods()
   const fixture = await prepareTaskFixture('타일 재질 참조 시험')
@@ -358,7 +356,7 @@ test('W74 T01b · 확정 재질만 골라 타일셋에 넣고 원래 재질 판 
     const fake = await prepareFakeAi(resolve(fixture.userData, '..'))
     await fake.setPlan({ loginRequired: true })
     await mkdir(fixture.userData)
-    await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({ agyDraw: false, pythonPath: process.env.AIXEL_TEST_PYTHON }))
+    await writeTestSettings(fixture.userData, { agyDraw: false })
     app = await electron.launch({ ...fixture.launch, env: { ...fixture.launch.env, ...fake.env } })
     const page = await app.firstWindow()
     const button = (name: string) => page.getByRole('button', { name, exact: true })

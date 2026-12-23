@@ -18,7 +18,7 @@ import { BASE_MAP_FILE } from '../../src/core/kinds/tileBaseMap'
 import { baseVariant, type BaseMapFile } from '../../src/shared/tileBaseMap'
 import { emptyTestMap, testMapPiece, testMapPlaces, testMapShape, testMapUpperCount, type TestMapFile } from '../../src/shared/tileTestMap'
 import { STAGE_IPC } from '../../src/shared/stages'
-import { pauseIpc, prepareTaskFixture } from './taskFixture'
+import { pauseIpc, prepareTaskFixture, writeTestSettings } from './taskFixture'
 import { currentStage, expectStepStatus, openStage } from './w82Tabs'
 import { frameFaults } from './frameFaults'
 import { requirePrereqs } from './prereqs'
@@ -226,7 +226,7 @@ test('W82 T2: 누른 자리 → 조각과 쓰인 곳 수, 이 자리만 바꿔 �
     await finish.createDraft(sheet, 'human')
 
     await mkdir(fixture.userData)
-    await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({ agyDraw: false, pythonPath: process.env.AIXEL_TEST_PYTHON }))
+    await writeTestSettings(fixture.userData, { agyDraw: false })
     app = await electron.launch({ ...fixture.launch, env: { ...fixture.launch.env, QUIET_WINDOW: '1' } })
     let page = await app.firstWindow()
     await page.setViewportSize({ width: 1280, height: 720 })
@@ -484,7 +484,7 @@ test('W82 T2: 누른 자리 → 조각과 쓰인 곳 수, 이 자리만 바꿔 �
       // Open the same library from another profile. Only the asset travels with it.
       const profile = join(fixture.userData, 'second')
       await mkdir(profile)
-      await writeFile(join(profile, 'stage-settings.json'), JSON.stringify({ agyDraw: false, pythonPath: process.env.AIXEL_TEST_PYTHON }))
+      await writeTestSettings(profile, { agyDraw: false })
       app = await electron.launch({ args: ['.', `--user-data-dir=${profile}`], env: { ...fixture.launch.env, QUIET_WINDOW: '1' } })
       page = await app.firstWindow()
       await page.setViewportSize({ width: 1280, height: 720 })
