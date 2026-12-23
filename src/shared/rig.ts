@@ -122,7 +122,6 @@ export interface RigLookProblem {
   note: string
 }
 
-/** A finding the person decided to pass (game-workbench `look-accepted.json`). */
 /** A shape name the rig keeps in its ids (`<part>.<name>`): lowercase letters, digits and `_`, up to 32. */
 export const SHAPE_NAME = /^[a-z0-9_]{1,32}$/
 
@@ -141,6 +140,7 @@ export function shapeCopyName(shape: { id: string; name: string }, partId: strin
   }
 }
 
+/** A finding the person decided to pass (game-workbench `look-accepted.json`). */
 export interface RigLookAccepted {
   part: string
   kind: string

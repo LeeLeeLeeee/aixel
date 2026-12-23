@@ -95,7 +95,6 @@ function directionsWithout(doc: PixelDocument, frameId: string): DirectionSet | 
   return { ...rest, drawn, flip, ...(Object.keys(remaining).length && { placements: remaining }) }
 }
 
-/** Inserting at `at` joins the tags of the cut before it (a tag ending right before `at` grows). */
 /** A cut put inside a tag (after its first cut, up to its last) joins it; one put before the tag or right after its end does not. */
 function rangesAfterInsert(ranges: TagRange[], at: number): TagRange[] {
   return ranges.map((r) => {

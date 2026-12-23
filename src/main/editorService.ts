@@ -141,8 +141,8 @@ const TURN_OFF = '돌려 보기(Python)가 이 창에 아직 연결되지 않았
 /**
  * M5: draws the whole figure with `bone` turned by each of `degrees` on top of `rot` (python/rig.py `turn` mode).
  * Answers one canvas-sized 1x PNG per degree, in order. Writes nothing to the library.
+ * `pose` is the shown cut's whole pose in rig motion (null in 06: the setup pose); the bone turns from there.
  */
-/** `pose` is the shown cut's whole pose in rig motion (null in 06: the setup pose); the bone turns from there. */
 export type RigTurner = (req: { document: PixelDocument; layerId: string; bone: string; degrees: number[]; pose: RigPose | null }) => Promise<Uint8Array[]>
 
 /** 07: `기준 e · n(컷 2) · w는 e를 뒤집음` from `document.directions` (direction pictures are pixel cuts), or null. */

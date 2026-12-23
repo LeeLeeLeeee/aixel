@@ -374,16 +374,16 @@ export async function runDirectionParts(prepared: PreparedStageRun, dir: string,
 
 const HELD = /weapon|sword|blade|dagger|axe|pick|spear|staff|bow|club|hammer|mace|gun|rifle|shield|torch|lantern|무기|칼|검|도끼|곡괭이|창|활|방패|등불/i
 
-/**
- * 「w를 e에서 뒤집으면 칼이 반대 손으로 갑니다」 (design 6-6, 알림): the game mirrors flipped directions, so a held
- * item changes hands there. Said for every flip, since an item may be drawn on the arm itself; the confirmed 06's
- * `equip` part, or a part named like a held item, gives the item's name. Never blocks.
- */
 /** The confirmed 06's held item: its `equip` part, or a part named like a held item (sword, torch, 방패…). */
 export function heldPart(layer: RigPartLayer | undefined): RigPartLayer['parts'][number] | undefined {
   return layer?.parts.find(({ id, name, role }) => role === 'equip' || (role !== 'fx' && HELD.test(`${id} ${name}`)))
 }
 
+/**
+ * 「w를 e에서 뒤집으면 칼이 반대 손으로 갑니다」 (design 6-6, 알림): the game mirrors flipped directions, so a held
+ * item changes hands there. Said for every flip, since an item may be drawn on the arm itself; the confirmed 06's
+ * `equip` part, or a part named like a held item, gives the item's name. Never blocks.
+ */
 export async function flipNotice(asset: AssetHandle, doc: PixelDocument, inputs: InputRef[]): Promise<StageCheck | null> {
   const flips = Object.entries(doc.directions?.flip ?? {}) as [Direction, Direction][]
   if (!flips.length) return null

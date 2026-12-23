@@ -452,11 +452,6 @@ export function tilesetComposed(tileset: TilesetSettings, upper: Rgba, lower: Rg
   return { image, original, band: tilesetBoundaryBand(tileset), corrections }
 }
 
-/**
- * W83 E2: the island of a 16-piece tileset painted by its 경계 모양: each piece from `edgeShape` with its 테두리
- * (`edgePiecePixels`), and the band = the 허용 띠 (`edge.band` px each side of the boundary) without the pixels a
- * neighbour touches (the outer ring), so 02 puts everything else back as the app drew it.
- */
 /** The most colours the 위·아래·옆 장식 add to an island, so 02's palette (64 at most) has room for them. */
 export const SIDE_COLOURS = 12
 /** 02's palette limit (`writeTileFitInputs`). */
@@ -502,6 +497,11 @@ function sideColours(pieces: { plain: Uint8ClampedArray; pixels: Uint8ClampedArr
   })
 }
 
+/**
+ * W83 E2: the island of a 16-piece tileset painted by its 경계 모양: each piece from `edgeShape` with its 테두리
+ * (`edgePiecePixels`), and the band = the 허용 띠 (`edge.band` px each side of the boundary) without the pixels a
+ * neighbour touches (the outer ring), so 02 puts everything else back as the app drew it.
+ */
 function edgeComposed(tileset: TilesetSettings, upper: Rgba, lower: Rgba, edge: TileEdgeRun, taken: readonly string[]): {
   image: Rgba; original: Rgba; band: Uint8Array; corrections: number[]
 } {

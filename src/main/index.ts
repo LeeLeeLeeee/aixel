@@ -89,7 +89,6 @@ app.on('will-quit', () => {
   void stopAiServer()
 })
 
-// Pixel editor (M1).
 import { registerEditorIpc } from './editor'
 void app.whenReady().then(registerEditorIpc)
 import { registerPaintEditorIpc } from './paintEditor'
@@ -175,30 +174,24 @@ app.on('before-quit', (event) => {
 })
 app.once('quit', () => { for (const watchdog of quitWatchdogs) clearTimeout(watchdog) })
 
-// Character stages (M2).
 import { registerStageIpc } from './stages'
 void app.whenReady().then(registerStageIpc)
 
-// 옵션 확인 (W108).
 import { registerOptionLabIpc } from './optionLabIpc'
 void app.whenReady().then(registerOptionLabIpc)
 
 import { registerErrorsIpc } from './errorsIpc'
 void app.whenReady().then(registerErrorsIpc)
 
-// 게임에 보내기 (M3).
 import { registerExportIpc } from './exports'
 void app.whenReady().then(registerExportIpc)
 
-// 동작 단계 (M4).
 import { registerMotionsIpc } from './motions'
 void app.whenReady().then(registerMotionsIpc)
 
-// 라이브러리 정리 (M7a).
 import { registerCleanupIpc } from './cleanup'
 void app.whenReady().then(registerCleanupIpc)
 
-// M33b 미리 보기 무대.
 import { registerEffectStageIpc } from './effectStage'
 void app.whenReady().then(registerEffectStageIpc)
 import { registerEffectPathIpc } from './effectPaths'

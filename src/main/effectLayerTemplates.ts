@@ -11,7 +11,6 @@ async function reply<T>(root: string, work: (lib: Library) => Promise<T>): Promi
   }
 }
 
-/** M38 이펙트 템플릿. */
 export function registerEffectTemplateIpc(): void {
   ipcMain.handle(T.list, (_e, root: string) => reply(root, listEffectTemplates))
   ipcMain.handle(T.saveFrom, (_e, root: string, input: { assetId: string; name: string }) => reply(root, (lib) => saveEffectTemplateFrom(lib, input)))

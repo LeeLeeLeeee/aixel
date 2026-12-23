@@ -80,9 +80,9 @@ export interface MotionSettings {
   replaces?: string
 }
 
-/** The plan kind a motion's 기준 그림 is looked up by: an AI-planned motion of a rig character builds on 부위. */
 /** A motion made before poses came first, or by turning 부위: its cuts stay, and new ones start in 「자세 정하기」 (W166). */
 export const needsPose = (settings: Pick<MotionSettings, 'aiPlan' | 'plan'>): boolean => settings.aiPlan ? !settings.aiPlan.pose : settings.plan.kind === 'rig'
+/** The plan kind a motion's 기준 그림 is looked up by: an AI-planned motion of a rig character builds on 부위. */
 export const motionSourceKind = (settings: Pick<MotionSettings, 'plan' | 'aiPlan'>): MotionKind => settings.aiPlan ? settings.aiPlan.basis ?? 'rig' : settings.plan.kind
 
 export const motionStageId = (id: string): string => `motion-${id}`

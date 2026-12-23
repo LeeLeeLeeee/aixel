@@ -89,7 +89,6 @@ const round1 = (n: number): number => Math.round(n * 10) / 10
 const nearestStep = (ratio: number): number => STEPS.reduce((best, step) => Math.abs(step / 100 - ratio) < Math.abs(best / 100 - ratio) ? step : best)
 const FACE_WORD = { front: '앞', back: '뒤', side: '옆' } as const
 
-/** 「왼 위팔 50% · 옆」: a group as the screen says it. */
 /**
  * 5-5: a part needs a new shape in a cut when its screen length moved 2 cells from the rest pose, another side shows,
  * or it is end-on (under 2 cells) in only one of the two. Rounding to the same step does not cancel it.
@@ -98,6 +97,7 @@ export function needsShape(rest: { cells: number; face: string }, now: { cells: 
   return Math.abs(now.cells - rest.cells) >= NEW_SHAPE_CELLS || rest.face !== now.face || (rest.cells < END_ON_CELLS) !== (now.cells < END_ON_CELLS)
 }
 
+/** 「왼 위팔 50% · 옆」: a group as the screen says it. */
 export function shortLabel(group: Pick<ShortGroup, 'bone' | 'step' | 'face' | 'endOn' | 'wheel' | 'part' | 'reveal'>, names?: PartNames): string {
   if (group.reveal) return `${partLabel(group.part, names)} · 드러남`
   if (group.wheel) return `${partLabel(group.bone, names)} 무늬 ${group.wheel.phase + 1} · ${Math.round(group.wheel.degrees)}°`

@@ -217,7 +217,6 @@ export interface StageContext {
   id: PixelCharacterBaseStage | RigStageId | typeof DIRECTIONS_STAGE | typeof MANNEQUIN_STAGE | KindStageId | TileKindStageId | DirectionPartsStageId
 }
 
-/** M10f `08-parts-<dir>`. */
 export type DirectionPartsStageId = `08-parts-${string}`
 export const isDirectionParts = (id: string): id is DirectionPartsStageId => partsStageDirection(id) !== null
 /** 06 or a direction's 08: a rig-part document cut from one picture (the same editor, checks and tools). */

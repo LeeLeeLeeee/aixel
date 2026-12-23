@@ -148,7 +148,6 @@ export function frontHeldArm(plan: RigMotionPlan, skeleton: ArmSkeleton, parts: 
   return { ...plan, poses }
 }
 
-/** What the motion screen shows: the arm, whether the app guessed it, and the held item's name when known. */
 /**
  * Whether a motion keeps the held arm still: a basic motion made from a 동작 틀 that holds it (걷기, 뛰기, W55b 대기)
  * with its keys not edited by hand. An attack or one keyed by hand moves that arm on purpose (M51 리뷰 2). W56b: a
@@ -157,6 +156,7 @@ export function frontHeldArm(plan: RigMotionPlan, skeleton: ArmSkeleton, parts: 
 export const holdsArmIn = (doc: MotionDoc): boolean =>
   !!doc.from && templateById(doc.from.template, doc.from.version)?.holdArm === true && followsValues(doc, false)
 
+/** What the motion screen shows: the arm, whether the app guessed it, and the held item's name when known. */
 export interface HeldArmChoice {
   arm: HeldArm
   guessed: boolean

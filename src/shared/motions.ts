@@ -428,7 +428,6 @@ export interface RigMotionIssue {
 
 const LEGACY_PICTURE_RULES = new Set(['outline', 'placement', 'height', 'shape', 'joints', 'rigid', 'turned', 'keep', 'clean', 'palette', 'jitter', 'mass', 'same'])
 
-/** Missing provenance in older results is classified conservatively, especially for the shared ground rule. */
 /** 2판 2-2: what a picture review report said 「아니요」 to (either look), in its own words; null when both said 예. */
 export function reviewNoWords(report: string): string | null {
   const said = new Set<string>()
@@ -450,6 +449,7 @@ export type MotionReviewIssue = {
   note: string
 }
 
+/** Missing provenance in older results is classified conservatively, especially for the shared ground rule. */
 export function isPictureRigIssue(issue: RigMotionIssue): boolean {
   if (issue.check !== undefined) return issue.check === 'drawn'
   // Old drawn ground results have no air guidance; the plan result always adds it or describes a touch.
@@ -620,7 +620,6 @@ export interface MotionView extends MotionSummary {
     cutNotes: string[][]
     /** The plan check's failures that stop building (reach, ground). */
     blocks: string[]
-    /** M10e 「새로 그릴 모양」. */
     shapes: ShortShapeView[]
     conflicts: ModelMotionConflict[]
     /** W56a: made from a 기본 동작 with its values only: the app builds it at once and the 자세 검토 only notes after. */

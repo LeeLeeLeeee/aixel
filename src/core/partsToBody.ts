@@ -91,10 +91,10 @@ export async function initialCharacterView(asset: AssetHandle, touch?: PixelDocu
   return picked === null ? view : { ...view, elevation: picked }
 }
 
-/** Why 「부위로 몸 틀 초안 만들기」 cannot start for this character now, or null (design 1-1). */
 /** 2판 2-12: the words `partsSourceProblem` gives a character whose 05 was jointed from the 모형. */
 export const FROM_MODEL_WHY = '이 캐릭터는 모형에서 관절을 채웠습니다. 모형 단계의 「모형 맞추기」에서 「이 캐릭터용 몸 틀 만들기」를 눌러 주세요'
 
+/** Why 「부위로 몸 틀 초안 만들기」 cannot start for this character now, or null (design 1-1). */
 export async function partsSourceProblem(asset: AssetHandle): Promise<string | null> {
   const { meta } = asset
   if (meta.kind !== 'character' || meta.method !== 'pixel' || !meta.partRig) return '부위로 움직이는 픽셀 캐릭터만 부위로 몸 틀을 만듭니다'

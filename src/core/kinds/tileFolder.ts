@@ -63,9 +63,9 @@ export const CARRIED_REFERENCE_LAYERS = ['swatch', DIRECT_MATERIAL] as const
  * - `box-wall` (W95): 「상자 안」 wall sets. No fit: 02 composes the 12 pieces × 4 variants atlas from the confirmed material
  *   in the material's own colours (`python/box_wall.py`); every cell opaque. 03 maps to the palette, the first palette
  *   step of this kind.
+ * - `box-door` (W96): a door set's atlas, composed at 02 from the wall set and the leaf material (`python/box_door.py`).
  * No outline checks or outline cleanup for any of these (game-workbench skips them for these kinds).
  */
-/** `box-door` (W96): a door set's atlas, composed at 02 from the wall set and the leaf material (`python/box_door.py`). */
 export type TilePictureFit = 'tile' | 'island' | 'wall' | 'box-wall' | 'box-door'
 
 /** Empty or described lower side. A pinned material is supplied as a picture instead. */
@@ -77,9 +77,9 @@ export type TilesetLowerSide = { source: 'words'; description: string; opaque?: 
  */
 export type TileEdgeSpec = TileEdgeValues & { brush: Record<string, string>; band: number }
 
-/** A box wall's spec carries its shape and cell size only: the material and the floor arrive as pictures. */
 /** W96: a door set's spec: its cell and states; the wall atlas, the leaf and the floor arrive as pictures. */
 type DoorStageSpec = Pick<DoorSettings, 'view' | 'tileSize' | 'states'> & { directArt?: true }
+/** A box wall's spec carries its shape and cell size only: the material and the floor arrive as pictures. */
 type WallStageSpec = Omit<Extract<WallSettings, { view: 'quarter' }>, 'actor'> | Omit<FrontWallSettings, 'actor'>
   | (Pick<BoxWallSettings, 'view' | 'shape' | 'tileSize' | 'variants'> & { directArt?: true })
 
