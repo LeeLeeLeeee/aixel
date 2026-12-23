@@ -391,7 +391,7 @@ export async function tileMotionPictureJob(target: StageTarget, draftHash: strin
   const what = choice.source === 'words' ? choice.description : `${SIDE_WORDS[motion.side]} 재질`
   const text = [
     prompt.trim() || `${what}이(가) 흐르는 모습의 무늬`,
-    `reference-01.png는 이 타일셋의 섬 그림입니다. ${SIDE_WORDS[motion.side]} 재질(${what})의 색과 결을 맞춥니다.`,
+    `scene.png는 이 타일셋의 섬 그림입니다. ${SIDE_WORDS[motion.side]} 재질(${what})의 색과 결을 맞춥니다.`,
     '네 변이 모두 이어지게 그립니다. 위아래와 좌우로 이어 붙여도 이음새가 보이지 않아야 합니다.'
   ].join('\n').slice(0, 2000)
   return { layered, base, palette: document.palette, request: { layerId: 'motion', part: 'pattern', prompt: text, count: 1 } }

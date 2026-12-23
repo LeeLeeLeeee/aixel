@@ -1,7 +1,6 @@
 import { listRigConfigurations, switchRigConfiguration } from '../core/stages/rigConfigurations'
 import { runService } from './runner/service'
 import { isBoxWall } from '../shared/tileKinds'
-import { CodedError } from '../core/errorCauses'
 import { libraryExitSets } from '../core/kinds/exitSets'
 import { captureError, handleErrorIpc } from './errorJournal'
 import { readPendingTiles, savePendingTiles } from '../core/stages/pendingTiles'
@@ -19,7 +18,7 @@ import { confirmDesignTask, previewDesign, previewKindDesign } from '../core/sta
 import { actDesignRedraw, readDesignRedraw, readDesignReference } from '../core/stages/designRedraw'
 import { actPixelTask, confirmPixelTask, requestTaskCleanupAdvice } from '../core/stages/taskCleanup'
 import { hasSavedBlocks } from '../core/stages/blocks'
-import { codexCleanupJudge } from './runner/runner'
+import { codexCleanupJudge, runDirect } from './runner/runner'
 import { confirmPoseTask, poseStages, preparePose, previewPoseKeep } from '../core/stages/poseTaskWork'
 import { readCharacterTasks, restoreVersionAsDraft } from '../core/stages/characterTasks'
 import { addDesignRender, addErasedCandidate, listStagesReadOnly, openStageReadOnly, unpickCandidate } from '../core/stages/state'
@@ -53,7 +52,8 @@ import {
 import { modelProblem, RUN_TOOLS, type AnyRunView, type PixelLogicalSize, type RunAcceptRequest, type RunActResult, type RunResult, type RunStartRequest, type RunView } from '../shared/runs'
 import type { DirectionSetName } from '../shared/rig'
 import { RIG_CONFIGURATIONS_IPC, STAGE_SETUP_IPC, type AixelStageSetupApi, type StageSettings, type StageSettingsView } from '../shared/stageSetup'
-import { findTool, listAccounts, toolEnv, withAccount } from './runner/executable'
+import { listAccounts } from './runner/executable'
+import { pixelizationChoice } from '../shared/styles'
 import { resizeLayerPicture } from '../core/layerPictureSize'
 import { applyLayerPicture, drawLayerPictures, layerPictureReference, pictureLayer } from '../core/ai/layerPictures'
 import { currentLayerPictureRun, layerPictureRunIdPattern, newLayerPictureRunId, readLayerPictureRuns, saveLayerPictureRun, verifyLayerPictureSelection } from '../core/ai/layerPictureRuns'
@@ -374,17 +374,6 @@ async function taskResult(target: AssetTarget, operation: () => Promise<Characte
   }
 }
 
-async function layerPictureTool(account: string | null) {
-  try {
-    const located = await findTool('codex')
-    if ('problem' in located) throw new CodedError(located.problem, located.code)
-    return { located, env: withAccount('codex', account, await toolEnv(located.path)) }
-  } catch (error) {
-    captureError(error, { target: { tool: 'codex', account: account ?? undefined } })
-    throw error
-  }
-}
-
 export function registerStageIpc(): void {
   handleErrorIpc(STAGE_IPC.designReference, '고른 시안 불러오기', 'read-failed',
     async (event, target: Pick<StageTarget, 'root' | 'assetId'> & { stageId?: string }) => {
@@ -573,11 +562,11 @@ export function registerStageIpc(): void {
       try {
         abort.signal.throwIfAborted()
         const options = await getSettings()
-        const { located, env } = await layerPictureTool(options.runDefaults.codex.account)
+        const worker = { type: 'cli' as const, choice: pixelizationChoice('codex', options.runDefaults) }
         const pictures = await drawLayerPictures(app.getPath('temp'), layered, await framePng(asset, document), document.palette, request, {
           resourceRoot: app.getAppPath(), pythonPath: options.pythonPath,
           layerReference: reference ? await asset.blobs.get(reference) : undefined,
-          env: { ...env, AIXEL_CODEX_EXECUTABLE: located.path }, signal: abort.signal
+          worker, draw: (folder, run) => runDirect(worker.choice, folder, abort.signal, run), signal: abort.signal
         })
         abort.signal.throwIfAborted()
         result = { ...pictures, status: 'success' }
@@ -930,9 +919,10 @@ export function registerStageIpc(): void {
     try {
       const { layered, base, palette, request } = await tileMotionPictureJob(target, hash, prompt)
       const options = await getSettings()
-      const { located, env } = await layerPictureTool(options.runDefaults.codex.account)
+      const worker = { type: 'cli' as const, choice: pixelizationChoice('codex', options.runDefaults) }
       const result = await drawLayerPictures(app.getPath('temp'), layered, base, palette, request, {
-        resourceRoot: app.getAppPath(), pythonPath: options.pythonPath, env: { ...env, AIXEL_CODEX_EXECUTABLE: located.path }
+        resourceRoot: app.getAppPath(), pythonPath: options.pythonPath,
+        worker, draw: (folder, run) => runDirect(worker.choice, folder, new AbortController().signal, run)
       })
       return { ok: true, ...result }
     } catch (error) {

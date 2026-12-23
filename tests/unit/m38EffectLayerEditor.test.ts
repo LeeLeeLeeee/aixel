@@ -83,14 +83,3 @@ describe('M38 E2 이펙트 레이어 편집 모델', () => {
     expect(layeredProblems(edit.doc, { kind: 'effect' })).toEqual([])
   })
 })
-
-describe('M38 E2 이펙트 레이어 그림 요청', () => {
-  it('요청 글은 바탕 대신 빈 캔버스와 기준점을 알림', async () => {
-    const { layerPicturePrompt } = await import('../../src/core/ai/layerPictures')
-    const doc = circle()
-    const prompt = layerPicturePrompt(doc, { layerId: 'rune', part: 'picture', count: 4, prompt: '룬 문양' }, ['#ffffff'])
-    expect(prompt).toContain('비어 있는 이펙트 캔버스')
-    expect(prompt).toContain('(40, 20)')
-    expect(prompt).not.toContain('바탕 그림입니다')
-  })
-})

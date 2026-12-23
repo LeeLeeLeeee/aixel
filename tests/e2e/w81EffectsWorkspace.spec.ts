@@ -847,7 +847,7 @@ test('레이어 이펙트에서 시간 막대를 저장하고 고른 컷만 칠�
       defaultTool: 'codex', agyDraw: false, pythonPath: process.env.AIXEL_TEST_PYTHON
     }))
     await writeFile(join(bin, 'codex'), [
-      '#!/bin/sh', 'mkdir -p out', 'cp reference-03-layer.png out/candidate-1.png',
+      '#!/bin/sh', 'mkdir -p out', 'cp base.png out/cut-1.png',
       'printf \'%s\\n\' \'{"type":"turn.completed"}\''
     ].join('\n') + '\n', { mode: 0o755 })
     const app = await electron.launch({

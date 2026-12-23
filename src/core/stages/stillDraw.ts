@@ -35,7 +35,7 @@ export interface Still {
   guide?: Rgba
 }
 export interface StillJob {
-  /** An empty canvas when `design` is given. */
+  /** Empty when `design` is given, and for a picture made from its request alone. */
   base: Rgba
   /** The 시안 PNG a first picture is painted from. */
   design?: Uint8Array
@@ -90,7 +90,7 @@ export async function prepareStills(folder: string, job: StillJob, tools: Tools 
   const words = await readWords(tools.resourceRoot, 'still-direct.md')
   const command = lookCommand({ ...tools, pythonPath: tools.pythonPath ?? 'python3' }, folder, 'direct_look', tools.worker)
   const codex = tools.worker.type === 'cli' && tools.worker.choice.tool === 'codex'
-  const prompt = `${told.request}\n\n${fill(words[big ? '본문' : '첫 그림'], {
+  const prompt = `${told.request}\n\n${fill(words[big ? '본문' : job.design ? '첫 그림' : '새 그림'], {
     width: String(job.base.width), height: String(job.base.height), base: told.base ?? '',
     zoom: String(big?.zoom), left: String(big?.box.left), right: String(big?.box.right), top: String(big?.box.top), bottom: String(big?.box.bottom),
     colors: `${job.palette ? 'palette.json에 쓸 수 있는 색이 모두 있습니다. 이 가운데' : '시안에서 재질마다 대표색을 골라'} ${job.maxColors ?? 24}색까지만 씁니다.`,
@@ -102,7 +102,7 @@ export async function prepareStills(folder: string, job: StillJob, tools: Tools 
   })}`
   await writeFile(join(folder, 'prompt.txt'), prompt)
   return {
-    prompt, direct: true as const, write: true, command, images: codex ? [join(folder, big ? 'base-big.png' : 'design.png')] : undefined,
+    prompt, direct: true as const, write: true, command, images: codex ? [join(folder, big ? 'base-big.png' : job.design ? 'design.png' : 'pose-1.png')] : undefined,
     async followUp() {
       const wrong = wrongLines(await measureStills(folder, job, tools))
       return wrong ? fill(words['고쳐 그리기'], { wrong }) : null
