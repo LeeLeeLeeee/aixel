@@ -384,17 +384,6 @@ export function resetFrameOrder(doc: PixelDocument, layerId: string, frameId: st
   return layerChange(doc, index, { ...layer, frames, ...(poses ? { poses } : {}) })
 }
 
-/** Which ramps a part may use. */
-export function setPartRamps(doc: PixelDocument, layerId: string, partId: string, ramps: string[]): EditChange[] {
-  const { index, layer } = rigLayerAt(doc, layerId)
-  partOf(layer, partId)
-  const known = new Set((doc.ramps ?? []).map((r) => r.name))
-  const unknown = ramps.filter((r) => !known.has(r))
-  if (unknown.length > 0) throw new Error(`없는 램프: ${unknown.join(', ')}`)
-  const parts = layer.parts.map((p) => (p.id === partId ? { ...p, ramps: [...ramps] } : p))
-  return layerChange(doc, index, { ...layer, parts })
-}
-
 // ── 한 컷의 자리 ─────────────────────────────────────────────
 
 export interface PlacementValue {
@@ -738,15 +727,6 @@ export function duplicateShape(doc: PixelDocument, layerId: string, shapeId: str
   delete copy.touched
   delete copy.hidden
   return { changes: layerChange(doc, index, { ...layer, shapes: [...layer.shapes, copy] }), shapeId: id }
-}
-
-/** Shown name only; the id stays, so placements keep pointing at it. */
-export function renameShape(doc: PixelDocument, layerId: string, shapeId: string, name: string): EditChange[] {
-  const { index, layer } = rigLayerAt(doc, layerId)
-  shapeOf(layer, shapeId)
-  const clean = name.trim()
-  if (!clean) throw new Error('모양 이름이 비어 있습니다')
-  return layerChange(doc, index, { ...layer, shapes: layer.shapes.map((s) => (s.id === shapeId ? { ...s, name: clean } : s)) })
 }
 
 /** Why a shape cannot be deleted, or null. */

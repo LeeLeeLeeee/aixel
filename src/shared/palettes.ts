@@ -108,8 +108,6 @@ export interface AixelPalettesApi {
   /** Opens a .gpl save dialog and returns the saved path, or null when canceled. */
   exportGpl(root: string, paletteId: string): Promise<PaletteReply<string | null>>
   remove(root: string, paletteId: string): Promise<PaletteReply<PaletteDeleteResult>>
-  /** Null when the asset has no saved palette. */
-  assetPalette(root: string, assetId: string): Promise<PaletteReply<AssetPaletteState | null>>
 }
 
 export const PALETTE_IPC = {
@@ -121,6 +119,5 @@ export const PALETTE_IPC = {
   previewSave: 'palettes:preview-save',
   save: 'palettes:save',
   exportGpl: 'palettes:export-gpl',
-  remove: 'palettes:remove',
-  assetPalette: 'palettes:asset-palette'
+  remove: 'palettes:remove'
 } as const

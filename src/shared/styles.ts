@@ -148,8 +148,6 @@ export interface AixelStyleStorageApi {
   assetImages(root: string): Promise<StyleReply<StyleAssetImage[]>>
   copyAssetImage(root: string, target: StyleTarget, source: InputVersionRef): Promise<StyleReply<StyleImageRef>>
   gameStyle(root: string, gameId: string): Promise<StyleReply<StyleRef | null>>
-  assetSnapshot(root: string, assetId: string, snapshotId?: string): Promise<StyleReply<AssetStyleSnapshot | null>>
-  assetImage(root: string, assetId: string, snapshotId: string, hash: string): Promise<StyleReply<string>>
 }
 
 export interface StyleInferenceInput {
@@ -285,8 +283,6 @@ export const STYLE_IPC = {
   assetImages: 'styles:asset-images',
   copyAssetImage: 'styles:copy-asset-image',
   gameStyle: 'styles:game-style',
-  assetSnapshot: 'styles:asset-snapshot',
-  assetImage: 'styles:asset-image',
   pixelizeProgress: 'styles:pixelize-progress',
   ...STYLE_RUN_IPC
 } as const satisfies Record<keyof AixelStylesApi | 'pixelizeProgress', string>

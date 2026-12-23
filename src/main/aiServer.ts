@@ -1,4 +1,4 @@
-import { KeyRing, type KeyGrant, type RunKey } from '../core/ai/keys'
+import { KeyRing, type RunKey } from '../core/ai/keys'
 import { startAiHttpServer, type AiHttpServer } from '../core/ai/mcp'
 import { isMotionStage } from '../shared/motions'
 import { rigBuilderFor } from './rigBuilder'
@@ -40,10 +40,6 @@ export function aiKeys(): KeyRing {
 /** Who hears about refused tool calls (the run launcher keeps them in the run record). */
 export function onAiToolError(listener: (key: RunKey, tool: string, message: string) => void): void {
   toolErrors = listener
-}
-
-export function issueRunKey(grant: KeyGrant): RunKey {
-  return keys.issue(grant)
 }
 
 export function revokeRun(runId: string): Promise<number> {

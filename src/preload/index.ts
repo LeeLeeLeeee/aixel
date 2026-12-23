@@ -289,8 +289,6 @@ const motionsApi: AixelMotionsApi = {
   list: (target) => ipcRenderer.invoke(MOTIONS_IPC.list, target),
   open: (target) => ipcRenderer.invoke(MOTIONS_IPC.open, target),
   create: (target, request) => ipcRenderer.invoke(MOTIONS_IPC.create, target, request),
-  rigPlanBones: (target, sourceVersion) => ipcRenderer.invoke(MOTIONS_IPC.rigPlanBones, target, sourceVersion),
-  removedModelCuts: (target, version, latest) => ipcRenderer.invoke(MOTIONS_IPC.removedModelCuts, target, version, latest),
   plan: (target, plan) => ipcRenderer.invoke(MOTIONS_IPC.plan, target, plan),
   rebase: (target) => ipcRenderer.invoke(MOTIONS_IPC.rebase, target),
   keep: (target) => ipcRenderer.invoke(MOTIONS_IPC.keep, target),
@@ -302,8 +300,6 @@ const motionsApi: AixelMotionsApi = {
   confirm: (target, hash, leavePictureIssues, reason) => ipcRenderer.invoke(MOTIONS_IPC.confirm, target, hash, leavePictureIssues, reason),
   pose: (target, action) => ipcRenderer.invoke(MOTIONS_IPC.pose, target, action),
   fromModel: (target, request) => ipcRenderer.invoke(MOTIONS_IPC.fromModel, target, request),
-  takeModel: (target, choices, skipCutCleanup) => ipcRenderer.invoke(MOTIONS_IPC.takeModel, target, choices, skipCutCleanup),
-  attachShort: (target, skipCutCleanup) => ipcRenderer.invoke(MOTIONS_IPC.attachShort, target, skipCutCleanup),
   buildPastReview: async (target, runId, seenDraftHash, skipCutCleanup, onProgress) => {
     const channel = MOTIONS_IPC.buildPastReviewProgress
     const handler = (_event: Electron.IpcRendererEvent, stage: StageTarget, reviewedRunId: string, phase: string): void => {
@@ -434,8 +430,7 @@ const palettesApi: AixelPalettesApi = {
   previewSave: (root, paletteId, edit) => ipcRenderer.invoke(PALETTE_IPC.previewSave, root, paletteId, edit),
   save: (root, paletteId, edit) => ipcRenderer.invoke(PALETTE_IPC.save, root, paletteId, edit),
   exportGpl: (root, paletteId) => ipcRenderer.invoke(PALETTE_IPC.exportGpl, root, paletteId),
-  remove: (root, paletteId) => ipcRenderer.invoke(PALETTE_IPC.remove, root, paletteId),
-  assetPalette: (root, assetId) => ipcRenderer.invoke(PALETTE_IPC.assetPalette, root, assetId)
+  remove: (root, paletteId) => ipcRenderer.invoke(PALETTE_IPC.remove, root, paletteId)
 }
 
 contextBridge.exposeInMainWorld('aixelPalettes', palettesApi)
@@ -462,8 +457,6 @@ const stylesApi: AixelStylesApi = {
   assetImages: (...args) => ipcRenderer.invoke(STYLE_IPC.assetImages, ...args),
   copyAssetImage: (...args) => ipcRenderer.invoke(STYLE_IPC.copyAssetImage, ...args),
   gameStyle: (...args) => ipcRenderer.invoke(STYLE_IPC.gameStyle, ...args),
-  assetSnapshot: (...args) => ipcRenderer.invoke(STYLE_IPC.assetSnapshot, ...args),
-  assetImage: (...args) => ipcRenderer.invoke(STYLE_IPC.assetImage, ...args),
   infer: (...args) => ipcRenderer.invoke(STYLE_IPC.infer, ...args),
   cancelInfer: (...args) => ipcRenderer.invoke(STYLE_IPC.cancelInfer, ...args),
   test: (...args) => ipcRenderer.invoke(STYLE_IPC.test, ...args),

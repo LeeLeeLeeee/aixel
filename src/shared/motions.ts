@@ -628,13 +628,6 @@ export interface MotionView extends MotionSummary {
   }
 }
 
-export interface RigPlanBone {
-  id: string
-  parent: string | null
-  label: string
-  part: { id: string; shapes: { id: string; name: string }[] } | null
-}
-
 export interface MotionAction {
   target: StageTarget
   label: string
@@ -643,23 +636,17 @@ export interface MotionAction {
 
 export const MOTIONS_IPC = {
   actions: 'motions:actions', actionsChanged: 'motions:actions-changed',
-  rigPlanBones: 'motions:rig-plan-bones',
-  removedModelCuts: 'motions:removed-model-cuts',
   importSources: 'motions:import-sources', importPreview: 'motions:import-preview', importFrames: 'motions:import-frames',
   list: 'motions:list', open: 'motions:open', create: 'motions:create',
   group: 'motions:group', reviewGroup: 'motions:reviewGroup', confirmGroup: 'motions:confirmGroup',
   fixPalette: 'motions:fixPalette', keepCut: 'motions:keepCut', plan: 'motions:plan', rebase: 'motions:rebase', keep: 'motions:keep', confirm: 'motions:confirm',
-  pose: 'motions:pose', fromModel: 'motions:from-model', takeModel: 'motions:take-model', buildPastReview: 'motions:build-past-review',
+  pose: 'motions:pose', fromModel: 'motions:from-model', buildPastReview: 'motions:build-past-review',
   buildPastReviewProgress: 'motions:build-past-review-progress',
-  attachShort: 'motions:attach-short',
   resumePick: 'motions:resume-pick', discardDraft: 'motions:discard-draft', readRedoDrafts: 'motions:read-redo-drafts', saveRedoDraft: 'motions:save-redo-draft',
   setGoal: 'motions:set-goal', heldArm: 'motions:held-arm', chooseHand: 'motions:choose-hand',
   stopPick: 'motions:stop-pick',
   editPlan: 'motions:edit-plan', widenPlan: 'motions:widen-plan'
 } as const
-
-/** 「새 판 받기」: the conflicts left to choose (nothing changed then), or the changed view and what changed. */
-export type TakeModelAnswer = { conflicts: ModelMotionConflict[]; changes: string[]; view: MotionView }
 
 type AssetTarget = Omit<StageTarget, 'stageId'>
 
@@ -699,8 +686,6 @@ export interface AixelMotionsApi {
   list(target: AssetTarget): Promise<MotionList>
   open(target: StageTarget): Promise<MotionView>
   create(target: AssetTarget, request: MotionRequest): Promise<MotionView>
-  rigPlanBones(target: StageTarget, sourceVersion: number): Promise<RigPlanBone[]>
-  removedModelCuts(target: StageTarget, version: number, latest: number): Promise<number>
   plan(target: StageTarget, plan: MotionPlan): Promise<MotionView>
   rebase(target: StageTarget): Promise<MotionView>
   keep(target: StageTarget): Promise<MotionView>
@@ -713,11 +698,8 @@ export interface AixelMotionsApi {
   confirm(target: StageTarget, seenHash: string, leavePictureIssues?: boolean, reason?: string): Promise<MotionView>
   pose(target: AssetTarget, action: import('./motionPose').PoseAction): Promise<import('./motionPose').PoseSession>
   fromModel(target: AssetTarget, request: ModelMotionRequest): Promise<MotionView>
-  takeModel(target: StageTarget, choices: ModelMotionChoice[], skipCutCleanup?: boolean): Promise<TakeModelAnswer>
   /** 「그래도 짓기」 (app screen only): builds the rig cuts past the rejected pose review `runId`. */
   buildPastReview(target: StageTarget, runId: string, seenDraftHash: string | null, skipCutCleanup?: boolean, onProgress?: (phase: string) => void): Promise<MotionView>
-  /** M10e 「모양 붙여 다시 짓기」: makes the missing new shapes, attaches every group and builds their cuts again. */
-  attachShort(target: StageTarget, skipCutCleanup?: boolean): Promise<MotionView>
   /** M11d-2 리뷰 1 「이어서 짓기」: goes on with the press `name` (its fixed inputs), adding directions whose 08 is new. */
   resumePick(target: AssetTarget, name: string, worker: RunWorker, replan?: PickReplan): Promise<{ job: PickJob; resumed: boolean } | null>
   discardDraft(target: StageTarget): Promise<boolean>

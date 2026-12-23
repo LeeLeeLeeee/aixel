@@ -24,7 +24,7 @@ moveFrame(doc, frameId, toIndex) → EditChange[]
 setFrameDuration(doc, frameId, ms) → EditChange[]        // 1–60000ms 정수
 setFrameDurations(doc, Record<frameId, ms>) → EditChange[]
 addTag(doc, { name, from, to, repeat? }) → EditChange[]  // 이름이 겹치면 거절, repeat 0 = 끝없이 반복(게임의 loop)
-renameTag(doc, name, next) / setTagRange(doc, name, from, to) / setTagRepeat(doc, name, repeat) / deleteTag(doc, name)
+renameTag(doc, name, next) / deleteTag(doc, name)
 editTag(doc, name, { name, from, to, repeat })            // 이름, 범위, 반복을 한 바꾸기로
 restoreCut(doc, source: PixelDocument, frameId) → EditChange[]  // 한 컷 되돌리기: 그 컷의 셀과 리그 배치, 시간을 source(확정한 판)대로
 changedCuts(a: PixelDocument, b: PixelDocument) → { changed: string[]; added: string[]; removed: string[]; reordered: boolean }

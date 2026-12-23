@@ -317,11 +317,6 @@ def flat_alpha_counts(alpha, settings):
     return int((need & (alpha != 255)).sum()), int(spill[:, :island_w].sum()), int(spill[:, island_w:].sum()), painted
 
 
-def flat_alpha_holes(alpha, settings):
-    """Empty cells a top-down or side sample needs opaque."""
-    return flat_alpha_counts(alpha, settings)[0]
-
-
 def flat_alpha_code(alpha, settings):
     """W84: the error code of `flat_alpha_detail`'s first line, so the stage's words and the error list's name agree."""
     holes, outside, patch, painted = flat_alpha_counts(alpha, settings)

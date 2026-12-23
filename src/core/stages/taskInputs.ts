@@ -80,8 +80,6 @@ export async function resolveStageSource(asset: AssetHandle, stageId: string, po
   return { touch, model, joints }
 }
 
-export type PoseStageSource = Awaited<ReturnType<typeof resolveStageSource>>
-
 export async function resolvePoseRigInputs(asset: AssetHandle, stageId: string, pose: PoseDraftInputs) {
   const { touch, model, joints } = await resolveStageSource(asset, stageId, pose)
   const fit = model && mannequinLayer(model.document)?.layer.mannequin

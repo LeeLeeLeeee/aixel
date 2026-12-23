@@ -607,8 +607,6 @@ export function bakeLayeredEffect(made: LayeredDoc, sources: SampleSources, colo
   return { failure, effect, files, sheets, valueLayers, adjusted, recolored, resolved, emptyLayers, issues, notes, colors, palette }
 }
 
-export type LayeredEffectBake = ReturnType<typeof bakeLayeredEffect>
-
 /**
  * Every opaque colour of the baked PNGs and every `#rrggbb` the effect's value layers name, lower case, sorted. A
  * palette needs 2 colours: a one-colour effect (the 마법진 template's light) gets an unused black or white beside it.

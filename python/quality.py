@@ -63,29 +63,6 @@ def outline_mix(img, line):
     return int((o & inside).sum()), int(o.sum())
 
 
-def value_range(img, line):
-    """5th and 95th percentile brightness (0-1) of the opaque non-outline cells, None when there are none."""
-    k = colour_keys(img)
-    cells = img[(k >= 0) & (k != line_key(line))][:, :3] / 255.0 @ LUMA
-    if not len(cells):
-        return None
-    return round(float(np.percentile(cells, 5)), 2), round(float(np.percentile(cells, 95)), 2)
-
-
-def thin_parts(img):
-    """Share of opaque cells in no fully opaque 2x2 block."""
-    op = img[..., 3] > 0
-    if not op.any():
-        return 0.0
-    block = op[:-1, :-1] & op[1:, :-1] & op[:-1, 1:] & op[1:, 1:]
-    kept = np.zeros_like(op)
-    kept[:-1, :-1] |= block
-    kept[1:, :-1] |= block
-    kept[:-1, 1:] |= block
-    kept[1:, 1:] |= block
-    return round(float((op & ~kept).sum() / op.sum()), 3)
-
-
 def cells_of(mask):
     """[[x, y], …] of a mask's cells, row by row, the first CELLS_MAX."""
     return [[int(x), int(y)] for y, x in np.argwhere(mask)[:CELLS_MAX]]

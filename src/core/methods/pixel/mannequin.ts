@@ -494,10 +494,3 @@ export async function modelPreview(doc: PixelDocument, ctx: MethodContext): Prom
 export function guidePng(fit: MannequinFit, pose: MannequinPose, width: number, height: number, options: GuideOptions): Buffer {
   return encodePng(guideImage(fit, pose, width, height, options))
 }
-
-/** `3칸` style for a joint shift's longest axis, for history lines. */
-export function shiftText(shift: Vec3 | null): string {
-  if (!shift) return '0'
-  return `(${numberText(shift.x)}, ${numberText(shift.y)}, ${numberText(shift.z)})`
-}
-

@@ -16,7 +16,7 @@ import { PROP_FINISH_STAGE, PROP_STATES_STAGE } from '../shared/kinds'
 import { pngUrl } from '../core/stages/pictures'
 import {
   createStyleDraft, discardStyleDraft, duplicateStyle, listStyleDrafts, listStyleTests, listStyles,
-  publishStyleDraft, putStyleImages, readAssetStyleImage, readAssetStyleSnapshot, readStyle, readStyleImage,
+  publishStyleDraft, putStyleImages, readStyle, readStyleImage,
   removeStyle, removeStyleTest, saveStyle, saveStyleDraft, styleUsage
 } from '../core/styles'
 
@@ -179,10 +179,6 @@ export function registerStyleIpc(): void {
   handleErrorIpc(STYLE_IPC.copyAssetImage, '스타일 저장', 'ipc-rejected', (_event, root: string, target: StyleTarget, source: InputVersionRef) =>
     reply(root, (lib) => copyAssetImage(lib, target, source)))
   ipcMain.handle(STYLE_IPC.gameStyle, (_event, root: string, gameId: string) => reply(root, (lib) => gameStyle(lib, gameId)))
-  ipcMain.handle(STYLE_IPC.assetSnapshot, (_event, root: string, assetId: string, snapshotId?: string) =>
-    reply(root, async (lib) => readAssetStyleSnapshot(await localAsset(lib, assetId), snapshotId)))
-  ipcMain.handle(STYLE_IPC.assetImage, (_event, root: string, assetId: string, snapshotId: string, hash: string) =>
-    reply(root, async (lib) => pngUrl(await readAssetStyleImage(await localAsset(lib, assetId), snapshotId, hash))))
 
   registerRun('infer', (api, input) => api.infer?.(input))
   registerRun('cancelInfer', (api, input) => api.cancelInfer?.(input))
