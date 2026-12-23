@@ -8,7 +8,7 @@ import { openAsset, saveAssetMeta } from '../../src/core/asset'
 import { KeyRing } from '../../src/core/ai/keys'
 import { importPicture } from '../../src/core/importPicture'
 import * as executable from '../../src/main/runner/executable'
-import { createRunner, runPictureReview } from '../../src/main/runner/runner'
+import { createRunner, runDirect, runPictureReview } from '../../src/main/runner/runner'
 import { type StageBridge, defaultBridge } from '../../src/main/runner/stageBridge'
 import { DIRECTIONS_STAGE } from '../../src/shared/rig'
 import { PoseRefusedError, type RunStartRequest, type RunTool, type RunView } from '../../src/shared/runs'
@@ -268,6 +268,60 @@ describe('runner CLI launch contract', () => {
       release()
       expect(await runner.settled(runId)).toMatchObject({ state: 'canceled' })
       expect(children).toHaveLength(1)
+    })
+  })
+
+  // W174: the same way of drawing for a first picture, which is not made in the run queue.
+  describe('drawing with code outside the queue', () => {
+    const say = (child: FakeChild, text: string): void => {
+      child.line({ type: 'thread.started', thread_id: 'talk-1' })
+      child.line({ type: 'item.completed', item: { type: 'agent_message', text } })
+      child.line({ type: 'turn.completed' })
+    }
+    const begin = async (wrong: string | null) => {
+      const cwd = await tempDir()
+      await mkdir(join(cwd, 'out'))
+      await writeFile(join(cwd, 'out', 'cut-1.png'), 'first')
+      const followUp = vi.fn(async () => wrong)
+      const abort = new AbortController()
+      const answer = runDirect({ tool: 'codex', account: null, model: null, effort: null }, cwd, abort.signal,
+        { prompt: '격자에 그리기', command: ['/app/look.sh', '/python', cwd], followUp })
+      return { cwd, followUp, abort, answer, drawn: () => readFile(join(cwd, 'out', 'cut-1.png'), 'utf8') }
+    }
+
+    it('mends once in the same conversation, in the run folder and without a network', async () => {
+      const { cwd, followUp, answer } = await begin('위로 2칸 넘음')
+      const first = await processAt(0)
+      expect(spawned.mock.calls[0][1]).toEqual(expect.arrayContaining(['gpt-6.2-sol', 'model_reasoning_effort="high"', '--ignore-user-config',
+        'workspace-write', 'sandbox_workspace_write.network_access=false', 'image_generation']))
+      expect(spawned.mock.calls[0][2]).toMatchObject({ cwd, env: { TMPDIR: cwd } })
+      say(first, '다 그렸습니다')
+      first.end()
+      const second = await processAt(1)
+      expect(spawned.mock.calls[1][1].slice(-2)).toEqual(['talk-1', expect.stringContaining('위로 2칸 넘음')])
+      say(second, '고쳤습니다')
+      second.end()
+      expect(await answer).toBe('고쳤습니다')
+      expect(followUp).toHaveBeenCalledTimes(1)
+    })
+
+    it('keeps the first drawing when the correction stops, and gives nothing when it is canceled', async () => {
+      const kept = await begin('위로 2칸 넘음')
+      const first = await processAt(0)
+      say(first, '다 그렸습니다')
+      first.end()
+      const second = await processAt(1)
+      await writeFile(join(kept.cwd, 'out', 'cut-1.png'), 'half')
+      second.end(1)
+      expect(await kept.answer).toBe('다 그렸습니다')
+      expect(await kept.drawn()).toBe('first')
+
+      const canceled = await begin(null)
+      const child = await processAt(2)
+      canceled.abort.abort()
+      child.end(1)
+      await expect(canceled.answer).rejects.toThrow()
+      expect(canceled.followUp).not.toHaveBeenCalled()
     })
   })
 

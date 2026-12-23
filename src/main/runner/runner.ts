@@ -330,6 +330,8 @@ interface PictureRunOptions {
   signal?: AbortSignal
   reviewTimeoutSeconds?: number
   pixelization?: PixelizationRun
+  /** W174: the AI draws with its own code and looks at it with this command. `resume`: the conversation it goes on in. */
+  direct?: { command: string[]; resume?: string; session(id: string): void }
   started?: (child: ChildProcess, account: string | undefined) => void
   ended?: () => void
   output?: (line: string) => void
@@ -356,8 +358,39 @@ export function runPixelization(
   return pictureRun(choice, cwd, { signal, pixelization, output }, false)
 }
 
+/** Painting cell by cell takes looking and mending: the model and depth it was tried with (W166), unless others were picked. */
+const directChoice = (choice: RunChoice): RunChoice =>
+  ({ ...choice, model: choice.model ?? PIXELIZATION_MODELS[choice.tool], effort: choice.effort ?? 'high' })
+const DIRECT_SECONDS = 30 * 60
+
+/**
+ * W174: a picture painted on the game's grid outside the run queue (`prepareStills` makes the request). After the first
+ * answer `followUp` is asked once, and what it says is mended in the same conversation. The caller reads `out` itself.
+ */
+export async function runDirect(choice: RunChoice, cwd: string, signal: AbortSignal,
+  request: { prompt: string; command: string[]; images?: string[]; followUp(): Promise<string | null> }, output?: (line: string) => void): Promise<string> {
+  let session: string | undefined
+  const ask = (prompt: string, images: string[], resume?: string): Promise<string> =>
+    pictureRun(directChoice(choice), cwd, { signal, output, direct: { command: request.command, resume, session: (id) => { session ??= id } } }, false)({ prompt, images })
+  const answer = await ask(request.prompt, request.images ?? [])
+  const wrong = await request.followUp()
+  if (!wrong || !session) return answer
+  const [drawn, kept] = [join(cwd, 'out'), join(cwd, 'out-first')]
+  await cp(drawn, kept, { recursive: true })
+  try {
+    return await ask(wrong, [], session)
+  } catch (error) {
+    signal.throwIfAborted()
+    // The first drawing is whole: a failed correction does not throw it away.
+    output?.(`고쳐 그리기가 멈춰 처음 그린 그림을 씁니다. ${errorText(error)}`)
+    await rm(drawn, { recursive: true, force: true })
+    await cp(kept, drawn, { recursive: true })
+    return answer
+  }
+}
+
 function pictureRun(choice: RunChoice, cwd: string, options: PictureRunOptions, draw: boolean): CleanupJudge {
-  const { signal = new AbortController().signal, pixelization } = options
+  const { signal = new AbortController().signal, pixelization, direct } = options
   let disabledMcpServers: string[] | undefined
   return async ({ prompt, images }) => {
     signal.throwIfAborted()
@@ -371,10 +404,11 @@ function pictureRun(choice: RunChoice, cwd: string, options: PictureRunOptions, 
     const env = withAccount(tool, choice.account, await toolEnv(located.path))
     const spec: LaunchSpec = {
       prompt, images, cwd, choice, reviewTimeoutSeconds: options.reviewTimeoutSeconds,
-      standalone: !pixelization, imagesOnly: !draw && !pixelization, design: draw, pixelization: pixelization && { timeoutSeconds: pixelization.timeoutSeconds },
-      mcpUrl: pixelization?.url ?? '', token: pixelization?.token ?? '', write: draw ? [cwd] : [], commands: []
+      standalone: !pixelization, imagesOnly: !draw && !pixelization && !direct, design: draw, pixelization: pixelization && { timeoutSeconds: pixelization.timeoutSeconds },
+      mcpUrl: pixelization?.url ?? '', token: pixelization?.token ?? '', write: draw || direct ? [cwd] : [], commands: direct ? [direct.command] : [],
+      direct: !!direct, resume: direct?.resume
     }
-    if (tool === 'codex' && !draw) {
+    if (tool === 'codex' && !draw && !direct) {
       disabledMcpServers ??= await codexReviewServers(located.path, cwd, env, signal)
       spec.disabledMcpServers = disabledMcpServers
     }
@@ -400,7 +434,7 @@ function pictureRun(choice: RunChoice, cwd: string, options: PictureRunOptions, 
       const timeout = setTimeout(() => {
         timedOut = true
         stop()
-      }, (pixelization?.timeoutSeconds ?? options.reviewTimeoutSeconds ?? (draw ? 300 : 60)) * 1000)
+      }, (pixelization?.timeoutSeconds ?? options.reviewTimeoutSeconds ?? (direct ? DIRECT_SECONDS : draw ? 300 : 60)) * 1000)
       const readLine = createLineReader(tool)
       let end: LineEvent['end']
       let problem: string | undefined
@@ -424,6 +458,7 @@ function pictureRun(choice: RunChoice, cwd: string, options: PictureRunOptions, 
           if (!failure && !signal.aborted && !timedOut) reconnect.read(event)
           if (event.end) end = event.end
           if (event.error) problem = event.error
+          if (event.session) direct?.session(event.session)
           if (event.opened) opened.add(resolve(cwd, event.opened))
         }
       })
@@ -451,7 +486,7 @@ function pictureRun(choice: RunChoice, cwd: string, options: PictureRunOptions, 
         if (signal.aborted) reject(signal.reason)
         else if (stoppedAt) complete(`요청 ${stoppedAt.limit}장 · ${generationWarning(stoppedAt)}`)
         else if (codexFailure) reject(new Error(CODEX_FAILURES[codexFailure.issue], { cause: codexFailure.message }))
-        else if (timedOut) reject(new Error(draw ? '그림을 기다리는 시간이 초과됐습니다.' : pixelization ? `${label} 손질 시간이 초과됐습니다.` : `${label} 판단 시간이 초과됐습니다.`))
+        else if (timedOut) reject(new Error(draw || direct ? '그림을 기다리는 시간이 초과됐습니다.' : pixelization ? `${label} 손질 시간이 초과됐습니다.` : `${label} 판단 시간이 초과됐습니다.`))
         else if (problem || code !== 0 || !end?.ok || (!draw && !pixelization && !end.message)) {
           reject(new Error(problem ?? end?.message ?? pending?.message ?? `${label} 응답을 받지 못했습니다 (종료 ${code}).${lastStderr}`))
         } else if (unseen) reject(new Error(unseen))
@@ -1371,8 +1406,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     const stageCli = prepared ? await opts.bridge.prepareStageCli?.(prepared, l.workDir) : null
     l.pixelAi = stageCli?.alsoNeeds
     if (stageCli?.direct) {
-      // Painting cell by cell takes looking and mending: the model and depth it was tried with (W166), unless others were picked.
-      choice = { ...choice, model: choice.model ?? PIXELIZATION_MODELS[choice.tool], effort: choice.effort ?? 'high' }
+      choice = directChoice(choice)
       l.record.view = { ...l.record.view, worker: { type: 'cli', choice } }
     }
     if (l.cancelRequested) return finishCanceled(l)
