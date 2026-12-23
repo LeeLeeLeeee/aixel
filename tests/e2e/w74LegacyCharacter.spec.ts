@@ -9,8 +9,9 @@ import { setJoints } from '../../src/core/methods/pixel/rigChanges'
 import { layerGrid } from '../../src/core/methods/pixel/grid'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
-import { appendDesignCandidates, confirmStage, createCharacter, pickCandidate } from '../../src/core/stages'
-import { CLEAN, JOINTS, PARTS, PIXEL, TOUCH, stageContext } from '../../src/core/stages/character'
+import { appendDesignCandidates, chooseUpstream, confirmStage, createCharacter, openStage, pickCandidate } from '../../src/core/stages'
+import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, stageContext } from '../../src/core/stages/character'
+import { body } from '../../src/core/stages/pictures'
 import { readMotion, recordMotionReview, settingsPath } from '../../src/core/stages/motions'
 import { EDITOR_IPC } from '../../src/shared/api'
 import { saveStageArtifacts, versionRef } from '../../src/core/stages/state'
@@ -518,6 +519,12 @@ test('K02 · 톨의 픽셀 결과를 받고 관절 결과를 버린 뒤 부위�
     expect(edited).not.toBeNull()
     const handHash = documentHash((await pixel.readDraft()).document)
     expect(handHash).not.toBe(documentHash(doc))
+    // W166: 게임 크기에 그린 디자인 2판에서만 다시 계산할 수 있다. 1판은 큰 시안이다.
+    const design = { root: f.library.root, assetId: tolId, stageId: DESIGN }
+    const [drawn] = await appendDesignCandidates(design, [{ bytes: encodePng(await body(asset, doc)) }])
+    await confirmStage(design, (await pickCandidate(design, drawn.id)).draft!.documentHash)
+    const { upstream } = await openStage({ ...design, stageId: PIXEL })
+    await chooseUpstream({ ...design, stageId: PIXEL }, upstream[0].key ?? upstream[0].stageId, 'keep')
     await f.run(async (page) => {
       await button(page, '톨').click()
       await toTaskScreen(page, '픽셀 손질')
@@ -526,6 +533,13 @@ test('K02 · 톨의 픽셀 결과를 받고 관절 결과를 버린 뒤 부위�
       await expect(page.locator('.ws-internal-stages')).toHaveCount(0)
       await expect(page.locator('.stage-title h1')).toHaveText('픽셀')
       await expect(page.getByText('같은 규칙으로 다시 계산 · 결과를 받으면 작업본 변경')).toBeVisible()
+      const version = page.getByRole('combobox', { name: '쓸 디자인 판' })
+      const tooBig = page.getByText('그림 1254×1254px가 게임 크기 64×64px보다 큽니다. 「픽셀화」로 게임 크기에 새로 그려 주세요.')
+      await version.selectOption('1')
+      await expect(button(page, '픽셀 다시 계산')).toBeDisabled()
+      await expect(tooBig.first()).toBeVisible()
+      await version.selectOption('2')
+      await expect(tooBig).toHaveCount(0)
       await button(page, '픽셀 다시 계산').click()
       await expect(button(page, '받기')).toBeEnabled({ timeout: 60_000 })
       expect(documentHash((await pixel.readDraft()).document)).toBe(handHash)

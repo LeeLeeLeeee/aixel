@@ -256,9 +256,10 @@ test('P02b 몸을 옮긴 작업본: 디자인은 스크립트 자리에, 다시 
     const root = fixture.library.root
     const { asset } = await createCharacter(root, { name: '기사', request: '갑옷을 입은 기사', gameId: null })
     const target = { root, assetId: asset.meta.assetId, stageId: '01-design' }
-    const [candidate] = await appendDesignCandidates(target, [
-      { bytes: await readFile(join(DESIGN_PICTURES, 'cand1.png')), runId: 'design', tool: 'codex' }
-    ])
+    // W166: 게임 격자에 그린 시안이다. 큰 시안은 줄이지 않으므로 스크립트가 놓을 자리도 없다.
+    const drawn = blankImage(32, 52)
+    for (let y = 2; y < 50; y++) for (let x = 6; x < 24; x++) setPixel(drawn, x, y, x < 14 ? RED : BLUE)
+    const [candidate] = await appendDesignCandidates(target, [{ bytes: encodePng(drawn), runId: 'design', tool: 'codex' }])
     await confirmStage(target, (await pickCandidate(target, candidate.id)).draft!.documentHash)
     const app = await launchTaskApp(fixture.userData, root)
     try {

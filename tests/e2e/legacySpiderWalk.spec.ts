@@ -12,9 +12,10 @@ import { documentHash, StageStore } from '../../src/core/stage'
 import { acceptPixelStage, prepareStageRun, runPixelStage } from '../../src/core/stages'
 import { JOINTS, PARTS } from '../../src/core/stages/character'
 import { readMotion } from '../../src/core/stages/motions'
-import { versionRef } from '../../src/core/stages/state'
 import { createModelMotion } from '../../src/core/stages/modelMotion'
+import { poseSession } from '../../src/core/stages/motionPose'
 import { opaqueBox } from '../../src/shared/mannequinHandles'
+import type { MotionDoc } from '../../src/shared/mannequinMotion'
 import { sketchSpider } from '../fixtures/sketchSpider'
 import { expectMotion, openStage } from './w82Tabs'
 import { requirePrereqs } from './prereqs'
@@ -90,18 +91,19 @@ test('M12 거미 걷기는 관절과 부위 갱신 뒤 같은 컷으로 새 기�
       expect((await parts.latestVersion())?.version).toBe(2)
       await openWalk()
       expect(await Promise.all(saved.map((path) => readFile(path, 'utf8')))).toEqual(before)
-      const chooseSource = page.getByRole('button', { name: '새 기준 고르기', exact: true })
-      await expect(chooseSource).toBeEnabled()
-      await chooseSource.click()
-      await expect.poll(async () => (await readMotion(motionStage)).source, { timeout: 90_000 })
-        .toEqual(versionRef(asset, (await parts.latestVersion())!))
-      await expect(chooseSource).toHaveCount(0)
-      const updated = await readMotion(motionStage)
-      expect(updated.source).toEqual(versionRef(asset, (await parts.latestVersion())!))
-      expect(updated.source).not.toEqual(oldSettings.source)
-      expect(updated.model?.cutIds).toEqual(oldSettings.model?.cutIds)
-      expect(updated.plan.rows.map(({ durationMs }) => durationMs)).toEqual(oldSettings.plan.rows.map(({ durationMs }) => durationMs))
-      await expect(page.getByRole('button', { name: '동작 만들기 · AI', exact: true })).toBeEnabled()
+      // W166: the new 기준 is drawn from poses of its own, with the same cuts; the old motion stays as it is.
+      const pose = page.getByRole('button', { name: '자세 정하기', exact: true })
+      await expect(pose).toBeEnabled()
+      await pose.click()
+      const screen = page.locator('.motion-pose')
+      await expect(screen).toContainText('옛 걷기 / 자세', { timeout: 60_000 })
+      const rows = oldSettings.plan.rows
+      await expect(screen.locator('.mp-cuts article')).toHaveCount(rows.length)
+      const { copies: [copy] } = await poseSession(target, { type: 'list' }, options)
+      expect(copy.legacyStage).toBe(stageId.replace(/^motion-/, ''))
+      const { view } = await poseSession(target, { type: 'open', id: copy.id }, options)
+      expect((view!.document as MotionDoc).cuts.map(({ ms }) => ms)).toEqual(rows.map(({ durationMs }) => durationMs))
+      expect(await Promise.all(saved.map((path) => readFile(path, 'utf8')))).toEqual(before)
     } finally {
       await app.close()
     }

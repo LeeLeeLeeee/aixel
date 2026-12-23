@@ -264,12 +264,14 @@ if (!stylePixelization && codex && plan.style) {
   }
 }
 
-if (codex && plan.directionPicture && prompt?.includes('확정 그림은')) {
-  const cwd = args[args.indexOf('-C') + 1]
-  const candidates = prompt.split('\n').filter((line) => /^out\/candidate-\d+\.png · /.test(line))
-  strictEqual(candidates.length, 1)
-  await copyFile(plan.directionPicture, join(cwd, candidates[0].split(' · ')[0]))
-  await appendFile(process.env.AIXEL_FAKE_STYLE_CALLS, JSON.stringify({ kind: 'direction-picture', prompt }) + '\n')
+// FAKE_PLAN.directCuts: the picture left for each one asked for on the grid, in order; null: the AI leaves it out.
+if (codex && plan.directCuts && existsSync('job.json')) {
+  strictEqual(args[args.indexOf('image_generation') - 1], '--disable')
+  const { cuts } = JSON.parse(await readFile('job.json', 'utf8'))
+  strictEqual(cuts.length, plan.directCuts.length)
+  await mkdir('out', { recursive: true })
+  for (const [i, file] of plan.directCuts.entries()) if (file) await copyFile(file, join('out', `cut-${cuts[i].number}.png`))
+  await appendFile(process.env.AIXEL_FAKE_STYLE_CALLS, JSON.stringify({ kind: 'direct', prompt }) + '\n')
   out({ type: 'turn.completed' })
   process.exit(0)
 }

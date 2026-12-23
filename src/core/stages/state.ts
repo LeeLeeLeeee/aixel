@@ -27,6 +27,7 @@ import { chooseMethodUpstream, ensureMethodInput, viewMethodStage } from './meth
 import { checkPixelDocument, type CheckFinding } from '../methods/pixel/checks'
 import type { PixelDocument } from '../methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt } from '../png'
+import { tooBigWhy } from './gridPicture'
 import { documentHash, StageStore, type DraftFile, type DraftOrigin, type InputRef, type VersionFile } from '../stage'
 import { bundleExportedAs } from '../sendToGame'
 import { directionsLink } from '../exportBundle'
@@ -1179,6 +1180,7 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
     }) ?? (await confirmsWithPose(ctx.asset, ctx.id, ready?.origin) ? POSE_TASK_CONFIRM_WHY : null),
     redoWhy: lostInput ?? (guidePending ? POSE_GUIDE_RECUT : null) ?? poseWhy ?? inputProblem ?? await directionsModelWhy(ctx) ?? (upstream.length ? '바뀐 앞 판을 어떻게 쓸지 골라 주세요.' :
       missingInput && !ready ? '앞 단계를 먼저 확정해 주세요.' : null),
+    ...ctx.id === PIXEL && ctx.asset.meta.kind === 'character' && ctx.asset.meta.method === 'pixel' ? { restartWhy: await designsOffGrid(ctx) } : {},
     kindPanel: await kindPanelView(ctx.asset, ctx.def, 'kind' in artifacts ? artifacts.kind : undefined, await needsFirstRun(ctx, versions.length, ready?.document ?? null),
       (draft ?? latest)?.document.finish ?? null, {
         lastFinishEdit: finishToUndo?.reason ?? null,
@@ -1186,6 +1188,18 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
         firstCut: ctx.id === EFFECT_FRAMES_STAGE ? (ready ?? latest)?.document.frames[0]?.id ?? null : null
       }, (draft ?? latest)?.document, ctx.id === ITEM_POSES_STAGE && iconRef ? await pinnedDocument(iconRef) ?? undefined : undefined)
   }
+}
+
+/** Large 시안 are drawn at the game's size with 「픽셀화」, never scaled: 02 cannot start from them. */
+async function designsOffGrid(ctx: StageContext): Promise<Record<number, string>> {
+  const { canvas } = (await readCharacterSpec(ctx.asset)).defaults
+  const design = new StageStore<PixelDocument>(ctx.asset, DESIGN)
+  const rows = await Promise.all((await design.listVersions()).map(async (version) => {
+    const picture = (await design.readVersion(version)).document.layers.find((layer) => layer.kind === 'reference')
+    const bytes = picture && await ctx.asset.blobs.get(picture.image).catch(() => null)
+    return [version, bytes ? tooBigWhy({ width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) }, canvas) : null] as const
+  }))
+  return Object.fromEntries(rows.flatMap(([version, why]) => why ? [[version, why]] : []))
 }
 
 async function ownMethodStage(target: StageTarget) {

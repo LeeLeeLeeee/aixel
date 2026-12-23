@@ -21,6 +21,7 @@ import { importScene, inspectSceneModel, replaceSceneModel, sceneCameraPreset } 
 import { readScenePreview, writeScenePreview } from '../../src/core/methods/scene/preview'
 import * as renderer from '../../src/core/methods/scene/renderer'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
+import { readCharacterSpec, writeCharacterSpec } from '../../src/core/stages/character'
 import { documentHash, StageStore } from '../../src/core/stage'
 import {
   acceptPixelStage, chooseUpstream, confirmStage, createCharacter, openStage, pickCandidate, prepareStageRun, runPixelStage
@@ -478,10 +479,17 @@ it.skipIf(!pythonPath).each(['top-down', 'quarter'] as const)('%s 렌더의 고�
   expect(receiving.upstream).toEqual([expect.objectContaining({ stageId: render, outputChange: 'same-settings-rerender' })])
   expect(receiving.draft?.startedFrom).toMatchObject({ version: saved.version })
   await chooseUpstream(design, receiving.upstream[0].key!, 'keep')
-  const prepared = await prepareStageRun({
+  const start02 = () => prepareStageRun({
     target: target(asset, '02-pixel'), worker: { type: 'app', job: 'script', name: '픽셀 변환' },
     task: { kind: 'stage' }, seenDraftHash: null
   }, { pythonPath })
+  // W166: 게임 크기보다 큰 렌더는 줄이지 않고 거절한다. 캔버스가 렌더와 같으면 칸 그대로 넘긴다.
+  await expect(start02().then(async (large) => runPixelStage(large, await tempDir()))).rejects.toThrow('그림 80×96px가 게임 크기 64×64px보다 큽니다. 「픽셀화」로')
+  expect((await openStage(target(asset, '02-pixel'))).restartWhy).toEqual({ 1: expect.stringContaining('「픽셀화」') })
+  const spec = await readCharacterSpec(asset)
+  await writeCharacterSpec(asset, { ...spec, defaults: { ...spec.defaults, canvas: { width: 80, height: 96 } } })
+  expect((await openStage(target(asset, '02-pixel'))).restartWhy).toEqual({})
+  const prepared = await start02()
   const result = await runPixelStage(prepared, await tempDir())
   expect(result.checks.filter(({ ok, level }) => !ok && level === 'block')).toEqual([])
   await acceptPixelStage(prepared, result, 'scene-to-pixel')

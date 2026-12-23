@@ -82,8 +82,8 @@ export async function reopenMotion(page: Page, target: Target, name: string): Pr
   await page.getByRole('button', { name: meta.name, exact: true }).first().click()
   const old = page.locator('.stage-title h1')
   await expect(old.or(page.locator('.ws-tab, .ws-task').first()).first()).toBeVisible()
-  // The old stage screen opens the character's motion straight from 「동작」.
-  if (await old.isVisible()) return page.getByRole('button', { name: '동작', exact: true }).click()
+  // The old stage screen opens the character's motion straight from 「동작」. On the map that screen is one of its steps.
+  if (await old.isVisible() && !await page.locator('.ws-map').count()) return page.getByRole('button', { name: '동작', exact: true }).click()
   await openStage(page, new RegExp(`^${name}`))
 }
 

@@ -530,7 +530,9 @@ async function checkSettingsCase(check: '설정' | '알림' | '가장자리' | '
           await page.getByRole('menu', { name: '동작' }).getByRole('menuitemcheckbox', { name: `${MOTION_NAME} · 옛 기준`, exact: true }).click()
           await expect(page.getByRole('toolbar', { name: '단계와 도구 값' })).toContainText('새 기준 2판')
           await expect(btn('옛 기준 그대로 쓰기')).toBeEnabled()
-          await expect(btn('새 기준 고르기')).toBeEnabled()
+          // W166: 부위로 만든 옛 동작의 새 기준은 자세를 정해 새로 그린다.
+          await expect(page.locator('.ws-state')).toHaveText('새 기준으로 다시 그리기 전')
+          await expect(btn('자세 정하기')).toBeEnabled()
           expect((await motion.latestVersion())?.inputs).toEqual([source])
         }
       })
