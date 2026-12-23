@@ -709,9 +709,9 @@ export function taskActionWords(kind: TaskActionKind, c: {
 export const stepGroupNames = { drawing: '그림', body: '몸', motions: '동작', other: '다른 방향', game: '게임' }
 export const stepWords = {
   design: ['시안', '고른 시안이 남길 특징과 픽셀화의 원본이 된다', '시안 하나를 골라 확정'],
-  features: ['남길 특징', '줄여도 남을 곳을 적는다', '남길 특징 확인'],
+  features: ['남길 특징', '작게 그려도 알아볼 곳을 적는다', '남길 특징 확인'],
   improve: ['이미지 개선', '픽셀화 전에 모양과 색을 다듬는다', '개선한 그림 받기'],
-  pixelize: ['픽셀화', '게임에서 쓸 크기로 줄인다', '픽셀화 결과 받기'],
+  pixelize: ['픽셀화', '시안을 보고 게임 크기의 도트로 새로 그린다', '픽셀화 결과 받기'],
   touch: ['손질', '게임의 서 있는 모습이자 동작 그림의 참고 그림이 된다', '기준 그림 확정'],
   blocks: ['모형', '동작 그림이 몸 비율과 바닥선을 지키도록 그림에 맞춘다', '키·바닥·체형·방향 확인'],
   joints: ['관절', '동작 계획의 자세와 손 위치의 기준이 된다', '꺾이는 점을 그림에 맞추기'],
