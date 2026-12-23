@@ -17,6 +17,8 @@ export interface OpenRequest {
   assetId?: string
   /** `motions`: the motion to show when the character has one by that name. */
   motion?: string
+  /** `asset`: the game to pick as the one to send to. */
+  sendTo?: string
 }
 
 /** Exit code of a handoff start when no aixel holds the lock. */
@@ -41,7 +43,8 @@ export function parseOpenRequest(raw: unknown): OpenRequest | null {
   const assetId = typeof v.assetId === 'string' && v.assetId ? v.assetId : undefined
   if (screen !== 'path' && !assetId) return null
   const motion = typeof v.motion === 'string' && v.motion ? v.motion : undefined
-  return { library: v.library, screen, ...(assetId ? { assetId } : {}), ...(motion ? { motion } : {}) }
+  const sendTo = typeof v.sendTo === 'string' && v.sendTo ? v.sendTo : undefined
+  return { library: v.library, screen, ...(assetId ? { assetId } : {}), ...(motion ? { motion } : {}), ...(sendTo ? { sendTo } : {}) }
 }
 
 /** What the window takes: the request, or why it cannot be opened (nothing was changed then). */

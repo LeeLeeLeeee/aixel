@@ -42,6 +42,8 @@ type Props = {
   waiting: boolean
   result: RunResult | null
   next: WorkspaceCommand | null
+  /** Shown last on the tool bar: the game to send to. */
+  bar?: React.ReactNode
   /**
    * W82: the stage's newest run failed: its reason and what can be done next, said in place of the picture (or on the
    * second line over a picture kept from before); `also`: a way that is not a button here.
@@ -658,6 +660,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
         <button className="ws-btn" disabled={!cut || !work?.layerId || !asked?.cells.length || !reason.trim() || !canRegion} onClick={() => {
           if (cut && work?.layerId && asked) p.onRegion?.(cut.id, work.layerId, asked.cells, reason.trim())
         }}>{asked?.label ?? `선택한 ${region.length}칸 다시 요청`}</button></span> : null}
+      {p.bar}
     </div>}
     tools={<>
       {tools.map(({ id, label, icon }) => <IconButton key={id} icon={icon} label={label} tip="right" pressed={activeTool === id}

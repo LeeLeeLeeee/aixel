@@ -142,11 +142,11 @@ async function materialChoice(asset: AssetHandle, choice: TilesetSettings['lower
  * W85: the sides a quarter tileset sends. Left unchanged, the edge-shape preview shows the default sides at the
  * game's floor thickness, so a game with a thickness gets those defaults too; a game without one gets no sides.
  */
-export async function exportedQuarterSides(asset: AssetHandle, tileset: TilesetSettings): Promise<QuarterSides | undefined> {
+export async function exportedQuarterSides(asset: AssetHandle, tileset: TilesetSettings, receiver?: string | null): Promise<QuarterSides | undefined> {
   if (tileset.view !== 'quarter') return
   const chosen = tilesetQuarterSides(tileset)
   if (chosen) return chosen
-  const gameId = asset.meta.profile?.gameId
+  const gameId = receiver ?? asset.meta.profile?.gameId
   if (!gameId) return
   const profile = await readProfile(asset.lib, gameId).catch((error: unknown) => {
     if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null
@@ -168,7 +168,7 @@ async function exportTileset(asset: AssetHandle, version: VersionFile<PixelDocum
   const failed = output.checks.find((check) => check.level === 'block' && !check.ok && !['neighbours', 'masks'].includes(check.id))
   if (failed || !output.result.tileset) throw new Error(`마무리 검사를 통과하지 못했습니다. ${failed?.text ?? ''}`.trim())
   const base = output.result.tileset as unknown as TilesetJson // checked by tileset-check
-  const quarterSides = await exportedQuarterSides(asset, settings.tileset)
+  const quarterSides = await exportedQuarterSides(asset, settings.tileset, options.exportGameId)
   if (quarterSides) base.quarterSides = quarterSides
   if (finish.motion) return exportMovingTileset(asset, doc, settings, finish, finish.motion, base, options)
   const names = TILE_KIND_BUNDLE_FILES.tileset
@@ -310,7 +310,7 @@ async function exportWall(asset: AssetHandle, version: VersionFile<PixelDocument
   return bundle(doc, 'wall', [{ path: names.high, bytes: strips.high }, { path: names.low, bytes: strips.low }, json(names.json, value)])
 }
 
-type RunOptions = TileRunOptions & { workRoot: string }
+type RunOptions = TileRunOptions & { workRoot: string; exportGameId?: string | null }
 
 /**
  * `TileKindEntry.exportFiles` without the request lookup: the core passes the asset's tile settings, the version's

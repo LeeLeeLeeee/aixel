@@ -179,14 +179,14 @@ async function exportEffect(asset: AssetHandle, { document: doc }: VersionFile<P
   return bundle(doc, 'effect', [{ path: names.sheet, bytes: encodePng(sheet) }, json(names.json, value)], {}, frames.length === 1)
 }
 
-function tileExporter(options: { resourceRoot?: string; pythonPath?: string }): TileKindEntry['exportFiles'] {
+function tileExporter(options: { resourceRoot?: string; pythonPath?: string; exportGameId?: string | null }): TileKindEntry['exportFiles'] {
   return async (asset, version) => {
     const request = await readTileRequest(asset)
     if (!request) throw new Error('타일 제작 설정을 읽을 수 없습니다.')
     const finish = version.document.finish
     if (finish?.kind !== request.settings.kind) throw new Error('마무리를 다시 실행하고 확정해 주세요.')
     return exportTileFiles(asset, version, request.settings, finish, {
-      resourceRoot: options.resourceRoot ?? process.cwd(), pythonPath: options.pythonPath, workRoot: join(asset.dir, 'work')
+      resourceRoot: options.resourceRoot ?? process.cwd(), pythonPath: options.pythonPath, workRoot: join(asset.dir, 'work'), exportGameId: options.exportGameId
     })
   }
 }

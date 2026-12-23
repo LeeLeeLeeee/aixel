@@ -43,6 +43,7 @@ import { StartShapesScreen } from './effects/StartShapesScreen'
 import { OptionLabNavContext } from './lab/optionLabNav'
 import { OptionLabScreen } from './lab/OptionLabScreen'
 import type { OpenDelivery } from '../shared/openRequest'
+import { rememberSentGame } from './stage/useSendGameName'
 import { CharacterWork, type CharacterWant } from './workspace/assets/CharacterWork'
 import type { MotionMaking } from './workspace/assets/MotionSource'
 
@@ -244,6 +245,7 @@ async function openedScreen({ request }: OpenDelivery, result: LibraryResult, op
       return { screen: null, note: `${row.name} · 동작 열기 실패 · ${e instanceof Error ? e.message : String(e)}` }
     }
   }
+  if (request.sendTo) rememberSentGame(root, assetId, request.sendTo)
   // Like a library row: the stage to work on now; an effect with values opens its value editor.
   const stages = await window.aixelStages.listStages({ root, assetId })
   const stageId = (stages.ok ? assetStatus(stages.stages, [], [], undefined, [], row.wholeMotions) : null)?.openStageId ?? null
