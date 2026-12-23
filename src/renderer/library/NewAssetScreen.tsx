@@ -396,6 +396,14 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     return () => { live.current = false }
   }, [])
 
+  const pictureRead = useRef(0)
+  const cancelPictureRead = (): void => { pictureRead.current += 1 }
+  const beginPictureRead = (): (() => boolean) => {
+    const read = ++pictureRead.current
+    return () => live.current && pictureRead.current === read
+  }
+  useEffect(() => cancelPictureRead, [root, kind, method, effectMode, hidden])
+
   useEffect(() => {
     if (!valueEffect) return
     let active = true
@@ -431,6 +439,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   // M52-7, W65, W66 (At1-6): switching kind or effect way keeps what was typed for the kind left and gives back what was
   // typed for the kind come back to; text never moves to another kind (`keepPick`).
   const switchTo = (to: { kind?: KindId; effectMode?: EffectMode }): void => {
+    cancelPictureRead()
     const kept = keepPick({ kind, effectMode, name, request }, to, drafts)
     const next = kept.pick
     setDrafts(kept.drafts)
@@ -473,6 +482,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     },
     // 요청 글과 이름은 되돌리지 않습니다. 그 칸의 되돌리기가 따로 있습니다.
     restore: (then) => {
+      cancelPictureRead()
       if (then.kind !== kind || then.effectMode !== effectMode) switchTo({ kind: then.kind, effectMode: then.effectMode })
       setEffectStart(then.effectStart)
       setShapeId(then.shapeId)
@@ -1251,13 +1261,14 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const [note, setNote] = useState<string | null>(null)
   const readPicture = (image: Blob | null | undefined): void => {
     if (!image?.type.startsWith('image/')) return setNote('그림 파일이 아닙니다.')
+    const stillCurrent = beginPictureRead()
     setNote(null)
     void pictureFromBlob(image, background).then((picture) => {
-      if (!live.current) return
+      if (!stillCurrent()) return
       history.remember()
       setDesign(null)
       setPastedPicture(picture)
-    }, () => setNote('그림 읽기 실패'))
+    }, () => { if (stillCurrent()) setNote('그림 읽기 실패') })
   }
   const takesPicture = normal && (pixel || background) && !busy && !hidden
   const takesFile = (modeling || importing) && !busy && !hidden
@@ -1327,7 +1338,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
             onClick={edit(() => { if (kind === 'prop' && m !== '픽셀') leavePropTemplate()
               // 2D 이펙트는 한 컷에서 시작합니다. 직접 정한 컷 수는 그대로 둡니다.
               if (kind === 'effect' && m === '2D 그림') setKindForm((form) => form.frameCount === EMPTY_KIND_FORM.frameCount ? { ...form, frameCount: '1' } : form)
-              setSel(null); setMethod(m); setError(null) })}>{m}<small>{off ?? METHOD_HINTS[m]}</small></button>
+              cancelPictureRead(); setSel(null); setMethod(m); setError(null) })}>{m}<small>{off ?? METHOD_HINTS[m]}</small></button>
         })}
       </div>
     </> : null}
@@ -1477,7 +1488,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
               event.currentTarget.value = ''
             }} /></label> : null}
             <DesignInput root={root} outputs={background ? [] : designOutputs} selected={design} onChange={edit(setDesign)}
-              paste={pixel || background ? { picture: pasted, onPicture: edit(setPastedPicture) } : undefined} designs={libraryDesigns} showPreview={false} showCuts={false} preservePng={background} />
+              paste={pixel || background ? { picture: pasted, onPicture: edit(setPastedPicture), beginRead: beginPictureRead } : undefined} designs={libraryDesigns} showPreview={false} showCuts={false} preservePng={background} />
             {design && !design.propPicture && design.choice.pick ? <section aria-label="참고 그림 설정"><PicturePickFields set={design.set} pick={design.choice.pick}
               onPick={edit((cuts: NonNullable<DesignSelection['choice']['pick']>) => setDesign({ ...design, choice: { ...design.choice, pick: cuts } }))} /></section> : null}
           </div>
