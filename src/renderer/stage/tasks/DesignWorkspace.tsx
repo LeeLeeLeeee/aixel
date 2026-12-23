@@ -535,11 +535,12 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     canvas = pair({ name: mapped ? `원본 · ${shownSource}` : shown?.picture ? '큰 그림' : shown ? '요청 당시 원본' : sourceWord,
       src: shown?.picture ?? shown?.source ?? pixel.sourcePicture },
       shown ? { name: showDraft ? '앱 초안' : '픽셀화 결과', src: showDraft ? shown.draft : shown.result, pixel: true } : null, shownFit)
-    const facts = !showDraft && shown?.resultFacts
+    const facts = !showDraft && shown?.resultFacts, target = shown?.targetSize
     if (mapped && facts) {
       const labels = [
         facts.outside === null ? null : `팔레트 밖 색 · ${facts.outside}개`,
-        facts.height === null ? null : `키 · ${facts.height}px`,
+        facts.height === null ? null : target?.kind === undefined && target?.characterHeight !== undefined && facts.height > target.characterHeight
+          ? `키 · ${target.characterHeight}px · 무기 끝까지 ${facts.height}px` : `키 · ${facts.height}px`,
         facts.bottomRow === null ? null : `바닥선 · ${facts.bottomRow}줄`
       ].filter(Boolean)
       if (labels.length) canvas = <>{canvas}<p className="dw-result-facts">{labels.join(' · ')}</p></>

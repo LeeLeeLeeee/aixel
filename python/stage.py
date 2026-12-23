@@ -528,7 +528,7 @@ def inspect(image, spec, colors, recovered=None, grid=None, skips=None, *, prefi
         checks.append(check("height", "몸길이", length * (1 - pixel.SHORT_MAX) <= drawn <= length + pixel.HEIGHT_TOL, f"기준 몸길이는 {length}칸입니다.", f"{drawn}칸"))
     elif fit == "stand" and wants("height", "캐릭터 키"):
         drawn = pixel.figure_height(image)
-        checks.append(check("height", "캐릭터 키", want * (1 - pixel.SHORT_MAX) <= drawn <= want + pixel.HEIGHT_TOL, f"기준 키는 {want}칸입니다.", f"{drawn}칸"))
+        checks.append(check("height", "캐릭터 키", want * (1 - pixel.SHORT_MAX) <= drawn <= max(want, spec.get("drawnHeight", 0)) + pixel.HEIGHT_TOL, f"기준 키는 {want}칸입니다.", f"{drawn}칸"))
     if fit == "floor" and wants("floor", "바닥 닿음", "block"):
         checks.append(check("floor", "바닥 닿음", opaque[-1].any(),
                             "그림의 가장 낮은 칸이 캔버스 바닥에 닿아야 합니다.",

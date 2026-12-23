@@ -12,7 +12,7 @@ import pixel
 import sheet_cells
 import stage
 import steady_cells
-from image_ops import N4, connected_components
+from image_ops import N4, connected_components, label_components
 
 
 def box_slice(box, shape):
@@ -696,6 +696,24 @@ def fit_redraw(spec, target, mapped, step, sample):
     return best[1], dict(target, step=best[2], groundY=floor)
 
 
+def above_head(body, regions, top):
+    """W160: how many rows of the body rise above its head, and the warning when that is not sure.
+    The head is what joins the one face mark upwards. A weapon beside it does not join it above the chin; one that
+    does cannot be told from a horn or a hat, so it stays part of the head."""
+    faces = [region["box"] for region in regions if region["part"] == "face"]
+    area = box_slice(faces[0], body.shape) if len(faces) == 1 else None
+    upper = body[:area[0].stop] if area else None
+    if area is None or not upper[area].any():
+        return 0, "머리를 찾지 못해 그림 전체 높이를 키에 맞췄습니다. 무기가 머리보다 높으면 몸이 작아집니다."
+    labels, _ = label_components(upper)
+    head = np.isin(labels, np.unique(labels[area][upper[area]]))
+    rows, cols = (np.flatnonzero(head.any(axis)) for axis in (1, 0))
+    rise = int(rows[0]) - top
+    if rise > 0 and np.count_nonzero(upper[top:rows[0]].any(0)) >= np.ptp(cols) + 1:
+        return 0, "머리보다 높은 부분이 머리보다 넓어 무기인지 알 수 없습니다. 그림 전체 높이를 키에 맞췄습니다."
+    return max(0, rise), None
+
+
 def render(spec, cell, cut, step, pitch, palette, folder, result, reference, accents):
     rules = spec["rules"]
     steady = spec.get("steady")
@@ -715,7 +733,19 @@ def render(spec, cell, cut, step, pitch, palette, folder, result, reference, acc
     if character:
         x, y, w, h = stage.source_body(mapped)
         source = dict(x=x, y=y, width=w, height=h)
-        th = spec["characterHeight"]
+        th = want = spec["characterHeight"]
+        rise, unsure = above_head(mapped[..., 3] > 0, cut.get("regions", []), y)
+        if unsure:
+            result["warnings"].append(unsure)
+        tall = round(h * want / (h - rise))
+        wide = max(1, round(w * tall / h))
+        if tall <= height - 2 and wide <= width - 2:
+            th = tall
+        elif tall > want:
+            result["warnings"].append(f"무기 끝까지 키 {want}px에 맞춰 몸이 {round((h - rise) * want / h)}px입니다. "
+                                      f"몸을 {want}px로 그리려면 캔버스 " + ", ".join(
+                                          f"{name} {size + 2}px 이상" for name, size, room in
+                                          (("세로가", tall, height), ("가로가", wide, width)) if size > room - 2) + "이어야 합니다.")
         tw = max(1, round(w * th / h))
         if tw > width - 2:
             raise ValueError("본체가 들어가지 않습니다. 캔버스를 넓히거나 키를 낮춰 주세요.")
@@ -783,7 +813,7 @@ def render(spec, cell, cut, step, pitch, palette, folder, result, reference, acc
     Image.fromarray(canvas).save(path)
     result.update(drawn=True, draft=str(path), grid=grid, x=x, y=y, clipped=int((~inside).sum()),
                   belowFloor=max(0, int(dy.max())-floor) if floor is not None else 0,
-                  sizeOff=bool(abs((int(sy.max()-sy.min())+1)/spec["characterHeight"]-1) > rules["sizeTolerance"]),
+                  sizeOff=bool(abs((int(sy.max()-sy.min())+1)/(result["fit"]["result"]["height"] if character else spec["characterHeight"])-1) > rules["sizeTolerance"]),
                   allowed=(dy[allowed]*width+dx[allowed]).tolist())
     if not inside.all():
         result["over"] = [max(0, int(np.ptp(sx))+1-width), max(0, int(np.ptp(sy))+1-height)]

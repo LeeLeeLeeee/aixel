@@ -301,6 +301,48 @@ class PicturePixels(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.run_sheet(a, kind="character", width=12)
 
+    def figure(self, spear=True, touching=False, **options):
+        """A 100x400 body with a face, and a spear 40 taller than the head that stands beside it."""
+        a = np.zeros((500, 300, 4), np.uint8)
+        a[60:460, 60:160] = 200, 60, 50, 255
+        if spear:
+            a[20:460, 150 if touching else 180:200] = 40, 80, 220, 255
+            a[250:270, 150:190] = 200, 60, 50, 255
+        face = dict(id="face", part="face", box=dict(x=80/300, y=80/500, width=50/300, height=40/500))
+        options = dict(kind="character", characterHeight=40, palette=dict(colors=["#c83c32", "#2850dc"])) | options
+        cuts = [dict(cell=1, cutId="a", grounded=True, regions=options.pop("regions", [face]))]
+        cut = self.run_sheet(a, cuts=cuts, **options)["cuts"][0]
+        draft = np.array(Image.open(cut["draft"]))
+        rows = lambda channel, value: np.flatnonzero((draft[..., channel] == value).any(1))
+        return cut, rows(0, 200), rows(2, 220)
+
+    def test_a_weapon_above_the_head_does_not_shrink_the_body(self):
+        cut, body, spear = self.figure()
+        self.assertEqual((np.ptp(body) + 1, body.max()), (40, 62))
+        self.assertEqual((np.ptp(spear) + 1, cut["fit"]["result"]["height"], cut["warnings"]), (44, 44, []))
+        self.assertFalse(cut["sizeOff"])
+
+    def test_the_height_check_accepts_the_weapon_the_picture_was_drawn_with(self):
+        image = np.zeros((64, 64, 4), np.uint8)
+        image[17:63, 20:40] = 200, 60, 50, 255
+        spec = dict(width=64, height=64, characterHeight=40, stageId="03-clean")
+        height = lambda **more: next(c for c in stage.inspect(image, spec | more, ["#c83c32"]) if c["id"] == "height")
+        self.assertEqual((height()["ok"], height(drawnHeight=46)["ok"]), (False, True))
+
+    def test_the_whole_picture_is_fitted_when_the_head_is_not_sure(self):
+        plain = self.figure(spear=False)
+        self.assertEqual((np.ptp(plain[1]) + 1, plain[0]["warnings"]), (40, []))
+        joined = self.figure(touching=True)
+        self.assertEqual((np.ptp(joined[2]) + 1, joined[0]["warnings"]), (40, []))
+        faceless = self.figure(regions=[])
+        self.assertEqual(np.ptp(faceless[2]) + 1, 40)
+        self.assertIn("머리를 찾지 못해", faceless[0]["warnings"][0])
+
+    def test_a_canvas_too_low_for_the_weapon_keeps_the_old_size_and_says_how_much_it_needs(self):
+        cut, body, spear = self.figure(height=45)
+        self.assertEqual(np.ptp(spear) + 1, 40)
+        self.assertIn("캔버스 세로가 46px 이상", cut["warnings"][0])
+
     @staticmethod
     def checker(pitch, shift):
         y, x = np.indices((64, 64))

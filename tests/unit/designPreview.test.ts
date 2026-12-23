@@ -7,7 +7,7 @@ import { appendDesignCandidates, createCharacter, pickCandidate } from '../../sr
 import { readCharacterSpec, writeCharacterSpec } from '../../src/core/stages/character'
 import { readCharacterTasks, restoreVersionAsDraft } from '../../src/core/stages/characterTasks'
 import { confirmDesignTask, previewDesign } from '../../src/core/stages/designPreview'
-import { actDesignRedraw, readDesignRedraw, runDesignPixelization } from '../../src/core/stages/designRedraw'
+import { actDesignRedraw, confirmedDrawnHeight, readDesignRedraw, runDesignPixelization } from '../../src/core/stages/designRedraw'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { prepareStageRun, probePixelGrid, runPixelStage } from '../../src/core/stages/runs'
 import { StageStore, documentHash } from '../../src/core/stage'
@@ -274,11 +274,11 @@ describe('고른 시안 픽셀 변환', () => {
     expect((await readCharacterTasks(target)).tasks[0].confirmHash).toBeNull()
   }, 30_000)
 
-  it.each([62, 60])('마지막 줄이 %s인 픽셀화 결과를 확인하고 인계가 끝날 때까지 유지한다', async (lastRow) => {
+  it.each([[62, 48], [60, 48], [62, 54]])('마지막 줄이 %s, 높이가 %s인 픽셀화 결과를 확인하고 인계가 끝날 때까지 유지한다', async (lastRow, tall) => {
     const { asset, target, candidate, design, task } = await fixture()
     await pickCandidate(design, candidate.id)
     const art = blankImage(64, 64)
-    for (let y = lastRow - 47; y <= lastRow; y++) {
+    for (let y = lastRow - tall + 1; y <= lastRow; y++) {
       for (let x = 20; x < 40; x++) setPixel(art, x, y, '#321645')
     }
     const ext = 'png' as const
@@ -288,7 +288,9 @@ describe('고른 시안 픽셀 변환', () => {
     const runId = 'pixelize'
     const input = { ...design, candidateId: candidate.id, runId, source: 'design' as const, features: [] }
     await runDesignPixelization(asset, input, source, targetSize, new AbortController().signal, async () => ({
-      draft: result, result, palette: ['#321645']
+      draft: result, result, palette: ['#321645'],
+      // W160: a weapon above the head makes the picture taller than the key.
+      ...(tall > 48 && { picture: source, pictureFit: { source: { x: 0, y: 0, width: 64, height: 80 }, result: { x: 20, y: lastRow - tall + 1, width: 20, height: tall } } })
     }))
     const confirmHash = (await readCharacterTasks(target)).tasks[0].confirmHash!
     const request = { confirmHash, redrawRunId: runId, pixelization: { source: input.source, targetSize } }
@@ -318,6 +320,7 @@ describe('고른 시안 픽셀 변환', () => {
     expect((await pixelization())).toMatchObject({ last: null, received: { runId, resultHash: result.hash } })
     expect((await readCharacterTasks(target)).stages[0].versions).toHaveLength(1)
     expect(await pixelHash(asset)).toBe(result.hash)
+    expect(await confirmedDrawnHeight(asset)).toBe(tall > 48 ? tall : undefined)
   })
 
   it('리뷰 9: 미리보기는 변환이 지운 잡점을 뺀 본체 상자와 놓은 자리를 알려 준다', async () => {
