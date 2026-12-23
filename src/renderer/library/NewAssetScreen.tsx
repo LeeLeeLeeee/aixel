@@ -7,7 +7,7 @@ import { gameSizeProblem, type BodyGameSize } from '../../shared/bodySize'
 import type { BodyPlanList } from '../../shared/mannequinLibrary'
 import { PICTURE_SET_LABEL, type AssetOutputChoice } from '../../shared/assetInputs'
 import type { AssetRow } from '../../shared/api'
-import { BACKGROUND_FULL_HD, BACKGROUND_PAINT_STAGE, paintKindProblem, paintSettingsProblem, type PaintSize } from '../../shared/paint'
+import { BACKGROUND_FULL_HD, BACKGROUND_PAINT_STAGE, paintKindProblem, pixelScreen, paintSettingsProblem, type PaintSize } from '../../shared/paint'
 import { gameLabel, NO_PROFILE_DEFAULTS, type StageDefaults } from '../../shared/stages'
 import { KIND_CARDS, kindSettingsProblem, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, type KindId, type M6aKind } from '../../shared/kinds'
 import { roomCompatibilityWarning } from '../../shared/profileCompatibility'
@@ -315,6 +315,9 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const [pickedMethod, setMethod] = useState<(typeof METHODS)[number]>('픽셀')
   const method = background ? '2D 그림' : pickedMethod
   const [useReferenceSize, setUseReferenceSize] = useState(false)
+  /** W175: a background in pixels (null: as the game's screen says), and one that goes on beside the screen. */
+  const [pickedDots, setPickedDots] = useState<boolean | null>(null)
+  const [wideBackground, setWideBackground] = useState(false)
   const [reference, setReference] = useState<{ preview: string; size: PaintSize } | null>(null)
   const [glb, setGlb] = useState<string | null>(null)
   const [sceneForm, setSceneForm] = useState<SceneForm>(EMPTY_SCENE)
@@ -355,7 +358,6 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const pasted = pixel || background ? pastedPicture : null
   const referenceSize = pasted && reference?.preview === pasted.preview ? reference.size : null
   const canUseReferenceSize = !!referenceSize && referenceSize.width <= 4096 && referenceSize.height <= 4096
-  const backgroundSize = useReferenceSize && canUseReferenceSize ? referenceSize : BACKGROUND_FULL_HD
   const acceptsPropPicture = kind === 'prop' && method === '픽셀'
   const design = background ? null : selectedDesign?.propPicture && !acceptsPropPicture ? null : selectedDesign
   const hasStartingPicture = !!(design || pasted)
@@ -592,6 +594,12 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   }, [root, hidden, focus, profileRefresh, paletteRev, setupRetry])
 
   const chosen = profiles.find((p) => p.gameId === gameId) ?? null
+  const gameScreen = pixelScreen(chosen?.screenHeight)
+  const dots = background && (pickedDots ?? !!gameScreen)
+  const screen = gameScreen ?? { width: 640, height: 360 }
+  const wideScreen = { width: screen.width * 2, height: screen.height }
+  const ownReference = useReferenceSize && canUseReferenceSize
+  const backgroundSize = ownReference ? referenceSize : !dots ? BACKGROUND_FULL_HD : wideBackground ? wideScreen : screen
   const profileVersion = chosen?.profileVersion
   useEffect(() => {
     if (hidden || !styleEnabled) return
@@ -774,10 +782,12 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   // first 시안 in the app (no AI run), as two joined materials do.
   const boxWall = tile?.settings.kind === 'wall' && isBoxWall(tile.settings.wall) ? tile.settings.wall : null
   const wallWords = boxWall ? boxWallWords(boxWall.material.source === 'words' ? boxWall.material.description.trim() : tileForm.wallAsset?.name ?? '') : null
-  // W96: a door set is drawn by the app from its wall set and leaf material; its name and request come from the wall set.
-  const doorWords = tile?.settings.kind === 'door' && tileForm.doorWall ? { request: `${tileForm.doorWall.name} 문틀`, name: `${tileForm.doorWall.name} 문틀` } : null
+  const door = tile?.settings.kind === 'door' ? tile.settings.door : null
+  const doorWords = door && tileForm.doorWall ? {
+    request: door.leafWords || `${tileForm.doorWall.name} 문틀`, name: `${tileForm.doorWall.name} 문틀`
+  } : null
   const backgroundDesign = background && !!request.trim()
-  const appStart = (background && !backgroundDesign) || !!joined || (!!boxWall && !!tileForm.wallAsset) || tile?.settings.kind === 'door'
+  const appStart = (background && !backgroundDesign) || !!joined || (!!boxWall && !!tileForm.wallAsset) || !!door?.leaf
   const directStart = appStart || (hasStartingPicture && !backgroundDesign)
   const madeRequest = request.trim() || joinedWords?.request || wallWords?.request || doorWords?.request || ''
   const madeName = name.trim() || defaultName || joinedWords?.name || wallWords?.name || doorWords?.name || ''
@@ -785,7 +795,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const sameName = !effectSet && madeName && names.includes(madeName)
     ? '같은 이름 있음' : null
   // A layered effect keeps only the canvas; its frame fields are fixed (m38 3-1).
-  const backgroundSettings = { kind: 'background', background: { size: backgroundSize } } as const
+  const backgroundSettings = { kind: 'background', background: { size: backgroundSize, ...(dots && { pixel: true as const }) } } as const
   const made = background ? { settings: backgroundSettings, why: referenceSize && !canUseReferenceSize
     ? '가로와 세로가 4096px 이하인 그림을 골라 주세요.' : kindSettingsProblem(backgroundSettings) } : tile ?? (kind === 'character' ? null
     : kindSettings(kind as M6aKind, layersEffect ? { ...kindForm, frameCount: '1', durationMs: '1000', loop: true } : kindForm, chosen))
@@ -891,7 +901,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const needsCommonStyle = !batchMode || batchPlan.entries.some((row) => !row.assetId && row.style === undefined)
   const mannequinReferenceProblem = kind === 'character' && pixel && !portrait && mannequinReference && !modelable
     ? '마네킹 자세 참고 · 몸 틀 필요' : null
-  const requestWhy = !background && !madeRequest && !characterStart && !pasted && !cover && !boxWall && tile?.settings.kind !== 'door' ? '요청 글 필요' : null
+  const requestWhy = background ? dots && !request.trim() && !ownReference ? '요청 글 필요' : null : !madeRequest && !characterStart && !pasted && !cover && !boxWall && tile?.settings.kind !== 'door' ? '요청 글 필요' : null
   const why = effectSet ? (busy ? '만드는 중입니다…' : null) : layersEffect ? (busy ? '만드는 중입니다…' : paletteWhy ?? (
     [...madeName].length > 40 ? '이름 · 40자까지'
       : [...request.trim()].length > 300 ? '요청 글 · 300자까지'
@@ -1261,7 +1271,14 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
           popoverTarget="new-effect-modes" popoverTargetAction="hide" onClick={() => edit(pickEffectMode)(id)}>{label}<small>{hint}</small></button>)}
       </div>
     </> : null}
-    {background ? <span className="new-chip">2D 그림</span> : !specialEffect ? <>
+    {background ? <>
+      <button type="button" className="new-chip" popoverTarget="new-methods" aria-label="그림 방식" disabled={busy}>{dots ? '도트' : '2D 그림'} ▾</button>
+      <div id="new-methods" className="new-menu" popover="auto" role="group" aria-label="그림 방식">
+        {([[true, '도트', '게임 팔레트 · 화면 크기 그대로'], [false, '2D 그림', METHOD_HINTS['2D 그림']]] as const).map(([on, label, hint]) =>
+          <button key={label} type="button" className="new-option" aria-label={label} aria-pressed={dots === on} popoverTarget="new-methods" popoverTargetAction="hide"
+            onClick={() => edit(setPickedDots)(on)}>{label}<small>{hint}</small></button>)}
+      </div>
+    </> : !specialEffect ? <>
       <button type="button" className="new-chip" popoverTarget="new-methods" aria-label="그림 방식" disabled={busy}>{method} ▾</button>
       <div id="new-methods" className="new-menu" popover="auto" role="group" aria-label="그림 방식">
         {METHODS.map((m) => {
@@ -1292,12 +1309,15 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
           setReference({ preview: pasted.preview, size: { width: image.naturalWidth, height: image.naturalHeight } })} /> : <span>기준 그림을 끌어 놓으세요</span>}
       </div>
       <div className="new-background-sizes pill-row" role="group" aria-label="배경 크기">
-        <button type="button" className="new-chip" aria-pressed={useReferenceSize && canUseReferenceSize}
+        <button type="button" className="new-chip" aria-pressed={ownReference}
           disabled={busy || !canUseReferenceSize} onClick={() => edit(setUseReferenceSize)(true)}>
           기준 크기{referenceSize ? ` · ${referenceSize.width}×${referenceSize.height}` : ''}
         </button>
-        <button type="button" className="new-chip" aria-pressed={!useReferenceSize || !canUseReferenceSize}
-          disabled={busy} onClick={() => edit(setUseReferenceSize)(false)}>1920×1080</button>
+        {dots ? ([[false, '화면 크기', screen], [true, '옆으로 길게', wideScreen]] as const).map(([wide, label, { width, height }]) =>
+          <button key={label} type="button" className="new-chip" aria-pressed={!ownReference && wideBackground === wide} disabled={busy}
+            onClick={edit(() => { setUseReferenceSize(false); setWideBackground(wide) })}>{label} · {width}×{height}</button>)
+          : <button type="button" className="new-chip" aria-pressed={!ownReference}
+            disabled={busy} onClick={() => edit(setUseReferenceSize)(false)}>1920×1080</button>}
       </div>
       {referenceSize && !canUseReferenceSize ? <p className="hint hint-warn">가로와 세로가 4096px 이하인 그림을 골라 주세요.</p> : null}
     </div>
@@ -1424,7 +1444,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
           {normal && batchMode ? <div id="new-batch" tabIndex={-1}><BatchRows rows={batchRows} onChange={setBatchRows} busy={busy} outcomes={outcomes} nameOf={batchNameOf} duplicateWarnings={batchPlan.duplicateWarnings}
             styleSettings={styleEnabled ? { styles: availableStyles, labelFor: styleLabelFor } : undefined} /></div>
             : showsRequest ? <textarea id="new-request" className="input textarea" aria-label={normal ? '요청 글' : layersEffect ? '요청 글 (선택)' : '말로 요청 (선택)'} maxLength={normal ? undefined : 300} value={request}
-              placeholder={background ? '배경 시안 요청. 고른 그림은 참고로 쓰고, 글을 비우면 그림판에서 시작합니다.' : normal ? characterStart ? '비우면 고른 그림을 시안으로 넣습니다' : '무엇을 그릴지 한두 문장. 예: 횃불을 든 고블린 정찰병' : layersEffect ? '예: 발밑에 푸른 마법진이 돌고 빛 가루가 오른다' : '예: 푸른 불꽃이 튀는 맞은 자리'}
+              placeholder={dots ? '어떤 배경인지 한두 문장. 예: 달밤의 숲, 멀리 산과 폐허' : background ? '배경 시안 요청. 고른 그림은 참고로 쓰고, 글을 비우면 그림판에서 시작합니다.' : normal ? characterStart ? '비우면 고른 그림을 시안으로 넣습니다' : '무엇을 그릴지 한두 문장. 예: 횃불을 든 고블린 정찰병' : layersEffect ? '예: 발밑에 푸른 마법진이 돌고 빛 가루가 오른다' : '예: 푸른 불꽃이 튀는 맞은 자리'}
               onChange={(e) => setRequest(e.target.value)} /> : null}
           <div className="new-chips">
             {!batchMode ? <label className="new-chip"><b>이름</b><input id="new-name" aria-label={nameHint} title={nameHint} maxLength={specialEffect ? 40 : undefined}

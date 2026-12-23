@@ -9,7 +9,7 @@ import { RunLoginHelp } from '../common/RunLoginHelp'
 import { Crop } from './Picture'
 import { StateChip } from './StateChip'
 import { CLEANUP_RULE_LABELS, type CleanRule, type CleanupFocus, type cleanupGroups } from './stageModel'
-import { cellKey, CHIP_WORDS, elapsedText, frameTimeChange, generationMessage, josa, marksPoints, poseCuts, queueWaitText, ro, runFailureDetail, takesCuts, type RedoForm, type RedoKind } from './words'
+import { cellKey, CHIP_WORDS, elapsedText, frameTimeChange, generationMessage, josa, marksPoints, pickedDots, poseCuts, queueWaitText, ro, runFailureDetail, takesCuts, type RedoForm, type RedoKind } from './words'
 import { groupCuts, type CutRow } from './cutChecks'
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
@@ -722,6 +722,7 @@ function tabText(stage: StageView, form: RedoForm, input: InputChoice | null): s
 /** W66 T2-d: 「이유만 적고 다시」 on the design stage starts from the picked 시안 (`words.ts` designRedo); it says which. */
 export function designReasonText(stage: StageView, count: number): string {
   const picked = stage.design?.candidates.find(({ id }) => id === stage.design?.pickedId)
+  if (picked?.pixel === 'drawn') return `고른 시안 ${picked.number}의 도트 그림을 이유대로 고쳐 한 장 더 받습니다. 지금 그림은 남습니다.`
   if (!picked) return `고른 시안이 없어 요청 글에 이유만 붙여 시안 ${count}장을 받습니다. 받은 시안은 이 줄 끝에 붙고, 지금 시안은 남습니다.`
   return `고른 시안 ${picked.number}${josa(picked.number, '을', '를')} 바탕으로 이유대로 고친 시안 ${count}장을 더 받습니다. 받은 시안은 이 줄 끝에 붙고, 지금 시안은 남습니다.`
 }
@@ -886,7 +887,7 @@ export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend
       />
       {/* Keeps the version row's height on every tab, so switching tabs moves nothing below it. */}
       <div className={stage.def.candidates || (input && input.versions.length > 0) || poses.length > 0 ? 'pick-row pick-row-kept' : 'pick-row'}>
-        {stage.def.candidates ? <CountPick value={form.count} onChange={(count) => setForm({ ...form, count })} /> : null}
+        {stage.def.candidates && !(form.kind === 'reason' && pickedDots(stage)) ? <CountPick value={form.count} onChange={(count) => setForm({ ...form, count })} /> : null}
         {form.kind === 'cuts' && poses.length > 0 ? (
           <span className="seg" role="group" aria-label={states ? '그릴 상태' : '다시 그릴 자세'}>
             {poses.map(({ frameId, label }) => {

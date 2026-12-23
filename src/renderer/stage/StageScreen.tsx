@@ -877,6 +877,17 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     })
   }
 
+  // W175: a pixel background is painted on the game's grid from the picked 시안.
+  const dotsWhy = p.busy ? '보내는 중입니다…' : going || waiting ? '실행 중' : workerWhy
+  const drawDots = async (fromCandidate: string): Promise<void> => {
+    if (dotsWhy) return
+    await once(async () => {
+      const task = { kind: 'method', payload: { kind: 'paint-design', count: 1, fromCandidate } } satisfies PaintDesignRunTask
+      const started = await window.aixelRuns.startRun({ target, task, worker, seenDraftHash: stage.draft?.documentHash ?? null })
+      p.setMessage(started.ok ? started.message : started.error)
+    })
+  }
+
   // M20 1: the render card's choices; 「렌더 실행」 goes up to 「할 일」 while the draft has no render.
   const sceneRender = useSceneRender({
     on: sceneRenderStage, target, readKey: (stage.methodScript?.inputs.map(({ version }) => version) ?? []).join(','),
@@ -2752,6 +2763,9 @@ export function StageBody(p: BodyProps): React.JSX.Element {
               {confirmNote ? <p className="confirm-text">{confirmNote}</p> : null}
               {editOnly}
             </section>
+          ) : pickedDesign?.pixel === 'design' ? (
+            <ConfirmCard text={`시안 ${pickedDesign.number}의 장면을 게임 화면 크기에 도트로 새로 그립니다. 몇 분 걸립니다.`} label="도트로 그리기"
+              why={dotsWhy} busy={p.busy} onConfirm={() => void drawDots(pickedDesign.id)} onEdit={null} editLabel="" />
           ) : (
             <ConfirmCard
               text={confirmWords}

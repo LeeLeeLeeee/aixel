@@ -170,7 +170,8 @@ describe('옵션 확인의 종류별 탭', () => {
       open('wall', { ...quarter, shape: 'front' }, { ...quarter, shape: 'front', walls: 10 })
     ])
     expect(shape.text('shape')).toMatch(/^요청 글 \d+문장 바뀜/)
-    expect(variants.text('wallVariants')).toMatch(/^(시안 )?AI에 전달되지 않음/)
+    expect(variants.text('wallVariants')).toMatch(/^요청 글 \d+문장 바뀜.*캔버스 바뀜/)
+    expect(variants.view.compare.request?.prompt).toContain(`using at most ${NO_PROFILE_DEFAULTS.maxColors} colors across each candidate`)
     expect(made.view.now.pictures.map(({ name }) => name)).toEqual(['벽 조각', '견본 방'])
     expect(made.text('wallAsset')).toMatch(/그림 \d+칸 바뀜/)
     expect(room.view.changed?.cells).toBe(0)
@@ -187,16 +188,16 @@ describe('옵션 확인의 종류별 탭', () => {
     })
   })
 
-  it('이펙트: 컷 수는 프레임 AI에만, 컷 시간과 재생은 어느 AI에도 가지 않는다', async () => {
+  it('이펙트: 컷 수, 컷 시간, 재생은 프레임 AI에만 간다', async () => {
     const [frames, time, size, one] = await Promise.all([
       open('effect', {}, { frameCount: '4' }), open('effect', {}, { durationMs: '50', loop: false }),
       open('effect', {}, { frameWidth: '64' }), open('effect', {}, { frameCount: '1' })
     ])
     expect(frames.text('frameCount')).toMatch(/^시안 AI에 전달되지 않음 · 프레임 AI의 요청 글 \d+문장 바뀜/)
-    expect(frames.view.compare.later?.prompt).toContain('4번째 순간')
-    expect(frames.view.compare.later?.prompt).not.toContain('5번째 순간')
-    expect(time.text('durationMs')).toBe('AI에 전달되지 않음 · 컷 시간으로 게임에 보냅니다.')
-    expect(time.text('loop')).toBe('AI에 전달되지 않음 · 반복할지를 게임에 보냅니다.')
+    expect(frames.view.compare.later?.prompt).toContain('4번 컷(')
+    expect(frames.view.compare.later?.prompt).not.toContain('5번 컷(')
+    expect(time.text('durationMs')).toMatch(/^시안 AI에 전달되지 않음 · 프레임 AI의 요청 글 \d+문장 바뀜/)
+    expect(time.text('loop')).toMatch(/^시안 AI에 전달되지 않음 · 프레임 AI의 요청 글 \d+문장 바뀜/)
     expect(size.text('frameWidth')).toMatch(/^요청 글 1문장 바뀜.*캔버스 바뀜/)
     expect(one.view.compare.later).toBeNull()
     await expectAppRequests(size)

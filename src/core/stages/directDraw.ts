@@ -40,6 +40,7 @@ export interface DirectJob {
   head: Edges | null
   /** How many times the game's size the pose pictures are. */
   poseZoom: number
+  repeat?: boolean
   /** `number`: the cut's place among the ones sent, which names its files. */
   cuts: { cutId: string; number: number; area: CutArea; pose?: Rgba }[]
 }
@@ -52,7 +53,7 @@ export async function writeDirectJob(folder: string, job: DirectJob): Promise<{ 
   const { base, palette, design } = job
   const edges = ({ left, top, right, bottom }: Edges): number[] => [left, top, right, bottom]
   await writeJsonAtomic(join(folder, 'job.json'), {
-    width: base.width, height: base.height, palette: palette && palette.map(hex), head: job.head && edges(job.head), poseZoom: job.poseZoom,
+    width: base.width, height: base.height, palette: palette && palette.map(hex), head: job.head && edges(job.head), poseZoom: job.poseZoom, repeat: job.repeat,
     cuts: job.cuts.map(({ number, area }) => ({ number, limit: edges(area.limit), headTop: area.headTop }))
   })
   if (palette) await writeJsonAtomic(join(folder, 'palette.json'), palette.map(hex))

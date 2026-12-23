@@ -72,6 +72,19 @@ for cut in job['cuts']:
     if found:
         print(f'  머리 크기 {found["scale"] * 100:.0f}% · 기울기 {found["tilt"]}도 · 머리끝 {found["top"]}줄' + (f'(목표 {cut["headTop"]}줄)' if cut['headTop'] is not None else '')
               + ('' if found['match'] >= .6 else ' · 가려져 정확하지 않음'))
+    if job.get('repeat'):
+        # A background fills the canvas: the whole of it, its pieces enlarged, and where two copies meet.
+        shown(image, max(1, 1600 // wide)).convert('RGB').save(f'view/cut-{n}.png')
+        big = shown(image, 3)
+        for i, x in enumerate(range(0, wide, 320), 1):
+            big.crop((x * 3, 0, min(x + 320, wide) * 3, tall * 3)).convert('RGB').save(f'view/part-{i}.png')
+        half = min(160, wide)
+        plain = shown(image, 3, ruler=False)
+        seam = Image.new('RGBA', (half * 6, tall * 3))
+        seam.paste(plain.crop(((wide - half) * 3, 0, wide * 3, tall * 3)), (0, 0))
+        seam.paste(plain.crop((0, 0, half * 3, tall * 3)), (half * 3, 0))
+        seam.convert('RGB').save('view/seam.png')
+        continue
     pair = Image.new('RGBA', (wide * zoom * 2 + 10, tall * zoom), '#fff')
     if design:
         seen = design.crop(design.getbbox())

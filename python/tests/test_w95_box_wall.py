@@ -379,6 +379,61 @@ class ComposeTest(unittest.TestCase):
 class PaletteTest(unittest.TestCase):
     PALETTE = ["#0c1424", "#182848", "#22386a", "#2c4a86", "#3a5ea0", "#4a74ba", "#5e8ad0", "#1c2a4e", "#10182e"]
 
+    def test_box_wall_shades_use_one_family_in_both_views(self):
+        import quarter_box_synthesis as quarter
+        from kinds_wall import box_to_palette
+        from pixel import rgbs
+
+        gray = ["#242424", "#464646", "#646464", "#858585", "#a5a5a5", "#c6c6c6"]
+        palette = gray + ["#4b692f", "#76428a", "#3f3f74"]
+        size = 32
+        material = np.full((size, size, 4), 255, np.uint8)
+        material[..., :3] = rgbs(gray)[3]
+        material[6:20, 8:24, :3] = rgbs(gray)[4]
+        material[::5, :, :3] = rgbs(gray)[1]
+        shades = {tuple(color) for color in rgbs(gray)}
+
+        top = box_wall.atlas(box_wall.compose(material, size, scale=1))
+        top = box_to_palette(top, palette, size, material=material, material_scale=1, readable=True)
+        lip, foot = box_wall.line_rows(size)
+        for row in box_wall.from_atlas(top, size):
+            for face in box_wall.FACES:
+                pixels = row[face][lip.stop:foot.start, :, :3]
+                colors = {tuple(color) for color in pixels.reshape(-1, 3)}
+                self.assertLessEqual(colors, shades)
+                self.assertGreaterEqual(len(colors), 3)
+
+        count = 4
+        side = quarter.compose(material, size, count, scale=1)
+        side = box_to_palette(side, palette, size, material=material, quarter_count=count, material_scale=1, readable=True)
+        bands, _ = quarter.masks(size, count)
+        for at, face, name in quarter.face_regions(size, count):
+            colors = {tuple(color) for color in side[at][bands[at] == face, :3]}
+            self.assertLessEqual(colors, shades, name)
+            self.assertGreaterEqual(len(colors), 3, name)
+
+    def test_wall_texture_check_marks_flat_faces_in_both_views(self):
+        import quarter_box_synthesis as quarter
+        from kinds_wall import box_piece_checks, quarter_checks
+
+        size = 32
+        material = np.full((size, size, 4), 255, np.uint8)
+        material[..., :3] = 64
+        top = box_wall.atlas(box_wall.compose(material, size, scale=1))
+        sides = quarter.compose(material, size, 1, scale=1)
+        for picture in (top, sides):
+            picture[..., :3] = 64
+        rows = [box_piece_checks(top, size), quarter_checks(sides, size, 1)]
+        for checks in rows:
+            thin = next(row for row in checks if row["id"] == "boxTexture")
+            self.assertFalse(thin["ok"])
+            self.assertEqual(thin["level"], "notice")
+
+    def test_shades_keep_the_brightness_order_when_levels_merge(self):
+        palette = np.array([[82, 82, 82], [45, 45, 45]])
+        shades = box_wall.shade_levels(np.array([[50, 46, 48], [52, 54, 52], [76, 74, 77]]), palette)
+        np.testing.assert_array_equal(shades, palette[[1, 1, 0]])
+
     def test_pieces_moved_to_a_game_palette_still_join_and_keep_the_light(self):
         for size in (16, 32):
             with self.subTest(size=size):

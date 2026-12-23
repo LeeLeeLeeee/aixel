@@ -67,7 +67,8 @@ export async function exportPaintFiles(doc: PaintDocument, ctx: MethodContext): 
   ] : [{ path: 'background.png', bytes: png }]
   return {
     bundleVersion: 2,
-    assetJson: { version: 1, kind: settings.kind },
+    // W175: Workbench places it at 1× in any room.
+    assetJson: { version: 1, kind: settings.kind, ...(settings.kind === 'background' && settings.background.pixel && { pixel: true }) },
     files,
     rig: { body: null, weaponPart: false, hasPartRig: false },
     motions: []

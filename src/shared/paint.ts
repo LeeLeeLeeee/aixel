@@ -7,6 +7,13 @@ export type PaintStageId = '01-design' | '02-refine' | '03-remove-background' | 
 
 export const BACKGROUND_PAINT_STAGE = '02-refine'
 export const BACKGROUND_FULL_HD = { width: 1920, height: 1080 } as const
+/** A game whose screen is this low shows pixel art at 1×: its backgrounds start as pixels (W175). */
+const PIXEL_SCREEN_HEIGHT = 540
+
+/** The 16:9 screen of a game that draws in pixels, or null. The profile only knows the height. */
+export function pixelScreen(screenHeight: number | undefined): PaintSize | null {
+  return screenHeight && screenHeight <= PIXEL_SCREEN_HEIGHT ? { width: Math.round(screenHeight * 16 / 9), height: screenHeight } : null
+}
 
 export type PaintSettings =
   | Extract<KindSettings, { kind: 'background' }>

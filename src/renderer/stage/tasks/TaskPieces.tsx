@@ -228,6 +228,7 @@ export function Candidates({ stage, redos, backdrop, onPick, disabled }: {
             {reason ? <span className="ver-line">요청 이유 「{reason}」</span> : null}
             {(c.note || checks.length > 0 || !c.fitNotice) && <span className="ver-line">{c.note ? `「${c.note}」` : checks.join(' · ') || `${c.width}×${c.height}`}</span>}
             {c.fitNotice && <span className="ver-line">{c.fitNotice}</span>}
+            {c.pixel === 'design' && <span className="ver-line">참고 시안</span>}
           </button>
         )
       })}

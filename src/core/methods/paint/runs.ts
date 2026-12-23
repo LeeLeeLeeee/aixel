@@ -7,7 +7,8 @@ import type { MethodRunContext, MethodRuns } from '../../method'
 import { encodePng } from '../../png'
 import { compositePaint } from './composite'
 import { comparePaintRun, takePaintRun } from './runCompare'
-import { designInputs, publishDesign } from './runDesign'
+import { drawBackground, readBackground } from './pixelBackground'
+import { designInputs, drawsDots, publishDesign } from './runDesign'
 import { fixMask, generatorInput, scopedLayer } from './runMask'
 import { crop, GENERATOR_SIZE, tileCrop } from './runPixels'
 import { designCount, feather, readScope } from './runScope'
@@ -40,6 +41,9 @@ export const paintRuns: MethodRuns<PaintDocument> = {
     if (args.kind === 'paint-design') {
       if (ctx.run.target.stageId !== '01-design') throw new Error('시안은 디자인에서 그릴 수 있습니다.')
       const scope = { ...args, fromCandidate: args.fromCandidate ?? null, reason: args.reason ?? null }
+      if (await drawsDots(ctx.stage!.asset, scope)) {
+        return { scope: { ...scope, count: 1, pixel: true }, permission: 'read', review: true, direct: true, prompt: '', generation: { count: 1, command: [] } }
+      }
       const { images, prompt } = await designInputs(ctx, scope)
       return { scope, permission: 'read', review: true, ...await generation(ctx, scope.count, images, prompt) }
     }
@@ -78,9 +82,17 @@ export const paintRuns: MethodRuns<PaintDocument> = {
     if (scope.kind === 'paint-design') return []
     return scope.kind === 'paint-masked' ? [paintRead, paintApplyMasked] : [paintRead]
   },
+  direct(ctx) {
+    const scope = readScope(ctx.scope)
+    if (scope.kind !== 'paint-design' || !scope.pixel) throw new Error('도트로 그리는 실행이 아닙니다.')
+    return drawBackground(ctx, scope)
+  },
   async complete(ctx) {
     const scope = readScope(ctx.scope)
-    if (scope.kind === 'paint-design') return { candidateIds: await publishDesign(ctx, scope) }
+    if (scope.kind === 'paint-design') {
+      const warnings = scope.pixel ? await readBackground(ctx) : []
+      return { candidateIds: await publishDesign(ctx, scope), message: warnings.join('\n') || undefined }
+    }
     if (scope.kind === 'paint-review') return {}
     const { result } = await readPaintRun(ctx.tool)
     const receipt = await maskedReceipt(ctx.tool)
