@@ -152,6 +152,7 @@ def material_band(source, depth, scale, band=.5):
     """Scale once and cut the requested band. Keep its original height if it needs to repeat."""
     rgb = np.asarray(source)[..., :3]
     height, width = rgb.shape[:2]
+    # Only a wall confirmed before W185 gets here with a larger material (wallGrid.ts): its pixels must not change.
     if scale < 1:
         dimensions = (max(1, whole(width * scale)), max(1, whole(height * scale)))
         rgb = np.asarray(Image.fromarray(rgb).resize(dimensions, Image.Resampling.BOX))
@@ -182,7 +183,7 @@ def material_strip(source, size, variants, band=.5, material_tile_size=None, *, 
 
 
 def legacy_material_strip(source, size, variants):
-    """The strip rule of a saved 02 that predates the recorded scale."""
+    """The strip rule of a saved 02 that predates the recorded scale; kept so that those walls keep their pixels."""
     rgb = np.asarray(source)[..., :3]
     length = size * variants
     rows = size if rgb.shape[1] < length else max(1, whole(size * rgb.shape[1] / length))

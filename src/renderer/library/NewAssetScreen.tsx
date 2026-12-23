@@ -1048,7 +1048,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       ...(pasted && !nativeTileset ? pasted.from ? { startingDesign: pasted.from.pick } : { startingPng: pasted.png } : {}),
       ...(painting || palette.ref === undefined ? {} : { palette: palette.ref }) }
     const made = other
-      ? await window.aixelStageSetup.createAsset({ ...asked, ...assetView, coverPlan, ...(nativeTileset && !settings && { nativeTiles: true as const }), settings: settings ?? other.settings, ...(painting ? { method: 'paint' } : {}),
+      ? await window.aixelStageSetup.createAsset({ ...asked, ...assetView, coverPlan, ...(!settings && tile?.reference ? { materialReference: tile.reference } : {}), ...(nativeTileset && !settings && { nativeTiles: true as const }), settings: settings ?? other.settings, ...(painting ? { method: 'paint' } : {}),
         ...(acceptsPropPicture && palette.propRef ? { propPalette: palette.propRef } : {}),
         ...(layeredPick.layered ? { layered: layeredPick.layered } : {}) })
       : await window.aixelStageSetup.createCharacter({ ...asked, viewpoint: camera, goal, composition, initialPose: effectivePose, size: typed === 'missing' ? null : typed, partRig: partRig || undefined, bodyPlan: body.bodyPlan, bodyExample: body.example?.id, directionSet: directions, mannequin: withModel,

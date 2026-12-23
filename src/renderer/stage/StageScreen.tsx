@@ -2146,6 +2146,18 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     else if (designFailed && designStage && !stage.draft && stage.state !== 'confirmed') command = { id: 'other-design', label: '다른 시안 고르기', run: () => p.onStage(designStage.def.id) }
     else if (first && !nativeTileset) command = { id: 'run', label: stage.def.candidates ? '시안 받기' : '실행', disabledWhy: sendWhy,
       run: () => void (stage.restartPending ? send({ kind: 'redo', redo: { kind: 'restart', reason: null } }) : send()) }
+    // W185: a 시안 larger than the wall or door grid is not scaled down; it goes to the AI as the picture to draw again.
+    else if (stage.gridRedraw && stage.design?.pickedId) {
+      const { label } = stage.gridRedraw, fromCandidate = stage.design.pickedId
+      command = { id: 'grid-redraw', label, disabledWhy: p.busy ? '처리하는 중' : pickedWorker.why,
+        run: () => void once(async () => {
+          const choice = pickedWorker.choice
+          saveTool(choice.tool)
+          const started = await window.aixelRuns.startRun({ target, worker: { type: 'cli', choice }, seenDraftHash: stage.draft?.documentHash ?? null,
+            task: { kind: 'redo', redo: { kind: 'reason', reason: label }, design: { count: 1, fromCandidate } } })
+          p.setMessage(started.ok ? started.message : started.error)
+        }) }
+    }
     else if (!isLatest && stage.draft && stage.state !== 'upstream-changed') command = { id: 'confirm', label: confirmLabel(stage, next), run: () => void confirm(),
       disabledWhy: p.busy ? '처리하는 중' : stage.confirmWhy ?? (stage.confirmReason && !confirmReason.trim() ? '확정 까닭 필요' : null) }
     else if (coverPlan && stage.def.id === MATERIAL_FINISH_STAGE && stage.state === 'confirmed' && p.onOpenAsset) command = {
@@ -2200,7 +2212,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         if (reply.ok) p.onGraphChanged()
         else p.setMessage(reply.error)
       })}>타일셋 만들기 그만두기</button> : null}</>} busy={p.busy || (!!result?.tileRepair && review.reading)} going={going} waiting={waiting} result={result} next={command} failed={failed}
-      message={withGenerationNotice(tileSendError ?? stageMessage, generationNotice ?? (going ? run?.progress.referenceNotice : undefined)) ?? coverWords} onLibrary={p.onLibrary} onStage={p.onStage}
+      message={withGenerationNotice(tileSendError ?? stageMessage, generationNotice ?? (going ? run?.progress.referenceNotice : undefined)) ?? coverWords ?? (going || waiting ? null : stage.gridRedraw?.text ?? null)} onLibrary={p.onLibrary} onStage={p.onStage}
       onClassic={p.onClassic ? () => p.onClassic?.(stage.def.id) : undefined} onMakeDoorSet={p.onCreateDoorSet}
       onPick={(id) => void pickCandidate(id)} onEdit={(changed) => p.applyStage({ ok: true, stage: changed, message: null }, stage.def.id)}
       candidate={result?.tileRepair ? { view: result.tileRepair.work, onPaint: repairTile,

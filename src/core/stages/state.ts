@@ -66,6 +66,7 @@ import { checkSettingsView, checkTrial, offRowsFor, offRowsOf, readCheckSettings
 import { checkIsOff, checkKeyOf, type CheckOffRow, type CheckSettingsView } from '../../shared/checkSettings'
 import { readAssetStyleSnapshot } from '../styles'
 import { propStatesStale, statesOnNewProp } from './propStates'
+import { gridRedraw } from './wallGrid'
 import { ALREADY_CONFIRMED, confirmWhy, stageState, stageVersionMatch, type DraftFacts } from './stageStatus'
 
 export const isTileKindStage = (id: string): id is (typeof TILE_KIND_STAGE_IDS)[number] =>
@@ -943,6 +944,13 @@ async function startPreview(ctx: StageContext, draft: DraftFile<PixelDocument>):
 export async function viewStage(ctx: StageContext, reading = false, poseKeptTouch?: InputRef): Promise<StageView> {
   const view = await viewUnheld(ctx, reading, poseKeptTouch)
   if (ctx.asset.meta.kind === 'material') view.coverPlan = await readCoverPlan(ctx.asset)
+  if (ctx.id === DESIGN && (ctx.asset.meta.kind === 'wall' || ctx.asset.meta.kind === 'door')) {
+    const tile = await readTileRequest(ctx.asset)
+    const candidates = await readCandidates(ctx.asset)
+    const picked = candidates.find(({ id }) => id === view.design?.pickedId)
+    // A material this library no longer has is reported by the input card, not here.
+    if (tile && picked) view.gridRedraw = await gridRedraw(ctx.asset, tile.settings, picked).catch(() => null) ?? undefined
+  }
   if (ctx.id === DESIGN && ctx.asset.meta.kind === 'tileset') view.tilesetUpdates = await tilesetMaterialUpdates(ctx.asset)
   if (ctx.id === TOUCH && ctx.asset.meta.kind === 'prop') {
     view.propCanvas = propCanvasView(await readKindRequest(ctx.asset), await store(ctx).latestVersion(), view.draft?.documentHash ?? null)

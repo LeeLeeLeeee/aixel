@@ -4,11 +4,14 @@ import type { AssetOutputChoice } from '../../../shared/assetInputs'
 import type { StageDefaults } from '../../../shared/stages'
 import { BOX_WALL_VARIANTS, defaultTopWallCapHeight, TOP_WALL_SHAPE_LABELS } from '../../../shared/tileKinds'
 import { NumberField } from '../KindFields'
-import { confirmedMaterials, otherGameNote, useWallPattern, wallGameView, wallView, type TileForm } from '../TileFields'
+import { confirmedMaterials, otherGameNote, oversizedCell, useWallPattern, wallGameView, wallView, type TileForm } from '../TileFields'
 import { cellAt, centered, groundMatrix, outline, project, type Point, type Project } from './geo'
 import { Choices, clamp, DirectStage, Grip, Part, PieceStrip, Pills, Tag, type Look, type Scene } from './stage'
-import { heightOf, InPlace, paint, Pattern, Person, rowKey, RowSelect, scaleFor, sizeOf, SizePanel, sizeWork, Swatch, VariantStrip, variantWork } from './tileParts'
+import { heightOf, InPlace, paint, Pattern, Person, RedrawMaterial, rowKey, RowSelect, scaleFor, sizeOf, SizePanel, sizeWork, Swatch, VariantStrip, variantWork } from './tileParts'
 import { viewpointScene } from './viewpoint'
+
+/** 큰 재질을 참고로 돌리고, 적어 둔 설명이 없으면 재질 이름으로 설명을 채웁니다. */
+const redrawn = (form: TileForm, row: AssetOutputChoice): Partial<TileForm> => ({ wallAsset: null, wallReference: row, wallWords: form.wallWords.trim() || row.name })
 
 /** 견본 방의 칸 수. */
 export const ROOM_X = 5, ROOM_Y = 4
@@ -90,7 +93,7 @@ export function WallStage({ root, value, onChange, sel, onSel, busy, game, profi
       return floor && isBox(form) ? { ...form, floor: floor.assetId } : null
     }
     const row = materials.find((item) => rowKey(item) === piece)
-    return row ? { ...form, wallAsset: row, shape: 'box' } : null
+    return row ? { ...form, wallAsset: row, wallReference: null, shape: 'box' } : null
   }
   const pieces = [...wallMaterials, ...floors.filter((row) => !wallMaterials.some((item) => rowKey(item) === rowKey(row)))]
   const pattern = useWallPattern(root, value, game)
@@ -107,7 +110,7 @@ export function WallStage({ root, value, onChange, sel, onSel, busy, game, profi
       const lines = [...Array.from({ length: ROOM_X - 1 }, (_, i) => [at(i + 1, 0), at(i + 1, ROOM_Y)]), ...Array.from({ length: ROOM_Y - 1 }, (_, i) => [at(0, i + 1), at(ROOM_X, i + 1)])]
         .map(([from, to]) => `M${from.join(' ')}L${to.join(' ')}`).join('')
       const note = wallRow ? otherGameNote(wallRow, game, wallView(game, form), profiles) : null
-      const words = !box ? quarter ? `높이 ${form.height}칸 · ${form.walls}조각` : `앞면 ${form.frontHeight}칸 · 윗면 ${cap}px` : wallRow ? [wallRow.name, patternWords ?? note?.split(' · ')[0]].filter(Boolean).join(' · ') : TOP_WALL_SHAPE_LABELS.box
+      const words = !box ? quarter ? `높이 ${form.height}칸 · ${form.walls}조각` : `앞면 ${form.frontHeight}칸 · 윗면 ${cap}px` : wallRow ? [wallRow.name, oversizedCell(wallRow, n) ? `${oversizedCell(wallRow, n)}칸 재질` : null, patternWords ?? note?.split(' · ')[0]].filter(Boolean).join(' · ') : TOP_WALL_SHAPE_LABELS.box
       return {
         hots: [['빈 곳을 끌면 시점', W / 2 + 400, H / 2 + 110], ['누르면 벽 모양', topMid[0] - 90, at(0, 0, high / 2)[1]], ['귀퉁이 칸을 눌러 크기', corner[0] + 184, corner[1] + 6], ['누르면 캐릭터', spot[0], spot[1] - 40],
           ...(box && materials.length ? [['재질을 벽이나 바닥에 놓기', ...at(3.6, 3)] as const] : []), ...(box && quarter ? [['끌면 변형 수', 150, H / 2 - 56] as const] : [])],
@@ -129,7 +132,7 @@ export function WallStage({ root, value, onChange, sel, onSel, busy, game, profi
           <g data-zone="floor"><Part id="tile" label={`한 칸 ${n}px`} on={sel === 'tile'} outline={<path d={outline(cellAt(at, ROOM_X - 1, ROOM_Y - 1))} />}><path className="new-cell-middle" d={outline(cellAt(at, ROOM_X - 1, ROOM_Y - 1))} /></Part></g>
           <Tag x={corner[0] + 66} y={corner[1] + 6} text={`한 칸 ${n}px`} tone={sel === 'tile' ? 'hot' : ''} />
           {sel === 'tile' && idle ? <Grip drag="size" x={corner[0]} y={corner[1]} label="한 칸 크기 끌기" text={`${n}px`} cursor="nwse-resize" /> : null}
-          {sel === 'wall' && box && !wallRow ? null : <Tag x={topMid[0]} y={topMid[1] - 24} text={words} tone={sel === 'wall' ? 'hot' : patternWords || note ? 'warn' : ''} />}
+          {sel === 'wall' && box && !wallRow ? null : <Tag x={topMid[0]} y={topMid[1] - 24} text={words} tone={sel === 'wall' ? 'hot' : patternWords || note || oversizedCell(wallRow, n) ? 'warn' : ''} />}
           {sel === 'wall' ? <>
             {idle ? <Choices x={topMid[0]} y={topMid[1] - 58} label="벽 모양 고르기" options={shapeWords(form)} now={form.shape} onPick={(shape) => { if (!busy) onChange({ ...form, shape }) }} /> : null}
             {box ? null : <Grip drag="high" x={topMid[0]} y={topMid[1]} label={quarter ? '벽 높이 끌기' : '앞면 높이 끌기'} text={`${highOf(form)}칸`} cursor="ns-resize" />}
@@ -195,8 +198,9 @@ export function WallStage({ root, value, onChange, sel, onSel, busy, game, profi
         title: '벽', body: <fieldset disabled={busy}>
           <Pills label="벽 모양" options={shapeWords(form)} now={form.shape} onPick={(shape) => set({ shape })} />
           {box ? <>
-            <RowSelect label="재질" rows={wallMaterials} none="말로 설명" value={form.wallAsset} game={game} profiles={profiles} disabled={busy} describedBy="wall-material-density" onPick={(wallAsset) => set({ wallAsset })} />
-            {form.wallAsset ? <p className="hint">변형 모두 사용</p> : null}
+            <RowSelect label="재질" rows={wallMaterials} none="말로 설명" value={form.wallAsset} game={game} profiles={profiles} disabled={busy} describedBy="wall-material-density" onPick={(wallAsset) => set({ wallAsset, wallReference: null })} />
+            <RedrawMaterial row={form.wallAsset} reference={form.wallReference} size={n} part="벽" busy={busy} onRedraw={(row) => set(redrawn(form, row))} onDrop={() => set({ wallReference: null })} />
+            {form.wallAsset && !oversizedCell(form.wallAsset, n) ? <p className="hint">변형 모두 사용</p> : null}
             {note ? <p className="hint hint-warn">{note}</p> : null}
             <p id="wall-material-density" className="hint hint-warn" role="status" title={pattern?.error}>{patternWords}</p>
             {pattern?.dense && form.wallAsset ? <button type="button" className="btn btn-sm" onClick={() => onRedoMaterial(form.wallAsset!.assetId, materialPattern.redo.reason)}>{materialPattern.redo.label}</button> : null}

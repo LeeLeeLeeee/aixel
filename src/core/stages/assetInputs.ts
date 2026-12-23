@@ -115,6 +115,8 @@ export async function wallMaterialPattern(root: string, ref: InputVersionRef,
   if (problem) throw new Error(problem)
 
   const material = await materialVariantStrip(await openLibrary(root), ref)
+  const oversized = boxMaterialSizeProblem(material.tileSize, material.tileSize, tileSize)
+  if (oversized) throw new Error(oversized)
   const output = await runTilePython(tmpdir(), {
     mode: 'box-material-pattern', sourceHash: ref.hash, spec: tilePySpec({ kind: 'wall', wall }, []),
     args: { boxMaterialTileSize: material.tileSize }
@@ -135,7 +137,7 @@ export async function readFinishedMaterial(lib: Library, ref: InputVersionRef) {
 
 export function boxMaterialSizeProblem(width: number, height: number, size: number): string | null {
   return width > size || height > size
-    ? `고른 재질은 ${width}×${height}px이고 필요한 한 칸은 ${size}×${size}px입니다. 칸 크기 재질을 고르거나 요청 글로 새로 그려 주세요.`
+    ? `이 재질은 ${width}칸입니다. ${size}칸에 맞게 새로 그리거나 칸 크기가 맞는 재질을 골라 주세요.`
     : null
 }
 

@@ -24,7 +24,7 @@ import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { KIND_STAGES, isM6aKind, withCanvas, type KindRequestFile } from '../kinds/registry'
 import { TILE_KIND_STAGES, isTileKind } from '../kinds/tileStages'
 import type { TileKindRequestFile } from '../kinds/tileRegistry'
-import { readFinishedMaterial, readPropPalette, writeAssetInputs } from './assetInputs'
+import { materialVariantStrip, readFinishedMaterial, readPropPalette, writeAssetInputs } from './assetInputs'
 import { listAssetIds, openLibrary, readProfile } from '../library'
 import { getMethod } from '../method'
 import { StageStore } from '../stage'
@@ -284,6 +284,11 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
     for (const entry of pictures) references.push({ name: entry.name, blob: await staged.blobs.put(await profilePicture(lib, entry), 'png') })
     if (kind === 'material' && input.startingDesign && start) {
       references.push({ name: '재질 참고 그림', blob: await staged.blobs.put(start.bytes, 'png') })
+    }
+    if (input.materialReference) {
+      if (kind !== 'wall' && kind !== 'door') throw new Error('재질 참고는 벽 세트와 문틀 벌에서 고를 수 있습니다.')
+      const { source, bytes } = await materialVariantStrip(lib, input.materialReference)
+      references.push({ name: `재질 「${source.meta.name}」 · 무늬와 색만 참고하고 이 격자에 새로 그립니다`, blob: await staged.blobs.put(bytes, 'png') })
     }
     if (backgroundDesign && start) references.push({ name: '배경 참고 그림', blob: await staged.blobs.put(start.bytes, 'png') })
     const file = { schemaVersion: 1, request, settings, defaults, fit, profile: drawingProfile(profile), references, ...(palette ? { palette } : {}), ...(layered ? { layered } : {}), ...style }

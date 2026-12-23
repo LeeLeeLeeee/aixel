@@ -483,7 +483,12 @@ export interface StageBody {
   plants: number
 }
 
+/** W185: a wall or door design larger than its grid, with the button that draws it again on the grid. */
+export interface GridRedraw { text: string; label: string }
+
 export interface StageView {
+  /** 01 of a wall or door whose picked 시안 does not fit its grid. */
+  gridRedraw?: GridRedraw
   /** null allows fallback to a plan kept by an older app. */
   coverPlan?: CoverPlan | null
   /** The current 모형 picture and transparent guide, with the latest edit still in the draft history. */
