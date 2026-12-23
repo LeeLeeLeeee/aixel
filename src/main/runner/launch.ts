@@ -42,6 +42,10 @@ export interface LaunchSpec {
   attachImages?: boolean
   /** W55b: the run reads only its prompt and answers in words (a JSON object): no pictures, files, tools or shell. */
   textOnly?: boolean
+  /** W166: the AI draws with code it writes in its run folder and looks at it with the one command allowed. */
+  direct?: boolean
+  /** The conversation this prompt goes on in. */
+  resume?: string
   choice: RunChoice
 }
 
@@ -99,6 +103,9 @@ export function unseenReason(answer: string | null): string | null {
 const DRAW_PROMPT = `${HEADLESS_HEAD}첨부한 참조로 그림을 생성해 실행 폴더에 저장합니다.${HEADLESS_TAIL}`
 const COMMAND_PROMPT = `${HEADLESS_HEAD}셸 명령은 지시에 적힌 명령 하나만 그대로 실행됩니다. 다른 명령은 거절되며 우회하지 않습니다.${HEADLESS_TAIL}`
 
+/** W166 */
+const DIRECT_PROMPT = `${HEADLESS_HEAD}실행 폴더 안에 그림을 그리는 코드를 쓰고, 지시에 적힌 명령으로 실행해 봅니다. 그 밖의 명령은 쓰지 않고 실행 폴더 밖에는 쓰지 않습니다.${HEADLESS_TAIL}`
+
 /** Claude's Bash tool stops a command after 2 minutes by default; the picture script draws for several minutes. */
 const COMMAND_TIMEOUT_MS = 20 * 60 * 1000
 
@@ -136,6 +143,7 @@ export function claudeArgs(spec: LaunchSpec): string[] {
   const mcp = { mcpServers: spec.standalone ? {} : { [MCP_NAME]: { type: 'http', url: spec.mcpUrl, headers: { Authorization: `Bearer ${spec.token}` } } } }
   return [
     '-p',
+    ...(spec.resume ? ['--resume', spec.resume] : []),
     ...(spec.attachImages ? ['--input-format', 'stream-json'] : [readsPictures ? claudeImagePrompt(spec.prompt, spec.images ?? []) : spec.prompt]),
     '--output-format',
     'stream-json',
@@ -151,10 +159,11 @@ export function claudeArgs(spec: LaunchSpec): string[] {
     spec.blocks ? 'Read로 작업 폴더의 그림과 JSON을 읽고 Write 또는 Edit로 result.json만 작성합니다. 셸과 MCP는 쓰지 않습니다.'
       : spec.textOnly ? TEXT_PROMPT
       : spec.pixelization ? `${HEADLESS_HEAD}지시 끝에 적은 시안 파일을 Read로 연 뒤 aixel MCP로 초안을 고칩니다. ${UNSEEN_RULE}`
-        : spec.imagesOnly ? CLAUDE_IMAGE_PROMPT : spec.commands.length > 0 ? COMMAND_PROMPT : HEADLESS_PROMPT,
+         : spec.imagesOnly ? CLAUDE_IMAGE_PROMPT : spec.direct ? DIRECT_PROMPT : spec.commands.length > 0 ? COMMAND_PROMPT : HEADLESS_PROMPT,
     // Before --allowedTools, which takes every following word as another rule.
     ...spec.write.flatMap((dir) => ['--add-dir', dir]),
-    ...(spec.textOnly ? ['--setting-sources', '', '--tools', ''] : readsPictures ? ['--setting-sources', '', '--tools', 'Read'] : []),
+    ...(spec.textOnly ? ['--setting-sources', '', '--tools', ''] : readsPictures ? ['--setting-sources', '', '--tools', 'Read']
+      : spec.direct ? ['--setting-sources', '', '--tools', 'Read,Write,Edit,Bash'] : []),
     ...(spec.textOnly ? [] : ['--allowedTools']),
     ...(spec.textOnly ? [] : readsPictures ? (spec.images ?? []).map((file) => `Read(/${escapeRule(file)})`) : ['Read', 'Glob']),
     ...(spec.standalone ? [] : [`mcp__${MCP_NAME}`]),
@@ -194,6 +203,7 @@ export function codexArgs(spec: LaunchSpec): string[] {
   const effort = runEffort(spec.choice)
   return [
     'exec',
+    ...(spec.resume ? ['resume'] : []),
     '--json',
     '--skip-git-repo-check',
     '-c', `developer_instructions=${toml('이 실행에는 개인 규칙과 개인 스킬을 적용하지 않습니다.')}`,
@@ -215,17 +225,26 @@ export function codexArgs(spec: LaunchSpec): string[] {
       '-c', `mcp_servers.${MCP_NAME}.enabled=true`,
       '-c', `mcp_servers.${MCP_NAME}.enabled_tools=${JSON.stringify(PIXELIZATION_TOOLS)}`
     ] : []),
+    ...(spec.direct ? [
+      ...CODEX_NO_EXTERNAL_TOOLS, '--disable', 'image_generation', '-c', 'approval_policy="never"', '-c', 'web_search="disabled"',
+      // Only the run folder: `prepare` puts TMPDIR in it.
+      '-c', 'sandbox_workspace_write.network_access=false', '-c', 'sandbox_workspace_write.exclude_slash_tmp=true'
+    ] : []),
     ...(spec.imagesOnly || spec.textOnly || spec.pixelization ? ['--disable', 'shell_tool', '--disable', 'image_generation', '-c', 'web_search="disabled"'] : []),
     ...(spec.imagesOnly || spec.pixelization ? ['--disable', 'unified_exec'] : []),
-    '-s',
-    spec.write.length > 0 ? 'workspace-write' : 'read-only',
-    '-C',
-    spec.cwd,
-    ...spec.write.filter((d) => d !== spec.cwd).flatMap((dir) => ['--add-dir', dir]),
+    // `exec resume` takes neither -s nor -C: the sandbox is a setting there, and the run folder the process's own.
+    ...(spec.resume ? ['-c', 'sandbox_mode="workspace-write"'] : [
+      '-s',
+      spec.write.length > 0 ? 'workspace-write' : 'read-only',
+      '-C',
+      spec.cwd,
+      ...spec.write.filter((d) => d !== spec.cwd).flatMap((dir) => ['--add-dir', dir])
+    ]),
     ...(spec.images ?? []).flatMap((path) => ['-i', path]),
     // `-i` takes every following word up to the next flag, the prompt too, unless `--` ends the pictures.
     '--',
-    `${spec.textOnly ? TEXT_PROMPT : spec.imagesOnly ? IMAGE_PROMPT : spec.sketch ? CODEX_SKETCH_PROMPT : spec.blocks ? HEADLESS_HEAD + '덩어리 나누기 실행입니다. 실행 폴더 안의 그림과 자료를 읽고 result.json만 씁니다.' : spec.values ? CODEX_VALUES_PROMPT : spec.standalone || (spec.design && spec.methodRun) ? DRAW_PROMPT : spec.design ? CODEX_DESIGN_PROMPT : HEADLESS_PROMPT}\n\n${spec.prompt}`
+    ...(spec.resume ? [spec.resume] : []),
+    `${spec.textOnly ? TEXT_PROMPT : spec.imagesOnly ? IMAGE_PROMPT : spec.direct ? DIRECT_PROMPT : spec.sketch ? CODEX_SKETCH_PROMPT : spec.blocks ? HEADLESS_HEAD + '덩어리 나누기 실행입니다. 실행 폴더 안의 그림과 자료를 읽고 result.json만 씁니다.' : spec.values ? CODEX_VALUES_PROMPT : spec.standalone || (spec.design && spec.methodRun) ? DRAW_PROMPT : spec.design ? CODEX_DESIGN_PROMPT : HEADLESS_PROMPT}\n\n${spec.prompt}`
   ]
 }
 
@@ -251,6 +270,7 @@ export const TOOL_SPECS: Record<RunTool, ToolSpec> = {
   codex: {
     args: codexArgs,
     prepare(spec, env) {
+      if (spec.direct) env.TMPDIR = spec.cwd
       if (spec.standalone && spec.imagesOnly) delete env[KEY_ENV]
       else if (spec.token) env[KEY_ENV] = spec.token
     }

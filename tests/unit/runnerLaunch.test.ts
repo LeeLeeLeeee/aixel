@@ -1,4 +1,5 @@
 import { ChildProcess, spawn } from 'node:child_process'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -181,6 +182,95 @@ describe('runner CLI launch contract', () => {
       expect(await runner.settled(runId)).toMatchObject({ state: 'done', worker: { choice: { effort: 'medium' } } })
     }
   })
+  // W166: a run that paints with its own code. What the app finds off goes back once, into the same conversation.
+  describe('drawing with code', () => {
+    const answer = (tool: 'claude' | 'codex', child: FakeChild, text: string): void => {
+      child.line(tool === 'claude' ? { type: 'system', subtype: 'init', session_id: 'talk-1' } : { type: 'thread.started', thread_id: 'talk-1' })
+      child.line(tool === 'claude' ? { type: 'result', subtype: 'success', result: text } : { type: 'item.completed', item: { type: 'agent_message', text } })
+      if (tool === 'codex') child.line({ type: 'turn.completed' })
+    }
+    const begin = async (tool: 'claude' | 'codex', prompts: (string | null)[], look = '/app/look.sh') => {
+      const followUp = vi.fn(async () => prompts.shift() ?? null)
+      const seen: string[] = []
+      const run = await start(tool, { kind: 'stage' }, 'motion-00000000-0000-4000-8000-000000000000', {
+        prepareStageCli: async (_, folder) => {
+          await mkdir(join(folder, 'out'), { recursive: true })
+          await writeFile(join(folder, 'out', 'cut-1.png'), 'first')
+          return { prompt: '격자에 그리기', direct: true, write: true, command: [look, '/python', folder], followUp }
+        },
+        completeStageCli: async (_, folder, message) => {
+          seen.push(message ?? '', await readFile(join(folder, 'out', 'cut-1.png'), 'utf8'))
+          return null
+        }
+      })
+      return { ...run, followUp, seen }
+    }
+
+    it.each(['claude', 'codex'] as const)('lets %s use only its look command and mends once in the same conversation', async (tool) => {
+      const { runner, runId, cwd, followUp, seen } = await begin(tool, ['2컷을 고치세요', '또 고치세요'])
+      const first = await processAt(0)
+      const args = spawned.mock.calls[0][1]
+      if (tool === 'claude') {
+        expect(args[args.indexOf('--tools') + 1]).toBe('Read,Write,Edit,Bash')
+        expect(args.slice(args.indexOf('--allowedTools') + 1).filter((rule) => /^(Bash|Write|Edit)/.test(rule))).toEqual([
+          `Write(/${cwd}/**)`, `Edit(/${cwd}/**)`, `Bash(/app/look.sh /python ${cwd})`, `Bash("/app/look.sh" "/python" "${cwd}")`
+        ])
+      } else {
+        expect(args).toEqual(expect.arrayContaining(['workspace-write', 'sandbox_workspace_write.network_access=false', 'sandbox_workspace_write.exclude_slash_tmp=true']))
+        expect(spawned.mock.calls[0][2]?.env?.TMPDIR).toBe(cwd)
+      }
+      answer(tool, first, '다 그렸습니다')
+      first.end()
+      const second = await processAt(1)
+      const again = spawned.mock.calls[1][1]
+      expect(again).toContain('talk-1')
+      expect(again.join('\n')).toContain('2컷을 고치세요')
+      expect(again).toContain(tool === 'claude' ? '--resume' : 'resume')
+      await writeFile(join(cwd, 'out', 'cut-1.png'), 'mended')
+      answer(tool, second, '고쳤습니다')
+      second.end()
+      expect(await runner.settled(runId)).toMatchObject({ state: 'done' })
+      expect(followUp).toHaveBeenCalledTimes(1)
+      expect(seen).toEqual(['고쳤습니다', 'mended'])
+    })
+
+    it('ends after the first drawing when nothing is off', async () => {
+      const { runner, runId, seen } = await begin('codex', [])
+      const child = await processAt(0)
+      answer('codex', child, '다 그렸습니다')
+      child.end()
+      expect(await runner.settled(runId)).toMatchObject({ state: 'done' })
+      expect(children).toHaveLength(1)
+      expect(seen).toEqual(['다 그렸습니다', 'first'])
+    })
+
+    it('keeps the first drawing when the correction stops on an error', async () => {
+      const { runner, runId, cwd, seen } = await begin('codex', ['1컷을 고치세요'])
+      const first = await processAt(0)
+      answer('codex', first, '다 그렸습니다')
+      first.end()
+      const second = await processAt(1)
+      await writeFile(join(cwd, 'out', 'cut-1.png'), 'half')
+      second.end(1)
+      expect(await runner.settled(runId)).toMatchObject({ state: 'done', failure: null })
+      expect(seen).toEqual(['다 그렸습니다', 'first'])
+    })
+
+    it('does not start the correction of a run canceled while its cuts were measured', async () => {
+      let release = (): void => {}
+      const { runner, runId, followUp } = await begin('codex', [])
+      followUp.mockImplementation(() => new Promise((done) => { release = () => done('고치세요') }))
+      const child = await processAt(0)
+      answer('codex', child, '다 그렸습니다')
+      child.end()
+      await vi.waitFor(() => expect(followUp).toHaveBeenCalled())
+      await runner.cancel(runId)
+      release()
+      expect(await runner.settled(runId)).toMatchObject({ state: 'canceled' })
+      expect(children).toHaveLength(1)
+    })
+  })
+
   it('keeps motion effort on redo and accepts an explicit override', async () => {
     const { runner, runId, target } = await start('codex', { kind: 'stage' }, 'motion-00000000-0000-4000-8000-000000000000', {
       prepareStageCli: async () => ({ prompt: '동작 그림 요청', command: ['/fake/gen.sh', 'draw', '1'] })
