@@ -32,11 +32,11 @@ def setup(size, material=None):
 
 class BoxDoorTest(unittest.TestCase):
     def test_word_drawn_wood_stays_at_its_source_shade_or_one_step_brighter(self):
-        browns = ["#663931", "#8f563b", "#b57a4c"]
+        browns = ["#3c2c32", "#663931", "#8f563b", "#b57a4c"]
         leaf = rgbs(browns)[None]
-        plain, lit = box_door.leaf_shades(leaf, browns + ["#efc2a3", "#76428a"])
+        plain, lit = box_door.leaf_shades(leaf, browns + ["#ac3232", "#c98462", "#efc2a3", "#76428a"])
         np.testing.assert_array_equal(plain, leaf)
-        np.testing.assert_array_equal(lit, leaf[:, [1, 2, 2]])
+        np.testing.assert_array_equal(lit, leaf[:, [0, 2, 3, 3]])
 
     def test_every_size_passes_its_checks(self):
         for size in SIZES:

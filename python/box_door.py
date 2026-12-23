@@ -154,16 +154,14 @@ def leaf_shades(leaf, colors):
 
     palette = rgbs(colors)
     levels = palette @ LUMA
-    hues, sats, _ = wall.hsv(palette).T
-    rgb, inverse, counts = np.unique(wall.half_up(leaf).astype(np.uint8).reshape(-1, 3), axis=0,
-                                     return_inverse=True, return_counts=True)
+    rgb, inverse = np.unique(wall.half_up(leaf).astype(np.uint8).reshape(-1, 3), axis=0, return_inverse=True)
     base = np.sum((wall.oklab(rgb)[:, None] - wall.oklab(palette)[None]) ** 2, axis=-1).argmin(axis=1)
-    hue, sat, _ = wall.hsv(palette[base[counts.argmax()]])
-    grain = (abs(wall.hue_delta(hue, hues)) <= 22) & (abs(sats - sat) <= .20)
-    higher = levels[None] > levels[base, None] + wall.TIE
-    distance = np.where(grain & higher & (levels[base, None] > 0), levels[None] - levels[base, None], np.inf)
-    step = np.where(np.isfinite(distance).any(axis=1), distance.argmin(axis=1), base)
-    return tuple(palette[slots][inverse.reshape(-1)].reshape(leaf.shape) for slots in (base, step))
+    ramp = np.unique(base)
+    ramp = ramp[np.argsort(levels[ramp])]
+    # Keep the joint dark and the brightest wood unchanged. Lift the intermediate shades within the original wood.
+    step = np.arange(len(palette))
+    step[ramp[1:-1]] = ramp[2:]
+    return tuple(palette[slots][inverse.reshape(-1)].reshape(leaf.shape) for slots in (base, step[base]))
 
 
 def frame(pieces, leaf, side, state, light=None, bounded=False):
