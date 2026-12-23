@@ -6,6 +6,7 @@ import { assetPaths, motionIdFor, openAsset, saveAssetGoal, saveAssetMeta, type 
 import { writeExportBundle } from '../../src/core/exportBundle'
 import { initialFit } from '../../src/core/methods/pixel/mannequin'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
+import { opaqueBox } from '../../src/shared/mannequinHandles'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { sha256 } from '../../src/core/hash'
 import { importPicture } from '../../src/core/importPicture'
@@ -661,6 +662,55 @@ describe('B13 묶음에 더하는 것', () => {
     expect(motions.뛰기.directionGroundY).toBe(2)
     expect(motions.손그림).not.toHaveProperty('directionGroundY')
     expect(motions.걷기).not.toHaveProperty('partRig')
+  })
+
+  describe('리그 없는 기준 그림의 발 줄 (W190)', () => {
+    const made = async () => {
+      const f = await fixture()
+      f.asset.meta.mannequin = true
+      await saveAssetMeta(f.asset)
+      return f
+    }
+    const layout = async (f: Awaited<ReturnType<typeof fixture>>) => JSON.parse(await readFile(join(f.dir, 'asset.json'), 'utf8'))
+
+    it('확정한 모형의 바닥 줄을, 모형을 확정하기 전에는 그림의 맨 아래 줄을 싣는다', async () => {
+      const plain = await made()
+      await send(plain)
+      const lowest = opaqueBox(decodePng(await readFile(join(plain.dir, `${BASE_PICTURE}.png`))))!.bottom
+      expect((await layout(plain)).motions[BASE_PICTURE].directionGroundY).toBe(lowest)
+
+      const modelled = await made()
+      await confirmModel(modelled, { x: 3, y: 2 })
+      await send(modelled)
+      expect((await layout(modelled)).motions[BASE_PICTURE].directionGroundY).toBe(1)
+    })
+
+    it('방향 목록에 발 줄이 있거나 모형 단계가 없는 캐릭터에는 더하지 않는다', async () => {
+      const turned = await made()
+      await turned.drawDirections('ne')
+      await send(turned)
+      expect((await layout(turned)).directions.groundY).toHaveProperty('se')
+      expect((await layout(turned)).motions[BASE_PICTURE]).not.toHaveProperty('directionGroundY')
+
+      const brought = await fixture()
+      await send(brought)
+      expect((await layout(brought)).motions[BASE_PICTURE]).not.toHaveProperty('directionGroundY')
+    })
+
+    it('발 줄 없이 보낸 묶음은 같은 판이면 그대로 둔다', async () => {
+      const f = await made()
+      await send(f)
+      const path = join(f.dir, 'asset.json')
+      const old = await layout(f)
+      delete old.motions[BASE_PICTURE].directionGroundY
+      await writeJsonAtomic(path, old)
+      const bytes = await readFile(path)
+      const json = await manifest(f)
+      json.files['asset.json'] = sha256(bytes)
+      await writeJsonAtomic(join(f.dir, 'export.json'), json)
+      await expect(send(f)).rejects.toThrow('이미 게임에 보냈습니다')
+      expect(await readFile(path)).toEqual(bytes)
+    })
   })
 
   it('옛 모형만 있는 그림에 바닥 행을 더하지 않고 명시된 부위 바닥 행은 보존한다 (W99 k4)', async () => {

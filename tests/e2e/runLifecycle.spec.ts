@@ -109,6 +109,45 @@ test('body sketch and the runs menu show the same Codex status', async () => {
   }
 })
 
+// W190: the other app's review had ended, but this one went on saying 「걷기 검토 중」.
+test('an app stops showing a run once the other app on the same library has ended it', async ({}, testInfo) => {
+  const fixture = await prepareTaskFixture('두 앱 시험')
+  const dir = dirname(fixture.library.root)
+  const release = join(dir, 'end-run')
+  const children: ChildProcess[] = []
+  try {
+    const fake = await prepareFakeAi(dir)
+    await fake.setPlan({ codexEvents: [
+      { event: { type: 'thread.started' } },
+      { waitForFile: release, event: { type: 'error', message: 'stopped by the test' } }
+    ] })
+    const open = async (userData: string) => {
+      await writeTestSettings(userData, { agyDraw: false })
+      const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...fixture.launch.env, ...fake.env } })
+      children.push(app.process())
+      return app.firstWindow()
+    }
+    const owner = await open(fixture.userData)
+    await owner.getByRole('tab', { name: '몸 틀', exact: true }).click()
+    await owner.getByRole('button', { name: '그림으로 새 몸 틀', exact: true }).click()
+    const form = owner.getByRole('form', { name: '몸 그림 요청' })
+    await form.getByLabel('몸 틀 이름').fill('거미 로봇')
+    await form.getByLabel('몸 설명').fill('다리가 여섯인 로봇')
+    await form.getByRole('button', { name: '몸 그림 요청', exact: true }).click()
+    await expect(owner.locator('.top-runs')).toContainText('실행 1개 도는 중')
+
+    const other = await open(join(dir, 'other-user'))
+    await expect(other.locator('.top-runs')).toContainText('실행 1개 도는 중')
+    await writeFile(release, '')
+    await expect(owner.locator('.top-runs')).not.toContainText('도는 중')
+    await expect(other.locator('.top-runs')).not.toContainText('도는 중')
+    await other.screenshot({ path: testInfo.outputPath('other-app.png') })
+  } finally {
+    for (const child of children) await removeTestApp(child)
+    await fixture.dispose()
+  }
+})
+
 test('directions show a Codex reconnect and capacity failure, then TERM ends the retried process', async ({}, testInfo) => {
   registerBuiltinMethods()
   const fixture = await prepareTaskFixture('실행 시험')
