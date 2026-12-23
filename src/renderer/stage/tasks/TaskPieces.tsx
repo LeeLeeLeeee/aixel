@@ -226,7 +226,8 @@ export function Candidates({ stage, redos, backdrop, onPick, disabled }: {
             </span>
             {c.assetInputs?.map(({ slot, label, source, version }) => <span className="ver-line" key={slot}>{label} · {source.name} {version}판</span>)}
             {reason ? <span className="ver-line">요청 이유 「{reason}」</span> : null}
-            <span className="ver-line">{c.note ? `「${c.note}」` : checks.join(' · ') || `${c.width}×${c.height}`}</span>
+            {(c.note || checks.length > 0 || !c.fitNotice) && <span className="ver-line">{c.note ? `「${c.note}」` : checks.join(' · ') || `${c.width}×${c.height}`}</span>}
+            {c.fitNotice && <span className="ver-line">{c.fitNotice}</span>}
           </button>
         )
       })}

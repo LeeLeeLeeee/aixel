@@ -54,12 +54,12 @@ export async function tileCrop(blobs: BlobStore, doc: PaintDocument, tiles: read
   return out
 }
 
-/** Sample colours through premultiplied alpha to avoid importing RGB from transparent edges. */
-export function resize(from: Rgba, width: number, height: number, nearest = false): Rgba {
-  if (from.width === width && from.height === height) return from
-  const out = blankImage(width, height)
-  for (let y = 0; y < height; y++) {
-    const sy = Math.max(0, Math.min(from.height - 1, (y + 0.5) * from.height / height - 0.5))
+/** Sample premultiplied colours. A row window keeps a vertical crop from allocating discarded pixels. */
+export function resize(from: Rgba, width: number, height: number, nearest = false, rows = { top: 0, height }): Rgba {
+  if (from.width === width && from.height === height && rows.height === height) return from
+  const out = blankImage(width, rows.height)
+  for (let y = 0; y < rows.height; y++) {
+    const sy = Math.max(0, Math.min(from.height - 1, (rows.top + y + 0.5) * from.height / height - 0.5))
     const y0 = Math.floor(sy)
     const y1 = Math.min(y0 + 1, from.height - 1)
     const wy = sy - y0

@@ -280,6 +280,8 @@ export interface DesignCandidate {
   height: number
   /** data: URL for the screen. */
   preview: string | null
+  /** How a background candidate with a different aspect ratio will fill its canvas. */
+  fitNotice?: string
   createdAt: string
 }
 

@@ -4,13 +4,13 @@ import { readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pickPictureSet } from '../../../shared/assetInputs'
 import { assetViewpoint } from '../../../shared/mannequin'
-import { paintCuts, type PaintDocument, type PaintSettings } from '../../../shared/paint'
+import { paintCuts, type PaintDocument, type PaintSettings, type PaintSize } from '../../../shared/paint'
 import type { DesignCandidate } from '../../../shared/stages'
 
 import type { AssetHandle } from '../../asset'
 import { exists, readJson, writeJsonAtomic } from '../../fsx'
 import type { DrawingMethod, MethodRunCompletionContext, MethodRunContext } from '../../method'
-import type { Rgba } from '../../png'
+import { blankImage, type Rgba } from '../../png'
 import { isAssetInputRef } from '../../kinds/tileRegistry'
 import type { KindRequestFile } from '../../kinds/registry'
 import { StageStore } from '../../stage'
@@ -19,7 +19,7 @@ import { readAssetOutput } from '../../stages/assetInputs'
 import { graphLock, readCandidates } from '../../stages/state'
 import type { PaintRunScope } from './runScope'
 import { candidatePng, pngUrl } from './runTools'
-import { resize } from './runPixels'
+import { blit, resize } from './runPixels'
 import { readPaintRequest, readPaintSettings } from './settings'
 import { decodePaintPng, paintDocumentFromImage, paintDocumentFromPng, UnreadablePngError } from './tiles'
 
@@ -130,10 +130,37 @@ export async function publishDesign(ctx: MethodRunCompletionContext, scope: Desi
   })
 }
 
+async function backgroundSize(asset: AssetHandle): Promise<PaintSize | null> {
+  const settings = asset.meta.kind === 'background' ? await readPaintSettings(asset) : null
+  return settings?.kind === 'background' ? settings.background.size : null
+}
+
+function widthFitHeight(source: PaintSize, size: PaintSize): number {
+  return Math.max(1, Math.round(source.height * size.width / source.width))
+}
+
+function fitBackground(image: Rgba, size: PaintSize): Rgba {
+  const height = widthFitHeight(image, size)
+  if (height >= size.height) {
+    return resize(image, size.width, height, false, { top: Math.floor((height - size.height) / 2), height: size.height })
+  }
+  const fitted = blankImage(size.width, size.height)
+  blit(resize(image, size.width, height), fitted, { x: 0, y: Math.floor((size.height - height) / 2) })
+  return fitted
+}
+
+function backgroundFitNotice(candidate: PaintSize, size: PaintSize | null): string | undefined {
+  if (!size || candidate.width * size.height === candidate.height * size.width) return undefined
+  const height = widthFitHeight(candidate, size)
+  const fit = height > size.height ? '위아래를 자릅니다' : height < size.height ? '위아래에 투명 여백을 둡니다' : '너비에 맞춥니다'
+  return `${candidate.width}×${candidate.height} · 그림판과 비율이 달라 ${fit}`
+}
+
 export const paintDesign: NonNullable<DrawingMethod<PaintDocument>['design']> = {
   async candidates(asset) {
+    const size = await backgroundSize(asset)
     return Promise.all((await readCandidates(asset)).map(async ({ inputs: _inputs, ...candidate }) => ({
-      ...candidate, preview: pngUrl(await asset.blobs.get({ hash: candidate.blob, ext: 'png' }))
+      ...candidate, fitNotice: backgroundFitNotice(candidate, size), preview: pngUrl(await asset.blobs.get({ hash: candidate.blob, ext: 'png' }))
     })))
   },
   pick(asset: AssetHandle, candidateId: string) {
@@ -145,10 +172,9 @@ export const paintDesign: NonNullable<DrawingMethod<PaintDocument>['design']> = 
       if (draft?.origin?.candidateId === candidateId) return
       const png = await asset.blobs.get({ hash: candidate.blob, ext: 'png' })
       const label = `시안 ${candidate.number}`
-      const settings = asset.meta.kind === 'background' ? await readPaintSettings(asset) : null
-      const size = settings?.kind === 'background' ? settings.background.size : null
+      const size = await backgroundSize(asset)
       const doc = size && (candidate.width !== size.width || candidate.height !== size.height)
-        ? await paintDocumentFromImage(resize(decodePaintPng(png), size.width, size.height), asset.blobs, label)
+        ? await paintDocumentFromImage(fitBackground(decodePaintPng(png), size), asset.blobs, label)
         : await paintDocumentFromPng(png, asset.blobs, label)
       await stage.replaceDraft(doc, 'human', {
         inputs: candidate.inputs ?? [], startedFrom: null, candidateId, ...(candidate.runId ? { runId: candidate.runId } : {})
