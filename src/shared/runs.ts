@@ -90,12 +90,6 @@ export function isLibraryTarget(target: AnyRunTarget): target is BodySketchRunTa
   return isBodySketchTarget(target) || isValueRequestTarget(target)
 }
 
-/** The asset of an asset run; null for a body sketch run. A value request run is about its asset. */
-export function runAssetId(target: AnyRunTarget): string | null {
-  if (isValueRequestTarget(target)) return target.valueRequest.assetId
-  return isBodySketchTarget(target) ? null : target.assetId
-}
-
 /**
  * What the run is asked to do.
  * - `stage`: the stage's first run, as its stage guide says (01: candidates from the request text; 02/03: from the
@@ -107,7 +101,6 @@ export function runAssetId(target: AnyRunTarget): string | null {
 export interface PixelLogicalSize { width: number; height: number }
 export interface TilePaletteChoice { base: string[]; additions: string[] }
 export type WallTone = 'auto' | 'preserve'
-export const PIXEL_LOGICAL_SIZE_MAX = 2048
 
 export interface PolishJob {
   cuts: string[]

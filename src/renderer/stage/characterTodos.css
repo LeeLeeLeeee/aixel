@@ -57,9 +57,6 @@
 .todo-palette-pairs li { display: grid; gap: 4px; }
 .btn.todo-go { background: #fb794d; border-color: #fb794d; color: #14121a; }
 .btn.todo-go:hover:not(:disabled) { background: #ff8b63; }
-.todo-result { display: flex; gap: 12px; align-items: center; padding: 10px; border-radius: 8px; background: #ffffff0d; }
-.todo-result img { inline-size: 72px; block-size: 72px; object-fit: contain; image-rendering: pixelated; background: #0a0a0a; border-radius: 6px; }
-.todo-result > div { display: grid; gap: 4px; justify-items: start; }
 /* M20 (7): other stages' and motions' groups fold under one line below the open one's. */
 .todo-other { display: grid; gap: 8px; margin-block-start: 12px; }
 .todo-other > summary { cursor: pointer; color: var(--muted, #b8bcc4); }

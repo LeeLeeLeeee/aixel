@@ -119,37 +119,42 @@ export function batchEntries(rows: readonly BatchRow[], nameOf: (request: string
 
 type Reply<T> = ({ ok: true } & T) | { ok: false; error: string }
 
-/**
- * W66 (U6a, 리뷰 3): makes the lines one after another: the asset, then its design request. A line whose asset could not be
- * made stays as it was; a line whose asset was made but whose design request did not go stays with the asset, so the next
- * press only asks for the design. `step` hears each outcome as it comes.
- */
-export async function runBatch(entries: readonly BatchRow[], ops: {
+type AssetCreation = {
   create: (row: BatchRow) => Promise<Reply<{ assetId: string }>>
   startDesign: (assetId: string) => Promise<DesignStart>
-}, step: (outcomes: BatchOutcome[]) => void = () => {}): Promise<{ outcomes: BatchOutcome[]; left: BatchRow[]; made: number }> {
+}
+
+export async function createWithDesign(entry: BatchRow, ops: AssetCreation): Promise<Reply<{ assetId: string; design: DesignStart }>> {
+  const made = entry.assetId ? { ok: true as const, assetId: entry.assetId } : await ops.create(entry).catch((error: unknown) => ({
+    ok: false as const, error: error instanceof Error ? error.message : '에셋 만들기 실패'
+  }))
+  if (!made.ok) return made
+  const design = await ops.startDesign(made.assetId).catch((error: unknown) => ({
+    ok: false as const, error: error instanceof Error ? error.message : '시안 요청 실패'
+  }))
+  return { ok: true, assetId: made.assetId, design }
+}
+
+/**
+ * An unfinished line keeps its asset ID so the next press only asks for the design.
+ * `step` hears each outcome as it comes.
+ */
+export async function runBatch(entries: readonly BatchRow[], ops: AssetCreation,
+  step: (outcomes: BatchOutcome[]) => void = () => {}): Promise<{ outcomes: BatchOutcome[]; left: BatchRow[]; made: number }> {
   const outcomes: BatchOutcome[] = []
   const left: BatchRow[] = []
   let made = 0
   for (const entry of entries) {
-    let assetId = entry.assetId
     const description = { name: entry.name, ...(entry.styleLabel ? { styleLabel: entry.styleLabel } : {}) }
-    if (!assetId) {
-      const created = await ops.create(entry).catch((error: unknown) => ({
-        ok: false as const, error: error instanceof Error ? error.message : '에셋 만들기 실패'
-      }))
-      if (!created.ok) {
-        outcomes.push({ ...description, state: 'failed', text: created.error })
-        left.push(entry)
-        step([...outcomes])
-        continue
-      }
-      assetId = created.assetId
-      made++
+    const result = await createWithDesign(entry, ops)
+    if (!result.ok) {
+      outcomes.push({ ...description, state: 'failed', text: result.error })
+      left.push(entry)
+      step([...outcomes])
+      continue
     }
-    const started = await ops.startDesign(assetId).catch((error: unknown) => ({
-      ok: false as const, error: error instanceof Error ? error.message : '시안 요청 실패'
-    }))
+    if (!entry.assetId) made++
+    const { assetId, design: started } = result
     if (started.ok) outcomes.push({ ...description, state: 'made', text: entry.assetId ? '시안 요청 다시 보냄' : '시안 요청 대기열에 넣음', assetId,
       ...(started.run ? { runId: started.run.runId } : {}) })
     else {

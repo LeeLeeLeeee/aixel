@@ -227,13 +227,6 @@ export type RedoRequest =
   | { kind: 'cuts'; reason: string; frameIds: string[]; overwriteHand?: boolean; between?: EffectBetween; extendFrom?: string }
   | { kind: 'restart'; reason: string | null }
 
-export const REDO_LABELS: Record<RedoRequest['kind'], string> = {
-  reason: '이유만 적고 다시',
-  painted: '칠한 곳만 다시',
-  cuts: '정한 컷만 다시',
-  restart: '처음부터 다시'
-}
-
 /** 01 디자인 asks for new candidates instead of rewriting one. */
 export interface DesignRedo {
   /** How many new candidates to ask for. */

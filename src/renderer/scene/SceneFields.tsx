@@ -1,33 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { StepChips } from '../common/StepChips'
-
-/** A draggable value for coordinates and angles; the number is a readout, not an input. */
-export function DragField(o: {
-  label: string; value: number; min: number; max: number; step?: number; unit?: string; radius?: number
-  disabledWhy?: string | null
-  onPreview: (value: number | null) => void; onCommit: (value: number) => void; onProblem: (text: string | null) => void
-}): React.JSX.Element {
-  const pending = useRef<number | null>(null)
-  const [shown, setShown] = useState(o.value)
-  useEffect(() => { if (pending.current === null) setShown(o.value) }, [o.value])
-  const min = o.radius === undefined ? o.min : Math.max(o.min, o.value - o.radius)
-  const max = o.radius === undefined ? o.max : Math.min(o.max, o.value + o.radius)
-  const finish = (): void => {
-    const value = pending.current
-    pending.current = null
-    if (value === null) return
-    o.onPreview(null)
-    if (value !== o.value) o.onCommit(value)
-  }
-  return <label className="sc-field sc-drag-field">
-    <span>{o.label}</span>
-    <input type="range" aria-label={`${o.label} 끌어 조절`} min={min} max={max} step={o.step ?? 1}
-      value={shown} disabled={!!o.disabledWhy} title={o.disabledWhy ?? `${o.min}–${o.max}${o.unit ?? ''} 안에서 끌어 조절`}
-      onChange={(e) => { const value = e.currentTarget.valueAsNumber; pending.current = value; setShown(value); o.onProblem(value === min || value === max ? (value === o.min || value === o.max ? `${o.label} · 범위 ${o.min}–${o.max}${o.unit ?? ''}` : '놓고 다시 끌기') : null); o.onPreview(value) }}
-      onPointerUp={finish} onKeyUp={finish} onBlur={finish} />
-    <output>{Math.round(shown * 10000) / 10000}{o.unit ?? ''}</output>
-  </label>
-}
 
 /**
  * A number typed in place. Each valid keystroke previews the value (the live view follows it); Enter or leaving the field

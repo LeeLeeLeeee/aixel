@@ -1690,7 +1690,6 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
       slots.note = note?.runId === ended.run.runId ? note.text : ended.run.failure?.detail || runEndWhy(ended.run)
       slots.noteKey = ended.run.runId
     } else if (plan.next && !fresh?.draftHash) {
-      // W99 k4: 계획 전 → 계획 확인 (컷 줄에서 고침) → 「그림 만들기」, said in the same place.
       slots.next = plan.next
       slots.state = plan.state
     } else if (ended && again) {

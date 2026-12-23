@@ -218,6 +218,29 @@ test('게임 기본 화풍의 과거 판, 자세 참고, 붙여넣기, 화풍 �
   }
 })
 
+test('시안 요청 IPC가 거부되어도 만든 에셋을 엽니다', async () => {
+  const fixture = await lnFixture('시안 요청 연결 오류')
+  try {
+    await fixture.settings()
+    await fixture.run(async (page, app) => {
+      await app.evaluate(({ ipcMain }, channel) => {
+        ipcMain.removeHandler(channel)
+        ipcMain.handle(channel, () => { throw new Error('시안 연결 시험 오류') })
+      }, RUN_IPC.start)
+
+      await openNewAsset(page)
+      await nameField(page).fill('만든 경비병')
+      await requestField(page).fill('녹슨 투구를 쓴 경비병')
+      await make(page).click()
+
+      await expect(page.getByText(/에셋은 만들었습니다.*시안 연결 시험 오류/)).toBeVisible()
+      await expect.poll(() => listAssetIds(fixture.library)).toHaveLength(1)
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
 test('묶음 화풍과 줄별 예외, 대기열, 생성·전송·실행 실패와 해당 시안만 다시 요청', async () => {
   const fixture = await lnFixture('묶음 화풍과 실행')
   const hold = join(fixture.dir, 'release-designs')
