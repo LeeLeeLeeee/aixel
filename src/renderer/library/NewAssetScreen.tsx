@@ -48,7 +48,7 @@ import { pixelSizeProblem, type CharacterSizeFields } from '../../shared/pixelSi
 import { openTilesetStart } from '../workspace/tileTabs'
 import { hasTestMap } from '../../shared/tileTestMap'
 import { viewNow } from './direct/viewpoint'
-import { AI_TILE_MATERIAL_NOTE, COVER_MATERIAL_NOTE, coverFirst, coverMaterialName as coverMaterialNameOf, coverMaterialSettings } from './coverFirst'
+import { AI_TILE_MATERIAL_NOTE, COVER_MATERIAL_NOTE, coverFirst, coverMaterialName as coverMaterialNameOf, coverMaterialSettings, JOIN_MATERIAL_NOTE, missingJoinMaterial } from './coverFirst'
 import { characterFacts, EMPTY_CHARACTER, NO_POSE, type CharacterForm } from './direct/characterForm'
 import { CharacterStage } from './direct/CharacterStage'
 import { KindIcon } from './direct/icons'
@@ -777,9 +777,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   // W84 덮개 (가): an upper material described in words over 「빈 곳」 is made as a material first (its design run), and the
   // cover is made from it once its 마무리 is confirmed (`coverFirst.ts`). The request may stay empty: the words say it.
   const cover = coverFirst(tileset)
-  const missingSide = nativeTileset && tileset && tileset.lower.source !== 'empty'
-    ? tileset.upper.source === 'words' ? 'upper' : tileset.lower.source === 'words' ? 'lower' : null
-    : null
+  const missingSide = missingJoinMaterial(tileset)
   const missing = missingSide && tileset ? tileset[missingSide] : null
   const coverDescription = cover?.upper.description ?? (missing?.source === 'words' ? missing.description : '')
   const join = ((): CoverPlan["join"] | null => {
@@ -1010,7 +1008,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
         const started = await startDesign(material.assetId)
         setRequest('')
         setName('')
-        madeOne({ assetId: material.assetId, stageId: '01-design', note: started.ok ? (join ? '재질을 확정하면 두 재질을 이어 타일셋을 만듭니다.' : aiTileset ? AI_TILE_MATERIAL_NOTE : COVER_MATERIAL_NOTE) : `재질을 만들었습니다. 시안 요청은 보내지 못했습니다: ${started.error}` })
+        madeOne({ assetId: material.assetId, stageId: '01-design', note: started.ok ? (join ? JOIN_MATERIAL_NOTE : aiTileset ? AI_TILE_MATERIAL_NOTE : COVER_MATERIAL_NOTE) : `재질을 만들었습니다. 시안 요청은 보내지 못했습니다: ${started.error}` })
         return
       }
       const made = await makeOne({ name: madeName, request: madeRequest })

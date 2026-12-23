@@ -3,6 +3,8 @@ import { openTilesetStart } from '../workspace/tileTabs'
 import { nameFromRequest } from '../stage/words'
 
 /** The made material's first line: where the flow goes after it. */
+export const JOIN_MATERIAL_NOTE = '재질을 확정하면 두 재질을 이어 타일셋을 만듭니다.'
+
 export const AI_TILE_MATERIAL_NOTE = '재질 마무리를 확정하면 AI 타일을 만들 수 있습니다.'
 
 export const COVER_MATERIAL_NOTE = '위 재질부터 만듭니다 · 마무리를 확정하면 「덮개 타일셋 만들기」'
@@ -33,6 +35,12 @@ function forgetCoverPlan(root: string, materialId: string): void {
 export function coverFirst(tileset: TilesetSettings | null): (TilesetSettings & { upper: { source: 'words'; description: string } }) | null {
   if (!tileset || tileset.upper.source !== 'words' || tileset.lower.source !== 'empty') return null
   return tileset as TilesetSettings & { upper: { source: 'words'; description: string } }
+}
+
+export function missingJoinMaterial(tileset: TilesetSettings | null): 'upper' | 'lower' | null {
+  if (!tileset || tileset.view === 'quarter' || tileset.lower.source === 'empty') return null
+  if (tileset.upper.source === 'words') return 'upper'
+  return tileset.lower.source === 'words' ? 'lower' : null
 }
 
 /**
