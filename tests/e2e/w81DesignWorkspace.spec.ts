@@ -815,6 +815,58 @@ test('아이템을 받은 픽셀화 결과로 2판, 시안 그대로 3판을 확
   }
 })
 
+test('받은 뒤에도 같은 시안으로 다시 픽셀화하고, 전 결과는 앞선 판으로 남긴다', async () => {
+  test.skip(!pythonPath, '픽셀화 스크립트에 Python 필요')
+  test.setTimeout(120_000)
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('W174-again')
+  try {
+    const { root } = fixture.library
+    const { asset } = await createKindAsset({ root, name: '방패', request: '작은 방패', gameId: null,
+      settings: { kind: 'item', item: { size: 32, held: false, madeFor: null } } })
+    const target = { root, assetId: asset.meta.assetId, stageId: '01-design' }
+    await appendDesignCandidates(target, [{ bytes: await readFile(join(DESIGN_PICTURES, 'cand1.png')) }])
+    const store = new StageStore<PixelDocument>(asset, target.stageId)
+    const ai = await prepareFakeAi(workDir(fixture))
+    await ai.setPlan({ style: { pixelize: {} } })
+    const app = await launchTaskApp(fixture.userData, root, ai.env)
+    try {
+      const page = await openPage(app)
+      await button(page, '방패').click()
+      await choose(page)
+      await openStage(page, /^픽셀화$/)
+      const again = button(page, '다시 픽셀화')
+      await expect(again).toBeDisabled()
+      await next(page).click()
+      await expect(next(page)).toHaveText('받기 · 픽셀 단계로', { timeout: 60_000 })
+      await next(page).click()
+      await expect.poll(() => store.listVersions()).toEqual([1])
+      const first = await store.readVersion(1)
+      const before = (await redrawView(page, target)).confirmed['1']
+
+      await expect(design(page)).toHaveCount(0)
+      await page.locator('.strip-box').filter({ hasText: '디자인' }).click()
+      await openStage(page, /^픽셀화$/)
+      await expect(next(page)).toHaveText('손질 열기')
+      await ai.setPlan({ style: { pixelize: { cells: [{ x: 16, y: 16, after: '#4ba3ff' }] } } })
+      await expect(again).toBeEnabled()
+      await again.click()
+      await expect(next(page)).toHaveText('받기 · 픽셀 단계로', { timeout: 60_000 })
+      await next(page).click()
+      await expect.poll(() => store.listVersions()).toEqual([1, 2])
+      const view = await redrawView(page, target)
+      expect(view.confirmed['1']).toEqual(before)
+      expect(view.confirmed['2'].runId).not.toBe(before.runId)
+      expect(view.confirmed['2'].src).not.toBe(before.src)
+      expect((await store.readVersion(1)).documentHash).toBe(first.documentHash)
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await fixture.dispose()
+  }
+})
+
 test('손질에서 고른 대로 받으면 화면에 보인 파란 칸이 저장된다', () => checkTouchResult('picks'))
 test('손질에서 모두 받으면 화면에 보인 투명 칸이 저장된다', () => checkTouchResult('all'))
 

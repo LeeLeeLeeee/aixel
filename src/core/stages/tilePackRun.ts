@@ -2,6 +2,7 @@ import { lstat, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { deepPair, fittedRoomParts, TILE_PACK_ALL_PARTS, TILE_PACK_BASES, TILE_PACK_ROOM, TILE_PACK_ROOM_PARTS, tilePackLimit, tilePackParts, tilePackRoomBase } from '../../shared/tilePack'
 import type { StageCheck } from '../../shared/stages'
+import { usedColors } from '../kinds/firstDraw'
 import { checkTilePackPicture, readTilePackPicture, reviewTilePair } from '../kinds/tilePack'
 import { crop } from '../methods/paint/runPixels'
 import { framePng } from '../kinds/run'
@@ -36,6 +37,7 @@ interface BoxSwatch {
   size: number
   variants: number
   palette: string[]
+  maxColors: number
   swatches: string[]
   name: string
 }
@@ -47,12 +49,13 @@ export async function prepareBoxSwatch(prepared: PreparedStageRun, folder: strin
   if (!drawsWithCode(worker)) throw new Error('칸 크기 재질은 Codex 또는 Claude로 그려 주세요.')
   const { size, view, leaf, variants, context } = options
   const spec = boxSwatchSpec(prepared, size, leaf, variants)
-  const { name } = spec
+  const { name, palette, maxColors } = spec
+  const colors = palette.length ? 'using only the listed game palette colors' : `using at most ${maxColors} colors across each candidate`
   await writeFile(join(folder, 'box-swatch.json'), JSON.stringify(spec, null, 2))
   const command = lookCommand({ resourceRoot, pythonPath }, folder, 'tile_look', worker)
   const prompt = `Draw ${name} for the ${view === 'quarter' ? 'quarter-view' : 'top-down'} game: ${options.request}
 
-Read box-swatch.json. Draw directly in draw.py with Pillow pixel, line and polygon operations, using only the listed game palette colors. Use no image generation, resizing, antialiasing or semitransparency. Save out/<candidate>.png as specified in box-swatch.json. The app cuts, lights and assembles the finished pieces.
+Read box-swatch.json. Draw directly in draw.py with Pillow pixel, line and polygon operations, ${colors}. Use no image generation, resizing, antialiasing or semitransparency. Save out/<candidate>.png as specified in box-swatch.json. The app cuts, lights and assembles the finished pieces.
 ${leaf
   ? `Each candidate is one opaque ${size}×${size} sample. For wood, draw 3–4 vertical planks separated by dark one-pixel gaps. Use one brown family, light along the left edge and shade toward the right edge of each plank. Add only a few thin vertical grain lines. Use no purple or mottled patches. For other materials use the requested material with the same restrained detail. Draw only the leaf material. The app builds the jambs, opening, poses and locks.`
   : `Each candidate is a ${size * variants}×${size} horizontal strip of ${variants} opaque ${size}×${size} cells. Draw the base cell first: one color family, modest differences between stone faces, clean broad planes, no grass, bright flecks, strong reflections or outlier colors. Light the top edge of each stone and shade its lower edge instead of putting patches on its face. Within the remaining cells, vary the face shades subtly. Use accents only when appropriate to the request. Keep most cells quiet and spread sparse moss, an occasional crack or a related stone hue across separate variant cells. Give each accent very little area. The app cycles existing wall slots, so repeating a distinct mark in several variants will make a stripe. Keep the joint layout and the outermost two pixel rows and columns identical in all the variants. Keep all accents away from the border.`}
@@ -67,7 +70,6 @@ ${context.join('\n')}`
 
 async function boxSwatchIssues(folder: string, spec: BoxSwatch) {
   if (!(await lstat(join(folder, 'out')).catch(() => null))?.isDirectory()) return ['재질 결과 폴더가 없습니다.']
-  const palette = new Set(spec.palette)
   const issues: string[] = []
   for (const [index, id] of spec.swatches.entries()) {
     const name = `${spec.name} ${index + 1}`
@@ -89,6 +91,11 @@ async function boxSwatchIssues(folder: string, spec: BoxSwatch) {
       issues.push(`${name} · PNG를 열 수 없습니다.`)
       continue
     }
+    const colors = spec.palette.length ? spec.palette : usedColors(strip)
+    if (!spec.palette.length && colors.length > spec.maxColors) {
+      issues.push(`${name} · 최대 ${spec.maxColors}색까지 쓸 수 있습니다. 지금은 ${colors.length}색입니다.`)
+    }
+    const palette = new Set(colors)
     const cells = Array.from({ length: spec.variants }, (_, i) =>
       crop(strip, { x: i * spec.size, y: 0, width: spec.size, height: spec.size }))
     for (const [i, cell] of cells.entries()) {
@@ -117,9 +124,8 @@ function matchesSwatchBorder(base: Rgba, variant: Rgba): boolean {
 }
 
 function boxSwatchSpec(prepared: PreparedStageRun, size: number, leaf: boolean, variants: number): BoxSwatch {
-  const palette = prepared.spec.defaults.palette?.map((color) => color.toLowerCase())
-  if (!palette?.length) throw new Error('칸 크기 재질을 그릴 게임 팔레트를 골라 주세요.')
-  return { size, variants, palette, name: leaf ? '문짝 재질' : '벽 재질',
+  const { palette, maxColors } = prepared.spec.defaults
+  return { size, variants, palette: palette?.map((color) => color.toLowerCase()) ?? [], maxColors, name: leaf ? '문짝 재질' : '벽 재질',
     swatches: Array.from({ length: prepared.design?.count ?? 0 }, (_, index) => `candidate-${index + 1}`) }
 }
 

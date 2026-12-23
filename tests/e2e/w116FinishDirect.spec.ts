@@ -14,9 +14,10 @@ import { importPicture } from '../../src/core/importPicture'
 import { createLibrary, openLibrary } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
-import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { blankImage, decodePng, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { createCharacter } from '../../src/core/stages'
+import { framePng } from '../../src/core/kinds/run'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { createMotion } from '../../src/core/stages/motions'
@@ -26,8 +27,9 @@ import { EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE, PROP_LIGHT_COLORS, type KindF
 import { STAGE_IPC } from '../../src/shared/stages'
 import { requirePrereqs } from './prereqs'
 import { tallCopy } from './w81AssetFixture'
-import { pauseIpc } from './taskFixture'
+import { pauseIpc, prepareFakeAi } from './taskFixture'
 import { onboarding } from './w74LnFixture'
+import { openStage as openTab } from './w82Tabs'
 
 requirePrereqs('python', 'onboarding')
 const pythonPath = process.env.AIXEL_TEST_PYTHON
@@ -80,11 +82,11 @@ async function drag(page: Page, name: string, dx: number, dy: number, { escape =
   if (escape) await page.waitForTimeout(500)
 }
 
-async function withApp(root: string, temp: string, work: (page: Page, app: ElectronApplication) => Promise<void>): Promise<void> {
+async function withApp(root: string, temp: string, work: (page: Page, app: ElectronApplication) => Promise<void>, env: Record<string, string> = {}): Promise<void> {
   const user = join(temp, 'user')
   await mkdir(user, { recursive: true })
   await writeFile(join(user, 'stage-settings.json'), JSON.stringify({ defaultTool: 'codex', agyDraw: false, pythonPath }))
-  const app = await electron.launch({ args: ['.', `--user-data-dir=${user}`], env: { ...process.env, AIXEL_LIBRARY: root } })
+  const app = await electron.launch({ args: ['.', `--user-data-dir=${user}`], env: { ...process.env, AIXEL_LIBRARY: root, ...env } })
   try {
     const page = await app.firstWindow()
     page.setDefaultTimeout(15_000)
@@ -336,8 +338,8 @@ for (const view of ['side', 'quarter'] as const satisfies readonly PropView[]) {
   })
 }
 
-/** 자세까지 만든 막대 아이템. 그림판의 한 변은 16px의 배수입니다. */
-async function poseItem(root: string, temp: string, size: 16 | 32 | 48) {
+/** 마무리까지 확정한 막대 아이템과, 앱이 아이콘을 돌려 만든 네 자세. 그림판의 한 변은 16px의 배수입니다. */
+async function turnedItem(root: string, temp: string, size: 16 | 32 | 48) {
   const { asset: holder } = await createCharacter(root, { name: '손', request: '막대를 드는 캐릭터', gameId: null })
   const { asset } = await createKindAsset({ root, name: '막대', request: '손에 드는 막대', gameId: null,
     settings: { kind: 'item', item: { size, held: true, madeFor: holder.meta.assetId } } })
@@ -358,9 +360,102 @@ async function poseItem(root: string, temp: string, size: 16 | 32 | 48) {
   const prepared = await prepareStageRun({ worker: { type: 'app', job: 'script', name: '스크립트' }, target, task: { kind: 'stage' }, seenDraftHash: null })
   const out = join(temp, 'run')
   await mkdir(out)
-  await acceptPixelStage(prepared, await runPixelStage(prepared, out, { pythonPath }), 'w116-poses')
+  return { asset, prepared, result: await runPixelStage(prepared, out, { pythonPath }) }
+}
+
+/** 자세까지 만든 막대 아이템. */
+async function poseItem(root: string, temp: string, size: 16 | 32 | 48) {
+  const { asset, prepared, result } = await turnedItem(root, temp, size)
+  await acceptPixelStage(prepared, result, 'w116-poses')
   return new StageStore<PixelDocument>(asset, '06-poses')
 }
+
+test('자세를 실행하면 AI가 그리고, 그동안 다른 단계를 열 수 있으며, 앱이 돌리는 빨리 보기는 따로 고른다', async () => {
+  test.setTimeout(120_000)
+  const { temp, root } = await library('자세 AI')
+  try {
+    const { asset, result } = await turnedItem(root, temp, 32)
+    const store = new StageStore<PixelDocument>(asset, '06-poses')
+    const ai = await prepareFakeAi(temp)
+    const pictures = await Promise.all(result.document.frames.map(async ({ id }) => (await framePng(asset, result.document, id)).toString('base64')))
+    await ai.setPlan({ poses: { waitMs: 4000, pictures } })
+    await withApp(root, temp, async (page) => {
+      await openAt(page, '막대', '자세')
+      const run = page.locator('.ws-next')
+      await expect(run).toHaveText('실행')
+      await expect(page.getByText(/AI가 네 자세를 그립니다 · 6분쯤 · 그리는 동안 다른 일을 할 수 있습니다/).first()).toBeVisible()
+      await expect(page.getByText('앱이 아이콘을 돌려 바로 만듭니다. 날과 외곽선이 끊길 수 있습니다.', { exact: true })).toBeVisible()
+      if (shots) await page.screenshot({ path: join(shots, '06-자세-실행-전.png') })
+      await run.click()
+      await expect(run).toHaveText('실행 취소')
+      await openTab(page, '마무리')
+      await expect(button(page, '손에 쥔 참고')).toBeEnabled()
+      await openTab(page, '자세')
+      await expect(run).toHaveText('받기', { timeout: 30_000 })
+      await expect(page.locator('.fd-pose-picture > img')).toHaveCount(4)
+      await expect(page.locator('.fd-pose-state strong')).toHaveText(['맞음', '맞음', '맞음', '맞음'])
+      expect(await store.hasDraft()).toBe(false)
+      if (shots) await page.screenshot({ path: join(shots, '06-자세-받기-전.png') })
+      await run.click()
+      await expect(run).toHaveText('1판으로 확정')
+      await expect(page.locator('.fd-pose-picture > img')).toHaveCount(4)
+      const drawn = await store.readDraft()
+      expect(drawn!.createdBy).toMatch(/^run:/)
+      expect(drawn!.document.finish).toMatchObject({ kind: 'poses', poses: { held: { grip: { x: expect.any(Number) }, tip: { x: expect.any(Number) } } } })
+      if (shots) await page.screenshot({ path: join(shots, '06-자세-그린-뒤.png') })
+      await button(page, '자세 설정').click()
+      await page.getByRole('tab', { name: '네 자세 다시', exact: true }).click()
+      await expect(page.getByText(/AI가 네 자세를 그립니다 · 보통 \d+초 · /)).toBeVisible()
+      await expect(button(page, 'Codex에 다시 요청')).toBeEnabled()
+      await expect(button(page, '빨리 보기')).toBeEnabled()
+      if (shots) await page.screenshot({ path: join(shots, '06-자세-다시.png') })
+      // 한 자세만 다시: 나머지 셋은 그대로이고, 받기 전에 지금 자세와 견준다.
+      const repainted = decodePng(Buffer.from(pictures[1], 'base64'))
+      for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) if (repainted.data[(y * 32 + x) * 4] === 0xc0) setPixel(repainted, x, y, DARK)
+      await ai.setPlan({ poses: { pictures: [encodePng(repainted).toString('base64')] } })
+      const shown = () => page.locator('.fd-pose-picture > img').evaluateAll((all) => all.map((one) => (one as HTMLImageElement).src))
+      const before = await shown()
+      await page.getByRole('tab', { name: '정한 컷만 다시', exact: true }).click()
+      await page.getByRole('group', { name: '다시 그릴 자세' }).getByRole('button', { name: '머리 위로 치켜듦', exact: true }).click()
+      await page.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('날을 어둡게')
+      await button(page, 'Codex에 다시 요청').click()
+      await expect(run).toHaveText('받기', { timeout: 30_000 })
+      const after = await shown()
+      expect(after.map((src, i) => src === before[i])).toEqual([true, false, true, true])
+      if (shots) await page.screenshot({ path: join(shots, '06-자세-하나만.png') })
+      await button(page, '지금 자세 보기').click()
+      await expect.poll(shown).toEqual(before)
+      await button(page, '새 자세 보기').click()
+      await run.click()
+      await expect(run).not.toHaveText('받기')
+      await expect.poll(shown).toEqual(after)
+    }, ai.env)
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('빨리 보기는 AI 없이 앱이 돌린 네 자세를 넣는다', async () => {
+  test.setTimeout(120_000)
+  const { temp, root } = await library('자세 빨리 보기')
+  try {
+    const { asset, result } = await turnedItem(root, temp, 32)
+    const store = new StageStore<PixelDocument>(asset, '06-poses')
+    const png = (doc: PixelDocument, i: number) => framePng(asset, doc, doc.frames[i].id)
+    await withApp(root, temp, async (page) => {
+      await openAt(page, '막대', '자세')
+      await button(page, '빨리 보기').click()
+      await expect(page.locator('.ws-next')).toHaveText('받기', { timeout: 30_000 })
+      await page.locator('.ws-next').click()
+      await expect(page.locator('.ws-next')).toHaveText('1판으로 확정')
+      await expect(page.locator('.fd-pose-picture > img')).toHaveCount(4)
+      const { document } = (await store.readDraft())!
+      for (const i of [0, 1, 2, 3]) expect((await png(document, i)).equals(await png(result.document, i)), `${i + 1}번 자세`).toBe(true)
+    })
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
 
 for (const size of [32, 48] as const) test(`${size}px 아이템의 네 자세가 두 창 크기에서 겹치지 않는다`, async () => {
   test.setTimeout(120_000)

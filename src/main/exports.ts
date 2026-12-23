@@ -4,7 +4,7 @@ import { captureError, handleErrorIpc } from './errorJournal'
 import { app, dialog, ipcMain, shell } from 'electron'
 import { openLibrary, libraryPaths } from '../core/library'
 import { assetGameState, inspectLayeredProp, readExportPreview, sendToGame } from '../core/sendToGame'
-import { inspectEffects, sendEffect, sendEffectSet } from '../core/sendEffects'
+import { effectSetExportFolder, inspectEffects, sendEffect, sendEffectSet } from '../core/sendEffects'
 import { assetIncludedIn } from '../core/summary'
 import { EXPORT_IPC, sentText, type EffectSendEntry, type EffectSendOutcome, type SendResult } from '../shared/api'
 import type { ExpectedExportVersions, ExportPreviewResult } from '../shared/exportPreview'
@@ -88,9 +88,13 @@ export function registerExportIpc(): void {
     }
   }, (root, entry, gameId) => ({ root, assetId: entry?.assetId, versionId: entry && String(entry.version), gameId: gameId ?? undefined }))
   // 사용성 16: 「폴더 열기」 after a send. The asset's folder exists once it was sent; `exports/` always does.
-  ipcMain.handle(EXPORT_IPC.open, async (_event, target: { root: string; assetId?: string; gameId?: string | null }) => {
+  ipcMain.handle(EXPORT_IPC.open, async (_event, target: { root: string; assetId?: string; gameId?: string | null; effectSet?: boolean }) => {
     try {
       const lib = await openLibrary(target.root)
+      if (target.assetId && target.effectSet) {
+        const failed = await shell.openPath(await effectSetExportFolder(lib, target.assetId, target.gameId))
+        return failed ? { ok: false, error: failed } : { ok: true }
+      }
       const bundle = target.assetId && target.gameId !== undefined ? await readPublishedBundle(await openAsset(lib, target.assetId), target.gameId) : null
       if (!bundle && target.gameId) throw new Error('받는 게임에 보낸 묶음이 없습니다.')
       const failed = await shell.openPath(bundle?.dir ?? (target.assetId ? libraryPaths.export(lib.root, target.assetId) : libraryPaths.exports(lib.root)))

@@ -6,6 +6,7 @@ import { DirectionRows } from './DirectionRows'
 import type { MotionSummary } from '../../shared/motions'
 import { SampleRoom } from '../workspace/tiles/SampleRoom'
 import { reconnectingWords, runEndWords } from '../workspace/runEndWords'
+import { usualTime } from '../workspace/runWaitWords'
 import { LayeredEffectsWorkspace } from '../workspace/effects/LayeredEffectsWorkspace'
 import { LayeredSendDialog } from '../layers/LayeredSendDialog'
 import { KindWorkspace, useItemAnchor } from '../workspace/assets/KindWorkspace'
@@ -758,7 +759,11 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const workerWhy = worker.type === 'cli' ? pickedWorker.why : null
   const sendWhy = requestWhy ?? logicalWhy ?? workerWhy
   const gridRetryWhy = requestWhy ?? gridRetry.why ?? workerWhy
-  const drawPosesWhy = (firstRun ? stageWhy : redoBlock(stage, { ...form, kind: 'restart' }, run)) ?? pickedWorker.why
+  const quickPosesWhy = firstRun ? stageWhy : redoBlock(stage, { ...form, kind: 'restart' }, run)
+  const drawsPoses = (entry: RunTask): boolean => entry.kind === 'redo' && entry.redo.kind === 'restart' && entry.drawPoses === true
+  // Four poses took 6분 24초 when measured; the item's own finished runs replace that.
+  const poseTime = poseStage && drawsPoses(task)
+    ? `AI가 네 자세를 그립니다 · ${usualTime(runs.filter((entry) => drawsPoses(entry.task)), 'redo', stage.def.id) ?? '6분쯤'} · 그리는 동안 다른 일을 할 수 있습니다.` : null
   // M54 경계 다듬기: a tileset joined from two materials redraws the band where they meet, from the joined 시안.
   const designList = stage.design?.candidates ?? []
   const pickedDesign = designList.find((c) => c.id === stage.design?.pickedId)
@@ -775,14 +780,16 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const cleanupTask = redoTask(stage, form)
   const cleanupScope = scopeText(stage, cleanupTask,
     input && form.kind === 'restart' ? `${input.label} ${form.inputVersion ?? input.versions.at(-1) ?? '?'}판` : null, workerLabel(worker))
+  /** The run whose 06 result is set aside to look at the poses it would replace. */
+  const [oldPoses, setOldPoses] = useState<string | null>(null)
   const [designStart, setDesignStart] = useState<string | null>(null)
   const send = async (requested: RunTask = requestTask, scriptInput?: number, mode?: 'cleanup' | 'grid-retry'): Promise<boolean> => {
     const painted = requested.kind === 'redo' && requested.redo.kind === 'painted' && !!requested.design
     const band = requested.kind === 'redo' && requested.design?.band === true
     const recalculateCleanup = mode === 'cleanup'
     const retryingGrid = mode === 'grid-retry'
-    const drawPoses = poseStage && requested.kind === 'redo' && requested.redo.kind === 'restart' && requested.drawPoses === true
-    if (drawPoses ? p.busy || drawPosesWhy : painted ? p.busy || going || waiting || worker.type !== 'cli' || pickedWorker.why : recalculateCleanup ? cleanupWhy : band ? p.busy || bandWhy : retryingGrid ? gridRetryWhy
+    const quick = poseStage && calculatesItemPoses(requested)
+    if (quick ? p.busy || quickPosesWhy : painted ? p.busy || going || waiting || worker.type !== 'cli' || pickedWorker.why : recalculateCleanup ? cleanupWhy : band ? p.busy || bandWhy : retryingGrid ? gridRetryWhy
       : scriptInput === undefined ? sendWhy : p.busy || going || waiting) return false
     let startedRun = false
     const version = recalculateCleanup ? (form.kind === 'restart' ? form.inputVersion : null) : scriptInput ?? inputVersion
@@ -1066,10 +1073,13 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const onEditor = stage.def.editable && !layeredEffect ? () => p.onEditor(stage.def.id, graph.method) : null
   const editLabel = traits.mannequin ? '모형 맞추기' : scene && traits.sceneModel ? '3D 모델 편집' : '직접 고치기'
   // Another game has its own copy, so the picked game decides whether this version went out.
-  const sendGame = useSendGame(root, assetId)
-  const otherGame = copiedPerGame(graph.kind) && sendGame.own && sendGame.gameId !== sendGame.own ? sendGame.gameId : null
+  const sendGame = useSendGame(root, assetId, graph.kind === 'door')
+  const otherGame = copiedPerGame(graph.kind) && sendGame.others && sendGame.gameId !== sendGame.own ? sendGame.gameId : null
   const sentHere = (version: number | null | undefined): boolean => otherGame ? !!game?.sentTo?.includes(otherGame) : !!version
-  const gamePicker = copiedPerGame(graph.kind) && sendable && !graph.pngOnly && sendGame.others ? sendGame.picker(p.busy, () => setSendError(null)) : null
+  const gamePicker = copiedPerGame(graph.kind) && graph.kind !== 'effect' && sendable && !graph.pngOnly && sendGame.others ? <>
+    {sendGame.picker(p.busy, () => setSendError(null))}
+    {graph.kind === 'door' && otherGame && <p className="hint">받는 게임에 벽 세트가 없으면 함께 보냅니다.</p>}
+  </> : null
   // 흠 14: a refused send is said as an error on the send card, not in the line under the title.
   const [sendError, setSendError] = useState<{ version: number; text: string } | null>(null)
   const sendToGame = async (): Promise<void> => {
@@ -1524,6 +1534,16 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const pick = worker.type === 'app'
     ? <span className="hint">실행: 앱의 {stage.def.label} 스크립트</span>
     : <RunChoiceFields pick={pickedWorker} />
+  const poseHint = poseTime && <p className="hint">{poseTime}</p>
+  const quickPoses = poseStage && (
+    <section className="card">
+      <h3>빨리 보기</h3>
+      <p className="hint">앱이 아이콘을 돌려 바로 만듭니다. 날과 외곽선이 끊길 수 있습니다.</p>
+      <button type="button" className="btn btn-sm" disabled={p.busy || quickPosesWhy !== null}
+        onClick={() => void send(firstRun ? { kind: 'stage' } : { kind: 'redo', redo: { kind: 'restart', reason: null } })}>빨리 보기</button>
+      {quickPosesWhy && <p className="hint hint-warn">{quickPosesWhy}</p>}
+    </section>
+  )
   const directionPick = directionStage ? (
     <fieldset>
       <legend>그릴 방향</legend>
@@ -1807,7 +1827,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       )
       case 'send': {
         // M20 3: 게임에 보내기 is the last orange button of 「할 일」, not a card fixed at the bottom.
-        const { version: sendable, sent, motionFirst, oldMotions } = step
+        const { version: sendable, motionFirst, oldMotions } = step
+        const sent = otherGame ? (sentHere(sendable.exportVersion) ? 1 : null) : step.sent
         if (graph.pngOnly) return (
           <NextAction title="PNG 내보내기" text={`${sendable.version}판을 PNG로 저장합니다.`}>
             <button type="button" className="btn-primary" disabled={p.busy} onClick={() => void sendToGame()}>PNG 내보내기</button>
@@ -1828,10 +1849,11 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           <NextAction title={old ? oldMotionsText(oldMotions) : sendCardTitle(!!sent, motionFirst)}
             text={sent ? SENT_SUCCESS
               : `${sendable.version}판을 게임에 보냅니다. 에셋 전체를 내보내기 폴더에 씁니다.${game?.exported ? ` 이 에셋을 ${game.exported.exportVersion + 1}번째로 보냅니다.` : ''}`}>
+            {graph.kind === 'door' ? gamePicker : null}
             {!sent ? roomWarning : null}
             {sent && graph.kind !== 'effect' ? (
               // M47: 「보냄」 and 「폴더 열기」 share one row; one orange button (the next stage, when there is one).
-              <SentNext root={root} assetId={assetId} hint={false} lead={<>
+              <SentNext root={root} assetId={assetId} gameId={graph.kind === 'door' ? otherGame : undefined} hint={false} lead={<>
                 {following ? <button type="button" className="btn-primary" onClick={() => p.onStage(following.def.id)}>다음 단계로 · {following.def.label}</button> : motionButton}
                 <button type="button" className="btn" disabled>보냄</button>
               </>} />
@@ -2005,9 +2027,9 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     if (stage.kindPanel?.layered) return stopped?.state === 'failed' ? <StoppedCard run={stopped} scope={runScope(stopped)} /> : null
     if (cleanupStage) return stopped?.state === 'failed' ? <StoppedCard run={stopped} scope={runScope(stopped)} /> : null
     const card = firstRun ? (
-      <StartCard stage={stage} form={form} setForm={setForm} input={runInput} pickInput={pickInput} scope={scope} before={directionPick ?? gridPick} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} sendAbove={step?.kind === 'first-run' && !(mapped && directionStage)} />
+      <StartCard stage={stage} form={form} setForm={setForm} input={runInput} pickInput={pickInput} scope={scope} before={directionPick ?? gridPick ?? poseHint} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} sendAbove={step?.kind === 'first-run' && !(mapped && directionStage)} />
     ) : (
-      <RedoCard stage={stage} worker={worker} withAgy={!!(pickedWorker.offerBoth && pickedWorker.both && stage.def.candidates)} form={form} setForm={setForm} input={runInput} scope={scope} before={directionPick ?? gridPick} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()}
+      <RedoCard stage={stage} worker={worker} withAgy={!!(pickedWorker.offerBoth && pickedWorker.both && stage.def.candidates)} form={form} setForm={setForm} input={runInput} scope={scope} before={directionPick ?? gridPick ?? poseHint} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()}
         cardRef={p.classic && stage.def.id === MATERIAL_FINISH_STAGE ? materialRedoCard : undefined} />
     )
     // M54: a tileset joined from two materials offers 경계 다듬기 above the redo card; the AI picked there runs it.
@@ -2027,15 +2049,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         {stopped?.state === 'failed' ? <StoppedCard run={stopped} scope={runScope(stopped)} retry={retry} /> : null}
         {band}
         {card}
-        {poseStage && <details className="card">
-          <summary>AI로 다시 그리기</summary>
-          <RunChoiceFields pick={pickedWorker} />
-          <button type="button" className="btn btn-sm" disabled={p.busy || drawPosesWhy !== null}
-            onClick={() => void send({ kind: 'redo', redo: { kind: 'restart', reason: null }, drawPoses: true })}>
-            AI에 네 자세 요청
-          </button>
-          {drawPosesWhy && <p className="hint hint-warn">{drawPosesWhy}</p>}
-        </details>}
+        {(p.classic || !firstRun) && quickPoses}
       </>
     )
   })()
@@ -2324,7 +2338,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
             {gamePicker}</>
     const plainCanvas = <div className="f3-stage-canvas">{propLayers ? <LayersStage target={target} stage={stage} view={propLayers}
             seenHash={draftHash ?? null} busy={p.busy} onApply={(reply) => p.applyStage(reply, stage.def.id)}
-            onEditPaint={openEditor} onEditBase={() => openEditor()} /> : picture}</div>
+            onEditPaint={openEditor} onEditBase={() => openEditor()} />
+            : poseStage && firstRun && !going && !waiting ? <div className="pose-start">{poseHint}{quickPoses}</div> : picture}</div>
     const showState = (state: PropState): void => {
       rememberPlace(root, { ...placeOf(root, assetId, PROP_STATES_STAGE), assetId, stageId: PROP_STATES_STAGE, propState: state })
       const frameId = propStates?.cells.find((cell) => cell.state === state)?.frameId
@@ -2348,6 +2363,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     const stateWhy = propStates?.why ?? stage.heldWhy ?? rigBusyWhy ?? busyWhy
     const strip = propStates && <PropStatesStrip view={propStates} selected={stateCell?.state ?? null} why={stateWhy}
       onPresent={stateCell ? () => p.onStage(PROP_FINISH_STAGE) : null} onShow={showState} onPicture={(state, picture) => void changeState(state, picture)} setMessage={p.setMessage} />
+    const draftPoses = stage.draft && kindPanel?.poseCuts && finishValue?.kind === 'poses' && size ? { finish: finishValue, view: kindPanel, size } : null
+    const posesSetAside = result && oldPoses === result.runId ? draftPoses : null
     const content = kindPanel && (finishValue?.kind === 'item' || finishValue?.kind === 'prop') && size && shownPreview && !waiting && !upstreamShown
       ? <KindWorkspace key={stage.def.id} {...frame} bar={gamePicker}
         target={target} finish={finishValue} view={kindPanel} size={size} src={shownPreview} edit={workspaceFinishEditing}
@@ -2356,6 +2373,10 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           openSettingsOnArrival(root, assetId, '04-touch')
           p.onStage('04-touch')
         } : undefined} />
+      : kindPanel && waiting && result?.poses && !result.overlaps.length && !painting
+      ? <PosesWorkspace key={`${result.runId}:${!!posesSetAside}`} {...frame} edit={null} {...(posesSetAside ?? { finish: result.poses.finish, view: { ...kindPanel, ...result.poses }, size: result.poses.size })}
+        bar={<>{draftPoses && <button type="button" className="ws-btn" aria-pressed={!!posesSetAside}
+          onClick={() => setOldPoses(posesSetAside ? null : result.runId)}>{posesSetAside ? '새 자세 보기' : '지금 자세 보기'}</button>}{plainBar}</>} />
       : kindPanel?.poseCuts && finishValue?.kind === 'poses' && size && !waiting && !upstreamShown && !painting
       ? <PosesWorkspace key={stage.def.id} {...frame} finish={finishValue} view={kindPanel} size={size} edit={stage.draft ? finishEditing : null}
         bar={<>{onEditor && <button type="button" className="ws-btn" disabled={p.busy || !!editWhy} onClick={() => openEditor()}>{editLabel}</button>}{gamePicker}</>} />
@@ -2728,15 +2749,17 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           {directionTodo ? null : sendable ? (step?.kind === 'send' ? (editOnly ? <section className="card confirm-note">{editOnly}</section> : null) :
             <ConfirmCard
               text={`${sendable.version}판을 게임에 보냅니다. 에셋 전체를 내보내기 폴더에 씁니다.${game?.exported ? ` 이 에셋을 ${game.exported.exportVersion + 1}번째로 보냅니다.` : ''}`}
-              label={sendable.exportVersion ? '보냄' : '게임에 보내기'}
+              label={sentHere(sendable.exportVersion) ? '보냄' : '게임에 보내기'}
               // W60n (리뷰 4): while a material has a new 판, 「타일셋까지 다시 만들기」 is the one orange button.
               primary={!stages.some(({ tilesetUpdates }) => tilesetUpdates?.length)}
               // 판단 1: no question before sending (it only writes the export folder); after it, where it went and what is next.
               // M47: once sent, 「폴더 열기」 sits on the button row beside 「보냄」.
-              extra={sendable.exportVersion && graph.kind !== 'effect' ? <OpenFolderButton root={root} assetId={assetId} onError={setFolderError} /> : null}
-              after={sendable.exportVersion ? graph.kind === 'effect' ? <EffectSendNext showInstall={false} again={sendable.exportVersion > 1} /> : null
-                : graph.kind === 'effect' && game ? <EffectSendTodo root={root} assetId={assetId} version={sendable.version} defaultGameId={game.gameId} /> : roomWarning}
-              why={sendable.exportVersion
+              extra={sentHere(sendable.exportVersion) && graph.kind !== 'effect' ? <OpenFolderButton root={root} assetId={assetId}
+                gameId={graph.kind === 'door' ? otherGame : undefined} onError={setFolderError} /> : null}
+              after={<>{graph.kind === 'door' ? gamePicker : null}
+                {sentHere(sendable.exportVersion) ? graph.kind === 'effect' ? <EffectSendNext showInstall={false} again={(sendable.exportVersion ?? 0) > 1} /> : null
+                  : graph.kind === 'effect' && game ? <EffectSendTodo root={root} assetId={assetId} version={sendable.version} defaultGameId={game.gameId} /> : roomWarning}</>}
+              why={sentHere(sendable.exportVersion)
                 ? SENT_SUCCESS
                 : stage.sendWhy ? stage.sendWhy
                 : gameError ? `내보내기 상태를 읽지 못했습니다(${gameError}). 위의 「다시 읽기」를 눌러 주세요.`

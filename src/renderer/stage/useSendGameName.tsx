@@ -21,7 +21,7 @@ export function rememberSentGame(root: string, assetId: string, gameId: string |
   }
 }
 
-export function useSendGame(root: string, assetId: string) {
+export function useSendGame(root: string, assetId: string, allowUnprofiled = false) {
   const [games, setGames] = useState<StageDefaults[]>([])
   const [own, setOwn] = useState<string | null>(null)
   const [gameId, setGameId] = useState(() => lastGame(root, assetId))
@@ -51,5 +51,5 @@ export function useSendGame(root: string, assetId: string) {
       {games.map(game => <option key={game.gameId} value={game.gameId ?? ''}>{gameLabel(game)}</option>)}
     </select></label>
   )
-  return { gameId, own, gameName: label(gameId ?? own), picker, others: !!own && games.some(p => p.gameId !== own) }
+  return { gameId, own, gameName: label(gameId ?? own), picker, others: (!!own || allowUnprofiled) && games.some(p => p.gameId !== own) }
 }

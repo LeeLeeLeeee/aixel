@@ -223,6 +223,17 @@ if (prompt?.includes('게임에서 쓸 기준 그림입니다') && plan.style?.p
   process.exit(0)
 }
 
+// W174: the four weapon poses, painted from the pictures the test gives (base64 PNGs, in the poses' order).
+if (codex && plan.poses && prompt?.includes('네 자세에서 똑같이')) {
+  const { waitMs, pictures } = plan.poses
+  if (waitMs) await sleep(waitMs)
+  await mkdir('out', { recursive: true })
+  await Promise.all(pictures.map((png, i) => writeFile(join('out', `cut-${i + 1}.png`), Buffer.from(png, 'base64'))))
+  out({ type: 'item.completed', item: { type: 'agent_message', text: '네 자세를 그렸습니다.' } })
+  out({ type: 'turn.completed' })
+  process.exit(0)
+}
+
 const stylePixelization = prompt?.includes('픽셀화 초안을 손질합니다') ? plan.style?.pixelize : null
 
 // W79 picture requests. Each mode can return JSON, a PNG, a successful turn without output, or a CLI failure.
@@ -259,6 +270,15 @@ if (codex && plan.directionPicture && prompt?.includes('확정 그림은')) {
   strictEqual(candidates.length, 1)
   await copyFile(plan.directionPicture, join(cwd, candidates[0].split(' · ')[0]))
   await appendFile(process.env.AIXEL_FAKE_STYLE_CALLS, JSON.stringify({ kind: 'direction-picture', prompt }) + '\n')
+  out({ type: 'turn.completed' })
+  process.exit(0)
+}
+
+if (codex && plan.directCutFile) {
+  const { cuts } = JSON.parse(await readFile('job.json', 'utf8'))
+  strictEqual(cuts.length, 1)
+  await mkdir('out', { recursive: true })
+  await copyFile(plan.directCutFile, join('out', `cut-${cuts[0].number}.png`))
   out({ type: 'turn.completed' })
   process.exit(0)
 }

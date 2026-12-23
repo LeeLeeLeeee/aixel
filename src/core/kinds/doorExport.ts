@@ -4,13 +4,14 @@
  */
 import { createHash, randomBytes } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { PropJson } from '../../shared/kinds'
 import { DOOR_SIDE_LABELS, DOOR_STATE_LABELS, DOOR_STATES, doorCell, doorFrames, type DoorSettings, type DoorSide, type DoorState, type DoorWallHeight, type TileKindSettings } from '../../shared/tileKinds'
 import { saveAssetMeta, type AssetHandle } from '../asset'
 import { exists, readJson, writeFileAtomic, writeJsonAtomic } from '../fsx'
 import { sha256 } from '../hash'
-import { libraryPaths, type Library } from '../library'
+import { gameExportDir } from '../gameExport'
+import { readProfile, type Library } from '../library'
 import type { PixelDocument } from '../methods/pixel/document'
 import { blankImage, encodePng, paste, type Rgba } from '../png'
 import { StageStore, type VersionFile } from '../stage'
@@ -83,7 +84,7 @@ export function quarterDoorPlacement(size: number) {
  * can use the cell list only once the whole set is published. A failed send restores the previous bundles and marks.
  */
 export async function publishDoorSet(lib: Library, asset: AssetHandle, stage: StageStore, version: VersionFile<PixelDocument>,
-  settings: Extract<TileKindSettings, { kind: 'door' }>) {
+  settings: Extract<TileKindSettings, { kind: 'door' }>, targetProfile?: { gameId: string; version: number }) {
   const doc = version.document
   const { tileSize: size, states, exitSet } = settings.door
   const quarter = settings.door.view === 'quarter'
@@ -97,11 +98,12 @@ export async function publishDoorSet(lib: Library, asset: AssetHandle, stage: St
   const atlas = await finishedKindPicture(asset, doc)
   const publishedIds = frames.flatMap(({ side, height }) => states.map((state) => doorCellId(asset.meta.assetId, side, state, height)))
   const ids = doorCellIds(asset.meta.assetId, settings.door.view)
-  const exportVersion = Math.max(asset.meta.lastExportVersion, ...await Promise.all(ids.map((id) => readExportVersion(libraryPaths.export(lib.root, id))))) + 1
+  const destination = (id: string) => gameExportDir(lib.root, id, targetProfile?.gameId)
+  const exportVersion = Math.max(asset.meta.lastExportVersion, ...await Promise.all(ids.map((id) => readExportVersion(destination(id))))) + 1
   const exportedAt = new Date().toISOString()
-  const root = libraryPaths.exports(lib.root)
+  const root = dirname(destination(ids[0]))
   await mkdir(root, { recursive: true })
-  const sentMark = join(stage.dir, 'exported', `v${version.version}.json`)
+  const sentMark = doorSentMark(stage, version.version, targetProfile?.gameId)
   const previousMark = await readFile(sentMark).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') return undefined
     throw error
@@ -130,6 +132,7 @@ export async function publishDoorSet(lib: Library, asset: AssetHandle, stage: St
           name: `${asset.meta.name} · ${DOOR_SIDE_LABELS[side]}${height === 'low' ? ' 낮게' : ''} ${DOOR_STATE_LABELS[state]}`, motions: {},
           files: Object.fromEntries(Object.entries(files).map(([path, bytes]) => [path, sha256(bytes)])),
           profile: asset.meta.profile,
+          ...(targetProfile && { targetProfile }),
           rig: { body: null, weaponPart: false, hasPartRig: false },
           doorSet: { assetId: asset.meta.assetId.toLowerCase(), side, state, ...(height && { height }), cells: publishedIds }
         }
@@ -141,14 +144,17 @@ export async function publishDoorSet(lib: Library, asset: AssetHandle, stage: St
       }
     }
     // Every cell is written: the old bundles go aside (조건 1: a cell this version does not have keeps none), the new come in.
+    if (targetProfile && (await readProfile(lib, targetProfile.gameId)).version !== targetProfile.version) {
+      throw new Error('받는 게임 프로필이 바뀌었습니다. 다시 보내 주세요.')
+    }
     const written = new Map(cells.map((cell) => [cell.id, cell]))
     for (const id of ids) {
       const aside = join(root, `.old-${id}-${run}`)
-      const entry = { id, aside: await moveIfThere(libraryPaths.export(lib.root, id), aside) ? aside : null, placed: false }
+      const entry = { id, aside: await moveIfThere(destination(id), aside) ? aside : null, placed: false }
       moved.push(entry)
       const cell = written.get(id)
       if (cell) {
-        await rename(cell.tmp, libraryPaths.export(lib.root, id))
+        await rename(cell.tmp, destination(id))
         entry.placed = true
       }
     }
@@ -163,7 +169,7 @@ export async function publishDoorSet(lib: Library, asset: AssetHandle, stage: St
   } catch (error) {
     // When even the undo fails, an earlier mark of this version would say it is sent: it goes, so the send can be tried again.
     try {
-      await undoDoorMoves(lib, moved)
+      await undoDoorMoves(destination, moved)
       if (wroteSentMark && previousMark) await writeFileAtomic(sentMark, previousMark)
       if (wroteSentMark && !previousMark) await rm(sentMark, { force: true })
     } catch {
@@ -177,14 +183,19 @@ export async function publishDoorSet(lib: Library, asset: AssetHandle, stage: St
     throw error
   }
   await Promise.all(moved.map(({ aside }) => aside ? rm(aside, { recursive: true, force: true }) : null))
-  return { dir: libraryPaths.export(lib.root, cells[0].id), exportJson: cells[0].exportJson, cells: cells.length }
+  return { dir: destination(cells[0].id), exportJson: cells[0].exportJson, cells: cells.length }
 }
 
 /** Puts the library's bundles back as they were before a send that failed part way. */
-async function undoDoorMoves(lib: Library, moved: readonly { id: string; aside: string | null; placed: boolean }[]) {
+async function undoDoorMoves(destination: (id: string) => string, moved: readonly { id: string; aside: string | null; placed: boolean }[]) {
   for (const { id, aside, placed } of [...moved].reverse()) {
-    const dir = libraryPaths.export(lib.root, id)
+    const dir = destination(id)
     if (placed) await rm(dir, { recursive: true, force: true })
     if (aside) await rename(aside, dir)
   }
+}
+
+export function doorSentMark(stage: StageStore, version: number, gameId?: string | null): string {
+  const marks = join(stage.dir, 'exported')
+  return join(gameId ? join(marks, gameId) : marks, `v${version}.json`)
 }

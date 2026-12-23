@@ -107,6 +107,12 @@ test('K02 소품 · 이펙트 목표 글, 버리면 큰 시안은 확정 막힘,
 
       // 이펙트: 프레임 · 첫 컷; 받기 · 픽셀 단계로.
       await button(page, '라이브러리').click()
+      const effectTarget = { root: lib.root, assetId: effect.meta.assetId, stageId: '01-design' }
+      for (const candidateId of Object.keys((await redrawView(page, lib.root, effect.meta.assetId)).candidates)) {
+        expect(await page.evaluate(({ target, candidateId }) => window.aixelDesignRedraw.act(target, {
+          kind: 'features', candidateId, features: [{ id: 'f1', name: '푸른 속불', note: '가운데 한 줄', box: { x: 0.2, y: 0.2, width: 0.4, height: 0.4 } }], removed: []
+        }), { target: effectTarget, candidateId })).toMatchObject({ ok: true })
+      }
       await button(page, '불꽃').click()
       await pick(page, 1)
       await openStage(page, /^픽셀화$/)
@@ -114,7 +120,9 @@ test('K02 소품 · 이펙트 목표 글, 버리면 큰 시안은 확정 막힘,
       await next(page).click()
       await expect(next(page)).toHaveText('받기 · 픽셀 단계로', { timeout: 90_000 })
       const effectPrompt = (await ai.styleCalls()).at(-1)!.prompt
-      expect(effectPrompt).toContain('이펙트 하나만 판의 가운데에 그립니다')
+      expect(effectPrompt).toContain('먼저 흐름을 정하세요')
+      expect(effectPrompt).toContain('밝은 속, 중간 띠, 어두운 가장자리의 차례')
+      expect(effectPrompt).toContain('남길 특징\n- 푸른 속불 — 가운데 한 줄')
       expect(effectPrompt).not.toMatch(/벽 조각|이웃 조각|아이템 긴 변|소품이 맨 아랫줄|화풍 픽셀화 값\n외곽선/)
       await next(page).click()
       await expect(design(page)).toHaveCount(0, { timeout: 60_000 })
@@ -181,9 +189,10 @@ test('상반신과 얼굴만 시안을 픽셀화해 받아 손질을 거쳐 PNG�
         await next(page).click()
         await expect(next(page)).toHaveText('받기 · 픽셀 단계로', { timeout: 60_000 })
         const prompt = (await ai.styleCalls()).at(-1)!.prompt
-        expect(prompt).toContain('시안에 담긴 범위만 그립니다')
+        expect(prompt).toContain('시안에 담긴 범위만 그립니다. 시안 밖의 몸이나 장비를 이어 그리지 않습니다.')
+        expect(prompt).toContain('한계 x 1~62, y 1~62')
         expect(prompt).toContain(composition.face === 'covered' ? '가림' : '그리지 않습니다')
-        expect(prompt).not.toMatch(/기준 키|발 위치|시선과 표정/)
+        expect(prompt).not.toMatch(/기준 키|발 위치|눈꺼풀|표정/)
         await next(page).click()
         await expect(design(page)).toHaveCount(0, { timeout: 30_000 })
         const received = Object.values((await redrawView(page, lib.root, asset.meta.assetId)).candidates)[0].pixelization.received

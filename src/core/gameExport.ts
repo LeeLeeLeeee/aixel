@@ -43,7 +43,8 @@ export async function publishedGameDir(asset: AssetHandle, gameId: string | null
 export async function exportTargetId(asset: AssetHandle, selected?: string | null): Promise<string | null> {
   if (copiedPerGame(asset.meta.kind)) {
     const made = asset.meta.profile?.gameId
-    return made && selected != null && selected !== made ? checkedGameId(selected) : null
+    const canChooseTarget = made || asset.meta.kind === 'door' || asset.meta.kind === 'effect' || asset.meta.kind === 'wall'
+    return canChooseTarget && selected != null && selected !== made ? checkedGameId(selected) : null
   }
   if (asset.meta.kind !== 'character' || asset.meta.method !== 'pixel') return null
   if (selected != null) return checkedGameId(selected)
