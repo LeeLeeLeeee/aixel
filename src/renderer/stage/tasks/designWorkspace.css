@@ -18,6 +18,10 @@
 }
 .dw-canvas { height: 100%; padding: 18px 24px; box-sizing: border-box; }
 .dw-empty { display: grid; align-content: center; justify-items: center; gap: 12px; height: 100%; }
+.dw-refusal { display: grid; justify-items: center; gap: 12px; text-align: center; }
+.dw-refusal strong { font-size: 20px; }
+.dw-refusal p { margin: 0; }
+.dw-refused { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 12px; height: 100%; }
 .dw-pictures, .dw-candidates { display: flex; align-items: center; justify-content: safe center; gap: 16px; height: 100%; overflow: auto; }
 .dw-pictures figure, .dw-candidates figure { display: flex; flex-direction: column; gap: 8px; flex: 0 1 400px; height: 100%; margin: 0; min-width: 0; text-align: center; }
 .dw-candidates { justify-content: safe center; }

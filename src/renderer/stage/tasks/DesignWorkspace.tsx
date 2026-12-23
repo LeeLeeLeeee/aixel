@@ -89,7 +89,7 @@ function designIssue(run: RunView, showTool: boolean) {
   const detail = !filtered && failure?.detail !== reason ? runFailureDetail(run) : null
   const label = workerLabel(run.worker)
   const named = (text?: string | null) => showTool && text && !text.startsWith(label) ? `${label} · ${text}` : text
-  return { reason: named(reason), detail: named(detail) }
+  return { filtered: !!filtered, reason: named(reason), detail: named(detail) }
 }
 
 export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
@@ -307,6 +307,12 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
       .map(run => designIssue(run, batch.length > 0))
     const notice = designNotice(stage, designRuns)
     detail = [notice, ...issues.map(issue => issue.reason)].filter(Boolean).join(' / ') || detail
+    // Only the person's changed words go out again: this opens the request, it does not send it.
+    const refusal = !running && issues.some(({ filtered }) => filtered) ? <section className="dw-refusal" aria-label="거절된 요청">
+      <strong>{issues.find(({ filtered }) => filtered)?.reason}</strong>
+      <p>그림 AI가 이 요청을 거절했습니다. 요청 글을 바꿔 다시 요청해 주세요.</p>
+      {makingRequest ? null : <button type="button" className="ws-btn" disabled={p.busy} onClick={showRequest}>요청 글 바꾸기</button>}
+    </section> : null
     const failureDetail = issues.map(issue => issue.detail).filter(Boolean).join(' / ')
     bar = (
       <>
@@ -373,7 +379,8 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
         </div>
       : picked && secondary ? pair(picture(picked), picture(secondary))
         : secondary && candidates[1] ? pair(picture(secondary), picture(candidates[1])) : null)
-      : <div className="dw-empty"><strong>{state}</strong>{detail ? <ErrorDetail text={detail} detail={failureDetail} /> : null}</div>
+      : <div className="dw-empty">{refusal ?? <strong>{state}</strong>}{detail ? <ErrorDetail text={detail} detail={failureDetail} /> : null}</div>
+    if (candidates.length && refusal) canvas = <div className="dw-refused">{refusal}{canvas}</div>
     if (candidates.length && detail && (failureDetail || notice || (batch.length && issues.length))) {
       canvas = <><ErrorDetail text={detail} detail={failureDetail} />{canvas}</>
     }
