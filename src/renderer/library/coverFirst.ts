@@ -57,7 +57,7 @@ export function coverMaterialSettings(tileset: Pick<TilesetSettings, 'tileSize' 
   return { kind: 'material', material: { tileSize: tileset.tileSize, view: tileset.view, repeat: 'both', variants: 1 } }
 }
 
-/** The cover from the material's confirmed 마무리; it opens on 맵 칠하기 (or 경계 모양) like a cover made on the form. */
+/** The cover from the material's confirmed 마무리; it opens on AI 타일 like a cover made on the form, also from a plan saved before AI 타일. */
 export async function makeCover(root: string, materialId: string, plan: CoverPlan, legacy: boolean): Promise<{ ok: true; assetId: string; stageId: string; note?: string } | { ok: false; error: string }> {
   const listed = await window.aixelStageSetup.listAssetOutputs(root)
   if (!listed.ok) return { ok: false, error: listed.error }
@@ -93,12 +93,12 @@ export async function makeCover(root: string, materialId: string, plan: CoverPla
   const words = joinedTilesetWords(side === 'upper' ? material.name : otherName, side === 'lower' ? material.name : otherName, plan.layout)
   const made = await window.aixelStageSetup.createAsset({
     root, name: plan.name || words.name, request: plan.request || words.request, ...profile,
-    settings: { kind: 'tileset', tileset }, coverPlan: plan, ...(legacy && { legacyCoverPlan: true }),
+    settings: { kind: 'tileset', tileset }, nativeTiles: true, coverPlan: plan, ...(legacy && { legacyCoverPlan: true }),
     assetInputs: other ? [pin, other] : [pin]
   })
   if (!made.ok) return made
   if (legacy) forgetCoverPlan(root, materialId)
-  const pack = plan.journey !== undefined && tilesetDrawsPack(tileset)
+  const pack = tilesetDrawsPack(tileset)
   if (!pack) openTilesetStart(root, made.assetId, tileset)
   return { ...made, stageId: pack ? MATERIAL_FINISH_STAGE : '01-design' }
 }

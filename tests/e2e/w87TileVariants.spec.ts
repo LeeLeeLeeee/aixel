@@ -35,6 +35,7 @@ async function publishMaterial(asset: AssetHandle, colors: string[], updated = f
     setPixel(tile, x, y, colors[updated ? y % 2 : Number((x * 3 + y * 5) % 7 < 3)])
   }
   const document = pixelDocument(16, 16, colors, await asset.blobs.put(encodePng(tile), 'png'))
+  document.finish = { kind: 'material', route: 'drafts', swatch: null }
   const store = new StageStore<PixelDocument>(asset, '05-material')
   const old = updated ? await store.readDraft() : null
   await store.replaceDraft(document, 'human', { inputs: [], startedFrom: null }, old)
@@ -56,7 +57,7 @@ async function buildTileset(root: string, folder: string, layout: 16 | 47) {
     upper: { source: 'asset', assetId: upper.choice.assetId }, lower: { source: 'asset', assetId: lower.choice.assetId } }
   const settings = { kind: 'tileset', tileset } as const
   const { asset } = await createKindAsset({ root, name: '잔디길', request: '잔디와 모래', gameId: null, settings,
-    assetInputs: [upper.choice, lower.choice] })
+    assetInputs: [upper.choice, lower.choice], nativeTiles: true })
   const target = stageTarget(asset)
   const store = new StageStore<PixelDocument>(asset, target.stageId)
   for (const stageId of ['01-design', '02-pixel', '03-clean', '04-touch', '05-tileset']) {

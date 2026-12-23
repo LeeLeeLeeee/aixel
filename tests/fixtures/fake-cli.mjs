@@ -244,6 +244,7 @@ if (!stylePixelization && codex && plan.style) {
   else if (prompt.includes('읽기 전용 검사')) kind = 'check'
   else if (prompt.includes('첫 첨부는 생김새 참고 시안')) kind = 'redraw'
   else if (prompt.includes('시험 그림\n그릴 대상')) kind = 'test'
+  else if (prompt.includes('Start with source-candidate.png. Edit only pixels whose mask')) kind = 'boundary'
   const reply = plan.style[kind]
   if (reply) {
     const images = args.flatMap((arg, i) => arg === '-i' ? [args[i + 1]] : [])

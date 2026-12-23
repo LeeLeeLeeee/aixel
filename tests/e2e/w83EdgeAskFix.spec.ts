@@ -19,6 +19,7 @@ import { composedIsland } from '../../src/core/kinds/tileCompose'
 import { tilesetIslandPieces } from '../../src/core/kinds/tileReferences'
 import type { AssetInputChoice } from '../../src/shared/assetInputs'
 import type { TilesetSettings } from '../../src/shared/tileKinds'
+import { holedEdgeCheck } from './edgeHoles'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { currentStage, openStage } from './w82Tabs'
 import { requirePrereqs } from './prereqs'
@@ -264,55 +265,24 @@ test('W83 E2fix: 지난 단계로 가기 · 검사 실패 복구 · 재요청 �
     // ── 검사 자체가 실패(Python 없음): 검사 못 함과 네 길 → Python을 되돌려 다시 검사 → 막힘 ──
     await page.getByRole('textbox', { name: '요청 글' }).fill('경계에 풀')
     await page.getByRole('textbox', { name: '요청 글' }).blur()
-    const askBase = async () => {
-      const view = (await readStage({ root, assetId: asset.meta.assetId, stageId: '01-design' })).design!
-      return view.candidates.at(-1)!
-    }
     // The native result is accepted at 1:1. Fail only the Python preview inspection.
     const failedCheck = join(pictures, 'failed-check.sh')
     await writeFile(failedCheck, `#!/bin/sh\nif [ "$3" = "--edge-check" ]; then exit 1; fi\nexec "${python}" "$@"\n`)
     await chmod(failedCheck, 0o755)
-    const drawnPng = join(pictures, 'edge-ai.png')
-    await fake.setPlan({ nativeBoundary: true })
+    // The AI's drawing has one pixel the check will find clear: the blocked piece and its repair.
+    const { band, image } = (await composedIsland(root, settings, [choiceRef(upper), choiceRef(lower)], undefined, await liveEdge(asset, settings, 2), undefined, true))!
+    const hole = band.findIndex((allowed, i) => allowed !== 0 && image.data[i * 4 + 3] === 255)
+    expect(hole).toBeGreaterThanOrEqual(0)
+    const holed = await holedEdgeCheck(pictures, python!, image, [{ x: hole % image.width, y: Math.floor(hole / image.width) }], 1)
+    await fake.setPlan({ designFile: holed.png })
     await useSettings(failedCheck)
     await next(page).click()
-    await expect.poll(async () => (await askBase()).tool).toBe('compose')
-    const base = await askBase()
-    const image = decodePng(Buffer.from(base.preview!.split(',')[1], 'base64'))
-    await writeFile(drawnPng, encodePng(image))
     await expect(state(page)).toHaveText('검사 못 함 · 결과 받기 전', { timeout: 90_000 })
     await expect(page.getByRole('img', { name: '검사 전 AI 결과' })).toBeVisible()
     const checkFailed = page.getByRole('alert').filter({ hasText: '검사 못 함' })
     for (const name of ['다시 검사', '결과 버리기', '다시 요청', '앱이 만든 모양으로 계속']) await expect(checkFailed.getByRole('button', { name })).toBeVisible()
     await expect(next(page)).toHaveText('다시 검사')
-    // Inject one bad pixel into the checker input to exercise its blocked-piece repair.
-    // Both the preview and the repair inspect the original candidate. The repaired candidate is checked as-is.
-    // Native AI output itself rejects alpha changes before it gets to this screen.
-    const askPath = join(asset.dir, EDGE_ASK_FILE)
-    const { asked } = JSON.parse(await readFile(askPath, 'utf8')) as TileEdgeAskFile
-    const inputs = [choiceRef(upper), choiceRef(lower)]
-    const { band, image: bad } = (await composedIsland(root, settings, inputs, undefined, asked!.edge, undefined, true))!
-    const hole = band.findIndex((allowed, i) => allowed !== 0 && bad.data[i * 4 + 3] === 255)
-    expect(hole).toBeGreaterThanOrEqual(0)
-    bad.data[hole * 4 + 3] = 0
-    const badPng = join(pictures, 'one-hole.png')
-    await writeFile(badPng, encodePng(bad))
-    const inject = join(pictures, 'one-hole.sh')
-    const injections = join(pictures, 'one-hole-injections')
-    await writeFile(injections, '0\n')
-    await writeFile(inject, `#!/bin/sh
-if [ "$3" = "--edge-check" ] && cmp -s "${drawnPng}" "$4/input.png"; then
-  read count < "${injections}"
-  if [ "$count" -lt 2 ]; then
-    cp "${badPng}" "$4/input.png"
-    echo "$((count + 1))" > "${injections}"
-  fi
-fi
-if [ "$#" -eq 3 ]; then sleep 1; fi
-exec "${python}" "$@"
-`)
-    await chmod(inject, 0o755)
-    await useSettings(inject)
+    await useSettings(holed.python)
     await checkFailed.getByRole('button', { name: '다시 검사' }).click()
     await expect(state(page)).toHaveText('검사 막힘 · 1조각', { timeout: 60_000 })
 

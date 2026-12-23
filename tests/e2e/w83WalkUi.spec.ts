@@ -7,7 +7,7 @@ import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { listAssetIds } from '../../src/core/library'
 import { openAsset } from '../../src/core/asset'
-import { blankImage, decodePng, encodePng, pixelAt, setPixel, type Rgba } from '../../src/core/png'
+import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { createKindAsset, readTileRequest } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
@@ -18,6 +18,7 @@ import { tilesetIslandPieces } from '../../src/core/kinds/tileReferences'
 import { emptyTestMap } from '../../src/shared/tileTestMap'
 import type { AssetInputChoice } from '../../src/shared/assetInputs'
 import type { TilesetSettings } from '../../src/shared/tileKinds'
+import { holedEdgeCheck } from './edgeHoles'
 import { frameFaults } from './frameFaults'
 import { inPanel, openNewAsset, openPart, pickIn, pickTool } from './newAsset'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
@@ -63,7 +64,7 @@ async function material(root: string, name: string, slot: 'upper' | 'lower', png
   return { slot, assetId, version: { assetId, stageId: '05-material', version: version.version, hash: version.documentHash } }
 }
 
-test('W83 W2: 그림 재질 16조각 타일셋은 「에셋 만들기」 → AI 실행 없이 맵 칠하기 · 글 재질은 그대로 첫 실행', async () => {
+test('W83 W2: 그림 재질 타일셋은 「에셋 만들기」 → AI 실행 없이 빈 곳은 AI 타일, 두 재질은 맵 칠하기 · 글 재질은 재질부터', async () => {
   const fixture = await lnFixture('16조각 만들기')
   const { root } = fixture.library
   await material(root, '모래', 'upper', texture([0xff, 0xce, 0x73], 3))
@@ -74,10 +75,9 @@ test('W83 W2: 그림 재질 16조각 타일셋은 「에셋 만들기」 → AI 
     await form.getByRole('button', { name: '타일셋', exact: true }).click()
     await openPart(page, 'tile')
     await form.locator('.new-stage-panel').getByRole('button', { name: /16px$/ }).click()
-    await pickIn(page, 'layout', '16장 · 꼭짓점')
     return form
   }
-  const make = (page: Page) => page.locator('.new-screen').getByRole('button', { name: /^에셋 만들기/ })
+  const make = (page: Page) => page.locator('.new-screen').getByRole('button', { name: /^(에셋|재질부터) 만들기/ })
   try {
     await fixture.run(async (page) => {
       await page.setViewportSize({ width: 1280, height: 720 })
@@ -90,17 +90,13 @@ test('W83 W2: 그림 재질 16조각 타일셋은 「에셋 만들기」 → AI 
       await openPart(page, 'upper')
       await form.getByRole('combobox', { name: '위 재질', exact: true }).selectOption({ label: '모래 · 1판' })
       await expect(make(page)).toHaveText('에셋 만들기')
-      await expect(form).toContainText('맵 칠하기로 시작')
+      await expect(form).toContainText('AI 타일로 시작')
       await shot(page, 'w2-make-side')
       await make(page).click()
-      await expect(currentStage(page)).toHaveText('맵 칠하기')
-      await expect(page.getByRole('img', { name: '시험 맵', exact: true })).toBeVisible()
+      // AI는 「타일 한 벌 그리기」를 눌러야만 부릅니다.
+      await expect(currentStage(page)).toHaveText('AI 타일')
+      await expect(page.getByRole('button', { name: '타일 한 벌 그리기', exact: true })).toBeVisible()
       await shot(page, 'w2-made-side')
-      // AI는 「16조각」 탭의 요청에서만: 그 전에는 요청 전.
-      await openStage(page, '16조각')
-      await expect(page.locator('.ws-state')).toHaveText(/^요청 전$|^막힘 · /)
-      await expect(page.locator('button.ws-next')).toHaveText('AI에게 맡기기')
-      expect(await frameFaults(page)).toEqual([])
 
       // 탑다운 · 위 모래 · 아래 풀밭(둘 다 그림).
       await page.getByRole('button', { name: '라이브러리', exact: true }).first().click()
@@ -109,11 +105,19 @@ test('W83 W2: 그림 재질 16조각 타일셋은 「에셋 만들기」 → AI 
       await form.getByRole('combobox', { name: '위 재질', exact: true }).selectOption({ label: '모래 · 1판' })
       await pickIn(page, 'lower', '재질')
       await form.getByRole('combobox', { name: '아래 재질', exact: true }).selectOption({ label: '풀밭 · 1판' })
+      await pickIn(page, 'layout', '16장 · 꼭짓점')
       await expect(make(page)).toHaveText('에셋 만들기')
+      await expect(form).toContainText('맵 칠하기로 시작')
       await make(page).click()
       await expect(currentStage(page)).toHaveText('맵 칠하기')
+      await expect(page.getByRole('img', { name: '시험 맵', exact: true })).toBeVisible()
+      // AI는 「16조각」 탭의 요청에서만: 그 전에는 요청 전.
+      await openStage(page, '16조각')
+      await expect(page.locator('.ws-state')).toHaveText(/^요청 전$|^막힘 · /)
+      await expect(page.locator('button.ws-next')).toHaveText('AI에게 맡기기')
+      expect(await frameFaults(page)).toEqual([])
 
-      // 글로 정한 재질은 지금 그대로: 첫 실행이 AI 이름과 함께.
+      // 글로 정한 재질은 재질부터 AI가 그립니다: 첫 실행이 AI 이름과 함께.
       await page.getByRole('button', { name: '라이브러리', exact: true }).first().click()
       form = await startForm(page)
       await openPart(page, 'upper')
@@ -124,7 +128,7 @@ test('W83 W2: 그림 재질 16조각 타일셋은 「에셋 만들기」 → AI 
       await form.getByLabel('아래 재질 설명').fill('푸른 물')
       await form.locator('#new-request').fill('흙과 물')
       await pickTool(page, 'codex')
-      await expect(make(page)).toHaveText('에셋 만들기 · Codex')
+      await expect(make(page)).toHaveText('재질부터 만들기 · Codex')
     })
     // 실행 기록 없음: 그림 재질 두 타일셋은 AI를 부르지 않았음.
     expect(await fixture.calls()).toEqual([])
@@ -145,7 +149,7 @@ async function sandRoad(root: string) {
   const settings: TilesetSettings = { tileSize: 16, view: 'top-down', layout: 16,
     upper: { source: 'asset', assetId: upper.assetId }, lower: { source: 'asset', assetId: lower.assetId } }
   const { asset } = await createKindAsset({ root, name: '모래길', request: '모래길', gameId: null, assetInputs: [upper, lower],
-    settings: { kind: 'tileset', tileset: settings } })
+    nativeTiles: true, settings: { kind: 'tileset', tileset: settings } })
   const map = emptyTestMap()
   const cells = map.cells.split('')
   for (let x = 2; x < 14; x++) for (let y = 3; y < 7; y++) cells[y * 16 + x] = '1'
@@ -156,20 +160,6 @@ async function sandRoad(root: string) {
   const candidate = (await readStage(target)).design!.candidates.find(({ id }) => id === base)!
   const island = decodePng(Buffer.from(candidate.preview!.split(',')[1], 'base64'))
   return { asset, settings, island }
-}
-
-/** The island drawn 4× as an AI answers, with `holes` cleared in the middle of those pieces. */
-async function drawn(dir: string, name: string, island: Rgba, settings: TilesetSettings, holes: number[]): Promise<string> {
-  const image = { ...island, data: island.data.slice() }
-  for (const { x, y, mask } of tilesetIslandPieces(settings)) if (holes.includes(mask ?? -1)) image.data[((y + 8) * image.width + x + 8) * 4 + 3] = 0
-  const big = blankImage(image.width * 4, image.height * 4)
-  for (let y = 0; y < big.height; y++) for (let x = 0; x < big.width; x++) {
-    const from = (Math.floor(y / 4) * image.width + Math.floor(x / 4)) * 4
-    big.data.set(image.data.subarray(from, from + 4), (y * big.width + x) * 4)
-  }
-  const file = join(dir, name)
-  await writeFile(file, encodePng(big))
-  return file
 }
 
 async function launchOn(name: string, setup: { launch: NonNullable<Parameters<typeof electron.launch>[0]> }, env: Record<string, string>): Promise<{ app: ElectronApplication; page: Page }> {
@@ -192,9 +182,11 @@ test('W83 W2: 막힌 조각 여럿 → 「모두 모양대로 채우기」 한 �
     const { settings, island } = await sandRoad(root)
     const pictures = dirname(fixture.userData)
     const fake = await prepareFakeAi(pictures)
-    await fake.setPlan({ style: { design: { png: await drawn(pictures, 'holes.png', island, settings, [3, 6, 9]), waitMs: 300 } } })
+    const holed = await holedEdgeCheck(pictures, python!, island,
+      tilesetIslandPieces(settings).filter(({ mask }) => [3, 6, 9].includes(mask ?? -1)).map(({ x, y }) => ({ x: x + 8, y: y + 8 })))
+    await fake.setPlan({ designFile: holed.png })
     await mkdir(fixture.userData, { recursive: true })
-    await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({ agyDraw: false, defaultTool: 'codex', pythonPath: python }))
+    await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({ agyDraw: false, defaultTool: 'codex', pythonPath: holed.python }))
     let page: Page
     ;({ app, page } = await launchOn('모래길', fixture, fake.env))
     const state = page.locator('.ws-state')
@@ -251,10 +243,9 @@ test('W83 W2: 받기 직후 손질 첫 화면에 빈 그림 · 1×1이 뜨지 �
   let app: ElectronApplication | undefined
   try {
     const { root } = fixture.library
-    const { settings, island } = await sandRoad(root)
-    const pictures = dirname(fixture.userData)
-    const fake = await prepareFakeAi(pictures)
-    await fake.setPlan({ style: { design: { png: await drawn(pictures, 'clean.png', island, settings, []), waitMs: 300 } } })
+    await sandRoad(root)
+    const fake = await prepareFakeAi(dirname(fixture.userData))
+    await fake.setPlan({ nativeBoundary: true })
     await mkdir(fixture.userData, { recursive: true })
     await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({ agyDraw: false, defaultTool: 'codex', pythonPath: python }))
     let page: Page

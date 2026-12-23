@@ -1,8 +1,8 @@
 // W84 써 보기 고침 · aixel 덮개 흐름 (가): 「말로 설명」 위 재질 + 빈 곳은 재질부터 만들고(디자인 시안 실행 없이 덮개를
-// 그리지 않음), 재질 마무리를 확정하면 「덮개 타일셋 만들기」로 맵 칠하기에 들어감 · 16조각 요청 글은 새 에셋 요청 글에서,
-// 빈 곳은 체커 · 마무리 「결과 확인」은 조각 시트를 체커 위에.
+// 그리지 않음), 재질 마무리를 확정하면 「AI 타일 만들기」로 AI 타일에 들어감(옛 계획의 「덮개 타일셋 만들기」도) ·
+// 옛 덮개의 마무리 「결과 확인」은 조각 시트를 체커 위에.
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { mkdir, readdir, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
@@ -11,20 +11,21 @@ import { openAsset, type AssetHandle } from '../../src/core/asset'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { createKindAsset, readCoverPlan, readTileRequest } from '../../src/core/stages/kinds'
-import { readAssetInputs } from '../../src/core/stages/assetInputs'
+import { choiceRef, readAssetInputs } from '../../src/core/stages/assetInputs'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { openStage as readStage } from '../../src/core/stages'
-import { askEdge, readEdgeAsk } from '../../src/core/stages/edgePieces'
-import { readEdgeShape, removeEdgeShape } from '../../src/core/kinds/tileEdgeShape'
+import { readEdgeAsk } from '../../src/core/stages/edgePieces'
+import { saveEdgeShape } from '../../src/core/kinds/tileEdgeShape'
 import { TEST_MAP_FILE } from '../../src/core/kinds/tileTestMap'
 import { EDGE_ASK_FILE } from '../../src/shared/tileEdgeAsk'
-import { EDGE_SHAPE_FILE, EDGE_SIDE_DEFAULTS } from '../../src/shared/tileEdgeShape'
+import { EDGE_SIDE_DEFAULTS } from '../../src/shared/tileEdgeShape'
 import { emptyTestMap } from '../../src/shared/tileTestMap'
 import type { AssetInputChoice } from '../../src/shared/assetInputs'
 import { MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, type TilesetSettings, type TileView } from '../../src/shared/tileKinds'
 import type { RunStartRequest } from '../../src/shared/runs'
 import { frameFaults } from './frameFaults'
-import { inPanel, openNewAsset, openPart, pickIn, pickTool } from './newAsset'
+import { openNewAsset, openPart, pickIn, pickTool } from './newAsset'
+import { saveEdgeReceived, saveEdgeResult } from './savedEdgePieces'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { lnFixture } from './w74LnFixture'
 import { currentStage, openStage } from './w82Tabs'
@@ -131,14 +132,14 @@ test('라이브러리와 새 에셋의 재질 목록은 합성 PNG를 쓰거나 
   }
 })
 
-test('W84 덮개 (가): 말로 설명 + 빈 곳 → 재질부터 → 마무리 확정 → 「덮개 타일셋 만들기」 → 맵 칠하기 · 16조각 요청 글과 체커', async () => {
+test('W84 덮개 (가): 말로 설명 + 빈 곳 → 재질부터 → 마무리 확정 → 「AI 타일 만들기」 → AI 타일 · 옛 계획의 「덮개 타일셋 만들기」도 AI 타일', async () => {
   test.setTimeout(360_000)
   const fixture = await lnFixture('말로 설명 덮개')
   let moved: typeof fixture | undefined
   const { root } = fixture.library
   await fixture.settings({ defaultTool: 'codex', pythonPath: python })
   const candidate = join(fixture.dir, 'candidate.png')
-  await writeFile(candidate, texture([0x40, 0x80, 0xd0], 5, 64))
+  await writeFile(candidate, texture([0x40, 0x80, 0xd0], 5))
   await fixture.ai.setPlan({ designFiles: [candidate, candidate, candidate] })
   try {
     // ── 새 에셋: 타일셋 · 16장 · 아래쪽 빈 곳 · 위 재질 말로 설명 → 「재질부터 만들기」 ──
@@ -151,28 +152,24 @@ test('W84 덮개 (가): 말로 설명 + 빈 곳 → 재질부터 → 마무리 �
         await form.getByRole('button', { name: '타일셋', exact: true }).click()
         await openPart(page, 'tile')
         await form.locator('.new-stage-panel').getByRole('button', { name: /16px$/ }).click()
-        // W84 rfcover: 47장 picked over 재질, then 「빈 곳」: the cover is 16장, 47장 cannot be picked, and the line says why.
+        // W84 rfcover: 47장 picked over 재질, then 「빈 곳」: the cover is 16장 drawn as AI 타일, so there is no 조각 판.
         await pickIn(page, 'lower', '재질')
         await pickIn(page, 'layout', '47장 · 여덟 이웃')
-        await expect(form).not.toContainText('빈 곳 덮개는 16장만')
         await openPart(page, 'view')
         await form.locator('.new-stage-panel').getByRole('button', { name: new RegExp(`^${FLOW_CASES[i].label}`) }).click()
         await pickIn(page, 'lower', '빈 곳')
-        await openPart(page, 'layout')
-        await expect(inPanel(page, '16장 · 꼭짓점')).toHaveAttribute('aria-pressed', 'true')
-        await expect(inPanel(page, '47장 · 여덟 이웃')).toBeDisabled()
-        await expect(form).toContainText('빈 곳 덮개는 16장만')
+        await expect(page.locator('.new-stage [data-s="layout"]')).toHaveCount(0)
         await shot(page, `cover-layout-${view}`)
         await openPart(page, 'upper')
         await form.getByRole('combobox', { name: '위 재질', exact: true }).selectOption('')
-        await form.getByLabel('위 재질 설명').fill(words)
+        await form.getByLabel('만들 재질 설명').fill(words)
         await form.locator('#new-request').fill(request)
         await openPart(page, 'lower')
-        await expect(form).toContainText('말로 설명한 위 재질 · 재질부터 만들고 확정 뒤 덮개')
+        await expect(form).toContainText('말로 설명한 위 재질 · 재질부터 만들고 확정 뒤 AI 타일')
         await pickTool(page, 'codex')
         const make = form.getByRole('button', { name: /^재질부터 만들기/ })
         await expect(make).toHaveText('재질부터 만들기 · Codex')
-        await expect(form).toContainText('위 재질부터 시안 3장 · 확정 뒤 덮개')
+        await expect(form).toContainText('재질부터 만들기 · 확정 뒤 AI 타일')
         await shot(page, `cover-form-${view}`)
         await make.click()
         // The material's design run (Codex) — no tileset yet, so no 16조각 design run fills the 빈 곳.
@@ -199,15 +196,23 @@ test('W84 덮개 (가): 말로 설명 + 빈 곳 → 재질부터 → 마무리 �
       await (await draftMaterial(made.asset, flat(view === 'side' ? [0xb0, 0xb0, 0xc8] : [0x40, 0x80, 0xd0]), '04-touch')).commitVersion('human')
     }
 
+    // 옆뷰의 계획은 AI 타일이 생기기 전에 저장한 것(갈 길을 적지 않음)으로 바꾼다.
+    const old = requests.find(({ request }) => request?.request === '흰 구름')!.asset
+    const planFile = join(old.dir, 'cover-plan.json')
+    const saved = JSON.parse(await readFile(planFile, 'utf8')) as { plan: { journey?: string } }
+    expect(saved.plan.journey).toBe('ai-tile')
+    delete saved.plan.journey
+    await writeFile(planFile, JSON.stringify(saved))
+
     // 미확정 계획은 라이브러리와 함께 다른 위치와 앱 데이터 폴더로 옮겨 간다.
     moved = await lnFixture('옮긴 덮개', root)
     await moved.settings({ defaultTool: 'codex', pythonPath: python })
     const copy = moved
-    // ── 재질 마무리를 화면에서 확정 → 확정 뒤 작업본을 고쳐 확정이 풀림 → 2판으로 다시 확정 → 「덮개 타일셋 만들기」 →
-    //    덮개의 맵 칠하기, 16조각 요청 글 · 빈 곳 체커 ──
+    // ── 재질 마무리를 화면에서 확정 → 확정 뒤 작업본을 고쳐 확정이 풀림 → 2판으로 다시 확정 → 「AI 타일 만들기」 →
+    //    덮개의 AI 타일 ──
     await copy.run(async (page) => {
       await page.setViewportSize({ width: 1280, height: 720 })
-      for (const [i, { view, words, request }] of FLOW_CASES.entries()) {
+      for (const [i, { view, words }] of FLOW_CASES.entries()) {
         if (i) await page.getByRole('button', { name: '라이브러리', exact: true }).first().click()
         await page.getByRole('button', { name: words, exact: true }).click()
         await expect(page.locator('.ws-tabs .ws-tab-name').first()).toBeVisible()
@@ -215,6 +220,8 @@ test('W84 덮개 (가): 말로 설명 + 빈 곳 → 재질부터 → 마무리 �
         await openStage(page, '마무리')
         const next = page.locator('button.ws-next')
         const state = page.locator('.ws-state')
+        const makeCover = view === 'side' ? '덮개 타일셋 만들기' : 'AI 타일 만들기'
+        const waiting = view === 'side' ? '빈 곳 덮개 대기' : '재질 마무리를 확정하면 AI 타일을 만듭니다.'
         await expect(next).toHaveText('실행')
         await next.click()
         await expect(state).toHaveText('결과 확인', { timeout: 60_000 })
@@ -222,7 +229,7 @@ test('W84 덮개 (가): 말로 설명 + 빈 곳 → 재질부터 → 마무리 �
         await expect(next).toHaveText('1판으로 확정', { timeout: 30_000 })
         await expect(next).toBeEnabled({ timeout: 30_000 })
         await next.click()
-        await expect(next).toHaveText('덮개 타일셋 만들기')
+        await expect(next).toHaveText(makeCover)
         // The confirmed 1판 is changed on screen (one pixel painted in the dots' colour): no cover from it until the
         // app has checked the changed work copy (on its own, as after any edit) and it is confirmed again.
         const repeat = page.getByLabel('재질 3×3 반복')
@@ -232,29 +239,17 @@ test('W84 덮개 (가): 말로 설명 + 빈 곳 → 재질부터 → 마무리 �
           await repeat.click({ position: { x: box.width / 2 + offset, y: box.height / 2 + 3 } })
         }
         await expect(next).toHaveText('2판으로 확정')
-        await expect(page.locator('.ws-note')).toContainText('빈 곳 덮개 대기 · 마무리 확정 뒤 덮개 타일셋')
+        await expect(page.locator('.ws-note')).toContainText(view === 'side' ? '빈 곳 덮개 대기 · 마무리 확정 뒤 덮개 타일셋' : waiting)
         await expect(next).toBeEnabled({ timeout: 60_000 })
         await expect(page.getByRole('button', { name: /^오류/ })).toHaveCount(0)
         await next.click()
-        await expect(next).toHaveText('덮개 타일셋 만들기')
-        await expect(page.locator('.ws-note')).toContainText('빈 곳 덮개 대기')
+        await expect(next).toHaveText(makeCover)
+        await expect(page.locator('.ws-note')).toContainText(waiting)
         await shot(page, `cover-material-${view}`)
         await next.click()
-        await expect(currentStage(page)).toHaveText('맵 칠하기', { timeout: 30_000 })
-        await expect(page.locator('.tm-drawing[data-underlay="checker"]')).toBeVisible()
-        // 조사: 「지우면 빈 곳으로」 (예전 「빈 곳로」).
-        await expect(page.locator('.tm-right')).toContainText('지우면 빈 곳으로')
-        await shot(page, `cover-map-${view}`)
-        await openStage(page, '16조각')
-        await expect(page.getByRole('textbox', { name: '요청 글' })).toHaveValue(request)
-        await expect(page.locator('.ep-side .ep-swatch.tm-under-checker')).toHaveCount(1)
-        await expect(page.locator('.ep-side').filter({ hasText: '빈 곳' })).toContainText('투명')
-        // A quarter-view map shows once painted; before that, the 16 pieces large, over the checker too.
-        await expect(page.locator(view === 'quarter' ? '.es-quarter.tm-under-checker' : '.tm-drawing[data-underlay="checker"]')).toBeVisible()
-        await expect(page.locator('button.ws-next')).toHaveText('AI에게 맡기기')
-        await shot(page, `cover-request-${view}`)
-        // Quarter view's 16조각 sheet holds half-height diamonds (W83): their buttons are 18px tall by design.
-        expect((await frameFaults(page)).filter((fault) => view !== 'quarter' || !fault.startsWith('36 미만 button.es-sheet-piece'))).toEqual([])
+        await expect(currentStage(page)).toHaveText('AI 타일', { timeout: 30_000 })
+        await expect(page.getByRole('button', { name: '타일 한 벌 그리기', exact: true })).toBeVisible()
+        await shot(page, `cover-tiles-${view}`)
         // No run failed on the way (the 마무리 run and the check after the change included).
         await expect(page.getByRole('button', { name: /^오류/ })).toHaveCount(0)
       }
@@ -269,6 +264,7 @@ test('W84 덮개 (가): 말로 설명 + 빈 곳 → 재질부터 → 마무리 �
     for (const { view, words, request } of FLOW_CASES) {
       const material = after.find(({ request: r }) => r?.request === words)!
       const made = covers.find(({ request: r }) => r?.request === request)!
+      expect(made.asset.meta.nativeTiles).toBe(true)
       expect(made.request!.settings).toEqual({ kind: 'tileset', tileset: {
         tileSize: 16, view, layout: 16, upper: { source: 'asset', assetId: material.asset.meta.assetId }, lower: { source: 'empty' } } })
       // The cover takes the material's newest confirmed 마무리: 2판, not the 1판 confirmed before the change.
@@ -292,7 +288,7 @@ test('W84 덮개 (가): 말로 설명 + 빈 곳 → 재질부터 → 마무리 �
 })
 
 for (const { view, label } of CASES) {
-  test(`W84 덮개 마무리 「결과 확인」 · ${label}: 첫 조각이 투명해도 조각 시트를 체커 위에`, async () => {
+  test(`W84 옛 덮개 마무리 「결과 확인」 · ${label}: 첫 조각이 투명해도 조각 시트를 체커 위에`, async () => {
     test.skip(!python, '검사와 받기에 Python이 필요합니다')
     test.setTimeout(360_000)
     registerBuiltinMethods()
@@ -311,24 +307,12 @@ for (const { view, label } of CASES) {
       for (let x = 2; x < 14; x++) for (let y = 3; y < 7; y++) cells[y * 16 + x] = '1'
       await writeFile(join(asset.dir, TEST_MAP_FILE), JSON.stringify({ ...map, cells: cells.join('') }))
       const target = { root, assetId: asset.meta.assetId, stageId: '01-design' }
-      await readStage(target)
-      // The app's island answered back as the AI draws it (4×): no 띠 안 빈 픽셀, so it is received as it is.
-      const { base } = await askEdge(target, 2, '모래 덮개')
-      const island = decodePng(Buffer.from((await readStage(target)).design!.candidates.find(({ id }) => id === base)!.preview!.split(',')[1], 'base64'))
-      if (view === 'side') {
-        const shape = (await readEdgeShape(root, target.assetId))!.file!
-        await removeEdgeShape(root, target.assetId, shape.revision, shape)
-      }
-      const big = blankImage(island.width * 4, island.height * 4)
-      for (let y = 0; y < big.height; y++) for (let x = 0; x < big.width; x++) {
-        const from = (Math.floor(y / 4) * island.width + Math.floor(x / 4)) * 4
-        big.data.set(island.data.subarray(from, from + 4), (y * big.width + x) * 4)
-      }
+      // A cover from before AI 타일: its 16조각 were asked for and received then, its 손질 is confirmed.
+      const saved = await saveEdgeResult(asset, settings, [choiceRef(upper)], '모래 덮개')
+      if (view === 'side') expect(saved.edge.values.side).toEqual(EDGE_SIDE_DEFAULTS)
+      await saveEdgeReceived(asset, settings, saved, ['02-pixel', '03-clean', '04-touch'])
       const pictures = dirname(fixture.userData)
-      const drawn = join(pictures, 'island.png')
-      await writeFile(drawn, encodePng(big))
       const fake = await prepareFakeAi(pictures)
-      await fake.setPlan({ style: { design: { png: drawn, waitMs: 300 } } })
       await mkdir(fixture.userData, { recursive: true })
       await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({ agyDraw: false, defaultTool: 'codex', pythonPath: python }))
       app = await electron.launch({ ...fixture.launch, env: { ...fixture.launch.env, ...fake.env, QUIET_WINDOW: '1' } })
@@ -339,20 +323,10 @@ for (const { view, label } of CASES) {
       const state = page.locator('.ws-state')
       const next = page.locator('button.ws-next')
       await openStage(page, '16조각')
-      await expect(next).toHaveText('AI에게 맡기기')
-      if (view === 'side') expect((await readEdgeShape(root, target.assetId))?.file).toBeNull()
-      await next.click()
-      await expect(state).toHaveText('결과 · 받기 전', { timeout: 90_000 })
-      if (view === 'side') expect((await readEdgeAsk(target))?.file.asked?.edge.values.side).toEqual(EDGE_SIDE_DEFAULTS)
-      await next.click()
-      await expect(currentStage(page)).toHaveText('손질', { timeout: 120_000 })
+      await expect(state).toHaveText('받음')
 
       // ── 마무리 실행 → 결과 확인: 조각 16장이 시트로, 체커 위에 (예전: 첫 조각 32×32 한 장 · 빈 화면) ──
-      // 손질은 고칠 것 없이 확정, 그다음 마무리 실행.
-      await page.locator('button.ws-next').filter({ hasText: /확정/ }).click()
-      await expect(state).toHaveText('확정함', { timeout: 30_000 })
-      await page.locator('button.ws-next').filter({ hasText: '다음 단계로' }).click()
-      await expect(currentStage(page)).toHaveText('마무리')
+      await openStage(page, '마무리')
       await page.getByRole('button', { name: '실행', exact: true }).click()
       await expect(state).toHaveText('결과 확인', { timeout: 120_000 })
       const result = page.getByRole('img', { name: '후보 그림' })
@@ -409,12 +383,11 @@ for (const { view, label } of CASES) {
       expect((await frameFaults(page)).filter((fault) => !fault.startsWith('창 밖 button.tw-list-item'))).toEqual([])
 
       if (view === 'side') {
+        // Received before 옆면 꾸밈 was kept with the shape: still the received pieces, not 「경계 모양 바뀜」.
         const { file } = (await readEdgeAsk(target))!
-        const shape = (await readEdgeShape(root, target.assetId))!.file!
-        const values = { ...shape.values }
-        delete values.side
+        const { side: _side, ...values } = file.accepted!.edge.values
         const accepted = { ...file.accepted!, edge: { ...file.accepted!.edge, values } }
-        await writeFile(join(asset.dir, EDGE_SHAPE_FILE), JSON.stringify({ ...shape, values }))
+        await saveEdgeShape(root, target.assetId, { schemaVersion: 1, revision: 0, values, brush: {} }, null)
         await writeFile(join(asset.dir, EDGE_ASK_FILE), JSON.stringify({ ...file, accepted, received: { [accepted.candidateId]: accepted.edge } }))
         await openStage(page, '16조각')
         await expect(state).toHaveText('받음')

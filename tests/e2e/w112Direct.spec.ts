@@ -267,8 +267,10 @@ test('타일셋은 재질을 끌어다 놓고, 조각 판의 모서리로 16장�
     await grab(page, page.getByRole('slider', { name: '타일 구성 끌기' }), 72, 72)
     await page.mouse.up()
     await expect(part(page, 'layout')).toHaveAttribute('aria-label', '타일 구성 47장')
+    // 빈 곳은 늘 16장이고 AI 타일로 그리므로 조각 판이 없습니다.
     await pieces.getByRole('button', { name: '빈 곳' }).click()
-    await expect(part(page, 'layout')).toHaveAttribute('aria-label', '타일 구성 16장')
+    await expect(part(page, 'lower')).toHaveAttribute('aria-label', '아래쪽 빈 곳')
+    await expect(part(page, 'layout')).toHaveCount(0)
     await button(page, '되돌리기').click()
     await expect(part(page, 'layout')).toHaveAttribute('aria-label', '타일 구성 47장')
   })
