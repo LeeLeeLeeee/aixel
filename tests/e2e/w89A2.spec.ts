@@ -57,7 +57,7 @@ async function take(page: Page, runId: string) {
 test.beforeEach(() => registerBuiltinMethods())
 
 test('전체 이펙트 후보를 새 화면에서 비교하고 받으며, 바뀐 작업본은 보존한다', async () => {
-  test.skip(!pythonPath, '이펙트 시트에 Python이 필요합니다.')
+  test.skip(!pythonPath, '이펙트 컷에 Python이 필요합니다.')
   const fixture = await prepareTaskFixture('전체 컷')
   let app: ElectronApplication | undefined
   try {
@@ -73,7 +73,7 @@ test('전체 이펙트 후보를 새 화면에서 비교하고 받으며, 바뀐
     const fake = await prepareFakeAi(workDir(fixture))
     const codex = join(workDir(fixture), 'bin', 'codex')
     const pixelCodex = await readFile(codex, 'utf8')
-    const sheetCodex = [
+    const cutsCodex = [
       '#!/bin/sh',
       'set -e',
       'mkdir -p out',
@@ -81,18 +81,13 @@ test('전체 이펙트 후보를 새 화면에서 비교하고 받으며, 바뀐
       'import json',
       'from pathlib import Path',
       'from PIL import Image',
-      'motion = json.loads(Path("motion.json").read_text())',
-      'rows, columns = motion["rows"], motion["columns"]',
-      'ref = Image.open("reference-01.png").convert("RGBA")',
-      'w, h = ref.size',
-      'sheet = Image.new("RGBA", (w * columns, h * ((len(rows) + columns - 1) // columns)))',
-      'for i in range(1, len(rows)):',
-      '    sheet.paste(ref, (w * (i % columns), h * (i // columns)))',
-      'sheet.save("out/candidate-1.png")',
+      '# The first new cut is left out: it comes back blank.',
+      'for cut in json.loads(Path("job.json").read_text())["cuts"][1:]:',
+      '    Image.open("base.png").save(f"out/cut-{cut[\'number\']}.png")',
       'PYTHON',
       'printf \'%s\\n\' \'{"type":"turn.completed"}\''
     ].join('\n') + '\n'
-    await writeFile(codex, sheetCodex)
+    await writeFile(codex, cutsCodex)
     app = await launchTaskApp(fixture.userData, root, fake.env, { agyDraw: false })
     const page = await openPage(app)
     const frames = new StageStore<PixelDocument>(asset, EFFECT_FRAMES_STAGE)
@@ -182,7 +177,7 @@ test('전체 이펙트 후보를 새 화면에서 비교하고 받으며, 바뀐
     for (const id of [six.frames[1].id, ...removedIds]) layer.cels[id] = { ...firstCel }
     for (const id of removedIds) six.effectCuts![id] = { key: true, locked: true }
     await frames.replaceDraft(six, 'human', existingFour.origin!, existingFour)
-    await writeFile(codex, sheetCodex)
+    await writeFile(codex, cutsCodex)
     const stageRetry = await page.evaluate((runId) => window.aixelRuns.retryRun(runId), failedStage.runId)
     expect(stageRetry).toMatchObject({ ok: true, run: { task: { kind: 'stage' } } })
     if (!stageRetry.ok) throw new Error(stageRetry.error)
