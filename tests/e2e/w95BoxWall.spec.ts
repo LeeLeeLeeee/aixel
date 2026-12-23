@@ -143,7 +143,6 @@ async function throughFinish(page: Page, shot: (name: string) => Promise<void>,
 }
 
 test('W95 · 상자 안 벽: 재질 에셋을 골라 05까지 확정하고 게임에 보낸 묶음이 계약에 맞음', async () => {
-  test.skip(!process.env.AIXEL_TEST_PYTHON, '벽 합성과 검사에 Python이 필요합니다')
   registerBuiltinMethods()
   const fixture = await prepareTaskFixture('상자 안 벽')
   let app: Awaited<ReturnType<typeof launch>> | undefined
@@ -412,7 +411,7 @@ test('W95 · 위에서 본 문틀: 바닥에 눕힘과 오른쪽 방향은 위�
 
 // Opt-in (AIXEL_W95_REAL_AI=1): the material described in words, drawn by the real AI the app calls, then 02–05.
 test('W95 · 상자 안 벽: 말로 설명한 재질을 실제 AI가 그리고 05까지', async () => {
-  test.skip(process.env.AIXEL_W95_REAL_AI !== '1' || !process.env.AIXEL_TEST_PYTHON, '실제 AI 호출은 AIXEL_W95_REAL_AI=1일 때만 돌립니다')
+  test.skip(process.env.AIXEL_W95_REAL_AI !== '1', '실제 AI 호출은 AIXEL_W95_REAL_AI=1일 때만 돌립니다')
   test.setTimeout(20 * 60_000)
   registerBuiltinMethods()
   const fixture = await prepareTaskFixture('상자 안 벽 실제 AI')
@@ -459,7 +458,6 @@ test('W95 · 상자 안 벽: 말로 설명한 재질을 실제 AI가 그리고 0
 })
 
 test('W96 · 쿼터뷰 상자 안 벽의 조각 안내선, 견본 방 회전과 앞벽 높이, 판 3 내보내기, 그 벽의 문틀 벌', async () => {
-  test.skip(!process.env.AIXEL_TEST_PYTHON, '벽 합성과 검사에 Python이 필요합니다')
   registerBuiltinMethods()
   const fixture = await prepareTaskFixture('쿼터뷰 상자 안 벽')
   let app: Awaited<ReturnType<typeof launch>> | undefined
