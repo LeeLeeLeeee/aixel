@@ -59,6 +59,8 @@ export interface CharacterSlots extends CharacterNavigation {
   commitLabel?: string
   /** Why the editor's own 판 확정 waits, over the editor's reason (what comes next is not read yet). */
   commitWait?: string | null
+  /** What the picture review said 「아니요」 to on this draft: the editor's 판 확정 shows the reason field with it from the start. */
+  confirmReasonFor?: string | null
   /** The next action once the draft is the same as its last version (나머지는 「○○ 확정」): 「게임에 보내기」. */
   afterCommit?: WorkspaceCommand
   state?: string | null
