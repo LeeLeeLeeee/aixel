@@ -41,6 +41,10 @@
 .new-grid { fill: none; stroke: #ffffff1c; pointer-events: none; }
 .new-ghost { fill: #a3a3a3; opacity: .32; pointer-events: none; }
 .new-floor { fill: none; stroke: #4a4a4a; }
+.new-screen-band { fill: #ffffff0a; stroke: #6a6a6a; }
+.new-reach { fill: #7cc8ff14; stroke: #7cc8ff; stroke-dasharray: 2 3; }
+.new-reach[data-cut="true"] { fill: #f2c94c1f; stroke: #f2c94c; }
+.new-role-band { fill: var(--new-hot); opacity: .55; }
 .new-knob { fill: #ffa67f; stroke: #211a16; stroke-width: 2; }
 .new-grip:hover .new-knob { fill: #ffc3a8; }
 .new-grip:focus-visible .new-knob { stroke: #fff; stroke-width: 3; }

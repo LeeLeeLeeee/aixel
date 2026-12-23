@@ -19,6 +19,8 @@ export interface CharacterForm {
   ownHeight: boolean
   size: CharacterSizeFields
   timesTyped: string
+  /** 끌어 정한 팔·무기 끝(키의 배수). 캔버스를 정할 때만 쓰고 요청에는 넣지 않습니다. */
+  tip?: number
 }
 
 export const EMPTY_CHARACTER: CharacterForm = {

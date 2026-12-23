@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import type { BodyExample } from '../../../shared/bodyPlan'
 import { bodySizeCells, bodySizeLine, bodySizeSummary, type BodyGameSize } from '../../../shared/bodySize'
+import { boardForReach, CHARACTER_ROLES, GUESSED_UP, reachCut, reachCutWords, ROLE_IDS, roleHeight, type BodyReach, type CharacterRole } from '../../../shared/characterRole'
 import { initialDrawPose } from '../../../shared/drawPose'
 import {
   ARM_ENDS, DRAW_RANGES, FACE_VISIBILITY, initialArmAngles, PORTRAIT_VIEWS, portraitView, POSE_LABELS, poseGuide, readArmAngles,
@@ -11,11 +12,13 @@ import { cameraFor } from '../../../shared/mannequinModel'
 import { createMannequinReach } from '../../../shared/mannequinReach'
 import { pixelsToCells, type PixelSizeGame } from '../../../shared/pixelSize'
 import { DIRECTION_SET_LABELS, DIRECTION_SETS, type DirectionSetName } from '../../../shared/rig'
+import { boardForHeight } from '../../../shared/stageSetup'
 import type { StageDefaults } from '../../../shared/stages'
 import { PixelSizeFields, PixelSizePreview } from '../../common/PixelSize'
 import { BodyPlanThumb } from '../BodyPlanThumb'
 import { characterFacts, type CharacterContext, type CharacterForm } from './characterForm'
 import { CELLS, drawFigure, figurePlan, handSpot, paintFigure, partBounds, type Bounds, type Figure } from './figure'
+import { measureReach } from './reach'
 import { Choices, clamp, DirectStage, Grip, Part, Pills, Tag, type Look, type Scene } from './stage'
 import { viewpointScene } from './viewpoint'
 
@@ -163,18 +166,74 @@ export function CharacterStage(props: CharacterStageProps): React.JSX.Element {
     const { arms, choice } = factsOf(form)
     return arms ? '끌어 정한 팔 자세' : choice === 'custom' ? '직접 설명' : POSE_LABELS[choice]
   }
+  /** 몸길이로 재는 몸(물고기 등)은 키가 아니어서 역할과 여백을 따지지 않습니다. */
+  const lengthways = gameSize?.size.measure === 'length'
+  const screen = (!lengthways && context.game?.screenHeight) || null
+  /** 몸 틀의 배수로 크기를 정하고 있는지. 키를 px로 정하면 배수를 쓰지 않습니다. */
+  const timed = (form: CharacterForm): boolean => !!gameSize && (lengthways || !form.ownHeight)
   const heightWords = (form: CharacterForm, heightNow: number): string => {
-    if (gameSize) return bodySizeSummary({ ...gameSize.size, times: Number(form.timesTyped) || gameSize.size.times }, base.characterHeight)
+    if (gameSize && timed(form)) return bodySizeSummary({ ...gameSize.size, times: Number(form.timesTyped) || gameSize.size.times }, base.characterHeight)
     return `키 ${heightNow}px`
   }
   const heightOf = (form: CharacterForm): number => {
-    if (gameSize) return bodySizeCells(base.characterHeight, Number(form.timesTyped) || gameSize.size.times)
+    if (gameSize && timed(form)) return bodySizeCells(base.characterHeight, Number(form.timesTyped) || gameSize.size.times)
     return (form.ownHeight && Number(form.size.characterHeight)) || base.characterHeight
   }
   const withHeight = (form: CharacterForm, next: number, fine = true): CharacterForm => {
     const height = clamp(Math.round(next), 8, 510)
     return !fine && Math.abs(height - base.characterHeight) <= 1 ? { ...form, ownHeight: false, size: { ...form.size, characterHeight: '' } }
       : { ...form, ownHeight: true, size: { ...form.size, characterHeight: String(height) } }
+  }
+  const reaches = useMemo(() => new Map<string, BodyReach>(), [plan])
+  const reachOf = (form: CharacterForm): BodyReach => {
+    if (!plan) return { up: form.tip ?? GUESSED_UP, wide: 0, measured: form.tip !== undefined }
+    const view = restView(form), pose = poseOf(form, view), key = JSON.stringify([view, pose])
+    const found = reaches.get(key) ?? measureReach(plan, view, pose)
+    if (reaches.size > 24) reaches.clear()
+    reaches.set(key, found)
+    return form.tip === undefined ? found : { ...found, up: form.tip, measured: true }
+  }
+  const boardOf = (form: CharacterForm): { width: number; height: number } => {
+    const width = Number(form.size.width), height = Number(form.size.height)
+    return form.ownHeight && width && height ? { width, height } : boardForHeight(base, heightOf(form))
+  }
+  const cutWords = (form: CharacterForm): string | null =>
+    (lengthways || factsOf(form).portrait ? null : reachCutWords(heightOf(form), boardOf(form), reachOf(form)))
+  /** 팔과 무기 끝까지 들어가는 캔버스. 자동 캔버스로 충분하면 비워 둡니다. */
+  const fitOf = (form: CharacterForm): { width: string; height: string } => {
+    const auto = boardForHeight(base, heightOf(form)), need = boardForReach(heightOf(form), reachOf(form))
+    if (need.width <= auto.width && need.height <= auto.height) return { width: '', height: '' }
+    return { width: String(Math.max(auto.width, need.width)), height: String(Math.max(auto.height, need.height)) }
+  }
+  const fitted = (form: CharacterForm): CharacterForm => {
+    const fit = fitOf(form)
+    return form.ownHeight || fit.width ? { ...form, ownHeight: true, size: { ...fit, characterHeight: String(heightOf(form)) } } : form
+  }
+  /** 크기를 끌면 캔버스도 따라갑니다. 직접 적은 캔버스는 그대로 둡니다. */
+  const resized = (form: CharacterForm, next: CharacterForm): CharacterForm => {
+    const { width, height } = form.size, fit = fitOf(form)
+    const own = form.ownHeight && (width !== '' || height !== '') && (width !== fit.width || height !== fit.height)
+    return own ? next : fitted(next)
+  }
+  const pickHeight = (form: CharacterForm, height: number, fine = false): CharacterForm => resized(form, withHeight(form, height, fine || !!gameSize))
+  const withTip = (form: CharacterForm, px: number, fine = false): CharacterForm => {
+    const height = heightOf(form), found = reachOf({ ...form, tip: undefined }).up * height
+    const tip = !fine && Math.abs(px - found) <= 1.5 ? undefined : clamp(Math.round(px) / height, 1, 4)
+    return resized(form, { ...form, tip })
+  }
+  const roleOf = (height: number): CharacterRole | null => {
+    if (!screen) return null
+    const share = height / screen, gap = (id: CharacterRole): number => Math.abs(CHARACTER_ROLES[id].share - share)
+    return ROLE_IDS.filter((id) => share >= CHARACTER_ROLES[id].from && share <= CHARACTER_ROLES[id].to).sort((a, b) => gap(a) - gap(b))[0] ?? null
+  }
+  /** 크기를 고르는 동안 게임 화면 높이에 맞춰 놓는 자리. `s`는 게임 1px의 크기입니다. */
+  const placeOnScreen = ({ value: form, free, W, H }: Look<CharacterForm>, all: Bounds, head: Bounds) => {
+    const tall = Math.min(H - 230, 520), height = heightOf(form), reach = reachOf(form)
+    const s = free?.zoom ?? tall / Math.max(screen ?? 0, height * reach.up * 1.05)
+    const k = (height * s) / (all.bottom - all.top), floor = H / 2 + tall / 2 - 49
+    /** 그림 전체에서 머리 위끝까지의 몫. 처음 자세가 팔을 들고 있으면 1보다 작습니다. */
+    const body = (all.bottom - head.top) / (all.bottom - all.top)
+    return { s, k, floor, height, reach, body, x: W / 2 - ((all.left + all.right) / 2) * k, y: floor - all.bottom * k }
   }
   const withTimes = (form: CharacterForm, next: number, step: number): CharacterForm =>
     ({ ...form, timesTyped: String(clamp(Math.round(Math.round(next / step) * step * 100) / 100, 0.1, 10)) })
@@ -210,6 +269,8 @@ export function CharacterStage(props: CharacterStageProps): React.JSX.Element {
       const { value: form, free, drag, W, H } = look
       const { portrait, armEditable, directions, camera, choice } = factsOf(form)
       const shape = shapeNow(look), { k, side, x, y, X, Y } = place(look)
+      if (screen && look.sel === 'size' && !portrait) return { hots: [], svg: sizeOnScreen(look, shape, screen) }
+      const cut = form.ownHeight || form.timesTyped ? cutWords(form) : null
       const range = form.composition.range, rect = free?.cut === undefined ? shape.rects[range] : rectAt(shape.rects, free.cut)
       const frame = { x: X(rect.left), y: Y(rect.top), w: (rect.right - rect.left) * k, h: (rect.bottom - rect.top) * k }
       const edge = `M${frame.x} ${frame.y}h${frame.w}v${frame.h}h${-frame.w}z`
@@ -232,7 +293,7 @@ export function CharacterStage(props: CharacterStageProps): React.JSX.Element {
       const height = heightOf(form), tileHeight = tile ? ((bottom - top) / height) * tile.tileSize.height : 0
       const tileWidth = tile ? ((bottom - top) / height) * tile.tileSize.width : 0
       const ruler = `M${rulerX - 7} ${top}h14M${rulerX} ${top}V${bottom}M${rulerX - 7} ${bottom}h14`
-      if (!portrait) hots.push(['자를 끌면 키', rulerX, top - 16], ['몸을 끌면 시점', W / 2, Y(62)])
+      if (!portrait) hots.push([screen ? '자를 누르면 키' : '자를 끌면 키', rulerX, top - 16], ['몸을 끌면 시점', W / 2, Y(62)])
       else hots.push(['그림을 끌면 보는 쪽', W / 2, frame.y + frame.h / 2])
       const words = !startPicture && !plan ? body.value === 'custom' ? '직접 구성 · 모형 없음' : body.value === '' ? '몸 틀 없음 · 나중에 더할 수 있음' : '몸 틀 예시 없음' : null
       return {
@@ -248,6 +309,7 @@ export function CharacterStage(props: CharacterStageProps): React.JSX.Element {
           </Part> : null}
           <g data-d="turn" data-s="view" className="new-turn">{portrait || free?.cut !== undefined ? picture(0.16) : null}{picture(1, 'url(#new-frame)')}</g>
           {words ? <Tag x={W / 2} y={Y(48)} text={words} /> : null}
+          {cut ? <Tag x={W / 2} y={24} text={cut} tone="warn" /> : null}
           <Part id="frame" drag="range" label={`그릴 범위 ${DRAW_RANGES[range]}`} on={sel === 'frame'} cursor="ns-resize" outline={<path d={edge} />}>
             <path className="new-wide" d={edge} /><path className="new-frame" d={edge} />
           </Part>
@@ -349,6 +411,17 @@ export function CharacterStage(props: CharacterStageProps): React.JSX.Element {
         }
       },
       height: (_arg, look) => {
+        if (screen) {
+          // 자를 처음 누를 때는 게임 화면을 보이기만 합니다. 머리는 그 안에서 끕니다.
+          if (look.sel !== 'size') return null
+          const { all, head } = shapeNow(look), { s, body, height } = placeOnScreen(look, all, head)
+          return {
+            move(_dx, dy, fine) {
+              const px = height - dy / s / body, near = ROLE_IDS.map((id) => roleHeight(id, screen)).find((at) => Math.abs(at - px) <= 1.5)
+              return { value: pickHeight(look.value, !fine && near ? near : px, fine), free: { zoom: s } }
+            }
+          }
+        }
         const { all } = shapeNow(look), form = look.value, from = heightOf(form)
         const px = (all.bottom - all.top) * place(look).k, times = gameSize ? Number(form.timesTyped) || gameSize.size.times : 1
         return {
@@ -359,6 +432,10 @@ export function CharacterStage(props: CharacterStageProps): React.JSX.Element {
           },
           rest: () => ({ grow: 1 })
         }
+      },
+      tip: (_arg, look) => {
+        const { all, head } = shapeNow(look), { s, height, reach } = placeOnScreen(look, all, head)
+        return { move: (_dx, dy, fine) => ({ value: withTip(look.value, height * reach.up - dy / s, fine), free: { zoom: s } }) }
       }
     },
     keys: {
@@ -383,8 +460,10 @@ export function CharacterStage(props: CharacterStageProps): React.JSX.Element {
       },
       height: (_arg, dx, dy, big, { value: form }) => {
         const step = (dx - dy) * (big ? 8 : 1)
+        if (screen) return pickHeight(form, heightOf(form) + step, true)
         return gameSize ? withTimes(form, (Number(form.timesTyped) || gameSize.size.times) + step * 0.05, 0.05) : withHeight(form, heightOf(form) + step)
-      }
+      },
+      tip: (_arg, dx, dy, big, { value: form }) => withTip(form, heightOf(form) * reachOf(form).up + (dx - dy) * (big ? 8 : 1), true)
     },
     again: { face: (form) => setFace(form, FACES[(FACES.findIndex(([id]) => id === form.composition.face) + 1) % FACES.length][0]) },
     panel({ value: form }) {
@@ -421,6 +500,43 @@ export function CharacterStage(props: CharacterStageProps): React.JSX.Element {
       }
       return null
     }
+  }
+
+  /** 게임 화면 높이 안에 놓은 몸. 머리를 끌면 키, 팔·무기 끝을 끌면 비워 둘 자리입니다. */
+  function sizeOnScreen(look: Look<CharacterForm>, shape: Shape, screenHeight: number): React.JSX.Element {
+    const { value: form, drag, W, H } = look, { all } = shape
+    const { s, k, floor, height, reach, body, x, y } = placeOnScreen(look, all, shape.head)
+    const at = (px: number): number => floor - px * s
+    const board = boardOf(form), cut = cutWords(form), src = startPicture ?? shape.src
+    const half = Math.max(height * reach.wide * s, (all.right - all.left) * k) / 2
+    // 오른쪽에는 설정 칸이 겹치므로 글은 왼쪽에 둡니다.
+    const edge = half + 26, words = Math.max(100, W / 2 - edge - 96), role = roleOf(height)
+    const bodyPx = Math.round(height * body), tipPx = Math.round(height * reach.up)
+    const share = Math.round((bodyPx / screenHeight) * 100)
+    const headWords = body > 0.97 ? `키 ${height}px · 화면의 ${share}%` : `몸 ${bodyPx}px · 그림 키 ${height}px`
+    return <>
+      <rect className="new-clear" x={0} y={0} width={W} height={H} />
+      <rect className="new-screen-band" x={24} y={at(screenHeight)} width={W - 48} height={screenHeight * s} />
+      <Tag x={102} y={at(screenHeight) + 16} text={`게임 화면 높이 ${screenHeight}px`} tone="dim" />
+      {tile ? <rect className="new-tile" x={W / 2 + edge} y={at(tile.tileSize.height)} width={tile.tileSize.width * s} height={tile.tileSize.height * s} /> : null}
+      <rect className="new-frame" data-canvas="" x={W / 2 - (board.width * s) / 2} y={floor + s - board.height * s} width={board.width * s} height={board.height * s} />
+      <rect className="new-reach" data-cut={!!cut} x={W / 2 - half} y={at(height * reach.up)} width={half * 2} height={height * reach.up * s} />
+      {src ? <image className="new-pixels" href={src} x={x} y={y} width={CELLS * k} height={CELLS * k} preserveAspectRatio="xMidYMid meet" />
+        : <rect className="new-tile" x={W / 2 - half} y={at(height)} width={half * 2} height={height * s} />}
+      {role ? <rect className="new-role-band" x={W / 2 - edge - 3} y={at(CHARACTER_ROLES[role].to * screenHeight)} width={6} height={(CHARACTER_ROLES[role].to - CHARACTER_ROLES[role].from) * screenHeight * s} rx={3} /> : null}
+      {drag === 'height' ? ROLE_IDS.map((id) => {
+        const px = roleHeight(id, screenHeight), on = px === height
+        return <g key={id}><path className="new-snap" data-on={on} d={`M${W / 2 - edge} ${at(px)}h${edge * 2}`} />
+          <Tag x={W / 2 + edge + (id === 'enemy' ? 104 : 40)} y={at(px)} text={CHARACTER_ROLES[id].label} tone={on ? 'hot' : 'dim'} /></g>
+      }) : null}
+      <Tag x={words} y={at(bodyPx)} text={headWords} tone="hot" />
+      {Math.abs(tipPx - bodyPx) * s > 24 || drag === 'tip' ? <Tag x={words} y={at(tipPx)} text={`${reach.measured ? '팔·무기 끝' : '팔·무기 끝 어림'} ${tipPx}px`} tone={cut ? 'warn' : ''} /> : null}
+      <Grip drag="tip" x={W / 2 + half} y={at(height * reach.up)} label="팔·무기 끝 끌기" text={`${tipPx}px`} cursor="ns-resize" round />
+      <Grip drag="height" x={W / 2} y={at(bodyPx)} label="캐릭터 머리 끌기" text={headWords} cursor="ns-resize" />
+      <Choices x={W / 2} y={floor + 32} label="역할에 맞는 키" options={ROLE_IDS.map((id) => [id, CHARACTER_ROLES[id].label] as const)} now={role}
+        onPick={(id) => onChange(pickHeight(form, roleHeight(id, screenHeight)))} />
+      <Tag x={W / 2} y={floor + 62} text={cut ?? `캔버스 ${board.width}×${board.height}px`} tone={cut ? 'warn' : ''} />
+    </>
   }
 
   function armSpots(form: CharacterForm, figure: Figure): { id: 't' | 'down' | 'stride'; pose: MannequinPose; at: Record<string, { x: number; y: number } | null> }[] {
@@ -471,7 +587,14 @@ export function CharacterStage(props: CharacterStageProps): React.JSX.Element {
   }
 
   function sizePanel(form: CharacterForm): ReactNode {
+    const cut = cutWords(form), wider = cut ? fitted(form) : null
     return <div id="new-size">
+      {cut ? <div className="new-field">
+        <p className="hint hint-warn" aria-live="polite">{cut}</p>
+        {wider && reachCut(heightOf(form), boardOf(wider), reachOf(form)) === null
+          ? <button type="button" className="btn btn-sm" disabled={busy} onClick={() => onChange(wider)}>잘리지 않게 캔버스 넓히기</button>
+          : <p className="hint">캔버스는 512px까지입니다. 키를 낮춰 주세요.</p>}
+      </div> : null}
       {gameSize ? <div className="body-size new-field" role="group" aria-label="게임 크기">
         <p className="hint">{bodySizeLine(gameSize.label, { ...gameSize.size, times: size.times ?? gameSize.size.times }, base.characterHeight)}</p>
         <label className="size-field"><span className="hint">사람 키의 배수</span>

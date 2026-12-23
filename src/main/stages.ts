@@ -1180,7 +1180,7 @@ export function registerStageIpc(): void {
     try {
       return { ok: true, profiles: (await listProfiles(await openLibrary(root))).map((profile) => ({
         ...defaultsFor(profile), name: profile.name, folderName: profile.folderName, profileVersion: profile.version,
-        referenceHeight: profile.referenceHeight, tileSize: profile.tileSize, paletteRef: profile.paletteRef ?? null
+        referenceHeight: profile.referenceHeight, tileSize: profile.tileSize, screenHeight: profile.screenHeight, paletteRef: profile.paletteRef ?? null
       })) }
     } catch (error) {
       captureError(error)
