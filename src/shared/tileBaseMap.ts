@@ -1,12 +1,12 @@
 /**
  * W82 T3: 바탕과 장식 — a material's variants (변형 1 = 메인, 2–5 = 변형) mixed on a test map by ratio, with pinned cells
- * and a decoration layer over it. Kept in the material's folder (`basemap.json`) and in aixel only: the bundle has no
- * fields for a ratio or decoration properties yet (보내기 says so).
+ * and a decoration layer. Tilesets snapshot the confirmed ratio and opt-in terrain pictures from this material.
  *
  * What is stored is the rule, not the drawn result: the ratio, a seed, the pinned cells and the decoration cells. Each
  * cell's variant is drawn from (seed, x, y) alone, so 다시 섞기 (seed + 1) redraws every cell that is not pinned and
  * leaves pins and decorations where they are, and growing the map keeps the cells that were there.
  */
+import { validTerrainPictureRule, type TerrainPictureRule } from './terrainDetail'
 import { MATERIAL_VARIANT_LIMIT } from './tileKinds'
 import { TEST_MAP_HISTORY, testMapSizeProblem, type TestMapGrow } from './tileTestMap'
 
@@ -29,6 +29,7 @@ export interface BaseDeco {
   reaction: DecoReaction
   /** The game's action for 밟기 / 조사, e.g. `gravel_step`. */
   actionKey: string
+  terrain?: TerrainPictureRule
 }
 
 export interface BaseMapState {
@@ -76,6 +77,7 @@ export interface BaseMapView {
   variantsFrom: string | null
   /** Decoration pictures by id (data URLs). */
   decoPictures: Record<string, string>
+  decoPaletteProblems: Record<string, string>
 }
 
 export const BASE_MAP_START = { cols: 16, rows: 10 } as const
@@ -209,7 +211,7 @@ export function baseMapFileProblem(value: unknown, variants: number): string | n
     if (!Array.isArray(state.decos) || state.decos.some((d) => !d || typeof d.id !== 'string' || !/^[\w-]{1,40}$/.test(d.id) || typeof d.name !== 'string'
       || !d.name.trim() || d.name.length > 40 || !/^[a-f0-9]{64}$/.test(d.picture?.hash ?? '') || d.picture.ext !== 'png'
       || !(d.passage in DECO_PASSAGE_LABELS) || !(d.collision in DECO_COLLISION_LABELS) || !(d.reaction in DECO_REACTION_LABELS)
-      || typeof d.actionKey !== 'string' || !/^[\w-]{0,40}$/.test(d.actionKey))) return '장식 정의가 맞지 않습니다.'
+      || (d.terrain !== undefined && !validTerrainPictureRule(d.terrain)) || typeof d.actionKey !== 'string' || !/^[\w-]{0,40}$/.test(d.actionKey))) return '장식 정의가 맞지 않습니다.'
     const ids = new Set(state.decos.map(({ id }) => id))
     if (ids.size !== state.decos.length) return '장식 이름표가 겹칩니다.'
     if (!state.deco || Object.entries(state.deco).some(([key, id]) => !index(key) || !ids.has(id))) return '장식 칸이 맞지 않습니다.'

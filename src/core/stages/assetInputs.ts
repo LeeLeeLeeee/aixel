@@ -124,7 +124,7 @@ export async function wallMaterialPattern(root: string, ref: InputVersionRef,
   return materialPatternChecks(tiles, wall.tileSize).some(({ ok }) => !ok)
 }
 
-async function readFinishedMaterial(lib: Library, ref: InputVersionRef) {
+export async function readFinishedMaterial(lib: Library, ref: InputVersionRef) {
   const { source, version } = await readAssetInputVersion(lib, ref)
   const doc = version.document as PixelDocument
   if (source.meta.kind !== 'material' || ref.stageId !== MATERIAL_FINISH_STAGE || doc.finish?.kind !== 'material') {
