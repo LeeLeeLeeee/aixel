@@ -53,16 +53,6 @@ export function excess(p: AlphaPicture, floor: number, from: number, to: number,
     Math.max(0, -(b.up + y)) + Math.max(0, b.down + y - (floor - 1))
 }
 
-/** The words for a break `excess` counts, or '' when there is none. */
-export function misfitText(p: AlphaPicture, floor: number, from: number, to: number, x: number, y: number): string {
-  if (to > floor - 1) return '옮길 행은 바닥 줄 위까지'
-  const b = bandOf(p, from, to)
-  if (!b) return ''
-  if (b.left + x < 0 || b.right + x > p.width - 1 || b.up + y < 0) return '그림 밖 · 멈춤'
-  if (b.down + y > floor - 1) return '바닥 줄 · 멈춤'
-  return ''
-}
-
 /**
  * From `from` toward `want` one row at a time while the break does not grow: a cut that fits stops before it would break
  * a rule, and a cut already out of range (a new base picture with a higher floor) can be dragged back into range.

@@ -74,7 +74,3 @@ export function useFinishedPictures(srcs: (string | null)[], finish: StageFinish
   if (!on) return srcs
   return srcs.map((src) => src && (cache.get(keyOf(src)) ?? src))
 }
-
-export function useFinishedPicture(src: string | null, finish: StageFinish | null | undefined, frame?: { width: number; height: number }): string | null {
-  return useFinishedPictures([src], finish, frame)[0]
-}

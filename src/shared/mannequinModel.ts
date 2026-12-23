@@ -4,7 +4,7 @@
  */
 import { Box3, Matrix4, Vector3 } from 'three'
 import { bodyPlanFor } from './bodyPlan'
-import { BODY_GEOMETRIES, ROOT_LABEL, resolvePose, rootAngles, type AngleDef, type Expr, type MannequinFit, type MannequinPose, type MannequinTemplate, type PartDef, type ShapeSpec, type Vec3Expr } from './mannequin'
+import { BODY_GEOMETRIES, resolvePose, rootAngles, type AngleDef, type Expr, type MannequinFit, type MannequinPose, type MannequinTemplate, type PartDef, type ShapeSpec, type Vec3Expr } from './mannequin'
 
 /** A half-space `n · p <= d` (a 납작 모양's faces). */
 export interface Plane {
@@ -834,9 +834,4 @@ export function guideRgba(mask: PartMask, joints: JointCell[] | null): Uint8Arra
     out.set(j.kind === 'joint' ? [20, 20, 20, 255] : [255, 255, 255, 255], (j.y * mask.width + j.x) * 4)
   }
   return out
-}
-
-/** Part label for a mask index (`ROOT_LABEL` never shows in a mask). */
-export function maskPartLabel(template: MannequinTemplate, index: number): string {
-  return template.parts[index]?.label ?? ROOT_LABEL
 }

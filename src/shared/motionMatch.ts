@@ -15,7 +15,7 @@ export const chainOf = (body: MannequinTemplate, name: string): ChainSpec | unde
     (body.chains[name] && { kind: 'limb', name, parts: body.chains[name] })
 }
 
-/** W65: a chain named for the screen (오른 팔), never its id (arm_r). */
+/** A chain label for the screen (오른 팔). */
 const chainName = (body: MannequinTemplate, name: string): string => {
   const chain = chainOf(body, name)
   const ids = !chain ? [] : 'parts' in chain ? chain.parts : [chain.part]
@@ -30,7 +30,7 @@ const chainWord: Record<ChainSpec['kind'], string> = {
 export function motionMatch(motion: MotionDoc, fit: MannequinFit) {
   const from = bodyPlanFor(motion)
   const to = bodyPlanFor(fit)
-  // M13e 리뷰 중간 2: the character's unchanged copy of a plan is that plan's body (its own id only names it).
+  // The character's unchanged copy of a plan is that plan's body (its own id only names it).
   const same = sameBody(motion, fit)
   const source = new Map(poseKeys(from).map((key) => [key.key, key]))
   const target = new Set(poseKeys(to).map((key) => key.key))

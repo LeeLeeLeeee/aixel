@@ -988,7 +988,6 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       const r = await skipCleanResult(target, waiting ? run?.runId : undefined)
       p.applyStage(r, stage.def.id)
       if (!r.ok) return
-      // W74 wfix 25: 정리 is done, so the screen goes on to 손질 and says what happened.
       const made = r.stage.versions.at(-1)?.version
       p.onStage('04-touch', `정리 ${made ?? ''}판 확정`)
     })
@@ -1186,7 +1185,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const partName = partRun ? partLabel(partRun.part, bodyNames) : ''
   const manyParts = !!partResult && partResult.pictures.length > 1
   const partCells = partResult ? partResult.pictures.reduce((sum, { cells }) => sum + cells.length, 0) : 0
-  // W66 U20: the app's 관절 run shows its joints too (it was the AI run alone).
+  // Include app-generated joints in the comparison.
   const joints = showsJointComparison(waiting, result, !!partResult) && result?.jointComparison
     ? { ...result.jointComparison, moved: movedJoints(result.jointComparison.before, result.jointComparison.after) } : null
   const jointsText = joints ? `관절 ${joints.after.bones.length}개${joints.before?.bones.length ? ` · 바뀐 관절 ${joints.moved.size}개` : ''}` : null

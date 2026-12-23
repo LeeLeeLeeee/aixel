@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { GuideShape } from '../../../shared/partGuides'
 import { dragGuide, newGuideShape } from '../../editor/useRigTools'
 import { guideHandles, guidePath, type GuideHandle } from '../../editor/RigHandles'
-import type { EditorRig, EditorRigJoint, EditorRigPart } from '../../../shared/editor'
+import type { EditorRig, EditorRigPart } from '../../../shared/editor'
 import { Icon, IconButton } from '../../common/IconButton'
 import './partRows.css'
 
@@ -85,20 +85,6 @@ function PickRows({ title, items, picked, fencing, onHover, onFocus, children }:
     })}
     <footer>{children}</footer>
   </div>
-}
-
-export function JointRows({ rig, picked, onPick }: {
-  rig: EditorRig
-  picked: EditorRigJoint | null
-  onPick: (joint: EditorRigJoint) => void
-}): React.JSX.Element {
-  const id = (j: EditorRigJoint): string => j.kind + ':' + j.name
-  return <PickRows title="관절" picked={picked && id(picked)} items={rig.joints.map((j) => ({
-    id: id(j), group: bodyGroup(j.name), name: j.label, kind: j.kind, pick: () => onPick(j)
-  }))}>
-    {picked ? <><strong>{picked.label} · 픽셀 {picked.x}, {picked.y}</strong>
-      <div>{picked.kind === 'pivot' ? '도는 점' : '끝 점'}</div></> : '그림에서 관절 고르기'}
-  </PickRows>
 }
 
 export function PartRows({ rig, owners, picked, hidden, onPick, onOrder, onVisible, onHover, onFocus, fencing }: {

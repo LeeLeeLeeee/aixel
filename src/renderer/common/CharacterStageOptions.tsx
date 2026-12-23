@@ -50,7 +50,7 @@ function modelBodies(items: BodyPlanItem[]): ModelBody[] {
 }
 
 /**
- * 「모형 단계 더하기」: puts the 모형 stage after 04. A character without a part rig picks the 모형's body here (M12c);
+ * 「모형 단계 더하기」: puts the 모형 stage after 04. A character without a part rig picks the 모형's body here;
  * only `meta.bodyPlan` changes, so 04, its motions and its export stay as they are.
  */
 export function AddMannequin(p: { root: string; assetId: string; needsBody: boolean; setMessage: (m: string | null) => void; onAdded: () => void }): React.JSX.Element {
@@ -99,7 +99,7 @@ export function AddMannequin(p: { root: string; assetId: string; needsBody: bool
 }
 
 /**
- * 「부위 리그 더하기」 (M12c): 05 and 06 on the 모형's body, for a character drawn without a part rig. M12d: without a
+ * 「부위 리그 더하기」 adds 05 and 06 on the 모형's body for a character drawn without a part rig. Without a
  * 모형 (`custom`), a 직접 구성 rig whose 05 the AI joints, for a body no plan fits (게).
  */
 export function AddPartRig(p: { root: string; assetId: string; custom: boolean; setMessage: (m: string | null) => void; onAdded: () => void }): React.JSX.Element {
@@ -143,7 +143,7 @@ export function OutlineSetting({ root, assetId, required, byFinish, drawing = fa
   root: string
   assetId: string
   required: boolean
-  /** M14b: 「마무리」 draws the outline, so the drawn picture's outline checks are off whatever this says. */
+  /** 「마무리」 draws the outline, so the drawn picture's outline checks are off whatever this says. */
   byFinish: boolean
   /** Beside the 정리 picture: says what the value does there. */
   drawing?: boolean
@@ -167,7 +167,7 @@ export function OutlineSetting({ root, assetId, required, byFinish, drawing = fa
   return <label className="asset-outline">
     <input type="checkbox" aria-label={drawing ? '검은 외곽선 두르기' : '외곽선 필수'} checked={pending ?? required} disabled={pending !== null}
       onChange={(event) => void save(event.currentTarget.checked)} />
-    {/* 2판 (4-8에서 넘어옴): the check box is about the outline check, the menu beside it about drawing one when sending. */}
+    {/* The check box is about the outline check, the menu beside it about drawing one when sending. */}
     <span>{drawing ? '검은 외곽선 두르기 · 다음 정리부터 적용' : `외곽선 검사: ${(pending ?? required) ? '필수' : '선택'}`}</span>
   </label>
 }

@@ -5,7 +5,7 @@
  */
 import { bodyPlanFor, bodyPlanProblem, type BodyPlanRef } from './bodyPlan'
 import {
-  ROOT_LABEL, otherSidePart, partDef, poseKeys, poseValueProblem,
+  otherSidePart, partDef, poseKeys, poseValueProblem,
   type MannequinFit, type MannequinPose, type MannequinTemplate, type MannequinTemplateId
 } from './mannequin'
 import { walkPoses } from './gaits'
@@ -289,13 +289,6 @@ export function newCutId(cuts: readonly MotionCut[]): string {
   let n = cuts.length + 1
   while (used.has(`c${n}`)) n++
   return `c${n}`
-}
-
-/** 「왼 위팔 · 앞으로 들기」 style name of a pose value key. */
-export function poseKeyWords(ref: BodyPlanRef, key: string): string {
-  const dot = key.lastIndexOf('.')
-  const part = key.slice(0, dot)
-  return part === 'root' ? ROOT_LABEL : partDef(bodyPlanFor(ref), part)?.label ?? part
 }
 
 // ── 기본 자세와 기본 동작 ─────────────────────────────────────

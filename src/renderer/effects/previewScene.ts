@@ -96,9 +96,6 @@ export function stepScene(t: SceneTiming, sceneMs: number, dir: 1 | -1): number 
   return before.length ? before[before.length - 1] : stops[stops.length - 1]
 }
 
-/** 「보는 쪽 왼쪽」: 무대 폭 `width` 안에서 x를 좌우로 뒤집습니다(캐릭터와 이펙트를 함께). */
-export const mirrorX = (x: number, width: number): number => width - x
-
 /** 크기 줄. 극단적인 비율(3배 이상, 1/8 이하)에만 알림을 붙입니다. */
 export function sizeText(effect: { width: number; height: number }, heightCells: number | null): { line: string; notice: string | null } {
   const size = Math.max(effect.width, effect.height)

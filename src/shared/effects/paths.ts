@@ -16,9 +16,6 @@ export type PathUse = typeof PATH_USES[number]
 export type PathView = typeof PATH_VIEWS[number]
 export type PathAnchor = typeof PATH_ANCHORS[number]
 
-export const PATH_USE_LABELS: Readonly<Record<PathUse, string>> = {
-  weaponTip: '무기 끝 길', projectile: '투사체 길', effectShape: '이펙트 모양'
-}
 /** 새 경로의 「뜻」 처음 값(game-workbench `PATH_EXAMPLES`). */
 export const PATH_USE_MEANINGS: Readonly<Record<PathUse, string>> = {
   weaponTip: '무기 끝이 지나는 길', projectile: '투사체가 날아가는 길', effectShape: '이펙트의 모양'
@@ -115,8 +112,6 @@ export function pathValue<T>(result: PathResult<T>): T {
   return result.value
 }
 
-export const pathRefKey = (ref: PathRef): string => `${ref.pathId}@${ref.revision}`
-
 // ── 놓기(game-workbench `PathPlacement`) ──────────────────────
 
 export interface PathPlacement {
@@ -146,8 +141,6 @@ export function pathPixelColumn(x: number, left: boolean): number {
 }
 
 // ── 시간(game-workbench에서 복사) ────────────────────────────
-
-export const pathDuration = (path: TimedPath): number => path.points.at(-1)!.tMs
 
 export function pathPointAt(points: readonly TimedPoint[], tMs: number): PathPoint {
   const last = points.length - 1
