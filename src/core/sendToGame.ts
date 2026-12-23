@@ -12,7 +12,8 @@ import { TILE_KIND_BUNDLE_FILES } from '../shared/tileKinds'
 import { openAsset, rigConfigurationNumber, type AssetHandle } from './asset'
 import {
   alreadySent, checkGameTarget, bundleDirections, bundleHistory, pendingExport, publishedFile, publishedVersion, readPublishedBundle, renderExportPreviewCut, samePublishedBundle,
-  selectExportPreview, writeExportBundle, type ExportOptions, type PublishedBundle
+  selectExportPreview, writeExportBundle, type ExportOptions, type PublishedBundle,
+  gameFolders
 } from './exportBundle'
 import { exportTargetId } from './gameExport'
 import { sentFinish } from './exportFinish'
@@ -47,8 +48,8 @@ const NO_BASE = '확정한 판이 없어 게임에 보낼 수 없습니다. 먼�
  * The export bundle version a confirmed version went out as (`stages/<id>/exported/v<N>.json`), or null.
  * A bundle published just before the app stopped counts too; the next send writes its missing mark.
  */
-export async function exportedAs(stage: StageStore, version: number): Promise<number | null> {
-  const target = await exportTargetId(stage.asset)
+export async function exportedAs(stage: StageStore, version: number, selected?: string | null): Promise<number | null> {
+  const target = await exportTargetId(stage.asset, selected)
   if (target) {
     const published = await readPublishedBundle(stage.asset, target)
     if (!published) return null
@@ -97,9 +98,9 @@ async function samePublishedQuarterSides(asset: AssetHandle): Promise<boolean> {
 }
 
 /** A change to the bundle contents can make a confirmed version sendable again. */
-export async function bundleExportedAs(stage: StageStore, version: number, newest: boolean): Promise<number | null> {
+export async function bundleExportedAs(stage: StageStore, version: number, newest: boolean, selected?: string | null): Promise<number | null> {
   const { lib, meta } = stage.asset
-  const sent = await exportedAs(stage, version)
+  const sent = await exportedAs(stage, version, selected)
   if (sent === null) return null
   if (meta.kind === 'effect') {
     const dir = libraryPaths.export(lib.root, meta.assetId)
@@ -118,9 +119,9 @@ export async function bundleExportedAs(stage: StageStore, version: number, newes
     const published = await readPublishedBundle(stage.asset)
     if (Object.hasOwn(published?.exportJson.files ?? {}, 'shade.png')) return null
   }
-  const finish = await sentFinish(stage.asset)
+  const finish = await sentFinish(stage.asset, selected)
   if (finish !== undefined && !sameFinish(finish, stage.asset.meta.finish)) return null
-  const pending = await exportTargetId(stage.asset) ? null : await pendingExport(stage.asset, stage.dir)
+  const pending = await exportTargetId(stage.asset, selected) ? null : await pendingExport(stage.asset, stage.dir)
   for (const { stage: motion, latest } of await findMotions(stage.asset)) {
     if (!latest) continue
     const marked = pending?.motions?.[motion.stageId]?.version === latest.version
@@ -149,7 +150,7 @@ export async function sendToGame(lib: Library, assetId: string, version: number,
       throw new Error(`${EXPORT_PLAN_CHANGED}${latest.version}판이 확정됐습니다. 화면을 보고 다시 보내 주세요.`)
     }
     if ((options?.expectedVersions === undefined && !await exportTargetId(asset, options?.exportGameId)) || asset.meta.method !== 'pixel' || asset.meta.kind !== 'character') {
-      const sent = await bundleExportedAs(stage, version, true)
+      const sent = await bundleExportedAs(stage, version, true, options?.exportGameId)
       if (sent !== null) throw new Error(alreadySent(version, sent))
     }
     const { exportJson, olderSourceMotions } = await writeExportBundle(lib, assetId, options, version)
@@ -440,17 +441,30 @@ export async function lastSentParts(asset: AssetHandle, exportVersion: number): 
   return { parts, newer }
 }
 
+/** The other games that already have a prop's newest confirmed version. */
+async function propSentTo(asset: AssetHandle): Promise<string[]> {
+  if (asset.meta.kind !== 'prop') return []
+  const stage = new StageStore(asset, await exportStageOf(asset))
+  const latest = await stage.latestVersion()
+  if (!latest) return []
+  const sent = await Promise.all((await gameFolders(asset)).map(async id =>
+    await exportTargetId(asset, id) && await bundleExportedAs(stage, latest.version, true, id) !== null ? [id] : []))
+  return sent.flat()
+}
+
 export async function assetGameState(lib: Library, assetId: string): Promise<AssetGameInfo> {
   const asset = await openAsset(lib, assetId)
   const state = await assetProfileState(asset)
   const text = profileText(state)
   const palette = paletteWarning(await assetPaletteState(asset))
   const roomWarning = await assetRoomWarning(asset)
+  const sentTo = await propSentTo(asset)
   const own = await exportTargetId(asset) ? await readPublishedBundle(asset) : null
   const exported = own ? { exportVersion: own.exportJson.exportVersion, at: own.at } : await lastExport(lib, assetId)
   const sent = exported && asset.meta.method === 'pixel' && asset.meta.kind === 'character' ? await lastSentParts(asset, exported.exportVersion) : null
   return {
     gameId: asset.meta.profile?.gameId, profile: text === null ? null : { text, changed: state.state !== 'same' },
-    palette, exported: exported && sent ? { ...exported, ...sent } : exported, ...(roomWarning && { roomWarning })
+    palette, exported: exported && sent ? { ...exported, ...sent } : exported, ...(roomWarning && { roomWarning }),
+    ...(sentTo.length > 0 && { sentTo })
   }
 }

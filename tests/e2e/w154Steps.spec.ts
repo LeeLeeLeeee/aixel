@@ -14,8 +14,9 @@ import { pixelDocument } from '../../src/core/stages/pictures'
 import { confirmStage, openStage } from '../../src/core/stages/state'
 import type { PaintDocument } from '../../src/shared/paint'
 import type { StageId } from '../../src/shared/stages'
+import { requirePrereqs } from './prereqs'
 
-test.skip(!process.env.AIXEL_TEST_PYTHON, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
+requirePrereqs('python')
 
 const shot = async (page: Page, name: string) => {
   if (process.env.W154_SHOTS) await page.screenshot({ path: join(process.env.W154_SHOTS, `${name}.png`) })

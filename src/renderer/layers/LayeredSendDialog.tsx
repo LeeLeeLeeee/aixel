@@ -14,7 +14,7 @@ interface Props {
   title: string
   defaultGameId?: string
   onClose: () => void
-  onSent: (message: string) => void
+  onSent: (message: string, gameId: string | null) => void
 }
 
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error)
@@ -72,7 +72,7 @@ export function LayeredSendDialog({ root, assetId, version, title, defaultGameId
       return
     }
     setSent(true)
-    onSent(result.message)
+    onSent(result.message, gameId)
   }
 
   const rows = (preview?.rows ?? []).map((row) => ({ ...row, name: layerDisplayName(row.name, row.kind) }))
@@ -101,7 +101,7 @@ export function LayeredSendDialog({ root, assetId, version, title, defaultGameId
           <p className="hint">합친 첫 컷 {preview.canvas.width} × {preview.canvas.height}px · 옛 애드온 · 정지 소품</p>
           <p className="hint">레이어 시트 {rows.length}장 · 가장 긴 시트 {Math.max(...rows.map(({ frameCount }) => frameCount))}컷</p>
         </> : null}
-        <label className="effect-send-game">검사 기준 게임
+        <label className="effect-send-game">받는 게임
           <select disabled={!games || busy || sent} value={gameId ?? ''} onChange={(event) => {
             setGameId(event.target.value || null)
             setPreview(null)

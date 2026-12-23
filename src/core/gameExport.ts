@@ -27,7 +27,7 @@ export async function publishedGameDir(asset: AssetHandle, gameId: string | null
       libraryId: string; assetId: string; kind: string; targetProfile?: { gameId: string }; exportVersion: number
     } | null
     if (manifest?.libraryId !== asset.lib.info.libraryId || manifest.assetId !== asset.meta.assetId ||
-        manifest.kind !== 'character' || manifest.targetProfile?.gameId !== gameId ||
+        manifest.kind !== asset.meta.kind || manifest.targetProfile?.gameId !== gameId ||
         !Number.isSafeInteger(manifest.exportVersion) || manifest.exportVersion <= latest) continue
     latest = manifest.exportVersion
     found = folder
@@ -35,9 +35,17 @@ export async function publishedGameDir(asset: AssetHandle, gameId: string | null
   return found
 }
 
-/** Once a dedicated copy exists for the original game, a default send must update that copy. */
+/**
+ * Once a dedicated copy exists for the original game, a default send must update that copy.
+ * A prop keeps `exports/` for the game it was made with; only another game gets its own copy.
+ */
 export async function exportTargetId(asset: AssetHandle, selected?: string | null): Promise<string | null> {
-  if (asset.meta.kind !== 'character' || asset.meta.method !== 'pixel') return null
+  if (asset.meta.method !== 'pixel') return null
+  if (asset.meta.kind === 'prop') {
+    const made = asset.meta.profile?.gameId
+    return made && selected != null && selected !== made ? checkedGameId(selected) : null
+  }
+  if (asset.meta.kind !== 'character') return null
   if (selected != null) return checkedGameId(selected)
   const own = asset.meta.profile?.gameId
   return own && await exists(join(await publishedGameDir(asset, own), 'export.json')) ? own : null

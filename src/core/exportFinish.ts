@@ -5,8 +5,8 @@ import { exists, readJson } from './fsx'
 import { gameExportDir, exportTargetId } from './gameExport'
 
 /** The published bundle's effect setting (none: off), or undefined when nothing was sent yet. */
-export async function sentFinish(asset: AssetHandle): Promise<FinishSettings | null | undefined> {
-  const path = join(gameExportDir(asset.lib.root, asset.meta.assetId, await exportTargetId(asset)), 'export.json')
+export async function sentFinish(asset: AssetHandle, selected?: string | null): Promise<FinishSettings | null | undefined> {
+  const path = join(gameExportDir(asset.lib.root, asset.meta.assetId, await exportTargetId(asset, selected)), 'export.json')
   if (!await exists(path)) return undefined
   const raw = await readJson(path).catch(() => null) as { finish?: unknown } | null
   if (!raw) return undefined
