@@ -115,7 +115,7 @@ it('목록은 캐릭터가 가진 동작과 거기서 시작한 원본을 구별
 it('기본 동작으로 새 동작을 만들고, 같은 이름이 있으면 번호를 붙인다', async () => {
   const lib = await tempLibrary()
   const ref = { template: 'humanoid', templateVersion: 1 }
-  expect(basicMotions(ref).map(({ name }) => name)).toEqual(['걷기', '뛰기', '대기', '공격', '맞기', '쓰러지기', '서 있기', '손 흔들어 인사'])
+  expect(basicMotions(ref).map(({ name }) => name)).toEqual(['걷기', '뛰기', '대기', '공격', '맞기', '쓰러지기', '점프', '구르기', '쏘기', '서 있기', '손 흔들어 인사'])
   const made = [await startBasicMotion(lib, ref, 'template:humanoid-run'), await startBasicMotion(lib, ref, 'template:humanoid-run')]
   const docs = await Promise.all(made.map(async (id) => (await openLibraryDoc(lib, 'motion', id)).document))
   expect(docs.map(({ name }) => name)).toEqual(['뛰기', '뛰기 2'])

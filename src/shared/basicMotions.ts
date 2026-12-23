@@ -1,3 +1,4 @@
+import { actionMotions } from './actionMotions'
 import { motionForBody } from './bodyMotion'
 import { bodyDefaultsFor } from './bodyMotionDefaults'
 import type { BodyPlanRef } from './bodyPlan'
@@ -13,5 +14,5 @@ export function basicMotions(ref: BodyPlanRef): DefaultMotion[] {
   })
   const names = new Set(templates.map(({ name }) => name))
   const others = DEFAULT_POSE_PLANS.includes(ref.template) && ref.templateVersion === 1 ? defaultMotions(ref.template) : bodyDefaultsFor(ref)
-  return [...templates, ...others.map(({ id, doc }) => ({ id, name: doc.name, doc })).filter(({ name }) => !names.has(name))]
+  return [...templates, ...[...actionMotions(ref), ...others].map(({ id, doc }) => ({ id, name: doc.name, doc })).filter(({ name }) => !names.has(name))]
 }
