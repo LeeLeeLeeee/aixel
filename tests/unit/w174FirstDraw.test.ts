@@ -57,3 +57,29 @@ it('상자(32칸)는 맨 아랫줄에 놓고, 팔레트가 없으면 그린 색�
   expect(inspectPixelization(decodePng(png), palette, 'prop')).toMatchObject({ left: 2, right: 29, first: 13, last: 31, actual: 19 })
   expect(warnings).toEqual([expect.stringContaining('떠 있음')])
 })
+
+it('이펙트(24칸)는 가운데로 옮기고, 떨어진 불꽃을 지우지 않는다', async () => {
+  const picture: FirstPicture = { size: { kind: 'effect', width: 24, height: 24 }, design, palette: [RED, DARK], maxColors: 32, request: '그릴 것 · 불꽃' }
+  const { folder, run, answer } = await started(picture)
+  expect(run.prompt).toContain('이 그림이 첫 컷이고')
+  expect(run.prompt).toContain('긴 변 18칸 이상 · 한계 x 1~22, y 1~22')
+  expect(run.prompt).not.toMatch(/undefined|\{\{|바닥 줄 \d/)
+  const flame = decodePng(block(24, 24, [1, 1, 14, 14]))
+  setPixel(flame, 18, 18, DARK)
+  await answer(encodePng(flame))
+  expect(await run.followUp()).toBeNull()
+  const { png, palette } = await readFirstPicture(folder, picture, tools)
+  expect(inspectPixelization(decodePng(png), palette, 'effect')).toMatchObject({ left: 3, right: 20, first: 3, last: 20, edge: false })
+})
+
+it('초상(64칸)은 테두리 한 칸을 비우고 아래에 놓는다', async () => {
+  const picture: FirstPicture = { size: { kind: 'character', width: 64, height: 64 }, design, palette: [RED, DARK], maxColors: 32, request: '그릴 것 · 상인' }
+  const { folder, run, answer } = await started(picture)
+  expect(run.prompt).toContain('얼굴부터 자리를 잡습니다')
+  expect(run.prompt).toContain('바닥 줄 62, 긴 변 52칸 이상 · 한계 x 1~62, y 1~62')
+  expect(run.prompt).not.toMatch(/undefined|\{\{/)
+  await answer(block(64, 64, [4, 5, 59, 60]))
+  expect(await run.followUp()).toContain('바닥 줄(62)보다 2줄 떠 있음')
+  const { png, palette } = await readFirstPicture(folder, picture, tools)
+  expect(inspectPixelization(decodePng(png), palette, 'character')).toMatchObject({ left: 4, right: 59, first: 7, last: 62, edge: false })
+})
