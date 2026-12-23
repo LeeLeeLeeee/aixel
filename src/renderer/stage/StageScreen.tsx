@@ -1,3 +1,4 @@
+import { mergeReadChanges } from '../common/readChanges'
 import { skipCleanResult } from './skipClean'
 import { canvasWords, designNotice, generationMessage, withGenerationNotice } from './words'
 import type { CanvasBarProps } from '../workspace/CanvasBar'
@@ -208,12 +209,13 @@ export function useGameInfo(root: string, assetId: string, key: string): { info:
  */
 export function StageScreen(props: StageScreenProps): React.JSX.Element {
   const { taskBack, ...stageProps } = props
+  const targetKey = JSON.stringify([props.root, props.assetId])
   const navigation = useContext(CharacterStageContext)
   const onSend = navigation?.asset?.onSend ?? stageProps.onSend
   const tasks = useCharacterTasks(props.root, props.assetId, !props.classic || !!taskBack)
   if (props.classic || props.inspect) {
     const task = taskBack && tasks.read.state === 'read' ? taskScreenFor(tasks.read.view, taskBack.stageId) : null
-    return <StagesScreen {...stageProps} onSend={onSend} taskBack={taskBack ? { label: task ? taskReturnLabel(task) : undefined, onClick: taskBack.onClick } : undefined} />
+    return <StagesScreen key={targetKey} {...stageProps} onSend={onSend} taskBack={taskBack ? { label: task ? taskReturnLabel(task) : undefined, onClick: taskBack.onClick } : undefined} />
   }
   if (tasks.read.state === 'reading') {
     return (
@@ -231,9 +233,9 @@ export function StageScreen(props: StageScreenProps): React.JSX.Element {
       onFixOld={props.onFixOld} confirmOld={props.confirmOld} onTask={(id) => props.onStage(id)}
       onSend={send} onSaved={tasks.reload} />
   }
-  if (tasks.read.state === 'failed') return <StagesScreen {...stageProps} onSend={onSend} note={`일 화면을 읽지 못해 단계 화면으로 엽니다 · ${tasks.read.error}`} />
+  if (tasks.read.state === 'failed') return <StagesScreen key={targetKey} {...stageProps} onSend={onSend} note={`일 화면을 읽지 못해 단계 화면으로 엽니다 · ${tasks.read.error}`} />
   const taskId = taskScreenFor(tasks.read.view, stageId)
-  if (!taskId) return <StagesScreen {...stageProps} onSend={onSend} />
+  if (!taskId) return <StagesScreen key={targetKey} {...stageProps} onSend={onSend} />
   return <CharacterTaskScreen {...props} key={props.assetId} taskId={taskId} view={tasks.read.view} reload={tasks.reload}
     refreshing={tasks.refreshing} onSend={send} />
 }
@@ -252,48 +254,51 @@ function StagesScreen(props: StagesScreenProps): React.JSX.Element {
   const runs = useAssetRuns(root, assetId)
   const deferOpeningFrames = stageId === EFFECT_FRAMES_STAGE && !props.classic
 
-  /** How many answers to the person's own changes each stage has taken (`applyStage`). */
-  const applied = useRef(new Map<string, number>())
+  const latestRows = useRef(new Map<string, StageView>())
+  const applied = useRef(0)
+  const replaceStage = useCallback((row: StageView) => {
+    latestRows.current.set(row.def.id, row)
+    setStages((list) => list.map((stage) => stage.def.id === row.def.id ? row : stage))
+  }, [])
 
   useEffect(() => {
     let live = true
-    const seen = new Map(applied.current)
+    const before = new Map(latestRows.current)
+    const ownChanges = applied.current
+    const off = window.aixelStages.onStageChanged((stage) => {
+      if (stage.assetId === assetId) replaceStage(stage)
+    })
     void window.aixelStages.listStages({ root, assetId }).then((r) => {
       if (!live) return
       if (!r.ok) return setError(r.error)
-      // W160: a stage changed on the screen while the list was read stays, and the list is read again for the others.
-      const changed = new Set(r.stages.map((s) => s.def.id).filter((id) => applied.current.get(id) !== seen.get(id)))
+      const changes = new Map([...latestRows.current].filter(([id, row]) => before.get(id) !== row))
       setGraph(r.graph)
-      setStages((list) => r.stages.map((s) => (changed.has(s.def.id) && list.find(({ def }) => def.id === s.def.id)) || s))
-      if (changed.size) setRelist((n) => n + 1)
-    })
-    const off = window.aixelStages.onStageChanged((stage) => {
-      if (stage.assetId !== assetId) return
-      setStages((list) => list.map((s) => (s.def.id === stage.def.id ? stage : s)))
+      setStages(mergeReadChanges(r.stages, (row) => row.def.id, changes))
+      // An edit on this screen can also change other stages in the graph.
+      if (applied.current !== ownChanges) setRelist((n) => n + 1)
     })
     return () => {
       live = false
       off()
     }
-  }, [root, assetId, relist])
+  }, [root, assetId, relist, replaceStage])
 
-  // W83 W2: the stage whose openStage came back (the tile workspace says 읽는 중 until then).
+  // The tile workspace shows its loading message until this stage has opened.
   const [opened, setOpened] = useState<string | null>(null)
-  const openKey = `${root}\n${assetId}\n${stageId}`
   // The effect workspace prepares its own frame draft when it opens.
   useEffect(() => {
     if (deferOpeningFrames) return
-    const seen = applied.current.get(stageId)
+    let live = true
+    setOpened(null)
+    const seen = latestRows.current.get(stageId)
     void window.aixelStages.openStage({ root, assetId, stageId }).then((r) => {
-      setOpened(`${root}\n${assetId}\n${stageId}`)
-      // W144: changed on the screen while this was read, the stage here is the older one.
-      if (r.stage && applied.current.get(stageId) === seen) {
-        const opened = r.stage
-        setStages((list) => list.map((s) => (s.def.id === opened.def.id ? opened : s)))
-      }
+      if (!live) return
+      setOpened(stageId)
+      if (r.stage && latestRows.current.get(stageId) === seen) replaceStage(r.stage)
       if (!r.ok) setSaid({ stageId, text: r.error })
     })
-  }, [root, assetId, stageId, deferOpeningFrames])
+    return () => { live = false }
+  }, [root, assetId, stageId, deferOpeningFrames, replaceStage])
 
   useEffect(() => setSaid({ stageId, text: props.note }), [props.note, stageId])
 
@@ -302,12 +307,11 @@ function StagesScreen(props: StagesScreenProps): React.JSX.Element {
 
   const applyStage = useCallback((r: StageResult, on: string) => {
     if (r.stage) {
-      const next = r.stage
-      applied.current.set(next.def.id, (applied.current.get(next.def.id) ?? 0) + 1)
-      setStages((list) => list.map((s) => (s.def.id === next.def.id ? next : s)))
+      applied.current += 1
+      replaceStage(r.stage)
     }
     setSaid({ stageId: on, text: r.ok ? r.message : r.error })
-  }, [])
+  }, [replaceStage])
 
   if (error) {
     return (
@@ -351,7 +355,7 @@ function StagesScreen(props: StagesScreenProps): React.JSX.Element {
       busy={busy}
       setBusy={setBusy}
       applyStage={applyStage}
-      opening={!deferOpeningFrames && opened !== openKey}
+      opening={!deferOpeningFrames && opened !== stageId}
     />
   )
 }

@@ -16,6 +16,7 @@ delete process.env.AIXEL_OPEN
 delete process.env.AIXEL_OPEN_HANDOFF
 
 let pending: OpenDelivery | null = null
+let deliveryId = 0
 
 /** Call right after app.setName: the lock lives in the userData folder. A handoff start exits here. */
 export function claimOpenRequests(): void {
@@ -44,7 +45,10 @@ export function registerOpenRequests(createWindow: () => BrowserWindow): void {
 }
 
 async function deliver(request: OpenRequest, createWindow: () => BrowserWindow): Promise<void> {
+  const id = ++deliveryId
+  pending = null
   const error = await openProblem(request.library, request.assetId).catch((e: unknown) => (e instanceof Error ? e.message : String(e)))
+  if (id !== deliveryId) return
   pending = { request, error }
   const win = BrowserWindow.getAllWindows()[0] ?? createWindow()
   if (win.isMinimized()) win.restore()

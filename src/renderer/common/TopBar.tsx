@@ -1,3 +1,4 @@
+import { mergeReadChanges } from './readChanges'
 import { useContext, useEffect, useState } from 'react'
 import { isAssetRun, modelProblem, RUN_TOOLS, RUN_TOOL_LABELS, type RunTool, type RunQueueView, type RunView } from '../../shared/runs'
 import { PIXELIZATION_MODELS } from '../../shared/styles'
@@ -35,33 +36,43 @@ export function useAssetRuns(root: string, assetId: string): RunView[] {
  * W144: `failed` is set when they could not be read (`read` stays false), with a way to read them again.
  */
 export function useAssetRunsRead(root: string, assetId: string): { runs: RunView[]; read: boolean; failed: { error: unknown; again: () => void } | null } {
-  const [runs, setRuns] = useState<RunView[]>([])
+  const [snapshot, setSnapshot] = useState<{ key: string; runs: RunView[] } | null>(null)
   const [readKey, setReadKey] = useState<string | null>(null)
   const [failure, setFailure] = useState<{ key: string; error: unknown } | null>(null)
   const [attempt, setAttempt] = useState(0)
   const key = JSON.stringify([root, assetId])
   useEffect(() => {
     let live = true
-    void window.aixelRuns.assetRuns(root, assetId).then((list) => {
-      if (!live) return
-      setRuns(list)
-      setReadKey(key)
-    }, (error: unknown) => { if (live) setFailure({ key, error }) })
+    let changes: Map<string, RunView> | null = new Map()
+    const idOf = (run: RunView): string => run.runId
+    const sorted = (runs: RunView[]): RunView[] => runs.sort((a, b) => b.number - a.number)
     const off = window.aixelRuns.onRunChanged((run) => {
       // Asset ids are unique; the root may be written another way (resolved path), so only the id is compared.
       if (!isAssetRun(run) || run.target.assetId !== assetId) return
-      setRuns((list) => [run, ...list.filter((r) => r.runId !== run.runId)].sort((a, b) => b.number - a.number))
+      changes?.set(run.runId, run)
+      setSnapshot((previous) => ({
+        key, runs: sorted([run, ...(previous?.key === key ? previous.runs.filter((prior) => prior.runId !== run.runId) : [])])
+      }))
+    })
+    void window.aixelRuns.assetRuns(root, assetId).then((list) => {
+      if (!live) return
+      setSnapshot({ key, runs: sorted(changes ? mergeReadChanges(list, idOf, changes, true) : list) })
+      changes = null
+      setReadKey(key)
+    }, (error: unknown) => {
+      changes = null
+      if (live) setFailure({ key, error })
     })
     return () => {
       live = false
       off()
     }
-  }, [root, assetId, attempt])
+  }, [root, assetId, key, attempt])
   const again = (): void => {
     setFailure(null)
     setAttempt((n) => n + 1)
   }
-  return { runs, read: readKey === key, failed: failure?.key === key ? { error: failure.error, again } : null }
+  return { runs: snapshot?.key === key ? snapshot.runs : [], read: readKey === key, failed: failure?.key === key ? { error: failure.error, again } : null }
 }
 
 export interface Crumb {
