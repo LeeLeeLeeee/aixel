@@ -74,7 +74,10 @@ if (plan.loginRequired) {
   process.exit(1)
 }
 
-if (codex && plan.codexEvents) {
+const codexEvents = args.some((arg, i) => arg === '--enable' && args[i + 1] === 'image_generation')
+  ? plan.codexDrawEvents ?? plan.codexEvents
+  : plan.codexEvents
+if (codex && codexEvents) {
   const generated = plan.generatedOriginals ?? [plan.generatedOriginal, plan.generatedSecond].filter(Boolean)
   if (generated.length) {
     const thread_id = randomUUID()
@@ -90,7 +93,7 @@ if (codex && plan.codexEvents) {
   }
   if (plan.ignoreTerm) process.on('SIGTERM', () => {})
   if (plan.pidFile) await writeFile(plan.pidFile, String(process.pid))
-  for (const { delayMs, waitForFile, event, stderr } of plan.codexEvents) {
+  for (const { delayMs, waitForFile, event, stderr } of codexEvents) {
     while (waitForFile && !existsSync(waitForFile)) await sleep(30)
     if (delayMs) await sleep(delayMs)
     if (stderr) process.stderr.write(`${stderr}\n`)
@@ -111,6 +114,7 @@ if (!codex && !agy && plan.claudeEvents) {
   process.exit(0)
 }
 
+while (plan.waitBeforeOutputFile && !existsSync(plan.waitBeforeOutputFile)) await sleep(30)
 if (plan.waitBeforeOutputMs) await sleep(plan.waitBeforeOutputMs)
 
 // codex-cli 0.174.0: `-i` takes every following word up to the next flag, so a prompt right after the pictures

@@ -121,16 +121,22 @@ test('saved style feeds image improvement, pixelization and the accepted pixel d
       const generations = (type: string) => ['first', 'first', 'extra'].map(id => ({
         type, item: { type: 'tool_call', tool: 'image_generation', id }
       }))
-      const excess = { holdMs: 30_000, codexEvents: generations('item.completed').map(event => ({ event })) }
+      const excess = {
+        holdMs: 30_000,
+        codexDrawEvents: generations('item.completed').map(event => ({ event })),
+        style: { pixelize: {} }
+      }
       await ai.setPlan({ ...excess, savedOriginal: raw })
       const extraTest = unwrap(await page.evaluate((args) => window.aixelStyles.test(args), trial))
       expect(extraTest.image.hash).toBe(result.image.hash)
+      expect(extraTest.quickFit.state).toBe('ready')
       expect(extraTest.generationNotice).toMatch(/요청 1장.*이미 2장을 생성.*비용/)
       expect(unwrap(await page.evaluate(({ root, target }) => window.aixelStyles.tests(root, target), trial)))
         .toContainEqual(extraTest)
       await ai.setPlan({ ...excess, generatedOriginal: raw })
       const uncopied = unwrap(await page.evaluate((args) => window.aixelStyles.test(args), trial))
       expect(uncopied.image.hash).toBe(result.image.hash)
+      expect(uncopied.quickFit.state).toBe('ready')
       expect(uncopied.generationNotice).toMatch(/요청 1장.*이미 2장을 생성.*비용/)
       await ai.setPlan(excess)
       expect(await page.evaluate((args) => window.aixelStyles.test(args), trial))
@@ -167,6 +173,7 @@ test('saved style feeds image improvement, pixelization and the accepted pixel d
       await ai.setPlan({ ...excess, generatedOriginal: smooth, generatedSecond: raw, savedOriginal: raw })
       const filled = unwrap(await page.evaluate((args) => window.aixelStyles.test(args), trial))
       expect(filled.image.hash).toBe(result.image.hash)
+      expect(filled.quickFit.state).toBe('ready')
       expect(filled.generationNotice).toMatch(/비용.*원본 2장 보존.*보관 위치/)
       const kept = filled.generationNotice!.split('보관 위치 ')[1]
       expect(await readFile(join(kept, 'original-1.png'))).toEqual(await readFile(smooth))
@@ -186,11 +193,13 @@ test('saved style feeds image improvement, pixelization and the accepted pixel d
         target, task: { kind: 'stage', design: { count: 1 } }, seenDraftHash: null,
         worker: { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: null } }
       }
-      await ai.setPlan({ waitBeforeOutputMs: 4000, style: { design: { png: raw } } })
+      const releaseDesign = join(dir, 'release-design')
+      await ai.setPlan({ waitBeforeOutputFile: releaseDesign, style: { design: { png: raw } } })
       const started = await page.evaluate((args) => window.aixelRuns.startRun(args), ask)
       if (!started.ok) throw new Error(started.error)
       await page.locator('.top-runs').getByRole('button').click()
       await expect(page.getByRole('list', { name: '도는 실행' })).toContainText('Codex · 깊이 medium')
+      await writeFile(releaseDesign, '')
       await expect.poll(async () => (await readCandidates(asset)).length, { timeout: 15_000 }).toBe(1)
       const [candidate] = await readCandidates(asset)
       expect(await readCandidateDesignStyle(asset, candidate)).toEqual({ mannequinReference: false, styleSnapshotId: first.styleSnapshotId })
