@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { AssetHandle } from '../../src/core/asset'
+import { writeFile } from 'node:fs/promises'
+import { assetPaths, openAsset, type AssetHandle } from '../../src/core/asset'
 import { createCharacter, prepareDesignRun, prepareStageRun } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import type { RunStartRequest } from '../../src/shared/runs'
@@ -16,7 +17,7 @@ async function designPrompt(asset: AssetHandle, tool: 'codex' | 'agy') {
 
 const KINDS: [string, TileKindSettings][] = [
   ['타일셋', { kind: 'tileset', tileset: { tileSize: 16, view: 'top-down', layout: 16, upper: { source: 'words', description: '풀밭' }, lower: { source: 'words', description: '호수' } } }],
-  ['재질', { kind: 'material', material: { tileSize: 16, view: 'top-down', repeat: 'both', variants: 1 } }],
+  ['옛 재질', { kind: 'material', material: { tileSize: 16, view: 'top-down', repeat: 'both', variants: 1 } }],
   ['벽 세트', { kind: 'wall', wall: { tileSize: 16, view: 'quarter', height: 2, layout: 6, actor: null } }]
 ]
 
@@ -24,7 +25,13 @@ describe('M44: 타일 종류의 디자인 지시는 지침의 바탕을 따르�
   it.each(KINDS)('%s의 Codex 지시에 「투명 배경」 확인과 통과한 것만 저장이 없다', async (_name, settings) => {
     const lib = await tempLibrary()
     const { asset } = await createKindAsset({ root: lib.root, name: '시험', request: '시험', gameId: null, settings })
-    const prompt = await designPrompt(asset, 'codex')
+    let opened = asset
+    if (asset.meta.nativeTiles) {
+      const { nativeTiles: _direct, ...legacy } = asset.meta
+      await writeFile(assetPaths.meta(asset.dir), JSON.stringify(legacy))
+      opened = await openAsset(lib, asset.meta.assetId)
+    }
+    const prompt = await designPrompt(opened, 'codex')
     expect(prompt).not.toContain('투명 배경')
     expect(prompt).not.toContain('통과한 PNG')
     expect(prompt).toContain('만든 PNG를 모두')

@@ -1,3 +1,4 @@
+import { legacyShape } from '../../shared/tileEdgeShape'
 /**
  * M6b-tools: the bundle files of 재질, 타일셋, 벽 세트 (m6b-kinds.md 6절). Names are game-workbench's install names
  * (`TILE_KIND_BUNDLE_FILES`). Check values in material.json and tileset.json come from running material-check or
@@ -153,6 +154,34 @@ export async function exportedQuarterSides(asset: AssetHandle, tileset: TilesetS
     throw error
   })
   return profile?.floorThickness ? { ...QUARTER_SIDE_DEFAULTS } : undefined
+}
+
+/** Package the AI tiles as the existing 16-corner atlas, without changing the confirmed drawing. */
+async function packTilesetVersion(asset: AssetHandle, version: VersionFile<PixelDocument>, pack: NonNullable<Finish<'material'>['terrainPack']>) {
+  const doc = structuredClone(version.document)
+  const base = await cut(asset, doc, doc.frames[0].id)
+  const variants = doc.frames.slice(1).map(({ id }) => id)
+  const layer = doc.layers.find((entry) => entry.kind === 'pixel' && entry.visible)
+  if (layer?.kind !== 'pixel') throw new Error('타일 그림을 넣을 픽셀 레이어가 없습니다.')
+  const tiles: string[] = []
+  for (let mask = 0; mask < 15; mask++) {
+    const id = `mask-${mask}`
+    const { width, height } = base
+    const image = blankImage(width, height)
+    const shape = legacyShape(mask, { width, height, quarter: false })
+    for (let i = 0; i < shape.length; i++) {
+      if (shape[i]) image.data.set(base.data.subarray(i * 4, i * 4 + 4), i * 4)
+    }
+    layer.cels[id] = { image: await asset.blobs.put(encodePng(image), 'png'), x: 0, y: 0, z: 0 }
+    doc.frames.push({ id, durationMs: 100 })
+    tiles.push(id)
+  }
+  tiles.push(doc.frames[0].id)
+  const finish: Finish<'tileset'> = {
+    kind: 'tileset', tiles, lower: null, variants: { upper: variants, lower: [] },
+    weights: { upper: pack.weights, lower: [1] }, harmonized: null, terrainDetail: { upper: pack }
+  }
+  return { version: { ...version, document: { ...doc, finish } }, finish }
 }
 
 async function exportTileset(asset: AssetHandle, version: VersionFile<PixelDocument>, settings: Extract<TileKindSettings, { kind: 'tileset' }>, finish: TileKindFinish | null, options: RunOptions): Promise<TileExport> {
@@ -324,5 +353,10 @@ export async function exportTileFiles(
   if (settings.kind === 'door') throw new Error('문틀 벌은 칸마다 소품 묶음으로 보냅니다.')
   const pythonPath = options.pythonPath ?? (await findPython(undefined, options.resourceRoot)).path
   if (settings.kind === 'material') return exportMaterial(asset, version, settings, finish, { ...options, pythonPath })
+  if (asset.meta.nativeTiles && settings.tileset.view !== 'quarter' && settings.tileset.layout === 16 &&
+      settings.tileset.lower.source === 'empty' && finish?.kind === 'material' && finish.terrainPack) {
+    const packed = await packTilesetVersion(asset, version, finish.terrainPack)
+    return exportTileset(asset, packed.version, settings, packed.finish, { ...options, pythonPath })
+  }
   return exportTileset(asset, version, settings, finish, { ...options, pythonPath })
 }

@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto'
 import { partsBodyStatus } from '../bodyPlanLibrary'
 import { readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { BOX_WALL_MATERIAL_SLOT, DOOR_WALL_SLOT, isBoxWall, CONFIRM_REASON_LIMIT, REASON_CONFIRMABLE_CHECKS, TILESET_MOTION_STAGE, WALL_FINISH_STAGE, TILE_KIND_STAGE_IDS, tileMotionSettingsProblem } from '../../shared/tileKinds'
+import { BOX_WALL_MATERIAL_SLOT, DOOR_WALL_SLOT, isBoxWall, CONFIRM_REASON_LIMIT, REASON_CONFIRMABLE_CHECKS, TILESET_MOTION_STAGE, WALL_FINISH_STAGE, TILE_KIND_STAGE_IDS, tileMotionSettingsProblem, tilesetDrawsPack, MATERIAL_FINISH_STAGE } from '../../shared/tileKinds'
 import { pickPictureSet, type ConfirmNote, type PictureSetPick } from '../../shared/assetInputs'
 import { candidateAlphaRule, inputKey, isAssetInputRef, type AssetInputRef } from '../kinds/tileRegistry'
 import { composedIsland } from '../kinds/tileCompose'
@@ -171,6 +171,10 @@ export async function pinnedStage(asset: AssetHandle, inputs: readonly InputRef[
 export async function newestInputs(ctx: StageContext): Promise<InputRef[]> {
   const inputs = await Promise.all(ctx.def.inputs.map((id) => new StageStore<PixelDocument>(ctx.asset, id).latestVersion()))
   const own = inputs.flatMap((version) => version ? [versionRef(ctx.asset, version)] : [])
+  if (ctx.asset.meta.kind === 'tileset' && ctx.asset.meta.nativeTiles && ctx.id === MATERIAL_FINISH_STAGE) {
+    const tile = (await readTileRequest(ctx.asset))?.settings
+    if (tile?.kind === 'tileset' && tilesetDrawsPack(tile.tileset)) return (await readAssetInputs(ctx.asset)).map(choiceRef)
+  }
   if (ctx.id !== DESIGN) return own
   const foreign = await Promise.all((await readAssetInputs(ctx.asset)).map((choice) =>
     latestAssetInput(ctx.asset, choiceRef(choice)).catch(() => null)))
@@ -386,7 +390,7 @@ async function seedDesign(ctx: StageContext, pin: AssetInputRef, inputs: InputRe
 async function seedComposed(ctx: StageContext, inputs: InputRef[], previous?: Parameters<typeof composedIsland>[3]): Promise<boolean> {
   const tile = await readTileRequest(ctx.asset)
   if (tile?.settings.kind !== 'tileset') return false
-  const island = await composedIsland(ctx.asset.lib.root, tile.settings.tileset, inputs, previous)
+  const island = await composedIsland(ctx.asset.lib.root, tile.settings.tileset, inputs, previous, undefined, undefined, ctx.asset.meta.nativeTiles)
   if (!island) return false
   const [added] = await appendCandidates(ctx, [{ bytes: encodePng(island.image), tool: 'compose',
     tileJoinCorrections: island.corrections, tileJoinBefore: encodePng(island.original),
@@ -600,7 +604,7 @@ export async function ensureTouch(ctx: StageContext): Promise<void> {
   await graphLock(ctx.asset, async () => {
     if (await readDraft(ctx)) return
     const inputs = await newestInputs(ctx)
-    if (inputs.length === 0) return
+    if (!inputs.some((input) => !isAssetInputRef(input))) return
     await store(ctx).createDraft(await inputDraft(ctx, inputs), 'tool:stage', { inputs, startedFrom: inputs[0] })
   })
 }
@@ -1289,7 +1293,7 @@ export async function listStagesFromAsset(target: Pick<StageTarget, 'root' | 'as
   return { graph: { ...graph, ...(supportsOutline(asset.meta) && { outline: asset.meta.outline ?? await drawnOutlineRule({ ...asset, meta: { ...asset.meta, finish: undefined } }) !== null, finish: await assetFinishView(asset) }), directionSetsToAdd: sets, directionSetsBlocked: blocked, mannequinAddable: mannequinProblem(asset.meta) === null,
     mannequinNeedsBody: !assetBodyPlan(asset.meta), partRigAddable: partRigProblem(asset.meta) === null,
     aiJoints: asset.meta.partRig === 'custom' && !asset.meta.mannequin, ...(partsBody ? { partsBody } : {}), ...(tileset && { tileMotion: tileset }),
-    ...(tile?.kind === 'material' && tile.material && { materialSwatch: tile.material.tileSize * 2 }) }, stages }
+    ...(tile?.kind === 'material' && tile.material && !asset.meta.nativeTiles && { materialSwatch: tile.material.tileSize * 2 }) }, stages }
 }
 
 export function confirmNote(view: Pick<StageView, 'confirmReason'>, note?: ConfirmNote | null): ConfirmNote | undefined {

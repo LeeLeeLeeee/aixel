@@ -39,6 +39,8 @@ export interface AssetMeta {
   viewpoint?: AssetViewpoint
   /** New backgrounds that begin at the 2D design stage. */
   backgroundDesign?: true
+  /** New tile assets use the native-grid drawing workflow. */
+  nativeTiles?: true
   /** Motion name → fixed motionId. Renaming a motion keeps its id. */
   motions: Record<string, string>
   lastExportVersion: number
@@ -187,6 +189,7 @@ export function parseAssetMeta(value: unknown): AssetMeta {
     ...(raw.motionFields === undefined ? {} : { motionFields: parseMotionFields(raw.motionFields) }),
     ...(raw.partRig === undefined ? {} : { partRig: parsePartRig(raw.partRig) }),
     ...(raw.viewpoint === undefined ? {} : { viewpoint: parseAssetViewpoint(raw.viewpoint) }),
+    ...(raw.nativeTiles === true ? { nativeTiles: true as const } : {}),
     ...(raw.backgroundDesign === true ? { backgroundDesign: true as const } : {}),
     ...(raw.directionSet === undefined ? {} : { directionSet: parseDirectionSet(raw.directionSet) }),
     ...(raw.mannequin === true ? { mannequin: true as const } : {}),
@@ -293,7 +296,7 @@ const metaBaselines = new WeakMap<AssetMeta, AssetMeta>()
 
 export async function createAsset(
   lib: Library,
-  input: { kind: AssetKind; method: string; name: string; profile?: AssetMeta['profile']; viewpoint?: AssetViewpoint; backgroundDesign?: boolean; partRig?: AssetMeta['partRig']; directionSet?: DirectionSetName; mannequin?: boolean; goal?: CharacterGoal; initialPose?: InitialPose; composition?: CharacterComposition; bodyPlan?: AssetMeta['bodyPlan']; variantOf?: AssetMeta['variantOf'] },
+  input: { kind: AssetKind; method: string; name: string; profile?: AssetMeta['profile']; viewpoint?: AssetViewpoint; backgroundDesign?: boolean; nativeTiles?: boolean; partRig?: AssetMeta['partRig']; directionSet?: DirectionSetName; mannequin?: boolean; goal?: CharacterGoal; initialPose?: InitialPose; composition?: CharacterComposition; bodyPlan?: AssetMeta['bodyPlan']; variantOf?: AssetMeta['variantOf'] },
   initialize?: (asset: AssetHandle) => Promise<void>,
   reserved?: ReservedAsset
 ): Promise<AssetHandle> {
@@ -312,6 +315,7 @@ export async function createAsset(
     ...(input.variantOf === undefined ? {} : { variantOf: parseVariantOf(input.variantOf) }),
     ...(input.partRig === undefined ? {} : { partRig: parsePartRig(input.partRig) }),
     ...(input.viewpoint === undefined ? {} : { viewpoint: parseAssetViewpoint(input.viewpoint) }),
+    ...(input.nativeTiles ? { nativeTiles: true as const } : {}),
     ...(input.backgroundDesign ? { backgroundDesign: true as const } : {}),
     ...(input.directionSet === undefined ? {} : { directionSet: parseDirectionSet(input.directionSet) }),
     ...(input.initialPose && { initialPose: input.initialPose }),

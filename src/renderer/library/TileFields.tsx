@@ -45,7 +45,11 @@ export const EMPTY_TILE: TileForm = { size: '', view: '', repeat: 'both', varian
 
 export const SIZE_STEPS = [16, 24, 32, 48, 64]
 
-export const defaultSize = (profile: StageDefaults | null) => profile?.tileSize?.width === profile?.tileSize?.height ? profile?.tileSize?.width ?? 16 : 16
+export function defaultSize(profile: StageDefaults | null): number {
+  const tile = profile?.tileSize
+  if (!tile) return 16
+  return tile.width === tile.height || (profile?.camera === 'quarter' && tile.width === tile.height * 2) ? tile.width : 16
+}
 export const wallGameView = (profile: StageDefaults | null): TileView => profile ? profileView(profile) : 'quarter'
 /** 벽과 문틀 벌의 시점. 옆모습 규격이 없어, 다른 종류에서 고른 옆모습은 게임 시점으로 봅니다. */
 export const wallView = (profile: StageDefaults | null, form: Pick<TileForm, 'view'>): TileView => form.view && form.view !== 'side' ? form.view : wallGameView(profile)
@@ -120,7 +124,7 @@ export function buildTile(kind: TileKind, form: TileForm, profile: StageDefaults
   const settings: TileKindSettings = kind === 'door' ? { kind, door: door() } : kind === 'material'
     ? { kind, material: { tileSize, view, repeat: form.repeat, variants: form.variants } }
     : kind === 'tileset'
-      ? { kind, tileset: { tileSize, view, layout: layoutOf(form, view), upper: choice('upper'), lower: lowerModeOf(form, view) === 'empty' ? { source: 'empty' } : choice('lower'), ...(form.motion && { motion: 'scroll' as const }) } }
+      ? { kind, tileset: { tileSize, view, layout: layoutOf(form, view), upper: choice('upper'), lower: lowerModeOf(form, view) === 'empty' ? { source: 'empty' } : choice('lower'), ...(form.motion && lowerModeOf(form, view) !== 'empty' && { motion: 'scroll' as const }) } }
       : { kind, wall: { tileSize, actor: form.actor || null, ...wallFields() } }
   const wallWhy = kind === 'wall' && wallView(profile, form) === 'side' ? '벽 세트에는 옆모습이 없습니다.'
     : kind === 'door' && wallView(profile, form) === 'side' ? '문틀 벌에는 옆모습이 없습니다.' : null

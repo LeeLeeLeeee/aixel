@@ -46,7 +46,8 @@ import type { TileEdgeValues } from '../../shared/tileEdgeShape'
  * in the asset's blobs as the 02 document's reference layer `swatch`. Taking a 03 script result, the core copies these
  * reference layers, same blob, from the 02 version 03 used; 04 inherits them from its 03 version (2-1절).
  */
-export const CARRIED_REFERENCE_LAYERS = ['swatch'] as const
+export const DIRECT_MATERIAL = 'direct-material'
+export const CARRIED_REFERENCE_LAYERS = ['swatch', DIRECT_MATERIAL] as const
 
 /**
  * How 02 fits the design for the tile kinds, and which place checks 02, 03 and 04 run (joins M6a `PictureFit`).
@@ -136,7 +137,10 @@ export interface TilePyRequest {
     variants?: number
     /** tileset-start: report any differences without changing the accepted contact pixels. */
     keepContacts?: boolean
+    /** tileset-motion: the two materials follow the native quarter-view masks. */
+    nativeQuarterMask?: true
     /** material-check: where each variant was cut from the swatch (the `swatch` route), or null (the `drafts` route). */
+    directMaterial?: boolean
     swatch?: { cut: number; x: number; y: number }[] | null
     /** tileset-check: also judge the masks of these tiles as if turned or mirrored (the 타일 보기 preview). */
     transforms?: { tile: number; rotate: 0 | 90 | 180 | 270; flipX: boolean; flipY: boolean }[]

@@ -100,6 +100,7 @@ export interface LabKindSettings {
   assetInputs: AssetInputChoice[]
   /** The app makes the first 시안 itself, so no AI is asked. */
   appStart: boolean
+  nativeTiles?: true
 }
 
 export interface LabKind {

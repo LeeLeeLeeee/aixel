@@ -221,6 +221,7 @@ const stageSetupApi: AixelStageSetupApi = {
   createAsset: (input) => ipcRenderer.invoke(STAGE_SETUP_IPC.createAsset, input),
   designPreview: (root, ref, cut) => ipcRenderer.invoke(STAGE_SETUP_IPC.designPreview, root, ref, cut),
   wallMaterialPattern: (root, ref, wall) => ipcRenderer.invoke(STAGE_SETUP_IPC.wallMaterialPattern, root, ref, wall),
+  cancelTileJourney: (root, assetId) => ipcRenderer.invoke(STAGE_SETUP_IPC.cancelTileJourney, root, assetId),
   listAssetOutputs: (root) => ipcRenderer.invoke(STAGE_SETUP_IPC.listAssetOutputs, root),
   listLibraryDesigns: (root) => ipcRenderer.invoke(STAGE_SETUP_IPC.listLibraryDesigns, root),
   libraryDesignPreview: (root, pick) => ipcRenderer.invoke(STAGE_SETUP_IPC.libraryDesignPreview, root, pick),

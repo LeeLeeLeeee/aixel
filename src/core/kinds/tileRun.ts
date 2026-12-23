@@ -18,6 +18,7 @@ import type { PixelDocument } from '../methods/pixel/document'
 import { documentHash } from '../stage'
 import type { SkippedCheck } from '../stages/state'
 import { framePng, readKindChecks } from './run'
+import { DIRECT_MATERIAL } from './tileFolder'
 import type { TileEdgeSpec, TilePyMode, TilePyRequest, TilePyResult, TilePySpec, TileStageSpec } from './tileFolder'
 import type { TileEdgeRun } from '../../shared/tileEdgeAsk'
 import { acceptedEdge } from './tileEdgeAsk'
@@ -197,8 +198,8 @@ export type TileRunInput =
  * The reference layer `swatch` (`CARRIED_REFERENCE_LAYERS`), matched by layer id or name; null when there is none.
  * material-start compares its blob with the 02 version's before calling (m6b-kinds.md 2-1절): that is the core's check.
  */
-export function swatchLayerBlob(document: PixelDocument): BlobRef | null {
-  const layer = document.layers.find((item) => item.kind === 'reference' && (item.id === 'swatch' || item.name === 'swatch'))
+export function swatchLayerBlob(document: PixelDocument, id = 'swatch'): BlobRef | null {
+  const layer = document.layers.find((item) => item.kind === 'reference' && (item.id === id || item.name === id))
   return layer?.kind === 'reference' ? layer.image : null
 }
 
@@ -216,12 +217,15 @@ export async function prepareTileRun(asset: AssetHandle, input: TileRunInput): P
   switch (input.mode) {
     case 'material-start': {
       pictures['picture.png'] = await cut(document.frames[0].id)
-      const swatch = swatchLayerBlob(document)
+      const direct = swatchLayerBlob(document, DIRECT_MATERIAL)
+      const swatch = direct ?? swatchLayerBlob(document)
+      if (direct) args.directMaterial = true
       if (swatch) pictures['swatch.png'] = await asset.blobs.get(swatch)
       args.variants = input.variants ?? input.settings.material.variants
       break
     }
     case 'material-check': {
+      if (swatchLayerBlob(document, DIRECT_MATERIAL)) args.directMaterial = true
       for (const [i, frame] of document.frames.entries()) pictures[`tiles/${i + 1}.png`] = await cut(frame.id)
       args.swatch = input.finish.route === 'swatch' && input.finish.swatch
         ? input.finish.swatch.map(({ cut: id, x, y }) => ({ cut: cutIndex(document, id) + 1, x, y }))
@@ -269,6 +273,9 @@ export async function prepareTileRun(asset: AssetHandle, input: TileRunInput): P
       if (input.mode === 'tileset-motion') {
         const { motion } = input
         args.motion = motion
+        if (asset.meta.nativeTiles && input.settings.tileset.view === 'quarter' && input.settings.tileset.lower.source !== 'empty') {
+          args.nativeQuarterMask = true
+        }
         if (motion.pattern) pictures['motion-pattern.png'] = await asset.blobs.get(motion.pattern)
         if (motion.mask) pictures['motion-mask.png'] = await asset.blobs.get(motion.mask)
       } else if (input.transforms?.length) args.transforms = input.transforms

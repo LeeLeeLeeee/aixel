@@ -1,3 +1,4 @@
+import { completeQuarterPack, prepareQuarterPack } from '../../core/stages/quarterTileRun'
 import { completeTilePackCli, prepareTilePackCli } from '../../core/stages/tilePackRun'
 // The app's one run queue: the runner wired to the AI tool server's key ring and the stage functions.
 // No Electron here (ipc.ts registers it with the window).
@@ -88,7 +89,8 @@ export function stagesBridge(
     async prepareStageCli(prepared, runDir) {
       if ('methodScript' in prepared) return null
       if ('motion' in prepared) return prepareMotionCli(prepared, runDir)
-      if (prepared.task.kind === 'stage' && prepared.task.tilePack) return prepareTilePackCli(prepared, runDir)
+      if (prepared.task.kind === 'stage' && prepared.task.tilePack) return prepared.tilePackQuarter ?
+        prepareQuarterPack(prepared, runDir, prepared.tilePackQuarter) : prepareTilePackCli(prepared, runDir)
       if (prepared.task.kind === 'motionDraft') return prepared.poseRun ? { prompt: prepared.prompt, withMcp: true } : { prompt: prepared.prompt, textOnly: true }
       if (prepared.ctx.id === DESIGN && prepared.task.kind === 'check') {
         const selected = prepared.baseDocument?.layers[0]
@@ -107,7 +109,8 @@ export function stagesBridge(
       if ('methodScript' in prepared) return null
       if ('motion' in prepared) return completeMotionCli(prepared, runDir, message, guard, first, runId, live)
       if (prepared.task.kind === 'stage' && prepared.task.tilePack) {
-        const result = await completeTilePackCli(prepared, runDir)
+        const result = prepared.tilePackQuarter ? await completeQuarterPack(prepared, runDir, prepared.tilePackQuarter) :
+          await completeTilePackCli(prepared, runDir)
         await stages.saveTilePack(prepared, result, runId ?? '', guard)
         for (const { text } of result.checks) note?.(text)
         notify(prepared.target)

@@ -1,7 +1,7 @@
 import type { AssetInputSlot } from '../../shared/assetInputs'
 import type { StageDef } from '../../shared/stages'
 import {
-  MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, TILESET_MOTION_STAGE, WALL_FINISH_STAGE, materialCanvas, tileKindSettingsProblem,
+  MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, TILESET_MOTION_STAGE, WALL_FINISH_STAGE, tilesetDrawsPack, materialCanvas, tileKindSettingsProblem,
   tilesetCanvas, wallSlots, isBoxWall, BOX_WALL_MATERIAL_SLOT, DOOR_FINISH_STAGE, DOOR_LEAF_SLOT, DOOR_WALL_SLOT, doorCanvas, type TileKind, type TileKindSettings
 } from '../../shared/tileKinds'
 import { TOUCH } from '../stages/character'
@@ -55,14 +55,19 @@ function entry(kind: TileKind, id: string): TileKindStages {
         candidates: false, editable: kind !== 'wall' && kind !== 'door', autoNext: null, kindPanel: kind,
         ...(kind === 'wall' || kind === 'door' ? {} : { redoRunner: 'ai' })
       }
+      const pack = request.settings.kind === 'tileset' && asset.meta.nativeTiles && tilesetDrawsPack(request.settings.tileset)
+      const finishId = pack ? MATERIAL_FINISH_STAGE : id
       // M41 (m41-tile-motion.md 1-3): a moving tileset gets 06 움직임 after 05. Which of the two is sent is
       // `stageGraph`'s to say (06 only once it has a confirmed version).
       const moving = request.settings.kind === 'tileset' && request.settings.tileset?.motion === 'scroll'
       const motion: StageDef = {
-        id: TILESET_MOTION_STAGE, label: '움직임', branch: 'base', runner: 'script', inputs: [TILESET_FINISH_STAGE],
+        id: TILESET_MOTION_STAGE, label: '움직임', branch: 'base', runner: 'script', inputs: [finishId],
         candidates: false, editable: false, autoNext: null, kindPanel: 'tile-motion'
       }
-      return { kind, method: asset.meta.method, stages: [...base(kind), finish, ...(moving ? [motion] : [])], exportStage: moving ? TILESET_MOTION_STAGE : id }
+      const stages = pack && request.settings.kind === 'tileset' ? [{
+        ...finish, id: finishId, inputs: [], kindPanel: request.settings.tileset.view === 'quarter' ? 'tileset' as const : 'material' as const, redoRunner: undefined
+      }] : [...base(kind), finish]
+      return { kind, method: asset.meta.method, stages: [...stages, ...(moving ? [motion] : [])], exportStage: moving ? TILESET_MOTION_STAGE : finishId }
     },
     exportStage: () => id,
     assetInputs: (request) => tileInputSlots(request.settings)

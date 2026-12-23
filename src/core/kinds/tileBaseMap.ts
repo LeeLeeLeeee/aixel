@@ -1,5 +1,6 @@
 import { TILE_PACK_BASES } from '../../shared/tilePack'
 import { tilePackRoom } from './tilePack'
+import { quarterPartName, quarterRoom, quarterParts } from './quarterTiles'
 /**
  * W82 T3: 바탕과 장식 kept in the material's own folder (`basemap.json`). The four base tiles are the material's own
  * variants (its 마무리 frames: 변형 1 = 메인); this file adds the ratio, the seed, the pinned cells and the decoration
@@ -18,7 +19,7 @@ import { openLibrary } from '../library'
 import type { PixelDocument } from '../methods/pixel/document'
 import { decodePng, encodePng } from '../png'
 import { StageStore } from '../stage'
-import { readTileRequest } from '../stages/kinds'
+import { readTileDrawingRequest, readTileRequest } from '../stages/kinds'
 import { pngUrl } from '../stages/pictures'
 import { stageArtifactsOf } from '../stages/state'
 import { framePng } from './run'
@@ -98,15 +99,27 @@ async function decoPicturesOf(asset: AssetHandle, file: BaseMapFile, palette: Re
   return { decoPictures, decoPaletteProblems }
 }
 
-/** Null for an asset that is not a material. */
+/** Read a material map or the native tileset’s AI tile preview. */
 export async function readBaseMap(root: string, assetId: string): Promise<BaseMapView | null> {
   const asset = await openAsset(await openLibrary(root), assetId)
-  const request = await readTileRequest(asset)
+  const request = await readTileDrawingRequest(asset)
   if (request?.settings.kind !== 'material') return null
   const { variants, ids, from, palette, doc } = await variantsOf(asset)
   const details = doc?.finish?.kind === 'material' ? doc.finish.terrainPack : undefined
   let tilePack: BaseMapView['tilePack']
-  if (details && doc) {
+  if (doc?.finish?.kind === 'tileset') {
+    const native = (await readTileRequest(asset))?.settings
+    if (native?.kind === 'tileset' && native.tileset.view === 'quarter') {
+      const parts = await Promise.all(quarterParts(native.tileset).map(async id => ({
+        id, name: quarterPartName(id), bytes: await framePng(asset, doc, id)
+      })))
+      const images = new Map(parts.map(({ id, bytes }) => [id, decodePng(bytes)]))
+      const { checks = [] } = await stageArtifactsOf(asset, MATERIAL_FINISH_STAGE, doc) ?? {}
+      tilePack = { room: pngUrl(encodePng(quarterRoom(native.tileset, images))),
+        pictures: parts.map(({ id, name, bytes }) => ({ id, name, url: pngUrl(bytes) })),
+        notices: checks.filter(({ id }) => id.startsWith('tile-pack-')).map(({ text }) => text) }
+    }
+  } else if (details && doc) {
     const pictures = [
       ...TILE_PACK_BASES.flatMap(({ id, name }, index) => variants[index] ? [{ id, name, url: variants[index] }] : []),
       ...await Promise.all(details.pictures.map(async ({ id, name, picture }) => ({ id, name, url: pngUrl(await asset.blobs.get(picture)) })))

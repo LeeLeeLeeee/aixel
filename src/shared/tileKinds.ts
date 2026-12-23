@@ -104,6 +104,8 @@ export interface TilesetSettings {
 
 /** A material made from words first carries the settings of its future cover until the tileset is created. */
 export interface CoverPlan extends Pick<TilesetSettings, 'tileSize' | 'view' | 'layout' | 'motion'> {
+  journey?: 'ai-tile' | 'join-materials'
+  join?: { side: 'upper' | 'lower'; other: AssetInputChoice | string }
   name: string
   request: string
   gameId: string | null
@@ -586,6 +588,10 @@ function sameMaterial(a: TilesetMaterialChoice, b: TilesetSettings['lower']): bo
 /** M54: both sides are confirmed material assets, so the app joins them into the first 시안 instead of an AI drawing. */
 export function tilesetJoinsMaterials(tileset: Pick<TilesetSettings, 'upper' | 'lower'>): boolean {
   return tileset.upper.source === 'asset' && tileset.lower.source === 'asset'
+}
+
+export function tilesetDrawsPack(tileset: Pick<TilesetSettings, 'view' | 'lower'>): boolean {
+  return tileset.lower.source === 'empty' || tileset.view === 'quarter'
 }
 
 /**
