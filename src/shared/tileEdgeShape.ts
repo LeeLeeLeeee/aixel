@@ -529,30 +529,3 @@ export function brushCount(pixels: string | undefined): number {
   if (pixels) for (let i = 0; i < pixels.length; i++) if (pixels.charCodeAt(i) !== 46) n++
   return n
 }
-
-/**
- * Every pair of pieces that can touch (p's right side = q's left side, p's bottom = q's top: 64 + 64), and the pixels of
- * the shared rows that differ: `shapes` by material, `pictures` (RGBA) by alpha and by decoration (a picture pixel that
- * differs from `bases`, the same piece painted with no 테두리).
- */
-export function edgeSeams(shapes: Uint8Array[], size: number, pictures?: Uint8ClampedArray[], bases?: Uint8ClampedArray[]): { pairs: number; material: number; alpha: number; deco: number } {
-  const T = size
-  const out = { pairs: 0, material: 0, alpha: 0, deco: 0 }
-  const deco = pictures && bases ? pictures.map((pic, m) => Uint8Array.from({ length: T * T }, (_, i) =>
-    [0, 1, 2, 3].some((c) => pic[i * 4 + c] !== bases[m][i * 4 + c]) ? 1 : 0)) : null
-  for (let p = 0; p < 16; p++) for (let q = 0; q < 16; q++) {
-    const [, ptr, pbr, pbl] = corners(p), [qtl, qtr, , qbl] = corners(q)
-    const pairs: [number, number][][] = []
-    if (ptr === qtl && pbr === qbl) pairs.push(Array.from({ length: T }, (_, y) => [y * T + T - 1, y * T]))
-    if (pbl === qtl && pbr === qtr) pairs.push(Array.from({ length: T }, (_, x) => [(T - 1) * T + x, x]))
-    for (const pixels of pairs) {
-      out.pairs++
-      for (const [a, b] of pixels) {
-        if (shapes[p][a] !== shapes[q][b]) out.material++
-        if (pictures && pictures[p][a * 4 + 3] !== pictures[q][b * 4 + 3]) out.alpha++
-        if (deco && deco[p][a] !== deco[q][b]) out.deco++
-      }
-    }
-  }
-  return out
-}

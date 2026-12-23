@@ -14,7 +14,7 @@ import { StageStore } from '../../src/core/stage'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { EFFECT_VALUES_STAGE } from '../../src/shared/effects/editor'
 import {
-  DEFAULT_PATH_PLACEMENT, isCurvedTravel, parsePath, pathPointAt, pathScale, pathValue, placePathPoint, retimePath, reversePath,
+  DEFAULT_PATH_PLACEMENT, parsePath, pathPointAt, pathScale, pathValue, placePathPoint, retimePath, reversePath,
   travelFromPath, travelPointAt, type PathDraft, type TimedPath
 } from '../../src/shared/effects/paths'
 import { strokeCells } from '../../src/shared/effects/stroke'
@@ -285,12 +285,10 @@ describe('M33e 화면 계산', () => {
     expect(drafted.ok && parsePath({ ...drafted.draft, version: 1, id: 'path-x', revision: 1, createdAt: '2026-12-10T00:00:00.000Z' }).ok).toBe(true)
   })
 
-  it('날아감 길: 비행 거리와 시간, 시전 위치 기준 자리, 굽은 길 알림', () => {
+  it('날아감 길: 비행 거리와 시간, 시전 위치 기준 자리', () => {
     const arc = [{ x: 0, y: -10, tMs: 0 }, { x: 40, y: -30, tMs: 300 }, { x: 80, y: -10, tMs: 600 }]
     expect(travelFromPath(arc)).toEqual({ distance: 80, travelMs: 600 })
     expect(travelPointAt(arc, 300)).toEqual({ x: 40, y: -20 })
     expect(travelPointAt(arc, 300, true)).toEqual({ x: -40, y: -20 })
-    expect(isCurvedTravel(arc)).toBe(true)
-    expect(isCurvedTravel([{ x: 0, y: 0 }, { x: 40, y: 1 }, { x: 80, y: 0 }])).toBe(false)
   })
 })

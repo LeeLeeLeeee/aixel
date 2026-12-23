@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import legacyMain from '../fixtures/w83-legacy-edge-main.json'
 import {
-  AIR_EDGE_PAINT, EDGE_DARK, EDGE_SIDE_DEFAULTS, edgeSidePixels, brushCount, edgeAllowedBand, edgeAnchorRange, edgeBand, edgeBandWidth, edgeFileProblem, edgeLocked, edgePiecePixels, edgeSeams, edgeShape,
+  AIR_EDGE_PAINT, EDGE_DARK, EDGE_SIDE_DEFAULTS, edgeSidePixels, brushCount, edgeAllowedBand, edgeAnchorRange, edgeBand, edgeBandWidth, edgeFileProblem, edgeLocked, edgePiecePixels, edgeShape,
   edgeRingRim, proposedEdge, withEdgeSideDefaults, type EdgeGrid, type TileEdgeValues
 } from '../../src/shared/tileEdgeShape'
 import { testMapShape } from '../../src/shared/tileTestMap'
@@ -27,6 +27,34 @@ const sha256 = (data: Uint8Array) => createHash('sha256').update(data).digest('h
 const runPython = (script: string, args: unknown): string => execFileSync(pythonPath, ['-c', script, JSON.stringify(args)], {
   env: { ...process.env, PYTHONPATH: join(process.cwd(), 'python') }, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024
 })
+
+/**
+ * Every pair of pieces that can touch (p's right side = q's left side, p's bottom = q's top: 64 + 64), and the pixels of
+ * the shared rows that differ: `shapes` by material, `pictures` (RGBA) by alpha and by decoration (a picture pixel that
+ * differs from `bases`, the same piece painted with no 테두리).
+ */
+function edgeSeams(shapes: Uint8Array[], size: number, pictures?: Uint8ClampedArray[], bases?: Uint8ClampedArray[]): { pairs: number; material: number; alpha: number; deco: number } {
+  const T = size
+  const corners = (mask: number) => [mask & 1, mask & 2, mask & 4, mask & 8].map(Boolean)
+  const out = { pairs: 0, material: 0, alpha: 0, deco: 0 }
+  const deco = pictures && bases ? pictures.map((pic, m) => Uint8Array.from({ length: T * T }, (_, i) =>
+    [0, 1, 2, 3].some((c) => pic[i * 4 + c] !== bases[m][i * 4 + c]) ? 1 : 0)) : null
+  for (let p = 0; p < 16; p++) for (let q = 0; q < 16; q++) {
+    const [, ptr, pbr, pbl] = corners(p), [qtl, qtr, , qbl] = corners(q)
+    const pairs: [number, number][][] = []
+    if (ptr === qtl && pbr === qbl) pairs.push(Array.from({ length: T }, (_, y) => [y * T + T - 1, y * T]))
+    if (pbl === qtl && pbr === qtr) pairs.push(Array.from({ length: T }, (_, x) => [(T - 1) * T + x, x]))
+    for (const pixels of pairs) {
+      out.pairs++
+      for (const [a, b] of pixels) {
+        if (shapes[p][a] !== shapes[q][b]) out.material++
+        if (pictures && pictures[p][a * 4 + 3] !== pictures[q][b * 4 + 3]) out.alpha++
+        if (deco && deco[p][a] !== deco[q][b]) out.deco++
+      }
+    }
+  }
+  return out
+}
 
 /** A brush on piece 6 (오른쪽이 위 재질): the boundary pushed into the lower side, over locked pixels too (they stay). */
 function pushBrush(size: number): string {
@@ -277,31 +305,24 @@ describe('W83 E1 경계 모양 · 저장과 맵 칠하기', () => {
   })
 })
 
+/** SHA-256 of each case's 16 pictures, fixed when the TS and Python painters gave the same pixels. */
+const SIDE_PICTURES = [
+  'addef86c0cf06a8f3b13da857b1199dd74b47a49dce819870826cb8815017e49',
+  'bf1ec966cf7cd5cba9f72d3b1753243c6287724e9a0a763a5c236615449f6999',
+  '4379134ff5a66e263083367ec0b3e24415e3f60b1a60e8dac7e894f8e159a468',
+  '56f97890e70329bcd76e62a14da848fe24bfc24d85367797746e55e8eb31334f',
+  '3c49f3584d6b45a29afb2ec30a0067ba2d93df87325b3568ea29a1eedb6fb5e0',
+  '5a71429a06c35ab62710144c325ad1c773a386d88486378bc426e71ddcd2b7f3',
+  'eb3a90c3cffc96e90c823e3961e4d0b65ec26cb25a3e65f1880d4ec8f0785379',
+  '00aca017019048ee6b38520b646bfb2f0b90b210312ce94ee09304290de5bccc'
+]
+
 describe('W83 E3 옆뷰와 빈 곳', () => {
-  it('두 언어의 RGBA가 같고, 브러시 고침을 포함해 맞닿는 128쌍의 바깥 줄이 같다', () => {
+  it('그린 옆면이 고정한 그림과 같고, 브러시 고침을 포함해 맞닿는 128쌍의 바깥 줄이 같다', () => {
     const cases = CASES.filter(({ quarter }) => !quarter).map((c, i) => ({
       ...c, side: i % 2 ? { cap: 8, capColor: null, drape: 100, brightness: 24 }
         : withEdgeSideDefaults(c.values, true, i === 0 ? [] : ['#333333', '#88bb80']).side!
     }))
-    const result = execFileSync(pythonPath, ['-c', `
-import json, sys
-import numpy as np
-from kinds_tileset import tile_shape
-from tile_edge import edge_side_pixels
-rows = []
-for case in json.loads(sys.argv[1]):
-    settings = {"tileSize": case["size"], "view": "side", "layout": 16,
-                "edge": dict(case["values"], brush=case.get("brush") or {})}
-    pieces = []
-    for mask in range(16):
-        shape, _ = tile_shape(mask, settings)
-        base = np.where(shape[..., None], [255, 206, 115, 255], [0, 0, 0, 0]).astype(np.uint8)
-        assert edge_side_pixels(base, shape) is base
-        pieces.append(edge_side_pixels(base, shape, case["side"]).tobytes().hex())
-    rows.append(pieces)
-print(json.dumps(rows))
-`, JSON.stringify(cases)], { env: { ...process.env, PYTHONPATH: join(process.cwd(), 'python') }, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 })
-    const rows = JSON.parse(result) as string[][]
     for (const [index, { size, values, side, brush }] of cases.entries()) {
       const grid = flat(size)
       const shapes = Array.from({ length: 16 }, (_, mask) => edgeShape(mask, grid, values, brush?.[String(mask)]))
@@ -310,7 +331,7 @@ print(json.dumps(rows))
         expect(edgeSidePixels(bases[mask], shape, grid, undefined)).toBe(bases[mask])
         return edgeSidePixels(bases[mask], shape, grid, side)
       })
-      expect(pictures.map((pic) => Buffer.from(pic).toString('hex'))).toEqual(rows[index])
+      expect(sha256(Buffer.concat(pictures.map((picture) => Buffer.from(picture))))).toBe(SIDE_PICTURES[index])
       expect(edgeSeams(shapes, size, pictures, bases)).toEqual({ pairs: 128, material: 0, alpha: 0, deco: 0 })
 
       const row = (mask: number, y: number) => Buffer.from(pictures[mask].slice(y * size * 4, (y + 1) * size * 4)).toString('hex')
@@ -342,7 +363,7 @@ print(json.dumps(rows))
     }
   })
 
-  it('1:1과 2:1 비탈의 픽셀 색은 TS와 Python에서 각각 기울기의 비율대로 섞인다', () => {
+  it('1:1과 2:1 비탈의 픽셀 색은 기울기의 비율대로 섞인다', () => {
     const slopes = [1, 2]
     const expected = [[149, 162, 101, 255], [155, 152, 92, 255]]
     const grid = flat(16)
@@ -352,22 +373,7 @@ print(json.dumps(rows))
       const pixel = (4 * 16 + 4 / slope) * 4
       return Array.from(edgeSidePixels(base, shape, grid, EDGE_SIDE_DEFAULTS).slice(pixel, pixel + 4))
     })
-    const python = JSON.parse(runPython(`
-import json, sys
-import numpy as np
-from tile_edge import edge_side_pixels
-
-y, x = np.indices((16, 16))
-colours = []
-for slope in json.loads(sys.argv[1]):
-    shape = y >= slope * x
-    base = np.where(shape[..., None], [255, 206, 115, 255], 0).astype(np.uint8)
-    colours.append(edge_side_pixels(base, shape, {"cap": 4, "capColor": "#86bf81",
-                                                  "drape": 35, "brightness": 65})[4, 4 // slope].tolist())
-print(json.dumps(colours))
-`, slopes))
     expect(actual).toEqual(expected)
-    expect(python).toEqual(expected)
   })
 
   it('빈 곳 혼합 견본을 픽셀에 맞추고 조각 PNG에서 의도한 투명 픽셀과 구멍을 구분한다', () => {

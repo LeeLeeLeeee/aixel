@@ -19,7 +19,7 @@ import { modelBoneMap, modelPlan, type ModelRig } from '../../src/core/methods/p
 import type { RigSkeleton } from '../../src/core/methods/pixel/document'
 import { nearSides } from '../../src/core/stages/directionParts'
 import { blankImage, setPixel, type Rgba } from '../../src/core/png'
-import { poseKeys, templateForBody, type MannequinFit, type MannequinPose } from '../../src/shared/mannequin'
+import { poseKeys, type MannequinFit, type MannequinPose } from '../../src/shared/mannequin'
 import { defaultMotions, defaultPoseSet } from '../../src/shared/mannequinMotion'
 import { guideRgba, partMask, posedModel, projectJoints } from '../../src/shared/mannequinModel'
 import { bodyPlanFor } from '../../src/shared/bodyPlan'
@@ -81,7 +81,6 @@ const rigOf = (skeleton: RigSkeleton): ModelRig => ({ skeleton, parts: skeleton.
 function cases(): Record<string, string> {
   const out: Record<string, string> = {}
   for (const template of ['humanoid', 'quadruped'] as const) {
-    out[`${template}/templateForBody`] = hash(templateForBody(template === 'humanoid' ? 'biped' : 'quadruped'))
     // M11f added `mirror` to each key (its flip, the same signs as before); the fields M11a fixed are compared.
     out[`${template}/poseKeys`] = hash(poseKeys(bodyPlanFor({ template, templateVersion: 1 })).map(({ mirror: _mirror, ...key }) => key))
     out[`${template}/defaultPoseSet`] = hash(defaultPoseSet(template))

@@ -17,9 +17,9 @@ import { acceptPixelStage, confirmStage, createCharacter, openStage, prepareStag
 import { createModelMotion, takeModelVersion } from '../../src/core/stages/modelMotion'
 import { readMotion } from '../../src/core/stages/motions'
 import { pixelDocument } from '../../src/core/stages/pictures'
-import { readPinned } from '../../src/core/stages/state'
+import { graphLock, readPinned } from '../../src/core/stages/state'
 import { buildRigMotion, MODEL_MOTION_NOTICES } from '../../src/core/stages/rigMotion'
-import { acceptShortDraw, attachShortShapes, shortShapeId } from '../../src/core/stages/shortShapes'
+import { acceptShortDraw, attachShortIn, shortShapeId } from '../../src/core/stages/shortShapes'
 import { MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
 import { requirePrereqs } from '../testPrereqs'
@@ -107,12 +107,14 @@ describe.skipIf(!pythonPath)('새로 그릴 모양: 받기, 새 판, 손 배치 
     const first = await buildRigMotion({ asset, setup, document, plan: settings.plan as never, cuts: document.frames.map((f) => f.id), notices: MODEL_MOTION_NOTICES }, dir, options, null)
     await stage.replaceDraft(first.document, 'human', { inputs: [settings.source, settings.model!.mannequin], startedFrom: settings.source }, null)
     expect(settings.model!.shapes!.length).toBeGreaterThan(0)
-    await attachShortShapes(target, options)
+    await attachShapes()
   }, 600_000)
 
   afterAll(async () => {
     if (root) await rm(root, { recursive: true, force: true })
   })
+
+  const attachShapes = () => graphLock(asset, () => attachShortIn(asset, stage, options, { author: 'human', reason: '모양 붙이기' }))
 
   /** The run's document: one group shape with a cell painted, and a cut the run built to look at moved. */
   async function drawnByRun(draft: PixelDocument): Promise<{ document: PixelDocument; part: string; shapeId: string }> {
@@ -167,7 +169,7 @@ describe.skipIf(!pythonPath)('새로 그릴 모양: 받기, 새 판, 손 배치 
     const now = { shapeId: place.shapeId, x: place.x, y: place.y, z: place.z }
     await stage.applyEdit({ author: 'human', reason: '손 배치', baseHash: documentHash(draft), changes: setPlacement(draft, layer.id, cut, group.part, { before: now, after: { ...now, x: now.x + 2 } }) })
     const handX = now.x + 2
-    await expect(attachShortShapes(target, options)).rejects.toThrow('바뀐 새 모양이 없어')
+    await expect(attachShapes()).rejects.toThrow('바뀐 새 모양이 없어')
     expect(rigIn((await stage.readDraft()).document).frames[cut].find((p) => p.partId === group.part)!.x).toBe(handX)
 
     // A person redraws the group's shape: its other cuts are built again, the hand-placed cut stays with a note.
@@ -176,7 +178,7 @@ describe.skipIf(!pythonPath)('새로 그릴 모양: 받기, 새 판, 손 배치 
     const index = draft.layers.findIndex((l) => l.kind === 'rig-part')
     const shapes = rigIn(document).shapes
     await stage.saveEdit({ author: 'human', reason: '모양 손질', baseHash: documentHash(draft), changes: [{ type: 'value', path: ['layers', index, 'shapes'], before: rigIn(draft).shapes as never, after: shapes as never }] })
-    await attachShortShapes(target, options)
+    await attachShapes()
     const after = rigIn((await stage.readDraft()).document)
     expect(after.frames[cut].find((p) => p.partId === group.part)!.x).toBe(handX)
     expect((await readMotion(stage)).model!.cutNotes[cut].some((n) => n.startsWith('손으로 놓은 부위가 있어'))).toBe(true)

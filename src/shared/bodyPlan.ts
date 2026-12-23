@@ -563,15 +563,6 @@ export function sameBody(a: BodyPlanRef, b: BodyPlanRef): boolean {
   return one !== null && one === body(b)
 }
 
-/**
- * M11a 리뷰 3: why a motion or pose set made on `doc`'s plan cannot go on a model of `model`'s, or null. Until M11c
- * maps angles across plans (design 3-1), only the same id and version go together.
- */
-export function otherPlanProblem(doc: BodyPlanRef, model: BodyPlanRef): string | null {
-  if (samePlan(doc, model)) return null
-  return `이 동작은 ${bodyPlanName(doc)} 몸 틀이고 캐릭터 모형은 ${bodyPlanName(model)}입니다. 다른 몸 틀이나 판의 동작은 아직 옮기지 않습니다`
-}
-
 /** The part-rig bodies that name their plan by `partRig` (M10a), not `meta.bodyPlan`. */
 const RIG_PLANS: Record<string, string> = { biped: 'humanoid', quadruped: 'quadruped' }
 

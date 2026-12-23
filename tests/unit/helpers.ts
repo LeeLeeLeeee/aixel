@@ -6,9 +6,12 @@ import { afterEach } from 'vitest'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { createLibrary, libraryPaths, type Library } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
+import type { Grid } from '../../src/core/methods/pixel/tools'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 
 registerBuiltinMethods()
+
+export const blankGrid = (width: number, height: number): Grid => ({ width, height, cells: new Array<string | null>(width * height).fill(null) })
 
 interface TempScope {
   dirs: string[]

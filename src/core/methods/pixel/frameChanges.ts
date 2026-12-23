@@ -342,12 +342,6 @@ export function addTag(doc: PixelDocument, tag: { name: string; from: string; to
   return tagsChange(doc, [...doc.tags, { name, from: tag.from, to: tag.to, direction: 'forward', repeat }])
 }
 
-export function renameTag(doc: PixelDocument, name: string, next: string): EditChange[] {
-  const i = tagIndex(doc, name)
-  const checked = checkTagName(doc, next, i)
-  return tagsChange(doc, doc.tags.map((t, j) => (j === i ? { ...t, name: checked } : t)))
-}
-
 /** Name, range and repeat of one motion at once, as one change. */
 export function editTag(doc: PixelDocument, name: string, next: { name: string; from: string; to: string; repeat: number }): EditChange[] {
   const i = tagIndex(doc, name)

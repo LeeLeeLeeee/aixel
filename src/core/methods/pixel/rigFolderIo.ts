@@ -100,12 +100,6 @@ export function angleFromVariant(name: string): number | null {
   return match[1] === 'n' ? -value : value
 }
 
-/** The variant name the turned-shape builder gives an angle: 35.1 → `p035_1`. */
-export function variantForAngle(angle: number): string {
-  const tenths = Math.round(Math.abs(angle) * 10)
-  return `${angle < 0 ? 'n' : 'p'}${String(Math.floor(tenths / 10)).padStart(3, '0')}_${tenths % 10}`
-}
-
 /**
  * The shape a built variant was turned from when a pose attached it (Python names those `<angle>_<hex of
  * "__<part>.<variant>">`), else null. M10e: turns of a foreshortened shape are rebuilt when it is redrawn, and they

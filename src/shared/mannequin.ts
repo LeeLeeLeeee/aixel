@@ -215,11 +215,6 @@ export interface MannequinEdit {
   after: unknown
 }
 
-/** The template a part-rig body uses (`biped` → 사람형). `custom` has none. */
-export function templateForBody(body: string | undefined): MannequinTemplateId | null {
-  return body === 'biped' ? 'humanoid' : body === 'quadruped' ? 'quadruped' : null
-}
-
 export const ROOT_LABEL = '몸 전체'
 const POSITION_LABEL: Record<Axis, string> = { x: '왼쪽으로', y: '위로', z: '앞으로' }
 

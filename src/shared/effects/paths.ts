@@ -276,11 +276,3 @@ export function travelPointAt(points: readonly TimedPoint[], t: number, left = f
   const x = p.x - first.x
   return { x: left ? -x : x, y: p.y - first.y }
 }
-
-/** 곧게 날아가지 않는 길인지(시작과 끝을 잇는 선에서 2칸 넘게 벗어남). 게임 투사체는 곧게 날아가므로 칸에 알립니다. */
-export function isCurvedTravel(points: readonly PathPoint[]): boolean {
-  const a = points[0]
-  const b = points.at(-1)!
-  const length = Math.hypot(b.x - a.x, b.y - a.y) || 1
-  return points.some((p) => Math.abs((b.x - a.x) * (a.y - p.y) - (a.x - p.x) * (b.y - a.y)) / length > 2)
-}

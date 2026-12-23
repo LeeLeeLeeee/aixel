@@ -2,8 +2,8 @@ import { confirmMotionGroup, motionGroup, reviewMotionGroup } from '../core/stag
 import { poseSession } from '../core/stages/motionPose'
 import type { PoseAction } from '../shared/motionPose'
 import { app, BrowserWindow, dialog, ipcMain } from 'electron'
-import { createModelMotion, rebaseAnyMotion } from '../core/stages/modelMotion'
-import { chooseHandConflicts, confirmMotion, createMotion, discardMotionDraft, fixPolishPalette, keepMotionSource, keepPolishCut, listMotions, motionContext, openMotion, readMotion, saveMotionPlan } from '../core/stages/motions'
+import { rebaseAnyMotion } from '../core/stages/modelMotion'
+import { chooseHandConflicts, confirmMotion, discardMotionDraft, fixPolishPalette, keepMotionSource, keepPolishCut, listMotions, motionContext, openMotion, readMotion } from '../core/stages/motions'
 import { setGoal, setHeldArm } from '../core/stages/motionPick'
 import { widenPlan } from '../core/stages/planCanvas'
 import { readPlanRules, savePlannedCuts } from '../core/stages/plannedMotion'
@@ -12,7 +12,7 @@ import type { AiPlanCut } from '../shared/motionPlan'
 import type { CharacterGoal } from '../shared/characterTasks'
 import type { HeldArm } from '../shared/heldArm'
 import { importMotion, motionImportPreview, motionImportSources } from '../core/stages/motionImport'
-import { MOTIONS_IPC, type AixelMotionsApi, type ModelMotionRequest, type MotionPlan, type MotionRequest, type PickReplan, type StoredRedoDraft } from '../shared/motions'
+import { MOTIONS_IPC, type AixelMotionsApi, type PickReplan, type StoredRedoDraft } from '../shared/motions'
 import type { RunWorker } from '../shared/runs'
 import type { StageTarget } from '../shared/stages'
 import { motionActions } from './motionActions'
@@ -91,8 +91,6 @@ export function registerMotionsIpc(): void {
   ipcMain.handle(MOTIONS_IPC.setGoal, (_event, target: Omit<StageTarget, 'stageId'>, goal: CharacterGoal) => setGoal(target, goal))
   ipcMain.handle(MOTIONS_IPC.heldArm, (_event, target: Omit<StageTarget, 'stageId'>, arm: HeldArm) => setHeldArm(target, arm))
   ipcMain.handle(MOTIONS_IPC.open, (_event, target: StageTarget) => openMotion(target))
-  ipcMain.handle(MOTIONS_IPC.create, (_event, target: Omit<StageTarget, 'stageId'>, request: MotionRequest) => createMotion(target, request))
-  ipcMain.handle(MOTIONS_IPC.plan, (_event, target: StageTarget, plan: MotionPlan) => withMotionActions(saveMotionPlan(target, plan)))
   ipcMain.handle(MOTIONS_IPC.rebase, async (_event, target: StageTarget) => withMotionActions(rebaseAnyMotion(target, await python())))
   ipcMain.handle(MOTIONS_IPC.group, (_event, target: StageTarget) => motionGroup(target, runService()))
   ipcMain.handle(MOTIONS_IPC.reviewGroup, (_event, target: StageTarget, hash: string, worker: RunWorker) =>
@@ -107,8 +105,6 @@ export function registerMotionsIpc(): void {
   ipcMain.handle(MOTIONS_IPC.confirm, (_event, target: StageTarget, hash: string, leavePictureIssues?: boolean, reason?: unknown) => confirmMotion(target, hash, leavePictureIssues === true, typeof reason === 'string' ? reason : ''))
   ipcMain.handle(MOTIONS_IPC.pose, async (_event, target: Omit<StageTarget, 'stageId'>, action: PoseAction) =>
     poseSession(target, action, await python()))
-  ipcMain.handle(MOTIONS_IPC.fromModel, async (_event, target: Omit<StageTarget, 'stageId'>, request: ModelMotionRequest) =>
-    withMotionActions(createModelMotion(target, request, await python())))
   // 「그래도 짓기」 is a person's choice on the app screen: only this handler calls it (no AI tool, no CLI command).
   ipcMain.handle(MOTIONS_IPC.buildPastReview, async (event, target: StageTarget, runId: string, seenDraftHash: string | null, skipCutCleanup?: boolean) =>
     withMotionActions(buildPastMotionReview(target, { runId, seenDraftHash, skipCutCleanup }, await python(), (phase) => {

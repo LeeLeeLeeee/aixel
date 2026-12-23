@@ -256,15 +256,8 @@ export async function keepBoundaryMoves(cut: PixelDocument, baseline: PixelDocum
   return { kept, unkeptMoves }
 }
 
-/** Replays covered paint from front to back, so each cell is still covered after any edits in front of it. */
-export async function keepHiddenPartEdits(cut: PixelDocument, edits: HiddenPartEdit[], ctx: MethodContext): Promise<
-  { document: PixelDocument; unkept: [] } | { document: null; unkept: HiddenPartEdit[] }
-> {
-  const { document, unkept } = await keepSomeHiddenPartEdits(cut, edits, ctx)
-  return document && !unkept.length ? { document, unkept: [] } : { document: null, unkept }
-}
-
 /**
+ * Replays covered paint from front to back, so each cell is still covered after any edits in front of it.
  * W74 C2 리뷰 1: the cut with every hidden edit that could move, and the ones that could not. `document` is null only
  * when the cut has no rig layer to paint.
  */

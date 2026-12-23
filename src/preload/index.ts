@@ -282,8 +282,6 @@ const motionsApi: AixelMotionsApi = {
   importFrames: (target, request) => ipcRenderer.invoke(MOTIONS_IPC.importFrames, target, request),
   list: (target) => ipcRenderer.invoke(MOTIONS_IPC.list, target),
   open: (target) => ipcRenderer.invoke(MOTIONS_IPC.open, target),
-  create: (target, request) => ipcRenderer.invoke(MOTIONS_IPC.create, target, request),
-  plan: (target, plan) => ipcRenderer.invoke(MOTIONS_IPC.plan, target, plan),
   rebase: (target) => ipcRenderer.invoke(MOTIONS_IPC.rebase, target),
   keep: (target) => ipcRenderer.invoke(MOTIONS_IPC.keep, target),
   group: target => ipcRenderer.invoke(MOTIONS_IPC.group, target),
@@ -293,7 +291,6 @@ const motionsApi: AixelMotionsApi = {
   keepCut: (target, id, hash, stamp) => ipcRenderer.invoke(MOTIONS_IPC.keepCut, target, id, hash, stamp),
   confirm: (target, hash, leavePictureIssues, reason) => ipcRenderer.invoke(MOTIONS_IPC.confirm, target, hash, leavePictureIssues, reason),
   pose: (target, action) => ipcRenderer.invoke(MOTIONS_IPC.pose, target, action),
-  fromModel: (target, request) => ipcRenderer.invoke(MOTIONS_IPC.fromModel, target, request),
   buildPastReview: async (target, runId, seenDraftHash, skipCutCleanup, onProgress) => {
     const channel = MOTIONS_IPC.buildPastReviewProgress
     const handler = (_event: Electron.IpcRendererEvent, stage: StageTarget, reviewedRunId: string, phase: string): void => {

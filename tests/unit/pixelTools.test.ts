@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import {
-  blankGrid,
   clearOutside,
   copyRect,
   fillRect,
@@ -18,6 +17,7 @@ import {
   withEdits,
   type Grid
 } from '../../src/core/methods/pixel/tools'
+import { blankGrid } from './helpers'
 
 const A = '#14121a'
 const B = '#c0602e'
@@ -99,7 +99,6 @@ describe('pixel tools', () => {
     expect(nearestColor('#96a662', ['#14121a', '#8ea26a', '#e8c45a'])).toBe('#8ea26a')
     expect(normalizeHex('FA0')).toBe('#ffaa00')
     expect(normalizeHex('#12345g')).toBeNull()
-    expect(blankGrid(2, 1).cells).toEqual([null, null])
   })
 
   it('paints from the frontmost opaque underlay, matching the palette and skipping transparent cells', () => {

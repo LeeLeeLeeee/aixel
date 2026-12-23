@@ -4,7 +4,7 @@ import type { EditChange } from '../../src/core/edits'
 import { importPicture } from '../../src/core/importPicture'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import {
-  addFrame, addTag, changedCuts, deleteFrame, duplicateFrame, moveFrame, renameTag, restoreCut, setFrameDuration, setFrameDurations, tagsOf
+  addFrame, addTag, changedCuts, deleteFrame, duplicateFrame, editTag, moveFrame, restoreCut, setFrameDuration, setFrameDurations, tagsOf
 } from '../../src/core/methods/pixel/frameChanges'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
@@ -98,7 +98,7 @@ describe('frame changes', () => {
     expect(doc.tags[0]).toMatchObject({ from: 'f1', to: 'f1' })
     expect(() => addTag(doc, { name: '걷기', from: 'f1', to: 'f1' })).toThrow('같은 이름')
     expect(() => addTag(doc, { name: '뛰기', from: second, to: 'f1' })).toThrow('뒤에')
-    doc = await edit(stage, (d) => renameTag(d, '걷기', '서 있기'))
+    doc = await edit(stage, (d) => editTag(d, '걷기', { name: '서 있기', from: 'f1', to: 'f1', repeat: 0 }))
     expect(doc.tags.map((t) => t.name)).toEqual(['서 있기'])
     doc = await edit(stage, (d) => addTag(d, { name: '한 컷', from: second, to: second }))
     doc = await edit(stage, (d) => deleteFrame(d, second))

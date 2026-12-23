@@ -85,10 +85,6 @@ interface PictureRunOptions {
   grace?: number
 }
 
-export function runPictureReview(choice: RunChoice, cwd: string, signal: AbortSignal, reviewTimeoutSeconds: number, output?: (line: string) => void): CleanupJudge {
-  return pictureRun(choice, cwd, { signal, reviewTimeoutSeconds, output }, false)
-}
-
 export function codexCleanupJudge(choice: Omit<RunChoice, 'tool'>, cwd: string, options: PictureRunOptions = {}): CleanupJudge {
   return pictureRun({ ...choice, tool: 'codex' }, cwd, options, false)
 }

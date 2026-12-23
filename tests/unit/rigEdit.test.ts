@@ -27,7 +27,7 @@ import { rigCheck } from '../../src/core/stages/rigStages'
 import { compareRigRedraw, redrawRigPicture, takeRigRedraw } from '../../src/core/stages/rigRedraw'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import type { PreparedStageRun } from '../../src/core/stages/runs'
-import { countPartEdits, keepHiddenPartEdits, keepSomeHiddenPartEdits } from '../../src/core/stages/partEdits'
+import { countPartEdits, keepSomeHiddenPartEdits } from '../../src/core/stages/partEdits'
 import { inspectDrawnCuts, type RigMotionBuild } from '../../src/core/stages/rigMotion'
 import { confirmMotion, createMotion, openMotion, readMotion, readRigMotionChecks, recordMotionReview, recordRigMotionChecks, settingsPath } from '../../src/core/stages/motions'
 import { writeJsonAtomic } from '../../src/core/fsx'
@@ -75,7 +75,7 @@ const PARTS = {
   arm_near_up: { at: [2, 2] as [number, number], rows: ['3', '3'] }
 }
 
-it('옮겨진 부위 자르기 상자에서도 같은 그림 칸을 쓰고, 드러난 칸이 있으면 유지 결과를 돌려주지 않는다', async () => {
+it('옮겨진 부위 자르기 상자에서도 같은 그림 칸을 쓰고, 드러난 칸은 유지하지 못한 칸으로 돌려준다', async () => {
   const { stage } = await rigAsset('06-parts', 'biped')
   const { document } = await stage.readDraft()
   const context = { blobs: stage.asset.blobs }
@@ -85,8 +85,8 @@ it('옮겨진 부위 자르기 상자에서도 같은 그림 칸을 쓰고, 드�
   const cut = { ...document, layers: [layer] }
   const hidden = { partId: 'torso', x: 2, y: 2, before: DARK, after: RED }
   const exposed = { ...hidden, y: 3 }
-  expect(await keepHiddenPartEdits(cut, [hidden, exposed], context)).toEqual({ document: null, unkept: [exposed] })
-  const kept = await keepHiddenPartEdits(cut, [hidden], context)
+  const kept = await keepSomeHiddenPartEdits(cut, [hidden, exposed], context)
+  expect(kept.unkept).toEqual([exposed])
   const keptLayer = kept.document?.layers[0]
   if (keptLayer?.kind !== 'rig-part') throw new Error('가려진 칸을 유지하지 못했습니다')
   const shape = keptLayer.shapes.find(({ partId }) => partId === 'torso')!

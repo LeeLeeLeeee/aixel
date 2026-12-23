@@ -8,7 +8,7 @@ import { listMannequinLibrary, startMotion } from '../../src/core/mannequinLibra
 import { initialFit } from '../../src/core/methods/pixel/mannequin'
 import { motionForBody } from '../../src/shared/bodyMotion'
 import { blankImage } from '../../src/core/png'
-import { bodyPlanIds, bodyPlanName, otherPlanProblem, readBodyPlan, registerBodyPlans } from '../../src/shared/bodyPlan'
+import { bodyPlanIds, bodyPlanName, readBodyPlan, registerBodyPlans } from '../../src/shared/bodyPlan'
 import { defaultMotions, defaultPoseSet, DEFAULT_POSE_PLANS, type MotionDoc } from '../../src/shared/mannequinMotion'
 
 // M11a 리뷰(codex-b-2) 네 건: 기본 자세 없는 몸, 새 몸 기본 동작, 다른 판끼리 동작, 옛 문서의 판 이름.
@@ -44,10 +44,7 @@ describe('M11a 리뷰 고침', () => {
     const v1 = readBodyPlan({ ...structuredClone(fishRaw()), id: 'review-fish', version: 1, label: '시험 물고기' }, 'v1')
     const v2 = readBodyPlan({ ...structuredClone(fishRaw()), id: 'review-fish', version: 2, label: '시험 물고기' }, 'v2')
     registerBodyPlans([v1, v2])
-    const a = { template: 'review-fish', templateVersion: 1 }
     const b = { template: 'review-fish', templateVersion: 2 }
-    expect(otherPlanProblem(a, a)).toBeNull()
-    expect(otherPlanProblem(a, b)).toBe('이 동작은 시험 물고기 1판 몸 틀이고 캐릭터 모형은 시험 물고기 2판입니다. 다른 몸 틀이나 판의 동작은 아직 옮기지 않습니다')
     const fit = { ...initialFit(b, { azimuth: 270, elevation: 0 }, blankImage(64, 64)), rest: {} }
     const motion: MotionDoc = { kind: 'motion', name: '헤엄', template: 'review-fish', templateVersion: 1, loop: true, travel: 0, hit: null, cuts: [{ id: 'c1', label: '', ms: 100 }], keys: { c1: { pose: {}, ease: 'step' } } }
     expect(motionForBody(motion, fit)).toMatchObject({ ...b, keys: motion.keys })

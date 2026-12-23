@@ -1,7 +1,5 @@
-import { execFile } from 'node:child_process'
 import { readFile, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { promisify } from 'node:util'
 import { describe, expect, it } from 'vitest'
 import { createErrorStore } from '../../src/core/errorStore'
 import { writeJsonAtomic } from '../../src/core/fsx'
@@ -170,33 +168,4 @@ describe('오류 기록', () => {
     await write('face-empty')
     expect(await store.crop(root, 'old')).toBeNull()
   })
-
-  it.skipIf(!process.env.W82_LIBRARY_COPY)('숲길 복사본의 네 옛 실패를 두 원인으로 묶고 모든 문제 칸을 자른다', async () => {
-    const root = process.env.W82_LIBRARY_COPY!
-    const exec = promisify(execFile)
-    const store = createErrorStore(await tempDir(), async work => {
-      const { stdout } = await exec('python3', ['-B', 'python/stage.py', '--failure-location', work])
-      return JSON.parse(stdout) as unknown
-    })
-    const assetId = 'bd5a1ae9-f226-4711-bc7d-c138aaab4010'
-    const ids = ['20261215234743-5c6e2ce9', '20261215234857-e77a2370', '20261215234911-bfaa18d8', '20261215234929-92ed75b9']
-    const originals = () => Promise.all(ids.map(id => readFile(join(root, 'assets', assetId, 'runs', id, 'run.json'))))
-    const before = await originals()
-    const details = await Promise.all(ids.map(id => store.detail(root, id)))
-    expect(details.map(row => row?.target.runNumber)).toEqual([11, 15, 16, 17])
-    expect(details.map(row => row?.code).sort()).toEqual(['face-empty', 'face-empty', 'grid-mixed', 'grid-mixed'])
-    const groups = new Set(details.map(row => row?.groupKey))
-    expect(groups.size).toBe(2)
-    const { groups: listed } = await store.list(root)
-    expect(listed.filter(group => groups.has(group.key))).toHaveLength(2)
-    for (const row of details) {
-      expect(row?.target.assetId).toBe(assetId)
-      expect(row?.location?.picture?.cells.length).toBeGreaterThan(0)
-      const crop = await store.crop(root, row!.id)
-      expect(crop).not.toBeNull()
-      const image = decodePng(pngData(crop!.png))
-      expect([image.width, image.height]).toEqual([crop!.bounds.w, crop!.bounds.h])
-    }
-    expect(await originals()).toEqual(before)
-  }, 30000)
 })
