@@ -226,7 +226,7 @@ export function WorkspaceFrame(props: CharacterNavigation & {
         <RunLoginButton run={p.todo?.run} />
         {p.next?.ai ? <RunButton pick={p.next.ai} className="ws-next" label={p.next.label} disabled={!!p.next.disabledWhy}
           title={p.next.disabledWhy ?? undefined} onClick={p.next.run} /> : p.next ? (
-          <button type="button" className="ws-next" disabled={!!p.next.disabledWhy} title={p.next.disabledWhy ?? undefined} onClick={p.next.run}>
+          <button type="button" className="ws-next" data-command={p.next.id} disabled={!!p.next.disabledWhy} title={p.next.disabledWhy ?? undefined} onClick={p.next.run}>
             {p.next.label}
           </button>
         ) : <span className="ws-next-space" />}

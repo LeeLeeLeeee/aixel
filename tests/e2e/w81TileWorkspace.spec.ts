@@ -1080,8 +1080,7 @@ for (const { label, layout, motion, lower } of [
 // different off-center pixel so swapped pieces and incorrect mirroring are visible.
 function w93WallPicture(wall: FrontWallSettings) {
   const { width, height, boxes } = wallSlots(wall)
-  const scale = 3
-  const image = blankImage(width * scale, height * scale)
+  const image = blankImage(width, height)
   const rise = (wall.frontHeight - 1) * 16
   const pieceHeight = 16 + rise
   for (const [i, [left, top]] of boxes.entries()) {
@@ -1089,9 +1088,7 @@ function w93WallPicture(wall: FrontWallSettings) {
     const start = raised ? 0 : rise
     for (let y = start; y < pieceHeight; y++) for (let x = 0; x < 16; x++) {
       const color = x === i + 1 && y === rise + 8 ? colors[1] : !raised || y < 5 ? colors[0] : colors[2]
-      for (let dy = 0; dy < scale; dy++) for (let dx = 0; dx < scale; dx++) {
-        setPixel(image, (left + x) * scale + dx, (top + y) * scale + dy, color)
-      }
+      setPixel(image, left + x, top + y, color)
     }
   }
   return encodePng(image)
@@ -1188,7 +1185,7 @@ test('W93 · 위에서 본 벽의 두 높이를 확정하고 문틀과 게임 �
     await button(page, '라이브러리').click()
 
     for (const { asset, wall, name, designFile } of pictures) {
-      await fake.setPlan({ designFile })
+      await fake.setPlan({ designFiles: [designFile, designFile, designFile] })
       await button(page, name).click()
       await button(page, '시안 받기').click()
       await button(page, '시안 1').click()
