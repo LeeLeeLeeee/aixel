@@ -10,6 +10,7 @@ import { LayeredEffectsWorkspace } from '../workspace/effects/LayeredEffectsWork
 import { LayeredSendDialog } from '../layers/LayeredSendDialog'
 import { KindWorkspace, useItemAnchor } from '../workspace/assets/KindWorkspace'
 import { PosesWorkspace } from '../workspace/assets/PosesWorkspace'
+import { PropStatesStrip, PropStatesWorkspace } from '../workspace/assets/PropStatesWorkspace'
 import { PropTouchWorkspace } from '../workspace/assets/PropTouchWorkspace'
 import { StageWorkspace, stageWorkspaceTasks, type StageWorkspaceProps } from '../workspace/assets/StageWorkspace'
 import { LayersStage } from './LayersStage'
@@ -34,7 +35,7 @@ import type { CellPoint, InputVersionRef, PartEditCounts, StageGraph, StageResul
 import { ModelNextActions } from '../mannequin/ModelNextActions'
 import { partLabel } from '../../core/methods/pixel/rigNames'
 import { bodyPartNames } from '../../shared/bodyWords'
-import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
+import { RunButton, RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { useDiffCells, useImageSize, usePaintedPreview, type PaintCell } from '../common/images'
 import { OpacityControl } from '../common/OpacityControl'
 import { TopBar, useAssetRuns } from '../common/TopBar'
@@ -71,7 +72,7 @@ import { TileWorkspace } from '../workspace/TileWorkspace'
 import { REBUILD_WEIGHTS_KEPT, REBUILD_WEIGHTS_LOST } from '../workspace/tiles/TilesetVariants'
 import type { EdgeRunControl } from '../workspace/tiles/EdgePiecesScreen'
 import { openErrorOccurrence } from '../errors/errorNavigation'
-import { editedSinceFailure, openSettingsOnArrival } from '../workspace/place'
+import { editedSinceFailure, openSettingsOnArrival, placeOf, rememberPlace } from '../workspace/place'
 import type { RunTileRepairRequest } from '../../shared/runs'
 import type { CharacterNavigation, WorkspaceCommand } from '../workspace/contract'
 import { TileMotionCard, TileMotionSetting } from './TileMotionCard'
@@ -82,7 +83,7 @@ import { coverPlanOf, makeCover } from '../library/coverFirst'
 import { TileCard } from './TileCard'
 import { defaultPaintRun, PaintScriptCard } from './PaintScriptCard'
 import { AssetInputsCard } from './AssetInputsCard'
-import { EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE, KIND_CARDS, KIND_JUDGED_STAGES } from '../../shared/kinds'
+import { EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE, KIND_CARDS, KIND_JUDGED_STAGES, PROP_FINISH_STAGE, PROP_STATES_STAGE, type PropState } from '../../shared/kinds'
 import { propFinishChanges } from '../../shared/propFinish'
 import { StateChip } from './StateChip'
 import { NextAction, WorkerLine } from './NextAction'
@@ -458,7 +459,13 @@ export function StageBody(p: BodyProps): React.JSX.Element {
 
   // M20 16: a stage the app's script runs (픽셀, 정리) changes nothing on a reason alone, so 다시 요청 starts at 처음부터 다시.
   const baseKind: RedoForm['kind'] = stage.def.runner === 'script' ? 'restart' : 'reason'
-  const [form, setForm] = useState<RedoForm>(p.cuts?.length ? { ...EMPTY_FORM, kind: 'cuts', cuts: p.cuts } : { ...EMPTY_FORM, kind: baseKind })
+  const [typedForm, setForm] = useState<RedoForm>(p.cuts?.length ? { ...EMPTY_FORM, kind: 'cuts', cuts: p.cuts } : { ...EMPTY_FORM, kind: baseKind })
+  // W160: 06 상태 always works on one state: the one picked here, else the one shown last, else the first.
+  const propStates = stage.kindPanel?.propStates
+  const stateCells = stage.def.id === PROP_STATES_STAGE ? propStates?.cells.filter(({ frameId }) => frameId) ?? [] : []
+  const stateCell = stateCells.find(({ frameId }) => typedForm.cuts.includes(frameId!)) ??
+    stateCells.find(({ state }) => state === placeOf(root, assetId, PROP_STATES_STAGE)?.propState) ?? stateCells[0]
+  const form: RedoForm = stateCell ? { ...typedForm, kind: 'cuts', cuts: [stateCell.frameId!] } : typedForm
   const failedRedo = (inspect || directionsWorkspace) && stopped?.state === 'failed' && stopped.task.kind === 'redo'
     ? stopped.task.redo : null
   useEffect(() => {
@@ -485,7 +492,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     .map((item) => item.worker.type === 'cli' ? item.worker.choice : null)[0] ?? null
   // M12e: agy draws new pictures only: 01 시안 (with 둘 다), 07 방향, and a kind's frame or pose sheet.
   const pickedWorker = useRunChoice(stage.def.candidates && !paintDesign ? 'pair'
-    : [DIRECTIONS_STAGE, '04-frames', '06-poses'].includes(stage.def.id) ? 'pick' : 'none', lastChoice)
+    : [DIRECTIONS_STAGE, '04-frames', '06-poses', PROP_STATES_STAGE].includes(stage.def.id) ? 'pick' : 'none', lastChoice)
   const backdrop = useCanvasBackground()
   const [compareMode, setCompareMode] = useState<CompareMode>('wipe')
   const [showDiff, setShowDiff] = useState(false)
@@ -1015,7 +1022,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       // Confirming 07 lists one 08 stage per drawn direction; 06 opens 「부위로 몸 틀 초안 만들기」 and the 모형 may name
       // the character's plan (M12d 이어서: the 06 card stayed at 「06 부위를 확정하면」 until the asset was opened again).
       // M41: the first 06 움직임 version makes 06 the stage the bundle is sent from.
-      if (result.ok && (directionStage || partsStage || traits.mannequin || stage.def.id === TILESET_MOTION_STAGE)) p.onGraphChanged()
+      if (result.ok && (directionStage || partsStage || traits.mannequin || stage.def.id === TILESET_MOTION_STAGE || stage.def.id === PROP_STATES_STAGE)) p.onGraphChanged()
       if (result.ok && traits.touch && stages.some((s) => s.def.id === MANNEQUIN_STAGE)) await fitModel()
     } finally {
       p.setBusy(false)
@@ -1376,7 +1383,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     }
     if (waiting && result && result.afterPreview && !painting) {
       // M26 C 리뷰 1: an existing draft is what accepting replaces, so it is the left picture unless 01 is picked.
-      const draftPreview = reviewDesign && showReviewDesign ? null : stage.draft?.preview
+      const draftPreview = stateCell ? result.beforePreview : reviewDesign && showReviewDesign ? null : stage.draft?.preview
       const before = draftPreview ?? reviewInputPreview ?? result.beforePreview ?? null
       const beforeLabel = draftPreview ? reviewDraftLabel : scriptWaiting ? reviewDesignLabel : 'AI가 받은 그림'
       const afterLabel = scriptWaiting ? '스크립트 결과' :
@@ -2206,7 +2213,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
 
   const kindPanel = stage.kindPanel
   const finishValue = kindPanel?.finish
-  const kindFinish = kindPanel?.panel === 'item' || kindPanel?.panel === 'prop' || poseStage
+  const kindFinish = kindPanel?.panel === 'item' || kindPanel?.panel === 'prop' || kindPanel?.panel === 'states' || poseStage
   const propLayers = kindPanel?.layered?.kind === 'prop' ? kindPanel.layered : null
   const paintWork = paintRefine || (traits.paint && !!stage.methodScript)
   if (!p.classic && (kindFinish || propLayers || stage.propCanvas || paintWork || sceneRenderStage)) {
@@ -2267,7 +2274,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       checked: !!stage.checks,
       onCheck: ({ id }) => checks.select(checks.selected === id ? null : id),
       note: sendError?.version === sendable?.version && sendError ? withGenerationNotice(sendError.text, generationNotice) : shownMessage,
-      settings, settingsLabel: sceneRenderStage ? '렌더 설정' : poseStage ? '자세 설정' : kindFinish ? '마무리 설정' : '설정',
+      settings, settingsLabel: sceneRenderStage ? '렌더 설정' : poseStage ? '자세 설정' : stateCell ? '상태 설정' : kindFinish ? '마무리 설정' : '설정',
       viewMenu: p.onClassic ? [{ id: 'classic', label: '단계 화면', run: () => p.onClassic?.(stage.def.id) }] : undefined
     }
     const propSize = kindPanel?.panel === 'prop' ? stages.find(({ propCanvas }) => !!propCanvas)?.propCanvas?.size : undefined
@@ -2285,10 +2292,33 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     const plainCanvas = <div className="f3-stage-canvas">{propLayers ? <LayersStage target={target} stage={stage} view={propLayers}
             seenHash={draftHash ?? null} busy={p.busy} onApply={(reply) => p.applyStage(reply, stage.def.id)}
             onEditPaint={openEditor} onEditBase={() => openEditor()} /> : picture}</div>
+    const showState = (state: PropState): void => {
+      rememberPlace(root, { ...placeOf(root, assetId, PROP_STATES_STAGE), assetId, stageId: PROP_STATES_STAGE, propState: state })
+      const frameId = propStates?.cells.find((cell) => cell.state === state)?.frameId
+      if (stage.def.id !== PROP_STATES_STAGE) p.onStage(PROP_STATES_STAGE)
+      else setForm((current) => ({ ...current, cuts: frameId ? [frameId] : [] }))
+    }
+    const changeState = async (state: PropState, picture: 'present' | { png: string } | null): Promise<void> => {
+      p.setBusy(true)
+      try {
+        const seen = stages.find(({ def }) => def.id === PROP_STATES_STAGE)?.draft?.documentHash ?? null
+        const reply = await window.aixelStages.setPropState({ root, assetId }, state, picture, seen)
+        if (!reply.ok) return p.setMessage(reply.error)
+        p.setMessage(null)
+        p.onGraphChanged()
+        if (picture) showState(state)
+        else if (stateCells.length === 1) p.onStage(PROP_FINISH_STAGE)
+      } finally {
+        p.setBusy(false)
+      }
+    }
+    const stateWhy = propStates?.why ?? stage.heldWhy ?? rigBusyWhy ?? busyWhy
+    const strip = propStates && <PropStatesStrip view={propStates} selected={stateCell?.state ?? null} why={stateWhy}
+      onPresent={stateCell ? () => p.onStage(PROP_FINISH_STAGE) : null} onShow={showState} onPicture={(state, picture) => void changeState(state, picture)} setMessage={p.setMessage} />
     const content = kindPanel && (finishValue?.kind === 'item' || finishValue?.kind === 'prop') && size && shownPreview && !waiting && !upstreamShown
       ? <KindWorkspace key={stage.def.id} {...frame} bar={gamePicker}
         target={target} finish={finishValue} view={kindPanel} size={size} src={shownPreview} edit={workspaceFinishEditing}
-        legacyAnchor={itemAnchor.point}
+        legacyAnchor={itemAnchor.point} timeline={strip}
         propSize={propSize} onSize={propSize ? () => {
           openSettingsOnArrival(root, assetId, '04-touch')
           p.onStage('04-touch')
@@ -2296,6 +2326,13 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       : kindPanel?.poseCuts && finishValue?.kind === 'poses' && size && !waiting && !upstreamShown && !painting
       ? <PosesWorkspace key={stage.def.id} {...frame} finish={finishValue} view={kindPanel} size={size} edit={stage.draft ? finishEditing : null}
         bar={onEditor && <button type="button" className="ws-btn" disabled={p.busy || !!editWhy} onClick={() => openEditor()}>{editLabel}</button>} />
+      : propStates && stateCell && size && !waiting && !upstreamShown
+      ? <PropStatesWorkspace key={stage.def.id} {...frame} timeline={strip} view={propStates} cell={stateCell} size={size} why={stateWhy}
+        problems={(stage.checks?.checks ?? []).filter(({ ok, frameId }) => !ok && frameId === stateCell.frameId)}
+        draw={<RunButton pick={pickedWorker} className="ws-btn" label="그리기" generations={1} disabled={p.busy || sendWhy !== null}
+          title={sendWhy ?? undefined} onClick={() => void send()} />}
+        editWhy={busyWhy ?? editWhy} onEdit={() => p.onEditor(stage.def.id, graph.method, undefined, { frameId: stateCell.frameId! }, true)}
+        onPicture={(picture) => void changeState(stateCell.state, picture)} setMessage={p.setMessage} />
       : scenePlayer ? renderScene(frame)
         : stage.propCanvas
           ? <PropTouchWorkspace key={stage.def.id} {...frame} bar={plainBar} canvas={plainCanvas} target={target} view={stage.propCanvas}

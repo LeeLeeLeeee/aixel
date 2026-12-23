@@ -17,7 +17,7 @@ import type { AssetInputChoice } from '../shared/assetInputs'
 import { TILESET_FINISH_STAGE } from '../shared/tileKinds'
 import { findMotions, oldBaseMotions } from './stages/motions'
 import type { StageId } from '../shared/stages'
-import { KIND_STAGE_LABELS } from '../shared/kinds'
+import { KIND_STAGE_LABELS, PROP_STATES_STAGE } from '../shared/kinds'
 import { DIRECTION_WORDS, RIG_STAGE_LABELS } from '../shared/rig'
 import { TILE_KIND_STAGE_LABELS } from '../shared/tileKinds'
 import type { MigrationHold } from '../shared/migration'
@@ -150,7 +150,9 @@ async function summarize(lib: Library, assetId: string, include: (id: string, la
       const hasDraft = await stage.hasDraft()
       const draft = hasDraft ? await stage.readDraft() : null
       const latest = await stage.latestVersion()
-      const shown = draft?.document ?? latest?.document ?? await earlierPicture(asset, exportStage)
+      // W160: a prop with state pictures shows its present look, the 05 before them.
+      const shown = exportStage === PROP_STATES_STAGE ? await earlierPicture(asset, exportStage)
+        : draft?.document ?? latest?.document ?? await earlierPicture(asset, exportStage)
       const current = await currentStage(asset, exportStage, latest?.version ?? null, latest ? documentHash(latest.document) : null, draft ? documentHash(draft.document) : null)
       const preview = shown === null ? null : await effectStill(asset, shown, exportStage) ?? await method.renderPreview(shown, { blobs: asset.blobs, stage: { asset, id: exportStage } })
       const exported = (asset.meta.kind === 'character' || asset.meta.kind === 'prop') && asset.meta.method === 'pixel'

@@ -21,7 +21,7 @@ import type { CharacterTodosView } from './characterTodos'
 import type { QuarterSides, TilesetQuarterSidesView } from './quarterSides'
 import type { CoverPlan, TileMotion, TileTransform } from "./tileKinds"
 import type { AssetInputView, AssetUpstream, CandidateAssetInput, ConfirmNote, PictureSetPick } from './assetInputs'
-import type { KindFinish, KindPanel, KindPanelView } from './kinds'
+import type { KindFinish, KindPanel, KindPanelView, PropState } from './kinds'
 import type { LayeredDoc } from './layered/types'
 import type { PropCanvasResult, PropCanvasSide, PropCanvasSize, PropCanvasView } from './propCanvas'
 import type { Direction, DirectionPicture, DirectionSetName } from './rig'
@@ -684,6 +684,9 @@ export interface AixelStagesApi extends AixelCharacterTaskCommands {
   setTilesetQuarterSides(target: { root: string; assetId: string }, value: QuarterSides | null): Promise<{ ok: true } | { ok: false; error: string }>
   /** M41: turns 「움직임: 흐르는 물」 on or off in a tileset's request (adds or takes away 06). */
   setTilesetMotion(target: { root: string; assetId: string }, on: boolean): Promise<{ ok: true } | { ok: false; error: string }>
+  /** W160: gives a prop a state picture (a copy of the present look, or a PNG of the canvas's size) or takes one away. */
+  setPropState(target: { root: string; assetId: string }, state: PropState, picture: 'present' | { png: string } | null,
+    seenHash: string | null): Promise<{ ok: true } | { ok: false; error: string }>
   /** M6a. Undoes the draft's newest edit when it changed only the finishing values (05 has no editor to undo in). */
   undoFinish(target: StageTarget, draftHash: string): Promise<StageResult>
   editLayerHistory(target: StageTarget, action: { type: 'undo' | 'redo'; id: string; hash: string }): Promise<StageResult>
@@ -768,6 +771,7 @@ export const STAGE_IPC = {
   putTileMotionPattern: 'stages:put-tile-motion-pattern',
   requestTileMotionPattern: 'stages:request-tile-motion-pattern',
   setTilesetMotion: 'stages:set-tileset-motion',
+  setPropState: 'stages:set-prop-state',
   readTilesetQuarterSides: 'stages:read-tileset-quarter-sides',
   setTilesetQuarterSides: 'stages:set-tileset-quarter-sides',
   addTileVariant: 'stages:add-tile-variant',

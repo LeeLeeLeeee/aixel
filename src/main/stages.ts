@@ -65,10 +65,11 @@ import { remakeWithCurrentProfile } from '../core/stages/remakeCharacter'
 import { framePng } from '../core/kinds/run'
 import type { PixelDocument } from '../core/methods/pixel/document'
 import type { LayerPictureHistory, LayerPicturePaint, LayerPictureRequest, LayerPictureResize, LayerPictureResult, LayerPictureSelection } from '../shared/layered/pictureRequests'
-import { createKindAsset, exportStageOf, readTileRequest } from '../core/stages/kinds'
+import { createKindAsset, pictureStageOf, readTileRequest } from '../core/stages/kinds'
 import { EFFECT_FRAMES_STAGE, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, type KindAssetRequest, type KindFinish } from '../shared/kinds'
 import type { LayeredDoc } from '../shared/layered/types'
 import { putTileMotionPattern, setTileMotion, setTilesetMotion, takeMaterialPattern, tileMotionPictureJob } from '../core/stages/tileMotion'
+import { setPropState } from '../core/stages/propStates'
 import { readTilesetQuarterSides, setTilesetQuarterSides } from '../core/stages/tilesetQuarterSides'
 import type { TileMotion } from '../shared/tileKinds'
 import { ADD_DIRECTIONS_IPC, ADD_MANNEQUIN_IPC, ADD_PART_RIG_IPC, PASS_RIG_LOOK_IPC, RIG_WEAPON_IPC, STAGE_IPC, DESIGN_REDRAW_IPC, type DesignRedrawAction, type KindDesignPreviewRequest, type KindDesignTake, type PassRigLookRequest, type AixelStagesApi, type StageResult, type StageTarget, type StageView, type TilesetRebuildPaletteChoice, type UpstreamChoice } from '../shared/stages'
@@ -960,6 +961,15 @@ export function registerStageIpc(): void {
     }
   }
   )
+  ipcMain.handle(STAGE_IPC.setPropState, async (_event, ...[target, state, picture, seenHash]: Parameters<AixelStagesApi['setPropState']>) => {
+    try {
+      await setPropState(target, state, picture, seenHash)
+      return { ok: true }
+    } catch (error) {
+      captureError(error)
+      return { ok: false, error: messageOf(error) }
+    }
+  })
   handleErrorIpc(STAGE_IPC.setLayered, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, seenHash: string, next: LayeredDoc, reason: string) =>
     act(target, () => setLayered(target, seenHash, next, reason))
   )
@@ -1080,7 +1090,7 @@ export function registerStageIpc(): void {
       const outputs = await Promise.all((await listAssetIds(lib)).map(async (assetId) => {
         const asset = await openAsset(lib, assetId).catch(() => null)
         if (!asset) return null
-        const stageId = await exportStageOf(asset)
+        const stageId = await pictureStageOf(asset)
         const version = await new StageStore(asset, stageId).latestVersion().catch(() => null)
         const output = version
           ? await assetOutput({ ...asset, blobs: new LookOnlyBlobs(asset.blobs.dir) }, stageId, version.document).catch(() => null)

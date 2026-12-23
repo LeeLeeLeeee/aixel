@@ -112,8 +112,12 @@ M6a의 세 조각(M6a-core, M6a-tools, M6a-gw)이 함께 지킬 약속입니다.
 |---|---|---|---|---|---|---|
 | 01–04 | 아이템과 같음 | | | | | 02는 차지하는 칸과 위쪽 여유로 캔버스를 정하고 바닥에 놓음 |
 | 05 마무리 | `05-prop` | script | 04 | 아니오 | `prop` | 기본 기준점(아래 가운데), 기본 영역(바닥 칸 전체), 빛 자리를 넣고 제안 영역을 보여 줌 |
+| 06 상태 | `06-states` | ai | 05 | 예 | `states` | 열림, 부서짐, 뒤집힘 그림. `kind-request.json`에 `states`가 있을 때만 있음 (W160) |
 
-- 내보낼 단계: `05-prop`.
+- 내보낼 단계: `05-prop`. 06 상태를 한 번 확정한 뒤에는 `06-states`.
+- `kind-request.json`의 `states`는 소품이 가진 상태 이름을 `open`, `broken`, `flipped` 순서로 적습니다. 상태가 없으면 열쇠를 적지 않고, 단계와 묶음이 전과 같습니다. 레이어 소품과 문틀에는 상태를 만들지 않습니다.
+- 06 문서는 상태마다 한 컷이고 `finish: { "kind": "states", "states": { "open": "<컷 ID>" } }`를 가집니다. 입력은 확정한 05입니다. 05를 다시 확정하면 「앞이 바뀜」으로 알리고, 06을 새 05에 맞춰 다시 확정할 때까지 게임에 보내지 않습니다.
+- AI는 한 번에 한 상태를 그립니다. 요청에는 05의 그림을 여백을 둔 정사각형에 키워 붙입니다. 앱은 받은 그림을 소품 칸으로 줄이고, 지금 모습이 선 바닥과 가로 자리에 맞춰 옮긴 뒤 그림판 크기로 자릅니다.
 - game-workbench는 에이전트가 그림을 보고 영역을 고쳤습니다. aixel에서는 사람이 화면에서 끌어 고치므로 runner를 script로 했습니다. 제안 영역(아래 세 줄의 불투명한 칸)은 화면에 「제안 영역 쓰기」로 보이고 저절로 들어가지 않습니다.
 
 이펙트:
@@ -241,14 +245,14 @@ AI 실행은 따로 떨어진 AI 작업본에 쓰고, 받아들이면 `takeRun`(
 | 종류 | 파일 | 그림이 나오는 판 |
 |---|---|---|
 | 아이템 | `asset.json`, `item.png`, `item.json`. 자세가 있으면 `item.poses.png`(크기×4 가로, 크기 세로) | `item.png`와 `grip`은 05 확정본. 자세는 06 확정본이고, 그 판이 가리키는 05 판의 아이콘을 함께 냄 |
-| 소품 | `asset.json`, `prop.png`, `prop.json` | 05 확정본 |
+| 소품 | `asset.json`, `prop.png`, `prop.json`, 상태가 있으면 `states/<상태>.png` | 05 확정본, 상태 그림은 그 05에서 만든 06 확정본 |
 | 프레임 이펙트 | `asset.json`, `sheet.png`(프레임 가로×수, 프레임 세로), `effect.json` | 05 확정본 |
 | 값 이펙트 | `asset.json`, `effect.json` | 고른 확정판의 층 문서 |
 
 - `asset.json`(`KindAssetJson`)은 `version: 1`, `kind`, 제작 팔레트 `palette: { file: null, colors }`만 담습니다. 동작이 없습니다.
 - `item.json`(`ItemJson`): `size`, `grip`(`[x, y]`나 `null`), 자세가 있으면 `poseSet`(`version: 1`, `sheet: "item.poses.png"`, 자세마다 `cell`, `grip`, `tip`, `angle`). `poseSet.madeFor`와 `combat`은 넣지 않습니다. 둘 다 게임이 정합니다.
 - 자세가 있는 아이템은 `export.json.madeFor`에 `{ assetId, name }`을 적습니다. 들 캐릭터의 aixel 에셋 ID와 제작 이름입니다. 게임은 이 ID로 설치한 캐릭터 폴더를 찾아 `poseSet.madeFor`에 씁니다.
-- `prop.json`(`PropJson`)은 game-workbench `prop.json` 그대로입니다: `footprint`, `tileSize`, `anchor`, `collision`, 있으면 `light`(`color`, `radius`, `at`)와 `exitFrame`. 위쪽 여유와 시점은 aixel의 제작 설정입니다. 옛 제작 설정의 `shadow` 값은 읽을 때 무시합니다.
+- `prop.json`(`PropJson`)은 game-workbench `prop.json` 그대로입니다: `footprint`, `tileSize`, `anchor`, `collision`, 있으면 `light`(`color`, `radius`, `at`)와 `exitFrame`. 상태 그림이 있으면 `states: { "open": { "file": "states/open.png" } }`를 맨 끝에 더합니다. 상태 그림은 `prop.png`와 크기, 기준점, 팔레트가 같습니다. 위쪽 여유와 시점은 aixel의 제작 설정입니다. 옛 제작 설정의 `shadow` 값은 읽을 때 무시합니다.
 - 프레임 이펙트의 `effect.json`(`EffectJson`)은 `sheet`만 담습니다: `file: "sheet.png"`, `frameWidth`, `frameHeight`, `frameCount`, `durations`(04 문서의 프레임 시간), `loop`, `anchor: { x, y }`. `display`는 픽셀이라 뺍니다. `id`, `name`, `description`, `style`, 스킬 연결은 게임이 정합니다.
 - 값 이펙트의 `effect.json`은 `version: 2` 층 문서 전체를 담습니다. 확정판의 층 순서, 앞뒤, 따라감, 숨김, 그리기 경로, 색과 시드를 그대로 보냅니다. Workbench가 가져올 때 Godot용 시트를 굽습니다. 값 묶음에는 제작 팔레트를 생략할 수 있습니다.
 

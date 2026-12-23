@@ -35,7 +35,7 @@ import { withTaskGraphLock } from './taskCommit'
 import { pixelTaskBase } from './taskCleanup'
 import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, directionChoices, directionsModelWhy, isDirectionParts, mannequinProblem, partRigProblem, directionDefaults, readCharacterSpec, stageAsset, stageContext, stageContextOf, type StageContext } from './character'
 import { directionGroundChecks, directionInputChange, initialDirectionSet, modelBehind } from './directionParts'
-import { withoutPropShadow, EFFECT_FRAMES_STAGE, ITEM_FINISH_STAGE, ITEM_POSES_STAGE, KIND_DRAFT_FROM_INPUT, KIND_JUDGED_STAGES, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, topExitFrameProblem, type KindFinish, type PropSettings } from '../../shared/kinds'
+import { withoutPropShadow, EFFECT_FRAMES_STAGE, ITEM_FINISH_STAGE, ITEM_POSES_STAGE, KIND_DRAFT_FROM_INPUT, KIND_JUDGED_STAGES, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, PROP_STATES_STAGE, topExitFrameProblem, type KindFinish, type PropSettings } from '../../shared/kinds'
 import { framePng } from '../kinds/run'
 import { effectLayersDocument, finishFromLayers, layerBlobs, layerFinishPicture, startingLayers } from '../kinds/layeredStages'
 import type { LayeredDoc } from '../../shared/layered/types'
@@ -66,6 +66,7 @@ import { saveCharacterElevation } from '../library'
 import { checkSettingsView, checkTrial, offRowsFor, offRowsOf, readCheckSettings, readLibraryCheckDefaults, writeCheckSettings } from '../checkSettings'
 import { checkIsOff, checkKeyOf, type CheckOffRow, type CheckSettingsView } from '../../shared/checkSettings'
 import { readAssetStyleSnapshot } from '../styles'
+import { propStatesStale, statesOnNewProp } from './propStates'
 import { ALREADY_CONFIRMED, confirmWhy, stageState, stageVersionMatch, type DraftFacts } from './stageStatus'
 
 export const isTileKindStage = (id: string): id is (typeof TILE_KIND_STAGE_IDS)[number] =>
@@ -288,7 +289,9 @@ async function upstreamChanges(ctx: StageContext, state: { inputs: InputRef[]; k
     const times = (doc: PixelDocument): number[] => doc.frames.map(({ durationMs }) => durationMs)
     const frameTimes = { before: times(before.document), after: times(after.document) }
     const resized = a.width !== b.width || a.height !== b.height
-    changes.push({ key: inputKey(used), stageId: used.stageId, used, latest, changedCells: resized ? [] : changedCells(a, b),
+    const cells = resized ? [] : changedCells(a, b)
+    changes.push({ key: inputKey(used), stageId: used.stageId, used, latest, changedCells: cells,
+      ...(ctx.id === PROP_STATES_STAGE && !resized && !cells.length && { note: '그림은 같고 기준점이나 영역 같은 마무리 값만 바뀌었습니다' }),
       ...(resized && { resized: { from: { width: a.width, height: a.height }, to: { width: b.width, height: b.height } } }),
       ...(hashJson(frameTimes.before) === hashJson(frameTimes.after) ? {} : { frameTimes }),
       ...(compareFinish && { pictures: { used: pngUrl(encodePng(a)), latest: pngUrl(encodePng(b)) } }) })
@@ -1160,7 +1163,8 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
     } : null,
     proposals: artifacts.proposals, activeRunId: null,
     confirmReason,
-    sendWhy: ctx.id === PARTS && latest && ctx.asset.meta.directionSet ? (await directionsLink(ctx.asset, latest)).stale : null,
+    sendWhy: ctx.id === PARTS && latest && ctx.asset.meta.directionSet ? (await directionsLink(ctx.asset, latest)).stale
+      : ctx.id === PROP_STATES_STAGE && latest ? await readInput(propStatesStale(ctx.asset, latest), null) : null,
     // W74 wfix 21: last, so the pose task still sees what else blocks it (it skips this reason).
     confirmWhy: lostInput ?? (guidePending ? POSE_GUIDE_RECUT : null) ?? poseWhy ?? taskConfirmWhy
       ?? failedChecks.find(({ id }) => id === 'exitFrame' || id === 'exitFrameAnchor' || id === 'exitFrameSize'
@@ -1458,6 +1462,13 @@ export async function chooseUpstream(target: StageTarget, inputStageId: string, 
     const compared = choice === 'restart' || selected ? { ...origin, kept: [] } : origin
     const change = (await upstreamChanges(ctx, compared)).find(({ key }) => key === inputStageId)
     if (!change) throw new Error('고를 수 있는 새 앞 판이 없습니다')
+    if (ctx.id === PROP_STATES_STAGE) {
+      const states = draft?.document ?? version?.document
+      if (!states) throw new Error('이어서 쓸 상태 그림이 없습니다')
+      const document = await statesOnNewProp(ctx.asset, states, change.used, change.latest, choice)
+      await store(ctx).replaceDraft(document, 'human', { inputs: [change.latest], startedFrom: change.latest }, draft)
+      return
+    }
     if (choice === 'keep') {
       // W60l: keeping the 모형 of 관절 keeps the 손질 it was fitted to too (touchCoveredByModel no longer asks it).
       const touch = ctx.id === JOINTS && inputStageId === MANNEQUIN_STAGE && await touchCoveredByModel(ctx, origin.inputs, await newestInputs(ctx))

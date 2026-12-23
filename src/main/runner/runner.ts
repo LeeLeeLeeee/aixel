@@ -849,7 +849,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       if (problem) return problem
     }
     if (request.editorSelection && (worker.type !== 'cli' || task.kind !== 'redo' || task.redo.kind !== 'painted')) return '고른 칸을 다시 요청해 주세요'
-    if (task.kind === 'redo' && task.redo.kind === 'cuts' && !((isMotionStage(request.target.stageId) || ['06-poses', '04-frames'].includes(request.target.stageId)) && opts.bridge.prepareStageCli)) return '정한 컷만 다시는 동작, 자세, 프레임에서 쓸 수 있습니다'
+    if (task.kind === 'redo' && task.redo.kind === 'cuts' && !((isMotionStage(request.target.stageId) || ['06-poses', '06-states', '04-frames'].includes(request.target.stageId)) && opts.bridge.prepareStageCli)) return '정한 컷만 다시는 동작, 자세, 프레임, 상태에서 쓸 수 있습니다'
     if (task.kind === 'redo' && task.redo.kind === 'painted' && task.redo.cells.length === 0) return '칠한 곳이 없어 다시 요청할 수 없습니다'
     if (task.kind === 'poseNote' && (worker.type !== 'cli' || !isMotionStage(request.target.stageId))) return '자세 검토는 동작에서 모델로 돌립니다'
     if (task.kind === 'motionPlan' && (worker.type !== 'cli' || !isMotionStage(request.target.stageId))) return '동작 계획은 동작에서 모델로 요청합니다'
@@ -859,8 +859,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     }
     if (!RUN_TOOLS.includes(worker.choice.tool)) return `모르는 프로그램입니다: ${String(worker.choice.tool)}`
     // M12e: agy only draws new pictures (01 시안, 07 방향, a motion's sheet); it has no aixel tools to change cells.
-    const drawing = ['01-design', DIRECTIONS_STAGE, '04-frames', '06-poses'].includes(request.target.stageId) || isMotionStage(request.target.stageId)
-    if (worker.choice.tool === 'agy' && (!drawing || task.kind === 'check' || task.kind === 'method')) return 'agy는 그림을 새로 그리는 요청(디자인 시안, 방향, 동작과 프레임 그림)에만 쓸 수 있습니다'
+    const drawing = ['01-design', DIRECTIONS_STAGE, '04-frames', '06-poses', '06-states'].includes(request.target.stageId) || isMotionStage(request.target.stageId)
+    if (worker.choice.tool === 'agy' && (!drawing || task.kind === 'check' || task.kind === 'method')) return 'agy는 그림을 새로 그리는 요청(디자인 시안, 방향, 동작과 프레임과 상태 그림)에만 쓸 수 있습니다'
     return modelProblem(worker.choice.model) ?? modelProblem(worker.choice.effort)
   }
 

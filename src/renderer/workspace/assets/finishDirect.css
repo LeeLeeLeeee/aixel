@@ -71,3 +71,16 @@
 .fd-pose-state { position: absolute; top: 100%; left: 50%; translate: -50% 0; display: grid; justify-items: center; margin: 24px 0 0; font-size: 12px; line-height: 18px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .fd-pose-state strong { color: #8fd18a; }
 .fd-pose-state[data-bad] strong { color: #f2c94c; }
+
+/* W160: 소품의 지금 모습과 상태 그림 */
+.fd-states { box-sizing: border-box; display: flex; align-items: center; gap: 12px; height: 100%; padding: 0 16px; overflow: auto hidden; }
+.fd-state { flex: none; display: grid; justify-items: center; gap: 6px; padding: 8px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: #ccc; font: inherit; font-size: 12px; cursor: pointer; }
+.fd-state:hover:not(:disabled) { background: #262626; }
+.fd-state[aria-pressed='true'] { border-color: #fb794d; color: #fff; }
+.fd-state:disabled { color: #8f8f8f; cursor: default; }
+.fd-state-picture { display: grid; place-items: center; width: 112px; height: 112px; background: repeating-conic-gradient(#242424 0% 25%, #303030 0% 50%) 0 / 20px 20px; font-size: 24px; }
+.fd-state[data-empty] .fd-state-picture { border: 1px dashed #666; background: none; }
+.fd-state-picture > img { width: 112px; height: 112px; object-fit: contain; image-rendering: pixelated; }
+.fd-state[data-over] .fd-state-picture, .f3-center[data-over] > .fd-state-stage { outline: 2px solid #fb794d; }
+.fd-state-stage > img { position: relative; }
+.fd-state-stage > .fd-state-under { position: absolute; inset: 0; opacity: 0.3; }

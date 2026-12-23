@@ -18,9 +18,9 @@ import type { InputRef, VersionFile } from '../stage'
 import type { PropCanvasChange } from '../../shared/propCanvas'
 import { defaultsFor } from '../stages/character'
 import {
-  EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE, ITEM_FINISH_STAGE, ITEM_POSES_STAGE, KIND_STAGE_LABELS, PROP_FINISH_STAGE, PROP_LAYERS_STAGE,
+  EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE, ITEM_FINISH_STAGE, ITEM_POSES_STAGE, KIND_STAGE_LABELS, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, PROP_STATES_STAGE,
   effectSettingsProblem, itemSettingsProblem, propCanvas, propSettingsProblem,
-  type ItemSettings, type KindExportFields, type KindId, type KindSettings, type M6aKind
+  type ItemSettings, type KindExportFields, type KindId, type KindSettings, type M6aKind, type PropState
 } from '../../shared/kinds'
 import { paintSettingsProblem } from '../../shared/paint'
 import { PIXEL_CHARACTER_BASE, type StageDef, type StageDefaults, type StageGraph, type StageId } from '../../shared/stages'
@@ -54,6 +54,8 @@ export interface KindRequestFile {
   layered?: LayeredRequest | EffectLayeredRequest
   /** W61c: each 「그림판 크기 바꾸기」 of a prop, oldest first; absent before the first. */
   canvasChanges?: PropCanvasChange[]
+  /** W160: the state pictures a one-picture prop has, in `PROP_STATES` order; absent for none (no 06 상태). */
+  states?: PropState[]
 }
 
 /** What one kind gives the app base. The base looks the entry up by `meta.kind`; nothing else compares kinds. */
@@ -133,6 +135,7 @@ function itemSettings(request: KindRequestFile): ItemSettings {
   return settingsOf(request.settings, 'item').item
 }
 
+const propExportStage = (request: KindRequestFile): StageId => request.states ? PROP_STATES_STAGE : PROP_FINISH_STAGE
 const itemExportStage = (request: KindRequestFile): StageId => itemSettings(request).madeFor ? ITEM_POSES_STAGE : ITEM_FINISH_STAGE
 
 /**
@@ -175,13 +178,12 @@ export const KIND_STAGES: Readonly<Record<M6aKind, KindStages>> = {
       const stages = [
         ...base('prop'),
         ...request.layered ? [stage(PROP_LAYERS_STAGE, 'human', TOUCH, true, 'layers')] : [],
-        stage(PROP_FINISH_STAGE, 'script', finishFrom, false, 'prop')
+        stage(PROP_FINISH_STAGE, 'script', finishFrom, false, 'prop'),
+        ...request.states ? [stage(PROP_STATES_STAGE, 'ai', PROP_FINISH_STAGE, true, 'states')] : []
       ]
-      return { kind: asset.meta.kind, method: asset.meta.method, stages, exportStage: PROP_FINISH_STAGE }
+      return { kind: asset.meta.kind, method: asset.meta.method, stages, exportStage: propExportStage(request) }
     },
-    exportStage() {
-      return PROP_FINISH_STAGE
-    }
+    exportStage: propExportStage
   },
   effect: {
     kind: 'effect',

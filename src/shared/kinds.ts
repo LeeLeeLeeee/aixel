@@ -58,6 +58,11 @@ export const KIND_CARDS: readonly KindCard[] = [
 export const ITEM_FINISH_STAGE = '05-item'
 export const ITEM_POSES_STAGE = '06-poses'
 export const PROP_FINISH_STAGE = '05-prop'
+/** W160: 상태 그림 of a one-picture prop, after 05 마무리; only while the request names states (`KindRequestFile.states`). */
+export const PROP_STATES_STAGE = '06-states'
+export const PROP_STATES = ['open', 'broken', 'flipped'] as const
+export type PropState = (typeof PROP_STATES)[number]
+export const PROP_STATE_LABELS: Readonly<Record<PropState, string>> = { open: '열림', broken: '부서짐', flipped: '뒤집힘' }
 export const PROP_LIGHT_COLORS = { warm: '#ffc773', white: '#ffffff' } as const
 export const EFFECT_FRAMES_STAGE = '04-frames'
 export const EFFECT_FINISH_STAGE = '05-effect'
@@ -70,7 +75,8 @@ export const KIND_STAGE_LABELS: Readonly<Record<string, string>> = {
   [PROP_FINISH_STAGE]: '마무리',
   [EFFECT_FRAMES_STAGE]: '프레임',
   [EFFECT_FINISH_STAGE]: '마무리',
-  [PROP_LAYERS_STAGE]: '레이어 편집'
+  [PROP_LAYERS_STAGE]: '레이어 편집',
+  [PROP_STATES_STAGE]: '상태'
 }
 
 /**
@@ -81,8 +87,9 @@ export const KIND_STAGE_LABELS: Readonly<Record<string, string>> = {
  * - `effect-frames`: the M4 timeline (frames, durations, onion skin) for an effect's frames.
  * - `effect`: the sheet played at its durations, the anchor and 반복.
  * - `layers`: M37 the layer editor of a layered prop (`KindPanelView.layered`).
+ * - `states`: W160 the prop's state pictures beside its present look (`KindPanelView.propStates`).
  */
-export type KindPanel = 'item' | 'poses' | 'prop' | 'effect-frames' | 'effect' | 'layers' | TileKindPanel
+export type KindPanel = 'item' | 'poses' | 'prop' | 'effect-frames' | 'effect' | 'layers' | 'states' | TileKindPanel
 
 // ── 새 에셋 요청의 종류별 설정 ─────────────────────────────
 
@@ -244,6 +251,17 @@ export type KindFinish =
       light: { color: string; radius: number; at: CellPoint } | null
     }
   | { kind: 'effect'; anchor: CellPoint; loop: boolean }
+  /** The cut of each state picture the prop has. */
+  | { kind: 'states'; states: Partial<Record<PropState, string>> }
+
+/** W160: the prop's present look and its state pictures, on 05 마무리 and 06 상태. */
+export interface PropStatesView {
+  /** The confirmed 05 picture the states are drawn from; null before 05 is confirmed. */
+  present: string | null
+  cells: { state: PropState; frameId: string | null; preview: string | null }[]
+  /** Why no state can be added now, or null. */
+  why: string | null
+}
 
 /** What a finishing stage shows beside the picture (`StageView.kindPanel`). */
 export interface KindPanelView {
@@ -283,6 +301,8 @@ export interface KindPanelView {
   effectFrames?: EffectFramesView
   /** M37/M38: 레이어 편집 of a layered prop or effect: the layer document with its pictures (m37 3-5, m38 3-3). */
   layered?: LayeredStageView
+  /** W160: absent on layered props and door frames, which have no states. */
+  propStates?: PropStatesView
   /** M41: 06 움직임 of a moving tileset (m41-tile-motion.md 1). */
   tileMotion?: TileMotionView
 }
@@ -330,6 +350,8 @@ export interface PropJson extends ExitFrameFields {
   light?: { color: string; radius: number; at: [number, number] }
   exitFrame?: true
   layers?: 1
+  /** W160: pictures of the prop's other states, the same canvas, anchor and palette as `prop.png`. Absent for none. */
+  states?: Partial<Record<PropState, { file: string }>>
 }
 
 /** `effect.json` in the bundle: the sheet only. The game keeps `id`, `name`, `description`, `style` and skill links. */
@@ -388,7 +410,7 @@ export interface KindAssetRequest {
 // ── M6a-core ──────────────────────────────────────────────
 
 /** Every stage id the M6a kinds add; the stage context accepts these besides the character base. */
-export const KIND_STAGE_IDS = [ITEM_FINISH_STAGE, ITEM_POSES_STAGE, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, EFFECT_FRAMES_STAGE, EFFECT_FINISH_STAGE, MATERIAL_FINISH_STAGE, WALL_FINISH_STAGE] as const
+export const KIND_STAGE_IDS = [ITEM_FINISH_STAGE, ITEM_POSES_STAGE, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, PROP_STATES_STAGE, EFFECT_FRAMES_STAGE, EFFECT_FINISH_STAGE, MATERIAL_FINISH_STAGE, WALL_FINISH_STAGE] as const
 export type KindStageId = (typeof KIND_STAGE_IDS)[number]
 
 /**

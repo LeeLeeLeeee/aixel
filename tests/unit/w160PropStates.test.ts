@@ -1,0 +1,239 @@
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { createAiDraft } from '../../src/core/aiDraft'
+import type { AssetHandle } from '../../src/core/asset'
+import { gameExportDir } from '../../src/core/gameExport'
+import { completeKindStageCli, prepareKindStageCli } from '../../src/core/kinds/draw'
+import { floorShift } from '../../src/core/kinds/propStateDraw'
+import { createLibrary, type Library } from '../../src/core/library'
+import { registerBuiltinMethods } from '../../src/core/methods'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { blankImage, decodePng, encodePng, paste, pixelAt, setPixel, type Rgba } from '../../src/core/png'
+import { sendToGame } from '../../src/core/sendToGame'
+import { documentHash, StageStore } from '../../src/core/stage'
+import { assetOutput } from '../../src/core/stages/assetInputs'
+import { createKindAsset, exportStageOf, pictureStageOf, stageGraph } from '../../src/core/stages/kinds'
+import { pixelDocument, pngUrl } from '../../src/core/stages/pictures'
+import { setPropState } from '../../src/core/stages/propStates'
+import { prepareStageRun } from '../../src/core/stages/runs'
+import { chooseUpstream, confirmStage, openStage, versionRef } from '../../src/core/stages/state'
+import { magnify } from '../../src/core/kinds/tileReferences'
+import { summarizeAssets } from '../../src/core/summary'
+
+const WOOD = '#c0602e'
+const DARK = '#2a1a12'
+const python = process.env.AIXEL_TEST_PYTHON ?? 'python3'
+const options = { resourceRoot: process.cwd(), pythonPath: python }
+
+let folder: string
+let lib: Library
+let asset: AssetHandle
+beforeEach(async () => {
+  registerBuiltinMethods()
+  folder = await mkdtemp(join(tmpdir(), 'aixel-w160-states-'))
+  lib = await createLibrary(join(folder, 'lib'), '상태')
+})
+afterEach(() => rm(folder, { recursive: true, force: true }))
+
+/** A 32×32 canvas (한 칸 위쪽 여유) with a chest standing on its bottom row. */
+function chest(top = 18, left = 8): Rgba {
+  const image = blankImage(32, 32)
+  for (let y = top; y < 32; y++) for (let x = left; x < left + 16; x++) setPixel(image, x, y, y === top || y === 31 ? DARK : WOOD)
+  return image
+}
+
+async function finishProp(image: Rgba, anchor = { x: 16, y: 32 }) {
+  const doc = { ...pixelDocument(image.width, image.height, [WOOD, DARK], await asset.blobs.put(encodePng(image), 'png')),
+    finish: { kind: 'prop' as const, anchor, collision: { x: 8, y: 24, width: 16, height: 8 }, light: null } }
+  const stage = new StageStore<PixelDocument>(asset, '05-prop')
+  await stage.replaceDraft(doc, 'human', { inputs: [], startedFrom: null }, await stage.hasDraft() ? await stage.readDraft() : null)
+  return stage.commitVersion('human')
+}
+
+async function prop(more: object = {}): Promise<{ root: string; assetId: string }> {
+  asset = (await createKindAsset({ root: lib.root, name: '상자', request: '나무 상자', gameId: null, settings: { kind: 'prop', prop: {
+    footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 1, view: 'side', light: null, exitFrame: false, ...more } } })).asset
+  return { root: lib.root, assetId: asset.meta.assetId }
+}
+
+const at = (target: { root: string; assetId: string }) => ({ ...target, stageId: '06-states' })
+const seen = async (target: { root: string; assetId: string }) => (await openStage(at(target))).draft?.documentHash ?? null
+const request = async () => JSON.parse(await readFile(join(asset.dir, 'kind-request.json'), 'utf8')) as { states?: string[] }
+
+function opened(image: Rgba): Rgba {
+  const out = { ...image, data: image.data.slice() }
+  for (let y = 10; y < 18; y++) for (let x = 8; x < 24; x++) setPixel(out, x, y, DARK)
+  return out
+}
+
+describe('상태 그림', () => {
+  it('상태가 없는 소품은 요청 파일도 단계도 묶음도 전과 같다', async () => {
+    const target = await prop()
+    await finishProp(chest())
+    const before = await readFile(join(asset.dir, 'kind-request.json'), 'utf8')
+    expect((await stageGraph(asset)).stages.map(({ id }) => id)).toEqual(['01-design', '02-pixel', '03-clean', '04-touch', '05-prop'])
+    await openStage({ ...target, stageId: '05-prop' })
+    await sendToGame(lib, target.assetId, 1, options)
+    expect(await readFile(join(asset.dir, 'kind-request.json'), 'utf8')).toBe(before)
+    const dir = gameExportDir(lib.root, target.assetId)
+    expect((await readdir(dir)).sort()).toEqual(['asset.json', 'export.json', 'prop.json', 'prop.png'])
+    expect(await readFile(join(dir, 'prop.json'), 'utf8')).toBe(`${JSON.stringify({
+      footprint: [1, 1], tileSize: 16, anchor: [16, 32], collision: { x: 8, y: 24, width: 16, height: 8 }
+    }, null, 2)}\n`)
+  })
+
+  it('지금 모습을 복사해 상태를 더하고 PNG로 바꾸고 확정하면 묶음에 상태 그림이 들어간다', async () => {
+    const target = await prop()
+    await expect(setPropState(target, 'open', 'present', null)).rejects.toThrow('마무리를 먼저 확정해 주세요.')
+    await finishProp(chest())
+    expect((await openStage({ ...target, stageId: '05-prop' })).kindPanel?.propStates).toMatchObject({ why: null, cells: [{ state: 'open', frameId: null }, { state: 'broken' }, { state: 'flipped' }] })
+    await setPropState(target, 'broken', 'present', null)
+    await setPropState(target, 'open', 'present', await seen(target))
+    expect((await request()).states).toEqual(['open', 'broken'])
+    // Not confirmed yet: the prop alone goes out, and a copy of the present look cannot be confirmed.
+    expect(await exportStageOf(asset)).toBe('05-prop')
+    const copied = await openStage(at(target))
+    expect(copied.confirmWhy).toBeTruthy()
+    expect(copied.checks?.checks.filter(({ ok }) => !ok).map(({ id }) => id)).toEqual(['open.drawn', 'broken.drawn'])
+    await setPropState(target, 'open', { png: pngUrl(encodePng(opened(chest()))) }, await seen(target))
+    await setPropState(target, 'broken', { png: pngUrl(encodePng(chest(26))) }, await seen(target))
+    const view = await openStage(at(target))
+    expect(view.checks?.checks.filter(({ ok }) => !ok)).toEqual([])
+    expect(view.kindPanel?.propStates?.cells.map(({ preview }) => !!preview)).toEqual([true, true, false])
+    await confirmStage(at(target), view.draft!.documentHash)
+    expect(await exportStageOf(asset)).toBe('06-states')
+    expect(await pictureStageOf(asset)).toBe('05-prop')
+    await sendToGame(lib, target.assetId, 1, options)
+    const dir = gameExportDir(lib.root, target.assetId)
+    const json = JSON.parse(await readFile(join(dir, 'prop.json'), 'utf8')) as { states: object }
+    expect(json.states).toEqual({ open: { file: 'states/open.png' }, broken: { file: 'states/broken.png' } })
+    expect(decodePng(await readFile(join(dir, 'prop.png')))).toEqual(chest())
+    expect(decodePng(await readFile(join(dir, 'states/open.png')))).toEqual(opened(chest()))
+    const exported = JSON.parse(await readFile(join(dir, 'export.json'), 'utf8')) as { files: Record<string, string> | { path: string }[] }
+    expect(JSON.stringify(exported.files)).toContain('states/broken.png')
+    // The library list and other assets still see the present look.
+    const latest = (await new StageStore<PixelDocument>(asset, '05-prop').latestVersion())!
+    expect(await assetOutput(asset, await pictureStageOf(asset), latest.document)).toMatchObject({ shape: 'picture-set' })
+    expect(decodePng((await summarizeAssets(lib))[0].previewPng!)).toEqual(chest())
+  })
+
+  it('마무리를 다시 확정하면 앞이 바뀜을 알리고, 상태를 새 마무리에 맞춰 다시 확정할 때까지 보내지 않는다', async () => {
+    const target = await prop()
+    await finishProp(chest())
+    await setPropState(target, 'open', { png: pngUrl(encodePng(opened(chest()))) }, null)
+    await confirmStage(at(target), (await seen(target))!)
+    await finishProp(chest(18), { x: 15, y: 32 })
+    const changed = await openStage(at(target))
+    expect(changed.state).toBe('upstream-changed')
+    expect(changed.upstream).toMatchObject([{ stageId: '05-prop', used: { version: 1 }, latest: { version: 2 }, note: expect.stringContaining('그림은 같고') }])
+    expect(changed.sendWhy).toContain('마무리 1판에서 만들어졌습니다')
+    await expect(sendToGame(lib, target.assetId, 1, options)).rejects.toThrow('마무리 1판에서 만들어졌습니다')
+    const kept = await chooseUpstream(at(target), '05-prop', 'keep')
+    expect(kept).toMatchObject({ upstream: [], confirmWhy: null })
+    await expect(sendToGame(lib, target.assetId, 1, options)).rejects.toThrow('마무리 1판에서 만들어졌습니다')
+    await confirmStage(at(target), kept.draft!.documentHash)
+    await sendToGame(lib, target.assetId, 2, options)
+    const dir = gameExportDir(lib.root, target.assetId)
+    expect(JSON.parse(await readFile(join(dir, 'prop.json'), 'utf8'))).toMatchObject({ anchor: [15, 32], states: { open: {} } })
+  })
+
+  it('「새 판에서 다시」는 그림이 바뀌면 새 모습에서, 그림판만 커지면 상태 그림을 함께 옮겨 시작한다', async () => {
+    const target = await prop()
+    await finishProp(chest())
+    await setPropState(target, 'open', { png: pngUrl(encodePng(opened(chest()))) }, null)
+    await confirmStage(at(target), (await seen(target))!)
+    const taller = blankImage(32, 48)
+    paste(taller, chest(), 0, 16)
+    await finishProp(taller, { x: 16, y: 48 })
+    await expect(chooseUpstream(at(target), '05-prop', 'keep')).rejects.toThrow('그림판 크기가 바뀌어')
+    const moved = await chooseUpstream(at(target), '05-prop', 'restart')
+    const openedTall = blankImage(32, 48)
+    paste(openedTall, opened(chest()), 0, 16)
+    expect(decodePng(Buffer.from(moved.kindPanel!.propStates!.cells[0].preview!.split(',')[1], 'base64'))).toEqual(openedTall)
+    const other = blankImage(32, 48)
+    paste(other, chest(22), 0, 16)
+    await finishProp(other, { x: 16, y: 48 })
+    const fresh = await chooseUpstream(at(target), '05-prop', 'restart')
+    expect(decodePng(Buffer.from(fresh.kindPanel!.propStates!.cells[0].preview!.split(',')[1], 'base64'))).toEqual(other)
+    expect(fresh.confirmWhy).toBeTruthy()
+  })
+
+  it('지운 상태는 다시 확정하기 전에 나가지 않고, 모두 지우면 상태 없는 묶음으로 돌아간다', async () => {
+    const target = await prop()
+    await finishProp(chest())
+    await setPropState(target, 'open', { png: pngUrl(encodePng(opened(chest()))) }, null)
+    await setPropState(target, 'broken', { png: pngUrl(encodePng(chest(26))) }, await seen(target))
+    await confirmStage(at(target), (await seen(target))!)
+    await setPropState(target, 'broken', null, await seen(target))
+    await expect(sendToGame(lib, target.assetId, 1, options)).rejects.toThrow('부서짐 상태를 지운 뒤')
+    await setPropState(target, 'open', null, await seen(target))
+    expect(await request()).not.toHaveProperty('states')
+    await sendToGame(lib, target.assetId, 1, options)
+    expect((await readdir(gameExportDir(lib.root, target.assetId))).sort()).toEqual(['asset.json', 'export.json', 'prop.json', 'prop.png'])
+    // Coming back does not bring the old pictures along.
+    await setPropState(target, 'flipped', 'present', null)
+    expect((await openStage(at(target))).kindPanel?.finish).toEqual({ kind: 'states', states: { flipped: expect.any(String) } })
+  })
+
+  it('문틀과 레이어 소품에는 상태를 만들지 않는다', async () => {
+    const target = await prop({ heightAllowance: 0, exitFrame: true })
+    await finishProp(blankImage(16, 16))
+    await expect(setPropState(target, 'open', 'present', null)).rejects.toThrow('한 장 그림 소품에서만')
+    expect((await openStage({ ...target, stageId: '05-prop' })).kindPanel?.propStates).toBeUndefined()
+  })
+
+  it('다른 크기의 PNG를 막고, 그림판 끝에 닿은 그림은 알리기만 한다', async () => {
+    const target = await prop()
+    await finishProp(chest())
+    await expect(setPropState(target, 'open', { png: pngUrl(encodePng(blankImage(16, 16))) }, null)).rejects.toThrow('32×32')
+    await setPropState(target, 'open', { png: pngUrl(encodePng(chest(0))) }, null)
+    expect((await openStage(at(target))).checks?.checks.find(({ id }) => id === 'open.edge')).toMatchObject({ ok: false, level: 'notice', text: expect.stringContaining('위 끝에 닿습니다') })
+    expect((await openStage(at(target))).confirmWhy).toBeNull()
+  })
+})
+
+describe('AI로 상태 그리기', () => {
+  it('지금 모습을 기준으로 붙이고, 어긋나게 받은 그림을 바닥 자리에 맞춘다', async () => {
+    const target = await prop()
+    const finish = await finishProp(chest())
+    await setPropState(target, 'open', 'present', null)
+    const worker = { type: 'cli' as const, choice: { tool: 'codex' as const, account: null, model: null, effort: null } }
+    const store = new StageStore<PixelDocument>(asset, '06-states')
+    const { document, origin } = await store.readDraft()
+    const frameId = document.frames[0].id
+    const task = { kind: 'redo' as const, redo: { kind: 'cuts' as const, frameIds: [frameId], reason: '뚜껑을 활짝' } }
+    await expect(prepareStageRun({ target: at(target), task: { kind: 'stage' }, worker, seenDraftHash: documentHash(document) }, options)).rejects.toThrow('그릴 상태를 하나 골라')
+    const prepared = await prepareStageRun({ target: at(target), task, worker, seenDraftHash: documentHash(document) }, options)
+    expect(prepared.inputs).toEqual([versionRef(asset, finish)])
+    expect(prepared).toMatchObject({ aiDraft: { from: 'draft' }, scope: { cells: true, finish: null }, editableCuts: [frameId] })
+    const dir = await mkdtemp(join(folder, 'run-'))
+    const cli = await prepareKindStageCli(prepared, dir)
+    // 32 cells with 4 free cells on every side, eight times.
+    expect(cli).toMatchObject({ write: true, draws: 1, images: [join(dir, 'reference-01-large.png')] })
+    expect(cli?.prompt).toContain('320×320px')
+    expect(cli?.prompt).toContain('뚜껑을 활짝')
+    expect(cli?.prompt).toContain('왼쪽에서 40–280px, 위에서 40–288px 안에')
+    const reference = decodePng(await readFile(join(dir, 'reference-01-large.png')))
+    expect(pixelAt(reference, (4 + 8) * 8, (4 + 18) * 8)).toBe(DARK)
+    // The answer: the opened chest, larger by eight, three cells to the right and two cells up.
+    const square = blankImage(40, 40)
+    paste(square, opened(chest()), 4 + 3, 4 - 2)
+    await writeFile(join(dir, 'out/candidate-1.png'), encodePng(magnify(square, 8)))
+    await createAiDraft(asset, '06-states', 'draws', document)
+    const notes: string[] = []
+    const drawn = await completeKindStageCli(prepared, dir, () => {}, 'draws', (note) => notes.push(note))
+    const cel = drawn?.layers[0].kind === 'pixel' ? drawn.layers[0].cels[frameId] : null
+    expect(decodePng(await asset.blobs.get(cel!.image))).toEqual(opened(chest()))
+    expect(notes).toEqual(['지금 모습이 선 자리에 맞춰 가로 -3칸, 세로 2칸 옮겼습니다.'])
+    expect((await store.readDraft()).document).toEqual(document)
+    expect(origin?.inputs).toEqual(prepared.inputs)
+  })
+
+  it('흩어진 조각은 옆으로 끌려가지 않는다', () => {
+    const pieces = blankImage(32, 32)
+    for (let y = 26; y < 31; y++) for (let x = 2; x < 31; x++) setPixel(pieces, x, y, WOOD)
+    expect(floorShift(chest(), pieces)).toEqual({ x: 0, y: 1 })
+  })
+})

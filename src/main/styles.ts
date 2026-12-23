@@ -12,6 +12,7 @@ import { listAssetIds, openLibrary, readProfile, type Library } from '../core/li
 import { getMethod } from '../core/method'
 import { StageStore, type VersionFile } from '../core/stage'
 import { stageGraph } from '../core/stages/kinds'
+import { PROP_FINISH_STAGE, PROP_STATES_STAGE } from '../shared/kinds'
 import { pngUrl } from '../core/stages/pictures'
 import {
   createStyleDraft, discardStyleDraft, duplicateStyle, listStyleDrafts, listStyleTests, listStyles,
@@ -79,7 +80,7 @@ async function pasteImage(lib: Library, target: StyleTarget, bytes?: Uint8Array)
 
 async function confirmedPictureStages(asset: AssetHandle): Promise<string[]> {
   const graph = await stageGraph(asset)
-  const output = graph.exportStage ?? getMethod(asset.meta.method).exportStage
+  const output = graph.exportStage === PROP_STATES_STAGE ? PROP_FINISH_STAGE : graph.exportStage ?? getMethod(asset.meta.method).exportStage
   return [...new Set([output, ...graph.stages.slice().reverse().map(({ id }) => id)])]
 }
 

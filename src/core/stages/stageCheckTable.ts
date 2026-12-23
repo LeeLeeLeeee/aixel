@@ -14,6 +14,8 @@ import { weaponCheck, weaponFacts, weaponInputs } from './rigWeapon'
 import { brokenPartsCheck, modelJointsCheck, modelOverlapCheck, rigBodyCheck, rigCheck, rigLayer } from './rigStages'
 import { isTileKindStage, readPinned, store } from './state'
 import { TILESET_MOTION_STAGE } from '../../shared/tileKinds'
+import { PROP_STATES_STAGE } from '../../shared/kinds'
+import { propStateChecks } from './propStates'
 import { bodyPartNames, stageBody } from '../../shared/bodyWords'
 
 /** What a stage's saved checks file gives the checks worked out here: its rows, and for a tile kind the finish it judged. */
@@ -36,6 +38,7 @@ export interface StageCheckRule {
 }
 
 const NO_RULE: StageCheckRule = {}
+const PROP_STATES_RULE: StageCheckRule = { before: (ctx, doc, inputs) => propStateChecks(ctx.asset, doc, inputs) }
 
 /** The rule of `stageId`; a stage that adds nothing gets an empty one. */
 export function stageCheckRule(stageId: string): StageCheckRule {
@@ -46,6 +49,7 @@ export function stageCheckRule(stageId: string): StageCheckRule {
   if (stageId === DIRECTIONS_STAGE) return DIRECTIONS_RULE
   if (stageId === TOUCH) return TOUCH_RULE
   if (stageId === TILESET_MOTION_STAGE) return TILE_MOTION_RULE
+  if (stageId === PROP_STATES_STAGE) return PROP_STATES_RULE
   if (isTileKindStage(stageId)) return TILE_KIND_RULE
   return NO_RULE
 }

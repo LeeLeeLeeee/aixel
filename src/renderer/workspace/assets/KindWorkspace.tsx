@@ -44,7 +44,7 @@ export function useItemAnchor(target: StageTarget, enabled: boolean, finishEditI
   }
 }
 
-export function KindWorkspace({ target, finish: saved, view, size, src, edit, onSize, propSize, legacyAnchor, ...frame }: Omit<StageWorkspaceProps, 'canvas' | 'timeline' | 'tools' | 'info'> & {
+export function KindWorkspace({ target, finish: saved, view, size, src, edit, onSize, propSize, legacyAnchor, ...frame }: Omit<StageWorkspaceProps, 'canvas' | 'tools' | 'info'> & {
   target: StageTarget
   finish: Finish
   view: KindPanelView

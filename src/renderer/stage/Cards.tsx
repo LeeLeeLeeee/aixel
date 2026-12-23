@@ -705,6 +705,7 @@ function tabText(stage: StageView, form: RedoForm, input: InputChoice | null): s
   }
   if (form.kind === 'painted') return '칠한 곳만 다시 그리기'
   if (form.kind === 'cuts') {
+    if (stage.kindPanel?.panel === 'states') return '고른 상태 한 장만 그리기 · 다른 상태 유지'
     return stage.kindPanel?.panel === 'poses'
       ? '고른 자세만 다시 그리기 · 해당 잡는 점과 끝점 비움 · 다른 자세와 편집 유지'
       : `타임라인에서 고른 컷${form.cuts.length ? ` ${form.cuts.length}장` : ''}만 다시 그리기 · 첫 컷 유지`
@@ -846,8 +847,10 @@ export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend
   // app's script redoes takes no reason, so 「이유만 적고 다시」 is not offered there and 「처음부터 다시」 is the tab.
   // 리뷰 8: a stage whose 이유 and 칠한 곳 redo go to an AI (`redoRunner`, 타일·재질 마무리) keeps the tab.
   const scriptOnly = stage.def.runner === 'script' && stage.def.redoRunner !== 'ai'
+  // W160: 06 상태 draws one state at a time, and needs no reason.
+  const states = stage.kindPanel?.panel === 'states'
   const tabs = REDO_TABS.filter((t) => (t.kind !== 'painted' || !(stage.def.candidates || takesCuts(stage))) && (t.kind !== 'cuts' || takesCuts(stage))
-    && (t.kind !== 'reason' || !scriptOnly))
+    && (t.kind !== 'reason' || !scriptOnly) && (!states || t.kind === 'cuts'))
   const offTab = !tabs.some((t) => t.kind === form.kind)
   useEffect(() => {
     if (offTab) setForm({ ...form, kind: 'restart' })
@@ -865,7 +868,7 @@ export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend
       <div className="tabs" role="tablist">
         {tabs.map((t) => (
           <button key={t.kind} type="button" role="tab" aria-selected={form.kind === t.kind} onClick={() => setForm({ ...form, kind: t.kind })}>
-            {t.kind === 'restart' && fromModel(stage) ? '모형으로 다시 채우기'
+            {states ? 'AI로 그리기' : t.kind === 'restart' && fromModel(stage) ? '모형으로 다시 채우기'
               : t.kind === 'restart' && input?.draftVersion !== undefined ? '앞 판 골라 다시' : t.label}
           </button>
         ))}
@@ -877,7 +880,7 @@ export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend
       <textarea
         className="input textarea textarea-sm"
         aria-label={cleanup ? '다시 계산할 이유' : undefined}
-        placeholder={form.kind === 'restart' || marksPoints(stage, form) ? '이유 (적지 않아도 됩니다)' : '무엇이 아쉬운지 적어 주세요'}
+        placeholder={form.kind === 'restart' || states || marksPoints(stage, form) ? '이유 (적지 않아도 됩니다)' : '무엇이 아쉬운지 적어 주세요'}
         value={form.reason}
         onChange={(e) => setForm({ ...form, reason: e.target.value })}
       />
@@ -885,12 +888,12 @@ export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend
       <div className={stage.def.candidates || (input && input.versions.length > 0) || poses.length > 0 ? 'pick-row pick-row-kept' : 'pick-row'}>
         {stage.def.candidates ? <CountPick value={form.count} onChange={(count) => setForm({ ...form, count })} /> : null}
         {form.kind === 'cuts' && poses.length > 0 ? (
-          <span className="seg" role="group" aria-label="다시 그릴 자세">
+          <span className="seg" role="group" aria-label={states ? '그릴 상태' : '다시 그릴 자세'}>
             {poses.map(({ frameId, label }) => {
               const on = form.cuts.includes(frameId)
               return (
                 <button key={frameId} type="button" aria-pressed={on}
-                  onClick={() => setForm({ ...form, cuts: on ? form.cuts.filter((id) => id !== frameId) : [...form.cuts, frameId] })}>
+                  onClick={() => setForm({ ...form, cuts: states ? [frameId] : on ? form.cuts.filter((id) => id !== frameId) : [...form.cuts, frameId] })}>
                   {label}
                 </button>
               )
