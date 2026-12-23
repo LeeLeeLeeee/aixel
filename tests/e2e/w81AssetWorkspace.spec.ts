@@ -1010,13 +1010,57 @@ test('W100 B2: 목표를 바꾸면 모형의 추천과 선택만 바뀐다', asy
       await page.keyboard.press('Escape')
       await expect(button).toBeFocused()
       expect((await openAsset(fixture.library, assetId)).meta.goal).toBeUndefined()
-      for (const [value, label, status] of [['move', '움직임까지', '추천'], ['stand', '서 있기만', '선택']]) {
+      const pose = page.locator('.ws-map [data-tab=pose] .ws-tab-word')
+      await button.click()
+      await page.getByRole('menuitemradio', { name: /움직임까지/ }).click()
+      await expect(button).toContainText('움직임까지')
+      await expect(body).toHaveText(['추천', '선택'])
+      await expect(pose).toHaveText('선택')
+      expect((await openAsset(fixture.library, assetId)).meta.goal).toBe('move')
+
+      // Let the first read after saving reply while subsequent reads are still pending.
+      const releaseReads = 'test:release-goal-reads'
+      await app.evaluate(({ ipcMain }, { setGoal, list, releaseReads }) => {
+        const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => unknown> })._invokeHandlers
+        const save = handlers.get(setGoal)!
+        const read = handlers.get(list)!
+        let saved = false
+        let reads = 0
+        let secondStarted!: () => void
+        const second = new Promise<void>(resolve => { secondStarted = resolve })
+        const later = new Promise<void>(resolve => ipcMain.once(releaseReads, () => {
+          secondStarted()
+          resolve()
+          ipcMain.removeHandler(setGoal)
+          ipcMain.handle(setGoal, save)
+          ipcMain.removeHandler(list)
+          ipcMain.handle(list, read)
+        }))
+        ipcMain.removeHandler(setGoal)
+        ipcMain.handle(setGoal, async (...args) => {
+          const result = await save(...args)
+          saved = args[2] === 'stand'
+          return result
+        })
+        ipcMain.removeHandler(list)
+        ipcMain.handle(list, async (...args) => {
+          if (!saved) return read(...args)
+          const first = ++reads === 1
+          if (!first) secondStarted()
+          const result = await read(...args)
+          await (first ? second : later)
+          return result
+        })
+      }, { setGoal: MOTIONS_IPC.setGoal, list: MOTIONS_IPC.list, releaseReads })
+      try {
         await button.click()
-        await page.getByRole('menuitemradio', { name: new RegExp(label) }).click()
-        await expect(button).toContainText(label)
-        await expect(body).toHaveText([status, '선택'])
-        await expect(page.locator('.ws-map [data-tab=pose] .ws-tab-word')).toHaveText('선택')
-        expect((await openAsset(fixture.library, assetId)).meta.goal).toBe(value)
+        await page.getByRole('menuitemradio', { name: /서 있기만/ }).click()
+        await expect.poll(async () => (await openAsset(fixture.library, assetId)).meta.goal).toBe('stand')
+        await expect(button).toContainText('서 있기만')
+        await expect(body).toHaveText(['선택', '선택'])
+        await expect(pose).toHaveText('선택')
+      } finally {
+        await app.evaluate(({ ipcMain }, channel) => { ipcMain.emit(channel) }, releaseReads)
       }
       // A goal saved in the app must reach both windows even while the filesystem events are held.
       const release = 'test:release-goal-watch'

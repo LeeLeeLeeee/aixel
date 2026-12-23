@@ -546,13 +546,17 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
   const placeNow = place ? placeKey(place) : ''
   const setNote = (text: string, at = placeNow): void => setNoteAt({ text, at })
   const latestLoad = useRef<Promise<Read | null> | null>(null)
+  const readOrder = useRef({ started: 0, applied: 0 })
   const load = useCallback((): Promise<Read | null> => {
+    const id = ++readOrder.current.started
     const reading = Promise.all([
       window.aixelStages.readCharacterTasks({ root, assetId }),
       window.aixelMotions.list({ root, assetId })
     ]).then(([tasks, list]) => {
-      if (reading !== latestLoad.current) return null
+      // Pending reads do not supersede a completed snapshot.
+      if (id <= readOrder.current.applied) return null
       if (!tasks.ok) throw new Error(tasks.error)
+      readOrder.current.applied = id
       const next = { tasks: tasks.view, list }
       setRead(next)
       setError(null)
