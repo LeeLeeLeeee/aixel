@@ -133,8 +133,6 @@ export interface AssetGameInfo {
   exported: {
     exportVersion: number
     at: string
-    /** The game the bundle names; absent when it names none. A character sent to a picked game has its own bundle instead. */
-    gameId?: string
     /** W65: a character's last bundle, part by part (기준 그림, then each motion) with the 판 it carried. */
     parts?: { label: string; version: number }[]
     /** W65: motions with a confirmed 판 the last bundle does not carry (confirmed after it, or never sent). */
@@ -142,6 +140,8 @@ export interface AssetGameInfo {
   } | null
   /** W65. The tilesets and effect sets the asset goes out in (material and effect only); absent when none. */
   includedIn?: string[]
+  /** The other games that already have a prop's newest confirmed version; absent when none. */
+  sentTo?: string[]
 }
 
 /** W65: 「마지막 보냄: 기준 그림 1판 · 뛰기 1판」, the same words on the stage screen and the motion screen; '' without parts. */

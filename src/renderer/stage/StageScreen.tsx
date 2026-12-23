@@ -1038,9 +1038,10 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const layeredEffect = stage.kindPanel?.layered?.kind === 'effect'
   const onEditor = stage.def.editable && !layeredEffect ? () => p.onEditor(stage.def.id, graph.method) : null
   const editLabel = traits.mannequin ? '모형 맞추기' : scene && traits.sceneModel ? '3D 모델 편집' : '직접 고치기'
-  // A prop has one bundle, listed by the game it names: picking another game makes the sent version sendable again.
+  // Another game has its own copy of a prop, so the picked game decides whether this version went out.
   const sendGame = useSendGame(root, assetId)
-  const propToOther = graph.kind === 'prop' && !!game?.exported?.gameId && (sendGame.gameId ?? sendGame.own) !== game.exported.gameId
+  const otherGame = graph.kind === 'prop' && sendGame.own && sendGame.gameId !== sendGame.own ? sendGame.gameId : null
+  const sentHere = (version: number | null | undefined): boolean => otherGame ? !!game?.sentTo?.includes(otherGame) : !!version
   // 흠 14: a refused send is said as an error on the send card, not in the line under the title.
   const [sendError, setSendError] = useState<{ version: number; text: string } | null>(null)
   const sendToGame = async (): Promise<void> => {
@@ -1066,7 +1067,10 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       const r = await window.aixelExport.sendToGame({ root, assetId }, sendable.version, graph.kind === 'prop' ? sendGame.gameId : undefined)
       setSendError(r.ok ? null : { version: sendable.version, text: `게임에 보내지 못했습니다. ${r.error}` })
       if (r.ok) {
-        if (graph.kind === 'prop') rememberSentGame(root, assetId, sendGame.gameId)
+        if (graph.kind === 'prop') {
+          rememberSentGame(root, assetId, sendGame.gameId)
+          readGameAgain()
+        }
         p.setMessage(r.message)
         p.onGraphChanged()
       }
@@ -2232,9 +2236,9 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     else if (needsConfirm) command = { id: 'confirm', label: confirmLabel(stage, next), run: () => void confirm(),
       disabledWhy: busyWhy ?? stage.confirmWhyWithoutBodyRun ?? stage.confirmWhy ?? (stage.confirmReason && !confirmReason.trim() ? '확정 까닭 필요' : null) }
     else if (sendable && graph.pngOnly) command = { id: 'send', label: 'PNG 내보내기', run: () => void sendToGame(), disabledWhy: busyWhy }
-    else if (sendable && (!sendable.exportVersion || propToOther)) command = { id: 'send', label: '게임에 보내기', run: () => void sendToGame(),
+    else if (sendable && !sentHere(sendable.exportVersion)) command = { id: 'send', label: '게임에 보내기', run: () => void sendToGame(),
       disabledWhy: busyWhy ?? stage.sendWhy ?? gameError ?? (game ? null : '내보내기 상태를 읽는 중입니다…') }
-    else if (sendable?.exportVersion) command = { id: 'sent', label: '보냄', run: () => {}, disabledWhy: SENT_SUCCESS }
+    else if (sendable) command = { id: 'sent', label: '보냄', run: () => {}, disabledWhy: SENT_SUCCESS }
     else if (stage.state === 'confirmed' && following && !scenePlayer) command = { id: 'next', label: '다음 단계로', run: () => p.onStage(following.def.id) }
 
     const undoOldAnchor = finishValue?.kind === 'item' && finishValue.anchor === undefined ? itemAnchor.undo : undefined
@@ -2300,6 +2304,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       {layeredSend !== null && <LayeredSendDialog root={root} assetId={assetId} title={p.assetName} version={layeredSend}
         defaultGameId={sendGame.gameId ?? game?.gameId} onClose={() => setLayeredSend(null)} onSent={(message, gameId) => {
           rememberSentGame(root, assetId, gameId === sendGame.own ? null : gameId)
+          readGameAgain()
           p.setMessage(message)
           p.onGraphChanged()
         }} />}
@@ -2344,6 +2349,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       {layeredSend !== null ? <LayeredSendDialog root={root} assetId={assetId} title={p.assetName} version={layeredSend}
         defaultGameId={sendGame.gameId ?? game?.gameId} onClose={() => setLayeredSend(null)} onSent={(message, gameId) => {
           rememberSentGame(root, assetId, gameId === sendGame.own ? null : gameId)
+          readGameAgain()
           p.setMessage(message)
           p.onGraphChanged()
         }} /> : null}

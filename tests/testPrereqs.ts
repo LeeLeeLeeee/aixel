@@ -24,6 +24,7 @@ interface Prereq {
 /** The game-workbench files checks read. A checkout is ready only when it has all of them (see gwFile). */
 export const GW_FILES = [
   'app/src/main/assets/aixelImport.ts',
+  'app/src/main/aixel/library.ts',
   'app/src/main/assets/aixelIdentity.ts',
   'app/src/shared/weapon.ts',
   'app/src/shared/maker/roomGround.ts',

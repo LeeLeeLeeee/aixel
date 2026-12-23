@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { writeJsonAtomic } from '../../src/core/fsx'
+import { gameExportDir } from '../../src/core/gameExport'
 import { createLibrary, libraryPaths } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
@@ -12,8 +13,9 @@ import { createCharacter } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { openTaskSend } from './stageScreen'
+import { requirePrereqs } from './prereqs'
 
-test.skip(!process.env.AIXEL_TEST_PYTHON, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
+requirePrereqs('python')
 
 const shot = async (page: Page, name: string) => {
   if (process.env.W154_SHOTS) await page.screenshot({ path: join(process.env.W154_SHOTS, `${name}.png`) })
@@ -47,7 +49,11 @@ test('W154: 캐릭터와 소품을 두 게임에 번갈아 보내고 다시 열�
     await finish.createDraft({ ...pixelDocument(16, 16, ['#c0602e'], await stone.blobs.put(encodePng(image), 'png')),
       finish: { kind: 'prop', anchor: { x: 8, y: 15 }, collision: { x: 4, y: 10, width: 8, height: 6 }, light: null } }, 'human')
     await finish.commitVersion('human')
-    const stoneGame = async () => (JSON.parse(await readFile(join(libraryPaths.export(lib.root, stone.meta.assetId), 'export.json'), 'utf8')) as { profile: { gameId: string } }).profile.gameId
+    // The bundle numbers in the folder of the game the stone was made for, and in the other game's own folder.
+    const stoneSent = () => Promise.all([undefined, 'second'].map(async (gameId) => {
+      const text = await readFile(join(gameExportDir(lib.root, stone.meta.assetId, gameId), 'export.json'), 'utf8').catch(() => null)
+      return text === null ? null : (JSON.parse(text) as { exportVersion: number }).exportVersion
+    }))
 
     const userData = join(temp, 'electron')
     await mkdir(userData, { recursive: true })
@@ -72,7 +78,7 @@ test('W154: 캐릭터와 소품을 두 게임에 번갈아 보내고 다시 열�
       await expect(next(page)).toHaveText('게임에 보내기')
       await next(page).click()
       await expect(next(page)).toHaveText('보냄')
-      expect(await stoneGame()).toBe('first')
+      expect(await stoneSent()).toEqual([1, null])
       await game(page).selectOption('second')
       await expect(next(page)).toHaveText('게임에 보내기')
       await shot(page, 'd9-prop-other')
@@ -80,7 +86,7 @@ test('W154: 캐릭터와 소품을 두 게임에 번갈아 보내고 다시 열�
       await rm(profile('second'))
       await next(page).click()
       await expect(page.locator('.ws-note')).toContainText('게임에 보내지 못했습니다')
-      expect(await stoneGame()).toBe('first')
+      expect(await stoneSent()).toEqual([1, null])
       await writeJsonAtomic(profile('second'), { ...JSON.parse(await readFile(profile('first'), 'utf8')), gameId: 'second', name: '둘째 게임' })
       await page.reload()
       await open(page, '묘비')
@@ -89,7 +95,7 @@ test('W154: 캐릭터와 소품을 두 게임에 번갈아 보내고 다시 열�
       await game(page).selectOption('second')
       await next(page).click()
       await expect(next(page)).toHaveText('보냄')
-      expect(await stoneGame()).toBe('second')
+      expect(await stoneSent()).toEqual([1, 2])
       await page.getByRole('button', { name: '라이브러리', exact: true }).first().click()
 
       await open(page, '기사')
@@ -104,10 +110,10 @@ test('W154: 캐릭터와 소품을 두 게임에 번갈아 보내고 다시 열�
       await page.locator('.ws-tabs').getByRole('button', { name: /마무리/ }).first().click()
       await expect(game(page)).toHaveValue('second')
       await expect(next(page)).toHaveText('보냄')
-      await game(page).selectOption('first')
-      await next(page).click()
+      // The game it was made for still has this version from the first send.
+      await game(page).selectOption('')
       await expect(next(page)).toHaveText('보냄')
-      expect(await stoneGame()).toBe('first')
+      expect(await stoneSent()).toEqual([1, 2])
       await page.getByRole('button', { name: '라이브러리', exact: true }).first().click()
       await open(page, '기사')
       await openTaskSend(page)

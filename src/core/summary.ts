@@ -153,7 +153,7 @@ async function summarize(lib: Library, assetId: string, include: (id: string, la
       const shown = draft?.document ?? latest?.document ?? await earlierPicture(asset, exportStage)
       const current = await currentStage(asset, exportStage, latest?.version ?? null, latest ? documentHash(latest.document) : null, draft ? documentHash(draft.document) : null)
       const preview = shown === null ? null : await effectStill(asset, shown, exportStage) ?? await method.renderPreview(shown, { blobs: asset.blobs, stage: { asset, id: exportStage } })
-      const exported = asset.meta.kind === 'character' && asset.meta.method === 'pixel'
+      const exported = (asset.meta.kind === 'character' || asset.meta.kind === 'prop') && asset.meta.method === 'pixel'
         ? await latestPublication(asset) : await lastExport(lib, assetId)
       const profile = await assetProfileState(asset)
       const palette = await assetPaletteState(asset)
