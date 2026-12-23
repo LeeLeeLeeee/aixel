@@ -306,7 +306,7 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       expect(pixelAt(checkPixels(pixelized.draft!, 64, 64, 48), 13, 31)).toBeNull()
       expect(pixelAt(checkPixels(pixelized.result, 64, 64, 48), 13, 31)).toBeNull()
       const pxCall = (await ai.styleCalls()).at(-1)!
-      expect(pxCall).toMatchObject({ kind: 'pixelize', tool: 'claude', model: 'sonnet', effort: 'high' })
+      expect(pxCall).toMatchObject({ kind: 'pixelize', tool: 'codex', model: 'gpt-6.2-sol', effort: 'high' })
       expect(pxCall.prompt).toContain('외곽선: 한 색 (#14121a)')
       expect(pxCall.prompt).toContain('디더링은 그림자 경계에만')
       expect(pxCall.prompt).toContain('경계 중간색은 안 씁니다.')
@@ -336,7 +336,7 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       const original = (await read()).pixelization.last
       if (original?.state !== 'ready') throw new Error(JSON.stringify(original))
       expect(original.generationNotice).toMatch(/요청 1장.*이미 2장을 생성.*비용/)
-      expect(checkPixels(original.draft, 72, 70, 46)).toEqual(checkPixels(original.result, 72, 70, 46))
+      expect(checkPixels(original.draft!, 72, 70, 46)).toEqual(checkPixels(original.result, 72, 70, 46))
       expect(Buffer.from(original.source.split(',')[1], 'base64')).toEqual(await readFile(raw))
       expect((await ai.styleCalls()).at(-2)).toMatchObject({ kind: 'locate', tool: 'claude' })
       const claudeCall = (await ai.styleCalls()).at(-1)!
@@ -473,20 +473,19 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       expect(log?.lines).toContainEqual(expect.objectContaining({ text: notice }))
       const noOutline = (await readCandidates(legacy.asset)).at(-1)!
       expect(await readCandidateDesignStyle(legacy.asset, noOutline)).toMatchObject({ mannequinReference: true })
-      await ai.setPlan({ expectedModel: 'gemini-4-neon-high', style: { pixelize: {} } })
+      await ai.setPlan({ style: { pixelize: {} } })
       unwrap(await runPixelization({ ...legacyTarget, candidateId: noOutline.id, features: [], runId: 'test-no-outline', source: 'design',
-        tool: 'agy', targetSize: { width: 64, height: 64, characterHeight: 48 } }))
-      expect((await ai.styleCalls()).at(-2)).toMatchObject({ kind: 'locate', tool: 'agy' })
-      const agyCall = (await ai.styleCalls()).at(-1)!
-      expect(agyCall).toMatchObject({ kind: 'pixelize', tool: 'agy', model: 'gemini-4-neon-high', timeout: '600s' })
-      expect(agyCall.effort).toBeUndefined()
-      const noOutlinePrompt = agyCall.prompt
+        tool: 'claude', targetSize: { width: 64, height: 64, characterHeight: 48 } }))
+      expect((await ai.styleCalls()).at(-2)).toMatchObject({ kind: 'locate', tool: 'claude' })
+      const noOutlineCall = (await ai.styleCalls()).at(-1)!
+      expect(noOutlineCall).toMatchObject({ kind: 'pixelize', tool: 'claude', model: 'sonnet', effort: 'high' })
+      const noOutlinePrompt = noOutlineCall.prompt
       expect(noOutlinePrompt).toContain('이번 작업의 목표는 64×64 캔버스에 키 48칸')
       const noOutlineView = await page.evaluate((args) => window.aixelDesignRedraw.read(args), legacyTarget)
       if (!noOutlineView.ok) throw new Error(noOutlineView.error)
-      const agyResult = noOutlineView.view.candidates[noOutline.id].pixelization.last
-      if (agyResult?.state !== 'ready') throw new Error(JSON.stringify(agyResult))
-      checkPixels(agyResult.result, 64, 64, 48)
+      const claudeResult = noOutlineView.view.candidates[noOutline.id].pixelization.last
+      if (claudeResult?.state !== 'ready') throw new Error(JSON.stringify(claudeResult))
+      checkPixels(claudeResult.result, 64, 64, 48)
       expect(noOutlinePrompt).toContain('외곽선: 없음. 외곽선을 새로 두르지 말고 초안에 생긴 테두리 선도 바깥 면의 색으로 바꿉니다.')
       expect(noOutlinePrompt).toContain('안쪽 선은 겹치는 곳에만 남기세요.')
       await page.reload()

@@ -65,10 +65,7 @@ export async function pixelizationPrompt(
   ])
   const rules = pixelizationRules(config)
   const { timeoutSeconds } = rules
-  const [kindRules, silhouette] = await Promise.all([
-    target.kind ? read(target.kind === 'character' ? 'pixelize-portrait.md' : `pixelize-${target.kind}.md`) : '',
-    target.kind === 'item' || target.kind === 'prop' ? read('pixelize-silhouette.md') : ''
-  ])
+  const kindRules = target.kind ? await read(target.kind === 'character' ? 'pixelize-portrait.md' : `pixelize-${target.kind}.md`) : ''
   const extras: Record<string, string> = !motion && !target.kind && rules.characterExtras
     ? JSON.parse(await read('pixelize-character-extras.json')) : {}
   const hiddenFace = composition !== undefined && composition.face !== 'visible'
@@ -87,8 +84,7 @@ export async function pixelizationPrompt(
     palette: palette.join(', '),
     style: pixelStyleRules(rules.style, style, target.kind !== 'effect'),
     features: fillRules(motion ? '{{featureList}}' : featureTemplate, { featureList: features.map(({ name, note }) => `- ${name}${note ? ` — ${note}` : ''}`).join('\n') }),
-    kindRules: fillRules(kindRules, { longSide: target.kind === 'item' ? String(target.longSide) : '' }),
-    silhouette,
+    kindRules,
     edits
   }
   return { prompt: [fillRules(template, values), preserveCharacterComposition(composition)].filter(Boolean).join('\n\n'), timeoutSeconds }

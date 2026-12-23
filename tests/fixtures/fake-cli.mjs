@@ -10,6 +10,7 @@ import { existsSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { appendFile, copyFile, mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { PNG } from 'pngjs'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 
@@ -310,6 +311,23 @@ if (prompt?.includes('번 컷을 부위 층별로 다듬으세요.')) {
   }
   if (plan.polish?.waitMs) await sleep(plan.polish.waitMs)
   out(codex ? { type: 'turn.completed' } : agy ? { event: 'result', result: { status: 'SUCCESS', response: layer } } : { type: 'result', subtype: 'success', result: layer })
+  process.exit(0)
+}
+
+// W174: a first picture painted on the grid. The fake fills the area the app gave with the first palette colour.
+if (prompt?.includes('이 폴더의 design.png에 있는 것을 게임과 같은')) {
+  const cwd = codex ? args[args.indexOf('-C') + 1] ?? process.cwd() : process.cwd()
+  const { width, height, palette, cuts: [{ limit: [left, top, right, bottom] }] } = JSON.parse(await readFile(join(cwd, 'job.json'), 'utf8'))
+  const png = new PNG({ width, height })
+  const color = Buffer.from((palette?.[0] ?? '#c0602e').slice(1) + 'ff', 'hex')
+  for (let y = top; y <= bottom; y++) for (let x = left; x <= right; x++) color.copy(png.data, (y * width + x) * 4)
+  await mkdir(join(cwd, 'out'), { recursive: true })
+  await writeFile(join(cwd, 'out', 'cut-1.png'), PNG.sync.write(png))
+  await appendFile(process.env.AIXEL_FAKE_STYLE_CALLS, JSON.stringify({ kind: 'first-picture', tool: codex ? 'codex' : 'claude', model, effort, prompt }) + '\n')
+  const { waitMs } = plan.style?.pixelize ?? {}
+  if (waitMs) await sleep(waitMs)
+  if (codex) out({ type: 'turn.completed' })
+  else out({ type: 'result', subtype: 'success', result: '그렸습니다.' })
   process.exit(0)
 }
 

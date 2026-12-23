@@ -80,7 +80,7 @@ it('05 잡는 점, 06 그리기와 점 찍기에 서로 다른 범위를 적용�
   const run = await prepareKindStageCli(drawing, dir)
   // W174: no picture is generated; the poses are painted on the icon's own grid.
   expect(run).toMatchObject({ direct: true, write: true, images: [join(dir, 'base-big.png')] })
-  expect(run?.draws).toBeUndefined()
+  expect(run).not.toHaveProperty('draws')
   expect(run?.prompt).toContain('out/cut-4.png')
   expect(run?.prompt).toContain('네 자세에서 똑같이')
   expect(run?.prompt).not.toMatch(/undefined|\{\{/)
@@ -444,7 +444,7 @@ describe.skipIf(!pythonPath)('06 정한 컷만 다시', () => {
     await createAiDraft(asset, '06-poses', runId, (await store.readDraft()).document)
     const dir = await tempDir()
     const run = await prepareKindStageCli(prepared, dir)
-    if (!run?.followUp) throw new Error('고쳐 그리기가 필요합니다.')
+    if (!run || !('followUp' in run)) throw new Error('고쳐 그리기가 필요합니다.')
     // W174: a pose where the app asked for it keeps its two points; one drawn the other way is sent back and left unmarked.
     const [grip, tip] = [...run.prompt.matchAll(/(?:잡는 점|끝) \((\d+), (\d+)\)/g)].map(([, x, y]): Point => [Number(x), Number(y)])
     await mkdir(join(dir, 'out'), { recursive: true })
