@@ -1,17 +1,17 @@
 import { _electron as electron, expect, test, type Locator, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { mkdir, readdir, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readdir, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { tilesetComposed } from '../../src/core/kinds/tileReferences'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
-import { appendDesignCandidates } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { tilesetCanvas, wallSlots, type TilesetSettings, type WallSettings } from '../../src/shared/tileKinds'
-import { prepareFakeAi, prepareTaskFixture, writeDrawnMaterials } from './taskFixture'
+import { confirmedMaterial } from '../fixtures/confirmedMaterial'
+import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { currentStage, openStage } from './w82Tabs'
 import { requirePrereqs } from './prereqs'
 
@@ -24,9 +24,9 @@ const colors = ['#a0a0a0', '#808080', '#606060']
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const shots = process.env.AIXEL_E2E_SHOTS
 
-async function workspace(fixture: Awaited<ReturnType<typeof prepareTaskFixture>>, env?: Record<string, string>) {
+async function workspace(fixture: Awaited<ReturnType<typeof prepareTaskFixture>>, env?: Record<string, string>, pythonPath = process.env.AIXEL_TEST_PYTHON) {
   await mkdir(fixture.userData)
-  await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({ agyDraw: false, pythonPath: process.env.AIXEL_TEST_PYTHON }))
+  await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({ agyDraw: false, pythonPath }))
   return electron.launch({ ...fixture.launch, env: { ...fixture.launch.env, ...env } })
 }
 
@@ -228,13 +228,20 @@ test('KindTileEmpty · 결과가 없을 때 목표 틀과 마지막 실행이 �
   try {
     const pictures = dirname(fixture.userData)
     execFileSync(python!, ['python/tests/w82_ai_pictures.py', pictures])
+    const { root } = fixture.library
+    const upper = await confirmedMaterial(root, '풀밭', 'upper', 16, '#5aa050')
+    const lower = await confirmedMaterial(root, '호수', 'lower', 16, '#3c64b4')
     const settings: TilesetSettings = { tileSize: 16, view: 'top-down', layout: 47,
-      upper: { source: 'words', description: '풀밭' }, lower: { source: 'words', description: '호수' } }
-    const { asset } = await createKindAsset({ root: fixture.library.root, name: '숲길', request: '호수에 둘러싸인 풀밭', gameId: null, settings: { kind: 'tileset', tileset: settings } })
-    await appendDesignCandidates({ root: fixture.library.root, assetId: asset.meta.assetId, stageId: '01-design' }, [{ file: join(pictures, 'bad.png'), tool: 'codex' }])
+      upper: { source: 'asset', assetId: upper.assetId }, lower: { source: 'asset', assetId: lower.assetId } }
+    await createKindAsset({ root, name: '숲길', request: '호수에 둘러싸인 풀밭', gameId: null, assetInputs: [upper, lower], nativeTiles: true,
+      settings: { kind: 'tileset', tileset: settings } })
+    // The app joins the two materials itself, so its 시안 always fits: the pixel run is given another picture to fail on.
+    const failing = join(pictures, 'failing-python.sh')
+    await writeFile(failing, `#!/bin/sh\nif [ "$#" -eq 3 ]; then cp "${join(pictures, 'bad.png')}" "$3/input.png"; fi\nexec "${python}" "$@"\n`)
+    await chmod(failing, 0o755)
     const fake = await prepareFakeAi(pictures)
-    await fake.setPlan({ designFiles: await writeDrawnMaterials(pictures, [['#5aa050', '#3c8c3c'], ['#3c64b4', '#2850a0']]) })
-    app = await workspace(fixture, fake.env)
+    await fake.setPlan({ nativeBoundary: true })
+    app = await workspace(fixture, fake.env, failing)
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1280, height: 760 })
     await button(page, '숲길').click()
@@ -253,7 +260,7 @@ test('KindTileEmpty · 결과가 없을 때 목표 틀과 마지막 실행이 �
     await expect(page.locator('.ws-info')).toHaveText(`목표 ${width} × ${height} px`)
     const side = page.locator('.tw-failed-side')
     await expect(side.locator('strong')).toHaveText('마지막 실행이 멈춘 까닭')
-    await expect(side.locator('.tw-failed-reason')).toContainText('변형 견본이 4×4칸 밖으로')
+    await expect(side.locator('.tw-failed-reason')).toContainText('시안의 격자 크기가 다릅니다.')
     const stage = (await currentStage(page).innerText()).split('\n')[0].trim()
     await expect(side).toContainText(`· 시안 1 · ${stage}`)
     const runDesign = side.getByRole('img', { name: '그 실행의 시안' })
@@ -270,8 +277,7 @@ test('KindTileEmpty · 결과가 없을 때 목표 틀과 마지막 실행이 �
     await page.locator('.ws-top').getByRole('button', { name: '편집', exact: true }).click()
     await page.getByRole('menuitem', { name: '작업 값·실행' }).click()
     const dialog = page.getByRole('dialog', { name: '작업 값·실행' })
-    await dialog.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('변형 견본을 칸에 맞춰 주세요')
-    await dialog.getByRole('button', { name: 'Codex에 다시 요청' }).click()
+    await dialog.getByRole('button', { name: '경계 다듬기', exact: true }).click()
     await dialog.getByRole('button', { name: '닫기' }).click()
     await button(page, '시안 2').click({ timeout: 30_000 })
     await expect(button(page, '시안 2')).toHaveAttribute('aria-pressed', 'true')

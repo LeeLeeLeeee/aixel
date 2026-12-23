@@ -24,11 +24,11 @@ import { pixelDocument } from '../../src/core/stages/pictures'
 import type { KindSettings } from '../../src/shared/kinds'
 import type { TileKindSettings, TilesetSettings } from '../../src/shared/tileKinds'
 import type { AssetInputChoice } from '../../src/shared/assetInputs'
-import { tilesetReferencePng } from '../../src/core/kinds/tileReferences'
 import type { RunStartRequest } from '../../src/shared/runs'
 import type { StageTarget, StageView } from '../../src/shared/stages'
 import { DARK, RED, tempDir, tempLibrary } from './helpers'
 import { libraryBaseline } from '../fixtures/libraryBaseline'
+import { confirmedMaterial } from '../fixtures/confirmedMaterial'
 import { gwFile, requirePrereqs } from '../testPrereqs'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
@@ -75,9 +75,9 @@ function kindStages(lib: Library, asset: AssetHandle) {
 }
 
 /** A kind asset with its 01 design confirmed, and helpers that run and confirm the following stages. */
-async function kindAsset(settings: KindSettings | TileKindSettings, design: Buffer, { lib: given, assetInputs }: { lib?: Library; assetInputs?: AssetInputChoice[] } = {}) {
+async function kindAsset(settings: KindSettings | TileKindSettings, design: Buffer, { lib: given }: { lib?: Library } = {}) {
   const lib = given ?? await tempLibrary()
-  const { asset } = await createKindAsset({ root: lib.root, name: '시험 물건', request: '시험 물건', gameId: null, settings, assetInputs })
+  const { asset } = await createKindAsset({ root: lib.root, name: '시험 물건', request: '시험 물건', gameId: null, settings })
   const stages = kindStages(lib, asset)
   const designTarget = stages.target('01-design')
   const [candidate] = await appendDesignCandidates(designTarget, [{ bytes: design, runId: 'design-run', tool: 'codex' }])
@@ -187,7 +187,7 @@ describe('「시험 뒤」 검사를 끈 채 확정하고 게임에 넣기', () 
   // 아래 셋은 시험 결과 「끌 수 없음」이 된 키입니다. 이제 설정으로 끌 수 없으므로, 끈 채 확정한 것과 같은 판을 저장소에 바로
   // 확정해(confirmedAsIfOff) 어디서 막히는지를 그대로 다시 봅니다.
   it.skipIf(!ready)('seams(한 장 재질): 이음새가 어긋난 재질도 까닭 없이 확정하면 보내고 가져오며, 그 재질로 타일셋이 돈다', async () => {
-    const a = await materialThroughFinish(1)
+    const a = await oldMaterialThroughFinish(1)
     await editBody(a.asset, '05-material', (image) => {
       for (let x = 0; x < image.width; x++) setPixel(image, x, 0, STONE[2])
       return image
@@ -211,7 +211,8 @@ describe('「시험 뒤」 검사를 끈 채 확정하고 게임에 넣기', () 
     }
 
     it('tile-variants: 두 변형이 같은 재질(변형 3장)은 끈 채 확정해도 보낼 때 막힌다', async () => {
-      const a = await copyMaterial()
+      // 바로 그린 새 재질에서는 이 줄이 알림이다(w180Material.test.ts). 막는 것은 옛 재질의 규칙이다.
+      const a = await oldMaterialThroughFinish(3)
       const store = new StageStore<PixelDocument>(a.asset, '05-material')
       const draft = await store.readDraft()
       const doc = structuredClone(draft.document)
@@ -289,7 +290,7 @@ describe('「시험 뒤」 검사를 끈 채 확정하고 게임에 넣기', () 
     // 같은 키를 쓰는 재질·타일셋은 변환 도구가 투명 칸 규칙을 스스로 지켜, 검사를 꺼도 02가 실패한다.
     const a = await kindAsset(material(1), stoneDesign((gx, gy) => (gx % 7 === 3 && gy % 7 === 3 ? null : tiling(gx, gy))))
     await expectNotOffable(a, 'alpha')
-    await expect(a.run('02-pixel')).rejects.toThrow('시안을 칸 그림으로 맞추지 못했습니다')
+    await expect(a.run('02-pixel')).rejects.toThrow('빈 칸 없이 그려 주세요')
   }, 60_000)
 })
 
@@ -309,12 +310,13 @@ function leftmost(image: Rgba): number {
 
 const STONE = ['#253040', '#49586a', '#9aa5b8']
 
-/** A 96×96 stone design on a 3-pixel grid; `cell` picks each grid cell's colour (null leaves it transparent). */
-function stoneDesign(cell: (gx: number, gy: number) => string | null): Buffer {
-  const image = blankImage(96, 96)
-  for (let y = 0; y < 96; y++) for (let x = 0; x < 96; x++) {
-    const color = cell(Math.floor(x / 3), Math.floor(y / 3))
-    if (color) setPixel(image, x, y, color)
+/** A stone design drawn on the final grid, its variants side by side; the variants share their outer two pixels. */
+function stoneDesign(cell: (x: number, y: number) => string | null, variants = 1): Buffer {
+  const image = blankImage(16 * variants, 16)
+  for (let v = 0; v < variants; v++) for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const inside = x > 1 && x < 14 && y > 1 && y < 14
+    const color = cell(inside ? x + v : x, y)
+    if (color) setPixel(image, v * 16 + x, y, color)
   }
   return encodePng(image)
 }
@@ -326,13 +328,28 @@ type Made = Awaited<ReturnType<typeof kindAsset>>
 
 /** A material through 02–04 on a tiling stone design, with its 05 variant drafts made. */
 async function materialThroughFinish(variants: number, lib?: Library): Promise<Made> {
-  const a = await kindAsset(material(variants), stoneDesign(tiling), { lib })
+  const a = await kindAsset(material(variants), stoneDesign(tiling, variants), { lib })
   for (const stageId of ['02-pixel', '03-clean']) {
     await a.run(stageId)
     await a.confirm(stageId)
   }
   await openStage(a.target('04-touch'))
   await a.confirm('04-touch')
+  await a.run('05-material')
+  return a
+}
+
+/** A material saved before direct drawing (no swatch), with its 04 confirmed and its 05 variant drafts made. */
+async function oldMaterialThroughFinish(variants: number): Promise<Made> {
+  const lib = await tempLibrary()
+  const { asset: made } = await createKindAsset({ root: lib.root, name: '시험 물건', request: '시험 물건', gameId: null, settings: material(variants) })
+  const file = join(made.dir, 'meta.json')
+  const { nativeTiles: _nativeTiles, ...meta } = JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>
+  await writeFile(file, JSON.stringify(meta))
+  const a = kindStages(lib, await openAsset(lib, made.meta.assetId))
+  const touch = new StageStore<PixelDocument>(a.asset, '04-touch')
+  await touch.createDraft(pixelDocument(16, 16, STONE, await a.asset.blobs.put(stoneDesign(tiling), 'png')), 'human')
+  await touch.commitVersion('human')
   await a.run('05-material')
   return a
 }
@@ -347,9 +364,12 @@ async function tilesetOn(m: Made) {
   const version = await new StageStore(m.asset, '05-material').latestVersion()
   if (!version) throw new Error('재질 확정 판이 없습니다')
   const { assetId } = m.asset.meta
-  const settings: TilesetSettings = { tileSize: 16, view: 'top-down', layout: 16, upper: { source: 'asset', assetId }, lower: { source: 'words', description: '진흙' } }
+  const mud = await confirmedMaterial(m.lib.root, '진흙', 'lower', 16, '#5a3622', '#3d2416')
+  const settings: TilesetSettings = { tileSize: 16, view: 'top-down', layout: 16, upper: { source: 'asset', assetId }, lower: { source: 'asset', assetId: mud.assetId } }
   const input: AssetInputChoice = { slot: 'upper', assetId, version: { assetId, stageId: '05-material', version: version.version, hash: version.documentHash } }
-  const t = await kindAsset({ kind: 'tileset', tileset: settings }, tilesetReferencePng(settings, 1), { lib: m.lib, assetInputs: [input] })
+  const { asset } = await createKindAsset({ root: m.lib.root, name: '시험 타일셋', request: '시험 타일셋', gameId: null, settings: { kind: 'tileset', tileset: settings }, assetInputs: [input, mud], nativeTiles: true })
+  const t = kindStages(m.lib, asset)
+  await t.confirm('01-design')
   for (const stageId of ['02-pixel', '03-clean']) {
     await t.run(stageId)
     await t.confirm(stageId)

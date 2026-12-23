@@ -4,11 +4,11 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createLibrary, libraryPaths, type Library } from '../../src/core/library'
 import { openAsset } from '../../src/core/asset'
-import { swatchLayerBlob } from '../../src/core/kinds/tileRun'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { StageStore } from '../../src/core/stage'
+import { openStage as readStage } from '../../src/core/stages'
 import { readAssetInputs } from '../../src/core/stages/assetInputs'
 import { createKindAsset, readTileRequest } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
@@ -244,7 +244,7 @@ test('W74 T02 · 타일 하나를 뒤집어 적용하고 아래 바탕과 재열
   }
 })
 
-test('W74 T01a · 이끼 낀 돌벽돌의 견본 크기를 바꿔 버리고 다시 실행해 확정', async () => {
+test('W74 T01a · 옛 이끼 낀 돌벽돌을 한 칸 격자로 다시 그려 버리고 다시 실행해 확정', async () => {
   test.skip(!process.env.AIXEL_TEST_PYTHON, '재질 견본을 변환할 Python이 필요합니다')
   test.setTimeout(120_000)
   registerBuiltinMethods()
@@ -254,37 +254,66 @@ test('W74 T01a · 이끼 낀 돌벽돌의 견본 크기를 바꿔 버리고 다�
     const asset = await openAsset(fixture.library, '1abf9dfa-b2bb-4988-a095-7f17cd89d23d')
     const design = new StageStore<PixelDocument>(asset, '01-design')
     const pixel = new StageStore<PixelDocument>(asset, '02-pixel')
-    const source = await design.readVersion(1)
-    await mkdir(fixture.userData)
-    await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({ pythonPath: process.env.AIXEL_TEST_PYTHON }))
-    app = await electron.launch(fixture.launch)
+    const before = await design.readVersion(1)
+    const request = await readTileRequest(asset)
+    if (request?.settings.kind !== 'material') throw new Error('재질이 아닙니다')
+    const { tileSize, variants } = request.settings.material
+    const tile = blankImage(tileSize * variants, tileSize)
+    const colors = request.defaults.palette ?? ['#606060', '#a0a0a0', '#808080']
+    for (let y = 0; y < tile.height; y++) for (let x = 0; x < tile.width; x++) {
+      const at = x % tileSize
+      const edge = Math.min(at, y, tileSize - 1 - at, tileSize - 1 - y) < 2
+      setPixel(tile, x, y, colors[edge ? 0 : y < tileSize / 3 ? 1 : 2])
+    }
+    const folder = resolve(fixture.userData, '..')
+    const file = join(folder, 'one-cell.png')
+    await writeFile(file, encodePng(tile))
+    const fake = await prepareFakeAi(folder)
+    await fake.setPlan({ designFiles: [file, file, file] })
+    await writeTestSettings(fixture.userData, { defaultTool: 'codex', agyDraw: false, pythonPath: process.env.AIXEL_TEST_PYTHON })
+    app = await electron.launch({ ...fixture.launch, env: { ...fixture.launch.env, ...fake.env } })
     const page = await app.firstWindow()
     const button = (name: string) => page.getByRole('button', { name, exact: true })
     await button('이끼 낀 돌벽돌').click()
+    // The old design is drawn large: it is not shrunk, and there is no swatch size to choose.
+    await openStage(page, /^픽셀/)
+    await expect(page.locator('.pixel-grid-options')).toHaveCount(0)
+    await button('실행').click()
+    await expect(page.getByText(/디자인에서 한 칸 격자로 다시 그려 주세요/).first()).toBeVisible({ timeout: 30_000 })
+    expect(await pixel.hasDraft()).toBe(false)
+
+    await openStage(page, /^디자인/)
+    const known = (await readStage({ root: fixture.library.root, assetId: asset.meta.assetId, stageId: '01-design' })).design!.candidates.length
+    await page.locator('.ws-top').getByRole('button', { name: '편집', exact: true }).click()
+    await page.getByRole('menuitem', { name: '작업 값·실행' }).click()
+    const dialog = page.getByRole('dialog', { name: '작업 값·실행' })
+    await dialog.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('한 칸 격자로 다시 그려 주세요')
+    await dialog.getByRole('button', { name: 'Codex에 다시 요청' }).click()
+    await dialog.getByRole('button', { name: '닫기' }).click()
+    await button(`시안 ${known + 1}`).click({ timeout: 30_000 })
+    await button(`시안 ${known + 1}로 확정`).click()
+    await expect.poll(async () => (await design.latestVersion())?.version).toBe(2)
+
     await toStageScreen(page, '픽셀')
-    const size = page.locator('.pixel-grid-options')
-    const convert = async (swatch: string) => {
-      const chip = size.getByRole('button', { name: swatch, exact: true })
-      await chip.click()
-      await expect(chip).toHaveAttribute('aria-pressed', 'true')
+    const convert = async () => {
       await button('실행').click()
       await expect(button('받기')).toBeEnabled({ timeout: 30_000 })
     }
-    await convert('64×64')
+    await convert()
     await button('버리기').click()
     await expect(button('받기')).toHaveCount(0)
     expect(await pixel.hasDraft()).toBe(false)
-    await convert('재질 견본 32×32')
+    await convert()
     await button('받기').click()
     const confirm = page.locator('.confirm-card').getByRole('button', { name: /^1판으로 확정/ })
     await expect(confirm).toBeEnabled()
     await confirm.click()
     await expect.poll(async () => (await pixel.latestVersion())?.version).toBe(1)
     const saved = await pixel.readVersion(1)
-    const swatch = swatchLayerBlob(saved.document)
-    if (!swatch) throw new Error('확정한 재질 견본을 읽지 못했습니다')
-    expect(decodePng(await asset.blobs.get(swatch))).toMatchObject({ width: 32, height: 32 })
-    expect(saved.inputs).toContainEqual(expect.objectContaining({ stageId: '01-design', version: 1, hash: source.documentHash }))
+    expect(saved.document).toMatchObject({ width: tile.width, height: tile.height })
+    const drawn = await design.readVersion(2)
+    expect(saved.inputs).toContainEqual(expect.objectContaining({ stageId: '01-design', version: 2, hash: drawn.documentHash }))
+    expect((await design.readVersion(1)).documentHash).toBe(before.documentHash)
   } finally {
     await app?.close()
     await fixture.dispose()

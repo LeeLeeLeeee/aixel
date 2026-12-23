@@ -17,6 +17,7 @@ import { emptyTestMap } from '../../src/shared/tileTestMap'
 import type { AssetInputChoice } from '../../src/shared/assetInputs'
 import { ASSET_INPUTS_FILE } from '../../src/core/kinds/tileRegistry'
 import type { TilesetSettings } from '../../src/shared/tileKinds'
+import { holedEdgeCheck } from './edgeHoles'
 import { frameFaults } from './frameFaults'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { currentStage, expectStepStatus, openStage } from './w82Tabs'
@@ -76,7 +77,7 @@ test('W83 E2: 16조각 · 막힘 → 요청 → 실패 세 길 → 비교 → �
     const lower = await material(root, '풀밭', 'lower', texture([0x43, 0x85, 0x75], 7))
     const settings: TilesetSettings = { tileSize: 16, view: 'top-down', layout: 16,
       upper: { source: 'asset', assetId: upper.assetId }, lower: { source: 'asset', assetId: lower.assetId } }
-    const { asset } = await createKindAsset({ root, name: '모래길', request: '모래길', gameId: null, assetInputs: [upper, lower],
+    const { asset } = await createKindAsset({ root, name: '모래길', request: '모래길', gameId: null, assetInputs: [upper, lower], nativeTiles: true,
       settings: { kind: 'tileset', tileset: settings } })
     const map = emptyTestMap()
     const cells = map.cells.split('')
@@ -84,7 +85,7 @@ test('W83 E2: 16조각 · 막힘 → 요청 → 실패 세 길 → 비교 → �
     for (let y = 5; y < 10; y++) cells[y * 16 + 4] = '1'
     await writeFile(join(asset.dir, TEST_MAP_FILE), JSON.stringify({ ...map, cells: cells.join('') }))
     // A tileset whose lower material has no 확정판 picked (its pin taken away after it was made).
-    const bare = await createKindAsset({ root, name: '빈길', request: '빈길', gameId: null, assetInputs: [upper, lower],
+    const bare = await createKindAsset({ root, name: '빈길', request: '빈길', gameId: null, assetInputs: [upper, lower], nativeTiles: true,
       settings: { kind: 'tileset', tileset: settings } })
     const pins = join(bare.asset.dir, ASSET_INPUTS_FILE)
     const saved = JSON.parse(await readFile(pins, 'utf8')) as { choices: { slot: string }[] }
@@ -92,7 +93,7 @@ test('W83 E2: 16조각 · 막힘 → 요청 → 실패 세 길 → 비교 → �
 
     const pictures = dirname(fixture.userData)
     const fake = await prepareFakeAi(pictures)
-    await fake.setPlan({ style: { design: { error: '가짜 그림 요청 실패', waitMs: 2500 } } })
+    await fake.setPlan({ style: { boundary: { error: '가짜 그림 요청 실패', waitMs: 2500 } } })
     const settingsFile = join(fixture.userData, 'stage-settings.json')
     const useSettings = (pythonPath: string) => writeFile(settingsFile, JSON.stringify({ agyDraw: false, defaultTool: 'codex', pythonPath }))
     await mkdir(fixture.userData, { recursive: true })
@@ -162,16 +163,11 @@ test('W83 E2: 16조각 · 막힘 → 요청 → 실패 세 길 → 비교 → �
     // ── 다시 요청: AI 결과에 띠 안 빈 픽셀(조각 6) → 검사 막힘 ──
     const base = (await askFile(asset.dir))!.asked!.base
     const candidate = (await readStage({ root, assetId: asset.meta.assetId, stageId: '01-design' })).design!.candidates.find(({ id }) => id === base)!
-    const image = decodePng(Buffer.from(candidate.preview!.split(',')[1], 'base64'))
-    for (const { x, y, mask } of tilesetIslandPieces(settings)) if (mask === 6) image.data[((y + 8) * image.width + x + 8) * 4 + 3] = 0
-    const big = blankImage(image.width * 4, image.height * 4)
-    for (let y = 0; y < big.height; y++) for (let x = 0; x < big.width; x++) {
-      const from = (Math.floor(y / 4) * image.width + Math.floor(x / 4)) * 4
-      big.data.set(image.data.subarray(from, from + 4), (y * big.width + x) * 4)
-    }
-    const drawn = join(pictures, 'edge-ai.png')
-    await writeFile(drawn, encodePng(big))
-    await fake.setPlan({ style: { design: { png: drawn, waitMs: 500 } } })
+    const island = decodePng(Buffer.from(candidate.preview!.split(',')[1], 'base64'))
+    const holed = await holedEdgeCheck(pictures, python!, island,
+      tilesetIslandPieces(settings).filter(({ mask }) => mask === 6).map(({ x, y }) => ({ x: x + 8, y: y + 8 })))
+    await fake.setPlan({ designFile: holed.png })
+    await useSettings(holed.python)
     await next(page).click()
     await expect(state(page)).toHaveText('검사 막힘 · 1조각', { timeout: 90_000 })
     const sheet = page.getByRole('group', { name: '16조각' })

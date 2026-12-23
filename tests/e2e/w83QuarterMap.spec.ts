@@ -1,23 +1,20 @@
 // W83 qmap · 쿼터뷰 맵 칠하기: 마름모 칸을 붓 · 빈 곳 · 채우기로 칠하고, 경계 모양이 칠한 맵에 두께 옆면과 밀어 보기를
 // 그리며, 자리를 누르면 그 조각과 쓰인 자리를 보이고, 다시 열어도 남는다. 칠하기 전 경계 모양은 「예시 맵」이다.
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { mkdir, readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { libraryPaths } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { choiceRef } from '../../src/core/stages/assetInputs'
-import { StageStore } from '../../src/core/stage'
-import { composedIsland } from '../../src/core/kinds/tileCompose'
-import { liveEdge } from '../../src/core/kinds/tileEdgeAsk'
-import { blankImage, encodePng } from '../../src/core/png'
 import type { TilesetSettings } from '../../src/shared/tileKinds'
 import { TEST_MAP_FILE } from '../../src/core/kinds/tileTestMap'
 import { emptyTestMap, quarterMapPoint, testMapPixels, testMapPlaces, testMapPiece, testMapUpperCount, type TestMapFile } from '../../src/shared/tileTestMap'
 import { confirmedMaterial } from '../fixtures/confirmedMaterial'
 import { frameFaults } from './frameFaults'
-import { prepareFakeAi, prepareTaskFixture, writeTestSettings } from './taskFixture'
+import { saveEdgeReceived, saveEdgeResult } from './savedEdgePieces'
+import { prepareTaskFixture, writeTestSettings } from './taskFixture'
 import { currentStage } from './w82Tabs'
 
 const shots = process.env.AIXEL_QMAP_SHOTS
@@ -211,7 +208,7 @@ test('W83 qmap: 쿼터뷰 맵 칠하기 → 경계 모양에 같은 맵 · 옆�
   }
 })
 
-test('W83 qmap: 그림 재질 맵으로 16조각을 요청하고, 다시 칠한 자리에서 검사한 뒤 받음', async () => {
+test('W83 qmap: 옛 두 재질 타일셋의 16조각 결과를 그림 재질 맵에 보이고, 다시 칠한 자리에서 검사하고, 받은 그림을 그대로 연다', async () => {
   test.setTimeout(240_000)
   registerBuiltinMethods()
   const fixture = await prepareTaskFixture('쿼터뷰 맵 16조각')
@@ -224,27 +221,19 @@ test('W83 qmap: 그림 재질 맵으로 16조각을 요청하고, 다시 칠한 
     const lower = await confirmedMaterial(root, '모래 재질', 'lower', T, '#cc9955')
     const tileset: TilesetSettings = { tileSize: T, view: 'quarter', layout: 16,
       upper: { source: 'asset', assetId: upper.assetId }, lower: { source: 'asset', assetId: lower.assetId } }
-    const { asset, defaults } = await createKindAsset({ root, name, request: name, gameId: null, assetInputs: [upper, lower],
+    const { asset } = await createKindAsset({ root, name, request: name, gameId: null, assetInputs: [upper, lower],
       settings: { kind: 'tileset', tileset } })
-    const edge = await liveEdge(asset, tileset)
-    const island = (await composedIsland(root, tileset, [choiceRef(upper), choiceRef(lower)], undefined, edge, defaults.palette))!
-    const files = dirname(fixture.userData)
-    const fake = await prepareFakeAi(files)
-    const png = join(files, 'edge-ai.png')
-    // The image-generation result is enlarged just as the actual tool supplies it.
-    const scale = 4
-    const image = blankImage(island.image.width * scale, island.image.height * scale)
-    for (let y = 0; y < image.height; y++) for (let x = 0; x < image.width; x++) {
-      const from = (Math.floor(y / scale) * island.image.width + Math.floor(x / scale)) * 4
-      image.data.set(island.image.data.subarray(from, from + 4), (y * image.width + x) * 4)
-    }
-    await writeFile(png, encodePng(image))
-    await fake.setPlan({ style: { design: { png } } })
-    await writeTestSettings(fixture.userData, { defaultTool: 'codex', agyDraw: false })
-    app = await electron.launch({ ...fixture.launch, env: { ...fixture.launch.env, ...fake.env } })
+    await writeTestSettings(fixture.userData)
+    app = await electron.launch(fixture.launch)
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1280, height: 720 })
     await page.getByRole('button', { name, exact: true }).click()
+    // 저장된 16조각은 라이브러리에서 다시 열 때 읽는다.
+    const reopen = async () => {
+      await page.getByRole('button', { name: '라이브러리' }).first().click()
+      await page.getByRole('button', { name, exact: true }).click()
+      await openStage(page, '16조각')
+    }
     await openStage(page, '맵 칠하기')
     const map = { cols: 16, rows: 10 }
     const shown = page.getByRole('img', { name: MAP_NAME, exact: true })
@@ -273,11 +262,12 @@ test('W83 qmap: 그림 재질 맵으로 16조각을 요청하고, 다시 칠한 
     await clickCell(5, 3)
     await openStage(page, '16조각')
     const state = page.locator('.ws-state')
-    const next = page.locator('button.ws-next')
     await expect(state).toHaveText('요청 전')
-    await next.click()
+    // 옛 타일셋은 새로 요청하지 않고 새 타일셋으로 간다. 요청하던 때의 결과는 그대로 보인다.
+    await expect(page.getByRole('button', { name: '같은 설정으로 새 타일셋 만들기', exact: true }).first()).toBeVisible()
+    const saved = await saveEdgeResult(asset, tileset, [choiceRef(upper), choiceRef(lower)], name)
+    await reopen()
     await expect(state).toHaveText('결과 · 받기 전', { timeout: 20_000 })
-    expect(await fake.styleCalls()).toHaveLength(1)
     const piece = (m: number) => page.getByRole('button', { name: `조각 ${m}`, exact: true })
     await expect(piece(0)).toContainText('안 쓰임')
     await expect(piece(7)).not.toContainText('안 쓰임')
@@ -299,14 +289,11 @@ test('W83 qmap: 그림 재질 맵으로 16조각을 요청하고, 다시 칠한 
     await page.mouse.click(added.x, added.y)
     await expect(page.getByText('쓰인 자리 2곳 · 쿼터뷰는 안쪽 모양만 · 붓 없음')).toBeVisible()
 
-    await openStage(page, '16조각')
-    await next.click()
-    await expect(currentStage(page)).toHaveText('손질', { timeout: 30_000 })
-    await openStage(page, '16조각')
+    await saveEdgeReceived(asset, tileset, saved, ['02-pixel', '03-clean'])
+    await reopen()
     await expect(state).toHaveText('받음')
     await expect(shown).toBeVisible()
     await expect(page.locator('.ep-right')).toContainText('정리에서 확정한 그림')
-    expect(await new StageStore(asset, '03-clean').latestVersion()).not.toBeNull()
     expect(testMapUpperCount(await readMap(asset.dir))).toBe(155)
   } finally {
     await app?.close()

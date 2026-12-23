@@ -121,15 +121,23 @@ test('소품', async () => {
 
 test('타일셋', async () => {
   await openTab('타일셋')
-  // The AI draws the two materials and the app joins them, so the layout is not in the request.
-  await expect(why('타일 구성')).toContainText('시안 AI에 전달되지 않음 · 캔버스 바뀜', slow)
+  // Materials in words are made first, so the layout waits for their tileset.
+  await expect(why('타일 구성')).toContainText('AI에 전달되지 않음 · 재질을 확정한 뒤 타일셋에 적용합니다.', slow)
   await panel().getByLabel('위 재질 설명 · 견줄 설정').fill('이끼 낀 돌바닥')
   await expect(why('위 재질 설명')).toContainText('문장 바뀜', slow)
   await expect(panel().getByLabel('견줄 설정의 요청 글').locator('mark')).not.toHaveCount(0)
-  await expect(panel().getByText('위 재질과 아래 재질을 따로 그려 앱이 합칩니다.').first()).toBeVisible()
+  await expect(panel().getByText('재질을 확정하면 두 재질을 이어 타일셋을 만듭니다.').first()).toBeVisible()
   await pick('움직임', '견줄', '흐르는 물')
+  await expect(why('움직임')).toContainText('재질을 확정한 뒤 타일셋에 적용합니다.', slow)
+  // With both materials confirmed the app joins them: the layout and the motion change the tileset itself.
+  for (const side of ['지금', '견줄']) {
+    await pick('위 재질', side, '이끼 돌 · 1판')
+    await pick('아래 재질', side, '흙바닥 · 1판')
+  }
+  await expect(why('타일 구성')).toContainText('캔버스 바뀜', slow)
   await expect(why('움직임')).toContainText('단계 바뀜', slow)
   await finish('tileset')
+  await pick('위 재질', '견줄', '말로 설명')
   await panel().getByLabel('위 재질 설명 · 견줄 설정').fill('')
   await expect(panel().getByRole('status')).toContainText('견줄 설정 ·')
 })

@@ -9,27 +9,20 @@ import { join, resolve } from 'node:path'
 import { createLibrary, libraryPaths, type Library } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { blankImage, encodePng } from '../../src/core/png'
-import { acceptPixelStage, appendDesignCandidates, confirmStage, openStage, pickCandidate, prepareStageRun, runPixelStage } from '../../src/core/stages'
-import { createKindAsset } from '../../src/core/stages/kinds'
-import { tilesetReferencePng } from '../../src/core/kinds/tileReferences'
-import type { StageTarget } from '../../src/shared/stages'
-import type { TilesetSettings } from '../../src/shared/tileKinds'
-import { openNewAsset } from './newAsset'
+import { openAsset } from '../../src/core/asset'
+import { openNewAsset, pickIn } from './newAsset'
 import { StageStore } from '../../src/core/stage'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { prepareTaskFixture } from './taskFixture'
 import { toStageScreen } from './stageScreen'
 import { currentStage, openStage as openWorkspaceStage } from './w82Tabs'
+import { installLegacyTileset } from '../fixtures/legacyTileset'
 import { requirePrereqs } from './prereqs'
 
 requirePrereqs('python')
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 test.skip(!pythonPath, 'AIXEL_TEST_PYTHON runs 02, 03 and the tile scripts')
-
-const settings: TilesetSettings = {
-  tileSize: 16, view: 'top-down', layout: 16, upper: { source: 'words', description: '풀' }, lower: { source: 'words', description: '물' }
-}
 
 /** A fake `codex` on PATH: copies one prepared pattern into the run folder it gets with -C. */
 async function fakeCodex(folder: string): Promise<string> {
@@ -54,26 +47,9 @@ echo '{"type":"turn.completed"}'
   return bin
 }
 
-async function riverside(lib: Library, folder: string) {
-  const { asset } = await createKindAsset({ root: lib.root, name: '강가 풀밭', request: '풀밭 사이로 강이 흐름', gameId: null, settings: { kind: 'tileset', tileset: settings } })
-  const target = (stageId: string): StageTarget => ({ root: lib.root, assetId: asset.meta.assetId, stageId })
-  const draftHash = async (stageId: string) => (await openStage(target(stageId))).draft!.documentHash
-  const run = async (stageId: string) => {
-    const prepared = await prepareStageRun({ target: target(stageId), worker: { type: 'app', job: 'script', name: '픽셀 변환' }, task: { kind: 'stage' },
-      seenDraftHash: (await openStage(target(stageId))).draft?.documentHash ?? null }, { pythonPath, resourceRoot: resolve('.') })
-    await acceptPixelStage(prepared, await runPixelStage(prepared, join(folder, `run-${stageId}`)), `${stageId}-run`)
-  }
-  const [candidate] = await appendDesignCandidates(target('01-design'), [{ bytes: tilesetReferencePng(settings, 1), runId: 'design', tool: 'codex' }])
-  await confirmStage(target('01-design'), (await pickCandidate(target('01-design'), candidate.id)).draft!.documentHash)
-  for (const stageId of ['02-pixel', '03-clean']) {
-    await run(stageId)
-    await confirmStage(target(stageId), await draftHash(stageId))
-  }
-  await openStage(target('04-touch'))
-  await confirmStage(target('04-touch'), await draftHash('04-touch'))
-  await run('05-tileset')
-  await confirmStage(target('05-tileset'), await draftHash('05-tileset'))
-  return { asset }
+/** The words-only tileset, saved with a confirmed 05 before old tilesets stopped running 01 and 02. */
+async function riverside(lib: Library) {
+  return { asset: await openAsset(lib, await installLegacyTileset(lib.root, 'motion')) }
 }
 
 test('움직임: 켜기 → 실행 → Codex 무늬 → 재생 → 확정 → 보내기', async () => {
@@ -83,7 +59,7 @@ test('움직임: 켜기 → 실행 → Codex 무늬 → 재생 → 확정 → �
   let app: Awaited<ReturnType<typeof electron.launch>> | undefined
   try {
     const lib = await createLibrary(join(folder, 'lib'), '움직임 시험')
-    const { asset } = await riverside(lib, folder)
+    const { asset } = await riverside(lib)
 
     const userData = join(folder, 'user-data')
     await mkdir(userData)
@@ -100,6 +76,8 @@ test('움직임: 켜기 → 실행 → Codex 무늬 → 재생 → 확정 → �
     await openNewAsset(page)
     const form = page.locator('.new-screen')
     await form.getByRole('button', { name: '타일셋', exact: true }).click()
+    // 「빈 곳」은 AI 타일로 그려 움직임이 없습니다. 아래 재질을 고르면 나타납니다.
+    await pickIn(page, 'lower', '재질')
     const pick = form.getByRole('group', { name: '움직임' })
     await pick.getByRole('button', { name: '흐르는 물', exact: true }).click()
     await expect(pick.getByRole('button', { name: '흐르는 물', exact: true })).toHaveAttribute('aria-pressed', 'true')
@@ -193,7 +171,7 @@ async function motionFixture() {
   const fixture = await prepareTaskFixture('물 타일 움직임 시험')
   try {
     const folder = resolve(fixture.userData, '..')
-    const { asset } = await riverside(fixture.library, folder)
+    const { asset } = await riverside(fixture.library)
     await mkdir(fixture.userData)
     await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
     const bin = await fakeCodex(folder)
