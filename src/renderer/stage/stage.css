@@ -469,6 +469,9 @@
 .cand .ver-line {
   line-height: 15px;
 }
+.cand .cand-note {
+  white-space: pre-line;
+}
 .cand-pic {
   display: flex;
   justify-content: center;

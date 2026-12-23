@@ -298,9 +298,11 @@ def leaf_contrast(leaf, face, floor):
 
 def leaf_check(gaps, need, bounded):
     detail = "색 차이" if bounded else "밝기 차이"
+    # A colour difference is cut, not rounded, to three places: one just short of the least never reads as reaching it.
+    shown = {side: f"{np.floor(value * 1000) / 1000:.3f}" if bounded else f"{value:.2f}" for side, value in gaps.items()}
     return {"id": "doorLeaf", "ok": min(gaps.values()) >= need,
             "detail": f"닫힌 문짝과 벽·바닥의 {detail} · "
-                      + ", ".join(f"{side} {value:.2f}" for side, value in gaps.items()) + f" (최소 {need})"}
+                      + ", ".join(f"{side} {value}" for side, value in shown.items()) + f" (최소 {f'{need:.3f}' if bounded else need})"}
 
 
 def open_lines(doors):

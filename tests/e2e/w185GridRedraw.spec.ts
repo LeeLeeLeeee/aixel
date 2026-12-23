@@ -16,9 +16,9 @@ import { prepareFakeAi, prepareTaskFixture, writeTestSettings } from './taskFixt
 
 requirePrereqs('python')
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
-const bricks = (width: number, height: number): Buffer => {
+const bricks = (width: number, height: number, [gap, lit, face]: string[] = ['#5a3830', '#c07860', '#a05c48']): Buffer => {
   const image = blankImage(width, height)
-  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) setPixel(image, x, y, y % 8 === 0 ? '#5a3830' : y % 8 === 1 ? '#c07860' : '#a05c48')
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) setPixel(image, x, y, y % 8 === 0 ? gap : y % 8 === 1 ? lit : face)
   return encodePng(image)
 }
 const shot = async (page: Page, name: string): Promise<void> => {
@@ -45,8 +45,8 @@ test('W185 · 칸보다 큰 재질과 붙인 그림은 줄이지 않고 벽과 �
   const fake = await prepareFakeAi(dirname(library.root))
   await writeTestSettings(fixture.userData, { agyDraw: false })
   const app = await electron.launch({ ...fixture.launch, env: { ...fixture.launch.env, ...fake.env } })
-  const drawn = async (file: string, width: number) => {
-    await writeFile(join(dirname(library.root), file), bricks(width, 16))
+  const drawn = async (file: string, width: number, colors?: string[]) => {
+    await writeFile(join(dirname(library.root), file), bricks(width, 16, colors))
     await fake.setPlan({ designFile: join(dirname(library.root), file) })
   }
   const newest = async (name: string) => {
@@ -111,13 +111,15 @@ test('W185 · 칸보다 큰 재질과 붙인 그림은 줄이지 않고 벽과 �
     await button(page, '라이브러리').click()
 
     // The door set has its own screen: the same choice stands where its 확정 card is.
-    await drawn('pasted-leaf.png', 16)
+    // This leaf is the color of the plain floor, and the AI's one mending does not change it: the card says why.
+    await drawn('pasted-leaf.png', 16, ['#665e55', '#6e665d', '#6a6259'])
     await button(page, '붙인 문짝').click()
     await page.getByRole('button', { name: /^시안 1(?: |$)/ }).first().click()
     await expect(page.getByText('이 재질은 64칸입니다.')).toBeVisible()
     await shot(page, '08-pasted-leaf')
     await button(page, '16칸 문짝에 맞게 새로 그리기').click()
     await page.getByRole('button', { name: /^시안 2(?: |$)/ }).first().click({ timeout: 30_000 })
+    await expect(page.getByText(/색 차이가 모자라 마무리에서 막힙니다\. .*up 0\.0\d\d,.*최소 0\.060/)).toBeVisible()
     await expect(page.getByRole('button', { name: /^(시안 2로|1판으로) 확정/ })).toBeEnabled()
     await shot(page, '09-pasted-leaf-redrawn')
     expect((await readCandidates(await newest('붙인 문짝'))).map(({ width, height }) => [width, height])).toEqual([[64, 64], [16, 16]])

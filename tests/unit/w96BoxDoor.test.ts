@@ -31,6 +31,7 @@ import { StageStore } from '../../src/core/stage'
 import { acceptPixelStage, chooseUpstream, confirmStage, openStage, prepareStageRun, runPixelStage } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
+import { prepareDesignRun, readDesignOutputs } from '../../src/core/stages/runs'
 import type { RunStartRequest } from '../../src/shared/runs'
 import type { StageCheck, StageTarget, StageView } from '../../src/shared/stages'
 import {
@@ -125,6 +126,32 @@ async function doorSet(states: DoorState[]) {
       { slot: DOOR_LEAF_SLOT, assetId: made.leaf.asset.meta.assetId, version: made.leaf.ref }] })
   return { ...made, asset, settings, ...stages(made.lib, asset) }
 }
+
+it('W185 · 글로 그린 문짝은 01에서 벽과의 색 차이를 재고, 모자라면 한 번 고치게 한 뒤 까닭을 시안에 적는다', async () => {
+  const { lib, wall, wallRef } = await wallAndLeaf()
+  const { asset } = await createKindAsset({ root: lib.root, name: '글 문', request: '나무 문', gameId: null,
+    settings: { kind: 'door', door: { view: 'top-down', tileSize: T, wall: wall.meta.assetId, leaf: '', leafWords: '나무', states: ['closed', 'open'], exitSet: 'word_gate' } },
+    assetInputs: [{ slot: DOOR_WALL_SLOT, assetId: wall.meta.assetId, version: wallRef }] })
+  const prepared = await prepareStageRun({
+    target: { root: lib.root, assetId: asset.meta.assetId, stageId: '01-design' },
+    worker: { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: 'high' } },
+    task: { kind: 'stage', design: { count: 1 } }, seenDraftHash: null
+  }, { pythonPath })
+  const folder = await tempDir()
+  const job = await prepareDesignRun(prepared, folder)
+  const [, up] = job.prompt.match(/Mean wall colors: up (#[0-9a-f]{6}), down #/)!
+  expect(job.prompt).toContain('at least 0.06')
+  const save = (color: [number, number, number]) => writeFile(join(folder, 'out', 'candidate-1.png'), encodePng(stone(color, 5)))
+
+  await save([1, 3, 5].map((at) => parseInt(up.slice(at, at + 2), 16)) as [number, number, number])
+  expect(await job.followUp!()).toMatch(/문짝 재질 1 · 닫힌 문짝과 벽·바닥의 색 차이 · up 0\.0\d\d, .*\(최소 0\.060\)/)
+  const [short] = await readDesignOutputs(prepared, folder)
+  expect(short.note).toMatch(/^색 차이가 모자라 마무리에서 막힙니다\. .*최소 0\.060/)
+
+  await save([40, 60, 190])
+  expect(await job.followUp!()).toBeNull()
+  expect((await readDesignOutputs(prepared, folder))[0].note).toBeUndefined()
+}, 60_000)
 
 describe('W96 문틀 벌 설정과 칸 ID', () => {
   const door = { view: 'top-down' as const, tileSize: 16, wall: 'w', leaf: 'l', exitSet: 'root_gate' }

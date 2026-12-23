@@ -127,6 +127,11 @@ class BoxDoorTest(unittest.TestCase):
         rows = {row["id"]: row for row in box_door.checks(flat, pieces)}
         self.assertFalse(rows["doorLeaf"]["ok"], rows["doorLeaf"])
 
+    def test_a_colour_difference_just_short_never_reads_as_the_least(self):
+        row = box_door.leaf_check({"up": 0.05996, "down": 0.0712}, 0.06, True)
+        self.assertFalse(row["ok"])
+        self.assertIn("up 0.059, down 0.071 (최소 0.060)", row["detail"])
+
     def test_lit_lines_lost_on_a_pale_floor_are_named(self):
         pieces = box_wall.compose(blue_stone(), 32)
         floor = np.full((32, 32, 3), (250, 250, 250), np.uint8)
