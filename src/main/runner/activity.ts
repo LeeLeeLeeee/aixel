@@ -118,7 +118,7 @@ export function createLineReader(format: StreamFormat, generationCommand?: strin
 
   const imageCalls = new Set<string>()
   const claude = (e: Json): LineEvent[] => {
-    if (e.type === 'system' && e.subtype === 'init') return [{ activity: `시작했습니다${text(e.model) ? ` · ${text(e.model)}` : ''}` }]
+    if (e.type === 'system' && e.subtype === 'init') return [{ activity: `시작했습니다${text(e.model) ? ` · ${text(e.model)}` : ''}`, ...(text(e.session_id) && { session: text(e.session_id) }) }]
     const content = isObject(e.message) && Array.isArray(e.message.content) ? e.message.content.filter(isObject) : []
     if (e.type === 'assistant') {
       return content.flatMap((block): LineEvent[] => {
