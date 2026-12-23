@@ -6,6 +6,7 @@ import type { TerrainDetailDraft } from '../../shared/terrainDetail'
 import { skipPatterns } from '../../shared/checkSettings'
 import { doorWall } from './doorRoom'
 import { checkTrial, readCheckSettings } from '../checkSettings'
+import { CheckSupersededError } from '../draftErrors'
 import { framePng } from '../kinds/run'
 import { CARRIED_REFERENCE_LAYERS } from '../kinds/tileFolder'
 import { materialFinishOf, runTileMode, swatchLayerBlob, tilesetFinishOf, wallFinishOf, type TileRunOutput } from '../kinds/tileRun'
@@ -175,7 +176,7 @@ export async function runTileFinishing(prepared: PreparedStageRun, dir: string, 
     await assertStageInputs(prepared)
     const current = await readDraft(ctx)
     if (!current || documentHash(current.document) !== documentHash(prepared.baseDocument!)) {
-      throw new Error('검사하는 동안 작업본이 바뀌었습니다. 다시 실행해 주세요.')
+      throw new CheckSupersededError('검사하는 동안 작업본이 바뀌었습니다. 다시 실행해 주세요.')
     }
     await saveStageArtifacts(ctx, current.document, { checks, proposals: [], kind, skipped: output.skipped })
   })
