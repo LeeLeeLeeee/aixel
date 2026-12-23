@@ -393,6 +393,8 @@ export interface StageDefaults {
   profileVersion?: number
   /** The height in the profile (listProfiles), before applying the character fallback. */
   referenceHeight?: number | null
+  /** 게임 화면 높이(px). 새 캐릭터의 키를 제안할 때만 씁니다. */
+  screenHeight?: number
   /** M6a. The profile's tile (listProfiles), for a prop's default tile size. */
   tileSize?: { width: number; height: number } | null
   /** M26. The library palette the profile links (listProfiles), the new-asset form's default palette. */
