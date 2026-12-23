@@ -234,14 +234,15 @@ test('W81A: 작업 화면 틀 · 칸 크기 · 검사 · 복귀', async () => {
 
       // 컷 4로 돌아가는 응답이 늦는 동안 화면을 떠나도, 다음에 열면 여전히 컷 4.
       await page.locator('.ws-top').getByRole('button', { name: '라이브러리' }).click()
-      await pauseIpc(app, EDITOR_IPC.act, { before: true })
+      const restoring = await pauseIpc(app, EDITOR_IPC.act, { before: true })
       await button('불꽃').click()
       await button('직접 고치기').click()
       await expect(page.locator('.ed-hit')).toBeVisible()
       await expect(page.locator(CUT).nth(0)).toHaveAttribute('aria-pressed', 'true')
+      await restoring.wait()
       await page.locator('.ws-top').getByRole('button', { name: '라이브러리' }).click()
       await expect(page.locator('.ws')).toBeHidden()
-      await app.evaluate(({ ipcMain }, channel) => ipcMain.emit(`test:resume:${channel}`), EDITOR_IPC.act)
+      await restoring.resume()
       await button('불꽃').click()
       await button('직접 고치기').click()
       await expect(page.locator(CUT).nth(3)).toHaveAttribute('aria-pressed', 'true')
