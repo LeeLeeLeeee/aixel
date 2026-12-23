@@ -14,7 +14,7 @@ import type { TestMapFile } from '../shared/tileTestMap'
 import { importBaseDeco, readBaseMap, saveBaseMap } from '../core/kinds/tileBaseMap'
 import type { BaseMapFile } from '../shared/tileBaseMap'
 import type { PendingTileEdits, TileWorkspaceEdit } from '../shared/tileWorkspace'
-import { confirmDesignTask, previewDesign, previewKindDesign } from '../core/stages/designPreview'
+import { confirmDesignTask } from '../core/stages/designConfirm'
 import { actDesignRedraw, readDesignRedraw, readDesignReference } from '../core/stages/designRedraw'
 import { actPixelTask, confirmPixelTask, requestTaskCleanupAdvice } from '../core/stages/taskCleanup'
 import { hasSavedBlocks } from '../core/stages/blocks'
@@ -22,7 +22,7 @@ import { codexCleanupJudge, runDirect } from './runner/runner'
 import { confirmPoseTask, poseStages, preparePose, previewPoseKeep } from '../core/stages/poseTaskWork'
 import { readCharacterTasks, restoreVersionAsDraft } from '../core/stages/characterTasks'
 import { addDesignRender, addErasedCandidate, listStagesReadOnly, openStageReadOnly, unpickCandidate } from '../core/stages/state'
-import { CHARACTER_TASK_IPC, POSE_CUT_CANCELLED, type CharacterTaskTarget, type CharacterTasksResult, type CharacterTasksView, type RestoreTaskRequest, type ConfirmTaskRequest, type ConfirmTaskResult, type DesignPreviewRequest, type CleanupAdviceRequest, type PixelConfirmNext, type PixelTaskAction, type PosePrepareRequest } from '../shared/characterTasks'
+import { CHARACTER_TASK_IPC, POSE_CUT_CANCELLED, type CharacterTaskTarget, type CharacterTasksResult, type CharacterTasksView, type RestoreTaskRequest, type ConfirmTaskRequest, type ConfirmTaskResult, type CleanupAdviceRequest, type PixelConfirmNext, type PixelTaskAction, type PosePrepareRequest } from '../shared/characterTasks'
 import { rebuildTileset, TILESET_REBUILD_STAGES } from '../core/stages/rebuildTileset'
 import { resizePropCanvas } from '../core/stages/propResize'
 import type { PropCanvasSide, PropCanvasSize } from '../shared/propCanvas'
@@ -41,7 +41,7 @@ import { assetOutput, readAssetInputs, readAssetOutput, wallMaterialPattern } fr
 import { pngUrl } from '../core/stages/pictures'
 import { importPictureSet } from '../core/methods/pictureSet/import'
 import { libraryPaths, listAssetIds, listProfiles, openLibrary } from '../core/library'
-import { previewTilePalette, probePixelGrid } from '../core/stages/runs'
+import { previewTilePalette } from '../core/stages/runs'
 import { readLibraryCheckDefaults, writeLibraryCheckDefaults } from '../core/checkSettings'
 import { passRigLook } from '../core/stages/rigLook'
 import { setRigWeapon, type RigWeaponRequest } from '../core/stages/rigWeapon'
@@ -72,7 +72,7 @@ import { putTileMotionPattern, setTileMotion, setTilesetMotion, takeMaterialPatt
 import { setPropState } from '../core/stages/propStates'
 import { readTilesetQuarterSides, setTilesetQuarterSides } from '../core/stages/tilesetQuarterSides'
 import type { TileMotion } from '../shared/tileKinds'
-import { ADD_DIRECTIONS_IPC, ADD_MANNEQUIN_IPC, ADD_PART_RIG_IPC, PASS_RIG_LOOK_IPC, RIG_WEAPON_IPC, STAGE_IPC, DESIGN_REDRAW_IPC, type DesignRedrawAction, type KindDesignPreviewRequest, type KindDesignTake, type PassRigLookRequest, type AixelStagesApi, type StageResult, type StageTarget, type StageView, type TilesetRebuildPaletteChoice, type UpstreamChoice } from '../shared/stages'
+import { ADD_DIRECTIONS_IPC, ADD_MANNEQUIN_IPC, ADD_PART_RIG_IPC, PASS_RIG_LOOK_IPC, RIG_WEAPON_IPC, STAGE_IPC, DESIGN_REDRAW_IPC, type DesignRedrawAction, type KindDesignTake, type PassRigLookRequest, type AixelStagesApi, type StageResult, type StageTarget, type StageView, type TilesetRebuildPaletteChoice, type UpstreamChoice } from '../shared/stages'
 import { prepareEffectWorkspace, setCutDurations, setEffectCutMark, shrinkEffectCuts, turnEffectCut } from '../core/effectFrames'
 import type { EffectCutMarks } from '../shared/effectStage'
 import { rigChainBehind, runRigChain } from '../core/stages/rigChain'
@@ -403,14 +403,6 @@ export function registerStageIpc(): void {
     taskResult(target, () => restoreVersionAsDraft(target, request))
   )
   // W79: 남길 특징, 다시 그리기 상태와 화풍 판 바꾸기 (디자인 고르기).
-  ipcMain.handle(DESIGN_REDRAW_IPC.preview, async (_event, target: StageTarget, request: KindDesignPreviewRequest) => {
-    try {
-      return { ok: true, view: await previewKindDesign(target, request, await getStageRunOptions()) }
-    } catch (error) {
-      captureError(error)
-      return { ok: false, error: messageOf(error) }
-    }
-  })
   handleErrorIpc(DESIGN_REDRAW_IPC.read, '작업 불러오기', 'read-failed', async (_event, target: StageTarget) => {
     try {
       return { ok: true, view: await readDesignRedraw(target) }
@@ -422,14 +414,6 @@ export function registerStageIpc(): void {
   handleErrorIpc(DESIGN_REDRAW_IPC.act, '작업 저장', 'ipc-rejected', async (_event, target: StageTarget, action: DesignRedrawAction) => {
     try {
       return { ok: true, view: await actDesignRedraw(target, action) }
-    } catch (error) {
-      captureError(error)
-      return { ok: false, error: messageOf(error) }
-    }
-  })
-  ipcMain.handle(CHARACTER_TASK_IPC.designPreview, async (_event, target: StageTarget, request: DesignPreviewRequest) => {
-    try {
-      return { ok: true, view: await previewDesign(target, request, await getStageRunOptions()) }
     } catch (error) {
       captureError(error)
       return { ok: false, error: messageOf(error) }
@@ -526,7 +510,7 @@ export function registerStageIpc(): void {
         return readCharacterTasks(target)
       }
       if (target.taskId !== 'design') throw new Error('이 일은 기존 단계에서 확정해 주세요.')
-      const confirmed = await confirmDesignTask(target, request, await getStageRunOptions(), () => {
+      const confirmed = await confirmDesignTask(target, request, () => {
         if ([DESIGN, PIXEL].some((stageId) => runs?.active({ ...target, stageId }))) {
           throw new Error('실행 결과를 처리한 뒤 확정해 주세요.')
         }
@@ -770,15 +754,6 @@ export function registerStageIpc(): void {
   ipcMain.handle(STAGE_IPC.removeTileVariant, (_event, target: StageTarget, side: 'upper' | 'lower', cut: string, hash: string) =>
     act(target, () => changeTileVariant(target, side, hash, cut))
   )
-  ipcMain.handle(STAGE_IPC.probePixelGrid, async (_event, target: StageTarget, version: number | { candidateId: string }, onlyFromScene?: boolean) => {
-    try {
-      const grid = await probePixelGrid(target, version, await getStageRunOptions(), onlyFromScene === true)
-      return grid ? { ok: true, ...grid } : { ok: true, skipped: true }
-    } catch (error) {
-      captureError(error)
-      return { ok: false, error: messageOf(error) }
-    }
-  })
   ipcMain.handle(STAGE_IPC.previewTilePalette, async (_event, target: StageTarget, version: number, size?: PixelLogicalSize, additions: string[] = []) => {
     try {
       return await previewTilePalette(target, version, size, additions, await getStageRunOptions())

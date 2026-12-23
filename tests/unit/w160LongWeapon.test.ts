@@ -3,10 +3,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { blankImage, encodePng, type Rgba } from '../../src/core/png'
-import { characterPictureInput, processPicture } from '../../src/core/stages/picturePixels'
+import { processPicture } from '../../src/core/stages/picturePixels'
 import { inspectPixelization, validatePixelization } from '../../src/core/stages/pixelization'
 import { sha256 } from '../../src/core/hash'
-import type { PictureRegion } from '../../src/shared/picturePixels'
+import type { PicturePixelsInput, PictureRegion } from '../../src/shared/picturePixels'
 
 const palette = ['#c83c32', '#2850dc']
 
@@ -29,7 +29,10 @@ it('머리보다 높은 무기가 있어도 몸을 키에 맞추고, 손질한 �
     const bytes = encodePng(spearman()), path = join(folder, 'large.png')
     await writeFile(path, bytes)
     const size = { width: 64, height: 64, characterHeight: 40 }
-    const input = characterPictureInput({ size, source: { path, hash: sha256(bytes) }, style: undefined, draftMethod: 'area', palette: { colors: palette }, features: [] })
+    const input: PicturePixelsInput = {
+      ...size, kind: 'character', source: { path, hash: sha256(bytes) }, groundY: size.height - 2, draftMethod: 'area', rows: 1, columns: 1, loop: false,
+      palette: { colors: palette }, features: [], cuts: [{ cutId: 'f1', cell: 1, grounded: true, poseText: '' }]
+    }
     let edited: Rgba | null = null
     const output = await processPicture(input, { folder, resourceRoot: process.cwd(), pythonPath: process.env.AIXEL_TEST_PYTHON!, picture: async () => path }, new AbortController().signal, {
       locate: async () => new Map([['f1', [face]]]),

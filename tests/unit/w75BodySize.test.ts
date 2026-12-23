@@ -6,14 +6,13 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { actBodyPlan, openBodyPlan, startBodyPlan } from '../../src/core/bodyPlanLibrary'
-import { blankImage, decodePng, encodePng, setPixel } from '../../src/core/png'
+import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { assetCheckSettings, createCharacter } from '../../src/core/stages'
 import { withBodySize } from '../../src/core/stages/character'
-import { convertCharacterDesign, promptSize } from '../../src/core/stages/runs'
+import { promptSize } from '../../src/core/stages/runs'
 import { BODY_EXAMPLES, bodyPlan, readBodyPlan } from '../../src/shared/bodyPlan'
 import { bodySizeLine, bodySizeSummary } from '../../src/shared/bodySize'
 import { NO_PROFILE_DEFAULTS, type StageDefaults } from '../../src/shared/stages'
-import { designSizeWords } from '../../src/renderer/stage/tasks/DesignTask'
 import { choiceGameSize, typedTimes } from '../../src/renderer/library/NewAssetScreen'
 import { bodyPlanConfirmWhy, bodyPlanLocks, GameSizeField, gameSizeTypedWhy } from '../../src/renderer/library/BodyPlanEditor'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
@@ -117,13 +116,6 @@ describe('디자인 요청 글과 고르기 줄', () => {
     expect(seal.design).toContain('픽셀 단계가 몸길이에 맞춰 줄이고 캔버스를 넓힙니다.')
   })
 
-  it('디자인 고르기의 크기 줄', () => {
-    const plan = { template: 'seal', templateVersion: 1, label: '물개' }
-    expect(designSizeWords({ characterHeight: 48, bodySize: null, bodyPlan: plan }))
-      .toEqual({ name: '캐릭터 키', short: '키 48px', line: '48px · 몸 틀 물개에 맞춤' })
-    expect(designSizeWords({ characterHeight: 48, bodySize: { measure: 'length', times: 1, cells: 48, personHeight: 48 }, bodyPlan: plan }))
-      .toEqual({ name: '몸길이', short: '몸길이 48px', line: '48px · 사람 키 48px의 1배 · 몸 틀 물개 기준' })
-  })
 })
 
 describe('몸 틀 편집기의 게임 크기', () => {
@@ -149,53 +141,26 @@ describe('몸 틀 편집기의 게임 크기', () => {
   })
 })
 
-describe.skipIf(!pythonPath)('픽셀 원본을 몸길이에 맞춘다', () => {
-  async function pixel(spec: Record<string, unknown>, body = { width: 300, height: 100 }): Promise<{ size: { width: number; height: number }; box: { width: number; height: number }; checks: { id: string; label: string; ok: boolean }[] }> {
+describe.skipIf(!pythonPath)('그린 그림의 크기를 잰다', () => {
+  async function heightCheck(body: { width: number; height: number }, bodyLength?: number): Promise<{ label: string; ok: boolean } | undefined> {
     const dir = await tempDir()
-    const image = blankImage(body.width + 20, body.height + 20)
-    for (let y = 10; y < body.height + 10; y++) for (let x = 10; x < body.width + 10; x++) setPixel(image, x, y, DARK)
+    const image = blankImage(64, 64)
+    for (let y = 63 - body.height; y < 63; y++) for (let x = 1; x <= body.width; x++) setPixel(image, x, y, DARK)
     await writeFile(join(dir, 'input.png'), encodePng(image))
     await writeFile(join(dir, 'input.json'), JSON.stringify({
-      width: 48, height: 48, characterHeight: 48, palette: [DARK], maxColors: 12, stageId: '02-pixel', fromDesign: true, widen: true, check: false, cells: null, ...spec
+      width: 64, height: 64, characterHeight: 48, palette: [DARK], maxColors: 12, stageId: '02-pixel', fromDesign: false, check: false, cells: null, bodyLength
     }))
     await promisify(execFile)(pythonPath!, ['-B', join(process.cwd(), 'python/stage.py'), dir])
-    const out = decodePng(await readFile(join(dir, 'result.png')))
-    let [left, top, right, bottom] = [out.width, out.height, -1, -1]
-    for (let y = 0; y < out.height; y++) for (let x = 0; x < out.width; x++) {
-      if (!out.data[(y * out.width + x) * 4 + 3]) continue
-      left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y)
-    }
-    const checks = JSON.parse(await readFile(join(dir, 'checks.json'), 'utf8')).checks
-    return { size: { width: out.width, height: out.height }, box: { width: right - left + 1, height: bottom - top + 1 }, checks }
+    const { checks } = JSON.parse(await readFile(join(dir, 'checks.json'), 'utf8')) as { checks: { id: string; label: string; ok: boolean }[] }
+    return checks.find(({ id }) => id === 'height')
   }
 
-  it('몸길이 48칸이면 3:1 몸은 48×16 안팎, 검사 이름은 몸길이', async () => {
-    const { box, checks } = await pixel({ bodyLength: 48 })
-    expect(Math.abs(box.width - 48)).toBeLessThanOrEqual(2)
-    expect(Math.abs(box.height - 16)).toBeLessThanOrEqual(2)
-    expect(checks.find(({ id }) => id === 'height')).toMatchObject({ label: '몸길이', ok: true })
-  })
-
-  it('몸길이가 없으면 전처럼 키 48칸', async () => {
-    const { box, checks } = await pixel({})
-    expect(Math.abs(box.height - 48)).toBeLessThanOrEqual(2)
-    expect(checks.find(({ id }) => id === 'height')).toMatchObject({ label: '캐릭터 키' })
-  })
-
-  it('리뷰 2: 세로로 긴 몸(탑다운에서 아래를 보는 물고기)은 긴 쪽을 몸길이로 잰다', async () => {
-    const { box, checks } = await pixel({ bodyLength: 24 }, { width: 100, height: 300 })
-    expect(Math.abs(box.height - 24)).toBeLessThanOrEqual(2)
-    expect(Math.abs(box.width - 8)).toBeLessThanOrEqual(2)
-    expect(checks.find(({ id }) => id === 'height')).toMatchObject({ label: '몸길이', ok: true })
-  })
-
-  it('리뷰 3: 긴 몸의 높이가 그림판에 안 들어가면 그림판 높이도 8칸 단위로 늘린다', async () => {
-    const { size, box, checks } = await pixel({ width: 64, height: 64, bodyLength: 192 }, { width: 400, height: 200 })
-    expect(Math.abs(box.width - 192)).toBeLessThanOrEqual(3)
-    expect(Math.abs(box.height - 96)).toBeLessThanOrEqual(3)
-    expect(size.height % 8).toBe(0)
-    expect(size.height).toBeGreaterThanOrEqual(box.height + 2)
-    expect(checks.find(({ id }) => id === 'canvasWidened')).toBeTruthy()
+  it('몸길이가 있으면 긴 쪽을, 없으면 키를 잰다', async () => {
+    expect(await Promise.all([
+      heightCheck({ width: 48, height: 16 }, 48), heightCheck({ width: 8, height: 24 }, 24), heightCheck({ width: 16, height: 48 }), heightCheck({ width: 48, height: 16 })
+    ])).toMatchObject([
+      { label: '몸길이', ok: true }, { label: '몸길이', ok: true }, { label: '캐릭터 키', ok: true }, { label: '캐릭터 키', ok: false }
+    ])
   })
 })
 
@@ -208,7 +173,6 @@ describe('리뷰 고침', () => {
     expect(defaults.characterHeight).toBe(24)
     expect(defaults.bodySize).toEqual({ measure: 'length', times: 0.5, cells: 24, personHeight: 48 })
     expect(promptSize(defaults, false, null, true).size).toBe('몸길이 24px(사람 키 48px의 0.5배)')
-    expect(designSizeWords({ characterHeight: 24, bodySize: defaults.bodySize, bodyPlan: null }).line).toBe('24px · 사람 키 48px의 0.5배 기준')
   })
 
   it('두 번째 리뷰 5: 범위 밖 배수면 확정하는 단추 셋이 모두 잠긴다', () => {
@@ -245,18 +209,5 @@ describe('리뷰 고침', () => {
     }
     expect((await send({ measure: 'length', times: 1, cells: 48, personHeight: 48 })).bodySize).toEqual({ measure: 'length', times: 1, cells: 48, personHeight: 48 })
     expect(await send(null)).not.toHaveProperty('bodySize')
-  })
-
-  it('두 번째 리뷰 1: 그림판 높이를 늘린 긴 몸 결과를 앱이 받아들인다', async () => {
-    const dir = await tempDir()
-    const image = blankImage(420, 220)
-    for (let y = 10; y < 210; y++) for (let x = 10; x < 410; x++) setPixel(image, x, y, DARK)
-    const settings = {
-      stageId: '02-pixel', width: 64, height: 64, characterHeight: 48, bodyLength: 192, maxColors: 12, palette: [DARK],
-      widen: true, outline: 'darkest', check: false, fromDesign: true, fromScene: false, skip: []
-    } as unknown as Parameters<typeof convertCharacterDesign>[1]
-    const out = await convertCharacterDesign(encodePng(image), settings, dir, process.cwd(), pythonPath!, {})
-    expect(out.image.height).toBeGreaterThan(64)
-    expect(out.image.height % 8).toBe(0)
   })
 })

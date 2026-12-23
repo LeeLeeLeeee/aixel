@@ -10,8 +10,8 @@ import { renderScenePreview } from '../../src/core/methods/scene/previewRender'
 import { registerSceneRenderer } from '../../src/core/methods/scene/renderer'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
-import { confirmStage, createCharacter, openStage, pickCandidate } from '../../src/core/stages'
-import { probePixelGrid } from '../../src/core/stages/runs'
+import { confirmStage, createCharacter, openStage } from '../../src/core/stages'
+import { readDesignRedraw } from '../../src/core/stages/designRedraw'
 import type { PictureSet } from '../../src/shared/assetInputs'
 import { SCENE_STAGES, type SceneDocument, type SceneRenderRequest } from '../../src/shared/scene'
 import { DARK, RED, tempLibrary } from './helpers'
@@ -129,12 +129,6 @@ it.skipIf(!pythonPath)('3D 렌더에서 고른 시안만 02가 열릴 때 격자
   })
   const design = { root: lib.root, assetId: fromScene.asset.meta.assetId, stageId: '01-design' }
   const [candidate] = (await openStage(design)).design!.candidates
-  await pickCandidate(design, candidate.id)
-  await confirm(fromScene.asset, '01-design')
-  const pixel = { ...design, stageId: '02-pixel' }
-  const probed = await probePixelGrid(pixel, 1, { pythonPath }, true)
-  expect(probed).toMatchObject({ source: { width, height }, fromScene: true, found: false, coarse: false })
-  // No grid search for a render: the default logical size shrinks the 70 px body to the profile height.
-  const scale = Math.min(1, probed!.characterHeight / 70)
-  expect(probed!.suggested).toEqual({ width: Math.round(width * scale), height: Math.round(height * scale) })
+  // A render is bigger than the game's canvas: it is drawn anew by 픽셀화, never shrunk.
+  expect((await readDesignRedraw(design)).candidates[candidate.id].asIsWhy).toContain(`${width}×${height}px`)
 })

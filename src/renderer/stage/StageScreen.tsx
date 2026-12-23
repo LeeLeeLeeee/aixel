@@ -718,7 +718,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     : undefined
   const pixelGrid = traits.pixelGridStage &&
     (task.kind === 'stage' || (task.kind === 'redo' && task.redo.kind === 'restart'))
-  const { logicalSize, why: logicalWhy, node: gridPick } = usePixelGridPick(target, pixelGrid, pickedVersion, graph.materialSwatch, latestSize)
+  const { logicalSize, why: logicalWhy, node: gridPick } = usePixelGridPick(pixelGrid ? graph.materialSwatch : undefined, latestSize)
   // A newer confirmation or an edit supersedes a failure, but picking an already older input does not.
   const onOld = (failed: RunView) => (failed.inputs ?? []).some(({ stageId, version }) => {
     const latest = stages.find(({ def }) => def.id === stageId)?.versions.at(-1)
@@ -729,7 +729,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const gridFailure = kind === 'material' && traits.pixelGridStage &&
     (failedRun?.failure?.code === 'grid-mixed' || failedRun?.failure?.code === 'grid-size') ? failedRun : null
   const failedGridInput = gridFailure?.inputs?.find(({ stageId }) => stageId === inputStage?.def.id)?.version
-  const gridRetry = usePixelGridPick(target, !!gridFailure, failedGridInput ?? pickedVersion, graph.materialSwatch, latestSize)
+  const gridRetry = usePixelGridPick(gridFailure ? graph.materialSwatch : undefined, latestSize)
   const inputText = input ? `${input.label} ${inputVersion ?? motionInput ?? (pickInput ? null : draftInput) ?? input.versions.at(-1) ?? '?'}판` : null
   // Before a run the AI, 계정 and 모델 fields sit right under 범위, so the line names the AI only and keeps its height.
   const scope = scopeText(stage, task, inputText, workerLabel(worker))
@@ -2074,7 +2074,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           setRestart: (restart) => setForm({ ...form, kind: restart ? 'restart' : 'reason' }),
           worker: pick, send: () => void send(), why: sendWhy }} sendPainted={send}
         confirm={{ id: 'confirm', label: '현재 그림으로 디자인 확정', run: () => void confirm(),
-          disabledWhy: p.busy ? '작업 중' : kindDesign.why ?? (kindDesign.again && stage.confirmWhy === ALREADY_CONFIRMED ? null : stage.confirmWhy) }}
+          disabledWhy: p.busy ? '작업 중' : kindDesign.why ?? (kindDesign.again && stage.confirmWhy === ALREADY_CONFIRMED ? null : stage.confirmWhy) ?? kindDesign.asIsWhy }}
         taskLinks={stages.filter(({ def }) => def.id !== stage.def.id).map(({ def, blocked }) => ({
           id: def.id, label: def.label, status: blocked ? '앞 단계 대기' : '', open: () => p.onStage(def.id)
         })).concat(touchLink ?? [])}
@@ -2784,8 +2784,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           ) : (
             <ConfirmCard
               text={confirmWords}
-              label={`${confirmLabel(stage, next)}${kindDesign.confirmTake ? ' · 픽셀화 결과' : kindDesign.again ? ' · 게임 크기 미리보기' : ''}`}
-              why={kindDesign.why ?? (kindDesign.again && stage.confirmWhy === ALREADY_CONFIRMED ? null : stage.confirmWhy) ?? (stage.confirmReason && !confirmReason.trim() ? '확정 까닭 필요' : null)}
+              label={`${confirmLabel(stage, next)}${kindDesign.confirmTake ? ' · 픽셀화 결과' : kindDesign.again ? ' · 시안 그대로' : ''}`}
+              why={kindDesign.why ?? (kindDesign.again && stage.confirmWhy === ALREADY_CONFIRMED ? null : stage.confirmWhy) ?? kindDesign.asIsWhy ?? (stage.confirmReason && !confirmReason.trim() ? '확정 까닭 필요' : null)}
               busy={p.busy}
               primary={!step?.primary}
               onConfirm={() => void confirm()}

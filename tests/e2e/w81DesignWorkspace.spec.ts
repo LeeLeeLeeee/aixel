@@ -133,7 +133,7 @@ test('작업 화면에서 시안 비교, 개선 중단과 늦은 응답, 픽셀�
       await settings(page).click()
       const use = design(page).getByRole('region', { name: '픽셀화', exact: true })
         .getByRole('group', { name: '쓸 그림', exact: true })
-      await expect(use.getByRole('button', { name: /게임 크기 미리보기/ })).toHaveAttribute('aria-pressed', 'true')
+      await expect(use.getByRole('button', { name: /이 그림 그대로/ })).toBeDisabled()
       await expect(use.getByRole('button', { name: /픽셀화 결과/ })).toBeDisabled()
       await settings(page).click()
 
@@ -728,7 +728,7 @@ test('아이템·소품·그림 이펙트에서 종류별 크기로 픽셀화해
   }
 })
 
-test('아이템을 받은 픽셀화 결과로 2판, 게임 크기 미리보기로 3판을 확정하고 앞선 판을 보존한다', async () => {
+test('아이템을 받은 픽셀화 결과로 2판, 시안 그대로 3판을 확정하고 앞선 판을 보존한다', async () => {
   test.skip(!pythonPath, '픽셀화 스크립트에 Python 필요')
   test.setTimeout(120_000)
   registerBuiltinMethods()
@@ -738,7 +738,11 @@ test('아이템을 받은 픽셀화 결과로 2판, 게임 크기 미리보기�
     const { asset } = await createKindAsset({ root, name: '방패', request: '작은 방패', gameId: null,
       settings: { kind: 'item', item: { size: 32, held: false, madeFor: null } } })
     const target = { root, assetId: asset.meta.assetId, stageId: '01-design' }
-    const originals = await Promise.all(['cand1.png', 'cand2.png'].map((name) => readFile(join(DESIGN_PICTURES, name))))
+    const originals = ['#8a3850', '#355e76'].map((color) => {
+      const image = blankImage(32, 32)
+      for (let y = 4; y < 28; y++) for (let x = 6; x < 26; x++) setPixel(image, x, y, color)
+      return encodePng(image)
+    })
     const [candidate] = await appendDesignCandidates(target, originals.map((bytes) => ({ bytes })))
     const store = new StageStore<PixelDocument>(asset, target.stageId)
     const ai = await prepareFakeAi(workDir(fixture))
@@ -790,8 +794,8 @@ test('아이템을 받은 픽셀화 결과로 2판, 게임 크기 미리보기�
       const use = design(page).getByRole('region', { name: '쓸 그림', exact: true })
         .getByRole('group', { name: '쓸 그림', exact: true })
       await expect(use.getByRole('button', { name: /픽셀화 결과/ })).toHaveAttribute('aria-pressed', 'true')
-      await use.getByRole('button', { name: /게임 크기 미리보기/ }).click()
-      await expect(use.getByRole('button', { name: /게임 크기 미리보기/ })).toHaveAttribute('aria-pressed', 'true')
+      await use.getByRole('button', { name: /이 그림 그대로/ }).click()
+      await expect(use.getByRole('button', { name: /이 그림 그대로/ })).toHaveAttribute('aria-pressed', 'true')
       await settings(page).click()
       await confirm(3)
       const view = await redrawView(page, target)

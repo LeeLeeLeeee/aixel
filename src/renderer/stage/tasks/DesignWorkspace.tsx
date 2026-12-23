@@ -61,7 +61,8 @@ export interface DesignWorkspaceProps {
   }
   sendPainted?: (task: RunTask) => Promise<boolean>
   confirm: WorkspaceCommand
-  localPixel?: WorkspaceCommand
+  /** The 시안 goes on as it is; given only when it is already at the game's size. */
+  asIs?: WorkspaceCommand
   handoff?: () => void
   settings?: React.ReactNode
   taskLinks?: WorkspaceTask[]
@@ -512,9 +513,9 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
       next = working ? next : ready ? { ...next, id: 'take-pixelization', label: '받기 · 손질로' }
         : handed && p.handoff ? next : ask
       const discard = action('결과 버리기', () => pixel.decide(false), locked ? '작업 중' : null)
-      const secondary = next !== ask ? ask : p.localPixel ? {
-        ...p.localPixel,
-        disabledWhy: confirmContextWhy ?? (sizeOpen ? '목표 크기 고치는 중' : p.localPixel.disabledWhy)
+      const secondary = next !== ask ? ask : p.asIs ? {
+        ...p.asIs,
+        disabledWhy: confirmContextWhy ?? (sizeOpen ? '목표 크기 고치는 중' : p.asIs.disabledWhy)
       } : null
       extra = working ? [action('그만두기', () => void pixel.stop())]
         : waitingResult ? (secondary ? [secondary, discard] : [discard])
@@ -554,7 +555,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     ? compare === '번갈아 보기' && !flipped ? improve.before ?? improve.after : improve.after ?? improve.before
     : null
   const still = useCanvasStillPreview(
-    (oldPixel && 'result' in oldPixel ? oldPixel.result : null) ?? (step === '픽셀화' && !pixel.staleWhy ? pixel.shown?.result : null) ?? improvePicture ?? (mapped ? model.preview?.src : null) ?? null,
+    (oldPixel && 'result' in oldPixel ? oldPixel.result : null) ?? (step === '픽셀화' && !pixel.staleWhy ? pixel.shown?.result : null) ?? improvePicture ?? null,
     shownCandidate?.preview ?? version?.preview ?? null, p.basePicture ?? null)
   const assets = flow.redraw.view
   const shownStyle = shownCandidateId ? assets?.candidates[shownCandidateId]?.style : version ? null : assets?.style
@@ -687,9 +688,6 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
           {!mapped && step === '남길 특징' && prior === null && !showSettings && !renderPicker ? flow.features : null}
           {canvas}
           {mapped && still.picture}
-          {mapped && prior === null && (step === '시안 고르기' || step === '남길 특징') && model.preview?.failed &&
-            <div className="dw-preview-error"><ErrorDetail text={model.preview.failed} />
-              <button className="ws-btn" type="button" onClick={model.preview.retry}>다시 계산</button></div>}
         </div>} palette={null}
         checks={null} undo={erasingNow ? { ...undo, run: () => eraserRef.current?.undo(), disabledWhy: eraser.canUndo && !erasingSave ? null : (painting ? '되돌릴 칠하기 없음' : '되돌릴 지우개 없음') } : undo}
         redo={redo} note={withGenerationNotice(workspaceNote, generationNotice)}

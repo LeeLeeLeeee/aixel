@@ -24,7 +24,6 @@ import { DIRECTIONS_STAGE, partsStageDirection } from '../../shared/rig'
 import { characterViewpoint, MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { poseContext } from './motionPose'
 import { motionDraftRunPrompt } from './motionDraft'
-import { SCENE_METHOD } from '../../shared/scene'
 import { openAsset, outlineRule, type AssetHandle } from '../asset'
 import { candidateAlphaRule, isAssetInputRef, inputKey } from '../kinds/tileRegistry'
 import { tileStageSpec } from '../kinds/tileRun'
@@ -41,7 +40,6 @@ import { boxMaterialSizeProblem, readFinishedMaterial, readAssetOutput, pinnedAs
 import { EFFECT_FRAMES_STAGE, KIND_JUDGED_STAGES, type RunScope } from '../../shared/kinds'
 import { calculatesItemPoses, cleanCellSpans, PIXEL_LOGICAL_SIZE_MAX, readCleanFields, type CleanupPlan, type CleanupReview, type RunCleanupPreviewRequest, type RunResult, type PixelLogicalSize, type RunStartRequest, type RunTask } from '../../shared/runs'
 import type { CellPoint, Proposal, StageCheck, StageDefaults, StageTarget, TilePalettePreview, TilePaletteReview } from '../../shared/stages'
-import type { PixelBox } from '../../shared/characterTasks'
 import { MEASURE_WORDS, timesText } from '../../shared/bodySize'
 import { drawPose } from '../../shared/drawPose'
 import { posedModel, screenBounds } from '../../shared/mannequinModel'
@@ -50,13 +48,14 @@ import { hashJson, sha256 } from '../hash'
 import { asArray, asRecord, asString } from '../json'
 import { parsePixelDocument, type PixelDocument } from '../methods/pixel/document'
 import { BODY_KINDS, currentCutCleanup, cutCleanupSource, PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
-import type { PixelizationDraftMethod, PixelizationSize } from '../../shared/styles'
+import type { PixelizationSize } from '../../shared/styles'
 import { blankImage, decodePng, encodePng, isHexColor, pixelAt, setPixel, type Rgba } from '../png'
 import { documentHash, StageStore, StaleStageDraftError, type DraftOrigin, type InputRef, type PoseDraftInputs } from '../stage'
 import { CLEAN, DESIGN, directionDefaults, directionsModelWhy, isDirectionParts, JOINTS, PARTS, PIXEL, TOUCH, readCharacterSpec, stageContext, writeCharacterSpec, type CharacterSpec, type StageContext } from './character'
 import { directionInputChange, runDirectionParts } from './directionParts'
 import { runTileFinishing } from './tileFinish'
 import { runTileMotion } from './tileMotion'
+import { gridFloor, gridPicture } from './gridPicture'
 import { drawnOutlineRule, readKindPixelization } from './kindPixelization'
 import { validatePixelization } from './pixelization'
 import { readKindRequest, readTileRequest, type KindArtifacts } from './kinds'
@@ -355,13 +354,13 @@ async function designStyle(asset: AssetHandle, task: RunTask): Promise<Partial<C
   return { ...snapshot, mannequinReference }
 }
 
-/** The 그림 칸 크기 is picked when 02 starts from the design: a pixel character's, or (W58) a material's. */
+/** W58: a material's 그림 칸 크기 is picked when its 02 starts from the design. */
 function refuseLogicalSize(ctx: StageContext, task: RunTask): void {
   if ((task.kind !== 'stage' && task.kind !== 'redo') || task.logicalSize === undefined) return
   const size = task.logicalSize
   const material = ctx.id === PIXEL && ctx.asset.meta.kind === 'material' && ctx.asset.meta.method === 'pixel'
-  if (!(isCharacterPixelStage(ctx) || material) || (task.kind === 'redo' && task.redo.kind !== 'restart')) {
-    throw new Error('픽셀 캐릭터와 재질의 픽셀 단계를 시안에서 시작할 때 논리 크기를 고를 수 있습니다.')
+  if (!material || (task.kind === 'redo' && task.redo.kind !== 'restart')) {
+    throw new Error('재질의 픽셀 단계를 시안에서 시작할 때 논리 크기를 고를 수 있습니다.')
   }
   if (!size || ![size.width, size.height].every((n) => Number.isInteger(n) && n >= 1 && n <= PIXEL_LOGICAL_SIZE_MAX)) {
     throw new Error(`논리 크기의 가로·세로를 각각 1~${PIXEL_LOGICAL_SIZE_MAX}칸으로 적어 주세요.`)
@@ -908,67 +907,11 @@ export async function designPng(ctx: StageContext, input: InputRef): Promise<Buf
   return ctx.asset.blobs.get(design.image)
 }
 
-/** The 01 version's picked candidate is a picture taken from a 3D asset's render set. */
-async function designFromScene(ctx: StageContext, candidateId: string | undefined): Promise<boolean> {
-  const picked = candidateId === undefined ? undefined : (await readCandidates(ctx.asset)).find(({ id }) => id === candidateId)
-  if (picked?.tool !== 'asset') return false
-  for (const input of picked.inputs ?? []) {
-    if (!isAssetInputRef(input) || input.slot !== 'design') continue
-    const source = await openAsset(ctx.asset.lib, input.assetId).catch(() => null)
-    if (source?.meta.method === SCENE_METHOD) return true
-  }
-  return false
-}
-
 export async function candidatePng(ctx: StageContext, candidateId: string) {
   const candidate = (await readCandidates(ctx.asset)).find(({ id }) => id === candidateId)
   if (!candidate) throw new Error('변환할 디자인 시안을 골라 주세요.')
   const png = await ctx.asset.blobs.get({ hash: candidate.blob, ext: 'png' })
   return { candidate, png }
-}
-
-/**
- * Finds the design's pixel grid. With `onlyFromScene` (02 opening on its own) it checks only a picture from a 3D
- * render and returns null for any other design.
- */
-export async function probePixelGrid(target: StageTarget, selection: number | { candidateId: string }, options: PrepareStageOptions, onlyFromScene = false) {
-  const ctx = await stageContext(target)
-  if (!isCharacterPixelStage(ctx)) throw new Error('픽셀 캐릭터의 픽셀 단계에서 시안 격자를 검사할 수 있습니다.')
-  const design = new StageStore<PixelDocument>(ctx.asset, DESIGN)
-  const input = async () => {
-    if (typeof selection !== 'number') {
-      const { candidate, png } = await candidatePng(ctx, selection?.candidateId)
-      return { candidateId: candidate.id, png: async () => png }
-    }
-    if (!Number.isSafeInteger(selection) || !(await design.listVersions()).includes(selection)) {
-      throw new Error('검사할 디자인 확정 판을 골라 주세요.')
-    }
-    const picked = await design.readVersion(selection)
-    return { candidateId: picked.candidateId, png: () => designPng(ctx, versionRef(ctx.asset, picked)) }
-  }
-  const { candidateId, png } = await input()
-  const fromScene = await designFromScene(ctx, candidateId)
-  if (onlyFromScene && !fromScene) return null
-  const { defaults } = await readCharacterSpec(ctx.asset)
-  const { characterHeight } = defaults
-  const python = options.pythonPath ?? 'python3'
-  const probe = await checkPython(python)
-  if (!probe.ok) throw new CodedError(probe.error, probe.code)
-  const dir = await mkdtemp(join(tmpdir(), 'aixel-pixel-grid-'))
-  try {
-    const file = join(dir, 'input.png')
-    await writeFile(file, await png())
-    const { stdout } = await runProcess(python, [
-      '-B', join(options.resourceRoot ?? process.cwd(), 'python', 'stage.py'), '--grid', file, gridWant(defaults), ...(fromScene && onlyFromScene ? ['auto'] : [])
-    ], { timeout: 20_000 })
-    const probed = JSON.parse(stdout) as { found: boolean; source: PixelLogicalSize; logical: PixelLogicalSize; suggested: PixelLogicalSize; coarse: boolean }
-    return { ...probed, fromScene, characterHeight }
-  } catch (error) {
-    const detail = error instanceof Error && 'stderr' in error && typeof error.stderr === 'string' ? error.stderr.trim() : ''
-    throw new Error(detail || '시안의 픽셀 격자를 검사하지 못했습니다.', { cause: error })
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
 }
 
 function validTileColors(colors: unknown): colors is string[] {
@@ -1031,12 +974,6 @@ function bodyLength(defaults: StageDefaults): { bodyLength?: number } {
   return defaults.bodySize?.measure === 'length' ? { bodyLength: defaults.bodySize.cells } : {}
 }
 
-/** `stage.py --grid`'s size: the height, or `length=<cells>` for a body measured by its length. */
-function gridWant(defaults: StageDefaults): string {
-  const length = bodyLength(defaults).bodyLength
-  return length === undefined ? String(defaults.characterHeight) : `length=${length}`
-}
-
 function pixelFailure(reason: string, error?: unknown, report?: unknown): Error {
   const fields = report as Record<string, unknown> | undefined
   if (fields && (fields.cause === 'design' || fields.cause === 'size' || fields.cause === 'tool' || fields.cause === 'grid') &&
@@ -1049,43 +986,25 @@ function pixelFailure(reason: string, error?: unknown, report?: unknown): Error 
   return new Error(`결과 픽셀 결과를 만들지 못했습니다. · 원인 [tool] ${reason} · 판단 확인할 변환 결과가 없습니다. · 다음 작업 Python 설정과 실행 기록을 확인하고 다시 실행해 주세요.`, { cause: error })
 }
 
-async function designConversionSettings(ctx: StageContext, spec: CharacterSpec, candidateId: string | undefined, logicalSize?: PixelLogicalSize) {
-  const task = { kind: 'stage', ...(logicalSize && { logicalSize }) } as const
-  refuseLogicalSize(ctx, task)
-  const { canvas, widenedFrom, characterHeight, maxColors, palette } = spec.defaults
-  const { width, height } = widenedFrom ?? canvas
-  return {
-    stageId: PIXEL, width, height, characterHeight, ...bodyLength(spec.defaults), maxColors, palette,
-    fit: characterPictureFit(ctx),
-    widen: canWiden(spec), outline: outlineRule(ctx.asset.meta), check: false, logicalSize, fromDesign: true,
-    fromScene: await designFromScene(ctx, candidateId),
-    skip: skipPatterns(PIXEL, await readCheckSettings(ctx.asset), checkTrial())
-  }
-}
-
 function characterPictureFit(ctx: StageContext): PictureFit | undefined {
   return isPortrait(ctx.asset.meta.composition) ? 'object' : undefined
 }
 
-export async function candidateConversion(ctx: StageContext, candidateId: string, logicalSize?: PixelLogicalSize) {
-  if (!isCharacterPixelStage(ctx)) throw new Error('픽셀 캐릭터의 시안만 변환할 수 있습니다.')
-  const [{ candidate, png }, spec] = await Promise.all([candidatePng(ctx, candidateId), readCharacterSpec(ctx.asset)])
-  const settings = await designConversionSettings(ctx, spec, candidate.id, logicalSize)
-  return { candidate, png, spec, settings }
+interface GridCheckSettings extends PixelizationSize {
+  stageId: string; maxColors: number; palette: string[] | null; widen: false; outline: 'darkest' | null; check: false
+  fromDesign: false; fromScene: false; skip: ReturnType<typeof skipPatterns>; fit?: PictureFit; directHeight?: boolean; keepSpecks?: boolean
 }
 
-type StyleConversionSettings = Awaited<ReturnType<typeof designConversionSettings>> & { directHeight?: boolean; fit?: PictureFit; keepSpecks?: boolean; draftMethod?: PixelizationDraftMethod }
-
-export function pixelizationSettings(ctx: StageContext, defaults: CharacterSpec['defaults'], size: PixelizationSize): StyleConversionSettings {
+export function pixelizationSettings(ctx: StageContext, defaults: CharacterSpec['defaults'], size: PixelizationSize): GridCheckSettings {
   const { palette, maxColors } = defaults
   return {
     stageId: PIXEL, ...size, maxColors, palette, widen: false, outline: outlineRule(ctx.asset.meta),
-    check: false, logicalSize: undefined, fromDesign: true, fromScene: false, skip: [],
+    check: false, fromDesign: false, fromScene: false, skip: [],
     fit: characterPictureFit(ctx), directHeight: !isPortrait(ctx.asset.meta.composition)
   }
 }
 
-export function kindPixelizationSettings(ctx: StageContext, kind: NonNullable<Awaited<ReturnType<typeof readKindPixelization>>>): StyleConversionSettings {
+export function kindPixelizationSettings(ctx: StageContext, kind: NonNullable<Awaited<ReturnType<typeof readKindPixelization>>>): GridCheckSettings {
   const { defaults, fit, targetSize } = kind
   return {
     ...pixelizationSettings(ctx, defaults, { ...defaults.canvas, characterHeight: defaults.characterHeight }),
@@ -1093,15 +1012,9 @@ export function kindPixelizationSettings(ctx: StageContext, kind: NonNullable<Aw
   }
 }
 
-export function styleTestConversionSettings(): StyleConversionSettings {
-  return {
-    stageId: PIXEL, width: 64, height: 64, characterHeight: 48, maxColors: 32, palette: null, fit: undefined,
-    widen: false, outline: 'darkest', check: false, logicalSize: undefined, fromDesign: true, fromScene: false, skip: []
-  }
-}
-
-export async function convertCharacterDesign(
-  png: Buffer, settings: StyleConversionSettings, dir: string, resourceRoot: string,
+/** The app's own checks (02) on a picture at the game's size. Nothing in it is changed. */
+async function checkGridPicture(
+  png: Buffer, settings: GridCheckSettings, dir: string, resourceRoot: string,
   python: string, options: PixelStageOptions, inputs: InputRef[] = []
 ) {
   await mkdir(dir, { recursive: true })
@@ -1115,30 +1028,15 @@ export async function convertCharacterDesign(
     throw pixelFailure('픽셀 스크립트의 결과 PNG를 읽을 수 없습니다.', error)
   })
   const image = decodePng(bytes)
-  const colors = validatePixelOutput(image, report.palette, settings.palette, settings, settings.maxColors, settings.widen, settings.widen && settings.bodyLength !== undefined)
-  return { bytes, image, colors, palette: report.palette, checks: report.checks, proposals: report.proposals, skipped: report.skipped ?? [], fit: designFit(report.fit) }
+  validatePixelOutput(image, report.palette, settings.palette, settings, settings.maxColors)
+  return { checks: report.checks, proposals: report.proposals, skipped: report.skipped ?? [] }
 }
 
-/** W79 리뷰 9: the 시안 body the converter kept and where it put it (`stage.py` fit_report), or null. */
-function designFit(value: unknown): { source: PixelBox; result: PixelBox } | null {
-  const box = (v: unknown): PixelBox | null => Array.isArray(v) && v.length === 4 && v.every((n) => Number.isInteger(n) && n >= 0) && v[2] > 0 && v[3] > 0
-    ? { x: v[0], y: v[1], width: v[2], height: v[3] } : null
-  if (!value || typeof value !== 'object') return null
-  const { source, result } = value as Record<string, unknown>
-  const [s, r] = [box(source), box(result)]
-  return s && r ? { source: s, result: r } : null
-}
-
-/**
- * `taller`: a body fitted by its length (W75 size 두 번째 리뷰 1) may also grow the canvas's height, a multiple of 8,
- * as `stage.py` does for a whale taller than the default canvas.
- */
-function validatePixelOutput(image: Rgba, palette: string[], inputPalette: string[] | null, canvas: PixelLogicalSize, maxColors: number, widen: boolean, taller = false, ownColours = false) {
+function validatePixelOutput(image: Rgba, palette: string[], inputPalette: string[] | null, canvas: PixelLogicalSize, maxColors: number, ownColours = false) {
   const colors = new Set(palette)
   if ((inputPalette && hashJson(palette) !== hashJson(inputPalette)) ||
       (!inputPalette && colors.size > maxColors) ||
-      !(image.height === canvas.height || (taller && image.height > canvas.height && image.height % 8 === 0)) || !(image.width === canvas.width ||
-        (widen && image.width > canvas.width && image.width % 8 === 0))) {
+      image.height !== canvas.height || image.width !== canvas.width) {
     throw pixelFailure('픽셀 결과의 캔버스 또는 팔레트가 설정과 다릅니다.')
   }
   // W95: a composed box wall keeps its material's colours until 03; the palette is only what 03 will map it to.
@@ -1216,29 +1114,22 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   await mkdir(runDir, { recursive: true })
   const fromDesign = !options.tileRepair && ctx.id === PIXEL && prepared.aiDraft?.from === 'document'
   const kindInput = options.tileRepair ? null : await checkedKindPixelizationInput(prepared)
-  if (fromDesign && !kindInput && isCharacterPixelStage(ctx)) {
-    const input = prepared.inputs[0]
-    const { candidateId } = await readPinned(ctx.asset, input)
-    const { task } = prepared
-    const size = task.kind === 'stage' || task.kind === 'redo' ? task.logicalSize : undefined
-    const settings = await designConversionSettings(ctx, prepared.spec, candidateId, size)
-    const converted = await convertCharacterDesign(await designPng(ctx, input), settings, runDir, prepared.resourceRoot, python, options, prepared.inputs)
-    await assertStageInputs(prepared)
-    const { bytes, image, palette, checks, proposals, skipped } = converted
-    return { document: pixelDocument(image.width, image.height, palette, await ctx.asset.blobs.put(bytes, 'png')), checks, proposals, skipped }
-  }
-  if (kindInput) {
-    const { taken, kind } = kindInput
-    const bytes = await ctx.asset.blobs.get(taken.result)
+  const kind = kindInput?.kind ?? (fromDesign ? await readKindPixelization(ctx.asset) : null)
+  if (kindInput || kind || (fromDesign && isCharacterPixelStage(ctx))) {
+    const { defaults } = kind ?? prepared.spec
+    const taken = kindInput?.taken
+    const picture = taken ? { bytes: await ctx.asset.blobs.get(taken.result), palette: taken.palette }
+      : gridPicture(await designPng(ctx, prepared.inputs[0]), { ...defaults, floor: gridFloor(ctx.asset.meta, defaults.canvas) })
+    const { bytes, palette } = picture
     const image = decodePng(bytes)
-    validatePixelization(image, taken.targetSize, kind.defaults.palette ?? taken.palette)
-    const checked = await convertCharacterDesign(bytes, {
-      ...kindPixelizationSettings(ctx, kind), fromDesign: false, palette: taken.palette,
-      skip: skipPatterns(PIXEL, await readCheckSettings(ctx.asset), checkTrial())
+    if (kindInput) validatePixelization(image, kindInput.taken.targetSize, kindInput.kind.defaults.palette ?? palette)
+    const checked = await checkGridPicture(bytes, {
+      ...(kind ? kindPixelizationSettings(ctx, kind) : pixelizationSettings(ctx, defaults, { ...defaults.canvas, characterHeight: defaults.characterHeight })),
+      palette, skip: skipPatterns(PIXEL, await readCheckSettings(ctx.asset), checkTrial())
     }, runDir, prepared.resourceRoot, python, options, prepared.inputs)
     await assertStageInputs(prepared)
     return {
-      document: pixelDocument(image.width, image.height, taken.palette, { hash: taken.result.hash, ext: taken.result.ext }),
+      document: pixelDocument(image.width, image.height, palette, await ctx.asset.blobs.put(bytes, 'png')),
       checks: checked.checks, proposals: checked.proposals, skipped: checked.skipped
     }
   }
@@ -1251,9 +1142,6 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   const { requiredColors, fixedPalette } = await prepareTilePixelInputs(prepared, tile, fromDesign, runDir, palette)
   const choice = fromDesign && (prepared.task.kind === 'stage' || prepared.task.kind === 'redo') ? prepared.task.tilePalette : undefined
   const inputPalette = fromDesign ? fixedPalette : baseDocument.palette
-  const widen = fromDesign && !tile && canWiden(prepared.spec)
-  // A design taken from a 3D render is shrunk to the profile height, not searched for a pixel grid.
-  const fromScene = fromDesign && !tile && await designFromScene(ctx, (await readPinned(ctx.asset, prepared.inputs[0])).candidateId)
   const redo = prepared.task.kind === 'redo' ? prepared.task.redo : null
   const box = tile?.fit === 'box-wall'
   const boxLines = box && ctx.id === CLEAN && baseDocument.paletteLater === true
@@ -1304,12 +1192,12 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   const skip = skipPatterns(ctx.id, await readCheckSettings(ctx.asset), checkTrial())
   const drawnHeight = !fromDesign && ctx.asset.meta.kind === 'character' ? await confirmedDrawnHeight(ctx.asset) : undefined
   const inputSpec = {
-    stageId: ctx.id, width: baseDocument.width, height: baseDocument.height, characterHeight, ...bodyLength(prepared.spec.defaults), maxColors, widen, check,
+    stageId: ctx.id, width: baseDocument.width, height: baseDocument.height, characterHeight, ...bodyLength(prepared.spec.defaults), maxColors, widen: false, check,
     ...(drawnHeight !== undefined && drawnHeight > characterHeight && { drawnHeight }),
     palette: inputPalette, reviewedPalette: choice?.base, paletteAdditions: choice?.additions, outline: await drawnOutlineRule(ctx.asset),
     dither: ditherCells.length ? ditherCells.map(({ x, y }) => [x, y]) : undefined,
     logicalSize: fromDesign && (prepared.task.kind === 'stage' || prepared.task.kind === 'redo') ? prepared.task.logicalSize : undefined,
-    fromDesign, fromScene, cells: redo?.kind === 'painted' ? redo.cells : null, reason: redo?.reason ?? null,
+    fromDesign, fromScene: false, cells: redo?.kind === 'painted' ? redo.cells : null, reason: redo?.reason ?? null,
     ...(box && {
       wallTone, boxLines, boxFloor: !!floor, boxMaterial: !!boxMaterial, boxMaterialTileSize,
       boxMaterialScale: boxTexture?.scale, boxReference: !!boxTexture?.reference
@@ -1354,7 +1242,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   const image = decodePng(bytes)
   const expectedPalette = choice ? [...new Set([...choice.base, ...choice.additions])] : inputPalette
   const composed = fromDesign && (tile?.fit === 'box-wall' || tile?.fit === 'box-door')
-  validatePixelOutput(image, report.palette, expectedPalette, baseDocument, requiredColors.length ? 64 : maxColors, widen, widen && prepared.spec.defaults.bodySize?.measure === 'length', composed)
+  validatePixelOutput(image, report.palette, expectedPalette, baseDocument, requiredColors.length ? 64 : maxColors, composed)
   if (redo?.kind === 'painted') {
     const marked = new Set(redo.cells.map(({ x, y }) => `${x},${y}`))
     const original = decodePng(source)

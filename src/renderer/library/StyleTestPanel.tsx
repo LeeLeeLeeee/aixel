@@ -109,8 +109,8 @@ export function StyleTestPanel({ root, target, saved, baseline, sessionTests, ha
       <div className="style-test-fit">
         <span>게임 크기</span>
         <StylePicture root={root} target={target} image={shown?.quickFit.state === 'ready' ? shown.quickFit.image : undefined}
-          className="style-pixel" label="빠른 변환 결과" empty="없음" />
-        <small>64×64{shown ? shown.quickFit.state === 'ready' ? ' · 계산 끝' : ' · 변환 실패' : ''}</small>
+          className="style-pixel" label="게임 크기 그림" empty="없음" />
+        <small>64×64{shown ? shown.quickFit.state === 'ready' ? ' · 그림 끝' : ' · 그리지 못함' : ''}</small>
         {shown?.quickFit.state === 'failed' && <StyleError error={shown.quickFit.error} />}
       </div>
       <div className="style-test-representatives">

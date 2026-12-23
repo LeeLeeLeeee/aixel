@@ -63,7 +63,7 @@ export function stageTraits(graph: StageGraph, def: StageView['def']): StageTrai
     paintDesign: paint && !!def.candidates,
     paintRefine: paint && id === PAINT_EDITOR_STAGE,
     pixel02,
-    pixelGridStage: pixel02 && (character || !!graph.materialSwatch),
+    pixelGridStage: pixel02 && !!graph.materialSwatch,
     touch: id === '04-touch',
     directions: id === DIRECTIONS_STAGE,
     joints,

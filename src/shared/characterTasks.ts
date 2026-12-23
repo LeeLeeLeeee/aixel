@@ -1,10 +1,8 @@
 /** Character work covers existing stage drafts and confirmed version files. */
-import type { BodySize } from './bodySize'
 import type { ConfirmNote } from './assetInputs'
-import type { BodyPlanRef } from './bodyPlan'
 import type { InitialPose } from './initialPose'
 import type { GuideProblem, PartGuides } from './partGuides'
-import type { CleanupOverrides, CleanupReview, OverlapCell, OverlapPick, PixelLogicalSize, RunChoice } from './runs'
+import type { CleanupOverrides, CleanupReview, OverlapCell, OverlapPick, RunChoice } from './runs'
 import type { CheckReport, InputVersionRef, StageGraph, StageId, StageTarget, StageVersionRow, StageView } from './stages'
 
 export type CharacterGoal = 'stand' | 'move'
@@ -147,32 +145,6 @@ export const DIRECTIONS_MODEL_WHY = '모형 단계를 확정하면 방향 그림
 export const POSE_TASK_CONFIRM_WHY = '자세 확인 일에서 모형, 관절, 부위를 함께 확정합니다.'
 export const POSE_CUT_CANCELLED = '자르기를 그만뒀습니다.'
 
-export interface DesignPreviewRequest {
-  candidateId: string
-  logicalSize?: PixelLogicalSize
-}
-
-export interface DesignPreview {
-  candidateId: string
-  previewKey: string
-  preview: string
-  sourceSize: PixelLogicalSize
-  gameSize: PixelLogicalSize
-  characterHeight: number
-  /** W75 size: the body plan's game size the character took (a 몸길이 body is fitted by its length). */
-  bodySize?: BodySize | null
-  bodyPlan: (BodyPlanRef & { label: string }) | null
-  paletteName: string | null
-  usedColors: number
-  paletteSize: number
-  checks: CheckReport | null
-  /**
-   * 리뷰 9: the 시안's body box the converter kept (specks dropped) and where it put it in the game picture, in pixels
-   * of each; null when the converter did not say. Feature boxes go from one to the other through these.
-   */
-  fit: { source: PixelBox; result: PixelBox } | null
-}
-
 export interface PixelBox { x: number; y: number; width: number; height: number }
 
 export interface DesignPixelizationTake {
@@ -184,9 +156,9 @@ export interface DesignPixelizationTake {
 export interface ConfirmTaskRequest {
   confirmHash: string
   note?: ConfirmNote | null
-  /** Required when confirming a design and carrying a conversion into pixel work. */
-  previewKey?: string
-  /** W79: confirm the design with the 다시 그린 안 taken by 받기 in this run instead of the 게임 크기 미리보기. */
+  /** Confirm the 시안 as it is: it is already at the game's size. */
+  asIs?: true
+  /** W79: confirm the design with the 다시 그린 안 taken by 받기 in this run instead of the 시안. */
   redrawRunId?: string
   pixelization?: DesignPixelizationTake
 }
@@ -206,7 +178,6 @@ export const CHARACTER_TASK_IPC = {
   read: 'character-tasks:read',
   unpickCandidate: 'character-tasks:unpick-candidate',
   restoreVersionAsDraft: 'character-tasks:restore-version-as-draft',
-  designPreview: 'character-tasks:design-preview',
   pixelAction: 'character-tasks:pixel-action',
   requestCleanupAdvice: 'character-tasks:request-cleanup-advice',
   confirmTask: 'character-tasks:confirm',
@@ -219,7 +190,6 @@ export interface AixelCharacterTaskCommands {
   readCharacterTasks(target: Omit<StageTarget, 'stageId'>): Promise<CharacterTasksResult>
   unpickCandidate(target: StageTarget, candidateId: string): Promise<import('./stages').StageResult>
   restoreVersionAsDraft(target: CharacterTaskTarget, request: RestoreTaskRequest): Promise<CharacterTasksResult>
-  previewDesign(target: StageTarget, request: DesignPreviewRequest): Promise<TaskResponse<DesignPreview>>
   pixelTaskAction(target: CharacterTaskTarget, action: PixelTaskAction): Promise<CharacterTasksResult>
   requestCleanupAdvice(target: CharacterTaskTarget, request: CleanupAdviceRequest): Promise<CharacterTasksResult>
   previewPoseKeep(target: CharacterTaskTarget, sourceHash: string): Promise<TaskResponse<PoseKeepPreview>>

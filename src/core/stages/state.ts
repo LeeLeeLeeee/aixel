@@ -14,7 +14,6 @@ import { composedIsland } from '../kinds/tileCompose'
 import { tilesetRepeatDiff } from '../kinds/tileReferences'
 import { wordJosa } from '../../shared/korean'
 import { assetInputOutputChange, assetInputViews, tilesetMaterialUpdates, choiceRef, latestAssetInput, materialVariantStrip, pinnedAssetInputs, readAssetInputs, readAssetOutput } from './assetInputs'
-import type { PixelLogicalSize } from '../../shared/runs'
 import type { DesignCandidate, InputVersionRef, KindDesignTake, StageBody, StageCheck, StageGraph, StageTarget, StageView, UpstreamChange, UpstreamChoice } from '../../shared/stages'
 import { openAsset, outlineRule, rigConfigurationNumber, rigConfigurationRevision, saveAssetMeta, supportsOutline, type AssetHandle } from '../asset'
 import { assetFinishView, finishPreviewFor } from './finishStep'
@@ -138,15 +137,6 @@ export function sharedRead<T>(asset: AssetHandle, name: string, read: () => Prom
   }).finally(() => { if (waitingReads.get(key) === next) waitingReads.delete(key) })
   waitingReads.set(key, next)
   return next
-}
-
-/** 리뷰 1: the 그림 칸 크기 each confirmed design version was converted at (`{ "<version>": { width, height } }`). */
-export const designSizesPath = (dir: string): string => join(dir, '.design-sizes.json')
-export type DesignSizes = Record<string, PixelLogicalSize>
-
-export async function readDesignSizes(dir: string): Promise<DesignSizes> {
-  const path = designSizesPath(dir)
-  return await exists(path) ? await readJson(path) as DesignSizes : {}
 }
 
 export function versionRef(asset: AssetHandle, version: PixelVersion): InputRef {
@@ -979,7 +969,6 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
   const hash = ready ? documentHash(ready.document) : null
   const reference = ready ? await regionReference(ctx.asset, ctx.id, ready).catch(() => null) : null
   const candidates = ctx.id === DESIGN ? await readCandidates(ctx.asset) : null
-  const designSizes = candidates ? await readDesignSizes(configurationRoot(ctx.asset)) : {}
   const pickedId = origin?.candidateId ?? null
   const picked = candidates?.find(({ id }) => id === pickedId)
   const newestCandidate = candidates?.at(-1)
@@ -1156,7 +1145,7 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
       candidates: await Promise.all(candidates.map((candidate) => candidateView(ctx.asset, candidate))), pickedId,
       draftSavedAt: picked && ready ? await stage.draftSavedAt() : undefined,
       confirmed: versions.flatMap((version) => version.candidateId ? [{
-        version: version.version, candidateId: version.candidateId, ...designSizes[version.version] ? { logicalSize: designSizes[version.version] } : {}
+        version: version.version, candidateId: version.candidateId
       }] : [])
     },
     checks: subject ? {

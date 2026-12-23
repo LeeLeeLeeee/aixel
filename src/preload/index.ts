@@ -131,7 +131,6 @@ const stagesApi: AixelStagesApi = {
   readCharacterTasks: (target) => ipcRenderer.invoke(CHARACTER_TASK_IPC.read, target),
   unpickCandidate: (target, candidateId) => ipcRenderer.invoke(CHARACTER_TASK_IPC.unpickCandidate, target, candidateId),
   restoreVersionAsDraft: (target, request) => ipcRenderer.invoke(CHARACTER_TASK_IPC.restoreVersionAsDraft, target, request),
-  previewDesign: (target, request) => ipcRenderer.invoke(CHARACTER_TASK_IPC.designPreview, target, request),
   pixelTaskAction: (target, action) => ipcRenderer.invoke(CHARACTER_TASK_IPC.pixelAction, target, action),
   requestCleanupAdvice: (target, request) => ipcRenderer.invoke(CHARACTER_TASK_IPC.requestCleanupAdvice, target, request),
   confirmTask: (target, request) => ipcRenderer.invoke(CHARACTER_TASK_IPC.confirmTask, target, request),
@@ -155,7 +154,6 @@ const stagesApi: AixelStagesApi = {
   chooseUpstream: (target, id, choice, pick) => ipcRenderer.invoke(STAGE_IPC.chooseUpstream, target, id, choice, pick),
   addTileVariant: (target, side, hash) => ipcRenderer.invoke(STAGE_IPC.addTileVariant, target, side, hash),
   removeTileVariant: (target, side, cut, hash) => ipcRenderer.invoke(STAGE_IPC.removeTileVariant, target, side, cut, hash),
-  probePixelGrid: (target, version, onlyFromScene) => ipcRenderer.invoke(STAGE_IPC.probePixelGrid, target, version, onlyFromScene),
   previewTilePalette: (target, version, size, additions) => ipcRenderer.invoke(STAGE_IPC.previewTilePalette, target, version, size, additions),
   previewTileTransform: (target, transform, hash) => ipcRenderer.invoke(STAGE_IPC.previewTileTransform, target, transform, hash),
   transformTile: (target, transform, hash) => ipcRenderer.invoke(STAGE_IPC.transformTile, target, transform, hash),
@@ -246,7 +244,6 @@ contextBridge.exposeInMainWorld('aixelStages', stagesApi)
 
 // W79 디자인 고르기: 남길 특징과 다시 그리기 (묶음 F).
 const designRedrawApi: AixelDesignRedrawApi = {
-  preview: (target, request) => ipcRenderer.invoke(DESIGN_REDRAW_IPC.preview, target, request),
   read: (target) => ipcRenderer.invoke(DESIGN_REDRAW_IPC.read, target),
   act: (target, action) => ipcRenderer.invoke(DESIGN_REDRAW_IPC.act, target, action)
 }

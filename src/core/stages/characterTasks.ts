@@ -20,7 +20,7 @@ import { readBlockProgress } from './blocks'
 import { inspectPose, restorePoseVersion, type PoseGuideView } from './poseTaskWork'
 import { rigLayer, type GuideJointFinding } from './rigStages'
 import { readPixelTask } from './taskCleanup'
-import { designHandoff } from './designPreview'
+import { designHandoff } from './designConfirm'
 import { graphLock, sharedRead, listStagesFromAsset, readDraft, store, versionRef } from './state'
 import { bundleBaseMotions } from '../exportBundle'
 

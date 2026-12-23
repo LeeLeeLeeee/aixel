@@ -4,7 +4,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { describe, expect, it } from 'vitest'
 import type { BlobRef } from '../../src/core/blobs'
-import { openAsset, saveAssetMeta } from '../../src/core/asset'
+import { openAsset, saveAssetGoal, saveAssetMeta } from '../../src/core/asset'
 import { takeUnderlay } from '../../src/core/underlay'
 import { writeExportBundle } from '../../src/core/exportBundle'
 import { writeJsonAtomic } from '../../src/core/fsx'
@@ -624,6 +624,19 @@ describe.each(['side', 'top-down', 'quarter'] as const)('game-specific character
     await stage.commitVersion('human')
     return { lib, assetId, stage, profile }
   }
+
+  it('움직이려고 만든, 걷는 캐릭터는 Workbench의 주인공 규칙과 같은 정수배를 말한다', async () => {
+    const { lib, assetId, stage } = await setup()
+    const draft = await stage.readDraft()
+    const doc = structuredClone(draft.document) as PixelDocument
+    doc.tags = [{ name: '걷기', from: doc.frames[0].id, to: doc.frames[0].id, repeat: 1, direction: 'forward' }]
+    await stage.replaceDraft(doc, 'human', { inputs: [], startedFrom: null }, draft)
+    await stage.commitVersion('human')
+    // 그림 키는 2px이다: 32 / 2. 만들 때 기준 키 48px로 나눈 0.6667배가 아니다.
+    expect((await readExportPreview(lib, assetId, 'B')).scaleNote).toBe('처음 가져올 때 표시 배율 제안 16배')
+    await saveAssetGoal((await openAsset(lib, assetId)).dir, 'stand')
+    expect((await readExportPreview(lib, assetId, 'B')).scaleNote).toContain('0.6667')
+  })
 
   it('keeps A, B and legacy independent through a crash and resumes A by default', async () => {
     const { lib, assetId, stage } = await setup()

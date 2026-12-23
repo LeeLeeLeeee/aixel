@@ -89,7 +89,7 @@ test('saved style feeds image improvement, pixelization and the accepted pixel d
       }
     }
     await writeFile(smooth, encodePng(smoothImage))
-    await ai.setPlan({ style: { infer: { json: inferred }, test: { png: raw } } })
+    await ai.setPlan({ style: { infer: { json: inferred }, test: { png: raw }, pixelize: {} } })
     const app = await launchTaskApp(userData, root, ai.env, {
       pythonPath, defaultTool: 'agy', runDefaults: { claude: { account: claudeAccount, model: 'sonnet' } }
     })
@@ -194,7 +194,7 @@ test('saved style feeds image improvement, pixelization and the accepted pixel d
       await expect.poll(async () => (await readCandidates(asset)).length, { timeout: 15_000 }).toBe(1)
       const [candidate] = await readCandidates(asset)
       expect(await readCandidateDesignStyle(asset, candidate)).toEqual({ mannequinReference: false, styleSnapshotId: first.styleSnapshotId })
-      const [, , designCall] = await ai.styleCalls()
+      const designCall = (await ai.styleCalls()).at(-1)!
       expect(designCall).toMatchObject({ kind: 'design', effort: 'medium', prompt: expect.stringContaining('표준 자세') })
       expect(designCall.prompt).toContain(input.description.trim())
       expect(designCall.prompt).not.toMatch(pixelizationRule)

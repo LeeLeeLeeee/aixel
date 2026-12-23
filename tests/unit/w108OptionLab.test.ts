@@ -7,7 +7,6 @@ import { registerBuiltinMethods } from '../../src/core/methods'
 import { createPalette } from '../../src/core/palette'
 import { blankImage, decodePng, encodePng, setPixel } from '../../src/core/png'
 import { createCharacter } from '../../src/core/stages/character'
-import { characterPictureInput } from '../../src/core/stages/picturePixels'
 import { prepareDesignRun, prepareStageRun } from '../../src/core/stages/runs'
 import { createStyleDraft, publishStyleDraft, putStyleImages } from '../../src/core/styles'
 import { labPixels, labRequests } from '../../src/main/optionLab'
@@ -120,23 +119,21 @@ describe('옵션 확인의 요청', () => {
 
 describe('옵션 확인의 픽셀 그림', () => {
   const base: LabPixelSettings = {
-    size: { width: 64, height: 64, characterHeight: 48 }, draftMethod: 'area', palette: null, outline: { mode: 'keep' }, dithering: 'off',
+    outline: { mode: 'keep' }, dithering: 'off',
     edgeMidtones: false, mix: 'off', mixWidth: 2, finishOutline: false, shade: false, antialias: false
   }
   const picture = { kind: 'example', id: 'side-knight' } as const
-  const make = (compare: Partial<LabPixelSettings>) => labPixels(lib.root, picture, { now: base, compare: { ...base, ...compare } }, options, new AbortController().signal)
+  const make = (compare: Partial<LabPixelSettings>) => labPixels(lib.root, picture, { now: base, compare: { ...base, ...compare } }, options)
 
-  it('바뀐 칸을 세고, 화풍 값은 손질 요청 글만 바꾼다', async () => {
+  it('바뀐 칸을 세고, 화풍 값은 그리는 AI의 글만 바꾼다', async () => {
     const before = await files(lib.root)
-    const [finish, style, size, width, shade] = await Promise.all([
-      make({ draftMethod: 'dominant', finishOutline: { neighbors: 8, color: 'auto' } }), make({ outline: { mode: 'none' }, dithering: 'on' }),
-      make({ size: { width: 48, height: 48, characterHeight: 40 } }), make({ mixWidth: 4 }),
-      make({ mix: 'check', shade: { light: 'top-left' } })
+    const [finish, style, width, shade] = await Promise.all([
+      make({ finishOutline: { neighbors: 8, color: 'auto' } }), make({ outline: { mode: 'none' }, dithering: 'on' }),
+      make({ mixWidth: 4 }), make({ mix: 'check', shade: { light: 'top-left' } })
     ])
-    const [draft, outline] = finish.effects
-    expect(draft).toMatchObject({ key: 'draftMethod', sentences: 0 })
-    expect(draft.cells).toBeGreaterThan(0)
-    expect(outline.cells).toBeGreaterThan(0)
+    expect(finish.now).toMatchObject({ width: 64, height: 64, mixed: 0, finished: 0 })
+    expect(finish.effects).toEqual([{ key: 'finishOutline', cells: expect.any(Number), sentences: 0 }])
+    expect(finish.effects[0].cells).toBeGreaterThan(0)
     expect(shade.compare.finished).toBeGreaterThan(0)
     expect(shade.compare.mixed).toBeGreaterThan(0)
     const [a, b] = [finish.now, finish.compare].map(({ url }) => decodePng(Buffer.from(url.split(',')[1], 'base64')))
@@ -144,21 +141,9 @@ describe('옵션 확인의 픽셀 그림', () => {
     expect(finish.changed?.cells).toBe(different.length)
     expect(style.changed?.cells).toBe(0)
     expect(style.effects.map(({ cells, sentences }) => [cells, sentences > 0])).toEqual([[0, true], [0, true]])
-    expect(size.changed).toBeNull()
-    expect(size.effects[0]).toMatchObject({ key: 'size', cells: null })
-    expect(size.compare).toMatchObject({ width: 48, height: 48 })
     expect(width.effects).toEqual([{ key: 'mixWidth', cells: 0, sentences: 0 }])
     expect(await files(lib.root)).toEqual(before)
   }, 60_000)
-
-  it('픽셀화와 같은 입력을 만든다', () => {
-    expect(characterPictureInput({
-      size: { width: 64, height: 72, characterHeight: 48 }, source: { path: '/a.png', hash: 'h' }, style: undefined, draftMethod: 'area', palette: { maxColors: 32 }, features: []
-    })).toEqual({
-      width: 64, height: 72, characterHeight: 48, kind: 'character', source: { path: '/a.png', hash: 'h' }, groundY: 70, style: undefined, draftMethod: 'area',
-      rows: 1, columns: 1, loop: false, palette: { maxColors: 32 }, features: [], cuts: [{ cutId: 'f1', cell: 1, grounded: true, poseText: '' }]
-    })
-  })
 })
 
 it('바뀐 문장만 표시하고, 이으면 원래 글이 된다', () => {

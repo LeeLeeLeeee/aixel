@@ -36,7 +36,7 @@ def assert_match(report, before, after, cells):
     assert row["cells"] == [{"x": int(x), "y": int(y)} for y, x in cells[:40]]
 
 
-@pytest.mark.parametrize("fit", ["stand", "object", "floor", "tile", "island", "wall"])
+@pytest.mark.parametrize("fit", ["tile", "island", "wall"])
 def test_disabled_palette_match_does_not_compare_colours(tmp_path, monkeypatch, fit):
     def unexpected_comparison(*args):
         pytest.fail("palette_matches called with paletteMatch turned off")
@@ -55,40 +55,18 @@ def test_disabled_palette_match_does_not_compare_colours(tmp_path, monkeypatch, 
         height, width = source.shape[:2]
         palette = COLORS
         options["kindSpec"] = {"tileset": settings}
-    elif fit == "wall":
+    else:
         source = wall_logical()
         source[(source == (150, 110, 80, 255)).all(-1), :3] += 1
         height, width = source.shape[:2]
         palette = WALL_COLORS
         options["kindSpec"] = {"wall": WALL}
-    else:
-        source = np.zeros((8, 8, 4), np.uint8)
-        source[1:7, 2:6] = (36, 42, 48, 255)
-        options.update(characterHeight=6, logicalSize={"width": 8, "height": 8})
 
     result, report = run_pixel(tmp_path, source, fit, width, height, palette, **options)
 
     assert result.shape[:2] == (height, width)
     assert not any(row["id"].startswith("paletteMatch-") for row in report["checks"])
     assert report["skipped"] == [{"id": "paletteMatch-all", "label": "팔레트 맞춤", "level": "notice"}]
-
-
-@pytest.mark.parametrize(("fit", "top"), [("object", 1), ("floor", 2)])
-def test_thinned_picture_marks_the_final_cells(tmp_path, fit, top):
-    source = np.zeros((13, 15, 4), np.uint8)
-    source[1:10, 2:11] = (36, 42, 48, 255)
-    source[1:4, 2:8] = source[4:8, 2:4] = (210, 108, 58, 255)
-    result, report = run_pixel(tmp_path, source, fit, 8, 8, ["#101010", "#c0602e"])
-
-    red = np.zeros((8, 8), bool)
-    red[top:top + 3, 1:5] = True
-    red[top + 3:top + 5, 1:3] = True
-    expected = np.zeros((8, 8, 4), np.uint8)
-    expected[top:top + 6, 1:7] = (16, 16, 16, 255)
-    expected[red] = (192, 96, 46, 255)
-    np.testing.assert_array_equal(result, expected)
-    assert_match(report, "242a30", "101010", np.argwhere((expected[..., 3] > 0) & ~red))
-    assert_match(report, "d26c3a", "c0602e", np.argwhere(red))
 
 
 def test_reduced_material_swatch_marks_the_winning_colour_in_the_tile(tmp_path):

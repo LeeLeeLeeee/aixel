@@ -5,10 +5,8 @@ import {
 } from '../../shared/optionLab'
 import type { AssetOutputChoice } from '../../shared/assetInputs'
 import { characterViewpoint } from '../../shared/mannequin'
-import { pixelSizeProblem } from '../../shared/pixelSize'
 import { RUN_TOOLS } from '../../shared/runs'
 import type { LibraryDesign } from '../../shared/stageSetup'
-import type { PixelizationSize } from '../../shared/styles'
 import { useStageSettings } from '../common/StageSettings'
 import { TopBar } from '../common/TopBar'
 import { LAST_PROFILE_KEY } from '../library/NewAssetScreen'
@@ -16,26 +14,13 @@ import { ExamplePicture, KindLab, usePicture } from './KindLab'
 import { LAB_KINDS, type LabCommon } from './labKinds'
 import { pixelEffectWords, pixelOptions, requestEffectWords, requestOptions, type LabLibrary } from './labOptions'
 import { MotionLab } from './MotionLab'
-import { LabHead, OptionRows, RequestText, runWords, SIDES, Status, useLatest, Why, whyRows, type Side } from './labParts'
+import { LabHead, OptionRows, RequestText, runWords, SIDES, Status, useLatest, Why, whyRows } from './labParts'
 import './optionLab.css'
 
 const PIXELS: LabPixelSettings = {
-  size: { width: 64, height: 64, characterHeight: 48 }, draftMethod: 'area', palette: null,
   outline: { mode: 'keep' }, dithering: 'off', edgeMidtones: false,
   mix: 'off', mixWidth: 2, finishOutline: false, shade: false, antialias: false
 }
-const SIZE_FIELDS = [['width', '가로'], ['height', '세로'], ['characterHeight', '키']] as const
-function SizeRow({ pair, onChange }: { pair: LabPair<LabPixelSettings>; onChange: (pair: LabPair<LabPixelSettings>) => void }) {
-  const change = (side: Side, field: keyof PixelizationSize, value: string): void => {
-    if (/^\d{0,3}$/.test(value)) onChange({ ...pair, [side]: { ...pair[side], size: { ...pair[side].size, [field]: Number(value) } } })
-  }
-  return SIZE_FIELDS.map(([field, label]) => <div key={field} className="lab-row" data-different={pair.now.size[field] !== pair.compare.size[field]}>
-    <span className="lab-name">{field === 'characterHeight' ? '캐릭터 키' : `캔버스 ${label}`}</span>
-    {SIDES.map(([side, name]) => <input key={side} className="input input-sm" inputMode="numeric" aria-label={`${label} · ${name}`}
-      value={pair[side].size[field] || ''} onChange={(event) => change(side, field, event.currentTarget.value)} />)}
-  </div>)
-}
-
 function RequestResult({ request, sentences, name }: { request: LabRequest; sentences: LabSentence[]; name: string }) {
   return <section className="lab-result" aria-label={`${name} 결과`}>
     <h2>{name}</h2>
@@ -92,44 +77,33 @@ function RequestLab({ root, library, first }: { root: string; library: LabLibrar
   </>
 }
 
-function PixelLab({ root, library, designs }: { root: string; library: LabLibrary; designs: LibraryDesign[] }) {
-  const [pair, setPair] = useState<LabPair<LabPixelSettings>>({ now: PIXELS, compare: { ...PIXELS, draftMethod: 'dominant' } })
+function PixelLab({ root, designs }: { root: string; designs: LibraryDesign[] }) {
+  const [pair, setPair] = useState<LabPair<LabPixelSettings>>({ now: PIXELS, compare: { ...PIXELS, finishOutline: { neighbors: 4, color: 'auto' } } })
   const example = usePicture(designs)
   const { picture } = example
   const [marked, setMarked] = useState(true)
-  const groups = useMemo(() => pixelOptions(library.palettes), [library])
-  const problem = pixelSizeProblem(pair.now.size) ?? pixelSizeProblem(pair.compare.size)
-  const ask = useMemo(() => {
-    if (problem) return null
-    return async (): Promise<LabReply<{ view: LabPixelView; pair: typeof pair }>> => {
-      const reply = await window.aixelOptionLab.pixels(root, picture, pair)
-      return reply.ok ? { ok: true, value: { view: reply.value, pair } } : reply
-    }
-  }, [root, picture, pair, problem])
+  const groups = useMemo(pixelOptions, [])
+  const ask = useMemo(() => async (): Promise<LabReply<{ view: LabPixelView; pair: typeof pair }>> => {
+    const reply = await window.aixelOptionLab.pixels(root, picture, pair)
+    return reply.ok ? { ok: true, value: { view: reply.value, pair } } : reply
+  }, [root, picture, pair])
   const { value, busy, error } = useLatest(ask)
   const sentences = useMemo(() => value && labSentences(value.view.now.prompt, value.view.compare.prompt), [value])
-  const sizeWords = ({ size: { width, height, characterHeight } }: LabPixelSettings): string => `${width}×${height}px, 키 ${characterHeight}px`
-  const rows = value && [
-    ...value.view.effects.filter(({ key }) => key === 'size').map((effect) => ({
-      label: '크기', from: sizeWords(value.pair.now), to: sizeWords(value.pair.compare), ...pixelEffectWords(effect)
-    })),
-    ...groups.flatMap(({ group, options }) => whyRows(options, value.pair, value.view.effects, pixelEffectWords)
-      .map((row) => ({ ...row, label: `${group} · ${row.label}` })))
-  ]
+  const rows = value && groups.flatMap(({ group, options }) => whyRows(options, value.pair, value.view.effects, pixelEffectWords)
+    .map((row) => ({ ...row, label: `${group} · ${row.label}` })))
   const textChanged = !!value?.view.effects.some((effect) => effect.sentences)
   return <>
     <aside className="lab-options" aria-label="옵션">
       <ExamplePicture {...example} source={value?.view.source ?? null} />
       <LabHead onSame={() => setPair({ ...pair, compare: pair.now })} />
-      {groups.map(({ group, options }, i) => <section key={group} aria-label={group}>
+      {groups.map(({ group, options }) => <section key={group} aria-label={group}>
         <h3>{group}</h3>
-        {i === 0 && <SizeRow pair={pair} onChange={setPair} />}
         <OptionRows options={options} pair={pair} onChange={setPair} />
       </section>)}
     </aside>
-    <main className="lab-main" aria-busy={busy && !problem}>
+    <main className="lab-main" aria-busy={busy}>
       <div className="lab-bar">
-        <Status busy={busy} error={problem ?? error}>AI가 손질하기 전의 앱 초안입니다. 실제 픽셀화에서는 AI가 이 초안의 얼굴과 손을 손질합니다.</Status>
+        <Status busy={busy} error={error}>게임 크기로 그린 그림에 두 색 섞기와 덧그리기를 한 결과입니다. 이 화면에서는 AI를 부르지 않습니다.</Status>
         {value?.view.changed && <label className="check-line"><input type="checkbox" checked={marked} onChange={(event) => setMarked(event.currentTarget.checked)} />
           바뀐 칸 표시 · {value.view.changed.cells}칸</label>}
       </div>
@@ -140,10 +114,10 @@ function PixelLab({ root, library, designs }: { root: string; library: LabLibrar
         </div>
         <Why rows={rows} />
         <details className="lab-touch" key={String(textChanged)} open={textChanged}>
-          <summary>손질 AI에 보내는 글 · {runWords(value.view.now)}</summary>
-          <p className="hint">AI가 찾은 얼굴과 손의 위치, 남길 특징은 실제 픽셀화에서 이 글에 더해집니다.</p>
+          <summary>그리는 AI에 더하는 글 · {runWords(value.view.now)}</summary>
+          <p className="hint">화풍의 픽셀화 값만 보여 줍니다. 크기, 팔레트와 남길 특징은 실제 요청에 더해집니다.</p>
           <div className="lab-results">
-            {SIDES.map(([side, name]) => <RequestText key={side} sentences={sentences[side]} label={`${name}의 손질 요청 글`} />)}
+            {SIDES.map(([side, name]) => <RequestText key={side} sentences={sentences[side]} label={`${name}의 화풍 글`} />)}
           </div>
         </details>
       </>}
@@ -197,7 +171,7 @@ export function OptionLabScreen({ root, onBack }: { root: string; onBack: () => 
     }} />
     if (id === 'motion') return <MotionLab tool={first.tool} />
     const kind = LAB_KINDS.find((entry) => entry.kind === id)
-    if (!kind) return <PixelLab root={root} library={library} designs={designs.filter(({ kind }) => kind === 'character')} />
+    if (!kind) return <PixelLab root={root} designs={designs.filter(({ kind }) => kind === 'character')} />
     return <KindLab root={root} lab={kind.open({ ...library, outputs }, first)} designs={designs.filter((design) => design.kind === id)} />
   }
   return <div className="app option-lab">

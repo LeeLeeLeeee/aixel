@@ -1,11 +1,10 @@
-"""Grid density, connected colours and outline checks for the character workflow."""
+"""Connected colours and outline checks for the character workflow."""
 import numpy as np
 
 from pixel_components import N4, colour_keys, colour_pieces
 from colour.color_check import DUP_WARN, ISOLATED_WARN, isolated_pixels, outline_blocks
 from colour.colormath import de2000, rgbs
 
-DENSITY_LOW, DENSITY_HIGH = 0.85, 1.25   # recovered / asked height outside this: drawn too coarse or too fine
 ISOLATED_MAX = 0.08                     # clusters: mouse 0.136, knight 0.211; bat 0.043, slime 0.011, rock 0.074
 MEAN_MIN = 6                            # clusters: mouse 4.0, knight 2.7; bat 8.7, slime 25.9
 MEAN_MIN_CELLS = 400                    # smaller pictures have small pieces anyway (rock: 108 cells, 4.3 per piece)
@@ -21,12 +20,6 @@ LUMA = np.array([0.2126, 0.7152, 0.0722])
 def line_key(line):
     """The outline colour as colour_keys gives it; -3 (no cell) without an outline rule."""
     return -3 if line is None else (line[0] << 16) | (line[1] << 8) | line[2]
-
-
-def density(target, recovered):
-    ratio = round(recovered / target, 2)
-    return {"target": int(target), "recovered": int(recovered), "ratio": ratio,
-            "warning": not DENSITY_LOW <= ratio <= DENSITY_HIGH}
 
 
 def pattern_mask(shape, cells):

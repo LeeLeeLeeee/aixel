@@ -7,7 +7,7 @@ import type { BaseMapFile, BaseMapView } from './tileBaseMap'
 import type { EffectBetween, EffectCutMarks } from './effectStage'
 import type { BodySize } from './bodySize'
 import type { AixelCharacterTaskCommands, PixelBox, TaskResponse } from './characterTasks'
-import type { KindPixelizationSize, PixelizationDisplay, PixelizationDraftMethod, PixelizationRequest, PixelizationTargetSize, StyleFeature, StyleRedrawResult, StyleRef } from './styles'
+import type { PixelizationDisplay, PixelizationDraftMethod, PixelizationRequest, PixelizationTargetSize, StyleFeature, StyleRedrawResult, StyleRef } from './styles'
 import type { RigChainRequest, RigChainRunResult, RigChainStage } from './rigChain'
 import type { FinishSettings } from './finish'
 import type { PaletteRef } from './palettes'
@@ -293,11 +293,8 @@ export interface DesignCandidates {
   /** The candidate the person is looking at to confirm, or null. Picking does not confirm. */
   pickedId: string | null
   draftSavedAt?: string
-  /**
-   * Candidate ids per confirmed 01 version. `logicalSize`: the 그림 칸 크기 the 시안 was converted at when confirmed
-   * (리뷰 1), absent for the automatic one or a version confirmed before it was kept.
-   */
-  confirmed: { version: number; candidateId: string; logicalSize?: PixelLogicalSize }[]
+  /** Candidate ids per confirmed 01 version. */
+  confirmed: { version: number; candidateId: string }[]
 }
 
 // ── 검사 ───────────────────────────────────────────────────
@@ -624,8 +621,6 @@ export interface AixelStagesApi extends AixelCharacterTaskCommands {
    */
   addTileVariant(target: StageTarget, side: 'upper' | 'lower', draftHash: string): Promise<StageResult>
   removeTileVariant(target: StageTarget, side: 'upper' | 'lower', cut: string, draftHash: string): Promise<StageResult>
-  /** With `onlyFromScene`, a design that is not a 3D render answers `skipped` without checking. */
-  probePixelGrid(target: StageTarget, inputVersion: number | { candidateId: string }, onlyFromScene?: boolean): Promise<PixelGridResult>
   previewTilePalette(target: StageTarget, inputVersion: number, logicalSize?: PixelLogicalSize, additions?: string[]): Promise<TilePalettePreview>
   previewTileTransform(target: StageTarget, transform: TileTransform, draftHash: string): Promise<TilePreviewResult>
   transformTile(target: StageTarget, transform: TileTransform, draftHash: string): Promise<StageResult>
@@ -725,20 +720,6 @@ export interface AixelStagesApi extends AixelCharacterTaskCommands {
   setLibraryCheckDefaults(root: string, off: string[] | null): Promise<{ ok: true } | { ok: false; error: string }>
 }
 
-export type PixelGridResult =
-  | {
-    ok: true; found: boolean; source: { width: number; height: number }; logical: { width: number; height: number }
-    /** The logical size that shrinks the body to the profile height (`characterHeight`). */
-    suggested: { width: number; height: number }
-    /** The grid found would restore a body under half the profile height: 02 refuses it without a typed size. */
-    coarse: boolean
-    /** The design is a 3D render: 02 skips the grid search and shrinks it to `suggested`. */
-    fromScene: boolean
-    characterHeight: number
-  }
-  | { ok: true; skipped: true }
-  | { ok: false; error: string }
-
 export type TilePreviewResult = { ok: true; image: string; runs: [number, number, number][]; checked: boolean } | { ok: false; error: string }
 
 export type TilePaletteReview = {
@@ -778,7 +759,6 @@ export const STAGE_IPC = {
   setTilesetQuarterSides: 'stages:set-tileset-quarter-sides',
   addTileVariant: 'stages:add-tile-variant',
   removeTileVariant: 'stages:remove-tile-variant',
-  probePixelGrid: 'stages:probe-pixel-grid',
   previewTilePalette: 'stages:preview-tile-palette',
   previewTileTransform: 'stages:preview-tile-transform',
   transformTile: 'stages:transform-tile',
@@ -942,6 +922,8 @@ export interface DesignCandidateRedraw {
   received: { runId: string; at: string; original: string; fitted: string; fittedHash: string; width: number; height: number; colors: number; outside: number | null } | null
   improved: { runId: string; at: string; src: string; hash: string } | null
   pixelization: DesignPixelizationView
+  /** Why the 시안 cannot go to 손질 as it is (bigger than the canvas, colours outside the palette), or null when it can. */
+  asIsWhy: string | null
   /** 쓸 그림 for 확정. */
   use: 'preview' | 'redraw'
 }
@@ -971,23 +953,12 @@ export type DesignRedrawAction =
 
 export interface KindDesignTake { candidateId: string; runId: string }
 
-export interface KindDesignPreviewRequest { candidateId: string; source: 'design' | 'improved' }
-
-export interface KindDesignPreview {
-  preview: string
-  sourceHash: string
-  targetSize: KindPixelizationSize
-  fit: { source: PixelBox; result: PixelBox } | null
-}
-
 export interface AixelDesignRedrawApi {
-  preview(target: StageTarget, request: KindDesignPreviewRequest): Promise<TaskResponse<KindDesignPreview>>
   read(target: StageTarget): Promise<TaskResponse<DesignRedrawView>>
   act(target: StageTarget, action: DesignRedrawAction): Promise<TaskResponse<DesignRedrawView>>
 }
 
 export const DESIGN_REDRAW_IPC = {
-  preview: 'stages:design-redraw-preview',
   read: 'stages:design-redraw-read',
   act: 'stages:design-redraw-act'
 } as const

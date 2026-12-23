@@ -1,7 +1,5 @@
-import { execFile } from 'node:child_process'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { promisify } from 'node:util'
 import { describe, expect, it } from 'vitest'
 import { KeyRing } from '../../src/core/ai/keys'
 import { callTool } from '../../src/core/ai/tools'
@@ -250,59 +248,11 @@ describe.skipIf(!pythonPath)('M6a Python과 효과 시트', () => {
     expect(outline.pictures.has('review/held-outline-4x.png')).toBe(true)
   })
 
-  it('02는 가로로 긴 소품의 점을 걷어 바닥에 붙이고 16칸 아이템은 48칸 가운데에 그대로 놓습니다', async () => {
+  it('바닥에 놓인 작은 소품에서 05는 기본 영역과 제안 영역을 구별합니다', async () => {
     const dir = await tempDir()
-    async function fit(image: ReturnType<typeof blankImage>, width: number, height: number, mode: 'floor' | 'object') {
-      await writeFile(join(dir, 'input.png'), encodePng(image))
-      await writeFile(join(dir, 'input.json'), JSON.stringify({
-        width, height, characterHeight: height - (mode === 'floor' ? 1 : 2), palette: [DARK, RED],
-        maxColors: 12, stageId: '02-pixel', fromDesign: true, fit: mode
-      }))
-      await promisify(execFile)(pythonPath!, ['-B', join(resourceRoot, 'python/stage.py'), dir])
-      const { checks } = JSON.parse(await readFile(join(dir, 'checks.json'), 'utf8'))
-      expect(checks).not.toContainEqual(expect.objectContaining({ id: 'density' }))
-      return decodePng(await readFile(join(dir, 'result.png')))
-    }
-    const wide = blankImage(128, 72)
-    for (let y = 19; y < 45; y++) for (let x = 11; x < 110; x++) setPixel(wide, x, y, DARK)
-    setPixel(wide, 0, 0, RED)
-    setPixel(wide, 127, 71, RED)
-    const prop = await fit(wide, 32, 32, 'floor')
-    expect(pixelAt(prop, 16, 31)).toBe(DARK)
-    const floor = Array.from({ length: prop.width }, (_, x) => pixelAt(prop, x, 31))
-    const left = floor.indexOf(DARK)
-    const right = floor.lastIndexOf(DARK)
-    expect(floor.slice(left, right + 1)).toEqual(Array(right - left + 1).fill(DARK))
-    expect(right - left + 1).toBeGreaterThanOrEqual(20)
-    expect(left).toBeGreaterThanOrEqual(1)
-    expect(right).toBeLessThanOrEqual(30)
-    expect(Math.abs(left + right - 31)).toBeLessThanOrEqual(1)
-    expect(prop.data.slice(0, prop.width * 4).some(Boolean)).toBe(false)
-
-    const small = blankImage(20, 20)
-    for (let y = 2; y < 18; y++) for (let x = 2; x < 18; x++) setPixel(small, x, y, DARK)
-    const item = await fit(small, 48, 48, 'object')
-    expect(pixelAt(item, 16, 16)).toBe(DARK)
-    expect(pixelAt(item, 31, 31)).toBe(DARK)
-    expect(pixelAt(item, 15, 16)).toBeNull()
-    expect(pixelAt(item, 32, 31)).toBeNull()
-  })
-
-  it('02는 작은 소품을 키우지 않고 바닥에 놓으며 05는 기본 영역과 제안 영역을 구별합니다', async () => {
-    const dir = await tempDir()
-    const image = blankImage(12, 12)
-    for (let y = 2; y < 6; y++) for (let x = 3; x < 9; x++) setPixel(image, x, y, DARK)
-    await writeFile(join(dir, 'input.png'), encodePng(image))
-    await writeFile(join(dir, 'input.json'), JSON.stringify({
-      width: 32, height: 32, characterHeight: 31, palette: [DARK], maxColors: 12, stageId: '02-pixel', fromDesign: true, fit: 'floor'
-    }))
-    await promisify(execFile)(pythonPath!, ['-B', join(resourceRoot, 'python/stage.py'), dir])
-    const output = await readFile(join(dir, 'result.png'))
-    const floor = decodePng(output)
-    expect(pixelAt(floor, 13, 28)).toBe(DARK)
-    expect(pixelAt(floor, 18, 31)).toBe(DARK)
-    expect(pixelAt(floor, 19, 31)).toBeNull()
-    expect(pixelAt(floor, 13, 27)).toBeNull()
+    const floor = blankImage(32, 32)
+    for (let y = 28; y < 32; y++) for (let x = 13; x < 19; x++) setPixel(floor, x, y, DARK)
+    const output = encodePng(floor)
 
     const result = await runKindPython(dir, {
       mode: 'prop', sourceHash: 'prop-hash', args: {},

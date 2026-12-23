@@ -24,10 +24,8 @@ export function registerOptionLabIpc(): void {
   }
   ipcMain.handle(OPTION_LAB_IPC.request, (_event, root: string, words: string, pair: LabPair<LabRequestSettings>) =>
     reply(async () => labRequests(root, words, pair, await getStageRunOptions())))
-  ipcMain.handle(OPTION_LAB_IPC.pixels, (_event, root: string, picture: LabPicture, pair: LabPair<LabPixelSettings>) => {
-    const signal = newest('pixels')
-    return reply(async () => labPixels(root, picture, pair, await getStageRunOptions(), signal))
-  })
+  ipcMain.handle(OPTION_LAB_IPC.pixels, (_event, root: string, picture: LabPicture, pair: LabPair<LabPixelSettings>) =>
+    reply(async () => labPixels(root, picture, pair, await getStageRunOptions())))
   ipcMain.handle(OPTION_LAB_IPC.kind, (_event, root: string, picture: LabPicture, pair: LabPair<LabKindSettings>, swaps: LabSwap[]) => {
     const signal = newest(pair.now.settings.kind)
     return reply(async () => labKinds(root, picture, pair, swaps, await getStageRunOptions(), signal))

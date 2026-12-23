@@ -8,7 +8,7 @@ import { writeExportBundle } from '../../src/core/exportBundle'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { blit } from '../../src/core/methods/paint/runPixels'
 import type { CellsChange } from '../../src/core/methods/pixel/cells'
-import { addLayer, addPaletteColor, setLayerVisible } from '../../src/core/methods/pixel/docChanges'
+import { addLayer, setLayerVisible } from '../../src/core/methods/pixel/docChanges'
 import { type PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
@@ -17,7 +17,6 @@ import {
   openStage, pickCandidate, prepareDesignRun, prepareStageRun, readDesignOutputs, restorePreparedRun, runPixelStage, serializePreparedRun
 } from '../../src/core/stages'
 import { readCharacterSpec, writeCharacterSpec } from '../../src/core/stages/character'
-import { probePixelGrid } from '../../src/core/stages/runs'
 import type { RunStartRequest } from '../../src/shared/runs'
 import { DIRECTIONS_STAGE, RIG_STAGES } from '../../src/shared/rig'
 import { NO_PROFILE_DEFAULTS, PIXEL_CHARACTER_BASE, type StageTarget, type StageView } from '../../src/shared/stages'
@@ -62,12 +61,10 @@ async function forgetViewpoint(asset: AssetHandle): Promise<void> {
   await writeCharacterSpec(asset, { ...spec, defaults })
 }
 
-/** A long low body (a lying dog): 220×75 drawn cells. */
-function wideFigure(): Buffer {
-  const image = blankImage(240, 96)
-  for (let y = 10; y < 85; y++) {
-    for (let x = 10; x < 230; x++) setPixel(image, x, y, x === 10 || x === 229 || y === 10 || y === 84 ? DARK : RED)
-  }
+/** The same body painted at the game's size: 48 rows on the 64×64 canvas's floor row. */
+function gridFigure(color = RED): Buffer {
+  const image = blankImage(64, 64)
+  for (let y = 15; y < 63; y++) for (let x = 20; x < 44; x++) setPixel(image, x, y, x === 20 || x === 43 || y === 62 ? DARK : color)
   return encodePng(image)
 }
 
@@ -77,6 +74,8 @@ async function makeDesign(target: StageTarget, color?: string, alpha?: number, b
   await confirmStage(target, hash(picked))
   return candidate
 }
+
+const makeGridDesign = (target: StageTarget, color?: string) => makeDesign(target, undefined, undefined, gridFigure(color))
 
 function setup(target: StageTarget, view: StageView | null, task: RunStartRequest['task'] = { kind: 'stage' }, worker = script): RunStartRequest {
   return { target, worker, task, seenDraftHash: view?.draft?.documentHash ?? null }
@@ -295,7 +294,7 @@ describe('픽셀 캐릭터 단계', () => {
     const run = await prepareDesignRun(prepared, dir)
     expect(run.count).toBe(2)
     expect(run.prompt).not.toMatch(/키 26px|기준 캔버스|#773300|#ffffff/i)
-    // 흠 19: the cell size is the final size 02 shrinks to; Codex must not drop a large original for it.
+    // 흠 19: the cell size is the game's; Codex must not drop a large original for it.
     expect(run.prompt).toContain('원본 PNG 크기로 거르지 않습니다')
     expect(run.prompt).toContain('원본의 가로세로 비율만 1:1에 가깝게 맞춥니다')
     // W75real2-12: the AI echoed 「02에…」; the request names stages by what they do, not by number.
@@ -310,28 +309,6 @@ describe('픽셀 캐릭터 단계', () => {
     expect(run.images).toEqual([join(dir, 'reference-1.png')])
     expect(await readFile(join(dir, 'reference-1.png'))).toEqual(figure())
   })
-
-  it.skipIf(!pythonPath).each([null, 48])('16칸 타일 프로필에서 키 %s인 넓은 몸의 02 캔버스를 넓힌다', async (referenceHeight) => {
-    const lib = await tempLibrary()
-    await writeJsonAtomic(join(lib.root, 'profiles', 'game-1.json'), {
-      schemaVersion: 1, gameId: 'game-1', version: 1, view: 'side', tileSize: { width: 16, height: 16 },
-      referenceHeight, palette: [DARK, RED], style: null, characters: [], items: []
-    })
-    const { asset, defaults } = await createCharacter(lib.root, { name: '누운 개', request: '누운 개', gameId: 'game-1' })
-    const target = (stageId: string): StageTarget => ({ root: lib.root, assetId: asset.meta.assetId, stageId })
-    await makeDesign(target(DESIGN), undefined, undefined, wideFigure())
-    const pixel = await prepareStageRun(setup(target(PIXEL), null), { pythonPath })
-    const result = await runPixelStage(pixel, await tempDir())
-    expect(defaults).toMatchObject({ canvas: { width: 64, height: 64 }, characterHeight: 48 })
-    const { width, height } = result.document
-    expect(height).toBe(64)
-    expect(width).toBeGreaterThan(64)
-    expect(width % 8).toBe(0)
-    expect(result.checks.find(({ id }) => id === 'height')).toMatchObject({ ok: true, amount: '48칸' })
-    await acceptPixelStage(pixel, result, 'pixel-1')
-    const spec = JSON.parse(await readFile(join(asset.dir, 'character-request.json'), 'utf8'))
-    expect(spec.defaults).toMatchObject({ canvas: { width, height }, widenedFrom: { width: 64, height: 64 } })
-  }, 25_000)
 
   it('키와 투명 여백이 들어가도록 프로필의 기본 캔버스를 8칸 단위로 잡는다', async () => {
     const lib = await tempLibrary()
@@ -439,7 +416,7 @@ describe('픽셀 캐릭터 단계', () => {
     ['반투명 칸', 'image.putpixel((1, 1), (192, 96, 46, 127))', '반투명 칸']
   ])('Python 결과의 %s 오류를 거절한다', async (_label, change, message) => {
     const { target } = await newCharacter()
-    await makeDesign(target(DESIGN))
+    await makeGridDesign(target(DESIGN))
     const stage = target(PIXEL)
     const before = await runAndConfirm(stage, 'pixel-1')
     const prepared = await prepareStageRun(setup(stage, before, {
@@ -461,48 +438,13 @@ with open('checks.json', 'w') as report:
     expect(hash(await openStage(stage))).toBe(hash(before))
   })
 
-  it.skipIf(!pythonPath)('프로필 없는 넓은 몸은 키를 지키고 캔버스를 8칸 단위로 넓히며, 사람이 정한 크기는 넓히지 않는다', async () => {
-    const { lib, asset, target } = await newCharacter()
-    await makeDesign(target(DESIGN), undefined, undefined, wideFigure())
-    const pixel = await prepareStageRun(setup(target(PIXEL), null), { pythonPath })
-    const result = await runPixelStage(pixel, await tempDir())
-    const { width, height } = result.document
-    expect(height).toBe(64)
-    expect(width).toBeGreaterThan(64)
-    expect(width % 8).toBe(0)
-    expect(result.checks.find(({ id }) => id === 'canvasWidened')).toMatchObject({ ok: true, amount: `64×64 → ${width}×64` })
-    expect(result.checks.find(({ id }) => id === 'height')).toMatchObject({ ok: true, amount: '48칸' })
-    await acceptPixelStage(pixel, result, 'pixel-1')
-    const spec = JSON.parse(await readFile(join(asset.dir, 'character-request.json'), 'utf8')) as { defaults: Record<string, unknown> }
-    expect(spec.defaults).toMatchObject({ canvas: { width, height: 64 }, widenedFrom: { width: 64, height: 64 } })
-
-    const sized = await createCharacter(lib.root, { name: '누운 개', request: '누운 개', gameId: null, size: { width: 64, height: 64, characterHeight: 48 } })
-    expect(sized.defaults).toMatchObject({ personSize: true, canvas: { width: 64, height: 64 } })
-    const sizedTarget = (stageId: string): StageTarget => ({ root: lib.root, assetId: sized.asset.meta.assetId, stageId })
-    await makeDesign(sizedTarget(DESIGN), undefined, undefined, wideFigure())
-    const fixed = await prepareStageRun(setup(sizedTarget(PIXEL), null), { pythonPath })
-    await expect(runPixelStage(fixed, await tempDir())).rejects.toThrow('원인 [size]')
-    await expect(createCharacter(lib.root, { name: 'x', request: 'x', gameId: null, size: { width: 64, height: 40, characterHeight: 48 } })).rejects.toThrow('2px 이상')
-  }, 25_000)
-
-  it.skipIf(!pythonPath)('확정한 시안의 격자를 미리 검사하고 직접 정한 논리 크기로 줄인다', async () => {
+  it.skipIf(!pythonPath)('캔버스보다 큰 시안은 줄이지 않고 까닭을 말한다', async () => {
     const { target } = await newCharacter()
     await makeDesign(target(DESIGN))
-    const stage = target(PIXEL)
-    const probe = await probePixelGrid(stage, 1, { pythonPath })
-    expect(probe).toMatchObject({
-      found: expect.any(Boolean), source: { width: 80, height: 96 }, logical: { width: expect.any(Number), height: expect.any(Number) }
-    })
-    await expect(probePixelGrid(stage, 2, { pythonPath })).rejects.toThrow('디자인 확정 판')
-    expect(await probePixelGrid(stage, 1, { pythonPath }, true)).toBeNull()
-    const direct = (width: number) => prepareStageRun(
-      setup(stage, null, { kind: 'stage', logicalSize: { width, height: 48 } }), { pythonPath }
-    )
-    const result = await runPixelStage(await direct(40), await tempDir())
-    expect(result.checks.find(({ id }) => id === 'height')?.amount).toBe('38칸')
-    await expect(runPixelStage(await direct(81), await tempDir())).rejects.toThrow('원인 [size]')
-    await expect(direct(0)).rejects.toThrow('논리')
-  }, 25_000)
+    const prepared = await prepareStageRun(setup(target(PIXEL), null), { pythonPath })
+    await expect(runPixelStage(prepared, await tempDir())).rejects.toThrow('80×96px가 게임 크기 64×64px보다 큽니다')
+    await expect(prepareStageRun(setup(target(PIXEL), null, { kind: 'stage', logicalSize: { width: 40, height: 48 } }), { pythonPath })).rejects.toThrow('재질')
+  })
 
   it.skipIf(!pythonPath)('03은 둘레와 색이 다른 칸에 정리 제안을 내고 검사 줄이 그 제안을 가리킨다', async () => {
     const BLUE = '#3060c0'
@@ -530,22 +472,17 @@ with open('checks.json', 'w') as report:
     const first = await prepareStageRun(setup(stage, null), { pythonPath })
     expect(first.draft).toBeNull()
     expect(await store.hasDraft()).toBe(false)
-    const failedDir = await tempDir()
-    await expect(runPixelStage(first, failedDir)).rejects.toThrow('원인 [design]')
-    expect(JSON.parse(await readFile(join(failedDir, 'failure.json'), 'utf8'))).toMatchObject({
-      cause: 'design', result: expect.any(String), reason: expect.any(String),
-      judgment: expect.any(String), next: expect.any(String)
-    })
+    await expect(runPixelStage(first, await tempDir())).rejects.toThrow('보다 큽니다')
     expect(await openStage(stage)).toMatchObject({ state: 'empty', draft: null, versions: [] })
 
-    await makeDesign(target(DESIGN))
+    await makeGridDesign(target(DESIGN))
     const confirmed = await runAndConfirm(stage, 'pixel-1')
     const before = await store.readDraft()
     await makeDesign(target(DESIGN), '#226644', 127)
     const picked = await chooseUpstream(stage, DESIGN, 'restart')
     expect(picked).toMatchObject({ state: 'review', draft: confirmed.draft, versions: confirmed.versions, redoWhy: null })
     const again = await prepareStageRun(setup(stage, picked, restartTask), { pythonPath })
-    await expect(runPixelStage(again, await tempDir())).rejects.toThrow('원인 [design]')
+    await expect(runPixelStage(again, await tempDir())).rejects.toThrow('보다 큽니다')
     const canceled = new AbortController()
     canceled.abort()
     await expect(runPixelStage(again, await tempDir(), { signal: canceled.signal })).rejects.toMatchObject({ name: 'AbortError' })
@@ -555,12 +492,12 @@ with open('checks.json', 'w') as report:
 
   it.skipIf(!pythonPath)('새 02 확정 뒤 03을 유지하거나 새 입력과 이전 입력에서 다시 실행한다', async () => {
     const { asset, target } = await newCharacter()
-    await makeDesign(target(DESIGN))
+    await makeGridDesign(target(DESIGN))
     await runAndConfirm(target(PIXEL), 'pixel-1')
     const stage = target(CLEAN)
     const clean = await runAndConfirm(stage, 'clean-1')
     const store = new StageStore<PixelDocument>(asset, CLEAN)
-    await makeDesign(target(DESIGN), '#226644')
+    await makeGridDesign(target(DESIGN), '#226644')
     await runAndConfirm(target(PIXEL), 'pixel-2')
     expect(await openStage(stage)).toMatchObject({
       state: 'upstream-changed', upstream: [{ stageId: PIXEL, used: { version: 1 }, latest: { version: 2 } }]
@@ -597,7 +534,7 @@ with open('checks.json', 'w') as report:
 
   it.skipIf(!pythonPath)('02·03·04 실행 중 직접 고친 칸을 보존하고 일괄 적용을 거절한다', async () => {
     const { asset, target } = await newCharacter()
-    await makeDesign(target(DESIGN))
+    await makeGridDesign(target(DESIGN))
     for (const id of [PIXEL, CLEAN, TOUCH]) {
       const stage = target(id)
       const before = id === TOUCH ? await openStage(stage) : await runAndConfirm(stage, `${id}-1`)
@@ -617,7 +554,7 @@ with open('checks.json', 'w') as report:
 
   it.skipIf(!pythonPath)('02를 변환하고 03을 골라 다시 실행한 뒤 04를 손질·확정·내보낸다', async () => {
     const { lib, asset, target } = await newCharacter()
-    await makeDesign(target(DESIGN))
+    await makeGridDesign(target(DESIGN))
     const prepare = (id: string, current: StageView | null = null, task?: RunStartRequest['task']) =>
       prepareStageRun(setup(target(id), current, task), { pythonPath })
     const pixel = await prepare(PIXEL)
@@ -665,7 +602,7 @@ with open('checks.json', 'w') as report:
     expect.soft(await reopenedProposal()).toMatchObject(expected)
     await stage.undo()
     const cover = addLayer(editedDoc, 'pixel', '덮는 레이어')
-    await stage.saveEdit({ author: 'human', reason: '덮는 레이어 추가', baseHash: hash(edited), changes: [...cover.changes, ...addPaletteColor(editedDoc, DARK)] })
+    await stage.saveEdit({ author: 'human', reason: '덮는 레이어 추가', baseHash: hash(edited), changes: cover.changes })
     const { document: coveredDoc } = await stage.readDraft()
     const { x, y } = redCells[1]
     const paintCover: CellsChange = { type: 'cells', layerId: cover.layerId, frameId: 'f1', cells: [{ x, y, before: null, after: DARK }] }
@@ -722,7 +659,7 @@ with open('checks.json', 'w') as report:
 
     const stale = await prepare(PIXEL, pixelConfirmed, { kind: 'redo', redo: { kind: 'restart', reason: null } })
     const staleResult = await runPixelStage(stale, await tempDir())
-    await makeDesign(target(DESIGN), '#226644')
+    await makeGridDesign(target(DESIGN), '#226644')
     const restored = await restorePreparedRun(JSON.parse(JSON.stringify(serializePreparedRun(stale))))
     expect(restored.latestAtStart).toEqual(stale.latestAtStart)
     await expect(acceptPixelStage(restored, staleResult, 'late')).rejects.toThrow('실행하는 사이 앞 판이 바뀌었습니다')

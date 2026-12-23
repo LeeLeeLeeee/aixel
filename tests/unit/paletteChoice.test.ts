@@ -50,8 +50,8 @@ async function profile(lib: Library, extra: Record<string, unknown> = {}): Promi
 
 const request = async (dir: string) => JSON.parse(await readFile(join(dir, 'character-request.json'), 'utf8'))
 
-async function confirmDesign(target: StageTarget): Promise<void> {
-  const [candidate] = await appendDesignCandidates(target, [{ bytes: figure(), runId: 'design-run', tool: 'codex' }])
+async function confirmDesign(target: StageTarget, bytes = figure()): Promise<void> {
+  const [candidate] = await appendDesignCandidates(target, [{ bytes, runId: 'design-run', tool: 'codex' }])
   await confirmStage(target, hash(await pickCandidate(target, candidate.id)))
 }
 
@@ -149,12 +149,14 @@ describe('새 에셋의 팔레트 (M26 P3)', () => {
     expect(await assetProfileState(asset)).toMatchObject({ state: 'changed', from: 1, to: 3 })
   })
 
-  it.skipIf(!pythonPath)('픽셀 단계가 고른 팔레트로 색을 맞춘다 (to_palette)', async () => {
+  it.skipIf(!pythonPath)('픽셀 단계는 고른 팔레트의 색만 쓴 그림을 그대로 받는다', async () => {
     const lib = await tempLibrary()
     const made = await createPalette(lib, '던전', [DARK, RED, WHITE])
     const { asset } = await createCharacter(lib.root, { name: '기사', request: '기사', gameId: null, palette: { paletteId: made.paletteId, version: 1 } })
     const target = (stageId: string): StageTarget => ({ root: lib.root, assetId: asset.meta.assetId, stageId })
-    await confirmDesign(target(DESIGN))
+    const art = blankImage(64, 64)
+    for (let y = 15; y < 63; y++) for (let x = 20; x < 44; x++) setPixel(art, x, y, x === 20 || y === 62 ? DARK : RED)
+    await confirmDesign(target(DESIGN), encodePng(art))
     const pixel = await prepareStageRun({ target: target(PIXEL), worker: script, task: { kind: 'stage' }, seenDraftHash: null }, { pythonPath })
     const dir = await tempDir()
     const result = await runPixelStage(pixel, dir)
