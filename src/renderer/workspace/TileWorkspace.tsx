@@ -66,6 +66,7 @@ type Props = {
   opening?: boolean
   settings(close: () => void): React.ReactNode
   onSaveTileset?: (finish: TilesetFinish) => void
+  nativeTileset?: boolean
   tilePack?: { worker: React.ReactNode; start(part: string | string[] | null): Promise<string | null> }
   worker: React.ReactNode
   candidate?: {
@@ -210,22 +211,22 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   const designPicture = design.find(({ id }) => id === stage.design?.pickedId) ?? design[0]
   const settings = work?.settings ?? p.stages.find(({ kindPanel }) => kindPanel?.tileSettings)?.kindPanel?.tileSettings
   // W82 T1: a 16-piece tileset has a 시험 맵 (W83 qmap: quarter view too); the main process says so with the map itself.
-  const [mapOn, setMapOn] = useState(settings?.kind === 'tileset' && hasTestMap(settings.tileset))
+  const [mapOn, setMapOn] = useState(!!p.nativeTileset || (settings?.kind === 'tileset' && hasTestMap(settings.tileset)))
   const mapKey = `${root}\n${assetId}`
-  const [mapOpen, setMapOpen] = useState(mapOpenOf.get(mapKey) ?? false)
+  const [mapOpen, setMapOpen] = useState(mapOpenOf.get(mapKey) ?? (!!p.nativeTileset && stage.state === 'empty'))
   const [edgeOpen, setEdgeOpen] = useState(edgeOpenOf.get(mapKey) ?? false)
   const openEdge = (open: boolean) => { edgeOpenOf.set(mapKey, open); setEdgeOpen(open); if (open) { mapOpenOf.set(mapKey, false); setMapOpen(false) } }
   const openMap = (open: boolean) => { mapOpenOf.set(mapKey, open); setMapOpen(open); if (open) { edgeOpenOf.set(mapKey, false); setEdgeOpen(false) } }
   const [pieceStage, setPieceStage] = useState(pieceStageOf.get(mapKey) ?? false)
   const openPieceStage = (open: boolean) => { pieceStageOf.set(mapKey, open); setPieceStage(open) }
   // W83 E1: a 16-piece tileset has 경계 모양; 끝 once a shape is saved.
-  const [edgeOn, setEdgeOn] = useState(settings?.kind === 'tileset' && settings.tileset.layout === 16)
+  const [edgeOn, setEdgeOn] = useState(!p.nativeTileset && settings?.kind === 'tileset' && settings.tileset.layout === 16)
   const [edgeSaved, setEdgeSaved] = useState(false)
   // W83 E2: a 16-piece tileset joined from two materials asks its 16 pieces with the shape; `changed`: the shape moved
   // after 받기 (다시 요청 필요). null: asked the 16조각 way of before (a tileset asked in words).
   const [edgeAsk, setEdgeAsk] = useState<{ changed: boolean } | null>(null)
   useEffect(() => {
-    if (p.kind !== 'tileset' || edgeOpen) return
+    if (p.nativeTileset || p.kind !== 'tileset' || edgeOpen) return
     let live = true
     void mapSavesOf('edge', root, assetId).queue.then(() => Promise.all([window.aixelStages.readEdgeShape(target), window.aixelStages.readEdgeAsk(target)])).then(([data, ask]) => {
       if (!live) return
@@ -234,7 +235,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
       setEdgeAsk(ask ? { changed: ask.edgeChanged } : null)
     }, () => undefined)
     return () => { live = false }
-  }, [p.kind, edgeOpen, root, assetId, p.going])
+  }, [p.nativeTileset, p.kind, edgeOpen, root, assetId, p.going])
   const [painted, setPainted] = useState(false)
   // Read when the map closes (its 끝 may have changed), and when it opens before anyone said there is one: a material
   // opened again with its map left open has no map tab until the read says so.
@@ -552,7 +553,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   // A tileset asked in words keeps the 16조각 way of before: its shape is not sent yet (알림).
   const wordsEdge = inPieces && !edgeAsk && edgeOn
   const stageTabs = p.stages.flatMap((item) => !piecesTab || !pieceStages.includes(item) ? [stageTab(item)] : item === pieceStages[0] ? [piecesTab] : [])
-  const mapTab = mapOn ? [{ id: 'test-map', label: p.kind === 'material' ? '바탕과 장식' : '맵 칠하기', current: mapOpen,
+  const mapTab = mapOn ? [{ id: 'test-map', label: p.nativeTileset ? 'AI 타일' : p.kind === 'material' ? '바탕과 장식' : '맵 칠하기', current: mapOpen,
     status: mapTabStatus(p.kind, mapOpen, painted), open: () => openMap(true) }] : []
   const edgeTab = edgeOn && p.kind === 'tileset' ? [{ id: 'edge-shape', label: '경계 모양', current: edgeShown,
     status: edgeShown ? '지금' : edgeSaved ? '끝' : '남음', open: () => openEdge(true) }] : []
@@ -574,9 +575,9 @@ export function TileWorkspace(p: Props): React.JSX.Element {
       onLibrary={p.onLibrary} onClassic={p.onClassic} onEdge={() => openEdge(true)}
       onReceived={() => { const touch = p.stages[p.stages.indexOf(pieceStages.at(-1)!) + 1]; if (touch) p.onStage(touch.def.id) }} />
   }
-  if (mapOn && mapOpen && p.kind === 'material') {
+  if (mapOn && mapOpen && (p.kind === 'material' || p.nativeTileset)) {
     return <BaseMapScreen key={assetId} target={target} name={p.name} tasks={tasks} onLibrary={p.onLibrary}
-      lockedWhy={p.going ? '실행 중에는 바꾸지 않음' : null} tilePack={p.tilePack}
+      lockedWhy={p.going ? '실행 중에는 바꾸지 않음' : null} packOnly={p.nativeTileset} tilePack={p.tilePack}
       onMaterialStage={(frameId) => {
         // The picked variant opens in 마무리, whether that stage is open now or opens next.
         if (frameId) {

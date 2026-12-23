@@ -24,6 +24,7 @@ type Props = {
   tasks: WorkspaceTaskGroup[]
   onLibrary(): void
   lockedWhy: string | null
+  packOnly?: boolean
   tilePack?: { worker: React.ReactNode; start(part: string | string[] | null): Promise<string | null> }
   /** 「고른 무늬 원본 고치기」 (with the picked variant's frame) and 「변형 늘리기」: the material's 마무리. */
   onMaterialStage(frameId: string | null): void
@@ -73,7 +74,7 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
   const [saving, setSaving] = useState(false)
   // W82 Tfix2: why the map's last save failed; the painted map stays and 다시 시도 saves it again.
   const [saveFailed, setSaveFailed] = useState<string | null>(null)
-  const [mode, setMode] = useState<Mode>('base')
+  const [mode, setMode] = useState<Mode>(p.packOnly ? 'pack' : 'base')
   const [tool, setTool] = useState<BaseMapTool>('stamp')
   const [layer, setLayer] = useState<BaseLayer>('base')
   const [variant, setVariant] = useState(0)
@@ -400,11 +401,11 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
   </>
 
   return <WorkspaceFrame root={root} crumbs={[{ label: '라이브러리', onClick: p.onLibrary }, { label: p.name }]}
-    task="바탕과 장식" tasks={p.tasks} state={state} next={next} editMenu={[]}
+    task={p.packOnly ? 'AI 타일' : '바탕과 장식'} tasks={p.tasks} state={state} next={next} editMenu={[]}
     viewMenu={[...(['fit', 1, 2, 4] as const).map((value) => ({ id: `zoom-${value}`, label: ZOOM_LABELS[value], on: zoom === value, run: () => setZoom(value) })),
       { id: 'grid', label: '게임 칸 선', on: grid, run: () => setGrid(!grid) }]}
     bar={<div className={mode === 'pack' ? 'tm-bar tw-pack-bar' : 'tm-bar'}>
-      {modeBar}
+      {p.packOnly ? null : modeBar}
       {mode === 'pack' ? p.tilePack?.worker : mode === 'base' ? <>
         <span className="tm-size-anchor">
           <button ref={sizeButton} type="button" className="ws-btn" aria-expanded={sizing} aria-label={`시험 맵 크기 · ${map?.cols ?? 0} × ${map?.rows ?? 0}칸`} disabled={!!lockedWhy}

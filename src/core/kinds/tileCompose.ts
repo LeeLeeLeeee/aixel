@@ -28,7 +28,7 @@ export interface ComposedIsland {
  * W83 E2: `edge` paints a 16-piece island by its 경계 모양 and makes the band its 허용 띠.
  */
 export async function composedIsland(root: string, tileset: TilesetSettings, inputs: readonly InputRef[],
-  given?: Partial<Record<'upper' | 'lower', Rgba>>, edge?: TileEdgeRun | null, palette?: readonly string[] | null): Promise<ComposedIsland | null> {
+  given?: Partial<Record<'upper' | 'lower', Rgba>>, edge?: TileEdgeRun | null, palette?: readonly string[] | null, nativeGrid = false): Promise<ComposedIsland | null> {
   // W83 E2: by a 경계 모양 the lower side may be 「빈 곳」: a clear picture.
   const empty = !!edge && tileset.lower.source === 'empty'
   if (!given && !tilesetJoinsMaterials(tileset) && !(edge && tilesetJoinsShape(tileset))) return null
@@ -53,6 +53,9 @@ export async function composedIsland(root: string, tileset: TilesetSettings, inp
     names.lower = '빈 곳'
   }
   if (!pictures.upper || !pictures.lower) return null
+  if (nativeGrid && [pictures.upper, pictures.lower].some(({ width, height }) => width !== tileset.tileSize || height !== tileset.tileSize)) {
+    throw new Error(`재질의 한 칸을 ${tileset.tileSize}×${tileset.tileSize}px로 맞춰 주세요.`)
+  }
   // W83 E2fix2: the 장식 colours fit in what the profile palette and the materials leave of 02's 64.
   const { image, original, band, corrections } = tilesetComposed(tileset, pictures.upper, pictures.lower, edge, [...(palette ?? []), ...materialColors])
   return { image, original, band, corrections, names: { upper: names.upper!, lower: names.lower! }, materialColors }

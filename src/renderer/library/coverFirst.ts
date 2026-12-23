@@ -3,6 +3,8 @@ import { openTilesetStart } from '../workspace/tileTabs'
 import { nameFromRequest } from '../stage/words'
 
 /** The made material's first line: where the flow goes after it. */
+export const AI_TILE_MATERIAL_NOTE = '재질 마무리를 확정하면 AI 타일을 만들 수 있습니다.'
+
 export const COVER_MATERIAL_NOTE = '위 재질부터 만듭니다 · 마무리를 확정하면 「덮개 타일셋 만들기」'
 
 // Older materials kept the plan only in this window's storage, under the original library path.
@@ -56,20 +58,38 @@ export async function makeCover(root: string, materialId: string, plan: CoverPla
   if (material.output.width !== plan.tileSize || material.output.height !== plan.tileSize) {
     return { ok: false, error: `재질 한 칸이 ${material.output.width}×${material.output.height}px · 덮개는 ${plan.tileSize}px` }
   }
+  const join = plan.journey === 'join-materials' ? plan.join : undefined
+  const side = join?.side ?? 'upper'
+  const otherSide = side === 'upper' ? 'lower' : 'upper'
+  const pin = { slot: side, assetId: materialId, version: material.version, name: material.name }
+  const profile = { gameId: plan.gameId, profileVersion: plan.profileVersion, palette: plan.palette }
+  if (typeof join?.other === 'string') {
+    const description = join.other
+    const made = await window.aixelStageSetup.createAsset({
+      root, name: coverMaterialName(description), request: description, ...profile,
+      settings: coverMaterialSettings(plan),
+      coverPlan: { ...plan, join: { side: otherSide, other: pin } },
+      coverFrom: { materialId, plan }
+    })
+    return made.ok ? { ...made, note: '다음 재질의 시안을 받고 마무리를 확정하면 타일셋을 만들 수 있습니다.' } : made
+  }
+  const other = join?.other
+  const current = { source: 'asset' as const, assetId: materialId }
+  const picked = other && { source: 'asset' as const, assetId: other.assetId }
   const tileset: TilesetSettings = {
     tileSize: plan.tileSize, view: plan.view, layout: plan.layout,
-    upper: { source: 'asset', assetId: materialId }, lower: { source: 'empty' }, ...(plan.motion && { motion: plan.motion })
+    upper: side === 'lower' && picked ? picked : current,
+    lower: side === 'lower' ? current : picked ?? { source: 'empty' }, ...(plan.motion && { motion: plan.motion })
   }
-  const words = joinedTilesetWords(material.name, '빈 곳', plan.layout)
+  const otherName = other?.name ?? (other ? listed.outputs.find(({ assetId }) => assetId === other.assetId)?.name ?? '재질' : '빈 곳')
+  const words = joinedTilesetWords(side === 'upper' ? material.name : otherName, side === 'lower' ? material.name : otherName, plan.layout)
   const made = await window.aixelStageSetup.createAsset({
-    root, name: plan.name || words.name, request: plan.request || words.request, gameId: plan.gameId,
-    ...(plan.profileVersion === undefined ? {} : { profileVersion: plan.profileVersion }),
-    ...(plan.palette === undefined ? {} : { palette: plan.palette }),
+    root, name: plan.name || words.name, request: plan.request || words.request, ...profile,
     settings: { kind: 'tileset', tileset }, coverPlan: plan, ...(legacy && { legacyCoverPlan: true }),
-    assetInputs: [{ slot: 'upper', assetId: materialId, version: material.version, name: material.name }]
+    assetInputs: other ? [pin, other] : [pin]
   })
   if (!made.ok) return made
   if (legacy) forgetCoverPlan(root, materialId)
-  openTilesetStart(root, made.assetId, tileset)
+  if (plan.journey !== 'ai-tile') openTilesetStart(root, made.assetId, tileset)
   return made
 }

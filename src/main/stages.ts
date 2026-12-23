@@ -65,7 +65,7 @@ import { remakeWithCurrentProfile } from '../core/stages/remakeCharacter'
 import { framePng } from '../core/kinds/run'
 import type { PixelDocument } from '../core/methods/pixel/document'
 import type { LayerPictureHistory, LayerPicturePaint, LayerPictureRequest, LayerPictureResize, LayerPictureResult, LayerPictureSelection } from '../shared/layered/pictureRequests'
-import { createKindAsset, pictureStageOf, readTileRequest } from '../core/stages/kinds'
+import { cancelTileJourney, createKindAsset, pictureStageOf, readTileRequest } from '../core/stages/kinds'
 import { EFFECT_FRAMES_STAGE, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, type KindAssetRequest, type KindFinish } from '../shared/kinds'
 import type { LayeredDoc } from '../shared/layered/types'
 import { putTileMotionPattern, setTileMotion, setTilesetMotion, takeMaterialPattern, tileMotionPictureJob } from '../core/stages/tileMotion'
@@ -1044,6 +1044,14 @@ export function registerStageIpc(): void {
     try {
       const dense = await wallMaterialPattern(root, ref, wall, { resourceRoot: app.getAppPath(), pythonPath: (await getSettings()).pythonPath })
       return { ok: true, dense }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    }
+  })
+  ipcMain.handle(STAGE_SETUP_IPC.cancelTileJourney, async (_event, root: string, assetId: string) => {
+    try {
+      await cancelTileJourney(await openAsset(await openLibrary(root), assetId))
+      return { ok: true }
     } catch (error) {
       return { ok: false, error: messageOf(error) }
     }

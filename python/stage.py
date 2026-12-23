@@ -396,7 +396,7 @@ def tile_design_fit(image, spec, run_dir):
         raise ValueError("팔레트는 64색까지 쓸 수 있습니다.")
     keep = joined_island(run_dir, settings) if kind == "tileset" else None
     image, cleared = clear_known_empty(image, keep, settings)
-    result = tile_fit.fit(kind, image, settings, colors, keep, spec.get("logicalSize") if kind == "material" else None)
+    result = tile_fit.fit(kind, image, settings, colors, keep, spec.get("logicalSize") if kind == "material" else None, spec.get("nativeTileGrid", False))
     if cleared is not None:
         result["cleared"] = cleared
     return result, colors, base, keep

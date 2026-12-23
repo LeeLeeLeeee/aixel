@@ -1,3 +1,4 @@
+import { readFinishedMaterial } from './assetInputs'
 import { lstat, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { deepPair, fittedRoomParts, TILE_PACK_ALL_PARTS, TILE_PACK_BASES, TILE_PACK_ROOM, TILE_PACK_ROOM_PARTS, tilePackLimit, tilePackParts, tilePackRoomBase } from '../../shared/tilePack'
@@ -20,7 +21,7 @@ const isAssembled = (doc: PreparedStageRun['baseDocument']) =>
   doc?.finish?.kind === 'material' && !!doc.finish.terrainPack?.pictures.some(({ rule }) =>
     'depth' in rule && rule.depth === 'deep')
 
-const commandText = (args: string[]) => args.map((arg) => '"' + arg.replace(/["\\$`]/g, '\\$&') + '"').join(' ')
+export const commandText = (args: string[]) => args.map((arg) => '"' + arg.replace(/["\\$`]/g, '\\$&') + '"').join(' ')
 
 // W167 game palette ramps, ordered from shade to highlight. Other palettes only use their own colors.
 const GAME_RAMPS: Record<string, string[]> = {
@@ -58,7 +59,7 @@ export async function prepareBoxSwatch(prepared: PreparedStageRun, folder: strin
 
 Read box-swatch.json. Draw directly in draw.py with Pillow pixel, line and polygon operations, ${colors}. Use no image generation, resizing, antialiasing or semitransparency. Save out/<candidate>.png as specified in box-swatch.json. The app cuts, lights and assembles the finished pieces.
 ${spec.material
-  ? `Each candidate is a ${size * variants}×${size} strip of ${variants} opaque ${size}×${size} game tiles in order. Use at least three colors per tile. Keep every form and seam that crosses an edge fixed across variants. Keep the outermost two rows and columns identical. Inside that boundary, vary the positions, sizes and face values of the main forms across variants; a single small mark is insufficient.
+  ? `Each candidate is a ${size * variants}×${size} strip of ${variants} opaque ${size}×${size} game tiles in order. Use at least three colors per tile. Keep every form and seam that crosses an edge fixed across variants. Keep edge-crossing forms modest in size and brightness, and reserve the largest or brightest forms for the interior. Keep the outermost two rows and columns identical. Inside that boundary, vary the positions, sizes and face values of the main forms across variants; a single small mark is insufficient.
 Use one light direction from the upper left for every form. Give each stone, earth clod, plank or tuft three readable groups of pixels: lit upper and left planes, a broad midtone face, and a darker lower and right plane. Draw the planes as contiguous areas rather than scattered speckles. Keep the seams, gaps or deepest overlaps in the darkest shade of the material, visibly darker than the shadow planes.
 Keep the main forms in one color family. Any contrasting color, crack, moss patch or other conspicuous detail belongs to at most one variant and occupies only a small patch or one small form. Avoid details that make a repeating stripe. The supplied images are references only. Check every ordered pair of cells, including itself, left to right and top to bottom in the preview.`
   : leaf
@@ -185,13 +186,15 @@ export async function prepareTilePackCli(prepared: PreparedStageRun, folder: str
   const { part: only } = task.tilePack
   const size = baseDocument.width
   const fixedLayout = only ? (isAssembled(baseDocument) ? 'assembled' : 'continuous') : null
-  const confirmed = only ? baseDocument : prepared.tilePackReference ?? (inputs[0] && (await readPinned(asset, inputs[0])).document)
+  const reference = only ? baseDocument : prepared.tilePackReference
+  const material = !reference && asset.meta.kind === 'tileset' && inputs[0] ? await readFinishedMaterial(asset.lib, inputs[0]) : null
+  const confirmed = reference ?? material?.doc ?? (inputs[0] && (await readPinned(asset, inputs[0])).document)
   const previous: Record<string, string> = {}
   if (confirmed?.width === size && confirmed.height === size) {
     const palette = new Set(baseDocument.palette)
     for (const [index, part] of TILE_PACK_BASES.entries()) {
       if (!confirmed.frames[index]) continue
-      const bytes = await framePng(asset, confirmed, confirmed.frames[index].id)
+      const bytes = await framePng(material?.source ?? asset, confirmed, confirmed.frames[index].id)
       if (!checkTilePackPicture(decodePng(bytes), part, size, palette)) {
         previous[part.id] = `previous-${part.id}.png`
         await writeFile(join(folder, previous[part.id]), bytes)

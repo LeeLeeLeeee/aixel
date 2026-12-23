@@ -127,6 +127,7 @@ export interface AixelStageSetupApi {
   createAsset(input: KindAssetRequest): Promise<{ ok: true; assetId: string; defaults: StageDefaults; note?: string } | { ok: false; error: string }>
   designPreview(root: string, ref: InputVersionRef, cut: PictureSetPick['design']): Promise<string | null>
   wallMaterialPattern(root: string, ref: InputVersionRef, wall: Pick<BoxWallSettings, 'view' | 'tileSize' | 'variants'>): Promise<{ ok: true; dense: boolean } | { ok: false; error: string }>
+  cancelTileJourney(root: string, assetId: string): Promise<{ ok: true } | { ok: false; error: string }>
   listAssetOutputs(root: string): Promise<{ ok: true; outputs: AssetOutputChoice[] } | { ok: false; error: string }>
   /** W90 토리 ③: the library's 시안 by asset, and one 시안's picture (null when it changed or is gone). */
   listLibraryDesigns(root: string): Promise<{ ok: true; designs: LibraryDesign[] } | { ok: false; error: string }>
@@ -152,6 +153,7 @@ export const STAGE_SETUP_IPC = {
   listProfiles: 'stage-setup:list-profiles',
   watchProfiles: 'stage-setup:watch-profiles',
   profilesChanged: 'stage-setup:profiles-changed',
+  cancelTileJourney: 'stage-setup:cancel-tile-journey',
   listAssetOutputs: 'stage-setup:list-asset-outputs',
   wallMaterialPattern: 'stage-setup:wall-material-pattern',
   designPreview: 'stage-setup:design-preview',

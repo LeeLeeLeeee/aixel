@@ -47,6 +47,19 @@ def swatches(spec):
 
 def main():
     draw_code.run()
+    band = Path("tile-band.json")
+    if band.is_file():
+        spec = json.loads(band.read_text())
+        view = Path("view")
+        view.mkdir(exist_ok=True)
+        for n in range(1, spec["count"] + 1):
+            path = Path("out") / f"candidate-{n}.png"
+            if path.is_symlink() or not path.is_file():
+                continue
+            with Image.open(path) as image:
+                if image.size == (spec["width"], spec["height"]):
+                    image.resize((image.width * 3, image.height * 3), Image.Resampling.NEAREST).save(view / path.name)
+        return
     box = Path("box-swatch.json")
     if box.is_file():
         swatches(json.loads(box.read_text()))
