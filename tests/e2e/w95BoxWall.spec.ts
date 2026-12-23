@@ -20,7 +20,7 @@ import { pixelDocument } from '../../src/core/stages/pictures'
 import { appendDesignCandidates, readCandidates } from '../../src/core/stages/state'
 import type { StageTarget } from '../../src/shared/stages'
 import { openNewAsset, openPart, pickIn } from './newAsset'
-import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
+import { prepareFakeAi, prepareTaskFixture, writeTestSettings } from './taskFixture'
 import { workDir } from './w74Tasks'
 import { currentStage, openStage } from './w82Tabs'
 import { requirePrereqs } from './prereqs'
@@ -76,7 +76,7 @@ async function topGame(lib: Library, camera: 'top-down' | 'quarter' = 'top-down'
 
 async function launch(fixture: Awaited<ReturnType<typeof prepareTaskFixture>>, env?: Record<string, string>) {
   await mkdir(fixture.userData)
-  await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({ agyDraw: false, pythonPath: process.env.AIXEL_TEST_PYTHON }))
+  await writeTestSettings(fixture.userData, { agyDraw: false })
   return electron.launch({ ...fixture.launch, env: { ...fixture.launch.env, ...env } })
 }
 
