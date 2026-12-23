@@ -14,7 +14,7 @@ import { importPicture } from '../../src/core/importPicture'
 import { createLibrary, openLibrary } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
-import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { blankImage, decodePng, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { createCharacter } from '../../src/core/stages'
 import { framePng } from '../../src/core/kinds/run'
@@ -392,8 +392,12 @@ test('자세를 실행하면 AI가 그리고, 그동안 다른 단계를 열 수
       await expect(button(page, '손에 쥔 참고')).toBeEnabled()
       await openTab(page, '자세')
       await expect(run).toHaveText('받기', { timeout: 30_000 })
+      await expect(page.locator('.fd-pose-picture > img')).toHaveCount(4)
+      await expect(page.locator('.fd-pose-state strong')).toHaveText(['맞음', '맞음', '맞음', '맞음'])
+      expect(await store.hasDraft()).toBe(false)
       if (shots) await page.screenshot({ path: join(shots, '06-자세-받기-전.png') })
       await run.click()
+      await expect(run).toHaveText('1판으로 확정')
       await expect(page.locator('.fd-pose-picture > img')).toHaveCount(4)
       const drawn = await store.readDraft()
       expect(drawn!.createdBy).toMatch(/^run:/)
@@ -405,6 +409,26 @@ test('자세를 실행하면 AI가 그리고, 그동안 다른 단계를 열 수
       await expect(button(page, 'Codex에 다시 요청')).toBeEnabled()
       await expect(button(page, '빨리 보기')).toBeEnabled()
       if (shots) await page.screenshot({ path: join(shots, '06-자세-다시.png') })
+      // 한 자세만 다시: 나머지 셋은 그대로이고, 받기 전에 지금 자세와 견준다.
+      const repainted = decodePng(Buffer.from(pictures[1], 'base64'))
+      for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) if (repainted.data[(y * 32 + x) * 4] === 0xc0) setPixel(repainted, x, y, DARK)
+      await ai.setPlan({ poses: { pictures: [encodePng(repainted).toString('base64')] } })
+      const shown = () => page.locator('.fd-pose-picture > img').evaluateAll((all) => all.map((one) => (one as HTMLImageElement).src))
+      const before = await shown()
+      await page.getByRole('tab', { name: '정한 컷만 다시', exact: true }).click()
+      await page.getByRole('group', { name: '다시 그릴 자세' }).getByRole('button', { name: '머리 위로 치켜듦', exact: true }).click()
+      await page.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('날을 어둡게')
+      await button(page, 'Codex에 다시 요청').click()
+      await expect(run).toHaveText('받기', { timeout: 30_000 })
+      const after = await shown()
+      expect(after.map((src, i) => src === before[i])).toEqual([true, false, true, true])
+      if (shots) await page.screenshot({ path: join(shots, '06-자세-하나만.png') })
+      await button(page, '지금 자세 보기').click()
+      await expect.poll(shown).toEqual(before)
+      await button(page, '새 자세 보기').click()
+      await run.click()
+      await expect(run).not.toHaveText('받기')
+      await expect.poll(shown).toEqual(after)
     }, ai.env)
   } finally {
     await rm(temp, { recursive: true, force: true })
@@ -423,6 +447,7 @@ test('빨리 보기는 AI 없이 앱이 돌린 네 자세를 넣는다', async (
       await button(page, '빨리 보기').click()
       await expect(page.locator('.ws-next')).toHaveText('받기', { timeout: 30_000 })
       await page.locator('.ws-next').click()
+      await expect(page.locator('.ws-next')).toHaveText('1판으로 확정')
       await expect(page.locator('.fd-pose-picture > img')).toHaveCount(4)
       const { document } = (await store.readDraft())!
       for (const i of [0, 1, 2, 3]) expect((await png(document, i)).equals(await png(result.document, i)), `${i + 1}번 자세`).toBe(true)

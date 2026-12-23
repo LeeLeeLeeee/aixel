@@ -780,6 +780,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const cleanupTask = redoTask(stage, form)
   const cleanupScope = scopeText(stage, cleanupTask,
     input && form.kind === 'restart' ? `${input.label} ${form.inputVersion ?? input.versions.at(-1) ?? '?'}판` : null, workerLabel(worker))
+  /** The run whose 06 result is set aside to look at the poses it would replace. */
+  const [oldPoses, setOldPoses] = useState<string | null>(null)
   const [designStart, setDesignStart] = useState<string | null>(null)
   const send = async (requested: RunTask = requestTask, scriptInput?: number, mode?: 'cleanup' | 'grid-retry'): Promise<boolean> => {
     const painted = requested.kind === 'redo' && requested.redo.kind === 'painted' && !!requested.design
@@ -2361,6 +2363,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     const stateWhy = propStates?.why ?? stage.heldWhy ?? rigBusyWhy ?? busyWhy
     const strip = propStates && <PropStatesStrip view={propStates} selected={stateCell?.state ?? null} why={stateWhy}
       onPresent={stateCell ? () => p.onStage(PROP_FINISH_STAGE) : null} onShow={showState} onPicture={(state, picture) => void changeState(state, picture)} setMessage={p.setMessage} />
+    const draftPoses = stage.draft && kindPanel?.poseCuts && finishValue?.kind === 'poses' && size ? { finish: finishValue, view: kindPanel, size } : null
+    const posesSetAside = result && oldPoses === result.runId ? draftPoses : null
     const content = kindPanel && (finishValue?.kind === 'item' || finishValue?.kind === 'prop') && size && shownPreview && !waiting && !upstreamShown
       ? <KindWorkspace key={stage.def.id} {...frame} bar={gamePicker}
         target={target} finish={finishValue} view={kindPanel} size={size} src={shownPreview} edit={workspaceFinishEditing}
@@ -2369,6 +2373,10 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           openSettingsOnArrival(root, assetId, '04-touch')
           p.onStage('04-touch')
         } : undefined} />
+      : kindPanel && waiting && result?.poses && !result.overlaps.length && !painting
+      ? <PosesWorkspace key={`${result.runId}:${!!posesSetAside}`} {...frame} edit={null} {...(posesSetAside ?? { finish: result.poses.finish, view: { ...kindPanel, ...result.poses }, size: result.poses.size })}
+        bar={<>{draftPoses && <button type="button" className="ws-btn" aria-pressed={!!posesSetAside}
+          onClick={() => setOldPoses(posesSetAside ? null : result.runId)}>{posesSetAside ? '새 자세 보기' : '지금 자세 보기'}</button>}{plainBar}</>} />
       : kindPanel?.poseCuts && finishValue?.kind === 'poses' && size && !waiting && !upstreamShown && !painting
       ? <PosesWorkspace key={stage.def.id} {...frame} finish={finishValue} view={kindPanel} size={size} edit={stage.draft ? finishEditing : null}
         bar={<>{onEditor && <button type="button" className="ws-btn" disabled={p.busy || !!editWhy} onClick={() => openEditor()}>{editLabel}</button>}{gamePicker}</>} />

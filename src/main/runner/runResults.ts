@@ -20,7 +20,7 @@ import type { EditChange } from '../../core/edits'
 import { parsePixelDocument, type PixelDocument } from '../../core/methods/pixel/document'
 import { applyCellsChange, type CellEdit, type CellsChange } from '../../core/methods/pixel/cells'
 import { stageContext } from '../../core/stages/character'
-import { effectFramesView, readKindRequest, readTileRequest } from '../../core/stages/kinds'
+import { effectFramesView, poseCutsView, readKindRequest, readTileRequest } from '../../core/stages/kinds'
 import { isBoxWall, takenPastCheck } from '../../shared/tileKinds'
 import { tileMotionPictures } from '../../core/stages/tileMotion'
 import { tileWorkspaceFillHoles, tileWorkspacePaint, tileWorkspaceView } from '../../core/stages/tileWorkspace'
@@ -374,6 +374,13 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     }
   }
 
+  /** 06 자세: all four are shown before 받기, not only the first cut. */
+  async function posesResult({ view, asset }: ResultRead, document: PixelDocument): Promise<Pick<RunResult, 'poses'>> {
+    const { finish, width, height } = document
+    if (finish?.kind !== 'poses') return {}
+    return { poses: { ...await poseCutsView(asset, document, await runSetup(asset, view)), finish, size: { width, height } } }
+  }
+
   async function effectPreviews(asset: AssetHandle, document: PixelDocument, ids: string[]): Promise<Record<string, string>> {
     return Object.fromEntries(await Promise.all(ids.map(async (id) => [id, pngUrl(await framePng(asset, document, id, true))])))
   }
@@ -427,6 +434,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     return {
       ...empty,
       ...await readEffectDrawing(l, input, empty.draftHash, out, cmp?.aiCells ?? []),
+      ...await posesResult(input, out),
       ...(!original.methodScript ? await repairView(input.view, repair, original.document, script.checks) : {}),
       ...(tileMotion && { tileMotion }),
       aiHash: documentHash(out),
@@ -521,6 +529,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
         polish: await polishView(stage, await readJson(join(l.workDir, 'polish-result.json')) as PolishState, aiDraft.document, await readMotion(stage))
       }),
       ...await readEffectDrawing(l, input, empty.draftHash, aiDraft.document, cmp.aiCells),
+      ...await posesResult(input, aiDraft.document),
       ...await repairView(view, repair, base),
       ...(fitWarnings?.length && { drawnFitWarnings: fitWarnings }),
       ...(floorWarnings && { floorWarnings }),

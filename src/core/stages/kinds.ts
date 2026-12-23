@@ -375,7 +375,7 @@ export function posesPointsCheck(def: StageDef, finish: KindFinish | null | unde
   const ok = marked === WEAPON_POSES.length * 2 && distinct && four
   const text = cells.length === 0 ? '자세를 실행해 네 자세를 그려 주세요.'
     : !distinct ? '네 자세가 서로 다른 컷을 가리켜야 합니다.'
-      : !four ? `자세는 자세마다 한 컷씩 네 컷이어야 합니다(지금 ${frames}컷). 「처음부터 다시」로 네 자세를 다시 그려 주세요.`
+      : !four ? `자세는 자세마다 한 컷씩 네 컷이어야 합니다(지금 ${frames}컷). 「네 자세 다시」로 다시 그려 주세요.`
       : ok ? '네 자세에 잡는 점과 끝점이 모두 있습니다.' : '네 자세에 잡는 점과 끝점을 찍어 주세요.'
   return [{
     id: 'pose-points', label: '자세의 점', level: 'block', ok, text,
@@ -393,6 +393,14 @@ async function iconLength(asset: AssetHandle, icon: PixelDocument): Promise<numb
     if (data[i * 4 + 3] === 255) length = Math.max(length, Math.hypot(i % width - grip.x, Math.floor(i / width) - grip.y))
   }
   return length || null
+}
+
+/** The four poses' pictures and the icon's length their points are measured by: the draft's, or a run result's. */
+export async function poseCutsView(asset: AssetHandle, document: PixelDocument, icon?: PixelDocument | null) {
+  return {
+    poseCuts: await Promise.all(document.frames.map(async ({ id }) => ({ id, preview: pngUrl(await framePng(asset, document, id)) }))),
+    iconLength: icon ? await iconLength(asset, icon) : null
+  }
 }
 
 /** What the kind panel beside the picture shows. `finish`: the draft's values, or the latest version's without a draft. */
@@ -416,8 +424,7 @@ export async function kindPanelView(
       tileCuts: await Promise.all(document.frames.map(async ({ id }) => ({ id, preview: pngUrl(await framePng(asset, document, id)) })))
     }),
     ...(def.kindPanel === 'poses' && document && {
-      poseCuts: await Promise.all(document.frames.map(async ({ id }) => ({ id, preview: pngUrl(await framePng(asset, document, id)) }))),
-      iconLength: icon ? await iconLength(asset, icon) : null
+      ...await poseCutsView(asset, document, icon)
     }),
     ...((def.kindPanel === 'prop' || def.kindPanel === 'states') && request && { propStates: await propStatesView(asset, request) }),
     ...(def.kindPanel === 'layers' && document && request && { layered: await layeredStageView(asset, def.id, document, request) }),
