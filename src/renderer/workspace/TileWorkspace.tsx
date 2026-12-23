@@ -64,6 +64,7 @@ type Props = {
   opening?: boolean
   settings(close: () => void): React.ReactNode
   onSaveTileset?: (finish: TilesetFinish) => void
+  tilePack?: { worker: React.ReactNode; start(part: string | string[] | null): Promise<string | null> }
   worker: React.ReactNode
   candidate?: {
     view: TileWorkspaceView
@@ -573,7 +574,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   }
   if (mapOn && mapOpen && p.kind === 'material') {
     return <BaseMapScreen key={assetId} target={target} name={p.name} tasks={tasks} onLibrary={p.onLibrary}
-      lockedWhy={p.going ? '실행 중에는 바꾸지 않음' : null}
+      lockedWhy={p.going ? '실행 중에는 바꾸지 않음' : null} tilePack={p.tilePack}
       onMaterialStage={(frameId) => {
         // The picked variant opens in 마무리, whether that stage is open now or opens next.
         if (frameId) {

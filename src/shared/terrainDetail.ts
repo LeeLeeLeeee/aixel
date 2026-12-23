@@ -3,10 +3,11 @@ export const TERRAIN_DETAIL_PLACES = {
 } as const
 
 type Pair = [number, number]
-type PiecePlace = 'inside' | 'top' | 'bottom'
+type PiecePlacement = { place: 'inside'; depth?: 'deep' } | { place: 'top' | 'bottom'; depth?: never }
+type TerrainPiece = PiecePlacement & { cells: Pair; offset: Pair; chance: number }
 export type TerrainPictureRule =
   | { place: 'near' | 'deep'; weight: number }
-  | { place: PiecePlace; cells: Pair; offset: Pair; chance: number }
+  | TerrainPiece
 
 type Side = 'upper' | 'lower'
 type Rect = [number, number, number, number]
@@ -14,7 +15,7 @@ interface DepthPicture { rect: Rect; weight: number }
 export interface TerrainDetailSide {
   baseWeights?: number[]
   depth?: Partial<Record<'near' | 'deep', DepthPicture[]>>
-  pieces?: { id: string; place: PiecePlace; cells: Pair; offset: Pair; chance: number; rect: Rect }[]
+  pieces?: (TerrainPiece & { id: string; rect: Rect })[]
 }
 export type TerrainDetail = { version: 1 } & Partial<Record<Side, TerrainDetailSide>>
 export type TerrainDetailDraft = Partial<Record<Side, {
@@ -29,7 +30,10 @@ export function validTerrainPictureRule(value: unknown): value is TerrainPicture
   const rule = value as Record<string, unknown>
   const whole = (n: unknown, min: number, max: number) => typeof n === 'number' && Number.isInteger(n) && n >= min && n <= max
   const pair = (v: unknown, min: number, max: number) => Array.isArray(v) && v.length === 2 && v.every((n: unknown) => whole(n, min, max))
-  if (rule.place === 'near' || rule.place === 'deep') return whole(rule.weight, 1, 10000)
+  if (rule.place === 'near' || rule.place === 'deep') return rule.depth === undefined && whole(rule.weight, 1, 10000)
+  if (rule.depth !== undefined && (rule.place !== 'inside' || rule.depth !== 'deep' ||
+    !Array.isArray(rule.cells) || rule.cells[0] > 3 || rule.cells[1] !== 1 ||
+    !Array.isArray(rule.offset) || rule.offset[0] !== 0 || rule.offset[1] !== 0)) return false
   if (rule.place !== 'inside' && rule.place !== 'top' && rule.place !== 'bottom') return false
   return pair(rule.cells, 1, 128) && pair(rule.offset, -8192, 8192) && whole(rule.chance, 0, 100)
 }

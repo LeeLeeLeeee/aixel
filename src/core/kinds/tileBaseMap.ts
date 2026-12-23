@@ -1,3 +1,5 @@
+import { TILE_PACK_BASES } from '../../shared/tilePack'
+import { tilePackRoom } from './tilePack'
 /**
  * W82 T3: 바탕과 장식 kept in the material's own folder (`basemap.json`). The four base tiles are the material's own
  * variants (its 마무리 frames: 변형 1 = 메인); this file adds the ratio, the seed, the pinned cells and the decoration
@@ -18,6 +20,7 @@ import { decodePng, encodePng } from '../png'
 import { StageStore } from '../stage'
 import { readTileRequest } from '../stages/kinds'
 import { pngUrl } from '../stages/pictures'
+import { stageArtifactsOf } from '../stages/state'
 import { framePng } from './run'
 import { terrainPaletteProblem } from './terrainDetail'
 import { inTurn } from './tileTestMap'
@@ -59,7 +62,7 @@ async function variantsOf(asset: AssetHandle) {
   if (!doc || !doc.frames.length) return { variants: [], ids: [], from: null, palette: paletteOf(doc) }
   const frames = doc.frames.slice(0, 4)
   const variants = await Promise.all(frames.map(async ({ id }) => pngUrl(encodePng(decodePng(await framePng(asset, doc, id))))))
-  return { variants, ids: frames.map(({ id }) => id), from, palette: paletteOf(doc) }
+  return { variants, ids: frames.map(({ id }) => id), from, palette: paletteOf(doc), doc }
 }
 
 /**
@@ -100,9 +103,21 @@ export async function readBaseMap(root: string, assetId: string): Promise<BaseMa
   const asset = await openAsset(await openLibrary(root), assetId)
   const request = await readTileRequest(asset)
   if (request?.settings.kind !== 'material') return null
-  const { variants, ids, from, palette } = await variantsOf(asset)
+  const { variants, ids, from, palette, doc } = await variantsOf(asset)
+  const details = doc?.finish?.kind === 'material' ? doc.finish.terrainPack : undefined
+  let tilePack: BaseMapView['tilePack']
+  if (details && doc) {
+    const pictures = [
+      ...TILE_PACK_BASES.flatMap(({ id, name }, index) => variants[index] ? [{ id, name, url: variants[index] }] : []),
+      ...await Promise.all(details.pictures.map(async ({ id, name, picture }) => ({ id, name, url: pngUrl(await asset.blobs.get(picture)) })))
+    ]
+    const images = new Map(pictures.map(({ id, url }) => [id, decodePng(Buffer.from(url.split(',')[1], 'base64'))]))
+    const { checks = [] } = await stageArtifactsOf(asset, MATERIAL_FINISH_STAGE, doc) ?? {}
+    tilePack = { room: pngUrl(encodePng(tilePackRoom(doc.width, images))), pictures,
+      notices: checks.filter(({ id }) => id.startsWith('tile-pack-')).map(({ text }) => text) }
+  }
   const map = await readBaseMapFile(asset, variants.length || 1)
-  return { map, tileSize: request.settings.material.tileSize, variants, variantIds: ids, variantsFrom: from, ...await decoPicturesOf(asset, map, palette) }
+  return { map, tileSize: request.settings.material.tileSize, variants, variantIds: ids, variantsFrom: from, ...(tilePack && { tilePack }), ...await decoPicturesOf(asset, map, palette) }
 }
 
 /** Saves `next` when the file on disk is still at `next.revision`; the saved file is one revision on. */

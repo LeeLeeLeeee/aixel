@@ -174,7 +174,7 @@ function resultPngs(result: TilePyResult): string[] {
 export type TileRunInput =
   | { mode: 'material-start'; settings: Settings<'material'>; document: PixelDocument; variants?: number }
   | { mode: 'material-check'; settings: Settings<'material'>; document: PixelDocument; finish: Finish<'material'> }
-  | { mode: 'tileset-start'; settings: Settings<'tileset'>; document: PixelDocument; materials: Partial<Record<TileSide, Uint8Array>> }
+  | { mode: 'tileset-start'; settings: Settings<'tileset'>; document: PixelDocument; materials: Partial<Record<TileSide, Uint8Array>>; materialVariants?: Partial<Record<TileSide, Uint8Array[]>> }
   | { mode: 'tileset-motion'; settings: Settings<'tileset'>; document: PixelDocument; finish: Finish<'tileset'>; motion: TileMotion
       island?: Uint8Array | null; materials?: Partial<Record<TileSide, Uint8Array>> }
   | {
@@ -237,6 +237,11 @@ export async function prepareTileRun(asset: AssetHandle, input: TileRunInput): P
       }
       if (input.mode === 'tileset-start') {
         if (document.tileContactsPrepared) args.keepContacts = true
+        for (const side of ['upper', 'lower'] as const) {
+          for (const [n, picture] of (input.materialVariants?.[side] ?? []).entries()) {
+            pictures[`variants/${side}-${n + 1}.png`] = picture
+          }
+        }
         pictures['picture.png'] = await cut(document.frames[0].id)
         break
       }
@@ -252,6 +257,14 @@ export async function prepareTileRun(asset: AssetHandle, input: TileRunInput): P
       }
       if (input.island) pictures['island.png'] = input.island
       args.weights = finish.weights
+      const bedding: NonNullable<typeof args.beddingVariants> = {}
+      for (const side of ['upper', 'lower'] as const) {
+        const detail = finish.terrainDetail?.[side]
+        if (detail?.pictures.some(({ rule }) => 'depth' in rule && rule.depth === 'deep')) {
+          bedding[side] = detail.weights.length - 1
+        }
+      }
+      if (Object.keys(bedding).length) args.beddingVariants = bedding
       if (finish.contactsPrepared) args.keepContacts = true
       if (input.mode === 'tileset-motion') {
         const { motion } = input

@@ -142,6 +142,8 @@ export interface TilePyRequest {
     transforms?: { tile: number; rotate: 0 | 90 | 180 | 270; flipX: boolean; flipY: boolean }[]
     /** tileset-check: weights per side (index 0 = the plain tile), or null for the defaults. */
     weights?: { upper: number[]; lower: number[] } | null
+    /** Fitted terrain uses low-contrast bedding behind its separate stones. */
+    beddingVariants?: Partial<Record<'upper' | 'lower', number>>
     /** wall: assemble a preview with the present holes marked, without generating export atlases. */
     roomOnly?: boolean
     /** wall (box): only the guide lines of the rim and the foot, no pictures. */
