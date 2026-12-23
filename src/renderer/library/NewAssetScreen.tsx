@@ -36,7 +36,7 @@ import { DesignInput, DesignPicture, NewStyleField, pictureFromBlob, PicturePick
 import { assetViewpoint } from '../../shared/mannequin'
 import type { CharacterComposition } from '../../shared/initialPose'
 import type { CharacterGoal } from '../../shared/characterTasks'
-import { buildTile, doorWallChoices, doorWallFits, EMPTY_TILE, profileView, tileKind, wallGameView, wallView } from './TileFields'
+import { buildTile, doorWallChoices, doorWallFits, EMPTY_TILE, tileKind, wallGameView, wallView } from './TileFields'
 import { goalWords, nameFromRequest } from '../stage/words'
 import { useFocusCount, useProfileRefresh } from '../useFocus'
 import type { SceneView } from '../../shared/scene'
@@ -47,7 +47,6 @@ import { sameEdit } from './styleLibraryModel'
 import { pixelSizeProblem, type CharacterSizeFields } from '../../shared/pixelSize'
 import { openTilesetStart } from '../workspace/tileTabs'
 import { hasTestMap } from '../../shared/tileTestMap'
-import { viewNow } from './direct/viewpoint'
 import { AI_TILE_MATERIAL_NOTE, COVER_MATERIAL_NOTE, coverFirst, coverMaterialName as coverMaterialNameOf, coverMaterialSettings, JOIN_MATERIAL_NOTE, missingJoinMaterial } from './coverFirst'
 import { characterFacts, EMPTY_CHARACTER, NO_POSE, type CharacterForm } from './direct/characterForm'
 import { CharacterStage } from './direct/CharacterStage'
@@ -765,9 +764,9 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     : pixelCharacter ? sourceName ?? numberedName(bodyName, new Set(names)) : nameFromRequest(request) || (pasted ? '붙여넣은 그림' : '')
   const typed = sizeFrom(size, ownHeight && (!pixelCharacter || !portrait))
   const sizeBase = chosen ?? NO_PROFILE_DEFAULTS
-  const nativeTileset = kind === 'tileset' && viewNow({ picked: tileForm.view, game: profileView(chosen), hasGame: chosen !== null }) !== 'quarter'
   const tile = tileKind(kind) ? buildTile(kind, tileForm, chosen, palette.colors) : null
   const tileset = tile?.settings.kind === 'tileset' ? tile.settings.tileset : null
+  const nativeTileset = !!tileset && (tileset.view !== 'quarter' || tileset.lower.source === 'empty')
   const aiTileset = nativeTileset && tileset?.lower.source === 'empty'
   const shapeStart = !aiTileset && !!tileset && tileset.layout === 16 && tilesetJoinsShape(tileset) && !!tileForm.upperAsset
     && (tileset.lower.source === 'empty' ? tile!.inputs.length === 1 : tile!.inputs.length === 2 && !!tileForm.lowerAsset)

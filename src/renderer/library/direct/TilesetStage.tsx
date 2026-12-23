@@ -152,7 +152,7 @@ export function TilesetStage({ value, onChange, sel, onSel, busy, game, profiles
   }
   const empty = isEmpty(value), target: Side = (sel === 'lower' || (sel !== 'upper' && !!value.upperAsset)) ? 'lower' : 'upper'
   return <DirectStage name="tileset" label="타일셋 미리 보기" scene={scene} value={value} sel={sel} busy={busy} onChange={onChange} onSel={onSel}>
-    <p className="hint">{native ? '재질 그림을 고르거나 만들 재질을 설명하세요.' : '쿼터뷰 타일셋은 아직 시안을 줄여 만듭니다.'}</p>
+    <p className="hint">{native ? '재질 그림을 고르거나 만들 재질을 설명하세요.' : '두 재질을 쓰는 쿼터뷰 타일셋은 시안을 줄여 만듭니다. 빈 곳을 고르면 마름모 칸에 직접 그립니다.'}</p>
     <PieceStrip label="끌어 놓을 재질" disabled={busy} onPick={(piece) => {
       const next = put(value, target, piece)
       if (next) onChange(next)

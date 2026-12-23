@@ -93,11 +93,11 @@ const diamondPixel = (x: number, y: number, w: number, h: number): boolean =>
   Math.abs(2 * x + 1 - w) * h + Math.abs(2 * y + 1 - h) * w <= w * h
 
 type TilePlacement = { x: number; y: number; mask: number | null }
-const seamDirections = [[1, 0], [0, 1], [1, 1], [-1, 1]] as const
+export const seamDirections = [[1, 0], [0, 1], [1, 1], [-1, 1]] as const
 const diamondEdges = new Map<string, Set<number>>()
 
 /** Contacts of the rasterized diamond, at all four rounding phases of the grid. */
-function contactsAt(tileset: TilesetSettings, dx: number, dy: number): [number, number][] {
+export function contactsAt(tileset: TilesetSettings, dx: number, dy: number): [number, number][] {
   const { width: w, height: h } = tilesetTileSize(tileset)
   if (tileset.view !== 'quarter') {
     if (dx && dy) return []
@@ -138,7 +138,7 @@ function contactsAt(tileset: TilesetSettings, dx: number, dy: number): [number, 
 const neighbourCache = new Map<string, [number, number][]>()
 
 /** The two masks a shared face lattice can produce, including the 47-mask diagonal gating. */
-function neighbourMasks(layout: Layout, dx: number, dy: number): [number, number][] {
+export function neighbourMasks(layout: Layout, dx: number, dy: number): [number, number][] {
   const key = [layout, dx, dy].join()
   const cached = neighbourCache.get(key)
   if (cached) return cached
@@ -318,7 +318,7 @@ export function tileWorkspacePlacements(settings: TilesetSettings, tiles: string
   })
 }
 
-function tileClasses(tileset: TilesetSettings, mask: number | null): Uint8Array {
+export function tileClasses(tileset: TilesetSettings, mask: number | null): Uint8Array {
   const { width: w, height: h } = tilesetTileSize(tileset)
   return Uint8Array.from({ length: w * h }, (_, i) => {
     const x = i % w

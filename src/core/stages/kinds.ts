@@ -91,7 +91,11 @@ export async function readTileDrawingRequest(asset: AssetHandle) {
   const tile = await readTileRequest(asset)
   if (!tile || tile.settings.kind !== 'tileset' || !asset.meta.nativeTiles || tile.settings.tileset.lower.source !== 'empty') return tile
   const { tileSize, view } = tile.settings.tileset
-  return { ...tile, settings: { kind: 'material', material: { tileSize, view, repeat: 'both', variants: 4 } } as TileKindRequestFile['settings'] }
+  const colors = tile.palette?.colors
+  const defaults = !tile.defaults.palette && colors?.length
+    ? { ...tile.defaults, palette: colors, maxColors: colors.length }
+    : tile.defaults
+  return { ...tile, defaults, settings: { kind: 'material', material: { tileSize, view, repeat: 'both', variants: 4 } } as TileKindRequestFile['settings'] }
 }
 
 /** The stages of any asset: characters from `characterGraph`, the M6a kinds from the registry. */
@@ -245,7 +249,7 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
   let materialColors: string[] | undefined
   if (nativeTileset && settings.kind === 'tileset') {
     const { upper, lower, layout, tileSize, motion } = settings.tileset
-    if (settings.tileset.view === 'quarter' || start || (lower.source === 'empty' && (layout !== 16 || motion))) {
+    if ((settings.tileset.view === 'quarter' && lower.source !== 'empty') || start || (lower.source === 'empty' && (layout !== 16 || motion))) {
       throw new Error('한 칸 크기의 확정 재질로 시작해 주세요.')
     }
     for (const [slot, choice] of [['upper', upper], ['lower', lower]] as const) {

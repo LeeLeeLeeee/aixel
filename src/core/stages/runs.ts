@@ -18,7 +18,7 @@ import { lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
-import { BOX_WALL_MATERIAL_SLOT, BOX_WALL_VARIANTS, DOOR_FINISH_STAGE, REPEAT_LABELS, isBoxWall, isFrontWall, takenPastCheck, tilesetJoinsMaterials, tilesetJoinsShape, type TilesetSettings } from '../../shared/tileKinds'
+import { BOX_WALL_MATERIAL_SLOT, BOX_WALL_VARIANTS, DOOR_FINISH_STAGE, REPEAT_LABELS, isBoxWall, isFrontWall, takenPastCheck, tilesetTileSize, tilesetJoinsMaterials, tilesetJoinsShape, type TilesetSettings } from '../../shared/tileKinds'
 import { tileMortarCells } from '../kinds/tileProtection'
 import { DIRECTIONS_STAGE, partsStageDirection } from '../../shared/rig'
 import { characterViewpoint, MANNEQUIN_STAGE } from '../../shared/mannequin'
@@ -79,6 +79,7 @@ import { assertCleanupPlan, cleanupReviewStart, judgeCleanup, parseCleanupGeomet
 import { drawsWithCode, lookCommand } from './drawCode'
 import { CARRIED_REFERENCE_LAYERS, DIRECT_MATERIAL } from '../kinds/tileFolder'
 import { commandText, prepareBoxSwatch, verifyBoxSwatches, verifyDirectMaterial } from './tilePackRun'
+import { QUARTER_PARTS } from '../kinds/quarterTiles'
 import { TILE_PACK_ALL_PARTS } from '../../shared/tilePack'
 import { MATERIAL_FINISH_STAGE } from '../../shared/tileKinds'
 
@@ -95,6 +96,7 @@ export interface PreparedStageRun {
   draft: PixelDraft | null
   baseDocument: PixelDocument | null
   tilePackReference?: PixelDocument
+  tilePackQuarter?: TilesetSettings
   aiDraft: AiDraftSource
   inputs: InputRef[]
   latestAtStart: InputRef[]
@@ -210,9 +212,12 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
     const tile = await readTileDrawingRequest(ctx.asset)
     if (ctx.id !== MATERIAL_FINISH_STAGE || tile?.settings.kind !== 'material') throw new Error('재질 작업에서 타일 한 벌을 그릴 수 있습니다.')
     if (!drawsWithCode(request.worker) || request.worker.type !== 'cli') throw new Error('타일 한 벌은 Codex 또는 Claude로 그려 주세요.')
+    const requestSettings = ctx.def.kindPanel === 'tileset' ? (await readTileRequest(ctx.asset))?.settings : null
+    const quarter = requestSettings?.kind === 'tileset' && requestSettings.tileset.view === 'quarter' ? requestSettings.tileset : undefined
+    const partIds = quarter ? QUARTER_PARTS : TILE_PACK_ALL_PARTS.map(({ id }) => id)
     const parts = typeof part === 'string' ? [part] : part
     if (parts !== null && (!Array.isArray(parts) || !parts.length || new Set(parts).size !== parts.length ||
-      parts.some(selected => !TILE_PACK_ALL_PARTS.some(({ id }) => id === selected)))) {
+      parts.some(selected => !partIds.some(id => id === selected)))) {
       throw new Error('다시 그릴 타일 조각을 골라 주세요.')
     }
     const spec = await readCharacterSpec(ctx.asset)
@@ -222,6 +227,7 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
     const python = await checkPython(pythonPath)
     if (!python.ok) throw new CodedError(python.error, python.code)
     const size = tile.settings.material.tileSize
+    const height = quarter ? tilesetTileSize(quarter).height : size
     return graphLock(ctx.asset, async () => {
       const draft = await readDraft(ctx)
       const latest = await store(ctx).latestVersion()
@@ -229,8 +235,10 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
       if (request.seenDraftHash !== null && (!draft || documentHash(draft.document) !== request.seenDraftHash)) {
         throw new Error('실행하려던 사이 작업본이 바뀌었습니다. 작업본을 다시 읽어 주세요.')
       }
-      if (part && (current?.finish?.kind !== 'material' || !current.finish.terrainPack ||
-          current.width !== size || hashJson(current.palette) !== hashJson(palette))) throw new Error('바뀐 설정으로 먼저 한 벌을 그려 주세요.')
+      const existingPack = quarter ? current?.finish?.kind === 'tileset' :
+        current?.finish?.kind === 'material' && !!current.finish.terrainPack
+      if (part && (!current || !existingPack || current.width !== size || current.height !== height ||
+          hashJson(current.palette) !== hashJson(palette))) throw new Error('바뀐 설정으로 먼저 한 벌을 그려 주세요.')
       if (parts?.some(id => /^deep-[123]$/.test(id) &&
         (current?.finish?.kind !== 'material' || !current.finish.terrainPack?.pictures.some(picture => picture.id === id)))) {
         throw new Error('지금 타일 한 벌에 있는 깊은 속 조각을 골라 주세요.')
@@ -238,11 +246,12 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
       const latestAtStart = await newestInputs(ctx)
       const inputs = latestAtStart
       const { choice } = request.worker as Extract<RunStartRequest['worker'], { type: 'cli' }>
-      const baseDocument = part && current ? current : pixelDocument(size, size, palette)
+      const baseDocument = part && current ? current : pixelDocument(size, height, palette)
       return {
         asset: ctx.asset, ctx, target: request.target, task, worker: { type: 'cli', choice }, draft,
         aiDraft: null, baseDocument, inputs, latestAtStart, spec, prompt: '', design: null,
         tilePackReference: latest?.document,
+        tilePackQuarter: quarter,
         resourceRoot: options.resourceRoot ?? process.cwd(), pythonPath
       }
     })
@@ -870,6 +879,8 @@ export async function saveTilePack(prepared: PreparedStageRun, result: Pick<Pixe
     const { document } = result
     if (tile?.settings.kind !== 'material' || tile.request !== prepared.spec.request ||
         tile.settings.material.tileSize !== document.width ||
+        (prepared.ctx.def.kindPanel === 'tileset' && (tile.settings.material.view === 'quarter') !== !!prepared.tilePackQuarter) ||
+        document.height !== (prepared.tilePackQuarter ? tilesetTileSize(prepared.tilePackQuarter).height : document.width) ||
         hashJson(tile.defaults.palette?.map((color) => color.toLowerCase()) ?? []) !== hashJson(document.palette)) {
       throw new Error('실행 중 재질 요청, 칸 크기 또는 팔레트가 바뀌었습니다. 바뀐 설정으로 다시 그려 주세요.')
     }
