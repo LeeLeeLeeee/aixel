@@ -111,7 +111,7 @@ function withRun(root: string, stage: StageView): StageView {
 
 const libraryRoots = new WeakMap<WebContents, string | null>()
 const observingWindows = new WeakSet<WebContents>()
-const watchers = new Map<string, { watcher: FSWatcher; senders: Set<WebContents>; schedule: () => void; root: string; todos: () => void; tileset?: boolean }>()
+const watchers = new Map<string, { watcher: FSWatcher; senders: Set<WebContents>; schedule: () => void; root: string; todos: (immediate?: boolean) => void; tileset?: boolean }>()
 const assetKey = ({ root, assetId }: AssetTarget): string => libraryPaths.asset(resolve(root), assetId)
 
 function listScreenStages(target: AssetTarget) {
@@ -159,13 +159,18 @@ function observeAsset(sender: WebContents, target: AssetTarget, tileset = false)
       }, 80)
     }
     let todoTimer: NodeJS.Timeout | undefined
-    const todos = (): void => {
+    const sendTodosChanged = (): void => {
+      for (const receiver of senders) {
+        if (!receiver.isDestroyed()) receiver.send(STAGE_IPC.characterTodosChanged, target)
+      }
+    }
+    const todos = (immediate = false): void => {
       clearTimeout(todoTimer)
-      todoTimer = setTimeout(() => {
-        for (const receiver of senders) {
-          if (!receiver.isDestroyed()) receiver.send(STAGE_IPC.characterTodosChanged, target)
-        }
-      }, 80)
+      if (immediate) {
+        sendTodosChanged()
+        return
+      }
+      todoTimer = setTimeout(sendTodosChanged, 80)
     }
     const watcher = watch(key, { recursive: true, persistent: false }, (_event, file) => {
       const path = file?.replaceAll('\\', '/')
@@ -197,6 +202,10 @@ function observeAsset(sender: WebContents, target: AssetTarget, tileset = false)
 /** A library motion's new version: open characters' 할 일 read it for 「손으로 놓은 컷」 rows, outside their own folder. */
 export function notifyLibraryMotionChanged(root: string): void {
   for (const entry of watchers.values()) if (entry.root === resolve(root)) entry.todos()
+}
+
+export function notifyCharacterTodosChanged(target: AssetTarget): void {
+  watchers.get(assetKey(target))?.todos(true)
 }
 
 export function notifyStageChanged(target: AssetTarget): void {
