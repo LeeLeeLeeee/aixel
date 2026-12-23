@@ -6,6 +6,7 @@ import { openAsset } from '../../src/core/asset'
 import { publishedFile, readPublishedBundle } from '../../src/core/exportBundle'
 import { createLibrary, libraryPaths, listAssetIds } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
+import { compositePaint } from '../../src/core/methods/paint/composite'
 import { blankImage, decodePng, encodePng } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { BACKGROUND_PAINT_STAGE, type PaintDocument } from '../../src/shared/paint'
@@ -105,10 +106,13 @@ test('배경 요청으로 2D 시안을 골라 배경 그림을 확정하고 보�
       referenceHeight: null, tileSize: null, palette: null, style: null, characters: [], items: []
     }))
     const source = join(temp, 'candidate.png')
-    await writeFile(source, skyline(640, 300))
+    await writeFile(source, skyline(1536, 1024))
+    const short = join(temp, 'candidate-short.png')
+    await writeFile(short, skyline(640, 200))
     await writeFile(join(temp, 'codex'), `#!/usr/bin/env node
 const fs = require('node:fs')
 fs.copyFileSync(${JSON.stringify(source)}, 'out/candidate-1.png')
+fs.copyFileSync(${JSON.stringify(short)}, 'out/candidate-2.png')
 fs.writeFileSync('test-prompt.txt', process.argv.at(-1))
 console.log(JSON.stringify({ type: 'turn.completed' }))
 `, { mode: 0o755 })
@@ -124,22 +128,35 @@ console.log(JSON.stringify({ type: 'turn.completed' }))
       await button('배경').click()
       await page.getByRole('combobox', { name: '게임 프로필' }).selectOption('lantern')
       await page.getByRole('textbox', { name: '요청 글' }).fill('안개 낀 새벽, 자작나무 숲 뒤로 보이는 오래된 돌 수로. 옅은 청록색과 작은 주황빛 등불.')
-      await page.getByRole('combobox', { name: '시안 수' }).selectOption('1')
+      await openStart(page)
+      await page.locator('.new-file input').setInputFiles({ name: '기준.png', mimeType: 'image/png', buffer: skyline(640, 300) })
+      await page.keyboard.press('Escape')
+      await button('기준 크기 · 640×300').click()
+      await page.getByRole('combobox', { name: '시안 수' }).selectOption('2')
       await button('AI와 모델 고르기').click()
       await page.locator('#new-tool').selectOption('codex')
       await page.getByRole('textbox', { name: '모델' }).fill('gpt-6.2-sol')
       await page.keyboard.press('Escape')
       await button(/에셋 만들기 · Codex/).click()
-      const candidate = button(/^시안 1 첫 요청/)
-      await expect(candidate).toBeEnabled({ timeout: 30_000 })
+      const candidate = button(/^시안 1 /)
+      await expect(candidate).toContainText('1536×1024 · 그림판과 비율이 달라 위아래를 자릅니다', { timeout: 30_000 })
+      const shortCandidate = button(/^시안 2 /)
+      await expect(shortCandidate).toContainText('640×200 · 그림판과 비율이 달라 위아래에 투명 여백을 둡니다')
+      const asset = await openAsset(lib, (await listAssetIds(lib))[0])
+      const design = new StageStore<PaintDocument>(asset, '01-design')
+      await shortCandidate.click()
+      await expect(shortCandidate).toHaveAttribute('aria-pressed', 'true')
+      const padded = await compositePaint((await design.readDraft()).document, asset.blobs)
+      expect([padded.width, padded.height]).toEqual([640, 300])
+      expect([49, 50, 249, 250].map((y) => padded.data[y * padded.width * 4 + 3])).toEqual([0, 255, 255, 0])
       await candidate.click()
       const confirm = button(/^시안 1로 확정/)
+      await expect(confirm).toBeEnabled()
       await page.screenshot({ path: info.outputPath('background-ai-design.png') })
-      const asset = await openAsset(lib, (await listAssetIds(lib))[0])
       const runs = await page.evaluate(({ root, assetId }) => window.aixelRuns.assetRuns(root, assetId), { root: lib.root, assetId: asset.meta.assetId })
       expect(runs).toHaveLength(1)
       const prompt = await readFile(join(asset.dir, 'runs', runs[0].runId, 'work', 'test-prompt.txt'), 'utf8')
-      expect(prompt).toContain('가로 1920px × 세로 1080px')
+      expect(prompt).toContain('가로 640px × 세로 300px')
       expect(prompt).toContain('게임 시점은 옆모습')
       expect(prompt).toContain('주인공이 서고 움직일 자리를 비워')
       expect(prompt).toContain('왼쪽과 오른쪽 끝의 형태, 높이, 색이 서로 이어지게')
@@ -154,7 +171,7 @@ console.log(JSON.stringify({ type: 'turn.completed' }))
       const stage = new StageStore<PaintDocument>(asset, BACKGROUND_PAINT_STAGE)
       await expect.poll(() => stage.listVersions()).toEqual([1])
       const version = await stage.readVersion(1)
-      expect(version.document.canvas).toEqual({ width: 1920, height: 1080 })
+      expect(version.document.canvas).toEqual({ width: 640, height: 300 })
       expect(version.inputs).toMatchObject([{ stageId: '01-design', version: 1 }])
       await button('단계 화면으로').click()
       await button('게임에 보내기').click()
@@ -164,7 +181,14 @@ console.log(JSON.stringify({ type: 'turn.completed' }))
       const bundle = (await readPublishedBundle(asset))!
       const png = await publishedFile(bundle, 'background.png')
       const image = decodePng(png)
-      expect([image.width, image.height]).toEqual([1920, 1080])
+      expect([image.width, image.height]).toEqual([640, 300])
+      // The first output row comes from the middle crop, 63 rows into the 640×427 proportional resize.
+      expect(Array.from(image.data.subarray(0, 4))).toEqual([62, 42, 65, 255])
+      for (let y = 0; y < image.height; y++) {
+        const first = y * image.width * 4
+        const last = first + (image.width - 1) * 4
+        expect(image.data.subarray(first, first + 4)).toEqual(image.data.subarray(last, last + 4))
+      }
       await writeFile(info.outputPath('background-ai.png'), png)
     } finally {
       await app.close()
