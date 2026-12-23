@@ -1062,8 +1062,10 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       setStartPlan(null)
       if (shapeStart && tileset) openTilesetStart(root, made.assetId, tileset)
       madeOne({ assetId: made.assetId, stageId: aiTileset ? MATERIAL_FINISH_STAGE : background && !backgroundDesign ? BACKGROUND_PAINT_STAGE : '01-design', note: made.note ?? undefined })
+    } catch (error) {
+      if (live.current) setError(error instanceof Error ? error.message : '에셋 만들기 실패')
     } finally {
-      setBusy(false)
+      if (live.current) setBusy(false)
     }
   }
 
@@ -1104,7 +1106,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       worker: { type: 'cli', choice: pick.choice },
       seenDraftHash: null,
       ...(pick.both && !painting ? { withAgy: true } : {})
-    })
+    }).catch((error: unknown) => ({ ok: false as const, error: error instanceof Error ? error.message : '시안 요청 실패' }))
     return started.ok ? { ok: true, run: started.run } : { ok: false, error: started.error }
   }
 
@@ -1151,6 +1153,8 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       if (!live.current) return
       if (!made.ok) return setError(made.error)
       effectNav?.openSet(made.value.file.setId)
+    } catch (error) {
+      if (live.current) setError(error instanceof Error ? error.message : '이펙트 묶음 만들기 실패')
     } finally {
       if (live.current) setBusy(false)
     }

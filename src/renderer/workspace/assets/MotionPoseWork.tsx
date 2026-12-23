@@ -61,6 +61,8 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
   const busy = saving || !!runId
   const timing = useRef<{ x: number; ms: number } | null>(null)
   const [note, setNote] = useState('')
+  const [readError, setReadError] = useState<string | null>(null)
+  const [readAttempt, setReadAttempt] = useState(0)
   /** The AI's whole answer behind the one-line result. */
   const [answer, setAnswer] = useState('')
   const tell = (text: string, full = '') => { setNote(text); setAnswer(full) }
@@ -199,23 +201,36 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
   useEffect(() => {
     if (!runId) return
     let live = true
-    const timer = setInterval(async () => {
-      const [item] = await window.aixelRuns.batchRuns(root, [runId])
-      if (!live || !item) return
-      if (item.state === 'queued' || item.state === 'running') return tell(item.stopping ? '멈추는 중' : item.state === 'queued' ? '자세 잡기 대기' : '자세 잡는 중')
-      const data = await window.aixelMotions.pose({ root, assetId }, { type: 'open', id: view.id })
-      if (!live) return
-      const same = data.view?.hash === asking.get(view.id)?.hash
-      asking.delete(view.id)
-      if (!data.view) return onBack()
-      update(data)
-      change((data.view.document as MotionDoc).from?.values ?? {})
-      if (item.state === 'done') tell(same ? '자세 잡기 끝 · 바뀐 자세 없음' : '자세 잡기 끝', item.message ?? '')
-      else tell(`자세 잡기 안 됨 · ${item.failure?.reason ?? '취소'}`)
-      track('')
-    }, 600)
-    return () => { live = false; clearInterval(timer) }
-  }, [runId])
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const read = async (): Promise<void> => {
+      try {
+        const [item] = await window.aixelRuns.batchRuns(root, [runId])
+        if (!live) return
+        if (!item) throw new Error('저장된 실행을 찾을 수 없습니다.')
+        if (item.state === 'queued' || item.state === 'running') {
+          tell(item.stopping ? '멈추는 중' : item.state === 'queued' ? '자세 잡기 대기' : '자세 잡는 중')
+          timer = setTimeout(() => void read(), 600)
+          return
+        }
+        const data = await window.aixelMotions.pose({ root, assetId }, { type: 'open', id: view.id })
+        if (!live) return
+        const same = data.view?.hash === asking.get(view.id)?.hash
+        asking.delete(view.id)
+        if (!data.view) return onBack()
+        update(data)
+        change((data.view.document as MotionDoc).from?.values ?? {})
+        if (item.state === 'done') tell(same ? '자세 잡기 끝 · 바뀐 자세 없음' : '자세 잡기 끝', item.message ?? '')
+        else tell(`자세 잡기 안 됨 · ${item.failure?.reason ?? '취소'}`)
+        track('')
+      } catch (error) {
+        if (live) setReadError(error instanceof Error ? error.message : String(error))
+      }
+    }
+    void read()
+    return () => { live = false; clearTimeout(timer) }
+  }, [root, assetId, view.id, runId, readAttempt])
+  const poseNote = readError === null ? note : <>자세 상태를 읽지 못했습니다 · {readError}{' '}
+    <button type="button" onClick={() => { setReadError(null); setReadAttempt((attempt) => attempt + 1) }}>다시 읽기</button></>
   if (details) return <PoseMotionEditor root={root} kind="motion" id={view.id} previewAssetId={assetId} poseCopy={{ cutId: cut.id, direction: dir, elevation: facing.view.elevation }}
     onBack={() => { more(false); void request({ type: 'open', id: view.id }) }} />
   const keep = async (as: string | null) => {
@@ -317,9 +332,9 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
       {polishedStage && <button disabled={busy || seen !== view.hash || !!workerWhy} title={workerWhy ?? undefined}
         onClick={() => void polish('confirmCuts')}>새 구성으로 바뀐 컷만 다시 다듬기</button>}
       {seen !== view.hash && '원래 속도로 한 주기를 먼저 재생하세요.'}
-      {note}
+      {poseNote}
       <button disabled={busy} onClick={() => request({ type: 'restoreCuts', id: view.id, hash: view.hash })}>등록한 컷 구성으로 되돌리기</button>
-    </> : note || (confirmed ? status : whole ? '관절을 끌어 컷마다 자세를 고칩니다 · 오른쪽 모형 시트를 보고 AI가 모든 컷을 새로 그립니다' : '관절을 끌어 컷마다 자세를 고칩니다 · 놓으면 1배 초안이 바뀝니다')}{questions > 0 && ` · 물을 컷 ${questions}`}
+    </> : poseNote || (confirmed ? status : whole ? '관절을 끌어 컷마다 자세를 고칩니다 · 오른쪽 모형 시트를 보고 AI가 모든 컷을 새로 그립니다' : '관절을 끌어 컷마다 자세를 고칩니다 · 놓으면 1배 초안이 바뀝니다')}{questions > 0 && ` · 물을 컷 ${questions}`}
       {answer && <details className="mp-answer"><summary>AI 답 ▾</summary><p>{answer}</p></details>}
       {kept && <p>{kept} {copy.name}은(는) 바꾸지 않고 지금 그림을 그대로 씁니다.</p>}</div>
     <div className="mp-stage">
