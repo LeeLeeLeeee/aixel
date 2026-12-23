@@ -1,11 +1,12 @@
+import { PAINT_MAX_CANVAS } from '../../../shared/paint'
 import type {
   PaintDocument, PaintLayer, PaintLayerSettings, PaintLayout, PaintPngRef, PaintPoint, PaintRect, PaintRedrawMask, PaintSize, PaintTile
 } from '../../../shared/paint'
 import { isBlobRef } from '../../blobs'
 import { asArray, asBool, asInt, asRecord, asString } from '../../json'
 
+export { PAINT_MAX_CANVAS }
 export const PAINT_TILE_SIZE = 256
-export const PAINT_MAX_CANVAS = 4096
 export const PAINT_MAX_LAYERS = 16
 
 export function tileKey({ x, y }: PaintPoint): number {

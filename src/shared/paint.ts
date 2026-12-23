@@ -1,5 +1,5 @@
 /** Plain data for the 2D drawing method. See docs/contracts/m8-paint.md. */
-import { kindSettingsProblem, type ItemSettings, type KindAssetRequest, type KindSettings, type PropJson, type EffectJson } from './kinds'
+import { effectSettingsProblem, kindSettingsProblem, type ItemSettings, type KindAssetRequest, type KindSettings, type PropJson, type EffectJson } from './kinds'
 import type { EditorTarget } from './editor'
 import type { MethodRunTask, RunAcceptRequest, RunChoice, RunResult, RunStartRequest } from './runs'
 
@@ -8,14 +8,26 @@ export type PaintStageId = '01-design' | '02-refine' | '03-remove-background' | 
 export type PaintSettings =
   | Extract<KindSettings, { kind: 'prop' }>
   | { kind: 'item'; item: ItemSettings & { held: false; madeFor: null } }
-  | { kind: 'effect'; effect: Extract<KindSettings, { kind: 'effect' }>['effect'] & { frameCount: 1 } }
+  | Extract<KindSettings, { kind: 'effect' }>
 
 export interface PaintAssetRequest extends Omit<KindAssetRequest, 'settings'> {
   method: 'paint'
   settings: PaintSettings
 }
 
-export function paintSettingsProblem(kind: string, settings?: KindSettings): string | null {
+/** One frame of a 2D effect, longest side. */
+export const PAINT_EFFECT_EDGE = 512
+export const PAINT_MAX_CANVAS = 4096
+/** The game keeps an effect's cuts in one row, and a picture wider than this does not load there. */
+const PAINT_ROW_LIMIT = 16384
+
+/** The most cuts an effect of this width can send. */
+export function paintCutLimit(frameWidth: number): number {
+  return Math.min(64, Math.floor(PAINT_ROW_LIMIT / frameWidth))
+}
+
+/** Why this kind cannot be drawn in 2D at all, whatever its sizes. */
+export function paintKindProblem(kind: string, settings?: KindSettings): string | null {
   switch (kind) {
     case 'character': return '2D 캐릭터 그림을 게임에 등록하는 방법이 아직 없습니다.'
     case 'material':
@@ -28,8 +40,17 @@ export function paintSettingsProblem(kind: string, settings?: KindSettings): str
   }
   if (!settings || settings.kind !== kind) return '종류에 맞는 설정을 확인해 주세요.'
   if (settings.kind === 'item' && settings.item.held) return '손에 드는 아이템의 잡는 점과 자세는 픽셀 방식에서 만듭니다.'
-  if (settings.kind === 'effect' && settings.effect.frameCount > 1) return '여러 장 이펙트는 픽셀 방식에서 만듭니다.'
-  return kindSettingsProblem(settings)
+  return null
+}
+
+export function paintSettingsProblem(kind: string, settings?: KindSettings): string | null {
+  const problem = paintKindProblem(kind, settings)
+  if (problem || !settings) return problem
+  if (settings.kind !== 'effect') return kindSettingsProblem(settings)
+  const { effect } = settings
+  const limit = paintCutLimit(effect.frameWidth)
+  return effectSettingsProblem(effect, PAINT_EFFECT_EDGE) ??
+    (effect.frameCount > limit ? `가로 ${effect.frameWidth}px 이펙트는 ${limit}컷까지 보낼 수 있습니다. 컷 수나 가로를 줄여 주세요.` : null)
 }
 
 export interface PaintPoint {
@@ -43,6 +64,39 @@ export interface PaintSize {
 }
 
 export interface PaintRect extends PaintPoint, PaintSize {}
+
+/** A multi-cut effect is one canvas with its cuts in a grid, from the top left. The document itself holds no cuts. */
+export interface PaintCuts {
+  count: number
+  columns: number
+  rows: number
+}
+
+/** The grid nearest a square that fits the canvas limit, or null for a one-cut picture. */
+export function paintCuts(settings: PaintSettings): PaintCuts | null {
+  if (settings.kind !== 'effect' || settings.effect.frameCount === 1) return null
+  const { frameWidth, frameHeight, frameCount: count } = settings.effect
+  let best: PaintCuts | null = null
+  let bestRatio = Infinity
+  for (let columns = 1; columns <= count; columns++) {
+    const rows = Math.ceil(count / columns)
+    const width = columns * frameWidth
+    const height = rows * frameHeight
+    const ratio = Math.max(width, height) / Math.min(width, height)
+    if (width > PAINT_MAX_CANVAS || height > PAINT_MAX_CANVAS || ratio >= bestRatio) continue
+    best = { count, columns, rows }
+    bestRatio = ratio
+  }
+  return best
+}
+
+/** One cut on a sheet of any size. Every cut has the same size, also when the grid does not divide the sheet evenly. */
+export function paintCutRect(sheet: PaintSize, { columns, rows }: PaintCuts, index: number): PaintRect {
+  return {
+    x: Math.round((index % columns) * sheet.width / columns), y: Math.round(Math.floor(index / columns) * sheet.height / rows),
+    width: Math.floor(sheet.width / columns), height: Math.floor(sheet.height / rows)
+  }
+}
 
 export interface PaintPngRef {
   hash: string
@@ -243,4 +297,9 @@ export type PaintScriptResult =
 
 export type PaintScriptPanel =
   | { kind: 'paint-background'; canvas: PaintSize }
-  | { kind: 'paint-fit'; canvas: PaintSize; source: PaintRect; destination: PaintRect; layout: PaintLayout | null }
+  | {
+      kind: 'paint-fit'
+      /** One cut. `source` is measured inside a cut and covers every cut's picture. */
+      canvas: PaintSize; source: PaintRect; destination: PaintRect; layout: PaintLayout | null
+      cuts?: PaintCuts & { durationMs: number; loop: boolean }
+    }

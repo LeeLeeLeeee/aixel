@@ -2,13 +2,14 @@ import { execFile } from 'node:child_process'
 import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
-import type { PaintDocument, PaintLayout, PaintPoint, PaintRect, PaintScriptInput, PaintSettings, PaintSize } from '../../../shared/paint'
+import { paintCutRect, paintCuts, type PaintCuts, type PaintDocument, type PaintLayout, type PaintPoint, type PaintRect, type PaintScriptInput, type PaintSettings, type PaintSize } from '../../../shared/paint'
 import { asArray, asInt, asRecord } from '../../json'
 import type { MethodStageScriptContext } from '../../method'
 import { blankImage, encodePng, type Rgba } from '../../png'
 import { compositePaint } from './composite'
 import { PAINT_MAX_CANVAS, PAINT_TILE_SIZE, parsePaintLayout, parseRect } from './document'
-import { paintFitSize, readPaintSettings } from './settings'
+import { blit, tileCrop } from './runPixels'
+import { paintFitSize, paintSheetSize, readPaintSettings } from './settings'
 import { decodePaintPng, paintTilesFromImage, readPaintTile, storePaintTile } from './tiles'
 import { pythonToolsError } from '../../pythonTools'
 
@@ -137,9 +138,14 @@ function visitAlpha(image: Rgba, visit: (x: number, y: number) => void) {
   }
 }
 
-async function sourceBounds(doc: PaintDocument, ctx: Pick<MethodStageScriptContext, 'blobs'>): Promise<PaintRect> {
+/** Where the picture is, over all layers. In a multi-cut effect: inside one cut, over all cuts, so the cuts keep their places beside each other. */
+async function sourceBounds(doc: PaintDocument, ctx: Pick<MethodStageScriptContext, 'blobs'>, cuts: PaintCuts | null): Promise<PaintRect> {
   const area = bounds()
   for (const layer of doc.layers) {
+    if (cuts) {
+      for (let i = 0; i < cuts.count; i++) visitAlpha(await tileCrop(ctx.blobs, doc, layer.tiles, paintCutRect(doc.canvas, cuts, i)), area.add)
+      continue
+    }
     for (const tile of layer.tiles) {
       const image = await readPaintTile(ctx.blobs, doc.canvas, tile)
       visitAlpha(image, (x, y) => area.add(x + tile.x * PAINT_TILE_SIZE, y + tile.y * PAINT_TILE_SIZE))
@@ -172,14 +178,22 @@ function defaultDestination(source: PaintRect, canvas: PaintSize, bottom: boolea
 export async function paintFitDefaults(doc: PaintDocument, ctx: { blobs: MethodStageScriptContext['blobs']; stage: MethodStageScriptContext['stage'] }) {
   const settings = await readPaintSettings(ctx.stage.asset)
   const canvas = paintFitSize(settings)
-  const source = await sourceBounds(doc, ctx)
-  return { canvas, source, destination: defaultDestination(source, canvas, settings.kind === 'prop'), layout: defaultPaintLayout(settings, canvas) }
+  const cuts = paintCuts(settings)
+  const source = await sourceBounds(doc, ctx, cuts)
+  return {
+    canvas, source, destination: defaultDestination(source, canvas, settings.kind === 'prop'), layout: defaultPaintLayout(settings, canvas),
+    ...(cuts && settings.kind === 'effect' ? { cuts: { ...cuts, durationMs: settings.effect.durationMs, loop: settings.effect.loop } } : {})
+  }
 }
 
 async function fit(doc: PaintDocument, task: Fit, ctx: MethodStageScriptContext): Promise<PaintDocument> {
   const { directory: dir, blobs } = ctx
   const defaults = await paintFitDefaults(doc, ctx)
-  const { canvas, source } = defaults
+  const { canvas, source, cuts } = defaults
+  const sheet = paintSheetSize(await readPaintSettings(ctx.stage.asset))
+  // One picture is one cut over the whole canvas.
+  const places = cuts ? Array.from({ length: cuts.count }, (_, i) => ({ from: paintCutRect(doc.canvas, cuts, i), to: paintCutRect(sheet, cuts, i) }))
+    : [{ from: { x: 0, y: 0 }, to: { x: 0, y: 0 } }]
   const destination = task.destination ?? defaults.destination
   const { x, y, width, height } = destination
   const ratioError = Math.abs(width * source.height - height * source.width)
@@ -187,56 +201,50 @@ async function fit(doc: PaintDocument, task: Fit, ctx: MethodStageScriptContext)
     throw new Error('원본 비율을 유지한 4096px 이내의 배치를 넣어 주세요.')
   }
   const inputs = []
-  for (const [index, layer] of doc.layers.entries()) {
-    ctx.signal.throwIfAborted()
-    const crop = blankImage(source.width, source.height)
-    for (const tile of layer.tiles) {
-      const image = await readPaintTile(blobs, doc.canvas, tile)
-      const left = tile.x * PAINT_TILE_SIZE
-      const top = tile.y * PAINT_TILE_SIZE
-      const x1 = Math.max(left, source.x)
-      const x2 = Math.min(left + image.width, source.x + source.width)
-      const y1 = Math.max(top, source.y)
-      const y2 = Math.min(top + image.height, source.y + source.height)
-      if (x1 >= x2 || y1 >= y2) continue
-      for (let cy = y1; cy < y2; cy++) {
-        const from = ((cy - top) * image.width + x1 - left) * 4
-        const to = ((cy - source.y) * source.width + x1 - source.x) * 4
-        crop.data.set(image.data.subarray(from, from + (x2 - x1) * 4), to)
-      }
+  for (const layer of doc.layers) {
+    for (const { from } of places) {
+      ctx.signal.throwIfAborted()
+      const crop = await tileCrop(blobs, doc, layer.tiles, { ...source, x: from.x + source.x, y: from.y + source.y })
+      const file: string = `in/layer-${inputs.length}.png`
+      await writeFile(join(dir, file), encodePng(crop))
+      inputs.push({ id: layer.id, file })
     }
-    const file = `in/layer-${index}.png`
-    await writeFile(join(dir, file), encodePng(crop))
-    inputs.push({ id: layer.id, file })
   }
   const result = await python(ctx, { kind: 'fit', layers: inputs, canvas, sourceBounds: source, destination })
   const files = asArray(result.layers, '크기 맞춤 레이어')
-  if (result.kind !== 'fit' || files.length !== doc.layers.length) throw new Error('크기 맞춤 레이어 수가 다릅니다.')
+  if (result.kind !== 'fit' || files.length !== inputs.length) throw new Error('크기 맞춤 레이어 수가 다릅니다.')
   const outside = x < 0 || y < 0 || x + width > canvas.width || y + height > canvas.height
-  const lost = [bounds(), bounds(), bounds(), bounds()]
+  const lost = places.map(() => [bounds(), bounds(), bounds(), bounds()])
   const layers = []
-  for (const [index, layer] of doc.layers.entries()) {
-    ctx.signal.throwIfAborted()
-    const file = asRecord(files[index], '크기 맞춤 레이어')
-    const path = `out/layer-${index}.png`
-    if (file.id !== layer.id || file.file !== path) throw new Error('크기 맞춤 레이어 ID나 결과 경로가 다릅니다.')
-    const image = decodePaintPng(await output(dir, path), canvas)
-    if (outside) {
+  for (const [layerIndex, layer] of doc.layers.entries()) {
+    const fitted = blankImage(sheet.width, sheet.height)
+    for (const [cut, { to }] of places.entries()) {
+      ctx.signal.throwIfAborted()
+      const index = layerIndex * places.length + cut
+      const file = asRecord(files[index], '크기 맞춤 레이어')
+      const path = `out/layer-${index}.png`
+      if (file.id !== layer.id || file.file !== path) throw new Error('크기 맞춤 레이어 ID나 결과 경로가 다릅니다.')
+      blit(decodePaintPng(await output(dir, path), canvas), fitted, to)
+      if (!outside) continue
+      const [left, right, top, bottom] = lost[cut]
       const scaled = decodePaintPng(await output(dir, `out/scaled-${index}.png`), destination)
       visitAlpha(scaled, (sx, sy) => {
         const px = x + sx
         const py = y + sy
-        if (px < 0) lost[0].add(0, Math.max(0, Math.min(canvas.height - 1, py)))
-        if (px >= canvas.width) lost[1].add(canvas.width - 1, Math.max(0, Math.min(canvas.height - 1, py)))
-        if (py < 0) lost[2].add(Math.max(0, Math.min(canvas.width - 1, px)), 0)
-        if (py >= canvas.height) lost[3].add(Math.max(0, Math.min(canvas.width - 1, px)), canvas.height - 1)
+        if (px < 0) left.add(0, Math.max(0, Math.min(canvas.height - 1, py)))
+        if (px >= canvas.width) right.add(canvas.width - 1, Math.max(0, Math.min(canvas.height - 1, py)))
+        if (py < 0) top.add(Math.max(0, Math.min(canvas.width - 1, px)), 0)
+        if (py >= canvas.height) bottom.add(Math.max(0, Math.min(canvas.width - 1, px)), canvas.height - 1)
       })
     }
-    layers.push({ ...layer, tiles: await paintTilesFromImage(image, blobs) })
+    layers.push({ ...layer, tiles: await paintTilesFromImage(fitted, blobs) })
   }
-  const clipped = lost.flatMap((area) => area.rect() ?? [])
+  const clipped = lost.flatMap((sides, cut) => sides.flatMap((side) => {
+    const rect = side.rect()
+    return rect ? { ...rect, x: rect.x + places[cut].to.x, y: rect.y + places[cut].to.y } : []
+  }))
   return {
-    ...doc, canvas, layers, selection: null, redrawMask: null,
+    ...doc, canvas: sheet, layers, selection: null, redrawMask: null,
     layout: task.layout === undefined ? defaults.layout : task.layout,
     clipped: clipped.length ? clipped : undefined
   }

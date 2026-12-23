@@ -1,7 +1,7 @@
 import { DesignReferenceButton, DesignReferenceWindow, useDesignReference } from '../common/DesignReference'
 import { shortcutKey } from '../common/shortcutKey'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
-import type { PaintChange, PaintLayerSettings, PaintPoint, PaintRect, PaintTile, PaintTileChange } from '../../shared/paint'
+import { paintCutRect, type PaintChange, type PaintLayerSettings, type PaintPoint, type PaintRect, type PaintTile, type PaintTileChange } from '../../shared/paint'
 import { PAINT_EDITOR_STAGE, type PaintComparison, type PaintEditorTarget, type PaintEditorView } from '../../shared/paintEditor'
 import type { StageView } from '../../shared/stages'
 import { StageWorkspace, stageWorkspaceTasks } from '../workspace/assets/StageWorkspace'
@@ -611,6 +611,10 @@ function DraftEditor({ target, onBack, onStage, onOpenStage, workScreen }: Draft
             onPointerDown={begin} onPointerMove={move} onPointerUp={(e) => end(e)} onPointerCancel={(e) => end(e, true)}
             onLostPointerCapture={(e) => end(e, true)} onPointerLeave={() => setPosition(null)}
             onWheel={(e) => { if (e.deltaY) zoomBy(e.deltaY > 0 ? -0.25 : 0.25) }} />
+            {view?.cuts ? <svg className="pe-cuts" aria-hidden="true" viewBox={`0 0 ${doc.canvas.width} ${doc.canvas.height}`}
+              style={{ width: doc.canvas.width * scale, height: doc.canvas.height * scale, translate: `calc(-50% + ${pan.x}px) calc(-50% + ${pan.y}px)` }}>
+              {Array.from({ length: view.cuts.count }, (_, i) => <rect key={i} {...paintCutRect(doc.canvas, view.cuts!, i)} />)}
+            </svg> : null}
             {transformHandles}
             <DesignReferenceWindow control={reference} host={workspaceRef} viewport={workspaceRef} art={display} />
           </> : <p>작업본 읽는 중…</p>}

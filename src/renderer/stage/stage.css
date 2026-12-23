@@ -984,7 +984,7 @@
 .paint-mask [data-mark="erase"] { background: #ff7a7a; }
 .paint-mask [data-mark="keep"] { background: #73d6a1; }
 
-.paint-fit-frame { position: relative; margin: 6px auto; }
+.paint-fit-frame { position: relative; width: 100%; margin: 6px auto; }
 .paint-fit-frame[data-collision="true"] { width: max(36px, calc(100% - 72px)); margin-block: 42px; }
 .paint-fit-preview {
   position: relative;

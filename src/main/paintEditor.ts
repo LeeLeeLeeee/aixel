@@ -2,10 +2,11 @@ import { handleErrorIpc } from './errorJournal'
 import { ipcMain } from 'electron'
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { PaintDocument } from '../shared/paint'
+import { paintCuts, type PaintDocument } from '../shared/paint'
 import { PAINT_EDITOR_IPC, PAINT_EDITOR_STAGE, type PaintComparison, type PaintEditorAction, type PaintEditorTarget, type PaintEditorTileUpload, type PaintEditorView } from '../shared/paintEditor'
 import { openAsset } from '../core/asset'
 import { openLibrary } from '../core/library'
+import { readPaintSettings } from '../core/methods/paint/settings'
 import { decodePaintPng, putPaintTiles, readPaintTile } from '../core/methods/paint/tiles'
 import { encodePng } from '../core/png'
 import { documentHash, StageStore, type DraftFile } from '../core/stage'
@@ -29,7 +30,7 @@ async function view(stage: StageStore<PaintDocument>): Promise<PaintEditorView> 
     ...await stage.method.stageChecks?.(doc, { blobs: stage.asset.blobs, stage: { asset: stage.asset, id: stage.stageId } }) ?? []
   ]
   return {
-    name: stage.asset.meta.name, document: doc, hash: documentHash(doc),
+    name: stage.asset.meta.name, document: doc, hash: documentHash(doc), cuts: paintCuts(await readPaintSettings(stage.asset)),
     version: (await stage.listVersions()).at(-1) ?? null,
     undoId, redoId: draft.history.undone.at(-1) ?? null,
     lastEdit: last && { reason: last.reason, author: last.author },

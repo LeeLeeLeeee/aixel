@@ -1,5 +1,5 @@
 import type { EditorTarget } from './editor'
-import type { PaintChange, PaintDocument, PaintPutTilesRequest, PaintPutTilesResult, PaintRect } from './paint'
+import type { PaintChange, PaintCuts, PaintDocument, PaintPutTilesRequest, PaintPutTilesResult, PaintRect } from './paint'
 
 export const PAINT_EDITOR_STAGE = '02-refine'
 
@@ -8,6 +8,8 @@ export type PaintEditorTarget = EditorTarget & { stageId: typeof PAINT_EDITOR_ST
 export interface PaintEditorView {
   name: string
   document: PaintDocument
+  /** The grid of a multi-cut effect. */
+  cuts: PaintCuts | null
   hash: string
   version: number | null
   undoId: string | null

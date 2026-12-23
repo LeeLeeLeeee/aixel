@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pickPictureSet } from '../../../shared/assetInputs'
-import type { PaintDocument } from '../../../shared/paint'
+import { paintCuts, type PaintDocument, type PaintSettings } from '../../../shared/paint'
 import type { DesignCandidate } from '../../../shared/stages'
 
 import type { AssetHandle } from '../../asset'
@@ -21,6 +21,18 @@ import { candidatePng, pngUrl } from './runTools'
 import { decodePaintPng, paintDocumentFromPng, UnreadablePngError } from './tiles'
 
 type DesignScope = Extract<PaintRunScope, { kind: 'paint-design' }>
+
+/** How to lay an effect's cuts out on one picture, in the grid the later stages read. */
+function cutWords(settings: PaintSettings): string | null {
+  const cuts = paintCuts(settings)
+  if (!cuts || settings.kind !== 'effect') return null
+  const { count, columns, rows } = cuts
+  const { frameWidth, frameHeight, loop } = settings.effect
+  const empty = columns * rows - count
+  return `이 이펙트는 ${count}컷이 차례로 재생됩니다. 시안 한 장마다 모든 컷을 가로 ${columns}칸, 세로 ${rows}칸의 고른 격자에 왼쪽 위부터 오른쪽으로, 다음 줄로 이어 그립니다. ` +
+    `한 칸의 비율은 ${frameWidth}:${frameHeight}이고, 칸마다 같은 기준 자리와 같은 배율을 지킵니다. 그림은 칸의 가장자리에 닿지 않게 하고, 칸을 나누는 선이나 번호는 그리지 않습니다.` +
+    (empty ? ` 마지막 ${empty}칸은 비웁니다.` : '') + (loop ? ' 마지막 컷은 첫 컷으로 자연스럽게 이어집니다.' : '')
+}
 
 export async function designInputs(ctx: MethodRunContext, scope: DesignScope) {
   const asset = ctx.stage!.asset
@@ -53,8 +65,9 @@ export async function designInputs(ctx: MethodRunContext, scope: DesignScope) {
     notes.push('source-candidate.png — 다시 그릴 시안')
   }
   const style = await readAssetStyleSnapshot(asset)
+  const cuts = request ? cutWords(request.settings as PaintSettings) : null
   const prompt = [`2D 게임 에셋 「${asset.meta.name}」의 디자인 시안 ${scope.count}장을 그려 주세요.`,
-    request?.request, scope.reason, ...notes,
+    request?.request, cuts, scope.reason, ...notes,
     '요청한 시안 장수 안에서만 고릅니다. 한 번에 여러 장을 그리면 그 장수만큼 셉니다. 마음에 들지 않거나 걸러 낸 그림도 한 장으로 세고 다시 그리지 않습니다. 후보가 모자라면 남은 것만 저장하고, 마지막 보고 첫 줄에 그 이유를 한국어로 적습니다.',
     '그림의 주요 형태가 잘 보이도록 그립니다.',
     style ? `화풍 「${style.name}」을 따릅니다. ${style.description}` : '반투명과 부드러운 경계를 사용할 수 있습니다.',
