@@ -57,7 +57,7 @@ import { CLEAN, DESIGN, directionDefaults, directionsModelWhy, isDirectionParts,
 import { directionInputChange, runDirectionParts } from './directionParts'
 import { runTileFinishing } from './tileFinish'
 import { runTileMotion } from './tileMotion'
-import { readKindPixelization } from './kindPixelization'
+import { drawnOutlineRule, readKindPixelization } from './kindPixelization'
 import { validatePixelization } from './pixelization'
 import { readKindRequest, readTileRequest, type KindArtifacts } from './kinds'
 import { assertEffectBetween, betweenRedo, effectCutRedo, hasPixels, protectEffectCuts } from '../kinds/effectBetween'
@@ -1105,7 +1105,7 @@ async function checkedKindPixelizationInput(prepared: PreparedStageRun) {
 
 /** W174: whether 03 정리 starts from a picture the AI painted on the grid: its colours and lone cells are meant. */
 async function cleansDrawnPicture({ ctx, inputs, task }: PreparedStageRun): Promise<boolean> {
-  if (ctx.id !== CLEAN || (task.kind === 'redo' && task.redo.kind === 'painted')) return false
+  if (ctx.id !== CLEAN || ctx.asset.meta.outline || (task.kind === 'redo' && task.redo.kind === 'painted')) return false
   const [design] = (await readPinned(ctx.asset, inputs[0])).inputs
   return !!design && design.stageId === DESIGN && !!(await readPinned(ctx.asset, design)).kindPixelization?.drawn
 }
@@ -1223,7 +1223,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   const inputSpec = {
     stageId: ctx.id, width: baseDocument.width, height: baseDocument.height, characterHeight, ...bodyLength(prepared.spec.defaults), maxColors, widen, check,
     ...(drawnHeight !== undefined && drawnHeight > characterHeight && { drawnHeight }),
-    palette: inputPalette, reviewedPalette: choice?.base, paletteAdditions: choice?.additions, outline: outlineRule(ctx.asset.meta),
+    palette: inputPalette, reviewedPalette: choice?.base, paletteAdditions: choice?.additions, outline: await drawnOutlineRule(ctx.asset),
     dither: ditherCells.length ? ditherCells.map(({ x, y }) => [x, y]) : undefined,
     logicalSize: fromDesign && (prepared.task.kind === 'stage' || prepared.task.kind === 'redo') ? prepared.task.logicalSize : undefined,
     fromDesign, fromScene, cells: redo?.kind === 'painted' ? redo.cells : null, reason: redo?.reason ?? null,
@@ -1329,7 +1329,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
 }
 
 export async function taskCleanupSettings(ctx: StageContext): Promise<CleanupPlan['source']['settings']> {
-  return { outline: outlineRule(ctx.asset.meta), skip: skipPatterns(CLEAN, await readCheckSettings(ctx.asset), checkTrial()) }
+  return { outline: await drawnOutlineRule(ctx.asset), skip: skipPatterns(CLEAN, await readCheckSettings(ctx.asset), checkTrial()) }
 }
 
 /** Runs only the candidate calculation on the current pixel document. */
@@ -1403,7 +1403,7 @@ async function assertCleanupInputs(prepared: PreparedStageRun, plan: CleanupPlan
   const { asset, ctx, draft, baseDocument } = prepared
   const current = await readDraft(ctx)
   const latestAsset = await openAsset(asset.lib, asset.meta.assetId)
-  const settings = { outline: outlineRule(latestAsset.meta), skip: skipPatterns(ctx.id, await readCheckSettings(latestAsset), checkTrial()) }
+  const settings = { outline: await drawnOutlineRule(latestAsset), skip: skipPatterns(ctx.id, await readCheckSettings(latestAsset), checkTrial()) }
   if (!baseDocument || documentHash(baseDocument) !== plan.source.documentHash ||
     hashJson(plan.source.inputs) !== hashJson(prepared.inputs) || hashJson(plan.source.settings) !== hashJson(settings) ||
     (current ? documentHash(current.document) : '') !== (draft ? documentHash(draft.document) : '') ||

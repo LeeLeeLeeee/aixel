@@ -3,9 +3,11 @@ import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { prepareFirstPicture, readFirstPicture, type FirstPicture } from '../../src/core/kinds/firstDraw'
 import { blankImage, decodePng, encodePng, setPixel } from '../../src/core/png'
+import { saveAssetMeta } from '../../src/core/asset'
 import { framePng } from '../../src/core/kinds/run'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { StageStore } from '../../src/core/stage'
+import { drawnOutlineRule } from '../../src/core/stages/kindPixelization'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { inspectPixelization } from '../../src/core/stages/pixelization'
@@ -67,8 +69,10 @@ it('상자(32칸)는 맨 아랫줄에 놓고, 팔레트가 없으면 그린 색�
 
 it('바로 그린 그림은 정리가 검사만 하고, 줄여 만든 그림은 지금처럼 외곽선을 메운다', async () => {
   const { root } = await tempLibrary()
-  const cleaned = async (drawn: boolean) => {
+  const cleaned = async (drawn: boolean, outline?: boolean) => {
     const { asset } = await createKindAsset({ root, name: '물약', request: '물약', gameId: null, settings: { kind: 'item', item: { size: 16, held: false, madeFor: null } } })
+    if (outline !== undefined) asset.meta.outline = outline
+    await saveAssetMeta(asset)
     const image = block(16, 16, [4, 2, 11, 13])
     const blob = await asset.blobs.put(image, 'png')
     const picture = { ...blob, ext: 'png' as const, width: 16, height: 16, name: '그림' }
@@ -84,8 +88,10 @@ it('바로 그린 그림은 정리가 검사만 하고, 줄여 만든 그림은 
     await pixel.commitVersion('human')
     const prepared = await prepareStageRun({ worker: { type: 'app', job: 'script', name: '정리' }, target: { root, assetId: asset.meta.assetId, stageId: '03-clean' }, task: { kind: 'stage' }, seenDraftHash: null }, tools)
     const result = await runPixelStage(prepared, await tempDir(), tools)
-    return { checks: result.checks.length, same: (await framePng(asset, result.document)).equals(await framePng(asset, doc)) }
+    return { rule: await drawnOutlineRule(asset), same: (await framePng(asset, result.document)).equals(await framePng(asset, doc)) }
   }
-  expect(await cleaned(true)).toEqual({ checks: expect.any(Number), same: true })
-  expect(await cleaned(false)).toMatchObject({ same: false })
+  expect(await cleaned(true)).toEqual({ rule: null, same: true })
+  expect(await cleaned(false)).toEqual({ rule: 'darkest', same: false })
+  // 「검은 외곽선 두르기」를 직접 켜면 바로 그린 그림에도 두른다.
+  expect(await cleaned(true, true)).toEqual({ rule: 'darkest', same: false })
 })

@@ -46,7 +46,7 @@ import { effectFrameCount, effectFramesCheck, finishRunCheck, finishValuesCheck,
 import { wallFloorJudged } from './wallRoom'
 import { body, changedCells, directionPictures, FRAME_SHEET_STAGES, frameSheet, pixelDocument, pngUrl, preview, reference, sheetPreview } from './pictures'
 import { kindPixelizationTake, redrawRunning } from './designRedraw'
-import type { KindPixelizationPin } from './kindPixelization'
+import { drawnOutlineRule, type KindPixelizationPin } from './kindPixelization'
 import { regionReference } from './regionReference'
 import { jointSnapshot, rigPartPicture } from '../methods/pixel/rigOverlay'
 import { directionCheckWords, DIRECTIONS_STAGE, partsStageDirection, type Direction } from '../../shared/rig'
@@ -1295,7 +1295,7 @@ export async function listStagesFromAsset(target: Pick<StageTarget, 'root' | 'as
   const partsBody = asset.meta.partRig && graph.stages.some(({ id }) => id === PARTS) ? await partsBodyStatus(asset) : undefined
   const tile = (await readTileRequest(asset))?.settings
   const tileset = tile?.kind === 'tileset' && tile.tileset ? { on: tile.tileset.motion === 'scroll', why: tileMotionSettingsProblem(tile.tileset) } : null
-  return { graph: { ...graph, ...(supportsOutline(asset.meta) && { outline: asset.meta.outline !== false, finish: await assetFinishView(asset) }), directionSetsToAdd: sets, directionSetsBlocked: blocked, mannequinAddable: mannequinProblem(asset.meta) === null,
+  return { graph: { ...graph, ...(supportsOutline(asset.meta) && { outline: asset.meta.outline ?? await drawnOutlineRule({ ...asset, meta: { ...asset.meta, finish: undefined } }) !== null, finish: await assetFinishView(asset) }), directionSetsToAdd: sets, directionSetsBlocked: blocked, mannequinAddable: mannequinProblem(asset.meta) === null,
     mannequinNeedsBody: !assetBodyPlan(asset.meta), partRigAddable: partRigProblem(asset.meta) === null,
     aiJoints: asset.meta.partRig === 'custom' && !asset.meta.mannequin, ...(partsBody ? { partsBody } : {}), ...(tileset && { tileMotion: tileset }),
     ...(tile?.kind === 'material' && tile.material && { materialSwatch: tile.material.tileSize * 2 }) }, stages }

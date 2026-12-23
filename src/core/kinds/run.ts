@@ -6,7 +6,7 @@ import { skipPatterns } from '../../shared/checkSettings'
 import { WEAPON_POSES, type HolderFacing, type HolderPicture, type KindFinish, type WeaponPose } from '../../shared/kinds'
 import { directionPartsStage, type Direction } from '../../shared/rig'
 import type { CellPoint, Proposal, StageCheck } from '../../shared/stages'
-import { openAsset, outlineRule, type AssetHandle } from '../asset'
+import { openAsset, type AssetHandle } from '../asset'
 import { checkTrial, readCheckSettings } from '../checkSettings'
 import { bundleDirections } from '../exportBundle'
 import { exportRigFields } from '../exportRig'
@@ -19,6 +19,7 @@ import { documentHash, StageStore } from '../stage'
 import { exportStageOf, readKindRequest, type KindArtifacts } from '../stages/kinds'
 import { graphLock, readPinned, saveStageArtifacts, type SkippedCheck } from '../stages/state'
 import type { PixelStageOptions, PixelStageResult, PreparedStageRun } from '../stages/runs'
+import { drawnOutlineRule } from '../stages/kindPixelization'
 import { checkEffect } from './effectChecks'
 import { rotateItemPoses } from './rotateItem'
 import type { KindPyMode, KindPyRequest, KindPyResult, KindPySpec } from './folder'
@@ -145,7 +146,7 @@ export async function prepareKindPython(prepared: PreparedStageRun, document: Pi
   const { asset, ctx } = prepared
   const settings = (await readKindRequest(asset))?.settings
   if (!settings || settings.kind === 'effect') throw new Error('아이템이나 소품의 제작 설정을 읽을 수 없습니다.')
-  const criteria: KindPySpec['criteria'] = { palette: { colors: document.palette }, outline: outlineRule(asset.meta) }
+  const criteria: KindPySpec['criteria'] = { palette: { colors: document.palette }, outline: await drawnOutlineRule(asset) }
   const args: KindPyRequest['args'] = {}
   const pictures: Record<string, Uint8Array> = {}
   const poseIds = new Map<string, string>()

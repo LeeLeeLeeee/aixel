@@ -1,8 +1,9 @@
 import { WEAPON_POSE_ANGLES, WEAPON_POSE_LABELS, WEAPON_POSES } from '../../shared/kinds'
 import type { CellPoint, StageCheck } from '../../shared/stages'
-import { outlineRule, type AssetHandle } from '../asset'
+import type { AssetHandle } from '../asset'
 import type { PixelDocument } from '../methods/pixel/document'
 import { blankImage, encodePng, parseHex, paste, type Rgba } from '../png'
+import { drawnOutlineRule } from '../stages/kindPixelization'
 
 const offset = (image: Rgba, x: number, y: number): number => (y * image.width + x) * 4
 const squaredDistance = (a: CellPoint, b: CellPoint): number => (a.x - b.x) ** 2 + (a.y - b.y) ** 2
@@ -130,7 +131,7 @@ export async function rotateItemPoses(asset: AssetHandle, source: Rgba, point: C
   if (finish?.kind !== 'poses' || layer?.kind !== 'pixel') throw new Error('아이템 자세의 작업본을 만들지 못했습니다.')
   const tip = itemTip(source, grip)
   const from = Math.atan2(tip.y - grip.y, tip.x - grip.x)
-  const line = outlineRule(asset.meta) === 'darkest'
+  const line = await drawnOutlineRule(asset) === 'darkest'
     ? draft.palette.map(parseHex).sort((a, b) => luma(a) - luma(b))[0] : undefined
   const checks: StageCheck[] = []
   for (const pose of WEAPON_POSES) {
