@@ -7,7 +7,7 @@ import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { sendToGame } from '../../src/core/sendToGame'
 import { StageStore } from '../../src/core/stage'
-import { acceptPixelStage, openStage, prepareStageRun, runPixelStage } from '../../src/core/stages'
+import { acceptPixelStage, openStage, prepareDesignRun, prepareStageRun, runPixelStage } from '../../src/core/stages'
 import { acceptEdgeResult, askEdge } from '../../src/core/stages/edgePieces'
 import { rebuildTileset } from '../../src/core/stages/rebuildTileset'
 import { createKindAsset } from '../../src/core/stages/kinds'
@@ -110,4 +110,56 @@ it.each(['material', 'tileset'] as const)('옛 %s 확정판의 열기, 다시 �
   const repeated = await stage.commitVersion('human')
   await sendToGame(lib, asset.meta.assetId, repeated.version, { resourceRoot: process.cwd(), pythonPath })
   expect(await readFile(join(bundle, 'tiles.png'))).toEqual(pixels)
+})
+
+it.each([
+  { patterned: true, withInside: true, filename: 'confirmed-material.png' },
+  { patterned: false, withInside: true, filename: 'confirmed-inside.png' },
+  { patterned: false, withInside: false, filename: 'confirmed-material.png' }
+])('옛 재질을 다시 그릴 때 $filename을 참고로 보낸다 (무늬 $patterned, 속 조각 $withInside)', async ({ patterned, withInside, filename }) => {
+  const lib = await tempLibrary()
+  const { asset } = await createKindAsset({ root: lib.root, name: '돌', request: '돌', gameId: null,
+    settings: { kind: 'material', material: { tileSize: 16, view: 'top-down', repeat: 'both', variants: 1 } } })
+  const metaPath = join(asset.dir, 'meta.json')
+  const meta = JSON.parse(await readFile(metaPath, 'utf8'))
+  delete meta.nativeTiles
+  await writeFile(metaPath, JSON.stringify(meta))
+
+  const base = blankImage(16, 16)
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) setPixel(base, x, y, colors[patterned && y >= 8 ? 1 : 0])
+  const basePng = encodePng(base)
+  const document = pixelDocument(16, 16, colors, await asset.blobs.put(basePng, 'png'))
+  const inside = blankImage(32, 16)
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 32; x++) setPixel(inside, x, y, colors[x >= 16 ? 1 : 2])
+  const insidePng = encodePng(inside)
+  if (withInside) {
+    const picture = await asset.blobs.put(insidePng, 'png')
+    const deep = await asset.blobs.put(basePng, 'png')
+    document.finish = {
+      kind: 'material', route: 'drafts', swatch: null,
+      terrainPack: {
+        weights: [100],
+        pictures: [
+          { id: 'deep', name: '깊은 돌', picture: { hash: deep.hash, ext: 'png' }, rule: { place: 'inside', depth: 'deep', cells: [1, 1], offset: [0, 0], chance: 100 } },
+          { id: 'inside', name: '속 돌', picture: { hash: picture.hash, ext: 'png' }, rule: { place: 'inside', cells: [2, 1], offset: [0, 0], chance: 100 } }
+        ]
+      }
+    }
+  }
+  const finish = new StageStore<PixelDocument>(asset, '05-material')
+  await finish.createDraft(document, 'human')
+  await finish.commitVersion('human')
+  const target = { root: lib.root, assetId: asset.meta.assetId, stageId: '01-design' }
+  const prepared = await prepareStageRun({
+    target, worker: { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: null } },
+    task: { kind: 'stage', design: { count: 1 } }, seenDraftHash: null
+  }, { pythonPath })
+  const before = await snapshot(asset.dir)
+  const folder = await tempDir()
+  const plan = await prepareDesignRun(prepared, folder)
+  const referencePath = join(folder, filename)
+  expect(plan.images).toContain(referencePath)
+  expect(plan.prompt).toContain(`Use ${filename} as the reference for this material.`)
+  expect(await readFile(referencePath)).toEqual(Buffer.from(filename === 'confirmed-inside.png' ? insidePng : basePng))
+  expect(await snapshot(asset.dir)).toEqual(before)
 })

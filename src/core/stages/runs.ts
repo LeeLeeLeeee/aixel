@@ -55,7 +55,7 @@ import { CLEAN, DESIGN, directionDefaults, directionsModelWhy, isDirectionParts,
 import { directionInputChange, runDirectionParts } from './directionParts'
 import { runTileFinishing } from './tileFinish'
 import { runTileMotion } from './tileMotion'
-import { gridFloor, gridPicture } from './gridPicture'
+import { gridFloor, gridPicture, usedColors } from './gridPicture'
 import { drawnOutlineRule, readKindPixelization } from './kindPixelization'
 import { validatePixelization } from './pixelization'
 import { readKindRequest, readTileDrawingRequest, readTileRequest, type KindArtifacts } from './kinds'
@@ -1806,8 +1806,17 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string):
       for (const stageId of [MATERIAL_FINISH_STAGE, TOUCH, CLEAN, PIXEL, DESIGN]) {
         const version = await new StageStore<PixelDocument>(asset, stageId).latestVersion()
         if (!version) continue
-        await saveReference('확정한 재질', 'confirmed-material.png', encodePng(await body(asset, version.document)))
-        context.push('Use confirmed-material.png as the reference for the material. Draw it afresh on the final grid without scaling.')
+        const document = version.document
+        const base = await body(asset, document)
+        const pictures = document.finish?.kind === 'material' ? document.finish.terrainPack?.pictures : undefined
+        const inside = pictures?.filter(({ rule }) => rule.place === 'inside') ?? []
+        const insidePiece = usedColors(base).size <= 1
+          ? inside.find(({ rule }) => rule.place === 'inside' && !rule.depth) ?? inside[0]
+          : undefined
+        const filename = insidePiece ? 'confirmed-inside.png' : 'confirmed-material.png'
+        const reference = insidePiece ? await asset.blobs.get(insidePiece.picture) : encodePng(base)
+        await saveReference(insidePiece ? '확정한 AI 타일 속 조각' : '확정한 재질', filename, reference)
+        context.push(`Use ${filename} as the reference for this material. Preserve the recognizable shapes, color family and lighting. Draw it afresh on the final grid without scaling.`)
         break
       }
     }
