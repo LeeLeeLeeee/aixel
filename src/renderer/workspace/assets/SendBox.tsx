@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { EXPORT_PLAN_CHANGED, type ExportPreview } from '../../../shared/exportPreview'
 import { UNKNOWN_HAND_SIDE_NOTE } from '../../../shared/heldArm'
 import { DIRECTION_WORDS } from '../../../shared/rig'
-import { useSendGame } from '../../stage/useSendGameName'
+import { rememberSentGame, useSendGame } from '../../stage/useSendGameName'
 
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error)
 const sentBlocker = /^\d+판은 이미 게임에 보냈습니다 \((\d+)번째 보냄\)\.$/
@@ -22,13 +22,13 @@ export function SendBox({ root, assetId, onClose, onSent, onDetails }: {
   const [error, setError] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
   const [sent, setSent] = useState<number | null>(null)
-  const { gameName } = useSendGame(root, assetId)
+  const { gameId, gameName } = useSendGame(root, assetId)
   const read = useCallback(async () => {
-    const result = await window.aixelExport.inspectCharacterSend({ root, assetId }).catch((reason: unknown) => ({ ok: false as const, error: messageOf(reason) }))
+    const result = await window.aixelExport.inspectCharacterSend({ root, assetId, gameId }).catch((reason: unknown) => ({ ok: false as const, error: messageOf(reason) }))
     if (result.ok) setPreview(result.preview)
     else setError(result.error)
-  }, [root, assetId])
-  useEffect(() => { void read() }, [read])
+  }, [root, assetId, gameId])
+  useEffect(() => { setPreview(null); setError(null); void read() }, [read])
 
   const rows = preview?.rows ?? []
   const base = rows.find(({ kind }) => kind === 'base')
@@ -50,9 +50,10 @@ export function SendBox({ root, assetId, onClose, onSent, onDetails }: {
     setSending(true)
     setError(null)
     try {
-      const result = await window.aixelExport.sendToGame({ root, assetId }, preview.baseVersion, undefined, preview.expectedVersions)
+      const result = await window.aixelExport.sendToGame({ root, assetId }, preview.baseVersion, gameId, preview.expectedVersions)
         .catch((reason: unknown) => ({ ok: false as const, error: messageOf(reason) }))
       if (result.ok) {
+        rememberSentGame(root, assetId, gameId)
         setSent(result.exportVersion)
         onSent(result.exportVersion)
       } else setError(result.error.startsWith(EXPORT_PLAN_CHANGED) ? '보낼 내용이 바뀜 · 다시 읽음' : result.error)

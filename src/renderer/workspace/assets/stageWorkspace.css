@@ -79,3 +79,4 @@
 .f3-paint-picture { display: flex; flex-direction: column; height: 100%; width: 100%; }
 .f3-paint-picture .pe-view { flex: 1; }
 .f3-paint-picture .pe-history-why { display: none; }
+.ws-bar label > select { height: 36px; }

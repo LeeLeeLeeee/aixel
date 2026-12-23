@@ -1,16 +1,40 @@
 import { useEffect, useState } from 'react'
 import { gameLabel, type StageDefaults } from '../../shared/stages'
 
+const lastKey = (root: string, assetId: string) => `aixel.send.game:${root}|${assetId}`
+
+/** The game the asset last went to, kept beside the app and never in the library; absent for its own game. */
+function lastGame(root: string, assetId: string): string | null {
+  try {
+    return localStorage.getItem(lastKey(root, assetId))
+  } catch {
+    return null
+  }
+}
+
+export function rememberSentGame(root: string, assetId: string, gameId: string | null): void {
+  try {
+    if (gameId) localStorage.setItem(lastKey(root, assetId), gameId)
+    else localStorage.removeItem(lastKey(root, assetId))
+  } catch {
+    // A full or refused store only loses the choice after a restart.
+  }
+}
+
 export function useSendGame(root: string, assetId: string) {
   const [games, setGames] = useState<StageDefaults[]>([])
   const [own, setOwn] = useState<string | null>(null)
-  const [gameId, setGameId] = useState<string | null>(null)
+  const [gameId, setGameId] = useState(() => lastGame(root, assetId))
   useEffect(() => {
     let live = true
+    setGameId(lastGame(root, assetId))
     void Promise.all([window.aixelStageSetup.listProfiles(root), window.aixelExport.gameInfo({ root, assetId })]).then(([profiles, info]) => {
       if (!live) return
       setOwn(info.ok ? info.info.gameId ?? null : null)
-      setGames(profiles.ok ? profiles.profiles.filter(p => !!p.gameId) : [])
+      const listed = profiles.ok ? profiles.profiles.filter(p => !!p.gameId) : []
+      setGames(listed)
+      // The game went away since the last send: back to the asset's own.
+      setGameId(id => listed.some(p => p.gameId === id) ? id : null)
     }, () => undefined)
     return () => { live = false }
   }, [root, assetId])
@@ -27,5 +51,5 @@ export function useSendGame(root: string, assetId: string) {
       {games.map(game => <option key={game.gameId} value={game.gameId ?? ''}>{gameLabel(game)}</option>)}
     </select></label>
   )
-  return { gameId, gameName: label(gameId ?? own), picker }
+  return { gameId, own, gameName: label(gameId ?? own), picker, others: !!own && games.some(p => p.gameId !== own) }
 }

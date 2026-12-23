@@ -11,7 +11,7 @@ import { CommandMenu } from '../../workspace/WorkspaceFrame'
 import { CharacterStageContext } from '../../workspace/assets/CharacterStage'
 import { FinishSetting } from '../FinishSetting'
 import { OldMotionsAsk, OmittedMotionsAsk, oldMotionsWords } from '../OldMotionsAsk'
-import { useSendGame } from '../useSendGameName'
+import { rememberSentGame, useSendGame } from '../useSendGameName'
 import { useSendOnce } from '../useSendOnce'
 import { usePopClose } from '../usePopClose'
 import type { ChipTone } from '../words'
@@ -236,6 +236,7 @@ export function SendTask({ root, assetId, assetName, view, onLibrary, onMotions,
       const result = await window.aixelExport.sendToGame({ root, assetId }, baseVersion, gameId, expectedVersions, ask && !!omitted.length)
         .catch((reason: unknown) => ({ ok: false as const, error: messageOf(reason) }))
       if (result.ok) {
+        rememberSentGame(root, assetId, gameId)
         setAttempt({ kind: 'sent', exportVersion: result.exportVersion })
       } else {
         const { error } = result

@@ -184,6 +184,7 @@ export function KindWorkspace({ target, finish: saved, view, size, src, edit, on
       </div>}
       {shown.kind === 'prop' && view.tileSize && <button type="button" className="ws-btn" aria-pressed={grid}
         onClick={() => setGrid(!grid)}>격자</button>}
+      {frame.bar}
     </>}
     properties={<section className="f3-kind-properties" aria-label={title}>
       <h2>{title}</h2>

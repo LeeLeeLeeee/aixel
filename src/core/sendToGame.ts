@@ -14,7 +14,7 @@ import {
   alreadySent, checkGameTarget, bundleDirections, bundleHistory, pendingExport, publishedFile, publishedVersion, readPublishedBundle, renderExportPreviewCut, samePublishedBundle,
   selectExportPreview, writeExportBundle, type ExportOptions, type PublishedBundle
 } from './exportBundle'
-import { exportTargetId } from './gameExport'
+import { bundleProfile, exportTargetId } from './gameExport'
 import { sentFinish } from './exportFinish'
 import { exportRigFields } from './exportRig'
 import { asInt, asRecord } from './json'
@@ -133,6 +133,13 @@ export async function bundleExportedAs(stage: StageStore, version: number, newes
   return sent
 }
 
+/** A prop has one bundle: after it went to another game, the picked game can have the same version again. */
+async function sentElsewhere(asset: AssetHandle, selected?: string | null): Promise<boolean> {
+  if (selected === undefined || asset.meta.kind !== 'prop') return false
+  const published = await readPublishedBundle(asset)
+  return published?.exportJson.profile?.gameId !== (await bundleProfile(asset, selected))?.gameId
+}
+
 /**
  * 게임에 보내기: the whole asset at its newest confirmed version of the export stage becomes the next bundle version.
  * `version` is the confirmed version the person saw; a newer one confirmed meanwhile, or one already sent, is refused.
@@ -150,7 +157,7 @@ export async function sendToGame(lib: Library, assetId: string, version: number,
     }
     if ((options?.expectedVersions === undefined && !await exportTargetId(asset, options?.exportGameId)) || asset.meta.method !== 'pixel' || asset.meta.kind !== 'character') {
       const sent = await bundleExportedAs(stage, version, true)
-      if (sent !== null) throw new Error(alreadySent(version, sent))
+      if (sent !== null && !await sentElsewhere(asset, options?.exportGameId)) throw new Error(alreadySent(version, sent))
     }
     const { exportJson, olderSourceMotions } = await writeExportBundle(lib, assetId, options, version)
     return { version, exportVersion: exportJson.exportVersion, ...(olderSourceMotions.length ? { olderSourceMotions } : {}) }
@@ -392,13 +399,15 @@ export async function assetRoomWarning(asset: AssetHandle, gameId = asset.meta.p
 }
 
 /** The bundle last published in `exports/<assetId>/`, or null when the asset was never sent. */
-export async function lastExport(lib: Library, assetId: string): Promise<{ exportVersion: number; at: string } | null> {
+export async function lastExport(lib: Library, assetId: string): Promise<{ exportVersion: number; at: string; gameId?: string } | null> {
   // W96: a door set has no bundle of its own; every one of its sends publishes the 「위 닫힘」 cell.
   const own = join(libraryPaths.export(lib.root, assetId), 'export.json')
   const path = await exists(own) ? own : join(libraryPaths.export(lib.root, doorCellId(assetId, 'up', 'closed')), 'export.json')
   if (!(await exists(path))) return null
+  const { exportVersion, profile } = asRecord(await readJson(path), 'export.json')
   return {
-    exportVersion: asInt(asRecord(await readJson(path), 'export.json').exportVersion, 'exportVersion', 1),
+    exportVersion: asInt(exportVersion, 'exportVersion', 1),
+    ...(profile ? { gameId: String(asRecord(profile, 'profile').gameId) } : {}),
     at: (await stat(path)).mtime.toISOString()
   }
 }

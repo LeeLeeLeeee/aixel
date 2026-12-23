@@ -25,6 +25,7 @@ import { TilesetRebuildCard } from './kinds/TilesetRebuildCard'
 import { TilePaletteDialog } from './kinds/TilePaletteDialog'
 import { PropCanvasCard } from './kinds/PropCanvasCard'
 import { lastSentText, SENT_SUCCESS, sendCount, type AssetGameInfo } from '../../shared/api'
+import { rememberSentGame, useSendGame } from './useSendGameName'
 import { OpenFolderButton, SentNext } from '../common/SentNext'
 import { EffectSendDialog, EffectSendNext, EffectSendTodo } from '../effects/EffectSendDialog'
 import { AGY_ONE_DIRECTION, calculatesItemPoses, cleanCellSpans, type CleanupOverrides, type OverlapCell, type RunResult, type RunLog, type RunRigSnapshot, type RunTask, type RunView, type TilePaletteChoice, type WallTone } from '../../shared/runs'
@@ -1037,6 +1038,9 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const layeredEffect = stage.kindPanel?.layered?.kind === 'effect'
   const onEditor = stage.def.editable && !layeredEffect ? () => p.onEditor(stage.def.id, graph.method) : null
   const editLabel = traits.mannequin ? '모형 맞추기' : scene && traits.sceneModel ? '3D 모델 편집' : '직접 고치기'
+  // A prop has one bundle, listed by the game it names: picking another game makes the sent version sendable again.
+  const sendGame = useSendGame(root, assetId)
+  const propToOther = graph.kind === 'prop' && !!game?.exported?.gameId && (sendGame.gameId ?? sendGame.own) !== game.exported.gameId
   // 흠 14: a refused send is said as an error on the send card, not in the line under the title.
   const [sendError, setSendError] = useState<{ version: number; text: string } | null>(null)
   const sendToGame = async (): Promise<void> => {
@@ -1059,9 +1063,10 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       return
     }
     await once(async () => {
-      const r = await window.aixelExport.sendToGame({ root, assetId }, sendable.version)
+      const r = await window.aixelExport.sendToGame({ root, assetId }, sendable.version, graph.kind === 'prop' ? sendGame.gameId : undefined)
       setSendError(r.ok ? null : { version: sendable.version, text: `게임에 보내지 못했습니다. ${r.error}` })
       if (r.ok) {
+        if (graph.kind === 'prop') rememberSentGame(root, assetId, sendGame.gameId)
         p.setMessage(r.message)
         p.onGraphChanged()
       }
@@ -2227,7 +2232,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     else if (needsConfirm) command = { id: 'confirm', label: confirmLabel(stage, next), run: () => void confirm(),
       disabledWhy: busyWhy ?? stage.confirmWhyWithoutBodyRun ?? stage.confirmWhy ?? (stage.confirmReason && !confirmReason.trim() ? '확정 까닭 필요' : null) }
     else if (sendable && graph.pngOnly) command = { id: 'send', label: 'PNG 내보내기', run: () => void sendToGame(), disabledWhy: busyWhy }
-    else if (sendable && !sendable.exportVersion) command = { id: 'send', label: '게임에 보내기', run: () => void sendToGame(),
+    else if (sendable && (!sendable.exportVersion || propToOther)) command = { id: 'send', label: '게임에 보내기', run: () => void sendToGame(),
       disabledWhy: busyWhy ?? stage.sendWhy ?? gameError ?? (game ? null : '내보내기 상태를 읽는 중입니다…') }
     else if (sendable?.exportVersion) command = { id: 'sent', label: '보냄', run: () => {}, disabledWhy: SENT_SUCCESS }
     else if (stage.state === 'confirmed' && following && !scenePlayer) command = { id: 'next', label: '다음 단계로', run: () => p.onStage(following.def.id) }
@@ -2260,6 +2265,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       viewMenu: p.onClassic ? [{ id: 'classic', label: '단계 화면', run: () => p.onClassic?.(stage.def.id) }] : undefined
     }
     const propSize = kindPanel?.panel === 'prop' ? stages.find(({ propCanvas }) => !!propCanvas)?.propCanvas?.size : undefined
+    const gamePicker = graph.kind === 'prop' && sendable && !graph.pngOnly && sendGame.others ? sendGame.picker(p.busy, () => setSendError(null)) : null
     const plainBar = <>{onEditor && !propLayers && <button type="button" className="ws-btn" disabled={p.busy || !!editWhy}
             onClick={() => openEditor()}>{paintRefine ? '2D 편집기 열기' : editLabel}</button>}
             {(kindFinish || propLayers || stage.propCanvas || stage.methodScript) && !paintRefine && upstreamShown && internalUpstream && <>
@@ -2268,12 +2274,13 @@ export function StageBody(p: BodyProps): React.JSX.Element {
               {!stage.methodScript && <button type="button" className="ws-btn" disabled={p.busy || !!stage.heldWhy}
                 onClick={() => void choose(internalUpstream.stageId, 'restart')}>새 판에서 다시</button>}
             </>}
-            {waiting && !paintRefine && <button type="button" className="ws-btn" disabled={p.busy} onClick={() => void discard()}>버리기</button>}</>
+            {waiting && !paintRefine && <button type="button" className="ws-btn" disabled={p.busy} onClick={() => void discard()}>버리기</button>}
+            {gamePicker}</>
     const plainCanvas = <div className="f3-stage-canvas">{propLayers ? <LayersStage target={target} stage={stage} view={propLayers}
             seenHash={draftHash ?? null} busy={p.busy} onApply={(reply) => p.applyStage(reply, stage.def.id)}
             onEditPaint={openEditor} onEditBase={() => openEditor()} /> : picture}</div>
     const content = kindPanel && (finishValue?.kind === 'item' || finishValue?.kind === 'prop') && size && shownPreview && !waiting && !upstreamShown
-      ? <KindWorkspace key={stage.def.id} {...frame}
+      ? <KindWorkspace key={stage.def.id} {...frame} bar={gamePicker}
         target={target} finish={finishValue} view={kindPanel} size={size} src={shownPreview} edit={workspaceFinishEditing}
         legacyAnchor={itemAnchor.point}
         propSize={propSize} onSize={propSize ? () => {
@@ -2291,7 +2298,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     return <>
       {content}
       {layeredSend !== null && <LayeredSendDialog root={root} assetId={assetId} title={p.assetName} version={layeredSend}
-        defaultGameId={game?.gameId} onClose={() => setLayeredSend(null)} onSent={(message) => {
+        defaultGameId={sendGame.gameId ?? game?.gameId} onClose={() => setLayeredSend(null)} onSent={(message, gameId) => {
+          rememberSentGame(root, assetId, gameId === sendGame.own ? null : gameId)
           p.setMessage(message)
           p.onGraphChanged()
         }} />}
@@ -2334,7 +2342,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     <div ref={stagePage} className="app" data-method={graph.method}>
       {paletteDialog}
       {layeredSend !== null ? <LayeredSendDialog root={root} assetId={assetId} title={p.assetName} version={layeredSend}
-        defaultGameId={game?.gameId} onClose={() => setLayeredSend(null)} onSent={(message) => {
+        defaultGameId={sendGame.gameId ?? game?.gameId} onClose={() => setLayeredSend(null)} onSent={(message, gameId) => {
+          rememberSentGame(root, assetId, gameId === sendGame.own ? null : gameId)
           p.setMessage(message)
           p.onGraphChanged()
         }} /> : null}

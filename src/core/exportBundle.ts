@@ -16,7 +16,7 @@ import { hashJson, sha256 } from './hash'
 import { asInt, asRecord, asString } from './json'
 import { kindExporter } from './kinds/export'
 import { publishDoorSet } from './kinds/doorExport'
-import { checkedGameId, exportTargetId, gameExportDir, publishedGameDir } from './gameExport'
+import { bundleProfile, checkedGameId, exportTargetId, gameExportDir, publishedGameDir } from './gameExport'
 import { readCharacterSpec, readSavedCharacterSpec } from './stages/character'
 import { libraryPaths, readProfile, type Library } from './library'
 import { getMethod, type MethodExport } from './method'
@@ -884,7 +884,7 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
       name: asset.meta.name,
       motions,
       files: hashes,
-      profile: asset.meta.profile,
+      profile: await bundleProfile(asset, options?.exportGameId),
       ...(target && { targetProfile: selection?.expectedVersions.targetProfile, sourceCamera: selection?.expectedVersions.sourceCamera, targetCamera: selection?.expectedVersions.targetCamera }),
       ...(selection?.expectedVersions.creationHeight && { creationHeight: selection.expectedVersions.creationHeight }),
       // M14b: the 「마무리」 the pictures went out with; absent when off (as every bundle before it).

@@ -133,6 +133,8 @@ export interface AssetGameInfo {
   exported: {
     exportVersion: number
     at: string
+    /** The game the bundle names; absent when it names none. A character sent to a picked game has its own bundle instead. */
+    gameId?: string
     /** W65: a character's last bundle, part by part (기준 그림, then each motion) with the 판 it carried. */
     parts?: { label: string; version: number }[]
     /** W65: motions with a confirmed 판 the last bundle does not carry (confirmed after it, or never sent). */

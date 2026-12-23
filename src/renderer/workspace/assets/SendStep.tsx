@@ -9,7 +9,7 @@ import type { AssetFinishView } from '../../../shared/stages'
 import { CharacterStageFrame } from '../../stage/CharacterStageFrame'
 import { FinishSetting } from '../../stage/FinishSetting'
 import { OldMotionsAsk, OmittedMotionsAsk } from '../../stage/OldMotionsAsk'
-import { useSendGame } from '../../stage/useSendGameName'
+import { rememberSentGame, useSendGame } from '../../stage/useSendGameName'
 import { useSendOnce } from '../../stage/useSendOnce'
 import { blockerLabel, compareFacts, sendActionKind, sentBlocker, sourceLabel, type SendAttempt } from '../../stage/tasks/SendTask'
 import { TaskCompareBar, TaskPicture, taskCompareLine, useTaskCompare, useTaskDiff } from '../../stage/tasks/TaskCompare'
@@ -167,8 +167,10 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
       setDeliveryError(null)
       setDelivered(false)
       const result = await window.aixelExport.sendToGame({ root, assetId }, baseVersion, gameId, expectedVersions, approved && !!ask?.omittedPriorMotions?.length).catch(failed)
-      if (result.ok) setAttempt({ kind: 'sent', exportVersion: result.exportVersion })
-      else if (result.error.startsWith(EXPORT_PLAN_CHANGED)) setAttempt({ kind: 'changed', error: result.error })
+      if (result.ok) {
+        rememberSentGame(root, assetId, gameId)
+        setAttempt({ kind: 'sent', exportVersion: result.exportVersion })
+      } else if (result.error.startsWith(EXPORT_PLAN_CHANGED)) setAttempt({ kind: 'changed', error: result.error })
       else if (result.error === EXPORT_MARKS_RECOVERY_FAILED) setAttempt({ kind: 'records-pending', error: result.error })
       else setAttempt({ kind: 'failed', previousExport: recent, error: result.error })
       await reload()
