@@ -1,4 +1,4 @@
-import { useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type PointerEvent, type RefObject } from 'react'
 import type { PaintPoint, PaintRect, PaintScriptPanel } from '../../shared/paint'
 import type { MethodRunTask } from '../../shared/runs'
 import type { StageView } from '../../shared/stages'
@@ -11,6 +11,17 @@ type Props = {
   inputLabel: string
   busy: boolean
   onSend(task: MethodRunTask, version: number): void
+  /** Filled while the card is open: runs with what is set on it, for the screen's own 「실행」. */
+  submit?: RefObject<(() => void) | null>
+}
+
+/** The run of the newest input version with nothing changed on the card. */
+export function defaultPaintRun(inputs: Props['inputs']): { task: MethodRunTask; version: number } | null {
+  const input = inputs.at(-1)
+  const panel = paintPanel(input?.panel)
+  if (!input || !panel) return null
+  return { version: input.version, task: { kind: 'method', payload: panel.kind === 'paint-background'
+    ? { mode: 'auto', erase: [], keep: [] } : { destination: panel.destination, layout: panel.layout } } }
 }
 
 function paintPanel(value: unknown): PaintScriptPanel | null {
@@ -19,7 +30,7 @@ function paintPanel(value: unknown): PaintScriptPanel | null {
   return null
 }
 
-export function PaintScriptCard({ inputs, inputLabel, busy, onSend }: Props): React.JSX.Element {
+export function PaintScriptCard({ inputs, inputLabel, busy, onSend, submit }: Props): React.JSX.Element {
   const [version, setVersion] = useState(0)
   const input = inputs.find((row) => row.version === version) ?? inputs.at(-1)
   const panel = paintPanel(input?.panel)
@@ -37,14 +48,19 @@ export function PaintScriptCard({ inputs, inputLabel, busy, onSend }: Props): Re
         </select>
       </label>
       {input && panel?.kind === 'paint-background' ?
-        <BackgroundFields key={input.version} canvas={panel.canvas} preview={input.preview} busy={busy} run={run} /> :
-        input && panel?.kind === 'paint-fit' ? <FitFields key={input.version} panel={panel} preview={input.preview} busy={busy} run={run} /> :
+        <BackgroundFields key={input.version} canvas={panel.canvas} preview={input.preview} busy={busy} run={run} submit={submit} /> :
+        input && panel?.kind === 'paint-fit' ? <FitFields key={input.version} panel={panel} preview={input.preview} busy={busy} run={run} submit={submit} /> :
           <Submit why={inputs.length ? '입력 그림 없음' : '입력 판 확정 필요'} />}
     </section>
   )
 }
 
-function Submit({ why, action }: { why: string | null; action?: () => void }): React.JSX.Element {
+function Submit({ why, action, submit }: { why: string | null; action?: () => void; submit?: Props['submit'] }): React.JSX.Element {
+  useEffect(() => {
+    if (!submit) return
+    submit.current = () => { if (!why) action?.() }
+    return () => { submit.current = null }
+  })
   return (
     <>
       <button type="button" className="btn btn-sm" disabled={!!why} onClick={action}>실행</button>
@@ -53,7 +69,8 @@ function Submit({ why, action }: { why: string | null; action?: () => void }): R
   )
 }
 
-function BackgroundFields({ canvas, preview, busy, run }: {
+function BackgroundFields({ canvas, preview, busy, run, submit }: {
+  submit: Props['submit']
   canvas: { width: number; height: number }
   preview: string | null
   busy: boolean
@@ -100,7 +117,7 @@ function BackgroundFields({ canvas, preview, busy, run }: {
         </div>}
         <p className="hint">지울 곳 {points.filter((point) => point.tool === 'erase').length} · 남길 곳 {points.filter((point) => point.tool === 'keep').length}</p>
       </fieldset>
-      <Submit why={busy ? '보내는 중' : null} action={() => run({
+      <Submit submit={submit} why={busy ? '보내는 중' : null} action={() => run({
         mode, erase: points.filter((point) => point.tool === 'erase'), keep: points.filter((point) => point.tool === 'keep')
       })} />
     </>
@@ -110,7 +127,8 @@ function BackgroundFields({ canvas, preview, busy, run }: {
 type FitDraft = Pick<Extract<PaintScriptPanel, { kind: 'paint-fit' }>, 'destination' | 'layout'>
 type FitHandle = 'image' | 'size' | 'anchor' | 'light' | 'collision' | 'left' | 'right' | 'top' | 'bottom'
 
-function FitFields({ panel, preview, busy, run }: {
+function FitFields({ panel, preview, busy, run, submit }: {
+  submit: Props['submit']
   panel: Extract<PaintScriptPanel, { kind: 'paint-fit' }>
   preview: string | null
   busy: boolean
@@ -261,6 +279,6 @@ function FitFields({ panel, preview, busy, run }: {
         setUndo((history) => [...history, draft]); setDraft(initial); setDragWhy(null)
       }}>기본 배치로</button>
     </div>
-    <Submit why={submitWhy} action={() => run({ destination, layout })} />
+    <Submit submit={submit} why={submitWhy} action={() => run({ destination, layout })} />
   </>
 }
