@@ -189,11 +189,9 @@ export interface DoorSettings {
   tileSize: number
   /** A 「상자 안」 wall set of this library (input slot `wall`: its confirmed 05 version). */
   wall: string
-  /**
-   * The door leaf: a material asset of this library (input slot `material`), taken as 01's 시안 without an AI run. Words
-   * are not taken: a new wall version restarts 01, which must not draw the leaf again.
-   */
+  /** A confirmed material (input slot `material`), or an empty ID when drawn from leafWords. */
   leaf: string
+  leafWords?: string
   /** Closed and open always, then locked when chosen: in `DOOR_STATES` order, the atlas's columns. */
   states: DoorState[]
   /** prop.json `exitSet` of every frame. */
@@ -665,7 +663,10 @@ export function doorSettingsProblem(door: DoorSettings): string | null {
   if (!whole(door.tileSize, 8, 64)) return TILE_SIZE_TEXT
   if (door.view === 'quarter' && door.tileSize % 2) return '쿼터뷰 문틀 벌의 한 칸은 짝수여야 합니다.'
   if (typeof door.wall !== 'string' || !door.wall) return '상자 안 벽 세트를 골라 주세요.'
-  if (typeof door.leaf !== 'string' || !door.leaf) return '문짝 재질 에셋을 골라 주세요.'
+  if (door.leafWords !== undefined && typeof door.leafWords !== 'string') return '문짝 재질 설명을 다시 적어 주세요.'
+  if (typeof door.leaf !== 'string' || (!door.leaf && !door.leafWords?.trim())) return '문짝 재질을 고르거나 설명을 적어 주세요.'
+  if (door.leaf && door.leafWords?.trim()) return '문짝 재질과 설명 중 하나를 골라 주세요.'
+  if (door.leafWords && door.leafWords.length > 200) return '문짝 재질 설명은 200자까지 적을 수 있습니다.'
   const states = DOOR_STATES.filter((state) => door.states.includes(state))
   if (states.length !== door.states.length || !door.states.every((state, i) => state === states[i]) ||
       states[0] !== 'closed' || states[1] !== 'open') return '닫힘과 열림은 꼭 만들고, 잠김은 고를 수 있습니다.'

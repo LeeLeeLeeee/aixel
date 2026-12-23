@@ -57,7 +57,7 @@ def run(folder, spec, args, review, *, skips=None):
         return checks, {}
     doors = box_door.from_atlas(source, size, states)
     rows = [check(row["id"], box_door.LABELS[row["id"]], row["ok"], row["detail"], "맞음" if row["ok"] else "다름", level="block")
-            for row in box_door.checks(doors, pieces, floor)]
+            for row in box_door.checks(doors, pieces, floor, bounded=bool(settings.get("directArt")))]
     checks.extend(skips.keep(rows))
     review("room.png", ROOM_LABEL, rooms(doors, pieces, floor, states, size, actor))
     return checks, {}
@@ -96,7 +96,7 @@ def run_quarter(folder, spec, args, review, *, skips=None):
         return checks, {}
     doors = quarter.from_atlas(source, size, states)
     rows = [check(row["id"], quarter.LABELS[row["id"]], row["ok"], row["detail"], "맞음" if row["ok"] else "다름", level="block")
-            for row in quarter.checks(doors, walls, size, floor)]
+            for row in quarter.checks(doors, walls, size, floor, bounded=bool(settings.get("directArt")))]
     checks.extend(skips.keep(rows))
     review("room.png", ROOM_LABEL, quarter.review(walls, doors, size, floor, actor))
     return checks, {}

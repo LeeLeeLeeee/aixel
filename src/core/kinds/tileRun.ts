@@ -76,12 +76,12 @@ export function tileStageSpec(settings: TileKindSettings, edge?: TileEdgeRun | n
     return { kind: 'tileset', tileset: { tileSize, view, layout, variantPatch: layout === 47, ...lowerSpec(settings), ...(edge && layout === 16 && { edge: tileEdgeSpec(edge) }) } }
   }
   if (settings.kind === 'door') {
-    const { view, tileSize, states } = settings.door
-    return { kind: 'door', door: { view, tileSize, states } }
+    const { view, tileSize, states, leafWords } = settings.door
+    return { kind: 'door', door: { view, tileSize, states, ...(leafWords && { directArt: true as const }) } }
   }
   if (isBoxWall(settings.wall)) {
-    const { view, shape, tileSize } = settings.wall
-    return { kind: 'wall', wall: { view, shape, tileSize, ...(view === 'quarter' && { variants: settings.wall.variants ?? BOX_WALL_VARIANTS }) } }
+    const { view, shape, tileSize, material } = settings.wall
+    return { kind: 'wall', wall: { view, shape, tileSize, ...(material.source === 'words' && { directArt: true as const }), ...(view === 'quarter' && { variants: settings.wall.variants ?? BOX_WALL_VARIANTS }) } }
   }
   const { actor: _actor, ...wall } = settings.wall
   return { kind: 'wall', wall }

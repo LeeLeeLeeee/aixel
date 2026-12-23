@@ -290,11 +290,14 @@ class WallColours:
                 return self.common[key]
         return np.zeros(3, np.uint8)
 
-    def mean(self, role, bank):
-        """Mean brightness of the straight piece `role` of `bank` over every variant: what its frame's leaf stands apart from."""
+    def mean_colour(self, role, bank):
+        """Mean colour of the straight piece `role` of `bank` over every variant: what its frame's leaf stands apart from."""
         count = wall_count(self.atlas, self.size)
         tiles = [wall_piece(self.atlas, self.size, role, bank, variant) for variant in range(count)]
-        return float(np.mean([(tile[tile[..., 3] == 255, :3] @ box.LUMA).mean() for tile in tiles]))
+        return np.mean([tile[tile[..., 3] == 255, :3].mean(axis=0) for tile in tiles], axis=0)
+
+    def mean(self, role, bank):
+        return box_door.luma(self.mean_colour(role, bank))
 
 
 def lighting(atlas, size, floor=None):
@@ -311,7 +314,7 @@ def lighting(atlas, size, floor=None):
     return {"leaf": gain, "line": line, "walls": walls, "floor": ground, "colours": colours}
 
 
-def frame(atlas, size, leaf, side, bank, state, light):
+def frame(atlas, size, leaf, side, bank, state, light, bounded=False):
     """One door frame, RGBA T × 2T. `atlas` is the wall set's finished walls.png, `leaf` the door leaf's material
     sample (`box_door.leaf_sample`) or None, `light` the set's `lighting`."""
     role = ROLE_OF[side]
@@ -334,12 +337,14 @@ def frame(atlas, size, leaf, side, bank, state, light):
     if state != "open" and leaf is not None:
         mask = part["leaf"]
         texel = leaf[door.depth[mask] % len(leaf), (door.along[mask] * 2 + door.cap[mask]) % leaf.shape[1], :3]
-        lit = box.scaled(texel.astype(float), door.gain[mask])
-        target = light["leaf"] * light["walls"][side, bank]
-        # Pixels held at white take no more light, so the rest are raised again until the leaf's mean is the target.
-        for _ in range(4):
-            lit = box.scaled(lit, np.full(len(lit), target / max(float((np.clip(lit, 0, 255) @ box.LUMA).mean()), 1)))
-        out[mask, :3] = np.clip(box.half_up(lit), 0, 255)
+        if not bounded:
+            lit = box.scaled(texel.astype(float), door.gain[mask])
+            target = light["leaf"] * light["walls"][side, bank]
+            # Pixels held at white take no more light, so raise the others again to reach the mean.
+            for _ in range(4):
+                lit = box.scaled(lit, np.full(len(lit), target / max(float((np.clip(lit, 0, 255) @ box.LUMA).mean()), 1)))
+            texel = np.clip(box.half_up(lit), 0, 255)
+        out[mask, :3] = texel
     # The plate takes whichever of the lit line and the wall's foot stands further from the leaf, the hole the other.
     leaf_light = mean_light(out, part["leaf"] & ~part["lock"] & ~part["hole"])
     plate, hole = (foot, bright) if abs(box_door.luma(foot) - leaf_light) > abs(box_door.luma(bright) - leaf_light) else (bright, foot)
@@ -350,10 +355,15 @@ def frame(atlas, size, leaf, side, bank, state, light):
     return out
 
 
-def compose(atlas, leaf, size, states=STATES, floor=None):
+def compose(atlas, leaf, size, states=STATES, floor=None, *, leaf_colors=None):
     """{(side, bank): {state: frame}} for every frame and the given states."""
     light = lighting(atlas, size, floor)
-    return {key: {state: frame(atlas, size, leaf, *key, state, light) for state in states} for key in FRAMES}
+    if not leaf_colors or leaf is None:
+        return {key: {state: frame(atlas, size, leaf, *key, state, light) for state in states} for key in FRAMES}
+    shades = box_door.leaf_shades(leaf, leaf_colors)
+    split = np.median(list(light["walls"].values()))
+    return {key: {state: frame(atlas, size, shades[int(light["walls"][key] > split)], *key, state, light, bounded=True)
+                  for state in states} for key in FRAMES}
 
 
 def to_atlas(doors, states=STATES):
@@ -412,7 +422,7 @@ def mean_light(picture, mask):
     return float((picture[mask, :3].astype(float) @ box.LUMA).mean()) if mask.any() else 0.
 
 
-def checks(doors, atlas, size, floor=None):
+def checks(doors, atlas, size, floor=None, *, bounded=False):
     """05's rows on the finished frames, as `box_door.checks` reads a top-down set: the ends meet the wall, the closed
     leaves keep the walls' order of light and stand apart from wall and floor, an open door's lit lines stand above
     its passage and the floor, and the states differ only in the opening."""
@@ -426,7 +436,7 @@ def checks(doors, atlas, size, floor=None):
     ground = box_door.floor_light(floor, size)
     walls = {key: colours.mean(ROLE_OF[key[0]], key[1]) for key in doors}
     leaves = {key: mean_light(frames["closed"], regions(*key, size, "closed")["leaf"]) for key, frames in doors.items() if "closed" in frames}
-    if len(leaves) == len(FRAMES):
+    if not bounded and len(leaves) == len(FRAMES):
         share = {key: leaves[key] / max(walls[key], 1) for key in leaves}
         spread = max(share.values()) / max(min(share.values()), 1e-6)
         tie = 1 + box_door.RULES["checks"]["spread"]
@@ -438,10 +448,15 @@ def checks(doors, atlas, size, floor=None):
             + f" · 벽 대비 차이 {(spread - 1) * 100:.0f}% (최대 {box_door.RULES['checks']['spread'] * 100:.0f}%)"
             + (" · 순서가 바뀐 문 " + box.named(flipped) if flipped else "")})
     if leaves:
-        need = box_door.RULES["checks"]["leafApart"]
-        gaps = {key: min(abs(value - walls[key]), abs(value - ground)) for key, value in leaves.items()}
-        rows.append({"id": "doorLeaf", "ok": min(gaps.values()) >= need, "detail": f"닫힌 문짝과 벽·바닥(바닥 {ground:.0f}) 밝기 차 "
-                     + ", ".join(f"{frame_name(*key)} {gaps[key]:.0f}" for key in leaves) + f" (최소 {need})"})
+        if bounded:
+            floor_rgb = box.floor_tile(floor, size)[..., :3].mean(axis=(0, 1))
+            need = box.SYNTHESIS["checks"]["floor"]
+            gaps = {key: box_door.leaf_contrast(doors[key]["closed"][regions(*key, size, "closed")["leaf"], :3].mean(axis=0),
+                                               colours.mean_colour(ROLE_OF[key[0]], key[1]), floor_rgb) for key in leaves}
+        else:
+            need = box_door.RULES["checks"]["leafApart"]
+            gaps = {key: min(abs(value - walls[key]), abs(value - ground)) for key, value in leaves.items()}
+        rows.append(box_door.leaf_check({frame_name(*key): val for key, val in gaps.items()}, need, bounded))
     lines = {}
     for key, frames in doors.items():
         if "open" not in frames:

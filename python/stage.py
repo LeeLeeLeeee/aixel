@@ -573,15 +573,16 @@ def box_door_pixelize(source, spec, run_dir):
     if not wall_file.exists():
         raise StageFailure("design", "벽 세트 그림이 없습니다.", "wall.png 없음", "문틀은 벽 세트에 맞춰 그립니다.",
                            "디자인 단계에서 벽 세트를 다시 골라 주세요.")
-    leaf = box_door.leaf_sample(source, door["tileSize"])
+    leaf = box_door.leaf_sample(source, door["tileSize"], tone=not door.get("directArt"))
+    leaf_colors = (spec["palette"] or suggested_palette(source, spec["maxColors"])) if door.get("directArt") else None
     floor = pixel.load_rgba(run_dir / "floor.png") if (run_dir / "floor.png").exists() else None
     if door["view"] == "quarter":
         import quarter_box_door
-        doors = quarter_box_door.compose(pixel.load_rgba(wall_file), leaf, door["tileSize"], door["states"], floor)
+        doors = quarter_box_door.compose(pixel.load_rgba(wall_file), leaf, door["tileSize"], door["states"], floor, leaf_colors=leaf_colors)
         image = np.ascontiguousarray(quarter_box_door.to_atlas(doors, door["states"]))
         return image, spec["palette"] or suggested_palette(image, spec["maxColors"])
     pieces = box_wall.from_atlas(pixel.load_rgba(wall_file), door["tileSize"])
-    image = np.ascontiguousarray(box_door.atlas(box_door.compose(pieces, leaf, door["states"], floor), door["states"]))
+    image = np.ascontiguousarray(box_door.atlas(box_door.compose(pieces, leaf, door["states"], floor, leaf_colors=leaf_colors), door["states"]))
     return image, spec["palette"] or suggested_palette(image, spec["maxColors"])
 
 
@@ -598,11 +599,11 @@ def box_door_notices(image, spec, run_dir):
     if door["view"] == "quarter":
         import quarter_box_door
         rows = quarter_box_door.checks(quarter_box_door.from_atlas(image, door["tileSize"], door["states"]),
-                                       pixel.load_rgba(wall_file), door["tileSize"], floor)
+                                       pixel.load_rgba(wall_file), door["tileSize"], floor, bounded=bool(door.get("directArt")))
         labels = quarter_box_door.LABELS
     else:
         pieces = box_wall.from_atlas(pixel.load_rgba(wall_file), door["tileSize"])
-        rows = box_door.checks(box_door.from_atlas(image, door["tileSize"], door["states"]), pieces, floor)
+        rows = box_door.checks(box_door.from_atlas(image, door["tileSize"], door["states"]), pieces, floor, bounded=bool(door.get("directArt")))
         labels = box_door.LABELS
     return [check(row["id"], labels[row["id"]], row["ok"], row["detail"], "맞음" if row["ok"] else "다름") for row in rows]
 
@@ -1133,7 +1134,8 @@ def main(run_dir):
                         and source.shape[:2] == (spec["height"], spec["width"]) and (count or np.all(source[..., 3] == 255)))
             size = wall["tileSize"] if composed else None
             floor = pixel.load_rgba(run_dir / "floor.png") if composed and spec.get("boxFloor") else None
-            image = box_to_palette(source, colors, size, floor, material, count, spec.get("boxMaterialScale"))
+            image = box_to_palette(source, colors, size, floor, material, count, spec.get("boxMaterialScale"),
+                                   readable=bool(wall and wall.get("directArt")))
         else:
             image = pixel.to_palette(source, colors)
         if protected is not None:

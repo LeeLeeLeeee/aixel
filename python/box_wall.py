@@ -453,19 +453,20 @@ def palette_ramp(light, wanted, limits):
     return anchors
 
 
-def fit_slope(sample, colors, low, high, anchor):
+def fit_slope(sample, colors, low, high, anchor, *, shades=False):
     """Try to fit the face's mean brightness while keeping its material colours and their pattern."""
-    from pixel import to_palette
+    from pixel import rgbs, to_palette
 
     wanted = float((sample[..., :3] @ LUMA).mean())
     if len(colors) < 2 or wanted <= 0:
         return None
+    palette = rgbs(colors) if shades else None
     best = None
     for gain in np.geomspace(.625, 1.6, 17) * anchor / wanted:
         adjusted = sample.copy()
         adjusted[..., :3] = half_up(scaled(sample[..., :3], gain))
-        output = to_palette(adjusted, colors)
-        light = output[..., :3] @ LUMA
+        rgb = shade_levels(adjusted[..., :3], palette) if shades else to_palette(adjusted, colors)[..., :3]
+        light = rgb @ LUMA
         means = light.mean(axis=1)
         if np.any(means <= 0) or np.any(means + TIE < low) or np.any(means > high + TIE):
             continue
@@ -499,6 +500,68 @@ def line_palette(palette, reference):
     return same_hue, line
 
 
+def shade_family(palette, material, *, adjacent=False):
+    """Select one palette family from the material as a whole. Neutral colors can extend either end of a ramp."""
+    reference = material.mean(axis=(0, 1))
+    hue, saturation, _ = hsv(palette).T
+    ref_hue, ref_sat, _ = hsv(reference)
+    neutral = np.ptp(palette.astype(float), axis=1) <= 10
+    related = abs(hue_delta(ref_hue, hue)) <= (58 if adjacent else 38)
+    if np.ptp(reference) <= 5:
+        related = saturation <= (.24 if adjacent else .18)
+    family = neutral | (related & (saturation <= max(.22, ref_sat + .14)))
+    if not family.any():
+        family[np.argmin(abs(hue_delta(ref_hue, hue)) / 180 + abs(saturation - ref_sat))] = True
+    return family
+
+
+def shade_levels(rgb, palette):
+    """Map a whole face by brightness so levels can merge without reversing order or changing hue."""
+    light = palette @ LUMA
+    slots = abs((rgb @ LUMA)[..., None] - light).argmin(axis=-1)
+    return palette[slots]
+
+
+def readable_shades(samples, finished, palette, family, neighbors):
+    """Keep three ordered surface tones when palette fitting would flatten a face."""
+    if all(shade_count(sample) >= 3 for sample in finished):
+        return None
+    lights = [sample @ LUMA for sample in samples]
+    cuts = np.quantile(np.concatenate(lights), [.20, .62])
+    if any(len(np.unique(np.digitize(light, cuts))) < 3 for light in lights):
+        lower = max(np.unique(light)[0] for light in lights)
+        upper = min(np.unique(light)[-1] for light in lights)
+        choices = np.unique(np.concatenate(lights))
+        pair = next((pair for pair in itertools.combinations(choices[(choices > lower) & (choices <= upper)], 2)
+                     if all(len(np.unique(np.digitize(light, pair))) == 3 for light in lights)), None)
+        if pair is None:
+            return None
+        cuts = pair
+    values = np.concatenate(lights)
+    targets = [np.mean(values[np.digitize(values, cuts) == i]) for i in range(3)]
+    ceiling = max(np.max(sample @ LUMA) for sample in finished)
+    levels = palette @ LUMA
+    order = np.argsort(levels)
+    # Extend into nearby shades before lifting the face, and keep stronger shifts as a last resort.
+    dark = levels <= ceiling + TIE
+    for allowed in (family & dark, neighbors & dark, neighbors, np.ones(len(palette), bool)):
+        slots = order[allowed[order]]
+        lights = levels[slots]
+        first = np.r_[True, np.diff(lights) > TIE] if len(slots) else []
+        slots = slots[first]
+        if len(slots) >= 3:
+            break
+    else:
+        return None
+    ramp = min(itertools.combinations(slots, 3), key=lambda row: sum(
+        abs(levels[index] - desired) for index, desired in zip(row, targets)))
+    return cuts, palette[list(ramp)]
+
+
+def shade_count(pixels):
+    return len(np.unique(pixels, axis=0))
+
+
 def palette_foot(light, lights, line, raw_foot, floor, size):
     limits = SYNTHESIS["checks"]
     ground = ground_colour(floor, size)
@@ -512,11 +575,12 @@ def palette_foot(light, lights, line, raw_foot, floor, size):
     return line(raw_foot, dark, light.argmin())
 
 
-def palette_pieces(source, mapped, size, colors, floor, material=None, *, material_scale=None):
+def palette_pieces(source, mapped, size, colors, floor, material=None, *, material_scale=None, readable=False):
     """Keep ordinary quantization where it holds, and draw the rules' lines in the palette."""
     from pixel import rgbs, to_palette
 
     pieces, drawn = from_atlas(source, size), from_atlas(mapped, size)
+    original_colors = colors
     palette = rgbs(colors)
     light = palette @ LUMA
     limits = SYNTHESIS["checks"]
@@ -532,19 +596,44 @@ def palette_pieces(source, mapped, size, colors, floor, material=None, *, materi
     else:
         # Older inputs without the original material still have the drawn line colours.
         reference = raw_foot if raw_foot.max() - raw_foot.min() > 1 else raw_lip
+    slope = slice(lip.stop, foot.start)
+    maps = {role: face_map(role, size) for role in ROLES}
+    coherent = False
+    wanted = straight_lights(pieces, size, slope).mean(axis=0)
+    if readable and material is not None and material_scale is not None:
+        keep = shade_family(palette, material[..., :3])
+        if keep.any():
+            coherent = True
+            palette, light = palette[keep], light[keep]
+            colors = [color for color, use in zip(colors, keep) if use]
+
+    all_palette = rgbs(original_colors)
     same_hue, line = line_palette(palette, reference)
 
-    slope = slice(lip.stop, foot.start)
+    def apply_face(face, narrowed, gain=1):
+        shades = rgbs(narrowed or colors) if coherent else None
+        for original, tiles in zip(pieces, drawn):
+            for role, (side, depth, _, mate) in maps.items():
+                area = (side == FACES.index(face)) & (mate == side) & (depth >= slope.start) & (depth < slope.stop)
+                pixels = original[role][area, None].copy()
+                pixels[..., :3] = half_up(scaled(pixels[..., :3], gain))
+                if coherent:
+                    tiles[role][area, :3] = shade_levels(pixels[:, 0, :3], shades)
+                else:
+                    tiles[role][area, :3] = to_palette(pixels, narrowed)[:, 0, :3]
+
+    if coherent:
+        for face in LIGHT_ORDER:
+            apply_face(face, colors)
     lights = straight_lights(drawn, size, slope)
     ramp = None
     if (np.any(lights[:, 1:] + TIE < lights[:, :-1] * limits["order"])
             or lights.min() <= 0 or lights.min() + TIE < light.min() * limits["foot"]
             or lights.max() * limits["rim"] > light.max() + TIE):
-        ramp = palette_ramp(light, straight_lights(pieces, size, slope).mean(axis=0), limits)
-    maps = {role: face_map(role, size) for role in ROLES}
+        ramp = palette_ramp(light, wanted, limits)
     if ramp is not None:
         ceilings = [*(value / limits["order"] for value in ramp[1:]), light.max() / limits["rim"]]
-        hue_colors = [color for color, keep in zip(colors, same_hue) if keep]
+        hue_colors = colors if coherent else [color for color, keep in zip(colors, same_hue) if keep]
         low = light.min() * limits["foot"]
         ends = join_width(size)
         for face, anchor, high in zip(LIGHT_ORDER, ramp, ceilings):
@@ -552,7 +641,7 @@ def palette_pieces(source, mapped, size, colors, floor, material=None, *, materi
             inside = (depth >= slope.start) & (depth < slope.stop) & (along >= ends) & (along < size - ends)
             sample = np.stack([variant[face][inside] for variant in pieces])
             narrowed = hue_colors
-            fit = fit_slope(sample, narrowed, low, high, anchor)
+            fit = fit_slope(sample, narrowed, low, high, anchor, shades=coherent)
             if fit is None and len(narrowed) != len(colors):
                 narrowed = colors
                 fit = fit_slope(sample, narrowed, low, high, anchor)
@@ -562,13 +651,23 @@ def palette_pieces(source, mapped, size, colors, floor, material=None, *, materi
                 gain = 1
             else:
                 gain, means = fit
+            apply_face(face, narrowed, gain)
+            low = (high if fit is None else means) * limits["order"]
+        lights = straight_lights(drawn, size, slope)
+
+    if coherent:
+        neighbors = shade_family(all_palette, material[..., :3], adjacent=True)
+        for index, face in enumerate(FACES):
+            sample = [(variant[face][slope, :, :3]).reshape(-1, 3) for variant in pieces]
+            finished = [(variant[face][slope, :, :3]).reshape(-1, 3) for variant in drawn]
+            repair = readable_shades(sample, finished, all_palette, keep, neighbors)
+            if repair is None:
+                continue
+            cuts, shades = repair
             for original, tiles in zip(pieces, drawn):
                 for role, (side, depth, _, mate) in maps.items():
-                    area = (side == FACES.index(face)) & (mate == side) & (depth >= slope.start) & (depth < slope.stop)
-                    pixels = original[role][area, None].copy()
-                    pixels[..., :3] = half_up(scaled(pixels[..., :3], gain))
-                    tiles[role][area, :3] = to_palette(pixels, narrowed)[:, 0, :3]
-            low = (high if fit is None else means) * limits["order"]
+                    area = (side == index) & (mate == side) & (depth >= slope.start) & (depth < slope.stop)
+                    tiles[role][area, :3] = shades[np.digitize(original[role][area, :3] @ LUMA, cuts)]
         lights = straight_lights(drawn, size, slope)
 
     foot_colour = palette_foot(light, lights, line, raw_foot, floor, size)

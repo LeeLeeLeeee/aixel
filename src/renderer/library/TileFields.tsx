@@ -36,6 +36,7 @@ export interface TileForm {
   /** W96 문틀 벌: the box wall set, the door leaf material, 잠김, and the set name. */
   doorWall?: AssetOutputChoice | null
   doorLeaf?: AssetOutputChoice | null
+  doorLeafWords?: string
   locked?: boolean
   exitSet?: string
 }
@@ -104,11 +105,16 @@ export function buildTile(kind: TileKind, form: TileForm, profile: StageDefaults
   const door = () => {
     const wall = form.doorWall ?? null
     const leaf = form.doorLeaf ?? null
+    const leafWords = form.doorLeafWords?.trim()
     if (!wall?.version) prerequisite = '벽 세트 선택 필요'
-    else if (!leaf?.version) prerequisite = '문짝 재질 선택 필요'
+    else if (!leaf?.version && !leafWords) prerequisite = '문짝 재질 선택 또는 설명 필요'
     else if (!doorWallFits(wall, profile, wallView(profile, form))) inputWhy = '시점이 다른 벽 세트 · 다시 고르기'
-    else inputs.push({ slot: DOOR_WALL_SLOT, assetId: wall.assetId, version: wall.version }, { slot: DOOR_LEAF_SLOT, assetId: leaf.assetId, version: leaf.version })
+    else {
+      inputs.push({ slot: DOOR_WALL_SLOT, assetId: wall.assetId, version: wall.version })
+      if (leaf?.version) inputs.push({ slot: DOOR_LEAF_SLOT, assetId: leaf.assetId, version: leaf.version })
+    }
     return { view: wallView(profile, form) === 'quarter' ? 'quarter' as const : 'top-down' as const, tileSize: wall?.boxWall?.tileSize ?? tileSize, wall: wall?.assetId ?? '', leaf: leaf?.assetId ?? '',
+      ...(!leaf && leafWords && { leafWords }),
       states: form.locked ? ['closed' as const, 'open' as const, 'locked' as const] : ['closed' as const, 'open' as const], exitSet: (form.exitSet ?? '').trim() }
   }
   const settings: TileKindSettings = kind === 'door' ? { kind, door: door() } : kind === 'material'

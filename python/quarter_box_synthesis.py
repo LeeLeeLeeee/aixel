@@ -163,12 +163,21 @@ def ordered(lights, dark, bright):
             and np.all(lights[:, 0] * LIMITS["order"] <= lights[:, 1] + box.TIE))
 
 
-def palette_pieces(source, mapped, size, count, colors, floor, material, material_scale):
+def face_regions(size, count):
+    rows = 2 * size
+    for index in range(len(RULES["banks"]) * count):
+        bank, variant = divmod(index, count)
+        at = slice(index * rows, (index + 1) * rows)
+        for face, name in ((WEST, "west"), (EAST, "east")):
+            yield at, face, f"{RULES['banks'][bank]} {name} {variant + 1}"
+
+
+def palette_pieces(source, mapped, size, count, colors, floor, material, material_scale, *, readable=False):
     from pixel import rgbs, to_palette
 
     bands, _ = masks(size, count)
     lip, foot = bands == LIP, bands == FOOT
-    palette = rgbs(colors)
+    palette = all_palette = rgbs(colors)
     light = palette @ box.LUMA
     raw_lip, raw_foot = source[lip, :3].mean(axis=0), source[foot, :3].mean(axis=0)
     reference = raw_lip
@@ -177,18 +186,41 @@ def palette_pieces(source, mapped, size, count, colors, floor, material, materia
                  if material_scale is None
                  else box.material_period(material, size, geometry(size)["highHeight"], scale=material_scale))
         reference = box.line_colour(strip)
+    coherent = False
+    wanted = face_lights(source, bands, size, count).mean(axis=0)
+    if readable and material is not None and material_scale is not None:
+        keep = box.shade_family(palette, material[..., :3])
+        if keep.any():
+            coherent = True
+            palette, light = palette[keep], light[keep]
+            sides = (bands == WEST) | (bands == EAST)
+            mapped[sides, :3] = box.shade_levels(source[sides, :3], palette)
     _, line = box.line_palette(palette, reference)
     lights = face_lights(mapped, bands, size, count)
     if not ordered(lights, light.min(), light.max()):
-        ramp = box.palette_ramp(light, face_lights(source, bands, size, count).mean(axis=0), LIMITS)
+        ramp = box.palette_ramp(light, wanted, LIMITS)
         if ramp is not None:
             # Quantize within two disjoint ranges so texture survives a coarse game palette.
             for face, low, high in ((WEST, light.min() * LIMITS["foot"], ramp[0]),
                                     (EAST, ramp[0] * LIMITS["order"], light.max() / LIMITS["rim"])):
-                allowed = [c for c, value in zip(colors, light) if low - box.TIE <= value <= high + box.TIE]
+                allowed = (low - box.TIE <= light) & (light <= high + box.TIE)
                 mask = bands == face
-                mapped[mask, :3] = to_palette(source[mask, None], allowed)[:, 0, :3]
+                if coherent:
+                    mapped[mask, :3] = box.shade_levels(source[mask, :3], palette[allowed] if allowed.any() else palette)
+                else:
+                    mapped[mask, :3] = to_palette(source[mask, None], [c for c, keep in zip(colors, allowed) if keep])[:, 0, :3]
             lights = face_lights(mapped, bands, size, count)
+    if coherent:
+        neighbors = box.shade_family(all_palette, material[..., :3], adjacent=True)
+        for face in (WEST, EAST):
+            areas = [(at, bands[at] == side) for at, side, _ in face_regions(size, count) if side == face]
+            repair = box.readable_shades([source[at][area, :3] for at, area in areas],
+                                         [mapped[at][area, :3] for at, area in areas], all_palette, keep, neighbors)
+            if repair is not None:
+                cuts, shades = repair
+                area = bands == face
+                mapped[area, :3] = shades[np.digitize(source[area, :3] @ box.LUMA, cuts)]
+        lights = face_lights(mapped, bands, size, count)
     mapped[foot, :3] = box.palette_foot(light, lights, line, raw_foot, floor, size)
     mapped[lip, :3] = line(raw_lip, light + box.TIE >= lights.max() * LIMITS["rim"], light.argmax())
     return mapped

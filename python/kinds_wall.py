@@ -663,17 +663,43 @@ def box_guides(size, count, quarter=False):
     return lines
 
 
-def box_piece_checks(picture, size, floor=None, *, level="block", skips=None, palette=None):
+def box_texture_check(marks, count):
+    return tile_location_check("boxTexture", "벽면의 줄눈과 돌 명암",
+                               "줄눈과 돌의 밝기 두 단계를 포함해 벽면에 세 색 이상을 남겨 주세요.",
+                               marks, level="notice", amount=f"{count}면" if count else "맞음")
+
+
+def box_piece_checks(picture, size, floor=None, *, level="block", skips=None, palette=None, readable=False):
     """The light, diagonal and join checks on the atlas as it is, plus floor checks when there is a floor."""
     import box_wall
     pieces = box_wall.from_atlas(picture, size)
-    wanted = lambda check_id: skips is None or skips.wants(check_id, BOX_LABELS[check_id], level)
-    checks = [box_check(row, level) for row in box_wall.light_checks(pieces, floor, palette=palette) if wanted(row["id"])]
+    def wanted(check_id, severity=level):
+        return skips is None or skips.wants(check_id, BOX_LABELS[check_id], severity)
+
+    checks = []
+    for row in box_wall.light_checks(pieces, floor, palette=palette):
+        severity = "notice" if readable and row["id"] == "boxLight" else level
+        if wanted(row["id"], severity):
+            checks.append(box_check(row, severity))
     for index, row in enumerate(checks):
         if row["id"] == "boxRim" and not row["ok"]:
             # The rim and the foot the check measured: where to look in 손질.
             rim, foot = box_bands(size, len(pieces))
             checks[index] = tile_location_check("boxRim", row["label"], row["text"], rim | foot, level=level, amount=row["amount"])
+    if skips is None or skips.wants("boxTexture", "벽면의 줄눈과 돌 명암", "notice"):
+        lip, foot = box_wall.line_rows(size)
+        slope = slice(lip.stop, foot.start)
+        marks = np.zeros(picture.shape[:2], bool)
+        count = 0
+        for index, variant in enumerate(pieces):
+            for face in box_wall.FACES:
+                area = variant[face][slope]
+                opaque = area[..., 3] == 255
+                if box_wall.shade_count(area[opaque, :3]) < 3:
+                    col = box_wall.ROLES.index(face) * size
+                    marks[index * size:(index + 1) * size, col:col + size][slope] = opaque
+                    count += 1
+        checks.append(box_texture_check(marks, count))
     if wanted("boxDiagonal"):
         lip, foot = box_wall.line_rows(size)
         slope = slice(lip.stop, foot.start)
@@ -705,7 +731,7 @@ def box_piece_checks(picture, size, floor=None, *, level="block", skips=None, pa
     return [*checks, seams]
 
 
-def quarter_checks(image, size, count, *, level="block", skips=None, material=None, material_scale=None, reference=None):
+def quarter_checks(image, size, count, *, level="block", skips=None, material=None, material_scale=None, reference=None, readable=False):
     import box_wall
     import quarter_box_synthesis as q
     from stage import check
@@ -714,11 +740,12 @@ def quarter_checks(image, size, count, *, level="block", skips=None, material=No
     lights = q.face_lights(image, bands, size, count)
     dark = (image[bands == q.FOOT, :3] @ box_wall.LUMA).max()
     bright = (image[bands == q.LIP, :3] @ box_wall.LUMA).min()
-    if skips is None or skips.wants("boxLight", BOX_LABELS["boxLight"], level):
+    light_level = "notice" if readable else level
+    if skips is None or skips.wants("boxLight", BOX_LABELS["boxLight"], light_level):
         ok = q.ordered(lights, dark, bright)
         rows.append(check("boxLight", BOX_LABELS["boxLight"], ok,
                           "벽 밑 줄, 어두운 면, 밝은 면, 윗단 끝 순으로 밝아져야 합니다.",
-                          "맞음" if ok else "밝기 확인", level=level))
+                          "맞음" if ok else "밝기 확인", level=light_level))
     if skips is None or skips.wants("boxSeams", BOX_LABELS["boxSeams"], level):
         side_joins = ((joins > 0) & ((bands == q.EAST) | (bands == q.WEST))
                       if material_scale is not None else None)
@@ -734,6 +761,15 @@ def quarter_checks(image, size, count, *, level="block", skips=None, material=No
                 row["amount"] = "재질 이음 확인"
                 row["text"] = f'{repeat["detail"]} · 디자인 단계에서 재질을 확인해 주세요.'
         rows.append(row)
+    if skips is None or skips.wants("boxTexture", "벽면의 줄눈과 돌 명암", "notice"):
+        marks = np.zeros(image.shape[:2], bool)
+        thin = 0
+        for at, face, _ in q.face_regions(size, count):
+            area = (bands[at] == face) & (image[at, :, 3] == 255)
+            if box_wall.shade_count(image[at][area, :3]) < 3:
+                marks[at] |= area
+                thin += 1
+        rows.append(box_texture_check(marks, thin))
     return rows
 
 
@@ -745,7 +781,7 @@ def box_alpha(image, settings, fits):
     return image[..., 3] != (bands > 0) * 255
 
 
-def box_to_palette(image, colors, size=None, floor=None, material=None, quarter_count=None, material_scale=None):
+def box_to_palette(image, colors, size=None, floor=None, material=None, quarter_count=None, material_scale=None, *, readable=False):
     """`pixel.to_palette` on the atlas's own colours once each: the same answer for every cell with less memory."""
     rgb, inverse = np.unique(image[..., :3].reshape(-1, 3), axis=0, return_inverse=True)
     samples = np.full((len(rgb), 1, 4), 255, np.uint8)
@@ -757,10 +793,10 @@ def box_to_palette(image, colors, size=None, floor=None, material=None, quarter_
         mapped[image[..., 3] == 0] = 0
         if size is None:
             return mapped
-        return q.palette_pieces(image, mapped, size, quarter_count, colors, floor, material, material_scale)
+        return q.palette_pieces(image, mapped, size, quarter_count, colors, floor, material, material_scale, readable=readable)
     if size is not None:
         import box_wall
-        return box_wall.palette_pieces(image, mapped, size, colors, floor, material, material_scale=material_scale)
+        return box_wall.palette_pieces(image, mapped, size, colors, floor, material, material_scale=material_scale, readable=readable)
     return mapped
 
 
@@ -819,9 +855,11 @@ def run_box(folder, settings, colors, args, review, skips):
         if fits:
             samples()
         return [], {}
+    readable = settings.get("directArt", False)
     scale = args.get("boxMaterialScale") if quarter else None
     quarter_input = {
         "material_scale": scale,
+        "readable": readable,
         "material": load_rgba(folder / "box-material.png") if scale is not None else None,
         "reference": load_rgba(folder / "box-reference.png") if scale is not None and (folder / "box-reference.png").exists() else None,
     }
@@ -843,7 +881,7 @@ def run_box(folder, settings, colors, args, review, skips):
     if quarter:
         checks.extend(quarter_checks(source, size, count, skips=skips, **quarter_input))
     else:
-        checks.extend(box_piece_checks(source, size, floor, skips=skips, palette=colors))
+        checks.extend(box_piece_checks(source, size, floor, skips=skips, palette=colors, readable=readable))
     if not quarter and floor is None:
         checks.extend(check(check_id, BOX_LABELS[check_id], True, "바닥을 고르지 않아 보지 않음", "보지 않음")
                       for check_id in ("boxFloor", "boxFoot"))

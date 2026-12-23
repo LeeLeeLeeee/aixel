@@ -81,7 +81,7 @@ export interface StageBridge<P extends PreparedRun = PreparedRun, S extends Scri
    * 01: the prompt with where to put the pictures (`<runDir>/out/candidate-N.png`) and how many. `command` is the
    * one shell command (argv) the prompt tells a Claude run to call, the picture script; it is allowed exactly.
    */
-  prepareDesignRun?(prepared: P, runDir: string): Promise<{ prompt: string; count: number; draws?: number; command?: string[]; images?: string[]; notice?: string }>
+  prepareDesignRun?(prepared: P, runDir: string): Promise<{ prompt: string; count: number; draws?: number; command?: string[]; images?: string[]; notice?: string; direct?: true; followUp?(): Promise<string | null> }>
   polishMotion?(prepared: P, options: Pick<PolishOptions, 'keys' | 'signal' | 'runId' | 'folder' | 'edit' | 'progress'>): Promise<PixelDocument>
   regionReferenceImages?(prepared: P, runDir: string): Promise<string[]>
   prepareStageCli?(prepared: P, runDir: string): Promise<{

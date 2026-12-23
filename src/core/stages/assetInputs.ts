@@ -133,9 +133,10 @@ export async function readFinishedMaterial(lib: Library, ref: InputVersionRef) {
   return { source, doc }
 }
 
-export async function finishedMaterialTileSize(lib: Library, ref: InputVersionRef): Promise<number> {
-  const { doc } = await readFinishedMaterial(lib, ref)
-  return doc.width
+export function boxMaterialSizeProblem(width: number, height: number, size: number): string | null {
+  return width > size || height > size
+    ? `고른 재질은 ${width}×${height}px이고 필요한 한 칸은 ${size}×${size}px입니다. 칸 크기 재질을 고르거나 요청 글로 새로 그려 주세요.`
+    : null
 }
 
 export async function readPropPalette(lib: Library, ref: InputVersionRef): Promise<string[]> {
@@ -198,9 +199,10 @@ export async function writeAssetInputs(asset: AssetHandle, choices: AssetInputCh
       continue
     }
     if (request?.settings.kind === 'wall' && slot.id === BOX_WALL_MATERIAL_SLOT) {
-      // W95: a box wall takes the material as it is (any tile size); its palette is settled at 정리, from the composed wall.
       const { wall } = request.settings
       if (!isBoxWall(wall) || wall.material.source !== 'asset' || wall.material.assetId !== choice.assetId) throw new Error(`${slot.label}의 에셋을 확인해 주세요`)
+      const problem = boxMaterialSizeProblem(output.width, output.height, wall.tileSize)
+      if (problem) throw new Error(problem)
       saved.push({ slot: choice.slot, assetId: choice.assetId, version: choice.version, name: source.meta.name })
       continue
     }
@@ -208,6 +210,8 @@ export async function writeAssetInputs(asset: AssetHandle, choices: AssetInputCh
       // W96: the door set's own wall set and leaf material, as its settings name them.
       const { door } = request.settings
       if (choice.assetId !== (slot.id === DOOR_WALL_SLOT ? door.wall : door.leaf)) throw new Error(`${slot.label}의 에셋을 확인해 주세요`)
+      const problem = slot.id === DOOR_WALL_SLOT ? null : boxMaterialSizeProblem(output.width, output.height, door.tileSize)
+      if (problem) throw new Error(problem)
       saved.push({ slot: choice.slot, assetId: choice.assetId, version: choice.version, name: source.meta.name })
       continue
     }
