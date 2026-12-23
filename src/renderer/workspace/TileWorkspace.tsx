@@ -64,7 +64,7 @@ type Props = {
   opening?: boolean
   settings(close: () => void): React.ReactNode
   onSaveTileset?: (finish: TilesetFinish) => void
-  tilePack?: { worker: React.ReactNode; start(part: string | null): Promise<string | null> }
+  tilePack?: { worker: React.ReactNode; start(part: string | string[] | null): Promise<string | null> }
   worker: React.ReactNode
   candidate?: {
     view: TileWorkspaceView

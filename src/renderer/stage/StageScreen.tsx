@@ -2149,7 +2149,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     } : undefined
     const tilePack = kind === 'material' ? {
       worker: <RunChoiceFields pick={pickedWorker} />,
-      start: async (part: string | null) => {
+      start: async (part: string | string[] | null) => {
         if (p.busy || going || waiting) return '다른 실행이 끝난 뒤 타일을 그려 주세요.'
         const choice = pickedWorker.choice
         if (choice.tool !== 'codex' && choice.tool !== 'claude') return '타일 한 벌은 Codex 또는 Claude로 그려 주세요.'

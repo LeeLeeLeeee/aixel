@@ -67,11 +67,32 @@ export function tilePackRoom(size: number, pictures: ReadonlyMap<string, Rgba>):
     if (image) paste(room, image, x * size, y * size)
   }
   for (let y = 5; y < rows; y++) for (let x = 0; x < cols; x++) base(x, y)
-  for (const [id, x, y, cells] of fitted ? fittedRoomParts() : TILE_PACK_ROOM_PARTS) {
+  const parts = fitted ? fittedRoomParts() : TILE_PACK_ROOM_PARTS
+  const ledges = new Set<number>()
+  if (fitted) for (const [, x, y, cells] of parts) {
+    if (cells && y < 5) for (let i = 0; i < cells; i++) ledges.add(y * cols + x + i)
+  }
+  const exposed = (x: number, y: number) => x >= 0 && x < cols && y >= 0 && y < 5 && !ledges.has(y * cols + x)
+  const rim = Math.ceil(size / 8) + 1
+  for (const [id, x, y, cells] of parts) {
     if (fitted && cells && y < 5) for (let i = 0; i < cells; i++) base(x + i, y)
     const image = pictures.get(id)
-    if (image) paste(room, image, x * size, y * size)
-    else for (let i = 0; i < (cells ?? 0); i++) base(x + i, y)
+    if (!image) {
+      for (let i = 0; i < (cells ?? 0); i++) base(x + i, y)
+      continue
+    }
+    paste(room, image, x * size, y * size)
+    if (!fitted || !cells) continue
+    for (let sy = 0; sy < Math.min(image.height, size); sy++) {
+      for (let sx = 0; sx < Math.min(image.width, size * cells); sx++) {
+        if (image.data[(sy * image.width + sx) * 4 + 3]) continue
+        const col = x + Math.floor(sx / size)
+        if (!(sx < rim && exposed(x - 1, y) || sx >= size * cells - rim && exposed(x + cells, y) ||
+          sy < rim && exposed(col, y - 1) || sy >= size - rim && exposed(col, y + 1))) continue
+        const start = ((y * size + sy) * room.width + x * size + sx) * 4
+        room.data.fill(0, start, start + 4)
+      }
+    }
   }
   return room
 }

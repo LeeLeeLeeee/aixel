@@ -10,8 +10,9 @@ import { lookCommand } from './drawCode'
 import { pixelDocument } from './pictures'
 import type { PreparedStageRun } from './runs'
 
-const drawsPart = (id: string, only: string | null | undefined, assembled: boolean) =>
-  !only || id === only || assembled && only.startsWith('inside-') && id === deepPair(only)
+const drawsPart = (id: string, only: string | string[] | null, assembled: boolean) =>
+  !only || (typeof only === 'string' ? [only] : only).some(part =>
+    id === part || assembled && part.startsWith('inside-') && id === deepPair(part))
 
 const isAssembled = (doc: PreparedStageRun['baseDocument']) =>
   doc?.finish?.kind === 'material' && !!doc.finish.terrainPack?.pictures.some(({ rule }) =>
@@ -79,9 +80,9 @@ Read tiles.json. Draw at the final ${size}px cell grid using Pillow pixel, line 
 
 Classify the material before drawing. On a full run write out/layout.json with {"layout":"assembled"} for separate fitted units such as masonry, brick or boards, or {"layout":"continuous"} for earth, snow or sand. On a redraw use fixedLayout from tiles.json and draw only the requested parts. Skip assembledOnly parts for continuous materials.
 
-Assembled. Each surface-N, inside-N and trim-N is one fitted unit. Fill one row at its assembledSize, with a 1–2px transparent half-joint on all four edges and individually bevelled corners. Keep a broad quiet face, keep the light on the upper left, and draw no second unit inside a piece. The placement staggers horizontal joints between rows. Use base-1–4, near and deep as quiet, opaque bedding or mortar, one cell each, with no unit drawn in them. Derive deep-N from inside-N by copying it and remapping its existing RGB colors one or two steps darker in the same material ramp. Keep identical pixels of coverage, soften or merge outline shades and keep broad planes. Use derivedFrom or its previous PNG as the source. Vary width, bevels and related shades. Use isolated cracks sparingly.
+Assembled. Each surface-N, inside-N and trim-N is one fitted unit. Fill one row at its assembledSize, with a 1–2px transparent half-joint on all four edges and individually bevelled corners. Keep a broad quiet face, keep the light on the upper left, and draw no second unit inside a piece. The placement staggers horizontal joints between rows. Use base-1–4, near and deep as quiet, opaque bedding or mortar, one cell each, with no unit drawn in them. Derive deep-N from inside-N by copying it and remapping its existing RGB colors one or two steps darker in the same material ramp. Keep identical pixels of coverage, soften or merge outline shades and keep broad planes. Use derivedFrom or its previous PNG as the source. Break each surface stone corner in a different shape. Divide the face into a broad bright upper plane and a broad darker lower plane. Where moss belongs, let it cover the upper plane and hang over the front in two or three places across the surface set. Vary width, bevels and related shades. Use isolated cracks sparingly.
 
-Continuous. Base and depth tiles fill exactly one cell. Keep the same edge profile across all four bases so no contour stops abruptly or color jumps when two tiles meet horizontally or vertically. Near and deep repeat the same forms with less contrast. Keep strong lines and recognizable features out of the repeated base and depth tiles. Carry the material through the joins. Taper exposed banks and let embedded details merge into the mass. Larger forms can span multi-cell pieces and may extend up to their limit in tiles.json. If any pixels exceed the area, redraw them.
+Continuous. Base and depth tiles fill exactly one cell. Keep the same edge profile across all four bases so no contour stops abruptly or color jumps when two tiles meet horizontally or vertically. Near and deep repeat the same forms with less contrast. Keep strong lines and recognizable features out of the repeated base and depth tiles. Carry the material through the joins. Taper exposed banks and let embedded details merge into the mass. Where surface transitions to the interior, vary the lower edge in irregular runs of 2–6 pixels. Use a darker shade from the same material ramp at that boundary, then shade gradually into the deeper interior. Keep nearby interior close to the surface hue and avoid a straight stripe or a sudden hue shift. Larger forms can span multi-cell pieces and may extend up to their limit in tiles.json. If any pixels exceed the area, redraw them.
 
 Use upper-left lighting and shade each material within a coherent family. These ramps run from dark to light:
 ${rampText || 'Choose cohesive same-hue shades from tiles.json.'}
@@ -152,7 +153,7 @@ async function tilePackOutputs(prepared: PreparedStageRun, folder: string, selec
   for (const [index, [id, image]] of bases.entries()) {
     if (!image) continue
     for (const [neighborIndex, [other, neighbor]] of bases.entries()) {
-      if (!neighbor || (selectedOnly && only && only !== id && only !== other)) continue
+      if (!neighbor || (selectedOnly && only && !drawsPart(id, only, assembled) && !drawsPart(other, only, assembled))) continue
       const across = reviewTilePair(image, neighbor, 'x')
       const down = reviewTilePair(image, neighbor, 'y')
       if (!assembled && neighborIndex > index && across.repeated) notices.push(`${id}와 ${other}의 무늬가 같습니다.`)
@@ -161,7 +162,7 @@ async function tilePackOutputs(prepared: PreparedStageRun, folder: string, selec
   }
   for (const id of ['near', 'deep']) {
     const image = images.get(id)
-    if (!image || (selectedOnly && only && only !== id)) continue
+    if (!image || (selectedOnly && only && !drawsPart(id, only, assembled))) continue
     if ((['x', 'y'] as const).some((axis) => {
       const { seam, nearby } = reviewTilePair(image, image, axis)
       return seam > Math.max(12, nearby * 2.4)

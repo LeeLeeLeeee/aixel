@@ -4,7 +4,9 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { checkTilePackPicture, readTilePackPicture, reviewTilePair, tilePackRoom } from '../../src/core/kinds/tilePack'
 import { blankImage, encodePng, pixelAt, setPixel } from '../../src/core/png'
-import { TILE_PACK_PARTS, tilePackLimit } from '../../src/shared/tilePack'
+import { fittedRoomParts, fittedSurfaceVariant, fittedSurfaceWidth, TILE_PACK_PARTS, tilePackLimit } from '../../src/shared/tilePack'
+
+import { validTerrainPictureRule } from '../../src/shared/terrainDetail'
 
 const colors = new Set(['#222034', '#75828a'])
 const part = (id: string) => TILE_PACK_PARTS.find((entry) => entry.id === id)!
@@ -57,15 +59,38 @@ describe('W169 AI 타일 한 벌', () => {
     expect(pixelAt(room, 3, 257)).toBe('#222034')
   })
 
-  it('발판 그림이 있으면 둥근 끝에 바탕 칸을 채우지 않는다', () => {
+  it('발판의 드러난 모서리는 투명하고 붙은 돌 사이의 줄눈은 남는다', () => {
     const tile = filled(32, 32, '#222034')
     const platform = filled(64, 32, '#75828a')
     setPixel(platform, 0, 0, null)
+    setPixel(platform, 14, 31, null)
+    setPixel(platform, 63, 10, null)
     const images = new Map(TILE_PACK_PARTS.filter(({ rule }) => !rule).map(({ id }) => [id, tile]))
     images.set('surface-2', platform)
+    images.set('deep-1', tile)
+
     const room = tilePackRoom(32, images)
     expect(pixelAt(room, 32, 64)).toBeNull()
     expect(pixelAt(room, 33, 64)).toBe('#75828a')
+    expect(pixelAt(room, 46, 95)).toBeNull()
+    expect(pixelAt(room, 95, 74)).toBe('#222034')
     expect(pixelAt(room, 96, 64)).toBe('#222034')
   })
+})
+
+it('미리 보기 발판을 넓은 돌부터 채우고 붙어 있는 같은 너비에는 다른 그림을 쓴다', () => {
+  const parts = fittedRoomParts()
+  expect(parts.filter(([, , y, cells]) => y === 3 && cells))
+    .toEqual([['surface-3', 8, 3, 3]])
+  const open = (x: number, width: number) => x >= 7 && x + width <= 11
+  expect([7, 8, 9, 10].map(x => fittedSurfaceWidth(x, 1, open))).toEqual([2, 0, 2, 0])
+  expect(fittedSurfaceVariant(7, 2, 1, open) % 2).not.toBe(fittedSurfaceVariant(9, 2, 1, open) % 2)
+})
+
+it('깊은 속 표시는 폭 1~3칸의 inside 조각에만 허용한다', () => {
+  const rule = { place: 'inside', depth: 'deep', cells: [2, 1], offset: [0, 0], chance: 100 }
+  expect(validTerrainPictureRule(rule)).toBe(true)
+  expect(validTerrainPictureRule({ ...rule, depth: 'near' })).toBe(false)
+  expect(validTerrainPictureRule({ ...rule, place: 'top' })).toBe(false)
+  expect(validTerrainPictureRule({ ...rule, cells: [4, 1] })).toBe(false)
 })

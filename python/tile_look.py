@@ -40,12 +40,31 @@ def main():
     for y, row in enumerate(room["backdrop"][5:], 5):
         for x, part in enumerate(row):
             paint(part, x, y)
+    ledges = {(x + i, y) for _, x, y, *cells in room["pieces"] if cells and y < 5
+              for i in range(cells[0])} if assembled else set()
+    rim = (size + 7) // 8 + 1
+
+    def exposed(x, y):
+        return 0 <= x < room["cols"] and 0 <= y < 5 and (x, y) not in ledges
+
     for part, x, y, *cells in room["pieces"]:
         if assembled and cells and y < 5:
             for i in range(cells[0]):
                 paint(room["backdrop"][y][x + i], x + i, y)
         if part in pictures:
             paint(part, x, y)
+            if not assembled or not cells:
+                continue
+            image = pictures[part]
+            end = x + cells[0]
+            for sy in range(min(image.height, size)):
+                for sx in range(min(image.width, size * cells[0])):
+                    if image.getpixel((sx, sy))[3]:
+                        continue
+                    col = x + sx // size
+                    if (sx < rim and exposed(x - 1, y) or sx >= size * cells[0] - rim and exposed(end, y)
+                            or sy < rim and exposed(col, y - 1) or sy >= size - rim and exposed(col, y + 1)):
+                        board.putpixel((x * size + sx, y * size + sy), (22, 22, 31, 255))
         elif cells:
             for i in range(cells[0]):
                 paint(room["backdrop"][y][x + i], x + i, y)

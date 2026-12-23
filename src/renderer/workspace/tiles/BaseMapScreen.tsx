@@ -24,7 +24,7 @@ type Props = {
   tasks: WorkspaceTaskGroup[]
   onLibrary(): void
   lockedWhy: string | null
-  tilePack?: { worker: React.ReactNode; start(part: string | null): Promise<string | null> }
+  tilePack?: { worker: React.ReactNode; start(part: string | string[] | null): Promise<string | null> }
   /** 「고른 무늬 원본 고치기」 (with the picked variant's frame) and 「변형 늘리기」: the material's 마무리. */
   onMaterialStage(frameId: string | null): void
 }
@@ -65,7 +65,7 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
   const { root, assetId } = p.target
   const [view, setView] = useState<BaseMapView | null>(null)
   const [error, setError] = useState('')
-  const [packPart, setPackPart] = useState<string | null>(null)
+  const [packParts, setPackParts] = useState<string[]>([])
   const [packStarting, setPackStarting] = useState(false)
   const [packRun, setPackRun] = useState<{ id: string; active: boolean; message: string } | null>(null)
   const [packError, setPackError] = useState('')
@@ -112,7 +112,7 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
     return () => { live = false; unsubscribe() }
   }, [root, assetId, hasPackTools])
 
-  async function drawPack(part: string | null) {
+  async function drawPack(part: string | string[] | null) {
     if (!p.tilePack || packBusy) return
     setPackError('')
     setPackStarting(true)
@@ -384,8 +384,8 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
   const next: WorkspaceCommand = saveFailed ? { id: 'retry', label: '다시 시도', run: retrySave, disabledWhy: saving ? '저장하는 중' : null }
     : mode === 'pack' ? packBusy ? { id: 'cancel-pack', label: '그리기 멈추기', disabledWhy: packRun?.id ? null : '시작하는 중',
       run: () => { if (packRun?.id) void window.aixelRuns.cancelRun(packRun.id) } }
-      : { id: 'draw-pack', label: packPart ? '고른 조각 다시 그리기' : pack ? '한 벌 다시 그리기' : '타일 한 벌 그리기',
-        disabledWhy: p.lockedWhy, run: () => void drawPack(packPart) }
+      : { id: 'draw-pack', label: packParts.length > 1 ? `고른 조각 ${packParts.length}개 다시 그리기` : packParts.length ? '고른 조각 다시 그리기' : pack ? '한 벌 다시 그리기' : '타일 한 벌 그리기',
+        disabledWhy: p.lockedWhy, run: () => void drawPack(packParts.length ? packParts : null) }
     : mode === 'base' ? { id: 'to-deco', label: '장식으로', run: () => goMode('deco') }
     : mode === 'deco' ? { id: 'to-send', label: '보내기로', run: () => goMode('send') }
     : { id: 'confirm', label: '바탕 · 장식 확정', disabledWhy: lockedWhy ?? (terrainWarnings.length ? '지형 그림의 게임 팔레트 경고를 확인해 주세요.' : confirmed ? '이미 확정함 · 바꾸면 다시 확정' : null),
@@ -403,7 +403,7 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
     task="바탕과 장식" tasks={p.tasks} state={state} next={next} editMenu={[]}
     viewMenu={[...(['fit', 1, 2, 4] as const).map((value) => ({ id: `zoom-${value}`, label: ZOOM_LABELS[value], on: zoom === value, run: () => setZoom(value) })),
       { id: 'grid', label: '게임 칸 선', on: grid, run: () => setGrid(!grid) }]}
-    bar={<div className="tm-bar">
+    bar={<div className={mode === 'pack' ? 'tm-bar tw-pack-bar' : 'tm-bar'}>
       {modeBar}
       {mode === 'pack' ? p.tilePack?.worker : mode === 'base' ? <>
         <span className="tm-size-anchor">
@@ -434,14 +434,15 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
     right={mode === 'send' ? undefined : 'wide'}
     palette={mode === 'send' && !saveFailed ? null : <>
       {saveFailed && <SaveRecovery reason={saveFailed} busy={saving || !!p.lockedWhy} resolve={resolveSave} />}
-      {mode === 'pack' ? pack && <section className="tw-pack-parts" aria-label="타일 조각">
-        <button type="button" className="ws-btn" aria-pressed={packPart === null} onClick={() => setPackPart(null)}>한 벌</button>
-        {pack.pictures.map(({ id, name, url }) => <button key={id} type="button" aria-pressed={packPart === id}
-          className="ws-btn" onClick={() => setPackPart(id)}><img src={url} alt="" />{name}</button>)}
+      {mode === 'pack' ? pack && <><section className="tw-pack-parts" aria-label="타일 조각">
+        <button type="button" className="ws-btn" aria-pressed={!packParts.length} onClick={() => setPackParts([])}><img src={pack.room} alt="" />한 벌</button>
+        {pack.pictures.map(({ id, name, url }) => <button key={id} type="button" aria-pressed={packParts.includes(id)}
+          className="ws-btn" onClick={() => setPackParts(parts => parts.includes(id) ? parts.filter(part => part !== id) : [...parts, id])}><img src={url} alt="" />{name}</button>)}
         {pack.notices.length ? <details className="tw-pack-notices"><summary>이음새와 반복 확인 {pack.notices.length}건</summary>
           <ul>{pack.notices.map((notice) => <li key={notice}>{notice}</li>)}</ul></details> : null}
-        <button type="button" className="ws-btn" onClick={() => p.onMaterialStage(null)}>마무리에서 확인</button>
-      </section> : mode === 'base' ? baseRight : mode === 'deco' ? decoRight : null}
+      </section>
+        <button type="button" className="ws-btn tw-pack-next" onClick={() => p.onMaterialStage(null)}>마무리에서 확인</button>
+      </> : mode === 'base' ? baseRight : mode === 'deco' ? decoRight : null}
     </>}
     canvas={canvas}
     checks={null}

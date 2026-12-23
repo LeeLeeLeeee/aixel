@@ -209,7 +209,9 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
     const tile = await readTileRequest(ctx.asset)
     if (ctx.id !== MATERIAL_FINISH_STAGE || tile?.settings.kind !== 'material') throw new Error('재질 작업에서 타일 한 벌을 그릴 수 있습니다.')
     if (!drawsWithCode(request.worker) || request.worker.type !== 'cli') throw new Error('타일 한 벌은 Codex 또는 Claude로 그려 주세요.')
-    if (part !== null && !TILE_PACK_ALL_PARTS.some(({ id }) => id === part)) {
+    const parts = typeof part === 'string' ? [part] : part
+    if (parts !== null && (!Array.isArray(parts) || !parts.length || new Set(parts).size !== parts.length ||
+      parts.some(selected => !TILE_PACK_ALL_PARTS.some(({ id }) => id === selected)))) {
       throw new Error('다시 그릴 타일 조각을 골라 주세요.')
     }
     const spec = await readCharacterSpec(ctx.asset)
@@ -228,6 +230,10 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
       }
       if (part && (current?.finish?.kind !== 'material' || !current.finish.terrainPack ||
           current.width !== size || hashJson(current.palette) !== hashJson(palette))) throw new Error('바뀐 설정으로 먼저 한 벌을 그려 주세요.')
+      if (parts?.some(id => /^deep-[123]$/.test(id) &&
+        (current?.finish?.kind !== 'material' || !current.finish.terrainPack?.pictures.some(picture => picture.id === id)))) {
+        throw new Error('지금 타일 한 벌에 있는 깊은 속 조각을 골라 주세요.')
+      }
       const latestAtStart = await newestInputs(ctx)
       const inputs = latestAtStart
       const { choice } = request.worker as Extract<RunStartRequest['worker'], { type: 'cli' }>

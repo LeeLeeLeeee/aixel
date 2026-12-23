@@ -148,3 +148,15 @@
 .tw-pack-notices ul {
   padding-inline-start: 18px;
 }
+
+.ws:has(.tw-pack-bar) {
+  min-width: 0;
+  grid-template-rows: 40px 58px minmax(0, 1fr) 0 40px;
+}
+
+.ws-bar:has(.tw-pack-bar) { --ws-state-width: 54px; }
+.tw-pack-bar { flex: 1; }
+.tw-pack-bar .run-choice { flex: 1; min-width: 0; max-width: 420px; }
+.tw-pack-bar .run-pick { min-width: 0; gap: 2px; }
+.tw-pack-bar .run-pick > span { white-space: nowrap; }
+.tw-pack-next { margin: 0 8px 8px; }

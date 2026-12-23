@@ -52,6 +52,38 @@ export const TILE_PACK_ROOM_PARTS: [id: string, x: number, y: number, cells?: nu
 export const tilePackRoomBase = (x: number, y: number, fitted = false): string =>
   y >= (fitted ? 7 : 8) ? 'deep' : y >= 6 ? 'near' : `base-${(x * 3 + y * 5 + Math.floor(x / 3)) % 4 + 1}`
 
+// Keep the stagger on long rows and use wide stones in the gaps left at their ends.
+export function fittedSurfaceWidth(x: number, rowOffset: number, open: (x: number, width: number) => boolean): number {
+  let left = x, right = x
+  while (x - left < 4 && open(left - 1, 1)) left--
+  while (right - left < 4 && open(right + 1, 1)) right++
+  const span = right - left + 1
+  if (open(x, 1) && span === 3) return x === left ? 3 : 0
+  if (open(x, 1) && span === 4) return (x - left) % 2 === 0 ? 2 : 0
+  const preferred = (col: number) => {
+    const phase = ((col + rowOffset) % 5 + 5) % 5
+    const width = phase === 0 ? 2 : phase === 2 ? 3 : 0
+    return width && open(col, width) ? width : 0
+  }
+  const gap = (col: number) => open(col, 1) && ![0, 1, 2].some(offset => preferred(col - offset) > offset)
+  const width = preferred(x)
+  if (width) return width
+  if (!gap(x)) return 0
+  let start = x
+  while (gap(start - 1)) start--
+  let end = x
+  while (gap(end + 1)) end++
+  const length = end - start + 1
+  if (length === 4) return (x - start) % 2 === 0 ? 2 : 0
+  return x === start ? length : 0
+}
+
+export function fittedSurfaceVariant(x: number, width: number, rowOffset: number, open: (x: number, width: number) => boolean): number {
+  let start = x
+  while (width > 1 && fittedSurfaceWidth(start - width, rowOffset, open) === width) start -= width
+  return Math.floor((start + rowOffset) / 5) + (x - start) / width
+}
+
 /** Match Workbench's side-view fitted courses with the default room seed of 1. */
 export function fittedRoomParts(): typeof TILE_PACK_ROOM_PARTS {
   const pieces: typeof TILE_PACK_ROOM_PARTS = []
@@ -59,9 +91,10 @@ export function fittedRoomParts(): typeof TILE_PACK_ROOM_PARTS {
     const covered = new Set<number>()
     for (let x = start; x < end; x++) {
       const phase = (x + y) % 5
-      const width = phase === 0 ? 2 : phase === 2 ? 3 : 0
-      if (!width || x + width > end) continue
-      const trim = role === 'surface' && Math.floor((x + y) / 5) % 2 === 1
+      const open = (at: number, span: number) => at >= start && at + span <= end
+      const width = role === 'surface' ? fittedSurfaceWidth(x, y, open) : phase === 0 ? 2 : phase === 2 ? 3 : 0
+      if (width < 2 || x + width > end) continue
+      const trim = role === 'surface' && fittedSurfaceVariant(x, width, y, open) % 2 === 1
       pieces.push([`${trim ? 'trim' : role}-${width}`, x, y, width])
       for (let col = x; col < x + width; col++) covered.add(col)
     }
