@@ -213,7 +213,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   // W82 T1: a 16-piece tileset has a 시험 맵 (W83 qmap: quarter view too); the main process says so with the map itself.
   const [mapOn, setMapOn] = useState(!!p.nativeTileset || (settings?.kind === 'tileset' && hasTestMap(settings.tileset)))
   const mapKey = `${root}\n${assetId}`
-  const [mapOpen, setMapOpen] = useState(mapOpenOf.get(mapKey) ?? (!!p.nativeTileset && stage.state === 'empty'))
+  const [mapOpen, setMapOpen] = useState(stage.def.kindPanel !== 'tile-motion' && (mapOpenOf.get(mapKey) ?? (!!p.nativeTileset && stage.state === 'empty')))
   const [edgeOpen, setEdgeOpen] = useState(edgeOpenOf.get(mapKey) ?? false)
   const openEdge = (open: boolean) => { edgeOpenOf.set(mapKey, open); setEdgeOpen(open); if (open) { mapOpenOf.set(mapKey, false); setMapOpen(false) } }
   const openMap = (open: boolean) => { mapOpenOf.set(mapKey, open); setMapOpen(open); if (open) { edgeOpenOf.set(mapKey, false); setEdgeOpen(false) } }

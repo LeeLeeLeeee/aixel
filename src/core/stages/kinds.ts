@@ -35,7 +35,7 @@ import { wordJosa } from '../../shared/korean'
 import { defaultPropCollision } from '../../shared/kinds'
 import { PANEL_FINISH } from '../kinds/finishChanges'
 import { DIRECTIONS_STAGE, RIG_STAGES } from '../../shared/rig'
-import { TILESET_FINISH_STAGE, TILESET_MOTION_STAGE, isBoxWall, type CoverPlan, type TileKindFinish } from '../../shared/tileKinds'
+import { TILESET_MOTION_STAGE, isBoxWall, tilesetDrawsPack, type CoverPlan, type TileKindFinish } from '../../shared/tileKinds'
 import { EFFECT_FRAMES_STAGE, KIND_JUDGED_STAGES, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, PROP_STATES_STAGE, WEAPON_POSES, propCanvas, withoutPropShadow, type EdgeBox, type KindAssetRequest, type KindFinish, type KindPanelView, type KindSettings } from '../../shared/kinds'
 import { gameLabel, type StageCheck, type StageDef, type StageDefaults, type StageGraph, type StageId } from '../../shared/stages'
 import { EFFECT_VALUES_METHOD } from '../../shared/effects/editor'
@@ -89,7 +89,7 @@ export async function readTileRequest(asset: AssetHandle): Promise<(TileKindRequ
 
 export async function readTileDrawingRequest(asset: AssetHandle) {
   const tile = await readTileRequest(asset)
-  if (!tile || tile.settings.kind !== 'tileset' || !asset.meta.nativeTiles || tile.settings.tileset.lower.source !== 'empty') return tile
+  if (!tile || tile.settings.kind !== 'tileset' || !asset.meta.nativeTiles || !tilesetDrawsPack(tile.settings.tileset)) return tile
   const { tileSize, view } = tile.settings.tileset
   const colors = tile.palette?.colors
   const defaults = !tile.defaults.palette && colors?.length
@@ -107,7 +107,7 @@ export async function stageGraph(asset: AssetHandle): Promise<StageGraph> {
     const graph = TILE_KIND_STAGES[tile.settings.kind].graph(asset, tile)
     // M41 1-3: 06 is sent only once it has a confirmed version; until then the confirmed 05 goes out as before.
     if (graph.exportStage !== TILESET_MOTION_STAGE || await new StageStore(asset, TILESET_MOTION_STAGE).latestVersion()) return graph
-    return { ...graph, exportStage: TILESET_FINISH_STAGE }
+    return { ...graph, exportStage: graph.stages.at(-1)!.inputs[0] }
   }
   const request = await readKindRequest(asset)
   if (!request || !isM6aKind(asset.meta.kind)) {
@@ -249,7 +249,7 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
   let materialColors: string[] | undefined
   if (nativeTileset && settings.kind === 'tileset') {
     const { upper, lower, layout, tileSize, motion } = settings.tileset
-    if ((settings.tileset.view === 'quarter' && lower.source !== 'empty') || start || (lower.source === 'empty' && (layout !== 16 || motion))) {
+    if (start || (lower.source === 'empty' && (layout !== 16 || motion))) {
       throw new Error('한 칸 크기의 확정 재질로 시작해 주세요.')
     }
     for (const [slot, choice] of [['upper', upper], ['lower', lower]] as const) {

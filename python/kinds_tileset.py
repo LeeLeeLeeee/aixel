@@ -158,8 +158,9 @@ def shared_pixels(settings, direction):
     return np.array(sorted(pairs), dtype=int).reshape(-1, 4).T
 
 
-def check_neighbours(tiles, lower, settings, *, moving=None, directions=("right", "bottom"), locations=False):
-    """Compare neighbour edges, optionally only where both pixels stay still."""
+def check_neighbours(tiles, lower, settings, *, moving=None, expected_motion=None,
+                     directions=("right", "bottom"), locations=False):
+    """Compare neighbour edges, filtering static pixels or intended changes in material."""
     mismatches, count = [], 0
     for direction in directions:
         ay, ax, by, bx = edge_pairs(settings, direction)
@@ -173,6 +174,9 @@ def check_neighbours(tiles, lower, settings, *, moving=None, directions=("right"
             stationary_b = {i: mask[by, bx, 0] == 0 for i, mask in moving.items()}
         for a, b in neighbour_pairs(settings["layout"], direction):
             different = np.any(boundary[a] != other[b], axis=1)
+            if expected_motion is not None:
+                different &= ((boundary[a][:, 0] != expected_motion[a][ay, ax]) |
+                              (other[b][:, 0] != expected_motion[b][by, bx]))
             if moving is not None:
                 stationary = stationary_a[a] & stationary_b[b]
                 if not stationary.any():
@@ -921,7 +925,15 @@ def bake_motion(folder, spec, args, review, *, skips=None):
         return cells, extra_at(image, 0) if layout == 47 else cells[0]
 
     masks, lower_mask = pieces(mask[..., 3:4])
-    mask_mismatches, mask_pairs = check_neighbours(masks, lower_mask, settings)
+    expected_motion = None
+    if args.get("nativeQuarterMask"):
+        geometry = {**settings, "edge": None}
+        diamond = tile_mask(geometry)
+        expected_motion = {}
+        for index, raw_mask in enumerate([*RULES["layouts"][str(layout)], None]):
+            upper = tile_shape(raw_mask, geometry)[0]
+            expected_motion[-1 if raw_mask is None else index] = (diamond & (upper if side == "upper" else ~upper)) * 255
+    mask_mismatches, mask_pairs = check_neighbours(masks, lower_mask, settings, expected_motion=expected_motion)
     moving = {**dict(enumerate(masks)), -1: lower_mask}
     still_mismatches, still_pairs = [], 0
     variants_same = {part: [True] * len(group) for part, group in variants.items()}

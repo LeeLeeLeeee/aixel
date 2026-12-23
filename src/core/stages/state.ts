@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto'
 import { partsBodyStatus } from '../bodyPlanLibrary'
 import { readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { BOX_WALL_MATERIAL_SLOT, DOOR_WALL_SLOT, isBoxWall, CONFIRM_REASON_LIMIT, REASON_CONFIRMABLE_CHECKS, TILESET_MOTION_STAGE, WALL_FINISH_STAGE, TILE_KIND_STAGE_IDS, tileMotionSettingsProblem } from '../../shared/tileKinds'
+import { BOX_WALL_MATERIAL_SLOT, DOOR_WALL_SLOT, isBoxWall, CONFIRM_REASON_LIMIT, REASON_CONFIRMABLE_CHECKS, TILESET_MOTION_STAGE, WALL_FINISH_STAGE, TILE_KIND_STAGE_IDS, tileMotionSettingsProblem, tilesetDrawsPack, MATERIAL_FINISH_STAGE } from '../../shared/tileKinds'
 import { pickPictureSet, type ConfirmNote, type PictureSetPick } from '../../shared/assetInputs'
 import { candidateAlphaRule, inputKey, isAssetInputRef, type AssetInputRef } from '../kinds/tileRegistry'
 import { composedIsland } from '../kinds/tileCompose'
@@ -171,9 +171,9 @@ export async function pinnedStage(asset: AssetHandle, inputs: readonly InputRef[
 export async function newestInputs(ctx: StageContext): Promise<InputRef[]> {
   const inputs = await Promise.all(ctx.def.inputs.map((id) => new StageStore<PixelDocument>(ctx.asset, id).latestVersion()))
   const own = inputs.flatMap((version) => version ? [versionRef(ctx.asset, version)] : [])
-  if (ctx.asset.meta.kind === 'tileset' && ctx.asset.meta.nativeTiles) {
+  if (ctx.asset.meta.kind === 'tileset' && ctx.asset.meta.nativeTiles && ctx.id === MATERIAL_FINISH_STAGE) {
     const tile = (await readTileRequest(ctx.asset))?.settings
-    if (tile?.kind === 'tileset' && tile.tileset.lower.source === 'empty') return (await readAssetInputs(ctx.asset)).map(choiceRef)
+    if (tile?.kind === 'tileset' && tilesetDrawsPack(tile.tileset)) return (await readAssetInputs(ctx.asset)).map(choiceRef)
   }
   if (ctx.id !== DESIGN) return own
   const foreign = await Promise.all((await readAssetInputs(ctx.asset)).map((choice) =>

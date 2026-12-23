@@ -15,11 +15,13 @@ import type { BlobRef } from '../blobs'
 import { checkTrial, readCheckSettings } from '../checkSettings'
 import { writeJsonAtomic } from '../fsx'
 import { hashJson } from '../hash'
+import { quarterMask, quarterRoom } from '../kinds/quarterTiles'
+import { tileClasses } from '../kinds/tileReferences'
 import { finishEdit } from '../kinds/finishChanges'
 import { runTileMode, tileMotionKey } from '../kinds/tileRun'
 import { openLibrary } from '../library'
 import type { PixelDocument } from '../methods/pixel/document'
-import { blankImage, decodePng, encodePng, type Rgba } from '../png'
+import { blankImage, decodePng, encodePng, pastePixel, type Rgba } from '../png'
 import { documentHash, StageStore } from '../stage'
 import { latestAssetInput, pinnedAssetInputs, readAssetOutput } from './assetInputs'
 import { stageContext } from './character'
@@ -30,10 +32,10 @@ import { graphLock, readDraft, saveStageArtifacts, stageArtifactsOf, store, view
 type StageAssetTarget = { root: string; assetId: string }
 import type { StageCheck, StageTarget, StageView } from '../../shared/stages'
 import {
-  TILESET_FINISH_STAGE, TILESET_MOTION_DRAFT_CHANGED, TILESET_MOTION_STAGE, defaultTileMotion, tileMotionPatternSize, tileMotionProblem, tilesetSettingsProblem,
+  MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, TILESET_MOTION_DRAFT_CHANGED, TILESET_MOTION_STAGE, defaultTileMotion, tileMotionPatternSize, tileMotionProblem, tilesetSettingsProblem,
   type TileKindFinish, type TileKindSettings, type TileMotion, type TileMotionMismatch, type TileMotionView
 } from '../../shared/tileKinds'
-import { tileMotionDurations } from '../../shared/tileMotion'
+import { tileMotionDurations, tileMotionUv } from '../../shared/tileMotion'
 
 type TilesetFinish = Extract<TileKindFinish, { kind: 'tileset' }>
 type TilesetSettings = Extract<TileKindSettings, { kind: 'tileset' }>
@@ -54,6 +56,10 @@ export interface TileMotionRun {
 }
 
 const SIDE_WORDS: Record<Side, string> = { upper: '위', lower: '아래' }
+
+const nativeQuarter = (asset: AssetHandle, settings: TilesetSettings) => asset.meta.nativeTiles && settings.tileset.view === 'quarter'
+const stillStage = (asset: AssetHandle, settings: TilesetSettings) =>
+  nativeQuarter(asset, settings) ? MATERIAL_FINISH_STAGE : TILESET_FINISH_STAGE
 
 async function tilesetRequest(asset: AssetHandle): Promise<TilesetSettings> {
   const settings = (await readTileRequest(asset))?.settings
@@ -85,10 +91,20 @@ async function materialPattern(asset: AssetHandle, settings: TilesetSettings, si
   if (output.shape !== 'picture') return null
   const picture = decodePng(await source.blobs.get(output.picture))
   const size = tileMotionPatternSize(settings.tileset)
-  if (asset.meta.nativeTiles && (picture.width !== size || picture.height !== size)) {
+  if (asset.meta.nativeTiles && (nativeQuarter(asset, settings)
+    ? picture.width < size || picture.height < size : picture.width !== size || picture.height !== size)) {
     throw new Error(`움직임에 쓸 재질의 한 칸을 ${size}×${size}px로 맞춰 주세요.`)
   }
-  const image = onPalette(resized(picture, size), palette)
+  // A quarter-view material is an unprojected reference. Copy a 1:1 patch for the scrolling grid.
+  const image = nativeQuarter(asset, settings) ? blankImage(size, size) : resized(picture, size)
+  if (nativeQuarter(asset, settings)) {
+    const x = Math.floor((picture.width - size) / 2), y = Math.floor((picture.height - size) / 2)
+    for (let row = 0; row < size; row++) {
+      const start = ((y + row) * picture.width + x) * 4
+      image.data.set(picture.data.subarray(start, start + size * 4), row * size * 4)
+    }
+  }
+  onPalette(image, palette)
   const blob = await asset.blobs.put(encodePng(image), 'png')
   return { pattern: { hash: blob.hash, ext: 'png' as const }, material: { assetId: choice.assetId, version: ref.version } }
 }
@@ -112,10 +128,45 @@ export function onPalette(image: Rgba, palette: readonly string[]): Rgba {
 }
 
 /** A first run's values: the defaults, with the moving side's material as the pattern when there is one (1-5). */
-async function startingMotion(prepared: PreparedStageRun, settings: TilesetSettings, palette: readonly string[]): Promise<TileMotion> {
+async function startingMotion(prepared: PreparedStageRun, settings: TilesetSettings, document: PixelDocument): Promise<TileMotion> {
   const motion = defaultTileMotion(settings.tileset)
-  const found = await materialPattern(prepared.asset, settings, motion.side, prepared, false, palette)
+  if (nativeQuarter(prepared.asset, settings) && document.finish?.kind === 'tileset') {
+    const id = motion.side === 'upper' ? document.finish.tiles.at(-1) : document.finish.lower ?? document.finish.tiles[0]
+    if (id) {
+      const floor = decodePng(await framePng(prepared.asset, document, id))
+      const size = tileMotionPatternSize(settings.tileset)
+      const pattern = blankImage(size, size)
+      for (let y = 0; y < floor.height; y++) for (let x = 0; x < floor.width; x++) {
+        const [u, v] = tileMotionUv(x, y, 'quarter')
+        pastePixel(pattern, floor, y * floor.width + x, ((v + size) % size) * size + u % size)
+      }
+      const blob = await prepared.asset.blobs.put(encodePng(pattern), 'png')
+      return { ...motion, pattern: { hash: blob.hash, ext: 'png' }, patternFrom: 'drawn' }
+    }
+  }
+  const found = await materialPattern(prepared.asset, settings, motion.side, prepared, false, document.palette)
   return found ? { ...motion, ...found, patternFrom: 'material' } : motion
+}
+
+/** Match the atlas order used by the motion baker so shared colors stay still on the other side. */
+async function quarterMotionMask(asset: AssetHandle, settings: TilesetSettings, finish: TilesetFinish, side: Side, { width, height }: PixelDocument) {
+  const { layout } = settings.tileset
+  const rows = Math.ceil(layout / 8)
+  const extras = [...(layout === 47 && finish.lower ? [finish.lower] : []), ...finish.variants.upper, ...finish.variants.lower]
+  const mask = blankImage(8 * width, (rows + Math.ceil(extras.length / 8)) * height)
+  const fill = (ids: string[], rowOffset: number) => ids.forEach((id, i) => {
+    const left = i % 8 * width, top = (rowOffset + Math.floor(i / 8)) * height
+    const wanted = side === 'upper' ? 1 : 2
+    for (const [pixel, kind] of tileClasses(settings.tileset, quarterMask(settings.tileset, id)).entries()) {
+      if (kind !== wanted) continue
+      const at = ((top + Math.floor(pixel / width)) * mask.width + left + pixel % width) * 4
+      mask.data.set([255, 255, 255, 255], at)
+    }
+  })
+  fill(finish.tiles, 0)
+  fill(extras, rows)
+  const blob = await asset.blobs.put(encodePng(mask), 'png')
+  return { hash: blob.hash, ext: 'png' as const }
 }
 
 /** The 04 island 05 kept as the reference layer `island`, for the first mask's colour sorting (as 05 sorts them). */
@@ -158,7 +209,7 @@ export async function runTileMotion(prepared: PreparedStageRun, dir: string, opt
   if (!check && !options.tileRepair) {
     const draft = await readDraft(ctx)
     const kept = draft?.document.finish?.kind === 'tileset' ? draft.document.finish.motion : null
-    document = withMotion(document, kept ? { ...kept, mask: null } : await startingMotion(prepared, settings, document.palette))
+    document = withMotion(document, kept ? { ...kept, mask: null } : await startingMotion(prepared, settings, document))
   }
   const pinned = await tileMaterialPictures(prepared)
   const skip = skipPatterns(ctx.id, await readCheckSettings(asset), checkTrial())
@@ -168,8 +219,10 @@ export async function runTileMotion(prepared: PreparedStageRun, dir: string, opt
     const motion = source.finish.motion
     const problem = tileMotionProblem(motion, settings.tileset)
     if (problem) throw new Error(problem)
+    const autoMask = nativeQuarter(asset, settings) && !motion.mask
+      ? await quarterMotionMask(asset, settings, source.finish, motion.side, source) : null
     const output = await runTileMode(asset, {
-      mode: 'tileset-motion', settings, document: source, finish: source.finish, motion,
+      mode: 'tileset-motion', settings, document: source, finish: source.finish, motion: autoMask ? { ...motion, mask: autoMask } : motion,
       island: await islandPng(asset, source), materials: { upper: pinned.upper?.bytes, lower: pinned.lower?.bytes }
     }, dir, toolOptions)
     options.signal?.throwIfAborted()
@@ -323,7 +376,7 @@ export async function tileMotionView(asset: AssetHandle, document: PixelDocument
     const choice = settings.tileset[side]
     return choice.source === 'words' ? choice.description : materials[side]?.name ?? '재질 에셋'
   }
-  const finish05 = new StageStore<PixelDocument>(asset, TILESET_FINISH_STAGE)
+  const finish05 = new StageStore<PixelDocument>(asset, stillStage(asset, settings))
   const confirmed = await new StageStore<PixelDocument>(asset, TILESET_MOTION_STAGE).latestVersion()
   const sent05 = confirmed ? null : await finish05.latestVersion()
   return {
@@ -338,7 +391,7 @@ export async function tileMotionView(asset: AssetHandle, document: PixelDocument
     } : null,
     durations: tileMotionDurations(motion.cuts, motion.loopMs),
     ...await motionReviewUrls(asset, saved),
-    compare: confirmed ? await compareOf(asset, confirmed.version, confirmed.document) : await islandOf05(asset),
+    compare: confirmed ? await compareOf(asset, confirmed.version, confirmed.document) : await islandOf05(asset, settings),
     // m41-tile-motion.md 5-3: an older game-workbench refuses a bundle with `motion/`.
     exportNote: sent05 ? `움직임을 처음 확정할 때까지 게임에는 마무리 ${sent05.version}판을 보냅니다.`
       : confirmed ? '게임에는 움직이는 묶음을 보냅니다. game-workbench를 갱신해야 이 묶음을 받습니다.' : null
@@ -363,12 +416,19 @@ async function compareOf(asset: AssetHandle, version: number, document: PixelDoc
   return { label: `확정한 움직임 ${version}판`, image: pngUrl(await asset.blobs.get(blob)), cuts: document.finish.motion.cuts }
 }
 
-async function islandOf05(asset: AssetHandle): Promise<TileMotionView['compare']> {
-  const latest = await new StageStore<PixelDocument>(asset, TILESET_FINISH_STAGE).latestVersion()
+async function islandOf05(asset: AssetHandle, settings: TilesetSettings): Promise<TileMotionView['compare']> {
+  const stageId = stillStage(asset, settings)
+  const latest = await new StageStore<PixelDocument>(asset, stageId).latestVersion()
   if (!latest) return null
-  const saved = await readArtifactsKind(asset, TILESET_FINISH_STAGE, latest.document)
+  const label = `마무리 ${latest.version}판 (멈춘 섬)`
+  if (nativeQuarter(asset, settings)) {
+    const images = new Map(await Promise.all(latest.document.frames.map(async ({ id }) =>
+      [id, decodePng(await framePng(asset, latest.document, id))] as const)))
+    return { label, image: pngUrl(encodePng(quarterRoom(settings.tileset, images))), cuts: 1 }
+  }
+  const saved = await readArtifactsKind(asset, stageId, latest.document)
   const blob = saved?.review.find((row) => row.label === '이어 붙인 섬')?.blob
-  return blob ? { label: `마무리 ${latest.version}판 (멈춘 섬)`, image: pngUrl(await asset.blobs.get(blob)), cuts: 1 } : null
+  return blob ? { label, image: pngUrl(await asset.blobs.get(blob)), cuts: 1 } : null
 }
 
 async function readArtifactsKind(asset: AssetHandle, stageId: string, document: PixelDocument): Promise<KindArtifacts | undefined> {

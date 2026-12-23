@@ -137,6 +137,8 @@ export interface TilePyRequest {
     variants?: number
     /** tileset-start: report any differences without changing the accepted contact pixels. */
     keepContacts?: boolean
+    /** tileset-motion: the two materials follow the native quarter-view masks. */
+    nativeQuarterMask?: true
     /** material-check: where each variant was cut from the swatch (the `swatch` route), or null (the `drafts` route). */
     directMaterial?: boolean
     swatch?: { cut: number; x: number; y: number }[] | null
