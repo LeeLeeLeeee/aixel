@@ -136,15 +136,29 @@ function toHex({ h, s, l }: Hsl): string {
   return '#' + [r, g, b].map((v) => Math.round((v + m) * 255).toString(16).padStart(2, '0')).join('')
 }
 
+function visitFixedColors(layer: EffectLayer, visit: (color: string) => string | void): void {
+  const fixed = (color: string, set: (next: string) => void): void => {
+    const next = visit(color)
+    if (next !== undefined) set(next)
+  }
+  const { params } = layer
+  if ('color' in params && typeof params.color === 'string') fixed(params.color, (next) => { params.color = next })
+  if ('core' in params && typeof params.core === 'string') fixed(params.core, (next) => { params.core = next })
+  if ('tint' in params && typeof params.tint === 'string') fixed(params.tint, (next) => { params.tint = next })
+  if ('colors' in params && Array.isArray(params.colors)) {
+    for (const [index, color] of params.colors.entries()) {
+      if (typeof color === 'string') fixed(color, (next) => { params.colors[index] = next })
+    }
+  }
+  for (const stop of layer.colorRamp ?? []) {
+    if (typeof stop.color === 'string') fixed(stop.color, (next) => { stop.color = next })
+  }
+}
+
 /** Every fixed colour the file uses (game palette slots are not listed: they follow the game palette). */
 export function effectColors(file: EffectFile): string[] {
   const out = new Set<string>()
-  for (const layer of file.layers) {
-    const p = layer.params as unknown as Record<string, unknown>
-    for (const key of ['color', 'core', 'tint']) if (typeof p[key] === 'string') out.add(p[key])
-    if (Array.isArray(p.colors)) for (const c of p.colors) if (typeof c === 'string') out.add(c)
-    for (const stop of layer.colorRamp ?? []) if (typeof stop.color === 'string') out.add(stop.color)
-  }
+  for (const layer of file.layers) visitFixedColors(layer, (color) => { out.add(color) })
   return [...out].map((c) => c.toLowerCase())
 }
 
@@ -171,16 +185,7 @@ export function swapMap(colors: readonly string[], swap: ColorSwap): Record<stri
 
 /** A copy of the file with its fixed colours mapped. The original is not changed. */
 export function recolorEffect(file: EffectFile, map: Readonly<Record<string, string>>): EffectFile {
-  const swap = (c: string): string => map[c.toLowerCase()] ?? c
-  return {
-    ...structuredClone(file),
-    layers: file.layers.map((layer) => {
-      const copy = structuredClone(layer)
-      const p = copy.params as unknown as Record<string, unknown>
-      for (const key of ['color', 'core', 'tint']) if (typeof p[key] === 'string') p[key] = swap(p[key])
-      if (Array.isArray(p.colors)) p.colors = p.colors.map((c) => typeof c === 'string' ? swap(c) : c)
-      if (copy.colorRamp) copy.colorRamp = copy.colorRamp.map((stop) => typeof stop.color === 'string' ? { ...stop, color: swap(stop.color) } : stop)
-      return copy
-    })
-  }
+  const copy = structuredClone(file)
+  for (const layer of copy.layers) visitFixedColors(layer, (color) => map[color.toLowerCase()])
+  return copy
 }

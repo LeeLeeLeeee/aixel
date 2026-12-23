@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { BACK_FORM_KEY, batchEntries, FRESH_BATCH, keepBatch, keepForm, keepPick, keptForm, pickKey, resentChange, routeTableChange, runBatch, styleKey, styleRef, type BatchDrafts, type BatchOutcome, type BatchRow, type DesignStart, type EffectMode, type MadeNotice, type PickDrafts, type TableChange } from './libraryModel'
+import { BACK_FORM_KEY, batchEntries, createWithDesign, FRESH_BATCH, keepBatch, keepForm, keepPick, keptForm, pickKey, resentChange, routeTableChange, runBatch, styleKey, styleRef, type BatchDrafts, type BatchOutcome, type BatchRow, type DesignStart, type EffectMode, type MadeNotice, type PickDrafts, type TableChange } from './libraryModel'
 import { BatchRows } from './BatchRows'
 import type { OpenTarget } from './Library'
 import { ASSET_BODY_EXAMPLES, bodyPlan, type BodyExample, type StartBody } from '../../shared/bodyPlan'
@@ -1030,24 +1030,27 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       }
       if (materialFirst) {
         const description = coverDescription.trim()
-        const material = await createOne({ name: coverMaterialName, request: description }, coverMaterialSettings(materialFirst), {
-          tileSize: materialFirst.tileSize, view: materialFirst.view, layout: materialFirst.layout, ...(materialFirst.motion && { motion: materialFirst.motion }),
-          ...(join ? { journey: 'join-materials' as const, join } : aiTileset ? { journey: 'ai-tile' as const } : {}),
-          name: name.trim(), request: request.trim(), gameId: chosen?.gameId ?? null,
-          ...(chosen?.profileVersion === undefined ? {} : { profileVersion: chosen.profileVersion }),
-          ...(palette.ref === undefined ? {} : { palette: palette.ref })
+        const material = await createWithDesign({ name: coverMaterialName, request: description }, {
+          create: (entry) => createOne(entry, coverMaterialSettings(materialFirst), {
+            tileSize: materialFirst.tileSize, view: materialFirst.view, layout: materialFirst.layout, ...(materialFirst.motion && { motion: materialFirst.motion }),
+            ...(join ? { journey: 'join-materials' as const, join } : aiTileset ? { journey: 'ai-tile' as const } : {}),
+            name: name.trim(), request: request.trim(), gameId: chosen?.gameId ?? null,
+            ...(chosen?.profileVersion === undefined ? {} : { profileVersion: chosen.profileVersion }),
+            ...(palette.ref === undefined ? {} : { palette: palette.ref })
+          }),
+          startDesign
         })
         if (!material.ok) {
           setError(material.error)
           return void loadProfiles()
         }
-        const started = await startDesign(material.assetId)
+        const started = material.design
         setRequest('')
         setName('')
         madeOne({ assetId: material.assetId, stageId: '01-design', note: started.ok ? (join ? JOIN_MATERIAL_NOTE : aiTileset ? AI_TILE_MATERIAL_NOTE : COVER_MATERIAL_NOTE) : `재질을 만들었습니다. 시안 요청은 보내지 못했습니다: ${started.error}` })
         return
       }
-      const made = await makeOne({ name: madeName, request: madeRequest })
+      const made = await createWithDesign({ name: madeName, request: madeRequest }, { create: createOne, startDesign })
       if (!made.ok) {
         setError(made.error)
         return void loadProfiles()
@@ -1061,20 +1064,13 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       setPastedPicture(null)
       setStartPlan(null)
       if (shapeStart && tileset) openTilesetStart(root, made.assetId, tileset)
-      madeOne({ assetId: made.assetId, stageId: aiTileset ? MATERIAL_FINISH_STAGE : background && !backgroundDesign ? BACKGROUND_PAINT_STAGE : '01-design', note: made.note ?? undefined })
+      const note = made.design.ok ? undefined : `에셋은 만들었습니다. 시안 요청은 보내지 못했습니다: ${made.design.error}`
+      madeOne({ assetId: made.assetId, stageId: aiTileset ? MATERIAL_FINISH_STAGE : background && !backgroundDesign ? BACKGROUND_PAINT_STAGE : '01-design', note })
     } catch (error) {
       if (live.current) setError(error instanceof Error ? error.message : '에셋 만들기 실패')
     } finally {
       if (live.current) setBusy(false)
     }
-  }
-
-  /** One asset from the form's settings and this name and request, with its design run started (none for a start picture). */
-  const makeOne = async (entry: BatchRow): Promise<{ ok: true; assetId: string; note: string | null } | { ok: false; error: string }> => {
-    const made = await createOne(entry)
-    if (!made.ok) return made
-    const started = await startDesign(made.assetId)
-    return { ok: true, assetId: made.assetId, note: started.ok ? null : `에셋은 만들었습니다. 시안 요청은 보내지 못했습니다: ${started.error}` }
   }
 
   /** `settings`: made as another kind than the form's (W84: a cover's upper material, with no inputs). */

@@ -5,7 +5,7 @@
  * 사람형 and 네발 have walking, running, 대기 and 공격 (W55b; the other bodies come after M11c). Pure.
  */
 import { bodyPlan, bodyPlanFor } from './bodyPlan'
-import { motionMatch } from './bodyMotion'
+import { motionMatch } from './motionMatch'
 import { knownPartLabel } from './partNames'
 import { clampPoseValue, otherSidePart, poseKeys, type MannequinFit, type MannequinPose, type MannequinTemplateId } from './mannequin'
 import { onFloor, runPoses, standPoses, stepPoses, walkPoses, type GaitPlan } from './gaits'
