@@ -473,7 +473,7 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     expect(await offered()).toMatchObject({ frameIds: [cuts[4]] })
   }, 60_000)
 
-  it('W145: 작게 그려진 컷은 이웃 컷의 크기로 들어오고, 이미 막힌 컷은 저장한 시트로 다시 처리한다', async () => {
+  it('W154: 작게 그려진 모형 컷은 알리기만 하고, 골라 다시 그리면 다른 컷은 그대로다', async () => {
     const name = '작은 컷 공격'
     const made = await poseSession(target(), { type: 'create', name, request: '', template: 'humanoid-attack' }, options)
     await poseSession(target(), { type: 'draw', id: made.view!.id, hash: made.view!.hash }, options)
@@ -495,40 +495,30 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
         if (pixelAt(guide, gx, gy) !== '#ffffff') setPixel(sheet, x, y, '#e0a458')
       }
       await writeFile(join(folder, 'out', 'candidate-1.png'), encodePng(sheet))
-      const runId = `w145-${runs}`
+      const runId = `w154-${runs}`
       const result = await completeMotionCli(prepared, folder, '', () => {}, undefined, runId, pixels)
       await acceptMotion(prepared, result!, runId)
-      const dir = join((await openAsset(lib, assetId)).dir, 'runs', runId)
-      await cp(folder, join(dir, 'work'), { recursive: true })
-      await writeFile(join(dir, 'prepared.json'), JSON.stringify(serializeMotionRun(prepared)))
-      await writeFile(join(dir, 'run.json'), JSON.stringify({ view: { target: prepared.target, runId, state: 'done', decision: 'accepted' } }))
-      return runId
     }
     const area = async (cut: number) => {
       const { document } = await stage.readDraft()
       const { data } = await renderFrame(document, { blobs: (await openAsset(lib, assetId)).blobs }, cuts[cut], ['pixel'])
       return Math.sqrt(data.filter((alpha, i) => i % 4 === 3 && alpha > 0).length)
     }
-    const runId = await draw({ kind: 'stage' }, 1)
-    const blocked = await openMotion(at)
-    expect(blocked.drawnBlocks!.join()).toContain('2번 컷 · 크기 규격 오류')
-    expect(blocked.aiPlan!.fill).toMatchObject({ resize: true, runId, frameIds: [cuts[1]] })
+    await draw({ kind: 'stage' }, 1)
+    const warned = await openMotion(at)
+    const sizes = (motion: typeof warned) => motion.planChecks!.filter(({ text }) => text.startsWith('몸 높이 '))
+    expect(sizes(warned)).toContainEqual(expect.objectContaining({ cutId: cuts[1], level: 'note' }))
+    expect([warned.drawnBlocks ?? [], warned.aiPlan!.fill]).toEqual([[], undefined])
     const [small, near] = [await area(1), (await area(0) + await area(2)) / 2]
     expect(small / near).toBeLessThan(0.8)
     const others = await Promise.all([0, 2, 3, 4].map(area))
 
-    const job = await run(name, { kind: 'redo', fillFrom: runId, redo: { kind: 'cuts', reason: '', frameIds: [cuts[1]] } })
-    const filled = await completeMotionCli(job.prepared, job.folder, '', () => {}, undefined, `w145-${runs}`, pixels)
-    await acceptMotion(job.prepared, filled!, `w145-${runs}`)
+    await draw({ kind: 'redo', redo: { kind: 'cuts', reason: '', frameIds: [cuts[1]] } }, 0)
     expect(Math.abs(await area(1) / near - 1)).toBeLessThan(0.05)
     expect(await Promise.all([0, 2, 3, 4].map(area))).toEqual(others)
     const after = await openMotion(at)
     expect([after.drawnBlocks ?? [], after.aiPlan!.fill]).toEqual([[], undefined])
-
-    // Drawn again alone and too small: it comes in at the right size.
-    await draw({ kind: 'redo', redo: { kind: 'cuts', frameIds: [cuts[3]], reason: '팔을 내림' } }, 0)
-    expect(Math.abs(await area(3) / ((await area(2) + await area(4)) / 2) - 1)).toBeLessThan(0.05)
-    expect((await openMotion(at)).drawnBlocks ?? []).toEqual([])
+    expect(sizes(after)).toEqual(sizes(warned).filter(({ cutId }) => cutId !== cuts[1]))
   }, 60_000)
 
   it('W148: 새 방식 동작만 있는 캐릭터라고 목록에 알리고, 확정하지 않은 방향 동작도 확정 전으로 센다', async () => {
