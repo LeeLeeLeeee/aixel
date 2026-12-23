@@ -49,7 +49,8 @@ interface PixelizationPictures {
   warnings?: string[]
   paletteHash?: string
   source: StyleImageRef
-  draft: StyleImageRef
+  /** The shrunk picture the AI touched up; none for one drawn on the grid (W174). */
+  draft?: StyleImageRef
   result: StyleImageRef
   palette: string[]
   fit?: DesignFit
