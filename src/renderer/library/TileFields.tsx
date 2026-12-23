@@ -66,7 +66,7 @@ export function tilesetMaterials(outputs: readonly AssetOutputChoice[], size: nu
   return { usable, unavailable: materials.filter((row) => !usable.includes(row)) }
 }
 
-export const lowerModeOf = (form: TileForm, view: TileView) => form.lowerMode ?? (view === 'quarter' ? 'material' : 'empty')
+export const lowerModeOf = (form: TileForm, view: TileView) => form.lowerMode ?? (view === 'side' ? 'empty' : 'material')
 /** W84 rfcover: a new 빈 곳 덮개 is 16 pieces only (its edge goes by 맵 칠하기 · 경계 모양); 47장 빈 곳 assets made before stay as they are. */
 export const layoutOf = (form: TileForm, view: TileView): 16 | 47 => lowerModeOf(form, view) === 'empty' ? 16 : form.layout
 export const profileView = (profile: StageDefaults | null): TileView => profile?.camera ?? (profile?.view === 'top' ? 'top-down' : 'side')

@@ -15,7 +15,7 @@ import { pixelDocument } from '../../src/core/stages/pictures'
 import { onboarding, prepareFakeAi, prepareTaskFixture, writeTestSettings } from './taskFixture'
 import { toStageScreen } from './stageScreen'
 import { openStage } from './w82Tabs'
-import { openNewAsset, openPart, pickIn, pickTool } from './newAsset'
+import { openNewAsset, openPart, pickIn } from './newAsset'
 import { requirePrereqs } from './prereqs'
 
 requirePrereqs('python', 'onboarding')
@@ -27,21 +27,24 @@ test('tile settings and the pinned material version', async () => {
   let app: Awaited<ReturnType<typeof electron.launch>> | undefined
   try {
     const lib = await createLibrary(join(folder, 'lib'), '타일 시험')
-    const material = await createKindAsset({
-      root: lib.root, name: '돌바닥', request: '밝은 회색 돌바닥', gameId: null,
+    const makeMaterial = (name: string) => createKindAsset({
+      root: lib.root, name, request: name, gameId: null,
       settings: { kind: 'material', material: { tileSize: 16, view: 'top-down', repeat: 'both', variants: 1 } }
     })
-    const store = new StageStore(material.asset, '05-material')
-    const publish = async (color: string) => {
+    const material = await makeMaterial('돌바닥')
+    const mud = await makeMaterial('진흙')
+    const publish = async (color: string, { asset } = material) => {
+      const store = new StageStore(asset, '05-material')
       const image = blankImage(16, 16)
       for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) setPixel(image, x, y, color)
-      const doc = pixelDocument(16, 16, [color], await material.asset.blobs.put(encodePng(image), 'png'))
+      const doc = pixelDocument(16, 16, [color], await asset.blobs.put(encodePng(image), 'png'))
       doc.finish = { kind: 'material', route: 'drafts', swatch: null }
       const previous = await store.hasDraft() ? await store.readDraft() : null
       await store.replaceDraft(doc, 'human', { inputs: [], startedFrom: null }, previous)
       await store.commitVersion('human')
     }
     await publish('#a6a091')
+    await publish('#624735', mud)
     await writeTestSettings(join(folder, 'user-data'))
     const fake = await prepareFakeAi(folder)
     await fake.setPlan({ loginRequired: true })
@@ -73,15 +76,14 @@ test('tile settings and the pinned material version', async () => {
     await form.locator('#new-name').fill('돌섬')
     await openPart(page, 'view')
     await form.locator('.new-stage-panel').getByRole('button', { name: /^탑다운/ }).click()
-    await pickIn(page, 'layout', '16장 · 꼭짓점')
+    await pickIn(page, 'layout', '47장 · 여덟 이웃')
     await openPart(page, 'upper')
     await form.getByRole('combobox', { name: '위 재질', exact: true }).selectOption({ label: '돌바닥 · 1판' })
-    await form.getByLabel('아래 재질 설명').fill('짙은 진흙')
+    await openPart(page, 'lower')
+    await form.getByRole('combobox', { name: '아래 재질', exact: true }).selectOption({ label: '진흙 · 1판' })
     await shot('3-tileset')
     await publish('#827b73')
-    // The 01 run goes to Codex alone: the default 「Codex와 agy 둘 다」 would also start the installed agy.
-    await pickTool(page, 'codex')
-    await form.getByRole('button', { name: '에셋 만들기 · Codex', exact: true }).click()
+    await form.getByRole('button', { name: /^에셋 만들기/ }).click()
     await toStageScreen(page, '디자인')
     const card = page.locator('section.kind-card', { hasText: '다른 에셋의 입력' })
     await expect(card).toContainText('1판 사용 중 · 최신 2판')
@@ -338,7 +340,7 @@ test('W74 T01b · 확정 재질만 골라 타일셋에 넣고 원래 재질 판 
       await form.getByRole('button', { name: '타일셋', exact: true }).click()
       await openPart(page, 'view')
       await form.locator('.new-stage-panel').getByRole('button', { name: /^탑다운/ }).click()
-      await pickIn(page, 'layout', '16장 · 꼭짓점')
+      await pickIn(page, 'layout', '47장 · 여덟 이웃')
       await openPart(page, 'upper')
     }
     await newTileset()
@@ -357,16 +359,18 @@ test('W74 T01b · 확정 재질만 골라 타일셋에 넣고 원래 재질 판 
     await expect(confirm, await confirmation.innerText()).toBeEnabled()
     await confirm.click()
     await expect.poll(async () => (await selected.store.latestVersion())?.version).toBe(1)
+    const water = await material('짙은 물', 16)
+    await water.publish('#365e79')
     await button('라이브러리').click()
 
     await newTileset()
     await upper.selectOption({ label: '이끼 바닥 · 1판' })
     await form.locator('#new-request').fill('이끼 바닥과 물')
     await form.locator('#new-name').fill('이끼 섬')
-    await form.getByLabel('아래 재질 설명').fill('짙은 물')
+    await openPart(page, 'lower')
+    await form.getByRole('combobox', { name: '아래 재질', exact: true }).selectOption({ label: '짙은 물 · 1판' })
     await selected.publish('#827b73')
-    await pickTool(page, 'codex')
-    await form.getByRole('button', { name: '에셋 만들기 · Codex', exact: true }).click()
+    await form.getByRole('button', { name: /^에셋 만들기/ }).click()
     await toStageScreen(page, '디자인')
     const card = page.locator('section.kind-card', { hasText: '다른 에셋의 입력' })
     await expect(card).toContainText('1판 사용 중 · 최신 2판')

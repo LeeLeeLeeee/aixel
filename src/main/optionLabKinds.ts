@@ -111,13 +111,16 @@ async function appPictures(work: Work, asset: AssetHandle, { settings }: LabKind
 
 async function makeKind(work: Work, wanted: LabKindSettings): Promise<Made> {
   const { root, dir, options } = work
-  const { request, gameId, styleRef, palette, settings, assetInputs, appStart } = wanted
+  const { request, gameId, styleRef, palette, settings, assetInputs, appStart, nativeTiles } = wanted
   const { asset, defaults } = await createKindAsset({
-    root, name: '옵션 확인', request, gameId, settings, assetInputs, styleRef, palette: palette === 'profile' ? undefined : palette
+    root, name: '옵션 확인', request, gameId, settings, assetInputs, nativeTiles, styleRef, palette: palette === 'profile' ? undefined : palette
   })
   const stages = (await stageGraph(asset)).stages.map(({ label }) => label)
   const { canvas } = defaults
-  if (appStart) return { request: null, later: null, stages, canvas, pictures: await appPictures(work, asset, wanted), values: null }
+  if (appStart) {
+    const aiTile = nativeTiles && settings.kind === 'tileset' && settings.tileset.lower.source === 'empty'
+    return { request: null, later: null, stages, canvas, pictures: aiTile ? [] : await appPictures(work, asset, wanted), values: null }
+  }
   return { request: await firstRequest(root, asset.meta.assetId, join(dir, 'design'), wanted, options), stages, canvas, ...await afterDesign(work, asset, wanted) }
 }
 
