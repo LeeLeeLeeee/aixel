@@ -20,12 +20,12 @@ import { acceptMotion, completeMotionCli, prepareMotionCli, prepareMotionRun, se
 import { movedPose, poseWide, widened, widenPlan } from '../../src/core/stages/planCanvas'
 import { poseHandFields } from '../../src/core/stages/poseHands'
 import { levelShare, OUTSIDE, planPose } from '../../src/core/stages/poseMotion'
-import { cutsOutside } from '../../src/core/stages/poseSheet'
+import { cutsOutside, drawPoses, poseFrames, poseSheet, sheetZoom } from '../../src/core/stages/poseSheet'
 import { confirmMotion, drawnReference, listMotions, motionStageId, openMotion, readMotion, recordMotionReview } from '../../src/core/stages/motions'
 import { stageGraph } from '../../src/core/stages/kinds'
-import { savePlannedCuts, readPlanRules } from '../../src/core/stages/plannedMotion'
+import { savePlannedCuts, readPlanRules, sheetLayout } from '../../src/core/stages/plannedMotion'
 import { processPicture } from '../../src/core/stages/picturePixels'
-import { farSide, type RunPicturePixels } from '../../src/core/stages/plannedRuns'
+import type { RunPicturePixels } from '../../src/core/stages/plannedRuns'
 import type { HeldArm } from '../../src/shared/heldArm'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
 import { poseDirectionFit } from '../../src/shared/motionPose'
@@ -38,9 +38,8 @@ import { requirePrereqs } from '../testPrereqs'
 requirePrereqs('python')
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON!
-const options = { agyDraw: true, resourceRoot: resolve(__dirname, '../..'), pythonPath }
-/** agy still draws one sheet; Codex and Claude paint the cuts themselves (W166, `w166Direct.test.ts`). */
-const worker: RunWorker = { type: 'cli', choice: { tool: 'agy', model: null, account: null, effort: null } }
+const options = { resourceRoot: resolve(__dirname, '../..'), pythonPath }
+const worker: RunWorker = { type: 'cli', choice: { tool: 'codex', model: null, account: null, effort: null } }
 /** Where the fake AI finds the hands in every sheet cell, the screen's right one first. */
 let foundHands: [number, number][] = [[0.7, 0.6], [0.3, 0.5]]
 const pixels: RunPicturePixels = (_asset, _stageId, _choice, input, services, signal) => processPicture(input, services, signal, {
@@ -83,9 +82,25 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     return { prepared, folder, cli, stage }
   }
 
+  /** The run as an older aixel left it (W166): the AI drew one large sheet of the models, which was then scaled down. */
+  async function sheetRun(name: string, task: RunTask) {
+    const { prepared, folder, cli, stage } = await run(name, task)
+    const pose = prepared.settings.aiPlan!.pose!
+    const cuts = prepared.settings.aiPlan!.cuts.map(({ cutId }) => cutId).filter((id) => prepared.planned!.send.includes(id))
+    const { doc, frames } = await poseFrames(prepared.asset, pose)
+    const base = decodePng(await readFile(join(folder, 'base.png')))
+    const layout = sheetLayout(cuts.length, true)
+    const drawn = await drawPoses(pose, frames, base, sheetZoom(base, layout))
+    await writeFile(join(folder, 'reference-01.png'), encodePng(base))
+    await writeFile(join(folder, 'reference-02.png'), encodePng(poseSheet(cuts.map((id) => drawn[doc.cuts.findIndex((cut) => cut.id === id)]), layout.columns)))
+    await writeFile(join(folder, 'pose-sheet.json'), JSON.stringify({ ...layout, cutIds: cuts }))
+    prepared.worker = { type: 'cli', choice: { tool: 'agy', model: null, account: null, effort: null } }
+    return { prepared, folder, cli, stage }
+  }
+
   /** The fake AI paints the model sheet itself in the character's colour, one figure a cell. */
   async function drawAndTake(name: string, task: RunTask) {
-    const { prepared, folder, cli } = await run(name, task)
+    const { prepared, folder, cli } = await sheetRun(name, task)
     const guide = decodePng(await readFile(join(folder, 'reference-02.png')))
     const sheet = blankImage(guide.width, guide.height)
     for (let y = 0; y < guide.height; y++) for (let x = 0; x < guide.width; x++) if (pixelAt(guide, x, y) !== '#ffffff') setPixel(sheet, x, y, '#e0a458')
@@ -133,14 +148,7 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     expect(front[2]).toContain('화면 왼쪽 발을 앞에 두고 두 발로 디딤, 때리는 팔(화면 왼쪽 팔)은 앞(보는 사람 쪽)으로 쭉 뻗음')
     expect(back[2]).toContain('화면 오른쪽 발을 앞에 두고 두 발로 디딤, 때리는 팔(화면 오른쪽 팔)은 앞(화면 안쪽)으로 쭉 뻗음')
     const { cli } = await run('공격-e', { kind: 'stage' })
-    expect(cli.prompt).toContain('이 캐릭터의 옆모습입니다')
-    // W132: a far hand is told its colour by the face, or by the near hand where no face is seen.
-    expect(cli.prompt).toContain('색은 옮기지 마세요. 먼 쪽 손과 팔도 얼굴과 같은 살색으로 칠하고, 어둡게 할 때는 reference-01.png의 살에 이미 쓰인 그늘색만 쓰세요.')
-    const behind = (await run('공격-n', { kind: 'stage' })).cli.prompt
-    expect(behind).toContain('색은 옮기지 마세요. 먼 쪽 손과 팔도 가까운 쪽 손과 팔과 같은 색으로 칠하고')
-    expect(behind).not.toContain('얼굴과 같은')
-    expect(farSide({ template: 'humanoid', templateVersion: 1 }, true)).toBe('얼굴 보임')
-    expect(farSide({ template: 'quadruped', templateVersion: 1 }, true)).toBe('다른 몸')
+    expect(cli.prompt).toContain('확정한 캐릭터의 옆모습입니다')
     // What the game puts in the hand swings with that arm; the other hand only holds.
     const settings = await readMotion(await stageOf('공격-e'))
     const frames = settings.aiPlan!.cuts.map(({ cutId }) => ({ id: cutId }))
@@ -150,10 +158,8 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     expect(new Set(hand!.hands.left!.map((grip) => grip!.pose))).toEqual(new Set(['held']))
   }, 60_000)
 
-  it('시트 한 장을 기준 그림과 모형 시트만 주고 요청하고, 받은 컷에 발 줄이 남는다', async () => {
+  it('요청에 컷마다의 발과 걸음의 두 쪽을 적고, 저장된 시트도 전처럼 받는다', async () => {
     const cli = await drawAndTake('걷기', { kind: 'stage' })
-    expect([...new Set(cli.prompt.match(/[\w-]+\.png/g))]).toEqual(['reference-01.png', 'reference-02.png', 'candidate-1.png'])
-    expect(cli.prompt).toContain('가로 3칸, 세로 2칸')
     expect(cli.prompt).toMatch(/1 화면 오른쪽 발로 디딤, 화면 왼쪽 발은/)
     // W140: the front view drew the wrong foot down when each cut was told alone.
     expect(cli.prompt).toContain('\n1~3컷은 걸음의 한쪽, 4~6컷은 그 좌우를 뒤집은 다른 한쪽입니다. 1, 2, 3컷은 모두 화면 오른쪽 발이 바닥을 딛고 화면 왼쪽 발이 떠 있습니다. 4, 5, 6컷은 모두 화면 왼쪽 발이')
@@ -167,11 +173,11 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     expect(input.cuts.every(({ head }) => head && head.y < 0.3 && head.width > 0.1)).toBe(true)
     const n = await run('걷기-n', { kind: 'stage' })
     // Each direction is drawn from its own confirmed picture, not from the front.
-    const [front, back] = await Promise.all([runs - 1, runs].map((i) => readFile(join(temp, `run-${i}`, 'reference-01.png'))))
+    const [front, back] = await Promise.all([runs - 1, runs].map((i) => readFile(join(temp, `run-${i}`, 'base.png'))))
     expect(front.equals(back)).toBe(false)
     expect(n.cli.prompt).toContain('얼굴은 보이지 않습니다')
     expect(n.cli.prompt).not.toContain('걸음의 한쪽')
-    expect(n.cli.prompt).toContain('똑같이 지키세요. 허리나 등처럼 몸에 달린 물건은 모든 컷에서 기준 그림과 화면의 같은 쪽, 같은 자리에 두세요. 걸음이 바뀔 때 좌우가 바뀌는 것은 팔다리뿐입니다. 서 있는')
+    expect(n.cli.prompt).toContain('허리나 등처럼 몸에 달린 물건은 모든 컷에서 기준 그림과 화면의 같은 쪽, 같은 자리에 두세요. 걸음이 바뀔 때 좌우가 바뀌는 것은 팔다리뿐입니다.')
     expect(cli.prompt).not.toContain('몸에 달린 물건은')
   }, 60_000)
 
@@ -385,7 +391,7 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
   async function longWeapon(name: string, lost: number[] = []) {
     const made = await poseSession(target(), { type: 'create', name, request: '', template: 'humanoid-attack' }, options)
     await poseSession(target(), { type: 'draw', id: made.view!.id, hash: made.view!.hash }, options)
-    const { prepared, folder, stage } = await run(name, { kind: 'stage' })
+    const { prepared, folder, stage } = await sheetRun(name, { kind: 'stage' })
     const guide = decodePng(await readFile(join(folder, 'reference-02.png')))
     const sheet = blankImage(guide.width, guide.height)
     for (let y = 0; y < guide.height; y++) for (let x = 0; x < guide.width; x++) if (pixelAt(guide, x, y) !== '#ffffff') setPixel(sheet, x, y, '#e0a458')
@@ -498,7 +504,7 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     const cuts = (await readMotion(stage)).aiPlan!.cuts.map(({ cutId }) => cutId)
     /** Draws the model sheet with one cell's figure at 0.7 of its size, and takes it. */
     const draw = async (task: RunTask, small: number) => {
-      const { prepared, folder } = await run(name, task)
+      const { prepared, folder } = await sheetRun(name, task)
       const { columns } = JSON.parse(await readFile(join(folder, 'pose-sheet.json'), 'utf8'))
       const guide = decodePng(await readFile(join(folder, 'reference-02.png')))
       const sheet = blankImage(guide.width, guide.height)

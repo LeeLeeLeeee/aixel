@@ -29,7 +29,7 @@ import { lastSentText, SENT_SUCCESS, sendCount, type AssetGameInfo } from '../..
 import { rememberSentGame, useSendGame } from './useSendGameName'
 import { OpenFolderButton, SentNext } from '../common/SentNext'
 import { EffectSendDialog, EffectSendNext, EffectSendTodo } from '../effects/EffectSendDialog'
-import { AGY_ONE_DIRECTION, calculatesItemPoses, cleanCellSpans, type CleanupOverrides, type OverlapCell, type RunResult, type RunLog, type RunRigSnapshot, type RunTask, type RunView, type TilePaletteChoice, type WallTone } from '../../shared/runs'
+import { calculatesItemPoses, cleanCellSpans, type CleanupOverrides, type OverlapCell, type RunResult, type RunLog, type RunRigSnapshot, type RunTask, type RunView, type TilePaletteChoice, type WallTone } from '../../shared/runs'
 import { DIRECTION_WORDS as RIG_DIRECTION_WORDS, DIRECTION_SET_LABELS, DIRECTION_SETS, DIRECTIONS_STAGE, directionPictureOrder, partsStageDirection, RIG_STAGES, type Direction, type DirectionPicture, type DirectionSetName } from '../../shared/rig'
 import type { CellPoint, InputVersionRef, PartEditCounts, StageGraph, StageResult, StageVersionRow, StageView, TilePalettePreview, TilePaletteReview } from '../../shared/stages'
 import { ModelNextActions } from '../mannequin/ModelNextActions'
@@ -494,9 +494,9 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     .filter((item) => item.worker.type === 'cli' && item.task.kind !== 'check' && item.target.assetId === assetId && !item.companionOf)
     .sort((a, b) => Number(b.target.stageId === stage.def.id) - Number(a.target.stageId === stage.def.id))
     .map((item) => item.worker.type === 'cli' ? item.worker.choice : null)[0] ?? null
-  // M12e: agy draws new pictures only: 01 시안 (with 둘 다), 07 방향, and a kind's frame or pose sheet.
+  // M12e: agy draws new pictures only: 01 시안 (with 둘 다) and a kind's frame or pose sheet. 07 방향 and 06 상태 are painted on the grid (W166).
   const pickedWorker = useRunChoice(stage.def.candidates && !paintDesign ? 'pair'
-    : [DIRECTIONS_STAGE, '04-frames', '06-poses', PROP_STATES_STAGE].includes(stage.def.id) ? 'pick' : 'none', lastChoice)
+    : ['04-frames', '06-poses'].includes(stage.def.id) ? 'pick' : 'none', lastChoice)
   const backdrop = useCanvasBackground()
   const [compareMode, setCompareMode] = useState<CompareMode>('wipe')
   const [showDiff, setShowDiff] = useState(false)
@@ -736,8 +736,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     ? going || waiting ? '실행 중' : stage.redoWhy
     : redoBlock(stage, form, run)
   const tileWhy = tileRedo && stage.kindPanel?.panel === 'tileset' && !activeTile ? '타일 선택 필요' : null
-  const directionWhy = !directionStage ? null : !directions.length ? '방향 선택 필요'
-    : worker.type === 'cli' && worker.choice.tool === 'agy' && directions.length > 1 ? AGY_ONE_DIRECTION : null
+  const directionWhy = !directionStage ? null : directions.length ? null : '방향 선택 필요'
   // M10c: 05 from the model starts from the newest confirmed 모형 fitted to the 04 version picked (core runs.ts).
   const modelStage = traits.jointsFromModel ? stages.find((s) => s.def.id === MANNEQUIN_STAGE) : undefined
   const touchVersion = inputVersion ?? input?.versions.at(-1) ?? null

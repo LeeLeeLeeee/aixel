@@ -116,6 +116,21 @@ describe('W133 모형 시트의 비율 재기', () => {
     }
   })
 
+  it('옆모습의 몸통이 모형보다 훨씬 넓은, 머리 큰 캐릭터도 잰다 (W166)', () => {
+    const { fit, base, views } = characters.raon
+    const side = picture('raon-e')
+    const wide: Rgba = { width: side.width * 2, height: side.height, data: new Uint8Array(side.data.length * 2) }
+    // Each cell 1.8 times as wide, about the model's own middle.
+    const middle = views.e.fit.ground.x
+    for (let y = 0; y < wide.height; y++) for (let x = 0; x < wide.width; x++) {
+      const from = Math.round(middle + (x - middle) / 1.8)
+      if (from >= 0 && from < side.width) wide.data.set(side.data.subarray((y * side.width + from) * 4, (y * side.width + from) * 4 + 4), (y * wide.width + x) * 4)
+    }
+    const size = measurePose({ fit, picture: picture(`raon-${base}`) }, views.e.fit, wide)
+    expect(size!.body).toBeGreaterThan(1.6)
+    expect(size!.head.height).toBe(views.e.size!.head.height)
+  })
+
   it('큰 캐릭터의 시트만 배율을 낮춰 긴 변이 4096px를 넘지 않는다', () => {
     const zoom = (width: number, height: number, count: number) => sheetZoom({ width, height }, sheetLayout(count, true))
     for (const size of [24, 32, 64, 72, 100, 128]) for (const count of [1, 4, 5, 6, 8, 12]) expect(zoom(size, size, count)).toBe(8)

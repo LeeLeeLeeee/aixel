@@ -74,85 +74,19 @@ class RigToolsTest(unittest.TestCase):
         self.assertNotEqual(process.returncode, 0)
         self.assertFalse((self.root / output).exists())
 
-    def test_direction_fit_trims_transparent_padding(self):
-        padded = Image.new("RGBA", (17, 9))
-        padded.paste(self.base, (3, 0))
-        padded.save(self.root / "candidate.png")
-        run_rig(self, self.root, "direction-fit", direction="e", candidate="candidate.png",
-                targetHeight=4, targetBottom=8, targetCx=5)
-        with Image.open(self.root / "out/e.png") as image:
-            self.assertEqual(image.size, (11, 9))
-            self.assertEqual(image.getbbox(), (2, 4, 8, 8))
-
-    def test_direction_fit_reads_a_large_picture_without_a_pixel_grid(self):
-        # A large drawing whose edges fall between cells: 60 px for 4 rows, with stray colours and a soft edge.
-        large = Image.new("RGBA", (200, 150))
-        large.paste((50, 44, 52, 255), (47, 31, 137, 91))
-        large.paste((170, 110, 90, 255), (63, 45, 121, 77))
-        large.paste((50, 44, 52, 100), (45, 29, 47, 91))
-        large.save(self.root / "candidate.png")
-        run_rig(self, self.root, "direction-fit", direction="e", candidate="candidate.png",
-                targetHeight=4, targetBottom=8, targetCx=5)
-        with Image.open(self.root / "out/e.png") as image:
-            self.assertEqual(image.size, (11, 9))
-            self.assertEqual(image.getbbox(), (2, 4, 8, 8))
-            used = {color for _, color in image.getcolors() if color[3]}
-            self.assertEqual(used, {COLORS["a"], COLORS["b"]})
-
-    def test_direction_fit_keeps_same_canvas_scale_above_the_requested_height(self):
-        candidate = Image.new("RGBA", (11, 9))
-        candidate.paste(COLORS["a"], (4, 1, 7, 8))
-        candidate.save(self.root / "candidate.png")
-        run_rig(self, self.root, "direction-fit", direction="e", candidate="candidate.png",
-                targetHeight=6, targetBottom=7, targetCx=5)
-        with Image.open(self.root / "out/e.png") as image:
-            self.assertEqual(image.getbbox(), (4, 1, 7, 8))
-
-    def test_quarter_direction_keeps_same_canvas_art_and_asymmetric_equipment_in_place(self):
+    def test_direction_check_compares_with_the_target(self):
         base = Image.new("RGBA", (64, 64))
         base.paste(COLORS["a"], (26, 1, 38, 31))
-        base.paste(COLORS["b"], (27, 8, 33, 11))
         base.save(self.root / "base.png")
-        candidate = Image.new("RGBA", (64, 64))
-        candidate.paste(COLORS["a"], (12, 8, 24, 34))
-        candidate.paste(COLORS["b"], (23, 15, 38, 18))
-        candidate.save(self.root / "candidate.png")
-        target = {"height": 30, "bottom": 31, "cx": 32}
-        run_rig(self, self.root, "direction-fit", direction="ne", candidate="candidate.png",
-                targetHeight=target["height"], targetBottom=target["bottom"], targetCx=target["cx"])
-        with Image.open(self.root / "out/ne.png") as image:
-            self.assertEqual(image.getbbox(), (12, 8, 38, 34))
-            self.assertEqual(image.tobytes(), candidate.tobytes())
-            image.save(self.root / "ne.png")
-        self.write("targets.json", {"ne": target})
+        drawn = Image.new("RGBA", (64, 64))
+        drawn.paste(COLORS["a"], (12, 8, 24, 34))
+        drawn.save(self.root / "ne.png")
+        self.write("targets.json", {"ne": {"height": 30, "bottom": 31, "cx": 32}})
         run_rig(self, self.root, "direction-check")
         checks = {check["id"]: check["ok"] for check in self.read("out/checks.json")}
         self.assertTrue(checks["ne-canvas"])
         self.assertFalse(checks["ne-ground"])
         self.assertFalse(checks["ne-height"])
-
-    def test_direction_fit_does_not_upscale_body_because_of_a_speck(self):
-        candidate = Image.new("RGBA", (11, 9))
-        candidate.paste(COLORS["a"], (3, 3, 8, 8))
-        candidate.putpixel((5, 1), COLORS["a"])
-        candidate.save(self.root / "candidate.png")
-        run_rig(self, self.root, "direction-fit", direction="e", candidate="candidate.png",
-                targetHeight=6, targetBottom=7, targetCx=5)
-        with Image.open(self.root / "out/e.png") as image:
-            self.assertEqual(image.getbbox(), (3, 3, 8, 8))
-            self.assertEqual(image.getchannel("A").histogram()[255], 25)
-
-    def test_direction_fit_explains_painted_overflow(self):
-        candidate = Image.new("RGBA", (13, 9))
-        candidate.paste(COLORS["a"], (1, 2, 12, 6))
-        candidate.save(self.root / "candidate.png")
-        run_rig(self, self.root, "direction-fit", direction="e", candidate="candidate.png",
-                targetHeight=4, targetBottom=8, targetCx=5,
-                error="기준 키에 맞춘 그림 폭이 11픽셀입니다. 9픽셀 이하로 줄여 다시 그려 주세요.")
-        candidate.paste(COLORS["a"], (0, 2, 1, 6))
-        candidate.save(self.root / "candidate.png")
-        run_rig(self, self.root, "direction-fit", direction="e", candidate="candidate.png",
-                error="그림이 가장자리에 닿습니다. 둘레에 1픽셀씩 투명 여백을 두고 다시 그려 주세요.")
 
     def test_part_review_skips_effects_but_checks_weapon_attachments(self):
         self.rig["bones"].extend([

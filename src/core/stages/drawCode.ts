@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { RunWorker } from '../../shared/runs'
 
@@ -14,3 +15,10 @@ export const lookCommand = (options: { resourceRoot: string; pythonPath: string 
   join(options.resourceRoot, 'resources', 'stages', 'look.sh'), options.pythonPath, folder, look,
   ...(worker.type === 'cli' && worker.choice.tool === 'codex' ? ['codex'] : [])
 ]
+
+export const fill = (text: string, values: Record<string, string>): string => text.replace(/\{\{(\w+)\}\}/g, (_, key: string) => values[key])
+
+/** A request text's parts by the name each starts with (`<!-- name -->`). */
+export const readWords = async (resourceRoot: string, file: string): Promise<Record<string, string>> =>
+  Object.fromEntries((await readFile(join(resourceRoot, 'resources', 'stages', file), 'utf8'))
+    .split(/^<!-- /m).slice(1).map((part) => part.split(/ -->\r?\n/)).map(([key, text]) => [key, text.trim()]))

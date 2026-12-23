@@ -20,7 +20,7 @@ import { topDownPerson } from '../fixtures/topDownPerson'
 
 const options = { resourceRoot: resolve(__dirname, '../..'), pythonPath: process.env.AIXEL_TEST_PYTHON! }
 const worker = (tool: 'claude' | 'codex'): RunWorker => ({ type: 'cli', choice: { tool, model: null, account: null, effort: null } })
-interface Job { width: number; height: number; palette: string[]; head: number[]; cuts: { number: number; limit: [number, number, number, number]; headTop: number | null }[] }
+interface Job { width: number; height: number; poseZoom: number; palette: string[]; head: number[]; cuts: { number: number; limit: [number, number, number, number]; headTop: number | null }[] }
 
 describe('W166 게임 격자에 바로 그리는 동작', () => {
   let temp: string
@@ -81,7 +81,11 @@ describe('W166 게임 격자에 바로 그리는 동작', () => {
     for (const { number, limit: [left, top, right, bottom], headTop } of job.cuts) {
       // Each model lies in its own area, which ends at the floor row.
       const pose = decodePng(await readFile(join(folder, `pose-${number}.png`)))
-      for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) if (pixelAt(pose, x, y)) expect(x >= left && x <= right && y >= top && y <= bottom).toBe(true)
+      expect(pose.width).toBe(64 * job.poseZoom)
+      for (let y = 0; y < pose.height; y++) for (let x = 0; x < pose.width; x++) if (pixelAt(pose, x, y)) {
+        const [cx, cy] = [x, y].map((at) => Math.floor(at / job.poseZoom))
+        if (cx < left || cx > right || cy < top || cy > bottom) throw new Error(`${number}: ${cx},${cy}`)
+      }
       expect(headTop).toBeGreaterThanOrEqual(top)
     }
     // What trails may still be where the cuts before and after have it, round the loop.
@@ -100,6 +104,13 @@ describe('W166 게임 격자에 바로 그리는 동작', () => {
       for (const [i, cell] of [...cells].entries()) expect(colors.get(cell) ?? null).toBe(pixelAt(base, left + i, Number(y)))
     }
   }, 60_000)
+
+  it('agy로는 동작을 그릴 수 없다고 까닭을 말한다', async () => {
+    const stage = await stageOf('걷기')
+    const agy: RunWorker = { type: 'cli', choice: { tool: 'agy', model: null, account: null, effort: null } }
+    await expect(prepareMotionRun({ target: { root: lib.root, assetId, stageId: stage.stageId }, task: { kind: 'stage' }, worker: agy, seenDraftHash: null }, { ...options, agyDraw: true }))
+      .rejects.toThrow('agy는 큰 그림만 만들 수 있어 쓰지 않습니다. Codex나 Claude를 골라 주세요.')
+  })
 
   it('영역, 팔레트, 머리 크기, 빠진 컷을 재어 어긋난 컷만 돌려보내고, 맞으면 돌려보내지 않는다', async () => {
     const { cli, folder, job } = await run('걷기', { kind: 'stage' })

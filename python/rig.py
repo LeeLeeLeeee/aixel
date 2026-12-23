@@ -199,20 +199,6 @@ def safe_input(root, name):
     return path.relative_to(root)
 
 
-def direction_fit(root, out, scratch, args):
-    name = args.get("direction")
-    if name not in DIRECTIONS:
-        raise ValueError("여덟 방향 가운데 하나를 골라 주세요.")
-    candidate = safe_input(root, args.get("candidate"))
-    staged = work(scratch, "direction")
-    request = {**BASE, "direction": name, "candidate": candidate}
-    if args.get("targetHeight") is not None:
-        # The app's direction target, with the base picture's foot row.
-        request["target"] = {"height": args["targetHeight"], "bottom": args.get("targetBottom"), "cx": args.get("targetCx")}
-    directions.direction(request, root, staged, "normalize")
-    (staged / f"{name}.png").replace(out / f"{name}.png")
-
-
 def direction_check(root, out, _scratch, args):
     base = pixel.load_rgba(root / "base.png")
     colors = directions.palette(base)
@@ -310,7 +296,7 @@ def turn(root, out, _scratch, args):
 MODE_NAMES = {"propose": "관절 제안", "joints": "관절 확인", "recut": "부위 나누기", "fill-hidden": "가려진 곳 채우기",
               "draw-hidden": "가려진 곳 그리기", "take-drawn": "그린 곳 받기", "look-input": "부위 검토 준비",
               "plan": "자세 계획 검사", "build": "리그 컷 짓기", "inspect": "리그 컷 검사", "outline": "외곽선 정리",
-              "direction-fit": "방향 그림 맞추기", "direction-check": "방향 그림 검사", "turn": "돌려 보기"}
+              "direction-check": "방향 그림 검사", "turn": "돌려 보기"}
 
 
 def plain_failure(mode, error):
@@ -331,7 +317,7 @@ def plain_failure(mode, error):
 MODES = {"propose": propose, "joints": joints, "recut": recut, "fill-hidden": fill_hidden,
          "draw-hidden": draw_hidden, "take-drawn": take_drawn, "look-input": look_input,
          "plan": rig_partrig.plan, "build": rig_partrig.build, "inspect": rig_partrig.inspect, "outline": rig_partrig.outline,
-         "direction-fit": direction_fit, "direction-check": direction_check, "turn": turn}
+         "direction-check": direction_check, "turn": turn}
 
 
 def run(mode, root):
