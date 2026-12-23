@@ -84,6 +84,13 @@ describe('W166 게임 격자에 바로 그리는 동작', () => {
       for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) if (pixelAt(pose, x, y)) expect(x >= left && x <= right && y >= top && y <= bottom).toBe(true)
       expect(headTop).toBeGreaterThanOrEqual(top)
     }
+    // What trails may still be where the cuts before and after have it, round the loop.
+    const spans = [...cli.prompt.matchAll(/^\d컷: 목표 x (\d+)~(\d+).* 한계 x (\d+)~(\d+)/gm)].map((found) => found.slice(1).map(Number))
+    expect(spans).toHaveLength(6)
+    for (const [i, [, , low, high]] of spans.entries()) for (const [left, right] of [spans[(i + 5) % 6], spans[(i + 1) % 6]]) {
+      expect(low).toBeLessThanOrEqual(left)
+      expect(high).toBeGreaterThanOrEqual(right)
+    }
     // base.txt is the same picture in letters.
     const [head, rows] = (await readFile(join(folder, 'base.txt'), 'utf8')).split('\n\n')
     const colors = new Map(head.split('\n').slice(1).map((line) => [line[0], line.slice(2)]))

@@ -483,14 +483,14 @@ export function headBoxes(pose: PlanPose, frames: PosedFrame[], canvas: { width:
 export interface CutArea {
   /** The model's box in the pose with what the 기준 그림 has beyond its standing model (a brim, a scarf). */
   aim: Edges
-  /** `aim` and some room to spare; the canvas and the floor row end it. */
+  /** `aim` and some room to spare, and at the sides the `aim` of the cuts before and after; the canvas and the floor row end it. */
   limit: Edges
   /** The row the top of the head should be on; null without a measured head or for a body lying down. */
   headTop: number | null
 }
 
 /** Each cut's area, and the head's box in the 기준 그림 (edges past the last cell). `spare`: share of the standing size. */
-export async function cutAreas(pose: PlanPose, frames: PosedFrame[], base: Rgba, spare: number): Promise<{ areas: CutArea[]; head: Edges | null }> {
+export async function cutAreas(pose: PlanPose, frames: PosedFrame[], base: Rgba, spare: number, loop: boolean): Promise<{ areas: CutArea[]; head: Edges | null }> {
   const box = opaqueBox(base)
   if (!box) throw new Error('기준 그림이 비어 있습니다.')
   const standing = posedModel(pose.fit)
@@ -521,7 +521,11 @@ export async function cutAreas(pose: PlanPose, frames: PosedFrame[], base: Rgba,
         : own.top + Math.round(bare(place, model, cut) - bare(posePlacer(pose, rest, base), standing, 0))
     }
   })
-  return { areas, head: own }
+  // A scarf trails: where the legs come together it still reaches where it was a cut ago, or it would shorten and flicker.
+  const near = (cut: number): CutArea[] => [cut - 1, cut + 1].flatMap((at) => areas[loop ? (at + areas.length) % areas.length : at] ?? [])
+  return { head: own, areas: areas.map((area, cut) => ({ ...area, limit: { ...area.limit,
+    left: Math.min(area.limit.left, ...near(cut).map(({ aim }) => aim.left)), right: Math.max(area.limit.right, ...near(cut).map(({ aim }) => aim.right))
+  } })) }
 }
 
 /**

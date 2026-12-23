@@ -327,7 +327,7 @@ async function directJob(prepared: PlannedPrepared, pose: PlanPose, base: Rgba) 
   const posed = await poseFrames(asset, pose)
   const { doc, frames } = posed
   const cuts = settings.aiPlan!.cuts.filter(({ cutId }) => send.includes(cutId))
-  const [{ areas, head }, poses] = await Promise.all([cutAreas(pose, frames, base, AREA_SPARE), drawPoses(pose, frames, base, 2)])
+  const [{ areas, head }, poses] = await Promise.all([cutAreas(pose, frames, base, AREA_SPARE, doc.loop), drawPoses(pose, frames, base, 2)])
   const document = (await readPinned(asset, prepared.inputs[0])).document
   const job: DirectJob = { base, palette: document.palette, head, cuts: cuts.map(({ cutId }, i) => {
     const at = doc.cuts.findIndex(({ id }) => id === cutId)
