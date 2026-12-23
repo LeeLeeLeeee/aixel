@@ -47,7 +47,7 @@ async function expectFits(page: Page, selector: string): Promise<void> {
 async function sendEffect(page: Page, name: string): Promise<void> {
   await page.getByRole('button', { name: '게임에 보내기', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: `게임에 보내기 · ${name}` })
-  await dialog.getByLabel('검사 기준 게임').selectOption('w81-d4')
+  await dialog.getByLabel('받는 게임').selectOption('w81-d4')
   await dialog.getByRole('button', { name: '게임에 보내기', exact: true }).click()
   await expect(dialog.getByRole('button', { name: '보냄', exact: true })).toBeVisible()
 }
@@ -376,7 +376,7 @@ test('그림 이펙트 작업 화면에서 컷을 잠그고, 빈 컷을 받고, 
       expect(transparent.data.some((value, index) => index % 4 === 3 && value !== 0)).toBe(false)
       await button('게임에 보내기').click()
       await expect(page.getByText('6컷 · 한 바퀴 720ms', { exact: true })).toBeVisible()
-      await expect(page.getByLabel('검사 기준 게임')).toHaveValue('z-linked')
+      await expect(page.getByLabel('받는 게임')).toHaveValue('z-linked')
     } finally {
       await app.close()
     }
@@ -959,7 +959,7 @@ test('레이어 이펙트에서 시간 막대를 저장하고 고른 컷만 칠�
       await button('판으로 확정').click()
       await expect(button('게임에 보내기')).toBeEnabled()
       await sendEffect(page, name)
-      const effect = await readEffectBundle(libraryPaths.export(lib.root, assetId), assetId, name, null)
+      const effect = await readEffectBundle(join(lib.root, 'exports-by-game', 'w81-d4', assetId), assetId, name, null)
       const rune = effect.layers.find(({ id }) => id === saved.id)
       expect(rune).toMatchObject({
         style: 'sheet', delayMs: saved.play!.delayMs, lasts: saved.play!.lasts,
@@ -1235,7 +1235,7 @@ test('값 이펙트에서 표본 컷을 손질하고 색을 맞춘 뒤 끊긴 �
       await button('판으로 저장').click()
       await expect(button('게임에 보내기')).toBeEnabled()
       const dialog = page.getByRole('dialog', { name: `게임에 보내기 · ${name}` })
-      const game = dialog.getByLabel('검사 기준 게임')
+      const game = dialog.getByLabel('받는 게임')
       await rm(linked)
       await expect(checks.getByText('막힘 1')).toBeVisible()
       await checks.click()

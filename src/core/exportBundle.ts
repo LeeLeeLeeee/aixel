@@ -16,7 +16,9 @@ import { exportRigFields } from './exportRig'
 import { hashJson, sha256 } from './hash'
 import { asInt, asRecord, asString } from './json'
 import { kindExporter } from './kinds/export'
-import { publishDoorSet } from './kinds/doorExport'
+import { doorCellId, publishDoorSet } from './kinds/doorExport'
+import { pinnedAssetInputs } from './stages/assetInputs'
+import { DOOR_WALL_SLOT } from '../shared/tileKinds'
 import { checkedGameId, exportTargetId, gameExportDir, publishedGameDir } from './gameExport'
 import { readCharacterSpec, readSavedCharacterSpec } from './stages/character'
 import { libraryPaths, readProfile, type Library } from './library'
@@ -384,7 +386,10 @@ export async function readPublishedBundle(asset: AssetHandle, selected?: string 
 }
 
 async function publishedFor(asset: AssetHandle, gameId: string | null): Promise<PublishedBundle | null> {
-  const bundle = await readBundleAt(await publishedGameDir(asset, gameId))
+  const dir = asset.meta.kind === 'door'
+    ? gameExportDir(asset.lib.root, doorCellId(asset.meta.assetId, 'up', 'closed'), gameId)
+    : await publishedGameDir(asset, gameId)
+  const bundle = await readBundleAt(dir)
   if (bundle && (bundle.exportJson.targetProfile?.gameId ?? null) !== gameId) throw new Error('묶음의 받는 게임이 저장 위치와 다릅니다.')
   return bundle
 }
@@ -766,7 +771,21 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
     // W96: a door set goes out as one prop bundle per cell (kinds/doorExport.ts), not as its own bundle.
     const settings = (await readTileRequest(asset))?.settings
     if (settings?.kind !== 'door') throw new Error('문틀 벌 설정을 읽을 수 없습니다.')
-    const { dir, exportJson } = await publishDoorSet(lib, asset, stage, version as VersionFile<PixelDocument>, settings)
+    const target = await exportTargetId(asset, options?.exportGameId)
+    const targetProfile = target ? await readProfile(lib, target).then(({ gameId, version }) => ({ gameId, version })) : undefined
+    if (target) {
+      const pin = (await pinnedAssetInputs(asset, version)).find(({ slot }) => slot === DOOR_WALL_SLOT)
+      if (!pin || pin.assetId !== settings.door.wall) throw new Error('문틀이 사용한 벽 세트의 확정 판을 찾을 수 없습니다.')
+      const wall = await openAsset(lib, pin.assetId)
+      if (wall.meta.kind !== 'wall') throw new Error('문틀에 연결된 벽 세트를 확인해 주세요.')
+      const published = await readPublishedBundle(wall, target)
+        ?? (!wall.meta.profile ? await readPublishedBundle(wall) : null)
+      const receiver = published?.exportJson.targetProfile ?? published?.exportJson.profile
+      if (!published || (receiver && receiver.gameId !== target)) {
+        await writeExportBundle(lib, pin.assetId, { resourceRoot: options?.resourceRoot, pythonPath: options?.pythonPath, exportGameId: target }, pin.version)
+      }
+    }
+    const { dir, exportJson } = await publishDoorSet(lib, asset, stage, version as VersionFile<PixelDocument>, settings, targetProfile)
     return { dir, exportJson: exportJson as unknown as ExportJson, olderSourceMotions: [] }
   }
   const ctx = { blobs: asset.blobs, stage: { asset, id: stage.stageId }, exportGameId: options?.exportGameId }

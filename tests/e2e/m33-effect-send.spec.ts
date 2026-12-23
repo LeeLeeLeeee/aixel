@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createEffectSet, newPhaseEffect } from '../../src/core/effectSets'
 import { writeJsonAtomic } from '../../src/core/fsx'
+import { gameExportDir } from '../../src/core/gameExport'
 import { createLibrary, libraryPaths } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { createEffectValues } from '../../src/core/methods/effectValues'
@@ -14,11 +15,12 @@ import { sendEffect } from '../../src/core/sendEffects'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { EFFECT_VALUES_STAGE } from '../../src/shared/effects/editor'
-import { EFFECT_FINISH_STAGE } from '../../src/shared/kinds'
+import { EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE } from '../../src/shared/kinds'
 import { newEffectLayer, TEMPLATES } from '../../src/shared/effects/params'
 import type { EffectFile } from '../../src/shared/effects/types'
 
 for (const brokenPythonRules of [false, true]) test(`검사 기준 게임을 바꾸고 반복 몸통을 보낸다${brokenPythonRules ? ' · Python 규칙 오류' : ''}`, async () => {
+  test.setTimeout(120_000)
   registerBuiltinMethods()
   const fixture = brokenPythonRules ? undefined : process.env.AIXEL_M33D_FIXTURE_DIR
   const temp = await mkdtemp(join(fixture ?? tmpdir(), 'aixel-effect-'))
@@ -49,23 +51,34 @@ for (const brokenPythonRules of [false, true]) test(`검사 기준 게임을 바
     try {
       const page = await app.firstWindow()
       await page.setViewportSize({ width: 1440, height: 900 })
-      if (brokenPythonRules) {
+      const pixelName = '불꽃 여러 컷'
+      const pixel = await (async () => {
         const { asset: pixel } = await createKindAsset({
-          root: lib.root, name: '불꽃 한 컷', request: '불꽃', gameId: null,
-          settings: { kind: 'effect', effect: { frameWidth: 16, frameHeight: 16, frameCount: 1, durationMs: 80, loop: false } }
+          root: lib.root, name: pixelName, request: '불꽃', gameId: null,
+          settings: { kind: 'effect', effect: { frameWidth: 16, frameHeight: 16, frameCount: 2, durationMs: 80, loop: false } }
         })
         const stage = new StageStore<PixelDocument>(pixel, EFFECT_FINISH_STAGE)
         const image = blankImage(16, 16)
         setPixel(image, 8, 8, '#3a7bd5')
-        await stage.createDraft({
-          schemaVersion: PIXEL_SCHEMA_VERSION, width: 16, height: 16, palette: ['#3a7bd5'],
-          frames: [{ id: 'spark', durationMs: 80 }], tags: [],
+        setPixel(image, 8, 9, '#8fd3ff')
+        const document: PixelDocument = {
+          schemaVersion: PIXEL_SCHEMA_VERSION, width: 16, height: 16, palette: ['#3a7bd5', '#8fd3ff'],
+          frames: [{ id: 'spark', durationMs: 80 }, { id: 'spark2', durationMs: 120 }], tags: [],
           finish: { kind: 'effect', loop: false, anchor: { x: 8, y: 8 } },
           layers: [{ kind: 'pixel', id: 'spark', name: '불꽃', visible: true, cels: {
-            spark: { image: await pixel.blobs.put(encodePng(image), 'png'), x: 0, y: 0, z: 0 }
+            spark: { image: await pixel.blobs.put(encodePng(image), 'png'), x: 0, y: 0, z: 0 },
+            spark2: { image: await pixel.blobs.put(encodePng(image), 'png'), x: 1, y: 0, z: 0 }
           } }]
-        }, 'human')
+        }
+        const frames = new StageStore<PixelDocument>(pixel, EFFECT_FRAMES_STAGE)
+        await frames.createDraft(document, 'human')
+        const saved = await frames.commitVersion('human')
+        const input = { assetId: pixel.meta.assetId, stageId: EFFECT_FRAMES_STAGE, version: saved.version, hash: saved.documentHash }
+        await stage.createDraft(document, 'human', { inputs: [input], startedFrom: input })
         await stage.commitVersion('human')
+        return pixel
+      })()
+      if (brokenPythonRules) {
         const entry = { assetId: pixel.meta.assetId, version: 1 }
         expect(await page.evaluate(({ root, entry }) => window.aixelExport.sendEffect(root, entry, null), { root: lib.root, entry }))
           .toEqual({ state: 'sent', exportVersion: 1 })
@@ -75,7 +88,7 @@ for (const brokenPythonRules of [false, true]) test(`검사 기준 게임을 바
       await send.click()
       const dialog = page.getByRole('dialog', { name: `게임에 보내기 · ${name}` })
       await expect(dialog.getByText('보낼 예정')).toBeVisible()
-      const game = dialog.getByLabel('검사 기준 게임')
+      const game = dialog.getByLabel('받는 게임')
       await expect(game.locator('option[value="ember-miner"]')).toHaveText('잉걸 광산')
       await expect(game.locator('option[value="different"]')).toHaveText('이름 없는 게임 · differ')
       await game.selectOption('different')
@@ -99,7 +112,7 @@ for (const brokenPythonRules of [false, true]) test(`검사 기준 게임을 바
       await dialog.getByRole('button', { name: '게임에 보내기', exact: true }).click()
       await expect(dialog.getByRole('button', { name: '보냄', exact: true })).toBeVisible()
       await expect(oldVersion).toBeHidden()
-      const bundle = libraryPaths.export(lib.root, asset.meta.assetId)
+      const bundle = gameExportDir(lib.root, asset.meta.assetId, 'ember-miner')
       expect(JSON.parse(await readFile(join(bundle, 'effect.json'), 'utf8'))).toMatchObject({ version: 2, layers: [layer] })
       await dialog.getByRole('button', { name: '닫기' }).click()
       await send.click()
@@ -117,11 +130,36 @@ for (const brokenPythonRules of [false, true]) test(`검사 기준 게임을 바
       await expect(dialog.getByText('game-workbench · 「aixel에서 가져오기」')).toBeVisible()
       await dialog.getByRole('button', { name: '닫기' }).click()
       await page.getByRole('button', { name: '라이브러리' }).click()
+      await page.getByRole('button', { name: pixelName, exact: true }).click()
+      await page.getByRole('button', { name: /^마무리/ }).click()
+      await page.getByRole('button', { name: '게임에 보내기', exact: true }).first().click()
+      const pixelDialog = page.getByRole('dialog', { name: `게임에 보내기 · ${pixelName}` })
+      const receiver = pixelDialog.getByLabel('받는 게임')
+      await receiver.selectOption('')
+      const pixelSend = pixelDialog.getByRole('button', { name: '게임에 보내기', exact: true })
+      if (!brokenPythonRules) {
+        await pixelSend.click()
+        await expect(pixelDialog.getByRole('button', { name: '보냄', exact: true })).toBeVisible()
+      }
+      const originals = libraryPaths.export(lib.root, pixel.meta.assetId)
+      const originalFrames = await readFile(join(originals, 'sheet.png'))
+      await receiver.selectOption('ember-miner')
+      await expect(pixelDialog.getByText(/그림 시트.*2장/)).toBeVisible()
+      await pixelSend.click()
+      await expect(pixelDialog.getByRole('button', { name: '보냄', exact: true })).toBeVisible()
+      const sentFrames = gameExportDir(lib.root, pixel.meta.assetId, 'ember-miner')
+      expect(await readFile(join(originals, 'sheet.png'))).toEqual(originalFrames)
+      expect(JSON.parse(await readFile(join(sentFrames, 'export.json'), 'utf8'))).toMatchObject({
+        targetProfile: { gameId: 'ember-miner', version: 1 }
+      })
+      if (fixture) await page.screenshot({ path: join(fixture, 'aixel-frames-send.png') })
+      await pixelDialog.getByRole('button', { name: '닫기' }).click()
+      await page.getByRole('button', { name: '라이브러리' }).click()
       const setRow = page.getByRole('row').filter({ hasText: '스킬 그림 묶음' })
       await setRow.getByRole('button', { name: setName, exact: true }).click()
       await page.getByRole('button', { name: '게임에 보내기', exact: true }).click()
       const setDialog = page.getByRole('dialog', { name: `게임에 보내기 · ${setName}` })
-      await setDialog.getByLabel('검사 기준 게임').selectOption('')
+      await setDialog.getByLabel('받는 게임').selectOption('')
       await expect(setDialog.getByRole('status')).toHaveText('보낼 수 있음 · 4개')
       const setSend = setDialog.getByRole('button', { name: '게임에 보내기', exact: true })
       await expect(setSend).toBeEnabled()
@@ -140,6 +178,16 @@ for (const brokenPythonRules of [false, true]) test(`검사 기준 게임을 바
       const set = JSON.parse(await readFile(join(setBundle, 'set.json'), 'utf8'))
       expect(Object.keys(set.phases)).toEqual(['cast', 'travel', 'hit', 'end'])
       expect(Object.values(set.phases).every(Boolean)).toBe(true)
+      const original = await readFile(join(setBundle, 'export.json'))
+      await setDialog.getByLabel('받는 게임').selectOption('ember-miner')
+      await expect(setSend).toBeEnabled()
+      await setSend.click()
+      await expect(sent).toBeVisible()
+      const received = gameExportDir(lib.root, setId, 'ember-miner')
+      expect(JSON.parse(await readFile(join(received, 'export.json'), 'utf8'))).toMatchObject({
+        targetProfile: { gameId: 'ember-miner', version: 1 }
+      })
+      expect(await readFile(join(setBundle, 'export.json'))).toEqual(original)
       if (fixture) await page.screenshot({ path: join(fixture, 'aixel-set-send.png') })
       if (fixture) await writeFile(join(fixture, 'fixture.json'), JSON.stringify({ library: lib.root, name, assetId: asset.meta.assetId, setName, setId }))
     } finally {

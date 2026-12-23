@@ -24,7 +24,7 @@ export type KindId = 'character' | 'item' | 'prop' | 'material' | 'tileset' | 'w
  * The kinds that can also go to a game other than the one they were made for, as that game's own bundle. A character
  * has its own rules for this. A door set goes out cell by cell and an effect can be part of a set, so they stay with one game.
  */
-const COPY_PER_GAME: readonly string[] = ['prop', 'item', 'material', 'tileset', 'wall', 'background']
+const COPY_PER_GAME: readonly string[] = ['prop', 'item', 'material', 'tileset', 'wall', 'background', 'door', 'effect']
 export const copiedPerGame = (kind: string): boolean => COPY_PER_GAME.includes(kind)
 
 /** The kinds M6a makes besides characters. */
