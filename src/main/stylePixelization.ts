@@ -1,8 +1,8 @@
 import { readFile, realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { preserveCharacterComposition } from '../shared/initialPose'
-import { RUN_TOOLS, type RunChoice } from '../shared/runs'
-import { DEFAULT_PIXELIZATION_TOOL, pixelizationChoice, type PixelizationDisplay, type PixelizationRequest, type StyleImageRef } from '../shared/styles'
+import { AGY_NO_PIXELS, type RunChoice } from '../shared/runs'
+import { DEFAULT_PIXELIZATION_TOOL, PIXELIZATION_AIS, pixelizationChoice, type PixelizationDisplay, type PixelizationRequest, type StyleImageRef } from '../shared/styles'
 import { decodePng, encodePng } from '../core/png'
 import { readAssetStyleSnapshot } from '../core/styles'
 import { readCharacterSpec, PIXEL, TOUCH, type StageContext } from '../core/stages/character'
@@ -27,7 +27,7 @@ export async function pixelizeStyle(
   if (input.source !== 'design' && input.source !== 'improved') throw new Error('픽셀화할 시안을 골라 주세요.')
   const options = await getOptions()
   const tool = input.tool ?? DEFAULT_PIXELIZATION_TOOL
-  if (!RUN_TOOLS.includes(tool)) throw new Error('픽셀화 AI를 골라 주세요.')
+  if (!PIXELIZATION_AIS.some((option) => option === tool)) throw new Error(tool === 'agy' ? AGY_NO_PIXELS : '픽셀화 AI를 골라 주세요.')
   const choice = pixelizationChoice(tool, options.runDefaults)
   const { asset } = ctx
   const kind = await readKindPixelization(asset)

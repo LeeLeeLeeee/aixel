@@ -7,7 +7,8 @@ import { blankImage, encodePng, parseHex, paste, type Rgba } from '../png'
 const offset = (image: Rgba, x: number, y: number): number => (y * image.width + x) * 4
 const squaredDistance = (a: CellPoint, b: CellPoint): number => (a.x - b.x) ** 2 + (a.y - b.y) ** 2
 
-function sourceTip(image: Rgba, grip: CellPoint): CellPoint {
+/** The far end of an item: the opaque cell farthest from its grip. */
+export function itemTip(image: Rgba, grip: CellPoint): CellPoint {
   let tip = grip
   for (let y = 0; y < image.height; y++) {
     for (let x = 0; x < image.width; x++) {
@@ -21,7 +22,7 @@ function sourceTip(image: Rgba, grip: CellPoint): CellPoint {
 
 const SIDES = [[0, -1], [-1, 0], [1, 0], [0, 1]] as const
 
-function opaque(image: Rgba, x: number, y: number): boolean {
+export function opaque(image: Rgba, x: number, y: number): boolean {
   return x >= 0 && y >= 0 && x < image.width && y < image.height && image.data[offset(image, x, y) + 3] !== 0
 }
 
@@ -115,14 +116,19 @@ function rotate(source: Rgba, grip: CellPoint, tip: CellPoint, angle: number, wi
   return { frame, clipped, grip: { x: radius + x, y: radius + y }, tip: { x: nearestTip.x + x, y: nearestTip.y + y } }
 }
 
-export async function rotateItemPoses(asset: AssetHandle, source: Rgba, grip: CellPoint | null, draft: PixelDocument): Promise<{ document: PixelDocument; checks: StageCheck[] }> {
-  const { width, height, finish, layers: [layer] } = draft
+export function itemGrip(source: Rgba, grip: CellPoint | null): CellPoint {
   if (!grip || grip.x < 0 || grip.x >= source.width || grip.y < 0 || grip.y >= source.height ||
       source.data[offset(source, grip.x, grip.y) + 3] !== 255) {
     throw new Error('05 확정 그림에서 불투명한 칸에 잡는 점을 찍어 주세요.')
   }
+  return grip
+}
+
+export async function rotateItemPoses(asset: AssetHandle, source: Rgba, point: CellPoint | null, draft: PixelDocument): Promise<{ document: PixelDocument; checks: StageCheck[] }> {
+  const { width, height, finish, layers: [layer] } = draft
+  const grip = itemGrip(source, point)
   if (finish?.kind !== 'poses' || layer?.kind !== 'pixel') throw new Error('아이템 자세의 작업본을 만들지 못했습니다.')
-  const tip = sourceTip(source, grip)
+  const tip = itemTip(source, grip)
   const from = Math.atan2(tip.y - grip.y, tip.x - grip.x)
   const line = outlineRule(asset.meta) === 'darkest'
     ? draft.palette.map(parseHex).sort((a, b) => luma(a) - luma(b))[0] : undefined

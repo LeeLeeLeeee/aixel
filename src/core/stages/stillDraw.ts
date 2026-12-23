@@ -7,7 +7,7 @@ import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { opaqueBox } from '../../shared/mannequinHandles'
 import { AGY_NO_STILL, type RunWorker } from '../../shared/runs'
-import { encodePng, pixelAt, type Rgba } from '../png'
+import { decodePng, encodePng, pixelAt, type Rgba } from '../png'
 import { resize } from '../methods/paint/runPixels'
 import { AREA_SPARE, measureDirect, onGrey, wrongLines, writeDirectJob, type DirectCut, type DirectJob } from './directDraw'
 import { drawsWithCode, fill, lookCommand, readWords } from './drawCode'
@@ -22,13 +22,15 @@ export interface Still {
   name: string
   /** Its bottom is the floor row, unless it floats (an item in the middle of its canvas). */
   limit: Edges
-  floats?: true
+  floats?: boolean
   /** The fewest cells its longer side may take. */
   least?: number
   /** The row the picture starts at, when its height is set. */
   top?: number
   /** About how many columns it takes, by the 시안's proportions. */
   wide?: number
+  /** What else is off in the picture, in words the AI can mend it by. */
+  check?(image: Rgba): string[]
   /** Shown beside the drawing, `zoom` times the game's size; a first picture is shown beside its 시안. */
   guide?: Rgba
 }
@@ -62,8 +64,8 @@ const directJob = ({ base, design, palette, zoom, stills }: StillJob): DirectJob
 export async function measureStills(folder: string, job: StillJob, tools: Tools): Promise<DirectCut[]> {
   const cuts = await measureDirect(folder, directJob(job), { path: tools.pythonPath ?? 'python3', root: tools.resourceRoot })
   return cuts.map((cut, i) => {
-    const { limit, top, floats, least = 0 } = job.stills[i]
-    if (!cut.box) return cut
+    const { limit, top, floats, least = 0, check } = job.stills[i]
+    if (!cut.box || !cut.png) return cut
     const above = floats ? 0 : limit.bottom - cut.box.bottom
     const long = Math.max(cut.box.right - cut.box.left, cut.box.bottom - cut.box.top) + 1
     const lower = top === undefined ? 0 : cut.box.top - top
@@ -73,7 +75,8 @@ export async function measureStills(folder: string, job: StillJob, tools: Tools)
       ...(Math.abs(lower) > (job.design ? 0 : Math.max(2, (limit.bottom - top! + 1) * HEIGHT_OFF / 100))
         ? [`맨 위가 정한 줄(${top})보다 ${Math.abs(lower)}줄 ${lower > 0 ? '낮음' : `높음${job.design ? '(머리 위로 솟은 무기 때문이면 그대로 둡니다)' : ''}`}`] : []),
       ...(long < least ? [`긴 변 ${long}칸(${least}칸 이상이어야 함)`] : []),
-      ...(job.maxColors && cut.used > job.maxColors ? [`쓴 색 ${cut.used}개(${job.maxColors}개까지)`] : [])
+      ...(job.maxColors && cut.used > job.maxColors ? [`쓴 색 ${cut.used}개(${job.maxColors}개까지)`] : []),
+      ...(check?.(decodePng(cut.png)) ?? [])
     ] }
   })
 }
@@ -92,7 +95,7 @@ export async function prepareStills(folder: string, job: StillJob, tools: Tools 
     zoom: String(big?.zoom), left: String(big?.box.left), right: String(big?.box.right), top: String(big?.box.top), bottom: String(big?.box.bottom),
     colors: `${job.palette ? 'palette.json에 쓸 수 있는 색이 모두 있습니다. 이 가운데' : '시안에서 재질마다 대표색을 골라'} ${job.maxColors ?? 24}색까지만 씁니다.`,
     given: told.given.map((line) => `- ${line}`).join('\n'), look: command.map((word) => `"${word}"`).join(' '),
-    rules: told.rules.map((name) => words[name]).join('\n'), compare: told.compare,
+    rules: told.rules.map((name) => words[name]).join('\n'), floor: job.stills.every(({ floats }) => floats) ? '' : ' 가장 낮은 칸은 바닥 줄에 놓습니다.', compare: told.compare,
     pictures: job.stills.map(({ name, limit, top, wide, floats, least }, i) => `- out/cut-${i + 1}.png · ${name}: ${[
       top !== undefined && `맨 위 ${top}줄`, !floats && `바닥 줄 ${limit.bottom}`, wide && `가장 넓은 곳이 약 ${wide}칸`, least && `긴 변 ${least}칸 이상`
     ].filter(Boolean).join(', ')} · 한계 x ${limit.left}~${limit.right}, y ${limit.top}~${limit.bottom}`).join('\n')

@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { cellsToPixels, lengthInCells, pixelsToCells, pixelSizeProblem, sizeLength, type CharacterSizeFields, type PixelSizeGame } from '../../shared/pixelSize'
-import { RUN_TOOLS, RUN_TOOL_LABELS, type RunTool } from '../../shared/runs'
-import type { PixelizationDraftMethod, PixelizationSize, PixelizationTargetSize } from '../../shared/styles'
+import { RUN_TOOL_LABELS, type RunTool } from '../../shared/runs'
+import { PIXELIZATION_AIS, type PixelizationDraftMethod, type PixelizationSize, type PixelizationTargetSize } from '../../shared/styles'
 import './pixelSize.css'
 
 const AXES = [['width', '가로'], ['height', '세로']] as const
@@ -165,10 +165,10 @@ export function PixelSizeDialog({ target, game, picture, palette, tool, onTool, 
 export function PixelEngineField({ tool, onChange, disabled }: { tool: RunTool; onChange: (tool: RunTool) => void; disabled?: boolean }) {
   return <label className="pixel-size-engine">픽셀화 AI
     <select className="input" value={tool} disabled={disabled} onChange={(event) => {
-      const selected = RUN_TOOLS.find((option) => option === event.currentTarget.value)
+      const selected = PIXELIZATION_AIS.find((option) => option === event.currentTarget.value)
       if (selected) onChange(selected)
     }}>
-      {RUN_TOOLS.map((option) => <option key={option} value={option}>{RUN_TOOL_LABELS[option]}</option>)}
+      {PIXELIZATION_AIS.map((option) => <option key={option} value={option}>{RUN_TOOL_LABELS[option]}</option>)}
     </select>
   </label>
 }
