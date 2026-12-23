@@ -5,6 +5,9 @@ import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { lookCommand } from '../../src/core/stages/drawCode'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 // W166: draw.py is written by an AI. Its sandbox is macOS's own.
 const pythonPath = process.env.AIXEL_TEST_PYTHON ?? 'python3'

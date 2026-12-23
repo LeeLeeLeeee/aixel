@@ -252,7 +252,8 @@ export function TileWorkspace(p: Props): React.JSX.Element {
       }, () => undefined)
       return () => { live = false }
     }
-    if (p.kind !== 'tileset' || !readMap) return
+    // An AI 타일 tileset keeps its tab without a 시험 맵 (47장 has none).
+    if (p.kind !== 'tileset' || p.nativeTileset || !readMap) return
     let live = true
     void window.aixelStages.readTestMap(target).then((data) => {
       if (!live) return
@@ -260,7 +261,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
       setPainted(!!data && testMapUpperCount(data.map) > 0)
     }, () => undefined)
     return () => { live = false }
-  }, [p.kind, readMap, root, assetId])
+  }, [p.kind, p.nativeTileset, readMap, root, assetId])
   const room = work?.room ?? (!p.candidate ? stage.kindPanel?.review.find(({ label }) => label.includes('견본 방'))?.image : null)
   const placements = shownWork?.placements ?? []
   const cutsById = new Map(cuts.map((piece) => [piece.id, piece]))

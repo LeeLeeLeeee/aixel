@@ -124,15 +124,17 @@ test('4-2, 4-8: 그림 방식과 이펙트 시작 방식 선택, 값 이펙트 �
     await expect(side).not.toContainText('시안에서 제안')
 
     await button(page, '타일셋').click()
-    // W84 rfcover: a side-view game's tileset starts over 「빈 곳」, which is 16장 only.
-    await openPart(page, 'layout')
-    await expect(inPanel(page, '16장 · 꼭짓점')).toHaveAttribute('aria-pressed', 'true')
-    await expect(inPanel(page, '47장 · 여덟 이웃')).toBeDisabled()
-    await expect(side).toContainText('빈 곳 덮개는 16장만')
+    // W84 rfcover: a side-view game's tileset starts over 「빈 곳」, which is 16장 only: there is no 조각 판 to choose on.
     await openPart(page, 'lower')
     await expect(inPanel(page, '빈 곳')).toHaveAttribute('aria-pressed', 'true')
     await expect(side.getByRole('combobox', { name: '아래 재질', exact: true })).toHaveCount(0)
+    await expect(side).toContainText('재질부터 만들고 확정 뒤 AI 타일')
+    await expect(page.locator('.new-stage [data-s="layout"]')).toHaveCount(0)
+    await expect(side.getByRole('textbox', { name: '만들 재질 설명' })).toBeVisible()
     await inPanel(page, '재질').click()
+    await openPart(page, 'layout')
+    await expect(inPanel(page, '16장 · 꼭짓점')).toHaveAttribute('aria-pressed', 'true')
+    await expect(inPanel(page, '47장 · 여덟 이웃')).toBeEnabled()
     for (const [part, label, material] of [['upper', '위 재질', '잔디'], ['lower', '아래 재질', '물']]) {
       await openPart(page, part)
       await expect(side.getByRole('combobox', { name: label, exact: true })).toHaveValue('')

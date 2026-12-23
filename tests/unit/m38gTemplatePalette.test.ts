@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { openAsset } from '../../src/core/asset'
 import { writeJsonAtomic } from '../../src/core/fsx'
+import { gameExportDir } from '../../src/core/gameExport'
 import { bakeLayeredEffect } from '../../src/core/layeredBake'
 import { decodePng } from '../../src/core/png'
 import { libraryPaths, type Library } from '../../src/core/library'
@@ -108,7 +109,7 @@ describe('M38 기본값 마법진을 게임에 보냄', () => {
     expect(row.layered?.checks).toContainEqual({ level: 'changed', text: '값 레이어 입력 색을 팔레트의 가장 가까운 색으로 바꿈 (떠오르는 빛: #ffd27a → #f2c46b)' })
 
     await expect(sendToGame(lib, asset.meta.assetId, 1, { exportGameId: 'ember-miner' })).resolves.toMatchObject({ exportVersion: 1 })
-    const effect = JSON.parse((await readFile(join(libraryPaths.export(lib.root, asset.meta.assetId), 'effect.json'))).toString()) as LayeredEffectJson
+    const effect = JSON.parse((await readFile(join(gameExportDir(lib.root, asset.meta.assetId, 'ember-miner'), 'effect.json'))).toString()) as LayeredEffectJson
     expect(effect.layers.map(({ id }) => id)).toEqual(['rise'])
   })
 })

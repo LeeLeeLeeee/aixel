@@ -49,6 +49,13 @@ async function picture(fixture: Fixture, name: string, confirm: boolean) {
   return asset
 }
 
+/** A 48px tall figure already drawn on the character's 64×64 grid. */
+function gridSoldier(): Buffer {
+  const image = blankImage(64, 64)
+  for (let y = 15; y < 63; y++) for (let x = 24; x < 40; x++) setPixel(image, x, y, colors[x < 32 ? 0 : 1])
+  return encodePng(image)
+}
+
 async function onboardingAsset(fixture: Fixture, name: string) {
   for (const id of await listAssetIds(fixture.library)) {
     const asset = await openAsset(fixture.library, id)
@@ -268,8 +275,20 @@ test('L05 그림 도구 없는 Python 안내에서 설정을 복원하고 원본
       await expect(notice).toBeHidden()
       await button(page, '녹 병정').click()
       await waitForTaskScreen(page, '픽셀 손질')
+      const soldier = await onboardingAsset(fixture, '녹 병정')
+      const pixel = new StageStore(soldier, '02-pixel')
+      // The confirmed 시안 is a large picture: it is never scaled down, and the screen says to draw it at the game's size.
       await button(page, '디자인 1판으로 픽셀 원본 만들기').click()
-      await expect.poll(async () => new StageStore(await onboardingAsset(fixture, '녹 병정'), '02-pixel').hasDraft(), { timeout: 30_000 }).toBe(true)
+      await expect(page.getByText('「픽셀화」로 게임 크기에 새로 그려 주세요.')).toBeVisible()
+      expect(await pixel.hasDraft()).toBe(false)
+      const design = { root: fixture.library.root, assetId: soldier.meta.assetId, stageId: '01-design' }
+      const [drawn] = await appendDesignCandidates(design, [{ bytes: gridSoldier() }])
+      await confirmStage(design, (await pickCandidate(design, drawn.id)).draft!.documentHash)
+      await backToLibrary(page)
+      await button(page, '녹 병정').click()
+      await waitForTaskScreen(page, '픽셀 손질')
+      await button(page, '디자인 2판으로 픽셀 원본 만들기').click()
+      await expect.poll(() => pixel.hasDraft(), { timeout: 30_000 }).toBe(true)
       const comparison = (name: string) => pictureTools(page).getByRole('button', { name, exact: true })
       await expect(comparison('끔')).toHaveAttribute('aria-pressed', 'true')
       const grip = button(page, '전후 비교 선')
@@ -278,7 +297,7 @@ test('L05 그림 도구 없는 Python 안내에서 설정을 복원하고 원본
       await expect(comparison('밀어 보기')).toHaveAttribute('aria-pressed', 'true')
       await expect(grip).toBeVisible()
       await expect(button(page, '픽셀 손질 확정')).toBeVisible()
-      await expect(button(page, '디자인 1판으로 픽셀 원본 만들기')).toBeHidden()
+      await expect(button(page, '디자인 2판으로 픽셀 원본 만들기')).toBeHidden()
       await button(page, '직접 칠하기').click()
       await button(page, '픽셀 손질로 돌아가기').click()
       await waitForTaskScreen(page, '픽셀 손질')

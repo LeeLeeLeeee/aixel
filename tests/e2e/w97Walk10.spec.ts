@@ -1,19 +1,20 @@
 import { expect, test } from '@playwright/test'
-import { dirname, join } from 'node:path'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { dirname, join, resolve } from 'node:path'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import materialPattern from '../../resources/rules/materialPattern.json'
 import { openAsset } from '../../src/core/asset'
 import { libraryPaths, listAssetIds } from '../../src/core/library'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
+import { quarterMask, quarterParts } from '../../src/core/kinds/quarterTiles'
+import { tileClasses } from '../../src/core/kinds/tileReferences'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { openStage as readStage, versionRef } from '../../src/core/stages/state'
 import { prepareStageRun, runPixelStage } from '../../src/core/stages/runs'
-import { readTestMapFile } from '../../src/core/kinds/tileTestMap'
-import { TILESET_MOTION_STAGE } from '../../src/shared/tileKinds'
-import { testMapCell } from '../../src/shared/tileTestMap'
+import { TILE_PACK_PARTS } from '../../src/shared/tilePack'
+import { TILESET_MOTION_STAGE, type TilesetSettings } from '../../src/shared/tileKinds'
 import type { KindFinish } from '../../src/shared/kinds'
 import { spacedDots } from '../materialPatternFixture'
 import { inPanel, openNewAsset, openPart, pickIn } from './newAsset'
@@ -87,6 +88,51 @@ test('10. 등불 아이템과 소품, 재질과 타일셋으로 갈라지는 곳
     const waterStage = new StageStore<PixelDocument>(waterAsset, '05-material')
     await waterStage.createDraft(waterDoc, 'human')
     await waterStage.commitVersion('human')
+
+    const work = dirname(root)
+    // The stand-in Codex draws the pieces named in this file while it is there, and answers as before without it.
+    const tilePlan = join(work, 'tile-plan.json')
+    const codex = join(work, 'bin', 'codex')
+    const answer = (await readFile(codex, 'utf8')).replace('#!/bin/sh\n', '')
+    await writeFile(codex, `#!/bin/sh\nif [ -f "${tilePlan}" ]; then FAKE_PLAN="$(cat "${tilePlan}")" exec node "${resolve('tests/fixtures/fake-cli.mjs')}" "$@"; fi\n${answer}`)
+    const piece = async (name: string, image: typeof light): Promise<string> => {
+      const file = join(work, `${name}.png`)
+      await writeFile(file, encodePng(image))
+      return file
+    }
+    // The pieces may only use the colours of the form's game palette (녹슨종탑).
+    const stoneInk = ['#45405a', '#8a84a0', '#b7b2c8'], waterInk = ['#2b3a6a', '#4a6aa8']
+    const sidePack = async (): Promise<Record<string, string>> => {
+      const files: Record<string, string> = { 'layout.json': join(work, 'layout.json') }
+      await writeFile(files['layout.json'], JSON.stringify({ layout: 'continuous' }))
+      for (const [i, { id, rule }] of TILE_PACK_PARTS.entries()) {
+        const tile = blankImage(16, 16)
+        const detail = rule && 'cells' in rule
+        for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+          if (detail && (x < 2 || y < 2)) continue
+          setPixel(tile, x, y, stoneInk[x < 2 || x > 13 || y < 2 || y > 13 ? 2 : y < 4 + i ? 0 : 1])
+        }
+        files[`${id}.png`] = await piece(id, tile)
+      }
+      return files
+    }
+    const quarterSettings: TilesetSettings = { view: 'quarter', tileSize: 16, layout: 47,
+      upper: { source: 'words', description: '돌바닥' }, lower: { source: 'words', description: '샘물' } }
+    const quarterPack = async (): Promise<Record<string, string>> => {
+      const files: Record<string, string> = {}
+      for (const id of quarterParts(quarterSettings)) {
+        const tile = blankImage(16, 8)
+        const variant = Number(id.match(/^(?:base|lower)-([1-4])$/)?.[1] ?? 1)
+        for (const [i, side] of tileClasses(quarterSettings, quarterMask(quarterSettings, id)).entries()) {
+          if (!side) continue
+          const x = i % 16, y = Math.floor(i / 16)
+          const ink = (x - (5 + variant)) ** 2 + (y - 4) ** 2 < 4 ? 1 : 0
+          setPixel(tile, x, y, (side === 1 ? stoneInk : waterInk)[ink])
+        }
+        files[`${id}.png`] = await piece(`quarter-${id}`, tile)
+      }
+      return files
+    }
 
     await open(async (page, app) => {
       await page.setViewportSize({ width: 1440, height: 900 })
@@ -271,28 +317,35 @@ test('10. 등불 아이템과 소품, 재질과 타일셋으로 갈라지는 곳
         await openPart(page, 'view')
         await page.locator('.new-stage-panel').getByRole('button', { name: new RegExp(`^${view}`) }).click()
       }
-      await test.step('「타일셋」 → 「에셋 만들기」 → 「견본 방」, 「시험 맵」', async () => {
+      // W180: a tileset over 「빈 곳」, or a quarter view one, is drawn by the AI as one pack of pieces on the game's grid.
+      const drawPack = async (files: Record<string, string>) => {
+        await writeFile(tilePlan, JSON.stringify({ tilePackFiles: files }))
+        await page.getByRole('combobox', { name: '실행할 AI' }).selectOption('codex')
+        await button('타일 한 벌 그리기').click()
+        await expect(page.getByRole('img', { name: '타일을 칠한 방 조각' })).toBeVisible({ timeout: 30_000 })
+        await rm(tilePlan)
+      }
+      await test.step('「타일셋」 → 「에셋 만들기」 → 「타일 한 벌 그리기」 → 「마무리」', async () => {
         await library()
         await openNewAsset(page)
         await button('타일셋').click()
         await pickSize()
         await pickView('옆모습')
-        await pickIn(page, 'layout', '16장 · 꼭짓점')
         await pickIn(page, 'lower', '빈 곳')
         await openPart(page, 'upper')
         await page.getByLabel('위 재질', { exact: true }).selectOption({ label: material + ' · 1판' })
         await nameRequest('돌바닥 시험 맵', '돌바닥 경계 배치')
         await make()
-        await expect(currentStage(page)).toHaveText('맵 칠하기')
-        const testMap = page.getByRole('img', { name: '시험 맵', exact: true })
-        await expect(testMap).toBeVisible()
-        await expect(page.getByRole('button', { name: '견본 방', exact: true })).toHaveCount(0)
+        await expect(currentStage(page)).toHaveText('AI 타일')
+        await drawPack(await sidePack())
+        await shot('04-side-pack')
+        await button('마무리에서 확인').click()
+        await expect(currentStage(page)).toHaveText('마무리')
+        await confirm()
         const mapAsset = await locate('돌바닥 시험 맵')
-        expect(testMapCell(await readTestMapFile(mapAsset), 5, 4)).toBe(0)
-        const mapBox = (await testMap.boundingBox())!
-        await testMap.click({ position: { x: mapBox.width * 5.5 / 16, y: mapBox.height * 4.5 / 10 } })
-        await expect.poll(async () => testMapCell(await readTestMapFile(mapAsset), 5, 4)).toBe(1)
-        await shot('04-test-map')
+        const mapStore = new StageStore<PixelDocument>(mapAsset, '05-material')
+        await expect.poll(async () => (await mapStore.latestVersion())?.version).toBe(1)
+        expect((await mapStore.readVersion(1)).document.finish).toMatchObject({ terrainPack: { pictures: expect.any(Array) } })
 
         await library()
         await openNewAsset(page)
@@ -305,55 +358,37 @@ test('10. 등불 아이템과 소품, 재질과 타일셋으로 갈라지는 곳
         await page.getByLabel('위 재질', { exact: true }).selectOption({ label: material + ' · 1판' })
         await openPart(page, 'lower')
         await page.getByLabel('아래 재질', { exact: true }).selectOption({ label: '샘물 · 1판' })
+        await button('흐르는 물').click()
         await nameRequest('돌바닥과 샘물', '돌바닥으로 둘러싼 샘물')
         await make()
-        await expect(page.getByLabel('합성 견본 방')).toBeVisible()
-        await shot('04-composed-room')
-        await page.getByRole('button', { name: /^시안 1로 확정/ }).click()
+        await expect(currentStage(page)).toHaveText('AI 타일')
         await openStage(page, '마무리')
         const picture = page.getByRole('region', { name: '그림', exact: true })
         await expect(picture).toHaveAttribute('data-canvas-background', 'checker')
         await button('보기').click()
-        const light = page.getByRole('menuitemradio', { name: '밝음' })
-        await light.click()
+        await page.getByRole('menuitemradio', { name: '밝음' }).click()
         await expect(page.locator('.tw-empty')).toContainText('아직 그림이 없습니다')
         await shot('04-tileset-empty')
         await expect.soft(page.locator('.ws-status')).not.toContainText('1×1 · 5배', { timeout: 1_000 })
-        const toPixel = button('픽셀로 가기')
-        await expect.soft(toPixel).toBeVisible({ timeout: 1_000 })
-        if (await toPixel.isVisible()) {
-          await toPixel.click()
-          await expect(currentStage(page)).toHaveText('픽셀')
-        }
-        await openStage(page, '디자인')
-        for (const step of ['픽셀', '정리', '손질', '마무리']) {
-          await expect(page.locator('.ws-state')).toHaveText('확정함')
-          await openStage(page, step)
-          await expect(currentStage(page)).toHaveText(step)
-          if (step === '픽셀' || step === '마무리') await button('실행').click()
-          if (step !== '손질') await button('받기').click({ timeout: 30_000 })
-          if (step === '마무리') {
-            await expect(picture).toHaveAttribute('data-canvas-background', 'white')
-            await expect(page.getByLabel('쿼터뷰 견본 방')).toBeVisible()
-            await shot('04-sample-room')
-          }
-          await confirm()
-        }
+        await openStage(page, 'AI 타일')
+        await drawPack(await quarterPack())
+        await shot('04-quarter-pack')
+        await button('마무리에서 확인').click()
+        await expect(currentStage(page)).toHaveText('마무리')
+        await expect(picture).toHaveAttribute('data-canvas-background', 'white')
+        await shot('04-sample-room')
+        // The way back to drawing single pieces again stays.
+        await expect(page.locator('.ws-tab-name').filter({ hasText: 'AI 타일' })).toBeVisible()
+        await confirm()
         const tileAsset = await locate('돌바닥과 샘물')
-        const store = new StageStore<PixelDocument>(tileAsset, '05-tileset')
-        await expect.poll(() => store.latestVersion()).toMatchObject({ version: 1, document: { finish: { kind: 'tileset' } } })
-        const finish = (await store.readVersion(1)).document.finish
+        const store = new StageStore<PixelDocument>(tileAsset, '05-material')
+        await expect.poll(async () => (await store.latestVersion())?.version).toBe(1)
+        const { finish } = (await store.readVersion(1)).document
         expect(finish?.kind === 'tileset' && finish.tiles).toHaveLength(47)
       })
 
-      await test.step('「덮개 타일셋 만들기」, 타일의 움직임', async () => {
-        await page.locator('.ws-top').getByRole('button', { name: '편집', exact: true }).click()
-        await page.getByRole('menuitem', { name: '작업 값·실행' }).click()
+      await test.step('타일의 움직임, 「AI 타일 만들기」', async () => {
         const settings = page.getByRole('dialog', { name: '작업 값·실행' })
-        const flowing = settings.getByRole('button', { name: '흐르는 물', exact: true })
-        await flowing.click()
-        await expect(flowing).toHaveAttribute('aria-pressed', 'true')
-        await settings.getByRole('button', { name: '닫기' }).click()
         await button('다음 단계로').click()
         await expect(currentStage(page)).toHaveText('움직임')
         await button('실행').click()
@@ -384,7 +419,7 @@ test('10. 등불 아이템과 소품, 재질과 타일셋으로 갈라지는 곳
         await pickSize()
         await pickView('옆모습')
         await pickIn(page, 'lower', '빈 곳')
-        await page.getByLabel('위 재질 설명').fill('돌바닥에 얹는 반투명 장식')
+        await page.getByLabel('만들 재질 설명').fill('돌바닥에 얹는 반투명 장식')
         await nameRequest('돌바닥 덮개', '빈 자리가 남는 돌바닥 장식')
         await make()
         await expect(form).toHaveCount(0)
@@ -396,10 +431,10 @@ test('10. 등불 아이템과 소품, 재질과 타일셋으로 갈라지는 곳
         await expect(page.locator('.ws-state')).toHaveText('결과 확인', { timeout: 40_000 })
         await next.click()
         await confirm()
-        await button('덮개 타일셋 만들기').click()
-        await expect(currentStage(page)).toHaveText('맵 칠하기')
-        await expect(page.locator('.tm-drawing[data-underlay="checker"]')).toBeVisible()
-        await shot('05-cover-map')
+        await button('AI 타일 만들기').click()
+        await expect(currentStage(page)).toHaveText('AI 타일')
+        await drawPack(await sidePack())
+        await shot('05-cover-pack')
       })
     })
   } finally {
