@@ -29,10 +29,6 @@ export type PathTarget =
   | { kind: 'frameGuide'; assetId: string; name: string }
   | { kind: 'setTravel'; setId: string; name: string }
 
-export const PATH_TARGET_LABELS: Readonly<Record<PathTarget['kind'], string>> = {
-  valueLayer: '값 이펙트', frameGuide: '프레임 이펙트 밑그림', setTravel: '묶음 날아감 길'
-}
-
 /** 붙인 결과. `valueLayer`로 새 값 이펙트를 만들었으면 그 에셋 id. */
 export interface PathAttached {
   target: PathTarget

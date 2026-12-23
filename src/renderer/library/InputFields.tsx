@@ -116,7 +116,7 @@ export async function pictureFromBlob(image: Blob, preservePng = false): Promise
 
 export function DesignInput({ root, outputs, selected, onChange, paste, designs = [], showPreview = true, showCuts = true, preservePng = false }: {
   root: string; outputs: AssetOutputChoice[]; selected: DesignSelection | null; onChange: (value: DesignSelection | null) => void
-  paste?: { picture: StartingPicture | null; onPicture: (picture: StartingPicture | null) => void }
+  paste?: { picture: StartingPicture | null; onPicture: (picture: StartingPicture | null) => void; beginRead: () => () => boolean }
   /** W90 토리 ③: the library's 시안 (with `paste`), confirmed or not. */
   designs?: LibraryDesign[]
   showPreview?: boolean
@@ -127,6 +127,7 @@ export function DesignInput({ root, outputs, selected, onChange, paste, designs 
   const [reading, setReading] = useState(false)
   const readPicture = async (file?: Blob): Promise<void> => {
     if (!paste || reading) return
+    const stillCurrent = paste.beginRead()
     setReading(true)
     setPasteStatus('')
     try {
@@ -134,12 +135,14 @@ export function DesignInput({ root, outputs, selected, onChange, paste, designs 
       const item = items.find(({ types }) => types.some((type) => type.startsWith('image/')))
       const type = item?.types.find((type) => type.startsWith('image/'))
       const image = file ?? (item && type ? await item.getType(type) : null)
+      if (!stillCurrent()) return
       if (!image) return setPasteStatus('클립보드에 그림 없음')
       const picture = await pictureFromBlob(image, preservePng)
+      if (!stillCurrent()) return
       onChange(null)
       paste.onPicture(picture)
     } catch {
-      setPasteStatus('클립보드 그림 읽기 실패')
+      if (stillCurrent()) setPasteStatus('클립보드 그림 읽기 실패')
     } finally {
       setReading(false)
     }
@@ -158,13 +161,17 @@ export function DesignInput({ root, outputs, selected, onChange, paste, designs 
   }) : []
   const pickDesign = async (row: typeof libraryDesigns[number]): Promise<void> => {
     if (!paste) return
+    const stillCurrent = paste.beginRead()
     const pickedAt = Date.now()
     setReading(true)
     try {
       const preview = await window.aixelStageSetup.libraryDesignPreview(root, row.pick)
+      if (!stillCurrent()) return
       if (!preview) return setPasteStatus('시안 읽기 실패 · 목록을 다시 열어 주세요')
       onChange(null)
       paste.onPicture({ png: new Uint8Array(), preview, from: { pick: row.pick, name: row.name, label: row.label, ...(row.body ? { body: row.body } : {}), pickedAt } })
+    } catch {
+      if (stillCurrent()) setPasteStatus('시안 읽기 실패 · 목록을 다시 열어 주세요')
     } finally {
       setReading(false)
     }
@@ -182,6 +189,7 @@ export function DesignInput({ root, outputs, selected, onChange, paste, designs 
       setPasteStatus('')
       const design = libraryDesigns.find(({ key }) => key === event.target.value)
       if (design) return void pickDesign(design)
+      paste?.beginRead()
       paste?.onPicture(null)
       const row = sets.find(({ key }) => key === event.target.value)
       if (!row) return onChange(null)
@@ -201,7 +209,7 @@ export function DesignInput({ root, outputs, selected, onChange, paste, designs 
     </div> : null}
     {paste?.picture ? <div className="new-design-preview">
       {showPreview && <img src={paste.picture.preview} alt={from ? `시작 그림 · ${from.label}` : '붙여넣은 시작 그림'} />}
-      <button className="btn" type="button" disabled={reading} onClick={() => { paste.onPicture(null); setPasteStatus('') }}>그림 빼기</button>
+      <button className="btn" type="button" disabled={reading} onClick={() => { paste.beginRead(); paste.onPicture(null); setPasteStatus('') }}>그림 빼기</button>
     </div> : null}
     {showPreview && selected && cut ? <DesignPreview key={`${value}/${cut.direction}/${cut.frame}`} root={root} selected={selected} cut={cut} /> : null}
     {showCuts && selected && !selected.propPicture && selected.choice.pick ? <PicturePickFields set={selected.set} pick={selected.choice.pick}

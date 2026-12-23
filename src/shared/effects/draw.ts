@@ -5,8 +5,6 @@ import type {
 import { resolveEffectColor } from './validate'
 import { paintStroke } from './stroke'
 
-export const effectMirrored = (directionX: number, flip = true): boolean => flip && directionX < 0
-
 export type EffectPoint = { x: number; y: number }
 export type PaintPixel = (x: number, y: number, width: number, height: number, color: string, alpha: number) => void
 

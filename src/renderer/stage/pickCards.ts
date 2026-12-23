@@ -106,9 +106,6 @@ export function pickGroups<T extends { choice: { kind: 'template' | 'default' | 
   return { templates, fits, others: [...others].map(([reason, list]) => ({ reason, cards: list })), otherCount }
 }
 
-export const PICK_AI_LINE = '자세 그림 앱 · 컷 AI'
-export const PICK_BUILD_LINE = '만드는 중 · 다른 화면을 열어도 됨'
-
 const STEP_WORDS: Record<PickStep['state'], string> = {
   built: '만들기 완료', waiting: '만들기 전', queued: '대기 중', running: '만드는 중', stopped: '멈춤'
 }

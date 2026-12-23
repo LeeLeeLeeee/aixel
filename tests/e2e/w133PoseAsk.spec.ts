@@ -3,6 +3,8 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import { openLibraryDoc } from '../../src/core/mannequinLibrary'
+import { RUN_IPC } from '../../src/shared/runs'
+import { pauseIpc } from './taskFixture'
 import { tallCopy } from './w81AssetFixture'
 import { requirePrereqs } from './prereqs'
 
@@ -12,7 +14,7 @@ test('W133 · 자세 잡기가 도는 동안 나갔다 돌아와 결과를 받�
   test.setTimeout(120_000)
   const { fixture, assetId, open } = await tallCopy('W133 자세')
   try {
-    await open(async page => {
+    await open(async (page, app) => {
       await page.getByRole('button', { name: '톨', exact: true }).first().click()
       await page.locator('.ws-next').click()
       const screen = page.locator('.motion-pose')
@@ -36,7 +38,12 @@ test('W133 · 자세 잡기가 도는 동안 나갔다 돌아와 결과를 받�
         await expect(screen).toContainText('걷기 / 자세')
       }
       // Back while it still runs: the screen follows the same run, and nothing can be edited under it.
+      const failedRead = await pauseIpc(app, RUN_IPC.batchRuns, { error: '자세 상태 시험 오류' })
       await screen.getByText('자세 잡기 · AI').click()
+      await failedRead.wait()
+      await failedRead.resume()
+      await expect(status).toContainText('자세 상태 시험 오류')
+      await status.getByRole('button', { name: '다시 읽기' }).click()
       await expect(status).toContainText(/자세 잡(기 대기|는 중)/)
       await reopen()
       await expect(status).toContainText(/자세 잡(기 대기|는 중)/)

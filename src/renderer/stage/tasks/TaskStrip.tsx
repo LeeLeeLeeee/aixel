@@ -95,26 +95,6 @@ export function TaskStrip({ tasks, stages, runs, current, onTask, later }: {
   )
 }
 
-/**
- * W75final: the space 동작 화면 keeps while the strip is read. It has the strip's own parts (three task cards with
- * arrows, the 「… 뒤」 label and the two later cards), so it wraps to as many rows as the strip at any window width
- * and the screen below does not move when the strip arrives. Hidden by `.motion-task-space`.
- */
-export function TaskStripSpace({ className }: { className: string }): React.JSX.Element {
-  const card = <span className="task-card"><span className="task-card-name">&nbsp;</span><span className="task-card-sub"><span>&nbsp;</span></span></span>
-  return (
-    <div className={`task-strip ${className}`} aria-hidden="true">
-      <span className="hint task-strip-lead">&nbsp;</span>
-      {card}
-      {[1, 2].map((i) => <span key={i} style={{ display: 'contents' }}><span className="task-strip-arrow">›</span>{card}</span>)}
-      <span className="task-strip-gap" />
-      <span className="hint task-strip-after">{TASK_NAMES.pose} 뒤</span>
-      {card}
-      {card}
-    </div>
-  )
-}
-
 function TaskCard({ name, on, arrow, sub, chip, lockedWhy, open = false, onOpen }: {
   name: string
   on: boolean

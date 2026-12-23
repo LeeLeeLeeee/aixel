@@ -17,6 +17,7 @@ export type BoardRow = { width: number; height: number; cuts: ArrayBuffer[] }
 export type BoardMessage = { id: number } & (
   | { type: 'row'; dir: Direction; row: BoardRow }
   | { type: 'error'; message: string }
+  | { type: 'done' }
 )
 
 /** One worker draws every sheet, one after another. */
@@ -33,6 +34,7 @@ self.onmessage = ({ data: { id, motion, rows, plans, joints, floor } }: MessageE
       })
       send({ id, type: 'row', dir: sheet.dir, row: { width, height, cuts: buffers } }, buffers)
     }
+    send({ id, type: 'done' })
   } catch (error) {
     send({ id, type: 'error', message: error instanceof Error ? error.message : String(error) })
   }

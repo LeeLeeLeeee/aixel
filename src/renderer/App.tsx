@@ -96,6 +96,7 @@ export function App(): React.JSX.Element {
 
 function Screens(): React.JSX.Element {
   const [result, setResult] = useState<LibraryResult | null>(null)
+  const reads = useRef(0)
   const [screen, setScreen] = useState<Screen>({ kind: 'library' })
   const [workPlace, setWorkPlace] = useState<{ entry: Screen; current: RunNav['current'] } | null>(null)
   const onWorkPlace = useCallback((current: RunNav['current']) => setWorkPlace({ entry: screen, current }), [screen])
@@ -154,33 +155,61 @@ function Screens(): React.JSX.Element {
     clearArrival: () => setScreen((current) => current.kind === 'stage' ? { ...current, errorArrival: undefined } : current)
   }
   const openSeq = useRef(0)
-  const [asking, setAsking] = useState<OpenDelivery | null>(null)
+  const takes = useRef(0)
+  const librarySwitch = useRef(Promise.resolve())
+  const [asking, setAsking] = useState<{ delivery: OpenDelivery; id: number } | null>(null)
   const openConfirm = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const dialog = openConfirm.current
     if (asking && dialog && !dialog.open) dialog.showModal()
   }, [asking])
-  const go = async (delivery: OpenDelivery): Promise<void> => {
+  const go = async ({ delivery, id }: { delivery: OpenDelivery; id: number }): Promise<void> => {
+    if (id !== openSeq.current) return
     setAsking(null)
-    const switched = await window.aixelOpen.useLibrary(delivery.request.library)
-    if (switched) return setOpenNote(switched)
-    const next = await window.aixel.currentLibrary()
-    const opened = await openedScreen(delivery, next, ++openSeq.current)
-    setOpenNote(opened.note)
-    if (!opened.screen) return
-    if (opened.screen.kind === 'path') forgetBackForm()
-    setResult(next)
-    setScreen(opened.screen)
+    reads.current += 1
+    // Read the library we just selected before another request can switch it.
+    const selected = librarySwitch.current.then(async () => {
+      if (id !== openSeq.current) return null
+      const error = await window.aixelOpen.useLibrary(delivery.request.library)
+      if (id !== openSeq.current) return null
+      return error ? { error } : { library: await window.aixel.currentLibrary() }
+    })
+    librarySwitch.current = selected.then(() => {}, () => {})
+    try {
+      const reply = await selected
+      if (!reply || id !== openSeq.current) return
+      if (reply.error) return setOpenNote(reply.error)
+      const next = reply.library
+      if (!next) return
+      const opened = await openedScreen(delivery, next, id)
+      if (id !== openSeq.current) return
+      setOpenNote(opened.note)
+      if (!opened.screen) return
+      if (opened.screen.kind === 'path') forgetBackForm()
+      const { request } = delivery
+      if (next.ok && request.screen === 'asset' && request.assetId && request.sendTo) {
+        rememberSentGame(next.library.root, request.assetId, request.sendTo)
+      }
+      reads.current += 1
+      setResult(next)
+      setScreen(opened.screen)
+    } catch (error) {
+      if (id === openSeq.current) setOpenNote(`라이브러리 열기 실패 · ${error instanceof Error ? error.message : String(error)}`)
+    }
   }
   useEffect(() => {
     // Taking clears the request in main, so a taken one is always shown (even after StrictMode's first cleanup in dev).
     // A request that cannot be opened leaves the screen as it is.
     const take = (): void => {
+      const id = ++takes.current
       void window.aixelOpen.takeOpenRequest().then((delivery) => {
-        if (!delivery) return
+        if (!delivery || id < openSeq.current) return
+        openSeq.current = id
+        setAsking(null)
         if (delivery.error) return setOpenNote(delivery.error)
-        if (pathDirty.current) return setAsking(delivery)
-        if (!navigate(() => void go(delivery)) && layerExitGuard.current) setOpenNote('레이어 그림을 처리하는 중입니다. 끝난 뒤 다시 열어 주세요.')
+        const request = { delivery, id }
+        if (pathDirty.current) return setAsking(request)
+        if (!navigate(() => void go(request)) && layerExitGuard.current) setOpenNote('레이어 그림을 처리하는 중입니다. 끝난 뒤 다시 열어 주세요.')
       })
     }
     const off = window.aixelOpen.onOpenRequest(take)
@@ -194,7 +223,7 @@ function Screens(): React.JSX.Element {
         <ErrorNavigationContext.Provider value={errorNav}>
           <LibraryEditorExitContext.Provider value={libraryEditorExit}>
             <OptionLabNavContext.Provider value={result?.ok ? openOptionLab : null}>
-            <ScreenOf result={result} setResult={setResult} screen={screen} setScreen={setScreen} onWorkPlace={onWorkPlace} pathDirty={pathDirty} layerExitGuard={layerExitGuard}
+            <ScreenOf result={result} setResult={setResult} reads={reads} screen={screen} setScreen={setScreen} onWorkPlace={onWorkPlace} pathDirty={pathDirty} layerExitGuard={layerExitGuard}
               onLost={(error) => setOpenNote(`떠난 화면의 편집 저장 안 됨 · ${error}`)} />
             </OptionLabNavContext.Provider>
           </LibraryEditorExitContext.Provider>
@@ -244,7 +273,6 @@ async function openedScreen({ request }: OpenDelivery, result: LibraryResult, op
       return { screen: null, note: `${row.name} · 동작 열기 실패 · ${e instanceof Error ? e.message : String(e)}` }
     }
   }
-  if (request.sendTo) rememberSentGame(root, assetId, request.sendTo)
   // Like a library row: the stage to work on now; an effect with values opens its value editor.
   const stages = await window.aixelStages.listStages({ root, assetId })
   const stageId = (stages.ok ? assetStatus(stages.stages, [], [], undefined, [], row.wholeMotions) : null)?.openStageId ?? null
@@ -253,9 +281,10 @@ async function openedScreen({ request }: OpenDelivery, result: LibraryResult, op
   return { screen: { kind: 'editor', assetId, stageId: null }, note: null }
 }
 
-function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty, layerExitGuard, onLost }: {
+function ScreenOf({ result, setResult, reads, screen, setScreen, onWorkPlace, pathDirty, layerExitGuard, onLost }: {
   result: LibraryResult | null
   setResult: (result: LibraryResult | null) => void
+  reads: { current: number }
   screen: Screen
   setScreen: React.Dispatch<React.SetStateAction<Screen>>
   onWorkPlace: (current: RunNav['current']) => void
@@ -272,13 +301,12 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
   // stage was confirmed) would put back old rows, such as 0 motions on an older 기준 그림 right after 부위 was confirmed.
   const keyboardTarget = useRef<string | null>(null)
   const stageVisit = useRef(0)
-  const reads = useRef(0)
   const readLibrary = useCallback((): void => {
     const seq = ++reads.current
     void window.aixel.currentLibrary().then((reply) => {
       if (seq === reads.current) setResult(reply)
     })
-  }, [setResult])
+  }, [reads, setResult])
   useEffect(() => {
     readLibrary()
     return () => { reads.current += 1 }

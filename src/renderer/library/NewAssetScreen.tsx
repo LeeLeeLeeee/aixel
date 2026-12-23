@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { BACK_FORM_KEY, batchEntries, FRESH_BATCH, keepBatch, keepForm, keepPick, keptForm, pickKey, resentChange, routeTableChange, runBatch, styleKey, styleRef, type BatchDrafts, type BatchOutcome, type BatchRow, type DesignStart, type EffectMode, type MadeNotice, type PickDrafts, type TableChange } from './libraryModel'
+import { BACK_FORM_KEY, batchEntries, createWithDesign, FRESH_BATCH, keepBatch, keepForm, keepPick, keptForm, pickKey, resentChange, routeTableChange, runBatch, styleKey, styleRef, type BatchDrafts, type BatchOutcome, type BatchRow, type DesignStart, type EffectMode, type MadeNotice, type PickDrafts, type TableChange } from './libraryModel'
 import { BatchRows } from './BatchRows'
 import type { OpenTarget } from './Library'
 import { ASSET_BODY_EXAMPLES, bodyPlan, type BodyExample, type StartBody } from '../../shared/bodyPlan'
@@ -396,6 +396,14 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     return () => { live.current = false }
   }, [])
 
+  const pictureRead = useRef(0)
+  const cancelPictureRead = (): void => { pictureRead.current += 1 }
+  const beginPictureRead = (): (() => boolean) => {
+    const read = ++pictureRead.current
+    return () => live.current && pictureRead.current === read
+  }
+  useEffect(() => cancelPictureRead, [root, kind, method, effectMode, hidden])
+
   useEffect(() => {
     if (!valueEffect) return
     let active = true
@@ -431,6 +439,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   // M52-7, W65, W66 (At1-6): switching kind or effect way keeps what was typed for the kind left and gives back what was
   // typed for the kind come back to; text never moves to another kind (`keepPick`).
   const switchTo = (to: { kind?: KindId; effectMode?: EffectMode }): void => {
+    cancelPictureRead()
     const kept = keepPick({ kind, effectMode, name, request }, to, drafts)
     const next = kept.pick
     setDrafts(kept.drafts)
@@ -473,6 +482,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     },
     // 요청 글과 이름은 되돌리지 않습니다. 그 칸의 되돌리기가 따로 있습니다.
     restore: (then) => {
+      cancelPictureRead()
       if (then.kind !== kind || then.effectMode !== effectMode) switchTo({ kind: then.kind, effectMode: then.effectMode })
       setEffectStart(then.effectStart)
       setShapeId(then.shapeId)
@@ -1020,24 +1030,27 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       }
       if (materialFirst) {
         const description = coverDescription.trim()
-        const material = await createOne({ name: coverMaterialName, request: description }, coverMaterialSettings(materialFirst), {
-          tileSize: materialFirst.tileSize, view: materialFirst.view, layout: materialFirst.layout, ...(materialFirst.motion && { motion: materialFirst.motion }),
-          ...(join ? { journey: 'join-materials' as const, join } : aiTileset ? { journey: 'ai-tile' as const } : {}),
-          name: name.trim(), request: request.trim(), gameId: chosen?.gameId ?? null,
-          ...(chosen?.profileVersion === undefined ? {} : { profileVersion: chosen.profileVersion }),
-          ...(palette.ref === undefined ? {} : { palette: palette.ref })
+        const material = await createWithDesign({ name: coverMaterialName, request: description }, {
+          create: (entry) => createOne(entry, coverMaterialSettings(materialFirst), {
+            tileSize: materialFirst.tileSize, view: materialFirst.view, layout: materialFirst.layout, ...(materialFirst.motion && { motion: materialFirst.motion }),
+            ...(join ? { journey: 'join-materials' as const, join } : aiTileset ? { journey: 'ai-tile' as const } : {}),
+            name: name.trim(), request: request.trim(), gameId: chosen?.gameId ?? null,
+            ...(chosen?.profileVersion === undefined ? {} : { profileVersion: chosen.profileVersion }),
+            ...(palette.ref === undefined ? {} : { palette: palette.ref })
+          }),
+          startDesign
         })
         if (!material.ok) {
           setError(material.error)
           return void loadProfiles()
         }
-        const started = await startDesign(material.assetId)
+        const started = material.design
         setRequest('')
         setName('')
         madeOne({ assetId: material.assetId, stageId: '01-design', note: started.ok ? (join ? JOIN_MATERIAL_NOTE : aiTileset ? AI_TILE_MATERIAL_NOTE : COVER_MATERIAL_NOTE) : `재질을 만들었습니다. 시안 요청은 보내지 못했습니다: ${started.error}` })
         return
       }
-      const made = await makeOne({ name: madeName, request: madeRequest })
+      const made = await createWithDesign({ name: madeName, request: madeRequest }, { create: createOne, startDesign })
       if (!made.ok) {
         setError(made.error)
         return void loadProfiles()
@@ -1051,18 +1064,13 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       setPastedPicture(null)
       setStartPlan(null)
       if (shapeStart && tileset) openTilesetStart(root, made.assetId, tileset)
-      madeOne({ assetId: made.assetId, stageId: aiTileset ? MATERIAL_FINISH_STAGE : background && !backgroundDesign ? BACKGROUND_PAINT_STAGE : '01-design', note: made.note ?? undefined })
+      const note = made.design.ok ? undefined : `에셋은 만들었습니다. 시안 요청은 보내지 못했습니다: ${made.design.error}`
+      madeOne({ assetId: made.assetId, stageId: aiTileset ? MATERIAL_FINISH_STAGE : background && !backgroundDesign ? BACKGROUND_PAINT_STAGE : '01-design', note })
+    } catch (error) {
+      if (live.current) setError(error instanceof Error ? error.message : '에셋 만들기 실패')
     } finally {
-      setBusy(false)
+      if (live.current) setBusy(false)
     }
-  }
-
-  /** One asset from the form's settings and this name and request, with its design run started (none for a start picture). */
-  const makeOne = async (entry: BatchRow): Promise<{ ok: true; assetId: string; note: string | null } | { ok: false; error: string }> => {
-    const made = await createOne(entry)
-    if (!made.ok) return made
-    const started = await startDesign(made.assetId)
-    return { ok: true, assetId: made.assetId, note: started.ok ? null : `에셋은 만들었습니다. 시안 요청은 보내지 못했습니다: ${started.error}` }
   }
 
   /** `settings`: made as another kind than the form's (W84: a cover's upper material, with no inputs). */
@@ -1094,7 +1102,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       worker: { type: 'cli', choice: pick.choice },
       seenDraftHash: null,
       ...(pick.both && !painting ? { withAgy: true } : {})
-    })
+    }).catch((error: unknown) => ({ ok: false as const, error: error instanceof Error ? error.message : '시안 요청 실패' }))
     return started.ok ? { ok: true, run: started.run } : { ok: false, error: started.error }
   }
 
@@ -1141,6 +1149,8 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       if (!live.current) return
       if (!made.ok) return setError(made.error)
       effectNav?.openSet(made.value.file.setId)
+    } catch (error) {
+      if (live.current) setError(error instanceof Error ? error.message : '이펙트 묶음 만들기 실패')
     } finally {
       if (live.current) setBusy(false)
     }
@@ -1251,13 +1261,14 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const [note, setNote] = useState<string | null>(null)
   const readPicture = (image: Blob | null | undefined): void => {
     if (!image?.type.startsWith('image/')) return setNote('그림 파일이 아닙니다.')
+    const stillCurrent = beginPictureRead()
     setNote(null)
     void pictureFromBlob(image, background).then((picture) => {
-      if (!live.current) return
+      if (!stillCurrent()) return
       history.remember()
       setDesign(null)
       setPastedPicture(picture)
-    }, () => setNote('그림 읽기 실패'))
+    }, () => { if (stillCurrent()) setNote('그림 읽기 실패') })
   }
   const takesPicture = normal && (pixel || background) && !busy && !hidden
   const takesFile = (modeling || importing) && !busy && !hidden
@@ -1327,7 +1338,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
             onClick={edit(() => { if (kind === 'prop' && m !== '픽셀') leavePropTemplate()
               // 2D 이펙트는 한 컷에서 시작합니다. 직접 정한 컷 수는 그대로 둡니다.
               if (kind === 'effect' && m === '2D 그림') setKindForm((form) => form.frameCount === EMPTY_KIND_FORM.frameCount ? { ...form, frameCount: '1' } : form)
-              setSel(null); setMethod(m); setError(null) })}>{m}<small>{off ?? METHOD_HINTS[m]}</small></button>
+              cancelPictureRead(); setSel(null); setMethod(m); setError(null) })}>{m}<small>{off ?? METHOD_HINTS[m]}</small></button>
         })}
       </div>
     </> : null}
@@ -1477,7 +1488,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
               event.currentTarget.value = ''
             }} /></label> : null}
             <DesignInput root={root} outputs={background ? [] : designOutputs} selected={design} onChange={edit(setDesign)}
-              paste={pixel || background ? { picture: pasted, onPicture: edit(setPastedPicture) } : undefined} designs={libraryDesigns} showPreview={false} showCuts={false} preservePng={background} />
+              paste={pixel || background ? { picture: pasted, onPicture: edit(setPastedPicture), beginRead: beginPictureRead } : undefined} designs={libraryDesigns} showPreview={false} showCuts={false} preservePng={background} />
             {design && !design.propPicture && design.choice.pick ? <section aria-label="참고 그림 설정"><PicturePickFields set={design.set} pick={design.choice.pick}
               onPick={edit((cuts: NonNullable<DesignSelection['choice']['pick']>) => setDesign({ ...design, choice: { ...design.choice, pick: cuts } }))} /></section> : null}
           </div>

@@ -320,7 +320,7 @@ export function TestMapScreen(p: Props): React.JSX.Element {
     </span>
   </div>
 
-  // ── W82 T2: 배치 · 픽셀 · 재검사 ──
+  // ── 배치 · 픽셀 · 재검사 ──
   const uses = map ? testMapUses(map) : Array<number>(16).fill(0)
   const places = map && picked !== null ? testMapPlaces(map, picked) : []
   const editedPlaces = map ? [...edited].flatMap((n) => testMapPlaces(map, n)) : []
