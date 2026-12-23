@@ -29,6 +29,15 @@ export function motionPngGroups(names: readonly string[]) {
   return { stem, directions: [...groups].map(([id, names]) => ({ id, names })) }
 }
 
+export const MOTION_PNG_DURATION_MS = 100
+
+export function motionPngName(names: readonly string[]) {
+  const first = [...names].sort()[0]
+  if (!first) return ''
+  const prefix = /^(.*?)(\d+)\.png$/i.exec(first)?.[1]
+  return (motionPngGroups(names)?.stem || prefix?.replace(/[ _.-]+$/, '') || first.replace(/\.png$/i, '')).normalize('NFC')
+}
+
 export interface MotionImportSource {
   version: InputVersionRef
   name: string
@@ -36,7 +45,12 @@ export interface MotionImportSource {
   directions: { id: PictureSetDirection; preview: string | null }[]
 }
 
-export type MotionImportRequest = { smooth: boolean } & (
+export interface MotionImportPreview {
+  frames: { preview: string | null; durationMs: number }[]
+  loop: boolean
+}
+
+export type MotionImportRequest = { smooth: boolean; name?: string } & (
   | { scene: InputVersionRef }
   | { files: { name: string; bytes: ArrayBuffer }[]; reordered: boolean }
 )

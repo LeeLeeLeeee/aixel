@@ -3,12 +3,12 @@ import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { PictureSet } from '../../shared/assetInputs'
 import { isPortrait } from '../../shared/initialPose'
-import { motionImportDirection, motionPngGroups, type MotionImportRequest, type MotionImportSource, type MotionImportViewpoint } from '../../shared/motionImport'
+import { MOTION_PNG_DURATION_MS, motionImportDirection, motionPngGroups, motionPngName, type MotionImportPreview, type MotionImportRequest, type MotionImportSource, type MotionImportViewpoint } from '../../shared/motionImport'
 import { motionFileNameBad } from '../../shared/motions'
 import { DIRECTIONS, DIRECTIONS_STAGE, type Direction } from '../../shared/rig'
 import { characterViewpoint } from '../../shared/mannequin'
 import { SCENE_METHOD, SCENE_STAGES } from '../../shared/scene'
-import type { StageTarget } from '../../shared/stages'
+import type { InputVersionRef, StageTarget } from '../../shared/stages'
 import { openAsset, saveAssetMeta, type AssetHandle } from '../asset'
 import { opaqueBox } from '../effectPreview'
 import { writeJsonAtomic } from '../fsx'
@@ -62,6 +62,19 @@ export async function motionImportSources(target: AssetTarget) {
   return { viewpoint: await importViewpoint(asset), sources: rows }
 }
 
+export async function motionImportPreview(target: AssetTarget, input: InputVersionRef): Promise<MotionImportPreview | null> {
+  const asset = await stageAsset(target)
+  const viewpoint = await importViewpoint(asset)
+  const { source, version } = await readAssetInputVersion(asset.lib, input)
+  const set = await pictureSet(source, version.stageId, version.document)
+  const base = viewpoint.camera === 'side' ? 'e' : viewpoint.base
+  const row = set?.directions.find(({ id }) => id === base || id === 'single')
+  if (!set || !row) return null
+  return { loop: set.loop, frames: await Promise.all(row.frames.map(async ({ blob, durationMs }) => ({
+    preview: await source.blobs.get(blob).then(pngUrl, () => null), durationMs
+  }))) }
+}
+
 function readImage(bytes: Uint8Array, name: string): Rgba {
   try {
     return decodePng(bytes)
@@ -84,8 +97,6 @@ function pngSet(files: Extract<MotionImportRequest, { files: unknown }>, viewpoi
   if (pngs.size < 2) throw new Error('PNG를 두 장 이상 놓아 주세요.')
   const names = [...pngs.keys()]
   const grouped = motionPngGroups(names)
-  const firstName = [...names].sort()[0]
-  const prefix = /^(.*?)(\d+)\.png$/i.exec(firstName)?.[1]
   const loose = grouped?.directions ?? [{ id: 'single', names }]
   if (!manifest) {
     for (const row of loose.filter(row => motionImportDirection(row.id, viewpoint))) {
@@ -106,7 +117,7 @@ function pngSet(files: Extract<MotionImportRequest, { files: unknown }>, viewpoi
     })
     if (files.reordered) frames.sort((a, b) => names.indexOf(a.file) - names.indexOf(b.file))
     return { id, frames }
-  }) : loose.map(({ id, names }) => ({ id, frames: names.map(file => ({ file, durationMs: 100, takenAtMs: null })) }))
+  }) : loose.map(({ id, names }) => ({ id, frames: names.map(file => ({ file, durationMs: MOTION_PNG_DURATION_MS, takenAtMs: null })) }))
   if (manifest) {
     const used = new Set(directions.flatMap(row => row.frames.map(frame => frame.file)))
     if (names.some(name => !used.has(name))) throw new Error('set.json에 없는 PNG가 있습니다.')
@@ -135,8 +146,7 @@ function pngSet(files: Extract<MotionImportRequest, { files: unknown }>, viewpoi
     baseDirection: single ? 'single' : viewpoint.base, view: single ? null : viewpoint.camera,
     directions: selected })
   if (set.canvas.width !== canvas.width || set.canvas.height !== canvas.height) throw new Error('set.json의 캔버스와 PNG 크기가 다릅니다.')
-  const name = (grouped?.stem || prefix?.replace(/[ _.-]+$/, '') || firstName.replace(/\.png$/i, '')).normalize('NFC')
-  return { set, images, name }
+  return { set, images, name: motionPngName(names) }
 }
 
 async function readImport(asset: AssetHandle, request: MotionImportRequest, viewpoint: MotionImportViewpoint) {
@@ -166,7 +176,8 @@ export async function importMotion(target: AssetTarget, request: MotionImportReq
     throw new Error('픽셀 캐릭터에서 동작을 가져와 주세요.')
   }
   const viewpoint = await importViewpoint(first)
-  const { set, images, name } = await readImport(first, request, viewpoint)
+  const { set, images, name: sourceName } = await readImport(first, request, viewpoint)
+  const name = request.name?.trim().normalize('NFC') ?? sourceName
   const { width, height } = set.canvas
   const palette = new Set<string>()
   let floor = 0
@@ -208,8 +219,11 @@ export async function importMotion(target: AssetTarget, request: MotionImportReq
     for (const row of set.directions) {
       const dir = row.id === base ? undefined : row.id as Direction
       const motionName = dir ? `${name}-${dir}` : name
-      if (motionFileNameBad(motionName) || /^기준그림-/u.test(motionName) || names.has(motionName.toLowerCase())) {
-        throw new Error(`「${motionName}」 이름으로 동작을 추가할 수 없습니다. 파일이나 원본의 이름을 바꿔 주세요.`)
+      if (motionFileNameBad(motionName) || /^기준그림-/u.test(motionName)) {
+        throw new Error(`「${motionName}」 이름을 쓸 수 없습니다. 동작 이름을 바꿔 주세요.`)
+      }
+      if (names.has(motionName.toLowerCase())) {
+        throw new Error(`「${motionName}」 동작이 이미 있습니다. 동작 이름을 바꿔 주세요.`)
       }
       names.add(motionName.toLowerCase())
       prepared.push({ row, dir, motionName, source: versionRef(asset, basis) })
