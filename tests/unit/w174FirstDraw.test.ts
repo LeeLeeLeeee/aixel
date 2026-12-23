@@ -3,8 +3,15 @@ import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { prepareFirstPicture, readFirstPicture, type FirstPicture } from '../../src/core/kinds/firstDraw'
 import { blankImage, decodePng, encodePng, setPixel } from '../../src/core/png'
+import { framePng } from '../../src/core/kinds/run'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { StageStore } from '../../src/core/stage'
+import { createKindAsset } from '../../src/core/stages/kinds'
+import { pixelDocument } from '../../src/core/stages/pictures'
 import { inspectPixelization } from '../../src/core/stages/pixelization'
-import { DARK, RED, tempDir } from './helpers'
+import { prepareStageRun, runPixelStage } from '../../src/core/stages/runs'
+import { versionRef } from '../../src/core/stages/state'
+import { DARK, RED, tempDir, tempLibrary } from './helpers'
 import { requirePrereqs } from '../testPrereqs'
 
 requirePrereqs('python')
@@ -56,4 +63,29 @@ it('상자(32칸)는 맨 아랫줄에 놓고, 팔레트가 없으면 그린 색�
   expect(palette).toEqual([RED])
   expect(inspectPixelization(decodePng(png), palette, 'prop')).toMatchObject({ left: 2, right: 29, first: 13, last: 31, actual: 19 })
   expect(warnings).toEqual([expect.stringContaining('떠 있음')])
+})
+
+it('바로 그린 그림은 정리가 검사만 하고, 줄여 만든 그림은 지금처럼 외곽선을 메운다', async () => {
+  const { root } = await tempLibrary()
+  const cleaned = async (drawn: boolean) => {
+    const { asset } = await createKindAsset({ root, name: '물약', request: '물약', gameId: null, settings: { kind: 'item', item: { size: 16, held: false, madeFor: null } } })
+    const image = block(16, 16, [4, 2, 11, 13])
+    const blob = await asset.blobs.put(image, 'png')
+    const picture = { ...blob, ext: 'png' as const, width: 16, height: 16, name: '그림' }
+    const doc = pixelDocument(16, 16, [RED, DARK], blob)
+    const design = new StageStore<PixelDocument>(asset, '01-design')
+    if (!await design.hasDraft()) await design.createDraft(doc, 'human', { inputs: [], startedFrom: null })
+    const designRef = versionRef(asset, await design.commitVersion('human', undefined, undefined, undefined, undefined, undefined, undefined, undefined, {
+      runId: 'r', settingsHash: '', targetSize: { kind: 'item', width: 16, height: 16 }, sourceKind: 'design', source: picture, result: picture, palette: [RED, DARK],
+      ...(drawn && { drawn: true })
+    }))
+    const pixel = new StageStore<PixelDocument>(asset, '02-pixel')
+    await pixel.createDraft(doc, 'human', { inputs: [designRef], startedFrom: designRef })
+    await pixel.commitVersion('human')
+    const prepared = await prepareStageRun({ worker: { type: 'app', job: 'script', name: '정리' }, target: { root, assetId: asset.meta.assetId, stageId: '03-clean' }, task: { kind: 'stage' }, seenDraftHash: null }, tools)
+    const result = await runPixelStage(prepared, await tempDir(), tools)
+    return { checks: result.checks.length, same: (await framePng(asset, result.document)).equals(await framePng(asset, doc)) }
+  }
+  expect(await cleaned(true)).toEqual({ checks: expect.any(Number), same: true })
+  expect(await cleaned(false)).toMatchObject({ same: false })
 })

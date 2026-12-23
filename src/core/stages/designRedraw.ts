@@ -770,7 +770,7 @@ export async function kindPixelizationTake(asset: AssetHandle, take: KindDesignT
   const { sourceKind, referenceFit } = await checkedKindPixelization(asset, take.candidateId, saved)
   return {
     runId: saved.runId, targetSize: saved.targetSize, settingsHash: saved.settingsHash,
-    sourceKind, source: saved.source, result: saved.result, palette: saved.palette, referenceFit
+    sourceKind, source: saved.source, result: saved.result, palette: saved.palette, referenceFit, ...(!saved.draft && { drawn: true as const })
   }
 }
 

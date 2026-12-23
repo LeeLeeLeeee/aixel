@@ -1103,11 +1103,18 @@ async function checkedKindPixelizationInput(prepared: PreparedStageRun) {
   return { taken, kind }
 }
 
+/** W174: whether 03 정리 starts from a picture the AI painted on the grid: its colours and lone cells are meant. */
+async function cleansDrawnPicture({ ctx, inputs, task }: PreparedStageRun): Promise<boolean> {
+  if (ctx.id !== CLEAN || (task.kind === 'redo' && task.redo.kind === 'painted')) return false
+  const [design] = (await readPinned(ctx.asset, inputs[0])).inputs
+  return !!design && design.stageId === DESIGN && !!(await readPinned(ctx.asset, design)).kindPixelization?.drawn
+}
+
 export async function runPixelStage(prepared: PreparedStageRun, dir: string, options: PixelStageOptions = {}): Promise<PixelStageResult> {
   const { ctx } = prepared
   const baseDocument = options.tileRepair ?? prepared.baseDocument
-  const check = !!options.tileRepair || prepared.task.kind === 'check' && prepared.worker.type === 'app'
-  if (check && ctx.id === DIRECTIONS_STAGE) {
+  const asked = !!options.tileRepair || prepared.task.kind === 'check' && prepared.worker.type === 'app'
+  if (asked && ctx.id === DIRECTIONS_STAGE) {
     await assertStageInputs(prepared)
     options.signal?.throwIfAborted()
     await writeDirectionCheckInputs(prepared, dir)
@@ -1130,7 +1137,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
     await assertStageInputs(prepared)
     return { document: prepared.aiDraft.document, checks: [], proposals: [] }
   }
-  if ((!check && ctx.id !== PIXEL && ctx.id !== CLEAN) || (check && ctx.id !== TOUCH && !options.tileRepair) || !baseDocument) throw new Error('이 단계에는 픽셀 스크립트가 없습니다')
+  if ((!asked && ctx.id !== PIXEL && ctx.id !== CLEAN) || (asked && ctx.id !== TOUCH && !options.tileRepair) || !baseDocument) throw new Error('이 단계에는 픽셀 스크립트가 없습니다')
   await assertStageInputs(prepared)
   options.signal?.throwIfAborted()
   const python = options.pythonPath ?? prepared.pythonPath ?? 'python3'
@@ -1171,6 +1178,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
       checks: checked.checks, proposals: checked.proposals, skipped: checked.skipped
     }
   }
+  const check = asked || await cleansDrawnPicture(prepared)
   const dither = new Set<number>()
   const source = fromDesign ? await designPng(ctx, prepared.inputs[0]) : encodePng(await body(ctx.asset, baseDocument, dither))
   const ditherCells = [...dither].map((i) => ({ x: i % baseDocument.width, y: Math.floor(i / baseDocument.width) }))

@@ -15,6 +15,8 @@ export interface KindPixelizationPin {
   result: StyleImageRef
   palette: string[]
   referenceFit?: ReferenceFit
+  /** W174: painted on the grid, not shrunk. 03 정리 checks it and leaves its cells alone. */
+  drawn?: true
 }
 
 export async function readKindPixelization(asset: AssetHandle) {
