@@ -759,7 +759,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       // W174: a picture painted on the grid turns 「검은 외곽선 두르기」 off.
       if (r.ok) p.onGraphChanged()
     }, onStage: p.onStage, nextLabel: labels.get('02-pixel') ?? '픽셀' })
-  const requestWhy = kindDesign.why ?? stageWhy ?? directionWhy ?? tileWhy ?? modelWhy
+  const restartWhy = firstRun || form.kind === 'restart' ? stage.restartWhy?.[touchVersion ?? 0] ?? null : null
+  const requestWhy = kindDesign.why ?? stageWhy ?? restartWhy ?? directionWhy ?? tileWhy ?? modelWhy
   const workerWhy = worker.type === 'cli' ? pickedWorker.why : null
   const sendWhy = (legacyTilesetRun ? LEGACY_TILESET_REMAKE : null) ?? requestWhy ?? workerWhy
   const quickPosesWhy = firstRun ? stageWhy : redoBlock(stage, { ...form, kind: 'restart' }, run)

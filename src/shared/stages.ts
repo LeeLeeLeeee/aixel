@@ -557,6 +557,8 @@ export interface StageView {
   confirmWhyWithoutBodyRun?: string | null
   /** Why 다시 요청 is off, or null. */
   redoWhy: string | null
+  /** 02 픽셀 of a character: why the pixel draft cannot be made from this 디자인 판, by version. Absent for the others. */
+  restartWhy?: Record<number, string>
   /** M6a. Set on stages whose `def.kindPanel` is set. */
   kindPanel?: KindPanelView
   /** M7a. Why the asset cannot be edited, run or confirmed now (a game copy is migrating it), or null. */

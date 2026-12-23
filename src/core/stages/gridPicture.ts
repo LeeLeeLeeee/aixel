@@ -27,6 +27,13 @@ export function gridPictureWhy(...args: Parameters<typeof gridPicture>): string 
   }
 }
 
+type Size = { width: number; height: number }
+
+export function tooBigWhy(picture: Size, { width, height }: Size): string | null {
+  if (picture.width <= width && picture.height <= height) return null
+  return `그림 ${picture.width}×${picture.height}px가 게임 크기 ${width}×${height}px보다 큽니다. 「픽셀화」로 게임 크기에 새로 그려 주세요.`
+}
+
 export function usedColors(image: Rgba): Set<string> {
   const used = new Set<string>()
   for (let y = 0; y < image.height; y++) for (let x = 0; x < image.width; x++) {
@@ -46,9 +53,8 @@ export function gridPicture(png: Uint8Array, { canvas, palette, maxColors, floor
 }): GridPicture {
   const picture = decodePng(png)
   const { width, height } = canvas
-  if (picture.width > width || picture.height > height) {
-    throw new Error(`그림 ${picture.width}×${picture.height}px가 게임 크기 ${width}×${height}px보다 큽니다. 「픽셀화」로 게임 크기에 새로 그려 주세요.`)
-  }
+  const tooBig = tooBigWhy(picture, canvas)
+  if (tooBig) throw new Error(tooBig)
   const box = opaqueBox(picture)
   if (!box) throw new Error('그림에 칠한 칸이 없습니다.')
   const used = [...usedColors(picture)].sort()

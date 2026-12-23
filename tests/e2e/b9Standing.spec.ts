@@ -21,10 +21,10 @@ import { requirePrereqs } from './prereqs'
 
 requirePrereqs('onboarding', 'python')
 
-for (const { camera, base, waiting } of [
-  { camera: 'side', base: '오른쪽', waiting: '' },
-  { camera: 'top-down', base: '아래쪽(정면)', waiting: '오른쪽 · 위쪽(뒷면) 방향 기다림' },
-  { camera: 'quarter', base: '오른쪽 아래', waiting: '오른쪽 위 방향 기다림' }
+for (const { camera, base } of [
+  { camera: 'side', base: '오른쪽' },
+  { camera: 'top-down', base: '아래쪽(정면)' },
+  { camera: 'quarter', base: '오른쪽 아래' }
 ] as const) {
   test(`B9 · ${camera} · 서 있기 한 컷 확정`, async () => {
     test.setTimeout(120_000)
@@ -138,45 +138,43 @@ for (const { camera, base, waiting } of [
         await expect(pose.getByText(/계획 요청|컷 줄이기|걷기 알림/)).toHaveCount(0)
         await expect(pose.locator('.mp-images img').first()).toBeVisible({ timeout: 30_000 })
         await pose.getByText('▶ 원래 속도').click()
-        await pose.locator('button.primary').click()
-        await expect(pose.getByRole('status')).toContainText('자세 정함', { timeout: 30_000 })
-        const polish = page.locator('.motion-polish')
+        await pose.getByRole('button', { name: /^자세 정하고 그리기/ }).click()
+        const compare = page.locator('.motion-compare')
+        const take = compare.getByRole('button', { name: '1컷 받기', exact: true })
+        await expect(take).toBeEnabled({ timeout: 60_000 })
+        const drawing = page.locator('.ws-map [data-tab^="motion-"]')
         if (camera === 'top-down') {
           // 자세만 정한 서 있기는 확정이 아니라 「그림 필요」이고, 그 칸에서 그림을 만들러 간다.
-          await pose.getByRole('button', { name: '‹ 동작', exact: true }).click()
-          const posed = page.locator('.ws-map [data-tab^="motion-"]')
-          await expect(posed).toContainText('그림 필요')
-          await posed.click()
-          await expect(polish.locator('header')).toContainText('자세 정함 · 그림 전')
-          await polish.getByRole('button', { name: /^다듬기 · 1컷/ }).first().click()
-        } else await pose.getByRole('button', { name: '다듬기 · AI', exact: true }).click()
-        await polish.getByRole('button', { name: /1컷 받기/ }).click({ timeout: 60_000 })
-        const group = polish.getByRole('region', { name: '검토와 확정' })
-        if (waiting) await expect(group).toContainText(waiting)
-        else await expect(group).not.toContainText('방향 기다림')
-        await group.getByRole('button', { name: '검토 요청 · AI', exact: true }).click()
-        await expect(group).toContainText('그림 검토 ·', { timeout: 30_000 })
-        const reason = group.getByRole('textbox', { name: '확정 까닭' })
-        const confirm = group.locator('button.primary')
-        await expect.poll(async () => await reason.isVisible() || await confirm.isEnabled()).toBe(true)
-        if (await reason.isVisible()) {
-          await expect(confirm).toBeDisabled()
-          await reason.fill('사본의 자세와 바닥 위치를 확인했습니다.')
+          await compare.getByRole('button', { name: '버리기', exact: true }).click()
+          await expect(compare).toHaveCount(0, { timeout: 30_000 })
+          await expect(drawing).toContainText('그림 필요')
+          await page.locator('.ws-map [data-tab=touch]').click()
+          await drawing.click()
+          await expect(next).toHaveText('그림 만들기 · AI')
+          await next.click()
+          await expect(take).toBeEnabled({ timeout: 60_000 })
         }
-        await expect(confirm).toBeEnabled()
+        await take.click()
+        await expect(compare).toHaveCount(0, { timeout: 30_000 })
+        await expect(next).toHaveText('검토 요청 · AI', { timeout: 30_000 })
+        await expect(drawing).toContainText('확정 필요')
+        await next.click()
+        const confirm = button(page, '서 있기 확정')
+        await expect(confirm).toBeEnabled({ timeout: 30_000 })
+        await app.evaluate(({ dialog }) => { dialog.showMessageBox = (async () => ({ response: 0, checkboxChecked: false })) as typeof dialog.showMessageBox })
         await confirm.click()
-        await expect(polish.locator('header')).toContainText('1판 확정')
+        await expect(next).toHaveText('게임에 보내기', { timeout: 30_000 })
         const saved = await openAsset(fixture.library, assetId)
         expect(Object.keys(saved.meta.motions)).toEqual(['서 있기'])
         const stage = new StageStore<PixelDocument>(saved, motionStageId(saved.meta.motions['서 있기']))
         expect((await stage.readVersion(1)).document.frames).toHaveLength(1)
-        await polish.getByRole('button', { name: '‹ 동작', exact: true }).click()
         const stand = page.locator(`.ws-map [data-tab="${stage.stageId}"]`)
         await expect(stand).toContainText('끝 · 1판')
         if (camera === 'side') {
           await page.locator('.ws-map [data-tab=new]').click()
           await page.getByRole('toolbar', { name: '도구 값과 보기' }).getByRole('button', { name: '서 있기', exact: true }).click()
-          await expect(polish.locator('header')).toContainText('1판 확정')
+          await expect(stand).toHaveAttribute('aria-current', 'step')
+          await expect(next).toHaveText('게임에 보내기')
           expect((await openAsset(fixture.library, assetId)).meta.motions).toEqual(saved.meta.motions)
         }
       })
