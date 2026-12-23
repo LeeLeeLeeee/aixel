@@ -466,7 +466,7 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
       await pickFirst(page)
       await openStage(page, /^픽셀화$/)
       await openSize.click()
-      await expect(tool).toHaveValue('claude')
+      await expect(tool).toHaveValue('codex')
     } finally {
       await app.close()
     }

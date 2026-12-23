@@ -140,7 +140,7 @@ export interface AssetGameInfo {
   } | null
   /** W65. The tilesets and effect sets the asset goes out in (material and effect only); absent when none. */
   includedIn?: string[]
-  /** The other games that already have a prop's newest confirmed version; absent when none. */
+  /** The other games that already have the newest confirmed version; absent when none. */
   sentTo?: string[]
 }
 

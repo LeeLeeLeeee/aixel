@@ -240,7 +240,7 @@ test('작업 화면에서 시안 비교, 개선 중단과 늦은 응답, 픽셀�
       const third = await ready()
       expect(third.targetSize.width).toBe(first.targetSize.width + 16)
       expect(third.sourceKind).toBe('design')
-      expect(third.result).toBe(third.draft)
+      expect(third.draft).toBeUndefined()
       const facts = page.locator('.dw-result-facts')
       await expect(facts).toContainText(`팔레트 밖 색 · ${third.resultFacts?.outside}개`)
       await expect(facts).toContainText(`키 · ${third.resultFacts?.height}px`)

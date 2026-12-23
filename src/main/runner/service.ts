@@ -1,3 +1,4 @@
+import { completeTilePackCli, prepareTilePackCli } from '../../core/stages/tilePackRun'
 // The app's one run queue: the runner wired to the AI tool server's key ring and the stage functions.
 // No Electron here (ipc.ts registers it with the window).
 import { writeFile } from 'node:fs/promises'
@@ -110,6 +111,7 @@ export function stagesBridge(
         const cli = await prepareMotionCli(prepared, runDir)
         return cli && prepared.planned && !cli.direct ? { ...cli, alsoNeeds: await pixelAi(options) } : cli
       }
+      if (prepared.task.kind === 'stage' && prepared.task.tilePack) return prepareTilePackCli(prepared, runDir)
       if (prepared.task.kind === 'motionDraft') return prepared.poseRun ? { prompt: prepared.prompt, withMcp: true } : { prompt: prepared.prompt, textOnly: true }
       if (prepared.ctx.id === DESIGN && prepared.task.kind === 'check') {
         const selected = prepared.baseDocument?.layers[0]
@@ -128,6 +130,13 @@ export function stagesBridge(
       if ('methodScript' in prepared) return null
       // W99 k4: an AI-planned motion's sheet goes through the shared pixel step (px-core).
       if ('motion' in prepared) return completeMotionCli(prepared, runDir, message, guard, first, runId, motionPixels(options), live)
+      if (prepared.task.kind === 'stage' && prepared.task.tilePack) {
+        const result = await completeTilePackCli(prepared, runDir)
+        await stages.saveTilePack(prepared, result, runId ?? '', guard)
+        for (const { text } of result.checks) note?.(text)
+        notify(prepared.target)
+        return null
+      }
       if (prepared.task.kind === 'motionDraft') {
         guard()
         if (prepared.poseRun) {
