@@ -101,7 +101,7 @@ export async function preparePoseDrawing(prepared: PreparedStageRun, folder: str
   const reason = task.kind === 'redo' ? task.redo.reason?.trim() : null
   return prepareStills(folder, job, prepared, {
     request: [prepared.prompt, reason ? `다시 요청한 내용을 반영합니다. ${reason}` : ''].filter(Boolean).join('\n\n'),
-    base: '확정한 아이템 아이콘', rules: '무기 자세', compare: '길이와 굵기, 잡는 점과 끝의 자리, 빠진 부분, 달라진 색, 끊기거나 울퉁불퉁한 선',
+    base: '확정한 아이템 아이콘', rules: ['무기 자세'], compare: '길이와 굵기, 잡는 점과 끝의 자리, 빠진 부분, 달라진 색, 끊기거나 울퉁불퉁한 선',
     given: [
       'pose-N.png: N번 그림의 자리 안내입니다. 분홍 칸이 잡는 점, 노랑 칸이 끝, 파랑이 둘 사이의 방향이고 회색은 물건이 차지할 자리입니다. 자리만 따르고 표시는 그리지 않습니다.',
       ...(now.length ? ['drawn-N.png: N번 자세의 지금 그림입니다. 요청한 곳을 고쳐 새로 그립니다.'] : [])

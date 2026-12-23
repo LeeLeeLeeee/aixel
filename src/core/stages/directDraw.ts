@@ -31,22 +31,39 @@ const HEAD_SIZE = 8
 const HEAD_MATCH = 0.6
 
 export interface DirectJob {
+  /** An empty canvas for a first picture, which is painted from `design`. */
   base: Rgba
-  palette: string[]
+  design?: Uint8Array
+  /** null: the AI picks the colours itself. */
+  palette: string[] | null
   /** The head's box in the 기준 그림, or null for a body with no measured head. */
   head: Edges | null
   /** How many times the game's size the pose pictures are. */
   poseZoom: number
   /** `number`: the cut's place among the ones sent, which names its files. */
-  cuts: { cutId: string; number: number; area: CutArea; pose: Rgba }[]
+  cuts: { cutId: string; number: number; area: CutArea; pose?: Rgba }[]
 }
 
 const hex = (color: string): string => color.toLowerCase().slice(0, 7)
 const cutFile = (folder: string, number: number): string => join(folder, 'out', `cut-${number}.png`)
 
-/** What the AI reads: the 기준 그림 (also enlarged, and as letters), the poses, the colours and each cut's area. */
-export async function writeDirectJob(folder: string, job: DirectJob): Promise<{ zoom: number; box: Edges }> {
-  const { base, palette } = job
+/** The palette, each cut's area and either the 시안 (null comes back) or the 기준 그림. */
+export async function writeDirectJob(folder: string, job: DirectJob): Promise<{ zoom: number; box: Edges } | null> {
+  const { base, palette, design } = job
+  const edges = ({ left, top, right, bottom }: Edges): number[] => [left, top, right, bottom]
+  await writeJsonAtomic(join(folder, 'job.json'), {
+    width: base.width, height: base.height, palette: palette && palette.map(hex), head: job.head && edges(job.head), poseZoom: job.poseZoom,
+    cuts: job.cuts.map(({ number, area }) => ({ number, limit: edges(area.limit), headTop: area.headTop }))
+  })
+  if (palette) await writeJsonAtomic(join(folder, 'palette.json'), palette.map(hex))
+  for (const { number, pose } of job.cuts) if (pose) await writeFile(join(folder, `pose-${number}.png`), encodePng(pose))
+  if (!design) return writeBase(folder, base)
+  await writeFile(join(folder, 'design.png'), design)
+  return null
+}
+
+/** The 기준 그림 for the AI to read: as it is, enlarged, and as letters. */
+async function writeBase(folder: string, base: Rgba): Promise<{ zoom: number; box: Edges }> {
   const own = opaqueBox(base)!
   const box = { left: Math.max(0, own.left - 2), right: Math.min(base.width - 1, own.right + 2), top: Math.max(0, own.top - 2), bottom: Math.min(base.height - 1, own.bottom + 2) }
   const crop = blankImage(box.right - box.left + 1, box.bottom - box.top + 1)
@@ -68,13 +85,6 @@ export async function writeDirectJob(folder: string, job: DirectJob): Promise<{ 
   await writeFile(join(folder, 'base.png'), encodePng(base))
   await writeFile(join(folder, 'base-big.png'), encodePng(onGrey(resize(crop, crop.width * zoom, crop.height * zoom, true))))
   await writeFile(join(folder, 'base.txt'), `첫 글자 열은 x=${box.left}\n${[...colors].map(([color, letter]) => `${letter} ${color}`).join('\n')}\n\n${lines.join('\n')}\n`)
-  await writeJsonAtomic(join(folder, 'palette.json'), palette.map(hex))
-  for (const { number, pose } of job.cuts) await writeFile(join(folder, `pose-${number}.png`), encodePng(pose))
-  const edges = ({ left, top, right, bottom }: Edges): number[] => [left, top, right, bottom]
-  await writeJsonAtomic(join(folder, 'job.json'), {
-    width: base.width, height: base.height, palette: palette.map(hex), head: job.head && edges(job.head), poseZoom: job.poseZoom,
-    cuts: job.cuts.map(({ number, area }) => ({ number, limit: edges(area.limit), headTop: area.headTop }))
-  })
   return { zoom, box }
 }
 
@@ -132,13 +142,13 @@ export async function writeOutfits(folder: string, base: Rgba, cuts: readonly Rg
 
 const headSizes = z.array(z.object({ scale: z.number(), tilt: z.number(), match: z.number(), top: z.number() }).nullable())
 
-export interface DirectCut { cutId: string; number: number; png: Buffer | null; box: Edges | null; wrong: string[]; notes: string[] }
+export interface DirectCut { cutId: string; number: number; png: Buffer | null; box: Edges | null; used: number; wrong: string[]; notes: string[] }
 
 /** Reads and measures the cuts the AI left. `wrong`: what it is asked to mend, `notes`: what only a person can judge. */
 export async function measureDirect(folder: string, job: DirectJob, python: { path: string; root: string }): Promise<DirectCut[]> {
-  const colors = new Set(job.palette.map(hex))
+  const colors = job.palette && new Set(job.palette.map(hex))
   const cuts = await Promise.all(job.cuts.map(async ({ cutId, number, area: { limit } }): Promise<DirectCut> => {
-    const cut: DirectCut = { cutId, number, png: null, box: null, wrong: [], notes: [] }
+    const cut: DirectCut = { cutId, number, png: null, box: null, used: 0, wrong: [], notes: [] }
     const file = cutFile(folder, number)
     // The AI's code wrote this name: a link in its place is not followed.
     if (!await lstat(file).then((stat) => stat.isFile(), () => false)) return { ...cut, wrong: [`out/cut-${number}.png가 없음`] }
@@ -152,11 +162,14 @@ export async function measureDirect(folder: string, job: DirectJob, python: { pa
     const over = ([['왼쪽', limit.left - box.left], ['위', limit.top - box.top], ['오른쪽', box.right - limit.right], ['아래', box.bottom - limit.bottom]] as const)
       .filter(([, cells]) => cells > 0)
     let off = 0
+    const used = new Set<string>()
     for (let y = box.top; y <= box.bottom; y++) for (let x = box.left; x <= box.right; x++) {
       const cell = pixelAt(image, x, y)
-      if (cell && !colors.has(cell.toLowerCase())) off++
+      if (!cell) continue
+      used.add(cell)
+      if (!(colors ? colors.has(cell.toLowerCase()) : cell.length === 7)) off++
     }
-    return { ...cut, png: encodePng(image), box, wrong: [
+    return { ...cut, png: encodePng(image), box, used: used.size, wrong: [
       ...(over.length ? [`그릴 영역을 넘음 · ${over.map(([side, cells]) => `${side} ${cells}칸`).join(', ')}`] : []),
       ...(off ? [PLAN_RESULT_TEXT.palette(off)] : [])
     ] }
