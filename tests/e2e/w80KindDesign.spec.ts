@@ -90,9 +90,11 @@ test('K02 소품 · 이펙트 목표 글, 버리고 그대로 확정, 재질에�
       await expect(page.getByLabel('픽셀화 원본')).toHaveValue('design')
       await next(page).click()
       await expect(next(page)).toHaveText('받기 · 픽셀 단계로', { timeout: 90_000 })
-      const propPrompt = (await ai.styleCalls()).at(-1)!.prompt
-      expect(propPrompt).toContain('소품이 맨 아랫줄에 닿고')
-      expect(propPrompt).not.toMatch(/벽 조각|이웃 조각|아이템 긴 변|그림 이펙트 첫 컷/)
+      // W174: 소품과 아이템은 시안을 줄이지 않고 격자에 바로 그린다. 기본 AI는 Codex.
+      const propCall = (await ai.styleCalls()).at(-1)!
+      expect(propCall).toMatchObject({ kind: 'pixelize', tool: 'codex', model: 'gpt-6.2-sol', effort: 'high' })
+      expect(propCall.prompt).toContain('바닥에 닿는 부분은 판의 맨 아랫줄')
+      await expect(button(page, '초안')).toHaveCount(0)
       await shot(page, 'k02-prop-pixelize')
       await button(page, '결과 더').click()
       await button(page, '결과 버리기').click()
@@ -124,13 +126,7 @@ test('K02 소품 · 이펙트 목표 글, 버리고 그대로 확정, 재질에�
       await next(page).click()
       await expect(next(page)).toHaveText('받기 · 픽셀 단계로', { timeout: 90_000 })
       const itemPrompt = (await ai.styleCalls()).at(-1)!.prompt
-      expect(itemPrompt).toMatch(/아이템 긴 변 \d+칸/)
-      expect(itemPrompt).not.toMatch(/벽 조각|이웃 조각|소품이 맨 아랫줄|그림 이펙트 첫 컷/)
-      // The saved request is the Codex form: its first paragraph is the run notice, which Claude gets separately with the pictures listed last.
-      const saved = (await readFile('tests/fixtures/w99-pixelization/item.txt', 'utf8')).trimEnd()
-      const [words, pictures] = itemPrompt.split('\n\n볼 그림 1장')
-      expect(words).toBe(saved.slice(saved.indexOf('\n\n') + 2))
-      expect(pictures).toContain('design.png')
+      expect(itemPrompt).toContain('윤곽과 알아볼 특징 한두 개')
 
       // 재질: the 시안 list as before.
       await button(page, '라이브러리').click()

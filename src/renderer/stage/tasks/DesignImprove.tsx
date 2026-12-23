@@ -41,12 +41,12 @@ function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
 }
 
-/** Two targets ask for the same picture (an item's 긴 변 is the draft's own, so it is not compared). */
+/** Two targets ask for the same picture (an item's 긴 변 comes from its picture, so it is not compared). */
 function sameTarget(a: PixelizeTarget, b: PixelizeTarget): boolean {
   return a.width === b.width && a.height === b.height && (a.kind ?? null) === (b.kind ?? null) && (a.characterHeight ?? null) === (b.characterHeight ?? null)
 }
 
-export function useDesignImprove({ root, assetId, stageId, candidates, picked, busy, refreshing, going, runs, preview, targetText, itemLongSide, editTarget,
+export function useDesignImprove({ root, assetId, stageId, candidates, picked, busy, refreshing, going, runs, preview, targetText, editTarget,
   takeLabel, takeBlock, take, handedVersion, enabled = true }: {
   /** Off: the asset is not read (a stage screen that does not show this flow). */
   enabled?: boolean
@@ -61,9 +61,7 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
   going: boolean
   runs: RunView[]
   preview: ImprovePreview | null
-  /** The target's words for the 픽셀화 원본 picked now (an item's 긴 변 is the draft's own). */
-  targetText: (target: PixelizeTarget | null, source: 'improved' | 'design') => string
-  itemLongSide?: (source: 'improved' | 'design') => number | null
+  targetText: (target: PixelizeTarget | null) => string
   /** The character's target is changed in the size dialog. A kind's comes from its settings. */
   editTarget: boolean
   takeLabel: string
@@ -188,8 +186,6 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
   // 픽셀화 원본: the 개선한 시안 taken, unless the person picked the 시안 (or skipped 이미지 개선).
   const source: 'improved' | 'design' = sourcePick === 'design' || skipped || !improved ? 'design' : 'improved'
   const pxTarget: PixelizeTarget | null = (editTarget ? targetPick : null) ?? redraw.view?.pixelizationDefaults ?? null
-  const longSide = pxTarget?.kind === 'item' ? itemLongSide?.(source) : null
-  const dialogTarget = pxTarget?.kind === 'item' && longSide ? { ...pxTarget, longSide } : pxTarget
   const sourcePicture = source === 'improved' ? improved?.src ?? null : pickedCandidate?.preview ?? null
   const pixelSizeGame = redraw.view?.pixelSizeGame ?? null
   const paletteName = redraw.view?.palette?.name ?? '시안에서 뽑기'
@@ -293,7 +289,7 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
       onDecide={decideImprove} onSkip={skipImprove} />
   ) : null
   const pixelizeCard = pickedCandidate ? (
-    <PixelizeCard key={pickedCandidate.id} state={pxState} received={pxReceived !== null} target={dialogTarget} words={targetText(pxTarget, source)}
+    <PixelizeCard key={pickedCandidate.id} state={pxState} received={pxReceived !== null} target={pxTarget} words={targetText(pxTarget)}
       game={pixelSizeGame} picture={sourcePicture} paletteName={paletteName}
       setTarget={selectTarget} tool={pxRunning?.tool ?? pxTool} setTool={pickPxTool} source={source}
       setSource={selectSource} improved={improved !== null}
@@ -471,7 +467,7 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
         received: improved !== null, skipped, why: improveWhy, start: startImprove, stop: stopImprove, decide: decideImprove, skip: skipImprove },
       pixel: { state: pxState, shown: pxShown, previous: px?.previous, received: pxReceived, handed: isHanded, source, selectSource,
         sourcePicture, pixelSizeGame, paletteName,
-        target: dialogTarget, words: targetText(pxTarget, source), selectTarget,
+        target: pxTarget, words: targetText(pxTarget), selectTarget,
         defaults: settings?.runDefaults, runningEngine: active?.engine, tool: pxRunning?.tool ?? pxTool, selectTool: pickPxTool,
         why: pxWhy, takeWhy, staleWhy: resultStaleWhy(pxShown), heightWhy, takeLabel, start: startPixelize, stop: stopPixelize, decide: decidePixelize }
     }
