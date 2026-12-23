@@ -22,6 +22,7 @@ import { blankImage, decodePng, encodePng, paste, type Rgba } from '../png'
 import { findPython } from '../pythonSetup'
 import type { VersionFile } from '../stage'
 import { stageArtifactsOf } from '../stages/state'
+import { buildTerrainDetail } from './terrainDetail'
 import { runTileMode, type TileRunOptions } from './tileRun'
 import { tileMotionDurations } from '../../shared/tileMotion'
 
@@ -184,6 +185,13 @@ async function exportTileset(asset: AssetHandle, version: VersionFile<PixelDocum
   } else {
     delete value.variants
   }
+  const detail = await buildTerrainDetail(asset, finish.terrainDetail, w, h, doc.palette, {
+    upper: finish.variants.upper.length, lower: finish.variants.lower.length
+  })
+  if (detail) {
+    value.terrainDetail = detail.detail
+    if (detail.atlas) files.push({ path: names.detail, bytes: detail.atlas })
+  }
   files.push(json(names.json, value))
   const materials = { upper: await materialChoice(asset, settings.tileset.upper), lower: await materialChoice(asset, settings.tileset.lower) }
   return bundle(doc, 'tileset', files, { materials })
@@ -247,6 +255,13 @@ async function exportMovingTileset(
   }
   const files: Files = [{ path: names.tiles, bytes: encodePng(bands[0]) }, { path: names.lower, bytes: encodePng(lowers[0]) }]
   if (kept.length) files.push({ path: names.variants, bytes: encodePng(variantRows[0]) })
+  const detail = await buildTerrainDetail(asset, finish.terrainDetail, w, h, doc.palette, {
+    upper: finish.variants.upper.length, lower: finish.variants.lower.length
+  }, run.dropVariants)
+  if (detail) {
+    value.terrainDetail = detail.detail
+    if (detail.atlas) files.push({ path: names.detail, bytes: detail.atlas })
+  }
   files.push(json(names.json, { ...value, motion: moving }))
   files.push({ path: TILE_MOTION_FILES.tiles, bytes: encodePng(stack(bands)) }, { path: TILE_MOTION_FILES.lower, bytes: encodePng(stack(lowers)) })
   if (kept.length) files.push({ path: TILE_MOTION_FILES.variants, bytes: encodePng(stack(variantRows)) })

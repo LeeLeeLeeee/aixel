@@ -664,7 +664,7 @@ export interface AixelStagesApi extends AixelCharacterTaskCommands {
   readBaseMap(target: StageTarget): Promise<BaseMapView | null>
   saveBaseMap(target: StageTarget, map: BaseMapFile, base: BaseMapFile): Promise<{ ok: true; map: BaseMapFile } | { ok: false; error: string }>
   /** Asks for a PNG and keeps it as a decoration picture; null when the window is closed. */
-  importBaseDeco(target: StageTarget): Promise<{ ok: true; picture: { hash: string; ext: 'png' }; url: string; name: string } | { ok: false; error: string } | null>
+  importBaseDeco(target: StageTarget): Promise<{ ok: true; picture: { hash: string; ext: 'png' }; url: string; name: string; paletteProblem: string | null } | { ok: false; error: string } | null>
   layerPictureHistory(target: StageTarget): Promise<LayerPictureHistory>
   cancelLayerPictures(runId: string): Promise<boolean>
   requestLayerPictures(target: StageTarget, seenHash: string, request: LayerPictureRequest): Promise<LayerPictureResult>
