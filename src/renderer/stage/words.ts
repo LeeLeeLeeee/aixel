@@ -5,7 +5,7 @@
 import { calculatesItemPoses, RUN_TOOL_LABELS, type OverlapCell, type OverlapPick, type RunChoice, type RunTask, type RunView, type RunWorker } from '../../shared/runs'
 import type { CellPoint, FrameSheet, RedoRequest, StageDef, StageView, UpstreamChange } from '../../shared/stages'
 import { josa, wordJosa, wordRo } from '../../shared/korean'
-import { WEAPON_POSES, WEAPON_POSE_LABELS } from '../../shared/kinds'
+import { PROP_STATES, PROP_STATE_LABELS, WEAPON_POSES, WEAPON_POSE_LABELS } from '../../shared/kinds'
 import { DIRECTION_WORDS, partsStageDirection, RIG_STAGES } from '../../shared/rig'
 import { bodyPartNames } from '../../shared/bodyWords'
 import { partLabel } from '../../shared/partNames'
@@ -330,7 +330,7 @@ export interface RedoForm {
 
 /** Stages whose redo can name cuts: 06 자세 (a cut per pose) and an effect's 04 프레임. */
 export function takesCuts(stage: StageView): boolean {
-  return stage.kindPanel?.panel === 'poses' || stage.kindPanel?.panel === 'effect-frames'
+  return stage.kindPanel?.panel === 'poses' || stage.kindPanel?.panel === 'effect-frames' || stage.kindPanel?.panel === 'states'
 }
 
 /** 06 자세 with points still empty: the plain redo marks them, and needs no reason. */
@@ -339,9 +339,10 @@ export function marksPoints(stage: StageView, form: RedoForm): boolean {
   return form.kind === 'reason' && finish?.kind === 'poses' && WEAPON_POSES.some((pose) => !finish.poses[pose].grip || !finish.poses[pose].tip)
 }
 
-/** 06 자세: the pose each cut shows, in pose order. Empty before the poses are drawn. */
+/** 06 자세 and 06 상태: what each cut shows, in order. Empty before the poses are drawn. */
 export function poseCuts(stage: StageView): { frameId: string; label: string }[] {
   const finish = stage.kindPanel?.finish
+  if (finish?.kind === 'states') return PROP_STATES.flatMap((state) => finish.states[state] ? [{ frameId: finish.states[state], label: PROP_STATE_LABELS[state] }] : [])
   if (finish?.kind !== 'poses') return []
   return WEAPON_POSES.map((pose) => ({ frameId: finish.poses[pose].frameId, label: WEAPON_POSE_LABELS[pose] }))
 }
@@ -362,12 +363,12 @@ export function redoBlock(stage: StageView, form: RedoForm, run: RunView | null)
   if (run && !isEnded(run)) return '이 단계의 실행이 끝난 뒤 다시 요청할 수 있습니다.'
   if (run?.state === 'done' && run.decision === 'waiting') return '실행 결과를 받아들이거나 버린 뒤 다시 요청할 수 있습니다.'
   if (stage.redoWhy) return stage.redoWhy
-  if (form.kind !== 'restart' && !marksPoints(stage, form) && !form.reason.trim()) return '무엇이 아쉬운지 적어야 보낼 수 있습니다.'
+  if (form.kind !== 'restart' && !marksPoints(stage, form) && stage.kindPanel?.panel !== 'states' && !form.reason.trim()) return '무엇이 아쉬운지 적어야 보낼 수 있습니다.'
   if (form.kind === 'painted' && form.painted.length === 0) return '그림 위에 고칠 곳을 한 칸 이상 칠해 주세요.'
   // W74 t-dp 흠 4: a redo that goes on from the draft (not 처음부터 다시, not 시안) waits until the screen has read it.
   if (!stage.def.candidates && form.kind !== 'restart' && !stage.draft && redoTask(stage, form).kind === 'redo') return '작업본을 읽은 뒤에 보낼 수 있습니다.'
   if (form.kind === 'cuts' && form.cuts.length === 0) {
-    return stage.kindPanel?.panel === 'poses' ? '다시 그릴 자세를 하나 이상 골라 주세요.' : '편집기 타임라인에서 다시 그릴 컷을 고른 뒤 「고른 컷만 다시」를 눌러 주세요.'
+    return stage.kindPanel?.panel === 'states' ? '그릴 상태를 골라 주세요.' : stage.kindPanel?.panel === 'poses' ? '다시 그릴 자세를 하나 이상 골라 주세요.' : '편집기 타임라인에서 다시 그릴 컷을 고른 뒤 「고른 컷만 다시」를 눌러 주세요.'
   }
   const firstCut = stage.kindPanel?.firstCut
   if (form.kind === 'cuts' && firstCut && form.cuts.includes(firstCut)) return '첫 컷은 픽셀 단계에서 확정한 그림이라 다시 그리지 않습니다. 두 번째 이후 컷만 골라 주세요.'
@@ -459,6 +460,7 @@ export function scopeText(stage: StageView, task: RunTask, inputText: string | n
     }
     if (redo.kind === 'painted') return `칠한 곳 ${redo.cells.length}칸 · 지금 작업본에서`
     if (redo.kind === 'cuts') {
+      if (stage.kindPanel?.panel === 'states') return `${poseCuts(stage).find(({ frameId }) => frameId === redo.frameIds[0])?.label ?? '고른 상태'} 그림 한 장 · 지금 모습을 기준으로`
       return stage.kindPanel?.panel === 'poses' ? `고른 컷 ${redo.frameIds.length}장의 그림과 점 · 지금 작업본에서` : `고른 컷 ${redo.frameIds.length}장 · 지금 작업본에서`
     }
     if (redo.kind === 'restart') return `그림 전체 · ${inputText ?? '앞 단계 최신 판'}에서 새로`

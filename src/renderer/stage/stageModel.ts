@@ -6,6 +6,7 @@ import type { InputVersionRef, StageGraph, StageVersionRow, StageView, UpstreamC
 import { cleanCellSpans, type CleanCellPositions, type CleanCellSpan, type CleanCells, type CleanCounts, type CleanupOption, type CleanupPlan, type RunResult, type RunRigSnapshot, type RunView } from '../../shared/runs'
 import { DIRECTIONS_STAGE, RIG_STAGES } from '../../shared/rig'
 import { MANNEQUIN_REASON_CHECKS, MANNEQUIN_STAGE } from '../../shared/mannequin'
+import { PROP_STATES_STAGE } from '../../shared/kinds'
 import { PAINT_EDITOR_STAGE } from '../../shared/paintEditor'
 import { SCENE_METHOD, SCENE_STAGES } from '../../shared/scene'
 import { wordJosa, wordRo } from '../../shared/korean'
@@ -226,7 +227,7 @@ export function messageLine(s: StageSituation, message: string | null, runs: Run
   if (s.upstreamShown && s.upstream) {
     const c = s.upstream
     const name = s.labels.get(c.stageId) ?? c.stageId
-    return `${[`${name} ${c.used.version}판 → ${c.latest.version}판`, frameTimeChange(c, true)].filter(Boolean).join(' · ')}`
+    return `${[`${name} ${c.used.version}판 → ${c.latest.version}판`, frameTimeChange(c, true), stage.def.id === PROP_STATES_STAGE && c.note].filter(Boolean).join(' · ')}`
   }
   if (stopped?.state === 'canceled') {
     // W66 At2-3: a script run (the app's 픽셀, 정리, 관절 …) made no AI 작업본 to throw away.

@@ -234,7 +234,8 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
       ? { inputs: draft?.origin?.inputs ?? [], latestAtStart: await newestInputs(ctx), pose: undefined }
       : await pickInputs(ctx, request, options, draft, run)
     const reason = redo?.reason?.trim() ?? ''
-    if (redo && redo.kind !== 'restart' && !reason) throw new Error('다시 요청할 이유를 적어 주세요')
+    // W160: a state picture is drawn from its name alone.
+    if (redo && redo.kind !== 'restart' && stageRunFamily(ctx.id) !== 'states' && !reason) throw new Error('다시 요청할 이유를 적어 주세요')
     if (request.seenDraftHash !== null && (!draft || documentHash(draft.document) !== request.seenDraftHash)) {
       throw new Error('실행하려던 사이 작업본이 바뀌었습니다. 작업본을 다시 읽어 주세요')
     }
@@ -363,6 +364,9 @@ async function refuseRequest(ctx: StageContext, request: RunStartRequest, option
   if (task.kind === 'redo' && effectCutRedo(task.redo) &&
       (family !== 'frames' || kindRequest?.settings.kind !== 'effect' || request.worker.type !== 'cli')) {
     throw new Error('추가 컷과 사이 컷은 그림 이펙트의 프레임 단계에서 AI에 요청합니다.')
+  }
+  if (family === 'states' && (task.kind === 'stage' || (task.kind === 'redo' && (task.redo.kind !== 'cuts' || task.redo.frameIds.length !== 1)))) {
+    throw new Error('그릴 상태를 하나 골라 주세요.')
   }
   const judged = KIND_JUDGED_STAGES.includes(ctx.id)
   const singleEffect = family === 'frames' && kindRequest?.settings.kind === 'effect' && kindRequest.settings.effect.frameCount === 1
@@ -566,6 +570,7 @@ function runScopeFor(ctx: StageContext, task: RunTask, start: RunStart, run: Run
     }
     return { scope, editableCuts: cuts }
   }
+  if (run.family === 'states') return redo?.kind === 'cuts' ? { scope: { cells: true, finish: null }, editableCuts: redo.frameIds } : {}
   if (run.family === 'frames') {
     const scope = { cells: true, finish: null }
     const cutRedo = effectCutRedo(redo)

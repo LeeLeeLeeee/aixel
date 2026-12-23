@@ -8,7 +8,7 @@ import type { StageCheck } from '../../shared/stages'
 import { isMotionStage } from '../../shared/motions'
 import { DIRECTIONS_STAGE, RIG_STAGES, partsStageDirection } from '../../shared/rig'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
-import { EFFECT_FRAMES_STAGE } from '../../shared/kinds'
+import { EFFECT_FRAMES_STAGE, PROP_STATES_STAGE } from '../../shared/kinds'
 import { betweenRedo, effectBetweenChanges, effectCutChanges, effectCutCountChanges, effectCutRedo, effectCutMark, extendEffectCuts, protectEffectCuts } from '../../core/kinds/effectBetween'
 import { framePng } from '../../core/kinds/run'
 import { isTileKind } from '../../core/kinds/tileStages'
@@ -189,9 +189,11 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     const tilePieces = asset.meta.kind === 'tileset' && !frameId
     const sheet = FRAME_SHEET_STAGES.includes(view.target.stageId) || tilePieces
     const oneCut = isMotionStage(view.target.stageId) ? soleCut(view.task) : null
+    const stateCut = view.target.stageId === PROP_STATES_STAGE ? soleCut(view.task) : null
     const preview: typeof previewDataUrl = frameId
       ? (doc, ctx) => previewDataUrl(doc, ctx, frameId)
       : oneCut && bridge.motionPreview ? cutPreview(oneCut, bridge.motionPreview)
+      : stateCut ? cutPreview(stateCut, previewDataUrl)
       : (isMotionStage(view.target.stageId) && bridge.motionPreview) || (sheet ? sheetPreview : previewDataUrl)
     const stage = new StageStore<PixelDocument>(asset, view.target.stageId)
     const mineDraft = (await stage.hasDraft()) ? await stage.readDraft() : null
@@ -559,7 +561,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     // 모형: the result picture has the guide drawn over it.
     if (stageId === MANNEQUIN_STAGE) return {}
     const motion = isMotionStage(stageId)
-    const cut = motion ? soleCut(view.task) : null
+    const cut = motion || stageId === PROP_STATES_STAGE ? soleCut(view.task) : null
     const shown = frameId ?? (cut && draft.frames.some(({ id }) => id === cut) ? cut
       : !motion && !FRAME_SHEET_STAGES.includes(stageId) ? draft.frames[0]?.id : undefined)
     if (!shown) return {}

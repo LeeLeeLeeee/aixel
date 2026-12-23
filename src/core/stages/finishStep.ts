@@ -2,13 +2,13 @@ import type { AssetHandle } from '../asset'
 import { sentFinish } from '../exportFinish'
 import type { PixelDocument } from '../methods/pixel/document'
 import { finishOn, finishWords, sameFinish } from '../../shared/finish'
-import { EFFECT_FINISH_STAGE, ITEM_FINISH_STAGE, ITEM_POSES_STAGE, PROP_FINISH_STAGE } from '../../shared/kinds'
+import { EFFECT_FINISH_STAGE, ITEM_FINISH_STAGE, ITEM_POSES_STAGE, PROP_FINISH_STAGE, PROP_STATES_STAGE } from '../../shared/kinds'
 import { DIRECTIONS_STAGE, RIG_STAGES } from '../../shared/rig'
 import type { AssetFinishView, StageFinish } from '../../shared/stages'
 import { exportStageOf } from './kinds'
 
 /** Stages whose pictures go to the game (base picture, directions, a kind's sheets): their previews can show 「마무리 후」. */
-const SENT_STAGES: readonly string[] = ['04-touch', RIG_STAGES[1], DIRECTIONS_STAGE, ITEM_FINISH_STAGE, ITEM_POSES_STAGE, PROP_FINISH_STAGE, EFFECT_FINISH_STAGE]
+const SENT_STAGES: readonly string[] = ['04-touch', RIG_STAGES[1], DIRECTIONS_STAGE, ITEM_FINISH_STAGE, ITEM_POSES_STAGE, PROP_FINISH_STAGE, PROP_STATES_STAGE, EFFECT_FINISH_STAGE]
 
 /** The asset's setting, and a line when the bundle in the game went out with another one (sending again is not required). */
 export async function assetFinishView(asset: AssetHandle): Promise<AssetFinishView> {

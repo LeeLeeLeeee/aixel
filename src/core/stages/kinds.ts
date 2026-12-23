@@ -36,7 +36,7 @@ import { defaultPropCollision } from '../../shared/kinds'
 import { PANEL_FINISH } from '../kinds/finishChanges'
 import { DIRECTIONS_STAGE, RIG_STAGES } from '../../shared/rig'
 import { TILESET_FINISH_STAGE, TILESET_MOTION_STAGE, isBoxWall, type CoverPlan, type TileKindFinish } from '../../shared/tileKinds'
-import { EFFECT_FRAMES_STAGE, KIND_JUDGED_STAGES, PROP_LAYERS_STAGE, WEAPON_POSES, propCanvas, withoutPropShadow, type EdgeBox, type KindAssetRequest, type KindFinish, type KindPanelView, type KindSettings } from '../../shared/kinds'
+import { EFFECT_FRAMES_STAGE, KIND_JUDGED_STAGES, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, PROP_STATES_STAGE, WEAPON_POSES, propCanvas, withoutPropShadow, type EdgeBox, type KindAssetRequest, type KindFinish, type KindPanelView, type KindSettings } from '../../shared/kinds'
 import { gameLabel, type StageCheck, type StageDef, type StageDefaults, type StageGraph, type StageId } from '../../shared/stages'
 import { EFFECT_VALUES_METHOD } from '../../shared/effects/editor'
 import { EFFECT_LAYERED_TEMPLATES, LAYERED_TEMPLATES, type EffectLayeredRequest, type LayeredRequest } from '../../shared/layered/types'
@@ -48,6 +48,7 @@ import { effectLayersDocument, layeredStageView } from '../kinds/layeredStages'
 import { addStartingPicture, characterGraph, defaultsFor, profilePicture, startingPicture, withViewpoint } from './character'
 import { pngUrl } from './pictures'
 import { tileMotionView, type TileMotionRun } from './tileMotion'
+import { propStatesView } from './propStates'
 import { chosenPalette, withPalette } from './paletteChoice'
 import { pinAssetStyle, withStyleLock } from '../styles'
 import type { AssetStyleSelection } from '../../shared/styles'
@@ -103,7 +104,10 @@ export async function stageGraph(asset: AssetHandle): Promise<StageGraph> {
     // W126: 07 is drawn on the same 기준 판, so a motion needs no 부위 for its other directions either.
     return { ...graph, exportStage, stages: graph.stages.map((def) => def.id === DIRECTIONS_STAGE ? { ...def, inputs: [exportStage] } : def) }
   }
-  return KIND_STAGES[asset.meta.kind].graph(asset, request)
+  const graph = KIND_STAGES[asset.meta.kind].graph(asset, request)
+  // W160: as with 움직임, the confirmed 05 goes out alone until the state pictures are confirmed once.
+  if (graph.exportStage !== PROP_STATES_STAGE || await new StageStore(asset, PROP_STATES_STAGE).latestVersion()) return graph
+  return { ...graph, exportStage: PROP_FINISH_STAGE }
 }
 
 /**
@@ -121,6 +125,12 @@ export async function bundleStage(asset: AssetHandle): Promise<StageId> {
 /** The stage that is sent to the game and shown in the library list: the kind graph's, or the character's bundle stage. */
 export async function exportStageOf(asset: AssetHandle): Promise<StageId> {
   return (await stageGraph(asset)).exportStage ?? await bundleStage(asset)
+}
+
+/** The stage whose picture stands for the asset in lists and as another asset's input: a prop with states shows its present look. */
+export async function pictureStageOf(asset: AssetHandle): Promise<StageId> {
+  const stage = await exportStageOf(asset)
+  return stage === PROP_STATES_STAGE ? PROP_FINISH_STAGE : stage
 }
 
 const coverPath = (material: AssetHandle): string => join(material.dir, 'cover-plan.json')
@@ -345,7 +355,7 @@ export function effectFramesCheck(wanted: number | null, frames: number, frameId
  * sent, so it is not confirmed either: the values come from running 05 (or are carried over when starting again).
  */
 export function finishValuesCheck(def: StageDef, finish: KindFinish | null | undefined, frameId: string): StageCheck[] {
-  const expected = def.kindPanel && def.kindPanel !== 'poses' ? PANEL_FINISH[def.kindPanel] : null
+  const expected = def.kindPanel && def.kindPanel !== 'poses' && def.kindPanel !== 'states' ? PANEL_FINISH[def.kindPanel] : null
   if (!expected) return []
   const ok = finish?.kind === expected
   return [{
@@ -409,6 +419,7 @@ export async function kindPanelView(
       poseCuts: await Promise.all(document.frames.map(async ({ id }) => ({ id, preview: pngUrl(await framePng(asset, document, id)) }))),
       iconLength: icon ? await iconLength(asset, icon) : null
     }),
+    ...((def.kindPanel === 'prop' || def.kindPanel === 'states') && request && { propStates: await propStatesView(asset, request) }),
     ...(def.kindPanel === 'layers' && document && request && { layered: await layeredStageView(asset, def.id, document, request) }),
     ...(def.kindPanel === 'tile-motion' && document && { tileMotion: await tileMotionView(asset, document, saved) }),
     ...(def.kindPanel === 'effect-frames' && document && request?.settings.kind === 'effect' && {

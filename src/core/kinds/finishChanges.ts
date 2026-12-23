@@ -15,19 +15,19 @@ import type { ValueChange } from '../edits'
 import { asArray, asBool, asInt, asRecord, asString, type JsonValue } from '../json'
 import type { PixelDocument } from '../methods/pixel/document'
 import { isHexColor } from '../png'
-import { isItemHold, WEAPON_POSES, WEAPON_POSE_LABELS, type EdgeBox, type FinishChange, type KindFinish, type KindPanel, type PoseCell, type RunScope, type WeaponPose } from '../../shared/kinds'
+import { isItemHold, PROP_STATES, WEAPON_POSES, WEAPON_POSE_LABELS, type EdgeBox, type FinishChange, type KindFinish, type KindPanel, type PoseCell, type RunScope, type WeaponPose } from '../../shared/kinds'
 import { wordJosa } from '../../shared/korean'
 import type { TileBlobRef, TileMotion, TileMotionDirection } from '../../shared/tileKinds'
 import type { CellPoint } from '../../shared/stages'
 
 /** The `finish` kind each kind panel's stage keeps. 04 프레임 keeps none. */
 export const PANEL_FINISH: Readonly<Record<KindPanel, KindFinish['kind'] | null>> = {
-  item: 'item', poses: 'poses', prop: 'prop', 'effect-frames': null, layers: null, effect: 'effect', material: 'material', tileset: 'tileset', wall: 'wall', door: 'door', 'tile-motion': 'tileset'
+  item: 'item', poses: 'poses', prop: 'prop', 'effect-frames': null, layers: null, effect: 'effect', states: 'states', material: 'material', tileset: 'tileset', wall: 'wall', door: 'door', 'tile-motion': 'tileset'
 }
 
 /** What a finish of each kind is called in sentences. */
-const FINISH_NAMES: Readonly<Record<KindFinish['kind'], string>> = { item: '잡는 점', poses: '자세의 점', prop: '마무리 값', effect: '마무리 값', material: '변형', tileset: '타일 배치와 비중', wall: '벽 조각', door: '문틀' }
-const KIND_NAMES: Readonly<Record<KindFinish['kind'], string>> = { item: '아이템', poses: '자세', prop: '소품', effect: '이펙트', material: '재질', tileset: '타일셋', wall: '벽 세트', door: '문틀 벌' }
+const FINISH_NAMES: Readonly<Record<KindFinish['kind'], string>> = { item: '잡는 점', poses: '자세의 점', prop: '마무리 값', effect: '마무리 값', states: '상태의 컷', material: '변형', tileset: '타일 배치와 비중', wall: '벽 조각', door: '문틀' }
+const KIND_NAMES: Readonly<Record<KindFinish['kind'], string>> = { item: '아이템', poses: '자세', prop: '소품', effect: '이펙트', states: '상태', material: '재질', tileset: '타일셋', wall: '벽 세트', door: '문틀 벌' }
 
 const point = (value: unknown, what: string): CellPoint => {
   const raw = asRecord(value, what)
@@ -115,6 +115,13 @@ export function parseFinish(value: unknown, frameIds: Set<string>): KindFinish {
     return { kind: 'wall', pieces: { high: png(pieces.high), ...(pieces.low !== undefined && { low: png(pieces.low) }), ...(pieces.shade !== undefined && { shade: png(pieces.shade) }) } }
   }
   if (raw.kind === 'door') return { kind: 'door' }
+  if (raw.kind === 'states') {
+    const states = asRecord(raw.states, 'finish.states')
+    if (Object.keys(states).some((name) => !PROP_STATES.some((state) => state === name))) throw new Error('모르는 상태 이름이 있습니다.')
+    const cuts = PROP_STATES.flatMap((state) => states[state] === undefined ? [] : [[state, cut(states[state])] as const])
+    if (new Set(cuts.map(([, id]) => id)).size !== cuts.length) throw new Error('상태마다 서로 다른 컷을 써야 합니다.')
+    return { kind: 'states', states: Object.fromEntries(cuts) }
+  }
   if (raw.kind !== 'poses') throw new Error(`finish: 모르는 종류 ${String(raw.kind)}`)
   const poses = asRecord(raw.poses, 'finish.poses')
   const cell = (pose: WeaponPose): PoseCell => {

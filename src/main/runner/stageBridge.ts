@@ -188,7 +188,7 @@ export function taskText(task: RunTask): string {
     return `사람이 고칠 곳을 골라 다시 요청했습니다. 이유: ${redo.reason}`
   }
   if (redo.kind === 'restart') return `처음부터 다시 합니다.${redo.reason ? ` 이유: ${redo.reason}` : ''}`
-  return `정한 컷만 다시: ${redo.reason}`
+  return redo.reason.trim() ? `정한 컷만 다시: ${redo.reason}` : '정한 컷만 그립니다.'
 }
 
 export const defaultBridge: StageBridge = {

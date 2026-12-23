@@ -48,7 +48,7 @@ import { drawOrder, gridFromRgba, layerGrid } from '../core/methods/pixel/grid'
 import { PREVIEW_KINDS, renderFrame } from '../core/methods/pixel/render'
 import { decodePng, encodePng } from '../core/png'
 import { josa } from '../shared/korean'
-import { EFFECT_FRAMES_STAGE, ITEM_POSES_STAGE, KIND_STAGE_LABELS } from '../shared/kinds'
+import { EFFECT_FRAMES_STAGE, ITEM_POSES_STAGE, KIND_STAGE_LABELS, PROP_STATES_STAGE } from '../shared/kinds'
 import { COMMIT_BLOCKED, documentHash, StageStore, type DraftOrigin, type InputRef, type PoseDraftInputs, type VersionFile } from '../core/stage'
 import type { EditorAction, EditorDrawn, EditorFrame, EditorGuideAction, EditorHistoryRow, EditorInputRecord, EditorLayer, EditorRig, EditorRigPart, EditorTag, EditorTurnImage, EditorVersion, EditorView } from '../shared/editor'
 import type { RunView } from '../shared/runs'
@@ -159,6 +159,8 @@ const RIG_STRUCTURE_WHY = '컷 수와 순서를 바꾸려면 「새 동작 만�
 /** W99 k4: an AI-planned motion's cuts are the plan's cuts (by id), so they are added, deleted and moved in the plan. */
 const PLAN_STRUCTURE_WHY = '계획한 동작의 컷 수와 순서는 작업 화면 컷 줄의 「컷 추가」 「컷 삭제」 ◀ ▶로 바꿉니다.'
 /** M6a: 06 자세 holds one cut per pose (m6a-kinds.md 2-1). */
+const STATE_CUTS_WHY = '상태마다 한 컷이라 여기서 컷을 더하거나 지우거나 옮길 수 없습니다. 상태 단계에서 상태를 더하거나 지워 주세요'
+const STATE_TAGS_WHY = '상태 그림에는 동작을 만들지 않습니다'
 const POSE_CUTS_WHY = '자세는 네 자세마다 한 컷이라 컷을 더하거나 지우거나 옮길 수 없습니다'
 const EFFECT_FIRST_CUT_WHY = '첫 컷은 픽셀 단계에서 확정한 그림이라 다시 그리지 않습니다. 두 번째 이후 컷만 골라 주세요'
 const POSE_TAGS_WHY = '자세는 네 자세를 컷으로 보내고 동작을 쓰지 않아 동작을 만들 수 없습니다'
@@ -409,9 +411,9 @@ export class EditorSession {
       timeline,
       restoreWhy: drawn ? whyOf(await this.drawnRestore(draft, frameId, latest))
         : this.restoreWhy(doc, frameId, latest?.document ?? null, latest?.version ?? 0, latest ? null : await this.builtDoc(draft, frameId)),
-      cutsWhy: this.stage.stageId === ITEM_POSES_STAGE ? POSE_CUTS_WHY : rig?.structureWhy ?? (await this.planned() ? PLAN_STRUCTURE_WHY : null),
+      cutsWhy: this.stage.stageId === ITEM_POSES_STAGE ? POSE_CUTS_WHY : this.stage.stageId === PROP_STATES_STAGE ? STATE_CUTS_WHY : rig?.structureWhy ?? (await this.planned() ? PLAN_STRUCTURE_WHY : null),
       firstCutWhy: this.stage.stageId === EFFECT_FRAMES_STAGE ? EFFECT_FIRST_CUT_WHY : null,
-      tagsWhy: this.stage.stageId === ITEM_POSES_STAGE ? POSE_TAGS_WHY : this.stage.stageId === EFFECT_FRAMES_STAGE ? EFFECT_TAGS_WHY : null,
+      tagsWhy: this.stage.stageId === ITEM_POSES_STAGE ? POSE_TAGS_WHY : this.stage.stageId === PROP_STATES_STAGE ? STATE_TAGS_WHY : this.stage.stageId === EFFECT_FRAMES_STAGE ? EFFECT_TAGS_WHY : null,
       directionsText: directionsText(doc),
       layers,
       drawOrder: order,
@@ -850,6 +852,7 @@ export class EditorSession {
     const structure = ['addFrame', 'duplicateFrame', 'deleteFrame', 'moveFrame'].includes(action.type)
     if (structure && this.partRig() && findRigLayer(doc) && rigStageKind(this.stage.stageId) === 'motion') throw new Error(RIG_STRUCTURE_WHY)
     if (structure && this.stage.stageId === ITEM_POSES_STAGE) throw new Error(POSE_CUTS_WHY)
+    if (structure && this.stage.stageId === PROP_STATES_STAGE) throw new Error(STATE_CUTS_WHY)
     if (structure && await this.planned()) throw new Error(PLAN_STRUCTURE_WHY)
     const keepCutMarks = (changes: EditChange[]): EditChange[] => {
       if (!changes.length || this.stage.stageId !== EFFECT_FRAMES_STAGE || doc.effectCuts) return changes

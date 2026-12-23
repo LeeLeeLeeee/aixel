@@ -1,5 +1,5 @@
 import type { FinishWrites } from '../../workspace/assets/useFinishQueue'
-import { PROP_LIGHT_COLORS, WEAPON_POSES, WEAPON_POSE_LABELS, type EdgeBox, type KindFinish, type KindPanelView } from '../../../shared/kinds'
+import { PROP_LIGHT_COLORS, PROP_STATES, PROP_STATE_LABELS, WEAPON_POSES, WEAPON_POSE_LABELS, type EdgeBox, type KindFinish, type KindPanelView } from '../../../shared/kinds'
 import type { CellPoint } from '../../../shared/stages'
 
 const point = (p: CellPoint | null): string => (p ? `(${p.x}, ${p.y})` : '없음')
@@ -22,12 +22,13 @@ function rows(finish: KindFinish | null, view: KindPanelView): [string, string][
   if (finish.kind === 'tileset') return [['타일', `${finish.tiles.length}장`]]
   if (finish.kind === 'wall') return [['벽 조각', finish.pieces ? '높은 조각과 낮은 조각' : '조각 만들기 전']]
   if (finish.kind === 'door') return [['문틀', '네 방향']]
+  if (finish.kind === 'states') return PROP_STATES.flatMap((state) => finish.states[state] ? [[PROP_STATE_LABELS[state], '그림 있음'] as [string, string]] : [])
   return [['기준점', point(finish.anchor)], ['재생', finish.loop ? '반복' : '한 번']]
 }
 
 const TITLES: Record<KindPanelView['panel'], string> = {
   material: '재질 변형', tileset: '타일과 변형', wall: '벽 조각', door: '문틀 벌', 'tile-motion': '움직임',
-  item: '마무리 · 아이템', poses: '자세 넷', prop: '마무리 · 소품', 'effect-frames': '이펙트 프레임', effect: '마무리 · 이펙트', layers: '레이어 편집'
+  item: '마무리 · 아이템', poses: '자세 넷', prop: '마무리 · 소품', 'effect-frames': '이펙트 프레임', effect: '마무리 · 이펙트', layers: '레이어 편집', states: '상태 그림'
 }
 
 // ── 값 고치기 ──

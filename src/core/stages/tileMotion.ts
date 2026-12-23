@@ -92,7 +92,7 @@ async function materialPattern(asset: AssetHandle, settings: TilesetSettings, si
  * Every cut keeps to the tileset's palette (contract 2-3), so a pattern takes the nearest palette colour per pixel and
  * keeps only opaque or clear pixels (alpha cut at 128, 1-5).
  */
-function onPalette(image: Rgba, palette: readonly string[]): Rgba {
+export function onPalette(image: Rgba, palette: readonly string[]): Rgba {
   for (let i = 0; i < image.data.length; i += 4) {
     if (image.data[i + 3] < 128) {
       image.data.fill(0, i, i + 4)

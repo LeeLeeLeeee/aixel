@@ -1,6 +1,7 @@
 import type { CharacterTodo } from '../../shared/characterTodos'
 import type { CharacterTasksView } from '../../shared/characterTasks'
 import type { AssetGameInfo } from '../../shared/api'
+import type { PropState } from '../../shared/kinds'
 /**
  * W81 공통 작업 화면 규약 (~/agent-lab/_lead/w81/contract-workspace.md).
  * One asset opens one work screen. The frame (`WorkspaceFrame`) owns the fixed zones and their sizes; each kind fills
@@ -209,6 +210,8 @@ export interface WorkspacePlace {
   direction?: string
   frameId?: string
   layerId?: string
+  /** W160: the state picture shown on 06 상태. */
+  propState?: PropState
   /** Which direction to show in the item workspace reference. */
   itemFacing?: 'front' | 'back'
   /** Alignment mark on the item canvas. The item's grip is part of its document. */

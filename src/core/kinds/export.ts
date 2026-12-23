@@ -1,6 +1,6 @@
 import { SendCheckError } from '../sendCheckError'
 import {
-  ITEM_FINISH_STAGE, KIND_BUNDLE_FILES, WEAPON_POSES, WEAPON_POSE_ANGLES, topExitFrameProblem,
+  ITEM_FINISH_STAGE, KIND_BUNDLE_FILES, PROP_FINISH_STAGE, PROP_STATES, PROP_STATES_STAGE, WEAPON_POSES, WEAPON_POSE_ANGLES, topExitFrameProblem,
   type EffectJson, type ItemJson, type KindAssetJson, type KindExportFields, type M6aKind, type PropJson
 } from '../../shared/kinds'
 import type { CellPoint } from '../../shared/stages'
@@ -16,6 +16,7 @@ import { exportTileFiles } from './tileExport'
 import { isTileKind } from './tileStages'
 import type { TileKindEntry } from './tileRegistry'
 import { readKindRequest, readTileRequest } from '../stages/kinds'
+import { propStatesStale } from '../stages/propStates'
 import { checkEffect, insidePoint } from './effectChecks'
 import { propExitFields, propFinishBeforeCanvasChange } from './propCanvas'
 import type { KindEntry } from './registry'
@@ -96,7 +97,30 @@ const exportItem: KindEntry['exportFiles'] = async (asset, version) => {
   return bundle(iconVersion.document, 'item', files, exportFields, item.grip === null && !item.poseSet)
 }
 
-async function exportProp(asset: AssetHandle, { document: doc, inputs }: VersionFile<PixelDocument>, gameId?: string | null) {
+/** W160: the confirmed 05 the state pictures were made from, and each of them as `states/<state>.png`. */
+async function exportPropStates(asset: AssetHandle, version: VersionFile<PixelDocument>) {
+  const stale = await propStatesStale(asset, version)
+  if (stale) throw new Error(stale)
+  const finish = await new StageStore<PixelDocument>(asset, PROP_FINISH_STAGE).latestVersion()
+  const { document: doc } = version
+  if (!finish || doc.finish?.kind !== 'states' || doc.width !== finish.document.width || doc.height !== finish.document.height) {
+    throw new Error('상태 그림의 크기와 컷을 확인해 주세요.')
+  }
+  const states: NonNullable<PropJson['states']> = {}
+  const files: Files = []
+  for (const state of PROP_STATES) {
+    const frameId = doc.finish.states[state]
+    if (!frameId) continue
+    const path = `states/${state}.png`
+    states[state] = { file: path }
+    files.push({ path, bytes: encodePng(await finishedKindPicture(asset, doc, frameId)) })
+  }
+  return { finish, states, files }
+}
+
+async function exportProp(asset: AssetHandle, sent: VersionFile<PixelDocument>, gameId?: string | null) {
+  const more = sent.stageId === PROP_STATES_STAGE ? await exportPropStates(asset, sent) : null
+  const { document: doc, inputs } = more?.finish ?? sent
   const request = await readKindRequest(asset)
   if (request?.settings.kind !== 'prop') throw new Error('소품 제작 설정을 읽을 수 없습니다.')
   if (propFinishBeforeCanvasChange(request, inputs)) throw new Error('그림판 크기를 바꾼 뒤 마무리를 아직 확정하지 않았습니다. 마무리를 확정한 뒤 보내 주세요.')
@@ -111,9 +135,11 @@ async function exportProp(asset: AssetHandle, { document: doc, inputs }: Version
     anchor: xy(finish.anchor),
     collision: finish.collision,
     ...(finish.light && { light: { ...finish.light, at: xy(finish.light.at) } }),
-    ...propExitFields(prop)
+    ...propExitFields(prop),
+    ...(more && { states: more.states })
   }
   const names = KIND_BUNDLE_FILES.prop
+  if (more && (request.layered || prop.exitFrame)) throw new Error('문틀과 레이어 소품에는 상태 그림을 만들지 않습니다.')
   if (request.layered) {
     if (prop.exitFrame) throw new Error('문틀 소품은 레이어로 만들 수 없습니다.')
     const baked = await bakeLayeredProp(asset, doc, gameId, false, true)
@@ -123,7 +149,7 @@ async function exportProp(asset: AssetHandle, { document: doc, inputs }: Version
       json('layers/layers.json', baked.manifest), ...baked.files
     ])
   }
-  return bundle(doc, 'prop', [{ path: names.picture, bytes: encodePng(await finishedKindPicture(asset, doc)) }, json(names.json, value)], {}, true)
+  return bundle(doc, 'prop', [{ path: names.picture, bytes: encodePng(await finishedKindPicture(asset, doc)) }, json(names.json, value), ...more?.files ?? []], {}, true)
 }
 
 /** M38 5-1: `asset.json` (palette required), `effect.json` v2 and one `layers/<id>.png` per sheet layer; no `sheet.png`. */

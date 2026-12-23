@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { WEAPON_POSES, WEAPON_POSE_ANGLES, WEAPON_POSE_LABELS, type KindSettings, type PoseCell } from '../../shared/kinds'
+import { PROP_STATES_STAGE, WEAPON_POSES, WEAPON_POSE_ANGLES, WEAPON_POSE_LABELS, type KindSettings, type PoseCell } from '../../shared/kinds'
 import { calculatesItemPoses, MissingFinishValuesError, RUN_TOOL_LABELS, type RunTask } from '../../shared/runs'
 import { itemPointsSubmissionPath, openAiDraft } from '../aiDraft'
 import { exists, writeJsonAtomic } from '../fsx'
@@ -22,6 +22,7 @@ import { EFFECT_MAX_CUTS } from '../../shared/effectStage'
 import { betweenRedo, effectCutRedo, extendEffectCuts, hasPixels } from './effectBetween'
 import { largeScale } from '../ai/view'
 import { magnify } from './tileReferences'
+import { completeStateDrawing, prepareStateDrawing } from './propStateDraw'
 import { FRAME_GUIDE_DETAIL, frameGuideSheet } from '../pathAttach'
 
 const exec = promisify(execFile)
@@ -115,7 +116,7 @@ function effectInput(prepared: PreparedStageRun, document: PixelDocument, settin
   }
 }
 
-async function motionScript(prepared: PreparedStageRun, folder: string, mode: 'guide' | 'import', fit: boolean): Promise<void> {
+export async function motionScript(prepared: PreparedStageRun, folder: string, mode: 'guide' | 'import', fit: boolean): Promise<void> {
   try {
     await exec(prepared.pythonPath ?? 'python3', ['-B', join(prepared.resourceRoot, 'python/motion.py'), mode, folder, ...(fit ? ['--fit'] : [])], { cwd: folder })
   } catch (error) {
@@ -175,6 +176,7 @@ async function itemFacts(prepared: PreparedStageRun, folder: string, icon: boole
 export async function prepareKindStageCli(prepared: PreparedStageRun, folder: string) {
   const { ctx, task, aiDraft, worker } = prepared
   if (worker.type !== 'cli') return null
+  if (ctx.id === PROP_STATES_STAGE && task.kind === 'redo') return prepareStateDrawing(prepared, folder)
   if (ctx.id === '06-poses' && task.kind === 'check' && prepared.baseDocument?.finish?.kind === 'poses') {
     const drawnBy = /^run:([0-9]{14}-[a-f0-9]{8})$/.exec(prepared.draft?.createdBy ?? '')?.[1]
     if (drawnBy) {
@@ -298,6 +300,7 @@ export async function prepareKindStageCli(prepared: PreparedStageRun, folder: st
 export async function completeKindStageCli(
   prepared: PreparedStageRun, folder: string, guard: () => void, runId?: string, note?: (text: string) => void
 ): Promise<PixelDocument | null> {
+  if (prepared.ctx.id === PROP_STATES_STAGE && prepared.task.kind === 'redo' && runId) return completeStateDrawing(prepared, folder, runId, guard, note)
   const pointRun = prepared.ctx.id === '05-item' || (prepared.ctx.id === '06-poses' && prepared.aiDraft?.from === 'draft' && !redrawsPoses(prepared))
   if (runId && pointRun && prepared.task.kind !== 'check') {
     const draft = openAiDraft(prepared.asset, prepared.ctx.id, runId)
