@@ -165,6 +165,18 @@ function backgroundFitNotice(candidate: PaintSize, size: PaintSize | null): stri
   return `${candidate.width}×${candidate.height} · 그림판과 비율이 달라 ${fit}`
 }
 
+/** Keep a dropped picture as the first reference, ready for the existing 「도트로 그리기」 action. */
+export async function addBackgroundReference(asset: AssetHandle, png: Uint8Array, size: PaintSize): Promise<void> {
+  const { width, height } = size
+  const id = randomUUID()
+  const blob = await asset.blobs.put(png, 'png')
+  await writeJsonAtomic(join(configurationRoot(asset), 'stages', '01-design', 'candidates.json'), [{
+    id, number: 1, runId: null, tool: 'human', fromCandidate: null, note: '가져온 배경 참고 그림',
+    width, height, blob: blob.hash, pixel: 'design', inputs: [], createdAt: new Date().toISOString()
+  }])
+  await paintDesign.pick(asset, id)
+}
+
 export const paintDesign: NonNullable<DrawingMethod<PaintDocument>['design']> = {
   async candidates(asset) {
     const size = await backgroundSize(asset)

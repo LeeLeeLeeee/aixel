@@ -1,14 +1,13 @@
-"""Prepare drawings, propose outline edits and check the four weapon poses."""
+"""Propose outline edits and check the four weapon poses."""
 import math
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import ImageDraw
 
 import clean
 import pixel
 import stage
 from kinds_item import ANGLES, grip_sheet, icon_length, icon_tip
-from kinds_picture import bounds, place
 from kinds_review import adjacent, opaque_point, picture_checks, point_amount
 from pixel_components import components
 
@@ -34,34 +33,6 @@ def icon_basis(folder, args):
     tip = icon_tip(icon, grip)
     angle = math.degrees(math.atan2(grip[1] - tip[1], tip[0] - grip[0]))
     return icon, grip, projected_span(icon, angle)
-
-
-def prepare(folder, spec, args, review, *, skips=None):
-    _, _, span = icon_basis(folder, args)
-    size, colors = spec["item"]["size"], spec["criteria"]["palette"]["colors"]
-    frames, checks = {}, []
-    (folder / "out" / "frames").mkdir(exist_ok=True)
-    for pose in selection(args):
-        source = pixel.load_rgba(folder / "sources" / f"{pose}.png")
-        box = bounds(source)
-        if box is None or (source[..., 3] >= pixel.ALPHA).all():
-            raise ValueError(f"{pose}: 투명한 바탕에 무기 한 자루를 그려 주세요.")
-        if max(box[2] - box[0], box[3] - box[1]) > size:
-            logical, grid = pixel.detect_grid(source)
-            if grid["gridContrast"] >= 0.06:
-                source = logical
-        figure = pixel.drop_specks(pixel.to_palette(source, colors))
-        if bounds(figure) is None:
-            raise ValueError(f"{pose}: 격자 변환 뒤 그림이 비었습니다.")
-        drawn_span = projected_span(figure, ANGLES[pose])
-        scale = span / drawn_span if drawn_span > span + 1 else 1
-        image = place(figure, size, size, "object", scale=scale)
-        path = f"frames/{pose}.png"
-        Image.fromarray(image).save(folder / "out" / path)
-        frames[pose] = path
-        review(f"{pose}-grid.png", f"{pose} · 칸 좌표", grip_sheet(image))
-        checks.extend(pose_rows(pose, picture_checks(image, spec, size, size, skips=skips, prefix=f"{pose}.")))
-    return checks, {"frames": frames}
 
 
 def outline(folder, spec, args, review, *, skips=None):

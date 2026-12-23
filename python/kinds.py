@@ -15,7 +15,6 @@ from stage import Skips, check
 MODES = {
     "item": kinds_item.run,
     "prop": kinds_prop.run,
-    "poses-prepare": kinds_poses.prepare,
     "poses-outline": kinds_poses.outline,
     "poses-check": kinds_poses.check,
     "material-start": kinds_material.start,

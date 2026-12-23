@@ -1,62 +1,47 @@
-import { describe, expect, it } from 'vitest'
+import { readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { expect, it } from 'vitest'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
-import { StageStore } from '../../src/core/stage'
-import { acceptPixelStage, appendDesignCandidates, confirmStage, listStages, openStage, pickCandidate, prepareStageRun, runPixelStage } from '../../src/core/stages'
+import { appendDesignCandidates, confirmStage, pickCandidate, prepareStageRun, runPixelStage } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
-import type { RunStartRequest } from '../../src/shared/runs'
-import { PIXEL_CHARACTER_BASE, type StageTarget } from '../../src/shared/stages'
 import { tempDir, tempLibrary } from './helpers'
 import { requirePrereqs } from '../testPrereqs'
 
 requirePrereqs('python')
 
-// W58 걷기: an image_gen 재질 시안 has no crisp pixel cells, so 02's grid search fails; the 그림 칸 크기 picked in 02
-// shrinks it to that size instead, and the material goes on to its 16×16 tile.
+it('옛 재질의 큰 시안은 보존하고 픽셀 단계에서 새로 그리는 길을 알린다', async () => {
+  const { root } = await tempLibrary()
+  const { asset } = await createKindAsset({ root, name: '벽돌', request: '벽돌', gameId: null,
+    settings: { kind: 'material', material: { tileSize: 16, view: 'side', repeat: 'both', variants: 1 } } })
+  const metaPath = join(asset.dir, 'meta.json')
+  const meta = JSON.parse(await readFile(metaPath, 'utf8'))
+  delete meta.nativeTiles
+  await writeFile(metaPath, JSON.stringify(meta))
+  const design = { root, assetId: asset.meta.assetId, stageId: '01-design' }
+  const image = blankImage(96, 96)
+  setPixel(image, 1, 1, '#363b44')
+  const bytes = encodePng(image)
+  const [candidate] = await appendDesignCandidates(design, [{ bytes, tool: 'codex' }])
+  await confirmStage(design, (await pickCandidate(design, candidate.id)).draft!.documentHash)
+  const prepared = await prepareStageRun({ target: { ...design, stageId: '02-pixel' },
+    worker: { type: 'app', job: 'script', name: '픽셀 변환' },
+    task: { kind: 'stage' }, seenDraftHash: null
+  }, { pythonPath: process.env.AIXEL_TEST_PYTHON })
+  await expect(runPixelStage(prepared, await tempDir())).rejects.toThrow('디자인에서 한 칸 격자로 다시 그려 주세요.')
+  expect(await asset.blobs.get({ hash: candidate.blob, ext: 'png' })).toEqual(bytes)
 
-const [DESIGN, PIXEL] = PIXEL_CHARACTER_BASE
-const pythonPath = process.env.AIXEL_TEST_PYTHON
-const script: RunStartRequest['worker'] = { type: 'app', job: 'script', name: '픽셀 변환' }
-
-/** A smooth, slightly noisy swatch like image_gen's: random 40×40 colours blended up to `size` px, no flat cells. */
-function smoothSwatch(size = 600): Buffer {
-  let seed = 7
-  const random = (): number => (seed = (seed * 48271) % 2147483647) / 2147483647
-  const small = Array.from({ length: 41 * 41 }, () => [60 + random() * 80, 60 + random() * 60, 40 + random() * 60])
-  const image = blankImage(size, size)
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const u = (x / size) * 40, v = (y / size) * 40
-      const i = Math.floor(u), j = Math.floor(v), fu = u - i, fv = v - j
-      const at = (a: number, b: number, c: number): number => small[b * 41 + a][c]
-      const rgb = [0, 1, 2].map((c) => at(i, j, c) * (1 - fu) * (1 - fv) + at(i + 1, j, c) * fu * (1 - fv) + at(i, j + 1, c) * (1 - fu) * fv + at(i + 1, j + 1, c) * fu * fv + random() * 16 - 8)
-      setPixel(image, x, y, `#${rgb.map((c) => Math.max(0, Math.min(255, Math.round(c))).toString(16).padStart(2, '0')).join('')}`)
-    }
+  const direct = blankImage(16, 16)
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    setPixel(direct, x, y, ['#363b44', '#82737b', '#b19d89'][Math.floor(Math.min(x, 15 - x) / 3)])
   }
-  return encodePng(image)
-}
-
-describe.skipIf(!pythonPath)('W58 재질 픽셀 단계의 그림 칸 크기', () => {
-  it('fails the grid search and says to pick the size, then makes the tile from the picked size', async () => {
-    const lib = await tempLibrary()
-    const { asset } = await createKindAsset({
-      root: lib.root, name: '이끼 낀 돌벽돌', request: '돌벽돌', gameId: null,
-      settings: { kind: 'material', material: { tileSize: 16, view: 'side', repeat: 'both', variants: 1 } }
-    })
-    const target = (stageId: string): StageTarget => ({ root: lib.root, assetId: asset.meta.assetId, stageId })
-    expect((await listStages(target(PIXEL))).graph.materialSwatch).toBe(32)
-    const [candidate] = await appendDesignCandidates(target(DESIGN), [{ bytes: smoothSwatch(), runId: 'design-run', tool: 'codex' }])
-    await confirmStage(target(DESIGN), (await pickCandidate(target(DESIGN), candidate.id)).draft!.documentHash)
-
-    const auto = await prepareStageRun({ target: target(PIXEL), worker: script, task: { kind: 'stage' }, seenDraftHash: null }, { pythonPath })
-    await expect(runPixelStage(auto, await tempDir())).rejects.toThrow('그림 칸 크기')
-
-    const picked = await prepareStageRun({ target: target(PIXEL), worker: script, task: { kind: 'stage', logicalSize: { width: 64, height: 64 } }, seenDraftHash: null }, { pythonPath })
-    const result = await runPixelStage(picked, await tempDir())
-    expect([result.document.width, result.document.height]).toEqual([16, 16])
-    expect(result.checks.filter(({ ok, level }) => !ok && level === 'block')).toEqual([])
-    expect(result.document.tileMortar?.f1).toBeInstanceOf(Array)
-    await acceptPixelStage(picked, result, 'pixel-1')
-    expect((await openStage(target(PIXEL))).draft).toBeTruthy()
-    expect((await new StageStore(asset, PIXEL).readDraft()).document).toMatchObject({ tileMortar: result.document.tileMortar })
-  }, 60_000)
+  const directBytes = encodePng(direct)
+  const [redrawn] = await appendDesignCandidates(design, [{ bytes: directBytes, tool: 'codex', directMaterial: true }])
+  await confirmStage(design, (await pickCandidate(design, redrawn.id)).draft!.documentHash)
+  const next = await prepareStageRun({ target: { ...design, stageId: '02-pixel' },
+    worker: { type: 'app', job: 'script', name: '픽셀 확인' },
+    task: { kind: 'stage' }, seenDraftHash: null
+  }, { pythonPath: process.env.AIXEL_TEST_PYTHON })
+  const result = await runPixelStage(next, await tempDir())
+  expect(result.document).toMatchObject({ width: 16, height: 16 })
+  expect(result.document.layers.find(({ id }) => id === 'direct-material')).toBeDefined()
 })

@@ -9,7 +9,7 @@ import { edgeBand, edgeShape, proposedEdge } from '../../src/shared/tileEdgeShap
 import type { TilesetSettings } from '../../src/shared/tileKinds'
 import type { AssetHandle } from '../../src/core/asset'
 import { tileStageSpec } from '../../src/core/kinds/tileRun'
-import { tilesetComposed, tilesetIslandPieces, tilesetScale } from '../../src/core/kinds/tileReferences'
+import { tilesetComposed, tilesetIslandPieces } from '../../src/core/kinds/tileReferences'
 import { readEdgeShape, saveEdgeShape } from '../../src/core/kinds/tileEdgeShape'
 import { blankImage, decodePng, encodePng, setPixel, type Rgba } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
@@ -34,7 +34,9 @@ async function material(root: string, name: string, colors: string[], tileSize: 
   const stage = new StageStore(asset, '05-material')
   const image = blankImage(tileSize, tileSize)
   for (let y = 0; y < tileSize; y++) for (let x = 0; x < tileSize; x++) setPixel(image, x, y, colors[(x * 3 + y * 5) % 7 === 0 ? 1 : 0])
-  await stage.replaceDraft(pixelDocument(tileSize, tileSize, colors, await asset.blobs.put(encodePng(image), 'png')), 'human', { inputs: [], startedFrom: null }, null)
+  const document = pixelDocument(tileSize, tileSize, colors, await asset.blobs.put(encodePng(image), 'png'))
+  document.finish = { kind: 'material', route: 'drafts', swatch: null }
+  await stage.replaceDraft(document, 'human', { inputs: [], startedFrom: null }, null)
   await stage.commitVersion('human')
   return asset
 }
@@ -51,26 +53,17 @@ async function tileset(tileSize = 16) {
   const lower = await material(lib.root, '풀밭', TURF, tileSize)
   const settings: TilesetSettings = { tileSize, view: 'top-down', layout: 16, upper: { source: 'asset', assetId: upper.meta.assetId }, lower: { source: 'asset', assetId: lower.meta.assetId } }
   const { asset } = await createKindAsset({ root: lib.root, name: '모래길', request: '모래길', gameId: null,
-    settings: { kind: 'tileset', tileset: settings }, assetInputs: [await pin(upper, 'upper'), await pin(lower, 'lower')] })
+    settings: { kind: 'tileset', tileset: settings }, nativeTiles: true, assetInputs: [await pin(upper, 'upper'), await pin(lower, 'lower')] })
   await openStage(target(asset))
   return { asset, settings }
 }
 
-/** An AI result made from the app's island: magnified like a drawing, with what the test needs changed (1:1 pixels). */
+/** A 1:1 AI result on the same grid as the assembled island. */
 async function aiResult(asset: AssetHandle, base: string, change: (image: Rgba) => void): Promise<string> {
   const candidate = (await openStage(target(asset))).design!.candidates.find(({ id }) => id === base)!
   const image = decodePng(Buffer.from(candidate.preview!.split(',')[1], 'base64'))
   change(image)
-  const scale = 4
-  const big = blankImage(image.width * scale, image.height * scale)
-  for (let y = 0; y < big.height; y++) for (let x = 0; x < big.width; x++) {
-    const from = (Math.floor(y / scale) * image.width + Math.floor(x / scale)) * 4
-    big.data.set(image.data.subarray(from, from + 4), (y * big.width + x) * 4)
-  }
-  const dir = await tempDir()
-  const file = join(dir, 'ai.png')
-  await (await import('node:fs/promises')).writeFile(file, encodePng(big))
-  const [added] = await appendDesignCandidates(target(asset), [{ file, runId: 'run-ai', tool: 'codex', fromCandidate: base, band: true }])
+  const [added] = await appendDesignCandidates(target(asset), [{ bytes: encodePng(image), runId: 'run-ai', tool: 'codex', fromCandidate: base, band: true }])
   return added.id
 }
 
@@ -93,7 +86,7 @@ describe('W83 E2 16조각 요청 · 검사 · 받기', () => {
     }
   })
 
-  it('python에는 받은 모양만 간다: 받기 전 · 옛 타일셋은 edge 없음', async () => {
+  it('경계 요청의 마스크는 조립과 같은 1배 격자를 쓴다', async () => {
     const { asset, settings } = await tileset()
     expect(tileStageSpec({ kind: 'tileset', tileset: settings })).not.toHaveProperty('tileset.edge')
     const edge = { values: proposedEdge(16), brush: {}, band: 2 }
@@ -101,21 +94,19 @@ describe('W83 E2 16조각 요청 · 검사 · 받기', () => {
     const { base } = await askEdge(target(asset), 2, '경계에 풀')
     // A request alone does not change 02: only 받기 does.
     const prepared = await prepareStageRun({ target: target(asset), worker: codex, seenDraftHash: null,
-      task: { kind: 'redo', redo: { kind: 'reason', reason: '경계에 풀' }, design: { count: 1, fromCandidate: base, band: true, edge: true } } })
+      task: { kind: 'redo', redo: { kind: 'reason', reason: '경계에 풀' }, design: { count: 1, fromCandidate: base, band: true, edge: true } } }, { pythonPath })
     expect(prepared.design).toMatchObject({ count: 1, band: true, edge: true })
     const dir = await tempDir()
-    const { prompt } = await prepareDesignRun(prepared, dir)
-    expect(prompt).toContain('경계 모양:')
+    const run = await prepareDesignRun(prepared, dir)
+    expect(run).toMatchObject({ direct: true })
+    const { prompt } = run
     expect(prompt).toContain('경계에 풀')
     const mask = decodePng(await readFile(join(dir, 'painted-mask.png')))
     const view = (await readEdgeAsk(target(asset)))!
-    const plainUpper = decodePng(await readFile(join(dir, 'reference-auto-001-material-upper.png')))
-    void plainUpper
     let white = 0
     for (let i = 0; i < mask.width * mask.height; i++) if (mask.data[i * 4] === 255) white++
-    const scale = tilesetScale(settings)
     const island = tilesetComposed(settings, blankImage(16, 16), blankImage(16, 16), view.file.asked!.edge)
-    expect(white).toBe(island.band.reduce((sum, on) => sum + on, 0) * scale * scale)
+    expect(white).toBe(island.band.reduce((sum, on) => sum + on, 0))
     expect((await readEdgeShape(asset.lib.root, asset.meta.assetId))!.file).not.toBeNull()
   })
 

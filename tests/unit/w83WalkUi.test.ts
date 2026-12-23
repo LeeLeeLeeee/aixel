@@ -22,7 +22,9 @@ async function material(root: string, name: string, colors: string[]): Promise<A
   const image = blankImage(16, 16)
   for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) setPixel(image, x, y, colors[(x + y) % 2])
   const stage = new StageStore(asset, '05-material')
-  await stage.replaceDraft(pixelDocument(16, 16, colors, await asset.blobs.put(encodePng(image), 'png')), 'human', { inputs: [], startedFrom: null }, null)
+  const document = pixelDocument(16, 16, colors, await asset.blobs.put(encodePng(image), 'png'))
+  document.finish = { kind: 'material', route: 'drafts', swatch: null }
+  await stage.replaceDraft(document, 'human', { inputs: [], startedFrom: null }, null)
   await stage.commitVersion('human')
   return asset
 }
@@ -49,7 +51,7 @@ async function tileset(): Promise<AssetHandle> {
   const settings: TilesetSettings = { tileSize: 16, view: 'top-down', layout: 16,
     upper: { source: 'asset', assetId: upper.meta.assetId }, lower: { source: 'asset', assetId: lower.meta.assetId } }
   const { asset } = await createKindAsset({ root: lib.root, name: '모래길', request: '모래길', gameId: null,
-    settings: { kind: 'tileset', tileset: settings }, assetInputs: [await pin(upper, 'upper'), await pin(lower, 'lower')] })
+    settings: { kind: 'tileset', tileset: settings }, nativeTiles: true, assetInputs: [await pin(upper, 'upper'), await pin(lower, 'lower')] })
   await openStage(target(asset))
   return asset
 }

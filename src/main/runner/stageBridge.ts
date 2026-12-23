@@ -45,6 +45,7 @@ export interface PreparedRun {
 }
 
 export interface DesignOutput {
+  directMaterial?: true
   inputs?: InputRef[]
   file: string
   note?: string
@@ -108,7 +109,7 @@ export interface StageBridge<P extends PreparedRun = PreparedRun, S extends Scri
   /** 01: records the pictures as new candidates; `guard` runs under the stage lock before writing. */
   appendDesignCandidates?(
     target: RunTarget,
-    candidates: { file: string; runId: string; tool?: string; fromCandidate?: string; band?: true; note?: string; inputs?: InputRef[] }[],
+    candidates: { file: string; runId: string; tool?: string; fromCandidate?: string; band?: true; directMaterial?: true; note?: string; inputs?: InputRef[] }[],
     guard?: () => void,
     verify?: () => Promise<void>
   ): Promise<{ id: string }[]>

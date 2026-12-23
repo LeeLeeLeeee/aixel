@@ -1,7 +1,7 @@
 /**
  * M54 리뷰 막힘 (review-m54.md 1, 3, 4, 5): a tileset joined from two materials keeps the materials' plain tiles
- * through 05 even where the materials share colours, in quarter view too; an older hand-drawn design keeps its own
- * drawing in 02; an older same-material tileset can still turn motion off.
+ * through 05 even where the materials share colours. Older designs remain readable, and older same-material
+ * tilesets can still turn motion off.
  */
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -26,7 +26,6 @@ import { choiceRef, pinnedAssetInputs, tilesetMaterialUpdates, writeAssetInputs 
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { body, pixelDocument } from '../../src/core/stages/pictures'
 import { rebuildTileset } from '../../src/core/stages/rebuildTileset'
-import { previewTilePalette } from '../../src/core/stages/runs'
 import { setTilesetMotion } from '../../src/core/stages/tileMotion'
 import { tempDir, tempLibrary } from './helpers'
 import { libraryBaseline } from '../fixtures/libraryBaseline'
@@ -43,7 +42,6 @@ const CREAM = '#f4e9d5'
 const grass: Pattern = (x, y) => (x * 3 + y * 5) % 7 < 3 ? CREAM : '#3c8c3c'
 const lake: Pattern = (x, y) => (x * 3 + y * 5) % 7 < 5 ? CREAM : '#2850a0'
 const stone: Pattern = (x, y) => (x * 3 + y * 5) % 7 < 5 ? '#36363b' : '#2850a0'
-const sand: Pattern = (x, y) => (x * 7 + y * 3) % 11 < 3 ? '#e7cba4' : '#9c5a32'
 const rows: Pattern = (_x, y) => y % 2 === 0 ? CREAM : '#3c8c3c'
 const columns: Pattern = (x) => x % 2 === 0 ? CREAM : '#3c8c3c'
 
@@ -66,6 +64,7 @@ async function publishMaterial(asset: AssetHandle, pattern: Pattern, second?: Pa
   const stage = new StageStore<PixelDocument>(asset, '05-material')
   const before = await stage.hasDraft() ? await stage.readDraft() : null
   const document = pixelDocument(16, 16, colors, await asset.blobs.put(encodePng(image), 'png'))
+  document.finish = { kind: 'material', route: 'drafts', swatch: null }
   // A second variant (cut 2) the tileset does not compose from: only the first picture goes into it.
   if (second) {
     const cel = { image: await asset.blobs.put(encodePng(tileOf(second)), 'png'), x: 0, y: 0, z: 0 }
@@ -90,7 +89,7 @@ async function joined(upper: Pattern, lower: Pattern, shape: Partial<TilesetSett
   const settings: TilesetSettings = { tileSize: 16, view, layout: 16, ...shape,
     upper: { source: 'asset', assetId: up.meta.assetId }, lower: { source: 'asset', assetId: down.meta.assetId } }
   const { asset } = await createKindAsset({ root: lib.root, name: '경계', request: '경계', gameId: null,
-    settings: { kind: 'tileset', tileset: settings }, assetInputs: [await pin(up, 'upper'), await pin(down, 'lower')] })
+    settings: { kind: 'tileset', tileset: settings }, nativeTiles: true, assetInputs: [await pin(up, 'upper'), await pin(down, 'lower')] })
   return { asset, up, down, settings }
 }
 
@@ -105,14 +104,9 @@ async function run(asset: AssetHandle, stageId: string, task: RunStartRequest['t
 }
 
 /** 01 as it is picked, then 02–04 and 05 by the app; returns 02's run and 05's checks and tiles (bitmask order). */
-async function through05(asset: AssetHandle, chooseBlue = false) {
+async function through05(asset: AssetHandle) {
   await confirmStage(target(asset), await draftHash(asset, '01-design'))
-  const pixelTarget = target(asset, '02-pixel')
-  const review = chooseBlue ? await previewTilePalette(pixelTarget, 1, undefined, [], { pythonPath }) : null
-  if (review && (!review.ok || 'skipped' in review)) throw new Error('팔레트를 미리 볼 수 없습니다.')
-  const pixel = await run(asset, '02-pixel', review ? {
-    kind: 'stage', tilePalette: { base: review.palette, additions: ['#2850a0'] }
-  } : undefined)
+  const pixel = await run(asset, '02-pixel')
   await confirmStage(target(asset, '02-pixel'), await draftHash(asset, '02-pixel'))
   await run(asset, '03-clean')
   await confirmStage(target(asset, '03-clean'), await draftHash(asset, '03-clean'))
@@ -123,9 +117,7 @@ async function through05(asset: AssetHandle, chooseBlue = false) {
   if (document.finish?.kind !== 'tileset') throw new Error('마무리 타일이 없습니다')
   const cut = async (id: string): Promise<Rgba> => decodePng(await framePng(asset, document, id))
   const tiles = await Promise.all(document.finish.tiles.map(cut))
-  // The plain lower tile: tile 1 (bitmask 0) of 16, the separate 아래 바탕 of 47.
-  const lower = document.finish.lower ? await cut(document.finish.lower) : tiles[0]
-  return { pixel, checks: result.checks, tiles, lower }
+  return { pixel, checks: result.checks, tiles }
 }
 
 const blocking = (checks: { ok: boolean; level?: string; id: string; text: string }[]) =>
@@ -234,7 +226,7 @@ describe.skipIf(!pythonPath)('M54 리뷰 막힘', () => {
     }, 120_000)
   })
 
-  it.each([false, true])('한 자리만 연결하면 글로 정한 재질을 가져온다 (고정 팔레트 %s)', async (fixedPalette) => {
+  it.each([false, true])('옛 시안은 한 자리만 재질에 연결했어도 그대로 읽는다 (고정 팔레트 %s)', async (fixedPalette) => {
     const library = await tempLibrary()
     const { root } = library
     const up = await material(root, '위', grass, 'top-down')
@@ -247,36 +239,16 @@ describe.skipIf(!pythonPath)('M54 리뷰 막힘', () => {
     const original = tilesetComposed(settings, tileOf(grass), tileOf(stone)).image
     const [candidate] = await appendDesignCandidates(target(asset), [{ bytes: encodePng(original), inputs: [choiceRef(input)], tool: 'codex' }])
     await pickCandidate(target(asset), candidate.id)
-    const { lower } = await through05(asset, fixedPalette)
-    await confirmStage(target(asset, '05-tileset'), await draftHash(asset, '05-tileset'))
-
+    await confirmStage(target(asset), await draftHash(asset, '01-design'))
+    const design = new StageStore<PixelDocument>(asset, '01-design')
+    const before = (await design.latestVersion())!
+    const beforePng = encodePng(await body(asset, before.document))
     await publishMaterial(up, rows)
-    const asked = await rebuildTileset(target(asset), { pythonPath })
-    if (fixedPalette) {
-      expect(interior(lower)).toContain('#2850a0')
-      if (asked.kind !== 'palette') throw new Error(`팔레트를 물어야 합니다 (${asked.kind}).`)
-      expect(asked.preview.suggestions).toContain('#2850a0')
-      const pixels = new StageStore<PixelDocument>(asset, '02-pixel')
-      expect(await pixels.listVersions()).toEqual([1])
-
-      await publishMaterial(up, rows)
-      const review = { version: asked.version, palette: { base: asked.preview.palette, additions: ['#2850a0'] } }
-      const latest = await rebuildTileset(target(asset), { pythonPath }, [], undefined, review)
-      if (latest.kind !== 'palette') throw new Error(`새 시안의 팔레트를 물어야 합니다 (${latest.kind}).`)
-      expect(latest.version).toBeGreaterThan(asked.version)
-      expect(await pixels.listVersions()).toEqual([1])
-
-      const chosen = { version: latest.version, palette: { base: latest.preview.palette, additions: ['#2850a0'] } }
-      expect(await rebuildTileset(target(asset), { pythonPath }, [], undefined, chosen)).toEqual({ kind: 'ready' })
-      expect((await pixels.latestVersion())?.document.palette).toContain('#2850a0')
-    } else {
-      expect(asked).toEqual({ kind: 'ready' })
-    }
-    const { document } = await new StageStore<PixelDocument>(asset, '05-tileset').readDraft()
-    const finish = document.finish
-    if (finish?.kind !== 'tileset') throw new Error('마무리 타일이 없습니다')
-    expect(interior(decodePng(await framePng(asset, document, finish.tiles[0])))).toEqual(interior(lower))
-    expect(interior(decodePng(await framePng(asset, document, finish.tiles.at(-1))))).toEqual(interior(tileOf(rows)))
+    await expect(rebuildTileset(target(asset), { pythonPath })).rejects.toThrow('새 타일셋')
+    await expect(run(asset, '02-pixel')).rejects.toThrow('새 타일셋')
+    const after = (await design.latestVersion())!
+    expect(after.documentHash).toBe(before.documentHash)
+    expect(encodePng(await body(asset, after.document)).equals(beforePng)).toBe(true)
   }, 120_000)
 
   it('두 재질이 색을 같이 써도 풀밭 기본 타일은 재질 그대로 남고 두 타일셋에서 같다 (1)', async () => {
@@ -296,14 +268,11 @@ describe.skipIf(!pythonPath)('M54 리뷰 막힘', () => {
     expect(blocking(checks)).toEqual([])
   }, 120_000)
 
-  it.each([16, 47] as const)('쿼터뷰에서 같은 재질을 위와 아래로 바꿔 써도 기본 타일이 같다 (3, %s장)', async (layout) => {
-    const one = await through05((await joined(grass, stone, { view: 'quarter', layout })).asset)
-    const two = await through05((await joined(sand, grass, { view: 'quarter', layout })).asset)
-    expect(blocking(one.checks)).toEqual([])
-    expect(blocking(two.checks)).toEqual([])
-    const plainUpper = one.tiles[one.tiles.length - 1]
-    expect(differing(plainUpper, two.lower)).toBe(0)
-  }, 180_000)
+  it.each([16, 47] as const)('쿼터뷰 %s장은 마름모를 그리는 AI 타일로 연다', async (layout) => {
+    const { asset } = await joined(grass, stone, { view: 'quarter', layout })
+    expect((await openStage(target(asset, '05-material'))).def.id).toBe('05-material')
+    await expect(openStage(target(asset, '02-pixel'))).rejects.toThrow()
+  })
 
   it('합친 시안이 아닌 옛 확정 시안은 픽셀 단계가 띠 밖을 재질로 덮지 않는다 (4)', async () => {
     const { asset, up, down, settings } = await joined(grass, stone)

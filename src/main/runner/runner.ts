@@ -2116,7 +2116,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
           view.target,
           files.map((o) => {
             const from = o.fromCandidate ?? fromCandidate
-            return { file: o.file, runId: view.runId, tool: toolId, ...(from ? { fromCandidate: from } : {}), ...(o.band && { band: o.band }), ...(o.materials && { materials: o.materials }), ...(o.note ? { note: o.note } : {}), ...(o.inputs ? { inputs: o.inputs } : {}) }
+            return { file: o.file, runId: view.runId, tool: toolId, ...(from ? { fromCandidate: from } : {}), ...(o.band && { band: o.band }), ...(o.directMaterial && { directMaterial: o.directMaterial }), ...(o.materials && { materials: o.materials }), ...(o.note ? { note: o.note } : {}), ...(o.inputs ? { inputs: o.inputs } : {}) }
           }),
           () => {
             if (l.cancelRequested) throw new Error('취소한 실행의 시안은 받지 않습니다')

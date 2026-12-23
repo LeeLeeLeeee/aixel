@@ -46,6 +46,7 @@ type Props = {
   candidates: DesignCandidate[]
   onLibrary(): void
   onClassic?: () => void
+  onRemakeTileset?: () => void
   /** 「경계 모양 고치기」. */
   onEdge(): void
   /** After 받기: 손질. */
@@ -658,7 +659,9 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
     : phase === 'received' ? '받음'
     : phase === 'changed' ? '경계 모양 바뀜 · 다시 요청 필요'
     : sendWhy ?? '요청 전'
-  const next: WorkspaceCommand | null = phase === 'asking' ? { id: 'stop', label: '그만두기', run: p.run.cancel, disabledWhy: p.run.stopping ? '멈추는 중' : null }
+  const next: WorkspaceCommand | null = p.onRemakeTileset && ['prep', 'failed', 'result', 'stopped', 'changed'].includes(phase)
+    ? { id: 'remake', label: '같은 설정으로 새 타일셋 만들기', run: p.onRemakeTileset }
+    : phase === 'asking' ? { id: 'stop', label: '그만두기', run: p.run.cancel, disabledWhy: p.run.stopping ? '멈추는 중' : null }
     : phase === 'failed' ? { id: 'again', label: '다시 요청', run: startAsk, disabledWhy: askWhy }
     : phase === 'result' && resultId ? { id: 'accept', label: '받기', run: () => accept(resultId), disabledWhy: locked ? '처리하는 중' : null }
     : phase === 'blocked' ? { id: 'fix', label: '막힌 곳 고치기', run: () => { setFixing(true); setAt(0) }, disabledWhy: blocked.length ? null : report?.fitProblems[0] ?? null }
@@ -696,6 +699,8 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
     ]}
     bar={<div className="tm-bar">
       {p.steps}
+      {p.onRemakeTileset && next?.id !== 'remake' ? <button type="button" className="ws-btn"
+        onClick={p.onRemakeTileset}>같은 설정으로 새 타일셋 만들기</button> : null}
       <select className="ws-btn ep-against" aria-label="비교할 판" disabled={!!noResult} value="shape" title={noResult ?? '경계 모양과 AI 결과'}>
         <option value="shape">{noResult ?? '경계 모양'}</option>
       </select>
@@ -721,7 +726,7 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
     }}
     undo={{ id: 'undo', label: '되돌리기', disabledWhy: undoWhy, run: undoFix }}
     redo={{ id: 'redo', label: '다시 하기', disabledWhy: '다시 할 바꿈 없음', run: () => undefined }}
-    note={pixelFailure ? (asked ? '픽셀 맞춤 실패 · 다시 요청' : '픽셀 맞춤 실패 · 이어서 하기') : note || checkError || (phase === 'prep' ? (sendWhy ? '그림 없는 재질은 AI에게 보낼 수 없음' : '띠 밖은 경계 모양 그대로 · 바깥 줄은 띠에서 뺌')
+    note={p.onRemakeTileset ? p.run.why : pixelFailure ? (asked ? '픽셀 맞춤 실패 · 다시 요청' : '픽셀 맞춤 실패 · 이어서 하기') : note || checkError || (phase === 'prep' ? (sendWhy ? '그림 없는 재질은 AI에게 보낼 수 없음' : '띠 밖은 경계 모양 그대로 · 바깥 줄은 띠에서 뺌')
       : phase === 'asking' ? '요청 중에는 보낸 값이 잠김' : phase === 'failed' ? p.run.failed?.reason
       : phase === 'blocked' ? '막힘이 남으면 받기 대신 고치기' : phase === 'changed' ? '받은 16조각 그림은 그대로 · 새 모양으로 다시 요청'
       : phase === 'checking' ? '띠 밖은 모양대로 되돌린 뒤 검사' : '')}

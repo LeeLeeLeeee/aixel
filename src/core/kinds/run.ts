@@ -63,7 +63,7 @@ export async function runKindPython(
     const proposals = request.mode === 'poses-outline' ? await readJson(join(out, 'proposals.json')) as Proposal[] : []
     if (!Array.isArray(proposals)) throw new Error('마무리 도구의 검사 결과를 읽을 수 없습니다.')
     const outputs = new Map<string, Buffer>()
-    const names = [...result.review.map(({ file }) => file), ...Object.values(result.frames ?? {})]
+    const names = result.review.map(({ file }) => file)
     for (const name of names) {
       if (!/^(frames|review)\/[-\w]+\.png$/.test(name)) throw new Error('마무리 도구의 결과 PNG 이름이 올바르지 않습니다.')
       const path = join(out, name)
@@ -173,19 +173,17 @@ export async function prepareKindPython(prepared: PreparedStageRun, document: Pi
       if (icon.finish?.kind !== 'item' || !icon.finish.grip) throw new Error('마무리의 잡는 점을 먼저 확정해 주세요.')
       args.iconGrip = xy(icon.finish.grip)
       pictures['icon.png'] = await framePng(asset, icon)
-      if (mode !== 'poses-prepare') {
-        if (finish?.kind !== 'poses') throw new Error('네 자세를 작업본에 먼저 넣어 주세요.')
-        for (const pose of WEAPON_POSES) {
-          const { frameId } = finish.poses[pose]
-          if ([...poseIds.values()].includes(frameId) || !document.frames.some(({ id }) => id === frameId)) throw new Error('네 자세에 서로 다른 컷을 연결해 주세요.')
-          poseIds.set(pose, frameId)
-          pictures[`frames/${pose}.png`] = await framePng(asset, document, frameId)
-        }
-        args.points = Object.fromEntries(WEAPON_POSES.flatMap((pose) => {
-          const { grip, tip } = finish.poses[pose]
-          return grip && tip ? [[pose, { grip: xy(grip), tip: xy(tip) }]] : []
-        })) as KindPyRequest['args']['points']
+      if (finish?.kind !== 'poses') throw new Error('네 자세를 작업본에 먼저 넣어 주세요.')
+      for (const pose of WEAPON_POSES) {
+        const { frameId } = finish.poses[pose]
+        if ([...poseIds.values()].includes(frameId) || !document.frames.some(({ id }) => id === frameId)) throw new Error('네 자세에 서로 다른 컷을 연결해 주세요.')
+        poseIds.set(pose, frameId)
+        pictures[`frames/${pose}.png`] = await framePng(asset, document, frameId)
       }
+      args.points = Object.fromEntries(WEAPON_POSES.flatMap((pose) => {
+        const { grip, tip } = finish.poses[pose]
+        return grip && tip ? [[pose, { grip: xy(grip), tip: xy(tip) }]] : []
+      })) as KindPyRequest['args']['points']
     }
     if (madeFor && (mode === 'poses-check' || (mode === 'item' && !skip.includes('weaponScale')))) {
       const holder = await holderPicture(asset, madeFor)
