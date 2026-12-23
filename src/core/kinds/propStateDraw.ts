@@ -52,7 +52,7 @@ export async function prepareStateDrawing(prepared: PreparedStageRun, folder: st
   const reason = task.kind === 'redo' ? task.redo.reason?.trim() : null
   return prepareStills(folder, job, prepared, {
     request: [prepared.prompt, `그릴 상태 · ${PROP_STATE_LABELS[state]}\n${STATE_WORDS[state]}`, reason ? `다시 요청한 내용을 반영합니다. ${reason}` : ''].filter(Boolean).join('\n\n'),
-    base: '이 소품의 지금 모습', rules: '상태', compare: '옮겨 간 자리, 달라진 크기와 색, 알아보기 어려운 곳',
+    base: '이 소품의 지금 모습', rules: ['상태'], compare: '옮겨 간 자리, 달라진 크기와 색, 알아보기 어려운 곳',
     given: [
       `pose-1.png: 지금 모습을 ${job.zoom}배로 확대한 것입니다. view 그림의 왼쪽에 나와 자리를 견줄 때 씁니다.`,
       ...(redrawn ? ['drawn.png: 지금까지 그린 이 상태의 그림입니다. 요청한 곳만 고칩니다.'] : [])

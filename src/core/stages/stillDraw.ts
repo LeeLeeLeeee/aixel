@@ -1,13 +1,15 @@
 /**
- * W166: one picture the AI paints cell by cell from a 기준 그림 on the same canvas: a direction, a prop's state. It works as
- * a motion's cuts do (directDraw.ts); here the lowest row has to be the floor row, and a direction has its own height.
+ * W166: one picture the AI paints cell by cell from a 기준 그림 on the same canvas (a direction, a prop's state), or a first
+ * picture from its 시안. It works as a motion's cuts do (directDraw.ts); here the lowest row has to be the floor row, and a
+ * direction or a first picture has its own height.
  */
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { opaqueBox } from '../../shared/mannequinHandles'
 import { AGY_NO_STILL, type RunWorker } from '../../shared/runs'
-import { encodePng, type Rgba } from '../png'
+import { encodePng, pixelAt, type Rgba } from '../png'
 import { resize } from '../methods/paint/runPixels'
-import { measureDirect, onGrey, wrongLines, writeDirectJob, type DirectCut, type DirectJob } from './directDraw'
+import { AREA_SPARE, measureDirect, onGrey, wrongLines, writeDirectJob, type DirectCut, type DirectJob } from './directDraw'
 import { drawsWithCode, fill, lookCommand, readWords } from './drawCode'
 import type { Edges } from './poseSheet'
 
@@ -22,10 +24,21 @@ export interface Still {
   limit: Edges
   /** The row the picture starts at, when its height is set. */
   top?: number
-  /** Shown beside the drawing, `zoom` times the game's size. */
-  guide: Rgba
+  /** Shown beside the drawing, `zoom` times the game's size; a first picture is shown beside its 시안. */
+  guide?: Rgba
 }
-export interface StillJob { base: Rgba; palette: string[]; zoom: number; stills: Still[] }
+export interface StillJob {
+  /** An empty canvas when `design` is given. */
+  base: Rgba
+  /** The 시안 PNG a first picture is painted from. */
+  design?: Uint8Array
+  /** null: the AI picks the colours from the 시안. */
+  palette: string[] | null
+  /** How many colours one picture may use. */
+  maxColors?: number
+  zoom: number
+  stills: Still[]
+}
 
 type Tools = { resourceRoot: string; pythonPath?: string }
 
@@ -36,8 +49,8 @@ export const stillZoom = ({ width, height }: { width: number; height: number }):
 export const writeLook = (folder: string, name: string, image: Rgba, zoom: number): Promise<void> =>
   writeFile(join(folder, name), encodePng(onGrey(resize(image, image.width * zoom, image.height * zoom, true))))
 
-const directJob = ({ base, palette, zoom, stills }: StillJob): DirectJob => ({
-  base, palette, head: null, poseZoom: zoom,
+const directJob = ({ base, design, palette, zoom, stills }: StillJob): DirectJob => ({
+  base, design, palette, head: null, poseZoom: zoom,
   cuts: stills.map(({ id, limit, guide }, i) => ({ cutId: id, number: i + 1, pose: guide, area: { aim: limit, limit, headTop: null } }))
 })
 
@@ -51,30 +64,33 @@ export async function measureStills(folder: string, job: StillJob, tools: Tools)
     return { ...cut, wrong: [
       ...cut.wrong,
       ...(above > 0 ? [`바닥 줄(${limit.bottom})보다 ${above}줄 떠 있음`] : []),
-      ...(Math.abs(lower) > Math.max(2, (limit.bottom - top! + 1) * HEIGHT_OFF / 100) ? [`맨 위가 정한 줄(${top})보다 ${Math.abs(lower)}줄 ${lower > 0 ? '낮음' : '높음'}`] : [])
+      ...(Math.abs(lower) > (job.design ? 0 : Math.max(2, (limit.bottom - top! + 1) * HEIGHT_OFF / 100))
+        ? [`맨 위가 정한 줄(${top})보다 ${Math.abs(lower)}줄 ${lower > 0 ? '낮음' : `높음${job.design ? '(머리 위로 솟은 무기 때문이면 그대로 둡니다)' : ''}`}`] : []),
+      ...(job.maxColors && cut.used > job.maxColors ? [`쓴 색 ${cut.used}개(${job.maxColors}개까지)`] : [])
     ] }
   })
 }
 
 export async function prepareStills(folder: string, job: StillJob, tools: Tools & { worker: RunWorker }, told: {
-  /** What base.png is, the rules' section, what to compare, the request itself and the lines on the other files given. */
-  base: string; rules: '방향' | '상태'; compare: string; request: string; given: string[]
+  /** What base.png is (a first picture has none), the rules' sections, what to compare, the request itself and the lines on the other files given. */
+  base?: string; rules: string[]; compare: string; request: string; given: string[]
 }) {
   if (!drawsWithCode(tools.worker)) throw new Error(AGY_NO_STILL)
-  const { zoom, box } = await writeDirectJob(folder, directJob(job))
+  const big = await writeDirectJob(folder, directJob(job))
   const words = await readWords(tools.resourceRoot, 'still-direct.md')
   const command = lookCommand({ ...tools, pythonPath: tools.pythonPath ?? 'python3' }, folder, 'direct_look', tools.worker)
   const codex = tools.worker.type === 'cli' && tools.worker.choice.tool === 'codex'
-  const prompt = `${told.request}\n\n${fill(words['본문'], {
-    width: String(job.base.width), height: String(job.base.height), base: told.base, zoom: String(zoom),
-    left: String(box.left), right: String(box.right), top: String(box.top), bottom: String(box.bottom),
+  const prompt = `${told.request}\n\n${fill(words[big ? '본문' : '첫 그림'], {
+    width: String(job.base.width), height: String(job.base.height), base: told.base ?? '',
+    zoom: String(big?.zoom), left: String(big?.box.left), right: String(big?.box.right), top: String(big?.box.top), bottom: String(big?.box.bottom),
+    colors: `${job.palette ? 'palette.json에 쓸 수 있는 색이 모두 있습니다. 이 가운데' : '시안에서 재질마다 대표색을 골라'} ${job.maxColors ?? 24}색까지만 씁니다.`,
     given: told.given.map((line) => `- ${line}`).join('\n'), look: command.map((word) => `"${word}"`).join(' '),
-    rules: words[told.rules], compare: told.compare,
+    rules: told.rules.map((name) => words[name]).join('\n'), compare: told.compare,
     pictures: job.stills.map(({ name, limit, top }, i) => `- out/cut-${i + 1}.png · ${name}: ${top === undefined ? '' : `맨 위 ${top}줄, `}바닥 줄 ${limit.bottom} · 한계 x ${limit.left}~${limit.right}, y ${limit.top}~${limit.bottom}`).join('\n')
   })}`
   await writeFile(join(folder, 'prompt.txt'), prompt)
   return {
-    prompt, direct: true as const, write: true, command, images: codex ? [join(folder, 'base-big.png')] : undefined,
+    prompt, direct: true as const, write: true, command, images: codex ? [join(folder, big ? 'base-big.png' : 'design.png')] : undefined,
     async followUp() {
       const wrong = wrongLines(await measureStills(folder, job, tools))
       return wrong ? fill(words['고쳐 그리기'], { wrong }) : null
@@ -91,6 +107,19 @@ export async function readStills(folder: string, job: StillJob, tools: Tools, no
     if (wrong.length) note?.(`${name} 그림 · ${wrong.join(' / ')}. 확정하기 전에 봐 주세요.`)
     return png
   })
+}
+
+/**
+ * Where a first picture of `tall` rows goes: as wide as the 시안 is at that height, in the middle, with some room to spare.
+ * A 시안 without a clear background says nothing of the width.
+ */
+export function firstArea(design: Rgba, canvas: { width: number; height: number }, tall: number, floor: number): Edges {
+  const inside = insideCanvas(canvas, floor)
+  const top = Math.max(inside.top, floor - tall + 1 - Math.ceil(tall * AREA_SPARE))
+  const box = opaqueBox(design)
+  if (!box || pixelAt(design, 0, 0)) return { ...inside, top }
+  const half = tall * (box.right - box.left + 1) / (box.bottom - box.top + 1) * (0.5 + AREA_SPARE)
+  return { left: Math.max(inside.left, Math.floor(canvas.width / 2 - half)), right: Math.min(inside.right, Math.ceil(canvas.width / 2 + half)), top, bottom: floor }
 }
 
 /** The canvas down to the floor row without its outermost cells, unless `box` already fills them. */

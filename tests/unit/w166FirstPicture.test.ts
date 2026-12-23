@@ -1,0 +1,48 @@
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, expect, it } from 'vitest'
+import { blankImage, encodePng, setPixel, type Rgba } from '../../src/core/png'
+import { firstArea, prepareStills, readStills, type StillJob } from '../../src/core/stages/stillDraw'
+
+const tools = { resourceRoot: process.cwd(), pythonPath: process.env.AIXEL_TEST_PYTHON ?? 'python3' }
+const worker = { type: 'cli' as const, choice: { tool: 'codex' as const, account: null, model: null, effort: null } }
+let folder: string
+beforeEach(async () => { folder = await mkdtemp(join(tmpdir(), 'aixel-first-')) })
+afterEach(() => rm(folder, { recursive: true, force: true }))
+
+function block(width: number, height: number, [left, top, right, bottom]: number[], color = '#c0602e'): Rgba {
+  const image = blankImage(width, height)
+  for (let y = top; y <= bottom; y++) for (let x = left; x <= right; x++) setPixel(image, x, y, color)
+  return image
+}
+
+it('첫 그림은 시안만 주고, 정한 키와 바닥 줄과 색 수에서 어긋난 것을 한 번 고치게 한다', async () => {
+  const design = block(200, 200, [50, 0, 149, 199])
+  const canvas = { width: 40, height: 40 }
+  const limit = firstArea(design, canvas, 28, 38)
+  // Half as wide as tall: 14 cells, and 15% of the height's share to spare on each side.
+  expect(limit).toEqual({ left: 10, right: 30, top: 6, bottom: 38 })
+  const job: StillJob = { base: blankImage(40, 40), design: encodePng(design), palette: null, maxColors: 2, zoom: 8, stills: [{ id: 'base', name: '사냥꾼', limit, top: 11 }] }
+  const run = await prepareStills(folder, job, { ...tools, worker }, { rules: ['캐릭터', '작은 캐릭터'], compare: '얼굴, 비율', request: '요청', given: [] })
+  expect(run).toMatchObject({ direct: true, images: [join(folder, 'design.png')] })
+  expect(run.prompt).toContain('맨 위 11줄, 바닥 줄 38 · 한계 x 10~30, y 6~38')
+  expect(run.prompt).toContain('재질마다 대표색을 골라 2색까지만')
+  expect(run.prompt).not.toMatch(/undefined|\{\{/)
+  expect((await readdir(folder)).sort()).toEqual(['design.png', 'job.json', 'prompt.txt'])
+
+  await mkdir(join(folder, 'out'))
+  const answer = (image: Rgba) => writeFile(join(folder, 'out/cut-1.png'), encodePng(image))
+  const small = block(40, 40, [14, 14, 26, 36])
+  setPixel(small, 14, 14, '#101010')
+  setPixel(small, 15, 14, '#202020')
+  await answer(small)
+  expect(await run.followUp()).toContain('1컷: 바닥 줄(38)보다 2줄 떠 있음 / 맨 위가 정한 줄(11)보다 3줄 낮음 / 쓴 색 3개(2개까지)')
+  const right = block(40, 40, [14, 11, 26, 38])
+  await answer(right)
+  expect(await run.followUp()).toBeNull()
+  const notes: string[] = []
+  expect(await readStills(folder, job, tools, (note) => notes.push(note))).toEqual([encodePng(right)])
+  expect(notes).toEqual([])
+  expect(await readFile(join(folder, 'design.png'))).toEqual(encodePng(design))
+})
