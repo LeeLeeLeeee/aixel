@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { writeJsonAtomic } from '../../src/core/fsx'
@@ -135,9 +135,11 @@ test('W154: 앞 단계가 바뀐 레이어 소품은 설정을 열지 않고 새
 
 test('W154: 총을 거절한 실제 답은 거절로, 빈 결과는 결과 없음으로 보인다', async () => {
   const answer = '생성 도구의 안전 검토가 시안 2장을 모두 차단해(moderation_blocked, 사유 illicit) 저장한 후보가 없습니다. - 호출 결과: 생성 명령은 지시대로 한 번 실행했습니다.'
+  let refusedDir = ''
   await withLibrary(async (root) => {
     for (const [name, detail] of [['소총', answer], ['물약', '시안을 만들지 않고 끝났습니다.']]) {
       const { asset } = await createKindAsset({ root, name, request: name, gameId: null, settings: { kind: 'item', item: { size: 32, held: true, madeFor: null } } })
+      if (name === '소총') refusedDir = asset.dir
       const target = { root, assetId: asset.meta.assetId, stageId: '01-design' }
       const worker = { type: 'cli', choice: { tool: 'claude', account: null, model: null, effort: null } }
       const task = { kind: 'stage', design: { count: 2 } }
@@ -155,10 +157,19 @@ test('W154: 총을 거절한 실제 답은 거절로, 빈 결과는 결과 없�
     const note = page.locator('.ws-note')
     await page.getByRole('button', { name: '소총', exact: true }).click()
     await expect(note).toContainText('그림 생성 필터에 막힘')
+    const refused = page.getByRole('region', { name: '거절된 요청' })
+    await expect(refused).toContainText('그림 생성 필터에 막힘')
+    await expect(refused).toContainText('요청 글을 바꿔 다시 요청해 주세요')
     await shot(page, 'd8-refused')
+    await refused.getByRole('button', { name: '요청 글 바꾸기' }).click()
+    await expect(page.getByLabel('요청 글', { exact: true })).toHaveValue('소총')
+    await expect(page.locator('.ws-next')).toHaveText('시안 요청 보내기')
+    // Opening the request sends nothing: the refused run is still the only one.
+    expect(await readdir(join(refusedDir, 'runs'))).toHaveLength(1)
     await page.getByRole('button', { name: '라이브러리', exact: true }).first().click()
     await page.getByRole('button', { name: '물약', exact: true }).click()
     await expect(note).toContainText('등록할 시안이 없습니다')
     await expect(note).not.toContainText('필터')
+    await expect(refused).toHaveCount(0)
   })
 })
