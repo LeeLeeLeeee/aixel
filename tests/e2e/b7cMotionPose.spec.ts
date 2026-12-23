@@ -9,6 +9,8 @@ import { openLibraryDoc, readLibraryVersion } from '../../src/core/mannequinLibr
 import { openAsset } from '../../src/core/asset'
 import { DIRECTION_WORDS } from '../../src/shared/rig'
 import { readCharacterSpec, writeCharacterSpec } from '../../src/core/stages/character'
+import { oldPlan, planCuts } from '../fixtures/oldPlan'
+import { openStage } from './w82Tabs'
 import { tallCopy } from './w81AssetFixture'
 import { requirePrereqs } from './prereqs'
 
@@ -217,8 +219,8 @@ test('B7c · 시트에서 자세로 돌아가 더 보기로 사본을 열고 자
         await page.getByRole('menuitem', { name, exact: true }).click()
       }
       await expect(next).toHaveText('자세 만들기')
-      await mode('시트 그림으로 만들기')
-      await expect(next).toHaveText('계획 요청 · AI')
+      await mode('부위를 돌려 만들기(예전 방식)')
+      await expect(next).toHaveText(/ 만들기 · AI$/)
       await expect(page.getByRole('button', { name: '이 컷만 시험' })).toBeVisible()
       await mode('자세로 만들기')
       await expect(next).toHaveText('자세 만들기')
@@ -257,22 +259,16 @@ test('B7c · 시트에서 자세로 돌아가 더 보기로 사본을 열고 자
 
 test('B7c · 계획 동작의 이름, 컷, 시간, 디딤발을 가져오고 원래 시트를 보존한다', async () => {
   const { fixture, assetId, open } = await tallCopy('B7c 계획 이전')
+  const cuts = planCuts(6).map((cut, i) => ({ ...cut, durationMs: 100 + i * 10, supportFoot: i < 3 ? 'left' as const : 'right' as const }))
+  const { stage: old } = await oldPlan(fixture.library, assetId, { name: '걷기', cuts, loop: true, drawn: false })
   try {
     await open(async page => {
       await page.getByRole('button', { name: '톨', exact: true }).first().click()
-      const next = page.locator('.ws-next')
-      await expect(next).toHaveText('자세 만들기')
-      const menu = page.locator('.ws-crumb-menu').first()
-      await menu.click()
-      await page.getByRole('menuitem', { name: '시트 그림으로 만들기' }).click()
-      await expect(next).toHaveText('계획 요청 · AI')
-      await next.click()
-      await expect(page.locator('.ws-state')).toHaveText(/^계획 확인 · /, { timeout: 60000 })
+      await openStage(page, /^걷기/)
       const asset = await openAsset(fixture.library, assetId)
-      const old = new StageStore<PixelDocument>(asset, 'motion-' + asset.meta.motions['걷기'])
       const before = await readMotion(old)
-      await menu.click()
-      await page.getByRole('menuitem', { name: '새 과정으로 다시 만들기' }).click()
+      await expect(page.locator('.ws-state')).toHaveText('자세 정하기 전', { timeout: 15_000 })
+      await page.locator('.ws-next').and(page.getByRole('button', { name: '자세 정하기', exact: true })).click()
       const screen = page.locator('.motion-pose')
       await expect(screen).toContainText('걷기 / 자세')
       const { copies } = JSON.parse(await readFile(join(asset.dir, 'motion-look.json'), 'utf8'))

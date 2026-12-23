@@ -1,6 +1,6 @@
 import { signalGroup } from '../../core/processGroup'
 import pixelize from '../../../resources/stages/pixelize.json'
-import { errorCodeFor, PAINTED_SIZE_ERROR, TOOL_ERROR_CODES } from '../../core/errorCauses'
+import { errorCodeFor, PAINTED_SIZE_ERROR } from '../../core/errorCauses'
 import { imageModerationBlocked, savedImageModerationBlocked, type ErrorCode } from '../../shared/errors'
 import { checkSuperseded } from '../../shared/checkSuperseded'
 import type { RunTileRepairRequest, RunTileRepairResult } from '../../shared/runs'
@@ -12,38 +12,18 @@ import type { RunTileRepairRequest, RunTileRepairResult } from '../../shared/run
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { appendFileSync, mkdirSync } from 'node:fs'
-import { copyFile, cp, readdir, readFile, rm } from 'node:fs/promises'
+import { cp, readdir, readFile, rm } from 'node:fs/promises'
 import { basename, extname, join, resolve } from 'node:path'
 import type {
-  AnyRunTarget,
-  AnyRunView,
-  BodySketchRunTarget,
-  ValueRequestRunTarget,
-  RunAcceptRequest,
-  RunCleanupPreviewRequest,
-  RunCleanupPreviewResult,
-  RunCodexIssue,
-  RunFailure,
-  RunActResult,
-  RunLog,
-  RunLogLine,
-  RunQueueView,
-  RunResult,
-  RunStartRequest,
-  RunState,
-  RunTarget,
-  RunChoice,
-  RunTask,
-  RunTool,
-  RunView
+  AnyRunTarget, AnyRunView, BodySketchRunTarget, ValueRequestRunTarget, RunAcceptRequest, RunCleanupPreviewRequest, RunCleanupPreviewResult, RunCodexIssue,
+  RunActResult, RunLog, RunLogLine, RunQueueView, RunResult, RunStartRequest, RunState, RunTarget, RunChoice, RunTask, RunTool, RunView
 } from '../../shared/runs'
 import { BODY_SKETCH_COUNT, type BodySketchChoice } from '../../shared/bodySketchRuns'
 import { isMotionStage } from '../../shared/motions'
-import { PLAN_PIXEL_PHASE } from '../../shared/motionPlan'
 import { DIRECTIONS_STAGE } from '../../shared/rig'
 import { josa } from '../../shared/korean'
 import { PIXELIZATION_MODELS } from '../../shared/styles'
-import { isAssetRun, isBodySketchTarget, isEffectFrameRun, isLibraryTarget, isValueRequestTarget, modelProblem, MissingFinishValuesError, PoseRefusedError, runEffort, runNeedsLogin, RUN_TOOL_LABELS, RUN_TOOLS } from '../../shared/runs'
+import { isAssetRun, isBodySketchTarget, isEffectFrameRun, isLibraryTarget, isValueRequestTarget, modelProblem, MissingFinishValuesError, PoseRefusedError, runEffort, RUN_TOOL_LABELS, RUN_TOOLS } from '../../shared/runs'
 import { VALUE_CANDIDATE_COUNT, type ValueRequestChoice } from '../../shared/valueCandidates'
 import { readValueCandidate, readValueRequest, valueCandidateId, valueOutputCount, valueRequestPrompt, valueRequestsDir, valueRunFolder, valueRunsDir } from '../../core/valueRequestStore'
 import { bodySketchPrompt, readBodySketch, sketchesDir, sketchOutputCount, sketchRunFolder, sketchRunsDir, candidateId } from '../../core/bodySketchStore'
@@ -212,8 +192,6 @@ interface Live<P, S> {
   codexPictures?: CodexPictures
   /** W166: the cuts are being mended in the same conversation: the first answer, and where its cuts are kept. */
   mending?: { answer: string | null; drawn: string }
-  /** The AI that works on the drawn sheet, when it is another one (`alsoNeeds`). */
-  pixelAi?: RunChoice
   busy: boolean
   ended: Promise<void>
   resolveEnded: () => void
@@ -239,17 +217,6 @@ const newRunId = (): string => `${now().replace(/[-:.TZ]/g, '').slice(0, 14)}-${
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
-/** The AI a failure names, with the account folder it ran in (as `accountOverride` of the run's own AI). */
-function stoppedAi({ tool, account }: RunChoice): NonNullable<RunFailure['ai']> {
-  const variable = ACCOUNT_ENV[tool]
-  let folder: string | undefined
-  try {
-    folder = variable && withAccount(tool, account, process.env)[variable]
-  } catch {
-    // The account folder is gone: that is the failure itself.
-  }
-  return { tool, account, ...(folder && { accountOverride: folder }) }
-}
 const ended = (state: RunState): boolean => state === 'done' || state === 'failed' || state === 'canceled'
 
 function runFolder(target: AnyRunTarget, runId: string): string {
@@ -350,12 +317,6 @@ export function codexCleanupJudge(choice: Omit<RunChoice, 'tool'>, cwd: string, 
 export function codexStyleDraw(choice: Omit<RunChoice, 'tool'>, cwd: string, signal: AbortSignal,
   generationNotice: (notice: string, originals?: string[]) => void, output?: (line: string) => void): CleanupJudge {
   return pictureRun({ ...choice, tool: 'codex' }, cwd, { signal, generationNotice, output }, true)
-}
-
-export function runPixelization(
-  choice: RunChoice, cwd: string, signal: AbortSignal, pixelization: PixelizationRun, output?: (line: string) => void
-): CleanupJudge {
-  return pictureRun(choice, cwd, { signal, pixelization, output }, false)
 }
 
 /** Painting cell by cell takes looking and mending: the model and depth it was tried with (W166), unless others were picked. */
@@ -657,18 +618,6 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     return l
   }
 
-  const sheetPath = (l: Live<P, S>): string => join(l.workDir, 'out', 'candidate-1.png')
-
-  // Older runs only reached the pixel phase after the drawing CLI completed successfully.
-  const reachedPixelPhase = async (l: Live<P, S>): Promise<boolean> => {
-    if (l.record.view.task.kind === 'redo' && l.record.view.task.fillFrom) return false
-    if (!isAssetLive(l) || !isMotionStage(l.record.view.target.stageId) || !await exists(sheetPath(l))) return false
-    const log = await readFile(join(l.folder, 'activity.log'), 'utf8').catch(() => '')
-    if (!log.split('\n').some((line) => line.split('\t')[1]?.startsWith(PLAN_PIXEL_PHASE))) return false
-    const saved = await readJson(join(l.folder, 'prepared.json')).catch(() => null)
-    return !!saved && typeof saved === 'object' && 'planned' in saved && !!saved.planned
-  }
-
   /**
    * Reads the library's run records this runner does not hold: new ones, and those another process or runner was
    * running last time. A queued or running run is closed only once its owner is gone; until then it is shown
@@ -710,7 +659,6 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
           if (ended(record.view.state)) {
             l.foreign = false
             l.resolveEnded()
-            if (record.view.state === 'failed' && !record.view.sheetRunId && await reachedPixelPhase(l)) record.view.sheetRunId = runId
             if (!known) await settleDecision(l)
             continue
           }
@@ -856,7 +804,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       running[worker]++
       l.record.view = { ...l.record.view, state: 'running', ahead: null, startedAt: now() }
       note(l, '실행을 시작합니다.')
-      void launch(l).catch((error: unknown) => finishFailed(l, l.record.view.sheetRunId ? '저장한 시트를 처리하지 못했습니다.' : '실행을 시작하지 못했습니다.', errorText(error), errorCodeFor(error, 'unknown', l.record.view.worker.type === 'cli' ? l.record.view.worker.choice.tool : undefined)))
+      void launch(l).catch((error: unknown) => finishFailed(l, '실행을 시작하지 못했습니다.', errorText(error), errorCodeFor(error, 'unknown', l.record.view.worker.type === 'cli' ? l.record.view.worker.choice.tool : undefined)))
     }
     renumberQueue()
   }
@@ -878,8 +826,6 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
 
   const startProblem = (request: RunStartRequest): string | null => {
     const { worker, task } = request
-    if (task.kind === 'redo' && task.fillFrom !== undefined &&
-        (!task.fillFrom || worker.type !== 'cli' || !isMotionStage(request.target.stageId) || task.redo.kind !== 'cuts')) return '저장한 시트로 동작의 빈 컷만 채울 수 있습니다.'
     if (task.kind === 'redo' && task.cleanupAi !== undefined) {
       const choice = task.cleanupAi
       if (worker.type !== 'app' || request.target.stageId !== '03-clean') return '정리 다시 요청에서만 AI 판단을 받을 수 있습니다'
@@ -978,14 +924,14 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     }
   }
 
-  const start = (request: RunStartRequest, companionOf?: string, sheetFrom?: Live<P, S>): Promise<RunActResult> => {
+  const start = (request: RunStartRequest, companionOf?: string): Promise<RunActResult> => {
     if (closing) return Promise.resolve(refuse('앱을 닫는 중입니다.'))
-    const going = startNow(request, companionOf, sheetFrom)
+    const going = startNow(request, companionOf)
     starting.add(going)
     return going.finally(() => starting.delete(going))
   }
 
-  const startNow = async (request: RunStartRequest, companionOf?: string, sheetFrom?: Live<P, S>): Promise<RunActResult> => {
+  const startNow = async (request: RunStartRequest, companionOf?: string): Promise<RunActResult> => {
     const problem = startProblem(request)
     if (problem) return refuse(problem)
     const root = resolve(request.target.root)
@@ -1028,7 +974,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       await sameConfiguration()
       return request.worker.type === 'cli' && request.task.kind === 'method'
         ? startMethod({ ...request, target }, runId)
-        : startStage({ ...request, target }, runId, companionOf, sheetFrom)
+        : startStage({ ...request, target }, runId, companionOf)
     })
   }
 
@@ -1082,7 +1028,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       return work()
     })
 
-  const startStage = async (request: RunStartRequest, runId: string, companionOf?: string, sheetFrom?: Live<P, S>): Promise<RunActResult> => {
+  const startStage = async (request: RunStartRequest, runId: string, companionOf?: string): Promise<RunActResult> => {
     const { target } = request
     const { root } = target
     const { worker, task } = request
@@ -1095,11 +1041,6 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     let prepared: P
     try {
       prepared = await opts.bridge.prepare({ ...request, target })
-      if (sheetFrom) {
-        const before = await savedPreparation(sheetFrom)
-        if (!before || !opts.bridge.canReuseSheet?.(before, prepared)) return refuse('계획이나 기준 그림이 바뀌었습니다. 그림을 새로 만들어 주세요.')
-        if (!await exists(sheetPath(sheetFrom))) return refuse('저장한 시트가 없습니다. 그림을 새로 만들어 주세요.')
-      }
     } catch (error) {
       return refuse(errorText(error))
     }
@@ -1157,7 +1098,6 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     }
     const l = makeLive({ version: 1, view, request: { ...request, target }, aiDraft, fresh: draftStart?.from === 'document', candidateIds: [], owner }, folder)
     l.prepared = prepared
-    if (sheetFrom) view.sheetRunId = sheetFrom.record.view.runId
     // A new stage run of the same stage cuts the ones before it (redo). They are picked in the same step that
     // registers this run, so of two starts that overlap the later one cuts the earlier, never both each other.
     // Runs another process holds are left to it. On 01 a run cuts only its own AI's (M12e: Codex and agy draw side by side).
@@ -1171,12 +1111,6 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
               sideKind(o.record.view.task) === sideKind(request.task)
           )
     let before: Live<P, S>[] = []
-    if (task.kind === 'redo' && task.fillFrom && libraryRuns(root).some((o) => isAssetLive(o) && sameTarget(o.record.view.target, target) &&
-        (!ended(o.record.view.state) || o.record.view.decision === 'waiting'))) {
-      await rm(folder, { recursive: true, force: true })
-      if (aiDraft) await removeAiDraft(prepared.asset, target.stageId, runId)
-      return refuse('이 동작의 실행이나 받기를 먼저 마쳐 주세요.')
-    }
     const waiting = cleaning && request.task.kind === 'redo'
       ? libraryRuns(root).filter((old): old is AssetLive<P, S> =>
           isAssetLive(old) && sameTarget(old.record.view.target, target) && old.record.view.decision === 'waiting')
@@ -1299,7 +1233,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       previous.view.task.kind === 'redo' && previous.view.task.redo.kind === 'reason'
     // Send the saved AI request again after failure or a stopped effect reason request.
     if (!previous || previous.view.worker.type !== 'cli' ||
-      (previous.view.state !== 'failed' && !(previous.view.state === 'canceled' && (effectReason || previous.view.sheetRunId)))) {
+      (previous.view.state !== 'failed' && !(previous.view.state === 'canceled' && effectReason))) {
       return refuse('다시 보낼 멈춘 실행을 찾지 못했습니다.')
     }
     if (retrying.has(runId)) return refuse('이 요청을 이미 다시 보내고 있습니다.')
@@ -1350,13 +1284,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         const choice = previous.view.worker.choice
         again.worker = { type: 'cli', choice: { ...choice, effort: runEffort(choice) } }
       }
-      const { sheetRunId } = previous.view
-      const sheetFrom = sheetRunId ? runs.get(sheetRunId) : undefined
-      if (sheetRunId && (!sheetFrom || sheetFrom.record.view.sheetRunId !== sheetRunId ||
-        !sameTarget(sheetFrom.record.view.target, previous.view.target))) {
-        return refuse('저장한 시트의 원래 실행을 찾지 못했습니다. 그림을 새로 만들어 주세요.')
-      }
-      return await start({ ...again, target: { ...again.target, rigConfiguration: (isAssetRun(previous.view) ? previous.view.target.rigConfiguration : undefined) ?? 1 } }, inBatch ? batchOf(previous.view) : undefined, sheetFrom)
+      return await start({ ...again, target: { ...again.target, rigConfiguration: (isAssetRun(previous.view) ? previous.view.target.rigConfiguration : undefined) ?? 1 } }, inBatch ? batchOf(previous.view) : undefined)
     } finally {
       retrying.delete(runId)
     }
@@ -1422,20 +1350,11 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     const directDesign = !!(designRun && 'direct' in designRun && designRun.direct)
     const stageCli: StageCli | undefined = method?.direct ? await directMethod(l, method) : directDesign && designRun
       ? { ...designRun, write: true } : prepared ? await opts.bridge.prepareStageCli?.(prepared, l.workDir) : null
-    l.pixelAi = stageCli?.alsoNeeds
     if (stageCli?.direct) {
       choice = directChoice(choice)
       l.record.view = { ...l.record.view, worker: { type: 'cli', choice } }
     }
     if (l.cancelRequested) return finishCanceled(l)
-    if (view.task.kind === 'redo' && view.task.fillFrom) return completeCli(l, null)
-    if (view.sheetRunId) {
-      const source = runs.get(view.sheetRunId)
-      if (!source) throw new Error('저장한 시트의 원래 실행을 찾지 못했습니다.')
-      await copyFile(sheetPath(source), sheetPath(l))
-      if (l.cancelRequested) return finishCanceled(l)
-      return completeCli(l, null)
-    }
     const { task, editorSelection } = request
     const standalone = !!stageCli && !stageCli.withMcp
     if (editorSelection && standalone) throw new Error('이 단계에서는 고른 칸을 다시 요청할 수 없습니다')
@@ -1549,8 +1468,6 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     const { process, output, tool: toolState } = l
     const located = await findTool(choice.tool, opts.toolPaths?.[choice.tool] ?? null)
     if ('problem' in located) return finishFailed(l, located.problem, null, located.code)
-    const next = l.pixelAi ? await findTool(l.pixelAi.tool) : null
-    if (next && 'problem' in next) return finishFailed(l, next.problem, null, next.code, undefined, l.pixelAi)
     let env = await toolEnv(located.path)
     try {
       env = withAccount(choice.tool, choice.account, env)
@@ -1932,7 +1849,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     if (!l.busy) publishClosed(l)
   }
 
-  const finishFailed = async (l: Live<P, S>, reason: string, detail: string | null, code: ErrorCode = errorCodeFor(`${reason}\n${detail ?? ''}`, 'unknown', l.record.view.worker.type === 'cli' ? l.record.view.worker.choice.tool : undefined), codexIssue?: RunCodexIssue, stopped?: RunChoice): Promise<void> => {
+  const finishFailed = async (l: Live<P, S>, reason: string, detail: string | null, code: ErrorCode = errorCodeFor(`${reason}\n${detail ?? ''}`, 'unknown', l.record.view.worker.type === 'cli' ? l.record.view.worker.choice.tool : undefined), codexIssue?: RunCodexIssue): Promise<void> => {
     if (l.ending || ended(l.record.view.state)) return
     if (canceledFirst(l)) return finishCanceled(l)
     const { end, lastError, lastStderr, imageModeration } = l.output
@@ -1942,11 +1859,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     await cutKey(l)
     await dropAiDraft(l)
     if (canceledFirst(l)) return finishCanceled(l)
-    const phase = l.record.view.progress.lastLine
-    if (l.record.view.sheetRunId && phase?.startsWith(PLAN_PIXEL_PHASE) && detail) detail = `${phase.slice(PLAN_PIXEL_PHASE.length)} · ${detail}`
-    const pixelAi = stopped ?? (phase?.startsWith(PLAN_PIXEL_PHASE) &&
-      (TOOL_ERROR_CODES.has(code) || runNeedsLogin({ ...l.record.view, state: 'failed', failure: { reason, detail } })) ? l.pixelAi : undefined)
-    await close(l, { state: 'failed', failure: { reason, detail, code, ...(pixelAi && { ai: stoppedAi(pixelAi) }), ...(filtered ? { imageModeration: true } : {}),
+    await close(l, { state: 'failed', failure: { reason, detail, code, ...(filtered ? { imageModeration: true } : {}),
       ...(code === 'pose-refused' ? { kind: code } : {}), ...(codexIssue ? { codexIssue } : {}) } }, `종료: 실패 · ${reason}${detail ? ` (${oneLine(detail, 200)})` : ''}`)
   }
 
@@ -2225,10 +2138,6 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         l.record.candidateIds = added.map((c) => c.id)
         l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: added.length, ...(restored && { designNotice: RESTORED }) } }
         return await finishDone(l, restored ? [RESTORED, answer].filter(Boolean).join('\n') : answer, 'accepted')
-      }
-      if (!(view.task.kind === 'redo' && view.task.fillFrom) && l.prepared && 'planned' in l.prepared && l.prepared.planned && await exists(sheetPath(l))) {
-        l.record.view.sheetRunId = view.runId
-        await save(l)
       }
       if (l.cancelRequested) return await finishCanceled(l)
       await completeCli(l, answer, first, reviewCount, reviewRetry)

@@ -21,6 +21,8 @@ export interface PoseCopy {
   origin?: string
   /** The motion this copy takes the place of: its sheet stage, or (`replacesWalk`) the old walk it is confirmed over. */
   legacyStage?: string
+  /** Directions of that motion the person asked to make again too. The others keep their pictures. */
+  redraws?: Direction[]
   confirmed?: Pick<MotionCut, 'id' | 'support' | 'held'>[]
   amounts?: Partial<Record<Direction, number>>
 }
@@ -64,7 +66,8 @@ export type PoseAction =
   | { type: 'list' }
   /** `source.version` 0: the library motion's current draft, not confirmed yet. `arm` (W134): the arm a 공격 strikes with; unset follows the held arm. */
   | { type: 'create'; name: string; request: string; source?: { id: string; version: number }; preset?: string; template?: string; values?: Record<string, number>; arm?: 'right' | 'left' }
-  | { type: 'migrate'; name: string }
+  /** A motion made before poses came first: opens its copy, made when there is none. `dir`: the direction to make again. */
+  | { type: 'migrate'; name: string; dir?: Direction }
   | { type: 'rewalk'; name: string }
   | { type: 'open' | 'discard'; id: string }
   /** `parts` (W126): the draft of the cut parts, for a motion that is drawn whole unless asked. */

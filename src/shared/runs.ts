@@ -121,6 +121,7 @@ export type RunTask =
   | { kind: 'stage'; design?: Pick<DesignRedo, 'count' | 'mannequinReference'> & { request?: string }; rig?: RigRunJob; directions?: Direction[]; material?: { variants: number }; tilePack?: { part: string | string[] | null }; logicalSize?: PixelLogicalSize; tilePalette?: TilePaletteChoice; wallTone?: WallTone; skipCutCleanup?: boolean; drawCuts?: DrawCutsJob; polish?: PolishJob; effectWorkspaceFinish?: true; drawPoses?: true
     /** W99 k4: an AI-planned motion drawn again on a new 기준 그림 paints over the cuts a person painted too. */
     overwriteHand?: true }
+  /** `fillFrom`: only in runs from before W166 (cuts filled from a saved sheet). */
   | { kind: 'redo'; redo: RedoRequest; fillFrom?: string; design?: DesignRedo; directions?: Direction[]; tileCut?: string; logicalSize?: PixelLogicalSize; tilePalette?: TilePaletteChoice; wallTone?: WallTone; skipCutCleanup?: boolean; cleanupAi?: Omit<RunChoice, 'tool'>; drawPoses?: true }
   | { kind: 'check'; question: string }
   /** M12d 「부위로 몸 틀 초안 만들기」 on 06 (design-m12d 3-3): the AI edits a library 몸 틀, never the 06 draft. */
@@ -233,7 +234,7 @@ export interface RunFailure {
 /** A run as the screens see it. `RunView` is an asset run; the queue and change events carry `AnyRunView`. */
 export interface RunView<T extends AnyRunTarget = RunTarget> {
   runId: string
-  /** The run that finished drawing this sheet, kept through every retry of the pixel step. */
+  /** Only in runs from before W166: the run whose sheet this one made its pixels from. */
   sheetRunId?: string
   /** 실행 7: per library, counts up, never reused. */
   number: number
@@ -389,7 +390,8 @@ export interface RunResult {
   effectPreviews?: Record<string, string>
   effectDrawing?: { view?: import('./effectStage').EffectFramesView; blockedWhy?: string; initial?: boolean }
   drawnFitWarnings?: string[]
-  floorWarnings?: string[]
+  /** What could not be measured in the cuts, for the person to look at. */
+  warnings?: string[]
   /** 05 관절 / 부위: joints in the two documents that produced the comparison pictures. */
   jointComparison?: { before: RunRigSnapshot | null; after: RunRigSnapshot }
   /**

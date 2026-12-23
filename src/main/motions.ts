@@ -4,10 +4,10 @@ import type { PoseAction } from '../shared/motionPose'
 import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import { createModelMotion, diffMotion, rebaseAnyMotion, takeModelVersion } from '../core/stages/modelMotion'
 import { attachShortShapes } from '../core/stages/shortShapes'
-import { chooseHandConflicts, confirmMotion, createMotion, discardMotionDraft, fixPolishPalette, keepMotionSource, keepPolishCut, listMotions, motionContext, openMotion, readMotion, saveMotionPlan, switchMotionPicture } from '../core/stages/motions'
+import { chooseHandConflicts, confirmMotion, createMotion, discardMotionDraft, fixPolishPalette, keepMotionSource, keepPolishCut, listMotions, motionContext, openMotion, readMotion, saveMotionPlan } from '../core/stages/motions'
 import { keyEditDraft, setGoal, setHeldArm, tryCut } from '../core/stages/motionPick'
 import { widenPlan } from '../core/stages/planCanvas'
-import { createPlannedDirection, createPlannedMotion, readPlanRules, savePlannedCuts } from '../core/stages/plannedMotion'
+import { readPlanRules, savePlannedCuts } from '../core/stages/plannedMotion'
 import { readRedoDrafts, saveRedoDraft } from '../core/stages/redoDrafts'
 import type { AiPlanCut } from '../shared/motionPlan'
 import { readLibraryVersion } from '../core/mannequinLibrary'
@@ -19,7 +19,7 @@ import type { CharacterGoal } from '../shared/characterTasks'
 import type { HeldArm } from '../shared/heldArm'
 import type { MotionDoc } from '../shared/mannequinMotion'
 import { importMotion, motionImportPreview, motionImportSources } from '../core/stages/motionImport'
-import { MOTIONS_IPC, type AixelMotionsApi, type ModelMotionChoice, type ModelMotionRequest, type MotionPlan, type MotionRequest, type PickReplan, type PickRequest, type PlanMotionRequest, type StoredRedoDraft } from '../shared/motions'
+import { MOTIONS_IPC, type AixelMotionsApi, type ModelMotionChoice, type ModelMotionRequest, type MotionPlan, type MotionRequest, type PickReplan, type PickRequest, type StoredRedoDraft } from '../shared/motions'
 import type { Direction } from '../shared/rig'
 import type { RunWorker } from '../shared/runs'
 import type { StageTarget } from '../shared/stages'
@@ -99,21 +99,8 @@ export function registerMotionsIpc(): void {
   ipcMain.handle(MOTIONS_IPC.readRedoDrafts, (_event, target: StageTarget) => readRedoDrafts(target))
   ipcMain.handle(MOTIONS_IPC.saveRedoDraft, (_event, target: StageTarget, key: string, draft: StoredRedoDraft | null, base: number, by: string) =>
     saveRedoDraft(target, key, draft, base, by))
-  ipcMain.handle(MOTIONS_IPC.switchPicture, (_event, target: StageTarget, seenDraftHash: string | null) => switchMotionPicture(target, seenDraftHash))
   ipcMain.handle(MOTIONS_IPC.stopPick, (_event, target: Omit<StageTarget, 'stageId'>, name: string) =>
     stopPickMotion(target, name))
-  // W99 k4 ②안: the motion is made at once and waits on its plan; a run that cannot start is said, the motion stays.
-  ipcMain.handle(MOTIONS_IPC.planMotion, async (_event, target: Omit<StageTarget, 'stageId'>, request: PlanMotionRequest, worker: RunWorker) => withMotionActions((async () => {
-    const stageId = await createPlannedMotion(target, { name: request.name, description: request.description ?? '', loop: request.loop, reference: request.reference })
-    const started = await runService().start({ target: { ...target, stageId }, task: { kind: 'motionPlan' }, worker, seenDraftHash: null })
-    return { stageId, error: started.ok ? null : started.error }
-  })()))
-  ipcMain.handle(MOTIONS_IPC.requestPlan, async (_event, target: StageTarget, worker: RunWorker) => {
-    const started = await runService().start({ target, task: { kind: 'motionPlan' }, worker, seenDraftHash: null })
-    return { error: started.ok ? null : started.error }
-  })
-  ipcMain.handle(MOTIONS_IPC.planDirection, (_event, target: StageTarget, dir: Direction, name?: string) =>
-    withMotionActions(createPlannedDirection(target, dir, name)))
   ipcMain.handle(MOTIONS_IPC.editPlan, async (_event, target: StageTarget, cuts: AiPlanCut[]) => {
     await savePlannedCuts(target, cuts, readPlanRules((await python()).resourceRoot), 'draft')
     return openMotion(target)

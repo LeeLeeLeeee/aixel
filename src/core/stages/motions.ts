@@ -18,7 +18,6 @@ import { foreignCells } from './motionResultChecks'
 import { keepCut, polishProducers, poseStamp, readPolish, savePolish } from './motionPolishState'
 import { polishView } from './motionPolishView'
 import { poseWide, wideAsked, wideOf, widened } from './planCanvas'
-import { plannedFill } from './plannedFill'
 import { handEditedCuts, planChecks, planGround, planWithDraftTimes } from './plannedMotion'
 import { DIRECTION_WORDS, DIRECTIONS_STAGE, directionPartsLabel, directionPartsStage, mirroredMotionFrom, type Direction, type DirectionSetName, type RigMotionPlan } from '../../shared/rig'
 import type { RunWorker } from '../../shared/runs'
@@ -49,7 +48,7 @@ import { handCarryView, handConflictView, resolveHandConflicts } from './handCar
 import { modelOptions, modelUpdate, rigRefreshStage } from './modelOffer'
 import { pickInfo } from './motionPick'
 import { shortView } from './shortShapes'
-import { cutKinds, cutViews, drawnBlocks as drawnBlockWords, drawnRunReceipts, ensureDrawnFile, isDrawn, pictureOf, readDrawn, switchProblem, switchToDrawn } from './drawnCuts'
+import { cutKinds, cutViews, drawnBlocks as drawnBlockWords, drawnRunReceipts, ensureDrawnFile, isDrawn, pictureOf, readDrawn } from './drawnCuts'
 import { graphLock, readPinned, versionRef, type SkippedCheck } from './state'
 import { bundleHistory, readPublishedBundle } from '../exportBundle'
 
@@ -80,6 +79,8 @@ export interface MotionSettings {
 }
 
 /** The plan kind a motion's 기준 그림 is looked up by: an AI-planned motion of a rig character builds on 부위. */
+/** A motion made before poses came first: its cuts stay, and drawing any of them starts in 「자세 정하기」 (W166). */
+export const needsPose = (settings: Pick<MotionSettings, 'aiPlan' | 'picture'>): boolean => settings.aiPlan ? !settings.aiPlan.pose : isDrawn(settings)
 export const motionSourceKind = (settings: Pick<MotionSettings, 'plan' | 'aiPlan'>): MotionKind => settings.aiPlan ? settings.aiPlan.basis ?? 'rig' : settings.plan.kind
 
 export const motionStageId = (id: string): string => `motion-${id}`
@@ -305,6 +306,7 @@ export async function listMotions(target: AssetTarget, options?: { resourceRoot:
         { poseId: settings.model.motionId }),
       ...(poseId && copies.some((c) => c.id === poseId) && { drawnFrom: poseId }),
       ...(settings.aiPlan?.pose && { whole: true as const }),
+      ...(needsPose(settings) && { poseFirst: true as const }),
       ...(settings.imported && { imported: true as const }),
       hasDraft: draft !== null,
       draftChanged: !!draft && (documentHash(draft.document) !== version?.documentHash
@@ -404,14 +406,11 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
   const stale = aiPlan && draft ? planStaleCuts(aiPlan, settings.request.loop) : []
   const plannedChecks = aiPlan && draft ? await planChecks(asset, stage, settings, draft, stale) : []
   const handCuts = (aiPlan || polished) && draft ? await handEditedCuts(stage, draft, draft.document.frames.map(({ id }) => id)) : []
-  const saved = aiPlan && draft ? await plannedFill(asset, stage, settings, draft, handCuts) : undefined
-  const fill = saved && ('reason' in saved ? saved : { runId: saved.fill.runId, frameIds: saved.send, kept: saved.kept, unverifiedRegions: saved.fill.unverifiedRegions, ...(saved.fill.resize && { resize: true as const }) })
   // W99 k4 리뷰 14: a 기준 판 whose feet were not found sends its lowest row as the floor, for a person to check.
   const wide = aiPlan && (draft ? wideAsked(aiPlan, plannedChecks) : await poseWide(asset, settings))
   const groundGuess = !!aiPlan && !!(await planGround(asset, (await readPinned(asset, used)).document, undefined, settings.dir, aiPlan.pose))?.guessed
   const cutNumber = (id: string): number => (aiPlan?.cuts.findIndex(({ cutId }) => cutId === id) ?? -1) + 1
   drawnBlocks.push(...plannedChecks.filter(({ level }) => level === 'block').map(({ cutId, text }) => `${cutNumber(cutId)}번 컷 · ${text}`))
-  const switchBlocked = picture === 'parts' ? switchProblem(settings, draft?.document ?? null) : null
   const frames = draft ? await Promise.all(draft.document.frames.map(async ({ id, durationMs }, i) => {
     // W74f: a drawn cut was not cleaned; the count belongs to the hidden pose picture.
     const cleanedCells = layer && !drawnViews ? currentCutCleanup(layer, id)?.cells.length : undefined
@@ -475,11 +474,10 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
     ...(rigRefresh && { rigRefresh }),
     ...(settings.dir && settings.of && { direction: { dir: settings.dir, of: settings.of } }),
     ...(picture && { picture }),
-    ...(aiPlan && { aiPlan: { state: aiPlan.state, cuts: aiPlan.cuts, stale, reference: aiPlan.reference, handCuts, ...(aiPlan.pose && { posed: true as const }), ...(fill && { fill }), ...(wide && { widen: { wide, by: wide - wideOf(settings), blocked: plannedChecks.some((check) => check.level === 'block' && check.wide) } }), ...(aiPlan.loopText && { loopText: aiPlan.loopText }), ...(aiPlan.plannedBy && { plannedAt: aiPlan.plannedBy.at }), ...(groundGuess && { groundGuess: true as const }) } }),
+    ...(aiPlan && { aiPlan: { state: aiPlan.state, cuts: aiPlan.cuts, stale, reference: aiPlan.reference, handCuts, ...(aiPlan.pose && { posed: true as const }), ...(wide && { widen: { wide, by: wide - wideOf(settings), blocked: plannedChecks.some((check) => check.level === 'block' && check.wide) } }), ...(aiPlan.loopText && { loopText: aiPlan.loopText }), ...(aiPlan.plannedBy && { plannedAt: aiPlan.plannedBy.at }), ...(groundGuess && { groundGuess: true as const }) } }),
     ...(aiPlan && draft && { planChecks: plannedChecks }),
     ...(drawnHistory && { drawnHistory }),
     ...(drawnBlocks.length > 0 && { drawnBlocks }),
-    ...(switchBlocked && { switchBlocked }),
     request: settings.request, plan: settings.plan, stageId: stage.stageId, name: settings.request.name, version: versions.at(-1) ?? null,
     hasDraft: draft !== null,
     upstreamChanged,
@@ -883,14 +881,3 @@ export async function confirmMotion(target: StageTarget, seenHash: string, leave
   return openMotion(target)
 }
 
-/** W71 「새로 그리기로 바꾸기」 (사용자 결정 4): a motion made by turning parts becomes a drawn one, as one edit. */
-export async function switchMotionPicture(target: StageTarget, seenDraftHash: string | null): Promise<MotionView> {
-  const { asset, stage } = await motionContext(target)
-  await graphLock(asset, async () => {
-    const settings = await readMotion(stage)
-    const draft = await stage.hasDraft() ? await stage.readDraft() : null
-    const source = (await readPinned(asset, draft?.origin?.inputs[0] ?? settings.source)).document
-    await switchToDrawn(asset, stage, settings, 'motion.json', seenDraftHash, source)
-  })
-  return openMotion(target)
-}

@@ -12,7 +12,6 @@ import { documentHash, StageStore } from '../../src/core/stage'
 import { writeOutfits } from '../../src/core/stages/directDraw'
 import { acceptMotion, completeMotionCli, prepareMotionCli, prepareMotionRun } from '../../src/core/stages/motionRuns'
 import { motionStageId, openMotion, readMotion } from '../../src/core/stages/motions'
-import { scalePath } from '../../src/core/stages/plannedFill'
 import { readPoseSheet } from '../../src/core/stages/plannedRuns'
 import { poseSession } from '../../src/core/stages/motionPose'
 import type { RunTask, RunWorker } from '../../src/shared/runs'
@@ -165,7 +164,7 @@ describe('W166 게임 격자에 바로 그리는 동작', () => {
     expect(document.frames.map(({ id }) => id)).toEqual(ids)
     expect(Object.keys(aiPlan!.drawn!)).toEqual(ids)
     expect(aiPlan!.hands).toEqual({ [ids[0]]: [{ x: 20, y: 40 }, { x: 44, y: 40 }], [ids[1]]: [{ x: 21, y: 41 }] })
-    expect(await exists(scalePath(stage))).toBe(false)
+    expect(await exists(join(stage.dir, 'plan-scale.json'))).toBe(false)
     const view = await openMotion({ root: lib.root, assetId, stageId: stage.stageId })
     const notes = view.planChecks!.filter(({ text }) => text.startsWith('그릴 영역을 넘음'))
     expect(notes).toEqual([{ cutId: ids[1], level: 'note', text: '그릴 영역을 넘음 · 왼쪽 2칸' }])

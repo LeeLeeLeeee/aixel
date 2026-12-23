@@ -1,13 +1,14 @@
-import { openSheetSource } from './w82Tabs'
+import { openStage } from './w82Tabs'
 import { expect, test } from '@playwright/test'
 import { access, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { openAsset } from '../../src/core/asset'
-import { libraryPaths, openLibrary } from '../../src/core/library'
+import { openLibrary } from '../../src/core/library'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { findRigLayer, setPartOrder } from '../../src/core/methods/pixel/rigChanges'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { RUN_IPC } from '../../src/shared/runs'
+import { posedMotion } from '../fixtures/oldPlan'
 import { tallCopy } from './w81AssetFixture'
 import { toTaskScreen } from './stageScreen'
 import { requirePrereqs } from './prereqs'
@@ -22,6 +23,7 @@ test('AI 대기 중 취소와 로그인 실패, 다른 캐릭터를 연 뒤 그�
   const bin = join(dirname(root), 'bin')
   const mock = join(bin, 'codex')
   const gate = join(bin, 'continue')
+  await posedMotion(fixture.library, assetId, '걷기', 'humanoid-walk')
   try {
     const script = await readFile(mock, 'utf8')
     const sheet = (command: string) => writeFile(mock, script.replace('  node ', `${command}\n  node `))
@@ -37,17 +39,12 @@ test('AI 대기 중 취소와 로그인 실패, 다른 캐릭터를 연 뒤 그�
       const top = page.locator('.top-runs')
       const clock = /^AI 그리는 중 · \d+:\d\d/
       await button('톨').click()
-      await openSheetSource(page)
-      await expect(next).toHaveText('계획 요청 · AI')
+      await openStage(page, /^걷기/)
+      await expect(next).toHaveText('그림 만들기 · AI', { timeout: 30_000 })
       await button('AI와 모델 고르기').click()
       const choice = page.getByRole('combobox', { name: '실행할 AI' })
       await choice.selectOption('codex')
       await capture('menu')
-      await page.keyboard.press('Escape')
-      await next.click()
-      await expect(next).toHaveText('그림 만들기 · AI', { timeout: 30_000 })
-      await button('AI와 모델 고르기').click()
-      await expect(page.locator('.run-options:popover-open')).toContainText('그림 생성 1번')
       await page.keyboard.press('Escape')
       await sheet(pause)
       await next.click()
@@ -63,8 +60,7 @@ test('AI 대기 중 취소와 로그인 실패, 다른 캐릭터를 연 뒤 그�
       await expect(page.getByLabel('로그인 안내').first()).toContainText('다시 로그인 필요')
       await capture('login')
       await page.keyboard.press('Escape')
-      const event = (id: string) => `echo '{"type":"item.completed","item":{"id":"${id}","type":"tool_call","tool":"image_generation"}}'`
-      await sheet([event('one'), event('one'), pause, event('two')].join('\n'))
+      await sheet(pause)
       await next.click()
       await expect(state).toHaveText(clock)
       await expect(page.locator('.ws-map .ws-spin')).toBeVisible()
@@ -78,26 +74,22 @@ test('AI 대기 중 취소와 로그인 실패, 다른 캐릭터를 연 뒤 그�
       await expect(state).toHaveText(clock)
       await expect(top).toContainText('↻ 걷기 그리는 중')
       await capture('waiting')
-      const active = await page.evaluate(async ({ root, assetId }) =>
-        (await window.aixelRuns.assetRuns(root, assetId)).find((r) => r.state === 'running'), { root, assetId })
-      const record = join(libraryPaths.asset(root, assetId), 'runs', active!.runId, 'run.json')
-      await expect.poll(async () => JSON.parse(await readFile(record, 'utf8')).view.progress.generation).toEqual({ count: 1, limit: 1 })
       await writeFile(gate, '')
-      await expect(top).toContainText('받을 결과 1', { timeout: 45_000 })
-      await expect(page.locator('.ws-todo')).toContainText('규칙 위반 · 그림을 2번 생성함')
-      await expect(next).toHaveText('받기')
+      // 결과는 견주는 화면에서 열린다.
+      const take = page.locator('.motion-compare').getByRole('button', { name: '6컷 받기' })
+      await expect(take).toBeEnabled({ timeout: 45_000 })
       await capture('result')
+      await button('그림 위에서 보기').click()
+      await expect(next).toHaveText('받기')
       await button('라이브러리').click()
       await button('녹 병정').click()
       await expect(top).toContainText('받을 결과 1')
       await button('라이브러리').click()
       await button('톨').click()
-      await expect(top).toContainText('받을 결과 1')
-      await expect(next).toHaveText('받기', { timeout: 30_000 })
+      await expect(take).toBeEnabled({ timeout: 30_000 })
       const history = await page.evaluate(({ root, assetId }) => window.aixelRuns.assetRuns(root, assetId), { root, assetId })
-      expect(history[0].progress.generation).toEqual({ count: 2, limit: 1 })
       expect(history.map((r) => r.state)).toEqual(expect.arrayContaining(['failed', 'canceled', 'done']))
-      await next.click()
+      await take.click()
       await expect(top).not.toContainText('받을 결과', { timeout: 30_000 })
     })
   } finally {

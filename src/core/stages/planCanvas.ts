@@ -3,7 +3,6 @@
  * goes on both sides and none above or below: the game puts such a sheet's middle on the 기준 그림's.
  */
 import type { AiMotionPlan, PlanCheck, PlanPose } from '../../shared/motionPlan'
-import type { PictureBox } from '../../shared/picturePixels'
 import type { StageTarget } from '../../shared/stages'
 import type { AssetHandle } from '../asset'
 import type { ValueChange } from '../edits'
@@ -29,10 +28,6 @@ export function widened(image: Rgba, by: number): Rgba {
   }
   return wide
 }
-
-/** A box told in shares of a canvas `from` cells wide, in shares of one `to` cells wide with the same middle. */
-export const recentred = (box: PictureBox, from: number, to: number): PictureBox =>
-  ({ ...box, x: (box.x * from + (to - from) / 2) / to, width: box.width * from / to })
 
 export const movedPose = (pose: PlanPose, by: number): PlanPose =>
   ({ ...pose, fit: { ...pose.fit, ground: { ...pose.fit.ground, x: pose.fit.ground.x + by } } })

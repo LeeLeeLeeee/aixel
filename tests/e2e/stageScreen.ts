@@ -67,28 +67,31 @@ export async function openTaskMotion(page: Page, motionName?: string): Promise<v
   await expectMotion(page, motionName)
 }
 
-/**
- * W99 k4: a 기본 동작 is planned by the AI first (「계획 요청」); the former build from the 모형's own poses stays in the
- * 「동작 ▾」 menu. Tests that only need a built motion take it there.
- */
+/** A 기본 동작 built by turning the character's parts (「부위를 돌려 만들기(예전 방식)」). */
 export async function makeFromModel(page: Page): Promise<void> {
   await openSheetSource(page)
-  await page.locator('.ws-crumb-menu').first().click()
-  await page.getByRole('menu', { name: '동작' }).getByRole('menuitem', { name: '모형 자세 그대로 만들기(예전 방식)', exact: true }).click()
+  const next = page.locator('.ws-next')
+  await expect(next).toHaveText(/ 만들기( · AI)?$/)
+  await next.click()
 }
 
-/** W99 k4: 「계획 요청」 → the plan as it came → 「그림 만들기」 → 「받기」: the motion's first drawn cuts. */
-export async function planAndDraw(page: Page, name: string): Promise<void> {
-  await openSheetSource(page)
+/** W166: 「자세 만들기」 → the 기본 동작's poses as they are → 「자세 정하고 그리기」 → 「N컷 받기」: the motion's first drawn cuts. */
+export async function poseAndDraw(page: Page, name: string): Promise<void> {
   const next = page.locator('.ws-next')
-  await expect(next).toHaveText('계획 요청 · AI')
+  await expect(next).toHaveText('자세 만들기')
+  await page.getByRole('textbox', { name: '동작 이름', exact: true }).fill(name)
   await next.click()
-  await expect(page.locator('.ws-crumb-menu').first()).toContainText(name, { timeout: 60_000 })
-  await expect(page.locator('.ws-state')).toHaveText(/^계획 확인 · /, { timeout: 60_000 })
-  await expect(next).toHaveText('그림 만들기 · AI')
-  await next.click()
-  await expect(next).toHaveText('받기', { timeout: 90_000 })
-  await next.click()
+  const pose = page.locator('.motion-pose')
+  await expect(pose).toContainText(`${name} / 자세`)
+  await pose.getByText('▶ 원래 속도').click()
+  const draw = pose.getByRole('button', { name: /자세 정하고 그리기/ })
+  await expect(draw).toBeEnabled({ timeout: 20_000 })
+  await draw.click()
+  const compare = page.locator('.motion-compare')
+  const take = compare.getByRole('button', { name: /^\d+컷 받기$/ })
+  await expect(take).toBeEnabled({ timeout: 90_000 })
+  await take.click()
+  await expect(compare).toHaveCount(0, { timeout: 30_000 })
   await expect(next).toHaveText(/검토 요청/, { timeout: 30_000 })
 }
 
@@ -101,9 +104,8 @@ export async function buildMotionSource(page: Page, clip: string): Promise<void>
   const cleanup = page.getByRole('button', { name: /^✓?자동 정리$/ })
   if (await cleanup.getAttribute('aria-pressed') === 'true') await cleanup.click()
   const next = page.locator('.ws-next')
-  await expect(next).toHaveText(new RegExp(`^(계획 요청|${clip} 만들기) · AI$`))
-  if (await next.innerText() === '계획 요청 · AI') await makeFromModel(page)
-  else await next.click()
+  await expect(next).toHaveText(`${clip} 만들기 · AI`)
+  await next.click()
   await expectMotion(page, clip, 180_000, { timeline: false })
 }
 

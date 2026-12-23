@@ -325,7 +325,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
       <button disabled={busy} onClick={() => request({ type: 'restoreCuts', id: view.id, hash: view.hash })}>등록한 컷 구성으로 되돌리기</button>
     </> : note || (confirmed ? status : whole ? '관절을 끌어 컷마다 자세를 고칩니다 · 오른쪽 모형 시트를 보고 AI가 모든 컷을 새로 그립니다' : '관절을 끌어 컷마다 자세를 고칩니다 · 놓으면 1배 초안이 바뀝니다')}{questions > 0 && ` · 물을 컷 ${questions}`}
       {answer && <details className="mp-answer"><summary>AI 답 ▾</summary><p>{answer}</p></details>}
-      {kept && <p>{kept} 걷기는 바꾸지 않고 지금 그림을 그대로 씁니다.</p>}</div>
+      {kept && <p>{kept} {copy.name}은(는) 바꾸지 않고 지금 그림을 그대로 씁니다.</p>}</div>
     <div className="mp-stage">
       <div className="mp-model" style={{ aspectRatio: box.width / box.height }}>
         <canvas ref={canvas} width={box.width} height={box.height} style={{ transform: chip.flip ? 'scaleX(-1)' : '' }} />

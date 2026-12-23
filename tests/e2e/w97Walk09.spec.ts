@@ -18,10 +18,10 @@ import { exportStageOf } from '../../src/core/stages/kinds'
 import { createMotion, readMotion, recordMotionReview } from '../../src/core/stages/motions'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { seedTouch } from '../fixtures/rigCharacter'
-import { openTaskSend, planAndDraw } from './stageScreen'
+import { openTaskSend, poseAndDraw } from './stageScreen'
 import { lnFixture, tab } from './w74LnFixture'
-import { SWING_PLAN, tallCopy, WALK_PLAN_6 } from './w81AssetFixture'
-import { openSheetSource, currentStage, expectMotion, openStage } from './w82Tabs'
+import { tallCopy } from './w81AssetFixture'
+import { currentStage, expectMotion, openStage } from './w82Tabs'
 import { requirePrereqs } from './prereqs'
 import { gwFile } from '../testPrereqs'
 
@@ -35,7 +35,7 @@ const profile = { schemaVersion: 1, gameId, name: gameName, version: 1, view: 's
 
 test('9. aixel에서 확인하고 게임에 보내기', async ({}, testInfo) => {
   test.setTimeout(240_000)
-  const { fixture, assetId, open, setPlan } = await tallCopy('W97 게임에 보내기')
+  const { fixture, assetId, open } = await tallCopy('W97 게임에 보내기')
   try {
     await writeFile(join(libraryPaths.profiles(fixture.library.root), gameId + '.json'), JSON.stringify(profile))
     const { asset: lamp } = await createKindAsset({ root: fixture.library.root, name: '등불', request: '손에 드는 등불', gameId,
@@ -85,12 +85,8 @@ test('9. aixel에서 확인하고 게임에 보내기', async ({}, testInfo) => 
           if (motion !== '걷기') {
             await page.locator('.ws-crumb-menu').first().click()
             await page.getByRole('menuitemcheckbox', { name: '새 동작 · 공격', exact: true }).click()
-            await openSheetSource(page)
-            await page.getByRole('textbox', { name: '만들 동작 이름' }).fill(motion)
           }
-          // W99 k4: 계획 요청 → 계획 그대로 그림 만들기 → 받기.
-          await setPlan(motion === '걷기' ? WALK_PLAN_6 : SWING_PLAN)
-          await planAndDraw(page, motion)
+          await poseAndDraw(page, motion)
           await expectMotion(page, motion, 90_000)
           await next.click()
           await expect(next).toHaveText(motion + ' 확정', { timeout: 60_000 })
@@ -111,7 +107,7 @@ test('9. aixel에서 확인하고 게임에 보내기', async ({}, testInfo) => 
         }
         await next.click()
         await expect(box).toContainText('걷기 · 1판 · 6컷')
-        await expect(box).toContainText('등불 휘두르기 · 1판 · 4컷')
+        await expect(box).toContainText('등불 휘두르기 · 1판 · 5컷')
         await expect(box).toContainText('옆모습 1장 · 게임에서 왼쪽을 볼 때 좌우 반전')
         await box.getByText(/^받는 곳 ·/).click()
         await expect(box.getByText('옆모습 1장 · 게임에서 왼쪽을 볼 때 좌우 반전')).toBeVisible()
@@ -121,7 +117,7 @@ test('9. aixel에서 확인하고 게임에 보내기', async ({}, testInfo) => 
       await test.step('「옛 기준 동작과 함께 보내기」 → 「동작 먼저 고치기」 또는 「그대로 보내기」', async () => {
         await button('라이브러리').click()
         asset = await openAsset(fixture.library, assetId)
-        await new StageStore<PixelDocument>(asset, '06-parts').commitVersion('human')
+        await new StageStore<PixelDocument>(asset, '04-touch').commitVersion('human')
         await page.reload()
         await tab(page, '내보내기').click()
         const batch = page.locator('.export-card')
@@ -153,7 +149,7 @@ test('9. aixel에서 확인하고 게임에 보내기', async ({}, testInfo) => 
         await shot('02-old-motions')
         await old.getByRole('button', { name: '동작 먼저 고치기' }).click()
         await expect(box).toHaveCount(0)
-        await expect(next).toHaveText('새 기준 고르기')
+        await expect(next).toHaveText('몸 다시 맞추기')
         await showSend()
         await send()
         await expect(old.getByRole('button', { name: '그대로 보내기' })).toBeEnabled()
@@ -167,7 +163,7 @@ test('9. aixel에서 확인하고 게임에 보내기', async ({}, testInfo) => 
         await shot('03-sent')
         const bundle = JSON.parse(await readFile(join(fixture.bundleDir(assetId), 'export.json'), 'utf8'))
         expect(bundle.motions['걷기'].cutIds).toHaveLength(6)
-        expect(bundle.motions['등불 휘두르기'].cutIds).toHaveLength(4)
+        expect(bundle.motions['등불 휘두르기'].cutIds).toHaveLength(5)
         await button('라이브러리').first().click()
         await button('등불').click()
         const legacy = page.locator('.strip-box[title="마무리"]')
@@ -197,6 +193,7 @@ test('9. aixel에서 확인하고 게임에 보내기', async ({}, testInfo) => 
       await test.step('일괄 확인에서 그대로 보내면 옛 기준 동작도 보관함에 남음', async () => {
         await button('라이브러리').first().click()
         asset = await openAsset(fixture.library, assetId)
+        await new StageStore<PixelDocument>(asset, '04-touch').commitVersion('human')
         await new StageStore<PixelDocument>(asset, '06-parts').commitVersion('human')
         await page.reload()
         await tab(page, '내보내기').click()
@@ -206,7 +203,7 @@ test('9. aixel에서 확인하고 게임에 보내기', async ({}, testInfo) => 
         await expect(batch).toContainText('이전 기준으로 확정한 동작 포함')
         const bundle = JSON.parse(await readFile(join(fixture.bundleDir(assetId), 'export.json'), 'utf8'))
         expect(bundle.motions['걷기'].cutIds).toHaveLength(6)
-        expect(bundle.motions['등불 휘두르기'].cutIds).toHaveLength(4)
+        expect(bundle.motions['등불 휘두르기'].cutIds).toHaveLength(5)
       })
 
       await test.step('확정한 걷기를 고친 뒤 목록에서 확인하고, 할 일에서 3번 컷 다시 요청 열기', async () => {
@@ -222,7 +219,8 @@ test('9. aixel에서 확인하고 게임에 보내기', async ({}, testInfo) => 
         await page.reload()
         await tab(page, /^에셋/).click()
         const row = page.getByRole('row').filter({ has: button('톨') })
-        await expect.soft(row.getByRole('cell', { name: /걷기 확정 전/ })).toBeVisible({ timeout: 5_000 })
+        // 손질 판이 더 새것이라 목록은 걷기보다 앞 단계의 할 일을 먼저 말한다.
+        await expect.soft(row).toContainText('앞 판 바뀜', { timeout: 5_000 })
         await shot('04-library-pending-walk')
         await button('톨').first().click()
         await openStage(page, /^손질$/)
@@ -350,7 +348,7 @@ test('9-1. 몸 틀 없이 보내기에서 손질로 돌아가기', async ({}, te
       await expect(page.locator('[data-workspace-touch]')).toBeVisible()
       await expect(page.getByRole('button', { name: '라이브러리', exact: true })).toBeVisible()
     }, 1280)
-    await test.step('몸 틀 없는 동작 계획에서 단계 지도로 손질 열기', async () => {
+    await test.step('몸 틀 없는 동작 자리에서 단계 지도로 손질 열기', async () => {
       const app = await electron.launch({ ...fixture.launch, env: { ...fixture.launch.env,
         AIXEL_OPEN: JSON.stringify({ library: root, assetId: asset.meta.assetId, screen: 'motions' }) } })
       try {
@@ -358,9 +356,10 @@ test('9-1. 몸 틀 없이 보내기에서 손질로 돌아가기', async ({}, te
         await page.setViewportSize({ width: 1280, height: 900 })
         const state = page.locator('.ws-state')
         await expect(state).toHaveText('모형을 먼저 확정하면 AI 초안을 쓸 수 있습니다')
+        // 모형이 없으면 부위를 돌려 만드는 길도 없다.
         await page.locator('.ws-crumb-menu').first().click()
-        await page.getByRole('menu', { name: '동작' }).getByRole('menuitem', { name: '시트 그림으로 만들기', exact: true }).click()
-        await expect(state).toHaveText('모형 없이 AI 계획으로 · 걷기')
+        await expect(page.getByRole('menuitem', { name: '부위를 돌려 만들기(예전 방식)', exact: true })).toHaveCount(0)
+        await page.keyboard.press('Escape')
         await expect(page.getByRole('button', { name: '라이브러리', exact: true })).toBeEnabled()
         const filename = '09-bodyless-motion-map.png'
         await page.screenshot({ path: output ? join(output, filename) : testInfo.outputPath(filename) })

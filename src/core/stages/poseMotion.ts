@@ -24,7 +24,7 @@ import { encodePng } from '../png'
 import { StageStore } from '../stage'
 import { withStageLock } from '../stageLock'
 import { stageAsset } from './character'
-import { drawnReference, latestReference, motionReferenceImage, motionStageId, readMotion, settingsPath, type MotionSettings } from './motions'
+import { drawnReference, latestReference, motionReferenceImage, motionStageId, needsPose, readMotion, settingsPath, type MotionSettings } from './motions'
 import { movedPose, wideOf } from './planCanvas'
 import { planRows, POSE_EDIT, savePlan, sheetLayout } from './plannedMotion'
 import { armReach } from './poseHands'
@@ -237,8 +237,9 @@ async function nameProblem(asset: AssetHandle, copy: PoseCopy, dir?: Direction):
   const taken = Object.entries(asset.meta.motions).find(([other]) => other.toLowerCase() === name.toLowerCase())
   if (taken) {
     if (!dir && copy.legacyStage === taken[1]) return null
-    const { aiPlan } = await readMotion(new StageStore<PixelDocument>(asset, motionStageId(taken[1])))
-    return aiPlan?.pose?.motionId === copy.id ? null : `같은 이름의 동작이 있습니다: ${name}`
+    const settings = await readMotion(new StageStore<PixelDocument>(asset, motionStageId(taken[1])))
+    if (dir && copy.redraws?.includes(dir) && settings.of === copy.name && needsPose(settings)) return null
+    return settings.aiPlan?.pose?.motionId === copy.id ? null : `같은 이름의 동작이 있습니다: ${name}`
   }
   const base = await latestReference(asset)
   const pictures = base ? motionFrames(base.document).map((motion) => motion.name.toLowerCase()) : []
@@ -264,7 +265,9 @@ export async function savePoseMotions(target: Omit<StageTarget, 'stageId'>, sess
     // Nothing is written until every direction is ready.
     for (const { dir, planned: { pose, doc, frames }, source } of made) {
       const name = nameOf(copy, dir)
-      if (asset.meta.motions[name] && asset.meta.motions[name] === copy.legacyStage) asset.meta.motions[name] = randomUUID()
+      // The motion it takes the place of stays in its own stage.
+      const id = asset.meta.motions[name]
+      if (id && (id === copy.legacyStage || needsPose(await readMotion(new StageStore<PixelDocument>(asset, motionStageId(id)))))) asset.meta.motions[name] = randomUUID()
       const stage = new StageStore<PixelDocument>(asset, motionStageId(motionIdFor(asset.meta, name)))
       const before = await exists(settingsPath(stage)) ? await readMotion(stage) : null
       const old = new Map(before?.aiPlan?.cuts.map((cut) => [cut.cutId, cut]))

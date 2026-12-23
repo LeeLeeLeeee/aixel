@@ -21,7 +21,7 @@ import { saveTool, useRunChoice } from '../../common/RunChoice'
 import { CharacterStageFrame } from '../../stage/CharacterStageFrame'
 import { RUN_TOOL_LABELS, type RunView, type RunWorker } from '../../../shared/runs'
 import { MODEL_FIRST, pickRedoStep, TEMPLATE_BUILD } from '../../../shared/motions'
-import { drawingRetries, paintedCutIndex } from './motionDrawing'
+import { paintedCutIndex } from './motionDrawing'
 import type { TodoFocus } from '../../../shared/characterTodos'
 import { useAssetRunsRead } from '../../common/TopBar'
 import { motionConfirmWhy, splitCells } from '../../stage/motionChecks'
@@ -34,7 +34,6 @@ import { isMotionStage, isPictureRigIssue, motionPictureWords } from '../../../s
 import { characterTaskGroups, designTabs, type CharacterTabState } from '../characterTabs'
 import { WorkspaceFrame } from '../WorkspaceFrame'
 import { arrangeChecks, blockCheck } from '../checkList'
-import { waitWords } from '../runWaitWords'
 import type { CharacterNavigation, WorkspaceCheck, WorkspaceCommand, WorkspaceTask } from '../contract'
 import type { TimelineRow } from '../timeline/types'
 import { SendStep } from './SendStep'
@@ -221,7 +220,8 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
   const making = want.kind === 'new' ? want.making : null
   const [dir, setDir] = useState<Direction | null>(making?.dir ?? null)
   const [busy, setBusy] = useState<string | null>(null)
-  const [note, setNoteAt] = useState<{ text: string; at: string; runId?: string } | null>(null)
+  /** `taken`: a result was taken; confirming the motion says more than that. */
+  const [note, setNoteAt] = useState<{ text: string; at: string; runId?: string; taken?: boolean } | null>(null)
   /** Bumped after a confirm or a build so the editor opens the stage again. */
   const [opened, setOpened] = useState(0)
   /** The motion a 「○○ 만들기」 started: opened when its build is done. */
@@ -282,12 +282,13 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
     }, 300)
     return () => { live = false; clearTimeout(timer) }
   }, [root, assetId, motionStage, draft, !!motionRun, poseOpen, polishStage && stageRuns[0]?.decision, polishStage && handStage, motionReads])
-  // An edit step that changes no picture (a planned motion's words, or their undo) reads the view again in place: the
+  // An edit step that changes no picture (a planned motion's words, or their undo) or 「○○ 확정」 reads the view again in place: the
   // screen keeps the view it has meanwhile, so a press in between is not lost. A read that a plan save overtook is
   // dropped (the save brings its own view).
   const planSaves = useRef<() => number | null>(() => 0)
+  const confirmedVersion = selectedMotion?.version ?? null
   useEffect(() => {
-    if (!motionStage || motionRun || historyTop === null) return
+    if (!motionStage || motionRun || (historyTop === null && confirmedVersion === null)) return
     let live = true
     const timer = setTimeout(() => {
       const before = planSaves.current()
@@ -298,7 +299,7 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
       })
     }, 300)
     return () => { live = false; clearTimeout(timer) }
-  }, [historyTop])
+  }, [historyTop, confirmedVersion])
   const motionCutEditor = useRef<MotionCutEditor>(null)
   const draftForCutRequest = (view: MotionView, frameIds: string[]): Promise<string | null> => {
     if (!view.draftHash || view.plan.kind !== 'rig') return Promise.resolve(view.draftHash)
@@ -311,8 +312,8 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
   // ── W81 F2b: the motion's checks, cut requests and their candidates on the work screen ──
   /** 「자동 정리」 (보정) of the cuts the app builds again: on unless the person turns it off. */
   const [cleanup, setCleanup] = useState(making?.cleanup ?? true)
-  /** 「고른 컷만 다시 요청」 being asked on the second line. */
-  const [ask, setAsk] = useState<{ frameIds: string[]; reason?: string; overwrite: boolean; all?: boolean; current?: boolean; followSelection?: boolean } | null>(null)
+  /** 「고른 컷만 다시 요청」 being asked on the second line. `refused`: why the app did not send it. */
+  const [ask, setAsk] = useState<{ frameIds: string[]; reason?: string; refused?: string; overwrite: boolean; all?: boolean; current?: boolean; followSelection?: boolean } | null>(null)
   const [, refreshAskReason] = useState(0)
   const askKey = (frameIds: string[]): string => motionRedoDraftKey(root, assetId, motionStage, frameIds)
   // issues-final 35: the words written before the app started again (read again when 다시 요청 opens after a failure).
@@ -322,7 +323,7 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
   const followRedoSelection = useCallback((frameIds: string[], current: boolean) => {
     setAsk((previous) => previous?.followSelection && (previous.current !== current
       || previous.frameIds.length !== frameIds.length || previous.frameIds.some((id, index) => frameIds[index] !== id))
-      ? { ...previous, frameIds, current } : previous)
+      ? { ...previous, frameIds, current, refused: undefined } : previous)
   }, [])
   /** 「몸 틀」 over a motion cut. */
   const [body, setBody] = useState(false)
@@ -361,8 +362,7 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
   const redoSaveProblem = motionRedoSaveProblem()
   /** W99 k4 리뷰 1: an AI-planned motion made again on a new 기준 paints over the person's painted cuts only when asked. */
   const [rebaseHand, setRebaseHand] = useState(false)
-  const [copy, setCopy] = useState<{ dir: Direction; name: string } | null>(null)
-  useEffect(() => { setCopy(null); setAsk(null); setConfirmReason(''); setRebaseHand(false) }, [motionStage])
+  useEffect(() => { setAsk(null); setConfirmReason(''); setRebaseHand(false) }, [motionStage])
   // W87: 「고른 컷만 다시 요청」 from elsewhere (the editor's 편집 menu, a 할 일) opens here with its cuts asked, once.
   const askedCuts = useRef(false)
   useEffect(() => {
@@ -454,8 +454,8 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
     if (!answer.ok) setNote(answer.error)
   }
   /** 「고른 컷만 다시 요청」 sent from the second line; its candidate comes back over its cut. */
-  const sendRedo = async (frameIds: string[], hand: boolean, reason: string, fillFrom?: string): Promise<void> => {
-    if (!motionTarget || !motion?.draftHash || (!ask && !fillFrom) || busy) return
+  const sendRedo = async (frameIds: string[], hand: boolean, reason: string): Promise<void> => {
+    if (!motionTarget || !motion?.draftHash || !ask || busy) return
     setBusy('다시 요청 보내는 중')
     try {
       const answer = await plan.order.run(async () => {
@@ -464,12 +464,11 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
         const seenDraftHash = motion.aiPlan ? await plan.order.hash() : await draftForCutRequest(motion, frameIds)
         return window.aixelRuns.startRun({
           target: motionTarget, worker: { type: 'cli', choice: runChoice.choice }, seenDraftHash,
-          task: { kind: 'redo', ...(fillFrom && { fillFrom }), redo: { kind: 'cuts', frameIds, reason: turned ? '' : reason.trim(), ...(!fillFrom && ask?.overwrite && hand && { overwriteHand: true }) },
+          task: { kind: 'redo', redo: { kind: 'cuts', frameIds, reason: turned ? '' : reason.trim(), ...(ask.overwrite && hand && { overwriteHand: true }) },
             ...(motion.model && { skipCutCleanup: !cleanup }) }
         })
       })
       if (!answer.ok) throw new Error(answer.error)
-      if (fillFrom) return
       // review-runrace2 9: the request went; words that could not be removed are said so (and tried again).
       await clearMotionRedoDraft(askKey(frameIds)).catch((e: unknown) => {
         throw new Error(`다시 요청은 보냈지만 저장한 글을 지우지 못했습니다(다시 시도 중): ${messageOf(e)}`)
@@ -477,7 +476,9 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
       setAsk(null)
       setNote(`컷 ${motion.frames.flatMap(({ id }, i) => frameIds.includes(id) ? [i + 1] : []).join(', ')} 다시 요청 보냄`)
     } catch (e) {
-      setNote(messageOf(e))
+      const refused = messageOf(e)
+      setAsk((now) => now && { ...now, refused })
+      setNote(refused)
     } finally {
       setBusy(null)
     }
@@ -498,7 +499,7 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
       const notes = ['후보를 받음']
       if (skipped?.changed.length) notes.push(`보낸 뒤 바뀐 컷 ${skipped.changed.join(', ')} 받지 않음`)
       if (skipped?.empty.length) notes.push(`새 그림 없는 컷 ${skipped.empty.join(', ')}`)
-      if (!plan.firstDrawing || notes.length > 1) setNote(notes.join(' · '))
+      if (!plan.firstDrawing || notes.length > 1) setNoteAt({ text: notes.join(' · '), at: placeNow, taken: true })
       void load()
     } catch (e) {
       localStorage.setItem(receiveKey, messageOf(e))
@@ -527,16 +528,14 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
   }
   /** As the old plan form's press: a 기본 동작 is built by the app; a drawn one's pose review goes to the other model. */
   /** With `cuts`: the old screen's 「이어서 만들기」 (the cuts that came back empty or stopped, drawn again). */
-  const startStage = async (view: MotionView, cuts?: string[]): Promise<void> => {
+  const startStage = async (view: MotionView): Promise<void> => {
     if (!motionTarget) return
-    const drawn = view.picture === 'drawn'
     const picked: RunWorker = { type: 'cli', choice: runChoice.choice }
-    const worker: RunWorker = cuts ? picked : view.plan.kind === 'hold' ? { type: 'app', job: 'script', name: '한 장 움직이기' } : view.model?.template ? TEMPLATE_BUILD
-      : drawn && runChoice.choice.tool === 'agy' ? { type: 'cli', choice: { tool: 'codex', model: null, account: null, effort: null } } : picked
+    const worker: RunWorker = view.plan.kind === 'hold' ? { type: 'app', job: 'script', name: '한 장 움직이기' } : view.model?.template ? TEMPLATE_BUILD : picked
     if (worker === picked) saveTool(runChoice.choice.tool)
-    const seenDraftHash = view.aiPlan ? await plan.order.hash() : cuts ? await draftForCutRequest(view, cuts) : view.draftHash
+    const seenDraftHash = view.aiPlan ? await plan.order.hash() : view.draftHash
     const answer = await window.aixelRuns.startRun({ target: motionTarget, worker, seenDraftHash,
-      task: { kind: 'stage', ...(cuts && { drawCuts: { cuts } }), ...(view.model && { skipCutCleanup: !cleanup }), ...(view.aiPlan && rebaseHand && { overwriteHand: true }) } })
+      task: { kind: 'stage', ...(view.model && { skipCutCleanup: !cleanup }), ...(view.aiPlan && rebaseHand && { overwriteHand: true }) } })
     if (!answer.ok) throw new Error(answer.error)
   }
   const cancel = async (runId: string): Promise<void> => {
@@ -784,7 +783,6 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
     root, assetId, list: read?.list ?? null, motions: read?.list.motions ?? [], seed: place?.kind === 'new' ? place.name : '걷기', dir, cleanup,
     busy, buildingName: place?.kind === 'new' && place.name === (building?.name ?? goingNow?.name) ? place.name : null, setBusy, setNote: (text) => setNote(text),
     makeWhy: poseReading ? '자세 읽는 중' : !poseConfirmedNow ? '자세 확정 먼저' : goingNow ? `「${goingNow.name}」 만드는 중` : busy ?? runChoice.why,
-    planWhy: goingNow ? `「${goingNow.name}」 만드는 중` : busy ?? runChoice.why,
     runWorker: () => { saveTool(runChoice.choice.tool); return { type: 'cli', choice: runChoice.choice } },
     onBuilding: (name, resuming) => {
       setBuilding({ name, dir })
@@ -812,26 +810,32 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
       if (!goingNow && building?.name === name) setBuilding(null)
       setPlace({ kind: 'new', name })
     },
-    onPlanned: (stageId) => {
-      if (!stillAtMotionStart(place, selection.current.place, dir, selection.current.dir)) return
-      setSendOpen(false)
-      setDir(null)
-      setPlace({ kind: 'motion', stageId })
-    },
     here: place?.kind === 'new' && !place.resume && !sendOpen && !poses, making,
     reload: load, onOpenDoc: (id, now) => { saveTool(runChoice.choice.tool); onOpenDoc(id, now) }
   })
   const [shorter, setShorter] = useState<{ key: string; keep: string[] } | null>(null)
-  // W99 k4 ②안: an AI-planned motion's plan in the cut row, its state and 「그림 만들기」.
+  /** The poses `made` is drawn from: its own copy, or for an older motion one made from its cuts. */
+  const openPose = (made: MotionSummary, direction = made.direction?.dir): void => {
+    setBusy('자세 여는 중')
+    void window.aixelMotions.pose({ root, assetId }, made.drawnFrom ? { type: 'open', id: made.drawnFrom }
+      : { type: 'migrate', name: made.direction?.of ?? made.name, ...(direction && { dir: direction }) })
+      .then((session) => setPoses({ session, details: false }), (error: unknown) => setNote(messageOf(error)))
+      .finally(() => setBusy(null))
+  }
+  const poseCommand = (made: MotionSummary): WorkspaceCommand => !source?.context && !read?.list.pick?.fit
+    ? { id: 'blocks', label: '모형 맞추기', run: toBlocks, disabledWhy: busy }
+    : { id: 'to-pose', label: '자세 정하기', run: () => openPose(made), disabledWhy: busy }
+  const toPose = selectedMotion?.poseFirst ? poseCommand(selectedMotion) : null
+  // W99 k4 ②안: a planned motion's plan in the cut row, its state and 「그림 만들기」.
   const plan = usePlanWork({
-    target: motionTarget, view: motion?.stageId === motionStage ? motion : null, run: motionRun, last: stageRuns[0] ?? null,
-    // Whether a drawn sheet is kept is known from both: until then nothing is drawn (and paid for) again.
+    target: motionTarget, view: motion?.stageId === motionStage ? motion : null, run: motionRun, pose: toPose,
+    // Whether a drawing waits is known from both: until then nothing is drawn (and paid for) again.
     reading: motion?.stageId !== motionStage ? (motionError?.stageId === motionStage ? motionError.reason : '동작 읽는 중') : runsRead ? null : '실행 기록 읽는 중',
     runsFailed,
     busy, setBusy, setNote: (text) => setNote(text), clearNote: () => setNoteAt(null), workerWhy: runChoice.why,
     worker: () => { saveTool(runChoice.choice.tool); return { type: 'cli', choice: runChoice.choice } },
     onView: takeView, onFrames: () => setOpened((n) => n + 1),
-    onRedraw: busy || motionRun || waitingRun || copy || runChoice.why || motion?.draftHash !== draft ? undefined : (cutId, reason) => {
+    onRedraw: busy || motionRun || waitingRun || toPose || runChoice.why || motion?.draftHash !== draft ? undefined : (cutId, reason) => {
       setSendOpen(false)
       const key = askKey([cutId])
       const previous = motion ? readMotionRedoDraft(key, motion.frames) : undefined
@@ -1034,22 +1038,12 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
       : oldBase?.toBuild.length ? [{ id: 'rebuild-old', label: `동작 ${oldBase.toBuild.length}개를 새 기준으로 만들기`, disabledWhy: busy ?? runChoice.why,
         run: () => void rebuildOld() }] : []),
     ...(oldBase?.rebuild?.stop ? [{ id: 'rebuild-stop', label: `새 기준으로 만들기 멈춤 · ${oldBase.rebuild.stop.split('\n')[0]}`, disabledWhy: oldBase.rebuild.stop, run: () => undefined }] : []),
-    ...(place.kind === 'new' && !continuing && (sheet || (poseConfirmed && list.pick?.fit) || list.pick?.planOnly)
-      ? [{ id: 'sheet-mode', label: sheet ? '자세로 만들기' : '시트 그림으로 만들기', disabledWhy: source?.trying ? '시험 중' : busy,
+    ...(place.kind === 'new' && !continuing && (sheet || (poseConfirmed && list.pick?.fit))
+      ? [{ id: 'sheet-mode', label: sheet ? '자세로 만들기' : '부위를 돌려 만들기(예전 방식)', disabledWhy: source?.trying ? '시험 중' : busy,
         run: () => setSheet(!sheet) }] : []),
-    ...(place.kind === 'new' && !continuing ? [source?.openEditor, source?.buildModel].filter((x): x is WorkspaceCommand => !!x) : [])
+    ...(place.kind === 'new' && !continuing ? [source?.openEditor].filter((x): x is WorkspaceCommand => !!x) : [])
   ]
-  if (motion?.aiPlan && motion.stageId === motionStage && !motion.direction) {
-    const name = motion.name
-    const copy = source?.context?.copies.find(c => c.name === name && c.legacyStage)
-    motionMenu.push({ id: 'migrate', label: '새 과정으로 다시 만들기', disabledWhy: busy,
-      run: async () => {
-        try {
-          const session = await window.aixelMotions.pose({ root, assetId }, copy ? { type: 'open', id: copy.id } : { type: 'migrate', name })
-          setPoses({ session, details: false })
-        } catch (error) { setNote(String(error)) }
-      } })
-  }
+  if (toPose) motionMenu.push(toPose)
   // W117: a walk from before the new look is made again in its own place.
   const oldWalk = pathBase?.rewalk
   const rewalk: WorkspaceCommand | undefined = oldWalk && {
@@ -1064,33 +1058,19 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
   }
   if (rewalk) motionMenu.splice(motions.length, 0, rewalk)
   if (draftMotion) motionMenu.push({ id: 'discard-draft', label: '초안 버리기', disabledWhy: discardWhy, run: () => void discardDraft() })
-  const copyDirection = (dir: Direction, name: string): void => {
-    if (!pathBase) return
-    void motionAct('계획 복사 중', async () => {
-      const stageId = await window.aixelMotions.planDirection({ root, assetId, stageId: pathBase.stageId }, dir, name)
-      setCopy(null)
-      await load()
-      setSendOpen(false)
-      setDir(dir)
-      setPlace({ kind: 'motion', stageId })
-    })
-  }
   const dirMenu: WorkspaceCommand[] = directions.map((d) => {
     const there = pathBase ? motionIn(list, pathBase.name, d.dir) : null
-    const copyPlan = plan.planned && !!pathBase?.version
-    const pending = d.dir !== null && (copyPlan || !!pathJob?.later.includes(d.dir))
+    // A motion drawn from poses gets a missing direction from them too.
+    const posed = d.dir && !there && pathBase && (pathBase.poseFirst || pathBase.drawnFrom) ? d.dir : null
+    const pending = d.dir !== null && (!!pathJob?.later.includes(d.dir))
     const ready = d.dir !== null && pending && directionReady(list, d.dir)
     return {
-      id: d.dir ?? 'base', label: ready && !there ? `${d.label} 이어서 만들기` : d.label, on: d.dir === shownDir,
-      disabledWhy: pathBase && !there ? ready ? (going ? `「${going.name}」 만드는 중` : null)
+      id: d.dir ?? 'base', label: posed ? `${d.label} 자세 정하기` : ready && !there ? `${d.label} 이어서 만들기` : d.label, on: d.dir === shownDir,
+      disabledWhy: posed ? busy : pathBase && !there ? ready ? (going ? `「${going.name}」 만드는 중` : null)
         : pending ? '부위 확정 먼저' : '이 방향 동작 없음' : null,
       run: () => {
         if (there) return openMotion(there.stageId)
-        if (copyPlan && ready && pathBase && d.dir) {
-          const name = `${pathBase.name}-${d.dir}`
-          setCopy({ dir: d.dir, name })
-          return
-        }
+        if (posed && pathBase) return openPose(pathBase, posed)
         setDir(d.dir)
         if (ready && pathBase) {
           setSendOpen(false)
@@ -1274,7 +1254,7 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
   }
   if (poses) return <MotionPoseWork root={root} assetId={assetId} initial={poses.session} initialDetails={poses.details}
     pickAI={runChoice} runs={runs}
-    onPolish={(stageId, error) => { setPoses(null); openMotion(stageId); setNote(error, stageId); void load() }}
+    onPolish={(stageId, error) => { setPoses(null); openMotion(stageId); if (error) setNote(error, stageId); void load() }}
     onDirection={base => { setPoses(null); openStage(base ? PARTS : DIRECTIONS_STAGE) }}
     onBack={() => { setPoses(null); void load() }} />
   if (polishStage?.poseId && motionTarget && handStage !== motionStage && !sendOpen) {
@@ -1288,17 +1268,11 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
       reload={() => { clearReceiveErrors(); candidate.reload() }}
       receiveError={candidate.error || localStorage.getItem(readErrorKey) || localStorage.getItem(receiveKey)} />
   }
-  const drawnFrom = selectedMotion?.drawnFrom
-  const openPose = drawnFrom ? (): void => {
-    setBusy('자세 여는 중')
-    void window.aixelMotions.pose({ root, assetId }, { type: 'open', id: drawnFrom })
-      .then((session) => setPoses({ session, details: false }), (error: unknown) => setNote(messageOf(error)))
-      .finally(() => setBusy(null))
-  } : null
+  const openDrawnPose = selectedMotion?.drawnFrom ? () => openPose(selectedMotion) : null
   const poseSheet = waitingRun && onCanvas !== waitingRun.runId && !candidate.reading && !sendOpen ? candidate.result?.poseSheet : undefined
   if (poseSheet && place.kind === 'motion') {
     return <MotionCompareWork key={waitingRun!.runId} name={selectedMotion?.name ?? '동작'} result={candidate.result!} sheet={poseSheet}
-      view={motion?.stageId === motionStage ? motion : null} busy={busy} onPose={openPose}
+      view={motion?.stageId === motionStage ? motion : null} busy={busy} onPose={openDrawnPose}
       takeWhy={candidate.picks === null ? `겹친 픽셀 ${candidate.picksMissing}개 고르기 먼저 · 그림 위에서 보기` : busy}
       note={localStorage.getItem(receiveKey) ?? (note?.at === motionStage ? note.text : null)}
       onBack={() => setPlace({ kind: 'new', name: selectedMotion?.direction?.of ?? selectedMotion?.name ?? '' })}
@@ -1365,7 +1339,7 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
     const redoWhy = redo ? `「${redo.label}」 컷 재요청 중 · 결과를 받거나 버린 뒤 이어서` : null
     const stopRun: WorkspaceCommand | null = job?.running ? { id: 'stop', label: '그만두기', disabledWhy: busy, run: () => void stopMaking(job.name) } : null
     const takeResult: WorkspaceCommand | null = result ? { id: 'take', label: '받기', run: () => openResult(result), disabledWhy: busy } : null
-    const next: WorkspaceCommand = stopRun ?? takeResult ?? (boundary
+    const next: WorkspaceCommand = stopRun ?? takeResult ?? (left && pathBase?.poseFirst ? poseCommand(pathBase) : boundary
       ? { id: 'replan', label: '다시 계획하고 만들기',
         run: () => { if (replan) void resumeMaking(place.name, { stageId: boundary.stageId, hash: replan.hash, keep }, boundary.dir) },
         disabledWhy: busy ?? (going ? `「${going.name}」 만드는 중` : redoWhy ?? (!canShorten ? '이 방향에서 줄일 수 있는 컷이 없습니다' :
@@ -1559,10 +1533,7 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
     const conflict = conflicts.length ? conflicts[Math.min(handAt, conflicts.length - 1)] : null
     const carried = shownView?.handCarried
     const carriedWords = carried ? [carried.cells ? `손질 ${carried.cells}칸 옮김` : '', carried.lost ? `이전 손질본 ${carried.lost}칸` : ''].filter(Boolean).join(' · ') : ''
-    const rejection = shownView && needsFrames && !mustChoose && !motionRun ? shownView.poseRejected ?? null : null
-    const failedCuts = shownView?.picture === 'drawn' && !needsFrames ? drawingRetries(shownView, runs).cuts : []
-    const retryCuts = shownView?.picture === 'drawn' && !needsFrames
-      ? shownView.frames.filter(({ id, drawn }) => drawn?.state === 'missing' || failedCuts.includes(id)).map(({ id }) => id) : []
+    const rejection = shownView && !toPose && needsFrames && !mustChoose && !motionRun ? shownView.poseRejected ?? null : null
     const pressed = list.pick?.jobs.find((j) => j.running && j.stages.some(({ stageId }) => stageId === motionStage))
     const rescueWhy = motionRun ? '실행 중' : waitingRun ? '받기 또는 버리기 먼저' : pressed ? `「${pressed.name}」 만드는 중`
       : rebuild?.going ? '새 기준으로 만드는 중' : busy ?? null
@@ -1573,18 +1544,15 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
     // W89 a1: the last drawing on what is shown failed or was stopped: said by its word, 「다시 요청」 asks it again.
     const ended = motionRun || waitingRun || !shownView ? null : motionRunEnd(stageRuns, shownView.draftHash, needsFrames)
     const endedTask = ended?.run.task
-    const savedSheet = ended?.run.sheetRunId
     const onCut = (id: string): boolean => !!shownView?.frames.some((f) => f.id === id)
-    const fill = shownView?.aiPlan?.fill
-    const available = fill && 'frameIds' in fill ? fill : null
-    const redrawCuts = available || shownView?.aiPlan?.widen?.blocked ? plan.redraw : savedSheet && !plan.next && endedTask?.kind === 'redo' && endedTask.redo.kind === 'cuts'
-      ? endedTask.redo.frameIds.filter(onCut) : []
+    const redrawCuts = !toPose && shownView?.aiPlan?.widen?.blocked ? plan.redraw : []
     // 리뷰 4–6: a failed AI run is sent again as it was (its cuts, 고른 칸 and layer, 「손질한 컷도」); a stopped one asks
     // the same of its kind: the build, the cuts it drew, or the cut request with its words and 「손질한 컷도」.
     // Once the motion is to be built again (a new 기준), only its build is asked again; cut requests on the old draft are moot.
     const moot = needsFrames && !(endedTask?.kind === 'stage' && !endedTask.drawCuts)
-    const again: WorkspaceCommand | null = !ended || !shownView || !endedTask || moot || (endedTask.kind === 'redo' && endedTask.fillFrom) ? null
-      : (ended.end === 'failed' || savedSheet) && ended.run.worker.type === 'cli' ? { id: 'again', label: savedSheet ? waitWords.button('저장한 시트로 다시 처리') : '다시 요청', disabledWhy: rescueWhy,
+    const again: WorkspaceCommand | null = !ended || !shownView || !endedTask || moot ? null
+      : toPose && (endedTask.kind === 'stage' || endedTask.kind === 'motionPlan' || (endedTask.kind === 'redo' && endedTask.redo.kind === 'cuts')) ? toPose
+      : ended.end === 'failed' && ended.run.worker.type === 'cli' ? { id: 'again', label: '다시 요청', disabledWhy: rescueWhy,
         run: () => void motionAct('다시 요청 보내는 중', async () => {
           const answer = await window.aixelRuns.retryRun(ended.run.runId)
           if (!answer.ok) throw new Error(answer.error)
@@ -1596,8 +1564,6 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
         : endedTask.redo.kind === 'painted' ? { id: 'again', label: '다시 요청', run: () => undefined, disabledWhy: '편집에서 칸을 다시 골라 요청' }
         : null
       : endedTask.kind !== 'stage' ? null
-      : endedTask.drawCuts ? endedTask.drawCuts.cuts.some(onCut) ? { id: 'again', label: '다시 요청', disabledWhy: rescueWhy ?? runChoice.why,
-          run: () => void motionAct('다시 요청 보내는 중', () => startStage(shownView, endedTask.drawCuts!.cuts.filter(onCut))) } : null
       : needsFrames ? { id: 'again', label: '다시 요청', disabledWhy: buildWhy ?? (shownView.plan.kind === 'hold' ? null : runChoice.why),
         run: () => void motionAct('만들기 보내는 중', () => startStage(shownView)) }
       : null
@@ -1654,18 +1620,14 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
       } : noCuts ? plan.overlay : undefined,
       // W87: 고르기 전(새 기준, 손질 겹침)에는 그리기 도구를 끈다.
       ...(conflict || mustChoose || rejection || noCuts ? { tools: [] } : {}),
-      bar: copy ? <>
-        <label>{directions.find((d) => d.dir === copy.dir)?.label} 동작 이름 <input className="ws-input" aria-label="방향 동작 이름" autoFocus value={copy.name}
-          onChange={(e) => setCopy({ ...copy, name: e.currentTarget.value })} /></label>
-        <button type="button" className="ws-btn" disabled={!!busy} onClick={() => setCopy(null)}>그만두기</button>
-      </> : ask ? <>
+      bar: ask ? <>
         <select className="ws-input" aria-label="범위" value={ask.all ? 'all' : 'cuts'}
           onChange={(e) => setAsk({ ...ask, all: e.currentTarget.value === 'all' })}>
           <option value="cuts">{ask.current ? '현재 컷' : '고른 컷'} {cutWords(ask.frameIds)}</option>
           <option value="all">모든 컷</option>
         </select>
         {/* 리뷰 4: a turned motion's cuts are built again from its plan; the request takes no words there (as the old screen). */}
-        {turnedMotion ? <span className="wa-bar-text">계획대로 다시 지음 · 요청 글 없음</span>
+        {toPose ? null : turnedMotion ? <span className="wa-bar-text">계획대로 다시 지음 · 요청 글 없음</span>
           : <div className="wa-redo-reason">
             <textarea className="ws-input" aria-label="고칠 곳과 이유" placeholder={(fresh ?? motion)?.plan.kind === 'rig' ? '고칠 곳과 이유 (선택)' : '고칠 곳과 이유'} autoFocus
               disabled={!fresh || !sentCuts.length} value={askReason} onChange={(e) => {
@@ -1710,10 +1672,8 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
         {handToggle}
         {keepButton}
       </> : <>
-        {openPose && <button type="button" className="ws-btn" disabled={!!rescueWhy} title={rescueWhy ?? undefined} onClick={openPose}>자세</button>}
+        {openDrawnPose && <button type="button" className="ws-btn" disabled={!!rescueWhy} title={rescueWhy ?? undefined} onClick={openDrawnPose}>자세</button>}
         {plan.bar}
-        {savedSheet && plan.next && <button type="button" className="ws-btn" disabled={!!plan.next.disabledWhy}
-          title={plan.next.disabledWhy ?? undefined} onClick={plan.next.run}>{plan.next.id === 'read-runs' ? plan.next.label : '그림 새로 만들기'}</button>}
         {redrawCuts.length > 0 && <button type="button" className="ws-btn" disabled={!!(rescueWhy ?? runChoice.why)}
           title={rescueWhy ?? runChoice.why ?? undefined} onClick={() => setAsk({ frameIds: redrawCuts, overwrite: false })}>
           다시 그리기 · {redrawCuts.length}컷</button>}
@@ -1725,26 +1685,31 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
     }
     live = !sendOpen && (!!ask || !!motionRun || !!waitingRun)
     if (sendOpen) slots.next = sendNext
-    else if (copy) slots.next = { id: 'copy-plan', label: '확정한 계획 복사', disabledWhy: busy ?? (copy.name.trim() ? null : '이름 먼저'),
-      run: () => copyDirection(copy.dir, copy.name) }
-    else if (ask) {
+    else if (ask && toPose) {
+      slots.next = toPose
+      slots.state = '자세를 정해야 다시 그림'
+    } else if (ask) {
       slots.next = { id: 'ask', label: `다시 요청 · ${sentCuts.length}컷`, run: () => void sendRedo(sentCuts, handCuts.length > 0, askReason), disabledWhy: askWhy }
       slots.state = `${askLabel} ${cutWords(askedCuts)}`
       if (redoRules && 'error' in redoRules) slots.note = redoRules.error
+      if (ask.refused) {
+        slots.note = ask.refused
+        slots.noteKey = `ask:${ask.refused}`
+      }
     } else if (motionRun) {
       const words = reconnectingWords(motionRun) ?? (motionRun.state === 'queued' ? 'AI 대기 중' : motionRun.task.kind === 'check' ? (motionRun.worker.type === 'app' ? '동작 검사 중' : '그림 검토 중')
-        : motionRun.task.kind === 'redo' ? motionRun.task.fillFrom ? available?.resize ? '크기 맞추는 중' : '빈 컷 채우는 중' : '컷 그리는 중' : 'AI 실행 중')
+        : motionRun.task.kind === 'redo' ? '컷 그리는 중' : 'AI 실행 중')
       slots.next = mapped ? rebuild?.going ? stopRebuild : {
         id: 'stop', label: mapWords.stop, disabledWhy: motionRun.stopping ? mapWords.stopping : busy,
         run: () => void (pressed ? stopMaking(pressed.name) : cancel(motionRun.runId))
       } : plan.next ?? (motionRun.task.kind === 'redo' ? { id: 'take', label: '받기', run: () => undefined, disabledWhy: words }
         : { id: 'review', label: '검토 요청', ai: reviewChoice, aiTask: 'check', run: () => undefined, disabledWhy: words })
-      slots.state = motionRun.task.kind === 'redo' && motionRun.task.fillFrom ? words : reconnectingWords(motionRun) ?? plan.state ?? words
+      slots.state = reconnectingWords(motionRun) ?? plan.state ?? words
     } else if (waitingRun) {
       slots.next = { id: 'take', label: '받기', run: () => void take(), disabledWhy: takeWhy }
       const fitWarnings = result?.drawnFitWarnings ?? []
       slots.state = RUN_END_WORDS[fitWarnings.length ? 'checkStopped' : 'waiting']
-      slots.note = result?.floorWarnings?.length ? result.floorWarnings.join(' / ') : fitWarnings.length ? fitWarnings.join(' / ') : result?.overlaps.length ? `겹친 픽셀 ${result.overlaps.length}` : resultWords ? `후보 · 컷 ${resultWords} 겹쳐 봄` : null
+      slots.note = result?.warnings?.length ? result.warnings.join(' / ') : fitWarnings.length ? fitWarnings.join(' / ') : result?.overlaps.length ? `겹친 픽셀 ${result.overlaps.length}` : resultWords ? `후보 · 컷 ${resultWords} 겹쳐 봄` : null
       const readError = candidate.error || localStorage.getItem(readErrorKey)
       const receiveError = readError || localStorage.getItem(receiveKey)
       if (receiveError) {
@@ -1768,6 +1733,10 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
       slots.next = { id: 'hand', label: '고른 대로 정하기', disabledWhy: rescueWhy,
         run: () => void motionAct('손질 정하는 중', () => window.aixelMotions.chooseHand(motionTarget!, conflicts.filter(({ shapeId }) => !handNew[shapeId]).map(({ shapeId }) => shapeId))) }
       slots.state = carriedWords || `손질 겹침 ${conflicts.length}`
+    } else if (toPose && (needsFrames || noCuts || plan.redraw.length || shownView?.frames.some(({ drawn }) => drawn?.state === 'missing'))) {
+      slots.next = toPose
+      slots.state = noCuts ? '자세 정하기 전' : needsFrames ? '새 기준으로 다시 그리기 전' : plan.state ?? '빈 컷 있음'
+      slots.note = noCuts ? null : '자세를 정한 뒤 다시 그립니다. 그때까지 지금 컷은 그대로 있습니다.'
     } else if (mustChoose) {
       slots.next = { id: 'rebase', label: '새 기준 고르기', disabledWhy: rescueWhy, run: rebase }
       slots.state = upstream.needsSourceChoice ? '기준 그림 선택 필요' : `현재 기준 ${upstream.sourceVersion}판`
@@ -1777,10 +1746,10 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
       slots.state = RUN_END_WORDS.checkStopped
       slots.note = `${RUN_TOOL_LABELS[rejection.tool]} 자세 검토 거절 · ${rejection.note}`
       slots.noteKey = `refused:${rejection.runId}`
-    } else if (plan.planned && ended && (ended.end === 'failed' || savedSheet) && again) {
+    } else if (plan.planned && ended?.end === 'failed' && again) {
       live = true
-      slots.next = savedSheet ? again : plan.next ?? again
-      slots.state = ended.end === 'canceled' ? '받기 취소' : savedSheet ? '받기 실패' : '그림 만들기 실패'
+      slots.next = plan.next ?? again
+      slots.state = '그림 만들기 실패'
       slots.note = note?.runId === ended.run.runId ? note.text : ended.run.failure?.detail || runEndWhy(ended.run)
       slots.noteKey = ended.run.runId
     } else if (plan.next && !fresh?.draftHash) {
@@ -1801,32 +1770,16 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
     } else if (noCuts) {
       slots.next = { id: 'build', label: '동작 만들기', run: () => undefined, disabledWhy: '동작 읽는 중' }
     } else if (shownView?.aiPlan?.widen?.blocked) {
-      // W137: before 「빈 컷 채우기」 and 「다시 그리기」, which would meet the same narrow canvas.
+      // W137: before 「다시 그리기」, which would meet the same narrow canvas.
       const { wide, by } = shownView.aiPlan.widen
       slots.next = { id: 'widen', label: `캔버스 넓히기 · 양쪽 ${by}칸`, disabledWhy: rescueWhy,
         run: () => void motionAct('캔버스 넓히는 중', () => window.aixelMotions.widenPlan(motionTarget!, wide)) }
       slots.state = '캔버스보다 넓은 컷'
-      slots.note = '이 동작의 캔버스만 넓힙니다. 몸과 발의 위치는 그대로입니다. 넓힌 뒤 저장한 시트로 빈 컷을 채울 수 있습니다.'
-    } else if (available?.resize) {
-      slots.next = { id: 'fill', label: waitWords.button(`저장한 시트로 다시 처리 · ${available.frameIds.length}컷`), disabledWhy: rescueWhy ?? runChoice.why,
-        run: () => void sendRedo(available.frameIds, false, '', available.runId) }
-      slots.state = `크기가 다른 컷 ${cutWords(available.frameIds)}번`
-      slots.note = [endedTask?.kind === 'redo' && endedTask.fillFrom && ended?.end === 'failed' && ended.run.failure?.detail,
-        `${cutWords(available.frameIds)}번만 이웃 컷 크기에 맞춥니다. 새 그림을 만들지 않고 얼굴·손만 AI로 손질합니다.`].filter(Boolean).join(' · ')
+      slots.note = '이 동작의 캔버스만 넓힙니다. 몸과 발의 위치는 그대로입니다. 넓힌 뒤 빈 컷을 다시 그립니다.'
     } else if (plan.redraw.length && shownView) {
-      const failed = endedTask?.kind === 'redo' && endedTask.fillFrom && ended?.end === 'failed' ? ended.run.failure?.detail : null
-      if (fill && 'reason' in fill) slots.note = fill.reason
-      if (available) slots.note = [failed, available.unverifiedRegions && '이전 기록이라 부위 변경 여부를 확인할 수 없습니다.',
-        `${cutWords(available.frameIds)}번만 채웁니다. 받은 ${available.kept}컷은 그대로 둡니다. 새 그림을 만들지 않고 얼굴·손만 AI로 손질합니다.`].filter(Boolean).join(' · ')
-      slots.next = available ? { id: 'fill', label: waitWords.button(`저장한 시트로 빈 컷 채우기 · ${available.frameIds.length}컷`), disabledWhy: rescueWhy ?? runChoice.why,
-        run: () => void sendRedo(available.frameIds, false, '', available.runId) }
-        : { id: 'redraw', label: `다시 그리기 · ${plan.redraw.length}컷`, disabledWhy: rescueWhy ?? runChoice.why,
+      slots.next = { id: 'redraw', label: `다시 그리기 · ${plan.redraw.length}컷`, disabledWhy: rescueWhy ?? runChoice.why,
         run: () => setAsk({ frameIds: plan.redraw, overwrite: false }) }
-      slots.state = available ? `빈 컷 ${cutWords(available.frameIds)}번` : plan.state
-    } else if (retryCuts.length && shownView) {
-      slots.next = { id: 'retry', label: `이어서 만들기 · ${retryCuts.length}컷`, disabledWhy: rescueWhy ?? runChoice.why,
-        run: () => void motionAct('이어서 만드는 중', () => startStage(shownView, retryCuts)) }
-      slots.state = `빈 컷 ${retryCuts.length}`
+      slots.state = plan.state
     } else if (why && /검토/.test(why)) {
       slots.next = { id: 'review', label: '검토 요청', ai: reviewChoice, aiTask: 'check', run: () => void review(), disabledWhy: busy ?? reviewChoice.why }
       slots.state = lastFailure ? `그림 검토 실패 · ${lastFailure}` : why
@@ -1845,8 +1798,8 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
       state: '손질한 컷은 선택해야 다시 다듬습니다.'
     }
   }
-  if (slots.next && ['make', 'replan', 'resume', 'ask', 'draw', 'plan-again', 'rereview', 'retry'].includes(slots.next.id)) {
-    const aiTask = slots.next.aiTask ?? (slots.next.id === 'ask' ? 'redo' : slots.next.id === 'plan-again' ? 'motionPlan' : 'stage')
+  if (slots.next && ['make', 'replan', 'resume', 'ask', 'draw', 'rereview'].includes(slots.next.id)) {
+    const aiTask = slots.next.aiTask ?? (slots.next.id === 'ask' ? 'redo' : 'stage')
     const generations = aiTask === 'redo' || aiTask === 'stage' ? plan.generationLimit : undefined
     slots.next = { ...slots.next, ai: runChoice, aiTask, generations }
   }
@@ -1863,7 +1816,7 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
     }
   }
   if (place.kind === 'new') slots.side = sendBox
-  if (note && note.at === placeKey(place) && !live) slots.state = note.text
+  if (note && note.at === placeKey(place) && !live && !(note.taken && motion?.confirmedSame)) slots.state = note.text
   if (slots.next?.id === 'read-runs') slots.state = plan.state
   if (plan.saveError) slots.state = plan.saveError
   if (motionFailed) {

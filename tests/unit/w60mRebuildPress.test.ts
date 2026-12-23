@@ -18,7 +18,7 @@ vi.mock('../../src/core/stages/motionPick', () => ({}))
 vi.mock('../../src/core/stages/motionRuns', () => ({}))
 vi.mock('../../src/main/motionPick', async (original) => ({
   ...await original<typeof import('../../src/main/motionPick')>(),
-  startPoseNote: vi.fn(async () => undefined), buildDrawnMotion: vi.fn()
+  startPoseNote: vi.fn(async () => undefined)
 }))
 vi.mock('../../src/main/runner/service', () => ({
   runService: () => ({
@@ -37,9 +37,8 @@ vi.mock('../../src/main/runner/service', () => ({
   })
 }))
 
+const { rebaseAnyMotion } = await import('../../src/core/stages/modelMotion')
 const { rebuildOldMotions, rebuildState, stopRebuild } = await import('../../src/main/motionRebuild')
-
-const { buildDrawnMotion } = await import('../../src/main/motionPick')
 
 const target = { root: '/lib', assetId: 'a1' }
 const view = { selectedSourceVersion: 2, latestSourceVersion: 2, sourceVersion: 1, draftHash: 'h', plan: { kind: 'hold' }, model: null }
@@ -63,24 +62,11 @@ beforeEach(() => {
 })
 
 describe('W60m 리뷰 고침: 옛 기준 동작 한꺼번에 다시 짓기', () => {
-  it('다시 짓기의 자세 검토와 컷 그리기가 시작 시각을 공유한다', async () => {
-    const drawn = { ...view, picture: 'drawn', frames: [] }
-    motions.open.set('m-a', () => drawn)
-    vi.mocked(buildDrawnMotion).mockImplementationOnce(async (stage) => {
-      const worker = { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: null } }
-      runs.active.set(stage.stageId, { state: 'running', task: { kind: 'stage' }, worker, startedAt: '2026-12-14T01:00:01Z' })
-      const review = rebuildState(target)?.progress
-      runs.active.set(stage.stageId, { state: 'running', task: { kind: 'stage', drawCuts: { cuts: ['c1'] } }, worker, startedAt: '2026-12-14T01:08:00Z' })
-      const draw = rebuildState(target)?.progress
-      runs.active.delete(stage.stageId)
-      expect(review).toMatchObject({ stageId: 'm-a', name: '걷기', phase: '자세 검토 중(Codex)' })
-      expect(draw).toMatchObject({ stageId: 'm-a', name: '걷기', phase: '컷 그리는 중(Codex)' })
-      expect(draw?.startedAt).toBe(review?.startedAt)
-      expect(review?.startedAt).toBeDefined()
-      return null
-    })
-    expect(await press()).toBeNull()
-    expect(rebuildState(target)?.progress).toBeUndefined()
+  it('자세 없이 그린 동작은 새 기준으로 옮기지 않고 자세를 먼저 정하라고 알린다', async () => {
+    motions.open.set('m-a', () => ({ ...view, picture: 'drawn', frames: [] }))
+    expect(await press()).toContain('걷기 · 자세를 먼저 정해야 그릴 수 있습니다')
+    expect(runs.started).toEqual(['m-b'])
+    expect(vi.mocked(rebaseAnyMotion)).not.toHaveBeenCalled()
   })
 
   it('첫 실행을 취소하면 다음 동작은 시작하지 않는다', async () => {

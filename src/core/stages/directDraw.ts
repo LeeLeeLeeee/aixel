@@ -10,6 +10,7 @@ import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
 import { z } from 'zod'
 import type { PlanCheck } from '../../shared/motionPlan'
+import type { RunWorker } from '../../shared/runs'
 import type { AssetHandle } from '../asset'
 import { writeJsonAtomic } from '../fsx'
 import type { PixelDocument } from '../methods/pixel/document'
@@ -17,6 +18,7 @@ import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
 import { resize } from '../methods/paint/runPixels'
 import { opaqueBox } from '../../shared/mannequinHandles'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel, type Rgba } from '../png'
+import { fill, lookCommand } from './drawCode'
 import { findMotions, sameSource, type MotionSettings } from './motions'
 import { celKey, PLAN_RESULT_TEXT, type PlanCheckFile } from './plannedMotion'
 import type { CutArea, Edges } from './poseSheet'
@@ -140,6 +142,36 @@ export async function writeOutfits(folder: string, base: Rgba, cuts: readonly Rg
   return { files, words: `옷차림도 봅니다. ${lines.join(' / ')}.
 이 그림들에서는 세 가지만 찾으세요. 기준 그림에 없던 물건이나 장식이 생긴 것, 기준 그림에 있던 것이 사라진 것(몸이나 팔에 가려진 것은 빼고), 옷이나 신발의 모양이 바뀐 것. 자세가 달라 접히거나 날리는 것은 바뀐 것이 아닙니다.
 찾은 것은 컷마다 issues에 kind "features"로 적고 무엇이 어떻게 다른지 note에 씁니다. 이것 때문에 requested와 natural을 false로 하지 않습니다. 고칠지는 사람이 정합니다.` }
+}
+
+/**
+ * The request of a motion painted cell by cell: its files in the run folder, its words and the one look at what is off.
+ * `told`: what a motion with poses and one without say differently in `motion-direct.md`.
+ */
+export async function directRequest(tools: { resourceRoot: string; pythonPath: string; worker: RunWorker }, folder: string, job: DirectJob, words: Record<string, string>,
+  { given, ...told }: { given: string[] } & Record<'name' | 'view' | 'face' | 'carried' | 'halves' | 'motion' | 'poseGiven' | 'poseRule' | 'floor' | 'cuts', string>, more: string[]) {
+  const { zoom, box } = (await writeDirectJob(folder, job))!
+  const command = lookCommand(tools, folder, 'direct_look', tools.worker)
+  const range = ({ left, right, top, bottom }: Edges): string => `x ${left}~${right}, y ${top}~${bottom}`
+  const { base, head } = job
+  const values = {
+    ...told, count: String(job.cuts.length), width: String(base.width), height: String(base.height), zoom: String(zoom), poseZoom: String(job.poseZoom),
+    left: String(box.left), right: String(box.right), top: String(box.top), bottom: String(box.bottom),
+    given: given.filter(Boolean).map((line) => `${line}\n`).join(''),
+    look: command.map((word) => `"${word}"`).join(' '), files: job.cuts.map(({ number }) => `out/cut-${number}.png`).join(', '),
+    head: head ? `${fill(words['머리'], { headWidth: String(head.right - head.left), headHeight: String(head.bottom - head.top) })} ` : '',
+    areas: job.cuts.map(({ number, area: { aim, limit } }) => `${number}컷: 목표 ${range(aim)} · 한계 ${range(limit)}`).join('\n')
+  }
+  const prompt = [fill(words['본문'], { ...values, poseGiven: fill(told.poseGiven, values) }), ...more].filter(Boolean).join('\n')
+  await writeFile(join(folder, 'prompt.txt'), prompt)
+  return {
+    prompt, direct: true as const, write: true, command,
+    images: tools.worker.type === 'cli' && tools.worker.choice.tool === 'codex' ? [join(folder, 'base-big.png')] : undefined,
+    async followUp() {
+      const wrong = wrongLines(await measureDirect(folder, job, { path: tools.pythonPath, root: tools.resourceRoot }))
+      return wrong ? fill(words['고쳐 그리기'], { wrong }) : null
+    }
+  }
 }
 
 const headSizes = z.array(z.object({ scale: z.number(), tilt: z.number(), match: z.number(), top: z.number() }).nullable())

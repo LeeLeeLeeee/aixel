@@ -1,15 +1,19 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFile, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { openAsset, saveAssetMeta } from '../../src/core/asset'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { decodePng, encodePng, type Rgba } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { DIRECTIONS_STAGE } from '../../src/shared/rig'
-import { readMotion } from '../../src/core/stages/motions'
-import { planChecks, readPlanChecks } from '../../src/core/stages/plannedMotion'
-import { openTaskMotion, planAndDraw } from './stageScreen'
+import { readMotion, settingsPath } from '../../src/core/stages/motions'
+import { celKey, PLAN_RESULT_TEXT, planChecks, planChecksPath } from '../../src/core/stages/plannedMotion'
+import { openTaskMotion } from './stageScreen'
+import type { MannequinFit } from '../../src/shared/mannequin'
+import type { AiPlanCut } from '../../src/shared/motionPlan'
+import { oldPlan } from '../fixtures/oldPlan'
 import { tallCopy } from './w81AssetFixture'
-import { expectMotion, expectNewMotion } from './w82Tabs'
+import { expectMotion } from './w82Tabs'
 import { requirePrereqs } from './prereqs'
 
 requirePrereqs('onboarding')
@@ -19,37 +23,44 @@ async function pick(page: Page) {
   await page.getByRole('row').filter({ has: page.getByRole('button', { name: '톨', exact: true }) }).getByRole('button', { name: '톨', exact: true }).click()
 }
 
+/** `image` with every painted pixel in the nearest colour of `palette`. */
+function inPalette(image: Rgba, palette: readonly string[]): Rgba {
+  const colors = palette.map((color) => [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16)))
+  const far = (color: number[], at: number) => color.reduce((sum, value, i) => sum + (value - image.data[at + i]) ** 2, 0)
+  for (let at = 0; at < image.data.length; at += 4) {
+    if (image.data[at + 3]) image.data.set(colors.reduce((best, color) => far(color, at) < far(best, at) ? color : best), at)
+  }
+  return image
+}
+
 test('걷기 검사에서 접점 알림을 대체하고 해당 컷만 다시 요청할 수 있다', async () => {
   test.setTimeout(150_000)
-  const { fixture, assetId, open, setPlan } = await tallCopy('W100 디딤발')
+  const { fixture, assetId, open } = await tallCopy('W100 디딤발')
   const source = 'tests/fixtures/w100-walk'
-  const shoe = (x: number, y: number, width: number, height: number) => ({
-    id: 'foot-' + x, part: 'foot', box: { x: x / 64, y: y / 64, width: width / 64, height: height / 64 }
-  })
-  const fourth = resolve(source, 'A3-final-4.png')
-  await writeFile(join(fixture.library.root, '..', 'bin', 'mock-cuts.json'), JSON.stringify({
-    3: { path: fourth, regions: [shoe(27, 55, 8, 5), shoe(36, 55, 8, 5)] },
-    4: { path: fourth, regions: [shoe(36, 55, 8, 5)] },
-    7: { path: resolve(source, 'A3-final-7.png'), regions: [shoe(25, 57, 8, 3), shoe(33, 58, 10, 6)] }
-  }))
-  await setPlan({ cuts: JSON.parse(await readFile(join(source, 'A3-plan.json'), 'utf8')) })
-  await open(async page => {
-    await pick(page)
-    await expectNewMotion(page, 15_000)
-    await planAndDraw(page, '걷기')
-  })
-
+  const cuts = (JSON.parse(await readFile(join(source, 'A3-plan.json'), 'utf8')) as Omit<AiPlanCut, 'cutId'>[])
+    .map((cut, i): AiPlanCut => ({ ...cut, cutId: `p00000${i + 1}` }))
+  const { stage } = await oldPlan(fixture.library, assetId, { name: '걷기', cuts, loop: true })
   const asset = await openAsset(fixture.library, assetId)
-  const stage = new StageStore<PixelDocument>(asset, 'motion-' + asset.meta.motions['걷기'])
+  // Cuts 4 and 7 stand on the other foot; the rest is the 기준 그림. The motion has its poses, so its cuts can be drawn again.
+  const seeded = structuredClone((await stage.readDraft()).document)
+  const layer = seeded.layers.find((l) => l.kind === 'pixel')!
+  for (const [n, file] of [[3, 'A3-final-4.png'], [4, 'A3-final-4.png'], [7, 'A3-final-7.png']] as const) {
+    layer.cels[cuts[n - 1].cutId] = { image: await asset.blobs.put(encodePng(inPalette(decodePng(await readFile(join(source, file))), seeded.palette)), 'png'), x: 0, y: 0, z: 0 }
+  }
+  await stage.replaceDraft(seeded, 'human', { inputs: (await stage.readDraft()).origin!.inputs, startedFrom: null }, await stage.readDraft())
   const draft = await stage.readDraft()
   const settings = await readMotion(stage)
   expect(settings.dir).toBeUndefined()
-  const checks = await readPlanChecks(stage)
   const ids = draft.document.frames.map(frame => frame.id)
-  expect(checks[ids[3]].feet).toHaveLength(1)
-  expect(checks[ids[6]].feet).toHaveLength(2)
-  expect(checks[ids[6]].footY).toBe(62)
-  expect(checks[ids[3]].items.some(item => item.text.startsWith('발 접점'))).toBe(true)
+  const feet = { 3: [{ x: 31, y: 59 }, { x: 40, y: 59 }], 4: [{ x: 40, y: 59 }], 7: [{ x: 29, y: 59 }, { x: 38, y: 62 }] }
+  await writeFile(planChecksPath(stage), JSON.stringify(Object.fromEntries(Object.entries(feet).map(([n, found]) => {
+    const cutId = ids[Number(n) - 1]
+    const footY = Math.max(...found.map(({ y }) => y))
+    return [cutId, { image: celKey(draft.document, cutId), footY, feet: found,
+      items: footY === 62 ? [] : [{ cutId, level: 'note', text: PLAN_RESULT_TEXT.foot(62 - footY) }] }]
+  }))))
+  settings.aiPlan!.pose = { motionId: 'pose', version: 1, amount: 1, support: {}, floor: 62, fit: {} as MannequinFit }
+  await writeFile(settingsPath(stage), JSON.stringify(settings))
   // The original model faces east. A diagonal base also has no reliable left/right order.
   const inspect = () => planChecks(asset, stage, settings, draft, [])
   expect((await inspect()).filter(item => item.redrawReason)).toHaveLength(0)

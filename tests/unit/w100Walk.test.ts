@@ -3,7 +3,12 @@ import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { blankImage, decodePng } from '../../src/core/png'
 import type { AiPlanCut } from '../../src/shared/motionPlan'
-import { drawnSupport, oppositeSupport, turnedWalk, walkMask, walkMetrics, walkName, walkNotes } from '../../src/core/stages/walkChecks'
+import { drawnSupport, turnedWalk, walkMask, walkMetrics, walkName, walkNotes } from '../../src/core/stages/walkChecks'
+
+function oppositeSupport(...args: Parameters<typeof drawnSupport>): { raised: number; standing: number } | null {
+  const drawn = drawnSupport(...args)
+  return drawn?.opposite ? { raised: drawn.raised, standing: drawn.standing } : null
+}
 
 it('걷기만 검사하고 알파 128 미만의 빈 컷을 건너뛴다', () => {
   expect(['사람형 걷기', '걸음', 'Walk', '뛰기', '대기'].map(name => walkName.test(name))).toEqual([true, true, true, false, false])

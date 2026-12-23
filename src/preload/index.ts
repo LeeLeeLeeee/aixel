@@ -275,9 +275,6 @@ import type { StageTarget } from '../shared/stages'
 const motionsApi: AixelMotionsApi = {
   redoRules: readRuleFile(resolve(__dirname, '../..'), 'motionRedoReason.json', '다시 요청 분류 규칙'),
   planRules: readRuleFile(resolve(__dirname, '../..'), 'motionPlan.json', '동작 계획 규칙'),
-  planMotion: (target, request, worker) => ipcRenderer.invoke(MOTIONS_IPC.planMotion, target, request, worker),
-  requestPlan: (target, worker) => ipcRenderer.invoke(MOTIONS_IPC.requestPlan, target, worker),
-  planDirection: (target, dir, name) => ipcRenderer.invoke(MOTIONS_IPC.planDirection, target, dir, name),
   editPlan: (target, cuts) => ipcRenderer.invoke(MOTIONS_IPC.editPlan, target, cuts),
   widenPlan: (target, wide) => ipcRenderer.invoke(MOTIONS_IPC.widenPlan, target, wide),
   actions: (root) => ipcRenderer.invoke(MOTIONS_IPC.actions, root),
@@ -324,7 +321,6 @@ const motionsApi: AixelMotionsApi = {
   readRedoDrafts: (target) => ipcRenderer.invoke(MOTIONS_IPC.readRedoDrafts, target),
   saveRedoDraft: (target, key, draft, base, by) => ipcRenderer.invoke(MOTIONS_IPC.saveRedoDraft, target, key, draft, base, by),
   stopPick: (target, name) => ipcRenderer.invoke(MOTIONS_IPC.stopPick, target, name),
-  switchPicture: (target, hash) => ipcRenderer.invoke(MOTIONS_IPC.switchPicture, target, hash),
   tryCut: (target, doc, cut, dir, skipCutCleanup) => ipcRenderer.invoke(MOTIONS_IPC.tryCut, target, doc, cut, dir, skipCutCleanup),
   keyEdit: (target, doc, defaultId) => ipcRenderer.invoke(MOTIONS_IPC.keyEdit, target, doc, defaultId),
   setGoal: (target, goal) => ipcRenderer.invoke(MOTIONS_IPC.setGoal, target, goal),

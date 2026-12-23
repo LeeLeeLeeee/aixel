@@ -73,7 +73,7 @@ export async function poseContext(asset: AssetHandle, id?: string): Promise<Pose
   // The walk that was made again keeps its back view with the old copy, and the new copy has the rest.
   const newer = copy && look.copies.find(c => c !== copy && replacesWalk(c) && c.version && c.name === copy.name)
   const keeps = (dir: Direction) => !!copy && !!asset.meta.motions[dir === base ? copy.name : `${copy.name}-${dir}`] &&
-    (replacesWalk(copy) ? !NEW_WALK_DIRECTIONS.includes(dir) : !!newer)
+    (replacesWalk(copy) ? !NEW_WALK_DIRECTIONS.includes(dir) : !!newer || (!!copy.legacyStage && dir !== base && !copy.redraws?.includes(dir)))
   const directions = await Promise.all(dirs.map(async ({ dir, flip }, i) => {
     const source = !flip && (!i || asset.meta.directionParts?.includes(dir)) && await latestReference(asset, 'rig', i ? dir : undefined)
     const rigFit = i && source ? (await characterModel(asset, source)).fit : undefined
@@ -119,7 +119,7 @@ async function createCopy(asset: AssetHandle, action: Extract<PoseAction, { type
   const legacyStage = action.type === 'migrate' ? asset.meta.motions[action.name] : undefined
   const sheet = legacyStage ? new StageStore<PixelDocument>(asset, motionStageId(legacyStage)) : undefined
   const legacy = sheet && await readMotion(sheet)
-  if (action.type === 'migrate' && !legacy?.aiPlan?.cuts.length) throw new Error('가져올 계획이 없습니다.')
+  if (action.type === 'migrate' && !legacy) throw new Error('기준 방향 동작이 없습니다.')
   const name = input.name.trim().normalize('NFC')
   if (motionFileNameBad(name)) throw new Error('PNG 파일 이름으로 쓸 수 있는 동작 이름을 입력해 주세요.')
   const { fit, directions, weapon, held } = await poseContext(asset)
@@ -138,7 +138,10 @@ async function createCopy(asset: AssetHandle, action: Extract<PoseAction, { type
     cuts: ['c1', 'c2'].map(id => ({ id, label: '', ms: 100 })),
     keys: { c1: { pose: {}, ease: 'linear' }, c2: { pose: {}, ease: 'step' } }
   }
-  if (legacy?.aiPlan && sheet) {
+  const model = legacy?.model && await readLibraryVersion(asset.lib, 'motion', legacy.model.motionId, legacy.model.version).catch(() => null)
+  const old = model?.kind === 'motion' ? motionFor(model, fit) : null
+  const planned = !!legacy?.aiPlan?.cuts.length
+  if (legacy?.aiPlan && planned && sheet) {
     const draft = await sheet.hasDraft() ? (await sheet.readDraft()).document : null
     const body = bodyPlanFor(fit)
     empty.loop = legacy.request.loop
@@ -147,10 +150,35 @@ async function createCopy(asset: AssetHandle, action: Extract<PoseAction, { type
       support: grounded ? body.contacts.filter(id => !supportFoot || body.parts.find(p => p.id === id)?.side === supportFoot[0]) : []
     }))
     empty.keys = Object.fromEntries(empty.cuts.map(c => [c.id, { pose: {}, ease: 'linear' }]))
+  } else if (legacy && sheet) {
+    // Drawn over turned parts: its library motion has the poses, else its cuts' times and words are kept.
+    const frames = await sheet.hasDraft() ? (await sheet.readDraft()).document.frames : []
+    const ms = (i: number, planned: number) => Math.max(MS_LIMIT.min, Math.min(MS_LIMIT.max, frames[i]?.durationMs ?? planned))
+    if (old && frames.length === old.cuts.length) old.cuts = old.cuts.map((c, i) => ({ ...c, ms: ms(i, c.ms) }))
+    const { rows } = legacy.plan
+    empty.loop = legacy.request.loop
+    if (rows.length) {
+      empty.cuts = rows.map(({ pose, durationMs }, i) => ({ id: `c${i + 1}`, label: pose, ms: ms(i, durationMs) }))
+      empty.keys = Object.fromEntries(empty.cuts.map(c => [c.id, { pose: {}, ease: 'linear' }]))
+    }
   }
-  const doc = legacy ? empty : source ? motionFor(source, fit) : [...defaultMotions(fit.template), ...bodyDefaultsFor(fit), ...actionMotions(fit)].find(p => p.id === input.preset)?.doc ?? (template ? templateMotion(template, input.values ?? defaultValues(template, weapon), basisOf(fit, strikingHand(input.arm ? { arm: input.arm } : held)), true) : empty)
+  const doc = old ?? (legacy && (planned || legacy.plan.rows.length) ? empty : source ? motionFor(source, fit) : [...defaultMotions(fit.template), ...bodyDefaultsFor(fit), ...actionMotions(fit)].find(p => p.id === input.preset)?.doc ?? (template ? templateMotion(template, input.values ?? defaultValues(template, weapon), basisOf(fit, strikingHand(input.arm ? { arm: input.arm } : held)), true) : empty))
   const { id } = await addLibraryMotion(asset.lib, 'motion-pose', { ...doc, name }, false)
   look.copies.push({ name, id, motionRest: fit.motionRest, ...(!legacy && newWalkLook(doc)), request: legacy?.request.description ?? input.request.trim(), origin: legacy ? `sheet:${legacyStage}` : poseOrigin(input), legacyStage })
+  await writeJsonAtomic(path(asset), look)
+  return id
+}
+
+/** The copy an older motion is made again from, made when there is none yet. `dir` is made again with it. */
+async function openMigration(asset: AssetHandle, action: Extract<PoseAction, { type: 'migrate' }>): Promise<string> {
+  const stageId = asset.meta.motions[action.name]
+  const settings = stageId ? await readMotion(new StageStore<PixelDocument>(asset, motionStageId(stageId))) : null
+  const id = (await lookOf(asset)).copies.findLast(c => c.name === action.name && !replacesWalk(c) &&
+    (c.legacyStage === stageId || (!!settings && isPoseCopy(settings, c))))?.id ?? await createCopy(asset, action)
+  if (!action.dir) return id
+  const look = await lookOf(asset)
+  const copy = look.copies.find(c => c.id === id)!
+  copy.redraws = [...new Set([...copy.redraws ?? [], action.dir])]
   await writeJsonAtomic(path(asset), look)
   return id
 }
@@ -218,7 +246,7 @@ export async function poseSession(target: Target, action: PoseAction, options: O
   const asset = await stageAsset(target)
   if (action.type === 'list') return poseContext(asset)
   if (action.type === 'create' || action.type === 'migrate') {
-    const id = await graphLock(asset, async () => createCopy(await stageAsset(target), action))
+    const id = await graphLock(asset, async () => action.type === 'create' ? createCopy(await stageAsset(target), action) : openMigration(await stageAsset(target), action))
     return poseContext(asset, id)
   }
   if (action.type === 'rewalk') {
@@ -313,13 +341,13 @@ export async function poseSession(target: Target, action: PoseAction, options: O
   }
   if (session.directions[0].ready) {
     if (!asset.meta.motions[copy.name] || (!replacesWalk(copy) && asset.meta.motions[copy.name] === copy.legacyStage)) {
-      await createModelMotion(target, { name: copy.name, motionId: copy.id, version: confirmed.version!, picture: 'parts' }, options, project, copy.legacyStage)
+      await createModelMotion(target, { name: copy.name, motionId: copy.id, version: confirmed.version!, picture: 'parts' }, options, project, copy)
     } else if (registered.length || replaced.length) {
       for (const stage of registered) {
         const result = await takeModelVersion({ ...target, stageId: stage.stageId }, [], options, false, project)
         if (result.conflicts.length) throw new Error('손질한 컷이 있습니다. 동작에서 새 판을 확인해 주세요.')
       }
-      await addModelDirections(target, copy.name, session.directions.slice(1).filter(d => d.ready && !d.registered && !d.kept && !replaced.includes(d)).map(d => d.dir), options, project)
+      await addModelDirections(target, copy.name, session.directions.slice(1).filter(d => d.ready && !d.registered && !d.kept && !replaced.includes(d)).map(d => d.dir), options, project, copy.redraws)
     } else throw new Error('같은 이름의 동작이 있습니다.')
   }
   await saveConfirmed()
