@@ -16,9 +16,9 @@ const example = (id: string): MannequinTemplate => {
 describe('W154 D2 역할별 키와 여백', () => {
   it('게임 화면 높이에서 역할마다 키를 제안한다', () => {
     const at = (screen: number) => ROLE_IDS.map((role) => roleHeight(role, screen))
-    expect(at(270)).toEqual([32, 27, 68, 135])
-    expect(at(360)).toEqual([43, 36, 90, 180])
-    expect(at(400)).toEqual([48, 40, 100, 200])
+    expect(at(270)).toEqual([62, 54, 97, 176])
+    expect(at(360)).toEqual([83, 72, 130, 234])
+    expect(at(400)).toEqual([92, 80, 144, 260])
   })
 
   it('화면 높이는 있을 때만 읽고, 에셋에 남기는 프로필에는 넣지 않는다', () => {

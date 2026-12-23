@@ -2,10 +2,10 @@ import type { CanvasSize } from './pixelSize'
 
 /** W154 D2: 역할마다 게임 화면 높이에서 차지하는 몫. 새 캐릭터의 키를 제안할 때만 쓰고 저장하지 않습니다. */
 export const CHARACTER_ROLES = {
-  hero: { label: '주인공', share: 0.12, from: 0.08, to: 0.15 },
-  enemy: { label: '보통 적', share: 0.1, from: 0.05, to: 0.16 },
-  big: { label: '큰 적', share: 0.25, from: 0.15, to: 0.3 },
-  boss: { label: '보스', share: 0.5, from: 0.35, to: 0.75 }
+  hero: { label: '주인공', share: 0.23, from: 0.12, to: 0.3 },
+  enemy: { label: '보통 적', share: 0.2, from: 0.05, to: 0.28 },
+  big: { label: '큰 적', share: 0.36, from: 0.25, to: 0.45 },
+  boss: { label: '보스', share: 0.65, from: 0.42, to: 0.9 }
 } as const
 export type CharacterRole = keyof typeof CHARACTER_ROLES
 export const ROLE_IDS = Object.keys(CHARACTER_ROLES) as CharacterRole[]
