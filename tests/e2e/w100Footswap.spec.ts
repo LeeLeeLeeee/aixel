@@ -82,7 +82,9 @@ test('걷기 검사에서 접점 알림을 대체하고 해당 컷만 다시 요
       await expect(swaps).toHaveCount(1)
       await expect(swaps.locator('.ws-check-cut')).toHaveText(['4', '7'])
       await expect(dialog.locator('.ws-check').first()).toContainText('디딤발이 계획과 반대')
-      await expect(summary.locator('.ws-check-warn')).toHaveText(`알림 ${await dialog.locator('.ws-check-warn').count()}`)
+      // W154 D4: size notices sit in their own group without the word, and the button counts them too.
+      const sizes = dialog.locator('details').filter({ has: page.locator('summary', { hasText: '크기 알림' }) }).locator('li')
+      await expect(summary.locator('.ws-check-warn')).toHaveText(`알림 ${await dialog.locator('.ws-check-warn').count() + await sizes.count()}`)
       const foot = dialog.locator('.ws-check').filter({ hasText: '발 접점' })
       await expect(foot.filter({ hasText: `컷 ${n}` })).toHaveCount(0)
       await expect(foot.locator('.ws-check-cut').getByText(String(n), { exact: true })).toHaveCount(0)
