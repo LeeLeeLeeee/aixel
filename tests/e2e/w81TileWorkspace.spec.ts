@@ -25,8 +25,9 @@ import { readTileWorkspace } from '../../src/core/stages/tileWorkspace'
 import type { StageTarget } from '../../src/shared/stages'
 import { TILE_KIND_BUNDLE_FILES, wallSlots, type FrontWallSettings, type TilesetSettings, type WallSettings } from '../../src/shared/tileKinds'
 import { inPanel, openNewAsset, openPart, pickIn } from './newAsset'
-import { prepareFakeAi, prepareTaskFixture, writeDrawnMaterials } from './taskFixture'
+import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { currentStage, openStage } from './w82Tabs'
+import { installLegacyTileset } from '../fixtures/legacyTileset'
 import { requirePrereqs } from './prereqs'
 
 requirePrereqs('python')
@@ -415,7 +416,7 @@ async function wallCandidate(legacy?: 'moved' | 'default') {
   }
 }
 
-test('E03 · 타일셋의 두 시작 방식, 47번째 조각과 쿼터뷰 움직임', async () => {
+test('E03 · 옛 확정 타일셋의 47번째 조각과 새 쿼터뷰 움직임', async () => {
   test.skip(!process.env.AIXEL_TEST_PYTHON, '타일과 움직임 굽기에 Python이 필요합니다')
   test.setTimeout(90_000)
   registerBuiltinMethods()
@@ -423,85 +424,42 @@ test('E03 · 타일셋의 두 시작 방식, 47번째 조각과 쿼터뷰 움직
   let app: Awaited<ReturnType<typeof workspace>> | undefined
   try {
     const { root } = fixture.library
-    const materials = await Promise.all(['풀밭', '샘물'].map(async (name, n) => {
-      const { asset } = await createKindAsset({ root, name, request: name, gameId: null,
-        settings: { kind: 'material', material: { tileSize: 16, view: 'top-down', repeat: 'both', variants: 1 } } })
-      const image = blankImage(16, 16)
-      for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) setPixel(image, x, y, n ? colors[1 + Number(x >= 4 && x < 12 && y >= 4 && y < 12)] : colors[0])
-      const doc = pixelDocument(16, 16, colors, await asset.blobs.put(encodePng(image), 'png'))
-      doc.finish = { kind: 'material', route: 'drafts', swatch: null }
-      const stage = new StageStore<PixelDocument>(asset, '05-material')
-      await stage.createDraft(doc, 'human')
-      return { assetId: asset.meta.assetId, version: versionRef(asset, await stage.commitVersion('human')) }
-    }))
-    // Reopen a saved legacy quarter-view request. New quarter-view assets are tested below.
-    await createKindAsset({ root, name: '합성 샘터', request: '풀밭과 샘물 경계', gameId: null,
-      settings: { kind: 'tileset', tileset: { tileSize: 16, view: 'quarter', layout: 47,
-        upper: { source: 'asset', assetId: materials[0].assetId }, lower: { source: 'asset', assetId: materials[1].assetId } } },
-      assetInputs: materials.map((material, i) => ({ ...material, slot: i === 0 ? 'upper' : 'lower' })) })
-    const words: TilesetSettings = { tileSize: 16, view: 'top-down', layout: 16,
-      upper: { source: 'words', description: '풀' }, lower: { source: 'words', description: '물' } }
-    const { asset: wordsAsset } = await createKindAsset({ root, name: '글로 만드는 섬', request: '풀밭에 둘러싸인 샘물', gameId: null,
-      settings: { kind: 'tileset', tileset: words } })
-    const fake = await prepareFakeAi(dirname(fixture.userData))
-    // W107: one 시안 is two pictures, 위 재질 then 아래 재질, joined by the app.
-    const designFiles = await writeDrawnMaterials(dirname(fixture.userData), [['#5aa050', '#3c8c3c'], ['#3c64b4', '#2850a0']])
-    await fake.setPlan({ designFiles, waitBeforeOutputMs: 3_000 })
-    app = await workspace(fixture, fake.env)
+    const asset = await openAsset(fixture.library, await installLegacyTileset(root, 'quarter'))
+    const version = await new StageStore(asset, '05-tileset').latestVersion()
+    expect(version?.version).toBe(1)
+    expect(await new StageStore(asset, '06-tile-motion').latestVersion()).toBeNull()
+    app = await workspace(fixture)
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 960 })
-    await button(page, '글로 만드는 섬').click()
-    await expect(page.getByLabel('합성 견본 방')).toHaveCount(0)
-    await button(page, '시안 받기').click()
-    await expect(page.locator('.ws-note')).toContainText('시간도 약 두 배 걸립니다')
-    await button(page, '시안 1').click({ timeout: 30_000 })
-    await button(page, '시안 1로 확정').click()
-    await expect(page.locator('.ws-state')).toHaveText('확정함')
-    expect(await new StageStore<PixelDocument>(wordsAsset, '01-design').latestVersion()).toMatchObject({ version: 1 })
-    await page.getByRole('button', { name: '라이브러리', exact: true }).click()
-    await button(page, '합성 샘터').click()
-    await expect(page.getByLabel('합성 견본 방')).toBeVisible()
-    await page.getByRole('button', { name: /^경계 보정/ }).click()
-    await expect(page.getByRole('img', { name: '경계 보정 전' })).toBeVisible()
-    await page.getByRole('button', { name: /^시안 1로 확정/ }).click()
-    for (const step of ['픽셀', '정리', '손질', '마무리']) {
-      await expect(page.locator('.ws-state')).toHaveText('확정함')
-      await page.locator('button.ws-next').filter({ hasText: '다음 단계로' }).click()
-      await expect(currentStage(page)).toContainText(step)
-      if (step === '픽셀' || step === '마무리') await button(page, '실행').click()
-      if (step !== '손질') await button(page, '받기').click({ timeout: 30_000 })
-      if (step === '마무리') {
-        await expect(page.getByLabel('쿼터뷰 견본 방')).toBeVisible()
-        // W82 Tkind: 조각은 견본 방 옆 격자에, 견본 방 쓰임은 조각마다(title)와 격자 아래 줄에.
-        await expect(page.getByText('조각 47장 · 8 × 6칸 · 빈칸 1개', { exact: true })).toBeVisible()
-        await expect(button(page, '빈칸 · 아래 바탕')).toBeVisible()
-        await expect(button(page, '조각 1')).toHaveAttribute('title', /방에서 \d+곳/)
-        const room = page.getByLabel('쿼터뷰 견본 방')
-        const isolated = { x: (8 - 5 + rules.island.length - 1) * 8 + 8, y: (8 + 5) * 4 + 4 }
-        await expect.poll(() => room.evaluate((element, { x, y }) => {
-          const canvas = element as HTMLCanvasElement
-          return Array.from(canvas.getContext('2d')!.getImageData(x, y, 1, 1).data)
-        }, isolated)).toEqual([160, 160, 160, 255])
-        const scale = await room.evaluate((element) => (element as HTMLCanvasElement).clientWidth / (element as HTMLCanvasElement).width)
-        await button(page, '조각 2').click()
-        await room.click({ position: { x: (isolated.x + 0.5) * scale, y: (isolated.y + 0.5) * scale } })
-        await expect(button(page, '조각 1')).toHaveAttribute('aria-pressed', 'true')
-        await expect(page.locator('.tw-piece-line')).toContainText('조각 1 · 방에서')
-        await button(page, '타일 보기').click()
-        const tile = button(page, '조각 47')
-        await tile.click()
-        await expect(tile).toHaveAttribute('aria-pressed', 'true')
-        await expect(tile).toBeInViewport()
-        await expect(page.getByLabel('픽셀 작업 캔버스')).toHaveAttribute('height', '8')
-      }
-      await page.getByRole('button', { name: /^1판으로 확정/ }).click()
-    }
+    await button(page, asset.meta.name).click()
+    if (!(await currentStage(page).innerText()).includes('마무리')) await openTask(page, /^마무리/)
+    await expect(page.getByLabel('쿼터뷰 견본 방')).toBeVisible()
+    // W82 Tkind: 조각은 견본 방 옆 격자에, 견본 방 쓰임은 조각마다(title)와 격자 아래 줄에.
+    await expect(page.getByText('조각 47장 · 8 × 6칸 · 빈칸 1개', { exact: true })).toBeVisible()
+    await expect(button(page, '빈칸 · 아래 바탕')).toBeVisible()
+    await expect(button(page, '조각 1')).toHaveAttribute('title', /방에서 \d+곳/)
+    const room = page.getByLabel('쿼터뷰 견본 방')
+    const isolated = { x: (8 - 5 + rules.island.length - 1) * 8 + 8, y: (8 + 5) * 4 + 4 }
+    await expect.poll(() => room.evaluate((element, { x, y }) => {
+      const canvas = element as HTMLCanvasElement
+      return Array.from(canvas.getContext('2d')!.getImageData(x, y, 1, 1).data)
+    }, isolated)).toEqual([90, 160, 80, 255])
+    const scale = await room.evaluate((element) => (element as HTMLCanvasElement).clientWidth / (element as HTMLCanvasElement).width)
+    await button(page, '조각 2').click()
+    await room.click({ position: { x: (isolated.x + 0.5) * scale, y: (isolated.y + 0.5) * scale } })
+    await expect(button(page, '조각 1')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('.tw-piece-line')).toContainText('조각 1 · 방에서')
+    await button(page, '타일 보기').click()
+    const tile = button(page, '조각 47')
+    await tile.click()
+    await expect(tile).toHaveAttribute('aria-pressed', 'true')
+    await expect(tile).toBeInViewport()
+    await expect(page.getByLabel('픽셀 작업 캔버스')).toHaveAttribute('height', '8')
     await page.locator('.ws-top').getByRole('button', { name: '편집', exact: true }).click()
     await page.getByRole('menuitem', { name: '작업 값·실행' }).click()
     const settings = page.getByRole('dialog', { name: '작업 값·실행' })
     await settings.getByRole('button', { name: '흐르는 물', exact: true }).click()
-    await settings.getByRole('button', { name: '닫기' }).click()
-    await button(page, '다음 단계로').click()
+    await settings.getByRole('button', { name: '움직임 열기' }).click()
     await expect(currentStage(page)).toContainText('움직임')
     await button(page, '실행').click()
     await expect(page.locator('.ws-state')).toHaveText('결과 확인')

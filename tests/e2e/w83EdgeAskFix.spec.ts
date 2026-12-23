@@ -6,17 +6,17 @@ import { dirname, join } from 'node:path'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
-import { documentHash, StageStore } from '../../src/core/stage'
+import { StageStore } from '../../src/core/stage'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
-import { appendDesignCandidates, confirmStage, openStage as readStage, pickCandidate } from '../../src/core/stages'
+import { appendDesignCandidates, confirmStage, openStage as readStage } from '../../src/core/stages'
 import { askEdge, takeAppShape } from '../../src/core/stages/edgePieces'
 import { changeEdgeAsk, liveEdge } from '../../src/core/kinds/tileEdgeAsk'
 import { EDGE_ASK_FILE, type TileEdgeAskFile } from '../../src/shared/tileEdgeAsk'
 import { exists } from '../../src/core/fsx'
 import { choiceRef } from '../../src/core/stages/assetInputs'
 import { composedIsland } from '../../src/core/kinds/tileCompose'
-import { tilesetComposed, tilesetIslandPieces } from '../../src/core/kinds/tileReferences'
+import { tilesetIslandPieces } from '../../src/core/kinds/tileReferences'
 import type { AssetInputChoice } from '../../src/shared/assetInputs'
 import type { TilesetSettings } from '../../src/shared/tileKinds'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
@@ -113,16 +113,16 @@ test('W83 aifit2: 받기 중 픽셀 맞춤이 실패하면 다시 요청하거�
     const { root } = fixture.library
     const upper = await material(root, '모래', 'upper', texture([0xff, 0xce, 0x73], 3))
     const lower = await material(root, '풀밭', 'lower', texture([0x43, 0x85, 0x75], 7))
-    const settings: TilesetSettings = { tileSize: 16, view: 'quarter', layout: 16,
+    const settings: TilesetSettings = { tileSize: 16, view: 'top-down', layout: 16,
       upper: { source: 'asset', assetId: upper.assetId }, lower: { source: 'asset', assetId: lower.assetId } }
-    const { asset } = await createKindAsset({ root, name: '모래길', request: '모래길', gameId: null, assetInputs: [upper, lower],
+    const { asset } = await createKindAsset({ root, name: '모래길', request: '모래길', gameId: null, assetInputs: [upper, lower], nativeTiles: true,
       settings: { kind: 'tileset', tileset: settings } })
     const design = { root, assetId: asset.meta.assetId, stageId: '01-design' }
     await readStage(design)
     const { base } = await askEdge(design, 2, '가장자리에 풀')
     const readAsk = async () => JSON.parse(await readFile(join(asset.dir, EDGE_ASK_FILE), 'utf8')) as TileEdgeAskFile
     const inputs = [choiceRef(upper), choiceRef(lower)]
-    const island = (await composedIsland(root, settings, inputs, undefined, (await readAsk()).asked!.edge))!
+    const island = (await composedIsland(root, settings, inputs, undefined, (await readAsk()).asked!.edge, undefined, true))!
     const clean = encodePng(island.image)
     const [drawn] = await appendDesignCandidates(design, [{ bytes: clean, inputs, tool: 'codex', fromCandidate: base, band: true }])
 
@@ -139,7 +139,7 @@ test('W83 aifit2: 받기 중 픽셀 맞춤이 실패하면 다시 요청하거�
     await writeFile(wrapper, `#!/bin/sh\nif [ "$#" -eq 3 ] && [ -f "${badPng}" ] && grep -q '"stageId": "02-pixel"' "$3/input.json"; then\n  cp "${badPng}" "$3/input.png" || exit 1\nfi\nexec "${python}" "$@"\n`)
     await chmod(wrapper, 0o755)
     const fake = await prepareFakeAi(files)
-    await fake.setPlan({ style: { design: { png: retryPng } } })
+    await fake.setPlan({ designFile: retryPng })
     await mkdir(fixture.userData, { recursive: true })
     await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({ agyDraw: false, defaultTool: 'codex', pythonPath: wrapper }))
     app = await electron.launch({ ...fixture.launch, env: { ...fixture.launch.env, ...fake.env, QUIET_WINDOW: '1' } })
@@ -156,7 +156,8 @@ test('W83 aifit2: 받기 중 픽셀 맞춤이 실패하면 다시 요청하거�
       await next.click()
       await expect(state).toHaveText('받기 멈춤 · 픽셀', { timeout: 30_000 })
       await expect(stopped.getByRole('button', { name: '다시 요청', exact: true })).toBeVisible()
-      await expect(stopped).toContainText('「앱이 만든 모양으로 계속」을 선택하세요.')
+      await expect(stopped.getByRole('button', { name: '앱이 만든 모양으로 계속', exact: true })).toBeVisible()
+      await expect(stopped).toContainText('견본 면에 빈 칸이 1개 있습니다.')
     }
     await acceptUntilStopped()
     const accepted = (await readAsk()).accepted
@@ -198,21 +199,16 @@ test('W83 E2fix: 지난 단계로 가기 · 검사 실패 복구 · 재요청 �
     const lower = await material(root, '풀밭', 'lower', texture([0x43, 0x85, 0x75], 7))
     const settings: TilesetSettings = { tileSize: 16, view: 'top-down', layout: 16,
       upper: { source: 'asset', assetId: upper.assetId }, lower: { source: 'asset', assetId: lower.assetId } }
-    const { asset } = await createKindAsset({ root, name: '모래길', request: '모래길', gameId: null, assetInputs: [upper, lower],
+    const { asset } = await createKindAsset({ root, name: '모래길', request: '모래길', gameId: null, assetInputs: [upper, lower], nativeTiles: true,
       settings: { kind: 'tileset', tileset: settings } })
-    // A tileset asked in words below, its 디자인 already confirmed: the 16조각 tab opens at 픽셀.
-    const wordsSettings: TilesetSettings = { ...settings, lower: { source: 'words', description: '돌길' } }
-    const words = await createKindAsset({ root, name: '돌섬', request: '돌섬', gameId: null, assetInputs: [upper],
-      settings: { kind: 'tileset', tileset: wordsSettings } })
-    const wordsTarget = { root, assetId: words.asset.meta.assetId, stageId: '01-design' }
-    await readStage(wordsTarget)
-    const island = tilesetComposed(wordsSettings, decodePng(sandPng), decodePng(texture([0x60, 0x60, 0x68], 5))).image
-    const [drawn] = await appendDesignCandidates(wordsTarget, [{ bytes: encodePng(island), inputs: [choiceRef(upper)], tool: 'codex' }])
-    await pickCandidate(wordsTarget, drawn.id)
-    const { document } = await new StageStore<PixelDocument>(words.asset, '01-design').readDraft()
-    await confirmStage(wordsTarget, documentHash(document))
+    // Confirm a second native design so going back to the saved design doesn't rely on the old drawing path.
+    const saved = await createKindAsset({ root, name: '돌섬', request: '돌섬', gameId: null, assetInputs: [upper, lower],
+      settings: { kind: 'tileset', tileset: settings }, nativeTiles: true })
+    const savedTarget = { root, assetId: saved.asset.meta.assetId, stageId: '01-design' }
+    const savedDesign = await readStage(savedTarget)
+    await confirmStage(savedTarget, savedDesign.draft!.documentHash)
 
-    // A tileset over 「빈 곳」: nothing to draw below, so nothing blocks the request.
+    // An already saved empty-side request still shows its transparent material in the old workspace.
     await createKindAsset({ root, name: '뜬섬', request: '뜬섬', gameId: null, assetInputs: [upper],
       settings: { kind: 'tileset', tileset: { ...settings, lower: { source: 'empty' } } } })
     const pictures = dirname(fixture.userData)
@@ -234,17 +230,17 @@ test('W83 E2fix: 지난 단계로 가기 · 검사 실패 복구 · 재요청 �
     await openStage(page, '16조각')
     await expect(state(page)).toHaveText('요청 전')
     await expect(page.locator('.ep-side').filter({ hasText: '빈 곳' })).toContainText('투명')
-    await expect(next(page)).toHaveText('AI에게 맡기기')
+    await expect(next(page)).toHaveText('같은 설정으로 새 타일셋 만들기')
     await expect(next(page)).toBeEnabled()
     await page.getByRole('button', { name: '라이브러리' }).first().click()
 
-    // ── 글 재질: 16조각 탭은 픽셀부터, 확정한 디자인으로 돌아가 시안을 다시 볼 수 있음 ──
+    // ── 확정한 합성 시안: 16조각 요청에서 확정한 디자인과 픽셀 단계로 갈 수 있음 ──
     await page.getByRole('button', { name: '돌섬', exact: true }).click()
     await expect(page.locator('.ws-tabs .ws-tab-name').filter({ hasText: '16조각' })).toBeVisible()
     await openStage(page, '16조각')
     await expect(currentStage(page)).toHaveText('16조각')
-    await expect(steps).toHaveValue('02-pixel')
-    await expect(steps.locator('option')).toHaveText(['디자인 · 끝', '픽셀', '정리'])
+    await expect(steps).toHaveValue('request')
+    await expect(steps.locator('option')).toHaveText(['16조각 요청', '디자인 · 끝', '픽셀', '정리'])
     await steps.selectOption('01-design')
     await expect(steps).toHaveValue('01-design')
     await expect(state(page)).toHaveText('확정함')
@@ -272,48 +268,71 @@ test('W83 E2fix: 지난 단계로 가기 · 검사 실패 복구 · 재요청 �
       const view = (await readStage({ root, assetId: asset.meta.assetId, stageId: '01-design' })).design!
       return view.candidates.at(-1)!
     }
-    // The AI's picture: the app's island with an empty pixel in piece 6 (made once the request added the island).
+    // The native result is accepted at 1:1. Fail only the Python preview inspection.
+    const failedCheck = join(pictures, 'failed-check.sh')
+    await writeFile(failedCheck, `#!/bin/sh\nif [ "$3" = "--edge-check" ]; then exit 1; fi\nexec "${python}" "$@"\n`)
+    await chmod(failedCheck, 0o755)
     const drawnPng = join(pictures, 'edge-ai.png')
-    await fake.setPlan({ style: { design: { png: drawnPng, waitMs: 800 } } })
-    await useSettings('/nonexistent/python3')
-    const placeholder = blankImage(4, 4)
-    await writeFile(drawnPng, encodePng(placeholder))
+    await fake.setPlan({ nativeBoundary: true })
+    await useSettings(failedCheck)
     await next(page).click()
     await expect.poll(async () => (await askBase()).tool).toBe('compose')
     const base = await askBase()
     const image = decodePng(Buffer.from(base.preview!.split(',')[1], 'base64'))
-    for (const { x, y, mask } of tilesetIslandPieces(settings)) if (mask === 6) image.data[((y + 8) * image.width + x + 8) * 4 + 3] = 0
-    const big = blankImage(image.width * 4, image.height * 4)
-    for (let y = 0; y < big.height; y++) for (let x = 0; x < big.width; x++) {
-      const from = (Math.floor(y / 4) * image.width + Math.floor(x / 4)) * 4
-      big.data.set(image.data.subarray(from, from + 4), (y * big.width + x) * 4)
-    }
-    await writeFile(drawnPng, encodePng(big))
+    await writeFile(drawnPng, encodePng(image))
     await expect(state(page)).toHaveText('검사 못 함 · 결과 받기 전', { timeout: 90_000 })
     await expect(page.getByRole('img', { name: '검사 전 AI 결과' })).toBeVisible()
     const checkFailed = page.getByRole('alert').filter({ hasText: '검사 못 함' })
     for (const name of ['다시 검사', '결과 버리기', '다시 요청', '앱이 만든 모양으로 계속']) await expect(checkFailed.getByRole('button', { name })).toBeVisible()
     await expect(next(page)).toHaveText('다시 검사')
-    await useSettings(python!)
+    // Inject one bad pixel into the checker input to exercise its blocked-piece repair.
+    // Both the preview and the repair inspect the original candidate. The repaired candidate is checked as-is.
+    // Native AI output itself rejects alpha changes before it gets to this screen.
+    const askPath = join(asset.dir, EDGE_ASK_FILE)
+    const { asked } = JSON.parse(await readFile(askPath, 'utf8')) as TileEdgeAskFile
+    const inputs = [choiceRef(upper), choiceRef(lower)]
+    const { band, image: bad } = (await composedIsland(root, settings, inputs, undefined, asked!.edge, undefined, true))!
+    const hole = band.findIndex((allowed, i) => allowed !== 0 && bad.data[i * 4 + 3] === 255)
+    expect(hole).toBeGreaterThanOrEqual(0)
+    bad.data[hole * 4 + 3] = 0
+    const badPng = join(pictures, 'one-hole.png')
+    await writeFile(badPng, encodePng(bad))
+    const inject = join(pictures, 'one-hole.sh')
+    const injections = join(pictures, 'one-hole-injections')
+    await writeFile(injections, '0\n')
+    await writeFile(inject, `#!/bin/sh
+if [ "$3" = "--edge-check" ] && cmp -s "${drawnPng}" "$4/input.png"; then
+  read count < "${injections}"
+  if [ "$count" -lt 2 ]; then
+    cp "${badPng}" "$4/input.png"
+    echo "$((count + 1))" > "${injections}"
+  fi
+fi
+if [ "$#" -eq 3 ]; then sleep 1; fi
+exec "${python}" "$@"
+`)
+    await chmod(inject, 0o755)
+    await useSettings(inject)
     await checkFailed.getByRole('button', { name: '다시 검사' }).click()
     await expect(state(page)).toHaveText('검사 막힘 · 1조각', { timeout: 60_000 })
 
     // ── 막힌 조각만 다시 요청이 실패: 앞 결과(막힘)는 그대로, 실패와 길은 따로 ──
     const wrongSize = join(pictures, 'edge-ai-wrong-aspect.png')
     await writeFile(wrongSize, encodePng(blankImage(64, 32)))
-    await fake.setPlan({ style: { design: { png: wrongSize, waitMs: 500 } } })
+    await fake.setPlan({ designFile: wrongSize })
     await next(page).click()
     const blocked = page.getByRole('dialog', { name: '막힌 조각' })
     await blocked.getByRole('button', { name: '막힌 조각만 다시 요청' }).click()
     const retry = page.getByRole('alert').filter({ hasText: '다시 요청 실패' })
-    const sizeError = '칠한 곳만 다시 그린 시안의 가로세로 비율이 원본과 같아야 합니다'
+    const sizeError = '경계 시안의 격자 크기가 다릅니다.'
     await expect(retry).toContainText(sizeError, { timeout: 60_000 })
     await expect(retry).toContainText('앞 결과는 그대로')
     await expect(state(page)).toHaveText('검사 막힘 · 1조각')
     await expect(retry.getByRole('button', { name: '앱이 만든 모양으로 계속' })).toBeVisible()
     await retry.getByRole('button', { name: '오류 자세히' }).click()
     const errorDialog = page.locator('dialog.err-dialog')
-    await expect(errorDialog.getByRole('button', { name: new RegExp(sizeError) })).toBeVisible()
+    await errorDialog.getByRole('button', { name: /원문 펼치기/ }).click()
+    await expect(errorDialog.getByRole('region', { name: '선택한 발생' })).toContainText(sizeError)
     await errorDialog.getByRole('button', { name: '닫기' }).click()
     await retry.getByRole('button', { name: '앞 결과 보기' }).click()
     await expect(retry).toHaveCount(0)
@@ -351,7 +370,7 @@ test('W83 E2fix2: 받기 실행 기록 · result.json, 단계마다 앱을 껐�
     const lower = await material(root, '풀밭', 'lower', texture([0x43, 0x85, 0x75], 7))
     const settings: TilesetSettings = { tileSize: 16, view: 'top-down', layout: 16,
       upper: { source: 'asset', assetId: upper.assetId }, lower: { source: 'asset', assetId: lower.assetId } }
-    const { asset } = await createKindAsset({ root, name: '모래길', request: '모래길', gameId: null, assetInputs: [upper, lower],
+    const { asset } = await createKindAsset({ root, name: '모래길', request: '모래길', gameId: null, assetInputs: [upper, lower], nativeTiles: true,
       settings: { kind: 'tileset', tileset: settings } })
     const target = { root, assetId: asset.meta.assetId }
     await readStage({ ...target, stageId: '01-design' })
