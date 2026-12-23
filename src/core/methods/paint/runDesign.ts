@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pickPictureSet } from '../../../shared/assetInputs'
+import { assetViewpoint } from '../../../shared/mannequin'
 import { paintCuts, type PaintDocument, type PaintSettings } from '../../../shared/paint'
 import type { DesignCandidate } from '../../../shared/stages'
 
@@ -18,7 +19,9 @@ import { readAssetOutput } from '../../stages/assetInputs'
 import { graphLock, readCandidates } from '../../stages/state'
 import type { PaintRunScope } from './runScope'
 import { candidatePng, pngUrl } from './runTools'
-import { decodePaintPng, paintDocumentFromPng, UnreadablePngError } from './tiles'
+import { resize } from './runPixels'
+import { readPaintRequest, readPaintSettings } from './settings'
+import { decodePaintPng, paintDocumentFromImage, paintDocumentFromPng, UnreadablePngError } from './tiles'
 
 type DesignScope = Extract<PaintRunScope, { kind: 'paint-design' }>
 
@@ -32,6 +35,20 @@ function cutWords(settings: PaintSettings): string | null {
   return `이 이펙트는 ${count}컷이 차례로 재생됩니다. 시안 한 장마다 모든 컷을 가로 ${columns}칸, 세로 ${rows}칸의 고른 격자에 왼쪽 위부터 오른쪽으로, 다음 줄로 이어 그립니다. ` +
     `한 칸의 비율은 ${frameWidth}:${frameHeight}이고, 칸마다 같은 기준 자리와 같은 배율을 지킵니다. 그림은 칸의 가장자리에 닿지 않게 하고, 칸을 나누는 선이나 번호는 그리지 않습니다.` +
     (empty ? ` 마지막 ${empty}칸은 비웁니다.` : '') + (loop ? ' 마지막 컷은 첫 컷으로 자연스럽게 이어집니다.' : '')
+}
+
+async function backgroundWords(asset: AssetHandle): Promise<string | null> {
+  if (asset.meta.kind !== 'background') return null
+  const { settings, profile } = await readPaintRequest(asset)
+  if (settings.kind !== 'background') return null
+  const { width, height } = settings.background.size
+  const camera = { side: '옆모습', 'top-down': '위에서 내려다보는 탑다운', quarter: '비스듬히 내려다보는 쿼터뷰' }
+  return [
+    `배경 그림판은 가로 ${width}px × 세로 ${height}px입니다. 이 크기와 비율로 여백 없이 화면을 채워 주세요.`,
+    profile ? `게임 시점은 ${camera[assetViewpoint(profile)]}입니다. 배경도 그 시점을 따릅니다.` : '요청 글에 게임 시점이 있으면 그 시점을 따릅니다.',
+    '주인공이 서고 움직일 자리를 비워 두세요. 그 구역에는 캐릭터나 시야를 가리는 소품을 그리지 말고, 배경의 큰 형태와 명암을 단순하게 유지하세요.',
+    '가로로 같은 그림을 반복해도 경계가 드러나지 않도록 왼쪽과 오른쪽 끝의 형태, 높이, 색이 서로 이어지게 그려 주세요.'
+  ].join('\n')
 }
 
 export async function designInputs(ctx: MethodRunContext, scope: DesignScope) {
@@ -67,7 +84,7 @@ export async function designInputs(ctx: MethodRunContext, scope: DesignScope) {
   const style = await readAssetStyleSnapshot(asset)
   const cuts = request ? cutWords(request.settings as PaintSettings) : null
   const prompt = [`2D 게임 에셋 「${asset.meta.name}」의 디자인 시안 ${scope.count}장을 그려 주세요.`,
-    request?.request, cuts, scope.reason, ...notes,
+    request?.request, cuts, await backgroundWords(asset), scope.reason, ...notes,
     '요청한 시안 장수 안에서만 고릅니다. 한 번에 여러 장을 그리면 그 장수만큼 셉니다. 마음에 들지 않거나 걸러 낸 그림도 한 장으로 세고 다시 그리지 않습니다. 후보가 모자라면 남은 것만 저장하고, 마지막 보고 첫 줄에 그 이유를 한국어로 적습니다.',
     '그림의 주요 형태가 잘 보이도록 그립니다.',
     style ? `화풍 「${style.name}」을 따릅니다. ${style.description}` : '반투명과 부드러운 경계를 사용할 수 있습니다.',
@@ -126,7 +143,13 @@ export const paintDesign: NonNullable<DrawingMethod<PaintDocument>['design']> = 
       const stage = new StageStore<PaintDocument>(asset, '01-design')
       const draft = await stage.hasDraft() ? await stage.readDraft() : null
       if (draft?.origin?.candidateId === candidateId) return
-      const doc = await paintDocumentFromPng(await asset.blobs.get({ hash: candidate.blob, ext: 'png' }), asset.blobs, `시안 ${candidate.number}`)
+      const png = await asset.blobs.get({ hash: candidate.blob, ext: 'png' })
+      const label = `시안 ${candidate.number}`
+      const settings = asset.meta.kind === 'background' ? await readPaintSettings(asset) : null
+      const size = settings?.kind === 'background' ? settings.background.size : null
+      const doc = size && (candidate.width !== size.width || candidate.height !== size.height)
+        ? await paintDocumentFromImage(resize(decodePaintPng(png), size.width, size.height), asset.blobs, label)
+        : await paintDocumentFromPng(png, asset.blobs, label)
       await stage.replaceDraft(doc, 'human', {
         inputs: candidate.inputs ?? [], startedFrom: null, candidateId, ...(candidate.runId ? { runId: candidate.runId } : {})
       }, draft)

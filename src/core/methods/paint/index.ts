@@ -33,9 +33,12 @@ export const paintMethod: DrawingMethod<PaintDocument> = {
   id: PAINT_METHOD,
   label: '2D 그림',
   exportStage: FIT,
-  graph: (asset) => asset.meta.kind === 'background'
-    ? { kind: 'background', method: PAINT_METHOD, exportStage: BACKGROUND_PAINT_STAGE, stages: [backgroundStage] }
-    : { kind: asset.meta.kind, method: PAINT_METHOD, exportStage: FIT, stages },
+  graph(asset) {
+    const { kind } = asset.meta
+    if (kind !== 'background') return { kind, method: PAINT_METHOD, exportStage: FIT, stages }
+    return { kind, method: PAINT_METHOD, exportStage: BACKGROUND_PAINT_STAGE, stages: asset.meta.backgroundDesign
+      ? [stages[0], { ...backgroundStage, inputs: [DESIGN], copyInput: true }] : [backgroundStage] }
+  },
   kindSettingsProblem: paintSettingsProblem,
   typedEdits: true,
   design: paintDesign,
