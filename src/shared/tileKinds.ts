@@ -1,3 +1,4 @@
+import type { TerrainDetail, TerrainDetailDraft } from './terrainDetail'
 import topWallRules from '../../resources/rules/topWallRules.json'
 import boxWallRules from '../../resources/rules/boxWallRules.json'
 /**
@@ -289,6 +290,7 @@ export type TileKindFinish =
       contactsPrepared?: true
       /** M41: only on 06-tile-motion documents (m41-tile-motion.md 1-2). */
       motion?: TileMotion | null
+      terrainDetail?: TerrainDetailDraft
     }
   | { kind: 'wall'; pieces: { high: TileBlobRef; low?: TileBlobRef } | null }
   /** W96: 05 makes no picture of its own; the frames are the confirmed atlas as it is. */
@@ -299,7 +301,7 @@ export type TileKindFinish =
 /** Bundle file names. The game already installs these kinds under fixed names, so no renaming is needed. */
 export const TILE_KIND_BUNDLE_FILES = {
   material: { tiles: 'tiles.png', json: 'material.json' },
-  tileset: { tiles: 'tiles.png', lower: 'lower.png', variants: 'variants.png', json: 'tileset.json' },
+  tileset: { tiles: 'tiles.png', lower: 'lower.png', variants: 'variants.png', detail: 'detail.png', json: 'tileset.json' },
   wall: { high: 'walls.png', low: 'walls-low.png', json: 'wall.json' },
   /** W96: a door set goes out as one prop bundle per frame (docs/contracts/w96-box-door.md), not as a bundle of its own. */
   door: { picture: 'prop.png', json: 'prop.json' }
@@ -353,6 +355,7 @@ export interface TilesetJson {
   /** Godot connection names (tilesetRules.json), as tileset.py writes them. */
   godot: Record<string, unknown>
   variants?: { file: 'variants.png'; upper: number; lower: number; weights: { upper: number[]; lower: number[] } }
+  terrainDetail?: TerrainDetail
   harmonized?: { changedPixels: number }
   quarterSides?: QuarterSides
 }

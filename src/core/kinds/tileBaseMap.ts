@@ -1,7 +1,7 @@
 /**
  * W82 T3: 바탕과 장식 kept in the material's own folder (`basemap.json`). The four base tiles are the material's own
  * variants (its 마무리 frames: 변형 1 = 메인); this file adds the ratio, the seed, the pinned cells and the decoration
- * layer. Decoration pictures are blobs of the material. Nothing here goes into the bundle yet (보내기 says so).
+ * layer. Tileset finishing copies confirmed terrain rules and their image blobs.
  */
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -19,6 +19,7 @@ import { StageStore } from '../stage'
 import { readTileRequest } from '../stages/kinds'
 import { pngUrl } from '../stages/pictures'
 import { framePng } from './run'
+import { terrainPaletteProblem } from './terrainDetail'
 import { inTurn } from './tileTestMap'
 
 export const BASE_MAP_FILE = 'basemap.json'
@@ -34,7 +35,7 @@ async function materialOf(asset: AssetHandle) {
 }
 
 /** The material's variants: the 마무리 draft when there is one, else its newest version, else none yet. */
-async function variantsOf(asset: AssetHandle): Promise<{ variants: string[]; ids: string[]; from: string | null }> {
+async function baseMaterial(asset: AssetHandle): Promise<{ doc: PixelDocument | null; from: string | null }> {
   const store = new StageStore<PixelDocument>(asset, MATERIAL_FINISH_STAGE)
   let doc: PixelDocument | null = null
   let from: string | null = null
@@ -48,10 +49,17 @@ async function variantsOf(asset: AssetHandle): Promise<{ variants: string[]; ids
       from = `마무리 ${latest.version}판`
     }
   }
-  if (!doc || !doc.frames.length) return { variants: [], ids: [], from: null }
+  return { doc, from }
+}
+
+const paletteOf = (doc: PixelDocument | null) => new Set(doc?.palette.map(color => color.toLowerCase()))
+
+async function variantsOf(asset: AssetHandle) {
+  const { doc, from } = await baseMaterial(asset)
+  if (!doc || !doc.frames.length) return { variants: [], ids: [], from: null, palette: paletteOf(doc) }
   const frames = doc.frames.slice(0, 4)
   const variants = await Promise.all(frames.map(async ({ id }) => pngUrl(encodePng(decodePng(await framePng(asset, doc, id))))))
-  return { variants, ids: frames.map(({ id }) => id), from }
+  return { variants, ids: frames.map(({ id }) => id), from, palette: paletteOf(doc) }
 }
 
 /**
@@ -65,23 +73,26 @@ export function fitBaseMap(file: BaseMapFile, variants: number): BaseMapFile {
   return { ...baseFitted(file, count), confirmed: null }
 }
 
-async function readBaseMapFile(asset: AssetHandle, variants: number): Promise<BaseMapFile> {
-  if (!(await exists(mapPath(asset)))) return emptyBaseMap(variants)
+export async function readBaseMapFile(asset: AssetHandle, variants?: number): Promise<BaseMapFile> {
+  if (!(await exists(mapPath(asset)))) return emptyBaseMap(variants ?? 1)
   const value = await readJson(mapPath(asset)) as BaseMapFile
   // Read against the count it was saved with, then fit it to the variants the material has now.
   const problem = baseMapFileProblem(value, Array.isArray(value?.weights) ? value.weights.length : 0)
   if (problem) throw new Error(problem)
-  return fitBaseMap(value, variants)
+  return variants === undefined ? value : fitBaseMap(value, variants)
 }
 
-async function decoPicturesOf(asset: AssetHandle, file: BaseMapFile): Promise<Record<string, string>> {
+async function decoPicturesOf(asset: AssetHandle, file: BaseMapFile, palette: ReadonlySet<string>) {
   const all = [file, ...file.undo, ...file.redo].flatMap(({ decos }) => decos)
-  const out: Record<string, string> = {}
+  const decoPictures: Record<string, string> = {}, decoPaletteProblems: Record<string, string> = {}
   for (const deco of all) {
-    if (out[deco.id] || !(await asset.blobs.has(deco.picture))) continue
-    out[deco.id] = pngUrl(await asset.blobs.get(deco.picture))
+    if (decoPictures[deco.id] || !(await asset.blobs.has(deco.picture))) continue
+    const bytes = await asset.blobs.get(deco.picture)
+    decoPictures[deco.id] = pngUrl(bytes)
+    const problem = palette.size ? terrainPaletteProblem(decodePng(bytes), palette) : null
+    if (problem) decoPaletteProblems[deco.picture.hash] = problem
   }
-  return out
+  return { decoPictures, decoPaletteProblems }
 }
 
 /** Null for an asset that is not a material. */
@@ -89,22 +100,31 @@ export async function readBaseMap(root: string, assetId: string): Promise<BaseMa
   const asset = await openAsset(await openLibrary(root), assetId)
   const request = await readTileRequest(asset)
   if (request?.settings.kind !== 'material') return null
-  const { variants, ids, from } = await variantsOf(asset)
+  const { variants, ids, from, palette } = await variantsOf(asset)
   const map = await readBaseMapFile(asset, variants.length || 1)
-  return { map, tileSize: request.settings.material.tileSize, variants, variantIds: ids, variantsFrom: from, decoPictures: await decoPicturesOf(asset, map) }
+  return { map, tileSize: request.settings.material.tileSize, variants, variantIds: ids, variantsFrom: from, ...await decoPicturesOf(asset, map, palette) }
 }
 
 /** Saves `next` when the file on disk is still at `next.revision`; the saved file is one revision on. */
 export async function saveBaseMap(root: string, assetId: string, next: BaseMapFile, base: BaseMapFile): Promise<BaseMapFile> {
   const asset = await openAsset(await openLibrary(root), assetId)
   await materialOf(asset)
-  const { variants } = await variantsOf(asset)
-  const problem = baseMapFileProblem(next, variants.length || 1)
+  const { doc } = await baseMaterial(asset)
+  const count = Math.min(doc?.frames.length || 1, 4)
+  const problem = baseMapFileProblem(next, count)
   if (problem) throw new Error(problem)
   for (const deco of next.decos) if (!(await asset.blobs.has(deco.picture))) throw new Error(`장식 그림이 없습니다. ${deco.name}`)
   return inTurn(mapPath(asset), async () => {
-    const current = await readBaseMapFile(asset, variants.length || 1)
+    const current = await readBaseMapFile(asset, count)
     if (current.revision !== next.revision || !base || canonicalJson(current) !== canonicalJson(base)) throw new Error('바탕 시험 맵이 다른 곳에서 바뀌었습니다. 다시 열어 주세요.')
+    if (next.confirmed && canonicalJson(next.confirmed) !== canonicalJson(current.confirmed)) {
+      const palette = paletteOf(doc)
+      for (const deco of next.decos) {
+        if (!deco.terrain) continue
+        const problem = terrainPaletteProblem(decodePng(await asset.blobs.get(deco.picture)), palette)
+        if (problem) throw new Error(`${deco.name} · ${problem}`)
+      }
+    }
     const saved: BaseMapFile = { ...next, revision: next.revision + 1 }
     await writeJsonAtomic(mapPath(asset), saved)
     return saved
@@ -112,7 +132,7 @@ export async function saveBaseMap(root: string, assetId: string, next: BaseMapFi
 }
 
 /** Keeps a PNG as a decoration picture of the material; the map refers to it once it is saved with a decoration. */
-export async function importBaseDeco(root: string, assetId: string, file: string): Promise<{ picture: { hash: string; ext: 'png' }; url: string }> {
+export async function importBaseDeco(root: string, assetId: string, file: string): Promise<{ picture: { hash: string; ext: 'png' }; url: string; paletteProblem: string | null }> {
   const asset = await openAsset(await openLibrary(root), assetId)
   await materialOf(asset)
   const bytes = await readFile(file)
@@ -120,5 +140,8 @@ export async function importBaseDeco(root: string, assetId: string, file: string
   if (image.width > DECO_MAX_SIDE || image.height > DECO_MAX_SIDE) throw new Error(`장식 그림은 ${DECO_MAX_SIDE} px 안이어야 합니다.`)
   const clean = encodePng(image)
   const picture = await asset.blobs.put(clean, 'png')
-  return { picture: { hash: picture.hash, ext: 'png' }, url: pngUrl(clean) }
+  const { doc } = await baseMaterial(asset)
+  const palette = paletteOf(doc)
+  return { picture: { hash: picture.hash, ext: 'png' }, url: pngUrl(clean),
+    paletteProblem: palette.size ? terrainPaletteProblem(image, palette) : null }
 }

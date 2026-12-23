@@ -14,6 +14,7 @@ import {
   baseChanged, baseCounts, baseMapFileProblem, baseRedo, baseResize, baseUndo, baseVariant, baseWeightsProblem, decoFixed, emptyBaseMap,
   type BaseDeco, type BaseMapFile, type BaseMapState
 } from '../../src/shared/tileBaseMap'
+import type { TerrainPictureRule } from '../../src/shared/terrainDetail'
 
 const HASH = 'a'.repeat(64)
 const deco = (id: string, patch: Partial<BaseDeco> = {}): BaseDeco => ({ id, name: id, picture: { hash: HASH, ext: 'png' }, passage: 'open', collision: 'none', reaction: 'none', actionKey: '', ...patch })
@@ -160,12 +161,25 @@ describe('W82 T3 저장 · 재질 폴더', () => {
       const stone = blankImage(16, 16)
       setPixel(stone, 8, 8, '#a0a0a0')
       await writeFile(png, encodePng(stone))
-      const { picture } = await importBaseDeco(lib.root, asset.meta.assetId, png)
+      const { picture, paletteProblem } = await importBaseDeco(lib.root, asset.meta.assetId, png)
+      expect(paletteProblem).toBe('게임 팔레트 밖 1픽셀 (#a0a0a0)')
       const next = baseChanged(first.map, { pins: { 4: 2 }, decos: [deco('gravel', { picture })], deco: { 7: 'gravel' } })
       const saved = await saveBaseMap(lib.root, asset.meta.assetId, next, first.map)
       expect(saved.revision).toBe(1)
       expect(JSON.parse(await readFile(join(asset.dir, BASE_MAP_FILE), 'utf8'))).toMatchObject({ pins: { 4: 2 }, deco: { 7: 'gravel' } })
       expect(Object.keys((await readBaseMap(lib.root, asset.meta.assetId))!.decoPictures)).toEqual(['gravel'])
+      const reopening = (await readBaseMap(lib.root, asset.meta.assetId))!
+      expect(reopening.decoPaletteProblems[picture.hash]).toBe(paletteProblem)
+      const rules: TerrainPictureRule[] = [
+        { place: 'near', weight: 1 },
+        { place: 'inside', cells: [2, 1], offset: [0, 0], chance: 100 },
+        { place: 'top', cells: [1, 1], offset: [0, 0], chance: 100 }
+      ]
+      for (const terrain of rules) {
+        const confirmed = { ...saved, decos: [deco('gravel', { picture, terrain })],
+          confirmed: { at: new Date().toISOString(), revision: saved.revision } }
+        await expect(saveBaseMap(lib.root, asset.meta.assetId, confirmed, saved)).rejects.toThrow('게임 팔레트 밖 1픽셀 (#a0a0a0)')
+      }
       await expect(saveBaseMap(lib.root, asset.meta.assetId, next, first.map)).rejects.toThrow('다른 곳에서 바뀌었습니다')
       // Two saves from the same revision at once: one is kept, the other is turned down (never both written).
       await expect(saveBaseMap(lib.root, asset.meta.assetId, saved, { ...saved, seed: saved.seed + 1 })).rejects.toThrow('다른 곳에서 바뀌었습니다')
