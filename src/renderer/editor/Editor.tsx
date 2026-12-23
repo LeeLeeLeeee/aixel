@@ -970,6 +970,8 @@ export function Editor({
     }
   }, [act, frameId, issueCell, view, setPartId])
 
+  const rigPaintPending = useRef(0)
+  const [savingRigPaint, setSavingRigPaint] = useState(false)
   /**
    * Saves the cells as one edit bundle where they go. A layer's cells go on the given cut and change on screen at once
    * when that cut is shown; a part's shape (in this cut) changes when the save comes back.
@@ -977,7 +979,14 @@ export function Editor({
   const paintCells = (to: PaintTarget, cells: CellEdit[], how: { frameId?: string; reason?: string; dither?: true; finish?: true } = {}): void => {
     if (!view || paintHold || addingLayer || guidesChanged || cells.length === 0) return
     if (switchingCut.current) return setNote({ text: '컷 바꾸는 중 · 다시 칠하기', refused: true })
-    if (to.kind === 'part') return act({ type: 'rigPaint', shapeId: to.placed.shapeId, finish: how.finish, dither: how.dither, cells: toShape(to.placed, cells) })
+    if (to.kind === 'part') {
+      if (editingLocked.current) return
+      rigPaintPending.current++
+      setSavingRigPaint(true)
+      return act({ type: 'rigPaint', shapeId: to.placed.shapeId, finish: how.finish, dither: how.dither, cells: toShape(to.placed, cells) }, () => {
+        if (--rigPaintPending.current === 0 && mounted.current) setSavingRigPaint(false)
+      })
+    }
     const { layer } = to
     const cut = how.frameId ?? view.frameId
     if (cut === view.frameId) {
@@ -1035,7 +1044,7 @@ export function Editor({
   const {
     selection, deselect, select, shownSel, selecting, draggingArea, hasClip, setPasteAt, cancelAreaDrag,
     region, onSelectCell, moveBy, copy, cut, paste, clearArea, clearOutsideArea, flipArea, fillArea
-  } = useAreaSelection({ view, active: paintLayer, part, stroke, setNote, setLive, setTool, paintCells, requirePaint, colorSource })
+  } = useAreaSelection({ view, active: paintLayer, part, stroke, setNote, setLive, setTool, paintCells, requirePaint, colorSource, rigPaintPending })
 
   // W81 진입과 복귀: the work screen opens on the cut, layer, zoom, scroll and selection it was left at (workspace/place.ts).
   // A start from a to-do or check (its own cut and cell) comes first.
@@ -1631,7 +1640,7 @@ export function Editor({
   const allRegionActions: RegionAction[] = [
     { id: 'copy', label: '복사', keys: '⌘C', why: null, run: () => void copy() },
     { id: 'cut', label: '잘라내기', keys: '⌘X', why: null, run: cut },
-    { id: 'paste', label: '제자리 붙이기', keys: '⌘⇧V', why: hasClip ? null : '복사한 것 없음', run: () => paste(true) },
+    { id: 'paste', label: '제자리 붙이기', keys: '⌘⇧V', why: !hasClip ? '복사한 것 없음' : paintRig && savingRigPaint ? '모양 그림 저장 중' : null, run: () => paste(true) },
     { id: 'clear', label: '지우기', keys: 'Delete', why: null, run: clearArea },
     { id: 'clearOutside', label: '밖 지우기', keys: '⇧Delete', why: null, run: clearOutsideArea },
     { id: 'flipX', label: '좌우 뒤집기', keys: '⇧H', why: null, run: () => flipArea('x') },

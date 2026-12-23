@@ -700,7 +700,12 @@ for (const mode of ['밀어 보기', '겹쳐 보기'] as const) {
       await openTaskSend(page)
       const finish = sendFinish(page)
       await finish.locator('summary').click()
-      for (const name of ['보낼 때 외곽선', '그늘색', '안티에일리어싱']) await finish.getByRole('checkbox', { name }).check()
+      for (const name of ['보낼 때 외곽선', '그늘색', '안티에일리어싱']) {
+        const setting = finish.getByRole('checkbox', { name })
+        await setting.click()
+        await expect(setting).toBeChecked()
+        await expect(setting).toBeEnabled()
+      }
       const plan = sendPlan(page)
       const more = sendHistory(page)
       await more.locator(':scope > summary').click()
