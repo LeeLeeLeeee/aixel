@@ -23,6 +23,7 @@ import { EffectFinishCanvas, EffectFinishFields, LoopSwitch, loopCells, type Eff
 import { EffectFloor, FloorPicker } from './EffectFloor'
 import { useFinishQueue } from '../assets/useFinishQueue'
 import { EffectPreviewCanvas, EffectWorkspaceCanvas, type PriorComparison } from './EffectWorkspaceCanvas'
+import { fitZoom, useArea } from '../../common/pictureZoom'
 import { useEffectWorkspaceRuns } from './useEffectWorkspaceRuns'
 import './d4.css'
 import './effectsWorkspace.css'
@@ -74,6 +75,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   const [after, setAfter] = useState(false)
   const [opacity, setOpacity] = useState(35)
   const [zoom, setZoom] = useState<number | null>(null)
+  const { ref: canvasArea, area } = useArea<HTMLDivElement>()
   const [tool, setTool] = useState<'pen' | 'erase'>('pen')
   const [color, setColor] = useState<string | null>(null)
   const [playing, setPlaying] = useState(false)
@@ -125,7 +127,9 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
     : [{ id: 'effect', name: paintLayer?.kind === 'fx' ? paintLayer.name : '그림 이펙트', layerId: paintLayer?.id, previews: null }]
   const rowId = showReferenceRow ? 'character' : layerRows.find(({ layerId }) => layerId === paintLayer?.id)?.id ?? 'effect'
   const ink = color ?? view?.palette[0] ?? COLOR
-  const fit = frames ? Math.max(1, Math.min(12, Math.floor(240 / Math.max(frames.width, frames.height)))) : 1
+  // One picture fills the empty canvas. A blank cut stands between its two key cuts, and 마무리 shows the hit beside it.
+  const across = current?.blank ? 3 : stageId === EFFECT_FINISH_STAGE ? 2 : 1
+  const fit = frames ? Math.max(1, Math.min(12, Math.floor(area ? fitZoom(frames, { width: area.width / across - 48, height: area.height - 48 }) : 240 / Math.max(frames.width, frames.height)))) : 1
   const scale = zoom ?? fit
   const zoomBy = (delta: number) => setZoom((previous) => Math.min(32, Math.max(1, (previous ?? fit) + Math.sign(delta))))
   useEffect(() => {
@@ -418,7 +422,8 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   const drawWhy = prior ? '비교 중 · 읽기만' : showFinish ? '프레임에서 그립니다' : null
   const crumbs = [{ label: '라이브러리', onClick: onLibrary }, { label: assetName }]
   return <WorkspaceFrame showCanvasBackground root={root} crumbs={crumbs} editMenu={[undo, redoEdit]} task={finishStep ? '마무리' : '프레임'}
-    viewMenu={onClassic ? [{ id: 'classic', label: '단계 화면으로 열기', run: () => onClassic(stageId) }] : undefined}
+    viewMenu={[{ id: 'zoomActual', label: '1배로 보기', on: scale === 1, run: () => setZoom(1) }, { id: 'zoomFit', label: '화면에 맞추기', on: zoom === null, run: () => setZoom(null) },
+      ...(onClassic ? [{ id: 'classic', label: '단계 화면으로 열기', run: () => onClassic(stageId) }] : [])]}
     tasks={[{ tasks: [
       { id: 'first', label: '픽셀 (첫 컷)', status: opened ? '끝' : '남음', open: () => onStage('02-pixel') },
       { id: 'frames', label: '프레임', status: finishStep ? '끝' : '지금', current: !finishStep, open: () => onStage(EFFECT_FRAMES_STAGE) },
@@ -503,7 +508,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
       {partial.frameIds.map((id, index) => <figure key={id}>
         <img src={reviewIds[id]} alt="" /><figcaption>컷 {cuts.length + index + 1} 후보</figcaption>
       </figure>)}
-    </div> : frames && shown ? <EffectFloor floor={floor} tileset={floorTiles} zoom={scale} groundY={frames.anchor.y}>{showFinish && finishValue ?
+    </div> : frames && shown ? <EffectFloor onArea={canvasArea} floor={floor} tileset={floorTiles} zoom={scale} groundY={frames.anchor.y}>{showFinish && finishValue ?
       <EffectFinishCanvas preview={{ frames, current: shown, zoom: scale, seam: false, character: motion, time: characterMs, flip, ghosts }} finish={finishQueue.value}
         locked={finishQueue.locked || play.playing} character={character?.motion ?? null} characterName={character?.name ?? null}
         onAnchor={(anchor, byKey) => finishQueue.change({ ...finishQueue.value, anchor }, byKey)} />

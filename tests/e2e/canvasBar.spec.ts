@@ -1,3 +1,4 @@
+import { gameZoom } from '../../src/renderer/common/pictureZoom'
 import { expect, test, type Page } from '@playwright/test'
 import { existsSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
@@ -164,13 +165,15 @@ test('B4 옛 동작의 게임 크기와 복원 전 작업본·확정 판을 확�
       await tools(page).getByRole('combobox', { name: '미리 보기' }).selectOption('game')
       const game = page.getByRole('complementary', { name: '게임 크기' })
       await expect(game).toContainText('1배')
-      await expect(game).toContainText('2배')
+      // The other picture is as large as in the game window on this monitor.
+      const { times, zoom } = gameZoom(await page.evaluate(() => ({ width: screen.availWidth, height: screen.availHeight, ratio: devicePixelRatio })))
+      await expect(game).toContainText(`게임 ${times}배`)
       const scales = game.locator('figure img')
       const dimensions = () => scales.evaluateAll((elements: HTMLImageElement[]) => elements.map((img) => {
         const { width, height } = img.getBoundingClientRect()
         return [img.naturalWidth, img.naturalHeight, width, height]
       }))
-      const scaled = (width: number, height: number) => [[width, height, width, height], [width, height, width * 2, height * 2]]
+      const scaled = (width: number, height: number) => [[width, height, width, height], [width, height, width * zoom, height * zoom]]
       await expect.poll(dimensions).toEqual(scaled(draft.document.width, draft.document.height))
       await version(page).click()
       await doc(page).getByRole('button', { name: `${confirmed.version}판`, exact: true }).click()

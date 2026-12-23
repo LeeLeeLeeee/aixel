@@ -29,11 +29,13 @@
 .mp-time { touch-action:none; cursor:ew-resize }
 .mp-images .mp-sheet { width:240px; background:#fff; image-rendering:auto }
 .mp-cuts .mp-sheet { width:64px; background:#fff; image-rendering:auto }
-.mc-play { display:flex; align-items:center; gap:16px }
+.mc-body { display:flex; flex-direction:column; gap:10px; flex:1; min-height:0 }
+.mc-play { display:flex; align-items:center; gap:8px; flex:none }
+.mc-shown { overflow:auto; min-width:0; margin-left:8px }
 .mc-play .mc-cell { display:inline-block; vertical-align:middle }
 .mc-cuts { display:flex; gap:8px; overflow:auto; flex:1; min-height:0 }
 .mc-cuts article { flex:none; padding:6px; display:flex; flex-direction:column; gap:3px; cursor:pointer }
 .mc-cuts article[aria-current=true] { background:#304544 }
 .mc-cuts article > span { color:#b6c2cd }
 .mc-cuts p { width:0; min-width:100%; margin:4px 0 0; font-size:12px }
-.mc-cell { background-repeat:no-repeat; background-color:#fff }
+.mc-cell { flex:none; background-repeat:no-repeat; background-color:#fff }

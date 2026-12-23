@@ -1,6 +1,7 @@
 import { canvasWords } from '../stage/words'
 import { useEffect, useMemo, useState } from 'react'
 import { IconButton } from '../common/IconButton'
+import { fitZoom, gameZoom } from '../common/pictureZoom'
 import { cleanCellSpans } from '../../shared/runs'
 import { useDiffCells } from '../common/images'
 import { Slider, MarkBox, type Mark, type CompareMode } from '../stage/Picture'
@@ -112,10 +113,17 @@ export function GamePreview({ view, cells, playing, onPlay }: {
   return <PictureAtGameSize src={src} width={view.width} height={view.height} playing={playing} onPlay={onPlay} />
 }
 
+/** The box of the whole picture, and the larger one of the game's own zoom (px). */
+const WHOLE_BOX = 156
+const GAME_BOX = 240
+
 export function PictureAtGameSize({ src, width, height, playing, onPlay }: {
   src: string; width: number; height: number; playing?: boolean; onPlay?: () => void
 }): React.JSX.Element {
   const [folded, setFolded] = useState(false)
+  const game = gameZoom()
+  // A picture larger than the box is shrunk to it, so a boss shows from head to foot.
+  const whole = Math.min(1, fitZoom({ width, height }, { width: WHOLE_BOX, height: WHOLE_BOX }))
   return <aside className="ed-ws-preview" aria-label={canvasWords.game}>
     <header>{canvasWords.game}
       <button className="ws-btn" type="button" disabled={!onPlay} onClick={onPlay}>{playing ? '멈춤' : '재생'}</button>
@@ -123,9 +131,9 @@ export function PictureAtGameSize({ src, width, height, playing, onPlay }: {
         tip="above" onClick={() => setFolded(!folded)} />
     </header>
     {!folded && <div className="ed-ws-game-scales">
-      {[1, 2].map((scale) => <figure key={scale}>
-        <div style={{ width: Math.max(75, Math.min(156, width * scale)), height: Math.max(72, Math.min(156, height * scale)) }}><img className="px" src={src} width={width * scale} height={height * scale} alt="" /></div>
-        <figcaption>{scale}배</figcaption>
+      {[{ zoom: whole, box: WHOLE_BOX, label: whole === 1 ? '1배' : '전체 맞춤' }, { zoom: game.zoom, box: GAME_BOX, label: `게임 ${game.times}배` }].map(({ zoom, box, label }) => <figure key={box}>
+        <div style={{ width: Math.max(75, Math.min(box, width * zoom)), height: Math.max(72, Math.min(box, height * zoom)) }}><img className={zoom >= 1 ? 'px' : undefined} src={src} width={width * zoom} height={height * zoom} alt="" /></div>
+        <figcaption>{label}</figcaption>
       </figure>)}
     </div>}
   </aside>

@@ -29,6 +29,7 @@ import { confirmedDesign, goalBoxOf, markedPiece, marksOf, roomCutAt, targetOf, 
 import { mapSavesOf } from './tiles/mapSaves'
 import { PieceCrop } from './tiles/PieceCrop'
 import { REBUILD_WEIGHTS_KEPT, REBUILD_WEIGHTS_LOST, TilesetVariantRows, TilesetWeightControls, variantRow, type TilesetFinish, type VariantSide } from './tiles/TilesetVariants'
+import { fitZoom, useArea } from '../common/pictureZoom'
 
 type Props = {
   target: StageTarget
@@ -95,6 +96,19 @@ const PIECE_STAGES = ['01-design', '02-pixel', '03-clean'] as const
 // W83 E2fix: in the 「16조각」 tab, whether a stage screen (디자인 · 픽셀 · 정리) is open instead of the 16조각 request.
 const pieceStageOf = new Map<string, boolean>()
 
+/** A picture alone in the canvas: grown or shrunk to it at `zoom` 1, or its own size at null. */
+function FitPicture({ src, alt, zoom, onScale }: { src: string; alt: string; zoom: number | null; onScale: (scale: number | null) => void }): React.JSX.Element {
+  const { ref, area } = useArea<HTMLDivElement>()
+  const [size, setSize] = useState<{ width: number; height: number } | null>(null)
+  const scale = size && area ? zoom === null ? 1 : fitZoom(size, area) * zoom : null
+  useEffect(() => { onScale(scale) }, [scale])
+  useEffect(() => () => onScale(null), [])
+  return <div className="tw-fit" ref={ref}>
+    <img src={src} alt={alt} style={size && scale ? { width: size.width * scale, height: size.height * scale } : { visibility: 'hidden' }}
+      onLoad={({ currentTarget: { naturalWidth, naturalHeight } }) => setSize({ width: naturalWidth, height: naturalHeight })} />
+  </div>
+}
+
 export function TileWorkspace(p: Props): React.JSX.Element {
   const { target, stage, result } = p
   const reference = useDesignReference(target)
@@ -106,6 +120,9 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   const [view, setView] = useState<TileWorkspaceView | null>(null)
   const [selected, setSelected] = useState(place.current?.frameId ?? '')
   const selectionRevision = useRef(0)
+  /** 「1배로 보기」: one picture cell is one pixel of the screen, until the next zoom. */
+  const [actual, setActual] = useState(false)
+  const [shownScale, setShownScale] = useState<number | null>(null)
   const [zoom, setZoom] = useState(carried.current?.zoom ?? place.current?.view?.zoom ?? 5)
   const [repeat, setRepeat] = useState(3)
   const [grid, setGrid] = useState(true)
@@ -271,6 +288,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     hold(id, zoom)
   }
   const scale = (value: number) => {
+    setActual(false)
     const next = Math.max(1, Math.min(24, value))
     setZoom(next)
     hold(cut?.id ?? '', next)
@@ -398,7 +416,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   const normalScale = stage.def.candidates ? Math.min(5, 560 / Math.max(width, height))
     : pieceGrid && placements.length && layout === 'room' ? Math.min(5, 560 / width, 480 / height)
     : placements.length && layout === 'room' ? Math.min(5, Math.max(1, Math.floor(920 / width))) : 5
-  const canvasScale = zoom / 5 * normalScale
+  const canvasScale = actual ? 1 : zoom / 5 * normalScale
 
   const columns = motion
     ? motion.durations.map((durationMs, i) => ({ id: String(i), label: `${i + 1}컷`, durationMs }))
@@ -598,6 +616,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     next={p.next}
     editMenu={[{ id: 'setup', label: '작업 값·실행', run: () => setShowSettings(true) }]}
     viewMenu={[{ id: 'zoomIn', label: '확대', run: () => scale(zoom + 1) }, { id: 'zoomOut', label: '축소', run: () => scale(zoom - 1) },
+      { id: 'zoomActual', label: '1배로 보기', on: actual, run: () => setActual(true) }, { id: 'zoomFit', label: '화면에 맞추기', on: !actual && zoom === 5, run: () => scale(5) },
       ...(repeatCanvas ? [{ id: 'grid', label: '격자', on: grid, run: () => setGrid(!grid) }] : []),
       ...(p.onClassic ? [{ id: 'classic', label: '단계 화면', run: p.onClassic }] : [])]}
     bar={<div className="tw-bar">
@@ -705,9 +724,9 @@ export function TileWorkspace(p: Props): React.JSX.Element {
         : showRoom && boxWall && settings.wall.view === 'quarter' ? <SampleRoom sheet={room} />
         : showRoom ? <div className="tw-preview"><img src={room} alt={boxWall ? '견본 방 · 十자 방과 네 방향 문 방' : settings?.kind === 'wall' && settings.wall.view === 'top-down' ? '견본 방 · 사각 방과 꺾인 방' : '인물을 세운 견본 방'} /></div>
         // W84: a tileset's result is its pieces on one sheet, over the checker (a 빈 곳 덮개's first piece is clear).
-        : resultPicture && !sheetCheck ? <div className="tw-preview">{result.afterPreview ? <img src={result.afterPreview} alt="후보 그림"
-          {...(p.kind === 'tileset' ? { className: 'tw-result-sheet', style: { width: width * canvasScale } } : {})} /> : null}</div>
-        : !parts.length && !background && (result?.afterPreview ?? draftPicture) && !check ? <div className="tw-preview"><img src={(result?.afterPreview ?? draftPicture)!} alt="작업 그림" /></div>
+        : resultPicture && !sheetCheck ? <div className="tw-preview">{!result.afterPreview ? null : p.kind === 'tileset' ? <img src={result.afterPreview} alt="후보 그림" className="tw-result-sheet" style={{ width: width * canvasScale }} />
+          : <FitPicture src={result.afterPreview} alt="후보 그림" zoom={actual ? null : zoom / 5} onScale={setShownScale} />}</div>
+        : !parts.length && !background && (result?.afterPreview ?? draftPicture) && !check ? <div className="tw-preview"><FitPicture src={(result?.afterPreview ?? draftPicture)!} alt="작업 그림" zoom={actual ? null : zoom / 5} onScale={setShownScale} /></div>
         : parts.length || background || sheetCheck ? <TileCanvas reference={reference} referenceRepeat={repeatCanvas ? repeat : undefined}
           referenceFraming={crop ? null : cropReference} label={canvasLabel} width={width} height={height}
           scale={canvasScale} grid={repeatCanvas ? grid : undefined} parts={resultPicture && !pair ? [] : parts} background={resultPicture && !pair ? sheetCheck?.pictureUrl ?? result.afterPreview : background} mode={canvasMode}
@@ -812,7 +831,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     redo={{ id: 'redo', label: '다시 하기', disabledWhy: !canEdit || !work?.redo || !!p.candidate ? '다시 할 편집 없음' : null, run: () => void edit({ kind: 'redo' }) }}
     note={note || (repairMode ? '조각 안은 칠하고, 밖은 지웁니다.' : '') || check?.text || wallFootBlock?.text || (boxWall && wallBlock ? `막힘 · ${wallBlock.label} ${wallBlock.amount} · ${wallBlock.text}` : '') || (!rebuildNote ? p.message : '') || (p.kind === 'material' && canEdit ? '이음새 잠김' : '')}
     info={reading ? '' : failedEmpty && goal ? `목표 ${goal.width} × ${goal.height} px`
-      : !hasPicture ? '' : `${width}×${height} · ${Number(canvasScale.toFixed(2))}배${uses}${repeatCanvas ? ` · ${repeat} × ${repeat} 반복` : ''}`}>
+      : !hasPicture ? '' : `${width}×${height} · ${Number((shownScale ?? canvasScale).toFixed(2))}배${uses}${repeatCanvas ? ` · ${repeat} × ${repeat} 반복` : ''}`}>
     {showSettings ? <div className="tw-dialog-back"><section className="tw-dialog" role="dialog" aria-modal="true" aria-label="작업 값·실행">
       <button className="ws-btn tw-close" onClick={() => setShowSettings(false)}>닫기</button>
       {p.settings(() => setShowSettings(false))}
