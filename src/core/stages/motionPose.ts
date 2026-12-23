@@ -26,7 +26,7 @@ import type { PixelDocument } from '../methods/pixel/document'
 import { drawnReference, latestReference, motionStageId, readMotion, type MotionSettings } from './motions'
 import { addModelDirections, createModelMotion, modelMotionNameProblem, replaceModelMotions, takeModelVersion, type PoseProjection } from './modelMotion'
 import { planWithDraftTimes } from './plannedMotion'
-import { poseSheetPictures, savePoseMotions } from './poseMotion'
+import { levelShare, poseSheetPictures, savePoseMotions } from './poseMotion'
 import { draftPictures } from './motionDraftPicture'
 import { characterModel } from './modelOffer'
 
@@ -85,7 +85,10 @@ export async function poseContext(asset: AssetHandle, id?: string): Promise<Pose
       amount: look.exaggeration[flip ?? dir] ?? exaggeration.default
     }
   }))
-  return { fit: { ...fit, motionRest: copy ? copy.motionRest : fit.motionRest, view: defaultView(camera, dirs[0].dir) }, camera, weapon, ...(held && { held }), directions, copies: look.copies,
+  const view = defaultView(camera, dirs[0].dir)
+  // W166: a side character's 모형 fitted as if seen from above stands too tall when seen level, so its cuts left the canvas.
+  const scale = camera === 'side' && fit.view.elevation ? fit.scale * levelShare({ ...fit, view }, fit.view.elevation) : fit.scale
+  return { fit: { ...fit, scale, motionRest: copy ? copy.motionRest : fit.motionRest, view }, camera, weapon, ...(held && { held }), directions, copies: look.copies,
     view: id ? await openLibraryDoc(asset.lib, 'motion', id) : undefined }
 }
 

@@ -84,6 +84,8 @@ export async function initialCharacterView(asset: AssetHandle, touch?: PixelDocu
   const { camera } = characterViewpoint(await directionDefaults(asset), asset.meta)
   const picture = touch ?? (await new StageStore<PixelDocument>(asset, TOUCH).latestVersion())?.document
   const view = defaultView(camera, await bodyBaseDirection(asset, picture))
+  // W166: the game's angle is for its characters seen from above; one drawn from the side is seen level in any game.
+  if (camera === 'side') return view
   const gameId = asset.meta.profile?.gameId
   const picked = gameId ? await readCharacterElevation(asset.lib, gameId) : null
   return picked === null ? view : { ...view, elevation: picked }
