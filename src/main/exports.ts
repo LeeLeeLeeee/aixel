@@ -11,7 +11,7 @@ import type { ExpectedExportVersions, ExportPreviewResult } from '../shared/expo
 import { openAsset } from '../core/asset'
 import { readPublishedBundle } from '../core/exportBundle'
 import { openWorkbench } from './openWorkbench'
-import { getExportOptions } from './stages'
+import { getExportOptions } from './stageSettings'
 
 type AssetTarget = { root: string; assetId: string; gameId?: string | null }
 

@@ -4,7 +4,7 @@ import { createRigBuilder, renderRigTurns } from '../core/stages/rigMotion'
 import { readPinned } from '../core/stages/state'
 import { isMotionStage } from '../shared/motions'
 import type { EditorSession, RigTurner } from './editorService'
-import { getStageRunOptions } from './stages'
+import { getStageRunOptions } from './stageSettings'
 
 export function rigBuilderFor(root: string, aiDraft?: string): RigBuilder {
   return async (request) => {

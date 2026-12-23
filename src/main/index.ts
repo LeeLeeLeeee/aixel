@@ -106,7 +106,7 @@ import { registerPaletteIpc } from './palettes'
 void app.whenReady().then(registerPaletteIpc)
 import { registerStyleIpc } from './styles'
 void app.whenReady().then(registerStyleIpc)
-void app.whenReady().then(async () => (await import('./styleRuns')).registerStyleRuns((await import('./stages')).getStageRunOptions))
+void app.whenReady().then(async () => (await import('./styleRuns')).registerStyleRuns((await import('./stageSettings')).getStageRunOptions))
 import { registerEffectSetIpc } from './effectSets'
 import { registerPropTemplateIpc } from './propTemplates'
 import { registerEffectTemplateIpc } from './effectLayerTemplates'

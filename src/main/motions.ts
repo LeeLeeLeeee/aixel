@@ -24,7 +24,7 @@ import type { StageTarget } from '../shared/stages'
 import { motionActions } from './motionActions'
 import { buildPastMotionReview, notifyMotionActions, pickGoing, resumePickMotion, stopPickMotion, withRuns } from './motionPick'
 import { runService } from './runner/service'
-import { getSettings } from './stages'
+import { getSettings } from './stageSettings'
 
 const python = async () => ({ resourceRoot: app.getAppPath(), pythonPath: (await getSettings()).pythonPath })
 

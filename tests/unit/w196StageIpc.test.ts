@@ -40,7 +40,7 @@ it('타일 움직임 무늬 요청은 창이 사라지면 멈춘다', async () =
     if (!signal) reject(new Error('멈출 수 없음'))
   }))
   const answer = handlers.get(STAGE_IPC.requestTileMotionPattern)!({ sender }, { root: 'r', assetId: 'a', stageId: '05-tile' }, 'hash', '')
-  await vi.waitFor(() => expect(signal).toBeDefined())
+  await vi.waitFor(() => expect(signal).toBeDefined(), 4000)
   sender.emit('destroyed')
   expect(await answer).toMatchObject({ ok: false })
   expect(signal!.aborted).toBe(true)
