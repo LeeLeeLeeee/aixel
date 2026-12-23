@@ -778,8 +778,7 @@ export function wallSlots(wall: WallSettings): { width: number; height: number; 
 /**
  * Checks a person may confirm past with a written reason (game-workbench: material seams, tileset neighbours). Any
  * other failing block check still refuses confirming. Reason: 1–200 characters after trimming.
- */
-/**
+ *
  * Material `seams` exists only on the `drafts` route; the `swatch` route checks `selfSeams` and `mixedSeams`, which are
  * not listed, so a swatch material cannot be confirmed past them.
  */

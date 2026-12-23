@@ -10,9 +10,7 @@ FIT_TOL = 16
 SQUARE_TOL = 0.05     # x and y block sizes further apart than this are not one square grid
 SPECK_PX = 2          # 8-connected pieces this small are dropped before placement
 HEIGHT_TOL = 2        # px the figure may be taller than asked (soles to the top of the head)
-FIT_MAX = 0.6         # larger reductions use area sampling instead of deleting rows
 SHORT_MAX = 0.15      # shorter figures are enlarged when outside this tolerance
-FINE_LO = 3.0         # px: the smallest block searched (image_gen draws 3.3 px blocks on a 208-cell-wide character)
 THIN_SLACK = 2        # lines removed so far may run this far ahead of or behind an even schedule
 SMALL_PIECE = 6       # a same-colour piece this small (eye, rivet, tusk) is detail the thinning keeps
 GUARD_C = 0.045       # OKLab chroma below which a source colour is grey
@@ -22,39 +20,6 @@ GAP_DE = 0.1          # OKLab distance from the outline colour beyond which an e
 
 def load_rgba(path):
     return np.array(Image.open(path).convert("RGBA"))
-
-
-def edge_profile(a, axis):
-    """Summed |colour+alpha| step between neighbours; index i = boundary between i and i+1."""
-    op = a[..., 3] >= ALPHA
-    c = np.concatenate([a[..., :3].astype(np.int32) * op[..., None], (op * 255)[..., None]], -1)
-    d = np.abs(np.diff(c, axis=axis)).sum(-1)
-    return d.sum(0 if axis == 1 else 1).astype(np.float64)
-
-
-def spectral_periods(E, k=3, lo=4.0, hi=64.0):
-    e = (E - E.mean()) * np.hanning(len(E))
-    n = 1 << 16
-    p = np.abs(np.fft.rfft(e, n)) ** 2
-    f = np.fft.rfftfreq(n)
-    idx = np.nonzero((f >= 1 / hi) & (f <= 1 / lo))[0]
-    peaks = [i for i in idx if 0 < i < len(p) - 1 and p[i] >= p[i - 1] and p[i] >= p[i + 1]]
-    peaks.sort(key=lambda i: (-p[i], i))
-    out = []
-    for i in peaks:
-        s = 1 / f[i]
-        if all(abs(s - t) / t > 0.03 for t in out):
-            out.append(float(s))
-        if len(out) == k:
-            break
-    # Sharp block boundaries have strong harmonics. Keep the longest strong peak too,
-    # otherwise e.g. a 48px grid can contribute only its 3rd/6th/9th harmonics.
-    strong = [i for i in peaks if p[i] >= p[peaks[0]] * .5] if peaks else []
-    if strong:
-        s = float(1 / f[min(strong)])
-        if all(abs(s - t) / t > .03 for t in out):
-            out.append(s)
-    return out
 
 
 def comb_offset(E, s):
@@ -143,48 +108,6 @@ def trial(a, ex, ey, sx, sy):
     fit = block_mode(a, sx, ox, sy, oy)[1]
     half = block_mode(a, sx, (ox + sx / 2) % sx, sy, (oy + sy / 2) % sy)[1]
     return {"sx": sx, "sy": sy, "ox": ox, "oy": oy, "contrast": fit - half, "fit": fit}
-
-
-def detect_grid(a, target_height=None):
-    ex, ey = edge_profile(a, 1), edge_profile(a, 0)
-    # Blocks of 3-4 px are searched apart and added: in the same search their peaks would push a real 4+ px grid out of
-    # the top k (2026-11-22 spider on a 208-cell canvas: 3.3 px blocks were never tried and an 11.1 px grid won).
-    cx = spectral_periods(ex) + [s for s in spectral_periods(ex, 2, FINE_LO, 4.0) if s < 4.0]
-    cy = spectral_periods(ey) + [s for s in spectral_periods(ey, 2, FINE_LO, 4.0) if s < 4.0]
-    # Integer periods also matter: FFT estimates drift on large blocks and transparent margins.
-    sizes = {(sx, sy) for sx in cx for sy in cy
-             if abs(sx - sy) <= SQUARE_TOL * min(sx, sy)}
-    sizes |= {(s, s) for s in cx + cy}
-    sizes |= {(float(round(s)), float(round(s))) for s in cx + cy if abs(s - round(s)) < .15}
-    if not sizes:
-        return a.copy(), {"blockSize": [1, 1], "squareSearch": False, "fitScore": 0,
-                          "gridContrast": 0, "logicalSize": list(a.shape[1::-1]), "candidates": []}
-    trials = [trial(a, ex, ey, sx, sy) for sx, sy in sorted(sizes)]
-    for t in trials:
-        # A half-period can fit almost as well as the real grid. Height is only a weak tie-breaker;
-        # a strong regular grid still wins even when it needs substantial resizing afterwards.
-        height = int(np.count_nonzero((a[..., 3] >= ALPHA).any(1)) / t["sy"] + .5)
-        penalty = .025 * abs(np.log2(max(height, 1) / target_height)) if target_height else 0
-        t["score"] = t["contrast"] - penalty
-        t["height"] = height
-    trials.sort(key=lambda t: (-round(t["score"], 9),
-                               abs(t["sx"] - round(t["sx"])) + abs(t["sy"] - round(t["sy"])),
-                               -t["sx"] - t["sy"]))
-    best = trials[0]
-    sx, sy = best["sx"], best["sy"]
-    ref = []
-    for dx in np.arange(-1, 1.01, 0.25):
-        for dy in np.arange(-1, 1.01, 0.25):
-            ox, oy = (best["ox"] + dx) % sx, (best["oy"] + dy) % sy
-            ref.append((block_mode(a, sx, ox, sy, oy)[1], -abs(dx) - abs(dy), ox, oy))
-    _, _, ox, oy = max(ref)
-    logical, fit = block_mode(a, sx, ox, sy, oy)
-    half = block_mode(a, sx, (ox + sx / 2) % sx, sy, (oy + sy / 2) % sy)[1]
-    return logical, {"blockSize": [round(sx, 3), round(sy, 3)], "offset": [ox, oy], "squareSearch": sx == sy,
-                     "fitScore": round(fit, 4), "gridContrast": round(fit - half, 4),
-                     "logicalSize": [int(logical.shape[1]), int(logical.shape[0])],
-                     "candidates": [{k: round(float(t[k]), 4) for k in ("sx", "sy", "ox", "oy", "contrast", "fit", "score", "height")}
-                                    for t in trials[:5]]}
 
 
 def to_palette(img, colors):
@@ -325,32 +248,3 @@ def fits(img):
     """Nonempty drawing inside a 1 px transparent ring."""
     return bool(img[..., 3].any() and not (img[0, :, 3].any() or img[-1, :, 3].any()
                                          or img[:, 0, 3].any() or img[:, -1, 3].any()))
-
-
-def resize_character(fig, want, line, *, exact=False):
-    """Small corrections remove repeated lines; large ones resample without a DP deletion limit."""
-    fig = drop_specks(fig)
-    ys, xs = np.nonzero(fig[..., 3])
-    if not len(ys):
-        return fig, "empty"
-    crop = fig[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
-    h, w = crop.shape[:2]
-    if h == want or (not exact and want * (1 - SHORT_MAX) <= h <= want + HEIGHT_TOL):
-        return fig, "unchanged"
-    if want < h <= want * (1 + FIT_MAX):
-        return shrink(fig, want, line, keep_width=exact), "line-removal"
-    width = max(1, round(w * want / h))
-    if h < want:
-        return np.array(Image.fromarray(crop).resize((width, want), Image.Resampling.NEAREST)), "nearest"
-    return block_mode(crop, w / width, 0, h / want, 0)[0], "area"
-
-
-def area_palette_source(fig, source, final):
-    """Source colour per output cell, using the same crop and blocks as area resizing."""
-    fig = drop_specks(fig)
-    ys, xs = np.nonzero(fig[..., 3])
-    bounds = np.s_[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
-    crop = fig[bounds]
-    h, w = crop.shape[:2]
-    height, width = final.shape[:2]
-    return _block_mode(crop, w / width, 0, h / height, 0, source=source[bounds], final=final)[2]

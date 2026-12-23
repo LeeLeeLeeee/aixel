@@ -1,4 +1,4 @@
-import { asArray, asInt, asNullableString, asRecord, asString } from './json'
+import { asArray, asInt, asNullableString, asRecord, asString } from '../shared/json'
 import type { PaletteRef } from '../shared/palettes'
 import { parsePaletteRef } from './paletteRef'
 import type { StyleRef } from '../shared/styles'

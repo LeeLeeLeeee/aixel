@@ -1,6 +1,6 @@
 import { EFFECT_MAX_CUTS, type EffectCutMarks } from '../../../shared/effectStage'
 import { isBlobRef, type BlobRef } from '../../blobs'
-import { asArray, asBool, asInt, asRecord, asString } from '../../json'
+import { asArray, asBool, asInt, asRecord, asString } from '../../../shared/json'
 import { isHexColor } from '../../png'
 import type { KindFinish } from '../../../shared/kinds'
 import { parseFinish } from '../../kinds/finishChanges'
@@ -281,8 +281,6 @@ export function isLegacyGroundShadow(layer: Layer): boolean {
 export function isUserReference(layer: Layer): boolean {
   return layer.kind === 'reference' && (layer.source === 'user' || (layer.source === undefined && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(layer.id)))
 }
-export const LAYER_KINDS: readonly LayerKind[] = ['pixel', 'rig-part', 'fx', 'reference']
-
 export interface Frame {
   id: string
   durationMs: number

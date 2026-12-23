@@ -7,7 +7,7 @@ import type { PassRigLookRequest, StageCheck, StageTarget, StageView } from '../
 import { checkTrial, readCheckSettings } from '../checkSettings'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { hashJson } from '../hash'
-import { asArray, asRecord, asString } from '../json'
+import { asArray, asRecord, asString } from '../../shared/json'
 import { writeRigFolder } from '../methods/pixel/rigFolderIo'
 import { rigDrawOrder } from '../methods/pixel/render'
 import type { RigLookJson } from '../methods/pixel/rigFolder'

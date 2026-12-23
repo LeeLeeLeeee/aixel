@@ -21,7 +21,7 @@ import { parseFinishSettings } from '../../shared/finish'
 import { isValueChange, type EditChange } from '../edits'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { hashJson } from '../hash'
-import type { JsonValue } from '../json'
+import type { JsonValue } from '../../shared/json'
 import { getMethod } from '../method'
 import { chooseMethodUpstream, ensureMethodInput, viewMethodStage } from './methodStage'
 import { checkPixelDocument, type CheckFinding } from '../methods/pixel/checks'
@@ -101,12 +101,12 @@ interface StageArtifacts {
   offRows?: CheckOffRow[]
 }
 
-/** 06's 확정 reason line, for what stops it: an empty body or limb, a part spread past its model (W75), or both. */
 /** The rig checks a written reason may pass: 06 부위 both, a direction's parts only 「모형보다 넓은 부위」 (its own checks). */
 export function partsReasonChecks(stageId: string): string[] {
   return stageId === PARTS ? [BROKEN_PARTS_CHECK, PART_REACH_CHECK] : isDirectionParts(stageId) ? [PART_REACH_CHECK] : []
 }
 
+/** 06's 확정 reason line, for what stops it: an empty body or limb, a part spread past its model (W75), or both. */
 export function partsReasonText(failed: readonly string[], stageId: string = PARTS): string {
   if (isDirectionParts(stageId)) return '모형보다 넓게 퍼진 부위가 있습니다. 방향 그림과 모형이 맞는지 확인하고, 그대로 확정하려면 까닭을 적어 주세요.'
   const empty = failed.includes(BROKEN_PARTS_CHECK) ? '몸통이나 팔다리 칸이 비었습니다. 편집기에서 칸을 그 부위로 옮기거나' : ''
@@ -1371,8 +1371,7 @@ export async function confirmStage(target: StageTarget, seenHash: string, note?:
   return viewStage(ctx)
 }
 
-/** The caller holds the asset graph lock. */
-/** `again` allows confirming the same design again when the drawing handed to the next stage changes. */
+/** The caller holds the asset graph lock. `again` allows confirming the same design again when the drawing handed to the next stage changes. */
 export async function confirmPixelStageInLock(ctx: StageContext, seenHash: string, note?: ConfirmNote | null, again = false, kindPixelization?: KindPixelizationPin) {
   const draft = await readDraft(ctx)
   if (!draft || draft.origin?.pending || documentHash(draft.document) !== seenHash) {
@@ -1587,9 +1586,9 @@ export async function setFinish(target: StageTarget, finish: KindFinish, draftHa
 /**
  * M37 (m37-layers.md 3-5): every change on the layer editor, as one undoable value edit on `['layered']`. `seenHash` is
  * the draft the person changed; a draft changed since is refused under the stage lock. `reason` is the edit's line
- * (「물보라 속도 1 → 1.5배」).
+ * (「물보라 속도 1 → 1.5배」). `palette`: the draft's palette after this edit, when the layer pictures brought new colours
+ * (레이어 그림 직접 그리기).
  */
-/** `palette`: the draft's palette after this edit, when the layer pictures brought new colours (레이어 그림 직접 그리기). */
 export async function setLayered(target: StageTarget, seenHash: string, next: LayeredDoc, reason: string, palette?: string[], guard?: () => Promise<void>): Promise<StageView> {
   const ctx = await stageContext(target)
   if (ctx.id !== PROP_LAYERS_STAGE) throw new Error('레이어 편집 단계에서만 레이어를 고칠 수 있습니다.')

@@ -150,15 +150,6 @@ def look_input(root, out, scratch, args):
     (target / "prompt.txt").write_text(LOOK_PROMPT.format(parts=names), encoding="utf-8")
 
 
-def safe_input(root, name):
-    if not isinstance(name, str) or Path(name).is_absolute():
-        raise ValueError("실행 폴더 안의 입력 경로를 적어 주세요.")
-    path = (root / name).resolve()
-    if not path.is_relative_to(root) or not path.is_file():
-        raise ValueError("실행 폴더에 입력 파일이 없습니다.")
-    return path.relative_to(root)
-
-
 def direction_check(root, out, _scratch, args):
     base = pixel.load_rgba(root / "base.png")
     colors = directions.palette(base)

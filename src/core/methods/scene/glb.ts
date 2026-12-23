@@ -1,7 +1,7 @@
 import { Box3, Matrix4, Quaternion, Vector3 } from 'three'
 import type { SceneVec3 } from '../../../shared/scene'
 import type { SceneModelSummary } from '../../../shared/sceneEditor'
-import { asArray, asInt, asRecord, asString } from '../../json'
+import { asArray, asInt, asRecord, asString } from '../../../shared/json'
 import { decodePng } from '../../png'
 
 export const MAX_GLB_BYTES = 64 * 1024 * 1024

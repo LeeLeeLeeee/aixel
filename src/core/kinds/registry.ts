@@ -61,8 +61,7 @@ export interface KindRequestFile {
 /** What one kind gives the app base. The base looks the entry up by `meta.kind`; nothing else compares kinds. */
 export interface KindEntry {
   kind: M6aKind
-  /** The 02 settings this kind starts from (2-2절: canvas, drawing height, how 02 fits the picture). Throws on settings out of range. */
-  /** `method`: the drawing method, when it has its own limits (2D 그림). */
+  /** The 02 settings this kind starts from (2-2절: canvas, drawing height, how 02 fits the picture). Throws on settings out of range. `method`: the drawing method, when it has its own limits (2D 그림). */
   defaults(settings: KindSettings, profile: GameProfile | null, method?: string): StageDefaults & { fit: PictureFit }
   /** The stages, from the request file alone (so the graph never depends on a stage's state). */
   graph(asset: AssetHandle, request: KindRequestFile): StageGraph

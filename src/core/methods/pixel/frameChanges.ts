@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { BlobRef } from '../../blobs'
 import type { EditChange, ValueChange } from '../../edits'
 import { canonicalJson } from '../../hash'
-import type { JsonValue } from '../../json'
+import type { JsonValue } from '../../../shared/json'
 import type { MethodContext } from '../../method'
 import { decodePng, type Rgba } from '../../png'
 import { currentCutCleanup, cutCleanupSource } from './render'
@@ -95,7 +95,6 @@ function directionsWithout(doc: PixelDocument, frameId: string): DirectionSet | 
   return { ...rest, drawn, flip, ...(Object.keys(remaining).length && { placements: remaining }) }
 }
 
-/** Inserting at `at` joins the tags of the cut before it (a tag ending right before `at` grows). */
 /** A cut put inside a tag (after its first cut, up to its last) joins it; one put before the tag or right after its end does not. */
 function rangesAfterInsert(ranges: TagRange[], at: number): TagRange[] {
   return ranges.map((r) => {
@@ -347,18 +346,6 @@ export function renameTag(doc: PixelDocument, name: string, next: string): EditC
   const i = tagIndex(doc, name)
   const checked = checkTagName(doc, next, i)
   return tagsChange(doc, doc.tags.map((t, j) => (j === i ? { ...t, name: checked } : t)))
-}
-
-export function setTagRange(doc: PixelDocument, name: string, from: string, to: string): EditChange[] {
-  const i = tagIndex(doc, name)
-  checkRange(doc, from, to)
-  return tagsChange(doc, doc.tags.map((t, j) => (j === i ? { ...t, from, to } : t)))
-}
-
-export function setTagRepeat(doc: PixelDocument, name: string, repeat: number): EditChange[] {
-  const i = tagIndex(doc, name)
-  checkRepeat(repeat)
-  return tagsChange(doc, doc.tags.map((t, j) => (j === i ? { ...t, repeat } : t)))
 }
 
 /** Name, range and repeat of one motion at once, as one change. */

@@ -5,7 +5,7 @@
  * Nothing here touches the disk: callers read and write the files, this turns them into document values.
  */
 import type { PartGuides } from '../../../shared/partGuides'
-import type { JsonValue } from '../../json'
+import type { JsonValue } from '../../../shared/json'
 import type { MethodContext } from '../../method'
 import { blankImage, decodePng, encodePng, isHexColor, pixelAt, setPixel, type Rgba } from '../../png'
 import type { RigCellMove, RigMotionPlan, RigPose } from '../../../shared/rig'

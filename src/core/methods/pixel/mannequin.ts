@@ -4,7 +4,7 @@ import { initialArmAngles, portraitView, type ArmInitialPose, type CharacterComp
  * over the 04 picture, the fitting checks and the guide PNG.
  */
 import { isValueChange, type EditBundle, type ValueChange } from '../../edits'
-import { asArray, asInt, asRecord, asString } from '../../json'
+import { asArray, asInt, asRecord, asString } from '../../../shared/json'
 import { blankImage, encodePng, type Rgba } from '../../png'
 import { canonicalJson } from '../../hash'
 import { bodyPlan, bodyPlanFor, latestBodyPlan, type BodyPlanRef } from '../../../shared/bodyPlan'
@@ -494,10 +494,3 @@ export async function modelPreview(doc: PixelDocument, ctx: MethodContext): Prom
 export function guidePng(fit: MannequinFit, pose: MannequinPose, width: number, height: number, options: GuideOptions): Buffer {
   return encodePng(guideImage(fit, pose, width, height, options))
 }
-
-/** `3칸` style for a joint shift's longest axis, for history lines. */
-export function shiftText(shift: Vec3 | null): string {
-  if (!shift) return '0'
-  return `(${numberText(shift.x)}, ${numberText(shift.y)}, ${numberText(shift.z)})`
-}
-

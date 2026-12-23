@@ -450,11 +450,6 @@ export interface LayeredEffectSheetRow {
 }
 
 /**
- * M38 4절: a layered effect document baked for one game's palette. Every layer but a `once` value layer becomes a
- * one-row sheet `layers/<id>.png`; `once` value layers go as value layers for game-workbench to bake. No merged
- * first cut (4-5). `effect` has no sheet layer when only value layers were sent (5-1 갈래 `values`).
- */
-/**
  * M45: the value layers' 게임 팔레트 slots as real colours from `colors`, for a check game without a palette (game-workbench
  * would drop a layer whose slot it cannot fill). Slots `colors` lacks stay, and the colour check blocks them.
  */
@@ -477,6 +472,11 @@ function resolveGameSlots(doc: LayeredDoc, colors: readonly string[]): { doc: La
   return { doc: { ...doc, layers }, resolved: [...resolved].sort(([a], [b]) => a - b).map(([index, hex]) => `${index + 1}번 → ${hex}`) }
 }
 
+/**
+ * M38 4절: a layered effect document baked for one game's palette. Every layer but a `once` value layer becomes a
+ * one-row sheet `layers/<id>.png`; `once` value layers go as value layers for game-workbench to bake. No merged
+ * first cut (4-5). `effect` has no sheet layer when only value layers were sent (5-1 갈래 `values`).
+ */
 export function bakeLayeredEffect(made: LayeredDoc, sources: SampleSources, colors: string[], meta: { id: string; name: string }, preview = false,
   options: { resolveGame?: boolean; locate?: boolean } = {}) {
   let failure: SendLocation | undefined
@@ -606,8 +606,6 @@ export function bakeLayeredEffect(made: LayeredDoc, sources: SampleSources, colo
   })
   return { failure, effect, files, sheets, valueLayers, adjusted, recolored, resolved, emptyLayers, issues, notes, colors, palette }
 }
-
-export type LayeredEffectBake = ReturnType<typeof bakeLayeredEffect>
 
 /**
  * Every opaque colour of the baked PNGs and every `#rrggbb` the effect's value layers name, lower case, sorted. A

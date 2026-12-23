@@ -12,7 +12,7 @@ import type { GameProfile } from '../profile'
 import type { AssetPaletteSnapshot } from '../../shared/palettes'
 import type { InputRef, VersionFile } from '../stage'
 import type { KindId } from '../../shared/kinds'
-import type { AssetInputSlot, AssetOutput, ConfirmNote, PictureSetPick } from '../../shared/assetInputs'
+import type { AssetInputSlot, AssetOutput, PictureSetPick } from '../../shared/assetInputs'
 import type { StageDefaults, StageGraph, StageId } from '../../shared/stages'
 import type { TileKind, TileKindSettings, TilesetExportFields } from '../../shared/tileKinds'
 import type { PictureFit } from './registry'
@@ -86,12 +86,6 @@ export interface MethodOutput<D> {
  */
 export interface MethodGraph {
   graph(asset: AssetHandle): StageGraph
-}
-
-/** The confirm call gains the reason for confirming past reason-confirmable checks; stored as `VersionFile.confirmNote`. */
-export interface ConfirmWithNote {
-  seenHash: string
-  note: ConfirmNote | null
 }
 
 /**

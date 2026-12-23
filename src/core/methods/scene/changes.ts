@@ -1,7 +1,7 @@
 import { SCENE_STAGES, type SceneDocument, type SceneEditField } from '../../../shared/scene'
 import { applyValueChange, type ValueChange } from '../../edits'
 import { canonicalJson } from '../../hash'
-import { asRecord, type JsonValue } from '../../json'
+import { asRecord, type JsonValue } from '../../../shared/json'
 import type { MethodContext } from '../../method'
 import { assertSceneAiChange } from './allowedEdits'
 import { checkSceneDocument } from './checks'

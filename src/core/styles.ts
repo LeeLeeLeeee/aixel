@@ -9,7 +9,7 @@ import { configurationNumbers, configurationRoot, type AssetHandle } from './ass
 import { BlobStore } from './blobs'
 import { readJson, writeJsonAtomic, type WriteHooks } from './fsx'
 import { canonicalJson, sha256 } from './hash'
-import { asArray, asInt, asRecord, asString } from './json'
+import { asArray, asInt, asRecord, asString } from '../shared/json'
 import { libraryPaths, type Library, readProfile } from './library'
 import { decodePng } from './png'
 import { withStageLock } from './stageLock'

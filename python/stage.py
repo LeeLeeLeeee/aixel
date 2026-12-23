@@ -93,62 +93,6 @@ def body_long_side(image):
     return max(extent) if extent else 0
 
 
-def source_body(working, cols=None, rows=None, keep_specks=False):
-    """W79 리뷰 9: [x, y, w, h] in source pixels of the body the converter keeps in its working picture.
-    cols and rows give the working column and row of each source column and row (a grid or a resize); None when the
-    working picture is the source itself."""
-    body = np.where((working[..., 3] >= pixel.ALPHA)[..., None], working, 0)
-    if not keep_specks:
-        body = pixel.drop_specks(body)
-    ys, xs = np.nonzero(body[..., 3])
-    if not len(xs):
-        return None
-    x0, x1, y0, y1 = int(xs.min()), int(xs.max()), int(ys.min()), int(ys.max())
-    if cols is not None:
-        sx, sy = np.flatnonzero((cols >= x0) & (cols <= x1)), np.flatnonzero((rows >= y0) & (rows <= y1))
-        x0, x1, y0, y1 = int(sx.min()), int(sx.max()), int(sy.min()), int(sy.max())
-    return [x0, y0, x1 - x0 + 1, y1 - y0 + 1]
-
-
-def box_bounds(length, cells):
-    # Match Pillow BOX's bounds and its filter at rounded edges.
-    scale = length / cells
-    filter_scale = max(1.0, scale)
-    support = filter_scale / 2
-    centers = (np.arange(cells) + 0.5) * scale
-    starts = np.maximum(0, (centers - support + 0.5).astype(int))
-    ends = np.minimum(length, (centers + support + 0.5).astype(int))
-    inverse = 1.0 / filter_scale
-    starts += (starts - centers + 0.5) * inverse <= -0.5
-    ends -= (ends - 1 - centers + 0.5) * inverse > 0.5
-    return starts, ends
-
-
-def map_palette(source, palette):
-    # Bound the temporary distance matrix in to_palette for large source images.
-    flat = source.reshape(-1, 1, 4)
-    mapped = np.empty_like(flat)
-    for start in range(0, len(flat), 16384):
-        chunk = slice(start, start + 16384)
-        mapped[chunk] = pixel.to_palette(flat[chunk], palette)
-    return mapped.reshape(source.shape)
-
-
-def apply_dominant_colors(source, draft, palette=None):
-    """Vote with opaque source pixels inside each draft cell, preserving the draft mask."""
-    height, width = source.shape[:2]
-    rows, cols = draft.shape[:2]
-    left, right = box_bounds(width, cols)
-    top, bottom = box_bounds(height, rows)
-
-    mapped = map_palette(source, palette) if palette else source
-    for row, col in zip(*np.nonzero(draft[..., 3])):
-        block = mapped[top[row]:bottom[row], left[col]:right[col]]
-        colors, counts = np.unique(block[block[..., 3] > 0, :3], axis=0, return_counts=True)
-        if counts.size:
-            draft[row, col, :3] = colors[counts.argmax()]
-
-
 def palette_matches(image, design, colors):
     """The largest colour replacements among final cells with a corresponding design sample."""
     original = quality.colour_keys(design)

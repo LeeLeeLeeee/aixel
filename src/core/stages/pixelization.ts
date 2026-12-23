@@ -1,6 +1,6 @@
 import type { PixelBox } from '../../shared/characterTasks'
-import type { KindPixelizationSize, PixelizationSize, PixelizationTargetSize } from '../../shared/styles'
-import { asInt, asRecord } from '../json'
+import type { PixelizationSize, PixelizationTargetSize } from '../../shared/styles'
+import { asInt, asRecord } from '../../shared/json'
 import { pixelAt, type Rgba } from '../png'
 
 export function parsePixelizationSize(raw: unknown): PixelizationSize {
@@ -64,9 +64,4 @@ export function validatePixelization(image: Rgba, size: PixelizationTargetSize, 
   ].filter(Boolean)
   if (errors.length) throw new Error(errors.join(' '))
   return { x: left, y: first, width: bodyWidth, height: actual }
-}
-
-export function measureKindDraft(image: Rgba, target: KindPixelizationSize, palette: string[]): KindPixelizationSize {
-  const { width, height } = validatePixelization(image, target, palette)
-  return target.kind === 'item' ? { ...target, longSide: Math.max(width, height) } : target
 }

@@ -1,7 +1,7 @@
 import { resolve } from 'node:path'
 import { motionIdFor, openAsset, saveAssetMeta } from '../../src/core/asset'
 import { writeJsonAtomic } from '../../src/core/fsx'
-import type { JsonValue } from '../../src/core/json'
+import type { JsonValue } from '../../src/shared/json'
 import type { Library } from '../../src/core/library'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { encodePng, type Rgba } from '../../src/core/png'

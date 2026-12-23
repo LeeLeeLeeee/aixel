@@ -23,7 +23,7 @@ import type { MotionDraftRecord } from '../shared/motions'
 import { assetPaths, configurationNumbers, configurationRoot, parseAssetMeta } from './asset'
 import { exists, readJson, writeJsonAtomic } from './fsx'
 import { hashJson } from './hash'
-import { asArray, asRecord, asString } from './json'
+import { asArray, asRecord, asString } from '../shared/json'
 import { libraryPaths, listAssetIds, type Library } from './library'
 import { withStageLock } from './stageLock'
 import type { MotionSettings } from './stages/motions'
@@ -458,11 +458,6 @@ async function act(lib: Library, kind: MannequinDocKind, id: string, action: Man
   return openLibraryDoc(lib, kind, id)
 }
 
-/**
- * M11d-2 「동작 고르기」: a motion made on the character screen (a 동작 틀 with its values) becomes a library motion,
- * `<template>-<n>`. With `confirm` it is confirmed as v1 at once (「이 캐릭터에 짓기」: the person never visits the
- * library); without, it is a draft to open in the key editor (「키 편집으로 열기」).
- */
 /** Names are shared across revisions of the same body plan, including its motion drafts. */
 async function libraryMotionNames(lib: Library, bodyId: string, except?: ReadonlyMap<string, unknown>): Promise<Set<string>> {
   const all = (await ids(lib, 'motion')).filter((id) => !except?.has(id))
@@ -471,6 +466,11 @@ async function libraryMotionNames(lib: Library, bodyId: string, except?: Readonl
   return new Set(names.filter((name): name is string => name !== null))
 }
 
+/**
+ * M11d-2 「동작 고르기」: a motion made on the character screen (a 동작 틀 with its values) becomes a library motion,
+ * `<template>-<n>`. With `confirm` it is confirmed as v1 at once (「이 캐릭터에 짓기」: the person never visits the
+ * library); without, it is a draft to open in the key editor (「키 편집으로 열기」).
+ */
 export function addLibraryMotion(lib: Library, base: string, document: MotionDoc, confirm: boolean, madeFor?: string): Promise<{ id: string; version: number | null }> {
   return locked(lib, 'motion', '.new-motion', async () => {
     if (!/^[a-z0-9-]+$/.test(base)) throw new Error(`동작 id로 쓸 수 없습니다: ${base}`)

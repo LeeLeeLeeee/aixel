@@ -2,7 +2,7 @@ import { EFFECT_VALUES_METHOD, EFFECT_VALUES_STAGE } from '../../../shared/effec
 import type { EffectFile } from '../../../shared/effects/types'
 import { effectPaletteProblems, resolveEffectColor } from '../../../shared/effects/validate'
 import type { StageDef } from '../../../shared/stages'
-import { asRecord } from '../../json'
+import { asRecord } from '../../../shared/json'
 import type { DrawingMethod } from '../../method'
 import { documentHash } from '../../stage'
 import { exportEffectValues } from './export'

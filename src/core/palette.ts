@@ -7,7 +7,7 @@ import {
 import { DIRECTIONS_STAGE } from '../shared/rig'
 import { configurationNumbers, configurationRoot, openAsset, type AssetHandle } from './asset'
 import { readJson, writeFileAtomic, writeJsonAtomic, type WriteHooks } from './fsx'
-import { asArray, asInt, asRecord, asString } from './json'
+import { asArray, asInt, asRecord, asString } from '../shared/json'
 import { libraryPaths, listAssetIds, listProfiles, type Library } from './library'
 import { listMethods } from './method'
 import type { PixelDocument } from './methods/pixel/document'

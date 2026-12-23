@@ -22,9 +22,10 @@ import type { PixelDocument } from '../methods/pixel/document'
 import { changedCuts, newCutId, restoreCut } from '../methods/pixel/frameChanges'
 import { findRigLayer } from '../methods/pixel/rigChanges'
 import { rigScope, scopeProblem } from '../methods/pixel/rigScope'
-import type { JsonValue } from '../json'
+import type { JsonValue } from '../../shared/json'
 import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
 import { blankImage, decodePng, encodePng, paste } from '../png'
+import { CheckSupersededError } from '../draftErrors'
 import { documentHash, type DraftFile, type StageStore } from '../stage'
 import {
   drawnTool, motionContext, motionReference, motionSourceKind, motionGeneration, motionProducer, motionReferenceImage, motionSourceLabel, producerPath, readMotion,
@@ -729,7 +730,7 @@ async function assertMotionStart(prepared: PreparedMotionRun): Promise<void> {
   await assertMotionInputs(prepared)
   const { stage } = prepared
   const current = await stage.hasDraft() ? await stage.readDraft() : null
-  if (hashJson(current) !== hashJson(prepared.draft)) throw new Error('실행 중에 손질본이 바뀌어 결과를 넣지 않았습니다.')
+  if (hashJson(current) !== hashJson(prepared.draft)) throw new CheckSupersededError('실행 중에 손질본이 바뀌어 결과를 넣지 않았습니다.')
 }
 
 export async function polishMotion(prepared: PreparedMotionRun, options: Pick<PolishOptions, 'keys' | 'runId' | 'folder' | 'signal' | 'progress' | 'edit'>) {

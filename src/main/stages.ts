@@ -3,6 +3,7 @@ import { runService } from './runner/service'
 import { isBoxWall } from '../shared/tileKinds'
 import { libraryExitSets } from '../core/kinds/exitSets'
 import { captureError, handleErrorIpc } from './errorJournal'
+import { getSettings, getStageRunOptions, registerSettingsIpc } from './stageSettings'
 import { readPendingTiles, savePendingTiles } from '../core/stages/pendingTiles'
 import { editTileWorkspace, readTileWorkspace } from '../core/stages/tileWorkspace'
 import { readTestMap, saveTestMap, testMapUnderlays } from '../core/kinds/tileTestMap'
@@ -18,7 +19,7 @@ import { confirmDesignTask } from '../core/stages/designConfirm'
 import { actDesignRedraw, readDesignRedraw, readDesignReference } from '../core/stages/designRedraw'
 import { actPixelTask, confirmPixelTask, requestTaskCleanupAdvice } from '../core/stages/taskCleanup'
 import { hasSavedBlocks } from '../core/stages/blocks'
-import { codexCleanupJudge, runDirect } from './runner/runner'
+import { codexCleanupJudge, runDirect } from './runner/pictureRun'
 import { confirmPoseTask, poseStages, preparePose, previewPoseKeep } from '../core/stages/poseTaskWork'
 import { readCharacterTasks, restoreVersionAsDraft } from '../core/stages/characterTasks'
 import { addDesignRender, addErasedCandidate, listStagesReadOnly, openStageReadOnly, unpickCandidate } from '../core/stages/state'
@@ -33,7 +34,7 @@ import type { ConfirmNote, PictureSetPick } from '../shared/assetInputs'
 import { watch, type FSWatcher } from 'node:fs'
 import { basename, extname, join, resolve } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, type WebContents } from 'electron'
-import { exists, readJson, writeJsonAtomic } from '../core/fsx'
+import { exists } from '../core/fsx'
 import { openAsset } from '../core/asset'
 import { documentHash, StageStore } from '../core/stage'
 import { LookOnlyBlobs } from '../core/blobs'
@@ -47,12 +48,11 @@ import { passRigLook } from '../core/stages/rigLook'
 import { setRigWeapon, type RigWeaponRequest } from '../core/stages/rigWeapon'
 import {
   addDirections, addMannequin, addPartRig, assetCheckSettings, setAssetCheckSettings, chooseUpstream, confirmStage, createCharacter, defaultsFor,
-  openStage, pickCandidate, setAssetFinish, setFinish, setLayered, setOutline, skipClean, undoFinish, type PrepareStageOptions
+  openStage, pickCandidate, setAssetFinish, setFinish, setLayered, setOutline, skipClean, undoFinish
 } from '../core/stages'
-import { modelProblem, RUN_TOOLS, type AnyRunView, type PixelLogicalSize, type RunAcceptRequest, type RunActResult, type RunResult, type RunStartRequest, type RunView } from '../shared/runs'
+import { type AnyRunView, type PixelLogicalSize, type RunAcceptRequest, type RunActResult, type RunResult, type RunStartRequest, type RunView } from '../shared/runs'
 import type { DirectionSetName } from '../shared/rig'
-import { RIG_CONFIGURATIONS_IPC, STAGE_SETUP_IPC, type AixelStageSetupApi, type StageSettings, type StageSettingsView } from '../shared/stageSetup'
-import { listAccounts } from './runner/executable'
+import { RIG_CONFIGURATIONS_IPC, STAGE_SETUP_IPC, type AixelStageSetupApi } from '../shared/stageSetup'
 import { pixelizationChoice } from '../shared/styles'
 import { resizeLayerPicture } from '../core/layerPictureSize'
 import { applyLayerPicture, drawLayerPictures, layerPictureReference, pictureLayer } from '../core/ai/layerPictures'
@@ -79,7 +79,6 @@ import { rigChainBehind, runRigChain } from '../core/stages/rigChain'
 import { RESTART_RUN_STAGES, RIG_CHAIN_IPC, type RigChainRequest, type RigChainRunResult, type RigChainStage } from '../shared/rigChain'
 import { MANNEQUIN_STAGE } from '../shared/mannequin'
 import { wordJosa } from '../shared/korean'
-import { checkPython, findPython, pythonInstallCommand } from '../core/pythonSetup'
 
 /** W60l: the script stages whose 「다시 시작」 runs right away. */
 
@@ -96,89 +95,6 @@ interface StageRuns {
 let runs: StageRuns | null = null
 export function configureStageRuns(service: StageRuns): void {
   runs = service
-}
-
-const settingsPath = (): string => join(app.getPath('userData'), 'stage-settings.json')
-const defaultSettings: StageSettings = {
-  // The stored value 'python3' has represented automatic discovery since before the rule file.
-  pythonPath: 'python3', pythonAutomatic: true, agyDraw: true, defaultTool: 'codex',
-  runDefaults: { claude: { account: null, model: null }, codex: { account: null, model: null }, agy: { model: null } }
-}
-let pythonProbe: { path: string; result: ReturnType<typeof checkPython> } | undefined
-let startupPython: Promise<{ path?: string; problem?: string }> | undefined
-
-function readRunDefaults(value: Partial<StageSettings>['runDefaults']): StageSettings['runDefaults'] {
-  const read = (tool: 'claude' | 'codex') => {
-    const account = value?.[tool]?.account
-    const model = value?.[tool]?.model
-    return {
-      account: typeof account === 'string' ? account.trim() || null : null,
-      model: typeof model === 'string' ? model.trim() || null : null
-    }
-  }
-  const agyModel = value?.agy?.model
-  return { claude: read('claude'), codex: read('codex'), agy: { model: typeof agyModel === 'string' ? agyModel.trim() || null : null } }
-}
-
-function settingsView(settings: StageSettings): StageSettingsView {
-  return {
-    ...settings,
-    accounts: {
-      claude: listAccounts('claude', undefined, settings.runDefaults.claude.account),
-      codex: listAccounts('codex', undefined, settings.runDefaults.codex.account)
-    }
-  }
-}
-
-async function readSettings(): Promise<StageSettings> {
-  const file = settingsPath()
-  if (!(await exists(file))) return { ...defaultSettings }
-  const saved = await readJson(file) as Partial<StageSettings>
-  const pythonPath = typeof saved.pythonPath === 'string' ? saved.pythonPath : defaultSettings.pythonPath
-  return {
-    pythonPath, pythonAutomatic: pythonPath === defaultSettings.pythonPath && saved.pythonAutomatic !== false,
-    // M12e: on unless turned off. The earlier `agyDesign` (01 only, off unless turned on) is not read.
-    agyDraw: saved.agyDraw !== false,
-    defaultTool: saved.defaultTool && RUN_TOOLS.includes(saved.defaultTool) ? saved.defaultTool : defaultSettings.defaultTool,
-    runDefaults: readRunDefaults(saved.runDefaults)
-  }
-}
-
-async function activePythonPath({ pythonPath: path, pythonAutomatic }: StageSettings, requireDiscovery = false): Promise<string> {
-  if (!pythonAutomatic) return path
-  const discovery = await discoverPython()
-  if (requireDiscovery && discovery?.problem) throw new Error(discovery.problem)
-  return discovery?.path ?? path
-}
-
-export async function getSettings(requireDiscovery = true): Promise<StageSettings> {
-  const settings = await readSettings()
-  return { ...settings, pythonPath: await activePythonPath(settings, requireDiscovery) }
-}
-
-function probePython(path: string): ReturnType<typeof checkPython> {
-  pythonProbe = { path, result: checkPython(path) }
-  return pythonProbe.result
-}
-
-function discoverPython(): NonNullable<typeof startupPython> {
-  return startupPython ??= findPython(undefined, app.getAppPath()).then((found) => {
-    pythonProbe ??= { path: found.path, result: Promise.resolve(found.status) }
-    if (!found.status.ok) console.warn(found.status.error)
-    return { path: found.path }
-  }).catch((error: unknown) => {
-    console.warn('Python 설정을 읽을 수 없습니다', error)
-    return { problem: messageOf(error) }
-  })
-}
-
-export async function getStageRunOptions(request?: RunStartRequest): Promise<PrepareStageOptions> {
-  return { ...await getSettings(), resourceRoot: app.getAppPath(), inputVersion: request?.inputVersion }
-}
-
-export async function getExportOptions(): Promise<{ resourceRoot: string; pythonPath?: string }> {
-  const { pythonPath, pythonAutomatic } = await readSettings()
-  return { resourceRoot: app.getAppPath(), pythonPath: pythonAutomatic ? undefined : pythonPath }
 }
 
 function withRun(root: string, stage: StageView): StageView {
@@ -289,6 +205,16 @@ export function notifyStageChanged(target: AssetTarget): void {
 
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error)
 
+/** Answers with what `work` gives, or with the reason it failed. */
+async function reply<T extends object | void>(work: () => Promise<T>) {
+  try {
+    return { ok: true as const, ...(await work()) }
+  } catch (error) {
+    captureError(error)
+    return { ok: false as const, error: messageOf(error) }
+  }
+}
+
 async function act(target: StageTarget, operation: () => Promise<StageView>, message: () => string | null = () => null, readBack = openStage): Promise<StageResult> {
   try {
     const stage = await operation()
@@ -375,18 +301,17 @@ async function taskResult(target: AssetTarget, operation: () => Promise<Characte
 }
 
 export function registerStageIpc(): void {
-  handleErrorIpc(STAGE_IPC.designReference, '고른 시안 불러오기', 'read-failed',
-    async (event, target: Pick<StageTarget, 'root' | 'assetId'> & { stageId?: string }) => {
+  ipcMain.handle(STAGE_IPC.designReference, async (event, target: Pick<StageTarget, 'root' | 'assetId'> & { stageId?: string }) => {
       const picture = await readDesignReference(target)
       observeAsset(event.sender, target)
       return picture
     })
-  handleErrorIpc(STAGE_IPC.read, '작업 불러오기', 'read-failed', (event, target: StageTarget) => act(target, async () => {
+  ipcMain.handle(STAGE_IPC.read, (event, target: StageTarget) => act(target, async () => {
     const stage = await openStageReadOnly(target)
     observeAsset(event.sender, target)
     return stage
   }, undefined, openStageReadOnly))
-  handleErrorIpc(CHARACTER_TASK_IPC.read, '작업 불러오기', 'read-failed', (event, target: AssetTarget) => taskResult(target, async () => {
+  ipcMain.handle(CHARACTER_TASK_IPC.read, (event, target: AssetTarget) => taskResult(target, async () => {
     const asset = await stageAsset(target)
     if (asset.meta.kind === 'character' && asset.meta.method === 'pixel' &&
         (await readAssetInputs(asset)).some(({ slot }) => slot === 'design')) {
@@ -396,29 +321,17 @@ export function registerStageIpc(): void {
     if (view.stages.length) observeAsset(event.sender, target)
     return view
   }))
-  ipcMain.handle(CHARACTER_TASK_IPC.unpickCandidate, (_event, target: StageTarget, candidateId: string) =>
+  handleErrorIpc(CHARACTER_TASK_IPC.unpickCandidate, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, candidateId: string) =>
     act(target, () => unpickCandidate(target, candidateId), undefined, openStageReadOnly)
   )
-  ipcMain.handle(CHARACTER_TASK_IPC.restoreVersionAsDraft, (_event, target: CharacterTaskTarget, request: RestoreTaskRequest) =>
+  handleErrorIpc(CHARACTER_TASK_IPC.restoreVersionAsDraft, '작업본 복원', 'ipc-rejected', (_event, target: CharacterTaskTarget, request: RestoreTaskRequest) =>
     taskResult(target, () => restoreVersionAsDraft(target, request))
   )
   // W79: 남길 특징, 다시 그리기 상태와 화풍 판 바꾸기 (디자인 고르기).
-  handleErrorIpc(DESIGN_REDRAW_IPC.read, '작업 불러오기', 'read-failed', async (_event, target: StageTarget) => {
-    try {
-      return { ok: true, view: await readDesignRedraw(target) }
-    } catch (error) {
-      captureError(error)
-      return { ok: false, error: messageOf(error) }
-    }
-  })
-  handleErrorIpc(DESIGN_REDRAW_IPC.act, '작업 저장', 'ipc-rejected', async (_event, target: StageTarget, action: DesignRedrawAction) => {
-    try {
-      return { ok: true, view: await actDesignRedraw(target, action) }
-    } catch (error) {
-      captureError(error)
-      return { ok: false, error: messageOf(error) }
-    }
-  })
+  ipcMain.handle(DESIGN_REDRAW_IPC.read, (_event, target: StageTarget) =>
+    reply(async () => ({ view: await readDesignRedraw(target) })))
+  handleErrorIpc(DESIGN_REDRAW_IPC.act, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, action: DesignRedrawAction) =>
+    reply(async () => ({ view: await actDesignRedraw(target, action) })))
   const pixelStages = [PIXEL, CLEAN, TOUCH]
   const pixelIdle = (target: CharacterTaskTarget) => {
     if (pixelStages.some((stageId) => runs?.active({ ...target, stageId }))) {
@@ -426,13 +339,13 @@ export function registerStageIpc(): void {
     }
   }
   const advising = new Set<string>()
-  ipcMain.handle(CHARACTER_TASK_IPC.pixelAction, (_event, target: CharacterTaskTarget, action: PixelTaskAction) =>
+  handleErrorIpc(CHARACTER_TASK_IPC.pixelAction, '작업 저장', 'ipc-rejected', (_event, target: CharacterTaskTarget, action: PixelTaskAction) =>
     taskResult(target, async () => {
       await actPixelTask(target, action, await getStageRunOptions(), () => pixelIdle(target))
       return readCharacterTasks(target)
     })
   )
-  ipcMain.handle(CHARACTER_TASK_IPC.requestCleanupAdvice, (_event, target: CharacterTaskTarget, request: CleanupAdviceRequest) =>
+  handleErrorIpc(CHARACTER_TASK_IPC.requestCleanupAdvice, '정리 추천 요청', 'ipc-rejected', (_event, target: CharacterTaskTarget, request: CleanupAdviceRequest) =>
     taskResult(target, async () => {
       const { dir } = await stageAsset(target)
       pixelIdle(target)
@@ -457,16 +370,12 @@ export function registerStageIpc(): void {
     cut.controller.abort(new Error(POSE_CUT_CANCELLED))
     return true
   })
-  ipcMain.handle(CHARACTER_TASK_IPC.previewPoseKeep, async (_event, target: CharacterTaskTarget, sourceHash: string) => {
-    try {
-      return { ok: true, view: await previewPoseKeep(target, sourceHash, await getStageRunOptions(), () => {
-        if (cutting.has(poseCutKey(target))) throw new Error('자르는 중입니다.')
-        poseIdle(target)
-      }) }
-    } catch (error) {
-      return { ok: false, error: messageOf(error) }
-    }
-  })
+  ipcMain.handle(CHARACTER_TASK_IPC.previewPoseKeep, (_event, target: CharacterTaskTarget, sourceHash: string) => reply(async () => {
+    return { view: await previewPoseKeep(target, sourceHash, await getStageRunOptions(), () => {
+      if (cutting.has(poseCutKey(target))) throw new Error('자르는 중입니다.')
+      poseIdle(target)
+    }) }
+  }))
   handleErrorIpc(CHARACTER_TASK_IPC.preparePose, '자세 계산', 'ipc-rejected', async (event, target: CharacterTaskTarget, request: PosePrepareRequest) => {
     const key = poseCutKey(target)
     if (cutting.has(key)) return { ok: false, error: '자르는 중입니다.' }
@@ -571,16 +480,11 @@ export function registerStageIpc(): void {
       layerPictureRequests.delete(id)
     }
   })
-  ipcMain.handle(STAGE_IPC.layerPictureHistory, async (_event, target: StageTarget): Promise<LayerPictureHistory> => {
-    try {
-      const { asset, basis } = await layerPictureDraft(target)
-      return { ok: true, runs: await readLayerPictureRuns(asset, basis) }
-    } catch (error) {
-      captureError(error)
-      return { ok: false, error: messageOf(error) }
-    }
-  })
-  ipcMain.handle(STAGE_IPC.putLayerImage, (_event, target: StageTarget, hash: string, layerId: string, png: string | LayerPictureSelection | LayerPicturePaint) =>
+  ipcMain.handle(STAGE_IPC.layerPictureHistory, (_event, target: StageTarget): Promise<LayerPictureHistory> => reply(async () => {
+    const { asset, basis } = await layerPictureDraft(target)
+    return { runs: await readLayerPictureRuns(asset, basis) }
+  }))
+  handleErrorIpc(STAGE_IPC.putLayerImage, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, hash: string, layerId: string, png: string | LayerPictureSelection | LayerPicturePaint) =>
     act(target, async () => {
       const { asset, document, layered, basis } = await layerPictureDraft(target, hash)
       const paint = typeof png !== 'string' && 'painted' in png
@@ -596,7 +500,7 @@ export function registerStageIpc(): void {
       return setLayered(target, hash, next, reason, undefined, layerPictureGuard(target, basis.revision))
     })
   )
-  ipcMain.handle(STAGE_IPC.resizeLayerPicture, (_event, target: StageTarget, hash: string, layerId: string, resize: LayerPictureResize) =>
+  handleErrorIpc(STAGE_IPC.resizeLayerPicture, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, hash: string, layerId: string, resize: LayerPictureResize) =>
     act(target, async () => {
       const { asset, layered, basis } = await layerPictureDraft(target, hash)
       const next = await resizeLayerPicture(layered, asset.blobs, layerId, resize)
@@ -605,153 +509,78 @@ export function registerStageIpc(): void {
       return setLayered(target, hash, next, `${action} ${resize.width}×${resize.height}`, undefined, layerPictureGuard(target, basis.revision))
     })
   )
-  ipcMain.handle(PASS_RIG_LOOK_IPC, (_event, target: StageTarget, request: PassRigLookRequest) =>
+  handleErrorIpc(PASS_RIG_LOOK_IPC, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, request: PassRigLookRequest) =>
     act(target, () => passRigLook(target, request), () => '부위 검토 지적과 넘어가는 까닭을 기록했습니다.')
   )
-  ipcMain.handle(RIG_WEAPON_IPC, (_event, target: StageTarget, request: RigWeaponRequest) =>
+  handleErrorIpc(RIG_WEAPON_IPC, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, request: RigWeaponRequest) =>
     act(target, () => setRigWeapon(target, request), () => request.add ? '무기 뼈를 더했습니다. 두 점을 그림에 맞춘 뒤 다시 검사해 주세요.' : '무기 뼈를 뺐습니다. 다시 검사해 주세요.')
   )
-  ipcMain.handle(ADD_DIRECTIONS_IPC, async (_event, target: AssetTarget, set: DirectionSetName) => {
-    try {
-      await addDirections(target, set)
-      return { ok: true }
-    } catch (error) {
-      captureError(error)
-      return { ok: false, error: messageOf(error) }
-    }
-  })
-  ipcMain.handle(ADD_MANNEQUIN_IPC, async (_event, target: AssetTarget, body?: { id: string; version: number }) => {
-    try {
-      await addMannequin(target, body)
-      return { ok: true }
-    } catch (error) {
-      captureError(error)
-      return { ok: false, error: messageOf(error) }
-    }
-  })
-  ipcMain.handle(ADD_PART_RIG_IPC, async (_event, target: AssetTarget) => {
-    try {
-      await addPartRig(target)
-      return { ok: true }
-    } catch (error) {
-      captureError(error)
-      return { ok: false, error: messageOf(error) }
-    }
-  })
-  handleErrorIpc(STAGE_IPC.rebuildTileset, '타일셋 다시 만들기', 'ipc-rejected', async (_event, target: AssetTarget, allowed?: string[], palette?: TilesetRebuildPaletteChoice) => {
-    try {
-      const guard = () => {
-        if (TILESET_REBUILD_STAGES.some((stageId) => runs?.active({ ...target, stageId }))) {
-          throw new Error('타일셋의 다른 실행을 마친 뒤 다시 만들기를 눌러 주세요.')
-        }
+  handleErrorIpc(ADD_DIRECTIONS_IPC, '작업 저장', 'ipc-rejected', (_event, target: AssetTarget, set: DirectionSetName) =>
+    reply(async () => { await addDirections(target, set) }))
+  handleErrorIpc(ADD_MANNEQUIN_IPC, '작업 저장', 'ipc-rejected', (_event, target: AssetTarget, body?: { id: string; version: number }) =>
+    reply(async () => { await addMannequin(target, body) }))
+  handleErrorIpc(ADD_PART_RIG_IPC, '작업 저장', 'ipc-rejected', (_event, target: AssetTarget) =>
+    reply(async () => { await addPartRig(target) }))
+  handleErrorIpc(STAGE_IPC.rebuildTileset, '타일셋 다시 만들기', 'ipc-rejected', (_event, target: AssetTarget, allowed?: string[], palette?: TilesetRebuildPaletteChoice) => reply(async () => {
+    const guard = () => {
+      if (TILESET_REBUILD_STAGES.some((stageId) => runs?.active({ ...target, stageId }))) {
+        throw new Error('타일셋의 다른 실행을 마친 뒤 다시 만들기를 눌러 주세요.')
       }
-      return { ok: true, result: await rebuildTileset(target, await getStageRunOptions(), allowed ?? [], guard, palette) }
-    } catch (error) {
-      captureError(error)
-      return { ok: false, error: messageOf(error) }
     }
-  })
-  ipcMain.handle(STAGE_IPC.resizePropCanvas, async (_event, target: AssetTarget, size: PropCanvasSize, side: PropCanvasSide, hash: string, allowCut: boolean) => {
-    try {
-      if ([TOUCH, PROP_FINISH_STAGE].some((stageId) => runs?.active({ ...target, stageId }))) throw new Error('손질과 마무리의 실행을 마친 뒤 그림판 크기를 바꿔 주세요.')
-      const result = await resizePropCanvas(target, size, side, hash, allowCut)
-      if (result.kind === 'done') notifyStageChanged(target)
-      return { ok: true, result }
-    } catch (error) {
-      captureError(error)
-      return { ok: false, error: messageOf(error) }
-    }
-  })
+    return { result: await rebuildTileset(target, await getStageRunOptions(), allowed ?? [], guard, palette) }
+  }))
+  handleErrorIpc(STAGE_IPC.resizePropCanvas, '작업 저장', 'ipc-rejected', (_event, target: AssetTarget, size: PropCanvasSize, side: PropCanvasSide, hash: string, allowCut: boolean) => reply(async () => {
+    if ([TOUCH, PROP_FINISH_STAGE].some((stageId) => runs?.active({ ...target, stageId }))) throw new Error('손질과 마무리의 실행을 마친 뒤 그림판 크기를 바꿔 주세요.')
+    const result = await resizePropCanvas(target, size, side, hash, allowCut)
+    if (result.kind === 'done') notifyStageChanged(target)
+    return { result }
+  }))
   ipcMain.handle(STAGE_IPC.characterTodos, async (event, target: AssetTarget) => {
     const result = await listCharacterTodos(target)
     observeAsset(event.sender, target)
     return result
   })
-  ipcMain.handle(STAGE_IPC.outline, async (_event, target: AssetTarget, required: boolean) => {
-    try {
-      await setOutline(target, required)
-      return { ok: true }
-    } catch (error) {
-      captureError(error)
-      return { ok: false, error: messageOf(error) }
-    }
-  })
-  ipcMain.handle(STAGE_IPC.checkSettings, async (_event, target: AssetTarget) => {
-    try {
-      return { ok: true, view: await assetCheckSettings(target) }
-    } catch (error) {
-      captureError(error)
-      return { ok: false, error: messageOf(error) }
-    }
-  })
-  handleErrorIpc(STAGE_IPC.setCheckSettings, '설정 저장', 'ipc-rejected', async (_event, target: AssetTarget, off: string[]) => {
-    try {
-      return { ok: true, view: await setAssetCheckSettings(target, off) }
-    } catch (error) {
-      captureError(error)
-      return { ok: false, error: messageOf(error) }
-    }
-  })
-  ipcMain.handle(STAGE_IPC.libraryCheckDefaults, async (_event, root: string) => {
-    try {
-      return { ok: true, off: await readLibraryCheckDefaults((await openLibrary(root)).root) }
-    } catch (error) {
-      captureError(error)
-      return { ok: false, error: messageOf(error) }
-    }
-  })
-  handleErrorIpc(STAGE_IPC.setLibraryCheckDefaults, '설정 저장', 'ipc-rejected', async (_event, root: string, off: string[] | null) => {
-    try {
-      await writeLibraryCheckDefaults((await openLibrary(root)).root, off)
-      return { ok: true }
-    } catch (error) {
-      captureError(error)
-      return { ok: false, error: messageOf(error) }
-    }
-  })
-  ipcMain.handle(STAGE_IPC.finish, async (_event, target: AssetTarget, settings: unknown) => {
-    try {
-      await setAssetFinish(target, settings)
-      return { ok: true }
-    } catch (error) {
-      captureError(error)
-      return { ok: false, error: messageOf(error) }
-    }
-  })
-  ipcMain.handle(STAGE_IPC.list, async (event, target: AssetTarget) => {
-    try {
-      const { graph, stages } = await listScreenStages(target)
-      if (stages.length) observeAsset(event.sender, target, stages.some(({ tilesetUpdates }) => tilesetUpdates !== undefined))
-      return { ok: true, graph, stages: stages.map((stage) => withRun(target.root, stage)) }
-    } catch (error) {
-      captureError(error)
-      return { ok: false, error: messageOf(error) }
-    }
-  })
-  handleErrorIpc(STAGE_IPC.open, '작업 불러오기', 'read-failed', (event, target: StageTarget) => act(target, async () => {
+  handleErrorIpc(STAGE_IPC.outline, '설정 저장', 'ipc-rejected', (_event, target: AssetTarget, required: boolean) =>
+    reply(async () => { await setOutline(target, required) }))
+  ipcMain.handle(STAGE_IPC.checkSettings, (_event, target: AssetTarget) =>
+    reply(async () => ({ view: await assetCheckSettings(target) })))
+  handleErrorIpc(STAGE_IPC.setCheckSettings, '설정 저장', 'ipc-rejected', (_event, target: AssetTarget, off: string[]) =>
+    reply(async () => ({ view: await setAssetCheckSettings(target, off) })))
+  ipcMain.handle(STAGE_IPC.libraryCheckDefaults, (_event, root: string) =>
+    reply(async () => ({ off: await readLibraryCheckDefaults((await openLibrary(root)).root) })))
+  handleErrorIpc(STAGE_IPC.setLibraryCheckDefaults, '설정 저장', 'ipc-rejected', (_event, root: string, off: string[] | null) =>
+    reply(async () => { await writeLibraryCheckDefaults((await openLibrary(root)).root, off) }))
+  handleErrorIpc(STAGE_IPC.finish, '설정 저장', 'ipc-rejected', (_event, target: AssetTarget, settings: unknown) =>
+    reply(async () => { await setAssetFinish(target, settings) }))
+  ipcMain.handle(STAGE_IPC.list, (event, target: AssetTarget) => reply(async () => {
+    const { graph, stages } = await listScreenStages(target)
+    if (stages.length) observeAsset(event.sender, target, stages.some(({ tilesetUpdates }) => tilesetUpdates !== undefined))
+    return { graph, stages: stages.map((stage) => withRun(target.root, stage)) }
+  }))
+  ipcMain.handle(STAGE_IPC.open, (event, target: StageTarget) => act(target, async () => {
     const stage = await openStage(target)
     observeAsset(event.sender, target)
     return stage
   }))
-  ipcMain.handle(STAGE_IPC.addDesignRender, (_event, target: StageTarget, version: Parameters<typeof addDesignRender>[1], pick: PictureSetPick) =>
+  handleErrorIpc(STAGE_IPC.addDesignRender, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, version: Parameters<typeof addDesignRender>[1], pick: PictureSetPick) =>
     act(target, () => addDesignRender(target, version, pick, () => {
       if (runs?.active(target)) throw new Error('시안 요청 결과를 처리한 뒤 렌더를 추가해 주세요.')
     }), () => '3D 렌더를 시안에 추가했습니다.', openStageReadOnly)
   )
-  ipcMain.handle(STAGE_IPC.addErasedCandidate, (_event, ...[target, fromId, seenBlob, erased]: Parameters<AixelStagesApi['addErasedCandidate']>) =>
+  handleErrorIpc(STAGE_IPC.addErasedCandidate, '작업 저장', 'ipc-rejected', (_event, ...[target, fromId, seenBlob, erased]: Parameters<AixelStagesApi['addErasedCandidate']>) =>
     act(target, () => addErasedCandidate(target, fromId, seenBlob, erased, () => {
       if (runs?.active(target)) throw new Error('시안 요청 결과를 처리한 뒤 저장해 주세요.')
     }), () => '지운 그림을 새 시안으로 더했습니다.', openStageReadOnly)
   )
-  ipcMain.handle(STAGE_IPC.pickCandidate, (_event, target: StageTarget, candidateId: string) =>
+  handleErrorIpc(STAGE_IPC.pickCandidate, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, candidateId: string) =>
     act(target, () => pickCandidate(target, candidateId))
   )
   handleErrorIpc(STAGE_IPC.confirm, '확정', 'ipc-rejected', (_event, target: StageTarget, hash: string, note?: ConfirmNote | null, pixelization?: KindDesignTake) => confirm(target, hash, note, pixelization))
-  ipcMain.handle(STAGE_IPC.skipClean, (_event, target: StageTarget) => skipCleanStage(target))
-  ipcMain.handle(STAGE_IPC.addTileVariant, (_event, target: StageTarget, side: 'upper' | 'lower', hash: string) =>
+  handleErrorIpc(STAGE_IPC.skipClean, '확정', 'ipc-rejected', (_event, target: StageTarget) => skipCleanStage(target))
+  handleErrorIpc(STAGE_IPC.addTileVariant, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, side: 'upper' | 'lower', hash: string) =>
     act(target, () => changeTileVariant(target, side, hash))
   )
-  ipcMain.handle(STAGE_IPC.removeTileVariant, (_event, target: StageTarget, side: 'upper' | 'lower', cut: string, hash: string) =>
+  handleErrorIpc(STAGE_IPC.removeTileVariant, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, side: 'upper' | 'lower', cut: string, hash: string) =>
     act(target, () => changeTileVariant(target, side, hash, cut))
   )
   ipcMain.handle(STAGE_IPC.previewTilePalette, async (_event, target: StageTarget, version: number, size?: PixelLogicalSize, additions: string[] = []) => {
@@ -762,19 +591,13 @@ export function registerStageIpc(): void {
       return { ok: false, error: messageOf(error) }
     }
   })
-  ipcMain.handle(STAGE_IPC.previewTileTransform, async (_event, target: StageTarget, transform: TileTransform, hash: string) => {
-    try {
-      return { ok: true, ...await previewTileTransform(target, transform, hash, { resourceRoot: app.getAppPath(), pythonPath: (await getSettings()).pythonPath }) }
-    } catch (error) {
-      captureError(error)
-      return { ok: false, error: messageOf(error) }
-    }
-  })
-  handleErrorIpc(STAGE_IPC.readPendingTiles, '보관한 획 불러오기', 'read-failed', async (_event, target: StageTarget) =>
+  ipcMain.handle(STAGE_IPC.previewTileTransform, (_event, target: StageTarget, transform: TileTransform, hash: string) =>
+    reply(async () => previewTileTransform(target, transform, hash, { resourceRoot: app.getAppPath(), pythonPath: (await getSettings()).pythonPath })))
+  ipcMain.handle(STAGE_IPC.readPendingTiles, async (_event, target: StageTarget) =>
     readPendingTiles(await stageAsset(target)))
   handleErrorIpc(STAGE_IPC.savePendingTiles, '타일 편집 보관', 'ipc-rejected', async (_event, target: StageTarget, previous: PendingTileEdits | null, next: PendingTileEdits | null) =>
     savePendingTiles(await stageAsset(target), previous, next))
-  handleErrorIpc(STAGE_IPC.readTileWorkspace, '작업 불러오기', 'read-failed', async (_event, target: StageTarget) =>
+  ipcMain.handle(STAGE_IPC.readTileWorkspace, async (_event, target: StageTarget) =>
     readTileWorkspace(target, { resourceRoot: app.getAppPath(), pythonPath: (await getSettings()).pythonPath }))
   ipcMain.handle(STAGE_IPC.confirmPendingClose, async ({ sender }, names: string[], stored: boolean) => {
     const win = BrowserWindow.fromWebContents(sender)
@@ -786,53 +609,34 @@ export function registerStageIpc(): void {
     })
     return response === 1
   })
-  handleErrorIpc(STAGE_IPC.readTestMap, '시험 맵 불러오기', 'read-failed', (_event, target: StageTarget) => readTestMap(target.root, target.assetId))
-  ipcMain.handle(STAGE_IPC.saveTestMap, async (_event, target: StageTarget, map: TestMapFile, base: TestMapFile) => {
-    try {
-      return { ok: true, map: await saveTestMap(target.root, target.assetId, map, base) }
-    } catch (error) {
-      captureError(error)
-      return { ok: false, error: messageOf(error) }
+  ipcMain.handle(STAGE_IPC.readTestMap, (_event, target: StageTarget) => readTestMap(target.root, target.assetId))
+  handleErrorIpc(STAGE_IPC.saveTestMap, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, map: TestMapFile, base: TestMapFile) =>
+    reply(async () => ({ map: await saveTestMap(target.root, target.assetId, map, base) })))
+  ipcMain.handle(STAGE_IPC.listTestMapUnderlays, (_event, target: StageTarget) => testMapUnderlays(target.root, target.assetId))
+  ipcMain.handle(STAGE_IPC.readEdgeShape, (_event, target: StageTarget) => readEdgeShape(target.root, target.assetId))
+  handleErrorIpc(STAGE_IPC.saveEdgeShape, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, file: TileEdgeFile, remove: boolean, base: TileEdgeFile | null) => reply(async () => {
+    if (remove === true) {
+      await removeEdgeShape(target.root, target.assetId, file.revision, base)
+      return { map: { ...file, revision: 0 } }
     }
-  })
-  handleErrorIpc(STAGE_IPC.listTestMapUnderlays, '바탕 재질 불러오기', 'read-failed', (_event, target: StageTarget) => testMapUnderlays(target.root, target.assetId))
-  handleErrorIpc(STAGE_IPC.readEdgeShape, '경계 모양 불러오기', 'read-failed', (_event, target: StageTarget) => readEdgeShape(target.root, target.assetId))
-  ipcMain.handle(STAGE_IPC.saveEdgeShape, async (_event, target: StageTarget, file: TileEdgeFile, remove: boolean, base: TileEdgeFile | null) => {
-    try {
-      if (remove === true) {
-        await removeEdgeShape(target.root, target.assetId, file.revision, base)
-        return { ok: true, map: { ...file, revision: 0 } }
-      }
-      return { ok: true, map: await saveEdgeShape(target.root, target.assetId, file, base) }
-    } catch (error) {
-      captureError(error)
-      return { ok: false, error: messageOf(error) }
-    }
-  })
-  handleErrorIpc(STAGE_IPC.readEdgeAsk, '16조각 요청 불러오기', 'read-failed', (_event, target: StageTarget) => readEdgeAsk(target))
-  // W83 E2: the 16조각 request; each reply says ok or the reason, as the map saves do.
-  const edgeReply = async <T extends object>(work: () => Promise<T>) => {
-    try {
-      return { ok: true, ...(await work()) }
-    } catch (error) {
-      captureError(error)
-      return { ok: false, error: messageOf(error) }
-    }
-  }
+    return { map: await saveEdgeShape(target.root, target.assetId, file, base) }
+  }))
+  ipcMain.handle(STAGE_IPC.readEdgeAsk, (_event, target: StageTarget) => readEdgeAsk(target))
+  // W83 E2: the 16조각 request.
   const edgeGuard = (target: StageTarget) => () => {
     if (TILESET_REBUILD_STAGES.some((stageId) => runs?.active({ ...target, stageId }))) throw new Error('타일셋의 다른 실행을 마친 뒤 받아 주세요.')
   }
-  ipcMain.handle(STAGE_IPC.saveEdgePrep, (_event, target: StageTarget, band: number, text: string) =>
-    edgeReply(async () => ({ view: await saveEdgePrep(target, band, text) })))
-  ipcMain.handle(STAGE_IPC.askEdge, (_event, target: StageTarget, band: number, text: string) => edgeReply(() => askEdge(target, band, text)))
-  ipcMain.handle(STAGE_IPC.takeEdgeAppShape, (_event, target: StageTarget) => edgeReply(async () => ({ view: await takeAppShape(target) })))
-  ipcMain.handle(STAGE_IPC.dropEdgeResult, (_event, target: StageTarget, id: string) => edgeReply(async () => ({ view: await dropEdgeResult(target, id) })))
+  handleErrorIpc(STAGE_IPC.saveEdgePrep, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, band: number, text: string) =>
+    reply(async () => ({ view: await saveEdgePrep(target, band, text) })))
+  handleErrorIpc(STAGE_IPC.askEdge, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, band: number, text: string) => reply(() => askEdge(target, band, text)))
+  handleErrorIpc(STAGE_IPC.takeEdgeAppShape, '작업 저장', 'ipc-rejected', (_event, target: StageTarget) => reply(async () => ({ view: await takeAppShape(target) })))
+  handleErrorIpc(STAGE_IPC.dropEdgeResult, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, id: string) => reply(async () => ({ view: await dropEdgeResult(target, id) })))
   ipcMain.handle(STAGE_IPC.checkEdgeResult, (_event, target: StageTarget, id: string) =>
-    edgeReply(async () => ({ report: await checkEdgeResult(target, id, await getStageRunOptions()) })))
-  ipcMain.handle(STAGE_IPC.fixEdgeResult, (_event, target: StageTarget, id: string, fix: EdgeFix) =>
-    edgeReply(async () => ({ view: await fixEdgeResult(target, id, fix, await getStageRunOptions()) })))
-  ipcMain.handle(STAGE_IPC.restoreEdgeResult, (_event, target: StageTarget, back: string, made: string[]) =>
-    edgeReply(async () => ({ view: await restoreEdgeResult(target, back, made) })))
+    reply(async () => ({ report: await checkEdgeResult(target, id, await getStageRunOptions()) })))
+  handleErrorIpc(STAGE_IPC.fixEdgeResult, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, id: string, fix: EdgeFix) =>
+    reply(async () => ({ view: await fixEdgeResult(target, id, fix, await getStageRunOptions()) })))
+  handleErrorIpc(STAGE_IPC.restoreEdgeResult, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, back: string, made: string[]) =>
+    reply(async () => ({ view: await restoreEdgeResult(target, back, made) })))
   // 받기 runs 픽셀 and 정리 through the runner, so each step leaves its 실행 기록 like a run started on its screen.
   const edgeRunStage = async (request: RunStartRequest): Promise<void> => {
     if (!runs) throw new Error('실행기를 아직 준비하지 못했습니다. 잠시 뒤 이어서 해 주세요.')
@@ -849,45 +653,34 @@ export function registerStageIpc(): void {
     const taken = await runs.accept({ runId, aiHash: result.aiHash, draftHash: result.draftHash, picks: [] })
     if (!taken.ok) throw new Error(taken.error)
   }
-  ipcMain.handle(STAGE_IPC.readEdgeReceived, (_event, target: StageTarget) => edgeReply(async () => ({ pieces: await readEdgeReceived(target) })))
-  ipcMain.handle(STAGE_IPC.acceptEdgeResult, (_event, target: StageTarget, id: string) =>
-    edgeReply(async () => ({ view: await acceptEdgeResult(target, id, await getStageRunOptions(), edgeGuard(target), edgeRunStage) })))
-  handleErrorIpc(STAGE_IPC.readBaseMap, '바탕 시험 맵 불러오기', 'read-failed', (_event, target: StageTarget) => readBaseMap(target.root, target.assetId))
-  ipcMain.handle(STAGE_IPC.saveBaseMap, async (_event, target: StageTarget, map: BaseMapFile, base: BaseMapFile) => {
-    try {
-      return { ok: true, map: await saveBaseMap(target.root, target.assetId, map, base) }
-    } catch (error) {
-      captureError(error)
-      return { ok: false, error: messageOf(error) }
-    }
-  })
-  ipcMain.handle(STAGE_IPC.importBaseDeco, async (_event, target: StageTarget) => {
+  ipcMain.handle(STAGE_IPC.readEdgeReceived, (_event, target: StageTarget) => reply(async () => ({ pieces: await readEdgeReceived(target) })))
+  handleErrorIpc(STAGE_IPC.acceptEdgeResult, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, id: string) =>
+    reply(async () => ({ view: await acceptEdgeResult(target, id, await getStageRunOptions(), edgeGuard(target), edgeRunStage) })))
+  ipcMain.handle(STAGE_IPC.readBaseMap, (_event, target: StageTarget) => readBaseMap(target.root, target.assetId))
+  handleErrorIpc(STAGE_IPC.saveBaseMap, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, map: BaseMapFile, base: BaseMapFile) =>
+    reply(async () => ({ map: await saveBaseMap(target.root, target.assetId, map, base) })))
+  handleErrorIpc(STAGE_IPC.importBaseDeco, '작업 저장', 'ipc-rejected', async (_event, target: StageTarget) => {
     const picked = await dialog.showOpenDialog({ title: '장식 그림 가져오기', properties: ['openFile'], filters: [{ name: 'PNG', extensions: ['png'] }] })
     const file = picked.filePaths[0]
     if (!file) return null
-    try {
-      return { ok: true, ...(await importBaseDeco(target.root, target.assetId, file)), name: basename(file, extname(file)).slice(0, 40) || '장식' }
-    } catch (error) {
-      captureError(error)
-      return { ok: false, error: messageOf(error) }
-    }
+    return reply(async () => ({ ...(await importBaseDeco(target.root, target.assetId, file)), name: basename(file, extname(file)).slice(0, 40) || '장식' }))
   })
   handleErrorIpc(STAGE_IPC.editTileWorkspace, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, hash: string, edit: TileWorkspaceEdit) =>
     act(target, () => editTileWorkspace(target, hash, edit))
   )
-  ipcMain.handle(STAGE_IPC.transformTile, (_event, target: StageTarget, transform: TileTransform, hash: string) =>
+  handleErrorIpc(STAGE_IPC.transformTile, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, transform: TileTransform, hash: string) =>
     act(target, () => transformTile(target, transform, hash))
   )
-  ipcMain.handle(STAGE_IPC.setFinish, (_event, target: StageTarget, finish: KindFinish, hash: string) =>
+  handleErrorIpc(STAGE_IPC.setFinish, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, finish: KindFinish, hash: string) =>
     act(target, () => setFinish(target, finish, hash))
   )
-  ipcMain.handle(STAGE_IPC.setTileMotion, (_event, target: StageTarget, hash: string, motion: TileMotion, reason: string) =>
+  handleErrorIpc(STAGE_IPC.setTileMotion, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, hash: string, motion: TileMotion, reason: string) =>
     act(target, () => setTileMotion(target, hash, motion, reason))
   )
-  ipcMain.handle(STAGE_IPC.takeTileMotionMaterial, (_event, target: StageTarget, hash: string) =>
+  handleErrorIpc(STAGE_IPC.takeTileMotionMaterial, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, hash: string) =>
     act(target, () => takeMaterialPattern(target, hash))
   )
-  ipcMain.handle(STAGE_IPC.putTileMotionPattern, (_event, target: StageTarget, hash: string, png: string) =>
+  handleErrorIpc(STAGE_IPC.putTileMotionPattern, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, hash: string, png: string) =>
     act(target, () => putTileMotionPattern(target, hash, png, 'codex'))
   )
   handleErrorIpc(STAGE_IPC.requestTileMotionPattern, '무늬 요청', 'ipc-rejected', async ({ sender }, target: StageTarget, hash: string, prompt: string): Promise<LayerPictureResult> => {
@@ -913,36 +706,14 @@ export function registerStageIpc(): void {
       sender.off('render-process-gone', stop)
     }
   })
-  handleErrorIpc(STAGE_IPC.readTilesetQuarterSides, '작업 불러오기', 'read-failed', (_event, target: AssetTarget) =>
+  ipcMain.handle(STAGE_IPC.readTilesetQuarterSides, (_event, target: AssetTarget) =>
     readTilesetQuarterSides(target))
-  handleErrorIpc(STAGE_IPC.setTilesetQuarterSides, '설정 저장', 'ipc-rejected', async (_event, target: AssetTarget, value: unknown) => {
-    try {
-      await setTilesetQuarterSides(target, value)
-      return { ok: true }
-    } catch (error) {
-      captureError(error)
-      return { ok: false, error: messageOf(error) }
-    }
-  })
-  ipcMain.handle(STAGE_IPC.setTilesetMotion, async (_event, target: AssetTarget, on: boolean) => {
-    try {
-      await setTilesetMotion(target, on)
-      return { ok: true }
-    } catch (error) {
-      captureError(error)
-      return { ok: false, error: messageOf(error) }
-    }
-  }
-  )
-  ipcMain.handle(STAGE_IPC.setPropState, async (_event, ...[target, state, picture, seenHash]: Parameters<AixelStagesApi['setPropState']>) => {
-    try {
-      await setPropState(target, state, picture, seenHash)
-      return { ok: true }
-    } catch (error) {
-      captureError(error)
-      return { ok: false, error: messageOf(error) }
-    }
-  })
+  handleErrorIpc(STAGE_IPC.setTilesetQuarterSides, '설정 저장', 'ipc-rejected', (_event, target: AssetTarget, value: unknown) =>
+    reply(async () => { await setTilesetQuarterSides(target, value) }))
+  handleErrorIpc(STAGE_IPC.setTilesetMotion, '설정 저장', 'ipc-rejected', (_event, target: AssetTarget, on: boolean) =>
+    reply(async () => { await setTilesetMotion(target, on) }))
+  handleErrorIpc(STAGE_IPC.setPropState, '작업 저장', 'ipc-rejected', (_event, ...[target, state, picture, seenHash]: Parameters<AixelStagesApi['setPropState']>) =>
+    reply(async () => { await setPropState(target, state, picture, seenHash) }))
   handleErrorIpc(STAGE_IPC.setLayered, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, seenHash: string, next: LayeredDoc, reason: string) =>
     act(target, () => setLayered(target, seenHash, next, reason))
   )
@@ -959,25 +730,25 @@ export function registerStageIpc(): void {
       return openStage(target)
     })
   )
-  ipcMain.handle(STAGE_IPC.undoFinish, (_event, target: StageTarget, hash: string) =>
+  handleErrorIpc(STAGE_IPC.undoFinish, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, hash: string) =>
     act(target, () => undoFinish(target, hash))
   )
-  ipcMain.handle(STAGE_IPC.prepareEffectWorkspace, (_event, target: StageTarget) =>
+  handleErrorIpc(STAGE_IPC.prepareEffectWorkspace, '작업 저장', 'ipc-rejected', (_event, target: StageTarget) =>
     act(target, () => prepareEffectWorkspace(target), undefined, openStageReadOnly)
   )
-  ipcMain.handle(STAGE_IPC.setEffectCutMark, (_event, target: StageTarget, frameId: string, mark: keyof EffectCutMarks, on: boolean, hash: string) =>
+  handleErrorIpc(STAGE_IPC.setEffectCutMark, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, frameId: string, mark: keyof EffectCutMarks, on: boolean, hash: string) =>
     act(target, () => setEffectCutMark(target, frameId, mark, on, hash))
   )
-  ipcMain.handle(STAGE_IPC.turnEffectCut, (_event, target: StageTarget, frameId: string, hash: string) =>
+  handleErrorIpc(STAGE_IPC.turnEffectCut, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, frameId: string, hash: string) =>
     act(target, () => turnEffectCut(target, frameId, hash))
   )
-  ipcMain.handle(STAGE_IPC.shrinkEffectCuts, (_event, target: StageTarget, count: number, hash: string) =>
+  handleErrorIpc(STAGE_IPC.shrinkEffectCuts, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, count: number, hash: string) =>
     act(target, () => shrinkEffectCuts(target, count, hash))
   )
-  ipcMain.handle(STAGE_IPC.setCutDurations, (_event, target: StageTarget, durations: Record<string, number>, hash: string) =>
+  handleErrorIpc(STAGE_IPC.setCutDurations, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, durations: Record<string, number>, hash: string) =>
     act(target, () => setCutDurations(target, durations, hash))
   )
-  ipcMain.handle(STAGE_IPC.chooseUpstream, (_event, target: StageTarget, id: string, choice: UpstreamChoice, pick?: PictureSetPick) => {
+  handleErrorIpc(STAGE_IPC.chooseUpstream, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, id: string, choice: UpstreamChoice, pick?: PictureSetPick) => {
     let message: string | null = null
     return act(target, async () => {
       const stage = await chooseUpstream(target, id, choice, pick)
@@ -993,124 +764,67 @@ export function registerStageIpc(): void {
   })
   ipcMain.handle(RIG_CHAIN_IPC.behind, async (_event, target: AssetTarget): Promise<RigChainStage[]> =>
     rigChainBehind(target.root, target.assetId).catch(() => []))
-  handleErrorIpc(RIG_CHAIN_IPC.run, '뒤 단계 이어서 다시 만들기', 'ipc-rejected', async (_event, request: RigChainRequest): Promise<RigChainRunResult> => {
-    try {
-      for (const stageId of [MANNEQUIN_STAGE, '05-joints', '06-parts']) {
-        if (runs?.active({ root: request.root, assetId: request.assetId, stageId })) throw new Error('모형, 관절, 부위 단계의 실행 결과를 처리한 뒤 이어서 만들어 주세요.')
-      }
-      return { ok: true, result: await runRigChain(request, await getStageRunOptions()) }
-    } catch (error) {
-      captureError(error)
-      return { ok: false, error: messageOf(error) }
-    } finally {
-      notifyStageChanged(request)
+  handleErrorIpc(RIG_CHAIN_IPC.run, '뒤 단계 이어서 다시 만들기', 'ipc-rejected', (_event, request: RigChainRequest): Promise<RigChainRunResult> => reply(async () => {
+    for (const stageId of [MANNEQUIN_STAGE, '05-joints', '06-parts']) {
+      if (runs?.active({ root: request.root, assetId: request.assetId, stageId })) throw new Error('모형, 관절, 부위 단계의 실행 결과를 처리한 뒤 이어서 만들어 주세요.')
     }
-  })
-  handleErrorIpc(STAGE_SETUP_IPC.createCharacter, '작업 저장', 'ipc-rejected', async (_event, input: Parameters<typeof createCharacter>[1] & { root: string }) => {
-    try {
-      const { asset, defaults } = await createCharacter(input.root, input)
-      return { ok: true, assetId: asset.meta.assetId, defaults }
-    } catch (error) {
-      captureError(error)
-      return { ok: false, error: messageOf(error) }
-    }
-  })
-  ipcMain.handle(RIG_CONFIGURATIONS_IPC.list, async (_event, target: AssetTarget) => {
-    try {
-      return { ok: true, view: await listRigConfigurations(target) }
-    } catch (error) {
-      return { ok: false, error: messageOf(error) }
-    }
-  })
-  ipcMain.handle(RIG_CONFIGURATIONS_IPC.switch, async (_event, ...[target, change]: Parameters<AixelStageSetupApi['switchRigConfiguration']>) => {
-    try {
-      const stageId = await switchRigConfiguration(target, change, claims => runService().startsGoing(claims))
-      notifyStageChanged(target)
-      return { ok: true, stageId }
-    } catch (error) {
-      return { ok: false, error: messageOf(error) }
-    }
-  })
-  ipcMain.handle(STAGE_SETUP_IPC.mannequinReference, async (_event, ...[target, enabled]: Parameters<AixelStageSetupApi['mannequinReference']>) => {
-    try {
-      return { ok: true, enabled: await characterMannequinReference(await stageAsset(target), enabled) }
-    } catch (error) {
-      captureError(error)
-      return { ok: false, error: messageOf(error) }
-    }
-  })
-  handleErrorIpc(STAGE_SETUP_IPC.createAsset, '작업 저장', 'ipc-rejected', async (_event, input: KindAssetRequest) => {
-    try {
-      const { asset, defaults, note } = await createKindAsset(input)
-      return { ok: true, assetId: asset.meta.assetId, defaults, note }
-    } catch (error) {
-      captureError(error)
-      return { ok: false, error: messageOf(error) }
-    }
-  })
-  ipcMain.handle(STAGE_SETUP_IPC.wallMaterialPattern, async (_event, ...[root, ref, wall]: Parameters<AixelStageSetupApi['wallMaterialPattern']>) => {
-    try {
-      const dense = await wallMaterialPattern(root, ref, wall, { resourceRoot: app.getAppPath(), pythonPath: (await getSettings()).pythonPath })
-      return { ok: true, dense }
-    } catch (error) {
-      return { ok: false, error: messageOf(error) }
-    }
-  })
-  ipcMain.handle(STAGE_SETUP_IPC.cancelTileJourney, async (_event, root: string, assetId: string) => {
-    try {
-      await cancelTileJourney(await openAsset(await openLibrary(root), assetId))
-      return { ok: true }
-    } catch (error) {
-      return { ok: false, error: messageOf(error) }
-    }
-  })
-  ipcMain.handle(STAGE_SETUP_IPC.listAssetOutputs, async (_event, root: string) => {
-    try {
-      const lib = await openLibrary(root)
-      const exitSets = new Map((await libraryExitSets(lib)).map((row) => [row.assetId, row.exitSet]))
-      const outputs = await Promise.all((await listAssetIds(lib)).map(async (assetId) => {
-        const asset = await openAsset(lib, assetId).catch(() => null)
-        if (!asset) return null
-        const stageId = await pictureStageOf(asset)
-        const version = await new StageStore(asset, stageId).latestVersion().catch(() => null)
-        const output = version
-          ? await assetOutput({ ...asset, blobs: new LookOnlyBlobs(asset.blobs.dir) }, stageId, version.document).catch(() => null)
-          : null
-        const propPalette = output && stageId === PROP_FINISH_STAGE ? (version?.document as PixelDocument | undefined)?.palette : undefined
-        const settings = asset.meta.kind === 'material' || asset.meta.kind === 'tileset' || asset.meta.kind === 'wall' ? (await readTileRequest(asset).catch(() => null))?.settings : undefined
-        return { assetId, name: asset.meta.name, kind: asset.meta.kind, output, gameId: asset.meta.profile?.gameId ?? null,
-          ...(settings?.kind === 'material' && { view: settings.material.view }),
-          // W95: a box wall's floor is a top-down material or tileset.
-          ...(settings?.kind === 'tileset' && { view: settings.tileset.view }),
-          ...(settings?.kind === 'wall' && isBoxWall(settings.wall) && { boxWall: { tileSize: settings.wall.tileSize, view: settings.wall.view } }),
-          ...(propPalette?.length ? { propPalette } : {}),
-          ...(exitSets.has(assetId) && { exitSet: exitSets.get(assetId) }),
-          version: version ? { assetId, stageId, version: version.version, hash: version.documentHash } : null }
-      }))
-      return { ok: true, outputs: outputs.filter((row) => row !== null) }
-    } catch (error) {
-      captureError(error)
-      return { ok: false, error: messageOf(error) }
-    }
-  })
-  ipcMain.handle(STAGE_SETUP_IPC.listLibraryDesigns, async (_event, root: string) => {
-    try {
-      return { ok: true, designs: await listLibraryDesigns(root) }
-    } catch (error) {
-      captureError(error)
-      return { ok: false, error: messageOf(error) }
-    }
-  })
+    return { result: await runRigChain(request, await getStageRunOptions()) }
+  }).finally(() => notifyStageChanged(request)))
+  handleErrorIpc(STAGE_SETUP_IPC.createCharacter, '작업 저장', 'ipc-rejected', (_event, input: Parameters<typeof createCharacter>[1] & { root: string }) => reply(async () => {
+    const { asset, defaults } = await createCharacter(input.root, input)
+    return { assetId: asset.meta.assetId, defaults }
+  }))
+  ipcMain.handle(RIG_CONFIGURATIONS_IPC.list, (_event, target: AssetTarget) =>
+    reply(async () => ({ view: await listRigConfigurations(target) })))
+  handleErrorIpc(RIG_CONFIGURATIONS_IPC.switch, '작업 저장', 'ipc-rejected', (_event, ...[target, change]: Parameters<AixelStageSetupApi['switchRigConfiguration']>) => reply(async () => {
+    const stageId = await switchRigConfiguration(target, change, claims => runService().startsGoing(claims))
+    notifyStageChanged(target)
+    return { stageId }
+  }))
+  handleErrorIpc(STAGE_SETUP_IPC.mannequinReference, '설정 저장', 'ipc-rejected', (_event, ...[target, enabled]: Parameters<AixelStageSetupApi['mannequinReference']>) =>
+    reply(async () => ({ enabled: await characterMannequinReference(await stageAsset(target), enabled) })),
+    // Without a value the design screen only reads the setting.
+    (target, enabled) => enabled === undefined ? null : target)
+  handleErrorIpc(STAGE_SETUP_IPC.createAsset, '작업 저장', 'ipc-rejected', (_event, input: KindAssetRequest) => reply(async () => {
+    const { asset, defaults, note } = await createKindAsset(input)
+    return { assetId: asset.meta.assetId, defaults, note }
+  }))
+  ipcMain.handle(STAGE_SETUP_IPC.wallMaterialPattern, (_event, ...[root, ref, wall]: Parameters<AixelStageSetupApi['wallMaterialPattern']>) => reply(async () => {
+    const dense = await wallMaterialPattern(root, ref, wall, { resourceRoot: app.getAppPath(), pythonPath: (await getSettings()).pythonPath })
+    return { dense }
+  }))
+  handleErrorIpc(STAGE_SETUP_IPC.cancelTileJourney, '작업 저장', 'ipc-rejected', (_event, root: string, assetId: string) =>
+    reply(async () => { await cancelTileJourney(await openAsset(await openLibrary(root), assetId)) }))
+  ipcMain.handle(STAGE_SETUP_IPC.listAssetOutputs, (_event, root: string) => reply(async () => {
+    const lib = await openLibrary(root)
+    const exitSets = new Map((await libraryExitSets(lib)).map((row) => [row.assetId, row.exitSet]))
+    const outputs = await Promise.all((await listAssetIds(lib)).map(async (assetId) => {
+      const asset = await openAsset(lib, assetId).catch(() => null)
+      if (!asset) return null
+      const stageId = await pictureStageOf(asset)
+      const version = await new StageStore(asset, stageId).latestVersion().catch(() => null)
+      const output = version
+        ? await assetOutput({ ...asset, blobs: new LookOnlyBlobs(asset.blobs.dir) }, stageId, version.document).catch(() => null)
+        : null
+      const propPalette = output && stageId === PROP_FINISH_STAGE ? (version?.document as PixelDocument | undefined)?.palette : undefined
+      const settings = asset.meta.kind === 'material' || asset.meta.kind === 'tileset' || asset.meta.kind === 'wall' ? (await readTileRequest(asset).catch(() => null))?.settings : undefined
+      return { assetId, name: asset.meta.name, kind: asset.meta.kind, output, gameId: asset.meta.profile?.gameId ?? null,
+        ...(settings?.kind === 'material' && { view: settings.material.view }),
+        // W95: a box wall's floor is a top-down material or tileset.
+        ...(settings?.kind === 'tileset' && { view: settings.tileset.view }),
+        ...(settings?.kind === 'wall' && isBoxWall(settings.wall) && { boxWall: { tileSize: settings.wall.tileSize, view: settings.wall.view } }),
+        ...(propPalette?.length ? { propPalette } : {}),
+        ...(exitSets.has(assetId) && { exitSet: exitSets.get(assetId) }),
+        version: version ? { assetId, stageId, version: version.version, hash: version.documentHash } : null }
+    }))
+    return { outputs: outputs.filter((row) => row !== null) }
+  }))
+  ipcMain.handle(STAGE_SETUP_IPC.listLibraryDesigns, (_event, root: string) =>
+    reply(async () => ({ designs: await listLibraryDesigns(root) })))
   ipcMain.handle(STAGE_SETUP_IPC.libraryDesignPreview, async (_event, ...[root, pick]: Parameters<AixelStageSetupApi['libraryDesignPreview']>) =>
     libraryDesignPreview(root, pick).catch(() => null))
-  handleErrorIpc(STAGE_SETUP_IPC.remakeWithCurrentProfile, '작업 저장', 'ipc-rejected', async (_event, ...[root, assetId]: Parameters<AixelStageSetupApi['remakeWithCurrentProfile']>) => {
-    try {
-      return { ok: true, ...await remakeWithCurrentProfile(root, assetId) }
-    } catch (error) {
-      captureError(error)
-      return { ok: false, error: messageOf(error) }
-    }
-  })
+  handleErrorIpc(STAGE_SETUP_IPC.remakeWithCurrentProfile, '작업 저장', 'ipc-rejected', (_event, ...[root, assetId]: Parameters<AixelStageSetupApi['remakeWithCurrentProfile']>) =>
+    reply(() => remakeWithCurrentProfile(root, assetId)))
   ipcMain.handle(STAGE_SETUP_IPC.designPreview, async (_event, ...[root, ref, cut]: Parameters<AixelStageSetupApi['designPreview']>) => {
     if (!Number.isInteger(cut.frame) || cut.frame < 0) return null
     const { source, output } = await readAssetOutput(root, { ...ref, slot: 'design' })
@@ -1125,15 +839,10 @@ export function registerStageIpc(): void {
     })
     return selected.filePaths[0] ?? null
   })
-  handleErrorIpc(STAGE_SETUP_IPC.importPictureSet, '작업 저장', 'ipc-rejected', async (_event, input: Parameters<AixelStageSetupApi['importPictureSet']>[0]) => {
-    try {
-      const asset = await importPictureSet(await openLibrary(input.root), input.path, input)
-      return { ok: true, assetId: asset.meta.assetId }
-    } catch (error) {
-      captureError(error)
-      return { ok: false, error: messageOf(error) }
-    }
-  })
+  handleErrorIpc(STAGE_SETUP_IPC.importPictureSet, '작업 저장', 'ipc-rejected', (_event, input: Parameters<AixelStageSetupApi['importPictureSet']>[0]) => reply(async () => {
+    const asset = await importPictureSet(await openLibrary(input.root), input.path, input)
+    return { assetId: asset.meta.assetId }
+  }))
   const profileWatchers = new Map<WebContents, () => void>()
   ipcMain.on(STAGE_SETUP_IPC.watchProfiles, ({ sender }, root: string | null) => {
     const activeRoot = root === null ? null : resolve(root)
@@ -1167,54 +876,11 @@ export function registerStageIpc(): void {
       console.warn('게임 프로필 폴더를 감시하지 못했습니다', error)
     }
   })
-  ipcMain.handle(STAGE_SETUP_IPC.listProfiles, async (_event, root: string) => {
-    try {
-      return { ok: true, profiles: (await listProfiles(await openLibrary(root))).map((profile) => ({
-        ...defaultsFor(profile), name: profile.name, folderName: profile.folderName, profileVersion: profile.version,
-        referenceHeight: profile.referenceHeight, tileSize: profile.tileSize, screenHeight: profile.screenHeight, paletteRef: profile.paletteRef ?? null
-      })) }
-    } catch (error) {
-      captureError(error)
-      return { ok: false, error: messageOf(error) }
-    }
-  })
-  handleErrorIpc(STAGE_SETUP_IPC.settings, '설정 불러오기', 'read-failed', async () => settingsView(await getSettings(false)))
-  handleErrorIpc(STAGE_SETUP_IPC.saveSettings, '설정 저장', 'ipc-rejected', async (_event, settings: StageSettings) => {
-    const path = settings.pythonPath.trim()
-    const pythonAutomatic = !path || (settings.pythonAutomatic === true && path === await activePythonPath(defaultSettings))
-    const saved = {
-      pythonPath: pythonAutomatic ? defaultSettings.pythonPath : path, pythonAutomatic,
-      agyDraw: settings.agyDraw === true,
-      defaultTool: settings.defaultTool && RUN_TOOLS.includes(settings.defaultTool) ? settings.defaultTool : defaultSettings.defaultTool,
-      runDefaults: readRunDefaults(settings.runDefaults)
-    }
-    const why = modelProblem(saved.runDefaults.claude.model) ?? modelProblem(saved.runDefaults.codex.model) ?? modelProblem(saved.runDefaults.agy?.model ?? null)
-    if (why) throw new Error(why)
-    await writeJsonAtomic(settingsPath(), saved)
-    const pythonPath = await activePythonPath(saved)
-    if (!pythonAutomatic || !(await discoverPython()).problem) void probePython(pythonPath)
-    return settingsView({ ...saved, pythonPath })
-  })
-  handleErrorIpc(STAGE_SETUP_IPC.python, 'Python 검사', 'python-runtime', async () => {
-    const { pythonPath: configuredPath, pythonAutomatic } = await readSettings()
-    const discovery = pythonAutomatic ? await discoverPython() : undefined
-    if (discovery?.problem) return { ok: false as const, code: 'python-runtime' as const, error: discovery.problem }
-    const pythonPath = discovery?.path ?? configuredPath
-    // A failed check is tried again, so Pillow and NumPy installed into the same Python are seen without a restart.
-    const cached = pythonProbe?.path === pythonPath ? await pythonProbe.result : null
-    const status = cached?.ok ? cached : await probePython(pythonPath)
-    if (status.ok) return { ...status, automatic: pythonAutomatic }
-    captureError(status.error, { code: status.code })
-    return { ...status, ...(status.missing && { installCommand: pythonInstallCommand(pythonPath, status.missing) }) }
-  })
-  void readSettings().then(async ({ pythonPath, pythonAutomatic }) => {
-    if (pythonAutomatic) {
-      await discoverPython()
-      return
-    }
-    const status = await probePython(pythonPath)
-    if (!status.ok) console.warn(status.error)
-  }).catch((error: unknown) => {
-    console.warn('Python 설정을 읽을 수 없습니다', error)
-  })
+  ipcMain.handle(STAGE_SETUP_IPC.listProfiles, (_event, root: string) => reply(async () => {
+    return { profiles: (await listProfiles(await openLibrary(root))).map((profile) => ({
+      ...defaultsFor(profile), name: profile.name, folderName: profile.folderName, profileVersion: profile.version,
+      referenceHeight: profile.referenceHeight, tileSize: profile.tileSize, screenHeight: profile.screenHeight, paletteRef: profile.paletteRef ?? null
+    })) }
+  }))
+  registerSettingsIpc()
 }

@@ -52,23 +52,33 @@ const str = (value: unknown): string | undefined => typeof value === 'string' &&
 
 function replyError(value: unknown): string | undefined {
   const row = object(value)
-  if (row.ok !== false && row.state !== 'failed') return undefined
+  if ((row.ok !== false && row.state !== 'failed') || row.canceled === true) return undefined
   return [str(row.error), str(row.errorDetail)].filter(Boolean).join('\n') || undefined
 }
 
-function ignored(raw: string): boolean {
-  return /이미 (?:게임에 )?(?:보낸|보냈습니다)|사용자가 취소|사람이 취소|자르기(?:를| 작업을) 취소|자르기를 그만뒀습니다|이미 다시 보내고 있습니다|자르는 중입니다|다시 요청으로 끊음|^확정을 막는 검사 문제가 있어|^검사 문제 \d+개 · 고친 뒤 다시 확정/.test(raw)
-}
+/** Answers that ask the person to look again or wait: nothing failed, so the 오류 list does not keep them. */
+const REFUSALS = [
+  /이미 (?:게임에 )?(?:보낸|보냈습니다)|사용자가 취소|사람이 취소|자르기(?:를| 작업을) 취소|자르기를 그만뒀습니다|이미 다시 보내고 있습니다|자르는 중입니다|다시 요청으로 끊음|^확정을 막는 검사 문제가 있어|^검사 문제 \d+개 · 고친 뒤 다시 확정/,
+  // The draft, version or choice the screen showed is no longer the current one. Changed stored files are not among these.
+  /바뀌었습니다[^\n]*(?:다시|최신|현재|새로)|바뀌어[^\n]*않았습니다|(?:작업본|시작 판|기록|보고 있던 판|시안|후보|제안|선택|획)[이가] 바뀌었습니다|작업본이 다릅니다|before와 (?:달라|다릅니다)/,
+  // Another run or request has to end first.
+  /(?:결과|제안)[을를] (?:먼저 )?처리(?:해 주세요|한 뒤|하는 중)|실행을 마친 뒤|추천을 받고 있습니다/
+]
 
 type AttemptContext = { root?: string | null; assetId?: string; stageId?: string; versionId?: string; gameId?: string; tool?: string; account?: string }
-type ContextOf<A extends unknown[]> = (...args: A) => AttemptContext
+/** Null when these arguments only read, so a failure is not kept. */
+type ContextOf<A extends unknown[]> = (...args: A) => AttemptContext | null
 
+/**
+ * Registers what the person asked for (save, run, send) and keeps its failure in the 오류 list.
+ * What a screen reads by itself uses `ipcMain.handle`: the same failure would pile up each time it opens.
+ */
 export function handleErrorIpc<A extends unknown[], R>(
   channel: string, operationLabel: string, fallback: ErrorCode,
   handler: (event: IpcMainInvokeEvent, ...args: A) => R, contextOf?: ContextOf<A>
 ): void {
   ipcMain.handle(channel, (event, ...args: A) => {
-    const context = contextOf?.(...args) ?? (() => {
+    const context = contextOf ? contextOf(...args) : (() => {
       const first = object(args[0])
       const target = object(first.target ?? first)
       const choice = object(object(first.worker).choice)
@@ -77,11 +87,12 @@ export function handleErrorIpc<A extends unknown[], R>(
         stageId: str(target.stageId), versionId: str(target.versionId), tool: str(choice.tool), account: str(choice.account)
       }
     })()
+    if (!context) return handler(event, ...args)
     return active.run({}, async () => {
       const save = async (cause: unknown): Promise<void> => {
         const captured = active.getStore()?.failure
         const raw = rawError(captured?.cause ?? cause)
-        if (!raw || ignored(raw)) return
+        if (!raw || REFUSALS.some((refusal) => refusal.test(raw))) return
         const { root, ...base } = context
         const target = { ...base, ...captured?.target }
         const place = target.assetId ? { assetId: target.assetId, stageId: target.stageId ?? null, versionId: target.versionId } : undefined

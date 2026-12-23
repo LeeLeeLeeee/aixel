@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { BlobRef } from '../../blobs'
 import type { EditChange, ValueChange } from '../../edits'
-import type { JsonValue } from '../../json'
+import type { JsonValue } from '../../../shared/json'
 import type { MethodContext } from '../../method'
 import type { CellsChange } from './cells'
 import { isLegacyGroundShadow, isUserReference, type Layer, type PixelDocument } from './document'

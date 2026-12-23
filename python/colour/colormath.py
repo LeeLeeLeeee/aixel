@@ -93,15 +93,6 @@ def hsv(rgb) -> np.ndarray:
     return np.stack([np.where(d > 0, h * 60, 0.0), s, mx], -1)
 
 
-def hls_s(rgb) -> np.ndarray:
-    """HLS saturation 0-1 (colorsys conventions)."""
-    c = np.asarray(rgb, np.float64) / 255.0
-    mx, mn = c.max(-1), c.min(-1)
-    l, d = (mx + mn) / 2, mx - mn
-    den = np.where(l <= 0.5, mx + mn, 2 - mx - mn)
-    return np.where(d > 0, d / np.where(den > 0, den, 1), 0.0)
-
-
 def hue_delta(h1, h2):
     """Signed shortest hue change h2 - h1 in degrees."""
     return (np.asarray(h2, np.float64) - h1 + 180) % 360 - 180

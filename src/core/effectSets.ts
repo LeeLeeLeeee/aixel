@@ -18,7 +18,7 @@ import {
   removeEffectAsset
 } from './effectAssets'
 import { exists, readJson, writeJsonAtomic } from './fsx'
-import { asInt, asRecord, asString } from './json'
+import { asInt, asRecord, asString } from '../shared/json'
 import { libraryPaths, type Library } from './library'
 import { withStageLock } from './stageLock'
 import { readStartShape } from './startShapes'

@@ -4,7 +4,7 @@ import { PALETTE_IPC, type PaletteEdit, type PaletteListReply, type PaletteReply
 import { openAsset, type AssetHandle } from '../core/asset'
 import { openLibrary, type Library } from '../core/library'
 import {
-  assetPaletteState, createPalette, listPalettes, paletteUsage, previewPaletteSave,
+  createPalette, listPalettes, paletteUsage, previewPaletteSave,
   readPalette, readPaletteFile, readPalettePicture, removePalette, savePalette, writePaletteGpl
 } from '../core/palette'
 
@@ -71,6 +71,4 @@ export function registerPaletteIpc(): void {
   }))
   ipcMain.handle(PALETTE_IPC.remove, (_event, root: string, id: string) =>
     reply(root, (lib) => removePalette(lib, id)))
-  ipcMain.handle(PALETTE_IPC.assetPalette, (_event, root: string, assetId: string) =>
-    reply(root, async (lib) => assetPaletteState(await openPaletteAsset(lib, assetId))))
 }

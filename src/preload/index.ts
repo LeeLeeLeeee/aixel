@@ -11,7 +11,6 @@ const api: AixelApi = {
 
 contextBridge.exposeInMainWorld('aixel', api)
 
-// Pixel editor (M1).
 import { EDITOR_IPC, type AixelEditorApi } from '../shared/api'
 import type { EditorChanged, EditorResult, EditorTurnResult } from '../shared/editor'
 
@@ -39,7 +38,6 @@ const editorApi: AixelEditorApi = {
 
 contextBridge.exposeInMainWorld('aixelEditor', editorApi)
 
-// AI runs (M2).
 import { isBodySketchTarget, RUN_IPC, type AixelRunsApi, type AnyRunView, type RunAcceptResult, type RunActResult, type RunLog, type RunQueueView, type RunResult, type RunView } from '../shared/runs'
 import { BODY_SKETCH_IPC, type AixelBodySketchApi, type BodySketchRunView } from '../shared/bodySketchRuns'
 
@@ -104,7 +102,6 @@ const bodySketchApi: AixelBodySketchApi = {
 
 contextBridge.exposeInMainWorld('aixelBodySketch', bodySketchApi)
 
-// Character stages (M2).
 import { ADD_DIRECTIONS_IPC, ADD_MANNEQUIN_IPC, ADD_PART_RIG_IPC, PASS_RIG_LOOK_IPC, RIG_WEAPON_IPC, STAGE_IPC, DESIGN_REDRAW_IPC, type AixelDesignRedrawApi, type AixelStagesApi, type StageView } from '../shared/stages'
 import { CHARACTER_TASK_IPC } from '../shared/characterTasks'
 import { RIG_CONFIGURATIONS_IPC, STAGE_SETUP_IPC, type AixelStageSetupApi } from '../shared/stageSetup'
@@ -243,7 +240,6 @@ const stageSetupApi: AixelStageSetupApi = {
 
 contextBridge.exposeInMainWorld('aixelStages', stagesApi)
 
-// W79 디자인 고르기: 남길 특징과 다시 그리기 (묶음 F).
 const designRedrawApi: AixelDesignRedrawApi = {
   read: (target) => ipcRenderer.invoke(DESIGN_REDRAW_IPC.read, target),
   act: (target, action) => ipcRenderer.invoke(DESIGN_REDRAW_IPC.act, target, action)
@@ -251,7 +247,6 @@ const designRedrawApi: AixelDesignRedrawApi = {
 contextBridge.exposeInMainWorld('aixelDesignRedraw', designRedrawApi)
 contextBridge.exposeInMainWorld('aixelStageSetup', stageSetupApi)
 
-// 게임에 보내기 (M3).
 import { EXPORT_IPC, type AixelExportApi } from '../shared/api'
 
 const exportApi: AixelExportApi = {
@@ -269,7 +264,6 @@ const exportApi: AixelExportApi = {
 
 contextBridge.exposeInMainWorld('aixelExport', exportApi)
 
-// 동작 단계 (M4).
 import { MOTIONS_IPC, type AixelMotionsApi } from '../shared/motions'
 import type { StageTarget } from '../shared/stages'
 
@@ -289,8 +283,6 @@ const motionsApi: AixelMotionsApi = {
   list: (target) => ipcRenderer.invoke(MOTIONS_IPC.list, target),
   open: (target) => ipcRenderer.invoke(MOTIONS_IPC.open, target),
   create: (target, request) => ipcRenderer.invoke(MOTIONS_IPC.create, target, request),
-  rigPlanBones: (target, sourceVersion) => ipcRenderer.invoke(MOTIONS_IPC.rigPlanBones, target, sourceVersion),
-  removedModelCuts: (target, version, latest) => ipcRenderer.invoke(MOTIONS_IPC.removedModelCuts, target, version, latest),
   plan: (target, plan) => ipcRenderer.invoke(MOTIONS_IPC.plan, target, plan),
   rebase: (target) => ipcRenderer.invoke(MOTIONS_IPC.rebase, target),
   keep: (target) => ipcRenderer.invoke(MOTIONS_IPC.keep, target),
@@ -302,8 +294,6 @@ const motionsApi: AixelMotionsApi = {
   confirm: (target, hash, leavePictureIssues, reason) => ipcRenderer.invoke(MOTIONS_IPC.confirm, target, hash, leavePictureIssues, reason),
   pose: (target, action) => ipcRenderer.invoke(MOTIONS_IPC.pose, target, action),
   fromModel: (target, request) => ipcRenderer.invoke(MOTIONS_IPC.fromModel, target, request),
-  takeModel: (target, choices, skipCutCleanup) => ipcRenderer.invoke(MOTIONS_IPC.takeModel, target, choices, skipCutCleanup),
-  attachShort: (target, skipCutCleanup) => ipcRenderer.invoke(MOTIONS_IPC.attachShort, target, skipCutCleanup),
   buildPastReview: async (target, runId, seenDraftHash, skipCutCleanup, onProgress) => {
     const channel = MOTIONS_IPC.buildPastReviewProgress
     const handler = (_event: Electron.IpcRendererEvent, stage: StageTarget, reviewedRunId: string, phase: string): void => {
@@ -353,7 +343,6 @@ const effectEditorApi: AixelEffectEditorApi = {
 }
 contextBridge.exposeInMainWorld('aixelEffectEditor', effectEditorApi)
 
-// 3D 편집기와 가져오기 (M9).
 import { SCENE_IPC, type AixelSceneApi } from '../shared/sceneEditor'
 
 const sceneApi: AixelSceneApi = {
@@ -379,7 +368,6 @@ const sceneApi: AixelSceneApi = {
 
 contextBridge.exposeInMainWorld('aixelScene', sceneApi)
 
-// 모형 편집기 (M10a).
 import { MANNEQUIN_IPC, type AixelMannequinApi } from '../shared/mannequinEditor'
 
 const mannequinApi: AixelMannequinApi = {
@@ -390,7 +378,6 @@ const mannequinApi: AixelMannequinApi = {
 
 contextBridge.exposeInMainWorld('aixelMannequin', mannequinApi)
 
-// 자세 모음과 모형 동작 (M10b).
 import { MANNEQUIN_LIBRARY_IPC, type AixelMannequinLibraryApi } from '../shared/mannequinLibrary'
 
 const mannequinLibraryApi: AixelMannequinLibraryApi = {
@@ -413,7 +400,6 @@ const mannequinLibraryApi: AixelMannequinLibraryApi = {
 }
 
 contextBridge.exposeInMainWorld('aixelMannequinLibrary', mannequinLibraryApi)
-// 라이브러리 정리 (M7a).
 import { CLEANUP_IPC, type AixelCleanupApi } from '../shared/cleanup'
 
 const cleanupApi: AixelCleanupApi = {
@@ -434,8 +420,7 @@ const palettesApi: AixelPalettesApi = {
   previewSave: (root, paletteId, edit) => ipcRenderer.invoke(PALETTE_IPC.previewSave, root, paletteId, edit),
   save: (root, paletteId, edit) => ipcRenderer.invoke(PALETTE_IPC.save, root, paletteId, edit),
   exportGpl: (root, paletteId) => ipcRenderer.invoke(PALETTE_IPC.exportGpl, root, paletteId),
-  remove: (root, paletteId) => ipcRenderer.invoke(PALETTE_IPC.remove, root, paletteId),
-  assetPalette: (root, assetId) => ipcRenderer.invoke(PALETTE_IPC.assetPalette, root, assetId)
+  remove: (root, paletteId) => ipcRenderer.invoke(PALETTE_IPC.remove, root, paletteId)
 }
 
 contextBridge.exposeInMainWorld('aixelPalettes', palettesApi)
@@ -462,8 +447,6 @@ const stylesApi: AixelStylesApi = {
   assetImages: (...args) => ipcRenderer.invoke(STYLE_IPC.assetImages, ...args),
   copyAssetImage: (...args) => ipcRenderer.invoke(STYLE_IPC.copyAssetImage, ...args),
   gameStyle: (...args) => ipcRenderer.invoke(STYLE_IPC.gameStyle, ...args),
-  assetSnapshot: (...args) => ipcRenderer.invoke(STYLE_IPC.assetSnapshot, ...args),
-  assetImage: (...args) => ipcRenderer.invoke(STYLE_IPC.assetImage, ...args),
   infer: (...args) => ipcRenderer.invoke(STYLE_IPC.infer, ...args),
   cancelInfer: (...args) => ipcRenderer.invoke(STYLE_IPC.cancelInfer, ...args),
   test: (...args) => ipcRenderer.invoke(STYLE_IPC.test, ...args),
@@ -486,7 +469,6 @@ const stylesApi: AixelStylesApi = {
 
 contextBridge.exposeInMainWorld('aixelStyles', stylesApi)
 
-// W108 옵션 확인.
 import { OPTION_LAB_IPC, type AixelOptionLabApi } from '../shared/optionLab'
 
 const optionLabApi: AixelOptionLabApi = {
@@ -497,7 +479,6 @@ const optionLabApi: AixelOptionLabApi = {
 }
 contextBridge.exposeInMainWorld('aixelOptionLab', optionLabApi)
 
-// M33c 스킬 그림 묶음, 색 변형, 시작 모양, 값 후보.
 import { EFFECT_SETS_IPC, type AixelEffectSetsApi } from '../shared/effectSets'
 import { START_SHAPES_IPC, type AixelStartShapesApi } from '../shared/startShapes'
 import { PROP_TEMPLATES_IPC, type AixelPropTemplatesApi } from '../shared/propTemplates'
@@ -572,7 +553,6 @@ const valueCandidatesApi: AixelValueCandidatesApi = {
 }
 
 contextBridge.exposeInMainWorld('aixelValueCandidates', valueCandidatesApi)
-// M33b 미리 보기 무대.
 import { EFFECT_STAGE_IPC, type AixelEffectStageApi } from '../shared/effectStage'
 
 const effectStageApi: AixelEffectStageApi = {
@@ -584,7 +564,6 @@ const effectStageApi: AixelEffectStageApi = {
 
 contextBridge.exposeInMainWorld('aixelEffectStage', effectStageApi)
 
-// M33e 경로 그리기.
 import { EFFECT_PATH_IPC, type AixelEffectPathApi } from '../shared/effectPaths'
 
 const effectPathApi: AixelEffectPathApi = {
@@ -599,7 +578,6 @@ const effectPathApi: AixelEffectPathApi = {
 
 contextBridge.exposeInMainWorld('aixelEffectPath', effectPathApi)
 
-// M36a 「aixel에서 열기」.
 import { OPEN_IPC, type AixelOpenApi } from '../shared/openRequest'
 
 const openApi: AixelOpenApi = {

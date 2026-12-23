@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { StyleInferenceCancelInput, StyleRedrawRequest } from '../shared/styles'
-import { asString } from '../core/json'
+import { asString } from '../shared/json'
 import { parseStyleTarget } from '../core/styleValues'
 
 type RedrawKey = Pick<StyleRedrawRequest, 'root' | 'assetId' | 'stageId' | 'candidateId' | 'runId'>

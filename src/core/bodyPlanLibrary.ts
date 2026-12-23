@@ -17,7 +17,7 @@ import type { BodyPlanAction, BodyPlanDraft, BodyPlanEdit, BodyPlanItem, BodyPla
 import { openAsset } from './asset'
 import { exists, readJson, writeJsonAtomic } from './fsx'
 import { hashJson } from './hash'
-import { asRecord } from './json'
+import { asRecord } from '../shared/json'
 import { listAssetIds, type Library } from './library'
 import { resizeBodyPart, toParts, editStructure } from '../shared/bodyPlanEdit'
 import { gameSizeProblem, MEASURE_WORDS, timesText, type BodyGameSize } from '../shared/bodySize'
@@ -116,10 +116,6 @@ export async function planForAsset(lib: Library, assetId: string): Promise<strin
   return null
 }
 
-/**
- * M12d 「부위로 몸 틀 초안 만들기」 (design-m12d 1-1, 3-2): the rule draft of a character's confirmed 06, every AI value
- * at its default. Pressed again for the same character, the draft goes onto that plan as one more undo step.
- */
 /** W75 size 리뷰 6: a plan built again from parts keeps the game size it had or the character's. */
 export function withGameSize(size: BodyGameSize | null | undefined): { gameSize?: BodyGameSize | null } {
   if (size === null) return { gameSize: null }
@@ -134,6 +130,10 @@ export function keptGameSize(document: Raw, character: BodyGameSize | null): Bod
   return Object.hasOwn(document, 'gameSize') ? (document.gameSize as BodyGameSize | null) : character ?? undefined
 }
 
+/**
+ * M12d 「부위로 몸 틀 초안 만들기」 (design-m12d 1-1, 3-2): the rule draft of a character's confirmed 06, every AI value
+ * at its default. Pressed again for the same character, the draft goes onto that plan as one more undo step.
+ */
 async function startFromParts(lib: Library, assetId: string, label: string): Promise<string> {
   const asset = await openAsset(lib, assetId)
   const source = await readPartsSource(asset)

@@ -1,5 +1,5 @@
 import type { StyleRef } from '../shared/styles'
-import { asInt, asRecord } from './json'
+import { asInt, asRecord } from '../shared/json'
 
 export function parseStyleId(value: unknown): string {
   if (typeof value !== 'string' || !/^[\p{L}\p{N}][\p{L}\p{N}-]{0,79}$/u.test(value)) {

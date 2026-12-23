@@ -1,5 +1,5 @@
 import type { PaletteRef } from '../shared/palettes'
-import { asInt, asRecord, asString } from './json'
+import { asInt, asRecord, asString } from '../shared/json'
 
 export function parsePaletteId(value: unknown): string {
   const id = asString(value, '팔레트 ID')

@@ -2,29 +2,23 @@ import { confirmMotionGroup, motionGroup, reviewMotionGroup } from '../core/stag
 import { poseSession } from '../core/stages/motionPose'
 import type { PoseAction } from '../shared/motionPose'
 import { app, BrowserWindow, dialog, ipcMain } from 'electron'
-import { createModelMotion, diffMotion, rebaseAnyMotion, takeModelVersion } from '../core/stages/modelMotion'
-import { attachShortShapes } from '../core/stages/shortShapes'
+import { createModelMotion, rebaseAnyMotion } from '../core/stages/modelMotion'
 import { chooseHandConflicts, confirmMotion, createMotion, discardMotionDraft, fixPolishPalette, keepMotionSource, keepPolishCut, listMotions, motionContext, openMotion, readMotion, saveMotionPlan } from '../core/stages/motions'
 import { setGoal, setHeldArm } from '../core/stages/motionPick'
 import { widenPlan } from '../core/stages/planCanvas'
 import { readPlanRules, savePlannedCuts } from '../core/stages/plannedMotion'
 import { readRedoDrafts, saveRedoDraft } from '../core/stages/redoDrafts'
 import type { AiPlanCut } from '../shared/motionPlan'
-import { readLibraryVersion } from '../core/mannequinLibrary'
-import { findRigLayer } from '../core/methods/pixel/rigChanges'
-import { readPinned } from '../core/stages/state'
-import { assetBodyTemplate, motionBodyNames } from '../shared/bodyWords'
-import { knownPartLabel } from '../shared/partNames'
 import type { CharacterGoal } from '../shared/characterTasks'
 import type { HeldArm } from '../shared/heldArm'
 import { importMotion, motionImportPreview, motionImportSources } from '../core/stages/motionImport'
-import { MOTIONS_IPC, type AixelMotionsApi, type ModelMotionChoice, type ModelMotionRequest, type MotionPlan, type MotionRequest, type PickReplan, type StoredRedoDraft } from '../shared/motions'
+import { MOTIONS_IPC, type AixelMotionsApi, type ModelMotionRequest, type MotionPlan, type MotionRequest, type PickReplan, type StoredRedoDraft } from '../shared/motions'
 import type { RunWorker } from '../shared/runs'
 import type { StageTarget } from '../shared/stages'
 import { motionActions } from './motionActions'
 import { buildPastMotionReview, notifyMotionActions, pickGoing, resumePickMotion, stopPickMotion, withRuns } from './motionPick'
 import { runService } from './runner/service'
-import { getSettings } from './stages'
+import { getSettings } from './stageSettings'
 
 const python = async () => ({ resourceRoot: app.getAppPath(), pythonPath: (await getSettings()).pythonPath })
 
@@ -97,39 +91,6 @@ export function registerMotionsIpc(): void {
   ipcMain.handle(MOTIONS_IPC.setGoal, (_event, target: Omit<StageTarget, 'stageId'>, goal: CharacterGoal) => setGoal(target, goal))
   ipcMain.handle(MOTIONS_IPC.heldArm, (_event, target: Omit<StageTarget, 'stageId'>, arm: HeldArm) => setHeldArm(target, arm))
   ipcMain.handle(MOTIONS_IPC.open, (_event, target: StageTarget) => openMotion(target))
-  ipcMain.handle(MOTIONS_IPC.rigPlanBones, async (_event, ...[target, sourceVersion]: Parameters<AixelMotionsApi['rigPlanBones']>) => {
-    const { asset, stage } = await motionContext(target)
-    const settings = await readMotion(stage)
-    if (settings.source.version !== sourceVersion) throw new Error('기준 그림이 바뀌었습니다')
-    const layer = findRigLayer((await readPinned(asset, settings.source)).document)
-    if (!layer?.skeleton) return []
-    const names = motionBodyNames(assetBodyTemplate(asset.meta))
-    return layer.skeleton.bones.map(({ id, parent }, index) => {
-      const jointPart = layer.parts.find((part) => (part.joint ?? part.id) === id)
-      const part = jointPart ?? layer.parts.find(({ bones }) => bones?.includes(id))
-      const boneName = names?.[id] ?? knownPartLabel(id)
-      const label = jointPart ? (names?.[id] ?? jointPart.name)
-        : boneName ?? [part?.name, `뼈 ${index + 1}`].filter(Boolean).join(' · ')
-      return {
-        id, parent, label,
-        part: part ? {
-          id: part.id,
-          shapes: layer.shapes.filter(({ partId }) => partId === part.id).map(({ id, name }) => ({ id, name }))
-        } : null
-      }
-    })
-  })
-  ipcMain.handle(MOTIONS_IPC.removedModelCuts, async (_event, ...[target, version, latest]: Parameters<AixelMotionsApi['removedModelCuts']>) => {
-    const { asset, stage } = await motionContext(target)
-    const { model } = await readMotion(stage)
-    if (!model || model.version !== version) throw new Error('기준으로 삼은 내 동작 판이 바뀌었습니다')
-    const [before, after] = await Promise.all([
-      readLibraryVersion(asset.lib, 'motion', model.motionId, version),
-      readLibraryVersion(asset.lib, 'motion', model.motionId, latest)
-    ])
-    if (before.kind !== 'motion' || after.kind !== 'motion') throw new Error('내 동작의 판을 읽지 못했습니다')
-    return diffMotion(before, after).removed.length
-  })
   ipcMain.handle(MOTIONS_IPC.create, (_event, target: Omit<StageTarget, 'stageId'>, request: MotionRequest) => createMotion(target, request))
   ipcMain.handle(MOTIONS_IPC.plan, (_event, target: StageTarget, plan: MotionPlan) => withMotionActions(saveMotionPlan(target, plan)))
   ipcMain.handle(MOTIONS_IPC.rebase, async (_event, target: StageTarget) => withMotionActions(rebaseAnyMotion(target, await python())))
@@ -148,16 +109,6 @@ export function registerMotionsIpc(): void {
     poseSession(target, action, await python()))
   ipcMain.handle(MOTIONS_IPC.fromModel, async (_event, target: Omit<StageTarget, 'stageId'>, request: ModelMotionRequest) =>
     withMotionActions(createModelMotion(target, request, await python())))
-  ipcMain.handle(MOTIONS_IPC.takeModel, async (_event, target: StageTarget, choices: ModelMotionChoice[], skipCutCleanup?: boolean) => {
-    const answer = await withMotionActions(takeModelVersion(target, choices, await python(), skipCutCleanup))
-    return { ...answer, view: await openMotion(target) }
-  })
-  ipcMain.handle(MOTIONS_IPC.attachShort, async (_event, target: StageTarget, skipCutCleanup?: boolean) => {
-    // review-runrace 1: a rig build outside the run queue holds a claim so 「초안 버리기」 waits for it.
-    const settings = await python()
-    await runService().withStageClaim(target, () => attachShortShapes(target, settings, skipCutCleanup))
-    return openMotion(target)
-  })
   // 「그래도 짓기」 is a person's choice on the app screen: only this handler calls it (no AI tool, no CLI command).
   ipcMain.handle(MOTIONS_IPC.buildPastReview, async (event, target: StageTarget, runId: string, seenDraftHash: string | null, skipCutCleanup?: boolean) =>
     withMotionActions(buildPastMotionReview(target, { runId, seenDraftHash, skipCutCleanup }, await python(), (phase) => {

@@ -277,11 +277,6 @@ export async function pinnedAssetInputs(asset: AssetHandle, from: { inputs: Inpu
   return [...found.values()]
 }
 
-export async function copyAssetPicture(asset: AssetHandle, source: AssetHandle, blob: Extract<AssetOutput, { shape: 'picture' }>['picture']) {
-  const bytes = await source.blobs.get(blob)
-  return { bytes, blob: await asset.blobs.put(bytes, 'png') }
-}
-
 export async function tilesetMaterialUpdates(asset: AssetHandle): Promise<TilesetMaterialUpdate[]> {
   const stage = new StageStore<PixelDocument>(asset, TILESET_FINISH_STAGE)
   const confirmed = await stage.latestVersion()

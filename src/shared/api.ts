@@ -82,9 +82,10 @@ export interface AixelEditorApi {
   editorInputRecords(target: EditorTarget, version: number | null): Promise<EditorInputRecord[]>
   /** Asks for a PNG and lays it at the bottom as a reference layer. */
   editorAddReference(target: EditorTarget): Promise<EditorResult>
-  /** Asks the person, then locks the draft as the next version. */
-  /** `docHash` is the draft the person looked at; a draft changed since is not confirmed. */
-  /** `reason` (M51): why a motion the picture review said 「아니요」 to is confirmed anyway. */
+  /**
+   * Asks the person, then locks the draft as the next version. `docHash` is the draft the person looked at; a draft
+   * changed since is not confirmed. `reason`: why a motion the picture review said 「아니요」 to is confirmed anyway.
+   */
   editorCommit(target: EditorTarget, docHash: string, reason?: string): Promise<EditorResult>
   editorClose(): Promise<void>
   /** M5: 「±15° 돌려 보기」 of one part in the shown cut (Python; nothing is saved). */

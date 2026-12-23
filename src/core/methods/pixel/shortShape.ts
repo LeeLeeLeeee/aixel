@@ -161,10 +161,3 @@ function scaleUp(image: Rgba, zoom: number): Rgba {
   }
   return out
 }
-
-/** The guide as text rows over the shape's cells (`#` guide, `.` outside), for the drawing run's prompt. */
-export function guideRows(guideCells: Point[], width: number, height: number): string[] {
-  const rows = Array.from({ length: height }, () => Array.from({ length: width }, () => '.'))
-  for (const c of guideCells) if (c.x >= 0 && c.y >= 0 && c.x < width && c.y < height) rows[c.y][c.x] = '#'
-  return rows.map((row) => row.join(''))
-}

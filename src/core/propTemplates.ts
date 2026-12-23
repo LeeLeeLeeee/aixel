@@ -15,7 +15,7 @@ import type { PropTemplate, PropTemplateSettings } from '../shared/propTemplates
 import { openAsset } from './asset'
 import { exists, readJson, writeJsonAtomic } from './fsx'
 import { hashJson } from './hash'
-import { asRecord, asString } from './json'
+import { asRecord, asString } from '../shared/json'
 import type { Library } from './library'
 import type { PixelDocument } from './methods/pixel/document'
 import { StageStore } from './stage'

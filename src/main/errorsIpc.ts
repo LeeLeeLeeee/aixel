@@ -2,7 +2,7 @@ import { ipcMain } from 'electron'
 import { ERROR_IPC, type ErrorRetryResult } from '../shared/errors'
 import { errorsChanged, errorStore } from './errorJournal'
 import { runService } from './runner/service'
-import { getStageRunOptions } from './stages'
+import { getStageRunOptions } from './stageSettings'
 
 export function registerErrorsIpc(): void {
   const store = errorStore(async () => (await getStageRunOptions()).pythonPath ?? 'python3')

@@ -3,7 +3,7 @@ import { copyFile, mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs
 import { basename, join } from 'node:path'
 import { drawingLimit } from '../core/ai/drawingLimit'
 import { canonicalJson } from '../core/hash'
-import { asInt, asString } from '../core/json'
+import { asInt, asString } from '../shared/json'
 import { prepareFirstPicture, readFirstPicture, type FirstPicture } from '../core/kinds/firstDraw'
 import { libraryPaths, openLibrary } from '../core/library'
 import { decodePng } from '../core/png'
@@ -27,7 +27,7 @@ import {
   type StyleQuickFit, type StyleRedrawResult, type StyleReply
 } from '../shared/styles'
 import { PictureRecoveryError } from './runner/pictureFiles'
-import { codexCleanupJudge, codexStyleDraw, runDirect } from './runner/runner'
+import { codexCleanupJudge, codexStyleDraw, runDirect } from './runner/pictureRun'
 import { cancelStyleInference, cancelStylePixelization, cancelStyleRedraw, inferJobKey, redrawJobKey, styleRun } from './styleRunJobs'
 import { registerStyleRunHandlers } from './styles'
 import { drawingStyle } from './picturePixels'

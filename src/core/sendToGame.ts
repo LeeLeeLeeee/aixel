@@ -19,7 +19,7 @@ import {
 import { exportTargetId, gameExportDir } from './gameExport'
 import { sentFinish } from './exportFinish'
 import { exportRigFields } from './exportRig'
-import { asInt, asRecord } from './json'
+import { asInt, asRecord } from '../shared/json'
 import { exists, readJson } from './fsx'
 import { bakeLayeredProp } from './layeredBake'
 import { PAINT_METHOD } from './methods/paint'

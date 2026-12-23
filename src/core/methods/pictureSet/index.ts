@@ -1,6 +1,6 @@
 import { PICTURE_SET_LABEL, type PictureSet, type PictureSetDirection } from '../../../shared/assetInputs'
 import { isBlobRef } from '../../blobs'
-import { asArray, asBool, asInt, asRecord } from '../../json'
+import { asArray, asBool, asInt, asRecord } from '../../../shared/json'
 import type { DrawingMethod } from '../../method'
 import { decodePng } from '../../png'
 import { wordJosa } from '../../../shared/korean'

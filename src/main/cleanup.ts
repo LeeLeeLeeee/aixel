@@ -5,7 +5,6 @@ import type { CleanupApply } from '../shared/migration'
 
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error)
 
-/** 라이브러리 정리 (M7a, m7a-migrate.md 5절). */
 export function registerCleanupIpc(): void {
   ipcMain.handle(CLEANUP_IPC.preview, async (_event, root: string, olderThanDays: number): Promise<CleanupPreviewResult> => {
     try {

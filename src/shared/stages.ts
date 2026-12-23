@@ -414,7 +414,6 @@ export const NO_PROFILE_DEFAULTS: StageDefaults = {
 
 // ── 단계 화면에 주는 값 ─────────────────────────────────────
 
-/** One stage as the stage screen and the library row read it. */
 /**
  * 흠 12: on an effect's 04 프레임 and 05 마무리 the pictures (draft, versions, run results) are every cut on one sheet,
  * left to right and then down, `columns` cuts a row, each `width`×`height`. Cells of cut `frameIds[i]` sit there.
@@ -480,6 +479,7 @@ export interface StageBody {
 /** W185: a wall or door design larger than its grid, with the button that draws it again on the grid. */
 export interface GridRedraw { text: string; label: string }
 
+/** One stage as the stage screen and the library row read it. */
 export interface StageView {
   /** 01 of a wall or door whose picked 시안 does not fit its grid. */
   gridRedraw?: GridRedraw

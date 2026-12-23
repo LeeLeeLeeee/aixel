@@ -138,8 +138,10 @@ export interface BodyPlanList {
   examples: { id: string; label: string; note: string }[]
 }
 
-/** What a new user plan starts from: one of the six examples, or a plan version the app or library has. */
-/** M12d: `{ parts }` starts the plan of a character from its confirmed 06 (the rule draft, design-m12d 3-2). */
+/**
+ * What a new user plan starts from: one of the six examples, or a plan version the app or library has.
+ * `{ parts }` starts the plan of a character from its confirmed 06 (the rule draft, design-m12d 3-2).
+ */
 export type BodyPlanSource = { example: string } | { plan: { id: string; version: number } } | { parts: string }
 
 /** The draft of a user plan as the editor shows it. */

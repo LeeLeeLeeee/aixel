@@ -1,3 +1,4 @@
+import { CommitRefusedError, StaleStageDraftError } from './draftErrors'
 import type { KindPixelizationPin } from './stages/kindPixelization'
 import type { UpstreamChange } from '../shared/stages'
 import type { ConfirmNote } from '../shared/assetInputs'
@@ -9,7 +10,7 @@ import { applyValueChange, buildsCuts, isAuthor, isValueChange, parseEditBundle,
 import { pendingBlocks } from './blockRecovery'
 import { exists, makeFolder, readJson, writeJsonAtomic, type WriteHooks } from './fsx'
 import { hashJson } from './hash'
-import { asArray, asInt, asRecord, asString, type JsonValue } from './json'
+import { asArray, asInt, asRecord, asString, type JsonValue } from '../shared/json'
 import { getMethod, type DrawingMethod, type MethodContext } from './method'
 import { withStageLock } from './stageLock'
 import { refuseHeld } from './migrationHold'
@@ -130,7 +131,6 @@ export interface VersionFile<D> extends Partial<ModelDraftVersion> {
 /** Words in the error when a confirm is stopped by a blocking check, so callers can show it as is. */
 export const COMMIT_BLOCKED = '확정을 막는 검사 문제가 있어'
 const STALE_DRAFT = '그사이 작업본이 바뀌었습니다. 다시 읽고 고쳐 주세요'
-export class StaleStageDraftError extends Error {}
 
 /** An edit bundle and the document exactly as it was saved with it (later writers do not show here). */
 export interface SavedEdit<D> {
@@ -320,7 +320,7 @@ export class StageStore<D = unknown> {
     await this.withLock(async () => {
       guard?.()
       const draft = await this.readDraft()
-      if (hashJson(draft.origin ?? null) !== hashJson(expected ?? null)) throw new Error(STALE_DRAFT)
+      if (hashJson(draft.origin ?? null) !== hashJson(expected ?? null)) throw new StaleStageDraftError(STALE_DRAFT)
       await this.writeDraft({ ...draft, origin })
     })
   }
@@ -328,7 +328,7 @@ export class StageStore<D = unknown> {
   /** The caller holds this stage's lock while publishing a group of versions. */
   async alignOriginInLock(expected: DraftFile<D>, origin: DraftOrigin): Promise<void> {
     const current = await this.readDraft()
-    if (hashJson(current) !== hashJson(expected)) throw new Error(STALE_DRAFT)
+    if (hashJson(current) !== hashJson(expected)) throw new StaleStageDraftError(STALE_DRAFT)
     if (hashJson(current.origin ?? null) !== hashJson(origin)) await this.writeDraft({ ...current, origin })
   }
 
@@ -367,7 +367,7 @@ export class StageStore<D = unknown> {
       if ('changes' in input && input.changes.length === 0 && !linked.length) throw new Error('바꿀 내용이 없습니다')
       const draft = await this.readDraft()
       const beforeHash = documentHash(draft.document)
-      if (beforeHash !== input.baseHash) throw new Error(STALE_DRAFT)
+      if (beforeHash !== input.baseHash) throw new StaleStageDraftError(STALE_DRAFT)
       const changes = 'prepare' in input ? await input.prepare(draft) : input.changes
       // W99 k4: a step with no document change and linked files changes only those (a plan's words), and is undone and
       // redone in turn with the document's steps.
@@ -425,7 +425,7 @@ export class StageStore<D = unknown> {
     return this.withLock(async () => {
       expect?.guard?.()
       const draft = await this.readDraft()
-      if (expect && documentHash(draft.document) !== expect.baseHash) throw new Error(STALE_DRAFT)
+      if (expect && documentHash(draft.document) !== expect.baseHash) throw new StaleStageDraftError(STALE_DRAFT)
       const id = draft.history.done.at(-1)
       if (!id) return null
       const bundle = await this.readEdit(id)
@@ -453,7 +453,7 @@ export class StageStore<D = unknown> {
     return this.withLock(async () => {
       const draft = await this.readDraft()
       const id = draft.history.undone.at(-1)
-      if (expect && (id !== expect.id || documentHash(draft.document) !== expect.baseHash)) throw new Error(STALE_DRAFT)
+      if (expect && (id !== expect.id || documentHash(draft.document) !== expect.baseHash)) throw new StaleStageDraftError(STALE_DRAFT)
       if (!id) return null
       const bundle = await this.readEdit(id)
       if (!this.matchesDocumentHash(draft.document, bundle.beforeHash)) throw new Error('작업본이 기록과 다릅니다. 다시 할 수 없습니다')
@@ -606,13 +606,13 @@ export class StageStore<D = unknown> {
   } = {}): Promise<VersionFile<D>> {
     if (draft.origin?.pending) throw new Error('실행 결과를 받아들인 뒤 확정해 주세요')
     if (seenHash !== undefined && documentHash(draft.document) !== seenHash) {
-      throw new Error('확정하려던 사이 작업본이 바뀌어 확정하지 않았습니다. 바뀐 작업본을 보고 다시 확정해 주세요')
+      throw new CommitRefusedError('확정하려던 사이 작업본이 바뀌어 확정하지 않았습니다. 바뀐 작업본을 보고 다시 확정해 주세요')
     }
     validate?.(draft)
     const blockers = (await this.method.commitBlockers?.(draft.document, this.ctx)) ?? []
     if (blockers.length > 0) {
       const more = blockers.length > 5 ? ` 외 ${blockers.length - 5}개` : ''
-      throw new Error(`${COMMIT_BLOCKED} 확정하지 않았습니다(${blockers.length}개): ${blockers.slice(0, 5).join(', ')}${more}. 고친 뒤 다시 확정해 주세요`)
+      throw new CommitRefusedError(`${COMMIT_BLOCKED} 확정하지 않았습니다(${blockers.length}개): ${blockers.slice(0, 5).join(', ')}${more}. 고친 뒤 다시 확정해 주세요`)
     }
     const document = this.method.versionDocument?.(draft.document) ?? draft.document
     const hash = documentHash(document)

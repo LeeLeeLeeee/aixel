@@ -11,7 +11,7 @@ import type { StageCheck } from '../../shared/stages'
 import { checkTrial, readCheckSettings } from '../checkSettings'
 import { hashJson } from '../hash'
 import { writeJsonAtomic } from '../fsx'
-import { asArray, asBool, asRecord, asString } from '../json'
+import { asArray, asBool, asRecord, asString } from '../../shared/json'
 import { parsePixelDocument, type PixelDocument, type RigPartLayer, type RigSkeleton } from '../methods/pixel/document'
 import type { RigFitJson, RigFolderJson } from '../methods/pixel/rigFolder'
 import { applyFit, fitFromSkeleton, writeRigFolder, readRigFolder } from '../methods/pixel/rigFolderIo'
@@ -23,6 +23,7 @@ import { partNamesIn } from '../methods/pixel/rigNames'
 import type { PartNames } from '../../shared/partNames'
 import { bodyPartNames, stageBody } from '../../shared/bodyWords'
 import { MODEL_JOINT_GAP, modelJointGaps, modelOverlap, rigCutModel, skeletonFromModel, usesDrawnSideLegs } from '../methods/pixel/mannequinRig'
+import { CheckSupersededError } from '../draftErrors'
 import { documentHash } from '../stage'
 import { JOINTS, PARTS, TOUCH, type StageContext } from './character'
 import { guideRgba } from '../../shared/mannequinModel'
@@ -337,7 +338,7 @@ export async function runRigStage(prepared: PreparedStageRun, dir: string, optio
     options.signal?.throwIfAborted()
     await assertStageInputs(prepared)
     const current = await readDraft(ctx)
-    if (!current || documentHash(current.document) !== documentHash(baseDocument)) throw new Error('검사하는 사이 리그 작업본이 바뀌었습니다')
+    if (!current || documentHash(current.document) !== documentHash(baseDocument)) throw new CheckSupersededError('검사하는 사이 리그 작업본이 바뀌었습니다')
     const { checks, proposals, skipped } = result
     await saveStageArtifacts(ctx, baseDocument, { checks, proposals, skipped })
   })

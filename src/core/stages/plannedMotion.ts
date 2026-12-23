@@ -16,7 +16,7 @@ import type { StageTarget } from '../../shared/stages'
 import { type AssetHandle } from '../asset'
 import { isValueChange, type EditChange, type ValueChange } from '../edits'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
-import type { JsonValue } from '../json'
+import type { JsonValue } from '../../shared/json'
 import type { PixelDocument } from '../methods/pixel/document'
 import { mannequinLayer } from '../methods/pixel/mannequin'
 import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
@@ -70,8 +70,7 @@ export const isPlanned = (settings: Pick<MotionSettings, 'aiPlan'>): boolean => 
 export const planRows = (cuts: readonly AiPlanCut[]): MotionPose[] => cuts.map(({ poseText, durationMs }) => ({ pose: poseText, durationMs, x: 0, y: 0 }))
 export const planChecksPath = (stage: StageStore<PixelDocument>): string => join(stage.dir, 'plan-checks.json')
 
-/** Sheet columns and rows for `count` cuts (as square as it goes, like the old draw sheet). */
-/** `full` (W126): of the grids no wider than two to one, the one with the fewest empty cells. */
+/** Sheet columns and rows for `count` cuts (as square as it goes, like the old draw sheet). `full`: of the grids no wider than two to one, the one with the fewest empty cells. */
 export function sheetLayout(count: number, full = false): { columns: number; rows: number } {
   let columns = Math.max(1, Math.ceil(Math.sqrt(count)))
   const rowsOf = (wide: number): number => Math.max(1, Math.ceil(count / wide))
@@ -335,8 +334,8 @@ export function poseHeightNote(image: Rgba, cutId: string, expected: number): Pl
 export const cutPictureChecks = (image: Rgba, cut: AiPlanCut, palette: readonly string[], base: Rgba, ground: PlanGround | null, rules: Pick<PlanRules, 'heightTolerance' | 'footTolerance'>, footY?: number, compareBaseHeight = true): PlanCheck[] =>
   [...cutPictureBlocks(image, cut, palette), ...cutPictureNotes(image, cut, base, ground, rules, footY, compareBaseHeight)]
 
-/** `plan-checks.json`: per cut, the cel the checks were made on, the shared step's own checks of it and its foot row. */
 /**
+ * `plan-checks.json`: per cut, the cel the checks were made on, the shared step's own checks of it and its foot row.
  * `pulled` (W137): how far the cut was moved aside to fit the canvas. `unfit`: the saved sheet whose picture of this cut
  * does not fit a canvas `width` wide (absent: any), so the sheet is not offered for it again.
  */

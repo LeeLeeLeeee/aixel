@@ -12,7 +12,7 @@ import { checkIsOff, skipPatterns } from '../../shared/checkSettings'
 import { applyValueChange, isValueChange } from '../edits'
 import { writeJsonAtomic } from '../fsx'
 import { hashJson } from '../hash'
-import { asArray, asBool, asRecord, asString } from '../json'
+import { asArray, asBool, asRecord, asString } from '../../shared/json'
 import { parseCutCleanupCells, type PixelDocument } from '../methods/pixel/document'
 import { findRigLayer, rebuildCuts, type BuildOutput } from '../methods/pixel/rigChanges'
 import type { PartrigVariantJson } from '../methods/pixel/rigFolder'
@@ -371,8 +371,10 @@ export async function inspectRigMotion(input: RigMotionBuild, folder: string, op
   return { failures: [...dirty, ...failures], skipped }
 }
 
-/** Inspect the drawn layer against the exact pose guide, including edits to the hidden rig. */
-/** `undrawn`: the numbers of the cuts not drawn yet (W74f), left out of the check and of what is compared between cuts. */
+/**
+ * Inspect the drawn layer against the exact pose guide, including edits to the hidden rig. `undrawn`: the numbers of the
+ * cuts not drawn yet, left out of the check and of what is compared between cuts.
+ */
 export async function inspectDrawnCuts(input: RigMotionBuild, folder: string, options: PythonOptions, drawn: PixelDocument, undrawn: number[] = []) {
   const { asset, document } = input
   const body = bodyOnly(document, true)

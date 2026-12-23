@@ -106,8 +106,8 @@ async function reply<T>(operation: () => Promise<T>) {
 }
 
 export function registerPaintEditorIpc(): void {
-  handleErrorIpc(PAINT_EDITOR_IPC.open, '그림 불러오기', 'read-failed', (_event, target: PaintEditorTarget) => reply(async () => view(await store(target))))
-  handleErrorIpc(PAINT_EDITOR_IPC.readTiles, '그림 불러오기', 'read-failed', (_event, target: PaintEditorTarget, hash: string, refs: string[]) => reply(async () => {
+  ipcMain.handle(PAINT_EDITOR_IPC.open, (_event, target: PaintEditorTarget) => reply(async () => view(await store(target))))
+  ipcMain.handle(PAINT_EDITOR_IPC.readTiles, (_event, target: PaintEditorTarget, hash: string, refs: string[]) => reply(async () => {
     const stage = await store(target)
     const { document } = await stage.readDraft()
     if (documentHash(document) !== hash) throw new Error('그사이 작업본이 바뀌었습니다. 다시 읽고 고쳐 주세요.')

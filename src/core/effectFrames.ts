@@ -14,7 +14,7 @@ import type { Cel } from './methods/pixel/document'
 import type { Point } from './methods/pixel/tools/grid'
 import { blankImage, decodePng, encodePng } from './png'
 import type { AssetHandle } from './asset'
-import type { JsonValue } from './json'
+import type { JsonValue } from '../shared/json'
 
 export async function prepareEffectWorkspace(target: StageTarget): Promise<StageView> {
   const ctx = await stageContext(target)

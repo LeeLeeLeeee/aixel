@@ -3,7 +3,7 @@ import type { RunTool } from '../shared/runs'
 import { OPTION_LAB_IPC, type LabKindSettings, type LabPair, type LabPicture, type LabPixelSettings, type LabReply, type LabRequestSettings, type LabSwap } from '../shared/optionLab'
 import { labPixels, labPoses, labRequests } from './optionLab'
 import { labKinds } from './optionLabKinds'
-import { getStageRunOptions } from './stages'
+import { getStageRunOptions } from './stageSettings'
 
 async function reply<T>(work: () => Promise<T>): Promise<LabReply<T>> {
   try {

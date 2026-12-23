@@ -13,7 +13,6 @@ async function reply<T>(root: string, work: (lib: Library) => Promise<T>): Promi
   }
 }
 
-/** M37b 레이어 소품 템플릿 관리. */
 export function registerPropTemplateIpc(): void {
   ipcMain.handle(T.list, (_e, root: string) => reply(root, listPropTemplates))
   ipcMain.handle(T.saveFrom, (_e, root: string, input: { assetId: string; name: string }) => reply(root, (lib) => savePropTemplateFrom(lib, input)))

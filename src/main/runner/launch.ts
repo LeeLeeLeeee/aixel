@@ -80,7 +80,7 @@ const CODEX_DESIGN_PROMPT = `${HEADLESS_HEAD}디자인 실행입니다. 내장 �
 /** A picture-only review that could not see its pictures starts its answer with this; the runner fails the run. */
 export const UNSEEN_MARK = '그림을 볼 수 없음'
 const UNSEEN_RULE = `그림을 하나라도 볼 수 없으면 다른 말 없이 「${UNSEEN_MARK}: 까닭」 한 줄만 답합니다.`
-/** W55b: a words-only run (AI 초안). */
+/** A words-only run (AI 초안). */
 const TEXT_PROMPT = `${HEADLESS_HEAD}지시만 읽고 글로 답합니다. 그림을 그리거나 파일을 읽고 쓰지 않으며 도구와 셸을 쓰지 않습니다. 결과를 쓸지는 사람이 앱에서 정합니다.`
 /** Codex gets the pictures attached (-i). */
 const IMAGE_PROMPT = `${HEADLESS_HEAD}첨부한 그림을 보고 답합니다. 다른 자료를 읽거나 고치지 않습니다. ${UNSEEN_RULE}`
@@ -103,7 +103,6 @@ export function unseenReason(answer: string | null): string | null {
 const DRAW_PROMPT = `${HEADLESS_HEAD}첨부한 참조로 그림을 생성해 실행 폴더에 저장합니다.${HEADLESS_TAIL}`
 const COMMAND_PROMPT = `${HEADLESS_HEAD}셸 명령은 지시에 적힌 명령 하나만 그대로 실행됩니다. 다른 명령은 거절되며 우회하지 않습니다.${HEADLESS_TAIL}`
 
-/** W166 */
 const DIRECT_PROMPT = `${HEADLESS_HEAD}실행 폴더 안에 그림을 그리는 코드를 쓰고, 지시에 적힌 명령으로 실행해 봅니다. 그 밖의 명령은 쓰지 않고 실행 폴더 밖에는 쓰지 않습니다.${HEADLESS_TAIL}`
 
 /** Claude's Bash tool stops a command after 2 minutes by default; the picture script draws for several minutes. */

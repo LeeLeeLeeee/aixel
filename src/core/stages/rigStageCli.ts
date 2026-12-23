@@ -7,6 +7,7 @@ import { parseDirectionPlacement, parsePixelDocument, type PixelDocument } from 
 import { BODY_KINDS, renderFrame } from '../methods/pixel/render'
 import { encodePng, type Rgba } from '../png'
 import { outlineRule, type AssetHandle } from '../asset'
+import { CheckSupersededError } from '../draftErrors'
 import { documentHash, type InputRef } from '../stage'
 import { checkIsOff, skipPatterns } from '../../shared/checkSettings'
 import { checkTrial, readCheckSettings } from '../checkSettings'
@@ -20,7 +21,7 @@ import { readRigCheckReport, rigCheck, setupInputs } from './rigStages'
 import { assertStageInputs, type PixelStageOptions, type PreparedStageRun } from './runs'
 import { directionGroundChecks, directionGuide, directionPlacements, initialDirectionSet, legacyDirectionPlacements, modelBehind } from './directionParts'
 import { readJson, writeJsonAtomic } from '../fsx'
-import { asRecord } from '../json'
+import { asRecord } from '../../shared/json'
 import { wordJosa } from '../../shared/korean'
 import { graphLock, readDraft, readPinned, saveStageArtifacts } from './state'
 import { AREA_SPARE } from './directDraw'
@@ -137,7 +138,7 @@ export async function runDirectionCheck(prepared: PreparedStageRun, dir: string,
     guard()
     await assertStageInputs(prepared)
     const current = await readDraft(ctx)
-    if (!current || documentHash(current.document) !== source) throw new Error('검사하는 사이 방향 작업본이 바뀌었습니다')
+    if (!current || documentHash(current.document) !== source) throw new CheckSupersededError('검사하는 사이 방향 작업본이 바뀌었습니다')
     await saveStageArtifacts(ctx, baseDocument, artifacts)
   })
   return { document: baseDocument, ...artifacts }
