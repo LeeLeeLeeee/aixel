@@ -277,6 +277,18 @@ describe.skipIf(!pythonPath)('W99 k4 리뷰 반례', () => {
     await saveAssetMeta(asset)
   }, 180_000)
 
+  it('동작 설명은 부분 그림판으로 그리는 처음과 다시 그리기 요청에도 한 번씩 들어간다 (W154)', async () => {
+    const memo = '치맛자락이 늦게 따라옴'
+    const stageId = await createPlannedMotion(target(), { name: '돌기', description: memo, loop: false, reference: { name: '없음' } })
+    const { stage } = await stageOf('돌기')
+    await run(stageId, stage, { kind: 'motionPlan' }, cuts(2))
+    const draw = await run(stageId, stage, { kind: 'stage' }, '', [1, 2])
+    await draw.accept()
+    const ids = (await readMotion(stage)).aiPlan!.cuts.map(({ cutId }) => cutId)
+    const redo = await run(stageId, stage, { kind: 'redo', redo: { kind: 'cuts', reason: '팔을 벌리게', frameIds: [ids[0]] } }, '', [1])
+    for (const { cli } of [draw, redo]) expect(cli?.prompt.match(/^자세 메모: .*$/gm)).toEqual([`자세 메모: ${memo}`])
+  }, 180_000)
+
   it('14. 바닥선은 발 줄: 부위 뼈대의 발 줄이나 모형의 바닥점, 없으면 맨 아래 줄을 쓰고 확인으로 표시한다', async () => {
     const parts = (await new StageStore<PixelDocument>(await openAsset(lib, assetId), PARTS).latestVersion())!.document
     const rig = parts.layers.find((layer) => layer.kind === 'rig-part' && layer.parts.length) as Extract<PixelDocument['layers'][number], { kind: 'rig-part' }>

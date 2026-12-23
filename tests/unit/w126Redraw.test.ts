@@ -174,6 +174,21 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     expect(cli.prompt).not.toContain('몸에 달린 물건은')
   }, 60_000)
 
+  it('자세 메모는 처음 그리기와 다시 그리기 요청에 한 번씩 들어가고, 메모가 없으면 줄이 없다 (W154)', async () => {
+    const memo = '망토 끝이 뒤로 길게 날림'
+    const made = await poseSession(target(), { type: 'create', name: '뛰기', request: memo, template: 'humanoid-run' }, options)
+    await poseSession(target(), { type: 'draw', id: made.view!.id, hash: made.view!.hash }, options)
+    const first = await drawAndTake('뛰기', { kind: 'stage' })
+    const cut = (await readMotion(await stageOf('뛰기'))).aiPlan!.cuts[1].cutId
+    const again = (await run('뛰기', { kind: 'redo', redo: { kind: 'cuts', frameIds: [cut], reason: '발을 더 높이' } })).cli
+    const side = (await run('뛰기-e', { kind: 'stage' })).cli
+    for (const { prompt } of [first, again, side]) expect(prompt.match(/^자세 메모: .*$/gm)).toEqual([`자세 메모: ${memo}`])
+    for (const { prompt } of [first, again, side]) expect(prompt.split(memo)).toHaveLength(2)
+    const plain = await poseSession(target(), { type: 'create', name: '숨쉬기', request: '', template: 'humanoid-idle' }, options)
+    await poseSession(target(), { type: 'draw', id: plain.view!.id, hash: plain.view!.hash }, options)
+    for (const name of ['숨쉬기', '숨쉬기-e']) expect((await run(name, { kind: 'stage' })).cli.prompt).not.toContain('자세 메모')
+  }, 120_000)
+
   it('자세를 고쳐 다시 확정하면 그 컷만 다시 그리기를 기다리고 그림은 남는다', async () => {
     const list = await poseSession(target(), { type: 'list' }, options)
     const id = list.copies.find(({ name }) => name === '걷기')!.id

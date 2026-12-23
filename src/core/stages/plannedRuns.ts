@@ -35,6 +35,7 @@ import {
   celKey, currentPlanItems, cutPictureChecks, draftForPlan, drawnKeys, heldArmLine, paintedBox, placePlannedResult, planChecksPath, planGround, planNeighbours, planPixelInput, planPrompt,
   readPlanChecks, readPlanRules, handEditedCuts, savePlanAnswer, sheetLayout, sheetTable, type PlanCheckFile, type PlanRules
 } from './plannedMotion'
+import { DIRECTION_WORDS } from '../../shared/rig'
 import { isGait, isSideView } from './poseMotion'
 import { drawPoses, headBoxes, poseFrames, poseSheet, sheetZoom } from './poseSheet'
 import { emptyCuts, floorReferences, plannedFill, readSheet, runRecordPath, samePicturePlan, scalePath, type RunRecord, type SavedSheet } from './plannedFill'
@@ -165,6 +166,13 @@ async function writeMotionReference(resourceRoot: string, folder: string, image:
   return { path, scale }
 }
 
+/** The person's words for the whole motion (「자세 메모」), or '' when only the name or the direction was filled in. */
+function memoLine({ request, dir, of }: MotionSettings): string {
+  const turned = dir ? ` · ${DIRECTION_WORDS[dir]} 방향` : ''
+  const memo = (turned && request.description.endsWith(turned) ? request.description.slice(0, -turned.length) : request.description).trim()
+  return !memo || memo === request.name || memo === of ? '' : `자세 메모: ${memo.replace(/\s*\n\s*/g, ' ')}`
+}
+
 /** The CLI request a planned run makes (the runner's `prepareStageCli` answer). */
 export interface PlannedCli { prompt: string; write?: boolean; imagesOnly?: boolean; images?: string[]; command?: string[]; draws?: number; generationLimit?: number; repeatOnce?: boolean; withMcp?: boolean }
 
@@ -237,6 +245,7 @@ export async function preparePlannedCli(prepared: PlannedPrepared, folder: strin
     `등록 색 ${base.document.palette.join(', ')}`,
     run.features?.length ? `남길 특징(참고) ${JSON.stringify(run.features)}` : '',
     `동작: 「${request.name}」 · 반복 ${request.loop ? '예' : '아니요'}${plan.loopText && request.loop ? ` · 끝에서 처음으로: ${plan.loopText}` : ''}`,
+    memoLine(settings),
     await heldArmLine(prepared.asset) ?? '',
     sheetTable(plan, run.send),
     redo?.reason.trim() ? `고칠 점: ${redo.reason.trim()}` : '',
@@ -328,6 +337,7 @@ async function poseCli(prepared: PlannedPrepared, pose: PlanPose, folder: string
   const names = (files: string[]): string => files.map((file) => basename(file)).join(', ')
   const prompt = [
     fill(words['본문'], values),
+    memoLine(settings),
     preserveCharacterComposition(prepared.asset.meta.composition),
     await heldArmLine(prepared.asset) ?? '',
     reason ? `고칠 점: ${reason}` : '',
