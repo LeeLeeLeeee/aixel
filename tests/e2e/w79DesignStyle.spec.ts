@@ -352,7 +352,7 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
       await apply.click()
       await expect(openSize).toHaveText(/48×48px · 키 40px/)
       await next(page).click()
-      await expect(status(page)).toHaveText(/^(큰 그림|격자 복원|손질 1\/1)/)
+      await expect(status(page)).toHaveText(/^그리는 중/)
       await expect(openSize).toBeDisabled()
       await expect(status(page)).toHaveText('받기 전', { timeout: 60_000 })
       expect((await ai.styleCalls()).at(-1)).toMatchObject({ kind: 'pixelize', tool: 'claude', model: 'sonnet' })
