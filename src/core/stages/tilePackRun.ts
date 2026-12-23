@@ -6,7 +6,7 @@ import { checkTilePackPicture, readTilePackPicture, reviewTilePair } from '../ki
 import { framePng } from '../kinds/run'
 import { decodePng, encodePng, type Rgba } from '../png'
 import { readPinned } from './state'
-import { lookCommand } from './drawCode'
+import { drawsWithCode, lookCommand } from './drawCode'
 import { pixelDocument } from './pictures'
 import type { PreparedStageRun } from './runs'
 
@@ -29,6 +29,69 @@ const GAME_RAMPS: Record<string, string[]> = {
   '붉은 천': ['#45283c', '#7a2432', '#ac3232', '#d95763', '#ec7f62'],
   '금': ['#524b24', '#8a6f30', '#d9a52e', '#fbf236'],
   '보라': ['#222034', '#3f3f74', '#76428a', '#a884d0', '#d77bba'],
+}
+
+interface BoxSwatch {
+  size: number
+  palette: string[]
+  swatches: string[]
+  name: string
+}
+
+export async function prepareBoxSwatch(prepared: PreparedStageRun, folder: string,
+  options: { size: number; view: string; leaf?: boolean; request: string; context: string[] }) {
+  const { design, resourceRoot, pythonPath, worker } = prepared
+  if (!design || !pythonPath) throw new Error('칸 크기 재질을 그릴 Python을 설정해 주세요.')
+  if (!drawsWithCode(worker)) throw new Error('칸 크기 재질은 Codex 또는 Claude로 그려 주세요.')
+  const { size, view, leaf, context } = options
+  const spec = boxSwatchSpec(prepared, size, leaf)
+  const { name } = spec
+  await writeFile(join(folder, 'box-swatch.json'), JSON.stringify(spec, null, 2))
+  const command = lookCommand({ resourceRoot, pythonPath }, folder, 'tile_look', worker)
+  const prompt = `Draw ${name} for the ${view === 'quarter' ? 'quarter-view' : 'top-down'} game: ${options.request}
+
+Read box-swatch.json. Draw each candidate directly on an opaque ${size}×${size} grid in draw.py with Pillow pixel, line and polygon operations, using only the listed game palette colors. Use no image generation, resizing, antialiasing or semitransparency. Save out/<candidate>.png as specified in box-swatch.json. Each image is one material sample. The app cuts, lights and assembles the finished pieces.
+${leaf
+  ? 'Draw the leaf material only, as it appears along the depth of the existing doorway. Keep a restrained texture and readable grain. The app builds the jambs, opening, poses and locks.'
+  : 'Draw the wall material only, with coherent shades, quiet broad surfaces and seams or grain appropriate to the request. Keep features readable at native size.'}
+Both axes must repeat without a hard boundary. Continue shapes and color across opposite edges. Run ${commandText(command)}, inspect view/parts.png and view/seams.png, revise any visible join, and run the same command again after revising.
+${context.join('\n')}`
+  await writeFile(join(folder, 'prompt.txt'), prompt)
+  return { count: design.count, prompt, command, direct: true as const, followUp: async () => {
+    const issues = await boxSwatchIssues(folder, spec)
+    return issues.length ? `Review and correct the following, then run ${commandText(command)}:\n${issues.join('\n')}` : null
+  } }
+}
+
+async function boxSwatchIssues(folder: string, spec: BoxSwatch) {
+  if (!(await lstat(join(folder, 'out')).catch(() => null))?.isDirectory()) return ['재질 결과 폴더가 없습니다.']
+  const palette = new Set(spec.palette)
+  const issues: string[] = []
+  for (const [index, id] of spec.swatches.entries()) {
+    const name = `${spec.name} ${index + 1}`
+    const { image, problem } = await readTilePackPicture(folder, { id, name }, spec.size, palette)
+    if (problem || !image) {
+      if (problem) issues.push(problem)
+      continue
+    }
+    for (const axis of ['x', 'y'] as const) {
+      const { seam, nearby } = reviewTilePair(image, image, axis)
+      if (seam > Math.max(12, nearby * 2.4)) issues.push(`${name} · ${axis === 'x' ? '가로' : '세로'} 반복 경계가 두드러집니다.`)
+    }
+  }
+  return issues
+}
+
+function boxSwatchSpec(prepared: PreparedStageRun, size: number, leaf?: boolean): BoxSwatch {
+  const palette = prepared.spec.defaults.palette?.map((color) => color.toLowerCase())
+  if (!palette?.length) throw new Error('칸 크기 재질을 그릴 게임 팔레트를 골라 주세요.')
+  return { size, palette, name: leaf ? '문짝 재질' : '벽 재질',
+    swatches: Array.from({ length: prepared.design?.count ?? 0 }, (_, index) => `candidate-${index + 1}`) }
+}
+
+export async function verifyBoxSwatches(prepared: PreparedStageRun, folder: string, size: number, leaf: boolean): Promise<void> {
+  const issues = await boxSwatchIssues(folder, boxSwatchSpec(prepared, size, leaf))
+  if (issues.length) throw new Error(issues.join('\n'))
 }
 
 export async function prepareTilePackCli(prepared: PreparedStageRun, folder: string) {

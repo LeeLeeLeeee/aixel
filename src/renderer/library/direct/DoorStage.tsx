@@ -31,7 +31,7 @@ export function DoorStage({ value, onChange, sel, onSel, busy, game, profiles, o
   const wallsets = doorWallChoices(outputs, game, wallView(game, value)), leaves = confirmedMaterials(outputs)
   const put = (form: TileForm, piece: string): TileForm | null => {
     const doorWall = wallsets.find((row) => rowKey(row) === piece), doorLeaf = leaves.find((row) => rowKey(row) === piece)
-    return doorWall ? { ...form, doorWall } : doorLeaf ? { ...form, doorLeaf } : null
+    return doorWall ? { ...form, doorWall } : doorLeaf ? { ...form, doorLeaf, doorLeafWords: undefined } : null
   }
   const cardsY = (H: number): number => H / 2 - 70
 
@@ -54,11 +54,11 @@ export function DoorStage({ value, onChange, sel, onSel, busy, game, profiles, o
           <g data-zone="room"><Part id="wall" label={`벽 세트 ${form.doorWall?.name ?? '고르기'}`} on={sel === 'wall'} outline={<path d={outline(walls.back)} />}>
             {[walls.side, ...walls.low, walls.back].map((points, i, all) => <path key={i} className="new-ground" data-shade={i < all.length - 1} data-empty={!form.doorWall} data-over={over === 'room'} style={{ fill: paint('door-wall', form.doorWall, '#33373f') }} d={outline(points)} />)}
           </Part>
-          <Part id="leaf" label={`문짝 ${form.doorLeaf?.name ?? '고르기'}`} on={sel === 'leaf'} outline={doors.map((points, i) => <path key={i} d={outline(points)} />)}>
+          <Part id="leaf" label={`문짝 ${form.doorLeaf?.name ?? (form.doorLeafWords?.trim() ? '요청 글' : '고르기')}`} on={sel === 'leaf'} outline={doors.map((points, i) => <path key={i} d={outline(points)} />)}>
             {doors.map((points, i) => <path key={i} className="new-leaf" style={{ fill: paint('door-leaf', form.doorLeaf, '#4a3d33') }} d={outline(points)} />)}
           </Part></g>
           <Tag x={topMid[0]} y={topMid[1] - 22} text={form.doorWall ? `${form.doorWall.name} · 한 칸 ${size}px` : wallsets.length ? '벽 세트를 벽에 놓기' : '이 시점의 벽 세트 없음'} tone={sel === 'wall' ? 'hot' : ''} />
-          <Tag x={middle[0]} y={middle[1]} text={form.doorLeaf ? `문짝 · ${form.doorLeaf.name}` : '재질을 문에 놓기'} tone={sel === 'leaf' ? 'hot' : ''} />
+          <Tag x={middle[0]} y={middle[1]} text={form.doorLeaf ? `문짝 · ${form.doorLeaf.name}` : form.doorLeafWords?.trim() ? '문짝 · 요청 글' : '재질을 문에 놓기'} tone={sel === 'leaf' ? 'hot' : ''} />
           <Part id="states" drag="states" label={`만들 상태 ${STATES.slice(0, count).join(', ')}`} on={sel === 'states'} cursor="ew-resize" outline={<rect x={CARDS_X - 2} y={top - 4} width={count * CARD + 4} height={82} rx={8} />}>
             {STATES.map((state, i) => <g key={state} opacity={i < count ? 1 : 0.45}>
               <rect className={i < count ? 'new-cut' : 'new-cell-ghost'} x={CARDS_X + i * CARD + 2} y={top} width={CARD - 4} height={74} rx={6} />
@@ -100,7 +100,14 @@ export function DoorStage({ value, onChange, sel, onSel, busy, game, profiles, o
         title: '쓸 벽', body: <RowSelect label="벽 세트" rows={wallsets} none="고르기" value={form.doorWall} game={game} profiles={profiles} disabled={busy}
           words={(row) => `${row.name} · ${row.version?.version}판 · ${row.boxWall?.tileSize}px`} onPick={(doorWall) => onChange({ ...form, doorWall })} />
       }
-      if (sel === 'leaf') return { title: '문짝', body: <RowSelect label="문짝 재질" rows={leaves} none="고르기" value={form.doorLeaf} game={game} profiles={profiles} disabled={busy} onPick={(doorLeaf) => onChange({ ...form, doorLeaf })} /> }
+      if (sel === 'leaf') return { title: '문짝', body: <>
+        <RowSelect label="문짝 재질" rows={leaves} none="고르기" value={form.doorLeaf} game={game} profiles={profiles} disabled={busy}
+          onPick={(doorLeaf) => onChange({ ...form, doorLeaf, doorLeafWords: undefined })} />
+        <label>문짝 요청 글
+          <textarea value={form.doorLeafWords ?? ''} disabled={busy} placeholder="예: 어두운 참나무 판자"
+            onChange={(event) => onChange({ ...form, doorLeaf: null, doorLeafWords: event.target.value })} />
+        </label>
+      </> }
       if (sel !== 'states') return null
       return {
         title: '만들 상태', body: <>

@@ -162,7 +162,7 @@ export function stagesBridge(
       if ('methodScript' in prepared) throw new Error('그림 스크립트에는 디자인 시안이 없습니다.')
       const run = await stages.prepareDesignRun(prepared, runDir)
       const { worker } = prepared
-      if (worker.type !== 'cli' || worker.choice.tool !== 'claude') return run
+      if (run.command || worker.type !== 'cli' || worker.choice.tool !== 'claude') return run
       return { ...run, command: [join(prepared.resourceRoot, 'resources', 'stages', 'gen.sh'), resolve(runDir), String(run.draws ?? run.count)] }
     },
     readDesignOutputs: (prepared, runDir, onUnreadableDesign) =>

@@ -13,11 +13,11 @@ export function isTileKind(kind: string): kind is TileKind {
 }
 
 export function tileInputSlots(settings: TileKindSettings): AssetInputSlot[] {
-  // W96: a door set takes its wall set and its leaf material on 01; neither is drawn by the AI.
+  // A door always takes its wall set. Its leaf can come from a confirmed material or a design run.
   if (settings.kind === 'door') {
     return [
       { id: DOOR_WALL_SLOT, label: '벽 세트', stageId: '01-design', shape: 'picture', kinds: ['wall'], required: true },
-      { id: DOOR_LEAF_SLOT, label: '문짝 재질', stageId: '01-design', shape: 'picture', kinds: ['material'], required: true }
+      ...(settings.door.leaf ? [{ id: DOOR_LEAF_SLOT, label: '문짝 재질', stageId: '01-design', shape: 'picture' as const, kinds: ['material' as const], required: true }] : [])
     ]
   }
   // W95: a box wall made from a material asset takes it on 01 (every variant of its confirmed version).

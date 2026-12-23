@@ -774,10 +774,12 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   // first 시안 in the app (no AI run), as two joined materials do.
   const boxWall = tile?.settings.kind === 'wall' && isBoxWall(tile.settings.wall) ? tile.settings.wall : null
   const wallWords = boxWall ? boxWallWords(boxWall.material.source === 'words' ? boxWall.material.description.trim() : tileForm.wallAsset?.name ?? '') : null
-  // W96: a door set is drawn by the app from its wall set and leaf material; its name and request come from the wall set.
-  const doorWords = tile?.settings.kind === 'door' && tileForm.doorWall ? { request: `${tileForm.doorWall.name} 문틀`, name: `${tileForm.doorWall.name} 문틀` } : null
+  const door = tile?.settings.kind === 'door' ? tile.settings.door : null
+  const doorWords = door && tileForm.doorWall ? {
+    request: door.leafWords || `${tileForm.doorWall.name} 문틀`, name: `${tileForm.doorWall.name} 문틀`
+  } : null
   const backgroundDesign = background && !!request.trim()
-  const appStart = (background && !backgroundDesign) || !!joined || (!!boxWall && !!tileForm.wallAsset) || tile?.settings.kind === 'door'
+  const appStart = (background && !backgroundDesign) || !!joined || (!!boxWall && !!tileForm.wallAsset) || !!door?.leaf
   const directStart = appStart || (hasStartingPicture && !backgroundDesign)
   const madeRequest = request.trim() || joinedWords?.request || wallWords?.request || doorWords?.request || ''
   const madeName = name.trim() || defaultName || joinedWords?.name || wallWords?.name || doorWords?.name || ''

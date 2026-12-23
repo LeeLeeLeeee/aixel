@@ -1403,7 +1403,9 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     const { process } = l
     const design = view.target.stageId === '01-design' && request.task.kind !== 'check' && opts.bridge.prepareDesignRun
     const designRun = method?.generation ? { ...method.generation, prompt: method.prompt } : design && prepared ? await design(prepared, l.workDir) : null
-    const stageCli = prepared ? await opts.bridge.prepareStageCli?.(prepared, l.workDir) : null
+    const directDesign = !!(designRun && 'direct' in designRun && designRun.direct)
+    const stageCli: StageCli | undefined = directDesign && designRun
+      ? { ...designRun, write: true } : prepared ? await opts.bridge.prepareStageCli?.(prepared, l.workDir) : null
     l.pixelAi = stageCli?.alsoNeeds
     if (stageCli?.direct) {
       choice = directChoice(choice)
@@ -1473,7 +1475,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       token: process.token ?? '',
       write: designRun || stageCli?.write ? [l.workDir] : [],
       commands: command ? [command] : [],
-      design: designRun !== null,
+      design: designRun !== null && !directDesign,
       draws: designRun?.draws ?? designRun?.count ?? stageCli?.draws,
       standalone,
       imagesOnly: stageCli?.imagesOnly,

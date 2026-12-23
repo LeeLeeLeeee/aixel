@@ -1453,7 +1453,16 @@ export async function chooseUpstream(target: StageTarget, inputStageId: string, 
         // version too: the leaf is seeded again with the new wall pinned beside it, so 02 composes on the new wall.
         const inputs = used.map((input) => inputKey(input) === inputStageId ? latest :
           previous.find((item) => item.choice === 'restart' && inputKey(item.latest) === inputKey(input))?.latest ?? input)
-        await seedWallMaterial(ctx, inputs)
+        if (!await seedWallMaterial(ctx, inputs) && latest.slot === DOOR_WALL_SLOT) {
+          const selected = draft?.origin?.candidateId ?? version?.candidateId
+          const leaf = selected && (await readCandidates(ctx.asset)).find(({ id }) => id === selected)
+          if (leaf) {
+            const bytes = await ctx.asset.blobs.get({ hash: leaf.blob, ext: 'png' })
+            await appendCandidates(ctx, [{ bytes, tool: leaf.tool, fromCandidate: leaf.id, note: leaf.note, inputs, styleSnapshotId: leaf.styleSnapshotId }])
+            const candidate = (await readCandidates(ctx.asset)).at(-1)!
+            await pickInLock(ctx, candidate)
+          }
+        }
       }
       await writeJsonAtomic(designChoicesPath(ctx), [...previous, { choice, latest }])
       return

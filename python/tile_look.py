@@ -8,8 +8,34 @@ from PIL import Image
 import draw_code
 
 
+def swatches(spec):
+    size = spec["size"]
+    parts = Image.new("RGBA", (size * len(spec["swatches"]), size), "#16161f")
+    seams = Image.new("RGBA", (3 * size * len(spec["swatches"]), 3 * size), "#16161f")
+    for i, name in enumerate(spec["swatches"]):
+        path = Path("out") / f"{name}.png"
+        if path.is_symlink() or not path.is_file():
+            continue
+        with Image.open(path) as source:
+            if source.size != (size, size):
+                continue
+            image = source.convert("RGBA")
+        parts.alpha_composite(image, (i * size, 0))
+        for y in range(3):
+            for x in range(3):
+                seams.alpha_composite(image, ((i * 3 + x) * size, y * size))
+    view = Path("view")
+    view.mkdir(exist_ok=True)
+    for name, image in (("parts", parts), ("seams", seams)):
+        image.resize((image.width * 3, image.height * 3), Image.Resampling.NEAREST).save(view / f"{name}.png")
+
+
 def main():
     draw_code.run()
+    box = Path("box-swatch.json")
+    if box.is_file():
+        swatches(json.loads(box.read_text()))
+        return
     spec = json.loads(Path("tiles.json").read_text())
     size = spec["size"]
     layout = spec.get("fixedLayout")

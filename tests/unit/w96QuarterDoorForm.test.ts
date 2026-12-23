@@ -20,7 +20,15 @@ describe('문틀 벌의 벽 세트와 게임 시점', () => {
   it('벽 세트와 문짝 재질 중 먼저 골라야 하는 것을 알린다', () => {
     const profile = game('quarter')
     expect(buildTile('door', EMPTY_TILE, profile, null).why).toBe('벽 세트 선택 필요')
-    expect(buildTile('door', { ...form(wall('quarter')), doorLeaf: null }, profile, null).why).toBe('문짝 재질 선택 필요')
+    expect(buildTile('door', { ...form(wall('quarter')), doorLeaf: null }, profile, null).why).toBe('문짝 재질 선택 또는 설명 필요')
+  })
+
+  it('핀 없이 문짝을 설명하면 벽 세트만 입력으로 저장한다', () => {
+    const description = '어두운 참나무 널판'
+    const made = buildTile('door', { ...form(wall('quarter')), doorLeaf: null, doorLeafWords: description }, game('quarter'), null)
+    expect(made.why).toBeNull()
+    expect(made.settings).toMatchObject({ kind: 'door', door: { leaf: '', leafWords: description } })
+    expect(made.inputs.map(({ slot }) => slot)).toEqual(['wall'])
   })
 
   it('상자 벽에 재질을 고르거나 재질을 설명하도록 알린다', () => {
