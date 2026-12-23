@@ -5,6 +5,7 @@
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { CheckSupersededError } from '../../src/core/draftErrors'
 import { libraryPaths, openLibrary, type Library } from '../../src/core/library'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { sendToGame } from '../../src/core/sendToGame'
@@ -218,6 +219,17 @@ describe.skipIf(!pythonPath)('움직임 단계', () => {
     expect(checked.kindPanel?.tileMotion?.motion.patternFrom).toBe('codex')
     expect(checked.kindPanel?.tileMotion?.result?.fresh).toBe(true)
     expect(checked.checks?.checks.find(({ id }) => id === 'motion-pattern')?.ok).toBe(true)
+  }, 180_000)
+
+  it('마무리 검사 중에 작업본을 고치면 실패가 아니라 낡은 검사로 끝난다', async () => {
+    const t = await copyConfirmedTileset()
+    const where = t.target('05-tileset')
+    const { draft, kindPanel } = await openStage(where)
+    const check = await t.prepare('05-tileset', { kind: 'check', question: '다시 검사' })
+    if (kindPanel?.finish?.kind !== 'tileset') throw new Error('타일셋 마무리가 필요합니다.')
+    await setFinish(where, { ...kindPanel.finish, weights: { upper: [2], lower: [1] } }, draft!.documentHash)
+
+    await expect(runPixelStage(check, await tempDir())).rejects.toBeInstanceOf(CheckSupersededError)
   }, 180_000)
 
   it('켜고 끄기, 첫 확정 전 05 보내기, 06 확정 뒤 motion 묶음', async () => {
