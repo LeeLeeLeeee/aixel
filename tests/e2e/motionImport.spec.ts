@@ -1,16 +1,17 @@
 import { expect, test } from '@playwright/test'
-import { writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { readFile, writeFile } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import { importPicture } from '../../src/core/importPicture'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
+import { importMotion } from '../../src/core/stages/motionImport'
 import { motionStageId, openMotion } from '../../src/core/stages/motions'
 import { prepareTaskFixture } from './taskFixture'
 import { button, launchTaskApp, openPage, spiritImage, workDir } from './w74Tasks'
 
-test('방향별 첫 컷을 보고 PNG를 끌어 순서를 바꾼 뒤 확정한다', async ({}, testInfo) => {
+test('PNG 컷을 끌어 순서를 바꾸고 재생한 뒤 이름을 고쳐 확정한다', async ({}, testInfo) => {
   registerBuiltinMethods()
   const fixture = await prepareTaskFixture('J5 외부 PNG')
   try {
@@ -19,6 +20,23 @@ test('방향별 첫 컷을 보고 PNG를 끌어 순서를 바꾼 뒤 확정한�
     const { assetId } = await importPicture(fixture.library, png, { name: '시험 정령' })
     const asset = await openAsset(fixture.library, assetId)
     await new StageStore(asset, '04-touch').commitVersion('human')
+    const walk = await Promise.all(Array.from({ length: 8 }, async (_, index) => {
+      const image = decodePng(await readFile(resolve('tests/fixtures/w100-walk', `B-final-${index + 1}.png`)))
+      setPixel(image, 3, 3, '#123456')
+      image.data[(3 * image.width + 3) * 4 + 3] = 64
+      setPixel(image, 4, 4, index === 1 ? '#112233' : null)
+      return Array.from(encodePng(image))
+    }))
+    const files = ['w', 'e', 'n', 's', 'se', 'sw', 'ne', 'nw']
+      .flatMap(id => (id === 'e' ? walk : walk.slice(0, 1)).map((bytes, index) => ({ name: `걷기-${id}-${index + 1}.png`, bytes })))
+    const target = { assetId, root: fixture.library.root }
+    await importMotion(target, { files: files.filter(file => file.name.startsWith('걷기-e-')).slice(0, 2)
+      .map(({ name, bytes }) => ({ name, bytes: Uint8Array.from(bytes).buffer })), reordered: false, smooth: true })
+    const directions = ['e', 'n', 'ne', 'nw', 's', 'se', 'sw', 'w'].map(id => ({
+      id, frames: files.filter(file => file.name.startsWith(`걷기-${id}-`))
+        .map(({ name }, index) => ({ file: name, durationMs: 100 + 10 * index }))
+    }))
+    files.push({ name: 'set.json', bytes: Array.from(Buffer.from(JSON.stringify({ directions, loop: true }))) })
     const app = await launchTaskApp(fixture.userData, fixture.library.root)
     try {
       const page = await openPage(app)
@@ -29,40 +47,54 @@ test('방향별 첫 컷을 보고 PNG를 끌어 순서를 바꾼 뒤 확정한�
       const dialog = page.getByRole('dialog', { name: '동작 가져오기' })
       await expect(dialog).toBeVisible()
       await expect(dialog.locator('input[type=file]')).toHaveCount(0)
-      const files = ['w', 'e', 'n', 's', 'se', 'sw', 'ne', 'nw'].flatMap(dir => Array.from({ length: dir === 'e' ? 8 : 1 }, (_, index) => {
-        const image = spiritImage(index === 0 ? [] : [[13, 32 + index]])
-        setPixel(image, 3, 3, '#123456')
-        image.data[(3 * image.width + 3) * 4 + 3] = 64
-        return { name: `날기-${dir}-${index + 1}.png`, bytes: Array.from(encodePng(image)) }
-      }))
       const transfer = await page.evaluateHandle(files => {
         const dt = new DataTransfer()
-        for (const { name, bytes } of files) dt.items.add(new File([new Uint8Array(bytes)], name, { type: 'image/png' }))
+        for (const { name, bytes } of files) dt.items.add(new File([new Uint8Array(bytes)], name, { type: name === 'set.json' ? 'application/json' : 'image/png' }))
         return dt
       }, files)
       await dialog.dispatchEvent('drop', { dataTransfer: transfer })
       const included = dialog.getByRole('region', { name: '사용할 방향' })
       const omitted = dialog.getByRole('region', { name: '제외할 방향' })
-      await expect(included.locator('li')).toHaveText(['e'])
+      await expect(included.locator('li')).toHaveText(['오른쪽'])
       await expect(included.locator('img')).toHaveCount(1)
-      await expect(omitted.locator('li')).toHaveText(['n', 'ne', 'nw', 's', 'se', 'sw', 'w'])
+      await expect(omitted.locator('li')).toHaveText(['위쪽(뒷면)', '오른쪽 위', '왼쪽 위', '아래쪽(정면)', '오른쪽 아래', '왼쪽 아래', '왼쪽'])
       await expect(omitted.locator('img')).toHaveCount(7)
       await expect.poll(() => dialog.locator('img').evaluateAll(images => images.every(image => image instanceof HTMLImageElement && image.naturalWidth > 0))).toBe(true)
       const cuts = dialog.getByRole('list', { name: '컷 순서' })
-      const first = cuts.getByText('날기-e-1.png', { exact: true })
-      await first.dragTo(cuts.getByText('날기-e-3.png', { exact: true }))
-      await expect(cuts.getByRole('listitem').nth(2)).toHaveText('날기-e-1.png')
+      const first = cuts.getByRole('img', { name: '걷기-e-1.png' })
+      await first.dragTo(cuts.getByRole('img', { name: '걷기-e-3.png' }))
+      const reordered = cuts.getByRole('listitem').nth(2)
+      await expect(reordered.getByRole('img')).toHaveAttribute('alt', '걷기-e-1.png')
+      await expect(reordered).toHaveText('100ms')
+      await expect(cuts.getByRole('listitem').first()).toHaveText('110ms')
+
+      const player = dialog.getByRole('region', { name: '재생 미리 보기' })
+      const image = player.getByRole('img')
+      const initial = await image.getAttribute('src')
+      await expect.poll(() => image.getAttribute('src')).not.toBe(initial)
+      const secondFile = await cuts.getByRole('img', { name: '걷기-e-2.png' }).getAttribute('src')
+      await expect.poll(() => player.evaluate(node => ({
+        text: node.querySelector('p')?.textContent, src: node.querySelector('img')?.getAttribute('src')
+      })), { intervals: [25] }).toEqual({ text: '1/8컷 · 110ms', src: secondFile })
+
       await dialog.getByRole('checkbox', { name: '외곽 부드럽게' }).uncheck()
+      const name = dialog.getByRole('textbox', { name: '동작 이름' })
+      const confirm = dialog.getByRole('button', { name: '동작으로 확정' })
+      await expect(name).toHaveValue('걷기')
+      await expect(confirm).toHaveCSS('background-color', 'rgb(251, 121, 77)')
+      await confirm.click()
+      await expect(dialog.getByRole('alert')).toContainText('이미 있습니다.')
+      await name.fill('곁으로 걷기')
       const path = process.env.AIXEL_E2E_SHOTS
-      await page.screenshot({ path: path ? join(path, 'j5-png-directions.png') : testInfo.outputPath('png-directions.png') })
-      await dialog.getByRole('button', { name: '동작으로 확정' }).click()
+      await dialog.screenshot({ path: path ? join(path, 'j5-import-png.png') : testInfo.outputPath('import-png.png') })
+      await confirm.click()
       await expect(dialog).toBeHidden()
       const { motions } = (await openAsset(fixture.library, assetId)).meta
-      expect(Object.keys(motions)).toEqual(['날기'])
-      const motion = await openMotion({ root: fixture.library.root, assetId, stageId: motionStageId(motions['날기']) })
-      expect(motion.frames.map(({ durationMs }) => durationMs)).toEqual(Array(8).fill(100))
+      expect(Object.keys(motions)).toEqual(['걷기', '곁으로 걷기'])
+      const motion = await openMotion({ ...target, stageId: motionStageId(motions['곁으로 걷기']) })
+      expect(motion.frames.map(({ durationMs }) => durationMs)).toEqual([110, 120, 100, 130, 140, 150, 160, 170])
       const preview = decodePng(Buffer.from(motion.frames[0].preview.split(',')[1], 'base64'))
-      expect(pixelAt(preview, 13, 33)).not.toBeNull()
+      expect(pixelAt(preview, 4, 4)).toBe('#112233')
       expect(pixelAt(preview, 3, 3)).toBeNull()
     } finally {
       await app.close()

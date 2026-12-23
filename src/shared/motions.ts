@@ -3,7 +3,7 @@ import type { MannequinFit, MannequinTemplateId } from './mannequin'
 import type { DefaultMotion, MotionDoc } from './mannequinMotion'
 import type { Direction, RigMotionPlan, RigPose, RigStageId } from './rig'
 import type { RunWorker } from './runs'
-import type { StageFinish, StageTarget } from './stages'
+import type { InputVersionRef, StageFinish, StageTarget } from './stages'
 import type { CharacterGoal } from './characterTasks'
 import type { HeldArm, HeldArmChoice } from './heldArm'
 import type { AiMotionPlan, AiPlanCut, PlanCheck } from './motionPlan'
@@ -675,7 +675,7 @@ export const MOTIONS_IPC = {
   actions: 'motions:actions', actionsChanged: 'motions:actions-changed',
   rigPlanBones: 'motions:rig-plan-bones',
   removedModelCuts: 'motions:removed-model-cuts',
-  importSources: 'motions:import-sources', importFrames: 'motions:import-frames',
+  importSources: 'motions:import-sources', importPreview: 'motions:import-preview', importFrames: 'motions:import-frames',
   list: 'motions:list', open: 'motions:open', create: 'motions:create',
   group: 'motions:group', reviewGroup: 'motions:reviewGroup', confirmGroup: 'motions:confirmGroup',
   fixPalette: 'motions:fixPalette', keepCut: 'motions:keepCut', plan: 'motions:plan', rebase: 'motions:rebase', keep: 'motions:keep', confirm: 'motions:confirm',
@@ -737,6 +737,7 @@ export interface AixelMotionsApi {
   actions(root: string): Promise<MotionAction[]>
   onActionsChanged(listener: () => void): () => void
   importSources(target: AssetTarget): Promise<{ viewpoint: import('./motionImport').MotionImportViewpoint; sources: import('./motionImport').MotionImportSource[] }>
+  importPreview(target: AssetTarget, input: InputVersionRef): Promise<import('./motionImport').MotionImportPreview | null>
   importFrames(target: AssetTarget, request: import('./motionImport').MotionImportRequest): Promise<string>
   list(target: AssetTarget): Promise<MotionList>
   open(target: StageTarget): Promise<MotionView>
