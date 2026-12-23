@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { chmod, copyFile, readdir, readFile, writeFile } from 'node:fs/promises'
+import { access, chmod, copyFile, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CheckSupersededError } from '../../src/core/draftErrors'
@@ -433,17 +433,17 @@ describe('runner: one run, one AI draft', () => {
   it('issue 59: a cancel while the CLI is stopping after a terminal error keeps that error as the reason', async () => {
     const s = await setup()
     const { runner } = await makeRunner()
+    const stopping = join(await tempDir(), 'stopping')
     process.env.FAKE_PLAN = JSON.stringify({
       codexEvents: [{ event: { type: 'error', message: 'Selected model is at capacity. Please try a different model.' } }],
-      ignoreTerm: true, holdMs: 20_000
+      ignoreTerm: true, termFile: stopping, holdMs: 20_000
     })
     const reply = await runner.start(request(s, 'codex', await hashOf(s.stage)))
     if (!reply.ok) throw new Error(reply.error)
     const folder = join(libraryPaths.asset(s.lib.root, s.assetId), 'runs', reply.run.runId)
     try {
       // The error ends the run; the CLI ignores SIGTERM, so it waits out the stop grace before SIGKILL.
-      await vi.waitFor(async () => expect(await readFile(join(folder, 'output.log'), 'utf8')).toContain('at capacity'), { timeout: 3000 })
-      await new Promise((r) => setTimeout(r, 300))
+      await vi.waitFor(() => access(stopping), { timeout: 5000 })
       expect(runner.get(reply.run.runId)?.state).toBe('running')
       const canceled = await runner.cancel(reply.run.runId)
       await vi.waitFor(() => expect(['done', 'failed', 'canceled']).toContain(runner.get(reply.run.runId)?.state), { timeout: 5000 })
@@ -507,11 +507,13 @@ describe('runner: one run, one AI draft', () => {
   })
 
   it('review-runexit 4: a failing exit after a success report, before the cancel, ends as that failure', async () => {
-    const { runner, runId, output, settled } = await codexRun({ codexEvents: [{ event: { type: 'turn.completed' } }], pipeHolderMs: 20_000, codexExitCode: 3 })
+    const pidFile = join(await tempDir(), 'pid')
+    const { runner, runId, output, settled } = await codexRun({ codexEvents: [{ event: { type: 'turn.completed' } }], pipeHolderMs: 20_000, codexExitCode: 3, pidFile })
     try {
       await output('turn.completed')
       // The CLI has exited with 3; its helper holds the pipes until the stop grace runs out.
-      await new Promise((r) => setTimeout(r, 400))
+      const pid = Number(await readFile(pidFile, 'utf8'))
+      await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow('ESRCH'), { timeout: 5000 })
       expect(runner.get(runId)?.state).toBe('running')
       await runner.cancel(runId)
       await settled()

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { openAsset } from '../../src/core/asset'
 import { importPicture } from '../../src/core/importPicture'
 import { readRigFolder } from '../../src/core/methods/pixel/rigFolderIo'
@@ -62,7 +62,8 @@ describe('할 일 목록 (M11e 리뷰 고침)', () => {
     const stopped = run(before.changedAt[JOINTS]!)
     expect(todoRows(before, [stopped], null).map(({ id }) => id)).toContain(stopped.runId)
 
-    await new Promise((done) => setTimeout(done, 10))
+    // The version's time has to be later than the draft's, or the stopped run would not count as before it.
+    await vi.waitUntil(() => Date.now() > Date.parse(before.changedAt[JOINTS]!), { interval: 1 })
     const version = await stage.commitVersion('human')
     const after = await listCharacterTodos(target)
     expect(after.rows.some((row) => row.stageId === JOINTS)).toBe(false)
