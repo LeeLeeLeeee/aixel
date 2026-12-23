@@ -704,6 +704,15 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const tileRedo = stage.def.redoRunner === 'ai' && task.kind === 'redo' && (task.redo.kind === 'reason' || task.redo.kind === 'painted')
   const poseStage = stage.def.kindPanel === 'poses'
   const aiWorker = { type: 'cli' as const, choice: pickedWorker.choice }
+  // W185: a 시안 larger than the wall or door grid is not scaled down; it goes to the AI as the picture to draw again.
+  const redrawOnGrid = (): void => void once(async () => {
+    const fromCandidate = stage.design?.pickedId
+    if (!stage.gridRedraw || !fromCandidate) return
+    saveTool(aiWorker.choice.tool)
+    const started = await window.aixelRuns.startRun({ target, worker: aiWorker, seenDraftHash: stage.draft?.documentHash ?? null,
+      task: { kind: 'redo', redo: { kind: 'reason', reason: stage.gridRedraw.label }, design: { count: 1, fromCandidate } } })
+    p.setMessage(started.ok ? started.message : started.error)
+  })
   const workerForTask = (requested: RunTask) => poseStage && calculatesItemPoses(requested)
     ? { type: 'app' as const, job: 'script' as const, name: '아이템 자세 계산' }
     : tileRedo ? aiWorker : sceneRenderStage ? { type: 'app' as const, job: 'render' as const, name: stage.def.label }
@@ -2146,18 +2155,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     else if (designFailed && designStage && !stage.draft && stage.state !== 'confirmed') command = { id: 'other-design', label: '다른 시안 고르기', run: () => p.onStage(designStage.def.id) }
     else if (first && !nativeTileset) command = { id: 'run', label: stage.def.candidates ? '시안 받기' : '실행', disabledWhy: sendWhy,
       run: () => void (stage.restartPending ? send({ kind: 'redo', redo: { kind: 'restart', reason: null } }) : send()) }
-    // W185: a 시안 larger than the wall or door grid is not scaled down; it goes to the AI as the picture to draw again.
-    else if (stage.gridRedraw && stage.design?.pickedId) {
-      const { label } = stage.gridRedraw, fromCandidate = stage.design.pickedId
-      command = { id: 'grid-redraw', label, disabledWhy: p.busy ? '처리하는 중' : pickedWorker.why,
-        run: () => void once(async () => {
-          const choice = pickedWorker.choice
-          saveTool(choice.tool)
-          const started = await window.aixelRuns.startRun({ target, worker: { type: 'cli', choice }, seenDraftHash: stage.draft?.documentHash ?? null,
-            task: { kind: 'redo', redo: { kind: 'reason', reason: label }, design: { count: 1, fromCandidate } } })
-          p.setMessage(started.ok ? started.message : started.error)
-        }) }
-    }
+    else if (stage.gridRedraw && stage.design?.pickedId) command = { id: 'grid-redraw', label: stage.gridRedraw.label,
+      disabledWhy: p.busy ? '처리하는 중' : pickedWorker.why, run: redrawOnGrid }
     else if (!isLatest && stage.draft && stage.state !== 'upstream-changed') command = { id: 'confirm', label: confirmLabel(stage, next), run: () => void confirm(),
       disabledWhy: p.busy ? '처리하는 중' : stage.confirmWhy ?? (stage.confirmReason && !confirmReason.trim() ? '확정 까닭 필요' : null) }
     else if (coverPlan && stage.def.id === MATERIAL_FINISH_STAGE && stage.state === 'confirmed' && p.onOpenAsset) command = {
@@ -2795,6 +2794,9 @@ export function StageBody(p: BodyProps): React.JSX.Element {
               {confirmNote ? <p className="confirm-text">{confirmNote}</p> : null}
               {editOnly}
             </section>
+          ) : stage.gridRedraw && !going && !waiting ? (
+            <ConfirmCard text={stage.gridRedraw.text} label={stage.gridRedraw.label} why={pickedWorker.why} busy={p.busy}
+              onConfirm={redrawOnGrid} onEdit={null} editLabel="" />
           ) : pickedDesign?.pixel === 'design' ? (
             <ConfirmCard text={`시안 ${pickedDesign.number}의 장면을 게임 화면 크기에 도트로 새로 그립니다. 몇 분 걸립니다.`} label="도트로 그리기"
               why={dotsWhy} busy={p.busy} onConfirm={() => void drawDots(pickedDesign.id)} onEdit={null} editLabel="" />

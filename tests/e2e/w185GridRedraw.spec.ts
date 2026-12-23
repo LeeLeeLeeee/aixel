@@ -1,12 +1,13 @@
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import { listAssetIds } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { StageStore } from '../../src/core/stage'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { readCandidates } from '../../src/core/stages/state'
 import { inPanel, openNewAsset, openPart, pickIn, pickTool } from './newAsset'
@@ -36,6 +37,11 @@ test('W185 · 칸보다 큰 재질과 붙인 그림은 줄이지 않고 벽과 �
   const { library } = fixture
   await createKindAsset({ root: library.root, name: '붙인 벽돌', request: '붉은 벽돌', gameId: null, startingPng: bricks(256, 256),
     settings: { kind: 'wall', wall: { view: 'top-down', shape: 'box', tileSize: 16, actor: null, floor: null, material: { source: 'words', description: '붉은 벽돌' } } } })
+  const wallId = (JSON.parse(await readFile(join(library.root, 'w185.json'), 'utf8')) as Record<string, string>)['상자 벽 탑다운']
+  const wall = (await new StageStore(await openAsset(library, wallId), '05-wall').latestVersion())!
+  await createKindAsset({ root: library.root, name: '붙인 문짝', request: '나무 문', gameId: null, startingPng: bricks(64, 64),
+    settings: { kind: 'door', door: { view: 'top-down', tileSize: 16, wall: wallId, leaf: '', leafWords: '나무', states: ['closed', 'open'], exitSet: 'pasted_gate' } },
+    assetInputs: [{ slot: 'wall', assetId: wallId, version: { assetId: wallId, stageId: '05-wall', version: wall.version, hash: wall.documentHash } }] })
   const fake = await prepareFakeAi(dirname(library.root))
   await writeTestSettings(fixture.userData, { agyDraw: false })
   const app = await electron.launch({ ...fixture.launch, env: { ...fixture.launch.env, ...fake.env } })
@@ -102,6 +108,19 @@ test('W185 · 칸보다 큰 재질과 붙인 그림은 줄이지 않고 벽과 �
     await expect(button(page, '시안 2로 확정')).toBeEnabled()
     await shot(page, '07-pasted-redrawn')
     expect((await readCandidates(await newest('붙인 벽돌'))).map(({ width, height }) => [width, height])).toEqual([[256, 256], [64, 16]])
+    await button(page, '라이브러리').click()
+
+    // The door set has its own screen: the same choice stands where its 확정 card is.
+    await drawn('pasted-leaf.png', 16)
+    await button(page, '붙인 문짝').click()
+    await page.getByRole('button', { name: /^시안 1(?: |$)/ }).first().click()
+    await expect(page.getByText('이 재질은 64칸입니다.')).toBeVisible()
+    await shot(page, '08-pasted-leaf')
+    await button(page, '16칸 문짝에 맞게 새로 그리기').click()
+    await page.getByRole('button', { name: /^시안 2(?: |$)/ }).first().click({ timeout: 30_000 })
+    await expect(page.getByRole('button', { name: /^(시안 2로|1판으로) 확정/ })).toBeEnabled()
+    await shot(page, '09-pasted-leaf-redrawn')
+    expect((await readCandidates(await newest('붙인 문짝'))).map(({ width, height }) => [width, height])).toEqual([[64, 64], [16, 16]])
   } finally {
     await app.close()
     await fixture.dispose()
