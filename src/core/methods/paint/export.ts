@@ -1,6 +1,6 @@
 import type { AssetOutput } from '../../../shared/assetInputs'
 import { KIND_BUNDLE_FILES, type EffectJson, type ItemJson, type PropJson } from '../../../shared/kinds'
-import type { PaintDocument, PaintSettings } from '../../../shared/paint'
+import { BACKGROUND_PAINT_STAGE, type PaintDocument, type PaintSettings } from '../../../shared/paint'
 import { propExitFields } from '../../kinds/propCanvas'
 import type { MethodContext, MethodExport } from '../../method'
 import { encodePng } from '../../png'
@@ -9,9 +9,11 @@ import { compositePaint } from './composite'
 import { readPaintRequest } from './settings'
 
 async function finished(doc: PaintDocument, ctx: MethodContext) {
-  if (!ctx.stage || ctx.stage.id !== '04-fit') throw new Error('크기 맞춤의 확정 판을 골라 주세요.')
+  if (!ctx.stage) throw new Error('보낼 확정 판을 골라 주세요.')
   const { settings, profile } = await readPaintRequest(ctx.stage.asset)
-  const checks = await checkPaintDocument(doc, ctx.blobs, { stageId: '04-fit', settings })
+  const stageId = settings.kind === 'background' ? BACKGROUND_PAINT_STAGE : '04-fit'
+  if (ctx.stage.id !== stageId) throw new Error(settings.kind === 'background' ? '배경 그림의 확정 판을 골라 주세요.' : '크기 맞춤의 확정 판을 골라 주세요.')
+  const checks = await checkPaintDocument(doc, ctx.blobs, { stageId, settings })
   const blocker = checks.find(({ level }) => level === 'block')
   if (blocker) throw new Error(blocker.text)
   return { settings, profile, png: encodePng(await compositePaint(doc, ctx.blobs)) }
@@ -45,14 +47,15 @@ function filesFor(doc: PaintDocument, settings: PaintSettings) {
 
 export async function exportPaintFiles(doc: PaintDocument, ctx: MethodContext): Promise<MethodExport> {
   const { settings, png } = await finished(doc, ctx)
-  const kind = filesFor(doc, settings)
+  const kind = settings.kind === 'background' ? null : filesFor(doc, settings)
+  const files = kind ? [
+    { path: kind.png, bytes: png },
+    { path: kind.path, bytes: Buffer.from(JSON.stringify(kind.json, null, 2) + '\n') }
+  ] : [{ path: 'background.png', bytes: png }]
   return {
     bundleVersion: 2,
     assetJson: { version: 1, kind: settings.kind },
-    files: [
-      { path: kind.png, bytes: png },
-      { path: kind.path, bytes: Buffer.from(JSON.stringify(kind.json, null, 2) + '\n') }
-    ],
+    files,
     rig: { body: null, weaponPart: false, hasPartRig: false },
     motions: []
   }

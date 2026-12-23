@@ -7,9 +7,9 @@ import { gameSizeProblem, type BodyGameSize } from '../../shared/bodySize'
 import type { BodyPlanList } from '../../shared/mannequinLibrary'
 import { PICTURE_SET_LABEL, type AssetOutputChoice } from '../../shared/assetInputs'
 import type { AssetRow } from '../../shared/api'
-import { paintSettingsProblem } from '../../shared/paint'
+import { BACKGROUND_FULL_HD, BACKGROUND_PAINT_STAGE, paintSettingsProblem, type PaintSize } from '../../shared/paint'
 import { gameLabel, NO_PROFILE_DEFAULTS, type StageDefaults } from '../../shared/stages'
-import { KIND_CARDS, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, type KindId, type M6aKind } from '../../shared/kinds'
+import { KIND_CARDS, kindSettingsProblem, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, type KindId, type M6aKind } from '../../shared/kinds'
 import { roomCompatibilityWarning } from '../../shared/profileCompatibility'
 import type { EffectTemplate } from '../../shared/effectLayerTemplates'
 import { EFFECT_LAYERED_START, effectLayeredRequestFor, EffectTemplatePanel, EffectTemplateStrip, useEffectTemplates, type EffectLayeredChoice } from './EffectLayeredFields'
@@ -311,7 +311,11 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const specialEffect = valueEffect || effectSet || layersEffect
   const [effectChoice, setEffectChoice] = useState<EffectLayeredChoice>(EFFECT_LAYERED_START)
   const [effectTemplate, setEffectTemplate] = useState<EffectTemplate | null>(null)
-  const [method, setMethod] = useState<(typeof METHODS)[number]>('픽셀')
+  const background = kind === 'background'
+  const [pickedMethod, setMethod] = useState<(typeof METHODS)[number]>('픽셀')
+  const method = background ? '2D 그림' : pickedMethod
+  const [useReferenceSize, setUseReferenceSize] = useState(false)
+  const [reference, setReference] = useState<{ preview: string; size: PaintSize } | null>(null)
   const [glb, setGlb] = useState<string | null>(null)
   const [sceneForm, setSceneForm] = useState<SceneForm>(EMPTY_SCENE)
   const [file, setFile] = useState<string | null>(null)
@@ -347,10 +351,13 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const editBody = (): void => { bodyEditAt.current = Date.now() }
   const pixel = !specialEffect && method === '픽셀'
   const painting = !specialEffect && method === '2D 그림'
-  const styleEnabled = pixel || painting
-  const pasted = pixel ? pastedPicture : null
+  const styleEnabled = !background && (pixel || painting)
+  const pasted = pixel || background ? pastedPicture : null
+  const referenceSize = pasted && reference?.preview === pasted.preview ? reference.size : null
+  const canUseReferenceSize = !!referenceSize && referenceSize.width <= 4096 && referenceSize.height <= 4096
+  const backgroundSize = useReferenceSize && canUseReferenceSize ? referenceSize : BACKGROUND_FULL_HD
   const acceptsPropPicture = kind === 'prop' && method === '픽셀'
-  const design = selectedDesign?.propPicture && !acceptsPropPicture ? null : selectedDesign
+  const design = background ? null : selectedDesign?.propPicture && !acceptsPropPicture ? null : selectedDesign
   const hasStartingPicture = !!(design || pasted)
   const designOutputs = acceptsPropPicture ? outputs : outputs.filter((row) => row.kind !== 'prop' || row.version?.stageId !== PROP_FINISH_STAGE)
   const pick = useRunChoice(painting ? 'none' : 'pair')
@@ -460,7 +467,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     enabled: !hidden && !busy,
     now: {
       kind, effectMode, effectStart, shapeId, method, sceneForm, effectChoice, effectTemplate, tileForm, kindForm, propChoice, propTemplate,
-      character, bodyValue, goal, designCount, gameId, paletteChoice, styleChoice, setTemplate, batch, selectedDesign, pastedPicture
+      character, bodyValue, goal, designCount, gameId, paletteChoice, styleChoice, setTemplate, batch, selectedDesign, pastedPicture, useReferenceSize
     },
     // 요청 글과 이름은 되돌리지 않습니다. 그 칸의 되돌리기가 따로 있습니다.
     restore: (then) => {
@@ -494,6 +501,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       setBatch(then.batch)
       setDesign(then.selectedDesign)
       setPastedPicture(then.pastedPicture)
+      setUseReferenceSize(then.useReferenceSize)
     }
   })
   /** 사람이 바꾸는 값은 모두 이것을 거쳐 되돌릴 수 있습니다. */
@@ -744,6 +752,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const defaultName = layersEffect ? (effectChoice.start === 'template' ? effectTemplate?.name : null) ?? '새 레이어 이펙트'
     : valueEffect ? nameFromRequest(request).slice(0, 40) || chosenShape?.name || '새 값 이펙트'
     : libraryDesignName ? numberedName(libraryDesignName, new Set(names.map((name) => name.trim())), 2)
+    : background ? numberedName('배경', new Set(names))
     : pixelCharacter ? sourceName ?? numberedName(bodyName, new Set(names)) : nameFromRequest(request) || (pasted ? '붙여넣은 그림' : '')
   const typed = sizeFrom(size, ownHeight && (!pixelCharacter || !portrait))
   const sizeBase = chosen ?? NO_PROFILE_DEFAULTS
@@ -767,14 +776,16 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const wallWords = boxWall ? boxWallWords(boxWall.material.source === 'words' ? boxWall.material.description.trim() : tileForm.wallAsset?.name ?? '') : null
   // W96: a door set is drawn by the app from its wall set and leaf material; its name and request come from the wall set.
   const doorWords = tile?.settings.kind === 'door' && tileForm.doorWall ? { request: `${tileForm.doorWall.name} 문틀`, name: `${tileForm.doorWall.name} 문틀` } : null
-  const appStart = !!joined || (!!boxWall && !!tileForm.wallAsset) || tile?.settings.kind === 'door'
+  const appStart = background || !!joined || (!!boxWall && !!tileForm.wallAsset) || tile?.settings.kind === 'door'
   const madeRequest = request.trim() || joinedWords?.request || wallWords?.request || doorWords?.request || ''
   const madeName = name.trim() || defaultName || joinedWords?.name || wallWords?.name || doorWords?.name || ''
   // W65 (종합 9): two assets made from like requests got the same name; say so before making, the name stays the person's.
   const sameName = !effectSet && madeName && names.includes(madeName)
     ? '같은 이름 있음' : null
   // A layered effect keeps only the canvas; its frame fields are fixed (m38 3-1).
-  const made = tile ?? (kind === 'character' ? null
+  const backgroundSettings = { kind: 'background', background: { size: backgroundSize } } as const
+  const made = background ? { settings: backgroundSettings, why: referenceSize && !canUseReferenceSize
+    ? '가로와 세로가 4096px 이하인 그림을 골라 주세요.' : kindSettingsProblem(backgroundSettings) } : tile ?? (kind === 'character' ? null
     : kindSettings(kind as M6aKind, layersEffect ? { ...kindForm, frameCount: '1', durationMs: '1000', loop: true } : kindForm, chosen))
   // W96: a 문틀 벌's set name is its own; a door frame prop may not take one a 문틀 벌 has.
   const exitSet = made?.settings.kind === 'door' ? made.settings.door.exitSet : made?.settings.kind === 'prop' ? made.settings.prop.exitSet : undefined
@@ -877,7 +888,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const needsCommonStyle = !batchMode || batchPlan.entries.some((row) => !row.assetId && row.style === undefined)
   const mannequinReferenceProblem = kind === 'character' && pixel && !portrait && mannequinReference && !modelable
     ? '마네킹 자세 참고 · 몸 틀 필요' : null
-  const requestWhy = !madeRequest && !characterStart && !pasted && !cover && !boxWall && tile?.settings.kind !== 'door' ? '요청 글 필요' : null
+  const requestWhy = !background && !madeRequest && !characterStart && !pasted && !cover && !boxWall && tile?.settings.kind !== 'door' ? '요청 글 필요' : null
   const why = effectSet ? (busy ? '만드는 중입니다…' : null) : layersEffect ? (busy ? '만드는 중입니다…' : paletteWhy ?? (
     [...madeName].length > 40 ? '이름 · 40자까지'
       : [...request.trim()].length > 300 ? '요청 글 · 300자까지'
@@ -988,7 +999,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       setPastedPicture(null)
       setStartPlan(null)
       if (shapeStart && tileset) openTilesetStart(root, made.assetId, tileset)
-      madeOne({ assetId: made.assetId, stageId: '01-design', note: made.note ?? undefined })
+      madeOne({ assetId: made.assetId, stageId: background ? BACKGROUND_PAINT_STAGE : '01-design', note: made.note ?? undefined })
     } finally {
       setBusy(false)
     }
@@ -1092,7 +1103,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const showsPalette = (normal && !painting) || valueEffect || layersEffect
   // W66 (U6b): 「여러 개 한꺼번에」 keeps its place and says why it is off.
   // W83 W2: a tileset by a 경계 모양 says where it opens (W83 qmap: 맵 칠하기 in every view).
-  const startWords = boxWall ? '재질로 시작' : tile?.settings.kind === 'door' ? '벽 세트로 시작' : !shapeStart || !tileset ? '두 재질 합치기' : hasTestMap(tileset) ? '맵 칠하기로 시작' : '경계 모양으로 시작'
+  const startWords = background ? `그림판 ${backgroundSize.width}×${backgroundSize.height}px` : boxWall ? '재질로 시작' : tile?.settings.kind === 'door' ? '벽 세트로 시작' : !shapeStart || !tileset ? '두 재질 합치기' : hasTestMap(tileset) ? '맵 칠하기로 시작' : '경계 모양으로 시작'
   const batchWhy = batchable ? null : hasStartingPicture ? '시작할 그림 · 하나씩' : appStart ? `${startWords} · 하나씩` : cover ? '재질부터 · 하나씩' : null
   const pickBatch = (on: boolean): void => {
     if (on === batch) return
@@ -1188,14 +1199,14 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const readPicture = (image: Blob | null | undefined): void => {
     if (!image?.type.startsWith('image/')) return setNote('그림 파일이 아닙니다.')
     setNote(null)
-    void pictureFromBlob(image).then((picture) => {
+    void pictureFromBlob(image, background).then((picture) => {
       if (!live.current) return
       history.remember()
       setDesign(null)
       setPastedPicture(picture)
     }, () => setNote('그림 읽기 실패'))
   }
-  const takesPicture = normal && pixel && !busy && !hidden
+  const takesPicture = normal && (pixel || background) && !busy && !hidden
   const takesFile = (modeling || importing) && !busy && !hidden
   const readFile = (dropped: File): void => {
     const path = window.aixelStageSetup.droppedPath(dropped)
@@ -1233,9 +1244,9 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     return () => window.removeEventListener('keydown', enter)
   }, [hidden])
 
-  const showsRequest = normal || valueEffect || layersEffect
+  const showsRequest = (normal && !background) || valueEffect || layersEffect
   const nameHint = modeling ? '이름 (비우면 파일 이름)' : importing ? '이름 (비우면 파일이나 폴더 이름)' : specialEffect ? '이름'
-    : `이름 (비우면 ${pixelCharacter || libraryDesignName ? '자동으로 지음' : '요청 글에서 지음'})`
+    : `이름 (비우면 ${pixelCharacter || libraryDesignName || background ? '자동으로 지음' : '요청 글에서 지음'})`
   const namePlaceholder = modeling ? glbName || '예: 여우' : importing ? '비우면 파일 이름' : effectSet ? '템플릿 이름'
     : defaultName ? `비우면 「${defaultName}」${wordRo(defaultName)} 지음` : '예: 고블린 정찰병'
   const goalHint = pixelCharacter && !portrait && goal === 'move' && !modelable ? '모형 단계에는 몸 틀이 필요합니다. 아래 그림에서 몸 틀을 고르세요.' : null
@@ -1247,7 +1258,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
           popoverTarget="new-effect-modes" popoverTargetAction="hide" onClick={() => edit(pickEffectMode)(id)}>{label}<small>{hint}</small></button>)}
       </div>
     </> : null}
-    {!specialEffect ? <>
+    {background ? <span className="new-chip">2D 그림</span> : !specialEffect ? <>
       <button type="button" className="new-chip" popoverTarget="new-methods" aria-label="그림 방식" disabled={busy}>{method} ▾</button>
       <div id="new-methods" className="new-menu" popover="auto" role="group" aria-label="그림 방식">
         {METHODS.map((m) => {
@@ -1268,6 +1279,22 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
         why: sizeWhy, times: sizeTimes, timesWhy, board: sizePreview, auto: autoBoard,
         words: typedHeight === null ? '캐릭터 키 필요' : typedBoard ? `캔버스 ${typedBoard.width}×${typedBoard.height}px 고정` : `키 ${typedHeight}px · 자동 캔버스 ${autoBoard.width}×${autoBoard.height}px`
       }}>{corner}</CharacterStage>
+    : background ? <div className="new-stage new-background" role="region" aria-label="배경 그림판">
+      {corner}
+      <div className="new-background-board" style={{ aspectRatio: `${backgroundSize.width} / ${backgroundSize.height}` }}>
+        {pasted ? <img key={pasted.preview} src={pasted.preview} alt="배경 기준 그림" onLoad={({ currentTarget: image }) =>
+          setReference({ preview: pasted.preview, size: { width: image.naturalWidth, height: image.naturalHeight } })} /> : <span>기준 그림을 끌어 놓으세요</span>}
+      </div>
+      <div className="new-background-sizes pill-row" role="group" aria-label="배경 크기">
+        <button type="button" className="new-chip" aria-pressed={useReferenceSize && canUseReferenceSize}
+          disabled={busy || !canUseReferenceSize} onClick={() => edit(setUseReferenceSize)(true)}>
+          기준 크기{referenceSize ? ` · ${referenceSize.width}×${referenceSize.height}` : ''}
+        </button>
+        <button type="button" className="new-chip" aria-pressed={!useReferenceSize || !canUseReferenceSize}
+          disabled={busy} onClick={() => edit(setUseReferenceSize)(false)}>1920×1080</button>
+      </div>
+      {referenceSize && !canUseReferenceSize ? <p className="hint hint-warn">가로와 세로가 4096px 이하인 그림을 골라 주세요.</p> : null}
+    </div>
     : kind === 'prop' && normal ? <PropStage {...stage} value={kindForm} onChange={edit(setKindForm)} game={chosen} layered={layeredProp && propChoice.layered}
       exitSetTaken={exitSetTaken} onRecommendDoor={recommendDoor && edit(recommendDoor)} startPicture={startPicture} templatePanel={<PropTemplatePanel root={root} templates={propTemplates} />}>
       {corner}
@@ -1368,21 +1395,21 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
           {normal && !batchMode && libraryDesignName && !defaultName?.startsWith(libraryDesignName + ' ') ? <p className="hint">원본 이름 · {libraryDesignName}</p> : null}
           {normal && templateLeft && request.trim() && kind === 'prop' ? <p className="hint hint-warn">템플릿 글 수정됨 · {templateLeft}</p> : null}
           {normal && defaultsOff.length ? <p className="hint">검사: 라이브러리 기본으로 시작 · {offSummary(defaultsOff)}</p> : null}
-          {normal && batchWhy ? <p className="hint" id="new-batch-why">{batchWhy}</p> : null}
+          {normal && !background && batchWhy ? <p className="hint" id="new-batch-why">{batchWhy}</p> : null}
           {note ? <p className="hint hint-warn" role="status">{note}</p> : null}
         </div>
         {normal ? <div>
           <button type="button" className="new-start" popoverTarget="new-start-menu" aria-label="시작할 그림 고르기" disabled={busy}>
             {design && startCut ? <DesignPicture selected={design} cut={startCut} png={designPicture} />
-              : pasted ? <img src={pasted.preview} alt={pasted.from ? `시작 그림 · ${pasted.from.label}` : '붙여넣은 시작 그림'} /> : <>시작할 그림{pixel ? <><br />끌어 놓기</> : null}</>}
+              : pasted ? <img src={pasted.preview} alt={pasted.from ? `시작 그림 · ${pasted.from.label}` : '붙여넣은 시작 그림'} /> : <>시작할 그림{pixel || background ? <><br />끌어 놓기</> : null}</>}
           </button>
           <div id="new-start-menu" className="new-menu up" popover="auto" role="group" aria-label="시작할 그림 목록">
-            {pixel ? <label className="btn new-file">파일 고르기<input type="file" accept="image/*" onChange={(event) => {
+            {pixel || background ? <label className="btn new-file">파일 고르기<input type="file" accept="image/*" onChange={(event) => {
               if (event.currentTarget.files?.length) readPicture(event.currentTarget.files[0])
               event.currentTarget.value = ''
             }} /></label> : null}
-            <DesignInput root={root} outputs={designOutputs} selected={design} onChange={edit(setDesign)}
-              paste={pixel ? { picture: pasted, onPicture: edit(setPastedPicture) } : undefined} designs={libraryDesigns} showPreview={false} showCuts={false} />
+            <DesignInput root={root} outputs={background ? [] : designOutputs} selected={design} onChange={edit(setDesign)}
+              paste={pixel || background ? { picture: pasted, onPicture: edit(setPastedPicture) } : undefined} designs={libraryDesigns} showPreview={false} showCuts={false} preservePng={background} />
             {design && !design.propPicture && design.choice.pick ? <section aria-label="참고 그림 설정"><PicturePickFields set={design.set} pick={design.choice.pick}
               onPick={edit((cuts: NonNullable<DesignSelection['choice']['pick']>) => setDesign({ ...design, choice: { ...design.choice, pick: cuts } }))} /></section> : null}
           </div>
@@ -1402,8 +1429,8 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
                 {profiles.map((p) => <option key={p.gameId} value={p.gameId ?? ''}>{profileText(p, kind, profiles)}</option>)}
                 <option value="">고르지 않음</option>
               </select></div> : null}
-            {styleField}
-            {!importing ? paletteField : null}
+            {!background && styleField}
+            {!importing && !background ? paletteField : null}
             {pixelCharacter && !portrait ? <label className="new-chip"><b>목표</b>
               <select aria-label={goalWords.title} title={withModel ? '모형 단계를 넣습니다.' : '모형 단계를 뺍니다.'} disabled={busy} value={goal} onChange={(e) => edit(pickGoal)(e.target.value === 'move' ? 'move' : 'stand')}>
                 <option value="move">{goalWords.move.label}</option>
@@ -1413,7 +1440,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
               <select aria-label="시안 수" disabled={busy} value={count} onChange={(e) => edit(setDesignCount)(Number(e.target.value))}>
                 {Array.from({ length: 9 }, (_, i) => <option key={i} value={i + 1}>{i + 1}장</option>)}
               </select></label> : null}
-            {normal ? <div className="new-count" role="group" aria-label="만들 개수">
+            {normal && !background ? <div className="new-count" role="group" aria-label="만들 개수">
               <button type="button" className="new-chip" aria-pressed={!batchMode} disabled={busy} onClick={() => edit(pickBatch)(false)}>하나만</button>
               <button type="button" className="new-chip" aria-pressed={batchMode} disabled={busy || !batchable} aria-describedby={batchWhy ? 'new-batch-why' : undefined}
                 onClick={() => edit(pickBatch)(true)}>여러 개 한꺼번에</button>

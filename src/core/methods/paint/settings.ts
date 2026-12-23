@@ -21,6 +21,7 @@ export async function readPaintSettings(asset: AssetHandle): Promise<PaintSettin
 }
 
 export function paintFitSize(settings: PaintSettings): PaintSize {
+  if (settings.kind === 'background') return settings.background.size
   if (settings.kind === 'prop') return propCanvas(settings.prop)
   if (settings.kind === 'effect') return { width: settings.effect.frameWidth, height: settings.effect.frameHeight }
   return { width: settings.item.size, height: settings.item.size }

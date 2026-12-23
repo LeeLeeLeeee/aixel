@@ -1,4 +1,4 @@
-import { paintSettingsProblem, type PaintDocument, type PaintStageId } from '../../../shared/paint'
+import { BACKGROUND_PAINT_STAGE, paintSettingsProblem, type PaintDocument, type PaintStageId } from '../../../shared/paint'
 import { checkIsOff, checkKeyOf } from '../../../shared/checkSettings'
 import type { StageDef } from '../../../shared/stages'
 import { checkTrial, readCheckSettings } from '../../checkSettings'
@@ -24,11 +24,18 @@ const stages: StageDef[] = [
   { id: FIT, label: '크기 맞춤', runner: 'script', inputs: [REMOVE_BACKGROUND], candidates: false, editable: false, branch: 'base', autoNext: null }
 ]
 
+const backgroundStage: StageDef = {
+  id: BACKGROUND_PAINT_STAGE, label: '배경 그림', runner: 'human', inputs: [],
+  candidates: false, editable: true, branch: 'base', autoNext: null
+}
+
 export const paintMethod: DrawingMethod<PaintDocument> = {
   id: PAINT_METHOD,
   label: '2D 그림',
   exportStage: FIT,
-  graph: (asset) => ({ kind: asset.meta.kind, method: PAINT_METHOD, exportStage: FIT, stages }),
+  graph: (asset) => asset.meta.kind === 'background'
+    ? { kind: 'background', method: PAINT_METHOD, exportStage: BACKGROUND_PAINT_STAGE, stages: [backgroundStage] }
+    : { kind: asset.meta.kind, method: PAINT_METHOD, exportStage: FIT, stages },
   kindSettingsProblem: paintSettingsProblem,
   typedEdits: true,
   design: paintDesign,
@@ -47,7 +54,7 @@ export const paintMethod: DrawingMethod<PaintDocument> = {
   },
   async stageChecks(doc, { blobs, stage, checksOff, onCheckSkipped }) {
     const stageId = PAINT_STAGES.find((id) => id === stage?.id)
-    const settings = stage && stageId === FIT ? await readPaintSettings(stage.asset) : undefined
+    const settings = stage && (stageId === FIT || stage.asset.meta.kind === 'background') ? await readPaintSettings(stage.asset) : undefined
     const skipEdge = !!stage && checkIsOff(stage.id, { id: 'paint-edge', level: 'notice' },
       checksOff ?? await readCheckSettings(stage.asset), checkTrial())
     const edgeKey = stageId && checkKeyOf(stageId, 'paint-edge')

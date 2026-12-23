@@ -88,7 +88,16 @@ export function uniquePrefix(id: string, ids: readonly string[]): string {
 
 const designValue = ({ assetId, candidateId }: Pick<LibraryDesignPick, 'assetId' | 'candidateId'>): string => `design:${assetId}:${candidateId}`
 
-export async function pictureFromBlob(image: Blob): Promise<StartingPicture> {
+export async function pictureFromBlob(image: Blob, preservePng = false): Promise<StartingPicture> {
+  if (preservePng && image.type === 'image/png') {
+    const preview = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onerror = () => reject(reader.error)
+      reader.onload = () => resolve(String(reader.result))
+      reader.readAsDataURL(image)
+    })
+    return { preview, png: new Uint8Array(await image.arrayBuffer()) }
+  }
   const bitmap = await createImageBitmap(image)
   const canvas = document.createElement('canvas')
   canvas.width = bitmap.width
@@ -105,13 +114,14 @@ export async function pictureFromBlob(image: Blob): Promise<StartingPicture> {
   return { preview, png: Uint8Array.from(bytes, (byte) => byte.charCodeAt(0)) }
 }
 
-export function DesignInput({ root, outputs, selected, onChange, paste, designs = [], showPreview = true, showCuts = true }: {
+export function DesignInput({ root, outputs, selected, onChange, paste, designs = [], showPreview = true, showCuts = true, preservePng = false }: {
   root: string; outputs: AssetOutputChoice[]; selected: DesignSelection | null; onChange: (value: DesignSelection | null) => void
   paste?: { picture: StartingPicture | null; onPicture: (picture: StartingPicture | null) => void }
   /** W90 토리 ③: the library's 시안 (with `paste`), confirmed or not. */
   designs?: LibraryDesign[]
   showPreview?: boolean
   showCuts?: boolean
+  preservePng?: boolean
 }) {
   const [pasteStatus, setPasteStatus] = useState('')
   const [reading, setReading] = useState(false)
@@ -125,7 +135,7 @@ export function DesignInput({ root, outputs, selected, onChange, paste, designs 
       const type = item?.types.find((type) => type.startsWith('image/'))
       const image = file ?? (item && type ? await item.getType(type) : null)
       if (!image) return setPasteStatus('클립보드에 그림 없음')
-      const picture = await pictureFromBlob(image)
+      const picture = await pictureFromBlob(image, preservePng)
       onChange(null)
       paste.onPicture(picture)
     } catch {

@@ -103,7 +103,10 @@ export async function paintTilesFromImage(image: Rgba, blobs: BlobStore): Promis
 
 /** Copies a PNG to one new layer for external files and picture sets. */
 export async function paintDocumentFromPng(bytes: Uint8Array, blobs: BlobStore, name = '그림'): Promise<PaintDocument> {
-  const image = decodePaintPng(bytes)
+  return paintDocumentFromImage(decodePaintPng(bytes), blobs, name)
+}
+
+export async function paintDocumentFromImage(image: Rgba, blobs: BlobStore, name: string): Promise<PaintDocument> {
   const canvas = { width: image.width, height: image.height }
   const tiles = await paintTilesFromImage(image, blobs)
   return {

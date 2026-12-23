@@ -12,12 +12,16 @@ import { createAsset, openAsset, type AssetHandle } from '../asset'
 import { framePng, holderPicture } from '../kinds/run'
 import { effectCutHasDrawing, effectCutMark, hasPixels } from '../kinds/effectBetween'
 import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
-import { decodePng, encodePng } from '../png'
+import { blankImage, decodePng, encodePng } from '../png'
+import { BACKGROUND_PAINT_STAGE, type PaintDocument, type PaintSize } from '../../shared/paint'
+import type { BlobStore } from '../blobs'
+import { decodePaintPng, paintDocumentFromImage } from '../methods/paint/tiles'
+import { resize } from '../methods/paint/runPixels'
 import type { EffectFramesView } from '../../shared/effectStage'
 import type { PixelDocument } from '../methods/pixel/document'
 import type { BlobRef } from '../blobs'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
-import { KIND_STAGES, isM6aKind, type KindRequestFile } from '../kinds/registry'
+import { KIND_STAGES, isM6aKind, withCanvas, type KindRequestFile } from '../kinds/registry'
 import { TILE_KIND_STAGES, isTileKind } from '../kinds/tileStages'
 import type { TileKindRequestFile } from '../kinds/tileRegistry'
 import { readPropPalette, writeAssetInputs } from './assetInputs'
@@ -133,20 +137,39 @@ export async function readCoverPlan(material: AssetHandle): Promise<CoverPlan | 
   return file.plan
 }
 
+async function backgroundDocument(size: PaintSize, blobs: BlobStore, bytes?: Uint8Array): Promise<PaintDocument> {
+  const source = bytes && decodePaintPng(bytes)
+  const { width, height } = size
+  if (source && source.width === width && source.height === height) return paintDocumentFromImage(source, blobs, '배경')
+  const canvas = blankImage(width, height)
+  if (source) {
+    const scale = Math.min(width / source.width, height / source.height)
+    const picture = resize(source, Math.max(1, Math.round(source.width * scale)), Math.max(1, Math.round(source.height * scale)))
+    const left = Math.floor((width - picture.width) / 2)
+    const top = Math.floor((height - picture.height) / 2)
+    for (let y = 0; y < picture.height; y++) {
+      const row = y * picture.width * 4
+      canvas.data.set(picture.data.subarray(row, row + picture.width * 4), ((top + y) * width + left) * 4)
+    }
+  }
+  return paintDocumentFromImage(canvas, blobs, '배경')
+}
+
 export async function createKindAsset(input: KindAssetRequest): Promise<{ asset: AssetHandle; defaults: StageDefaults; note?: string }> {
   const name = input.name.trim()
   const request = input.request.trim()
   const kind = input.settings.kind
   const method = getMethod(input.method ?? 'pixel')
+  if (kind === 'background' && method.id !== 'paint') throw new Error('배경은 2D 그림에서 만듭니다.')
   const effectValues = method.id === EFFECT_VALUES_METHOD
-  if (!name || (!request && !effectValues && !input.startingPng && !input.startingDesign)) throw new Error('에셋 이름과 요청 글을 적어 주세요')
+  if (!name || (!request && kind !== 'background' && !effectValues && !input.startingPng && !input.startingDesign)) throw new Error('에셋 이름과 요청 글을 적어 주세요')
   if (method.kindSettingsProblem) {
     const problem = method.kindSettingsProblem(kind, input.settings)
     if (problem) throw new Error(problem)
   } else if (method.id !== 'pixel') {
     throw new Error('이 방식은 그림을 가져와 만들 수 있습니다.')
   }
-  if (!isM6aKind(kind) && !isTileKind(kind)) throw new Error('만들 수 없는 종류입니다')
+  if (kind !== 'background' && !isM6aKind(kind) && !isTileKind(kind)) throw new Error('만들 수 없는 종류입니다')
   if (input.gameId !== null && (!input.gameId || input.gameId.startsWith('.') || /[/\\]/.test(input.gameId))) {
     throw new Error('게임 프로필 ID가 올바르지 않습니다')
   }
@@ -194,7 +217,9 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
     const clash = exitSetClash(await libraryExitSets(lib), exitSet, settings.kind === 'door' ? 'door' : 'prop')
     if (clash) throw new Error(clash)
   }
-  const { fit, ...drawingDefaults } = settings.kind === 'material' || settings.kind === 'tileset' || settings.kind === 'wall' || settings.kind === 'door'
+  const { fit, ...drawingDefaults } = settings.kind === 'background'
+    ? withCanvas(profile, settings.background.size, settings.background.size.height, 'object')
+    : settings.kind === 'material' || settings.kind === 'tileset' || settings.kind === 'wall' || settings.kind === 'door'
     ? TILE_KIND_STAGES[settings.kind].defaults(settings, profile)
     : KIND_STAGES[settings.kind].defaults(settings, profile)
   const kindDefaults = viewpoint ? withViewpoint(drawingDefaults, viewpoint) : drawingDefaults
@@ -220,7 +245,12 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
       await new StageStore<PixelDocument>(staged, PROP_LAYERS_STAGE).createDraft(effectLayersDocument(file as KindRequestFile, defaults.palette ?? []), 'human')
     }
     await writeAssetInputs(staged, input.assetInputs ?? [])
-    await addStartingPicture(staged, start?.bytes, start?.note)
+    if (settings.kind === 'background') {
+      const doc = await backgroundDocument(settings.background.size, staged.blobs, start?.bytes)
+      await new StageStore<PaintDocument>(staged, BACKGROUND_PAINT_STAGE).createDraft(doc, 'human')
+    } else {
+      await addStartingPicture(staged, start?.bytes, start?.note)
+    }
     // createAsset publishes by renaming the hidden directory immediately after this callback.
     if (material) await writeJsonAtomic(coverPath(material), { plan: input.coverPlan, pendingAssetId: staged.meta.assetId })
   })

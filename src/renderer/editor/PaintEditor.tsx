@@ -117,6 +117,8 @@ function DraftEditor({ target, onBack, onStage, onOpenStage, workScreen }: Draft
   const [values, setValues] = useState(INITIAL)
   const [transformLimit, setTransformLimit] = useState<string | null>(null)
   const [selectionPreview, setSelectionPreview] = useState<HTMLCanvasElement | null>(null)
+  const [seam, setSeam] = useState(false)
+  const seamPicture = useRef<HTMLCanvasElement>(null)
   const [compare, setCompare] = useState(false)
   const [compareMode, setCompareMode] = useState<CompareMode>('wipe')
   const [compareOpacity, setCompareOpacity] = useState(50)
@@ -177,7 +179,7 @@ function DraftEditor({ target, onBack, onStage, onOpenStage, workScreen }: Draft
   }, [target, version, workScreen])
   const confirmed = !!view && stage?.state === 'confirmed' && stage.draft?.matchesLatest && stage.draft.documentHash === view.hash
   const backgroundWhy = confirmed && !busy ? null : confirmWhy
-  const goToBackground = onOpenStage ? () => {
+  const goToBackground = onOpenStage && !view?.background ? () => {
     if (backgroundWhy || busyRef.current || inGesture()) return
     const open = () => onOpenStage(BACKGROUND_STAGE)
     if (confirmed) open()
@@ -291,7 +293,7 @@ function DraftEditor({ target, onBack, onStage, onOpenStage, workScreen }: Draft
     for (const mark of [...loaded.view.checks.flatMap(({ marks }) => marks), ...(preview?.clipped ?? [])]) {
       ctx.fillRect(mark.x, mark.y, mark.width, mark.height)
     }
-  }, [loaded, doc, layer, preview, selected, selectionPreview, showMask, revision, compare, comparingRun])
+  }, [loaded, doc, layer, preview, selected, selectionPreview, showMask, revision, compare, comparingRun, seam])
 
   async function edit(reason: string, snapshot: PaintEditorView, changes: PaintChange[]) {
     if (!changes.length) return
@@ -593,9 +595,28 @@ function DraftEditor({ target, onBack, onStage, onOpenStage, workScreen }: Draft
     : compare && !!before && !!comparison?.after
   const openResult = () => { setCompare(false); setOverlap(false); setShowResult(waitingId) }
   const toggleCompare = () => { setComparison(null); setShowResult(null); setCompare(!compare) }
-  const tools = (Object.entries(TOOLS) as [Tool, string][]).map(([value, label]) => (
+  const tools = (Object.entries(TOOLS) as [Tool, string][]).filter(([value]) =>
+    !view?.background || (value !== 'mask' && value !== 'unmask')
+  ).map(([value, label]) => (
     <IconButton key={value} icon={TOOL_ICONS[value]} label={label} tip="right" pressed={tool === value} onClick={() => chooseTool(value)} />
   ))
+  useLayoutEffect(() => {
+    if (!seamPicture.current || !doc || !loaded) return
+    const ctx = context(seamPicture.current)
+    ctx.clearRect(0, 0, doc.canvas.width * 2, doc.canvas.height)
+    ctx.save()
+    for (let copy = 0; copy < 2; copy++) {
+      for (const layer of doc.layers) {
+        if (!layer.visible) continue
+        ctx.globalAlpha = layer.opacity / 255
+        drawTiles(ctx, layer.tiles, loaded.images)
+      }
+      ctx.translate(doc.canvas.width, 0)
+    }
+    ctx.restore()
+  }, [doc, loaded, seam])
+  const seamButton = view?.background && <button className="ws-btn" type="button" aria-pressed={seam} disabled={busy || !doc}
+    onClick={() => { setCompare(false); setSeam(!seam) }}>{seam ? '편집으로 돌아가기' : '가로 이음새 보기'}</button>
   const canvas = (
     <div className="pe-view" ref={workspaceRef}>
       {comparingRun ? result?.beforePreview && result.afterPreview ?
@@ -605,6 +626,9 @@ function DraftEditor({ target, onBack, onStage, onOpenStage, workScreen }: Draft
             afterLabel="AI 그림" marks={[]} backdrop="dark" opacity={overlayOpacity} /> : <p>다시 그린 그림 읽는 중…</p> :
         compare ? before && comparison ? <Slider before={before.png} beforeLabel={before.label}
         after={comparison.after} afterLabel="지금 작업본" marks={[]} backdrop="dark" opacity={overlayOpacity} /> : <p>{comparison ? '비교할 판 없음' : '비교할 그림 읽는 중…'}</p> :
+          doc && seam ? <canvas className="pe-seam" aria-label="배경 두 장을 이은 미리 보기" ref={seamPicture}
+            width={doc.canvas.width * 2} height={doc.canvas.height}
+            style={{ width: Math.min(workspace.width, workspace.height * doc.canvas.width * 2 / doc.canvas.height) }} /> :
           doc ? <><canvas className="pe-canvas" aria-label="2D 그림 캔버스" ref={display} width={doc.canvas.width} height={doc.canvas.height}
             style={{ width: doc.canvas.width * scale, height: doc.canvas.height * scale, translate: `calc(-50% + ${pan.x}px) calc(-50% + ${pan.y}px)`,
               cursor: tool === 'pan' || tool === 'transform' ? 'grab' : 'crosshair' }}
@@ -619,6 +643,7 @@ function DraftEditor({ target, onBack, onStage, onOpenStage, workScreen }: Draft
   )
   const footerControls = (
     <footer className="pe-footer">
+      {!workScreen && seamButton}
       <span>{doc && `${doc.canvas.width}×${doc.canvas.height}px`}{position && doc &&
         position.x >= 0 && position.y >= 0 && position.x < doc.canvas.width && position.y < doc.canvas.height ? ` · (${position.x}, ${position.y})` : ''}</span>
       <button className="ed-btn-sm" type="button" disabled={!!undoWhy} onClick={() => void history('undo')}>되돌리기</button>
@@ -755,7 +780,7 @@ function DraftEditor({ target, onBack, onStage, onOpenStage, workScreen }: Draft
   if (workScreen) return <div className="f3-paint" onKeyDown={key}>
     <StageWorkspace root={target.root}
       crumbs={[{ label: '라이브러리', onClick: onBack }, { label: view?.name ?? '2D 그림', onClick: onStage ?? undefined }]}
-      task="2D 그림 다듬기" tasks={stageTasks}
+      task={view?.background ? '배경 그림' : '2D 그림 다듬기'} tasks={stageTasks}
       state={runWords || versionWords} checks={(view?.checks ?? []).map(({ text }, index) => ({ id: String(index), label: text, level: 'warn', where: '' }))}
       note={error || (busy ? '작업본 저장 중…' : zoomWhy)} info={doc ? `${doc.canvas.width}×${doc.canvas.height}px · ${Math.round(zoom * 100)}%` : ''}
       next={waitingId ? comparingRun ? null : { id: 'compare', label: '보정 결과 비교', disabledWhy: resultRead?.error ?? (!result ? '결과 읽는 중' : null), run: openResult }
@@ -778,9 +803,10 @@ function DraftEditor({ target, onBack, onStage, onOpenStage, workScreen }: Draft
             </select>
           </label>
         </>}
-        {!comparingRun && <button className="ws-btn" type="button" aria-pressed={compare} onClick={toggleCompare}>전후 비교</button>}
+        {seamButton}
+        {!seam && !comparingRun && <button className="ws-btn" type="button" aria-pressed={compare} onClick={toggleCompare}>전후 비교</button>}
       </>}
-      tools={<>{tools}<DesignReferenceButton control={reference} />{goToBackground && <IconButton icon="bg_erase" label="배경 지우기 단계" tip="right"
+      tools={<>{tools}{!view?.background && <DesignReferenceButton control={reference} />}{goToBackground && <IconButton icon="bg_erase" label="배경 지우기 단계" tip="right"
         disabledWhy={backgroundWhy} onClick={goToBackground} />}</>}
       undo={{ id: 'undo', label: '되돌리기', key: '⌘Z', disabledWhy: undoWhy, run: () => void history('undo') }}
       redo={{ id: 'redo', label: '다시 하기', key: '⇧⌘Z', disabledWhy: redoWhy, run: () => void history('redo') }}
@@ -788,7 +814,7 @@ function DraftEditor({ target, onBack, onStage, onOpenStage, workScreen }: Draft
       right="list"
       properties={comparingRun ? <section className="ed-side-sec pe-work-properties"><h2>보정 결과</h2>{redrawPanel}</section>
         : doc?.layers.length ? <div className="pe-work-properties">
-            <section className="ed-side-sec" aria-label="레이어 목록">{layerList}</section>{maskProperties}
+            <section className="ed-side-sec" aria-label="레이어 목록">{layerList}</section>{!view?.background && maskProperties}
             <section className="ed-side-sec">
               <label className="pe-work-field">붓 색 <input type="color" value={color} onChange={(event) => setColor(event.currentTarget.value)} /></label>
             </section>
@@ -818,7 +844,7 @@ function DraftEditor({ target, onBack, onStage, onOpenStage, workScreen }: Draft
           </div>
         </section>
         <aside className="ed-side">
-          {toolProperties}{layerProperties}{maskProperties}
+          {toolProperties}{layerProperties}{!view?.background && maskProperties}
         </aside>
       </div>
     </div>

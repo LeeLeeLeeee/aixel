@@ -5,7 +5,11 @@ import type { MethodRunTask, RunAcceptRequest, RunChoice, RunResult, RunStartReq
 
 export type PaintStageId = '01-design' | '02-refine' | '03-remove-background' | '04-fit'
 
+export const BACKGROUND_PAINT_STAGE = '02-refine'
+export const BACKGROUND_FULL_HD = { width: 1920, height: 1080 } as const
+
 export type PaintSettings =
+  | Extract<KindSettings, { kind: 'background' }>
   | Extract<KindSettings, { kind: 'prop' }>
   | { kind: 'item'; item: ItemSettings & { held: false; madeFor: null } }
   | { kind: 'effect'; effect: Extract<KindSettings, { kind: 'effect' }>['effect'] & { frameCount: 1 } }
@@ -21,6 +25,7 @@ export function paintSettingsProblem(kind: string, settings?: KindSettings): str
     case 'material':
     case 'tileset':
     case 'wall': return '타일에 맞춘 이음새와 마스크는 픽셀 방식에서 만듭니다.'
+    case 'background':
     case 'prop':
     case 'item':
     case 'effect': break
