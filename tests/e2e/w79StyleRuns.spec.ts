@@ -303,7 +303,7 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       const pixelized = (await read()).pixelization.last
       if (pixelized?.state !== 'ready') throw new Error(JSON.stringify(pixelized))
       expect(Buffer.from(pixelized.source.split(',')[1], 'base64')).toEqual(await readFile(smooth))
-      expect(pixelAt(checkPixels(pixelized.draft, 64, 64, 48), 13, 31)).toBeNull()
+      expect(pixelAt(checkPixels(pixelized.draft!, 64, 64, 48), 13, 31)).toBeNull()
       expect(pixelAt(checkPixels(pixelized.result, 64, 64, 48), 13, 31)).toBeNull()
       const pxCall = (await ai.styleCalls()).at(-1)!
       expect(pxCall).toMatchObject({ kind: 'pixelize', tool: 'claude', model: 'sonnet', effort: 'high' })

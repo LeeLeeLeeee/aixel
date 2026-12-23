@@ -15,11 +15,11 @@ const SIZES = [
   { side: 32, name: '중간', colors: 16 },
   { side: Infinity, name: '큰', colors: Infinity }
 ]
-/** The picture fills this much of the room inside the empty border, one way or the other: the canvas is the size asked for. */
+/** The longer side fills this much of the room inside the empty border: the canvas is the size asked for, with nothing above it to spare. */
 const FILLS = 0.85
 
 export interface FirstPicture {
-  size: KindPixelizationSize & { kind: 'item' | 'prop' }
+  size: KindPixelizationSize
   design: Uint8Array
   palette: string[] | null
   maxColors: number
@@ -34,15 +34,9 @@ function firstJob({ size, design, palette, maxColors }: FirstPicture): StillJob 
   const item = size.kind === 'item'
   const base = blankImage(size.width, size.height)
   const limit = insideCanvas(base, size.height - (item ? 2 : 1))
-  const [wide, tall] = [limit.right - limit.left + 1, limit.bottom - limit.top + 1].map((cells) => Math.floor(cells * FILLS))
+  const least = Math.floor(Math.min(limit.right - limit.left + 1, limit.bottom - limit.top + 1) * FILLS)
   return { base, design, palette, maxColors: Math.min(maxColors, sizeRules(size).colors), zoom: stillZoom(base), stills: [{
-    id: size.kind, name: `${item ? '아이템' : '소품'} · 가로 ${wide}칸이나 세로 ${tall}칸 이상`, limit, floats: item,
-    check(image) {
-      const box = opaqueBox(image)
-      if (!box) return []
-      const [width, height] = [box.right - box.left + 1, box.bottom - box.top + 1]
-      return width >= wide || height >= tall ? [] : [`가로 ${width}칸, 세로 ${height}칸이라 작음 · 가로 ${wide}칸이나 세로 ${tall}칸은 되게 칸을 더 써서 그리기`]
-    }
+    id: size.kind, name: item ? '아이템' : '소품', limit, least, ...(item && { floats: true })
   }] }
 }
 
@@ -66,7 +60,7 @@ export async function readFirstPicture(folder: string, picture: FirstPicture, to
   return { png: encodePng(image), palette, warnings }
 }
 
-function inPlace(drawn: Rgba, kind: 'item' | 'prop'): Rgba {
+function inPlace(drawn: Rgba, kind: KindPixelizationSize['kind']): Rgba {
   const box = opaqueBox(drawn)
   if (!box) return drawn
   const middle = (size: number, from: number, to: number) => Math.floor((size - (to - from + 1)) / 2) - from

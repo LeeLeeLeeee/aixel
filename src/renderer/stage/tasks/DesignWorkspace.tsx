@@ -532,10 +532,11 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
       state = working ? model.status ?? pixelizeStateWord(pixel.state, !!pixel.received) : pixelizeStateWord(pixel.state, !!pixel.received)
       bar = null
     }
+    const draft = showDraft ? shown?.draft : undefined
     canvas = pair({ name: mapped ? `원본 · ${shownSource}` : shown?.picture ? '큰 그림' : shown ? '요청 당시 원본' : sourceWord,
       src: shown?.picture ?? shown?.source ?? pixel.sourcePicture },
-      shown ? { name: showDraft ? '앱 초안' : '픽셀화 결과', src: showDraft ? shown.draft : shown.result, pixel: true } : null, shownFit)
-    const facts = !showDraft && shown?.resultFacts, target = shown?.targetSize
+      shown ? { name: draft ? '앱 초안' : '픽셀화 결과', src: draft ?? shown.result, pixel: true } : null, shownFit)
+    const facts = !draft && shown?.resultFacts, target = shown?.targetSize
     if (mapped && facts) {
       const labels = [
         facts.outside === null ? null : `팔레트 밖 색 · ${facts.outside}개`,
@@ -665,7 +666,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
           <IconButton icon="gear" label="설정" tip="right" toggle={showSettings} onClick={() => setShowSettings(!showSettings)} />
           {step === '시안 고르기' || step === '픽셀화' ? <IconButton icon="blocks" label="3D 렌더" tip="right" toggle={renderPicker}
             disabledWhy={locked ? '작업 중' : null} onClick={() => setRenderPicker(!renderPicker)} /> : null}
-          {step === '픽셀화' && pixel.shown && !pixel.staleWhy && prior === null ? <IconButton icon="image" label="초안" tip="right"
+          {step === '픽셀화' && pixel.shown?.draft && !pixel.staleWhy && prior === null ? <IconButton icon="image" label="초안" tip="right"
             toggle={showDraft} onClick={() => setShowDraft(!showDraft)} /> : null}
         </>}
         canvas={<div className="dw-canvas" tabIndex={mapped && step === '시안 고르기' ? 0 : undefined}

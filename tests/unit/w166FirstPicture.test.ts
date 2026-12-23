@@ -20,13 +20,13 @@ function block(width: number, height: number, [left, top, right, bottom]: number
 it('첫 그림은 시안만 주고, 정한 키와 바닥 줄과 색 수에서 어긋난 것을 한 번 고치게 한다', async () => {
   const design = block(200, 200, [50, 0, 149, 199])
   const canvas = { width: 40, height: 40 }
-  const limit = firstArea(design, canvas, 28, 38)
+  const area = firstArea(design, canvas, 28, 38)
   // Half as wide as tall: 14 cells, and 15% of the height's share to spare on each side.
-  expect(limit).toEqual({ left: 10, right: 30, top: 6, bottom: 38 })
-  const job: StillJob = { base: blankImage(40, 40), design: encodePng(design), palette: null, maxColors: 2, zoom: 8, stills: [{ id: 'base', name: '사냥꾼', limit, top: 11 }] }
+  expect(area).toEqual({ top: 11, wide: 14, limit: { left: 10, right: 30, top: 6, bottom: 38 } })
+  const job: StillJob = { base: blankImage(40, 40), design: encodePng(design), palette: null, maxColors: 2, zoom: 8, stills: [{ id: 'base', name: '사냥꾼', ...area }] }
   const run = await prepareStills(folder, job, { ...tools, worker }, { rules: ['캐릭터', '작은 캐릭터'], compare: '얼굴, 비율', request: '요청', given: [] })
   expect(run).toMatchObject({ direct: true, images: [join(folder, 'design.png')] })
-  expect(run.prompt).toContain('맨 위 11줄, 바닥 줄 38 · 한계 x 10~30, y 6~38')
+  expect(run.prompt).toContain('맨 위 11줄, 바닥 줄 38, 가장 넓은 곳이 약 14칸 · 한계 x 10~30, y 6~38')
   expect(run.prompt).toContain('재질마다 대표색을 골라 2색까지만')
   expect(run.prompt).not.toMatch(/undefined|\{\{/)
   expect((await readdir(folder)).sort()).toEqual(['design.png', 'job.json', 'prompt.txt'])
@@ -45,4 +45,15 @@ it('첫 그림은 시안만 주고, 정한 키와 바닥 줄과 색 수에서 �
   expect(await readStills(folder, job, tools, (note) => notes.push(note))).toEqual([encodePng(right)])
   expect(notes).toEqual([])
   expect(await readFile(join(folder, 'design.png'))).toEqual(encodePng(design))
+})
+
+it('떠 있는 그림은 바닥 줄 대신 긴 변을 잰다', async () => {
+  const job: StillJob = { base: blankImage(16, 16), design: encodePng(block(20, 20, [0, 0, 19, 19])), palette: ['#c0602e'], zoom: 8, stills: [{ id: 'base', name: '물약', limit: { left: 1, right: 14, top: 1, bottom: 14 }, floats: true, least: 12 }] }
+  const run = await prepareStills(folder, job, { ...tools, worker }, { rules: [], compare: '윤곽', request: '요청', given: [] })
+  expect(run.prompt).toContain('물약: 긴 변 12칸 이상 · 한계')
+  await mkdir(join(folder, 'out'))
+  await writeFile(join(folder, 'out/cut-1.png'), encodePng(block(16, 16, [5, 4, 9, 11])))
+  expect(await run.followUp()).toContain('1컷: 긴 변 8칸(12칸 이상이어야 함)')
+  await writeFile(join(folder, 'out/cut-1.png'), encodePng(block(16, 16, [5, 2, 9, 13])))
+  expect(await run.followUp()).toBeNull()
 })

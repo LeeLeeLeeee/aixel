@@ -399,7 +399,7 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
           before={{ name: pxShown?.picture ? '큰 그림' : pxShown ? '픽셀화 원본' : source === 'improved' ? '개선한 시안' : `시안 ${pickedCandidate.number}`, src: pxShown?.picture ?? pxShown?.source ?? fallback }}
           after={{ name: `픽셀화 결과 · ${size.width}×${size.height}px${pxLast?.state === 'ready' ? ' · 받기 전' : ''}`, src: pxShown?.result ?? null, pixel: true }}
           size={size} zooms note={pxState.kind === 'none' ? '픽셀화 결과 없음' : `픽셀화 결과 · ${pxWord}`} />
-        <details className="px-draft">
+        {(!pxShown || pxShown.draft) && <details className="px-draft">
           <summary className="btn">앱 초안 보기</summary>
           {pxShown ? (
             <figure>
@@ -407,7 +407,7 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
               <figcaption className="hint">앱 초안 · {size.width}×{size.height}</figcaption>
             </figure>
           ) : <p className="hint">앱 초안 없음</p>}
-        </details>
+        </details>}
       </>
     )
   })()
