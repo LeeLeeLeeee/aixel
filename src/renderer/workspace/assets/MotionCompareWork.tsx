@@ -58,8 +58,9 @@ export function MotionCompareWork({ name, result, sheet, view, busy, takeWhy, no
   const playRoom = { width: room.width * 0.7, height: room.height * PLAY_SHARE }
   const seen = mode ?? (height * game.zoom <= playRoom.height ? 'game' : 'fit')
   const playZoom = seen === 'game' ? game.zoom : fitZoom({ width, height }, playRoom)
-  // The three rows of a tall character are as small as they must be to show it from head to foot.
-  const rowRoom = (room.height - Math.min(playRoom.height, height * playZoom) - CUT_WORDS) / 3
+  const rows = sheet.picture ? 3 : 2
+  // The rows of a tall character are as small as they must be to show it from head to foot.
+  const rowRoom = (room.height - Math.min(playRoom.height, height * playZoom) - CUT_WORDS) / rows
   const zoom = Math.min(Math.max(1, Math.round(128 / width)), fitZoom({ width, height }, { width: Infinity, height: Math.max(48, rowRoom) }))
   const box = { width: width * zoom, height: height * zoom }
   const grid = size && { columns: Math.max(1, Math.round(size.width / width)), rows: Math.max(1, Math.round(size.height / height)) }
@@ -89,8 +90,9 @@ export function MotionCompareWork({ name, result, sheet, view, busy, takeWhy, no
       {cutIds.map((id, i) => <article key={id} aria-current={i === shown} onClick={() => { play(false); show(i) }}>
         <strong>{number(id)}번 컷</strong>
         <span>모형</span><Cell src={sheet.model} at={i} columns={sheet.columns} rows={sheet.rows} {...box} label={`${number(id)}번 모형`} />
-        <span>AI 그림</span><Cell src={sheet.picture} at={i} columns={sheet.columns} rows={sheet.rows} {...box} label={`${number(id)}번 AI 그림`} />
+        {sheet.picture && <><span>AI 그림</span><Cell src={sheet.picture} at={i} columns={sheet.columns} rows={sheet.rows} {...box} label={`${number(id)}번 AI 그림`} /></>}
         <span>픽셀</span>{pixelCell(id, zoom, `${number(id)}번 픽셀`)}
+        {sheet.notes?.[id]?.map((note) => <p key={note} className="mc-note">{note}</p>)}
         <p>{cuts.find(({ cutId }) => cutId === id)?.poseText}</p>
       </article>)}
     </div>

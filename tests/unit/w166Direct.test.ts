@@ -1,0 +1,202 @@
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { openAsset } from '../../src/core/asset'
+import { exists } from '../../src/core/fsx'
+import { createLibrary, type Library } from '../../src/core/library'
+import { registerBuiltinMethods } from '../../src/core/methods'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { blankImage, decodePng, encodePng, pixelAt, setPixel, type Rgba } from '../../src/core/png'
+import { documentHash, StageStore } from '../../src/core/stage'
+import { writeOutfits } from '../../src/core/stages/directDraw'
+import { acceptMotion, completeMotionCli, prepareMotionCli, prepareMotionRun } from '../../src/core/stages/motionRuns'
+import { motionStageId, openMotion, readMotion } from '../../src/core/stages/motions'
+import { scalePath } from '../../src/core/stages/plannedFill'
+import { readPoseSheet } from '../../src/core/stages/plannedRuns'
+import { poseSession } from '../../src/core/stages/motionPose'
+import type { RunTask, RunWorker } from '../../src/shared/runs'
+import { topDownPerson } from '../fixtures/topDownPerson'
+
+const options = { resourceRoot: resolve(__dirname, '../..'), pythonPath: process.env.AIXEL_TEST_PYTHON! }
+const worker = (tool: 'claude' | 'codex'): RunWorker => ({ type: 'cli', choice: { tool, model: null, account: null, effort: null } })
+interface Job { width: number; height: number; palette: string[]; head: number[]; cuts: { number: number; limit: [number, number, number, number]; headTop: number | null }[] }
+
+describe('W166 게임 격자에 바로 그리는 동작', () => {
+  let temp: string
+  let lib: Library
+  let assetId: string
+  let runs = 0
+  const stageOf = async (name: string) => {
+    const asset = await openAsset(lib, assetId)
+    return new StageStore<PixelDocument>(asset, motionStageId(asset.meta.motions[name]))
+  }
+  const run = async (name: string, task: RunTask, tool: 'claude' | 'codex' = 'codex') => {
+    const stage = await stageOf(name)
+    const seenDraftHash = await stage.hasDraft() ? documentHash((await stage.readDraft()).document) : null
+    const prepared = await prepareMotionRun({ target: { root: lib.root, assetId, stageId: stage.stageId }, task, worker: worker(tool), seenDraftHash }, options)
+    const folder = join(temp, `run-${++runs}`)
+    await mkdir(folder)
+    const cli = (await prepareMotionCli(prepared, folder))!
+    const job = JSON.parse(await readFile(join(folder, 'job.json'), 'utf8')) as Job
+    const take = async () => {
+      const result = (await completeMotionCli(prepared, folder, '', () => {}, undefined, `w166-${runs}`))!
+      return { result, skipped: await acceptMotion(prepared, result, `w166-${runs}`) }
+    }
+    return { stage, folder, cli, job, take }
+  }
+  /** The confirmed picture itself in every cut: the right head, clothes and floor. */
+  const paint = async (folder: string, job: Job, change?: (image: Rgba, number: number) => void) => {
+    const base = await readFile(join(folder, 'base.png'))
+    for (const { number } of job.cuts) {
+      const image = decodePng(base)
+      change?.(image, number)
+      await writeFile(join(folder, 'out', `cut-${number}.png`), encodePng(image))
+    }
+  }
+
+  beforeAll(async () => {
+    registerBuiltinMethods()
+    temp = await mkdtemp(join(tmpdir(), 'aixel-w166-'))
+    lib = await createLibrary(join(temp, 'lib'), 'W166')
+    assetId = (await topDownPerson(lib)).assetId
+    const at = { root: lib.root, assetId }
+    const made = await poseSession(at, { type: 'create', name: '걷기', request: '', template: 'humanoid-walk' }, options)
+    await poseSession(at, { type: 'draw', id: made.view!.id, hash: made.view!.hash }, options)
+  }, 60_000)
+  afterAll(() => rm(temp, { recursive: true, force: true }))
+
+  it('실행 폴더에 베이스, 자세, 팔레트, 컷마다의 영역을 넣고 보기 명령 하나만 준다', async () => {
+    const { cli, folder, job } = await run('걷기', { kind: 'stage' })
+    expect(cli).toMatchObject({ direct: true, write: true, command: [join(options.resourceRoot, 'resources/stages/look.sh'), options.pythonPath, folder, 'direct_look', 'codex'] })
+    expect(cli.images).toEqual([join(folder, 'base-big.png')])
+    expect((await run('걷기', { kind: 'stage' }, 'claude')).cli.command).toHaveLength(4)
+    expect(cli.prompt).not.toMatch(/\{\{|undefined|NaN/)
+    expect(cli.prompt).toContain(cli.command!.map((word) => `"${word}"`).join(' '))
+    expect(cli.prompt).toContain('옷차림 목록')
+    expect(cli.prompt).toContain('1, 2, 3컷은 모두 화면 오른쪽 발이 바닥을 딛고')
+    expect(job).toMatchObject({ width: 64, height: 64 })
+    expect(job.cuts.map(({ number }) => number)).toEqual([1, 2, 3, 4, 5, 6])
+    const base = decodePng(await readFile(join(folder, 'base.png')))
+    for (const { number, limit: [left, top, right, bottom], headTop } of job.cuts) {
+      // Each model lies in its own area, which ends at the floor row.
+      const pose = decodePng(await readFile(join(folder, `pose-${number}.png`)))
+      for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) if (pixelAt(pose, x, y)) expect(x >= left && x <= right && y >= top && y <= bottom).toBe(true)
+      expect(headTop).toBeGreaterThanOrEqual(top)
+    }
+    // What trails may still be where the cuts before and after have it, round the loop.
+    const spans = [...cli.prompt.matchAll(/^\d컷: 목표 x (\d+)~(\d+).* 한계 x (\d+)~(\d+)/gm)].map((found) => found.slice(1).map(Number))
+    expect(spans).toHaveLength(6)
+    for (const [i, [, , low, high]] of spans.entries()) for (const [left, right] of [spans[(i + 5) % 6], spans[(i + 1) % 6]]) {
+      expect(low).toBeLessThanOrEqual(left)
+      expect(high).toBeGreaterThanOrEqual(right)
+    }
+    // base.txt is the same picture in letters.
+    const [head, rows] = (await readFile(join(folder, 'base.txt'), 'utf8')).split('\n\n')
+    const colors = new Map(head.split('\n').slice(1).map((line) => [line[0], line.slice(2)]))
+    const left = Number(head.match(/x=(\d+)/)![1])
+    for (const line of rows.trimEnd().split('\n')) {
+      const [, y, cells] = line.match(/^ *(\d+) (.+)$/)!
+      for (const [i, cell] of [...cells].entries()) expect(colors.get(cell) ?? null).toBe(pixelAt(base, left + i, Number(y)))
+    }
+  }, 60_000)
+
+  it('영역, 팔레트, 머리 크기, 빠진 컷을 재어 어긋난 컷만 돌려보내고, 맞으면 돌려보내지 않는다', async () => {
+    const { cli, folder, job } = await run('걷기', { kind: 'stage' })
+    // The still picture is right but for the cuts whose model's head rises or falls more than two rows.
+    const moved = job.cuts.filter(({ headTop }) => Math.abs(headTop! - job.head[1]) > 2).map(({ number }) => number)
+    expect(moved.length).toBeGreaterThan(0)
+    await paint(folder, job)
+    const still = (await cli.followUp!())!
+    expect([...still.matchAll(/^(\d)컷: (.+)$/gm)].map(([, number, words]) => [Number(number), words])).toEqual(moved.map((number) => [number, expect.stringMatching(/^머리끝[^·]*$/)]))
+    // Moved to the model's rows without its feet, nothing is off.
+    await paint(folder, job, (image, number) => {
+      const by = job.cuts[number - 1].headTop! - job.head[1]
+      const old = { ...image, data: image.data.slice() }
+      for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) setPixel(image, x, y, y <= job.cuts[number - 1].limit[3] && y - by >= 0 && y - by < 64 ? pixelAt(old, x, y - by) : null)
+    })
+    expect(await cli.followUp!()).toBeNull()
+    const [left, top, right, bottom] = job.head
+    await paint(folder, job, (image, number) => {
+      if (number === 1) setPixel(image, job.cuts[0].limit[2] + 3, 30, '#e0a458')
+      if (number === 2) setPixel(image, 32, 40, '#12ab34')
+      if (number === 3) {
+        // The head a third larger, over the old one.
+        const base = { ...image, data: image.data.slice() }
+        const [cx, low] = [(left + right) / 2, bottom]
+        for (let y = 0; y < bottom; y++) for (let x = 0; x < 64; x++) {
+          const [sx, sy] = [Math.round(cx + (x - cx) / 1.33), Math.round(low + (y - low) / 1.33)]
+          setPixel(image, x, y, sy >= top && sy < bottom && sx >= left && sx < right ? pixelAt(base, sx, sy) : null)
+        }
+      }
+    })
+    await rm(join(folder, 'out', 'cut-4.png'))
+    await rm(join(folder, 'out', 'cut-5.png'))
+    await symlink(join(folder, 'base.png'), join(folder, 'out', 'cut-5.png'))
+    const wrong = (await cli.followUp!())!
+    expect(wrong).toMatch(/1컷: 그릴 영역을 넘음 · 오른쪽 3칸/)
+    expect(wrong).toMatch(/2컷: .*등록 밖 색 1칸/)
+    expect(wrong).toMatch(/3컷: .*머리 크기 1[1-4]\d%/)
+    expect(wrong).toMatch(/4컷: out\/cut-4\.png가 없음/)
+    expect(wrong).toMatch(/5컷: out\/cut-5\.png가 없음/)
+    expect(wrong).toContain('줄이거나 늘리거나 자르거나')
+  }, 60_000)
+
+  it('그린 컷을 작업본에 받고, 어긋난 점은 그 컷에 남기고, 큰 그림의 축척은 만들지 않는다', async () => {
+    const { stage, folder, job, take } = await run('걷기', { kind: 'stage' })
+    await paint(folder, job, (image, number) => { if (number === 2) setPixel(image, job.cuts[1].limit[0] - 2, 30, '#e0a458') })
+    await writeFile(join(folder, 'out', 'hands.json'), JSON.stringify({ 1: [[20, 40], [44, 40]], 2: [[21, 41]], 3: [[900, 2]] }))
+    const { skipped } = await take()
+    expect(skipped).toEqual({ changed: [], empty: [] })
+    const { document } = await stage.readDraft()
+    const { aiPlan } = await readMotion(stage)
+    const ids = aiPlan!.cuts.map(({ cutId }) => cutId)
+    expect(document.frames.map(({ id }) => id)).toEqual(ids)
+    expect(Object.keys(aiPlan!.drawn!)).toEqual(ids)
+    expect(aiPlan!.hands).toEqual({ [ids[0]]: [{ x: 20, y: 40 }, { x: 44, y: 40 }], [ids[1]]: [{ x: 21, y: 41 }] })
+    expect(await exists(scalePath(stage))).toBe(false)
+    const view = await openMotion({ root: lib.root, assetId, stageId: stage.stageId })
+    const notes = view.planChecks!.filter(({ text }) => text.startsWith('그릴 영역을 넘음'))
+    expect(notes).toEqual([{ cutId: ids[1], level: 'note', text: '그릴 영역을 넘음 · 왼쪽 2칸' }])
+    const shown = (await readPoseSheet(folder))!
+    expect(shown.picture).toBeUndefined()
+    expect(shown.cutIds).toEqual(ids)
+    expect(shown.notes![ids[1]]).toContain('그릴 영역을 넘음 · 왼쪽 2칸')
+  }, 60_000)
+
+  it('한 컷만 다시 그리면 그 컷만 바뀌고, 못 그린 컷은 전 그림을 지킨다', async () => {
+    const stage = await stageOf('걷기')
+    const ids = (await readMotion(stage)).aiPlan!.cuts.map(({ cutId }) => cutId)
+    const cels = async () => ((await stage.readDraft()).document.layers.find((layer) => layer.kind === 'pixel') as { cels: Record<string, { image: { hash: string } }> }).cels
+    const before = await cels()
+    const { cli, folder, job, take } = await run('걷기', { kind: 'redo', redo: { kind: 'cuts', frameIds: [ids[2], ids[4]], reason: '발을 더 높이' } })
+    expect(job.cuts.map(({ number }) => number)).toEqual([1, 2])
+    expect(cli.prompt).toContain('고칠 점: 발을 더 높이')
+    expect(cli.prompt).toContain('target-3.png, target-5.png')
+    expect(cli.prompt).toContain('neighbor-2.png, neighbor-4.png, neighbor-6.png')
+    await paint(folder, job, (image) => setPixel(image, 32, 40, '#e0a458'))
+    await rm(join(folder, 'out', 'cut-2.png'))
+    expect((await take()).skipped).toEqual({ changed: [], empty: [5] })
+    const after = await cels()
+    expect(ids.filter((id) => before[id].image.hash !== after[id].image.hash)).toEqual([ids[2]])
+  }, 60_000)
+
+  it('옷차림을 볼 그림은 베이스와 두 컷씩 나란히 놓고, 세 가지만 묻는다', async () => {
+    const folder = await mkdtemp(join(temp, 'outfit-'))
+    const figure = (color: string): Rgba => {
+      const image = blankImage(20, 20)
+      for (let y = 4; y < 18; y++) for (let x = 8; x < 12; x++) setPixel(image, x, y, color)
+      return image
+    }
+    const { files, words } = await writeOutfits(folder, figure('#ff0000'), ['#00ff00', '#0000ff', '#ffff00'].map(figure))
+    expect(files.map((file) => file.split('/').at(-1))).toEqual(['outfit-1.png', 'outfit-2.png'])
+    const colors = async (file: string) => {
+      const image = decodePng(await readFile(file))
+      return [...new Set(Array.from({ length: image.width }, (_, x) => pixelAt(image, x, image.height >> 1)))].filter((color) => color !== '#c8c8d0')
+    }
+    expect(await colors(files[0])).toEqual(['#ff0000', '#00ff00', '#0000ff'])
+    expect(await colors(files[1])).toEqual(['#ff0000', '#ffff00'])
+    expect(words).toContain('outfit-2.png: 왼쪽부터 기준 그림, 3번 컷')
+    expect(words).toContain('requested와 natural을 false로 하지 않습니다')
+  })
+})

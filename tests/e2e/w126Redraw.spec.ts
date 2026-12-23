@@ -16,7 +16,7 @@ requirePrereqs('python')
 
 const SIZES = [{ width: 1440, height: 900 }, { width: 1280, height: 760 }]
 
-test('W126: 부위 없이 자세를 정하고, AI가 새로 그린 시트를 모형과 견줘 받고, 컷 하나를 다시 그린다', async ({}, testInfo) => {
+test('W126: 부위 없이 자세를 정하고, AI가 새로 그린 컷을 모형과 견줘 받고, 컷 하나를 다시 그린다', async ({}, testInfo) => {
   test.setTimeout(180_000)
   registerBuiltinMethods()
   const fixture = await prepareTaskFixture('W126')
@@ -32,9 +32,9 @@ test('W126: 부위 없이 자세를 정하고, AI가 새로 그린 시트를 모
   const answer = JSON.stringify({ message: JSON.stringify({ ok: true, note: '', requested: true, natural: true, summary: '', issues: [] }), edits: [] })
   for (const tool of ['codex', 'claude', 'agy']) {
     await writeFile(join(bin, tool), `#!/bin/sh
-if [ -f "$PWD/prompt.txt" ] && grep -q '자세 참고' "$PWD/prompt.txt"; then
+if [ -f "$PWD/job.json" ]; then
   printf 'x\\n' >> "${join(dir, 'draws.log')}"
-  node "${resolve('tests/fixtures/fake-pose-sheet.mjs')}" "$@" "$PWD" 2>> "${join(dir, 'draw-errors.log')}" || exit 1
+  node "${resolve('tests/fixtures/fake-pose-cuts.mjs')}" "$@" "$PWD" 2>> "${join(dir, 'draw-errors.log')}" || exit 1
   echo '{"type":"turn.completed"}'
   exit 0
 fi

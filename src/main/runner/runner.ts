@@ -12,7 +12,7 @@ import type { RunTileRepairRequest, RunTileRepairResult } from '../../shared/run
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { appendFileSync, mkdirSync } from 'node:fs'
-import { copyFile, readdir, readFile, rm } from 'node:fs/promises'
+import { copyFile, cp, readdir, readFile, rm } from 'node:fs/promises'
 import { basename, extname, join, resolve } from 'node:path'
 import type {
   AnyRunTarget,
@@ -42,6 +42,7 @@ import { isMotionStage } from '../../shared/motions'
 import { PLAN_PIXEL_PHASE } from '../../shared/motionPlan'
 import { DIRECTIONS_STAGE } from '../../shared/rig'
 import { josa } from '../../shared/korean'
+import { PIXELIZATION_MODELS } from '../../shared/styles'
 import { isAssetRun, isBodySketchTarget, isEffectFrameRun, isLibraryTarget, isValueRequestTarget, modelProblem, MissingFinishValuesError, PoseRefusedError, runEffort, runNeedsLogin, RUN_TOOL_LABELS, RUN_TOOLS } from '../../shared/runs'
 import { VALUE_CANDIDATE_COUNT, type ValueRequestChoice } from '../../shared/valueCandidates'
 import { readValueCandidate, readValueRequest, valueCandidateId, valueOutputCount, valueRequestPrompt, valueRequestsDir, valueRunFolder, valueRunsDir } from '../../core/valueRequestStore'
@@ -209,6 +210,8 @@ interface Live<P, S> {
   observedGeneration?: RunView['progress']['generation']
   generationRetry?: NodeJS.Timeout
   codexPictures?: CodexPictures
+  /** W166: the cuts are being mended in the same conversation: the first answer, and where its cuts are kept. */
+  mending?: { answer: string | null; drawn: string }
   /** The AI that works on the drawn sheet, when it is another one (`alsoNeeds`). */
   pixelAi?: RunChoice
   busy: boolean
@@ -1360,13 +1363,18 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       if (!prepared) throw new Error('실행할 단계 정보가 없습니다.')
       return runScript(l, prepared)
     }
-    const choice = request.worker.choice
+    let { choice } = request.worker
     if (prepared && request.task.kind === 'stage' && request.task.polish) return launchPolish(l, prepared, choice)
     const { process } = l
     const design = view.target.stageId === '01-design' && request.task.kind !== 'check' && opts.bridge.prepareDesignRun
     const designRun = method?.generation ? { ...method.generation, prompt: method.prompt } : design && prepared ? await design(prepared, l.workDir) : null
     const stageCli = prepared ? await opts.bridge.prepareStageCli?.(prepared, l.workDir) : null
     l.pixelAi = stageCli?.alsoNeeds
+    if (stageCli?.direct) {
+      // Painting cell by cell takes looking and mending: the model and depth it was tried with (W166), unless others were picked.
+      choice = { ...choice, model: choice.model ?? PIXELIZATION_MODELS[choice.tool], effort: choice.effort ?? 'high' }
+      l.record.view = { ...l.record.view, worker: { type: 'cli', choice } }
+    }
     if (l.cancelRequested) return finishCanceled(l)
     if (view.task.kind === 'redo' && view.task.fillFrom) return completeCli(l, null)
     if (view.sheetRunId) {
@@ -1436,6 +1444,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       standalone,
       imagesOnly: stageCli?.imagesOnly,
       textOnly: stageCli?.textOnly,
+      direct: stageCli?.direct,
       images: method?.generation?.images ?? stageCli?.images ?? (designRun && 'images' in designRun ? designRun.images : undefined),
       ...(references?.length ? { images: [...references, ...(stageCli?.images ?? [])], attachImages: true } : {}),
       methodRun: !!method,
@@ -1518,6 +1527,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     const answers: (string | null)[] = []
     const { agy } = toolState
     if (l.cancelRequested) return finishCanceled(l)
+    let session: string | undefined
     const startProcess = (first?: string | null): void => {
       clearTimeout(process.killTimer ?? undefined)
       process.killTimer = null
@@ -1588,6 +1598,19 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
           })
           if (l.cancelRequested) return finishCanceled(l)
           startProcess(answer)
+        } : stageCli?.followUp && !l.mending ? async (answer: string | null) => {
+          note(l, '그린 컷을 재는 중')
+          emit(l)
+          const prompt = await stageCli.followUp!()
+          if (!prompt || !session) return false
+          const drawn = join(l.workDir, 'out-first')
+          await cp(join(l.workDir, 'out'), drawn, { recursive: true })
+          if (l.cancelRequested) return false
+          l.mending = { answer, drawn }
+          note(l, '어긋난 컷을 고쳐 그리게 합니다.')
+          Object.assign(spec, { prompt, resume: session, images: undefined })
+          startProcess()
+          return true
         } : undefined
         void finishProcess(l, choice.tool, drawings.completed, repeat,
           groupReviews ? JSON.stringify(answers) : first, groupReviews?.length, stageCli?.reviewRetry)
@@ -1614,7 +1637,10 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
             }
             saveGeneration(l)
           }
-          if (e.session) agy?.sessions.add(e.session)
+          if (e.session) {
+            agy?.sessions.add(e.session)
+            session ??= e.session
+          }
           if (drawings.exceeded && !l.cancelRequested && !output.end?.forced) {
             reconnect.clear()
             const message = generationStop
@@ -2025,7 +2051,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   }
 
   const finishProcess = async (
-    l: Live<P, S>, toolId: RunTool, generations: number, repeat?: (answer: string | null) => void | Promise<void>, first?: string | null, reviewCount?: number, reviewRetry?: 1 | 2
+    l: Live<P, S>, toolId: RunTool, generations: number, repeat?: (answer: string | null) => void | Promise<void | boolean>, first?: string | null, reviewCount?: number, reviewRetry?: 1 | 2
   ): Promise<void> => {
     if (l.ending || ended(l.record.view.state) || l.busy) return
     l.busy = true
@@ -2041,6 +2067,14 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       const end = before ? before.end : l.output.end
       const code = before ? before.code : child?.exitCode ?? null
       const signal = before ? before.signal : child?.signalCode ?? null
+      if (l.mending && (spawnError || !end?.ok || code !== 0)) {
+        // The first drawing is whole: a failed correction does not throw it away.
+        const { answer, drawn } = l.mending
+        await rm(join(l.workDir, 'out'), { recursive: true, force: true })
+        await cp(drawn, join(l.workDir, 'out'), { recursive: true })
+        note(l, '고쳐 그리기가 멈춰 처음 그린 컷을 씁니다.')
+        return isAssetLive(l) ? await completeCli(l, answer) : undefined
+      }
       if (spawnError) return await finishFailed(l, '프로그램을 실행하지 못했습니다.', spawnError, errorCodeFor(spawnError, 'tool-missing', toolId))
       if (end?.codexIssue) return await finishFailed(l, CODEX_FAILURES[end.codexIssue],
         withReadErrors(end.message ?? lastError, looking), end.codexIssue === 'reconnectTimeout' ? 'timeout' : 'unknown', end.codexIssue)
@@ -2075,8 +2109,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       }
       if (repeat) {
         if (l.cancelRequested) return await finishCanceled(l)
-        await repeat(answer)
-        return
+        if (await repeat(answer) !== false) return
+        if (l.cancelRequested) return await finishCanceled(l)
       }
       const { target } = l.record.view
       if (isBodySketchTarget(target)) return await finishSketch(l, toolId, answer, generations)

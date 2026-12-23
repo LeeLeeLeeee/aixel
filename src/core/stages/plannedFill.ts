@@ -25,7 +25,8 @@ export const scalePath = (stage: Stage): string => join(stage.dir, 'plan-scale.j
 export const runRecordPath = (stage: Stage, runId: string): string => join(stage.dir, 'plan-runs', `${runId}.json`)
 export type RunRecord = {
   checks: PlanCheckFile
-  scale: { step: number; cellStep: number }
+  /** Absent for cuts drawn cell by cell (W166): no sheet was scaled. */
+  scale?: { step: number; cellStep: number }
   fits?: Record<string, RedrawFit>
   drawn?: string[]
   hands?: AiMotionPlan['hands']
