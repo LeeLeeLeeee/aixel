@@ -386,7 +386,12 @@ export async function completePlannedCli(
     if (target) cut.redrawFit = target.height !== undefined && target.floor === undefined && input.groundY !== null ? { ...target, floor: input.groundY } : target
   }
   const { pose } = prepared.settings.aiPlan!
-  if (pose) input.steady = await steadyHeads(prepared, pose, folder, input)
+  if (pose) {
+    input.steady = await steadyHeads(prepared, pose, folder, input)
+    for (const cut of input.cuts) {
+      if (cut.grounded && pose.support[cut.cutId]?.length === 0) cut.bodyContact = true
+    }
+  }
   if (run.fill) {
     input.editCuts = run.send
     const { cells, sheetWidth } = run.fill

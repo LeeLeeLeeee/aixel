@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel, type Rgba } from '../../src/core/png'
 import { processPicture } from '../../src/core/stages/picturePixels'
-import { picturePixelsExample, type PicturePixelsInput } from '../../src/shared/picturePixels'
+import { picturePixelsExample, type PicturePixelsInput, type PictureRegion } from '../../src/shared/picturePixels'
 import { readFile } from 'node:fs/promises'
 import { requirePrereqs } from '../testPrereqs'
 
@@ -110,6 +110,49 @@ describe('W126 새로 그린 시트를 줄이는 방법', () => {
     expect(headDifference(drawn, cut)).toBe(0)
     const [shut] = await shrink([(image) => person(image, STEP, 0, 0, SHADE, 1)], { steady: { first: { path: first, head: share } } })
     expect(headDifference(drawn, shut)).toBe(4)
+  }, 60_000)
+
+  it('모형 동작에서 발 표시가 빠져도 접지 컷만 공통 바닥에 놓는다', async () => {
+    const draw = (image: Rgba): void => person(image, STEP, 0, -3 * STEP, SHADE)
+    const cuts = [true, false].map((grounded, i) => ({
+      cutId: `f${i + 1}`, cell: i + 1, grounded, poseText: '', regions: []
+    }))
+    const [grounded, air] = await shrink([draw, draw], { steady: {}, cuts })
+    expect(pixelAt(grounded, 12, 29)).toBe(CLOTH)
+    expect(pixelAt(air, 12, 29)).toBeNull()
+    expect(pixelAt(air, 12, 26)).toBe(CLOTH)
+  }, 60_000)
+
+  it('누운 컷은 위쪽에 그려진 발 대신 몸이 바닥에 닿는다', async () => {
+    const draw = (image: Rgba): void => {
+      fill(image, 6 * STEP, 17 * STEP, 16 * STEP, 6 * STEP, CLOTH)
+      fill(image, 20 * STEP, 15 * STEP, 4 * STEP, 4 * STEP, SHADE)
+    }
+    const foot: PictureRegion = { id: 'foot', part: 'foot', box: { x: 20 / 32, y: 15 / 32, width: 4 / 32, height: 4 / 32 } }
+    const cuts = [{ cutId: 'f1', cell: 1, grounded: true, bodyContact: true, poseText: '', regions: [foot] }]
+    const [grounded] = await shrink([draw], { steady: {}, cuts })
+    expect(pixelAt(grounded, 12, 29)).toBe(CLOTH)
+    expect(pixelAt(grounded, 12, 30)).toBeNull()
+  }, 60_000)
+
+  it('축소 중 빠진 눈의 지정색을 보이는 컷에만 한 칸 남긴다', async () => {
+    const sample = { x: 10 / 32, y: 14 / 32, width: 1 / 32, height: 1 / 32 }
+    const outline: [number, number][] = [[12.25, 8.25], [12.75, 8.25], [12.75, 8.75], [12.25, 8.75]]
+      .map(([x, y]) => [x / 32, y / 32])
+    const marked: PictureRegion = { id: 'eye', name: '눈', part: 'feature', visibility: 'visible', mode: 'detail', sample, outline }
+    const hidden: PictureRegion = { id: 'eye', name: '눈', part: 'feature', visibility: 'hidden' }
+    const draw = (image: Rgba): void => {
+      person(image, STEP, 0, 0, SHADE)
+      fill(image, 12 * STEP + 2, 8 * STEP + 2, 3, 3, GREEN)
+    }
+    const noEye = (image: Rgba): void => person(image, STEP, 0, 0, SHADE, 1)
+    const cuts = [marked, hidden, marked].map((region, i) => ({
+      cutId: `f${i + 1}`, cell: i + 1, grounded: false, poseText: '', regions: [region]
+    }))
+    const [visible, closed, missing] = await shrink([draw, draw, noEye], { steady: {}, cuts })
+    expect(pixelAt(visible, 12, 8)).toBe(GREEN)
+    expect(colors(closed).has(GREEN)).toBe(false)
+    expect(colors(missing).has(GREEN)).toBe(false)
   }, 60_000)
 
   it('머리를 알 수 없는 몸은 컷마다 색이 가장 덜 섞이는 자리를 고른다', async () => {

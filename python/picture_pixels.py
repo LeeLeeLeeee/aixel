@@ -1,6 +1,7 @@
 """One common scale and palette per picture, optional local fit for partial walk redraws."""
 from collections import Counter
 import json
+import re
 from pathlib import Path
 import sys
 
@@ -335,8 +336,41 @@ def accent_checks(accents, cut, spec):
     return checks
 
 
-def motion_features(spec, regions, reference, draft, colors, coverage, shape, offset, result):
-    """Compare after resampling. These masks never participate in edit or foot ownership."""
+def preserve_eye(region, reference, image, draft, palette, coverage, moved, locked):
+    """Keep one painted eye cell when its small swatch lost the palette or area vote."""
+    sample = reference[box_slice(region["sample"], reference.shape)].reshape(-1, 4)
+    if not len(sample) or sample[0, 3] != 255 or not (sample == sample[0]).all():
+        return None
+    color = sample[0, :3]
+    if not (palette == color).all(axis=1).any():
+        return None
+    shape = image.shape[:2]
+    outline = inside_outline(region["outline"], np.s_[0:shape[0], 0:shape[1]], shape)
+    rows, cols = np.nonzero(outline & (image[..., 3] >= pixel.ALPHA))
+    if not len(rows):
+        return None
+    ink = pixel.oklab(image[rows, cols, :3])
+    distance = ((ink[:, None] - pixel.oklab(palette)) ** 2).sum(2)
+    nearest = distance.argmin(1)
+    matches = (palette[nearest] == color).all(1) & (distance.min(1) <= .08 ** 2)
+    rows, cols = rows[matches] - moved[0], cols[matches] - moved[1]
+    inside = (rows >= 0) & (rows < shape[0]) & (cols >= 0) & (cols < shape[1])
+    evidence = np.zeros(shape, bool)
+    evidence[rows[inside], cols[inside]] = True
+    votes = coverage(evidence)
+    choices = (votes > 0) & (draft[..., 3] == 255) & ~locked
+    if not choices.any():
+        return None
+    present = (draft[..., :3] == color).all(2) & choices
+    row, col = np.unravel_index(np.where(present if present.any() else choices, votes, 0).argmax(), votes.shape)
+    draft[row, col, :3] = color
+    locked[row, col] = True
+    return dict(name=region["name"], mode="detail", colors=["#%02x%02x%02x" % tuple(color)]), row, col
+
+
+def motion_features(spec, regions, reference, draft, colors, coverage, image, offset, result, moved, locked):
+    """Compare after resampling. Recovered eye dots are locked during touch-up."""
+    shape = image.shape[:2]
     def unverified(feature):
         name = feature.get("name", feature["id"])
         result.setdefault("featureChecks", []).append(dict(id=feature["id"], name=name, status="unverified", cells=[]))
@@ -367,6 +401,7 @@ def motion_features(spec, regions, reference, draft, colors, coverage, shape, of
     x, y = offset
     registered = {c.lower() for c in colors}
     original = draft[..., :3].copy()
+    palette = pixel.rgbs(colors)
     opaque = draft[..., 3] == 255
     padded = np.pad(opaque, 1)
     inner = opaque & padded[:-2, 1:-1] & padded[2:, 1:-1] & padded[1:-1, :-2] & padded[1:-1, 2:]
@@ -374,6 +409,13 @@ def motion_features(spec, regions, reference, draft, colors, coverage, shape, of
         name, mode = region["name"], region["mode"]
         sample = reference[box_slice(region["sample"], reference.shape)]
         warning = "특징 미확인 · " + name
+        if "steady" in spec and mode == "detail" and ("눈" in name or re.search(r"(?:^|[-_])eye(?:$|[-_])", region["id"])):
+            saved = preserve_eye(region, reference, image, draft, palette, coverage, moved, locked)
+            if saved:
+                check, row, col = saved
+                result.setdefault("featureChecks", []).append(dict(check, cells=[(int(row) + y) * spec["width"] + int(col) + x]))
+                continue
+        mask &= ~locked
         if mode == "detail" and (mask.sum() != 1 or not opaque[mask].all()):
             unverified(region)
             continue
@@ -578,11 +620,17 @@ def sample_cell(spec, cut, mapped, owner, colors, grid, pitch, tw, th):
             if bottom is None:
                 continue
             columns = np.nonzero((marked == 255) & (draft[..., 3] > 0))[1]
-            feet.append((int(np.median(columns)), bottom))
+            center = int(np.median(columns))
+            if steady is not None and cut["grounded"] and bottom + 1 < th:
+                # A sole can cross one cell past the trace's edge after sampling.
+                near = slice(max(0, center - 1), center + 2)
+                if np.count_nonzero((draft[bottom:bottom + 2, near, 3] > 0).all(axis=0)) >= 2:
+                    bottom += 1
+            feet.append((center, bottom))
     foot_y = max((row for _, row in feet), default=None)
     hands = [((cx - moved[1]) * tw / owner.shape[1], (cy - moved[0]) * th / owner.shape[0])
              for cx, cy in hand_centres(cut, owner.shape)]
-    return draft, coverage, foot_y, (feet, hands)
+    return draft, coverage, foot_y, (feet, hands, moved)
 
 
 def fit_redraw(spec, target, mapped, step, sample):
@@ -681,7 +729,7 @@ def render(spec, cell, cut, step, pitch, palette, folder, result, reference, acc
             result["warnings"].append(fit_record["warning"])
     else:
         reduced = sample(step)
-    draft, coverage, foot_y, (feet, hands) = reduced
+    draft, coverage, foot_y, (feet, hands, moved) = reduced
     if steady is not None and not steady.get("patch"):
         steady["patch"] = steady_cells.first_head(steady_cells.cells_of(draft, colors), cut.get("head"))
     th, tw = draft.shape[:2]
@@ -696,6 +744,11 @@ def render(spec, cell, cut, step, pitch, palette, folder, result, reference, acc
         result["fit"] = dict(source=source,
                              result=dict(x=x+int(sx.min()), y=y, width=int(sx.max()-sx.min()+1), height=th))
     elif cut["grounded"] and floor is not None:
+        if steady is not None and (foot_y is None or cut.get("bodyContact")):
+            visible = draft[..., 3] > 0
+            support = np.flatnonzero((visible[:, :-1] & visible[:, 1:]).any(axis=1))
+            foot_y = int(support[-1] if support.size else sy.max())
+            feet = []
         if foot_y is not None:
             y = floor - foot_y
         elif "height" not in (cut.get("redrawFit") or {}):
@@ -717,14 +770,15 @@ def render(spec, cell, cut, step, pitch, palette, folder, result, reference, acc
             result["pulled"] = x - wanted
     dx, dy = sx+x, sy+y
     inside = (dx >= 0) & (dy >= 0) & (dx < width) & (dy < height)
+    locked = np.zeros((th, tw), bool)
     if not character and inside.all():
         motion_features(spec, cut.get("regions", []), reference, draft, colors,
-                        coverage, mapped.shape, (x, y), result)
+                        coverage, image, (x, y), result, moved, locked)
         if accents:
             result["accentChecks"] = accent_checks(accents, cut, spec)
     canvas = np.zeros((height, width, 4), np.uint8)
     canvas[dy[inside], dx[inside]] = draft[sy[inside], sx[inside]]
-    allowed = inside & (coverage(owner == 1)[sy, sx] == 255)
+    allowed = inside & ~locked[sy, sx] & (coverage(owner == 1)[sy, sx] == 255)
     path = folder / ("draft-%d.png" % cut["cell"])
     Image.fromarray(canvas).save(path)
     result.update(drawn=True, draft=str(path), grid=grid, x=x, y=y, clipped=int((~inside).sum()),
