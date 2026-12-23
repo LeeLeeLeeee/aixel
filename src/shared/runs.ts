@@ -17,7 +17,9 @@ import type { MotionDraftAsk } from './motionDraft'
 // ── 누가 도나 ──────────────────────────────────────────────
 
 /** W166: why agy cannot draw a motion. */
-export const AGY_NO_MOTION = '동작은 게임 격자에 바로 그립니다. agy는 큰 그림만 만들 수 있어 쓰지 않습니다.'
+const AGY_NOT_HERE = '게임 격자에 바로 그립니다. agy는 큰 그림만 만들 수 있어 쓰지 않습니다.'
+export const AGY_NO_MOTION = `동작은 ${AGY_NOT_HERE}`
+export const AGY_NO_STILL = `방향과 상태는 ${AGY_NOT_HERE} Codex나 Claude를 골라 주세요.`
 export const RUN_TOOLS = ['claude', 'codex', 'agy'] as const
 export type RunTool = (typeof RUN_TOOLS)[number]
 export const RUN_TOOL_LABELS: Record<RunTool, string> = { claude: 'Claude', codex: 'Codex', agy: 'agy' }
@@ -105,9 +107,6 @@ export interface PixelLogicalSize { width: number; height: number }
 export interface TilePaletteChoice { base: string[]; additions: string[] }
 export type WallTone = 'auto' | 'preserve'
 export const PIXEL_LOGICAL_SIZE_MAX = 2048
-
-/** agy's pictures carry no direction, so 07 asks it for one direction a run. */
-export const AGY_ONE_DIRECTION = 'agy는 방향을 한 번에 하나씩 그립니다. 방향을 하나만 골라 주세요.'
 
 export interface PolishJob {
   cuts: string[]

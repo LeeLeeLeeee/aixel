@@ -35,9 +35,9 @@ export interface DirectJob {
   palette: string[]
   /** The head's box in the 기준 그림, or null for a body with no measured head. */
   head: Edges | null
-  /** `number`: the cut's place among the ones sent, which names its files. */
   /** How many times the game's size the pose pictures are. */
   poseZoom: number
+  /** `number`: the cut's place among the ones sent, which names its files. */
   cuts: { cutId: string; number: number; area: CutArea; pose: Rgba }[]
 }
 
@@ -79,7 +79,7 @@ export async function writeDirectJob(folder: string, job: DirectJob): Promise<{ 
 }
 
 const GREY = [200, 200, 208, 255] as const
-function onGrey(image: Rgba): Rgba {
+export function onGrey(image: Rgba): Rgba {
   for (let i = 0; i < image.data.length; i += 4) if (!image.data[i + 3]) image.data.set(GREY, i)
   return image
 }

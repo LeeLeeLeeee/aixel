@@ -37,7 +37,7 @@ import {
 import { DIRECTION_WORDS } from '../../shared/rig'
 import { isGait, isSideView } from './poseMotion'
 import { cutAreas, drawPoses, headBoxes, poseFrames, poseSheet, sheetZoom } from './poseSheet'
-import { drawsWithCode, lookCommand } from './drawCode'
+import { drawsWithCode, fill, lookCommand, readWords } from './drawCode'
 import { AREA_SPARE, fileNames, measureDirect, otherMotion, placeDirect, readDirectHands, writeDirectJob, wrongLines, type DirectJob } from './directDraw'
 import { emptyCuts, floorReferences, plannedFill, readSheet, runRecordPath, samePicturePlan, scalePath, type RunRecord, type SavedSheet } from './plannedFill'
 import { recentred, wideOf, widened } from './planCanvas'
@@ -287,12 +287,6 @@ export async function readPoseSheet(folder: string): Promise<PoseSheetRecord & {
   const model = await readFile(join(folder, 'reference-02.png'))
   return saved.notes ? { ...saved, model } : { ...saved, model, picture: await readFile(join(folder, 'out', 'candidate-1.png')) }
 }
-
-const fill = (text: string, values: Record<string, string>): string => text.replace(/\{\{(\w+)\}\}/g, (_, key: string) => values[key])
-
-const readWords = async (resourceRoot: string, file: string): Promise<Record<string, string>> =>
-  Object.fromEntries((await readFile(join(resourceRoot, 'resources', 'stages', file), 'utf8'))
-    .split(/^<!-- /m).slice(1).map((part) => part.split(/ -->\r?\n/)).map(([key, text]) => [key, text.trim()]))
 
 /** What the request says of a pose motion's view, its cuts and its steps. `words`: `motion-direct.md`. */
 function poseWords(prepared: PlannedPrepared, pose: PlanPose, words: Record<string, string>, cuts: AiPlanCut[], { doc, frames }: Awaited<ReturnType<typeof poseFrames>>) {

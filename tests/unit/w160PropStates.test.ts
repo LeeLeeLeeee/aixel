@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -19,7 +19,6 @@ import { pixelDocument, pngUrl } from '../../src/core/stages/pictures'
 import { setPropState } from '../../src/core/stages/propStates'
 import { prepareStageRun } from '../../src/core/stages/runs'
 import { chooseUpstream, confirmStage, openStage, versionRef } from '../../src/core/stages/state'
-import { magnify } from '../../src/core/kinds/tileReferences'
 import { summarizeAssets } from '../../src/core/summary'
 
 const WOOD = '#c0602e'
@@ -210,23 +209,24 @@ describe('AI로 상태 그리기', () => {
     expect(prepared).toMatchObject({ aiDraft: { from: 'draft' }, scope: { cells: true, finish: null }, editableCuts: [frameId] })
     const dir = await mkdtemp(join(folder, 'run-'))
     const cli = await prepareKindStageCli(prepared, dir)
-    // 32 cells with 4 free cells on every side, eight times.
-    expect(cli).toMatchObject({ write: true, draws: 1, images: [join(dir, 'reference-01-large.png')] })
-    expect(cli?.prompt).toContain('320×320px')
-    expect(cli?.prompt).toContain('뚜껑을 활짝')
-    expect(cli?.prompt).toContain('왼쪽에서 40–280px, 위에서 40–288px 안에')
-    const reference = decodePng(await readFile(join(dir, 'reference-01-large.png')))
-    expect(pixelAt(reference, (4 + 8) * 8, (4 + 18) * 8)).toBe(DARK)
-    // The answer: the opened chest, larger by eight, three cells to the right and two cells up.
-    const square = blankImage(40, 40)
-    paste(square, opened(chest()), 4 + 3, 4 - 2)
-    await writeFile(join(dir, 'out/candidate-1.png'), encodePng(magnify(square, 8)))
+    if (!cli || !('followUp' in cli)) throw new Error('바로 그리는 요청이 아님')
+    expect(cli).toMatchObject({ write: true, direct: true, images: [join(dir, 'base-big.png')] })
+    expect(cli.prompt).toContain('뚜껑을 활짝')
+    expect(cli.prompt).toContain('out/cut-1.png · 열림: 바닥 줄 31 · 한계 x 1~30, y 1~31')
+    expect(pixelAt(decodePng(await readFile(join(dir, 'base.png'))), 8, 18)).toBe(DARK)
+    await expect(prepareKindStageCli({ ...prepared, worker: { type: 'cli', choice: { ...worker.choice, tool: 'agy' } } }, dir)).rejects.toThrow('agy는 큰 그림만')
+    // The answer: the opened chest, three cells to the right and two cells up.
+    const moved = blankImage(32, 32)
+    paste(moved, opened(chest()), 3, -2)
+    await mkdir(join(dir, 'out'))
+    await writeFile(join(dir, 'out/cut-1.png'), encodePng(moved))
+    expect(await cli.followUp()).toContain('바닥 줄(31)보다 2줄 떠 있음')
     await createAiDraft(asset, '06-states', 'draws', document)
     const notes: string[] = []
     const drawn = await completeKindStageCli(prepared, dir, () => {}, 'draws', (note) => notes.push(note))
     const cel = drawn?.layers[0].kind === 'pixel' ? drawn.layers[0].cels[frameId] : null
     expect(decodePng(await asset.blobs.get(cel!.image))).toEqual(opened(chest()))
-    expect(notes).toEqual(['지금 모습이 선 자리에 맞춰 가로 -3칸, 세로 2칸 옮겼습니다.'])
+    expect(notes.at(-1)).toBe('지금 모습이 선 자리에 맞춰 가로 -3칸, 세로 2칸 옮겼습니다.')
     expect((await store.readDraft()).document).toEqual(document)
     expect(origin?.inputs).toEqual(prepared.inputs)
   })
