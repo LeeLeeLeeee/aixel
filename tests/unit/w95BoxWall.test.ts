@@ -6,28 +6,26 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import boxWallRules from '../../resources/rules/boxWallRules.json'
-import type { AssetHandle } from '../../src/core/asset'
 import { sha256 } from '../../src/core/hash'
 import { propExitFields } from '../../src/core/kinds/propCanvas'
 import { boxWallJson, exportTileFiles, wallJson } from '../../src/core/kinds/tileExport'
 import { tileEditableMask } from '../../src/core/kinds/tileProtection'
 import { framePng } from '../../src/core/kinds/run'
-import type { Library } from '../../src/core/library'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel, type Rgba } from '../../src/core/png'
 import { bundleExportedAs, sendToGame } from '../../src/core/sendToGame'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { acceptPixelStage, chooseUpstream, confirmStage, openStage, prepareStageRun, runPixelStage } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
-import { pixelDocument } from '../../src/core/stages/pictures'
 import { editTileWorkspace } from '../../src/core/stages/tileWorkspace'
 import { exitSidesOf, propSettingsProblem, type PropSettings } from '../../src/shared/kinds'
 import type { RunStartRequest } from '../../src/shared/runs'
-import type { StageCheck, StageTarget, StageView } from '../../src/shared/stages'
+import type { StageTarget } from '../../src/shared/stages'
 import {
   BOX_SEAMS_CHECK, BOX_WALL_MATERIAL_SLOT, isBoxWall, tileKindSettingsProblem, wallPieceHeight, wallSlots, type TileKindSettings, type WallSettings
 } from '../../src/shared/tileKinds'
-import { tempDir, tempLibrary } from './helpers'
+import { checkRow as row, material, publishMaterial, stone } from '../fixtures/boxWall'
+import { draftHash as hash, tempDir, tempLibrary } from './helpers'
 import { requirePrereqs } from '../testPrereqs'
 
 requirePrereqs('python')
@@ -35,52 +33,11 @@ requirePrereqs('python')
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const script: RunStartRequest['worker'] = { type: 'app', job: 'script', name: '픽셀 변환' }
 const T = 16
-const hash = (view: StageView): string => {
-  if (!view.draft) throw new Error(`${view.def.id}: 작업본이 없습니다`)
-  return view.draft.documentHash
-}
-const row = (checks: readonly StageCheck[] | undefined, id: string) => checks?.find((check) => check.id === id)
-
-/** A stone tile in shades of `base`: courses with mortar lines, so the pattern survives the wall's light. */
-function stone(base: [number, number, number], seed: number): Rgba {
-  const image = blankImage(T, T)
-  for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) {
-    const mortar = y % 8 === 0 || (x + (Math.floor(y / 8) % 2) * 4) % 8 === 0
-    const step = mortar ? -48 : ((x * 7 + y * 13 + seed * 5) % 3) * 12 - 12
-    setPixel(image, x, y, `#${base.map((value) => Math.max(0, Math.min(255, value + step)).toString(16).padStart(2, '0')).join('')}`)
-  }
-  return image
-}
 
 const RED: [number, number, number] = [170, 80, 70]
 const GREEN: [number, number, number] = [80, 150, 90]
 const BLUE: [number, number, number] = [80, 100, 180]
 const GOLD: [number, number, number] = [190, 160, 70]
-
-/** Publishes a 05 version of a material whose variants are `tiles` (one cut each), as its 마무리 leaves it. */
-async function publishMaterial(asset: AssetHandle, tiles: Rgba[]) {
-  const stage = new StageStore<PixelDocument>(asset, '05-material')
-  const palette = [...new Set(tiles.flatMap((tile) => Array.from({ length: T * T }, (_, i) => pixelAt(tile, i % T, Math.floor(i / T))!)))]
-  const document = pixelDocument(T, T, palette, await asset.blobs.put(encodePng(tiles[0]), 'png'))
-  const layer = document.layers[0]
-  if (layer.kind !== 'pixel') throw new Error('몸 레이어가 없습니다')
-  document.frames = []
-  for (const [index, tile] of tiles.entries()) {
-    const id = `f${index + 1}`
-    document.frames.push({ id, durationMs: 100 })
-    layer.cels[id] = { image: await asset.blobs.put(encodePng(tile), 'png'), x: 0, y: 0, z: 0 }
-  }
-  document.finish = { kind: 'material', route: 'drafts', swatch: null }
-  await stage.replaceDraft(document, 'human', { inputs: [], startedFrom: null }, await stage.hasDraft() ? await stage.readDraft() : null)
-  return stage.commitVersion('human')
-}
-
-async function material(lib: Library, name: string, tiles: Rgba[]) {
-  const { asset } = await createKindAsset({ root: lib.root, name, request: name, gameId: null,
-    settings: { kind: 'material', material: { tileSize: T, view: 'top-down', repeat: 'both', variants: Math.min(4, tiles.length) as 1 | 2 | 3 | 4 } } })
-  const version = await publishMaterial(asset, tiles)
-  return { asset, ref: { assetId: asset.meta.assetId, stageId: '05-material', version: version.version, hash: version.documentHash } }
-}
 
 /** A box wall made from a three-variant material asset over a floor, and helpers for its stages. */
 async function boxWall(floorTile: Rgba = stone([150, 120, 80], 4)) {

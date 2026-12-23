@@ -7,8 +7,7 @@ import type { Rgba } from '../../src/core/png'
 import { addLibraryMotion, libraryVersionInfo, readLibraryVersion } from '../../src/core/mannequinLibrary'
 import { libraryCardLine } from '../../src/renderer/stage/pickCards'
 import { modeHelp } from '../../src/renderer/mannequin/modeHelp'
-import { drawBones, partOwners, tintParts } from '../../src/core/methods/pixel/rigOverlay'
-import type { RigSkeleton } from '../../src/core/methods/pixel/document'
+import { partOwners, tintParts } from '../../src/core/methods/pixel/rigOverlay'
 import { basisOf, defaultValues, templateById, templateMotion } from '../../src/shared/motionTemplates'
 import { latestBodyPlan } from '../../src/shared/bodyPlan'
 import { defaultView, type MannequinFit } from '../../src/shared/mannequin'
@@ -124,23 +123,7 @@ describe('2-6: library motions can be told apart', () => {
 })
 
 describe('2판 2-1 관절과 부위를 그림에 겹침', () => {
-  const blank = (w: number, h: number): Rgba => ({ width: w, height: h, data: new Uint8Array(w * h * 4) })
   const px = (img: Rgba, x: number, y: number): number[] => [...img.data.subarray((y * img.width + x) * 4, (y * img.width + x) * 4 + 4)]
-
-  it('05 draws each bone as a blue line from its parent joint and the joints as white cells (W66 U20)', () => {
-    const skeleton = {
-      body: 'biped', groundY: 9, height: 9, ik: {}, tips: {}, rest: null,
-      bones: [
-        { id: 'hip', parent: null, pivot: { x: 2, y: 2 }, radius: 1, partId: 'body' },
-        { id: 'knee', parent: 'hip', pivot: { x: 2, y: 6 }, radius: 1, partId: 'leg' }
-      ]
-    } as unknown as RigSkeleton // only the fields drawBones reads
-    const out = drawBones(blank(5, 8), skeleton)
-    expect(px(out, 2, 2)).toEqual([255, 255, 255, 255])
-    expect(px(out, 2, 6)).toEqual([255, 255, 255, 255])
-    expect(px(out, 2, 4)).toEqual([0x7c, 0xc8, 0xff, 255])
-    expect(px(out, 0, 4)[3]).toBe(0)
-  })
 
   it('06 tints the cells each part owns on top, and leaves empty cells empty', () => {
     const dot = (w: number, h: number): Rgba => ({ width: w, height: h, data: new Uint8Array(w * h * 4).fill(255) })

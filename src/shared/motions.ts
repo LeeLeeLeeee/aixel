@@ -636,10 +636,10 @@ export interface MotionAction {
 export const MOTIONS_IPC = {
   actions: 'motions:actions', actionsChanged: 'motions:actions-changed',
   importSources: 'motions:import-sources', importPreview: 'motions:import-preview', importFrames: 'motions:import-frames',
-  list: 'motions:list', open: 'motions:open', create: 'motions:create',
+  list: 'motions:list', open: 'motions:open',
   group: 'motions:group', reviewGroup: 'motions:reviewGroup', confirmGroup: 'motions:confirmGroup',
-  fixPalette: 'motions:fixPalette', keepCut: 'motions:keepCut', plan: 'motions:plan', rebase: 'motions:rebase', keep: 'motions:keep', confirm: 'motions:confirm',
-  pose: 'motions:pose', fromModel: 'motions:from-model', buildPastReview: 'motions:build-past-review',
+  fixPalette: 'motions:fixPalette', keepCut: 'motions:keepCut', rebase: 'motions:rebase', keep: 'motions:keep', confirm: 'motions:confirm',
+  pose: 'motions:pose', buildPastReview: 'motions:build-past-review',
   buildPastReviewProgress: 'motions:build-past-review-progress',
   resumePick: 'motions:resume-pick', discardDraft: 'motions:discard-draft', readRedoDrafts: 'motions:read-redo-drafts', saveRedoDraft: 'motions:save-redo-draft',
   setGoal: 'motions:set-goal', heldArm: 'motions:held-arm', chooseHand: 'motions:choose-hand',
@@ -684,8 +684,6 @@ export interface AixelMotionsApi {
   importFrames(target: AssetTarget, request: import('./motionImport').MotionImportRequest): Promise<string>
   list(target: AssetTarget): Promise<MotionList>
   open(target: StageTarget): Promise<MotionView>
-  create(target: AssetTarget, request: MotionRequest): Promise<MotionView>
-  plan(target: StageTarget, plan: MotionPlan): Promise<MotionView>
   rebase(target: StageTarget): Promise<MotionView>
   keep(target: StageTarget): Promise<MotionView>
   group(target: StageTarget): Promise<MotionGroup>
@@ -696,7 +694,6 @@ export interface AixelMotionsApi {
   /** `reason`: 2판 2-2, why a draft the review said 「아니요」 to is confirmed anyway (saved as the version's note). */
   confirm(target: StageTarget, seenHash: string, leavePictureIssues?: boolean, reason?: string): Promise<MotionView>
   pose(target: AssetTarget, action: import('./motionPose').PoseAction): Promise<import('./motionPose').PoseSession>
-  fromModel(target: AssetTarget, request: ModelMotionRequest): Promise<MotionView>
   /** 「그래도 짓기」 (app screen only): builds the rig cuts past the rejected pose review `runId`. */
   buildPastReview(target: StageTarget, runId: string, seenDraftHash: string | null, skipCutCleanup?: boolean, onProgress?: (phase: string) => void): Promise<MotionView>
   /** M11d-2 리뷰 1 「이어서 짓기」: goes on with the press `name` (its fixed inputs), adding directions whose 08 is new. */

@@ -1,9 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import type { AssetInputChoice } from '../../src/shared/assetInputs'
 import type { RunStartRequest } from '../../src/shared/runs'
-import type { StageTarget } from '../../src/shared/stages'
 import { edgeBlockedPieces, EDGE_ASK_FILE } from '../../src/shared/tileEdgeAsk'
 import { edgeBand, edgeShape, proposedEdge } from '../../src/shared/tileEdgeShape'
 import type { TilesetSettings } from '../../src/shared/tileKinds'
@@ -16,36 +14,16 @@ import { StageStore } from '../../src/core/stage'
 import { appendDesignCandidates, openStage, prepareDesignRun, prepareStageRun } from '../../src/core/stages'
 import { acceptEdgeResult, askEdge, checkEdgeResult, dropEdgeResult, fixEdgeResult, readEdgeAsk, takeAppShape } from '../../src/core/stages/edgePieces'
 import { createKindAsset } from '../../src/core/stages/kinds'
-import { pixelDocument } from '../../src/core/stages/pictures'
-import { tempDir, tempLibrary } from './helpers'
+import { patternMaterial as material, pinMaterial as pin } from '../fixtures/patternMaterial'
+import { stageTarget as target, tempDir, tempLibrary } from './helpers'
 import { requirePrereqs } from '../testPrereqs'
 
 requirePrereqs('python')
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const codex: RunStartRequest['worker'] = { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: null } }
-const target = (asset: AssetHandle, stageId = '01-design'): StageTarget => ({ root: asset.lib.root, assetId: asset.meta.assetId, stageId })
 const SAND = ['#e8c878', '#d0a858']
 const TURF = ['#2c5a50', '#3c7060']
-
-async function material(root: string, name: string, colors: string[], tileSize: number) {
-  const { asset } = await createKindAsset({ root, name, request: name, gameId: null,
-    settings: { kind: 'material', material: { tileSize, view: 'top-down', repeat: 'both', variants: 1 } } })
-  const stage = new StageStore(asset, '05-material')
-  const image = blankImage(tileSize, tileSize)
-  for (let y = 0; y < tileSize; y++) for (let x = 0; x < tileSize; x++) setPixel(image, x, y, colors[(x * 3 + y * 5) % 7 === 0 ? 1 : 0])
-  const document = pixelDocument(tileSize, tileSize, colors, await asset.blobs.put(encodePng(image), 'png'))
-  document.finish = { kind: 'material', route: 'drafts', swatch: null }
-  await stage.replaceDraft(document, 'human', { inputs: [], startedFrom: null }, null)
-  await stage.commitVersion('human')
-  return asset
-}
-
-async function pin(asset: AssetHandle, slot: string): Promise<AssetInputChoice> {
-  const result = (await new StageStore(asset, '05-material').latestVersion())!
-  const { assetId } = asset.meta
-  return { slot, assetId, version: { assetId, stageId: '05-material', version: result.version, hash: result.documentHash } }
-}
 
 async function tileset(tileSize = 16) {
   const lib = await tempLibrary()

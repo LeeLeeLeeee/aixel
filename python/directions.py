@@ -7,7 +7,7 @@ from PIL import Image
 import quality
 from clean import ACCENT_SHARE, inner_doubles, key, neighbours
 from image_ops import N4, N8
-from pixel import ALPHA, darkest, fits, load_rgba, off_palette, outline_gaps
+from pixel import darkest, fits, load_rgba, off_palette, outline_gaps
 from pixel_components import components
 from rig_io import part_name, run_tool, write_json
 from stage import Skips

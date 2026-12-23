@@ -6,10 +6,6 @@ export type DitherPair = readonly [string, string]
 const forward = [[1, 0], [0, 1]] as const
 const orthogonal = [...forward, [-1, 0], [0, -1]] as const
 
-export function ditherPairs(grid: Grid, rect: Rect, palette: readonly string[]): DitherPair[] {
-  return ditherPairEdges(grid, rect, palette).map((entry) => entry.pair)
-}
-
 /** Each pair with the number of cell sides where its two colours touch inside `rect`, most first. */
 export function ditherPairEdges(grid: Grid, rect: Rect, palette: readonly string[]): { pair: DitherPair; edges: number }[] {
   const allowed = new Set(palette)

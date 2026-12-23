@@ -319,15 +319,6 @@ export async function compareCharacterBundle(read: GameCharacterRead, bundleDir:
   return [...await compareBundle(bundleDir, exportJson, read.motions), ...await compareCarried(bundleDir, exportJson, read.build.carried, read.build.assetFields)]
 }
 
-/** Reads the lock file of a make folder, or null when the asset is not managed by aixel. */
-export async function readLock(game: string, name: string): Promise<AixelLock | null> {
-  const path = join(game, 'art', 'make', name, LOCK_FILE)
-  if (!(await exists(path))) return null
-  const raw = asRecord(await readJson(path), LOCK_FILE)
-  if (raw.version !== 1 || raw.managedBy !== 'aixel') throw new Error(`${LOCK_FILE}: 모르는 형식입니다`)
-  return raw as unknown as AixelLock // shape written by migrateRegistered above
-}
-
 export async function findRegisteredDir(game: string, makeDir: string, name: string): Promise<string> {
   for (const record of ['registered-v2.json', 'registered.json']) {
     const path = join(makeDir, record)

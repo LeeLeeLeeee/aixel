@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ditherEdits, ditherPairs } from '../../src/core/methods/pixel/tools/dither'
+import { ditherEdits, ditherPairEdges } from '../../src/core/methods/pixel/tools/dither'
 import { cellAt, type Grid } from '../../src/core/methods/pixel/tools/grid'
 
 const DARK = '#282030'
@@ -18,8 +18,8 @@ describe('two-colour dithering', () => {
     grid.cells[2 * grid.width + 2] = BLUE
     grid.cells[2 * grid.width + 3] = '#ffffff'
     const rect = { x: 1, y: 1, width: 10, height: 8 }
-    expect(ditherPairs(grid, rect, [DARK, LIGHT, BLUE])).toEqual([pair, [DARK, BLUE]])
-    expect(ditherPairs(grid, { x: 5, y: 1, width: 1, height: 8 }, [DARK, LIGHT])).toEqual([])
+    expect(ditherPairEdges(grid, rect, [DARK, LIGHT, BLUE]).map((entry) => entry.pair)).toEqual([pair, [DARK, BLUE]])
+    expect(ditherPairEdges(grid, { x: 5, y: 1, width: 1, height: 8 }, [DARK, LIGHT])).toEqual([])
     const alt = ditherEdits(grid, rect, [DARK, BLUE], 2, 'check')
     expect(alt.length).toBeGreaterThan(0)
     expect(alt.every(({ before, after }) => before !== LIGHT && after !== LIGHT && before !== '#ffffff')).toBe(true)
@@ -54,6 +54,6 @@ describe('two-colour dithering', () => {
     expect(edits.every(({ x, y }) =>
       x < 6 && y > 0 && y < grid.height - 1 && (Math.abs(x - 4) > 1 || Math.abs(y - 5) > 1))).toBe(true)
     const diagonal: Grid = { width: 2, height: 2, cells: [DARK, null, null, LIGHT] }
-    expect(ditherPairs(diagonal, { x: 0, y: 0, width: 2, height: 2 }, pair)).toEqual([])
+    expect(ditherPairEdges(diagonal, { x: 0, y: 0, width: 2, height: 2 }, pair)).toEqual([])
   })
 })

@@ -2,8 +2,6 @@
 import { join } from 'node:path'
 import { writeFile } from 'node:fs/promises'
 import { describe, expect, it } from 'vitest'
-import type { AssetInputChoice } from '../../src/shared/assetInputs'
-import type { StageTarget } from '../../src/shared/stages'
 import type { TilesetSettings } from '../../src/shared/tileKinds'
 import type { AssetHandle } from '../../src/core/asset'
 import { blankImage, decodePng, encodePng, setPixel } from '../../src/core/png'
@@ -12,9 +10,9 @@ import { appendDesignCandidates, openStage } from '../../src/core/stages'
 import { askEdge, readEdgeAsk, restoreEdgeResult, takeAppShape } from '../../src/core/stages/edgePieces'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
-import { tempDir, tempLibrary } from './helpers'
+import { pinMaterial as pin } from '../fixtures/patternMaterial'
+import { stageTarget as target, tempDir, tempLibrary } from './helpers'
 
-const target = (asset: AssetHandle): StageTarget => ({ root: asset.lib.root, assetId: asset.meta.assetId, stageId: '01-design' })
 
 async function material(root: string, name: string, colors: string[]): Promise<AssetHandle> {
   const { asset } = await createKindAsset({ root, name, request: name, gameId: null,
@@ -27,12 +25,6 @@ async function material(root: string, name: string, colors: string[]): Promise<A
   await stage.replaceDraft(document, 'human', { inputs: [], startedFrom: null }, null)
   await stage.commitVersion('human')
   return asset
-}
-
-async function pin(asset: AssetHandle, slot: string): Promise<AssetInputChoice> {
-  const version = (await new StageStore(asset, '05-material').latestVersion())!
-  const { assetId } = asset.meta
-  return { slot, assetId, version: { assetId, stageId: '05-material', version: version.version, hash: version.documentHash } }
 }
 
 /** A 시안 drawn from `from` (as an AI run or a fix adds one). */

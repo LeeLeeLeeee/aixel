@@ -2,11 +2,11 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { openAsset } from '../../src/core/asset'
-import { writeJsonAtomic } from '../../src/core/fsx'
+import { exists, writeJsonAtomic } from '../../src/core/fsx'
 import { sha256 } from '../../src/core/hash'
 import { libraryPaths, listAssetIds, listProfiles, profileState, profileText } from '../../src/core/library'
 import { parseAseprite } from '../../src/core/methods/pixel/aseprite'
-import { migrateRegistered, readLock } from '../../src/core/migrate'
+import { migrateRegistered } from '../../src/core/migrate'
 import { LOCK_FILE, MigrationDeferred } from '../../src/core/migrateShared'
 import { blankImage, decodePng, encodePng, paste, pixelAt, setPixel, type Rgba } from '../../src/core/png'
 import { assetGameState } from '../../src/core/sendToGame'
@@ -15,6 +15,7 @@ import { createCharacter, readCharacterSpec } from '../../src/core/stages/charac
 import { summarizeAssets } from '../../src/core/summary'
 import { tempDir, tempLibrary } from './helpers'
 
+const lockFile = (game: string) => join(game, 'art', 'make', 'hero', LOCK_FILE)
 const fixture = (name: string) => join(__dirname, '..', 'fixtures', 'aseprite', name)
 
 function sheet(frames: Rgba[]): Buffer {
@@ -70,7 +71,7 @@ describe('migrate: one registered character into the library (plan 7)', () => {
       { name: '기준그림', frames: 1, checkedAgainst: ['assets/characters/hero/기준그림.png'] },
       { name: 'walk', frames: 2, checkedAgainst: ['assets/characters/hero/walk.png', 'assets/characters/hero/walk.aseprite'] }
     ])
-    const lock = await readLock(game, 'hero')
+    const lock = JSON.parse(await readFile(lockFile(game), 'utf8'))
     expect(lock).toMatchObject({
       version: 1, managedBy: 'aixel', libraryId: lib.info.libraryId, assetId: result.assetId, name: 'hero',
       registeredDir: 'assets/characters/hero', exportVersion: 1
@@ -119,7 +120,7 @@ describe('migrate: one registered character into the library (plan 7)', () => {
       { motion: 'walk', frame: 2, against: 'assets/characters/hero/walk.aseprite', text: '1칸이 다릅니다' }
     ])
     expect(await listAssetIds(lib)).toEqual([])
-    expect(await readLock(game, 'hero')).toBeNull()
+    expect(await exists(lockFile(game))).toBe(false)
   })
 
   it('pins the library profile on migration and asks which one when there are several', async () => {
@@ -149,7 +150,7 @@ describe('migrate: one registered character into the library (plan 7)', () => {
     await writeJsonAtomic(join(dir, 'asset.json'), layout)
     await expect(migrateRegistered(lib, game, 'hero')).rejects.toThrow('게임 형식(file, columns, frames)과 다릅니다')
     expect(await listAssetIds(lib)).toEqual([])
-    expect(await readLock(game, 'hero')).toBeNull()
+    expect(await exists(lockFile(game))).toBe(false)
   })
 
   it('keeps the times and repeat the game gives, and leaves out what the game leaves out', async () => {
@@ -242,7 +243,7 @@ describe('migrate: one registered character into the library (plan 7)', () => {
     const other = await tempLibrary()
     await expect(migrateRegistered(other, bad.game, 'hero')).rejects.toThrow('묶음에 넣을 수 없는 경로입니다(references/a:b.png)')
     expect(await listAssetIds(other)).toEqual([])
-    expect(await readLock(bad.game, 'hero')).toBeNull()
+    expect(await exists(lockFile(bad.game))).toBe(false)
   })
 
   it('writes no lock when a game picture is saved while the migration runs', async () => {
@@ -259,7 +260,7 @@ describe('migrate: one registered character into the library (plan 7)', () => {
     expect((error as MigrationDeferred).differences).toEqual([
       { motion: 'walk.png', frame: null, against: 'assets/characters/hero/walk.png', text: '이전하는 동안 게임 파일이 바뀌었습니다' }
     ])
-    expect(await readLock(game, 'hero')).toBeNull()
+    expect(await exists(lockFile(game))).toBe(false)
   })
 
   it('defers when a frame time differs from the hand edit', async () => {

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import type { RunStartRequest } from '../../src/shared/runs'
-import type { StageTarget } from '../../src/shared/stages'
 import type { AssetHandle } from '../../src/core/asset'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
@@ -9,7 +8,7 @@ import { acceptPixelStage, appendDesignCandidates, createCharacter, prepareStage
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { previewTileTransform, transformTile } from '../../src/core/stages/tileEdits'
-import { tempDir, tempLibrary } from './helpers'
+import { stageTarget as target, tempDir, tempLibrary } from './helpers'
 import { requirePrereqs } from '../testPrereqs'
 
 requirePrereqs('python')
@@ -17,7 +16,6 @@ requirePrereqs('python')
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const script: RunStartRequest['worker'] = { type: 'app', job: 'script', name: '픽셀 변환' }
 const codex: RunStartRequest['worker'] = { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: null } }
-const target = (asset: AssetHandle, stageId: string): StageTarget => ({ root: asset.lib.root, assetId: asset.meta.assetId, stageId })
 const COLORS = ['#253040', '#49586a', '#9aa5b8']
 
 function opaque(width: number, height: number, paint: (x: number, y: number) => string) {

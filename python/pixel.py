@@ -3,7 +3,8 @@ import numpy as np
 from PIL import Image
 
 from colour.colormath import oklab, rgbs
-from pixel_components import N4, colour_keys, colour_pieces, components
+from image_ops import N4
+from pixel_components import colour_keys, colour_pieces, components
 
 ALPHA = 128
 FIT_TOL = 16

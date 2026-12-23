@@ -21,7 +21,7 @@ import { createKindAsset, readKindRequest } from '../../src/core/stages/kinds'
 import { createMotion, listMotions } from '../../src/core/stages/motions'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import type { TilesetSettings } from '../../src/shared/tileKinds'
-import { DARK, RED, tempDir, tempLibrary } from './helpers'
+import { DARK, RED, stageTarget as target, tempDir, tempLibrary } from './helpers'
 import { requirePrereqs } from '../testPrereqs'
 
 requirePrereqs('python')
@@ -29,7 +29,6 @@ requirePrereqs('python')
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const script: RunStartRequest['worker'] = { type: 'app', job: 'script', name: '픽셀 변환' }
 const codex: RunStartRequest['worker'] = { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: null } }
-const target = (asset: AssetHandle, stageId = '01-design'): StageTarget => ({ root: asset.lib.root, assetId: asset.meta.assetId, stageId })
 const prepare = (target: StageTarget, worker: RunStartRequest['worker'] = script) => prepareStageRun({ target, worker, task: { kind: 'stage' }, seenDraftHash: null }, { pythonPath })
 const times = [100, 120, 80]
 

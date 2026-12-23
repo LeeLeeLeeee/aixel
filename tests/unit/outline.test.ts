@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { blankGrid, editsFor, outlineEdits, withEdits, type Grid, type OutlineOptions } from '../../src/core/methods/pixel/tools'
+import { editsFor, outlineEdits, withEdits, type Grid, type OutlineOptions } from '../../src/core/methods/pixel/tools'
+import { blankGrid } from './helpers'
 
 const INK = '#202020'
 const SHADE = '#808080'

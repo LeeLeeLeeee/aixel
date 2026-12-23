@@ -18,7 +18,7 @@ import { SCENE_STAGES } from '../../src/shared/scene'
 import type { RunStartRequest } from '../../src/shared/runs'
 import { PIXEL_CHARACTER_BASE, type StageTarget, type StageView } from '../../src/shared/stages'
 import { pixelDocument } from '../../src/core/stages/pictures'
-import { DARK, RED, tempDir, tempLibrary } from './helpers'
+import { DARK, draftHash as hash, RED, tempDir, tempLibrary } from './helpers'
 import { requirePrereqs } from '../testPrereqs'
 
 requirePrereqs('python')
@@ -33,10 +33,6 @@ afterEach(() => {
   else process.env.AIXEL_CHECK_TRIAL = trial
 })
 
-const hash = (view: StageView): string => {
-  if (!view.draft) throw new Error('검토할 작업본이 없습니다')
-  return view.draft.documentHash
-}
 const ids = (view: StageView): string[] => (view.checks?.checks ?? []).map(({ id }) => id)
 const row = (view: StageView, id: string) => view.checks?.checks.find((check) => check.id === id)
 

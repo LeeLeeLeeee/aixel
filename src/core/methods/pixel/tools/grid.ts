@@ -31,10 +31,6 @@ export interface Rect {
   height: number
 }
 
-export function blankGrid(width: number, height: number): Grid {
-  return { width, height, cells: new Array<string | null>(width * height).fill(null) }
-}
-
 export function inBounds(grid: Grid, x: number, y: number): boolean {
   return x >= 0 && y >= 0 && x < grid.width && y < grid.height
 }

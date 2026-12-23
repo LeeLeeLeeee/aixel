@@ -6,7 +6,7 @@
 // rejectedEdits?: [{frame, layer, cells, error}] checks the scope errors before the valid edits.
 import { deepStrictEqual, match, strictEqual } from 'node:assert'
 import { spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { appendFile, copyFile, mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -91,7 +91,7 @@ if (codex && codexEvents) {
     await mkdir('out', { recursive: true })
     for (const [i, path] of saved.entries()) await copyFile(path, join('out', `candidate-${i + 1}.png`))
   }
-  if (plan.ignoreTerm) process.on('SIGTERM', () => {})
+  if (plan.ignoreTerm) process.on('SIGTERM', () => { if (plan.termFile) writeFileSync(plan.termFile, '') })
   if (plan.pidFile) await writeFile(plan.pidFile, String(process.pid))
   for (const { delayMs, waitForFile, event, stderr } of codexEvents) {
     while (waitForFile && !existsSync(waitForFile)) await sleep(30)

@@ -18,7 +18,6 @@ import {
   readPartrig,
   readRigFolder,
   resolveCopies,
-  variantForAngle,
   writePartrig,
   writeRigFolder
 } from '../../src/core/methods/pixel/rigFolderIo'
@@ -161,7 +160,6 @@ describe('rig folder converters', () => {
     expect(angleFromVariant('p035_1')).toBe(35.1)
     expect(angleFromVariant('n006_5')).toBe(-6.5)
     expect(angleFromVariant('base')).toBeNull()
-    expect(variantForAngle(-6.5)).toBe('n006_5')
   })
 
   it('reads partrig data with ramps and writes it back for the builder', async () => {

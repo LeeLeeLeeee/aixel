@@ -7,7 +7,7 @@ import { guideColor } from '../../../shared/mannequinModel'
 import { buildGuideCutInput, hiddenGuideSpans } from '../../../shared/partGuides'
 import { decodePng, type Rgba } from '../../png'
 import type { MethodContext } from '../../method'
-import type { PixelDocument, RigPartLayer, RigSkeleton } from './document'
+import type { PixelDocument, RigPartLayer } from './document'
 import type { RunRigSnapshot } from '../../../shared/runs'
 import type { PartGuide } from '../../../shared/stages'
 import type { PoseHiddenPart } from '../../../shared/characterTasks'
@@ -84,33 +84,6 @@ export function tintParts(picture: Rgba, owners: Int32Array, partCount: number):
     const hex = guideColor(owners[i], partCount)
     const rgb = [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16))
     for (let c = 0; c < 3; c++) out.data[i * 4 + c] = Math.round((out.data[i * 4 + c] + rgb[c]) / 2)
-  }
-  return out
-}
-
-// W66 U20: the lines were light and half over the picture, so they went missing on a light picture. They are now the
-// run comparison's colours (`.joint-overlay` in stage.css), drawn whole: blue lines, white joints.
-const BONE: readonly number[] = [0x7c, 0xc8, 0xff]
-const JOINT: readonly number[] = [255, 255, 255]
-
-/** The bones as blue lines from each joint to its parent's, then the joints as white cells. */
-export function drawBones(picture: Rgba, skeleton: RigSkeleton): Rgba {
-  const out = { width: picture.width, height: picture.height, data: new Uint8Array(picture.data) }
-  const at = (x: number, y: number): number => x >= 0 && y >= 0 && x < out.width && y < out.height ? (y * out.width + x) * 4 : -1
-  const pivots = new Map(skeleton.bones.map((bone) => [bone.id, bone.pivot]))
-  for (const bone of skeleton.bones) {
-    const from = bone.parent ? pivots.get(bone.parent) : undefined
-    if (!from) continue
-    const steps = Math.max(Math.abs(bone.pivot.x - from.x), Math.abs(bone.pivot.y - from.y))
-    for (let s = 1; s < steps; s++) {
-      const p = at(Math.round(from.x + (bone.pivot.x - from.x) * s / steps), Math.round(from.y + (bone.pivot.y - from.y) * s / steps))
-      if (p < 0) continue
-      out.data.set([...BONE, 255], p)
-    }
-  }
-  for (const { pivot } of skeleton.bones) {
-    const p = at(Math.round(pivot.x), Math.round(pivot.y))
-    if (p >= 0) out.data.set([...JOINT, 255], p)
   }
   return out
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { claudeArgs, codexArgs, type LaunchSpec } from '../../src/main/runner/launch'
 import { previewFit } from '../../src/shared/mannequinMotion'
-import { draftAgainFor, draftKeys, motionDraftAskProblem, motionDraftPrompt, parseMotionDraft, type MotionDraftAsk } from '../../src/shared/motionDraft'
+import { draftKeys, motionDraftAskProblem, motionDraftPrompt, parseMotionDraft, type MotionDraftAsk } from '../../src/shared/motionDraft'
 import { basisOf } from '../../src/shared/motionTemplates'
 import { libraryCardLine } from '../../src/renderer/stage/pickCards'
 
@@ -88,16 +88,6 @@ describe('W55b AI 초안 검사', () => {
 
   it('짓기에서 PNG 이름으로 못 쓰는 이름은 초안을 받기 전에 막는다', () => {
     for (const name of ['.예행 동작', '가/나', '기준그림', 'a..b']) expect(motionDraftAskProblem({ ...ask, name })).toContain('PNG 파일 이름')
-  })
-
-  it('같은 이름으로 다시 받으면, 사이에 실패한 실행이 있어도 그 이름으로 마지막에 저장한 초안의 다음 판이 된다', () => {
-    const at = '2026-12-11T00:00:00.000Z'
-    const drafts = [
-      { runId: 'r1', libraryId: 'ai-draft-1', version: 2, name: '막기', at },
-      { runId: 'r2', libraryId: 'ai-draft-3', version: 1, name: '구르기', at }
-    ]
-    expect(draftAgainFor(drafts, ' 막기 ')).toBe('ai-draft-1')
-    expect(draftAgainFor(drafts, '찌르기')).toBeUndefined()
   })
 
   it('라이브러리 카드는 AI 초안이라고 적는다', () => {

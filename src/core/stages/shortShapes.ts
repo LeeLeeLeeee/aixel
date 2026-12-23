@@ -14,7 +14,6 @@ import { motionForBody, motionGround } from '../../shared/bodyMotion'
 import type { MannequinFit } from '../../shared/mannequin'
 import type { MotionPlan, ShortGroup, ShortShapeView } from '../../shared/motions'
 import type { RigMotionPlan, RigPose } from '../../shared/rig'
-import type { StageTarget } from '../../shared/stages'
 import type { AssetHandle } from '../asset'
 import { applyValueChange, isValueChange, type Author, type EditChange } from '../edits'
 import { hashJson } from '../hash'
@@ -31,12 +30,12 @@ import { blankImage, decodePng, encodePng, pixelAt, setPixel, type Rgba } from '
 import { documentHash, StageStore } from '../stage'
 import { handConflicts } from './modelMotion'
 import { characterModel } from './modelOffer'
-import { motionContext, readMotion, recordRigMotionChecks, settingsPath, validatePlan, type MotionSettings } from './motions'
+import { readMotion, recordRigMotionChecks, settingsPath, validatePlan, type MotionSettings } from './motions'
 import { pngUrl } from './pictures'
 import { buildRigMotion, MODEL_MOTION_NOTICES, probeRigPlan, rigMotionSkip } from './rigMotion'
 import { isDrawn, readDrawn } from './drawnCuts'
 import { checkMotionCuts } from './motionCheck'
-import { graphLock, readPinned } from './state'
+import { readPinned } from './state'
 import { wordJosa } from '../../shared/korean'
 
 type PythonOptions = { resourceRoot: string; pythonPath?: string }
@@ -358,12 +357,6 @@ export async function attachShortIn(asset: AssetHandle, stage: StageStore<PixelD
   } finally {
     await rm(folder, { recursive: true, force: true })
   }
-}
-
-/** 「모양 붙여 다시 짓기」 from the motion screen. */
-export async function attachShortShapes(target: StageTarget, options: PythonOptions, skipCutCleanup?: boolean): Promise<void> {
-  const { asset, stage } = await motionContext(target)
-  await graphLock(asset, () => attachShortIn(asset, stage, options, { author: 'human', reason: '꺾여서 다시 그릴 부위 모양 붙여 다시 짓기', skipCutCleanup }))
 }
 
 const png = (image: Rgba): string => pngUrl(encodePng(image))

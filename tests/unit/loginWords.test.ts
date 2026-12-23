@@ -2,7 +2,7 @@ import { chmod, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { legacyErrorCode } from '../../src/core/errorCauses'
-import { runPictureReview } from '../../src/main/runner/pictureRun'
+import { pictureRun } from '../../src/main/runner/pictureRun'
 import { runNeedsLogin, type RunView } from '../../src/shared/runs'
 import { tempDir } from './helpers'
 
@@ -31,7 +31,7 @@ it.each([
   await writeFile(join(bin, 'claude'), `#!/bin/sh\n${say}\nexit 1\n`)
   await chmod(join(bin, 'claude'), 0o755)
   vi.stubEnv('PATH', `${bin}:/usr/bin:/bin`)
-  const review = runPictureReview({ tool: 'claude', account: null, model: null, effort: null }, bin, new AbortController().signal, 20)
+  const review = pictureRun({ tool: 'claude', account: null, model: null, effort: null }, bin, { reviewTimeoutSeconds: 20 }, false)
   const error = await review({ prompt: '보기', images: [] }).then(() => null, (e: Error) => e)
   expect(error?.message).toContain('Not logged in')
   expect(runNeedsLogin(failed(error!.message))).toBe(true)

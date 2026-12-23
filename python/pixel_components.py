@@ -1,7 +1,7 @@
 """Connected components and same-colour pieces on the pixel grid."""
 import numpy as np
 
-from image_ops import N4, N8, connected_components
+from image_ops import connected_components
 
 
 def colour_keys(img):

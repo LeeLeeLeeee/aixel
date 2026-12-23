@@ -17,8 +17,8 @@ import * as mannequinModel from '../../src/shared/mannequinModel'
 import { opaqueBox } from '../../src/shared/mannequinHandles'
 import { MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
 import type { RunStartRequest } from '../../src/shared/runs'
-import { PIXEL_CHARACTER_BASE, type StageTarget, type StageView } from '../../src/shared/stages'
-import { tempDir, tempLibrary } from './helpers'
+import { PIXEL_CHARACTER_BASE, type StageTarget } from '../../src/shared/stages'
+import { draftHash as hash, tempDir, tempLibrary } from './helpers'
 import { requirePrereqs } from '../testPrereqs'
 
 requirePrereqs('python')
@@ -45,10 +45,6 @@ function modelPicture(fit: MannequinFit): Rgba {
   return guideImage(fit, fit.rest, 64, 64, { joints: false })
 }
 
-const hash = (view: StageView): string => {
-  if (!view.draft) throw new Error('작업본이 없습니다')
-  return view.draft.documentHash
-}
 
 describe('모형에서 05·06 (M10c)', () => {
   it('옆모습 투영으로 뼈, IK, 끝 칸, 가까운 쪽, 앞뒤 순서를 채운다', () => {

@@ -2,59 +2,37 @@
 import { readdir, readFile, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import type { AssetInputChoice } from '../../src/shared/assetInputs'
 import type { RunStartRequest } from '../../src/shared/runs'
-import type { StageTarget } from '../../src/shared/stages'
 import { EDGE_ASK_FILE, edgeBlockedPieces, edgeShownRun, emptyEdgeAsk } from '../../src/shared/tileEdgeAsk'
 import type { TilesetSettings } from '../../src/shared/tileKinds'
-import type { AssetHandle } from '../../src/core/asset'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { edgeCheckCounts } from '../../src/core/kinds/tileEdgeCheck'
 import { tileFacePixel, tilesetComposed, tilesetIslandPieces, tilesetNeighbourOffset } from '../../src/core/kinds/tileReferences'
 import { readEdgeShape, saveEdgeShape } from '../../src/core/kinds/tileEdgeShape'
 import { readTestMap } from '../../src/core/kinds/tileTestMap'
 import { EDGE_SIDE_DEFAULTS, proposedEdge } from '../../src/shared/tileEdgeShape'
-import { blankImage, decodePng, encodePng, setPixel, type Rgba } from '../../src/core/png'
+import { blankImage, decodePng, setPixel, type Rgba } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { acceptPixelStage, confirmStage, openStage, pickCandidate, prepareStageRun, runPixelStage } from '../../src/core/stages'
 import { acceptEdgeResult, askEdge, checkEdgeResult, readEdgeAsk, readEdgeReceived, takeAppShape } from '../../src/core/stages/edgePieces'
 import { createKindAsset } from '../../src/core/stages/kinds'
-import { body, pixelDocument } from '../../src/core/stages/pictures'
+import { body } from '../../src/core/stages/pictures'
 import { createPalette } from '../../src/core/palette'
-import { tempDir, tempLibrary } from './helpers'
+import { patternMaterial as material, pinMaterial as pin } from '../fixtures/patternMaterial'
+import { stageTarget as target, tempDir, tempLibrary } from './helpers'
 import { requirePrereqs } from '../testPrereqs'
 
 requirePrereqs('python')
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
-const target = (asset: AssetHandle, stageId = '01-design'): StageTarget => ({ root: asset.lib.root, assetId: asset.meta.assetId, stageId })
 const SAND = ['#e8c878', '#d0a858']
 const TURF = ['#2c5a50', '#3c7060']
-
-async function material(root: string, name: string, colors: string[], view: TilesetSettings['view']) {
-  const { asset } = await createKindAsset({ root, name, request: name, gameId: null,
-    settings: { kind: 'material', material: { tileSize: 16, view, repeat: 'both', variants: 1 } } })
-  const stage = new StageStore(asset, '05-material')
-  const image = blankImage(16, 16)
-  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) setPixel(image, x, y, colors[(x * 3 + y * 5) % 7 === 0 ? 1 : 0])
-  const document = pixelDocument(16, 16, colors, await asset.blobs.put(encodePng(image), 'png'))
-  document.finish = { kind: 'material', route: 'drafts', swatch: null }
-  await stage.replaceDraft(document, 'human', { inputs: [], startedFrom: null }, null)
-  await stage.commitVersion('human')
-  return asset
-}
-
-async function pin(asset: AssetHandle, slot: string): Promise<AssetInputChoice> {
-  const result = (await new StageStore(asset, '05-material').latestVersion())!
-  const { assetId } = asset.meta
-  return { slot, assetId, version: { assetId, stageId: '05-material', version: result.version, hash: result.documentHash } }
-}
 
 async function tileset(view: TilesetSettings['view'], lower: 'turf' | 'empty', fixedPalette?: string[]) {
   const lib = await tempLibrary()
   const palette = fixedPalette ? await createPalette(lib, '고정', fixedPalette) : undefined
-  const upper = await material(lib.root, '모래', SAND, view)
-  const down = lower === 'turf' ? await material(lib.root, '풀밭', TURF, view) : null
+  const upper = await material(lib.root, '모래', SAND, 16, view)
+  const down = lower === 'turf' ? await material(lib.root, '풀밭', TURF, 16, view) : null
   const settings: TilesetSettings = { tileSize: 16, view, layout: 16, upper: { source: 'asset', assetId: upper.meta.assetId },
     lower: down ? { source: 'asset', assetId: down.meta.assetId } : { source: 'empty' } }
   const { asset } = await createKindAsset({ root: lib.root, name: '모래섬', request: '모래섬', gameId: null,
@@ -65,8 +43,8 @@ async function tileset(view: TilesetSettings['view'], lower: 'turf' | 'empty', f
 
 it.each(['top-down', 'side', 'quarter'] as const)('%s 경계 모양과 시험 맵을 봐도 위·아래 재질에 합성 PNG를 쓰지 않는다', async (view) => {
   const lib = await tempLibrary()
-  const upper = await material(lib.root, '모래', SAND, view)
-  const lower = await material(lib.root, '풀밭', TURF, view)
+  const upper = await material(lib.root, '모래', SAND, 16, view)
+  const lower = await material(lib.root, '풀밭', TURF, 16, view)
   const sources = [upper, lower]
   // 판에 든 원본과 캔버스에 합성한 PNG가 서로 다르도록 한 칸 옮긴다.
   for (const source of sources) {

@@ -8,7 +8,7 @@ import { openAsset, saveAssetMeta } from '../../src/core/asset'
 import { KeyRing } from '../../src/core/ai/keys'
 import { importPicture } from '../../src/core/importPicture'
 import * as executable from '../../src/main/runner/executable'
-import { runDirect, runPictureReview } from '../../src/main/runner/pictureRun'
+import { pictureRun, runDirect } from '../../src/main/runner/pictureRun'
 import { createRunner } from '../../src/main/runner/runner'
 import { type StageBridge, defaultBridge } from '../../src/main/runner/stageBridge'
 import { DIRECTIONS_STAGE } from '../../src/shared/rig'
@@ -442,7 +442,7 @@ it('uses the picture review deadline for both the runner and agy, and reports a 
   const cwd = await tempDir()
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   try {
-    const review = runPictureReview({ tool: 'agy', account: null, model: null, effort: null }, cwd, new AbortController().signal, 90)
+    const review = pictureRun({ tool: 'agy', account: null, model: null, effort: null }, cwd, { reviewTimeoutSeconds: 90 }, false)
     const result = review({ prompt: '부위 찾기', images: ['base.png', 'sheet.png'] })
     const child = await processAt(0)
     const args = spawned.mock.calls[0][1] as string[]
@@ -463,7 +463,7 @@ it('issue 59: a canceled standalone picture run gets the same stop grace as a st
   const abort = new AbortController()
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   try {
-    const review = runPictureReview({ tool: 'codex', account: null, model: null, effort: null }, await tempDir(), abort.signal, 90)
+    const review = pictureRun({ tool: 'codex', account: null, model: null, effort: null }, await tempDir(), { signal: abort.signal, reviewTimeoutSeconds: 90 }, false)
     const result = review({ prompt: '부위 찾기', images: ['base.png', 'sheet.png'] })
     const child = await processAt(0)
     abort.abort(new Error('취소'))
@@ -481,7 +481,7 @@ it('issue 59: a canceled standalone picture run gets the same stop grace as a st
 
 it('reports a failed region review separately from a timeout', async () => {
   vi.spyOn(executable, 'findTool').mockResolvedValue({ path: FAKE })
-  const review = runPictureReview({ tool: 'codex', account: null, model: null, effort: null }, await tempDir(), new AbortController().signal, 90)
+  const review = pictureRun({ tool: 'codex', account: null, model: null, effort: null }, await tempDir(), { reviewTimeoutSeconds: 90 }, false)
   const result = review({ prompt: '부위 찾기', images: ['base.png', 'sheet.png'] })
   const child = await processAt(0)
   child.end(1)
@@ -493,7 +493,7 @@ it.each([false, true])('distinguishes the Codex review deadline from the reconne
   const cwd = await tempDir()
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   try {
-    const review = runPictureReview({ tool: 'codex', account: null, model: null, effort: null }, cwd, new AbortController().signal, reconnecting ? 90 : 60)
+    const review = pictureRun({ tool: 'codex', account: null, model: null, effort: null }, cwd, { reviewTimeoutSeconds: reconnecting ? 90 : 60 }, false)
     const result = review({ prompt: '부위 찾기', images: ['base.png', 'sheet.png'] })
     const child = await processAt(0)
     if (reconnecting) child.line({ type: 'error', message: 'Reconnecting... waiting for network' })

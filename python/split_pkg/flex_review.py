@@ -9,7 +9,7 @@ from image_ops import dilate, label_components as label, N4
 from rig_io import write_json
 from stage import Skips
 
-from .geometry import differ, half_thickness, joint_points, on_canvas, CRUMB, HIDDEN_PX, LIGHT, segments, sides, stack
+from .geometry import differ, half_thickness, joint_points, on_canvas, CRUMB, HIDDEN_PX, LIGHT, segments, stack
 from .hidden_fill import limit_fill, stub, whole
 from .joints import BONE_ON, joints_image, limb_names
 from .segment import MODEL_REACH, held, model_owner, model_silhouettes, part_bones, grow, line_mask, small_pieces
