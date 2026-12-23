@@ -160,7 +160,7 @@ test('기본 색으로 만든 옛 값 이펙트를 팔레트에 그 색이 없�
     expect(row.issues.filter(({ level }) => level === 'block')).toEqual([])
     expect(row.issues).toContainEqual({ level: 'warn', text: expect.stringContaining('#ffd27a → #ffb46a') })
     await expect(sendEffect(lib, pin, 'ember-miner')).resolves.toEqual({ state: 'sent', exportVersion: 1 })
-    const sent = JSON.parse(await readFile(join(libraryPaths.export(lib.root, pin.assetId), 'effect.json'), 'utf8')) as EffectFile
+    const sent = JSON.parse(await readFile(join(lib.root, 'exports-by-game', 'ember-miner', pin.assetId, 'effect.json'), 'utf8')) as EffectFile
     expect(effectColors(sent).every((color) => game.includes(color))).toBe(true)
     // The confirmed 판 keeps the colours it was made with.
     expect(effectColors((await stage.readVersion(1)).document)).toContain('#ffd27a')
@@ -191,7 +191,7 @@ test('팔레트 없는 게임에 게임 팔레트 색을 쓰는 값 이펙트를
     const [row] = await inspectEffects(lib, [pin], 'attic-windup')
     expect(row.issues).toEqual([{ level: 'warn', text: '검사 기준 게임에 팔레트가 없어 게임 팔레트 색을 실제 색으로 바꿔 보냄 (2번 → #ffcc00)' }])
     await expect(sendEffect(lib, pin, 'attic-windup')).resolves.toEqual({ state: 'sent', exportVersion: 1 })
-    const sent = JSON.parse(await readFile(join(libraryPaths.export(lib.root, pin.assetId), 'effect.json'), 'utf8')) as EffectFile
+    const sent = JSON.parse(await readFile(join(lib.root, 'exports-by-game', 'attic-windup', pin.assetId, 'effect.json'), 'utf8')) as EffectFile
     expect(sent.layers[0].colorRamp).toEqual([{ t: 0, color: '#ffffff' }, { t: 1, color: '#ffcc00' }])
   } finally {
     await rm(temp, { recursive: true, force: true })
@@ -210,7 +210,7 @@ test('팔레트가 한 색인 게임에도 기본 색 값 이펙트를 그 색�
     const [row] = await inspectEffects(lib, [pin], 'one-ink')
     expect(row.issues.filter(({ level }) => level === 'block')).toEqual([])
     await expect(sendEffect(lib, pin, 'one-ink')).resolves.toEqual({ state: 'sent', exportVersion: 1 })
-    const sent = JSON.parse(await readFile(join(libraryPaths.export(lib.root, pin.assetId), 'effect.json'), 'utf8')) as EffectFile
+    const sent = JSON.parse(await readFile(join(lib.root, 'exports-by-game', 'one-ink', pin.assetId, 'effect.json'), 'utf8')) as EffectFile
     expect(effectColors(sent)).toEqual(['#000000'])
   } finally {
     await rm(temp, { recursive: true, force: true })

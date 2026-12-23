@@ -191,7 +191,7 @@ export interface AixelExportApi {
   sendEffect(root: string, entry: EffectSendEntry, gameId: string | null): Promise<EffectSendOutcome>
   gameInfo(target: { root: string; assetId: string }): Promise<{ ok: true; info: AssetGameInfo } | { ok: false; error: string }>
   /** Opens the asset's export folder, or the library's `exports/` without an asset, in the system's file window. */
-  openFolder(target: { root: string; assetId?: string; gameId?: string | null }): Promise<{ ok: true } | { ok: false; error: string }>
+  openFolder(target: { root: string; assetId?: string; gameId?: string | null; effectSet?: boolean }): Promise<{ ok: true } | { ok: false; error: string }>
 }
 
 export const EXPORT_IPC = {
