@@ -180,7 +180,7 @@ export interface WorkspaceSpot {
 export interface WorkspaceCheck {
   id: string
   /** 막힘 stops 받기·확정·보내기; 알림 does not. `unverified`: the app could not tell; folded at the end, not counted. */
-  level: 'block' | 'warn' | 'unverified'
+  level: 'block' | 'warn' | 'size' | 'unverified'
   label: string
   text?: string
   /** 「컷 4 · 2픽셀」. */

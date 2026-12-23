@@ -16,7 +16,7 @@ export function planNoteChecks(checks: readonly PlanCheck[], cuts: readonly AiPl
     const index = cuts.findIndex((cut) => cut.cutId === cutId)
     const unverified = unverifiedFeature(note)
     const check: WorkspaceCheck = {
-      id: `plan-check-${i}`, level: unverified ? 'unverified' : 'warn', label: unverified?.name ?? text, where: `컷 ${index + 1}`,
+      id: `plan-check-${i}`, level: unverified ? 'unverified' : /^(몸 높이 |키 \d+칸)/.test(text) ? 'size' : 'warn', label: unverified?.name ?? text, where: `컷 ${index + 1}`,
       ...((redrawReason || wide) && { fix: true })
     }
     if (index < 0) return check

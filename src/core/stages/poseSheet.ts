@@ -216,6 +216,34 @@ function edgesOf(place: Place, model: PosedModel, cut: number, parts: readonly s
   }
 }
 
+/** The model's body span in each cut, on the same scale as its drawing guide. */
+export function poseHeights(pose: PlanPose, frames: PosedFrame[], canvas: { width: number; height: number }): number[] {
+  const place = posePlacer(pose, frames, canvas)
+  return frames.map(({ model }, cut) => {
+    const parts = model.template.parts.map(({ id }) => id).filter(id => id !== 'head' || !pose.size)
+    const body = edgesOf(place, model, cut, parts)
+    const face = pose.size ? headBounds(head(pose, model, place, cut)) : body
+    const height = Math.round(Math.min(canvas.height, Math.max(body.bottom, face.bottom)) - Math.max(0, Math.min(body.top, face.top)))
+    if (pose.size || height > 24) return height
+    // A thin folded wing or tail can extend past the body in a small guide.
+    const zoom = SHEET_ZOOM / 2
+    const width = canvas.width * zoom
+    const { cells } = partMask(zoomed(place(cut, ''), zoom), model, width, canvas.height * zoom)
+    let top = -1, bottom = -1
+    for (let y = 0; y < canvas.height * zoom; y++) {
+      let run = 0
+      for (let x = 0; x < width; x++) {
+        run = cells[y * width + x] ? run + 1 : 0
+        if (run < 3 * zoom) continue
+        if (top < 0) top = y
+        bottom = y
+        break
+      }
+    }
+    return top < 0 ? height : Math.round((bottom - top + 1) / zoom)
+  })
+}
+
 /** `placed`, kept inside the sheet's cell (W133). */
 export function posePlacer(pose: PlanPose, frames: PosedFrame[], { width, height }: { width: number; height: number }): Place {
   const place = placed(pose, frames)
