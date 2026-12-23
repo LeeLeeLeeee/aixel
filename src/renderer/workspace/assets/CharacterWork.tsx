@@ -1,3 +1,4 @@
+import { MotionImportDialog } from './MotionImportDialog'
 import { initialPoseBase } from '../../../shared/initialPose'
 import { isGameMotionName } from '../../../shared/gameMotionNames'
 import { useGameInfo } from '../../stage/StageScreen'
@@ -177,7 +178,18 @@ function motionIn(list: MotionList, name: string, dir: Direction | null): Motion
  * (「걷기 ▾ · 기준 방향 ▾」), the tasks, the next action, and runs the same commands as the old screens: the task's
  * confirm, 「이 캐릭터에 만들기」 with a 기본 동작, and the old send.
  */
-export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboardTarget, root, assetId, want, onLibrary, onStage, onOld, onInspect, onRecut, onOpenDoc, onWorkPlace, onSendDetails, onModel, onBody, onEditBody }: {
+export function CharacterWork(props: Omit<Parameters<typeof CharacterWorkSurface>[0], 'showMotionImport'>): React.JSX.Element {
+  const [finishImport, setFinishImport] = useState<((stageId: string) => void) | null>(null)
+  return <>
+    <CharacterWorkSurface {...props} showMotionImport={done => setFinishImport(() => done)} />
+    {finishImport && <MotionImportDialog root={props.root} assetId={props.assetId} close={() => setFinishImport(null)} done={stageId => {
+      setFinishImport(null)
+      finishImport(stageId)
+    }} />}
+  </>
+}
+
+function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo, children, keyboardTarget, root, assetId, want, onLibrary, onStage, onOld, onInspect, onRecut, onOpenDoc, onWorkPlace, onSendDetails, onModel, onBody, onEditBody }: {
   root: string
   assetId: string
   want: CharacterWant
@@ -200,6 +212,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
   onRecut: () => void
   /** W87: 「동작 편집기에서 열기」 opens the motion document in the motion editor; `making` comes back with `want`. */
   onOpenDoc: (id: string, making: MotionMaking) => void
+  showMotionImport: (done: (stageId: string) => void) => void
 }): React.JSX.Element {
   const [read, setRead] = useState<Read | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -844,15 +857,19 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
   const canPlan = !!source?.context || poseConfirmed || !!list.pick?.planOnly
   const current = selectedMotion ?? null
   const currentBase = current?.direction ? motionIn(list, current.direction.of, null) : current
-  const directions = list.pick?.directions.length ? list.pick.directions : [{ dir: null, label: '기준 방향' }]
   const shownDir = current?.direction?.dir ?? (place.kind === 'new' ? dir : null)
-  const dirLabel = directions.find((d) => d.dir === shownDir)?.label ?? '기준 방향'
   const going = list.pick?.jobs.find((j) => j.running) ?? null
 
   const job = place.kind === 'new' && going?.name === place.name ? going : null
   const continuing = place.kind === 'new' && place.resume ? job ?? unfinishedJob(list, place.name) : null
   const selectedRun = place.kind === 'new' ? pressRun(continuing ?? job, place.name, shownDir, runs) : undefined
   const pathBase = currentBase ?? (continuing ? motionIn(list, continuing.name, null) : null)
+  const pickDirections = list.pick?.directions.length ? list.pick.directions : [{ dir: null, label: '기준 방향' }]
+  const importedDirections = pathBase?.imported ? list.motions.flatMap(({ direction }) =>
+    direction?.of === pathBase.name && !pickDirections.some((d) => d.dir === direction.dir)
+      ? [{ dir: direction.dir, label: DIRECTION_WORDS[direction.dir] }] : []) : []
+  const directions = [...pickDirections, ...importedDirections]
+  const dirLabel = directions.find((d) => d.dir === shownDir)?.label ?? '기준 방향'
   const pathJob = list.pick?.jobs.find((j) => j.name === pathBase?.name)
   const draftMotion = (current ?? pathBase)?.canDiscard ? current ?? pathBase : null
   const discardDraft = async (): Promise<void> => {
@@ -963,12 +980,23 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
         setPlace({ kind: 'pose' })
       }, disabledWhy: posePrepared || poseStartsFromBlocks ? null : '모형 맞추기 먼저' }
   ]
+  const importCommand: WorkspaceCommand = {
+    id: 'import-frames', label: '동작 가져오기',
+    disabledWhy: busy ?? (list.sourceVersion !== null ? null : '픽셀 손질 먼저'),
+    run: () => showMotionImport(stageId => {
+      setDir(null)
+      setSendOpen(false)
+      setPlace({ kind: 'motion', stageId })
+      void load()
+    })
+  }
   const motionRows: WorkspaceTask[] = [
     ...motions.map((m) => ({ id: m.stageId, label: m.name, status: m.version ? `끝 · ${m.version}판` : motionPictureWords(m),
       current: pathBase?.stageId === m.stageId && !sendOpen, open: () => openMotion(m.stageId) })),
     { id: 'new', label: motions.length ? '새 동작 만들기' : '첫 동작 만들기', status: motions.length ? '' : '지금',
       current: place.kind === 'new' && !pathBase && !sendOpen, open: () => { setSendOpen(false); setPlace({ kind: 'new', name: newNames[0] ?? '걷기' }) },
-      disabledWhy: canPlan ? null : '자세 확정 먼저' }
+      disabledWhy: canPlan ? null : '자세 확정 먼저' },
+    { id: importCommand.id, label: importCommand.label, status: '', open: importCommand.run, disabledWhy: importCommand.disabledWhy }
   ]
   // W82 리뷰: with the send box open only 「보내기」 is the current tab, so a press on the place's own tab closes the box.
   const sendRows: WorkspaceTask[] = [{ id: 'send', label: '게임에 보내기', status: sendOpen ? '지금' : '', current: sendOpen, open: () => !mapped && place.kind === 'stage' ? onSendDetails(false) : setSendOpen(true) }]
@@ -996,6 +1024,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
     try { await window.aixelMotions.stopRebuild({ root, assetId }); await load() } catch (e) { setNote(messageOf(e)) } finally { setBusy(null) }
   })() }
   const motionMenu: WorkspaceCommand[] = [
+    importCommand,
     ...motions.map((m) => ({ id: m.stageId, label: oldNames.has(m.name) && oldBase?.toBuild.includes(m.name) ? `${m.name} · 옛 기준` : m.name,
       on: pathBase?.stageId === m.stageId, run: () => openMotion(m.stageId) })),
     // W87: 옛 동작 고르기의 원본 목록(기본 동작 · 내 동작 · 다른 몸 틀 · 만들다 멈춘 동작)과 잡는 팔.
@@ -1096,7 +1125,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
     return rest
   }
   const motionCurrent = motionRows.some((m) => m.current)
-  const motionOpen = motionRows.find((m) => m.id !== 'new' && !m.disabledWhy) ?? motionRows.at(-1)
+  const motionOpen = motionRows.find((m) => m.id !== 'new' && m.id !== importCommand.id && !m.disabledWhy) ?? motionRows.find((m) => m.id === 'new')
   // W82 I5: 덩어리 탭; while its request runs and its candidate is shown, 관절·부위 is the current tab.
   const blocksStatus = tasks.blocks === 'accepted' ? '끝' : tasks.blocks === 'draft' ? '작업본'
     : jointsPrepared || posePrepared ? '건너뜀' : '남음'
@@ -1207,9 +1236,11 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
     }, goal: { value: goal, set: async (value) => {
       await window.aixelMotions.setGoal({ root, assetId }, value)
       await load()
-    } }, todo: { current, name, keyboardTarget, run, history: runs, running: waiting }, map: map.map((s) => {
+    } }, todo: { current, name, keyboardTarget, run, history: runs, running: waiting }, map: map.flatMap(s => s.id === 'new'
+      ? [s, { ...s, id: importCommand.id, name: importCommand.label, lockedWhy: null }]
+      : [s]).map((s) => {
       const action = actions.get(s.id)
-      const lock = action?.disabledWhy ? s.kind === 'new' ? mapWords.bodyFirst : s.group === 'body' ? standingBody ? mapWords.jointsFirst : mapWords.modelFirst : action.disabledWhy : null
+      const lock = action?.disabledWhy ? s.kind === 'new' && s.id !== importCommand.id ? mapWords.bodyFirst : s.group === 'body' ? standingBody ? mapWords.jointsFirst : mapWords.modelFirst : action.disabledWhy : null
       // 손질은 픽셀 원본을 준비하는 화면도 맡는다. 준비 전에도 그곳에서 시작할 수 있다.
       const held = s.kind === 'touch' ? tasks.stages.find(({ def }) => def.id === '04-touch')?.heldWhy : s.lockedWhy
       const lockedWhy = s.id === current ? null : s.add ? mapWords.absent : lock ?? held ?? (action?.open ? null : mapWords.touchFirst)

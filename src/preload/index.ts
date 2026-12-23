@@ -287,6 +287,8 @@ const motionsApi: AixelMotionsApi = {
     ipcRenderer.on(MOTIONS_IPC.actionsChanged, listener)
     return () => ipcRenderer.removeListener(MOTIONS_IPC.actionsChanged, listener)
   },
+  importSources: (target) => ipcRenderer.invoke(MOTIONS_IPC.importSources, target),
+  importFrames: (target, request) => ipcRenderer.invoke(MOTIONS_IPC.importFrames, target, request),
   list: (target) => ipcRenderer.invoke(MOTIONS_IPC.list, target),
   open: (target) => ipcRenderer.invoke(MOTIONS_IPC.open, target),
   create: (target, request) => ipcRenderer.invoke(MOTIONS_IPC.create, target, request),

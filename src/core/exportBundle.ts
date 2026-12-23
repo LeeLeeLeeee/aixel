@@ -312,12 +312,12 @@ async function selectPixelBundle(asset: AssetHandle, version: VersionFile<unknow
         : settings.model || settings.aiPlan?.pose ? '자세만 정했고 그림이 아직 없습니다.' : '그림이 아직 없습니다.' } })
       continue
     }
-    // A direction motion can go only with both its original motion and the direction drawing in 07.
+    // A direction motion needs its original. Imported cuts carry their own direction art.
     if (of && !names.has(of)) {
       motions.push({ ...item, exclusion: { kind: 'missing-original', reason: `함께 보낼 원동작 「${of}」이 없습니다.` } })
       continue
     }
-    if (dir && !directions?.document.directions?.drawn[dir]) {
+    if (dir && !settings.imported && !directions?.document.directions?.drawn[dir]) {
       motions.push({ ...item, exclusion: { kind: 'missing-direction', reason: '함께 보낼 방향 그림이 없습니다.' } })
       continue
     }
@@ -665,10 +665,10 @@ export interface ExportWritten {
 type RenderContext = Parameters<typeof renderFrame>[1]
 
 /** Render every cut in the motion sheet, then apply the finishing settings. */
-async function motionSheet(asset: AssetHandle, document: PixelDocument, ctx: RenderContext): Promise<Rgba> {
+async function motionSheet(asset: AssetHandle, document: PixelDocument, ctx: RenderContext, imported?: MotionSettings['imported']): Promise<Rgba> {
   const sheet = blankImage(document.width * document.frames.length, document.height)
-  for (const [i, frame] of document.frames.entries()) paste(sheet, await renderFrame(document, ctx, frame.id, PREVIEW_KINDS), i * document.width, 0)
-  return finished(asset, document, sheet, document)
+  for (const [i, frame] of document.frames.entries()) paste(sheet, await renderFrame(document, ctx, frame.id, PREVIEW_KINDS, imported?.smooth), i * document.width, 0, undefined, imported?.smooth)
+  return imported ? sheet : finished(asset, document, sheet, document)
 }
 
 async function renderPixelExport(asset: AssetHandle, selection: Awaited<ReturnType<typeof selectPixelBundle>>, ctx: RenderContext): Promise<MethodExport> {
@@ -679,9 +679,14 @@ async function renderPixelExport(asset: AssetHandle, selection: Awaited<ReturnTy
     const basePicture = rigPicture ?? await renderFrame(doc, ctx, baseId, BODY_KINDS)
     await writeDirections(asset, out, directions.document, basePicture, rigDoc ? rigGroundY(rigDoc) : undefined)
   }
+  const importedDirections = motions.find(({ settings, latest, exclusion }) => latest && !exclusion && settings.imported?.directions)?.settings.imported?.directions
+  if (!out.assetJson.directions && importedDirections) {
+    const { set, base } = importedDirections
+    out.assetJson.directions = { set, base, drawn: [base], flip: {} }
+  }
   for (const { settings, latest, exclusion } of motions) {
     if (!latest || exclusion) continue
-    out.files.push({ path: `${settings.request.name}.png`, bytes: encodePng(await motionSheet(asset, latest.document, ctx)) })
+    out.files.push({ path: `${settings.request.name}.png`, bytes: encodePng(await motionSheet(asset, latest.document, ctx, settings.imported)) })
   }
   return out
 }
@@ -832,7 +837,7 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
       const rigFields = settings.aiPlan?.pose ? await poseHandFields(asset, stage, settings, latest, held ?? asset.meta.heldArm)
         : await exportRigFields(document, cutIds, asset.blobs, held, drawnVersion(settings, document), partNames)
       // The game reads partRig.groundY first; a motion without one takes its plan's or its 모형's ground row.
-      const groundY = await plannedGroundY(asset, settings, latest) ?? (rigFields.partRig ? undefined : await modelGroundY(asset, settings, document, rigDoc))
+      const groundY = settings.imported?.anchor.y ?? await plannedGroundY(asset, settings, latest) ?? (rigFields.partRig ? undefined : await modelGroundY(asset, settings, document, rigDoc))
       layout[name] = {
         ...rigFields,
         ...(groundY !== undefined && { directionGroundY: groundY }),

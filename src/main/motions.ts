@@ -18,6 +18,7 @@ import { knownPartLabel } from '../shared/partNames'
 import type { CharacterGoal } from '../shared/characterTasks'
 import type { HeldArm } from '../shared/heldArm'
 import type { MotionDoc } from '../shared/mannequinMotion'
+import { importMotion, motionImportSources } from '../core/stages/motionImport'
 import { MOTIONS_IPC, type AixelMotionsApi, type ModelMotionChoice, type ModelMotionRequest, type MotionPlan, type MotionRequest, type PickReplan, type PickRequest, type PlanMotionRequest, type StoredRedoDraft } from '../shared/motions'
 import type { Direction } from '../shared/rig'
 import type { RunWorker } from '../shared/runs'
@@ -39,6 +40,8 @@ async function withMotionActions<T>(changed: Promise<T>): Promise<T> {
 }
 
 export function registerMotionsIpc(): void {
+  ipcMain.handle(MOTIONS_IPC.importSources, (_event, target: Parameters<AixelMotionsApi['importSources']>[0]) => motionImportSources(target))
+  ipcMain.handle(MOTIONS_IPC.importFrames, (_event, ...[target, request]: Parameters<AixelMotionsApi['importFrames']>) => withMotionActions(importMotion(target, request)))
   ipcMain.handle(MOTIONS_IPC.actions, (_event, root: string) => motionActions(root))
   ipcMain.handle(MOTIONS_IPC.list, async (_event, target: Omit<StageTarget, 'stageId'>) => {
     const list = await listMotions(target, await python())

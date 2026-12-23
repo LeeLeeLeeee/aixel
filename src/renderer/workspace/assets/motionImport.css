@@ -1,0 +1,21 @@
+.motion-import {
+  width: min(32rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  overflow: auto;
+  padding: 1rem;
+}
+
+.motion-import label { display: block; }
+.motion-import-drop { padding: .75rem; border: 1px dashed currentColor; }
+.motion-import-drop small { display: block; margin-top: .35rem; }
+.motion-import-cuts { max-height: 12rem; overflow: auto; padding-inline-start: 2rem; }
+.motion-import-cuts li { padding: .25rem; cursor: grab; overflow-wrap: anywhere; }
+:is(.motion-import-directions, .motion-import-sources) h3 { margin-block: .65rem .25rem; font-size: inherit; }
+:is(.motion-import-directions, .motion-import-sources) ul { display: flex; flex-wrap: wrap; gap: .5rem; padding: 0; margin: 0; list-style: none; }
+.motion-import-directions li { min-width: 3.5rem; text-align: center; }
+.motion-import-preview { display: block; width: 3.5rem; height: 3.5rem; object-fit: contain; image-rendering: pixelated; }
+.motion-import-sources ul { max-height: 12rem; overflow: auto; }
+.motion-import-sources button { display: flex; align-items: center; gap: .5rem; }
+.motion-import-sources button[aria-pressed=true] { outline: 2px solid currentColor; outline-offset: -2px; }
+.motion-import-smooth { margin-block: .75rem; }
+.motion-import-actions { display: flex; justify-content: end; gap: .5rem; }

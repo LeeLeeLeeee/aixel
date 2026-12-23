@@ -374,9 +374,10 @@ export class EditorSession {
     this.lastTop = historyTop(draft)
     const timeline = doc.frames.length > 1 || MOTION_STAGE.test(this.stage.stageId) || parseLayerPaintStage(this.stage.stageId)?.part === 'cuts'
     const frames: EditorFrame[] = []
+    const preserveAlpha = timeline && MOTION_STAGE.test(this.stage.stageId) && !!(await readMotion(this.stage).catch(() => null))?.imported?.smooth
     const planOrders = rig ? await this.planOrders() : []
     for (const [cut, frame] of doc.frames.entries()) {
-      const cells = gridFromRgba(await renderFrame(doc, this.ctx, frame.id, PREVIEW_KINDS)).cells
+      const cells = gridFromRgba(await renderFrame(doc, this.ctx, frame.id, PREVIEW_KINDS, preserveAlpha)).cells
       const rigLayer = rig ? findRigLayer(doc) : null
       const ids = rigLayer?.parts.map((p) => p.id) ?? []
       const placed = rigLayer?.frames[frame.id] ?? []
@@ -426,7 +427,7 @@ export class EditorSession {
       stateText: latest === null ? '작업본에 저장됨 · 확정 전' : same ? `${latest.version}판 확정 · 작업본과 같음` : `작업본에 저장됨 · ${latest.version}판 뒤로 고친 것 있음`,
       commitWhy: same ? `작업본이 확정한 ${latest?.version}판과 같아 확정할 것이 없습니다` : null,
       compare: latest && versionHasCut
-        ? { label: `확정한 ${latest.version}판`, cells: gridFromRgba(await renderFrame(latest.document, this.ctx, frameId, PREVIEW_KINDS)).cells }
+        ? { label: `확정한 ${latest.version}판`, cells: gridFromRgba(await renderFrame(latest.document, this.ctx, frameId, PREVIEW_KINDS, preserveAlpha)).cells }
         : null,
       rig,
       ...(drawn && { drawn })
