@@ -79,7 +79,10 @@ describe('M33c 묶음 판', () => {
     const setId = await createEffectSet(lib, { template: 'slash', name: '이전 베기' })
     const path = join(effectSetsDir(lib), setId, 'set.json')
     const { createdAt, ...previous } = JSON.parse(await readFile(path, 'utf8')) as EffectSetFile
-    expect(createdAt).toBe(previous.updatedAt)
+    // Two clock readings of one save: the second can be a moment later.
+    const later = Date.parse(previous.updatedAt) - Date.parse(createdAt)
+    expect(later).toBeGreaterThanOrEqual(0)
+    expect(later).toBeLessThan(1000)
     const updatedAt = '2025-05-01T10:00:00.000Z'
     await writeFile(path, JSON.stringify({ ...previous, updatedAt }))
     expect(await listEffectSets(lib)).toMatchObject([{ setId, createdAt: updatedAt, changed: false }])
