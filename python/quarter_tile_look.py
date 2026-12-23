@@ -25,7 +25,7 @@ for part in parts:
 view = Path("view")
 view.mkdir(exist_ok=True)
 background = "#2a2731"
-grid = Image.new("RGBA", (6 * (w + 4), 3 * (h + 4)), background)
+grid = Image.new("RGBA", (6 * (w + 4), ((len(parts) + 5) // 6) * (h + 4)), background)
 for i, part in enumerate(parts):
     picture = pictures.get(part["id"])
     if picture is not None:

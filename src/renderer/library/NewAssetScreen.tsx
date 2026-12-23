@@ -16,7 +16,7 @@ import { EFFECT_LAYERED_START, effectLayeredRequestFor, EffectTemplatePanel, Eff
 import { boardForHeight, type CharacterSize, type LibraryDesign, type RigBody } from '../../shared/stageSetup'
 import { wordRo } from '../../shared/korean'
 import { exitSetClash, type ExitSetRow } from '../../shared/exitSets'
-import { boxWallWords, isBoxWall, joinedTilesetWords, MATERIAL_FINISH_STAGE, tilesetJoinsMaterials, tilesetJoinsShape, type CoverPlan, type TileKindSettings } from '../../shared/tileKinds'
+import { boxWallWords, isBoxWall, joinedTilesetWords, MATERIAL_FINISH_STAGE, tilesetJoinsMaterials, tilesetJoinsShape, tilesetDrawsPack, type CoverPlan, type TileKindSettings } from '../../shared/tileKinds'
 import { offForNewAsset, offSummary } from '../../shared/checkSettings'
 import { RunChoiceFields, RunPopover, saveTool, useRunChoice } from '../common/RunChoice'
 import { RUN_TOOL_LABELS } from '../../shared/runs'
@@ -766,11 +766,11 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const sizeBase = chosen ?? NO_PROFILE_DEFAULTS
   const tile = tileKind(kind) ? buildTile(kind, tileForm, chosen, palette.colors) : null
   const tileset = tile?.settings.kind === 'tileset' ? tile.settings.tileset : null
-  const nativeTileset = !!tileset && (tileset.view !== 'quarter' || tileset.lower.source === 'empty')
-  const aiTileset = nativeTileset && tileset?.lower.source === 'empty'
+  const nativeTileset = !!tileset
+  const aiTileset = !!tileset && tilesetDrawsPack(tileset)
   const shapeStart = !aiTileset && !!tileset && tileset.layout === 16 && tilesetJoinsShape(tileset) && !!tileForm.upperAsset
     && (tileset.lower.source === 'empty' ? tile!.inputs.length === 1 : tile!.inputs.length === 2 && !!tileForm.lowerAsset)
-  const joined = tileset && tileForm.upperAsset && (aiTileset || shapeStart || (tilesetJoinsMaterials(tileset) && tile!.inputs.length === 2 && tileForm.lowerAsset))
+  const joined = tileset && tileForm.upperAsset && ((aiTileset && tilesetJoinsShape(tileset)) || shapeStart || (tilesetJoinsMaterials(tileset) && tile!.inputs.length === 2 && tileForm.lowerAsset))
     ? { upper: tileForm.upperAsset.name, lower: tileForm.lowerAsset && tileset.lower.source !== 'empty' ? tileForm.lowerAsset.name : '빈 곳' } : null
   const joinedWords = joined && tile?.settings.kind === 'tileset' ? joinedTilesetWords(joined.upper, joined.lower, tile.settings.tileset.layout) : null
   // W84 덮개 (가): an upper material described in words over 「빈 곳」 is made as a material first (its design run), and the

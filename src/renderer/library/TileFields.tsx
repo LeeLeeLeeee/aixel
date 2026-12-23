@@ -45,7 +45,11 @@ export const EMPTY_TILE: TileForm = { size: '', view: '', repeat: 'both', varian
 
 export const SIZE_STEPS = [16, 24, 32, 48, 64]
 
-export const defaultSize = (profile: StageDefaults | null) => profile?.tileSize?.width === profile?.tileSize?.height ? profile?.tileSize?.width ?? 16 : 16
+export function defaultSize(profile: StageDefaults | null): number {
+  const tile = profile?.tileSize
+  if (!tile) return 16
+  return tile.width === tile.height || (profile?.camera === 'quarter' && tile.width === tile.height * 2) ? tile.width : 16
+}
 export const wallGameView = (profile: StageDefaults | null): TileView => profile ? profileView(profile) : 'quarter'
 /** 벽과 문틀 벌의 시점. 옆모습 규격이 없어, 다른 종류에서 고른 옆모습은 게임 시점으로 봅니다. */
 export const wallView = (profile: StageDefaults | null, form: Pick<TileForm, 'view'>): TileView => form.view && form.view !== 'side' ? form.view : wallGameView(profile)

@@ -1,6 +1,6 @@
 import { TILE_PACK_BASES } from '../../shared/tilePack'
 import { tilePackRoom } from './tilePack'
-import { quarterPartName, quarterRoom, QUARTER_PARTS } from './quarterTiles'
+import { quarterPartName, quarterRoom, quarterParts } from './quarterTiles'
 /**
  * W82 T3: 바탕과 장식 kept in the material's own folder (`basemap.json`). The four base tiles are the material's own
  * variants (its 마무리 frames: 변형 1 = 메인); this file adds the ratio, the seed, the pinned cells and the decoration
@@ -110,7 +110,7 @@ export async function readBaseMap(root: string, assetId: string): Promise<BaseMa
   if (doc?.finish?.kind === 'tileset') {
     const native = (await readTileRequest(asset))?.settings
     if (native?.kind === 'tileset' && native.tileset.view === 'quarter') {
-      const parts = await Promise.all(QUARTER_PARTS.map(async id => ({
+      const parts = await Promise.all(quarterParts(native.tileset).map(async id => ({
         id, name: quarterPartName(id), bytes: await framePng(asset, doc, id)
       })))
       const images = new Map(parts.map(({ id, bytes }) => [id, decodePng(bytes)]))

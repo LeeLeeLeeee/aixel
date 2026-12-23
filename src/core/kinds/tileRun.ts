@@ -273,6 +273,9 @@ export async function prepareTileRun(asset: AssetHandle, input: TileRunInput): P
       if (input.mode === 'tileset-motion') {
         const { motion } = input
         args.motion = motion
+        if (asset.meta.nativeTiles && input.settings.tileset.view === 'quarter' && input.settings.tileset.lower.source !== 'empty') {
+          args.nativeQuarterMask = true
+        }
         if (motion.pattern) pictures['motion-pattern.png'] = await asset.blobs.get(motion.pattern)
         if (motion.mask) pictures['motion-mask.png'] = await asset.blobs.get(motion.mask)
       } else if (input.transforms?.length) args.transforms = input.transforms

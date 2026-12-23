@@ -3,7 +3,8 @@ import { execFileSync } from 'node:child_process'
 import { mkdir, readFile, readdir, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import rules from '../../resources/rules/tilesetRules.json'
-import { tilesetComposed } from '../../src/core/kinds/tileReferences'
+import { quarterMask, quarterParts } from '../../src/core/kinds/quarterTiles'
+import { tileClasses, tilesetComposed } from '../../src/core/kinds/tileReferences'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { assetPaths, openAsset } from '../../src/core/asset'
 import { gameExportDir } from '../../src/core/gameExport'
@@ -423,7 +424,7 @@ test('E03 · 타일셋의 두 시작 방식, 47번째 조각과 쿼터뷰 움직
   let app: Awaited<ReturnType<typeof workspace>> | undefined
   try {
     const { root } = fixture.library
-    for (const [n, name] of ['풀밭', '샘물'].entries()) {
+    const materials = await Promise.all(['풀밭', '샘물'].map(async (name, n) => {
       const { asset } = await createKindAsset({ root, name, request: name, gameId: null,
         settings: { kind: 'material', material: { tileSize: 16, view: 'top-down', repeat: 'both', variants: 1 } } })
       const image = blankImage(16, 16)
@@ -432,8 +433,13 @@ test('E03 · 타일셋의 두 시작 방식, 47번째 조각과 쿼터뷰 움직
       doc.finish = { kind: 'material', route: 'drafts', swatch: null }
       const stage = new StageStore<PixelDocument>(asset, '05-material')
       await stage.createDraft(doc, 'human')
-      await stage.commitVersion('human')
-    }
+      return { assetId: asset.meta.assetId, version: versionRef(asset, await stage.commitVersion('human')) }
+    }))
+    // Reopen a saved legacy quarter-view request. New quarter-view assets are tested below.
+    await createKindAsset({ root, name: '합성 샘터', request: '풀밭과 샘물 경계', gameId: null,
+      settings: { kind: 'tileset', tileset: { tileSize: 16, view: 'quarter', layout: 47,
+        upper: { source: 'asset', assetId: materials[0].assetId }, lower: { source: 'asset', assetId: materials[1].assetId } } },
+      assetInputs: materials.map((material, i) => ({ ...material, slot: i === 0 ? 'upper' : 'lower' })) })
     const words: TilesetSettings = { tileSize: 16, view: 'top-down', layout: 16,
       upper: { source: 'words', description: '풀' }, lower: { source: 'words', description: '물' } }
     const { asset: wordsAsset } = await createKindAsset({ root, name: '글로 만드는 섬', request: '풀밭에 둘러싸인 샘물', gameId: null,
@@ -454,19 +460,7 @@ test('E03 · 타일셋의 두 시작 방식, 47번째 조각과 쿼터뷰 움직
     await expect(page.locator('.ws-state')).toHaveText('확정함')
     expect(await new StageStore<PixelDocument>(wordsAsset, '01-design').latestVersion()).toMatchObject({ version: 1 })
     await page.getByRole('button', { name: '라이브러리', exact: true }).click()
-    await openNewAsset(page)
-    await button(page, '타일셋').click()
-    await openPart(page, 'tile')
-    await page.locator('.new-stage-panel').getByRole('button', { name: /16px$/ }).click()
-    await openPart(page, 'view')
-    await page.locator('.new-stage-panel').getByRole('button', { name: /^쿼터뷰/ }).click()
-    await pickIn(page, 'layout', '47장 · 여덟 이웃')
-    await openPart(page, 'upper')
-    await page.getByLabel('위 재질', { exact: true }).selectOption({ label: '풀밭 · 1판' })
-    await openPart(page, 'lower')
-    await page.getByLabel('아래 재질', { exact: true }).selectOption({ label: '샘물 · 1판' })
-    await page.locator('#new-name').fill('합성 샘터')
-    await page.getByRole('button', { name: /^에셋 만들기/ }).click()
+    await button(page, '합성 샘터').click()
     await expect(page.getByLabel('합성 견본 방')).toBeVisible()
     await page.getByRole('button', { name: /^경계 보정/ }).click()
     await expect(page.getByRole('img', { name: '경계 보정 전' })).toBeVisible()
@@ -1075,6 +1069,106 @@ for (const { label, layout, motion, lower } of [
     await fixture.dispose()
   }
 })
+
+for (const { layout, motion } of [{ layout: 16, motion: false }, { layout: 47, motion: true }] as const) {
+  test(`W180 · 쿼터뷰 두 재질 ${layout}장${motion ? '과 물' : ''}을 다른 게임에 보내기`, async () => {
+    test.skip(!process.env.AIXEL_TEST_PYTHON, '타일과 움직임 굽기에 Python이 필요합니다')
+    registerBuiltinMethods()
+    const fixture = await prepareTaskFixture('쿼터뷰 AI 타일셋')
+    let app: Awaited<ReturnType<typeof workspace>> | undefined
+    try {
+      const { root } = fixture.library
+      const upper = ['#385330', '#4b6935', '#698741']
+      const lower = motion ? ['#294e68', '#3c7688', '#73a6a8'] : ['#734e39', '#9b7150', '#bb905f']
+      const palette = [...upper, ...lower]
+      const lowerName = motion ? '샘물' : '흙길'
+      for (const gameId of ['original', 'recipient']) {
+        await writeJsonAtomic(join(libraryPaths.profiles(root), `${gameId}.json`), {
+          schemaVersion: 1, gameId, name: gameId, version: 1, view: 'top', camera: 'quarter',
+          tileSize: { width: 32, height: 16 }, palette, style: null,
+          referenceHeight: null, characters: [], items: []
+        })
+      }
+      for (const [name, ramp] of [['풀밭', upper], [lowerName, lower]] as const) {
+        const { asset } = await createKindAsset({ root, name, request: name, gameId: 'original',
+          settings: { kind: 'material', material: { tileSize: 32, view: 'quarter', repeat: 'both', variants: 1 } } })
+        const image = blankImage(32, 32)
+        for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) setPixel(image, x, y, ramp[(x + y) % 3])
+        const stage = new StageStore<PixelDocument>(asset, '05-material')
+        await stage.createDraft({ ...pixelDocument(32, 32, palette, await asset.blobs.put(encodePng(image), 'png')),
+          finish: { kind: 'material', route: 'drafts', swatch: null } }, 'human')
+        await stage.commitVersion('human')
+      }
+      const settings: TilesetSettings = { view: 'quarter', tileSize: 32, layout,
+        upper: { source: 'words', description: '풀밭' }, lower: { source: 'words', description: lowerName } }
+      const tilePackFiles: Record<string, string> = {}
+      for (const id of quarterParts(settings)) {
+        const tile = blankImage(32, 16)
+        for (const [i, kind] of tileClasses(settings, quarterMask(settings, id)).entries()) {
+          if (!kind) continue
+          const x = i % 32, y = Math.floor(i / 32)
+          const variant = Number(id.match(/^(?:base|lower)-([1-4])$/)?.[1] ?? 1)
+          const ink = ((x - (12 + variant * 2)) ** 2 + (y - 8) ** 2 < 12) ? (y % 3) : 1
+          setPixel(tile, x, y, (kind === 1 ? upper : lower)[ink])
+        }
+        const file = join(dirname(root), `${id}.png`)
+        await writeFile(file, encodePng(tile))
+        tilePackFiles[`${id}.png`] = file
+      }
+      const fake = await prepareFakeAi(dirname(root))
+      await fake.setPlan({ tilePackFiles })
+      app = await workspace(fixture, fake.env)
+      const page = await app.firstWindow()
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await openNewAsset(page)
+      await page.locator('#new-profile').selectOption('original')
+      await button(page, '타일셋').click()
+      await openPart(page, 'upper')
+      await button(page, '풀밭').click()
+      await openPart(page, 'lower')
+      await button(page, lowerName).click()
+      if (layout === 47) await pickIn(page, 'layout', '47장 · 여덟 이웃')
+      if (motion) await button(page, '흐르는 물').click()
+      await page.locator('#new-name').fill(`마름모 ${layout}장`)
+      await page.getByRole('button', { name: /^에셋 만들기/ }).click()
+      await page.getByRole('combobox', { name: '실행할 AI' }).selectOption('codex')
+      await button(page, '타일 한 벌 그리기').click()
+      await expect(page.getByRole('img', { name: '타일을 칠한 방 조각' })).toBeVisible({ timeout: 30_000 })
+      await button(page, '마무리에서 확인').click()
+      await page.getByRole('button', { name: /^1판으로 확정/ }).click()
+      if (motion) {
+        await button(page, '다음 단계로').click()
+        await expect(currentStage(page)).toContainText('움직임')
+        await button(page, '실행').click()
+        await button(page, '받기').click({ timeout: 30_000 })
+        await page.getByRole('button', { name: /^1판으로 확정/ }).click()
+      }
+      const next = page.locator('button.ws-next')
+      await expect(next).toHaveText('게임에 보내기')
+      await page.getByRole('combobox', { name: '받는 게임' }).selectOption('recipient')
+      await next.click()
+      await expect(page.getByRole('status').filter({ hasText: '보냈습니다.' })).toBeVisible()
+      const assets = await Promise.all((await listAssetIds(fixture.library)).map(id => openAsset(fixture.library, id)))
+      const made = assets.find(asset => asset.meta.kind === 'tileset')!
+      expect(made.meta.nativeTiles).toBe(true)
+      const folder = gameExportDir(root, made.meta.assetId, 'recipient')
+      const sent = JSON.parse(await readFile(join(folder, 'tileset.json'), 'utf8'))
+      expect(sent).toMatchObject({ layout, tileWidth: 32, tileHeight: 16 })
+      expect(sent.tiles).toHaveLength(layout)
+      expect(decodePng(await readFile(join(folder, 'lower.png')))).toMatchObject({ width: 32, height: 16 })
+      await expect(readFile(join(gameExportDir(root, made.meta.assetId, 'original'), 'tileset.json'))).rejects.toMatchObject({ code: 'ENOENT' })
+      if (motion) {
+        const cuts = decodePng(await readFile(join(folder, 'motion', 'tiles.png')))
+        expect(sent.motion).toMatchObject({ cuts: 8, side: 'lower' })
+        const cutBytes = cuts.width * cuts.height * 4 / 8
+        expect(Buffer.from(cuts.data.subarray(0, cutBytes)).equals(cuts.data.subarray(cutBytes, cutBytes * 2))).toBe(false)
+      }
+    } finally {
+      await app?.close()
+      await fixture.dispose()
+    }
+  })
+}
 
 // The source is independent of the production reference drawing. Each role carries a
 // different off-center pixel so swapped pieces and incorrect mirroring are visible.

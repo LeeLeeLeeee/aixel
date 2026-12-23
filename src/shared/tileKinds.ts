@@ -590,6 +590,10 @@ export function tilesetJoinsMaterials(tileset: Pick<TilesetSettings, 'upper' | '
   return tileset.upper.source === 'asset' && tileset.lower.source === 'asset'
 }
 
+export function tilesetDrawsPack(tileset: Pick<TilesetSettings, 'view' | 'lower'>): boolean {
+  return tileset.lower.source === 'empty' || tileset.view === 'quarter'
+}
+
 /**
  * W83 E2: the app can paint the island by a 경계 모양: the upper side a confirmed material and the lower one too, or
  * 「빈 곳」 (clear, with the side view's 위·아래·옆 장식).

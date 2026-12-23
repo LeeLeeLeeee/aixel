@@ -79,7 +79,7 @@ import { assertCleanupPlan, cleanupReviewStart, judgeCleanup, parseCleanupGeomet
 import { drawsWithCode, lookCommand } from './drawCode'
 import { CARRIED_REFERENCE_LAYERS, DIRECT_MATERIAL } from '../kinds/tileFolder'
 import { commandText, prepareBoxSwatch, verifyBoxSwatches, verifyDirectMaterial } from './tilePackRun'
-import { QUARTER_PARTS } from '../kinds/quarterTiles'
+import { quarterParts } from '../kinds/quarterTiles'
 import { TILE_PACK_ALL_PARTS } from '../../shared/tilePack'
 import { MATERIAL_FINISH_STAGE } from '../../shared/tileKinds'
 
@@ -214,7 +214,7 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
     if (!drawsWithCode(request.worker) || request.worker.type !== 'cli') throw new Error('타일 한 벌은 Codex 또는 Claude로 그려 주세요.')
     const requestSettings = ctx.def.kindPanel === 'tileset' ? (await readTileRequest(ctx.asset))?.settings : null
     const quarter = requestSettings?.kind === 'tileset' && requestSettings.tileset.view === 'quarter' ? requestSettings.tileset : undefined
-    const partIds = quarter ? QUARTER_PARTS : TILE_PACK_ALL_PARTS.map(({ id }) => id)
+    const partIds = quarter ? quarterParts(quarter) : TILE_PACK_ALL_PARTS.map(({ id }) => id)
     const parts = typeof part === 'string' ? [part] : part
     if (parts !== null && (!Array.isArray(parts) || !parts.length || new Set(parts).size !== parts.length ||
       parts.some(selected => !partIds.some(id => id === selected)))) {

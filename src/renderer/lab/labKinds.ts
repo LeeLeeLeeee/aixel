@@ -1,9 +1,9 @@
 import type { AssetOutputChoice } from '../../shared/assetInputs'
 import { EXIT_STATES, exitSidesOf, ITEM_SIZES } from '../../shared/kinds'
-import { BOX_WALL_VARIANTS, boxWallWords, defaultTopWallCapHeight, isBoxWall, joinedTilesetWords, tilesetJoinsShape, type TilesetSettings, type WallSettings } from '../../shared/tileKinds'
+import { BOX_WALL_VARIANTS, boxWallWords, defaultTopWallCapHeight, isBoxWall, joinedTilesetWords, tilesetDrawsPack, tilesetJoinsShape, type TilesetSettings, type WallSettings } from '../../shared/tileKinds'
 import type { LabKindEffect, LabKindSettings } from '../../shared/optionLab'
 import { EMPTY_KIND_FORM, kindSettings, RANGE_NAMES, VIEW_NAMES, type KindForm } from '../library/KindFields'
-import { AI_TILE_MATERIAL_NOTE, COVER_MATERIAL_NOTE, coverFirst, coverMaterialSettings, JOIN_MATERIAL_NOTE, missingJoinMaterial } from '../library/coverFirst'
+import { AI_TILE_MATERIAL_NOTE, coverFirst, coverMaterialSettings, JOIN_MATERIAL_NOTE, missingJoinMaterial } from '../library/coverFirst'
 import { buildTile, EMPTY_TILE, SIZE_STEPS, VIEWS } from '../library/TileFields'
 import { commonOptions, named, option, type LabCommon, type LabLibrary, type LabOption } from './labOptions'
 
@@ -160,16 +160,15 @@ function tilesetLab(library: LabKindLibrary, common: LabCommon): KindLabSpec<Lab
       const { settings, why, inputs } = readTile(library, 'tileset', form)
       const tileset = tilesetOf(form)
       const cover = coverFirst(tileset)
-      const native = tileset.view !== 'quarter' || tileset.lower.source === 'empty'
-      if (cover) return { sent: sentOf(form, cover.upper.description, coverMaterialSettings(cover)), why, note: native ? AI_TILE_MATERIAL_NOTE : COVER_MATERIAL_NOTE }
+      if (cover) return { sent: sentOf(form, cover.upper.description, coverMaterialSettings(cover)), why, note: AI_TILE_MATERIAL_NOTE }
       const missingSide = missingJoinMaterial(tileset)
       const missing = missingSide ? tileset[missingSide] : null
       if (missing?.source === 'words') return { sent: sentOf(form, missing.description, coverMaterialSettings(tileset)), why, note: JOIN_MATERIAL_NOTE }
       const appStart = tilesetJoinsShape(tileset)
       const joined = appStart ? joinedTilesetWords(form.upperAsset?.name ?? '', covers(form) ? '빈 곳' : form.lowerAsset?.name ?? '', tileset.layout).request : ''
       return {
-        sent: { ...sentOf(form, words.trim() || joined, settings), assetInputs: inputs, appStart, ...(native && { nativeTiles: true as const }) }, why: why ?? (words.trim() || joined ? null : '요청 글 필요'),
-        ...(appStart && covers(form) && { note: native ? 'AI 타일에서 한 벌을 그립니다.' : '맵 칠하기에서 경계를 만듭니다.' })
+        sent: { ...sentOf(form, words.trim() || joined, settings), assetInputs: inputs, appStart, nativeTiles: true }, why: why ?? (words.trim() || joined ? null : '요청 글 필요'),
+        ...(appStart && tilesetDrawsPack(tileset) && { note: 'AI 타일에서 한 벌을 그립니다.' })
       }
     },
     used: { palette: '픽셀화할 때 색으로 씁니다.', layout: '재질을 확정한 뒤 타일셋에 적용합니다.', motion: '재질을 확정한 뒤 타일셋에 적용합니다.' }

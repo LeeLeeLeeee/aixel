@@ -2089,7 +2089,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     : cleanupReview && !cleanupReview.ai.requested ? 'AI 판단 안 함' : null
 
   if (tileWorkspaceOn && !p.classic) {
-    const nativeTileset = kind === 'tileset' && p.graph.exportStage === MATERIAL_FINISH_STAGE
+    const nativeTileset = kind === 'tileset' && stages.some(({ def }) => def.id === MATERIAL_FINISH_STAGE)
     const tileMotion = stage.kindPanel?.tileMotion
     // W84 덮개 (가): a material made first for a cover described in words (`coverFirst.ts`).
     const coverPlan = stage.coverPlan === null ? coverPlanOf(root, assetId) : stage.coverPlan
@@ -2144,7 +2144,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       disabledWhy: p.busy || review.reading || !result ? '결과 읽는 중' : blocks.length ? '막힌 칸을 먼저 고쳐 주세요.' : picksMissing ? '겹친 칸을 골라 주세요.' : null }
     else if (gridFailure) command = { id: 'rerun', label: '다시 요청', run: retryGrid, disabledWhy: gridRetryWhy }
     else if (designFailed && designStage && !stage.draft && stage.state !== 'confirmed') command = { id: 'other-design', label: '다른 시안 고르기', run: () => p.onStage(designStage.def.id) }
-    else if (first && !nativeTileset) command = { id: 'run', label: stage.def.candidates ? '시안 받기' : '실행', disabledWhy: sendWhy,
+    else if (first && (!nativeTileset || stage.def.id !== MATERIAL_FINISH_STAGE)) command = { id: 'run', label: stage.def.candidates ? '시안 받기' : '실행', disabledWhy: sendWhy,
       run: () => void (stage.restartPending ? send({ kind: 'redo', redo: { kind: 'restart', reason: null } }) : send()) }
     else if (!isLatest && stage.draft && stage.state !== 'upstream-changed') command = { id: 'confirm', label: confirmLabel(stage, next), run: () => void confirm(),
       disabledWhy: p.busy ? '처리하는 중' : stage.confirmWhy ?? (stage.confirmReason && !confirmReason.trim() ? '확정 까닭 필요' : null) }
@@ -2152,7 +2152,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       id: 'make-cover', label: coverPlan.journey === 'ai-tile' ? 'AI 타일 만들기' : coverPlan.journey === 'join-materials' ? (typeof coverPlan.join?.other === 'string' ? '다음 재질 만들기' : '두 재질 합치기') : '덮개 타일셋 만들기', disabledWhy: p.busy ? '처리하는 중' : null,
       run: () => void once(async () => {
         const made = await makeCover(root, assetId, coverPlan, !stage.coverPlan)
-        if (made.ok) p.onOpenAsset?.({ assetId: made.assetId, stageId: coverPlan.journey === 'ai-tile' ? MATERIAL_FINISH_STAGE : '01-design', note: made.note })
+        if (made.ok) p.onOpenAsset?.({ assetId: made.assetId, stageId: made.stageId, note: made.note })
         else p.setMessage(made.error)
       })
     }

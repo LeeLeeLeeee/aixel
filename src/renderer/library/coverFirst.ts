@@ -1,4 +1,4 @@
-import { joinedTilesetWords, type CoverPlan, type TileKindSettings, type TilesetSettings } from '../../shared/tileKinds'
+import { joinedTilesetWords, tilesetDrawsPack, MATERIAL_FINISH_STAGE, type CoverPlan, type TileKindSettings, type TilesetSettings } from '../../shared/tileKinds'
 import { openTilesetStart } from '../workspace/tileTabs'
 import { nameFromRequest } from '../stage/words'
 
@@ -38,7 +38,7 @@ export function coverFirst(tileset: TilesetSettings | null): (TilesetSettings & 
 }
 
 export function missingJoinMaterial(tileset: TilesetSettings | null): 'upper' | 'lower' | null {
-  if (!tileset || tileset.view === 'quarter' || tileset.lower.source === 'empty') return null
+  if (!tileset || tileset.lower.source === 'empty') return null
   if (tileset.upper.source === 'words') return 'upper'
   return tileset.lower.source === 'words' ? 'lower' : null
 }
@@ -58,7 +58,7 @@ export function coverMaterialSettings(tileset: Pick<TilesetSettings, 'tileSize' 
 }
 
 /** The cover from the material's confirmed 마무리; it opens on 맵 칠하기 (or 경계 모양) like a cover made on the form. */
-export async function makeCover(root: string, materialId: string, plan: CoverPlan, legacy: boolean): Promise<{ ok: true; assetId: string; note?: string } | { ok: false; error: string }> {
+export async function makeCover(root: string, materialId: string, plan: CoverPlan, legacy: boolean): Promise<{ ok: true; assetId: string; stageId: string; note?: string } | { ok: false; error: string }> {
   const listed = await window.aixelStageSetup.listAssetOutputs(root)
   if (!listed.ok) return { ok: false, error: listed.error }
   const material = listed.outputs.find(({ assetId }) => assetId === materialId)
@@ -79,7 +79,7 @@ export async function makeCover(root: string, materialId: string, plan: CoverPla
       coverPlan: { ...plan, join: { side: otherSide, other: pin } },
       coverFrom: { materialId, plan }
     })
-    return made.ok ? { ...made, note: '다음 재질의 시안을 받고 마무리를 확정하면 타일셋을 만들 수 있습니다.' } : made
+    return made.ok ? { ...made, stageId: '01-design', note: '다음 재질의 시안을 받고 마무리를 확정하면 타일셋을 만들 수 있습니다.' } : made
   }
   const other = join?.other
   const current = { source: 'asset' as const, assetId: materialId }
@@ -98,6 +98,7 @@ export async function makeCover(root: string, materialId: string, plan: CoverPla
   })
   if (!made.ok) return made
   if (legacy) forgetCoverPlan(root, materialId)
-  if (plan.journey !== 'ai-tile') openTilesetStart(root, made.assetId, tileset)
-  return made
+  const pack = plan.journey !== undefined && tilesetDrawsPack(tileset)
+  if (!pack) openTilesetStart(root, made.assetId, tileset)
+  return { ...made, stageId: pack ? MATERIAL_FINISH_STAGE : '01-design' }
 }
