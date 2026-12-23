@@ -18,7 +18,8 @@ type Side = 'upper' | 'lower'
 const SIDE_WORDS: Record<Side, readonly [label: string, holder: string]> = { upper: ['위 재질', '예: 잔디'], lower: ['아래 재질', '예: 물'] }
 
 /** 새 타일셋: 견본 밭의 위와 아래에 재질을 놓고, 조각 판의 모서리로 16장과 47장을 정합니다. */
-export function TilesetStage({ value, onChange, sel, onSel, busy, game, profiles, outputs, children }: {
+export function TilesetStage({ value, onChange, sel, onSel, busy, game, profiles, outputs, native, children }: {
+  native?: boolean
   value: TileForm
   onChange: (value: TileForm) => void
   sel: string | null
@@ -32,7 +33,7 @@ export function TilesetStage({ value, onChange, sel, onSel, busy, game, profiles
   const pickOf = (form: TileForm) => ({ picked: form.view, game: profileView(game), hasGame: game !== null })
   const viewpoint = viewpointScene<TileForm>({ pickOf, put: (form, view) => ({ ...form, view }) })
   const viewOf = (form: TileForm) => viewNow(pickOf(form))
-  const isEmpty = (form: TileForm): boolean => lowerModeOf(form, viewOf(form)) === 'empty'
+  const isEmpty = (form: TileForm): boolean => native || lowerModeOf(form, viewOf(form)) === 'empty'
   const scaleOf = (look: Look<TileForm>): number => look.free?.k ?? scaleFor(viewpoint.turnOf(look), FIELD, sizeOf(look.value, game), game, 600, look.H - 210)
   const place = (look: Look<TileForm>) => {
     const m = groundMatrix(viewpoint.turnOf(look)), k = scaleOf(look), unit = k * sizeOf(look.value, game)
@@ -54,7 +55,7 @@ export function TilesetStage({ value, onChange, sel, onSel, busy, game, profiles
 
   const scene: Scene<TileForm> = {
     draw(look) {
-      const { value: form, free, drag, over, W, H } = look, { k, at } = place(look), empty = isEmpty(form), n = sizeOf(form, game), layout = layoutOf(form, viewOf(form))
+      const { value: form, free, drag, over, W, H } = look, { k, at } = place(look), empty = isEmpty(form), n = sizeOf(form, game), layout = native ? 16 : layoutOf(form, viewOf(form))
       const { left, top, bottom } = boundsOf(cellAt(at, 0, 0, 5, 5)), [sx, sy] = sheet(W, H), columns = layout === 47 ? 7 : 4, corner = at(5, 5), upper = form.upperAsset, lower = empty ? null : form.lowerAsset
       const wide = free?.wide ?? columns, chipX = Math.max(90, left - 84)
       const lines = [1, 2, 3, 4].map((i) => `M${at(i, 0).join(' ')}L${at(i, 5).join(' ')}M${at(0, i).join(' ')}L${at(5, i).join(' ')}`).join('')
@@ -69,10 +70,10 @@ export function TilesetStage({ value, onChange, sel, onSel, busy, game, profiles
           <rect className="new-clear" data-d="turn" x={0} y={0} width={W} height={H} />
           <Person camera={viewOf(form)} x={left - 60} foot={bottom} k={k} height={heightOf(game)} />
           <Tag x={left - 60} y={bottom + 18} text={`기준 키 ${heightOf(game)}px`} />
-          <g data-zone="lower"><Part id="lower" drag="turn" label={`아래쪽 ${empty ? '빈 곳' : lower?.name ?? '말로 설명'}`} on={sel === 'lower'} outline={<path d={outline(cellAt(at, 0, 0, 5, 5))} />}>
+          {!native && <g data-zone="lower"><Part id="lower" drag="turn" label={`아래쪽 ${empty ? '빈 곳' : lower?.name ?? '말로 설명'}`} on={sel === 'lower'} outline={<path d={outline(cellAt(at, 0, 0, 5, 5))} />}>
             <path className="new-ground" data-empty={empty} data-over={over === 'lower'} style={{ fill: empty ? 'transparent' : paint('lower', lower, '#2c3f52') }} d={outline(cellAt(at, 0, 0, 5, 5))} />
-          </Part></g>
-          {form.motion && !empty ? <g className="new-flow">{[0.35, 4.5].map((y) => <path key={y} d={`M${at(0.6, y).join(' ')}L${at(4.2, y).join(' ')}`} />)}</g> : null}
+          </Part></g>}
+          {!native && form.motion && !empty ? <g className="new-flow">{[0.35, 4.5].map((y) => <path key={y} d={`M${at(0.6, y).join(' ')}L${at(4.2, y).join(' ')}`} />)}</g> : null}
           <g data-zone="upper"><Part id="upper" drag="turn" label={`위쪽 ${upper?.name ?? '말로 설명'}`} on={sel === 'upper'} outline={<path d={outline(PATCH.map(([x, y]) => at(x, y)))} />}>
             <path className="new-ground" data-over={over === 'upper'} style={{ fill: paint('upper', upper, '#4a5a44') }} d={outline(PATCH.map(([x, y]) => at(x, y)))} />
           </Part></g>
@@ -81,16 +82,17 @@ export function TilesetStage({ value, onChange, sel, onSel, busy, game, profiles
           <Tag x={corner[0] + 62} y={corner[1] + 2} text={`한 칸 ${n}px`} tone={sel === 'tile' ? 'hot' : ''} />
           {sel === 'tile' && drag !== 'turn' ? <Grip drag="size" x={corner[0]} y={corner[1]} label="한 칸 크기 끌기" text={`${n}px`} cursor="nwse-resize" /> : null}
           {upper ? name('upper', upper, at(2.5, 2.5)) : null}
-          {empty ? <Tag x={at(2.5, 0.5)[0]} y={at(2.5, 0.5)[1]} text="빈 곳" /> : lower ? name('lower', lower, at(2.5, 0.5)) : null}
-          <Choices x={chipX} y={top + 16} label="움직임" options={MOTIONS} now={form.motion ? 'scroll' : 'still'} onPick={(id) => { if (!busy) onChange({ ...form, motion: id === 'scroll' }) }} />
-          {form.motion ? <Tag x={chipX} y={top + 46} text={tileMotionSettingsProblem({ tileSize: n, view: viewOf(form) }) ? '4px의 배수만' : '움직임 단계 추가'} tone="dim" /> : null}
-          <Part id="layout" drag={empty ? undefined : 'layout'} label={`타일 구성 ${layout}장`} on={sel === 'layout'} cursor={empty ? 'pointer' : 'nwse-resize'} outline={<rect x={sx - 3} y={sy - 3} width={columns * PIECE + 6} height={columns * PIECE + 6} rx={4} />}>
+          {native ? null : empty ? <Tag x={at(2.5, 0.5)[0]} y={at(2.5, 0.5)[1]} text="빈 곳" /> : lower ? name('lower', lower, at(2.5, 0.5)) : null}
+          {!native && <Choices x={chipX} y={top + 16} label="움직임" options={MOTIONS} now={form.motion ? 'scroll' : 'still'} onPick={(id) => { if (!busy) onChange({ ...form, motion: id === 'scroll' }) }} />}
+          {!native && form.motion ? <Tag x={chipX} y={top + 46} text={tileMotionSettingsProblem({ tileSize: n, view: viewOf(form) }) ? '4px의 배수만' : '움직임 단계 추가'} tone="dim" /> : null}
+          {!native && <><Part id="layout" drag={empty ? undefined : 'layout'} label={`타일 구성 ${layout}장`} on={sel === 'layout'} cursor={empty ? 'pointer' : 'nwse-resize'} outline={<rect x={sx - 3} y={sy - 3} width={columns * PIECE + 6} height={columns * PIECE + 6} rx={4} />}>
             <rect className="new-clear" x={sx} y={sy} width={columns * PIECE} height={columns * PIECE} />
             {sel === 'layout' && !empty ? <rect className="new-cell-ghost" x={sx} y={sy} width={7 * PIECE} height={7 * PIECE} /> : null}
             {Array.from({ length: layout }, (_, i) => <rect key={i} className="new-cut" x={sx + (i % columns) * PIECE + 1} y={sy + Math.floor(i / columns) * PIECE + 1} width={PIECE - 2} height={PIECE - 2} rx={2} />)}
           </Part>
           <Tag x={sx + (columns * PIECE) / 2} y={sy - 20} text={layout === 16 ? '16장 · 꼭짓점' : '47장 · 여덟 이웃'} tone={sel === 'layout' ? 'hot' : ''} />
           {sel === 'layout' && !empty ? <Grip drag="layout" x={sx + wide * PIECE} y={sy + wide * PIECE} label="타일 구성 끌기" text={`${layout}장`} cursor="nwse-resize" /> : null}
+          </>}
           {viewpoint.tag(look, W / 2, Math.min(H - 100, bottom + 34), onChange)}
         </>
       }
@@ -99,10 +101,10 @@ export function TilesetStage({ value, onChange, sel, onSel, busy, game, profiles
       const { value: form } = look, { at } = place(look)
       return (['upper', 'lower'] as const).filter((side) => !form[`${side}Asset`] && (side === 'upper' || !isEmpty(form))).map((side) => {
         const [x, y] = at(2.5, side === 'upper' ? 2.5 : 0.5), [label, holder] = SIDE_WORDS[side]
-        return <InPlace key={side} x={x} y={y} zone={side} label={`${label} 설명`} holder={`${label} · ${holder}`} value={form[side]} max={200} busy={busy} onChange={(words) => onChange({ ...form, [side]: words })} />
+        return <InPlace key={side} x={x} y={y} zone={side} label={`${native ? '만들 재질' : label} 설명`} holder={`${label} · ${holder}`} value={form[side]} max={200} busy={busy} onChange={(words) => onChange({ ...form, [side]: words })} />
       })
     },
-    drop: (piece, zone, form) => put(form, zone === 'lower' ? 'lower' : 'upper', piece),
+    drop: (piece, zone, form) => put(form, !native && zone === 'lower' ? 'lower' : 'upper', piece),
     drags: {
       ...viewpoint.drags, ...size.drags,
       layout: (_arg, { value: form }) => {
@@ -134,6 +136,7 @@ export function TilesetStage({ value, onChange, sel, onSel, busy, game, profiles
       if (sel === 'view') return viewpoint.panel(form, onChange)
       if (sel === 'tile') return { title: '한 칸', body: <SizePanel form={form} game={game} busy={busy} onChange={onChange} /> }
       if (sel === 'upper') return { title: '위쪽', body: material('upper') }
+      if (native) return null
       if (sel === 'lower') return {
         title: '아래쪽', body: <>
           <Pills label="아래쪽 바탕" options={[['material', '재질'], ['empty', '빈 곳']]} now={empty ? 'empty' : 'material'} disabled={busy} onPick={(lowerMode) => onChange({ ...form, lowerMode })} />
@@ -148,14 +151,15 @@ export function TilesetStage({ value, onChange, sel, onSel, busy, game, profiles
       return { title: '조각 판', body: <Pills label="타일 구성" options={[[16, '16장 · 꼭짓점'], [47, '47장 · 여덟 이웃', why]]} now={layoutOf(form, viewOf(form))} disabled={busy} onPick={(layout) => onChange({ ...form, layout: layout === 47 ? 47 : 16 })} hint={why} /> }
     }
   }
-  const empty = isEmpty(value), target: Side = sel === 'lower' || (sel !== 'upper' && !!value.upperAsset) ? 'lower' : 'upper'
+  const empty = isEmpty(value), target: Side = !native && (sel === 'lower' || (sel !== 'upper' && !!value.upperAsset)) ? 'lower' : 'upper'
   return <DirectStage name="tileset" label="타일셋 미리 보기" scene={scene} value={value} sel={sel} busy={busy} onChange={onChange} onSel={onSel}>
+    <p className="hint">{native ? '재질 그림을 고르거나 만들 재질을 설명하세요.' : '쿼터뷰 타일셋은 아직 시안을 줄여 만듭니다.'}</p>
     <PieceStrip label="끌어 놓을 재질" disabled={busy} onPick={(piece) => {
       const next = put(value, target, piece)
       if (next) onChange(next)
     }} pieces={[
       ...usable.map((row) => ({ id: rowKey(row), text: row.name, title: `${row.version?.version}판`, picture: <Swatch row={row} />, on: rowKey(row) === rowKey(value.upperAsset) || (!empty && rowKey(row) === rowKey(value.lowerAsset)) })),
-      { id: EMPTY, text: '빈 곳', title: '아래쪽을 비움', picture: <b aria-hidden="true">▨</b>, on: empty }
+      ...(!native ? [{ id: EMPTY, text: '빈 곳', title: '아래쪽을 비움', picture: <b aria-hidden="true">▨</b>, on: empty }] : [])
     ]} />
     {children}
   </DirectStage>

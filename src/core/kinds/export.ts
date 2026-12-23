@@ -184,7 +184,8 @@ function tileExporter(options: { resourceRoot?: string; pythonPath?: string; exp
     const request = await readTileRequest(asset)
     if (!request) throw new Error('타일 제작 설정을 읽을 수 없습니다.')
     const finish = version.document.finish
-    if (finish?.kind !== request.settings.kind) throw new Error('마무리를 다시 실행하고 확정해 주세요.')
+    const nativeTileset = asset.meta.nativeTiles && request.settings.kind === 'tileset' && finish?.kind === 'material' && !!finish.terrainPack
+    if (!finish || (!nativeTileset && finish.kind !== request.settings.kind)) throw new Error('마무리를 다시 실행하고 확정해 주세요.')
     return exportTileFiles(asset, version, request.settings, finish, {
       resourceRoot: options.resourceRoot ?? process.cwd(), pythonPath: options.pythonPath, workRoot: join(asset.dir, 'work'), exportGameId: options.exportGameId
     })

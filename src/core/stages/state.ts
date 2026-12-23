@@ -171,6 +171,7 @@ export async function pinnedStage(asset: AssetHandle, inputs: readonly InputRef[
 export async function newestInputs(ctx: StageContext): Promise<InputRef[]> {
   const inputs = await Promise.all(ctx.def.inputs.map((id) => new StageStore<PixelDocument>(ctx.asset, id).latestVersion()))
   const own = inputs.flatMap((version) => version ? [versionRef(ctx.asset, version)] : [])
+  if (ctx.asset.meta.kind === 'tileset' && ctx.asset.meta.nativeTiles) return (await readAssetInputs(ctx.asset)).map(choiceRef)
   if (ctx.id !== DESIGN) return own
   const foreign = await Promise.all((await readAssetInputs(ctx.asset)).map((choice) =>
     latestAssetInput(ctx.asset, choiceRef(choice)).catch(() => null)))
@@ -600,7 +601,7 @@ export async function ensureTouch(ctx: StageContext): Promise<void> {
   await graphLock(ctx.asset, async () => {
     if (await readDraft(ctx)) return
     const inputs = await newestInputs(ctx)
-    if (inputs.length === 0) return
+    if (!inputs.some((input) => !isAssetInputRef(input))) return
     await store(ctx).createDraft(await inputDraft(ctx, inputs), 'tool:stage', { inputs, startedFrom: inputs[0] })
   })
 }

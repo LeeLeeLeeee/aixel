@@ -104,6 +104,7 @@ export interface TilesetSettings {
 
 /** A material made from words first carries the settings of its future cover until the tileset is created. */
 export interface CoverPlan extends Pick<TilesetSettings, 'tileSize' | 'view' | 'layout' | 'motion'> {
+  journey?: 'ai-tile'
   name: string
   request: string
   gameId: string | null

@@ -27,6 +27,7 @@ export async function rebuildTileset(
 ): Promise<TilesetRebuild> {
   const asset = await stageAsset(target)
   if (asset.meta.kind !== 'tileset') throw new Error('재질을 바꿔 타일셋을 만들 때 쓰는 기능입니다.')
+  if (asset.meta.nativeTiles) throw new Error('이 타일셋은 AI 타일에서 다시 그려 주세요.')
   const at = (stageId: string) => ({ ...target, stageId })
   const stage = (stageId: string) => new StageStore<PixelDocument>(asset, stageId)
   const confirm = async (stageId: string, hash: string): Promise<VersionFile<PixelDocument>> => {

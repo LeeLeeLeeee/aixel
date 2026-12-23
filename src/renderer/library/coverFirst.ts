@@ -3,6 +3,8 @@ import { openTilesetStart } from '../workspace/tileTabs'
 import { nameFromRequest } from '../stage/words'
 
 /** The made material's first line: where the flow goes after it. */
+export const AI_TILE_MATERIAL_NOTE = '재질 마무리를 확정하면 AI 타일을 만들 수 있습니다.'
+
 export const COVER_MATERIAL_NOTE = '위 재질부터 만듭니다 · 마무리를 확정하면 「덮개 타일셋 만들기」'
 
 // Older materials kept the plan only in this window's storage, under the original library path.
@@ -70,6 +72,6 @@ export async function makeCover(root: string, materialId: string, plan: CoverPla
   })
   if (!made.ok) return made
   if (legacy) forgetCoverPlan(root, materialId)
-  openTilesetStart(root, made.assetId, tileset)
+  if (plan.journey !== 'ai-tile') openTilesetStart(root, made.assetId, tileset)
   return made
 }

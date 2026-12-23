@@ -16,7 +16,7 @@ import { EFFECT_LAYERED_START, effectLayeredRequestFor, EffectTemplatePanel, Eff
 import { boardForHeight, type CharacterSize, type LibraryDesign, type RigBody } from '../../shared/stageSetup'
 import { wordRo } from '../../shared/korean'
 import { exitSetClash, type ExitSetRow } from '../../shared/exitSets'
-import { boxWallWords, isBoxWall, joinedTilesetWords, tilesetJoinsMaterials, tilesetJoinsShape, type CoverPlan, type TileKindSettings } from '../../shared/tileKinds'
+import { boxWallWords, isBoxWall, joinedTilesetWords, MATERIAL_FINISH_STAGE, tilesetJoinsMaterials, tilesetJoinsShape, type CoverPlan, type TileKindSettings } from '../../shared/tileKinds'
 import { offForNewAsset, offSummary } from '../../shared/checkSettings'
 import { RunChoiceFields, RunPopover, saveTool, useRunChoice } from '../common/RunChoice'
 import { RUN_TOOL_LABELS } from '../../shared/runs'
@@ -36,7 +36,7 @@ import { DesignInput, DesignPicture, NewStyleField, pictureFromBlob, PicturePick
 import { assetViewpoint } from '../../shared/mannequin'
 import type { CharacterComposition } from '../../shared/initialPose'
 import type { CharacterGoal } from '../../shared/characterTasks'
-import { buildTile, doorWallChoices, doorWallFits, EMPTY_TILE, tileKind, wallGameView, wallView } from './TileFields'
+import { buildTile, doorWallChoices, doorWallFits, EMPTY_TILE, profileView, tileKind, wallGameView, wallView } from './TileFields'
 import { goalWords, nameFromRequest } from '../stage/words'
 import { useFocusCount, useProfileRefresh } from '../useFocus'
 import type { SceneView } from '../../shared/scene'
@@ -47,7 +47,8 @@ import { sameEdit } from './styleLibraryModel'
 import { pixelSizeProblem, type CharacterSizeFields } from '../../shared/pixelSize'
 import { openTilesetStart } from '../workspace/tileTabs'
 import { hasTestMap } from '../../shared/tileTestMap'
-import { COVER_MATERIAL_NOTE, coverFirst, coverMaterialName as coverMaterialNameOf, coverMaterialSettings } from './coverFirst'
+import { viewNow } from './direct/viewpoint'
+import { AI_TILE_MATERIAL_NOTE, COVER_MATERIAL_NOTE, coverFirst, coverMaterialName as coverMaterialNameOf, coverMaterialSettings } from './coverFirst'
 import { characterFacts, EMPTY_CHARACTER, NO_POSE, type CharacterForm } from './direct/characterForm'
 import { CharacterStage } from './direct/CharacterStage'
 import { KindIcon } from './direct/icons'
@@ -764,14 +765,13 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     : pixelCharacter ? sourceName ?? numberedName(bodyName, new Set(names)) : nameFromRequest(request) || (pasted ? '붙여넣은 그림' : '')
   const typed = sizeFrom(size, ownHeight && (!pixelCharacter || !portrait))
   const sizeBase = chosen ?? NO_PROFILE_DEFAULTS
-  const tile = tileKind(kind) ? buildTile(kind, tileForm, chosen, palette.colors) : null
-  // M54: two material sides join into the first 시안 in the app; no AI run, and the request may stay empty.
+  const nativeTileset = kind === 'tileset' && viewNow({ picked: tileForm.view, game: profileView(chosen), hasGame: chosen !== null }) !== 'quarter'
+  const tile = tileKind(kind) ? buildTile(kind, nativeTileset
+    ? { ...tileForm, layout: 16, lowerMode: 'empty', motion: false } : tileForm, chosen, palette.colors) : null
   const tileset = tile?.settings.kind === 'tileset' ? tile.settings.tileset : null
-  // W83 W2: a 16-piece tileset by a 경계 모양 (a material over a material or 「빈 곳」) makes no AI run either: it opens on
-  // 맵 칠하기 and asks the AI from its 「16조각」 tab.
-  const shapeStart = !!tileset && tileset.layout === 16 && tilesetJoinsShape(tileset) && !!tileForm.upperAsset
+  const shapeStart = !nativeTileset && !!tileset && tileset.layout === 16 && tilesetJoinsShape(tileset) && !!tileForm.upperAsset
     && (tileset.lower.source === 'empty' ? tile!.inputs.length === 1 : tile!.inputs.length === 2 && !!tileForm.lowerAsset)
-  const joined = tileset && tileForm.upperAsset && (shapeStart || (tilesetJoinsMaterials(tileset) && tile!.inputs.length === 2 && tileForm.lowerAsset))
+  const joined = tileset && tileForm.upperAsset && (nativeTileset || shapeStart || (tilesetJoinsMaterials(tileset) && tile!.inputs.length === 2 && tileForm.lowerAsset))
     ? { upper: tileForm.upperAsset.name, lower: tileForm.lowerAsset && tileset.lower.source !== 'empty' ? tileForm.lowerAsset.name : '빈 곳' } : null
   const joinedWords = joined && tile?.settings.kind === 'tileset' ? joinedTilesetWords(joined.upper, joined.lower, tile.settings.tileset.layout) : null
   // W84 덮개 (가): an upper material described in words over 「빈 곳」 is made as a material first (its design run), and the
@@ -887,7 +887,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   // M20 11: the default's keys this kind and method would show; the others stay in the default, not counted here.
   const defaultsOff = offForNewAsset(checkDefaults ?? [], kind, modeling)
   // W66 (U6a): the table makes assets the way the one-asset form does with no starting picture: a design run each.
-  const batchable = !background && !specialEffect && !importing && !modeling && !hasStartingPicture && !appStart && !cover
+  const batchable = !background && !specialEffect && !importing && !modeling && !hasStartingPicture && !appStart && !cover && !nativeTileset
   const batchMode = batch && batchable
   const reserved = new Set([...names, ...batchRows.map(({ name }) => name.trim())])
   const batchNames = batchMode && pixelCharacter ? batchRows.map((row) => {
@@ -901,7 +901,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const needsCommonStyle = !batchMode || batchPlan.entries.some((row) => !row.assetId && row.style === undefined)
   const mannequinReferenceProblem = kind === 'character' && pixel && !portrait && mannequinReference && !modelable
     ? '마네킹 자세 참고 · 몸 틀 필요' : null
-  const requestWhy = background ? dots && !request.trim() && !ownReference ? '요청 글 필요' : null : !madeRequest && !characterStart && !pasted && !cover && !boxWall && tile?.settings.kind !== 'door' ? '요청 글 필요' : null
+  const requestWhy = nativeTileset && !joined && !cover ? '재질 그림을 고르거나 만들 재질을 설명해 주세요.' : background ? dots && !request.trim() && !ownReference ? '요청 글 필요' : null : !madeRequest && !characterStart && !pasted && !cover && !boxWall && tile?.settings.kind !== 'door' ? '요청 글 필요' : null
   const why = effectSet ? (busy ? '만드는 중입니다…' : null) : layersEffect ? (busy ? '만드는 중입니다…' : paletteWhy ?? (
     [...madeName].length > 40 ? '이름 · 40자까지'
       : [...request.trim()].length > 300 ? '요청 글 · 300자까지'
@@ -983,7 +983,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       if (cover) {
         const description = cover.upper.description.trim()
         const material = await createOne({ name: coverMaterialName, request: description }, coverMaterialSettings(cover), {
-          tileSize: cover.tileSize, view: cover.view, layout: cover.layout, ...(cover.motion && { motion: cover.motion }),
+          tileSize: cover.tileSize, view: cover.view, layout: cover.layout, ...(cover.motion && { motion: cover.motion }), ...(nativeTileset && { journey: 'ai-tile' as const }),
           name: name.trim(), request: request.trim(), gameId: chosen?.gameId ?? null,
           ...(chosen?.profileVersion === undefined ? {} : { profileVersion: chosen.profileVersion }),
           ...(palette.ref === undefined ? {} : { palette: palette.ref })
@@ -995,7 +995,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
         const started = await startDesign(material.assetId)
         setRequest('')
         setName('')
-        madeOne({ assetId: material.assetId, stageId: '01-design', note: started.ok ? COVER_MATERIAL_NOTE : `재질을 만들었습니다. 시안 요청은 보내지 못했습니다: ${started.error}` })
+        madeOne({ assetId: material.assetId, stageId: '01-design', note: started.ok ? (nativeTileset ? AI_TILE_MATERIAL_NOTE : COVER_MATERIAL_NOTE) : `재질을 만들었습니다. 시안 요청은 보내지 못했습니다: ${started.error}` })
         return
       }
       const made = await makeOne({ name: madeName, request: madeRequest })
@@ -1012,7 +1012,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       setPastedPicture(null)
       setStartPlan(null)
       if (shapeStart && tileset) openTilesetStart(root, made.assetId, tileset)
-      madeOne({ assetId: made.assetId, stageId: background && !backgroundDesign ? BACKGROUND_PAINT_STAGE : '01-design', note: made.note ?? undefined })
+      madeOne({ assetId: made.assetId, stageId: nativeTileset ? MATERIAL_FINISH_STAGE : background && !backgroundDesign ? BACKGROUND_PAINT_STAGE : '01-design', note: made.note ?? undefined })
     } finally {
       setBusy(false)
     }
@@ -1033,10 +1033,10 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     const assetInputs = settings ? [] : [...(tile?.inputs ?? []), ...(design ? [design.choice] : [])]
     const asked = { root, assetInputs, name: entry.name, request: entry.request, gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion,
       ...(styleEnabled ? { styleRef: pickedStyle ? styleRef(pickedStyle) : null } : {}),
-      ...(pasted ? pasted.from ? { startingDesign: pasted.from.pick } : { startingPng: pasted.png } : {}),
+      ...(pasted && !nativeTileset ? pasted.from ? { startingDesign: pasted.from.pick } : { startingPng: pasted.png } : {}),
       ...(painting || palette.ref === undefined ? {} : { palette: palette.ref }) }
     const made = other
-      ? await window.aixelStageSetup.createAsset({ ...asked, ...assetView, coverPlan, settings: settings ?? other.settings, ...(painting ? { method: 'paint' } : {}),
+      ? await window.aixelStageSetup.createAsset({ ...asked, ...assetView, coverPlan, ...(nativeTileset && !settings && { nativeTiles: true as const }), settings: settings ?? other.settings, ...(painting ? { method: 'paint' } : {}),
         ...(acceptsPropPicture && palette.propRef ? { propPalette: palette.propRef } : {}),
         ...(layeredPick.layered ? { layered: layeredPick.layered } : {}) })
       : await window.aixelStageSetup.createCharacter({ ...asked, viewpoint: camera, goal, composition, initialPose: effectivePose, size: typed === 'missing' ? null : typed, partRig: partRig || undefined, bodyPlan: body.bodyPlan, bodyExample: body.example?.id, directionSet: directions, mannequin: withModel,
@@ -1116,7 +1116,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const showsPalette = (normal && !painting) || valueEffect || layersEffect
   // W66 (U6b): 「여러 개 한꺼번에」 keeps its place and says why it is off.
   // W83 W2: a tileset by a 경계 모양 says where it opens (W83 qmap: 맵 칠하기 in every view).
-  const startWords = background ? `그림판 ${backgroundSize.width}×${backgroundSize.height}px` : boxWall ? '재질로 시작' : tile?.settings.kind === 'door' ? '벽 세트로 시작' : !shapeStart || !tileset ? '두 재질 합치기' : hasTestMap(tileset) ? '맵 칠하기로 시작' : '경계 모양으로 시작'
+  const startWords = background ? `그림판 ${backgroundSize.width}×${backgroundSize.height}px` : boxWall ? '재질로 시작' : tile?.settings.kind === 'door' ? '벽 세트로 시작' : nativeTileset ? 'AI 타일로 시작' : !shapeStart || !tileset ? '두 재질 합치기' : hasTestMap(tileset) ? '맵 칠하기로 시작' : '경계 모양으로 시작'
   const batchWhy = batchable ? null : hasStartingPicture ? '시작할 그림 · 하나씩' : appStart ? `${startWords} · 하나씩` : cover ? '재질부터 · 하나씩' : null
   const pickBatch = (on: boolean): void => {
     if (on === batch) return
@@ -1147,7 +1147,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const barWords = busy ? (modeling || importing ? why : '만드는 중…') : why ?? (
     effectSet || specialEffect || modeling || importing ? ''
       : hasStartingPicture && !backgroundDesign ? '고른 그림으로 시작' : appStart ? startWords
-      : cover ? '위 재질부터 시안 3장 · 확정 뒤 덮개'
+      : cover ? (nativeTileset ? '재질부터 만들기 · 확정 뒤 AI 타일' : '재질부터 만들기 · 확정 뒤 덮개')
       : batchMode ? batchWords
       : styleEnabled && selectedStyle
         ? `시안 ${count}장 · ${selectedStyle.name} ${selectedStyle.version}판 ${pixel ? ` · 대표 그림 ${selectedStyle.representativeImages.length}장` : ''}`
@@ -1361,7 +1361,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
         </div>
       </SceneStage>
       : kind === 'material' && normal ? <MaterialStage {...stage} value={tileForm} onChange={edit(setTileForm)} game={chosen} startPicture={startPicture}>{corner}</MaterialStage>
-      : kind === 'tileset' && normal ? <TilesetStage {...stage} value={tileForm} onChange={edit(setTileForm)} game={chosen} profiles={profiles} outputs={outputs}>{corner}</TilesetStage>
+      : kind === 'tileset' && normal ? <TilesetStage {...stage} native={nativeTileset} value={tileForm} onChange={edit(setTileForm)} game={chosen} profiles={profiles} outputs={outputs}>{corner}</TilesetStage>
       : kind === 'wall' && normal ? <WallStage {...stage} root={root} value={tileForm} onChange={edit(setTileForm)} game={chosen} profiles={profiles} outputs={outputs} onRedoMaterial={onRedoMaterial}>{corner}</WallStage>
       : kind === 'door' && normal ? <DoorStage {...stage} value={tileForm} onChange={edit(setTileForm)} game={chosen} profiles={profiles} outputs={outputs} exitSetTaken={exitSetTaken}>{corner}</DoorStage>
       : <div className="new-stage" role="region" aria-label="그림 세트 가져오기">

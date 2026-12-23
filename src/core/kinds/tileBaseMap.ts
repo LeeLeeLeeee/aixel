@@ -18,7 +18,7 @@ import { openLibrary } from '../library'
 import type { PixelDocument } from '../methods/pixel/document'
 import { decodePng, encodePng } from '../png'
 import { StageStore } from '../stage'
-import { readTileRequest } from '../stages/kinds'
+import { readTileDrawingRequest, readTileRequest } from '../stages/kinds'
 import { pngUrl } from '../stages/pictures'
 import { stageArtifactsOf } from '../stages/state'
 import { framePng } from './run'
@@ -98,10 +98,10 @@ async function decoPicturesOf(asset: AssetHandle, file: BaseMapFile, palette: Re
   return { decoPictures, decoPaletteProblems }
 }
 
-/** Null for an asset that is not a material. */
+/** Read a material map or the native tileset’s AI tile preview. */
 export async function readBaseMap(root: string, assetId: string): Promise<BaseMapView | null> {
   const asset = await openAsset(await openLibrary(root), assetId)
-  const request = await readTileRequest(asset)
+  const request = await readTileDrawingRequest(asset)
   if (request?.settings.kind !== 'material') return null
   const { variants, ids, from, palette, doc } = await variantsOf(asset)
   const details = doc?.finish?.kind === 'material' ? doc.finish.terrainPack : undefined

@@ -5,7 +5,10 @@ import { dirname, join } from 'node:path'
 import rules from '../../resources/rules/tilesetRules.json'
 import { tilesetComposed } from '../../src/core/kinds/tileReferences'
 import { writeJsonAtomic } from '../../src/core/fsx'
-import { libraryPaths } from '../../src/core/library'
+import { assetPaths, openAsset } from '../../src/core/asset'
+import { gameExportDir } from '../../src/core/gameExport'
+import { TILE_PACK_PARTS } from '../../src/shared/tilePack'
+import { libraryPaths, listAssetIds } from '../../src/core/library'
 import { framePng } from '../../src/core/kinds/run'
 import { exportTileFiles } from '../../src/core/kinds/tileExport'
 import { rejectedTileCells } from '../../src/core/kinds/tileProtection'
@@ -739,6 +742,8 @@ test('W82 · 픽셀화 전후를 비교한 뒤 고른 색이 에셋에 들어감
       palette: { paletteId: palette.paletteId, version: palette.version },
       settings: { kind: 'material', material: { tileSize: 16, view: 'top-down', repeat: 'both', variants: 1 } }
     })
+    const { nativeTiles: _nativeTiles, ...legacyMeta } = asset.meta
+    await writeJsonAtomic(assetPaths.meta(asset.dir), legacyMeta)
     const target = { root, assetId: asset.meta.assetId, stageId: '01-design' }
     const picture = blankImage(32, 32)
     for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) {
@@ -754,7 +759,17 @@ test('W82 · 픽셀화 전후를 비교한 뒤 고른 색이 에셋에 들어감
     const pixelRuns = () => page.evaluate(({ root, assetId }) => window.aixelRuns.assetRuns(root, assetId), target)
       .then((runs) => runs.filter(({ target }) => target.stageId === '02-pixel'))
     await page.setViewportSize({ width: 1360, height: 900 })
+    const assetBytes = async () => {
+      const files = await readdir(asset.dir, { recursive: true, withFileTypes: true })
+      return Promise.all(files.filter((file) => file.isFile()).map(async (file) => {
+        const path = join(file.parentPath, file.name)
+        return [path, (await readFile(path)).toString('base64')]
+      }))
+    }
+    const before = await assetBytes()
     await button(page, '파란 여울').click()
+    await expect(currentStage(page)).toBeVisible()
+    expect(await assetBytes()).toEqual(before)
     if (!(await currentStage(page).innerText()).includes('픽셀')) await openTask(page, /^픽셀/)
     await button(page, '실행').click()
     const review = page.getByRole('dialog', { name: '픽셀화 팔레트 확인' })
@@ -792,6 +807,138 @@ test('W82 · 픽셀화 전후를 비교한 뒤 고른 색이 에셋에 들어감
     await expect.poll(async () => await store.hasDraft() ? (await store.readDraft()).document.palette : null)
       .toEqual(['#646293', '#d6b37a', '#2361dd'])
     expect((await readPalette(fixture.library, palette.paletteId)).colors).toEqual(palette.colors)
+  } finally {
+    await app?.close()
+    await fixture.dispose()
+  }
+})
+
+test('W180 · 새 재질을 게임 격자에 그려 마무리까지 확정', async () => {
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('직접 그린 재질')
+  let app: Awaited<ReturnType<typeof workspace>> | undefined
+  try {
+    const { root } = fixture.library
+    const pictures = dirname(root)
+    const fake = await prepareFakeAi(pictures)
+    const tile = blankImage(16, 16)
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+      setPixel(tile, x, y, x < 2 || x >= 14 || y < 2 || y >= 14 ? colors[2] : y < 6 ? colors[0] : colors[1])
+    }
+    const file = join(pictures, 'native-material.png')
+    await writeFile(file, encodePng(tile))
+    await fake.setPlan({ designFile: file })
+    app = await workspace(fixture, fake.env)
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1360, height: 900 })
+    await openNewAsset(page)
+    await button(page, '재질').click()
+    await page.getByRole('textbox', { name: '요청 글', exact: true }).fill('회색 돌바닥')
+    await page.getByRole('combobox', { name: '시안 수' }).selectOption('1')
+    await button(page, 'AI와 모델 고르기').click()
+    await page.locator('#new-tool').selectOption('codex')
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: /^에셋 만들기/ }).click()
+    await button(page, '시안 1').click({ timeout: 30_000 })
+    await button(page, '시안 1로 확정').click()
+    await expect(page.locator('.ws-state')).toHaveText('확정함')
+
+    for (const step of ['픽셀', '정리', '손질', '마무리']) {
+      await page.locator('button.ws-next').filter({ hasText: '다음 단계로' }).click()
+      await expect(currentStage(page)).toContainText(step)
+      if (step === '픽셀' || step === '마무리') await button(page, '실행').click()
+      if (step !== '손질') await button(page, '받기').click({ timeout: 30_000 })
+      await page.getByRole('button', { name: /^1판으로 확정/ }).click()
+      await expect(page.getByRole('dialog', { name: '픽셀화 팔레트 확인' })).toHaveCount(0)
+      await expect(page.locator('.ws-state')).toHaveText('확정함')
+    }
+    const [id] = await listAssetIds(fixture.library)
+    const asset = await openAsset(fixture.library, id)
+    expect(asset.meta.nativeTiles).toBe(true)
+    const final = await new StageStore<PixelDocument>(asset, '05-material').latestVersion()
+    expect(final?.document).toMatchObject({ width: 16, height: 16, finish: { kind: 'material' } })
+    const image = await framePng(asset, final!.document)
+    expect(decodePng(image).data).toEqual(tile.data)
+  } finally {
+    await app?.close()
+    await fixture.dispose()
+  }
+})
+
+for (const camera of ['side', 'top-down'] as const) test(`W180 · ${camera} 타일셋을 AI 타일로 만들고 다른 게임으로 보내기`, async () => {
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('AI 타일셋')
+  let app: Awaited<ReturnType<typeof workspace>> | undefined
+  try {
+    const { root } = fixture.library
+    for (const gameId of ['original', 'recipient']) {
+      await writeJsonAtomic(join(libraryPaths.profiles(root), `${gameId}.json`), {
+        schemaVersion: 1, gameId, name: gameId, version: 1, view: camera === 'side' ? 'side' : 'top',
+        camera, tileSize: { width: 16, height: 16 }, palette: colors, style: null,
+        referenceHeight: null, characters: [], items: []
+      })
+    }
+    const { asset: material } = await createKindAsset({ root, name: '회색 견본', request: '회색 바닥', gameId: 'original',
+      settings: { kind: 'material', material: { tileSize: 16, view: camera, repeat: 'both', variants: 1 } } })
+    const files = dirname(root)
+    const tilePackFiles: Record<string, string> = { 'layout.json': join(files, 'layout.json') }
+    await writeJsonAtomic(tilePackFiles['layout.json'], { layout: 'continuous' })
+    for (const [i, { id, rule }] of TILE_PACK_PARTS.entries()) {
+      const tile = blankImage(16, 16)
+      const detail = rule && 'cells' in rule
+      for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+        if (detail && (x < 2 || y < 2)) continue
+        setPixel(tile, x, y, x < 2 || x > 13 || y < 2 || y > 13 ? colors[2] : y < 4 + i ? colors[0] : colors[1])
+      }
+      const bytes = encodePng(tile)
+      const file = join(files, `${id}.png`)
+      tilePackFiles[`${id}.png`] = file
+      await writeFile(file, bytes)
+      if (i !== 0) continue
+      const stage = new StageStore<PixelDocument>(material, '05-material')
+      await stage.createDraft({ ...pixelDocument(16, 16, colors, await material.blobs.put(bytes, 'png')),
+        finish: { kind: 'material', route: 'drafts', swatch: null } }, 'human')
+      await stage.commitVersion('human')
+    }
+    const fake = await prepareFakeAi(files)
+    await fake.setPlan({ tilePackFiles })
+    app = await workspace(fixture, fake.env)
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1360, height: 900 })
+    await openNewAsset(page)
+    await page.locator('#new-profile').selectOption('original')
+    await button(page, '타일셋').click()
+    await button(page, '회색 견본').click()
+    await page.getByRole('button', { name: /^에셋 만들기/ }).click()
+
+    const draw = button(page, '타일 한 벌 그리기')
+    await expect(draw).toBeVisible()
+    await page.getByRole('combobox', { name: '실행할 AI' }).selectOption('codex')
+    await draw.click()
+    const preview = page.getByRole('img', { name: '타일을 칠한 방 조각' })
+    const error = page.getByRole('button', { name: /^오류 [1-9]/ })
+    await expect(preview.or(error).first()).toBeVisible({ timeout: 30_000 })
+    if (await error.isVisible()) {
+      await error.click()
+      await expect(page.getByRole('dialog')).toBeVisible()
+      await page.getByRole('button', { name: /원문 펼치기/ }).click()
+    }
+    await expect(preview).toBeVisible()
+    await button(page, '마무리에서 확인').click()
+    await page.getByRole('button', { name: /^1판으로 확정/ }).click()
+    const next = page.locator('.ws-next')
+    await expect(next).toHaveText('게임에 보내기')
+    await page.getByRole('combobox', { name: '받는 게임' }).selectOption('recipient')
+    await next.click()
+    await expect(page.getByRole('status').filter({ hasText: '보냈습니다.' })).toBeVisible()
+    const assets = await Promise.all((await listAssetIds(fixture.library)).map(id => openAsset(fixture.library, id)))
+    expect(assets.map(asset => asset.meta.kind).sort()).toEqual(['material', 'tileset'])
+    const tileset = assets.find(asset => asset.meta.kind === 'tileset')!
+    const exported = gameExportDir(root, tileset.meta.assetId, 'recipient')
+    const sheet = decodePng(await readFile(join(exported, 'tiles.png')))
+    expect([sheet.width, sheet.height]).toEqual([128, 32])
+    await button(page, '라이브러리').first().click()
+    await expect(button(page, tileset.meta.name)).toBeVisible()
   } finally {
     await app?.close()
     await fixture.dispose()

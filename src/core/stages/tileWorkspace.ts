@@ -13,7 +13,7 @@ import type { PixelDocument } from '../methods/pixel/document'
 import { blankImage, decodePng, paste, pixelAt, type Rgba } from '../png'
 import { documentHash } from '../stage'
 import { CLEAN, PIXEL, TOUCH, stageContext } from './character'
-import { readTileRequest } from './kinds'
+import { readTileDrawingRequest } from './kinds'
 import { pngUrl } from './pictures'
 import { boxWallGuides, wallRoomPreview } from './wallRoom'
 import { duplicateFrame } from '../methods/pixel/frameChanges'
@@ -65,7 +65,7 @@ function findCrop(image: Rgba, swatch: Rgba) {
 }
 
 export async function tileWorkspaceView(ctx: Context, doc: PixelDocument, protectedBase?: PixelDocument, options?: TileRunOptions, checks: readonly StageCheck[] = []): Promise<TileWorkspaceView> {
-  const settings = (await readTileRequest(ctx.asset))?.settings
+  const settings = (await readTileDrawingRequest(ctx.asset))?.settings
   if (!settings) throw new Error('타일 요청을 찾을 수 없습니다.')
   const pictures = await Promise.all(doc.frames.map(({ id }) => framePng(ctx.asset, doc, id)))
   const images = pictures.map(decodePng)
@@ -123,7 +123,7 @@ function bodyChange(doc: PixelDocument, cut: string, cells: CellEdit[]): CellsCh
 }
 
 export async function tileWorkspacePaint(ctx: Context, doc: PixelDocument, edit: Candidate, allowSeam: boolean, protectedBase?: PixelDocument, checks: readonly StageCheck[] = []) {
-  const settings = (await readTileRequest(ctx.asset))?.settings
+  const settings = (await readTileDrawingRequest(ctx.asset))?.settings
   if (!settings || !doc.frames.some(({ id }) => id === edit.cut)) throw new Error('작업할 조각을 골라 주세요.')
   if (!Array.isArray(edit.cells) || !edit.cells.length || edit.cells.length > doc.width * doc.height) throw new Error('칠할 칸을 골라 주세요.')
   const image = decodePng(await framePng(ctx.asset, doc, edit.cut))
@@ -170,7 +170,7 @@ export async function tileWorkspacePaint(ctx: Context, doc: PixelDocument, edit:
 }
 
 export async function tileWorkspaceFillHoles(ctx: Context, doc: PixelDocument, cut: string, base: PixelDocument): Promise<CellsChange> {
-  const settings = (await readTileRequest(ctx.asset))?.settings
+  const settings = (await readTileDrawingRequest(ctx.asset))?.settings
   if (settings?.kind !== 'wall' || !doc.frames.some(({ id }) => id === cut)) throw new Error('구멍을 메울 벽 조각 시트를 골라 주세요.')
   if (paintsEveryCell(settings)) throw new Error('상자 안 벽은 손질에서 칸을 바로 칠합니다.')
   const image = decodePng(await framePng(ctx.asset, doc, cut))
@@ -185,7 +185,7 @@ export async function tileWorkspaceFillHoles(ctx: Context, doc: PixelDocument, c
  * pixel, so the joins put back pass again and no join next to them is left half put back.
  */
 async function restoreBoxSeams(ctx: Context, draft: PixelDraft, cut: string): Promise<CellsChange> {
-  const settings = (await readTileRequest(ctx.asset))?.settings
+  const settings = (await readTileDrawingRequest(ctx.asset))?.settings
   const doc = draft.document
   if (ctx.id !== TOUCH || !settings || !paintsEveryCell(settings) || !doc.frames.some(({ id }) => id === cut)) {
     throw new Error('상자 안 벽 세트의 손질에서 이음을 되돌립니다.')
@@ -212,7 +212,7 @@ async function restoreBoxSeams(ctx: Context, draft: PixelDraft, cut: string): Pr
 }
 
 async function cropMaterial(ctx: Context, doc: PixelDocument, edit: Extract<TileWorkspaceEdit, { kind: 'crop' }>): Promise<EditChange[]> {
-  const settings = (await readTileRequest(ctx.asset))?.settings
+  const settings = (await readTileDrawingRequest(ctx.asset))?.settings
   const swatch = swatchLayerBlob(doc)
   const { cut, x, y } = edit
   if (settings?.kind !== 'material' || ctx.id !== PIXEL || !swatch || doc.frames[0].id !== cut) throw new Error('픽셀 작업본의 재질 견본을 골라 주세요.')
@@ -244,7 +244,7 @@ export async function editTileWorkspace(target: StageTarget, hash: string, edit:
   const savedHash = await graphLock(ctx.asset, async () => {
     const draft = await readDraft(ctx)
     if (!draft || documentHash(draft.document) !== hash) throw new Error('작업본이 바뀌었습니다. 다시 열어 주세요.')
-    if (!(await readTileRequest(ctx.asset))) throw new Error('타일 작업본을 골라 주세요.')
+    if (!(await readTileDrawingRequest(ctx.asset))) throw new Error('타일 작업본을 골라 주세요.')
     if (edit.kind === 'undo' || edit.kind === 'redo') {
       const stage = store(ctx)
       const id = (edit.kind === 'undo' ? draft.history.done : draft.history.undone).at(-1)

@@ -58,7 +58,7 @@ import { runTileMotion } from './tileMotion'
 import { gridFloor, gridPicture } from './gridPicture'
 import { drawnOutlineRule, readKindPixelization } from './kindPixelization'
 import { validatePixelization } from './pixelization'
-import { readKindRequest, readTileRequest, type KindArtifacts } from './kinds'
+import { readKindRequest, readTileDrawingRequest, readTileRequest, type KindArtifacts } from './kinds'
 import { assertEffectBetween, betweenRedo, effectCutRedo, hasPixels, protectEffectCuts } from '../kinds/effectBetween'
 import { posesForFrames, runKindFinishing } from '../kinds/run'
 import { prepareKindDraft } from '../kinds/draw'
@@ -207,7 +207,7 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
   if (task.kind === 'motionDraft') return prepareMotionDraftRun(request, ctx, options)
   if (task.kind === 'stage' && task.tilePack) {
     const { part } = task.tilePack
-    const tile = await readTileRequest(ctx.asset)
+    const tile = await readTileDrawingRequest(ctx.asset)
     if (ctx.id !== MATERIAL_FINISH_STAGE || tile?.settings.kind !== 'material') throw new Error('재질 작업에서 타일 한 벌을 그릴 수 있습니다.')
     if (!drawsWithCode(request.worker) || request.worker.type !== 'cli') throw new Error('타일 한 벌은 Codex 또는 Claude로 그려 주세요.')
     const parts = typeof part === 'string' ? [part] : part
@@ -794,7 +794,8 @@ function acceptedOrigin(prepared: PreparedStageRun, runId: string): DraftOrigin 
   const kept = prepared.latestAtStart.filter((latest) => prepared.inputs.some((input) => inputKey(input) === inputKey(latest) && input.version < latest.version))
   return {
     inputs: prepared.inputs,
-    startedFrom: prepared.aiDraft?.from === 'draft' ? prepared.draft?.origin?.startedFrom ?? null : prepared.inputs[0] ?? null,
+    startedFrom: prepared.aiDraft?.from === 'draft' ? prepared.draft?.origin?.startedFrom ?? null
+      : prepared.task.kind === 'stage' && prepared.task.tilePack ? null : prepared.inputs[0] ?? null,
     runId,
     ...(prepared.pose && { pose: prepared.pose.source }),
     ...(kept.length ? { kept } : {})
@@ -862,7 +863,7 @@ export async function saveTilePack(prepared: PreparedStageRun, result: Pick<Pixe
   await graphLock(prepared.asset, async () => {
     guard()
     await assertStageInputs(prepared)
-    const tile = await readTileRequest(prepared.asset)
+    const tile = await readTileDrawingRequest(prepared.asset)
     const { document } = result
     if (tile?.settings.kind !== 'material' || tile.request !== prepared.spec.request ||
         tile.settings.material.tileSize !== document.width ||

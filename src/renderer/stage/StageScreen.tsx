@@ -2089,6 +2089,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     : cleanupReview && !cleanupReview.ai.requested ? 'AI 판단 안 함' : null
 
   if (tileWorkspaceOn && !p.classic) {
+    const nativeTileset = kind === 'tileset' && p.graph.exportStage === MATERIAL_FINISH_STAGE
     const tileMotion = stage.kindPanel?.tileMotion
     // W84 덮개 (가): a material made first for a cover described in words (`coverFirst.ts`).
     const coverPlan = stage.coverPlan === null ? coverPlanOf(root, assetId) : stage.coverPlan
@@ -2143,15 +2144,15 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       disabledWhy: p.busy || review.reading || !result ? '결과 읽는 중' : blocks.length ? '막힌 칸을 먼저 고쳐 주세요.' : picksMissing ? '겹친 칸을 골라 주세요.' : null }
     else if (gridFailure) command = { id: 'rerun', label: '다시 요청', run: retryGrid, disabledWhy: gridRetryWhy }
     else if (designFailed && designStage && !stage.draft && stage.state !== 'confirmed') command = { id: 'other-design', label: '다른 시안 고르기', run: () => p.onStage(designStage.def.id) }
-    else if (first) command = { id: 'run', label: stage.def.candidates ? '시안 받기' : '실행', disabledWhy: sendWhy,
+    else if (first && !nativeTileset) command = { id: 'run', label: stage.def.candidates ? '시안 받기' : '실행', disabledWhy: sendWhy,
       run: () => void (stage.restartPending ? send({ kind: 'redo', redo: { kind: 'restart', reason: null } }) : send()) }
     else if (!isLatest && stage.draft && stage.state !== 'upstream-changed') command = { id: 'confirm', label: confirmLabel(stage, next), run: () => void confirm(),
       disabledWhy: p.busy ? '처리하는 중' : stage.confirmWhy ?? (stage.confirmReason && !confirmReason.trim() ? '확정 까닭 필요' : null) }
     else if (coverPlan && stage.def.id === MATERIAL_FINISH_STAGE && stage.state === 'confirmed' && p.onOpenAsset) command = {
-      id: 'make-cover', label: '덮개 타일셋 만들기', disabledWhy: p.busy ? '처리하는 중' : null,
+      id: 'make-cover', label: coverPlan.journey === 'ai-tile' ? 'AI 타일 만들기' : '덮개 타일셋 만들기', disabledWhy: p.busy ? '처리하는 중' : null,
       run: () => void once(async () => {
         const made = await makeCover(root, assetId, coverPlan, !stage.coverPlan)
-        if (made.ok) p.onOpenAsset?.({ assetId: made.assetId, stageId: '01-design', note: made.note })
+        if (made.ok) p.onOpenAsset?.({ assetId: made.assetId, stageId: coverPlan.journey === 'ai-tile' ? MATERIAL_FINISH_STAGE : '01-design', note: made.note })
         else p.setMessage(made.error)
       })
     }
@@ -2159,7 +2160,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       disabledWhy: stage.sendWhy ?? gameError ?? (game ? null : '내보내기 상태를 읽는 중입니다…') }
     else if (stage.state === 'confirmed' && following) command = { id: 'next', label: '다음 단계로', run: () => p.onStage(following.def.id) }
     const tileSendError = sendError?.version === sendable?.version ? sendError?.text : null
-    const coverWords = coverPlan && !p.message ? (stage.def.id === MATERIAL_FINISH_STAGE && stage.state === 'confirmed'
+    const coverWords = coverPlan && !p.message ? (coverPlan.journey === 'ai-tile' ? '재질 마무리를 확정하면 AI 타일을 만듭니다.' : stage.def.id === MATERIAL_FINISH_STAGE && stage.state === 'confirmed'
       ? '빈 곳 덮개 대기 · 덮개 타일셋 만들기' : '빈 곳 덮개 대기 · 마무리 확정 뒤 덮개 타일셋') : null
     // W83 E2: 16조각 요청 (경계 모양으로 맡기는 경계 다듬기) runs here, in the 디자인 단계.
     const edgeWorker = { type: 'cli' as const, choice: pickedWorker.choice }
@@ -2177,7 +2178,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       },
       cancel: () => void cancel()
     } : undefined
-    const tilePack = kind === 'material' ? {
+    const tilePack = kind === 'material' || nativeTileset ? {
       worker: <RunChoiceFields pick={pickedWorker} />,
       start: async (part: string | string[] | null) => {
         if (p.busy || going || waiting) return '다른 실행이 끝난 뒤 타일을 그려 주세요.'
@@ -2192,9 +2193,13 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         return started.ok ? null : started.error
       }
     } : undefined
-    return <><TileWorkspace tilePack={tilePack} materialRedoReason={stage.def.id === MATERIAL_FINISH_STAGE ? p.materialRedoReason : undefined}
+    return <><TileWorkspace nativeTileset={nativeTileset} tilePack={tilePack} materialRedoReason={stage.def.id === MATERIAL_FINISH_STAGE ? p.materialRedoReason : undefined}
       edgeRun={edgeRun} opening={p.opening} key={stage.def.id} target={target} name={p.assetName} kind={kind} stage={stage} stages={stages}
-      bar={gamePicker} busy={p.busy || (!!result?.tileRepair && review.reading)} going={going} waiting={waiting} result={result} next={command} failed={failed}
+      bar={<>{gamePicker}{coverPlan?.journey === 'ai-tile' ? <button type="button" className="ws-btn" disabled={p.busy} onClick={() => void once(async () => {
+        const reply = await window.aixelStageSetup.cancelTileJourney(root, assetId)
+        if (reply.ok) p.onGraphChanged()
+        else p.setMessage(reply.error)
+      })}>타일셋 만들기 그만두기</button> : null}</>} busy={p.busy || (!!result?.tileRepair && review.reading)} going={going} waiting={waiting} result={result} next={command} failed={failed}
       message={withGenerationNotice(tileSendError ?? stageMessage, generationNotice ?? (going ? run?.progress.referenceNotice : undefined)) ?? coverWords} onLibrary={p.onLibrary} onStage={p.onStage}
       onClassic={p.onClassic ? () => p.onClassic?.(stage.def.id) : undefined} onMakeDoorSet={p.onCreateDoorSet}
       onPick={(id) => void pickCandidate(id)} onEdit={(changed) => p.applyStage({ ok: true, stage: changed, message: null }, stage.def.id)}

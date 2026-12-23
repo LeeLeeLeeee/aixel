@@ -24,7 +24,7 @@ import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { KIND_STAGES, isM6aKind, withCanvas, type KindRequestFile } from '../kinds/registry'
 import { TILE_KIND_STAGES, isTileKind } from '../kinds/tileStages'
 import type { TileKindRequestFile } from '../kinds/tileRegistry'
-import { readPropPalette, writeAssetInputs } from './assetInputs'
+import { readFinishedMaterial, readPropPalette, writeAssetInputs } from './assetInputs'
 import { listAssetIds, openLibrary, readProfile } from '../library'
 import { getMethod } from '../method'
 import { StageStore } from '../stage'
@@ -87,6 +87,13 @@ export async function readTileRequest(asset: AssetHandle): Promise<(TileKindRequ
   return await exists(path) ? await readJson(path) as TileKindRequestFile : null
 }
 
+export async function readTileDrawingRequest(asset: AssetHandle) {
+  const tile = await readTileRequest(asset)
+  if (!tile || tile.settings.kind !== 'tileset' || !asset.meta.nativeTiles) return tile
+  const { tileSize, view } = tile.settings.tileset
+  return { ...tile, settings: { kind: 'material', material: { tileSize, view, repeat: 'both', variants: 4 } } as TileKindRequestFile['settings'] }
+}
+
 /** The stages of any asset: characters from `characterGraph`, the M6a kinds from the registry. */
 export async function stageGraph(asset: AssetHandle): Promise<StageGraph> {
   const method = getMethod(asset.meta.method)
@@ -142,9 +149,15 @@ export async function readCoverPlan(material: AssetHandle): Promise<CoverPlan | 
     throw error
   }) as { plan: CoverPlan; pendingAssetId?: string; madeAssetId?: string } | null
   if (file === null) return null
-  if (file.madeAssetId) return
+  if (file.madeAssetId || !file.plan) return
   if (file.pendingAssetId && (await listAssetIds(material.lib)).includes(file.pendingAssetId)) return
   return file.plan
+}
+
+export async function cancelTileJourney(material: AssetHandle): Promise<void> {
+  await withStageLock(join(material.dir, '.cover.lock'), async () => {
+    if ((await readCoverPlan(material))?.journey === 'ai-tile') await writeJsonAtomic(coverPath(material), {})
+  })
 }
 
 async function backgroundDocument(size: PaintSize, blobs: BlobStore, bytes?: Uint8Array): Promise<PaintDocument> {
@@ -227,6 +240,18 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
     const clash = exitSetClash(await libraryExitSets(lib), exitSet, settings.kind === 'door' ? 'door' : 'prop')
     if (clash) throw new Error(clash)
   }
+  const nativeTileset = settings.kind === 'tileset' && (input.nativeTiles === true || input.coverPlan?.journey === 'ai-tile')
+  let materialColors: string[] | undefined
+  if (nativeTileset && settings.kind === 'tileset') {
+    const { upper, lower, layout, tileSize, motion } = settings.tileset
+    const pin = input.assetInputs?.find(({ slot }) => slot === 'upper')
+    if (upper.source !== 'asset' || lower.source !== 'empty' || layout !== 16 || settings.tileset.view === 'quarter' || motion || start || !pin || pin.assetId !== upper.assetId) {
+      throw new Error('AI 타일에 쓸 한 칸 크기의 확정 재질을 골라 주세요.')
+    }
+    const { doc } = await readFinishedMaterial(lib, pin.version)
+    if (doc.width !== tileSize || doc.height !== tileSize) throw new Error(`재질의 한 칸을 ${tileSize}×${tileSize}px로 맞춰 주세요.`)
+    materialColors = doc.palette
+  }
   const { fit, ...drawingDefaults } = settings.kind === 'background'
     ? withCanvas(profile, settings.background.size, settings.background.size.height, 'object')
     : settings.kind === 'material' || settings.kind === 'tileset' || settings.kind === 'wall' || settings.kind === 'door'
@@ -234,7 +259,7 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
     : KIND_STAGES[settings.kind].defaults(settings, profile, method.id)
   const kindDefaults = viewpoint ? withViewpoint(drawingDefaults, viewpoint) : drawingDefaults
   const propColors = settings.kind === 'prop' && input.propPalette ? await readPropPalette(lib, input.propPalette) : null
-  const palette = propColors ? { colors: propColors } : await chosenPalette(lib, input.palette, kindDefaults)
+  const palette = propColors ? { colors: propColors } : await chosenPalette(lib, input.palette, kindDefaults) ?? (materialColors?.length ? { colors: materialColors } : null)
   const defaults = propColors ? { ...kindDefaults, palette: propColors, maxColors: propColors.length } : withPalette(kindDefaults, palette)
   const madeFor = settings.kind === 'item' ? settings.item.madeFor : settings.kind === 'wall' ? settings.wall.actor : null
   if (madeFor) {
@@ -243,7 +268,7 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
   }
   const styleRef = !(kind === 'effect' && layered) ? input.styleRef : null
   const backgroundDesign = kind === 'background' && !!request
-  const create = (material?: AssetHandle) => createAsset(lib, { name, kind, method: method.id, viewpoint, backgroundDesign, nativeTiles: kind === 'material', profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
+  const create = (material?: AssetHandle) => createAsset(lib, { name, kind, method: method.id, viewpoint, backgroundDesign, nativeTiles: kind === 'material' || nativeTileset, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
     const style = styleRef ? await pinAssetStyle(staged, styleRef) : {}
     const references: KindRequestFile['references'] = []
     const pictures = kind === 'item' ? profile?.items ?? [] : []
@@ -282,7 +307,7 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
     if (!adoptLegacy && (!saved || hashJson(saved) !== hashJson(plan))) throw new Error('덮개 계획이 바뀌었거나 이미 만들었습니다. 재질을 다시 열어 주세요.')
     const asset = await publish(material)
     try {
-      await writeJsonAtomic(coverPath(material), { plan, madeAssetId: asset.meta.assetId })
+      await writeJsonAtomic(coverPath(material), { ...(plan.journey !== 'ai-tile' && { plan }), madeAssetId: asset.meta.assetId })
     } catch {
       return { asset, defaults, note: '덮개는 만들었지만 재질에 완료 표시를 남기지 못했습니다. 재질을 다시 열면 저장한 ID로 덮개를 확인합니다.' }
     }
@@ -413,7 +438,7 @@ export async function kindPanelView(
 ): Promise<KindPanelView | undefined> {
   if (!def.kindPanel) return
   const request = await readKindRequest(asset)
-  const tile = await readTileRequest(asset)
+  const tile = await readTileDrawingRequest(asset)
   const item = request?.settings.kind === 'item' ? request.settings.item : null
   const holder = def.kindPanel === 'item' && item?.held && item.madeFor
     ? await holderPicture(asset, item.madeFor, true).catch(() => null) : null

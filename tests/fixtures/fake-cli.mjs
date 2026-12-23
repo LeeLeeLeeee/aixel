@@ -283,6 +283,13 @@ if (codex && plan.directCutFile) {
   process.exit(0)
 }
 
+if (codex && plan.tilePackFiles) {
+  await mkdir("out", { recursive: true })
+  for (const [name, file] of Object.entries(plan.tilePackFiles)) await copyFile(file, join('out', name))
+  out({ type: 'turn.completed' })
+  process.exit(0)
+}
+
 if (codex && (plan.designFile || plan.designFiles)) {
   for (const [i, file] of (plan.designFiles ?? [plan.designFile]).entries()) await copyFile(file, join(process.cwd(), 'out', `candidate-${i + 1}.png`))
   out({ type: 'turn.completed' })
