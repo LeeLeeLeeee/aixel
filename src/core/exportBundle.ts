@@ -31,7 +31,7 @@ import { finishImage } from './methods/pixel/finishImage'
 import { finishOn, sameFinish, type FinishSettings } from '../shared/finish'
 import { exportStageOf, readTileRequest } from './stages/kinds'
 import { motionReference, sameSource, sentMotions, type MotionSettings } from './stages/motions'
-import { plannedGroundY } from './stages/plannedMotion'
+import { planGround, plannedGroundY } from './stages/plannedMotion'
 import { drawnVersion } from './stages/drawnCuts'
 import { heldArmOf, modelHeldArm } from './stages/heldArm'
 import { poseHandFields } from './stages/poseHands'
@@ -619,6 +619,16 @@ async function modelGroundY(asset: AssetHandle, settings: MotionSettings, docume
   return y !== undefined && y < document.height ? y : undefined
 }
 
+/**
+ * W190: the 기준 그림's foot row, by the rule its motions' rows follow, so the character stands and moves on one floor.
+ * Undefined when the bundle has the row already (its parts' `partRig.groundY`, the direction list's `groundY`), and for
+ * a character without a 모형 stage: one brought in from a game or a file stands where the game put it.
+ */
+async function baseGroundY(asset: AssetHandle, { doc, rigDoc }: Awaited<ReturnType<typeof selectPixelBundle>>, out: MethodExport): Promise<number | undefined> {
+  if (rigDoc || out.assetJson.directions || !asset.meta.mannequin) return undefined
+  return (await planGround(asset, doc))?.row
+}
+
 async function useRigPicture(asset: AssetHandle, out: MethodExport, doc: PixelDocument) {
   const layer = baseRigLayer(doc)
   if (!layer) throw new Error('확정한 부위 판에 부위 리그가 없습니다')
@@ -859,6 +869,8 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
       if (partRig) fields.partRig = partRig
       if (hand && !Object.hasOwn(fields, 'hand')) fields.hand = hand
     }
+    const baseRow = await baseGroundY(asset, selection, out)
+    if (baseRow !== undefined) asRecord(layout[BASE_PICTURE], 'asset.json motion').directionGroundY = baseRow
     for (const { stage, settings, latest, exclusion, olderSource } of selection.motions) {
       if (!latest || exclusion) continue
       const { name } = settings.request

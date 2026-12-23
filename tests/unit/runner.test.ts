@@ -1578,6 +1578,27 @@ describe('runner: owners, overlapping starts, decisions cut short (review)', () 
     expect((await other.assetRuns(s.lib.root, s.assetId))[0]).toMatchObject({ state: 'done', decision: 'waiting' })
   })
 
+  // W190: 「걷기 검토 중」 stayed for 25 minutes in one window after the other window's review had ended.
+  it("tells its screens when a run another runner holds ends, without being asked again", async () => {
+    const s = await setup()
+    const owner = (await makeRunner()).runner
+    process.env.FAKE_PLAN = oneEdit(1500)
+    const started = await owner.start(request(s, 'claude', null))
+    if (!started.ok) throw new Error(started.error)
+    const { runId } = started.run
+    const ai = openAiDraft(s.stage.asset, '04-touch', runId)
+    while ((await ai.readDraft()).history.done.length === 0) await sleep(50)
+    const { runner: other, changes } = await makeRunner()
+    expect((await other.queue(s.lib.root)).running).toMatchObject([{ runId }])
+    await owner.settled(runId)
+    await vi.waitFor(() => expect(changes.at(-1)).toMatchObject({ runId, state: 'done' }), { timeout: 8000, interval: 50 })
+    expect((await other.queue(s.lib.root)).running).toEqual([])
+    // Nothing is going any more, so nothing more is said.
+    const said = changes.length
+    await sleep(2500)
+    expect(changes).toHaveLength(said)
+  }, 15_000)
+
   it("another process's run is closed only after that process is gone", async () => {
     const s = await setup()
     const { runner } = await makeRunner()

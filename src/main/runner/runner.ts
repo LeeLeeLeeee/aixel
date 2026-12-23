@@ -131,6 +131,8 @@ const MEMORY_LINES = 500
 const RECENT = 30
 /** Issue 73: how soon a picture count that failed to save is written again while its run goes on. */
 const GENERATION_RETRY_MS = 2000
+/** W190: how often the records of runs another process or runner has going are read again. */
+const FOREIGN_READ_MS = 2000
 /** review-runexit 1: an unsaved ending is backed up this many times on quit, this far apart, within the quit deadline. */
 const ENDING_TRIES = 5
 const ENDING_RETRY_MS = 300
@@ -512,6 +514,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   const retrying = new Set<string>()
   /** Per library: the read of its run records under way (one at a time). */
   const loading = new Map<string, Promise<void>>()
+  /** W190: per library, the next read of the runs another process or runner has going. */
+  const following = new Map<string, NodeJS.Timeout>()
   let closing = false
   /** Starts and other work holding a claim on their stage (`runClaims`), by claim id: a start is not listed in `runs` yet. */
   const claiming = new Map<string, Promise<unknown>>()
@@ -654,23 +658,38 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
           const listed = runs.get(runId)
           if (listed && !listed.foreign) continue
           const l = known ?? makeLive(record, folder)
+          const changed = !!known && JSON.stringify(known.record.view) !== JSON.stringify(record.view)
           l.record = record
           runs.set(runId, l)
           if (ended(record.view.state)) {
             l.foreign = false
+            if (changed) emit(l)
             l.resolveEnded()
             if (!known) await settleDecision(l)
             continue
           }
+          if (changed) emit(l)
           // Leave the run outside our queue until recovery commits. A failed read can then retry.
           l.foreign = true
           if (!record.owner || !await ownerAlive(record.owner, runId)) await closeLost(l)
         }
       }
     })
-    const settled = reading.catch(() => undefined)
+    const settled = reading.catch(() => undefined).then(() => follow(key))
     loading.set(key, settled)
     return reading
+  }
+
+  /** W190: nothing here hears a run of another process or runner end, so its record is read until it has. */
+  const follow = (key: string): void => {
+    if (closing || following.has(key)) return
+    if (!libraryRuns(key).some((l) => l.foreign && !ended(l.record.view.state))) return
+    const timer = setTimeout(() => {
+      following.delete(key)
+      void load(key).catch(() => undefined)
+    }, FOREIGN_READ_MS)
+    timer.unref()
+    following.set(key, timer)
   }
 
   const closeLost = async (l: Live<P, S>): Promise<void> => {
@@ -2507,6 +2526,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     },
     stopAll(reason) {
       closing = true
+      for (const timer of following.values()) clearTimeout(timer)
       const active = [...runs.values()].filter((l) => !l.foreign && !ended(l.record.view.state))
       // review-runrace 8: starts and other claimed work still going; a start lists no run once closing (`underClaims`).
       const holding = [...claiming.values(), ...starting].map((going) => going.catch(() => undefined))
