@@ -7,7 +7,6 @@ and the threshold come from the finished wall pieces (after the palette and a pe
 brings a material of its own, lit like the wall face it stands in. Pure functions, no files.
 """
 import json
-import math
 
 import numpy as np
 from PIL import Image

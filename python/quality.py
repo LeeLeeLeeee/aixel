@@ -1,7 +1,8 @@
 """Connected colours and outline checks for the character workflow."""
 import numpy as np
 
-from pixel_components import N4, colour_keys, colour_pieces
+from image_ops import N4
+from pixel_components import colour_keys, colour_pieces
 from colour.color_check import DUP_WARN, ISOLATED_WARN, isolated_pixels, outline_blocks
 from colour.colormath import de2000, rgbs
 

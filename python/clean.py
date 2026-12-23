@@ -4,8 +4,9 @@ from collections import Counter
 import numpy as np
 
 import material
-from pixel import N4, darkest, oklab, outline_gaps, rgbs, to_palette
-from pixel_components import N8, components, connected_components
+from image_ops import N4, N8, connected_components
+from pixel import darkest, oklab, outline_gaps, rgbs, to_palette
+from pixel_components import components
 
 SPECK_PX = 4
 FRAGMENT_PX = 2
