@@ -176,7 +176,6 @@ export async function prepareKindStageCli(prepared: PreparedStageRun, folder: st
   if (task.kind === 'check' || !aiDraft || !['04-frames', '06-poses'].includes(ctx.id)) return null
   const document = aiDraft.from === 'document' ? aiDraft.document : redrawsPoses(prepared) ? prepared.baseDocument : null
   if (!document) return null
-  const kindRequest = await readKindRequest(prepared.asset)
   const source = (await readPinned(prepared.asset, prepared.inputs[0])).document
   if (document.finish?.kind === 'poses') {
     const poses = drawnPoses(document, cuts)
@@ -184,8 +183,7 @@ export async function prepareKindStageCli(prepared: PreparedStageRun, folder: st
     const now = cuts ? await Promise.all(poses.map(async (pose) => decodePng(await framePng(prepared.asset, document, finish.poses[pose].frameId)))) : []
     return preparePoseDrawing(prepared, folder, source, poses, now)
   }
-  if (kindRequest?.settings.kind !== 'effect') return null
-  return prepareEffectDrawing(prepared, folder, document, source, cuts, kindRequest.settings.effect.loop)
+  return ctx.id === '04-frames' ? prepareEffectDrawing(prepared, folder, document, source, cuts) : null
 }
 
 export async function completeKindStageCli(

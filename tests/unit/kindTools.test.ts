@@ -366,6 +366,7 @@ describe.skipIf(!pythonPath)('M6a Python과 효과 시트', () => {
     expect(cli.prompt).toContain('전체 3컷, 240ms입니다. 끊기지 않고 되풀이됩니다.')
     expect(cli.prompt).toContain('- out/cut-1.png · 2번 컷(80ms부터 80ms 동안): 한계 x 1~14, y 1~14')
     expect(cli.prompt).not.toContain('바닥 줄 14')
+    for (const name of ['pose-1.png', 'pose-2.png']) expect(decodePng(await readFile(join(dir, name)))).toMatchObject({ width: 128, height: 128 })
     await expect(completeKindStageCli(prepared, dir, () => {})).rejects.toThrow('그린 컷을 받지 못했습니다')
     await mkdir(join(dir, 'out'))
     const drawn = blankImage(16, 16)

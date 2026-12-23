@@ -4,9 +4,11 @@
  */
 import { opaqueBox } from '../../shared/mannequinHandles'
 import type { PixelDocument } from '../methods/pixel/document'
+import { resize } from '../methods/paint/runPixels'
 import { frameGuidePictures } from '../pathAttach'
 import { blankImage, decodePng, encodePng, type Rgba } from '../png'
 import type { Edges } from '../stages/poseSheet'
+import { readKindRequest } from '../stages/kinds'
 import type { PreparedStageRun } from '../stages/runs'
 import { insideCanvas, measureStills, prepareStills, stillZoom, writeLook, type StillJob } from '../stages/stillDraw'
 import { betweenRedo, effectCutRedo, hasPixels } from './effectBetween'
@@ -20,9 +22,14 @@ interface EffectCuts {
   /** Every cut as it is now; a blank one is null. */
   now: (Rgba | null)[]
   guided: boolean
+  /** The asset's own setting: it goes round, or plays once. */
+  loop: boolean
 }
 
 async function effectCuts({ asset, task }: PreparedStageRun, document: PixelDocument, source: PixelDocument, cuts: string[] | null): Promise<EffectCuts> {
+  const settings = (await readKindRequest(asset))?.settings
+  if (settings?.kind !== 'effect') throw new Error('이펙트의 설정을 읽을 수 없습니다.')
+  const { loop } = settings.effect
   const redo = task.kind === 'redo' ? task.redo : null
   const fromId = betweenRedo(redo)?.between.leftId ?? effectCutRedo(redo)?.extendFrom
   const { frames } = document
@@ -43,21 +50,31 @@ async function effectCuts({ asset, task }: PreparedStageRun, document: PixelDocu
     top: Math.min(...boxes.map(({ top }) => top)), bottom: Math.max(...boxes.map(({ bottom }) => bottom))
   }
   const limit = insideCanvas(base, Math.max(base.height - 2, box.bottom), box)
+  const first = now[0]
   const startOf = (index: number): number => frames.slice(0, index).reduce((ms, { durationMs }) => ms + durationMs, 0)
   return {
-    from, drawn, now, guided: !!guides,
+    from, drawn, now, guided: !!guides, loop,
     job: {
       base, palette: fromId ? document.palette : source.palette, zoom,
       stills: drawn.map((index) => ({
         id: frames[index].id, name: `${index + 1}번 컷(${startOf(index)}ms부터 ${frames[index].durationMs}ms 동안)`,
-        limit, floats: true, guide: guides?.[index]
+        limit, floats: true, guide: guides?.[index] ?? resize(base, base.width * zoom, base.height * zoom, true),
+        ...(!loop && first && index === frames.length - 1 && { check: (image: Rgba) => fadedLess(image, first) })
       }))
     }
   }
 }
 
+const painted = ({ data }: Rgba): number => data.filter((value, i) => i % 4 === 3 && value > 0).length
+
+/** An effect that plays once has to leave less on its last cut than it had on its first. */
+function fadedLess(last: Rgba, first: Rgba): string[] {
+  const [left, had] = [painted(last), painted(first)]
+  return left < had ? [] : [`마지막 컷인데 칠한 칸 ${left}개로 1번 컷(${had}개)보다 줄지 않음`]
+}
+
 /** The drawn cuts next to the ones the run draws; in a loop the first cut comes after the last. */
-function neighbours({ from, drawn, now }: EffectCuts, loop: boolean): number[] {
+function neighbours({ from, drawn, now, loop }: EffectCuts): number[] {
   const kept = (index: number): boolean => now[index] !== null && !drawn.includes(index)
   const beside = drawn.flatMap((index) => {
     const before = now.findLastIndex((_, i) => i < index && kept(i))
@@ -68,11 +85,11 @@ function neighbours({ from, drawn, now }: EffectCuts, loop: boolean): number[] {
 }
 
 export async function prepareEffectDrawing(
-  prepared: PreparedStageRun, folder: string, document: PixelDocument, source: PixelDocument, cuts: string[] | null, loop: boolean
+  prepared: PreparedStageRun, folder: string, document: PixelDocument, source: PixelDocument, cuts: string[] | null
 ) {
   const plan = await effectCuts(prepared, document, source, cuts)
-  const { job, from, drawn, now, guided } = plan
-  const near = neighbours(plan, loop)
+  const { job, from, drawn, now, guided, loop } = plan
+  const near = neighbours(plan)
   for (const index of near) await writeLook(folder, `near-${index + 1}.png`, now[index]!, job.zoom)
   const redrawn = drawn.filter((index) => now[index])
   for (const index of redrawn) await writeLook(folder, `drawn-${index + 1}.png`, now[index]!, job.zoom)
@@ -86,7 +103,7 @@ export async function prepareEffectDrawing(
         ? '끊기지 않고 되풀이됩니다. 마지막 컷 다음에 1번 컷이 자연스럽게 이어져야 합니다.' : '한 번 재생하고 끝납니다.'}`,
       reason ? `다시 요청한 내용을 반영합니다. ${reason}` : ''
     ].filter(Boolean).join('\n\n'),
-    base: `이 이펙트의 ${from + 1}번 컷`, rules: ['이펙트 컷'],
+    base: `이 이펙트의 ${from + 1}번 컷`, rules: ['이펙트 컷', loop ? '되풀이되는 이펙트' : '한 번 나는 이펙트'],
     compare: '앞뒤 컷과 이어지지 않는 조각, 갑자기 달라진 크기와 밝기, 앞 컷과 거의 같은 컷, 옮겨 간 중심, 달라진 색',
     given: [
       guided
