@@ -24,7 +24,7 @@ import { tilesetBoundaryBand, tilesetComposed } from '../../src/core/kinds/tileR
 import type { RunStartRequest } from '../../src/shared/runs'
 import type { StageTarget, StageView } from '../../src/shared/stages'
 import { TILESET_MOTION_STAGE, tileMotionPatternSize, type TilesetSettings } from '../../src/shared/tileKinds'
-import { tempDir, tempLibrary } from './helpers'
+import { draftHash as hash, tempDir, tempLibrary } from './helpers'
 import { installLegacyTileset } from '../fixtures/legacyTileset'
 import { requirePrereqs } from '../testPrereqs'
 
@@ -32,10 +32,6 @@ requirePrereqs('python')
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const script: RunStartRequest['worker'] = { type: 'app', job: 'script', name: '픽셀 변환' }
-const hash = (view: StageView): string => {
-  if (!view.draft) throw new Error('작업본이 없습니다')
-  return view.draft.documentHash
-}
 
 function tilesetStages(lib: Library, asset: AssetHandle) {
   const assetTarget = { root: lib.root, assetId: asset.meta.assetId }

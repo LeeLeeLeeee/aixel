@@ -5,11 +5,20 @@ import { join } from 'node:path'
 import { afterEach } from 'vitest'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { createLibrary, libraryPaths, type Library } from '../../src/core/library'
+import type { AssetHandle } from '../../src/core/asset'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { Grid } from '../../src/core/methods/pixel/tools'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import type { StageTarget, StageView } from '../../src/shared/stages'
 
 registerBuiltinMethods()
+
+export const stageTarget = (asset: AssetHandle, stageId = '01-design'): StageTarget => ({ root: asset.lib.root, assetId: asset.meta.assetId, stageId })
+
+export function draftHash(view: StageView): string {
+  if (!view.draft) throw new Error(`${view.def.id}: 작업본이 없습니다`)
+  return view.draft.documentHash
+}
 
 export const blankGrid = (width: number, height: number): Grid => ({ width, height, cells: new Array<string | null>(width * height).fill(null) })
 

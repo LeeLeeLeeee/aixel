@@ -3,9 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { describe, expect, it } from 'vitest'
-import type { AssetInputChoice } from '../../src/shared/assetInputs'
 import type { RunStartRequest, RunTask } from '../../src/shared/runs'
-import type { StageTarget } from '../../src/shared/stages'
 import { joinedTilesetWords, tilesetCanvas, tileKindSettingsProblem, type TilesetSettings } from '../../src/shared/tileKinds'
 import { openAsset, type AssetHandle } from '../../src/core/asset'
 import { tileClasses, tilesetBandWidth, tilesetComposed } from '../../src/core/kinds/tileReferences'
@@ -24,7 +22,8 @@ import { composedIsland } from '../../src/core/kinds/tileCompose'
 import { quarterMask, quarterParts, quarterTiles } from '../../src/core/kinds/quarterTiles'
 import { completeQuarterPack, prepareQuarterPack } from '../../src/core/stages/quarterTileRun'
 import { askEdge } from '../../src/core/stages/edgePieces'
-import { tempDir, tempLibrary } from './helpers'
+import { patternMaterial as material, publishPattern as publish, pinMaterial as pin } from '../fixtures/patternMaterial'
+import { stageTarget as target, tempDir, tempLibrary } from './helpers'
 import { installLegacyTileset } from '../fixtures/legacyTileset'
 import { requirePrereqs } from '../testPrereqs'
 
@@ -33,35 +32,10 @@ requirePrereqs('python')
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const codex: RunStartRequest['worker'] = { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: null } }
 const script: RunStartRequest['worker'] = { type: 'app', job: 'script', name: '픽셀 변환' }
-const target = (asset: AssetHandle, stageId = '01-design'): StageTarget => ({ root: asset.lib.root, assetId: asset.meta.assetId, stageId })
 const GRASS = ['#3c8c3c', '#5aa050']
 const STONE = ['#4a4a52', '#6a6a72']
 const LAKE = ['#2850a0', '#3c64b4']
 const exec = promisify(execFile)
-
-/** A confirmed 16px material whose first tile is a small two-colour pattern. */
-async function material(root: string, name: string, colors: string[], tileSize = 16) {
-  const { asset } = await createKindAsset({ root, name, request: name, gameId: null,
-    settings: { kind: 'material', material: { tileSize, view: 'top-down', repeat: 'both', variants: 1 } } })
-  await publish(asset, colors, tileSize)
-  return asset
-}
-
-async function publish(asset: AssetHandle, colors: string[], tileSize = 16) {
-  const stage = new StageStore(asset, '05-material')
-  const image = blankImage(tileSize, tileSize)
-  for (let y = 0; y < tileSize; y++) for (let x = 0; x < tileSize; x++) setPixel(image, x, y, colors[(x * 3 + y * 5) % 7 === 0 ? 1 : 0])
-  const document = pixelDocument(tileSize, tileSize, colors, await asset.blobs.put(encodePng(image), 'png'))
-  document.finish = { kind: 'material', route: 'drafts', swatch: null }
-  await stage.replaceDraft(document, 'human', { inputs: [], startedFrom: null }, await stage.hasDraft() ? await stage.readDraft() : null)
-  return stage.commitVersion('human')
-}
-
-async function pin(asset: AssetHandle, slot: string): Promise<AssetInputChoice> {
-  const result = (await new StageStore(asset, '05-material').latestVersion())!
-  const { assetId } = asset.meta
-  return { slot, assetId, version: { assetId, stageId: '05-material', version: result.version, hash: result.documentHash } }
-}
 
 async function tileset(shape: Partial<TilesetSettings> = {}, lowerColors = STONE, nativeTiles = false) {
   const lib = await tempLibrary()

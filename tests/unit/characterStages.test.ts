@@ -20,7 +20,7 @@ import { readCharacterSpec, writeCharacterSpec } from '../../src/core/stages/cha
 import type { RunStartRequest } from '../../src/shared/runs'
 import { DIRECTIONS_STAGE, RIG_STAGES } from '../../src/shared/rig'
 import { NO_PROFILE_DEFAULTS, PIXEL_CHARACTER_BASE, type StageTarget, type StageView } from '../../src/shared/stages'
-import { DARK, RED, tempDir, tempLibrary } from './helpers'
+import { DARK, draftHash as hash, RED, tempDir, tempLibrary } from './helpers'
 import { requirePrereqs } from '../testPrereqs'
 
 requirePrereqs('python')
@@ -30,10 +30,6 @@ const pythonPath = process.env.AIXEL_TEST_PYTHON
 const script: RunStartRequest['worker'] = { type: 'app', job: 'script', name: '픽셀 변환' }
 const codex: RunStartRequest['worker'] = { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: null } }
 
-const hash = (view: StageView): string => {
-  if (!view.draft) throw new Error('검토할 작업본이 없습니다')
-  return view.draft.documentHash
-}
 
 function figure(color = RED, alpha = 255): Buffer {
   const image = blankImage(80, 96)

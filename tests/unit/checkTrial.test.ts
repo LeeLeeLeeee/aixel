@@ -26,7 +26,7 @@ import type { TileKindSettings, TilesetSettings } from '../../src/shared/tileKin
 import type { AssetInputChoice } from '../../src/shared/assetInputs'
 import type { RunStartRequest } from '../../src/shared/runs'
 import type { StageTarget, StageView } from '../../src/shared/stages'
-import { DARK, RED, tempDir, tempLibrary } from './helpers'
+import { DARK, draftHash as hash, RED, tempDir, tempLibrary } from './helpers'
 import { libraryBaseline } from '../fixtures/libraryBaseline'
 import { confirmedMaterial } from '../fixtures/confirmedMaterial'
 import { gwFile, requirePrereqs } from '../testPrereqs'
@@ -48,10 +48,6 @@ interface GwImport {
   importAixelBundle(folder: string, game: string): { status: string; dir: string }
 }
 
-const hash = (view: StageView): string => {
-  if (!view.draft) throw new Error('작업본이 없습니다')
-  return view.draft.documentHash
-}
 const blocking = (view: StageView) => (view.checks?.checks ?? []).filter(({ ok, level }) => !ok && level === 'block').map(({ id }) => id)
 const row = (view: StageView, id: string) => view.checks?.checks.find((check) => check.id === id)
 

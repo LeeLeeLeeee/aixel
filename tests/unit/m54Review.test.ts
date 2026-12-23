@@ -6,9 +6,7 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import type { AssetInputChoice } from '../../src/shared/assetInputs'
 import type { RunStartRequest } from '../../src/shared/runs'
-import type { StageTarget } from '../../src/shared/stages'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import type { TilesetSettings } from '../../src/shared/tileKinds'
 import { openAsset, type AssetHandle } from '../../src/core/asset'
@@ -27,7 +25,8 @@ import { createKindAsset } from '../../src/core/stages/kinds'
 import { body, pixelDocument } from '../../src/core/stages/pictures'
 import { rebuildTileset } from '../../src/core/stages/rebuildTileset'
 import { setTilesetMotion } from '../../src/core/stages/tileMotion'
-import { tempDir, tempLibrary } from './helpers'
+import { pinMaterial as pin } from '../fixtures/patternMaterial'
+import { stageTarget as target, tempDir, tempLibrary } from './helpers'
 import { libraryBaseline } from '../fixtures/libraryBaseline'
 import { requirePrereqs } from '../testPrereqs'
 
@@ -35,7 +34,6 @@ requirePrereqs('python')
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const script: RunStartRequest['worker'] = { type: 'app', job: 'script', name: '픽셀 변환' }
-const target = (asset: AssetHandle, stageId = '01-design'): StageTarget => ({ root: asset.lib.root, assetId: asset.meta.assetId, stageId })
 type Pattern = (x: number, y: number) => string
 const CREAM = '#f4e9d5'
 // The review's materials: grass and lake share the cream colour; the stripes share both colours half and half.
@@ -73,12 +71,6 @@ async function publishMaterial(asset: AssetHandle, pattern: Pattern, second?: Pa
   }
   await stage.replaceDraft(document, 'human', { inputs: [], startedFrom: null }, before)
   await stage.commitVersion('human')
-}
-
-async function pin(asset: AssetHandle, slot: string): Promise<AssetInputChoice> {
-  const result = (await new StageStore(asset, '05-material').latestVersion())!
-  const { assetId } = asset.meta
-  return { slot, assetId, version: { assetId, stageId: '05-material', version: result.version, hash: result.documentHash } }
 }
 
 async function joined(upper: Pattern, lower: Pattern, shape: Partial<TilesetSettings> = {}, given?: Library) {
