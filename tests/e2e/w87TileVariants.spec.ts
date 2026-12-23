@@ -106,7 +106,7 @@ test('W87 TileVar · 16장과 변형 줄에서 0 비율 저장, 재열기, 비�
   let app: Awaited<ReturnType<typeof electron.launch>> | undefined
   try {
     const { asset, target, store, settings } = await buildTileset(fixture.library.root, dirname(fixture.userData), 16)
-    for (const side of ['upper', 'lower', 'lower', 'lower', 'lower'] as const) {
+    for (const side of ['upper', 'lower', 'lower', 'lower', 'lower', 'lower'] as const) {
       await changeTileVariant(target, side, (await finishOf(store)).documentHash)
     }
     expect(await pinnedAssetInputs(asset, (await finishOf(store)).origin!)).toEqual(expect.arrayContaining([
@@ -135,7 +135,7 @@ test('W87 TileVar · 16장과 변형 줄에서 0 비율 저장, 재열기, 비�
     await expect(upper).toContainText('잔디')
     await expect(lower).toContainText('모래')
     await expect(button(page, '아래 변형 더하기')).toBeDisabled()
-    await expect(lower).toContainText('4장 다 참')
+    await expect(lower).toContainText('5장 다 참')
     await button(page, '위 기본').click()
     await expect(remove).toBeDisabled()
     await expect(remove).toHaveAttribute('title', '기본 타일은 지울 수 없음')

@@ -63,7 +63,7 @@ const boxOf = async (locator: Locator) => {
   return box
 }
 
-test('KindMaterial · 1×1 반복 보기, 변형 고르기와 변형 더하기(네 장까지)', async () => {
+test('KindMaterial · 1×1 반복 보기, 변형 고르기와 변형 더하기(다섯 장까지)', async () => {
   registerBuiltinMethods()
   const fixture = await prepareTaskFixture('재질 판')
   let app: Awaited<ReturnType<typeof workspace>> | undefined
@@ -114,7 +114,7 @@ test('KindMaterial · 1×1 반복 보기, 변형 고르기와 변형 더하기(�
     expect((await boxOf(canvas)).width).toBe(80)
     expect(await boxOf(variant)).toEqual(before)
 
-    // 변형 더하기 copies the picked variant to the end, up to four.
+    // 변형 더하기 copies the picked variant to the end, up to five.
     await expect(variant.locator('option')).toHaveText(['변형 1', '변형 2'])
     await variant.selectOption({ label: '변형 2' })
     await add.click()
@@ -125,10 +125,12 @@ test('KindMaterial · 1×1 반복 보기, 변형 고르기와 변형 더하기(�
     expect(cels[saved.frames[2].id]?.image).toEqual(cels.v2?.image)
     await add.click()
     await expect(variant.locator('option')).toHaveCount(4)
+    await add.click()
+    await expect(variant.locator('option')).toHaveCount(5)
     await expect(add).toBeDisabled()
     expect(await boxOf(variant)).toEqual(before)
     await button(page, '되돌리기').click()
-    await expect(variant.locator('option')).toHaveCount(3)
+    await expect(variant.locator('option')).toHaveCount(4)
     await expect(add).toBeEnabled()
     await fits(page, '.ws-canvas *')
   } finally {

@@ -67,9 +67,12 @@ export function ItemStage({ value, onChange, sel, onSel, busy, game, characters,
   const viewpoint = viewpointScene<KindForm>({ pickOf, put: (form, itemView) => ({ ...form, itemView }) })
   const setHeld = (form: KindForm, held: boolean): KindForm => ({ ...form, held, ...(!held && { madeFor: '' }) })
   /** 아이템과 캐릭터를 같은 비율로 놓습니다. `px`는 게임 1px의 화면 크기입니다. */
-  const place = ({ value: form, W, H }: Look<KindForm>) => {
-    const holder = holderAt(viewNow(pickOf(form))), px = Math.min(8, (H - 210) / Math.max(48, height)), k = (height * px) / (holder.all.bottom - holder.all.top)
-    const foot = H / 2 + (Math.max(48, height) * px) / 2 - 24, x = W / 2 - 190 - (CELLS / 2) * k, y = foot - holder.all.bottom * k
+  const place = ({ value: form, free, W, H }: Look<KindForm>) => {
+    const holder = holderAt(viewNow(pickOf(form))), { top, bottom } = holder.all, handHeight = height * (bottom - holder.hand.y) / (bottom - top)
+    // 48칸까지는 캐릭터에 맞추고, 더 크면 손에 든 아이템의 위쪽까지 들어오게 줄입니다. 끄는 동안에는 배율을 바꾸지 않습니다.
+    const tall = Math.max(48, height, form.itemSize > 48 ? handHeight + form.itemSize * 0.8 : 0), px = free?.px ?? Math.min(8, (H - 210) / tall)
+    const k = (height * px) / (bottom - top)
+    const foot = free?.foot ?? H / 2 + (tall * px) / 2 - 24, x = W / 2 - 190 - (CELLS / 2) * k, y = foot - holder.all.bottom * k
     const hand = { x: x + holder.hand.x * k, y: y + holder.hand.y * k }, floor = { x: W / 2 + 190, y: foot }
     const at = (held: boolean, size: number) => (held ? { x: hand.x + size * px * 0.38, y: hand.y - size * px * 0.3 } : { x: floor.x, y: foot - (size * px) / 2 })
     return { holder, px, k, x, y, foot, hand, floor, at }
@@ -123,14 +126,17 @@ export function ItemStage({ value, onChange, sel, onSel, busy, game, characters,
         }
       },
       size: (corner, look) => {
-        const { value: form } = look, { at, px } = place(look), from = at(form.held, form.itemSize)
+        const { value: form } = look, { at, px, foot } = place(look), from = at(form.held, form.itemSize)
         const [, sx, sy] = CORNERS.find(([id]) => id === corner)!
         return {
           move(dx, dy) {
-            const size = clamp(form.itemSize + (dx * sx + dy * sy) / px, 12, 52)
-            return { free: { ...from, size }, value: { ...form, itemSize: near(size, ITEM_SIZES) as ItemSize } }
+            const size = clamp(form.itemSize + (dx * sx + dy * sy) / px, 8, 68)
+            return { free: { ...from, size, px, foot }, value: { ...form, itemSize: near(size, ITEM_SIZES) as ItemSize } }
           },
-          rest: (next) => ({ ...at(next.held, next.itemSize), size: next.itemSize })
+          rest: (next) => {
+            const to = place({ ...look, value: next, free: null })
+            return { ...to.at(next.held, next.itemSize), size: next.itemSize, px: to.px, foot: to.foot }
+          }
         }
       }
     },

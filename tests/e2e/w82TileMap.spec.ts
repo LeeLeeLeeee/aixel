@@ -612,7 +612,7 @@ test('W82 T3: 바탕과 장식 · 변형 네 장과 비율, 무늬 찍기와 고
     expect((await read()).pins).toEqual(pinsBefore)
     // 다시 섞기 keeps decorations where they are.
     const decoBefore = (await read()).deco
-    await page.getByRole('group', { name: '바탕과 장식' }).getByRole('button', { name: '바탕 네 장' }).click()
+    await page.getByRole('group', { name: '바탕과 장식' }).getByRole('button', { name: '바탕' }).click()
     await page.getByRole('button', { name: '다시 섞기' }).click()
     await expect.poll(async () => (await read()).seed).toBe(before.seed + 2)
     expect((await read()).deco).toEqual(decoBefore)
@@ -644,7 +644,7 @@ test('W82 T3: 바탕과 장식 · 변형 네 장과 비율, 무늬 찍기와 고
     expect(await frameFaults(page)).toEqual([])
     await shot(page, 't3-send')
     // 고른 무늬 원본 고치기 opens 마무리 on the picked variant.
-    await page.getByRole('group', { name: '바탕과 장식' }).getByRole('button', { name: '바탕 네 장' }).click()
+    await page.getByRole('group', { name: '바탕과 장식' }).getByRole('button', { name: '바탕' }).click()
     await page.getByRole('button', { name: '찍을 무늬 · 변형 4' }).click()
     await page.getByRole('button', { name: '고른 무늬 원본 고치기' }).click()
     await expect(currentStage(page)).toHaveText('마무리')
@@ -730,7 +730,7 @@ test('W82 Tfix2: 저장 못 하면 편집을 남기고 다시 시도, 재질을 
     await page.getByRole('button', { name: '최신으로 다시 열기' }).click()
     await page.getByRole('group', { name: '바탕과 장식' }).getByRole('button', { name: '장식' }).click()
     await expect(page.locator('.tm-deco-head img')).toBeVisible()
-    await page.getByRole('group', { name: '바탕과 장식' }).getByRole('button', { name: '바탕 네 장' }).click()
+    await page.getByRole('group', { name: '바탕과 장식' }).getByRole('button', { name: '바탕' }).click()
 
     // The second stamp is still in the renderer when the first save is paused and the app is asked to quit twice.
     const paused = await pauseIpc(app, STAGE_IPC.saveBaseMap, { before: true })

@@ -92,7 +92,7 @@ describe('W82 T3 장식 · 처음 도입 규칙과 파일 확인', () => {
     expect(baseMapFileProblem(ok, 4)).toBeNull()
     expect(baseMapFileProblem(ok, 3)).toMatch('변형 수')
     expect(baseMapFileProblem({ ...ok, pins: { 160: 0 } }, 4)).toMatch('고정 칸')
-    expect(baseMapFileProblem({ ...ok, pins: { 1: 4 } }, 4)).toMatch('고정 칸')
+    expect(baseMapFileProblem({ ...ok, pins: { 1: 5 } }, 4)).toMatch('고정 칸')
     // A pin to a variant the material lost since, and history from another variant count, are kept.
     expect(baseMapFileProblem({ ...emptyBaseMap(2), pins: { 1: 3 }, undo: [baseStateOfFour()] }, 2)).toBeNull()
     expect(baseMapFileProblem({ ...ok, deco: { 1: 'nope' } }, 4)).toMatch('장식 칸')

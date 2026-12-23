@@ -85,7 +85,7 @@ export type KindPanel = 'item' | 'poses' | 'prop' | 'effect-frames' | 'effect' |
 
 // ── 새 에셋 요청의 종류별 설정 ─────────────────────────────
 
-export const ITEM_SIZES = [16, 24, 32, 48] as const
+export const ITEM_SIZES = [8, 16, 24, 32, 48, 64] as const
 export type ItemSize = (typeof ITEM_SIZES)[number]
 
 export interface ItemSettings {

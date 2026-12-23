@@ -21,6 +21,9 @@ from tileset_geometry import (ISLAND, RULES, alpha_check, canvas, entries, fits_
                               has_empty_lower, patch_positions, permits_transparent_sky, position, sample_has_transparent_sky, sky_cell_alpha,
                               tile_mask, tile_size, valid_variant_weights)
 
+# How many variants per side the app cuts by itself; a person may add more, up to RULES["variants"]["limit"].
+AUTO_VARIANTS = 4
+
 
 def palette_check(colors, *images):
     bad = sum(off_palette(img, colors) for img in images)
@@ -223,7 +226,6 @@ def extra_tiles(sample, tiles, lower, settings):
                               if 0 < i % size < size - 1 and 0 < i // size < size - 1)
     interior = tile_interior(settings)
     minimum = variant_minimum(int(interior.sum()))
-    limit = RULES["variants"]["limit"]
     variants = {}
     for side, base in (("upper", tiles[-1]), ("lower", lower)):
         if side == "lower" and permits_transparent_sky(settings) and (lower[..., 3] == 0).all():
@@ -240,7 +242,7 @@ def extra_tiles(sample, tiles, lower, settings):
             tile = base.copy()
             tile[interior] = candidate[interior]
             accepted.append(tile)
-            if len(accepted) == limit:
+            if len(accepted) == AUTO_VARIANTS:
                 break
         variants[side] = accepted
     return variants
@@ -853,7 +855,7 @@ def bake_motion(folder, spec, args, review, *, skips=None):
     extra_row = atlas.shape[0]
     extras = ([lower] if layout == 47 else []) + variants["upper"] + variants["lower"]
     if any(len(group) > RULES["variants"]["limit"] for group in variants.values()):
-        raise ValueError("재질별 변형은 4장까지 넣을 수 있습니다.")
+        raise ValueError("재질별 변형은 5장까지 넣을 수 있습니다.")
     if any(tile.shape != (h, w, 4) for tile in extras):
         raise ValueError(f"타일과 변형의 크기는 {w}×{h}px여야 합니다.")
     if extras:

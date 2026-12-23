@@ -243,7 +243,7 @@ it('기존 재질의 줄눈을 첫 획에 고정하고 되돌리기와 다시 �
   expect(pixelAt(decodePng(await framePng(asset, after, cut)), 6, 8)).toBe(dark)
 })
 
-it('W82 Tkind: 재질 마무리에 고른 변형의 복사본을 줄눈과 함께 끝에 더하고, 네 장에서 멈추고, 되돌립니다', async () => {
+it('W82 Tkind: 재질 마무리에 고른 변형의 복사본을 줄눈과 함께 끝에 더하고, 다섯 장에서 멈추고, 되돌립니다', async () => {
   const lib = await tempLibrary()
   const { asset } = await createKindAsset({ root: lib.root, name: '변형 재질', request: '변형 재질', gameId: null, settings: material })
   const doc = pixelDocument(16, 16, COLORS.slice(0, 3), await asset.blobs.put(stone(), 'png'))
@@ -263,8 +263,10 @@ it('W82 Tkind: 재질 마무리에 고른 변형의 복사본을 줄눈과 함�
   expect(added.tileMortar).toEqual({ [first]: [3, 4], [copy]: [3, 4] })
   await edit({ kind: 'add-variant', cut: copy })
   await edit({ kind: 'add-variant', cut: first })
-  await expect(edit({ kind: 'add-variant', cut: first })).rejects.toThrow('4장까지')
-  expect((await store.readDraft()).document.frames).toHaveLength(4)
+  await edit({ kind: 'add-variant', cut: first })
+  await expect(edit({ kind: 'add-variant', cut: first })).rejects.toThrow('5장까지')
+  expect((await store.readDraft()).document.frames).toHaveLength(5)
+  await edit({ kind: 'undo' })
   await edit({ kind: 'undo' })
   await edit({ kind: 'undo' })
   await edit({ kind: 'undo' })

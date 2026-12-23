@@ -38,7 +38,7 @@ export function changeTileVariant(target: StageTarget, side: 'upper' | 'lower', 
     const variants = finish.variants[side]
     let changes: EditChange[]
     if (cut === undefined) {
-      if (variants.length >= TILESET_VARIANT_LIMIT) throw new Error('한쪽에 변형을 네 장까지 더할 수 있습니다.')
+      if (variants.length >= TILESET_VARIANT_LIMIT) throw new Error('한쪽에 변형을 다섯 장까지 더할 수 있습니다.')
       const base = side === 'upper' ? finish.tiles.at(-1)! : finish.lower ?? finish.tiles[0]
       const duplicate = duplicateFrame(doc, base)
       variants.push(duplicate.frameId)

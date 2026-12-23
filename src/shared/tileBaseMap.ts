@@ -1,5 +1,5 @@
 /**
- * W82 T3: 바탕과 장식 — a material's variants (변형 1 = 메인, 2–4 = 변형) mixed on a test map by ratio, with pinned cells
+ * W82 T3: 바탕과 장식 — a material's variants (변형 1 = 메인, 2–5 = 변형) mixed on a test map by ratio, with pinned cells
  * and a decoration layer over it. Kept in the material's folder (`basemap.json`) and in aixel only: the bundle has no
  * fields for a ratio or decoration properties yet (보내기 says so).
  *
@@ -7,6 +7,7 @@
  * cell's variant is drawn from (seed, x, y) alone, so 다시 섞기 (seed + 1) redraws every cell that is not pinned and
  * leaves pins and decorations where they are, and growing the map keeps the cells that were there.
  */
+import { MATERIAL_VARIANT_LIMIT } from './tileKinds'
 import { TEST_MAP_HISTORY, testMapSizeProblem, type TestMapGrow } from './tileTestMap'
 
 export type DecoPassage = 'open' | 'blocked'
@@ -78,14 +79,14 @@ export interface BaseMapView {
 }
 
 export const BASE_MAP_START = { cols: 16, rows: 10 } as const
-/** A material has at most four variants (material.json \`variants\` 1–4). */
-export const BASE_VARIANT_LIMIT = 4
-/** Ratios for 1–4 variants when the map is first made: the board's 70 · 15 · 10 · 5. */
-export const BASE_DEFAULT_WEIGHTS: Readonly<Record<number, number[]>> = { 1: [100], 2: [80, 20], 3: [70, 20, 10], 4: [70, 15, 10, 5] }
+/** A material has at most five variants (material.json \`variants\` 1–5). */
+export const BASE_VARIANT_LIMIT = MATERIAL_VARIANT_LIMIT
+/** Ratios for 1–5 variants when the map is first made: the board's 70 · 15 · 10 · 5. */
+export const BASE_DEFAULT_WEIGHTS: Readonly<Record<number, number[]>> = { 1: [100], 2: [80, 20], 3: [70, 20, 10], 4: [70, 15, 10, 5], 5: [65, 15, 10, 5, 5] }
 
 export function emptyBaseMap(variants: number): BaseMapFile {
   return { schemaVersion: 1, revision: 0, cols: BASE_MAP_START.cols, rows: BASE_MAP_START.rows,
-    weights: [...(BASE_DEFAULT_WEIGHTS[Math.max(1, Math.min(4, variants))] ?? [100])], seed: 11, pins: {}, decos: [], deco: {},
+    weights: [...(BASE_DEFAULT_WEIGHTS[Math.max(1, Math.min(BASE_VARIANT_LIMIT, variants))] ?? [100])], seed: 11, pins: {}, decos: [], deco: {},
     confirmed: null, undo: [], redo: [] }
 }
 
@@ -185,7 +186,7 @@ export function decoFixed(deco: BaseDeco): BaseDeco {
   return { ...deco, collision: 'cell', reaction: deco.reaction === 'step' ? 'none' : deco.reaction }
 }
 
-/** \`variants\`: the count the file's own ratio is for; its history may be from another count (1–4). */
+/** \`variants\`: the count the file's own ratio is for; its history may be from another count (1–5). */
 export function baseMapFileProblem(value: unknown, variants: number): string | null {
   if (!value || typeof value !== 'object') return '바탕 시험 맵 파일을 읽을 수 없습니다.'
   const file = value as Partial<BaseMapFile>
