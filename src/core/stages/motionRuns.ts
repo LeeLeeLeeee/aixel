@@ -51,7 +51,8 @@ import { checkMotionCuts } from './motionCheck'
 import { polishPlan, shadeMotionCut } from './motionPolishPlan'
 import { runMotionPolish, type PolishOptions, type PolishPlan } from './motionPolish'
 import { measurePolish, outdatedCuts, polishProducers, readPolish, recordPolish, savePolish, type PolishState } from './motionPolishState'
-import { wideOf } from './planCanvas'
+import { wideOf, widened } from './planCanvas'
+import { writeOutfits } from './directDraw'
 import { handEditedCuts, isPlanned, readPlanRules } from './plannedMotion'
 import { acceptPlannedRun, completePlannedCli, preparePlannedCli, preparePlannedDraw, recordPlannedNotes, type PlannedCli, type PlannedLive, type PlannedRun, type RunPicturePixels } from './plannedRuns'
 
@@ -574,6 +575,9 @@ export async function prepareMotionCli(prepared: PreparedMotionRun, folder: stri
     const { request } = prepared.settings
     // W65: both reviews name a part from the character's own list, so the same spot is grouped across the two answers.
     const partWords = reviewPartWords(doc, motionBodyNames(assetBodyTemplate(prepared.asset.meta)))
+    const outfits = prepared.settings.aiPlan?.pose ? await writeOutfits(folder,
+      widened(await motionReferenceImage(prepared.asset, (await readPinned(prepared.asset, prepared.inputs[0])).document, prepared.settings.dir), wideOf(prepared.settings)),
+      await Promise.all(doc.frames.map(({ id }) => renderFrame(doc, { blobs: prepared.asset.blobs }, id, cutKinds(prepared.settings))))) : null
     const saved = await readReviewAnswer(prepared)
     const reviewRetry: 1 | 2 | undefined = saved ? (saved.number === 1 ? 2 : 1) : undefined
     return {
@@ -581,13 +585,13 @@ export async function prepareMotionCli(prepared: PreparedMotionRun, folder: stri
       repeatOnce: !reviewRetry,
       reviewRetry,
       saveFirstReview: (answer: string | null, guard: () => void) => saveReviewAnswer(prepared, 1, parseReview(answer, doc.frames.length), guard),
-      images: ['review.png', 'onion.png', 'review-reference.png'].map((file) => join(folder, file)),
+      images: [...['review.png', 'onion.png', 'review-reference.png'].map((file) => join(folder, file)), ...outfits?.files ?? []],
       prompt: `요청한 동작은 「${request.name}」입니다. ${request.description}
 방식: ${prepared.polishReview ? '자세 초안을 픽셀로 다듬기' : prepared.generationKind === 'hold' ? '기준 그림 한 장 움직이기' : prepared.generationKind === 'rig' ? isDrawn(prepared.settings) ? '부위 리그 자세 그림을 보고 컷마다 새로 그리기' : '부위 리그 자세' : '컷마다 새로 그리기'}. ${request.loop ? '반복' : '한 번 재생'}.
 컷별 시간: ${doc.frames.map(({ durationMs }, i) => `${i + 1}번 ${durationMs}ms`).join(', ')}.
 review.png, onion.png, review-reference.png 세 그림을 보세요. 한 줄에 ${columns}컷, 왼쪽부터 읽습니다. 요청대로 보이는지, 무게·리듬·실루엣이 자연스러운지, 방향·색·특징이 기준 그림과 같은지 답하세요.
 컷 재생 시간이나 박자는 rhythm, 두 컷의 자세가 이어지는 방식에만 해당하는 지적은 transition으로 표시하세요.
-지적마다 frame을 반드시 적으세요. 한 컷에 해당하면 1~${doc.frames.length}의 정수로, 동작 전체에 해당하면 null로 적습니다. 0은 컷 번호가 아닙니다.
+${outfits ? `${outfits.words}\n` : ''}지적마다 frame을 반드시 적으세요. 한 컷에 해당하면 1~${doc.frames.length}의 정수로, 동작 전체에 해당하면 null로 적습니다. 0은 컷 번호가 아닙니다.
 한국어로 답하고 JSON 객체 하나만 출력하세요. 형식은 {"requested": true, "natural": true, "summary": "첫인상", "issues": [{"kind": "${MOTION_REVIEW_KINDS.join('|')} 중 하나", "part": "${partWords}", "frame": 1, "obvious": true, "note": "그림으로 확인한 지적"}]}입니다. 문제가 없으면 issues는 빈 배열입니다.`
     }
   }

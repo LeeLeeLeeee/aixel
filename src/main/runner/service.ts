@@ -108,7 +108,7 @@ export function stagesBridge(
       if ('methodScript' in prepared) return null
       if ('motion' in prepared) {
         const cli = await prepareMotionCli(prepared, runDir)
-        return cli && prepared.planned ? { ...cli, alsoNeeds: await pixelAi(options) } : cli
+        return cli && prepared.planned && !cli.direct ? { ...cli, alsoNeeds: await pixelAi(options) } : cli
       }
       if (prepared.task.kind === 'motionDraft') return prepared.poseRun ? { prompt: prepared.prompt, withMcp: true } : { prompt: prepared.prompt, textOnly: true }
       if (prepared.ctx.id === DESIGN && prepared.task.kind === 'check') {

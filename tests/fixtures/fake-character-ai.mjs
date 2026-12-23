@@ -17,7 +17,7 @@ const pass = (file, extra = []) => {
 }
 const done = () => { console.log(JSON.stringify({ type: 'turn.completed' })); process.exit(0) }
 
-if (prompt.includes('자세 참고')) { pass('fake-pose-sheet.mjs', [at]); done() }
+if (existsSync(join(at, 'job.json'))) { pass('fake-pose-cuts.mjs', [at]); done() }
 const directions = [...prompt.matchAll(/^out\/(candidate-\d+\.png) · (\w+)/gm)]
 if (prompt.includes('확정 그림은') && directions.length) {
   mkdirSync(join(at, 'out'), { recursive: true })

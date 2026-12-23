@@ -14,6 +14,7 @@ import {
   baseChanged, baseCounts, baseMapFileProblem, baseRedo, baseResize, baseUndo, baseVariant, baseWeightsProblem, decoFixed, emptyBaseMap,
   type BaseDeco, type BaseMapFile, type BaseMapState
 } from '../../src/shared/tileBaseMap'
+import type { TerrainPictureRule } from '../../src/shared/terrainDetail'
 
 const HASH = 'a'.repeat(64)
 const deco = (id: string, patch: Partial<BaseDeco> = {}): BaseDeco => ({ id, name: id, picture: { hash: HASH, ext: 'png' }, passage: 'open', collision: 'none', reaction: 'none', actionKey: '', ...patch })
@@ -169,14 +170,13 @@ describe('W82 T3 저장 · 재질 폴더', () => {
       expect(Object.keys((await readBaseMap(lib.root, asset.meta.assetId))!.decoPictures)).toEqual(['gravel'])
       const reopening = (await readBaseMap(lib.root, asset.meta.assetId))!
       expect(reopening.decoPaletteProblems[picture.hash]).toBe(paletteProblem)
-      for (const terrain of [
+      const rules: TerrainPictureRule[] = [
         { place: 'near', weight: 1 },
         { place: 'inside', cells: [2, 1], offset: [0, 0], chance: 100 },
         { place: 'top', cells: [1, 1], offset: [0, 0], chance: 100 }
-      ] as const) {
-        const rule = 'cells' in terrain ? { ...terrain, cells: [...terrain.cells] as [number, number],
-          offset: [...terrain.offset] as [number, number] } : terrain
-        const confirmed = { ...saved, decos: [deco('gravel', { picture, terrain: rule })],
+      ]
+      for (const terrain of rules) {
+        const confirmed = { ...saved, decos: [deco('gravel', { picture, terrain })],
           confirmed: { at: new Date().toISOString(), revision: saved.revision } }
         await expect(saveBaseMap(lib.root, asset.meta.assetId, confirmed, saved)).rejects.toThrow('게임 팔레트 밖 1픽셀 (#a0a0a0)')
       }

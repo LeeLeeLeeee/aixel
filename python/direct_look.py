@@ -1,0 +1,81 @@
+"""`look.sh <python> <run folder> direct_look`: runs the AI's draw.py and shows its cuts enlarged beside their poses (W166)."""
+import json
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from PIL import Image, ImageDraw  # noqa: E402
+
+import draw_code  # noqa: E402
+from head_size import Head  # noqa: E402
+
+BACK = '#c8c8d0'
+job = json.loads(Path('job.json').read_text(encoding='utf-8'))
+size = (job['width'], job['height'])
+colors = {tuple(int(c[i:i + 2], 16) for i in (1, 3, 5)) for c in job['palette']}
+draw_code.run()
+
+base = Image.open('base.png').convert('RGBA')
+head = Head(base, job['head']) if job['head'] else None
+left, top, right, bottom = base.getbbox()
+for cut in job['cuts']:
+    l, t, r, b = cut['limit']
+    left, top, right, bottom = min(left, l), min(top, t), max(right, r + 1), max(bottom, b + 1)
+view = (max(0, left - 2), max(0, top - 2), min(size[0], right + 2), min(size[1], bottom + 2))
+wide, tall = view[2] - view[0], view[3] - view[1]
+zoom = max(3, min(16, 800 // max(wide, tall)))
+
+
+def shown(image, z=zoom, area=None, ruler=True):
+    out = Image.new('RGBA', (wide * z, tall * z), BACK)
+    out.alpha_composite(image.convert('RGBA').crop(view).resize(out.size, Image.NEAREST))
+    draw = ImageDraw.Draw(out)
+    if ruler:
+        for y in range(view[1] // 10 * 10 + 10, view[3], 10):
+            draw.line((0, (y - view[1]) * z, 6, (y - view[1]) * z), fill='#000')
+            draw.text((8, (y - view[1]) * z - 5), str(y), fill='#000')
+        for x in range(view[0] // 10 * 10 + 10, view[2], 10):
+            draw.line(((x - view[0]) * z, 0, (x - view[0]) * z, 6), fill='#000')
+            draw.text(((x - view[0]) * z - 6, 8), str(x), fill='#000')
+    if area:
+        draw.rectangle(((area[0] - view[0]) * z, (area[1] - view[1]) * z, (area[2] + 1 - view[0]) * z, (area[3] + 1 - view[1]) * z), outline='#0060ff')
+    return out
+
+
+os.makedirs('view', exist_ok=True)
+row = [base]
+for cut in job['cuts']:
+    n = cut['number']
+    path = Path('out') / f'cut-{n}.png'
+    if not path.exists():
+        print(f'cut {n}: out/cut-{n}.png 없음')
+        continue
+    image = Image.open(path).convert('RGBA')
+    if image.size != size:
+        print(f'cut {n}: 크기 {image.size}, {size}여야 함')
+        continue
+    box = image.getbbox()
+    if not box:
+        print(f'cut {n}: 빈 그림')
+        continue
+    row.append(image)
+    used = {c for _, c in image.getcolors(size[0] * size[1]) if c[3]}
+    off = {c for c in used if c[3] != 255 or c[:3] not in colors}
+    l, t, r, b = cut['limit']
+    over = [f'{side} {by}칸' for side, by in (('왼쪽', l - box[0]), ('위', t - box[1]), ('오른쪽', box[2] - 1 - r), ('아래', box[3] - 1 - b)) if by > 0]
+    print(f'cut {n}: x {box[0]}~{box[2] - 1}, y {box[1]}~{box[3] - 1} · 영역 ' + (f'넘침({", ".join(over)})' if over else '안')
+          + f' · 쓴 색 {len(used)}개' + (f' · 팔레트 밖 색 {len(off)}개' if off else ''))
+    found = head and head.find(image)
+    if found:
+        print(f'  머리 크기 {found["scale"] * 100:.0f}% · 기울기 {found["tilt"]}도 · 머리끝 {found["top"]}줄' + (f'(목표 {cut["headTop"]}줄)' if cut['headTop'] is not None else '')
+              + ('' if found['match'] >= .6 else ' · 가려져 정확하지 않음'))
+    pair = Image.new('RGBA', (wide * zoom * 2 + 10, tall * zoom), '#fff')
+    pair.paste(shown(Image.open(f'pose-{n}.png')), (0, 0))
+    pair.paste(shown(image, area=cut['limit']), (wide * zoom + 10, 0))
+    pair.convert('RGB').save(f'view/cut-{n}.png')
+small = max(1, min(4, 2000 // (wide * len(row))))
+strip = Image.new('RGBA', (wide * small * len(row), tall * small), BACK)
+for i, image in enumerate(row):
+    strip.paste(shown(image, small, ruler=False), (i * wide * small, 0))
+strip.convert('RGB').save('view/row.png')
