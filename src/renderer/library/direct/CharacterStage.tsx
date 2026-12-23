@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import type { BodyExample } from '../../../shared/bodyPlan'
 import { bodySizeCells, bodySizeLine, bodySizeSummary, type BodyGameSize } from '../../../shared/bodySize'
-import { boardForReach, CHARACTER_ROLES, GUESSED_UP, reachCut, reachCutWords, ROLE_IDS, roleHeight, type BodyReach, type CharacterRole } from '../../../shared/characterRole'
+import { boardForReach, CHARACTER_ROLES, GUESSED_UP, reachCut, reachCutWords, ROLE_IDS, roleHeight, roleShare, type BodyReach, type CharacterRole } from '../../../shared/characterRole'
 import { initialDrawPose } from '../../../shared/drawPose'
 import {
   ARM_ENDS, DRAW_RANGES, FACE_VISIBILITY, initialArmAngles, PORTRAIT_VIEWS, portraitView, POSE_LABELS, poseGuide, readArmAngles,
@@ -223,8 +223,9 @@ export function CharacterStage(props: CharacterStageProps): React.JSX.Element {
   }
   const roleOf = (height: number): CharacterRole | null => {
     if (!screen) return null
-    const share = height / screen, gap = (id: CharacterRole): number => Math.abs(CHARACTER_ROLES[id].share - share)
-    return ROLE_IDS.filter((id) => share >= CHARACTER_ROLES[id].from && share <= CHARACTER_ROLES[id].to).sort((a, b) => gap(a) - gap(b))[0] ?? null
+    const share = height / screen, of = (id: CharacterRole): ReturnType<typeof roleShare> => roleShare(id, screen)
+    const gap = (id: CharacterRole): number => Math.abs(of(id).share - share)
+    return ROLE_IDS.filter((id) => share >= of(id).from && share <= of(id).to).sort((a, b) => gap(a) - gap(b))[0] ?? null
   }
   /** 크기를 고르는 동안 게임 화면 높이에 맞춰 놓는 자리. `s`는 게임 1px의 크기입니다. */
   const placeOnScreen = ({ value: form, free, W, H }: Look<CharacterForm>, { all, head, standing }: Shape) => {
@@ -524,7 +525,7 @@ export function CharacterStage(props: CharacterStageProps): React.JSX.Element {
       <rect className="new-reach" data-cut={!!cut} x={W / 2 - half} y={at(height * reach.up)} width={half * 2} height={height * reach.up * s} />
       {src ? <image className="new-pixels" href={src} x={x} y={y} width={CELLS * k} height={CELLS * k} preserveAspectRatio="xMidYMid meet" />
         : <rect className="new-tile" x={W / 2 - half} y={at(height)} width={half * 2} height={height * s} />}
-      {role ? <rect className="new-role-band" x={W / 2 - edge - 3} y={at(CHARACTER_ROLES[role].to * screenHeight)} width={6} height={(CHARACTER_ROLES[role].to - CHARACTER_ROLES[role].from) * screenHeight * s} rx={3} /> : null}
+      {role ? <rect className="new-role-band" x={W / 2 - edge - 3} y={at(roleShare(role, screenHeight).to * screenHeight)} width={6} height={(roleShare(role, screenHeight).to - roleShare(role, screenHeight).from) * screenHeight * s} rx={3} /> : null}
       {drag === 'height' ? ROLE_IDS.map((id) => {
         const px = roleHeight(id, screenHeight), on = px === height
         return <g key={id}><path className="new-snap" data-on={on} d={`M${W / 2 - edge} ${at(px)}h${edge * 2}`} />
