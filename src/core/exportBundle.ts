@@ -744,7 +744,13 @@ export async function checkGameTarget(asset: AssetHandle, selection: Awaited<Ret
   const height = box.bottom - box.top + 1
   const measured = bodySize?.measure === 'length' ? Math.max(height, box.right - box.left + 1) : height
   const ratio = bodySize?.times ?? (out.rig.body === 'quadruped' ? 0.5 : 1)
-  const scale = creationHeight ? profile.referenceHeight / creationHeight : profile.referenceHeight * ratio / measured
+  // game-workbench takes a walking character made to move as the hero, at the whole step nearest the game's height.
+  const baseNames = baseMotions(selection.doc)
+  const walks = baseNames.some((name) => isGameMotionName(name, 'walk')) || selection.motions.some(({ settings, exclusion }) =>
+    !exclusion && [settings.request.name, settings.of ?? ''].some((name) => isGameMotionName(name, 'walk')))
+  const hero = walks && out.rig.body !== 'quadruped' && bodySize?.measure !== 'length' && (await bundleGoal(asset, baseNames)).goal === 'move'
+  const scale = hero ? Math.max(1, Math.round(profile.referenceHeight / height))
+    : creationHeight ? profile.referenceHeight / creationHeight : profile.referenceHeight * ratio / measured
   const scaleNote = '처음 가져올 때 표시 배율 제안 ' + Number(scale.toFixed(4)) + '배' +
     (Number.isInteger(scale) ? '' : ' · 정수배가 아니어서 픽셀이 고르지 않게 보일 수 있습니다.')
   return { viewpointNote, scaleNote }

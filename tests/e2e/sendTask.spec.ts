@@ -968,7 +968,7 @@ test('받는 게임을 바꾸면 해당 게임의 마지막 묶음과 배율을 
     const receiver = page.getByRole('combobox', { name: '받는 게임' })
     for (const [i, game] of ['game-1', 'game-2'].entries()) {
       await receiver.selectOption(game)
-      await expect(page.getByText(/처음 가져올 때 표시 배율 제안/)).toContainText(i === 0 ? '1배' : '0.8182배 · 정수배')
+      await expect(page.getByText(/처음 가져올 때 표시 배율 제안/)).toHaveText(`처음 가져올 때 표시 배율 제안 ${i === 0 ? 3 : 2}배`)
       await page.locator('.ws-next').click()
       await expect(sentBundle(page)).toContainText(String(i + 1) + '번째 묶음')
       const path = join(lib.root, 'exports-by-game', game, asset.meta.assetId, 'export.json')
