@@ -603,7 +603,7 @@
       },
       "editableCuts": null,
       "design": null,
-      "prompt": "cb405ee76fd8"
+      "prompt": "508db3983bb9"
     },
     "한 장 이펙트: AI 새로 앞 판 있음": {
       "worker": "app:script:확정 그림 가져오기",
@@ -624,7 +624,7 @@
       },
       "editableCuts": null,
       "design": null,
-      "prompt": "cb405ee76fd8"
+      "prompt": "508db3983bb9"
     },
     "한 장 이펙트: AI 처음부터 앞 판 있음": {
       "worker": "app:script:확정 그림 가져오기",
@@ -645,7 +645,7 @@
       },
       "editableCuts": null,
       "design": null,
-      "prompt": "f0c49b269976"
+      "prompt": "83764bcaaef5"
     },
     "한 장 이펙트: AI 검사": {
       "worker": "cli:codex",
@@ -666,7 +666,7 @@
       },
       "editableCuts": null,
       "design": null,
-      "prompt": "3c00131dfbcd"
+      "prompt": "3129210ba766"
     },
     "한 장 이펙트: 앱 검사": {
       "refused": "이 단계에는 해당 앱 작업이 없습니다"
@@ -690,7 +690,7 @@
       },
       "editableCuts": null,
       "design": null,
-      "prompt": "20d4efbcd379"
+      "prompt": "8b0f4f2836a7"
     },
     "두 장 이펙트: 첫 컷만 이유만": {
       "refused": "첫 컷은 픽셀 단계에서 확정한 그림입니다. 두 번째 이후 컷을 만든 뒤 다시 요청해 주세요."

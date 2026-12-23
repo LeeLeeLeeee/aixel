@@ -91,9 +91,11 @@ it('이펙트(24칸)는 가운데로 옮기고, 떨어진 불꽃을 지우지 �
 })
 
 it('초상(64칸)은 테두리 한 칸을 비우고 아래에 놓는다', async () => {
-  const picture: FirstPicture = { size: { kind: 'character', width: 64, height: 64 }, design, palette: [RED, DARK], maxColors: 32, request: '그릴 것 · 상인' }
+  const picture: FirstPicture = { size: { kind: 'character', width: 64, height: 64 }, design, palette: [RED, DARK], maxColors: 32, request: '그릴 것 · 상인', face: true }
   const { folder, run, answer } = await started(picture)
   expect(run.prompt).toContain('얼굴부터 자리를 잡습니다')
+  // 가렸거나 그리지 않는 얼굴에는 눈과 표정을 그리라고 하지 않는다.
+  expect((await started({ ...picture, face: false })).run.prompt).not.toMatch(/얼굴부터 자리를|눈꺼풀|눈의 높이|표정/)
   expect(run.prompt).toContain('바닥 줄 62, 긴 변 52칸 이상 · 한계 x 1~62, y 1~62')
   expect(run.prompt).not.toMatch(/undefined|\{\{/)
   await answer(block(64, 64, [4, 5, 59, 60]))

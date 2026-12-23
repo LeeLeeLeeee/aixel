@@ -24,7 +24,7 @@ const KINDS: Record<KindPixelizationSize['kind'], { name: string; compare: strin
   item: { name: '아이템', sized: true, compare: '무엇인지 바로 알아보이는지, 비율, 남길 특징, 빛의 방향, 울퉁불퉁하거나 끊긴 선, 뜻 없는 한 칸' },
   prop: { name: '소품', sized: true, floor: 0, compare: '무엇인지 바로 알아보이는지, 비율, 남길 특징, 빛의 방향, 울퉁불퉁하거나 끊긴 선, 뜻 없는 한 칸' },
   effect: { name: '이펙트', compare: '무엇인지 바로 알아보이는지, 흐름의 방향, 밝은 속에서 가장자리로 가는 색의 차례, 떨어진 조각의 자리와 크기, 울퉁불퉁하거나 끊긴 선' },
-  character: { name: '초상', floor: 1, compare: '누구인지 바로 알아보이는지, 눈의 높이와 간격, 표정, 머리와 어깨의 비율, 빛의 방향, 끊긴 선, 뜻 없는 한 칸' }
+  character: { name: '초상', floor: 1, compare: '누구인지 바로 알아보이는지, 머리와 어깨의 비율, 빛의 방향, 끊긴 선, 뜻 없는 한 칸' }
 }
 
 export interface FirstPicture {
@@ -34,6 +34,8 @@ export interface FirstPicture {
   maxColors: number
   /** A character holds it: 06 자세 turns it. */
   turned?: boolean
+  /** A portrait whose eyes and mouth show: a covered or empty face gets no rules about them. */
+  face?: boolean
   /** The asset's name, its request, the 화풍 rules and the features to keep. */
   request: string
 }
@@ -56,7 +58,8 @@ function firstJob({ size, design, palette, maxColors, turned }: FirstPicture): S
 export function prepareFirstPicture(folder: string, picture: FirstPicture, tools: Tools & { worker: RunWorker }) {
   const { name, sized, compare } = KINDS[picture.size.kind]
   return prepareStills(folder, firstJob(picture), tools, {
-    request: picture.request, rules: [name, ...(sized ? [`${sizeRules(picture.size).name} 물건`] : [])], compare, given: []
+    request: picture.request, rules: [name, ...(sized ? [`${sizeRules(picture.size).name} 물건`] : []), ...(picture.face ? ['보이는 얼굴'] : [])],
+    compare: picture.face ? `눈의 높이와 간격, 표정, ${compare}` : compare, given: []
   })
 }
 

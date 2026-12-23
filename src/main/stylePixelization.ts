@@ -111,6 +111,7 @@ export async function pixelizeStyle(
     const picture: FirstPicture = {
       size: target, design: sourceBytes, palette: defaults.palette, maxColors: defaults.maxColors,
       turned: kindRequest?.settings.kind === 'item' && !!kindRequest.settings.item.madeFor,
+      face: asset.meta.composition?.face === 'visible',
       request: [`그릴 것 · ${asset.meta.name}`, request?.request, preserveCharacterComposition(asset.meta.composition),
         keep.length && `남길 특징\n${keep.join('\n')}`, await drawingStyle(resourceRoot, style?.pixelization, target.kind !== 'effect')].filter(Boolean).join('\n\n')
     }

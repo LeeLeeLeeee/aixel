@@ -9,7 +9,7 @@ import type { TileWorkspaceEdit, TileWorkspaceView } from './tileWorkspace'
  * Explained in docs/contracts/m2-runs-stages.md.
  */
 
-import { EFFECT_FRAMES_STAGE, type FinishChange } from './kinds'
+import { EFFECT_FRAMES_STAGE, type FinishChange, type KindFinish, type KindPanelView } from './kinds'
 import type { CellPoint, DesignRedo, FrameSheet, RedoRequest, StageCheck, StageId, StageView } from './stages'
 import type { Direction, DirectionPicture } from './rig'
 import type { MotionDraftAsk } from './motionDraft'
@@ -384,6 +384,8 @@ export interface RunResult {
   afterPreview: string | null
   /** W126: a motion drawn whole: the model sheet it was asked with and the AI's picture on the same grid, and the frames `afterPreview` shows. */
   poseSheet?: { model: string; picture?: string; notes?: Record<string, string[]>; columns: number; rows: number; cutIds: string[]; frameIds: string[]; width: number; height: number }
+  /** 06 자세: the four poses as the run left them, with their points. */
+  poses?: Pick<KindPanelView, 'poseCuts' | 'iconLength'> & { finish: Extract<KindFinish, { kind: 'poses' }>; size: { width: number; height: number } }
   effectPreviews?: Record<string, string>
   effectDrawing?: { view?: import('./effectStage').EffectFramesView; blockedWhy?: string; initial?: boolean }
   drawnFitWarnings?: string[]
