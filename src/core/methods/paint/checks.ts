@@ -64,7 +64,10 @@ export async function checkPaintDocument(doc: PaintDocument, blobs: BlobStore, o
   if (stageId && stageId !== '04-fit' && doc.layout !== null) block('paint-layout-stage', '종류별 배치는 크기 맞춤에서 정해 주세요.')
   if (settings?.kind === 'background') {
     const { width, height } = settings.background.size
-    if (doc.canvas.width !== width || doc.canvas.height !== height) block('paint-size', `출력 크기를 ${width}×${height}px로 맞춰 주세요.`)
+    if (doc.canvas.width !== width || doc.canvas.height !== height) {
+      block('paint-size', settings.background.pixel && stageId === '01-design'
+        ? '시안은 참고 그림입니다. 「도트로 그리기」로 받은 그림을 골라 주세요.' : `출력 크기를 ${width}×${height}px로 맞춰 주세요.`)
+    }
     if (!doc.layers.some((layer) => layer.visible && layer.opacity > 0 && layer.tiles.length)) {
       block('paint-empty', '보이는 그림이 모두 투명합니다.')
     }

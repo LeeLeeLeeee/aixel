@@ -44,6 +44,8 @@ export interface StillJob {
   /** How many colours one picture may use. */
   maxColors?: number
   zoom: number
+  /** Its left and right ends meet in the game; the AI is shown the join. */
+  repeat?: boolean
   stills: Still[]
 }
 
@@ -56,8 +58,8 @@ export const stillZoom = ({ width, height }: { width: number; height: number }):
 export const writeLook = (folder: string, name: string, image: Rgba, zoom: number): Promise<void> =>
   writeFile(join(folder, name), encodePng(onGrey(resize(image, image.width * zoom, image.height * zoom, true))))
 
-const directJob = ({ base, design, palette, zoom, stills }: StillJob): DirectJob => ({
-  base, design, palette, head: null, poseZoom: zoom,
+const directJob = ({ base, design, palette, zoom, repeat, stills }: StillJob): DirectJob => ({
+  base, design, palette, head: null, poseZoom: zoom, repeat,
   cuts: stills.map(({ id, limit, guide }, i) => ({ cutId: id, number: i + 1, pose: guide, area: { aim: limit, limit, headTop: null } }))
 })
 
@@ -82,15 +84,15 @@ export async function measureStills(folder: string, job: StillJob, tools: Tools)
 }
 
 export async function prepareStills(folder: string, job: StillJob, tools: Tools & { worker: RunWorker }, told: {
-  /** What base.png is (a first picture has none), the rules' sections, what to compare, the request itself and the lines on the other files given. */
-  base?: string; rules: string[]; compare: string; request: string; given: string[]
+  /** What base.png is (a first picture has none), a request text of its own, the rules' sections, what to compare, the request itself and the lines on the other files given. */
+  base?: string; words?: string; rules: string[]; compare: string; request: string; given: string[]
 }) {
   if (!drawsWithCode(tools.worker)) throw new Error(AGY_NO_STILL)
   const big = await writeDirectJob(folder, directJob(job))
   const words = await readWords(tools.resourceRoot, 'still-direct.md')
   const command = lookCommand({ ...tools, pythonPath: tools.pythonPath ?? 'python3' }, folder, 'direct_look', tools.worker)
   const codex = tools.worker.type === 'cli' && tools.worker.choice.tool === 'codex'
-  const prompt = `${told.request}\n\n${fill(words[big ? '본문' : job.design ? '첫 그림' : '새 그림'], {
+  const prompt = `${told.request}\n\n${fill(words[told.words ?? (big ? '본문' : job.design ? '첫 그림' : '새 그림')], {
     width: String(job.base.width), height: String(job.base.height), base: told.base ?? '',
     zoom: String(big?.zoom), left: String(big?.box.left), right: String(big?.box.right), top: String(big?.box.top), bottom: String(big?.box.bottom),
     colors: `${job.palette ? 'palette.json에 쓸 수 있는 색이 모두 있습니다. 이 가운데' : '시안에서 재질마다 대표색을 골라'} ${job.maxColors ?? 24}색까지만 씁니다.`,

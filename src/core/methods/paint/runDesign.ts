@@ -3,7 +3,6 @@ import { randomUUID } from 'node:crypto'
 import { readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pickPictureSet } from '../../../shared/assetInputs'
-import { assetViewpoint } from '../../../shared/mannequin'
 import { paintCuts, type PaintDocument, type PaintSettings, type PaintSize } from '../../../shared/paint'
 import type { DesignCandidate } from '../../../shared/stages'
 
@@ -20,7 +19,7 @@ import { graphLock, readCandidates } from '../../stages/state'
 import type { PaintRunScope } from './runScope'
 import { candidatePng, pngUrl } from './runTools'
 import { blit, resize } from './runPixels'
-import { readPaintRequest, readPaintSettings } from './settings'
+import { cameraWords, readPaintRequest, readPaintSettings } from './settings'
 import { decodePaintPng, paintDocumentFromImage, paintDocumentFromPng, UnreadablePngError } from './tiles'
 
 type DesignScope = Extract<PaintRunScope, { kind: 'paint-design' }>
@@ -42,10 +41,11 @@ async function backgroundWords(asset: AssetHandle): Promise<string | null> {
   const { settings, profile } = await readPaintRequest(asset)
   if (settings.kind !== 'background') return null
   const { width, height } = settings.background.size
-  const camera = { side: '옆모습', 'top-down': '위에서 내려다보는 탑다운', quarter: '비스듬히 내려다보는 쿼터뷰' }
   return [
-    `배경 그림판은 가로 ${width}px × 세로 ${height}px입니다. 이 크기와 비율로 여백 없이 화면을 채워 주세요.`,
-    profile ? `게임 시점은 ${camera[assetViewpoint(profile)]}입니다. 배경도 그 시점을 따릅니다.` : '요청 글에 게임 시점이 있으면 그 시점을 따릅니다.',
+    settings.background.pixel
+      ? `가로 ${width}칸 × 세로 ${height}칸짜리 도트 배경을 그릴 때 보고 그릴 시안입니다. 그 비율에 가깝게 여백 없이 화면을 채워 주세요. 멀리 있는 것, 중간, 가까운 것을 서너 겹으로 나누고, 겹마다 색을 몇 가지만 써서 큰 덩어리로 그려 주세요. 가는 선과 잔무늬는 도트로 옮길 수 없습니다.`
+      : `배경 그림판은 가로 ${width}px × 세로 ${height}px입니다. 이 크기와 비율로 여백 없이 화면을 채워 주세요.`,
+    profile ? `게임 시점은 ${cameraWords(profile)}입니다. 배경도 그 시점을 따릅니다.` : '요청 글에 게임 시점이 있으면 그 시점을 따릅니다.',
     '주인공이 서고 움직일 자리를 비워 두세요. 그 구역에는 캐릭터나 시야를 가리는 소품을 그리지 말고, 배경의 큰 형태와 명암을 단순하게 유지하세요.',
     '가로로 같은 그림을 반복해도 경계가 드러나지 않도록 왼쪽과 오른쪽 끝의 형태, 높이, 색이 서로 이어지게 그려 주세요.'
   ].join('\n')
@@ -130,9 +130,18 @@ export async function publishDesign(ctx: MethodRunCompletionContext, scope: Desi
   })
 }
 
-async function backgroundSize(asset: AssetHandle): Promise<PaintSize | null> {
+async function backgroundSize(asset: AssetHandle): Promise<PaintSize & { pixel?: true } | null> {
   const settings = asset.meta.kind === 'background' ? await readPaintSettings(asset) : null
-  return settings?.kind === 'background' ? settings.background.size : null
+  return settings?.kind === 'background' ? { ...settings.background.size, pixel: settings.background.pixel } : null
+}
+
+const sameSize = (a: PaintSize, b: PaintSize): boolean => a.width === b.width && a.height === b.height
+
+/** W175: a pixel background's run paints on the grid, from a picked 시안 or to mend a drawn picture. A reason on a 시안 asks for another 시안. */
+export async function drawsDots(asset: AssetHandle, scope: Pick<DesignScope, 'fromCandidate' | 'reason'>): Promise<boolean> {
+  const size = await backgroundSize(asset)
+  const from = size?.pixel ? (await readCandidates(asset)).find(({ id }) => id === scope.fromCandidate) : undefined
+  return !!size && !!from && (!scope.reason || sameSize(from, size))
 }
 
 function widthFitHeight(source: PaintSize, size: PaintSize): number {
@@ -160,7 +169,7 @@ export const paintDesign: NonNullable<DrawingMethod<PaintDocument>['design']> = 
   async candidates(asset) {
     const size = await backgroundSize(asset)
     return Promise.all((await readCandidates(asset)).map(async ({ inputs: _inputs, ...candidate }) => ({
-      ...candidate, fitNotice: backgroundFitNotice(candidate, size), preview: pngUrl(await asset.blobs.get({ hash: candidate.blob, ext: 'png' }))
+      ...candidate, ...(size?.pixel ? { pixel: sameSize(candidate, size) ? 'drawn' as const : 'design' as const } : { fitNotice: backgroundFitNotice(candidate, size) }), preview: pngUrl(await asset.blobs.get({ hash: candidate.blob, ext: 'png' }))
     })))
   },
   pick(asset: AssetHandle, candidateId: string) {
@@ -173,7 +182,7 @@ export const paintDesign: NonNullable<DrawingMethod<PaintDocument>['design']> = 
       const png = await asset.blobs.get({ hash: candidate.blob, ext: 'png' })
       const label = `시안 ${candidate.number}`
       const size = await backgroundSize(asset)
-      const doc = size && (candidate.width !== size.width || candidate.height !== size.height)
+      const doc = size && !size.pixel && !sameSize(candidate, size)
         ? await paintDocumentFromImage(fitBackground(decodePaintPng(png), size), asset.blobs, label)
         : await paintDocumentFromPng(png, asset.blobs, label)
       await stage.replaceDraft(doc, 'human', {

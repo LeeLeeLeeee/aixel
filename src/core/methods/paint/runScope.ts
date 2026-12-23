@@ -11,7 +11,7 @@ export const feather = z.number().int().min(0).max(32)
 export const designCount = z.number().int().min(1).max(8)
 
 const scope = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('paint-design'), count: designCount, fromCandidate: z.string().nullable(), reason: z.string().nullable() }),
+  z.object({ kind: z.literal('paint-design'), count: designCount, fromCandidate: z.string().nullable(), reason: z.string().nullable(), pixel: z.literal(true).optional() }),
   z.object({ kind: z.literal('paint-review') }),
   z.object({
     kind: z.literal('paint-masked'),
