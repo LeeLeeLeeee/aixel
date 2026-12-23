@@ -460,7 +460,7 @@ export function Canvas(props: Props): React.JSX.Element {
           {props.ground !== null ? (
             <>
               <div aria-hidden="true" className="ed-ground" style={{ top: at(0, props.ground).y, width }} />
-              <span className="ed-ground-tag">바닥선 · {props.ground}줄</span>
+              <span className="ed-ground-tag">바닥선 · {props.ground - 1}줄</span>
             </>
           ) : null}
           {props.marks.map((m, i) => {

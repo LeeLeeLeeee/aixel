@@ -757,6 +757,7 @@ export function Editor({
   }, [highlightedUnderlay, shownFrameId, layers, composite])
   const ground = useMemo(() => {
     if (!view) return null
+    if (view.footRow !== undefined) return view.footRow + 1
     for (let y = view.height - 1; y >= 0; y--) {
       for (let x = 0; x < view.width; x++) if (composite[y * view.width + x]) return y + 1
     }

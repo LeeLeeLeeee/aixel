@@ -17,7 +17,7 @@ import { readCharacterTasks } from '../../src/core/stages/characterTasks'
 import { createCharacter } from '../../src/core/stages/character'
 import { PARTS } from '../../src/core/stages/character'
 import { redrawTargets } from '../../src/core/stages/redrawFit'
-import { celKey, createPlannedMotion, planChecks, readPlanChecks, readPlanRules, savePlannedCuts } from '../../src/core/stages/plannedMotion'
+import { celKey, createPlannedMotion, planChecks, planGround, readPlanChecks, readPlanRules, savePlannedCuts } from '../../src/core/stages/plannedMotion'
 import { runRecordPath } from '../../src/core/stages/plannedFill'
 import { recordPlannedNotes, type RunPicturePixels } from '../../src/core/stages/plannedRuns'
 import { readPinned } from '../../src/core/stages/state'
@@ -30,6 +30,7 @@ import { seedTouch } from '../fixtures/rigCharacter'
 import { writeExportBundle } from '../../src/core/exportBundle'
 import { bundleStage } from '../../src/core/stages/kinds'
 import { confirmMotion, listMotions, recordMotionReview } from '../../src/core/stages/motions'
+import { EditorSession } from '../../src/main/editorService'
 import { requirePrereqs } from '../testPrereqs'
 
 requirePrereqs('python')
@@ -337,6 +338,10 @@ describe.skipIf(!pythonPath)('W99 k4 AI 계획 동작', () => {
       expect(drawn.frames.map(({ id }) => id)).toEqual(cuts.map(({ cutId }) => cutId))
       const cels = (drawn.layers.find((layer) => layer.kind === 'pixel' && layer.visible) as Extract<PixelDocument['layers'][number], { kind: 'pixel' }>).cels
       expect(cuts.every(({ cutId }) => !!cels[cutId])).toBe(true)
+      // W166: the editor's floor line is the row the checks use, not the lowest row painted in the cut shown.
+      const { row } = (await planGround(asset, source))!
+      expect((await (await EditorSession.open(lib.root, assetId, stageId)).view()).footRow).toBe(row)
+      expect((await (await EditorSession.open(lib.root, assetId, '04-touch')).view()).footRow).toBeUndefined()
 
       // One pixel above the first head only changes the rendered height at alpha >= 128.
       const settings = await readMotion(stage)

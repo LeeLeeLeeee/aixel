@@ -23,6 +23,7 @@ import { solveSkeleton } from '../core/methods/pixel/rigSolve'
 import { armHands, weaponBoneOf } from '../core/methods/pixel/weaponBone'
 import { rigStageKind, type RigBuilder } from '../core/ai/rigTools'
 import { motionReferenceImage, readMotion, settingsPath, type MotionSettings } from '../core/stages/motions'
+import { plannedGroundY } from '../core/stages/plannedMotion'
 import { celHash, cutStatus, DRAWN_FILE, drawnLayer, ensureDrawnFile, isDrawn, modelPictures, poseHash, readDrawn, type DrawnCut, type DrawnRecord } from '../core/stages/drawnCuts'
 import { heldStill } from '../core/stages/motionRuns'
 import { refuseHeld } from '../core/migrationHold'
@@ -374,6 +375,7 @@ export class EditorSession {
     const same = latest !== null && latest.documentHash === hash
     this.lastHash = hash
     this.lastTop = historyTop(draft)
+    const footRow = await this.footRow(doc, draft.origin?.inputs ?? [])
     const timeline = doc.frames.length > 1 || MOTION_STAGE.test(this.stage.stageId) || parseLayerPaintStage(this.stage.stageId)?.part === 'cuts'
     const frames: EditorFrame[] = []
     const preserveAlpha = timeline && MOTION_STAGE.test(this.stage.stageId) && !!(await readMotion(this.stage).catch(() => null))?.imported?.smooth
@@ -409,6 +411,7 @@ export class EditorSession {
       frames,
       tags,
       timeline,
+      ...(footRow !== undefined && { footRow }),
       restoreWhy: drawn ? whyOf(await this.drawnRestore(draft, frameId, latest))
         : this.restoreWhy(doc, frameId, latest?.document ?? null, latest?.version ?? 0, latest ? null : await this.builtDoc(draft, frameId)),
       cutsWhy: this.stage.stageId === ITEM_POSES_STAGE ? POSE_CUTS_WHY : this.stage.stageId === PROP_STATES_STAGE ? STATE_CUTS_WHY : rig?.structureWhy ?? (await this.planned() ? PLAN_STRUCTURE_WHY : null),
@@ -494,6 +497,11 @@ export class EditorSession {
   private async planned(): Promise<boolean> {
     if (!MOTION_STAGE.test(this.stage.stageId) || !(await exists(settingsPath(this.stage)))) return false
     return !!(await readMotion(this.stage)).aiPlan
+  }
+
+  /** W166: the row a planned motion's feet are checked on; undefined for every other picture. */
+  private async footRow(doc: PixelDocument, inputs: readonly InputRef[]): Promise<number | undefined> {
+    return await this.planned() ? plannedGroundY(this.asset, await readMotion(this.stage), { inputs, document: doc }) : undefined
   }
 
   /** W71: the motion's settings when it is a drawn motion (새로 그리기 동작); null for every other picture and old motions. */
