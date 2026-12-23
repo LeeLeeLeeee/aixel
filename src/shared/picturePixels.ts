@@ -30,6 +30,8 @@ export interface PictureCut {
   grounded: boolean
   poseText: string
   supportFoot?: string
+  /** A grounded model cut has body contact without a supporting foot. */
+  bodyContact?: boolean
   before?: string
   after?: string
   regions?: PictureRegion[]
