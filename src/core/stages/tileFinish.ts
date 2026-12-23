@@ -1,6 +1,7 @@
 import { readBaseMapFile } from '../kinds/tileBaseMap'
 import { buildTerrainDetail } from '../kinds/terrainDetail'
-import { pinnedAssetInputs, readFinishedMaterial } from './assetInputs'
+import { pinnedAssetInputs, readAssetInputVersion } from './assetInputs'
+import type { PixelDocument } from '../methods/pixel/document'
 import type { TerrainDetailDraft } from '../../shared/terrainDetail'
 import { skipPatterns } from '../../shared/checkSettings'
 import { doorWall } from './doorRoom'
@@ -90,7 +91,11 @@ export async function runTileFinishing(prepared: PreparedStageRun, dir: string, 
       if (check && !options.tileRepair) throw new Error('먼저 마무리를 실행해 타일을 만들어 주세요.')
       const { width, height } = tilesetTileSize(settings.tileset)
       const pins = (await pinnedAssetInputs(asset, prepared)).filter(({ slot }) => slot === 'upper' || slot === 'lower')
-      const sources = await Promise.all(pins.map(async (pin) => ({ slot: pin.slot, ...await readFinishedMaterial(asset.lib, pin) })))
+      const sources = (await Promise.all(pins.map(async (pin) => {
+        const { source, version } = await readAssetInputVersion(asset.lib, pin)
+        return { slot: pin.slot, source, doc: version.document as PixelDocument }
+      // A material confirmed before finishes were recorded has no pack or decorations to bring.
+      }))).filter(({ doc }) => doc.finish?.kind === 'material')
       const materialVariants: Partial<Record<'upper' | 'lower', Uint8Array[]>> = {}
       for (const { slot, source, doc } of sources) {
         if (slot !== 'upper' && slot !== 'lower') continue

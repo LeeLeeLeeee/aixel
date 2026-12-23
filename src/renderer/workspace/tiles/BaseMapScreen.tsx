@@ -30,7 +30,7 @@ type Props = {
 }
 
 type Mode = 'base' | 'deco' | 'send' | 'pack'
-const MODE_LABELS: Record<Mode, string> = { base: '바탕', deco: '장식', send: '보내기', pack: 'AI 타일 한 벌' }
+const MODE_LABELS: Record<Mode, string> = { base: '바탕', deco: '장식', send: '보내기', pack: 'AI 타일' }
 type Zoom = 'fit' | 1 | 2 | 4
 const ZOOM_LABELS: Record<Zoom, string> = { fit: '맞춰 보기', 1: '1배', 2: '2배', 4: '4배' }
 const GRID_MIN_PX = 20
@@ -311,7 +311,7 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
       <div className="tm-deco-head">{view?.decoPictures[deco.id] ? <img src={view.decoPictures[deco.id]} alt="" /> : null}
         <input aria-label="장식 이름" value={deco.name} maxLength={40} onChange={(event) => { if (event.target.value.trim()) editDeco({ name: event.target.value }) }} /></div>
       <label className="tm-row"><span>지형 배치</span>
-        <select value={terrainRule?.place ?? ''} disabled={!!lockedWhy} onChange={(event) => {
+        <select className="ws-btn" value={terrainRule?.place ?? ''} disabled={!!lockedWhy} onChange={(event) => {
           const place = event.target.value as TerrainPictureRule['place'] | ''
           if (!place) editDeco({ terrain: undefined })
           else if (place === 'near' || place === 'deep') editDeco({ terrain: { place, weight: 1 } })
