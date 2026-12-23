@@ -714,7 +714,7 @@
       "scope": null,
       "editableCuts": null,
       "design": null,
-      "prompt": "3f7931c47bc3"
+      "prompt": "62d24c1418a7"
     },
     "재질: AI 새로": {
       "refused": "이 단계는 앱의 Python 작업으로 실행합니다"
@@ -754,7 +754,7 @@
       },
       "editableCuts": null,
       "design": null,
-      "prompt": "5b757ad83122"
+      "prompt": "8ec439ffc3df"
     },
     "재질: AI 한 변형만 마무리 뒤": {
       "refused": "재질 다시 요청은 모든 변형을 함께 고칩니다. 변형을 하나만 고르지 않습니다."
@@ -778,7 +778,7 @@
       "scope": null,
       "editableCuts": null,
       "design": null,
-      "prompt": "de06385029c6"
+      "prompt": "63d29405ab76"
     },
     "벽: 앱 마무리 앞 판 있음": {
       "worker": "app:script:스크립트",

@@ -145,7 +145,7 @@ export function withoutPropShadow({ shadow: _shadow, ...settings }: PropSettings
 }
 
 export interface EffectSettings {
-  /** One frame in cells, 8–256 each. */
+  /** One frame in cells, 8–256 each (up to 512 for a 2D drawing, see `paintSettingsProblem`). */
   frameWidth: number
   frameHeight: number
   /** Frames the 04 run draws, 1–64. People may add or remove frames in the editor afterwards. */
@@ -431,8 +431,9 @@ export function propSettingsProblem(prop: PropSettings): string | null {
   return null
 }
 
-export function effectSettingsProblem(effect: EffectSettings): string | null {
-  if (!whole(effect.frameWidth, 8, 256) || !whole(effect.frameHeight, 8, 256)) return '컷 가로와 세로는 8부터 256칸까지로 적어 주세요.'
+/** `edge`: one frame's longest side. Pixel effects keep 256. */
+export function effectSettingsProblem(effect: EffectSettings, edge = 256): string | null {
+  if (!whole(effect.frameWidth, 8, edge) || !whole(effect.frameHeight, 8, edge)) return `컷 가로와 세로는 8부터 ${edge}칸까지로 적어 주세요.`
   if (!whole(effect.frameCount, 1, 64)) return '컷 수는 1부터 64까지로 적어 주세요.'
   if (!whole(effect.durationMs, 20, 60000)) return '한 컷 시간은 20부터 60000ms까지로 적어 주세요.'
   return null

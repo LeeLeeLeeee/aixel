@@ -22,6 +22,7 @@ import {
   effectSettingsProblem, itemSettingsProblem, propCanvas, propSettingsProblem,
   type ItemSettings, type KindExportFields, type KindId, type KindSettings, type M6aKind
 } from '../../shared/kinds'
+import { paintSettingsProblem } from '../../shared/paint'
 import { PIXEL_CHARACTER_BASE, type StageDef, type StageDefaults, type StageGraph, type StageId } from '../../shared/stages'
 
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
@@ -59,7 +60,8 @@ export interface KindRequestFile {
 export interface KindEntry {
   kind: M6aKind
   /** The 02 settings this kind starts from (2-2절: canvas, drawing height, how 02 fits the picture). Throws on settings out of range. */
-  defaults(settings: KindSettings, profile: GameProfile | null): StageDefaults & { fit: PictureFit }
+  /** `method`: the drawing method, when it has its own limits (2D 그림). */
+  defaults(settings: KindSettings, profile: GameProfile | null, method?: string): StageDefaults & { fit: PictureFit }
   /** The stages, from the request file alone (so the graph never depends on a stage's state). */
   graph(asset: AssetHandle, request: KindRequestFile): StageGraph
   /**
@@ -183,9 +185,9 @@ export const KIND_STAGES: Readonly<Record<M6aKind, KindStages>> = {
   },
   effect: {
     kind: 'effect',
-    defaults(settings, profile) {
+    defaults(settings, profile, method) {
       const { effect } = settingsOf(settings, 'effect')
-      refuse(effectSettingsProblem(effect))
+      refuse(method === 'paint' ? paintSettingsProblem('effect', settings) : effectSettingsProblem(effect))
       return withCanvas(profile, { width: effect.frameWidth, height: effect.frameHeight }, effect.frameHeight - 2, 'object')
     },
     graph(asset, request) {

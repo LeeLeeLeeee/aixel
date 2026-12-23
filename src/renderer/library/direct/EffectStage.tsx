@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { SET_PHASE_LABELS, SET_PHASES, SET_TEMPLATE_LABELS, SET_TEMPLATES, type SetTemplateId } from '../../../shared/effectSets'
 import { templateSummary } from '../../../shared/effectTemplates'
 import { assetViewpoint } from '../../../shared/mannequin'
+import { PAINT_EFFECT_EDGE, paintCutLimit } from '../../../shared/paint'
 import type { StageDefaults } from '../../../shared/stages'
 import { NumberField, type KindForm } from '../KindFields'
 import { PixelGrid } from './ItemStage'
@@ -9,11 +10,11 @@ import { Choices, clamp, DirectStage, Grip, near, Part, Pills, Tag, type Look, t
 import { viewpointScene } from './viewpoint'
 
 /** 끌면 가까이에서 붙는 캔버스 크기. */
-const SNAPS = [16, 24, 32, 48, 64, 96, 128]
+const SNAPS = [16, 24, 32, 48, 64, 96, 128, 256, 384, 512]
 const FILM = 640
 const LOOPS = [['loop', '반복'], ['once', '한 번']] as const
 const drawn = (text: string, min: number, max: number): number => clamp(Math.round(Number(text)) || min, min, max)
-const numbers = (form: KindForm) => ({ w: drawn(form.frameWidth, 8, 256), h: drawn(form.frameHeight, 8, 256), n: drawn(form.frameCount, 1, 64), ms: drawn(form.durationMs, 20, 60000) })
+const numbers = (form: KindForm, edge: number) => ({ w: drawn(form.frameWidth, 8, edge), h: drawn(form.frameHeight, 8, edge), n: drawn(form.frameCount, 1, 64), ms: drawn(form.durationMs, 20, 60000) })
 /** 한 컷 시간 자의 길이. 20ms와 60000ms를 함께 담으려고 로그로 늘립니다. */
 const rulerOf = (ms: number): number => Math.log(ms / 20) * 34 + 20
 const msOf = (width: number): number => {
@@ -23,9 +24,10 @@ const msOf = (width: number): number => {
 const cutOf = (n: number): number => clamp(FILM / n, 9, 60)
 
 /** 정한 시간대로 흐르는 컷 번호. 이것을 쓰는 조각만 다시 그립니다. */
-function useCut(n: number, ms: number, loop: boolean): number {
+export function useCut(n: number, ms: number, loop: boolean): number {
   const [cut, setCut] = useState(0)
   useEffect(() => {
+    if (n === 1) return
     const start = performance.now(), total = n * ms
     let frame = requestAnimationFrame(function tick(now) {
       const at = Math.max(0, now - start), t = loop ? at % total : Math.min(total - 1, at % (total + 900))
@@ -66,21 +68,27 @@ const effectView = (game: StageDefaults | null) => viewpointScene<KindForm>({
 })
 
 /** 새 이펙트의 그림과 레이어: 변과 모서리로 캔버스, 컷 띠의 끝으로 컷 수, 띠 위의 자로 한 컷 시간을 정합니다. */
-export function EffectStage({ value, onChange, sel, onSel, busy, game, layers, picture, templatePanel, sizeNote, children }: Shared & {
+export function EffectStage({ value, onChange, sel, onSel, busy, game, layers, painting, picture, templatePanel, sizeNote, children }: Shared & {
   game: StageDefaults | null
   /** 레이어로 만들 때는 컷이 없습니다. */
   layers: boolean
+  /** 2D 그림은 한 변 512까지이고, 게임이 읽는 시트 너비만큼만 컷을 늘립니다. */
+  painting: boolean
   picture: string | null
   templatePanel?: ReactNode
   sizeNote?: string | null
 }): React.JSX.Element {
-  const viewpoint = effectView(game), low = layers ? 260 : 330
+  const viewpoint = effectView(game), low = layers ? 260 : 330, edge = painting ? PAINT_EFFECT_EDGE : 256
+  const most = (w: number): number => (painting ? paintCutLimit(w) : 64)
   const place = ({ value: form, free, W, H }: Look<KindForm>) => {
-    const { w, h, n, ms } = numbers(form), u = free?.u ?? Math.min(9, 560 / w, (H - low) / h), cut = free?.cut ?? cutOf(n)
+    const { w, h, n, ms } = numbers(form, edge), u = free?.u ?? Math.min(9, 560 / w, (H - low) / h), cut = free?.cut ?? cutOf(n)
     const cy = layers ? H / 2 - 40 : (H - 170) / 2, film = free?.film ?? W / 2 - (cut * n) / 2 - 40
     return { w, h, n, ms, u, cut, film, cy, x: W / 2 - (w * u) / 2, y: cy - (h * u) / 2, strip: H - 150 }
   }
-  const sized = (form: KindForm, w: number, h: number): KindForm => ({ ...form, frameWidth: String(clamp(w, 8, 256)), frameHeight: String(clamp(h, 8, 256)) })
+  const sized = (form: KindForm, w: number, h: number): KindForm => {
+    const width = clamp(w, 8, edge)
+    return { ...form, frameWidth: String(width), frameHeight: String(clamp(h, 8, edge)), ...(numbers(form, edge).n > most(width) ? { frameCount: String(most(width)) } : {}) }
+  }
   const words = layers ? ['캔버스 가로', '캔버스 세로'] : ['가로', '세로']
 
   const scene: Scene<KindForm> = {
@@ -136,9 +144,9 @@ export function EffectStage({ value, onChange, sel, onSel, busy, game, layers, p
         }
       },
       film: (_arg, look) => {
-        const { value: form } = look, { n, cut, film } = place(look)
+        const { value: form } = look, { w, n, cut, film } = place(look)
         return {
-          move: (dx) => ({ free: { cut, film }, value: { ...form, frameCount: String(clamp(Math.round(n + dx / cut), 1, 64)) } }),
+          move: (dx) => ({ free: { cut, film }, value: { ...form, frameCount: String(clamp(Math.round(n + dx / cut), 1, most(w))) } }),
           rest: (next) => {
             const to = place({ ...look, value: next })
             return { cut: to.cut, film: to.film }
@@ -153,11 +161,14 @@ export function EffectStage({ value, onChange, sel, onSel, busy, game, layers, p
     keys: {
       ...viewpoint.keys,
       canvas: (_corner, dx, dy, big, { value: form }) => {
-        const { w, h } = numbers(form), step = big ? 8 : 1
+        const { w, h } = numbers(form, edge), step = big ? 8 : 1
         return sized(form, w + dx * step, h + dy * step)
       },
-      film: (_arg, dx, dy, _big, { value: form }) => ({ ...form, frameCount: String(clamp(numbers(form).n + (dx || -dy), 1, 64)) }),
-      time: (_arg, dx, dy, big, { value: form }) => ({ ...form, durationMs: String(clamp(numbers(form).ms + (dx || -dy) * (big ? 100 : 10), 20, 60000)) })
+      film: (_arg, dx, dy, _big, { value: form }) => {
+        const { w, n } = numbers(form, edge)
+        return { ...form, frameCount: String(clamp(n + (dx || -dy), 1, most(w))) }
+      },
+      time: (_arg, dx, dy, big, { value: form }) => ({ ...form, durationMs: String(clamp(numbers(form, edge).ms + (dx || -dy) * (big ? 100 : 10), 20, 60000)) })
     },
     panel({ value: form }) {
       const set = (patch: Partial<KindForm>): void => onChange({ ...form, ...patch })

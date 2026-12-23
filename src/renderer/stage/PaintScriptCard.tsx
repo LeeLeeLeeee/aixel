@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type PointerEvent, type RefObject } from 'react'
-import type { PaintPoint, PaintRect, PaintScriptPanel } from '../../shared/paint'
+import { paintCutRect, type PaintPoint, type PaintRect, type PaintScriptPanel } from '../../shared/paint'
 import type { MethodRunTask } from '../../shared/runs'
 import type { StageView } from '../../shared/stages'
 import { useImageSize } from '../common/images'
+import { useCut } from '../library/direct/EffectStage'
 import { clamp, DragHandle } from '../scene/DragHandle'
 import '../scene/sceneEditor.css'
 
@@ -141,8 +142,11 @@ function FitFields({ panel, preview, busy, run, submit }: {
   const [dragWhy, setDragWhy] = useState<string | null>(null)
   const previewRef = useRef<HTMLDivElement>(null)
   const startDraft = useRef(draft)
-  const { canvas, source } = panel
+  const { canvas, source, cuts } = panel
   const previewSize = useImageSize(preview)
+  // 여러 컷이면 시트에서 지금 재생할 컷만 보여 줍니다.
+  const cut = useCut(cuts?.count ?? 1, cuts?.durationMs ?? 1000, cuts?.loop ?? true)
+  const shown = cuts && previewSize ? paintCutRect(previewSize, cuts, cut) : { x: 0, y: 0 }
   const { destination, layout } = draft
   const { x, y, width, height } = destination
   const prop = layout?.kind === 'prop' ? layout : null
@@ -236,7 +240,7 @@ function FitFields({ panel, preview, busy, run, submit }: {
         prop && layoutValues.some((value) => value < 0) ? '기준점·부딪히는 영역·빛 자리는 0 이상' : null
 
   return <>
-    <p className="hint">출력 {canvas.width}×{canvas.height}px · 원본 비율 유지</p>
+    <p className="hint">출력 {canvas.width}×{canvas.height}px{cuts ? ` · ${cuts.count}컷 · ${cut + 1}번째` : ''} · 원본 비율 유지</p>
     {anchor && <div className="run-actions" role="group" aria-label="배치에서 고칠 항목">
       {([['image', '그림', true], ['anchor', '기준점', anchor], ['light', '빛 자리', lightAt], ['collision', '부딪히는 영역', collision]] as const)
         .filter(([, , available]) => available).map(([kind, label]) => <button key={kind} type="button" className="btn btn-sm"
@@ -248,7 +252,7 @@ function FitFields({ panel, preview, busy, run, submit }: {
         style={{ aspectRatio: `${canvas.width} / ${canvas.height}`, minHeight: collision ? 36 : undefined }}>
         <DragHandle className="paint-fit-image" aria-label="그림 배치 끌기" style={position(destination)} {...handle('image')} disabled={busy || editing !== 'image'} tabIndex={editing === 'image' ? 0 : -1}>
           {preview && previewSize && <img src={preview} alt="" draggable={false} style={{
-            left: `${-source.x / source.width * 100}%`, top: `${-source.y / source.height * 100}%`,
+            left: `${-(shown.x + source.x) / source.width * 100}%`, top: `${-(shown.y + source.y) / source.height * 100}%`,
             width: `${previewSize.width / source.width * 100}%`, height: `${previewSize.height / source.height * 100}%`
           }} />}
         </DragHandle>

@@ -1,10 +1,11 @@
 import { topExitFrameProblem } from '../../../shared/kinds'
-import type { PaintDocument, PaintRect, PaintSettings, PaintStageId } from '../../../shared/paint'
+import { paintCutRect, paintCuts, type PaintDocument, type PaintRect, type PaintSettings, type PaintStageId } from '../../../shared/paint'
 import type { BlobStore } from '../../blobs'
 import type { CheckMark } from '../../method'
 import type { Rgba } from '../../png'
 import { compositePaint } from './composite'
-import { paintFitSize } from './settings'
+import { crop } from './runPixels'
+import { paintFitSize, paintSheetSize } from './settings'
 import { validatePaintTiles } from './tiles'
 
 export interface PaintCheck {
@@ -67,17 +68,19 @@ export async function checkPaintDocument(doc: PaintDocument, blobs: BlobStore, o
 
   const image = await compositePaint(doc, blobs)
   if (!skipEdge) {
-    const edges = edgeMarks(image)
-    if (edges.length) checks.push({ id: 'paint-edge', level: 'warn', text: '그림이 캔버스 가장자리에 닿습니다. 배경과 잘린 곳을 확인해 주세요.', marks: edges })
+    const cuts = settings && paintCuts(settings)
+    const edges = cuts ? Array.from({ length: cuts.count }, (_, i) => paintCutRect(doc.canvas, cuts, i)).flatMap((cut) =>
+      edgeMarks(crop(image, cut)).map((mark) => ({ ...mark, x: mark.x + cut.x, y: mark.y + cut.y }))) : edgeMarks(image)
+    if (edges.length) checks.push({ id: 'paint-edge', level: 'warn', text: `그림이 ${cuts ? '컷' : '캔버스'} 가장자리에 닿습니다. 배경과 잘린 곳을 확인해 주세요.`, marks: edges })
   }
   if (stageId !== '04-fit') return checks
   if (!image.data.some((alpha, i) => i % 4 === 3 && alpha > 0)) block('paint-empty', '보이는 그림이 모두 투명합니다.')
   if (clipped?.length) block('paint-clipped', '배치한 그림이 캔버스 밖에서 잘립니다.', clipped)
   if (!settings) return checks
 
-  const { width, height } = doc.canvas
-  const size = paintFitSize(settings)
-  if (width !== size.width || height !== size.height) block('paint-size', `출력 크기를 ${size.width}×${size.height}px로 맞춰 주세요.`)
+  const { width, height } = paintCuts(settings) ? paintFitSize(settings) : doc.canvas
+  const size = paintSheetSize(settings)
+  if (doc.canvas.width !== size.width || doc.canvas.height !== size.height) block('paint-size', `출력 크기를 ${size.width}×${size.height}px로 맞춰 주세요.`)
   const layout = doc.layout
   const inside = (x: number, y: number, edge: boolean) =>
     x >= 0 && y >= 0 && x <= width - (edge ? 0 : 1) && y <= height - (edge ? 0 : 1)

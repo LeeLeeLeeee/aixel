@@ -187,6 +187,36 @@ test('이펙트는 모서리로 캔버스를, 띠의 끝으로 컷 수를, 자�
   })
 })
 
+test('2D 그림 이펙트는 한 컷에서 시작해 한 변 512까지, 게임이 읽는 컷 수까지 끈다', async () => {
+  await screen(async (page) => {
+    await button(page, '이펙트').click()
+    const canvas = page.locator('.new-stage [data-s="canvas"]'), film = page.locator('.new-stage [data-s="film"]')
+    await expect(film).toHaveAttribute('aria-label', '컷 6개')
+    await pickMethod(page, '2D 그림')
+    await expect(film).toHaveAttribute('aria-label', '컷 1개')
+    await openPart(page, 'film')
+    const cuts = page.getByRole('slider', { name: '컷 수 끌기' })
+    await grab(page, cuts, 420, 0)
+    await page.mouse.up()
+    await expect(film).toHaveAttribute('aria-label', '컷 8개')
+    await openPart(page, 'canvas')
+    await page.getByLabel('가로', { exact: true }).fill('512')
+    await expect(canvas).toHaveAttribute('aria-label', '캔버스 512×32px')
+    await page.getByLabel('세로', { exact: true }).fill('512')
+    await expect(canvas).toHaveAttribute('aria-label', '캔버스 512×512px')
+    await shot(page, 'w154-paint-effect-512')
+    await openPart(page, 'film')
+    await page.getByPlaceholder('무엇을 그릴지', { exact: false }).fill('커지는 불덩이')
+    await page.getByLabel('컷 수', { exact: true }).fill('40')
+    await expect(page.getByText('가로 512px 이펙트는 32컷까지 보낼 수 있습니다.', { exact: false }).first()).toBeVisible()
+    await expect(button(page, '그림 방식')).toContainText('2D 그림')
+    await cuts.press('ArrowRight')
+    await expect(film).toHaveAttribute('aria-label', '컷 32개')
+    await pickMethod(page, '픽셀')
+    await expect(page.getByText('컷 가로와 세로는 8부터 256칸까지로 적어 주세요.').first()).toBeVisible()
+  })
+})
+
 test('재질은 모서리로 한 칸 크기를, 견본의 끝으로 반복 방향을, 띠의 끝으로 변형 수를 정한다', async () => {
   await screen(async (page) => {
     await button(page, '재질').click()

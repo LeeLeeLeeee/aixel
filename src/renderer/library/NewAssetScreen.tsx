@@ -7,7 +7,7 @@ import { gameSizeProblem, type BodyGameSize } from '../../shared/bodySize'
 import type { BodyPlanList } from '../../shared/mannequinLibrary'
 import { PICTURE_SET_LABEL, type AssetOutputChoice } from '../../shared/assetInputs'
 import type { AssetRow } from '../../shared/api'
-import { paintSettingsProblem } from '../../shared/paint'
+import { paintKindProblem, paintSettingsProblem } from '../../shared/paint'
 import { gameLabel, NO_PROFILE_DEFAULTS, type StageDefaults } from '../../shared/stages'
 import { KIND_CARDS, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, type KindId, type M6aKind } from '../../shared/kinds'
 import { roomCompatibilityWarning } from '../../shared/profileCompatibility'
@@ -826,6 +826,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const sceneWhy = kind === 'character' ? null : '3D는 지금 캐릭터만 만들 수 있습니다.'
   const glbFileName = glb?.split(/[\/\\]/).at(-1) ?? ''
   const glbName = glbFileName.replace(/\.glb$/i, '')
+  const noPaint = paintKindProblem(kind, other?.settings)
   const paintWhy = paintSettingsProblem(kind, other?.settings)
   const layeredProp = kind === 'prop' && method === '픽셀'
   const layeredPick = layeredProp ? layeredRequestFor(propChoice, propTemplate, kindForm.exitFrame) : { why: null }
@@ -857,8 +858,8 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   }
   // A kind or setting that rules 2D out puts the choice back on 픽셀, so a disabled pill never stays pressed.
   useEffect(() => {
-    if ((painting && paintWhy) || (modeling && sceneWhy)) setMethod('픽셀')
-  }, [painting, paintWhy, modeling, sceneWhy])
+    if ((painting && noPaint) || (modeling && sceneWhy)) setMethod('픽셀')
+  }, [painting, noPaint, modeling, sceneWhy])
   const opened = sceneImport(sceneForm, chosen)
   // M20 11: the default's keys this kind and method would show; the others stay in the default, not counted here.
   const defaultsOff = offForNewAsset(checkDefaults ?? [], kind, modeling)
@@ -894,7 +895,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       typed === 'missing' && !other ? '캐릭터 키 필요'
         : sizeWhy && !other ? sizeWhy
         : timesWhy && !other ? timesWhy
-        : (painting ? paintWhy : null) ?? layeredPick.why ?? other?.why ?? (busy ? '만드는 중입니다…' : hasStartingPicture || appStart ? null : pick.why)
+        : layeredPick.why ?? (painting ? paintWhy : other?.why) ?? (busy ? '만드는 중입니다…' : hasStartingPicture || appStart ? null : pick.why)
     )
 
   // W65 (종합 2): the button says when it calls an AI, and which.
@@ -1251,9 +1252,12 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       <button type="button" className="new-chip" popoverTarget="new-methods" aria-label="그림 방식" disabled={busy}>{method} ▾</button>
       <div id="new-methods" className="new-menu" popover="auto" role="group" aria-label="그림 방식">
         {METHODS.map((m) => {
-          const off = m === '2D 그림' ? paintWhy : m === '3D' ? sceneWhy : null
+          const off = m === '2D 그림' ? noPaint : m === '3D' ? sceneWhy : null
           return <button key={m} type="button" className="new-option" aria-label={m} aria-pressed={m === method} disabled={!!off} popoverTarget="new-methods" popoverTargetAction="hide"
-            onClick={edit(() => { if (kind === 'prop' && m !== '픽셀') leavePropTemplate(); setSel(null); setMethod(m); setError(null) })}>{m}<small>{off ?? METHOD_HINTS[m]}</small></button>
+            onClick={edit(() => { if (kind === 'prop' && m !== '픽셀') leavePropTemplate()
+              // 2D 이펙트는 한 컷에서 시작합니다. 직접 정한 컷 수는 그대로 둡니다.
+              if (kind === 'effect' && m === '2D 그림') setKindForm((form) => form.frameCount === EMPTY_KIND_FORM.frameCount ? { ...form, frameCount: '1' } : form)
+              setSel(null); setMethod(m); setError(null) })}>{m}<small>{off ?? METHOD_HINTS[m]}</small></button>
         })}
       </div>
     </> : null}
@@ -1292,7 +1296,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
         </div>
       </ValueEffectStage>
       : effectSet ? <EffectSetStage name={setTitle} template={setTemplate} busy={busy} onTemplate={edit(setSetTemplate)}>{corner}</EffectSetStage>
-      : kind === 'effect' && (layersEffect || normal) ? <EffectStage key={effectMode} {...stage} value={kindForm} onChange={edit(setKindForm)} game={chosen} layers={layersEffect} picture={startPicture}
+      : kind === 'effect' && (layersEffect || normal) ? <EffectStage key={effectMode} {...stage} value={kindForm} onChange={edit(setKindForm)} game={chosen} layers={layersEffect} painting={painting} picture={startPicture}
         templatePanel={<EffectTemplatePanel root={root} templates={effectTemplates} />}
         sizeNote={layersEffect && effectTemplate && (String(effectTemplate.canvas.width) !== kindForm.frameWidth || String(effectTemplate.canvas.height) !== kindForm.frameHeight)
           ? `템플릿 ${effectTemplate.canvas.width}×${effectTemplate.canvas.height}px · 크기를 바꾸면 기준점과 레이어가 함께 이동` : null}>

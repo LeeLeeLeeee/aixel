@@ -47,7 +47,7 @@ export const paintMethod: DrawingMethod<PaintDocument> = {
   },
   async stageChecks(doc, { blobs, stage, checksOff, onCheckSkipped }) {
     const stageId = PAINT_STAGES.find((id) => id === stage?.id)
-    const settings = stage && stageId === FIT ? await readPaintSettings(stage.asset) : undefined
+    const settings = stage && (stageId === FIT || stageId === REMOVE_BACKGROUND) ? await readPaintSettings(stage.asset) : undefined
     const skipEdge = !!stage && checkIsOff(stage.id, { id: 'paint-edge', level: 'notice' },
       checksOff ?? await readCheckSettings(stage.asset), checkTrial())
     const edgeKey = stageId && checkKeyOf(stageId, 'paint-edge')

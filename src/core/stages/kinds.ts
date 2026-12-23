@@ -196,7 +196,7 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
   }
   const { fit, ...drawingDefaults } = settings.kind === 'material' || settings.kind === 'tileset' || settings.kind === 'wall' || settings.kind === 'door'
     ? TILE_KIND_STAGES[settings.kind].defaults(settings, profile)
-    : KIND_STAGES[settings.kind].defaults(settings, profile)
+    : KIND_STAGES[settings.kind].defaults(settings, profile, method.id)
   const kindDefaults = viewpoint ? withViewpoint(drawingDefaults, viewpoint) : drawingDefaults
   const propColors = settings.kind === 'prop' && input.propPalette ? await readPropPalette(lib, input.propPalette) : null
   const palette = propColors ? { colors: propColors } : await chosenPalette(lib, input.palette, kindDefaults)

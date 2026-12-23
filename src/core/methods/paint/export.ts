@@ -1,11 +1,12 @@
 import type { AssetOutput } from '../../../shared/assetInputs'
 import { KIND_BUNDLE_FILES, type EffectJson, type ItemJson, type PropJson } from '../../../shared/kinds'
-import type { PaintDocument, PaintSettings } from '../../../shared/paint'
+import { paintCutRect, paintCuts, type PaintDocument, type PaintSettings } from '../../../shared/paint'
 import { propExitFields } from '../../kinds/propCanvas'
 import type { MethodContext, MethodExport } from '../../method'
-import { encodePng } from '../../png'
+import { blankImage, encodePng, type Rgba } from '../../png'
 import { checkPaintDocument } from './checks'
 import { compositePaint } from './composite'
+import { blit, crop } from './runPixels'
 import { readPaintRequest } from './settings'
 
 async function finished(doc: PaintDocument, ctx: MethodContext) {
@@ -14,7 +15,18 @@ async function finished(doc: PaintDocument, ctx: MethodContext) {
   const checks = await checkPaintDocument(doc, ctx.blobs, { stageId: '04-fit', settings })
   const blocker = checks.find(({ level }) => level === 'block')
   if (blocker) throw new Error(blocker.text)
-  return { settings, profile, png: encodePng(await compositePaint(doc, ctx.blobs)) }
+  const image = await compositePaint(doc, ctx.blobs)
+  const cuts = paintCuts(settings)
+  return { settings, profile, frames: cuts ? Array.from({ length: cuts.count }, (_, i) => crop(image, paintCutRect(doc.canvas, cuts, i))) : [image] }
+}
+
+/** The game reads an effect's cuts from one row. */
+function row(frames: Rgba[]): Rgba {
+  if (frames.length === 1) return frames[0]
+  const { width, height } = frames[0]
+  const out = blankImage(width * frames.length, height)
+  frames.forEach((frame, i) => blit(frame, out, { x: i * width, y: 0 }))
+  return out
 }
 
 function filesFor(doc: PaintDocument, settings: PaintSettings) {
@@ -23,10 +35,10 @@ function filesFor(doc: PaintDocument, settings: PaintSettings) {
     return { png: KIND_BUNDLE_FILES.item.picture, path: KIND_BUNDLE_FILES.item.json, json }
   }
   if (settings.kind === 'effect' && doc.layout?.kind === 'effect') {
-    const { frameWidth, frameHeight, durationMs, loop } = settings.effect
+    const { frameWidth, frameHeight, frameCount, durationMs, loop } = settings.effect
     const json: EffectJson = { sheet: {
-      file: KIND_BUNDLE_FILES.effect.sheet, frameWidth, frameHeight, frameCount: 1,
-      durations: [durationMs], loop, anchor: doc.layout.anchor, display: 'smooth'
+      file: KIND_BUNDLE_FILES.effect.sheet, frameWidth, frameHeight, frameCount,
+      durations: Array<number>(frameCount).fill(durationMs), loop, anchor: doc.layout.anchor, display: 'smooth'
     } }
     return { png: KIND_BUNDLE_FILES.effect.sheet, path: KIND_BUNDLE_FILES.effect.json, json }
   }
@@ -44,13 +56,13 @@ function filesFor(doc: PaintDocument, settings: PaintSettings) {
 }
 
 export async function exportPaintFiles(doc: PaintDocument, ctx: MethodContext): Promise<MethodExport> {
-  const { settings, png } = await finished(doc, ctx)
+  const { settings, frames } = await finished(doc, ctx)
   const kind = filesFor(doc, settings)
   return {
     bundleVersion: 2,
     assetJson: { version: 1, kind: settings.kind },
     files: [
-      { path: kind.png, bytes: png },
+      { path: kind.png, bytes: encodePng(row(frames)) },
       { path: kind.path, bytes: Buffer.from(JSON.stringify(kind.json, null, 2) + '\n') }
     ],
     rig: { body: null, weaponPart: false, hasPartRig: false },
@@ -59,15 +71,20 @@ export async function exportPaintFiles(doc: PaintDocument, ctx: MethodContext): 
 }
 
 export async function paintOutput(doc: PaintDocument, ctx: MethodContext): Promise<AssetOutput> {
-  const { settings, profile, png } = await finished(doc, ctx)
+  const { settings, profile, frames } = await finished(doc, ctx)
   const camera = profile?.camera ?? (profile ? (profile.view === 'top' ? 'top-down' : 'side') : null)
   const anchor = doc.layout?.kind === 'prop' ? { x: doc.layout.anchor[0], y: doc.layout.anchor[1] } : doc.layout?.anchor ?? null
-  const { hash } = await ctx.blobs.put(png, 'png')
+  const durationMs = settings.kind === 'effect' ? settings.effect.durationMs : 100
+  const pictures = []
+  for (const frame of frames) {
+    const { hash } = await ctx.blobs.put(encodePng(frame), 'png')
+    pictures.push({ blob: { hash, ext: 'png' as const }, durationMs, takenAtMs: null })
+  }
   return {
     shape: 'picture-set', set: {
-      schemaVersion: 1, view: settings.kind === 'prop' ? settings.prop.view : camera, canvas: doc.canvas,
+      schemaVersion: 1, view: settings.kind === 'prop' ? settings.prop.view : camera, canvas: { width: frames[0].width, height: frames[0].height },
       baseDirection: 'single', anchor, loop: settings.kind === 'effect' && settings.effect.loop,
-      directions: [{ id: 'single', frames: [{ blob: { hash, ext: 'png' }, durationMs: settings.kind === 'effect' ? settings.effect.durationMs : 100, takenAtMs: null }] }]
+      directions: [{ id: 'single', frames: pictures }]
     }
   }
 }
