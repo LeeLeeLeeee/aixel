@@ -48,6 +48,11 @@ async function grab(page: Page, target: Locator, dx: number, dy: number): Promis
   await page.mouse.move(x + dx / 2, y + dy / 2, { steps: 4 })
   await page.mouse.move(x + dx, y + dy, { steps: 4 })
 }
+const shot = async (page: Page, name: string): Promise<void> => {
+  if (!process.env.W154_SHOTS) return
+  await page.waitForTimeout(400)
+  await page.screenshot({ path: join(process.env.W154_SHOTS, `${name}.png`) })
+}
 const angles = (page: Page) => page.locator('.new-stage-panel input[type="number"], .new-stage-panel .new-numbers input').evaluateAll((all) => all.map((one) => (one as HTMLInputElement).value))
 
 test('캐릭터의 손을 끌면 팔 각도가 바뀌고, Esc는 끌기를 버리고, 되돌리기 한 번에 돌아온다', async () => {
@@ -91,10 +96,20 @@ test('아이템은 모서리로 크기를, 놓는 곳으로 손에 들기를 정
     const item = page.locator('.new-stage [data-s="item"]')
     await expect(item).toHaveAttribute('aria-label', '아이템 32×32px, 손에 듦')
     await openPart(page, 'item')
-    await grab(page, page.getByRole('slider', { name: '크기 오른쪽 위 모서리' }), 110, -110)
+    const corner = page.getByRole('slider', { name: '크기 오른쪽 위 모서리' })
+    await grab(page, corner, 110, -110)
     await page.mouse.up()
+    await expect(item).toHaveAttribute('aria-label', '아이템 64×64px, 손에 듦')
+    // 놓은 뒤 64칸 전체가 무대 안으로 들어옵니다.
+    await expect.poll(async () => (await corner.boundingBox())!.y - (await page.locator('.new-stage').boundingBox())!.y).toBeGreaterThan(40)
+    await shot(page, 'w154-item-64')
+    await grab(page, corner, -300, 300)
+    await page.mouse.up()
+    await expect(item).toHaveAttribute('aria-label', '아이템 8×8px, 손에 듦')
+    await shot(page, 'w154-item-8')
+    await inPanel(page, '48×48px').click()
     await expect(item).toHaveAttribute('aria-label', '아이템 48×48px, 손에 듦')
-    await page.getByRole('slider', { name: '크기 오른쪽 위 모서리' }).focus()
+    await corner.focus()
     await page.keyboard.press('ArrowLeft')
     await expect(item).toHaveAttribute('aria-label', '아이템 32×32px, 손에 듦')
     await grab(page, item, 230, 160)
@@ -201,6 +216,10 @@ test('재질은 모서리로 한 칸 크기를, 견본의 끝으로 반복 방�
     await grab(page, page.getByRole('slider', { name: '변형 수 끌기' }), 92, 0)
     await page.mouse.up()
     await expect(part(page, 'variants')).toHaveAttribute('aria-label', '변형 3장')
+    await grab(page, page.getByRole('slider', { name: '변형 수 끌기' }), 200, 0)
+    await page.mouse.up()
+    await expect(part(page, 'variants')).toHaveAttribute('aria-label', '변형 5장')
+    await shot(page, 'w154-material-5')
   })
 })
 

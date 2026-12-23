@@ -90,7 +90,7 @@ export type TileStageSpec =
   | { kind: 'door'; door: DoorStageSpec }
 
 /**
- * - `material-start`: ports the first half of `material_tile.py`, with its two routes. `swatch` (2–4 variants and a
+ * - `material-start`: ports the first half of `material_tile.py`, with its two routes. `swatch` (2–5 variants and a
  *   `swatch.png`): cuts the variants from the swatch (windows at least half a tile apart, every self and mixed seam
  *   passing); when fewer than `args.variants` fit together it fails (`failure`, block check `swatchVariants` naming the
  *   count found and the worst mixed seam) and returns no tiles. `drafts` (one variant or no swatch): palette-swap drafts

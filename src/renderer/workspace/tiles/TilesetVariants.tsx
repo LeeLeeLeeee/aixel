@@ -59,8 +59,8 @@ export function TilesetVariantRows({ finish, names, picked, preview, uses, why, 
           })}
           <div className="tw-variant-add">
             <IconButton icon="plus" label={`${SIDES[side]} 변형 더하기`}
-              disabledWhy={full ? '한쪽에 4장까지' : why} onClick={() => onAdd(side)} />
-            <span>{full ? '4장 다 참' : ''}</span>
+              disabledWhy={full ? `한쪽에 ${TILESET_VARIANT_LIMIT}장까지` : why} onClick={() => onAdd(side)} />
+            <span>{full ? `${TILESET_VARIANT_LIMIT}장 다 참` : ''}</span>
           </div>
         </div>
       </div>

@@ -24,7 +24,7 @@ it('W66g 리뷰 8 (W112): 재질의 네 선택은 고른 부분의 칸에 나오
   expect(size).toContain('aria-label="한 칸 크기 직접 (px)"')
   expect(group(render('view'), '시점')).toEqual({ names: ['옆모습', '쿼터뷰', '탑다운'], picked: ['옆모습'] })
   expect(group(render('repeat'), '반복 방향')).toEqual({ names: ['가로', '세로', '모두'], picked: ['모두'] })
-  expect(group(render('variants'), '변형 수')).toEqual({ names: ['1가지', '2가지', '3가지', '4가지'], picked: ['1가지'] })
+  expect(group(render('variants'), '변형 수')).toEqual({ names: ['1가지', '2가지', '3가지', '4가지', '5가지'], picked: ['1가지'] })
 
   const picked = { size: '32', view: 'quarter', repeat: 'vertical', variants: 3 } as const
   expect(group(render('tile', picked), '한 칸 크기').picked).toEqual(['32px'])

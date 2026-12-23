@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { StageTarget } from '../../../shared/stages'
 import {
-  DECO_COLLISION_LABELS, DECO_PASSAGE_LABELS, DECO_REACTION_LABELS, baseChanged, baseCounts, basePinCount, baseRedo, baseResize, baseUndo, baseWeightsProblem,
+  BASE_VARIANT_LIMIT, DECO_COLLISION_LABELS, DECO_PASSAGE_LABELS, DECO_REACTION_LABELS, baseChanged, baseCounts, basePinCount, baseRedo, baseResize, baseUndo, baseWeightsProblem,
   decoFixed, type BaseDeco, type BaseMapFile, type BaseMapView, type DecoCollision, type DecoPassage, type DecoReaction
 } from '../../../shared/tileBaseMap'
 import { Icon, IconButton } from '../../common/IconButton'
@@ -26,7 +26,7 @@ type Props = {
 }
 
 type Mode = 'base' | 'deco' | 'send'
-const MODE_LABELS: Record<Mode, string> = { base: '바탕 네 장', deco: '장식', send: '보내기' }
+const MODE_LABELS: Record<Mode, string> = { base: '바탕', deco: '장식', send: '보내기' }
 type Zoom = 'fit' | 1 | 2 | 4
 const ZOOM_LABELS: Record<Zoom, string> = { fit: '맞춰 보기', 1: '1배', 2: '2배', 4: '4배' }
 const GRID_MIN_PX = 20
@@ -236,7 +236,7 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
     <div className="tm-row"><span>합</span><b className={ratioSum === 100 ? '' : 'tm-size-warn'}>{ratioSum}%</b></div>
     {ratioSum !== 100 ? <p className="tm-size-warn" role="alert">합이 100%가 되면 저장</p> : null}
     <button type="button" className="ws-btn" title={`${variantName(variant)} 원본 고치기 · 재질 마무리로`} onClick={() => p.onMaterialStage(view?.variantIds[variant] ?? null)}>고른 무늬 원본 고치기</button>
-    {map && map.weights.length < 4 ? <button type="button" className="ws-btn" title="변형 늘리기 · 재질 마무리에서 최대 4장" onClick={() => p.onMaterialStage(null)}>
+    {map && map.weights.length < BASE_VARIANT_LIMIT ? <button type="button" className="ws-btn" title={`변형 늘리기 · 재질 마무리에서 최대 ${BASE_VARIANT_LIMIT}장`} onClick={() => p.onMaterialStage(null)}>
       <Icon name="wand" size={16} />변형 늘리기</button> : null}
   </div>
   const layerRow = (id: BaseLayer, name: string, count: string, on: boolean, setOn: ((on: boolean) => void) | null) => <div className="tm-layer">

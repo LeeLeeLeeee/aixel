@@ -24,7 +24,8 @@ def make_variants(tile, count, colors):
     palette = np.array([tuple(int(c[i:i + 2], 16) for i in (1, 3, 5)) for c in colors], dtype=np.uint8)
     size = tile.shape[0]
     span = max(2, (size + 7) // 8)
-    positions = ((1, 1), (size - span - 1, 1), (1, size - span - 1))
+    middle = (size - span) // 2
+    positions = ((1, 1), (size - span - 1, 1), (1, size - span - 1), (middle, middle))
     for i in range(1, count):
         variant = tile.copy()
         x, y = positions[i - 1]
@@ -103,7 +104,7 @@ def pick_swatch_tiles(swatch, anchor, settings, anchor_crop):
 
     # Keep exact combinations for ordinary swatches. Bound the wider search without
     # discarding an already found smaller set, and disclose pruning in the record.
-    limit = None if len(tiles) <= 96 or (count <= 3 and len(tiles) <= 384) else 256
+    limit = None if (count <= 4 and len(tiles) <= 96) or (count <= 3 and len(tiles) <= 384) else 256
     complete = True
     best = (round(anchor_score, 2), 0, 0, (0,))
     states = [best]
@@ -211,7 +212,7 @@ def confirmed_problem(img, settings, colors, skips=None):
 
 
 def start(folder, spec, args, review, *, skips=None):
-    """material-start: cut the variants from the swatch (2–4 variants) or make palette-swap drafts."""
+    """material-start: cut the variants from the swatch (2–5 variants) or make palette-swap drafts."""
     settings, colors = spec["material"], spec["criteria"]["palette"]["colors"]
     size = settings["tileSize"]
     count = int(args.get("variants") or settings["variants"])
@@ -223,7 +224,7 @@ def start(folder, spec, args, review, *, skips=None):
     out = folder / "out" / "tiles"
     out.mkdir(parents=True, exist_ok=True)
     cuts = [None] * count
-    if 2 <= count <= 4 and swatch_file.is_file():
+    if 2 <= count <= 5 and swatch_file.is_file():
         swatch = to_palette(load_rgba(swatch_file), colors)
         if min(swatch.shape[:2]) < size * 2:
             raise ValueError("픽셀 단계의 견본이 타일 2×2칸보다 작습니다.")

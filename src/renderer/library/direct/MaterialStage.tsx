@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { REPEAT_LABELS } from '../../../shared/tileKinds'
+import { MATERIAL_VARIANT_LIMIT, REPEAT_LABELS } from '../../../shared/tileKinds'
 import type { StageDefaults } from '../../../shared/stages'
 import { profileView, type TileForm } from '../TileFields'
 import { boundsOf, cellAt, centered, groundMatrix, outline, project, unproject } from './geo'
@@ -9,6 +9,7 @@ import { viewNow, viewpointScene } from './viewpoint'
 
 /** 3×3 견본에 변형을 섞는 차례. */
 const SAMPLE = [0, 1, 0, 2, 0, 3, 1, 3, 2]
+const SAMPLE_FIVE = [0, 1, 0, 2, 0, 3, 4, 3, 2]
 const CORNERS = [[-1, -1, 0], [2, -1, 0], [2, 2, 0], [-1, 2, 0]] as const
 const REPEATS = Object.entries(REPEAT_LABELS) as [TileForm['repeat'], string][]
 const armsOf = (repeat: TileForm['repeat']) => ({ x: repeat !== 'vertical', y: repeat !== 'horizontal' })
@@ -32,7 +33,7 @@ export function MaterialStage({ value, onChange, sel, onSel, busy, game, startPi
     const { W, H } = look, m = groundMatrix(viewpoint.turnOf(look)), k = scaleOf(look), unit = k * sizeOf(look.value, game)
     return { m, k, unit, at: project(m, centered(m, unit, CORNERS, W / 2 + 40, (H - 160) / 2), unit) }
   }
-  const size = sizeWork(game, 1, scaleOf, (form) => viewNow(pickOf(form)) === 'quarter'), variants = variantWork('variants')
+  const size = sizeWork(game, 1, scaleOf, (form) => viewNow(pickOf(form)) === 'quarter'), variants = variantWork('variants', MATERIAL_VARIANT_LIMIT)
 
   const scene: Scene<TileForm> = {
     draw(look) {
@@ -49,11 +50,11 @@ export function MaterialStage({ value, onChange, sel, onSel, busy, game, startPi
             .map(([x, y]) => <path key={`${x}${y}`} className="new-cell-ghost" d={outline(cellAt(at, x, y))} />)}
           <Part id="repeat" drag="turn" label={`반복 방향 ${REPEAT_LABELS[form.repeat]}`} on={sel === 'repeat'}
             outline={<path d={outline(cellAt(at, arms.x ? -1 : 0, arms.y ? -1 : 0, arms.x ? 3 : 1, arms.y ? 3 : 1))} />}>
-            {SAMPLE.map((sample, i) => {
+            {(form.variants === 5 ? SAMPLE_FIVE : SAMPLE).map((sample, i) => {
               const x = i % 3 - 1, y = Math.floor(i / 3) - 1, variant = sample % form.variants, [cx, cy] = at(x + 0.5, y + 0.5)
               if ((x && !arms.x) || (y && !arms.y)) return null
               return <g key={i}><path className="new-variant" style={{ fill: VARIANT_FILLS[variant] }} d={outline(cellAt(at, x, y))} />
-                {form.variants > 1 ? <text x={cx} y={cy + 4} textAnchor="middle">{'ABCD'[variant]}</text> : null}</g>
+                {form.variants > 1 ? <text x={cx} y={cy + 4} textAnchor="middle">{'ABCDE'[variant]}</text> : null}</g>
             })}
           </Part>
           {startPicture ? <image className="new-pixels new-through" href={startPicture} x={middle.left} y={middle.top} width={middle.right - middle.left} height={middle.bottom - middle.top} preserveAspectRatio="none" /> : null}
@@ -67,7 +68,7 @@ export function MaterialStage({ value, onChange, sel, onSel, busy, game, startPi
             <Grip drag="arm:x" x={armX[0]} y={armX[1]} label="가로로 잇기" text={arms.x ? '이음' : '잇지 않음'} cursor="ew-resize" />
             <Grip drag="arm:y" x={armY[0]} y={armY[1]} label="세로로 잇기" text={arms.y ? '이음' : '잇지 않음'} cursor="ns-resize" />
           </> : null}
-          <VariantStrip {...strip} count={form.variants} free={free?.count} on={sel === 'variants'} />
+          <VariantStrip {...strip} count={form.variants} max={MATERIAL_VARIANT_LIMIT} free={free?.count} on={sel === 'variants'} />
           {viewpoint.tag(look, W / 2 + 40, Math.min(strip.y - 18, bottom + 48), onChange)}
         </>
       }
@@ -98,7 +99,7 @@ export function MaterialStage({ value, onChange, sel, onSel, busy, game, startPi
       if (sel === 'tile') return { title: '한 칸', body: <SizePanel form={form} game={game} busy={busy} onChange={onChange} /> }
       if (sel === 'repeat') return { title: '이어 붙이기', body: <Pills label="반복 방향" options={REPEATS} now={form.repeat} disabled={busy} onPick={(repeat) => onChange({ ...form, repeat })} /> }
       if (sel !== 'variants') return null
-      return { title: '변형', body: <Pills label="변형 수" options={[1, 2, 3, 4].map((count) => [count, `${count}가지`] as const)} now={form.variants} disabled={busy} onPick={(count) => onChange({ ...form, variants: count })} /> }
+      return { title: '변형', body: <Pills label="변형 수" options={[1, 2, 3, 4, 5].map((count) => [count, `${count}가지`] as const)} now={form.variants} disabled={busy} onPick={(count) => onChange({ ...form, variants: count })} /> }
     }
   }
   return <DirectStage name="material" label="재질 미리 보기" scene={scene} value={value} sel={sel} busy={busy} onChange={onChange} onSel={onSel}>{children}</DirectStage>

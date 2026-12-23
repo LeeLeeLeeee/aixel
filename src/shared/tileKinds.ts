@@ -69,12 +69,12 @@ export interface MaterialSettings {
   tileSize: number
   view: TileView
   repeat: RepeatDirection
-  /** Tiles that repeat the same edges with different insides, 1–4. Cut from the 02 swatch in 05. */
+  /** Tiles that repeat the same edges with different insides, 1–5. Cut from the 02 swatch in 05. */
   variants: number
 }
 
-/** A material's variants at most (material.json `variants`, 1–4). */
-export const MATERIAL_VARIANT_LIMIT = 4
+/** A material's variants at most (material.json `variants`, 1–5). */
+export const MATERIAL_VARIANT_LIMIT = 5
 
 export type TilesetLayout = 16 | 47
 
@@ -271,7 +271,7 @@ export type TileKindFinish =
   | {
       kind: 'material'
       /**
-       * Which game-workbench `material_tile.py` route 05 took (2-1, 2-4절). `swatch`: 2–4 variants cut from the 02
+       * Which game-workbench `material_tile.py` route 05 took (2-1, 2-4절). `swatch`: 2–5 variants cut from the 02
        * swatch; self and mixed seams must both pass, never confirmable with a reason. `drafts`: one variant, or no usable
        * swatch; the other variants start as palette-swap drafts, edges must match, seams alone may be confirmed with a reason.
        */
@@ -331,7 +331,7 @@ export interface MaterialJson {
   variants: number
   /** One row per variant, one entry per repeated edge (`left right` / `top bottom` / all four). */
   seams: SeamEdgeJson[][]
-  /** Variant pairs across each repeated axis, when there are 2–4 variants. */
+  /** Variant pairs across each repeated axis, when there are 2–5 variants. */
   mixedSeams?: { axis: 'horizontal' | 'vertical'; from: number; to: number; score: number; severity: 'pass' | 'warning' | 'fail' }[]
 }
 
@@ -564,7 +564,7 @@ export const TILESET_WORDS_LIMIT = 200
 
 export function materialSettingsProblem(material: MaterialSettings): string | null {
   if (!whole(material.tileSize, 8, 64)) return TILE_SIZE_TEXT
-  if (!whole(material.variants, 1, 4)) return '변형은 1부터 4종까지로 골라 주세요.'
+  if (!whole(material.variants, 1, MATERIAL_VARIANT_LIMIT)) return `변형은 1부터 ${MATERIAL_VARIANT_LIMIT}종까지로 골라 주세요.`
   return null
 }
 
@@ -791,5 +791,5 @@ export const takenPastCheck = (stageId: string, id: string): boolean =>
 // ── 타일셋 변형 더하기 (2-1절) ─────────────────────────────
 
 /** Extra plain-inside variants per side (game-workbench `tilesetRules.json` `variants.limit`). */
-export const TILESET_VARIANT_LIMIT = 4
+export const TILESET_VARIANT_LIMIT = 5
 export type TileVariantSide = 'upper' | 'lower'

@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import materialPattern from '../../../../resources/rules/materialPattern.json'
 import type { AssetOutputChoice } from '../../../shared/assetInputs'
 import type { StageDefaults } from '../../../shared/stages'
-import { defaultTopWallCapHeight, TOP_WALL_SHAPE_LABELS } from '../../../shared/tileKinds'
+import { BOX_WALL_VARIANTS, defaultTopWallCapHeight, TOP_WALL_SHAPE_LABELS } from '../../../shared/tileKinds'
 import { NumberField } from '../KindFields'
 import { confirmedMaterials, otherGameNote, useWallPattern, wallGameView, wallView, type TileForm } from '../TileFields'
 import { cellAt, centered, groundMatrix, outline, project, type Point, type Project } from './geo'
@@ -65,7 +65,7 @@ export function WallStage({ root, value, onChange, sel, onSel, busy, game, profi
     const { k, origin: [ox, oy] } = place({ ...look, free: null })
     return { k, ox, oy }
   }
-  const size = sizeWork(game, ROOM_X / 2, scaleOf, isQuarter), variants = variantWork('wallVariants')
+  const size = sizeWork(game, ROOM_X / 2, scaleOf, isQuarter), variants = variantWork('wallVariants', BOX_WALL_VARIANTS)
   const setHigh = (form: TileForm, high: number): TileForm => (isQuarter(form) ? { ...form, height: clamp(Math.round(high), 1, 4) } : { ...form, frontHeight: high >= 1.5 ? 2 : 1 })
   const setCap = (form: TileForm, cap: number): TileForm => {
     const n = sizeOf(form, game), next = clamp(Math.round(cap), 1, n - 1)
@@ -135,7 +135,7 @@ export function WallStage({ root, value, onChange, sel, onSel, busy, game, profi
             {box ? null : <Grip drag="high" x={topMid[0]} y={topMid[1]} label={quarter ? '벽 높이 끌기' : '앞면 높이 끌기'} text={`${highOf(form)}칸`} cursor="ns-resize" />}
             {box || quarter ? null : <Grip drag="cap" x={at(ROOM_X * 0.8, 0)[0]} y={at(0, 0, high - cap / n)[1]} label="윗면 높이 끌기" text={`${cap}px`} cursor="ns-resize" />}
           </> : null}
-          {box && quarter ? <VariantStrip x={60} y={H / 2 - 40} count={form.wallVariants} free={free?.count} on={sel === 'variants'} /> : null}
+          {box && quarter ? <VariantStrip x={60} y={H / 2 - 40} count={form.wallVariants} max={BOX_WALL_VARIANTS} free={free?.count} on={sel === 'variants'} /> : null}
           {viewpoint.tag(look, W / 2, Math.min(H - 100, corner[1] + 56), onChange)}
         </>
       }

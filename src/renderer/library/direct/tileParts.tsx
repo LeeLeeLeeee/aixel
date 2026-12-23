@@ -8,7 +8,7 @@ import { boundsOf, groundMatrix, type Point, type Project } from './geo'
 import { holderAt } from './ItemStage'
 import { clamp, Grip, near, Part, Pills, Tag, type Look, type Scene } from './stage'
 
-export const VARIANT_FILLS = ['#355452', '#51465c', '#67543b', '#40506a']
+export const VARIANT_FILLS = ['#355452', '#51465c', '#67543b', '#40506a', '#5a4148']
 export const heightOf = (game: StageDefaults | null): number => game?.characterHeight ?? NO_PROFILE_DEFAULTS.characterHeight
 
 export const sizeOf = (form: TileForm, game: StageDefaults | null): number => (form.size ? clamp(Math.round(Number(form.size)) || 8, 8, 64) : defaultSize(game))
@@ -62,32 +62,32 @@ export function Person({ camera, x, foot, k, height, opacity = 0.5 }: { camera: 
   return src ? <image className="new-pixels new-through" href={src} opacity={opacity} x={x - ((all.left + all.right) / 2) * scale} y={foot - all.bottom * scale} width={CELLS * scale} height={CELLS * scale} /> : null
 }
 
-/** 섞어 쓸 변형의 장 수. 띠의 끝을 끌어 1–4장으로 정합니다. */
+/** 섞어 쓸 변형의 장 수. 띠의 끝을 끌어 1장부터 `max`장까지로 정합니다. */
 const VARIANT = 46
-export function VariantStrip({ x, y, count, free, on }: { x: number; y: number; count: number; free: number | undefined; on: boolean }): React.JSX.Element {
+export function VariantStrip({ x, y, count, max, free, on }: { x: number; y: number; count: number; max: number; free: number | undefined; on: boolean }): React.JSX.Element {
   const cells = (from: number, to: number, ghost: boolean) => Array.from({ length: to - from }, (_, i) => from + i).map((i) => <g key={i}>
     <rect className={ghost ? 'new-cell-ghost' : 'new-variant'} x={x + i * VARIANT + 2} y={y + 2} width={VARIANT - 4} height={VARIANT - 4} rx={4} style={ghost ? undefined : { fill: VARIANT_FILLS[i] }} />
-    {ghost ? null : <text x={x + (i + 0.5) * VARIANT} y={y + VARIANT / 2 + 4} textAnchor="middle">{'ABCD'[i]}</text>}
+    {ghost ? null : <text x={x + (i + 0.5) * VARIANT} y={y + VARIANT / 2 + 4} textAnchor="middle">{'ABCDE'[i]}</text>}
   </g>)
   return <>
-    {on ? cells(count, 4, true) : null}
+    {on ? cells(count, max, true) : null}
     <Part id="variants" drag="count" label={`변형 ${count}장`} on={on} cursor="ew-resize" outline={<rect x={x - 2} y={y - 2} width={count * VARIANT + 4} height={VARIANT + 4} rx={4} />}>{cells(0, count, false)}</Part>
     <Tag x={x + Math.max(count, 1.6) * VARIANT / 2} y={y + VARIANT + 16} text={`변형 ${count}장`} tone={on ? 'hot' : ''} />
     {on ? <Grip drag="count" x={x + (free ?? count * VARIANT)} y={y + VARIANT / 2} label="변형 수 끌기" text={`${count}장`} cursor="ew-resize" /> : null}
   </>
 }
-export function variantWork(field: 'variants' | 'wallVariants'): Pick<Scene<TileForm>, 'drags' | 'keys'> {
+export function variantWork(field: 'variants' | 'wallVariants', max: number): Pick<Scene<TileForm>, 'drags' | 'keys'> {
   return {
     drags: {
       count: (_arg, { value }) => ({
         move(dx) {
-          const count = clamp(value[field] * VARIANT + dx, VARIANT, VARIANT * 4)
+          const count = clamp(value[field] * VARIANT + dx, VARIANT, VARIANT * max)
           return { free: { count }, value: { ...value, [field]: Math.round(count / VARIANT) } }
         },
         rest: (next) => ({ count: next[field] * VARIANT })
       })
     },
-    keys: { count: (_arg, dx, dy, _big, { value }) => ({ ...value, [field]: clamp(value[field] + (dx || -dy), 1, 4) }) }
+    keys: { count: (_arg, dx, dy, _big, { value }) => ({ ...value, [field]: clamp(value[field] + (dx || -dy), 1, max) }) }
   }
 }
 
