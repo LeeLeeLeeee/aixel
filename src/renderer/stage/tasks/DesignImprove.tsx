@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import { RUN_TOOLS, type RunTool, type RunView } from '../../../shared/runs'
+import type { RunTool, RunView } from '../../../shared/runs'
 import type { DesignCandidate, DesignFeature } from '../../../shared/stages'
-import { DEFAULT_PIXELIZATION_TOOL, type PixelizationDisplay, type PixelizationDraftMethod, type PixelizationSize, type PixelizationTargetSize } from '../../../shared/styles'
+import { DEFAULT_PIXELIZATION_TOOL, PIXELIZATION_AIS, type PixelizationDisplay, type PixelizationDraftMethod, type PixelizationSize, type PixelizationTargetSize } from '../../../shared/styles'
 import { useStageSettings } from '../../common/StageSettings'
 import {
   boxToShare, ErrorDetail, featureForAi, FEATURE_COLORS, FeatureCard, FeaturePicture, mapBox, runRedraw, SideBySideToggle,
@@ -147,7 +147,7 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
   const pxToolKey = `aixel.pixelizationTool:${root}:${assetId}`
   const [pxTool, setPxTool] = useState(() => {
     const saved = localStorage.getItem(pxToolKey)
-    return RUN_TOOLS.find((tool) => tool === saved) ?? DEFAULT_PIXELIZATION_TOOL
+    return PIXELIZATION_AIS.find((tool) => tool === saved) ?? DEFAULT_PIXELIZATION_TOOL
   })
   const pickPxTool = (tool: RunTool): void => {
     localStorage.setItem(pxToolKey, tool)

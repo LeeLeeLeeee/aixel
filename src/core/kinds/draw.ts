@@ -3,26 +3,27 @@ import { execFile } from 'node:child_process'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { PROP_STATES_STAGE, WEAPON_POSES, WEAPON_POSE_ANGLES, WEAPON_POSE_LABELS, type KindSettings, type PoseCell } from '../../shared/kinds'
+import { PROP_STATES_STAGE, WEAPON_POSES, type KindSettings, type PoseCell, type WeaponPose } from '../../shared/kinds'
 import { calculatesItemPoses, MissingFinishValuesError, RUN_TOOL_LABELS, type RunTask } from '../../shared/runs'
 import { itemPointsSubmissionPath, openAiDraft } from '../aiDraft'
 import { exists, writeJsonAtomic } from '../fsx'
 import type { PixelDocument } from '../methods/pixel/document'
 import { newCutId } from '../methods/pixel/frameChanges'
-import { blankImage, decodePng, encodePng, paste, setPixel } from '../png'
+import { blankImage, decodePng, encodePng, paste } from '../png'
 import { agyDrawSteps } from '../stages/agyDraw'
 import { pixelDocument } from '../stages/pictures'
 import type { PreparedStageRun } from '../stages/runs'
 import { readPinned } from '../stages/state'
 import { readKindRequest } from '../stages/kinds'
 import type { DrawFramesInput } from './registry'
-import { framePng, holderPicture, prepareKindPython, runKindFinishing, runKindPython } from './run'
+import { framePng, holderPicture, runKindFinishing } from './run'
 import { pythonToolsError } from '../pythonTools'
 import { EFFECT_MAX_CUTS } from '../../shared/effectStage'
 import { betweenRedo, effectCutRedo, extendEffectCuts, hasPixels } from './effectBetween'
 import { largeScale } from '../ai/view'
 import { magnify } from './tileReferences'
 import { completeStateDrawing, prepareStateDrawing } from './propStateDraw'
+import { preparePoseDrawing, readPoseDrawing } from './poseDraw'
 import { FRAME_GUIDE_DETAIL, frameGuideSheet } from '../pathAttach'
 
 const exec = promisify(execFile)
@@ -79,23 +80,9 @@ export function prepareKindDraft(stage: string, settings: KindSettings, base: Pi
   return next
 }
 
-function pointGuide(size: number, poses: (typeof WEAPON_POSES)[number][]): Buffer {
-  const columns = sheetColumns(poses.length)
-  const sheet = blankImage(size * columns, size * Math.ceil(poses.length / columns))
-  for (const [i, pose] of poses.entries()) {
-    const radians = WEAPON_POSE_ANGLES[pose] * Math.PI / 180
-    const x = Math.cos(radians)
-    const y = -Math.sin(radians)
-    const span = Math.floor(size * 0.75)
-    const middle = Math.floor(size / 2)
-    const frame = blankImage(size, size)
-    for (let j = 0; j <= span; j++) {
-      setPixel(frame, Math.round(middle + x * (j - span / 2)), Math.round(middle + y * (j - span / 2)),
-        j < 3 ? '#ff73bc' : j > span - 3 ? '#ffe15e' : '#4ba3ff')
-    }
-    paste(sheet, frame, i % columns * size, Math.floor(i / columns) * size)
-  }
-  return encodePng(sheet)
+/** The poses a run draws: the ones of the chosen cuts, or all four. */
+function drawnPoses({ finish }: PixelDocument, cuts: string[] | null): WeaponPose[] {
+  return finish?.kind === 'poses' ? WEAPON_POSES.filter((pose) => !cuts || cuts.includes(finish.poses[pose].frameId)) : []
 }
 
 function selectedCuts(prepared: PreparedStageRun): string[] | null {
@@ -219,6 +206,12 @@ export async function prepareKindStageCli(prepared: PreparedStageRun, folder: st
   if (!document) return null
   const kindRequest = await readKindRequest(prepared.asset)
   const source = (await readPinned(prepared.asset, prepared.inputs[0])).document
+  if (document.finish?.kind === 'poses') {
+    const poses = drawnPoses(document, cuts)
+    const { finish } = document
+    const now = cuts ? await Promise.all(poses.map(async (pose) => decodePng(await framePng(prepared.asset, document, finish.poses[pose].frameId)))) : []
+    return preparePoseDrawing(prepared, folder, source, poses, now)
+  }
   const redo = task.kind === 'redo' ? task.redo : null
   const between = betweenRedo(redo)
   const extension = effectCutRedo(redo)?.extendFrom
@@ -229,17 +222,7 @@ export async function prepareKindStageCli(prepared: PreparedStageRun, folder: st
   let rows: DrawFramesInput['rows']
   let detail: string
   const referenceNames = ['reference-01.png', 'reference-02-guide.png']
-  if (ctx.id === '06-poses' && document.finish?.kind === 'poses') {
-    const finish = document.finish
-    const poses = WEAPON_POSES.filter((pose) => !cuts || cuts.includes(finish.poses[pose].frameId))
-    rows = poses.map((pose) => ({ pose: WEAPON_POSE_LABELS[pose], durationMs: 100 }))
-    await writeDrawSheet(folder, reference, source.palette, {
-      source: prepared.inputs[0], firstCut: 'draw', maxCuts: 4, rows,
-      request: { name: prepared.asset.meta.name, description: prepared.spec.request, loop: false }
-    })
-    await writeFile(join(folder, 'reference-02-guide.png'), pointGuide(96, poses))
-    detail = '첫 참조는 확정 아이콘입니다. 두 번째 참조의 분홍은 잡는 점, 노랑은 끝점, 파랑은 두 점 사이의 방향입니다. 물건의 모양과 색을 유지하고 표시를 그림에 넣지 마세요.'
-  } else if (kindRequest?.settings.kind === 'effect') {
+  if (kindRequest?.settings.kind === 'effect') {
     const input = effectInput(prepared, document, kindRequest.settings)
     const rowIndexes = input.rows.flatMap((_, i) => i > 0 && (!cuts || cuts.includes(document.frames[i].id)) ? [i] : [])
     rows = rowIndexes.map((i) => input.rows[i])
@@ -327,33 +310,13 @@ export async function completeKindStageCli(
   let frames = document.frames.slice(1).filter(({ id }) => !cuts || cuts.includes(id))
   let source: Uint8Array[]
   if (document.finish?.kind === 'poses') {
-    const finish = document.finish
-    const poses = WEAPON_POSES.filter((pose) => !cuts || cuts.includes(finish.poses[pose].frameId))
+    const { finish } = document
+    const poses = drawnPoses(document, cuts)
     frames = poses.map((pose) => document.frames.find(({ id }) => id === finish.poses[pose].frameId)!)
-    const sheet = decodePng(await readFile(join(folder, 'out/candidate-1.png')))
-    const columns = sheetColumns(poses.length)
-    const rows = Math.ceil(poses.length / columns)
-    const input = await prepareKindPython(prepared, document, 'poses-prepare')
-    input.request.args.poses = poses
-    for (const [i, pose] of poses.entries()) {
-      const col = i % columns
-      const row = Math.floor(i / columns)
-      const left = Math.round(col * sheet.width / columns)
-      const top = Math.round(row * sheet.height / rows)
-      const tile = blankImage(Math.round((col + 1) * sheet.width / columns) - left, Math.round((row + 1) * sheet.height / rows) - top)
-      paste(tile, sheet, -left, -top, undefined, true)
-      input.pictures[`sources/${pose}.png`] = encodePng(tile)
-    }
-    const output = await runKindPython(folder, input.request, input.pictures, { resourceRoot: prepared.resourceRoot, pythonPath: prepared.pythonPath })
-    if (!output.result.ok) throw new Error(output.checks.filter(({ ok, level }) => !ok && level === 'block').map(({ text }) => text).join(' ') || '자세 그림 변환을 마치지 못했습니다.')
-    source = poses.map((pose) => {
-      const name = output.result.frames?.[pose]
-      const bytes = name && output.pictures.get(name)
-      if (!bytes) throw new Error(`${WEAPON_POSE_LABELS[pose]} 그림이 없습니다.`)
-      return bytes
-    })
-    // A redrawn pose's points were marked on the old picture: they go empty with it (2-1절).
-    for (const pose of poses) finish.poses[pose] = { ...finish.poses[pose], grip: null, tip: null }
+    const drawn = await readPoseDrawing(prepared, folder, (await readPinned(prepared.asset, prepared.inputs[0])).document, poses, note)
+    source = drawn.map(({ png }) => png)
+    // The app told the AI where both points go: they are marked where it finds them (2-1절).
+    for (const [i, pose] of poses.entries()) finish.poses[pose] = { ...finish.poses[pose], grip: drawn[i].grip, tip: drawn[i].tip }
   } else {
     await motionScript(prepared, folder, 'import', true)
     source = await Promise.all(frames.map((_, i) => readFile(join(folder, `frame-${i + 1}.png`))))

@@ -5,8 +5,8 @@ import { useContext } from 'react'
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { hasDesignPixelDraft, improveStatus } from '../../../shared/characterSteps'
 import { IMAGE_MODERATION_REASON, savedImageModerationBlocked } from '../../../shared/errors'
-import { RUN_TOOLS, RUN_TOOL_LABELS, runEffort, type RunView } from '../../../shared/runs'
-import { pixelizationChoice } from '../../../shared/styles'
+import { RUN_TOOL_LABELS, runEffort, type RunView } from '../../../shared/runs'
+import { PIXELIZATION_AIS, pixelizationChoice } from '../../../shared/styles'
 import type { CellPoint, DesignCandidate, PixelizationFit, StageView } from '../../../shared/stages'
 import { characterTaskGroups, takeDesignStep, type CharacterTab, type CharacterTabState } from '../../workspace/characterTabs'
 import { useCanvasStillPreview } from '../../workspace/CanvasPreview'
@@ -459,7 +459,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     const comparable = !!pixel.shown && !pixel.staleWhy
     pixelControls = navigation?.map ? <></> : <>{compareSelect(!comparable)}{comparable ? compareOptions : null}</>
     const selected = pixel.runningEngine?.tool ?? pixel.tool
-    const engines = RUN_TOOLS.map((tool) => {
+    const engines = PIXELIZATION_AIS.map((tool) => {
       const choice = pixel.runningEngine?.tool === tool ? pixel.runningEngine : pixelizationChoice(tool, pixel.defaults)
       const label = [RUN_TOOL_LABELS[tool], choice.model ?? 'CLI 기본 모델', runEffort(choice)].filter(Boolean).join(' · ')
       return { tool, label }
@@ -491,7 +491,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
         <select className="ws-btn dw-pixel-engine" aria-label="픽셀화 AI" disabled={locked || sizeOpen || !pixel.defaults}
           title={engines.find(({ tool }) => tool === selected)?.label} value={selected}
           onChange={(event) => {
-            const tool = RUN_TOOLS.find((option) => option === event.currentTarget.value)
+            const tool = PIXELIZATION_AIS.find((option) => option === event.currentTarget.value)
             if (tool) pixel.selectTool(tool)
           }}>
           {engines.map(({ tool, label }) => <option key={tool} value={tool}>{label}</option>)}
@@ -504,7 +504,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     if (mapped) {
       const engine = <label>모델 <select className="ws-btn" aria-label="픽셀화 AI" disabled={locked || sizeOpen || !pixel.defaults}
         value={selected} onChange={(event) => {
-          const tool = RUN_TOOLS.find((option) => option === event.currentTarget.value)
+          const tool = PIXELIZATION_AIS.find((option) => option === event.currentTarget.value)
           if (tool) pixel.selectTool(tool)
         }}>{engines.map(({ tool, label }) => <option key={tool} value={tool}>{label}</option>)}</select></label>
       const ask = { ...action(shown ? '다시 픽셀화' : '픽셀화 요청', () => void pixel.start(),

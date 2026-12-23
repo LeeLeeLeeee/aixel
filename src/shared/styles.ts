@@ -214,7 +214,9 @@ export type PixelizationTarget = StyleCandidateTarget & { runId: string }
 
 export type PixelizationDraftMethod = 'area' | 'dominant'
 
-export const DEFAULT_PIXELIZATION_TOOL: RunTool = 'claude'
+/** The AIs a 픽셀화 can be asked of: agy only makes large pictures (W174). */
+export const PIXELIZATION_AIS = ['codex', 'claude'] as const satisfies readonly RunTool[]
+export const DEFAULT_PIXELIZATION_TOOL: RunTool = 'codex'
 export const PIXELIZATION_MODELS: Record<RunTool, string> = { claude: 'sonnet', codex: 'gpt-6.2-sol', agy: 'gemini-4-neon-high' }
 
 export function pixelizationChoice(tool: RunTool, defaults?: StageSettings['runDefaults']): RunChoice & { model: string } {

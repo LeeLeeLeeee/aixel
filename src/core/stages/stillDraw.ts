@@ -5,7 +5,7 @@
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { AGY_NO_STILL, type RunWorker } from '../../shared/runs'
-import { encodePng, type Rgba } from '../png'
+import { decodePng, encodePng, type Rgba } from '../png'
 import { resize } from '../methods/paint/runPixels'
 import { measureDirect, onGrey, wrongLines, writeDirectJob, type DirectCut, type DirectJob } from './directDraw'
 import { drawsWithCode, fill, lookCommand, readWords } from './drawCode'
@@ -22,6 +22,10 @@ export interface Still {
   limit: Edges
   /** The row the picture starts at, when its height is set. */
   top?: number
+  /** W174: it stands on no floor (an item in the middle of its canvas). */
+  floats?: boolean
+  /** What else is off in the picture, in words the AI can mend it by. */
+  check?(image: Rgba): string[]
   /** Shown beside the drawing, `zoom` times the game's size. */
   guide: Rgba
 }
@@ -44,21 +48,22 @@ const directJob = ({ base, palette, zoom, stills }: StillJob): DirectJob => ({
 export async function measureStills(folder: string, job: StillJob, tools: Tools): Promise<DirectCut[]> {
   const cuts = await measureDirect(folder, directJob(job), { path: tools.pythonPath ?? 'python3', root: tools.resourceRoot })
   return cuts.map((cut, i) => {
-    const { limit, top } = job.stills[i]
-    if (!cut.box) return cut
-    const above = limit.bottom - cut.box.bottom
+    const { limit, top, floats, check } = job.stills[i]
+    if (!cut.box || !cut.png) return cut
+    const above = floats ? 0 : limit.bottom - cut.box.bottom
     const lower = top === undefined ? 0 : cut.box.top - top
     return { ...cut, wrong: [
       ...cut.wrong,
       ...(above > 0 ? [`바닥 줄(${limit.bottom})보다 ${above}줄 떠 있음`] : []),
-      ...(Math.abs(lower) > Math.max(2, (limit.bottom - top! + 1) * HEIGHT_OFF / 100) ? [`맨 위가 정한 줄(${top})보다 ${Math.abs(lower)}줄 ${lower > 0 ? '낮음' : '높음'}`] : [])
+      ...(Math.abs(lower) > Math.max(2, (limit.bottom - top! + 1) * HEIGHT_OFF / 100) ? [`맨 위가 정한 줄(${top})보다 ${Math.abs(lower)}줄 ${lower > 0 ? '낮음' : '높음'}`] : []),
+      ...(check?.(decodePng(cut.png)) ?? [])
     ] }
   })
 }
 
 export async function prepareStills(folder: string, job: StillJob, tools: Tools & { worker: RunWorker }, told: {
   /** What base.png is, the rules' section, what to compare, the request itself and the lines on the other files given. */
-  base: string; rules: '방향' | '상태'; compare: string; request: string; given: string[]
+  base: string; rules: '방향' | '상태' | '무기 자세'; compare: string; request: string; given: string[]
 }) {
   if (!drawsWithCode(tools.worker)) throw new Error(AGY_NO_STILL)
   const { zoom, box } = await writeDirectJob(folder, directJob(job))
@@ -69,8 +74,8 @@ export async function prepareStills(folder: string, job: StillJob, tools: Tools 
     width: String(job.base.width), height: String(job.base.height), base: told.base, zoom: String(zoom),
     left: String(box.left), right: String(box.right), top: String(box.top), bottom: String(box.bottom),
     given: told.given.map((line) => `- ${line}`).join('\n'), look: command.map((word) => `"${word}"`).join(' '),
-    rules: words[told.rules], compare: told.compare,
-    pictures: job.stills.map(({ name, limit, top }, i) => `- out/cut-${i + 1}.png · ${name}: ${top === undefined ? '' : `맨 위 ${top}줄, `}바닥 줄 ${limit.bottom} · 한계 x ${limit.left}~${limit.right}, y ${limit.top}~${limit.bottom}`).join('\n')
+    rules: words[told.rules], floor: job.stills.every(({ floats }) => floats) ? '' : ' 가장 낮은 칸은 바닥 줄에 놓습니다.', compare: told.compare,
+    pictures: job.stills.map(({ name, limit, top, floats }, i) => `- out/cut-${i + 1}.png · ${name}: ${top === undefined ? '' : `맨 위 ${top}줄, `}${floats ? '' : `바닥 줄 ${limit.bottom} · `}한계 x ${limit.left}~${limit.right}, y ${limit.top}~${limit.bottom}`).join('\n')
   })}`
   await writeFile(join(folder, 'prompt.txt'), prompt)
   return {
