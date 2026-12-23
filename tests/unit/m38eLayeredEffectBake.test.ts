@@ -6,6 +6,7 @@ import { effectMethodFor, readEffectData } from '../../src/core/effectAssets'
 import { previewPath, readPreview } from '../../src/core/effectPreview'
 import { createEffectSet, effectSetView, setPhaseEffect } from '../../src/core/effectSets'
 import { writeJsonAtomic } from '../../src/core/fsx'
+import { gameExportDir } from '../../src/core/gameExport'
 import { kindExporter } from '../../src/core/kinds/export'
 import { bakeLayeredEffect, layeredEffectProblems, valueLayerId } from '../../src/core/layeredBake'
 import { libraryPaths, type Library } from '../../src/core/library'
@@ -233,7 +234,8 @@ async function gameProfile(lib: Library, palette: string[] | null): Promise<stri
   return gameId
 }
 
-const exported = async (lib: Library, assetId: string, path: string) => readFile(join(libraryPaths.export(lib.root, assetId), path))
+/** An effect made without a game goes to the receiving game's own folder. */
+const exported = async (lib: Library, gameId: string, assetId: string, path: string) => readFile(join(gameExportDir(lib.root, assetId, gameId), path))
 
 describe('M38 E3 레이어 이펙트 보내기', () => {
   it.each([['explosion', explosion], ['magic-circle', magicCircle]] as const)(
@@ -275,11 +277,11 @@ describe('M38 E3 레이어 이펙트 보내기', () => {
     expect(row.layered?.checks[1].text).toBe('레이어 이름표가 게임 규칙에 맞음 (영문 소문자로 시작)')
 
     await expect(sendToGame(lib, assetId, 1, { exportGameId: gameId })).resolves.toMatchObject({ exportVersion: 1 })
-    expect(JSON.parse((await exported(lib, assetId, 'asset.json')).toString())).toEqual({ version: 1, kind: 'effect', palette: { file: null, colors: gamePalette } })
-    const manifest = JSON.parse((await exported(lib, assetId, 'export.json')).toString()) as { kind: string; files: Record<string, string> }
+    expect(JSON.parse((await exported(lib, gameId, assetId, 'asset.json')).toString())).toEqual({ version: 1, kind: 'effect', palette: { file: null, colors: gamePalette } })
+    const manifest = JSON.parse((await exported(lib, gameId, assetId, 'export.json')).toString()) as { kind: string; files: Record<string, string> }
     expect(manifest.kind).toBe('effect')
     expect(Object.keys(manifest.files).sort()).toEqual(['asset.json', 'effect.json', 'layers/band.png', 'layers/rise.png', 'layers/rune.png'])
-    const effect = JSON.parse((await exported(lib, assetId, 'effect.json')).toString()) as LayeredEffectJson
+    const effect = JSON.parse((await exported(lib, gameId, assetId, 'effect.json')).toString()) as LayeredEffectJson
     expect(effect).toMatchObject({ version: 2, id: `effect-${assetId}`, name: '불기둥 마법진', description: '' })
   })
 
@@ -297,7 +299,7 @@ describe('M38 E3 레이어 이펙트 보내기', () => {
     expect(row.issues).toEqual([])
     expect(row.layered?.checks.map(({ text }) => text)).toContain('검사 기준 게임에 팔레트가 없어 게임 팔레트 색을 실제 색으로 바꿔 보냄 (2번 → #ff8a3d)')
     await expect(sendToGame(lib, assetId, 1, { exportGameId: gameId })).resolves.toMatchObject({ exportVersion: 1 })
-    const effect = JSON.parse((await exported(lib, assetId, 'effect.json')).toString()) as LayeredEffectJson
+    const effect = JSON.parse((await exported(lib, gameId, assetId, 'effect.json')).toString()) as LayeredEffectJson
     const ramps = effect.layers.flatMap((layer) => layer.style === 'sheet' ? [] : [(layer as { colorRamp?: unknown }).colorRamp])
     expect(ramps).toHaveLength(3)
     expect(ramps.every((ramp) => JSON.stringify(ramp) === JSON.stringify([{ t: 0, color: '#ff8a3d' }, { t: 1, color: '#ff8a3d' }]))).toBe(true)

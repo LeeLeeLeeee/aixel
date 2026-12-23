@@ -1105,6 +1105,22 @@ async function checkDesignGrid({ ctx, inputs }: PreparedStageRun, settings: Tile
   return { confirmed: false, cell: await designCell(ctx.asset, settings, design) }
 }
 
+/** A material 시안 that is not on its cell grid: running again cannot help, so the screen offers another 시안. */
+function materialDesignFailure(reason: string, error?: unknown): Error {
+  return pixelFailure(reason, error, {
+    cause: 'design', result: '재질 칸에 맞는 그림이 아닙니다.', reason,
+    judgment: '큰 그림은 줄이지 않습니다.', next: '디자인 단계에서 다른 시안을 고르거나 다시 요청해 주세요.'
+  })
+}
+
+function directMaterialPalette(prepared: PreparedStageRun, source: Buffer, { tileSize, variants }: { tileSize: number; variants: number }): string[] {
+  try {
+    return verifyDirectMaterial(prepared, decodePng(source), tileSize, variants)
+  } catch (error) {
+    throw materialDesignFailure((error instanceof Error ? error.message : String(error)).replaceAll('\n', ' '), error)
+  }
+}
+
 export async function runPixelStage(prepared: PreparedStageRun, dir: string, options: PixelStageOptions = {}): Promise<PixelStageResult> {
   const { ctx } = prepared
   const baseDocument = options.tileRepair ?? prepared.baseDocument
@@ -1176,13 +1192,13 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   const directMaterial = fromDesign && tile?.settings.kind === 'material' &&
     (ctx.asset.meta.nativeTiles || (await pinnedDesign(ctx.asset, prepared.inputs[0]))?.directMaterial)
     ? tile.settings.material : undefined
-  if (fromDesign && tile?.settings.kind === 'material' && !directMaterial) throw new Error('디자인에서 한 칸 격자로 다시 그려 주세요.')
+  if (fromDesign && tile?.settings.kind === 'material' && !directMaterial) throw materialDesignFailure('디자인에서 한 칸 격자로 다시 그려 주세요.')
   if (fromDesign && tile?.settings.kind === 'tileset' && !ctx.asset.meta.nativeTiles) throw new Error(LEGACY_TILESET_REMAKE)
   const designGrid = fromDesign && tile ? await checkDesignGrid(prepared, tile.settings, source) : null
   const pieceWall = fromDesign && !designGrid?.confirmed ? pieceWallOf(tile?.settings) : null
   const choice = !directMaterial && !pieceWall && fromDesign && (prepared.task.kind === 'stage' || prepared.task.kind === 'redo') ? prepared.task.tilePalette : undefined
   const inputPalette = directMaterial
-    ? verifyDirectMaterial(prepared, decodePng(source), directMaterial.tileSize, directMaterial.variants)
+    ? directMaterialPalette(prepared, source, directMaterial)
     : pieceWall ? await verifyPieceWall(prepared, source, pieceWall)
     : fromDesign ? fixedPalette : baseDocument.palette
   const redo = prepared.task.kind === 'redo' ? prepared.task.redo : null

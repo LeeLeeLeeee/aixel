@@ -20,6 +20,9 @@ import { setPropState } from '../../src/core/stages/propStates'
 import { prepareStageRun } from '../../src/core/stages/runs'
 import { chooseUpstream, confirmStage, openStage, versionRef } from '../../src/core/stages/state'
 import { summarizeAssets } from '../../src/core/summary'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const WOOD = '#c0602e'
 const DARK = '#2a1a12'

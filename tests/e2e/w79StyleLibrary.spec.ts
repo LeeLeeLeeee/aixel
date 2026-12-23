@@ -101,7 +101,7 @@ async function saveTest(lib: Library, request: StyleTestRequest, color: string, 
   const { target, subject, version, edit } = request
   const [image, fitted] = await putStyleImages(lib, target, [
     { bytes: png(128, color), name: '시험 원본.png' },
-    { bytes: png(64, color), name: '빠른 변환.png' }
+    { bytes: png(64, color), name: '게임 크기.png' }
   ])
   return recordStyleTest(lib, target, {
     subject, version, edit, image,
@@ -233,10 +233,10 @@ test('대표 그림 3장으로 초안을 채우고 시험한 뒤 새 판과 사�
       await expect(panel).toHaveAttribute('aria-busy', 'true')
       await finishTest(app, { ok: true, value: base })
       await expect(history.getByRole('button', { name: '시험 1 · 고친 값' })).toBeVisible()
-      const fit = panel.getByRole('img', { name: '빠른 변환 결과' })
+      const fit = panel.getByRole('img', { name: '게임 크기 그림' })
       await expect(fit).toBeVisible()
       expect(await fit.evaluate((image) => [(image as HTMLImageElement).naturalWidth, (image as HTMLImageElement).naturalHeight])).toEqual([64, 64])
-      await expect(panel.getByText('64×64 · 계산 끝')).toBeVisible()
+      await expect(panel.getByText('64×64 · 그림 끝')).toBeVisible()
 
       await button(page, '화풍').click()
       await button(page, '먹선 · 대표 그림 3장 · 이어서').click()
@@ -259,7 +259,7 @@ test('대표 그림 3장으로 초안을 채우고 시험한 뒤 새 판과 사�
       const unfitted = await saveTest(lib, second, '#003366', false)
       await finishTest(app, { ok: true, value: unfitted })
       await expect(panel.getByRole('img', { name: '시험 그림 원본' })).toBeVisible()
-      await expect(panel.getByText('64×64 · 변환 실패')).toBeVisible()
+      await expect(panel.getByText('64×64 · 그리지 못함')).toBeVisible()
       await expect(panel.getByText('외곽선 그대로 → 없음')).toBeVisible()
       await savePalette(lib, palette.paletteId, { name: '새 먹색', colors: ['#000000', '#666666', '#ffffff'] })
       await page.evaluate(() => window.dispatchEvent(new Event('focus')))

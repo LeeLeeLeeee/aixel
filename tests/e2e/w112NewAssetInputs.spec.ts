@@ -12,6 +12,7 @@ import { button, lnFixture } from './w74LnFixture'
 
 /**
  * W112: 직접 조작으로 바꾸기 전 화면이 만들기에 보낸 입력(`w112-new-asset-inputs.json`)을 새 화면이 그대로 보내는지 견줍니다.
+ * 타일셋 셋은 재질부터 만들고 AI 타일로 그리는 지금 흐름의 입력입니다.
  * 만들기는 가로채므로 에셋도 AI 요청도 생기지 않습니다.
  */
 const RECORDED = resolve('tests/fixtures/w112-new-asset-inputs.json')
@@ -218,8 +219,10 @@ const CASES: Record<string, (page: Page) => Promise<void>> = {
   '타일셋 빈 곳 덮개': async (page) => {
     await pick(page, '타일셋')
     await game(page, 'top')
+    // 47장을 골라 두었어도 빈 곳은 16장만 보냅니다.
+    await pickIn(page, 'layout', '47장 · 여덟 이웃')
     await pickIn(page, 'lower', '빈 곳')
-    await page.getByLabel('위 재질 설명').fill('눈')
+    await page.getByLabel('만들 재질 설명').fill('눈')
   },
   '벽 상자 안': async (page) => {
     await pick(page, '벽 세트')

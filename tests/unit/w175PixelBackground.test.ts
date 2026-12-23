@@ -9,7 +9,10 @@ import { StageStore } from '../../src/core/stage'
 import { readCandidates } from '../../src/core/stages/state'
 import { BACKGROUND_PAINT_STAGE, type PaintDocument } from '../../src/shared/paint'
 import { createKindAsset } from '../../src/core/stages/kinds'
+import { requirePrereqs } from '../testPrereqs'
 import { tempDir, tempLibrary } from './helpers'
+
+requirePrereqs('python')
 
 /** A sky over a ridge whose height goes from `left` to `right`. */
 function ridge(left: number, right: number): Buffer {

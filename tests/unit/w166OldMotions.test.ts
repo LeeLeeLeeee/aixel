@@ -22,6 +22,9 @@ import type { RunTask, RunWorker } from '../../src/shared/runs'
 import { oldPlan, planCuts } from '../fixtures/oldPlan'
 import { seedTouch } from '../fixtures/rigCharacter'
 import { topDownPerson } from '../fixtures/topDownPerson'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const options = { resourceRoot: resolve(__dirname, '../..'), pythonPath: process.env.AIXEL_TEST_PYTHON! }
 const worker = (tool: 'claude' | 'codex' | 'agy'): RunWorker => ({ type: 'cli', choice: { tool, model: null, account: null, effort: null } })

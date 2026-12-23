@@ -539,27 +539,33 @@
   "input": {
    "root": "<라이브러리>",
    "assetInputs": [],
-   "name": "물가",
-   "request": "물가",
+   "name": "잔디",
+   "request": "잔디",
    "gameId": null,
    "styleRef": null,
    "palette": null,
+   "coverPlan": {
+    "tileSize": 32,
+    "view": "top-down",
+    "layout": 47,
+    "motion": "scroll",
+    "journey": "join-materials",
+    "join": {
+     "side": "upper",
+     "other": "물"
+    },
+    "name": "",
+    "request": "물가",
+    "gameId": null,
+    "palette": null
+   },
    "settings": {
-    "kind": "tileset",
-    "tileset": {
+    "kind": "material",
+    "material": {
      "tileSize": 32,
      "view": "top-down",
-     "layout": 47,
-     "upper": {
-      "source": "words",
-      "description": "잔디"
-     },
-     "lower": {
-      "source": "words",
-      "description": "물",
-      "opaque": true
-     },
-     "motion": "scroll"
+     "repeat": "both",
+     "variants": 1
     }
    }
   }
@@ -611,7 +617,8 @@
       "assetId": "b-grass"
      }
     }
-   }
+   },
+   "nativeTiles": true
   }
  },
  "타일셋 빈 곳 덮개": {
@@ -629,6 +636,7 @@
     "tileSize": 16,
     "view": "top-down",
     "layout": 16,
+    "journey": "ai-tile",
     "name": "",
     "request": "",
     "gameId": "top",

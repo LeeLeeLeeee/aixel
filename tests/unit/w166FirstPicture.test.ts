@@ -4,6 +4,9 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { blankImage, encodePng, setPixel, type Rgba } from '../../src/core/png'
 import { firstArea, prepareStills, readStills, type StillJob } from '../../src/core/stages/stillDraw'
+import { requirePrereqs } from '../testPrereqs'
+
+requirePrereqs('python')
 
 const tools = { resourceRoot: process.cwd(), pythonPath: process.env.AIXEL_TEST_PYTHON ?? 'python3' }
 const worker = { type: 'cli' as const, choice: { tool: 'codex' as const, account: null, model: null, effort: null } }
