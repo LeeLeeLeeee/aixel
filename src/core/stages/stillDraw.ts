@@ -22,15 +22,15 @@ export interface Still {
   name: string
   /** Its bottom is the floor row, unless it floats (an item in the middle of its canvas). */
   limit: Edges
-  floats?: true
+  floats?: boolean
   /** The fewest cells its longer side may take. */
   least?: number
-  /** What else is off in the picture, in words the AI can mend it by. */
-  check?(image: Rgba): string[]
   /** The row the picture starts at, when its height is set. */
   top?: number
   /** About how many columns it takes, by the 시안's proportions. */
   wide?: number
+  /** What else is off in the picture, in words the AI can mend it by. */
+  check?(image: Rgba): string[]
   /** Shown beside the drawing, `zoom` times the game's size; a first picture is shown beside its 시안. */
   guide?: Rgba
 }
@@ -95,7 +95,7 @@ export async function prepareStills(folder: string, job: StillJob, tools: Tools 
     zoom: String(big?.zoom), left: String(big?.box.left), right: String(big?.box.right), top: String(big?.box.top), bottom: String(big?.box.bottom),
     colors: `${job.palette ? 'palette.json에 쓸 수 있는 색이 모두 있습니다. 이 가운데' : '시안에서 재질마다 대표색을 골라'} ${job.maxColors ?? 24}색까지만 씁니다.`,
     given: told.given.map((line) => `- ${line}`).join('\n'), look: command.map((word) => `"${word}"`).join(' '),
-    rules: told.rules.map((name) => words[name]).join('\n'), compare: told.compare,
+    rules: told.rules.map((name) => words[name]).join('\n'), floor: job.stills.every(({ floats }) => floats) ? '' : ' 가장 낮은 칸은 바닥 줄에 놓습니다.', compare: told.compare,
     pictures: job.stills.map(({ name, limit, top, wide, floats, least }, i) => `- out/cut-${i + 1}.png · ${name}: ${[
       top !== undefined && `맨 위 ${top}줄`, !floats && `바닥 줄 ${limit.bottom}`, wide && `가장 넓은 곳이 약 ${wide}칸`, least && `긴 변 ${least}칸 이상`
     ].filter(Boolean).join(', ')} · 한계 x ${limit.left}~${limit.right}, y ${limit.top}~${limit.bottom}`).join('\n')

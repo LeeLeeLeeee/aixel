@@ -34,6 +34,12 @@ function pixelStyleRules(rules: PixelizationStyleRules, style: StylePixelization
   return lines.length ? [rules.heading, ...lines].join('\n') : ''
 }
 
+/** The 화풍's own pixel values for a picture painted from nothing; without an outline of its own the size's rule holds. */
+export async function drawingStyle(resourceRoot: string, style: StylePixelization | undefined): Promise<string> {
+  const { style: rules } = pixelizationRules(await readFile(join(resourceRoot, 'resources/stages/pixelize.json'), 'utf8'))
+  return pixelStyleRules(rules, style, !!style && style.outline.mode !== 'keep')
+}
+
 function fillRules(template: string, values: Record<string, string>): string {
   return template.replace(/\{\{(\w+)\}\}/g, (_, key: string) => values[key] ?? '').replace(/\n{3,}/g, '\n\n').trim()
 }
@@ -45,12 +51,6 @@ function pixelizationRules(config: string) {
     throw new Error('픽셀화 시간 제한을 초 단위로 설정해 주세요.')
   }
   return rules
-}
-
-/** The 화풍's outline, dithering and midtone rules, for a picture drawn without a draft. */
-export async function styleRules(resourceRoot: string, style: StylePixelization | undefined): Promise<string> {
-  if (!style) return ''
-  return pixelStyleRules(pixelizationRules(await readFile(join(resourceRoot, 'resources/stages/pixelize.json'), 'utf8')).style, style, true)
 }
 
 export async function pixelizationPrompt(

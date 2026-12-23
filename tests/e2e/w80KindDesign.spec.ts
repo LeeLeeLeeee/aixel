@@ -92,7 +92,7 @@ test('K02 소품 · 이펙트 목표 글, 버리고 그대로 확정, 재질에�
       await expect(next(page)).toHaveText('받기 · 픽셀 단계로', { timeout: 90_000 })
       // W174: 소품과 아이템은 시안을 줄이지 않고 격자에 바로 그린다. 기본 AI는 Codex.
       const propCall = (await ai.styleCalls()).at(-1)!
-      expect(propCall).toMatchObject({ kind: 'first-picture', tool: 'codex', model: 'gpt-6.2-sol', effort: 'high' })
+      expect(propCall).toMatchObject({ kind: 'pixelize', tool: 'codex', model: 'gpt-6.2-sol', effort: 'high' })
       expect(propCall.prompt).toContain('바닥에 닿는 부분은 판의 맨 아랫줄')
       await expect(button(page, '초안')).toHaveCount(0)
       await shot(page, 'k02-prop-pixelize')

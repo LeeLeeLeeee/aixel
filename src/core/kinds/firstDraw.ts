@@ -69,7 +69,7 @@ function inPlace(drawn: Rgba, kind: KindPixelizationSize['kind']): Rgba {
   return image
 }
 
-function usedColors({ data }: Rgba): string[] {
+export function usedColors({ data }: Rgba): string[] {
   const colors = new Set<string>()
   for (let i = 0; i < data.length; i += 4) if (data[i + 3]) colors.add(`#${Buffer.from(data.subarray(i, i + 3)).toString('hex')}`)
   return [...colors].sort()

@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { cellsToPixels, lengthInCells, pixelsToCells, pixelSizeProblem, sizeLength, type CharacterSizeFields, type PixelSizeGame } from '../../shared/pixelSize'
 import { RUN_TOOL_LABELS, type RunTool } from '../../shared/runs'
-import { PIXELIZATION_AIS, type PixelizationDraftMethod, type PixelizationSize, type PixelizationTargetSize } from '../../shared/styles'
+import { PIXELIZATION_AIS, type PixelizationSize, type PixelizationTargetSize } from '../../shared/styles'
 import './pixelSize.css'
 
 const AXES = [['width', '가로'], ['height', '세로']] as const
@@ -105,15 +105,14 @@ export function PixelSizePreview({ target, game, picture }: {
   </div>
 }
 
-export function PixelSizeDialog({ target, game, picture, palette, tool, onTool, draftMethod, onApply, onClose }: {
+export function PixelSizeDialog({ target, game, picture, palette, tool, onTool, onApply, onClose }: {
   target: PixelizationTargetSize
   game: PixelSizeGame | null
   picture: string | null
   palette: string
   tool: RunTool
   onTool: (tool: RunTool) => void
-  draftMethod: PixelizationDraftMethod
-  onApply: ((target: PixelizationSize, method: PixelizationDraftMethod) => void) | null
+  onApply: ((target: PixelizationSize) => void) | null
   onClose: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -122,7 +121,6 @@ export function PixelSizeDialog({ target, game, picture, palette, tool, onTool, 
     width: String(target.width), height: String(target.height), characterHeight: String(target.characterHeight ?? '')
   })
   const [engine, setEngine] = useState(tool)
-  const [method, setMethod] = useState(draftMethod)
   useEffect(() => { dialog.current?.showModal() }, [])
   const parsed = { width: Number(fields.width), height: Number(fields.height), characterHeight: Number(fields.characterHeight) }
   const problem = onApply ? pixelSizeProblem(parsed) : null
@@ -144,16 +142,10 @@ export function PixelSizeDialog({ target, game, picture, palette, tool, onTool, 
       {onApply && <p className={problem ? 'hint hint-warn' : 'hint'} aria-live="polite">{problem ?? `캔버스 8–512px · 키 최대 ${parsed.height - 2}px`}</p>}
       <p className="hint">팔레트 · {palette}</p>
       <PixelEngineField tool={engine} onChange={setEngine} />
-      {onApply && <label className="pixel-size-engine">초안 방식
-        <select className="input" value={method} onChange={(event) => setMethod(event.currentTarget.value === 'dominant' ? 'dominant' : 'area')}>
-          <option value="area">면적 평균 (A)</option>
-          <option value="dominant">가장 많이 쓰인 색 (D)</option>
-        </select>
-      </label>}
       <div className="pixel-size-actions">
         <button type="button" className="btn" onClick={onClose}>취소</button>
         <button type="button" className="btn btn-primary" disabled={!!problem} onClick={() => {
-          onApply?.(parsed, method)
+          onApply?.(parsed)
           if (engine !== tool) onTool(engine)
           onClose()
         }}>크기 적용</button>
