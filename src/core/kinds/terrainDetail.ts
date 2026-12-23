@@ -20,7 +20,7 @@ export function terrainPaletteProblem(image: Rgba, palette: ReadonlySet<string>)
     translucent && `반투명 ${translucent}픽셀`].filter(Boolean).join(' · ') || null
 }
 
-function terrainPicture(image: Rgba, rule: TerrainPictureRule, width: number, height: number, name: string, palette: ReadonlySet<string>): Rgba {
+export function terrainPicture(image: Rgba, rule: TerrainPictureRule, width: number, height: number, name: string, palette: ReadonlySet<string>): Rgba {
   if (!('cells' in rule) && (image.width !== width || image.height !== height)) {
     throw new Error(`${name} · ${width}×${height} 격자에 바로 그려 주세요. 지금 그림은 ${image.width}×${image.height}입니다.`)
   }

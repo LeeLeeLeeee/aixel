@@ -1,0 +1,71 @@
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { checkTilePackPicture, readTilePackPicture, reviewTilePair, tilePackRoom } from '../../src/core/kinds/tilePack'
+import { blankImage, encodePng, pixelAt, setPixel } from '../../src/core/png'
+import { TILE_PACK_PARTS, tilePackLimit } from '../../src/shared/tilePack'
+
+const colors = new Set(['#222034', '#75828a'])
+const part = (id: string) => TILE_PACK_PARTS.find((entry) => entry.id === id)!
+const filled = (width: number, height: number, color: string) => {
+  const image = blankImage(width, height)
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) setPixel(image, x, y, color)
+  return image
+}
+
+describe('W169 AI 타일 한 벌', () => {
+  it('바탕과 깊이는 팔레트 안의 불투명한 32×32, 넓은 그림은 칠한 칸에 15% 여유', () => {
+    expect(checkTilePackPicture(filled(32, 32, '#222034'), part('base-1'), 32, colors)).toBeNull()
+    expect(checkTilePackPicture(filled(32, 31, '#222034'), part('near'), 32, colors)).toContain('32×32')
+    expect(checkTilePackPicture(blankImage(32, 32), part('deep'), 32, colors)).toContain('빈 칸')
+    expect(checkTilePackPicture(filled(32, 32, '#ffffff'), part('base-2'), 32, colors)).toContain('#ffffff')
+    expect(tilePackLimit(part('surface-2'), 32)).toEqual([73, 36])
+    const overpaint = blankImage(74, 37)
+    setPixel(overpaint, 72, 35, '#222034')
+    expect(checkTilePackPicture(overpaint, part('surface-2'), 32, colors)).toBeNull()
+    setPixel(overpaint, 73, 36, '#75828a')
+    expect(checkTilePackPicture(overpaint, part('surface-2'), 32, colors)).toContain('73×36')
+  })
+
+  it('실행 결과에서 링크와 빈 파일을 거부하고 그림을 읽는다', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'aixel-tile-pack-'))
+    try {
+      await mkdir(join(dir, 'out'))
+      const file = join(dir, 'out/base-1.png')
+      expect((await readTilePackPicture(dir, part('base-1'), 32, colors)).problem).toBeTruthy()
+      const good = encodePng(filled(32, 32, '#222034'))
+      await writeFile(join(dir, 'valid.png'), good)
+      await symlink(join(dir, 'valid.png'), file)
+      expect((await readTilePackPicture(dir, part('base-1'), 32, colors)).problem).toBeTruthy()
+      await rm(file)
+      await writeFile(file, good)
+      expect((await readTilePackPicture(dir, part('base-1'), 32, colors)).image?.width).toBe(32)
+    } finally { await rm(dir, { recursive: true, force: true }) }
+  })
+
+  it('같은 무늬와 튀는 이음새를 찾고 방 조각의 발판과 아랫면을 합성한다', () => {
+    const a = filled(32, 32, '#222034'), b = filled(32, 32, '#75828a')
+    expect(reviewTilePair(a, a, 'x')).toEqual({ seam: 0, nearby: 0, repeated: true })
+    expect(reviewTilePair(a, b, 'y')).toMatchObject({ nearby: 0, repeated: false })
+    expect(reviewTilePair(a, b, 'y').seam).toBeGreaterThan(12)
+    const images = new Map([['surface-2', filled(64, 32, '#75828a')], ['decoration', a], ['deep', a]])
+    const room = tilePackRoom(32, images)
+    expect(pixelAt(room, 0, 0)).toBeNull()
+    expect(pixelAt(room, 33, 65)).toBe('#75828a')
+    expect(pixelAt(room, 65, 97)).toBe('#222034')
+    expect(pixelAt(room, 3, 257)).toBe('#222034')
+  })
+
+  it('발판 그림이 있으면 둥근 끝에 바탕 칸을 채우지 않는다', () => {
+    const tile = filled(32, 32, '#222034')
+    const platform = filled(64, 32, '#75828a')
+    setPixel(platform, 0, 0, null)
+    const images = new Map(TILE_PACK_PARTS.filter(({ rule }) => !rule).map(({ id }) => [id, tile]))
+    images.set('surface-2', platform)
+    const room = tilePackRoom(32, images)
+    expect(pixelAt(room, 32, 64)).toBeNull()
+    expect(pixelAt(room, 33, 64)).toBe('#75828a')
+    expect(pixelAt(room, 96, 64)).toBe('#222034')
+  })
+})

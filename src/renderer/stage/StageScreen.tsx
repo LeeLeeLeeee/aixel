@@ -2148,7 +2148,22 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       },
       cancel: () => void cancel()
     } : undefined
-    return <><TileWorkspace materialRedoReason={stage.def.id === MATERIAL_FINISH_STAGE ? p.materialRedoReason : undefined}
+    const tilePack = kind === 'material' ? {
+      worker: <RunChoiceFields pick={pickedWorker} />,
+      start: async (part: string | null) => {
+        if (p.busy || going || waiting) return '다른 실행이 끝난 뒤 타일을 그려 주세요.'
+        const choice = pickedWorker.choice
+        if (choice.tool !== 'codex' && choice.tool !== 'claude') return '타일 한 벌은 Codex 또는 Claude로 그려 주세요.'
+        if (pickedWorker.why) return pickedWorker.why
+        const finish = stages.find(({ def }) => def.id === MATERIAL_FINISH_STAGE)
+        const started = await window.aixelRuns.startRun({
+          target: { ...target, stageId: MATERIAL_FINISH_STAGE }, task: { kind: 'stage', tilePack: { part } },
+          worker: { type: 'cli', choice }, seenDraftHash: finish?.draft?.documentHash ?? null
+        })
+        return started.ok ? null : started.error
+      }
+    } : undefined
+    return <><TileWorkspace tilePack={tilePack} materialRedoReason={stage.def.id === MATERIAL_FINISH_STAGE ? p.materialRedoReason : undefined}
       edgeRun={edgeRun} opening={p.opening} key={stage.def.id} target={target} name={p.assetName} kind={kind} stage={stage} stages={stages}
       busy={p.busy || (!!result?.tileRepair && review.reading)} going={going} waiting={waiting} result={result} next={command} failed={failed}
       message={withGenerationNotice(tileSendError ?? stageMessage, generationNotice ?? (going ? run?.progress.referenceNotice : undefined)) ?? coverWords} onLibrary={p.onLibrary} onStage={p.onStage}

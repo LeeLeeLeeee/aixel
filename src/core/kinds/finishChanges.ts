@@ -18,6 +18,7 @@ import { isHexColor } from '../png'
 import { isItemHold, PROP_STATES, WEAPON_POSES, WEAPON_POSE_LABELS, type EdgeBox, type FinishChange, type KindFinish, type KindPanel, type PoseCell, type RunScope, type WeaponPose } from '../../shared/kinds'
 import { wordJosa } from '../../shared/korean'
 import type { TileBlobRef, TileMotion, TileMotionDirection } from '../../shared/tileKinds'
+import { validTerrainPictureRule, type TerrainDetailDraft } from '../../shared/terrainDetail'
 import type { CellPoint } from '../../shared/stages'
 
 /** The `finish` kind each kind panel's stage keeps. 04 프레임 keeps none. */
@@ -45,6 +46,21 @@ function propLight(value: unknown): { color: string; radius: number; at: CellPoi
  * Reads a document's `finish` (m6a-kinds.md 1-3) for `parsePixelDocument`: the shape only, and pose cuts that are in
  * the document. Whether points sit inside the picture is `finishProblem`'s job, when a value is set.
  */
+function terrainSide(value: unknown): NonNullable<TerrainDetailDraft['upper']> {
+  const side = asRecord(value, '지형 그림')
+  return {
+    weights: asArray(side.weights, '변형 비중').map((n) => asInt(n, '변형 비중', 0)),
+    pictures: asArray(side.pictures, '지형 그림').map((value) => {
+      const { id, name, picture, rule } = asRecord(value, '지형 그림')
+      const { hash, ext } = asRecord(picture, '지형 그림 PNG')
+      if (typeof hash !== 'string' || !/^[a-f0-9]{64}$/.test(hash) || ext !== 'png' || !validTerrainPictureRule(rule)) {
+        throw new Error('지형 그림 기록이 올바르지 않습니다.')
+      }
+      return { id: asString(id, '지형 그림 ID'), name: asString(name, '지형 그림 이름'), picture: { hash, ext }, rule }
+    })
+  }
+}
+
 export function parseFinish(value: unknown, frameIds: Set<string>): KindFinish {
   const raw = asRecord(value, 'finish')
   if (raw.kind === 'item') {
@@ -71,7 +87,8 @@ export function parseFinish(value: unknown, frameIds: Set<string>): KindFinish {
     return id
   }
   if (raw.kind === 'material') {
-    if (raw.route === 'drafts' && raw.swatch === null) return { kind: 'material', route: 'drafts', swatch: null }
+    if (raw.route === 'drafts' && raw.swatch === null) return { kind: 'material', route: 'drafts', swatch: null,
+      ...(raw.terrainPack !== undefined && { terrainPack: terrainSide(raw.terrainPack) }) }
     if (raw.route !== 'swatch') throw new Error('재질 변형의 출처를 확인해 주세요.')
     const swatch = asArray(raw.swatch, '견본 위치').map((value) => {
       const at = asRecord(value, '견본 위치')
@@ -98,7 +115,12 @@ export function parseFinish(value: unknown, frameIds: Set<string>): KindFinish {
       return values
     }
     const harmonized = raw.harmonized === null ? null : asRecord(raw.harmonized, '경계 정리')
+    const detail = raw.terrainDetail === undefined ? null : asRecord(raw.terrainDetail, '지형 그림')
     return { kind: 'tileset', tiles, lower, variants,
+      ...(detail && { terrainDetail: {
+        ...(detail.upper !== undefined && { upper: terrainSide(detail.upper) }),
+        ...(detail.lower !== undefined && { lower: terrainSide(detail.lower) })
+      } }),
       weights: weights ? { upper: weight('upper'), lower: weight('lower') } : null,
       harmonized: harmonized ? { changedPixels: asInt(harmonized.changedPixels, '정리한 칸 수', 0) } : null,
       ...(raw.contactsPrepared === true && { contactsPrepared: true }),

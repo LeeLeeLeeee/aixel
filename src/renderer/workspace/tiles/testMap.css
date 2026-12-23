@@ -96,3 +96,55 @@
 .tm-under-checker { background:repeating-conic-gradient(#292a30 0 25%,#32343b 0 50%) 0 0/16px 16px; }
 .tm-under { width:176px; flex:none; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .tm-right .tm-under { width:100%; }
+
+.tw-pack-room {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  background: #16161f;
+}
+
+.tw-pack-room img {
+  width: min(92%, 768px);
+  max-height: 94%;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+
+.tw-pack-parts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 8px;
+}
+
+.tw-pack-parts .ws-btn {
+  display: flex;
+  flex-direction: column;
+  height: auto;
+  padding: 4px;
+}
+
+.tw-pack-parts .ws-btn[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.tw-pack-parts img {
+  width: 100%;
+  height: 32px;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+
+.tw-pack-notices {
+  grid-column: 1 / -1;
+  font-size: 12px;
+}
+.tw-pack-notices summary {
+  cursor: pointer;
+}
+.tw-pack-notices ul {
+  padding-inline-start: 18px;
+}

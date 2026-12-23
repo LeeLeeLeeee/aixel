@@ -174,7 +174,7 @@ function resultPngs(result: TilePyResult): string[] {
 export type TileRunInput =
   | { mode: 'material-start'; settings: Settings<'material'>; document: PixelDocument; variants?: number }
   | { mode: 'material-check'; settings: Settings<'material'>; document: PixelDocument; finish: Finish<'material'> }
-  | { mode: 'tileset-start'; settings: Settings<'tileset'>; document: PixelDocument; materials: Partial<Record<TileSide, Uint8Array>> }
+  | { mode: 'tileset-start'; settings: Settings<'tileset'>; document: PixelDocument; materials: Partial<Record<TileSide, Uint8Array>>; materialVariants?: Partial<Record<TileSide, Uint8Array[]>> }
   | { mode: 'tileset-motion'; settings: Settings<'tileset'>; document: PixelDocument; finish: Finish<'tileset'>; motion: TileMotion
       island?: Uint8Array | null; materials?: Partial<Record<TileSide, Uint8Array>> }
   | {
@@ -237,6 +237,11 @@ export async function prepareTileRun(asset: AssetHandle, input: TileRunInput): P
       }
       if (input.mode === 'tileset-start') {
         if (document.tileContactsPrepared) args.keepContacts = true
+        for (const side of ['upper', 'lower'] as const) {
+          for (const [n, picture] of (input.materialVariants?.[side] ?? []).entries()) {
+            pictures[`variants/${side}-${n + 1}.png`] = picture
+          }
+        }
         pictures['picture.png'] = await cut(document.frames[0].id)
         break
       }

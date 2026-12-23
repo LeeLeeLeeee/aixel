@@ -681,6 +681,16 @@ def start(folder, spec, args, review, *, skips=None):
     if settings["layout"] == 16:
         lower = tiles[0].copy()
     variants = extra_tiles(sample, tiles, lower, settings)
+    interior = tile_interior(settings)
+    for side, base in (("upper", tiles[-1]), ("lower", lower)):
+        paths = sorted((folder / "variants").glob(f"{side}-*.png"))
+        if not paths:
+            continue
+        variants[side] = []
+        for path in paths:
+            variant = base.copy()
+            variant[interior] = load_rgba(path)[interior]
+            variants[side].append(variant)
     out = folder / "out"
     names = []
     for i, tile in enumerate(tiles):

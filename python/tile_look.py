@@ -1,0 +1,68 @@
+"""W169 app-owned preview for a tile pack at final cell resolution."""
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from PIL import Image
+import draw_code
+
+
+def main():
+    draw_code.run()
+    spec = json.loads(Path("tiles.json").read_text())
+    size = spec["size"]
+    pictures = {}
+    for part in spec["parts"]:
+        src = Path("out") / f'{part["id"]}.png' if part["draw"] else Path(part.get("previous", ""))
+        if src.is_symlink() or not src.is_file():
+            continue
+        with Image.open(src) as image:
+            if image.width > part["limit"][0] + size or image.height > part["limit"][1] + size:
+                continue
+            pictures[part["id"]] = image.convert("RGBA")
+
+    view = Path("view")
+    view.mkdir(exist_ok=True)
+    room = spec["room"]
+    board = Image.new("RGBA", (room["cols"] * size, room["rows"] * size), "#16161f")
+
+    def paint(part, x, y):
+        if part in pictures:
+            board.alpha_composite(pictures[part], (x * size, y * size))
+
+    for y, row in enumerate(room["backdrop"][5:], 5):
+        for x, part in enumerate(row):
+            paint(part, x, y)
+    for part, x, y, *cells in room["pieces"]:
+        if part in pictures:
+            paint(part, x, y)
+        elif cells:
+            for i in range(cells[0]):
+                paint(room["backdrop"][y][x + i], x + i, y)
+    board.resize((board.width * 2, board.height * 2), Image.Resampling.NEAREST).save(view / "room.png")
+
+    parts = Image.new("RGBA", (size * 17, size * 5), "#16161f")
+    for i, part in enumerate(spec["parts"]):
+        if part["id"] in pictures:
+            parts.alpha_composite(pictures[part["id"]], (i % 5 * size * 17 // 5, i // 5 * size * 3 // 2))
+    parts.resize((parts.width * 2, parts.height * 2), Image.Resampling.NEAREST).save(view / "parts.png")
+
+    seams = Image.new("RGBA", (size * 4, size * 9), "#16161f")
+    base_rows = ((1, 2, 3, 4), (3, 1, 4, 2), (2, 4, 1, 3), (4, 3, 2, 1))
+    for y, row in enumerate(base_rows):
+        for x, number in enumerate(row):
+            image = pictures.get(f"base-{number}")
+            if image:
+                seams.alpha_composite(image, (x * size, y * size))
+    for part, start in (("near", 5), ("deep", 7)):
+        image = pictures.get(part)
+        if image:
+            for y in range(start, start + 2):
+                for x in range(4):
+                    seams.alpha_composite(image, (x * size, y * size))
+    seams.resize((seams.width * 2, seams.height * 2), Image.Resampling.NEAREST).save(view / "seams.png")
+
+
+if __name__ == "__main__":
+    main()
