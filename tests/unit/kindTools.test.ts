@@ -231,9 +231,6 @@ describe.skipIf(!pythonPath)('M6a Python과 효과 시트', () => {
     }
     const iconGrip: Point = [3, 8]
     const frames = Object.fromEntries(WEAPON_POSES.map((pose) => [`frames/${pose}.png`, line(points[pose].grip, points[pose].tip)]))
-    const prepared = await run('poses-prepare', { iconGrip, poses: ['held'] }, { 'icon.png': icon, 'sources/held.png': frames['frames/held.png'] })
-    expect(prepared.result).toMatchObject({ ok: true, frames: { held: 'frames/held.png' } })
-    expect(decodePng(prepared.pictures.get('frames/held.png')!)).toMatchObject({ width: 16, height: 16 })
 
     const checked = await run('poses-check', { iconGrip, points }, { 'icon.png': icon, ...frames })
     expect(checked.checks.filter(({ ok, level }) => !ok && level === 'block')).toEqual([])

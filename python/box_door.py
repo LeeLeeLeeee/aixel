@@ -135,6 +135,7 @@ def leaf_sample(leaf, size, *, tone=True):
         rgb = np.tile(rgb, (-(-rows // rgb.shape[0]), 1, 1))
     top = wall.whole((rgb.shape[0] - rows) / 2)
     rgb = rgb[top:top + rows]
+    # Only a door confirmed before W185 gets here with a larger leaf (wallGrid.ts): its pixels must not change.
     if rgb.shape[1] > size:
         rgb = np.asarray(Image.fromarray(rgb).resize((size, size), Image.Resampling.BOX))
     sample = rgb[:, np.arange(size) % rgb.shape[1]].astype(float)
@@ -297,9 +298,11 @@ def leaf_contrast(leaf, face, floor):
 
 def leaf_check(gaps, need, bounded):
     detail = "색 차이" if bounded else "밝기 차이"
+    # A colour difference is cut, not rounded, to three places: one just short of the least never reads as reaching it.
+    shown = {side: f"{np.floor(value * 1000) / 1000:.3f}" if bounded else f"{value:.2f}" for side, value in gaps.items()}
     return {"id": "doorLeaf", "ok": min(gaps.values()) >= need,
             "detail": f"닫힌 문짝과 벽·바닥의 {detail} · "
-                      + ", ".join(f"{side} {value:.2f}" for side, value in gaps.items()) + f" (최소 {need})"}
+                      + ", ".join(f"{side} {value}" for side, value in shown.items()) + f" (최소 {f'{need:.3f}' if bounded else need})"}
 
 
 def open_lines(doors):

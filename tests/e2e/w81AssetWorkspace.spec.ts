@@ -509,6 +509,7 @@ test('W81 F3: 2D 보정 결과를 비교하고 받은 뒤 다듬기로 돌아간
     const codex = join(temp, 'bin', 'codex')
     const standIn = await readFile(codex, 'utf8')
     await writeFile(codex, standIn.replace('\nFAKE_PLAN=', `
+dir="$PWD"
 if [ -f "$dir/source-candidate.png" ]; then
   mkdir -p "$dir/out"
   "$AIXEL_TEST_PYTHON" "${script}" "$dir/source-candidate.png" "$dir/out/candidate-1.png" || exit 1

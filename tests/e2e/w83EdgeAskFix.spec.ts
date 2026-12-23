@@ -11,6 +11,7 @@ import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { appendDesignCandidates, confirmStage, openStage as readStage, pickCandidate } from '../../src/core/stages'
 import { askEdge, takeAppShape } from '../../src/core/stages/edgePieces'
+import { changeEdgeAsk, liveEdge } from '../../src/core/kinds/tileEdgeAsk'
 import { EDGE_ASK_FILE, type TileEdgeAskFile } from '../../src/shared/tileEdgeAsk'
 import { exists } from '../../src/core/fsx'
 import { choiceRef } from '../../src/core/stages/assetInputs'
@@ -52,7 +53,7 @@ async function material(root: string, name: string, slot: 'upper' | 'lower', png
   return { slot, assetId, version: { assetId, stageId: '05-material', version: version.version, hash: version.documentHash } }
 }
 
-test('16조각 결과에서 보존한 외딴 점의 위치를 켰다 꺼도 원본은 그대로다', async () => {
+test('옛 16조각 결과에서 외딴 점을 확인하고 새 타일셋으로 갈 수 있다', async () => {
   test.skip(!python, '검사에 Python이 필요합니다')
   registerBuiltinMethods()
   const fixture = await prepareTaskFixture('외딴 점 표시')
@@ -65,11 +66,13 @@ test('16조각 결과에서 보존한 외딴 점의 위치를 켰다 꺼도 원�
     const { asset } = await createKindAsset({ root, name: '뜬섬', request: '뜬섬', gameId: null, assetInputs: [upper],
       settings: { kind: 'tileset', tileset: settings } })
     const design = { root, assetId: asset.meta.assetId, stageId: '01-design' }
-    await readStage(design)
-    const { base } = await askEdge(design, 3, '꽃가루')
-    const ask = JSON.parse(await readFile(join(asset.dir, EDGE_ASK_FILE), 'utf8')) as TileEdgeAskFile
+    const edge = await liveEdge(asset, settings, 3)
     const inputs = [choiceRef(upper)]
-    const { image, band } = (await composedIsland(root, settings, inputs, undefined, ask.asked!.edge))!
+    const { image, band } = (await composedIsland(root, settings, inputs, undefined, edge))!
+    const [base] = await appendDesignCandidates(design, [{ bytes: encodePng(image), inputs, tool: 'compose' }])
+    await changeEdgeAsk(asset, settings, (file) => ({
+      ...file, band: 3, text: '꽃가루', asked: { edge, base: base.id, text: '꽃가루', result: null, dropped: [] }
+    }))
     const { width } = image
     const offsets = [-width - 1, -width, -width + 1, -1, 0, 1, width - 1, width, width + 1]
     const point = band.findIndex((allowed, i) => allowed !== 0 && offsets.every((d) => image.data[(i + d) * 4 + 3] === 0))
@@ -77,7 +80,7 @@ test('16조각 결과에서 보존한 외딴 점의 위치를 켰다 꺼도 원�
     const px = point % width, py = Math.floor(point / width)
     const at = tilesetIslandPieces(settings).find(({ x, y }) => px >= x && px < x + 16 && py >= y && py < y + 16)!
     setPixel(image, px, py, '#ffce73')
-    await appendDesignCandidates(design, [{ bytes: encodePng(image), inputs, tool: 'codex', fromCandidate: base, band: true }])
+    await appendDesignCandidates(design, [{ bytes: encodePng(image), inputs, tool: 'codex', fromCandidate: base.id, band: true }])
     await mkdir(fixture.userData, { recursive: true })
     await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({ agyDraw: false, pythonPath: python }))
     app = await electron.launch(fixture.launch)
@@ -94,6 +97,7 @@ test('16조각 결과에서 보존한 외딴 점의 위치를 켰다 꺼도 원�
     await expect.poll(color).toBe('#ff00ff')
     await toggle.click()
     await expect(piece).toHaveAttribute('src', original!)
+    await expect(page.getByRole('button', { name: '같은 설정으로 새 타일셋 만들기', exact: true }).first()).toBeVisible()
   } finally {
     await app?.close()
     await fixture.dispose()

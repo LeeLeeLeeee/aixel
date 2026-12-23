@@ -9,6 +9,7 @@ import { useEffectSetNav } from '../effects/effectSetNav'
 import { fixLeftPick, libraryPage, madeIds, madeSummary, unsentVersions, type BatchOutcome, type DesignStart, type LibraryPage, type MadeNotice } from './libraryModel'
 import { askDesignStep } from '../workspace/characterTabs'
 import { OUTCOME_CHIPS } from './BatchRows'
+import type { TilesetRemake } from './TileFields'
 import { hasBackForm, NewAssetScreen, type AskPick, type SketchCharacterFields } from './NewAssetScreen'
 import { setSentText, type EffectSetSummary } from '../../shared/effectSets'
 import type { BodyPlanList, MannequinDocKind } from '../../shared/mannequinLibrary'
@@ -140,7 +141,7 @@ function useStageViews(library: LibraryView | null): { views: Map<string, StageV
 
 export type { LibTab } from './LibraryEditorFrame'
 
-export function Library({ hidden, result, onResult, onOpen, onMoved, onOpenDesign, onOpenDoc, onMotionBoard, bodies, onOpenBody, onBodiesChanged, onOpenPalette, onOpenCleanupPath, taskOrder, setTaskOrder, initialDesign, initialBody, initialDoorWall, sketchId, sketchVisit, initialTab, showList, onSketch }: {
+export function Library({ hidden, result, onResult, onOpen, onMoved, onOpenDesign, onOpenDoc, onMotionBoard, bodies, onOpenBody, onBodiesChanged, onOpenPalette, onOpenCleanupPath, taskOrder, setTaskOrder, initialDesign, initialBody, initialDoorWall, initialTileset, sketchId, sketchVisit, initialTab, showList, onSketch }: {
   onMotionBoard: () => void
   hidden?: boolean; result: LibraryResult | null; onResult: (r: LibraryResult) => void; onOpen: (t: OpenTarget) => void; /** W144: another tab, the new-asset form or a style was shown. */ onMoved: () => void; onOpenDoc: (kind: MannequinDocKind, id: string) => void
   onOpenDesign?: (t: OpenTarget) => void
@@ -155,6 +156,7 @@ export function Library({ hidden, result, onResult, onOpen, onMoved, onOpenDesig
   initialBody?: SketchCharacterFields
   /** W96: a box wall set's 「이 벽에 맞는 문틀 벌 만들기」: the new-asset screen opens as 문틀 벌 with it picked. */
   initialDoorWall?: string
+  initialTileset?: TilesetRemake
   sketchId?: string
   sketchVisit?: number
   /** W66 (U2): the tab to open on, e.g. 팔레트 when coming back from a palette. */
@@ -192,6 +194,11 @@ export function Library({ hidden, result, onResult, onOpen, onMoved, onOpenDesig
   /** What the new-asset screen is asked to show, e.g. the table for 「남은 줄 고치기」. */
   const [ask, setAsk] = useState<AskPick | null>(null)
   const askFor = (pick: Omit<AskPick, 'n'>): void => setAsk((old) => ({ ...pick, n: (old?.n ?? 0) + 1 }))
+  useEffect(() => {
+    if (!initialTileset) return
+    askFor({ kind: 'tileset', effectMode: 'frames', tileset: initialTileset })
+    dispatch({ type: 'new' })
+  }, [initialTileset])
   useEffect(() => {
     if (!initialDoorWall) return
     askFor({ kind: 'door', effectMode: 'frames', doorWall: initialDoorWall })

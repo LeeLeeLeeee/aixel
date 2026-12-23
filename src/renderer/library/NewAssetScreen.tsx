@@ -36,7 +36,7 @@ import { DesignInput, DesignPicture, NewStyleField, pictureFromBlob, PicturePick
 import { assetViewpoint } from '../../shared/mannequin'
 import type { CharacterComposition } from '../../shared/initialPose'
 import type { CharacterGoal } from '../../shared/characterTasks'
-import { buildTile, doorWallChoices, doorWallFits, EMPTY_TILE, tileKind, wallGameView, wallView } from './TileFields'
+import { buildTile, doorWallChoices, doorWallFits, EMPTY_TILE, tileKind, tilesetMaterials, wallGameView, wallView, type TilesetRemake } from './TileFields'
 import { goalWords, nameFromRequest } from '../stage/words'
 import { useFocusCount, useProfileRefresh } from '../useFocus'
 import type { SceneView } from '../../shared/scene'
@@ -257,7 +257,7 @@ function sizeFrom(size: SizeForm, own: boolean): CharacterSize | null | 'missing
 const outputExitSets = (outputs: readonly AssetOutputChoice[]): ExitSetRow[] => outputs.flatMap(({ assetId, name, kind, exitSet }) =>
   exitSet && (kind === 'door' || kind === 'prop') ? [{ assetId, name, kind, exitSet }] : [])
 
-export interface AskPick { n: number; kind: KindId; effectMode: EffectMode; method?: string; batch?: boolean; doorWall?: string }
+export interface AskPick { n: number; kind: KindId; effectMode: EffectMode; method?: string; batch?: boolean; doorWall?: string; tileset?: TilesetRemake }
 
 /** W66g 리뷰 1: what stays off while assets are being made, and why. */
 
@@ -425,9 +425,9 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     setProfiles(r.profiles)
     // 1-2: the profile picked last time, so an asset made without opening 「더 정하기」 goes to the same game.
     const last = localStorage.getItem(LAST_PROFILE_KEY)
-    setGameId((id) => r.profiles.some((p) => p.gameId === id) ? id
+    setGameId((id) => ask?.tileset && !ask.tileset.gameId ? '' : r.profiles.some((p) => p.gameId === id) ? id
       : last !== null && (last === '' || r.profiles.some((p) => p.gameId === last)) ? last : r.profiles[0]?.gameId ?? '')
-  }, [root])
+  }, [root, ask?.n])
   // M52-7, W65, W66 (At1-6): switching kind or effect way keeps what was typed for the kind left and gives back what was
   // typed for the kind come back to; text never moves to another kind (`keepPick`).
   const switchTo = (to: { kind?: KindId; effectMode?: EffectMode }): void => {
@@ -534,8 +534,33 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     if (askedMethod) setMethod(askedMethod)
     if (ask.batch !== undefined) setBatch(ask.batch)
     askedWall.current = ask.doorWall ?? null
+    if (ask.tileset) {
+      setName(Array.from(ask.tileset.name).slice(0, 36).join('') + ' 새 판')
+      setGameId(ask.tileset.gameId ?? '')
+      askedTileset.current = ask.tileset
+    }
   }, [ask?.n])
   // W96: the wall set a 문틀 벌 was asked for, picked once the outputs list has it.
+  const askedTileset = useRef<TilesetRemake | null>(null)
+  useEffect(() => {
+    const remake = askedTileset.current
+    if (!remake) return
+    const { tileSize, view, layout, motion, quarterSides, upper, lower } = remake.settings
+    const usable = tilesetMaterials(outputs, tileSize).usable
+    const material = (side: 'upper' | 'lower', choice: typeof lower) => {
+      if (choice.source !== 'asset') return { asset: null, words: choice.source === 'words' ? choice.description : '' }
+      const input = remake.inputs.find(({ slot }) => slot === side)
+      const row = usable.find(({ assetId }) => assetId === choice.assetId)
+      const words = input?.source?.name ?? outputs.find(({ assetId }) => assetId === choice.assetId)?.name ?? ''
+      return { asset: row ? { ...row, version: input?.used ?? row.version } : null, words }
+    }
+    const above = material('upper', upper), below = material('lower', lower)
+    setTileForm((form) => ({
+      ...form, size: String(tileSize), view, layout, motion: !!motion, quarterSides, lowerMode: lower.source === 'empty' ? 'empty' : 'material',
+      upperAsset: above.asset, lowerAsset: below.asset, upper: above.words, lower: below.words
+    }))
+    if (outputs.length || (upper.source === 'words' && lower.source !== 'asset')) askedTileset.current = null
+  }, [outputs, ask?.n])
   const askedWall = useRef<string | null>(null)
   /** 문틀 벌은 벽 세트의 시점으로 만듭니다. 게임 시점과 같으면 게임을 따릅니다. */
   const wallPick = ({ boxWall }: AssetOutputChoice): typeof tileForm.view => (!boxWall || boxWall.view === wallGameView(chosen) ? '' : boxWall.view)
@@ -797,9 +822,11 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const doorWords = door && tileForm.doorWall ? {
     request: door.leafWords || `${tileForm.doorWall.name} 문틀`, name: `${tileForm.doorWall.name} 문틀`
   } : null
-  const backgroundDesign = background && !!request.trim()
+  const backgroundReference = background && dots && !!referenceSize &&
+    (referenceSize.width > backgroundSize.width || referenceSize.height > backgroundSize.height)
+  const backgroundDesign = background && (backgroundReference || (!!request.trim() && !(dots && hasStartingPicture)))
   const appStart = (background && !backgroundDesign) || !!joined || (!!boxWall && !!tileForm.wallAsset) || !!door?.leaf
-  const directStart = appStart || (hasStartingPicture && !backgroundDesign)
+  const directStart = appStart || backgroundReference || (hasStartingPicture && !backgroundDesign)
   const madeRequest = request.trim() || joinedWords?.request || wallWords?.request || doorWords?.request || ''
   const madeName = name.trim() || defaultName || joinedWords?.name || wallWords?.name || doorWords?.name || ''
   // W65 (종합 9): two assets made from like requests got the same name; say so before making, the name stays the person's.
@@ -912,7 +939,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const needsCommonStyle = !batchMode || batchPlan.entries.some((row) => !row.assetId && row.style === undefined)
   const mannequinReferenceProblem = kind === 'character' && pixel && !portrait && mannequinReference && !modelable
     ? '마네킹 자세 참고 · 몸 틀 필요' : null
-  const requestWhy = nativeTileset && !joined && !materialFirst ? '재질 그림을 고르거나 만들 재질을 설명해 주세요.' : background ? dots && !request.trim() && !ownReference ? '요청 글 필요' : null : !madeRequest && !characterStart && !pasted && !materialFirst && !boxWall && tile?.settings.kind !== 'door' ? '요청 글 필요' : null
+  const requestWhy = nativeTileset && !joined && !materialFirst ? '재질 그림을 고르거나 만들 재질을 설명해 주세요.' : background ? pasted && !referenceSize ? '그림 크기를 읽는 중' : dots && !request.trim() && !pasted ? '요청 글 필요' : null : !madeRequest && !characterStart && !pasted && !materialFirst && !boxWall && tile?.settings.kind !== 'door' ? '요청 글 필요' : null
   const why = effectSet ? (busy ? '만드는 중입니다…' : null) : layersEffect ? (busy ? '만드는 중입니다…' : paletteWhy ?? (
     [...madeName].length > 40 ? '이름 · 40자까지'
       : [...request.trim()].length > 300 ? '요청 글 · 300자까지'
@@ -1048,7 +1075,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       ...(pasted && !nativeTileset ? pasted.from ? { startingDesign: pasted.from.pick } : { startingPng: pasted.png } : {}),
       ...(painting || palette.ref === undefined ? {} : { palette: palette.ref }) }
     const made = other
-      ? await window.aixelStageSetup.createAsset({ ...asked, ...assetView, coverPlan, ...(nativeTileset && !settings && { nativeTiles: true as const }), settings: settings ?? other.settings, ...(painting ? { method: 'paint' } : {}),
+      ? await window.aixelStageSetup.createAsset({ ...asked, ...assetView, coverPlan, ...(!settings && tile?.reference ? { materialReference: tile.reference } : {}), ...(nativeTileset && !settings && { nativeTiles: true as const }), settings: settings ?? other.settings, ...(painting ? { method: 'paint' } : {}),
         ...(acceptsPropPicture && palette.propRef ? { propPalette: palette.propRef } : {}),
         ...(layeredPick.layered ? { layered: layeredPick.layered } : {}) })
       : await window.aixelStageSetup.createCharacter({ ...asked, viewpoint: camera, goal, composition, initialPose: effectivePose, size: typed === 'missing' ? null : typed, partRig: partRig || undefined, bodyPlan: body.bodyPlan, bodyExample: body.example?.id, directionSet: directions, mannequin: withModel,
@@ -1158,6 +1185,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const requests = usesAi && pixelCharacter ? (batchMode ? batchPlan.entries.length : 1) * (pick.both ? 2 : 1) : null
   const barWords = busy ? (modeling || importing ? why : '만드는 중…') : why ?? (
     effectSet || specialEffect || modeling || importing ? ''
+      : backgroundReference ? '참고 그림으로 열기 · 다음 단계에서 도트로 그리기'
       : hasStartingPicture && !backgroundDesign ? '고른 그림으로 시작' : appStart ? startWords
       : materialFirst ? (join ? '재질부터 만들기 · 확정 뒤 두 재질 합치기' : aiTileset ? '재질부터 만들기 · 확정 뒤 AI 타일' : '재질부터 만들기 · 확정 뒤 덮개')
       : batchMode ? batchWords
@@ -1331,7 +1359,9 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
           : <button type="button" className="new-chip" aria-pressed={!ownReference}
             disabled={busy} onClick={() => edit(setUseReferenceSize)(false)}>1920×1080</button>}
       </div>
-      {referenceSize && !canUseReferenceSize ? <p className="hint hint-warn">가로와 세로가 4096px 이하인 그림을 골라 주세요.</p> : null}
+      {referenceSize && !canUseReferenceSize ? <p className="hint hint-warn">가로와 세로가 4096px 이하인 그림을 골라 주세요.</p>
+        : backgroundReference ? <p className="hint">판보다 큰 그림입니다. 참고 그림으로 열고 「도트로 그리기」로 이어집니다.</p>
+          : dots && referenceSize ? <p className="hint">가져온 그림은 1:1 크기로 판 가운데 놓입니다.</p> : null}
     </div>
     : kind === 'prop' && normal ? <PropStage {...stage} value={kindForm} onChange={edit(setKindForm)} game={chosen} layered={layeredProp && propChoice.layered}
       exitSetTaken={exitSetTaken} onRecommendDoor={recommendDoor && edit(recommendDoor)} startPicture={startPicture} templatePanel={<PropTemplatePanel root={root} templates={propTemplates} />}>

@@ -6,6 +6,7 @@ import { PROP_FINISH_STAGE } from '../../src/shared/kinds'
 import type { RunStartRequest } from '../../src/shared/runs'
 import type { InputVersionRef, StageTarget } from '../../src/shared/stages'
 import type { AssetHandle } from '../../src/core/asset'
+import { DIRECT_MATERIAL } from '../../src/core/kinds/tileFolder'
 import { swatchLayerBlob } from '../../src/core/kinds/tileRun'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { sendToGame } from '../../src/core/sendToGame'
@@ -19,7 +20,6 @@ import {
 import { createKindAsset, readKindRequest } from '../../src/core/stages/kinds'
 import { createMotion, listMotions } from '../../src/core/stages/motions'
 import { pixelDocument } from '../../src/core/stages/pictures'
-import { tilesetReferencePng } from '../../src/core/kinds/tileReferences'
 import type { TilesetSettings } from '../../src/shared/tileKinds'
 import { DARK, RED, tempDir, tempLibrary } from './helpers'
 import { requirePrereqs } from '../testPrereqs'
@@ -33,11 +33,11 @@ const target = (asset: AssetHandle, stageId = '01-design'): StageTarget => ({ ro
 const prepare = (target: StageTarget, worker: RunStartRequest['worker'] = script) => prepareStageRun({ target, worker, task: { kind: 'stage' }, seenDraftHash: null }, { pythonPath })
 const times = [100, 120, 80]
 
-function figure(color: string, edgeAlpha = 64) {
-  const image = blankImage(80, 96)
+function figure(color: string, edgeAlpha = 64, width = 80, height = 96) {
+  const image = blankImage(width, height)
   for (let i = 3; i < image.data.length; i += 4) image.data[i] = edgeAlpha
-  for (let y = 10; y < 85; y++) {
-    for (let x = 25; x < 55; x++) setPixel(image, x, y, x === 25 || y === 84 || x === 54 ? DARK : color)
+  for (let y = 10; y < height - 11; y++) {
+    for (let x = 25; x < 55; x++) setPixel(image, x, y, x === 25 || y === height - 12 || x === 54 ? DARK : color)
   }
   return encodePng(image)
 }
@@ -95,40 +95,35 @@ async function publishMaterial(asset: AssetHandle, color: string) {
   const image = blankImage(16, 16)
   for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) setPixel(image, x, y, color)
   const document = pixelDocument(16, 16, [color], await asset.blobs.put(encodePng(image), 'png'))
+  document.finish = { kind: 'material', route: 'drafts', swatch: null }
   await stage.replaceDraft(document, 'human', { inputs: [], startedFrom: null }, await stage.hasDraft() ? await stage.readDraft() : null)
   return stage.commitVersion('human')
 }
 
-async function makeTerrain(pair: 'words' | 'different' = 'words') {
+async function makeTerrain() {
   const lib = await tempLibrary()
   const material = (name: string) => createKindAsset({
     root: lib.root, name, request: name, gameId: null,
     settings: { kind: 'material', material: { tileSize: 16, view: 'top-down', repeat: 'both', variants: 1 } }
   }).then(({ asset }) => asset)
   const upper = await material('위 돌바닥')
-  const lower = pair === 'different' ? await material('아래 돌바닥') : upper
+  const lower = await material('아래 돌바닥')
   await publishMaterial(upper, RED)
-  if (lower !== upper) await publishMaterial(lower, DARK)
+  await publishMaterial(lower, '#253040')
   const settings: TilesetSettings = {
     tileSize: 16, view: 'top-down', layout: 16, upper: { source: 'asset', assetId: upper.meta.assetId },
-    lower: pair === 'words' ? { source: 'words', description: '진흙' } : { source: 'asset', assetId: lower.meta.assetId }
+    lower: { source: 'asset', assetId: lower.meta.assetId }
   }
-  const pins = [await pin(upper, '05-material', 'upper')]
-  if (pair !== 'words') pins.push(await pin(lower, '05-material', 'lower'))
+  const pins = [await pin(upper, '05-material', 'upper'), await pin(lower, '05-material', 'lower')]
   const { asset } = await createKindAsset({
-    root: lib.root, name: '돌섬', request: '돌섬', gameId: null, settings: { kind: 'tileset', tileset: settings }, assetInputs: pins
+    root: lib.root, name: '돌섬', request: '돌섬', gameId: null, settings: { kind: 'tileset', tileset: settings }, assetInputs: pins, nativeTiles: true
   })
   return { asset, upper, lower, settings }
 }
 
-async function drawTerrain(asset: AssetHandle, settings: TilesetSettings) {
-  const prepared = await prepare(target(asset), codex)
-  const dir = await tempDir()
-  await prepareDesignRun(prepared, dir)
-  const runFiles = JSON.parse(await readFile(join(dir, 'design.json'), 'utf8'))
-  expect(runFiles.references.map(({ name }: { name: string }) => name)).toEqual(
-    settings.lower.source === 'words' ? ['옆에 놓일 재질(그리지 않고 색과 밀도만 맞춥니다)'] : ['섬 본보기', '위 재질 첫 타일', '아래 재질 첫 타일'])
-  const [candidate] = await appendDesignCandidates(target(asset), [{ bytes: tilesetReferencePng(settings, 1), inputs: prepared.inputs, tool: 'codex' }])
+async function drawTerrain(asset: AssetHandle) {
+  const candidate = (await openStage(target(asset))).design!.candidates.at(-1)
+  if (!candidate) throw new Error('재질을 조립한 시안이 없습니다')
   return candidate
 }
 
@@ -136,8 +131,7 @@ async function convertTerrain(asset: AssetHandle, expectedColor: string, oldColo
   const prepared = await prepare(target(asset, '02-pixel'))
   const dir = await tempDir()
   const result = await runPixelStage(prepared, dir)
-  const scriptInput = JSON.parse(await readFile(join(dir, 'input.json'), 'utf8'))
-  expect(scriptInput).toMatchObject({ requiredColors: [expectedColor], kindSpec: { kind: 'tileset', tileset: { tileSize: 16, layout: 16 } } })
+  expect(prepared.inputs[0].stageId).toBe('01-design')
   expect(result.document.palette).toContain(expectedColor)
   expect(result.document.palette).not.toContain(oldColor)
 }
@@ -190,7 +184,7 @@ describe('M6b 에셋 입력 연결 (약속 3-5절)', () => {
     expect((await openStage(target(other))).design!.candidates).toEqual([])
   })
 
-  it.skipIf(!pythonPath)('1. 알파 0이 없는 PNG를 그대로 시안으로 넣고 02에서 알파를 나눈다', async () => {
+  it.skipIf(!pythonPath)('1. 큰 PNG는 시안에 보존하고 02는 게임 크기에서만 진행한다', async () => {
     const lib = await tempLibrary()
     const file = join(await tempDir(), 'render.png')
     const bytes = figure(RED)
@@ -203,6 +197,10 @@ describe('M6b 에셋 입력 연결 (약속 3-5절)', () => {
     expect(candidate.tool).toBe('asset')
     expect(await asset.blobs.get({ hash: candidate.blob, ext: 'png' })).toEqual(bytes)
     await chooseCandidate(asset, candidate.id)
+    const oversized = await prepare(target(asset, '02-pixel'))
+    await expect(runPixelStage(oversized, await tempDir())).rejects.toThrow('80×96px')
+    const [exact] = await appendDesignCandidates(target(asset), [{ bytes: figure(RED, 0, 64, 64), tool: 'codex' }])
+    await chooseCandidate(asset, exact.id)
     const prepared = await prepare(target(asset, '02-pixel'))
     const result = await runPixelStage(prepared, await tempDir())
     expect(result.checks.filter(({ ok, level }) => !ok && level === 'block')).toEqual([])
@@ -240,40 +238,40 @@ describe('M6b 에셋 입력 연결 (약속 3-5절)', () => {
   })
 
   it.skipIf(!pythonPath)('4. 재질 새 판에서 그린 시안의 02는 새 색을 읽는다', async () => {
-    const { asset, upper, settings } = await makeTerrain()
+    const { asset, upper } = await makeTerrain()
     await publishMaterial(upper, DARK)
     const view = await openStage(target(asset))
     expect(view.upstream).toMatchObject([{ asset: { slot: 'upper' }, latest: { version: 2 } }])
     await chooseUpstream(target(asset), view.upstream[0].key!, 'restart')
-    const candidate = await drawTerrain(asset, settings)
+    const candidate = await drawTerrain(asset)
     await chooseCandidate(asset, candidate.id)
     await convertTerrain(asset, DARK, RED)
   })
 
   it.skipIf(!pythonPath)('5. 새 시안을 받아도 옛 시안을 고르면 01 판과 02 팔레트는 예전 입력을 쓴다', async () => {
-    const { asset, upper, settings } = await makeTerrain()
-    const first = await drawTerrain(asset, settings)
+    const { asset, upper } = await makeTerrain()
+    const first = await drawTerrain(asset)
     await publishMaterial(upper, DARK)
     const view = await openStage(target(asset))
     await chooseUpstream(target(asset), view.upstream[0].key!, 'restart')
-    const second = await drawTerrain(asset, settings)
+    const second = await drawTerrain(asset)
     expect([first.assetInputs![0].version, second.assetInputs![0].version]).toEqual([1, 2])
     await chooseCandidate(asset, first.id)
-    expect((await new StageStore(asset, '01-design').latestVersion())!.inputs).toMatchObject([{ slot: 'upper', version: 1 }])
+    expect((await new StageStore(asset, '01-design').latestVersion())!.inputs).toMatchObject([{ slot: 'upper', version: 1 }, { slot: 'lower', version: 1 }])
     await convertTerrain(asset, RED, DARK)
   })
 
   // M54: one material on both sides is refused (tilesetSettingsProblem), so the 'same' pair is gone.
   it('6. 재질 자리별로 비교하고 독립적으로 그대로 쓴다', async () => {
-    const { asset, upper, settings } = await makeTerrain('different')
-    const candidate = await drawTerrain(asset, settings)
+    const { asset, upper } = await makeTerrain()
+    const candidate = await drawTerrain(asset)
     await chooseCandidate(asset, candidate.id)
     await publishMaterial(upper, '#36426a')
     const view = await openStage(target(asset))
     expect(view.upstream.map(({ asset }) => asset?.slot)).toEqual(['upper'])
     const kept = await chooseUpstream(target(asset), view.upstream[0].key!, 'keep')
     expect(kept.upstream.map(({ asset }) => asset?.slot)).toEqual([])
-    expect((await prepare(target(asset), codex)).inputs).toMatchObject([
+    expect(kept.assetInputs?.map(({ slot, used }) => ({ slot, version: used?.version }))).toMatchObject([
       { slot: 'upper', version: 1 }, { slot: 'lower', version: 1 }
     ])
   })
@@ -324,19 +322,24 @@ describe('M6b 에셋 입력 연결 (약속 3-5절)', () => {
   })
 })
 
+function materialStrip(width: number) {
+  const image = blankImage(width, 16)
+  const colors = ['#253040', '#49586a', '#9aa5b8']
+  for (let y = 0; y < 16; y++) for (let x = 0; x < width; x++) {
+    const cellX = x % 16
+    const boundary = cellX < 2 || cellX >= 14 || y < 2 || y >= 14
+    setPixel(image, x, y, colors[boundary ? 0 : 1 + (Math.floor(x / 4) + Math.floor(y / 4) + Math.floor(x / 16)) % 2])
+  }
+  return image
+}
+
 it.skipIf(!pythonPath)('carries the material swatch through 04 and sends the finished 05 document using the selected Python', async () => {
   const lib = await tempLibrary()
   const { asset } = await createKindAsset({
     root: lib.root, name: '돌바닥', request: '돌바닥', gameId: null,
     settings: { kind: 'material', material: { tileSize: 16, view: 'top-down', repeat: 'both', variants: 1 } }
   })
-  const image = blankImage(96, 96)
-  const colors = ['#253040', '#49586a', '#9aa5b8']
-  for (let y = 0; y < 96; y++) for (let x = 0; x < 96; x++) {
-    const gx = Math.floor(x / 3)
-    const gy = Math.floor(y / 3)
-    setPixel(image, x, y, colors[(gx * 3 + gy * 5 + (gx * gy) % 3) % 3])
-  }
+  const image = materialStrip(16)
   const [candidate] = await appendDesignCandidates(target(asset), [{ bytes: encodePng(image), tool: 'codex' }])
   await chooseCandidate(asset, candidate.id)
   const run = async (stageId: string) => {
@@ -346,15 +349,15 @@ it.skipIf(!pythonPath)('carries the material swatch through 04 and sends the fin
     return result
   }
   const pixel = await run('02-pixel')
-  const swatch = swatchLayerBlob(pixel.document)
+  const swatch = swatchLayerBlob(pixel.document, DIRECT_MATERIAL)
   expect(swatch).toBeTruthy()
   await confirm(asset, '02-pixel')
   const clean = await run('03-clean')
-  expect(swatchLayerBlob(clean.document)).toEqual(swatch)
+  expect(swatchLayerBlob(clean.document, DIRECT_MATERIAL)).toEqual(swatch)
   await confirm(asset, '03-clean')
   const touchView = await openStage(target(asset, '04-touch'))
   const touch = await new StageStore<PixelDocument>(asset, '04-touch').readDraft()
-  expect(swatchLayerBlob(touch.document)).toEqual(swatch)
+  expect(swatchLayerBlob(touch.document, DIRECT_MATERIAL)).toEqual(swatch)
   const repair = await prepareStageRun({ target: target(asset, '04-touch'), worker: codex,
     task: { kind: 'redo', redo: { kind: 'painted', reason: '이음새를 잇기', cells: [{ x: 0, y: 0 }] } },
     seenDraftHash: touchView.draft!.documentHash }, { pythonPath })
@@ -371,21 +374,13 @@ it.skipIf(!pythonPath)('carries the material swatch through 04 and sends the fin
   expect(Object.keys(manifest.files).sort()).toEqual(['asset.json', 'material.json', 'tiles.png'])
 })
 
-// M19e: with 2 variants the swatch route cuts one tile from the swatch (the first is the 04 picture), so the finish
-// value holds one swatch position. Taking that run into the draft used to fail with 「견본에서 가져온 컷을 확인해 주세요.」.
-it.skipIf(!pythonPath)('takes a 2-variant material cut from the swatch into the 05 draft and sends it', async () => {
+it.skipIf(!pythonPath)('keeps both native-grid material variants through 05 and export', async () => {
   const lib = await tempLibrary()
   const { asset } = await createKindAsset({
     root: lib.root, name: '돌바닥 둘', request: '돌바닥', gameId: null,
     settings: { kind: 'material', material: { tileSize: 16, view: 'top-down', repeat: 'both', variants: 2 } }
   })
-  const image = blankImage(96, 96)
-  const colors = ['#253040', '#49586a', '#9aa5b8']
-  for (let y = 0; y < 96; y++) for (let x = 0; x < 96; x++) {
-    const gx = Math.floor(x / 3)
-    const gy = Math.floor(y / 3)
-    setPixel(image, x, y, colors[(gx * 3 + gy * 5 + (gx * gy) % 3) % 3])
-  }
+  const image = materialStrip(32)
   const [candidate] = await appendDesignCandidates(target(asset), [{ bytes: encodePng(image), tool: 'codex' }])
   await chooseCandidate(asset, candidate.id)
   for (const stageId of ['02-pixel', '03-clean', '04-touch', '05-material']) {
@@ -398,7 +393,8 @@ it.skipIf(!pythonPath)('takes a 2-variant material cut from the swatch into the 
   }
   const draft = await new StageStore<PixelDocument>(asset, '05-material').readDraft()
   expect(draft.document.frames).toHaveLength(2)
-  expect(draft.document.finish).toMatchObject({ kind: 'material', route: 'swatch', swatch: [{ cut: draft.document.frames[1].id }] })
+  expect(draft.document.finish).toMatchObject({ kind: 'material', route: 'swatch',
+    swatch: [{ cut: draft.document.frames[0].id, x: 0, y: 0 }, { cut: draft.document.frames[1].id, x: 16, y: 0 }] })
   await confirm(asset, '05-material')
   expect(await sendToGame(lib, asset.meta.assetId, 1, { resourceRoot: process.cwd(), pythonPath })).toMatchObject({ exportVersion: 1 })
 })

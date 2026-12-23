@@ -7,7 +7,7 @@ from PIL import Image
 import quality
 from clean import ACCENT_SHARE, inner_doubles, key, neighbours
 from image_ops import N4, N8
-from pixel import ALPHA, darkest, drop_specks, fits, load_rgba, off_palette, outline_gaps, place, resize_character, to_palette
+from pixel import ALPHA, darkest, fits, load_rgba, off_palette, outline_gaps
 from pixel_components import components
 from rig_io import part_name, run_tool, write_json
 from stage import Skips
@@ -35,29 +35,6 @@ def target_of(base, target):
             or not 0 < low <= base.shape[0]:
         raise ValueError("방향 그림의 키와 바닥 기준을 확인해 주세요.")
     return int(height), int(low), float(centre)
-
-
-def normalize(source, base, colors, line, target=None):
-    height, bottom, centre = target_of(base, target)
-    source = source.copy()
-    source[source[..., 3] < ALPHA] = 0
-    bounds(source)  # an empty picture stops here
-    if not fits(source):
-        raise ValueError("그림이 가장자리에 닿습니다. 둘레에 1픽셀씩 투명 여백을 두고 다시 그려 주세요.")
-    mapped = drop_specks(to_palette(source, colors))
-    if source.shape == base.shape:
-        return mapped
-    # The AI draws large (W107): each cell takes the colour that fills most of its area, so no pixel grid is needed.
-    mapped, _ = resize_character(mapped, height, line, exact=True)
-    mapped = to_palette(mapped, colors)
-    placed = place(mapped, base.shape[1::-1], bottom - 1, centre, center_bounds=True)
-    if placed is None:
-        left, _, right, _ = bounds(mapped)
-        width = base.shape[1] - 2
-        if right - left > width:
-            raise ValueError(f"기준 키에 맞춘 그림 폭이 {right - left}픽셀입니다. {width}픽셀 이하로 줄여 다시 그려 주세요.")
-        raise ValueError("그림의 위아래에 1픽셀씩 투명 여백을 둘 수 없습니다. 기준 그림의 키와 발 위치를 확인해 주세요.")
-    return placed
 
 
 GAP_MAX = 2          # an outer-line gap this short (8-connected cells) is closed; a longer light edge may be meant
@@ -218,8 +195,6 @@ def direction(request, root, out, operation):
     else:
         img = load_rgba(root / request["candidate"])
     target = request.get("target")
-    if operation == "normalize":
-        img = normalize(img, base, colors, line, target)
     if operation == "outline":
         changed, patches = outline_proposal(img, line, request.get("protect", [])) if line is not None else (img, [])
         write_json(out / "patches.json", {"patches": patches})
@@ -240,4 +215,4 @@ def operation(name):
 
 
 if __name__ == "__main__":
-    raise SystemExit(run_tool(__doc__, {name: operation(name) for name in ("normalize", "mirror", "check", "outline")}))
+    raise SystemExit(run_tool(__doc__, {name: operation(name) for name in ("mirror", "check", "outline")}))

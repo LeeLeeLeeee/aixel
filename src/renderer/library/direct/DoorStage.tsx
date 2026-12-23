@@ -4,7 +4,7 @@ import type { StageDefaults } from '../../../shared/stages'
 import { confirmedMaterials, defaultSize, doorWallChoices, doorWallFits, wallView, type TileForm } from '../TileFields'
 import { cellAt, centered, groundMatrix, outline, project, type Point } from './geo'
 import { clamp, DirectStage, Grip, Part, PieceStrip, Tag, type Look, type Scene } from './stage'
-import { InPlace, paint, Pattern, rowKey, RowSelect, scaleFor, Swatch } from './tileParts'
+import { InPlace, paint, Pattern, RedrawMaterial, rowKey, RowSelect, scaleFor, Swatch } from './tileParts'
 import { PickWallView, ROOM_X, ROOM_Y, roomCorners, roomWalls, wallViewpoint } from './WallStage'
 
 const STATES = ['닫힘', '열림', '잠김'], CARD = 60, CARDS_X = 70
@@ -31,7 +31,7 @@ export function DoorStage({ value, onChange, sel, onSel, busy, game, profiles, o
   const wallsets = doorWallChoices(outputs, game, wallView(game, value)), leaves = confirmedMaterials(outputs)
   const put = (form: TileForm, piece: string): TileForm | null => {
     const doorWall = wallsets.find((row) => rowKey(row) === piece), doorLeaf = leaves.find((row) => rowKey(row) === piece)
-    return doorWall ? { ...form, doorWall } : doorLeaf ? { ...form, doorLeaf, doorLeafWords: undefined } : null
+    return doorWall ? { ...form, doorWall } : doorLeaf ? { ...form, doorLeaf, doorLeafReference: null, doorLeafWords: undefined } : null
   }
   const cardsY = (H: number): number => H / 2 - 70
 
@@ -102,7 +102,9 @@ export function DoorStage({ value, onChange, sel, onSel, busy, game, profiles, o
       }
       if (sel === 'leaf') return { title: '문짝', body: <>
         <RowSelect label="문짝 재질" rows={leaves} none="고르기" value={form.doorLeaf} game={game} profiles={profiles} disabled={busy}
-          onPick={(doorLeaf) => onChange({ ...form, doorLeaf, doorLeafWords: undefined })} />
+          onPick={(doorLeaf) => onChange({ ...form, doorLeaf, doorLeafReference: null, doorLeafWords: undefined })} />
+        <RedrawMaterial row={form.doorLeaf} reference={form.doorLeafReference} size={form.doorWall?.boxWall?.tileSize ?? defaultSize(game)} part="문짝" busy={busy}
+          onRedraw={(row) => onChange({ ...form, doorLeaf: null, doorLeafReference: row, doorLeafWords: row.name })} onDrop={() => onChange({ ...form, doorLeafReference: null })} />
         <label>문짝 요청 글
           <textarea value={form.doorLeafWords ?? ''} disabled={busy} placeholder="예: 어두운 참나무 판자"
             onChange={(event) => onChange({ ...form, doorLeaf: null, doorLeafWords: event.target.value })} />

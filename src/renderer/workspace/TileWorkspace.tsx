@@ -62,6 +62,7 @@ type Props = {
   onRecheck?: () => void
   /** W83 E2: the 디자인 단계's runs, for 16조각 요청 (a tileset joined from two materials). */
   edgeRun?: EdgeRunControl
+  onRemakeTileset?: () => void
   /** W83 W2: the stage is being opened (its 작업본 made from the stage before, as after 받기): not read yet. */
   opening?: boolean
   settings(close: () => void): React.ReactNode
@@ -572,7 +573,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   }
   if (!edgeShown && !mapOpen && !pieceStage && edgeAsk && p.edgeRun && stage.def.candidates && p.kind === 'tileset') {
     return <EdgePiecesScreen key={assetId} target={target} name={p.name} tasks={tasks} run={p.edgeRun} candidates={design} steps={pieceSteps}
-      onLibrary={p.onLibrary} onClassic={p.onClassic} onEdge={() => openEdge(true)}
+      onLibrary={p.onLibrary} onClassic={p.onClassic} onRemakeTileset={p.onRemakeTileset} onEdge={() => openEdge(true)}
       onReceived={() => { const touch = p.stages[p.stages.indexOf(pieceStages.at(-1)!) + 1]; if (touch) p.onStage(touch.def.id) }} />
   }
   if (mapOn && mapOpen && (p.kind === 'material' || p.nativeTileset)) {

@@ -60,6 +60,7 @@ type LibraryScreen = {
   fromRender?: { root: string; design: DesignSelection }
   fromBody?: { root: string; fields: SketchCharacterFields }
   /** W96: 「이 벽에 맞는 문틀 벌 만들기」: 새 에셋 opens as 문틀 벌 with this wall set picked. */
+  fromTileset?: { root: string; remake: import('./library/TileFields').TilesetRemake }
   fromWall?: { root: string; assetId: string }
   sketchId?: string
   sketchVisit?: number
@@ -494,6 +495,7 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
     onOpenDoc={(docKind, id) => setScreen({ kind: 'mannequinDoc', docKind, id })}
     initialDesign={libraryScreen?.fromRender?.root === library?.root ? libraryScreen?.fromRender?.design : undefined}
     initialBody={libraryScreen?.fromBody?.root === library?.root ? libraryScreen?.fromBody?.fields : undefined}
+    initialTileset={libraryScreen?.fromTileset?.root === library?.root ? libraryScreen?.fromTileset?.remake : undefined}
     initialDoorWall={libraryScreen?.fromWall?.root === library?.root ? libraryScreen?.fromWall?.assetId : undefined}
     sketchId={libraryScreen?.sketchId} sketchVisit={libraryScreen?.sketchVisit} initialTab={libraryScreen?.tab} showList={libraryScreen?.showList} onSketch={(sketchId) => setScreen((current) => current.kind === 'library' ? { ...current, sketchId } : current)}
     bodies={bodies.list} onOpenBody={(id) => setScreen({ kind: 'bodyPlan', id })} onBodiesChanged={bodies.reload}
@@ -621,6 +623,7 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
           readLibrary()
           open(target)
         }}
+        onRemakeTileset={(remake) => setScreen({ kind: 'library', fromTileset: { root: library.root, remake } })}
         onCreateDoorSet={() => setScreen({ kind: 'library', fromWall: { root: library.root, assetId } })}
         onCreateFromRender={({ version, set, cut }) => setScreen({
           kind: 'library',

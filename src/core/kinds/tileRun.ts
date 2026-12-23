@@ -218,6 +218,7 @@ export async function prepareTileRun(asset: AssetHandle, input: TileRunInput): P
     case 'material-start': {
       pictures['picture.png'] = await cut(document.frames[0].id)
       const direct = swatchLayerBlob(document, DIRECT_MATERIAL)
+      // Historical confirmed versions keep the original swatch for byte-identical finishing.
       const swatch = direct ?? swatchLayerBlob(document)
       if (direct) args.directMaterial = true
       if (swatch) pictures['swatch.png'] = await asset.blobs.get(swatch)

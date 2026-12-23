@@ -804,3 +804,5 @@ export const takenPastCheck = (stageId: string, id: string): boolean =>
 /** Extra plain-inside variants per side (game-workbench `tilesetRules.json` `variants.limit`). */
 export const TILESET_VARIANT_LIMIT = 5
 export type TileVariantSide = 'upper' | 'lower'
+
+export const LEGACY_TILESET_REMAKE = '옛 타일셋의 큰 시안은 줄여서 다시 만들 수 없습니다. 같은 재질과 설정으로 새 타일셋을 만들어 주세요.'

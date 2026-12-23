@@ -422,6 +422,8 @@ export interface KindAssetRequest {
   palette?: PaletteRef | null
   styleRef?: StyleRef | null
   startingPng?: Uint8Array
+  /** W185: a finished material larger than the wall or door cell, shown to the AI that draws it again on the cell's grid. */
+  materialReference?: InputVersionRef
   /** W90 토리 ③: another asset's 시안 to start from (its hash checked when copied). */
   startingDesign?: LibraryDesignPick
   propPalette?: InputVersionRef

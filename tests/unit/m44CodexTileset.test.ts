@@ -17,8 +17,7 @@ async function designPrompt(asset: AssetHandle, tool: 'codex' | 'agy') {
 
 const KINDS: [string, TileKindSettings][] = [
   ['타일셋', { kind: 'tileset', tileset: { tileSize: 16, view: 'top-down', layout: 16, upper: { source: 'words', description: '풀밭' }, lower: { source: 'words', description: '호수' } } }],
-  ['옛 재질', { kind: 'material', material: { tileSize: 16, view: 'top-down', repeat: 'both', variants: 1 } }],
-  ['벽 세트', { kind: 'wall', wall: { tileSize: 16, view: 'quarter', height: 2, layout: 6, actor: null } }]
+  ['옛 재질', { kind: 'material', material: { tileSize: 16, view: 'top-down', repeat: 'both', variants: 1 } }]
 ]
 
 describe('M44: 타일 종류의 디자인 지시는 지침의 바탕을 따르고 만든 시안을 모두 남긴다', () => {

@@ -323,6 +323,49 @@ def box_door_notices(image, spec, run_dir):
     return [check(row["id"], labels[row["id"]], row["ok"], row["detail"], "맞음" if row["ok"] else "다름") for row in rows]
 
 
+def door_leaf_report(spec, run_dir):
+    """01 of a door set: the mean colour of each wall and of the floor its closed leaf stands beside, the least colour
+    difference, and 05's leaf row for each drawn leaf, measured on the frames 02 and 03 will make of it."""
+    import box_door
+    import box_wall
+    from kinds_wall import box_to_palette
+
+    door = spec["kindSpec"]["door"]
+    size = door["tileSize"]
+    atlas = pixel.load_rgba(run_dir / "wall.png")
+    floor = pixel.load_rgba(run_dir / "floor.png") if (run_dir / "floor.png").exists() else None
+    if door["view"] == "quarter":
+        import quarter_box_door as quarter
+        colours = quarter.WallColours(atlas, size)
+        walls = {quarter.frame_name(*key): colours.mean_colour(quarter.ROLE_OF[key[0]], key[1]) for key in quarter.FRAMES}
+    else:
+        faces = box_wall.face_colours(box_wall.from_atlas(atlas, size))[0]
+        walls = {side: faces[face][face] for side, face in box_door.FACE_OF.items()}
+    ground = box_wall.floor_tile(floor, size)[..., :3].mean(axis=(0, 1))
+
+    leaves = {}
+    for name in spec["candidates"]:
+        path = run_dir / "out" / f"{name}.png"
+        try:
+            leaf = None if path.is_symlink() else pixel.load_rgba(path)
+        except OSError:
+            leaf = None
+        if leaf is None or leaf.shape[:2] != (size, size):
+            continue  # the grid check names it
+        try:
+            image, colors = box_door_pixelize(leaf, spec, run_dir)
+        except StageFailure:
+            continue  # an empty leaf: the grid check names it too
+        rows = box_door_notices(box_to_palette(image, colors), spec, run_dir)
+        leaves[name] = next({"ok": row["ok"], "text": row["text"]} for row in rows if row["id"] == "doorLeaf")
+    return {"need": box_wall.SYNTHESIS["checks"]["floor"], "walls": {name: hex_colour(rgb) for name, rgb in walls.items()},
+            "floor": hex_colour(ground), "leaves": leaves}
+
+
+def hex_colour(rgb):
+    return "#{:02x}{:02x}{:02x}".format(*(int(round(float(channel))) for channel in rgb))
+
+
 def door_alpha(image, door, fits):
     """Pixels off a door set's outline: every pixel of a top-down set, a quarter set's frames by their own outline."""
     if not door or door["view"] != "quarter" or not fits:
@@ -373,6 +416,7 @@ def plain(value):
 
 
 def tile_design_fit(image, spec, run_dir):
+    # A wall set gets here only when it was confirmed before W185 (wallGrid.ts): its pixels must not change.
     import tile_fit
 
     kind = TILE_FITS[spec["fit"]]
@@ -881,6 +925,14 @@ if __name__ == "__main__":
             print(json.dumps(edge_check(pixel.load_rgba(run_dir / "input.png"), spec, run_dir), ensure_ascii=False))
         except StageFailure as error:
             print(json.dumps({"ok": False, "message": error.report["reason"]}, ensure_ascii=False))
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            sys.exit(str(error))
+        sys.exit(0)
+    if sys.argv[1] == "--door-leaf":
+        run_dir = Path(sys.argv[2])
+        try:
+            spec = json.loads((run_dir / "door-leaf.json").read_text(encoding="utf-8"))
+            print(json.dumps(door_leaf_report(spec, run_dir), ensure_ascii=False))
         except (OSError, ValueError, KeyError, TypeError) as error:
             sys.exit(str(error))
         sys.exit(0)

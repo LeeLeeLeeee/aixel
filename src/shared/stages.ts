@@ -82,6 +82,8 @@ export interface StageGraph {
   method: string
   stages: StageDef[]
   pngOnly?: true
+  /** A tileset drawn or assembled at the saved tile size. */
+  nativeTiles?: true
   outline?: boolean
   /** M14b 「마무리」, on assets that can take an outline (the same ones as `outline`). */
   finish?: AssetFinishView
@@ -108,8 +110,6 @@ export interface StageGraph {
   aiJoints?: boolean
   /** M12d. 06 「부위로 몸 틀 초안 만들기」 of a part-rig character. */
   partsBody?: PartsBodyStatus
-  /** W58. A material: the cells its swatch is restored at (two tiles), offered as 02's 그림 칸 크기. */
-  materialSwatch?: number
 }
 
 /** Why the 06 button waits (null: it may run), and the character's 몸 틀 drafted from its 06 with the draft's one line. */
@@ -257,6 +257,7 @@ export interface DesignRedo {
 // ── 01 디자인 시안 ─────────────────────────────────────────
 
 export interface DesignCandidate {
+  directMaterial?: true
   assetInputs?: CandidateAssetInput[]
   id: string
   /** 시안 1, 2, 3… in arrival order; never reused. */
@@ -483,7 +484,12 @@ export interface StageBody {
   plants: number
 }
 
+/** W185: a wall or door design larger than its grid, with the button that draws it again on the grid. */
+export interface GridRedraw { text: string; label: string }
+
 export interface StageView {
+  /** 01 of a wall or door whose picked 시안 does not fit its grid. */
+  gridRedraw?: GridRedraw
   /** null allows fallback to a plan kept by an older app. */
   coverPlan?: CoverPlan | null
   /** The current 모형 picture and transparent guide, with the latest edit still in the draft history. */

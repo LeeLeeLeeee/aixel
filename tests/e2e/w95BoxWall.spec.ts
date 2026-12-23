@@ -7,7 +7,6 @@ import boxWallRules from '../../resources/rules/boxWallRules.json'
 import type { AssetHandle } from '../../src/core/asset'
 import { openAsset } from '../../src/core/asset'
 import { writeJsonAtomic } from '../../src/core/fsx'
-import { sha256 } from '../../src/core/hash'
 import { validQuarterBoxWallOutput } from '../../src/core/kinds/tileExport'
 import { framePng } from '../../src/core/kinds/run'
 import { libraryPaths, listAssetIds, type Library } from '../../src/core/library'
@@ -366,21 +365,13 @@ test('W95 · 상자 안 벽: 재질 에셋을 골라 05까지 확정하고 게�
       }
     }
     const bytes = encodePng(swatch)
-    const [candidate] = await appendDesignCandidates(target('01-design'), [{ tool: 'imagegen', bytes, inputs: design!.inputs }])
+    await appendDesignCandidates(target('01-design'), [{ tool: 'imagegen', bytes, inputs: design!.inputs }])
     await openStage(page, '디자인')
     await button(page, '시안 3').click()
-    await button(page, '시안 3으로 확정').click()
-    await expect.poll(async () => (await designs.latestVersion())?.candidateId).toBe(candidate.id)
-    await openStage(page, '픽셀')
-    await expect(page.locator('.ws-state')).toHaveText('앞 판 바뀜')
-    await button(page, '새 판 고르기').click()
-    await page.getByRole('button', { name: /^디자인 3판에서 다시 시작/ }).click()
-    await page.locator('button.tw-close').click()
-    await page.locator('button.ws-next', { hasText: '실행' }).click()
-    await button(page, '받기').click({ timeout: 30_000 })
-    await expect.poll(async () => (await pixel.readDraft()).document.boxWallTexture).toMatchObject({
-      scale: 1 / magnification, material: { hash: sha256(bytes) }
-    })
+    // W185: four cells across at 256px each do not fit the wall. They are drawn again on its grid, not scaled down.
+    await expect(page.getByText(`이 재질은 ${swatch.width / 4}칸입니다.`)).toBeVisible()
+    await expect(button(page, `${T}칸 벽에 맞게 새로 그리기`)).toBeEnabled()
+    await expect(button(page, '시안 3으로 확정')).toHaveCount(0)
   } finally {
     await app?.close()
     await fixture.dispose()

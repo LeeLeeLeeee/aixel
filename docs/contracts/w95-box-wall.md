@@ -173,7 +173,7 @@ W93 「앞면만」 세트(`wall.json` `version: 2`)와 쿼터뷰 세트(`versio
 | `src/core/stages/runs.ts` | 02 합성에 쓴 그림과 배율을 기록하고 03에서 재사용(2-2) |
 | `src/core/kinds/tileProtection.ts` | 「상자 안」의 고칠 수 있는 칸과 이음 되돌리기(5-5) |
 | `src/core/kinds/tileExport.ts` | `wallJson`의 `version: 3` 갈래와 벽 그림 내보내기 |
-| `resources/stages/01-wall.md` | 「상자 안」일 때 재질 견본을 요청하는 글 |
+| `resources/stages/01-wall-box.md` | 「상자 안」일 때 재질 견본을 요청하는 글 |
 | `src/shared/kinds.ts`, `src/renderer/library/KindFields.tsx`, `src/core/kinds/propCanvas.ts` | `EXIT_SIDES`에 `side-right`, `exitLayer` |
 | `python/box_wall.py`, `resources/rules/boxWall*.json` | 이 약속의 주인. 값이나 식을 바꾸려면 약속부터 고칩니다 |
 

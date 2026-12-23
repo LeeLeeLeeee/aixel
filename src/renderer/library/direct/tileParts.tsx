@@ -2,7 +2,7 @@ import type { AssetOutputChoice } from '../../../shared/assetInputs'
 import type { AssetViewpoint } from '../../../shared/mannequin'
 import { NO_PROFILE_DEFAULTS, type StageDefaults } from '../../../shared/stages'
 import { NumberField } from '../KindFields'
-import { defaultSize, groupedByGame, SIZE_STEPS, type TileForm } from '../TileFields'
+import { defaultSize, groupedByGame, oversizedCell, SIZE_STEPS, type TileForm } from '../TileFields'
 import { CELLS } from './figure'
 import { boundsOf, groundMatrix, type Point, type Project } from './geo'
 import { holderAt } from './ItemStage'
@@ -130,4 +130,15 @@ export function RowSelect({ label, rows, none, value, game, profiles, disabled, 
       {group.map((row) => <option key={rowKey(row)} value={rowKey(row)}>{words?.(row) ?? `${row.name} · ${row.version?.version}판`}</option>)}
     </optgroup>)}
   </select></>
+}
+
+/** 칸보다 큰 재질을 고르면 줄이지 않고, 그 재질을 참고로 칸 크기에 새로 그리게 합니다(W185). */
+export function RedrawMaterial({ row, reference, size, part, busy, onRedraw, onDrop }: { row: AssetOutputChoice | null | undefined; reference: AssetOutputChoice | null | undefined; size: number
+  part: '벽' | '문짝'; busy: boolean; onRedraw: (row: AssetOutputChoice) => void; onDrop: () => void }): React.JSX.Element | null {
+  const cell = oversizedCell(row, size)
+  if (row && cell) return <div className="new-redraw" role="status">
+    <p className="hint hint-warn">이 재질은 {cell}칸입니다.</p>
+    <button type="button" className="btn btn-sm" disabled={busy} onClick={() => onRedraw(row)}>{size}칸 {part}에 맞게 새로 그리기</button>
+  </div>
+  return !row && reference ? <p className="hint new-redraw">참고 재질 · {reference.name} <button type="button" className="btn btn-sm" disabled={busy} onClick={onDrop}>빼기</button></p> : null
 }

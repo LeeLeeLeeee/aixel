@@ -1,5 +1,4 @@
 import { _electron as electron, expect, test, type Locator, type Page } from '@playwright/test'
-import { execFileSync } from 'node:child_process'
 import { mkdir, readFile, readdir, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import rules from '../../resources/rules/tilesetRules.json'
@@ -661,72 +660,34 @@ test('E04 · 투명한 아래 변형을 놓은 칸도 다시 바꿀 수 있음',
   }, true)
 })
 
-test('W82 · 글로 요청한 타일셋: 픽셀 실행 실패의 이유와 다음 행동, 다른 시안으로 성공', async () => {
-  const python = process.env.AIXEL_TEST_PYTHON
-  test.skip(!python, '시안 그림과 픽셀 실행에 Python이 필요합니다')
-  test.setTimeout(180_000)
+test('W180 · 옛 타일셋의 실행 대신 같은 설정의 새 타일셋으로 간다', async () => {
   registerBuiltinMethods()
-  const fixture = await prepareTaskFixture('글로 요청한 타일셋')
+  const fixture = await prepareTaskFixture('옛 타일셋')
   let app: Awaited<ReturnType<typeof workspace>> | undefined
   try {
     const { root } = fixture.library
-    // 시안 1 is an older one the AI drew as a whole island (python/tests/w82_ai_pictures.py), its patch off its slot. 시안 2
-    // is asked for now: two materials the app joins (W107).
-    const pictures = dirname(fixture.userData)
-    execFileSync(python!, ['python/tests/w82_ai_pictures.py', pictures])
     const settings: TilesetSettings = { tileSize: 16, view: 'top-down', layout: 47,
       upper: { source: 'words', description: '풀밭' }, lower: { source: 'words', description: '호수' } }
-    const { asset } = await createKindAsset({ root, name: '글 섬', request: '호수에 둘러싸인 풀밭', gameId: null, settings: { kind: 'tileset', tileset: settings } })
-    await appendDesignCandidates({ root, assetId: asset.meta.assetId, stageId: '01-design' }, [{ file: join(pictures, 'bad.png'), tool: 'codex' }])
-    const fake = await prepareFakeAi(pictures)
-    app = await workspace(fixture, fake.env)
+    await createKindAsset({ root, name: '글 섬', request: '호수에 둘러싸인 풀밭', gameId: null,
+      settings: { kind: 'tileset', tileset: settings } })
+    app = await workspace(fixture)
     const page = await app.firstWindow()
-    await page.setViewportSize({ width: 1440, height: 960 })
     await button(page, '글 섬').click()
-    await button(page, '시안 1').click({ timeout: 30_000 })
-    await button(page, '시안 1로 확정').click()
-    await expect(page.locator('.ws-state')).toHaveText('확정함')
-    await page.locator('button.ws-next').filter({ hasText: '다음 단계로' }).click()
-    await expect(currentStage(page)).toContainText('픽셀')
-    await button(page, '실행').click()
-
-    // The pixel run fails: its reason and the ways on are said where the picture would be.
-    const failed = page.locator('.tw-failed')
-    await expect(page.locator('.ws-state')).toHaveText('결과 없음 · 마지막 실행 실패', { timeout: 60_000 })
-    await expect(failed).toContainText('마지막 실행이 멈춘 까닭')
-    await expect(failed).toContainText('변형 견본이 4×4칸 밖으로')
-    await expect(failed.getByRole('button', { name: '시안 다시 요청' })).toBeVisible()
-    await expect(failed).toContainText('재질 조합')
-    await expect(page.locator('button.ws-next')).toHaveText('다른 시안 고르기')
-
-    // 「시안 다시 요청」 opens the design with its request; the two materials drawn apart go through.
-    await failed.getByRole('button', { name: '시안 다시 요청' }).click()
-    const dialog = page.getByRole('dialog', { name: '작업 값·실행' })
-    await expect(dialog).toBeVisible()
-    await fake.setPlan({ designFiles: await writeDrawnMaterials(pictures, [['#5aa050', '#3c8c3c'], ['#3c64b4', '#2850a0']]) })
-    await dialog.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('변형 견본을 위 재질로만 칸에 맞춰 주세요')
-    await dialog.getByRole('button', { name: 'Codex에 다시 요청' }).click()
-    await dialog.getByRole('button', { name: '닫기' }).click()
-    await button(page, '시안 2').click({ timeout: 30_000 })
-    await button(page, '시안 2로 확정').click()
-    await expect(page.locator('.ws-state')).toHaveText('확정함')
-    await page.locator('button.ws-next').filter({ hasText: '다음 단계로' }).click()
-    await expect(currentStage(page)).toContainText('픽셀')
-    await expect(failed).toHaveCount(0)
-    await button(page, '실행').click()
-    await expect(page.locator('.ws-state')).toHaveText('결과 확인', { timeout: 60_000 })
-    await button(page, '받기').click({ timeout: 30_000 })
-    await expect(page.locator('.ws-state')).toHaveText('작업본')
+    await expect(page.getByText(/옛 타일셋의 큰 시안은/).first()).toBeVisible()
+    await button(page, '같은 설정으로 새 타일셋 만들기').click()
+    await expect(page.locator('input').filter({ visible: true }).and(page.locator('input[value="글 섬 새 판"]'))).toBeVisible()
+    await expect(page.locator('[value="풀밭"]')).toBeVisible()
+    await expect(page.locator('[value="호수"]')).toBeVisible()
+    await expect(page.getByText('47장 · 여덟 이웃', { exact: true })).toBeVisible()
   } finally {
     await app?.close()
     await fixture.dispose()
   }
 })
 
-test('W82 · 픽셀화 전후를 비교한 뒤 고른 색이 에셋에 들어감', async () => {
-  test.skip(!process.env.AIXEL_TEST_PYTHON, '팔레트 비교에 Python이 필요합니다')
+test('W180 · 옛 재질을 열면 파일을 그대로 두고 팔레트 축소 창을 열지 않는다', async () => {
   registerBuiltinMethods()
-  const fixture = await prepareTaskFixture('팔레트 작업 화면')
+  const fixture = await prepareTaskFixture('옛 재질')
   let app: Awaited<ReturnType<typeof workspace>> | undefined
   try {
     const { root } = fixture.library
@@ -745,14 +706,7 @@ test('W82 · 픽셀화 전후를 비교한 뒤 고른 색이 에셋에 들어감
     }
     const [candidate] = await appendDesignCandidates(target, [{ bytes: encodePng(picture), runId: 'design', tool: 'codex' }])
     const picked = await pickCandidate(target, candidate.id)
-    if (!picked.draft) throw new Error('재질 시안을 골라야 합니다.')
-    await confirmStage(target, picked.draft.documentHash)
-    const store = new StageStore<PixelDocument>(asset, '02-pixel')
-    app = await workspace(fixture)
-    const page = await app.firstWindow()
-    const pixelRuns = () => page.evaluate(({ root, assetId }) => window.aixelRuns.assetRuns(root, assetId), target)
-      .then((runs) => runs.filter(({ target }) => target.stageId === '02-pixel'))
-    await page.setViewportSize({ width: 1360, height: 900 })
+    await confirmStage(target, picked.draft!.documentHash)
     const assetBytes = async () => {
       const files = await readdir(asset.dir, { recursive: true, withFileTypes: true })
       return Promise.all(files.filter((file) => file.isFile()).map(async (file) => {
@@ -761,45 +715,16 @@ test('W82 · 픽셀화 전후를 비교한 뒤 고른 색이 에셋에 들어감
       }))
     }
     const before = await assetBytes()
+    app = await workspace(fixture)
+    const page = await app.firstWindow()
     await button(page, '파란 여울').click()
     await expect(currentStage(page)).toBeVisible()
     expect(await assetBytes()).toEqual(before)
     if (!(await currentStage(page).innerText()).includes('픽셀')) await openTask(page, /^픽셀/)
     await button(page, '실행').click()
-    const review = page.getByRole('dialog', { name: '픽셀화 팔레트 확인' })
-    await expect(review).toContainText(/#2361dd.*#646293/)
-    await expect(review.getByRole('slider', { name: '적용 전후 비교 위치' })).toBeVisible()
-    expect(await pixelRuns()).toHaveLength(0)
-    expect(await store.hasDraft()).toBe(false)
-    const after = review.getByRole('img', { name: /^기존 팔레트 적용/ })
-    const original = await after.getAttribute('src')
-    if (!original) throw new Error('팔레트 적용 그림을 읽지 못했습니다.')
-    const color = review.getByRole('checkbox', { name: '#2361dd' })
-    await color.click()
-    await expect(color).toBeChecked()
-    await expect(after).toHaveAttribute('src', original)
-    await expect(button(page, '이 팔레트로 받기')).toHaveCount(0)
-    await button(page, '색 더해 다시 맞추기').click()
-    const adjusted = page.getByRole('dialog', { name: '색을 더한 팔레트 확인' })
-    await expect(adjusted.getByRole('img', { name: '기존 팔레트 적용', exact: true })).toHaveAttribute('src', original)
-    await expect(adjusted.getByRole('img', { name: /^색을 더한 팔레트 적용/ })).not.toHaveAttribute('src', original)
-    await expect(adjusted).toContainText('확정한 에셋의 팔레트')
-    expect(await pixelRuns()).toHaveLength(0)
-    expect(await store.hasDraft()).toBe(false)
-    const dir = process.env.AIXEL_E2E_SHOTS
-    if (dir) await page.screenshot({ path: join(dir, 'w82tilepixel-selection.png') })
-    await button(page, '후보 다시 고르기').click()
-    await expect(color).toBeChecked()
-    await button(page, '색 더해 다시 맞추기').click()
-    await expect(adjusted.getByRole('img', { name: /^색을 더한 팔레트 적용/ })).toBeVisible()
-    expect(await pixelRuns()).toHaveLength(0)
-    await button(page, '이 팔레트로 받기').click()
-    await expect(review).toHaveCount(0)
-    await expect.poll(pixelRuns).toHaveLength(1)
-    expect(await store.hasDraft()).toBe(false)
-    await button(page, '받기').click()
-    await expect.poll(async () => await store.hasDraft() ? (await store.readDraft()).document.palette : null)
-      .toEqual(['#646293', '#d6b37a', '#2361dd'])
+    await expect(page.getByText(/디자인에서 한 칸 격자로 다시 그려 주세요/).first()).toBeVisible()
+    await expect(page.getByRole('dialog', { name: '픽셀화 팔레트 확인' })).toHaveCount(0)
+    expect(await new StageStore(asset, '02-pixel').hasDraft()).toBe(false)
     expect((await readPalette(fixture.library, palette.paletteId)).colors).toEqual(palette.colors)
   } finally {
     await app?.close()
@@ -1006,7 +931,7 @@ for (const { label, layout, motion, lower } of [
     if (layout === 16) {
       await openStage(page, '경계 모양')
       await button(page, '16조각 요청으로').click()
-      await page.locator('button.ws-next').click()
+      await button(page, 'AI에게 맡기기').click()
       const phase = page.locator('.ws-state')
       await expect(phase).toHaveText(/결과 · 받기 전|실패|검사 못 함|막힘/, { timeout: 30_000 })
       const failure = page.locator('.ep-pop').first()
@@ -1174,8 +1099,7 @@ for (const { layout, motion } of [{ layout: 16, motion: false }, { layout: 47, m
 // different off-center pixel so swapped pieces and incorrect mirroring are visible.
 function w93WallPicture(wall: FrontWallSettings) {
   const { width, height, boxes } = wallSlots(wall)
-  const scale = 3
-  const image = blankImage(width * scale, height * scale)
+  const image = blankImage(width, height)
   const rise = (wall.frontHeight - 1) * 16
   const pieceHeight = 16 + rise
   for (const [i, [left, top]] of boxes.entries()) {
@@ -1183,9 +1107,7 @@ function w93WallPicture(wall: FrontWallSettings) {
     const start = raised ? 0 : rise
     for (let y = start; y < pieceHeight; y++) for (let x = 0; x < 16; x++) {
       const color = x === i + 1 && y === rise + 8 ? colors[1] : !raised || y < 5 ? colors[0] : colors[2]
-      for (let dy = 0; dy < scale; dy++) for (let dx = 0; dx < scale; dx++) {
-        setPixel(image, (left + x) * scale + dx, (top + y) * scale + dy, color)
-      }
+      setPixel(image, left + x, top + y, color)
     }
   }
   return encodePng(image)
@@ -1282,7 +1204,7 @@ test('W93 · 위에서 본 벽의 두 높이를 확정하고 문틀과 게임 �
     await button(page, '라이브러리').click()
 
     for (const { asset, wall, name, designFile } of pictures) {
-      await fake.setPlan({ designFile })
+      await fake.setPlan({ designFiles: [designFile, designFile, designFile] })
       await button(page, name).click()
       await button(page, '시안 받기').click()
       await button(page, '시안 1').click()
