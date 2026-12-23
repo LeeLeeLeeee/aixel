@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
-import { asArray, asRecord, asString } from '../../../core/json'
+import { asArray, asRecord, asString } from '../../../shared/json'
 import { MOTION_PNG_DURATION_MS, motionImportDirection, motionPngGroups, motionPngName, type MotionImportPreview, type MotionImportSource } from '../../../shared/motionImport'
 import { DIRECTION_WORDS, type Direction } from '../../../shared/rig'
 import { messageOf } from './usePlanWork'
