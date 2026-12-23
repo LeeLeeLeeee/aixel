@@ -24,8 +24,8 @@ vi.mock('../../src/main/runner/service', () => ({
   stagesBridge: vi.fn(),
   runService: () => ({
     get: getRun, active: () => null, onChanged: vi.fn(),
-    accept: () => ({ ok: false, error: '작업본이 바뀌었습니다.' }),
-    repairTile: () => ({ ok: false, error: '타일 작업본이 바뀌었습니다.' })
+    accept: () => ({ ok: false, error: '작업본을 저장하지 못했습니다.' }),
+    repairTile: () => ({ ok: false, error: '타일을 저장하지 못했습니다.' })
   })
 }))
 
@@ -47,8 +47,8 @@ it('받아들이기와 타일 손질 오류를 실행의 라이브러리와 대�
   getRun.mockImplementation((runId) => runId === 'run' ? { target, worker: { type: 'app' } } : null)
   const accept = handlers.get(RUN_IPC.accept)!
   const repair = handlers.get(RUN_IPC.tileRepair)!
-  expect(await accept({}, { runId: 'run' })).toEqual({ ok: false, error: '작업본이 바뀌었습니다.' })
-  expect(await repair({}, { runId: 'run' })).toEqual({ ok: false, error: '타일 작업본이 바뀌었습니다.' })
+  expect(await accept({}, { runId: 'run' })).toEqual({ ok: false, error: '작업본을 저장하지 못했습니다.' })
+  expect(await repair({}, { runId: 'run' })).toEqual({ ok: false, error: '타일을 저장하지 못했습니다.' })
 
   const store = errorStore()
   const { groups, unread } = await store.list(first.root)

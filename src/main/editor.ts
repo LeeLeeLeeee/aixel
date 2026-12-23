@@ -126,7 +126,7 @@ async function run(sender: WebContents, target: EditorTarget, work?: (s: EditorS
 }
 
 export function registerEditorIpc(): void {
-  handleErrorIpc(EDITOR_IPC.open, '편집 열기', 'read-failed', async (e, target: EditorTarget) => {
+  ipcMain.handle(EDITOR_IPC.open, async (e, target: EditorTarget) => {
     const drawing = isLayerPaintStage(target.stageId) ? drawings.get(e.sender) : null
     const result = await run(e.sender, target, async () => drawing?.recovered ? '남은 그리기 있음 · 지난번에 저장한 그림을 이어서 엽니다.' : null)
     if (result.ok && drawing?.pending.length) result.pendingPaint = drawing.pending
@@ -203,11 +203,10 @@ export function registerEditorIpc(): void {
     try {
       return { ok: true, images: await (await session(e.sender, target)).turnPreview(partId) }
     } catch (error) {
-      captureError(error)
       return { ok: false, error: message(error) }
     }
   })
-  handleErrorIpc(EDITOR_IPC.openLayerPaint, '편집 열기', 'read-failed', async (e, target: StageTarget, seenHash: string, layerId: string, part: LayerPaintPart) => {
+  ipcMain.handle(EDITOR_IPC.openLayerPaint, async (e, target: StageTarget, seenHash: string, layerId: string, part: LayerPaintPart) => {
     try {
       const sender = e.sender
       if (drawings.has(sender)) throw new Error('열려 있는 그림을 먼저 넣거나 버려 주세요.')
@@ -221,7 +220,6 @@ export function registerEditorIpc(): void {
       trackDrawing(sender, { ...target, stageId }, drawing)
       return { ok: true, stageId }
     } catch (error) {
-      captureError(error)
       return { ok: false, error: message(error) }
     }
   })

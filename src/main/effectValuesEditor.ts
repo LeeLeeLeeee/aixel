@@ -56,8 +56,8 @@ const touchReason = {
 } as const
 
 export function registerEffectEditorIpc(): void {
-  handleErrorIpc(EFFECT_EDITOR_IPC.open, '값 편집 열기', 'read-failed', (_event, target: EditorTarget) => reply(async () => view(await store(target))))
-  handleErrorIpc(EFFECT_EDITOR_IPC.version, '값 편집 열기', 'read-failed', (_event, target: EditorTarget, version: number) => reply(async () => {
+  ipcMain.handle(EFFECT_EDITOR_IPC.open, (_event, target: EditorTarget) => reply(async () => view(await store(target))))
+  ipcMain.handle(EFFECT_EDITOR_IPC.version, (_event, target: EditorTarget, version: number) => reply(async () => {
     return (await (await store(target)).readVersion(version)).document
   }))
   ipcMain.handle(EFFECT_EDITOR_IPC.sample, (_event, ...[target, input]: Parameters<AixelEffectEditorApi['sample']>) => reply(async () => {

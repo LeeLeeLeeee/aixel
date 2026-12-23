@@ -106,8 +106,8 @@ async function reply<T>(operation: () => Promise<T>) {
 }
 
 export function registerSceneEditorIpc(): void {
-  handleErrorIpc(SCENE_IPC.open, '장면 불러오기', 'read-failed', (_event, target: EditorTarget) => reply(async () => view(await store(target))))
-  handleErrorIpc(SCENE_IPC.model, '장면 불러오기', 'read-failed', (_event, target: EditorTarget, hash: string) => reply(async () => {
+  ipcMain.handle(SCENE_IPC.open, (_event, target: EditorTarget) => reply(async () => view(await store(target))))
+  ipcMain.handle(SCENE_IPC.model, (_event, target: EditorTarget, hash: string) => reply(async () => {
     const stage = await store(target)
     const { document } = await stage.readDraft()
     if (documentHash(document) !== hash) throw new Error('그사이 작업본이 바뀌었습니다. 다시 읽어 주세요.')

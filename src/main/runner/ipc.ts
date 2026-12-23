@@ -54,7 +54,7 @@ export function registerRunIpc(): void {
       if (!win.webContents.isDestroyed()) win.webContents.send(RUN_IPC.changed, run)
     }
   }
-  handleErrorIpc('blocks:pending', '덩어리 편집 열기', 'read-failed', async (e, target: BlockTarget) => {
+  ipcMain.handle('blocks:pending', async (e, target: BlockTarget) => {
     const { id, waiting } = await blockQueue(e.sender, target)
     return { id, waiting }
   })
@@ -82,7 +82,7 @@ export function registerRunIpc(): void {
       } catch (error) {
         return { ok: false, error: errorText(error) }
       }
-    })
+    }, (target) => method === 'open' ? null : target)
   }
   // The stage screen shows a stage's run, and confirming 02 queues 03 through the same runner.
   configureStageRuns({
@@ -101,14 +101,13 @@ export function registerRunIpc(): void {
   handleErrorIpc(RUN_IPC.start, '실행 시작', 'ipc-rejected', (_e, request: RunStartRequest) => runs.start(request))
   handleErrorIpc(RUN_IPC.retry, '실행 다시 요청', 'ipc-rejected', (_e, runId: string) => runs.retry(runId), contextOfRun)
   ipcMain.handle(RUN_IPC.cancel, (_e, runId: string) => runs.cancel(runId))
-  handleErrorIpc(RUN_IPC.result, '실행 결과 불러오기', 'read-failed', async (_e, runId: string, cleanupHistory?: boolean) => {
+  ipcMain.handle(RUN_IPC.result, async (_e, runId: string, cleanupHistory?: boolean) => {
     try {
       return { ok: true, result: await runs.result(runId, cleanupHistory === true) }
     } catch (error) {
-      captureError(error)
       return { ok: false, error: errorText(error) }
     }
-  }, contextOfRun)
+  })
   handleErrorIpc(RUN_IPC.tileRepair, '실행 결과 저장', 'ipc-rejected', (_e, request: RunTileRepairRequest) => runs.repairTile(request), ({ runId }) => contextOfRun(runId))
   ipcMain.handle(RUN_IPC.cleanupPreview, (_e, request: RunCleanupPreviewRequest) => runs.previewCleanup(request))
   handleErrorIpc(RUN_IPC.accept, '실행 결과 저장', 'ipc-rejected', async (_e, request: RunAcceptRequest): Promise<RunAcceptResult> => {

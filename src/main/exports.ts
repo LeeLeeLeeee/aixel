@@ -63,7 +63,6 @@ export function registerExportIpc(): void {
     try {
       return { ok: true, preview: await readExportPreview(await openLibrary(target.root), target.assetId, target.gameId) }
     } catch (error) {
-      captureError(error)
       return { ok: false, error: messageOf(error) }
     }
   })
@@ -100,17 +99,15 @@ export function registerExportIpc(): void {
       const failed = await shell.openPath(bundle?.dir ?? (target.assetId ? libraryPaths.export(lib.root, target.assetId) : libraryPaths.exports(lib.root)))
       return failed ? { ok: false, error: failed } : { ok: true }
     } catch (error) {
-      captureError(error)
       return { ok: false, error: messageOf(error) }
     }
   })
-  handleErrorIpc(EXPORT_IPC.info, '보내기 상태 읽기', 'send-state', async (_event, target: AssetTarget) => {
+  ipcMain.handle(EXPORT_IPC.info, async (_event, target: AssetTarget) => {
     try {
       const lib = await openLibrary(target.root)
       const [info, includedIn] = await Promise.all([assetGameState(lib, target.assetId), assetIncludedIn(lib, target.assetId)])
       return { ok: true, info: { ...info, ...(includedIn.length > 0 && { includedIn }) } }
     } catch (error) {
-      captureError(error)
       return { ok: false, error: messageOf(error) }
     }
   })
