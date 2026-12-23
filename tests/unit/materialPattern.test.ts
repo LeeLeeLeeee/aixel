@@ -77,7 +77,7 @@ it.each([[16, 4], [32, 8], [64, 16]])('시안 요청의 덩어리 크기를 %ipx
     settings: { kind: 'material', material: { tileSize, view: 'top-down', repeat: 'both', variants: 1 } } })
   const prepared = await prepareStageRun({ target: { root, assetId: asset.meta.assetId, stageId: '01-design' },
     worker: { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: null } },
-    task: { kind: 'stage', design: { count: 1 } }, seenDraftHash: null })
+    task: { kind: 'stage', design: { count: 1 } }, seenDraftHash: null }, { pythonPath: process.env.AIXEL_TEST_PYTHON })
   const { prompt } = await prepareDesignRun(prepared, await tempDir())
   expect(prompt).toContain('큰 색 덩어리로 단순한 반복 무늬')
   expect(prompt).toContain(`가로와 세로 모두 논리 픽셀 ${motifSize}px 이상`)

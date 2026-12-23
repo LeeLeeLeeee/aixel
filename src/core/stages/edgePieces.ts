@@ -15,6 +15,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
+import { LEGACY_TILESET_REMAKE } from '../../shared/tileKinds'
 import type { RunStartRequest } from '../../shared/runs'
 import type { StageTarget } from '../../shared/stages'
 import {
@@ -46,8 +47,9 @@ import { appendCandidates, confirmStage, graphLock, newestInputs, openStage, pic
 
 const runProcess = promisify(execFile)
 
-async function tilesetFor(target: Pick<StageTarget, 'root' | 'assetId'>): Promise<{ asset: AssetHandle; tileset: TilesetSettings }> {
+async function tilesetFor(target: Pick<StageTarget, 'root' | 'assetId'>, requireDirect = false): Promise<{ asset: AssetHandle; tileset: TilesetSettings }> {
   const asset = await stageAsset(target)
+  if (requireDirect && asset.meta.kind === 'tileset' && !asset.meta.nativeTiles) throw new Error(LEGACY_TILESET_REMAKE)
   const tileset = await edgeAskTileset(asset)
   if (!tileset) throw new Error('경계 모양으로 16조각을 요청하는 타일셋은 위 재질이 재질 에셋이고 아래가 재질 에셋이나 빈 곳인 16조각 타일셋입니다.')
   return { asset, tileset }
@@ -74,7 +76,7 @@ export async function saveEdgePrep(target: Pick<StageTarget, 'root' | 'assetId'>
  * (the run's `fromCandidate`) and the 디자인 draft the run starts on.
  */
 export async function askEdge(target: Pick<StageTarget, 'root' | 'assetId'>, band: number, text: string): Promise<{ base: string; draftHash: string }> {
-  const { asset, tileset } = await tilesetFor(target)
+  const { asset, tileset } = await tilesetFor(target, true)
   const problem = edgePrepProblem(tileset, band, text)
   if (problem) throw new Error(problem)
   const shape = await readEdgeShape(target.root, target.assetId)
@@ -327,7 +329,7 @@ const ACCEPT_STEPS: readonly EdgeAcceptStep[] = ['design', 'pixel', 'clean']
  */
 export async function acceptEdgeResult(target: Pick<StageTarget, 'root' | 'assetId'>, candidateId: string, options: PrepareStageOptions,
   guard: () => void = () => {}, runStage?: EdgeStageRun): Promise<TileEdgeAskView> {
-  const { asset, tileset } = await tilesetFor(target)
+  const { asset, tileset } = await tilesetFor(target, true)
   const at = (stageId: string) => ({ ...target, stageId })
   return whileAccepting(asset, () => withStageLock(join(asset.dir, '.tileset-rebuild-lock'), async () => {
     guard()

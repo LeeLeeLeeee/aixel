@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { TilePaletteChoice } from '../../shared/runs'
 import type { StageTarget, TilesetRebuild, TilesetRebuildPaletteChoice } from '../../shared/stages'
-import { TILESET_FINISH_STAGE } from '../../shared/tileKinds'
+import { LEGACY_TILESET_REMAKE, TILESET_FINISH_STAGE } from '../../shared/tileKinds'
 import { hashJson } from '../hash'
 import { finishEdit } from '../kinds/finishChanges'
 import { framePng } from '../kinds/run'
@@ -28,10 +28,9 @@ export async function rebuildTileset(
 ): Promise<TilesetRebuild> {
   const asset = await stageAsset(target)
   if (asset.meta.kind !== 'tileset') throw new Error('재질을 바꿔 타일셋을 만들 때 쓰는 기능입니다.')
-  if (asset.meta.nativeTiles) {
-    const tile = (await readTileRequest(asset))?.settings
-    if (tile?.kind === 'tileset' && tile.tileset.lower.source === 'empty') throw new Error('이 타일셋은 AI 타일에서 다시 그려 주세요.')
-  }
+  if (!asset.meta.nativeTiles) throw new Error(LEGACY_TILESET_REMAKE)
+  const tile = (await readTileRequest(asset))?.settings
+  if (tile?.kind === 'tileset' && tile.tileset.lower.source === 'empty') throw new Error('이 타일셋은 AI 타일에서 다시 그려 주세요.')
   const at = (stageId: string) => ({ ...target, stageId })
   const stage = (stageId: string) => new StageStore<PixelDocument>(asset, stageId)
   const confirm = async (stageId: string, hash: string): Promise<VersionFile<PixelDocument>> => {

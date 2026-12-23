@@ -12,11 +12,12 @@ import { createAsset, openAsset, type AssetHandle } from '../asset'
 import { framePng, holderPicture } from '../kinds/run'
 import { effectCutHasDrawing, effectCutMark, hasPixels } from '../kinds/effectBetween'
 import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
-import { blankImage, decodePng, encodePng } from '../png'
+import { blankImage, decodePng, encodePng, type Rgba } from '../png'
 import { BACKGROUND_PAINT_STAGE, type PaintDocument, type PaintSize } from '../../shared/paint'
 import type { BlobStore } from '../blobs'
 import { decodePaintPng, paintDocumentFromImage } from '../methods/paint/tiles'
 import { resize } from '../methods/paint/runPixels'
+import { addBackgroundReference } from '../methods/paint/runDesign'
 import type { EffectFramesView } from '../../shared/effectStage'
 import type { PixelDocument } from '../methods/pixel/document'
 import type { BlobRef } from '../blobs'
@@ -165,14 +166,13 @@ export async function cancelTileJourney(material: AssetHandle): Promise<void> {
   })
 }
 
-async function backgroundDocument(size: PaintSize, blobs: BlobStore, bytes?: Uint8Array): Promise<PaintDocument> {
-  const source = bytes && decodePaintPng(bytes)
+async function backgroundDocument(size: PaintSize, blobs: BlobStore, source: Rgba | undefined, pixel: boolean): Promise<PaintDocument> {
   const { width, height } = size
   if (source && source.width === width && source.height === height) return paintDocumentFromImage(source, blobs, '배경')
   const canvas = blankImage(width, height)
   if (source) {
     const scale = Math.min(width / source.width, height / source.height)
-    const picture = resize(source, Math.max(1, Math.round(source.width * scale)), Math.max(1, Math.round(source.height * scale)))
+    const picture = pixel ? source : resize(source, Math.max(1, Math.round(source.width * scale)), Math.max(1, Math.round(source.height * scale)))
     const left = Math.floor((width - picture.width) / 2)
     const top = Math.floor((height - picture.height) / 2)
     for (let y = 0; y < picture.height; y++) {
@@ -276,7 +276,10 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
     if (holder?.meta.kind !== 'character') throw new Error('들 캐릭터는 이 라이브러리의 캐릭터 에셋으로 골라 주세요')
   }
   const styleRef = !(kind === 'effect' && layered) ? input.styleRef : null
-  const backgroundDesign = kind === 'background' && !!request
+  const backgroundSource = settings.kind === 'background' && start ? decodePaintPng(start.bytes) : undefined
+  const backgroundReference = settings.kind === 'background' && settings.background.pixel && backgroundSource &&
+    (backgroundSource.width > settings.background.size.width || backgroundSource.height > settings.background.size.height)
+  const backgroundDesign = kind === 'background' && (!!backgroundReference || (!!request && !(backgroundSource && settings.kind === 'background' && settings.background.pixel)))
   const create = (material?: AssetHandle) => createAsset(lib, { name, kind, method: method.id, viewpoint, backgroundDesign, nativeTiles: kind === 'material' || nativeTileset, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
     const style = styleRef ? await pinAssetStyle(staged, styleRef) : {}
     const references: KindRequestFile['references'] = []
@@ -290,7 +293,7 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
       const { source, bytes } = await materialVariantStrip(lib, input.materialReference)
       references.push({ name: `재질 「${source.meta.name}」 · 무늬와 색만 참고하고 이 격자에 새로 그립니다`, blob: await staged.blobs.put(bytes, 'png') })
     }
-    if (backgroundDesign && start) references.push({ name: '배경 참고 그림', blob: await staged.blobs.put(start.bytes, 'png') })
+    if (backgroundDesign && start && !backgroundReference) references.push({ name: '배경 참고 그림', blob: await staged.blobs.put(start.bytes, 'png') })
     const file = { schemaVersion: 1, request, settings, defaults, fit, profile: drawingProfile(profile), references, ...(palette ? { palette } : {}), ...(layered ? { layered } : {}), ...style }
     await writeJsonAtomic(requestPath(staged), file)
     if (kind === 'material' && input.coverPlan) await writeJsonAtomic(coverPath(staged), { plan: input.coverPlan })
@@ -302,8 +305,10 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
     if (settings.kind !== 'background') {
       if (kind !== 'material' || !input.startingDesign) await addStartingPicture(staged, start?.bytes, start?.note)
     } else if (!backgroundDesign) {
-      const doc = await backgroundDocument(settings.background.size, staged.blobs, start?.bytes)
+      const doc = await backgroundDocument(settings.background.size, staged.blobs, backgroundSource, !!settings.background.pixel)
       await new StageStore<PaintDocument>(staged, BACKGROUND_PAINT_STAGE).createDraft(doc, 'human')
+    } else if (backgroundReference && start && backgroundSource) {
+      await addBackgroundReference(staged, start.bytes, backgroundSource)
     }
     // createAsset publishes by renaming the hidden directory immediately after this callback.
     if (material) await writeJsonAtomic(coverPath(material), { plan: input.coverFrom?.plan ?? input.coverPlan, pendingAssetId: staged.meta.assetId })

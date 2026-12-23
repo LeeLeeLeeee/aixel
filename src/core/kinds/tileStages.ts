@@ -55,7 +55,8 @@ function entry(kind: TileKind, id: string): TileKindStages {
         candidates: false, editable: kind !== 'wall' && kind !== 'door', autoNext: null, kindPanel: kind,
         ...(kind === 'wall' || kind === 'door' ? {} : { redoRunner: 'ai' })
       }
-      const pack = request.settings.kind === 'tileset' && asset.meta.nativeTiles && tilesetDrawsPack(request.settings.tileset)
+      const nativeTiles = request.settings.kind === 'tileset' && asset.meta.nativeTiles
+      const pack = nativeTiles && request.settings.kind === 'tileset' && tilesetDrawsPack(request.settings.tileset)
       const finishId = pack ? MATERIAL_FINISH_STAGE : id
       // M41 (m41-tile-motion.md 1-3): a moving tileset gets 06 움직임 after 05. Which of the two is sent is
       // `stageGraph`'s to say (06 only once it has a confirmed version).
@@ -67,7 +68,7 @@ function entry(kind: TileKind, id: string): TileKindStages {
       const stages = pack && request.settings.kind === 'tileset' ? [{
         ...finish, id: finishId, inputs: [], kindPanel: request.settings.tileset.view === 'quarter' ? 'tileset' as const : 'material' as const, redoRunner: undefined
       }] : [...base(kind), finish]
-      return { kind, method: asset.meta.method, stages: [...stages, ...(moving ? [motion] : [])], exportStage: moving ? TILESET_MOTION_STAGE : finishId }
+      return { kind, method: asset.meta.method, ...(nativeTiles && { nativeTiles }), stages: [...stages, ...(moving ? [motion] : [])], exportStage: moving ? TILESET_MOTION_STAGE : finishId }
     },
     exportStage: () => id,
     assetInputs: (request) => tileInputSlots(request.settings)

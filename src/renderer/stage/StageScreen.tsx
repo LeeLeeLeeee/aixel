@@ -78,7 +78,7 @@ import type { RunTileRepairRequest } from '../../shared/runs'
 import type { CharacterNavigation, WorkspaceCommand } from '../workspace/contract'
 import { TileMotionCard, TileMotionSetting } from './TileMotionCard'
 import { TILE_MOTION_PAINT } from '../../shared/layered/paint'
-import { MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, TILESET_MOTION_STAGE } from '../../shared/tileKinds'
+import { LEGACY_TILESET_REMAKE, MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, TILESET_MOTION_STAGE } from '../../shared/tileKinds'
 import { MaterialPatternNotice } from './MaterialPatternNotice'
 import { coverPlanOf, makeCover } from '../library/coverFirst'
 import { TileCard } from './TileCard'
@@ -104,7 +104,7 @@ import { useFocusCount, useProfileRefresh } from '../useFocus'
 import { runMergePaints } from './runMerge'
 import { useRunReview } from './useRunReview'
 import { useSendOnce } from './useSendOnce'
-import { usePixelGridPick } from './PixelGridPick'
+import type { TilesetRemake } from '../library/TileFields'
 import { recheckAfterAccept, useStageChecks } from './useStageChecks'
 import { useFinishEditing } from './useFinishEditing'
 import { useRigActions } from './RigActions'
@@ -129,6 +129,7 @@ export interface StageScreenProps {
   onLibrary: () => void
   /** Starts a character from the cut being viewed in a confirmed 04 render. */
   onCreateFromRender: (source: { version: InputVersionRef; set: SceneSetView; cut: SceneCutKey }) => void
+  onRemakeTileset?: (remake: TilesetRemake) => void
   /** W96: 새 에셋 as 문틀 벌 for this (box wall) asset. */
   onCreateDoorSet?: () => void
   onStage: (stageId: string, note?: string, todoFocus?: TodoFocus) => void
@@ -397,6 +398,9 @@ const NO_MOVES = new Set<string>()
 export function StageBody(p: BodyProps): React.JSX.Element {
   const { stage, graph, stages, labels, runs, root, assetId } = p
   const kind = graph.kind
+  const nativeTileset = kind === 'tileset' && stages.some(({ def }) => def.id === MATERIAL_FINISH_STAGE)
+  const legacyTileset = kind === 'tileset' && !graph.nativeTiles
+  const legacyTilesetRun = legacyTileset && (stage.def.id === '01-design' || stage.def.id === '02-pixel')
   const tileWorkspaceOn = kind === 'material' || kind === 'tileset' || kind === 'wall'
   const boxWall = stages.some(({ kindPanel }) => kindPanel?.tileSettings?.kind === 'wall' && isBoxWall(kindPanel.tileSettings.wall))
   const boxPixel = boxWall && stage.def.id === '02-pixel'
@@ -496,7 +500,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     .sort((a, b) => Number(b.target.stageId === stage.def.id) - Number(a.target.stageId === stage.def.id))
     .map((item) => item.worker.type === 'cli' ? item.worker.choice : null)[0] ?? null
   // M12e: agy draws new pictures only: 01 시안 (with 둘 다). 07 방향, 06 상태, 06 자세 and 04 프레임 are painted on the grid (W166, W174, W175).
-  const pickedWorker = useRunChoice(stage.def.candidates && !paintDesign ? 'pair'
+  const pickedWorker = useRunChoice(stage.def.candidates && !paintDesign && kind !== 'material' ? 'pair'
     : 'none', lastChoice)
   const backdrop = useCanvasBackground()
   const [compareMode, setCompareMode] = useState<CompareMode>('wipe')
@@ -646,8 +650,6 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const comparedPictures = compare?.kind === 'version' ? stage.versions.find((v) => v.version === compare.version)?.directionPictures ?? null
     : startedPreview && baseDirection ? [{ direction: baseDirection, kind: 'base' as const, preview: startedPreview }] : null
   const size = useImageSize(shownPreview)
-  // W65: the size of the confirmed version, offered first among the 그림 칸 크기 chips of a 처음부터 다시.
-  const latestSize = useImageSize(latest?.preview ?? null)
   // M14b: previews of pictures that go to the game show 「마무리 후」 unless 「마무리 전」 is chosen; checks stay on the drawn picture.
   const finishFrame = stage.frameSheet ? { width: stage.frameSheet.width, height: stage.frameSheet.height } : undefined
   const [finishedShown, finishedCompare] = useFinishedPictures([shownPreview, comparePreview], stage.finish, finishFrame)
@@ -725,9 +727,6 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     ? draftInput ?? stage.versions.find((v) => v.version === draftStart.version && draftStart.stageId === stage.def.id)
       ?.inputs.find(({ stageId }) => stageId === TILESET_FINISH_STAGE)?.version
     : undefined
-  const pixelGrid = traits.pixelGridStage &&
-    (task.kind === 'stage' || (task.kind === 'redo' && task.redo.kind === 'restart'))
-  const { logicalSize, why: logicalWhy, node: gridPick } = usePixelGridPick(pixelGrid ? graph.materialSwatch : undefined, latestSize)
   // A newer confirmation or an edit supersedes a failure, but picking an already older input does not.
   const onOld = (failed: RunView) => (failed.inputs ?? []).some(({ stageId, version }) => {
     const latest = stages.find(({ def }) => def.id === stageId)?.versions.at(-1)
@@ -735,10 +734,6 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   })
   const failedRun = tileWorkspaceOn && !p.classic && !going && !waiting && stopped?.state === 'failed' && !onOld(stopped)
     && !editedSinceFailure(stopped.runId, stage.draft?.documentHash ?? null) ? stopped : null
-  const gridFailure = kind === 'material' && traits.pixelGridStage &&
-    (failedRun?.failure?.code === 'grid-mixed' || failedRun?.failure?.code === 'grid-size') ? failedRun : null
-  const failedGridInput = gridFailure?.inputs?.find(({ stageId }) => stageId === inputStage?.def.id)?.version
-  const gridRetry = usePixelGridPick(gridFailure ? graph.materialSwatch : undefined, latestSize)
   const inputText = input ? `${input.label} ${inputVersion ?? motionInput ?? (pickInput ? null : draftInput) ?? input.versions.at(-1) ?? '?'}판` : null
   // Before a run the AI, 계정 and 모델 fields sit right under 범위, so the line names the AI only and keeps its height.
   const scope = scopeText(stage, task, inputText, workerLabel(worker))
@@ -766,8 +761,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     }, onStage: p.onStage, nextLabel: labels.get('02-pixel') ?? '픽셀' })
   const requestWhy = kindDesign.why ?? stageWhy ?? directionWhy ?? tileWhy ?? modelWhy
   const workerWhy = worker.type === 'cli' ? pickedWorker.why : null
-  const sendWhy = requestWhy ?? logicalWhy ?? workerWhy
-  const gridRetryWhy = requestWhy ?? gridRetry.why ?? workerWhy
+  const sendWhy = (legacyTilesetRun ? LEGACY_TILESET_REMAKE : null) ?? requestWhy ?? workerWhy
   const quickPosesWhy = firstRun ? stageWhy : redoBlock(stage, { ...form, kind: 'restart' }, run)
   const drawsPoses = (entry: RunTask): boolean => entry.kind === 'redo' && entry.redo.kind === 'restart' && entry.drawPoses === true
   // Four poses took 6분 24초 when measured; the item's own finished runs replace that.
@@ -792,13 +786,13 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   /** The run whose 06 result is set aside to look at the poses it would replace. */
   const [oldPoses, setOldPoses] = useState<string | null>(null)
   const [designStart, setDesignStart] = useState<string | null>(null)
-  const send = async (requested: RunTask = requestTask, scriptInput?: number, mode?: 'cleanup' | 'grid-retry'): Promise<boolean> => {
+  const send = async (requested: RunTask = requestTask, scriptInput?: number, mode?: 'cleanup'): Promise<boolean> => {
     const painted = requested.kind === 'redo' && requested.redo.kind === 'painted' && !!requested.design
     const band = requested.kind === 'redo' && requested.design?.band === true
     const recalculateCleanup = mode === 'cleanup'
-    const retryingGrid = mode === 'grid-retry'
+    if (legacyTilesetRun && requested.kind !== 'check') return false
     const quick = poseStage && calculatesItemPoses(requested)
-    if (quick ? p.busy || quickPosesWhy : painted ? p.busy || going || waiting || worker.type !== 'cli' || pickedWorker.why : recalculateCleanup ? cleanupWhy : band ? p.busy || bandWhy : retryingGrid ? gridRetryWhy
+    if (quick ? p.busy || quickPosesWhy : painted ? p.busy || going || waiting || worker.type !== 'cli' || pickedWorker.why : recalculateCleanup ? cleanupWhy : band ? p.busy || bandWhy
       : scriptInput === undefined ? sendWhy : p.busy || going || waiting) return false
     let startedRun = false
     const version = recalculateCleanup ? (form.kind === 'restart' ? form.inputVersion : null) : scriptInput ?? inputVersion
@@ -819,12 +813,11 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       setForm({ ...EMPTY_FORM, kind: form.kind === 'painted' ? baseKind : form.kind, count: form.count })
     }
     await once(async () => {
-      const size = retryingGrid ? gridRetry.logicalSize : logicalSize
-      const task = (size || retryingGrid) && (requested.kind === 'stage' || requested.kind === 'redo') ? { ...requested, logicalSize: size } : requested
+      const task = requested
       const fromDesign = task.kind === 'stage' || (task.kind === 'redo' && task.redo.kind === 'restart')
       const designVersion = version ?? input?.versions.at(-1)
-      if (stage.def.id === '02-pixel' && (kind === 'material' || kind === 'tileset' || kind === 'wall') && fromDesign && designVersion !== undefined) {
-        const refresh = (colors: string[]) => window.aixelStages.previewTilePalette(target, designVersion, size, colors)
+      if (stage.def.id === '02-pixel' && kind === 'wall' && fromDesign && designVersion !== undefined) {
+        const refresh = (colors: string[]) => window.aixelStages.previewTilePalette(target, designVersion, undefined, colors)
         const preview = await refresh([])
         if (!preview.ok) return p.setMessage(preview.error)
         if ('skipped' in preview) return start(boxPixel ? { ...task, wallTone } : task, designVersion)
@@ -839,7 +832,6 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     })
     return startedRun
   }
-  const retryGrid = () => gridFailure && void send(gridFailure.task, failedGridInput, 'grid-retry')
   const paletteDialog = paletteReview && <TilePaletteDialog preview={paletteReview.preview} refresh={paletteReview.refresh}
     onClose={() => setPaletteReview(null)} onRun={(additions) => {
       setPaletteReview(null)
@@ -2036,9 +2028,9 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     if (stage.kindPanel?.layered) return stopped?.state === 'failed' ? <StoppedCard run={stopped} scope={runScope(stopped)} /> : null
     if (cleanupStage) return stopped?.state === 'failed' ? <StoppedCard run={stopped} scope={runScope(stopped)} /> : null
     const card = firstRun ? (
-      <StartCard stage={stage} form={form} setForm={setForm} input={runInput} pickInput={pickInput} scope={scope} before={directionPick ?? gridPick ?? poseHint} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} sendAbove={step?.kind === 'first-run' && !(mapped && directionStage)} />
+      <StartCard stage={stage} form={form} setForm={setForm} input={runInput} pickInput={pickInput} scope={scope} before={directionPick ?? poseHint} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} sendAbove={step?.kind === 'first-run' && !(mapped && directionStage)} />
     ) : (
-      <RedoCard stage={stage} worker={worker} withAgy={!!(pickedWorker.offerBoth && pickedWorker.both && stage.def.candidates)} form={form} setForm={setForm} input={runInput} scope={scope} before={directionPick ?? gridPick ?? poseHint} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()}
+      <RedoCard stage={stage} worker={worker} withAgy={!!(pickedWorker.offerBoth && pickedWorker.both && stage.def.candidates)} form={form} setForm={setForm} input={runInput} scope={scope} before={directionPick ?? poseHint} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()}
         cardRef={p.classic && stage.def.id === MATERIAL_FINISH_STAGE ? materialRedoCard : undefined} />
     )
     // M54: a tileset joined from two materials offers 경계 다듬기 above the redo card; the AI picked there runs it.
@@ -2098,7 +2090,6 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     : cleanupReview && !cleanupReview.ai.requested ? 'AI 판단 안 함' : null
 
   if (tileWorkspaceOn && !p.classic) {
-    const nativeTileset = kind === 'tileset' && stages.some(({ def }) => def.id === MATERIAL_FINISH_STAGE)
     const tileMotion = stage.kindPanel?.tileMotion
     // W84 덮개 (가): a material made first for a cover described in words (`coverFirst.ts`).
     const coverPlan = stage.coverPlan === null ? coverPlanOf(root, assetId) : stage.coverPlan
@@ -2113,12 +2104,10 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     const failed = failedRun && failure ? {
       title: `실행 ${failedRun.number} 실패`, reason: failure.reason,
       openError: () => openErrorOccurrence(root, failedRun.runId),
-      ...(gridFailure ? { gridRetry: <>{gridRetry.node}<button type="button" className="ws-btn"
-        disabled={!!gridRetryWhy} title={gridRetryWhy ?? undefined} onClick={retryGrid}>다시 실행</button></> } : {}),
       actions: designFailed && designStage ? [
         { id: 'other-design', label: '다른 시안 고르기', run: () => p.onStage(designStage.def.id) },
         { id: 'ask-design', label: '시안 다시 요청', run: () => { openSettingsOnArrival(root, assetId, designStage.def.id); p.onStage(designStage.def.id) } }
-      ] : gridFailure ? [] : [{ id: 'rerun', label: '다시 실행', run: () => void send(), disabledWhy: sendWhy }],
+      ] : [{ id: 'rerun', label: '다시 실행', run: () => void send(), disabledWhy: sendWhy }],
       ...(designFailed && wordsSides ? { also: tileWords.tileset.lower.source === 'empty'
         ? '빈 곳 덮개 · 위 재질을 「재질」로 먼저 확정해 새 덮개 타일셋'
         : '재질 조합 · 위·아래 재질을 확정해 두 재질로 새 타일셋' } : {})
@@ -2151,7 +2140,6 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     }
     else if (waiting && !stage.def.candidates) command = { id: 'accept', label: '받기', run: () => void accept(false),
       disabledWhy: p.busy || review.reading || !result ? '결과 읽는 중' : blocks.length ? '막힌 칸을 먼저 고쳐 주세요.' : picksMissing ? '겹친 칸을 골라 주세요.' : null }
-    else if (gridFailure) command = { id: 'rerun', label: '다시 요청', run: retryGrid, disabledWhy: gridRetryWhy }
     else if (designFailed && designStage && !stage.draft && stage.state !== 'confirmed') command = { id: 'other-design', label: '다른 시안 고르기', run: () => p.onStage(designStage.def.id) }
     else if (first && (!nativeTileset || stage.def.id !== MATERIAL_FINISH_STAGE)) command = { id: 'run', label: stage.def.candidates ? '시안 받기' : '실행', disabledWhy: sendWhy,
       run: () => void (stage.restartPending ? send({ kind: 'redo', redo: { kind: 'restart', reason: null } }) : send()) }
@@ -2178,7 +2166,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     const edgeRun: EdgeRunControl | undefined = kind === 'tileset' && stage.def.candidates ? {
       going, stopping: !!run?.stopping, startedAt: run?.startedAt ?? run?.queuedAt ?? null,
       failed: failedRun && failure ? { runId: failedRun.runId, reason: failure.reason, openError: () => openErrorOccurrence(root, failedRun.runId) } : null,
-      why: p.busy ? '처리하는 중' : going || waiting ? '실행 중' : pickedWorker.why,
+      why: legacyTileset ? LEGACY_TILESET_REMAKE : p.busy ? '처리하는 중' : going || waiting ? '실행 중' : pickedWorker.why,
       worker: workerLabel(edgeWorker),
       start: async (task, seen) => {
         saveTool(pickedWorker.choice.tool)
@@ -2189,6 +2177,11 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       },
       cancel: () => void cancel()
     } : undefined
+    const remakeTileset = legacyTileset && tileWords?.kind === 'tileset' && p.onRemakeTileset
+      ? () => p.onRemakeTileset?.({
+        name: p.assetName, gameId: game?.gameId ?? null, settings: tileWords.tileset,
+        inputs: [...(stage.assetInputs ?? []), ...stages.flatMap(({ assetInputs }) => assetInputs ?? [])]
+      }) : undefined
     const tilePack = kind === 'material' || nativeTileset ? {
       worker: <RunChoiceFields pick={pickedWorker} />,
       start: async (part: string | string[] | null) => {
@@ -2205,13 +2198,14 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       }
     } : undefined
     return <><TileWorkspace nativeTileset={nativeTileset} tilePack={tilePack} materialRedoReason={stage.def.id === MATERIAL_FINISH_STAGE ? p.materialRedoReason : undefined}
-      edgeRun={edgeRun} opening={p.opening} key={stage.def.id} target={target} name={p.assetName} kind={kind} stage={stage} stages={stages}
-      bar={<>{gamePicker}{(coverPlan?.journey === 'ai-tile' || coverPlan?.journey === 'join-materials') ? <button type="button" className="ws-btn" disabled={p.busy} onClick={() => void once(async () => {
+      edgeRun={edgeRun} onRemakeTileset={remakeTileset} opening={p.opening} key={stage.def.id} target={target} name={p.assetName} kind={kind} stage={stage} stages={stages}
+      bar={<>{gamePicker}{remakeTileset ? <button type="button" className="ws-btn" onClick={remakeTileset}>
+        같은 설정으로 새 타일셋 만들기</button> : null}{(coverPlan?.journey === 'ai-tile' || coverPlan?.journey === 'join-materials') ? <button type="button" className="ws-btn" disabled={p.busy} onClick={() => void once(async () => {
         const reply = await window.aixelStageSetup.cancelTileJourney(root, assetId)
         if (reply.ok) p.onGraphChanged()
         else p.setMessage(reply.error)
       })}>타일셋 만들기 그만두기</button> : null}</>} busy={p.busy || (!!result?.tileRepair && review.reading)} going={going} waiting={waiting} result={result} next={command} failed={failed}
-      message={withGenerationNotice(tileSendError ?? stageMessage, generationNotice ?? (going ? run?.progress.referenceNotice : undefined)) ?? coverWords ?? (going || waiting ? null : stage.gridRedraw?.text ?? null)} onLibrary={p.onLibrary} onStage={p.onStage}
+      message={withGenerationNotice(tileSendError ?? stageMessage, generationNotice ?? (going ? run?.progress.referenceNotice : undefined)) ?? coverWords ?? (legacyTilesetRun ? LEGACY_TILESET_REMAKE : null) ?? (going || waiting ? null : stage.gridRedraw?.text ?? null)} onLibrary={p.onLibrary} onStage={p.onStage}
       onClassic={p.onClassic ? () => p.onClassic?.(stage.def.id) : undefined} onMakeDoorSet={p.onCreateDoorSet}
       onPick={(id) => void pickCandidate(id)} onEdit={(changed) => p.applyStage({ ok: true, stage: changed, message: null }, stage.def.id)}
       candidate={result?.tileRepair ? { view: result.tileRepair.work, onPaint: repairTile,
@@ -2248,7 +2242,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
             p.onGraphChanged()
           }} onOpen={() => p.onStage(TILESET_MOTION_STAGE)} /> : null}
         <AssetInputsCard root={root} inputs={stage.assetInputs ?? []} changes={stage.upstream} why={stage.heldWhy ?? rigBusyWhy} onChoose={choose} />
-        <TilesetRebuildCard key={assetId} target={target} updates={stages.find(({ tilesetUpdates }) => tilesetUpdates !== undefined)?.tilesetUpdates}
+        <TilesetRebuildCard key={assetId} target={target} updates={legacyTileset ? undefined : stages.find(({ tilesetUpdates }) => tilesetUpdates !== undefined)?.tilesetUpdates}
           why={stage.heldWhy ?? rigBusyWhy} onOpen={p.onStage}
           onReady={kind === 'tileset' ? ({ weights }) => {
             close()
@@ -2691,7 +2685,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
               checks.select(todo.focus.checkKey)
               rig.clearPass()
             }} /> : <TilesetRebuildCard key={assetId} target={target}
-              updates={stages.find(({ tilesetUpdates }) => tilesetUpdates !== undefined)?.tilesetUpdates}
+              updates={legacyTileset ? undefined : stages.find(({ tilesetUpdates }) => tilesetUpdates !== undefined)?.tilesetUpdates}
               why={stage.heldWhy ?? rigBusyWhy} onOpen={p.onWorkspace ?? p.onStage} />}
           {stage.def.id === EFFECT_FRAMES_STAGE && p.onWorkspace ? <button type="button" className="btn"
             onClick={() => p.onWorkspace?.(EFFECT_FRAMES_STAGE)}>프레임 작업 화면 열기</button> : null}

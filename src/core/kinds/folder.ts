@@ -8,7 +8,6 @@
  * <run folder>/
  *   in.json              KindPyRequest
  *   picture.png          item, prop: the confirmed 04 picture (body layers merged, 1×)
- *   sources/<pose>.png   poses-prepare: the AI's drawing of each pose, any size
  *   icon.png             poses-*: the confirmed 05 picture
  *   frames/<pose>.png    poses-outline, poses-check: each pose as the 06 draft has it now
  *   character.png        poses-check, item (madeFor): the character's confirmed picture, for the size check
@@ -16,7 +15,6 @@
  *     result.json        KindPyResult (written last)
  *     checks.json        StageCheck[], or {checks, skipped} when a check was skipped
  *     review/*.png       review pictures named in KindPyResult.review
- *     frames/<pose>.png  poses-prepare: each pose converted to the item's cells and palette
  *     proposals.json     poses-outline: Proposal[] (src/shared/stages.ts), one outline cleanup per pose
  * ```
  */
@@ -27,11 +25,10 @@ import type { WeaponPose } from '../../shared/kinds'
  * - `item`: ports `tools/make/item.py` without Aseprite. Checks, review sheets and `item.json` for the given grip.
  * - `prop`: ports `prop.py`. Default placement for missing values, suggested collision, light point, checks,
  *   tile-grid review sheets and `prop.json`.
- * - `poses-prepare`: ports `poses.py --prepare`. Converts `sources/<pose>.png` to the item's cells and palette.
  * - `poses-outline`: ports `poses.py --pose P --outline`. Outline cleanup as a proposal, never applied by Python.
  * - `poses-check`: ports the export half of `poses.py`. Pose checks and `item.json` with `poseSet`.
  */
-export type KindPyMode = 'item' | 'prop' | 'poses-prepare' | 'poses-outline' | 'poses-check'
+export type KindPyMode = 'item' | 'prop' | 'poses-outline' | 'poses-check'
 
 /** game-workbench `spec.json` fields the ported code reads. `char` is the file stem it writes (`item`, `prop`). */
 export interface KindPySpec {
@@ -98,8 +95,6 @@ export interface KindPyResult {
   } | null
   /** prop: the box from the lowest three opaque rows (`prop_preview.suggested_collision`), never applied by Python. */
   suggestedCollision?: { x: number; y: number; width: number; height: number } | null
-  /** poses-prepare: converted pose pictures under `out/`, by pose. */
-  frames?: Partial<Record<WeaponPose, string>>
   /** Review pictures under `out/` with the label the screen shows (`4배 · 어두운 바탕 · 기준점과 영역`). */
   review: { file: string; label: string }[]
   /** Set when the mode could not finish; same fields as `python/stage.py` failure.json. */

@@ -1,11 +1,18 @@
 import { useEffect, useState } from 'react'
-import type { AssetInputChoice, AssetOutputChoice } from '../../shared/assetInputs'
+import type { AssetInputChoice, AssetInputView, AssetOutputChoice } from '../../shared/assetInputs'
 import { gameLabel, type StageDefaults } from '../../shared/stages'
-import { BOX_WALL_VARIANTS, BOX_WALL_MATERIAL_SLOT, DOOR_LEAF_SLOT, DOOR_WALL_SLOT, defaultTopWallCapHeight, tileKindSettingsProblem, type TileKind, type TileKindSettings, type TileView, type TopWallShape } from '../../shared/tileKinds'
+import { BOX_WALL_VARIANTS, BOX_WALL_MATERIAL_SLOT, DOOR_LEAF_SLOT, DOOR_WALL_SLOT, defaultTopWallCapHeight, tileKindSettingsProblem, type TileKind, type TileKindSettings, type TileView, type TilesetSettings, type TopWallShape } from '../../shared/tileKinds'
 
 export const VIEWS: Record<TileView, string> = { side: '옆모습', 'top-down': '탑다운', quarter: '쿼터뷰' }
 
 export const tileKind = (value: string): value is TileKind => value === 'material' || value === 'tileset' || value === 'wall' || value === 'door'
+
+export interface TilesetRemake {
+  name: string
+  gameId: string | null
+  settings: TilesetSettings
+  inputs: AssetInputView[]
+}
 
 export interface TileForm {
   size: string
@@ -13,6 +20,7 @@ export interface TileForm {
   repeat: 'horizontal' | 'vertical' | 'both'
   variants: number
   layout: 16 | 47
+  quarterSides?: TilesetSettings['quarterSides']
   upper: string
   lower: string
   lowerMode?: 'material' | 'empty'
@@ -136,7 +144,7 @@ export function buildTile(kind: TileKind, form: TileForm, profile: StageDefaults
   const settings: TileKindSettings = kind === 'door' ? { kind, door: door() } : kind === 'material'
     ? { kind, material: { tileSize, view, repeat: form.repeat, variants: form.variants } }
     : kind === 'tileset'
-      ? { kind, tileset: { tileSize, view, layout: layoutOf(form, view), upper: choice('upper'), lower: lowerModeOf(form, view) === 'empty' ? { source: 'empty' } : choice('lower'), ...(form.motion && lowerModeOf(form, view) !== 'empty' && { motion: 'scroll' as const }) } }
+      ? { kind, tileset: { tileSize, view, layout: layoutOf(form, view), upper: choice('upper'), lower: lowerModeOf(form, view) === 'empty' ? { source: 'empty' } : choice('lower'), ...(form.motion && lowerModeOf(form, view) !== 'empty' && { motion: 'scroll' as const }), ...(view === 'quarter' && form.quarterSides && { quarterSides: form.quarterSides }) } }
       : { kind, wall: { tileSize, actor: form.actor || null, ...wallFields() } }
   const wallWhy = kind === 'wall' && wallView(profile, form) === 'side' ? '벽 세트에는 옆모습이 없습니다.'
     : kind === 'door' && wallView(profile, form) === 'side' ? '문틀 벌에는 옆모습이 없습니다.' : null

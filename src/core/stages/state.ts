@@ -318,6 +318,7 @@ async function candidateView(asset: AssetHandle, candidate: CandidateRecord): Pr
 }
 
 export interface CandidateInput {
+  directMaterial?: true
   file?: string
   bytes?: Uint8Array
   runId?: string | null
@@ -354,6 +355,7 @@ export async function appendCandidates(ctx: StageContext, inputs: CandidateInput
       // Cleanup can remove old designs, so the next number follows the highest one left, not the count.
       id: randomUUID(), number: Math.max(0, ...candidates.map(({ number }) => number)) + added.length + 1, runId: input.runId ?? null,
       tool: input.tool ?? 'human', fromCandidate: input.fromCandidate ?? null, ...(input.band && { band: true as const }), note: input.note ?? null,
+      ...(input.directMaterial && { directMaterial: true as const }),
       ...(input.tileJoinCorrections && { tileJoinCorrections: input.tileJoinCorrections }),
       ...(input.tileJoinBefore && { tileJoinBeforeBlob: (await ctx.asset.blobs.put(input.tileJoinBefore, 'png')).hash }),
       ...(input.materials && { materials: Object.fromEntries(await Promise.all(Object.entries(input.materials)
@@ -1300,8 +1302,7 @@ export async function listStagesFromAsset(target: Pick<StageTarget, 'root' | 'as
   const tileset = tile?.kind === 'tileset' && tile.tileset ? { on: tile.tileset.motion === 'scroll', why: tileMotionSettingsProblem(tile.tileset) } : null
   return { graph: { ...graph, ...(supportsOutline(asset.meta) && { outline: asset.meta.outline ?? await drawnOutlineRule({ ...asset, meta: { ...asset.meta, finish: undefined } }) !== null, finish: await assetFinishView(asset) }), directionSetsToAdd: sets, directionSetsBlocked: blocked, mannequinAddable: mannequinProblem(asset.meta) === null,
     mannequinNeedsBody: !assetBodyPlan(asset.meta), partRigAddable: partRigProblem(asset.meta) === null,
-    aiJoints: asset.meta.partRig === 'custom' && !asset.meta.mannequin, ...(partsBody ? { partsBody } : {}), ...(tileset && { tileMotion: tileset }),
-    ...(tile?.kind === 'material' && tile.material && !asset.meta.nativeTiles && { materialSwatch: tile.material.tileSize * 2 }) }, stages }
+    aiJoints: asset.meta.partRig === 'custom' && !asset.meta.mannequin, ...(partsBody ? { partsBody } : {}), ...(tileset && { tileMotion: tileset }) }, stages }
 }
 
 export function confirmNote(view: Pick<StageView, 'confirmReason'>, note?: ConfirmNote | null): ConfirmNote | undefined {
