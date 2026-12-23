@@ -34,16 +34,6 @@ function picture(size: number) {
   return encodePng(image)
 }
 
-/** A stone tile whose left and right, top and bottom edges join. */
-function brick(size: number) {
-  const image = blankImage(size, size)
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    const edge = Math.min(x, y, size - 1 - x, size - 1 - y) < 2
-    setPixel(image, x, y, edge ? '#606060' : y < 6 ? '#a0a0a0' : '#808080')
-  }
-  return encodePng(image)
-}
-
 async function start(page: Page, request: RunStartRequest) {
   const started = await page.evaluate((request) => window.aixelRuns.startRun(request), request)
   if (!started.ok) throw new Error(started.error)
@@ -413,7 +403,7 @@ test('아이템 시안에서 명시적인 그림 생성 필터만 짧은 실패 
   }
 })
 
-test('재질 격자 실패는 까닭을 보이고, 옛 견본 크기 요청은 거절하며, 한 칸 크기 시안으로 다시 실행한다', async () => {
+test('재질 격자 실패 옆에서 그림 칸 크기를 고쳐 다시 실행한다', async () => {
   test.skip(!pythonPath, '재질 격자에 Python이 필요합니다.')
   const fixture = await prepareTaskFixture('재질 격자')
   let app: ElectronApplication | undefined
@@ -424,26 +414,25 @@ test('재질 격자 실패는 까닭을 보이고, 옛 견본 크기 요청은 �
     const target = { root, assetId: asset.meta.assetId, stageId: '02-pixel' }
     const design = { ...target, stageId: '01-design' }
     for (const size of [32, 16]) {
-      const [candidate] = await appendDesignCandidates(design, [{ bytes: brick(size) }])
+      const [candidate] = await appendDesignCandidates(design, [{ bytes: picture(size) }])
       await confirmStage(design, (await pickCandidate(design, candidate.id)).draft!.documentHash)
     }
     app = await launchTaskApp(fixture.userData, root, {}, { agyDraw: false })
     const page = await openPage(app)
-    const pixel: RunStartRequest = { target, worker: { type: 'app', job: 'script', name: '픽셀' }, seenDraftHash: null, inputVersion: 1, task: { kind: 'stage' } }
-    // The swatch size is no longer chosen on the run: a request from an older window is refused.
-    await expect(start(page, { ...pixel, task: { kind: 'stage', logicalSize: { width: 64, height: 64 } } }))
-      .rejects.toThrow('에셋을 만들 때 정한 재질 칸 크기를 사용합니다.')
-    const run = await start(page, pixel)
-    await expect.poll(() => state(page, run)).toMatchObject({ state: 'failed' })
+    const run = await start(page, { target, worker: { type: 'app', job: 'script', name: '픽셀' }, seenDraftHash: null, inputVersion: 1,
+      task: { kind: 'stage', logicalSize: { width: 64, height: 64 } } })
+    await expect.poll(() => state(page, run)).toMatchObject({ state: 'failed', failure: { code: 'grid-size' } })
     await button(page, '청색 타일').click()
     if (!(await currentStage(page).innerText()).includes('픽셀')) await showStage(page, /^픽셀/)
-    await expect(page.locator('.ws-state')).toHaveText('결과 없음 · 마지막 실행 실패')
-    await expect(page.getByText(/직접 그린 재질은 16×16 PNG가 필요합니다/).first()).toBeVisible()
-    await button(page, '실행').click()
+    await expect(page.locator('.ws-state')).toHaveText('실행 실패')
+    const failure = page.getByRole('alert').filter({ hasText: '실행' })
+    await expect(failure).toContainText('그림 칸 크기')
+    await failure.getByRole('button', { name: /재질 견본 32×32/ }).click()
+    await failure.getByRole('button', { name: '다시 실행' }).click()
     const latest = () => page.evaluate(({ root, assetId, stageId }) => window.aixelRuns.assetRuns(root, assetId)
       .then((runs) => runs.find((run) => run.target.stageId === stageId)), target)
     await expect.poll(latest, { timeout: 15_000 }).toMatchObject({
-      state: 'done', inputs: [{ stageId: design.stageId, version: 2 }]
+      state: 'done', task: { logicalSize: { width: 32, height: 32 } }, inputs: [{ stageId: design.stageId, version: 1 }]
     })
   } finally {
     await app?.close()
