@@ -410,7 +410,7 @@ export async function completePlannedCli(
   }, live?.signal ?? new AbortController().signal)
   guard()
   if (prepared.aiDraft?.from !== 'document') throw new Error('그림을 넣을 동작 작업본을 찾을 수 없습니다.')
-  const placed = await placePlannedResult(prepared.asset, prepared.aiDraft.document, result, run.send, wideOf(prepared.settings))
+  const placed = await placePlannedResult(prepared.asset, prepared.aiDraft.document, result, run.send, wideOf(prepared.settings), !pose)
   if (run.fill && run.fill.sheetHash !== result.picture.hash) throw new Error('저장한 시트가 바뀌어 채우지 못했습니다. 기존 컷은 그대로 둡니다.')
   const floorWarnings: string[] = []
   if (run.fill) {

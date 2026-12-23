@@ -498,6 +498,10 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
       const runId = `w154-${runs}`
       const result = await completeMotionCli(prepared, folder, '', () => {}, undefined, runId, pixels)
       await acceptMotion(prepared, result!, runId)
+      const dir = join((await openAsset(lib, assetId)).dir, 'runs', runId)
+      await cp(folder, join(dir, 'work'), { recursive: true })
+      await writeFile(join(dir, 'prepared.json'), JSON.stringify(serializeMotionRun(prepared)))
+      await writeFile(join(dir, 'run.json'), JSON.stringify({ view: { target: prepared.target, runId, state: 'done', decision: 'accepted' } }))
     }
     const area = async (cut: number) => {
       const { document } = await stage.readDraft()

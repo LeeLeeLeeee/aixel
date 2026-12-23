@@ -482,17 +482,17 @@ export const cutPictureChecks = (image: Rgba, cut: AiPlanCut, palette: readonly 
 const SLIDE = 2
 
 /**
- * What the shared pixel step said of a cut, as the cut's checks (missing, joined, clipped and size stop confirming).
+ * What the shared pixel step said of a cut. A model motion gets its size check from the drawn pose comparison.
  * `wide`: the `AiMotionPlan.wide` that would hold every cut of the sheet.
  */
-export function resultChecks(cut: PicturePixelsResult['cuts'][number], wide?: number): PlanCheck[] {
+export function resultChecks(cut: PicturePixelsResult['cuts'][number], wide?: number, legacySize = true): PlanCheck[] {
   const out: PlanCheck[] = []
   const add = (level: PlanCheck['level'], text: string): void => { out.push({ cutId: cut.cutId, level, text }) }
   if (!cut.drawn) add('block', PLAN_RESULT_TEXT.missing)
   if (cut.joined) add('block', PLAN_RESULT_TEXT.joined)
   else if (cut.clipped > 0 && cut.over) out.push({ cutId: cut.cutId, level: 'block', text: PLAN_RESULT_TEXT.over(cut.over), ...(wide && !cut.over[1] && { wide }) })
   else if (cut.clipped > 0) add('block', PLAN_RESULT_TEXT.clipped(cut.clipped))
-  if (cut.sizeOff) add('block', PLAN_RESULT_TEXT.size)
+  if (legacySize && cut.sizeOff) add('block', PLAN_RESULT_TEXT.size)
   if (Math.abs(cut.pulled ?? 0) > SLIDE) out.push({ cutId: cut.cutId, level: 'note', text: PLAN_RESULT_TEXT.pulled(Math.abs(cut.pulled!)), ...(wide && { wide }) })
   if (cut.touches) add('note', PLAN_RESULT_TEXT.touches)
   if (cut.belowFloor) add('note', PLAN_RESULT_TEXT.below(cut.belowFloor))
@@ -602,7 +602,7 @@ export async function planChecks(asset: AssetHandle, stage: StageStore<PixelDocu
  * of a redraw). A cut the step left out (`drawn: false`: an empty cell, a failed touch-up) keeps the picture it had, or
  * stays empty under its own id; nothing moves up into its place. `drawn`: the cuts that got a new picture.
  */
-export async function placePlannedResult(asset: AssetHandle, base: PixelDocument, result: PicturePixelsResult, send: readonly string[], wide = 0): Promise<{ document: PixelDocument; checks: PlanCheckFile; drawn: string[] }> {
+export async function placePlannedResult(asset: AssetHandle, base: PixelDocument, result: PicturePixelsResult, send: readonly string[], wide = 0, legacySize = true): Promise<{ document: PixelDocument; checks: PlanCheckFile; drawn: string[] }> {
   const document = structuredClone(base)
   const layer = document.layers.find((item) => item.kind === 'pixel' && item.visible)
   if (!layer || layer.kind !== 'pixel') throw new Error('그림을 넣을 보이는 픽셀 레이어가 없습니다.')
@@ -617,7 +617,7 @@ export async function placePlannedResult(asset: AssetHandle, base: PixelDocument
     if (!cut) throw new Error('공통 처리 결과에 보낸 컷이 빠졌습니다.')
     if (!cut.drawn || !cut.result) {
       const kept = celKey(document, cutId) !== null
-      const items = resultChecks(cut, asked)
+      const items = resultChecks(cut, asked, legacySize)
       checks[cutId] = { image: celKey(document, cutId), items: kept ? [{ cutId, level: 'note', text: PLAN_RESULT_TEXT.kept }, ...items.filter(({ text }) => text !== PLAN_RESULT_TEXT.missing)] : items,
         ...(cut.clipped > 0 && { unfit: { sheet: result.picture.hash, ...(!cut.over?.[1] && { width: document.width }) } }) }
       continue
@@ -629,7 +629,7 @@ export async function placePlannedResult(asset: AssetHandle, base: PixelDocument
     if (!full && (image.width > document.width || image.height > document.height)) throw new Error(`${cutId} 컷의 결과가 캔버스보다 큽니다.`)
     layer.cels[cutId] = { image: await asset.blobs.put(bytes, 'png'), x: full ? 0 : cut.x ?? 0, y: full ? 0 : cut.y ?? 0, z: 0 }
     drawn.push(cutId)
-    checks[cutId] = { image: celKey(document, cutId), items: resultChecks(cut, asked), ...(cut.footY !== undefined && { footY: cut.footY, feet: cut.feet }), ...(cut.pulled && { pulled: cut.pulled }) }
+    checks[cutId] = { image: celKey(document, cutId), items: resultChecks(cut, asked, legacySize), ...(cut.footY !== undefined && { footY: cut.footY, feet: cut.feet }), ...(cut.pulled && { pulled: cut.pulled }) }
   }
   return { document, checks, drawn }
 }
