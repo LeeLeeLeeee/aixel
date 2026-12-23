@@ -8,7 +8,7 @@ import wallRules from '../../resources/rules/wallRules.json'
 import { sha256 } from '../../src/core/hash'
 import { exportTileFiles, wallJson } from '../../src/core/kinds/tileExport'
 import { tileEditableMask, tileMortarCells } from '../../src/core/kinds/tileProtection'
-import { tilesetReferencePng, topWallReferencePng, wallReferencePngs } from '../../src/core/kinds/tileReferences'
+import { pieceWallGuide, tilesetReferencePng, wallReferencePngs } from '../../src/core/kinds/tileReferences'
 import { materialFinishOf, prepareTileRun, runTileMode, tileStageSpec } from '../../src/core/kinds/tileRun'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
@@ -67,25 +67,21 @@ describe('참조 그림', () => {
   })
 })
 
-it.each([1, 2] as const)('위에서 본 %s칸 제작 틀에 방향을 표시하고 모서리 칸을 채웁니다', (frontHeight) => {
+it.each([1, 2] as const)('위에서 본 %s칸 조각 틀의 윗면과 앞면을 1배로 칠합니다', (frontHeight) => {
   const wall = { view: 'top-down', tileSize: 32, frontHeight, actor: null } as const
   const { width, height, boxes } = wallSlots(wall)
-  const scale = Math.floor(1024 / Math.max(width, height))
-  const picture = decodePng(topWallReferencePng(wall))
-  const color = (piece: number, x: number, y: number) => pixelAt(picture, (boxes[piece][0] + x) * scale, (boxes[piece][1] + y) * scale)
+  const picture = pieceWallGuide(wall)
+  expect([picture.width, picture.height]).toEqual([width, height])
+  const color = (piece: number, x: number, y: number) => pixelAt(picture, boxes[piece][0] + x, boxes[piece][1] + y)
   const rise = (frontHeight - 1) * 32
-  expect([color(0, 13, rise + 17), color(1, 13, rise + 15), color(2, 17, rise + 13)])
-    .toEqual(['#d4d4d4', '#d4d4d4', '#d4d4d4'])
-  expect([color(0, 13, rise + 15), color(1, 13, rise + 17), color(2, 19, rise + 13)])
-    .not.toContain('#d4d4d4')
   const logical = blankImage(width, height)
   for (const i of [3, 4, 5, 6]) {
     const [px, py] = boxes[i]
     const raised = i === 3 || i === 5
     for (let y = 0; y < 32 + rise; y++) {
-      const expected = raised && y >= 12 ? '#606060' : !raised && y < rise ? '#fa00fa' : '#a0a0a0'
+      const expected = raised && y >= 12 ? '#606060' : !raised && y < rise ? null : '#a0a0a0'
       expect(Array.from({ length: 32 }, (_, x) => color(i, x, y))).toEqual(Array(32).fill(expected))
-      if (expected !== '#fa00fa') for (let x = 0; x < 32; x++) setPixel(logical, px + x, py + y, expected)
+      if (expected) for (let x = 0; x < 32; x++) setPixel(logical, px + x, py + y, expected)
     }
   }
   const editable = tileEditableMask({ kind: 'wall', wall }, logical, undefined, [])

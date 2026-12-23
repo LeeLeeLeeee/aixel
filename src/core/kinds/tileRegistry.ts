@@ -129,8 +129,7 @@ export interface CandidateInputs {
  * Which 01 candidate PNGs are taken (3-4절). Now every candidate needs a fully transparent pixel; that stays for drawn
  * candidates of kinds placed on a transparent canvas. Candidates from a design input (`tool: 'asset'`) and those of
  * materials, tilesets and wall sets need only one pixel with alpha 128 or more, and are kept as they are: 02 splits
- * opaque at 128. A wall set is drawn on opaque #FA00FA as in game-workbench (01-wall.md); its 02 (`kinds_wall.normalize`)
- * takes the flat background out.
+ * opaque at 128.
  */
 export type CandidateAlphaRule = 'transparent-background' | 'some-opaque'
 

@@ -16,7 +16,7 @@ import { STAGE_SETUP_IPC } from '../../src/shared/stageSetup'
 import { button, lnFixture } from './w74LnFixture'
 import { currentStage, openStage } from './w82Tabs'
 import { requirePrereqs } from './prereqs'
-import { openPart, pickIn } from './newAsset'
+import { inPanel, openPart, pickIn } from './newAsset'
 
 requirePrereqs('python')
 
@@ -136,6 +136,14 @@ test('11. 벽 세트와 문틀 벌로 방 입구 만들기', async ({}, testInfo
           await openPart(page, 'floor')
           await floor.selectOption({ label: `돌바닥 ${camera}` })
           await openPart(page, 'wall')
+          // W185: a larger material is drawn again on the wall's grid, so how it would look scaled down is not judged.
+          await expect(page.getByText('이 재질은 64칸입니다.')).toBeVisible()
+          await expect(inPanel(page, '8칸 벽에 맞게 새로 그리기')).toBeEnabled()
+          await expect(warning).toHaveCount(0)
+          await openPart(page, 'tile')
+          await size.getByRole('button', { name: '게임 기본 16px', exact: true }).click()
+          await openPart(page, 'wall')
+          await material.selectOption({ label: `돌벽 ${camera} · 1판` })
           await expect(warning).toBeVisible()
           await expect(redo).toBeEnabled()
           await shot('00-scaled-material')
@@ -149,12 +157,11 @@ test('11. 벽 세트와 문틀 벌로 방 입구 만들기', async ({}, testInfo
           await shot('00-material-redo')
           await button(page, '라이브러리').click()
           await openPart(page, 'wall')
-          await expect(material.locator('option:checked')).toHaveText('축소할 때 촘촘한 벽 · 1판')
+          await expect(material.locator('option:checked')).toHaveText(`돌벽 ${camera} · 1판`)
           await openPart(page, 'floor')
           await expect(floor.locator('option:checked')).toHaveText(`돌바닥 ${camera}`)
           await openPart(page, 'tile')
-          await expect(page.getByText('한 칸 8×8px')).toBeVisible()
-          await size.getByRole('button', { name: '게임 기본 16px', exact: true }).click()
+          await expect(page.getByText('한 칸 16×16px')).toBeVisible()
           await openPart(page, 'wall')
           await material.selectOption({ label: `굵은 돌벽 ${camera} · 1판` })
           const materialBox = await material.boundingBox()

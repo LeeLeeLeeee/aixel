@@ -115,3 +115,4 @@
 .ws-bar-tools:has(.tw-finish-bar) { overflow-x:auto; scrollbar-width:none; }
 .ws-bar-tools:has(.tw-finish-bar) > .tw-bar { flex-wrap:nowrap; }
 .ws-bar-tools:has(.tw-finish-bar) .tw-region { flex-wrap:nowrap; }
+.ws-next[data-command="grid-redraw"] { width:auto; min-width:150px; padding:0 16px; }

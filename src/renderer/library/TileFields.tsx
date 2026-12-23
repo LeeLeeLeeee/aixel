@@ -29,6 +29,8 @@ export interface TileForm {
   /** W95 box wall: its material in words, or a material asset (every variant of its confirmed version). */
   wallWords: string
   wallAsset: AssetOutputChoice | null
+  /** W185: a larger material the wall is drawn again from; `wallWords` says it. */
+  wallReference?: AssetOutputChoice | null
   /** W95 box wall: the floor asset under its sample rooms (a top-down material or tileset), or ''. */
   floor: string
   /** M41: 「움직임: 흐르는 물」 adds 06 움직임 after 05 (tilesets only). */
@@ -37,6 +39,7 @@ export interface TileForm {
   doorWall?: AssetOutputChoice | null
   doorLeaf?: AssetOutputChoice | null
   doorLeafWords?: string
+  doorLeafReference?: AssetOutputChoice | null
   locked?: boolean
   exitSet?: string
 }
@@ -63,6 +66,9 @@ export function doorWallChoices(outputs: readonly AssetOutputChoice[], profile: 
 }
 /** 확정된 재질. 상자 안 벽과 문짝은 한 칸 크기가 달라도 받습니다(W95). */
 export const confirmedMaterials = (outputs: readonly AssetOutputChoice[]): AssetOutputChoice[] => outputs.filter(({ kind, output, version }) => kind === 'material' && version && output?.shape === 'picture')
+/** 벽이나 문짝 칸보다 큰 재질의 한 칸 크기. 줄이지 않고 그 칸에 새로 그립니다(W185). */
+export const oversizedCell = (row: AssetOutputChoice | null | undefined, size: number): number | null =>
+  row?.output?.shape === 'picture' && row.output.width > size ? row.output.width : null
 /** 타일셋에 놓을 수 있는 재질과, 크기가 다르거나 확정하지 않아 놓을 수 없는 재질. */
 export function tilesetMaterials(outputs: readonly AssetOutputChoice[], size: number): { usable: AssetOutputChoice[]; unavailable: AssetOutputChoice[] } {
   const materials = outputs.filter(({ kind }) => kind === 'material')
@@ -83,6 +89,7 @@ export function buildTile(kind: TileKind, form: TileForm, profile: StageDefaults
   const palette = new Set(paletteColors ?? [])
   let inputWhy: string | null = null
   let prerequisite: string | null = null
+  let reference: AssetOutputChoice['version'] = null
   const choice = (side: 'upper' | 'lower') => {
     const found = form[`${side}Asset`]
     if (!found) return { source: 'words' as const, description: form[side].trim(), ...(side === 'lower' && { opaque: true as const }) }
@@ -99,9 +106,11 @@ export function buildTile(kind: TileKind, form: TileForm, profile: StageDefaults
     const quarter = wallView(profile, form) === 'quarter'
     if (quarter && form.shape !== 'box') return { view: 'quarter' as const, height: form.height, layout: form.walls }
     if (form.shape !== 'box') return { view: 'top-down' as const, frontHeight: form.frontHeight, capHeight: form.capHeight === '' ? defaultTopWallCapHeight(tileSize) : Number(form.capHeight) }
-    const found = form.wallAsset
+    const found = form.wallAsset, large = oversizedCell(found, tileSize)
+    if (!found) reference = form.wallReference?.version ?? null
     if (!found && !form.wallWords.trim()) prerequisite = '재질 선택 또는 설명 필요'
     if (found && !found.version) inputWhy = '마무리를 확정한 재질 선택 필요'
+    else if (large) inputWhy = `${large}칸 재질 · ${tileSize}칸 벽에 맞게 새로 그리기`
     else if (found?.version) inputs.push({ slot: BOX_WALL_MATERIAL_SLOT, assetId: found.assetId, version: found.version })
     return { view: quarter ? 'quarter' as const : 'top-down' as const, shape: 'box' as const, ...(quarter && { variants: form.wallVariants }), floor: form.floor || null,
       material: found ? { source: 'asset' as const, assetId: found.assetId } : { source: 'words' as const, description: form.wallWords.trim() } }
@@ -110,14 +119,17 @@ export function buildTile(kind: TileKind, form: TileForm, profile: StageDefaults
     const wall = form.doorWall ?? null
     const leaf = form.doorLeaf ?? null
     const leafWords = form.doorLeafWords?.trim()
+    const cell = wall?.boxWall?.tileSize ?? tileSize, large = oversizedCell(leaf, cell)
+    if (!leaf) reference = form.doorLeafReference?.version ?? null
     if (!wall?.version) prerequisite = '벽 세트 선택 필요'
     else if (!leaf?.version && !leafWords) prerequisite = '문짝 재질 선택 또는 설명 필요'
+    else if (large) inputWhy = `${large}칸 재질 · ${cell}칸 문짝에 맞게 새로 그리기`
     else if (!doorWallFits(wall, profile, wallView(profile, form))) inputWhy = '시점이 다른 벽 세트 · 다시 고르기'
     else {
       inputs.push({ slot: DOOR_WALL_SLOT, assetId: wall.assetId, version: wall.version })
       if (leaf?.version) inputs.push({ slot: DOOR_LEAF_SLOT, assetId: leaf.assetId, version: leaf.version })
     }
-    return { view: wallView(profile, form) === 'quarter' ? 'quarter' as const : 'top-down' as const, tileSize: wall?.boxWall?.tileSize ?? tileSize, wall: wall?.assetId ?? '', leaf: leaf?.assetId ?? '',
+    return { view: wallView(profile, form) === 'quarter' ? 'quarter' as const : 'top-down' as const, tileSize: cell, wall: wall?.assetId ?? '', leaf: leaf?.assetId ?? '',
       ...(!leaf && leafWords && { leafWords }),
       states: form.locked ? ['closed' as const, 'open' as const, 'locked' as const] : ['closed' as const, 'open' as const], exitSet: (form.exitSet ?? '').trim() }
   }
@@ -129,7 +141,7 @@ export function buildTile(kind: TileKind, form: TileForm, profile: StageDefaults
   const wallWhy = kind === 'wall' && wallView(profile, form) === 'side' ? '벽 세트에는 옆모습이 없습니다.'
     : kind === 'door' && wallView(profile, form) === 'side' ? '문틀 벌에는 옆모습이 없습니다.' : null
   const why = wallWhy ?? prerequisite ?? tileKindSettingsProblem(settings) ?? inputWhy ?? (palette.size > 64 ? `재질 포함 ${palette.size}색 · 최대 64색` : null)
-  return { settings, why, inputs }
+  return { settings, why, inputs, reference }
 }
 
 /** W85: whose material a choice is, as the list shows it: the game's name and the material's view. */

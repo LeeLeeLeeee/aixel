@@ -373,6 +373,7 @@ def plain(value):
 
 
 def tile_design_fit(image, spec, run_dir):
+    # A wall set gets here only when it was confirmed before W185 (wallGrid.ts): its pixels must not change.
     import tile_fit
 
     kind = TILE_FITS[spec["fit"]]

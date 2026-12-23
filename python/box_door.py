@@ -135,6 +135,7 @@ def leaf_sample(leaf, size, *, tone=True):
         rgb = np.tile(rgb, (-(-rows // rgb.shape[0]), 1, 1))
     top = wall.whole((rgb.shape[0] - rows) / 2)
     rgb = rgb[top:top + rows]
+    # Only a door confirmed before W185 gets here with a larger leaf (wallGrid.ts): its pixels must not change.
     if rgb.shape[1] > size:
         rgb = np.asarray(Image.fromarray(rgb).resize((size, size), Image.Resampling.BOX))
     sample = rgb[:, np.arange(size) % rgb.shape[1]].astype(float)

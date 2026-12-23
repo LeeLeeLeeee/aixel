@@ -5,8 +5,9 @@
  */
 
 import rules from '../../../resources/rules/tilesetRules.json'
-import { TOP_WALL_ORIGINALS, topWallFace, topWallHasFront, wallPieceHeight, tilesetCanvas, tilesetIslandCanvas, tilesetTileSize, wallSlots, type FrontWallSettings, type TilesetSettings, type WallSettings } from '../../shared/tileKinds'
-import { blankImage, encodePng, type Rgba } from '../png'
+import wallRules from '../../../resources/rules/wallRules.json'
+import { isFrontWall, TOP_WALL_ORIGINALS, topWallFace, wallPieceHeight, tilesetCanvas, tilesetIslandCanvas, tilesetTileSize, wallSlots, type BoxWallSettings, type TilesetSettings, type WallSettings } from '../../shared/tileKinds'
+import { blankImage, decodePng, encodePng, type Rgba } from '../png'
 import type { TileEdgeRun } from '../../shared/tileEdgeAsk'
 import { edgeAllowedBand, edgePiecePixels, edgeShape, edgeSidePixels } from '../../shared/tileEdgeShape'
 
@@ -622,56 +623,28 @@ export function wallReferencePngs(wall: Extract<WallSettings, { view: 'quarter' 
   return { frame: encodePng(magnify(frame, scale)), room: encodePng(magnify(room, scale)) }
 }
 
-type TopWallSettings = FrontWallSettings
-
-export function topWallReferencePng(wall: TopWallSettings): Buffer {
+/** W185: the piece frame at 1×, clear outside the pieces. The grays name the faces. */
+export function pieceWallGuide(wall: Exclude<WallSettings, BoxWallSettings>): Rgba {
   const { width, height, boxes } = wallSlots(wall)
-  const image = blankImage(width, height)
-  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) set(image, x, y, [250, 0, 250])
-  for (const [i, [left, top]] of boxes.entries()) {
-    const role = TOP_WALL_ORIGINALS[i]
-    const size = wall.tileSize
-    const height = wallPieceHeight(wall)
-    for (let y = 0; y < height; y++) for (let x = 0; x < size; x++) {
-      const face = topWallFace(wall, role, y)
-      if (!face) continue
+  const guide = blankImage(width, height)
+  if (isFrontWall(wall)) {
+    for (const [i, [left, top]] of boxes.entries()) for (let y = 0; y < wallPieceHeight(wall); y++) {
+      const face = topWallFace(wall, TOP_WALL_ORIGINALS[i], y)
       const shade = face === 2 ? 96 : 160
-      set(image, left + x, top + y, [shade, shade, shade])
+      if (face) for (let x = 0; x < wall.tileSize; x++) set(guide, left + x, top + y, [shade, shade, shade])
     }
-    // Straight pieces share a rectangular outline. The arrow points toward the room floor.
-    if (role === 'top' || role === 'bottom' || role === 'left') {
-      const cx = Math.floor(size / 2), cy = height - Math.ceil(size / 2)
-      const step = Math.max(1, Math.floor(size / 8))
-      const dx = role === 'left' ? 1 : 0, dy = role === 'top' ? 1 : role === 'bottom' ? -1 : 0
-      for (let i = -step; i <= step; i++) {
-        set(image, left + cx + i * dx, top + cy + i * dy, [212, 212, 212])
-      }
-      for (const sign of [-1, 1]) for (let i = 1; i <= step; i++) {
-        set(image, left + cx + (step - i) * dx + sign * i * dy,
-          top + cy + (step - i) * dy + sign * i * dx, [212, 212, 212])
-      }
-    }
+    return guide
   }
-  return encodePng(magnify(image, Math.max(1, Math.floor(1024 / Math.max(width, height)))))
+  const frame = decodePng(wallReferencePngs(wall).frame)
+  const scale = frame.width / width
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const from = (y * scale * frame.width + x * scale) * 4
+    const [r, g, b] = frame.data.subarray(from, from + 3)
+    if (r === g) set(guide, x, y, [r, g, b])
+  }
+  return guide
 }
 
-export function topWallDesignGuide(wall: TopWallSettings): string {
-  const labels: Readonly<Record<string, string>> = {
-    top: '위쪽', bottom: '아래쪽', left: '왼쪽', right: '오른쪽', outer: '바깥', inner: '안쪽'
-  }
-  const pieces = TOP_WALL_ORIGINALS.map((role, i) => {
-    const parts = role.split('-')
-    const name = parts.map((part) => labels[part]).join(' ') + (parts.length === 1 ? ' 직선' : ' 모서리')
-    const faces = topWallHasFront(role) ? '밝은 윗면과 그 아래의 앞면' : '한 칸의 윗면'
-    return `${i + 1}. ${name} · ${faces}`
-  })
-  return [
-    '위에서 본 게임의 벽 세트 시안 한 장을 그립니다.',
-    `참조 틀과 같은 비율로 두 줄에 벽 조각 ${pieces.length}장을 왼쪽부터 그립니다. 한 줄에 최대 ${Math.ceil(pieces.length / 2)}장입니다.`,
-    `조각 자리는 가로 ${wall.tileSize}px × 세로 ${wallPieceHeight(wall)}px입니다. 조각을 자리 아래 끝에 맞춥니다.`,
-    '회색 영역만 빈 곳 없이 벽으로 채웁니다. 직선의 밝은 화살표는 방 바닥 방향을 가리키는 안내이므로 그림에는 넣지 않습니다.',
-    '모서리도 직선처럼 벽 칸 전체를 채웁니다. 회색 영역 밖은 단색 #FA00FA로 칠하고, 그림자나 글자는 그리지 않습니다.',
-    '오른쪽 조각은 왼쪽 조각을 뒤집어 만듭니다. 틀에 있는 조각만 그리고, 이은 방은 그리지 않습니다.',
-    ...pieces
-  ].join('\n')
+export function pieceWallNames(wall: Exclude<WallSettings, BoxWallSettings>): string[] {
+  return isFrontWall(wall) ? [...TOP_WALL_ORIGINALS] : wallRules.pieces.slice(0, wall.layout).map(([role]) => String(role))
 }
