@@ -10,7 +10,7 @@ import { DOOR_SIDE_LABELS, DOOR_STATE_LABELS, DOOR_STATES, doorCell, doorFrames,
 import { saveAssetMeta, type AssetHandle } from '../asset'
 import { exists, readJson, writeFileAtomic, writeJsonAtomic } from '../fsx'
 import { sha256 } from '../hash'
-import { gameExportDir } from '../gameExport'
+import { gameExportDir, publishedDir } from '../gameExport'
 import { readProfile, type Library } from '../library'
 import type { PixelDocument } from '../methods/pixel/document'
 import { blankImage, encodePng, paste, type Rgba } from '../png'
@@ -99,6 +99,11 @@ export async function publishDoorSet(lib: Library, asset: AssetHandle, stage: St
   const publishedIds = frames.flatMap(({ side, height }) => states.map((state) => doorCellId(asset.meta.assetId, side, state, height)))
   const ids = doorCellIds(asset.meta.assetId, settings.door.view)
   const destination = (id: string) => gameExportDir(lib.root, id, targetProfile?.gameId)
+  // A send stopped in the middle of its moves left bundles aside: they go back first.
+  for (const id of ids) {
+    const left = await publishedDir(lib, id, 'prop', targetProfile?.gameId ?? null)
+    if (left !== destination(id)) await rename(left, destination(id))
+  }
   const exportVersion = Math.max(asset.meta.lastExportVersion, ...await Promise.all(ids.map((id) => readExportVersion(destination(id))))) + 1
   const exportedAt = new Date().toISOString()
   const root = dirname(destination(ids[0]))

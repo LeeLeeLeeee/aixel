@@ -890,19 +890,27 @@ export function registerStageIpc(): void {
   ipcMain.handle(STAGE_IPC.putTileMotionPattern, (_event, target: StageTarget, hash: string, png: string) =>
     act(target, () => putTileMotionPattern(target, hash, png, 'codex'))
   )
-  handleErrorIpc(STAGE_IPC.requestTileMotionPattern, '무늬 요청', 'ipc-rejected', async (_event, target: StageTarget, hash: string, prompt: string): Promise<LayerPictureResult> => {
+  handleErrorIpc(STAGE_IPC.requestTileMotionPattern, '무늬 요청', 'ipc-rejected', async ({ sender }, target: StageTarget, hash: string, prompt: string): Promise<LayerPictureResult> => {
+    // Only the window that asked takes the answer: without it the drawing stops.
+    const abort = new AbortController()
+    const stop = (): void => abort.abort(new Error('창을 닫아 멈췄습니다.'))
+    sender.once('destroyed', stop)
+    sender.once('render-process-gone', stop)
     try {
       const { layered, base, palette, request } = await tileMotionPictureJob(target, hash, prompt)
       const options = await getSettings()
       const worker = { type: 'cli' as const, choice: pixelizationChoice('codex', options.runDefaults) }
       const result = await drawLayerPictures(app.getPath('temp'), layered, base, palette, request, {
         resourceRoot: app.getAppPath(), pythonPath: options.pythonPath,
-        worker, draw: (folder, run) => runDirect(worker.choice, folder, new AbortController().signal, run)
+        worker, draw: (folder, run) => runDirect(worker.choice, folder, abort.signal, run), signal: abort.signal
       })
       return { ok: true, ...result }
     } catch (error) {
-      captureError(error, { target: { tool: 'codex' } })
+      if (!abort.signal.aborted) captureError(error, { target: { tool: 'codex' } })
       return { ok: false, error: messageOf(error) }
+    } finally {
+      sender.off('destroyed', stop)
+      sender.off('render-process-gone', stop)
     }
   })
   handleErrorIpc(STAGE_IPC.readTilesetQuarterSides, '작업 불러오기', 'read-failed', (_event, target: AssetTarget) =>

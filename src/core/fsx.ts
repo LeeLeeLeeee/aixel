@@ -46,12 +46,12 @@ export async function writeFileAtomic(path: string, data: Uint8Array | string, h
   const tmp = tempName(path)
   const handle = await open(tmp, 'wx')
   try {
-    await handle.writeFile(data)
-    await handle.sync()
-  } finally {
-    await handle.close()
-  }
-  try {
+    try {
+      await handle.writeFile(data)
+      await handle.sync()
+    } finally {
+      await handle.close()
+    }
     await hooks?.beforeRename?.(path, tmp)
     await rename(tmp, path)
   } catch (error) {
