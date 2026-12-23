@@ -62,6 +62,7 @@ export function LayerEditor({ view, host, busy, why = null, onChange, renderRequ
   }
   const [solo, setSolo] = useState<string | null>(null)
   const [mode, setMode] = useState<'compose' | 'seam'>('compose')
+  const [hideBase, setHideBase] = useState(false)
   const [floor, setFloor] = useState<LayerFloor>('tile')
   const [playing, setPlaying] = useState(true)
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(1)
@@ -95,6 +96,12 @@ export function LayerEditor({ view, host, busy, why = null, onChange, renderRequ
   // M49: while a drag or held arrow key moves the picked layer, the stage and the side draw the moved place.
   const move = useLayerMove({ doc, layer: saved, solo, busy, edit })
   const shownDoc = move.shown
+  const base = shownDoc.layers.find((layer) => layer.base)
+  const hidePreviewBase = !!(base && !base.hidden && hideBase)
+  const previewDoc = hidePreviewBase
+    ? { ...shownDoc, layers: shownDoc.layers.map((layer) => layer === base ? { ...layer, hidden: true as const } : layer) }
+    : shownDoc
+  const previewSolo = hidePreviewBase && base?.id === solo ? null : solo
   const layer = shownDoc.layers.find((item) => item.id === saved?.id) ?? saved
   const moveKeys = { onKeyDown: move.keyDown, onKeyUp: move.keyUp, onBlur: move.flush }
   const shown = doc.layers.filter((item) => !item.hidden).length
@@ -127,9 +134,13 @@ export function LayerEditor({ view, host, busy, why = null, onChange, renderRequ
             onEdit={edit} onCast={setCastMs} move={move} /> : view.kind === 'prop' ? <section className="layer-center card" aria-label="합친 미리 보기">
             <div className="layer-head">
               <h3>합친 미리 보기</h3>
-              <span className="hint" data-testid="layer-solo-state">{solo ? `혼자 보기: ${doc.layers.find((item) => item.id === solo)?.name ?? ''}` : `보이는 레이어 ${shown}개`}</span>
+              {base && !base.hidden && <button type="button" className="btn btn-sm" aria-pressed={hidePreviewBase}
+                onClick={() => { if (solo === base.id) setSolo(null); setHideBase((hidden) => !hidden) }}>
+                {hidePreviewBase ? '바탕 보이기' : '바탕 숨기기'}
+              </button>}
+              <span className="hint" data-testid="layer-solo-state">{previewSolo ? `혼자 보기: ${doc.layers.find((item) => item.id === solo)?.name ?? ''}` : `보이는 레이어 ${shown - Number(hidePreviewBase)}개`}</span>
             </div>
-            <LayerStage side={{ doc: shownDoc, sources }} view={view} t={t} solo={solo} floor={floor} maxHeight={300} label="합친 미리 보기 무대" move={move} />
+            <LayerStage side={{ doc: previewDoc, sources }} view={view} t={t} solo={previewSolo} floor={floor} maxHeight={300} label="합친 미리 보기 무대" move={move} />
             <p className="hint layer-move" data-testid="layer-move-state" title="화살표 1픽셀 · Shift와 화살표 8픽셀">{move.state}</p>
             <div className="side-row">
               <button className="btn btn-sm" type="button" onClick={() => setPlaying(!playing)}>{playing ? '멈춤' : '재생'}</button>

@@ -18,7 +18,7 @@ import type { EffectLayeredRequest, LayeredRequest, LayeredStageView } from './l
 // ── 종류 ───────────────────────────────────────────────────
 
 /** Same ids as core `ASSET_KINDS` (src/core/asset.ts). `src/core/kinds/registry.ts` checks that the two lists match. */
-export type KindId = 'character' | 'item' | 'prop' | 'material' | 'tileset' | 'wall' | 'door' | 'effect'
+export type KindId = 'character' | 'item' | 'prop' | 'material' | 'tileset' | 'wall' | 'door' | 'effect' | 'background'
 
 /** The kinds M6a makes besides characters. */
 export type M6aKind = 'item' | 'prop' | 'effect'
@@ -41,6 +41,7 @@ export const KIND_CARDS: readonly KindCard[] = [
   { id: 'character', label: '캐릭터', examples: '고블린, 기사, 동물', closedWhy: null },
   { id: 'item', label: '아이템', examples: '칼, 물약, 열쇠', closedWhy: null },
   { id: 'prop', label: '소품', examples: '나무, 돌, 상자, 횃불', closedWhy: null },
+  { id: 'background', label: '배경', examples: '하늘, 먼 산, 실내 배경', closedWhy: null },
   { id: 'effect', label: '이펙트', examples: '불꽃, 먼지, 베기 자국', closedWhy: null },
   { id: 'material', label: '재질', examples: '돌바닥, 풀, 천', closedWhy: null },
   { id: 'tileset', label: '타일셋', examples: '풀과 흙 경계, 벽', closedWhy: null },
@@ -158,6 +159,7 @@ export interface EffectSettings {
 
 export type KindSettings =
   | TileKindSettings
+  | { kind: 'background'; background: { size: { width: number; height: number } } }
   | { kind: 'item'; item: ItemSettings }
   | { kind: 'prop'; prop: PropSettings }
   | { kind: 'effect'; effect: EffectSettings }
@@ -440,6 +442,11 @@ export function effectSettingsProblem(effect: EffectSettings, edge = 256): strin
 }
 
 export function kindSettingsProblem(settings: KindSettings): string | null {
+  if (settings.kind === 'background') {
+    const size = settings.background?.size
+    return size && whole(size.width, 1, 4096) && whole(size.height, 1, 4096)
+      ? null : '배경의 가로와 세로는 1–4096px이어야 합니다.'
+  }
   if (settings.kind === 'item') return itemSettingsProblem(settings.item)
   if (settings.kind === 'prop') return propSettingsProblem(settings.prop)
   if (settings.kind === 'effect') return effectSettingsProblem(settings.effect)

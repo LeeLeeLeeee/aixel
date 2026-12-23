@@ -73,3 +73,5 @@
 .pe-work-properties .pe-fields label { flex-wrap: wrap; }
 .pe-work-properties .pe-fields textarea { width: 100%; }
 .pe-work-properties h2 { margin: 0; font-size: 14px; }
+
+.pe-seam { display: block; max-width: 100%; height: auto; background: #242830; }

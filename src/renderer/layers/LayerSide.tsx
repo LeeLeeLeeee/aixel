@@ -155,6 +155,7 @@ export function LayerSide({ doc, layer, sources, t, busy, palette, onEdit, onReq
   const group: SideGroup = picked === 'game' && !effect ? 'place' : picked
   const [valuePart, setValuePart] = useState<ValuePart>('numbers')
   const fields = (patch: Parameters<typeof setLayerFields>[2], reason: string) => onEdit(setLayerFields(doc, layer.id, patch, reason))
+  const hasBlack = palette.some((color) => color.toLowerCase() === '#000000')
   const pattern = body.kind === 'scroll' && body.pattern ? sources.picture(body.pattern) : null
   const valueLayer = body.kind === 'values' ? body.layers.find((item) => item.id === valueId) ?? body.layers[0] : null
   const play = layer.play ?? DEFAULT_PLAY
@@ -312,6 +313,15 @@ export function LayerSide({ doc, layer, sources, t, busy, palette, onEdit, onReq
           </div> : null}
         </> : null}
       </div>
+      {body.kind === 'scroll' && <div className="side-scroll-guide">
+        <p className="hint">{hasBlack
+          ? '안개처럼 비치게 하려면 「무늬 직접 그리기」에서 빈 곳을 팔레트 검정으로 채우고 더하기로 섞으세요.'
+          : '이 팔레트에는 검정(#000000)이 없습니다. 「무늬 직접 그리기」에서 바탕에 쓸 색을 고르세요. 검정 외의 색은 더하기에서 아래 그림을 밝힙니다.'}</p>
+        {group !== 'play' && <button type="button" className={layer.blend === 'add' ? 'btn btn-sm btn-on' : 'btn btn-sm'}
+          aria-pressed={layer.blend === 'add'} disabled={busy} onClick={() => {
+            if (layer.blend !== 'add') fields({ blend: 'add' }, '더하기로 섞기')
+          }}>더하기로 섞기</button>}
+      </div>}
       <div className="side-buttons">
         {layer.base ? <button className="btn btn-sm" type="button" disabled={busy || !onEditBase} onClick={() => onEditBase?.()}>바탕 직접 그리기</button>
           : body.kind !== 'values' ? <button className="btn btn-sm" type="button" disabled={busy || !onRequest} onClick={() => onRequest?.()}>그림 요청</button> : null}

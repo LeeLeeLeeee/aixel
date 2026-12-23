@@ -62,6 +62,14 @@ export async function checkPaintDocument(doc: PaintDocument, blobs: BlobStore, o
 
   const { stageId, settings, clipped = doc.clipped, skipEdge, onEdgeSkipped } = options ?? {}
   if (stageId && stageId !== '04-fit' && doc.layout !== null) block('paint-layout-stage', '종류별 배치는 크기 맞춤에서 정해 주세요.')
+  if (settings?.kind === 'background') {
+    const { width, height } = settings.background.size
+    if (doc.canvas.width !== width || doc.canvas.height !== height) block('paint-size', `출력 크기를 ${width}×${height}px로 맞춰 주세요.`)
+    if (!doc.layers.some((layer) => layer.visible && layer.opacity > 0 && layer.tiles.length)) {
+      block('paint-empty', '보이는 그림이 모두 투명합니다.')
+    }
+    return checks
+  }
   if (stageId !== '04-fit' && stageId !== '03-remove-background') return checks
   if (skipEdge) onEdgeSkipped?.()
   if (stageId === '03-remove-background' && skipEdge) return checks

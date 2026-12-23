@@ -30,7 +30,8 @@ async function view(stage: StageStore<PaintDocument>): Promise<PaintEditorView> 
     ...await stage.method.stageChecks?.(doc, { blobs: stage.asset.blobs, stage: { asset: stage.asset, id: stage.stageId } }) ?? []
   ]
   return {
-    name: stage.asset.meta.name, document: doc, hash: documentHash(doc), cuts: paintCuts(await readPaintSettings(stage.asset)),
+    name: stage.asset.meta.name, ...(stage.asset.meta.kind === 'background' ? { background: true } : {}), document: doc, hash: documentHash(doc),
+    cuts: paintCuts(await readPaintSettings(stage.asset)),
     version: (await stage.listVersions()).at(-1) ?? null,
     undoId, redoId: draft.history.undone.at(-1) ?? null,
     lastEdit: last && { reason: last.reason, author: last.author },
