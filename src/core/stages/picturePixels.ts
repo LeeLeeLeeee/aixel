@@ -156,11 +156,11 @@ export async function processPicture(
   const results: PictureCutResult[] = []
   let edited = false
   let firstFailure: string | undefined
-  const validate = (image: Rgba) => validatePixelization(image, { width, height, characterHeight }, output.palette, kind === 'motion')
-  const drafts = await Promise.all(output.cuts.map(async ({ draft }) => {
+  const validate = (image: Rgba, drawn?: number) => validatePixelization(image, { width, height, characterHeight }, output.palette, kind === 'motion', drawn)
+  const drafts = await Promise.all(output.cuts.map(async ({ draft, fit }) => {
     if (!draft) return null
     const image = decodePng(await readFile(draft))
-    validate(image)
+    validate(image, fit?.result.height)
     return image
   }))
   for (const [index, cut] of cuts.entries()) {
@@ -211,7 +211,7 @@ export async function processPicture(
       const edit = await actions.edit(cut, draft, output.palette, images, allowed, differences)
       signal.throwIfAborted()
       const { image, changed, reverted } = mergePictureEdit(draft, edit, allowed, output.palette)
-      validate(image)
+      validate(image, result.fit?.result.height)
       const resultPath = join(folder, `result-${cut.cell}.png`)
       await writeFile(resultPath, encodePng(image))
       warn(featureDifferences(image, featureChecks))

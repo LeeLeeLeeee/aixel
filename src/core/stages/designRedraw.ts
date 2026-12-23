@@ -482,7 +482,7 @@ export async function actDesignRedraw(target: StageTarget, action: DesignRedrawA
         if (!pixelization || last?.runId !== action.runId || last.state !== 'ready') throw new Error('받을 픽셀화 결과가 없습니다.')
         if (action.take) {
           if (last.targetSize.kind) await checkedKindPixelization(asset, action.candidateId, last)
-          else validatePixelization((await pixelizationPicture(asset, last)).image, last.targetSize, last.palette)
+          else validateCharacter((await pixelizationPicture(asset, last)).image, last)
           receivePixelization(record, pixelization, last)
         } else pixelization.last = null
         break
@@ -695,6 +695,9 @@ export async function receivedRedraw(asset: AssetHandle, candidateId: string, ru
   return redrawPicture(asset, runId, received.fitted)
 }
 
+const validateCharacter = (image: Rgba, { targetSize, palette, pictureFit }: PixelizationRecord & PixelizationPictures) =>
+  validatePixelization(image, targetSize, palette, false, pictureFit?.result.height)
+
 async function pixelizationPicture(asset: AssetHandle, saved: PixelizationRecord & PixelizationPictures): Promise<RedrawPicture> {
   if (saved.paletteHash) {
     const { defaults, palette } = await readCharacterSpec(asset)
@@ -730,7 +733,7 @@ export async function pendingPixelization(
     throw new Error('초안 방식이 바뀌었습니다. 다시 픽셀화해 주세요.')
   }
   const picture = await pixelizationPicture(asset, saved)
-  validatePixelization(picture.image, saved.targetSize, saved.palette)
+  validateCharacter(picture.image, saved)
   return picture
 }
 
@@ -811,6 +814,14 @@ export async function confirmedRedraw(asset: AssetHandle, version: number): Prom
   const file = await readFile(asset)
   const used = file.versions?.[String(version)]
   return used ? { ...await redrawPicture(asset, used.runId, used.fitted, used.palette), referenceFit: file.referenceFits?.[version] } : null
+}
+
+/** W160: how tall the newest confirmed design's pixelized picture was drawn, up to a weapon above the head. */
+export async function confirmedDrawnHeight(asset: AssetHandle): Promise<number | undefined> {
+  const file = await readFile(asset)
+  const used = file.versions?.[String(Math.max(...Object.keys(file.versions).map(Number)))]
+  const received = used && file.candidates[used.candidateId]?.pixelization?.received
+  return received && received.runId === used.runId ? received.pictureFit?.result.height : undefined
 }
 
 /** Records what a new design version handed over. The caller holds the asset's graph lock. */

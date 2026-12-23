@@ -18,7 +18,7 @@ import { PixelSizeFields, PixelSizePreview } from '../../common/PixelSize'
 import { BodyPlanThumb } from '../BodyPlanThumb'
 import { characterFacts, type CharacterContext, type CharacterForm } from './characterForm'
 import { CELLS, drawFigure, figurePlan, handSpot, paintFigure, partBounds, type Bounds, type Figure } from './figure'
-import { measureReach } from './reach'
+import { measureReach, NOT_ARM } from './reach'
 import { Choices, clamp, DirectStage, Grip, Part, Pills, Tag, type Look, type Scene } from './stage'
 import { viewpointScene } from './viewpoint'
 
@@ -65,7 +65,7 @@ export interface CharacterStageProps {
   children?: ReactNode
 }
 
-interface Shape { figure: Figure | null; src: string; all: Bounds; head: Bounds; rects: Record<Range, Bounds> }
+interface Shape { figure: Figure | null; src: string; all: Bounds; head: Bounds; standing: Bounds; rects: Record<Range, Bounds> }
 const STAND_IN: Bounds = { left: 26, right: 70, top: 7, bottom: 90 }
 
 function shapeOf(plan: MannequinTemplate | null, view: MannequinFit['view'], pose: MannequinPose, face: CharacterComposition['face'], held?: MannequinFit): Shape {
@@ -78,7 +78,7 @@ function shapeOf(plan: MannequinTemplate | null, view: MannequinFit['view'], pos
   const small = { left: head.left - 4, right: head.right + 4, top: head.top - 4, bottom: head.bottom + 2 }
   const waist = hip ? hip.top + 2 : all.top + (all.bottom - all.top) * 0.55
   return {
-    figure, src: figure ? paintFigure(figure, face) : '', all, head, rects: {
+    figure, src: figure ? paintFigure(figure, face) : '', all, head, standing: find(NOT_ARM) ?? all, rects: {
       full: { left: 0, right: CELLS, top: 0, bottom: CELLS },
       upper: { left: torso.left - 3, right: torso.right + 3, top: head.top - 4, bottom: Math.max(waist, small.bottom + 8) },
       face: small
@@ -187,8 +187,8 @@ export function CharacterStage(props: CharacterStageProps): React.JSX.Element {
   const reaches = useMemo(() => new Map<string, BodyReach>(), [plan])
   const reachOf = (form: CharacterForm): BodyReach => {
     if (!plan) return { up: form.tip ?? GUESSED_UP, wide: 0, measured: form.tip !== undefined }
-    const view = restView(form), pose = poseOf(form, view), key = JSON.stringify([view, pose])
-    const found = reaches.get(key) ?? measureReach(plan, view, pose)
+    const view = restView(form), pose = poseOf(form, view), faceShown = form.composition.face === 'visible', key = JSON.stringify([view, pose, faceShown])
+    const found = reaches.get(key) ?? measureReach(plan, view, pose, faceShown)
     if (reaches.size > 24) reaches.clear()
     reaches.set(key, found)
     return form.tip === undefined ? found : { ...found, up: form.tip, measured: true }
@@ -227,12 +227,13 @@ export function CharacterStage(props: CharacterStageProps): React.JSX.Element {
     return ROLE_IDS.filter((id) => share >= CHARACTER_ROLES[id].from && share <= CHARACTER_ROLES[id].to).sort((a, b) => gap(a) - gap(b))[0] ?? null
   }
   /** 크기를 고르는 동안 게임 화면 높이에 맞춰 놓는 자리. `s`는 게임 1px의 크기입니다. */
-  const placeOnScreen = ({ value: form, free, W, H }: Look<CharacterForm>, all: Bounds, head: Bounds) => {
+  const placeOnScreen = ({ value: form, free, W, H }: Look<CharacterForm>, { all, head, standing }: Shape) => {
     const tall = Math.min(H - 230, 520), height = heightOf(form), reach = reachOf(form)
     const s = free?.zoom ?? tall / Math.max(screen ?? 0, height * reach.up * 1.05)
-    const k = (height * s) / (all.bottom - all.top), floor = H / 2 + tall / 2 - 49
-    /** 그림 전체에서 머리 위끝까지의 몫. 처음 자세가 팔을 들고 있으면 1보다 작습니다. */
-    const body = (all.bottom - head.top) / (all.bottom - all.top)
+    const fitted = form.composition.face === 'visible' ? standing : all
+    const k = (height * s) / (all.bottom - fitted.top), floor = H / 2 + tall / 2 - 49
+    /** 키에서 머리 위끝까지의 몫. 얼굴이 안 보이는 몸이 팔을 들고 있으면 1보다 작습니다. */
+    const body = (all.bottom - head.top) / (all.bottom - fitted.top)
     return { s, k, floor, height, reach, body, x: W / 2 - ((all.left + all.right) / 2) * k, y: floor - all.bottom * k }
   }
   const withTimes = (form: CharacterForm, next: number, step: number): CharacterForm =>
@@ -414,7 +415,7 @@ export function CharacterStage(props: CharacterStageProps): React.JSX.Element {
         if (screen) {
           // 자를 처음 누를 때는 게임 화면을 보이기만 합니다. 머리는 그 안에서 끕니다.
           if (look.sel !== 'size') return null
-          const { all, head } = shapeNow(look), { s, body, height } = placeOnScreen(look, all, head)
+          const { s, body, height } = placeOnScreen(look, shapeNow(look))
           return {
             move(_dx, dy, fine) {
               const px = height - dy / s / body, near = ROLE_IDS.map((id) => roleHeight(id, screen)).find((at) => Math.abs(at - px) <= 1.5)
@@ -434,7 +435,7 @@ export function CharacterStage(props: CharacterStageProps): React.JSX.Element {
         }
       },
       tip: (_arg, look) => {
-        const { all, head } = shapeNow(look), { s, height, reach } = placeOnScreen(look, all, head)
+        const { s, height, reach } = placeOnScreen(look, shapeNow(look))
         return { move: (_dx, dy, fine) => ({ value: withTip(look.value, height * reach.up - dy / s, fine), free: { zoom: s } }) }
       }
     },
@@ -505,7 +506,7 @@ export function CharacterStage(props: CharacterStageProps): React.JSX.Element {
   /** 게임 화면 높이 안에 놓은 몸. 머리를 끌면 키, 팔·무기 끝을 끌면 비워 둘 자리입니다. */
   function sizeOnScreen(look: Look<CharacterForm>, shape: Shape, screenHeight: number): React.JSX.Element {
     const { value: form, drag, W, H } = look, { all } = shape
-    const { s, k, floor, height, reach, body, x, y } = placeOnScreen(look, all, shape.head)
+    const { s, k, floor, height, reach, body, x, y } = placeOnScreen(look, shape)
     const at = (px: number): number => floor - px * s
     const board = boardOf(form), cut = cutWords(form), src = startPicture ?? shape.src
     const half = Math.max(height * reach.wide * s, (all.right - all.left) * k) / 2

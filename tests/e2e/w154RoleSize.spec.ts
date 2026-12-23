@@ -96,16 +96,23 @@ test('직접 적은 캔버스가 좁으면 만들기 전에 알리고, 넓히기
   })
 })
 
-test('팔을 든 처음 자세에서는 몸 키와 그림 키를 따로 보인다', async () => {
+test('팔을 든 처음 자세에서도 머리끝이 키이고, 얼굴이 안 보이면 그림 키를 따로 보인다', async () => {
   await screen(270, async (page) => {
     await openPart(page, 'pose')
     await drag(page, stage(page).getByRole('slider', { name: '오른팔 끝 끌기' }), -320)
     await page.mouse.up()
     await openPart(page, 'size')
     await role(page, '보스').click()
-    await expect(stage(page)).toContainText(/몸 1[0-2]\dpx · 그림 키 135px/)
+    await expect(stage(page)).toContainText('키 135px · 화면의 50%')
     await expect(stage(page)).not.toContainText('잘릴 수 있음')
     await shot(page, 'd2-arm-up')
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await stage(page).getByRole('button', { name: /^얼굴 / }).click()
+    await stage(page).getByLabel('가려짐', { exact: true }).click()
+    await openPart(page, 'size')
+    await expect(stage(page)).toContainText(/몸 1[0-2]\dpx · 그림 키 135px/)
+    await shot(page, 'd2-arm-up-hidden')
   })
 })
 

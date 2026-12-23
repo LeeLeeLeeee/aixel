@@ -6,7 +6,7 @@ import { CodedError, knownErrorCode, PAINTED_SIZE_ERROR } from '../errorCauses'
 import { resize } from '../methods/paint/runPixels'
 import { activePoseInputs, resolveStageSource, samePoseInput } from './taskInputs'
 import { acceptTaskCleanupRun, pixelTaskRunHash } from './taskCleanup'
-import { redrawRunning } from './designRedraw'
+import { confirmedDrawnHeight, redrawRunning } from './designRedraw'
 import { execFile } from 'node:child_process'
 import { openBodyPlan, startBodyPlan } from '../bodyPlanLibrary'
 import { characterView, partsSourceProblem, partsText, readPartsSource } from '../partsToBody'
@@ -1206,8 +1206,10 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   if (floor) await writeFile(join(runDir, 'floor.png'), floor.png)
   const cleanupReview = isCleanupReviewStage(prepared) && !tile
   const skip = skipPatterns(ctx.id, await readCheckSettings(ctx.asset), checkTrial())
+  const drawnHeight = !fromDesign && ctx.asset.meta.kind === 'character' ? await confirmedDrawnHeight(ctx.asset) : undefined
   const inputSpec = {
     stageId: ctx.id, width: baseDocument.width, height: baseDocument.height, characterHeight, ...bodyLength(prepared.spec.defaults), maxColors, widen, check,
+    ...(drawnHeight !== undefined && drawnHeight > characterHeight && { drawnHeight }),
     palette: inputPalette, reviewedPalette: choice?.base, paletteAdditions: choice?.additions, outline: outlineRule(ctx.asset.meta),
     dither: ditherCells.length ? ditherCells.map(({ x, y }) => [x, y]) : undefined,
     logicalSize: fromDesign && (prepared.task.kind === 'stage' || prepared.task.kind === 'redo') ? prepared.task.logicalSize : undefined,

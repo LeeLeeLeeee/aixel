@@ -12,9 +12,14 @@ function raisedEnds(plan: MannequinTemplate): string[] {
   return plan.chainKinds?.flatMap((chain) => (chain.kind === 'wing' ? chain.parts.slice(-1) : [])) ?? []
 }
 
+/** 팔을 뺀 몸의 부위. 얼굴이 보이면 픽셀 처리는 든 팔이 아니라 머리끝을 키에 맞춥니다(picture_pixels.above_head). */
+export const NOT_ARM = /^(?!arm_|hand_)/
+
 /** 처음 자세의 키를 1로 두고, 팔이나 날개를 위와 양옆으로 뻗었을 때까지의 범위를 잽니다. */
-export function measureReach(plan: MannequinTemplate, view: MannequinFit['view'], pose: MannequinPose): BodyReach {
-  const fit = guideFit(plan, pose, view), body = screenBounds(fit, posedModel(fit, pose)), height = body.bottom - body.top
+export function measureReach(plan: MannequinTemplate, view: MannequinFit['view'], pose: MannequinPose, faceShown = true): BodyReach {
+  const fit = guideFit(plan, pose, view), model = posedModel(fit, pose), body = screenBounds(fit, model)
+  const standing = faceShown ? model.parts.filter((part) => NOT_ARM.test(part.id)) : []
+  const height = body.bottom - (standing.length ? screenBounds(fit, { ...model, parts: standing }).top : body.top)
   const ends = raisedEnds(plan), { r, u } = cameraFor(view)
   const all = { ...body }
   const stretch = (toward: (origin: { x: number }) => { right: number; up: number }): void => {
