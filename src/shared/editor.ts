@@ -121,6 +121,8 @@ export interface EditorView {
   tagsWhy?: string | null
   /** W71: set on a drawn motion (새로 그리기 동작); left out on every other picture, old motions included. */
   drawn?: EditorDrawn | null
+  /** W166: the row the feet stand on in a planned motion, the one its checks use. Left out: the lowest painted row shows. */
+  footRow?: number
 }
 
 /** W71 4-2: one cut of a drawn motion: what it is made of, and the two marks over it. */

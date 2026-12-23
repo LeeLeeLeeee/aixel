@@ -52,7 +52,7 @@ async function view(stage: StageStore<PixelDocument>): Promise<MannequinEditorVi
     lastEdit: last && { reason: modelEditReason(fit, last), author: last.author },
     directionSet,
     partRig: !!stage.asset.meta.partRig,
-    defaultElevation: (gameId ? await readCharacterElevation(stage.asset.lib, gameId) : null) ?? defaultView(directionSet ?? point.camera, point.base).elevation,
+    defaultElevation: (gameId && point.camera !== 'side' ? await readCharacterElevation(stage.asset.lib, gameId) : null) ?? defaultView(directionSet ?? point.camera, point.base).elevation,
     plan: await planView(stage.asset, fit)
   }
 }

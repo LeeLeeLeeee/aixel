@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { openAsset } from '../../src/core/asset'
+import { openAsset, saveAssetMeta } from '../../src/core/asset'
 import { exportStageOf } from '../../src/core/stages/kinds'
 import { writeExportBundle } from '../../src/core/exportBundle'
 import { writeJsonAtomic } from '../../src/core/fsx'
@@ -31,6 +31,7 @@ import { readPinned, versionRef } from '../../src/core/stages/state'
 import { motionFit } from '../../src/shared/bodyMotion'
 import { fitFacing, MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
 import { opaqueBox } from '../../src/shared/mannequinHandles'
+import { posedModel, screenBounds } from '../../src/shared/mannequinModel'
 import type { Direction } from '../../src/shared/rig'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
 import { DIRECTION_WORDS, directionSetWhy, DIRECTIONS_STAGE, partsStageDirection, withFlips } from '../../src/shared/rig'
@@ -839,6 +840,33 @@ describe('방향 세트의 모형과 뒤집기 알림 (M10f 고침)', () => {
     await saveCharacterElevation(lib, 'q', 10)
     await confirmStage(target(MANNEQUIN_STAGE), (await openStage(target(MANNEQUIN_STAGE))).draft!.documentHash)
     expect(await readCharacterElevation(lib, 'q')).toBe(40)
+  })
+
+  it('옆으로 보는 캐릭터의 모형은 위에서 보는 게임의 높이각을 받지 않고, 그렇게 맞춘 모형도 동작에서 제 키로 선다 (W166)', async () => {
+    const lib = await openLibrary(root)
+    await saveCharacterElevation(lib, 'q', 50)
+    const { asset } = await createCharacter(root, { name: '옆 캐릭터', request: '사람', gameId: 'q', partRig: 'biped', mannequin: true })
+    asset.meta.viewpoint = 'side'
+    await saveAssetMeta(asset)
+    const target = { root, assetId: asset.meta.assetId, stageId: MANNEQUIN_STAGE }
+    const touch = new StageStore<PixelDocument>(asset, '04-touch')
+    await touch.createDraft(pixelDocument(64, 64, ['#c0602e'], await asset.blobs.put(encodePng(box()), 'png')), 'human', { inputs: [], startedFrom: null })
+    await touch.commitVersion('human')
+    await openStage(target)
+    const stage = new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE)
+    const draft = await stage.readDraft(), document = structuredClone(draft.document), { layer } = mannequinLayer(document)!
+    expect(layer.mannequin.view).toEqual({ azimuth: 270, elevation: 0 })
+
+    // One fitted before W166, as if seen from above, to the same height on the picture.
+    const tall = (fit: MannequinFit) => { const { top, bottom } = screenBounds(fit, posedModel(fit)); return bottom - top }
+    const steep = { ...layer.mannequin, view: { azimuth: 270, elevation: 50 } }
+    steep.scale *= tall(layer.mannequin) / tall(steep)
+    layer.mannequin = steep
+    await stage.replaceDraft(document, 'human', draft.origin!, draft)
+    await stage.commitVersion('human')
+    const { fit } = await poseContext(asset)
+    expect(fit.view.elevation).toBe(0)
+    expect(tall(fit)).toBeCloseTo(tall(steep), 3)
   })
 
   it('뒤집는 방향이 있으면 든 물건을 찾지 못해도 쓰는 손이 바뀐다고 알린다', async () => {
