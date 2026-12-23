@@ -381,7 +381,7 @@ export interface RunResult {
   beforePreview: string | null
   afterPreview: string | null
   /** W126: a motion drawn whole: the model sheet it was asked with and the AI's picture on the same grid, and the frames `afterPreview` shows. */
-  poseSheet?: { model: string; picture: string; columns: number; rows: number; cutIds: string[]; frameIds: string[]; width: number; height: number }
+  poseSheet?: { model: string; picture?: string; notes?: Record<string, string[]>; columns: number; rows: number; cutIds: string[]; frameIds: string[]; width: number; height: number }
   effectPreviews?: Record<string, string>
   effectDrawing?: { view?: import('./effectStage').EffectFramesView; blockedWhy?: string; initial?: boolean }
   drawnFitWarnings?: string[]

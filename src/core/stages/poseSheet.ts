@@ -198,7 +198,7 @@ const about = (fit: MannequinFit, k: number, from: Point, to: Point): MannequinF
 
 type Place = (cut: number, part: string) => MannequinFit
 
-interface Edges { left: number; right: number; top: number; bottom: number }
+export interface Edges { left: number; right: number; top: number; bottom: number }
 
 /** The shift that brings low…high inside 0…size with a cell to spare, or as near as it goes when it is longer. */
 function into(low: number, high: number, size: number): number {
@@ -477,6 +477,70 @@ export function headBoxes(pose: PlanPose, frames: PosedFrame[], canvas: { width:
     const x = pose.mirror ? 2 * pose.fit.ground.x - right : left
     return { x: x / canvas.width, y: top / canvas.height, width: (right - left) / canvas.width, height: (bottom - top) / canvas.height }
   })
+}
+
+/** Where a cut may be drawn (W166), in canvas cells, edges included. */
+export interface CutArea {
+  /** The model's box in the pose with what the 기준 그림 has beyond its standing model (a brim, a scarf). */
+  aim: Edges
+  /** `aim` and some room to spare; the canvas and the floor row end it. */
+  limit: Edges
+  /** The row the top of the head should be on; null without a measured head or for a body lying down. */
+  headTop: number | null
+}
+
+/** Each cut's area, and the head's box in the 기준 그림 (edges past the last cell). `spare`: share of the standing size. */
+export async function cutAreas(pose: PlanPose, frames: PosedFrame[], base: Rgba, spare: number): Promise<{ areas: CutArea[]; head: Edges | null }> {
+  const box = opaqueBox(base)
+  if (!box) throw new Error('기준 그림이 비어 있습니다.')
+  const standing = posedModel(pose.fit)
+  const rest = [{ ...frames[0], model: standing, support: standing.template.contacts }]
+  const boxes = async (list: PosedFrame[]) => (await drawPoses(pose, list, base, 2)).map((picture) => {
+    const drawn = opaqueBox(picture)
+    if (!drawn) throw new Error('모형이 캔버스 밖에 있습니다.')
+    return { left: drawn.left >> 1, right: drawn.right >> 1, top: drawn.top >> 1, bottom: drawn.bottom >> 1 }
+  })
+  const [[stand], posed] = await Promise.all([boxes(rest), boxes(frames)])
+  const beyond = [stand.left - box.left, box.right - stand.right, stand.top - box.top].map((cells) => Math.max(0, cells))
+  const [side, up] = [Math.floor((box.right - box.left + 1) * spare), Math.floor((box.bottom - box.top + 1) * spare)]
+  const place = posePlacer(pose, frames, base)
+  const own = headIn(pose, rest[0], posePlacer(pose, rest, base), base, box)
+  /** The model's head, without the hat the 기준 그림 may have on it. */
+  const bare = (at: Place, model: PosedModel, cut: number): number => screenBounds(at(cut, 'head'), only(model, ['head'])).top
+  const areas = frames.map(({ model }, cut): CutArea => {
+    const at = posed[cut]
+    const turned = !!own && headTilt(pose, model) !== 0
+    const [left, right, top] = turned ? beyond.map(() => Math.max(...beyond)) : beyond
+    const inside = (edges: Edges): Edges => ({
+      left: Math.max(0, edges.left), right: Math.min(base.width - 1, edges.right), top: Math.max(0, edges.top), bottom: Math.min(base.height - 1, Math.max(pose.floor, at.bottom))
+    })
+    const aim = { left: at.left - left, right: at.right + right, top: at.top - top, bottom: at.bottom }
+    return {
+      aim: inside(aim), limit: inside({ ...aim, left: aim.left - side, right: aim.right + side, top: aim.top - up }),
+      headTop: !own || turned ? null : pose.size ? Math.round(head(pose, model, place, cut).top)
+        : own.top + Math.round(bare(place, model, cut) - bare(posePlacer(pose, rest, base), standing, 0))
+    }
+  })
+  return { areas, head: own }
+}
+
+/**
+ * The head's box in the 기준 그림 (edges past the last cell). A character seen from one side only has no measured head: what is
+ * above the model's shoulders stands in for it, as no arm moves there.
+ */
+function headIn(pose: PlanPose, { model }: PosedFrame, place: Place, base: Rgba, box: Edges): Edges | null {
+  if (!model.template.parts.some(({ id }) => id === 'head')) return null
+  if (pose.size) {
+    const { left, right, top, bottom } = head(pose, model, place, 0)
+    const flip = (x: number): number => pose.mirror ? 2 * pose.fit.ground.x - x : x
+    const [from, to] = [flip(left), flip(right)].sort((a, b) => a - b)
+    return { left: Math.max(0, Math.round(from)), right: Math.min(base.width, Math.round(to)), top: Math.max(0, Math.round(top)), bottom: Math.min(base.height, Math.round(bottom)) }
+  }
+  if (![...limbsOf(model.template).values()].some(({ leg }) => !leg)) return null
+  const bottom = Math.round(middle(place(0, 'head'), model, false).y)
+  const xs: number[] = []
+  for (let y = box.top; y < bottom; y++) for (let x = box.left; x <= box.right; x++) if (pixelAt(base, x, y)) xs.push(x)
+  return xs.length ? { left: Math.min(...xs), right: Math.max(...xs) + 1, top: box.top, bottom } : null
 }
 
 function drawHead(owner: Uint8Array, width: number, height: number, cast: number, id: number, box: Box): void {

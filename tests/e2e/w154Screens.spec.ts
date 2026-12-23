@@ -17,7 +17,7 @@ requirePrereqs('python')
 
 const SIZES = [{ width: 1440, height: 900 }, { width: 1280, height: 760 }]
 
-test('W154: 견주기는 전신과 세 줄을 보이고, 「아니요」인 동작은 확정하기 전에 까닭 칸을 보인다', async ({}, testInfo) => {
+test('W154: 견주기는 전신과 모든 줄을 보이고, 「아니요」인 동작은 확정하기 전에 까닭 칸을 보인다', async ({}, testInfo) => {
   test.setTimeout(180_000)
   registerBuiltinMethods()
   const fixture = await prepareTaskFixture('W154')
@@ -33,9 +33,9 @@ test('W154: 견주기는 전신과 세 줄을 보이고, 「아니요」인 동�
   const answer = JSON.stringify({ message: JSON.stringify({ ok: true, note: '', requested: true, natural: true, summary: '', issues: [] }), edits: [] })
   for (const tool of ['codex', 'claude', 'agy']) {
     await writeFile(join(bin, tool), `#!/bin/sh
-if [ -f "$PWD/prompt.txt" ] && grep -q '자세 참고' "$PWD/prompt.txt"; then
+if [ -f "$PWD/job.json" ]; then
   printf 'x\\n' >> "${join(dir, 'draws.log')}"
-  node "${resolve('tests/fixtures/fake-pose-sheet.mjs')}" "$@" "$PWD" 2>> "${join(dir, 'draw-errors.log')}" || exit 1
+  node "${resolve('tests/fixtures/fake-pose-cuts.mjs')}" "$@" "$PWD" 2>> "${join(dir, 'draw-errors.log')}" || exit 1
   echo '{"type":"turn.completed"}'
   exit 0
 fi
@@ -82,7 +82,7 @@ FAKE_PLAN='${answer}' exec node "${resolve('tests/fixtures/fake-cli.mjs')}" "$@"
       const frame = cell.parentElement!.parentElement!.getBoundingClientRect()
       return height > 40 && top >= frame.top - 1 && bottom <= frame.bottom + 1 ? 'whole' : `${top}-${bottom} in ${frame.top}-${frame.bottom}`
     }), { message: name }).toBe('whole')
-    for (const name of ['1번 모형', '1번 AI 그림', '1번 픽셀', '전체 맞춤 재생']) await inside(name)
+    for (const name of ['1번 모형', '1번 픽셀', '전체 맞춤 재생']) await inside(name)
     await page.screenshot({ path: process.env.W154_SHOTS ? join(process.env.W154_SHOTS, 'd3-compare-short.png') : testInfo.outputPath('d3-compare-short.png') })
     await compare.getByRole('button', { name: /^게임 배율 · \d+배$/ }).click()
     await expect(compare.getByRole('img', { name: '게임 배율 재생' })).toBeVisible()

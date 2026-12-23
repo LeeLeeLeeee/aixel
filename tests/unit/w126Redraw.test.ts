@@ -38,8 +38,9 @@ import { requirePrereqs } from '../testPrereqs'
 requirePrereqs('python')
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON!
-const options = { resourceRoot: resolve(__dirname, '../..'), pythonPath }
-const worker: RunWorker = { type: 'cli', choice: { tool: 'codex', model: null, account: null, effort: null } }
+const options = { agyDraw: true, resourceRoot: resolve(__dirname, '../..'), pythonPath }
+/** agy still draws one sheet; Codex and Claude paint the cuts themselves (W166, `w166Direct.test.ts`). */
+const worker: RunWorker = { type: 'cli', choice: { tool: 'agy', model: null, account: null, effort: null } }
 /** Where the fake AI finds the hands in every sheet cell, the screen's right one first. */
 let foundHands: [number, number][] = [[0.7, 0.6], [0.3, 0.5]]
 const pixels: RunPicturePixels = (_asset, _stageId, _choice, input, services, signal) => processPicture(input, services, signal, {
@@ -151,7 +152,7 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
 
   it('시트 한 장을 기준 그림과 모형 시트만 주고 요청하고, 받은 컷에 발 줄이 남는다', async () => {
     const cli = await drawAndTake('걷기', { kind: 'stage' })
-    expect(cli.images!.map((file) => file.split('/').at(-1))).toEqual(['reference-01.png', 'reference-02.png'])
+    expect([...new Set(cli.prompt.match(/[\w-]+\.png/g))]).toEqual(['reference-01.png', 'reference-02.png', 'candidate-1.png'])
     expect(cli.prompt).toContain('가로 3칸, 세로 2칸')
     expect(cli.prompt).toMatch(/1 화면 오른쪽 발로 디딤, 화면 왼쪽 발은/)
     // W140: the front view drew the wrong foot down when each cut was told alone.
