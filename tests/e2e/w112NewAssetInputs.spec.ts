@@ -126,6 +126,7 @@ const CASES: Record<string, (page: Page) => Promise<void>> = {
     await pick(page, '48×48px')
     await openPart(page, 'holder')
     await page.locator('#new-made-for').selectOption({ label: '견본 기사' })
+    await expect(page.getByText('자세 4개 · 48×48px에서 긴 변 최대 34px')).toBeVisible()
     await request(page, '큰 칼')
   },
   '아이템 2D 그림': async (page) => {

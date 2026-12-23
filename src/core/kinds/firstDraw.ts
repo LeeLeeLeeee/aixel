@@ -2,6 +2,7 @@
  * W174: the first picture of an item, a prop, an effect or a portrait. The AI paints it on the asset's own grid from the
  * 시안, which is not shrunk; the app moves the answer to its place on the canvas and never scales it.
  */
+import { itemMargin } from '../../shared/kinds'
 import { opaqueBox } from '../../shared/mannequinHandles'
 import type { RunWorker } from '../../shared/runs'
 import type { KindPixelizationSize } from '../../shared/styles'
@@ -17,8 +18,6 @@ const SIZES = [
 ]
 /** The longer side fills this much of the room inside the empty border: the canvas is the size asked for, with nothing above it to spare. */
 const FILLS = 0.85
-/** A weapon's 네 자세 keep its length on the icon's own canvas: one painted corner to corner in this much of it still fits when it is turned. */
-const TURNS = 0.75
 
 /** `sized`: the size has rules of its own. `floor`: the empty rows under a picture that stands on its lowest one. */
 const KINDS: Record<KindPixelizationSize['kind'], { name: string; compare: string; sized?: true; floor?: number }> = {
@@ -45,7 +44,7 @@ const sizeRules = ({ width, height }: { width: number; height: number }) => SIZE
 function firstJob({ size, design, palette, maxColors, turned }: FirstPicture): StillJob {
   const { name, floor } = KINDS[size.kind]
   const base = blankImage(size.width, size.height)
-  const edge = Math.round(size.width * (1 - TURNS) / 2)
+  const edge = itemMargin(size.width, !!turned)
   const limit = turned ? { left: edge, right: size.width - 1 - edge, top: edge, bottom: size.height - 1 - edge }
     : insideCanvas(base, size.height - 1 - (floor ?? 1))
   const least = Math.floor(Math.min(limit.right - limit.left + 1, limit.bottom - limit.top + 1) * FILLS)

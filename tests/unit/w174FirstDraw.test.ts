@@ -56,10 +56,10 @@ it('물약(16칸)은 시안만 받아 작은 크기의 규칙으로 그리고, �
 
 it('캐릭터가 드는 아이템은 네 자세로 돌려도 그림판에 들어가는 자리에 그린다', async () => {
   const { run, answer } = await started({ size: { kind: 'item', width: 32, height: 32 }, design, palette: [RED, DARK], maxColors: 32, turned: true, request: '그릴 것 · 칼' })
-  expect(run.prompt).toContain('긴 변 20칸 이상 · 한계 x 4~27, y 4~27')
+  expect(run.prompt).toContain('긴 변 18칸 이상 · 한계 x 5~26, y 5~26')
   await answer(block(32, 32, [1, 1, 30, 30]))
   expect(await run.followUp()).not.toBeNull()
-  await answer(block(32, 32, [4, 4, 27, 27]))
+  await answer(block(32, 32, [5, 5, 26, 26]))
   expect(await run.followUp()).toBeNull()
 })
 

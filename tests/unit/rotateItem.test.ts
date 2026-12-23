@@ -81,3 +81,17 @@ it('reports restored outline cells that would fall outside the canvas', async ()
     expect(decodePng(await framePng(asset, document, pose))).toMatchObject({ width: 7, height: 7 })
   }
 })
+
+it('돌린 무기가 그림판을 넘으면 줄이지 않고 그림판을 키우라고 알린다', async () => {
+  const lib = await tempLibrary()
+  const { asset } = await createKindAsset({ root: lib.root, name: '칼', request: '칼', gameId: null,
+    settings: { kind: 'item', item: { size: 32, held: true, madeFor: null } } })
+  const diagonal = (from: number, to: number) => {
+    const source = blankImage(32, 32)
+    for (let x = from; x <= to; x++) for (let i = 0; i < 4; i++) setPixel(source, x, Math.max(from, 31 - x - i), fill)
+    return source
+  }
+  await expect(rotateItemPoses(asset, diagonal(1, 30), { x: 7, y: 24 }, poseDraft(32, 32))).rejects.toThrow(/32×32px 그림판에 들어가지 않습니다\. 더 큰 48×48px 그림판으로 새 아이템을 만들어 주세요/)
+  const { checks } = await rotateItemPoses(asset, diagonal(5, 26), { x: 9, y: 22 }, poseDraft(32, 32))
+  expect(checks).toEqual([])
+})
