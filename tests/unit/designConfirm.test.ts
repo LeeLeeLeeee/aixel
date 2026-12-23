@@ -106,6 +106,28 @@ describe('고른 시안 확정과 인계', () => {
     expect(pixelAt(image, 25, 62)).toBe('#321645')
   })
 
+  it('게임보다 큰 시안은 칸으로 그린 그림이 아닐 때만 큰 그림으로 알리고, 칸으로 그린 그림은 못 쓰는 까닭만 말한다', async () => {
+    const { asset, target, design } = await fixture()
+    const read = async (width: number, height: number, paint: (x: number, y: number) => [number, number, number, number]) => {
+      const art = blankImage(width, height)
+      for (let y = 2; y < height - 2; y++) for (let x = 2; x < width - 2; x++) art.data.set(paint(x, y), (y * width + x) * 4)
+      const [made] = await appendDesignCandidates(design, [{ bytes: encodePng(art) }])
+      const { asIsWhy, bigDrawing } = (await readDesignRedraw(design)).candidates[made.id]
+      return { asIsWhy, bigDrawing }
+    }
+    const tooBig = expect.stringContaining('게임 크기 64×64px보다 큽니다')
+    expect(await read(256, 256, (x, y) => [x, y, 90, 255])).toEqual({ asIsWhy: tooBig, bigDrawing: true })
+    expect(await read(256, 256, (x) => [90, 60, 40, x < 4 ? 120 : 255])).toEqual({ asIsWhy: tooBig, bigDrawing: true })
+    expect(await read(256, 256, (x) => x < 128 ? [90, 60, 40, 255] : [0, 0, 0, 0])).toEqual({ asIsWhy: tooBig })
+    expect(await read(64, 64, (x, y) => [x, y, 90, 255])).toEqual({ asIsWhy: expect.stringContaining('32개까지') })
+    expect(await read(64, 64, (x) => [90, 60, 40, x < 4 ? 120 : 255])).toEqual({ asIsWhy: expect.stringContaining('반투명') })
+
+    const spec = await readCharacterSpec(asset)
+    await writeCharacterSpec(asset, { ...spec, defaults: { ...spec.defaults, palette: ['#321645'] } })
+    expect(await read(64, 64, () => [90, 60, 40, 255])).toEqual({ asIsWhy: expect.stringContaining('팔레트에 없는 색') })
+    expect((await readCharacterTasks(target)).stages[0].versions).toHaveLength(0)
+  })
+
   it('선택을 취소하면 확정하지 않고, 멈춘 인계는 이어서 한다', async () => {
     const { asset, target, design, candidate, task } = await fixture()
     await pickCandidate(design, candidate.id)
