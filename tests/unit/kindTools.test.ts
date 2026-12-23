@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { describe, expect, it } from 'vitest'
@@ -47,6 +47,8 @@ function line(grip: Point, tip: Point) {
 
 it('05 잡는 점, 06 그리기와 점 찍기에 서로 다른 범위를 적용합니다', async () => {
   const { root } = await tempLibrary()
+  const rod = blankImage(32, 32)
+  for (let x = 6; x <= 25; x++) for (const y of [15, 16]) setPixel(rod, x, y, DARK)
   const { asset: holder } = await createCharacter(root, { name: '기사', request: '칼을 드는 기사', gameId: null })
   const { asset } = await createKindAsset({ root, name: '칼', request: '짧은 칼', gameId: null,
     settings: { kind: 'item', item: { size: 32, held: true, madeFor: holder.meta.assetId } } })
@@ -60,12 +62,12 @@ it('05 잡는 점, 06 그리기와 점 찍기에 서로 다른 범위를 적용�
   await expect(prepare('06-poses', null, { kind: 'redo', redo: { kind: 'reason', reason: '칼날을 늘려 주세요' } }))
     .rejects.toThrow('다시 요청할 작업본이 없습니다')
 
-  const base = pixelDocument(32, 32, [DARK])
+  const base = pixelDocument(32, 32, [DARK], await asset.blobs.put(encodePng(rod), 'png'))
   const touch = new StageStore<PixelDocument>(asset, '04-touch')
   await touch.createDraft(base, 'human', { inputs: [], startedFrom: null })
   const touchRef = versionRef(asset, await touch.commitVersion('human'))
   const item = new StageStore<PixelDocument>(asset, '05-item')
-  await item.createDraft(base, 'human', { inputs: [touchRef], startedFrom: touchRef })
+  await item.createDraft({ ...base, finish: { kind: 'item', grip: { x: 8, y: 15 } } }, 'human', { inputs: [touchRef], startedFrom: touchRef })
   const grip = await prepare('05-item', documentHash((await item.readDraft()).document))
   expect(grip).toMatchObject({ aiDraft: { from: 'draft' }, scope: { cells: false, finish: { kind: 'grip' } } })
   const python = await prepareKindPython(grip, { ...base, finish: { kind: 'item', grip: { x: 1, y: 1 } } }, 'item')
@@ -74,7 +76,14 @@ it('05 잡는 점, 06 그리기와 점 찍기에 서로 다른 범위를 적용�
   const itemRef = versionRef(asset, await item.commitVersion('human'))
   const drawing = await prepare('06-poses', null, { kind: 'stage', drawPoses: true })
   expect(drawing).toMatchObject({ aiDraft: { from: 'document' }, scope: { cells: true, finish: null } })
-  expect(await prepareKindStageCli(drawing, await tempDir())).toMatchObject({ write: true, images: expect.any(Array), draws: 1, prompt: expect.stringContaining('총 1장까지만') })
+  const dir = await tempDir()
+  const run = await prepareKindStageCli(drawing, dir)
+  // W174: no picture is generated; the poses are painted on the icon's own grid.
+  expect(run).toMatchObject({ direct: true, write: true, images: [join(dir, 'base-big.png')] })
+  expect(run).not.toHaveProperty('draws')
+  expect(run?.prompt).toContain('out/cut-4.png')
+  expect(run?.prompt).toContain('네 자세에서 똑같이')
+  expect(run?.prompt).not.toMatch(/undefined|\{\{/)
   if (drawing.aiDraft?.from !== 'document') throw new Error('자세를 그릴 문서가 필요합니다.')
   const poses = drawing.aiDraft.document
   const store = new StageStore<PixelDocument>(asset, '06-poses')
@@ -86,7 +95,7 @@ it('05 잡는 점, 06 그리기와 점 찍기에 서로 다른 범위를 적용�
   const pointRun = await prepareKindStageCli(points, await tempDir())
   expect(pointRun).toMatchObject({ withMcp: true, images: [expect.stringMatching(/icon\.png$/)] })
   expect(pointRun?.prompt).toContain('들 캐릭터: 기사 · 확정한 그림이 없어 키를 견줄 수 없습니다')
-  expect(pointRun?.prompt).toMatch(/05 확정 아이콘: .*icon\.png · 32×32 · 잡는 점이 없습니다/)
+  expect(pointRun?.prompt).toMatch(/05 확정 아이콘: .*icon\.png · 32×32 · 잡는 점 /)
   // 「이유만 적고 다시」 marks the points again with the reason; it never draws.
   const reason = await prepare('06-poses', seen, { kind: 'redo', redo: { kind: 'reason', reason: '칼끝을 더 위로' } })
   expect(reason).toMatchObject({ aiDraft: { from: 'draft' }, scope: { cells: false, finish: { kind: 'poses', poses: [...WEAPON_POSES] } } })
@@ -95,7 +104,9 @@ it('05 잡는 점, 06 그리기와 점 찍기에 서로 다른 범위를 적용�
   const held = poses.finish?.kind === 'poses' ? poses.finish.poses.held.frameId : ''
   const cuts = await prepare('06-poses', seen, { kind: 'redo', redo: { kind: 'cuts', reason: '칼끝이 짧음', frameIds: [held] } })
   expect(cuts).toMatchObject({ aiDraft: { from: 'draft' }, scope: { cells: true, finish: { kind: 'poses', poses: ['held'] } }, editableCuts: [held] })
-  expect(await prepareKindStageCli(cuts, await tempDir())).toMatchObject({ write: true, draws: 1 })
+  const again = await prepareKindStageCli(cuts, await tempDir())
+  expect(again).toMatchObject({ direct: true, prompt: expect.stringContaining('칼끝이 짧음') })
+  expect(again?.prompt).not.toContain('out/cut-2.png')
 })
 
 describe.skipIf(!pythonPath)('M6a Python과 효과 시트', () => {
@@ -147,7 +158,7 @@ describe.skipIf(!pythonPath)('M6a Python과 효과 시트', () => {
     expect(native.worker.type).toBe('app')
     const ai = await prepareStageRun({ worker, target, task: { ...restart, drawPoses: true }, seenDraftHash })
     expect(ai.worker.type).toBe('cli')
-    expect(await prepareKindStageCli(ai, await tempDir())).toMatchObject({ write: true, draws: 1 })
+    expect(await prepareKindStageCli(ai, await tempDir())).toMatchObject({ direct: true, write: true })
   })
 
   it('잡는 점과 기준점이 이미 있어도 이번 실행에서 finish_set으로 제출해야 합니다', async () => {
@@ -432,8 +443,17 @@ describe.skipIf(!pythonPath)('06 정한 컷만 다시', () => {
     const runId = 'r-cuts'
     await createAiDraft(asset, '06-poses', runId, (await store.readDraft()).document)
     const dir = await tempDir()
-    await prepareKindStageCli(prepared, dir)
-    await writeFile(join(dir, 'out', 'candidate-1.png'), line([3, 12], [12, 3]))
+    const run = await prepareKindStageCli(prepared, dir)
+    if (!run || !('followUp' in run)) throw new Error('고쳐 그리기가 필요합니다.')
+    // W174: a pose where the app asked for it keeps its two points; one drawn the other way is sent back and left unmarked.
+    const [grip, tip] = [...run.prompt.matchAll(/(?:잡는 점|끝) \((\d+), (\d+)\)/g)].map(([, x, y]): Point => [Number(x), Number(y)])
+    await mkdir(join(dir, 'out'), { recursive: true })
+    await writeFile(join(dir, 'out', 'cut-1.png'), line(grip, tip))
+    expect(await run.followUp()).toBeNull()
+    const right = await completeKindStageCli(prepared, dir, () => {}, runId)
+    expect(right?.finish).toMatchObject({ poses: { held: { frameId: 'p1', grip: { x: grip[0], y: grip[1] }, tip: { x: tip[0], y: tip[1] } }, raised: cell('p2') } })
+    await writeFile(join(dir, 'out', 'cut-1.png'), line([3, 12], [12, 3]))
+    expect(await run.followUp()).toMatch(/잡는 점 .*비어 있음|끝이 .*닿지 않음/)
 
     // Meanwhile the person moves another pose's points.
     const raised = { ...cell('p2'), grip: { x: 5, y: 3 } }

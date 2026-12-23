@@ -157,13 +157,13 @@ test('작업 화면에서 시안 비교, 개선 중단과 늦은 응답, 픽셀�
       await page.keyboard.press('Escape')
       await ai.setPlan({ style: { pixelize: { waitMs: 3000 } } })
       await next(page).click()
-      await expect(state(page)).toContainText('손질 1/1', { timeout: 30_000 })
+      await expect(state(page)).toContainText('격자에 그리는 중', { timeout: 30_000 })
       await button(page, '라이브러리').click()
       await button(page, '돌쥐').click()
       await expect(source).toHaveValue('design')
-      await expect(state(page)).toContainText('손질 1/1')
+      await expect(state(page)).toContainText('격자에 그리는 중')
       expect((await redrawView(page, target)).candidates[candidate.id].pixelization.running).toMatchObject({
-        engine: { tool: 'codex', model: 'gpt-6.2-sol', effort: 'high' }, progress: '손질 1/1'
+        engine: { tool: 'codex', model: 'gpt-6.2-sol', effort: 'high' }, progress: '격자에 그리는 중'
       })
       await expect(next(page)).toHaveText('받기 · 손질로', { timeout: 60_000 })
       await expect(tools.getByRole('button', { name: '밀어 보기', exact: true })).toHaveAttribute('aria-pressed', 'true')

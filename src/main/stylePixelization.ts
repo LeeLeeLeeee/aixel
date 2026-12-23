@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { preserveCharacterComposition } from '../shared/initialPose'
 import { AGY_NO_PIXELS, type RunChoice } from '../shared/runs'
 import { DEFAULT_PIXELIZATION_TOOL, PIXELIZATION_AIS, pixelizationChoice, type PixelizationDisplay, type PixelizationRequest, type StyleImageRef } from '../shared/styles'
-import { blankImage, decodePng, encodePng, pixelAt, type Rgba } from '../core/png'
+import { blankImage, decodePng, encodePng } from '../core/png'
 import { opaqueBox } from '../shared/mannequinHandles'
 import { readAssetStyleSnapshot } from '../core/styles'
 import { readCharacterSpec, PIXEL, TOUCH, type StageContext } from '../core/stages/character'
@@ -15,16 +15,14 @@ import { measureKindDraft, parsePixelizationSize, validatePixelization } from '.
 import { convertCharacterDesign, kindPixelizationSettings, type candidatePng, type PrepareStageOptions } from '../core/stages/runs'
 import { hashJson } from '../core/hash'
 import { drawingStyle, editPixels, pixelizationPrompt } from './picturePixels'
-import { runDirect } from './runner/runner'
 import { readPalette } from '../core/palette'
+import { prepareFirstPicture, readFirstPicture, usedColors, type FirstPicture } from '../core/kinds/firstDraw'
+import { readKindRequest } from '../core/stages/kinds'
+import { runDirect } from './runner/runner'
 import { recordStyleRun } from './styleRunLog'
 
 /** W166: how many colours one character may use. */
 const CHARACTER_COLORS = 24
-
-const usedColors = (image: Rgba): string[] =>
-  [...new Set(Array.from({ length: image.width * image.height }, (_, i) => pixelAt(image, i % image.width, Math.floor(i / image.width))))]
-    .filter((color) => color !== null)
 
 export async function pixelizeStyle(
   ctx: StageContext, candidate: Awaited<ReturnType<typeof candidatePng>>['candidate'], input: PixelizationRequest,
@@ -49,7 +47,7 @@ export async function pixelizeStyle(
   const features = parseStyleFeatures(input.features, candidate)
   const design = { hash: candidate.blob, ext: 'png' as const, width: candidate.width, height: candidate.height, name: '시안' }
   const engine = ({ tool, model, effort }: RunChoice) => ({ tool, model, effort })
-  const display: PixelizationDisplay = { engine: engine(choice), progress: kind ? '초안 만드는 중' : '그릴 자리 재는 중' }
+  const display: PixelizationDisplay = { engine: engine(choice), progress: '준비 중' }
   const progress = (text: string): void => {
     display.progress = text
     onProgress?.(display)
@@ -84,7 +82,7 @@ export async function pixelizeStyle(
         ].filter(Boolean).join('\n\n'),
         given: features.map(({ name, note }) => `남길 특징: ${name}${note ? ` — ${note}` : ''}`)
       })
-      progress('그리는 중')
+      progress('격자에 그리는 중')
       await startAi()
       const warnings: string[] = []
       const png = await recordStyleRun(asset.lib.root, '첫 그림', prompt, signal, async (output) => {
@@ -107,6 +105,23 @@ export async function pixelizeStyle(
     }
     const sourceBytes = await asset.blobs.get({ hash: source.hash, ext: 'png' })
     await writeFile(sourcePath, sourceBytes)
+    if (target.kind === 'item' || target.kind === 'prop') {
+      const request = await readKindRequest(asset)
+      const keep = features.map(({ name, note }) => `- ${name}${note ? ` — ${note}` : ''}`)
+      const picture: FirstPicture = {
+        size: target, design: sourceBytes, palette: defaults.palette, maxColors: defaults.maxColors,
+        request: [`그릴 것 · ${asset.meta.name}`, request?.request, keep.length && `남길 특징\n${keep.join('\n')}`,
+          await drawingStyle(resourceRoot, style?.pixelization)].filter(Boolean).join('\n\n')
+      }
+      const tools = { resourceRoot, pythonPath: options.pythonPath ?? 'python3' }
+      const run = await prepareFirstPicture(cwd, picture, { ...tools, worker: { type: 'cli', choice } })
+      progress('격자에 그리는 중')
+      await startAi()
+      await recordStyleRun(asset.lib.root, '격자에 바로 그리기', run.prompt, signal, (output) => runDirect(choice, cwd, signal, run, output))
+      const { png, palette, warnings } = await readFirstPicture(cwd, picture, tools)
+      const result: StyleImageRef = { ...await asset.blobs.put(png, 'png'), ext: 'png', width: target.width, height: target.height, name: '픽셀화 결과' }
+      return { result, palette, settingsHash: kind.settingsHash, warnings: warnings.length ? warnings : undefined }
+    }
     const settings = kindPixelizationSettings(ctx, kind)
     const converted = await convertCharacterDesign(sourceBytes, settings, join(dir, 'fit'),
       resourceRoot, options.pythonPath ?? 'python3', { signal })

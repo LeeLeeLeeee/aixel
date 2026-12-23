@@ -290,7 +290,7 @@ test('saved style feeds image improvement, pixelization and the accepted pixel d
       const pixelized = (await read()).pixelization.last
       if (pixelized?.state !== 'ready') throw new Error(JSON.stringify(pixelized))
       expect(Buffer.from(pixelized.source.split(',')[1], 'base64')).toEqual(await readFile(smooth))
-      expect(pixelized.draft).toBe(pixelized.result)
+      expect(pixelized.draft).toBeUndefined()
       expect(pixelized.warnings).toBeUndefined()
       checkPixels(pixelized.result, 64, 64, 48)
       const pxCall = (await ai.styleCalls()).at(-1)!

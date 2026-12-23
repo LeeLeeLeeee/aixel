@@ -179,18 +179,20 @@ if (codex && plan.cleanup) {
   process.exit(0)
 }
 
-// W166: a first picture painted on the grid: a two-colour body from the asked top row to the floor row.
+// W166: a first picture painted on the grid in two colours: a character from its top row to the floor row, an item or a prop over its whole area.
 if (prompt?.includes('게임에서 쓸 기준 그림입니다') && plan.style?.pixelize) {
   const { cells = [], waitMs, error } = plan.style.pixelize
   const images = args.flatMap((arg, i) => arg === '-i' ? [args[i + 1]] : [])
   await appendFile(process.env.AIXEL_FAKE_STYLE_CALLS, JSON.stringify({ kind: 'pixelize', tool: codex ? 'codex' : 'claude', model, effort, prompt, images, pid: process.pid, cwd: process.cwd() }) + '\n')
   const [width, height] = /같은 (\d+)×(\d+) 격자에/.exec(prompt).slice(1).map(Number)
-  const [top, floor, left, right] = /맨 위 (\d+)줄, 바닥 줄 (\d+).* · 한계 x (\d+)~(\d+)/.exec(prompt).slice(1).map(Number)
+  const [left, right, highest, floor] = /· 한계 x (\d+)~(\d+), y (\d+)~(\d+)/.exec(prompt).slice(1).map(Number)
+  const head = /맨 위 (\d+)줄/.exec(prompt)
+  const top = head ? Number(head[1]) : highest
   const [line, fillColor] = existsSync('palette.json') ? JSON.parse(await readFile('palette.json', 'utf8')) : ['#14121a', '#c0602e']
   const half = Math.min(Math.floor((right - left) / 2), Math.ceil((floor - top) / 4))
   const rows = Array.from({ length: height }, () => Buffer.alloc(1 + width * 4))
   const paint = (x, y, color) => rows[y].set([1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16)).concat(255), 1 + x * 4)
-  const [from, to] = [Math.floor(width / 2) - half, Math.floor(width / 2) + half - 1]
+  const [from, to] = head ? [Math.floor(width / 2) - half, Math.floor(width / 2) + half - 1] : [left, right]
   for (let y = top; y <= floor; y++) for (let x = from; x <= to; x++) paint(x, y, y === top || y === floor || x === from || x === to ? line : fillColor)
   for (const { x, y, after } of cells) paint(x, y, after)
   const chunk = (type, data) => {
@@ -200,10 +202,10 @@ if (prompt?.includes('게임에서 쓸 기준 그림입니다') && plan.style?.p
     sum.writeUInt32BE(crc32(body))
     return Buffer.concat([size, body, sum])
   }
-  const head = Buffer.alloc(13)
-  head.writeUInt32BE(width, 0)
-  head.writeUInt32BE(height, 4)
-  head.set([8, 6], 8)
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(width, 0)
+  header.writeUInt32BE(height, 4)
+  header.set([8, 6], 8)
   if (waitMs) await sleep(waitMs)
   if (error) {
     if (codex) out({ type: 'turn.failed', error: { message: error } })
@@ -212,7 +214,7 @@ if (prompt?.includes('게임에서 쓸 기준 그림입니다') && plan.style?.p
   }
   await mkdir('out', { recursive: true })
   await writeFile(join('out', 'cut-1.png'), Buffer.concat([
-    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(Buffer.concat(rows))), chunk('IEND', Buffer.alloc(0))
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header), chunk('IDAT', deflateSync(Buffer.concat(rows))), chunk('IEND', Buffer.alloc(0))
   ]))
   if (codex) {
     out({ type: 'item.completed', item: { type: 'agent_message', text: '기준 그림을 그렸습니다.' } })

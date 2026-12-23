@@ -874,7 +874,8 @@ interface PixelizationPictures {
   sourceHash: string
   sourceKind?: PixelizationRequest['source']
   resultFacts?: { outside: number | null; height: number | null; bottomRow: number | null }
-  draft: string
+  /** The shrunk picture the AI touched up; none for one drawn on the grid (W174). */
+  draft?: string
   result: string
   resultHash: string
   draftMethod?: PixelizationDraftMethod

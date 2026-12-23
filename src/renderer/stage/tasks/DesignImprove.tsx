@@ -395,7 +395,7 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
           before={{ name: pxShown?.picture ? '큰 그림' : pxShown ? '픽셀화 원본' : source === 'improved' ? '개선한 시안' : `시안 ${pickedCandidate.number}`, src: pxShown?.picture ?? pxShown?.source ?? fallback }}
           after={{ name: `픽셀화 결과 · ${size.width}×${size.height}px${pxLast?.state === 'ready' ? ' · 받기 전' : ''}`, src: pxShown?.result ?? null, pixel: true }}
           size={size} zooms note={pxState.kind === 'none' ? '픽셀화 결과 없음' : `픽셀화 결과 · ${pxWord}`} />
-        <details className="px-draft">
+        {(!pxShown || pxShown.draft) && <details className="px-draft">
           <summary className="btn">앱 초안 보기</summary>
           {pxShown ? (
             <figure>
@@ -403,7 +403,7 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
               <figcaption className="hint">앱 초안 · {size.width}×{size.height}</figcaption>
             </figure>
           ) : <p className="hint">앱 초안 없음</p>}
-        </details>
+        </details>}
       </>
     )
   })()
@@ -447,7 +447,7 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
       : improveState.kind === 'canceled' ? (improved ? '이미지 개선 그만둠 · 받은 시안 그대로' : '이미지 개선 그만둠') : null
   const pxNewer = pxError !== null || (pxLast !== null && (skipped || !last || Date.parse(pxLast.at) >= Date.parse(last.at)))
   const active = pxAskedHere ? pxAsked.display ?? pxRunning : pxRunning
-  const progress = active?.progress ?? (pxRunning?.phase === 'ai' ? editTarget ? '그리는 중' : '손질 1/1' : editTarget ? '그릴 자리 재는 중' : '초안 만드는 중')
+  const progress = active?.progress ?? (pxRunning?.phase === 'ai' ? editTarget ? '격자에 그리는 중' : '손질 1/1' : '준비 중')
   const statusWords = editing ?? (running ? `이미지 개선 중 · ${seconds(running.startedAt)}초`
     : pxState.kind === 'draft' || pxState.kind === 'ai' ? `${progress} · ${pxState.seconds}초`
     : pxState.kind === 'ready' ? `픽셀화 · ${pxWord}`

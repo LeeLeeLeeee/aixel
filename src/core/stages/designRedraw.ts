@@ -49,7 +49,8 @@ interface PixelizationPictures {
   warnings?: string[]
   paletteHash?: string
   source: StyleImageRef
-  draft: StyleImageRef
+  /** The shrunk picture the AI touched up; none for one drawn on the grid (W174). */
+  draft?: StyleImageRef
   result: StyleImageRef
   palette: string[]
   fit?: DesignFit
@@ -224,7 +225,7 @@ async function outcomeView(asset: AssetHandle, outcome: StoredOutcome, palette: 
 
 async function pixelizationPictures(asset: AssetHandle, saved: PixelizationRecord & PixelizationPictures) {
   const [source, draft, resultBytes] = await Promise.all([
-    blobUrl(asset, saved.source), blobUrl(asset, saved.draft), asset.blobs.get({ hash: saved.result.hash, ext: 'png' })
+    blobUrl(asset, saved.source), saved.draft && blobUrl(asset, saved.draft), asset.blobs.get({ hash: saved.result.hash, ext: 'png' })
   ])
   const result = pngUrl(resultBytes)
   const facts = inspectPixelization(decodePng(resultBytes), saved.palette ?? [], saved.targetSize.kind)
@@ -240,7 +241,7 @@ async function pixelizationPictures(asset: AssetHandle, saved: PixelizationRecor
     sourceSize: { width: saved.source.width, height: saved.source.height }, resultSize: { width: saved.result.width, height: saved.result.height }
   }
   return {
-    runId: saved.runId, at: saved.at, targetSize: saved.targetSize, source, sourceHash: saved.source.hash, draft, result, resultFacts,
+    runId: saved.runId, at: saved.at, targetSize: saved.targetSize, source, sourceHash: saved.source.hash, ...(draft && { draft }), result, resultFacts,
     generationNotice: saved.generationNotice,
     ...(saved.sourceKind && { sourceKind: saved.sourceKind }),
     ...(picture && picture.hash !== saved.source.hash && { picture: await blobUrl(asset, picture) }),
