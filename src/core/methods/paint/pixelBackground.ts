@@ -48,16 +48,15 @@ export async function drawBackground(ctx: Direct, scope: Scope) {
   const picked = (await readCandidates(asset)).find(({ id }) => id === scope.fromCandidate)
   if (!picked) throw new Error('도트로 그릴 시안을 찾을 수 없습니다.')
   const { job, profile, request } = await backgroundJob(ctx, await asset.blobs.get({ hash: picked.blob, ext: 'png' }))
-  const { width, height } = job.base
   // A picture drawn here before is mended from the code that drew it.
-  const code = picked.width === width && picked.height === height && picked.runId
+  const code = picked.pixel === 'drawn' && picked.runId
     ? join(asset.dir, 'runs', picked.runId, 'work', 'draw.py') : null
   const again = !!code && await exists(code)
   if (again) await copyFile(code, join(ctx.directory, 'before.py'))
   return prepareStills(ctx.directory, job, { ...ctx, worker: ctx.run.worker }, {
     words: '배경 그림', rules: ['배경'],
     request: [`그릴 것 · 배경 「${asset.meta.name}」`, request, profile && `게임 시점은 ${cameraWords(profile)}입니다.`, scope.reason && `이번에 고칠 것\n${scope.reason}`].filter(Boolean).join('\n\n'),
-    compare: '시안과 다른 장면과 빛, 가까운 것보다 눈에 띄는 먼 것, 주인공이 지나는 자리의 잔무늬, 양 끝이 끊기는 곳, 되풀이해 찍은 티가 나는 모양, 뜻 없는 한 칸',
+    compare: '시안과 다른 장면과 빛, 한 색으로 칠해져 종이를 오려 붙인 듯한 가까운 것, 맞닿은 겹과 색이 같아 묻히는 모양, 가까운 것보다 눈에 띄는 먼 것, 주인공이 지나는 자리의 잔무늬, 양 끝이 끊기는 곳, 되풀이해 찍은 티가 나는 모양, 뜻 없는 한 칸',
     given: again ? ['before.py: 앞 그림(design.png)을 그린 코드입니다. 이것을 draw.py로 옮겨 고칠 것만 고칩니다. 고치라고 하지 않은 곳은 그대로 둡니다.'] : []
   })
 }

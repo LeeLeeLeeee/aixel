@@ -1,8 +1,9 @@
-import { WEAPON_POSE_ANGLES, WEAPON_POSE_LABELS, WEAPON_POSES } from '../../shared/kinds'
+import { posesTooBig, WEAPON_POSE_ANGLES, WEAPON_POSE_LABELS, WEAPON_POSES } from '../../shared/kinds'
 import type { CellPoint, StageCheck } from '../../shared/stages'
-import { outlineRule, type AssetHandle } from '../asset'
+import type { AssetHandle } from '../asset'
 import type { PixelDocument } from '../methods/pixel/document'
 import { blankImage, encodePng, parseHex, paste, type Rgba } from '../png'
+import { drawnOutlineRule } from '../stages/kindPixelization'
 
 const offset = (image: Rgba, x: number, y: number): number => (y * image.width + x) * 4
 const squaredDistance = (a: CellPoint, b: CellPoint): number => (a.x - b.x) ** 2 + (a.y - b.y) ** 2
@@ -108,7 +109,7 @@ function rotate(source: Rgba, grip: CellPoint, tip: CellPoint, angle: number, wi
   }
   if (!nearestTip) throw new Error('자세를 돌린 뒤 끝점이 놓일 칸을 찾지 못했습니다.')
   const spareX = width - (right - left + 1), spareY = height - (bottom - top + 1)
-  if (spareX < 0 || spareY < 0) throw new Error('돌린 그림이 아이템 크기를 넘습니다. 원본을 줄이거나 AI로 다시 그려 주세요.')
+  if (spareX < 0 || spareY < 0) throw new Error(posesTooBig(width, Math.max(right - left, bottom - top) + 1))
   const x = Math.floor(spareX / 2) - left, y = Math.floor(spareY / 2) - top
   const frame = blankImage(width, height)
   paste(frame, image, x, y, undefined, true)
@@ -130,7 +131,7 @@ export async function rotateItemPoses(asset: AssetHandle, source: Rgba, point: C
   if (finish?.kind !== 'poses' || layer?.kind !== 'pixel') throw new Error('아이템 자세의 작업본을 만들지 못했습니다.')
   const tip = itemTip(source, grip)
   const from = Math.atan2(tip.y - grip.y, tip.x - grip.x)
-  const line = outlineRule(asset.meta) === 'darkest'
+  const line = await drawnOutlineRule(asset) === 'darkest'
     ? draft.palette.map(parseHex).sort((a, b) => luma(a) - luma(b))[0] : undefined
   const checks: StageCheck[] = []
   for (const pose of WEAPON_POSES) {

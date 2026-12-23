@@ -105,10 +105,12 @@ export async function pixelizeStyle(
     const sourceBytes = await asset.blobs.get({ hash: source.hash, ext: 'png' })
     await writeFile(sourcePath, sourceBytes)
     if (!target.kind) throw new Error('이 종류의 디자인은 픽셀화할 수 없습니다.')
-    const request = asset.meta.kind === 'character' ? await readCharacterSpec(asset) : await readKindRequest(asset)
+    const kindRequest = asset.meta.kind === 'character' ? null : await readKindRequest(asset)
+    const request = asset.meta.kind === 'character' ? await readCharacterSpec(asset) : kindRequest
     const keep = features.map(({ name, note }) => `- ${name}${note ? ` — ${note}` : ''}`)
     const picture: FirstPicture = {
       size: target, design: sourceBytes, palette: defaults.palette, maxColors: defaults.maxColors,
+      turned: kindRequest?.settings.kind === 'item' && !!kindRequest.settings.item.madeFor,
       request: [`그릴 것 · ${asset.meta.name}`, request?.request, preserveCharacterComposition(asset.meta.composition),
         keep.length && `남길 특징\n${keep.join('\n')}`, await drawingStyle(resourceRoot, style?.pixelization, target.kind !== 'effect')].filter(Boolean).join('\n\n')
     }

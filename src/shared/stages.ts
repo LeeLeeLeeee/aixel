@@ -282,7 +282,7 @@ export interface DesignCandidate {
   preview: string | null
   /** How a background candidate with a different aspect ratio will fill its canvas. */
   fitNotice?: string
-  /** W175, a pixel background: `design` is only a picture to draw from, `drawn` one painted at the game's size. */
+  /** W175, a pixel background: `design` is only a picture to draw from, `drawn` one painted at the game's size. Kept with the candidate: a 시안 may come at that very size. */
   pixel?: 'design' | 'drawn'
   createdAt: string
 }

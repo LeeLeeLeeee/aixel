@@ -2,7 +2,7 @@
  * W174: 06 자세 「AI로 새로 그리기」. The AI paints each weapon pose on the item's own grid beside the confirmed icon. The app
  * says where the grip and the far end go, checks that they are there, and marks them as the pose's two points.
  */
-import { WEAPON_POSE_ANGLES, WEAPON_POSE_LABELS, type WeaponPose } from '../../shared/kinds'
+import { posesTooBig, WEAPON_POSE_ANGLES, WEAPON_POSE_LABELS, type WeaponPose } from '../../shared/kinds'
 import type { CellPoint } from '../../shared/stages'
 import type { PixelDocument } from '../methods/pixel/document'
 import { blankImage, decodePng, setPixel, type Rgba } from '../png'
@@ -48,6 +48,8 @@ function posePlace(icon: Rgba, grip: CellPoint, tip: CellPoint, pose: WeaponPose
   const cells: CellPoint[] = []
   for (let y = 0; y < icon.height; y++) for (let x = 0; x < icon.width; x++) if (opaque(icon, x, y)) cells.push(turned({ x, y }))
   const [left, right, top, bottom] = [Math.min(...cells.map(({ x }) => x)), Math.max(...cells.map(({ x }) => x)), Math.min(...cells.map(({ y }) => y)), Math.max(...cells.map(({ y }) => y))]
+  const span = Math.round(Math.max(right - left, bottom - top)) + 1
+  if (span > icon.width) throw new Error(posesTooBig(icon.width, span))
   const at = { x: Math.round((icon.width - 1 - left - right) / 2), y: Math.round((icon.height - 1 - top - bottom) / 2) }
   const end = turned(tip)
   const inside = (value: number, size: number): number => Math.max(0, Math.min(size - 1, Math.round(value)))

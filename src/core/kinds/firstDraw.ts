@@ -2,6 +2,7 @@
  * W174: the first picture of an item, a prop, an effect or a portrait. The AI paints it on the asset's own grid from the
  * 시안, which is not shrunk; the app moves the answer to its place on the canvas and never scales it.
  */
+import { itemMargin } from '../../shared/kinds'
 import { opaqueBox } from '../../shared/mannequinHandles'
 import type { RunWorker } from '../../shared/runs'
 import type { KindPixelizationSize } from '../../shared/styles'
@@ -31,6 +32,8 @@ export interface FirstPicture {
   design: Uint8Array
   palette: string[] | null
   maxColors: number
+  /** A character holds it: 06 자세 turns it. */
+  turned?: boolean
   /** The asset's name, its request, the 화풍 rules and the features to keep. */
   request: string
 }
@@ -38,10 +41,12 @@ type Tools = { resourceRoot: string; pythonPath: string }
 
 const sizeRules = ({ width, height }: { width: number; height: number }) => SIZES.find(({ side }) => Math.max(width, height) <= side)!
 
-function firstJob({ size, design, palette, maxColors }: FirstPicture): StillJob {
+function firstJob({ size, design, palette, maxColors, turned }: FirstPicture): StillJob {
   const { name, floor } = KINDS[size.kind]
   const base = blankImage(size.width, size.height)
-  const limit = insideCanvas(base, size.height - 1 - (floor ?? 1))
+  const edge = itemMargin(size.width, !!turned)
+  const limit = turned ? { left: edge, right: size.width - 1 - edge, top: edge, bottom: size.height - 1 - edge }
+    : insideCanvas(base, size.height - 1 - (floor ?? 1))
   const least = Math.floor(Math.min(limit.right - limit.left + 1, limit.bottom - limit.top + 1) * FILLS)
   return { base, design, palette, maxColors: Math.min(maxColors, sizeRules(size).colors), zoom: stillZoom(base), stills: [{
     id: size.kind, name, limit, least, ...(floor === undefined && { floats: true })

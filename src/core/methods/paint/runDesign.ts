@@ -43,7 +43,7 @@ async function backgroundWords(asset: AssetHandle): Promise<string | null> {
   const { width, height } = settings.background.size
   return [
     settings.background.pixel
-      ? `가로 ${width}칸 × 세로 ${height}칸짜리 도트 배경을 그릴 때 보고 그릴 시안입니다. 그 비율에 가깝게 여백 없이 화면을 채워 주세요. 멀리 있는 것, 중간, 가까운 것을 서너 겹으로 나누고, 겹마다 색을 몇 가지만 써서 큰 덩어리로 그려 주세요. 가는 선과 잔무늬는 도트로 옮길 수 없습니다.`
+      ? `도트 배경을 그릴 때 보고 그릴 시안입니다. 가로세로 비율 ${width}:${height}에 가깝게 여백 없이 화면을 채운 큰 그림으로 그리고, 그림을 줄여서 저장하지 마세요. 먼 곳, 중간, 가까운 곳을 겹으로 나누고, 빛이 오는 쪽을 정해 가까운 것일수록 빛 받는 면과 그늘, 재질이 뚜렷하게 보이게 그려 주세요. 아주 가는 선과 자잘한 점은 도트로 옮길 수 없으니 쓰지 않습니다.`
       : `배경 그림판은 가로 ${width}px × 세로 ${height}px입니다. 이 크기와 비율로 여백 없이 화면을 채워 주세요.`,
     profile ? `게임 시점은 ${cameraWords(profile)}입니다. 배경도 그 시점을 따릅니다.` : '요청 글에 게임 시점이 있으면 그 시점을 따릅니다.',
     '주인공이 서고 움직일 자리를 비워 두세요. 그 구역에는 캐릭터나 시야를 가리는 소품을 그리지 말고, 배경의 큰 형태와 명암을 단순하게 유지하세요.',
@@ -123,7 +123,7 @@ export async function publishDesign(ctx: MethodRunCompletionContext, scope: Desi
     const added = files.map((file, i) => ({
       ...file, id: randomUUID(), number: number + i + 1, runId: ctx.run.runId,
       tool: ctx.run.worker.type === 'cli' ? ctx.run.worker.choice.tool : ctx.run.worker.type,
-      fromCandidate: scope.fromCandidate, note: scope.reason, inputs: [...ctx.inputs], createdAt: new Date().toISOString()
+      ...(scope.pixel && { pixel: 'drawn' as const }), fromCandidate: scope.fromCandidate, note: scope.reason, inputs: [...ctx.inputs], createdAt: new Date().toISOString()
     }))
     await writeJsonAtomic(join(configurationRoot(asset), 'stages', '01-design', 'candidates.json'), [...candidates, ...added], { beforeRename: ctx.beforePublish })
     return added.map(({ id }) => id)
@@ -141,7 +141,7 @@ const sameSize = (a: PaintSize, b: PaintSize): boolean => a.width === b.width &&
 export async function drawsDots(asset: AssetHandle, scope: Pick<DesignScope, 'fromCandidate' | 'reason'>): Promise<boolean> {
   const size = await backgroundSize(asset)
   const from = size?.pixel ? (await readCandidates(asset)).find(({ id }) => id === scope.fromCandidate) : undefined
-  return !!size && !!from && (!scope.reason || sameSize(from, size))
+  return !!size && !!from && (!scope.reason || from.pixel === 'drawn')
 }
 
 function widthFitHeight(source: PaintSize, size: PaintSize): number {
@@ -169,7 +169,7 @@ export const paintDesign: NonNullable<DrawingMethod<PaintDocument>['design']> = 
   async candidates(asset) {
     const size = await backgroundSize(asset)
     return Promise.all((await readCandidates(asset)).map(async ({ inputs: _inputs, ...candidate }) => ({
-      ...candidate, ...(size?.pixel ? { pixel: sameSize(candidate, size) ? 'drawn' as const : 'design' as const } : { fitNotice: backgroundFitNotice(candidate, size) }), preview: pngUrl(await asset.blobs.get({ hash: candidate.blob, ext: 'png' }))
+      ...candidate, ...(size?.pixel ? { pixel: candidate.pixel ?? 'design' as const } : { fitNotice: backgroundFitNotice(candidate, size) }), preview: pngUrl(await asset.blobs.get({ hash: candidate.blob, ext: 'png' }))
     })))
   },
   pick(asset: AssetHandle, candidateId: string) {

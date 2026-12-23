@@ -103,6 +103,19 @@ export type KindPanel = 'item' | 'poses' | 'prop' | 'effect-frames' | 'effect' |
 export const ITEM_SIZES = [8, 16, 24, 32, 48, 64] as const
 export type ItemSize = (typeof ITEM_SIZES)[number]
 
+/**
+ * W174: the empty cells around an item's picture. 06 자세 turns a held item on the icon's own canvas without shrinking it,
+ * so one painted corner to corner leaves an eighth free on every side, and one more cell for the empty border of the turned picture.
+ */
+export const itemMargin = (size: number, turned: boolean): number => turned ? size / 8 + 1 : 1
+
+/** Why the 네 자세 of an item `span` cells long do not fit its canvas. */
+export function posesTooBig(size: number, span: number): string {
+  const larger = ITEM_SIZES.find((n) => n >= span)
+  const what = `무기를 돌리면 ${span}칸이라 ${size}×${size}px 그림판에 들어가지 않습니다.`
+  return larger ? `${what} 더 큰 ${larger}×${larger}px 그림판으로 새 아이템을 만들어 주세요.` : `${what} 가장 큰 그림판도 넘으니 더 짧게 다시 그려 주세요.`
+}
+
 export interface ItemSettings {
   /** The square canvas in cells. */
   size: ItemSize

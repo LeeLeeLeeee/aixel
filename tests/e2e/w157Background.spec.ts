@@ -207,7 +207,8 @@ test('도트 배경은 시안을 보고 게임 화면 크기에 새로 그려 �
       schemaVersion: 1, gameId: 'lantern', name: '등불 길', version: 1, view: 'side', camera: 'side', screenHeight: 360,
       referenceHeight: null, tileSize: null, palette: ['#182a41', '#24394a', '#b7633d'], style: null, characters: [], items: []
     }))
-    await writeFile(join(temp, 'design.png'), skyline(1536, 1024))
+    // A 시안 as large as the background itself is still only a 시안.
+    await writeFile(join(temp, 'design.png'), skyline(1280, 360))
     const drawn = blankImage(1280, 360)
     for (let i = 0; i < drawn.data.length; i += 4) drawn.data.set(i / 4 < 1280 * 220 ? [24, 42, 65, 255] : [36, 57, 74, 255], i)
     await writeFile(join(temp, 'drawn.png'), encodePng(drawn))
@@ -293,6 +294,19 @@ console.log(JSON.stringify({ type: 'turn.completed' }))
       expect(direct.filter((text) => text.includes('before.py') && text.includes('달을 조금 더 크게'))).toHaveLength(1)
       const prompt = direct.find((text) => !text.includes('before.py'))!
       for (const words of ['1280×360 격자에 처음부터', '달밤의 숲, 멀리 산과 폐허', 'palette.json', '멀수록 색 수와 대비를 낮춥니다', '주인공이 지나는 자리는 조용하게', '왼쪽 끝과 오른쪽 끝이 이어집니다']) expect(prompt).toContain(words)
+      await button(/^배경 그림 /).click()
+      await button('2D 편집기 열기').click()
+      await button('판 확정').click()
+      await expect.poll(() => new StageStore<PaintDocument>(asset, BACKGROUND_PAINT_STAGE).listVersions()).toEqual([1])
+      await button('단계 화면으로').click()
+      await button('게임에 보내기').click()
+      const send = page.getByRole('dialog', { name: /게임에 보내기|확인 칸/ })
+      if (await send.isVisible()) await send.getByRole('button', { name: /^(게임에 )?보내기$/ }).click()
+      await expect.poll(async () => (await readPublishedBundle(asset))?.exportJson.exportVersion).toBe(1)
+      const bundle = (await readPublishedBundle(asset))!
+      expect(JSON.parse((await publishedFile(bundle, 'asset.json')).toString())).toEqual({ kind: 'background', version: 1, pixel: true })
+      const sent = decodePng(await publishedFile(bundle, 'background.png'))
+      expect(Buffer.from(sent.data).equals(Buffer.from(drawn.data))).toBe(true)
     } finally {
       await app.close()
     }

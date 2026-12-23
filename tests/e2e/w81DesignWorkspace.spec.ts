@@ -608,7 +608,7 @@ test('아이템·소품·그림 이펙트에서 종류별 크기로 픽셀화해
   try {
     const { root } = fixture.library
     const samples: { name: string; settings: KindSettings; size: RegExp }[] = [
-      { name: '열쇠', settings: { kind: 'item', item: { size: 32, held: false, madeFor: null } }, size: /캔버스 32×32px · 긴 변/ },
+      { name: '열쇠', settings: { kind: 'item', item: { size: 32, held: false, madeFor: null } }, size: /캔버스 32×32px/ },
       { name: '나무통', settings: { kind: 'prop', prop: { footprint: { cols: 1, rows: 1 }, tileSize: 32, heightAllowance: 0,
         view: 'side', light: null, exitFrame: false } }, size: /바닥선/ },
       { name: '불꽃', settings: { kind: 'effect', effect: { frameWidth: 32, frameHeight: 32, frameCount: 2, durationMs: 100, loop: true } },
@@ -643,40 +643,26 @@ test('아이템·소품·그림 이펙트에서 종류별 크기로 픽셀화해
           await next(page).click()
           await expect(next(page)).toHaveText('개선한 시안 받기', { timeout: 30_000 })
           await next(page).click()
-          const longSide = (source: 'design' | 'improved') => page.evaluate(async ({ target, candidateId, source }) => {
-            const result = await window.aixelDesignRedraw.preview(target, { candidateId, source })
-            if (!result.ok) throw new Error(result.error)
-            const size = result.view.targetSize
-            if (size.kind !== 'item' || !size.longSide) throw new Error('아이템의 긴 변을 읽지 못했습니다.')
-            return size.longSide
-          }, { target, candidateId: candidate.id, source })
-          const designLong = await longSide('design')
-          const improvedLong = await longSide('improved')
-          expect(improvedLong).not.toBe(designLong)
           const source = page.getByLabel('픽셀화 원본')
           await expect(source).toHaveValue('improved')
-          await expect(toolbar).toContainText(`캔버스 32×32px · 긴 변 ${improvedLong}px`)
           await source.selectOption('design')
-          await expect(toolbar).toContainText(`캔버스 32×32px · 긴 변 ${designLong}px`)
+          await expect(source).toHaveValue('design')
           await source.selectOption('improved')
-          await expect(toolbar).toContainText(`캔버스 32×32px · 긴 변 ${improvedLong}px`)
+          await expect(source).toHaveValue('improved')
         } else {
           await button(page, '건너뛰기').click()
         }
         await expect(toolbar).toContainText(size)
-        await expect(toolbar.getByLabel('픽셀화 AI').locator('option:checked')).toHaveText('Claude · sonnet · high')
+        await expect(toolbar.getByLabel('픽셀화 AI').locator('option:checked')).toHaveText(/^Codex/)
         if (kind === 'prop') {
           await page.setViewportSize({ width: 1280, height: 760 })
           await toolbar.getByLabel('픽셀화 AI').selectOption('codex')
           await ai.setPlan({ style: { pixelize: { error: '팔레트를 적용하지 못했습니다. AI 응답을 재확인하세요.' } } })
           await next(page).click()
-          await expect(state(page)).toHaveText('픽셀화 · 받기 전', { timeout: 30_000 })
-          const fallback = (await redrawView(page, target)).candidates[candidate.id]?.pixelization.last
-          if (fallback?.state !== 'ready') throw new Error('받을 픽셀화 결과가 없습니다.')
-          expect(fallback.draft).toBe(fallback.result)
           const status = page.locator('.ws-status')
-          await expect(status.locator('.ws-note')).toContainText('AI 손질을 받지 못해 앱 초안을 남겼습니다.')
-          await expect(status.locator('.ws-note')).toContainText('AI 응답을 재확인하세요.')
+          await expect(status.locator('.ws-note')).toContainText('AI 응답을 재확인하세요.', { timeout: 30_000 })
+          const { last, received } = (await redrawView(page, target)).candidates[candidate.id]!.pixelization
+          expect([last?.state, received]).toEqual(['failed', null])
           await expect(status.locator('.ws-info')).toContainText(palette.name)
           expect(await status.evaluate((row, name) => {
             const note = row.querySelector('.ws-note')!
@@ -684,9 +670,6 @@ test('아이템·소품·그림 이펙트에서 종류별 크기로 픽셀화해
             return { noteFits: note.scrollWidth === note.clientWidth, footerFits: row.scrollWidth === row.clientWidth,
               names: info.textContent?.split(name).length }
           }, palette.name)).toEqual({ noteFits: true, footerFits: true, names: 2 })
-          await button(page, '결과 더').click()
-          await button(page, '결과 버리기').click()
-          await expect(next(page)).toHaveText('픽셀화 요청')
         }
         await ai.setPlan({ style: { pixelize: { waitMs: 700 } } })
         await next(page).click()
