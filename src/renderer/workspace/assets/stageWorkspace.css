@@ -71,6 +71,7 @@
 .f3-side > .card, .f3-side > .todo-next { margin-top: 12px; }
 .f3-stage-canvas { height: 100%; width: 100%; overflow: auto; }
 .f3-stage-canvas > .pic { height: 100%; }
+.f3-stage-canvas > .pose-start { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; }
 .f3-stage-canvas .pic-zoom { max-height: 100%; }
 .f3-select { height: 36px; min-width: 80px; }
 /* The cell sets the thumbnail size. The source image must not size the grid track. */
