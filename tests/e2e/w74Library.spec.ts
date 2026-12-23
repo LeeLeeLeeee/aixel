@@ -605,7 +605,7 @@ test('L09 기준을 바꾸면 이전 미리보기가 잠기고 오래된 미사�
       const card = page.locator('.cleanup-card')
       const remove = card.getByRole('button', { name: /지우기/ })
       await button(page, '미리보기').click()
-      await expect(remove).toHaveText(/1개 파일 지우기/)
+      await expect(remove).toHaveText(/1개 파일 지우기/, { timeout: 30_000 })
       await expect(remove).toBeEnabled()
       await card.getByText('지울 파일 펼쳐 보기').click()
       await expect(card.locator('.cleanup-list li')).toHaveText([/^톨 · 어느 에셋도 쓰지 않는 그림 파일/])

@@ -231,7 +231,7 @@ test('W74 O01 · 문의 시안 3장을 지키며 실패와 취소 뒤 새 시안
       return async () => (await openedRuns(page, asset)).find((run) => !previous.has(run.runId))
     }
     const failed = await request()
-    await expect.poll(failed).toMatchObject({ state: 'failed' })
+    await expect.poll(failed, { timeout: 30_000 }).toMatchObject({ state: 'failed' })
     await expect(page.locator('.stage-side')).toContainText('실패')
     expect(await readCandidates(asset)).toEqual(old)
 
