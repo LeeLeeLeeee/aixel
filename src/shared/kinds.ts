@@ -186,7 +186,8 @@ export interface EffectSettings {
 
 export type KindSettings =
   | TileKindSettings
-  | { kind: 'background'; background: { size: { width: number; height: number } } }
+  /** `pixel`: drawn in pixels on the game's own screen size (W175); absent for a 2D painting. */
+  | { kind: 'background'; background: { size: { width: number; height: number }; pixel?: true } }
   | { kind: 'item'; item: ItemSettings }
   | { kind: 'prop'; prop: PropSettings }
   | { kind: 'effect'; effect: EffectSettings }

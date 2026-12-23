@@ -375,6 +375,9 @@ export function redoBlock(stage: StageView, form: RedoForm, run: RunView | null)
   return null
 }
 
+/** The picked candidate is a pixel background already painted (W175): a reason mends it, one picture at a time. */
+export const pickedDots = (stage: StageView): boolean => stage.design?.candidates.find(({ id }) => id === stage.design?.pickedId)?.pixel === 'drawn'
+
 export function redoTask(stage: StageView, form: RedoForm): RunTask {
   const reason = form.reason.trim()
   // 06's point run on the drawn poses is a stage run (m6a-kinds.md 2-1); with a reason it goes as a redo, which marks
@@ -456,6 +459,7 @@ export function scopeText(stage: StageView, task: RunTask, inputText: string | n
     const { redo } = task
     if (stage.def.candidates) {
       const count = task.design?.count ?? 1
+      if (redo.kind === 'reason' && pickedDots(stage)) return '고른 도트 그림 고치기 · 한 장'
       return redo.kind === 'restart' ? `새 시안 ${count}장 · 요청 글에서` : `새 시안 ${count}장 · 같은 요청과 이유로`
     }
     if (redo.kind === 'painted') return `칠한 곳 ${redo.cells.length}칸 · 지금 작업본에서`

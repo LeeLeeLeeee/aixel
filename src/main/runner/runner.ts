@@ -1381,6 +1381,18 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       (anyConfiguration || (a.rigConfiguration ?? 1) === (b.rigConfiguration ?? 1))
   }
 
+  const methodPython = async (): Promise<string | undefined> => (await opts.bridge.tileWorkspaceOptions?.())?.pythonPath
+
+  /** W175: a method's picture painted on the game's grid, in the run folder. */
+  const directMethod = async (l: Live<P, S>, method: MethodRecord): Promise<StageCli> => {
+    if (!isAssetLive(l)) throw new Error('실행 대상을 알 수 없습니다.')
+    const { view } = l.record
+    const asset = await openTarget(view.target)
+    const { runs } = registeredRuns(asset, method.id)
+    if (!runs.direct) throw new Error('이 그림 방식에는 격자에 그리는 실행이 없습니다.')
+    return runs.direct({ ...methodContext(asset, view, l.workDir, method), scope: method.scope, pythonPath: await methodPython() })
+  }
+
   const launch = async (l: Live<P, S>): Promise<void> => {
     await save(l)
     emit(l)
@@ -1406,9 +1418,9 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     if (prepared && request.task.kind === 'stage' && request.task.polish) return launchPolish(l, prepared, choice)
     const { process } = l
     const design = view.target.stageId === '01-design' && request.task.kind !== 'check' && opts.bridge.prepareDesignRun
-    const designRun = method?.generation ? { ...method.generation, prompt: method.prompt } : design && prepared ? await design(prepared, l.workDir) : null
+    const designRun = method?.direct ? null : method?.generation ? { ...method.generation, prompt: method.prompt } : design && prepared ? await design(prepared, l.workDir) : null
     const directDesign = !!(designRun && 'direct' in designRun && designRun.direct)
-    const stageCli: StageCli | undefined = directDesign && designRun
+    const stageCli: StageCli | undefined = method?.direct ? await directMethod(l, method) : directDesign && designRun
       ? { ...designRun, write: true } : prepared ? await opts.bridge.prepareStageCli?.(prepared, l.workDir) : null
     l.pixelAi = stageCli?.alsoNeeds
     if (stageCli?.direct) {
@@ -1460,7 +1472,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         ...l.record.view.progress, done: 0, total: designRun.count, ...(referenceNotice && { referenceNotice })
       } }
     }
-    const prompt = [method?.prompt ?? stageCli?.prompt ?? designRun?.prompt ?? prepared?.prompt ?? '']
+    const prompt = [stageCli?.prompt ?? method?.prompt ?? designRun?.prompt ?? prepared?.prompt ?? '']
     // Design redraws already get their exact area in painted-mask.png.
     if (task.kind === 'redo' && task.redo.kind === 'painted' && !designRun) {
       prompt.push(await paintedArea(task.redo.cells, l.workDir))
@@ -2034,7 +2046,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       }
       await guard()
       const complete = await runs.complete?.({
-        ...methodContext(asset, view, l.workDir, method), scope: method.scope,
+        ...methodContext(asset, view, l.workDir, method), scope: method.scope, pythonPath: await methodPython(),
         onUnreadableDesign: unreadableDesign(l),
         async beforePublish() {
           await guard()
@@ -2113,7 +2125,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         await rm(join(l.workDir, 'out'), { recursive: true, force: true })
         await cp(drawn, join(l.workDir, 'out'), { recursive: true })
         note(l, '고쳐 그리기가 멈춰 처음 그린 컷을 씁니다.')
-        return isAssetLive(l) ? await completeCli(l, answer) : undefined
+        if (!isAssetLive(l)) return
+        return await (l.record.method ? finishMethod(l, l.record.method, answer, toolId, generations) : completeCli(l, answer))
       }
       if (spawnError) return await finishFailed(l, '프로그램을 실행하지 못했습니다.', spawnError, errorCodeFor(spawnError, 'tool-missing', toolId))
       if (end?.codexIssue) return await finishFailed(l, CODEX_FAILURES[end.codexIssue],

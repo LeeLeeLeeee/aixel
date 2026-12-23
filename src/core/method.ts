@@ -8,6 +8,7 @@ import type { BlobStore } from './blobs'
 import type { MethodGraph, MethodOutput } from './kinds/tileRegistry'
 import type { EditBundle, EditChange } from './edits'
 import type { DraftFile, InputRef } from './stage'
+import type { prepareStills } from './stages/stillDraw'
 
 /**
  * The small seam between the app base and a drawing method (plan 4-2). The base never looks inside a document;
@@ -92,6 +93,8 @@ export interface MethodRunPreparation {
   prompt: string
   /** A CLI may write PNGs to the work directory and use its configured generator. */
   generation?: { count: number; command: string[]; images?: string[] }
+  /** W175: the AI paints with code of its own; the base asks `direct` for the request when the run starts. */
+  direct?: true
   warning?: string
   /** Review and candidate generation publish without a draft comparison. */
   review?: boolean
@@ -100,6 +103,7 @@ export interface MethodRunPreparation {
 export interface MethodRunCompletionContext extends MethodRunContext {
   tool: ToolContext
   scope: unknown
+  pythonPath?: string
   /** Only a stopped design run can leave a candidate half written. */
   onUnreadableDesign?: (file: string) => void
   /** Checks the run before making its result visible outside its private work directory. */
@@ -128,6 +132,8 @@ export interface MethodRuns<D> {
   prepare(task: MethodRunTask, doc: D | null, ctx: MethodRunContext): Promise<MethodRunPreparation>
   /** The base also filters by key permission and checks that the key is live on each call. */
   tools(scope: unknown): readonly AiTool[]
+  /** The request of a `direct` run, its files written in the run directory. */
+  direct?(ctx: MethodRunContext & { scope: unknown; pythonPath?: string }): ReturnType<typeof prepareStills>
   complete?(ctx: MethodRunCompletionContext): Promise<MethodRunCompletion>
   compare(base: D, ai: D, mine: D, ctx: MethodRunComparisonContext): Promise<{
     summary: Pick<RunResult, 'beforePreview' | 'afterPreview'>
