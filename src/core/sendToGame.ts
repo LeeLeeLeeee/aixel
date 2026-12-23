@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { sameFinish } from '../shared/finish'
 import { EFFECT_VALUES_METHOD } from '../shared/effects/editor'
 import type { AssetGameInfo } from '../shared/api'
+import { copiedPerGame } from '../shared/kinds'
 import { roomCompatibilityWarning } from '../shared/profileCompatibility'
 import { parseQuarterSides } from '../shared/quarterSides'
 import { NO_PROFILE_DEFAULTS } from '../shared/stages'
@@ -15,7 +16,7 @@ import {
   selectExportPreview, writeExportBundle, type ExportOptions, type PublishedBundle,
   gameFolders
 } from './exportBundle'
-import { exportTargetId } from './gameExport'
+import { exportTargetId, gameExportDir } from './gameExport'
 import { sentFinish } from './exportFinish'
 import { exportRigFields } from './exportRig'
 import { asInt, asRecord } from './json'
@@ -81,17 +82,17 @@ export async function publishedEffectVersion(stage: StageStore): Promise<number 
   return null
 }
 
-async function samePublishedQuarterSides(asset: AssetHandle): Promise<boolean> {
+async function samePublishedQuarterSides(asset: AssetHandle, selected?: string | null): Promise<boolean> {
   const settings = (await readTileRequest(asset))?.settings
   if (settings?.kind !== 'tileset' || settings.tileset.view !== 'quarter') return true
-  const published = await readPublishedBundle(asset)
+  const published = await readPublishedBundle(asset, selected)
   if (!published) return false
   try {
     const bytes = await publishedFile(published, TILE_KIND_BUNDLE_FILES.tileset.json)
     const { quarterSides } = asRecord(JSON.parse(bytes.toString()), 'tileset.json')
     const previous = parseQuarterSides(quarterSides)
     if (quarterSides !== undefined && !previous) return false
-    return JSON.stringify(previous) === JSON.stringify(await exportedQuarterSides(asset, settings.tileset))
+    return JSON.stringify(previous) === JSON.stringify(await exportedQuarterSides(asset, settings.tileset, await exportTargetId(asset, selected)))
   } catch {
     return false
   }
@@ -108,15 +109,15 @@ export async function bundleExportedAs(stage: StageStore, version: number, newes
     if (meta.method === EFFECT_VALUES_METHOD && await exists(join(dir, 'sheet.png'))) return null
   }
   // M41: turning motion off or on moves the send between 05 and 06; a version whose bundle another stage replaced goes again.
-  if (meta.kind === 'tileset' && await publishedVersion(libraryPaths.export(lib.root, meta.assetId)) !== sent) return null
+  if (meta.kind === 'tileset' && await publishedVersion(gameExportDir(lib.root, meta.assetId, await exportTargetId(stage.asset, selected))) !== sent) return null
   if (!newest || meta.method !== 'pixel' || stage.stageId !== await exportStageOf(stage.asset)) return sent
-  if (meta.kind === 'tileset' && !await samePublishedQuarterSides(stage.asset)) return null
+  if (meta.kind === 'tileset' && !await samePublishedQuarterSides(stage.asset, selected)) return null
   if (meta.kind === 'character' && meta.rigConfigurations) {
     const manifest = (await readPublishedBundle(stage.asset))?.exportJson
     if (manifest?.exportVersion !== sent || (manifest.rigConfiguration ?? 1) !== rigConfigurationNumber(meta)) return null
   }
   if (meta.kind === 'wall') {
-    const published = await readPublishedBundle(stage.asset)
+    const published = await readPublishedBundle(stage.asset, selected)
     if (Object.hasOwn(published?.exportJson.files ?? {}, 'shade.png')) return null
   }
   const finish = await sentFinish(stage.asset, selected)
@@ -441,9 +442,9 @@ export async function lastSentParts(asset: AssetHandle, exportVersion: number): 
   return { parts, newer }
 }
 
-/** The other games that already have a prop's newest confirmed version. */
-async function propSentTo(asset: AssetHandle): Promise<string[]> {
-  if (asset.meta.kind !== 'prop') return []
+/** The other games that already have the newest confirmed version. */
+async function otherGamesSent(asset: AssetHandle): Promise<string[]> {
+  if (!copiedPerGame(asset.meta.kind)) return []
   const stage = new StageStore(asset, await exportStageOf(asset))
   const latest = await stage.latestVersion()
   if (!latest) return []
@@ -458,7 +459,7 @@ export async function assetGameState(lib: Library, assetId: string): Promise<Ass
   const text = profileText(state)
   const palette = paletteWarning(await assetPaletteState(asset))
   const roomWarning = await assetRoomWarning(asset)
-  const sentTo = await propSentTo(asset)
+  const sentTo = await otherGamesSent(asset)
   const own = await exportTargetId(asset) ? await readPublishedBundle(asset) : null
   const exported = own ? { exportVersion: own.exportJson.exportVersion, at: own.at } : await lastExport(lib, assetId)
   const sent = exported && asset.meta.method === 'pixel' && asset.meta.kind === 'character' ? await lastSentParts(asset, exported.exportVersion) : null

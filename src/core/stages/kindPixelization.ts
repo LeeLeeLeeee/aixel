@@ -3,6 +3,8 @@ import { isPortrait } from '../../shared/initialPose'
 import { readCharacterSpec } from './character'
 import { outlineRule, type AssetHandle } from '../asset'
 import { hashJson } from '../hash'
+import type { PixelDocument } from '../methods/pixel/document'
+import { StageStore } from '../stage'
 import { readKindRequest } from './kinds'
 import type { ReferenceFit } from './designRedraw'
 
@@ -17,6 +19,13 @@ export interface KindPixelizationPin {
   referenceFit?: ReferenceFit
   /** W174: painted on the grid, not shrunk. 03 정리 checks it and leaves its cells alone. */
   drawn?: true
+}
+
+/** W174: a picture painted on the grid keeps its own outline colours, unless the person set 「검은 외곽선 두르기」. */
+export async function drawnOutlineRule(asset: AssetHandle): Promise<'darkest' | null> {
+  if (asset.meta.outline !== undefined) return outlineRule(asset.meta)
+  const design = await new StageStore<PixelDocument>(asset, '01-design').latestVersion()
+  return design?.kindPixelization?.drawn ? null : outlineRule(asset.meta)
 }
 
 export async function readKindPixelization(asset: AssetHandle) {

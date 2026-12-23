@@ -17,12 +17,16 @@ const SIZES = [
 ]
 /** The longer side fills this much of the room inside the empty border: the canvas is the size asked for, with nothing above it to spare. */
 const FILLS = 0.85
+/** A weapon's 네 자세 keep its length on the icon's own canvas: one painted corner to corner in this much of it still fits when it is turned. */
+const TURNS = 0.75
 
 export interface FirstPicture {
   size: KindPixelizationSize
   design: Uint8Array
   palette: string[] | null
   maxColors: number
+  /** A character holds it: 06 자세 turns it. */
+  turned?: boolean
   /** The asset's name, its request, the 화풍 rules and the features to keep. */
   request: string
 }
@@ -30,10 +34,12 @@ type Tools = { resourceRoot: string; pythonPath: string }
 
 const sizeRules = ({ width, height }: { width: number; height: number }) => SIZES.find(({ side }) => Math.max(width, height) <= side)!
 
-function firstJob({ size, design, palette, maxColors }: FirstPicture): StillJob {
+function firstJob({ size, design, palette, maxColors, turned }: FirstPicture): StillJob {
   const item = size.kind === 'item'
   const base = blankImage(size.width, size.height)
-  const limit = insideCanvas(base, size.height - (item ? 2 : 1))
+  const edge = Math.round(size.width * (1 - TURNS) / 2)
+  const limit = turned ? { left: edge, right: size.width - 1 - edge, top: edge, bottom: size.height - 1 - edge }
+    : insideCanvas(base, size.height - (item ? 2 : 1))
   const least = Math.floor(Math.min(limit.right - limit.left + 1, limit.bottom - limit.top + 1) * FILLS)
   return { base, design, palette, maxColors: Math.min(maxColors, sizeRules(size).colors), zoom: stillZoom(base), stills: [{
     id: size.kind, name: item ? '아이템' : '소품', limit, least, ...(item && { floats: true })
