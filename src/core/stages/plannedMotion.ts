@@ -34,6 +34,7 @@ import { drawnSupport, type FootRecord, turnedWalk, walkMask, walkName, walkNote
 import { heldArmOf } from './heldArm'
 import { REWALK_REASON } from './motionPolishState'
 import { basisReference, findMotions, latestReference, motionContext, motionReferenceImage, motionStageId, producerPath, readMotion, settingsPath, type MotionSettings } from './motions'
+import { poseFrames, poseHeights } from './poseSheet'
 import { rigLayer } from './rigStages'
 import { graphLock, readPinned, versionRef } from './state'
 
@@ -432,7 +433,7 @@ export function cutPictureBlocks(image: Rgba, cut: AiPlanCut, palette: readonly 
  * its foot row (`ground`). `footY`: the cut's own foot row as the shared step found it; without one the lowest painted
  * row stands in for the feet, and the cut says so.
  */
-export function cutPictureNotes(image: Rgba, cut: AiPlanCut, base: Rgba, ground: PlanGround | null, rules: Pick<PlanRules, 'heightTolerance' | 'footTolerance'>, footY?: number): PlanCheck[] {
+export function cutPictureNotes(image: Rgba, cut: AiPlanCut, base: Rgba, ground: PlanGround | null, rules: Pick<PlanRules, 'heightTolerance' | 'footTolerance'>, footY?: number, compareBaseHeight = true): PlanCheck[] {
   const box = paintedBox(image)
   const ref = paintedBox(base)
   if (!box || !ref) return []
@@ -440,7 +441,7 @@ export function cutPictureNotes(image: Rgba, cut: AiPlanCut, base: Rgba, ground:
   const note = (text: string): void => { out.push({ cutId: cut.cutId, level: 'note', text }) }
   const height = box.bottom - box.top + 1
   const baseHeight = ref.bottom - ref.top + 1
-  if (Math.abs(height - baseHeight) > rules.heightTolerance) note(PLAN_RESULT_TEXT.height(height, baseHeight))
+  if (compareBaseHeight && Math.abs(height - baseHeight) > rules.heightTolerance) note(PLAN_RESULT_TEXT.height(height, baseHeight))
   if (!ground) return out
   const feet = footY ?? box.bottom
   const gap = Math.abs(feet - ground.row)
@@ -450,8 +451,32 @@ export function cutPictureNotes(image: Rgba, cut: AiPlanCut, base: Rgba, ground:
   return out
 }
 
-export const cutPictureChecks = (image: Rgba, cut: AiPlanCut, palette: readonly string[], base: Rgba, ground: PlanGround | null, rules: Pick<PlanRules, 'heightTolerance' | 'footTolerance'>, footY?: number): PlanCheck[] =>
-  [...cutPictureBlocks(image, cut, palette), ...cutPictureNotes(image, cut, base, ground, rules, footY)]
+/** Ignore narrow tips and loose dots beyond the body. Small poses have fewer cells across their outlines. */
+export function bodyHeight(image: Rgba, expected: number): number | null {
+  const span = expected <= 24 ? 2 : 4
+  let top = -1, bottom = -1
+  for (let y = 0; y < image.height; y++) {
+    let run = 0
+    for (let x = 0; x < image.width; x++) {
+      run = image.data[(y * image.width + x) * 4 + 3] ? run + 1 : 0
+      if (run < span) continue
+      if (top < 0) top = y
+      bottom = y
+      break
+    }
+  }
+  return top < 0 ? null : bottom - top + 1
+}
+
+export function poseHeightNote(image: Rgba, cutId: string, expected: number): PlanCheck | null {
+  const height = bodyHeight(image, expected)
+  // Drawings follow the pose loosely, especially on a small canvas.
+  if (height === null || Math.abs(height - expected) <= Math.max(5, expected * 0.20)) return null
+  return { cutId, level: 'note', text: `몸 높이 ${height}칸(모형 자세 ${expected}칸)` }
+}
+
+export const cutPictureChecks = (image: Rgba, cut: AiPlanCut, palette: readonly string[], base: Rgba, ground: PlanGround | null, rules: Pick<PlanRules, 'heightTolerance' | 'footTolerance'>, footY?: number, compareBaseHeight = true): PlanCheck[] =>
+  [...cutPictureBlocks(image, cut, palette), ...cutPictureNotes(image, cut, base, ground, rules, footY, compareBaseHeight)]
 
 /** A cut moved aside no more than this (cells) does not look like a slide. */
 const SLIDE = 2
@@ -529,6 +554,10 @@ export async function planChecks(asset: AssetHandle, stage: StageStore<PixelDocu
   const walking = walkName.test(settings.request.name) || walkName.test(plan.reference.name)
   const basis = walking && plan.cuts.some(cut => cut.supportFoot && saved[cut.cutId]?.footY !== undefined)
     ? await walkBasis(asset, draft.origin?.inputs[0] ?? settings.source, settings.dir, plan.pose).catch(() => null) : null
+  const pose = plan.pose
+  const heights = pose && await poseFrames(asset, pose).then(({ doc, frames }) =>
+    new Map(poseHeights(pose, frames, draft.document).map((height, i) => [doc.cuts[i].id, height]))
+  ).catch(() => null)
   const frames = []
   const out: PlanCheck[] = []
   const drawn = await Promise.all(plan.cuts.map(async (cut) => {
@@ -547,7 +576,11 @@ export async function planChecks(asset: AssetHandle, stage: StageStore<PixelDocu
     out.push(...blocks)
     const record = saved[cut.cutId]
     const key = celKey(draft.document, cut.cutId)
-    const items = currentPlanItems(record, cut.cutId, key)
+    const expected = heights && heights.get(cut.cutId)
+    const size = image && expected && !stale.includes(cut.cutId) && poseHeightNote(image, cut.cutId, expected)
+    if (size) out.push(size)
+    const items = currentPlanItems(record, cut.cutId, key).filter(({ text }) =>
+      !expected || (text !== PLAN_RESULT_TEXT.size && !/^키 \d+칸/.test(text)))
     const swapped = support?.opposite && !turned ? support : null
     const replaced = swapped && basis && record.footY === swapped.raised
       ? PLAN_RESULT_TEXT.foot(Math.abs(basis.floor - swapped.raised)) : null

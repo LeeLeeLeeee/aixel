@@ -156,7 +156,9 @@ export function WorkspaceFrame(props: CharacterNavigation & {
   const timeline = p.timeline ?? null
   const rightWidth = p.palette === null ? 0 : WORKSPACE_SIZE[p.right === 'list' ? 'list' : p.right === 'wide' ? 'wide' : 'palette']
   const blocks = p.checks?.filter((c) => c.level === 'block').length ?? 0
-  const warns = p.checks?.filter((c) => c.level === 'warn').length ?? 0
+  const size = p.checks?.filter((c) => c.level === 'size') ?? []
+  const warnings = p.checks?.filter((c) => c.level === 'warn').length ?? 0
+  const warns = warnings + size.length
   const unverified = p.checks?.filter((c) => c.level === 'unverified') ?? []
   const pickCheck = (check: WorkspaceCheck): void => {
     p.onCheck?.(check)
@@ -164,7 +166,7 @@ export function WorkspaceFrame(props: CharacterNavigation & {
     setOpen(null)
     check.redraw()
   }
-  const checkLevel = ({ level }: WorkspaceCheck): React.ReactNode => level === 'unverified' ? null
+  const checkLevel = ({ level }: WorkspaceCheck): React.ReactNode => level === 'unverified' || level === 'size' ? null
     : <span className={level === 'block' ? 'ws-check-block' : 'ws-check-warn'}>{level === 'block' ? '막힘' : '알림'}</span>
   const checkRow = (check: WorkspaceCheck): React.JSX.Element => (
     <li key={check.id}>
@@ -249,11 +251,15 @@ export function WorkspaceFrame(props: CharacterNavigation & {
               <span className="hint" role="status">{p.recheck?.note ?? p.recheck?.why}</span>
             </div>}
             <ul className="ws-check-list">
-              {p.checked === false ? <li className="ws-check-none">검사 중</li> : blocks + warns ? p.checks.filter((c) => c.level !== 'unverified').map(checkRow) : <li className="ws-check-none">막힘·알림 없음</li>}
+              {p.checked === false ? <li className="ws-check-none">검사 중</li> : blocks + warnings ? p.checks.filter((c) => c.level === 'block' || c.level === 'warn').map(checkRow) : <li className="ws-check-none">막힘·알림 없음</li>}
               {allChecks && p.report?.checks.filter((c) => c.ok).map((check) =>
                 <li key={`pass-${check.id}:${check.frameId ?? ''}`} className="ws-check-none">
                   통과 · {check.label} {check.amount}{check.text && <p>{check.text}</p>}
                 </li>)}
+              {p.checked !== false && size.length > 0 && <li><details open className="ws-check-unverified">
+                <summary>크기 알림 {size.length}건</summary>
+                <ul>{size.map(checkRow)}</ul>
+              </details></li>}
               {p.checked !== false && unverified.length > 0 && <li><details className="ws-check-unverified">
                 <summary>앱이 확인하지 못한 특징 {unverified.length}곳</summary>
                 <ul>{unverified.map(checkRow)}</ul>

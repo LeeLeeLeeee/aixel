@@ -639,7 +639,7 @@ async function plannedNotes(asset: AssetHandle, settings: MotionSettings, docume
     const same = saved[cut.cutId]?.image === key
     // The cut's foot row as the shared step found it, while the cut is still that picture.
     const { footY, feet, pulled, unfit } = same ? saved[cut.cutId] : {}
-    const own = cutPictureChecks(image, cut, document.palette, base, ground, rules, footY).filter(({ level }) => level === 'note')
+    const own = cutPictureChecks(image, cut, document.palette, base, ground, rules, footY, !settings.aiPlan?.pose).filter(({ level }) => level === 'note')
     const earlier = currentPlanItems(saved[cut.cutId], cut.cutId, key).filter((item) => !own.some((o) => o.text === item.text))
     notes[cut.cutId] = { image: key, items: [...earlier.filter((item) => !isAppNote(item.text)), ...own], ...(footY !== undefined && { footY, feet }), ...(pulled && { pulled }), ...(unfit && { unfit }) }
   }
