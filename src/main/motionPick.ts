@@ -1,9 +1,9 @@
 /** Runs each direction through the queue and takes its first build. The press lives in main across screens. */
 import { BrowserWindow } from 'electron'
-import { notePickStop, readPick, replanPick, resumePick, startPick } from '../core/stages/motionPick'
+import { notePickStop, readPick, replanPick, resumePick } from '../core/stages/motionPick'
 import { buildPastPoseReview } from '../core/stages/motionRuns'
 import { openMotion } from '../core/stages/motions'
-import { MOTIONS_IPC, pickRedoStep, pickRedoWhy, TEMPLATE_BUILD, type MotionView, type PickJob, type PickReplan, type PickRequest, type PickStep } from '../shared/motions'
+import { MOTIONS_IPC, pickRedoStep, pickRedoWhy, TEMPLATE_BUILD, type MotionView, type PickJob, type PickReplan, type PickStep } from '../shared/motions'
 import { POSE_FIRST } from '../shared/motionPlan'
 import type { RunTask, RunView, RunWorker } from '../shared/runs'
 import type { StageTarget } from '../shared/stages'
@@ -20,7 +20,7 @@ const stageKey = (target: AssetTarget, stageId: string): string => `${target.roo
  * W56a: the 자세 검토 of a 기본 동작 whose cuts were just taken, started and not waited on. It only notes (on the
  * motion screen and beside 「지음」); a run that cannot start or fails stops nothing.
  */
-export async function startPoseNote(target: AssetTarget, stageId: string, worker: RunWorker): Promise<void> {
+async function startPoseNote(target: AssetTarget, stageId: string, worker: RunWorker): Promise<void> {
   if (worker.type !== 'cli') return
   const stageTarget = { ...target, stageId }
   const view = await openMotion(stageTarget).catch(() => null)
@@ -30,7 +30,7 @@ export async function startPoseNote(target: AssetTarget, stageId: string, worker
 }
 
 /** Presses going on now, by asset and name. */
-export type BuildPress = { stopped: boolean; runId?: string; phase?: string; stageId?: string }
+type BuildPress = { stopped: boolean; runId?: string; phase?: string; stageId?: string }
 type Press = BuildPress & { startedAt: string; phase: string }
 const going = new Map<string, Press>()
 const keyOf = (target: AssetTarget, name: string): string => `${target.root}\n${target.assetId}\n${name.toLowerCase()}`
@@ -75,13 +75,10 @@ export function withRuns<J extends PickJob & { steps?: PickStep[] }>(target: Ass
   return { ...job, ...(steps && { steps }), running: pickGoing(target, job.name), ...(press && { progress: { startedAt: press.startedAt, phase } }) }
 }
 
-export const PERSON_STOP = '사람이 멈춤'
+const PERSON_STOP = '사람이 멈춤'
 
 export async function stopPickMotion(target: AssetTarget, name: string): Promise<void> {
-  return stopBuild(going.get(keyOf(target, name)))
-}
-
-export async function stopBuild(press: BuildPress | undefined): Promise<void> {
+  const press = going.get(keyOf(target, name))
   if (!press || press.stopped) return
   press.stopped = true
   if (press.runId) await runService().cancel(press.runId, PERSON_STOP)
@@ -89,7 +86,7 @@ export async function stopBuild(press: BuildPress | undefined): Promise<void> {
 
 type Stopped = { text: string; runId?: string }
 
-export async function takeBuild(
+async function takeBuild(
   target: StageTarget, view: MotionView, task: RunTask, worker: RunWorker, press?: BuildPress, existing?: RunView
 ): Promise<Stopped | null> {
   if (press?.stopped) return { text: PERSON_STOP }
@@ -198,11 +195,6 @@ function run<T extends { job: PickJob; resumed: boolean } | null>(target: AssetT
       notifyMotionActions()
     })
   return answer
-}
-
-/** 「이 캐릭터에 짓기」: starts a press (or goes on with the one of that name) and returns at once. */
-export function pickMotion(target: AssetTarget, request: PickRequest, worker: RunWorker, options: PythonOptions): Promise<{ job: PickJob; resumed: boolean }> {
-  return run(target, request.name, worker, () => startPick(target, request, options))
 }
 
 /** 「이어서 짓기」 (리뷰 1): goes on with the press `name` as it was started. */

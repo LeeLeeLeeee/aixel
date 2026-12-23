@@ -4,7 +4,7 @@ import type { PickInfo } from '../../src/shared/motions'
 import { runNeedsLogin, type RunView } from '../../src/shared/runs'
 import { touchStageId } from '../../src/renderer/editor/StagePanels'
 import { DRAWN_FIT_STOP } from '../../src/shared/motions'
-import { directionsToDraw, liveStop, motionRunEnd, pressEnd, pressResult, pressRun, pressStopStage, runEndWhy, stillAtMotionStart } from '../../src/renderer/workspace/assets/motionRunEnd'
+import { directionsToDraw, liveStop, motionRunEnd, pressEnd, pressResult, pressRun, pressStopStage, runEndWhy } from '../../src/renderer/workspace/assets/motionRunEnd'
 import { RUN_END_WORDS } from '../../src/renderer/workspace/runEndWords'
 
 type Job = PickInfo['jobs'][number]
@@ -43,14 +43,6 @@ describe('W89 a1 · 캐릭터 작업 화면의 실행 끝 상태', () => {
     expect(pressRun(stopped, stopped.name, 'e', runs)).toBe(failed)
     expect(runNeedsLogin(pressRun(stopped, stopped.name, 'e', runs))).toBe(true)
     expect(pressRun(stopped, stopped.name, null, runs)).toBeUndefined()
-  })
-
-  it('keeps the motion the person opened while the start request was delayed', () => {
-    const newMotion = { kind: 'new', name: '쓰러짐' }
-    expect(stillAtMotionStart(newMotion, newMotion, null, null)).toBe(true)
-    const otherMotion = { kind: 'motion', name: '걷기', stageId: west }
-    expect(stillAtMotionStart(newMotion, otherMotion, null, null)).toBe(false)
-    expect(stillAtMotionStart(newMotion, newMotion, null, 'e')).toBe(false)
   })
 
   it('selects the later failed direction after the base direction has finished', () => {

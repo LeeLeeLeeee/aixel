@@ -1,4 +1,4 @@
-import { preserveCharacterComposition } from '../../shared/initialPose'
+import { initialPoseBase, preserveCharacterComposition } from '../../shared/initialPose'
 /**
  * The runs of a motion whose poses are set: 「그림 만들기」 (the first `stage` run) and 「다시 그리기」 (`redo` cuts) paint the
  * cuts sent cell by cell on the grid (W166).
@@ -14,7 +14,11 @@ import { planKeys, planProblems, POSE_FIRST, type AiPlanCut, type PlanPose } fro
 import type { RunStartRequest } from '../../shared/runs'
 import type { AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
+import { isGameMotionName } from '../../shared/gameMotionNames'
+import { opaqueBox } from '../../shared/mannequinHandles'
 import { cameraFor } from '../../shared/mannequinModel'
+import type { MotionDoc } from '../../shared/mannequinMotion'
+import { templateById } from '../../shared/motionTemplates'
 import type { JsonValue } from '../json'
 import type { PixelDocument } from '../methods/pixel/document'
 import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
@@ -30,9 +34,9 @@ import {
 } from './plannedMotion'
 import { DIRECTION_WORDS } from '../../shared/rig'
 import { isGait, isSideView } from './poseMotion'
-import { cutAreas, drawPoses, poseFrames, poseSheet, sheetZoom } from './poseSheet'
+import { cutAreas, drawPoses, poseFrames, poseSheet, sheetZoom, type CutArea } from './poseSheet'
 import { fill, readWords } from './drawCode'
-import { AREA_SPARE, directRequest, fileNames, measureDirect, otherMotion, placeDirect, readDirectHands, wrongLines, type DirectJob } from './directDraw'
+import { AREA_SPARE, directRequest, feetRow, fileNames, measureDirect, otherMotion, placeDirect, readDirectHands, wrongLines, type DirectJob } from './directDraw'
 import { runRecordPath, type RunRecord } from './planRecord'
 import { wideOf, widened } from './planCanvas'
 import { graphLock, readPinned, versionRef } from './state'
@@ -165,6 +169,20 @@ export async function readPoseSheet(folder: string): Promise<PoseSheetRecord & {
   return saved.notes ? { ...saved, model } : { ...saved, model, picture: await readFile(join(folder, 'out', 'candidate-1.png')) }
 }
 
+/**
+ * W166: a motion that hardly moves (대기) is painted over one picture, or the whole body would tremble: the 기준 그림,
+ * or for one drawn in a T자 or the like the motion's first cut (null: not drawn yet).
+ */
+async function stillPicture({ settings, asset, aiDraft }: PlannedPrepared, base: Rgba, doc: MotionDoc, send: string[]): Promise<DirectJob['still']> {
+  const names = [settings.of ?? settings.request.name, doc.from && templateById(doc.from.template)?.name]
+  if (doc.cuts.length < 2 || !names.some((name) => name && isGameMotionName(name, 'idle'))) return undefined
+  const { initialPose } = asset.meta
+  if (!initialPose || initialPoseBase(initialPose) === 'down') return { picture: base }
+  const [{ id }] = doc.cuts
+  const drawn = !send.includes(id) && aiDraft?.from === 'document' && !!celKey(aiDraft.document, id)
+  return { picture: drawn ? await renderFrame(aiDraft.document, { blobs: asset.blobs }, id, PREVIEW_KINDS) : null }
+}
+
 /** What the request says of a pose motion's view, its cuts and its steps. `words`: `motion-direct.md`. */
 function poseWords(prepared: PlannedPrepared, pose: PlanPose, words: Record<string, string>, cuts: AiPlanCut[], { doc, frames }: Awaited<ReturnType<typeof poseFrames>>) {
   const kind = isGait(doc.loop, frames.map(({ support }) => support)) ? '발 순서' : '큰 자세'
@@ -196,10 +214,20 @@ async function directJob(prepared: PlannedPrepared, pose: PlanPose, base: Rgba) 
   const poseZoom = Math.max(2, Math.min(8, Math.floor(640 / Math.max(base.width, base.height) / 2) * 2))
   const [{ areas, head }, poses] = await Promise.all([cutAreas(pose, frames, base, AREA_SPARE, doc.loop), drawPoses(pose, frames, base, poseZoom)])
   const document = (await readPinned(asset, prepared.inputs[0])).document
-  const job: DirectJob = { base, palette: document.palette, head, poseZoom, cuts: cuts.map(({ cutId }, i) => {
+  const still = await stillPicture(prepared, base, doc, send)
+  // Its cuts are where the still picture is, not where the 모형 breathes to.
+  const box = still?.picture && opaqueBox(still.picture)
+  const areaOf = (area: CutArea): CutArea => {
+    if (!still) return area
+    const { limit } = area
+    return { ...area, headTop: null, ...(box && { aim: box, limit: {
+      left: Math.min(limit.left, box.left), top: Math.min(limit.top, box.top), right: Math.max(limit.right, box.right), bottom: Math.max(limit.bottom, box.bottom)
+    } }) }
+  }
+  const job: DirectJob = { base, palette: document.palette, head, poseZoom, ...(still && { still }), cuts: cuts.map(({ cutId }, i) => {
     const at = doc.cuts.findIndex(({ id }) => id === cutId)
     if (at < 0) throw new Error('자세에 없는 컷이 있습니다. 자세 화면에서 다시 확정해 주세요.')
-    return { cutId, number: i + 1, area: areas[at], pose: poses[at] }
+    return { cutId, number: i + 1, area: areaOf(areas[at]), pose: poses[at] }
   }) }
   return { job, cuts, posed }
 }
@@ -215,7 +243,8 @@ async function directCli(prepared: PlannedPrepared, pose: PlanPose, folder: stri
   const { kind, ...told } = poseWords(prepared, pose, words, cuts, posed)
   const { features } = prepared.planned!
   return directRequest(prepared, folder, job, words, {
-    ...told, name: (settings.dir && settings.of) || settings.request.name, floor: String(pose.floor), motion: words[`${kind} 움직임`],
+    ...told, name: (settings.dir && settings.of) || settings.request.name, floor: String(pose.floor),
+    motion: job.still ? fill(words['대기 움직임'], { still: words[job.still.picture ? '대기 그림' : '대기 첫 컷'], feet: String(feetRow(base)) }) : words[`${kind} 움직임`],
     poseGiven: words['인형'], poseRule: words['인형 따르기'],
     given: [
       other ? fill(words['다른 동작'], { other: other.name }) : '',

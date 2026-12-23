@@ -3,19 +3,18 @@ import { describe, expect, it, vi } from 'vitest'
 import { openAsset } from '../../src/core/asset'
 import { actBodyPlan, openBodyPlan, startBodyPlan } from '../../src/core/bodyPlanLibrary'
 import { writeJsonAtomic } from '../../src/core/fsx'
-import { openLibrary, type Library } from '../../src/core/library'
+import { type Library } from '../../src/core/library'
 import { actLibraryDoc, addLibraryMotion, libraryVersions, listMannequinLibrary, openLibraryDoc, readLibraryVersion, startMotion } from '../../src/core/mannequinLibrary'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { StageStore } from '../../src/core/stage'
 import { createCharacter, PARTS } from '../../src/core/stages/character'
 import { templateMade } from '../../src/core/stages/modelMotion'
-import { keyEditDraft, pickInfo, readPick, replanPick, resumePick, startPick, tryCut } from '../../src/core/stages/motionPick'
-import { createMotion, discardMotionDraft, findMotions, readMotion, settingsPath } from '../../src/core/stages/motions'
+import { pickInfo, readPick, replanPick, resumePick } from '../../src/core/stages/motionPick'
+import { discardMotionDraft, findMotions, readMotion, settingsPath } from '../../src/core/stages/motions'
 import * as rigMotion from '../../src/core/stages/rigMotion'
 import { versionRef } from '../../src/core/stages/state'
 import { drawPoseFit, guideImage } from '../../src/core/methods/pixel/mannequin'
-import { blankImage, decodePng, pixelAt, setPixel } from '../../src/core/png'
-import { wheelRadius } from '../../src/shared/bodyMotion'
+import { blankImage, decodePng, setPixel } from '../../src/core/png'
 import { bodyDefaultsFor } from '../../src/shared/bodyMotionDefaults'
 import { defaultMotions, type MotionDoc } from '../../src/shared/mannequinMotion'
 import { posedModel, projectJoints } from '../../src/shared/mannequinModel'
@@ -25,6 +24,7 @@ import { libraryBaseline } from '../fixtures/libraryBaseline'
 import { quarterBiped, quarterBipedStages } from '../fixtures/quarterBiped'
 import { confirmTestFit, confirmTestStage, runTestRigStage, seedTouch } from '../fixtures/rigCharacter'
 import { requirePrereqs } from '../testPrereqs'
+import { seedPartsPick } from '../fixtures/partsPick'
 
 requirePrereqs('python')
 
@@ -73,14 +73,6 @@ describe.skipIf(!pythonPath)('M11d-2 짓기 기록: 이름 먼저, 나중 08, �
   const target = () => ({ root: lib.root, assetId })
   const templateMotions = async () => (await listMannequinLibrary(lib)).filter(({ kind, id }) => kind === 'motion' && id.startsWith('humanoid-walk-')).length
 
-  it('이름이 안 되면 라이브러리에 아무것도 남기지 않는다(방향 동작 이름이 겹쳐도)', async () => {
-    await prepareCharacter()
-    await expect(startPick(target(), { name: '.', motion: { kind: 'template', doc: walk } }, options)).rejects.toThrow('PNG 파일 이름')
-    await createMotion(target(), { name: '달리기-ne', description: '먼저 있던 동작', frameCount: 1, loop: true })
-    await expect(startPick(target(), { name: '달리기', motion: { kind: 'template', doc: walk } }, options)).rejects.toThrow('같은 이름의 동작이 있습니다: 달리기-ne')
-    expect(await templateMotions()).toBe(0)
-  }, 600_000)
-
   function blockedWalk(name: string): MotionDoc {
     const first = walk.cuts[0]
     const middle = walk.cuts.find(({ id }) => id !== first.id && walk.keys[id])!
@@ -102,7 +94,7 @@ describe.skipIf(!pythonPath)('M11d-2 짓기 기록: 이름 먼저, 나중 08, �
       hit: { cutId: strike.id, chain: 'arm_r' }
     }
     const { id } = await addLibraryMotion(lib, 'humanoid-walk', doc, true)
-    const { job } = await startPick(target(), { name, motion: { kind: 'library', id, version: 1 } }, options)
+    const job = await seedPartsPick(target(), { name, motion: { kind: 'library', id, version: 1 } }, options)
     const asset = await openAsset(lib, assetId)
     const stage = new StageStore<PixelDocument>(asset, job.stages[0].stageId)
     const parts = (await new StageStore<PixelDocument>(asset, PARTS).latestVersion())!
@@ -149,7 +141,7 @@ describe.skipIf(!pythonPath)('M11d-2 짓기 기록: 이름 먼저, 나중 08, �
     const { id } = await addLibraryMotion(lib, 'humanoid-walk', {
       ...doc, cuts: [first, last], keys: { [first.id]: doc.keys[first.id], [last.id]: doc.keys[last.id] }
     }, true)
-    await startPick(target(), { name, motion: { kind: 'library', id, version: 1 } }, options)
+    await seedPartsPick(target(), { name, motion: { kind: 'library', id, version: 1 } }, options)
     const [step] = (await readPick(target(), name))!.steps
     expect(step).toMatchObject({ state: 'stopped', planBlocked: true })
     expect(step.text).toContain('2번이 1번과 같음')
@@ -167,7 +159,7 @@ describe.skipIf(!pythonPath)('M11d-2 짓기 기록: 이름 먼저, 나중 08, �
       [first.id]: rest, [middle.id]: { ...rest, pose: { 'root.z': 0.12 } }, [last.id]: rest
     } }
     const { id } = await addLibraryMotion(lib, 'humanoid-walk', doc, true)
-    const { job } = await startPick(target(), { name, motion: { kind: 'library', id, version: 1 } }, options)
+    const job = await seedPartsPick(target(), { name, motion: { kind: 'library', id, version: 1 } }, options)
     expect(job.stages.map(({ dir }) => dir)).toEqual([null])
     const asset = await openAsset(lib, assetId)
     const base = new StageStore<PixelDocument>(asset, job.stages[0].stageId)
@@ -219,7 +211,7 @@ describe.skipIf(!pythonPath)('M11d-2 짓기 기록: 이름 먼저, 나중 08, �
     const check = vi.spyOn(rigMotion, 'probeRigPlan').mockResolvedValue({ rows: [], failures: [] })
     try {
       const request = { name: '걷기', motion: { kind: 'template', doc: walk } } as const
-      const { job } = await startPick(target(), request, options)
+      const job = await seedPartsPick(target(), request, options)
       expect(job.later).toEqual(['ne'])
       expect(job.stages.map(({ dir }) => dir)).toEqual([null])
       expect(await resumePick(target(), request.name, options)).toEqual({ job, resumed: true })
@@ -241,7 +233,6 @@ describe.skipIf(!pythonPath)('M11d-2 짓기 기록: 이름 먼저, 나중 08, �
         .toMatchObject({ dir: 'ne', of: request.name, model: { motionId: id, version } })
       expect(motions.find(({ settings }) => settings.request.name === request.name)?.settings.model?.notes.join(' '))
         .not.toContain('확정 뒤 이 방향 동작을 만들 수 있습니다')
-      expect(await startPick(target(), request, options)).toEqual({ job: next, resumed: true })
       expect(await templateMotions()).toBe(1)
     } finally {
       check.mockRestore()
@@ -256,11 +247,10 @@ describe.skipIf(!pythonPath)('M11d-2 짓기 기록: 이름 먼저, 나중 08, �
     const edited = await actLibraryDoc(lib, 'motion', id, { type: 'edit', hash: opened.hash, reason: '느리게', document: v2 })
     await actLibraryDoc(lib, 'motion', id, { type: 'confirm', hash: edited.hash })
     expect(await libraryVersions(lib, 'motion', id)).toEqual([1, 2])
-    const { job } = await startPick(target(), { name: '천천히', motion: { kind: 'library', id, version: 1 } }, options)
+    const job = await seedPartsPick(target(), { name: '천천히', motion: { kind: 'library', id, version: 1 } }, options)
     expect(job.motion).toMatchObject({ id, version: 1 })
     const motions = (await findMotions(await openAsset(lib, assetId))).filter(({ settings }) => settings.request.name.startsWith('천천히'))
     expect(motions.map(({ settings }) => settings.model!.version)).toEqual([1, 1])
-    await expect(startPick(target(), { name: '없는 판', motion: { kind: 'library', id, version: 3 } }, options)).rejects.toThrow('3판이 없습니다')
   }, 600_000)
 })
 
@@ -292,59 +282,32 @@ describe.skipIf(!pythonPath)('W75 몸에 맞는 기본 동작', () => {
   }
 
   const copyVehicle = libraryBaseline((lib) => prepareVehicle(lib, { id: 'vehicle', version: 1 }))
-  const copyPatternedVehicle = libraryBaseline(async (lib) => {
-    const id = await startBodyPlan(lib, { plan: { id: 'vehicle', version: 1 } }, '바퀴 무늬 자동차')
-    const { hash, document } = await openBodyPlan(lib, id)
-    const chains = (document.chains as Record<string, unknown>[]).map((chain) =>
-      chain.kind === 'wheel' ? { ...chain, phases: 4, spokes: 1 } : chain)
-    const edited = await actBodyPlan(lib, id, { type: 'replace', hash, document: { ...document, chains }, reason: '회전 무늬 설정' })
-    await actBodyPlan(lib, id, { type: 'confirm', hash: edited.hash })
-    return prepareVehicle(lib, { id, version: 1 }, true)
-  })
-
-  it('라이브러리가 비어 있어도 굴러가기를 미리 보고, 키를 열고, 같은 판을 두 짓기에 쓴다', async () => {
+  it('라이브러리가 비어 있어도 몸에 맞는 기본 동작으로 만들던 옛 작업을 기본 동작으로 알아본다', async () => {
     const { lib, ids: assetId } = await copyVehicle()
     const asset = await openAsset(lib, assetId)
-    const target = { root: lib.root, assetId }
-    const info = (await pickInfo(asset))!
-    expect(info.options).toEqual([])
-    expect(info.defaults?.map(({ doc }) => doc.name)).toEqual(['굴러가기'])
-    const roll = info.defaults![0]
-    const tried = await tryCut(target, { doc: roll.doc, cut: 2, dir: null }, options)
-    expect(tried.image).toMatch(/^data:image\/png/)
-    expect(tried.text).toContain('회전 무늬')
-    expect((await listMannequinLibrary(lib)).filter(({ kind }) => kind === 'motion')).toEqual([])
-    const draftId = await keyEditDraft(target, roll.doc, roll.id)
-    expect(await libraryVersions(lib, 'motion', draftId)).toEqual([])
-    const motion = { kind: 'default', id: roll.id } as const
-    const [first, next] = await Promise.all([
-      startPick(target, { name: '굴러가기', motion }, options),
-      startPick(target, { name: '굴러가기 빠르게', motion }, options)
-    ])
-    expect(first.job.motion).toMatchObject({ version: 1, template: null, bodyDefault: true })
-    expect(next.job.motion).toEqual(first.job.motion)
-    expect(await templateMade(asset, { motionId: first.job.motion.id, version: first.job.motion.version })).toBe(true)
-    expect((await findMotions(await openAsset(lib, assetId))).map(({ settings }) => settings.model?.motionId))
-      .toEqual([first.job.motion.id, first.job.motion.id])
+    const { fit, options: offered } = (await pickInfo(asset))!
+    expect(offered).toEqual([])
+    const [roll] = bodyDefaultsFor(fit!)
+    expect(roll.doc.name).toBe('굴러가기')
+    const { motion } = await seedPartsPick({ root: lib.root, assetId }, { name: '굴러가기', motion: { kind: 'default', id: roll.id, fit: fit! } }, options)
+    expect(await templateMade(asset, { motionId: motion.id, version: motion.version })).toBe(true)
   }, 600_000)
 
   it('같은 굴러가기는 한 번만 보이고 같은 이름으로 손질한 판은 따로 고를 수 있다', async () => {
     const { lib, ids: assetId } = await copyVehicle()
     const asset = await openAsset(lib, assetId)
-    const roll = (await pickInfo(asset))!.defaults![0]
+    const [roll] = bodyDefaultsFor((await pickInfo(asset))!.fit!)
     const id = await startMotion(lib, roll.id)
     const { hash, document } = await openLibraryDoc(lib, 'motion', id)
     if (document.kind !== 'motion') throw new Error('라이브러리 동작이 없습니다')
     await actLibraryDoc(lib, 'motion', id, { type: 'confirm', hash })
     const same = (await pickInfo(asset))!
-    expect(same.defaults).toEqual([roll])
     expect(same.options).toEqual([])
 
     const slower = { ...document, cuts: document.cuts.map((cut) => ({ ...cut, ms: cut.ms + 20 })) }
     const edited = await actLibraryDoc(lib, 'motion', id, { type: 'edit', hash, reason: '느리게', document: slower })
     await actLibraryDoc(lib, 'motion', id, { type: 'confirm', hash: edited.hash })
     const changed = (await pickInfo(asset))!
-    expect(changed.defaults).toEqual([roll])
     expect(changed.options).toMatchObject([{ id, name: roll.doc.name, version: 2, totalMs: 720 }])
   }, 600_000)
 
@@ -369,59 +332,12 @@ describe.skipIf(!pythonPath)('W75 몸에 맞는 기본 동작', () => {
       await confirmTestStage({ ...target, stageId })
     }
     const current = await openAsset(lib, asset.meta.assetId)
-    const crawl = (await pickInfo(current))!.defaults!.find(({ doc }) => doc.name === '기어가기')!
+    const crawl = bodyDefaultsFor((await pickInfo(current))!.fit!).find(({ doc }) => doc.name === '기어가기')!
     const old = bodyDefaultsFor(ref, { legacyCrawl: true }).find(({ id }) => id === crawl.id)!
     const legacy = await addLibraryMotion(lib, old.id, old.doc, true)
     const fresh = await addLibraryMotion(lib, crawl.id, crawl.doc, true)
     expect((await openLibraryDoc(lib, 'motion', fresh.id)).document.name).toBe('기어가기 2')
     const info = (await pickInfo(current))!
-    expect(info.defaults).toContainEqual(crawl)
     expect(info.options.map(({ id }) => id)).toEqual([legacy.id])
   })
-
-  it('라이브러리에서 2판을 확정한 뒤에도 원래 기본 동작과 같은 1판을 쓴다', async () => {
-    const { lib, ids: assetId } = await copyVehicle()
-    const target = { root: lib.root, assetId }
-    const roll = (await pickInfo(await openAsset(lib, assetId)))!.defaults![0]
-    const motion = { kind: 'default', id: roll.id } as const
-    const first = await startPick(target, { name: '처음 굴러가기', motion }, options)
-    const { id } = first.job.motion
-    const { hash, document } = await openLibraryDoc(lib, 'motion', id)
-    if (document.kind !== 'motion') throw new Error('라이브러리 동작이 없습니다')
-    const slower = { ...document, cuts: document.cuts.map((cut) => ({ ...cut, ms: cut.ms + 20 })) }
-    const edited = await actLibraryDoc(lib, 'motion', id, { type: 'edit', hash, reason: '느리게', document: slower })
-    await actLibraryDoc(lib, 'motion', id, { type: 'confirm', hash: edited.hash })
-    expect(await libraryVersions(lib, 'motion', id)).toEqual([1, 2])
-
-    const next = await startPick(target, { name: '다시 굴러가기', motion }, options)
-    expect(next.job.motion).toMatchObject({ id, version: 1 })
-    expect((await findMotions(await openAsset(lib, assetId))).find(({ settings }) => settings.request.name === next.job.name)?.settings.model)
-      .toMatchObject({ motionId: id, version: 1 })
-    expect((await listMannequinLibrary(lib)).filter(({ kind }) => kind === 'motion').map(({ id }) => id)).toEqual([id])
-  }, 600_000)
-
-  it('회전 무늬가 네 단계인 바퀴의 한 컷 미리보기에 단계별 그림을 붙인다', async () => {
-    const { lib, ids: assetId } = await copyPatternedVehicle()
-    const target = { root: lib.root, assetId }
-    await openLibrary(lib.root)
-    const { defaults, fit } = (await pickInfo(await openAsset(lib, assetId)))!
-    const roll = defaults![0].doc
-    const doc: MotionDoc = {
-      ...roll, rootYCells: undefined, keys: {}, travel: wheelRadius(fit!).get(wheel)! * Math.PI / 2
-    }
-    const marks = []
-    for (const cut of [0, 1, 2, 3]) {
-      const tried = await tryCut(target, { doc, cut, dir: null }, options)
-      expect(tried.image, tried.text ?? '').toMatch(/^data:image\/png/)
-      const picture = decodePng(Buffer.from(tried.image!.split(',')[1], 'base64'))
-      const cells = []
-      for (let y = 0; y < picture.height; y++) for (let x = 0; x < picture.width; x++) {
-        if (pixelAt(picture, x, y) === mark) cells.push({ x, y })
-      }
-      expect(cells, `컷 ${cut + 1}의 바퀴 표식`).toHaveLength(1)
-      marks.push(cells[0])
-    }
-    const [{ x, y }] = marks
-    expect(marks.slice(1)).toEqual([{ x: x - 2, y: y - 2 }, { x: x - 4, y }, { x: x - 2, y: y + 2 }])
-  }, 600_000)
 })

@@ -1,9 +1,7 @@
 import { fitFacing, type MannequinFit } from './mannequin'
 import type { MannequinDocView } from './mannequinLibrary'
 import { cutPose, type MotionDoc, type MotionCut } from './mannequinMotion'
-import { isGameMotionName } from './gameMotionNames'
 import type { HeldArmChoice } from './heldArm'
-import { templateById } from './motionTemplates'
 import type { Direction } from './rig'
 
 export type PoseCamera = 'side' | 'quarter' | 'top-down'
@@ -19,7 +17,7 @@ export interface PoseCopy {
   request: string
   version?: number
   origin?: string
-  /** The motion this copy takes the place of: its sheet stage, or (`replacesWalk`) the old walk it is confirmed over. */
+  /** The motion this copy is drawn in the place of. */
   legacyStage?: string
   /** Directions of that motion the person asked to make again too. The others keep their pictures. */
   redraws?: Direction[]
@@ -56,11 +54,14 @@ export function cutFit({ sideWalk, newWalk, ...fit }: MannequinFit): MannequinFi
   return sideWalk ? { ...fit, view: { ...fit.view, elevation: sideWalk.elevation } } : { ...fit, ...(newWalk && { newWalk }) }
 }
 
-/** W117: a walk made again with the new look. It is confirmed in the old walk's own stage, unlike a moved sheet. */
+/** W117: a walk made again with the new look. */
 export const replacesWalk = (copy: PoseCopy): boolean => !!copy.legacyStage && !!copy.frontWalk
 
 /** W111 changed only these views, so a remade walk leaves an older back view alone. */
 export const NEW_WALK_DIRECTIONS: readonly Direction[] = ['s', 'e']
+
+/** The other directions this copy makes again with its base. A walk's copy from before W166 does not say. */
+export const remadeDirections = (copy: PoseCopy): readonly Direction[] => copy.redraws ?? (replacesWalk(copy) ? NEW_WALK_DIRECTIONS : [])
 
 export type PoseAction =
   | { type: 'list' }
@@ -70,26 +71,14 @@ export type PoseAction =
   | { type: 'migrate'; name: string; dir?: Direction }
   | { type: 'rewalk'; name: string }
   | { type: 'open' | 'discard'; id: string }
-  /** `parts` (W126): the draft of the cut parts, for a motion that is drawn whole unless asked. */
-  | { type: 'preview'; id: string; parts?: boolean }
+  | { type: 'preview'; id: string }
   | { type: 'resizeIdle'; id: string; hash: string; cuts: number }
   | { type: 'look'; id: string; dir: Direction; amount: number }
-  /** `draw` (W126): confirms the pose and registers motions drawn whole from it, without 부위. */
+  /** `draw` (W126): confirms the pose and registers motions drawn whole from it. `confirm`: a motion already made from 부위. */
   | { type: 'confirm' | 'draw' | 'confirmCuts' | 'restoreCuts'; id: string; hash: string }
 
-/**
- * W126: a new motion is drawn whole from its poses. One already made from 부위 stays so, as does a walk made again in an
- * older walk's place; a motion that hardly moves (대기) keeps the parts, which do not tremble between cuts, when there are any.
- */
-export function drawnWhole(session: PoseSession): boolean {
-  const copy = session.copies.find(({ id }) => id === session.view?.id)
-  if (!copy || !session.directions[0].drawable) return false
-  const made = session.directions.filter(({ registered }) => registered)
-  if (made.length) return made.every(({ redrawn }) => redrawn)
-  const doc = session.view!.document as MotionDoc
-  const template = doc.from && templateById(doc.from.template)
-  return !replacesWalk(copy) && (!session.directions[0].ready || ![copy.name, template?.name ?? ''].some((name) => isGameMotionName(name, 'idle')))
-}
+/** A motion is drawn whole from its poses. One already made from 부위 stays so until it is made again from its poses (W166). */
+export const drawnWhole = ({ directions }: PoseSession): boolean => directions.every(({ registered, redrawn }) => !registered || !!redrawn)
 
 export const idleCutsLocked = '그린 컷이 있어 자세 화면에서 바꿉니다'
 export const noIdleTemplate = '이 몸에는 대기 틀이 없습니다'

@@ -17,12 +17,12 @@ describe('W132 부위 없이 모형만 확정한 캐릭터', () => {
     expect(measurePose({ fit, picture }, fit, picture)!.head.width).toBeLessThan(16)
   })
 
-  it('서 있기는 부위가 있으면 부위로, 없으면 새로 그린다', () => {
-    const session = (ready: boolean) => ({
-      copies: [{ id: 'm', name: '서 있기' }], directions: [{ dir: 's', ready, drawable: true }], view: { id: 'm', document: { cuts: [] } }
+  it('부위가 있어도 새 동작은 모두 새로 그리고, 부위로 등록한 옛 동작만 부위로 이어 간다', () => {
+    const session = (registered: boolean) => ({
+      copies: [{ id: 'm', name: '서 있기' }], directions: [{ dir: 's', ready: true, drawable: true, registered }], view: { id: 'm', document: { cuts: [] } }
     }) as unknown as PoseSession
-    expect(drawnWhole(session(true))).toBe(false)
     expect(drawnWhole(session(false))).toBe(true)
+    expect(drawnWhole(session(true))).toBe(false)
   })
 
   it('모형을 확정하면 부위 없이도 동작 화면을 연다', () => {

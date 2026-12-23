@@ -21,6 +21,8 @@ import { renderFrame, BODY_KINDS, PREVIEW_KINDS } from '../../src/core/methods/p
 import { blankImage, decodePng, encodePng, paste, pixelAt, setPixel } from '../../src/core/png'
 import { rigLayer } from '../../src/core/stages/rigStages'
 import { readPinned } from '../../src/core/stages/state'
+import { registerByParts } from '../fixtures/partsPick'
+import { registerPose } from './stageScreen'
 import { tallCopy } from './w81AssetFixture'
 import { requirePrereqs } from './prereqs'
 
@@ -54,7 +56,7 @@ test('B7a · 키 확정 때 본 그림과 다듬기 초안이 같고 방향 바�
     const options = { resourceRoot: process.cwd(), pythonPath: process.env.AIXEL_TEST_PYTHON }
     const { view } = await poseSession(input, { type: 'create', name: '걷기', request: '', values: { cuts: 8, speed: 760, stride: 0.9, bob: 2, swing: 32 } }, options)
     const { directions } = await poseSession(input, { type: 'preview', id: view!.id }, options)
-    await poseSession(input, { type: 'confirm', id: view!.id, hash: view!.hash }, options)
+    await registerByParts(input, view!.id, options)
     const copy = await openAsset(fixture.library, assetId)
     const target = { ...input, stageId: motionStageId(copy.meta.motions['걷기-ne']) }
     const { stage, asset } = await motionContext(target)
@@ -194,7 +196,7 @@ test('B7b · 두 번째 방향이 막히면 첫 방향도 보류하고, 쓰기 �
     const input = { root: fixture.library.root, assetId }
     const options = { resourceRoot: process.cwd(), pythonPath: process.env.AIXEL_TEST_PYTHON }
     const { view } = await poseSession(input, { type: 'create', name: '걷기', request: '', values: { cuts: 8, speed: 760, stride: 0.9, bob: 2, swing: 32 } }, options)
-    await poseSession(input, { type: 'confirm', id: view!.id, hash: view!.hash }, options)
+    await registerByParts(input, view!.id, options)
     const copy = await openAsset(fixture.library, assetId)
     const stages = []
     for (const name of ['걷기', '걷기-e']) {
@@ -325,9 +327,8 @@ esac`))
         const pose = page.locator('.motion-pose')
         await expect(pose.locator('.mp-cuts article').first()).toBeVisible({ timeout: 30000 })
         const count = await pose.locator('.mp-cuts article').count()
-        await pose.getByRole('button', { name: '부위로 만들기' }).click()
-        await pose.getByText('▶ 원래 속도').click()
-        await pose.getByRole('button', { name: '자세 정하고 다듬기 · AI', exact: true }).click()
+        await registerPose(page, { root: fixture.library.root, assetId }, '걷기')
+        await pose.getByRole('button', { name: '다듬기 · AI', exact: true }).click()
         const work = page.locator('.motion-polish')
         const group = work.getByRole('region', { name: '검토와 확정' })
         const receive = async (dir: Direction) => {

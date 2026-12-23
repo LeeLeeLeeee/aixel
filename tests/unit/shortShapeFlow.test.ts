@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { openAsset, saveAssetMeta, type AssetHandle } from '../../src/core/asset'
+import { openAsset, type AssetHandle } from '../../src/core/asset'
 import { createLibrary, openLibrary, type Library } from '../../src/core/library'
 import { actLibraryDoc, openLibraryDoc, startMotion } from '../../src/core/mannequinLibrary'
 import { registerBuiltinMethods } from '../../src/core/methods'
@@ -15,7 +15,7 @@ import { blankImage, decodePng, encodePng, setPixel, type Rgba } from '../../src
 import { documentHash, StageStore } from '../../src/core/stage'
 import { acceptPixelStage, confirmStage, createCharacter, openStage, prepareStageRun, runPixelStage } from '../../src/core/stages'
 import { createModelMotion, takeModelVersion } from '../../src/core/stages/modelMotion'
-import { createMotion, readMotion } from '../../src/core/stages/motions'
+import { readMotion } from '../../src/core/stages/motions'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { readPinned } from '../../src/core/stages/state'
 import { buildRigMotion, MODEL_MOTION_NOTICES } from '../../src/core/stages/rigMotion'
@@ -132,28 +132,6 @@ describe.skipIf(!pythonPath)('새로 그릴 모양: 받기, 새 판, 손 배치 
     layer.frames[cut] = layer.frames[cut].map((p) => ({ ...p, x: p.x + 5 }))
     return { document, part: group.part, shapeId: shape.id }
   }
-
-  it('이전 설정의 ID를 다시 쓴 계획 동작을 옮겨도 기존 설정 파일과 확정 판을 보존한다', async () => {
-    const name = '옮길 걷기'
-    const made = await createMotion(target, { name, description: '원래 계획', frameCount: 1, loop: true })
-    const active = await openAsset(lib, target.assetId)
-    const id = active.meta.motions[name]
-    // Reproduce the same-ID state of a motion in two configurations, using this fixture's confirmed rig.
-    active.meta.rigConfigurations = { active: 1, revision: 0, saved: { 2: { motions: { [name]: id } } } }
-    await saveAssetMeta(active)
-    const old = new StageStore<PixelDocument>(active, made.stageId)
-    const settings = await readMotion(old)
-    await old.createDraft((await readPinned(active, settings.source)).document, 'human', {
-      inputs: [settings.source], startedFrom: null
-    })
-    const confirmed = await old.commitVersion('human')
-
-    const migrated = await createModelMotion(target, { motionId, name, picture: 'parts' }, options, undefined, { legacyStage: id })
-    expect(migrated.stageId).not.toBe(made.stageId)
-    expect(await readMotion(old)).toEqual(settings)
-    expect(await old.latestVersion()).toEqual(confirmed)
-    expect(await new StageStore(active, migrated.stageId).latestVersion()).toBeNull()
-  }, 60_000)
 
   it('AI 그림 받기: 다시 짓기가 실패하면 작업본이 그대로, 성공하면 편집 한 건이고 AI가 지은 컷은 넣지 않는다', async () => {
     const draft = (await stage.readDraft()).document

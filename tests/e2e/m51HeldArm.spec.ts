@@ -18,7 +18,6 @@ test('M51 동작 고르기에서 들고 있는 팔을 고르면 캐릭터에 남
     await writeFile(metaPath, JSON.stringify({ ...await meta(), heldArm: 'none' }))
     await open(async (page) => {
       const build = page.locator('.ws-next')
-      const preview = page.locator('.ms-guide-canvas')
       const menu = page.getByRole('menu', { name: '동작' })
       const openMenu = () => page.locator('.ws-crumb-menu').first().click()
       const arm = (name: string) => menu.getByRole('menuitemcheckbox', { name: `잡는 팔 · ${name}`, exact: true })
@@ -30,17 +29,15 @@ test('M51 동작 고르기에서 들고 있는 팔을 고르면 캐릭터에 남
       await openMotion()
       for (const width of [900, 1440]) {
         await page.setViewportSize({ width, height: 900 })
-        await expect(build).toHaveText(/ 만들기 · AI$/)
-        await expect(preview).toBeVisible()
-        const before = [await build.boundingBox(), await preview.boundingBox()]
+        await expect(build).toHaveText('자세 만들기')
+        const before = await build.boundingBox()
         await openMenu()
         await expect(arm('없음')).toHaveAttribute('aria-checked', width === 900 ? 'true' : 'false')
         if (width === 1440) await expect(arm('오른팔')).toHaveAttribute('aria-checked', 'true')
         const pick = width === 900 ? '오른팔' : '왼팔'
         await arm(pick).click()
         await expect.poll(async () => (await meta()).heldArm).toBe(width === 900 ? 'right' : 'left')
-        await expect(preview).toBeVisible()
-        await expect.poll(async () => [await build.boundingBox(), await preview.boundingBox()]).toEqual(before)
+        await expect.poll(() => build.boundingBox()).toEqual(before)
         await openMenu()
         await expect(arm(pick)).toHaveAttribute('aria-checked', 'true')
         await page.keyboard.press('Escape')

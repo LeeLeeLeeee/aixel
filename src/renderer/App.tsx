@@ -45,7 +45,6 @@ import { OptionLabScreen } from './lab/OptionLabScreen'
 import type { OpenDelivery } from '../shared/openRequest'
 import { rememberSentGame } from './stage/useSendGameName'
 import { CharacterWork, type CharacterWant } from './workspace/assets/CharacterWork'
-import type { MotionMaking } from './workspace/assets/MotionSource'
 
 /** W81 F: 자세 확인 on the character's work screen is the 부위 stage, 관절 its joints (모형 keeps its own screen). */
 const PARTS_STAGE = '06-parts'
@@ -74,11 +73,10 @@ type Screen =
   /** `old`: W81 F, the old screen even when 「새 작업 화면」 draws the character's work screen. */
   /** `fromLibrary` (W81 F): opened from the library's row, so the character's work screen goes back to where it was left. */
   | (StageOrigin & { sendBack?: Screen; confirmOld?: boolean; old?: boolean; fromLibrary?: boolean; runVisit?: number; errorArrival?: ErrorArrival; errorVersionId?: string })
-  /** `making` (W87): back from the motion editor to the 새 동작 place it was opened from. */
-  | (MotionOrigin & { making?: MotionMaking; runVisit?: number; showResult?: boolean })
+  | (MotionOrigin & { runVisit?: number; showResult?: boolean })
   | EditorScreen
   | { kind: 'motionBoard'; settings?: MotionBoardSettings }
-  | { kind: 'mannequinDoc'; docKind: MannequinDocKind; id: string; from?: { assetId: string; making?: MotionMaking }; fromBoard?: MotionBoardSettings }
+  | { kind: 'mannequinDoc'; docKind: MannequinDocKind; id: string; fromBoard?: MotionBoardSettings }
   /** `from`: opened from a character's 06 (M12d), so 「뒤로」 goes back there. */
   | { kind: 'bodyPlan'; id: string; from?: { assetId: string; stageId: string; classic?: boolean; fromTask?: string; afterTouch?: PixelConfirmNext } }
   /** M26 「라이브러리 › 팔레트 › 이름」. */
@@ -404,18 +402,10 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
       onEdit={(settings) => setScreen({ kind: 'mannequinDoc', docKind: 'motion', id: settings.motion, fromBoard: settings })} />, 'motions')
   }
   if (library && screen.kind === 'mannequinDoc') {
-    // M11d-2: opened from a character's 「동작 고르기」, the editor shows that character's 모형 and goes back there.
-    const from = screen.from
     const fromBoard = screen.fromBoard
-    const toPicker = fromBoard ? () => setScreen({ kind: 'motionBoard', settings: fromBoard }) : from ? () => setScreen({ kind: 'motion', assetId: from.assetId, stageId: null, making: from.making }) : () => toLibraryTab('motions')
-    // W70d 32, 33: the way back says the character, and 「라이브러리」 goes to the library.
-    const fromCharacter = from ? {
-      name: nameOf(from.assetId),
-      crumbs: [{ label: '라이브러리', onClick: toLibrary }, { label: nameOf(from.assetId), onClick: () => open({ assetId: from.assetId, stageId: null }) }, { label: '동작', onClick: toPicker }]
-    } : undefined
-    const editor = <PoseMotionEditor key={`${screen.docKind}/${screen.id}`} root={library.root} kind={screen.docKind} id={screen.id} previewAssetId={from?.assetId || fromBoard?.model || undefined}
-      backLabel={fromBoard ? '동작 관리' : undefined} from={fromCharacter} onBack={toPicker} libraryBack={from ? undefined : toLibrary} />
-    return from ? editor : editorMenu(editor, 'motions')
+    const toPicker = fromBoard ? () => setScreen({ kind: 'motionBoard', settings: fromBoard }) : () => toLibraryTab('motions')
+    return editorMenu(<PoseMotionEditor key={`${screen.docKind}/${screen.id}`} root={library.root} kind={screen.docKind} id={screen.id} previewAssetId={fromBoard?.model || undefined}
+      backLabel={fromBoard ? '동작 관리' : undefined} onBack={toPicker} libraryBack={toLibrary} />, 'motions')
   }
   if (library && (screen.kind === 'editor' || screen.kind === 'stage') && screen.stageId === EFFECT_VALUES_STAGE) {
     const { assetId, stageId, note } = screen
@@ -566,7 +556,6 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
         stageVisit.current++
         setScreen({ kind: 'stage', assetId, stageId, note: null, old: true, fromBatch })
       }}
-      onOpenDoc={(id, making) => setScreen({ kind: 'mannequinDoc', docKind: 'motion', id, from: { assetId, making } })}
       onRecut={() => {
         let pending = true
         const cut: PoseGuideReturn = {
@@ -658,7 +647,6 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
 /** W81 F: what the character's work screen opens for this screen, or null for the screen as it is. */
 function characterWant(screen: Screen, assets: readonly { assetId: string; kind?: string; pngOnly?: true }[]): CharacterWant | null {
   // W87: 컷 다시 요청(frameIds) also opens here, on the character's own cut redo (no longer the old motion screen).
-  if (screen.kind === 'motion' && screen.making) return { kind: 'new', making: screen.making }
   if (screen.kind === 'motion') return { kind: 'motion', stageId: screen.stageId, frameIds: screen.frameIds, currentCut: screen.currentCut, todoFocus: screen.todoFocus, showResult: screen.showResult }
   if (screen.kind !== 'stage' && screen.kind !== 'editor') return null
   const asset = assets.find(({ assetId }) => assetId === screen.assetId)

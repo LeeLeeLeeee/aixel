@@ -12,6 +12,7 @@ import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { StageStore } from '../../src/core/stage'
 import { directionPartsStage } from '../../src/shared/rig'
 import { basisOf, defaultValues, templateById, templateMotion } from '../../src/shared/motionTemplates'
+import { registerByParts } from '../fixtures/partsPick'
 import { requirePrereqs } from './prereqs'
 import { tallCopy } from './w81AssetFixture'
 
@@ -82,20 +83,19 @@ test('W117 · 라이브러리에서 만든 걷기: 메뉴에서 다시 만들고
       await expect(pose).toContainText('걷기 / 자세')
       await expect(pose.locator('.mp-cuts article')).toHaveCount(6)
       await expect(pose.locator('.mp-images img').first()).toBeVisible({ timeout: 30_000 })
-      await expect(pose).toContainText('위쪽(뒷면) 걷기는 바꾸지 않고 지금 그림을 그대로 씁니다.')
+      await expect(pose).toContainText('위쪽(뒷면) 걷기은(는) 바꾸지 않고 지금 그림을 그대로 씁니다.')
       await expect(pose.getByRole('button', { name: '위쪽(뒷면) · 지금 그림 유지' })).toBeVisible()
       await shot(page, '2-새 자세 초안')
       expect(await readMotion(await stage())).toEqual(old)
 
       await pose.getByText('▶ 원래 속도').click()
-      await pose.getByRole('button', { name: '자세 정하고 다듬기 · AI', exact: true }).click()
-      const polish = page.locator('.motion-polish')
-      await polish.getByRole('button', { name: /컷 받기/ }).click({ timeout: 60_000 })
-      await expect(polish.getByRole('region', { name: '검토와 확정' })).toBeVisible({ timeout: 30_000 })
-      await expect(polish.getByRole('button', { name: LABEL })).toHaveCount(0)
-      await expect(polish.getByRole('button', { name: '위쪽(뒷면) · 지금 그림 유지' })).toBeDisabled()
-      await shot(page, '3-새 걷기 다듬기')
-      expect((await readMotion(await stage())).model).toMatchObject({ newWalk: true })
+      await pose.getByRole('button', { name: /자세 정하고 그리기/ }).click()
+      const compare = page.locator('.motion-compare')
+      await compare.getByRole('button', { name: '6컷 받기' }).click({ timeout: 90_000 })
+      await expect(compare).toHaveCount(0, { timeout: 30_000 })
+      await shot(page, '3-새 걷기 그림')
+      // 옛 걷기는 새 그림을 확정할 때까지 그대로 남아 게임으로 나간다.
+      expect(await readMotion(await stage())).toMatchObject({ replaces: expect.any(String), aiPlan: { pose: {} } })
       const now = await openAsset(fixture.library, asset.meta.assetId)
       const back = await readMotion(new StageStore<PixelDocument>(now, motionStageId(now.meta.motions['걷기-n'])))
       expect(back.model).toMatchObject({ motionId: saved.id, version: saved.version })
@@ -114,7 +114,7 @@ test('W117 · 자세에서 만든 옛 걷기: 다듬기 화면에서 다시 만�
     const saved = JSON.parse(await readFile(look, 'utf8'))
     for (const copy of saved.copies) { delete copy.frontWalk; delete copy.sideWalk }
     await writeFile(look, JSON.stringify(saved))
-    await poseSession(target, { type: 'confirm', id: made.view!.id, hash: made.view!.hash }, options)
+    await registerByParts(target, made.view!.id, options)
     const walk = await stage()
     const old = await readMotion(walk)
     await prepareMotionRun({ target: { ...target, stageId: walk.stageId }, task: { kind: 'stage', polish: { cuts: old.model!.cutIds } }, seenDraftHash: null,

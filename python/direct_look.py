@@ -45,7 +45,22 @@ def shown(image, z=zoom, area=None, ruler=True, scale=1):
     return out
 
 
+def moved(image, same):
+    # A motion that hardly moves: the cells that are not the still picture's, as measureStill counts them.
+    still, feet = job['still'], job['still']['feet']
+    l, t, r, b = job['head'] or (0, 0, 0, 0)
+    cells = [(i % size[0], i // size[0]) for i, (one, two) in enumerate(zip(image.getdata(), same.getdata())) if one != two and (one[3] or two[3])]
+    if not cells:
+        return '  바뀐 칸 없음'
+    share = len(cells) / max(1, sum(c[3] > 0 for c in same.getdata()))
+    wrong = [f'{name} {n}칸 바뀜' for name, n in (('발', sum(y >= feet for _, y in cells)), ('머리와 얼굴', sum(l <= x < r and t <= y < b - 2 for x, y in cells))) if n]
+    if share > still['most']:
+        wrong.append('숨 쉬는 곳만 다시 칠해야 함')
+    return f'  바뀐 칸 {len(cells)}개(몸의 {share * 100:.0f}%) · {cells[0][1]}~{cells[-1][1]}줄' + (f' · 고칠 것: {", ".join(wrong)}' if wrong else '')
+
+
 os.makedirs('view', exist_ok=True)
+same = Image.open('still.png').convert('RGBA') if job.get('still') and job['still']['picture'] else None
 row = [] if design else [base]
 for cut in job['cuts']:
     n = cut['number']
@@ -62,6 +77,7 @@ for cut in job['cuts']:
         print(f'cut {n}: 빈 그림')
         continue
     row.append(image)
+    same = same or image
     used = {c for _, c in image.getcolors(size[0] * size[1]) if c[3]}
     off = {c for c in used if c[3] != 255 or colors and c[:3] not in colors}
     l, t, r, b = cut['limit']
@@ -72,6 +88,8 @@ for cut in job['cuts']:
     if found:
         print(f'  머리 크기 {found["scale"] * 100:.0f}% · 기울기 {found["tilt"]}도 · 머리끝 {found["top"]}줄' + (f'(목표 {cut["headTop"]}줄)' if cut['headTop'] is not None else '')
               + ('' if found['match'] >= .6 else ' · 가려져 정확하지 않음'))
+    if job.get('still'):
+        print(moved(image, same))
     if job.get('repeat'):
         # A background fills the canvas: the whole of it, its pieces enlarged, and where two copies meet.
         shown(image, max(1, 1600 // wide)).convert('RGB').save(f'view/cut-{n}.png')

@@ -9,7 +9,7 @@ import { createLibrary, openLibrary, type Library } from '../../src/core/library
 import { actLibraryDoc, openLibraryDoc } from '../../src/core/mannequinLibrary'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { documentHash } from '../../src/core/stage'
-import { readPick, startPick } from '../../src/core/stages/motionPick'
+import { readPick } from '../../src/core/stages/motionPick'
 import { acceptMotion, completeMotionCli, prepareMotionCli, prepareMotionRun, runHoldMotion } from '../../src/core/stages/motionRuns'
 import { findMotions, openMotion, poseReviewPath, readMotion, settingsPath } from '../../src/core/stages/motions'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
@@ -18,6 +18,7 @@ import { TEMPLATE_BUILD } from '../../src/shared/motions'
 import type { RunWorker } from '../../src/shared/runs'
 import { quarterBiped } from '../fixtures/quarterBiped'
 import { requirePrereqs } from '../testPrereqs'
+import { seedPartsPick } from '../fixtures/partsPick'
 
 requirePrereqs('python')
 
@@ -54,7 +55,7 @@ describe.skipIf(!pythonPath)('W56a 기본 동작: 바로 짓고 자세 검토는
   }
 
   it('기본 동작은 앱이 AI 없이 컷을 짓고, 옛 거절이 남아 있어도 짓기를 멈추지 않는다', async () => {
-    await startPick(target(), { name: '걷기', motion: { kind: 'template', doc: walk } }, options)
+    await seedPartsPick(target(), { name: '걷기', motion: { kind: 'template', doc: walk } }, options)
     const { stage, stageId } = await stageOf('걷기')
     // W71: a new motion is drawn; this checks the app's build of a motion made by turning parts (made before W71).
     const { picture: _drawn, ...parts } = await readMotion(stage)
@@ -95,7 +96,7 @@ describe.skipIf(!pythonPath)('W56a 기본 동작: 바로 짓고 자세 검토는
   }, 600_000)
 
   it('키를 손으로 고친 판은 기본 동작이 아니라 앱이 짓지 않는다(자세 검토가 먼저)', async () => {
-    const { job } = await startPick(target(), { name: '뛰기', motion: { kind: 'template', doc: walk } }, options)
+    const job = await seedPartsPick(target(), { name: '뛰기', motion: { kind: 'template', doc: walk } }, options)
     const id = job.motion.id
     const opened = await openLibraryDoc(lib, 'motion', id)
     const doc = opened.document as MotionDoc
@@ -103,7 +104,7 @@ describe.skipIf(!pythonPath)('W56a 기본 동작: 바로 짓고 자세 검토는
     const edited: MotionDoc = { ...doc, keys: { ...doc.keys, [firstKey]: { ...key, pose: { ...key.pose, 'arm_r_up.raise': 90 } } } }
     const saved = await actLibraryDoc(lib, 'motion', id, { type: 'edit', hash: opened.hash, reason: '팔 들기', document: edited })
     await actLibraryDoc(lib, 'motion', id, { type: 'confirm', hash: saved.hash })
-    await startPick(target(), { name: '팔 든 걷기', motion: { kind: 'library', id, version: 2 } }, options)
+    await seedPartsPick(target(), { name: '팔 든 걷기', motion: { kind: 'library', id, version: 2 } }, options)
     const { stageId } = await stageOf('팔 든 걷기')
     expect((await openMotion({ ...target(), stageId })).model?.template).toBe(false)
     await expect(prepareMotionRun({ target: { ...target(), stageId }, task: { kind: 'stage' }, worker: TEMPLATE_BUILD, seenDraftHash: null }, options))

@@ -8,13 +8,14 @@ import { createLibrary, type Library } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { addLibraryMotion } from '../../src/core/mannequinLibrary'
 import { poseSession } from '../../src/core/stages/motionPose'
-import { setHeldArm, startPick } from '../../src/core/stages/motionPick'
+import { setHeldArm } from '../../src/core/stages/motionPick'
 import { findMotions } from '../../src/core/stages/motions'
 import * as rigPython from '../../src/core/stages/rigPython'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
 import { basisOf, defaultValues, templateById, templateMotion } from '../../src/shared/motionTemplates'
 import { quarterBiped } from '../fixtures/quarterBiped'
 import { requirePrereqs } from '../testPrereqs'
+import { seedPartsPick } from '../fixtures/partsPick'
 
 requirePrereqs('python')
 
@@ -69,7 +70,7 @@ it('keeps the choice committed from a second picker while the first picker build
   const build = new AbortController()
   const buildOptions = { ...options, signal: build.signal }
   const deadline = failAfter(5_000, 'Build and held-arm save did not reach the same graph lock', timers.signal)
-  const pending = startPick(target, { name: '동시에 걷기', motion: { kind: 'template', doc: walk } }, buildOptions)
+  const pending = seedPartsPick(target, { name: '동시에 걷기', motion: { kind: 'template', doc: walk } }, buildOptions)
   let saving: Promise<void> | undefined
   try {
     await Promise.race([entered.promise, deadline, pending.then(() => { throw new Error('Build ended before the gate') })])
@@ -127,7 +128,7 @@ it('keeps the authored right-arm strike in a moving library motion', async () =>
   const { id, version } = await addLibraryMotion(lib, 'm51-strike', attack, true)
   const make = async (arm: 'none' | 'right', name: string) => {
     await setHeldArm(target, arm)
-    await startPick(target, { name, motion: { kind: 'library', id, version: version! } }, options)
+    await seedPartsPick(target, { name, motion: { kind: 'library', id, version: version! } }, options)
     const motions = await findMotions(await openAsset(lib, target.assetId))
     return motions.find(({ settings }) => settings.request.name === name)!.settings.plan.rig!
   }

@@ -1,6 +1,6 @@
 import type { PictureSetDirection, PictureSetPick } from './assetInputs'
 import type { MannequinFit, MannequinTemplateId } from './mannequin'
-import type { DefaultMotion, MotionDoc } from './mannequinMotion'
+import type { MotionDoc } from './mannequinMotion'
 import type { Direction, RigMotionPlan, RigPose, RigStageId } from './rig'
 import type { RunWorker } from './runs'
 import type { InputVersionRef, StageFinish, StageTarget } from './stages'
@@ -229,8 +229,12 @@ export interface MotionSummary {
   drawnFrom?: string
   /** W148: drawn whole from a pose, so it never waits for 부위. */
   whole?: true
-  /** Made before poses came first: its cuts are drawn again only from 「자세 정하기」 (W166). */
+  /** Made before poses came first or by turning 부위: its cuts are drawn again only from 「자세 정하기」 (W166). */
   poseFirst?: true
+  /** Its cuts were built by turning 부위. Only a press that stopped on the way goes on so. */
+  turned?: true
+  /** Not confirmed yet, drawn in this older motion's place (its stage). Discarding the draft brings that one back. */
+  replaces?: string
   stageId: string
   name: string
   version: number | null
@@ -262,13 +266,6 @@ export function motionPictureWords({ version, hasDraft, draftChanged, poseId, dr
   return poseId || drawnFrom ? '자세 정함 · 그림 전' : '그림 전'
 }
 
-export interface MotionRebuildState {
-  going: boolean
-  at: string | null
-  stop: string | null
-  progress?: { startedAt: string; phase: string; stageId?: string; name?: string; stopping?: boolean }
-}
-
 export interface MotionList {
   motions: MotionSummary[]
   hasCharacterTasks: boolean
@@ -286,13 +283,8 @@ export interface MotionList {
    * 더하기」; `rig`: the 모형 is there, 「부위 리그 더하기」 alone.
    */
   addRig?: 'model' | 'rig'
-  /**
-   * W60m (audit-w60k 상 4): confirmed motions built on an older 기준 그림, by name, and the press that builds them on
-   * the new one (「새 기준으로 다시 짓기」): going, or where it stopped and why.
-   */
-  oldBase?: { names: string[]
-    /** Not built on the new 기준 yet (the rest wait on their review and confirm). */
-    toBuild: string[]; rebuild?: MotionRebuildState }
+  /** W60m: confirmed motions built on an older 기준 그림, by the name people read. `toBuild`: not made again on the new one yet. */
+  oldBase?: { names: string[]; toBuild: string[] }
 }
 
 // ── M11d-2 동작 고르기 ─────────────────────────────────────
@@ -340,24 +332,14 @@ export interface PickInfo {
   /** 모형, 05, 06, then each drawn direction's 08. */
   ready: PickReadyStep[]
   options: PickOption[]
-  defaults?: DefaultMotion[]
   why: string | null
   jobs: (PickJob & { steps?: PickStep[]; running?: boolean; progress?: { startedAt: string; phase: string } })[]
   /** M51 「들고 있는 팔」 on the latest 06: chosen or guessed; absent for a body without two arms. */
   held?: HeldArmChoice
-  /** W56b: the latest 06 has a weapon part, so the 공격 틀 offers 「무기 휘두름」. */
-  weapon?: boolean
   /** W55b: the AI 초안 this character asked for, oldest first. */
   drafts?: MotionDraftRecord[]
   /** No confirmed 모형 but a confirmed 기준 그림: 새 동작 opens and sends the person to 「모형 맞추기」. */
   planOnly?: true
-}
-
-/** 「이 캐릭터에 짓기」: the name and either a 동작 틀's motion (its values in `from`) or a confirmed library motion. */
-export interface PickRequest {
-  name: string
-  skipCutCleanup?: boolean
-  motion: { kind: 'template'; doc: MotionDoc } | { kind: 'default'; id: string } | { kind: 'library'; id: string; version: number }
 }
 
 /** `pick.json` beside the base motion: one press, its inputs fixed when it started (리뷰 8). */
@@ -415,14 +397,6 @@ export interface PickReplan {
   stageId: string
   hash: string
   keep: string[]
-}
-
-/** 「이 컷만 지어 보기」: the cut built before the motion is (null when it could not be), and what to say. */
-export interface PickTry {
-  issues?: RigMotionIssue[]
-  cleanedCells?: number
-  image: string | null
-  text: string | null
 }
 
 export interface MotionMeasurement {
@@ -678,8 +652,8 @@ export const MOTIONS_IPC = {
   pose: 'motions:pose', fromModel: 'motions:from-model', takeModel: 'motions:take-model', buildPastReview: 'motions:build-past-review',
   buildPastReviewProgress: 'motions:build-past-review-progress',
   attachShort: 'motions:attach-short',
-  pick: 'motions:pick', resumePick: 'motions:resume-pick', discardDraft: 'motions:discard-draft', readRedoDrafts: 'motions:read-redo-drafts', saveRedoDraft: 'motions:save-redo-draft', tryCut: 'motions:try-cut', keyEdit: 'motions:key-edit',
-  setGoal: 'motions:set-goal', heldArm: 'motions:held-arm', chooseHand: 'motions:choose-hand', rebuildOld: 'motions:rebuild-old', stopRebuild: 'motions:stop-rebuild',
+  resumePick: 'motions:resume-pick', discardDraft: 'motions:discard-draft', readRedoDrafts: 'motions:read-redo-drafts', saveRedoDraft: 'motions:save-redo-draft',
+  setGoal: 'motions:set-goal', heldArm: 'motions:held-arm', chooseHand: 'motions:choose-hand',
   stopPick: 'motions:stop-pick',
   editPlan: 'motions:edit-plan', widenPlan: 'motions:widen-plan'
 } as const
@@ -744,8 +718,6 @@ export interface AixelMotionsApi {
   buildPastReview(target: StageTarget, runId: string, seenDraftHash: string | null, skipCutCleanup?: boolean, onProgress?: (phase: string) => void): Promise<MotionView>
   /** M10e 「모양 붙여 다시 짓기」: makes the missing new shapes, attaches every group and builds their cuts again. */
   attachShort(target: StageTarget, skipCutCleanup?: boolean): Promise<MotionView>
-  /** M11d-2 「이 캐릭터에 짓기」: makes (or takes again) the press and runs its directions one after another. */
-  pick(target: AssetTarget, request: PickRequest, worker: RunWorker): Promise<{ job: PickJob; resumed: boolean }>
   /** M11d-2 리뷰 1 「이어서 짓기」: goes on with the press `name` (its fixed inputs), adding directions whose 08 is new. */
   resumePick(target: AssetTarget, name: string, worker: RunWorker, replan?: PickReplan): Promise<{ job: PickJob; resumed: boolean } | null>
   discardDraft(target: StageTarget): Promise<boolean>
@@ -756,21 +728,11 @@ export interface AixelMotionsApi {
    * last); `by` names the window. A change another window made after `base` is not overwritten (`conflict`).
    */
   saveRedoDraft(target: StageTarget, key: string, draft: StoredRedoDraft | null, base: number, by: string): Promise<RedoSaveAnswer>
-  /** M11d-2 「이 컷만 지어 보기」. */
-  tryCut(target: AssetTarget, doc: MotionDoc, cut: number, dir: Direction | null, skipCutCleanup?: boolean): Promise<PickTry>
-  /** M11d-2 「키 편집으로 열기」: a template's motion as a library draft; its id. */
-  keyEdit(target: AssetTarget, doc: MotionDoc, defaultId?: string): Promise<string>
   setGoal(target: AssetTarget, goal: CharacterGoal): Promise<void>
   /** M51 「들고 있는 팔」: keeps the choice on the character. */
   heldArm(target: AssetTarget, arm: HeldArm): Promise<void>
   /** W60m 「고른 대로 정하기」: keeps the painted cells of the parts in `keep` over the new 기준 (shape ids). */
   chooseHand(target: StageTarget, keep: string[]): Promise<MotionView>
-  /**
-   * W60m 「새 기준으로 다시 짓기」: each motion built on an older 기준 그림 is moved to the newest one, built and taken,
-   * one after another in the main process; review and confirm stay with the person. Returns at once.
-   */
-  rebuildOld(target: AssetTarget, worker: RunWorker): Promise<void>
-  stopRebuild(target: AssetTarget): Promise<void>
   /** W71 「짓기 멈추기」: cancels the press's running run and starts no next direction. Optional until 묶음 C wires it. */
   stopPick(target: AssetTarget, name: string): Promise<void>
 }

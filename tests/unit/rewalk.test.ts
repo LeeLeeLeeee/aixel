@@ -1,21 +1,22 @@
-import { readdir, readFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { openAsset, saveAssetMeta } from '../../src/core/asset'
 import { writeExportBundle } from '../../src/core/exportBundle'
 import { readJson, writeJsonAtomic } from '../../src/core/fsx'
-import { addLibraryMotion, actLibraryDoc, openLibraryDoc } from '../../src/core/mannequinLibrary'
+import { addLibraryMotion, openLibraryDoc } from '../../src/core/mannequinLibrary'
 import { guideImage, initialFit } from '../../src/core/methods/pixel/mannequin'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
-import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { blankImage, decodePng, encodePng, paste, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { createCharacter } from '../../src/core/stages/character'
 import { confirmMotionGroup, motionGroup } from '../../src/core/stages/motionGroup'
 import { createModelMotion } from '../../src/core/stages/modelMotion'
 import { poseSession } from '../../src/core/stages/motionPose'
 import { readPolish, recordPolish, savePolish } from '../../src/core/stages/motionPolishState'
-import { prepareMotionRun } from '../../src/core/stages/motionRuns'
-import { latestReference, listMotions, motionStageId, openMotion, readMotion } from '../../src/core/stages/motions'
+import { acceptMotion, completeMotionCli, prepareMotionCli, prepareMotionRun } from '../../src/core/stages/motionRuns'
+import { confirmMotion, discardMotionDraft, recordMotionReview, latestReference, listMotions, motionStageId, openMotion, readMotion } from '../../src/core/stages/motions'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { versionRef } from '../../src/core/stages/state'
 import type { MannequinFit } from '../../src/shared/mannequin'
@@ -23,6 +24,7 @@ import type { MotionDoc } from '../../src/shared/mannequinMotion'
 import type { PoseAction } from '../../src/shared/motionPose'
 import { basisOf, defaultValues, templateById, templateMotion } from '../../src/shared/motionTemplates'
 import { DIRECTIONS_STAGE, directionPartsStage, withFlips, type Direction } from '../../src/shared/rig'
+import { registerByParts } from '../fixtures/partsPick'
 import { quarterBipedStages } from '../fixtures/quarterBiped'
 import { colorsOf, confirmTestFit, seedTouch } from '../fixtures/rigCharacter'
 import { requirePrereqs } from '../testPrereqs'
@@ -120,6 +122,13 @@ async function drawnWalk({ dirs, lib, fit, target, stageOf }: Walker, id = 'huma
   return { doc, saved }
 }
 
+/** A walk made from a pose copy by turning 부위, as the app did before W166. */
+async function partsWalk({ target, pose }: Walker): Promise<string> {
+  const { view } = await pose({ type: 'create', name: '걷기', request: '', template: 'humanoid-walk' })
+  await registerByParts(target, view!.id, options)
+  return view!.id
+}
+
 /** Takes every cut of a polish as it was sent, without an AI. */
 async function polishAll({ target, stageOf }: Walker, name: string) {
   const stage = await stageOf(name)
@@ -128,6 +137,30 @@ async function polishAll({ target, stageOf }: Walker, name: string) {
   const { polish } = await prepareMotionRun({ target: { ...target, stageId: stage.stageId }, task: { kind: 'stage', polish: { cuts } }, seenDraftHash: seen,
     worker: { type: 'cli', choice: { tool: 'codex', model: null, account: null, effort: null } } }, options)
   await savePolish(stage, recordPolish(await readPolish(stage), polish!, cuts, polish!.raw, polish!.shaded, 'codex'))
+}
+
+/** Paints every cut of a posed motion as the 기준 그림 itself, moved a cell so its picture is a new one. */
+async function drawAll({ target, stageOf }: Walker, name: string) {
+  const stage = await stageOf(name)
+  const prepared = await prepareMotionRun({ target: { ...target, stageId: stage.stageId }, task: { kind: 'stage' }, seenDraftHash: null,
+    worker: { type: 'cli', choice: { tool: 'codex', model: null, account: null, effort: null } } }, options)
+  const folder = await mkdtemp(join(tmpdir(), 'aixel-rewalk-'))
+  await prepareMotionCli(prepared, folder)
+  await mkdir(join(folder, 'out'), { recursive: true })
+  const base = decodePng(await readFile(join(folder, 'base.png')))
+  const moved = blankImage(base.width, base.height)
+  paste(moved, base, 1, 0)
+  const { cuts } = await readJson(join(folder, 'job.json')) as { cuts: { number: number }[] }
+  for (const { number } of cuts) await writeFile(join(folder, 'out', `cut-${number}.png`), encodePng(moved))
+  await acceptMotion(prepared, (await completeMotionCli(prepared, folder, '', () => {}, undefined, 'rewalk'))!, 'rewalk')
+}
+
+async function confirmDrawn({ target, stageOf }: Walker, name: string) {
+  const stage = await stageOf(name)
+  const at = { ...target, stageId: stage.stageId }
+  await recordMotionReview(stage, (await openMotion(at)).draftHash!, (await readMotion(stage)).source, 'claude', '자연스럽습니다.', [])
+  const view = await openMotion(at)
+  await confirmMotion(at, view.draftHash!, view.canConfirmWithIssues, '시험')
 }
 
 async function confirmPictures(w: Walker, dirs: Direction[] = ['s', 'e']) {
@@ -163,90 +196,66 @@ describe.skipIf(!pythonPath)('이미 만든 걷기를 새 걷기로 다시 만�
     expect((await w.summary()).rewalk).toEqual({})
 
     const again = await w.pose({ type: 'rewalk', name: '걷기' })
-    const done = await w.pose({ type: 'confirm', id: again.view!.id, hash: again.view!.hash })
-    expect(done.directions.filter(d => d.registered).map(d => d.dir)).toEqual(['s', 'e'])
+    const done = await w.pose({ type: 'draw', id: again.view!.id, hash: again.view!.hash })
+    expect(done.directions.filter(d => d.redrawn).map(d => d.dir)).toEqual(['s', 'e'])
     expect(done.directions.filter(d => d.kept).map(d => d.dir)).toEqual(['n'])
-    expect(await w.files('걷기-n')).toEqual(back)
-    expect((await w.reopen()).meta.motions).toEqual(old.meta)
-    expect((await readMotion(stage)).model).toMatchObject({ motionId: again.view!.id, newWalk: true })
-    expect((await w.summary()).rewalk).toBeUndefined()
-    expect((await w.summary()).poseId).toBe(again.view!.id)
-    // 새 그림을 확정하기 전에는 지금 걷기가 나간다.
+    // 옛 걷기의 단계는 그대로 남고, 새 그림을 확정하기 전에는 그것이 나간다.
+    expect((await w.stageOf('걷기')).stageId).not.toBe(stage.stageId)
+    expect(await readMotion(stage)).toEqual(old.settings)
+    expect((await w.summary()).replaces).toBe(stage.stageId)
+    expect(await w.bundle()).toEqual(before)
+    for (const name of ['걷기', '걷기-e']) await drawAll(w, name)
     expect(await w.bundle()).toEqual(before)
 
-    await stage.undo()
-    expect(await readMotion(stage)).toEqual(old.settings)
+    // 새 초안을 버리면 옛 걷기가 돌아온다.
+    await discardMotionDraft({ ...w.target, stageId: (await w.stageOf('걷기')).stageId }, async () => undefined)
+    expect((await w.reopen()).meta.motions).toEqual(old.meta)
     expect((await stage.readDraft()).document).toEqual(old.draft)
-    expect((await w.summary()).rewalk).toEqual({ poseId: again.view!.id })
-    // 한 방향만 되돌린 뒤 다시 확정해도 이어진다.
-    const reopened = await w.pose({ type: 'open', id: again.view!.id })
-    await w.pose({ type: 'confirm', id: reopened.view!.id, hash: reopened.view!.hash })
+    expect(await w.bundle()).toEqual(before)
 
-    for (const name of ['걷기', '걷기-e']) await polishAll(w, name)
-    await confirmPictures(w)
-    expect(await stage.listVersions()).toEqual([1, 2])
-    expect((await stage.readVersion(1)).document).toEqual(old.draft)
+    const reopened = await w.pose({ type: 'open', id: again.view!.id })
+    await w.pose({ type: 'draw', id: reopened.view!.id, hash: reopened.view!.hash })
+    for (const name of ['걷기', '걷기-e']) await drawAll(w, name)
+    // 한 방향만 확정하면 다른 방향은 옛 걷기가 나간다.
+    await confirmDrawn(w, '걷기')
+    expect((await w.summary('걷기-e')).replaces).toBeTruthy()
+    await confirmDrawn(w, '걷기-e')
+    expect((await w.summary()).replaces).toBeUndefined()
     const after = await w.bundle()
-    expect(after.motion).toEqual(before.motion)
     expect(after.sheet.equals(before.sheet)).toBe(false)
     // 뒷모습은 초안, 설정, 판, 묶음의 그림까지 그대로다.
     expect(await w.files('걷기-n')).toEqual(back)
     expect(after.back).toEqual(before.back)
   }, 600_000)
 
-  it('자세에서 만든 옛 걷기: 다듬은 그림과 손질이 남고 다시 다듬을 수 있다', async () => {
+  it('부위로 만든 옛 동작: 다듬던 것은 이어지고, 자세로 만들면 새 단계에 그리며 다듬은 그림은 남는다', async () => {
     const w = await walker('top-down', ['e', 'n'])
-    const first = await w.pose({ type: 'create', name: '걷기', request: '', template: 'humanoid-walk' })
-    const look = join((await w.reopen()).dir, 'motion-look.json')
-    const saved = await readJson(look) as { copies: object[] }
-    const { frontWalk: _f, sideWalk: _s, ...plain } = saved.copies[0] as Record<string, unknown>
-    await writeJsonAtomic(look, { ...saved, copies: [plain] })
-    const opened = await w.pose({ type: 'open', id: first.view!.id })
-    await w.pose({ type: 'confirm', id: opened.view!.id, hash: opened.view!.hash })
+    const first = await partsWalk(w)
     for (const name of ['걷기', '걷기-e', '걷기-n']) await polishAll(w, name)
     await confirmPictures(w, ['s', 'e', 'n'])
-    const back = await w.files('걷기-n')
     const stage = await w.stageOf('걷기')
-    const layers = (await stage.readDraft()).document.layers
-    const index = layers.findIndex(l => l.kind === 'pixel' && l.cels.c1)
-    const layer = layers[index]
-    if (layer.kind !== 'pixel') throw new Error('그림 층이 없습니다.')
-    await stage.saveEdit({ author: 'human', reason: '손질', baseHash: (await openMotion({ ...w.target, stageId: stage.stageId })).draftHash!,
-      changes: [{ type: 'value', path: ['layers', index, 'cels', 'c1', 'x'], before: layer.cels.c1.x, after: layer.cels.c1.x + 1 }] })
-    const old = { draft: (await stage.readDraft()).document, polish: await readPolish(stage), settings: await readMotion(stage) }
-    const before = await w.bundle()
+    expect(await w.summary()).toMatchObject({ poseId: first, turned: true, poseFirst: true })
+    const [files, side, before] = [await w.files('걷기'), await w.files('걷기-e'), await w.bundle()]
+    await expect(w.pose({ type: 'draw', id: first, hash: (await w.pose({ type: 'open', id: first })).view!.hash })).rejects.toThrow('부위로 만든 동작')
 
-    const made = await w.pose({ type: 'rewalk', name: '걷기' })
-    await w.pose({ type: 'confirm', id: made.view!.id, hash: made.view!.hash })
-    const view = await openMotion({ ...w.target, stageId: stage.stageId })
-    expect(view.polish!.frames.every(f => !f.received && !f.hand)).toBe(true)
+    const made = await w.pose({ type: 'migrate', name: '걷기' })
+    expect(made.view!.id).not.toBe(first)
+    expect((await w.pose({ type: 'migrate', name: '걷기' })).view!.id).toBe(made.view!.id)
+    expect(made.directions.filter(d => d.kept).map(d => d.dir)).toEqual(['e', 'n'])
+    await w.pose({ type: 'draw', id: made.view!.id, hash: made.view!.hash })
     expect(await w.bundle()).toEqual(before)
-    await stage.undo()
-    expect({ draft: (await stage.readDraft()).document, polish: await readPolish(stage), settings: await readMotion(stage) }).toEqual(old)
-    await stage.redo()
-
-    for (const name of ['걷기', '걷기-e']) await polishAll(w, name)
-    await confirmPictures(w)
-    expect((await w.bundle()).motion).toEqual(before.motion)
-    expect((await w.bundle()).back).toEqual(before.back)
-    expect(await w.files('걷기-n')).toEqual(back)
-    // 새 걷기를 다시 고쳐 확정해도 새 모습이 남는다.
-    const now = await w.pose({ type: 'open', id: made.view!.id })
-    const doc = now.view!.document as MotionDoc
-    const pose = { ...doc.keys.c2.pose, 'arm_l_up.raise': 35 }
-    const edited = await actLibraryDoc(w.lib, 'motion', now.view!.id, { type: 'edit', hash: now.view!.hash, reason: '팔', document: { ...doc, keys: { ...doc.keys, c2: { ...doc.keys.c2, pose } } } })
-    await w.pose({ type: 'confirm', id: now.view!.id, hash: edited.hash })
-    expect((await readMotion(stage)).model).toMatchObject({ version: 2, newWalk: true })
-    expect(await w.files('걷기-n')).toEqual(back)
-    // 남긴 뒷모습은 전 사본에서 따로 고칠 수 있고, 새 걷기는 그대로다.
-    const front = await w.files('걷기')
-    const kept = await w.pose({ type: 'open', id: first.view!.id })
-    expect(kept.directions.filter(d => d.kept).map(d => d.dir)).toEqual(['s', 'e'])
-    const was = kept.view!.document as MotionDoc
-    const turned = await actLibraryDoc(w.lib, 'motion', first.view!.id, { type: 'edit', hash: kept.view!.hash, reason: '팔', document: { ...was, keys: { ...was.keys, c2: { ...was.keys.c2, pose } } } })
-    await w.pose({ type: 'confirm', id: first.view!.id, hash: turned.hash })
-    expect((await readMotion(await w.stageOf('걷기-n'))).model).toMatchObject({ motionId: first.view!.id, version: 2 })
-    expect(await w.files('걷기')).toEqual(front)
+    await drawAll(w, '걷기')
+    await confirmDrawn(w, '걷기')
+    const after = await w.bundle()
+    expect(after.sheet.equals(before.sheet)).toBe(false)
+    expect(after.back).toEqual(before.back)
+    expect(await w.files('걷기-e')).toEqual(side)
+    const now = await w.files('걷기')
+    expect(now).not.toEqual(files)
+    expect((await stage.listVersions())).toEqual([1])
+    // 남긴 옆모습과 뒷모습은 전 사본에서 따로 고칠 수 있고, 새 걷기는 그대로다.
+    const kept = await w.pose({ type: 'open', id: first })
+    expect(kept.directions.filter(d => d.kept).map(d => d.dir)).toEqual(['s'])
   }, 600_000)
 
   it('손으로 고친 자세가 있으면 미리 알 수 있고, 시간만 고친 것은 이어 받는다', async () => {
@@ -261,8 +270,7 @@ describe.skipIf(!pythonPath)('이미 만든 걷기를 새 걷기로 다시 만�
 
   it('새 걷기, 다른 동작, 쿼터뷰에는 없다', async () => {
     const fresh = await walker()
-    const { view } = await fresh.pose({ type: 'create', name: '걷기', request: '', template: 'humanoid-walk' })
-    await fresh.pose({ type: 'confirm', id: view!.id, hash: view!.hash })
+    await partsWalk(fresh)
     expect((await fresh.summary()).rewalk).toBeUndefined()
     await expect(fresh.pose({ type: 'rewalk', name: '걷기' })).rejects.toThrow('새 걷기로 다시 만들 수 없는 동작입니다.')
     const run = await walker()

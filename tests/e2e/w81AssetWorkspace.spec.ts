@@ -41,11 +41,11 @@ import { EDITOR_IPC } from '../../src/shared/api'
 import { pauseIpc } from './taskFixture'
 import { onboarding } from './w74LnFixture'
 import { tallCopy } from './w81AssetFixture'
-import { poseAndDraw, makeFromModel } from './stageScreen'
+import { poseAndDraw, makeFromParts } from './stageScreen'
 import { mannequinLayer } from '../../src/core/methods/pixel/mannequin'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { quarterBiped } from '../fixtures/quarterBiped'
-import { openSheetSource, currentStage, expectMotion, expectNewMotion, openStage as openTab } from './w82Tabs'
+import { currentStage, expectMotion, expectNewMotion, openStage as openTab } from './w82Tabs'
 import { requirePrereqs } from './prereqs'
 import { pauseClock } from './pausedClock'
 
@@ -798,7 +798,7 @@ test('W81 F2: 동작 0개 → 자세만 보내기 → 첫 걷기 6컷 → 칠하
       await page.getByRole('button', { name: '톨', exact: true }).first().click()
       // 1. No motion: the first motion is the one next action.
       await expectNewMotion(page)
-      await expect(next).toHaveText(/ 만들기 · AI$/)
+      await expect(next).toHaveText('자세 만들기')
       await expect(page.locator('.ws-crumb-menu').first()).toContainText('동작 없음')
       await expect(page.locator('.ws-next')).toHaveCount(1)
       // W82: 만들 동작과 방향은 경로 메뉴에서 고르고, 고른 이름이 경로에 보인다.
@@ -815,7 +815,7 @@ test('W81 F2: 동작 0개 → 자세만 보내기 → 첫 걷기 6컷 → 칠하
       await shot(page, '1-first-motion')
 
       // 자세만 보내기는 곁 칸 없이 지도에서 그림 칸만큼 넓게 열린다.
-      const wide = await box(page, '.ws-canvas-area')
+      const wide = await box(page, '.ws-canvas')
       const previous = (await currentStage(page).textContent()) ?? '새 동작'
       const sendTab = page.locator('.ws-map [data-tab="send"]')
       await sendTab.focus()
@@ -835,10 +835,9 @@ test('W81 F2: 동작 0개 → 자세만 보내기 → 첫 걷기 6컷 → 칠하
       expect(Object.keys((await bundle()).motions)).toEqual(['기준그림'])
       await openTab(page, previous)
       await expect(send).toHaveCount(0)
-      expect(await box(page, '.ws-canvas-area')).toEqual(wide)
+      expect(await box(page, '.ws-canvas')).toEqual(wide)
 
       // 2. 걷기 만들기: 자세를 정하면 가짜 Codex가 여섯 컷을 그린다.
-      await leaveSheetSource(page)
       await poseAndDraw(page, '걷기')
       await expect(page.locator('.wt-cut')).toHaveCount(6, { timeout: 300_000 })
       await expect(page.locator('.ws-crumb-menu').first()).toContainText('걷기')
@@ -936,11 +935,8 @@ test('W81 F2: 동작 0개 → 자세만 보내기 → 첫 걷기 6컷 → 칠하
       expect(version.document.frames).toHaveLength(6)
       expect(sent.motions['걷기'].cutIds).toEqual(version.document.frames.map(({ id }) => id))
 
-      // 다시 연 앱에서도 시트 방식의 몸 확정 조건을 검사한다.
-      await page.locator('.ws-map [data-tab="new"]').click()
-      await openSheetSource(page)
-      // 리뷰 1: a pose edit is read again: confirming waits for the pose task's own steps and 새 동작 is held; undoing it
-      // brings the confirmed pose back.
+      // 리뷰 1: a pose edit is read again: confirming waits for the pose task's own steps; undoing it brings the
+      // confirmed pose back.
       await openTab(page, /^부위$/)
       await expect(currentStage(page)).toHaveText('부위')
       await expect(next).toHaveText('걷기 열기')
@@ -951,10 +947,6 @@ test('W81 F2: 동작 0개 → 자세만 보내기 → 첫 걷기 6컷 → 칠하
       await page.getByRole('button', { name: '앞으로', exact: true }).click()
       // W81 joint: the 관절 and 부위 are worked out here, by the person's press (a 부위 edit is not cut away by itself).
       await expect(next).toHaveText('관절과 부위 계산', { timeout: 15_000 })
-      await page.locator('.ws-map [data-tab="new"]').click()
-      await expect(currentStage(page)).toHaveText('관절')
-      await expect(page.locator('.ws-todo')).toContainText('모형을 확정하면 열림')
-      await expect(page.locator('.ws-todo')).not.toContainText('모형을 확정하면 열림')
       await page.getByRole('button', { name: /^되돌리기/ }).last().click()
       await expect(next).toHaveText('부위로', { timeout: 15_000 })
       await next.click()
@@ -1095,10 +1087,6 @@ test('W81 F2b: 검사 목록 · 자동 정리 · 고른 컷만 다시 요청 · 
         await openTab(page, name)
       }
       await page.getByRole('button', { name: '톨', exact: true }).first().click()
-      await openSheetSource(page)
-      await expect(next).toHaveText(/ 만들기 · AI$/)
-
-      await leaveSheetSource(page)
       await poseAndDraw(page, '걷기')
       await expect(page.locator('.wt-cut')).toHaveCount(6, { timeout: 300_000 })
 
@@ -1276,12 +1264,6 @@ async function fakeModelFit(libraryRoot: string, model: StageStore<PixelDocument
 /** The layer a motion's cuts are painted on. */
 const paintedLayer = (doc: PixelDocument) => doc.layers.find((layer) => layer.kind === 'pixel' && layer.visible) as Extract<PixelDocument['layers'][number], { kind: 'pixel' }> | undefined
 
-/** Back from 「부위를 돌려 만들기」 to the poses a new motion starts with. */
-async function leaveSheetSource(page: Page): Promise<void> {
-  await page.locator('.ws-crumb-menu').first().click()
-  await page.getByRole('menu', { name: '동작' }).getByRole('menuitem', { name: '자세로 만들기', exact: true }).click()
-}
-
 async function requestModelFit(page: Page, words?: string) {
   await page.getByRole('group', { name: '만드는 방법' })
     .getByRole('button', { name: 'AI로 모형 맞추기 · AI', exact: true }).click()
@@ -1330,12 +1312,8 @@ test('W81 joint: 마네킹 · AI 모형 맞추기 받기 · 관절 끌기 · 다
         await openTab(page, name)
       }
       await page.getByRole('button', { name: '톨', exact: true }).first().click()
-      // A walk built on the 관절 and 부위 confirmed now.
-      await openSheetSource(page)
-      await expect(next).toHaveText(/ 만들기 · AI$/)
-      await makeFromModel(page)
-      // W87: 새 동작 자리 시간표에도 원본 컷이 있어, 동작이 열려 이름 칸이 사라지기를 먼저 기다린다.
-      await expect(page.getByRole('textbox', { name: '만들 동작 이름' })).toHaveCount(0, { timeout: 300_000 })
+      // A walk built on the 관절 and 부위 confirmed now, as the app did before W166.
+      await makeFromParts(page, { root: fixture.library.root, assetId })
       await expect(page.locator('.wt-cut')).toHaveCount(6, { timeout: 300_000 })
 
       await menu(/^모형$/)
@@ -1749,7 +1727,7 @@ test('W82 동작: 부분 작업본의 3번 컷만 재요청하고 다시 열어 
   }
 })
 
-test('W82 동작: 뒤늦게 확정한 방향에서 기존 걷기를 이어 만들고 여섯 컷을 연다', async () => {
+test('W82 동작: 뒤늦게 확정한 방향은 부위로 만든 걷기를 그대로 두고 자세부터 정한다', async () => {
   test.setTimeout(300_000)
   const { fixture, open } = await tallCopy('W82 방향 이어 만들기')
   try {
@@ -1764,13 +1742,9 @@ test('W82 동작: 뒤늦게 확정한 방향에서 기존 걷기를 이어 만�
     let before: NonNullable<Awaited<ReturnType<typeof walkJob>>>
     let baseHash: string
     await open(async (page) => {
-      const next = page.locator('.ws-next')
       await page.getByRole('button', { name: '쿼터 두발', exact: true }).click()
       await task(page, /^새 동작 만들기/)
-      await openSheetSource(page)
-      await page.getByRole('button', { name: '✓자동 정리' }).click()
-      await expect(next).toHaveText(/ 만들기 · AI$/)
-      await makeFromModel(page)
+      await makeFromParts(page, target, { skipCutCleanup: true })
       await expectMotion(page, '걷기', 120_000)
       // 부위로 지은 컷은 그 자세의 뼈대를 그림 위에 겹쳐 본다.
       await page.getByRole('button', { name: '몸 틀 · 숨김' }).click()
@@ -1785,7 +1759,6 @@ test('W82 동작: 뒤늦게 확정한 방향에서 기존 걷기를 이어 만�
     await addLateDirections()
     await confirmNe()
     await open(async (page) => {
-      const next = page.locator('.ws-next')
       const dirs = page.locator('.ws-crumb-menu').nth(1)
       await page.getByRole('button', { name: '쿼터 두발', exact: true }).click()
       const motions = page.getByRole('button', { name: '동작', exact: true }).first()
@@ -1795,30 +1768,12 @@ test('W82 동작: 뒤늦게 확정한 방향에서 기존 걷기를 이어 만�
       await expectMotion(page, '걷기')
       await dirs.click()
       const menu = page.getByRole('menu', { name: '방향' })
-      await expect(menu.getByRole('menuitemcheckbox', { name: '왼쪽 위', exact: true })).toBeDisabled()
-      await menu.getByRole('menuitemcheckbox', { name: '오른쪽 위 이어서 만들기', exact: true }).click()
-      await expectNewMotion(page)
-      await expect(page.locator('.ws-crumb-menu').first()).toContainText('걷기')
-      await expect(dirs).toContainText('오른쪽 위')
-      await expect(page.locator('.ws-state')).toContainText('남은 방향')
-      await expect(next).toHaveText('걷기 이어서 만들기 · AI')
-      await next.click()
-
-      await expectMotion(page, '걷기', 120_000)
-      await expect(dirs).toContainText('오른쪽 위')
-      await expect(page.locator('.wt-cut')).toHaveCount(6)
+      await menu.getByRole('menuitemcheckbox', { name: '오른쪽 위 자세 정하기', exact: true }).click()
+      await expect(page.locator('.motion-pose')).toContainText('걷기 / 자세')
       const job = (await walkJob(page))!
-      expect(job.motion).toEqual(before.motion)
-      expect(job.skipCutCleanup).toBe(true)
-      expect(job.steps?.find(({ dir }) => dir === 'ne')?.state).toBe('built')
-      expect(job.later).toContain('nw')
+      expect(job.stages).toEqual(before.stages)
       const base = new StageStore<PixelDocument>(await openAsset(fixture.library, assetId), before.stages[0].stageId)
       expect(documentHash((await base.readDraft()).document)).toBe(baseHash)
-      const turned = job.stages.find(({ dir }) => dir === 'ne')!
-      const stage = new StageStore<PixelDocument>(base.asset, turned.stageId)
-      const draft = await stage.readDraft()
-      expect(draft.origin?.inputs[0]?.stageId).toBe('08-parts-ne')
-      expect(draft.document.frames).toHaveLength(6)
     })
   } finally {
     await fixture.dispose()

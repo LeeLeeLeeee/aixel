@@ -10,6 +10,7 @@ import { openAsset } from '../../src/core/asset'
 import { DIRECTION_WORDS } from '../../src/shared/rig'
 import { readCharacterSpec, writeCharacterSpec } from '../../src/core/stages/character'
 import { oldPlan, planCuts } from '../fixtures/oldPlan'
+import { registerPose } from './stageScreen'
 import { openStage } from './w82Tabs'
 import { tallCopy } from './w81AssetFixture'
 import { requirePrereqs } from './prereqs'
@@ -40,15 +41,14 @@ for (const camera of ['side', 'top-down', 'quarter'] as const) {
         await expect(chips.last()).toContainText('뒤집기')
         await expect(screen.locator('.mp-dot').first()).toBeVisible()
         await expect(screen.locator('.mp-images img').first()).toBeVisible({ timeout: 30000 })
-        await screen.getByRole('button', { name: '부위로 만들기' }).click()
         await screen.getByText('▶ 원래 속도').click()
-        await expect(screen.locator('.primary')).toBeEnabled()
+        await expect(screen.getByRole('button', { name: /^자세 정하고 그리기/ })).toBeEnabled()
         expect((await openAsset(fixture.library, assetId)).meta.motions).toEqual({})
         await expect(screen.getByText('■ 멈춤')).toBeVisible()
         if (camera !== 'side') return
         test.slow()
-        await screen.locator('.primary').click()
-        await expect(screen.getByRole('status')).toContainText('자세 정함', { timeout: 30000 })
+        // 부위로 등록한 옛 동작은 자세를 고쳐 다시 확정하고 다듬는다.
+        await registerPose(page, { root: fixture.library.root, assetId }, '걷기')
         const current = await openAsset(fixture.library, assetId)
         expect(current.meta.motions['걷기']).toBeTruthy()
         const stage = new StageStore<PixelDocument>(current, 'motion-' + current.meta.motions['걷기'])
@@ -208,21 +208,12 @@ test('B7c · 가짜 자세 잡기의 실패는 버리고 성공은 한 번에 �
   }
 })
 
-test('B7c · 시트에서 자세로 돌아가 더 보기로 사본을 열고 자세로 복귀한다', async () => {
+test('B7c · 더 보기로 사본을 열고 자세로 복귀한다', async () => {
   const { fixture, assetId, open } = await tallCopy('B7c 더 보기')
   try {
     await open(async page => {
       await page.getByRole('button', { name: '톨', exact: true }).first().click()
       const next = page.locator('.ws-next')
-      const mode = async (name: string) => {
-        await page.locator('.ws-crumb-menu').first().click()
-        await page.getByRole('menuitem', { name, exact: true }).click()
-      }
-      await expect(next).toHaveText('자세 만들기')
-      await mode('부위를 돌려 만들기(예전 방식)')
-      await expect(next).toHaveText(/ 만들기 · AI$/)
-      await expect(page.getByRole('button', { name: '이 컷만 시험' })).toBeVisible()
-      await mode('자세로 만들기')
       await expect(next).toHaveText('자세 만들기')
       await page.getByTitle('동작 편집기에서 열기', { exact: true }).click()
       await expect(page.getByRole('button', { name: '판 확정', exact: true })).toBeDisabled()
@@ -278,10 +269,9 @@ test('B7c · 계획 동작의 이름, 컷, 시간, 디딤발을 가져오고 원
         id: c.cutId, label: c.poseText, ms: c.durationMs, air: false, support: [c.supportFoot === 'left' ? 'foot_l' : 'foot_r']
       })))
       expect((await openAsset(fixture.library, assetId)).meta.motions).toEqual(asset.meta.motions)
-      await screen.getByRole('button', { name: '부위로 만들기' }).click()
       await screen.getByText('▶ 원래 속도').click()
-      await screen.locator('.primary').click()
-      await expect(screen.getByRole('status')).toContainText('자세 정함', { timeout: 30000 })
+      await screen.getByRole('button', { name: /^자세 정하고 그리기/ }).click()
+      await expect(page.locator('.motion-compare')).toBeVisible({ timeout: 60_000 })
       expect((await openAsset(fixture.library, assetId)).meta.motions['걷기']).not.toBe(asset.meta.motions['걷기'])
       expect(await readMotion(old)).toEqual(before)
     })
@@ -303,13 +293,15 @@ test('확정한 자세의 바뀐 컷을 다듬기를 다시 열 때 바로 표�
       const confirm = pose.locator('header .primary')
       const values = pose.locator('nav details')
       await expect(pose.locator('.mp-images img').first()).toBeVisible({ timeout: 30_000 })
+      // 부위로 등록한 옛 동작만 자세를 고친 뒤 다듬기로 돌아간다.
+      await registerPose(page, { root: fixture.library.root, assetId }, '걷기')
+      await expect(pose.locator('.mp-images img').first()).toBeVisible({ timeout: 30_000 })
       if (await values.getAttribute('open') === null) await values.locator('summary').click()
       for (const [label, value] of Object.entries({ 보폭: '1.1', 빠르기: '800', '몸 오르내림': '1', '팔 흔들기': '40' })) {
         await values.locator('label', { hasText: label }).locator('input').fill(value)
       }
       await values.getByRole('button', { name: '값으로 다시 만들기' }).click()
       await values.locator('summary').click()
-      await pose.getByRole('button', { name: '부위로 만들기' }).click()
       await pose.getByRole('button', { name: '방향 나란히' }).click()
       await pose.getByText('▶ 원래 속도').click()
       await confirm.click()

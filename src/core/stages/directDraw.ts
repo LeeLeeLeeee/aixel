@@ -31,6 +31,9 @@ const HEAD_ROWS = 2
 /** How far (%) a head may be off the 기준 그림's. Under this match the head is hidden too much to be measured. */
 const HEAD_SIZE = 8
 const HEAD_MATCH = 0.6
+/** A motion that hardly moves (대기) keeps this share of the body above the floor as it is, and most of the rest. */
+const STILL_FEET = 0.12
+const STILL_CHANGED = 0.35
 
 export interface DirectJob {
   /** An empty canvas for a first picture, which is painted from `design`. */
@@ -43,8 +46,16 @@ export interface DirectJob {
   /** How many times the game's size the pose pictures are. */
   poseZoom: number
   repeat?: boolean
+  /** A motion that hardly moves: every cut is `picture` (null: the first cut drawn) but for the cells that breathe. */
+  still?: { picture: Rgba | null }
   /** `number`: the cut's place among the ones sent, which names its files. */
   cuts: { cutId: string; number: number; area: CutArea; pose?: Rgba }[]
+}
+
+/** The first row of the feet, which no cut of a still motion moves. */
+export function feetRow(base: Rgba): number {
+  const box = opaqueBox(base)
+  return box ? box.bottom + 1 - Math.round((box.bottom - box.top + 1) * STILL_FEET) : base.height
 }
 
 const hex = (color: string): string => color.toLowerCase().slice(0, 7)
@@ -56,10 +67,12 @@ export async function writeDirectJob(folder: string, job: DirectJob): Promise<{ 
   const edges = ({ left, top, right, bottom }: Edges): number[] => [left, top, right, bottom]
   await writeJsonAtomic(join(folder, 'job.json'), {
     width: base.width, height: base.height, palette: palette && palette.map(hex), head: job.head && edges(job.head), poseZoom: job.poseZoom, repeat: job.repeat,
+    ...(job.still && { still: { picture: !!job.still.picture, feet: feetRow(base), most: STILL_CHANGED } }),
     cuts: job.cuts.map(({ number, area }) => ({ number, limit: edges(area.limit), headTop: area.headTop }))
   })
   if (palette) await writeJsonAtomic(join(folder, 'palette.json'), palette.map(hex))
   for (const { number, pose } of job.cuts) if (pose) await writeFile(join(folder, `pose-${number}.png`), encodePng(pose))
+  if (job.still?.picture) await writeFile(join(folder, 'still.png'), encodePng(job.still.picture))
   if (!design) return writeBase(folder, base)
   await writeFile(join(folder, 'design.png'), design)
   return null
@@ -215,6 +228,7 @@ export async function measureDirect(folder: string, job: DirectJob, python: { pa
     ] }
   }))
   const drawn = cuts.filter(({ png }) => png)
+  if (job.still && drawn.length) measureStill(job, drawn)
   if (!job.head || !drawn.length) return cuts
   const child = promisify(execFile)(python.path, ['-B', join(python.root, 'python/head_size.py')], { maxBuffer: 1 << 24 })
   const { left, top, right, bottom } = job.head
@@ -233,6 +247,33 @@ export async function measureDirect(folder: string, job: DirectJob, python: { pa
     if (Math.abs(rows) > HEAD_ROWS) cut.wrong.push(`머리끝이 ${Math.abs(rows)}줄 ${rows < 0 ? '높음' : '낮음'}`)
   })
   return cuts
+}
+
+/** Where the cuts of a motion that hardly moves are not the still picture: cells drawn again a little off tremble. */
+function measureStill({ base, head, still }: DirectJob, cuts: DirectCut[]): void {
+  const same = still!.picture ?? decodePng(cuts[0].png!)
+  const feet = feetRow(base)
+  let body = 0
+  for (let i = 3; i < same.data.length; i += 4) if (same.data[i]) body++
+  for (const cut of cuts) {
+    const image = decodePng(cut.png!)
+    let [all, inHead, inFeet, top, bottom] = [0, 0, 0, base.height, 0]
+    for (let y = 0; y < base.height; y++) for (let x = 0; x < base.width; x++) {
+      if (pixelAt(image, x, y) === pixelAt(same, x, y)) continue
+      all++
+      top = Math.min(top, y)
+      bottom = y
+      // The chin's rows breathe with the shoulders.
+      if (head && x >= head.left && x < head.right && y >= head.top && y < head.bottom - 2) inHead++
+      if (y >= feet) inFeet++
+    }
+    if (!all) continue
+    const share = all / Math.max(1, body)
+    cut.notes.push(`바뀐 칸 ${all}개 · ${top}~${bottom}줄`)
+    if (inFeet) cut.wrong.push(`발이 ${inFeet}칸 바뀜(${feet}줄 아래는 모든 컷이 같아야 함)`)
+    if (inHead) cut.wrong.push(`머리와 얼굴이 ${inHead}칸 바뀜(모든 컷이 같아야 함)`)
+    if (share > STILL_CHANGED) cut.wrong.push(`몸의 ${Math.round(share * 100)}%가 바뀜(숨 쉬는 곳만 다시 칠해야 함)`)
+  }
 }
 
 const handList = z.record(z.string(), z.array(z.tuple([z.number(), z.number()])).max(2))

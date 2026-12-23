@@ -12,7 +12,6 @@ import { decodePng, pixelAt } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { carryHandPaint, handPaint, writeHandCarry } from '../../src/core/stages/handCarry'
 import { rebaseAnyMotion } from '../../src/core/stages/modelMotion'
-import { startPick } from '../../src/core/stages/motionPick'
 import { acceptMotion, prepareMotionRun, runHoldMotion } from '../../src/core/stages/motionRuns'
 import { chooseHandConflicts, findMotions, oldBaseMotions, openMotion } from '../../src/core/stages/motions'
 import { basisOf, defaultValues, templateById, templateMotion } from '../../src/shared/motionTemplates'
@@ -20,6 +19,7 @@ import { MOTION_REVIEW_CHECK, TEMPLATE_BUILD } from '../../src/shared/motions'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
 import { quarterBiped } from '../fixtures/quarterBiped'
 import { requirePrereqs } from '../testPrereqs'
+import { seedPartsPick } from '../fixtures/partsPick'
 
 requirePrereqs('python')
 
@@ -43,7 +43,7 @@ describe.skipIf(!pythonPath)('W60m 새 기준으로 다시 지어도 손질한 �
     lib = await openLibrary(lib.root)
     const template = templateById('humanoid-walk')!
     walkDoc = templateMotion(template, defaultValues(template), basisOf(made.fit))
-    await startPick({ root: lib.root, assetId }, { name: '걷기', motion: { kind: 'template', doc: walkDoc } }, options)
+    await seedPartsPick({ root: lib.root, assetId }, { name: '걷기', motion: { kind: 'template', doc: walkDoc } }, options)
   }, 600_000)
   afterAll(async () => { if (temp) await rm(temp, { recursive: true, force: true }) })
 
@@ -200,7 +200,7 @@ describe.skipIf(!pythonPath)('W60m 새 기준으로 다시 지어도 손질한 �
 
   it('같은 값의 기본 동작을 다시 지으면 내 동작 사본을 만들지 않고 있던 것을 가리킨다 (하 2)', async () => {
     const first = (await findMotions(await openAsset(lib, assetId))).find(({ settings }) => settings.request.name === '걷기')!.settings.model!
-    const { job } = await startPick(target(), { name: '걷기 둘', motion: { kind: 'template', doc: walkDoc } }, options)
+    const job = await seedPartsPick(target(), { name: '걷기 둘', motion: { kind: 'template', doc: walkDoc } }, options)
     expect(job.motion).toMatchObject({ id: first.motionId, version: first.version })
   }, 600_000)
 })

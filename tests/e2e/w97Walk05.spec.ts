@@ -14,7 +14,7 @@ import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { RUN_IPC, type RunView } from '../../src/shared/runs'
 import { quarterBiped } from '../fixtures/quarterBiped'
 import { colorsOf, confirmTestFit, seedTouch } from '../fixtures/rigCharacter'
-import { makeFromModel, toStageScreen } from './stageScreen'
+import { makeFromParts, toStageScreen } from './stageScreen'
 import { pauseIpc } from './taskFixture'
 import { button, lnFixture } from './w74LnFixture'
 import { currentStage, expectMotion, expectNewMotion, openStage } from './w82Tabs'
@@ -243,10 +243,8 @@ test('W97 05 관절·부위 고치기와 자세 확정', async () => {
         await button(page, '쿼터 두발').first().click()
         await openStage(page, /^새 동작 만들기/)
         await expectNewMotion(page)
-        await button(page, '✓자동 정리').click()
-        // W99 k4: 기본 버튼은 「계획 요청」. 방향을 이어 만드는 걷기는 아직 예전 방식(동작 메뉴)으로 만든다.
-        await expect(page.locator('.ws-next')).toHaveText(/ 만들기 · AI$/)
-        await makeFromModel(page)
+        // 방향을 이어 만드는 걷기는 W166 전에 부위로 만들던 동작이다.
+        await makeFromParts(page, { root: fixture.library.root, assetId: quarterId }, { skipCutCleanup: true })
         await expectMotion(page, '걷기', 120_000)
       })
 
@@ -271,14 +269,12 @@ test('W97 05 관절·부위 고치기와 자세 확정', async () => {
         const direction = page.locator('.ws-crumb-menu').nth(1)
         await direction.click()
         const menu = page.getByRole('menu', { name: '방향', exact: true })
-        await expect(menu.getByRole('menuitemcheckbox', { name: '왼쪽 위', exact: true })).toHaveAttribute('title', '부위 확정 먼저')
-        const ready = menu.getByRole('menuitemcheckbox', { name: '오른쪽 위 이어서 만들기', exact: true })
+        // 없는 방향은 부위를 돌려 만들지 않고 자세를 정해 그린다.
+        const ready = menu.getByRole('menuitemcheckbox', { name: '오른쪽 위 자세 정하기', exact: true })
         await expect(ready).toBeEnabled()
         await shot(page, '04-동작의-방향')
         await ready.click()
-        await expectNewMotion(page)
-        await expect(direction).toContainText('오른쪽 위')
-        await expect(button(page, '걷기 이어서 만들기 · AI')).toBeEnabled()
+        await expect(page.locator('.motion-pose')).toContainText('걷기 / 자세')
       })
     })
 

@@ -10,7 +10,7 @@ import { cameraFor, partLowest, posedModel, screenBounds } from '../../shared/ma
 import type { MannequinFit } from '../../shared/mannequin'
 import type { MotionDoc } from '../../shared/mannequinMotion'
 import type { AiMotionPlan, AiPlanCut, PlanPose } from '../../shared/motionPlan'
-import { poseDirectionFit, type PoseCopy, type PoseSession } from '../../shared/motionPose'
+import { poseDirectionFit, remadeDirections, type PoseCopy, type PoseSession } from '../../shared/motionPose'
 import { projectMotion } from '../../shared/motionPoseChecks'
 import { partLabel } from '../../shared/partNames'
 import { DIRECTION_WORDS, type Direction } from '../../shared/rig'
@@ -238,7 +238,7 @@ async function nameProblem(asset: AssetHandle, copy: PoseCopy, dir?: Direction):
   if (taken) {
     if (!dir && copy.legacyStage === taken[1]) return null
     const settings = await readMotion(new StageStore<PixelDocument>(asset, motionStageId(taken[1])))
-    if (dir && copy.redraws?.includes(dir) && settings.of === copy.name && needsPose(settings)) return null
+    if (dir && remadeDirections(copy).includes(dir) && settings.of === copy.name && needsPose(settings)) return null
     return settings.aiPlan?.pose?.motionId === copy.id ? null : `같은 이름의 동작이 있습니다: ${name}`
   }
   const base = await latestReference(asset)
@@ -267,7 +267,8 @@ export async function savePoseMotions(target: Omit<StageTarget, 'stageId'>, sess
       const name = nameOf(copy, dir)
       // The motion it takes the place of stays in its own stage.
       const id = asset.meta.motions[name]
-      if (id && (id === copy.legacyStage || needsPose(await readMotion(new StageStore<PixelDocument>(asset, motionStageId(id)))))) asset.meta.motions[name] = randomUUID()
+      const replaces = id && (id === copy.legacyStage || needsPose(await readMotion(new StageStore<PixelDocument>(asset, motionStageId(id))))) ? id : undefined
+      if (replaces) asset.meta.motions[name] = randomUUID()
       const stage = new StageStore<PixelDocument>(asset, motionStageId(motionIdFor(asset.meta, name)))
       const before = await exists(settingsPath(stage)) ? await readMotion(stage) : null
       const old = new Map(before?.aiPlan?.cuts.map((cut) => [cut.cutId, cut]))
@@ -279,6 +280,7 @@ export async function savePoseMotions(target: Omit<StageTarget, 'stageId'>, sess
       const { cuts: _cuts, pose: _pose, ...kept }: Partial<AiMotionPlan> = before?.aiPlan ?? {}
       const settings: MotionSettings = {
         ...before,
+        ...(replaces && { replaces }),
         request: { name, description: dir ? `${copy.request || copy.name} · ${DIRECTION_WORDS[dir]} 방향` : copy.request || copy.name, frameCount: cuts.length, loop: doc.loop },
         ...(dir && { dir, of: copy.name }),
         source: before?.source ?? source,

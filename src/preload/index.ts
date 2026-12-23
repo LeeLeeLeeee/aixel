@@ -316,19 +316,14 @@ const motionsApi: AixelMotionsApi = {
       ipcRenderer.removeListener(channel, handler)
     }
   },
-  pick: (target, request, worker) => ipcRenderer.invoke(MOTIONS_IPC.pick, target, request, worker),
   resumePick: (target, name, worker, replan) => ipcRenderer.invoke(MOTIONS_IPC.resumePick, target, name, worker, replan),
   discardDraft: (target) => ipcRenderer.invoke(MOTIONS_IPC.discardDraft, target),
   readRedoDrafts: (target) => ipcRenderer.invoke(MOTIONS_IPC.readRedoDrafts, target),
   saveRedoDraft: (target, key, draft, base, by) => ipcRenderer.invoke(MOTIONS_IPC.saveRedoDraft, target, key, draft, base, by),
   stopPick: (target, name) => ipcRenderer.invoke(MOTIONS_IPC.stopPick, target, name),
-  tryCut: (target, doc, cut, dir, skipCutCleanup) => ipcRenderer.invoke(MOTIONS_IPC.tryCut, target, doc, cut, dir, skipCutCleanup),
-  keyEdit: (target, doc, defaultId) => ipcRenderer.invoke(MOTIONS_IPC.keyEdit, target, doc, defaultId),
   setGoal: (target, goal) => ipcRenderer.invoke(MOTIONS_IPC.setGoal, target, goal),
   heldArm: (target, arm) => ipcRenderer.invoke(MOTIONS_IPC.heldArm, target, arm),
-  chooseHand: (target, keep) => ipcRenderer.invoke(MOTIONS_IPC.chooseHand, target, keep),
-  rebuildOld: (target, worker) => ipcRenderer.invoke(MOTIONS_IPC.rebuildOld, target, worker),
-  stopRebuild: (target) => ipcRenderer.invoke(MOTIONS_IPC.stopRebuild, target)
+  chooseHand: (target, keep) => ipcRenderer.invoke(MOTIONS_IPC.chooseHand, target, keep)
 }
 
 contextBridge.exposeInMainWorld('aixelMotions', motionsApi)

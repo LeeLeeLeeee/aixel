@@ -70,7 +70,7 @@ FAKE_PLAN='${answer}' exec node "${resolve('tests/fixtures/fake-cli.mjs')}" "$@"
     await expect(pose).toContainText('걷기 / 자세')
     await expect(pose.locator('.mp-images')).toContainText('모형 시트')
     await expect(pose.locator('.mp-images .mp-sheet')).toBeVisible({ timeout: 30_000 })
-    await expect(pose.getByRole('button', { name: '부위로 만들기' })).toBeVisible()
+    await expect(pose.getByRole('button', { name: '부위로 만들기' })).toHaveCount(0)
     await pose.getByText('방향 나란히').click()
     await pose.getByText('▶ 원래 속도').click()
     const draw = pose.getByRole('button', { name: /자세 정하고 그리기/ })

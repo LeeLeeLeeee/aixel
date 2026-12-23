@@ -46,17 +46,16 @@ export function useMotionNext({ root, assetId, runs, list, stageId, onOpen, onFo
   const mine = motionRuns(runs).filter(({ task, worker }) => task.kind !== 'check' || worker.type !== 'app')
   const going = mine.find((run) => !isEnded(run)) ?? null
   const press = list?.pick?.jobs.find(({ running }) => running)
-  const rebuild = list?.oldBase?.rebuild?.progress
-  const last = going || press || rebuild ? null : mine.find((run) => run.state === 'done' && run.decision !== 'discarded') ?? null
+  const last = going || press ? null : mine.find((run) => run.state === 'done' && run.decision !== 'discarded') ?? null
   const [now, setNow] = useState(Date.now())
   const [view, setView] = useState<MotionView | null>(null)
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<string | null>(null)
   useEffect(() => {
-    if (!going || press?.progress || rebuild) return
+    if (!going || press?.progress) return
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
-  }, [going?.runId, !!press?.progress, !!rebuild])
+  }, [going?.runId, !!press?.progress])
   const lastKey = last ? `${last.runId}:${last.decision}` : ''
   const versionKey = list?.motions.map(({ stageId: id, version }) => `${id}:${version}`).join(',') ?? ''
   useEffect(() => {
@@ -68,19 +67,6 @@ export function useMotionNext({ root, assetId, runs, list, stageId, onOpen, onFo
   }, [root, assetId, lastKey, versionKey])
   const nameOf = (id: string): string => list?.motions.find(({ stageId: s }) => s === id)?.name ?? '동작'
 
-  if (rebuild) {
-    return {
-      primary: false,
-      node: <NextAction chip={{ text: '작업 중', tone: 'work' }}
-        title={rebuild.name ? `「${rebuild.name}」 다시 만드는 중` : '옛 기준 동작 다시 만드는 중'}>
-        <p className="hint todo-rebuild-progress"><WorkProgress {...rebuild} total /></p>
-        <button type="button" className="btn" disabled={rebuild.stopping}
-          onClick={() => void window.aixelMotions.stopRebuild({ root, assetId })}>
-          {rebuild.stopping ? '멈추는 중' : '만들기 취소'}
-        </button>
-      </NextAction>
-    }
-  }
   if (press?.progress) return {
     primary: false,
     node: <NextAction chip={{ text: '작업 중', tone: 'work' }} title={`「${press.name}」 만드는 중`}>

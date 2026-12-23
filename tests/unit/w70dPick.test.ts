@@ -1,10 +1,4 @@
-import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { registerBuiltinMethods } from '../../src/core/methods'
-import { numberTried, numberTriedIssues, tryCut } from '../../src/core/stages/motionPick'
-import { basisOf, defaultValues, templateById, templateMotion } from '../../src/shared/motionTemplates'
-import { libraryBaseline } from '../fixtures/libraryBaseline'
-import { quarterBiped } from '../fixtures/quarterBiped'
 import { pickStepWords, startedLine, tryingLine } from '../../src/renderer/stage/pickCards'
 import type { PickInfo } from '../../src/shared/motions'
 import { requirePrereqs } from '../testPrereqs'
@@ -16,53 +10,6 @@ const job = (over: Partial<Job>): Job => ({
   name: '걷기', motion: { id: 'm', version: 1, template: 'humanoid-walk', values: null }, stages: [], later: [], startedAt: '', stop: null,
   steps: [{ stageId: 's', dir: null, label: '기준 방향', state: 'built', text: '지음' }], running: false, ...over
 }) as Job
-
-describe('W70d 25: 「이 컷만 지어 보기」 검사 글은 지어 본 컷 번호로 말한다', () => {
-  it('컷 하나만 지은 문서의 「1번」, 「컷 1」을 고른 컷 번호로 바꾼다', () => {
-    const issues = [
-      { rule: 'height', text: '1번: 키가 계획보다 2칸 작음 (맨 위 18행, 계획 16행). 부위 길이를 자세 그림대로 맞춥니다' },
-      { rule: 'outline', text: '컷 1 · 무기 · 칸 (32, 44) — 외곽선' },
-      { rule: 'joints', text: '1번: 머리가 몸통과 2칸 어긋남 (가로 +0, 세로 +2)' }
-    ]
-    expect(numberTriedIssues(issues, 3).map(({ text }) => text)).toEqual([
-      '3번: 키가 계획보다 2칸 작음 (맨 위 18행, 계획 16행). 부위 길이를 자세 그림대로 맞춥니다',
-      '컷 3 · 무기 · 칸 (32, 44) — 외곽선',
-      '3번: 머리가 몸통과 2칸 어긋남 (가로 +0, 세로 +2)'
-    ])
-  })
-
-  it('글 안의 다른 숫자(칸, 행)는 건드리지 않는다', () => {
-    expect(numberTriedIssues([{ text: '1번: 1번 칸 11행' }], 12)[0].text).toBe('12번: 1번 칸 11행')
-  })
-
-  it('계획 검사에서 막힌 글도 고른 컷 번호로 말한다(리뷰 2)', () => {
-    expect(numberTried('1번: 가장 낮은 칸이 40행 (바닥 50행). 떠 있으면 air: true', 2)).toBe('2번: 가장 낮은 칸이 40행 (바닥 50행). 떠 있으면 air: true')
-  })
-})
-
-// 리뷰 4: the quarter biped's walk gives checks on every cut (W70d probe): cut 4 has one 「4번:」 cleanup row and six
-// 「컷 4 ·」 outline rows. They must keep their cells and say cut 4, not the one-cut build's 1.
-const pythonPath = process.env.AIXEL_TEST_PYTHON
-describe.skipIf(!pythonPath)('W70d 25 리뷰 4: 실제로 지어 본 컷의 검사 글', () => {
-  const copyCharacter = libraryBaseline(async (lib) => {
-    registerBuiltinMethods()
-    const { assetId, fit } = await quarterBiped(lib, pythonPath!)
-    return { assetId, fit }
-  })
-
-  it('컷 4를 지어 보면 검사 글이 모두 「4번:」이나 「컷 4 ·」이고 칸 좌표는 그대로다', async () => {
-    registerBuiltinMethods()
-    const { lib, ids: { assetId, fit } } = await copyCharacter()
-    const template = templateById('humanoid-walk')!
-    const doc = templateMotion(template, defaultValues(template), basisOf(fit))
-    const answer = await tryCut({ root: lib.root, assetId }, { doc, cut: 3, dir: null }, { resourceRoot: resolve(__dirname, '../..'), pythonPath })
-    const texts = (answer.issues ?? []).map(({ text }) => text)
-    expect(texts).toHaveLength(7)
-    for (const text of texts) expect(text).toMatch(/^(4번:|컷 4 ·)/)
-    expect(texts.filter((text) => text.startsWith('4번:'))).toEqual([expect.stringContaining('칸(x,y): (21,34), (43,40)')])
-    expect(texts).toContain('컷 4 · 오른 손 · 칸 (23, 43) — 바깥 선이 열렸습니다. 이 칸을 외곽선 색으로 이어 주세요.')
-  }, 600_000)
-})
 
 describe('W70d 26: 「이 캐릭터에 짓기」 뒤 알림 글', () => {
   const started = { name: '걷기', text: '「걷기」를 짓기 시작했습니다.', at: Date.parse('2026-12-13T10:00:00Z') }

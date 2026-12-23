@@ -14,7 +14,7 @@ import { documentHash, type StageStore } from '../../src/core/stage'
 import {
   celHash, cutStatus, DRAWN_LAYER_ID, drawnAfterDocument, drawnLayer, ensureDrawnFile, fillBaseCuts, posePicture, poseHash, readDrawn
 } from '../../src/core/stages/drawnCuts'
-import { readPick, startPick } from '../../src/core/stages/motionPick'
+import { readPick } from '../../src/core/stages/motionPick'
 import { acceptMotion, prepareMotionCli, prepareMotionRun, runHoldMotion, type PreparedMotionRun } from '../../src/core/stages/motionRuns'
 import { confirmMotion, createMotion, findMotions, openMotion, readMotion, recordMotionReview, recordRigMotionChecks, settingsPath } from '../../src/core/stages/motions'
 import { takeModelVersion } from '../../src/core/stages/modelMotion'
@@ -29,6 +29,7 @@ import { drawnCutsToSend, TEMPLATE_BUILD } from '../../src/shared/motions'
 import type { RunTask, RunWorker } from '../../src/shared/runs'
 import { quarterBiped } from '../fixtures/quarterBiped'
 import { requirePrereqs } from '../testPrereqs'
+import { seedPartsPick } from '../fixtures/partsPick'
 
 requirePrereqs('python')
 
@@ -67,7 +68,7 @@ describe.skipIf(!pythonPath)('W71 새로 그리기 동작', () => {
 
   /** A motion as it was after its pose pictures were built. */
   async function buildPoses(name: string) {
-    await startPick(target(), { name, motion: { kind: 'template', doc: walk } }, options)
+    await seedPartsPick(target(), { name, motion: { kind: 'template', doc: walk } }, options)
     const { stageId, stage, asset } = await stageOf(name)
     await writeJsonAtomic(settingsPath(stage), { ...await readMotion(stage), picture: 'drawn' } as unknown as JsonValue)
     await ensureDrawnFile(stage)
