@@ -476,7 +476,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     }
     if (!bridge.acceptPixelStage) return refuse('단계 스크립트 결과를 넣을 단계 정보가 없습니다', view)
     await bridge.acceptPixelStage(prepared, res, view.runId, guard, request.cleanupToTouch)
-    return decide(l, 'accepted', `실행 ${view.number}의 결과를 작업본에 넣었습니다`)
+    return taken(l, view)
   }
 
   // ---------- AI drafts ----------
@@ -723,8 +723,11 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     }
   }
 
+  const taken = (l: L, view: RunView): Promise<RunActResult> => decide(l, 'accepted', `실행 ${view.number}의 결과를 작업본에 넣었습니다`)
+
   return {
     readScriptResult,
+    taken,
     repairTile,
     async read(l: L, runId: string, cleanupHistory = false): Promise<RunResult> {
       const { view } = l.record

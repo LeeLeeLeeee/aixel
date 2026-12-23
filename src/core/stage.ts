@@ -187,17 +187,34 @@ export class StageStore<D = unknown> {
     return join(this.dir, name)
   }
 
-  /** Writes each linked stage file's `before` or `after` side. */
+  /** Writes each linked stage file's `before` or `after` side. If one fails, the ones already written go back. */
   private async writeLinked(id: string, side: 'before' | 'after'): Promise<void> {
     if (!(await exists(this.linkedPath(id)))) return
-    for (const file of asArray(await readJson(this.linkedPath(id)), 'linked')) {
-      const item = asRecord(file, 'linked')
-      const path = this.linkedFile(asString(item.name, 'linked name'))
-      if (side === 'before' && item.missing) {
-        if (await exists(path)) await unlink(path)
-        continue
+    const written: { path: string; was: unknown }[] = []
+    try {
+      for (const file of asArray(await readJson(this.linkedPath(id)), 'linked')) {
+        const item = asRecord(file, 'linked')
+        const path = this.linkedFile(asString(item.name, 'linked name'))
+        const was = await exists(path) ? await readJson(path) : undefined
+        if (side === 'before' && item.missing) {
+          if (was !== undefined) await unlink(path)
+        } else await writeJsonAtomic(path, item[side])
+        written.push({ path, was })
       }
-      await writeJsonAtomic(path, item[side])
+    } catch (error) {
+      await Promise.allSettled(written.map(({ path, was }) => was === undefined ? unlink(path) : writeJsonAtomic(path, was)))
+      throw error
+    }
+  }
+
+  /** Saves the draft with the linked files of edit `id` as one step: if a file fails, the draft goes back to `before`. */
+  private async writeWithLinked(before: DraftFile<D>, after: DraftFile<D>, id: string, side: 'before' | 'after', guard?: () => void | Promise<void>): Promise<void> {
+    await this.writeDraft(after, guard)
+    try {
+      await this.writeLinked(id, side)
+    } catch (error) {
+      await this.writeDraft(before).catch(() => undefined)
+      throw error
     }
   }
 
@@ -389,18 +406,11 @@ export class StageStore<D = unknown> {
         }))
         await writeJsonAtomic(this.linkedPath(bundle.id), sides)
       }
-      await this.writeDraft({
+      await this.writeWithLinked(draft, {
         ...draft, document: doc,
         ...(bundle.origin && { origin: bundle.origin.after }),
         history: { done: [...draft.history.done, bundle.id], undone: [], ...this.trace(draft, bundle.id, 'forward') }
-      }, input.guard)
-      try {
-        await this.writeLinked(bundle.id, 'after')
-      } catch (error) {
-        await this.writeLinked(bundle.id, 'before')
-        await this.writeDraft(draft)
-        throw error
-      }
+      }, bundle.id, 'after', input.guard)
       return { bundle, document: doc }
     })
   }
@@ -429,13 +439,12 @@ export class StageStore<D = unknown> {
       doc = this.method.parseDocument(doc)
       if (!this.matchesDocumentHash(doc, bundle.beforeHash)) throw new Error('되돌린 결과가 기록의 바꾸기 전 상태와 다릅니다')
       expect?.guard?.()
-      await this.writeDraft({
+      await this.writeWithLinked(draft, {
         ...draft,
         document: doc,
         ...(bundle.origin && { origin: bundle.origin.before }),
         history: { done: draft.history.done.slice(0, -1), undone: [...draft.history.undone, id], ...this.trace(draft, id, 'backward') }
-      })
-      await this.writeLinked(id, 'before')
+      }, id, 'before')
       return { bundle, document: doc }
     })
   }
@@ -452,13 +461,12 @@ export class StageStore<D = unknown> {
       for (const change of bundle.changes) doc = (await this.applyOne(doc, change, 'forward')).doc
       doc = this.method.parseDocument(doc)
       if (!this.matchesDocumentHash(doc, bundle.afterHash)) throw new Error('다시 한 결과가 기록의 바꾼 뒤 상태와 다릅니다')
-      await this.writeDraft({
+      await this.writeWithLinked(draft, {
         ...draft,
         document: doc,
         ...(bundle.origin && { origin: bundle.origin.after }),
         history: { done: [...draft.history.done, id], undone: draft.history.undone.slice(0, -1), ...this.trace(draft, id, 'forward') }
-      })
-      await this.writeLinked(id, 'after')
+      }, id, 'after')
       return bundle
     })
   }

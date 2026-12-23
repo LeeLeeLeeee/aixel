@@ -19,7 +19,7 @@ import { kindExporter } from './kinds/export'
 import { doorCellId, publishDoorSet } from './kinds/doorExport'
 import { pinnedAssetInputs } from './stages/assetInputs'
 import { DOOR_WALL_SLOT } from '../shared/tileKinds'
-import { checkedGameId, exportTargetId, gameExportDir, publishedGameDir } from './gameExport'
+import { checkedGameId, exportTargetId, gameExportDir, publishedDir, publishedGameDir } from './gameExport'
 import { readCharacterSpec, readSavedCharacterSpec } from './stages/character'
 import { libraryPaths, readProfile, type Library } from './library'
 import { getMethod, type MethodExport } from './method'
@@ -387,7 +387,7 @@ export async function readPublishedBundle(asset: AssetHandle, selected?: string 
 
 async function publishedFor(asset: AssetHandle, gameId: string | null): Promise<PublishedBundle | null> {
   const dir = asset.meta.kind === 'door'
-    ? gameExportDir(asset.lib.root, doorCellId(asset.meta.assetId, 'up', 'closed'), gameId)
+    ? await publishedDir(asset.lib, doorCellId(asset.meta.assetId, 'up', 'closed'), 'prop', gameId)
     : await publishedGameDir(asset, gameId)
   const bundle = await readBundleAt(dir)
   if (bundle && (bundle.exportJson.targetProfile?.gameId ?? null) !== gameId) throw new Error('묶음의 받는 게임이 저장 위치와 다릅니다.')
@@ -1009,11 +1009,9 @@ async function markExported(asset: AssetHandle, stageDir: string, pending: Pendi
 async function finishPending(asset: AssetHandle, stageDir: string, number = rigConfigurationNumber(asset.meta)): Promise<void> {
   const note = await readPending(stageDir)
   if (!note) return
-  if (note.targetGameId) {
-    const current = await publishedGameDir(asset, note.targetGameId)
-    const final = gameExportDir(asset.lib.root, asset.meta.assetId, note.targetGameId)
-    if (current !== final) await rename(current, final)
-  }
+  const current = await publishedGameDir(asset, note.targetGameId ?? null)
+  const final = gameExportDir(asset.lib.root, asset.meta.assetId, note.targetGameId)
+  if (current !== final) await rename(current, final)
   const published = await pendingPublication(asset, note, number)
   if (published) return markExported(asset, stageDir, note, published)
   await rm(pendingPath(stageDir), { force: true })

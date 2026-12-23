@@ -121,7 +121,7 @@ function isCache(dir: string, path: string): boolean {
 function openRun(value: unknown): boolean {
   const view = record(record(value)?.view)
   if (!view) return true
-  return OPEN_RUN_STATES.includes(String(view.state)) || (view.state === 'done' && view.decision === null)
+  return OPEN_RUN_STATES.includes(String(view.state)) || (view.state === 'done' && (view.decision === 'waiting' || view.decision === null))
 }
 
 async function scanAsset(lib: Library, assetId: string): Promise<AssetScan> {

@@ -735,8 +735,9 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   const settleDecision = async (l: Live<P, S>): Promise<void> => {
     const recover = async () => {
       const { view } = l.record
-      if (view.state !== 'done') return
-      if (view.decision === 'waiting' && isAssetRun(view) && (await takenIntoStage(view))) {
+      if (view.state !== 'done') {
+        if (!l.record.aiDraft) return
+      } else if (view.decision === 'waiting' && isAssetRun(view) && (await takenIntoStage(view))) {
         l.record.view = { ...view, decision: 'accepted' }
         note(l, '앱이 꺼지기 전에 작업본에 넣은 결과라 받아들인 것으로 기록합니다.')
       } else if (view.decision === 'waiting' || !l.record.aiDraft) return
@@ -746,7 +747,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     try {
       if (!l.record.method) return await recover()
       const { target, state } = l.record.view
-      if (state !== 'done' || isLibraryTarget(target)) return
+      if (state !== 'done') return await recover()
+      if (isLibraryTarget(target)) return
       const asset = await openTarget(target)
       await withMethodRunLock(asset, target.stageId, async () => {
         const current = parseRecord(await readJson(join(l.folder, 'run.json')))
@@ -759,6 +761,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     }
   }
 
+  /** A draft that could not be removed stays on the run's record: the next time the library is read it goes (`settleDecision`). */
   const dropAiDraft = async (l: Live<P, S>): Promise<void> => {
     const draftId = l.record.aiDraft
     const { target, runId } = l.record.view
@@ -766,8 +769,12 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     try {
       const asset = await openAsset(await openLibrary(target.root), target.assetId)
       await removeAiDraft(asset, target.stageId, runId)
-    } catch {
-      /* the asset is gone; nothing to throw away */
+    } catch (error) {
+      // With the asset gone there is nothing to throw away.
+      if (await exists(libraryPaths.asset(target.root, target.assetId))) {
+        note(l, `AI 작업본을 지우지 못했습니다. ${errorText(error)}`)
+        return
+      }
     }
     l.record.aiDraft = null
   }
@@ -1177,6 +1184,37 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     return { ok: true, run: l.record.view, message }
   }
 
+  /** Queues a run of the library's own (몸 그림, 값 후보). It is listed only once its record is saved, like a stage's run. */
+  const enqueue = async <T extends BodySketchRunTarget | ValueRequestRunTarget>(request: RunStartRequest<T>): Promise<RunActResult<RunView<T>>> => {
+    const runId = newRunId()
+    const folder = runFolder(request.target, runId)
+    const register = async () => {
+      const number = await nextNumber(resolve(request.target.root))
+      mkdirSync(join(folder, 'work'), { recursive: true })
+      const l = makeLive({ version: 1, view: queuedView(request, runId, number, null, []), request, aiDraft: null, fresh: false, candidateIds: [], owner }, folder)
+      await save(l)
+      if (closing) throw new Error('앱을 닫는 중입니다.')
+      runs.set(runId, l)
+      return l
+    }
+    const going = register()
+    // Until it is listed, its record on disk is still this process's, and closing waits for it.
+    claiming.set(runId, going)
+    try {
+      const l = await going
+      const { number } = l.record.view
+      note(l, `실행 ${number}${josa(number, '을', '를')} 대기열에 넣었습니다.`)
+      emit(l)
+      pump()
+      return { ok: true, run: l.record.view, message: null }
+    } catch (error) {
+      await rm(folder, { recursive: true, force: true }).catch(() => undefined)
+      return refuse(errorText(error))
+    } finally {
+      claiming.delete(runId)
+    }
+  }
+
   const startBodySketch = async (
     target: BodySketchRunTarget, task: BodySketchTask, choice?: BodySketchChoice
   ): Promise<RunActResult<RunView<BodySketchRunTarget>>> => {
@@ -1198,17 +1236,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       worker,
       seenDraftHash: null
     }
-    const runId = newRunId()
-    const folder = runFolder(request.target, runId)
-    const number = await nextNumber(root)
-    mkdirSync(join(folder, 'work'), { recursive: true })
-    const l = makeLive({ version: 1, view: queuedView(request, runId, number, null, []), request, aiDraft: null, fresh: false, candidateIds: [], owner }, folder)
-    runs.set(runId, l)
-    await save(l)
-    note(l, `실행 ${number}${josa(number, '을', '를')} 대기열에 넣었습니다.`)
-    emit(l)
-    pump()
-    return { ok: true, run: l.record.view, message: null }
+    return enqueue(request)
   }
 
   const startValueRequest = async (
@@ -1231,17 +1259,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       worker,
       seenDraftHash: null
     }
-    const runId = newRunId()
-    const folder = runFolder(request.target, runId)
-    const number = await nextNumber(root)
-    mkdirSync(join(folder, 'work'), { recursive: true })
-    const l = makeLive({ version: 1, view: queuedView(request, runId, number, null, []), request, aiDraft: null, fresh: false, candidateIds: [], owner }, folder)
-    runs.set(runId, l)
-    await save(l)
-    note(l, `실행 ${number}${josa(number, '을', '를')} 대기열에 넣었습니다.`)
-    emit(l)
-    pump()
-    return { ok: true, run: l.record.view, message: null }
+    return enqueue(request)
   }
 
   const retry = async (runId: string, root?: string): Promise<RunActResult<AnyRunView>> => {
@@ -2234,11 +2252,17 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
 
   // ---------- result, accept, discard ----------
 
-  /** The decision is saved before the AI draft goes, so a stop in between leaves a decided run, never a lost copy. */
+  /**
+   * The decision is saved before the AI draft goes, so a stop in between leaves a decided run, never a lost copy.
+   * It counts only once saved: after a failed save the result still waits and can be decided again.
+   */
   const decide = async (l: AssetLive<P, S>, decision: 'accepted' | 'discarded', message: string): Promise<RunActResult> => {
-    l.record.view = { ...l.record.view, decision, message: l.record.view.message }
-    note(l, message)
-    await save(l)
+    const at = now()
+    const { view } = l.record
+    const decided = { ...l.record, view: { ...view, decision, progress: { ...view.progress, lastLine: oneLine(message, 300), lastLineAt: at } } }
+    await save(l, decided)
+    l.record = decided
+    note(l, message, at)
     if (l.record.aiDraft) {
       await dropAiDraft(l)
       await save(l)
@@ -2321,6 +2345,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     if (l.busy) return refuse('이 실행의 결과를 처리하는 중입니다', view)
     l.busy = true
     try {
+      // Taken before, but the decision could not be saved.
+      if (!l.record.method && await takenIntoStage(view)) return await results.taken(l, view)
       return await results.accept(l, view, request)
     } catch (error) {
       // Kept in the run's record with the result still waiting: the person's draft stays, the result can be
@@ -2342,6 +2368,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     if (l.busy) return refuse('이 실행의 결과를 처리하는 중입니다', view)
     l.busy = true
     try {
+      if (!l.record.method && await takenIntoStage(view)) return await results.taken(l, view)
       return await results.discard(l, view)
     } catch (error) {
       return refuse(errorText(error), l.record.view)
