@@ -1,42 +1,33 @@
-import { drawingLimit } from '../ai/drawingLimit'
-import { execFile } from 'node:child_process'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { promisify } from 'node:util'
 import { PROP_STATES_STAGE, WEAPON_POSES, type KindSettings, type PoseCell, type WeaponPose } from '../../shared/kinds'
 import { calculatesItemPoses, MissingFinishValuesError, RUN_TOOL_LABELS, type RunTask } from '../../shared/runs'
 import { itemPointsSubmissionPath, openAiDraft } from '../aiDraft'
 import { exists, writeJsonAtomic } from '../fsx'
 import type { PixelDocument } from '../methods/pixel/document'
 import { newCutId } from '../methods/pixel/frameChanges'
-import { blankImage, decodePng, encodePng, paste } from '../png'
-import { agyDrawSteps } from '../stages/agyDraw'
+import { decodePng } from '../png'
 import { pixelDocument } from '../stages/pictures'
 import type { PreparedStageRun } from '../stages/runs'
 import { readPinned } from '../stages/state'
 import { readKindRequest } from '../stages/kinds'
 import type { DrawFramesInput } from './registry'
 import { framePng, holderPicture, runKindFinishing } from './run'
-import { pythonToolsError } from '../pythonTools'
-import { EFFECT_MAX_CUTS } from '../../shared/effectStage'
-import { betweenRedo, effectCutRedo, extendEffectCuts, hasPixels } from './effectBetween'
-import { largeScale } from '../ai/view'
-import { magnify } from './tileReferences'
+import { effectCutRedo, extendEffectCuts } from './effectBetween'
+import { prepareEffectDrawing, readEffectDrawing } from './effectDraw'
 import { completeStateDrawing, prepareStateDrawing } from './propStateDraw'
 import { preparePoseDrawing, readPoseDrawing } from './poseDraw'
-import { FRAME_GUIDE_DETAIL, frameGuideSheet } from '../pathAttach'
 
-const exec = promisify(execFile)
 export const sheetColumns = (count: number): number => Math.ceil(Math.sqrt(count))
 
-export async function writeDrawSheet(folder: string, reference: Uint8Array, palette: string[], input: Pick<DrawFramesInput, 'rows' | 'maxCuts' | 'firstCut'> & Partial<DrawFramesInput>, rows = input.rows): Promise<void> {
+export async function writeDrawSheet(folder: string, reference: Uint8Array, palette: string[], input: Pick<DrawFramesInput, 'rows' | 'maxCuts'> & Partial<DrawFramesInput>, rows = input.rows): Promise<void> {
   if (input.rows.length < 1 || input.rows.length > input.maxCuts || rows.length < 1 || rows.length > input.maxCuts) {
     throw new Error(`시트의 컷 수는 1장부터 ${input.maxCuts}장까지입니다.`)
   }
   await mkdir(join(folder, 'out'), { recursive: true })
   await Promise.all([
     writeFile(join(folder, 'reference-01.png'), reference),
-    writeJsonAtomic(join(folder, 'motion.json'), { palette, rows, columns: sheetColumns(rows.length), firstCut: input.firstCut })
+    writeJsonAtomic(join(folder, 'motion.json'), { palette, rows, columns: sheetColumns(rows.length) })
   ])
 }
 
@@ -93,25 +84,6 @@ function selectedCuts(prepared: PreparedStageRun): string[] | null {
 /** 06 「정한 컷만 다시」 on the person's draft: draws the chosen poses into the run's copy of it. */
 function redrawsPoses(prepared: PreparedStageRun): boolean {
   return prepared.ctx.id === '06-poses' && prepared.aiDraft?.from === 'draft' && selectedCuts(prepared) !== null
-}
-
-function effectInput(prepared: PreparedStageRun, document: PixelDocument, settings: Extract<KindSettings, { kind: 'effect' }>): DrawFramesInput {
-  return {
-    source: prepared.inputs[0], firstCut: 'source', maxCuts: EFFECT_MAX_CUTS,
-    rows: document.frames.map(({ durationMs }, i) => ({ pose: i === 0 ? '기준 그림' : `이펙트가 이어지는 ${i + 1}번째 순간`, durationMs })),
-    request: { name: prepared.asset.meta.name, description: prepared.spec.request, loop: settings.effect.loop }
-  }
-}
-
-export async function motionScript(prepared: PreparedStageRun, folder: string, mode: 'guide' | 'import', fit: boolean): Promise<void> {
-  try {
-    await exec(prepared.pythonPath ?? 'python3', ['-B', join(prepared.resourceRoot, 'python/motion.py'), mode, folder, ...(fit ? ['--fit'] : [])], { cwd: folder })
-  } catch (error) {
-    const stderr = (error as { stderr?: string }).stderr
-    const reason = /^ValueError: (.+)$/m.exec(stderr ?? '')?.[1]
-    if (reason) throw new Error(reason, { cause: error })
-    throw pythonToolsError(error) ?? error
-  }
 }
 
 /**
@@ -212,72 +184,8 @@ export async function prepareKindStageCli(prepared: PreparedStageRun, folder: st
     const now = cuts ? await Promise.all(poses.map(async (pose) => decodePng(await framePng(prepared.asset, document, finish.poses[pose].frameId)))) : []
     return preparePoseDrawing(prepared, folder, source, poses, now)
   }
-  const redo = task.kind === 'redo' ? task.redo : null
-  const between = betweenRedo(redo)
-  const extension = effectCutRedo(redo)?.extendFrom
-  const referenceId = between?.between.leftId ?? extension
-  const reference = referenceId
-    ? await framePng(prepared.asset, document, referenceId, true)
-    : await framePng(prepared.asset, source)
-  let rows: DrawFramesInput['rows']
-  let detail: string
-  const referenceNames = ['reference-01.png', 'reference-02-guide.png']
-  if (kindRequest?.settings.kind === 'effect') {
-    const input = effectInput(prepared, document, kindRequest.settings)
-    const rowIndexes = input.rows.flatMap((_, i) => i > 0 && (!cuts || cuts.includes(document.frames[i].id)) ? [i] : [])
-    rows = rowIndexes.map((i) => input.rows[i])
-    detail = '첫 참조는 02의 첫 컷입니다. 시트에는 첫 컷 다음에 이어질 그림만 넣습니다. 기준점과 색을 유지하고, 중심에서 퍼지거나 사라지는 변화를 그려 주세요.'
-    if (between) {
-      const { leftId, rightId } = between.between
-      const left = document.frames.findIndex(({ id }) => id === leftId)
-      const right = document.frames.findIndex(({ id }) => id === rightId)
-      const timeAt = (i: number) => document.frames.slice(left, i).reduce((ms, frame) => ms + frame.durationMs, 0)
-      rows = rowIndexes.map((i) => ({ ...input.rows[i], pose: `컷 ${i + 1} · 앞 키컷부터 ${timeAt(i)}ms / ${timeAt(right)}ms` }))
-      await writeFile(join(folder, 'reference-04-end.png'), await framePng(prepared.asset, document, rightId, true))
-      const columns = sheetColumns(rows.length)
-      const current = blankImage(document.width * columns, document.height * Math.ceil(rows.length / columns))
-      for (const [i, index] of rowIndexes.entries()) {
-        const image = decodePng(await framePng(prepared.asset, document, document.frames[index].id, true))
-        paste(current, image, (i % columns) * document.width, Math.floor(i / columns) * document.height)
-      }
-      referenceNames.push('reference-04-end.png')
-      detail = 'reference-01-large.png는 앞 키컷, reference-04-end.png는 뒤 키컷입니다. 색과 기준 위치를 유지하며 두 그림을 시간 순서대로 이어 주세요. 키컷은 출력에 넣지 않습니다.'
-      if (hasPixels(current)) {
-        await writeFile(join(folder, 'reference-05-current.png'), encodePng(current))
-        referenceNames.push('reference-05-current.png')
-        detail += ' reference-05-current.png는 요청한 컷의 현재 그림입니다. 빈칸은 그리고, 이미 그려진 칸은 요청대로 손질합니다.'
-      }
-    }
-    if (extension) detail = '첫 참조는 기존 컷 중 마지막으로 그린 컷입니다. 색과 기준 위치를 유지하며 뒤에 이어질 새 컷만 그려 주세요.'
-    await writeDrawSheet(folder, reference, referenceId ? document.palette : source.palette, input, rows)
-    await motionScript(prepared, folder, 'guide', false)
-    // The AI sees and draws the cuts large (W107); motion.py keeps reading reference-01.png at the frame's size.
-    const scale = largeScale(document.width, document.height)
-    await writeFile(join(folder, 'reference-01-large.png'), encodePng(magnify(decodePng(reference), scale)))
-    referenceNames[0] = 'reference-01-large.png'
-    detail += ` 첫 참조가 ${scale}배 확대되어 있습니다. 시트를 큰 투명 PNG로 그려 생성 원본 그대로 저장하세요. 컷을 자르거나 줄이는 프로그램을 실행하지 마세요. 앱이 컷의 칸을 읽고 기준 캔버스로 줄입니다.`
-    // M33e 밑그림: 시간 있는 경로면 컷마다 그 컷 시각까지 지난 길을 세 번째 참조로.
-    const guide = await frameGuideSheet(prepared.asset, document.frames.map(({ durationMs }) => durationMs), rowIndexes,
-      sheetColumns(rows.length), document.width, document.height)
-    if (guide) {
-      await writeFile(join(folder, 'reference-03-path.png'), guide)
-      referenceNames.push('reference-03-path.png')
-      detail += ` ${FRAME_GUIDE_DETAIL}`
-    }
-    await writeFile(join(folder, 'generation-references.txt'), `${referenceNames.join('\n')}\n`)
-  } else return null
-  const columns = sheetColumns(rows.length)
-  const layout = `${columns}열 × ${Math.ceil(rows.length / columns)}행의 같은 크기 칸에, 왼쪽 위부터 행 순으로 ${rows.length}장을 놓습니다. 남는 칸은 비우고 배경·테두리·글자는 투명하게 둡니다.`
-  const correction = task.kind === 'redo' ? task.redo.reason?.trim() : null
-  if (correction) detail += ` 다시 요청한 내용을 반영합니다. ${correction}`
-  const prompt = `${prepared.prompt}\n\n${detail}\n${layout}\n${rows.map(({ pose }, i) => `${i + 1}. ${pose}`).join('\n')}\nPNG를 out/candidate-1.png에 저장합니다.\n${drawingLimit(1)}`
-  await writeFile(join(folder, 'prompt.txt'), prompt)
-  const command = [join(prepared.resourceRoot, 'resources/stages/gen.sh'), folder, '1']
-  const references = referenceNames.map((name) => join(folder, name))
-  if (worker.choice.tool === 'agy') return { write: true, draws: 1, prompt: `${prompt}\n\n${agyDrawSteps(1, references)}` }
-  return worker.choice.tool === 'claude'
-    ? { write: true, draws: 1, command, prompt: `${prompt}\n"${command[0]}" "${folder}" 1 명령을 한 번 실행하세요.` }
-    : { write: true, draws: 1, images: references, prompt: `${prompt}\n첨부 참조를 내장 image_gen에 전달해 직접 그립니다.` }
+  if (kindRequest?.settings.kind !== 'effect') return null
+  return prepareEffectDrawing(prepared, folder, document, source, cuts, kindRequest.settings.effect.loop)
 }
 
 export async function completeKindStageCli(
@@ -318,8 +226,7 @@ export async function completeKindStageCli(
     // The app told the AI where both points go: they are marked where it finds them (2-1절).
     for (const [i, pose] of poses.entries()) finish.poses[pose] = { ...finish.poses[pose], grip: drawn[i].grip, tip: drawn[i].tip }
   } else {
-    await motionScript(prepared, folder, 'import', true)
-    source = await Promise.all(frames.map((_, i) => readFile(join(folder, `frame-${i + 1}.png`))))
+    source = await readEffectDrawing(prepared, folder, document, (await readPinned(prepared.asset, prepared.inputs[0])).document, cuts, note)
   }
   for (const [i, frame] of frames.entries()) {
     guard()

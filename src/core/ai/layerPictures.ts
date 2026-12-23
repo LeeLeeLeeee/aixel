@@ -225,7 +225,7 @@ export async function drawLayerPictures(workRoot: string, doc: LayeredDoc, base:
   const folder = await mkdtemp(join(workRoot, 'layer-pictures-'))
   try {
     const rows = Array.from({ length: count }, (_, i) => ({ pose: `이어지는 ${i + 1}번째 컷`, durationMs: 100 }))
-    await writeDrawSheet(folder, base, palette, { rows, maxCuts: 64, firstCut: 'draw' })
+    await writeDrawSheet(folder, base, palette, { rows, maxCuts: 64 })
     await Promise.all([
       writeFile(join(folder, 'prompt.txt'), layerPicturePrompt(doc, { ...request, count }, palette, Boolean(options.layerReference))),
       ...(options.layerReference ? [writeFile(join(folder, 'reference-03-layer.png'), options.layerReference)] : []),

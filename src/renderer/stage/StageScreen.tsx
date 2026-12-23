@@ -494,9 +494,9 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     .filter((item) => item.worker.type === 'cli' && item.task.kind !== 'check' && item.target.assetId === assetId && !item.companionOf)
     .sort((a, b) => Number(b.target.stageId === stage.def.id) - Number(a.target.stageId === stage.def.id))
     .map((item) => item.worker.type === 'cli' ? item.worker.choice : null)[0] ?? null
-  // M12e: agy draws new pictures only: 01 시안 (with 둘 다) and a kind's frame or pose sheet. 07 방향 and 06 상태 are painted on the grid (W166).
+  // M12e: agy draws new pictures only: 01 시안 (with 둘 다) and an item's pose sheet. 07 방향, 06 상태 and 04 프레임 are painted on the grid (W166).
   const pickedWorker = useRunChoice(stage.def.candidates && !paintDesign ? 'pair'
-    : ['04-frames', '06-poses'].includes(stage.def.id) ? 'pick' : 'none', lastChoice)
+    : stage.def.id === '06-poses' ? 'pick' : 'none', lastChoice)
   const backdrop = useCanvasBackground()
   const [compareMode, setCompareMode] = useState<CompareMode>('wipe')
   const [showDiff, setShowDiff] = useState(false)

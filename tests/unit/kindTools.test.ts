@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { describe, expect, it } from 'vitest'
@@ -333,7 +333,7 @@ describe.skipIf(!pythonPath)('M6a Python과 효과 시트', () => {
       .rejects.toThrow(/^마무리 도구가 실행을 끝내지 못했습니다\.[^\n]*다시 실행해 주세요\.$/)
   })
 
-  it('02의 첫 효과 컷을 유지하고 나머지 컷을 시트에서 읽고 보냅니다', async () => {
+  it('02의 첫 효과 컷을 유지하고 나머지 컷을 격자에 바로 그려 보냅니다', async () => {
     const lib = await tempLibrary()
     const dir = await tempDir()
     const { asset } = await createKindAsset({ root: lib.root, name: '불꽃', request: '사라지는 불꽃', gameId: null,
@@ -350,21 +350,23 @@ describe.skipIf(!pythonPath)('M6a Python과 효과 시트', () => {
     const prepared = await prepareStageRun({ target, task: { kind: 'stage' }, worker, seenDraftHash: null }, { pythonPath, resourceRoot })
     expect(prepared.scope).toEqual({ cells: true, finish: null })
     const cli = await prepareKindStageCli(prepared, dir)
-    expect(cli?.images).toEqual([join(dir, 'reference-01-large.png'), join(dir, 'reference-02-guide.png')])
-    expect(cli?.prompt).toContain('첫 참조가 8배 확대되어 있습니다.')
-    expect(decodePng(await readFile(join(dir, 'reference-01-large.png')))).toMatchObject({ width: 128, height: 128 })
-    expect(decodePng(await readFile(join(dir, 'reference-01.png')))).toMatchObject({ width: 16, height: 16 })
-    expect(await readFile(join(dir, 'generation-references.txt'), 'utf8')).toBe('reference-01-large.png\nreference-02-guide.png\n')
-    expect(cli).toMatchObject({ draws: 1, prompt: expect.stringContaining('총 1장까지만') })
-    const candidate = join(dir, 'out', 'candidate-1.png')
-    await writeFile(candidate, encodePng(blankImage(16, 8)))
-    await expect(completeKindStageCli(prepared, dir, () => {})).rejects.toThrow('시트 한 칸이 프레임보다 작습니다.')
-    const sheet = blankImage(64, 32)
-    for (let y = 16; y < 18; y++) for (let x = 10; x < 24; x++) setPixel(sheet, x, y, DARK)
-    await writeFile(candidate, encodePng(sheet))
+    if (!cli || !('followUp' in cli)) throw new Error('바로 그리는 요청이 아님')
+    expect(cli).toMatchObject({ direct: true, write: true, images: [join(dir, 'base-big.png')] })
+    expect(cli.prompt).toContain('전체 3컷, 240ms입니다. 끊기지 않고 되풀이됩니다.')
+    expect(cli.prompt).toContain('- out/cut-1.png · 2번 컷(80ms부터 80ms 동안): 한계 x 1~14, y 1~14')
+    expect(cli.prompt).not.toContain('바닥 줄에 놓습니다')
+    await expect(completeKindStageCli(prepared, dir, () => {})).rejects.toThrow('그린 컷을 받지 못했습니다')
+    await mkdir(join(dir, 'out'))
+    const drawn = blankImage(16, 16)
+    for (let x = 5; x < 16; x++) setPixel(drawn, x, 8, DARK)
+    await writeFile(join(dir, 'out/cut-1.png'), encodePng(drawn))
+    await writeFile(join(dir, 'out/cut-2.png'), encodePng(blankImage(16, 16)))
+    expect(await cli.followUp()).toContain('1컷: 그릴 영역을 넘음 · 오른쪽 1칸\n2컷: 빈 그림')
+    setPixel(drawn, 15, 8, null)
+    await writeFile(join(dir, 'out/cut-1.png'), encodePng(drawn))
     const notes: string[] = []
     const document = await completeKindStageCli(prepared, dir, () => {}, undefined, (note) => notes.push(note))
-    expect(notes).toEqual(['3번 컷이 비었습니다.'])
+    expect(notes).toEqual(['3번 컷(160ms부터 80ms 동안) · 빈 그림. 확정하기 전에 봐 주세요.', '3번 컷이 비었습니다.'])
     expect(document?.frames.map(({ durationMs }) => durationMs)).toEqual([80, 80, 80])
     expect(document?.layers[0]).toMatchObject({ cels: { [base.frames[0].id]: layer.cels[base.frames[0].id] } })
     if (!document) throw new Error('완성한 효과 문서가 필요합니다.')
