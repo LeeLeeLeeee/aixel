@@ -129,12 +129,12 @@ function shifted(image: Rgba, dx: number, dy: number): Rgba {
   return out
 }
 
-/** A crate on a transparent design: a dark rim and a red face. */
-function crate(width = 96, height = 64): Buffer {
-  const image = blankImage(width, height)
-  for (let y = 12; y < height - 6; y++) {
-    for (let x = 10; x < width - 10; x++) {
-      setPixel(image, x, y, x < 16 || y < 18 || x >= width - 16 || y >= height - 12 ? DARK : RED)
+/** A crate on the item's 32×32 cells, short enough corner to corner for a pose cell: a dark rim and a red face. */
+function crate(): Buffer {
+  const image = blankImage(32, 32)
+  for (let y = 5; y < 27; y++) {
+    for (let x = 6; x < 26; x++) {
+      setPixel(image, x, y, x < 8 || y < 7 || x >= 24 || y >= 25 ? DARK : RED)
     }
   }
   return encodePng(image)
@@ -244,7 +244,7 @@ describe('「시험 뒤」 검사를 끈 채 확정하고 게임에 넣기', () 
   it.skipIf(!ready)('pose-length: 무기 길이·각도가 어긋난 자세를 끈 채 확정해 보내고, game-workbench가 자세 묶음을 읽는다', async () => {
     const lib = await tempLibrary()
     const { asset: hero } = await createCharacter(lib.root, { name: '기사', request: '칼 든 기사', gameId: null })
-    const a = await kindAsset({ kind: 'item', item: { size: 32, held: true, madeFor: hero.meta.assetId } }, crate(96, 96), { lib })
+    const a = await kindAsset({ kind: 'item', item: { size: 32, held: true, madeFor: hero.meta.assetId } }, crate(), { lib })
     for (const stageId of ['02-pixel', '03-clean']) {
       await a.run(stageId)
       await a.confirm(stageId)
@@ -421,10 +421,10 @@ async function keepForShots(name: string, installed: string, extra: Record<strin
   for (const [file, bytes] of Object.entries(extra)) await writeFile(join(dir, name, file), bytes)
 }
 
-/** A red block with a dark band and no dark rim, so the send outline has cells to add around it. */
+/** On the item's 32×32 cells, a red block with a dark band and no dark rim, so the send outline has cells to add around it. */
 function striped(): Buffer {
-  const image = blankImage(96, 96)
-  for (let y = 24; y < 72; y++) for (let x = 24; x < 72; x++) setPixel(image, x, y, y >= 42 && y < 54 ? DARK : RED)
+  const image = blankImage(32, 32)
+  for (let y = 8; y < 24; y++) for (let x = 8; x < 24; x++) setPixel(image, x, y, y >= 14 && y < 18 ? DARK : RED)
   return encodePng(image)
 }
 

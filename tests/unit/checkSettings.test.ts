@@ -1,16 +1,18 @@
+import { execFileSync } from 'node:child_process'
 import { readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   checkSettingsPath, checkSettingsView, copyLibraryCheckDefaults, readCheckSettings, readLibraryCheckDefaults, writeCheckSettings, writeLibraryCheckDefaults
 } from '../../src/core/checkSettings'
-import { createPalette } from '../../src/core/palette'
+import { openAsset } from '../../src/core/asset'
+import { openLibrary } from '../../src/core/library'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import {
   acceptPixelStage, appendDesignCandidates, assetCheckSettings, confirmStage, createCharacter, openStage, pickCandidate,
   prepareStageRun, runPixelStage, setAssetCheckSettings, setAssetFinish
 } from '../../src/core/stages'
-import { createKindAsset } from '../../src/core/stages/kinds'
 import { CHECK_SETTINGS, checkIsOff, checkKeyOf, offForNewAsset, offSummary, rowOffKey, settingByKey, shownOff, skipPatterns, withShown } from '../../src/shared/checkSettings'
 import { SCENE_STAGES } from '../../src/shared/scene'
 import type { RunStartRequest } from '../../src/shared/runs'
@@ -189,45 +191,39 @@ describe('검사 설정 파일', () => {
   })
 })
 
+/** A figure drawn on the character's 64×64 cells, as the direct design gives it. */
 function figure(): Buffer {
-  const image = blankImage(80, 96)
-  for (let y = 10; y < 85; y++) {
-    for (let x = 25; x < 55; x++) setPixel(image, x, y, x === 25 || y === 84 || x === 54 ? DARK : RED)
+  const image = blankImage(64, 64)
+  for (let y = 4; y < 63; y++) {
+    for (let x = 20; x < 44; x++) setPixel(image, x, y, x === 20 || y === 62 || x === 43 ? DARK : RED)
   }
   return encodePng(image)
 }
 
 describe('끈 검사는 돌리지 않는다', () => {
-  it.skipIf(!pythonPath)('재질의 팔레트 맞춤 검사를 끄고 다시 켜도 검사 설정 형식이 같다', async () => {
-    const lib = await tempLibrary()
-    const { paletteId, version } = await createPalette(lib, '재질 팔레트', [DARK, RED])
-    const { asset } = await createKindAsset({
-      root: lib.root, name: '붉은 재질', request: '붉은 무늬', gameId: null, palette: { paletteId, version },
-      settings: { kind: 'material', material: { tileSize: 8, view: 'side', repeat: 'both', variants: 1 } }
-    })
-    const assetTarget = { root: lib.root, assetId: asset.meta.assetId }
-    const design = { ...assetTarget, stageId: DESIGN }
+  // New pictures are drawn in the palette's colours, so only a wall confirmed from a larger design still has these rows.
+  it.skipIf(!pythonPath)('옛 벽의 팔레트 맞춤 검사를 끄고 다시 켜도 검사 설정 형식이 같다', async () => {
+    const dir = await tempDir()
+    execFileSync('tar', ['xzf', join(process.cwd(), 'tests/fixtures/w185/old-walls.tgz'), '-C', dir])
+    const root = join(dir, 'old-library')
+    const assetId = JSON.parse(await readFile(join(root, 'w185.json'), 'utf8'))['앞면만'] as string
+    const asset = await openAsset(await openLibrary(root), assetId)
+    const assetTarget = { root, assetId }
     const pixel = { ...assetTarget, stageId: PIXEL }
-    const source = blankImage(32, 32)
-    for (let y = 0; y < source.height; y++) {
-      for (let x = 0; x < source.width; x++) setPixel(source, x, y, '#c1602e')
-    }
-    const [candidate] = await appendDesignCandidates(design, [{ bytes: encodePng(source), runId: 'design-run', tool: 'codex' }])
-    await confirmStage(design, hash(await pickCandidate(design, candidate.id)))
 
     const run = async (runId: string) => {
       const prepared = await prepareStageRun({
-        target: pixel, worker: script, task: { kind: 'stage', logicalSize: { width: 16, height: 16 } },
+        target: pixel, worker: script, task: { kind: 'stage' },
         seenDraftHash: (await openStage(pixel)).draft?.documentHash ?? null
       }, { pythonPath })
       const result = await runPixelStage(prepared, await tempDir())
       await acceptPixelStage(prepared, result, runId)
       return result
     }
-    const id = 'paletteMatch-c1602e-c0602e'
+    const id = 'paletteMatch-939db1-929cb0'
     const skippedId = 'paletteMatch-all'
     await run('palette-on')
-    expect(row(await openStage(pixel), id)).toMatchObject({ amount: '64칸', cellCount: 64 })
+    expect(row(await openStage(pixel), id)).toMatchObject({ amount: '268칸', cellCount: 268 })
     expect(rowOffKey(PIXEL, { id, level: 'notice' })).toBe('paletteMatch')
 
     const path = checkSettingsPath(asset.dir)
@@ -248,7 +244,7 @@ describe('끈 검사는 돌리지 않는다', () => {
     expect(row(waiting, skippedId)).toMatchObject({ label: '팔레트 맞춤', amount: '다음 실행 때 검사', ok: false })
     await run('palette-on-again')
     const rerun = await openStage(pixel)
-    expect(row(rerun, id)).toMatchObject({ amount: '64칸', cellCount: 64 })
+    expect(row(rerun, id)).toMatchObject({ amount: '268칸', cellCount: 268 })
     expect(row(rerun, skippedId)).toBeUndefined()
   }, 30_000)
 
