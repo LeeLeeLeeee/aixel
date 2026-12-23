@@ -78,7 +78,7 @@ import { checkPython } from '../pythonSetup'
 import { assertCleanupPlan, cleanupReviewStart, judgeCleanup, parseCleanupGeometry, parseCleanupReview, withCleanupSelection, type CleanupJudge } from './cleanupReview'
 
 import { drawsWithCode } from './drawCode'
-import { TILE_PACK_PARTS } from '../../shared/tilePack'
+import { TILE_PACK_ALL_PARTS } from '../../shared/tilePack'
 import { MATERIAL_FINISH_STAGE } from '../../shared/tileKinds'
 
 export { checkPython } from '../pythonSetup'
@@ -209,7 +209,7 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
     const tile = await readTileRequest(ctx.asset)
     if (ctx.id !== MATERIAL_FINISH_STAGE || tile?.settings.kind !== 'material') throw new Error('재질 작업에서 타일 한 벌을 그릴 수 있습니다.')
     if (!drawsWithCode(request.worker) || request.worker.type !== 'cli') throw new Error('타일 한 벌은 Codex 또는 Claude로 그려 주세요.')
-    if (part !== null && !TILE_PACK_PARTS.some(({ id }) => id === part)) {
+    if (part !== null && !TILE_PACK_ALL_PARTS.some(({ id }) => id === part)) {
       throw new Error('다시 그릴 타일 조각을 골라 주세요.')
     }
     const spec = await readCharacterSpec(ctx.asset)

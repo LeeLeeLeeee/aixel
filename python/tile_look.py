@@ -12,8 +12,14 @@ def main():
     draw_code.run()
     spec = json.loads(Path("tiles.json").read_text())
     size = spec["size"]
+    layout = spec.get("fixedLayout")
+    if not layout and Path("out/layout.json").is_file():
+        layout = json.loads(Path("out/layout.json").read_text()).get("layout")
+    assembled = layout == "assembled"
     pictures = {}
     for part in spec["parts"]:
+        if part.get("assembledOnly") and not assembled:
+            continue
         src = Path("out") / f'{part["id"]}.png' if part["draw"] else Path(part.get("previous", ""))
         if src.is_symlink() or not src.is_file():
             continue
@@ -24,7 +30,7 @@ def main():
 
     view = Path("view")
     view.mkdir(exist_ok=True)
-    room = spec["room"]
+    room = spec["assembledRoom"] if assembled else spec["room"]
     board = Image.new("RGBA", (room["cols"] * size, room["rows"] * size), "#16161f")
 
     def paint(part, x, y):
@@ -35,6 +41,9 @@ def main():
         for x, part in enumerate(row):
             paint(part, x, y)
     for part, x, y, *cells in room["pieces"]:
+        if assembled and cells and y < 5:
+            for i in range(cells[0]):
+                paint(room["backdrop"][y][x + i], x + i, y)
         if part in pictures:
             paint(part, x, y)
         elif cells:
@@ -42,7 +51,7 @@ def main():
                 paint(room["backdrop"][y][x + i], x + i, y)
     board.resize((board.width * 2, board.height * 2), Image.Resampling.NEAREST).save(view / "room.png")
 
-    parts = Image.new("RGBA", (size * 17, size * 5), "#16161f")
+    parts = Image.new("RGBA", (size * 17, size * (6 if assembled else 5)), "#16161f")
     for i, part in enumerate(spec["parts"]):
         if part["id"] in pictures:
             parts.alpha_composite(pictures[part["id"]], (i % 5 * size * 17 // 5, i // 5 * size * 3 // 2))

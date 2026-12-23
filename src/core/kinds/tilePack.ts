@@ -1,6 +1,6 @@
 import { lstat, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { TILE_PACK_PARTS, TILE_PACK_ROOM, TILE_PACK_ROOM_PARTS, tilePackLimit, tilePackRoomBase } from '../../shared/tilePack'
+import { TILE_PACK_PARTS, TILE_PACK_ROOM, TILE_PACK_ROOM_PARTS, fittedRoomParts, tilePackLimit, tilePackRoomBase } from '../../shared/tilePack'
 import { blankImage, decodePng, paste, type Rgba } from '../png'
 import { terrainPaletteProblem, terrainPicture } from './terrainDetail'
 
@@ -61,12 +61,14 @@ export function reviewTilePair(a: Rgba, b: Rgba, axis: 'x' | 'y'): TilePairRevie
 export function tilePackRoom(size: number, pictures: ReadonlyMap<string, Rgba>): Rgba {
   const { cols, rows } = TILE_PACK_ROOM
   const room = blankImage(cols * size, rows * size)
+  const fitted = pictures.has('deep-1')
   const base = (x: number, y: number) => {
-    const image = pictures.get(tilePackRoomBase(x, y))
+    const image = pictures.get(tilePackRoomBase(x, y, fitted))
     if (image) paste(room, image, x * size, y * size)
   }
   for (let y = 5; y < rows; y++) for (let x = 0; x < cols; x++) base(x, y)
-  for (const [id, x, y, cells] of TILE_PACK_ROOM_PARTS) {
+  for (const [id, x, y, cells] of fitted ? fittedRoomParts() : TILE_PACK_ROOM_PARTS) {
+    if (fitted && cells && y < 5) for (let i = 0; i < cells; i++) base(x + i, y)
     const image = pictures.get(id)
     if (image) paste(room, image, x * size, y * size)
     else for (let i = 0; i < (cells ?? 0); i++) base(x + i, y)

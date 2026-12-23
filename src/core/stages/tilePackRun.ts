@@ -1,6 +1,6 @@
-import { lstat, writeFile } from 'node:fs/promises'
+import { lstat, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { TILE_PACK_BASES, TILE_PACK_PARTS, TILE_PACK_ROOM, TILE_PACK_ROOM_PARTS, tilePackLimit, tilePackRoomBase } from '../../shared/tilePack'
+import { deepPair, fittedRoomParts, TILE_PACK_ALL_PARTS, TILE_PACK_BASES, TILE_PACK_ROOM, TILE_PACK_ROOM_PARTS, tilePackLimit, tilePackParts, tilePackRoomBase } from '../../shared/tilePack'
 import type { StageCheck } from '../../shared/stages'
 import { checkTilePackPicture, readTilePackPicture, reviewTilePair } from '../kinds/tilePack'
 import { framePng } from '../kinds/run'
@@ -9,6 +9,13 @@ import { readPinned } from './state'
 import { lookCommand } from './drawCode'
 import { pixelDocument } from './pictures'
 import type { PreparedStageRun } from './runs'
+
+const drawsPart = (id: string, only: string | null | undefined, assembled: boolean) =>
+  !only || id === only || assembled && only.startsWith('inside-') && id === deepPair(only)
+
+const isAssembled = (doc: PreparedStageRun['baseDocument']) =>
+  doc?.finish?.kind === 'material' && !!doc.finish.terrainPack?.pictures.some(({ rule }) =>
+    'depth' in rule && rule.depth === 'deep')
 
 const commandText = (args: string[]) => args.map((arg) => '"' + arg.replace(/["\\$`]/g, '\\$&') + '"').join(' ')
 
@@ -28,7 +35,7 @@ export async function prepareTilePackCli(prepared: PreparedStageRun, folder: str
   if (task.kind !== 'stage' || !task.tilePack || !baseDocument || !pythonPath) return null
   const { part: only } = task.tilePack
   const size = baseDocument.width
-  const wanted = TILE_PACK_PARTS.filter(({ id }) => !only || only === id)
+  const fixedLayout = only ? (isAssembled(baseDocument) ? 'assembled' : 'continuous') : null
   const confirmed = only ? baseDocument : prepared.tilePackReference ?? (inputs[0] && (await readPinned(asset, inputs[0])).document)
   const previous: Record<string, string> = {}
   if (confirmed?.width === size && confirmed.height === size) {
@@ -46,26 +53,41 @@ export async function prepareTilePackCli(prepared: PreparedStageRun, folder: str
     previous[part.id] = `previous-${part.id}.png`
     await writeFile(join(folder, previous[part.id]), await asset.blobs.get(part.picture))
   }
-  const parts = TILE_PACK_PARTS.map((part) => ({ ...part, limit: tilePackLimit(part, size), draw: wanted.includes(part), previous: previous[part.id] }))
+  const parts = TILE_PACK_ALL_PARTS.map((part) => {
+    const assembledOnly = /^deep-[123]$/.test(part.id)
+    const assembledSize = /^(surface|inside|trim|deep)-[123]$/.test(part.id) && part.rule && 'cells' in part.rule
+      ? [part.rule.cells[0] * size, size] : undefined
+    return { ...part, limit: tilePackLimit(part, size), draw: drawsPart(part.id, only, fixedLayout !== 'continuous'),
+      previous: previous[part.id], ...(assembledOnly && { assembledOnly, derivedFrom: deepPair(part.id) }),
+      assembledSize }
+  })
   const { cols, rows } = TILE_PACK_ROOM
   const ramps = Object.fromEntries(Object.entries(GAME_RAMPS)
     .map(([name, ramp]) => [name, ramp.filter((color) => baseDocument.palette.includes(color))] as const)
     .filter(([, ramp]) => ramp.length >= 3))
   const rampText = Object.entries(ramps).map(([name, ramp]) => `${name}: ${ramp.join(' → ')}`).join('\n')
-  const backdrop = Array.from({ length: rows }, (_, y) => Array.from({ length: cols }, (_, x) => tilePackRoomBase(x, y)))
-  await writeFile(join(folder, 'tiles.json'), JSON.stringify({ size, palette: baseDocument.palette, ramps, parts,
-    room: { cols, rows, backdrop, pieces: TILE_PACK_ROOM_PARTS } }, null, 2))
+  const backdrop = (fitted: boolean) => Array.from({ length: rows }, (_, y) =>
+    Array.from({ length: cols }, (_, x) => tilePackRoomBase(x, y, fitted)))
+  await writeFile(join(folder, 'tiles.json'), JSON.stringify({ size, palette: baseDocument.palette, ramps, parts, fixedLayout,
+    room: { cols, rows, backdrop: backdrop(false), pieces: TILE_PACK_ROOM_PARTS },
+    assembledRoom: { cols, rows, backdrop: backdrop(true), pieces: fittedRoomParts() } }, null, 2))
   const command = lookCommand({ resourceRoot, pythonPath }, folder, 'tile_look', worker)
   const prompt = `Draw a cohesive game terrain pack for this request:
 ${prepared.spec.request}
 
-Read tiles.json. Work directly at the final ${size}px cell grid. Write draw.py in the run folder and have it make out/<id>.png for each part marked draw. Use Pillow pixel, line and polygon operations at final resolution, with no antialiasing, image generation, resampling, or palette quantization. Use only the given palette's RGB colors and alpha 0 or 255. Use 4–6 ordered shades per material and about 16 colors total.
-Use previous-base-1.png if present as the reference for color, forms and lighting. On a single-part redraw, preserve that tile's role and match all the other previous PNGs. Write only the requested PNGs.
-First classify the requested material: is it assembled from separate fitted units, or a continuous mass? Use that decision throughout the surface and interior. For assembled materials, cover almost all of each inside piece with fitted units that interlock like the surface; only narrow recessed joints should show through. Stagger joints both vertically and horizontally, and let forms cross the implied cell grid. The joint between two lines of placed pieces should never run straight across the room. No separate objects floating over the base. Continuous materials should connect as a mass; let embedded details taper into it. Base and depth tiles must fill exactly one cell. Keep the same edge profile across all four bases so no contour stops abruptly or color jumps at the border when any two meet horizontally or vertically. Near and deep should show the same forms as the rest of the material, darker and at lower contrast, with fewer outlines. Each depth tile repeats; keep it free of strong stripes, recognizable objects and centered outlines. Draw any large or distinctive features in the multi-cell pieces.
-Light from the upper left. Give each unit a broad main face, a clear lighter upper-left plane, and a shadow below only one or two steps darker in the same color family. Use related families across the whole material so color variation still reads as the same substance. Save the darkest tones for recessed joints or deep gaps. These game palette ramps run dark to light; use the compatible ones, or choose a ramp from the supplied palette for a different material:
+Read tiles.json. Draw at the final ${size}px cell grid using Pillow pixel, line and polygon operations in draw.py. No resampling, antialiasing, image generation or palette quantization. Use only palette RGB, with alpha 0 or 255. Aim for 4–6 shades per material and about 16 colors total. Write out/<id>.png for each part marked draw that applies to the layout. Use previous PNGs when supplied and keep their appearance on a partial redraw.
+
+Classify the material before drawing. On a full run write out/layout.json with {"layout":"assembled"} for separate fitted units such as masonry, brick or boards, or {"layout":"continuous"} for earth, snow or sand. On a redraw use fixedLayout from tiles.json and draw only the requested parts. Skip assembledOnly parts for continuous materials.
+
+Assembled. Each surface-N, inside-N and trim-N is one fitted unit. Fill one row at its assembledSize, with a 1–2px transparent half-joint on all four edges and individually bevelled corners. Keep a broad quiet face, keep the light on the upper left, and draw no second unit inside a piece. The placement staggers horizontal joints between rows. Use base-1–4, near and deep as quiet, opaque bedding or mortar, one cell each, with no unit drawn in them. Derive deep-N from inside-N by copying it and remapping its existing RGB colors one or two steps darker in the same material ramp. Keep identical pixels of coverage, soften or merge outline shades and keep broad planes. Use derivedFrom or its previous PNG as the source. Vary width, bevels and related shades. Use isolated cracks sparingly.
+
+Continuous. Base and depth tiles fill exactly one cell. Keep the same edge profile across all four bases so no contour stops abruptly or color jumps when two tiles meet horizontally or vertically. Near and deep repeat the same forms with less contrast. Keep strong lines and recognizable features out of the repeated base and depth tiles. Carry the material through the joins. Taper exposed banks and let embedded details merge into the mass. Larger forms can span multi-cell pieces and may extend up to their limit in tiles.json. If any pixels exceed the area, redraw them.
+
+Use upper-left lighting and shade each material within a coherent family. These ramps run from dark to light:
 ${rampText || 'Choose cohesive same-hue shades from tiles.json.'}
-For fitted units, bevel or round individual corners, including the ends of platforms. For continuous materials, taper exposed banks. At joins between pieces, fill the space left by rounded units with a narrow continuation of the material or its joints. Avoid a dark triangular notch at every piece end and a scallop on the underside wherever two pieces meet. Use the unit or bank contour to round a visibly exposed edge. The trim pieces replace a surface piece and both need a complete upper surface. If it fits the material, draw a 2–5 px uneven colored rim with thickness, several shade levels, and occasional visible droops. Decorations should attach to the underside and start at the top of their own cell. A part can extend at most 15% beyond its nominal width or height, up to limit. If marks exceed that area, redraw the marks.
-Run this exact command: ${commandText(command)}. Open view/room.png and view/parts.png at 2×. Open view/seams.png to compare different base tiles side by side and four adjacent copies of each depth tile. Make one dedicated visual revision: remove grid lines, regularly spaced notches and any identifiable motif that repeats once per cell, connect isolated forms to their neighbors, check that faces and shadows stay in one material family, and soften square exposed corners. Run the same command after revising and leave the finished PNGs in out/.`
+When the material calls for it, add an uneven 2–5px lip to trim, with thickness and occasional droops. Trim replaces a surface piece and needs a complete upper face. Start hanging decorations at the top of their own cell.
+
+Run this exact command: ${commandText(command)}. Open view/room.png, view/parts.png and view/seams.png at 2×. Make one visual revision. On assembled materials check individual units, corners and narrow joints at all widths, stagger and deep rows. On continuous materials check recurring motifs, visible grid seams and platform ends. Run the same command after revising and leave the finished PNGs in out/.`
   await writeFile(join(folder, 'request.txt'), prompt)
   return { prompt, command, direct: true as const, write: true as const, followUp: async () => {
     const { problems, notices } = await tilePackOutputs(prepared, folder, true)
@@ -84,19 +106,47 @@ async function tilePackOutputs(prepared: PreparedStageRun, folder: string, selec
   const colors = new Set(doc.palette)
   const base = doc.finish?.kind === 'material' ? doc.finish.terrainPack : undefined
   if (!(await lstat(join(folder, 'out')).catch(() => null))?.isDirectory()) {
-    return { images, problems: ['out 폴더에서 타일 그림을 읽을 수 없습니다.'], notices }
+    return { images, problems: ['out 폴더에서 타일 그림을 읽을 수 없습니다.'], notices, assembled: false }
   }
-  for (const part of TILE_PACK_PARTS) {
-    if (!only || part.id === only) {
+  let assembled = isAssembled(doc)
+  if (!only) {
+    const file = join(folder, 'out', 'layout.json')
+    const info = await lstat(file).catch(() => null)
+    let layout: unknown
+    if (info?.isFile() && info.size <= 256) {
+      try { layout = JSON.parse(await readFile(file, 'utf8'))?.layout } catch { /* reported below */ }
+    }
+    if (layout !== 'assembled' && layout !== 'continuous') {
+      return { images, problems: ['out/layout.json에 assembled 또는 continuous를 적어 주세요.'], notices, assembled }
+    }
+    assembled = layout === 'assembled'
+  }
+  for (const part of tilePackParts(assembled)) {
+    if (drawsPart(part.id, only, assembled)) {
       const result = await readTilePackPicture(folder, part, size, colors)
       if (result.problem) problems.push(result.problem)
-      else if (result.image) images.set(part.id, result.image)
+      else if (result.image) {
+        const image = result.image
+        const rule = part.rule
+        if (assembled && rule && 'cells' in rule && rule.place !== 'bottom' &&
+          (image.width !== size * rule.cells[0] || image.height !== size)) {
+          problems.push(`${part.id} · 낱개 조각에 ${size * rule.cells[0]}×${size} 격자가 필요합니다.`)
+        } else images.set(part.id, image)
+      }
       continue
     }
     const frame = doc.frames.find(({ id }) => id === part.id)
     const saved = base?.pictures.find(({ id }) => id === part.id)
     if (frame) images.set(part.id, decodePng(await framePng(asset, doc, frame.id)))
     else if (saved) images.set(part.id, decodePng(await asset.blobs.get(saved.picture)))
+  }
+  if (assembled) for (const width of [1, 2, 3]) {
+    const inside = images.get(`inside-${width}`), deep = images.get(`deep-${width}`)
+    if (!inside || !deep) continue
+    if (inside.width !== deep.width || inside.height !== deep.height ||
+      deep.data.some((channel, i) => i % 4 === 3 && channel !== inside.data[i])) {
+      problems.push(`deep-${width} · inside-${width}와 같은 크기와 윤곽으로 색만 바꿔 주세요.`)
+    }
   }
   const bases = TILE_PACK_BASES.map(({ id }) => [id, images.get(id)] as const)
   for (const [index, [id, image]] of bases.entries()) {
@@ -105,7 +155,7 @@ async function tilePackOutputs(prepared: PreparedStageRun, folder: string, selec
       if (!neighbor || (selectedOnly && only && only !== id && only !== other)) continue
       const across = reviewTilePair(image, neighbor, 'x')
       const down = reviewTilePair(image, neighbor, 'y')
-      if (neighborIndex > index && across.repeated) notices.push(`${id}와 ${other}의 무늬가 같습니다.`)
+      if (!assembled && neighborIndex > index && across.repeated) notices.push(`${id}와 ${other}의 무늬가 같습니다.`)
       if ([across, down].some(({ seam, nearby }) => seam > Math.max(12, nearby * 2.4))) notices.push(`${id} → ${other}의 경계가 주변보다 두드러집니다.`)
     }
   }
@@ -117,14 +167,14 @@ async function tilePackOutputs(prepared: PreparedStageRun, folder: string, selec
       return seam > Math.max(12, nearby * 2.4)
     })) notices.push(`${id} 무늬의 반복 경계가 두드러집니다.`)
   }
-  return { images, problems, notices }
+  return { images, problems, notices, assembled }
 }
 
 export async function completeTilePackCli(prepared: PreparedStageRun, folder: string) {
   const { task, asset } = prepared
   if (task.kind !== 'stage' || !task.tilePack || !prepared.baseDocument) throw new Error('타일 제작 실행을 다시 열어 주세요.')
   const { width, palette } = prepared.baseDocument
-  const { images, problems, notices } = await tilePackOutputs(prepared, folder)
+  const { images, problems, notices, assembled } = await tilePackOutputs(prepared, folder)
   if (problems.length) throw new Error(problems.join('\n'))
   const only = task.tilePack.part
   const document = only ? structuredClone(prepared.baseDocument) : pixelDocument(width, width, palette)
@@ -132,8 +182,8 @@ export async function completeTilePackCli(prepared: PreparedStageRun, folder: st
   const keep = old?.kind === 'material' ? old.terrainPack : undefined
   if (!only) document.frames = []
   const pictures: NonNullable<typeof keep>['pictures'] = []
-  for (const { id, name, rule } of TILE_PACK_PARTS) {
-    const retained = only && only !== id
+  for (const { id, name, rule } of tilePackParts(assembled)) {
+    const retained = only && !drawsPart(id, only, assembled)
     if (!rule && retained && document.frames.some((frame) => frame.id === id)) continue
     if (rule && retained) {
       const previous = keep?.pictures.find((part) => part.id === id)

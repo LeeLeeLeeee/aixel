@@ -24,6 +24,18 @@ export const TILE_PACK_DETAILS: readonly TilePackPart[] = [
   { id: 'decoration', name: '아랫면 장식', rule: { place: 'bottom', cells: [1, 1], offset: [0, 0], chance: 14 } }
 ]
 export const TILE_PACK_PARTS = [...TILE_PACK_BASES, ...TILE_PACK_DETAILS]
+const deepPieces: TilePackPart[] = [1, 2, 3].map(width => ({
+  id: `deep-${width}`, name: `깊은 속 ${width}칸`,
+  rule: { place: 'inside', depth: 'deep', cells: [width, 1], offset: [0, 0], chance: 100 }
+}))
+export const TILE_PACK_ALL_PARTS = [...TILE_PACK_PARTS, ...deepPieces]
+export const tilePackParts = (assembled: boolean) => assembled
+  ? TILE_PACK_ALL_PARTS.map(part => part.id.startsWith('inside-') && part.rule && 'cells' in part.rule
+    ? { ...part, rule: { ...part.rule, chance: 100 } } : part)
+  : TILE_PACK_PARTS
+
+export const deepPair = (id: string) => /^inside-[123]$/.test(id) ? id.replace('inside-', 'deep-') :
+  /^deep-[123]$/.test(id) ? id.replace('deep-', 'inside-') : undefined
 export const tilePackLimit = (part: TilePackPart, size: number): [number, number] =>
   part.rule && 'cells' in part.rule ? [terrainDrawLimit(part.rule.cells[0], size), terrainDrawLimit(part.rule.cells[1], size)] : [size, size]
 
@@ -37,5 +49,29 @@ export const TILE_PACK_ROOM_PARTS: [id: string, x: number, y: number, cells?: nu
   ['surface-3', 8, 3, 3], ['decoration', 2, 3], ['decoration', 9, 4]
 ]
 
-export const tilePackRoomBase = (x: number, y: number): string =>
-  y >= 8 ? 'deep' : y >= 6 ? 'near' : `base-${(x * 3 + y * 5 + Math.floor(x / 3)) % 4 + 1}`
+export const tilePackRoomBase = (x: number, y: number, fitted = false): string =>
+  y >= (fitted ? 7 : 8) ? 'deep' : y >= 6 ? 'near' : `base-${(x * 3 + y * 5 + Math.floor(x / 3)) % 4 + 1}`
+
+/** Match Workbench's side-view fitted courses with the default room seed of 1. */
+export function fittedRoomParts(): typeof TILE_PACK_ROOM_PARTS {
+  const pieces: typeof TILE_PACK_ROOM_PARTS = []
+  const course = (start: number, end: number, y: number, role: 'surface' | 'inside' | 'deep') => {
+    const covered = new Set<number>()
+    for (let x = start; x < end; x++) {
+      const phase = (x + y) % 5
+      const width = phase === 0 ? 2 : phase === 2 ? 3 : 0
+      if (!width || x + width > end) continue
+      const trim = role === 'surface' && Math.floor((x + y) / 5) % 2 === 1
+      pieces.push([`${trim ? 'trim' : role}-${width}`, x, y, width])
+      for (let col = x; col < x + width; col++) covered.add(col)
+    }
+    for (let x = start; x < end; x++) if (!covered.has(x)) pieces.push([`${role}-1`, x, y, 1])
+  }
+  for (let y = 5; y < TILE_PACK_ROOM.rows; y++) {
+    course(0, TILE_PACK_ROOM.cols, y, y === 5 ? 'surface' : y === 6 ? 'inside' : 'deep')
+  }
+  course(1, 6, 2, 'surface')
+  course(8, 11, 3, 'surface')
+  pieces.push(['decoration', 2, 3], ['decoration', 9, 4])
+  return pieces
+}
