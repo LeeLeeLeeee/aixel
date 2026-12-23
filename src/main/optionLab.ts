@@ -1,5 +1,5 @@
 import { constants } from 'node:fs'
-import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -7,22 +7,19 @@ import {
   type LabPixelView, type LabRequest, type LabRequestSettings, type LabRequestView
 } from '../shared/optionLab'
 import { runEffort, type RunChoice } from '../shared/runs'
-import { NO_PROFILE_DEFAULTS } from '../shared/stages'
 import { DEFAULT_PIXELIZATION_TOOL, pixelizationChoice } from '../shared/styles'
 import { exists, readJson, writeJsonAtomic } from '../core/fsx'
 import { sha256 } from '../core/hash'
-import { createLibrary, libraryPaths, openLibrary, withScratchLibrary } from '../core/library'
+import { createLibrary, libraryPaths, withScratchLibrary } from '../core/library'
 import { finishImage } from '../core/methods/pixel/finishImage'
 import { ditherEdits, ditherPairEdges } from '../core/methods/pixel/tools/dither'
-import { readPalette } from '../core/palette'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel, type Rgba } from '../core/png'
 import { createCharacter, DESIGN } from '../core/stages/character'
 import { readLibraryDesign } from '../core/stages/libraryDesigns'
-import { characterPictureInput, processPicture } from '../core/stages/picturePixels'
+import { gridPicture } from '../core/stages/gridPicture'
 import { pngUrl } from '../core/stages/pictures'
-import { parsePixelizationSize } from '../core/stages/pixelization'
 import { prepareDesignRun, poseRunPrompt, prepareStageRun, type PrepareStageOptions } from '../core/stages/runs'
-import { pixelizationPrompt } from './picturePixels'
+import { drawingStyle } from './picturePixels'
 
 const GAME = 'option-lab'
 
@@ -188,85 +185,48 @@ function mixColors(image: Rgba, palette: string[], { mix, mixWidth }: LabPixelSe
   return mixed
 }
 
-type DraftSettings = Pick<LabPixelSettings, 'size' | 'draftMethod' | 'palette'>
-const draftSettings = ({ size, draftMethod, palette }: LabPixelSettings): DraftSettings => ({ size, draftMethod, palette })
+/** W166: pictures are drawn at the game's size, so a bigger one is not looked at here. */
+const GAME_PICTURE = 256
 
-/** A draft takes the app's script several seconds, so finished ones are kept while the app runs. */
-const drafts = new Map<string, { image: Rgba; palette: string[] }>()
-const DRAFTS_KEPT = 40
-const DRAFTS_AT_ONCE = 4
-
-export async function labPixels(root: string, picture: LabPicture, pair: LabPair<LabPixelSettings>, options: PrepareStageOptions, signal: AbortSignal): Promise<LabPixelView> {
-  const lib = await openLibrary(root)
+export async function labPixels(root: string, picture: LabPicture, pair: LabPair<LabPixelSettings>, options: PrepareStageOptions): Promise<LabPixelView> {
   const resourceRoot = options.resourceRoot ?? process.cwd()
   const source = await labPicture(root, picture, resourceRoot)
-  return inTemp(async (temp) => {
-    const path = join(temp, 'design.png')
-    await writeFile(path, source.bytes)
-    let runs = 0
-    // 앱 초안: the part of 픽셀화 before the AI touches it up. `regions: []` asks no AI for the face and hands.
-    const hash = sha256(source.bytes)
-    const draft = remembered(async ({ size, draftMethod, palette }: DraftSettings) => {
-      const key = JSON.stringify([root, hash, size, draftMethod, palette])
-      const kept = drafts.get(key)
-      if (kept) return kept
-      const colors = palette && (await readPalette(lib, palette.paletteId, palette.version)).colors
-      const input = characterPictureInput({
-        size: parsePixelizationSize(size), source: { path, hash }, style: undefined, draftMethod, features: [],
-        palette: colors ? { colors, revision: String(palette.version) } : { maxColors: NO_PROFILE_DEFAULTS.maxColors }
-      })
-      const output = await processPicture({ ...input, cuts: input.cuts.map((cut) => ({ ...cut, regions: [] })) }, {
-        folder: join(temp, `run-${++runs}`), resourceRoot, pythonPath: options.pythonPath ?? 'python3', picture: async () => path
-      }, signal, {
-        locate: () => Promise.reject(new Error('옵션 확인에서는 AI를 부르지 않습니다.')),
-        edit: () => Promise.reject(new Error('옵션 확인에서는 AI를 부르지 않습니다.'))
-      })
-      const [cut] = output.cuts
-      if (!cut?.draft) throw new Error('픽셀화할 본체를 찾을 수 없습니다.')
-      const made = { image: decodePng(await readFile(cut.draft)), palette: output.palette }
-      drafts.set(key, made)
-      const [oldest] = drafts.keys()
-      if (drafts.size > DRAFTS_KEPT) drafts.delete(oldest)
-      return made
-    })
-    const choice = pixelizationChoice(DEFAULT_PIXELIZATION_TOOL, options.runDefaults)
-    const make = remembered(async (settings: LabPixelSettings) => {
-      const { size, outline, dithering, edgeMidtones, finishOutline, shade, antialias } = settings
-      const { image, palette } = await draft(draftSettings(settings))
-      const mixed = mixColors(image, palette, settings)
-      const finished = finishImage(mixed, palette, { outline: finishOutline, shade, antialias })
-      const result: Rgba = { width: finished.width, height: finished.height, data: new Uint8Array(finished.data) }
-      const { prompt } = await pixelizationPrompt(resourceRoot, size, palette, { outline, dithering, edgeMidtones }, [])
-      const colors = new Set(Array.from({ length: result.width * result.height }, (_, i) => pixelAt(result, i % result.width, Math.floor(i / result.width))))
-      colors.delete(null)
-      const view: LabPixels = {
-        url: pngUrl(encodePng(result)), width: result.width, height: result.height, colors: colors.size,
-        mixed: changedCells(image, mixed)?.cells ?? 0, finished: changedCells(mixed, result)?.cells ?? 0,
-        prompt, tool: choice.tool, model: choice.model, effort: choice.effort
-      }
-      return { image: result, view }
-    })
-    const alone = labDifferences(pair).map((key) => ({
-      key, now: { ...pair.now, [key]: pair.compare[key] }, compare: { ...pair.compare, [key]: pair.now[key] }
-    }))
-    const needed = [pair, ...alone].flatMap((sides) => [draftSettings(sides.now), draftSettings(sides.compare)])
-    const distinct = [...new Map(needed.map((settings) => [JSON.stringify(settings), settings])).values()]
-    for (let i = 0; i < distinct.length; i += DRAFTS_AT_ONCE) await Promise.all(distinct.slice(i, i + DRAFTS_AT_ONCE).map(draft))
-    const now = await make(pair.now)
-    const compare = await make(pair.compare)
-    const effects: LabPixelView['effects'] = []
-    for (const { key, ...sides } of alone) {
-      const swaps = [[now, await make(sides.now)], [compare, await make(sides.compare)]]
-      const cells = swaps.map(([a, b]) => changedCells(a.image, b.image)?.cells ?? null)
-      effects.push({
-        key, cells: cells.some((count) => count === null) ? null : cells[0] || cells[1],
-        sentences: Math.max(...swaps.map(([a, b]) => changedSentences(a.view.prompt, b.view.prompt)))
-      })
+  const { width, height } = decodePng(Buffer.from(source.bytes))
+  if (Math.max(width, height) > GAME_PICTURE) throw new Error(`${width}×${height}px 그림입니다. 게임 크기로 그린 그림을 골라 주세요.`)
+  const { image, palette } = gridPicture(source.bytes, { canvas: { width, height }, palette: null, maxColors: 256, floor: null })
+  const choice = pixelizationChoice(DEFAULT_PIXELIZATION_TOOL, options.runDefaults)
+  const make = remembered(async (settings: LabPixelSettings) => {
+    const { outline, dithering, edgeMidtones, finishOutline, shade, antialias } = settings
+    const mixed = mixColors(image, palette, settings)
+    const finished = finishImage(mixed, palette, { outline: finishOutline, shade, antialias })
+    const result: Rgba = { width: finished.width, height: finished.height, data: new Uint8Array(finished.data) }
+    const prompt = await drawingStyle(resourceRoot, { outline, dithering, edgeMidtones })
+    const colors = new Set(Array.from({ length: result.width * result.height }, (_, i) => pixelAt(result, i % result.width, Math.floor(i / result.width))))
+    colors.delete(null)
+    const view: LabPixels = {
+      url: pngUrl(encodePng(result)), width: result.width, height: result.height, colors: colors.size,
+      mixed: changedCells(image, mixed)?.cells ?? 0, finished: changedCells(mixed, result)?.cells ?? 0,
+      prompt, tool: choice.tool, model: choice.model, effort: choice.effort
     }
-    const changed = changedCells(now.image, compare.image)
-    return {
-      now: now.view, compare: compare.view, effects, source: pngUrl(source.bytes),
-      changed: changed && { cells: changed.cells, url: pngUrl(encodePng(changed.marks)) }
-    }
+    return { image: result, view }
   })
+  const alone = labDifferences(pair).map((key) => ({
+    key, now: { ...pair.now, [key]: pair.compare[key] }, compare: { ...pair.compare, [key]: pair.now[key] }
+  }))
+  const now = await make(pair.now)
+  const compare = await make(pair.compare)
+  const effects: LabPixelView['effects'] = []
+  for (const { key, ...sides } of alone) {
+    const swaps = [[now, await make(sides.now)], [compare, await make(sides.compare)]]
+    const cells = swaps.map(([a, b]) => changedCells(a.image, b.image)?.cells ?? null)
+    effects.push({
+      key, cells: cells.some((count) => count === null) ? null : cells[0] || cells[1],
+      sentences: Math.max(...swaps.map(([a, b]) => changedSentences(a.view.prompt, b.view.prompt)))
+    })
+  }
+  const changed = changedCells(now.image, compare.image)
+  return {
+    now: now.view, compare: compare.view, effects, source: pngUrl(source.bytes),
+    changed: changed && { cells: changed.cells, url: pngUrl(encodePng(changed.marks)) }
+  }
 }

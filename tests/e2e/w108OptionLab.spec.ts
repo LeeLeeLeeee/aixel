@@ -48,15 +48,13 @@ test('설정에서 옵션 확인을 열어 두 설정의 요청과 픽셀 그림
       await expect(why).toContainText('두 설정이 같습니다.')
 
       await page.getByRole('tab', { name: '픽셀화' }).click()
-      await expect(why.getByRole('listitem')).toHaveText([/초안 방식.*\d+칸 바뀜/], { timeout: 30_000 })
+      await expect(why.getByRole('listitem')).toHaveText([/보낼 때 덧그리기 · 외곽선.*\d+칸 바뀜/], { timeout: 30_000 })
       await page.getByLabel('그늘색 · 견줄 설정').selectOption({ label: '빛 왼쪽 위' })
       await expect(why.getByRole('listitem').filter({ hasText: '그늘색' })).toContainText(/\d+칸 바뀜/, { timeout: 30_000 })
       await page.screenshot({ path: test.info().outputPath('pixels.png') })
       await page.getByLabel('디더링 · 견줄 설정').selectOption({ label: '씀' })
       await expect(why.getByRole('listitem').filter({ hasText: '디더링' })).toContainText('그림 계산에는 안 쓰임', { timeout: 30_000 })
-      await expect(page.getByLabel('견줄 설정의 손질 요청 글').locator('mark')).not.toHaveCount(0)
-      await page.getByLabel('키 · 견줄 설정').fill('63')
-      await expect(page.getByRole('status').filter({ hasText: '최대 62px' })).toBeVisible()
+      await expect(page.getByLabel('견줄 설정의 화풍 글').locator('mark')).not.toHaveCount(0)
 
       expect(await contents(lib.root)).toEqual(before)
       await page.getByRole('button', { name: '라이브러리', exact: true }).click()

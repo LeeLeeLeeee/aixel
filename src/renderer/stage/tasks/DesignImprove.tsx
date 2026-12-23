@@ -4,7 +4,7 @@ import type { DesignCandidate, DesignFeature } from '../../../shared/stages'
 import { DEFAULT_PIXELIZATION_TOOL, PIXELIZATION_AIS, type PixelizationDisplay, type PixelizationDraftMethod, type PixelizationSize, type PixelizationTargetSize } from '../../../shared/styles'
 import { useStageSettings } from '../../common/StageSettings'
 import {
-  boxToShare, ErrorDetail, featureForAi, FEATURE_COLORS, FeatureCard, FeaturePicture, mapBox, runRedraw, SideBySideToggle,
+  boxToShare, featureForAi, FEATURE_COLORS, FeatureCard, FeaturePicture, runRedraw, SideBySideToggle,
   StyleImagesColumn, styleWord, UNREADABLE_STYLE, useDesignRedrawView, type FeatureEdit
 } from './DesignRedraw'
 import {
@@ -14,8 +14,7 @@ import {
 
 /**
  * W79 · W80 한 시안의 남길 특징 → 이미지 개선 → 픽셀화 → 받기, shared by the character's 디자인 고르기 and the 디자인
- * stage of an item, a prop and a drawn effect. The caller gives what differs: the 게임 크기 미리보기 beside the 시안, the
- * target's words, whether the target can be changed here, and what 받기 does after the result is taken.
+ * stage of an item, a prop and a drawn effect. The caller gives what differs: the target's words, whether the target can be changed here, and what 받기 does after the result is taken.
  */
 
 // The character map opens after the design workspace unmounts. Keep an explicit skip distinct
@@ -24,18 +23,6 @@ export const designSourceKey = (root: string, assetId: string, picked: string): 
   `aixel.designWorkspace.source:${root}:${assetId}:${picked}`
 
 type DesignSource = 'improved' | 'design' | 'skipped' | null
-
-type Box = { x: number; y: number; width: number; height: number }
-
-/** The 게임 크기 미리보기 of the picked 시안, shown beside it under 남길 특징. */
-export type ImprovePreview = {
-  src: string | null
-  /** e.g. 「32×32 · 12색」, or 「계산 중」. */
-  line: string
-  failed: string | null
-  fit: { from: Box; to: Box } | null
-  retry: () => void
-}
 
 function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
@@ -46,7 +33,7 @@ function sameTarget(a: PixelizeTarget, b: PixelizeTarget): boolean {
   return a.width === b.width && a.height === b.height && (a.kind ?? null) === (b.kind ?? null) && (a.characterHeight ?? null) === (b.characterHeight ?? null)
 }
 
-export function useDesignImprove({ root, assetId, stageId, candidates, picked, busy, refreshing, going, runs, preview, targetText, editTarget,
+export function useDesignImprove({ root, assetId, stageId, candidates, picked, busy, refreshing, going, runs, targetText, editTarget,
   takeLabel, takeBlock, take, handedVersion, enabled = true }: {
   /** Off: the asset is not read (a stage screen that does not show this flow). */
   enabled?: boolean
@@ -60,7 +47,6 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
   /** A 시안 request is going. */
   going: boolean
   runs: RunView[]
-  preview: ImprovePreview | null
   targetText: (target: PixelizeTarget | null) => string
   /** The character's target is changed in the size dialog. A kind's comes from its settings. */
   editTarget: boolean
@@ -300,12 +286,10 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
   const autoView: FlowView = pxRunning || pxLast || pxReceived || skipped ? '픽셀화' : running || last || improved ? '이미지 개선' : '남길 특징'
   const view: FlowView = edit ? '남길 특징' : shownView ?? autoView
 
-  // Feature boxes on the 시안 and, the way the conversion moved the 시안's body, on the 게임 크기 미리보기.
+  // Feature boxes on the 시안.
   const shownFeatures = (record?.features ?? []).map((feature, i) => ({ feature, color: FEATURE_COLORS[i % FEATURE_COLORS.length], box: feature.box }))
   const movingBox = edit?.kind === 'move' ? edit.box : null
   const onSource = shownFeatures.map((f) => edit?.kind === 'move' && edit.id === f.feature.id && movingBox ? { ...f, box: movingBox } : f)
-  const fit = preview?.fit ?? null
-  const onPreview = fit ? onSource.map((f) => ({ ...f, box: mapBox(f.box, fit.from, fit.to) })) : []
   const improveWord = improveStateWord(improveState, improved !== null, skipped)
   const pxWord = pixelizeStateWord(pxState, pxReceived !== null)
   const pxShown = pxLast?.state === 'ready' ? pxLast : pxReceived
@@ -327,7 +311,7 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
     void act({ kind: 'features', candidateId: picked, features, removed: record.removed })
     setEdit(null)
   }
-  const featurePicture = (numbers = false, showPreview = true): React.JSX.Element | null => pickedCandidate ? (
+  const featurePicture = (numbers = false): React.JSX.Element | null => pickedCandidate ? (
         <div className="redraw-row px-row">
           <div className="redraw-col">
             <div className="redraw-col-head">
@@ -356,19 +340,6 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
               draw={edit !== null} pending={edit?.box ?? null}
               onDrawn={(box) => sampleEdit ? saveSample(box) : edit && setEdit({ ...edit, box })} />
           </div>
-          {showPreview && <div className="redraw-col">
-            <div className="redraw-col-head"><span className="strong">게임 크기 미리보기</span>
-              <span className="hint">{preview?.line ?? '계산 중'}</span></div>
-            {preview?.failed ? (
-              <div className="redraw-picture redraw-failed">
-                <div className="redraw-steps" role="status">
-                  <span className="strong">계산 실패</span>
-                  <button type="button" className="btn" onClick={preview.retry}>다시 계산</button>
-                  <ErrorDetail text={preview.failed} />
-                </div>
-              </div>
-            ) : <FeaturePicture src={preview?.src ?? null} alt="게임 크기 미리보기와 남길 특징" features={onPreview} shown={showFeatures} draw={false} pixel numbers={numbers} selectedId={numbers ? selectedFeature : null} />}
-          </div>}
           <StyleImagesColumn style={candidateStyle} on={sideBySide && !!candidateStyle && !candidateStyle.missing} />
         </div>
   ) : null
@@ -423,10 +394,11 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
   // 픽셀화 결과 taken (or, in an older record, the 다시 그린 안 taken): what 확정 hands over when it is the 쓸 그림.
   const usedRunId = record?.pixelization?.received?.runId ?? record?.received?.runId ?? null
   const useRedraw = record?.use === 'redraw' && usedRunId !== null
+  const asIsWhy = record ? record.asIsWhy : '시안을 읽는 중입니다.'
   const useSeg = pickedCandidate ? (
     <div className="seg redraw-use" role="group" aria-label="쓸 그림">
-      <button type="button" aria-pressed={!useRedraw} disabled={redrawing || pixelizing || !!busy} onClick={() => { if (picked) void act({ kind: 'use', candidateId: picked, use: 'preview' }) }}>
-        <span className="redraw-mark">{useRedraw ? '' : '✓'}</span>게임 크기 미리보기
+      <button type="button" aria-pressed={!useRedraw} disabled={redrawing || pixelizing || !!busy || asIsWhy !== null} title={asIsWhy ?? undefined} onClick={() => { if (picked) void act({ kind: 'use', candidateId: picked, use: 'preview' }) }}>
+        <span className="redraw-mark">{useRedraw ? '' : '✓'}</span>이 그림 그대로
       </button>
       <button type="button" aria-pressed={useRedraw} disabled={redrawing || pixelizing || !!busy || !usedRunId} onClick={() => { if (picked) void act({ kind: 'use', candidateId: picked, use: 'redraw' }) }}>
         <span className="redraw-mark">{useRedraw ? '✓' : ''}</span>픽셀화 결과
@@ -457,11 +429,11 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
   const status = <p className="hint redraw-status" role="status">{[statusWords, referenceNotice].filter(Boolean).join(' · ')}{redrawError ? <span className="hint-warn"> · {redrawError}</span> : null}{redraw.error ? <span className="hint-warn"> · {redraw.error}</span> : null}</p>
 
   return {
-    redraw, record, redrawing, pixelizing, edit, useRedraw, usedRunId, setRedrawError,
+    redraw, record, redrawing, pixelizing, edit, useRedraw, usedRunId, asIsWhy, setRedrawError,
     work, features: featureCard(), improveCard, pixelizeCard, useSeg, status,
     workspace: {
-      view, setView: setShownView, featurePicture: featurePicture(), numberedPicture: featurePicture(true, false),
-      numberedFeatures: featureCard(true), recordFeatures, preview, status: statusWords, referenceNotice, error: redrawError ?? redraw.error,
+      view, setView: setShownView, featurePicture: featurePicture(), numberedPicture: featurePicture(true),
+      numberedFeatures: featureCard(true), recordFeatures, status: statusWords, referenceNotice, error: redrawError ?? redraw.error,
       candidateStyle, styleUnreadable, featureCount, showFeatures, setShowFeatures, sideBySide, setSideBySide,
       improve: { state: improveState, before: pickedCandidate?.preview ?? null, after: improvedReady?.original ?? improved?.src ?? null,
         received: improved !== null, skipped, why: improveWhy, start: startImprove, stop: stopImprove, decide: decideImprove, skip: skipImprove },

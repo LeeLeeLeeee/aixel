@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import type { DesignPreview } from '../../../shared/characterTasks'
 import type { DesignCandidateRedraw, DesignFeature, DesignRedrawAction, DesignRedrawView, DesignStyleSeen, StageTarget } from '../../../shared/stages'
 import type { StyleRedrawResult } from '../../../shared/styles'
 
@@ -75,25 +74,6 @@ export function useDesignRedrawView(root: string, assetId: string, enabled = tru
 }
 
 type Box = { x: number; y: number; width: number; height: number }
-
-/**
- * 리뷰 9: the 시안's body the converter kept and where it put it in the game picture, each as 0–1 of its picture, so a
- * feature box on the 시안 goes to the 게임 크기 미리보기 the way the conversion moved it. Null when the converter did not say.
- */
-export function fitShares(view: Pick<DesignPreview, 'fit' | 'sourceSize' | 'gameSize'> | null): { from: Box; to: Box } | null {
-  if (!view?.fit) return null
-  return { from: boxToShare(view.fit.source, view.sourceSize), to: boxToShare(view.fit.result, view.gameSize) }
-}
-
-/** A feature box on the 시안 placed on the 게임 크기 미리보기 through the conversion's kept body and its place. */
-export function mapBox(box: Box, from: Box, to: Box): Box {
-  return {
-    x: to.x + (box.x - from.x) / from.width * to.width,
-    y: to.y + (box.y - from.y) / from.height * to.height,
-    width: box.width / from.width * to.width,
-    height: box.height / from.height * to.height
-  }
-}
 
 /** A picture with the feature boxes drawn over it; `draw` turns the pointer into a box maker. */
 export function FeaturePicture({ src, alt, features, shown, draw, onDrawn, pending, pixel = false, sampleId, numbers = false, selectedId }: {

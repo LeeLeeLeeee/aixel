@@ -5,7 +5,7 @@ import { openAsset } from '../../src/core/asset'
 import { libraryPaths, listAssetIds, type Library } from '../../src/core/library'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { importScene } from '../../src/core/methods/scene/import'
-import { decodePng } from '../../src/core/png'
+import { blankImage, decodePng, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { appendDesignCandidates, createCharacter, pickCandidate } from '../../src/core/stages'
 import { readDesignRedraw } from '../../src/core/stages/designRedraw'
@@ -24,6 +24,13 @@ const shot = (page: Page, name: string) => {
   return page.screenshot({ path: dir ? join(dir, file) : test.info().outputPath(file), scale: 'css', animations: 'disabled' })
 }
 
+/** 게임 크기로 그린 그림: 48줄 몸이 64×64의 바닥 줄에 선다. */
+const art = (() => {
+  const image = blankImage(64, 64)
+  for (let y = 15; y < 63; y++) for (let x = 20; x < 44; x++) setPixel(image, x, y, y < 27 ? '#c98a5a' : y < 50 ? '#3f5f43' : '#4a3323')
+  return encodePng(image)
+})()
+
 async function profile(lib: Library, version: number, referenceHeight: number) {
   await writeFile(join(libraryPaths.profiles(lib.root), 'quarter.json'), JSON.stringify({
     schemaVersion: 1, gameId: 'quarter', version, view: 'top', camera: 'quarter', tileSize: null,
@@ -36,10 +43,10 @@ for (const { name, view, camera } of [
   { name: '옆뷰', view: 'side', camera: 'side' },
   { name: '쿼터뷰', view: 'top', camera: 'quarter' }
 ] as const) {
-  test(`W97 02 ${name}에서 AI 없이 픽셀화하고 손질 열기`, async () => {
+  test(`W97 02 ${name}에서 게임 크기로 그린 그림을 그대로 받아 손질 열기`, async () => {
     test.skip(!pythonPath, '픽셀화 스크립트에 Python 필요')
     test.setTimeout(75_000)
-    const fixture = await lnFixture(`W97 02 ${name} 앱 변환`)
+    const fixture = await lnFixture(`W97 02 ${name} 그대로 받기`)
     try {
       const { root } = fixture.library
       await writeFile(join(libraryPaths.profiles(root), 'game.json'), JSON.stringify({
@@ -49,7 +56,7 @@ for (const { name, view, camera } of [
       const { asset } = await createCharacter(root, { name, request: '등불지기', gameId: 'game', partRig: 'biped' })
       const target = { root, assetId: asset.meta.assetId, stageId: '01-design' }
       const [candidate] = await appendDesignCandidates(target, [{
-        bytes: await readFile(join(DESIGN_PICTURES, 'cand1.png')), tool: 'human'
+        bytes: art, tool: 'human'
       }])
       await pickCandidate(target, candidate.id)
       if (camera === 'top-down') {
@@ -59,7 +66,7 @@ for (const { name, view, camera } of [
       const pixel = new StageStore<PixelDocument>(asset, '02-pixel')
       await fixture.run(async (page) => {
         await button(page, name).click()
-        const local = button(page, 'AI 없이 픽셀화 · 손질로')
+        const local = button(page, '이 그림 그대로 · 손질로')
         await expect(local).toHaveCount(0)
         await button(page, '시안 1로 확정').click()
         await expect(currentStage(page)).toHaveText('남길 특징')
@@ -68,28 +75,6 @@ for (const { name, view, camera } of [
         await button(page, '건너뛰기').click()
         await expect(currentStage(page)).toHaveText('픽셀화')
         await expect(local).toBeEnabled({ timeout: 45_000 })
-        await expect(local).toHaveAttribute('title', '앱 변환에는 남길 특징이 반영되지 않습니다.')
-
-        const preview = await page.evaluate(async ({ target, candidateId }) => {
-          const result = await window.aixelStages.previewDesign(target, { candidateId })
-          if (!result.ok) throw new Error(result.error)
-          return result.view
-        }, { target, candidateId: candidate.id })
-        if (view === 'top' && camera === 'top-down') {
-          const size = page.getByRole('button', { name: /\d+×\d+/ }).first()
-          await size.click()
-          const dialog = page.getByRole('dialog', { name: '크기', exact: true })
-          const width = dialog.getByLabel('캔버스 가로 (px)', { exact: true })
-          await width.fill(String(preview.gameSize.width + 4))
-          await dialog.getByRole('button', { name: '크기 적용' }).click()
-          await expect(local).toBeDisabled()
-          await expect(local).toHaveAttribute('title', /게임 크기 미리보기.*목표 크기를 맞춰 주세요/)
-          expect(await design.listVersions()).toEqual([])
-          await size.click()
-          await width.fill(String(preview.gameSize.width))
-          await dialog.getByRole('button', { name: '크기 적용' }).click()
-          await expect(local).toBeEnabled()
-        }
 
         await local.click()
         await expect(currentStage(page)).toHaveText('손질', { timeout: 30_000 })
@@ -105,7 +90,7 @@ for (const { name, view, camera } of [
         const layer = draft.document.layers.find((entry) => entry.kind === 'pixel')
         const image = layer?.cels[draft.document.frames[0]?.id]?.image
         if (!image) throw new Error('손질에 넘긴 그림 없음')
-        expect(await asset.blobs.get(image)).toEqual(Buffer.from(preview.preview.split(',')[1], 'base64'))
+        expect(await asset.blobs.get(image)).toEqual(art)
         await expect(page.locator('.dw-touch-canvas img').first()).toBeVisible()
         await openStage(page, /^픽셀화$/)
         await expect(button(page, '손질 열기')).toBeVisible()
@@ -116,7 +101,9 @@ for (const { name, view, camera } of [
           await page.locator('.dw-candidates').getByRole('button', { name: '시안 2', exact: true }).click()
           await expect(page.locator('.ws-tab').filter({ has: page.locator('.ws-tab-name', { hasText: /^픽셀화$/ }) })).not.toContainText('끝')
           await openStage(page, /^픽셀화$/)
-          await expect(local).toBeVisible()
+          // 게임보다 큰 시안은 그대로 받지 않는다. 「픽셀화」로 새로 그린다.
+          await expect(button(page, '픽셀화 요청 · AI')).toBeVisible()
+          await expect(local).toHaveCount(0)
           await expect(button(page, '손질 열기')).toHaveCount(0)
           expect(await design.listVersions()).toEqual([1])
         }
@@ -357,9 +344,7 @@ test('W97 02 시안에서 토리의 픽셀 그림 받기', async () => {
         await shot(page, '04-개선-전후')
         await take.click()
         await expect(page.getByLabel('픽셀화 원본')).toHaveValue('improved')
-        const local = control('AI 없이 픽셀화 · 손질로')
-        await expect(local).toBeDisabled()
-        await expect(local).toHaveAttribute('title', /시안 원본을 골라 주세요/)
+        await expect(control('이 그림 그대로 · 손질로')).toHaveCount(0)
       })
 
       await test.step('「픽셀화」 → 「픽셀화 원본」 → 「크기」 → 「픽셀화 AI」 → 「픽셀화 요청」 → 「받기 · 픽셀 손질로」', async () => {
@@ -420,7 +405,7 @@ test('W97 02 시안에서 토리의 픽셀 그림 받기', async () => {
         })
         expect(steps.join(' ')).toMatch(/그리는 중/)
         await expect(take).toBeEnabled({ timeout: 90_000 })
-        await expect(control('AI 없이 픽셀화 · 손질로')).toHaveCount(0)
+        await expect(control('이 그림 그대로 · 손질로')).toHaveCount(0)
         const drawn = (await readDesignRedraw(target)).candidates[originalCandidate.id].pixelization.last
         if (drawn?.state !== 'ready') throw new Error('그린 그림을 읽을 수 없습니다.')
 
@@ -466,27 +451,6 @@ test('W97 02 시안에서 토리의 픽셀 그림 받기', async () => {
         await openStage(page, '이미지 개선')
         await expect(currentStage(page)).toHaveText('이미지 개선')
         await expectStepStatus(page, '픽셀화', '끝')
-
-        await openStage(page, /^픽셀화$/)
-        await source.selectOption('design')
-        const preview = await page.evaluate(async ({ target, candidateId }) => {
-          const result = await window.aixelStages.previewDesign(target, { candidateId })
-          if (!result.ok) throw new Error(result.error)
-          return result.view
-        }, { target, candidateId: originalCandidate.id })
-        await size.click()
-        await dialog.getByLabel('캔버스 가로 (px)', { exact: true }).fill(String(preview.gameSize.width))
-        await dialog.getByLabel('캔버스 세로 (px)', { exact: true }).fill(String(preview.gameSize.height))
-        await dialog.getByLabel('캐릭터 키 (px)', { exact: true }).fill(String(preview.characterHeight))
-        await dialog.getByRole('button', { name: '크기 적용' }).click()
-        const local = control('AI 없이 픽셀화 · 손질로')
-        await expect(local).toBeEnabled({ timeout: 45_000 })
-        await local.click()
-        await expect(currentStage(page)).toHaveText('손질')
-        const saved = await new StageStore(asset, '01-design').latestVersion()
-        expect(saved).toMatchObject({ version: 2, candidateId: originalCandidate.id })
-        const pixel = await new StageStore<PixelDocument>(asset, '02-pixel').readDraft()
-        expect(pixel.origin?.startedFrom).toMatchObject({ version: 2, hash: saved?.documentHash })
       })
 
       await test.step('시안은 남길 특징을 열고, 픽셀화 받기에서 디자인 판을 확정한다', async () => {

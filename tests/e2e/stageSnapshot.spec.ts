@@ -42,9 +42,9 @@ async function picture(dir: string, name: string): Promise<string> {
   return path
 }
 
-function crate(size: number): Buffer {
+function crate(size: number, bottom = size - 6): Buffer {
   const image = blankImage(size, size)
-  for (let y = 12; y < size - 6; y++) for (let x = 10; x < size - 10; x++) setPixel(image, x, y, x < 16 || y < 18 || x >= size - 16 || y >= size - 12 ? DARK : RED)
+  for (let y = 12; y < bottom; y++) for (let x = 10; x < size - 10; x++) setPixel(image, x, y, x < 12 || y < 14 || x >= size - 12 || y >= bottom - 2 ? DARK : RED)
   return encodePng(image)
 }
 
@@ -67,7 +67,7 @@ async function confirmDraft(root: string, assetId: string, stageId: string): Pro
 async function itemWithNewInput(lib: Library, temp: string): Promise<AssetHandle> {
   const { asset } = await createKindAsset({ root: lib.root, name: '상자', request: '나무 상자', gameId: null, settings: { kind: 'item', item: { size: 32, held: false, madeFor: null } } })
   const id = asset.meta.assetId
-  const [candidate] = await appendDesignCandidates({ root: lib.root, assetId: id, stageId: '01-design' }, [{ bytes: crate(96), runId: 'design-run', tool: 'codex' }])
+  const [candidate] = await appendDesignCandidates({ root: lib.root, assetId: id, stageId: '01-design' }, [{ bytes: crate(32), runId: 'design-run', tool: 'codex' }])
   const picked = (await pickCandidate({ root: lib.root, assetId: id, stageId: '01-design' }, candidate.id)).draft
   if (!picked) throw new Error('시안을 고르지 못했습니다')
   await confirmStage({ root: lib.root, assetId: id, stageId: '01-design' }, picked.documentHash)
@@ -159,11 +159,11 @@ async function foxes(lib: Library): Promise<AssetHandle> {
   return fox
 }
 
-/** A character whose 01 design is confirmed, so its 02 offers the grid check before the first run. */
-async function designedCharacter(lib: Library, name = '격자 기사'): Promise<AssetHandle> {
+/** A character whose 01 design is confirmed: a picture drawn at the game's size. */
+async function designedCharacter(lib: Library, name: string): Promise<AssetHandle> {
   const { asset } = await createCharacter(lib.root, { name, request: '작은 기사', gameId: null })
   const target = { root: lib.root, assetId: asset.meta.assetId, stageId: '01-design' }
-  const [candidate] = await appendDesignCandidates(target, [{ bytes: crate(96), runId: 'design-grid', tool: 'codex' }])
+  const [candidate] = await appendDesignCandidates(target, [{ bytes: crate(64), runId: 'design-grid', tool: 'codex' }])
   const picked = (await pickCandidate(target, candidate.id)).draft
   if (!picked) throw new Error('시안을 고르지 못했습니다')
   await confirmStage(target, picked.documentHash)
@@ -178,7 +178,7 @@ async function propAtFinish(lib: Library, temp: string, options?: { name: string
     } }
   })
   const id = asset.meta.assetId
-  const [candidate] = await appendDesignCandidates({ root: lib.root, assetId: id, stageId: '01-design' }, [{ bytes: crate(96), runId: 'design-prop', tool: 'codex' }])
+  const [candidate] = await appendDesignCandidates({ root: lib.root, assetId: id, stageId: '01-design' }, [{ bytes: crate(32, 32), runId: 'design-prop', tool: 'codex' }])
   const picked = (await pickCandidate({ root: lib.root, assetId: id, stageId: '01-design' }, candidate.id)).draft
   if (!picked) throw new Error('시안을 고르지 못했습니다')
   await confirmStage({ root: lib.root, assetId: id, stageId: '01-design' }, picked.documentHash)
@@ -209,7 +209,11 @@ test('W74 O01 · 문의 시안 3장을 지키며 실패와 취소 뒤 새 시안
     const asset = await openAsset(fixture.library, 'ca1c98bb-13bb-4f68-961c-ae5ce49f1097')
     const old = await readCandidates(asset)
     expect(old).toHaveLength(3)
-    const replacement = await picture(resolve(fixture.userData, '..'), '문-새-시안')
+    // 이 문틀의 캔버스(16×48)에 맞게 그린 그림이라 그대로 확정한다.
+    const drawn = blankImage(16, 48)
+    for (let y = 8; y < 48; y++) for (let x = 2; x < 14; x++) setPixel(drawn, x, y, x === 2 || x === 13 ? DARK : RED)
+    const replacement = join(resolve(fixture.userData, '..'), '문-새-시안.png')
+    await writeFile(replacement, encodePng(drawn))
     const fake = await prepareFakeAi(resolve(fixture.userData, '..'))
     await w74Settings(fixture.userData)
     await fake.setPlan({ loginRequired: true })
@@ -546,7 +550,6 @@ test('W74 X03 · 일과 옛 단계 복귀, 편집·확정·실행·전송, 마�
   try {
     const lib = fixture.library
     const dir = resolve(fixture.userData, '..')
-    await designedCharacter(lib)
     await rigCharacter(lib, dir)
     const guidance = await designedCharacter(lib, '픽셀 안내 기사')
     const guidanceId = guidance.meta.assetId
@@ -572,17 +575,7 @@ test('W74 X03 · 일과 옛 단계 복귀, 편집·확정·실행·전송, 마�
       await button(name).click()
       await toStageScreen(page, stage)
     }
-    await test.step('손질에서 시안의 격자 검사를 열고 같은 손질로 복귀', async () => {
-      await button('격자 기사').click()
-      await waitForTaskScreen(page, '픽셀 손질')
-      await toTaskScreen(page, '디자인 고르기')
-      await page.locator('[data-workspace-design]').getByLabel('설정', { exact: true }).click()
-      await page.getByText('격자와 크기 다시 잡기', { exact: false }).click()
-      await expect(button('시안 격자 검사')).toBeEnabled()
-      await toTaskScreen(page, '픽셀 손질')
-    })
     await test.step('확정한 픽셀과 정리의 판과 안내를 보고 손질로 돌아가기', async () => {
-      await button('라이브러리').first().click()
       await button('픽셀 안내 기사').click()
       await toTaskScreen(page, '픽셀 손질')
       await button('픽셀 다시 계산').click()

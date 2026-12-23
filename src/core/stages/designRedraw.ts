@@ -16,11 +16,12 @@ import { readPalette } from '../palette'
 import {
   discardUnpublishedAssetStyle, parseStyleRef, pinAssetStyle, readAssetStyleImage, readAssetStyleSnapshot, readStyle, readStyleImage, withStyleLock
 } from '../styles'
-import { decodePng, pixelAt, type Rgba } from '../png'
+import { decodePng, type Rgba } from '../png'
 import type { PixelDocument } from '../methods/pixel/document'
 import { StageStore } from '../stage'
 import { readKindPixelization, type KindPixelizationPin } from './kindPixelization'
-import { DESIGN, TOUCH, readCharacterSpec, stageAsset, stageContext } from './character'
+import { DESIGN, TOUCH, readCharacterSpec, stageAsset, stageContext, type CharacterSpec } from './character'
+import { gridFloor, gridPictureWhy, usedColors } from './gridPicture'
 import { pngUrl } from './pictures'
 import { inspectPixelization, validatePixelization } from './pixelization'
 import { readCandidateDesignStyle } from './stylePrompts'
@@ -200,15 +201,6 @@ async function fittedFacts(asset: AssetHandle, ref: StyleImageRef, palette: stri
   }
 }
 
-function usedColors(image: Rgba): Set<string> {
-  const used = new Set<string>()
-  for (let y = 0; y < image.height; y++) for (let x = 0; x < image.width; x++) {
-    const c = pixelAt(image, x, y)
-    if (c !== null) used.add(c.toLowerCase())
-  }
-  return used
-}
-
 async function blobUrl(asset: AssetHandle, ref: StyleImageRef): Promise<string> {
   return pngUrl(await asset.blobs.get({ hash: ref.hash, ext: 'png' }))
 }
@@ -274,6 +266,11 @@ async function pixelizationView(asset: AssetHandle, saved = emptyPixelization())
   return { running, last, received, previous }
 }
 
+async function asIsWhy(asset: AssetHandle, { blob }: { blob: string }, defaults: Pick<CharacterSpec['defaults'], 'canvas' | 'palette' | 'maxColors'>): Promise<string | null> {
+  const png = await asset.blobs.get({ hash: blob, ext: 'png' }).catch(() => null)
+  return png ? gridPictureWhy(png, { ...defaults, floor: gridFloor(asset.meta, defaults.canvas) }) : '시안 그림을 읽지 못했습니다.'
+}
+
 export async function readDesignRedraw(target: StageTarget): Promise<DesignRedrawView> {
   const { asset } = await stageContext({ ...target, stageId: '01-design' })
   const file = await readFile(asset)
@@ -282,6 +279,7 @@ export async function readDesignRedraw(target: StageTarget): Promise<DesignRedra
   const character = asset.meta.kind === 'character' ? spec : null
   const palette = await assetPalette(asset, kind ?? character)
   const defaults = character?.defaults
+  const canvas = kind?.defaults ?? defaults
   const pixelizationDefaults = kind?.targetSize ?? (defaults ? { ...defaults.canvas, characterHeight: defaults.characterHeight } : null)
   const profile = spec?.profile
   const pinned = asset.meta.profile
@@ -329,6 +327,7 @@ export async function readDesignRedraw(target: StageTarget): Promise<DesignRedra
       improved: improved ? await blobUrl(asset, improved.original)
         .then((src) => ({ runId: improved.runId, at: improved.at, src, hash: improved.original.hash }), () => null) : null,
       pixelization: await pixelizationView(asset, record.pixelization),
+      asIsWhy: canvas ? await asIsWhy(asset, candidate, canvas) : null,
       use: record.use === 'redraw' && (record.pixelization?.received || record.received) ? 'redraw' : 'preview'
     }
   }
@@ -823,5 +822,3 @@ export async function rememberConfirmedRedraw(asset: AssetHandle, version: numbe
   else return
   await writeJsonAtomic(filePath(asset), { ...file, versions } satisfies RedrawFile)
 }
-
-export { usedColors }

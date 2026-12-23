@@ -26,7 +26,7 @@ async function drawPictures(dir: string, camera: 'top-down' | 'side', armsOut: b
   const save = (name: string, facing: typeof fit) =>
     writeFile(join(dir, `${name}.png`), encodePng(magnify(guideImage(facing, facing.rest, 64, 64, { joints: false }), 16)))
   await mkdir(dir, { recursive: true })
-  await save('design', fit)
+  await writeFile(join(dir, 'design.png'), encodePng(guideImage(fit, fit.rest, 64, 64, { joints: false })))
   if (camera === 'top-down') for (const to of ['e', 'n'] as const) await save(to, fitFacing(fit, base, to))
 }
 
@@ -90,7 +90,7 @@ for (const { camera, view, name, armsOut } of [
     await test.step('픽셀화 → 손질 확정', async () => {
       await expect(currentStage(page)).toHaveText('남길 특징')
       await button(page, '건너뛰기').click()
-      await button(page, 'AI 없이 픽셀화 · 손질로').click({ timeout: 30_000 })
+      await button(page, '이 그림 그대로 · 손질로').click({ timeout: 30_000 })
       await expect(currentStage(page)).toHaveText('손질', { timeout: 30_000 })
       await button(page, '픽셀 손질 확정').click({ timeout: 15_000 })
       await expect.poll(() => latest('04-touch')).toBe(1)

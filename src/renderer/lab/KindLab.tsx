@@ -141,7 +141,7 @@ function KindLabBody<T extends LabCommon>({ root, spec: opened, designs }: { roo
           (effect) => kindEffectWords({ ...effect, key: String(effect.key) }, spec.used[effect.key]))} />
         {asks && <Texts title="시안 AI에 보내는 글" name="요청 글" open={effects.some(({ sentences, images, start }) => sentences || images || start)}
           sentences={texts.request} requests={{ now: value.view.now.request, compare: value.view.compare.request }} />}
-        {laterStage && <Texts title={`${laterStage} 단계에서 AI에 보내는 글`} name={`${laterStage} 요청 글`} hint="예시 그림의 앱 초안을 확정했을 때의 요청입니다."
+        {laterStage && <Texts title={`${laterStage} 단계에서 AI에 보내는 글`} name={`${laterStage} 요청 글`} hint="예시 그림이 캔버스에 맞으면 그 그림으로, 아니면 네모로 만든 요청입니다."
           open={effects.some(({ later }) => later)} sentences={texts.later} requests={{ now: value.view.now.later, compare: value.view.compare.later }} />}
         {(now?.values || compare?.values) && <Texts title="게임에 보내는 값" name="게임에 보내는 값" open={effects.some(({ values }) => values)} sentences={texts.values} />}
       </>}

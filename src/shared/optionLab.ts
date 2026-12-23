@@ -7,7 +7,7 @@ import type { CharacterCamera } from './mannequin'
 import type { PaletteRef } from './palettes'
 import type { RunTool } from './runs'
 import type { LibraryDesignPick } from './stageSetup'
-import type { PixelizationDraftMethod, PixelizationSize, StylePixelization, StyleRef } from './styles'
+import type { StylePixelization, StyleRef } from './styles'
 
 /** 새 에셋의 캐릭터 옵션. `profile` leaves the value to the game profile. */
 export interface LabRequestSettings {
@@ -25,11 +25,8 @@ export interface LabRequestSettings {
   tool: RunTool
 }
 
-/** 픽셀화와 그 뒤의 계산. `outline`, `dithering`, `edgeMidtones` are a 화풍's values. */
+/** 게임 크기 그림에 하는 계산. `outline`, `dithering`, `edgeMidtones` are a 화풍's values. */
 export interface LabPixelSettings {
-  size: PixelizationSize
-  draftMethod: PixelizationDraftMethod
-  palette: PaletteRef | null
   outline: StylePixelization['outline']
   dithering: StylePixelization['dithering']
   edgeMidtones: boolean
@@ -107,7 +104,7 @@ export interface LabKindSettings {
 
 export interface LabKind {
   request: LabRequest | null
-  /** The request of a later AI stage, made from the app's draft of the example picture. */
+  /** The request of a later AI stage, made from the example picture when it fits the canvas, or a plain block. */
   later: (LabRequest & { stage: string }) | null
   stages: string[]
   canvas: { width: number; height: number }

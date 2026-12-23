@@ -332,7 +332,7 @@ describe('픽셀 캐릭터 단계 지도', () => {
   it('디자인 판과 별개로 고른 시안의 특징 기록과 이미지 개선을 구분한다', () => {
     const design = stage('01-design', 1)
     const record: DesignCandidateRedraw = {
-      pose: 'free', style: null, styleUnreadable: false, features: null, removed: [], running: null,
+      pose: 'free', style: null, styleUnreadable: false, asIsWhy: null, features: null, removed: [], running: null,
       last: null, received: null, improved: null, pixelization: { running: null, last: null, received: null }, use: 'preview'
     }
     const status = (skipped = false) => characterSteps(character([design]), [], undefined, { record, skipped }).slice(1, 3).map(s => s.status)
@@ -380,7 +380,7 @@ describe('픽셀 캐릭터 단계 지도', () => {
     const targetSize = { width: 64, height: 64, characterHeight: 56 }
     const received = { runId: 'p', at: '', targetSize, source: 'a', sourceHash: 'h', draft: 'b', result: 'c', resultHash: 'i' }
     const record: DesignCandidateRedraw = {
-      pose: 'free', style: null, styleUnreadable: false, features: null, removed: [], running: null,
+      pose: 'free', style: null, styleUnreadable: false, asIsWhy: null, features: null, removed: [], running: null,
       last: null, received: null, improved: null, pixelization: { running: null, last: null, received }, use: 'redraw'
     }
     const status = () => characterSteps(character([pixel]), [], undefined, { record }).find(s => s.kind === 'pixelize')?.status

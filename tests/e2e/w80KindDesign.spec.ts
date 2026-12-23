@@ -19,7 +19,7 @@ requirePrereqs('python')
 
 // W80 묶음 2 · 아이템 · 소품 · 그림 이펙트의 디자인 단계에 캐릭터의 한 시안 흐름(시안 고르기 → 남길 특징 → 이미지 개선 → 픽셀화 →
 // 받기)이 붙는다: 목표는 종류의 설정에서 온 글자(바꾸기 없음), 받기는 픽셀화 결과로 시안을 확정하고 픽셀 단계로, 결과 없이
-// 확정하면 예전처럼 픽셀 단계로. 재질에는 아직 없다. 픽셀화는 실제 처리기와 가짜 Codex.
+// 확정하면 게임 크기에 맞는 시안만 그대로 픽셀 단계로. 재질에는 아직 없다. 픽셀화는 실제 처리기와 가짜 Codex.
 
 const PROP: KindSettings = { kind: 'prop', prop: { footprint: { cols: 1, rows: 1 }, tileSize: 32, heightAllowance: 0, view: 'side', light: null, exitFrame: false } }
 const ITEM: KindSettings = { kind: 'item', item: { size: 16, held: false, madeFor: null } }
@@ -54,10 +54,10 @@ async function redrawView(page: Page, root: string, assetId: string): Promise<De
   return r.view
 }
 
-// K02 소품 and 그림 이펙트: each says its own target (가로×세로 · 바닥선, 프레임 · 첫 컷). 소품: 건너뛰기, 픽셀화, 버리기, then
-// 확정 without a result goes on as before. 이펙트: 픽셀화 받기 opens 픽셀. 재질: no flow yet.
-test('K02 소품 · 이펙트 목표 글, 버리고 그대로 확정, 재질에는 흐름 없음', async () => {
-  test.skip(!pythonPath, 'AIXEL_TEST_PYTHON: the 게임 크기 미리보기 is the app\'s pixel script')
+// K02 소품 and 그림 이펙트: each says its own target (가로×세로 · 바닥선, 프레임 · 첫 컷). 소품: 건너뛰기, 픽셀화, 버리기;
+// without a result a 시안 bigger than the game's canvas cannot be confirmed. 이펙트: 픽셀화 받기 opens 픽셀. 재질: no flow yet.
+test('K02 소품 · 이펙트 목표 글, 버리면 큰 시안은 확정 막힘, 재질에는 흐름 없음', async () => {
+  test.skip(!pythonPath, 'AIXEL_TEST_PYTHON: 픽셀화 is the app\'s pixel script')
   test.setTimeout(240_000)
   registerBuiltinMethods()
   const fixture = await prepareTaskFixture('K02')
@@ -73,7 +73,7 @@ test('K02 소품 · 이펙트 목표 글, 버리고 그대로 확정, 재질에�
     try {
       const page = await openPage(app)
 
-      // 소품: 건너뛰기 → 픽셀화 from the 시안 → 버리기 → plain 확정.
+      // 소품: 건너뛰기 → 픽셀화 from the 시안 → 버리기 → 확정 막힘.
       await button(page, '나무 통').click()
       await expect(design(page)).toBeVisible()
       await pick(page, 2)
@@ -99,8 +99,10 @@ test('K02 소품 · 이펙트 목표 글, 버리고 그대로 확정, 재질에�
       await button(page, '결과 더').click()
       await button(page, '결과 버리기').click()
       await expect(next(page)).toHaveText('픽셀화 요청')
-      await button(page, '현재 그림으로 디자인 확정').click()
-      await expect.poll(() => new StageStore(prop, '01-design').latestVersion()).toMatchObject({ version: 1 })
+      const plain = button(page, '현재 그림으로 디자인 확정')
+      await expect(plain).toBeDisabled()
+      await expect(plain).toHaveAttribute('title', /보다 큽니다/)
+      expect(await new StageStore(prop, '01-design').listVersions()).toEqual([])
       expect(Object.values((await redrawView(page, lib.root, prop.meta.assetId)).candidates).every(({ pixelization }) => pixelization.received === null)).toBe(true)
 
       // 이펙트: 프레임 · 첫 컷; 받기 · 픽셀 단계로.
@@ -112,7 +114,7 @@ test('K02 소품 · 이펙트 목표 글, 버리고 그대로 확정, 재질에�
       await next(page).click()
       await expect(next(page)).toHaveText('받기 · 픽셀 단계로', { timeout: 90_000 })
       const effectPrompt = (await ai.styleCalls()).at(-1)!.prompt
-      expect(effectPrompt).toContain('발광 중심과 주변 발광 띠')
+      expect(effectPrompt).toContain('이펙트 하나만 판의 가운데에 그립니다')
       expect(effectPrompt).not.toMatch(/벽 조각|이웃 조각|아이템 긴 변|소품이 맨 아랫줄|화풍 픽셀화 값\n외곽선/)
       await next(page).click()
       await expect(design(page)).toHaveCount(0, { timeout: 60_000 })
@@ -176,17 +178,12 @@ test('상반신과 얼굴만 시안을 픽셀화해 받아 손질을 거쳐 PNG�
         await pick(page, 1)
         await openStage(page, /^픽셀화$/)
         await expect(target(page)).toContainText('캔버스 64×64px')
-        const [candidateId] = Object.keys((await redrawView(page, lib.root, asset.meta.assetId)).candidates)
-        const preview = await page.evaluate(({ root, assetId, candidateId }) => window.aixelDesignRedraw.preview(
-          { root, assetId, stageId: '01-design' }, { candidateId, source: 'design' }
-        ), { root: lib.root, assetId: asset.meta.assetId, candidateId })
-        expect(preview).toMatchObject({ ok: true, view: { targetSize: { width: 64, height: 64 } } })
         await next(page).click()
         await expect(next(page)).toHaveText('받기 · 픽셀 단계로', { timeout: 60_000 })
         const prompt = (await ai.styleCalls()).at(-1)!.prompt
-        expect(prompt).toContain('캔버스 안에 그림 전체를 맞추고')
+        expect(prompt).toContain('시안에 담긴 범위만 그립니다')
         expect(prompt).toContain(composition.face === 'covered' ? '가림' : '그리지 않습니다')
-        expect(prompt).not.toMatch(/기준 키|발 위치|바닥|시선과 표정/)
+        expect(prompt).not.toMatch(/기준 키|발 위치|시선과 표정/)
         await next(page).click()
         await expect(design(page)).toHaveCount(0, { timeout: 30_000 })
         const received = Object.values((await redrawView(page, lib.root, asset.meta.assetId)).candidates)[0].pixelization.received

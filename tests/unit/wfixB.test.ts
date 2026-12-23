@@ -8,7 +8,6 @@ import { stageSituation, taskActionFlags, taskActionKind, taskCheckStage, taskSt
 import { taskActionWords } from '../../src/renderer/stage/words'
 import { PoseTaskLink } from '../../src/renderer/mannequin/ModelNextActions'
 import { versionSource } from '../../src/renderer/stage/tasks/TaskPieces'
-import { DesignCompare, designComparePair, type PreviewEntry } from '../../src/renderer/stage/tasks/DesignTask'
 import { stoppedRetryLine } from '../../src/renderer/stage/Cards'
 
 // W74 wfix 묶음 B: 써 보기에서 찾은 캐릭터 일 화면과 옛 단계 화면의 헷갈림.
@@ -88,45 +87,7 @@ describe('26. 실패 카드의 다시 요청 안내', () => {
   })
 })
 
-describe('14. 디자인 시안과 확정 판 견주기', () => {
-  const view = (preview: string) => ({ preview, gameSize: { width: 16, height: 16 } }) as unknown as Extract<PreviewEntry, { state: 'done' }>['view']
-  const done = (preview: string): PreviewEntry => ({ state: 'done', token: 1, size: '', view: view(preview) })
-  const cand = (id: string, number: number) => ({ id, number }) as NonNullable<StageView['design']>['candidates'][number]
-  const design = (confirmed: { version: number; candidateId: string }[]): StageView['design'] => ({ candidates: [cand('c1', 1), cand('c2', 2)], pickedId: null, confirmed })
-  const entries = { c1: done('one.png'), c2: done('two.png') }
-  it('확정한 판이 없으면 견주지 않는다', () => {
-    expect(designComparePair(design([]), entries, 'c2', undefined)).toBeNull()
-  })
-  it('다른 시안을 고르면 확정 판이 아래, 고른 시안이 위', () => {
-    expect(designComparePair(design([{ version: 1, candidateId: 'c1' }]), entries, 'c2', done('one.png'))).toEqual({
-      before: { name: '확정 1판 · 시안 1', src: 'one.png' }, after: { name: '고른 시안 2', src: 'two.png' }, missing: null, sizeNote: null
-    })
-  })
-  it('확정한 시안을 고른 채면 확정 판만 보이고 까닭을 말한다', () => {
-    expect(designComparePair(design([{ version: 1, candidateId: 'c1' }]), entries, 'c1', done('one.png'))).toMatchObject({ after: null, missing: expect.any(String) })
-    expect(designComparePair(design([{ version: 1, candidateId: 'c1' }]), { c1: done('one.png') }, 'c2', done('one.png'))).toMatchObject({ after: { src: null }, missing: expect.any(String) })
-  })
-})
-
 // ── 바깥 리뷰 반영 ──
-
-describe('리뷰 1. 디자인 비교의 확정 판은 확정 당시 크기로 바꾼 그림', () => {
-  const view = (preview: string, width = 16, height = 16) => ({ preview, gameSize: { width, height } }) as unknown as Extract<PreviewEntry, { state: 'done' }>['view']
-  const done = (preview: string, width?: number, height?: number): PreviewEntry => ({ state: 'done', token: 1, size: '', view: view(preview, width, height) })
-  const cand = (id: string, number: number) => ({ id, number }) as NonNullable<StageView['design']>['candidates'][number]
-  const design: StageView['design'] = { candidates: [cand('c1', 1), cand('c2', 2)], pickedId: null, confirmed: [{ version: 1, candidateId: 'c1', logicalSize: { width: 16, height: 16 } }] }
-  it('시안 목록의 자동 크기 그림이 아니라 따로 계산한 확정 당시 그림을 아래에 둔다', () => {
-    const pair = designComparePair(design, { c1: done('auto.png', 20, 24), c2: done('two.png') }, 'c2', done('kept.png'))
-    expect(pair).toEqual({ before: { name: '확정 1판 · 시안 1', src: 'kept.png' }, after: { name: '고른 시안 2', src: 'two.png' }, missing: null, sizeNote: null })
-  })
-  it('확정 당시 그림을 아직 계산 중이면 그렇게 말한다', () => {
-    expect(designComparePair(design, { c2: done('two.png') }, 'c2', undefined)).toMatchObject({ before: { src: null }, missing: expect.any(String) })
-  })
-  it('두 그림의 게임 크기가 다르면 다른 픽셀을 세지 않는다고 말한다', () => {
-    expect(designComparePair(design, { c2: done('two.png', 20, 24) }, 'c2', done('kept.png'))?.sizeNote)
-      .toBe('확정 판은 16×16px, 고른 시안은 20×24px라 다른 픽셀은 세지 않습니다.')
-  })
-})
 
 describe('리뷰 2. 다른 단계의 확정은 실패를 지우지 않는다', () => {
   const pixel = task('pixel', ['02-pixel', '03-clean', '04-touch'])
@@ -204,14 +165,5 @@ describe('리뷰 7. 실패 카드는 화면에 있는 단추를 안내한다', (
     expect(stoppedRetryLine(run({}), { card: 'AI로 모형 맞추기 요청', button: 'AI에게 보내기' }))
       .toBe('다시 실행 · 「AI로 모형 맞추기 요청」 → 「AI에게 보내기」')
     expect(stoppedRetryLine(run({}), null)).toBeNull()
-  })
-})
-
-describe('리뷰 8. 디자인 비교 단추는 일 화면의 공통 비교 막대', () => {
-  it('밀어 보기와 겹쳐 보기를 공통 .seg 단추로 그리고 따로 크기를 정하지 않는다', () => {
-    const pair = { before: { name: '확정 1판 · 시안 1', src: 'a.png' }, after: { name: '고른 시안 2', src: 'b.png' }, missing: null, sizeNote: null }
-    const html = renderToStaticMarkup(createElement(DesignCompare, { pair }))
-    expect(html).toMatch(/<div class="seg" role="group" aria-label="비교 방식">.*밀어 보기.*겹쳐 보기/)
-    expect(html).not.toMatch(/style="[^"]*height/)
   })
 })

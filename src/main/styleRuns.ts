@@ -1,19 +1,17 @@
 import { randomUUID } from 'node:crypto'
-import { copyFile, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { drawingLimit } from '../core/ai/drawingLimit'
 import { canonicalJson } from '../core/hash'
 import { asInt, asString } from '../core/json'
+import { prepareFirstPicture, readFirstPicture, type FirstPicture } from '../core/kinds/firstDraw'
 import { libraryPaths, openLibrary } from '../core/library'
 import { decodePng } from '../core/png'
 import { refuseHeld } from '../core/migrationHold'
 import { preserveCharacterComposition } from '../shared/initialPose'
 import { readKindPixelization } from '../core/stages/kindPixelization'
 import { DESIGN, PIXEL, stageContext } from '../core/stages/character'
-import {
-  candidatePng, convertCharacterDesign,
-  styleTestConversionSettings, type PrepareStageOptions
-} from '../core/stages/runs'
+import { candidatePng, type PrepareStageOptions } from '../core/stages/runs'
 import {
   parseInferredStyle, parseStyleFeatures, readCandidateDesignStyle, STYLE_REFERENCE_RULE, styleDescription, styleFeatureLines,
   styleFeaturePrompt, styleInferencePrompt, styleReferenceSheet, suggestedStyleFeatures
@@ -25,13 +23,14 @@ import {
 } from '../core/styles'
 import type { RunChoice } from '../shared/runs'
 import {
-  STYLE_INFERENCE_MIN_IMAGES, type AixelStyleRunApi, type StyleCandidateTarget, type StyleImageRef,
+  DEFAULT_PIXELIZATION_TOOL, pixelizationChoice, STYLE_INFERENCE_MIN_IMAGES, type AixelStyleRunApi, type StyleCandidateTarget, type StyleImageRef,
   type StyleQuickFit, type StyleRedrawResult, type StyleReply
 } from '../shared/styles'
 import { PictureRecoveryError } from './runner/pictureFiles'
-import { codexCleanupJudge, codexStyleDraw } from './runner/runner'
+import { codexCleanupJudge, codexStyleDraw, runDirect } from './runner/runner'
 import { cancelStyleInference, cancelStylePixelization, cancelStyleRedraw, inferJobKey, redrawJobKey, styleRun } from './styleRunJobs'
 import { registerStyleRunHandlers } from './styles'
+import { drawingStyle } from './picturePixels'
 import { pixelizeStyle } from './stylePixelization'
 import { recordStyleRun } from './styleRunLog'
 
@@ -186,9 +185,17 @@ export function registerStyleRuns(getStageRunOptions: () => Promise<PrepareStage
         let fitted: Buffer | undefined
         let fitError = ''
         try {
-          const result = await convertCharacterDesign(bytes, styleTestConversionSettings(), join(dir, 'fit'),
-            options.resourceRoot ?? process.cwd(), options.pythonPath ?? 'python3', { signal })
-          fitted = result.bytes
+          const folder = join(await realpath(dir), 'fit')
+          await mkdir(folder)
+          const choice = pixelizationChoice(DEFAULT_PIXELIZATION_TOOL, options.runDefaults)
+          const tools = { resourceRoot: options.resourceRoot ?? process.cwd(), pythonPath: options.pythonPath ?? 'python3' }
+          const picture: FirstPicture = {
+            size: { kind: 'prop', width: 64, height: 64 }, design: bytes, palette: null, maxColors: 24,
+            request: [`그릴 것 · ${subject}`, await drawingStyle(tools.resourceRoot, edit.pixelization)].filter(Boolean).join('\n\n')
+          }
+          const run = await prepareFirstPicture(folder, picture, { ...tools, worker: { type: 'cli', choice } })
+          await recordStyleRun(lib.root, '시험 그림을 격자에 그리기', run.prompt, signal, (output) => runDirect(choice, folder, signal, run, output))
+          fitted = (await readFirstPicture(folder, picture, tools)).png
         } catch (error) {
           signal.throwIfAborted()
           fitError = errorText(error)
@@ -196,7 +203,7 @@ export function registerStyleRuns(getStageRunOptions: () => Promise<PrepareStage
         signal.throwIfAborted()
         const [image, quickImage] = await putStyleImages(lib, target, [
           { bytes, name: subject },
-          ...(fitted ? [{ bytes: fitted, name: '빠른 변환' }] : [])
+          ...(fitted ? [{ bytes: fitted, name: '게임 크기 그림' }] : [])
         ])
         const quickFit: StyleQuickFit = quickImage ? { state: 'ready', image: quickImage } : { state: 'failed', error: fitError }
         signal.throwIfAborted()

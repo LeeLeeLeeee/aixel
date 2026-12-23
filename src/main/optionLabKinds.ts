@@ -9,13 +9,14 @@ import { kindExporter } from '../core/kinds/export'
 import { framePng } from '../core/kinds/run'
 import { createLibrary, withScratchLibrary } from '../core/library'
 import type { PixelDocument } from '../core/methods/pixel/document'
-import { decodePng, encodePng } from '../core/png'
+import { blankImage, decodePng, encodePng, setPixel } from '../core/png'
 import { StageStore, type VersionFile } from '../core/stage'
 import { DESIGN, PIXEL, stageContext, TOUCH } from '../core/stages/character'
 import { readKindPixelization } from '../core/stages/kindPixelization'
 import { createKindAsset, stageGraph } from '../core/stages/kinds'
 import { pixelDocument, pngUrl } from '../core/stages/pictures'
-import { convertCharacterDesign, kindPixelizationSettings, prepareStageRun, runPixelStage, type PrepareStageOptions } from '../core/stages/runs'
+import { gridFloor, gridPicture, gridPictureWhy } from '../core/stages/gridPicture'
+import { prepareStageRun, runPixelStage, type PrepareStageOptions } from '../core/stages/runs'
 import { ensureDesign, openStage, readCandidates } from '../core/stages/state'
 import { wallRoomPreview } from '../core/stages/wallRoom'
 import { changedCells, copyInputs, firstRequest, hashedRequest, inTemp, labChoice, labPicture, plainRequest, remembered, type HashedRequest } from './optionLab'
@@ -41,6 +42,13 @@ async function confirmed(asset: AssetHandle, stageId: string, document: PixelDoc
   return stage.commitVersion('human')
 }
 
+/** A block over the middle half of the canvas. */
+function standIn({ width, height }: { width: number; height: number }, color = '#888888'): Buffer {
+  const image = blankImage(width, height)
+  for (let y = height >> 2; y < height - (height >> 2); y++) for (let x = width >> 2; x < width - (width >> 2); x++) setPixel(image, x, y, color)
+  return encodePng(image)
+}
+
 /** What the app itself does after the 시안 of an item, a prop or an effect, on the example picture. */
 async function afterDesign(work: Work, asset: AssetHandle, { settings, tool }: LabKindSettings): Promise<Pick<Made, 'later' | 'pictures' | 'values'>> {
   const { root, dir, source, options, signal } = work
@@ -48,11 +56,13 @@ async function afterDesign(work: Work, asset: AssetHandle, { settings, tool }: L
   if (!kind) return { later: null, pictures: [], values: null }
   const { assetId } = asset.meta
   const target = (stageId: string) => ({ root, assetId, stageId })
-  const draft = await convertCharacterDesign(Buffer.from(source), kindPixelizationSettings(await stageContext(target(PIXEL)), kind), join(dir, 'draft'),
-    resourcesOf(work), pythonOf(work), { signal })
-  const { width, height } = draft.image
-  const pictures = [picture('앱 초안', draft.bytes)]
-  const document = pixelDocument(width, height, draft.palette, await asset.blobs.put(draft.bytes, 'png'))
+  // The example goes on as it is when it is at the game's size; a plain block stands in for a bigger one.
+  const { canvas, palette: fixed, maxColors } = kind.defaults
+  const place = { canvas, palette: fixed, maxColors, floor: gridFloor(asset.meta, canvas) }
+  const fits = !gridPictureWhy(source, place)
+  const { bytes, image: { width, height }, palette } = gridPicture(fits ? source : standIn(canvas, fixed?.[0]), place)
+  const pictures = fits ? [picture('예시 그림', bytes)] : []
+  const document = pixelDocument(width, height, palette, await asset.blobs.put(bytes, 'png'))
   await confirmed(asset, settings.kind === 'effect' ? PIXEL : TOUCH, document)
   if (settings.kind === 'prop') {
     const prepared = await prepareStageRun({ target: target(PROP_FINISH_STAGE), worker: APP_WORKER, task: { kind: 'stage' }, seenDraftHash: null }, options)

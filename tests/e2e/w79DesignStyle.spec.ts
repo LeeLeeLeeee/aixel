@@ -147,7 +147,7 @@ async function handedHash(asset: AssetHandle): Promise<string | undefined> {
 // F03: a 시안 asked with a 판 the library no longer has: 찾을 수 없음 with 다시 찾기 and 다른 화풍 고르기, 이미지 개선, 픽셀화
 // and 대표 그림과 나란히 off. An old asset with no 화풍: 화풍 없음, 이미지 개선 on with 특징 only.
 test('F03 찾을 수 없는 화풍과 화풍 없는 옛 에셋', async () => {
-  test.skip(!pythonPath, 'AIXEL_TEST_PYTHON: the 게임 크기 미리보기 is the app\'s pixel script')
+  test.skip(!pythonPath, 'AIXEL_TEST_PYTHON: 픽셀화 is the app\'s pixel script')
   test.setTimeout(240_000)
   registerBuiltinMethods()
   const fixture = await prepareTaskFixture('F03')
@@ -235,7 +235,7 @@ test('F03 찾을 수 없는 화풍과 화풍 없는 옛 에셋', async () => {
 // PNG over, and 확정 판과 견주기 shows it; an 이미지 개선 that ends (ready or failed) while its screen was left reaches the
 // screen opened again; 시안 요청 waits while improving; 픽셀화 at a changed target; 나란히 and 겹쳐 보기 compare the two images.
 test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝난 이미지 개선, 시안 요청 잠금, 목표 바꾸기, 나란히와 겹쳐 보기', async () => {
-  test.skip(!pythonPath, 'AIXEL_TEST_PYTHON: the 게임 크기 미리보기 is the app\'s pixel script')
+  test.skip(!pythonPath, 'AIXEL_TEST_PYTHON: 픽셀화 is the app\'s pixel script')
   test.setTimeout(300_000)
   registerBuiltinMethods()
   const fixture = await prepareTaskFixture('F04')
@@ -421,9 +421,8 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
       await toTaskScreen(page, '디자인 고르기')
       await assetSettings(page).click()
       const use = page.getByRole('group', { name: '쓸 그림' })
-      await use.getByRole('button', { name: /게임 크기 미리보기/ }).click()
-      await expect(button(page, '현재 그림으로 디자인 확정')).toHaveCount(0)
-      await use.getByRole('button', { name: /픽셀화 결과/ }).click()
+      await expect(use.getByRole('button', { name: /이 그림 그대로/ })).toBeDisabled()
+      await expect(use.getByRole('button', { name: /픽셀화 결과/ })).toHaveAttribute('aria-pressed', 'true')
       await expect(button(page, '현재 그림으로 디자인 확정')).toHaveCount(0)
       await assetSettings(page).click()
 

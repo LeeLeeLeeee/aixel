@@ -70,14 +70,9 @@ export function requestOptions(library: LabLibrary): LabOption<LabRequestSetting
   ]
 }
 
-export function pixelOptions(palettes: PaletteListItem[]): { group: string; options: LabOption<LabPixelSettings>[] }[] {
+export function pixelOptions(): { group: string; options: LabOption<LabPixelSettings>[] }[] {
   type S = LabPixelSettings
   return [
-    { group: '픽셀화', options: [
-      option<S, 'draftMethod'>('draftMethod', '초안 방식', [['면적 평균 (A)', 'area'], ['가장 많이 쓰인 색 (D)', 'dominant']]),
-      option<S, 'palette'>('palette', '팔레트', [['고르지 않음 (최대 32색)', null], ...palettes.map((palette): [string, S['palette']] =>
-        [versionName(palette), { paletteId: palette.paletteId, version: palette.version }])])
-    ] },
     { group: '화풍의 픽셀화 값', options: [
       option<S, 'outline'>('outline', '외곽선', [[OUTLINES.keep, { mode: 'keep' }], [OUTLINES.none, { mode: 'none' }], [`${OUTLINES['one-color']} #14121a`, { mode: 'one-color', color: '#14121a' }]]),
       option<S, 'dithering'>('dithering', '디더링', named(DITHERING) as [string, S['dithering']][]),
