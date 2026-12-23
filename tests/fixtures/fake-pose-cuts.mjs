@@ -6,8 +6,12 @@ import { PNG } from 'pngjs'
 
 const dir = process.argv.at(-1)
 mkdirSync(join(dir, 'out'), { recursive: true })
-for (const { number } of JSON.parse(readFileSync(join(dir, 'job.json'), 'utf8')).cuts) {
-  const cut = PNG.sync.read(readFileSync(join(dir, `pose-${number}.png`)))
-  for (let i = 0; i < cut.data.length; i += 4) if (cut.data[i + 3]) cut.data.set([224, 164, 88, 255], i)
+const { width, height, poseZoom, cuts } = JSON.parse(readFileSync(join(dir, 'job.json'), 'utf8'))
+for (const { number } of cuts) {
+  const pose = PNG.sync.read(readFileSync(join(dir, `pose-${number}.png`)))
+  const cut = new PNG({ width, height })
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    if (pose.data[(y * pose.width + x) * poseZoom * 4 + 3]) cut.data.set([224, 164, 88, 255], (y * width + x) * 4)
+  }
   writeFileSync(join(dir, 'out', `cut-${number}.png`), PNG.sync.write(cut))
 }

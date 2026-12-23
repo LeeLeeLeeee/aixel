@@ -65,7 +65,9 @@ export function useRunChoice(agy: AgyOffer = 'none', from: RunChoice | null = nu
   const overrides = from || !preference ? local : preference.overrides
   const both = agyOn && agy === 'pair' && bothPicked
   const tool = (from ? toolPick : preference?.tool ?? toolPick) ?? settings?.defaultTool ?? 'codex'
-  const shownTool = both ? 'codex' : tools.includes(tool) ? tool : tools[0]
+  // agy is the 기본 AI, or was picked before, where it cannot be used.
+  const fromAgy = !both && tool === 'agy' && !tools.includes('agy')
+  const shownTool = both || (fromAgy && tools.includes('codex')) ? 'codex' : tools.includes(tool) ? tool : tools[0]
   const defaults = shownTool === 'agy' ? null : settings?.runDefaults[shownTool]
   const accounts = shownTool === 'agy' ? [] : settings?.accounts[shownTool] ?? []
   const account = overrides[shownTool]?.account ?? defaults?.account ?? ''
@@ -90,7 +92,7 @@ export function useRunChoice(agy: AgyOffer = 'none', from: RunChoice | null = nu
     setTool(value)
     remember(value, overrides)
   }
-  return { choice, tools, accounts, model, why, ready: settings !== null, setTool: pickTool, change, both, offerBoth: agyOn && agy === 'pair' }
+  return { choice, tools, accounts, model, why, ready: settings !== null, setTool: pickTool, change, both, offerBoth: agyOn && agy === 'pair', fromAgy }
 }
 
 export function AccountSelect({ value, accounts, onChange, disabled }: {
@@ -176,6 +178,7 @@ export function RunButton({ pick, label, className = 'btn btn-sm', disabled, onC
     <RunPopover label={waitWords.choose} className={className} arrow>
       <RunChoiceFields pick={pick} />
       {note && <p className="hint">{note}</p>}
+      {pick.fromAgy && <p className="hint">agy는 여기서 쓸 수 없어 {RUN_TOOL_LABELS[pick.choice.tool]}로 바꿨습니다.</p>}
       <p className="hint">{waitWords.remembered}</p>
       {cost && <p>{cost}</p>}
       {pick.why && <p className="hint hint-warn">{pick.why}</p>}

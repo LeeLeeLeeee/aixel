@@ -17,7 +17,6 @@ import { PLAN_PIXEL_PHASE, planKeys, planProblems, type AiPlanCut, type PlanPose
 import type { RunChoice, RunStartRequest } from '../../shared/runs'
 import type { AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
-import { bodyPlanFor, type BodyPlanRef } from '../../shared/bodyPlan'
 import { cameraFor } from '../../shared/mannequinModel'
 import { hashJson, sha256 } from '../hash'
 import type { JsonValue } from '../json'
@@ -216,8 +215,7 @@ export async function preparePlannedCli(prepared: PlannedPrepared, folder: strin
     await writeFile(join(folder, 'out', 'candidate-1.png'), bytes)
     return { prompt: '' }
   }
-  if (plan.pose && drawsWithCode(prepared.worker)) return directCli(prepared, plan.pose, folder, base.image, { targets, neighbours, reason: redo?.reason.trim() ?? '' })
-  if (plan.pose) return poseCli(prepared, plan.pose, folder, base, { targets, neighbours, reason: redo?.reason.trim() ?? '' })
+  if (plan.pose) return directCli(prepared, plan.pose, folder, base.image, { targets, neighbours, reason: redo?.reason.trim() ?? '' })
   const template = await readFile(join(prepared.resourceRoot, 'resources', 'stages', 'motion-sheet.md'), 'utf8')
   const [guide, config] = template.split('<!-- feature-board')
   if (!config) throw new Error('동작 시트의 부분 그림판 규칙이 없습니다.')
@@ -290,17 +288,13 @@ export async function readPoseSheet(folder: string): Promise<PoseSheetRecord & {
   return saved.notes ? { ...saved, model } : { ...saved, model, picture: await readFile(join(folder, 'out', 'candidate-1.png')) }
 }
 
-/** What a far limb's colour is told by (W132): the face, the near hand when no face is seen, or the near limb of another body. */
-export const farSide = (fit: BodyPlanRef, faceShown: boolean): string =>
-  bodyPlanFor(fit).geometry !== 'humanoid-v1' ? '다른 몸' : faceShown ? '얼굴 보임' : '얼굴 안 보임'
-
 const fill = (text: string, values: Record<string, string>): string => text.replace(/\{\{(\w+)\}\}/g, (_, key: string) => values[key])
 
 const readWords = async (resourceRoot: string, file: string): Promise<Record<string, string>> =>
   Object.fromEntries((await readFile(join(resourceRoot, 'resources', 'stages', file), 'utf8'))
     .split(/^<!-- /m).slice(1).map((part) => part.split(/ -->\r?\n/)).map(([key, text]) => [key, text.trim()]))
 
-/** What both ways to draw a pose motion say of its view, its cuts and its steps. `words`: `motion-pose-sheet.md`. */
+/** What the request says of a pose motion's view, its cuts and its steps. `words`: `motion-direct.md`. */
 function poseWords(prepared: PlannedPrepared, pose: PlanPose, words: Record<string, string>, cuts: AiPlanCut[], { doc, frames }: Awaited<ReturnType<typeof poseFrames>>) {
   const kind = isGait(doc.loop, frames.map(({ support }) => support)) ? '발 순서' : '큰 자세'
   const half = cuts.length / 2
@@ -327,12 +321,14 @@ async function directJob(prepared: PlannedPrepared, pose: PlanPose, base: Rgba) 
   const posed = await poseFrames(asset, pose)
   const { doc, frames } = posed
   const cuts = settings.aiPlan!.cuts.filter(({ cutId }) => send.includes(cutId))
-  const [{ areas, head }, poses] = await Promise.all([cutAreas(pose, frames, base, AREA_SPARE, doc.loop), drawPoses(pose, frames, base, 2)])
+  // A small model's limbs are a cell or two wide: at the game's size its outline hides which one is near.
+  const poseZoom = Math.max(2, Math.min(8, Math.floor(640 / Math.max(base.width, base.height) / 2) * 2))
+  const [{ areas, head }, poses] = await Promise.all([cutAreas(pose, frames, base, AREA_SPARE, doc.loop), drawPoses(pose, frames, base, poseZoom)])
   const document = (await readPinned(asset, prepared.inputs[0])).document
-  const job: DirectJob = { base, palette: document.palette, head, cuts: cuts.map(({ cutId }, i) => {
+  const job: DirectJob = { base, palette: document.palette, head, poseZoom, cuts: cuts.map(({ cutId }, i) => {
     const at = doc.cuts.findIndex(({ id }) => id === cutId)
     if (at < 0) throw new Error('자세에 없는 컷이 있습니다. 자세 화면에서 다시 확정해 주세요.')
-    return { cutId, number: i + 1, area: areas[at], pose: resize(poses[at], base.width, base.height, true) }
+    return { cutId, number: i + 1, area: areas[at], pose: poses[at] }
   }) }
   return { job, cuts, posed }
 }
@@ -346,7 +342,7 @@ async function directCli(prepared: PlannedPrepared, pose: PlanPose, folder: stri
   const other = await otherMotion(asset, prepared.stage.stageId, settings)
   if (other) await writeFile(join(folder, 'other.png'), other.picture)
   const words = await readWords(resourceRoot, 'motion-direct.md')
-  const { kind, ...told } = poseWords(prepared, pose, await readWords(resourceRoot, 'motion-pose-sheet.md'), cuts, posed)
+  const { kind, ...told } = poseWords(prepared, pose, words, cuts, posed)
   const codex = worker.type === 'cli' && worker.choice.tool === 'codex'
   const command = lookCommand(prepared, folder, 'direct_look', worker)
   const range = (left: number, right: number, top: number, bottom: number): string => `x ${left}~${right}, y ${top}~${bottom}`
@@ -354,7 +350,7 @@ async function directCli(prepared: PlannedPrepared, pose: PlanPose, folder: stri
   const prompt = [
     fill(words['본문'], {
       ...told, name: (settings.dir && settings.of) || settings.request.name, count: String(cuts.length), width: String(base.width), height: String(base.height),
-      zoom: String(zoom), left: String(box.left), right: String(box.right), top: String(box.top), bottom: String(box.bottom),
+      zoom: String(zoom), poseZoom: String(job.poseZoom), left: String(box.left), right: String(box.right), top: String(box.top), bottom: String(box.bottom),
       given: [
         other && fill(words['다른 동작'], { other: other.name }),
         targets.length && fill(words['지금 컷'], { targets: fileNames(targets) }),
@@ -403,49 +399,6 @@ async function completeDirect(prepared: PlannedPrepared, folder: string, guard: 
     ...layout, cutIds: cuts.map(({ cutId }) => cutId), notes: Object.fromEntries(cuts.map(({ cutId, wrong, notes }) => [cutId, [...wrong, ...notes]]))
   } satisfies PoseSheetRecord)
   return document
-}
-
-/** W126: the whole picture and the model sheet of the same poses. The character's parts are in neither. */
-async function poseCli(prepared: PlannedPrepared, pose: PlanPose, folder: string, base: { document: PixelDocument; image: Rgba },
-  { targets, neighbours, reason }: { targets: string[]; neighbours: string[]; reason: string }): Promise<PlannedCli> {
-  const { settings, resourceRoot } = prepared
-  const plan = settings.aiPlan!
-  const { send } = prepared.planned!
-  const { doc, frames } = await poseFrames(prepared.asset, pose)
-  const cuts = plan.cuts.filter(({ cutId }) => send.includes(cutId))
-  const shown = cuts.map(({ cutId }) => {
-    const frame = frames[doc.cuts.findIndex(({ id }) => id === cutId)]
-    if (!frame) throw new Error('자세에 없는 컷이 있습니다. 자세 화면에서 다시 확정해 주세요.')
-    return frame
-  })
-  const { columns, rows } = sheetLayout(cuts.length, true)
-  const [picture, sheet] = [join(folder, 'reference-01.png'), join(folder, 'reference-02.png')]
-  const zoom = sheetZoom(base.document, { columns, rows })
-  await writeFile(picture, encodePng(resize(base.image, base.image.width * zoom, base.image.height * zoom, true)))
-  // All the motion's poses settle on the floor together, so a redrawn cut stands where it did.
-  const drawn = await drawPoses(pose, frames, base.document, zoom)
-  await writeFile(sheet, encodePng(poseSheet(shown.map((frame) => drawn[frames.indexOf(frame)]), columns)))
-  await writeJsonAtomic(join(folder, POSE_SHEET), { columns, rows, cutIds: cuts.map(({ cutId }) => cutId) } satisfies PoseSheetRecord)
-  const words = await readWords(resourceRoot, 'motion-pose-sheet.md')
-  const { kind, ...told } = poseWords(prepared, pose, words, cuts, { doc, frames })
-  const { generationLimit } = readPlanRules(resourceRoot)
-  const values: Record<string, string> = {
-    name: (settings.dir && settings.of) || settings.request.name, count: String(cuts.length), columns: String(columns), rows: String(rows), generationLimit: String(generationLimit),
-    ...told, far: words[`먼 쪽 ${farSide(pose.fit, told.view !== words['뒷모습'] && (prepared.asset.meta.composition?.face ?? 'visible') === 'visible')}`], follow: words[`${kind} 참고`], motion: words[`${kind} 움직임`],
-    empty: columns * rows > cuts.length ? `${cuts.length + 1}번 칸부터는 비워 두세요. ` : ''
-  }
-  const names = (files: string[]): string => files.map((file) => basename(file)).join(', ')
-  const prompt = [
-    fill(words['본문'], values),
-    memoLine(settings),
-    preserveCharacterComposition(prepared.asset.meta.composition),
-    await heldArmLine(prepared.asset) ?? '',
-    reason ? `고칠 점: ${reason}` : '',
-    targets.length ? `다시 그릴 컷의 지금 그림(고칠 대상): ${names(targets)}` : '',
-    neighbours.length ? `이웃 컷(읽기만): ${names(neighbours)}` : '',
-    '생성한 시트를 out/candidate-1.png에 저장합니다.'
-  ].filter(Boolean).join('\n')
-  return sheetCli(prepared, folder, prompt, [picture, sheet, ...targets, ...neighbours], generationLimit)
 }
 
 /**

@@ -126,7 +126,7 @@ it('울타리에서 같은 좌표에 겹친 픽셀을 보이는 부위와 가려
 })
 
 describe('AI로 맞추기와 직접 맞추기', () => {
-  const pick = { choice: { tool: 'codex' as const, account: null, model: null, effort: null }, tools: ['claude', 'codex'] as RunTool[], accounts: [], model: '', why: null, ready: true, setTool: noop, change: noop, both: false, offerBoth: false }
+  const pick = { choice: { tool: 'codex' as const, account: null, model: null, effort: null }, tools: ['claude', 'codex'] as RunTool[], accounts: [], model: '', why: null, ready: true, setTool: noop, change: noop, both: false, offerBoth: false, fromAgy: false }
 
   it('「AI로 모형 맞추기」는 보낼 내용과 AI를 보여 주고, 보내기는 그 아래 단추로 한 번 더 누른다', () => {
     const closed = shown(h(AiFitCard, { pick, open: false, why: null, busy: false, onSend: noop, onClose: noop }))

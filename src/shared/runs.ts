@@ -16,6 +16,8 @@ import type { MotionDraftAsk } from './motionDraft'
 
 // ── 누가 도나 ──────────────────────────────────────────────
 
+/** W166: why agy cannot draw a motion. */
+export const AGY_NO_MOTION = '동작은 게임 격자에 바로 그립니다. agy는 큰 그림만 만들 수 있어 쓰지 않습니다.'
 export const RUN_TOOLS = ['claude', 'codex', 'agy'] as const
 export type RunTool = (typeof RUN_TOOLS)[number]
 export const RUN_TOOL_LABELS: Record<RunTool, string> = { claude: 'Claude', codex: 'Codex', agy: 'agy' }
