@@ -74,7 +74,7 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
     takeBlock: task.lockedWhy ?? (!takeHash ? '시안을 확정할 수 있을 때 받을 수 있습니다.' : null),
     take: takePixelization, handedVersion: stage.state === 'confirmed' ? kept?.version ?? null : null
   })
-  const { redraw, redrawing, pixelizing, edit, useRedraw, usedRunId, asIsWhy } = improve
+  const { redraw, record, redrawing, pixelizing, edit, useRedraw, usedRunId, asIsWhy } = improve
   const locked = !!busy || refreshing || redrawing || pixelizing || edit !== null
 
   const choose = async (candidateId: string): Promise<void> => {
@@ -98,7 +98,7 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
   const confirmHash = again ? task.draftHash : task.confirmHash
   const confirmWhy = resume ? null : redrawing ? '이미지 개선 중' : pixelizing ? '픽셀화 중' : edit ? '남길 특징 고치는 중'
     : !picked ? '고른 시안 없음' : useRedraw ? null : asIsWhy
-  const asIsBlock = task.lockedWhy ?? (going ? '시안 요청 중' : improve.workspace.pixel.source === 'improved' ? '픽셀화 원본을 시안으로 골라 주세요.'
+  const asIsBlock = task.lockedWhy ?? asIsWhy ?? (going ? '시안 요청 중' : improve.workspace.pixel.source === 'improved' ? '픽셀화 원본을 시안으로 골라 주세요.'
     : !takeHash ? '확정할 수 없음' : null)
   const confirm = async (asIs = false): Promise<void> => {
     const hash = asIs ? takeHash : confirmHash
@@ -177,7 +177,7 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
       scope={scope} pick={pick} why={sendWhy} onSend={() => void send()} cardRef={redoCard} />
 
   return {
-    improve, form, setForm, firstRun, pick, send, sendWhy, scope, choose, confirm, confirmHash, confirmWhy, asIs: picked !== null && asIsWhy === null, asIsBlock, locked, request, batch: batch.length ? <DesignBatchCard runs={batch} /> : null,
+    improve, form, setForm, firstRun, pick, send, sendWhy, scope, choose, confirm, confirmHash, confirmWhy, asIs: record !== null && !record.bigDrawing, asIsBlock, locked, request, batch: batch.length ? <DesignBatchCard runs={batch} /> : null,
     work: improve.work, features: improve.features, improveCard: improve.improveCard, pixelizeCard: improve.pixelizeCard, status: improve.status
   }
 }

@@ -60,7 +60,11 @@ for (const { name, view, camera } of [
       }])
       await pickCandidate(target, candidate.id)
       if (camera === 'top-down') {
-        await appendDesignCandidates(target, [{ bytes: await readFile(join(DESIGN_PICTURES, 'cand2.png')), tool: 'human' }])
+        const drawing = blankImage(256, 256)
+        for (let y = 20; y < 236; y++) for (let x = 60; x < 196; x++) drawing.data.set([x, y, 90, 255], (y * 256 + x) * 4)
+        await appendDesignCandidates(target, [
+          { bytes: await readFile(join(DESIGN_PICTURES, 'cand2.png')), tool: 'human' }, { bytes: encodePng(drawing), tool: 'human' }
+        ])
       }
       const design = new StageStore(asset, '01-design')
       const pixel = new StageStore<PixelDocument>(asset, '02-pixel')
@@ -103,8 +107,19 @@ for (const { name, view, camera } of [
           await openStage(page, /^픽셀화$/)
           // 게임보다 큰 시안은 그대로 받지 않는다. 「픽셀화」로 새로 그린다.
           await expect(button(page, '픽셀화 요청 · AI')).toBeVisible()
-          await expect(local).toHaveCount(0)
+          // 도트 그림이면 단추를 남기고 못 쓰는 까닭을 말한다.
+          await expect(local).toBeDisabled()
+          await expect(local).toHaveAttribute('title', /768×768px가 게임 크기 .*보다 큽니다/)
+          await shot(page, '못-쓰는-까닭')
           await expect(button(page, '손질 열기')).toHaveCount(0)
+          // 칸으로 그리지 않은 큰 그림은 픽셀화만 할 수 있어 단추가 없다.
+          await openStage(page, /^시안$/)
+          await page.locator('.dw-candidates').getByRole('button', { name: '시안 3', exact: true }).click()
+          await expect(page.locator('.ws-state')).toHaveText('시안 3 고름')
+          await openStage(page, /^픽셀화$/)
+          await expect(button(page, '픽셀화 요청 · AI')).toBeVisible()
+          await expect(page.getByLabel('픽셀화 원본').locator('option:checked')).toHaveText('시안 3')
+          await expect(local).toHaveCount(0)
           expect(await design.listVersions()).toEqual([1])
         }
       })
@@ -344,7 +359,7 @@ test('W97 02 시안에서 토리의 픽셀 그림 받기', async () => {
         await shot(page, '04-개선-전후')
         await take.click()
         await expect(page.getByLabel('픽셀화 원본')).toHaveValue('improved')
-        await expect(control('이 그림 그대로 · 손질로')).toHaveCount(0)
+        await expect(control('이 그림 그대로 · 손질로')).toBeDisabled()
       })
 
       await test.step('「픽셀화」 → 「픽셀화 원본」 → 「크기」 → 「픽셀화 AI」 → 「픽셀화 요청」 → 「받기 · 픽셀 손질로」', async () => {

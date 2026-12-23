@@ -925,6 +925,8 @@ export interface DesignCandidateRedraw {
   pixelization: DesignPixelizationView
   /** Why the 시안 cannot go to 손질 as it is (bigger than the canvas, colours outside the palette), or null when it can. */
   asIsWhy: string | null
+  /** The 시안 is a big drawing, not one drawn in cells: 픽셀화 is its only way, so 「이 그림 그대로 · 손질로」 is not shown at all. */
+  bigDrawing?: true
   /** 쓸 그림 for 확정. */
   use: 'preview' | 'redraw'
 }

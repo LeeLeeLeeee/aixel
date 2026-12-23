@@ -34,6 +34,21 @@ export function tooBigWhy(picture: Size, { width, height }: Size): string | null
   return `그림 ${picture.width}×${picture.height}px가 게임 크기 ${width}×${height}px보다 큽니다. 「픽셀화」로 게임 크기에 새로 그려 주세요.`
 }
 
+/**
+ * Whether a picture is drawn in cells: every pixel is filled or empty and it keeps to `maxColors`. A big drawing with
+ * soft edges and shading is not. Stops at the first pixel that settles it.
+ */
+export function drawnInCells({ data }: Rgba, maxColors: number): boolean {
+  const colors = new Set<number>()
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] === 0) continue
+    if (data[i + 3] !== 255) return false
+    colors.add((data[i] << 16) | (data[i + 1] << 8) | data[i + 2])
+    if (colors.size > maxColors) return false
+  }
+  return true
+}
+
 export function usedColors(image: Rgba): Set<string> {
   const used = new Set<string>()
   for (let y = 0; y < image.height; y++) for (let x = 0; x < image.width; x++) {

@@ -21,7 +21,7 @@ import type { PixelDocument } from '../methods/pixel/document'
 import { StageStore } from '../stage'
 import { readKindPixelization, type KindPixelizationPin } from './kindPixelization'
 import { DESIGN, TOUCH, readCharacterSpec, stageAsset, stageContext, type CharacterSpec } from './character'
-import { gridFloor, gridPictureWhy, usedColors } from './gridPicture'
+import { drawnInCells, gridFloor, gridPictureWhy, tooBigWhy, usedColors } from './gridPicture'
 import { pngUrl } from './pictures'
 import { inspectPixelization, validatePixelization } from './pixelization'
 import { readCandidateDesignStyle } from './stylePrompts'
@@ -266,9 +266,13 @@ async function pixelizationView(asset: AssetHandle, saved = emptyPixelization())
   return { running, last, received, previous }
 }
 
-async function asIsWhy(asset: AssetHandle, { blob }: { blob: string }, defaults: Pick<CharacterSpec['defaults'], 'canvas' | 'palette' | 'maxColors'>): Promise<string | null> {
+async function asIsWhy(asset: AssetHandle, { blob }: { blob: string }, defaults: Pick<CharacterSpec['defaults'], 'canvas' | 'palette' | 'maxColors'>): Promise<Pick<DesignCandidateRedraw, 'asIsWhy' | 'bigDrawing'>> {
   const png = await asset.blobs.get({ hash: blob, ext: 'png' }).catch(() => null)
-  return png ? gridPictureWhy(png, { ...defaults, floor: gridFloor(asset.meta, defaults.canvas) }) : '시안 그림을 읽지 못했습니다.'
+  if (!png) return { asIsWhy: '시안 그림을 읽지 못했습니다.' }
+  const why = gridPictureWhy(png, { ...defaults, floor: gridFloor(asset.meta, defaults.canvas) })
+  if (!why) return { asIsWhy: null }
+  const picture = decodePng(png)
+  return { asIsWhy: why, ...(tooBigWhy(picture, defaults.canvas) && !drawnInCells(picture, defaults.maxColors) && { bigDrawing: true as const }) }
 }
 
 export async function readDesignRedraw(target: StageTarget): Promise<DesignRedrawView> {
@@ -327,7 +331,7 @@ export async function readDesignRedraw(target: StageTarget): Promise<DesignRedra
       improved: improved ? await blobUrl(asset, improved.original)
         .then((src) => ({ runId: improved.runId, at: improved.at, src, hash: improved.original.hash }), () => null) : null,
       pixelization: await pixelizationView(asset, record.pixelization),
-      asIsWhy: canvas ? await asIsWhy(asset, candidate, canvas) : null,
+      ...(canvas ? await asIsWhy(asset, candidate, canvas) : { asIsWhy: null }),
       use: record.use === 'redraw' && (record.pixelization?.received || record.received) ? 'redraw' : 'preview'
     }
   }
