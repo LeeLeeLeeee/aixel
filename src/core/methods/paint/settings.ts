@@ -3,7 +3,7 @@ import { propCanvas, withoutPropShadow, type KindSettings } from '../../../share
 import { paintCuts, paintSettingsProblem, type PaintSettings, type PaintSize } from '../../../shared/paint'
 import type { AssetHandle } from '../../asset'
 import { readJson } from '../../fsx'
-import { asRecord } from '../../json'
+import { asRecord } from '../../../shared/json'
 import { parseGameProfile, type GameProfile } from '../../profile'
 import { assetViewpoint } from '../../../shared/mannequin'
 

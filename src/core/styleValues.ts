@@ -3,7 +3,7 @@ import {
   type StyleImageRef, type StylePixelization, type StyleTarget
 } from '../shared/styles'
 import { isBlobRef } from './blobs'
-import { asArray, asBool, asInt, asRecord, asString } from './json'
+import { asArray, asBool, asInt, asRecord, asString } from '../shared/json'
 import { parsePaletteRef } from './paletteRef'
 import { isHexColor } from './png'
 import { parseStyleId, parseStyleRef } from './styleRef'

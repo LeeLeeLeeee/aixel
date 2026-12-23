@@ -3,7 +3,7 @@ import { basename, extname, isAbsolute, join, relative, resolve } from 'node:pat
 import type { PictureSet } from '../../../shared/assetInputs'
 import { createAsset, openAsset, saveAssetMeta, type AssetHandle, type AssetKind } from '../../asset'
 import { readJson } from '../../fsx'
-import { asArray, asRecord, asString } from '../../json'
+import { asArray, asRecord, asString } from '../../../shared/json'
 import type { Library } from '../../library'
 import { decodePng } from '../../png'
 import { StageStore } from '../../stage'

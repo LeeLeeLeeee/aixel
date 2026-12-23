@@ -1,7 +1,7 @@
 import type { BlobRef } from '../../blobs'
 import { CellsChangedError } from '../../draftErrors'
 import type { EditChange } from '../../edits'
-import { asArray, asInt, asRecord, asString } from '../../json'
+import { asArray, asInt, asRecord, asString } from '../../../shared/json'
 import type { MethodContext } from '../../method'
 import { blankImage, decodePng, encodePng, isHexColor, paste, pixelAt, setPixel, type Rgba } from '../../png'
 import type { Cel, FxLayer, PixelDocument, PixelLayer } from './document'

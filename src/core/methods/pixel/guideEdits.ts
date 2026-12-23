@@ -1,6 +1,6 @@
 import type { ValueChange } from '../../edits'
 import { canonicalJson, hashJson } from '../../hash'
-import type { JsonValue } from '../../json'
+import type { JsonValue } from '../../../shared/json'
 import { parsePartGuides, type GuideGroup, type GuideShape, type PartGuideEdit, type PartGuides } from '../../../shared/partGuides'
 import type { PixelDocument, Point } from './document'
 import { rigLayerAt } from './rigChanges'

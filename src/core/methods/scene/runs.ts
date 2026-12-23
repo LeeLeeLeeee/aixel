@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import type { SceneDocument } from '../../../shared/scene'
 import type { SceneRunDetail } from '../../../shared/sceneRuns'
-import type { JsonValue } from '../../json'
+import type { JsonValue } from '../../../shared/json'
 import type { MethodRunComparisonContext, MethodRuns } from '../../method'
 import { checkSceneDocument } from './checks'
 import { sceneTake } from './document'

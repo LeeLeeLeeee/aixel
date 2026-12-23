@@ -21,7 +21,7 @@ import { parsePixelDocument, type PixelDocument, type RigPartLayer } from '../me
 import { guideImage } from '../methods/pixel/mannequin'
 import { alignDirectionJoints, applyDirectionJoints, pairedPart, shiftedDirectionCut } from '../methods/pixel/directionJoints'
 import { partLabel } from '../methods/pixel/rigNames'
-import { asInt } from '../json'
+import { asInt } from '../../shared/json'
 import { rigCutModel, skeletonFromModel } from '../methods/pixel/mannequinRig'
 import { readRigFolder, writeRigFolder } from '../methods/pixel/rigFolderIo'
 import { BODY_KINDS, renderFrame } from '../methods/pixel/render'

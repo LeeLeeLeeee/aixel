@@ -1,6 +1,6 @@
 import type { PixelBox } from '../../shared/characterTasks'
 import type { KindPixelizationSize, PixelizationSize, PixelizationTargetSize } from '../../shared/styles'
-import { asInt, asRecord } from '../json'
+import { asInt, asRecord } from '../../shared/json'
 import { pixelAt, type Rgba } from '../png'
 
 export function parsePixelizationSize(raw: unknown): PixelizationSize {

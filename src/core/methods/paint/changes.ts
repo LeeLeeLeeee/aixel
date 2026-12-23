@@ -1,7 +1,7 @@
 import type { PaintChange, PaintDocument, PaintLayer, PaintLayerSettings, PaintPngRef, PaintTile } from '../../../shared/paint'
 import type { BlobStore } from '../../blobs'
 import { canonicalJson } from '../../hash'
-import { asArray, asInt, asRecord, asString } from '../../json'
+import { asArray, asInt, asRecord, asString } from '../../../shared/json'
 import {
   PAINT_MAX_LAYERS, parseLayer, parseLayerSettings, parsePaintLayout, parseRect, parseRedrawMask, parseTiles, pngRef, tileKey, tileRows
 } from './document'

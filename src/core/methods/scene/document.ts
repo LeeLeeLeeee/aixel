@@ -7,7 +7,7 @@ import {
 } from '../../../shared/scene'
 import { isBlobRef } from '../../blobs'
 import { hashJson } from '../../hash'
-import { asArray, asBool, asInt, asRecord, asString } from '../../json'
+import { asArray, asBool, asInt, asRecord, asString } from '../../../shared/json'
 
 export const SCENE_MAX_FRAMES = 120
 export const SCENE_MAX_RENDER_PIXELS = 64_000_000

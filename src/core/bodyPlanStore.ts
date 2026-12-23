@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { isBuiltInBodyPlan, readBodyPlan, setLibraryBodyPlans } from '../shared/bodyPlan'
 import type { MannequinTemplate } from '../shared/mannequin'
 import { exists, readJson } from './fsx'
-import { asRecord } from './json'
+import { asRecord } from '../shared/json'
 
 type Raw = Record<string, unknown>
 type Lib = { root: string }

@@ -4,7 +4,7 @@ import { initialArmAngles, portraitView, type ArmInitialPose, type CharacterComp
  * over the 04 picture, the fitting checks and the guide PNG.
  */
 import { isValueChange, type EditBundle, type ValueChange } from '../../edits'
-import { asArray, asInt, asRecord, asString } from '../../json'
+import { asArray, asInt, asRecord, asString } from '../../../shared/json'
 import { blankImage, encodePng, type Rgba } from '../../png'
 import { canonicalJson } from '../../hash'
 import { bodyPlan, bodyPlanFor, latestBodyPlan, type BodyPlanRef } from '../../../shared/bodyPlan'

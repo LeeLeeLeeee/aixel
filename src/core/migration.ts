@@ -17,7 +17,7 @@ import { assetPaths, configurationRoot, openAsset, type AssetHandle } from './as
 import { recordExported, writeExportBundle, type ExportJson, type PendingExport } from './exportBundle'
 import { exists, readJson, writeJsonAtomic } from './fsx'
 import { hashJson, sha256 } from './hash'
-import { asInt, asRecord, asString } from './json'
+import { asInt, asRecord, asString } from '../shared/json'
 import { libraryPaths, openLibrary, type Library } from './library'
 import { BASE_PICTURE } from './methods/pixel'
 import { parsePixelDocument, type PixelDocument } from './methods/pixel/document'

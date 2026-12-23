@@ -2,7 +2,7 @@ import { withMetaLock } from './stageLock'
 import { join } from 'node:path'
 import type { MigrationHold, MigrationPreparedHead } from '../shared/migration'
 import { exists, readJson, writeJsonAtomic } from './fsx'
-import { asInt, asRecord, asString } from './json'
+import { asInt, asRecord, asString } from '../shared/json'
 
 /** `meta.json` field `migration` (docs/contracts/m7a-migrate.md 3절 「이전 중인 에셋」). */
 export function parseMigrationHold(value: unknown): MigrationHold {

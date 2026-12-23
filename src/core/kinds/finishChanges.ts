@@ -12,7 +12,7 @@
 
 import { canonicalJson } from '../hash'
 import type { ValueChange } from '../edits'
-import { asArray, asBool, asInt, asRecord, asString, type JsonValue } from '../json'
+import { asArray, asBool, asInt, asRecord, asString, type JsonValue } from '../../shared/json'
 import type { PixelDocument } from '../methods/pixel/document'
 import { isHexColor } from '../png'
 import { isItemHold, PROP_STATES, WEAPON_POSES, WEAPON_POSE_LABELS, type EdgeBox, type FinishChange, type KindFinish, type KindPanel, type PoseCell, type RunScope, type WeaponPose } from '../../shared/kinds'

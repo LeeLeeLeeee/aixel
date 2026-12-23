@@ -1,6 +1,6 @@
 import type { DraftOrigin } from './stage'
 import { canonicalJson } from './hash'
-import { asArray, asRecord, asString, type JsonValue } from './json'
+import { asArray, asRecord, asString, type JsonValue } from '../shared/json'
 
 /** Who made an edit: the person at the canvas, an AI run, or a script tool (import etc.). */
 export type Author = 'human' | `run:${string}` | `tool:${string}`

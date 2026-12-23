@@ -10,7 +10,7 @@ import { applyValueChange, buildsCuts, isAuthor, isValueChange, parseEditBundle,
 import { pendingBlocks } from './blockRecovery'
 import { exists, makeFolder, readJson, writeJsonAtomic, type WriteHooks } from './fsx'
 import { hashJson } from './hash'
-import { asArray, asInt, asRecord, asString, type JsonValue } from './json'
+import { asArray, asInt, asRecord, asString, type JsonValue } from '../shared/json'
 import { getMethod, type DrawingMethod, type MethodContext } from './method'
 import { withStageLock } from './stageLock'
 import { refuseHeld } from './migrationHold'

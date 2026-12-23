@@ -3,7 +3,7 @@ import type {
   PaintDocument, PaintLayer, PaintLayerSettings, PaintLayout, PaintPngRef, PaintPoint, PaintRect, PaintRedrawMask, PaintSize, PaintTile
 } from '../../../shared/paint'
 import { isBlobRef } from '../../blobs'
-import { asArray, asBool, asInt, asRecord, asString } from '../../json'
+import { asArray, asBool, asInt, asRecord, asString } from '../../../shared/json'
 
 export { PAINT_MAX_CANVAS }
 export const PAINT_TILE_SIZE = 256

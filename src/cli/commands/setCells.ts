@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { asArray, asInt, asRecord } from '../../core/json'
+import { asArray, asInt, asRecord } from '../../shared/json'
 import type { CellEdit, CellsChange } from '../../core/methods/pixel/cells'
 import { need, openStage, type Command } from './aiCommon'
 

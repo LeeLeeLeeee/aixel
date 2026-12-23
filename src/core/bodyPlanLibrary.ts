@@ -17,7 +17,7 @@ import type { BodyPlanAction, BodyPlanDraft, BodyPlanEdit, BodyPlanItem, BodyPla
 import { openAsset } from './asset'
 import { exists, readJson, writeJsonAtomic } from './fsx'
 import { hashJson } from './hash'
-import { asRecord } from './json'
+import { asRecord } from '../shared/json'
 import { listAssetIds, type Library } from './library'
 import { resizeBodyPart, toParts, editStructure } from '../shared/bodyPlanEdit'
 import { gameSizeProblem, MEASURE_WORDS, timesText, type BodyGameSize } from '../shared/bodySize'

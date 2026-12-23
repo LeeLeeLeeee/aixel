@@ -1,6 +1,6 @@
 import { EFFECT_MAX_CUTS, type EffectCutMarks } from '../../../shared/effectStage'
 import { isBlobRef, type BlobRef } from '../../blobs'
-import { asArray, asBool, asInt, asRecord, asString } from '../../json'
+import { asArray, asBool, asInt, asRecord, asString } from '../../../shared/json'
 import { isHexColor } from '../../png'
 import type { KindFinish } from '../../../shared/kinds'
 import { parseFinish } from '../../kinds/finishChanges'

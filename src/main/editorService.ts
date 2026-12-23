@@ -28,7 +28,7 @@ import { celHash, cutStatus, DRAWN_FILE, drawnLayer, ensureDrawnFile, isDrawn, m
 import { heldStill } from '../core/stages/motionRuns'
 import { refuseHeld } from '../core/migrationHold'
 import { hashJson } from '../core/hash'
-import type { JsonValue } from '../core/json'
+import type { JsonValue } from '../shared/json'
 import { pngUrl, preview } from '../core/stages/pictures'
 import { graphLock, readPinned, versionRef } from '../core/stages/state'
 import { bodyBaseDirection, JOINTS } from '../core/stages/character'

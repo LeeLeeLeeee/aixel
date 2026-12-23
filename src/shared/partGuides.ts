@@ -1,5 +1,5 @@
 import type { Point, RigPartLayer } from '../core/methods/pixel/document'
-import { asArray, asInt, asRecord, asString } from '../core/json'
+import { asArray, asInt, asRecord, asString } from './json'
 import { bodyPlan, type BodyPlanRef } from './bodyPlan'
 import { motionBodyNames } from './bodyWords'
 import type { ChainSpec, MannequinTemplate } from './mannequin'
