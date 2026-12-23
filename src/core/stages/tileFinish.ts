@@ -7,6 +7,7 @@ import { skipPatterns } from '../../shared/checkSettings'
 import { doorWall } from './doorRoom'
 import { checkTrial, readCheckSettings } from '../checkSettings'
 import { framePng } from '../kinds/run'
+import { CARRIED_REFERENCE_LAYERS } from '../kinds/tileFolder'
 import { materialFinishOf, runTileMode, swatchLayerBlob, tilesetFinishOf, wallFinishOf, type TileRunOutput } from '../kinds/tileRun'
 import { tileMortarCells } from '../kinds/tileProtection'
 import { decodePng } from '../png'
@@ -64,7 +65,7 @@ export async function runTileFinishing(prepared: PreparedStageRun, dir: string, 
       const clean = version.inputs.find(({ stageId }) => stageId === CLEAN)
       const pixel = clean && (await readPinned(asset, clean)).inputs.find(({ stageId }) => stageId === PIXEL)
       const original = pixel && (await readPinned(asset, pixel)).document
-      if (swatchLayerBlob(source)?.hash !== (original && swatchLayerBlob(original)?.hash)) {
+      if (CARRIED_REFERENCE_LAYERS.some(id => swatchLayerBlob(source, id)?.hash !== (original && swatchLayerBlob(original, id)?.hash))) {
         throw new Error('견본이 픽셀 판과 다릅니다. 픽셀 단계부터 다시 해 주세요.')
       }
       const variants = prepared.task.kind === 'stage' ? prepared.task.material?.variants : undefined
@@ -77,7 +78,7 @@ export async function runTileFinishing(prepared: PreparedStageRun, dir: string, 
         document = await tileCuts(prepared, output, output.result.tiles.map(({ file }) => file), size, size, source.palette,
           { settings, firstMortar: source.tileMortar?.[source.frames[0].id] })
         document.finish = materialFinishOf(output.result, document.frames.map(({ id }) => id))
-        document.layers.push(...source.layers.filter((layer) => layer.kind === 'reference' && layer.id === 'swatch'))
+        document.layers.push(...source.layers.filter((layer) => layer.kind === 'reference' && CARRIED_REFERENCE_LAYERS.some(id => id === layer.id)))
       }
     }
   } else if (settings.kind === 'tileset') {

@@ -467,7 +467,7 @@ def edge_check(image, spec, run_dir):
 
 
 def fit_tile_design(image, spec, run_dir):
-    """02 of a material, tileset or wall set: game-workbench's per-kind fit, no character placing (m6b-kinds.md 2-2절)."""
+    """Legacy 02 of a material, tileset or wall set: game-workbench's per-kind fit, no character placing (m6b-kinds.md 2-2절)."""
     result, colors, _, _ = tile_design_fit(image, spec, run_dir)
     failure = result.get("failure")
     repairable = result.get("repairable") and not failure
@@ -784,6 +784,8 @@ def main(run_dir):
         image, colors, notes = box_wall_pixelize(source, spec, skips)
         material = source
         print("재질로 벽 조각을 합성했습니다", flush=True)
+    elif spec["stageId"] == "02-pixel" and spec["fromDesign"] and spec.get("directMaterial"):
+        image = source[:, :spec["width"]].copy()
     elif spec["stageId"] == "02-pixel" and spec["fromDesign"] and tile:
         image, colors, grid, notes = tile_pixelize(source, spec, run_dir, skips)
         print("시안을 기준 틀의 칸 그림으로 맞췄습니다", flush=True)

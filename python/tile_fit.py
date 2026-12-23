@@ -1037,10 +1037,10 @@ def wants_check(skips, check_id):
     return skips is None or skips.wants(check_id, LABELS[check_id], "block")
 
 
-def as_check(row, amount=None):
+def as_check(row, amount=None, *, notice=False):
     """A game-workbench check row (`id`, `ok`, `detail`, `severity`) as an aixel StageCheck. Seam warnings are notices."""
     from stage import check
-    warning = row["id"] in SEAM_CHECKS and row.get("severity") == "warning"
+    warning = notice or (row["id"] in SEAM_CHECKS and row.get("severity") == "warning")
     ok = row["ok"] and not warning
     return check(row["id"], LABELS.get(row["id"], row["id"]), ok, row["detail"],
                  amount or ("맞음" if ok else "알림" if warning else "확인 필요"), level="notice" if warning else "block")

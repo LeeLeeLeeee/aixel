@@ -243,11 +243,14 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
   }
   const styleRef = !(kind === 'effect' && layered) ? input.styleRef : null
   const backgroundDesign = kind === 'background' && !!request
-  const create = (material?: AssetHandle) => createAsset(lib, { name, kind, method: method.id, viewpoint, backgroundDesign, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
+  const create = (material?: AssetHandle) => createAsset(lib, { name, kind, method: method.id, viewpoint, backgroundDesign, nativeTiles: kind === 'material', profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
     const style = styleRef ? await pinAssetStyle(staged, styleRef) : {}
     const references: KindRequestFile['references'] = []
     const pictures = kind === 'item' ? profile?.items ?? [] : []
     for (const entry of pictures) references.push({ name: entry.name, blob: await staged.blobs.put(await profilePicture(lib, entry), 'png') })
+    if (kind === 'material' && input.startingDesign && start) {
+      references.push({ name: '재질 참고 그림', blob: await staged.blobs.put(start.bytes, 'png') })
+    }
     if (backgroundDesign && start) references.push({ name: '배경 참고 그림', blob: await staged.blobs.put(start.bytes, 'png') })
     const file = { schemaVersion: 1, request, settings, defaults, fit, profile: drawingProfile(profile), references, ...(palette ? { palette } : {}), ...(layered ? { layered } : {}), ...style }
     await writeJsonAtomic(requestPath(staged), file)
@@ -258,7 +261,7 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
     }
     await writeAssetInputs(staged, input.assetInputs ?? [])
     if (settings.kind !== 'background') {
-      await addStartingPicture(staged, start?.bytes, start?.note)
+      if (kind !== 'material' || !input.startingDesign) await addStartingPicture(staged, start?.bytes, start?.note)
     } else if (!backgroundDesign) {
       const doc = await backgroundDocument(settings.background.size, staged.blobs, start?.bytes)
       await new StageStore<PaintDocument>(staged, BACKGROUND_PAINT_STAGE).createDraft(doc, 'human')

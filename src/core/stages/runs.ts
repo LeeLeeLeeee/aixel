@@ -77,7 +77,8 @@ import { checkPython } from '../pythonSetup'
 import { assertCleanupPlan, cleanupReviewStart, judgeCleanup, parseCleanupGeometry, parseCleanupReview, withCleanupSelection, type CleanupJudge } from './cleanupReview'
 
 import { drawsWithCode } from './drawCode'
-import { prepareBoxSwatch, verifyBoxSwatches } from './tilePackRun'
+import { CARRIED_REFERENCE_LAYERS, DIRECT_MATERIAL } from '../kinds/tileFolder'
+import { prepareBoxSwatch, verifyBoxSwatches, verifyDirectMaterial } from './tilePackRun'
 import { TILE_PACK_ALL_PARTS } from '../../shared/tilePack'
 import { MATERIAL_FINISH_STAGE } from '../../shared/tileKinds'
 
@@ -357,6 +358,7 @@ async function designStyle(asset: AssetHandle, task: RunTask): Promise<Partial<C
 /** W58: a material's 그림 칸 크기 is picked when its 02 starts from the design. */
 function refuseLogicalSize(ctx: StageContext, task: RunTask): void {
   if ((task.kind !== 'stage' && task.kind !== 'redo') || task.logicalSize === undefined) return
+  if (ctx.asset.meta.nativeTiles) throw new Error('에셋을 만들 때 정한 재질 칸 크기를 사용합니다.')
   const size = task.logicalSize
   const material = ctx.id === PIXEL && ctx.asset.meta.kind === 'material' && ctx.asset.meta.method === 'pixel'
   if (!material || (task.kind === 'redo' && task.redo.kind !== 'restart')) {
@@ -926,7 +928,7 @@ export async function previewTilePalette(
   const tile = await readTileRequest(ctx.asset)
   if (!tile || ctx.id !== PIXEL) throw new Error('타일의 픽셀 단계에서 팔레트를 미리 볼 수 있습니다.')
   // W95: 02 of a box wall composes in the material's own colours; its palette step is 03.
-  if (tile.fit === 'box-wall' || tile.fit === 'box-door') return { ok: true, skipped: true }
+  if (tile.fit === 'box-wall' || tile.fit === 'box-door' || ctx.asset.meta.nativeTiles) return { ok: true, skipped: true }
   if (!validTileColors(additions)) throw new Error('팔레트에 넣을 색을 다시 골라 주세요.')
   refuseLogicalSize(ctx, { kind: 'stage', logicalSize })
   const design = new StageStore<PixelDocument>(ctx.asset, DESIGN)
@@ -1140,8 +1142,12 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   const { characterHeight, maxColors, palette } = prepared.spec.defaults
   const tile = await readTileRequest(ctx.asset)
   const { requiredColors, fixedPalette } = await prepareTilePixelInputs(prepared, tile, fromDesign, runDir, palette)
-  const choice = fromDesign && (prepared.task.kind === 'stage' || prepared.task.kind === 'redo') ? prepared.task.tilePalette : undefined
-  const inputPalette = fromDesign ? fixedPalette : baseDocument.palette
+  const directMaterial = fromDesign && ctx.asset.meta.nativeTiles && tile?.settings.kind === 'material'
+    ? tile.settings.material : undefined
+  const choice = !directMaterial && fromDesign && (prepared.task.kind === 'stage' || prepared.task.kind === 'redo') ? prepared.task.tilePalette : undefined
+  const inputPalette = directMaterial
+    ? verifyDirectMaterial(prepared, decodePng(source), directMaterial.tileSize, directMaterial.variants)
+    : fromDesign ? fixedPalette : baseDocument.palette
   const redo = prepared.task.kind === 'redo' ? prepared.task.redo : null
   const box = tile?.fit === 'box-wall'
   const boxLines = box && ctx.id === CLEAN && baseDocument.paletteLater === true
@@ -1197,7 +1203,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
     palette: inputPalette, reviewedPalette: choice?.base, paletteAdditions: choice?.additions, outline: await drawnOutlineRule(ctx.asset),
     dither: ditherCells.length ? ditherCells.map(({ x, y }) => [x, y]) : undefined,
     logicalSize: fromDesign && (prepared.task.kind === 'stage' || prepared.task.kind === 'redo') ? prepared.task.logicalSize : undefined,
-    fromDesign, fromScene: false, cells: redo?.kind === 'painted' ? redo.cells : null, reason: redo?.reason ?? null,
+    fromDesign, directMaterial: !!directMaterial, fromScene: false, cells: redo?.kind === 'painted' ? redo.cells : null, reason: redo?.reason ?? null,
     ...(box && {
       wallTone, boxLines, boxFloor: !!floor, boxMaterial: !!boxMaterial, boxMaterialTileSize,
       boxMaterialScale: boxTexture?.scale, boxReference: !!boxTexture?.reference
@@ -1282,10 +1288,12 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
     if (marks.length) layer.cels.f1.dither = marks
   }
   if (tile?.settings.kind === 'material') {
-    if (fromDesign && await exists(swatchPath)) {
+    if (directMaterial) {
+      document.layers.push(reference(DIRECT_MATERIAL, DIRECT_MATERIAL, await ctx.asset.blobs.put(source, 'png'), false))
+    } else if (fromDesign && await exists(swatchPath)) {
       document.layers.push(reference('swatch', 'swatch', await ctx.asset.blobs.put(await readFile(swatchPath), 'png'), false))
     } else if (ctx.id === CLEAN) {
-      document.layers.push(...baseDocument.layers.filter((layer) => layer.kind === 'reference' && layer.id === 'swatch'))
+      document.layers.push(...baseDocument.layers.filter((layer) => layer.kind === 'reference' && CARRIED_REFERENCE_LAYERS.some(id => id === layer.id)))
     }
   }
   let cleanedCells = report.cleanedCells
@@ -1751,7 +1759,8 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string):
   const settings = tile?.settings
   const wall = settings?.kind === 'wall' && isBoxWall(settings.wall) && settings.wall.material.source === 'words' ? settings.wall : null
   const door = settings?.kind === 'door' && settings.door.leafWords ? settings.door : null
-  const piece = wall ?? door
+  const material = settings?.kind === 'material' && asset.meta.nativeTiles ? settings.material : null
+  const piece = wall ?? door ?? material
   if (piece) {
     const context: string[] = []
     const references: { name: string; file: string }[] = []
@@ -1761,7 +1770,7 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string):
       references.push({ name, file })
     }
     const redo = prepared.task.kind === 'redo' ? prepared.task.redo : null
-    const variants = wall ? boxWallSwatchVariants(wall) : 1
+    const variants = wall ? boxWallSwatchVariants(wall) : material?.variants ?? 1
     if (design.fromCandidate) {
       const candidate = (await readCandidates(asset)).find(({ id }) => id === design.fromCandidate)
       if (!candidate) throw new Error('다시 그릴 시안이 없습니다')
@@ -1800,7 +1809,7 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string):
     await writeJsonAtomic(join(dirPath, 'design.json'), { ...design, references })
     const description = wall?.material.source === 'words' ? wall.material.description : door?.leafWords
     const request = [...new Set([description, prepared.prompt, redo?.reason].filter(Boolean))].join('\n')
-    const swatch = await prepareBoxSwatch(prepared, dirPath, { size: piece.tileSize, view: piece.view, leaf: !!door, variants, request, context })
+    const swatch = await prepareBoxSwatch(prepared, dirPath, { size: piece.tileSize, view: piece.view, leaf: !!door, material: !!material, variants, request, context })
     return { ...swatch, draws: design.count, images: references.slice(0, IMAGE_GEN_REFERENCE_LIMIT).map(({ file }) => file) }
   }
   const refs: { name: string; file: string }[] = []
@@ -2025,11 +2034,12 @@ export async function readDesignOutputs(
   const files: Awaited<ReturnType<typeof readDesignOutputs>> = []
   const tile = await readTileRequest(prepared.asset)
   const settings = tile?.settings
+  const material = settings?.kind === 'material' && prepared.asset.meta.nativeTiles ? settings.material : null
   const leaf = settings?.kind === 'door' && !!settings.door.leafWords
   const wall = settings?.kind === 'wall' && isBoxWall(settings.wall) && settings.wall.material.source === 'words' ? settings.wall : null
-  const variants = wall ? boxWallSwatchVariants(wall) : 1
-  const boxSwatch = wall ? wall.tileSize : leaf && settings?.kind === 'door' ? settings.door.tileSize : null
-  if (boxSwatch) await verifyBoxSwatches(prepared, runDir, boxSwatch, leaf, variants)
+  const variants = wall ? boxWallSwatchVariants(wall) : material?.variants ?? 1
+  const boxSwatch = wall ? wall.tileSize : leaf && settings?.kind === 'door' ? settings.door.tileSize : material?.tileSize
+  if (boxSwatch) await verifyBoxSwatches(prepared, runDir, boxSwatch, leaf, variants, !!material)
   const sides = drawnSides(prepared, tile)
   if (sides.length && tile?.settings.kind === 'tileset') {
     return (await joinDrawnMaterials(prepared, tile.settings.tileset, sides, runDir))
@@ -2073,6 +2083,6 @@ export async function readDesignOutputs(
     })
     files.push({ file, inputs: prepared.inputs, ...(note ? { note } : {}), ...(design.fromCandidate ? { fromCandidate: design.fromCandidate } : {}), ...(design.band && { band: true as const }) })
   }
-  if (boxSwatch && original) await verifyBoxSwatches(prepared, runDir, boxSwatch, leaf, variants)
+  if (boxSwatch && original) await verifyBoxSwatches(prepared, runDir, boxSwatch, leaf, variants, !!material)
   return files
 }

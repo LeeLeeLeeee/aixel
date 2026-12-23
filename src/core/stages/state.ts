@@ -1289,7 +1289,7 @@ export async function listStagesFromAsset(target: Pick<StageTarget, 'root' | 'as
   return { graph: { ...graph, ...(supportsOutline(asset.meta) && { outline: asset.meta.outline ?? await drawnOutlineRule({ ...asset, meta: { ...asset.meta, finish: undefined } }) !== null, finish: await assetFinishView(asset) }), directionSetsToAdd: sets, directionSetsBlocked: blocked, mannequinAddable: mannequinProblem(asset.meta) === null,
     mannequinNeedsBody: !assetBodyPlan(asset.meta), partRigAddable: partRigProblem(asset.meta) === null,
     aiJoints: asset.meta.partRig === 'custom' && !asset.meta.mannequin, ...(partsBody ? { partsBody } : {}), ...(tileset && { tileMotion: tileset }),
-    ...(tile?.kind === 'material' && tile.material && { materialSwatch: tile.material.tileSize * 2 }) }, stages }
+    ...(tile?.kind === 'material' && tile.material && !asset.meta.nativeTiles && { materialSwatch: tile.material.tileSize * 2 }) }, stages }
 }
 
 export function confirmNote(view: Pick<StageView, 'confirmReason'>, note?: ConfirmNote | null): ConfirmNote | undefined {

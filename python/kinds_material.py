@@ -163,12 +163,13 @@ def picture_checks(img, settings, colors, skips=None):
     return rows
 
 
-def tile_checks(tiles, settings, colors, swatch, skips=None):
+def tile_checks(tiles, settings, colors, swatch, skips=None, *, both_axes=False):
     """game-workbench material_tile.py checks of a variant row; `swatch` picks the route. Returns rows and material.json."""
     count = len(tiles)
     settings = {**settings, "variants": count}
     row = np.concatenate(tiles, axis=1)
     meta = {"version": 1, "tileSize": settings["tileSize"], "repeat": settings["repeat"], "variants": count, "seams": []}
+    repeat = "both" if both_axes else settings["repeat"]
     checks = picture_checks(row, settings, colors, skips)
     if wants_check(skips, "variants"):
         checks.append(variants_check(tiles))
@@ -176,7 +177,7 @@ def tile_checks(tiles, settings, colors, swatch, skips=None):
         checks.append({"id": "edges", "ok": identical_edges(tiles, settings["repeat"]), "detail": "반복 방향의 가장자리가 모든 변형에서 같음"})
     seam_id = "selfSeams" if swatch else "seams"
     if wants_check(skips, seam_id):
-        seams = [seam_scores(tile, settings["repeat"]) for tile in tiles]
+        seams = [seam_scores(tile, repeat) for tile in tiles]
         meta["seams"] = seams
         scores = [edge for edges in seams for edge in edges]
         seam = seam_check(seam_id, scores, "반복 방향의 이음새 점수 1 이하")
@@ -184,13 +185,14 @@ def tile_checks(tiles, settings, colors, swatch, skips=None):
         if not swatch and details:
             seam["detail"] = " · ".join(dict.fromkeys(details))
         checks.append(seam)
-    if swatch and wants_check(skips, "mixedSeams"):
-        mixed = mixed_seams([seam_profiles(tile, settings["repeat"]) for tile in tiles])
+    if swatch and len(tiles) > 1 and wants_check(skips, "mixedSeams"):
+        mixed = mixed_seams([seam_profiles(tile, repeat) for tile in tiles])
         meta["mixedSeams"] = mixed
         pair_checks = [{**join, "detail": f"{mixed_label(join['axis'], str(join['from']) + '번', str(join['to']) + '번')} {join['score']:.2f} / 1.00"}
                        for join in mixed]
         checks.append(seam_check("mixedSeams", pair_checks, "섞어 붙인 모든 이음새 점수 1 이하"))
-    return [as_check(row) for row in checks], meta
+    return [as_check(row, notice=both_axes and row["id"] == "variants" and not row["ok"])
+            for row in checks], meta
 
 
 def review_tiles(tiles, review):
@@ -224,7 +226,14 @@ def start(folder, spec, args, review, *, skips=None):
     out = folder / "out" / "tiles"
     out.mkdir(parents=True, exist_ok=True)
     cuts = [None] * count
-    if 2 <= count <= 5 and swatch_file.is_file():
+    if args.get("directMaterial"):
+        swatch = load_rgba(swatch_file)
+        if swatch.shape[:2] != (size, size * settings["variants"]):
+            raise ValueError("직접 그린 재질의 변형 격자가 설정과 다릅니다.")
+        tiles = [picture, *(swatch[:, i * size:(i + 1) * size] for i in range(1, count))]
+        cuts = [{"x": i * size, "y": 0} for i in range(count)]
+        route = True
+    elif 2 <= count <= 5 and swatch_file.is_file():
         swatch = to_palette(load_rgba(swatch_file), colors)
         if min(swatch.shape[:2]) < size * 2:
             raise ValueError("픽셀 단계의 견본이 타일 2×2칸보다 작습니다.")
@@ -250,7 +259,7 @@ def start(folder, spec, args, review, *, skips=None):
     for i, tile in enumerate(tiles, 1):
         Image.fromarray(np.ascontiguousarray(tile)).save(out / f"{i}.png")
         files.append({"file": f"tiles/{i}.png", "cut": cuts[i - 1]})
-    checks, meta = tile_checks(tiles, settings, colors, route, skips)
+    checks, meta = tile_checks(tiles, settings, colors, route, skips, both_axes=bool(args.get("directMaterial")))
     review_tiles(tiles, review)
     return checks, {"tiles": files, "material": meta}
 
@@ -264,6 +273,7 @@ def check_tiles(folder, spec, args, review, *, skips=None):
     tiles = [load_rgba(path) for path in paths]
     if any(tile.shape != tiles[0].shape for tile in tiles):
         raise ValueError("변형의 크기가 서로 다릅니다.")
-    checks, meta = tile_checks(tiles, settings, colors, args.get("swatch") is not None, skips)
+    checks, meta = tile_checks(tiles, settings, colors, args.get("swatch") is not None, skips,
+                               both_axes=bool(args.get("directMaterial")))
     review_tiles(tiles, review)
     return checks, {"material": meta}
