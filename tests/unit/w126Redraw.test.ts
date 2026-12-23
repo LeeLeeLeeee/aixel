@@ -286,7 +286,7 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
       keys: { ...doc.keys, [cut]: { ...doc.keys[cut], pose: { ...doc.keys[cut].pose, 'root.y': 0.6 } } } }
     const asset = await openAsset(lib, assetId)
     const said = async (document: MotionDoc): Promise<number[]> => {
-      const [front] = await previewDirections(asset, open, document, options, true)
+      const [front] = await previewDirections(asset, open, document, options)
       return ((front as { warnings?: string[][] }).warnings ?? []).flatMap((lines, i) => lines.some((line) => line.endsWith(OUTSIDE)) ? [i + 1] : [])
     }
     expect(await said(doc)).toEqual([])

@@ -53,9 +53,8 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
   const chip = directions.find(d => d.dir === dir)!
   const source = directions.find(d => d.dir === (chip.flip ?? dir))!
   const [saving, wait] = useState(false)
-  // W126: drawn whole from the model sheet, unless the person asks for the parts.
-  const [byParts, useParts] = useState(false)
-  const whole = drawnWhole(session) && !byParts
+  // Drawn whole from the model sheet; only a motion already made from 부위 goes on with them.
+  const whole = drawnWhole(session)
   const [prompt, write] = useState(copy.request)
   const [runId, track] = useState(asking.get(view.id)?.runId ?? '')
   const [asked, mark] = useState(false)
@@ -147,7 +146,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
     let live = true
     render(directions)
     const timer = setTimeout(() => {
-      void window.aixelMotions.pose({ root, assetId }, { type: 'preview', id: view.id, parts: !whole }).then(
+      void window.aixelMotions.pose({ root, assetId }, { type: 'preview', id: view.id }).then(
         data => { if (live && view.hash === data.view?.hash) render(data.directions) },
         error => { if (live) tell(String(error)) })
     }, 120)
@@ -271,9 +270,6 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
         const message = directions.some(d => d.registered) ? '편집을 버리고 등록한 자세로 돌아갈까요?' : '이 사본을 버릴까요? 원본과 확정 판은 남습니다.'
         if (window.confirm(message)) void request({ type: 'discard', id: view.id })
       }}>사본 버리기</button>
-      {drawnWhole(session) && !directions.some(d => d.registered) && <button disabled={busy} aria-pressed={byParts}
-        title="AI가 한 장에 새로 그리지 않고 잘라 둔 부위를 움직여 만듭니다"
-        onClick={() => directions[0].ready ? useParts(!byParts) : onDirection(true)}>부위로 만들기</button>}
       {whole ? <>
         {drawnStage && <button disabled={busy} onClick={() => onPolish(drawnStage, '')}>그림 보기</button>}
         {undrawn > 0 ? <RunButton pick={pickAI} className={waitingStage ? '' : 'primary'} label="자세 정하고 그리기" generations={undrawn}

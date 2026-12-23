@@ -13,8 +13,10 @@ import { createCharacter, openStage } from '../../src/core/stages'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { fitWithin } from '../../src/shared/mannequinModel'
-import { buildMotionSource, openTaskMotion, reviewBuiltMotion, sendBuiltMotion, toStageScreen } from './stageScreen'
+import { makeFromParts, openTaskMotion, reviewBuiltMotion, sendBuiltMotion, toStageScreen } from './stageScreen'
+import { expectMotion } from './w82Tabs'
 import { requirePrereqs } from './prereqs'
+import { listMannequinLibrary } from '../../src/core/mannequinLibrary'
 
 requirePrereqs('python')
 
@@ -415,7 +417,9 @@ FAKE_PLAN='${JSON.stringify({ message: JSON.stringify(result) })}' exec node "${
         for (const clip of made) {
           const title = `동작/${clip}`
           try {
-            await buildMotionSource(page, clip)
+            const { id, version } = (await listMannequinLibrary(lib)).find((item) => item.kind === 'motion' && item.name === clip)!
+            await makeFromParts(page, { root: lib.root, assetId: asset.meta.assetId }, { name: clip, motion: { id, version: version! } })
+            await expectMotion(page, clip, 180_000, { timeline: false })
             await shot(page, `09-plan-${clip}`)
             if (!openedCut) {
               const cut = page.getByRole('checkbox', { name: '컷 1 고르기', exact: true })

@@ -30,7 +30,7 @@ import { blankImage, decodePng, encodePng, paste, pixelAt, type Rgba } from './p
 import { finishImage } from './methods/pixel/finishImage'
 import { finishOn, sameFinish, type FinishSettings } from '../shared/finish'
 import { exportStageOf, readTileRequest } from './stages/kinds'
-import { findMotions, motionReference, sameSource, type MotionSettings } from './stages/motions'
+import { motionReference, sameSource, sentMotions, type MotionSettings } from './stages/motions'
 import { plannedGroundY } from './stages/plannedMotion'
 import { drawnVersion } from './stages/drawnCuts'
 import { heldArmOf, modelHeldArm } from './stages/heldArm'
@@ -140,7 +140,7 @@ async function bundleGoal(asset: AssetHandle, baseNames: readonly string[]): Pro
   if (asset.meta.kind !== 'character') return {}
   if (asset.meta.goal) return { goal: asset.meta.goal }
   const confirmed = await Promise.all(GOAL_BODY_STAGES.map((id) => new StageStore(asset, id).latestVersion()))
-  const motions = (await findMotions(asset)).map(({ settings, latest }) =>
+  const motions = (await sentMotions(asset)).map(({ settings, latest }) =>
     ({ name: settings.request.name, confirmed: !!latest, ...(settings.of && { of: settings.of }) }))
   return { goal: goalOf({ bodyConfirmed: confirmed.some(Boolean), motions: [...motions, ...baseNames.map((name) => ({ name, confirmed: true }))] }) }
 }
@@ -262,7 +262,7 @@ async function bundleBase(asset: AssetHandle, version: VersionFile<unknown>): Pr
 
 type SourceStatus = Pick<ExportPreviewRow, 'source' | 'latestSource' | 'olderSource'>
 
-type BundleMotion = Awaited<ReturnType<typeof findMotions>>[number] & SourceStatus & {
+type BundleMotion = Awaited<ReturnType<typeof sentMotions>>[number] & SourceStatus & {
   exclusion?: ExportPreviewExclusion
 }
 
@@ -306,7 +306,7 @@ async function selectPixelBundle(asset: AssetHandle, version: VersionFile<unknow
   }
   const baseChange = await olderInput(version)
   const blockers = stale ? [stale] : []
-  const found = (await findMotions(asset)).sort((a, b) => Number(!!a.settings.dir) - Number(!!b.settings.dir))
+  const found = (await sentMotions(asset)).sort((a, b) => Number(!!a.settings.dir) - Number(!!b.settings.dir))
   for (const item of found) {
     const { stage, latest, settings } = item
     const { of, dir, request: { name } } = settings
@@ -877,7 +877,7 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
         // M10f (design 10): the game picks this sheet for `of` when the character faces `dir`.
         ...motionLayoutSettings(settings)
       }
-      motions[name] = { motionId: asset.meta.motions[name], cutIds }
+      motions[name] = { motionId: stage.stageId.slice('motion-'.length), cutIds }
       motionVersions[stage.stageId] = { version: latest.version, documentHash: latest.documentHash }
     }
   } else if (!kindOut) {
@@ -886,7 +886,9 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
     }
   }
   await saveAssetMeta(asset)
-  for (const [name, motion] of Object.entries(motions)) motion.motionId = asset.meta.motions[name]
+  // A motion's own stage says its id already.
+  const staged = new Set(selection?.motions.map(({ settings }) => settings.request.name))
+  for (const [name, motion] of Object.entries(motions)) if (!staged.has(name)) motion.motionId = asset.meta.motions[name]
 
   const migration = options?.migration
   const finalDir = migration?.dir ?? gameExportDir(lib.root, assetId, target)

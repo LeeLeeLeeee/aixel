@@ -7,7 +7,6 @@ import { StageStore } from '../../src/core/stage'
 import { openMotion, readMotion, settingsPath } from '../../src/core/stages/motions'
 import { planKeys } from '../../src/shared/motionPlan'
 import { tallCopy } from './w81AssetFixture'
-import { openSheetSource } from './w82Tabs'
 import { poseAndDraw } from './stageScreen'
 import { requirePrereqs } from './prereqs'
 
@@ -94,18 +93,7 @@ test('6. 걷기와 등불 휘두르기 만들기', async ({}, testInfo) => {
 
       await test.step('「새 동작 만들기」에서 「공격」, 잡는 팔 · 오른팔 → 휘두르기', async () => {
         await openMenu()
-        const libraryMotion = source(/^(내 동작|다른 몸 틀) · /).filter({ visible: true }).first()
-        await expect(libraryMotion).toBeEnabled()
-        await libraryMotion.click()
-        await openSheetSource(page)
-        // 라이브러리 동작은 그 컷 그대로 만든다(예전 길).
-        await expect(next).toHaveText(/ 만들기 · AI$/)
-        await openMenu()
         await source('새 동작 · 공격').click()
-        if (await next.innerText() !== '자세 만들기') {
-          await openMenu()
-          await menu.getByRole('menuitem', { name: '자세로 만들기', exact: true }).click()
-        }
         await expect(next).toHaveText('자세 만들기')
         await openMenu()
         // 앱이 짐작한 팔이면 「(짐작)」이 붙어 있다.

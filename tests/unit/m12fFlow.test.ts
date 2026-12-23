@@ -9,12 +9,13 @@ import { documentHash, StageStore } from '../../src/core/stage'
 import { createCharacter, PARTS } from '../../src/core/stages/character'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { listCharacterTodos } from '../../src/core/stages/characterTodos'
-import { notePickStop, pickInfo, readPick, resumePick, startPick } from '../../src/core/stages/motionPick'
+import { notePickStop, pickInfo, readPick, resumePick } from '../../src/core/stages/motionPick'
 import { confirmMotion, createMotion, findMotions, openMotion, poseOverridesPath, recordMotionReview, recordRigMotionChecks, settingsPath } from '../../src/core/stages/motions'
 import { basisOf, defaultValues, templateById, templateMotion } from '../../src/shared/motionTemplates'
 import { quarterBiped } from '../fixtures/quarterBiped'
 import { tempLibrary } from './helpers'
 import { requirePrereqs } from '../testPrereqs'
+import { seedPartsPick } from '../fixtures/partsPick'
 
 requirePrereqs('python')
 
@@ -117,12 +118,12 @@ describe.skipIf(!pythonPath)('M12f: 나중 방향과 그림 지적을 남기는 
     const target = { root: lib.root, assetId: made.assetId }
     const template = templateById('humanoid-walk')!
     const doc = templateMotion(template, defaultValues(template), basisOf(made.fit))
-    const pending = await startPick(target, { name: '작업본 걷기', motion: { kind: 'template', doc } }, options)
-    const confirmed = await startPick(target, { name: '확정 걷기', motion: { kind: 'template', doc } }, options)
-    await startPick(target, { name: '이름 충돌 걷기', motion: { kind: 'template', doc } }, options)
+    const pending = await seedPartsPick(target, { name: '작업본 걷기', motion: { kind: 'template', doc } }, options)
+    const confirmed = await seedPartsPick(target, { name: '확정 걷기', motion: { kind: 'template', doc } }, options)
+    await seedPartsPick(target, { name: '이름 충돌 걷기', motion: { kind: 'template', doc } }, options)
     await createMotion(target, { name: '이름 충돌 걷기-ne', description: '다른 동작', frameCount: 1, loop: false })
-    expect(pending.job.later).toEqual([])
-    await notePickStop(target, '작업본 걷기', { stageId: pending.job.stages[0].stageId, text: '자세 검토 거절', at: new Date().toISOString() })
+    expect(pending.later).toEqual([])
+    await notePickStop(target, '작업본 걷기', { stageId: pending.stages[0].stageId, text: '자세 검토 거절', at: new Date().toISOString() })
     expect((await readPick(target, '작업본 걷기'))!.stop?.text).toBe('자세 검토 거절')
     const asset = await openAsset(lib, made.assetId)
     const parts = (await new StageStore<PixelDocument>(asset, '06-parts').latestVersion())!
@@ -143,7 +144,7 @@ describe.skipIf(!pythonPath)('M12f: 나중 방향과 그림 지적을 남기는 
     const info = await pickInfo(await openAsset(lib, made.assetId))
     for (const job of info!.jobs) expect(job.later).toEqual(['ne', 'sw', 'nw'])
     await expect(resumePick(target, '이름 충돌 걷기', options)).rejects.toThrow('같은 이름의 다른 동작이 있습니다: 이름 충돌 걷기-ne')
-    for (const [name, pinned] of [['작업본 걷기', pending.job.motion], ['확정 걷기', confirmed.job.motion]] as const) {
+    for (const [name, pinned] of [['작업본 걷기', pending.motion], ['확정 걷기', confirmed.motion]] as const) {
       const resumed = await resumePick(target, name, options)
       expect(resumed.job.stages.map(({ dir }) => dir)).toEqual([null, 'ne', 'sw', 'nw'])
       expect(resumed.job.later).toEqual([])
@@ -156,7 +157,7 @@ describe.skipIf(!pythonPath)('M12f: 나중 방향과 그림 지적을 남기는 
     const pendingBase = motions.find((entry) => entry.settings.request.name === '작업본 걷기')!
     const stages = (await readPick(target, '작업본 걷기'))!.stages
     // An interrupted attempt can leave created direction stages before pick.json is updated.
-    await writeJsonAtomic(join(dirname(settingsPath(pendingBase.stage)), 'pick.json'), pending.job)
+    await writeJsonAtomic(join(dirname(settingsPath(pendingBase.stage)), 'pick.json'), pending)
     expect((await resumePick(target, '작업본 걷기', options)).job.stages).toEqual(stages)
     expect((await base.stage.latestVersion())!.documentHash).toBe(originalHash)
 

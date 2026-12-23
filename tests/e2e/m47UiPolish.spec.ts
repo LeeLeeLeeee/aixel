@@ -22,7 +22,6 @@ import { documentHash, StageStore } from '../../src/core/stage'
 import { quarterBiped } from '../fixtures/quarterBiped'
 import { openNewAsset } from './newAsset'
 import { openTaskMotion, toStageScreen } from './stageScreen'
-import { openSheetSource } from './w82Tabs'
 import { requirePrereqs } from './prereqs'
 
 requirePrereqs('python')
@@ -209,23 +208,5 @@ test('M47 1: 단추 글자는 한 줄이고 1440과 900 폭에서 창 밖으로 
     await button(page, '직접 고치기').click()
     await expect(page.locator('.ed-hit')).toBeVisible()
     await sweep('편집기')
-  }, true)
-})
-
-test('M47 4: 새 동작 원본의 그림을 재생하고 한 컷씩 고른다', async () => {
-  test.skip(!pythonPath, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
-  await withApp('pick', async (lib) => { await quarterBiped(lib, pythonPath!) }, async (page) => {
-    await button(page, '쿼터 두발').click()
-    await openTaskMotion(page)
-    await page.locator('.ws-crumb-menu').first().click()
-    await page.getByRole('menuitemcheckbox', { name: '새 동작 · 걷기', exact: true }).click()
-    await openSheetSource(page)
-    const main = page.locator('canvas.ms-guide-canvas')
-    await expect(main).toHaveAttribute('data-cut', '0')
-    await button(page, '재생').click()
-    await expect(main).not.toHaveAttribute('data-cut', '0', { timeout: 3000 })
-    await button(page, '멈춤').click()
-    await page.locator('.wt-cut').nth(1).click()
-    await expect(main).toHaveAttribute('data-cut', '1')
   }, true)
 })

@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { cp, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { openAsset, type AssetHandle } from '../../src/core/asset'
-import { listMannequinLibrary, openLibraryDoc, readLibraryVersion } from '../../src/core/mannequinLibrary'
+import { listMannequinLibrary, openLibraryDoc } from '../../src/core/mannequinLibrary'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { mannequinLayer } from '../../src/core/methods/pixel/mannequin'
@@ -22,7 +22,7 @@ import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { CHARACTER_TASK_IPC, type CharacterTaskTarget } from '../../src/shared/characterTasks'
 import { appWithRules, pauseIpc, writeTestSettings } from './taskFixture'
 import { tallCopy } from './w81AssetFixture'
-import { openSheetSource, currentStage, expectMotion, openStage } from './w82Tabs'
+import { currentStage, expectMotion, openStage } from './w82Tabs'
 import { poseAndDraw } from './stageScreen'
 import { requirePrereqs } from './prereqs'
 
@@ -280,43 +280,6 @@ test('7-3. 휘두르기 컷 수와 순서는 편집기에서 고정', async ({},
       await expect(button(page, '컷 더하기')).toBeDisabled()
       await expect(cuts).toHaveCount(5)
       expect((await store.readDraft()).document.frames).toHaveLength(5)
-
-      await chooseMotion(page, '새 동작 · 공격')
-      const name = '등불 휘두르기 6컷'
-      await openSheetSource(page)
-      await page.getByRole('textbox', { name: '만들 동작 이름' }).fill(name)
-      await page.locator('.ws-crumb-menu').first().click()
-      await page.getByRole('menu', { name: '동작' }).getByRole('menuitem', { name: '동작 편집기에서 열기' }).click()
-      await page.getByRole('listitem', { name: '컷 5' }).click()
-      const plan = (await listMannequinLibrary(fixture.library)).find(item => item.kind === 'motion' && item.name === name)!
-      const cutIds = async () => ((await openLibraryDoc(fixture.library, 'motion', plan.id)).document as MotionDoc).cuts.map(cut => cut.id)
-      const original = await cutIds()
-      expect(original).toHaveLength(5)
-      await button(page, '더 보기').click()
-      const values = page.getByRole('group', { name: '컷 값' })
-      await values.getByRole('button', { name: '뒤에 더하기', exact: true }).click()
-      await expect.poll(cutIds).toHaveLength(6)
-      const added = (await cutIds())[5]
-      expect(original).not.toContain(added)
-      await values.getByRole('button', { name: '앞으로', exact: true }).click()
-      const reordered = [...original.slice(0, 4), added, original[4]]
-      await expect.poll(cutIds).toEqual(reordered)
-      await button(page, '판 확정').click()
-      const version = (plan.version ?? 0) + 1
-      await expect(page.getByText(`확정한 ${version}판`, { exact: true })).toBeVisible()
-      const confirmed = await readLibraryVersion(fixture.library, 'motion', plan.id, version) as MotionDoc
-      expect(confirmed.cuts.map(cut => cut.id)).toEqual(reordered)
-      await shot(page, testInfo, '03-source-plan-six-cuts')
-      await button(page, '동작').click()
-      await chooseMotion(page, `내 동작 · ${name} · 6컷`)
-      await page.locator('.ws-next').click()
-      await expectMotion(page, name, 90_000)
-      await expect(cuts).toHaveCount(6)
-      const updatedAsset = await openAsset(fixture.library, assetId)
-      const newMotion = new StageStore<PixelDocument>(updatedAsset, 'motion-' + updatedAsset.meta.motions[name])
-      expect((await newMotion.readDraft()).document.frames).toHaveLength(6)
-      expect((await store.readDraft()).document.frames).toHaveLength(5)
-      await shot(page, testInfo, '03-character-motion-six-cuts')
     })
   } finally {
     await fixture.dispose()
@@ -823,10 +786,8 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
         expect(savedParts.inputs).toEqual([versionRef(joints.asset, savedJoints)])
         await menu('새 동작 · 공격')
         const name = '등불 휘두르기 각도'
-        await openSheetSource(page)
-        await page.getByRole('textbox', { name: '만들 동작 이름' }).fill(name)
-        await page.locator('.ws-crumb-menu').first().click()
-        await page.getByRole('menu', { name: '동작' }).getByRole('menuitem', { name: '동작 편집기에서 열기' }).click()
+        await page.getByRole('textbox', { name: '동작 이름', exact: true }).fill(name)
+        await page.getByTitle('동작 편집기에서 열기', { exact: true }).click()
         await page.getByRole('listitem', { name: '컷 2' }).click()
         await button('더 보기').click()
         await expect(page.getByLabel('미리보기 모형')).toHaveValue(assetId)

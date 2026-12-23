@@ -1,5 +1,10 @@
 import { expect, type Page } from '@playwright/test'
-import { openSheetSource, currentStage, expectMotion, openStage } from './w82Tabs'
+import { openAsset } from '../../src/core/asset'
+import { openLibrary } from '../../src/core/library'
+import { poseContext, poseSession } from '../../src/core/stages/motionPose'
+import { basisOf, defaultValues, templateMotion, templatesFor } from '../../src/shared/motionTemplates'
+import { registerByParts, seedPartsPick } from '../fixtures/partsPick'
+import { currentStage, expectMotion, openStage } from './w82Tabs'
 
 type TaskName = '디자인 고르기' | '픽셀 손질' | '자세 확인'
 type TaskCardName = TaskName | '동작 만들기 · 선택' | '게임에 보내기'
@@ -67,12 +72,50 @@ export async function openTaskMotion(page: Page, motionName?: string): Promise<v
   await expectMotion(page, motionName)
 }
 
-/** A 기본 동작 built by turning the character's parts (「부위를 돌려 만들기(예전 방식)」). */
-export async function makeFromModel(page: Page): Promise<void> {
-  await openSheetSource(page)
-  const next = page.locator('.ws-next')
-  await expect(next).toHaveText(/ 만들기( · AI)?$/)
-  await next.click()
+type Target = { root: string; assetId: string }
+export const pythonOptions = { resourceRoot: process.cwd(), pythonPath: process.env.AIXEL_TEST_PYTHON }
+
+/** Opens motion `name` of the character again, so the app reads what the test wrote beside it. */
+export async function reopenMotion(page: Page, target: Target, name: string): Promise<void> {
+  const { meta } = await openAsset(await openLibrary(target.root), target.assetId)
+  await page.getByRole('button', { name: '라이브러리', exact: true }).first().click()
+  await page.getByRole('button', { name: meta.name, exact: true }).first().click()
+  const old = page.locator('.stage-title h1')
+  await expect(old.or(page.locator('.ws-tab, .ws-task').first()).first()).toBeVisible()
+  // The old stage screen opens the character's motion straight from 「동작」.
+  if (await old.isVisible()) return page.getByRole('button', { name: '동작', exact: true }).click()
+  await openStage(page, new RegExp(`^${name}`))
+}
+
+/** Registers the pose copy of `name` by 부위, as setting its poses did before W166, and opens it at 「다듬기」. */
+export async function registerPose(page: Page, target: Target, name: string): Promise<void> {
+  const { copies } = await poseSession(target, { type: 'list' }, pythonOptions)
+  await registerByParts(target, copies.find((copy) => copy.name === name)!.id, pythonOptions)
+  const back = page.locator('.motion-pose').getByRole('button', { name: '‹ 동작', exact: true })
+  if (await back.isVisible()) await back.click()
+  await reopenMotion(page, target, name)
+  await page.locator('.motion-polish').getByRole('button', { name: '자세', exact: true }).click({ timeout: 30_000 })
+  await expect(page.locator('.motion-pose').getByRole('button', { name: /^다듬기( · AI| 열기)$/ })).toBeVisible({ timeout: 30_000 })
+}
+
+/**
+ * A press of the old way (부위를 모형 자세대로 돌려 붙이기) that stopped before its first cut, opened to go on with.
+ * The app starts none (W166). `motion`: a library motion, else the 기본 동작 called `name`.
+ */
+export async function openStoppedParts(page: Page, target: Target, { name = '걷기', motion, skipCutCleanup }: { name?: string; motion?: { id: string; version: number }; skipCutCleanup?: true } = {}): Promise<void> {
+  const { fit, weapon } = await poseContext(await openAsset(await openLibrary(target.root), target.assetId))
+  const template = templatesFor(fit).find((t) => t.name === name)
+  await seedPartsPick(target, {
+    name, ...(skipCutCleanup && { skipCutCleanup }),
+    motion: motion ? { kind: 'library', ...motion } : { kind: 'template', doc: templateMotion(template!, defaultValues(template!, weapon), basisOf(fit)) }
+  }, pythonOptions)
+  await reopenMotion(page, target, name)
+  await expect(page.locator('.ws-next')).toHaveText(`${name} 이어서 만들기 · AI`, { timeout: 30_000 })
+}
+
+export async function makeFromParts(page: Page, ...args: [Target, { name?: string; motion?: { id: string; version: number }; skipCutCleanup?: true }?]): Promise<void> {
+  await openStoppedParts(page, ...args)
+  await page.locator('.ws-next').click()
 }
 
 /** W166: 「자세 만들기」 → the 기본 동작's poses as they are → 「자세 정하고 그리기」 → 「N컷 받기」: the motion's first drawn cuts. */
@@ -93,20 +136,6 @@ export async function poseAndDraw(page: Page, name: string): Promise<void> {
   await take.click()
   await expect(compare).toHaveCount(0, { timeout: 30_000 })
   await expect(next).toHaveText(/검토 요청/, { timeout: 30_000 })
-}
-
-export async function buildMotionSource(page: Page, clip: string): Promise<void> {
-  await openSheetSource(page)
-  await page.locator('.ws-crumb-menu').first().click()
-  const source = new RegExp(`^(새 동작|내 동작) · ${clip}( · |$)`)
-  await page.getByRole('menu', { name: '동작' }).getByRole('menuitemcheckbox', { name: source }).first().click()
-  await page.getByRole('textbox', { name: '만들 동작 이름' }).fill(clip)
-  const cleanup = page.getByRole('button', { name: /^✓?자동 정리$/ })
-  if (await cleanup.getAttribute('aria-pressed') === 'true') await cleanup.click()
-  const next = page.locator('.ws-next')
-  await expect(next).toHaveText(`${clip} 만들기 · AI`)
-  await next.click()
-  await expectMotion(page, clip, 180_000, { timeline: false })
 }
 
 export async function reviewBuiltMotion(page: Page, name: string): Promise<string | null> {

@@ -24,7 +24,6 @@ import {
 import { createFootHold, createMannequinReach, reachParts, reachPosition } from '../../shared/mannequinReach'
 import { cutRgba, motionForSheet, sheetFrame } from '../../shared/mannequinSheet'
 import { followsValues, remadeMotion, templateById, valueLine } from '../../shared/motionTemplates'
-import type { Crumb } from '../common/TopBar'
 import { LibraryEditorFrame } from '../library/LibraryEditorFrame'
 import { SelectionInspector } from '../common/SelectionInspector'
 import { EditorHeader } from '../editor/Editor'
@@ -89,26 +88,13 @@ interface DragStart {
   last: MannequinPose | null
 }
 
-/**
- * W70d 32: what keys changed here do to the character the editor was opened from. They change this library motion, not
- * the character's built cuts, which take them only when built again.
- */
-export function fromCharacterLine(name: string): string {
-  return `고친 키는 판 확정 뒤 「${name}」에서 다시 만들어야 컷에 들어갑니다.`
-}
-
-export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack, poseCopy, libraryBack, backLabel }: {
+export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack, poseCopy, libraryBack, backLabel }: {
   poseCopy?: { cutId: string; direction: string; elevation: number }
   root: string
   kind: MannequinDocKind
   id: string
-  /** M11d-2 「키 편집으로 열기」: the character whose 모형 the motion is shown on first. */
+  /** The character whose 모형 the motion is shown on first. */
   previewAssetId?: string
-  /**
-   * W70d 32, 33: opened from that character's 동작 고르기: its name and the way back (라이브러리 / 캐릭터 / 동작). `onBack`
-   * goes back to 동작 고르기.
-   */
-  from?: { name: string; crumbs: Crumb[] }
   onBack: () => void
   libraryBack?: () => void
   /** The screen `onBack` goes to, when it is not the 자세·동작 list. */
@@ -1112,7 +1098,6 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
   }
   const depth = (def: PartDef): number => (def.parent ? 1 + depth(partDef(template, def.parent) ?? { ...def, parent: null }) : 1)
   const title = kind === 'poses' ? '자세 모음' : '내 동작'
-  const character = motion ? from?.name : undefined
 
   const leave = (open: () => void): boolean => {
     if (busyRef.current) return false
@@ -1152,7 +1137,6 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
   )
   const editor = (
     <div className="pm-work" onKeyDown={key}>
-      {character ? <button type="button" className="ed-btn-sm pm-back" onClick={back}>{character} 동작으로 돌아가기</button> : null}
       {toolbar}
       {angleProblem || problem || (!busy && view && editWhy) ? <p className="pm-check mq-problem" role="status">{angleProblem ?? problem ?? editWhy}</p> : null}
       <div className="ed-body mq-body pm-body" data-more={more}>
@@ -1183,9 +1167,8 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
           <div className="mq-fields">{angles}</div>
         </SelectionInspector>
         <aside id="pm-more" className="pm-more-panel" aria-label="편집 옵션" hidden={!more}>
-          {view?.undoReason || motion?.from || character ? <section className="pm-more-section">
+          {view?.undoReason || motion?.from ? <section className="pm-more-section">
             <h2>작업본</h2>
-            {character ? <p className="dim-text pm-history pm-from">{fromCharacterLine(character)}</p> : null}
             {view?.undoReason ? <p className="dim-text pm-history">마지막 편집 · {view.undoReason}</p> : null}
             {motion?.from ? <TemplateNote doc={motion} disabled={busy || !!preview} onRemake={(next) => edit(next, '값으로 다시 만들기')} /> : null}
           </section> : null}
@@ -1250,7 +1233,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
   )
   return (
     <div className={`app ${classes}`}>
-      <EditorHeader name={doc?.name ?? title} stage={title} onBack={back} crumbs={poseCopy ? [{ label: '자세', onClick: back }] : from?.crumbs} />
+      <EditorHeader name={doc?.name ?? title} stage={title} onBack={back} crumbs={poseCopy ? [{ label: '자세', onClick: back }] : undefined} />
       {editor}
     </div>
   )

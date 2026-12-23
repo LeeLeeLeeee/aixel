@@ -35,7 +35,7 @@ import { assetPaletteState } from './palette'
 import { characterViewpoint } from '../shared/mannequin'
 import { directionDefaults, readSavedCharacterSpec } from './stages/character'
 import { exportStageOf, readKindRequest, readTileRequest } from './stages/kinds'
-import { findMotions } from './stages/motions'
+import { sentMotions } from './stages/motions'
 import { drawnVersion } from './stages/drawnCuts'
 import { getMethod } from './method'
 import { DIRECTION_SETS, DIRECTION_WORDS, RIG_STAGES, type Direction } from '../shared/rig'
@@ -131,7 +131,7 @@ export async function bundleExportedAs(stage: StageStore, version: number, newes
   const finish = await sentFinish(stage.asset, selected)
   if (finish !== undefined && !sameFinish(finish, stage.asset.meta.finish)) return null
   const pending = await exportTargetId(stage.asset, selected) ? null : await pendingExport(stage.asset, stage.dir)
-  for (const { stage: motion, latest } of await findMotions(stage.asset)) {
+  for (const { stage: motion, latest } of await sentMotions(stage.asset)) {
     if (!latest) continue
     const marked = pending?.motions?.[motion.stageId]?.version === latest.version
       ? pending.exportVersion : await exportedAs(motion, latest.version)
@@ -440,7 +440,7 @@ export async function lastSentParts(asset: AssetHandle, exportVersion: number): 
   const directions = latestBase && await bundleDirections(asset, latestBase).catch(() => null)
   if (directions && await exportedAs(new StageStore(asset, directions.stageId), directions.version) !== exportVersion) newer.push('방향 그림')
   // 리뷰 4: a direction's motion is listed by its own 판 too, named as people read it (「걷기 · 왼쪽 위」).
-  const motions = (await findMotions(asset)).sort((a, b) => Number(!!a.settings.dir) - Number(!!b.settings.dir))
+  const motions = (await sentMotions(asset)).sort((a, b) => Number(!!a.settings.dir) - Number(!!b.settings.dir))
   for (const { stage, settings, latest } of motions) {
     const label = settings.dir && settings.of ? `${settings.of} · ${DIRECTION_WORDS[settings.dir]}` : settings.request.name
     const version = await sentIn(stage)

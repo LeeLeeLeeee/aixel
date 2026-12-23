@@ -1,41 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { importPicture } from '../../src/core/importPicture'
-import { actLibraryDoc, listMannequinLibrary, openLibraryDoc } from '../../src/core/mannequinLibrary'
-import { keyEditDraft } from '../../src/core/stages/motionPick'
 import { todoRows } from '../../src/renderer/stage/todoRows'
 import type { CharacterTodosView } from '../../src/shared/characterTodos'
-import { defaultValues, templateById, templateMotion } from '../../src/shared/motionTemplates'
 import type { RunView } from '../../src/shared/runs'
-import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
 
 describe('M29 동작 직접 설계', () => {
-  it('키 편집으로 다시 열면 손질한 미확정 작업본을 되살리고 새 작업본은 만들지 않는다', async () => {
-    const lib = await tempLibrary()
-    const { assetId } = await importPicture(lib, await writeSamplePng(await tempDir()), { name: '시험', palette: [DARK, RED] })
-    const target = { root: lib.root, assetId }
-    const template = templateById('humanoid-walk')!
-    const motion = templateMotion(template, defaultValues(template), { leg: 0.5, scale: 1 })
-    const [id, simultaneous] = await Promise.all([keyEditDraft(target, motion), keyEditDraft(target, motion)])
-    expect(simultaneous).toBe(id)
-    const opened = await openLibraryDoc(lib, 'motion', id)
-    const edited = await actLibraryDoc(lib, 'motion', id, {
-      type: 'edit', hash: opened.hash, reason: '시간 고치기',
-      document: { ...motion, cuts: motion.cuts.map((cut, index) => index === 0 ? { ...cut, ms: cut.ms + 10 } : cut) }
-    })
-    const reopened = await keyEditDraft(target, motion)
-    expect(reopened).toBe(id)
-    expect((await openLibraryDoc(lib, 'motion', reopened)).document).toEqual(edited.document)
-    expect((await listMannequinLibrary(lib)).filter((row) => row.kind === 'motion')).toHaveLength(1)
-    const undone = await actLibraryDoc(lib, 'motion', id, { type: 'undo', hash: edited.hash })
-    expect(await keyEditDraft(target, motion)).toBe(id)
-    const redone = await actLibraryDoc(lib, 'motion', id, { type: 'redo', hash: undone.hash })
-    const changedInput = { ...motion, name: `${motion.name} 다른 이름` }
-    expect(await keyEditDraft(target, changedInput)).not.toBe(id)
-    await actLibraryDoc(lib, 'motion', id, { type: 'confirm', hash: redone.hash })
-    expect(await keyEditDraft(target, motion)).not.toBe(id)
-    expect((await openLibraryDoc(lib, 'motion', id)).document).toEqual(edited.document)
-  })
-
   it('계획 검사로 멈춘 실행의 할 일은 계정이 아니라 계획과 실제 검사 결과를 가리킨다', () => {
     const stageId = 'motion-00000000-0000-4000-8000-000000000000'
     const at = '2026-01-01T00:00:00.000Z'

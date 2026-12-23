@@ -1,3 +1,5 @@
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -73,6 +75,7 @@ describe('W166 게임 격자에 바로 그리는 동작', () => {
     expect(cli.prompt).not.toMatch(/\{\{|undefined|NaN/)
     expect(cli.prompt).toContain(cli.command!.map((word) => `"${word}"`).join(' '))
     expect(cli.prompt).toContain('옷차림 목록')
+    expect(cli.prompt).not.toContain('still.png')
     expect(cli.prompt).toContain('1, 2, 3컷은 모두 화면 오른쪽 발이 바닥을 딛고')
     expect(job).toMatchObject({ width: 64, height: 64 })
     expect(job.cuts.map(({ number }) => number)).toEqual([1, 2, 3, 4, 5, 6])
@@ -189,6 +192,40 @@ describe('W166 게임 격자에 바로 그리는 동작', () => {
     expect((await take()).skipped).toEqual({ changed: [], empty: [5] })
     const after = await cels()
     expect(ids.filter((id) => before[id].image.hash !== after[id].image.hash)).toEqual([ids[2]])
+  }, 60_000)
+
+  it('대기는 기준 그림에서 시작해 숨 쉬는 곳만 고치라고 하고, 바뀐 칸이 어디인지 잰다', async () => {
+    const at = { root: lib.root, assetId }
+    const made = await poseSession(at, { type: 'create', name: '대기', request: '', template: 'humanoid-idle' }, options)
+    await poseSession(at, { type: 'draw', id: made.view!.id, hash: made.view!.hash }, options)
+    const { cli, folder, job } = await run('대기', { kind: 'stage' })
+    const { still } = job as Job & { still: { picture: boolean; feet: number; most: number } }
+    expect(still.picture).toBe(true)
+    expect(await readFile(join(folder, 'still.png'))).toEqual(await readFile(join(folder, 'base.png')))
+    expect(cli.prompt).not.toMatch(/\{\{|undefined|NaN/)
+    expect(cli.prompt).toContain('모든 컷을 still.png에서 시작하세요')
+    expect(cli.prompt).toContain(`${still.feet}줄부터 아래의 발은 모든 컷에서 같습니다`)
+
+    // Only the chest moves: nothing to mend.
+    const chest = job.head[3] + 4
+    const color = job.palette.at(-1)!
+    await paint(folder, job, (image, number) => { if (number > 1) setPixel(image, 32, chest, color) })
+    expect(await cli.followUp!()).toBeNull()
+    // The look the AI runs counts the same cells.
+    await writeFile(join(folder, 'draw.py'), 'pass\n')
+    const [command, ...args] = cli.command!
+    const { stdout } = await promisify(execFile)(command, args)
+    expect(stdout).toContain(`바뀐 칸 1개(몸의 0%) · ${chest}~${chest}줄`)
+    // A foot, an eye and a whole body drawn again.
+    await paint(folder, job, (image, number) => {
+      if (number === 2) for (let x = 0; x < 64; x++) if (pixelAt(image, x, still.feet + 1)) setPixel(image, x, still.feet + 1, color)
+      if (number === 3) setPixel(image, 32, job.head[1] + 4, color)
+      if (number === 4) for (let y = job.head[3]; y < still.feet; y++) for (let x = 0; x < 64; x++) if (pixelAt(image, x, y)) setPixel(image, x, y, color)
+    })
+    const wrong = (await cli.followUp!())!
+    expect([...wrong.matchAll(/^(\d)컷: (.+)$/gm)].map(([, number, words]) => [Number(number), words])).toEqual([
+      [2, expect.stringMatching(/^발이 \d+칸 바뀜/)], [3, expect.stringContaining('머리와 얼굴이 1칸 바뀜')], [4, expect.stringContaining('숨 쉬는 곳만 다시 칠해야 함')]
+    ])
   }, 60_000)
 
   it('옷차림을 볼 그림은 베이스와 두 컷씩 나란히 놓고, 세 가지만 묻는다', async () => {

@@ -76,11 +76,13 @@ export interface MotionSettings {
    * `draw` plan's rows (same order and times); the 기준 그림 is the rig character's 부위 like a drawn motion's.
    */
   aiPlan?: AiMotionPlan
+  /** W166: the motion id this one is drawn in the place of. That motion's 판 is what the game gets until this one is confirmed. */
+  replaces?: string
 }
 
 /** The plan kind a motion's 기준 그림 is looked up by: an AI-planned motion of a rig character builds on 부위. */
-/** A motion made before poses came first: its cuts stay, and drawing any of them starts in 「자세 정하기」 (W166). */
-export const needsPose = (settings: Pick<MotionSettings, 'aiPlan' | 'picture'>): boolean => settings.aiPlan ? !settings.aiPlan.pose : isDrawn(settings)
+/** A motion made before poses came first, or by turning 부위: its cuts stay, and new ones start in 「자세 정하기」 (W166). */
+export const needsPose = (settings: Pick<MotionSettings, 'aiPlan' | 'plan'>): boolean => settings.aiPlan ? !settings.aiPlan.pose : settings.plan.kind === 'rig'
 export const motionSourceKind = (settings: Pick<MotionSettings, 'plan' | 'aiPlan'>): MotionKind => settings.aiPlan ? settings.aiPlan.basis ?? 'rig' : settings.plan.kind
 
 export const motionStageId = (id: string): string => `motion-${id}`
@@ -214,8 +216,10 @@ export async function motionProducer(stage: StageStore<PixelDocument>, draft: Dr
   return path && await exists(path) ? (await readJson(path) as { tool: MotionTool | null }).tool : null
 }
 
-export async function findMotions(asset: AssetHandle) {
-  const items = await Promise.all(Object.values(asset.meta.motions).map(async (id) => {
+export const findMotions = (asset: AssetHandle) => motionsOf(asset, Object.values(asset.meta.motions))
+
+async function motionsOf(asset: AssetHandle, ids: string[]) {
+  const items = await Promise.all(ids.map(async (id) => {
     const stage = new StageStore<PixelDocument>(asset, motionStageId(id))
     if (!(await exists(settingsPath(stage)))) return null
     return { stage, settings: await readMotion(stage), latest: await stage.latestVersion() }
@@ -224,7 +228,19 @@ export async function findMotions(asset: AssetHandle) {
 }
 
 type FoundMotion = Awaited<ReturnType<typeof findMotions>>[number]
+
+/** The motions the game gets: one drawn again goes out as its older 판 until the new picture is confirmed. */
+export async function sentMotions(asset: AssetHandle): Promise<FoundMotion[]> {
+  return Promise.all((await findMotions(asset)).map(async (motion) => {
+    if (motion.latest || !motion.settings.replaces) return motion
+    const [older] = await motionsOf(asset, [motion.settings.replaces])
+    return older?.latest ? older : motion
+  }))
+}
+
 const motionGroup = ({ settings }: FoundMotion): string => settings.of ?? settings.request.name
+/** Drawn in an older motion's place and not confirmed yet: its draft can go, and the older motion comes back. */
+const drawnAgain = ({ settings, latest }: FoundMotion): boolean => !latest && !!settings.replaces
 
 async function protectedMotionGroups(asset: AssetHandle, motions: FoundMotion[]): Promise<Set<string>> {
   const history = await bundleHistory(asset, await readPublishedBundle(asset), undefined, rigConfigurationNumber(asset.meta))
@@ -244,15 +260,19 @@ export async function discardMotionDraft(target: StageTarget, checkRuns: (name: 
     const motion = motions.find(({ stage }) => stage.stageId === target.stageId)
     if (!motion) throw new Error('버릴 동작 초안이 없습니다')
     const name = motionGroup(motion)
-    if ((await protectedMotionGroups(asset, motions)).has(name)) throw new Error('확정했거나 보낸 동작은 초안을 버릴 수 없습니다')
-    const group = motions.filter((item) => motionGroup(item) === name)
+    const kept = (await protectedMotionGroups(asset, motions)).has(name)
+    if (kept && !drawnAgain(motion)) throw new Error('확정했거나 보낸 동작은 초안을 버릴 수 없습니다')
+    const group = motions.filter((item) => motionGroup(item) === name && (!kept || drawnAgain(item)))
     const ids = new Set(group.map(({ stage }) => stage.stageId))
     const claims = await stageClaims(asset.dir, [...ids])
     await checkRuns(name, [...ids], claims)
     // review-runrace 10: the claims left behind (their holder let go or stopped renewing) go with the motion.
     await Promise.all(claims.map(({ runId }) => dropClaim(asset.dir, runId)))
     for (const [key, id] of Object.entries(asset.meta.motions)) {
-      if (ids.has(motionStageId(id))) delete asset.meta.motions[key]
+      if (!ids.has(motionStageId(id))) continue
+      const older = group.find(({ stage }) => stage.stageId === motionStageId(id))?.settings.replaces
+      if (older) asset.meta.motions[key] = older
+      else delete asset.meta.motions[key]
     }
     await saveAssetMeta(asset)
     await Promise.all(group.map(({ stage }) => rm(stage.dir, { recursive: true, force: true })))
@@ -307,6 +327,8 @@ export async function listMotions(target: AssetTarget, options?: { resourceRoot:
       ...(poseId && copies.some((c) => c.id === poseId) && { drawnFrom: poseId }),
       ...(settings.aiPlan?.pose && { whole: true as const }),
       ...(needsPose(settings) && { poseFirst: true as const }),
+      ...(!settings.aiPlan && settings.plan.kind === 'rig' && !isDrawn(settings) && { turned: true as const }),
+      ...(settings.replaces && !version && { replaces: motionStageId(settings.replaces) }),
       ...(settings.imported && { imported: true as const }),
       hasDraft: draft !== null,
       draftChanged: !!draft && (documentHash(draft.document) !== version?.documentHash

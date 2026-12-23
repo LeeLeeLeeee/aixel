@@ -6,7 +6,7 @@ import { POSE_FIRST } from '../../src/shared/motionPlan'
 import type { RunStartRequest } from '../../src/shared/runs'
 
 const mock = vi.hoisted(() => ({
-  open: vi.fn(), override: vi.fn(), read: vi.fn(), startPick: vi.fn(), resume: vi.fn(), replan: vi.fn(), note: vi.fn(),
+  open: vi.fn(), override: vi.fn(), read: vi.fn(), resume: vi.fn(), replan: vi.fn(), note: vi.fn(),
   active: vi.fn(), start: vi.fn(), settled: vi.fn(), get: vi.fn(), cancel: vi.fn(),
   result: vi.fn(), accept: vi.fn(), discard: vi.fn(), claimed: vi.fn(),
   withStageClaim: <T>(target: unknown, work: () => Promise<T>): Promise<T> => {
@@ -18,7 +18,7 @@ vi.mock('electron', () => ({ BrowserWindow: { getAllWindows: () => [] } }))
 vi.mock('../../src/core/stages/motionRuns', () => ({ buildPastPoseReview: mock.override }))
 vi.mock('../../src/core/stages/motions', () => ({ openMotion: mock.open }))
 vi.mock('../../src/core/stages/motionPick', () => ({
-  readPick: mock.read, startPick: mock.startPick, resumePick: mock.resume, replanPick: mock.replan, notePickStop: mock.note
+  readPick: mock.read, resumePick: mock.resume, replanPick: mock.replan, notePickStop: mock.note
 }))
 vi.mock('../../src/main/runner/service', () => ({ runService: () => mock }))
 
@@ -42,7 +42,6 @@ function view(id: string, draftHash: string | null, picture: 'drawn' | 'parts' =
 
 function startWith(steps: PickStep[]) {
   const state = { ...job, steps }
-  mock.startPick.mockResolvedValue({ job, resumed: false })
   mock.resume.mockResolvedValue({ job, resumed: true })
   mock.read.mockResolvedValue(state)
   mock.start.mockImplementation(async ({ task, target, worker }: RunStartRequest) => ({

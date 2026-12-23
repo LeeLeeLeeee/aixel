@@ -1,25 +1,10 @@
 /* W87 동작: 새 동작 자리의 원본 고르기 · 모형 안내 · 한 컷 시험. */
 
-.ms-value { flex: none; width: 76px; min-width: 0; }
-.ms-speed { width: 92px; }
-.ms-cuts { width: 60px; }
-.ms-ai { flex: none; width: 72px; min-width: 0; }
-.ms-name { flex: none; width: 64px; min-width: 0; }
-.ms-thumb { height: 30px; width: auto; image-rendering: pixelated; }
-.ms-try { height: 30px; padding: 0 8px; }
-.ms-tried { display: flex; align-items: center; gap: 6px; }
-.ms-tried img { height: 30px; image-rendering: pixelated; }
 .ms-word { font-size: 12px; color: #a3a3a3; white-space: nowrap; }
 .ms-word-warn { font-size: 12px; color: #fbbf24; white-space: nowrap; }
-.ms-word-blue { font-size: 12px; color: #7cb4ff; white-space: nowrap; }
 .ms-guide { position: absolute; left: 0; top: 0; background: #1d1f23; }
-.ms-guide img, .ms-guide-canvas { position: absolute; left: 0; top: 0; image-rendering: pixelated; }
+.ms-guide img { position: absolute; left: 0; top: 0; image-rendering: pixelated; }
 .ms-caption { position: absolute; left: 0; top: 100%; margin-top: 6px; padding: 1px 6px; border-radius: 5px; background: #fb794d; color: #14121a; font-size: 12px; font-weight: 700; white-space: nowrap; }
-.ms-handle { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; padding: 0; border: 2px solid #fff; border-radius: 7px; background: transparent; cursor: grab; touch-action: none; }
-.ms-handle-root { border-radius: 0; }
-.ms-handle:disabled { opacity: .4; cursor: default; }
-/* 1280 둘째 줄에 값 이름까지 보이도록 안쪽 여백을 줄인다. */
-.ms-value, .ms-ai, .ms-name { padding: 0 2px 0 6px; font-size: 12px; }
 
 /* W89 a1: 좁은 창에서 새 동작 자리의 둘째 줄은 묶음 단위로 두 줄(값 묶음 · 편집기 단추). 상태와 큰 단추는 그 자리 그대로. */
 .wa-bar-group { display: flex; flex: 0 1 auto; min-width: 0; flex-wrap: wrap; align-items: center; gap: 6px; }

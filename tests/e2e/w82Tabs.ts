@@ -27,8 +27,8 @@ export async function expectStepStatus(page: Page, name: string, status: string)
   await page.keyboard.press('Escape')
 }
 
-// 새 동작에는 이름 입력란이, 이어 만들기에는 잠긴 자동 정리 설정이 있다.
-const making = (page: Page): Locator => page.getByRole('textbox', { name: '만들 동작 이름', exact: true })
+// 새 동작에는 자세 요청 칸이, 옛 방식으로 만들다 멈춘 동작에는 잠긴 자동 정리 설정이 있다.
+const making = (page: Page): Locator => page.getByRole('textbox', { name: '자세 요청', exact: true })
   .or(page.getByTitle('처음 만들 때의 설정 그대로', { exact: true }))
 
 /** A motion is open (its cuts on the timeline): tab 「동작」, the path's first menu says its name. */
@@ -41,21 +41,10 @@ export async function expectMotion(page: Page, name: string, timeout?: number, {
   await expect(making(page)).toHaveCount(0, { timeout })
 }
 
-// 새 동작의 기본 경로는 자세 사본이다. 부위를 돌려 만드는 시험에서만 동작 메뉴로 전환한다.
-export async function openSheetSource(page: Page, timeout?: number): Promise<void> {
-  const pose = page.getByRole('textbox', { name: '자세 요청', exact: true })
-  await expect(making(page).or(pose)).toBeVisible({ timeout })
-  if (!await pose.isVisible()) return
-  await page.locator('.ws-crumb-menu').first().click()
-  await page.getByRole('menu', { name: '동작' }).getByRole('menuitem', { name: '부위를 돌려 만들기(예전 방식)', exact: true }).click()
-  await expect(making(page)).toBeVisible({ timeout })
-}
-
 /** The place where a motion is made (첫 · 새 · 이어서): tab 「동작」 and its name to make (W87: the source's cuts on the timeline). */
 export async function expectNewMotion(page: Page, timeout?: number): Promise<void> {
   await expect(currentStage(page)).toBeVisible({ timeout })
   if (await page.locator('.ws-map').count()) await expect(page.locator('.ws-map [aria-label="동작"] [aria-current="step"]')).toBeVisible({ timeout })
   else await expect(currentStage(page)).toHaveText('동작', { timeout })
-  await openSheetSource(page, timeout)
   await expect(making(page)).toBeVisible({ timeout })
 }

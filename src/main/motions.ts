@@ -5,7 +5,7 @@ import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import { createModelMotion, diffMotion, rebaseAnyMotion, takeModelVersion } from '../core/stages/modelMotion'
 import { attachShortShapes } from '../core/stages/shortShapes'
 import { chooseHandConflicts, confirmMotion, createMotion, discardMotionDraft, fixPolishPalette, keepMotionSource, keepPolishCut, listMotions, motionContext, openMotion, readMotion, saveMotionPlan } from '../core/stages/motions'
-import { keyEditDraft, setGoal, setHeldArm, tryCut } from '../core/stages/motionPick'
+import { setGoal, setHeldArm } from '../core/stages/motionPick'
 import { widenPlan } from '../core/stages/planCanvas'
 import { readPlanRules, savePlannedCuts } from '../core/stages/plannedMotion'
 import { readRedoDrafts, saveRedoDraft } from '../core/stages/redoDrafts'
@@ -17,15 +17,12 @@ import { assetBodyTemplate, motionBodyNames } from '../shared/bodyWords'
 import { knownPartLabel } from '../shared/partNames'
 import type { CharacterGoal } from '../shared/characterTasks'
 import type { HeldArm } from '../shared/heldArm'
-import type { MotionDoc } from '../shared/mannequinMotion'
 import { importMotion, motionImportPreview, motionImportSources } from '../core/stages/motionImport'
-import { MOTIONS_IPC, type AixelMotionsApi, type ModelMotionChoice, type ModelMotionRequest, type MotionPlan, type MotionRequest, type PickReplan, type PickRequest, type StoredRedoDraft } from '../shared/motions'
-import type { Direction } from '../shared/rig'
+import { MOTIONS_IPC, type AixelMotionsApi, type ModelMotionChoice, type ModelMotionRequest, type MotionPlan, type MotionRequest, type PickReplan, type StoredRedoDraft } from '../shared/motions'
 import type { RunWorker } from '../shared/runs'
 import type { StageTarget } from '../shared/stages'
 import { motionActions } from './motionActions'
-import { buildPastMotionReview, notifyMotionActions, pickGoing, pickMotion, resumePickMotion, stopPickMotion, withRuns } from './motionPick'
-import { rebuildableOldMotions, rebuildOldMotions, rebuildState, stopRebuild } from './motionRebuild'
+import { buildPastMotionReview, notifyMotionActions, pickGoing, resumePickMotion, stopPickMotion, withRuns } from './motionPick'
 import { runService } from './runner/service'
 import { getSettings } from './stages'
 
@@ -46,23 +43,11 @@ export function registerMotionsIpc(): void {
   ipcMain.handle(MOTIONS_IPC.actions, (_event, root: string) => motionActions(root))
   ipcMain.handle(MOTIONS_IPC.list, async (_event, target: Omit<StageTarget, 'stageId'>) => {
     const list = await listMotions(target, await python())
-    const rebuild = rebuildState(target)
-    // W60m: the press that builds old-기준 motions again is said beside them (going, or where it stopped).
-    const old = list.oldBase ? await rebuildableOldMotions(target) : []
-    const oldBase = list.oldBase || rebuild ? {
-      names: old.map(({ label }) => label), toBuild: old.filter(({ rebuilt }) => !rebuilt).map(({ label }) => label), ...(rebuild && { rebuild })
-    } : undefined
-    const withState = { ...list, ...(oldBase && { oldBase }) }
-    if (!withState.pick?.jobs.length) return withState
+    if (!list.pick?.jobs.length) return list
     await runService().assetRuns(target.root, target.assetId)
-    return { ...withState, pick: { ...withState.pick, jobs: withState.pick.jobs.map((job) => withRuns(target, job)) } }
+    return { ...list, pick: { ...list.pick, jobs: list.pick.jobs.map((job) => withRuns(target, job)) } }
   })
-  ipcMain.handle(MOTIONS_IPC.rebuildOld, async (_event, target: Omit<StageTarget, 'stageId'>, worker: RunWorker) =>
-    rebuildOldMotions(target, worker, await python()))
-  ipcMain.handle(MOTIONS_IPC.stopRebuild, (_event, target: Omit<StageTarget, 'stageId'>) => stopRebuild(target))
   ipcMain.handle(MOTIONS_IPC.chooseHand, (_event, target: StageTarget, keep: string[]) => chooseHandConflicts(target, keep))
-  ipcMain.handle(MOTIONS_IPC.pick, async (_event, target: Omit<StageTarget, 'stageId'>, request: PickRequest, worker: RunWorker) =>
-    pickMotion(target, request, worker, await python()))
   ipcMain.handle(MOTIONS_IPC.resumePick, async (event, target: Omit<StageTarget, 'stageId'>, name: string, worker: RunWorker, replan?: PickReplan) =>
     resumePickMotion(target, name, worker, await python(), replan, async (removed) => {
       const detail = removed.map(({ number, label, pose, hit }) =>
@@ -109,9 +94,6 @@ export function registerMotionsIpc(): void {
     await widenPlan(target, wide)
     return openMotion(target)
   })
-  ipcMain.handle(MOTIONS_IPC.tryCut, async (_event, target: Omit<StageTarget, 'stageId'>, doc: MotionDoc, cut: number, dir: Direction | null, skipCutCleanup?: boolean) =>
-    tryCut(target, { doc, cut, dir, skipCutCleanup }, await python()))
-  ipcMain.handle(MOTIONS_IPC.keyEdit, (_event, target: Omit<StageTarget, 'stageId'>, doc: MotionDoc, defaultId?: string) => keyEditDraft(target, doc, defaultId))
   ipcMain.handle(MOTIONS_IPC.setGoal, (_event, target: Omit<StageTarget, 'stageId'>, goal: CharacterGoal) => setGoal(target, goal))
   ipcMain.handle(MOTIONS_IPC.heldArm, (_event, target: Omit<StageTarget, 'stageId'>, arm: HeldArm) => setHeldArm(target, arm))
   ipcMain.handle(MOTIONS_IPC.open, (_event, target: StageTarget) => openMotion(target))

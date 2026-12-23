@@ -511,12 +511,6 @@ async function addNamed(lib: Library, doc: MotionDoc, wanted: string): Promise<s
   return (await addLibraryMotion(lib, `${doc.template}-motion`, { ...doc, name }, false)).id
 }
 
-/** Do not reuse a generated default while the press that created it can still roll it back. */
-export function withDefaultMotionBuild<T>(lib: Library, id: string, work: () => Promise<T>): Promise<T> {
-  if (!/^[a-z0-9-]+$/.test(id)) return Promise.reject(new Error('이 몸에 맞는 기본 동작을 찾을 수 없습니다'))
-  return locked(lib, 'motion', `.build-${id}`, work)
-}
-
 /**
  * Find a confirmed 판 of the same motion (its name aside), even if later edits were confirmed, so building a 기본 동작
  * again points at its existing 판.
@@ -529,28 +523,6 @@ export async function sameLibraryMotion(lib: Library, base: string, document: Mo
     }
   }
   return null
-}
-
-/** Reopen the unfinished key edit for the same template and values, including its undo history. */
-export function keyEditLibraryMotion(lib: Library, base: string, document: MotionDoc): Promise<string> {
-  return locked(lib, 'motion', '.key-edit', async () => {
-    const wanted = hashJson(parseLibraryDoc(document, '새 동작'))
-    for (const id of await ids(lib, 'motion')) {
-      if (!id.startsWith(`${base}-`)) continue
-      const matches = await locked(lib, 'motion', id, async () => {
-        try {
-          if ((await libraryVersions(lib, 'motion', id)).length) return false
-          const draft = await readDraft(lib, 'motion', id)
-          const original = draft.done[0]?.before ?? draft.undone.at(-1)?.before ?? draft.document
-          return hashJson(original) === wanted
-        } catch {
-          return false
-        }
-      })
-      if (matches) return id
-    }
-    return (await addLibraryMotion(lib, base, document, false)).id
-  })
 }
 
 /** M11d-2 리뷰 2: takes back a motion `addLibraryMotion` just made, when the press that made it could not start. */
