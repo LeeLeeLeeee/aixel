@@ -2,7 +2,7 @@ import { signalGroup } from '../../core/processGroup'
 import pixelize from '../../../resources/stages/pixelize.json'
 import { errorCodeFor, PAINTED_SIZE_ERROR } from '../../core/errorCauses'
 import { imageModerationBlocked, savedImageModerationBlocked, type ErrorCode } from '../../shared/errors'
-import { checkSuperseded } from '../../shared/checkSuperseded'
+import { CheckSupersededError } from '../../core/draftErrors'
 import type { RunTileRepairRequest, RunTileRepairResult } from '../../shared/runs'
 // The run queue (plan 4-6). One run = one AI draft: at start the stage draft the person was looking at is copied
 // (`src/core/aiDraft.ts`), the CLI gets a one-time key bound to that copy, and when it ends the person takes the
@@ -1834,7 +1834,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       }
     } catch (error) {
       if (l.cancelRequested) return finishCanceled(l)
-      if (l.record.request.task.kind === 'check' && checkSuperseded(errorText(error))) {
+      if (l.record.request.task.kind === 'check' && error instanceof CheckSupersededError) {
         l.record.view = { ...l.record.view, cancelReason: '작업본이 바뀌어 이전 검사를 버렸습니다' }
         return finishCanceled(l)
       }

@@ -50,7 +50,8 @@ import { PREVIEW_KINDS, renderFrame } from '../core/methods/pixel/render'
 import { decodePng, encodePng } from '../core/png'
 import { josa } from '../shared/korean'
 import { EFFECT_FRAMES_STAGE, ITEM_POSES_STAGE, KIND_STAGE_LABELS, PROP_STATES_STAGE } from '../shared/kinds'
-import { COMMIT_BLOCKED, documentHash, StageStore, type DraftOrigin, type InputRef, type PoseDraftInputs, type VersionFile } from '../core/stage'
+import { CellsChangedError, CommitRefusedError, StaleStageDraftError } from '../core/draftErrors'
+import { documentHash, StageStore, type DraftOrigin, type InputRef, type PoseDraftInputs, type VersionFile } from '../core/stage'
 import type { EditorAction, EditorDrawn, EditorFrame, EditorGuideAction, EditorHistoryRow, EditorInputRecord, EditorLayer, EditorRig, EditorRigPart, EditorTag, EditorTurnImage, EditorVersion, EditorView } from '../shared/editor'
 import type { RunView } from '../shared/runs'
 import { LAYER_PAINT_LAYER, LAYER_PAINT_MIN_MS, LAYER_PAINT_MIN_MS_WHY, MASK_PALETTE_WHY, TILE_MOTION_PAINT, parseLayerPaintStage } from '../shared/layered/paint'
@@ -95,8 +96,6 @@ function shapesWhy(doc: PixelDocument, source: PixelDocument, frameId: string): 
 const KIND_LABELS: Record<Layer['kind'], string> = { pixel: '그림', fx: '이펙트', reference: '밑바탕', 'rig-part': '부위' }
 const HISTORY_ROWS = 200
 const STALE = '그사이 작업본이 바뀌었습니다'
-const BEFORE_MISMATCH = '칸의 지금 색이 before와 달라'
-const CHANGED_BEFORE_COMMIT = '확정하려던 사이 작업본이 바뀌어'
 
 /** Edits refused because someone else changed the same cells first, or a confirm whose draft changed meanwhile. */
 export class ConflictError extends Error {}
@@ -838,7 +837,7 @@ export class EditorSession {
     }
     return this.applyHuman((doc, origin) => {
       if (action.type === 'setDuration' && action.expectedHash !== undefined && documentHash(doc) !== action.expectedHash) {
-        throw new Error(STALE)
+        throw new StaleStageDraftError(STALE)
       }
       return this.changesFor(doc, action, origin)
     })
@@ -876,7 +875,7 @@ export class EditorSession {
         if (rig) assertAppliedRigGuides(rig, setupGuideState(this.stage.stageId, origin?.pose))
         const frameId = action.frameId ?? this.shownFrame(doc)
         if (action.effectWorkspaceHash !== undefined) {
-          if (documentHash(doc) !== action.effectWorkspaceHash) throw new Error(STALE)
+          if (documentHash(doc) !== action.effectWorkspaceHash) throw new StaleStageDraftError(STALE)
           if (this.stage.stageId !== EFFECT_FRAMES_STAGE || effectCutMark(doc, frameId).locked) throw new Error('잠긴 컷은 먼저 잠금을 풀어 주세요.')
         }
         if (action.dither) {
@@ -906,7 +905,7 @@ export class EditorSession {
         return { changes: keepCutMarks(moveFrame(doc, action.frameId, action.toIndex)), reason: `${cutObj(action.frameId)} ${action.toIndex + 1}번째로 옮김`, select: action.frameId }
       case 'translateFrame': {
         if (!MOTION_STAGE.test(this.stage.stageId)) throw new Error('동작 컷에서만 그림 전체를 옮길 수 있습니다.')
-        if (documentHash(doc) !== action.expectedHash) throw new Error(STALE)
+        if (documentHash(doc) !== action.expectedHash) throw new StaleStageDraftError(STALE)
         const changes = await translateFrame(doc, this.asset, action.frameId, action.dx, action.dy, !await this.drawnSettings())
         return { changes, reason: `${cut(action.frameId)} · 컷 전체 옮김` }
       }
@@ -919,7 +918,7 @@ export class EditorSession {
         const latest = await this.stage.latestVersion()
         if (await this.drawnSettings()) {
           const draft = await this.stage.readDraft()
-          if (documentHash(draft.document) !== documentHash(doc)) throw new Error(STALE)
+          if (documentHash(draft.document) !== documentHash(doc)) throw new StaleStageDraftError(STALE)
           const done = await this.drawnRestore(draft, action.frameId, latest)
           if ('why' in done) throw new Error(done.why)
           const record: DrawnRecord = await readDrawn(this.stage)
@@ -1066,7 +1065,7 @@ export class EditorSession {
       }
       case 'rigAddWeapon': {
         if (this.stage.stageId !== JOINTS) throw new Error('무기 관절은 관절 단계에서 고칠 수 있습니다')
-        if (origin?.pending || documentHash(doc) !== action.expectedHash) throw new Error(STALE)
+        if (origin?.pending || documentHash(doc) !== action.expectedHash) throw new StaleStageDraftError(STALE)
         const changes = await withLibraryScope(this.root, () =>
           addRigWeaponChanges({ asset: this.asset, id: JOINTS }, doc, layer, origin, action.arm))
         return { changes, reason: '무기 관절 만들기' }
@@ -1083,7 +1082,7 @@ export class EditorSession {
       case 'rigRebuildAll': {
         // Rebuild the requested dirty cuts (or all dirty cuts from the editor menu) with their saved poses in one edit.
         if (!this.rigBuilder) throw new Error('리그 짓기(Python)가 이 창에 아직 연결되지 않았습니다')
-        if (action.expectedHash !== undefined && documentHash(doc) !== action.expectedHash) throw new Error(STALE)
+        if (action.expectedHash !== undefined && documentHash(doc) !== action.expectedHash) throw new StaleStageDraftError(STALE)
         const cuts = doc.frames.map((f) => f.id).filter((id) =>
           layer.needsRebuild?.includes(id) && (!action.frameIds || action.frameIds.includes(id)))
         if (cuts.length === 0) throw new Error('다시 지을 컷이 없습니다')
@@ -1174,9 +1173,8 @@ export class EditorSession {
         if (bundle && select) this.selected = select
         return bundle ? addedLayerId : undefined
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error)
-        if (message.includes(STALE) && attempt === 0) continue
-        if (message.includes(BEFORE_MISMATCH)) throw new ConflictError('편집 충돌 · 다른 창이나 AI가 같은 픽셀을 먼저 고침', { cause: error })
+        if (error instanceof StaleStageDraftError && attempt === 0) continue
+        if (error instanceof CellsChangedError) throw new ConflictError('편집 충돌 · 다른 창이나 AI가 같은 픽셀을 먼저 고침', { cause: error })
         throw error
       }
     }
@@ -1203,8 +1201,7 @@ export class EditorSession {
     try {
       return (await this.stage.commitVersion('human', [], seenHash)).version
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      if (message.includes(CHANGED_BEFORE_COMMIT) || message.includes(COMMIT_BLOCKED)) throw new ConflictError(message)
+      if (error instanceof CommitRefusedError) throw new ConflictError(error.message)
       throw error
     }
   }

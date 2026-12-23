@@ -4,6 +4,7 @@
  * replace the whole layer: the before value is the layer as it was, so undo is exact.
  */
 import type { BlobRef } from '../../blobs'
+import { CellsChangedError } from '../../draftErrors'
 import type { EditChange, ValueChange } from '../../edits'
 import { canonicalJson } from '../../hash'
 import type { JsonValue } from '../../json'
@@ -558,7 +559,7 @@ export async function paintShape(
   if (off.length > 0) throw new Error(`모양 그림 밖 칸입니다: ${off.slice(0, 4).map((c) => `(${c.x}, ${c.y})`).join(', ')}`)
   const current = (x: number, y: number) => inside(x, y, 0) ? pixelAt(image, x, y) : null
   const wrong = cells.filter((c) => current(c.x, c.y) !== c.before)
-  if (wrong.length > 0) throw new Error(`칸의 지금 색이 before와 달라 아무것도 바꾸지 않았습니다: ${wrong.slice(0, 6).map((c) => `(${c.x}, ${c.y}) 지금 ${current(c.x, c.y) ?? '투명'}`).join(', ')}`)
+  if (wrong.length > 0) throw new CellsChangedError(`칸의 지금 색이 before와 달라 아무것도 바꾸지 않았습니다: ${wrong.slice(0, 6).map((c) => `(${c.x}, ${c.y}) 지금 ${current(c.x, c.y) ?? '투명'}`).join(', ')}`)
   if (opts.mode === 'setup') {
     const hidden = await hiddenCells(doc, ctx, layer, frameId, shapeId, useGuides)
     const visible = cells.filter((c) => c.before !== c.after && !hidden.has(`${c.x},${c.y}`))

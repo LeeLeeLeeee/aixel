@@ -1,3 +1,4 @@
+import { StaleStageDraftError } from '../core/draftErrors'
 import { PixelDocumentError } from '../core/methods/pixel/document'
 import type { EditorResult } from '../shared/editor'
 import { LAYER_PAINT_MIN_MS_WHY, MASK_PALETTE_WHY } from '../shared/layered/paint'
@@ -28,7 +29,6 @@ const editErrors: readonly (readonly [RegExp, string])[] = [
   [/^울타리 안에 남을 부위가 없습니다\.$/, '남는 픽셀이 없음 · 울타리 넓히기'],
   [/^픽셀 편집기는 픽셀 에셋만 엽니다/, '픽셀 에셋만 열 수 있음'],
   [/^작업본도 확정한 판도 없는/, '열 수 있는 작업본이나 확정 판 없음'],
-  [/^그사이 작업본이 바뀌었습니다/, '작업본이 바뀜 · 바뀐 그림을 보고 다시 편집'],
   [/^확정하려던 사이 작업본이 바뀌/, '작업본이 바뀜 · 바뀐 그림을 보고 다시 확정'],
   [/^가장 최근 편집이 /, '최근 편집이 바뀜 · 편집 기록 확인'],
   [/^관절의 지금 칸이 before와 달라/, '관절이 바뀜 · 현재 위치에서 다시 편집'],
@@ -85,6 +85,7 @@ export function editorError(cause: unknown, opening: boolean): ErrorText {
   }
   const detail = cause instanceof Error ? cause.message : String(cause)
   const summary = (error: string): ErrorText => error === detail || !detail ? { error } : { error, errorDetail: detail }
+  if (cause instanceof StaleStageDraftError) return summary('작업본이 바뀜 · 바뀐 그림을 보고 다시 편집')
   if (cause instanceof PixelDocumentError) {
     return summary(documentErrors.find(([pattern]) => pattern.test(detail))?.[1] ?? '작업본의 그림 정보 오류')
   }

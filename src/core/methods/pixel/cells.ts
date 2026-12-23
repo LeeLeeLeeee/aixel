@@ -1,4 +1,5 @@
 import type { BlobRef } from '../../blobs'
+import { CellsChangedError } from '../../draftErrors'
 import type { EditChange } from '../../edits'
 import { asArray, asInt, asRecord, asString } from '../../json'
 import type { MethodContext } from '../../method'
@@ -88,7 +89,7 @@ export async function applyCellsChange(
     const now = insideCel(image, cel, c.x, c.y) ? pixelAt(image, c.x - cel.x, c.y - cel.y) : null
     if (now !== c.before) mismatched.push(`(${c.x}, ${c.y}) 지금 ${now ?? '투명'}`)
   }
-  if (mismatched.length > 0) throw new Error(`칸의 지금 색이 before와 달라 아무것도 바꾸지 않았습니다: ${mismatched.slice(0, 8).join(', ')}`)
+  if (mismatched.length > 0) throw new CellsChangedError(`칸의 지금 색이 before와 달라 아무것도 바꾸지 않았습니다: ${mismatched.slice(0, 8).join(', ')}`)
   for (const c of change.cells) setPixel(image, c.x - cel.x, c.y - cel.y, c.after)
   const ref: BlobRef = await ctx.blobs.put(encodePng(image), 'png')
   const next: Cel = { image: ref, x: cel.x, y: cel.y, z: cel.z }

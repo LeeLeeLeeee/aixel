@@ -22,6 +22,7 @@ import { runTileMode, tileMotionKey } from '../kinds/tileRun'
 import { openLibrary } from '../library'
 import type { PixelDocument } from '../methods/pixel/document'
 import { blankImage, decodePng, encodePng, pastePixel, type Rgba } from '../png'
+import { CheckSupersededError } from '../draftErrors'
 import { documentHash, StageStore } from '../stage'
 import { latestAssetInput, pinnedAssetInputs, readAssetOutput } from './assetInputs'
 import { stageContext } from './character'
@@ -248,7 +249,7 @@ export async function runTileMotion(prepared: PreparedStageRun, dir: string, opt
       await assertStageInputs(prepared)
       const current = await readDraft(ctx)
       if (!current || hashJson(current.origin ?? null) !== origin) {
-        throw new Error(TILESET_MOTION_DRAFT_CHANGED)
+        throw new CheckSupersededError(TILESET_MOTION_DRAFT_CHANGED)
       }
       if (documentHash(current.document) !== sourceHash) return current.document
       const { document: judged, ...artifacts } = result
@@ -261,7 +262,7 @@ export async function runTileMotion(prepared: PreparedStageRun, dir: string, opt
     if (!next) return result
     document = next
   }
-  throw new Error(TILESET_MOTION_DRAFT_CHANGED)
+  throw new CheckSupersededError(TILESET_MOTION_DRAFT_CHANGED)
 }
 
 async function motionDraft(target: StageTarget, draftHash: string) {

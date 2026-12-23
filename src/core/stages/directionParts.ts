@@ -26,6 +26,7 @@ import { rigCutModel, skeletonFromModel } from '../methods/pixel/mannequinRig'
 import { readRigFolder, writeRigFolder } from '../methods/pixel/rigFolderIo'
 import { BODY_KINDS, renderFrame } from '../methods/pixel/render'
 import { decodePng, encodePng, pixelAt, type Rgba } from '../png'
+import { CheckSupersededError } from '../draftErrors'
 import { documentHash, type InputRef, type VersionFile } from '../stage'
 import { isPartsStage, TOUCH } from './character'
 import { characterModel } from './modelOffer'
@@ -363,7 +364,7 @@ export async function runDirectionParts(prepared: PreparedStageRun, dir: string,
       options.signal?.throwIfAborted()
       await assertStageInputs(prepared)
       const current = await readDraft(ctx)
-      if (!current || documentHash(current.document) !== source) throw new Error('검사하는 사이 리그 작업본이 바뀌었습니다')
+      if (!current || documentHash(current.document) !== source) throw new CheckSupersededError('검사하는 사이 리그 작업본이 바뀌었습니다')
       await saveStageArtifacts(ctx, document, { checks, proposals: [], skipped: report.skipped })
     })
   }

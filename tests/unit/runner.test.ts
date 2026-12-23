@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { chmod, copyFile, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { CheckSupersededError } from '../../src/core/draftErrors'
 import type { AnyRunView, RunStartRequest, RunView } from '../../src/shared/runs'
 import { compareRun, createAiDraft, openAiDraft, outsidePainted, readAiBase, takeRun } from '../../src/core/aiDraft'
 import { KeyRing } from '../../src/core/ai/keys'
@@ -606,22 +607,21 @@ describe('runner: one run, one AI draft', () => {
   })
 
   it.each([
-    ['검사하는 동안 작업본이 바뀌었습니다. 다시 실행해 주세요.', 'canceled'],
-    ['검사하는 사이 리그 작업본이 바뀌었습니다', 'canceled'],
-    ['실제 검사 오류', 'failed']
-  ])('records check error %s as %s', async (detail, state) => {
+    [new CheckSupersededError('검사하는 사이 리그 작업본이 바뀌었습니다'), 'canceled'],
+    [new Error('실제 검사 오류'), 'failed']
+  ])('records check error %s as %s', async (error, state) => {
     const s = await setup()
     const worker = { type: 'app', job: 'script', name: '검사' } as const
     const bridge: StageBridge = {
       ...defaultBridge,
       prepare: async (req) => ({ ...(await defaultBridge.prepare(req)), workerOverride: worker }),
-      runPixelStage: async () => { throw new Error(detail) }
+      runPixelStage: async () => { throw error }
     }
     const { runner } = await makeRunner({ bridge })
     const started = await runner.start(request(s, 'codex', await hashOf(s.stage), { kind: 'check', question: '검사' }))
     if (!started.ok) throw new Error(started.error)
     const result = await runner.settled(started.run.runId)
-    expect(result).toMatchObject({ state, failure: state === 'canceled' ? null : { detail } })
+    expect(result).toMatchObject({ state, failure: state === 'canceled' ? null : { detail: error.message } })
   })
 
   it('does not offer an app worker result as an underlay', async () => {
