@@ -18,7 +18,7 @@ import { drawingStyle } from './picturePixels'
 import { readPalette } from '../core/palette'
 import { prepareFirstPicture, readFirstPicture, usedColors, type FirstPicture } from '../core/kinds/firstDraw'
 import { readKindRequest } from '../core/stages/kinds'
-import { runDirect } from './runner/runner'
+import { runDirect } from './runner/pictureRun'
 import { recordStyleRun } from './styleRunLog'
 
 /** W166: how many colours one character may use. */

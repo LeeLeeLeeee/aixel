@@ -27,7 +27,7 @@ import {
   type StyleQuickFit, type StyleRedrawResult, type StyleReply
 } from '../shared/styles'
 import { PictureRecoveryError } from './runner/pictureFiles'
-import { codexCleanupJudge, codexStyleDraw, runDirect } from './runner/runner'
+import { codexCleanupJudge, codexStyleDraw, runDirect } from './runner/pictureRun'
 import { cancelStyleInference, cancelStylePixelization, cancelStyleRedraw, inferJobKey, redrawJobKey, styleRun } from './styleRunJobs'
 import { registerStyleRunHandlers } from './styles'
 import { drawingStyle } from './picturePixels'

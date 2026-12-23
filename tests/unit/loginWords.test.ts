@@ -2,7 +2,7 @@ import { chmod, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { legacyErrorCode } from '../../src/core/errorCauses'
-import { runPictureReview } from '../../src/main/runner/runner'
+import { runPictureReview } from '../../src/main/runner/pictureRun'
 import { runNeedsLogin, type RunView } from '../../src/shared/runs'
 import { tempDir } from './helpers'
 
