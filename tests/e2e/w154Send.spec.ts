@@ -1,5 +1,5 @@
 import { expect, test, _electron as electron, type Page } from '@playwright/test'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { writeJsonAtomic } from '../../src/core/fsx'
@@ -13,6 +13,7 @@ import { createCharacter } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { openTaskSend } from './stageScreen'
+import { writeTestSettings } from './taskFixture'
 import { requirePrereqs } from './prereqs'
 
 requirePrereqs('python')
@@ -56,8 +57,7 @@ test('W154: 캐릭터와 소품을 두 게임에 번갈아 보내고 다시 열�
     }))
 
     const userData = join(temp, 'electron')
-    await mkdir(userData, { recursive: true })
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath: process.env.AIXEL_TEST_PYTHON, agyDraw: false }))
+    await writeTestSettings(userData, { agyDraw: false })
     const launch = async (run: (page: Page) => Promise<void>) => {
       const app = await electron.launch({ args: ['.', '--user-data-dir=' + userData], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
       try {

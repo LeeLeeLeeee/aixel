@@ -200,10 +200,17 @@ test('그림을 누르기: 손은 따라가기, 캐릭터는 보는 쪽', async 
     // 손에서 시작해 끌면 따라가지 않고 그 획을 그린다.
     await button(page, '재생하며 끌기').click()
     const from = (await hand.boundingBox())!
+    const clockStart = Date.now()
+    await page.clock.install({ time: clockStart })
+    await page.clock.pauseAt(clockStart + 1000)
     await page.mouse.move(from.x + 9, from.y + 9)
     await page.mouse.down()
-    for (let i = 1; i <= 8; i++) { await page.mouse.move(from.x + 9 + i * 12, from.y + 9 + i * 4); await page.waitForTimeout(12) }
+    for (let i = 1; i <= 8; i++) {
+      await page.clock.runFor(12)
+      await page.mouse.move(from.x + 9 + i * 12, from.y + 9 + i * 4)
+    }
     await page.mouse.up()
+    await page.clock.resume()
     await expect(button(page, '재생하며 끌기')).toHaveAttribute('aria-pressed', 'true')
     await expect(page.getByTestId('path-where')).not.toContainText('/ 80ms')
   })

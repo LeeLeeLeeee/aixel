@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test } from '@playwright/test'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createLibrary } from '../../src/core/library'
@@ -19,6 +19,7 @@ import type { MotionDoc } from '../../src/shared/mannequinMotion'
 import { sketchSpider } from '../fixtures/sketchSpider'
 import { expectMotion, openStage } from './w82Tabs'
 import { requirePrereqs } from './prereqs'
+import { writeTestSettings } from './taskFixture'
 
 requirePrereqs('python')
 
@@ -66,8 +67,7 @@ test('M12 거미 걷기는 관절과 부위 갱신 뒤 같은 컷으로 새 기�
     const before = await Promise.all(saved.map((path) => readFile(path, 'utf8')))
 
     const userData = join(temp, 'user')
-    await mkdir(userData)
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
+    await writeTestSettings(userData, { agyDraw: false })
     const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()

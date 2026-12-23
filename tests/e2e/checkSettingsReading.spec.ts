@@ -231,8 +231,7 @@ test('M19c: 방향 AI 검토를 끄면 「방향 다시 검사」가 앱 검사�
       return saved.filter((r) => r.skipped?.some((x) => x.id === 'directions'))
     }
     const userData = join(temp,'user')
-    await mkdir(userData)
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
+    await writeTestSettings(userData, { agyDraw: false })
     const app = await electron.launch({args:['.',`--user-data-dir=${userData}`],env:{...process.env,AIXEL_LIBRARY:root}})
     try {
       const page = await app.firstWindow()

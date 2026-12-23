@@ -44,10 +44,10 @@ const undo = (page: Page) => page.locator('.ws-status').getByRole('button', { na
 async function fits(page: Page, name: string, marks: string[]): Promise<void> {
   for (const [width, height] of SIZES) {
     await page.setViewportSize({ width, height })
-    await page.waitForTimeout(250)
-    if (shots) await page.screenshot({ path: join(shots, `${name}-${width}x${height}.png`) })
-    const found = await page.evaluate((marks) => {
-      const canvas = document.querySelector('.ws-canvas')!.getBoundingClientRect()
+    await expect.poll(() => page.evaluate((marks) => {
+      const surface = document.querySelector('.ws-canvas')
+      if (!surface) return ['캔버스 없음']
+      const canvas = surface.getBoundingClientRect()
       const wrong: string[] = []
       if (document.documentElement.scrollWidth > innerWidth + 1) wrong.push('화면이 옆으로 넘침')
       for (const side of Array.from(document.querySelectorAll<HTMLElement>('.ws-palette'))) if (side.scrollWidth > side.clientWidth + 1) wrong.push('오른쪽 칸이 옆으로 넘침')
@@ -60,8 +60,8 @@ async function fits(page: Page, name: string, marks: string[]): Promise<void> {
         if (!top || !mark.contains(top)) wrong.push(`${label} 가려짐: ${top?.className}`)
       }
       return wrong
-    }, marks)
-    expect(found, `${name} ${width}×${height}`).toEqual([])
+    }, marks), { message: `${name} ${width}×${height}` }).toEqual([])
+    if (shots) await page.screenshot({ path: join(shots, `${name}-${width}x${height}.png`) })
   }
 }
 
@@ -420,8 +420,11 @@ test('자세를 실행하면 AI가 그리고, 그동안 다른 단계를 열 수
       await page.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('날을 어둡게')
       await button(page, 'Codex에 다시 요청').click()
       await expect(run).toHaveText('받기', { timeout: 30_000 })
-      const after = await shown()
-      expect(after.map((src, i) => src === before[i])).toEqual([true, false, true, true])
+      let after: string[] = []
+      await expect.poll(async () => {
+        after = await shown()
+        return after.map((src, i) => src === before[i])
+      }).toEqual([true, false, true, true])
       if (shots) await page.screenshot({ path: join(shots, '06-자세-하나만.png') })
       await button(page, '지금 자세 보기').click()
       await expect.poll(shown).toEqual(before)
@@ -468,20 +471,21 @@ for (const size of [32, 48] as const) test(`${size}px 아이템의 네 자세가
       const names = await page.locator('.fd-pose > figcaption').allTextContents()
       for (const [width, height] of SIZES) {
         await page.setViewportSize({ width, height })
-        await page.waitForTimeout(250)
-        if (shots) await page.screenshot({ path: join(shots, `06-자세-${size}px-${width}x${height}.png`) })
-        const wrong = await page.evaluate(() => {
-          const canvas = document.querySelector('.ws-canvas')!.getBoundingClientRect(), found: string[] = []
+        await expect.poll(() => page.evaluate(() => {
+          const surface = document.querySelector('.ws-canvas')
+          if (!surface) return ['캔버스 없음']
+          const canvas = surface.getBoundingClientRect(), found: string[] = []
           for (const kind of ['.fd-pose-picture', '.fd-pose-state', '.fd-pose > figcaption']) {
             const boxes = Array.from(document.querySelectorAll(kind), (one) => one.getBoundingClientRect())
+            if (boxes.length !== 4) found.push(`${kind} ${boxes.length}개`)
             boxes.forEach((box, i) => {
               if (box.left < canvas.left || box.right > canvas.right || box.top < canvas.top || box.bottom > canvas.bottom) found.push(`${kind} ${i} 화면 밖`)
               if (i && box.left < boxes[i - 1].right) found.push(`${kind} ${i - 1}과 ${i} 겹침`)
             })
           }
           return found
-        })
-        expect(wrong, `${size}px ${width}×${height}`).toEqual([])
+        }), { message: `${size}px ${width}×${height}` }).toEqual([])
+        if (shots) await page.screenshot({ path: join(shots, `06-자세-${size}px-${width}x${height}.png`) })
       }
       await fits(page, `06-자세-${size}px-점`, names.flatMap((name) => [`${name} · 잡는 점 끌기`, `${name} · 끝점 끌기`]))
     })

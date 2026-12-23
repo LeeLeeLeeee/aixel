@@ -13,7 +13,7 @@ import { openAsset } from '../../src/core/asset'
 import { openNewAsset, pickIn } from './newAsset'
 import { StageStore } from '../../src/core/stage'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
-import { prepareTaskFixture } from './taskFixture'
+import { prepareTaskFixture, writeTestSettings } from './taskFixture'
 import { toStageScreen } from './stageScreen'
 import { currentStage, openStage as openWorkspaceStage } from './w82Tabs'
 import { installLegacyTileset } from '../fixtures/legacyTileset'
@@ -62,8 +62,7 @@ test('움직임: 켜기 → 실행 → Codex 무늬 → 재생 → 확정 → �
     const { asset } = await riverside(lib)
 
     const userData = join(folder, 'user-data')
-    await mkdir(userData)
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
+    await writeTestSettings(userData, { agyDraw: false })
     const bin = await fakeCodex(folder)
     app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root, PATH: `${bin}:${process.env.PATH}` } })
     const page = await app.firstWindow()
@@ -172,8 +171,7 @@ async function motionFixture() {
   try {
     const folder = resolve(fixture.userData, '..')
     const { asset } = await riverside(fixture.library)
-    await mkdir(fixture.userData)
-    await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
+    await writeTestSettings(fixture.userData, { agyDraw: false })
     const bin = await fakeCodex(folder)
     const launch = { ...fixture.launch, env: { ...fixture.launch.env, PATH: `${bin}:${process.env.PATH}` } }
     return { ...fixture, launch, store: new StageStore<PixelDocument>(asset, '06-tile-motion') }
@@ -216,32 +214,7 @@ async function configureFourCuts(page: Page) {
   await expect(page.locator('.stage-title .hint')).toContainText('1판 확정')
 }
 
-test('W74 T03a · Codex 무늬와 오른쪽 흐름, 4컷, 1200ms를 확정해 다시 열기', async () => {
-  test.setTimeout(120_000)
-  const fixture = await motionFixture()
-  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
-  try {
-    app = await electron.launch(fixture.launch)
-    const page = await app.firstWindow()
-    await configureFourCuts(page)
-    await page.getByRole('button', { name: '라이브러리', exact: true }).click()
-    await page.getByRole('button', { name: '강가 풀밭', exact: true }).click()
-    await toStageScreen(page, '움직임')
-    const card = page.locator('.tile-motion-card')
-    await expect(card.getByRole('button', { name: '→', exact: true })).toHaveAttribute('aria-pressed', 'true')
-    await expect(card.getByRole('button', { name: '4컷', exact: true })).toHaveAttribute('aria-pressed', 'true')
-    await expect(card.getByRole('textbox', { name: '한 바퀴 시간' })).toHaveValue('1200')
-    await expect(card).toContainText('출처: Codex 요청')
-    expect((await fixture.store.readVersion(1)).document.finish).toMatchObject({
-      kind: 'tileset', motion: { cuts: 4, loopMs: 1200, direction: 'right', patternFrom: 'codex' }
-    })
-  } finally {
-    await app?.close()
-    await fixture.dispose()
-  }
-})
-
-test('W74 T03b · 확정한 물 타일의 네 미리 보기에서 멈춘 컷과 조작 자리 유지', async () => {
+test('W74 T03b · 확정한 물 타일의 네 미리 보기에서 멈춘 컷과 조작 자리 유지, 재열기', async () => {
   test.setTimeout(120_000)
   const fixture = await motionFixture()
   let app: Awaited<ReturnType<typeof electron.launch>> | undefined
@@ -287,6 +260,17 @@ test('W74 T03b · 확정한 물 타일의 네 미리 보기에서 멈춘 컷과 
     await expect(cut).not.toHaveText(selected)
     await button('멈춤').click()
     await expect(button('재생')).toBeVisible()
+
+    await page.getByRole('button', { name: '라이브러리', exact: true }).click()
+    await page.getByRole('button', { name: '강가 풀밭', exact: true }).click()
+    await toStageScreen(page, '움직임')
+    await expect(card.getByRole('button', { name: '→', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect(card.getByRole('button', { name: '4컷', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect(card.getByRole('textbox', { name: '한 바퀴 시간' })).toHaveValue('1200')
+    await expect(card).toContainText('출처: Codex 요청')
+    expect((await fixture.store.readVersion(1)).document.finish).toMatchObject({
+      kind: 'tileset', motion: { cuts: 4, loopMs: 1200, direction: 'right', patternFrom: 'codex' }
+    })
   } finally {
     await app?.close()
     await fixture.dispose()

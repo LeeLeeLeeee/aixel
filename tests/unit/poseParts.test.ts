@@ -203,6 +203,7 @@ describe('가려진 픽셀 다시 받기', () => {
   it('단추를 눌러도 보내지 않고, 확인 창에서 부위와 AI를 본 뒤 보내기를 누른다', () => {
     const html = partsCard({ picked: 'hand_r' })
     expect(html).toContain('>가려진 픽셀 다시 받기…</button>')
+    expect(html).not.toContain('이 부위만 다시 받기')
     expect(html).not.toContain('>보내기</button>')
     expect(startRun).not.toHaveBeenCalled()
     const [hand] = posePartList(parts, rig).filter(({ id }) => id === 'hand_r')
