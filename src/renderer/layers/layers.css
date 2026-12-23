@@ -163,5 +163,4 @@
 .value-curve-grid input[type=number] { width: 100%; padding-left: 4px; padding-right: 4px; appearance: textfield; }
 .value-curve-grid input[type=number]::-webkit-inner-spin-button, .value-curve-grid input[type=number]::-webkit-outer-spin-button { appearance: none; margin: 0; }
 
-.side-scroll-guide { display: grid; gap: 4px; justify-items: start; padding: 4px 0; }
-.side-scroll-guide p { margin: 0; }
+.side-fog { margin: 0; }

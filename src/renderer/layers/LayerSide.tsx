@@ -222,6 +222,9 @@ export function LayerSide({ doc, layer, sources, t, busy, palette, onEdit, onReq
                 disabled={busy} onClick={() => fields({ blend }, blend === 'add' ? '더하기로 섞기' : '보통으로 섞기')}>{blend === 'add' ? '더하기' : '보통'}</button>
             ))}
           </div>
+          {body.kind === 'scroll' ? <p className="hint side-fog">{hasBlack
+            ? '안개처럼 비치게 하려면 무늬의 빈 곳을 검정으로 채우고 더하기를 고르세요.'
+            : '이 팔레트에는 검정(#000000)이 없습니다. 더하기를 고르면 무늬의 빈 곳도 아래 그림을 밝힙니다.'}</p> : null}
         </> : null}
 
         {group === 'place' ? <>
@@ -313,15 +316,6 @@ export function LayerSide({ doc, layer, sources, t, busy, palette, onEdit, onReq
           </div> : null}
         </> : null}
       </div>
-      {body.kind === 'scroll' && <div className="side-scroll-guide">
-        <p className="hint">{hasBlack
-          ? '안개처럼 비치게 하려면 「무늬 직접 그리기」에서 빈 곳을 팔레트 검정으로 채우고 더하기로 섞으세요.'
-          : '이 팔레트에는 검정(#000000)이 없습니다. 「무늬 직접 그리기」에서 바탕에 쓸 색을 고르세요. 검정 외의 색은 더하기에서 아래 그림을 밝힙니다.'}</p>
-        {group !== 'play' && <button type="button" className={layer.blend === 'add' ? 'btn btn-sm btn-on' : 'btn btn-sm'}
-          aria-pressed={layer.blend === 'add'} disabled={busy} onClick={() => {
-            if (layer.blend !== 'add') fields({ blend: 'add' }, '더하기로 섞기')
-          }}>더하기로 섞기</button>}
-      </div>}
       <div className="side-buttons">
         {layer.base ? <button className="btn btn-sm" type="button" disabled={busy || !onEditBase} onClick={() => onEditBase?.()}>바탕 직접 그리기</button>
           : body.kind !== 'values' ? <button className="btn btn-sm" type="button" disabled={busy || !onRequest} onClick={() => onRequest?.()}>그림 요청</button> : null}
