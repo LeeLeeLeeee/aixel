@@ -19,6 +19,7 @@ import { motionActions } from './motionActions'
 import { buildPastMotionReview, notifyMotionActions, pickGoing, resumePickMotion, stopPickMotion, withRuns } from './motionPick'
 import { runService } from './runner/service'
 import { getSettings } from './stageSettings'
+import { notifyCharacterTodosChanged } from './stages'
 
 const python = async () => ({ resourceRoot: app.getAppPath(), pythonPath: (await getSettings()).pythonPath })
 
@@ -88,7 +89,10 @@ export function registerMotionsIpc(): void {
     await widenPlan(target, wide)
     return openMotion(target)
   })
-  ipcMain.handle(MOTIONS_IPC.setGoal, (_event, target: Omit<StageTarget, 'stageId'>, goal: CharacterGoal) => setGoal(target, goal))
+  ipcMain.handle(MOTIONS_IPC.setGoal, async (_event, target: Omit<StageTarget, 'stageId'>, goal: CharacterGoal) => {
+    await setGoal(target, goal)
+    notifyCharacterTodosChanged(target)
+  })
   ipcMain.handle(MOTIONS_IPC.heldArm, (_event, target: Omit<StageTarget, 'stageId'>, arm: HeldArm) => setHeldArm(target, arm))
   ipcMain.handle(MOTIONS_IPC.open, (_event, target: StageTarget) => openMotion(target))
   ipcMain.handle(MOTIONS_IPC.rebase, async (_event, target: StageTarget) => withMotionActions(rebaseAnyMotion(target, await python())))

@@ -1018,18 +1018,45 @@ test('W100 B2: 목표를 바꾸면 모형의 추천과 선택만 바뀐다', asy
         await expect(page.locator('.ws-map [data-tab=pose] .ws-tab-word')).toHaveText('선택')
         expect((await openAsset(fixture.library, assetId)).meta.goal).toBe(value)
       }
-      const opened = app.waitForEvent('window')
-      await app.evaluate(({ BrowserWindow }, preload) => {
-        const first = BrowserWindow.getAllWindows()[0]
-        const second = new BrowserWindow({ width: 1280, height: 760, show: false,
-          webPreferences: { preload, contextIsolation: true, sandbox: false, backgroundThrottling: false } })
-        void second.loadURL(first.webContents.getURL())
-      }, resolve('out/preload/index.js'))
-      const other = await opened
-      await other.getByRole('button', { name: '톨', exact: true }).first().click()
-      await other.evaluate((target) => window.aixelMotions.setGoal(target, 'move'), target)
-      await expect(button).toContainText('움직임까지')
-      await expect(body).toHaveText(['추천', '선택'])
+      // A goal saved in the app must reach both windows even while the filesystem events are held.
+      const release = 'test:release-goal-watch'
+      await app.evaluate(({ ipcMain }, { dir, release }) => {
+        const fs = process.getBuiltinModule('node:fs')
+        const probe = fs.watch(dir, { recursive: true, persistent: false })
+        const prototype = Object.getPrototypeOf(probe) as typeof probe
+        const emit = prototype.emit
+        probe.close()
+        const queued: (() => void)[] = []
+        prototype.emit = function (this: typeof probe, event: string | symbol, ...args: unknown[]) {
+          if (event !== 'change') return emit.call(this, event, ...args)
+          queued.push(() => { emit.call(this, event, ...args) })
+          return true
+        }
+        ipcMain.once(release, () => {
+          prototype.emit = emit
+          for (const notify of queued) notify()
+        })
+      }, { dir: asset.dir, release })
+      try {
+        const opened = app.waitForEvent('window')
+        await app.evaluate(({ BrowserWindow }, preload) => {
+          const first = BrowserWindow.getAllWindows()[0]
+          const second = new BrowserWindow({ width: 1280, height: 760, show: false,
+            webPreferences: { preload, contextIsolation: true, sandbox: false, backgroundThrottling: false } })
+          void second.loadURL(first.webContents.getURL())
+        }, resolve('out/preload/index.js'))
+        const other = await opened
+        await other.getByRole('button', { name: '톨', exact: true }).first().click()
+        const otherGoal = other.getByRole('button', { name: /^이 캐릭터의 목표/ })
+        await expect(otherGoal).toContainText('서 있기만')
+        await other.evaluate((target) => window.aixelMotions.setGoal(target, 'move'), target)
+        expect((await openAsset(fixture.library, assetId)).meta.goal).toBe('move')
+        await expect(button).toContainText('움직임까지')
+        await expect(body).toHaveText(['추천', '선택'])
+        await expect(otherGoal).toContainText('움직임까지')
+      } finally {
+        await app.evaluate(({ ipcMain }, release) => { ipcMain.emit(release) }, release)
+      }
     })
   } finally {
     await fixture.dispose()
