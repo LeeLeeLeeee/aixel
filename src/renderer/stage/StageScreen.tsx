@@ -1073,10 +1073,13 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const onEditor = stage.def.editable && !layeredEffect ? () => p.onEditor(stage.def.id, graph.method) : null
   const editLabel = traits.mannequin ? '모형 맞추기' : scene && traits.sceneModel ? '3D 모델 편집' : '직접 고치기'
   // Another game has its own copy, so the picked game decides whether this version went out.
-  const sendGame = useSendGame(root, assetId)
-  const otherGame = copiedPerGame(graph.kind) && sendGame.own && sendGame.gameId !== sendGame.own ? sendGame.gameId : null
+  const sendGame = useSendGame(root, assetId, graph.kind === 'door')
+  const otherGame = copiedPerGame(graph.kind) && sendGame.others && sendGame.gameId !== sendGame.own ? sendGame.gameId : null
   const sentHere = (version: number | null | undefined): boolean => otherGame ? !!game?.sentTo?.includes(otherGame) : !!version
-  const gamePicker = copiedPerGame(graph.kind) && sendable && !graph.pngOnly && sendGame.others ? sendGame.picker(p.busy, () => setSendError(null)) : null
+  const gamePicker = copiedPerGame(graph.kind) && graph.kind !== 'effect' && sendable && !graph.pngOnly && sendGame.others ? <>
+    {sendGame.picker(p.busy, () => setSendError(null))}
+    {graph.kind === 'door' && otherGame && <p className="hint">받는 게임에 벽 세트가 없으면 함께 보냅니다.</p>}
+  </> : null
   // 흠 14: a refused send is said as an error on the send card, not in the line under the title.
   const [sendError, setSendError] = useState<{ version: number; text: string } | null>(null)
   const sendToGame = async (): Promise<void> => {
@@ -1824,7 +1827,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       )
       case 'send': {
         // M20 3: 게임에 보내기 is the last orange button of 「할 일」, not a card fixed at the bottom.
-        const { version: sendable, sent, motionFirst, oldMotions } = step
+        const { version: sendable, motionFirst, oldMotions } = step
+        const sent = otherGame ? (sentHere(sendable.exportVersion) ? 1 : null) : step.sent
         if (graph.pngOnly) return (
           <NextAction title="PNG 내보내기" text={`${sendable.version}판을 PNG로 저장합니다.`}>
             <button type="button" className="btn-primary" disabled={p.busy} onClick={() => void sendToGame()}>PNG 내보내기</button>
@@ -1845,10 +1849,11 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           <NextAction title={old ? oldMotionsText(oldMotions) : sendCardTitle(!!sent, motionFirst)}
             text={sent ? SENT_SUCCESS
               : `${sendable.version}판을 게임에 보냅니다. 에셋 전체를 내보내기 폴더에 씁니다.${game?.exported ? ` 이 에셋을 ${game.exported.exportVersion + 1}번째로 보냅니다.` : ''}`}>
+            {graph.kind === 'door' ? gamePicker : null}
             {!sent ? roomWarning : null}
             {sent && graph.kind !== 'effect' ? (
               // M47: 「보냄」 and 「폴더 열기」 share one row; one orange button (the next stage, when there is one).
-              <SentNext root={root} assetId={assetId} hint={false} lead={<>
+              <SentNext root={root} assetId={assetId} gameId={graph.kind === 'door' ? otherGame : undefined} hint={false} lead={<>
                 {following ? <button type="button" className="btn-primary" onClick={() => p.onStage(following.def.id)}>다음 단계로 · {following.def.label}</button> : motionButton}
                 <button type="button" className="btn" disabled>보냄</button>
               </>} />
@@ -2744,15 +2749,17 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           {directionTodo ? null : sendable ? (step?.kind === 'send' ? (editOnly ? <section className="card confirm-note">{editOnly}</section> : null) :
             <ConfirmCard
               text={`${sendable.version}판을 게임에 보냅니다. 에셋 전체를 내보내기 폴더에 씁니다.${game?.exported ? ` 이 에셋을 ${game.exported.exportVersion + 1}번째로 보냅니다.` : ''}`}
-              label={sendable.exportVersion ? '보냄' : '게임에 보내기'}
+              label={sentHere(sendable.exportVersion) ? '보냄' : '게임에 보내기'}
               // W60n (리뷰 4): while a material has a new 판, 「타일셋까지 다시 만들기」 is the one orange button.
               primary={!stages.some(({ tilesetUpdates }) => tilesetUpdates?.length)}
               // 판단 1: no question before sending (it only writes the export folder); after it, where it went and what is next.
               // M47: once sent, 「폴더 열기」 sits on the button row beside 「보냄」.
-              extra={sendable.exportVersion && graph.kind !== 'effect' ? <OpenFolderButton root={root} assetId={assetId} onError={setFolderError} /> : null}
-              after={sendable.exportVersion ? graph.kind === 'effect' ? <EffectSendNext showInstall={false} again={sendable.exportVersion > 1} /> : null
-                : graph.kind === 'effect' && game ? <EffectSendTodo root={root} assetId={assetId} version={sendable.version} defaultGameId={game.gameId} /> : roomWarning}
-              why={sendable.exportVersion
+              extra={sentHere(sendable.exportVersion) && graph.kind !== 'effect' ? <OpenFolderButton root={root} assetId={assetId}
+                gameId={graph.kind === 'door' ? otherGame : undefined} onError={setFolderError} /> : null}
+              after={<>{graph.kind === 'door' ? gamePicker : null}
+                {sentHere(sendable.exportVersion) ? graph.kind === 'effect' ? <EffectSendNext showInstall={false} again={(sendable.exportVersion ?? 0) > 1} /> : null
+                  : graph.kind === 'effect' && game ? <EffectSendTodo root={root} assetId={assetId} version={sendable.version} defaultGameId={game.gameId} /> : roomWarning}</>}
+              why={sentHere(sendable.exportVersion)
                 ? SENT_SUCCESS
                 : stage.sendWhy ? stage.sendWhy
                 : gameError ? `내보내기 상태를 읽지 못했습니다(${gameError}). 위의 「다시 읽기」를 눌러 주세요.`

@@ -190,7 +190,7 @@ async function readSetSent(lib: Library, file: EffectSetFile): Promise<SetSent |
 }
 
 /** The game the set's effects were made for: the first member with a game profile. */
-async function setGameId(lib: Library, phases: Phases): Promise<string | null> {
+export async function setGameId(lib: Library, phases: Phases): Promise<string | null> {
   for (const phase of SET_PHASES) {
     const ref = phases[phase]
     if (!ref) continue

@@ -54,7 +54,7 @@ test('M38 E3: 시전 칸 마법진과 맞음 칸 폭발을 이어 보고, 레이
 
       await page.getByRole('button', { name: '게임에 보내기', exact: true }).click()
       const dialog = page.getByRole('dialog', { name: '게임에 보내기 · 불기둥' })
-      await dialog.getByLabel('검사 기준 게임').selectOption('ember-miner')
+      await dialog.getByLabel('받는 게임').selectOption('ember-miner')
       // M42: 취소 stays on one line beside the send button (it was squeezed into 취/소).
       const cancel = dialog.getByRole('button', { name: '취소', exact: true })
       const lines = await cancel.evaluate((button) => {
@@ -72,7 +72,7 @@ test('M38 E3: 시전 칸 마법진과 맞음 칸 폭발을 이어 보고, 레이
       await dialog.getByRole('button', { name: '게임에 보내기', exact: true }).click()
       await expect(dialog.getByRole('button', { name: '보냄', exact: true })).toBeDisabled()
 
-      const manifest = JSON.parse(await readFile(join(libraryPaths.export(lib.root, setId), 'export.json'), 'utf8')) as { files: Record<string, string> }
+      const manifest = JSON.parse(await readFile(join(join(lib.root, 'exports-by-game', 'ember-miner', setId), 'export.json'), 'utf8')) as { files: Record<string, string> }
       expect(Object.keys(manifest.files)).toEqual(expect.arrayContaining([
         `effects/${circle}/layers/rune.png`, `effects/${circle}/layers/band.png`, `effects/${circle}/layers/rise.png`, `effects/${blast}/layers/blast.png`
       ]))

@@ -164,7 +164,7 @@ export function EffectSendDialog({ root, setId, title, summary, entries, default
   const hasLayeredChecks = rows?.some((row) => row.layered?.checks.length)
   const openArchive = async () => {
     const assetId = setId ?? (archivedAssets.size === 1 ? archivedAssets.values().next().value : undefined)
-    const result = await window.aixelExport.openFolder({ root, assetId })
+    const result = await window.aixelExport.openFolder({ root, assetId, gameId: assetId ? gameId : undefined, effectSet: !!setId })
       .catch((reason: unknown) => ({ ok: false as const, error: messageOf(reason) }))
     setFolderError(result.ok ? null : result.error)
   }
@@ -207,11 +207,15 @@ export function EffectSendDialog({ root, setId, title, summary, entries, default
   }}>
     <h2 id={heading}>게임에 보내기 · {title}</h2>
     {summary ? <p className="hint">{summary}</p> : null}
-    <label className="effect-send-game">검사 기준 게임
-      <select value={gameId ?? ''} disabled={!games || !!gameError || busy || done} onChange={(event) => {
+    <label className="effect-send-game">받는 게임
+      <select value={gameId ?? ''} disabled={!games || !!gameError || busy} onChange={(event) => {
         const selected = event.target.value || null
         if (selected === gameId) return
         setRows(null)
+        setOutcomes({})
+        setJustSent(false)
+        setDone(false)
+        setFolderError(null)
         setGameId(selected)
       }}>
         <option value="">게임 프로필 없음</option>
@@ -268,6 +272,6 @@ export function EffectSendDialog({ root, setId, title, summary, entries, default
       {folderError ? <details><summary>보관함을 열지 못했습니다</summary><p className="hint">{folderError}</p></details> : null}
       {setId ? <p className="hint">game-workbench · 「aixel에서 가져오기」 → 스킬 화면 · 「묶음 붙이기」</p>
         : <EffectSendNext again={!!rows?.length && rows.every((row) => row.sentBefore)} />}
-    </div> : setId && setSent ? <p className="hint" data-testid="set-sent-before">묶음 {setSentText(setSent)} · 다시 보내면 {setSent.exportVersion + 1}번째</p> : null}
+    </div> : setId && setSent && gameId === defaultGameId ? <p className="hint" data-testid="set-sent-before">묶음 {setSentText(setSent)} · 다시 보내면 {setSent.exportVersion + 1}번째</p> : null}
   </dialog>
 }

@@ -21,10 +21,12 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 })
 import type { AssetHandle } from '../../src/core/asset'
 import { DOOR_BUNDLE_NAMESPACE, doorCellId, doorCellIds, doorCollision } from '../../src/core/kinds/doorExport'
-import type { Library } from '../../src/core/library'
+import { writeJsonAtomic } from '../../src/core/fsx'
+import { gameExportDir } from '../../src/core/gameExport'
+import { libraryPaths, type Library } from '../../src/core/library'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel, type Rgba } from '../../src/core/png'
-import { lastExport, sendToGame } from '../../src/core/sendToGame'
+import { assetGameState, lastExport, sendToGame } from '../../src/core/sendToGame'
 import { StageStore } from '../../src/core/stage'
 import { acceptPixelStage, chooseUpstream, confirmStage, openStage, prepareStageRun, runPixelStage } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
@@ -197,6 +199,30 @@ describe.skipIf(!pythonPath)('W96 문틀 벌 흐름', () => {
         expect(picture.data.every((value, i) => i % 4 !== 3 || value === 255)).toBe(true)
       }
     }
+  }, 240_000)
+
+  it('다른 게임에 문과 확정할 때 쓴 벽을 보내도 기존 문 묶음은 그대로다', async () => {
+    const d = await doorSet(['closed', 'open'])
+    await d.through('05-door')
+    const gameId = 'next-map'
+    await writeJsonAtomic(join(libraryPaths.profiles(d.lib.root), gameId + '.json'), {
+      schemaVersion: 1, gameId, version: 1, view: 'top', camera: 'top-down', tileSize: { width: T, height: T },
+      palette: null, style: null, referenceHeight: 44, characters: [], items: []
+    })
+    const assetId = d.asset.meta.assetId
+    const cell = doorCellId(assetId, 'up', 'closed')
+    const original = join(gameExportDir(d.lib.root, cell), 'export.json')
+    const options = { resourceRoot: process.cwd(), pythonPath }
+    await sendToGame(d.lib, assetId, 1, options)
+    const before = await readFile(original)
+    const target = { ...options, exportGameId: gameId }
+    expect(await sendToGame(d.lib, assetId, 1, target)).toMatchObject({ exportVersion: 2 })
+    for (const id of [cell, d.wall.meta.assetId]) {
+      const sent = join(gameExportDir(d.lib.root, id, gameId), 'export.json')
+      expect(JSON.parse(await readFile(sent, 'utf8'))).toMatchObject({ targetProfile: { gameId, version: 1 } })
+    }
+    expect(await readFile(original)).toEqual(before)
+    expect(await assetGameState(d.lib, assetId)).toMatchObject({ sentTo: [gameId] })
   }, 240_000)
 
   it('보낼 때 잠김 칸은 이전 묶음과 새 셀 목록에서 빠진다', async () => {

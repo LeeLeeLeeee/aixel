@@ -1,6 +1,6 @@
 import { isPortrait } from '../shared/initialPose'
 import { stat } from 'node:fs/promises'
-import { doorCellId } from './kinds/doorExport'
+import { doorCellId, doorSentMark } from './kinds/doorExport'
 import { join } from 'node:path'
 import { sameFinish } from '../shared/finish'
 import { EFFECT_VALUES_METHOD } from '../shared/effects/editor'
@@ -51,6 +51,14 @@ const NO_BASE = '확정한 판이 없어 게임에 보낼 수 없습니다. 먼�
  */
 export async function exportedAs(stage: StageStore, version: number, selected?: string | null): Promise<number | null> {
   const target = await exportTargetId(stage.asset, selected)
+  if (target && stage.asset.meta.kind === 'door') {
+    const path = doorSentMark(stage, version, target)
+    if (!await exists(path)) return null
+    const mark = asRecord(await readJson(path), 'exported')
+    const published = await readPublishedBundle(stage.asset, target)
+    const edition = published?.exportJson.exportVersion
+    return edition && edition === mark.exportVersion ? edition : null
+  }
   if (target) {
     const published = await readPublishedBundle(stage.asset, target)
     if (!published) return null
@@ -70,14 +78,13 @@ async function markedExport(stage: StageStore, version: number): Promise<number 
 }
 
 /** The confirmed effect version that produced the bundle currently in exports/. */
-export async function publishedEffectVersion(stage: StageStore): Promise<number | null> {
-  const { lib, meta: { assetId } } = stage.asset
-  const published = await publishedVersion(libraryPaths.export(lib.root, assetId))
+export async function publishedEffectVersion(stage: StageStore, gameId?: string | null): Promise<number | null> {
+  const published = (await readPublishedBundle(stage.asset, gameId))?.exportJson.exportVersion
   if (!published) return null
   const pending = await pendingExport(stage.asset, stage.dir)
-  if (pending?.exportVersion === published) return pending.version
+  if (!await exportTargetId(stage.asset, gameId) && pending?.exportVersion === published) return pending.version
   for (const version of (await stage.listVersions()).reverse()) {
-    if (await markedExport(stage, version) === published) return version
+    if (await exportedAs(stage, version, gameId) === published) return version
   }
   return null
 }
@@ -104,8 +111,9 @@ export async function bundleExportedAs(stage: StageStore, version: number, newes
   const sent = await exportedAs(stage, version, selected)
   if (sent === null) return null
   if (meta.kind === 'effect') {
-    const dir = libraryPaths.export(lib.root, meta.assetId)
-    if (await publishedVersion(dir) !== sent) return null
+    const published = await readPublishedBundle(stage.asset, selected)
+    if (!published || published.exportJson.exportVersion !== sent) return null
+    const { dir } = published
     if (meta.method === EFFECT_VALUES_METHOD && await exists(join(dir, 'sheet.png'))) return null
   }
   // M41: turning motion off or on moves the send between 05 and 06; a version whose bundle another stage replaced goes again.
