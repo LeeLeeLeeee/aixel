@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { hexRgb } from '../../../shared/layered/color'
 import { barCells, fillPlace, leastSize, sliced, UI_PART_LABELS, UI_PART_PICTURES, UI_PARTS, unpackPicture, type UiCells, type UiEdges, type UiPart, type UiParts } from '../../../shared/ui'
 import { DragHandle } from '../effects/DragHandle'
-import { useShown, type Draft } from '../effects/draft'
+import { useUiPreview, type UiGesture } from './useUiEdits'
 import { UiPicture, useBoxSize } from './UiPicture'
 import './ui.css'
 
@@ -34,13 +34,13 @@ function wordColor({ width, height, cells }: UiCells): string {
  * The set as the game shows it: a window and a dialog are pulled larger by their corner, a bar's fill is pulled shorter
  * and a button answers the pointer. `only`: the one part being drawn. The sizes tried here are not saved.
  */
-export function UiScene({ draft, saved, use, setUse, only, state = 'normal', picked, onPick, onOpen }: {
-  draft: Draft<UiParts>; saved: UiParts; use: UiUse; setUse: (next: UiUse) => void
+export function UiScene({ gesture, saved, use, setUse, only, state = 'normal', picked, onPick, onOpen }: {
+  gesture: UiGesture; saved: UiParts; use: UiUse; setUse: (next: UiUse) => void
   only?: UiPart; /** The button's picture being drawn: shown until the pointer is on it. */ state?: UiButtonState; picked: UiPart | null; onPick: (part: UiPart) => void; onOpen: (part: UiPart) => void
 }): React.JSX.Element {
   const box = useRef<HTMLDivElement>(null)
   const room = useBoxSize(box)
-  const parts = useShown(draft, saved)
+  const parts = useUiPreview(gesture, saved)
   const view = only ? { width: UI_PLACES[only].width + MARGIN * 2, height: (UI_PLACES[only].height ?? 16) + MARGIN * 2 } : UI_SCENE
   const scale = Math.max(1, Math.floor(Math.min(room.width / view.width, room.height / view.height)))
   const seen = only ? { width: Math.max(view.width, Math.floor(room.width / scale)), height: Math.max(view.height, Math.floor(room.height / scale)) } : view

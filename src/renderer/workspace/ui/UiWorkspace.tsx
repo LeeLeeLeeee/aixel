@@ -3,17 +3,17 @@ import type { RunView } from '../../../shared/runs'
 import type { StageResult, StageView } from '../../../shared/stages'
 import {
   basicUiParts, blankUiPart, changedParts, pictureOf, UI_LETTERS, UI_PARTS, UI_PART_LABELS, UI_PART_PICTURES, UI_PICTURE_LABELS, uiColors, uiPartsInPalette, unpackPicture,
-  type UiChange, type UiPart, type UiParts, type UiPictureKey, type UiStageView
+  type UiPart, type UiParts, type UiPictureKey, type UiStageView
 } from '../../../shared/ui'
 import { IconButton } from '../../common/IconButton'
 import { RunButton, useRunChoice } from '../../common/RunChoice'
 import { EffectSwatches } from '../effects/EffectSwatches'
-import { useDraft } from '../effects/draft'
 import { pictureShortcutBlocked, WorkspaceFrame } from '../WorkspaceFrame'
 import { UiPartEditor, type UiLines, type UiTool } from './UiPartEditor'
 import { UiPicture } from './UiPicture'
 import { UI_USE, UiScene } from './UiScene'
 import { UiSend } from './UiSend'
+import { useUiEdits, useUiGesture } from './useUiEdits'
 import { useUiRun } from './useUiRun'
 
 const TOOLS = [['lines', 'size', '모서리 선 끌기'], ['pencil', 'pencil', '연필'], ['eraser', 'eraser', '지우개'], ['picker', 'picker', '색 집기']] as const
@@ -26,18 +26,16 @@ export function UiWorkspace({ root, assetId, assetName, stage, ui, runs, opening
   opening: string | null
   onLibrary: () => void; applyStage: (result: StageResult, stageId: string) => void
 }): React.JSX.Element {
-  const { document: { parts }, palette } = ui
+  const { palette } = ui
   const stageId = stage.def.id
   const target = useMemo(() => ({ root, assetId, stageId }), [root, assetId, stageId])
   const hash = stage.draft?.documentHash ?? null
   const version = stage.versions.at(-1)
   const [pickedPart, setPart] = useState<UiPart | null>(null)
-  const part = pickedPart ?? UI_PARTS.find((id) => parts[id]) ?? 'window'
   const [drawing, setDrawing] = useState(false)
   const [tool, setTool] = useState<UiTool>('lines')
   const [lines, setLines] = useState<UiLines>('slice')
   const [pictureKey, setPictureKey] = useState<UiPictureKey>('window')
-  const picture = UI_PART_PICTURES[part].includes(pictureKey) ? pictureKey : UI_PART_PICTURES[part][0]
   const [use, setUse] = useState(UI_USE)
   const [ink, setInk] = useState<string | null>(null)
   const [asking, setAsking] = useState(false)
@@ -47,63 +45,49 @@ export function UiWorkspace({ root, assetId, assetName, stage, ui, runs, opening
   const [note, setNote] = useState<string | null>(opening)
   const [busy, setBusy] = useState(false)
   const pending = useRef(false)
-  const pendingStep = useRef<'undo' | 'redo' | null>(null)
   const choice = useRunChoice('none')
   const ai = useUiRun({ target, runs, hash, applyStage, note: setNote })
   const { detail } = ai
-  const locked = !hash ? '작업본이 없습니다.' : busy || ai.busy ? '작업 중입니다.' : null
+  const edits = useUiEdits(ui, hash, (action) => window.aixelStages.editUi(target, action), (result) => {
+    applyStage(result, stageId)
+    setNote(result.ok ? result.message : result.error)
+  }, setNote)
+  const gesture = useUiGesture(edits.edit)
+  const { parts } = edits
+  const part = pickedPart ?? UI_PARTS.find((id) => parts[id]) ?? 'window'
+  const picture = UI_PART_PICTURES[part].includes(pictureKey) ? pictureKey : UI_PART_PICTURES[part][0]
+  const blocked = !hash ? '작업본이 없습니다.' : busy || ai.busy ? '작업 중입니다.' : null
+  const locked = blocked ?? (edits.busy ? '작업 중입니다.' : null)
   // While the AI's picture is shown over the draft there is nothing to draw on.
-  const drawWhy = locked ?? (detail ? 'AI 그림을 쓸지 먼저 정해 주세요.' : null)
+  const drawWhy = blocked ?? (detail ? 'AI 그림을 쓸지 먼저 정해 주세요.' : null)
   const shown = detail && showAi ? changedParts(parts, { [detail.part]: detail.value }) : parts
   const colors = palette ?? uiColors(parts)
   const color = ink && (!palette || palette.includes(ink)) ? ink : colors[0] ?? '#ffffff'
 
-  async function change(work: () => Promise<StageResult>): Promise<boolean> {
-    if (pending.current) return false
+  async function confirm(): Promise<void> {
+    if (!hash || locked || pending.current) return
     pending.current = true
     setBusy(true)
     setNote(null)
     try {
-      const result = await work()
-      if (!result.ok) pendingStep.current = null
+      const result = await window.aixelStages.confirmStage(target, hash)
       applyStage(result, stageId)
       setNote(result.ok ? result.message : result.error)
-      return result.ok
     } catch (error) {
-      pendingStep.current = null
       setNote(error instanceof Error ? error.message : String(error))
-      return false
     } finally {
       pending.current = false
       setBusy(false)
     }
   }
-  function edit(change_: UiChange, reason: string): void {
-    if (hash) void change(() => window.aixelStages.editUi(target, { type: 'edit', reason, hash, parts: change_ }))
-  }
-  const draft = useDraft<UiParts>(busy, (next, reason) =>
-    edit(Object.fromEntries(UI_PARTS.filter((id) => next[id] !== parts[id]).map((id) => [id, next[id] ?? null])), reason))
   const step = (type: 'undo' | 'redo'): void => {
-    const id = type === 'undo' ? ui.undoId : ui.redoId
-    if (hash && id && !drawWhy) void change(() => window.aixelStages.editUi(target, { type, id, hash }))
+    if (!drawWhy) edits.step(type)
   }
-
   useEffect(() => {
-    // The pending save's reply supplies the new hash and history ids.
-    if (!busy && !pending.current && pendingStep.current) {
-      const type = pendingStep.current
-      pendingStep.current = null
-      step(type)
-    }
     const key = (event: KeyboardEvent): void => {
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.key.toLowerCase() !== 'z' || pictureShortcutBlocked(event)) return
       event.preventDefault()
-      const type = event.shiftKey ? 'redo' : 'undo'
-      if (busy || pending.current) {
-        if (hash && !detail && !ai.busy) pendingStep.current = type
-        return
-      }
-      step(type)
+      step(event.shiftKey ? 'redo' : 'undo')
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
@@ -117,7 +101,8 @@ export function UiWorkspace({ root, assetId, assetName, stage, ui, runs, opening
 
   const open = (id: UiPart): void => { setPart(id); setDrawing(true); setLines('slice') }
   const add = (id: UiPart, blank: boolean): void => {
-    edit({ [id]: blank ? blankUiPart(id) : basicUiParts(palette)[id] }, `${UI_PART_LABELS[id]} 더하기`)
+    const value = blank ? blankUiPart(id) : basicUiParts(palette)[id]
+    edits.edit((parts) => parts[id] ? parts : changedParts(parts, { [id]: value }), `${UI_PART_LABELS[id]} 더하기`)
     open(id)
     if (blank) setTool('pencil')
   }
@@ -133,8 +118,8 @@ export function UiWorkspace({ root, assetId, assetName, stage, ui, runs, opening
     state={ai.going ? 'AI가 그리는 중' : detail ? 'AI 그림 확인' : ai.failed && note === null ? 'AI 요청 실패' : canDraw ? `${label} 그리기` : '써 보기'}
     stateDetail={ai.failed?.failure?.reason}
     next={ai.waiting ? { id: 'take', label: 'AI 그림 쓰기', disabledWhy: locked ?? (detail ? null : 'AI 그림을 읽는 중입니다.'), run: () => void ai.take() }
-      : version && stage.draft?.matchesLatest ? { id: 'send', label: '게임에 보내기', run: () => setSending(true) }
-      : { id: 'confirm', label: '판으로 확정', disabledWhy: locked ?? stage.confirmWhy, run: () => { if (hash) void change(() => window.aixelStages.confirmStage(target, hash)) } }}
+      : version && stage.draft?.matchesLatest ? { id: 'send', label: '게임에 보내기', disabledWhy: locked, run: () => setSending(true) }
+      : { id: 'confirm', label: '판으로 확정', disabledWhy: locked ?? stage.confirmWhy, run: () => void confirm() }}
     side={sending ? <UiSend root={root} assetId={assetId} versions={stage.versions} onClose={() => setSending(false)}
       onSent={async () => applyStage(await window.aixelStages.readStage(target), stageId)} /> : undefined}
     bar={<>
@@ -160,9 +145,9 @@ export function UiWorkspace({ root, assetId, assetName, stage, ui, runs, opening
     </>}
     canvas={<>
       <div className={canDraw ? 'ui-canvas ui-canvas-draw' : 'ui-canvas'}>
-        {canDraw ? <UiPartEditor key={picture} draft={draft} saved={shown} picture={picture} tool={tool} lines={picture === 'bar-frame' ? lines : 'slice'} color={color}
-          disabled={!hash || !!detail} onPickColor={(next) => { setInk(next); setTool('pencil') }} /> : null}
-        <UiScene draft={draft} saved={shown} use={use} setUse={setUse} only={canDraw ? part : undefined}
+        {canDraw ? <UiPartEditor key={picture} gesture={gesture} saved={shown} picture={picture} tool={tool} lines={picture === 'bar-frame' ? lines : 'slice'} color={color}
+          disabled={!!drawWhy} onPickColor={(next) => { setInk(next); setTool('pencil') }} /> : null}
+        <UiScene gesture={gesture} saved={shown} use={use} setUse={setUse} only={canDraw ? part : undefined}
           state={!canDraw ? 'normal' : picture === 'button-hover' ? 'hover' : picture === 'button-pressed' ? 'pressed' : 'normal'} picked={part} onPick={setPart} onOpen={open} />
       </div>
       {asking ? <form className="ui-ask" aria-label="AI에게 요청" onSubmit={(event) => { event.preventDefault(); if (!askWhy) void ask() }}>
@@ -182,23 +167,22 @@ export function UiWorkspace({ root, assetId, assetName, stage, ui, runs, opening
       <section aria-label="부분">
         <h3>부분</h3>
         {UI_PARTS.map((id) => <PartRow key={id} part={id} parts={shown} picked={id === part} disabled={!!drawWhy} last={UI_PARTS.filter((one) => parts[one]).length === 1}
-          onPick={() => setPart(id)} onOpen={() => open(id)} onAdd={(blank) => add(id, blank)} onRemove={() => edit({ [id]: null }, `${UI_PART_LABELS[id]} 빼기`)} />)}
+          onPick={() => setPart(id)} onOpen={() => open(id)} onAdd={(blank) => add(id, blank)} onRemove={() => edits.edit((parts) => UI_PARTS.some((one) => one !== id && parts[one])
+            ? changedParts(parts, { [id]: null }) : parts, `${UI_PART_LABELS[id]} 빼기`)} />)}
       </section>
       {canDraw ? <section aria-label="색">
         <h3>색</h3>
         <EffectSwatches colors={colors} color={color} custom={!palette && colors.length < UI_LETTERS.length} onColor={(next) => { setInk(next); setTool('pencil') }} />
       </section> : null}
-      {outside.length ? <button type="button" className="ws-btn" disabled={!!drawWhy} onClick={() => palette && edit(changeOf(parts, uiPartsInPalette(parts, palette)), '팔레트 색으로 바꾸기')}>
+      {outside.length ? <button type="button" className="ws-btn" disabled={!!drawWhy} onClick={() => palette && edits.edit((parts) => uiPartsInPalette(parts, palette), '팔레트 색으로 바꾸기')}>
         팔레트에 없는 {outside.length}색 바꾸기</button> : null}
     </div>}
     checks={(stage.checks?.checks ?? []).map(({ id, level, text }) => ({ id, level: level === 'block' ? 'block' : 'warn', label: text, where: '' }))}
     history={stage.versions.length ? <ul>{stage.versions.map((entry) => <li key={entry.version}>{entry.version}판</li>)}</ul> : undefined}
-    undo={{ id: 'undo', label: '되돌리기', key: '⌘Z', disabledWhy: drawWhy ?? (ui.undoId ? null : '되돌릴 것이 없습니다.'), run: () => step('undo') }}
-    redo={{ id: 'redo', label: '다시 하기', key: '⇧⌘Z', disabledWhy: drawWhy ?? (ui.redoId ? null : '다시 할 것이 없습니다.'), run: () => step('redo') }}
+    undo={{ id: 'undo', label: '되돌리기', key: '⌘Z', disabledWhy: drawWhy ?? (edits.busy || ui.undoId ? null : '되돌릴 것이 없습니다.'), run: () => step('undo') }}
+    redo={{ id: 'redo', label: '다시 하기', key: '⇧⌘Z', disabledWhy: drawWhy ?? (edits.busy || ui.redoId ? null : '다시 할 것이 없습니다.'), run: () => step('redo') }}
     note={note ?? (detail ? ai.run?.message : ai.failed?.failure?.reason)} info={infoOf(shown, part, canDraw ? picture : null)} />
 }
-
-const changeOf = (before: UiParts, after: UiParts): UiChange => Object.fromEntries(UI_PARTS.filter((id) => before[id] !== after[id]).map((id) => [id, after[id]]))
 
 function infoOf(parts: UiParts, part: UiPart, key: UiPictureKey | null): string {
   const picture = key && pictureOf(parts, key)
