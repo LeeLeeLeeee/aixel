@@ -755,6 +755,7 @@ function AssetTable({ rows, onOpen, justMade, remake, onRemake, onColorVariant }
                   {row.colorVariantSource.available ? <button className="name-link" type="button"
                     onClick={() => onOpen({ assetId: row.colorVariantSource!.assetId, stageId: null })}>{row.colorVariantSource.name}의 색 변형</button>
                     : row.colorVariantSource.name + '의 색 변형'}
+                  {row.colorVariant === 'remake' && <> <span className="chip chip-changed">원본에 새 판 있음</span></>}
                 </div>}
                 {row.profile?.remake ? <button type="button" className="btn btn-sm lib-remake" disabled={!!remake?.busy}
                   onClick={() => onRemake(row.assetId)}>{remake?.assetId === row.assetId && remake.busy ? '만드는 중' : '지금 기준으로 새로 만들기'}</button> : null}

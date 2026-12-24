@@ -1,5 +1,5 @@
 import { createContext, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
-import { applyVariantColors, colorGroups, colorPatch, matchColorGroup, rgbaColor, sortVariantShades, type ColorVariantEdits, type ColorVariantSheet, type ColorVariantView } from '../../shared/colorVariant'
+import { applyVariantColors, colorGroupName, colorGroups, colorPatch, matchColorGroup, pictureColorGroups, rgbaColor, sortVariantShades, type ColorVariantEdits, type ColorVariantSheet, type ColorVariantView } from '../../shared/colorVariant'
 import './colorVariant.css'
 
 import type { WorkspaceCommand } from '../workspace/contract'
@@ -170,10 +170,11 @@ function VariantEditor({ view, pictures, root, assetId, onClose, onMade }: {
   view: ColorVariantView; pictures: ImageData[]; onClose: () => void; onMade: (id: string) => void
 } & Target) {
   const first = useMemo(() => ({
-    groups: colorGroups(view.colors, true),
+    groups: pictureColorGroups(view.colors, pictures.map(({ data, width, height }, i) =>
+      ({ data, width, height, frameWidth: view.sheets[i].width }))),
     edits: view.edits ? { ...view.edits, colors: Object.fromEntries(Object.entries(view.edits.colors)
       .filter(([from, to]) => view.colors.includes(from) && view.palette.includes(to))) } : EMPTY,
-  }), [view])
+  }), [view, pictures])
   const [history, setHistory] = useState<Change[]>([])
   const { edits, groups } = history.at(-1) ?? first
   const destinations = useMemo(() => colorGroups(view.palette), [view])
@@ -253,7 +254,7 @@ function VariantEditor({ view, pictures, root, assetId, onClose, onMade }: {
               if (drag && 'palette' in drag) replace(i, drag.palette)
               else if (drag && 'color' in drag) moveColor(drag.color, i)
             }}>
-            <button type="button" className="btn btn-sm" aria-pressed={chosen === i} aria-label={`그림 색 묶음 ${i + 1}`} onClick={() => setChosen(i)}>{i + 1}</button>
+            <button type="button" className="btn btn-sm" aria-pressed={chosen === i} aria-label={`그림 색 묶음 ${i + 1} · ${colorGroupName(group)}`} onFocus={() => setHover(i)} onBlur={() => setHover(null)} onClick={() => setChosen(i)}>{colorGroupName(group)}</button>
             <span className="variant-swatches">{group.map(color => <span key={color} title={color}
               style={{ background: preview?.[color] ?? edits.colors[color] ?? color }} draggable
               onDragStart={event => { event.dataTransfer.setData('text/plain', color); setDrag({ color }) }} onDragEnd={endDrag} />)}</span>
@@ -261,9 +262,9 @@ function VariantEditor({ view, pictures, root, assetId, onClose, onMade }: {
           <div className="variant-split" onDragOver={event => { if (drag && 'color' in drag) event.preventDefault() }}
             onDrop={event => { event.preventDefault(); if (drag && 'color' in drag) moveColor(drag.color) }}>낱색 떼어 놓기</div></section>
           <section><h3>팔레트</h3>{destinations.map((group, i) => <button key={group[0]} className="btn variant-palette" type="button"
-            draggable aria-label={`팔레트 색 묶음 ${i + 1}`} onDragStart={event => {
+            draggable aria-label={`팔레트 색 묶음 ${i + 1} · ${colorGroupName(group)}`} onDragStart={event => {
               event.dataTransfer.setData('text/plain', group.join(' ')); setDrag({ palette: i })
-            }} onDragEnd={endDrag} onClick={() => { if (chosen !== null) replace(chosen, i) }}><Swatches colors={group} /></button>)}</section>
+            }} onDragEnd={endDrag} onClick={() => { if (chosen !== null) replace(chosen, i) }}>{colorGroupName(group)}<Swatches colors={group} /></button>)}</section>
         </div>
       </aside>
       <section className="variant-comparison" aria-label="그림 비교">
