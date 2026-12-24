@@ -73,6 +73,7 @@ import { designRunInputs, ensureDesign, ensureTouch, graphLock, inputDraft, newe
 import { checkTrial, readCheckSettings } from '../checkSettings'
 import { checkIsOff, skipPatterns } from '../../shared/checkSettings'
 import { refuseHeld } from '../migrationHold'
+import { RUN_DRAFT_CHANGED } from '../../shared/checkSuperseded'
 import { drawsCuts, PAINTED_REFUSED, stageRunFamily, type StageRunFamily } from './stageRunRules'
 import type { KindRequestFile, PictureFit } from '../kinds/registry'
 import type { TileKindRequestFile } from '../kinds/tileRegistry'
@@ -298,7 +299,7 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
     // W160: a state picture is drawn from its name alone.
     if (redo && redo.kind !== 'restart' && stageRunFamily(ctx.id) !== 'states' && !reason) throw new Error('다시 요청할 이유를 적어 주세요')
     if (request.seenDraftHash !== null && (!draft || documentHash(draft.document) !== request.seenDraftHash)) {
-      throw new Error('실행하려던 사이 작업본이 바뀌었습니다. 작업본을 다시 읽어 주세요')
+      throw new Error(RUN_DRAFT_CHANGED)
     }
     const rigScope = await rigJobScope(ctx, request, draft)
     const start = await startDocument(ctx, request, draft, inputs, latestAtStart, run)

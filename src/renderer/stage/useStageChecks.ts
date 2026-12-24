@@ -3,7 +3,7 @@ import { bodyPartNames, lookCheckText } from '../../shared/bodyWords'
 import { KIND_JUDGED_STAGES } from '../../shared/kinds'
 import { cleanCellSpans, type OverlapCell, type RunChoice, type RunView } from '../../shared/runs'
 import type { CellPoint, StageTarget, StageView } from '../../shared/stages'
-import { checkSuperseded } from '../../shared/checkSuperseded'
+import { checkSuperseded, RUN_DRAFT_CHANGED } from '../../shared/checkSuperseded'
 import { checkKey, numberChecks, type NumberedCheck } from './Cards'
 import type { Mark } from './Picture'
 import type { CleanRule, StageTraits } from './stageModel'
@@ -123,14 +123,15 @@ export function useStageChecks({ stage, traits, firstRun, sameAsLatest, runs, ta
     note: checking ? null : checkFailure(checkRun),
     onRun: () => void runCheck()
   } : null
-  const startCheck = async (review: RunChoice | null, draftHash: string): Promise<void> => {
+  const startCheck = async (review: RunChoice | null, draftHash: string, auto = false): Promise<void> => {
     // A start the main process rejected is only in the error log; the screen says why too.
     const started = await window.aixelRuns.startRun({
       target, task: { kind: 'check', question: review ? '지금 작업본의 그림을 검토합니다' : '알림 검사를 지금 작업본으로 다시 합니다' },
       worker: review ? { type: 'cli', choice: review } : { type: 'app', job: 'script', name: `${stage.def.label} 검사` },
       seenDraftHash: draftHash
     }).catch((error: unknown) => ({ ok: false as const, error: errorText(error) }))
-    if (!started.ok) setMessage(started.error)
+    // The person pressed nothing, and the newer draft gets its own automatic check.
+    if (!started.ok && !(auto && started.error === RUN_DRAFT_CHANGED)) setMessage(started.error)
   }
   const runCheck = async (review: RunChoice | null = null, draftHash = stage.draft?.documentHash): Promise<void> => {
     if (!draftHash) return
@@ -139,7 +140,7 @@ export function useStageChecks({ stage, traits, firstRun, sameAsLatest, runs, ta
   // W144: not through `once`. It locks the screen, and a press the person made at that moment was dropped without a word.
   const startAuto = async (draftHash: string): Promise<void> => {
     setAutoStarting(true)
-    await startCheck(null, draftHash)
+    await startCheck(null, draftHash, true)
     setAutoStarting(false)
   }
   // 흠 23: a finishing stage that opens with 「다시 검사 필요」 (05 started again from a new 04, which keeps its values)

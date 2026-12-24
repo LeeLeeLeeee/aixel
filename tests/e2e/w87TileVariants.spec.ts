@@ -368,6 +368,40 @@ test('W87 TileVar · 변형을 지운 뒤 자동 검사를 보내는 동안에�
   }
 })
 
+test('W203 · 자동 검사를 보내는 동안 그림이 또 바뀌면 거절된 검사를 알리지 않고 새 그림을 검사한다', async () => {
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('타일셋 자동 검사 중 또 고치기')
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+  try {
+    const { target, store } = await buildTileset(fixture.library.root, dirname(fixture.userData), 16)
+    await changeTileVariant(target, 'upper', (await finishOf(store)).documentHash)
+    await writeTestSettings(fixture.userData, { agyDraw: false })
+    app = await electron.launch(fixture.launch)
+    const page = await app.firstWindow()
+    await showTileset(page)
+    const starting = await pauseIpc(app, RUN_IPC.start, { before: true })
+    const variant = button(page, '위 변형 1')
+    await variant.click()
+    await button(page, '지우기').click()
+    await expect(variant).toHaveCount(0)
+    await starting.wait()
+    await button(page, '위 변형 더하기').click()
+    await expect(variant).toBeVisible()
+    const again = await pauseIpc(app, RUN_IPC.start, { before: true })
+    await starting.resume()
+    await again.wait()
+    await expect(page.getByText('실행하려던 사이 작업본이 바뀌었습니다')).toHaveCount(0)
+    await again.resume()
+    await expect.poll(() => page.evaluate(async (t) => {
+      const read = await window.aixelStages.listStages(t)
+      return read.ok && read.stages.find(({ def }) => def.id === t.stageId)?.checks?.checks.some(({ amount }) => amount === '다시 검사 필요')
+    }, target), { timeout: 20_000 }).toBe(false)
+  } finally {
+    await app?.close()
+    await fixture.dispose()
+  }
+})
+
 test('W87 TileVar · 변형 추가·삭제 응답을 기다리는 동안 바꾼 선택 유지', async () => {
   registerBuiltinMethods()
   const fixture = await prepareTaskFixture('변형 저장 중 선택 시험')
