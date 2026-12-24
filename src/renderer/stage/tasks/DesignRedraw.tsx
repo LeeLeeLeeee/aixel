@@ -50,8 +50,8 @@ export function useDesignRedrawView(root: string, assetId: string, enabled = tru
     }
     readNow.current = read
     read()
-    const off = window.aixelStages.onStageChanged((stage) => {
-      if (stage.assetId === assetId) read()
+    const off = window.aixelStages.onStageListChanged((changed) => {
+      if (changed.root === root && changed.assetId === assetId) read()
     })
     return () => {
       live = false

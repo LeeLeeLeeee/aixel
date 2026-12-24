@@ -211,6 +211,11 @@ const stagesApi: AixelStagesApi = {
     const handler = (_event: Electron.IpcRendererEvent, stage: StageView): void => listener(stage)
     ipcRenderer.on(STAGE_IPC.changed, handler)
     return () => ipcRenderer.removeListener(STAGE_IPC.changed, handler)
+  },
+  onStageListChanged: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, target: Parameters<typeof listener>[0]): void => listener(target)
+    ipcRenderer.on(STAGE_IPC.listChanged, handler)
+    return () => ipcRenderer.removeListener(STAGE_IPC.listChanged, handler)
   }
 }
 

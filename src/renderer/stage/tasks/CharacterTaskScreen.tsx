@@ -66,8 +66,9 @@ export function useCharacterTasks(root: string, assetId: string, wanted: boolean
         })
     }
     read()
-    const off = window.aixelStages.onStageChanged((stage) => {
-      if (watching && stage.assetId === assetId) read()
+    // Once per asset change: a read for each of its stages held the screen for seconds (W211).
+    const off = window.aixelStages.onStageListChanged((target) => {
+      if (watching && target.root === root && target.assetId === assetId) read()
     })
     return () => {
       live = false

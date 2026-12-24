@@ -147,9 +147,10 @@ it('라이브러리를 바꾸면 같은 ID가 있어도 이전 감시와 늦게 
   const other = Object.assign(new EventEmitter(), { isDestroyed: () => false, send: vi.fn() })
   const watcher: FSWatcher = Object.assign(new EventEmitter(), { close: vi.fn(), ref: vi.fn(), unref: vi.fn() })
   try {
+    // The windows, the profiles and the assets of one library share one watcher.
+    vi.mocked(watch).mockReturnValueOnce(watcher)
     invoke(STAGE_SETUP_IPC.watchProfiles, { sender }, root)
     invoke(STAGE_SETUP_IPC.watchProfiles, { sender: other }, root)
-    vi.mocked(watch).mockReturnValueOnce(watcher)
     await expect(invoke(STAGE_IPC.list, { sender }, first)).resolves.toMatchObject({ ok: true })
     await invoke(STAGE_IPC.list, { sender: other }, first)
     const late = invoke(STAGE_IPC.list, { sender }, first)
@@ -265,6 +266,44 @@ it('마무리 값을 저장하면 저장 전에 읽던 감시 결과를 버리�
     await expect.poll(() => pushes().length).toBeGreaterThan(0)
     await new Promise<void>((resolve) => setTimeout(resolve, 200))
     expect(pushes()).toEqual([reply.stage.draft?.documentHash])
+  } finally {
+    release(snapshot)
+    list.mockRestore()
+    sender.emit('destroyed')
+  }
+})
+
+it('확정하면 확정 전에 읽던 감시 결과를 버리고, 에셋이 바뀔 때마다 목록 알림은 한 번만 보낸다', async () => {
+  const { root } = await tempLibrary()
+  const { asset } = await createKindAsset({ root, name: '막대', request: '막대', gameId: null,
+    settings: { kind: 'item', item: { size: 16, held: true, madeFor: null } }
+  })
+  const target = { root, assetId: asset.meta.assetId, stageId: '03-clean' }
+  await new StageStore<PixelDocument>(asset, target.stageId).createDraft(pixelDocument(16, 16, ['#ffffff']), 'human')
+  const before = await openStage(target)
+  const snapshot = await stageState.listStagesReadOnly(target, true)
+  const watcher: FSWatcher = Object.assign(new EventEmitter(), { close: vi.fn(), ref: vi.fn(), unref: vi.fn() })
+  const sender = Object.assign(new EventEmitter(), { isDestroyed: () => false, send: vi.fn<(channel: string, stage: StageView) => void>() })
+  const pushes = () => sender.send.mock.calls.filter(([channel, stage]) => channel === STAGE_IPC.changed && stage.def.id === target.stageId)
+    .map(([, stage]) => stage.state)
+  let release!: (value: typeof snapshot) => void
+  const delayed = new Promise<typeof snapshot>((resolve) => { release = resolve })
+  const list = vi.spyOn(stageState, 'listStagesReadOnly')
+  try {
+    vi.mocked(watch).mockReturnValueOnce(watcher)
+    await expect(invoke(STAGE_IPC.list, { sender }, target)).resolves.toMatchObject({ ok: true })
+    list.mockClear()
+    list.mockImplementationOnce(() => delayed)
+    notifyStageChanged(target)
+    await expect.poll(() => list.mock.calls.length).toBe(1)
+    const reply = await invoke(STAGE_IPC.confirm, { sender }, target, before.draft?.documentHash) as StageResult
+    if (!reply.ok) throw new Error(reply.error)
+    expect(reply.stage.state).toBe('confirmed')
+    release(snapshot)
+    await expect.poll(() => pushes().length).toBeGreaterThan(0)
+    await new Promise<void>((resolve) => setTimeout(resolve, 200))
+    expect(pushes()).toEqual(['confirmed'])
+    expect(sender.send.mock.calls.filter(([channel]) => channel === STAGE_IPC.listChanged)).toHaveLength(1)
   } finally {
     release(snapshot)
     list.mockRestore()
