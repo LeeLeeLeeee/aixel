@@ -9,11 +9,11 @@ export function tagsAt(view: EditorView): EditorTag[] {
  * The cuts a play goes through: the chosen motion if it holds the cut being edited, else the first that does,
  * else every cut. A motion played once stops after its last cut, as the game plays it.
  */
-export function playRange(view: EditorView, chosen: string | null = null): { frames: EditorFrame[]; label: string; once: boolean } {
+export function playRange(view: EditorView, chosen: string | null = null): { frames: EditorFrame[]; label: string; once: boolean; tag?: string } {
   const holding = tagsAt(view)
   const tag = holding.find((t) => t.name === chosen) ?? holding[0]
   if (!tag) return { frames: view.frames, label: `컷 ${view.frames.length}개`, once: false }
-  return { frames: view.frames.slice(tag.fromIndex, tag.toIndex + 1), label: `${tag.name} · ${tag.toIndex - tag.fromIndex + 1}컷`, once: tag.repeat !== 0 }
+  return { frames: view.frames.slice(tag.fromIndex, tag.toIndex + 1), label: `${tag.name} · ${tag.toIndex - tag.fromIndex + 1}컷`, once: tag.repeat !== 0, tag: tag.name }
 }
 
 /** Motions whose cuts overlap share one bar, each name its own button, so none hides another. */

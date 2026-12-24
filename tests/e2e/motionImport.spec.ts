@@ -8,6 +8,7 @@ import { decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { importMotion } from '../../src/core/stages/motionImport'
 import { motionStageId, openMotion } from '../../src/core/stages/motions'
+import { openTaskMotion } from './stageScreen'
 import { prepareTaskFixture } from './taskFixture'
 import { button, launchTaskApp, openPage, spiritImage, workDir } from './w74Tasks'
 
@@ -96,6 +97,60 @@ test('PNG 컷을 끌어 순서를 바꾸고 재생한 뒤 이름을 고쳐 확�
       const preview = decodePng(Buffer.from(motion.frames[0].preview.split(',')[1], 'base64'))
       expect(pixelAt(preview, 4, 4)).toBe('#112233')
       expect(pixelAt(preview, 3, 3)).toBeNull()
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+
+test('W203: 동작의 GIF 구간을 끌어서 고르고 4배로 저장한다', async () => {
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('동작 GIF')
+  try {
+    const image = spiritImage()
+    const png = join(workDir(fixture), '기준.png')
+    await writeFile(png, encodePng(image))
+    const { assetId } = await importPicture(fixture.library, png, { name: '시험 정령' })
+    const asset = await openAsset(fixture.library, assetId)
+    await new StageStore(asset, '04-touch').commitVersion('human')
+    const target = { assetId, root: fixture.library.root }
+    const files = [1, 2, 3].map(i => {
+      setPixel(image, 2 + i, 3, '#123456')
+      return { name: `반짝임-${i}.png`, bytes: Uint8Array.from(encodePng(image)).buffer }
+    })
+    const stageId = await importMotion(target, { files, reordered: false, smooth: false })
+    const motion = await openMotion({ ...target, stageId })
+    const frame = decodePng(Buffer.from(motion.frames[0].preview.split(',')[1], 'base64'))
+    const output = join(workDir(fixture), '선택.gif')
+    const app = await launchTaskApp(fixture.userData, fixture.library.root)
+    try {
+      await app.evaluate(({ dialog }, path) => {
+        dialog.showSaveDialog = async () => ({ canceled: false, filePath: path })
+      }, output)
+      const page = await openPage(app)
+      await button(page, '시험 정령').first().click()
+      await openTaskMotion(page, '반짝임')
+      await button(page, 'GIF로 저장').click()
+      const dialog = page.getByRole('dialog', { name: 'GIF로 저장' })
+      const cuts = dialog.locator('[data-gif-cut]')
+      await expect(cuts).toHaveCount(3)
+      await cuts.nth(1).dragTo(cuts.nth(2))
+      await expect(dialog.getByRole('button', { name: '시작 컷 2번' })).toBeVisible()
+      const end = dialog.getByRole('button', { name: '끝 컷 3번' })
+      await end.press('ArrowLeft')
+      await expect(dialog.getByRole('button', { name: '끝 컷 2번' })).toBeFocused()
+      await dialog.getByRole('button', { name: '끝 컷 2번' }).press('ArrowRight')
+      await expect(end).toBeFocused()
+      await dialog.getByRole('button', { name: '4배', exact: true }).click()
+      await expect(dialog).toContainText('2컷 · 200ms')
+      await dialog.getByRole('button', { name: 'GIF로 저장' }).click()
+      await expect(dialog.getByRole('status')).toHaveText('GIF를 저장했습니다.')
+      const gif = await readFile(output)
+      expect(gif.toString('ascii', 0, 6)).toBe('GIF89a')
+      expect([gif.readUInt16LE(6), gif.readUInt16LE(8)]).toEqual([frame.width * 4, frame.height * 4])
     } finally {
       await app.close()
     }

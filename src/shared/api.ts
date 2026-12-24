@@ -173,7 +173,11 @@ export function sentText(sent: { version: number; exportVersion: number; olderSo
 /** 사용성 16: after a send, the step that puts it in the game. */
 export const SENT_NEXT = '게임에 넣으려면 game-workbench에서 「aixel에서 가져오기」를 누르세요.'
 
+import type { GifScale, MotionGifPreviewResult, MotionGifSaveResult, MotionGifSource } from './motionGif'
+
 export interface AixelExportApi {
+  previewMotionGif(source: MotionGifSource): Promise<MotionGifPreviewResult>
+  saveMotionGif(source: MotionGifSource, frameIds: string[], scale: GifScale): Promise<MotionGifSaveResult>
   savePng(target: { root: string; assetId: string }, version: number): Promise<{ ok: true; saved: boolean } | { ok: false; error: string }>
   /** Sends the confirmed `version` the person saw; a newer one confirmed meanwhile, or one already sent, is refused. */
   sendToGame(target: { root: string; assetId: string }, version: number, gameId?: string | null, expectedVersions?: ExpectedExportVersions, allowOmittedPriorMotions?: boolean): Promise<SendResult>
@@ -192,6 +196,8 @@ export interface AixelExportApi {
 export const EXPORT_IPC = {
   send: 'export:send',
   png: 'export:png',
+  motionGifPreview: 'export:motion-gif-preview',
+  motionGifSave: 'export:motion-gif-save',
   workbench: 'export:workbench',
   inspectLayeredProp: 'export:inspect-layered-prop',
   inspectCharacterSend: 'export:inspect-character-send',

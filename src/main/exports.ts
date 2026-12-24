@@ -1,8 +1,10 @@
 import { characterPaletteFix } from '../core/characterPaletteFix'
+import { prepareMotionGif, previewMotionGif } from '../core/methods/pixel/exportGif'
+import type { GifScale, MotionGifPreviewResult, MotionGifSaveResult, MotionGifSource } from '../shared/motionGif'
 import { exportPixelPng } from '../core/methods/pixel/exportPng'
 import { SendCheckError } from '../core/sendCheckError'
 import { captureError, handleErrorIpc } from './errorJournal'
-import { app, dialog, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { openLibrary, libraryPaths } from '../core/library'
 import { assetGameState, inspectLayeredProp, readExportPreview, sendToGame } from '../core/sendToGame'
 import { effectSetExportFolder, inspectEffects, sendEffect, sendEffectSet } from '../core/sendEffects'
@@ -24,6 +26,26 @@ const messageOf = (error: unknown): string => error instanceof Error ? error.mes
 
 /** 게임에 보내기 (M3). The stage watcher sees `exported/v<N>.json` and tells the screens. */
 export function registerExportIpc(): void {
+  ipcMain.handle(EXPORT_IPC.motionGifPreview, async (_event, source: MotionGifSource): Promise<MotionGifPreviewResult> => {
+    try {
+      return { ok: true, preview: await previewMotionGif(source) }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    }
+  })
+  ipcMain.handle(EXPORT_IPC.motionGifSave, async (event, source: MotionGifSource, frameIds: string[], scale: GifScale): Promise<MotionGifSaveResult> => {
+    try {
+      const gif = await prepareMotionGif(source, frameIds, scale)
+      const options = { defaultPath: gif.filename, filters: [{ name: 'GIF', extensions: ['gif'] }] }
+      const owner = BrowserWindow.fromWebContents(event.sender)
+      const { canceled, filePath } = await (owner ? dialog.showSaveDialog(owner, options) : dialog.showSaveDialog(options))
+      if (canceled || !filePath) return { ok: true, saved: false }
+      await gif.write(filePath)
+      return { ok: true, saved: true }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    }
+  })
   handleErrorIpc(EXPORT_IPC.png, 'PNG 내보내기', 'send-publish', async (_event, target: AssetTarget, version: number) => {
     const lib = await openLibrary(target.root)
     const asset = await openAsset(lib, target.assetId)
