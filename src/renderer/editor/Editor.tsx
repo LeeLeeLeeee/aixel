@@ -204,7 +204,7 @@ const JOINT_ARROWS: Record<string, { x: number; y: number }> = {
 }
 
 export function Editor({
-  target,
+  target: { root, assetId, stageId },
   onBack,
   onStage,
   returnLabel = '단계 화면으로',
@@ -236,6 +236,8 @@ export function Editor({
   returnLabel?: string
   start?: EditorStart
 }): React.JSX.Element {
+  // A library refresh can pass a new object for the same draft. Keep the session and its selected cut.
+  const target = useMemo<EditorTarget>(() => ({ root, assetId, stageId }), [root, assetId, stageId])
   const { issueCell, frameId, partId: initialPartId, guideGroupId, guideProblemCells: initialProblemCells, retryGuideCut, tool: initialTool, showHidden: initialShowHidden } = start ?? {}
   const reference = useDesignReference(target, character?.poseView === 'parts' ? 'rig-parts' :
     character?.poseView === 'pose' ? 'rig-pose' : undefined, !!character?.map, !!character?.map)
