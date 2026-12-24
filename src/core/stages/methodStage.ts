@@ -116,7 +116,7 @@ export async function viewMethodStage(asset: AssetHandle, def: StageDef): Promis
     },
     proposals: [], activeRunId: null,
     checksOff: offRowsFor(def.id, [...skipped]),
-    ...(subject && method.stageView?.(subject.document)),
+    ...(subject && await method.stageView?.(subject.document, { asset, history: draft?.history ?? null })),
     ...(draft?.origin?.inputCopyWarnings && { inputCopyWarnings: draft.origin.inputCopyWarnings }),
     ...(scriptInputs ? { methodScript: { inputs: scriptInputs } } : {}),
     checks: subject ? {

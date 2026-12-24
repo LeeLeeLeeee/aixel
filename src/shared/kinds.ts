@@ -14,18 +14,19 @@ import type { LibraryDesignPick } from './stageSetup'
 import { DOOR_FINISH_STAGE, MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, TILESET_MOTION_STAGE, WALL_FINISH_STAGE, tileKindSettingsProblem, type CoverPlan, type TileKindFinish, type TileKindPanel, type TileKindSettings, type TileMotionView } from './tileKinds'
 import type { CellPoint, InputVersionRef } from './stages'
 import type { EffectFramesView } from './effectStage'
+import { UI_PARTS, type UiPart } from './ui'
 import type { EffectLayeredRequest, LayeredRequest, LayeredStageView } from './layered/types'
 
 // ── 종류 ───────────────────────────────────────────────────
 
 /** Same ids as core `ASSET_KINDS` (src/core/asset.ts). `src/core/kinds/registry.ts` checks that the two lists match. */
-export type KindId = 'character' | 'item' | 'prop' | 'material' | 'tileset' | 'wall' | 'door' | 'effect' | 'background'
+export type KindId = 'character' | 'item' | 'prop' | 'material' | 'tileset' | 'wall' | 'door' | 'effect' | 'background' | 'ui'
 
 /**
  * The kinds that can also go to a game other than the one they were made for, as that game's own bundle. A character
  * has its own rules for this. A door set goes out cell by cell and an effect can be part of a set, so they stay with one game.
  */
-const COPY_PER_GAME: readonly string[] = ['prop', 'item', 'material', 'tileset', 'wall', 'background', 'door', 'effect']
+const COPY_PER_GAME: readonly string[] = ['prop', 'item', 'material', 'tileset', 'wall', 'background', 'door', 'effect', 'ui']
 export const copiedPerGame = (kind: string): boolean => COPY_PER_GAME.includes(kind)
 
 /** The kinds M6a makes besides characters. */
@@ -51,6 +52,7 @@ export const KIND_CARDS: readonly KindCard[] = [
   { id: 'prop', label: '소품', examples: '나무, 돌, 상자, 횃불', closedWhy: null },
   { id: 'background', label: '배경', examples: '하늘, 먼 산, 실내 배경', closedWhy: null },
   { id: 'effect', label: '이펙트', examples: '불꽃, 먼지, 베기 자국', closedWhy: null },
+  { id: 'ui', label: 'UI', examples: '창, 체력 막대, 단추', closedWhy: null },
   { id: 'material', label: '재질', examples: '돌바닥, 풀, 천', closedWhy: null },
   { id: 'tileset', label: '타일셋', examples: '풀과 흙 경계, 벽', closedWhy: null },
   { id: 'wall', label: '벽 세트', examples: '석벽, 목재 벽', closedWhy: null },
@@ -189,6 +191,8 @@ export type KindSettings =
   | TileKindSettings
   /** `pixel`: drawn in pixels on the game's own screen size (W175); absent for a 2D painting. */
   | { kind: 'background'; background: { size: { width: number; height: number }; pixel?: true } }
+  /** W209: the parts it starts with; the document says which it has later. */
+  | { kind: 'ui'; ui: { parts: UiPart[] } }
   | { kind: 'item'; item: ItemSettings }
   | { kind: 'prop'; prop: PropSettings }
   | { kind: 'effect'; effect: EffectSettings }
@@ -495,6 +499,10 @@ export function kindSettingsProblem(settings: KindSettings): string | null {
     const size = settings.background?.size
     return size && whole(size.width, 1, 4096) && whole(size.height, 1, 4096)
       ? null : '배경의 가로와 세로는 1–4096px이어야 합니다.'
+  }
+  if (settings.kind === 'ui') {
+    const parts = settings.ui?.parts
+    return Array.isArray(parts) && parts.length && parts.every((part) => UI_PARTS.includes(part)) ? null : '만들 부분을 하나는 골라 주세요.'
   }
   if (settings.kind === 'item') return itemSettingsProblem(settings.item)
   if (settings.kind === 'prop') return propSettingsProblem(settings.prop)

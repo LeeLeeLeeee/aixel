@@ -1,4 +1,5 @@
 import type { PixelSizeGame } from './pixelSize'
+import type { UiAction, UiStageView } from './ui'
 import type { PendingTileEdits, TileWorkspaceEdit, TileWorkspaceView } from './tileWorkspace'
 import type { TestMapAreaPng, TestMapAreaReview, TestMapFile, TestMapUnderlayMaterial, TestMapView } from './tileTestMap'
 import type { TileEdgeFile } from './tileEdgeShape'
@@ -493,6 +494,8 @@ export interface StageView {
   /** M14b: set on stages whose pictures go to the game while 「마무리」 is on. */
   finish?: StageFinish | null
   scene?: { settingsHash: string }
+  /** W209: the UI set of a UI asset's one stage. */
+  ui?: UiStageView
   inputCopyWarnings?: string[]
   methodScript?: { inputs: { version: number; preview: string | null; panel: unknown }[] }
   assetInputs?: AssetInputView[]
@@ -692,6 +695,8 @@ export interface AixelStagesApi extends AixelCharacterTaskCommands {
   undoFinish(target: StageTarget, draftHash: string): Promise<StageResult>
   editLayerHistory(target: StageTarget, action: { type: 'undo' | 'redo'; id: string; hash: string }): Promise<StageResult>
   /** M37 (m37-layers.md 3-5): 레이어 편집 saves the whole layer document as one undoable edit with its reason. */
+  /** W209: changes parts of a UI set as one undoable edit, or goes one edit back or forward. */
+  editUi(target: StageTarget, action: UiAction): Promise<StageResult>
   setLayered(target: StageTarget, seenHash: string, next: LayeredDoc, reason: string): Promise<StageResult>
   /** M33b. 이펙트 04 프레임의 컷 시간을 한 편집으로 바꿉니다(시간 막대의 「시간 저장」). */
   prepareEffectWorkspace(target: StageTarget): Promise<StageResult>
@@ -800,6 +805,7 @@ export const STAGE_IPC = {
   undoFinish: 'stages:undo-finish',
   setLayered: 'stages:set-layered',
   editLayerHistory: 'stages:edit-layer-history',
+  editUi: 'stages:edit-ui',
   prepareEffectWorkspace: 'stages:prepare-effect-workspace',
   setEffectCutMark: 'stages:set-effect-cut-mark',
   turnEffectCut: 'stages:turn-effect-cut',
