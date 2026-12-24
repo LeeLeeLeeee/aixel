@@ -6,7 +6,7 @@ import { timelineFrameIndex, timelineSpans, useTimelinePlayback } from './playba
 import type { TimelineColumn, TimelineCommand, TimelineRow } from './types'
 
 export function PixelTimeline({ view, activeId, checked, aiCuts, blockedCuts, act, onNote, onSelectCut, onSelectLayer, onChecked, canCheck,
-  playing, onPlaying, onPlayFrame, tag, rowsFor, onOtherRowVisible, headAction, columnsEnd }: {
+  playing, onPlaying, onPlayFrame, clock, tag, rowsFor, onOtherRowVisible, headAction, columnsEnd }: {
   view: EditorView
   activeId: string | null
   checked: string[]
@@ -21,6 +21,8 @@ export function PixelTimeline({ view, activeId, checked, aiCuts, blockedCuts, ac
   playing: boolean
   onPlaying(playing: boolean): void
   onPlayFrame(frameId: string | null): void
+  /** W201: the play's own time, for what is drawn on the canvas each frame without rendering the editor. */
+  clock?: React.RefObject<number>
   tag: string | null
   /** W81 F2b: the rows as a kind shows them (a motion's 구간 above, its cut pictures, 몸 틀 below). */
   rowsFor?: (rows: TimelineRow[], frames: { id: string; tags: string[] }[]) => TimelineRow[]
@@ -52,6 +54,7 @@ export function PixelTimeline({ view, activeId, checked, aiCuts, blockedCuts, ac
   const at = timelineFrameIndex(spans, playback.sceneMs)
   const playingId = playback.playing ? view.frames[at]?.id ?? null : null
   useLayoutEffect(() => onPlayFrame(playingId), [onPlayFrame, playingId])
+  useLayoutEffect(() => { if (clock) clock.current = playback.sceneMs }, [clock, playback.sceneMs])
 
   const rows = useMemo<TimelineRow[]>(() => {
     const own = [...view.layers].reverse().map((layer) => ({

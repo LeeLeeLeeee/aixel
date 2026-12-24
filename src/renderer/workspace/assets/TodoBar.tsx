@@ -74,6 +74,7 @@ export function TodoBar(p: NonNullable<CharacterNavigation['todo']> & {
       {live ? <RunClock key={run.runId} run={run} history={history} /> : p.state}
     </span>
     <RunLoginButton run={run} />
+    {waiting ? null : p.along}
     {secondary?.map((cmd) => cmd.aiOptions ? options(cmd, false, cmd.run) : <button key={cmd.id} type="button" className="ws-btn" disabled={!!cmd.disabledWhy}
       title={cmd.disabledWhy ?? cmd.title} onClick={cmd.run}>{cmd.id === 'stop' ? mapWords.stop : cmd.label}</button>)}
     {(!waiting || next?.id === 'back') && next && (next.aiOptions ? options(next, true, click, blocked || null) : next.ai

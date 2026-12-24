@@ -69,6 +69,7 @@ import { pictureShortcutBlocked, WorkspaceFrame } from '../workspace/WorkspaceFr
 import { ToolGroup, ToolSep, type WorkspaceTool } from '../workspace/WorkspaceTools'
 import { IconButton, type IconName } from '../common/IconButton'
 import { PixelTimeline } from '../workspace/timeline/PixelTimeline'
+import { STRIDE_ROOM, StrideGround } from '../workspace/stride/StrideGround'
 import type { WorkspaceCheck, WorkspaceCommand, WorkspaceTask } from '../workspace/contract'
 import { assetViewOf, placeOf, rememberAssetView, rememberPlace } from '../workspace/place'
 import { CharacterStageContext } from '../workspace/assets/CharacterStage'
@@ -181,8 +182,8 @@ function firstEditable(view: EditorView): string | null {
   return [...view.layers].reverse().find((l) => l.lockedWhy === null)?.id ?? null
 }
 
-function fitZoom(width: number, height: number, box: HTMLElement): number {
-  const z = Math.floor(Math.min((box.clientWidth - 48) / width, (box.clientHeight - 48) / height))
+function fitZoom(width: number, height: number, box: HTMLElement, below = 0): number {
+  const z = Math.floor(Math.min((box.clientWidth - 48) / width, (box.clientHeight - (below ? below + 4 : 48)) / height))
   return Math.max(1, Math.min(32, z))
 }
 
@@ -266,6 +267,9 @@ export function Editor({
   const answered = useRef({ docHash: '', refused: 0 })
   const [wsPlaying, setWsPlaying] = useState(false)
   const [wsPlayFrame, setWsPlayFrame] = useState<string | null>(null)
+  /** W201 바닥 눈금: the play's time, and the picture's corner on the canvas. */
+  const playClock = useRef(0)
+  const pictureCorner = useRef<HTMLSpanElement>(null)
   const [wsPlayTag, setWsPlayTag] = useState<string | null>(null)
   const [wsTagEdit, setWsTagEdit] = useState<{ name: string | null; draft: TagDraft } | null>(null)
   const playing = wsPlaying
@@ -649,6 +653,8 @@ export function Editor({
     ? { name: pictureTarget.name, src: pictureTarget.src, ...targetSize }
     : frameTargets.find(({ id }) => id === wsCompareTarget) ?? null
   const comparing = !!oldPicture || compare || !!otherCompare || !!pictureTarget || (wsPoseReadOnly && poseCompare !== null)
+  const stride = layerPaint ? null : character?.stride ?? null
+  const strideOn = !!stride?.on && !comparing
   editingLocked.current = putting || !!paintHold || comparing || restoringVersion
   const draftHash = view?.docHash
   const onDraft = character?.onDraft
@@ -664,12 +670,12 @@ export function Editor({
   useLayoutEffect(() => {
     const area = stageRef.current
     if (!area || !width || !height || !autoFit) return
-    const update = (): void => setFittedZoom(fitZoom(width, height, area))
+    const update = (): void => setFittedZoom(fitZoom(width, height, area, strideOn ? STRIDE_ROOM : 0))
     update()
     const watch = new ResizeObserver(update)
     watch.observe(area)
     return () => watch.disconnect()
-  }, [width, height, autoFit])
+  }, [width, height, autoFit, strideOn])
   // Pick the front-most layer that can be drawn and the first palette colour.
   useEffect(() => {
     if (!view) return
@@ -1756,7 +1762,9 @@ export function Editor({
                 onion={onionShown.length && !showUnderlay && !compare ? onionShown : null}
                 onionOpacity={onionShown.length && !showUnderlay && !compare ? onionOpacity : undefined}
                 preview={(preview?.mode === 'lit' ? preview.overlay : null) ?? swapPreview}
-                overlay={played || comparing ? null : <>
+                inset={strideOn ? STRIDE_ROOM : undefined}
+                overlay={played || comparing ? strideOn && <span ref={pictureCorner} className="st-corner" /> : <>
+                  {strideOn ? <span ref={pictureCorner} className="st-corner" /> : null}
                   {jointModel && fittedModel.picture ? <img className="ed-ws-model" src={fittedModel.picture} alt=""
                     width={view.width * zoom} height={view.height * zoom} style={{ transform: flip ? 'scaleX(-1)' : undefined, opacity: bodyWork ? jointOpacity / 100 : undefined }} /> : null}
                   {guideEnabled ? <GuideOverlay guides={guides} width={view.width} height={view.height} zoom={zoom} flip={flip} /> : null}
@@ -2074,7 +2082,9 @@ export function Editor({
     ...(partStage ? [{ id: 'colours', label: POSE_VIEW_NAMES.parts, on: rangeMode === 'all',
       run: () => setRange(rangeMode === 'all' ? 'none' : 'all') }] : []),
     ...(rigLayers ? [{ id: 'hidden', label: POSE_VIEW_NAMES.hidden, on: hiddenView,
-      disabledWhy: hiddenWhy ?? null, run: () => setShowHidden(!showHidden) }] : [])
+      disabledWhy: hiddenWhy ?? null, run: () => setShowHidden(!showHidden) }] : []),
+    ...(stride ? [{ id: 'stride', label: '바닥 눈금', on: stride.on,
+      disabledWhy: comparing ? '비교 끄기 먼저' : null, run: () => { setManualZoom(null); stride.toggle() } }] : [])
   ]
   const viewVersion = (version: number | null): void => {
     selectComparison(null)
@@ -2418,8 +2428,11 @@ export function Editor({
         {oldPicture ? <img className="ed-ws-archived px" src={oldPicture} alt={`${canvasVersion}판`} />
           : previewComparison && comparison.images ? <EditorComparison view={view} {...comparison.images} target={previewComparison} mode={compareMode} opacity={compareOpacity} />
           : zoom > 0 ? canvasOf() : null}
+        {strideOn && stride && zoom > 0 ? <StrideGround work={stride} anchor={pictureCorner} clock={playClock} playing={wsPlaying}
+          at={stride.view.frameIds.indexOf(view.frameId)} width={view.width} zoom={zoom} flip={flip} /> : null}
         {!mapped && wsPreview ? <FloatingPreview view={view} cells={composite} /> : null}
-        {mapped && previewChoice === 'game' ? (oldPicture
+        {/* The ground's handles need the room of the small preview. */}
+        {mapped && previewChoice === 'game' && !strideOn ? (oldPicture
           ? oldPictureSize && <PictureAtGameSize src={oldPicture} {...oldPictureSize} />
           : <GamePreview view={view} cells={played?.cells ?? composite}
             playing={wsPlaying} onPlay={view.frames.length > 1 && !comparing ? () => setWsPlaying(!wsPlaying) : undefined} />) : null}
@@ -2476,7 +2489,7 @@ export function Editor({
         canCheck={!comparing && view.timeline && (!!onRedoCuts || !!character?.onRedoCuts || !view.tagsWhy)}
         rowsFor={layerPaint ? (rows) => rows.map((row) => layers.get(row.id)?.kind === 'reference'
           ? { ...row, name: `밑바탕 · ${row.name}`, visible: undefined } : row) : character?.timelineRows} onOtherRowVisible={character?.onRowVisible}
-        playing={wsPlaying} onPlaying={setWsPlaying} onPlayFrame={setWsPlayFrame} tag={wsPlayTag} />)}
+        playing={wsPlaying} onPlaying={setWsPlaying} onPlayFrame={setWsPlayFrame} clock={playClock} tag={wsPlayTag} />)}
       checks={wsChecks}
       checked={character?.checks !== undefined || !!touch?.checks}
       onChecksOpen={setChecksOpen}

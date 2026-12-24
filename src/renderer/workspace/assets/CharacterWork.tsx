@@ -42,6 +42,7 @@ import { usePoseWork } from './usePoseWork'
 import { reconnectingWords, RUN_END_WORDS, runEndWords } from '../runEndWords'
 import { directionsToDraw, liveStop, motionRunEnd, pressEnd, pressResult, pressRun, pressStopStage, runEndWhy, type LeftResult } from './motionRunEnd'
 import { messageOf, usePlanWork } from './usePlanWork'
+import { SendStride, slipRow, useStrideWork } from '../stride/useStrideWork'
 import { MotionPolishWork } from './MotionPolishWork'
 import { MotionCompareWork } from './MotionCompareWork'
 import { MotionPoseWork } from './MotionPoseWork'
@@ -820,6 +821,10 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
     }
   })
   planSaves.current = plan.saves
+  const stride = useStrideWork({
+    target: motionTarget, motion: motion?.stageId === motionStage ? motion : null, lockedWhy: busy ?? (motionRun ? '실행 중' : waitingRun ? '후보를 받거나 버린 뒤에' : null),
+    onView: takeView, onError: (error) => setNote(`발 맞추기 저장 안 됨 · ${messageOf(error)}`)
+  })
 
   const game = useGameInfo(root, assetId, read?.tasks.stages.flatMap((s) => s.versions.map(v => v.exportVersion)).join(',') ?? '')
   const picked = mapped && read.tasks.stages.find(s => s.design)?.design?.pickedId
@@ -1527,10 +1532,12 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
         ? [{ id: 'cleanup', name: '자동 정리', cells: Object.fromEntries(shownMotion.frames.map(({ id, cleanedCells }) => [id, <span className="wa-bar-text">{cleanedCells ?? 0}칸</span>])) }] : []
       // W82: 구간이 하나뿐이면 컷마다 같은 이름이라 구간 행을 뺀다(구간이 여럿인 동작만).
       const several = new Set(frames.map(({ tags }) => tags[0] ?? null)).size > 1
-      return [...(several ? [spans] : []), ...(top ? [{ ...top, cells: { ...pictures, ...top.cells } }] : []), ...rest, ...cleaned, ...plan.rows, { id: 'body', name: '몸 틀', visible: body, note: '참고' }]
+      return [...(several ? [spans] : []), ...(top ? [{ ...top, cells: { ...pictures, ...top.cells } }] : []), ...rest, ...(stride?.on ? [slipRow(stride)] : []), ...cleaned, ...plan.rows, { id: 'body', name: '몸 틀', visible: body, note: '참고' }]
     }
+    const nav = navigation()
     slots = {
-      crumbMenus, ...navigation(), task: `동작 · ${name}`,
+      crumbMenus, ...nav, task: `동작 · ${name}`,
+      todo: nav.todo && stride && !sendOpen ? { ...nav.todo, along: <SendStride work={stride} /> } : nav.todo,
       commitLabel: `${name} 확정`,
       // The draft just changed: it may need a review first, so 확정 is not offered until the motion is read again.
       // A failed plan save drops that reading; 확정 is then refused with the save's own reason.
@@ -1539,7 +1546,8 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
       afterCommit: mapped && standNeeded && !sendOpen ? standCommand : sendNext,
       side: sendBox,
       onDraft: noCuts ? onPoseDraft : onDraft,
-      ...(!noCuts && plan.planned && { onHistory }),
+      ...(!noCuts && (plan.planned || stride) && { onHistory }),
+      stride: noCuts ? null : stride,
       ...(noCuts ? { timeline: plan.timeline } : {}),
       // The refusal's whole reason is in the check list too; the second line cuts a long one.
       checks: rejection ? [{ id: 'refused', level: 'block', label: `자세 검토 거절 · ${rejection.note}`, where: '' }, ...checks] : arrangeChecks([...checks, ...plan.checks]),

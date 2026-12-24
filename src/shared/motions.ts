@@ -87,6 +87,29 @@ export interface ModelMotionRequest {
   picture?: MotionPicture
 }
 
+/** W201 발 맞추기: how far the body goes in each cut of a walk, and the feet it was read from. */
+export interface MotionStrides {
+  /** The picture these belong to. */
+  documentHash: string
+  frameIds: string[]
+  /** What goes to the game; null: nothing yet, so the game turns the cuts by time. */
+  strides: number[] | null
+  /** Set by a person on this picture, not read by the app. */
+  own: boolean
+  /** A person's values for an earlier picture: not used until they say so again. */
+  earlier?: number[]
+  /** Read from the feet, the 모형's distance, or the turn of the side view; null: no 모형 to read from. */
+  source: 'picture' | 'model' | 'side' | null
+  /** Per cut, the standing feet in the picture's cells (both ends included). */
+  feet: Record<string, { left: number; right: number }>[]
+  /** Per cut, how far its feet go back until the next one; null: no foot stands in both. */
+  steps: (number | null)[]
+  /** The row the feet stand on. */
+  floor: number
+  /** Which way the walk goes on the screen; 0: toward or away from the viewer. */
+  forward: 1 | -1 | 0
+}
+
 /** A pinned stage version (`InputRef` in core), repeated here so the plain types need no core import. */
 export interface PinnedInput {
   assetId: string
@@ -532,6 +555,8 @@ export interface MotionView extends MotionSummary {
   /** M14b: set while 「마무리」 is on; the cut previews stay as drawn and the screen finishes them for 「마무리 후」. */
   finish?: StageFinish | null
   request: MotionRequest
+  /** W201: a walk's distances on the draft; missing on a motion that stays where it is. */
+  strides?: MotionStrides
   plan: MotionPlan
   reference: string
   /**
@@ -644,7 +669,7 @@ export const MOTIONS_IPC = {
   resumePick: 'motions:resume-pick', discardDraft: 'motions:discard-draft', readRedoDrafts: 'motions:read-redo-drafts', saveRedoDraft: 'motions:save-redo-draft',
   setGoal: 'motions:set-goal', heldArm: 'motions:held-arm', chooseHand: 'motions:choose-hand',
   stopPick: 'motions:stop-pick',
-  editPlan: 'motions:edit-plan', widenPlan: 'motions:widen-plan'
+  editPlan: 'motions:edit-plan', widenPlan: 'motions:widen-plan', saveStrides: 'motions:save-strides'
 } as const
 
 type AssetTarget = Omit<StageTarget, 'stageId'>
@@ -677,6 +702,8 @@ export interface AixelMotionsApi {
   editPlan(target: StageTarget, cuts: AiPlanCut[]): Promise<MotionView>
   /** W137: 「캔버스 넓히기」 of one planned motion, to `wide` cells more than the 기준 그림 on each side. */
   widenPlan(target: StageTarget, wide: number): Promise<MotionView>
+  /** W201 발 맞추기: each cut's distance (by cut id) on the draft `hash`, as one undoable step; null: back to what the app reads. */
+  saveStrides(target: StageTarget, hash: string, cuts: Record<string, number> | null): Promise<MotionView>
   actions(root: string): Promise<MotionAction[]>
   onActionsChanged(listener: () => void): () => void
   importSources(target: AssetTarget): Promise<{ viewpoint: import('./motionImport').MotionImportViewpoint; sources: import('./motionImport').MotionImportSource[] }>
