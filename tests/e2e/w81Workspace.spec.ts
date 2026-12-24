@@ -96,12 +96,17 @@ test('W81A: 작업 화면 틀 · 칸 크기 · 검사 · 복귀', async () => {
       expect((await box('.ws-palette')).width).toBe(112)
       expect((await box('.ws-rows-name')).width).toBe(264)
       expect((await box('.ws-row')).height).toBe(46)
-      for (const control of await page.locator('.ws-bar button, .ws-status button, .ws-next').all()) {
-        if (await control.isVisible()) expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(36)
-      }
       // 주황은 다음 행동 하나.
       await expect(page.locator('.ws-next')).toHaveCount(1)
       await expect(page.locator('.ws-state')).not.toBeEmpty()
+      const controls = page.locator('.ws-bar button, .ws-status button, .ws-next')
+      await expect.poll(() => controls.evaluateAll((buttons) => {
+        const heights = buttons.flatMap((button) => {
+          const rect = button.getBoundingClientRect()
+          return rect.width > 0 && rect.height > 0 && getComputedStyle(button).visibility === 'visible' ? [rect.height] : []
+        })
+        return heights.length ? Math.min(...heights) : 0
+      })).toBeGreaterThanOrEqual(36)
       await expect(page.locator('.ws-top').getByRole('button', { name: '설정' })).toBeVisible()
       await expect(page.locator('.ws-top .top-runs')).toBeVisible()
       await expect(page.getByRole('button', { name: '연필' })).toHaveAttribute('aria-pressed', 'true')
