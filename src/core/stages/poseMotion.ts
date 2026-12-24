@@ -25,6 +25,7 @@ import { StageStore } from '../stage'
 import { withStageLock } from '../stageLock'
 import { stageAsset } from './character'
 import { drawnReference, latestReference, motionReferenceImage, motionStageId, needsPose, readMotion, settingsPath, type MotionSettings } from './motions'
+import { reservedModelMotionId } from './modelMotionIds'
 import { movedPose, wideOf } from './planCanvas'
 import { planRows, POSE_EDIT, savePlan, sheetLayout } from './plannedMotion'
 import { armReach } from './poseHands'
@@ -232,7 +233,7 @@ export function poseCuts(pose: PlanPose, doc: MotionDoc, frames: PosedFrame[]): 
 const nameOf = (copy: PoseCopy, dir?: Direction): string => dir ? `${copy.name}-${dir}` : copy.name
 
 /** Why `copy` cannot take its name on this character, or null. A motion it already made, or the sheet it replaces, is its own. */
-async function nameProblem(asset: AssetHandle, copy: PoseCopy, dir?: Direction): Promise<string | null> {
+export async function nameProblem(asset: AssetHandle, copy: PoseCopy, dir?: Direction): Promise<string | null> {
   const name = nameOf(copy, dir)
   const taken = Object.entries(asset.meta.motions).find(([other]) => other.toLowerCase() === name.toLowerCase())
   if (taken) {
@@ -269,6 +270,7 @@ export async function savePoseMotions(target: Omit<StageTarget, 'stageId'>, sess
       const id = asset.meta.motions[name]
       const replaces = id && (id === copy.legacyStage || needsPose(await readMotion(new StageStore<PixelDocument>(asset, motionStageId(id))))) ? id : undefined
       if (replaces) asset.meta.motions[name] = randomUUID()
+      if (!id) asset.meta.motions[name] = await reservedModelMotionId(asset, copy.id, name) ?? motionIdFor(asset.meta, name)
       const stage = new StageStore<PixelDocument>(asset, motionStageId(motionIdFor(asset.meta, name)))
       const before = await exists(settingsPath(stage)) ? await readMotion(stage) : null
       const old = new Map(before?.aiPlan?.cuts.map((cut) => [cut.cutId, cut]))

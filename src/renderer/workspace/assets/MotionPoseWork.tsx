@@ -17,6 +17,7 @@ import { AGY_NO_MOTION, RUN_TOOL_LABELS, type RunView } from '../../../shared/ru
 import { PIXELIZATION_MODELS } from '../../../shared/styles'
 import { RunButton, type useRunChoice } from '../../common/RunChoice'
 import { isEnded } from '../../stage/words'
+import { rememberSentGame, useSendGame } from '../../stage/useSendGameName'
 import { drawDirections, polishDirections } from './startPolish'
 import { NameField } from '../../mannequin/MotionBoard'
 import { PoseMotionEditor } from '../../mannequin/PoseMotionEditor'
@@ -59,6 +60,10 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
   const [runId, track] = useState(asking.get(view.id)?.runId ?? '')
   const [asked, mark] = useState(false)
   const busy = saving || !!runId
+  const games = useSendGame(root, assetId, true)
+  const targetGame = games.gameId ?? games.own
+  const modelWhy = session.modelSendWhy ?? (!targetGame ? '모형을 받을 게임을 골라 주세요.' : undefined)
+  const [sent, setSent] = useState<{ gameId: string; version: number } | null>(null)
   const timing = useRef<{ x: number; ms: number } | null>(null)
   const [note, setNote] = useState('')
   const [readError, setReadError] = useState<string | null>(null)
@@ -269,6 +274,25 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
     onPolish(stageId!, await drawDirections(asset, data, worker))
     return data
   })
+  const sendModel = () => {
+    if (!targetGame || modelWhy) return
+    void run(async () => {
+      const result = await window.aixelMotions.pose({ root, assetId }, { type: 'sendModel', id: view.id, hash: view.hash, gameId: targetGame })
+      if (result.modelSentVersion === undefined) throw new Error('모형 묶음 번호를 읽을 수 없습니다.')
+      setSent({ gameId: targetGame, version: result.modelSentVersion })
+      rememberSentGame(root, assetId, games.gameId)
+      return result
+    }, `${games.gameName}에 모형을 보냈습니다.`)
+  }
+  const openGame = async () => {
+    if (!sent) return
+    try {
+      const result = await window.aixelExport.openWorkbench({ root, assetId, gameId: sent.gameId }, sent.version)
+      if (!result.ok) tell(result.error)
+    } catch (error) {
+      tell(error instanceof Error ? error.message : String(error))
+    }
+  }
   const status = whole ? '자세 정함' : directions[0].ready ? '자세 정함 · 다듬기에서 그림을 확정해 주세요' : '자세 정함 · 부위 판 대기'
   return <main className="motion-pose" aria-busy={busy}>
     <header>
@@ -285,8 +309,13 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
         const message = directions.some(d => d.registered) ? '편집을 버리고 등록한 자세로 돌아갈까요?' : '이 사본을 버릴까요? 원본과 확정 판은 남습니다.'
         if (window.confirm(message)) void request({ type: 'discard', id: view.id })
       }}>사본 버리기</button>
+      {whole && drawnStage && <button disabled={busy} onClick={() => onPolish(drawnStage, '')}>그림 보기</button>}
+      {!session.modelSendWhy && games.others && games.picker(busy, () => setSent(null))}
+      <button className="mp-send-model" type="button" disabled={busy || !!modelWhy}
+        aria-describedby={modelWhy ? 'mp-model-send-reason' : undefined} onClick={sendModel}>모형으로 게임에서 해 보기</button>
+      {sent && <button type="button" disabled={busy} onClick={() => void openGame()}>game-workbench에서 열기</button>}
+      {modelWhy && <span id="mp-model-send-reason">{modelWhy}</span>}
       {whole ? <>
-        {drawnStage && <button disabled={busy} onClick={() => onPolish(drawnStage, '')}>그림 보기</button>}
         {undrawn > 0 ? <RunButton pick={pickAI} className={waitingStage ? '' : 'primary'} label="자세 정하고 그리기" generations={undrawn}
           note="「자세 잡기」와 컷 그리기에 씁니다."
           disabled={busy || !!workerWhy || seen !== view.hash} title={seen !== view.hash ? '원래 속도로 한 주기를 재생하세요' : workerWhy ?? undefined} onClick={() => void draw()} />

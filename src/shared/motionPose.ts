@@ -32,6 +32,8 @@ export interface PoseSession {
   copies: PoseCopy[]
   directions: PoseDirection[]
   view?: MannequinDocView
+  modelSendWhy?: string
+  modelSentVersion?: number
   weapon: boolean
   /** W134: the arm that holds things, and whether the app guessed it; unset for a body without two arms. */
   held?: HeldArmChoice
@@ -72,6 +74,7 @@ export type PoseAction =
   | { type: 'rewalk'; name: string }
   | { type: 'open' | 'discard'; id: string }
   | { type: 'preview'; id: string }
+  | { type: 'sendModel'; id: string; hash: string; gameId: string }
   | { type: 'resizeIdle'; id: string; hash: string; cuts: number }
   | { type: 'look'; id: string; dir: Direction; amount: number }
   /** `draw` (W126): confirms the pose and registers motions drawn whole from it. `confirm`: a motion already made from 부위. */
@@ -79,6 +82,9 @@ export type PoseAction =
 
 /** A motion is drawn whole from its poses. One already made from 부위 stays so until it is made again from its poses (W166). */
 export const drawnWhole = ({ directions }: PoseSession): boolean => directions.every(({ registered, redrawn }) => !registered || !!redrawn)
+
+export const modelSendNoBase = '캐릭터의 기준 그림을 먼저 확정해 주세요.'
+export const modelSendRedraw = '이미 그림이 확정된 동작입니다. 새 동작의 자세는 모형으로 보낼 수 있습니다.'
 
 export const idleCutsLocked = '그린 컷이 있어 자세 화면에서 바꿉니다'
 export const noIdleTemplate = '이 몸에는 대기 틀이 없습니다'

@@ -1,7 +1,8 @@
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
-import { chmod, mkdir, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { openAsset } from '../../src/core/asset'
+import { readPublishedBundle } from '../../src/core/exportBundle'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { encodePng } from '../../src/core/png'
@@ -71,6 +72,16 @@ FAKE_PLAN='${answer}' exec node "${resolve('tests/fixtures/fake-cli.mjs')}" "$@"
     await expect(pose.locator('.mp-images')).toContainText('모형 시트')
     await expect(pose.locator('.mp-images .mp-sheet')).toBeVisible({ timeout: 30_000 })
     await expect(pose.getByRole('button', { name: '부위로 만들기' })).toHaveCount(0)
+    const send = pose.getByRole('button', { name: '모형으로 게임에서 해 보기' })
+    await expect(send).toBeEnabled()
+    await send.click()
+    await expect(pose.getByText('모형을 보냈습니다.', { exact: false })).toBeVisible()
+    await expect(pose.getByRole('button', { name: 'game-workbench에서 열기' })).toBeEnabled()
+    const published = (await readPublishedBundle(made, 't'))!
+    expect(published.exportJson.version).toBe(3)
+    const spec = JSON.parse(await readFile(join(published.dir, 'asset.json'), 'utf8'))
+    expect(spec.motions['걷기']).toMatchObject({ pictureSource: 'model', strides: expect.arrayContaining([expect.any(Number)]) })
+    await shots('01a-model-sent')
     await pose.getByText('방향 나란히').click()
     await pose.getByText('▶ 원래 속도').click()
     const draw = pose.getByRole('button', { name: /자세 정하고 그리기/ })
@@ -103,9 +114,11 @@ FAKE_PLAN='${answer}' exec node "${resolve('tests/fixtures/fake-cli.mjs')}" "$@"
     await page.locator('.ws-map').getByRole('button', { name: /^걷기 / }).first().click()
 
     const asset = await openAsset(fixture.library, assetId)
-    expect(Object.keys(asset.meta.motions).sort()).toEqual(['걷기', '걷기-e', '걷기-n'])
+    expect(Object.keys(asset.meta.motions).sort()).toEqual(['걷기', '걷기-e', '걷기-n', '기준그림'])
     const stage = new StageStore<PixelDocument>(asset, 'motion-' + asset.meta.motions['걷기'])
     expect((await stage.readDraft()).document.frames).toHaveLength(6)
+    expect(asset.meta.motions['걷기']).toBe(published.exportJson.motions['걷기'].motionId)
+    expect((await stage.readDraft()).document.frames.map(({ id }) => id)).toEqual(published.exportJson.motions['걷기'].cutIds)
     await oneCut(page)
     await expect(page.locator('.motion-compare').getByRole('button', { name: '1컷 받기' })).toBeEnabled({ timeout: 90_000 })
     await shots('04-one-cut')

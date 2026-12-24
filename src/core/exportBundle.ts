@@ -26,6 +26,7 @@ import { getMethod, type MethodExport } from './method'
 import { BASE_PICTURE, motionFrames } from './methods/pixel'
 import { parsePixelDocument, type PixelDocument, type RigPartLayer } from './methods/pixel/document'
 import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from './methods/pixel/render'
+import { modelGameMotions, type ModelPoseSend } from './modelGameExport'
 import { blankImage, decodePng, encodePng, paste, pixelAt, type Rgba } from './png'
 import { finishImage } from './methods/pixel/finishImage'
 import { finishOn, sameFinish, type FinishSettings } from '../shared/finish'
@@ -40,6 +41,7 @@ import { StageStore, type InputRef, type VersionFile } from './stage'
 import { body, changedCells } from './stages/pictures'
 import { withStageLock } from './stageLock'
 import { refuseHeld } from './migrationHold'
+import { modelSendNoBase } from '../shared/motionPose'
 import { MANNEQUIN_STAGE } from '../shared/mannequin'
 import { EXPORT_MARKS_RECOVERY_FAILED, EXPORT_PLAN_CHANGED, STAND_MISSING, type ExpectedExportVersions, type ExportHistoryEntry, type ExportPreviewExclusion, type ExportPreviewRow } from '../shared/exportPreview'
 import type { KindExportFields } from '../shared/kinds'
@@ -101,10 +103,10 @@ export async function directionsLink(asset: AssetHandle, source: VersionFile<unk
   }
 }
 
-/** `exports/<assetId>/export.json` (export bundle spec v1–v2). */
+/** `exports/<assetId>/export.json` (export bundle spec v1–v3). */
 export interface ExportJson extends KindExportFields {
   rigConfiguration?: number
-  version: 1 | 2
+  version: 1 | 2 | 3
   libraryId: string
   assetId: string
   exportVersion: number
@@ -171,6 +173,7 @@ async function bundleBodySize(asset: AssetHandle): Promise<{ bodySize?: BodySize
 }
 
 export interface ExportOptions {
+  modelPose?: ModelPoseSend
   exportGameId?: string | null
   expectedVersions?: ExpectedExportVersions
   allowOmittedPriorMotions?: boolean
@@ -194,6 +197,7 @@ interface ExportedVersion {
 
 export interface PendingExport extends ExportedVersion {
   targetGameId?: string
+  modelPose?: ModelPoseSend
   exportVersion: number
   motions?: Record<string, ExportedVersion>
 }
@@ -204,7 +208,9 @@ async function readPending(stageDir: string): Promise<PendingExport | null> {
   const path = pendingPath(stageDir)
   if (!(await exists(path))) return null
   const raw = asRecord(await readJson(path), 'pending.json')
+  const model = raw.modelPose === undefined ? undefined : asRecord(raw.modelPose, 'pending.json modelPose')
   return {
+    ...(model && { modelPose: { id: asString(model.id, 'modelPose id'), hash: asString(model.hash, 'modelPose hash') } }),
     ...(raw.targetGameId !== undefined && { targetGameId: checkedGameId(asString(raw.targetGameId, 'pending.json targetGameId')) }),
     version: asInt(raw.version, 'pending.json version', 1),
     exportVersion: asInt(raw.exportVersion, 'pending.json exportVersion', 1),
@@ -406,6 +412,35 @@ async function readBundleAt(dir: string): Promise<PublishedBundle | null> {
   return { dir, exportJson, at: exportJson.exportedAt ?? (await stat(path)).mtime.toISOString() }
 }
 
+async function publishedModelLayouts(bundle: PublishedBundle) {
+  if (bundle.exportJson.version !== 3) return {}
+  const metadata = asRecord(JSON.parse((await publishedFile(bundle, 'asset.json')).toString()), 'asset.json')
+  const layouts = asRecord(metadata.motions, 'asset.json motions')
+  return Object.fromEntries(Object.entries(layouts).flatMap(([name, value]) => {
+    const layout = asRecord(value, 'asset.json motion')
+    return layout.pictureSource === 'model' ? [[name, layout]] : []
+  }))
+}
+
+async function previousModelBundle(asset: AssetHandle, target: string): Promise<PublishedBundle | undefined> {
+  const matches = ({ exportJson }: PublishedBundle) => exportJson.version === 3 &&
+    exportJson.targetProfile?.gameId === target && (exportJson.rigConfiguration ?? 1) === rigConfigurationNumber(asset.meta)
+  const published = await publishedFor(asset, target)
+  if (published && matches(published)) return published
+  const root = join(asset.dir, 'sent-bundles')
+  if (!await exists(root)) return
+  const versions = (await readdir(root)).filter(name => /^[1-9]\d*$/.test(name)).map(Number).sort((a, b) => b - a)
+  for (const version of versions) {
+    const archived = await archivedBundle(asset, version)
+    if (archived && matches(archived)) return archived
+  }
+}
+
+async function confirmedBundleMotions(bundle: PublishedBundle) {
+  const models = await publishedModelLayouts(bundle)
+  return Object.fromEntries(Object.entries(bundle.exportJson.motions).filter(([name]) => !Object.hasOwn(models, name)))
+}
+
 async function previouslySentMotionsMissing(asset: AssetHandle, names: ReadonlySet<string>, target?: string | null): Promise<string[]> {
   const gameId = await exportTargetId(asset, target)
   const published = await publishedFor(asset, gameId)
@@ -416,13 +451,13 @@ async function previouslySentMotionsMissing(asset: AssetHandle, names: ReadonlyS
     : !manifest.targetProfile
   const legacy = gameId ? await publishedFor(asset, null) : null
   const bundleMotions = await Promise.all(files.filter(name => /^[1-9]\d*$/.test(name)).map(async name => {
-    const manifest = (await archivedBundle(asset, Number(name)))?.exportJson
-    return manifest && forGame(manifest) ? manifest.motions : undefined
+    const bundle = await archivedBundle(asset, Number(name))
+    return bundle && forGame(bundle.exportJson) ? confirmedBundleMotions(bundle) : undefined
   }))
-  if (legacy && forGame(legacy.exportJson)) bundleMotions.push(legacy.exportJson.motions)
+  if (legacy && forGame(legacy.exportJson)) bundleMotions.push(await confirmedBundleMotions(legacy))
   const currentIds = new Set([...names].map(name => asset.meta.motions[name]).filter(Boolean))
   const missing = new Set<string>()
-  for (const motions of [...bundleMotions, published?.exportJson.motions]) {
+  for (const motions of [...bundleMotions, published && await confirmedBundleMotions(published)]) {
     for (const [name, { motionId }] of Object.entries(motions ?? {})) {
       if (!names.has(name) && !currentIds.has(motionId)) missing.add(name)
     }
@@ -465,7 +500,7 @@ async function gameHistory(asset: AssetHandle, gameId: string, published: Publis
     await readJson(join(dir, file)) as ExportHistoryEntry))
   for (const { number, dir: stageDir } of await exportStages(asset)) {
     const pending = await readPending(stageDir)
-    if (pending?.targetGameId !== gameId || entries.some(row => row.exportVersion === pending.exportVersion)) continue
+    if (pending?.targetGameId !== gameId || pending.modelPose || entries.some(row => row.exportVersion === pending.exportVersion)) continue
     const bundle = await pendingPublication(asset, pending, number, published)
     if (bundle) entries.push(gameHistoryEntry(stageDir, pending, bundle))
   }
@@ -509,7 +544,9 @@ export async function bundleHistory(asset: AssetHandle, published: PublishedBund
         const manifest = (await archivedBundle(asset, Number(name)))?.exportJson
         if (!manifest || (manifest.rigConfiguration ?? 1) !== configuration) continue
       }
-      const entry = await readJson(join(archives, name, 'history.json')) as ExportHistoryEntry
+      const path = join(archives, name, 'history.json')
+      if (!await exists(path)) continue
+      const entry = await readJson(path) as ExportHistoryEntry
       if (!entry.targetProfile) groups.set(entry.exportVersion, entry)
     }
   }
@@ -529,9 +566,8 @@ export async function bundleHistory(asset: AssetHandle, published: PublishedBund
 }
 
 async function archivePublishedBundle(asset: AssetHandle, target: string | null): Promise<void> {
-  if (!asset.meta.rigConfigurations) return
   const published = await readPublishedBundle(asset, target)
-  if (!published) return
+  if (!published || (!asset.meta.rigConfigurations && published.exportJson.version !== 3)) return
   const root = join(asset.dir, 'sent-bundles')
   const version = published.exportJson.exportVersion
   const destination = join(root, String(version))
@@ -541,7 +577,7 @@ async function archivePublishedBundle(asset: AssetHandle, target: string | null)
   await mkdir(temporary, { recursive: true })
   try {
     await cp(published.dir, join(temporary, 'bundle'), { recursive: true })
-    await writeJsonAtomic(join(temporary, 'history.json'), history)
+    if (history) await writeJsonAtomic(join(temporary, 'history.json'), history)
     await rename(temporary, destination)
   } finally {
     await rm(temporary, { recursive: true, force: true })
@@ -555,7 +591,7 @@ function sameVersions(seen: Record<string, number>, actual: Record<string, numbe
 
 export async function samePublishedBundle(asset: AssetHandle, version: VersionFile<unknown>, selection: Awaited<ReturnType<typeof selectPixelBundle>>,
   published: PublishedBundle | null, history: ExportHistoryEntry[], rendered?: MethodExport): Promise<number | null> {
-  if (!published || (published.exportJson.rigConfiguration ?? 1) !== rigConfigurationNumber(asset.meta)) return null
+  if (!published || published.exportJson.version === 3 || (published.exportJson.rigConfiguration ?? 1) !== rigConfigurationNumber(asset.meta)) return null
   if (published.exportJson.targetProfile?.version !== selection.expectedVersions.targetProfile?.version) return null
   const { exportVersion, finish, files } = published.exportJson
   if (!sameFinish(finish, asset.meta.finish)) return null
@@ -785,7 +821,11 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
   }
   for (const { number, dir } of await exportStages(asset)) await finishPending(asset, dir, number)
   const version = only === undefined ? await stage.latestVersion() : await stage.readVersion(only)
+  if (!version && options?.modelPose) throw new Error(modelSendNoBase)
   if (!version) throw new Error(`확정한 판이 없어 내보낼 수 없습니다(${stage.stageId} 단계). 먼저 확정해 주세요`)
+  if (options?.modelPose && (asset.meta.kind !== 'character' || method.id !== 'pixel' || !options.exportGameId || options.migration)) {
+    throw new Error('모형을 받을 게임을 고르고 캐릭터의 자세에서 보내 주세요.')
+  }
   if (asset.meta.kind === 'door') {
     // W96: a door set goes out as one prop bundle per cell (kinds/doorExport.ts), not as its own bundle.
     const settings = (await readTileRequest(asset))?.settings
@@ -824,22 +864,23 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
   })
   const pixelBundle = !kindOut && method.id === 'pixel'
   const target = !options?.migration ? await exportTargetId(asset, options?.exportGameId) : null
-  const selection = pixelBundle ? await selectPixelBundle(asset, version, baseSource, { requireStand: !options?.migration, target }) : null
+  const selection = pixelBundle ? await selectPixelBundle(asset, version, baseSource, { requireStand: !options?.migration && !options?.modelPose, target }) : null
   // Only a character is drawn for a height and viewpoint the receiving game has to match.
   const matched = asset.meta.kind === 'character'
   const checked = matched && target && selection && !selection.blockers.length ? await renderPixelExport(asset, selection, ctx) : null
-  if (target && selection && checked) await checkGameTarget(asset, selection, target, checked)
+  const checks = target && selection && checked ? await checkGameTarget(asset, selection, target, checked) : null
   const targetProfile = target && !matched ? await readProfile(lib, target).then(({ gameId, version }) => ({ gameId, version })) : selection?.expectedVersions.targetProfile
   if (expected && (!selection || hashJson(expected) !== hashJson(selection.expectedVersions))) {
     throw new Error(`${EXPORT_PLAN_CHANGED}보낼 판, 기준 판 또는 설정이 바뀌었습니다. 화면을 보고 다시 보내 주세요.`)
   }
   if (selection?.blockers.length) throw new Error(selection.blockers[0])
+  if (options?.modelPose && checks?.viewpointNote) throw new Error(checks.viewpointNote)
   if (selection?.omittedPriorMotions.length && !options?.migration &&
       (!expected || options?.allowOmittedPriorMotions !== true)) {
     throw new Error('이전에 보낸 동작이 빠집니다. 캐릭터의 보내기 화면에서 빠진 동작을 확인해 주세요.')
   }
   const out = selection ? checked ?? await renderPixelExport(asset, selection, ctx) : kindOut ?? await method.exportFiles(baseSource.document, ctx, asset.meta)
-  if ((expected || target) && selection) {
+  if (!options?.modelPose && (expected || target) && selection) {
     const published = await readPublishedBundle(asset, target)
     const sent = await samePublishedBundle(asset, version, selection, published, await bundleHistory(asset, published), out)
     if (sent !== null) throw new Error(alreadySent(version.version, sent))
@@ -906,6 +947,33 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
   const staged = new Set(selection?.motions.map(({ settings }) => settings.request.name))
   for (const [name, motion] of Object.entries(motions)) if (!staged.has(name)) motion.motionId = asset.meta.motions[name]
 
+  if (options?.modelPose) {
+    const layout = asRecord(out.assetJson.motions, 'asset.json motions')
+    const drawn = new Set(Object.keys(directions?.document.directions?.drawn ?? {}))
+    const models = await modelGameMotions(asset, options.modelPose, drawn, new Set(Object.keys(layout)))
+    const chosen = new Set(models.map(({ name, layout }) => layout.of ?? name))
+    for (const model of models) {
+      layout[model.name] = model.layout
+      motions[model.name] = model.motion
+      out.files.push({ path: `${model.name}.png`, bytes: model.bytes })
+    }
+    const previous = target && await previousModelBundle(asset, target)
+    if (previous) {
+      const prior = await publishedModelLayouts(previous)
+      for (const [name, fields] of Object.entries(prior)) {
+        const root = typeof fields.of === 'string' ? fields.of : name
+        if (Object.hasOwn(layout, name) || chosen.has(root) || (root !== name && (!Object.hasOwn(prior, root) ||
+          !fields.dir || typeof fields.dir !== 'string' || !drawn.has(fields.dir)))) continue
+        const motion = previous.exportJson.motions[name]
+        if (!motion) throw new Error(`전에 보낸 모형 동작의 ID가 없습니다: ${name}`)
+        const path = `${name}.png`
+        out.files.push({ path, bytes: await publishedFile(previous, path) })
+        layout[name] = fields
+        motions[name] = motion
+      }
+    }
+  }
+
   const migration = options?.migration
   const finalDir = migration?.dir ?? gameExportDir(lib.root, assetId, target)
   if (target) await mkdir(dirname(finalDir), { recursive: true })
@@ -928,7 +996,7 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
       if (sha256(await readFile(join(tmpDir, path))) !== hash) throw new Error(`다시 읽은 파일의 해시가 다릅니다: ${path}`)
     }
     const exportJson: ExportJson = {
-      version: ('bundleVersion' in out ? out.bundleVersion : undefined) ?? (asset.meta.method === 'pixel' ? EXPORT_BUNDLE_VERSION : 1),
+      version: options?.modelPose ? 3 : ('bundleVersion' in out ? out.bundleVersion : undefined) ?? (asset.meta.method === 'pixel' ? EXPORT_BUNDLE_VERSION : 1),
       libraryId: lib.info.libraryId,
       assetId: asset.meta.assetId.toLowerCase(),
       exportVersion,
@@ -956,6 +1024,7 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
     }
     const pending: PendingExport = {
       ...(target && { targetGameId: target }),
+      ...(options?.modelPose && { modelPose: options.modelPose }),
       version: version.version, exportVersion, documentHash: version.documentHash,
       ...(Object.keys(motionVersions).length > 0 && { motions: motionVersions })
     }
@@ -997,8 +1066,15 @@ async function markExported(asset: AssetHandle, stageDir: string, pending: Pendi
   if (pending.targetGameId) {
     const published = recovered ?? await readPublishedBundle(asset, pending.targetGameId)
     if (published?.exportJson.exportVersion !== pending.exportVersion) throw new Error('보낸 게임의 묶음 번호가 다릅니다.')
-    const record = join(asset.dir, 'sent-to-games', pending.targetGameId, 'v' + pending.exportVersion + '.json')
-    await writeJsonAtomic(record, gameHistoryEntry(stageDir, pending, published))
+    const file = 'v' + pending.exportVersion + '.json'
+    if (pending.modelPose) {
+      await writeJsonAtomic(join(asset.dir, 'model-sends', pending.targetGameId, file), {
+        ...pending.modelPose, exportVersion: pending.exportVersion, at: published.at,
+        rigConfiguration: published.exportJson.rigConfiguration ?? 1
+      })
+    } else {
+      await writeJsonAtomic(join(asset.dir, 'sent-to-games', pending.targetGameId, file), gameHistoryEntry(stageDir, pending, published))
+    }
     await rm(pendingPath(stageDir), { force: true })
     return
   }
