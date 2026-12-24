@@ -5,6 +5,7 @@ import type { FilterKey } from '../stage/words'
 import type { StageView } from '../../shared/stages'
 import type { StyleRef } from '../../shared/styles'
 import type { RunView } from '../../shared/runs'
+import type { NewAssetRequest, PlannedAs } from '../../shared/openRequest'
 
 export type EffectMode = 'values' | 'frames' | 'layers' | 'set'
 
@@ -26,6 +27,8 @@ export interface NewAssetPick {
   effectMode: EffectMode
   name: string
   request: string
+  /** W208: the plan's request this text was filled from; the asset made with it is marked `plannedAs`. */
+  planned?: NewAssetRequest
 }
 
 /**
@@ -34,11 +37,12 @@ export interface NewAssetPick {
  */
 export function switchPick(form: NewAssetPick, to: { kind?: KindId; effectMode?: EffectMode }): NewAssetPick {
   const next = { ...form, ...to }
-  return next.kind === form.kind && next.effectMode === form.effectMode ? next : { ...next, name: '', request: '' }
+  return next.kind === form.kind && next.effectMode === form.effectMode ? next : { ...next, name: '', request: '', planned: undefined }
 }
 
 /** W66 (At1-6): the name and request last typed for each kind (and effect way), by `pickKey`. */
-export type PickDrafts = Readonly<Record<string, { name: string; request: string }>>
+export type PickDraft = Pick<NewAssetPick, 'name' | 'request' | 'planned'>
+export type PickDrafts = Readonly<Record<string, PickDraft>>
 
 export const pickKey = ({ kind, effectMode }: Pick<NewAssetPick, 'kind' | 'effectMode'>): string => kind === 'effect' ? `effect/${effectMode}` : kind
 
@@ -51,10 +55,30 @@ export function keepPick(form: NewAssetPick, to: { kind?: KindId; effectMode?: E
   const from = pickKey(form)
   const into = pickKey(next)
   if (from === into) return { pick: next, drafts }
-  const kept = { ...drafts, [from]: { name: form.name, request: form.request } }
+  const kept = { ...drafts, [from]: { name: form.name, request: form.request, planned: form.planned } }
   const saved = kept[into]
   return { pick: saved ? { ...next, ...saved } : next, drafts: kept }
 }
+
+/** W208: the ways of making a planned piece. A skill picture set is not one asset, so an effect's plan does not fill it. */
+const plannedKeys = (kind: KindId): string[] => kind === 'effect'
+  ? (['frames', 'values', 'layers'] as const).map((effectMode) => pickKey({ kind, effectMode })) : [pickKey({ kind, effectMode: 'frames' })]
+
+export const plannedDrafts = (drafts: PickDrafts, planned: NewAssetRequest): PickDrafts => ({
+  ...drafts, ...Object.fromEntries(plannedKeys(planned.kind).map((key) => [key, { name: planned.name, request: planned.request, planned }]))
+})
+
+/** The text a planned request would replace: what the person typed, not an earlier request's text left as it came. */
+export const losesText = (drafts: PickDrafts, planned: NewAssetRequest): boolean => plannedKeys(planned.kind).some((key) => {
+  const draft = drafts[key]
+  if (!draft) return false
+  const same = (from: { name: string; request: string }): boolean => draft.name === from.name && draft.request === from.request
+  return !!(draft.name.trim() || draft.request.trim()) && !same(planned) && !(draft.planned && same(draft.planned))
+})
+
+/** Once a piece's asset is made, its text goes from every way it was filled in. */
+export const withoutPlan = (drafts: PickDrafts, plan: PlannedAs): PickDrafts => Object.fromEntries(Object.entries(drafts)
+  .filter(([, { planned }]) => planned?.plan.id !== plan.id || planned.plan.piece !== plan.piece))
 
 /** The new-asset form kept while the path editor is open (「선으로 모양 그리기」), read back once by the form on 「돌아가기」. */
 export const BACK_FORM_KEY = 'aixel.newAsset.backForm'

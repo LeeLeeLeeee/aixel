@@ -1,5 +1,6 @@
 import type { PictureSet } from './assetInputs'
 import type { EditorTarget } from './editor'
+import type { PlannedAs } from './openRequest'
 import type { ScenePreviewReply } from './sceneRuns'
 import { SCENE_STAGES, type SceneCheck, type SceneCutKey, type SceneDirectionId, type SceneDocument, type SceneEditField, type SceneTake, type SceneView } from './scene'
 
@@ -54,6 +55,7 @@ export interface SceneImportInput {
   eightDirections?: boolean
   /** The base direction, one of the opened set (default its first). */
   baseDirection?: SceneDirectionId | null
+  plannedAs?: PlannedAs
 }
 
 export interface ScenePreviewState {

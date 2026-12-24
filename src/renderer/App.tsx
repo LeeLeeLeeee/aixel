@@ -1,5 +1,5 @@
 import { Activity, useCallback, useEffect, useRef, useState } from 'react'
-import { forgetBackForm } from './library/libraryModel'
+import { forgetBackForm, keepForm, keptForm, losesText, withoutPlan } from './library/libraryModel'
 import { isLayerPaintStage, parseLayerPaintStage, TILE_MOTION_PAINT } from '../shared/layered/paint'
 import { TILESET_MOTION_STAGE } from '../shared/tileKinds'
 import type { CharacterTodo } from '../shared/characterTodos'
@@ -42,7 +42,7 @@ import { EffectSetScreen } from './effects/EffectSetScreen'
 import { StartShapesScreen } from './effects/StartShapesScreen'
 import { OptionLabNavContext } from './lab/optionLabNav'
 import { OptionLabScreen } from './lab/OptionLabScreen'
-import type { OpenDelivery } from '../shared/openRequest'
+import type { NewAssetRequest, OpenRequest } from '../shared/openRequest'
 import { rememberSentGame } from './stage/useSendGameName'
 import { CharacterWork, type CharacterWant } from './workspace/assets/CharacterWork'
 
@@ -62,6 +62,8 @@ type LibraryScreen = {
   /** W96: 「이 벽에 맞는 문틀 벌 만들기」: 새 에셋 opens as 문틀 벌 with this wall set picked. */
   fromTileset?: { root: string; remake: import('./library/TileFields').TilesetRemake }
   fromWall?: { root: string; assetId: string }
+  /** W208: game-planner's 「aixel에서 만들기」: 새 에셋 opens filled in. */
+  fromPlan?: NewAssetRequest
   sketchId?: string
   sketchVisit?: number
   /** W66 (U2): the tab the library opens on (a palette editor goes back to 팔레트). */
@@ -140,6 +142,7 @@ function Screens(): React.JSX.Element {
   const [openNote, setOpenNote] = useState<string | null>(null)
   /** The path editor's unsaved drawing lives only in its state: an open request asks before it goes (M36a review). */
   const pathDirty = useRef(false)
+  const making = useRef(false)
   const errorNav: ErrorNavigation = {
     canOpen: (destination) => result?.ok === true && hasErrorDestination(result.library, destination),
     open: ({ assetId, stageId, send, versionId }, errorArrival, onOpened) => {
@@ -157,20 +160,20 @@ function Screens(): React.JSX.Element {
   const openSeq = useRef(0)
   const takes = useRef(0)
   const librarySwitch = useRef(Promise.resolve())
-  const [asking, setAsking] = useState<{ delivery: OpenDelivery; id: number } | null>(null)
+  const [asking, setAsking] = useState<{ request: OpenRequest; id: number; path: boolean } | null>(null)
   const openConfirm = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const dialog = openConfirm.current
     if (asking && dialog && !dialog.open) dialog.showModal()
   }, [asking])
-  const go = async ({ delivery, id }: { delivery: OpenDelivery; id: number }): Promise<void> => {
+  const go = async ({ request, id }: { request: OpenRequest; id: number }): Promise<void> => {
     if (id !== openSeq.current) return
     setAsking(null)
     reads.current += 1
     // Read the library we just selected before another request can switch it.
     const selected = librarySwitch.current.then(async () => {
       if (id !== openSeq.current) return null
-      const error = await window.aixelOpen.useLibrary(delivery.request.library)
+      const error = await window.aixelOpen.useLibrary(request.library)
       if (id !== openSeq.current) return null
       return error ? { error } : { library: await window.aixel.currentLibrary() }
     })
@@ -181,12 +184,11 @@ function Screens(): React.JSX.Element {
       if (reply.error) return setOpenNote(reply.error)
       const next = reply.library
       if (!next) return
-      const opened = await openedScreen(delivery, next, id)
+      const opened = await openedScreen(request, next, id)
       if (id !== openSeq.current) return
       setOpenNote(opened.note)
       if (!opened.screen) return
-      if (opened.screen.kind === 'path') forgetBackForm()
-      const { request } = delivery
+      if (opened.screen.kind === 'path' || request.screen === 'new-asset') forgetBackForm()
       if (next.ok && request.screen === 'asset' && request.assetId && request.sendTo) {
         rememberSentGame(next.library.root, request.assetId, request.sendTo)
       }
@@ -206,10 +208,12 @@ function Screens(): React.JSX.Element {
         if (!delivery || id < openSeq.current) return
         openSeq.current = id
         setAsking(null)
-        if (delivery.error) return setOpenNote(delivery.error)
-        const request = { delivery, id }
-        if (pathDirty.current) return setAsking(request)
-        if (!navigate(() => void go(request)) && layerExitGuard.current) setOpenNote('레이어 그림을 처리하는 중입니다. 끝난 뒤 다시 열어 주세요.')
+        const { request } = delivery
+        if (!request) return setOpenNote(delivery.error)
+        const planned = request.screen === 'new-asset'
+        if (planned && making.current) return setOpenNote('에셋 만드는 중 · 끝난 뒤 다시 열어 주세요.')
+        if (pathDirty.current || (planned && losesText(keptForm(request.library).drafts, request))) return setAsking({ request, id, path: pathDirty.current })
+        if (!navigate(() => void go({ request, id })) && layerExitGuard.current) setOpenNote('레이어 그림을 처리하는 중입니다. 끝난 뒤 다시 열어 주세요.')
       })
     }
     const off = window.aixelOpen.onOpenRequest(take)
@@ -223,17 +227,17 @@ function Screens(): React.JSX.Element {
         <ErrorNavigationContext.Provider value={errorNav}>
           <LibraryEditorExitContext.Provider value={libraryEditorExit}>
             <OptionLabNavContext.Provider value={result?.ok ? openOptionLab : null}>
-            <ScreenOf result={result} setResult={setResult} reads={reads} screen={screen} setScreen={setScreen} onWorkPlace={onWorkPlace} pathDirty={pathDirty} layerExitGuard={layerExitGuard}
+            <ScreenOf result={result} setResult={setResult} reads={reads} screen={screen} setScreen={setScreen} onWorkPlace={onWorkPlace} pathDirty={pathDirty} making={making} layerExitGuard={layerExitGuard}
               onLost={(error) => setOpenNote(`떠난 화면의 편집 저장 안 됨 · ${error}`)} />
             </OptionLabNavContext.Provider>
           </LibraryEditorExitContext.Provider>
         </ErrorNavigationContext.Provider>
         {asking ? <dialog ref={openConfirm} className="card open-request-confirm" role="alertdialog"
-          aria-label="그리던 경로 · 저장 전" onCancel={(event) => { event.preventDefault(); setAsking(null) }}>
-          <p>저장 전 경로 1개</p>
+          aria-label={asking.path ? '그리던 경로 · 저장 전' : '적던 새 에셋'} onCancel={(event) => { event.preventDefault(); setAsking(null) }}>
+          <p>{asking.path ? '저장 전 경로 1개' : '새 에셋에 적던 이름과 요청 글이 바뀝니다'}</p>
           <div>
             <button type="button" className="btn" onClick={() => void go(asking)}>버리고 열기</button>
-            <button type="button" className="btn" autoFocus onClick={() => setAsking(null)}>계속 그리기</button>
+            <button type="button" className="btn" autoFocus onClick={() => setAsking(null)}>{asking.path ? '계속 그리기' : '계속 적기'}</button>
           </div>
         </dialog>
           : openNote && <p className="open-note" role="status">{openNote}
@@ -247,10 +251,11 @@ function Screens(): React.JSX.Element {
  * The screen an open request asks for (shared/openRequest.ts), and what to say when it cannot be shown as asked.
  * `screen: null`: it could not be opened; the window stays where it is.
  */
-async function openedScreen({ request }: OpenDelivery, result: LibraryResult, openId: number): Promise<{ screen: Screen | null; note: string | null }> {
+async function openedScreen(request: OpenRequest, result: LibraryResult, openId: number): Promise<{ screen: Screen | null; note: string | null }> {
   const library: Screen = { kind: 'library', showList: true }
   if (!result.ok) return { screen: null, note: `라이브러리 열기 실패${result.error ? ` · ${result.error}` : ''}` }
   const root = result.library.root
+  if (request.screen === 'new-asset') return { screen: { kind: 'library', fromPlan: request }, note: null }
   if (request.screen === 'path') return { screen: { kind: 'path', request: {}, back: library, openId }, note: null }
   const assetId = request.assetId ?? ''
   const row = result.library.assets.find((asset) => asset.assetId === assetId)
@@ -281,7 +286,7 @@ async function openedScreen({ request }: OpenDelivery, result: LibraryResult, op
   return { screen: { kind: 'editor', assetId, stageId: null }, note: null }
 }
 
-function ScreenOf({ result, setResult, reads, screen, setScreen, onWorkPlace, pathDirty, layerExitGuard, onLost }: {
+function ScreenOf({ result, setResult, reads, screen, setScreen, onWorkPlace, pathDirty, making, layerExitGuard, onLost }: {
   result: LibraryResult | null
   setResult: (result: LibraryResult | null) => void
   reads: { current: number }
@@ -289,6 +294,7 @@ function ScreenOf({ result, setResult, reads, screen, setScreen, onWorkPlace, pa
   setScreen: React.Dispatch<React.SetStateAction<Screen>>
   onWorkPlace: (current: RunNav['current']) => void
   pathDirty: { current: boolean }
+  making: { current: boolean }
   onLost: (error: string) => void
   layerExitGuard: { current: LayerExitGuard | null }
 }): React.JSX.Element {
@@ -388,6 +394,9 @@ function ScreenOf({ result, setResult, reads, screen, setScreen, onWorkPlace, pa
       onAttached={async (attached) => {
         if (attached.target.kind === 'valueLayer' && attached.target.assetId === null) {
           forgetBackForm()
+          const plan = attached.target.newEffect?.plannedAs
+          const kept = keptForm(library.root)
+          if (plan) keepForm(library.root, { ...kept, drafts: withoutPlan(kept.drafts, plan) })
           readLibrary()
           const request = attached.target.newEffect?.request
           const note = request ? await startRequestedValueCandidates(library.root, attached.ownerId, request) : undefined
@@ -524,6 +533,7 @@ function ScreenOf({ result, setResult, reads, screen, setScreen, onWorkPlace, pa
     initialDesign={libraryScreen?.fromRender?.root === library?.root ? libraryScreen?.fromRender?.design : undefined}
     initialBody={libraryScreen?.fromBody?.root === library?.root ? libraryScreen?.fromBody?.fields : undefined}
     initialTileset={libraryScreen?.fromTileset?.root === library?.root ? libraryScreen?.fromTileset?.remake : undefined}
+    initialPlanned={libraryScreen?.fromPlan} onMaking={(busy) => { making.current = busy }}
     initialDoorWall={libraryScreen?.fromWall?.root === library?.root ? libraryScreen?.fromWall?.assetId : undefined}
     sketchId={libraryScreen?.sketchId} sketchVisit={libraryScreen?.sketchVisit} initialTab={libraryScreen?.tab} showList={libraryScreen?.showList} onSketch={(sketchId) => setScreen((current) => current.kind === 'library' ? { ...current, sketchId } : current)}
     bodies={bodies.list} onOpenBody={(id) => setScreen({ kind: 'bodyPlan', id })} onBodiesChanged={bodies.reload}

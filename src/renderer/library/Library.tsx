@@ -5,6 +5,7 @@ import { BodyPlanCard, MannequinCard } from './MannequinCard'
 import { PaletteCard } from './PaletteCard'
 import { PathCard } from '../effects/PathCard'
 import type { PathOpenRequest } from '../effects/pathNav'
+import type { NewAssetRequest } from '../../shared/openRequest'
 import { useEffectSetNav } from '../effects/effectSetNav'
 import { fixLeftPick, libraryPage, madeIds, madeSummary, unsentVersions, type BatchOutcome, type DesignStart, type LibraryPage, type MadeNotice } from './libraryModel'
 import { askDesignStep } from '../workspace/characterTabs'
@@ -141,7 +142,7 @@ function useStageViews(library: LibraryView | null): { views: Map<string, StageV
 
 export type { LibTab } from './LibraryEditorFrame'
 
-export function Library({ hidden, result, onResult, onOpen, onMoved, onOpenDesign, onOpenDoc, onMotionBoard, bodies, onOpenBody, onBodiesChanged, onOpenPalette, onOpenCleanupPath, taskOrder, setTaskOrder, initialDesign, initialBody, initialDoorWall, initialTileset, sketchId, sketchVisit, initialTab, showList, onSketch }: {
+export function Library({ hidden, result, onResult, onOpen, onMoved, onOpenDesign, onOpenDoc, onMotionBoard, bodies, onOpenBody, onBodiesChanged, onOpenPalette, onOpenCleanupPath, taskOrder, setTaskOrder, initialDesign, initialBody, initialDoorWall, initialTileset, initialPlanned, onMaking, sketchId, sketchVisit, initialTab, showList, onSketch }: {
   onMotionBoard: () => void
   hidden?: boolean; result: LibraryResult | null; onResult: (r: LibraryResult) => void; onOpen: (t: OpenTarget) => void; /** W144: another tab, the new-asset form or a style was shown. */ onMoved: () => void; onOpenDoc: (kind: MannequinDocKind, id: string) => void
   onOpenDesign?: (t: OpenTarget) => void
@@ -157,6 +158,10 @@ export function Library({ hidden, result, onResult, onOpen, onMoved, onOpenDesig
   /** W96: a box wall set's 「이 벽에 맞는 문틀 벌 만들기」: the new-asset screen opens as 문틀 벌 with it picked. */
   initialDoorWall?: string
   initialTileset?: TilesetRemake
+  /** W208: a game plan's request the new-asset screen opens filled in with. */
+  initialPlanned?: NewAssetRequest
+  /** W208: true while assets are being made. */
+  onMaking?: (busy: boolean) => void
   sketchId?: string
   sketchVisit?: number
   /** W66 (U2): the tab to open on, e.g. 팔레트 when coming back from a palette. */
@@ -199,6 +204,12 @@ export function Library({ hidden, result, onResult, onOpen, onMoved, onOpenDesig
     askFor({ kind: 'tileset', effectMode: 'frames', tileset: initialTileset })
     dispatch({ type: 'new' })
   }, [initialTileset])
+  useEffect(() => {
+    if (!initialPlanned) return
+    askFor({ kind: initialPlanned.kind, effectMode: 'frames', planned: initialPlanned })
+    setStyleEditor(null)
+    dispatch({ type: 'new' })
+  }, [initialPlanned])
   useEffect(() => {
     if (!initialDoorWall) return
     askFor({ kind: 'door', effectMode: 'frames', doorWall: initialDoorWall })
@@ -346,6 +357,7 @@ export function Library({ hidden, result, onResult, onOpen, onMoved, onOpenDesig
     try {
       const next = await window.aixel.openLibrary()
       if (next.ok) setTaskOrder(null)
+      if (next.ok && next.library.root !== library?.root) setAsk(null)
       if (next.ok && next.library.root !== library?.root && sketchId) onSketch()
       onResult(next)
     } finally {
@@ -456,7 +468,7 @@ export function Library({ hidden, result, onResult, onOpen, onMoved, onOpenDesig
         ) : null}
       </main>
       {library ? (
-        <NewAssetScreen key={library.root} hidden={!!hidden || !making || !!styleEditor} libraryName={library.name} onCancel={() => dispatch({ type: 'cancel' })} onBusy={setScreenBusy}
+        <NewAssetScreen key={library.root} hidden={!!hidden || !making || !!styleEditor} libraryName={library.name} onCancel={() => dispatch({ type: 'cancel' })} onBusy={(busy) => { setScreenBusy(busy); onMaking?.(busy) }}
           root={library.root} bodies={bodies} initialDesign={initialDesign} initialBody={initialBody} characters={library.assets.filter((a) => a.kind === 'character' && !a.problem)}
           names={library.assets.filter((a) => !a.problem).map((a) => a.name)} ask={ask} paletteRev={paletteRev} styleRev={styleRev} savedStyle={savedStyle}
           onRedoMaterial={(assetId, materialRedoReason) => onOpen({ assetId, stageId: MATERIAL_FINISH_STAGE, materialRedoReason })}

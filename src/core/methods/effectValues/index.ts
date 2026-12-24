@@ -21,6 +21,7 @@ export interface CreateEffectValuesInput {
   startShape?: StartShape
   document?: Pick<EffectFile, 'layers'> & Partial<Omit<EffectFile, 'layers'>>
   variantOf?: AssetMeta['variantOf']
+  plannedAs?: AssetMeta['plannedAs']
   touchReferenceBlobs?: BlobStore
 }
 
@@ -28,7 +29,7 @@ export async function createEffectValues(lib: Library, input: CreateEffectValues
   const { profile = null, palette = null } = input
   const name = input.name.trim()
   return createAsset(lib, {
-    kind: 'effect', method: EFFECT_VALUES_METHOD, name, variantOf: input.variantOf, viewpoint: assetViewpoint(profile, input),
+    kind: 'effect', method: EFFECT_VALUES_METHOD, name, variantOf: input.variantOf, plannedAs: input.plannedAs, viewpoint: assetViewpoint(profile, input),
     profile: profile && { gameId: profile.gameId, version: profile.version }
   }, async (staged) => {
     const description = input.description ?? input.document?.description ?? ''

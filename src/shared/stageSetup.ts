@@ -11,6 +11,7 @@ import type { BoxWallSettings } from './tileKinds'
 import type { KindAssetRequest } from './kinds'
 import type { PaletteRef } from './palettes'
 import type { StyleRef } from './styles'
+import type { PlannedAs } from './openRequest'
 
 /**
  * The size typed for one character (W66 U4): its height alone, or with the drawing board (canvas) too. Only a typed board
@@ -119,7 +120,7 @@ export interface AixelStageSetupApi {
    * `size`: the canvas and character height the person typed; null or left out uses the profile or the defaults.
    * `profileVersion`: the profile version shown; a different one in the library refuses the request.
    */
-  createCharacter(input: { viewpoint?: AssetViewpoint; goal?: CharacterGoal; initialPose?: InitialPose; composition?: CharacterComposition; root: string; name: string; request: string; gameId: string | null; size?: CharacterSize | null; profileVersion?: number; palette?: PaletteRef | null; styleRef?: StyleRef | null; partRig?: RigBody; bodyPlan?: { id: string; version: number }; bodyExample?: string; directionSet?: DirectionSetName; mannequin?: boolean; mannequinReference?: boolean; assetInputs?: AssetInputChoice[]; startingPng?: Uint8Array; startingDesign?: LibraryDesignPick; sizeTimes?: number }): Promise<
+  createCharacter(input: { plannedAs?: PlannedAs; viewpoint?: AssetViewpoint; goal?: CharacterGoal; initialPose?: InitialPose; composition?: CharacterComposition; root: string; name: string; request: string; gameId: string | null; size?: CharacterSize | null; profileVersion?: number; palette?: PaletteRef | null; styleRef?: StyleRef | null; partRig?: RigBody; bodyPlan?: { id: string; version: number }; bodyExample?: string; directionSet?: DirectionSetName; mannequin?: boolean; mannequinReference?: boolean; assetInputs?: AssetInputChoice[]; startingPng?: Uint8Array; startingDesign?: LibraryDesignPick; sizeTimes?: number }): Promise<
     { ok: true; assetId: string; defaults: StageDefaults } | { ok: false; error: string }
   >
   mannequinReference(target: { root: string; assetId: string }, enabled?: boolean): Promise<{ ok: true; enabled: boolean } | { ok: false; error: string }>
@@ -137,7 +138,7 @@ export interface AixelStageSetupApi {
   choosePictureSet(folder: boolean): Promise<string | null>
   /** 창에 끌어 놓은 파일이나 폴더의 경로. 디스크에 없는 파일이면 빈 글입니다. */
   droppedPath(file: File): string
-  importPictureSet(input: { root: string; path: string; name: string; kind: KindId; assetId?: string }): Promise<{ ok: true; assetId: string } | { ok: false; error: string }>
+  importPictureSet(input: { root: string; path: string; name: string; kind: KindId; assetId?: string; plannedAs?: PlannedAs }): Promise<{ ok: true; assetId: string } | { ok: false; error: string }>
   watchProfiles(root: string | null): void
   onProfilesChanged(callback: (root: string) => void): () => void
   listProfiles(root: string): Promise<{ ok: true; profiles: StageDefaults[] } | { ok: false; error: string }>

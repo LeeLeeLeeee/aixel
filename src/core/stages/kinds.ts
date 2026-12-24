@@ -215,7 +215,7 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
     const palette = await chosenPalette(lib, input.palette, base)
     const shape = input.startShapeId ? await readStartShape(lib, input.startShapeId) : null
     const asset = await createEffectValues(lib, {
-      name, description: request, profile, palette, viewpoint, startShape: input.startShape,
+      name, description: request, profile, palette, viewpoint, startShape: input.startShape, plannedAs: input.plannedAs,
       document: shape ? { layers: shape.layers } : undefined
     })
     return { asset, defaults: withPalette(base, palette) }
@@ -280,7 +280,7 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
   const backgroundReference = settings.kind === 'background' && settings.background.pixel && backgroundSource &&
     (backgroundSource.width > settings.background.size.width || backgroundSource.height > settings.background.size.height)
   const backgroundDesign = kind === 'background' && (!!backgroundReference || (!!request && !(backgroundSource && settings.kind === 'background' && settings.background.pixel)))
-  const create = (material?: AssetHandle) => createAsset(lib, { name, kind, method: method.id, viewpoint, backgroundDesign, nativeTiles: kind === 'material' || nativeTileset, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
+  const create = (material?: AssetHandle) => createAsset(lib, { name, kind, method: method.id, plannedAs: input.plannedAs, viewpoint, backgroundDesign, nativeTiles: kind === 'material' || nativeTileset, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
     const style = styleRef ? await pinAssetStyle(staged, styleRef) : {}
     const references: KindRequestFile['references'] = []
     const pictures = kind === 'item' ? profile?.items ?? [] : []

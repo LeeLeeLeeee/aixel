@@ -1,7 +1,7 @@
 import { readFile, realpath, stat } from 'node:fs/promises'
 import { basename, extname, isAbsolute, join, relative, resolve } from 'node:path'
 import type { PictureSet } from '../../../shared/assetInputs'
-import { createAsset, openAsset, saveAssetMeta, type AssetHandle, type AssetKind } from '../../asset'
+import { createAsset, openAsset, saveAssetMeta, type AssetHandle, type AssetKind, type AssetMeta } from '../../asset'
 import { readJson } from '../../fsx'
 import { asArray, asRecord, asString } from '../../../shared/json'
 import type { Library } from '../../library'
@@ -47,7 +47,7 @@ async function readSet(path: string, folder: boolean, asset: AssetHandle): Promi
 }
 
 export async function importPictureSet(
-  lib: Library, path: string, options: { name?: string; kind: AssetKind; assetId?: string }
+  lib: Library, path: string, options: { name?: string; kind: AssetKind; assetId?: string; plannedAs?: AssetMeta['plannedAs'] }
 ): Promise<AssetHandle> {
   const folder = (await stat(path)).isDirectory()
   const save = async (asset: AssetHandle) => {
@@ -64,7 +64,7 @@ export async function importPictureSet(
     return asset
   }
   const name = options.name?.trim() || basename(path, folder ? undefined : extname(path))
-  return createAsset(lib, { name, kind: options.kind, method: PICTURE_SET_METHOD }, async (asset) => {
+  return createAsset(lib, { name, kind: options.kind, method: PICTURE_SET_METHOD, plannedAs: options.plannedAs }, async (asset) => {
     const set = await save(asset)
     const { kind } = asset.meta
     if (set.view && (kind === 'character' || kind === 'item' || kind === 'effect')) {
