@@ -1,5 +1,4 @@
 import { effectCutMark, effectCutMarks } from '../core/kinds/effectBetween'
-import { watch, type FSWatcher } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import { openAsset, type AssetHandle } from '../core/asset'
@@ -55,6 +54,7 @@ import { documentHash, StageStore, type DraftOrigin, type InputRef, type PoseDra
 import type { EditorAction, EditorDrawn, EditorFrame, EditorGuideAction, EditorHistoryRow, EditorInputRecord, EditorLayer, EditorRig, EditorRigPart, EditorTag, EditorTurnImage, EditorVersion, EditorView } from '../shared/editor'
 import type { RunView } from '../shared/runs'
 import { LAYER_PAINT_LAYER, LAYER_PAINT_MIN_MS, LAYER_PAINT_MIN_MS_WHY, MASK_PALETTE_WHY, TILE_MOTION_PAINT, parseLayerPaintStage } from '../shared/layered/paint'
+import { watchFolder } from './watchFolder'
 
 const DEFAULT_STAGE = '04-touch'
 const STAGE_LABELS: Record<string, string> = { '04-touch': '손질', ...RIG_STAGE_LABELS }
@@ -226,7 +226,7 @@ const historyTop = (draft: { history: { done: string[] } }): string => `${draft.
  * `before` no longer matches).
  */
 export class EditorSession {
-  private watcher: FSWatcher | null = null
+  private watcher: { close(): void } | null = null
   private timer: NodeJS.Timeout | null = null
   private lastHash = ''
   /**
@@ -1209,11 +1209,11 @@ export class EditorSession {
   /** Calls `onOutside` when draft.json changes and the change did not come from this session's last view. */
   watch(onOutside: () => void): void {
     this.watcher?.close()
-    this.watcher = watch(this.stage.dir, (_event, name) => {
+    this.watcher = watchFolder(this.stage.dir, '', (name) => {
       if (name !== 'draft.json') return
       if (this.timer) clearTimeout(this.timer)
       this.timer = setTimeout(() => void this.checkOutside(onOutside), 150)
-    })
+    }, (error) => console.warn('단계 폴더를 감시하지 못했습니다', error))
   }
 
   /** Runs one of this session's own saves; `save` sets `lastHash` itself, before the watcher looks again. */

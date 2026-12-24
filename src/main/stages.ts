@@ -31,7 +31,6 @@ import { listCharacterTodos } from '../core/stages/characterTodos'
 import { changeTileVariant, previewTileTransform, transformTile } from '../core/stages/tileEdits'
 import type { TileTransform } from '../shared/tileKinds'
 import type { ConfirmNote, PictureSetPick } from '../shared/assetInputs'
-import { watch, type FSWatcher } from 'node:fs'
 import { basename, extname, join, resolve } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, type WebContents } from 'electron'
 import { exists } from '../core/fsx'
@@ -79,6 +78,7 @@ import { rigChainBehind, runRigChain } from '../core/stages/rigChain'
 import { RESTART_RUN_STAGES, RIG_CHAIN_IPC, type RigChainRequest, type RigChainRunResult, type RigChainStage } from '../shared/rigChain'
 import { MANNEQUIN_STAGE } from '../shared/mannequin'
 import { wordJosa } from '../shared/korean'
+import { watchFolder } from './watchFolder'
 
 /** W60l: the script stages whose 「다시 시작」 runs right away. */
 
@@ -111,7 +111,7 @@ function withRun(root: string, stage: StageView): StageView {
 
 const libraryRoots = new WeakMap<WebContents, string | null>()
 const observingWindows = new WeakSet<WebContents>()
-const watchers = new Map<string, { watcher: FSWatcher; senders: Set<WebContents>; schedule: () => void; root: string; todos: (immediate?: boolean) => void; tileset?: boolean }>()
+const watchers = new Map<string, { watcher: { close(): void }; senders: Set<WebContents>; schedule: () => void; root: string; todos: (immediate?: boolean) => void; tileset?: boolean }>()
 const assetKey = ({ root, assetId }: AssetTarget): string => libraryPaths.asset(resolve(root), assetId)
 
 function listScreenStages(target: AssetTarget) {
@@ -172,9 +172,7 @@ function observeAsset(sender: WebContents, target: AssetTarget, tileset = false)
       }
       todoTimer = setTimeout(sendTodosChanged, 80)
     }
-    const watcher = watch(key, { recursive: true, persistent: false }, (_event, file) => {
-      const path = file?.replaceAll('\\', '/')
-      if (!path) return
+    const watcher = watchFolder(key, '', (path) => {
       const scopedPath = path.replace(/^rig-configurations\/[1-9]\d*\//, '')
       const stageChanged = /^stages\/[^/]+\/(draft\.json|next-input\.json|candidates\.json|\.pixel-cleanup\.json|versions\/v\d+\.json|exported\/v\d+\.json)$/.test(scopedPath)
       // meta.json too: a push read before a setting was saved (보낼 때 외곽선 after a send) must not be the last one.
@@ -182,9 +180,7 @@ function observeAsset(sender: WebContents, target: AssetTarget, tileset = false)
       if ((stageChanged && scopedPath.startsWith('stages/01-design/')) || scopedPath === 'design-redraw.json') referenceChanged()
       if (stageChanged || path === 'meta.json' || scopedPath === '.design-handoff.json' || scopedPath === '.design-sizes.json' || scopedPath === 'design-redraw.json') schedule()
       if (stageChanged || path === 'meta.json' || /^stages\/[^/]+\/((?:motion|look|look-accepted)\.json|(checks|rig-checks|reviews|pose-reviews)\/[^/]+\.json)$/.test(scopedPath)) todos()
-    })
-    watcher.on('error', (error) => {
-      watcher.close()
+    }, (error) => {
       watchers.delete(key)
       console.warn('단계 폴더를 감시하지 못했습니다', error)
     })
@@ -861,13 +857,15 @@ export function registerStageIpc(): void {
     if (root === null) return
     let timer: NodeJS.Timeout | undefined
     try {
-      const watcher = watch(resolve(root), { recursive: true, persistent: false }, (_event, file) => {
-        const path = file?.replaceAll('\\', '/')
-        if (path && path !== 'profiles' && !/^profiles\/[^/]+\.json$/.test(path)) return
+      const watcher = watchFolder(resolve(root), 'profiles', (path) => {
+        if (path !== 'profiles' && !/^profiles\/[^/]+\.json$/.test(path)) return
         clearTimeout(timer)
         timer = setTimeout(() => {
           if (!sender.isDestroyed()) sender.send(STAGE_SETUP_IPC.profilesChanged, root)
         }, 80)
+      }, (error) => {
+        stop()
+        console.warn('게임 프로필 폴더를 감시하지 못했습니다', error)
       })
       const stop = (): void => {
         clearTimeout(timer)
@@ -877,10 +875,6 @@ export function registerStageIpc(): void {
       }
       profileWatchers.set(sender, stop)
       sender.once('destroyed', stop)
-      watcher.once('error', (error) => {
-        stop()
-        console.warn('게임 프로필 폴더를 감시하지 못했습니다', error)
-      })
     } catch (error) {
       console.warn('게임 프로필 폴더를 감시하지 못했습니다', error)
     }
