@@ -345,8 +345,9 @@ export function PixelTask(p: {
   const requestPicture = aiClash ? review.result?.beforePreview : null
   const currentPicture = runMerge?.picture ?? clash?.beforePreview ?? null
   const touchVersions = touchStage?.versions
+  // A confirmed stage can retain its draft while the cleanup candidates are still being read.
   const confirmed = mapped && pixelStage?.state !== 'upstream-changed' && !clash && !upstream && !viewingClean && !cleanRun && !showCleanup &&
-    (task.confirmWhy === '이미 확정한 판입니다.' || (!touchDraft && !task.hasDraft)) &&
+    (task.confirmWhy === '이미 확정한 판입니다.' || (!task.hasDraft && (!touchDraft || touchStage?.state === 'confirmed'))) &&
     (!run || (isEnded(run) && !(run.state === 'done' && run.decision === 'waiting')))
     ? touchVersions?.at(-1) : undefined
   const basis = confirmed ? navigation?.basis : undefined
