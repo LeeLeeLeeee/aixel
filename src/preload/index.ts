@@ -316,6 +316,14 @@ const motionsApi: AixelMotionsApi = {
 
 contextBridge.exposeInMainWorld('aixelMotions', motionsApi)
 
+import { SEQUENCE_IPC, type AixelSequenceApi } from '../shared/sequence'
+
+const sequenceApi: AixelSequenceApi = {
+  motions: (target, only) => ipcRenderer.invoke(SEQUENCE_IPC.motions, target, only),
+  game: (target) => ipcRenderer.invoke(SEQUENCE_IPC.game, target)
+}
+contextBridge.exposeInMainWorld('aixelSequence', sequenceApi)
+
 import { PAINT_EDITOR_IPC, type AixelPaintEditorApi } from '../shared/paintEditor'
 
 const paintEditorApi: AixelPaintEditorApi = {

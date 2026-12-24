@@ -5,6 +5,7 @@ import type { AixelDesignRedrawApi, AixelStagesApi } from '../shared/stages'
 import type { AixelStageSetupApi } from '../shared/stageSetup'
 
 import type { AixelMotionsApi } from '../shared/motions'
+import type { AixelSequenceApi } from '../shared/sequence'
 import type { AixelCleanupApi } from '../shared/cleanup'
 
 import type { AixelEffectEditorApi } from '../shared/effects/editor'
@@ -41,6 +42,7 @@ declare global {
     aixelStageSetup: AixelStageSetupApi
     aixelExport: AixelExportApi
     aixelMotions: AixelMotionsApi
+    aixelSequence: AixelSequenceApi
     aixelScene: AixelSceneApi
     aixelMannequin: AixelMannequinApi
     aixelMannequinLibrary: AixelMannequinLibraryApi

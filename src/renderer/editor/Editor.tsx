@@ -2084,7 +2084,8 @@ export function Editor({
     ...(rigLayers ? [{ id: 'hidden', label: POSE_VIEW_NAMES.hidden, on: hiddenView,
       disabledWhy: hiddenWhy ?? null, run: () => setShowHidden(!showHidden) }] : []),
     ...(stride ? [{ id: 'stride', label: '바닥 눈금', on: stride.on,
-      disabledWhy: comparing ? '비교 끄기 먼저' : null, run: () => { setManualZoom(null); stride.toggle() } }] : [])
+      disabledWhy: comparing ? '비교 끄기 먼저' : null, run: () => { setManualZoom(null); stride.toggle() } }] : []),
+    ...(character?.sequence ? [character.sequence] : [])
   ]
   const viewVersion = (version: number | null): void => {
     selectComparison(null)
