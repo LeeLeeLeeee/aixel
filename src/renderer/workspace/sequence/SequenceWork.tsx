@@ -49,7 +49,7 @@ export function SequenceWork({ target, standing, navigation, crumbMenus, onLibra
   const [playing, setPlaying] = useState(false)
   const [speed, setSpeed] = useState<TimelineSpeed>(0.5)
   const [roomId, setRoomId] = useState<string | null>(null)
-  const [zoomed, setZoomed] = useState<number | null>(null)
+  const [zoomed, setZoomed] = useState<number | 'game' | null>(null)
   const [person, setPerson] = useState(STILL)
   const { ref, area } = useArea<HTMLDivElement>()
   const nextKey = useRef(10)
@@ -192,7 +192,9 @@ export function SequenceWork({ target, standing, navigation, crumbMenus, onLibra
   const moved = { x: saved.x + offset.x, y: saved.y + offset.y }
 
   const { times, zoom: gameSize } = game && !game.screen ? { times: 1, zoom: 1 / devicePixelRatio } : gameZoom(undefined, game?.screen ?? undefined)
-  const zoom = zoomed ?? gameSize
+  // Opens no smaller than 2배, where a jump can be seen and a cut dragged; the game's own size stays a choice.
+  const zoomPick = zoomed ?? (gameSize < 2 ? 2 : 'game')
+  const zoom = zoomPick === 'game' ? gameSize : zoomPick
   const current = cuts[now]
   const picture = current && pictures.get(current.cut.preview)
   const other = pair && picked !== null ? cuts[pair[0] === picked ? pair[1] : pair[0]] : null
@@ -218,8 +220,8 @@ export function SequenceWork({ target, standing, navigation, crumbMenus, onLibra
           {game?.rooms.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
           <option value="">방 없음</option>
         </select>
-        <select className="ws-input" aria-label="확대" title="확대" value={zoomed ?? ''} onChange={(event) => setZoomed(Number(event.target.value) || null)}>
-          <option value="">게임 배율 · {times}배</option>
+        <select className="ws-input" aria-label="확대" title="확대" value={zoomPick} onChange={(event) => setZoomed(Number(event.target.value) || 'game')}>
+          <option value="game">게임 배율 · {times}배</option>
           {[2, 3, 4, 6].map((n) => <option key={n} value={n}>{n}배</option>)}
         </select>
       </>,
