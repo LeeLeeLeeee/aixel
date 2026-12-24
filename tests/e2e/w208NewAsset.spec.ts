@@ -59,7 +59,7 @@ test('W208 기획에서 온 요청은 새 에셋 화면을 채우기만 하고, 
     await expect(kind('캐릭터')).toHaveAttribute('aria-pressed', 'true')
     await expect(mark).toContainText('기획에서 온 요청')
     expect(await assetIds(a)).toEqual([])
-    if (process.env.W208_SHOTS) await page.screenshot({ path: join(process.env.W208_SHOTS, 'aixel-new-asset.png') })
+    if (process.env.AIXEL_E2E_SHOTS) await page.screenshot({ path: join(process.env.AIXEL_E2E_SHOTS, 'aixel-new-asset.png') })
 
     // 틀린 요청: 까닭을 말하고 화면은 그대로입니다.
     expect(await handOff(userData, { ...lantern, name: '' })).toBe(0)
