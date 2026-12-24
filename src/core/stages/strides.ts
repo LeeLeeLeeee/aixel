@@ -61,7 +61,10 @@ async function planOf(stage: StageStore<PixelDocument>, settings: MotionSettings
 export async function measureStrides(asset: AssetHandle, stage: StageStore<PixelDocument>, settings: MotionSettings, document: PixelDocument, version?: number): Promise<MeasuredStrides | null> {
   const pose = (await planOf(stage, settings, version))?.pose
   if (!pose || !settings.request.loop) return null
-  const { doc, frames } = await poseFrames(asset, pose)
+  // A pose that can no longer be read measures nothing; the motion still opens and is sent.
+  const posed = await poseFrames(asset, pose).catch(() => null)
+  if (!posed) return null
+  const { doc, frames } = posed
   const model = poseStrides({ ...doc, loop: true }, pose.fit)
   const cuts = document.frames.map(({ id }) => frames[doc.cuts.findIndex((cut) => cut.id === id)])
   if (!model || !cuts.length || cuts.some((cut) => !cut)) return null
