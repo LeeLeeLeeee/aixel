@@ -21,6 +21,7 @@ export interface ColorVariantView {
   colors: string[]
   sheets: ColorVariantSheet[]
   edits?: ColorVariantEdits
+  remakeName?: string
 }
 
 export type ColorVariantAction = { kind: 'open' } | ({ kind: 'create'; name: string; snapshot: string } & ColorVariantEdits)

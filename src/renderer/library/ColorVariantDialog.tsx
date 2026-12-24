@@ -178,7 +178,7 @@ function VariantEditor({ view, pictures, root, assetId, onClose, onMade }: {
   const [history, setHistory] = useState<Change[]>([])
   const { edits, groups } = history.at(-1) ?? first
   const destinations = useMemo(() => colorGroups(view.palette), [view])
-  const [name, setName] = useState(view.name + ' 2')
+  const [name, setName] = useState(view.remakeName ?? view.name + ' 2')
   const [selected, setSelected] = useState(0)
   const [chosen, setChosen] = useState<number | null>(null)
   const [hover, setHover] = useState<number | null>(null)
@@ -240,7 +240,7 @@ function VariantEditor({ view, pictures, root, assetId, onClose, onMade }: {
     }
   }
   return <>
-    <header><h2>{view.name}의 색 변형 만들기</h2><button type="button" className="btn" onClick={onClose} disabled={saving}>닫기</button></header>
+    <header><h2>{view.remakeName ? view.remakeName + ' 다시 만들기' : view.name + '의 색 변형 만들기'}</h2><button type="button" className="btn" onClick={onClose} disabled={saving}>닫기</button></header>
     <div className="variant-body">
       <aside>
         <p>팔레트 색을 변형 그림이나 왼쪽 색 묶음 위에 끌어 놓으세요.</p>
@@ -282,9 +282,10 @@ function VariantEditor({ view, pictures, root, assetId, onClose, onMade }: {
     <footer>
       <button type="button" className="btn" disabled={!history.length || saving} onClick={() => { setHistory(history.slice(0, -1)); setChosen(null) }}>되돌리기</button>
       {error && <p role="alert" className="hint-warn">{error}</p>}
-      <label>새 에셋 이름 <input className="input" value={name} onChange={event => setName(event.target.value)} maxLength={100} /></label>
+      {view.remakeName ? <p className="hint-warn">같은 에셋에 새 판을 더합니다. 이 변형에서 따로 고친 작업은 새 판에 이어지지 않습니다.</p>
+        : <label>새 에셋 이름 <input className="input" value={name} onChange={event => setName(event.target.value)} maxLength={100} /></label>}
       <button type="button" className="btn btn-primary" disabled={saving || !name.trim() || !Object.entries(edits.colors).some(([from, to]) => from !== to)}
-        onClick={() => void save()}>{saving ? '저장 중' : '새 에셋으로 저장'}</button>
+        onClick={() => void save()}>{saving ? '저장 중' : view.remakeName ? '같은 에셋에 새 판 저장' : '새 에셋으로 저장'}</button>
     </footer>
   </>
 }
