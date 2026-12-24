@@ -268,11 +268,40 @@ test('막대와 단추를 그림 위에서 고치고, 빈 판을 더하고, AI�
 
         // 앞 저장의 답을 받기 전에도 세 그림의 크기가 함께 바뀐다.
         await part('단추').getByRole('button', { name: /단추/ }).first().click()
-        await button('누름').click()
-        const sheet = (await page.locator('.ui-sheet').boundingBox())!
-        await drag(page, '그림 크기', sheet.width / size.width * 2, 0)
+        const sheet = page.locator('.ui-sheet')
         const handle = button('그림 크기')
-        await expect(handle).toHaveAttribute('title', new RegExp(` · ${size.width + 2}×`))
+        await expect.poll(async () => (await sheet.boundingBox())?.width ?? 0).toBeGreaterThan(size.width * 2)
+        const normalWidth = (await sheet.boundingBox())!.width
+
+        // 새 그림은 크기 감지의 첫 콜백 전에도 끌 수 있어야 한다.
+        await page.evaluate(() => {
+          const Observer = window.ResizeObserver
+          const ready = new Promise<void>(resolve => {
+            window.addEventListener('test:resume-editor-resize', () => {
+              window.ResizeObserver = Observer
+              resolve()
+            }, { once: true })
+          })
+          window.ResizeObserver = class extends Observer {
+            constructor(callback: ResizeObserverCallback) {
+              super((entries, observer) => {
+                if (entries.some(({ target }) => target.matches('.ui-editor'))) {
+                  void ready.then(() => callback(entries, observer))
+                  return
+                }
+                callback(entries, observer)
+              })
+            }
+          }
+        })
+        try {
+          await button('누름').click()
+          expect((await sheet.boundingBox())!.width).toBe(normalWidth)
+          await drag(page, '그림 크기', normalWidth / size.width * 2, 0)
+          await expect(handle).toHaveAttribute('title', new RegExp(` · ${size.width + 2}×`))
+        } finally {
+          await page.evaluate(() => { window.dispatchEvent(new Event('test:resume-editor-resize')) })
+        }
         await handle.press('ArrowRight')
         await expect(handle).toHaveAttribute('title', new RegExp(` · ${size.width + 3}×`))
         await expect(page.locator('.ui-used[data-part="button"]')).toHaveAttribute('data-state', 'pressed')
