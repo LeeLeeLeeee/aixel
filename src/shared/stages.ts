@@ -634,7 +634,7 @@ export interface AixelStagesApi extends AixelCharacterTaskCommands {
   readTestMap(target: StageTarget): Promise<TestMapView | null>
   readTestMapAreaReview(target: StageTarget): Promise<TestMapAreaReview | null>
   putTestMapAreaPng(target: StageTarget, url: string): Promise<TestMapAreaPng>
-  readTestMapAreaPngs(target: StageTarget, refs: TestMapAreaPng[]): Promise<Record<string, string>>
+  readTestMapAreaPngs(target: StageTarget, refs: TestMapAreaPng[]): Promise<Record<string, string | null>>
   /** Saves the map when the file is still at `map.revision`; the reply holds the saved file. */
   saveTestMap(target: StageTarget, map: TestMapFile, base: TestMapFile): Promise<{ ok: true; map: TestMapFile } | { ok: false; error: string }>
   /** W84: confirmed materials of the tileset's tile size, to lay under its 빈 곳 (보기 설정, not saved). */
