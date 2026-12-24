@@ -71,6 +71,10 @@ import type { PaintDesignRunTask } from '../../shared/paint'
 import type { PictureSetPick } from '../../shared/assetInputs'
 import { CONFIRM_REASON_LIMIT, DOOR_FINISH_STAGE, DOOR_ROOM_LABEL, LEGACY_DOOR_ROOM_LABEL, isBoxWall, takenPastCheck, type MaterialEdge } from '../../shared/tileKinds'
 import { TileWorkspace } from '../workspace/TileWorkspace'
+import { SavedAreaConfirm } from '../workspace/tiles/SavedTileAreas'
+import { compareSavedAreas, loadTilePictures, type AreaPictures } from '../workspace/tiles/savedAreaPictures'
+import { failureWords, mapSavesOf } from '../workspace/tiles/mapSaves'
+import { STALE_TEST_MAP_AREAS } from '../../shared/tileTestMap'
 import { REBUILD_WEIGHTS_KEPT, REBUILD_WEIGHTS_LOST } from '../workspace/tiles/TilesetVariants'
 import type { EdgeRunControl } from '../workspace/tiles/EdgePiecesScreen'
 import { openErrorOccurrence } from '../errors/errorNavigation'
@@ -1041,12 +1045,43 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     if (overlap && !overlap.ok) return p.onEditor(MANNEQUIN_STAGE, graph.method, `체형 조정 필요 · ${overlap.text}`)
     p.onStage(MANNEQUIN_STAGE, `모형 맞춤${overlap ? ` · ${overlap.text}` : ''}`)
   }
-  const confirm = async (): Promise<void> => {
-    if (!stage.draft) return
+  const [areaReview, setAreaReview] = useState<{ revision: number; draftHash: string; total: number; changed: AreaPictures[] } | null>(null)
+  const confirmWithAreas = async (accepted: typeof areaReview): Promise<void> => {
+    if (!stage.draft || p.busy) return
     p.setBusy(true)
     try {
       const note = stage.confirmReason ? { reason: confirmReason, checks: stage.confirmReason.checks } : undefined
-      const result = await window.aixelStages.confirmStage(target, stage.draft.documentHash, note, kindDesign.confirmTake)
+      let mapRevision: number | undefined
+      if (stage.def.id === TILESET_FINISH_STAGE) {
+        const captures = mapSavesOf<never>('test-area', root, assetId)
+        const maps = mapSavesOf('test', root, assetId)
+        await captures.queue
+        await maps.queue
+        const read = await window.aixelStages.readTestMapAreaReview(target)
+        mapRevision = read?.revision
+        if (read?.areas.length) {
+          if (read.draftHash && read.draftHash !== stage.draft.documentHash) {
+            setAreaReview(null)
+            p.applyStage(await window.aixelStages.readStage(target), stage.def.id)
+            p.setMessage('마무리 작업본이 바뀌었습니다. 바뀐 작업본을 보고 다시 확정해 주세요.')
+            return
+          }
+          if (accepted?.revision !== read.revision || accepted.draftHash !== read.draftHash) {
+            const changed = read.pieces ? (await compareSavedAreas(target, read.areas, await loadTilePictures(read.pieces)))
+              .filter(({ changed }) => changed > 0) : []
+            if (changed.length) {
+              setAreaReview({ revision: read.revision, draftHash: stage.draft.documentHash, total: read.areas.length, changed })
+              return
+            }
+          }
+        }
+      }
+      const result = await window.aixelStages.confirmStage(target, stage.draft.documentHash, note, kindDesign.confirmTake, mapRevision)
+      setAreaReview(null)
+      if (!result.ok && result.error === STALE_TEST_MAP_AREAS) {
+        p.setMessage(`${result.error} 다시 확정하면 바뀐 자리를 확인할 수 있습니다.`)
+        return
+      }
       p.applyStage(result, stage.def.id)
       if (result.ok) setConfirmReason('')
       // Confirming 07 lists one 08 stage per drawn direction; 06 opens 「부위로 몸 틀 초안 만들기」 and the 모형 may name
@@ -1054,10 +1089,16 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       // M41: the first 06 움직임 version makes 06 the stage the bundle is sent from.
       if (result.ok && (directionStage || partsStage || traits.mannequin || stage.def.id === TILESET_MOTION_STAGE || stage.def.id === PROP_STATES_STAGE)) p.onGraphChanged()
       if (result.ok && traits.touch && stages.some((s) => s.def.id === MANNEQUIN_STAGE)) await fitModel()
+    } catch (cause) {
+      p.setMessage(failureWords(cause))
+      setAreaReview(null)
     } finally {
       p.setBusy(false)
     }
   }
+  const confirm = (): Promise<void> => confirmWithAreas(null)
+  const areaDialog = areaReview && stage.def.id === TILESET_FINISH_STAGE ? <SavedAreaConfirm total={areaReview.total}
+    changed={areaReview.changed} busy={p.busy} cancel={() => setAreaReview(null)} confirm={() => void confirmWithAreas(areaReview)} /> : null
   const startDefaultRender = async (): Promise<void> => {
     if (!stage.draft || p.busy || going) return
     const draftHash = stage.draft.documentHash
@@ -2270,7 +2311,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           }} /> : kind !== 'tileset' && stage.kindPanel?.tileSettings ? <TileCard view={stage.kindPanel} checks={stage.checks?.checks ?? []}
           selected={activeTile?.id} startWhy={sendWhy} onSelect={selectTile} onEdge={selectEdge}
           onFound={(variants) => void send({ kind: 'stage', material: { variants } })} /> : null}
-      </>} />{paletteDialog}</>
+      </>} />{paletteDialog}{areaDialog}</>
   }
 
   const kindPanel = stage.kindPanel
@@ -2453,6 +2494,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   return (
     <div ref={stagePage} className="app" data-method={graph.method}>
       {paletteDialog}
+      {areaDialog}
       {layeredSend !== null ? <LayeredSendDialog root={root} assetId={assetId} title={p.assetName} version={layeredSend}
         defaultGameId={sendGame.gameId ?? game?.gameId} onClose={() => setLayeredSend(null)} onSent={(message, gameId) => {
           rememberSentGame(root, assetId, gameId === sendGame.own ? null : gameId)

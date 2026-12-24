@@ -1,13 +1,14 @@
-import { AIR_EDGE_PAINT, edgePiecePixels, edgeShape, edgeSidePixels, type EdgePaint } from '../../../shared/tileEdgeShape'
+import { AIR_EDGE_PAINT, edgePiecePixels, edgeShape, edgeSidePixels } from '../../../shared/tileEdgeShape'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { QuarterSides } from '../../../shared/quarterSides'
 import {
-  quarterMapCell, quarterMapPoint, testMapBrush, testMapFill, testMapPiece, testMapPixels, testMapShape, testMapWith, type TestMapCells, type TestMapEdge
+  quarterMapCell, quarterMapPoint, testMapBrush, testMapFill, testMapPiece, testMapPixels, testMapShape, testMapWith, type TestMapCells, type TestMapEdge, type TestMapRect
 } from '../../../shared/tileTestMap'
-import { clipQuarterMapTop, quarterMapPainter, quarterMapWithSides } from './quarterTestMap'
+import { clipQuarterMapTop, quarterMapPainter, quarterMapWithSides, underDiamond } from './quarterTestMap'
+import { areaCorners } from './savedAreaPictures'
 import type { Underlay } from './underlay'
 
-export type TestMapTool = 'brush' | 'fill' | 'erase' | 'hand' | 'zoom' | 'pick'
+export type TestMapTool = 'brush' | 'fill' | 'erase' | 'hand' | 'zoom' | 'pick' | 'collect'
 
 /** A rectangle of map pixels (unscaled) for 「고른 영역 맞춰 보기」. */
 export interface TestMapArea { x: number; y: number; width: number; height: number }
@@ -53,6 +54,8 @@ type Props = {
   compare?: { pieces: CanvasImageSource[]; before: string; after: string } | null
   /** Things drawn over the map in its own pixels × scale (a small window by a place). */
   over?: React.ReactNode
+  savedMarks?: { rect: TestMapRect; id: string; number: number }[]
+  collection?: { rect: TestMapRect | null; busy: boolean; onSelect(rect: TestMapRect | null): void; onKeep(): void }
   onPickPlace?(place: { x: number; y: number }): void
   /** Kept scroll of the area, restored when the screen opens again. */
   scroll: { left: number; top: number }
@@ -100,19 +103,6 @@ function colourPieces(size: number, upper: string, lower: string, edge: TestMapE
   })
 }
 
-/** W84: one diamond piece (tileSize × half) wholly of the material, spread over the face like a pure piece. */
-function underDiamond(size: number, paint: EdgePaint): HTMLCanvasElement {
-  const canvas = document.createElement('canvas')
-  canvas.width = size
-  canvas.height = Math.ceil(size / 2)
-  const grid = { width: size, height: canvas.height, quarter: true }
-  const ctx = canvas.getContext('2d')!
-  const image = ctx.createImageData(canvas.width, canvas.height)
-  image.data.set(edgePiecePixels(new Uint8Array(canvas.width * canvas.height).fill(1), grid, paint, paint, 0, 0))
-  ctx.putImageData(image, 0, 0)
-  return canvas
-}
-
 /** The cells on the straight line from one cell to another, both ends included (Bresenham). */
 export function lineCells(x0: number, y0: number, x1: number, y1: number): { x: number; y: number }[] {
   const out: { x: number; y: number }[] = []
@@ -134,6 +124,7 @@ export function TestMapCanvas(p: Props): React.JSX.Element {
   const working = useRef<TestMapCells>(p.map)
   const stroke = useRef<{ changed: Set<number>; last: { x: number; y: number } | null } | null>(null)
   const pan = useRef<{ x: number; y: number; left: number; top: number } | null>(null)
+  const collectStart = useRef<{ x: number; y: number } | null>(null)
   const [box, setBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
   const [lastMs, setLastMs] = useState<number | null>(null)
   const T = p.tileSize
@@ -352,6 +343,22 @@ export function TestMapCanvas(p: Props): React.JSX.Element {
     const { u, v } = quarterMapCell(px, py, p.map.rows, T)
     return { x: Math.floor(u), y: Math.floor(v), px, py }
   }
+  const selectTo = (at: { x: number; y: number }): void => {
+    const start = collectStart.current
+    if (!start) return
+    const x = Math.max(0, Math.min(p.map.cols - 1, at.x))
+    const y = Math.max(0, Math.min(p.map.rows - 1, at.y))
+    p.collection?.onSelect({ x: Math.min(x, start.x), y: Math.min(y, start.y), width: Math.abs(x - start.x) + 1, height: Math.abs(y - start.y) + 1 })
+  }
+  const selectionPoints = (rect: TestMapRect) => areaCorners(rect, p.map.rows, T, quarter)
+    .map(({ x, y }) => ({ x: x * shownW / W, y: y * shownH / H }))
+  const outline = (rect: TestMapRect) => selectionPoints(rect).map(({ x, y }) => `${x},${y}`).join(' ')
+  const selection = p.collection?.rect
+  const keepAt = selection ? selectionPoints(selection) : null
+  const keepPosition = keepAt ? {
+    left: Math.max(0, Math.min(shownW - 94, Math.max(...keepAt.map(({ x }) => x)) - 94)),
+    top: Math.min(shownH - 32, Math.max(...keepAt.map(({ y }) => y)) + 6)
+  } : undefined
   const paintAt = (x: number, y: number): void => {
     if (x < 0 || y < 0 || x >= working.current.cols || y >= working.current.rows) return
     const started = performance.now()
@@ -390,11 +397,17 @@ export function TestMapCanvas(p: Props): React.JSX.Element {
   return <div ref={area} className={`tm-area tm-tool-${p.tool}`} onScroll={(event) => p.onScroll(event.currentTarget.scrollLeft, event.currentTarget.scrollTop)}>
     <div className="tm-surface">
       <div className={p.lowerEmpty && under.kind === 'checker' ? 'tm-drawing tm-under-checker' : 'tm-drawing'} data-underlay={p.lowerEmpty ? under.kind : undefined}
-        style={{ width: shownW, height: shownH, backgroundColor: p.lowerEmpty && under.kind === 'color' ? p.lowerColor : undefined }}
+        style={{ width: shownW, height: shownH, backgroundSize: p.collection ? `${16 * p.scale}px ${16 * p.scale}px` : undefined, backgroundColor: p.lowerEmpty && under.kind === 'color' ? p.lowerColor : undefined }}
         onPointerDown={(event) => {
           if (event.button !== 0) return
           event.currentTarget.setPointerCapture(event.pointerId)
           const at = cellAt(event)
+          if (p.tool === 'collect') {
+            if (!p.collection || p.collection.busy || at.x < 0 || at.y < 0 || at.x >= p.map.cols || at.y >= p.map.rows) return
+            collectStart.current = at
+            selectTo(at)
+            return
+          }
           if (p.tool === 'hand') {
             pan.current = { x: event.clientX, y: event.clientY, left: area.current!.scrollLeft, top: area.current!.scrollTop }
             return
@@ -418,6 +431,10 @@ export function TestMapCanvas(p: Props): React.JSX.Element {
           else stroke.current && (stroke.current.last = { x: at.x, y: at.y })
         }}
         onPointerMove={(event) => {
+          if (collectStart.current) {
+            selectTo(cellAt(event))
+            return
+          }
           if (pan.current && area.current) {
             area.current.scrollLeft = pan.current.left - (event.clientX - pan.current.x)
             area.current.scrollTop = pan.current.top - (event.clientY - pan.current.y)
@@ -438,7 +455,12 @@ export function TestMapCanvas(p: Props): React.JSX.Element {
           const from = last ?? at
           for (const cell of lineCells(from.x, from.y, at.x, at.y).slice(last === null ? 0 : 1)) paintAt(cell.x, cell.y)
         }}
-        onPointerUp={() => {
+        onPointerUp={(event) => {
+          if (collectStart.current) {
+            selectTo(cellAt(event))
+            collectStart.current = null
+            return
+          }
           pan.current = null
           if (box) {
             const area = { x: Math.min(box.x0, box.x1), y: Math.min(box.y0, box.y1), width: Math.abs(box.x1 - box.x0), height: Math.abs(box.y1 - box.y0) }
@@ -448,7 +470,13 @@ export function TestMapCanvas(p: Props): React.JSX.Element {
           }
           finish()
         }}
-        onPointerCancel={() => { pan.current = null; setBox(null); finish() }}>
+        onPointerCancel={() => {
+          if (collectStart.current) p.collection?.onSelect(null)
+          collectStart.current = null
+          pan.current = null
+          setBox(null)
+          finish()
+        }}>
         <canvas ref={picture} className="tm-picture" width={W} height={H} aria-label={quarter ? '쿼터뷰 시험 맵' : '시험 맵'} role="img"
           data-paint-ms={lastMs ?? undefined} style={{ width: shownW, height: shownH,
             // Each side of the line shows only its own canvas: the see-through 「before」 side (빈 곳, quarter sides) must
@@ -474,6 +502,17 @@ export function TestMapCanvas(p: Props): React.JSX.Element {
               }}><span aria-hidden="true">⇔</span></button>
           </div>
         </> : null}
+        {selection || p.savedMarks?.length ? <svg className="tm-area-outlines" width={shownW} height={shownH} aria-hidden="true">
+          {p.savedMarks?.map(({ rect, id, number }) => {
+            const [label] = selectionPoints(rect)
+            return <g key={id}><polygon className="tm-area-saved" points={outline(rect)} />
+              <text x={label.x + 4} y={label.y > 20 ? label.y - 6 : label.y + 16}>자리 {number}</text></g>
+          })}
+          {selection ? <polygon className="tm-area-selection" points={outline(selection)} /> : null}
+        </svg> : null}
+        {keepAt && p.collection ? <button type="button" className="ws-next tm-area-keep" disabled={p.collection.busy}
+          style={keepPosition}
+          onPointerDown={(event) => event.stopPropagation()} onClick={p.collection.onKeep}>모아 두기</button> : null}
         {p.over}
         {box ? <span className="tm-zoom-box" style={{ left: Math.min(box.x0, box.x1) * p.scale, top: Math.min(box.y0, box.y1) * p.scale,
           width: Math.abs(box.x1 - box.x0) * p.scale, height: Math.abs(box.y1 - box.y0) * p.scale }} /> : null}

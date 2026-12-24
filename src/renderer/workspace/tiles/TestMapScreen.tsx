@@ -7,7 +7,7 @@ import { wordRo } from '../../../shared/korean'
 import type { TileInk, TileWorkspaceEdit } from '../../../shared/tileWorkspace'
 import {
   quarterMapPoint, TEST_MAP_GROW_LABELS, TEST_MAP_MAX, TEST_MAP_MIN, testMapChanged, testMapPixels, testMapLost, testMapRedo, testMapResize, testMapSizeProblem,
-  testMapPiece, testMapPlaces, testMapUndo, testMapUpperCount, testMapUses, type TestMapCells, type TestMapEdge, type TestMapFile, type TestMapGrow, type TestMapView
+  testMapPiece, testMapPlaces, testMapUndo, testMapUpperCount, testMapUses, type TestMapCells, type TestMapEdge, type TestMapFile, type TestMapGrow, type TestMapView, type SavedTestMapArea, type TestMapRect
 } from '../../../shared/tileTestMap'
 import { Icon, IconButton } from '../../common/IconButton'
 import type { WorkspaceCommand, WorkspaceTaskGroup } from '../contract'
@@ -16,11 +16,14 @@ import { ToolGroup, ToolSep } from '../WorkspaceTools'
 import { TestMapCanvas, type TestMapArea, type TestMapTool } from './TestMapCanvas'
 import { PiecePixels } from './PiecePixels'
 import { PieceSheet } from './PieceSheet'
-import { mapSavesOf, resolveInLine, retryInLine, saveInLine } from './mapSaves'
+import { failureWords, untilSaved, mapSavesOf, resolveInLine, retryInLine, saveInLine } from './mapSaves'
 import { reapplyTestMap } from './mapReapply'
 import { SaveRecovery } from './SaveRecovery'
 import { usePixelSaves } from './usePixelSaves'
 import { useUnderlay } from './underlay'
+import { compareSavedAreas, drawSavedArea, loadTilePictures, type AreaPictures } from './savedAreaPictures'
+import { SavedAreaCard } from './SavedTileAreas'
+import { useQuarterSides } from './useQuarterSides'
 import './testMap.css'
 
 type Props = {
@@ -39,14 +42,7 @@ type Props = {
 type Mode = 'paint' | 'place' | 'pixel' | 'recheck'
 const MODE_LABELS: Record<Exclude<Mode, 'recheck'>, string> = { paint: '칠하기', place: '배치', pixel: '픽셀' }
 
-function loadImages(urls: string[]): Promise<HTMLImageElement[]> {
-  return Promise.all(urls.map((url) => new Promise<HTMLImageElement>((resolve, reject) => {
-    const image = new Image()
-    image.onload = () => resolve(image)
-    image.onerror = () => reject(new Error('조각 그림을 열 수 없습니다.'))
-    image.src = url
-  })))
-}
+const NO_AREAS: SavedTestMapArea[] = []
 
 /** Reads of a recheck's state that may fail in a row before it is said unread. */
 const RECHECK_UNREAD_LIMIT = 6
@@ -168,7 +164,12 @@ export function TestMapScreen(p: Props): React.JSX.Element {
   const [zoomArea, setZoomArea] = useState<TestMapArea | null>(kept.get(key)?.area ?? null)
   const [space, setSpace] = useState({ width: 1056, height: 592 })
   const scroll = useRef({ left: kept.get(key)?.left ?? 0, top: kept.get(key)?.top ?? 0 })
-  const [images, setImages] = useState<HTMLImageElement[] | null>(null)
+  const [loaded, setLoaded] = useState<{ key: string; images: HTMLImageElement[] } | null>(null)
+  const [selection, setSelection] = useState<TestMapRect | null>(null)
+  const [areaSaving, setAreaSaving] = useState(false)
+  const [areaError, setAreaError] = useState('')
+  const [areaPictures, setAreaPictures] = useState<AreaPictures[]>([])
+  const captureLine = mapSavesOf<never>('test-area', root, assetId)
   const line = mapSavesOf<TestMapFile>('test', root, assetId)
   const edgeLine = mapSavesOf<TestMapEdge & { stored: boolean }>('edge', root, assetId)
 
@@ -179,7 +180,7 @@ export function TestMapScreen(p: Props): React.JSX.Element {
   useEffect(() => {
     let live = true
     // Saves still on their way (from this screen opened before) land first, then the map is read.
-    Promise.all([line.queue, edgeLine.queue, pixels.line.queue]).then(() => window.aixelStages.readTestMap(p.target)).then((data) => {
+    Promise.all([captureLine.queue.then(() => line.queue), edgeLine.queue, pixels.line.queue]).then(() => window.aixelStages.readTestMap(p.target)).then((data) => {
       if (!live) return
       if (!data) return setError('이 타일셋에는 시험 맵이 없습니다.')
       const edge = edgeLine.failed && edgeLine.latest ? (edgeLine.latest.stored ? edgeLine.latest : null) : data.edge
@@ -197,12 +198,17 @@ export function TestMapScreen(p: Props): React.JSX.Element {
     return () => { live = false }
   }, [root, assetId])
   const pieceUrls = finish?.tiles ? finish.tiles.map((id) => finish.cuts.find((cut) => cut.id === id)?.preview ?? '') : view?.pieces ?? null
+  const pieceKey = pieceUrls?.join('\n')
+  const images = loaded && pieceKey ? loaded.images : null
+  const currentImages = loaded?.key === pieceKey ? images : null
   useEffect(() => {
-    if (!pieceUrls) return setImages(null)
+    if (!pieceUrls || !pieceKey) return
     let live = true
-    void loadImages(pieceUrls).then((loaded) => { if (live) setImages(loaded) }, (cause: Error) => setError(cause.message))
+    void loadTilePictures(pieceUrls).then((images) => {
+      if (live) setLoaded({ key: pieceKey, images })
+    }, (cause: Error) => { if (live) setError(cause.message) })
     return () => { live = false }
-  }, [pieceUrls?.join('\n')])
+  }, [pieceKey])
   const [mode, setMode] = useState<Mode>('paint')
   const [picked, setPicked] = useState<number | null>(null)
   const [pressed, setPressed] = useState<{ x: number; y: number } | null>(null)
@@ -216,7 +222,7 @@ export function TestMapScreen(p: Props): React.JSX.Element {
   useEffect(() => {
     if (!beforeUrls) return
     let live = true
-    void loadImages(beforeUrls).then((loaded) => { if (live) setBefore(loaded) }, () => undefined)
+    void loadTilePictures(beforeUrls).then((loaded) => { if (live) setBefore(loaded) }, () => undefined)
     return () => { live = false }
   }, [beforeUrls])
   const edited: ReadonlySet<number> = new Set(beforeUrls && pieceUrls ? pieceUrls.flatMap((url, i) => url !== beforeUrls[i] ? [i] : []) : [])
@@ -231,7 +237,20 @@ export function TestMapScreen(p: Props): React.JSX.Element {
   const map = view?.map
   const T = view?.tileSize ?? 32
   const quarter = view?.quarter ?? false
-  const size = map ? testMapPixels(map, T, quarter) : null
+  const collecting = mode === 'paint' && tool === 'collect'
+  const floor = useQuarterSides(p.target, quarter && collecting)
+  const sides = collecting && quarter && floor.floorThickness !== undefined ? { thickness: floor.floorThickness, style: floor.value } : undefined
+  const size = map ? testMapPixels(map, T, quarter, sides?.thickness) : null
+  const areas = map?.savedAreas ?? NO_AREAS
+  useEffect(() => { setSelection(null) }, [map?.cells, map?.cols, map?.rows, collecting])
+  useEffect(() => {
+    if (!areas.length) { setAreaPictures([]); return }
+    let live = true
+    void compareSavedAreas({ root, assetId, stageId: TILESET_FINISH_STAGE }, areas, currentImages).then((pictures) => {
+      if (live) setAreaPictures(pictures)
+    }, (cause: unknown) => { if (live) setAreaError(failureWords(cause)) })
+    return () => { live = false }
+  }, [root, assetId, areas, currentImages])
   const { underlay, picker: underPicker } = useUnderlay(p.target, T, !!view?.lower.empty)
   // Saves run one after another on the asset's save line, each from the revision the last one gave back.
   const save = (next: (file: TestMapFile) => TestMapFile | null): void => {
@@ -254,7 +273,40 @@ export function TestMapScreen(p: Props): React.JSX.Element {
     if (!data) throw new Error('이 타일셋에는 시험 맵이 없습니다.')
     return data
   }, reapply ? reapplyTestMap : null, (next, fresh) => setView({ ...fresh, map: next }), send, saveState)
-  const lockedWhy = p.lockedWhy ?? (!map ? '시험 맵을 읽는 중' : null)
+  const lockedWhy = p.lockedWhy ?? (areaSaving ? '자리 그림을 저장하는 중' : !map ? '시험 맵을 읽는 중' : null)
+  const collectWhy = lockedWhy ?? (!currentImages ? '마무리에서 조각을 만든 뒤 모을 수 있습니다.' : null)
+  const keepWhy = collectWhy ?? (floor.loadError || (quarter && !sides ? '쿼터뷰 두께를 읽는 중' : null))
+  const keepArea = (): void => {
+    if (!view || !map || !selection || !currentImages || keepWhy) return
+    const { cols, rows, cells } = map
+    const frozen = { rect: selection, map: { cols, rows, cells }, tileSize: T, quarter, swaps: Object.fromEntries(swaps), ...(sides && { sides }) }
+    const background = !view.lower.empty ? { kind: 'none' as const } : underlay.kind === 'color'
+      ? { kind: 'color' as const, color: view.lower.color } : underlay
+    const id = crypto.randomUUID()
+    const upload = (url: string) => window.aixelStages.putTestMapAreaPng(p.target, url)
+    setAreaError('')
+    setAreaSaving(true)
+    captureLine.queue = untilSaved((async () => {
+      try {
+        const [before, storedUnderlay] = await Promise.all([
+          upload(drawSavedArea(frozen, currentImages, background).canvas.toDataURL()),
+          background.kind === 'material'
+            ? upload(background.tile.toDataURL()).then((picture) => ({ kind: 'material' as const, picture }))
+            : Promise.resolve(background)
+        ])
+        save((file) => {
+          const existing = file.savedAreas ?? NO_AREAS
+          const number = existing.reduce((highest, area) => Math.max(highest, area.number), 0) + 1
+          return testMapChanged(file, file, [...existing, { ...frozen, id, number, before, underlay: storedUnderlay }])
+        })
+        setSelection(null)
+      } catch (cause) {
+        setAreaError(failureWords(cause))
+      } finally {
+        setAreaSaving(false)
+      }
+    })())
+  }
 
   const fitScale = size ? Math.max(0.1, Math.min((space.width - 32) / size.width, (space.height - 32) / size.height)) : 1
   const scale = zoom === 'fit' ? fitScale : zoom === 'area' && zoomArea
@@ -279,6 +331,7 @@ export function TestMapScreen(p: Props): React.JSX.Element {
         if (mode === 'paint' && !lockedWhy) save(event.shiftKey ? testMapRedo : testMapUndo)
         return
       }
+      if (key === 'escape' && collecting) setSelection(null)
       if (meta || event.altKey || mode === 'recheck') return
       if (mode === 'pixel') {
         if (key === 'i') setPxTool('picker')
@@ -293,6 +346,8 @@ export function TestMapScreen(p: Props): React.JSX.Element {
     return () => window.removeEventListener('keydown', onKey)
   })
 
+  const shownAreas = areaPictures.filter(({ area }) => areas.includes(area))
+  const areasChanged = shownAreas.filter(({ changed }) => changed > 0).length
   const upperCount = map ? testMapUpperCount(map) : 0
   const tool_ = (id: TestMapTool, icon: Parameters<typeof IconButton>[0]['icon'], label: string, keyHint: string, paints: boolean) => ({
     id, icon, label, keyHint, pressed: tool === id, disabledWhy: paints ? lockedWhy : null, run: () => setTool(id)
@@ -417,7 +472,9 @@ export function TestMapScreen(p: Props): React.JSX.Element {
     })}
   </span>
   const mapCanvas = (extra: Partial<React.ComponentProps<typeof TestMapCanvas>>) => map && view ? <TestMapCanvas map={map} tileSize={T} quarter={quarter}
-    upperColor={view.upper.color} lowerColor={view.lower.color} lowerEmpty={view.lower.empty} underlay={underlay} edge={view.edge} pieces={images} pictures={pictures && !!images} border={border}
+    upperColor={view.upper.color} lowerColor={view.lower.color} lowerEmpty={view.lower.empty} underlay={underlay} edge={view.edge} pieces={images} pictures={(pictures || collecting) && !!images} border={collecting || border} swaps={collecting ? swaps : undefined}
+    sides={sides} savedMarks={areas.filter(({ map: saved, quarter: projected }) => projected === quarter && saved.cols === map.cols && saved.rows === map.rows && saved.cells === map.cells)}
+    collection={collecting ? { rect: selection, busy: !!keepWhy, onSelect: setSelection, onKeep: keepArea } : undefined}
     grid={gridShown} half={half} scale={scale} tool={tool} brush={brush} ink={ink} editable={!lockedWhy} scroll={scroll.current}
     onScroll={(left, top) => { scroll.current = { left, top }; remember({ left, top }) }}
     onStroke={(next) => { setSwaps(new Map()); save((file) => testMapChanged(file, next)) }}
@@ -487,7 +544,7 @@ export function TestMapScreen(p: Props): React.JSX.Element {
     : picked === null ? '조각 고르기' : mode === 'pixel' ? `조각 ${picked} · ${pixelsFailed ? '저장 못 함 · 다시 시도' : pixels.busy ? '저장하는 중' : pxNote ? '저장 안 됨' : '저장됨'}` : `조각 ${picked} · 맵에서 ${uses[picked]}곳`
   const retry: WorkspaceCommand | null = mode === 'paint' && saveFailed ? { id: 'retry', label: '다시 시도', run: retrySave, disabledWhy: saving ? '저장하는 중' : null }
     : mode === 'pixel' && pixelsFailed ? { id: 'retry', label: '다시 시도', run: () => pixels.save('retry'), disabledWhy: pixels.busy ? '저장하는 중' : null } : null
-  const next: WorkspaceCommand | null = retry ?? (mode === 'paint' ? p.next
+  const next: WorkspaceCommand | null = retry ?? (mode === 'paint' ? (p.next && areaSaving ? { ...p.next, disabledWhy: lockedWhy } : p.next)
     : mode === 'recheck' ? { id: 'finish', label: '마무리로', run: p.onFinishStage, disabledWhy: check?.state === 'running' ? '검사 중' : null }
     : { id: 'recheck', label: '같은 맵으로 다시 검사', run: () => void recheck(), disabledWhy: edited.size ? null : '고친 조각 없음' })
   const pixelTools = [
@@ -531,8 +588,9 @@ export function TestMapScreen(p: Props): React.JSX.Element {
       <IconButton icon="grid" label="게임 칸 선" toggle={gridShown} pressed={gridShown} tip="below"
         disabledWhy={grid && !gridShown ? '이 배율에서는 칸이 촘촘해 숨김 · 1배 이상에서 보임' : null} onClick={() => setGrid(!grid)} />
       <IconButton icon="split" label="조각 격자(반 칸 옮김)" toggle={half} pressed={half} tip="below" onClick={() => setHalf(!half)} />
-      <IconButton icon="image" label="조각 그림 입혀 보기" toggle={pictures && !!images} pressed={pictures && !!images} tip="below"
-        disabledWhy={pieceWhy ?? (mode !== 'paint' ? '배치 · 픽셀에서는 늘 켜짐' : null)} onClick={() => setPictures(!pictures)} />
+      <IconButton icon="image" label="조각 그림 입혀 보기" toggle={(pictures || collecting) && !!images} pressed={(pictures || collecting) && !!images} tip="below"
+        disabledWhy={pieceWhy ?? (mode !== 'paint' || collecting ? '배치 · 픽셀 · 자리 모으기에서는 늘 켜짐' : null)} onClick={() => setPictures(!pictures)} />
+      {collecting ? underPicker : null}
       {mode !== 'pixel' ? <><span className="tm-sep" />
         <select className="ws-btn" aria-label="배율" value={zoom === 'area' ? 'area' : String(zoom)}
           onChange={(event) => { const v = event.target.value; if (v !== 'area') setZoomTo(v === 'fit' ? 'fit' : Number(v) as 1 | 2 | 4) }}>
@@ -541,19 +599,36 @@ export function TestMapScreen(p: Props): React.JSX.Element {
         </select></> : null}
     </div>}
     tools={mode === 'pixel' ? <><ToolGroup tools={pixelTools} /><DesignReferenceButton control={reference} /></> : <>
-      {mode === 'paint' ? <><ToolGroup tools={[tool_('brush', 'brush', '붓', 'B', true), tool_('fill', 'fill', '연결 영역 채우기', 'G', true), tool_('erase', 'eraser', view?.lower.empty ? '지우개 · 빈 곳으로' : '지우개 · 아래 재질로', 'E', true)]} />
+      {mode === 'paint' ? <><ToolGroup tools={[tool_('brush', 'brush', '붓', 'B', true), tool_('fill', 'fill', '연결 영역 채우기', 'G', true), tool_('erase', 'eraser', view?.lower.empty ? '지우개 · 빈 곳으로' : '지우개 · 아래 재질로', 'E', true),
+        { id: 'collect', icon: 'select', label: '자리 모으기', pressed: collecting, disabledWhy: collectWhy, run: () => setTool('collect') }]} />
         <ToolSep /></> : mode === 'place' ? <><ToolGroup tools={[{ id: 'pick', icon: 'cursor', label: '자리 누르기 · 그 조각 고르기', pressed: tool !== 'hand' && tool !== 'zoom', run: () => setTool('brush') }]} /><ToolSep /></> : null}
       <ToolGroup tools={[tool_('hand', 'hand', '손 · 끌어 옮기기', 'H', false), tool_('zoom', 'zoom_in', '확대 · 끌면 그 영역 맞춰 보기', 'Z', false),
         { id: 'fit', icon: 'fit', label: '맞춰 보기', pressed: zoom === 'fit', run: () => setZoomTo('fit') }]} />
     </>}
     right="wide"
-    palette={<>
+    palette={collecting && !saveFailed && !pixelsFailed ? null : <>
       {pixelsFailed && <SaveRecovery reason={pixels.line.waiting.length ? `픽셀 ${pixels.line.waiting.length}건 저장 못 함 · ${pixelsFailed}` : `저장한 픽셀을 읽지 못함 · ${pixelsFailed}`}
         busy={pixels.busy || !!p.lockedWhy} resolve={(reapply) => pixels.save(reapply ? 'reapply' : 'reload')} />}
       {saveFailed && <SaveRecovery reason={saveFailed} busy={saving || !!p.lockedWhy} resolve={resolveSave} />}
       {mode === 'paint' ? paintRight : mode === 'recheck' ? recheckRight : pieceRight}
     </>}
-    canvas={canvas}
+    canvas={collecting || areas.length ? <div className="tm-area-layout">
+      <div className="tm-area-work">{canvas}</div>
+      <section className="tm-area-strip" aria-label="모아 둔 자리">
+        <header className="tm-area-strip-head"><b>모아 둔 자리 {areas.length}곳</b>
+          {areasChanged ? <span>{areasChanged}곳 달라짐</span> : null}
+          {mode === 'paint' ? <button type="button" className="ws-btn" disabled={!!lockedWhy || !map?.undo.length}
+            onClick={() => save(testMapUndo)}>되돌리기</button> : null}
+        </header>
+        <div className="tm-saved-list">
+          {areaError || floor.loadError ? <p role="alert">{areaError || floor.loadError}</p> : null}
+          {!areas.length ? <p>맵에서 비교할 자리를 네모로 둘러 모아 두세요.</p> : null}
+          {shownAreas.map((picture) => <SavedAreaCard key={picture.area.id} picture={picture}
+            onRemove={mode === 'paint' && !lockedWhy ? () => save((file) => testMapChanged(file, file,
+              (file.savedAreas ?? NO_AREAS).filter(({ id }) => id !== picture.area.id))) : undefined} />)}
+        </div>
+      </section>
+    </div> : canvas}
     checks={null}
     undo={mode === 'pixel'
       ? { id: 'undo', label: '되돌리기', disabledWhy: pixelsFailed ?? (finish?.undo ? null : '되돌릴 픽셀 없음'), run: () => pieceHistory('undo') }
@@ -561,7 +636,7 @@ export function TestMapScreen(p: Props): React.JSX.Element {
     redo={mode === 'pixel'
       ? { id: 'redo', label: '다시 하기', disabledWhy: pixelsFailed ?? (finish?.redo ? null : '다시 할 픽셀 없음'), run: () => pieceHistory('redo') }
       : { id: 'redo', label: '다시 하기', key: '⇧⌘Z', disabledWhy: mode !== 'paint' ? '칠하기에서 다시 함' : lockedWhy ?? (map?.redo.length ? null : '다시 할 칠하기 없음'), run: () => save(testMapRedo) }}
-    note={mode === 'paint' ? (saveFailed || error || '끌어 그린 한 번 = 되돌리기 한 번')
+    note={mode === 'paint' ? (saveFailed || areaError || error || (collecting ? '비교할 자리를 끌어 고른 뒤 모아 두세요.' : '끌어 그린 한 번 = 되돌리기 한 번'))
       : mode === 'pixel' ? (pixelsFailed || pxNote || `조각 ${picked ?? ''}을 고치면 맵의 ${places.length}곳이 함께 바뀜`)
       : mode === 'recheck' ? `고친 조각 ${edited.size} · 바뀐 자리 ${editedPlaces.length}곳 · 파란 테두리`
       : swapAt ? '오른쪽 16장에서 이 자리에 놓아 볼 조각을 고름 · 시험 전용'

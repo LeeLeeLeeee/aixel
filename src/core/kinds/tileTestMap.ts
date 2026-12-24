@@ -5,7 +5,7 @@
 import { join } from 'node:path'
 import { TILESET_FINISH_STAGE, type TilesetSettings } from '../../shared/tileKinds'
 import {
-  emptyTestMap, hasTestMap, testMapFileProblem, type TestMapEdge, type TestMapFile, type TestMapSide, type TestMapUnderlayMaterial, type TestMapView
+  emptyTestMap, hasTestMap, isTestMapAreaPng, STALE_TEST_MAP_AREAS, testMapFileProblem, type TestMapAreaPng, type TestMapAreaReview, type TestMapEdge, type TestMapFile, type TestMapSide, type TestMapUnderlayMaterial, type TestMapView
 } from '../../shared/tileTestMap'
 import { EDGE_SHAPE_FILE, edgeFileProblem, edgeHasSidePaint, withEdgeSideDefaults, type TileEdgeFile } from '../../shared/tileEdgeShape'
 import { withStageLock } from '../stageLock'
@@ -17,7 +17,7 @@ import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { listAssetIds, openLibrary } from '../library'
 import type { PixelDocument } from '../methods/pixel/document'
 import { decodePng, encodePng, type Rgba } from '../png'
-import { StageStore } from '../stage'
+import { documentHash, StageStore } from '../stage'
 import { assetOutput, choiceRef, readAssetInputs, readAssetInputVersion } from '../stages/assetInputs'
 import { exportStageOf, readTileRequest } from '../stages/kinds'
 import { pngUrl } from '../stages/pictures'
@@ -89,12 +89,16 @@ export async function sideOf(asset: AssetHandle, side: 'upper' | 'lower', words:
 }
 
 /** The 16 pieces of the tileset's 마무리: the draft when there is one, else the newest version. */
-async function piecesOf(asset: AssetHandle): Promise<{ pieces: string[]; from: string } | null> {
+async function piecesOf(asset: AssetHandle): Promise<{ pieces: string[]; from: string; draftHash: string | null } | null> {
   const store = new StageStore<PixelDocument>(asset, TILESET_FINISH_STAGE)
   let doc: PixelDocument | null = null
   let from = ''
-  if (await store.hasDraft()) {
-    doc = (await store.readDraft()).document
+  const draft = await store.readDraft().catch(async (cause: unknown) => {
+    if (await store.hasDraft()) throw cause
+    return null
+  })
+  if (draft) {
+    doc = draft.document
     from = '마무리 작업본'
   } else {
     const latest = await store.latestVersion()
@@ -106,7 +110,7 @@ async function piecesOf(asset: AssetHandle): Promise<{ pieces: string[]; from: s
   if (doc?.finish?.kind !== 'tileset' || doc.finish.tiles.length !== 16) return null
   const finish = doc.finish
   const pieces = await Promise.all(finish.tiles.map(async (id) => pngUrl(encodePng(decodePng(await framePng(asset, doc, id))))))
-  return { pieces, from }
+  return { pieces, from, draftHash: draft ? documentHash(draft.document) : null }
 }
 
 /** W83 E1fix: the saved 경계 모양, so 맵 칠하기 draws the same map as 경계 모양; a file that cannot be read = none. */
@@ -134,6 +138,38 @@ export async function readTestMap(root: string, assetId: string): Promise<TestMa
     edgeOf(asset, tileset, request.defaults.palette ?? [])
   ])
   return { map, tileSize: tileset.tileSize, quarter: tileset.view === 'quarter', upper, lower, pieces: pieces?.pieces ?? null, piecesFrom: pieces?.from ?? null, edge }
+}
+
+export async function readTestMapAreaReview(root: string, assetId: string): Promise<TestMapAreaReview | null> {
+  const asset = await openAsset(await openLibrary(root), assetId)
+  const request = await readTileRequest(asset)
+  if (request?.settings.kind !== 'tileset' || !hasTestMap(request.settings.tileset)) return null
+  const { revision, savedAreas: areas = [] } = await readTestMapFile(asset)
+  const current = areas.length ? await piecesOf(asset) : null
+  return { revision, areas, draftHash: current?.draftHash ?? null, pieces: current?.pieces ?? null }
+}
+
+/** Keep the map revision checked by the window until the finish draft is committed. */
+export function withTestMapRevision<T>(asset: AssetHandle, revision: number, work: () => Promise<T>): Promise<T> {
+  return inTurn(mapPath(asset), async () => {
+    if ((await readTestMapFile(asset)).revision !== revision) throw new Error(STALE_TEST_MAP_AREAS)
+    return work()
+  })
+}
+
+export async function putTestMapAreaPng(root: string, assetId: string, url: string): Promise<TestMapAreaPng> {
+  const asset = await openAsset(await openLibrary(root), assetId)
+  await tilesetOf(asset)
+  const prefix = 'data:image/png;base64,'
+  if (typeof url !== 'string' || !url.startsWith(prefix) || url.length > 32_000_000) throw new Error('자리 그림을 저장할 수 없습니다.')
+  const ref = await asset.blobs.put(Buffer.from(url.slice(prefix.length), 'base64'), 'png')
+  return { hash: ref.hash, ext: 'png' }
+}
+
+export async function readTestMapAreaPngs(root: string, assetId: string, refs: TestMapAreaPng[]): Promise<Record<string, string>> {
+  const asset = await openAsset(await openLibrary(root), assetId)
+  if (!Array.isArray(refs) || !refs.every(isTestMapAreaPng)) throw new Error('자리 그림을 읽을 수 없습니다.')
+  return Object.fromEntries(await Promise.all(refs.map(async (ref) => [ref.hash, pngUrl(await asset.blobs.get(ref))])))
 }
 
 /** Saves `next` when the file on disk is still at `next.revision`; the saved file is one revision on. */

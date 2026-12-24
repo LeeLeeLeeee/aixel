@@ -25,8 +25,19 @@ function changedKeys<T extends object>(base: T, mine: T, fresh: T): T {
 }
 
 export function reapplyTestMap(base: TestMapFile, mine: TestMapFile, fresh: TestMapFile): TestMapFile {
+  const baseIds = new Set(base.savedAreas?.map(({ id }) => id))
+  const mineIds = new Set(mine.savedAreas?.map(({ id }) => id))
+  const areas = (fresh.savedAreas ?? []).filter(({ id }) => !baseIds.has(id) || mineIds.has(id))
+  const occupied = new Set(areas.map(({ number }) => number))
+  for (const area of mine.savedAreas ?? []) {
+    if (baseIds.has(area.id) || areas.some(({ id }) => id === area.id)) continue
+    const number = occupied.has(area.number) ? Math.max(...occupied) + 1 : area.number
+    occupied.add(number)
+    areas.push({ ...area, number })
+  }
+  if (base.cols === mine.cols && base.rows === mine.rows && base.cells === mine.cells) return testMapChanged(fresh, fresh, areas)
   checkGrid(base, mine, fresh)
-  return testMapChanged(fresh, { cols: fresh.cols, rows: fresh.rows, cells: changedCells(base.cells, mine.cells, fresh.cells) })
+  return testMapChanged(fresh, { cols: fresh.cols, rows: fresh.rows, cells: changedCells(base.cells, mine.cells, fresh.cells) }, areas)
 }
 
 export function reapplyBaseMap(base: BaseMapFile, mine: BaseMapFile, fresh: BaseMapFile): BaseMapFile {

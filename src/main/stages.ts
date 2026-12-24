@@ -6,12 +6,12 @@ import { captureError, handleErrorIpc } from './errorJournal'
 import { getSettings, getStageRunOptions, registerSettingsIpc } from './stageSettings'
 import { readPendingTiles, savePendingTiles } from '../core/stages/pendingTiles'
 import { editTileWorkspace, readTileWorkspace } from '../core/stages/tileWorkspace'
-import { readTestMap, saveTestMap, testMapUnderlays } from '../core/kinds/tileTestMap'
+import { putTestMapAreaPng, readTestMap, readTestMapAreaPngs, readTestMapAreaReview, saveTestMap, testMapUnderlays } from '../core/kinds/tileTestMap'
 import { readEdgeShape, removeEdgeShape, saveEdgeShape } from '../core/kinds/tileEdgeShape'
 import { acceptEdgeResult, askEdge, checkEdgeResult, dropEdgeResult, fixEdgeResult, readEdgeAsk, readEdgeReceived, restoreEdgeResult, saveEdgePrep, takeAppShape } from '../core/stages/edgePieces'
 import type { EdgeFix } from '../shared/tileEdgeAsk'
 import type { TileEdgeFile } from '../shared/tileEdgeShape'
-import type { TestMapFile } from '../shared/tileTestMap'
+import type { TestMapAreaPng, TestMapFile } from '../shared/tileTestMap'
 import { importBaseDeco, readBaseMap, saveBaseMap } from '../core/kinds/tileBaseMap'
 import type { BaseMapFile } from '../shared/tileBaseMap'
 import type { PendingTileEdits, TileWorkspaceEdit } from '../shared/tileWorkspace'
@@ -256,12 +256,12 @@ function layerPictureGuard(target: StageTarget, revision: string) {
   }
 }
 
-async function confirm(target: StageTarget, hash: string, note?: ConfirmNote | null, pixelization?: KindDesignTake): Promise<StageResult> {
+async function confirm(target: StageTarget, hash: string, note?: ConfirmNote | null, pixelization?: KindDesignTake, testMapRevision?: number): Promise<StageResult> {
   let message: string | null = null
   return act(target, async () => {
     const active = runs?.active(target)
     if (active) throw new Error('이 단계의 실행 결과를 처리한 뒤 확정해 주세요.')
-    const stage = await confirmStage(target, hash, note, pixelization)
+    const stage = await confirmStage(target, hash, note, pixelization, testMapRevision)
     if (stage.def.kindPanel === 'material') {
       for (const entry of watchers.values()) if (entry.tileset && entry.root === resolve(target.root)) entry.schedule()
     }
@@ -580,7 +580,7 @@ export function registerStageIpc(): void {
   handleErrorIpc(STAGE_IPC.pickCandidate, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, candidateId: string) =>
     act(target, () => pickCandidate(target, candidateId))
   )
-  handleErrorIpc(STAGE_IPC.confirm, '확정', 'ipc-rejected', (_event, target: StageTarget, hash: string, note?: ConfirmNote | null, pixelization?: KindDesignTake) => confirm(target, hash, note, pixelization))
+  handleErrorIpc(STAGE_IPC.confirm, '확정', 'ipc-rejected', (_event, target: StageTarget, hash: string, note?: ConfirmNote | null, pixelization?: KindDesignTake, testMapRevision?: number) => confirm(target, hash, note, pixelization, testMapRevision))
   handleErrorIpc(STAGE_IPC.skipClean, '확정', 'ipc-rejected', (_event, target: StageTarget) => skipCleanStage(target))
   handleErrorIpc(STAGE_IPC.addTileVariant, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, side: 'upper' | 'lower', hash: string) =>
     act(target, () => changeTileVariant(target, side, hash))
@@ -615,6 +615,9 @@ export function registerStageIpc(): void {
     return response === 1
   })
   ipcMain.handle(STAGE_IPC.readTestMap, (_event, target: StageTarget) => readTestMap(target.root, target.assetId))
+  ipcMain.handle(STAGE_IPC.readTestMapAreaReview, (_event, target: StageTarget) => readTestMapAreaReview(target.root, target.assetId))
+  ipcMain.handle(STAGE_IPC.putTestMapAreaPng, (_event, target: StageTarget, url: string) => putTestMapAreaPng(target.root, target.assetId, url))
+  ipcMain.handle(STAGE_IPC.readTestMapAreaPngs, (_event, target: StageTarget, refs: TestMapAreaPng[]) => readTestMapAreaPngs(target.root, target.assetId, refs))
   handleErrorIpc(STAGE_IPC.saveTestMap, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, map: TestMapFile, base: TestMapFile) =>
     reply(async () => ({ map: await saveTestMap(target.root, target.assetId, map, base) })))
   ipcMain.handle(STAGE_IPC.listTestMapUnderlays, (_event, target: StageTarget) => testMapUnderlays(target.root, target.assetId))
