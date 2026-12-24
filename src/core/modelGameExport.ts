@@ -1,3 +1,4 @@
+import { opaqueBox } from '../shared/mannequinHandles'
 import { modelSendNoBase, modelSendRedraw } from '../shared/motionPose'
 import { poseStrides } from '../shared/poseStride'
 import type { AssetHandle } from './asset'
@@ -41,9 +42,18 @@ export async function modelGameMotions(asset: AssetHandle, send: ModelPoseSend, 
     const moved = movedPose(fitted, wide)
     const clipped = cutsOutside(moved, frames, canvas).flatMap((cut, i) => cut ? [i + 1] : [])
     if (clipped.length) throw new Error(`${name}: 캔버스 밖으로 나가는 컷이 있습니다 (${clipped.join(', ')}).`)
-    const pictures = await drawPoses(moved, frames, canvas, 1)
-    const sheet = blankImage(canvas.width * pictures.length, height)
-    pictures.forEach((picture, i) => paste(sheet, picture, canvas.width * i, 0, undefined, true))
+    const supportRows: number[] | undefined = moved.fit.view.elevation ? [] : undefined
+    const pictures = await drawPoses(moved, frames, canvas, 1, supportRows)
+    const offsets = pictures.map((picture, i) => {
+      const y = pose.floor - (supportRows?.[i] ?? pose.floor)
+      const box = y ? opaqueBox(picture) : null
+      if (box && box.top + y < 0) throw new Error(`${name}: 캔버스 밖으로 나가는 컷이 있습니다 (${i + 1}).`)
+      return { y, bottom: box ? box.bottom + y + 1 : height }
+    })
+    // Lowering a support foot can put another part below the floor. Leave room for it in the sheet.
+    const frameHeight = Math.max(height, ...offsets.map(({ bottom }) => bottom))
+    const sheet = blankImage(canvas.width * pictures.length, frameHeight)
+    pictures.forEach((picture, i) => paste(sheet, picture, canvas.width * i, offsets[i].y, undefined, true))
     const strides = poseStrides(doc, fitted.fit)
     entries.push({
       name,
@@ -52,7 +62,7 @@ export async function modelGameMotions(asset: AssetHandle, send: ModelPoseSend, 
         cutIds: doc.cuts.map(({ id }) => id)
       },
       layout: {
-        frameWidth: canvas.width, frameHeight: height, frameCount: doc.cuts.length,
+        frameWidth: canvas.width, frameHeight, frameCount: doc.cuts.length,
         durations: doc.cuts.map(({ ms }) => ms), loop: doc.loop, directionGroundY: pose.floor,
         pictureSource: 'model',
         ...(strides && { strides }),

@@ -381,14 +381,14 @@ export function sheetZoom(canvas: { width: number; height: number }, { columns, 
   return Math.max(2, Math.min(SHEET_ZOOM, fits))
 }
 
-/** One picture per cut, `zoom` dots a cell. */
-export async function drawPoses(pose: PlanPose, frames: PosedFrame[], canvas: { width: number; height: number }, zoom = SHEET_ZOOM): Promise<Rgba[]> {
+/** One picture per cut, `zoom` dots a cell. Game export can also collect the lowest rasterized support row. */
+export async function drawPoses(pose: PlanPose, frames: PosedFrame[], canvas: { width: number; height: number }, zoom = SHEET_ZOOM, supportRows?: number[]): Promise<Rgba[]> {
   const dot = zoom === 1 ? 1 : 2
   const cast = zoom / dot
   const place = posePlacer(pose, frames, canvas)
   const width = canvas.width * cast
   const height = canvas.height * cast
-  const draw = ({ model }: PosedFrame, cut: number): Rgba => {
+  const draw = ({ model, support }: PosedFrame, cut: number): Rgba => {
     const limbs = limbsOf(model.template)
     const far = farLimbs(pose.fit, model)
     const own = new Set([...limbs.values()].flatMap(({ parts }) => parts))
@@ -398,6 +398,16 @@ export async function drawPoses(pose: PlanPose, frames: PosedFrame[], canvas: { 
     ]
     const owner = new Uint8Array(width * height)
     const nearest = new Float64Array(width * height).fill(Infinity)
+    if (supportRows && support.length) {
+      // Measure each contacting part on its own so another part cannot hide its sole.
+      const sole = Math.max(...support.map((part) => {
+        const fit = zoomed(place(cut, part), cast)
+        const { cells } = partMask(fit, only(model, [part]), width, height)
+        const last = cells.findLastIndex(Boolean)
+        return Math.floor(last / width)
+      }))
+      if (sole >= 0) supportRows[cut] = (sole + 1) * dot - 1
+    }
     groups.forEach(({ parts }, g) => {
       const fit = zoomed(place(cut, parts[0]), cast)
       const alone = only(model, parts)
