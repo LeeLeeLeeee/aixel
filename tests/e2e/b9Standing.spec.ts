@@ -9,6 +9,7 @@ import { readCharacterTasks } from '../../src/core/stages/characterTasks'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { confirmPoseTask, preparePose } from '../../src/core/stages/poseTaskWork'
 import { EDITOR_IPC } from '../../src/shared/api'
+import { CHARACTER_TASK_IPC } from '../../src/shared/characterTasks'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { StageStore } from '../../src/core/stage'
 import { readCharacterSpec, writeCharacterSpec } from '../../src/core/stages/character'
@@ -50,8 +51,16 @@ for (const { camera, base } of [
           await page.getByText('틀 ▾', { exact: true }).click()
           await expect(cuts).toHaveValue('4')
           await page.getByText('틀 ▾', { exact: true }).click()
-          await page.locator('.ws-map [data-tab=touch]').click()
-          await expect(next).toHaveText('서 있기 만들기')
+          const prepare = await pauseIpc(app, CHARACTER_TASK_IPC.pixelAction, { before: true })
+          try {
+            const touch = page.locator('.ws-map [data-tab=touch]')
+            await touch.click()
+            await prepare.wait()
+            await expect(touch).toHaveAttribute('aria-current', 'step')
+            await expect(next).toHaveText('서 있기 만들기')
+          } finally {
+            await prepare.resume()
+          }
           const restore = await pauseIpc(app, EDITOR_IPC.open, { all: true })
           try {
             await next.click()
@@ -119,12 +128,9 @@ for (const { camera, base } of [
           await pose.getByRole('button', { name: '값으로 다시 만들기' }).click()
           await expect(cutRows).toHaveCount(1)
 
-          const timer = await pose.getByRole('button', { name: '1번 시간 끌기' }).boundingBox()
-          expect(timer).not.toBeNull()
-          await page.mouse.move(timer!.x + timer!.width / 2, timer!.y + timer!.height / 2)
-          await page.mouse.down()
-          await page.mouse.move(timer!.x + timer!.width / 2 + 20, timer!.y + timer!.height / 2)
-          await page.mouse.up()
+          const timer = pose.getByRole('button', { name: '1번 시간 끌기' })
+          await expect(timer).toBeEnabled()
+          await timer.dragTo(timer, { sourcePosition: { x: 10, y: 12 }, targetPosition: { x: 30, y: 12 } })
           await expect(cutRows.first()).toContainText('잠금')
           await back.click()
           await showCuts()
