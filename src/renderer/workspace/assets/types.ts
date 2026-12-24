@@ -5,6 +5,7 @@ import type { CharacterTasksView, PoseTaskView } from '../../../shared/character
 import type { ComponentProps, ReactNode } from 'react'
 import type { WorkspaceCheck, WorkspaceCommand, WorkspaceCrumbMenu, CharacterNavigation } from '../contract'
 import type { TimelineRow } from '../timeline/types'
+import type { StrideWork } from '../stride/useStrideWork'
 
 /** Where the editor's canvas stands, for a picture drawn over it (a run's candidate on its cut). */
 export interface CanvasAt {
@@ -100,6 +101,8 @@ export interface CharacterSlots extends CharacterNavigation {
   openChecks?: number
   /** Drawn over the picture (a run's candidate on its cut). */
   overlay?: (at: CanvasAt) => ReactNode
+  /** W201 발 맞추기 of a walk: 「바닥 눈금」 on the canvas. */
+  stride?: StrideWork | null
   /** The timeline's rows as the motion shows them (구간 above, the cut pictures, 몸 틀 below). */
   timelineRows?: (rows: TimelineRow[], frames: { id: string; tags: string[] }[]) => TimelineRow[]
   /** A row the editor does not own was shown or hidden (몸 틀). */

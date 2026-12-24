@@ -24,6 +24,7 @@ import { levelShare, OUTSIDE, planPose } from '../../src/core/stages/poseMotion'
 import { cutsOutside } from '../../src/core/stages/poseSheet'
 import { confirmMotion, drawnReference, listMotions, motionStageId, openMotion, readMotion, recordMotionReview, settingsPath } from '../../src/core/stages/motions'
 import { exportStageOf, stageGraph } from '../../src/core/stages/kinds'
+import { saveStrides } from '../../src/core/stages/strides'
 import { savePlannedCuts, readPlanRules } from '../../src/core/stages/plannedMotion'
 import type { HeldArm } from '../../src/shared/heldArm'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
@@ -271,6 +272,36 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     await writeJsonAtomic(settingsPath(stage), { ...settings, strides: { documentHash: 'other', cuts } } as never)
     expect(await sent()).toEqual(first)
     await writeJsonAtomic(settingsPath(stage), settings as never)
+  }, 60_000)
+
+  it('W201: 화면에서 맞춘 거리는 되돌리기 한 걸음이고, 그림이 바뀌면 다시 확인받는다', async () => {
+    const stage = await stageOf('걷기')
+    const target = { root: lib.root, assetId, stageId: stage.stageId }
+    const read = (await openMotion(target)).strides!
+    expect(read).toMatchObject({ own: false, source: 'model', forward: 0 })
+    expect(read.strides).toHaveLength(6)
+    const cuts = Object.fromEntries(read.frameIds.map((id, i) => [id, i + 5]))
+
+    await expect(saveStrides(target, 'other', cuts)).rejects.toThrow('그림이 바뀌었습니다')
+    await expect(saveStrides(target, read.documentHash, { ...cuts, [read.frameIds[0]]: 0 })).rejects.toThrow('1~1000px')
+    await expect(saveStrides(target, read.documentHash, {})).rejects.toThrow('1~1000px')
+    await saveStrides(target, read.documentHash, cuts)
+    expect((await openMotion(target)).strides).toMatchObject({ own: true, strides: [5, 6, 7, 8, 9, 10], documentHash: read.documentHash })
+    await stage.undo()
+    expect((await openMotion(target)).strides).toEqual(read)
+    await stage.redo()
+    expect((await openMotion(target)).strides).toMatchObject({ own: true })
+    await saveStrides(target, read.documentHash, null)
+    expect((await openMotion(target)).strides).toEqual(read)
+
+    // Another picture since: the values wait for the person's word.
+    const settings = await readMotion(stage)
+    await writeJsonAtomic(settingsPath(stage), { ...settings, strides: { documentHash: 'other', cuts } } as never)
+    expect((await openMotion(target)).strides).toMatchObject({ own: false, strides: read.strides, earlier: [5, 6, 7, 8, 9, 10] })
+    await saveStrides(target, read.documentHash, cuts)
+    expect((await openMotion(target)).strides).toMatchObject({ own: true, strides: [5, 6, 7, 8, 9, 10] })
+    await writeJsonAtomic(settingsPath(stage), settings as never)
+    expect((await openMotion({ ...target, stageId: (await stageOf('공격')).stageId })).strides).toBeUndefined()
   }, 60_000)
 
   it('확정한 부위에 무기가 있으면 무기 끝도 아래팔을 따라 돌려 보낸다', async () => {

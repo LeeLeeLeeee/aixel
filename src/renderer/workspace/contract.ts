@@ -80,6 +80,8 @@ export interface CharacterNavigation {
     history?: RunView[]
     keyboardTarget: { current: string | null }
     recommendation?: { label: string; reason: string }
+    /** Said right before the next action (함께 보낼 거리). */
+    along?: React.ReactNode
     secondary?: [] | [WorkspaceCommand] | [WorkspaceCommand, WorkspaceCommand]
   }
 }

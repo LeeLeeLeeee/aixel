@@ -10,6 +10,7 @@ import { EditorSession } from './editorService'
 import { editorError } from './editorErrors'
 import { rigBuilderFor, rigTurnerFor } from './rigBuilder'
 import { applyLayerPaint, LayerPaintConflict, openLayerPaint } from '../core/stages/layerPaint'
+import { STRIDE_EDIT } from '../core/stages/strides'
 import { isLayerPaintStage, type LayerPaintPart } from '../shared/layered/paint'
 import type { StageTarget } from '../shared/stages'
 
@@ -98,7 +99,7 @@ async function session(sender: WebContents, target: EditorTarget): Promise<Edito
     if (!view || !isCurrent()) return
     const change: EditorChanged = {
       target: { root: next.root, assetId: next.asset.meta.assetId, stageId: next.stage.stageId },
-      result: { ok: true, view, message: '다른 창(AI나 명령)이 작업본을 고쳐서 새로 읽었습니다' }
+      result: { ok: true, view, message: view.history[0]?.reason === STRIDE_EDIT ? '발 맞추기를 저장했습니다' : '다른 창(AI나 명령)이 작업본을 고쳐서 새로 읽었습니다' }
     }
     sender.send(EDITOR_IPC.changed, change)
   })
