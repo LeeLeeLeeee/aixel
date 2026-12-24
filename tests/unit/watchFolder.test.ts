@@ -7,7 +7,7 @@ import { watchFolder } from '../../src/main/watchFolder'
 import { tempDir } from './helpers'
 
 // W202: macOS lost the signal. This fs.watch gives only the ones a test sends.
-const { signal, h } = vi.hoisted(() => ({ signal: { send: (_event: string, _file: string): void => undefined }, h: { afterRead: null as (() => void) | null } }))
+const { signal, h } = vi.hoisted(() => ({ signal: { send: (_event: string, _file: string): void => undefined }, h: { afterRead: null as (() => void) | null, opened: 0, closed: 0 } }))
 vi.mock('node:fs/promises', async (importOriginal) => {
   const original = await importOriginal<typeof import('node:fs/promises')>()
   return { ...original, stat: async (path: string) => {
@@ -22,7 +22,8 @@ vi.mock('node:fs', async (importOriginal) => ({
   ...await importOriginal<typeof import('node:fs')>(),
   watch: (_dir: string, _options: object, listener: typeof signal.send) => {
     signal.send = listener
-    return Object.assign(new EventEmitter(), { close: () => undefined })
+    h.opened++
+    return Object.assign(new EventEmitter(), { close: () => { h.closed++ } })
   }
 }))
 
@@ -95,4 +96,22 @@ it('신호로 알린 변경은 다시 알리지 않고, 닫으면 더 보지 않
   expect(vi.getTimerCount()).toBe(0)
   await put('stages/01-design/draft.json', '{"a":22}')
   expect(await next()).toEqual([])
+})
+
+it('이미 보고 있는 폴더 안을 열고 닫을 때는 감시를 새로 켜거나 끄지 않는다', async () => {
+  const { opened, closed } = h
+  const inner: string[] = []
+  const inside = watchFolder(join(dir, 'stages/01-design'), '', (path) => inner.push(path), () => undefined)
+  expect(h.opened).toBe(opened)
+  await put('stages/01-design/draft.json', '{"a":1}')
+  signal.send('change', 'stages/01-design/draft.json')
+  signal.send('change', 'stages/01-design-old/draft.json')
+  expect(inner).toEqual(['draft.json'])
+  watcher.close()
+  await put('stages/01-design/draft.json', '{"a":22}')
+  signal.send('change', 'stages/01-design/draft.json')
+  expect(inner).toEqual(['draft.json', 'draft.json'])
+  expect(h.closed).toBe(closed)
+  inside.close()
+  expect(h.closed).toBe(closed + 1)
 })

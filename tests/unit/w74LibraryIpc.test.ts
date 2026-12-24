@@ -147,9 +147,10 @@ it('라이브러리를 바꾸면 같은 ID가 있어도 이전 감시와 늦게 
   const other = Object.assign(new EventEmitter(), { isDestroyed: () => false, send: vi.fn() })
   const watcher: FSWatcher = Object.assign(new EventEmitter(), { close: vi.fn(), ref: vi.fn(), unref: vi.fn() })
   try {
+    // The windows, the profiles and the assets of one library share one watcher.
+    vi.mocked(watch).mockReturnValueOnce(watcher)
     invoke(STAGE_SETUP_IPC.watchProfiles, { sender }, root)
     invoke(STAGE_SETUP_IPC.watchProfiles, { sender: other }, root)
-    vi.mocked(watch).mockReturnValueOnce(watcher)
     await expect(invoke(STAGE_IPC.list, { sender }, first)).resolves.toMatchObject({ ok: true })
     await invoke(STAGE_IPC.list, { sender: other }, first)
     const late = invoke(STAGE_IPC.list, { sender }, first)
