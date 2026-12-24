@@ -64,6 +64,26 @@ async function drag(page: Page, name: string, dx: number, dy: number): Promise<v
   await page.mouse.up()
 }
 
+async function holdUiEditReply(app: ElectronApplication): Promise<() => Promise<void>> {
+  const release = 'test:release-ui-edit'
+  await app.evaluate(({ ipcMain }, { editUi, release }) => {
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => unknown> })._invokeHandlers
+    const save = handlers.get(editUi)!
+    const reply = new Promise<void>(resolve => ipcMain.once(release, () => {
+      ipcMain.removeHandler(editUi)
+      ipcMain.handle(editUi, save)
+      resolve()
+    }))
+    ipcMain.removeHandler(editUi)
+    ipcMain.handle(editUi, async (...args) => {
+      const result = await save(...args)
+      await reply
+      return result
+    })
+  }, { editUi: STAGE_IPC.editUi, release })
+  return () => app.evaluate(({ ipcMain }, channel) => { ipcMain.emit(channel) }, release)
+}
+
 test('UI 한 벌을 AI 없이 만들어 써 보고, 고치고, AI 그림을 받고, 확정해 보낸다', async () => {
   const temp = await mkdtemp(join(tmpdir(), 'aixel-w209-'))
   try {
@@ -168,7 +188,7 @@ test('UI 한 벌을 AI 없이 만들어 써 보고, 고치고, AI 그림을 받�
   }
 })
 
-test('모서리 저장 답을 받기 전에 누른 되돌리기가 마지막 편집을 되돌린다', async () => {
+test('모서리 저장 답을 받기 전에 두 번 누른 되돌리기가 두 편집을 되돌린다', async () => {
   const temp = await mkdtemp(join(tmpdir(), 'aixel-w211-undo-'))
   try {
     const { app, page, lib } = await start(temp)
@@ -186,34 +206,20 @@ test('모서리 저장 답을 받기 전에 누른 되돌리기가 마지막 편
       const left = async () => (await saved(asset)).parts.window!.slice[0]
       await drag(page, '왼쪽 모서리 선', zoom, 0)
       await expect(undo).toBeEnabled()
-      expect(await left()).toBe(first.slice[0] + 1)
+      await expect.poll(left).toBe(first.slice[0] + 1)
+      await expect(page.getByRole('button', { name: '판으로 확정', exact: true })).toBeEnabled()
 
-      const release = 'test:release-ui-edit'
-      await app.evaluate(({ ipcMain }, { editUi, release }) => {
-        const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => unknown> })._invokeHandlers
-        const save = handlers.get(editUi)!
-        const reply = new Promise<void>(resolve => ipcMain.once(release, () => {
-          ipcMain.removeHandler(editUi)
-          ipcMain.handle(editUi, save)
-          resolve()
-        }))
-        ipcMain.removeHandler(editUi)
-        ipcMain.handle(editUi, async (...args) => {
-          const result = await save(...args)
-          await reply
-          return result
-        })
-      }, { editUi: STAGE_IPC.editUi, release })
+      const release = await holdUiEditReply(app)
       try {
         await drag(page, '왼쪽 모서리 선', zoom, 0)
         await expect.poll(left).toBe(first.slice[0] + 2)
-        await expect(undo).toBeDisabled()
+        await page.keyboard.press('Meta+z')
         await page.keyboard.press('Meta+z')
         expect(await left()).toBe(first.slice[0] + 2)
       } finally {
-        await app.evaluate(({ ipcMain }, channel) => { ipcMain.emit(channel) }, release)
+        await release()
       }
-      await expect.poll(left).toBe(first.slice[0] + 1)
+      await expect.poll(left).toBe(first.slice[0])
       await expect(page.getByRole('button', { name: '다시 하기', exact: true })).toBeEnabled()
     } finally {
       await app.close()
@@ -252,22 +258,40 @@ test('막대와 단추를 그림 위에서 고치고, 빈 판을 더하고, AI�
       await drag(page, '왼쪽 채움 자리 선', zoom, 0)
       await expect.poll(async () => (await saved(asset)).parts.bar!.inset[0]).toBe(inset[0] + 1)
       await shot(page, '10-inset')
-      await page.getByRole('button', { name: '왼쪽 채움 자리 선' }).focus()
-      await page.keyboard.press('ArrowLeft')
-      await expect.poll(async () => (await saved(asset)).parts.bar!.inset[0]).toBe(inset[0])
-
-      // 단추: 세 그림의 크기가 함께 바뀐다
-      await part('단추').getByRole('button', { name: /단추/ }).first().click()
-      await button('누름').click()
+      await expect(button('판으로 확정')).toBeEnabled()
+      const release = await holdUiEditReply(app)
       const size = first.parts.button!.normal
-      const sheet = (await page.locator('.ui-sheet').boundingBox())!
-      await drag(page, '그림 크기', sheet.width / size.width * 2, 0)
-      await expect.poll(async () => { const { normal, hover, pressed } = (await saved(asset)).parts.button!; return [normal.width, hover.width, pressed.width] }).toEqual(Array(3).fill(size.width + 2))
-      await expect(page.locator('.ui-used[data-part="button"]')).toHaveAttribute('data-state', 'pressed')
-      await shot(page, '11-button')
+      try {
+        await page.getByRole('button', { name: '왼쪽 채움 자리 선' }).focus()
+        await page.keyboard.press('ArrowLeft')
+        await expect.poll(async () => (await saved(asset)).parts.bar!.inset[0]).toBe(inset[0])
+
+        // 앞 저장의 답을 받기 전에도 세 그림의 크기가 함께 바뀐다.
+        await part('단추').getByRole('button', { name: /단추/ }).first().click()
+        await button('누름').click()
+        const sheet = (await page.locator('.ui-sheet').boundingBox())!
+        await drag(page, '그림 크기', sheet.width / size.width * 2, 0)
+        const handle = button('그림 크기')
+        await expect(handle).toHaveAttribute('title', new RegExp(` · ${size.width + 2}×`))
+        await handle.press('ArrowRight')
+        await expect(handle).toHaveAttribute('title', new RegExp(` · ${size.width + 3}×`))
+        await expect(page.locator('.ui-used[data-part="button"]')).toHaveAttribute('data-state', 'pressed')
+        await shot(page, '11-button')
+        const zoom = (await page.locator('.ui-sheet').boundingBox())!.width / (size.width + 3)
+        await button('지우개').click()
+        await page.locator('.ui-sheet .ui-paint').click({ position: { x: zoom * 8.5, y: zoom * 5.5 } })
+        await part('창').getByRole('button', { name: '빈 판' }).click()
+      } finally {
+        await release()
+      }
+      await expect.poll(async () => { const { normal, hover, pressed } = (await saved(asset)).parts.button!; return [normal.width, hover.width, pressed.width] }).toEqual(Array(3).fill(size.width + 3))
+      expect(unpackPicture(first.parts.button!.pressed).cells[5 * size.width + 8]).not.toBeNull()
+      await expect.poll(async () => {
+        const picture = (await saved(asset)).parts.button!.pressed
+        return unpackPicture(picture).cells[5 * picture.width + 8]
+      }).toBeNull()
 
       // 없는 창을 빈 판으로
-      await part('창').getByRole('button', { name: '빈 판' }).click()
       await expect.poll(async () => (await saved(asset)).parts.window?.picture.width).toBeGreaterThan(0)
       await shot(page, '12-blank')
 
@@ -286,6 +310,40 @@ test('막대와 단추를 그림 위에서 고치고, 빈 판을 더하고, AI�
       await shot(page, '14-library')
       await row.click()
       await expect(page.locator('.ui-used')).toHaveCount(4)
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('부분 빼기 답을 받기 전에도 단추 그림 크기를 끌 수 있다', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-w211-drag-'))
+  try {
+    const { app, page, lib } = await start(temp)
+    try {
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      await openNewAsset(page)
+      await button('UI').click()
+      await button('UI 만들기').click()
+      await page.locator('.ui-used[data-part="button"]').dblclick()
+      await expect(button('그림 크기')).toBeVisible()
+      const asset = await openAsset(lib, (await listAssetIds(lib))[0])
+      const width = (await saved(asset)).parts.button!.normal.width
+      const zoom = (await page.locator('.ui-sheet').boundingBox())!.width / width
+
+      const release = await holdUiEditReply(app)
+      try {
+        await button('대화 상자 빼기').click()
+        await expect.poll(async () => (await saved(asset)).parts.dialog).toBeUndefined()
+        await drag(page, '그림 크기', zoom * 2, 0)
+        await expect(button('그림 크기')).toHaveAttribute('title', new RegExp(` · ${width + 2}×`))
+        expect((await saved(asset)).parts.button!.normal.width).toBe(width)
+      } finally {
+        await release()
+      }
+      await expect.poll(async () => (await saved(asset)).parts.button!.normal.width).toBe(width + 2)
     } finally {
       await app.close()
     }
