@@ -48,6 +48,7 @@ import { handCarryView, handConflictView, resolveHandConflicts } from './handCar
 import { modelOptions, modelUpdate, rigRefreshStage } from './modelOffer'
 import { pickInfo } from './motionPick'
 import { shortView } from './shortShapes'
+import type { SavedStrides } from './strides'
 import { cutKinds, cutViews, drawnBlocks as drawnBlockWords, drawnRunReceipts, ensureDrawnFile, isDrawn, pictureOf, readDrawn } from './drawnCuts'
 import { graphLock, readPinned, versionRef, type SkippedCheck } from './state'
 import { bundleHistory, readPublishedBundle } from '../exportBundle'
@@ -78,6 +79,8 @@ export interface MotionSettings {
   aiPlan?: AiMotionPlan
   /** W166: the motion id this one is drawn in the place of. That motion's 판 is what the game gets until this one is confirmed. */
   replaces?: string
+  /** W201: how far the body goes in each cut, as a person set it on one picture. Missing: the app reads it from the feet. */
+  strides?: SavedStrides
 }
 
 /** A motion made before poses came first, or by turning 부위: its cuts stay, and new ones start in 「자세 정하기」 (W166). */

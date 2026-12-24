@@ -35,6 +35,7 @@ import { planGround, plannedGroundY } from './stages/plannedMotion'
 import { drawnVersion } from './stages/drawnCuts'
 import { heldArmOf, modelHeldArm } from './stages/heldArm'
 import { poseHandFields } from './stages/poseHands'
+import { strideFields } from './stages/strides'
 import { StageStore, type InputRef, type VersionFile } from './stage'
 import { body, changedCells } from './stages/pictures'
 import { withStageLock } from './stageLock'
@@ -358,7 +359,7 @@ async function selectPixelBundle(asset: AssetHandle, version: VersionFile<unknow
   const held = rig ? asset.meta.heldArm ?? (await heldArmOf(asset, rig))?.arm ?? null : (await modelHeldArm(asset))?.arm ?? null
   const finish = finishOn(asset.meta.finish) ? asset.meta.finish : null
   const motionSettings = motions.filter(({ exclusion }) => !exclusion).map(({ stage, settings, latest }) => [stage.stageId, {
-    name: settings.request.name, drawn: drawnVersion(settings, latest!.document), ...motionLayoutSettings(settings)
+    name: settings.request.name, drawn: drawnVersion(settings, latest!.document), ...motionLayoutSettings(settings), ...(settings.strides && { strides: settings.strides })
   }])
   const omittedPriorMotions = asset.meta.rigConfigurations ? await previouslySentMotionsMissing(asset, names, target) : []
   const expectedVersions: ExpectedExportVersions = {
@@ -575,10 +576,12 @@ export async function samePublishedBundle(asset: AssetHandle, version: VersionFi
         if (rigGround !== undefined && ground[base] !== rigGround) return null
       }
       const layout = asRecord(metadata.motions, 'asset.json motions')
-      for (const { settings } of motions) {
-        const { loop, dir, of } = asRecord(layout[settings.request.name], 'asset.json motion')
+      for (const { stage, settings, latest } of motions) {
+        const { loop, dir, of, strides, grounded } = asRecord(layout[settings.request.name], 'asset.json motion')
         const expected = motionLayoutSettings(settings)
         if (loop !== expected.loop || dir !== expected.dir || of !== expected.of) return null
+        // W201: distances corrected on the same art go out again.
+        if (hashJson({ strides, grounded }) !== hashJson(await strideFields(asset, stage, settings, latest!))) return null
       }
     }
     // The confirmed versions can match even when the renderer now produces different sheets.
@@ -886,6 +889,7 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
         ...(groundY !== undefined && { directionGroundY: groundY }),
         frameWidth: document.width, frameHeight: document.height,
         frameCount: document.frames.length, durations: document.frames.map(({ durationMs }) => durationMs),
+        ...await strideFields(asset, stage, settings, latest),
         // M10f (design 10): the game picks this sheet for `of` when the character faces `dir`.
         ...motionLayoutSettings(settings)
       }

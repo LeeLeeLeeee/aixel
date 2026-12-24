@@ -4,7 +4,8 @@ import { join, resolve } from 'node:path'
 import { Matrix4 } from 'three'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { openAsset, saveAssetMeta } from '../../src/core/asset'
-import { writeExportBundle } from '../../src/core/exportBundle'
+import { bundleHistory, readPublishedBundle, samePublishedBundle, selectExportPreview, writeExportBundle } from '../../src/core/exportBundle'
+import { writeJsonAtomic } from '../../src/core/fsx'
 import { createLibrary, openLibrary, type Library } from '../../src/core/library'
 import { actLibraryDoc } from '../../src/core/mannequinLibrary'
 import { registerBuiltinMethods } from '../../src/core/methods'
@@ -21,8 +22,8 @@ import { movedPose, poseWide, widened, widenPlan } from '../../src/core/stages/p
 import { poseHandFields } from '../../src/core/stages/poseHands'
 import { levelShare, OUTSIDE, planPose } from '../../src/core/stages/poseMotion'
 import { cutsOutside } from '../../src/core/stages/poseSheet'
-import { confirmMotion, drawnReference, listMotions, motionStageId, openMotion, readMotion, recordMotionReview } from '../../src/core/stages/motions'
-import { stageGraph } from '../../src/core/stages/kinds'
+import { confirmMotion, drawnReference, listMotions, motionStageId, openMotion, readMotion, recordMotionReview, settingsPath } from '../../src/core/stages/motions'
+import { exportStageOf, stageGraph } from '../../src/core/stages/kinds'
 import { savePlannedCuts, readPlanRules } from '../../src/core/stages/plannedMotion'
 import type { HeldArm } from '../../src/shared/heldArm'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
@@ -237,6 +238,39 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     const rows = (side: 'left' | 'right') => model[side]!.map((grip) => grip!.at[1])
     expect(rows('left').slice(0, 3)).toEqual(rows('right').slice(3))
     expect(new Set(hand.hands.left.map((grip: { layer: string }) => grip.layer))).toEqual(new Set(['front', 'back']))
+  }, 60_000)
+
+  it('W201: 걷기에 컷마다 나아갈 거리를 보내고, 사람이 고친 거리만 달라져도 다시 보낸다', async () => {
+    const stage = await stageOf('걷기')
+    const sent = async () => {
+      const { dir } = await writeExportBundle(await openLibrary(lib.root), assetId, options)
+      return JSON.parse(await readFile(join(dir, 'asset.json'), 'utf8')).motions['걷기'].strides as number[]
+    }
+    const alreadySent = async () => {
+      const asset = await openAsset(lib, assetId)
+      const version = (await new StageStore(asset, await exportStageOf(asset)).latestVersion())!
+      const published = await readPublishedBundle(asset)
+      return samePublishedBundle(asset, version, await selectExportPreview(asset, version), published, await bundleHistory(asset, published))
+    }
+    // Seen from the front the feet do not go sideways: the 모형's distance, spread evenly.
+    const first = await sent()
+    expect(first).toHaveLength(6)
+    expect(new Set(first).size).toBe(1)
+    expect(first[0]).toBeGreaterThan(1)
+    expect(await alreadySent()).not.toBeNull()
+
+    const settings = await readMotion(stage)
+    const latest = (await stage.latestVersion())!
+    const cuts = Object.fromEntries(latest.document.frames.map(({ id }, i) => [id, i + 5]))
+    await writeJsonAtomic(settingsPath(stage), { ...settings, strides: { documentHash: latest.documentHash, cuts } } as never)
+    expect(await alreadySent()).toBeNull()
+    expect(await sent()).toEqual([5, 6, 7, 8, 9, 10])
+    expect(await alreadySent()).not.toBeNull()
+
+    // Values set on another picture are not used.
+    await writeJsonAtomic(settingsPath(stage), { ...settings, strides: { documentHash: 'other', cuts } } as never)
+    expect(await sent()).toEqual(first)
+    await writeJsonAtomic(settingsPath(stage), settings as never)
   }, 60_000)
 
   it('확정한 부위에 무기가 있으면 무기 끝도 아래팔을 따라 돌려 보낸다', async () => {
