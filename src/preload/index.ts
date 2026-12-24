@@ -253,6 +253,7 @@ contextBridge.exposeInMainWorld('aixelStageSetup', stageSetupApi)
 import { EXPORT_IPC, type AixelExportApi } from '../shared/api'
 
 const exportApi: AixelExportApi = {
+  colorVariant: (target, action) => ipcRenderer.invoke(EXPORT_IPC.colorVariant, target, action),
   previewMotionGif: (source) => ipcRenderer.invoke(EXPORT_IPC.motionGifPreview, source),
   saveMotionGif: (source, frameIds, scale) => ipcRenderer.invoke(EXPORT_IPC.motionGifSave, source, frameIds, scale),
   savePng: (target, version) => ipcRenderer.invoke(EXPORT_IPC.png, target, version),

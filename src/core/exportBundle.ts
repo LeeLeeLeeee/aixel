@@ -1,3 +1,4 @@
+import { recolorBundle } from './colorVariantFiles'
 import { initialPoseBase, isPortrait } from '../shared/initialPose'
 import { CodedError } from './errorCauses'
 import { SendCheckError } from './sendCheckError'
@@ -771,7 +772,7 @@ export async function renderPaletteCut(asset: AssetHandle, source: PalettePictur
   return finished(asset, source.doc, picture)
 }
 
-async function renderPixelExport(asset: AssetHandle, selection: Awaited<ReturnType<typeof selectPixelBundle>>, ctx: RenderContext): Promise<MethodExport> {
+export async function renderPixelExport(asset: AssetHandle, selection: Awaited<ReturnType<typeof selectPixelBundle>>, ctx: RenderContext): Promise<MethodExport> {
   const { doc, baseId, rigDoc, directions, motions } = selection
   const out = await getMethod('pixel').exportFiles(doc, ctx, asset.meta)
   const rigPicture = rigDoc ? await useRigPicture(asset, out, rigDoc) : null
@@ -788,7 +789,7 @@ async function renderPixelExport(asset: AssetHandle, selection: Awaited<ReturnTy
     if (!latest || exclusion) continue
     out.files.push({ path: `${settings.request.name}.png`, bytes: encodePng(await motionSheet(asset, latest.document, ctx, settings.imported)) })
   }
-  return out
+  return recolorBundle(asset, out)
 }
 
 /** Preview and publish check the same finished sheets, including motions and direction pictures. */
@@ -943,7 +944,8 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
       (!expected || options?.allowOmittedPriorMotions !== true)) {
     throw new Error('이전에 보낸 동작이 빠집니다. 캐릭터의 보내기 화면에서 빠진 동작을 확인해 주세요.')
   }
-  const out = selection ? checked ?? await renderPixelExport(asset, selection, ctx) : kindOut ?? await method.exportFiles(baseSource.document, ctx, asset.meta)
+  const out = selection ? checked ?? await renderPixelExport(asset, selection, ctx)
+    : await recolorBundle(asset, kindOut ?? await method.exportFiles(baseSource.document, ctx, asset.meta))
   if (!options?.modelPose && (expected || target) && selection) {
     const published = await readPublishedBundle(asset, target)
     const sent = await samePublishedBundle(asset, version, selection, published, await bundleHistory(asset, published), out)

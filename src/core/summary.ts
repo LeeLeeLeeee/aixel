@@ -1,3 +1,5 @@
+import { supportsColorVariant, colorVariantOutdated } from './colorVariant'
+import { readColorVariant } from './colorVariantFiles'
 import { isPortrait } from '../shared/initialPose'
 import { copiedPerGame } from '../shared/kinds'
 import { openAsset, type AssetHandle, type AssetKind } from './asset'
@@ -35,6 +37,8 @@ const STAGE_LABELS: Record<string, string> = {
 /** One row of the library list: everything in words, nothing that needs a colour to understand. */
 export interface AssetSummary {
   pngOnly?: true
+  colorVariant?: "create" | "remake" | "unconfirmed"
+  colorVariantSource?: { assetId: string; name: string; available: boolean }
   assetId: string
   createdAt: string | null
   name: string
@@ -177,7 +181,16 @@ async function summarize(lib: Library, assetId: string, include: (id: string, la
           const { document } = await stage.readDraft()
           return documentHash(document) === documentHash(latest.document) ? null : name
         }))
+      const supported = supportsColorVariant(asset)
+      const variant = supported ? await readColorVariant(asset) : null
+      const originId = variant && asset.meta.variantOf?.assetId
+      const origin = originId ? await openAsset(lib, originId).catch(() => null) : null
+      const colorVariantSource = originId ? { assetId: originId, name: origin?.meta.name ?? variant?.sourceName ?? '원본', available: !!origin } : undefined
+      const colorVariant = variant ? (origin && await colorVariantOutdated(asset, variant) ? 'remake' : undefined)
+        : supported ? latest ? 'create' : 'unconfirmed' : undefined
       return {
+        ...(colorVariant && { colorVariant }),
+        ...(colorVariantSource && { colorVariantSource }),
         assetId,
         createdAt,
         name: asset.meta.name,

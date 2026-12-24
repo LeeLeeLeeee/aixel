@@ -1,3 +1,5 @@
+import { colorVariant } from '../core/colorVariant'
+import type { ColorVariantAction, ColorVariantResult } from '../shared/colorVariant'
 import { characterPaletteFix } from '../core/characterPaletteFix'
 import { prepareMotionGif, previewMotionGif } from '../core/methods/pixel/exportGif'
 import type { GifScale, MotionGifPreviewResult, MotionGifSaveResult, MotionGifSource } from '../shared/motionGif'
@@ -27,6 +29,13 @@ const messageOf = (error: unknown): string => error instanceof Error ? error.mes
 
 /** 게임에 보내기 (M3). The stage watcher sees `exported/v<N>.json` and tells the screens. */
 export function registerExportIpc(): void {
+  ipcMain.handle(EXPORT_IPC.colorVariant, async (_event, target: AssetTarget, action: ColorVariantAction): Promise<ColorVariantResult> => {
+    try {
+      return { ok: true, ...await colorVariant(target.root, target.assetId, action) }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    }
+  })
   ipcMain.handle(EXPORT_IPC.motionGifPreview, async (_event, source: MotionGifSource): Promise<MotionGifPreviewResult> => {
     try {
       return { ok: true, preview: await previewMotionGif(source) }

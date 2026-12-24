@@ -34,6 +34,8 @@ async function view(root: string): Promise<LibraryView> {
       const image = row.previewPng ? decodePng(row.previewPng) : null
       return {
         assetId: row.assetId,
+        ...(row.colorVariant && { colorVariant: row.colorVariant }),
+        ...(row.colorVariantSource && { colorVariantSource: row.colorVariantSource }),
         createdAt: row.createdAt,
         name: row.name,
         kindLabel: KIND_LABELS.get(row.kind) ?? row.kind,

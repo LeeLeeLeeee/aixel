@@ -1,5 +1,6 @@
 import { useContext, useEffect, useMemo, useReducer, useState } from 'react'
 import { MATERIAL_FINISH_STAGE } from '../../shared/tileKinds'
+import { ColorVariantDialog } from './ColorVariantDialog'
 import { CleanupCard } from './CleanupCard'
 import { BodyPlanCard, MannequinCard } from './MannequinCard'
 import { PaletteCard } from './PaletteCard'
@@ -170,6 +171,7 @@ export function Library({ hidden, result, onResult, onOpen, onMoved, onOpenDesig
   onSketch: (id?: string) => void
 }): React.JSX.Element {
   const [opening, setOpening] = useState(false)
+  const [variantAsset, setVariantAsset] = useState<string | null>(null)
   // The library opens on its assets; a body sketch in progress opens on 몸 틀, where its panel is.
   const [newSketch, setNewSketch] = useState(false)
   useEffect(() => { if (newSketch) setNewSketch(false) }, [newSketch])
@@ -463,10 +465,16 @@ export function Library({ hidden, result, onResult, onOpen, onMoved, onOpenDesig
             {rows.length === 0 ? <EmptyLibraryNote root={library.root} onNew={newAsset} /> : null}
             {rows.length > 0 && sort === 'todo' && !order && <p className="hint" role="status">할 일 읽는 중</p>}
             {rows.length > 0 && (sort !== 'todo' || order) && shown.length === 0 ? <div className="note lib-empty"><p>맞는 에셋 없음</p><button type="button" className="btn" onClick={() => { setSearch(''); setKind('all'); setFilter('all') }}>모든 에셋 보기</button></div> : null}
-            {shown.length > 0 && (sort !== 'todo' || order) ? <AssetTable rows={shown} onOpen={onOpen} justMade={justMade} remake={remake} onRemake={(assetId) => void remakeAsset(library.root, assetId)} /> : null}
+            {shown.length > 0 && (sort !== 'todo' || order) ? <AssetTable rows={shown} onOpen={onOpen} onColorVariant={setVariantAsset} justMade={justMade} remake={remake} onRemake={(assetId) => void remakeAsset(library.root, assetId)} /> : null}
           </div>
         ) : null}
       </main>
+      {library && variantAsset && <ColorVariantDialog target={{ root: library.root, assetId: variantAsset }}
+        onClose={() => setVariantAsset(null)} onMade={(assetId) => {
+          setVariantAsset(null)
+          setJustMade(ids => [...ids, assetId])
+          void window.aixel.currentLibrary().then(onResult)
+        }} />}
       {library ? (
         <NewAssetScreen key={library.root} hidden={!!hidden || !making || !!styleEditor} libraryName={library.name} onCancel={() => dispatch({ type: 'cancel' })} onBusy={(busy) => { setScreenBusy(busy); onMaking?.(busy) }}
           root={library.root} bodies={bodies} initialDesign={initialDesign} initialBody={initialBody} characters={library.assets.filter((a) => a.kind === 'character' && !a.problem)}
@@ -671,12 +679,13 @@ function designSummary(stage: StageView | undefined, failedAt: string | undefine
   return newest ? { label: '시안 선택 전', at: newest.createdAt } : null
 }
 
-function AssetTable({ rows, onOpen, justMade, remake, onRemake }: {
+function AssetTable({ rows, onOpen, justMade, remake, onRemake, onColorVariant }: {
   rows: ListRow[]; onOpen: (t: OpenTarget) => void; justMade: readonly string[]
-  remake: RemakeState | null; onRemake: (assetId: string) => void
+  remake: RemakeState | null; onRemake: (assetId: string) => void; onColorVariant: (assetId: string) => void
 }): React.JSX.Element {
   const runNav = useContext(RunNavContext)
   const setNav = useEffectSetNav()
+  const [taskAsset, setTaskAsset] = useState<string | null>(null)
   return (
     <table className="assets">
       <thead>
@@ -731,6 +740,22 @@ function AssetTable({ rows, onOpen, justMade, remake, onRemake }: {
                   {row.palette ? <> <span className="chip chip-changed" title={row.palette}>팔레트 확인</span></> : null}
                   {justMade.includes(row.assetId) ? ' · 방금 만듦' : ''}
                 </div>
+                {row.colorVariant && <span className="variant-task">
+                  <button type="button" className="btn btn-sm" aria-label={row.name + ' 할 일'} aria-expanded={taskAsset === row.assetId}
+                    onClick={() => setTaskAsset(taskAsset === row.assetId ? null : row.assetId)}>⋯</button>
+                  {taskAsset === row.assetId && <span className="variant-task-items">
+                    <button className="btn" type="button" disabled={row.colorVariant === 'unconfirmed'} onClick={() => {
+                      setTaskAsset(null)
+                      onColorVariant(row.assetId)
+                    }}>{row.colorVariant === 'remake' ? '색 변형 다시 만들기' : '색 변형 만들기'}</button>
+                    {row.colorVariant === 'unconfirmed' && <small>확정 그림이 필요합니다.</small>}
+                  </span>}
+                </span>}
+                {row.colorVariantSource && <div className="dim">
+                  {row.colorVariantSource.available ? <button className="name-link" type="button"
+                    onClick={() => onOpen({ assetId: row.colorVariantSource!.assetId, stageId: null })}>{row.colorVariantSource.name}의 색 변형</button>
+                    : row.colorVariantSource.name + '의 색 변형'}
+                </div>}
                 {row.profile?.remake ? <button type="button" className="btn btn-sm lib-remake" disabled={!!remake?.busy}
                   onClick={() => onRemake(row.assetId)}>{remake?.assetId === row.assetId && remake.busy ? '만드는 중' : '지금 기준으로 새로 만들기'}</button> : null}
                 {remake?.assetId === row.assetId && remake.error ? <div className="hint-warn" role="status">{remake.error}</div> : null}

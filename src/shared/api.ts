@@ -1,5 +1,6 @@
 /** What the window can ask the main process for. Plain data only. */
 
+import type { ColorVariantAction, ColorVariantResult } from './colorVariant'
 import type { EffectSetSummary } from './effectSets'
 import type { ExpectedExportVersions, ExportPreviewResult, PaletteFixAction, PaletteFixResult, PaletteFixTarget } from './exportPreview'
 import type { LayeredSendPreview } from './layered/types'
@@ -33,6 +34,8 @@ export interface AssetRow {
   roomWarning?: string
   /** M6a. The kind id (`character`, `item`…), for lists that pick assets of one kind (들 캐릭터). */
   kind?: string
+  colorVariant?: "create" | "remake" | "unconfirmed"
+  colorVariantSource?: { assetId: string; name: string; available: boolean }
   pngOnly?: true
   /** W60m. Confirmed motions built on an older 기준 그림 than the newest (their names); absent when none. */
   oldMotions?: string[]
@@ -176,6 +179,7 @@ export const SENT_NEXT = '게임에 넣으려면 game-workbench에서 「aixel�
 import type { GifScale, MotionGifPreviewResult, MotionGifSaveResult, MotionGifSource } from './motionGif'
 
 export interface AixelExportApi {
+  colorVariant(target: { root: string; assetId: string }, action: ColorVariantAction): Promise<ColorVariantResult>
   previewMotionGif(source: MotionGifSource): Promise<MotionGifPreviewResult>
   saveMotionGif(source: MotionGifSource, frameIds: string[], scale: GifScale): Promise<MotionGifSaveResult>
   savePng(target: { root: string; assetId: string }, version: number): Promise<{ ok: true; saved: boolean } | { ok: false; error: string }>
@@ -194,6 +198,7 @@ export interface AixelExportApi {
 }
 
 export const EXPORT_IPC = {
+  colorVariant: 'export:color-variant',
   send: 'export:send',
   png: 'export:png',
   motionGifPreview: 'export:motion-gif-preview',
