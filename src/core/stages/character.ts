@@ -248,6 +248,7 @@ export function stageContextOf(asset: AssetHandle, def: StageDef): StageContext 
 export interface CharacterRequest {
   viewpoint?: AssetMeta['viewpoint']
   goal?: AssetMeta['goal']
+  plannedAs?: AssetMeta['plannedAs']
   initialPose?: AssetMeta['initialPose']
   composition?: AssetMeta['composition']
   assetInputs?: AssetInputChoice[]
@@ -403,7 +404,7 @@ export async function createCharacter(root: string, input: CharacterRequest, inh
   const sized = input.size && template?.gameSize?.measure === 'height' ? defaults
     : withBodySize(defaults, template, input.sizeTimes, base.characterHeight)
   const styleRef = input.styleRef
-  const create = () => createAsset(lib, { name, kind: 'character', method: 'pixel', ...body, viewpoint, directionSet, mannequin, goal: portrait ? undefined : input.goal, initialPose, composition, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
+  const create = () => createAsset(lib, { name, kind: 'character', method: 'pixel', plannedAs: input.plannedAs, ...body, viewpoint, directionSet, mannequin, goal: portrait ? undefined : input.goal, initialPose, composition, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
     const style = styleRef ? await pinAssetStyle(staged, styleRef) : {}
     const references: CharacterSpec['references'] = []
     for (const entry of profile?.characters ?? []) references.push({ name: entry.name, blob: await staged.blobs.put(await profilePicture(lib, entry), 'png') })

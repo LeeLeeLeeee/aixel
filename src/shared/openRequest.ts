@@ -8,7 +8,30 @@
 
 export type OpenScreen = 'asset' | 'motions' | 'path'
 
-export interface OpenRequest {
+/** W208: the piece of a game plan (game-planner) an asset was made for; kept in its meta.json as `plannedAs`. */
+export interface PlannedAs {
+  /** The plan's id. */
+  id: string
+  piece: string
+}
+
+export const PLANNED_KINDS = ['character', 'item', 'prop', 'effect'] as const
+
+/** W208 「aixel에서 만들기」: the new-asset screen filled in. The asset is made only when the person presses the button there. */
+export interface NewAssetRequest {
+  library: string
+  screen: 'new-asset'
+  kind: (typeof PLANNED_KINDS)[number]
+  name: string
+  request: string
+  /** A game of this library's profiles; left out keeps the form's own pick. */
+  gameId?: string
+  plan: PlannedAs
+}
+
+export type OpenRequest = ScreenRequest | NewAssetRequest
+
+export interface ScreenRequest {
   /** Library folder (absolute). */
   library: string
   /** `asset`: the asset's own screen (an effect with values opens the value editor); `motions`: a character's motions; `path`: 경로 그리기. */
@@ -26,7 +49,7 @@ export const HANDOFF_NOBODY = 3
 
 const SCREENS: readonly OpenScreen[] = ['asset', 'motions', 'path']
 
-export function parseOpenRequest(raw: unknown): OpenRequest | null {
+function requestFields(raw: unknown): Record<string, unknown> | null {
   let value = raw
   if (typeof raw === 'string') {
     try {
@@ -35,8 +58,48 @@ export function parseOpenRequest(raw: unknown): OpenRequest | null {
       return null
     }
   }
-  if (typeof value !== 'object' || value === null) return null
-  const v = value as Record<string, unknown>
+  return typeof value === 'object' && value !== null ? value as Record<string, unknown> : null
+}
+
+export const PLANNED_NAME_MAX = 40
+export const PLANNED_REQUEST_MAX = 2000
+
+/** A plan may be written by hand or by an agent, so its ids can be any one-line text. */
+const isId = (value: unknown): value is string => typeof value === 'string' && /^\P{Cc}{1,100}$/u.test(value)
+
+export function isPlannedAs(value: unknown): value is PlannedAs {
+  return typeof value === 'object' && value !== null && isId((value as PlannedAs).id) && isId((value as PlannedAs).piece)
+}
+
+/** The request, or why it cannot be taken. */
+function newAssetRequest(v: Record<string, unknown>): NewAssetRequest | string {
+  const { library, kind, gameId, plan } = v
+  if (typeof library !== 'string' || !library.startsWith('/')) return '라이브러리 폴더의 전체 경로 필요'
+  const known = PLANNED_KINDS.find((id) => id === kind)
+  if (!known) return '종류는 캐릭터, 아이템, 소품, 이펙트 중 하나'
+  const name = typeof v.name === 'string' ? v.name.trim() : ''
+  if (!name || [...name].length > PLANNED_NAME_MAX || /\p{Cc}/u.test(name)) return `이름은 한 줄, 1~${PLANNED_NAME_MAX}자`
+  const request = typeof v.request === 'string' ? v.request.trim() : null
+  if (request === null || [...request].length > PLANNED_REQUEST_MAX || /[^\P{Cc}\n\r\t]/u.test(request)) return `요청 글은 ${PLANNED_REQUEST_MAX}자까지`
+  if (gameId !== undefined && (typeof gameId !== 'string' || !/^[\w-]+$/.test(gameId))) return '게임 ID가 올바르지 않음'
+  if (!isPlannedAs(plan)) return '기획과 조각의 ID 필요'
+  return { library, screen: 'new-asset', kind: known, name, request, ...(gameId === undefined ? {} : { gameId }), plan: { id: plan.id, piece: plan.piece } }
+}
+
+/** W208: why a new-asset request was refused, to tell the person; null for a good one and for every other request. */
+export function newAssetProblem(raw: unknown): string | null {
+  const v = requestFields(raw)
+  const read = v?.screen === 'new-asset' ? newAssetRequest(v) : null
+  return typeof read === 'string' ? `새 에셋 요청을 열지 않음 · ${read}` : null
+}
+
+export function parseOpenRequest(raw: unknown): OpenRequest | null {
+  const v = requestFields(raw)
+  if (!v) return null
+  if (v.screen === 'new-asset') {
+    const read = newAssetRequest(v)
+    return typeof read === 'string' ? null : read
+  }
   if (typeof v.library !== 'string' || !v.library) return null
   if (!SCREENS.includes(v.screen as OpenScreen)) return null
   const screen = v.screen as OpenScreen
@@ -48,7 +111,7 @@ export function parseOpenRequest(raw: unknown): OpenRequest | null {
 }
 
 /** What the window takes: the request, or why it cannot be opened (nothing was changed then). */
-export type OpenDelivery = { request: OpenRequest; error: string | null }
+export type OpenDelivery = { request: OpenRequest; error: null } | { request: null; error: string }
 
 export interface AixelOpenApi {
   /** The request waiting for the window (null when none); taking it clears it. */

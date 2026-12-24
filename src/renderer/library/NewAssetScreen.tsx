@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { BACK_FORM_KEY, batchEntries, createWithDesign, FRESH_BATCH, keepBatch, keepForm, keepPick, keptForm, pickKey, resentChange, routeTableChange, runBatch, styleKey, styleRef, type BatchDrafts, type BatchOutcome, type BatchRow, type DesignStart, type EffectMode, type MadeNotice, type PickDrafts, type TableChange } from './libraryModel'
+import { BACK_FORM_KEY, batchEntries, createWithDesign, FRESH_BATCH, keepBatch, keepForm, keepPick, keptForm, pickKey, plannedDrafts, resentChange, routeTableChange, runBatch, styleKey, styleRef, withoutPlan, type BatchDrafts, type BatchOutcome, type BatchRow, type DesignStart, type EffectMode, type MadeNotice, type PickDrafts, type TableChange } from './libraryModel'
 import { BatchRows } from './BatchRows'
 import type { OpenTarget } from './Library'
 import { ASSET_BODY_EXAMPLES, bodyPlan, type BodyExample, type StartBody } from '../../shared/bodyPlan'
@@ -7,6 +7,7 @@ import { gameSizeProblem, type BodyGameSize } from '../../shared/bodySize'
 import type { BodyPlanList } from '../../shared/mannequinLibrary'
 import { PICTURE_SET_LABEL, type AssetOutputChoice } from '../../shared/assetInputs'
 import type { AssetRow } from '../../shared/api'
+import type { NewAssetRequest, PlannedAs } from '../../shared/openRequest'
 import { BACKGROUND_FULL_HD, BACKGROUND_PAINT_STAGE, paintKindProblem, pixelScreen, paintSettingsProblem, type PaintSize } from '../../shared/paint'
 import { gameLabel, NO_PROFILE_DEFAULTS, type StageDefaults } from '../../shared/stages'
 import { KIND_CARDS, kindSettingsProblem, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, type KindId, type M6aKind } from '../../shared/kinds'
@@ -220,6 +221,7 @@ interface BackForm {
   shape?: { id: string; name: string }
   composition?: CharacterComposition
   effectView?: KindForm['effectView']
+  planned?: NewAssetRequest
 }
 function takeBackForm(): BackForm | null {
   const raw = sessionStorage.getItem(BACK_FORM_KEY)
@@ -257,7 +259,7 @@ function sizeFrom(size: SizeForm, own: boolean): CharacterSize | null | 'missing
 const outputExitSets = (outputs: readonly AssetOutputChoice[]): ExitSetRow[] => outputs.flatMap(({ assetId, name, kind, exitSet }) =>
   exitSet && (kind === 'door' || kind === 'prop') ? [{ assetId, name, kind, exitSet }] : [])
 
-export interface AskPick { n: number; kind: KindId; effectMode: EffectMode; method?: string; batch?: boolean; doorWall?: string; tileset?: TilesetRemake }
+export interface AskPick { n: number; kind: KindId; effectMode: EffectMode; method?: string; batch?: boolean; doorWall?: string; tileset?: TilesetRemake; /** W208: a game plan's request to fill in. */ planned?: NewAssetRequest }
 
 /** W66g 리뷰 1: what stays off while assets are being made, and why. */
 
@@ -339,6 +341,8 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const keptHere = kept.drafts[pickKey({ kind: back?.kind ?? 'character', effectMode: back?.effectMode ?? 'frames' })]
   const [request, setRequest] = useState(back?.request ?? initialBody?.request ?? keptHere?.request ?? '')
   const [name, setName] = useState(back?.name ?? initialBody?.name ?? keptHere?.name ?? '')
+  const [planned, setPlanned] = useState(back || initialBody ? back?.planned : keptHere?.planned)
+  const plannedAs = planned?.plan
   const [profiles, setProfiles] = useState<StageDefaults[]>([])
   const [gameId, setGameId] = useState<string>('')
   const [bodyValue, setBodyValue] = useState(initialBody ? `plan:${initialBody.bodyPlan.id}@${initialBody.bodyPlan.version}` : 'biped')
@@ -440,7 +444,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   // typed for the kind come back to; text never moves to another kind (`keepPick`).
   const switchTo = (to: { kind?: KindId; effectMode?: EffectMode }): void => {
     cancelPictureRead()
-    const kept = keepPick({ kind, effectMode, name, request }, to, drafts)
+    const kept = keepPick({ kind, effectMode, name, request, planned }, to, drafts)
     const next = kept.pick
     setDrafts(kept.drafts)
     const table = keepBatch(batches, pickKey({ kind, effectMode }), pickKey(next), { rows: batchRows, outcomes })
@@ -451,13 +455,14 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     setEffectMode(next.effectMode)
     setName(next.name)
     setRequest(next.request)
+    setPlanned(next.planned)
     setError(null)
   }
   // W66 리뷰 7: the form as it is now, for when it is made again; an asset made from it clears only its own kind's text.
   const hereKey = pickKey({ kind, effectMode })
   useEffect(() => {
-    keepForm(root, { drafts: { ...drafts, [hereKey]: { name, request } }, batches: { ...batches, [hereKey]: { rows: batchRows, outcomes } } })
-  }, [root, drafts, batches, hereKey, name, request, batchRows, outcomes])
+    keepForm(root, { drafts: { ...drafts, [hereKey]: { name, request, planned } }, batches: { ...batches, [hereKey]: { rows: batchRows, outcomes } } })
+  }, [root, drafts, batches, hereKey, name, request, planned, batchRows, outcomes])
   // W66g 리뷰 3, 6: a table change for the kind `key`; a kind not shown now gets it in its kept table.
   const shownKey = useRef(hereKey)
   shownKey.current = hereKey
@@ -470,7 +475,10 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const madeOne = (target: OpenTarget): void => {
     if (!live.current) return
     history.forget()
-    keepForm(root, { drafts: { ...drafts, [hereKey]: { name: '', request: '' } }, batches: { ...batches, [hereKey]: { rows: batchRows, outcomes } } })
+    const left = plannedAs ? withoutPlan(drafts, plannedAs) : drafts
+    setDrafts(left)
+    setPlanned(undefined)
+    keepForm(root, { drafts: { ...left, [hereKey]: { name: '', request: '' } }, batches: { ...batches, [hereKey]: { rows: batchRows, outcomes } } })
     onMade(target)
   }
   const [sel, setSel] = useState<string | null>(initialBody ? 'body' : null)
@@ -528,7 +536,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const saveBackForm = (): void => {
     const shape = shapes.find((s) => s.id === shapeId)
     sessionStorage.setItem(BACK_FORM_KEY, JSON.stringify({
-      kind, effectMode, effectStart, request, name, composition, effectView: kindForm.effectView,
+      kind, effectMode, effectStart, request, name, planned, composition, effectView: kindForm.effectView,
       ...(paletteChoice?.gameId === gameId ? { palette: { gameId, value: paletteChoice.value } } : {}),
       ...(effectStart === 'template' && shape ? { shape: { id: shape.id, name: shape.name } } : {})
     } satisfies BackForm))
@@ -537,8 +545,28 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     setSel(null)
     switchTo({ effectMode: id })
   }
+  const fillPlanned = (request: NewAssetRequest): void => {
+    history.remember()
+    switchTo({ kind: request.kind, effectMode: 'frames' })
+    setDrafts((kept) => plannedDrafts(kept, request))
+    setName(request.name)
+    setRequest(request.request)
+    setPlanned(request)
+    setBatch(false)
+    setSel(null)
+    // What was picked for another asset does not go into this one.
+    setDesign(null)
+    setPastedPicture(null)
+    if (method === PICTURE_SET_LABEL || method === '3D') setMethod('픽셀')
+    if (request.gameId) chooseGame(request.gameId)
+  }
   useEffect(() => {
     if (!ask) return
+    if (ask.planned) {
+      // The ask stays with the library screen: another library's form does not take it.
+      if (ask.planned.library === root) fillPlanned(ask.planned)
+      return
+    }
     switchTo({ kind: ask.kind, effectMode: ask.effectMode })
     const askedMethod = METHODS.find((m) => m === (ask.method === '가져온 그림 세트' ? PICTURE_SET_LABEL : ask.method))
     if (askedMethod) setMethod(askedMethod)
@@ -983,7 +1011,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     try {
       if (layersEffect && other && effectPick.layered) {
         const made = await window.aixelStageSetup.createAsset({
-          root, ...assetView, assetInputs: [], name: madeName, request: request.trim(), gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion,
+          root, plannedAs, ...assetView, assetInputs: [], name: madeName, request: request.trim(), gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion,
           settings: other.settings, ...(palette.ref === undefined ? {} : { palette: palette.ref }), layered: effectPick.layered
         })
         if (!made.ok) {
@@ -998,7 +1026,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       if (valueEffect && other) {
         const description = request.trim()
         const made = await window.aixelStageSetup.createAsset({
-          root, ...assetView, name: madeName, request: description, gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion,
+          root, plannedAs, ...assetView, name: madeName, request: description, gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion,
           settings: other.settings, method: EFFECT_VALUES_METHOD, palette: palette.ref, startShapeId: chosenShape?.id
         })
         if (!made.ok) {
@@ -1013,7 +1041,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       }
       if (modeling && glb) {
         const result = await window.aixelScene.importGlb({
-          root, file: glb, name: name.trim() || glbName, profileId: chosen?.gameId ?? null,
+          root, plannedAs, file: glb, name: name.trim() || glbName, profileId: chosen?.gameId ?? null,
           view: chosen ? sceneForm.view || null : opened.view, eightDirections: opened.view !== 'side' && sceneForm.eight, baseDirection: opened.base
         })
         if (!result.ok) return setError(result.error)
@@ -1023,7 +1051,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
         return
       }
       if (importing && file) {
-        const result = await window.aixelStageSetup.importPictureSet({ root, path: file, name, kind })
+        const result = await window.aixelStageSetup.importPictureSet({ root, plannedAs, path: file, name, kind })
         if (!result.ok) return setError(result.error)
         madeOne({ assetId: result.assetId, stageId: '01-import' })
         return
@@ -1050,7 +1078,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
         madeOne({ assetId: material.assetId, stageId: '01-design', note: started.ok ? (join ? JOIN_MATERIAL_NOTE : aiTileset ? AI_TILE_MATERIAL_NOTE : COVER_MATERIAL_NOTE) : `재질을 만들었습니다. 시안 요청은 보내지 못했습니다: ${started.error}` })
         return
       }
-      const made = await createWithDesign({ name: madeName, request: madeRequest }, { create: createOne, startDesign })
+      const made = await createWithDesign({ name: madeName, request: madeRequest }, { create: (entry) => createOne(entry, undefined, undefined, plannedAs), startDesign })
       if (!made.ok) {
         setError(made.error)
         return void loadProfiles()
@@ -1074,11 +1102,11 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   }
 
   /** `settings`: made as another kind than the form's (W84: a cover's upper material, with no inputs). */
-  const createOne = async (entry: BatchRow, settings?: TileKindSettings, coverPlan?: CoverPlan): Promise<{ ok: true; assetId: string } | { ok: false; error: string }> => {
+  const createOne = async (entry: BatchRow, settings?: TileKindSettings, coverPlan?: CoverPlan, plannedAs?: PlannedAs): Promise<{ ok: true; assetId: string } | { ok: false; error: string }> => {
     if (styleEnabled && entry.style === undefined && styleProblem) return { ok: false, error: styleProblem }
     const pickedStyle = styleEnabled ? entry.style === undefined ? commonStyleRef : entry.style : null
     const assetInputs = settings ? [] : [...(tile?.inputs ?? []), ...(design ? [design.choice] : [])]
-    const asked = { root, assetInputs, name: entry.name, request: entry.request, gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion,
+    const asked = { root, plannedAs, assetInputs, name: entry.name, request: entry.request, gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion,
       ...(styleEnabled ? { styleRef: pickedStyle ? styleRef(pickedStyle) : null } : {}),
       ...(pasted && !nativeTileset ? pasted.from ? { startingDesign: pasted.from.pick } : { startingPng: pasted.png } : {}),
       ...(painting || palette.ref === undefined ? {} : { palette: palette.ref }) }
@@ -1246,7 +1274,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
         openPathEditor({
           use: 'effectShape', target: {
             kind: 'valueLayer', assetId: null, name: madeName,
-            newEffect: { gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion, palette: palette.ref, request: request.trim(), ...assetView }
+            newEffect: { gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion, palette: palette.ref, request: request.trim(), plannedAs, ...assetView }
           }
         })
       }}>선으로 모양 그리기</button>
@@ -1468,6 +1496,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
             <details><summary>오류 상세</summary><p className="hint">{profileError}</p></details>
           </div> : profiles.length === 0 ? <p className="hint">연결된 게임 없음</p> : null}
           {!specialEffect && !modeling && !importing && roomWarning ? <p className="hint hint-warn">{roomWarning}</p> : null}
+          {planned && !batchMode ? <p className="hint new-planned">기획에서 온 요청 · 만들면 기획에 이어짐 <button type="button" className="btn btn-sm" disabled={busy} onClick={() => setPlanned(undefined)}>잇지 않기</button></p> : null}
           {goalHint ? <p className="hint">{goalHint}</p> : null}
           {!batchMode && sameName ? <p className="hint hint-warn" role="status">{sameName}</p> : null}
           {normal && !batchMode && libraryDesignName && defaultName && !name.trim() ? <p className="hint">자동 이름 · {defaultName}</p> : null}

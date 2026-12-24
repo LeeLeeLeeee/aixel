@@ -11,6 +11,7 @@ import { readProfile, type Library } from '../../library'
 import { documentHash, StageStore } from '../../stage'
 import { sceneModelChange } from './changes'
 import { parseSceneDocument } from './document'
+import type { PlannedAs } from '../../../shared/openRequest'
 import { inspectGlb, MAX_GLB_BYTES, type SceneBounds, type SceneModelInfo } from './glb'
 
 export interface SceneImportRequest {
@@ -21,6 +22,7 @@ export interface SceneImportRequest {
   view?: SceneView
   eightDirections?: boolean
   baseDirection?: SceneDirectionId
+  plannedAs?: PlannedAs
 }
 
 const AZIMUTH = SCENE_DIRECTION_AZIMUTH
@@ -157,7 +159,7 @@ export async function replaceSceneModel(asset: AssetHandle, { file, baseHash }: 
   return { documentHash: result ? documentHash(result.document) : baseHash, removedMaterials, removedTakes }
 }
 
-export async function importScene(lib: Library, { file, name, profileId, view: chosenView, eightDirections, baseDirection }: SceneImportRequest): Promise<AssetHandle> {
+export async function importScene(lib: Library, { file, name, profileId, view: chosenView, eightDirections, baseDirection, plannedAs }: SceneImportRequest): Promise<AssetHandle> {
   if (!name.trim()) throw new Error('새 3D 캐릭터의 이름을 적어 주세요.')
   if (profileId !== undefined && !/^[\w-]+$/.test(profileId)) throw new Error('게임 프로필을 다시 골라 주세요.')
   if (chosenView !== undefined && !Object.hasOwn(SCENE_DIRECTIONS, chosenView)) throw new Error('시점은 탑다운, 쿼터뷰, 옆모습 중에서 골라 주세요.')
@@ -167,7 +169,7 @@ export async function importScene(lib: Library, { file, name, profileId, view: c
   const base = baseDirection && SCENE_DIRECTIONS[view].slice(0, eight ? 8 : 4).some((id) => id === baseDirection) ? baseDirection : undefined
   const { bytes, info } = await readSceneSource(file)
   return createAsset(lib, {
-    kind: 'character', method: SCENE_METHOD, name: name.trim(), viewpoint: view,
+    kind: 'character', method: SCENE_METHOD, name: name.trim(), viewpoint: view, plannedAs,
     ...(profile && { profile: { gameId: profile.gameId, version: profile.version } })
   }, async (asset) => {
     const stored = await asset.blobs.put(bytes, 'glb')

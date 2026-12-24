@@ -1,6 +1,6 @@
 import { app, BrowserWindow, ipcMain } from 'electron'
-import { HANDOFF_NOBODY, OPEN_IPC, parseOpenRequest, type OpenDelivery, type OpenRequest } from '../shared/openRequest'
-import { openProblem, switchLibrary } from './library'
+import { HANDOFF_NOBODY, newAssetProblem, OPEN_IPC, parseOpenRequest, type OpenDelivery } from '../shared/openRequest'
+import { openProblem, shownRoot, switchLibrary } from './library'
 import { captureError, handleErrorIpc } from './errorJournal'
 import { quietWindow } from './quietWindow'
 
@@ -9,11 +9,16 @@ import { quietWindow } from './quietWindow'
  * it and hears later starts. A start that does not get it still runs as before (two windows stay possible); only a
  * start carrying `AIXEL_OPEN` hands its request over.
  */
-const startRequest = parseOpenRequest(process.env.AIXEL_OPEN)
+const startRequest = readable(process.env.AIXEL_OPEN)
 const handoffOnly = process.env.AIXEL_OPEN_HANDOFF === '1'
 // Runs (CLI children) must not inherit them.
 delete process.env.AIXEL_OPEN
 delete process.env.AIXEL_OPEN_HANDOFF
+
+/** The request as it came, when it can be opened or refused in words (W208); anything else is dropped as before. */
+function readable(raw: unknown): unknown {
+  return parseOpenRequest(raw) || newAssetProblem(raw) ? raw : null
+}
 
 let pending: OpenDelivery | null = null
 let deliveryId = 0
@@ -38,18 +43,28 @@ export function registerOpenRequests(createWindow: () => BrowserWindow): void {
     return taken
   })
   app.on('second-instance', (_event, _argv, _cwd, data) => {
-    const request = parseOpenRequest((data as { open?: unknown } | null)?.open)
+    const request = readable((data as { open?: unknown } | null)?.open)
     if (request) void deliver(request, createWindow)
   })
   if (startRequest) void deliver(startRequest, createWindow)
 }
 
-async function deliver(request: OpenRequest, createWindow: () => BrowserWindow): Promise<void> {
+async function read(raw: unknown): Promise<OpenDelivery> {
+  const refuse = (error: string): OpenDelivery => ({ request: null, error })
+  const request = parseOpenRequest(raw)
+  if (!request) return refuse(newAssetProblem(raw) ?? '열기 요청을 읽지 못함')
+  const planned = request.screen === 'new-asset'
+  const error = await openProblem(request.library, planned ? undefined : request.assetId, planned ? request.gameId : undefined)
+  if (error) return refuse(error)
+  return { request: planned ? { ...request, library: await shownRoot(request.library) } : request, error: null }
+}
+
+async function deliver(raw: unknown, createWindow: () => BrowserWindow): Promise<void> {
   const id = ++deliveryId
   pending = null
-  const error = await openProblem(request.library, request.assetId).catch((e: unknown) => (e instanceof Error ? e.message : String(e)))
+  const delivery = await read(raw).catch((e: unknown): OpenDelivery => ({ request: null, error: e instanceof Error ? e.message : String(e) }))
   if (id !== deliveryId) return
-  pending = { request, error }
+  pending = delivery
   const win = BrowserWindow.getAllWindows()[0] ?? createWindow()
   if (win.isMinimized()) win.restore()
   if (quietWindow(process.env).quiet) win.showInactive()

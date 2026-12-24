@@ -208,7 +208,7 @@ async function attachValueLayer(lib: Library, ref: PathRef, target: Extract<Path
     const doc = { ...stroke, layers: stroke.layers.map((layer) => ({ ...layer, offsetY })) }
     const pathName = path.name.endsWith('궤적') ? path.name : `${path.name} 궤적`
     const name = setup ? target.name : [...pathName].slice(0, 40).join('')
-    const asset = await createEffectValues(lib, { name, description: setup?.request || path.meaning, profile, palette, viewpoint: setup?.viewpoint, document: doc })
+    const asset = await createEffectValues(lib, { name, description: setup?.request || path.meaning, profile, palette, viewpoint: setup?.viewpoint, plannedAs: setup?.plannedAs, document: doc })
     await placePreview(lib.root, asset.meta.assetId, path, true)
     return asset.meta.assetId
   }

@@ -10,6 +10,7 @@ import { DIRECTIONS, type Direction, type DirectionSetName } from '../shared/rig
 import type { RigBody } from '../shared/stageSetup'
 import { isAssetViewpoint, type AssetViewpoint } from '../shared/mannequin'
 import type { CharacterGoal } from '../shared/characterTasks'
+import { isPlannedAs, type PlannedAs } from '../shared/openRequest'
 import { HELD_ARMS, type HeldArm } from '../shared/heldArm'
 import { BlobStore, isBlobRef, type BlobRef } from './blobs'
 import { readJson, writeJsonAtomic } from './fsx'
@@ -45,6 +46,8 @@ export interface AssetMeta {
   motions: Record<string, string>
   lastExportVersion: number
   variantOf?: { assetId: string; version: number }
+  /** W208: the piece of a game plan this asset was made for (「aixel에서 만들기」 in game-planner). */
+  plannedAs?: PlannedAs
   /**
    * Make fields of a motion that the editor does not edit yet (`keyPoses`, `hand`, `frameIntents`…), carried from
    * a migrated game asset and written back into the bundle's `asset.json` as they are. Motion name → fields.
@@ -184,6 +187,7 @@ export function parseAssetMeta(value: unknown): AssetMeta {
     motions: Object.fromEntries(Object.entries(motions).map(([name, id]) => [name, asString(id, `motions.${name}`)])),
     lastExportVersion: asInt(raw.lastExportVersion, 'meta.json lastExportVersion', 0),
     ...(raw.variantOf === undefined ? {} : { variantOf: parseVariantOf(raw.variantOf) }),
+    ...(isPlannedAs(raw.plannedAs) ? { plannedAs: raw.plannedAs } : {}),
     ...(raw.outline === undefined ? {} : { outline: asBool(raw.outline, 'meta.json outline') }),
     ...(raw.finish === undefined ? {} : { finish: parseFinishSettings(raw.finish, 'meta.json finish') }),
     ...(raw.motionFields === undefined ? {} : { motionFields: parseMotionFields(raw.motionFields) }),
@@ -296,7 +300,7 @@ const metaBaselines = new WeakMap<AssetMeta, AssetMeta>()
 
 export async function createAsset(
   lib: Library,
-  input: { kind: AssetKind; method: string; name: string; profile?: AssetMeta['profile']; viewpoint?: AssetViewpoint; backgroundDesign?: boolean; nativeTiles?: boolean; partRig?: AssetMeta['partRig']; directionSet?: DirectionSetName; mannequin?: boolean; goal?: CharacterGoal; initialPose?: InitialPose; composition?: CharacterComposition; bodyPlan?: AssetMeta['bodyPlan']; variantOf?: AssetMeta['variantOf'] },
+  input: { kind: AssetKind; method: string; name: string; profile?: AssetMeta['profile']; viewpoint?: AssetViewpoint; backgroundDesign?: boolean; nativeTiles?: boolean; partRig?: AssetMeta['partRig']; directionSet?: DirectionSetName; mannequin?: boolean; goal?: CharacterGoal; initialPose?: InitialPose; composition?: CharacterComposition; bodyPlan?: AssetMeta['bodyPlan']; variantOf?: AssetMeta['variantOf']; plannedAs?: PlannedAs },
   initialize?: (asset: AssetHandle) => Promise<void>,
   reserved?: ReservedAsset
 ): Promise<AssetHandle> {
@@ -313,6 +317,7 @@ export async function createAsset(
     motions: {},
     lastExportVersion: 0,
     ...(input.variantOf === undefined ? {} : { variantOf: parseVariantOf(input.variantOf) }),
+    ...(input.plannedAs && { plannedAs: input.plannedAs }),
     ...(input.partRig === undefined ? {} : { partRig: parsePartRig(input.partRig) }),
     ...(input.viewpoint === undefined ? {} : { viewpoint: parseAssetViewpoint(input.viewpoint) }),
     ...(input.nativeTiles ? { nativeTiles: true as const } : {}),

@@ -9,6 +9,7 @@ import type { StartShape } from './effects/params'
 import type { AssetInputChoice } from './assetInputs'
 import type { PaletteRef } from './palettes'
 import type { StyleRef } from './styles'
+import type { PlannedAs } from './openRequest'
 import type { LibraryDesignPick } from './stageSetup'
 import { DOOR_FINISH_STAGE, MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, TILESET_MOTION_STAGE, WALL_FINISH_STAGE, tileKindSettingsProblem, type CoverPlan, type TileKindFinish, type TileKindPanel, type TileKindSettings, type TileMotionView } from './tileKinds'
 import type { CellPoint, InputVersionRef } from './stages'
@@ -401,6 +402,7 @@ export interface KindExportFields {
 
 /** `createAsset` (stageSetup.ts) for the M6a kinds. Characters keep `createCharacter`. */
 export interface KindAssetRequest {
+  plannedAs?: PlannedAs
   /** Item and effect viewpoint. Other kinds keep the view in their settings. */
   viewpoint?: AssetViewpoint
   /** Saved with the material, then passed back when making the cover from that material. */

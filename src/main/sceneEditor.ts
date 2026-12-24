@@ -147,7 +147,8 @@ export function registerSceneEditorIpc(): void {
     const asset = await importScene(await openLibrary(input.root), {
       file: input.file, name: input.name, ...(input.profileId ? { profileId: input.profileId } : {}),
       ...(input.view ? { view: input.view } : {}), ...(input.eightDirections ? { eightDirections: true } : {}),
-      ...(input.baseDirection ? { baseDirection: input.baseDirection } : {})
+      ...(input.baseDirection ? { baseDirection: input.baseDirection } : {}),
+      plannedAs: input.plannedAs
     })
     return { assetId: asset.meta.assetId }
   }))
