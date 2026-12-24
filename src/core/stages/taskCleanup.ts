@@ -491,7 +491,7 @@ async function pixelSelection(work: PixelWork, state: CleanupState) {
       : work.hand?.origin?.pending ? '손질 실행 결과를 먼저 처리해 주세요.'
         : already ? '이미 확정한 판입니다.'
           : artifacts.checks.some(({ level, ok }) => level === 'block' && !ok) ? '확정을 막는 검사 문제를 고쳐 주세요.' : null
-  return { final, finalHash, draftHash, confirmHash, confirmWhy, artifacts, checkedAt, checksOff, clean: cleanMatches ? clean : null }
+  return { final, finalHash, draftHash, confirmHash, confirmWhy, artifacts, upstreamFailures, checkedAt, checksOff, pixelMatches, clean: cleanMatches ? clean : null }
 }
 
 export async function readPixelTask(ctx: StageContext) {
@@ -521,6 +521,27 @@ export async function readPixelTask(ctx: StageContext) {
       beforePreview: finalPreview, afterPreview: await preview(work.asset, proposal.base) }
   }
   return { available: true, pixel, upstream, confirmHash: selected.confirmHash, confirmWhy: selected.confirmWhy }
+}
+
+/**
+ * What confirming the 손질 picture from another window would take along, read under the graph lock. `before` is the
+ * picture before that window's own edit. Null: no cleanup was ever prepared, and 04 is confirmed on its own.
+ */
+export async function pixelTaskPending(ctx: StageContext, before?: string) {
+  if (!await exists(statePath(ctx.asset))) return null
+  const work = await pixelWork(ctx)
+  if (!work?.state) return { remaining: ['픽셀 원본에 맞춘 정리 후보'], confirmHash: null, confirmWhy: null, failed: [], base: undefined }
+  const { state, upstream, hand, latestTouch } = work
+  const { finalHash, confirmHash, confirmWhy, upstreamFailures: failed, pixelMatches, clean } = await pixelSelection(work, state)
+  const remaining = [
+    ...upstream ? ['새 디자인 쓰는 방법'] : [],
+    ...state.proposal ? ['겹친 칸 고르기'] : [],
+    ...state.needsRebase ? ['새 픽셀 원본과 손질 그림 비교'] : [],
+    ...hand?.origin?.pending ? ['손질 실행 결과'] : [],
+    ...!pixelMatches ? ['픽셀 원본'] : !clean ? ['정리 선택'] : [],
+    ...(before ?? finalHash) !== latestTouch?.documentHash ? ['손질 그림'] : []
+  ]
+  return { remaining, confirmHash, confirmWhy, failed, base: state.base }
 }
 
 export async function confirmPixelTask(target: CharacterTaskTarget, request: ConfirmTaskRequest, guard?: () => void) {

@@ -15,6 +15,7 @@ import { openAsset } from '../core/asset'
 import { readPublishedBundle } from '../core/exportBundle'
 import { openWorkbench } from './openWorkbench'
 import { getExportOptions } from './stageSettings'
+import { pixelIdle } from './stages'
 
 type AssetTarget = { root: string; assetId: string; gameId?: string | null }
 
@@ -84,7 +85,7 @@ export function registerExportIpc(): void {
   })
   ipcMain.handle(EXPORT_IPC.characterPaletteFix, async (_event, target: PaletteFixTarget, action: PaletteFixAction): Promise<PaletteFixResult> => {
     try {
-      return { ok: true, ...await characterPaletteFix(target, action) }
+      return { ok: true, ...await characterPaletteFix(target, action, () => pixelIdle(target)) }
     } catch (error) {
       return { ok: false, error: messageOf(error) }
     }

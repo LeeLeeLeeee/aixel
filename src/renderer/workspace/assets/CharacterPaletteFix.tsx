@@ -1,16 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import { nearestColor } from '../../../core/methods/pixel/tools/color'
-import type { ExportPreview, PaletteFixAction, PaletteFixResult, PaletteFixTarget, PaletteFixView, PaletteIssue } from '../../../shared/exportPreview'
+import type { ExportPreview, PaletteFixAction, PaletteFixBlock, PaletteFixResult, PaletteFixTarget, PaletteFixView, PaletteIssue } from '../../../shared/exportPreview'
+import { isMotionStage } from '../../../shared/motions'
+import { DIRECTIONS_STAGE } from '../../../shared/rig'
 
 import { useRunChoice } from '../../common/RunChoice'
 import { useAssetRuns } from '../../common/TopBar'
 import './characterPaletteFix.css'
 
-export function SendPaletteIssues({ root, assetId, preview, onConfirmed }: {
+export function SendPaletteIssues({ root, assetId, preview, onConfirmed, onStage }: {
   root: string
   assetId: string
   preview: ExportPreview
   onConfirmed: () => void
+  onStage: (stageId: string) => void
 }) {
   const gameId = preview.expectedVersions.targetProfile?.gameId
   const [session, setSession] = useState<{ issue: PaletteIssue; following: PaletteIssue[]; preferred?: string } | null>(null)
@@ -42,7 +45,7 @@ export function SendPaletteIssues({ root, assetId, preview, onConfirmed }: {
     {session && gameId && <CharacterPaletteFix key={session.issue.path + session.issue.color}
       issue={session.issue} preferred={session.preferred} nextLabel={session.following[0]?.label}
       target={{ root, assetId, gameId, path: session.issue.path, color: session.issue.color }}
-      onClose={close} onConfirmed={() => {
+      onClose={close} onStage={onStage} onConfirmed={() => {
         saved.current = true
         if (!session.following.length) close()
       }} onNext={async preferred => {
@@ -100,7 +103,7 @@ function CutPicture({ url, cells = [], width, height }: { url: string; cells?: n
   </svg>
 }
 
-function CharacterPaletteFix({ target, issue, preferred, nextLabel, onClose, onConfirmed, onNext }: {
+function CharacterPaletteFix({ target, issue, preferred, nextLabel, onClose, onConfirmed, onNext, onStage }: {
   target: PaletteFixTarget
   issue: PaletteIssue
   preferred?: string
@@ -108,6 +111,7 @@ function CharacterPaletteFix({ target, issue, preferred, nextLabel, onClose, onC
   onClose: () => void
   onConfirmed: () => void
   onNext: (replacement: string) => Promise<void>
+  onStage: (stageId: string) => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [view, setView] = useState<PaletteFixView | null>(null)
@@ -120,6 +124,8 @@ function CharacterPaletteFix({ target, issue, preferred, nextLabel, onClose, onC
   } | null>(null)
   const [working, setWorking] = useState(false)
   const [error, setError] = useState('')
+  const [blocked, setBlocked] = useState<PaletteFixBlock | null>(null)
+  const [reads, setReads] = useState(0)
   const [previewError, setPreviewError] = useState('')
   const [reasonFor, setReasonFor] = useState('')
   const [reason, setReason] = useState('')
@@ -139,6 +145,7 @@ function CharacterPaletteFix({ target, issue, preferred, nextLabel, onClose, onC
     void window.aixelExport.characterPaletteFix({ root, assetId, gameId, path, color }, { kind: 'open' }).catch(errorResult).then(result => {
       if (!active) return
       if (!result.ok) { setError(result.error); return }
+      if ('blocked' in result) { setBlocked(result.blocked); return }
       if (!('view' in result)) return
       const available = result.view.cuts.filter(row => row.cells.length).map(row => row.number)
       setView(result.view)
@@ -147,7 +154,7 @@ function CharacterPaletteFix({ target, issue, preferred, nextLabel, onClose, onC
       setReplacement(preferred && result.view.palette.includes(preferred) ? preferred : nearestColor(color, result.view.palette) ?? '')
     })
     return () => { active = false }
-  }, [root, assetId, gameId, path, color, preferred])
+  }, [root, assetId, gameId, path, color, preferred, reads])
   const previewKey = JSON.stringify([view?.draftHash, cuts, replacement])
   useEffect(() => {
     setPreview(null)
@@ -175,8 +182,11 @@ function CharacterPaletteFix({ target, issue, preferred, nextLabel, onClose, onC
     const result = await window.aixelExport.characterPaletteFix(target, action).catch(errorResult)
     setWorking(false)
     if (!result.ok) { setError(result.error); return }
+    if ('blocked' in result) { setBlocked(result.blocked); return }
+    setBlocked(null)
     if ('version' in result) {
       setConfirmedVersion(result.version)
+      if (result.message) setError(result.message)
       onConfirmed()
       return
     }
@@ -207,6 +217,20 @@ function CharacterPaletteFix({ target, issue, preferred, nextLabel, onClose, onC
     setWorking(false)
     if (!result.ok) { setError(result.error); return }
     setReviewRunId(result.run.runId)
+  }
+
+  async function keepSource(stageId: string) {
+    setWorking(true)
+    setError('')
+    try {
+      await window.aixelMotions.keep({ root, assetId, stageId })
+      setBlocked(null)
+      setReads(n => n + 1)
+    } catch (reason) {
+      setError(errorResult(reason).error)
+    } finally {
+      setWorking(false)
+    }
   }
 
   async function goNext() {
@@ -280,6 +304,7 @@ function CharacterPaletteFix({ target, issue, preferred, nextLabel, onClose, onC
               </button>)}</div>
             </details>
             {comparison}
+            {view.note && <p>{view.note}</p>}
             <button type="button" className="ws-btn ws-btn-primary" disabled={!cuts.length || !ready || working}
               onClick={() => void act('apply')}>고른 컷 {cuts.length}개 한 번에 바꾸기</button>
           </>}
@@ -302,7 +327,16 @@ function CharacterPaletteFix({ target, issue, preferred, nextLabel, onClose, onC
           disabled={working} onChange={event => setCuts(event.target.checked ? [...cuts, row.number] : cuts.filter(n => n !== row.number))} />{row.cells.length}칸</label>}
       </div>)}</section>
     </>}
-    {!view && !error && <p role="status">문제 컷 읽는 중</p>}
+    {!view && !error && !blocked && <p role="status">문제 컷 읽는 중</p>}
+    {blocked && <section className="palette-fix-blocked" aria-label="확정할 수 없는 까닭">
+      <p role="alert">{blocked.text}</p>
+      {!!blocked.remaining?.length && <ul>{blocked.remaining.map(item => <li key={item}>{item}</li>)}</ul>}
+      {blocked.keepSource && <button type="button" className="ws-btn ws-btn-primary" disabled={working}
+        onClick={() => void keepSource(blocked.stageId)}>옛 기준 그대로 쓰기</button>}
+      <button type="button" className="ws-btn" disabled={working} onClick={() => onStage(blocked.stageId)}>{
+        isMotionStage(blocked.stageId) ? '동작 열기' : blocked.stageId === DIRECTIONS_STAGE ? '방향 그림 열기'
+          : blocked.stageId === '04-touch' ? '픽셀 손질 열기' : '단계 열기'}</button>
+    </section>}
     {(error || previewError) && <p role="alert">{error || previewError}</p>}
   </dialog>
 }

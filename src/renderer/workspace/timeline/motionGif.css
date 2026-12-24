@@ -17,7 +17,7 @@
   place-items: center;
   background: repeating-conic-gradient(#37343b 0% 25%, #2b292f 0% 50%) 0 0 / 16px 16px;
 }
-.ws-motion-gif-preview img { object-fit: contain; max-width: 100%; max-height: 100%; image-rendering: pixelated; }
+.ws-motion-gif-preview img { image-rendering: pixelated; }
 .ws-motion-gif-options { display: grid; align-content: center; gap: 12px; }
 .ws-motion-gif-options div { display: flex; gap: 4px; }
 .ws-motion-gif-options [aria-pressed="true"] { border-color: #f3a66f; color: #ffc599; }

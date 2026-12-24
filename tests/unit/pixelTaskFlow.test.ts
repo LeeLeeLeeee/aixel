@@ -1,6 +1,9 @@
 import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
+import { characterPaletteFix } from '../../src/core/characterPaletteFix'
+import { writeJsonAtomic } from '../../src/core/fsx'
 import { hashJson } from '../../src/core/hash'
+import { libraryPaths } from '../../src/core/library'
 import { describe, expect, it } from 'vitest'
 import type { CellsChange } from '../../src/core/methods/pixel/cells'
 import { layerGrid } from '../../src/core/methods/pixel/grid'
@@ -215,4 +218,85 @@ describe.skipIf(!pythonPath)('픽셀 손질 일', () => {
     expect(await stage(TOUCH).readDraft()).toEqual(hand)
   })
 
+})
+
+describe.skipIf(!pythonPath)('보내기의 색 고치기로 기준 그림 확정', () => {
+  const GREEN = '#00ff00'
+
+  async function confirmed() {
+    const made = await setup()
+    const { asset, target, read, action, confirm } = made
+    await action({ kind: 'prepare' })
+    await confirm((await read()).tasks.find(({ id }) => id === 'pixel')!.confirmHash!)
+    await writeJsonAtomic(join(libraryPaths.profiles(asset.lib.root), 'B.json'), {
+      schemaVersion: 1, gameId: 'B', version: 1, view: 'side', tileSize: { width: 16, height: 16 },
+      palette: [BLUE, GREEN], style: null, referenceHeight: null, characters: [], items: []
+    })
+    const issue = { ...target, gameId: 'B', path: '기준그림.png', color: RED }
+    const open = () => characterPaletteFix(issue, { kind: 'open' })
+    const apply = async () => {
+      const opened = await open()
+      if (!('view' in opened) || !opened.view) throw new Error(JSON.stringify(opened))
+      const { revision, draftHash } = opened.view
+      const applied = await characterPaletteFix(issue, { kind: 'apply', revision, draftHash, cuts: [1], replacement: GREEN })
+      if (!('view' in applied) || !applied.view || !applied.editId) throw new Error(JSON.stringify(applied))
+      return { kind: 'confirm' as const, revision, draftHash: applied.view.draftHash, editId: applied.editId }
+    }
+    return { ...made, issue, open, apply }
+  }
+
+  it('픽셀 손질 일의 확정으로 새 손질 판만 만들고 작업본을 그 판에 맞춘다', async () => {
+    const { issue, apply, read, versions, stage } = await confirmed()
+    const edit = await apply()
+    expect(await characterPaletteFix(issue, edit)).toEqual({ version: 2 })
+    expect(await versions()).toEqual([[1], [1], [1, 2]])
+    const after = await read()
+    expect(after.tasks.find(({ id }) => id === 'pixel')).toMatchObject({ hasDraft: false, confirmWhy: '이미 확정한 판입니다.' })
+    const version = (await stage(TOUCH).latestVersion())!
+    expect(version.documentHash).toBe(edit.draftHash)
+    expect(version.inputs).toEqual([versionRef(stage(CLEAN).asset, (await stage(CLEAN).latestVersion())!)])
+  })
+
+  const others = [['픽셀 원본', '픽셀 원본에 맞춘 정리 후보'], ['정리 선택', '정리 선택'], ['손질 그림', '손질 그림']] as const
+
+  async function changeOther({ read, action, stage, grid }: Awaited<ReturnType<typeof confirmed>>, what: typeof others[number][0]) {
+    const { pixel } = await read()
+    if (!pixel) throw new Error('missing pixel task')
+    if (what === '정리 선택') {
+      const { sourceHash, review } = pixel
+      const [candidate] = review.plan.candidates
+      return action({ kind: 'select', sourceHash, previewRevision: review.previewRevision,
+        overrides: { outline: false, options: { [candidate.id]: candidate.options[0].id } } })
+    }
+    if (what === '손질 그림') await action({ kind: 'edit', finalHash: pixel.finalHash })
+    const edited = stage(what === '픽셀 원본' ? PIXEL : TOUCH)
+    const { document } = await edited.readDraft()
+    const before = (await grid(document)).cells[30 * 48 + 20]
+    const change: CellsChange = { type: 'cells', layerId: document.layers[0].id, frameId: document.frames[0].id, cells: [{ x: 20, y: 30, before, after: BLUE }] }
+    await edited.applyEdit({ author: 'human', baseHash: documentHash(document), changes: [change] })
+  }
+
+  it.each(others)('%s에 확정하지 않은 수정이 있으면 바꾸기 전에 알린다', async (what, label) => {
+    const made = await confirmed()
+    await changeOther(made, what)
+    const draft = await made.stage(TOUCH).hasDraft() ? await made.stage(TOUCH).readDraft() : null
+    expect(await made.open()).toMatchObject({ blocked: { stageId: TOUCH, remaining: expect.arrayContaining([label]) } })
+    expect(await made.stage(TOUCH).hasDraft() ? await made.stage(TOUCH).readDraft() : null).toEqual(draft)
+  })
+
+  it.each(others)('색을 바꾼 뒤 생긴 %s 수정을 함께 확정하지 않는다', async (what) => {
+    const made = await confirmed()
+    const edit = await made.apply()
+    await changeOther(made, what)
+    const late = await characterPaletteFix(made.issue, edit).catch((error: Error) => error.message)
+    expect(late).not.toHaveProperty('version')
+    expect(await made.versions()).toEqual([[1], [1], [1]])
+  })
+
+  it('손질의 실행 결과가 남아 있으면 확정하지 않는다', async () => {
+    const { issue, apply, versions } = await confirmed()
+    const edit = await apply()
+    await expect(characterPaletteFix(issue, edit, () => { throw new Error('실행 결과를 먼저 처리해 주세요.') })).rejects.toThrow('실행 결과')
+    expect(await versions()).toEqual([[1], [1], [1]])
+  })
 })

@@ -747,6 +747,8 @@ describe.each(['side', 'top-down', 'quarter'] as const)('game-specific character
     const set = camera === 'quarter' ? camera : 'top-down'
     const [base, other] = set === 'quarter' ? ['se', 'ne'] as const : ['e', 's'] as const
     doc.directions = { set, base, drawn: { [other]: doc.frames[0].id }, flip: {} }
+    stage.asset.meta.directionSet = set
+    await saveAssetMeta(stage.asset)
     const turns = new StageStore(stage.asset, '07-directions')
     await turns.createDraft(doc, 'human', { inputs: [{ assetId, stageId: '04-touch', version: pinned.version, hash: pinned.documentHash }], startedFrom: null })
     await turns.commitVersion('human')
@@ -762,6 +764,13 @@ describe.each(['side', 'top-down', 'quarter'] as const)('game-specific character
     expect(applied.view?.cuts[0].after).toBeTruthy()
     expect(documentHash((await stage.readDraft()).document)).toBe(pinned.documentHash)
     expect(documentHash((await turns.readDraft()).document)).toBe(applied.view?.draftHash)
+    if (!applied.editId) throw new Error('missing edit')
+    expect(await characterPaletteFix(target, { kind: 'confirm', revision, editId: applied.editId, draftHash: applied.view.draftHash })).toEqual({ version: 2 })
+    expect((await readExportPreview(lib, assetId, 'B')).paletteIssues?.some(row => row.path === path)).toBe(false)
+
+    // The base picture of a character with directions: said before the change, as 07 then has to be confirmed again.
+    const baseTarget = { ...target, path: '기준그림.png' }
+    expect((await paletteFixView(baseTarget, { kind: 'open' })).view.note).toContain('방향 그림을 새 기준으로 다시 확정')
   })
 
   it('fixes a base picture in one draft edit and preserves the original confirmed and published pictures', async () => {

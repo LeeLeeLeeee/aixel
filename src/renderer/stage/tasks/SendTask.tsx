@@ -2,6 +2,7 @@ import { CharacterStageFrame } from '../CharacterStageFrame'
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { EXPORT_MARKS_RECOVERY_FAILED, EXPORT_PLAN_CHANGED, PALETTE_OUTSIDE, type ExportPreview, type ExportPreviewRow } from '../../../shared/exportPreview'
 import { UNKNOWN_HAND_SIDE_NOTE } from '../../../shared/heldArm'
+import { isMotionStage } from '../../../shared/motions'
 import { DIRECTION_WORDS, type Direction } from '../../../shared/rig'
 import type { CharacterTasksView } from '../../../shared/characterTasks'
 import type { AssetFinishView, StageView } from '../../../shared/stages'
@@ -325,7 +326,8 @@ export function SendTask({ root, assetId, assetName, view, onLibrary, onMotions,
               <ul>{preview.blockers.filter(blocker => !preview.paletteIssues?.length || !blocker.startsWith(PALETTE_OUTSIDE))
                 .map((blocker, index) => <li key={index}>{blockerLabel(blocker)}</li>)}</ul>
               <SendPaletteIssues key={preview.expectedVersions.targetProfile?.gameId} root={root} assetId={assetId} preview={preview}
-                onConfirmed={() => { void reload(); onSaved() }} />
+                onConfirmed={() => { void reload(); onSaved() }}
+                onStage={(stageId) => isMotionStage(stageId) && onFixOld ? onFixOld(stageId) : onTask(stageId)} />
             </section>
           ) : null}
           {oldMotions.length ? (

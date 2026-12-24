@@ -124,6 +124,11 @@ button.palette-fix-issue:hover { background: #262626; }
 .palette-fix-cuts input { accent-color: var(--ws-orange, #fb794d); }
 .palette-fix [aria-pressed="true"] { outline: 2px solid var(--ws-orange, #fb794d); }
 
+.palette-fix-blocked { flex: none; padding: 10px 0; }
+.palette-fix-blocked p { margin: 0 0 10px; }
+.palette-fix-blocked ul { margin: 0 0 10px; padding-left: 20px; }
+.palette-fix-blocked button + button { margin-left: 8px; }
+
 @media (max-width: 670px) {
   .palette-fix-body { grid-template-columns: minmax(0, 1fr); min-height: auto; }
   .palette-fix-problem { min-height: 260px; }
