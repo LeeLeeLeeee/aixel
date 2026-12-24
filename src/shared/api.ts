@@ -178,7 +178,12 @@ export const SENT_NEXT = '게임에 넣으려면 game-workbench에서 「aixel�
 
 import type { GifScale, MotionGifPreviewResult, MotionGifSaveResult, MotionGifSource } from './motionGif'
 
+import type { AiAssetRecord, AiRecordGame } from './aiAssetRecord'
+
 export interface AixelExportApi {
+  aiRecordGames(): Promise<AiRecordGame[]>
+  aiAssetRecords(root: string, gameId: string): Promise<AiAssetRecord[]>
+  saveAiAssetRecords(rows: Omit<AiAssetRecord, 'image'>[]): Promise<boolean>
   colorVariant(target: { root: string; assetId: string }, action: ColorVariantAction): Promise<ColorVariantResult>
   previewMotionGif(source: MotionGifSource): Promise<MotionGifPreviewResult>
   saveMotionGif(source: MotionGifSource, frameIds: string[], scale: GifScale): Promise<MotionGifSaveResult>
@@ -198,6 +203,9 @@ export interface AixelExportApi {
 }
 
 export const EXPORT_IPC = {
+  aiRecordGames: 'export:ai-record-games',
+  aiAssetRecords: 'export:ai-asset-records',
+  saveAiAssetRecords: 'export:save-ai-asset-records',
   colorVariant: 'export:color-variant',
   send: 'export:send',
   png: 'export:png',

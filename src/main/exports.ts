@@ -1,3 +1,8 @@
+import { join } from 'node:path'
+import { writeFile } from 'node:fs/promises'
+import { readAiAssetRecords } from '../core/aiAssetRecord'
+import { readAiRecordGames } from '../core/aiAssetInventory'
+import { aiAssetCsv, type AiAssetRecord } from '../shared/aiAssetRecord'
 import { colorVariant } from '../core/colorVariant'
 import type { ColorVariantAction, ColorVariantResult } from '../shared/colorVariant'
 import { characterPaletteFix } from '../core/characterPaletteFix'
@@ -29,6 +34,23 @@ const messageOf = (error: unknown): string => error instanceof Error ? error.mes
 
 /** 게임에 보내기 (M3). The stage watcher sees `exported/v<N>.json` and tells the screens. */
 export function registerExportIpc(): void {
+  const aiRecordGames = () => readAiRecordGames(process.env.AIXEL_WORKBENCH_CONFIG ??
+    join(app.getPath('appData'), 'game-workbench', 'config.json'))
+  ipcMain.handle(EXPORT_IPC.aiRecordGames, async () =>
+    (await aiRecordGames()).map(({ id, name }) => ({ id, name })))
+  ipcMain.handle(EXPORT_IPC.aiAssetRecords, async (_event, root: string, gameId: string) => {
+    const game = (await aiRecordGames()).find(({ id }) => id === gameId)
+    if (!game) throw new Error('Workbench에서 게임을 찾을 수 없습니다.')
+    return readAiAssetRecords(root, game)
+  })
+  ipcMain.handle(EXPORT_IPC.saveAiAssetRecords, async (event, rows: Omit<AiAssetRecord, 'image'>[]) => {
+    const options = { defaultPath: 'AI를 쓴 에셋 기록.csv', filters: [{ name: 'CSV', extensions: ['csv'] }] }
+    const owner = BrowserWindow.fromWebContents(event.sender)
+    const { canceled, filePath } = await (owner ? dialog.showSaveDialog(owner, options) : dialog.showSaveDialog(options))
+    if (canceled || !filePath) return false
+    await writeFile(filePath, aiAssetCsv(rows), 'utf8')
+    return true
+  })
   ipcMain.handle(EXPORT_IPC.colorVariant, async (_event, target: AssetTarget, action: ColorVariantAction): Promise<ColorVariantResult> => {
     try {
       return { ok: true, ...await colorVariant(target.root, target.assetId, action) }
