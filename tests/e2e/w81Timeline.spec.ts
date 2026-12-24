@@ -11,6 +11,8 @@ import { addFrame } from '../../src/core/methods/pixel/frameChanges'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { documentHash } from '../../src/core/stage'
 import { EditorSession } from '../../src/main/editorService'
+import { IPC } from '../../src/shared/api'
+import { pauseIpc } from './taskFixture'
 
 const recordDir = process.env.W81_TIMELINE_RECORD
 
@@ -119,6 +121,12 @@ test('W81B: 픽셀 컷의 시간 저장과 선택을 보존하는 재생', async
       await expect(page.locator('.ws-info')).toContainText('11배')
       const cut = page.locator('[data-cut-id]').nth(1)
       const selected = cut.locator('.wt-cut')
+      const refreshOnFocus = async () => {
+        const refresh = await pauseIpc(app, IPC.currentLibrary)
+        await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+        await refresh.wait()
+        await refresh.resume()
+      }
       await selected.click()
       await expect(selected).toHaveAttribute('aria-pressed', 'true')
       const thumbnails = page.locator('.ws-row[aria-selected=true] .wt-cell img')
@@ -243,6 +251,7 @@ test('W81B: 픽셀 컷의 시간 저장과 선택을 보존하는 재생', async
           expect(box.width).toBeGreaterThanOrEqual(36)
           expect(box.height).toBeGreaterThanOrEqual(36)
         }
+        await refreshOnFocus()
         await eye.click()
         await expect(page.getByRole('button', { name: /빛의 범위 · 보임/ })).toBeVisible()
         expect(await cutBoxes()).toEqual(placement)
@@ -327,6 +336,7 @@ test('W81B: 픽셀 컷의 시간 저장과 선택을 보존하는 재생', async
       const referenceRow = page.locator('.ws-row').filter({ has: page.getByRole('button', { name: '마지막 컷 참고', exact: true }) })
       await expect(referenceRow.locator('.wt-cell').nth(2).locator('img')).toHaveCount(1)
       await expect(referenceRow.locator('.wt-cell').nth(1).locator('img')).toHaveCount(0)
+      await refreshOnFocus()
       await session.act({ type: 'setDuration', frameId: thirdId, ms: 2000 })
       await expect(page.locator('[data-cut-id]').nth(2).locator('.wt-ms')).toHaveText('2000ms')
       await page.locator('.ws-top').getByRole('button', { name: '보기', exact: true }).click()
@@ -521,6 +531,7 @@ test('W81B: 픽셀 컷의 시간 저장과 선택을 보존하는 재생', async
           const input = await typeTime(String(ms))
           await input.press('Enter')
           await expect.poll(async () => duration((await times()).document)).toBe(ms)
+          await expect(cut.locator('.wt-ms')).toHaveText(`${ms}ms`)
         }
         const typed = await typeTime('200')
         await typed.press('End')
@@ -535,6 +546,8 @@ test('W81B: 픽셀 컷의 시간 저장과 선택을 보존하는 재생', async
         await expect.poll(hash).toBe(documentHash(painted.document))
         await undo.click()
         await expect.poll(hash).toBe(baseline)
+        const note = page.locator('.ws-note')
+        await expect(note).toHaveText(/^되돌림: .*컷 2 · 손으로 고침$/)
 
         await setTime(137)
         const held = (await times()).history.done
@@ -555,7 +568,6 @@ test('W81B: 픽셀 컷의 시간 저장과 선택을 보존하는 재생', async
         await setTime(1)
         await setTime(7)
         const short = (await times()).history.done
-        const note = page.locator('.ws-note')
         await handle.press('ArrowLeft')
         await expect(note).toContainText('끌어 바꾸는 컷 시간은 10–60000ms에서 멈춤')
         await expect(handle).toHaveAttribute('aria-valuenow', '7')
@@ -579,6 +591,7 @@ test('W81B: 픽셀 컷의 시간 저장과 선택을 보존하는 재생', async
         expect((await times()).history.done).toEqual(short)
         await handle.press('ArrowRight')
         await expect.poll(async () => duration((await times()).document)).toBe(17)
+        await expect(handle).toHaveAttribute('aria-valuenow', '17')
         await handle.press('ArrowLeft')
         await expect.poll(async () => duration((await times()).document)).toBe(10)
         await expect(note).toContainText('끌어 바꾸는 컷 시간은 10–60000ms에서 멈춤')
