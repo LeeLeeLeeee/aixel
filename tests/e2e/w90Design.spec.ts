@@ -59,7 +59,9 @@ test('새 에셋 종류마다 이름과 요청 글을 스크롤 없이 입력할
         await button(page, label).click()
         const name = page.locator('#new-name')
         const request = page.locator('#new-request')
-        for (const field of [name, request, page.getByRole('button', { name: '시작할 그림 고르기' })]) {
+        // UI는 앱의 기본 한 벌에서 시작해 고를 그림이 없다.
+        const start = id === 'ui' ? [] : [page.getByRole('button', { name: '시작할 그림 고르기' })]
+        for (const field of [name, request, ...start]) {
           await expect(field).toBeInViewport({ ratio: 1 })
         }
         await expect(page.locator('.new-stage')).toBeInViewport({ ratio: 1 })
