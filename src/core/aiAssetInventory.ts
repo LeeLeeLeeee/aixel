@@ -62,14 +62,15 @@ interface InstalledAsset {
 }
 
 const label = (kind: string) => KIND_CARDS.find(card => card.id === kind)?.label ?? ({
-  map: '방', 'effect-set': '이펙트 세트', skill: '스킬', sound: '소리', font: '글꼴', ui: 'UI'
+  map: '방', 'effect-set': '이펙트 세트', sound: '소리', font: '글꼴', ui: 'UI'
 } as Record<string, string>)[kind] ?? '종류 기록 없음'
 
+// Skills are left out: they are values, and the effects they show are listed themselves.
 const playRoots = [
-  ['assets/effects', 'effect'], ['assets/effect-sets', 'effect-set'], ['assets/skills', 'skill'],
+  ['assets/effects', 'effect'], ['assets/effect-sets', 'effect-set'],
   ['assets/sounds', 'sound'], ['assets/ui', 'ui'], ['assets/fonts', 'font']
 ] as const
-const documents = ['asset.json', 'set.json', 'effect.json', 'map.json', 'sound.json', 'skill.json', 'font.json'] as const
+const documents = ['asset.json', 'set.json', 'effect.json', 'map.json', 'sound.json', 'font.json'] as const
 
 function installedSource(value: unknown): InstalledSource | null {
   const source = record(value)
@@ -117,10 +118,9 @@ export async function readInstalledAiAssets(gameDir: string): Promise<InstalledA
       if (entry.name.startsWith('.')) continue
       const path = join(dir, entry.name)
       if (kind === 'character' && (playRoots.some(([folder]) => path === join(root, folder)) ||
-          path === join(root, 'generated') || within(join(root, 'generated/asset-effects'), path))) continue
+          path === join(root, 'assets/skills') || path === join(root, 'generated') || within(join(root, 'generated/asset-effects'), path))) continue
       if (entry.isDirectory() && !candidates.has(path)) candidates.set(path, kind)
-      if (entry.isFile() && (kind === 'skill' && /\.json$/i.test(entry.name) ||
-        kind === 'sound' && /\.(?:ogg|wav|mp3)$/i.test(entry.name) || kind === 'font' && /\.(?:ttf|otf|woff2?|fnt)$/i.test(entry.name))) singleFiles.set(path, kind)
+      if (entry.isFile() && (kind === 'sound' && /\.(?:ogg|wav|mp3)$/i.test(entry.name) || kind === 'font' && /\.(?:ttf|otf|woff2?|fnt)$/i.test(entry.name))) singleFiles.set(path, kind)
     }
   }
   // Registrations can also install outside the currently configured folder.
@@ -140,8 +140,8 @@ export async function readInstalledAiAssets(gameDir: string): Promise<InstalledA
       readGame(join(dir, '.workbench-registration')), entries(dir),
       Promise.all(documents.map(file => readGame(join(dir, file))))
     ])
-    const [asset, set, effect, map, sound, skill, font] = metadata
-    const doc = { ...font, ...skill, ...sound, ...map, ...effect, ...set, ...asset }
+    const [asset, set, effect, map, sound, font] = metadata
+    const doc = { ...font, ...sound, ...map, ...effect, ...set, ...asset }
     const spec = fallback === 'character' && !asset ? await readGame(join('art/make', folder, 'spec.json')) : undefined
     const kind = word(asset?.kind) ?? word(marker?.kind) ?? (map ? 'map' : word(spec?.kind) ?? fallback)
     const name = word(doc?.displayName) ?? word(doc?.name) ?? folder
@@ -152,8 +152,7 @@ export async function readInstalledAiAssets(gameDir: string): Promise<InstalledA
     }
   }))
   for (const [path, kind] of singleFiles) {
-    const doc = kind === 'skill' ? await readGame(path) : undefined
-    rows.push({ id: relative(root, path), name: word(doc?.name) ?? basename(path), kind: label(kind), image: null, source: null })
+    rows.push({ id: relative(root, path), name: basename(path), kind: label(kind), image: null, source: null })
   }
   const effects = new Map(rows.filter(row => row.kind === label('effect')).map(row => [basename(row.id), row.image]))
   for (const row of rows.filter(row => row.kind === label('effect-set') && !row.image)) {

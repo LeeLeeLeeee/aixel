@@ -76,6 +76,8 @@ test('설치 판의 기록, UI, 색 변형과 옛 에셋을 보고 안전한 CSV
     const legacy = join(game, 'assets/characters', 'old-guard')
     await put(join(legacy, 'asset.json'), { kind: 'prop', name: '=옛 성문' })
     await writeFile(join(legacy, '기준그림.png'), knight)
+    // 스킬은 그림이 아니라 값이라 세지 않는다.
+    await put(join(game, 'assets/skills/slash.json'), { name: '베기' })
     await createAsset(lib, { name: '아직 보내지 않은 그림', kind: 'character', method: 'pixel' })
 
     const csvPath = join(temp, 'record.csv')
@@ -90,7 +92,7 @@ test('설치 판의 기록, UI, 색 변형과 옛 에셋을 보고 안전한 CSV
       const select = page.getByRole('combobox', { name: '게임' })
       await select.selectOption('lantern')
       const table = page.getByRole('table', { name: 'AI를 쓴 에셋 기록' })
-      await expect(page.getByText('에셋 5개')).toBeVisible()
+      await expect(page.getByText('에셋 5개', { exact: true })).toBeVisible()
       await expect(page.getByText('AI 씀 3개 · AI 안 씀 1개 · 기록 없음 1개')).toBeVisible()
       expect((await table.boundingBox())?.width).toBeGreaterThan(900)
       await expect(table.locator('img')).toHaveCount(5)
