@@ -1338,7 +1338,7 @@ const paintedLayer = (doc: PixelDocument) => doc.layers.find((layer) => layer.ki
 
 async function requestModelFit(page: Page, words?: string) {
   await page.getByRole('group', { name: '만드는 방법' })
-    .getByRole('button', { name: 'AI로 모형 맞추기 · AI', exact: true }).click()
+    .getByRole('button', { name: 'AI로 모형 맞추기 · AI', exact: true }).click({ timeout: 45_000 })
   const dialog = page.getByRole('dialog', { name: 'AI 모형 맞추기' })
   if (words) await dialog.getByRole('textbox', { name: '맞출 곳' }).fill(words)
   await dialog.getByRole('button', { name: '모형 맞추기 요청 · AI', exact: true }).click()

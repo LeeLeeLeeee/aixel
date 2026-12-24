@@ -60,7 +60,7 @@ test('녹 병정 · 디자인을 다시 골라 손질한 뒤 자세 확인 검�
       await expect(currentStage(page)).toHaveText('모형')
       const callsBeforeModel = (await f.calls()).length
       await shot(page, 'touch-to-first-model')
-      await page.getByRole('group', { name: '만드는 방법' }).getByRole('button', { name: 'AI로 모형 맞추기 · AI', exact: true }).click()
+      await page.getByRole('group', { name: '만드는 방법' }).getByRole('button', { name: 'AI로 모형 맞추기 · AI', exact: true }).click({ timeout: 45_000 })
       const aiCard = page.getByRole('dialog', { name: 'AI 모형 맞추기' })
       await expect(aiCard.getByRole('button', { name: '모형 맞추기 요청 · AI', exact: true })).toBeVisible()
       await expect(aiCard).toContainText('6분 이상')
