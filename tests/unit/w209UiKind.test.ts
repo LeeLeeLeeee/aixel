@@ -51,6 +51,10 @@ it('막대는 채움을 가득 찬 폭으로 깐 뒤 남은 비율만큼 왼쪽�
   expect(middle(0.001)).toEqual([k, a, k, k, k, k, k, k, k, k])
   expect(middle(0)).toEqual(Array(10).fill(k))
   expect(barCells(bar, 10, 1).height).toBe(3)
+  // Higher than its picture: the middle row of the frame and of the fill repeats.
+  const high = barCells(bar, 10, 0.5, 5)
+  expect(high.height).toBe(5)
+  for (const y of [1, 2, 3]) expect(high.cells.slice(y * 10, (y + 1) * 10)).toEqual(middle(0.5))
 })
 
 it('팔레트가 있으면 기본 한 벌을 팔레트 색만으로 만들고 어두운 차례를 지킨다', async () => {
@@ -132,7 +136,7 @@ it('보낸 묶음이 게임과 약속한 모양이고 그림이 1배 그대로�
     version: 1, kind: 'ui', parts: {
       window: { file: 'window.png', slice: [7, 7, 7, 7] },
       bar: { frame: { file: 'bar-frame.png', slice: [3, 3, 3, 3] }, fill: { file: 'bar-fill.png', slice: [3, 2, 1, 2] }, inset: [3, 2, 3, 2] },
-      button: { normal: { file: 'button-normal.png' }, hover: { file: 'button-hover.png' }, pressed: { file: 'button-pressed.png' }, slice: [5, 5, 5, 5] }
+      button: { normal: { file: 'button-normal.png' }, hover: { file: 'button-hover.png' }, pressed: { file: 'button-pressed.png' }, slice: [5, 5, 5, 6] }
     }
   })
   for (const key of UI_PICTURE_KEYS.filter((key) => key !== 'dialog')) {
@@ -145,7 +149,7 @@ it('보낸 묶음이 게임과 약속한 모양이고 그림이 1배 그대로�
 
 // game-workbench carries the same pictures: tell it when this changes.
 it('기본 한 벌의 그림이 바뀌지 않았다', () => {
-  expect(sha256(JSON.stringify(basicUiParts(null)))).toMatchInlineSnapshot(`"f46697b7c4863896289ebb2f74f823867702ab2295abee35ec30449813bfa034"`)
+  expect(sha256(JSON.stringify(basicUiParts(null)))).toMatchInlineSnapshot(`"7f5833fdbf4eb57773f8ab2b318443b08f69f33262bcbcb58cd4b3f386de91fa"`)
 })
 
 function boxed(width: number, height: number, area: [number, number, number, number], color: string): Rgba {
@@ -178,7 +182,7 @@ console.log(JSON.stringify({ type: 'turn.completed' }))
 }
 
 it('AI가 그린 막대를 견주어 보고 받으면 그 부분만 바뀌고 한 번에 되돌린다', async () => {
-  const { asset, runner, start } = await aiRun([boxed(24, 10, [0, 0, 23, 9], '#204020'), boxed(24, 10, [3, 2, 20, 7], '#40c040')])
+  const { asset, runner, start } = await aiRun([boxed(24, 14, [0, 0, 23, 13], '#204020'), boxed(24, 14, [3, 2, 20, 11], '#40c040')])
   const before = (await store(asset).readDraft()).document
   const started = await start('bar')
   if (!started.ok) throw new Error(started.error)
@@ -187,7 +191,7 @@ it('AI가 그린 막대를 견주어 보고 받으면 그 부분만 바뀌고 �
   expect(run).toMatchObject({ state: 'done', decision: 'waiting' })
   const work = join(asset.dir, 'runs', runId, 'work')
   const prompt = await readFile(join(work, 'prompt.txt'), 'utf8')
-  for (const words of ['이끼 낀 초록 돌로', '막대 틀', '막대 채움', '한계 x 3~20, y 2~7', 'now.png', 'set.png']) expect(prompt).toContain(words)
+  for (const words of ['이끼 낀 초록 돌로', '막대 틀', '막대 채움', '한계 x 3~20, y 2~11', 'now.png', 'set.png']) expect(prompt).toContain(words)
   expect(prompt).not.toMatch(/\{\{|undefined/)
   // Asking changes nothing by itself.
   expect((await store(asset).readDraft()).document).toEqual(before)
@@ -199,7 +203,7 @@ it('AI가 그린 막대를 견주어 보고 받으면 그 부분만 바뀌고 �
   expect(accepted).toMatchObject({ ok: true })
   const { document, history } = await store(asset).readDraft()
   expect(document.parts).toEqual(changedParts(before.parts, { bar: detail.value as UiParts['bar'] }))
-  expect(document.parts.bar!.fill.picture).toMatchObject({ width: 18, height: 6, colors: ['#40c040'] })
+  expect(document.parts.bar!.fill.picture).toMatchObject({ width: 18, height: 10, colors: ['#40c040'] })
   expect(pixelAt(cellsImage(barCells(document.parts.bar!, 40, 0.5)), 4, 4)).toBe('#40c040')
   await editUi(asset, { type: 'undo', id: history.done.at(-1)!, hash: documentHash(document) })
   expect((await store(asset).readDraft()).document).toEqual(before)

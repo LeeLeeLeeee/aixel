@@ -1,0 +1,84 @@
+.ui-canvas { position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); }
+.ui-canvas-draw { grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); }
+.ui-picture { display: block; image-rendering: pixelated; }
+.ui-row { display: flex; align-items: center; gap: 6px; }
+.ui-row .ws-btn[aria-pressed='true'] { border-color: var(--ws-orange); color: var(--ws-orange); }
+
+.ui-scene-box { min-width: 0; min-height: 0; margin: 14px; display: grid; place-items: center; overflow: hidden; }
+.ui-canvas-draw .ui-scene-box { margin: 0; border-top: 1px solid #333; }
+.ui-scene { position: relative; background: linear-gradient(#4d6a78, #6f8579 58%, #56614a 58%, #434b3a); }
+.ui-used { position: absolute; user-select: none; cursor: pointer; }
+.ui-used[data-part='button'] { cursor: default; }
+.ui-used-picked { outline: 1px dashed #fff; outline-offset: 3px; }
+/* Only for the words of this preview: the font is no part of an asset. Its licence is next to it (OFL.txt). */
+@font-face { font-family: 'Neo둥근모'; src: url('../../../../resources/fonts/neodgm/neodgm.ttf'); }
+.ui-words {
+  position: absolute; inset: 0; box-sizing: border-box; display: flex; pointer-events: none; overflow: hidden;
+  font-family: 'Neo둥근모'; font-weight: 400; line-height: 1.25; letter-spacing: 0; word-break: keep-all;
+}
+.ui-words-window { justify-content: center; }
+.ui-words-button { place-items: center; justify-content: center; padding-block: 0 !important; line-height: 1; }
+
+.ui-handle {
+  position: absolute; z-index: 3; width: 16px; height: 16px; padding: 0; transform: translate(-50%, -50%);
+  border: 2px solid #14121a; border-radius: 4px; background: #fff; touch-action: none;
+}
+.ui-handle::before { content: ''; position: absolute; inset: -8px; }
+.ui-handle-size { cursor: nwse-resize; }
+.ui-handle-fill { width: 10px; height: 26px; cursor: ew-resize; }
+.ui-handle:focus-visible, .ui-line:focus-visible .ui-line-tag { outline: 2px solid var(--ws-orange); outline-offset: 2px; }
+.ui-used .ui-handle { opacity: 0; }
+.ui-used:hover .ui-handle, .ui-used-picked .ui-handle, .ui-scene-one .ui-handle, .ui-handle:focus-visible { opacity: 1; }
+
+.ui-editor { position: relative; min-width: 0; min-height: 0; display: grid; place-items: center; overflow: hidden; }
+.ui-sheet { position: relative; background: var(--ws-canvas-background, repeating-conic-gradient(#22262b 0 25%, #30363d 0 50%) 0 0 / 16px 16px); box-shadow: 0 0 0 1px #666; }
+.ui-sheet::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(90deg, #0004 1px, transparent 1px) 0 0 / var(--ui-zoom) 100%, linear-gradient(#0004 1px, transparent 1px) 0 0 / 100% var(--ui-zoom);
+}
+.ui-paint { position: absolute; inset: 0; z-index: 2; cursor: crosshair; touch-action: none; }
+.ui-line { position: absolute; z-index: 2; padding: 0; border: 0; background: none; touch-action: none; color: #59d0ff; }
+.ui-line-inset { color: #ffd84d; }
+.ui-line::before { content: ''; position: absolute; background: currentColor; box-shadow: 0 0 0 1px #000a; }
+.ui-line-across { top: -22px; bottom: -8px; width: 14px; transform: translateX(-50%); cursor: ew-resize; }
+.ui-line-across::before { top: 18px; bottom: 0; left: 6px; width: 2px; }
+.ui-line-down { left: -34px; right: -8px; height: 14px; transform: translateY(-50%); cursor: ns-resize; }
+.ui-line-down::before { left: 26px; right: 0; top: 6px; height: 2px; }
+.ui-line-tag {
+  position: absolute; top: 0; left: 50%; min-width: 22px; height: 18px; transform: translateX(-50%); border-radius: 4px;
+  background: currentColor; font: 600 11px/18px system-ui; text-align: center; -webkit-text-fill-color: #14121a;
+}
+.ui-line-down .ui-line-tag { left: 0; top: 50%; transform: translateY(-50%); }
+.ui-line[aria-disabled] { pointer-events: none; opacity: .4; }
+
+.ui-ask {
+  position: absolute; z-index: 5; top: 10px; left: 10px; width: 380px; display: grid; gap: 10px; padding: 12px;
+  border: 1px solid #505050; border-radius: 8px; background: #1b1e23; box-shadow: 0 8px 24px #000a;
+}
+.ui-ask textarea { width: 100%; box-sizing: border-box; resize: none; }
+.ui-send { display: grid; gap: 10px; }
+.ui-send h2, .ui-send p { margin: 0; }
+.ui-send h2 { font-size: 15px; }
+.ui-send .ui-row { justify-content: flex-end; }
+.ui-send .ui-main:not(:disabled) { background: var(--ws-orange); color: #14121a; }
+
+.ui-details { display: grid; align-content: start; gap: 14px; padding: 12px 10px; font-size: 12px; }
+.ui-details h3 { margin: 0 0 6px; font-size: 12px; }
+.ui-part { display: flex; align-items: center; gap: 4px; min-height: 56px; }
+.ui-part-name { flex: 1; white-space: nowrap; }
+.ui-part .ws-btn { padding: 0 6px; }
+.ui-part-pick {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 3px; border: 1px solid transparent; border-radius: 6px;
+  background: none; color: inherit; font: inherit; cursor: pointer; text-align: left;
+}
+.ui-part-pick[aria-pressed='true'] { border-color: var(--ws-orange); }
+.ui-part-picture { flex: none; width: 48px; height: 48px; display: grid; place-items: center; }
+
+.new-ui { display: grid; grid-template-rows: minmax(0, 1fr); }
+.new-ui-part { position: absolute; padding: 0; border: 0; background: none; color: #fff; font: inherit; cursor: pointer; }
+.new-ui-part > span {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 2px 8px; border-radius: 6px;
+  background: #14121acc; font-size: 12px; white-space: nowrap;
+}
+.new-ui-part[aria-pressed='false'] { outline: 2px dashed #fff9; outline-offset: -2px; }
+.new-ui-part:focus-visible { outline: 2px solid var(--ws-orange, #ff9d3c); outline-offset: 2px; }

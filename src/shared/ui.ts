@@ -1,8 +1,8 @@
 /**
  * W209: a set of UI pictures (창, 대화 상자, 막대, 단추) as one asset. Plain data and pure functions the window, the core
  * and the bundle share. Every number is a pixel of the 1× picture. How the pictures are laid out in the game is agreed
- * with game-workbench: edges and middles repeat from the top left and are never stretched, a bar grows sideways only and
- * its fill is drawn at full width and cut at the ratio left.
+ * with game-workbench: edges and middles repeat from the top left and are never stretched, and a bar's fill is drawn at
+ * full width and cut at the ratio left. A bar is as high as its frame's picture unless the game wants it higher.
  */
 import { hexRgb, isHex, nearestPaletteColor } from './layered/color'
 import type { MethodRunTask } from './runs'
@@ -109,8 +109,8 @@ export const fillPlace = ([left, top, right, bottom]: UiEdges, width: number, he
   ({ x: left, y: top, width: Math.max(1, width - left - right), height: Math.max(1, height - top - bottom) })
 
 /** A bar `width` long with `ratio` (0 to 1) left. */
-export function barCells({ frame, fill, inset }: UiPartValues['bar'], width: number, ratio: number): UiCells {
-  const out = sliced(unpackPicture(frame.picture), frame.slice, width, frame.picture.height)
+export function barCells({ frame, fill, inset }: UiPartValues['bar'], width: number, ratio: number, height = frame.picture.height): UiCells {
+  const out = sliced(unpackPicture(frame.picture), frame.slice, width, height)
   const place = fillPlace(inset, out.width, out.height)
   const filled = sliced(unpackPicture(fill.picture), fill.slice, place.width, place.height)
   const shown = ratio <= 0 ? 0 : Math.max(1, Math.round(place.width * Math.min(1, ratio)))
@@ -214,7 +214,7 @@ export const pictureName = (key: UiPictureKey): string => {
 
 // ── 기본 한 벌 ─────────────────────────────────────────────
 
-const SLICES = { window: [7, 7, 7, 7], dialog: [6, 6, 6, 6], frame: [3, 3, 3, 3], fill: [3, 2, 1, 2], button: [5, 5, 5, 5] } as const
+const SLICES = { window: [7, 7, 7, 7], dialog: [6, 6, 6, 6], frame: [3, 3, 3, 3], fill: [3, 2, 1, 2], button: [5, 5, 5, 6] } as const
 const edges = (key: keyof typeof SLICES): UiEdges => [...SLICES[key]]
 
 const luma = (hex: string): number => {
