@@ -33,7 +33,7 @@ import { withStageLock } from '../stageLock'
 import { hashJson } from '../hash'
 import { readStartShape } from '../startShapes'
 import { wordJosa } from '../../shared/korean'
-import { defaultPropCollision } from '../../shared/kinds'
+import { defaultPropCollision, kindSettingsProblem } from '../../shared/kinds'
 import { PANEL_FINISH } from '../kinds/finishChanges'
 import { DIRECTIONS_STAGE, RIG_STAGES } from '../../shared/rig'
 import { TILESET_MOTION_STAGE, isBoxWall, tilesetDrawsPack, type CoverPlan, type TileKindFinish } from '../../shared/tileKinds'
@@ -45,6 +45,7 @@ import { effectLayeredFromOwn, emptiedLayers } from '../../shared/layered/templa
 import { layeredProblems } from '../../shared/layered/validate'
 import { START_SHAPES } from '../../shared/effects/params'
 import { createEffectValues } from '../methods/effectValues'
+import { createUiAsset } from '../methods/ui'
 import { effectLayersDocument, layeredStageView } from '../kinds/layeredStages'
 import { addStartingPicture, characterGraph, defaultsFor, profilePicture, startingPicture, withViewpoint } from './character'
 import { pngUrl } from './pictures'
@@ -190,14 +191,14 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
   const method = getMethod(input.method ?? 'pixel')
   if (kind === 'background' && method.id !== 'paint') throw new Error('배경은 2D 그림에서 만듭니다.')
   const effectValues = method.id === EFFECT_VALUES_METHOD
-  if (!name || (!request && kind !== 'background' && !effectValues && !input.startingPng && !input.startingDesign)) throw new Error('에셋 이름과 요청 글을 적어 주세요')
+  if (!name || (!request && kind !== 'background' && kind !== 'ui' && !effectValues && !input.startingPng && !input.startingDesign)) throw new Error('에셋 이름과 요청 글을 적어 주세요')
   if (method.kindSettingsProblem) {
     const problem = method.kindSettingsProblem(kind, input.settings)
     if (problem) throw new Error(problem)
   } else if (method.id !== 'pixel') {
     throw new Error('이 방식은 그림을 가져와 만들 수 있습니다.')
   }
-  if (kind !== 'background' && !isM6aKind(kind) && !isTileKind(kind)) throw new Error('만들 수 없는 종류입니다')
+  if (kind !== 'background' && kind !== 'ui' && !isM6aKind(kind) && !isTileKind(kind)) throw new Error('만들 수 없는 종류입니다')
   if (input.gameId !== null && (!input.gameId || input.gameId.startsWith('.') || /[/\\]/.test(input.gameId))) {
     throw new Error('게임 프로필 ID가 올바르지 않습니다')
   }
@@ -219,6 +220,14 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
       document: shape ? { layers: shape.layers } : undefined
     })
     return { asset, defaults: withPalette(base, palette) }
+  }
+  if (input.settings.kind === 'ui') {
+    const problem = kindSettingsProblem(input.settings)
+    if (problem) throw new Error(problem)
+    const base = defaultsFor(profile)
+    const palette = await chosenPalette(lib, input.palette, base)
+    const { parts } = input.settings.ui
+    return { asset: await createUiAsset(lib, { name, request, parts, profile, palette, plannedAs: input.plannedAs }), defaults: withPalette(base, palette) }
   }
   const layered = input.layered ? layeredRequest(input.layered, input.settings) : undefined
   // M38 3-1: a layered effect keeps only the canvas of the effect settings; the frame fields are fixed.

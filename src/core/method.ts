@@ -171,7 +171,8 @@ export interface DrawingMethod<D = unknown> {
   typedEdits?: boolean
   /** Restart at a newer input while retaining values owned by this stage. */
   copyInput?(upstream: { stageId: string; document: D }, own: D): { document: D; warnings?: string[] }
-  stageView?(doc: D): Partial<StageView>
+  /** `history`: the draft's (null: the view shows a confirmed version). */
+  stageView?(doc: D, ctx: { asset: AssetHandle; history: DraftFile<D>['history'] | null }): Partial<StageView> | Promise<Partial<StageView>>
   outputChange?(previous: D, next: D): UpstreamChange['outputChange']
   /**
    * Apply one method-specific change. `backward` undoes a recorded change.

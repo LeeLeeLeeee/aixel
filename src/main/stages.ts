@@ -56,6 +56,7 @@ import { pixelizationChoice } from '../shared/styles'
 import { resizeLayerPicture } from '../core/layerPictureSize'
 import { applyLayerPicture, drawLayerPictures, layerPictureReference, pictureLayer } from '../core/ai/layerPictures'
 import { currentLayerPictureRun, layerPictureRunIdPattern, newLayerPictureRunId, readLayerPictureRuns, saveLayerPictureRun, verifyLayerPictureSelection } from '../core/ai/layerPictureRuns'
+import { editUi } from '../core/methods/ui'
 import { effectMethodFor } from '../core/effectAssets'
 import { hashJson } from '../core/hash'
 import { characterMannequinReference, CLEAN, DESIGN, PIXEL, TOUCH, stageAsset } from '../core/stages/character'
@@ -736,6 +737,12 @@ export function registerStageIpc(): void {
       } else if (action.type === 'redo') {
         await store.redo({ id: action.id, baseHash: action.hash })
       } else throw new Error('알 수 없는 편집 기록 작업입니다.')
+      return openStage(target)
+    })
+  )
+  handleErrorIpc(STAGE_IPC.editUi, '작업 저장', 'ipc-rejected', (_event, ...[target, action]: Parameters<AixelStagesApi['editUi']>) =>
+    act(target, async () => {
+      await editUi(await openAsset(await openLibrary(target.root), target.assetId), action)
       return openStage(target)
     })
   )

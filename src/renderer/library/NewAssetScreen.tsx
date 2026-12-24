@@ -10,6 +10,7 @@ import type { AssetRow } from '../../shared/api'
 import type { NewAssetRequest, PlannedAs } from '../../shared/openRequest'
 import { BACKGROUND_FULL_HD, BACKGROUND_PAINT_STAGE, paintKindProblem, pixelScreen, paintSettingsProblem, type PaintSize } from '../../shared/paint'
 import { gameLabel, NO_PROFILE_DEFAULTS, type StageDefaults } from '../../shared/stages'
+import { UI_METHOD, UI_PARTS, UI_STAGE, type UiPart } from '../../shared/ui'
 import { KIND_CARDS, kindSettingsProblem, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, type KindId, type M6aKind } from '../../shared/kinds'
 import { roomCompatibilityWarning } from '../../shared/profileCompatibility'
 import type { EffectTemplate } from '../../shared/effectLayerTemplates'
@@ -57,6 +58,7 @@ import { ItemStage } from './direct/ItemStage'
 import { PropStage } from './direct/PropStage'
 import { MaterialStage } from './direct/MaterialStage'
 import { TilesetStage } from './direct/TilesetStage'
+import { UiStage } from './direct/UiStage'
 import { WallStage } from './direct/WallStage'
 import { DoorStage } from './direct/DoorStage'
 import { EMPTY_SCENE, sceneImport, SceneStage, type SceneForm } from './direct/SceneStage'
@@ -310,7 +312,10 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const effectSet = kind === 'effect' && effectMode === 'set'
   // M38: 「레이어로 만들기」 starts at 레이어 편집 with a template; no design run, no method pick.
   const layersEffect = kind === 'effect' && effectMode === 'layers'
-  const specialEffect = valueEffect || effectSet || layersEffect
+  /** W209: a UI set starts from the basic pictures, with no design run and no method pick. */
+  const uiSet = kind === 'ui'
+  const [uiParts, setUiParts] = useState<UiPart[]>([...UI_PARTS])
+  const specialEffect = valueEffect || effectSet || layersEffect || uiSet
   const [effectChoice, setEffectChoice] = useState<EffectLayeredChoice>(EFFECT_LAYERED_START)
   const [effectTemplate, setEffectTemplate] = useState<EffectTemplate | null>(null)
   const background = kind === 'background'
@@ -486,7 +491,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     enabled: !hidden && !busy,
     now: {
       kind, effectMode, effectStart, shapeId, method, sceneForm, effectChoice, effectTemplate, tileForm, kindForm, propChoice, propTemplate,
-      character, bodyValue, goal, designCount, gameId, paletteChoice, styleChoice, setTemplate, batch, selectedDesign, pastedPicture, useReferenceSize
+      character, bodyValue, goal, designCount, gameId, paletteChoice, styleChoice, setTemplate, batch, selectedDesign, pastedPicture, useReferenceSize, uiParts
     },
     // 요청 글과 이름은 되돌리지 않습니다. 그 칸의 되돌리기가 따로 있습니다.
     restore: (then) => {
@@ -522,6 +527,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       setDesign(then.selectedDesign)
       setPastedPicture(then.pastedPicture)
       setUseReferenceSize(then.useReferenceSize)
+      setUiParts(then.uiParts)
     }
   })
   /** 사람이 바꾸는 값은 모두 이것을 거쳐 되돌릴 수 있습니다. */
@@ -822,6 +828,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const sourceName = characterStart && !request.trim() ? `${characterStart.name ?? '그림'} 픽셀` : null
   const defaultName = layersEffect ? (effectChoice.start === 'template' ? effectTemplate?.name : null) ?? '새 레이어 이펙트'
     : valueEffect ? nameFromRequest(request).slice(0, 40) || chosenShape?.name || '새 값 이펙트'
+    : uiSet ? nameFromRequest(request).slice(0, 40) || numberedName('UI', new Set(names))
     : libraryDesignName ? numberedName(libraryDesignName, new Set(names.map((name) => name.trim())), 2)
     : background ? numberedName('배경', new Set(names))
     : pixelCharacter ? sourceName ?? numberedName(bodyName, new Set(names)) : nameFromRequest(request) || (pasted ? '붙여넣은 그림' : '')
@@ -872,7 +879,8 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     ? '같은 이름 있음' : null
   // A layered effect keeps only the canvas; its frame fields are fixed (m38 3-1).
   const backgroundSettings = { kind: 'background', background: { size: backgroundSize, ...(dots && { pixel: true as const }) } } as const
-  const made = background ? { settings: backgroundSettings, why: referenceSize && !canUseReferenceSize
+  const uiSettings = { kind: 'ui', ui: { parts: uiParts } } as const
+  const made = uiSet ? { settings: uiSettings, why: kindSettingsProblem(uiSettings) } : background ? { settings: backgroundSettings, why: referenceSize && !canUseReferenceSize
     ? '가로와 세로가 4096px 이하인 그림을 골라 주세요.' : kindSettingsProblem(backgroundSettings) } : tile ?? (kind === 'character' ? null
     : kindSettings(kind as M6aKind, layersEffect ? { ...kindForm, frameCount: '1', durationMs: '1000', loop: true } : kindForm, chosen))
   // W96: a 문틀 벌's set name is its own; a door frame prop may not take one a 문틀 벌 has.
@@ -986,6 +994,8 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     [...madeName].length > 40 ? '이름 · 40자까지'
       : [...request.trim()].length > 300 ? '요청 글 · 300자까지'
       : effectStart === 'template' ? shapeError ?? (chosenShape ? null : '시작 모양 선택 필요') : null
+  )) : uiSet ? (busy ? '만드는 중입니다…' : paletteWhy ?? (
+    [...madeName].length > 40 ? '이름 · 40자까지' : [...request.trim()].length > 300 ? '요청 글 · 300자까지' : other?.why ?? null
   )) : modeling ? (busy ? '3D 모델 검사 중' : glb ? null : 'GLB 파일 선택 필요')
     : importing ? (busy ? '그림을 읽는 중입니다…' : file ? null : 'PNG 또는 그림 세트 선택 필요')
     : (painting ? null : paletteWhy) ?? (styleEnabled && needsCommonStyle ? styleProblem : null)
@@ -999,7 +1009,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
 
   // W65 (종합 2): the button says when it calls an AI, and which.
   const makeLabel = layersEffect ? '레이어 이펙트 만들기 · 편집기 열기' : valueEffect ? (request.trim() ? '만들고 Codex 후보 3개 요청' : '값 이펙트 만들기')
-    : modeling ? 'GLB 가져오기' : importing ? '그림 세트 가져오기'
+    : uiSet ? 'UI 만들기' : modeling ? 'GLB 가져오기' : importing ? '그림 세트 가져오기'
     : directStart ? '에셋 만들기' : materialFirst ? `재질부터 만들기 · ${pick.both ? 'Codex와 agy' : RUN_TOOL_LABELS[pick.choice.tool]}` : `${batchMode ? `${batchPlan.entries.length}개 만들기` : '에셋 만들기'} · ${pick.both ? 'Codex와 agy' : RUN_TOOL_LABELS[pick.choice.tool]}`
 
   // 아이템과 이펙트는 만들 때의 시점을 에셋에 적습니다. 다른 종류의 시점은 종류별 설정 안에 있습니다.
@@ -1037,6 +1047,20 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
         setRequest('')
         setName('')
         madeOne({ assetId: made.assetId, stageId: EFFECT_VALUES_STAGE, note })
+        return
+      }
+      if (uiSet) {
+        const made = await window.aixelStageSetup.createAsset({
+          root, plannedAs, name: madeName, request: request.trim(), gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion,
+          settings: uiSettings, method: UI_METHOD, palette: palette.ref
+        })
+        if (!made.ok) {
+          setError(made.error)
+          return void loadProfiles()
+        }
+        setRequest('')
+        setName('')
+        madeOne({ assetId: made.assetId, stageId: UI_STAGE })
         return
       }
       if (modeling && glb) {
@@ -1190,7 +1214,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   // The side form's last branch: a request made with the AI (or from a start picture), not a special effect or an import.
   const normal = !specialEffect && !importing && !modeling
   const usesAi = normal && !directStart
-  const showsPalette = (normal && !painting) || valueEffect || layersEffect
+  const showsPalette = (normal && !painting) || valueEffect || layersEffect || uiSet
   // W66 (U6b): 「여러 개 한꺼번에」 keeps its place and says why it is off.
   // W83 W2: a tileset by a 경계 모양 says where it opens (W83 qmap: 맵 칠하기 in every view).
   const startWords = background ? `그림판 ${backgroundSize.width}×${backgroundSize.height}px` : boxWall ? '재질로 시작' : tile?.settings.kind === 'door' ? '벽 세트로 시작' : aiTileset ? 'AI 타일로 시작' : !shapeStart || !tileset ? '두 재질 합치기' : hasTestMap(tileset) ? '맵 칠하기로 시작' : '경계 모양으로 시작'
@@ -1336,7 +1360,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     return () => window.removeEventListener('keydown', enter)
   }, [hidden])
 
-  const showsRequest = normal || valueEffect || layersEffect
+  const showsRequest = normal || valueEffect || layersEffect || uiSet
   const nameHint = modeling ? '이름 (비우면 파일 이름)' : importing ? '이름 (비우면 파일이나 폴더 이름)' : specialEffect ? '이름'
     : `이름 (비우면 ${pixelCharacter || libraryDesignName || background ? '자동으로 지음' : '요청 글에서 지음'})`
   const namePlaceholder = modeling ? glbName || '예: 여우' : importing ? '비우면 파일 이름' : effectSet ? '템플릿 이름'
@@ -1425,6 +1449,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
           }}><b aria-hidden="true">⋯</b><span>시작 모양 관리</span></button>
         </div>
       </ValueEffectStage>
+      : uiSet ? <UiStage parts={uiParts} palette={palette.colors ?? null} busy={busy} onChange={edit(setUiParts)} />
       : effectSet ? <EffectSetStage name={setTitle} template={setTemplate} busy={busy} onTemplate={edit(setSetTemplate)}>{corner}</EffectSetStage>
       : kind === 'effect' && (layersEffect || normal) ? <EffectStage key={effectMode} {...stage} value={kindForm} onChange={edit(setKindForm)} game={chosen} layers={layersEffect} painting={painting} picture={startPicture}
         templatePanel={<EffectTemplatePanel root={root} templates={effectTemplates} />}
@@ -1525,8 +1550,8 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
         <div className="new-ask-main">
           {normal && batchMode ? <div id="new-batch" tabIndex={-1}><BatchRows rows={batchRows} onChange={setBatchRows} busy={busy} outcomes={outcomes} nameOf={batchNameOf} duplicateWarnings={batchPlan.duplicateWarnings}
             styleSettings={styleEnabled ? { styles: availableStyles, labelFor: styleLabelFor } : undefined} /></div>
-            : showsRequest ? <textarea id="new-request" className="input textarea" aria-label={normal ? '요청 글' : layersEffect ? '요청 글 (선택)' : '말로 요청 (선택)'} maxLength={normal ? undefined : 300} value={request}
-              placeholder={dots ? '어떤 배경인지 한두 문장. 예: 달밤의 숲, 멀리 산과 폐허' : background ? '배경 시안 요청. 고른 그림은 참고로 쓰고, 글을 비우면 그림판에서 시작합니다.' : normal ? characterStart ? '비우면 고른 그림을 시안으로 넣습니다' : '무엇을 그릴지 한두 문장. 예: 횃불을 든 고블린 정찰병' : layersEffect ? '예: 발밑에 푸른 마법진이 돌고 빛 가루가 오른다' : '예: 푸른 불꽃이 튀는 맞은 자리'}
+            : showsRequest ? <textarea id="new-request" className="input textarea" aria-label={normal ? '요청 글' : layersEffect || uiSet ? '요청 글 (선택)' : '말로 요청 (선택)'} maxLength={normal ? undefined : 300} value={request}
+              placeholder={uiSet ? '예: 이끼 낀 돌로 만든 창과 단추. 비우면 기본 그림으로 시작합니다.' : dots ? '어떤 배경인지 한두 문장. 예: 달밤의 숲, 멀리 산과 폐허' : background ? '배경 시안 요청. 고른 그림은 참고로 쓰고, 글을 비우면 그림판에서 시작합니다.' : normal ? characterStart ? '비우면 고른 그림을 시안으로 넣습니다' : '무엇을 그릴지 한두 문장. 예: 횃불을 든 고블린 정찰병' : layersEffect ? '예: 발밑에 푸른 마법진이 돌고 빛 가루가 오른다' : '예: 푸른 불꽃이 튀는 맞은 자리'}
               onChange={(e) => setRequest(e.target.value)} /> : null}
           <div className="new-chips">
             {!batchMode ? <label className="new-chip"><b>이름</b><input id="new-name" aria-label={nameHint} title={nameHint} maxLength={specialEffect ? 40 : undefined}
@@ -1537,7 +1562,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
                 {profiles.map((p) => <option key={p.gameId} value={p.gameId ?? ''}>{profileText(p, kind, profiles)}</option>)}
                 <option value="">고르지 않음</option>
               </select></div> : null}
-            {!background && styleField}
+            {!background && !uiSet && styleField}
             {!importing && !background ? paletteField : null}
             {pixelCharacter && !portrait ? <label className="new-chip"><b>목표</b>
               <select aria-label={goalWords.title} title={withModel ? '모형 단계를 넣습니다.' : '모형 단계를 뺍니다.'} disabled={busy} value={goal} onChange={(e) => edit(pickGoal)(e.target.value === 'move' ? 'move' : 'stand')}>

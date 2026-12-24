@@ -8,6 +8,7 @@ import type { MotionSummary } from '../../shared/motions'
 import { SampleRoom } from '../workspace/tiles/SampleRoom'
 import { reconnectingWords, runEndWords } from '../workspace/runEndWords'
 import { usualTime } from '../workspace/runWaitWords'
+import { UiWorkspace } from '../workspace/ui/UiWorkspace'
 import { LayeredEffectsWorkspace } from '../workspace/effects/LayeredEffectsWorkspace'
 import { LayeredSendDialog } from '../layers/LayeredSendDialog'
 import { KindWorkspace, useItemAnchor } from '../workspace/assets/KindWorkspace'
@@ -332,6 +333,10 @@ function StagesScreen(props: StagesScreenProps): React.JSX.Element {
         <p className="note page">단계를 읽는 중입니다…</p>
       </div>
     )
+  }
+  if (stage.ui) {
+    return <UiWorkspace key={assetId} root={root} assetId={assetId} assetName={props.assetName} stage={stage} ui={stage.ui} runs={runs}
+      opening={said.text} onLibrary={props.onLibrary} applyStage={applyStage} />
   }
   if (!props.classic && stage.kindPanel?.layered?.kind === 'effect') {
     return <LayeredEffectsWorkspace key={assetId} {...props} stage={stage} view={stage.kindPanel.layered} applyStage={applyStage} />

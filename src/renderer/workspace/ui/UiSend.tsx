@@ -1,0 +1,42 @@
+import { useState } from 'react'
+import type { StageView } from '../../../shared/stages'
+import { useGameInfo } from '../../stage/StageScreen'
+import { rememberSentGame, useSendGame } from '../../stage/useSendGameName'
+
+/** 게임에 보내기: which game, and the send itself. */
+export function UiSend({ root, assetId, versions, onSent, onClose }: {
+  root: string; assetId: string; versions: StageView['versions']; onSent: () => Promise<void>; onClose: () => void
+}): React.JSX.Element | null {
+  const version = versions.at(-1)
+  const { gameId, own, gameName, picker, others } = useSendGame(root, assetId)
+  const { info, reload } = useGameInfo(root, assetId, String(version?.exportVersion))
+  const [sending, setSending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  if (!version) return null
+  const sent = gameId && gameId !== own ? !!info?.sentTo?.includes(gameId) : version.exportVersion !== null
+  const send = async (): Promise<void> => {
+    setSending(true)
+    setError(null)
+    try {
+      const result = await window.aixelExport.sendToGame({ root, assetId }, version.version, gameId)
+      if (!result.ok) return setError(result.error)
+      rememberSentGame(root, assetId, gameId)
+      reload()
+      await onSent()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    } finally {
+      setSending(false)
+    }
+  }
+  return <div className="ui-send">
+    <h2>게임에 보내기</h2>
+    <p>{version.version}판을 {gameName}에 보냅니다.</p>
+    {others ? picker(sending, () => setError(null)) : null}
+    {error ? <p className="hint hint-warn" role="alert">{error}</p> : sent ? <p role="status">보냈습니다. game-workbench의 「aixel에서 가져오기」에서 설치합니다.</p> : null}
+    <div className="ui-row">
+      <button type="button" className="ws-btn" onClick={onClose}>닫기</button>
+      <button type="button" className="ws-btn ui-main" disabled={sending || sent} onClick={() => void send()}>{sending ? '보내는 중' : '보내기'}</button>
+    </div>
+  </div>
+}

@@ -195,6 +195,7 @@ const stagesApi: AixelStagesApi = {
   setTilesetMotion: (target, on) => ipcRenderer.invoke(STAGE_IPC.setTilesetMotion, target, on),
   setPropState: (target, state, picture, seenHash) => ipcRenderer.invoke(STAGE_IPC.setPropState, target, state, picture, seenHash),
   editLayerHistory: (target, action) => ipcRenderer.invoke(STAGE_IPC.editLayerHistory, target, action),
+  editUi: (target, action) => ipcRenderer.invoke(STAGE_IPC.editUi, target, action),
   setLayered: (target, seenHash, next, reason) => ipcRenderer.invoke(STAGE_IPC.setLayered, target, seenHash, next, reason),
   undoFinish: (target, hash) => ipcRenderer.invoke(STAGE_IPC.undoFinish, target, hash),
   prepareEffectWorkspace: (target) => ipcRenderer.invoke(STAGE_IPC.prepareEffectWorkspace, target),
