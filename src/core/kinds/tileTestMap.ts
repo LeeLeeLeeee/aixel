@@ -145,7 +145,7 @@ export async function readTestMapAreaReview(root: string, assetId: string): Prom
   const request = await readTileRequest(asset)
   if (request?.settings.kind !== 'tileset' || !hasTestMap(request.settings.tileset)) return null
   const { revision, savedAreas: areas = [] } = await readTestMapFile(asset)
-  const current = areas.length ? await piecesOf(asset) : null
+  const current = areas.length ? await piecesOf(asset).catch(() => null) : null
   return { revision, areas, draftHash: current?.draftHash ?? null, pieces: current?.pieces ?? null }
 }
 
@@ -166,10 +166,10 @@ export async function putTestMapAreaPng(root: string, assetId: string, url: stri
   return { hash: ref.hash, ext: 'png' }
 }
 
-export async function readTestMapAreaPngs(root: string, assetId: string, refs: TestMapAreaPng[]): Promise<Record<string, string>> {
+export async function readTestMapAreaPngs(root: string, assetId: string, refs: TestMapAreaPng[]): Promise<Record<string, string | null>> {
   const asset = await openAsset(await openLibrary(root), assetId)
   if (!Array.isArray(refs) || !refs.every(isTestMapAreaPng)) throw new Error('자리 그림을 읽을 수 없습니다.')
-  return Object.fromEntries(await Promise.all(refs.map(async (ref) => [ref.hash, pngUrl(await asset.blobs.get(ref))])))
+  return Object.fromEntries(await Promise.all(refs.map(async (ref) => [ref.hash, await asset.blobs.get(ref).then(pngUrl, () => null)])))
 }
 
 /** Saves `next` when the file on disk is still at `next.revision`; the saved file is one revision on. */

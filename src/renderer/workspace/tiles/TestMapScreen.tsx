@@ -248,7 +248,7 @@ export function TestMapScreen(p: Props): React.JSX.Element {
     let live = true
     void compareSavedAreas({ root, assetId, stageId: TILESET_FINISH_STAGE }, areas, currentImages).then((pictures) => {
       if (live) setAreaPictures(pictures)
-    }, (cause: unknown) => { if (live) setAreaError(failureWords(cause)) })
+    })
     return () => { live = false }
   }, [root, assetId, areas, currentImages])
   const { underlay, picker: underPicker } = useUnderlay(p.target, T, !!view?.lower.empty)
@@ -273,11 +273,12 @@ export function TestMapScreen(p: Props): React.JSX.Element {
     if (!data) throw new Error('이 타일셋에는 시험 맵이 없습니다.')
     return data
   }, reapply ? reapplyTestMap : null, (next, fresh) => setView({ ...fresh, map: next }), send, saveState)
-  const lockedWhy = p.lockedWhy ?? (areaSaving ? '자리 그림을 저장하는 중' : !map ? '시험 맵을 읽는 중' : null)
-  const collectWhy = lockedWhy ?? (!currentImages ? '마무리에서 조각을 만든 뒤 모을 수 있습니다.' : null)
+  const mapWhy = p.lockedWhy ?? (!map ? '시험 맵을 읽는 중' : null)
+  const lockedWhy = mapWhy ?? (areaSaving ? '자리 그림을 저장하는 중' : null)
+  const collectWhy = mapWhy ?? (!currentImages ? '마무리에서 조각을 만든 뒤 모을 수 있습니다.' : null)
   const keepWhy = collectWhy ?? (floor.loadError || (quarter && !sides ? '쿼터뷰 두께를 읽는 중' : null))
   const keepArea = (): void => {
-    if (!view || !map || !selection || !currentImages || keepWhy) return
+    if (!view || !map || !selection || !currentImages || keepWhy || areaSaving) return
     const { cols, rows, cells } = map
     const frozen = { rect: selection, map: { cols, rows, cells }, tileSize: T, quarter, swaps: Object.fromEntries(swaps), ...(sides && { sides }) }
     const background = !view.lower.empty ? { kind: 'none' as const } : underlay.kind === 'color'
@@ -299,7 +300,7 @@ export function TestMapScreen(p: Props): React.JSX.Element {
           const number = existing.reduce((highest, area) => Math.max(highest, area.number), 0) + 1
           return testMapChanged(file, file, [...existing, { ...frozen, id, number, before, underlay: storedUnderlay }])
         })
-        setSelection(null)
+        setSelection((current) => current === selection ? null : current)
       } catch (cause) {
         setAreaError(failureWords(cause))
       } finally {
@@ -347,7 +348,7 @@ export function TestMapScreen(p: Props): React.JSX.Element {
   })
 
   const shownAreas = areaPictures.filter(({ area }) => areas.includes(area))
-  const areasChanged = shownAreas.filter(({ changed }) => changed > 0).length
+  const areasChanged = shownAreas.filter(({ changed }) => changed && changed > 0).length
   const upperCount = map ? testMapUpperCount(map) : 0
   const tool_ = (id: TestMapTool, icon: Parameters<typeof IconButton>[0]['icon'], label: string, keyHint: string, paints: boolean) => ({
     id, icon, label, keyHint, pressed: tool === id, disabledWhy: paints ? lockedWhy : null, run: () => setTool(id)
@@ -474,7 +475,7 @@ export function TestMapScreen(p: Props): React.JSX.Element {
   const mapCanvas = (extra: Partial<React.ComponentProps<typeof TestMapCanvas>>) => map && view ? <TestMapCanvas map={map} tileSize={T} quarter={quarter}
     upperColor={view.upper.color} lowerColor={view.lower.color} lowerEmpty={view.lower.empty} underlay={underlay} edge={view.edge} pieces={images} pictures={(pictures || collecting) && !!images} border={collecting || border} swaps={collecting ? swaps : undefined}
     sides={sides} savedMarks={areas.filter(({ map: saved, quarter: projected }) => projected === quarter && saved.cols === map.cols && saved.rows === map.rows && saved.cells === map.cells)}
-    collection={collecting ? { rect: selection, busy: !!keepWhy, onSelect: setSelection, onKeep: keepArea } : undefined}
+    collection={collecting ? { rect: selection, unavailable: !!keepWhy, busy: areaSaving, onSelect: setSelection, onKeep: keepArea } : undefined}
     grid={gridShown} half={half} scale={scale} tool={tool} brush={brush} ink={ink} editable={!lockedWhy} scroll={scroll.current}
     onScroll={(left, top) => { scroll.current = { left, top }; remember({ left, top }) }}
     onStroke={(next) => { setSwaps(new Map()); save((file) => testMapChanged(file, next)) }}

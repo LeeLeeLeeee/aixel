@@ -1045,7 +1045,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     if (overlap && !overlap.ok) return p.onEditor(MANNEQUIN_STAGE, graph.method, `체형 조정 필요 · ${overlap.text}`)
     p.onStage(MANNEQUIN_STAGE, `모형 맞춤${overlap ? ` · ${overlap.text}` : ''}`)
   }
-  const [areaReview, setAreaReview] = useState<{ revision: number; draftHash: string; total: number; changed: AreaPictures[] } | null>(null)
+  const [areaReview, setAreaReview] = useState<{ revision: number; draftHash: string; total: number; noticed: AreaPictures[] } | null>(null)
   const confirmWithAreas = async (accepted: typeof areaReview): Promise<void> => {
     if (!stage.draft || p.busy) return
     p.setBusy(true)
@@ -1066,11 +1066,12 @@ export function StageBody(p: BodyProps): React.JSX.Element {
             p.setMessage('마무리 작업본이 바뀌었습니다. 바뀐 작업본을 보고 다시 확정해 주세요.')
             return
           }
-          if (accepted?.revision !== read.revision || accepted.draftHash !== read.draftHash) {
-            const changed = read.pieces ? (await compareSavedAreas(target, read.areas, await loadTilePictures(read.pieces)))
-              .filter(({ changed }) => changed > 0) : []
-            if (changed.length) {
-              setAreaReview({ revision: read.revision, draftHash: stage.draft.documentHash, total: read.areas.length, changed })
+          const draftHash = read.draftHash ?? stage.draft.documentHash
+          if (accepted?.revision !== read.revision || accepted.draftHash !== draftHash) {
+            const pieces = read.pieces ? await loadTilePictures(read.pieces).catch(() => null) : null
+            const noticed = (await compareSavedAreas(target, read.areas, pieces)).filter(({ changed }) => changed !== 0)
+            if (noticed.length) {
+              setAreaReview({ revision: read.revision, draftHash, total: read.areas.length, noticed })
               return
             }
           }
@@ -1098,7 +1099,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   }
   const confirm = (): Promise<void> => confirmWithAreas(null)
   const areaDialog = areaReview && stage.def.id === TILESET_FINISH_STAGE ? <SavedAreaConfirm total={areaReview.total}
-    changed={areaReview.changed} busy={p.busy} cancel={() => setAreaReview(null)} confirm={() => void confirmWithAreas(areaReview)} /> : null
+    noticed={areaReview.noticed} busy={p.busy} cancel={() => setAreaReview(null)} confirm={() => void confirmWithAreas(areaReview)} /> : null
   const startDefaultRender = async (): Promise<void> => {
     if (!stage.draft || p.busy || going) return
     const draftHash = stage.draft.documentHash

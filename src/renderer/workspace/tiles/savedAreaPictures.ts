@@ -109,7 +109,7 @@ function paintAir(ctx: CanvasRenderingContext2D, underlay: AreaBackground, left:
   ctx.globalCompositeOperation = 'source-over'
 }
 
-export interface AreaPictures { area: SavedTestMapArea; before: string; after: string | null; changed: number }
+export interface AreaPictures { area: SavedTestMapArea; before: string | null; after: string | null; changed: number | null }
 
 export async function compareSavedAreas(target: StageTarget, areas: SavedTestMapArea[], pieces: CanvasImageSource[] | null): Promise<AreaPictures[]> {
   if (!areas.length) return []
@@ -118,22 +118,38 @@ export async function compareSavedAreas(target: StageTarget, areas: SavedTestMap
     refs.set(before.hash, before)
     if (underlay.kind === 'material') refs.set(underlay.picture.hash, underlay.picture)
   }
-  const urls = await window.aixelStages.readTestMapAreaPngs(target, [...refs.values()])
-  return Promise.all(areas.map(async (area) => {
-    const before = urls[area.before.hash]
-    if (!pieces) return { area, before, after: null, changed: 0 }
-    const { underlay } = area
-    const [original, tile] = await loadTilePictures([before, ...(underlay.kind === 'material' ? [urls[underlay.picture.hash]] : [])])
-    const ctx = drawSavedArea(area, pieces, underlay.kind === 'material' ? { kind: 'material', tile } : underlay)
-    const { width, height } = ctx.canvas
-    const was = canvasContext(width, height)
-    was.drawImage(original, 0, 0)
-    const a = was.getImageData(0, 0, width, height).data
-    const b = ctx.getImageData(0, 0, width, height).data
-    let changed = 0
-    for (let i = 0; i < a.length; i += 4) {
-      if (a[i + 3] !== b[i + 3] || (a[i + 3] && (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2]))) changed++
+  const urls = await window.aixelStages.readTestMapAreaPngs(target, [...refs.values()]).catch(() => null)
+  return Promise.all(areas.map(async (area): Promise<AreaPictures> => {
+    const url = urls?.[area.before.hash]
+    if (!url) return { area, before: null, after: null, changed: null }
+    let before: string | null = null
+    try {
+      const [original] = await loadTilePictures([url])
+      before = url
+      if (!pieces) return { area, before, after: null, changed: null }
+      const { underlay } = area
+      let background: AreaBackground
+      if (underlay.kind === 'material') {
+        const tileUrl = urls?.[underlay.picture.hash]
+        if (!tileUrl) return { area, before, after: null, changed: null }
+        const [tile] = await loadTilePictures([tileUrl])
+        background = { kind: 'material', tile }
+      } else {
+        background = underlay
+      }
+      const ctx = drawSavedArea(area, pieces, background)
+      const { width, height } = ctx.canvas
+      const was = canvasContext(width, height)
+      was.drawImage(original, 0, 0)
+      const a = was.getImageData(0, 0, width, height).data
+      const b = ctx.getImageData(0, 0, width, height).data
+      let changed = 0
+      for (let i = 0; i < a.length; i += 4) {
+        if (a[i + 3] !== b[i + 3] || (a[i + 3] && (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2]))) changed++
+      }
+      return { area, before, after: changed ? ctx.canvas.toDataURL() : before, changed }
+    } catch {
+      return { area, before, after: null, changed: null }
     }
-    return { area, before, after: changed ? ctx.canvas.toDataURL() : before, changed }
   }))
 }

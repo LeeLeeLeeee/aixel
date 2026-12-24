@@ -55,7 +55,7 @@ type Props = {
   /** Things drawn over the map in its own pixels × scale (a small window by a place). */
   over?: React.ReactNode
   savedMarks?: { rect: TestMapRect; id: string; number: number }[]
-  collection?: { rect: TestMapRect | null; busy: boolean; onSelect(rect: TestMapRect | null): void; onKeep(): void }
+  collection?: { rect: TestMapRect | null; unavailable: boolean; busy: boolean; onSelect(rect: TestMapRect | null): void; onKeep(): void }
   onPickPlace?(place: { x: number; y: number }): void
   /** Kept scroll of the area, restored when the screen opens again. */
   scroll: { left: number; top: number }
@@ -403,7 +403,7 @@ export function TestMapCanvas(p: Props): React.JSX.Element {
           event.currentTarget.setPointerCapture(event.pointerId)
           const at = cellAt(event)
           if (p.tool === 'collect') {
-            if (!p.collection || p.collection.busy || at.x < 0 || at.y < 0 || at.x >= p.map.cols || at.y >= p.map.rows) return
+            if (!p.collection || p.collection.unavailable || at.x < 0 || at.y < 0 || at.x >= p.map.cols || at.y >= p.map.rows) return
             collectStart.current = at
             selectTo(at)
             return
@@ -510,7 +510,7 @@ export function TestMapCanvas(p: Props): React.JSX.Element {
           })}
           {selection ? <polygon className="tm-area-selection" points={outline(selection)} /> : null}
         </svg> : null}
-        {keepAt && p.collection ? <button type="button" className="ws-next tm-area-keep" disabled={p.collection.busy}
+        {keepAt && p.collection ? <button type="button" className="ws-next tm-area-keep" disabled={p.collection.unavailable || p.collection.busy}
           style={keepPosition}
           onPointerDown={(event) => event.stopPropagation()} onClick={p.collection.onKeep}>모아 두기</button> : null}
         {p.over}

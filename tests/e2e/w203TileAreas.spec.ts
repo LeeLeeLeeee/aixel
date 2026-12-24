@@ -1,10 +1,10 @@
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
-import { mkdir, readFile } from 'node:fs/promises'
+import { mkdir, readFile, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { registerBuiltinMethods } from '../../src/core/methods'
-import { createKindAsset, stageGraph } from '../../src/core/stages/kinds'
-import { stageContextOf } from '../../src/core/stages/character'
-import { saveStageArtifacts, versionRef } from '../../src/core/stages/state'
+import { createKindAsset } from '../../src/core/stages/kinds'
+import { versionRef } from '../../src/core/stages/state'
+import { STAGE_IPC } from '../../src/shared/stages'
 import type { AssetInputChoice } from '../../src/shared/assetInputs'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { documentHash, StageStore } from '../../src/core/stage'
@@ -14,7 +14,7 @@ import { TEST_MAP_FILE, saveTestMap } from '../../src/core/kinds/tileTestMap'
 import { tileClasses, tilesetComposed } from '../../src/core/kinds/tileReferences'
 import { emptyTestMap, quarterMapPoint, testMapChanged, testMapPiece, testMapShape, type TestMapFile } from '../../src/shared/tileTestMap'
 import type { TilesetSettings } from '../../src/shared/tileKinds'
-import { prepareTaskFixture, writeTestSettings } from './taskFixture'
+import { pauseIpc, prepareTaskFixture, writeTestSettings } from './taskFixture'
 import { openStage } from './w82Tabs'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { libraryPaths } from '../../src/core/library'
@@ -106,11 +106,14 @@ async function fixtureFor(quarter: boolean) {
 
 async function select(page: Page, quarter: boolean, from: [number, number], to: [number, number]) {
   const img = page.getByRole('img', { name: quarter ? '쿼터뷰 시험 맵' : '시험 맵', exact: true })
-  const box = (await img.boundingBox())!
-  const size = { width: Number(await img.getAttribute('width')), height: Number(await img.getAttribute('height')) }
+  await expect(img).toBeVisible()
+  const { box, width, height } = await img.evaluate((canvas: HTMLCanvasElement) => ({
+    box: canvas.getBoundingClientRect().toJSON() as { x: number; y: number; width: number; height: number },
+    width: canvas.width, height: canvas.height
+  }))
   const at = ([x, y]: [number, number]) => {
     const p = quarter ? quarterMapPoint(x + 0.5, y + 0.5, 10, 32) : { x: (x + 0.5) * 32, y: (y + 0.5) * 32 }
-    return { x: box.x + p.x / size.width * box.width, y: box.y + p.y / size.height * box.height }
+    return { x: box.x + p.x / width * box.width, y: box.y + p.y / height * box.height }
   }
   const a = at(from), b = at(to)
   await page.mouse.move(a.x, a.y)
@@ -166,10 +169,19 @@ for (const quarter of [false, true]) {
       await undo.click()
       await expect(card().getByRole('img', { name: '고치기 전' })).toHaveAttribute('src', before!)
       if (!quarter) {
-        for (const [from, to] of [[[2, 2], [5, 3]], [[12, 6], [15, 7]]] as [[number, number], [number, number]][]) {
-          await select(page, false, from, to)
-          await keep.click()
+        const upload = await pauseIpc(app, STAGE_IPC.putTestMapAreaPng)
+        await select(page, false, [2, 2], [5, 3])
+        await keep.click()
+        await upload.wait()
+        try {
+          await select(page, false, [12, 6], [15, 7])
+        } finally {
+          await upload.resume()
         }
+        await expect.poll(async () => (await readMap()).savedAreas?.length).toBe(2)
+        await expect(keep).toBeEnabled()
+        await keep.click()
+        await expect.poll(async () => (await readMap()).savedAreas?.[2]?.rect).toEqual({ x: 12, y: 6, width: 4, height: 2 })
         await expect(strip().getByRole('article')).toHaveCount(3)
         await select(page, false, [5, 6], [8, 7])
         await expect(keep).toBeVisible()
@@ -208,9 +220,7 @@ for (const quarter of [false, true]) {
       const after = await asset.blobs.put(encodePng(changed), 'png')
       await finish.applyEdit({ author: 'human', baseHash: documentHash(document),
         changes: [{ type: 'value', path: ['layers', 0, 'cels', tile, 'image'], before: { ...cel.image }, after: { ...after } }] })
-      const { stages } = await stageGraph(asset)
-      const def = stages.find(({ id }) => id === '05-tileset')!
-      await saveStageArtifacts(stageContextOf(asset, def)!, (await finish.readDraft()).document, { checks: [], proposals: [] })
+      if (!quarter && !shots) await unlink(asset.blobs.path(keptMap.savedAreas![1].before))
       if (shots && !quarter) await saveTestMap(fixture.library.root, asset.meta.assetId, testMapChanged(keptMap, map)!, keptMap)
       ;({ app: opened, page } = await open())
       app = opened
@@ -224,13 +234,20 @@ for (const quarter of [false, true]) {
 
       await openStage(page, '마무리')
       const confirm = page.getByRole('button', { name: /^1판으로 확정/ })
-      const stage = await page.evaluate((target) => window.aixelStages.readStage(target),
-        { root: fixture.library.root, assetId: asset.meta.assetId, stageId: '05-tileset' })
-      expect(stage.ok ? stage.stage.checks?.checks.filter((check) => check.level === 'block' && !check.ok) : stage.error).toEqual([])
+      const reason = '물 조각의 이음새를 확인했습니다.'
+      if (quarter) {
+        await expect(confirm).toBeDisabled()
+        await page.locator('.ws-top').getByRole('button', { name: '편집', exact: true }).click()
+        await page.getByRole('menuitem', { name: '작업 값·실행' }).click()
+        const settings = page.getByRole('dialog', { name: '작업 값·실행' })
+        await settings.getByLabel('검사 결과를 보고 확정하는 까닭').fill(reason)
+        await settings.getByRole('button', { name: '닫기', exact: true }).click()
+      }
       await expect(confirm).toBeEnabled()
       await confirm.click()
       const review = page.getByRole('dialog', { name: /모아 둔 자리 .*곳 중 .*곳이 달라졌어요/ })
-      await expect(review.getByRole('article', { name: '자리 1' })).toBeVisible()
+      await expect(review.getByRole('article', { name: '자리 1' })).toContainText('픽셀 달라짐')
+      if (!quarter && !shots) await expect(review.getByRole('article', { name: '자리 2' })).toContainText('견주지 못함')
       await expect(review.getByRole('button', { name: '보고 확정하기' })).toHaveCSS('background-color', 'rgb(251, 121, 77)')
       if (!quarter) await shot(page, '03-before-confirm')
       await review.getByRole('button', { name: '더 고치기' }).click()
@@ -240,6 +257,7 @@ for (const quarter of [false, true]) {
       await review.getByRole('button', { name: '보고 확정하기' }).click()
       await expect(review).toBeHidden()
       await expect.poll(() => finish.listVersions()).toEqual([1])
+      if (quarter) expect((await finish.readVersion(1)).confirmNote?.reason).toBe(reason)
       expect((await readMap()).savedAreas?.[0]).toEqual(saved)
     } catch (error) {
       if (app) {
