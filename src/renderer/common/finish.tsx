@@ -32,7 +32,7 @@ export function FinishToggle(): React.JSX.Element {
 
 const cache = new Map<string, string>()
 
-async function finishedUrl(src: string, finish: StageFinish, frame: { width: number; height: number } | undefined): Promise<string> {
+export async function finishedUrl(src: string, finish: StageFinish, frame: { width: number; height: number } | undefined): Promise<string> {
   const img = await loadImage(src)
   const canvas = document.createElement('canvas')
   canvas.width = img.naturalWidth

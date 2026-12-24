@@ -30,6 +30,7 @@ interface Props {
   back: () => void
   /** W117: only for a walk without the new look. */
   rewalk?: WorkspaceCommand
+  sequence?: WorkspaceCommand
   take: () => void
   reload: () => void
   discard: () => void
@@ -123,6 +124,7 @@ export function MotionPolishWork(props: Props) {
       {view && !view.confirmedSame && <strong>{motionPictureWords({ version: view.version, hasDraft: !!view.draftHash, draftChanged: true, poseId })}</strong>}
       {count > 0 && <span>받기 전 {count}방향</span>}
       {frame && !live && !pending && <button disabled={!!busy} onClick={() => props.edit(frame.id)}>직접 손질</button>}
+      {frame && props.sequence && <button disabled={!!busy} onClick={props.sequence.run}>{props.sequence.label}</button>}
     </header>
     <nav aria-label="다듬기 방향">{directions.map(d => {
       const history = runs.filter(r => r.target.stageId === d.stageId)

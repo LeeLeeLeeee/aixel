@@ -4,6 +4,7 @@
 .motion-pose :is(button,summary) { cursor:pointer }
 .motion-pose button:disabled { opacity:.52; cursor:default }
 .motion-pose button[aria-pressed=true],.motion-pose button:hover:enabled { border-color:#79ddc5; color:#98eedb }
+.motion-pose .mp-send-model { border-color:#79ddc5; color:#98eedb }
 .motion-pose .primary { margin-left:auto; background:#80dfbd; color:#102721; font-weight:bold }
 .motion-pose details { position:relative }
 .motion-pose details section { position:absolute; z-index:4; background:#20242c; padding:16px; min-width:210px; right:0; border:1px solid #424957 }

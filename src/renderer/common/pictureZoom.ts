@@ -4,10 +4,10 @@ import { useLayoutEffect, useState } from 'react'
 const GAME_SCREEN = { width: 480, height: 270 }
 const WINDOW_SHARE = 0.85
 
-/** How many times the game window shows one picture cell on this monitor, and the same in CSS pixels. */
-export function gameZoom(monitor: { width: number; height: number; ratio: number } = { width: screen.availWidth, height: screen.availHeight, ratio: devicePixelRatio }): { times: number; zoom: number } {
+/** How many times the game window shows one picture cell on this monitor, and the same in CSS pixels. `game`: its own screen. */
+export function gameZoom(monitor: { width: number; height: number; ratio: number } = { width: screen.availWidth, height: screen.availHeight, ratio: devicePixelRatio }, game: { width: number; height: number } = GAME_SCREEN): { times: number; zoom: number } {
   const { width, height, ratio } = monitor
-  const times = Math.max(1, Math.floor(Math.min(width * ratio * WINDOW_SHARE / GAME_SCREEN.width, height * ratio * WINDOW_SHARE / GAME_SCREEN.height)))
+  const times = Math.max(1, Math.floor(Math.min(width * ratio * WINDOW_SHARE / game.width, height * ratio * WINDOW_SHARE / game.height)))
   return { times, zoom: times / ratio }
 }
 

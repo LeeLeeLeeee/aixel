@@ -1,5 +1,8 @@
 import { confirmMotionGroup, motionGroup, reviewMotionGroup } from '../core/stages/motionGroup'
-import { poseSession } from '../core/stages/motionPose'
+import { writeExportBundle } from '../core/exportBundle'
+import { stageAsset } from '../core/stages/character'
+import { graphLock } from '../core/stages/state'
+import { poseContext, poseSession } from '../core/stages/motionPose'
 import type { PoseAction } from '../shared/motionPose'
 import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import { rebaseAnyMotion } from '../core/stages/modelMotion'
@@ -112,8 +115,15 @@ export function registerMotionsIpc(): void {
     withMotionActions(keepPolishCut(target, id, hash, stamp, await python())))
   ipcMain.handle(MOTIONS_IPC.keep, (_event, target: StageTarget) => keepMotionSource(target))
   ipcMain.handle(MOTIONS_IPC.confirm, (_event, target: StageTarget, hash: string, leavePictureIssues?: boolean, reason?: unknown) => confirmMotion(target, hash, leavePictureIssues === true, typeof reason === 'string' ? reason : ''))
-  ipcMain.handle(MOTIONS_IPC.pose, async (_event, target: Omit<StageTarget, 'stageId'>, action: PoseAction) =>
-    poseSession(target, action, await python()))
+  ipcMain.handle(MOTIONS_IPC.pose, async (_event, target: Omit<StageTarget, 'stageId'>, action: PoseAction) => {
+    if (action.type !== 'sendModel') return poseSession(target, action, await python())
+    const asset = await stageAsset(target)
+    return graphLock(asset, async () => {
+      const options = { exportGameId: action.gameId, modelPose: { id: action.id, hash: action.hash } }
+      const sent = await writeExportBundle(asset.lib, target.assetId, options)
+      return { ...await poseContext(asset, action.id), modelSentVersion: sent.exportJson.exportVersion }
+    })
+  })
   // 「그래도 짓기」 is a person's choice on the app screen: only this handler calls it (no AI tool, no CLI command).
   ipcMain.handle(MOTIONS_IPC.buildPastReview, async (event, target: StageTarget, runId: string, seenDraftHash: string | null, skipCutCleanup?: boolean) =>
     withMotionActions(buildPastMotionReview(target, { runId, seenDraftHash, skipCutCleanup }, await python(), (phase) => {

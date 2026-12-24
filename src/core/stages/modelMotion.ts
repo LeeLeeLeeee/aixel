@@ -34,6 +34,7 @@ import { documentHash, StageStore, type VersionFile } from '../stage'
 import { withStageLock } from '../stageLock'
 import { motionIdFor, saveAssetMeta, type AssetHandle } from '../asset'
 import { stageAsset } from './character'
+import { reservedModelMotionId } from './modelMotionIds'
 import { characterModel } from './modelOffer'
 import {
   latestReference, motionContext, motionStageId, openMotion, readMotion, rebaseMotion, recordRigMotionChecks, settingsPath, validatePlan, type MotionSettings
@@ -330,7 +331,7 @@ async function writeModelMotions(asset: AssetHandle, base: string, motionId: str
   let firstId = ''
   for (const item of made) {
     const built = await modelSettings(asset, base, motionId, doc, version, item, later, options, project, baseModel)
-    const motionIdForName = motionIdFor(asset.meta, item.name)
+    const motionIdForName = asset.meta.motions[item.name] ?? await reservedModelMotionId(asset, motionId, item.name) ?? motionIdFor(asset.meta, item.name)
     asset.meta.motions[item.name] = motionIdForName
     const id = motionStageId(motionIdForName)
     firstId ||= id

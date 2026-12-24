@@ -44,6 +44,7 @@ import { directionsToDraw, liveStop, motionRunEnd, pressEnd, pressResult, pressR
 import { messageOf, usePlanWork } from './usePlanWork'
 import { SendStride, slipRow, useStrideWork } from '../stride/useStrideWork'
 import { MotionPolishWork } from './MotionPolishWork'
+import { SequenceWork } from '../sequence/SequenceWork'
 import { MotionCompareWork } from './MotionCompareWork'
 import { MotionPoseWork } from './MotionPoseWork'
 import { noIdleTemplate, type PoseSession } from '../../../shared/motionPose'
@@ -244,6 +245,8 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
   const [historyTop, setHistoryTop] = useState<string | null>(null)
   const motionStage = place?.kind === 'motion' ? place.stageId : null
   const [handStage, handEdit] = useState<string | null>(null)
+  /** W201 이어 보기 is open from this motion. */
+  const [sequenceStage, setSequence] = useState<string | null>(null)
   /** W126: the run whose result is looked at on the canvas instead of beside its model sheet. */
   const [onCanvas, setOnCanvas] = useState<string | null>(null)
   const selectedMotion = read?.list.motions.find(({ stageId }) => stageId === motionStage)
@@ -1206,6 +1209,22 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
     onPolish={(stageId, error) => { setPoses(null); openMotion(stageId); if (error) setNote(error, stageId); void load() }}
     onDirection={base => { setPoses(null); openStage(base ? PARTS : DIRECTIONS_STAGE) }}
     onBack={() => { setPoses(null); void load() }} />
+  const sequence: WorkspaceCommand | undefined = noCuts || !motionTarget ? undefined
+    : { id: 'sequence', label: '이어 보기', on: false, run: () => setSequence(motionTarget.stageId) }
+  if (sequence && motionTarget && sequenceStage === motionStage && !sendOpen) {
+    const leave = (): void => {
+      setSequence(null)
+      setMotionReads((n) => n + 1)
+      setOpened((n) => n + 1)
+      void load()
+    }
+    return <SequenceWork key={motionTarget.stageId} target={motionTarget} standing={standing?.name} navigation={navigation()} crumbMenus={crumbMenus} onLibrary={onLibrary}
+      onClose={leave} onEdit={(stageId, frameId) => {
+        leave()
+        if (list.motions.find((m) => m.stageId === stageId)?.poseId) handEdit(stageId)
+        setPlace({ kind: 'motion', stageId, frameId })
+      }} />
+  }
   if (polishStage?.poseId && motionTarget && handStage !== motionStage && !sendOpen) {
     return <MotionPolishWork key={polishStage.stageId} target={motionTarget} poseId={polishStage.poseId} name={polishStage.name}
       view={motion?.stageId === motionStage ? motion : null} runs={runs} busy={busy} pick={runChoice} act={motionAct} rewalk={rewalk}
@@ -1213,7 +1232,7 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
       open={openMotion} pose={session => setPoses({ session, details: false })}
       back={() => setPlace({ kind: 'new', name: polishStage.direction?.of ?? polishStage.name })}
       edit={frameId => { handEdit(polishStage.stageId); setPlace({ kind: 'motion', stageId: polishStage.stageId, frameId }) }}
-      candidate={candidate} take={take} discard={discard} cancel={cancel}
+      candidate={candidate} take={take} discard={discard} cancel={cancel} sequence={sequence}
       reload={() => { clearReceiveErrors(); candidate.reload() }}
       receiveError={candidate.error || localStorage.getItem(readErrorKey) || localStorage.getItem(receiveKey)} />
   }
@@ -1536,7 +1555,7 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
     }
     const nav = navigation()
     slots = {
-      crumbMenus, ...nav, task: `동작 · ${name}`,
+      crumbMenus, ...nav, task: `동작 · ${name}`, sequence,
       todo: nav.todo && stride && !sendOpen ? { ...nav.todo, along: <SendStride work={stride} /> } : nav.todo,
       commitLabel: `${name} 확정`,
       // The draft just changed: it may need a review first, so 확정 is not offered until the motion is read again.
@@ -1743,7 +1762,7 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
   }
   if (polishStage && handStage === motionStage && !sendOpen) {
     slots = {
-      crumbMenus, ...navigation(), task: polishStage.name + ' · 직접 손질', onDraft,
+      crumbMenus, ...navigation(), task: polishStage.name + ' · 직접 손질', onDraft, sequence,
       next: { id: 'polish', label: '다듬기 결과로', run: () => handEdit(null) },
       state: '손질한 컷은 선택해야 다시 다듬습니다.'
     }

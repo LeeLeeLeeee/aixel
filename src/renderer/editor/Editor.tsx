@@ -2086,7 +2086,8 @@ export function Editor({
       run: () => setRange(rangeMode === 'all' ? 'none' : 'all') }] : []),
     ...(rigLayers ? [{ id: 'hidden', label: POSE_VIEW_NAMES.hidden, on: hiddenView,
       disabledWhy: hiddenWhy ?? null, run: () => setShowHidden(!showHidden) }] : []),
-    ...strideShow
+    ...strideShow,
+    ...(character?.sequence ? [character.sequence] : [])
   ]
   const viewVersion = (version: number | null): void => {
     selectComparison(null)

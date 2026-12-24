@@ -27,6 +27,8 @@ export interface CharacterSlots extends CharacterNavigation {
     hash: () => Promise<string | null>
   }
   crumbMenus: WorkspaceCrumbMenu[]
+  /** W201 이어 보기, beside the other views of the picture. */
+  sequence?: WorkspaceCommand
   task: string
   canvasSources?: {
     baseVersions: StageVersionRow[]
