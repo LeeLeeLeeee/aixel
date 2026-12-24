@@ -58,7 +58,12 @@ test('W201: 동작을 이어 보며 튀는 컷을 옮기면 작업본에만 들�
       await expect(page.locator('.sq-cut[data-loop]')).toHaveCount(3)
 
       await page.getByRole('button', { name: '공격 컷 3', exact: true }).click()
-      await page.getByLabel('확대').selectOption('2')
+      const zoom = page.getByLabel('확대')
+      const gameSize = await page.evaluate(() => Math.max(1, Math.floor(Math.min(screen.availWidth * devicePixelRatio * 0.85 / 480, screen.availHeight * devicePixelRatio * 0.85 / 270))) / devicePixelRatio)
+      await expect(zoom).toHaveValue(gameSize < 2 ? '2' : 'game')
+      await zoom.selectOption('game')
+      await expect(zoom).toHaveValue('game')
+      await zoom.selectOption('2')
       const label = await canvas.getAttribute('aria-label')
       expect(label).toBe('공격 컷 3 · 노을 폐허')
       const box = (await canvas.boundingBox())!
