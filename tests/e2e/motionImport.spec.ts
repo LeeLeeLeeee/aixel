@@ -146,6 +146,16 @@ test('W203: 동작의 GIF 구간을 끌어서 고르고 4배로 저장한다', a
       await expect(end).toBeFocused()
       await dialog.getByRole('button', { name: '4배', exact: true }).click()
       await expect(dialog).toContainText('2컷 · 200ms')
+      // The preview steps down to a whole scale that shows the feet; the saved size stays 4배.
+      const picture = dialog.getByRole('img', { name: /번 컷 미리보기$/ })
+      for (const [height, scale] of [[1000, 4], [500, 3]] as const) {
+        await page.setViewportSize({ width: 1440, height })
+        await expect.poll(async () => (await picture.boundingBox())?.height).toBe(frame.height * scale)
+        const [shown, place] = await Promise.all([picture.boundingBox(), dialog.locator('.ws-motion-gif-preview').boundingBox()])
+        expect(shown!.y).toBeGreaterThanOrEqual(place!.y)
+        expect(shown!.y + shown!.height).toBeLessThanOrEqual(place!.y + place!.height)
+      }
+      await expect(dialog).toContainText(`${frame.width * 4} × ${frame.height * 4}`)
       await dialog.getByRole('button', { name: 'GIF로 저장' }).click()
       await expect(dialog.getByRole('status')).toHaveText('GIF를 저장했습니다.')
       const gif = await readFile(output)

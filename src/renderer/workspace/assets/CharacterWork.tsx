@@ -1043,7 +1043,12 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
   ]
 
   // ── 자리마다 다른 것 ──
-  const sendBox = sendOpen && !mapped ? <SendBox root={root} assetId={assetId} onClose={() => setSendOpen(false)}
+  const openFromSend = (stageId: string): void => {
+    setSendOpen(false)
+    if (isMotionStage(stageId)) openMotion(stageId)
+    else openStage(stageId)
+  }
+  const sendBox = sendOpen && !mapped ? <SendBox root={root} assetId={assetId} onClose={() => setSendOpen(false)} onStage={openFromSend}
     onDetails={onSendDetails}
     onSent={(n) => { setNote(`${n}번째 묶음을 보냄`); void load() }} /> : undefined
   const sendNext: WorkspaceCommand = mapped && sendOpen
@@ -1181,7 +1186,7 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
   }
   if (mapped && sendOpen) {
     return <SendStep key={assetId} root={root} assetId={assetId} navigation={navigation()} onLibrary={onLibrary}
-      stand={standCommand} onSaved={() => { void load(); game.reload() }}
+      stand={standCommand} onSaved={() => { void load(); game.reload() }} onStage={openFromSend}
       onFix={(row, rows) => {
         setSendOpen(false)
         if (row.exclusion?.kind === 'missing-direction') return openStage(DIRECTIONS_STAGE)

@@ -110,6 +110,8 @@ export interface PaletteFixView {
   height: number
   palette: string[]
   cuts: { number: number; picture: string; cells: number[]; after?: string }[]
+  /** What confirming this picture leaves for other stages. */
+  note?: string
 }
 
 export type PaletteFixAction =
@@ -118,9 +120,20 @@ export type PaletteFixAction =
   | { kind: 'undo' | 'redo'; revision: string; editId: string; draftHash: string }
   | { kind: 'confirm'; revision: string; editId: string; draftHash: string; reason?: string }
 
+/** Why this picture cannot be confirmed from the palette window, and the stage where the person finishes it. */
+export interface PaletteFixBlock {
+  stageId: string
+  text: string
+  /** Work the person left unconfirmed there. */
+  remaining?: string[]
+  /** A motion drawn on an older 기준 판 can stay on it (옛 기준 그대로 쓰기). */
+  keepSource?: true
+}
+
 export type PaletteFixResult =
   | { ok: true; view: PaletteFixView; editId?: string }
-  | { ok: true; version: number }
+  | { ok: true; version: number; message?: string }
+  | { ok: true; blocked: PaletteFixBlock }
   | { ok: true; reasonFor: string }
   | { ok: true; reviewNeeded: { stageId: string; producer: 'claude' | 'codex' | null } }
   | { ok: false; error: string }

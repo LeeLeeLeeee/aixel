@@ -13,12 +13,13 @@ const sentBlocker = /^\d+판은 이미 게임에 보냈습니다 \((\d+)번째 �
  * W81 F 게임에 보내기 확인: the same plan and send as the old 「게임에 보내기」 task (inspectCharacterSend, then
  * sendToGame with the versions it read), in the box at the canvas's right. With no motion it sends the pose alone.
  */
-export function SendBox({ root, assetId, onClose, onSent, onDetails }: {
+export function SendBox({ root, assetId, onClose, onSent, onDetails, onStage }: {
   root: string
   assetId: string
   onClose: () => void
   onDetails: (confirmOld: boolean) => void
   onSent: (exportVersion: number) => void
+  onStage: (stageId: string) => void
 }): React.JSX.Element {
   const [preview, setPreview] = useState<ExportPreview | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -84,7 +85,7 @@ export function SendBox({ root, assetId, onClose, onSent, onDetails }: {
       {sent !== null ? <p className="wa-bar-text" role="status">{sent}번째 묶음 · aixel 보관함 · {gameName} 「aixel에서 가져오기」</p>
         : why && !loading && !(preview?.paletteIssues?.length && why.startsWith(PALETTE_OUTSIDE)) ? <p className="wa-side-why" role="status">{why}</p> : null}
       {preview && <SendPaletteIssues key={preview.expectedVersions.targetProfile?.gameId} root={root} assetId={assetId} preview={preview}
-        onConfirmed={() => void read()} />}
+        onConfirmed={() => void read()} onStage={onStage} />}
       {error && preview ? <p className="wa-side-why">{error}</p> : null}
       {rows.some(row => row.sideUnknown) && <p className="wa-side-why">{UNKNOWN_HAND_SIDE_NOTE}</p>}
       {omitted && <p className="wa-side-why">전에 보낸 동작 중 빠진 항목을 상세 화면에서 확인합니다.</p>}

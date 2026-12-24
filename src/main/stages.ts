@@ -305,6 +305,13 @@ async function taskResult(target: AssetTarget, operation: () => Promise<Characte
   }
 }
 
+/** 픽셀 손질 waits for its own runs before it is confirmed, from its screen and from the 보내기 색 고치기. */
+export function pixelIdle({ root, assetId }: Pick<StageTarget, 'root' | 'assetId'>): void {
+  if ([PIXEL, CLEAN, TOUCH].some((stageId) => runs?.active({ root, assetId, stageId }))) {
+    throw new Error('실행 결과를 먼저 처리해 주세요.')
+  }
+}
+
 export function registerStageIpc(): void {
   ipcMain.handle(STAGE_IPC.designReference, async (event, target: Pick<StageTarget, 'root' | 'assetId'> & { stageId?: string }) => {
       const picture = await readDesignReference(target)
@@ -337,12 +344,6 @@ export function registerStageIpc(): void {
     reply(async () => ({ view: await readDesignRedraw(target) })))
   handleErrorIpc(DESIGN_REDRAW_IPC.act, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, action: DesignRedrawAction) =>
     reply(async () => ({ view: await actDesignRedraw(target, action) })))
-  const pixelStages = [PIXEL, CLEAN, TOUCH]
-  const pixelIdle = (target: CharacterTaskTarget) => {
-    if (pixelStages.some((stageId) => runs?.active({ ...target, stageId }))) {
-      throw new Error('실행 결과를 먼저 처리해 주세요.')
-    }
-  }
   const advising = new Set<string>()
   handleErrorIpc(CHARACTER_TASK_IPC.pixelAction, '작업 저장', 'ipc-rejected', (_event, target: CharacterTaskTarget, action: PixelTaskAction) =>
     taskResult(target, async () => {

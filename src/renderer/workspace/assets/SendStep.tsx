@@ -69,13 +69,14 @@ export function GameConnection({ preview }: { preview: ExportPreview }): React.J
   })}{preview.sideView ? <li>옆모습 1장 · 게임에서 왼쪽을 볼 때 좌우 반전</li> : null}</ul>
 }
 
-export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix, stand }: {
+export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix, onStage, stand }: {
   root: string
   assetId: string
   navigation: CharacterNavigation
   onLibrary: () => void
   onSaved: () => void
   onFix: (row: ExportPreviewRow, rows: readonly ExportPreviewRow[]) => void
+  onStage: (stageId: string) => void
   stand: WorkspaceCommand
 }): React.JSX.Element {
   const { gameId, gameName, picker } = useSendGame(root, assetId)
@@ -246,7 +247,7 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
             <li key={reason}>{blockerLabel(reason)}</li>)}
           </ul>
           <SendPaletteIssues key={preview.expectedVersions.targetProfile?.gameId} root={root} assetId={assetId} preview={preview}
-            onConfirmed={() => { void reload(); onSaved() }} />
+            onConfirmed={() => { void reload(); onSaved() }} onStage={onStage} />
           {needsDirection && <button type="button" className="ws-btn" onClick={() => navigation.map?.find(step => step.id === 'directions')?.open?.()}>방향 단계 열기</button>}
         </section>}
         {completed && <section aria-label="보낸 묶음">

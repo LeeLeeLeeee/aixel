@@ -20,6 +20,8 @@ function MotionGif({ source, onClose }: { source: MotionGifSource; onClose: () =
   const [last, end] = useState(0)
   const [current, play] = useState(0)
   const [scale, zoom] = useState<GifScale>(2)
+  const place = useRef<HTMLDivElement>(null)
+  const [room, measure] = useState<{ width: number; height: number }>()
   const [saving, busy] = useState(false)
   const [error, fail] = useState('')
   const [saved, done] = useState(false)
@@ -41,6 +43,12 @@ function MotionGif({ source, onClose }: { source: MotionGifSource; onClose: () =
     }, error => { if (live) fail(String(error)) })
     return () => { live = false }
   }, [source])
+  useLayoutEffect(() => {
+    if (!preview || !place.current) return
+    const watch = new ResizeObserver(([entry]) => measure(entry.contentRect))
+    watch.observe(place.current)
+    return () => watch.disconnect()
+  }, [preview])
   useEffect(() => {
     if (!frame || first === last) return
     const index = current < first || current > last ? first : current
@@ -108,14 +116,17 @@ function MotionGif({ source, onClose }: { source: MotionGifSource; onClose: () =
       busy(false)
     }
   }
+  // The picture is shown whole: the chosen scale, or the largest whole step under it that fits.
+  const fit = preview && room ? Math.min(scale, room.width / preview.width, room.height / preview.height) : 0
+  const shown = fit < 1 ? fit : Math.floor(fit)
   return <dialog ref={dialog} className="ws-motion-gif" aria-label="GIF로 저장" onKeyDown={event => event.stopPropagation()}
     onCancel={event => { event.preventDefault(); if (!saving) onClose() }}>
     <header><strong>GIF로 저장{source.version !== undefined && ` · ${source.version}판`}</strong>
       <button className="ws-btn" onClick={onClose} disabled={saving}>닫기</button></header>
     {preview && frame ? <>
       <div className="ws-motion-gif-main">
-        <div className="ws-motion-gif-preview">
-          <img src={frame.picture} alt={`${frame.number}번 컷 미리보기`} width={preview.width * scale} height={preview.height * scale} />
+        <div className="ws-motion-gif-preview" ref={place}>
+          <img src={frame.picture} alt={`${frame.number}번 컷 미리보기`} width={preview.width * shown} height={preview.height * shown} />
         </div>
         <div className="ws-motion-gif-options">
           <div role="group" aria-label="GIF 크기">{([1, 2, 4] as const).map(value =>
