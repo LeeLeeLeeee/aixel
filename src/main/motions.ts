@@ -7,6 +7,7 @@ import { chooseHandConflicts, confirmMotion, discardMotionDraft, fixPolishPalett
 import { setGoal, setHeldArm } from '../core/stages/motionPick'
 import { widenPlan } from '../core/stages/planCanvas'
 import { readPlanRules, savePlannedCuts } from '../core/stages/plannedMotion'
+import { saveStrides } from '../core/stages/strides'
 import { readRedoDrafts, saveRedoDraft } from '../core/stages/redoDrafts'
 import type { AiPlanCut } from '../shared/motionPlan'
 import type { CharacterGoal } from '../shared/characterTasks'
@@ -87,6 +88,10 @@ export function registerMotionsIpc(): void {
   })
   ipcMain.handle(MOTIONS_IPC.widenPlan, async (_event, target: StageTarget, wide: number) => {
     await widenPlan(target, wide)
+    return openMotion(target)
+  })
+  ipcMain.handle(MOTIONS_IPC.saveStrides, async (_event, target: StageTarget, hash: string, cuts: Record<string, number> | null) => {
+    await saveStrides(target, hash, cuts)
     return openMotion(target)
   })
   ipcMain.handle(MOTIONS_IPC.setGoal, async (_event, target: Omit<StageTarget, 'stageId'>, goal: CharacterGoal) => {

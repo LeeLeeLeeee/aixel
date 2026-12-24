@@ -103,3 +103,23 @@ export function cutAtDistance(strides: readonly number[], px: number): number {
   const cut = strides.findIndex((stride) => (left -= stride) < 0)
   return cut < 0 ? 0 : cut
 }
+
+/** A whole turn made `cycle` long, every cut by the same share; whole px, or evenly when nothing was set before. */
+export function withCycle(strides: readonly number[], cycle: number): number[] {
+  const count = strides.length
+  const total = Math.max(count, Math.round(cycle))
+  const before = strides.reduce((sum, stride) => sum + stride, 0)
+  const out = strides.map((stride) => Math.max(LEAST, Math.round(before ? stride * total / before : total / count)))
+  for (let left = total - out.reduce((sum, stride) => sum + stride, 0), i = 0; left; i = (i + 1) % count) {
+    if (left > 0) { out[i]++; left-- }
+    else if (out[i] > LEAST) { out[i]--; left++ }
+  }
+  return out
+}
+
+/** How far the standing foot is off when cut `i` gives way to the next: minus is backward. Null: no foot to compare. */
+export const slips = (strides: readonly number[], steps: readonly (number | null)[]): (number | null)[] =>
+  steps.map((step, i) => step === null ? null : Math.round((strides[i] - step) * 10) / 10)
+
+/** More than this is seen as sliding. */
+export const SLIP_LIMIT = 2

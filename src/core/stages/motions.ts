@@ -48,7 +48,7 @@ import { handCarryView, handConflictView, resolveHandConflicts } from './handCar
 import { modelOptions, modelUpdate, rigRefreshStage } from './modelOffer'
 import { pickInfo } from './motionPick'
 import { shortView } from './shortShapes'
-import type { SavedStrides } from './strides'
+import { strideView, type SavedStrides } from './strides'
 import { cutKinds, cutViews, drawnBlocks as drawnBlockWords, drawnRunReceipts, ensureDrawnFile, isDrawn, pictureOf, readDrawn } from './drawnCuts'
 import { graphLock, readPinned, versionRef, type SkippedCheck } from './state'
 import { bundleHistory, readPublishedBundle } from '../exportBundle'
@@ -478,6 +478,7 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
     (!rig || !!rigFailures) && !(settings.model?.blocks?.length) && !drawnBlocks.length &&
     !review?.measurements.some((measurement) => measurement.top === null) && !needsSourceChoice && !handConflicts.length &&
     sameSource(used, settings.source) && !confirmedSame
+  const strides = draft ? await strideView(asset, stage, settings, draft.document) : undefined
   const usedVersion = await readPinned(asset, used)
   const planVersion = sameSource(used, settings.source) ? usedVersion : await readPinned(asset, settings.source)
   const usedDocument = usedVersion.document
@@ -491,6 +492,7 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
     ? findRigLayer(planDocument)?.skeleton?.bones.map(({ id, parent }) => ({ id, parent })) : undefined
   return {
     ...(polish && { polish }),
+    ...(strides && { strides }),
     ...(confirmed && { versionReview: versionReview(confirmed, lastReview) }),
     ...(model && { model }),
     ...(handConflicts.length > 0 && { handConflicts }),

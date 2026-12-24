@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import cases from '../fixtures/stride-cases.json'
-import { cutAtDistance, evenStrides, filledStrides, soles, standingSoles, stepBetween, unevenCuts } from '../../src/shared/stride'
+import { cutAtDistance, evenStrides, filledStrides, slips, soles, standingSoles, stepBetween, unevenCuts, withCycle } from '../../src/shared/stride'
 import { blankImage, setPixel } from '../../src/core/png'
 
 /** Feet painted as runs on rows counted up from the floor (row 9). */
@@ -40,5 +40,16 @@ describe('W201 발 맞추기 계산', () => {
     expect(evenStrides(70, 4)).toEqual([17.5, 17.5, 17.5, 17.5])
     expect(unevenCuts([5, 15, 3, 5, 14, 4])).toEqual([1, 2, 4])
     expect(unevenCuts([14, 13, 8, 14, 13, 8])).toEqual([])
+  })
+
+  it('한 바퀴를 바꾸면 컷마다 같은 비율로 바꾸고 합계를 맞춘다', () => {
+    expect(withCycle([14, 13, 8, 14, 13, 8], 140)).toEqual([28, 26, 16, 28, 26, 16])
+    for (const cycle of [12, 45, 71, 160]) expect(withCycle([5, 15, 3, 5, 14, 4], cycle).reduce((a, b) => a + b)).toBe(cycle)
+    expect(withCycle([5, 15, 3], 1)).toEqual([1, 1, 1])
+    expect(withCycle([0, 0, 0, 0], 40)).toEqual([10, 10, 10, 10])
+  })
+
+  it('컷이 바뀔 때 발이 어긋나는 거리를 낸다', () => {
+    expect(slips([8, 15, 10], [15, null, 10])).toEqual([-7, null, 0])
   })
 })
