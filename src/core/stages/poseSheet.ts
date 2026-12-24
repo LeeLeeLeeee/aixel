@@ -383,7 +383,8 @@ export function sheetZoom(canvas: { width: number; height: number }, { columns, 
 
 /** One picture per cut, `zoom` dots a cell. */
 export async function drawPoses(pose: PlanPose, frames: PosedFrame[], canvas: { width: number; height: number }, zoom = SHEET_ZOOM): Promise<Rgba[]> {
-  const cast = zoom / 2
+  const dot = zoom === 1 ? 1 : 2
+  const cast = zoom / dot
   const place = posePlacer(pose, frames, canvas)
   const width = canvas.width * cast
   const height = canvas.height * cast
@@ -412,7 +413,7 @@ export async function drawPoses(pose: PlanPose, frames: PosedFrame[], canvas: { 
     })
     if (pose.size) drawHead(owner, width, height, cast, groups.length + 1, head(pose, model, place, cut))
     const colors = [...groups.map(({ color }) => color), BODY]
-    const image = blankImage(width * 2, height * 2)
+    const image = blankImage(width * dot, height * dot)
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
         const id = owner[y * width + x]
@@ -421,7 +422,7 @@ export async function drawPoses(pose: PlanPose, frames: PosedFrame[], canvas: { 
           const a = x + dx, b = y + dy
           return a < 0 || b < 0 || a >= width || b >= height || owner[b * width + a] !== id
         })
-        for (let k = 0; k < 4; k++) setPixel(image, x * 2 + k % 2, y * 2 + (k >> 1), edge ? INK : colors[id - 1])
+        for (let k = 0; k < dot * dot; k++) setPixel(image, x * dot + k % dot, y * dot + Math.floor(k / dot), edge ? INK : colors[id - 1])
       }
     }
     if (pose.size && !pose.mirror) drawEyes(image, zoom, pose, model, head(pose, model, place, cut))

@@ -6,7 +6,7 @@ import { isGameMotionName } from '../../shared/gameMotionNames'
 import { strikingHand } from '../../shared/heldArm'
 import { bodyPlanFor } from '../../shared/bodyPlan'
 import { projectMotion } from '../../shared/motionPoseChecks'
-import { changedCutOrder, changedCutsMessage, cutFit, drawnWhole, hasWorkedPoseCuts, idleCutsLocked, noIdleTemplate, restoreCutOrder, poseOrigin, poseDirections, poseDirectionFit, newWalkLook, NEW_WALK_DIRECTIONS, remadeDirections, replacesWalk, type PoseCopy, type PoseSession, type PoseAction } from '../../shared/motionPose'
+import { changedCutOrder, changedCutsMessage, cutFit, drawnWhole, hasWorkedPoseCuts, idleCutsLocked, modelSendNoBase, modelSendRedraw, noIdleTemplate, restoreCutOrder, poseOrigin, poseDirections, poseDirectionFit, newWalkLook, NEW_WALK_DIRECTIONS, remadeDirections, replacesWalk, type PoseCopy, type PoseSession, type PoseAction } from '../../shared/motionPose'
 import { basisOf, defaultValues, templateById, templateMotion, templatesFor } from '../../shared/motionTemplates'
 import { characterViewpoint, defaultView, type MannequinFit } from '../../shared/mannequin'
 import { DIRECTIONS_STAGE, type Direction } from '../../shared/rig'
@@ -85,10 +85,19 @@ export async function poseContext(asset: AssetHandle, id?: string): Promise<Pose
       amount: look.exaggeration[flip ?? dir] ?? exaggeration.default
     }
   }))
+  let modelSendWhy: string | undefined
+  if (!directions[0].drawable) modelSendWhy = modelSendNoBase
+  else if (copy) {
+    const versions = await Promise.all(directions.map(({ dir, flip }, i) => {
+      const stage = !flip && asset.meta.motions[i ? `${copy.name}-${dir}` : copy.name]
+      return stage ? new StageStore(asset, motionStageId(stage)).listVersions() : []
+    }))
+    if (copy.legacyStage || versions.some(list => list.length)) modelSendWhy = modelSendRedraw
+  }
   const view = defaultView(camera, dirs[0].dir)
   // W166: a side character's 모형 fitted as if seen from above stands too tall when seen level, so its cuts left the canvas.
   const scale = camera === 'side' && fit.view.elevation ? fit.scale * levelShare({ ...fit, view }, fit.view.elevation) : fit.scale
-  return { fit: { ...fit, scale, motionRest: copy ? copy.motionRest : fit.motionRest, view }, camera, weapon, ...(held && { held }), directions, copies: look.copies,
+  return { fit: { ...fit, scale, motionRest: copy ? copy.motionRest : fit.motionRest, view }, camera, weapon, ...(held && { held }), directions, copies: look.copies, modelSendWhy,
     view: id ? await openLibraryDoc(asset.lib, 'motion', id) : undefined }
 }
 
