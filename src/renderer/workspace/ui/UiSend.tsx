@@ -33,7 +33,7 @@ export function UiSend({ root, assetId, versions, onSent, onClose }: {
     <h2>게임에 보내기</h2>
     <p>{version.version}판을 {gameName}에 보냅니다.</p>
     {others ? picker(sending, () => setError(null)) : null}
-    {error ? <p className="hint hint-warn" role="alert">{error}</p> : sent ? <p role="status">보냈습니다. game-workbench의 「aixel에서 가져오기」에서 설치합니다.</p> : null}
+    {error ? <p className="hint hint-warn" role="alert">{error}</p> : sent ? <p role="status">보냈습니다. Workbench의 「방」에서 「게임 화면」을 열고, 아래의 한 벌 이름을 눌러 이 UI를 고르세요.</p> : null}
     <div className="ui-row">
       <button type="button" className="ws-btn" onClick={onClose}>닫기</button>
       <button type="button" className="ws-btn ui-main" disabled={sending || sent} onClick={() => void send()}>{sending ? '보내는 중' : '보내기'}</button>

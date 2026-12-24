@@ -154,7 +154,7 @@ test('UI 한 벌을 AI 없이 만들어 써 보고, 고치고, AI 그림을 받�
       await button('게임에 보내기').click()
       await page.locator('.ui-send').getByRole('button', { name: '보내기', exact: true }).click()
       await expect.poll(async () => (await readPublishedBundle(asset))?.exportJson.exportVersion).toBe(1)
-      await expect(page.locator('.ui-send').getByRole('status')).toContainText('보냈습니다')
+      await expect(page.locator('.ui-send').getByRole('status')).toContainText('「방」에서 「게임 화면」을 열고')
       await shot(page, '8-sent')
       const bundle = (await readPublishedBundle(asset))!
       expect(bundle.exportJson).toMatchObject({ kind: 'ui', version: 2, motions: {} })
