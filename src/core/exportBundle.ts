@@ -850,6 +850,8 @@ export async function checkGameTarget(asset: AssetHandle, selection: Awaited<Ret
     }
   }
   if (outside.size) selection.blockers.push(PALETTE_OUTSIDE + ' ' + outside.size + '개 (' + [...outside].slice(0, 4).join(', ') + '). 그림에서 이 색을 바꿔 주세요.')
+  // The base comes last: once it has a new version, every motion asks about its old base before its colour can be changed.
+  issues.sort((a, b) => Number(a.path === BASE_PICTURE + '.png') - Number(b.path === BASE_PICTURE + '.png'))
   const notes = { viewpointNote, ...(issues.length && { paletteIssues: issues }) }
   if (!box || !profile.referenceHeight) return notes
   const height = box.bottom - box.top + 1
