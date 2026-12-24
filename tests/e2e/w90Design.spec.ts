@@ -375,6 +375,8 @@ test('라이브러리에서 사라지거나 읽히지 않는 게임 프로필의
         const row = page.locator('.asset-row').filter({ hasText: name })
         await row.getByRole('button', { name, exact: true }).focus()
         await page.keyboard.press('Tab')
+        await expect(row.getByRole('button', { name: name + ' 할 일' })).toBeFocused()
+        await page.keyboard.press('Tab')
         const badge = row.locator('summary').filter({ hasText: label })
         await expect(badge).toBeFocused()
         await expect(row.getByText(detail)).toBeHidden()
