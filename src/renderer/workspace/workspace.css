@@ -258,6 +258,13 @@
 }
 .ws-btn-quiet { border-color: transparent; }
 .ws-btn:disabled { color: #8f8f8f; cursor: default; }
+.ws-btn.ws-btn-primary {
+  border-color: transparent;
+  background: var(--ws-orange, #fb794d);
+  color: #14121a;
+  font-weight: 700;
+}
+.ws-btn.ws-btn-primary:disabled { background: #3a3a3a; color: #a3a3a3; }
 .ws-btn[aria-expanded='true'] { background: #262626; }
 .ws-check-block { color: #ff8a8a; }
 .ws-check-warn { color: #f2c94c; }

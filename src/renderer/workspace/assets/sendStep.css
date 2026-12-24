@@ -38,3 +38,16 @@
 .send-step-options details[open] { flex-basis: 100%; }
 .send-step-options summary { cursor: pointer; }
 .send-step-options details > :not(summary) { margin-top: 6px; }
+
+@media (min-width: 860px) {
+  .send-step:has(.palette-fix-issues) {
+    grid-template-columns: minmax(0, 1fr) minmax(360px, 38%);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .send-step:has(.palette-fix-issues) .send-step-details {
+    max-height: none;
+    min-height: 0;
+    border-top: 0;
+    border-left: 1px solid var(--line);
+  }
+}

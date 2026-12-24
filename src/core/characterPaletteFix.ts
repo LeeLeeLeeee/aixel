@@ -11,7 +11,7 @@ import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from './methods/pixel/render'
 import { decodePng, encodePng, pixelAt, setPixel, type Rgba } from './png'
 import { documentHash, StageStore } from './stage'
 import { exportStageOf } from './stages/kinds'
-import { editorConfirmMotion } from './stages/motions'
+import { editorConfirmMotion, openMotion } from './stages/motions'
 import { pngUrl } from './stages/pictures'
 import { confirmStage, graphLock, openStageReadOnly } from './stages/state'
 import type { PaletteFixAction, PaletteFixTarget, PaletteFixView } from '../shared/exportPreview'
@@ -192,7 +192,14 @@ export async function characterPaletteFix(target: PaletteFixTarget, action: Pale
   })
   if (!('confirm' in result) || !result.confirm) return result
   if (action.kind !== 'confirm') throw new Error(CHANGED)
-  if (isMotionStage(result.confirm.stageId)) return editorConfirmMotion(result.confirm, result.draftHash, action.reason)
+  if (isMotionStage(result.confirm.stageId)) {
+    const motion = await openMotion(result.confirm)
+    if (motion.draftHash === result.draftHash && !motion.canConfirm && !motion.canConfirmWithIssues &&
+        !motion.review && !motion.polish && !motion.needsSourceChoice && !motion.drawnBlocks?.length) {
+      return { reviewNeeded: { stageId: result.confirm.stageId, producer: motion.producer } }
+    }
+    return editorConfirmMotion(result.confirm, result.draftHash, action.reason)
+  }
   const stage = await openStageReadOnly(result.confirm)
   const review = stage.confirmReason
   if (review && !action.reason?.trim()) return { reasonFor: review.text }

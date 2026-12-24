@@ -122,4 +122,5 @@ export type PaletteFixResult =
   | { ok: true; view: PaletteFixView; editId?: string }
   | { ok: true; version: number }
   | { ok: true; reasonFor: string }
+  | { ok: true; reviewNeeded: { stageId: string; producer: 'claude' | 'codex' | null } }
   | { ok: false; error: string }
