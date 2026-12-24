@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { readFile, writeFile } from 'node:fs/promises'
+import { readdir, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import { documentHash, StageStore } from '../../src/core/stage'
@@ -207,7 +207,33 @@ test('게임 기본 화풍의 과거 판, 자세 참고, 붙여넣기, 화풍 �
       expect(posed.meta.mannequin).toBeFalsy()
       const pinned = await readAssetStyleSnapshot(posed)
       expect(pinned).toMatchObject(ref)
-      await expect.poll(async () => (await readCandidates(posed)).length, { timeout: 15_000 }).toBe(3)
+      try {
+        await expect.poll(async () => (await readCandidates(posed)).length, { timeout: 15_000 }).toBe(3)
+      } catch (error) {
+        // The fixture deletes its library after closing Electron. Preserve evidence even if the app cannot answer IPC.
+        const evidence = await Promise.all([item, posed].map(async (asset) => {
+          const folder = join(libraryPaths.asset(fixture.library.root, asset.meta.assetId), 'runs')
+          const ids = await readdir(folder).catch(() => [])
+          const runs = await Promise.all(ids.map(async (id) => {
+            const path = join(folder, id)
+            const work = join(path, 'work')
+            return {
+              id,
+              activity: await readFile(join(path, 'activity.log'), 'utf8').catch(() => null),
+              output: await readFile(join(path, 'output.log'), 'utf8').catch(() => null),
+              preparedFiles: await readdir(work).catch(() => []),
+              candidateFiles: await readdir(join(work, 'out')).catch(() => [])
+            }
+          }))
+          return { asset: asset.meta.name, runs }
+        }))
+        const screen = await page.locator('body').innerText({ timeout: 1_000 }).catch(() => null)
+        const info = test.info()
+        const path = info.outputPath('design-run.json')
+        await writeFile(path, JSON.stringify({ evidence, screen }, null, 2))
+        await info.attach('새 에셋 시안 실행 기록', { path, contentType: 'application/json' })
+        throw error
+      }
       const [candidate] = await readCandidates(posed)
       expect(await readCandidateDesignStyle(posed, candidate)).toEqual({
         mannequinReference: true, styleSnapshotId: pinned?.snapshotId
