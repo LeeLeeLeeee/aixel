@@ -2477,6 +2477,9 @@ export function Editor({
         // A still picture with one shown layer has nothing for the timeline; a hidden one keeps its row to show it again.
         : !layerPaint && !view.timeline && view.layers.length < 2 && view.layers.every((l) => l.visible) ? null
         : <PixelTimeline view={view} activeId={activeId} checked={checked} blockedCuts={blockedCuts} aiCuts={aiCuts}
+        gif={view.timeline && !layerPaint && (isMotionStage(target.stageId ?? '') ||
+          (!!character && (target.stageId ?? '04-touch') === '04-touch' && view.tags.length > 0))
+          && (!comparing || oldVersion) ? { target, hash: oldVersion?.documentHash ?? view.docHash, version: oldVersion?.version } : undefined}
         headAction={<>
           {view.timeline ? <>
             <IconButton icon="onion_prev" label="앞 컷 겹치기" tip="above" toggle={onion && onionCells !== null && !wsPlaying} onClick={() => setOnion(!onion)}

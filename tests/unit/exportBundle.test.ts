@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { describe, expect, it } from 'vitest'
 import type { BlobRef } from '../../src/core/blobs'
 import { openAsset, saveAssetGoal, saveAssetMeta } from '../../src/core/asset'
+import { characterPaletteFix } from '../../src/core/characterPaletteFix'
 import { takeUnderlay } from '../../src/core/underlay'
 import { writeExportBundle } from '../../src/core/exportBundle'
 import { writeJsonAtomic } from '../../src/core/fsx'
@@ -23,6 +24,12 @@ import { pixelDocument } from '../../src/core/stages/pictures'
 import { propCanvas } from '../../src/shared/kinds'
 import type { HeldArm } from '../../src/shared/heldArm'
 import { gwFile, requirePrereqs } from '../testPrereqs'
+
+async function paletteFixView(...args: Parameters<typeof characterPaletteFix>) {
+  const result = await characterPaletteFix(...args)
+  if (!('view' in result) || !result.view) throw new Error('missing palette fix view')
+  return { view: result.view, editId: result.editId }
+}
 
 async function confirmedAsset(palette = [DARK, RED]) {
   const lib = await tempLibrary()
@@ -697,6 +704,105 @@ describe.each(['side', 'top-down', 'quarter'] as const)('game-specific character
     await expect(sendToGame(lib, assetId, 1, { exportGameId: 'B' })).rejects.toThrow('팔레트')
     await profile('B', { palette: null })
     expect((await sendToGame(lib, assetId, 1, { exportGameId: 'B' })).exportVersion).toBe(1)
+  })
+
+  it('maps a tagged motion to its own cut numbers and changes just the chosen cuts in one edit', async () => {
+    const { lib, assetId, stage, profile } = await setup()
+    const draft = await stage.readDraft()
+    const doc = structuredClone(draft.document) as PixelDocument
+    const base = doc.frames[0].id
+    const layer = doc.layers.find(layer => layer.kind === 'pixel')
+    if (!layer) throw new Error('missing layer')
+    for (const id of ['hit-a', 'hit-b', 'hit-c']) {
+      doc.frames.push({ id, durationMs: 100 })
+      layer.cels[id] = structuredClone(layer.cels[base])
+    }
+    doc.tags = [{ name: '공격', from: 'hit-a', to: 'hit-c', repeat: 1, direction: 'forward' }]
+    await stage.replaceDraft(doc, 'human', { inputs: [], startedFrom: null }, draft)
+    await stage.commitVersion('human')
+    await profile('B', { palette: [DARK, '#00ff00'] })
+    const problem = (await readExportPreview(lib, assetId, 'B')).paletteIssues?.find(row => row.path === '공격.png')
+    expect(problem).toMatchObject({ pixels: 3, cuts: [1, 2, 3].map(number => ({ number, pixels: 1 })) })
+
+    const target = { root: lib.root, assetId, gameId: 'B', path: '공격.png', color: RED }
+    const opened = await paletteFixView(target, { kind: 'open' })
+    const { revision, draftHash } = opened.view
+    const applied = await paletteFixView(target, { kind: 'apply', revision, draftHash, cuts: [1, 3], replacement: '#00ff00' })
+    if (!applied.editId) throw new Error('missing edit')
+    const edited = (await stage.readDraft()).document as PixelDocument
+    expect(edited.frames).toEqual(doc.frames)
+    const changed = edited.layers.find(layer => layer.kind === 'pixel')!
+    expect(changed.cels[base]).toEqual(layer.cels[base])
+    expect(changed.cels['hit-b']).toEqual(layer.cels['hit-b'])
+    expect(changed.cels['hit-a'].image).not.toEqual(layer.cels['hit-a'].image)
+    expect(changed.cels['hit-c'].image).toEqual(changed.cels['hit-a'].image)
+    const undone = await paletteFixView(target, { kind: 'undo', revision, draftHash: applied.view.draftHash, editId: applied.editId })
+    expect(undone.view?.draftHash).toBe(draftHash)
+  })
+
+  it('counts and changes a confirmed direction in its own draft', async () => {
+    const { lib, assetId, stage, profile } = await setup()
+    const pinned = (await stage.latestVersion())!
+    const doc = structuredClone(pinned.document) as PixelDocument
+    const set = camera === 'quarter' ? camera : 'top-down'
+    const [base, other] = set === 'quarter' ? ['se', 'ne'] as const : ['e', 's'] as const
+    doc.directions = { set, base, drawn: { [other]: doc.frames[0].id }, flip: {} }
+    const turns = new StageStore(stage.asset, '07-directions')
+    await turns.createDraft(doc, 'human', { inputs: [{ assetId, stageId: '04-touch', version: pinned.version, hash: pinned.documentHash }], startedFrom: null })
+    await turns.commitVersion('human')
+    await profile('B', { palette: [DARK, '#00ff00'] })
+    const path = '기준그림-' + other + '.png'
+    expect((await readExportPreview(lib, assetId, 'B')).paletteIssues?.find(row => row.path === path)).toMatchObject({
+      label: expect.stringContaining('방향 그림'), pixels: 1, cuts: [{ number: 1, pixels: 1 }]
+    })
+    const target = { root: lib.root, assetId, gameId: 'B', path, color: RED }
+    const opened = await paletteFixView(target, { kind: 'open' })
+    const { revision, draftHash } = opened.view
+    const applied = await paletteFixView(target, { kind: 'apply', revision, draftHash, cuts: [1], replacement: '#00ff00' })
+    expect(applied.view?.cuts[0].after).toBeTruthy()
+    expect(documentHash((await stage.readDraft()).document)).toBe(pinned.documentHash)
+    expect(documentHash((await turns.readDraft()).document)).toBe(applied.view?.draftHash)
+  })
+
+  it('fixes a base picture in one draft edit and preserves the original confirmed and published pictures', async () => {
+    const { lib, assetId, stage, profile } = await setup()
+    const original = await writeExportBundle(lib, assetId, { exportGameId: 'B' })
+    const replacement = '#625552'
+    await profile('B', { version: 2, palette: [DARK, replacement] })
+    const preview = await readExportPreview(lib, assetId, 'B')
+    expect(preview.paletteIssues).toEqual([{
+      path: '기준그림.png', label: '기준 그림', color: RED, pixels: 1, cuts: [{ number: 1, pixels: 1 }], canEdit: true
+    }])
+    expect((await readExportPreview(lib, assetId, 'A')).paletteIssues).toBeUndefined()
+
+    const target = { root: lib.root, assetId, gameId: 'B', path: '기준그림.png', color: RED }
+    const before = await stage.readDraft()
+    const opened = await paletteFixView(target, { kind: 'open' })
+    expect(opened.view.cuts[0].cells).toEqual([16])
+    const action = { revision: opened.view.revision, draftHash: opened.view.draftHash, cuts: [1], replacement }
+    const visual = await paletteFixView(target, { kind: 'preview', ...action })
+    expect(visual.view?.cuts[0].after).toMatch(/^data:image\/png/)
+    expect(await stage.readDraft()).toEqual(before)
+    await profile('B', { version: 3, palette: [DARK, replacement] })
+    await expect(characterPaletteFix(target, { kind: 'apply', ...action })).rejects.toThrow('바뀌었습니다')
+    await profile('B', { version: 2, palette: [DARK, replacement] })
+
+    const applied = await paletteFixView(target, { kind: 'apply', ...action })
+    if (!applied.editId) throw new Error('missing edit')
+    const edit = { revision: action.revision, editId: applied.editId }
+    expect((await stage.readDraft()).history.done).toEqual([...before.history.done, edit.editId])
+    expect((await readExportPreview(lib, assetId, 'B')).paletteIssues).toEqual(preview.paletteIssues)
+    const undone = await paletteFixView(target, { kind: 'undo', ...edit, draftHash: applied.view.draftHash })
+    expect(undone.view?.draftHash).toBe(action.draftHash)
+    const redone = await paletteFixView(target, { kind: 'redo', ...edit, draftHash: action.draftHash })
+    expect(redone.view?.draftHash).toBe(applied.view.draftHash)
+    expect(await characterPaletteFix(target, { kind: 'confirm', ...edit, draftHash: applied.view.draftHash })).toEqual({ version: 2 })
+    expect((await readExportPreview(lib, assetId, 'B')).paletteIssues).toBeUndefined()
+    const fixed = await writeExportBundle(lib, assetId, { exportGameId: 'B' })
+    expect(fixed.exportJson.exportVersion).toBe(2)
+    expect(fixed.exportJson.motions['기준그림'].motionId).toBe(original.exportJson.motions['기준그림'].motionId)
+    expect(pixelAt(decodePng(await readFile(join(fixed.dir, '기준그림.png'))), 4, 2)).toBe(replacement)
+    expect((await stage.readVersion(1)).document).toEqual(before.document)
   })
 
   it('checks the actual colours, camera and target profile again at publication', async () => {

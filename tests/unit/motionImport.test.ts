@@ -6,9 +6,12 @@ import { openAsset } from '../../src/core/asset'
 import { writeExportBundle } from '../../src/core/exportBundle'
 import { importPicture } from '../../src/core/importPicture'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
-import { StageStore } from '../../src/core/stage'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { prepareMotionGif, previewMotionGif } from '../../src/core/methods/pixel/exportGif'
+import { documentHash, StageStore } from '../../src/core/stage'
 import { importMotion } from '../../src/core/stages/motionImport'
 import { openMotion } from '../../src/core/stages/motions'
+import { encodeGif } from '../../src/shared/gif'
 import { gwFile, requirePrereqs } from '../testPrereqs'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
 
@@ -161,4 +164,47 @@ it('부드럽게 켜면 가져온 컷의 알파와 기본 시간을 미리보기
   const { dir } = await writeExportBundle(lib, target.assetId)
   const sheet = decodePng(await readFile(join(dir, 'move.png')))
   expect(pixelAt(sheet, 3, 2)).toBe(`${RED}a0`)
+  const stored = await new StageStore<PixelDocument>(await openAsset(lib, target.assetId), stageId).readVersion(1)
+  const source = { target: { ...target, stageId }, hash: stored.documentHash, version: stored.version }
+  await expect(prepareMotionGif(source, [stored.document.frames[1].id], 2)).rejects.toThrow('2번 컷 · 반투명 픽셀이 있습니다.')
+})
+
+it('고른 연속 컷을 실제 시간과 배율로 쓰고 저장 창이 열린 사이 바뀐 작업본을 막는다', async () => {
+  const { lib, target } = await character()
+  const durations = [90, 33, 34]
+  const files = [cut(1), cut(2), cut(3)]
+  const directions = [{ id: 'single', frames: files.map(({ name }, index) => ({ file: name, durationMs: durations[index] })) }]
+  const stageId = await importMotion(target, {
+    files: [...files, { name: 'set.json', bytes: bytes(Buffer.from(JSON.stringify({ directions }))) }], reordered: false, smooth: false
+  })
+  const targetStage = { ...target, stageId }
+  const stage = new StageStore<PixelDocument>(await openAsset(lib, target.assetId), stageId)
+  const draft = await stage.readDraft()
+  const confirmed = await stage.readVersion(1)
+  const source = { target: targetStage, hash: documentHash(draft.document) }
+  const preview = await previewMotionGif(source)
+  const [first, second, third] = preview.frames
+  const selected = [second, third]
+  expect(preview.frames.map(({ number, ms }) => [number, ms])).toEqual([[1, 90], [2, 33], [3, 34]])
+  await expect(prepareMotionGif(source, [first.id, third.id], 4)).rejects.toThrow('이어진 컷')
+  const gif = await prepareMotionGif(source, selected.map(({ id }) => id), 4)
+  const expected = encodeGif({ width: preview.width, height: preview.height }, selected.map(({ picture, ms }) => ({
+    rgba: decodePng(Buffer.from(picture.split(',')[1], 'base64')).data, ms
+  })), 4)
+  if (!expected.ok) throw new Error(expected.reason)
+  expect(expected.delays).toEqual([3, 4])
+  const dir = await tempDir()
+  const path = join(dir, gif.filename)
+  await gif.write(path)
+  expect(await readFile(path)).toEqual(Buffer.from(expected.bytes))
+
+  const updated = structuredClone(draft.document)
+  updated.frames[1].durationMs = 19
+  await stage.replaceDraft(updated, 'human', draft.origin ?? { inputs: [], startedFrom: null }, draft)
+  const stalePath = join(dir, 'stale.gif')
+  await expect(gif.write(stalePath)).rejects.toThrow('그사이 동작이 바뀌었습니다')
+  await expect(readFile(stalePath)).rejects.toMatchObject({ code: 'ENOENT' })
+  await expect(prepareMotionGif({ ...source, hash: documentHash(updated) }, [second.id], 1)).rejects.toThrow('2번 컷 · 길이가 20ms보다 짧습니다.')
+  const older = await previewMotionGif({ target: targetStage, hash: confirmed.documentHash, version: 1 })
+  expect(older.frames[1].ms).toBe(33)
 })

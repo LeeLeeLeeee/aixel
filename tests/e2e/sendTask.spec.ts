@@ -11,7 +11,7 @@ import { registerBuiltinMethods } from '../../src/core/methods'
 import { BASE_PICTURE } from '../../src/core/methods/pixel'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
-import { sendToGame } from '../../src/core/sendToGame'
+import { readExportPreview, sendToGame } from '../../src/core/sendToGame'
 import { StageStore } from '../../src/core/stage'
 import { createCharacter } from '../../src/core/stages'
 import { exportStageOf } from '../../src/core/stages/kinds'
@@ -255,6 +255,101 @@ async function withSendFixture<T>(name: string, seed: (fixture: Awaited<ReturnTy
     try { await check(app, data) } finally { await app.close() }
   } finally { await fixture.dispose() }
 }
+
+test('W203: 받는 게임 색으로 바꾸고 되돌린 뒤 새 판을 보낸다', async () => {
+  await withSendFixture('게임 팔레트 시험', async ({ library }) => {
+    const profile = join(libraryPaths.profiles(library.root), 'game-1.json')
+    await writeJsonAtomic(profile, profiles)
+    const { asset } = await createCharacter(library.root, { name: '톨', request: '작은 기사', gameId: 'game-1' })
+    const image = blankImage(32, 32)
+    setPixel(image, 16, 20, '#c0602e')
+    await seedTouch(asset, image, profiles.palette)
+    await seedPixel(asset)
+    await sendToGame(library, asset.meta.assetId, 1, { exportGameId: 'game-1' })
+    await writeJsonAtomic(profile, { ...profiles, version: 2, palette: ['#14121a'] })
+    const preview = await readExportPreview(library, asset.meta.assetId)
+    expect(preview.paletteIssues).toMatchObject([
+      { label: '기준 그림', color: '#c0602e', pixels: 1, canEdit: true }
+    ])
+  }, async app => {
+    const page = await app.firstWindow()
+    await page.getByRole('button', { name: '톨', exact: true }).click()
+    await openTaskSend(page)
+    const issue = page.getByRole('button', { name: /기준 그림 · #c0602e.*컷 1 · 모두 1칸.*고치러 가기/ })
+    await issue.click()
+    const fix = page.getByRole('dialog', { name: '게임 팔레트에 맞춰 색 고치기' })
+    await expect(fix.getByRole('button', { name: '컷 1', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect(fix.getByLabel('문제 컷').locator('svg path').first()).toBeVisible()
+    await fix.getByRole('button', { name: '고른 컷 1개 한 번에 바꾸기' }).click()
+    await fix.getByRole('button', { name: '↶ 되돌리기' }).click()
+    await expect(fix.getByText('1칸이 팔레트 밖 색입니다', { exact: false })).toBeVisible()
+    await fix.getByRole('button', { name: '↷ 다시 하기' }).click()
+    await fix.getByRole('button', { name: '새 판으로 확정' }).click()
+    await expect(fix).toHaveCount(0)
+    await expect(issue).toHaveCount(0)
+    await page.locator('.ws-next').filter({ hasText: /^보내기$/ }).click()
+    await expect(sentBundle(page)).toContainText('2번째 묶음')
+  })
+})
+
+test('W203: 동작 하나를 검토하고 확정한 뒤 다음 동작에 고른 색을 제안한다', async () => {
+  await withSendFixture('게임 팔레트 동작 시험', async ({ library, launch, userData }) => {
+    const fake = await prepareFakeAi(dirname(userData))
+    await fake.setPlan({ message: JSON.stringify({ requested: true, natural: true, summary: '색 수정 검토', issues: [] }) })
+    Object.assign(launch.env, fake.env)
+    const profile = join(libraryPaths.profiles(library.root), 'game-1.json')
+    await writeJsonAtomic(profile, profiles)
+    const { asset } = await createCharacter(library.root, { name: '톨', request: '작은 기사', gameId: 'game-1' })
+    const image = blankImage(32, 32)
+    for (let y = 8; y < 24; y++) for (let x = 9; x < 22; x++) setPixel(image, x, y, '#14121a')
+    await seedTouch(asset, image, profiles.palette)
+    await seedPixel(asset)
+    const base = await new StageStore<PixelDocument>(asset, '04-touch').readVersion(1)
+    const source = versionRef(asset, base)
+    setPixel(image, 16, 20, '#c0602e')
+    const doc = pixelDocument(32, 32, profiles.palette, await asset.blobs.put(encodePng(image), 'png'))
+    for (const name of ['걷기', '뛰기']) {
+      const id = randomUUID()
+      asset.meta.motions[name] = id
+      const stage = new StageStore<PixelDocument>(asset, motionStageId(id))
+      await stage.createDraft(doc, 'human', { inputs: [source], startedFrom: null })
+      await writeJsonAtomic(settingsPath(stage), {
+        request: { name, description: '', frameCount: 1, loop: true }, source, plan: { kind: 'draw', rows: [] }
+      } satisfies MotionSettings)
+      await stage.commitVersion('human')
+    }
+    await saveAssetMeta(asset)
+    await sendToGame(library, asset.meta.assetId, 1, { exportGameId: 'game-1' })
+    await writeJsonAtomic(profile, { ...profiles, version: 2, palette: ['#14121a', '#bf5f2d'] })
+    const preview = () => readExportPreview(library, asset.meta.assetId)
+    expect((await preview()).paletteIssues?.map(row => row.label)).toEqual(['걷기', '뛰기'])
+    return preview
+  }, async (app, preview) => {
+    const page = await app.firstWindow()
+    await page.getByRole('button', { name: '톨', exact: true }).click()
+    await openTaskSend(page)
+    await page.getByRole('button', { name: /^걷기 · #c0602e/ }).click()
+    const fix = page.getByRole('dialog', { name: '게임 팔레트에 맞춰 색 고치기' })
+    await expect(fix.getByLabel('컷 줄').locator('img')).toBeVisible()
+    await expect(fix.getByRole('button', { name: '#bf5f2d · 가장 가까움' })).toHaveAttribute('aria-pressed', 'true')
+    const chosen = fix.getByRole('button', { name: '#14121a', exact: true })
+    await chosen.click()
+    const apply = fix.getByRole('button', { name: '고른 컷 1개 한 번에 바꾸기' })
+    await apply.click()
+    await fix.getByRole('button', { name: '↶ 되돌리기' }).click()
+    await fix.getByRole('button', { name: '#bf5f2d · 가장 가까움' }).click()
+    await fix.getByRole('button', { name: '↷ 다시 하기' }).click()
+    const confirm = fix.getByRole('button', { name: '새 판으로 확정' })
+    await confirm.click()
+    await fix.getByRole('button', { name: '그림 검토 요청' }).click()
+    await confirm.click()
+    await fix.getByRole('button', { name: '다음: 뛰기' }).click()
+    await expect(fix.getByRole('heading', { name: '뛰기 · #c0602e 고치기' })).toBeVisible()
+    await expect(chosen).toHaveAttribute('aria-pressed', 'true')
+    await expect(apply).toBeEnabled()
+    expect((await preview()).paletteIssues?.map(row => row.label)).toEqual(['뛰기'])
+  })
+})
 
 async function seedSendPlan(fixture: Awaited<ReturnType<typeof prepareTaskFixture>>, state: 'new' | 'sent' | 'old',
   { gameId = null, initialPose, legacyShadow = false }: { gameId?: string | null; initialPose?: 't'; legacyShadow?: boolean } = {}) {

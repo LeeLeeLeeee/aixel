@@ -1,12 +1,15 @@
 import { useLayoutEffect, useMemo, useState } from 'react'
 import type { EditorAction, EditorView } from '../../../shared/editor'
+import type { MotionGifSource } from '../../../shared/motionGif'
+import { isMotionStage } from '../../../shared/motions'
+import { MotionGifAction } from './MotionGif'
 import { playRange } from '../../editor/Timeline'
 import { WorkspaceTimeline } from './WorkspaceTimeline'
 import { timelineFrameIndex, timelineSpans, useTimelinePlayback } from './playback'
 import type { TimelineColumn, TimelineCommand, TimelineRow } from './types'
 
 export function PixelTimeline({ view, activeId, checked, aiCuts, blockedCuts, act, onNote, onSelectCut, onSelectLayer, onChecked, canCheck,
-  playing, onPlaying, onPlayFrame, clock, tag, rowsFor, onOtherRowVisible, headAction, columnsEnd }: {
+  playing, onPlaying, onPlayFrame, clock, tag, rowsFor, onOtherRowVisible, headAction, columnsEnd, gif }: {
   view: EditorView
   activeId: string | null
   checked: string[]
@@ -31,6 +34,7 @@ export function PixelTimeline({ view, activeId, checked, aiCuts, blockedCuts, ac
   /** W87 머리 줄 오른쪽 끝: 앞뒤 컷 겹치기 · 레이어 더하기, then 컷 더하기. */
   headAction?: React.ReactNode
   columnsEnd?: React.ReactNode
+  gif?: MotionGifSource
 }): React.JSX.Element {
   const columns = useMemo<TimelineColumn[]>(() => view.frames.map((frame, index) => ({
     id: frame.id,
@@ -84,7 +88,9 @@ export function PixelTimeline({ view, activeId, checked, aiCuts, blockedCuts, ac
       case 'setInterval': return
     }
   }
+  const gifSource = gif && { ...gif, tag: range.tag }
   return <WorkspaceTimeline axis={{ kind: 'columns', columns, canCheck }} rows={rows}
     selection={{ rowId: activeId, cutId: view.frameId, checkedIds: checked }}
-    draftHash={view.docHash} playback={playback} headAction={headAction} columnsEnd={columnsEnd} onCommand={command} onNote={onNote} />
+    draftHash={view.docHash} playback={playback} headAction={<>{headAction}{gifSource && (range.tag || (gifSource.target.stageId && isMotionStage(gifSource.target.stageId)))
+      && <MotionGifAction source={gifSource} />}</>} columnsEnd={columnsEnd} onCommand={command} onNote={onNote} />
 }

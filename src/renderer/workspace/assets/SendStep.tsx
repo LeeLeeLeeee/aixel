@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  EXPORT_MARKS_RECOVERY_FAILED, EXPORT_PLAN_CHANGED, STAND_MISSING,
+  EXPORT_MARKS_RECOVERY_FAILED, EXPORT_PLAN_CHANGED, PALETTE_OUTSIDE, STAND_MISSING,
   type ExportPreview, type ExportPreviewRow
 } from '../../../shared/exportPreview'
 import { isGameMotionName, type GameMotionUse } from '../../../shared/gameMotionNames'
@@ -14,6 +14,7 @@ import { useSendOnce } from '../../stage/useSendOnce'
 import { blockerLabel, compareFacts, sendActionKind, sentBlocker, sourceLabel, type SendAttempt } from '../../stage/tasks/SendTask'
 import { TaskCompareBar, TaskPicture, taskCompareLine, useTaskCompare, useTaskDiff } from '../../stage/tasks/TaskCompare'
 import type { CharacterNavigation, WorkspaceCommand } from '../contract'
+import { SendPaletteIssues } from './CharacterPaletteFix'
 import './sendStep.css'
 
 const messageOf = (reason: unknown): string => reason instanceof Error ? reason.message : String(reason)
@@ -241,7 +242,11 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
         {preview?.standNote && <p className="hint hint-warn">{preview.standNote}</p>}
         {!!preview?.blockers.length && !completed && <section aria-label="보낼 수 없는 까닭">
           <h3>보낼 수 없는 까닭</h3>
-          <ul>{preview.blockers.map((reason) => <li key={reason}>{blockerLabel(reason)}</li>)}</ul>
+          <ul>{preview.blockers.filter(reason => !preview.paletteIssues?.length || !reason.startsWith(PALETTE_OUTSIDE)).map(reason =>
+            <li key={reason}>{blockerLabel(reason)}</li>)}
+          </ul>
+          <SendPaletteIssues key={preview.expectedVersions.targetProfile?.gameId} root={root} assetId={assetId} preview={preview}
+            onConfirmed={() => { void reload(); onSaved() }} />
           {needsDirection && <button type="button" className="ws-btn" onClick={() => navigation.map?.find(step => step.id === 'directions')?.open?.()}>방향 단계 열기</button>}
         </section>}
         {completed && <section aria-label="보낸 묶음">

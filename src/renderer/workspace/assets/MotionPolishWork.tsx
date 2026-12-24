@@ -1,3 +1,4 @@
+import { MotionGifAction } from '../timeline/MotionGif'
 import { useEffect, useState } from 'react'
 import type { PoseSession } from '../../../shared/motionPose'
 import { motionPictureWords, type MotionGroup, type MotionView, type PolishView } from '../../../shared/motions'
@@ -208,7 +209,8 @@ export function MotionPolishWork(props: Props) {
       <div className="polish-strip">{frames.map((f,n) => <button key={f.id} aria-pressed={i === n} onClick={() => move(n)}>
         <img src={shade ? f.after : f.raw} alt="" />{n + 1}{f.key && ' ◆'}{f.stale ? ' · 자세 바뀜' : !f.received && ' · 초안'}
         {f.hand && ' · 손질'}{failures(f).length || f.foreign ? ' · 확인' : !!f.notices.length && ' · 알림'}
-      </button>)}</div>
+      </button>)}{!pending && view?.draftHash && <MotionGifAction source={{ target, hash: view.draftHash,
+        version: view.confirmedSame ? view.version ?? undefined : undefined, polish: true }} />}</div>
     </>}
   </main>
 }
