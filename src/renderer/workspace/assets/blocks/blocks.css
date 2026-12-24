@@ -118,4 +118,6 @@
 .bk-list-below { height: auto; min-width: 0; }
 .bk-list-below .bk-rows { flex-flow: row wrap; gap: 4px; }
 .bk-methods { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.bk-model-preview img { max-width: min(36vw, 320px); max-height: 32vh; object-fit: contain; image-rendering: pixelated; }
+.bk-model-preview { top: auto; bottom: 8px; max-height: calc(100% - 16px); }
+.bk-model-preview > button { flex: none; }
+.bk-model-preview img { min-height: 0; max-width: min(36vw, 320px); max-height: 32vh; object-fit: contain; image-rendering: pixelated; }

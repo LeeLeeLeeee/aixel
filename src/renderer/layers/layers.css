@@ -5,6 +5,8 @@
 .layer-main { display: grid; grid-template-columns: 250px minmax(0, 1fr) 300px; gap: 10px; height: 452px; }
 .layer-main-seam { grid-template-columns: 250px minmax(0, 1fr); }
 .layer-main > section { min-width: 0; min-height: 0; }
+.layer-main:has(> .layer-center) { height: auto; min-height: 452px; }
+.layer-main:has(> .layer-center) > :is(.layer-list, .layer-side) { contain: size; }
 .layer-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; }
 .layer-head h3 { margin: 0; font-size: 13px; }
 .btn-on { background: #fff; color: #000; border-color: #fff; }
@@ -35,7 +37,7 @@
 .side-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-height: 28px; }
 .layer-time { flex: 1; min-width: 80px; accent-color: #f08a5d; }
 .layer-time-text { width: 64px; text-align: right; font-variant-numeric: tabular-nums; }
-.layer-alert { margin: 0; min-height: 18px; font-size: 12px; color: #d4d4d4; }
+.layer-alert { margin: 0; min-height: 18px; overflow-wrap: anywhere; font-size: 12px; color: #d4d4d4; }
 
 .layer-side { display: flex; flex-direction: column; gap: 6px; background: #171717; border-radius: 10px; padding: 12px; }
 .layer-alone { display: block; margin: 0 auto; background: #0a0a0a; image-rendering: pixelated; max-width: 100%; }
