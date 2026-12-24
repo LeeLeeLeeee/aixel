@@ -138,7 +138,9 @@ for (const kind of ['scene', 'paint'] as const) {
   test(kind + ' editor keeps the recorded draft controls and reloads a change from disk', async () => {
     const { app, page, target, paintStore, externalEdit, close } = await openEditor(kind)
     try {
-      const rows = kind === 'scene' ? [await record(page, kind, '막 연 때')] : []
+      // 저장하거나 다시 읽는 동안의 잠깐은 적지 않는다.
+      const settled = (index: number) => expect.poll(() => record(page, kind, draftControls[index].step)).toEqual(draftControls[index])
+      if (kind === 'scene') await settled(0)
       if (kind === 'paint') {
         await expect(paintState(page)).toHaveText('확정한 판 없음')
         await expect(paintHistory(page, '되돌리기')).toBeDisabled()
@@ -207,20 +209,19 @@ for (const kind of ['scene', 'paint'] as const) {
       await button(page, '모델 X축 회전').press('ArrowRight')
       await expect(button(page, '되돌리기')).toBeEnabled()
       await expect(state(page)).toHaveText(draftControls[1].confirmation)
-      rows.push(await record(page, kind, '고친 뒤'))
+      await settled(1)
 
       await button(page, '되돌리기').click()
       await expect(button(page, '다시 하기')).toBeEnabled()
-      rows.push(await record(page, kind, '되돌린 뒤'))
+      await settled(2)
 
       await confirmDraft(page, kind).click()
       await expect(state(page)).toHaveText('이미 확정한 판입니다.')
-      rows.push(await record(page, kind, '확정한 뒤'))
+      await settled(3)
 
       await externalEdit('외부 수정')
       await expect(confirmDraft(page, kind)).toBeEnabled()
-      rows.push(await record(page, kind, '다른 곳에서 고친 뒤'))
-      expect(rows).toEqual(draftControls)
+      await settled(4)
     } finally {
       await close()
     }
