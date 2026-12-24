@@ -229,6 +229,7 @@ export class EditorSession {
   private watcher: { close(): void } | null = null
   private timer: NodeJS.Timeout | null = null
   private lastHash = ''
+  private lastOwnEdit: { beforeHash: string; afterHash: string } | null = null
   /**
    * W99 k4 리뷰 6: the draft's newest edit step as last seen. A step that changes only linked files (an AI-planned
    * motion's words) leaves the picture as it was; the editor still reads the record again, so undo takes that step.
@@ -836,8 +837,12 @@ export class EditorSession {
       return
     }
     return this.applyHuman((doc, origin) => {
-      if (action.type === 'setDuration' && action.expectedHash !== undefined && documentHash(doc) !== action.expectedHash) {
-        throw new StaleStageDraftError(STALE)
+      if (action.type === 'setDuration' && action.expectedHash !== undefined) {
+        const hash = documentHash(doc)
+        // An absolute time typed while a local save replies can follow that saved edit.
+        const followsOwnEdit = action.afterOwnEdit && this.lastOwnEdit?.beforeHash === action.expectedHash
+          && this.lastOwnEdit.afterHash === hash
+        if (hash !== action.expectedHash && !followsOwnEdit) throw new StaleStageDraftError(STALE)
       }
       return this.changesFor(doc, action, origin)
     })
@@ -1169,9 +1174,11 @@ export class EditorSession {
       if (changes.length === 0) return
       try {
         const bundle = (await this.stage.saveEdit({ author: 'human', reason, baseHash: documentHash(doc), changes, builds, linked }))?.bundle ?? null
-        if (bundle) this.lastHash = bundle.afterHash
-        if (bundle && select) this.selected = select
-        return bundle ? addedLayerId : undefined
+        if (!bundle) return
+        this.lastHash = bundle.afterHash
+        this.lastOwnEdit = { beforeHash: bundle.beforeHash, afterHash: bundle.afterHash }
+        if (select) this.selected = select
+        return addedLayerId
       } catch (error) {
         if (error instanceof StaleStageDraftError && attempt === 0) continue
         if (error instanceof CellsChangedError) throw new ConflictError('편집 충돌 · 다른 창이나 AI가 같은 픽셀을 먼저 고침', { cause: error })

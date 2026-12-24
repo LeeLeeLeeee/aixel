@@ -87,7 +87,7 @@ export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, 
         ) : null}
         {shown !== undefined && limits && draftHash !== undefined ? (
           <Duration column={column} shown={shown} hash={draftHash} onNote={onNote}
-            commit={(durationMs, expectedHash) => onCommand({ type: 'setCutDuration', cutId: column.id, durationMs, expectedHash })} />
+            commit={(durationMs, expectedHash) => onCommand({ type: 'setCutDuration', cutId: column.id, durationMs, expectedHash, typed: true })} />
         ) : shown !== undefined ? <span className="wt-ms">{shown}ms</span> : null}
         {from !== undefined && limits && draftHash !== undefined ? (
           <span className="wt-cut-handle" tabIndex={0} role="slider" aria-label={`${column.label} 시간 끌기`}

@@ -11,7 +11,7 @@ import { addFrame } from '../../src/core/methods/pixel/frameChanges'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { documentHash } from '../../src/core/stage'
 import { EditorSession } from '../../src/main/editorService'
-import { IPC } from '../../src/shared/api'
+import { EDITOR_IPC, IPC } from '../../src/shared/api'
 import { pauseIpc } from './taskFixture'
 
 const recordDir = process.env.W81_TIMELINE_RECORD
@@ -518,9 +518,6 @@ test('W81B: 픽셀 컷의 시간 저장과 선택을 보존하는 재생', async
         await page.keyboard.press(',')
         await expect(paintCell).toHaveAttribute('aria-pressed', 'true')
         await edit.click()
-        await page.getByRole('menuitem', { name: '이 컷 되돌리기', exact: true }).click()
-        await expect.poll(hash).toBe(baseline)
-        await expect(paintCell).toHaveAttribute('aria-pressed', 'true')
         const typeTime = async (text: string) => {
           await cut.getByRole('button', { name: '컷 2 시간 직접 적기' }).click()
           const input = cut.getByRole('textbox', { name: '컷 2 시간(ms)' })
@@ -533,12 +530,24 @@ test('W81B: 픽셀 컷의 시간 저장과 선택을 보존하는 재생', async
           await expect.poll(async () => duration((await times()).document)).toBe(ms)
           await expect(cut.locator('.wt-ms')).toHaveText(`${ms}ms`)
         }
-        const typed = await typeTime('200')
-        await typed.press('End')
-        await typed.press('Space')
-        await expect(typed).toHaveValue('200 ')
-        await typed.press('Enter')
+        const restore = await pauseIpc(app, EDITOR_IPC.act)
+        try {
+          await page.getByRole('menuitem', { name: '이 컷 되돌리기', exact: true }).click()
+          await restore.wait()
+          expect(await hash()).toBe(baseline)
+          await expect(paintCell).toHaveAttribute('aria-pressed', 'true')
+          const typed = await typeTime('200')
+          await typed.press('End')
+          await typed.press('Space')
+          await expect(typed).toHaveValue('200 ')
+          await typed.press('Enter')
+          await expect(typed).toHaveCount(0)
+          expect(duration((await times()).document)).toBe(150)
+        } finally {
+          await restore.resume()
+        }
         await expect.poll(async () => duration((await times()).document)).toBe(200)
+        await expect(cut.locator('.wt-ms')).toHaveText('200ms')
         const undo = page.locator('.ws-status').getByRole('button', { name: /^되돌리기/ })
         await undo.click()
         await expect.poll(hash).toBe(baseline)
@@ -595,6 +604,14 @@ test('W81B: 픽셀 컷의 시간 저장과 선택을 보존하는 재생', async
         await handle.press('ArrowLeft')
         await expect.poll(async () => duration((await times()).document)).toBe(10)
         await expect(note).toContainText('끌어 바꾸는 컷 시간은 10–60000ms에서 멈춤')
+
+        // A different session's newer edit still wins, including after our own save.
+        const stale = await typeTime('250')
+        await session.act({ type: 'setDuration', frameId: secondId, ms: 225 })
+        await stale.press('Enter')
+        await expect(note).toContainText('작업본이 바뀜')
+        await expect(cut.locator('.wt-ms')).toHaveText('225ms')
+        expect(duration((await times()).document)).toBe(225)
       })
     } finally {
       await app.close()
