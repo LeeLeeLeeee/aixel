@@ -1,3 +1,4 @@
+import { ColorVariantTaskContext } from '../library/ColorVariantDialog'
 import type { CheckReport } from '../../shared/stages'
 import type { Recheck } from '../stage/Cards'
 import { RunButton } from '../common/RunChoice'
@@ -26,7 +27,7 @@ export function pictureShortcutBlocked(event: KeyboardEvent): boolean {
     !!document.querySelector('[data-ws-popup-open], .ws-canvas-menu button[aria-expanded="true"], [popover]:popover-open, dialog[open], [role="dialog"]:not([hidden])')
 }
 
-type WorkspacePopup = 'name' | `add:${string}` | 'goal' | 'edit' | 'view' | 'task' | 'checks' | 'checkDetail' | 'history' | `crumb:${string}`
+type WorkspacePopup = 'asset-task' | 'name' | `add:${string}` | 'goal' | 'edit' | 'view' | 'task' | 'checks' | 'checkDetail' | 'history' | `crumb:${string}`
 
 /**
  * W81 공통 작업 화면 틀, W82 고침. Fixed zones (contract.ts WORKSPACE_SIZE): nothing floats over the canvas but short
@@ -186,7 +187,8 @@ export function WorkspaceFrame(props: CharacterNavigation & {
         : check.text ? <p className="ws-check-text">{check.text}</p> : null}
     </li>
   )
-  const menu = (which: 'edit' | 'view', label: string, items: WorkspaceCommand[] = [], canvas?: CanvasBackground): React.ReactNode => items.length || canvas ? (
+  const variantTask = useContext(ColorVariantTaskContext)
+  const menu = (which: 'edit' | 'view' | 'asset-task', label: string, items: WorkspaceCommand[] = [], canvas?: CanvasBackground): React.ReactNode => items.length || canvas ? (
     <div className="ws-menu-wrap" data-ws-menu>
       <button type="button" className="ws-menu-btn" aria-haspopup="menu" aria-expanded={open === which} onClick={() => toggle(which)}>{label}</button>
       {open === which ? <CommandMenu label={label} items={items} background={canvas} note={which === 'edit' ? p.editMenuNote : null} done={() => setOpen(null)} /> : null}
@@ -208,6 +210,7 @@ export function WorkspaceFrame(props: CharacterNavigation & {
         ))}</> : undefined}>
           {menu('edit', '편집', p.editMenu)}
           {menu('view', '보기', viewMenu, canvasBackground)}
+          {variantTask && menu('asset-task', '할 일', [variantTask])}
         </TopBar>
       </div>
       {p.map && p.todo ? <StepMap asset={asset} onAdd={(id) => toggle(`add:${id}`)} goal={p.goal} goalOpen={open === 'goal'} toggleGoal={() => toggle('goal')}

@@ -1,3 +1,4 @@
+import { ColorVariantDialog, ColorVariantTaskContext } from './library/ColorVariantDialog'
 import { Activity, useCallback, useEffect, useRef, useState } from 'react'
 import { forgetBackForm, keepForm, keptForm, losesText, withoutPlan } from './library/libraryModel'
 import { isLayerPaintStage, parseLayerPaintStage, TILE_MOTION_PAINT } from '../shared/layered/paint'
@@ -221,14 +222,30 @@ function Screens(): React.JSX.Element {
     return off
     // eslint-disable-next-line react-hooks/exhaustive-deps -- go only uses setters and refs
   }, [navigate])
+  const activeLibrary = result?.ok ? result.library : null
+  const taskAsset = 'assetId' in screen ? activeLibrary?.assets.find(asset => asset.assetId === screen.assetId) : null
+  const [variantAsset, setVariantAsset] = useState<{ root: string; assetId: string } | null>(null)
+  const variantTask = taskAsset?.colorVariant && activeLibrary ? {
+    id: 'color-variant',
+    label: taskAsset.colorVariant === 'remake' ? '색 변형 다시 만들기' : '색 변형 만들기',
+    disabledWhy: taskAsset.colorVariant === 'unconfirmed' ? '확정 그림이 필요합니다.' : null,
+    run: () => setVariantAsset({ root: activeLibrary.root, assetId: taskAsset.assetId })
+  } : null
   return (
     <RunNavContext.Provider value={runNav}>
       <EffectSetNavContext.Provider value={effectSetNav}>
         <ErrorNavigationContext.Provider value={errorNav}>
           <LibraryEditorExitContext.Provider value={libraryEditorExit}>
             <OptionLabNavContext.Provider value={result?.ok ? openOptionLab : null}>
+            <ColorVariantTaskContext.Provider value={variantTask}>
             <ScreenOf result={result} setResult={setResult} reads={reads} screen={screen} setScreen={setScreen} onWorkPlace={onWorkPlace} pathDirty={pathDirty} making={making} layerExitGuard={layerExitGuard}
               onLost={(error) => setOpenNote(`떠난 화면의 편집 저장 안 됨 · ${error}`)} />
+            {variantAsset && <ColorVariantDialog target={variantAsset} onClose={() => setVariantAsset(null)} onMade={() => {
+              setVariantAsset(null)
+              const seq = ++reads.current
+              void window.aixel.currentLibrary().then(reply => { if (seq === reads.current) setResult(reply) })
+            }} />}
+            </ColorVariantTaskContext.Provider>
             </OptionLabNavContext.Provider>
           </LibraryEditorExitContext.Provider>
         </ErrorNavigationContext.Provider>
