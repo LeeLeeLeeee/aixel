@@ -8,6 +8,7 @@ import { createLibrary, libraryPaths, listAssetIds, type Library } from '../../s
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { blankImage, encodePng } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
+import { STAGE_IPC } from '../../src/shared/stages'
 import { basicUiParts, UI_STAGE, unpackPicture, type UiDocument } from '../../src/shared/ui'
 import { openNewAsset } from './newAsset'
 
@@ -159,6 +160,61 @@ test('UI 한 벌을 AI 없이 만들어 써 보고, 고치고, AI 그림을 받�
       const bundle = (await readPublishedBundle(asset))!
       expect(bundle.exportJson).toMatchObject({ kind: 'ui', version: 2, motions: {} })
       expect(JSON.parse((await publishedFile(bundle, 'asset.json')).toString())).toMatchObject({ version: 1, kind: 'ui', palette: { colors: COLORS } })
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('모서리 저장 답을 받기 전에 누른 되돌리기가 마지막 편집을 되돌린다', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-w211-undo-'))
+  try {
+    const { app, page, lib } = await start(temp)
+    try {
+      await openNewAsset(page)
+      await page.getByRole('button', { name: 'UI', exact: true }).click()
+      await page.getByRole('button', { name: 'UI 만들기' }).click()
+      await page.locator('.ui-used[data-part="window"]').dblclick()
+      const line = page.getByRole('button', { name: '왼쪽 모서리 선' })
+      const undo = page.getByRole('button', { name: '되돌리기', exact: true })
+      await expect(line).toBeVisible()
+      const asset = await openAsset(lib, (await listAssetIds(lib))[0])
+      const first = (await saved(asset)).parts.window!
+      const zoom = (await page.locator('.ui-sheet').boundingBox())!.width / first.picture.width
+      const left = async () => (await saved(asset)).parts.window!.slice[0]
+      await drag(page, '왼쪽 모서리 선', zoom, 0)
+      await expect(undo).toBeEnabled()
+      expect(await left()).toBe(first.slice[0] + 1)
+
+      const release = 'test:release-ui-edit'
+      await app.evaluate(({ ipcMain }, { editUi, release }) => {
+        const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => unknown> })._invokeHandlers
+        const save = handlers.get(editUi)!
+        const reply = new Promise<void>(resolve => ipcMain.once(release, () => {
+          ipcMain.removeHandler(editUi)
+          ipcMain.handle(editUi, save)
+          resolve()
+        }))
+        ipcMain.removeHandler(editUi)
+        ipcMain.handle(editUi, async (...args) => {
+          const result = await save(...args)
+          await reply
+          return result
+        })
+      }, { editUi: STAGE_IPC.editUi, release })
+      try {
+        await drag(page, '왼쪽 모서리 선', zoom, 0)
+        await expect.poll(left).toBe(first.slice[0] + 2)
+        await expect(undo).toBeDisabled()
+        await page.keyboard.press('Meta+z')
+        expect(await left()).toBe(first.slice[0] + 2)
+      } finally {
+        await app.evaluate(({ ipcMain }, channel) => { ipcMain.emit(channel) }, release)
+      }
+      await expect.poll(left).toBe(first.slice[0] + 1)
+      await expect(page.getByRole('button', { name: '다시 하기', exact: true })).toBeEnabled()
     } finally {
       await app.close()
     }

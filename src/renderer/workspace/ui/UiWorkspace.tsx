@@ -47,6 +47,7 @@ export function UiWorkspace({ root, assetId, assetName, stage, ui, runs, opening
   const [note, setNote] = useState<string | null>(opening)
   const [busy, setBusy] = useState(false)
   const pending = useRef(false)
+  const pendingStep = useRef<'undo' | 'redo' | null>(null)
   const choice = useRunChoice('none')
   const ai = useUiRun({ target, runs, hash, applyStage, note: setNote })
   const { detail } = ai
@@ -64,10 +65,12 @@ export function UiWorkspace({ root, assetId, assetName, stage, ui, runs, opening
     setNote(null)
     try {
       const result = await work()
+      if (!result.ok) pendingStep.current = null
       applyStage(result, stageId)
       setNote(result.ok ? result.message : result.error)
       return result.ok
     } catch (error) {
+      pendingStep.current = null
       setNote(error instanceof Error ? error.message : String(error))
       return false
     } finally {
@@ -80,16 +83,27 @@ export function UiWorkspace({ root, assetId, assetName, stage, ui, runs, opening
   }
   const draft = useDraft<UiParts>(busy, (next, reason) =>
     edit(Object.fromEntries(UI_PARTS.filter((id) => next[id] !== parts[id]).map((id) => [id, next[id] ?? null])), reason))
-  const step = (type: 'undo' | 'redo', id: string | null): void => {
+  const step = (type: 'undo' | 'redo'): void => {
+    const id = type === 'undo' ? ui.undoId : ui.redoId
     if (hash && id && !drawWhy) void change(() => window.aixelStages.editUi(target, { type, id, hash }))
   }
 
   useEffect(() => {
+    // The pending save's reply supplies the new hash and history ids.
+    if (!busy && !pending.current && pendingStep.current) {
+      const type = pendingStep.current
+      pendingStep.current = null
+      step(type)
+    }
     const key = (event: KeyboardEvent): void => {
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.key.toLowerCase() !== 'z' || pictureShortcutBlocked(event)) return
       event.preventDefault()
-      if (event.shiftKey) step('redo', ui.redoId)
-      else step('undo', ui.undoId)
+      const type = event.shiftKey ? 'redo' : 'undo'
+      if (busy || pending.current) {
+        if (hash && !detail && !ai.busy) pendingStep.current = type
+        return
+      }
+      step(type)
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
@@ -179,8 +193,8 @@ export function UiWorkspace({ root, assetId, assetName, stage, ui, runs, opening
     </div>}
     checks={(stage.checks?.checks ?? []).map(({ id, level, text }) => ({ id, level: level === 'block' ? 'block' : 'warn', label: text, where: '' }))}
     history={stage.versions.length ? <ul>{stage.versions.map((entry) => <li key={entry.version}>{entry.version}판</li>)}</ul> : undefined}
-    undo={{ id: 'undo', label: '되돌리기', key: '⌘Z', disabledWhy: drawWhy ?? (ui.undoId ? null : '되돌릴 것이 없습니다.'), run: () => step('undo', ui.undoId) }}
-    redo={{ id: 'redo', label: '다시 하기', key: '⇧⌘Z', disabledWhy: drawWhy ?? (ui.redoId ? null : '다시 할 것이 없습니다.'), run: () => step('redo', ui.redoId) }}
+    undo={{ id: 'undo', label: '되돌리기', key: '⌘Z', disabledWhy: drawWhy ?? (ui.undoId ? null : '되돌릴 것이 없습니다.'), run: () => step('undo') }}
+    redo={{ id: 'redo', label: '다시 하기', key: '⇧⌘Z', disabledWhy: drawWhy ?? (ui.redoId ? null : '다시 할 것이 없습니다.'), run: () => step('redo') }}
     note={note ?? (detail ? ai.run?.message : ai.failed?.failure?.reason)} info={infoOf(shown, part, canDraw ? picture : null)} />
 }
 
