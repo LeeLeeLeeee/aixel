@@ -188,6 +188,8 @@ void app.whenReady().then(registerExportIpc)
 
 import { registerMotionsIpc } from './motions'
 void app.whenReady().then(registerMotionsIpc)
+import { registerSequenceIpc } from './sequence'
+void app.whenReady().then(registerSequenceIpc)
 
 import { registerCleanupIpc } from './cleanup'
 void app.whenReady().then(registerCleanupIpc)
