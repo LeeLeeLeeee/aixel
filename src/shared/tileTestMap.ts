@@ -10,6 +10,7 @@
  * nearest edge cell, as roomGround.ts does.
  */
 
+import { parseQuarterSides, type QuarterSides } from './quarterSides'
 import { edgeShape, type TileEdgeValues } from './tileEdgeShape'
 import { tilesetJoinsShape, type TilesetSettings } from './tileKinds'
 
@@ -26,12 +27,33 @@ export interface TestMapCells {
   cells: string
 }
 
-export interface TestMapFile extends TestMapCells {
+export interface TestMapRect { x: number; y: number; width: number; height: number }
+
+export interface TestMapAreaPng { hash: string; ext: 'png' }
+
+export interface SavedTestMapArea {
+  id: string
+  number: number
+  rect: TestMapRect
+  map: TestMapCells
+  tileSize: number
+  quarter: boolean
+  swaps: Record<string, number>
+  sides?: { thickness: number; style: QuarterSides }
+  underlay: { kind: 'none' | 'checker' } | { kind: 'color'; color: string } | { kind: 'material'; picture: TestMapAreaPng }
+  before: TestMapAreaPng
+}
+
+interface TestMapSnapshot extends TestMapCells {
+  savedAreas?: SavedTestMapArea[]
+}
+
+export interface TestMapFile extends TestMapSnapshot {
   schemaVersion: 1
   /** Goes up by one on every save; a save made from an older revision is refused. */
   revision: number
-  undo: TestMapCells[]
-  redo: TestMapCells[]
+  undo: TestMapSnapshot[]
+  redo: TestMapSnapshot[]
 }
 
 /** One of the two materials as the map paints it. */
@@ -41,6 +63,14 @@ export interface TestMapSide {
   empty?: true
   /** The material's first tile, when it is a material asset with a confirmed version. */
   picture: string | null
+}
+
+export const STALE_TEST_MAP_AREAS = '확정하려던 사이 모아 둔 자리가 바뀌었습니다.'
+export interface TestMapAreaReview {
+  revision: number
+  areas: SavedTestMapArea[]
+  draftHash: string | null
+  pieces: string[] | null
 }
 
 export interface TestMapView {
@@ -208,37 +238,76 @@ export function testMapLost(map: TestMapCells, cols: number, rows: number, grow:
   return lost
 }
 
-/** The file after one change: the old cells go on 되돌리기, 다시 하기 is cleared. */
-export function testMapChanged(file: TestMapFile, next: TestMapCells): TestMapFile {
-  const was: TestMapCells = { cols: file.cols, rows: file.rows, cells: file.cells }
-  return { ...file, ...next, undo: [...file.undo, was].slice(-TEST_MAP_HISTORY), redo: [] }
+function snapshot({ cols, rows, cells, savedAreas }: TestMapSnapshot): TestMapSnapshot {
+  return { cols, rows, cells, ...(savedAreas?.length ? { savedAreas } : {}) }
+}
+
+/** A paint, resize, collect or removal is one step in the same map history. */
+export function testMapChanged(file: TestMapFile, next: TestMapCells, areas = file.savedAreas): TestMapFile {
+  return { ...snapshot({ cols: next.cols, rows: next.rows, cells: next.cells }), schemaVersion: 1, revision: file.revision,
+    ...(areas?.length ? { savedAreas: areas } : {}), undo: [...file.undo, snapshot(file)].slice(-TEST_MAP_HISTORY), redo: [] }
 }
 
 export function testMapUndo(file: TestMapFile): TestMapFile | null {
   const back = file.undo.at(-1)
   if (!back) return null
-  const now: TestMapCells = { cols: file.cols, rows: file.rows, cells: file.cells }
-  return { ...file, ...back, undo: file.undo.slice(0, -1), redo: [...file.redo, now].slice(-TEST_MAP_HISTORY) }
+  return { ...snapshot(back), schemaVersion: 1, revision: file.revision, undo: file.undo.slice(0, -1), redo: [...file.redo, snapshot(file)].slice(-TEST_MAP_HISTORY) }
 }
 
 export function testMapRedo(file: TestMapFile): TestMapFile | null {
   const forward = file.redo.at(-1)
   if (!forward) return null
-  const now: TestMapCells = { cols: file.cols, rows: file.rows, cells: file.cells }
-  return { ...file, ...forward, redo: file.redo.slice(0, -1), undo: [...file.undo, now].slice(-TEST_MAP_HISTORY) }
+  return { ...snapshot(forward), schemaVersion: 1, revision: file.revision, redo: file.redo.slice(0, -1), undo: [...file.undo, snapshot(file)].slice(-TEST_MAP_HISTORY) }
+}
+
+const areaError = '모아 둔 자리를 읽을 수 없습니다.'
+const whole = (n: unknown, min: number, max: number): n is number =>
+  typeof n === 'number' && Number.isInteger(n) && n >= min && n <= max
+
+export function isTestMapAreaPng(value: unknown): value is TestMapAreaPng {
+  if (!value || typeof value !== 'object') return false
+  const { hash, ext } = value as Partial<TestMapAreaPng>
+  return ext === 'png' && typeof hash === 'string' && /^[0-9a-f]{64}$/.test(hash)
+}
+
+function validArea(value: unknown): value is SavedTestMapArea {
+  if (!value || typeof value !== 'object') return false
+  const { id, number, rect, map, tileSize, quarter, swaps, sides, underlay, before } = value as SavedTestMapArea
+  if (typeof id !== 'string' || !id || !whole(number, 1, Number.MAX_SAFE_INTEGER) || !isTestMapAreaPng(before)) return false
+  if (testMapCellsProblem(map) || !rect || !whole(tileSize, 8, 64) || typeof quarter !== 'boolean') return false
+  if (!whole(rect.x, 0, map.cols - 1) || !whole(rect.y, 0, map.rows - 1) ||
+    !whole(rect.width, 1, map.cols - rect.x) || !whole(rect.height, 1, map.rows - rect.y)) return false
+  if (!swaps || typeof swaps !== 'object' || Array.isArray(swaps) || !Object.entries(swaps).every(([key, piece]) => {
+    const at = /^(\d+),(\d+)$/.exec(key)
+    return at && whole(Number(at[1]), 0, map.cols) && whole(Number(at[2]), 0, map.rows) && whole(piece, 0, 15)
+  })) return false
+  if (sides !== undefined && (!quarter || !sides || !whole(sides.thickness, 0, 64) || !parseQuarterSides(sides.style))) return false
+  if (underlay?.kind === 'material') return isTestMapAreaPng(underlay.picture)
+  if (underlay?.kind === 'color') return typeof underlay.color === 'string' && /^#[0-9a-f]{6}$/i.test(underlay.color)
+  return underlay?.kind === 'none' || underlay?.kind === 'checker'
+}
+
+function testMapSnapshotProblem(value: unknown): string | null {
+  const cellProblem = testMapCellsProblem(value)
+  if (cellProblem) return cellProblem
+  const { savedAreas } = value as TestMapSnapshot
+  if (savedAreas === undefined) return null
+  if (!Array.isArray(savedAreas) || !savedAreas.every(validArea) ||
+    new Set(savedAreas.map(({ id }) => id)).size !== savedAreas.length) return areaError
+  return null
 }
 
 export function testMapFileProblem(value: unknown): string | null {
   if (!value || typeof value !== 'object') return '시험 맵 파일을 읽을 수 없습니다.'
   const file = value as Partial<TestMapFile>
   if (file.schemaVersion !== 1 || !Number.isSafeInteger(file.revision) || (file.revision ?? -1) < 0) return '시험 맵 파일의 판이 맞지 않습니다.'
-  const own = testMapCellsProblem(file)
+  const own = testMapSnapshotProblem(file)
   if (own) return own
   if (!Array.isArray(file.undo) || !Array.isArray(file.redo) || file.undo.length > TEST_MAP_HISTORY || file.redo.length > TEST_MAP_HISTORY) {
     return '시험 맵 기록을 읽을 수 없습니다.'
   }
   for (const step of [...file.undo, ...file.redo]) {
-    const problem = testMapCellsProblem(step)
+    const problem = testMapSnapshotProblem(step)
     if (problem) return problem
   }
   return null

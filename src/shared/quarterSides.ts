@@ -47,6 +47,7 @@ interface QuarterSideOptions {
   tileSize: number
   floorThickness: number
   cells: readonly (readonly QuarterSideCell[])[]
+  onSidePixel?(pixel: number, fromX: number, fromY: number): void
 }
 
 const neighbors = [[0, -1], [-1, 0], [1, 0], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]] as const
@@ -56,7 +57,7 @@ function raised(cell: QuarterSideCell | undefined): boolean {
 }
 
 /** Paint flat sides from the composed first cut, before lighting or walls. The caller keeps these sides across cuts. */
-export function paintQuarterSides(top: RgbaImage, { view, tileSize, floorThickness, cells }: QuarterSideOptions): RgbaImage {
+export function paintQuarterSides(top: RgbaImage, { view, tileSize, floorThickness, cells, onSidePixel }: QuarterSideOptions): RgbaImage {
   if (view !== 'quarter' || !floorThickness || !cells.some((row) => row.some((cell) => cell.style))) return top
   const { width, height, data: source } = top
   const stride = width * 4
@@ -115,6 +116,7 @@ export function paintQuarterSides(top: RgbaImage, { view, tileSize, floorThickne
           data[i + c] = Math.floor((channel * light + 50) / 100)
         }
         data[i + 3] = source[j + 3]
+        onSidePixel?.(i / 4, x, y)
       }
     }
   }

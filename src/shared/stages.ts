@@ -1,6 +1,6 @@
 import type { PixelSizeGame } from './pixelSize'
 import type { PendingTileEdits, TileWorkspaceEdit, TileWorkspaceView } from './tileWorkspace'
-import type { TestMapFile, TestMapUnderlayMaterial, TestMapView } from './tileTestMap'
+import type { TestMapAreaPng, TestMapAreaReview, TestMapFile, TestMapUnderlayMaterial, TestMapView } from './tileTestMap'
 import type { TileEdgeFile } from './tileEdgeShape'
 import type { TileEdgeView } from './tileEdgeView'
 import type { BaseMapFile, BaseMapView } from './tileBaseMap'
@@ -611,7 +611,7 @@ export interface AixelStagesApi extends AixelCharacterTaskCommands {
   addErasedCandidate(target: StageTarget, fromId: string, seenBlob: string, erased: Uint8Array): Promise<StageResult>
   pickCandidate(target: StageTarget, candidateId: string): Promise<StageResult>
   /** Locks the draft (or the picked candidate) as the next version. `documentHash` is what the person saw. */
-  confirmStage(target: StageTarget, documentHash: string, note?: ConfirmNote | null, pixelization?: KindDesignTake): Promise<StageResult>
+  confirmStage(target: StageTarget, documentHash: string, note?: ConfirmNote | null, pixelization?: KindDesignTake, testMapRevision?: number): Promise<StageResult>
   /** W66 U14 「정리 없이 넘기기」: the confirmed 픽셀 판 becomes the 정리 판 as it is. */
   skipClean(target: StageTarget): Promise<StageResult>
   /** The answer to 앞이 바뀜 for one input stage. */
@@ -632,6 +632,9 @@ export interface AixelStagesApi extends AixelCharacterTaskCommands {
   editTileWorkspace(target: StageTarget, hash: string, edit: TileWorkspaceEdit): Promise<StageResult<StageView & { savedHash: string }>>
   /** W82 T1: the tileset's 시험 맵 with its two materials and, once 마무리 has them, its 16 pieces. */
   readTestMap(target: StageTarget): Promise<TestMapView | null>
+  readTestMapAreaReview(target: StageTarget): Promise<TestMapAreaReview | null>
+  putTestMapAreaPng(target: StageTarget, url: string): Promise<TestMapAreaPng>
+  readTestMapAreaPngs(target: StageTarget, refs: TestMapAreaPng[]): Promise<Record<string, string>>
   /** Saves the map when the file is still at `map.revision`; the reply holds the saved file. */
   saveTestMap(target: StageTarget, map: TestMapFile, base: TestMapFile): Promise<{ ok: true; map: TestMapFile } | { ok: false; error: string }>
   /** W84: confirmed materials of the tileset's tile size, to lay under its 빈 곳 (보기 설정, not saved). */
@@ -769,6 +772,9 @@ export const STAGE_IPC = {
   editTileWorkspace: 'stages:edit-tile-workspace',
   confirmPendingClose: 'stages:confirm-pending-close',
   readTestMap: 'stages:read-test-map',
+  readTestMapAreaReview: 'stages:read-test-map-area-review',
+  putTestMapAreaPng: 'stages:put-test-map-area-png',
+  readTestMapAreaPngs: 'stages:read-test-map-area-pngs',
   saveTestMap: 'stages:save-test-map',
   listTestMapUnderlays: 'stages:list-test-map-underlays',
   readEdgeShape: 'stages:read-edge-shape',

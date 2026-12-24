@@ -7,9 +7,10 @@ import { randomUUID } from 'node:crypto'
 import { partsBodyStatus } from '../bodyPlanLibrary'
 import { readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { BOX_WALL_MATERIAL_SLOT, DOOR_WALL_SLOT, isBoxWall, CONFIRM_REASON_LIMIT, REASON_CONFIRMABLE_CHECKS, TILESET_MOTION_STAGE, WALL_FINISH_STAGE, TILE_KIND_STAGE_IDS, tileMotionSettingsProblem, tilesetDrawsPack, MATERIAL_FINISH_STAGE } from '../../shared/tileKinds'
+import { BOX_WALL_MATERIAL_SLOT, DOOR_WALL_SLOT, isBoxWall, CONFIRM_REASON_LIMIT, REASON_CONFIRMABLE_CHECKS, TILESET_FINISH_STAGE, TILESET_MOTION_STAGE, WALL_FINISH_STAGE, TILE_KIND_STAGE_IDS, tileMotionSettingsProblem, tilesetDrawsPack, MATERIAL_FINISH_STAGE } from '../../shared/tileKinds'
 import { pickPictureSet, type ConfirmNote, type PictureSetPick } from '../../shared/assetInputs'
 import { candidateAlphaRule, inputKey, isAssetInputRef, type AssetInputRef } from '../kinds/tileRegistry'
+import { withTestMapRevision } from '../kinds/tileTestMap'
 import { composedIsland } from '../kinds/tileCompose'
 import { tilesetRepeatDiff } from '../kinds/tileReferences'
 import { wordJosa } from '../../shared/korean'
@@ -1330,7 +1331,7 @@ export function confirmNote(view: Pick<StageView, 'confirmReason'>, note?: Confi
   return view.confirmReason && { reason, checks: view.confirmReason.checks }
 }
 
-export async function confirmStage(target: StageTarget, seenHash: string, note?: ConfirmNote | null, take?: KindDesignTake): Promise<StageView> {
+export async function confirmStage(target: StageTarget, seenHash: string, note?: ConfirmNote | null, take?: KindDesignTake, testMapRevision?: number): Promise<StageView> {
   const methodStage = await ownMethodStage(target)
   if (methodStage) {
     if (take) throw new Error('이 단계에는 받을 픽셀화 결과가 없습니다.')
@@ -1354,7 +1355,10 @@ export async function confirmStage(target: StageTarget, seenHash: string, note?:
       (ctx.asset.meta.kind !== 'character' || isPortrait(ctx.asset.meta.composition))
     if (!take) {
       const latest = kindDesign ? await store(ctx).latestVersion() : null
-      return confirmPixelStageInLock(ctx, seenHash, note, Boolean(latest?.kindPixelization))
+      const commit = () => confirmPixelStageInLock(ctx, seenHash, note, Boolean(latest?.kindPixelization))
+      return ctx.id === TILESET_FINISH_STAGE && testMapRevision !== undefined
+        ? withTestMapRevision(ctx.asset, testMapRevision, commit)
+        : commit()
     }
     if (!kindDesign) {
       throw new Error('이 단계에는 받을 픽셀화 결과가 없습니다.')

@@ -1,3 +1,4 @@
+import { edgePiecePixels, type EdgePaint } from '../../../shared/tileEdgeShape'
 import { paintQuarterSides, type QuarterSides } from '../../../shared/quarterSides'
 import { testMapPiece, type TestMapCells } from '../../../shared/tileTestMap'
 
@@ -81,10 +82,23 @@ export function clipQuarterMapTop(top: MapTop, map: TestMapCells, tileSize: numb
 }
 
 export function quarterMapWithSides(top: MapTop, map: TestMapCells, tileSize: number, floorThickness: number,
-  lowerEmpty: boolean, style: QuarterSides): ReturnType<typeof paintQuarterSides> {
+  lowerEmpty: boolean, style: QuarterSides, onSidePixel?: (pixel: number, fromX: number, fromY: number) => void): ReturnType<typeof paintQuarterSides> {
   const ground = { style }
   const air = { draw: false }
   const cells = Array.from({ length: map.rows }, (_, y) => Array.from({ length: map.cols }, (_, x) =>
     lowerEmpty && map.cells[y * map.cols + x] === '0' ? air : ground))
-  return paintQuarterSides(top, { view: 'quarter', tileSize, floorThickness, cells })
+  return paintQuarterSides(top, { view: 'quarter', tileSize, floorThickness, cells, onSidePixel })
+}
+
+/** W84: one diamond piece (tileSize × half) wholly of the material, spread over the face like a pure piece. */
+export function underDiamond(size: number, paint: EdgePaint): HTMLCanvasElement {
+  const canvas = document.createElement('canvas')
+  canvas.width = size
+  canvas.height = Math.ceil(size / 2)
+  const grid = { width: size, height: canvas.height, quarter: true }
+  const ctx = canvas.getContext('2d')!
+  const image = ctx.createImageData(canvas.width, canvas.height)
+  image.data.set(edgePiecePixels(new Uint8Array(canvas.width * canvas.height).fill(1), grid, paint, paint, 0, 0))
+  ctx.putImageData(image, 0, 0)
+  return canvas
 }
