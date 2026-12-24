@@ -300,6 +300,9 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     expect((await openMotion(target)).strides).toMatchObject({ own: false, strides: read.strides, earlier: [5, 6, 7, 8, 9, 10] })
     await saveStrides(target, read.documentHash, cuts)
     expect((await openMotion(target)).strides).toMatchObject({ own: true, strides: [5, 6, 7, 8, 9, 10] })
+    // Without poses there is no distance to read, but the 모형 still says that the picture is seen from the front.
+    await writeJsonAtomic(settingsPath(stage), { ...settings, aiPlan: undefined } as never)
+    expect((await openMotion(target)).strides).toMatchObject({ strides: null, source: null, forward: 0 })
     await writeJsonAtomic(settingsPath(stage), settings as never)
     expect((await openMotion({ ...target, stageId: (await stageOf('공격')).stageId })).strides).toBeUndefined()
   }, 60_000)

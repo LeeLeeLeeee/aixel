@@ -24,3 +24,5 @@
 .ws-canvas-displays .ws-btn[aria-pressed='true'] { background: #3d3d3d; }
 /* The cursor's cell stays at the canvas's corner, under the ground. */
 .ed-canvas-area:has(> .st-ground) .ed-cursor { bottom: -132px; }
+/* Its name would lie half under the ground when the picture goes on below the floor. */
+.ed-canvas-area:has(> .st-ground) .ed-ground-tag { display: none; }

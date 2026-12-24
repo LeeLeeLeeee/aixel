@@ -79,9 +79,9 @@ export function useStrideWork({ target, motion, lockedWhy, onView, onError }: {
 
 function Slip({ work, at }: { work: StrideWork; at: number }): React.JSX.Element {
   const strides = useStrides(work)
-  const { steps, feet } = work.view
+  const { steps, feet, air } = work.view
   const slip = strides ? slips(strides, steps).at(at - 1) ?? null : null
-  if (slip === null) return <span className="st-none">{feet.every((cut) => !Object.keys(cut).length) ? '못 잼' : Object.keys(feet[at]).length ? '디딤' : '공중'}</span>
+  if (slip === null) return <span className="st-none">{air[at] ? '공중' : Object.keys(feet[at]).length ? '디딤' : '못 잼'}</span>
   return <span className={Math.abs(slip) > SLIP_LIMIT ? 'st-bad' : 'st-good'}>{slip ? `${Math.abs(slip)}px ${slip < 0 ? '뒤로' : '앞으로'}` : '0px'}</span>
 }
 

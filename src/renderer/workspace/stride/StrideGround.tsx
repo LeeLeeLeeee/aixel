@@ -199,7 +199,7 @@ export function StrideGround({ work, anchor, clock, playing, at, width, zoom, fl
       let x = start
       // Too narrow for its numbers side by side: they take turns up and down.
       const tight = strides.some((stride) => stride * zoom < 18)
-      strides.forEach((stride, i) => {
+      if (cycle) strides.forEach((stride, i) => {
         const next = x + way * stride * zoom
         g.fillStyle = uneven.has(i) ? UNEVEN : i % 2 ? '#7d8794' : '#aab3bf'
         g.fillRect(Math.min(x, next), base + CUTS_AT - 3, Math.max(1, Math.abs(next - x) - 1), 6)
@@ -215,8 +215,9 @@ export function StrideGround({ work, anchor, clock, playing, at, width, zoom, fl
       g.fillRect(Math.min(start, x), base + CYCLE_AT - 1, Math.abs(x - start), 3)
       g.fillRect(start - 1, base + CYCLE_AT - 9, 3, 19)
       g.fillStyle = '#c9ccd1'
+      g.font = `600 ${FONT}`
       g.textAlign = way > 0 ? 'right' : 'left'
-      g.fillText('컷마다', start - way * 14, base + CUTS_AT + 4)
+      if (cycle) g.fillText('컷마다', start - way * 14, base + CUTS_AT + 4)
       g.fillText('한 바퀴', start - way * 14, base + CYCLE_AT + 4)
       if (cycleGrip.current) Object.assign(cycleGrip.current.style, { left: `${x}px`, top: `${base + CYCLE_AT}px` })
       if (chip.current) {
@@ -275,15 +276,17 @@ export function StrideGround({ work, anchor, clock, playing, at, width, zoom, fl
     <div className="st-says" role="status">
       {measured ? <span className={Math.abs(off) > SLIP_LIMIT ? 'st-bad' : 'st-good'}>{Math.abs(off) > SLIP_LIMIT
         ? `컷이 바뀔 때 발이 최대 ${Math.abs(off)}px ${off < 0 ? '뒤로' : '앞으로'} 밀립니다` : `컷이 바뀔 때 발이 제자리에 있습니다 · 밀림 ${Math.abs(off)}px`}</span>
-        : <span className="st-warn">{view.own ? '발을 재지 못했습니다 · 직접 맞춘 거리' : view.source === 'model' ? '발을 재지 못했습니다 · 모형 값. 눈금에 맞춰 주세요'
-          : view.source === 'side' ? '옆모습과 같은 한 바퀴 거리입니다' : '거리가 없습니다 · 한 바퀴 손잡이를 끌어 정해 주세요'}</span>}
+        : view.own ? null : <span className="st-warn">{!view.source ? '거리가 없습니다 · 한 바퀴 손잡이를 끌어 정해 주세요'
+          : view.source === 'side' ? '옆모습과 같은 한 바퀴 거리입니다'
+          : view.forward ? '발을 재지 못했습니다 · 모형 값. 눈금에 맞춰 주세요' : '앞뒤로 걷는 그림이라 발로 재지 못합니다 · 모형 값'}</span>}
       {uneven.size ? <span className="st-warn">발 간격이 고르지 않습니다 · 컷 {[...uneven].map((i) => i + 1).join(', ')}. 발을 손질한 뒤 다시 재는 편이 좋습니다</span> : null}
       {view.earlier ? <span className="st-warn">그림이 바뀌었습니다 · 전에 맞춘 한 바퀴 {Math.round(strideCycle(view.earlier))}px
         <button type="button" className="ws-btn" disabled={!!lockedWhy} onClick={() => work.save(view.earlier!)}>그대로 쓰기</button>
         <button type="button" className="ws-btn" disabled={!!lockedWhy} onClick={() => work.save(null)}>앱이 잰 거리 쓰기</button></span>
         : view.own ? <span>직접 맞춘 거리{view.source ? <button type="button" className="ws-btn" disabled={!!lockedWhy} onClick={() => work.save(null)}>앱이 잰 거리로</button> : null}</span> : null}
     </div>
-    {strides.map((stride, i) => <button key={view.frameIds[i]} ref={(el) => { grips.current[i] = el }} className="st-grip st-grip-cut"
+    {/* Without any distance yet, the whole turn is set first. */}
+    {saved?.map((stride, i) => <button key={view.frameIds[i]} ref={(el) => { grips.current[i] = el }} className="st-grip st-grip-cut"
       {...slider(`컷 ${i + 1}에서 나아가는 거리`, stride, setCut(i))} />)}
     <button ref={cycleGrip} className="st-grip st-grip-cycle" {...slider('한 바퀴에 나아가는 거리', cycle, setCycle)} />
     <label ref={chip} className="st-chip">한 바퀴 <input key={Math.round(cycle)} type="number" min={count} max={MOST_CYCLE} defaultValue={Math.round(cycle) || ''} disabled={!!lockedWhy}
