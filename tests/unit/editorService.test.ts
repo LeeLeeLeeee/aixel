@@ -507,7 +507,8 @@ describe('editor session', () => {
     await aiPaint(ai, 1, 0, null, RED)
     await seen
     session.close()
-  })
+    // macOS may lose the signal; the file is looked at every 3 s.
+  }, 8000)
 
   // W74 fix1: the watcher checks 150ms after draft.json changes. A person's own save that is slow to return after
   // writing the draft (a busy machine) must not show as 「다른 창이 고쳤다」; an outside write afterwards still does.
@@ -526,7 +527,7 @@ describe('editor session', () => {
     await new Promise((resolve) => setTimeout(resolve, 400))
     expect(outside).toBe(0)
     await aiPaint(ai, 3, 0, null, RED)
-    await expect.poll(() => outside, { timeout: 2000 }).toBe(1)
+    await expect.poll(() => outside, { timeout: 7000 }).toBe(1)
     session.close()
-  })
+  }, 10_000)
 })
