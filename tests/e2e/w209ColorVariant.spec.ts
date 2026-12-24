@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openAsset } from '../../src/core/asset'
-import { bundleHistory, writeExportBundle } from '../../src/core/exportBundle'
+import { bundleHistory, readPublishedBundle, writeExportBundle } from '../../src/core/exportBundle'
 import { importPicture } from '../../src/core/importPicture'
 import { createLibrary, listAssetIds } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
@@ -169,7 +169,7 @@ test('그림 색을 찾아 끌어 바꾸고, 낱색을 떼고, 저장한 변형�
       expect(second.exportJson).toMatchObject({ assetId: variantId, exportVersion: 2 })
       expect(await sentPixel(second.dir)).toBe(GREEN)
       const asset = await openAsset(lib, variantId)
-      expect(await bundleHistory(asset, second)).toContainEqual(expect.objectContaining({
+      expect(await bundleHistory(asset, await readPublishedBundle(asset))).toContainEqual(expect.objectContaining({
         exportVersion: 1, stages: [{ stageId: '04-touch', version: 2 }]
       }))
       const before = await variantStage.readVersion(2)
