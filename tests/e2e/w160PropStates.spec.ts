@@ -158,8 +158,24 @@ test('소품의 상태를 빈 자리에서 만들고 AI와 PNG로 그려 게임�
       await button('그대로 쓰기').click()
       await expect(props).toBeVisible()
       await expect(button('2판으로 확정')).toBeEnabled()
+      // Neither a list that comes late nor a push of before the change that comes after it (Electron does not keep their
+      // order) may send the next change out on the old draft (W211).
+      await app.evaluate(async ({ ipcMain, webContents }, { list, changed, target }) => {
+        const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => unknown> })._invokeHandlers
+        const read = handlers.get(list)!
+        const [contents] = webContents.getAllWebContents()
+        const { stages } = await read({ sender: contents }, target) as { stages: { def: { id: string } }[] }
+        const old = stages.find(({ def }) => def.id === target.stageId)
+        handlers.set(list, async (...args) => { const reply = await read(...args); await new Promise((done) => setTimeout(done, 700)); return reply })
+        ;(globalThis as { pushOld?: () => void }).pushOld = () => contents.send(changed, old)
+      }, { list: STAGE_IPC.list, changed: STAGE_IPC.changed, target })
+      await button('지금 모습으로').click()
       await button('상태 지우기').click()
       await expect(looks.getByRole('button')).toHaveText(['지금 모습', '+열림', '부서짐', '+뒤집힘'])
+      await expect(button('상태 지우기')).toBeEnabled()
+      await page.waitForTimeout(1000)
+      await app.evaluate(() => (globalThis as { pushOld?: () => void }).pushOld!())
+      await page.waitForTimeout(100)
       await button('상태 지우기').click()
       await expect(page.getByRole('region', { name: '소품 속성' })).toBeVisible()
       await expect(looks.getByRole('button')).toHaveText(['지금 모습', '+열림', '+부서짐', '+뒤집힘'])

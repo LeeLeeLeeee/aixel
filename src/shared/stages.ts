@@ -482,6 +482,8 @@ export interface GridRedraw { text: string; label: string }
 
 /** One stage as the stage screen and the library row read it. */
 export interface StageView {
+  /** Counts up with each view the app answers or pushes: a push can arrive after a reply sent later than it. */
+  order?: number
   /** 01 of a wall or door whose picked 시안 does not fit its grid. */
   gridRedraw?: GridRedraw
   /** null allows fallback to a plan kept by an older app. */

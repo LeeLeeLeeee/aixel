@@ -7,7 +7,7 @@ import type { BlockTarget, BlockWrite, BlockRequests } from '../../shared/blocks
 import { openStage } from '../../core/stages'
 import { RUN_IPC, type AnyRunView, type RunAcceptRequest, type RunAcceptResult, type RunStartRequest, type RunCleanupPreviewRequest, type RunTileRepairRequest, type RunTarget } from '../../shared/runs'
 import { getStageRunOptions } from '../stageSettings'
-import { configureStageRuns, notifyStageChanged } from '../stages'
+import { configureStageRuns, notifyStageChanged, withOrder } from '../stages'
 import { configureRunBridge, runService, stagesBridge } from './service'
 import { BODY_SKETCH_IPC, type BodySketchRerunRequest, type BodySketchStartRequest } from '../../shared/bodySketchRuns'
 import { bodySketchService } from './bodySketch'
@@ -114,7 +114,7 @@ export function registerRunIpc(): void {
   handleErrorIpc(RUN_IPC.accept, '실행 결과 저장', 'ipc-rejected', async (_e, request: RunAcceptRequest): Promise<RunAcceptResult> => {
     const accepted = await runs.accept(request)
     if (!accepted.ok) return accepted
-    const stage = await openStage(accepted.run.target).catch(() => null)
+    const stage = await openStage(accepted.run.target).then((view) => withOrder(view), () => null)
     return { ...accepted, stage }
   }, ({ runId }) => contextOfRun(runId))
   ipcMain.handle(RUN_IPC.discard, (_e, runId: string) => runs.discard(runId))

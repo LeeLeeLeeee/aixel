@@ -98,7 +98,14 @@ export function configureStageRuns(service: StageRuns): void {
   runs = service
 }
 
-function withRun(root: string, stage: StageView): StageView {
+let sent = 0
+/** `order`: taken before a read, so a change made during it counts as later. */
+export function withOrder(view: StageView, order = ++sent): StageView {
+  return { ...view, order }
+}
+
+function withRun(root: string, view: StageView, order?: number): StageView {
+  const stage = withOrder(view, order)
   const run = runs?.active({ root, assetId: stage.assetId, stageId: stage.def.id })
   if (!run) return stage
   return {
@@ -223,12 +230,13 @@ async function reply<T extends object | void>(work: () => Promise<T>) {
 }
 
 async function act(target: StageTarget, operation: () => Promise<StageView>, message: () => string | null = () => null, readBack = openStage, wrote = true): Promise<StageResult> {
+  const read = wrote ? undefined : ++sent
   try {
     const stage = await operation()
     // Discard watcher reads from before this change: arriving after this reply, one put a stage just confirmed back to
     // 확정 전 (W211). Opening a stage can also write its design selection, effect draft or finish values.
     if (wrote || target.stageId === EFFECT_FRAMES_STAGE || target.stageId === DESIGN || stage.kindPanel?.finish) notifyStageChanged(target)
-    return { ok: true, stage: withRun(target.root, stage), message: message() }
+    return { ok: true, stage: withRun(target.root, stage, read), message: message() }
   } catch (error) {
     captureError(error)
     const stage = await readBack(target).then((view) => withRun(target.root, view), () => null)
@@ -562,9 +570,10 @@ export function registerStageIpc(): void {
   handleErrorIpc(STAGE_IPC.finish, '설정 저장', 'ipc-rejected', (_event, target: AssetTarget, settings: unknown) =>
     reply(async () => { await setAssetFinish(target, settings) }))
   ipcMain.handle(STAGE_IPC.list, (event, target: AssetTarget) => reply(async () => {
+    const order = ++sent
     const { graph, stages } = await listScreenStages(target)
     if (stages.length) observeAsset(event.sender, target, stages.some(({ tilesetUpdates }) => tilesetUpdates !== undefined))
-    return { graph, stages: stages.map((stage) => withRun(target.root, stage)) }
+    return { graph, stages: stages.map((stage) => withRun(target.root, stage, order)) }
   }))
   ipcMain.handle(STAGE_IPC.open, (event, target: StageTarget) => act(target, async () => {
     const stage = await openStage(target)
@@ -725,7 +734,10 @@ export function registerStageIpc(): void {
   handleErrorIpc(STAGE_IPC.setTilesetMotion, '설정 저장', 'ipc-rejected', (_event, target: AssetTarget, on: boolean) =>
     reply(async () => { await setTilesetMotion(target, on) }))
   handleErrorIpc(STAGE_IPC.setPropState, '작업 저장', 'ipc-rejected', (_event, ...[target, state, picture, seenHash]: Parameters<AixelStagesApi['setPropState']>) =>
-    reply(async () => { await setPropState(target, state, picture, seenHash) }))
+    reply(async () => {
+      await setPropState(target, state, picture, seenHash)
+      notifyStageChanged(target)
+    }))
   handleErrorIpc(STAGE_IPC.setLayered, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, seenHash: string, next: LayeredDoc, reason: string) =>
     act(target, () => setLayered(target, seenHash, next, reason))
   )
