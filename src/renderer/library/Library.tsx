@@ -61,7 +61,7 @@ type ListRow = {
   status: AssetStatus | null
 } & (
   | { set: EffectSetSummary; row?: never }
-  | { set?: never; row: AssetRow; actions: MotionAction[]; design: ReturnType<typeof designSummary> }
+  | { set?: never; row: AssetRow; actions: MotionAction[]; design: ReturnType<typeof designSummary>; designUnread: boolean }
 )
 
 function rememberedSort(): AssetSort {
@@ -281,12 +281,13 @@ export function Library({ hidden, result, onResult, onOpen, onMoved, onOpenDesig
           openStageId: stageStatus?.openStageId ?? firstAction.target.stageId,
           chip: { tone: 'mine', text: CHIP_WORDS.mine }
         } : stageStatus && row.migrationState ? { ...stageStatus, chip: null, text: row.stateText, detail: undefined } : stageStatus
-        const design = row.kind === 'character' && row.method === 'pixel' && !row.migrationState
+        const designed = row.kind === 'character' && row.method === 'pixel' && !row.migrationState
+        const design = designed
           ? designSummary(stages.find(({ def }) => def.id === '01-design'), queue?.designFailures?.[row.assetId])
           : null
         return {
           id: `asset:${row.assetId}`, name: row.name, createdAt: row.createdAt, kind: row.problem ? 'unknown' : row.kind ?? 'unknown',
-          kindLabel: row.problem ? '읽지 못함' : row.kindLabel, row, status, actions, design
+          kindLabel: row.problem ? '읽지 못함' : row.kindLabel, row, status, actions, design, designUnread: designed && !views.has(row.assetId)
         }
       })
     return [...assets, ...library.effectSets.map(setRow)]
@@ -719,7 +720,7 @@ function AssetTable({ rows, onOpen, justMade, remake, onRemake, onColorVariant }
               <td>{setSentText(set.sent)}</td>
             </tr>
           )
-          const { row, actions, design } = entry
+          const { row, actions, design, designUnread } = entry
           const target: OpenTarget = { assetId: row.assetId, stageId: status?.openStageId ?? null }
           return (
             <tr key={id} className="asset-row" onDoubleClick={() => row.problem === null && onOpen(target)}>
@@ -733,6 +734,8 @@ function AssetTable({ rows, onOpen, justMade, remake, onRemake, onColorVariant }
                 {design && <div className="dim">
                   {design.label} · <time dateTime={design.at}>{DESIGN_DATE.format(new Date(design.at))}</time>
                 </div>}
+                {/* Its place while it is read: coming in later it moved the rows below, under a press too (W211). */}
+                {designUnread && <div className="dim" style={{ visibility: 'hidden' }}>디자인 읽는 중</div>}
                 <div className="dim">
                   {row.profile?.issue ? <details className="lib-profile-issue">
                     <summary><span className="chip chip-changed">{row.profile.issue === 'missing' ? '프로필 없음' : '프로필 읽기 실패'}</span></summary>

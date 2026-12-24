@@ -20,6 +20,7 @@ import { createKindAsset } from '../../src/core/stages/kinds'
 import type { RunStartRequest, RunView } from '../../src/shared/runs'
 import type { PaintDocument, PaintStageId } from '../../src/shared/paint'
 import { SCENE_STAGES, type SceneDocument } from '../../src/shared/scene'
+import { STAGE_IPC } from '../../src/shared/stages'
 import { openNewAsset } from './newAsset'
 import { waitForTaskScreen } from './stageScreen'
 import { currentStage } from './w82Tabs'
@@ -27,6 +28,7 @@ import { backToLibrary, button, chooseFile, expectHitHeight, lnFixture, onboardi
 
 import { pictureTools } from './w74Tasks'
 import { requirePrereqs } from './prereqs'
+import { pauseIpc } from './taskFixture'
 
 requirePrereqs('onboarding', 'python')
 
@@ -139,6 +141,30 @@ test('L02 에셋 이름과 줄을 열고 돌아오면 단계와 줄 위치가 �
           })
         }
       }
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('W211 · 단계를 읽는 동안과 읽은 뒤에 에셋 줄의 자리가 같다', async () => {
+  const fixture = await lnFixture('줄 자리', onboarding)
+  try {
+    await fixture.settings()
+    await fixture.run(async (page, app) => {
+      await expect(row(page, '톨')).toContainText('디자인 확정')
+      const lists = await pauseIpc(app, STAGE_IPC.list, { all: true })
+      await page.reload()
+      await expect(rows(page)).toHaveCount(9)
+      await lists.wait()
+      await expect(row(page, '톨')).not.toContainText('디자인 확정')
+      const reading = (await row(page, '톨').boundingBox())!
+      await lists.resume()
+      await expect(row(page, '톨')).toContainText('디자인 확정')
+      await expect(row(page, '녹 병정')).toContainText('내 차례')
+      const read = (await row(page, '톨').boundingBox())!
+      // A line coming in was 18px a character above it, 53px in all, and moved the name from under a press.
+      expect(read.y).toBe(reading.y)
     })
   } finally {
     await fixture.dispose()
