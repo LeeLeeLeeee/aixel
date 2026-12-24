@@ -128,7 +128,8 @@ race('the initial stage list keeps a stage change received while reading', async
   await route.resume()
   await list.wait()
   const label = '목록 조회 중 바뀐 마무리 이름'
-  await event(app, STAGE_IPC.changed, { ...stage, def: { ...stage.def, label } })
+  // The app numbers a push when it sends it: later than the list being read.
+  await event(app, STAGE_IPC.changed, { ...stage, order: stage.order! + 100, def: { ...stage.def, label } })
   await afterReply(page)
   await list.resume()
   await expect(page.locator('.ws-tab-name').filter({ hasText: label })).toBeVisible({ timeout: 2500 })

@@ -1,4 +1,3 @@
-import { mergeReadChanges } from '../common/readChanges'
 import { skipCleanResult } from './skipClean'
 import { canvasWords, designNotice, generationMessage, withGenerationNotice } from './words'
 import type { CanvasBarProps } from '../workspace/CanvasBar'
@@ -260,25 +259,32 @@ function StagesScreen(props: StagesScreenProps): React.JSX.Element {
   const deferOpeningFrames = stageId === EFFECT_FRAMES_STAGE && !props.classic
 
   const latestRows = useRef(new Map<string, StageView>())
+  const onRelisted = useRef<(() => void)[]>([])
   const applied = useRef(0)
-  const replaceStage = useCallback((row: StageView) => {
-    latestRows.current.set(row.def.id, row)
-    setStages((list) => list.map((stage) => stage.def.id === row.def.id ? row : stage))
+  /** The later of `row` and what is on screen: a push sent before a reply can arrive after it (W211). */
+  const laterOf = useCallback((row: StageView): StageView => {
+    const now = latestRows.current.get(row.def.id)
+    const later = now && (now.order ?? 0) > (row.order ?? Infinity) ? now : row
+    latestRows.current.set(row.def.id, later)
+    return later
   }, [])
+  const replaceStage = useCallback((next: StageView) => {
+    const row = laterOf(next)
+    setStages((list) => list.map((stage) => stage.def.id === row.def.id ? row : stage))
+  }, [laterOf])
 
   useEffect(() => {
     let live = true
-    const before = new Map(latestRows.current)
     const ownChanges = applied.current
     const off = window.aixelStages.onStageChanged((stage) => {
       if (stage.assetId === assetId) replaceStage(stage)
     })
     void window.aixelStages.listStages({ root, assetId }).then((r) => {
       if (!live) return
+      for (const done of onRelisted.current.splice(0)) done()
       if (!r.ok) return setError(r.error)
-      const changes = new Map([...latestRows.current].filter(([id, row]) => before.get(id) !== row))
       setGraph(r.graph)
-      setStages(mergeReadChanges(r.stages, (row) => row.def.id, changes))
+      setStages(r.stages.map(laterOf))
       // An edit on this screen can also change other stages in the graph.
       if (applied.current !== ownChanges) setRelist((n) => n + 1)
     })
@@ -286,7 +292,7 @@ function StagesScreen(props: StagesScreenProps): React.JSX.Element {
       live = false
       off()
     }
-  }, [root, assetId, relist, replaceStage])
+  }, [root, assetId, relist, laterOf, replaceStage])
 
   // The tile workspace shows its loading message until this stage has opened.
   const [opened, setOpened] = useState<string | null>(null)
@@ -295,11 +301,10 @@ function StagesScreen(props: StagesScreenProps): React.JSX.Element {
     if (deferOpeningFrames) return
     let live = true
     setOpened(null)
-    const seen = latestRows.current.get(stageId)
     void window.aixelStages.openStage({ root, assetId, stageId }).then((r) => {
       if (!live) return
       setOpened(stageId)
-      if (r.stage && latestRows.current.get(stageId) === seen) replaceStage(r.stage)
+      if (r.stage) replaceStage(r.stage)
       if (!r.ok) setSaid({ stageId, text: r.error })
     })
     return () => { live = false }
@@ -354,7 +359,10 @@ function StagesScreen(props: StagesScreenProps): React.JSX.Element {
       key={`${assetId}/${stage.def.id}`}
       graph={graph}
       workspace={!props.classic}
-      onGraphChanged={() => setRelist((n) => n + 1)}
+      onGraphChanged={() => new Promise((done) => {
+        onRelisted.current.push(done)
+        setRelist((n) => n + 1)
+      })}
       stage={stage}
       stages={stages}
       labels={labels}
@@ -372,8 +380,8 @@ function StagesScreen(props: StagesScreenProps): React.JSX.Element {
 interface BodyProps extends StagesScreenProps {
   workspace?: boolean
   graph: StageGraph
-  /** Reads the stage list again (a direction set added 07). */
-  onGraphChanged: () => void
+  /** Reads the stage list again (a direction set added 07). Done once it is on screen. */
+  onGraphChanged: () => void | Promise<void>
   stage: StageView
   stages: StageView[]
   labels: Map<string, string>
@@ -2414,9 +2422,11 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         const reply = await window.aixelStages.setPropState({ root, assetId }, state, picture, seen)
         if (!reply.ok) return p.setMessage(reply.error)
         p.setMessage(null)
-        p.onGraphChanged()
+        const read = p.onGraphChanged()
         if (picture) showState(state)
         else if (stateCells.length === 1) p.onStage(PROP_FINISH_STAGE)
+        // Until then the next change would go out with the draft hash from before this one, and be refused (W211).
+        await read
       } finally {
         p.setBusy(false)
       }

@@ -10,6 +10,7 @@ import { createLibrary, libraryPaths, type Library } from '../../src/core/librar
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { blankImage, encodePng } from '../../src/core/png'
 import { openAsset } from '../../src/core/asset'
+import { STAGE_IPC } from '../../src/shared/stages'
 import { openNewAsset, pickIn } from './newAsset'
 import { StageStore } from '../../src/core/stage'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
@@ -309,8 +310,31 @@ test('W87 · 새 타일의 물 움직임을 확정하고 재열어 네 미리 �
     await expect(motionButton('후보 1 쓰기')).toBeEnabled({ timeout: 30_000 })
     await motionButton('후보 1 쓰기').click()
     await expect(card).toContainText('출처: Codex 요청')
+    // Electron can deliver a push after a reply sent later than it: hold the one of 「→」 until 「4컷」 has answered (W211).
+    await app.evaluate(({ webContents }, channel) => {
+      const [contents] = webContents.getAllWebContents()
+      const send = contents.send.bind(contents)
+      const held = globalThis as { releasePush?: () => boolean }
+      let push: unknown[] | undefined
+      contents.send = (to: string, ...args: unknown[]) => {
+        const [stage] = args as { def?: { id: string }; kindPanel?: { tileMotion?: { motion: { direction: string; cuts: number } } } }[]
+        const motion = stage?.kindPanel?.tileMotion?.motion
+        if (to === channel && motion?.direction === 'right' && motion.cuts === 8) push = args
+        else send(to, ...args)
+      }
+      held.releasePush = () => {
+        contents.send = send
+        if (push) send(channel, ...push)
+        return !!push
+      }
+    }, STAGE_IPC.changed)
     await motionButton('→').click()
+    await expect(motionButton('→')).toHaveAttribute('aria-pressed', 'true')
+    await page.waitForTimeout(1000)
     await motionButton('4컷').click()
+    await expect(card).toContainText('컷당 400ms')
+    expect(await app.evaluate(() => (globalThis as { releasePush?: () => boolean }).releasePush!())).toBe(true)
+    await page.waitForTimeout(100)
     const time = card.getByRole('textbox', { name: '한 바퀴 시간' })
     await time.fill('1200')
     await time.press('Enter')
