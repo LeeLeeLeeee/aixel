@@ -146,6 +146,7 @@ function observeAsset(sender: WebContents, target: AssetTarget, tileset = false)
           for (const receiver of senders) {
             if (receiver.isDestroyed()) continue
             for (const stage of stages) receiver.send(STAGE_IPC.changed, withRun(target.root, stage))
+            receiver.send(STAGE_IPC.listChanged, target)
           }
         }).catch((error: unknown) => console.warn('단계 상태를 갱신하지 못했습니다', error))
       }, 80)
@@ -221,11 +222,12 @@ async function reply<T extends object | void>(work: () => Promise<T>) {
   }
 }
 
-async function act(target: StageTarget, operation: () => Promise<StageView>, message: () => string | null = () => null, readBack = openStage): Promise<StageResult> {
+async function act(target: StageTarget, operation: () => Promise<StageView>, message: () => string | null = () => null, readBack = openStage, wrote = true): Promise<StageResult> {
   try {
     const stage = await operation()
-    // Discard watcher reads of the previous design selection, effect draft or finish values before the renderer uses this reply.
-    if (target.stageId === EFFECT_FRAMES_STAGE || target.stageId === DESIGN || stage.kindPanel?.finish) notifyStageChanged(target)
+    // Discard watcher reads from before this change: arriving after this reply, one put a stage just confirmed back to
+    // 확정 전 (W211). Opening a stage can also write its design selection, effect draft or finish values.
+    if (wrote || target.stageId === EFFECT_FRAMES_STAGE || target.stageId === DESIGN || stage.kindPanel?.finish) notifyStageChanged(target)
     return { ok: true, stage: withRun(target.root, stage), message: message() }
   } catch (error) {
     captureError(error)
@@ -323,7 +325,7 @@ export function registerStageIpc(): void {
     const stage = await openStageReadOnly(target)
     observeAsset(event.sender, target)
     return stage
-  }, undefined, openStageReadOnly))
+  }, undefined, openStageReadOnly, false))
   ipcMain.handle(CHARACTER_TASK_IPC.read, (event, target: AssetTarget) => taskResult(target, async () => {
     const asset = await stageAsset(target)
     if (asset.meta.kind === 'character' && asset.meta.method === 'pixel' &&
@@ -568,7 +570,7 @@ export function registerStageIpc(): void {
     const stage = await openStage(target)
     observeAsset(event.sender, target)
     return stage
-  }))
+  }, undefined, openStage, false))
   handleErrorIpc(STAGE_IPC.addDesignRender, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, version: Parameters<typeof addDesignRender>[1], pick: PictureSetPick) =>
     act(target, () => addDesignRender(target, version, pick, () => {
       if (runs?.active(target)) throw new Error('시안 요청 결과를 처리한 뒤 렌더를 추가해 주세요.')

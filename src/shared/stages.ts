@@ -706,6 +706,8 @@ export interface AixelStagesApi extends AixelCharacterTaskCommands {
   setCutDurations(target: StageTarget, durations: Record<string, number>, draftHash: string): Promise<StageResult>
   /** Called when a stage changed elsewhere (a run, the editor, the CLI). Returns an unsubscribe function. */
   onStageChanged(listener: (stage: StageView) => void): () => void
+  /** Called once after every stage of a changed asset was told of, for a screen that reads the asset again (W211). */
+  onStageListChanged(listener: (target: Omit<StageTarget, 'stageId'>) => void): () => void
   passRigLook(target: StageTarget, request: PassRigLookRequest): Promise<StageResult>
   /** W60l: which of 모형, 관절, 부위 「뒤 단계 이어서 다시 만들기」 would make again now. */
   rigChainBehind(target: { root: string; assetId: string }): Promise<RigChainStage[]>
@@ -815,7 +817,8 @@ export const STAGE_IPC = {
   setCheckSettings: 'stages:set-check-settings',
   libraryCheckDefaults: 'stages:library-check-defaults',
   setLibraryCheckDefaults: 'stages:set-library-check-defaults',
-  changed: 'stages:changed'
+  changed: 'stages:changed',
+  listChanged: 'stages:list-changed'
 } as const
 
 export interface PassRigLookRequest {

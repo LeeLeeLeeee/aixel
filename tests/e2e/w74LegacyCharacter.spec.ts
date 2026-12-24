@@ -14,6 +14,8 @@ import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, stageContext } from '../../
 import { body } from '../../src/core/stages/pictures'
 import { readMotion, recordMotionReview, settingsPath } from '../../src/core/stages/motions'
 import { EDITOR_IPC } from '../../src/shared/api'
+import { CHARACTER_TASK_IPC } from '../../src/shared/characterTasks'
+import { DESIGN_REDRAW_IPC } from '../../src/shared/stages'
 import { saveStageArtifacts, versionRef } from '../../src/core/stages/state'
 import { runTestRigStage, seedTouch } from '../fixtures/rigCharacter'
 import { pauseIpc } from './taskFixture'
@@ -585,6 +587,44 @@ test('K02 · 톨의 픽셀 결과를 받고 관절 결과를 버린 뒤 부위�
       await toTaskScreen(page, '픽셀 손질')
       await toTaskScreen(page, '자세 확인')
       await expect(page.getByRole('banner')).toContainText('톨')
+    })
+  } finally {
+    await f.dispose()
+  }
+})
+
+test('W211 · 톨의 파일이 한 번 바뀌면 단계 수만큼이 아니라 한 번만 다시 읽는다', async () => {
+  const f = await lnFixture('바뀜 한 번', onboarding)
+  try {
+    const meta = join((await openAsset(f.library, tolId)).dir, 'meta.json')
+    await f.run(async (page, app) => {
+      await button(page, '톨').click()
+      await toTaskScreen(page, '픽셀 손질')
+      await expect(button(page, '정리 후보')).toBeVisible()
+      // The candidates just worked out are the last change of opening it.
+      await page.waitForTimeout(1500)
+      await app.evaluate(({ ipcMain }, channels) => {
+        const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => unknown> })._invokeHandlers
+        const counts: Record<string, number> = {}
+        for (const channel of channels) {
+          const read = handlers.get(channel)!
+          counts[channel] = 0
+          handlers.set(channel, (...args) => { counts[channel]++; return read(...args) })
+        }
+        ipcMain.on('test:reads', (_event, tell: (counts: Record<string, number>) => void) => tell(counts))
+      }, [CHARACTER_TASK_IPC.read, DESIGN_REDRAW_IPC.read])
+      const reads = () => app.evaluate(({ ipcMain }) => {
+        let counts: Record<string, number> = {}
+        ipcMain.emit('test:reads', null, (now: Record<string, number>) => { counts = now })
+        return counts
+      })
+      await writeFile(meta, await readFile(meta))
+      await expect.poll(async () => (await reads())[DESIGN_REDRAW_IPC.read], { timeout: 8_000 }).toBeGreaterThan(0)
+      await page.waitForTimeout(1000)
+      // The map and the task screen each read the tasks; the asset line and the task each read the design state.
+      const { [CHARACTER_TASK_IPC.read]: tasks, [DESIGN_REDRAW_IPC.read]: designs } = await reads()
+      expect(tasks).toBeLessThanOrEqual(3)
+      expect(designs).toBeLessThanOrEqual(4)
     })
   } finally {
     await f.dispose()
