@@ -11,7 +11,7 @@ import { registerBuiltinMethods } from '../../src/core/methods'
 import { BASE_PICTURE } from '../../src/core/methods/pixel'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
-import { sendToGame } from '../../src/core/sendToGame'
+import { readExportPreview, sendToGame } from '../../src/core/sendToGame'
 import { StageStore } from '../../src/core/stage'
 import { createCharacter } from '../../src/core/stages'
 import { exportStageOf } from '../../src/core/stages/kinds'
@@ -255,6 +255,42 @@ async function withSendFixture<T>(name: string, seed: (fixture: Awaited<ReturnTy
     try { await check(app, data) } finally { await app.close() }
   } finally { await fixture.dispose() }
 }
+
+test('W203: 받는 게임 색으로 바꾸고 되돌린 뒤 새 판을 보낸다', async () => {
+  await withSendFixture('게임 팔레트 시험', async ({ library }) => {
+    const profile = join(libraryPaths.profiles(library.root), 'game-1.json')
+    await writeJsonAtomic(profile, profiles)
+    const { asset } = await createCharacter(library.root, { name: '톨', request: '작은 기사', gameId: 'game-1' })
+    const image = blankImage(32, 32)
+    setPixel(image, 16, 20, '#c0602e')
+    await seedTouch(asset, image, profiles.palette)
+    await seedPixel(asset)
+    await sendToGame(library, asset.meta.assetId, 1, { exportGameId: 'game-1' })
+    await writeJsonAtomic(profile, { ...profiles, version: 2, palette: ['#14121a'] })
+    const preview = await readExportPreview(library, asset.meta.assetId)
+    expect(preview.paletteIssues).toMatchObject([
+      { label: '기준 그림', color: '#c0602e', pixels: 1, canEdit: true }
+    ])
+  }, async app => {
+    const page = await app.firstWindow()
+    await page.getByRole('button', { name: '톨', exact: true }).click()
+    await openTaskSend(page)
+    const issue = page.getByRole('button', { name: '#c0602e · 기준 그림 · 컷 1개 · 1칸' })
+    await issue.click()
+    const fix = page.getByRole('dialog', { name: '게임 팔레트에 맞춰 색 고치기' })
+    await expect(fix.getByRole('button', { name: '컷 1', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect(fix.getByLabel('문제 컷').locator('svg path').first()).toBeVisible()
+    await fix.getByRole('button', { name: '고른 컷 1개 한 번에 바꾸기' }).click()
+    await fix.getByRole('button', { name: '↶ 되돌리기' }).click()
+    await expect(fix.getByText('1칸이 팔레트 밖 색입니다', { exact: false })).toBeVisible()
+    await fix.getByRole('button', { name: '↷ 다시 하기' }).click()
+    await fix.getByRole('button', { name: '새 판으로 확정' }).click()
+    await expect(fix).toHaveCount(0)
+    await expect(issue).toHaveCount(0)
+    await page.locator('.ws-next').filter({ hasText: /^보내기$/ }).click()
+    await expect(sentBundle(page)).toContainText('2번째 묶음')
+  })
+})
 
 async function seedSendPlan(fixture: Awaited<ReturnType<typeof prepareTaskFixture>>, state: 'new' | 'sent' | 'old',
   { gameId = null, initialPose, legacyShadow = false }: { gameId?: string | null; initialPose?: 't'; legacyShadow?: boolean } = {}) {

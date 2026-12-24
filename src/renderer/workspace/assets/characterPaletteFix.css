@@ -1,0 +1,60 @@
+.palette-fix {
+  width: min(58rem, 94vw);
+  max-height: 90vh;
+  overflow: auto;
+}
+.palette-fix > header,
+.palette-fix-cuts,
+.palette-fix-options,
+.palette-fix-compare {
+  display: flex;
+  gap: .5rem;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.palette-fix > header {
+  justify-content: space-between;
+}
+.palette-fix-body {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 1rem;
+}
+.palette-fix-picture {
+  position: relative;
+  display: grid;
+  width: 100%;
+  max-height: 48vh;
+  background: var(--surface, #161616);
+}
+.palette-fix-picture img,
+.palette-fix-picture svg {
+  grid-area: 1 / 1;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+.palette-fix-swatch {
+  display: inline-block;
+  width: .9em;
+  height: .9em;
+  border: 1px solid currentColor;
+  vertical-align: baseline;
+}
+.palette-fix-cuts > div {
+  display: grid;
+  margin-top: .5rem;
+}
+.palette-fix-compare {
+  flex-wrap: nowrap;
+}
+.palette-fix-compare figure {
+  flex: 1;
+  min-width: 0;
+  margin: .75rem 0;
+}
+.palette-fix [aria-pressed="true"] {
+  outline: 2px solid currentColor;
+}

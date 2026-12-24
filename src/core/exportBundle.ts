@@ -43,7 +43,7 @@ import { withStageLock } from './stageLock'
 import { refuseHeld } from './migrationHold'
 import { modelSendNoBase } from '../shared/motionPose'
 import { MANNEQUIN_STAGE } from '../shared/mannequin'
-import { EXPORT_MARKS_RECOVERY_FAILED, EXPORT_PLAN_CHANGED, STAND_MISSING, type ExpectedExportVersions, type ExportHistoryEntry, type ExportPreviewExclusion, type ExportPreviewRow } from '../shared/exportPreview'
+import { EXPORT_MARKS_RECOVERY_FAILED, EXPORT_PLAN_CHANGED, PALETTE_OUTSIDE, STAND_MISSING, type ExpectedExportVersions, type ExportHistoryEntry, type ExportPreviewExclusion, type ExportPreviewRow, type PaletteIssue } from '../shared/exportPreview'
 import type { KindExportFields } from '../shared/kinds'
 import type { TilesetExportFields } from '../shared/tileKinds'
 import type { BodySize } from '../shared/bodySize'
@@ -374,7 +374,7 @@ async function selectPixelBundle(asset: AssetHandle, version: VersionFile<unknow
       .map(([id, source]) => [id, source?.version ?? null])),
     settingsHash: hashJson({ ...(asset.meta.rigConfigurations && { rigConfiguration: rigConfigurationNumber(asset.meta), rigRevision: rigConfigurationRevision(asset.meta), omittedPriorMotions }), finish, held, motions: Object.fromEntries(motionSettings) })
   }
-  return { doc, rigDoc, baseId, tagged, directions, motions, expectedVersions, blockers, baseChange, held, omittedPriorMotions, standNote }
+  return { version, baseSource, doc, rigDoc, baseId, tagged, directions, motions, expectedVersions, blockers, baseChange, held, omittedPriorMotions, standNote }
 }
 
 export async function selectExportPreview(asset: AssetHandle, version: VersionFile<unknown>, target?: string | null) {
@@ -729,6 +729,48 @@ async function motionSheet(asset: AssetHandle, document: PixelDocument, ctx: Ren
   return imported ? sheet : finished(asset, document, sheet, document)
 }
 
+export interface PalettePictureSource {
+  stageId: string
+  version: number
+  doc: PixelDocument
+  frameIds: string[]
+  motion: boolean
+  imported?: MotionSettings['imported']
+}
+
+export function palettePictureSources(selection: Awaited<ReturnType<typeof selectPixelBundle>>): Map<string, PalettePictureSource> {
+  const { version, baseSource, doc, rigDoc, baseId, tagged, directions, motions } = selection
+  const sources = new Map<string, PalettePictureSource>()
+  const base = rigDoc ? version : baseSource
+  sources.set(BASE_PICTURE + '.png', { stageId: base.stageId, version: base.version, doc: rigDoc ?? doc, frameIds: [baseId], motion: false })
+  for (const { name, frames } of tagged) {
+    if (name !== BASE_PICTURE) sources.set(name + '.png', { stageId: baseSource.stageId, version: baseSource.version, doc,
+      frameIds: frames.map(({ id }) => id), motion: true })
+  }
+  if (directions?.document.directions) for (const [name, id] of Object.entries(directions.document.directions.drawn)) {
+    sources.set(`${BASE_PICTURE}-${name}.png`, { stageId: directions.stageId, version: directions.version,
+      doc: directions.document, frameIds: [id], motion: false })
+  }
+  for (const { settings, latest, exclusion } of motions) {
+    if (latest && !exclusion) sources.set(settings.request.name + '.png', {
+      stageId: latest.stageId, version: latest.version, doc: latest.document,
+      frameIds: latest.document.frames.map(({ id }) => id), motion: true, imported: settings.imported
+    })
+  }
+  return sources
+}
+
+export async function renderPaletteCut(asset: AssetHandle, source: PalettePictureSource, frameId: string): Promise<Rgba> {
+  const picture = await renderFrame(source.doc, { blobs: asset.blobs }, frameId,
+    source.motion ? PREVIEW_KINDS : BODY_KINDS, source.imported?.smooth)
+  if (source.motion) {
+    const cut = blankImage(source.doc.width, source.doc.height)
+    paste(cut, picture, 0, 0, undefined, source.imported?.smooth)
+    return source.imported ? cut : finished(asset, source.doc, cut)
+  }
+  return finished(asset, source.doc, picture)
+}
+
 async function renderPixelExport(asset: AssetHandle, selection: Awaited<ReturnType<typeof selectPixelBundle>>, ctx: RenderContext): Promise<MethodExport> {
   const { doc, baseId, rigDoc, directions, motions } = selection
   const out = await getMethod('pixel').exportFiles(doc, ctx, asset.meta)
@@ -750,7 +792,7 @@ async function renderPixelExport(asset: AssetHandle, selection: Awaited<ReturnTy
 }
 
 /** Preview and publish check the same finished sheets, including motions and direction pictures. */
-export async function checkGameTarget(asset: AssetHandle, selection: Awaited<ReturnType<typeof selectPixelBundle>>, gameId: string, rendered?: MethodExport): Promise<{ viewpointNote?: string; scaleNote?: string }> {
+export async function checkGameTarget(asset: AssetHandle, selection: Awaited<ReturnType<typeof selectPixelBundle>>, gameId: string, rendered?: MethodExport): Promise<{ viewpointNote?: string; scaleNote?: string; paletteIssues?: PaletteIssue[] }> {
   const profile = await readProfile(asset.lib, checkedGameId(gameId))
   if (profile.gameId !== gameId) throw new Error('받는 게임의 프로필 ID가 다릅니다.')
   selection.expectedVersions.targetProfile = { gameId, version: profile.version }
@@ -777,19 +819,39 @@ export async function checkGameTarget(asset: AssetHandle, selection: Awaited<Ret
   const out = rendered ?? await renderPixelExport(asset, selection, { blobs: asset.blobs })
   const palette = new Set(profile.palette?.map(color => color.toLowerCase().slice(0, 7)))
   const outside = new Set<string>()
+  const issues: PaletteIssue[] = []
+  const sources = profile.palette === null ? new Map<string, PalettePictureSource>() : palettePictureSources(selection)
   let box: ReturnType<typeof opaqueBox> = null
   for (const file of out.files) {
     if (!file.path.endsWith('.png')) continue
     const picture = decodePng(file.bytes)
     if (file.path === BASE_PICTURE + '.png') box = opaqueBox(picture)
     if (profile.palette === null) continue
+    const source = sources.get(file.path)
+    const width = source?.doc.width ?? picture.width
+    const counts = new Map<string, Map<number, number>>()
     for (let y = 0; y < picture.height; y++) for (let x = 0; x < picture.width; x++) {
       const color = pixelAt(picture, x, y)?.slice(0, 7)
-      if (color && !palette.has(color)) outside.add(color)
+      if (!color || palette.has(color)) continue
+      outside.add(color)
+      let cuts = counts.get(color)
+      if (!cuts) counts.set(color, cuts = new Map())
+      const number = Math.floor(x / width) + 1
+      cuts.set(number, (cuts.get(number) ?? 0) + 1)
+    }
+    const name = file.path.slice(0, -4)
+    const motion = selection.motions.find(({ settings }) => settings.request.name === name)?.settings
+    const dir = name.startsWith(BASE_PICTURE + '-') ? name.slice(BASE_PICTURE.length + 1) as Direction : null
+    const label = name === BASE_PICTURE ? '기준 그림' : dir && DIRECTION_WORDS[dir] ? '방향 그림 · ' + DIRECTION_WORDS[dir]
+      : motion?.of && motion.dir ? motion.of + ' · ' + DIRECTION_WORDS[motion.dir] : name
+    for (const [color, cuts] of counts) {
+      issues.push({ path: file.path, label, color, canEdit: !!source, pixels: [...cuts.values()].reduce((a, b) => a + b, 0),
+        cuts: [...cuts].sort(([a], [b]) => a - b).map(([number, pixels]) => ({ number, pixels })) })
     }
   }
-  if (outside.size) selection.blockers.push('받는 게임의 팔레트 밖 색 ' + outside.size + '개 (' + [...outside].slice(0, 4).join(', ') + '). 그림에서 이 색을 바꿔 주세요.')
-  if (!box || !profile.referenceHeight) return { viewpointNote }
+  if (outside.size) selection.blockers.push(PALETTE_OUTSIDE + ' ' + outside.size + '개 (' + [...outside].slice(0, 4).join(', ') + '). 그림에서 이 색을 바꿔 주세요.')
+  const notes = { viewpointNote, ...(issues.length && { paletteIssues: issues }) }
+  if (!box || !profile.referenceHeight) return notes
   const height = box.bottom - box.top + 1
   const measured = bodySize?.measure === 'length' ? Math.max(height, box.right - box.left + 1) : height
   const ratio = bodySize?.times ?? (out.rig.body === 'quadruped' ? 0.5 : 1)
@@ -802,7 +864,7 @@ export async function checkGameTarget(asset: AssetHandle, selection: Awaited<Ret
     : creationHeight ? profile.referenceHeight / creationHeight : profile.referenceHeight * ratio / measured
   const scaleNote = '처음 가져올 때 표시 배율 제안 ' + Number(scale.toFixed(4)) + '배' +
     (Number.isInteger(scale) ? '' : ' · 정수배가 아니어서 픽셀이 고르지 않게 보일 수 있습니다.')
-  return { viewpointNote, scaleNote }
+  return { ...notes, scaleNote }
 }
 
 /** First cut of the same finished picture that would be written to the bundle. */

@@ -1,7 +1,7 @@
 /** What the window can ask the main process for. Plain data only. */
 
 import type { EffectSetSummary } from './effectSets'
-import type { ExpectedExportVersions, ExportPreviewResult } from './exportPreview'
+import type { ExpectedExportVersions, ExportPreviewResult, PaletteFixAction, PaletteFixResult, PaletteFixTarget } from './exportPreview'
 import type { LayeredSendPreview } from './layered/types'
 import type { MigrationHold } from './migration'
 
@@ -178,6 +178,7 @@ export interface AixelExportApi {
   /** Sends the confirmed `version` the person saw; a newer one confirmed meanwhile, or one already sent, is refused. */
   sendToGame(target: { root: string; assetId: string }, version: number, gameId?: string | null, expectedVersions?: ExpectedExportVersions, allowOmittedPriorMotions?: boolean): Promise<SendResult>
   openWorkbench(target: { root: string; assetId: string; gameId?: string | null }, exportVersion: number): Promise<{ ok: true } | { ok: false; error: string }>
+  characterPaletteFix(target: PaletteFixTarget, action: PaletteFixAction): Promise<PaletteFixResult>
   inspectCharacterSend(target: { root: string; assetId: string; gameId?: string | null }): Promise<ExportPreviewResult>
   inspectLayeredProp(target: { root: string; assetId: string }, version: number, gameId: string | null): Promise<LayeredSendPreview>
   inspectEffects(root: string, entries: EffectSendEntry[], gameId: string | null): Promise<EffectSendRow[]>
@@ -194,6 +195,7 @@ export const EXPORT_IPC = {
   workbench: 'export:workbench',
   inspectLayeredProp: 'export:inspect-layered-prop',
   inspectCharacterSend: 'export:inspect-character-send',
+  characterPaletteFix: 'export:character-palette-fix',
   inspectEffects: 'export:inspect-effects',
   sendEffect: 'export:send-effect',
   sendEffectSet: 'export:send-effect-set',

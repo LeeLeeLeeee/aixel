@@ -1,6 +1,8 @@
 import type { Direction } from './rig'
 
 export const EXPORT_PLAN_CHANGED = '보내려던 사이 '
+export const PALETTE_OUTSIDE = '받는 게임의 팔레트 밖 색'
+
 /** B13: a character that started from a T pose and has no confirmed base-direction 대기 (서 있기) yet. */
 export const STAND_MISSING = '서 있기 그림 확정 전: T자로 시작한 캐릭터는 기준 방향 「서 있기」의 그림까지 확정해야 보낼 수 있습니다.'
 export const EXPORT_MARKS_RECOVERY_FAILED = '묶음은 보관함에 있지만 보낸 판 기록을 정리하지 못했습니다.'
@@ -70,6 +72,7 @@ export interface ExportPreview {
   expectedVersions: ExpectedExportVersions
   rows: ExportPreviewRow[]
   blockers: string[]
+  paletteIssues?: PaletteIssue[]
   olderSourceMotions: string[]
   omittedPriorMotions?: string[]
   lastExport: { exportVersion: number; at: string } | null
@@ -82,3 +85,41 @@ export interface ExportPreview {
 }
 
 export type ExportPreviewResult = { ok: true; preview: ExportPreview } | { ok: false; error: string }
+
+export interface PaletteIssue {
+  path: string
+  label: string
+  color: string
+  cuts: { number: number; pixels: number }[]
+  pixels: number
+  canEdit: boolean
+}
+
+export interface PaletteFixTarget {
+  root: string
+  assetId: string
+  gameId: string
+  path: string
+  color: string
+}
+
+export interface PaletteFixView {
+  revision: string
+  draftHash: string
+  width: number
+  height: number
+  palette: string[]
+  cuts: { number: number; picture: string; cells: number[]; after?: string }[]
+}
+
+export type PaletteFixAction =
+  | { kind: 'open' }
+  | { kind: 'preview' | 'apply'; revision: string; draftHash: string; cuts: number[]; replacement: string }
+  | { kind: 'undo' | 'redo'; revision: string; editId: string; draftHash: string }
+  | { kind: 'confirm'; revision: string; editId: string; draftHash: string; reason?: string }
+
+export type PaletteFixResult =
+  | { ok: true; view: PaletteFixView; editId?: string }
+  | { ok: true; version: number }
+  | { ok: true; reasonFor: string }
+  | { ok: false; error: string }

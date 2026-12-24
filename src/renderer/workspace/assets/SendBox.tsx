@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
-import { EXPORT_PLAN_CHANGED, type ExportPreview } from '../../../shared/exportPreview'
+import { EXPORT_PLAN_CHANGED, PALETTE_OUTSIDE, type ExportPreview } from '../../../shared/exportPreview'
 import { UNKNOWN_HAND_SIDE_NOTE } from '../../../shared/heldArm'
 import { DIRECTION_WORDS } from '../../../shared/rig'
 import { rememberSentGame, useSendGame } from '../../stage/useSendGameName'
+
+import { SendPaletteIssues } from './CharacterPaletteFix'
 
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error)
 const sentBlocker = /^\d+판은 이미 게임에 보냈습니다 \((\d+)번째 보냄\)\.$/
@@ -80,7 +82,9 @@ export function SendBox({ root, assetId, onClose, onSent, onDetails }: {
         )) : <span className={base ? 'wa-chip' : 'wa-chip wa-chip-off'}>{base ? directionHint : loading ? '읽는 중' : '보낼 그림 없음'}</span>}</dd>
       </dl>
       {sent !== null ? <p className="wa-bar-text" role="status">{sent}번째 묶음 · aixel 보관함 · {gameName} 「aixel에서 가져오기」</p>
-        : why && !loading ? <p className="wa-side-why" role="status">{why}</p> : null}
+        : why && !loading && !(preview?.paletteIssues?.length && why.startsWith(PALETTE_OUTSIDE)) ? <p className="wa-side-why" role="status">{why}</p> : null}
+      {preview && <SendPaletteIssues key={preview.expectedVersions.targetProfile?.gameId} root={root} assetId={assetId} preview={preview}
+        onConfirmed={() => void read()} />}
       {error && preview ? <p className="wa-side-why">{error}</p> : null}
       {rows.some(row => row.sideUnknown) && <p className="wa-side-why">{UNKNOWN_HAND_SIDE_NOTE}</p>}
       {omitted && <p className="wa-side-why">전에 보낸 동작 중 빠진 항목을 상세 화면에서 확인합니다.</p>}
