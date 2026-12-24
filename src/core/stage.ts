@@ -1,5 +1,6 @@
 import { CommitRefusedError, StaleStageDraftError } from './draftErrors'
 import type { KindPixelizationPin } from './stages/kindPixelization'
+import { UI_METHOD, UI_STAGE } from '../shared/ui'
 import type { UpstreamChange } from '../shared/stages'
 import type { ConfirmNote } from '../shared/assetInputs'
 import { randomUUID } from 'node:crypto'
@@ -119,6 +120,8 @@ export interface VersionFile<D> extends Partial<ModelDraftVersion> {
   pictureIssueOverride?: { accepted: true; count: number }
   outputChange?: UpstreamChange['outputChange']
   runId?: string
+  humanEdited?: boolean
+  aiUsed?: false
   /** M19: setting keys turned off on this stage when it was confirmed. Absent when none (and on older versions). */
   checksOff?: string[]
   /** W75recut2 리뷰 2: a 자세 확인 parts version's cut rule (PoseDraftInputs.cut), so a restored version keeps it. */
@@ -552,6 +555,8 @@ export class StageStore<D = unknown> {
       ...(typeof raw.candidateCount === 'number' ? { candidateCount: raw.candidateCount } : {}),
       ...(raw.outputChange === 'same-settings-rerender' && { outputChange: raw.outputChange }),
       ...(typeof raw.runId === 'string' ? { runId: raw.runId } : {}),
+      ...(typeof raw.humanEdited === 'boolean' && { humanEdited: raw.humanEdited }),
+      ...(raw.aiUsed === false && { aiUsed: false }),
       ...(Array.isArray(raw.checksOff) && raw.checksOff.length ? { checksOff: raw.checksOff.filter((key): key is string => typeof key === 'string') } : {}),
       ...(typeof raw.partCut === 'number' ? { partCut: raw.partCut } : {}),
       ...(typeof raw.baseline === 'string' && { baseline: raw.baseline }),
@@ -629,6 +634,16 @@ export class StageStore<D = unknown> {
     const n = (last ?? 0) + 1
     const pose = this.stageId === '06-parts' ? draft.origin?.pose : undefined
     const baseline = pose?.baseline ?? draft.origin?.directionBaseline
+    let humanEdited = false
+    // A new UI draft with no origin starts with the app’s own drawings. Anything we cannot trace leaves usage unknown.
+    let builtInUi = this.method.id === UI_METHOD && this.stageId === UI_STAGE && draft.createdBy === 'human' &&
+      draft.origin === undefined && !pinnedInputs.length
+    for (const id of draft.history.done) {
+      const edit = await this.readEdit(id).catch(() => null)
+      if (!edit || edit.author !== 'human') builtInUi = false
+      if (edit?.author === 'human' && !buildsCuts(edit) && edit.beforeHash !== edit.afterHash && edit.changes.length) humanEdited = true
+      if (humanEdited && !builtInUi) break
+    }
     return {
       schemaVersion: 1,
       method: this.method.id,
@@ -647,6 +662,8 @@ export class StageStore<D = unknown> {
       ...(pictureIssueOverride && { pictureIssueOverride }),
       ...(outputChange && { outputChange }),
       ...(draft.origin?.runId ? { runId: draft.origin.runId } : {}),
+      ...(humanEdited || builtInUi ? { humanEdited } : {}),
+      ...(builtInUi && { aiUsed: false as const }),
       ...(checksOff?.length ? { checksOff: [...checksOff] } : {}),
       ...(partCut === undefined ? {} : { partCut }),
       ...(baseline && { baseline }),

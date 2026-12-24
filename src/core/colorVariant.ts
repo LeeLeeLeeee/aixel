@@ -179,10 +179,12 @@ async function copyConfirmed(source: AssetHandle, variant: AssetHandle, input: V
     const value = JSON.parse(await readFile(join(from, file), 'utf8'))
     await writeJsonAtomic(join(to, file), remapReferences(value, source, variant, versions))
   }
-  for (const [id, rows] of versions) for (const confirmed of rows.values()) {
+  const recoloredAt = new Date().toISOString()
+  for (const [id, rows] of versions) for (const [number, confirmed] of rows) {
     const { document, ...fields } = confirmed
     await writeJsonAtomic(join(destination, id, 'versions', `v${confirmed.version}.json`), {
-      ...asRecord(remapReferences(fields, source, variant, versions), '색 변형 확정판'), document
+      ...asRecord(remapReferences(fields, source, variant, versions), '색 변형 확정판'), document,
+      variantSource: { configuration: rigConfigurationNumber(source.meta), version: number, recoloredAt }
     })
   }
 

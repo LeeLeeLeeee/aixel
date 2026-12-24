@@ -1,3 +1,4 @@
+import { AiAssetRecordPanel } from './AiAssetRecordPanel'
 import { useContext, useEffect, useMemo, useReducer, useState } from 'react'
 import { MATERIAL_FINISH_STAGE } from '../../shared/tileKinds'
 import { ColorVariantDialog } from './ColorVariantDialog'
@@ -411,7 +412,7 @@ export function Library({ hidden, result, onResult, onOpen, onMoved, onOpenDesig
         </div> : null}
         {library ? <LibraryTabs tab={tab} count={rows.length} panel="lib-tab-panel"
           onTab={(id) => { if (id !== tab) setSketchBackTab(null); setTab(id) }} /> : null}
-        {library ? <div hidden={tab === 'assets'} id={tab === 'assets' ? undefined : 'lib-tab-panel'} role="tabpanel" aria-labelledby={`lib-tab-${tab}`} className="lib-tab-panel">
+        {library ? <div hidden={tab === 'assets'} id={tab === 'assets' ? undefined : 'lib-tab-panel'} role="tabpanel" aria-labelledby={`lib-tab-${tab}`} className={tab === 'ai-record' ? 'lib-tab-panel ai-record-tab' : 'lib-tab-panel'}>
           {tab === 'export' ? <ExportCard key={JSON.stringify([library.root, library.libraryId])} library={library} views={views} exportStages={exportStages}
             read={read} onSets={() => {
               setSearch('')
@@ -419,6 +420,7 @@ export function Library({ hidden, result, onResult, onOpen, onMoved, onOpenDesig
               setFilter('all')
               setTab('assets')
             }} onSent={() => window.aixel.currentLibrary().then(onResult)} /> : null}
+          {tab === 'ai-record' ? <AiAssetRecordPanel key={library.root} root={library.root} /> : null}
           {tab === 'palettes' ? <PaletteCard key={library.root} root={library.root} assets={paletteSources} onOpen={onOpenPalette} onChanged={() => setPaletteRev((n) => n + 1)} /> : null}
           {tab === 'styles' ? <StyleLibrary key={`${library.root}:${styleRev}`} root={library.root}
             onOpenStyle={(styleId, showUsage) => setStyleEditor({ target: { styleId }, showUsage })}
