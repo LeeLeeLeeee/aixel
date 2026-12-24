@@ -730,6 +730,17 @@ function AssetTable({ rows, onOpen, justMade, remake, onRemake, onColorVariant }
                 <button type="button" className="name name-link" disabled={row.problem !== null} onClick={() => onOpen(target)}>
                   {row.name}
                 </button>
+                {row.colorVariant && <span className="variant-task">
+                  <button type="button" className="btn btn-sm" aria-label={row.name + ' 할 일'} aria-expanded={taskAsset === row.assetId}
+                    onClick={() => setTaskAsset(taskAsset === row.assetId ? null : row.assetId)}>⋯</button>
+                  {taskAsset === row.assetId && <span className="variant-task-items">
+                    <button className="btn" type="button" disabled={row.colorVariant === 'unconfirmed'} onClick={() => {
+                      setTaskAsset(null)
+                      onColorVariant(row.assetId)
+                    }}>{row.colorVariant === 'remake' ? '색 변형 다시 만들기' : '색 변형 만들기'}</button>
+                    {row.colorVariant === 'unconfirmed' && <small>확정 그림이 필요합니다.</small>}
+                  </span>}
+                </span>}
                 {design && <div className="dim">
                   {design.label} · <time dateTime={design.at}>{DESIGN_DATE.format(new Date(design.at))}</time>
                 </div>}
@@ -742,17 +753,6 @@ function AssetTable({ rows, onOpen, justMade, remake, onRemake, onColorVariant }
                   {row.palette ? <> <span className="chip chip-changed" title={row.palette}>팔레트 확인</span></> : null}
                   {justMade.includes(row.assetId) ? ' · 방금 만듦' : ''}
                 </div>
-                {row.colorVariant && <span className="variant-task">
-                  <button type="button" className="btn btn-sm" aria-label={row.name + ' 할 일'} aria-expanded={taskAsset === row.assetId}
-                    onClick={() => setTaskAsset(taskAsset === row.assetId ? null : row.assetId)}>⋯</button>
-                  {taskAsset === row.assetId && <span className="variant-task-items">
-                    <button className="btn" type="button" disabled={row.colorVariant === 'unconfirmed'} onClick={() => {
-                      setTaskAsset(null)
-                      onColorVariant(row.assetId)
-                    }}>{row.colorVariant === 'remake' ? '색 변형 다시 만들기' : '색 변형 만들기'}</button>
-                    {row.colorVariant === 'unconfirmed' && <small>확정 그림이 필요합니다.</small>}
-                  </span>}
-                </span>}
                 {row.colorVariantSource && <div className="dim">
                   {row.colorVariantSource.available ? <button className="name-link" type="button"
                     onClick={() => onOpen({ assetId: row.colorVariantSource!.assetId, stageId: null })}>{row.colorVariantSource.name}의 색 변형</button>

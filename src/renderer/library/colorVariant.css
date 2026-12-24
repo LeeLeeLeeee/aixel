@@ -30,7 +30,11 @@
 .variant-motion, .variant-cut { display: grid; justify-items: center; align-items: center; gap: 2px; padding: 4px 9px; font-size: 12px; }
 .variant-motion canvas { width: 48px; height: 42px; object-fit: contain; }
 .variant-cut canvas { width: 38px; height: 32px; object-fit: contain; }
-.variant-task { position: relative; display: inline-block; margin-left: 5px; }
+/* On the name's line without making the row taller. */
+.name-link:has(+ .variant-task) { display: inline-block; vertical-align: middle; }
+.variant-task { position: relative; display: inline-block; margin: -10px 0 -10px 8px; vertical-align: middle; }
+/* Its box reaches over the line below, so only the dots show at rest. */
+.variant-task > .btn:not(:hover, :focus-visible, [aria-expanded="true"]) { border-color: transparent; background: transparent; }
 .variant-task-items { position: absolute; left: 0; top: 100%; z-index: 3; display: grid; width: max-content; max-width: 220px; padding: 5px; background: #171717; border: 1px solid #404040; border-radius: 5px; }
 .variant-task-items small { padding: 4px; }
 .variant-group .btn { font-size: 12px; padding: 3px; cursor: pointer; }
