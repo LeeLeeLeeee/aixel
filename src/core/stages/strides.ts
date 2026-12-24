@@ -7,6 +7,7 @@ import { basename, join } from 'node:path'
 import { bodyPlanFor } from '../../shared/bodyPlan'
 import { isGameMotionName } from '../../shared/gameMotionNames'
 import type { JsonValue } from '../../shared/json'
+import { DIRECTION_AZIMUTH, MANNEQUIN_STAGE } from '../../shared/mannequin'
 import type { AiMotionPlan } from '../../shared/motionPlan'
 import { poseStrides, walkWay } from '../../shared/poseStride'
 import type { MotionStrides } from '../../shared/motions'
@@ -16,6 +17,7 @@ import type { AssetHandle } from '../asset'
 import { exists, readJson } from '../fsx'
 import { hashJson } from '../hash'
 import type { PixelDocument } from '../methods/pixel/document'
+import { mannequinLayer } from '../methods/pixel/mannequin'
 import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
 import { documentHash, StageStore } from '../stage'
 import { findMotions, motionContext, readMotion, settingsPath, type MotionSettings } from './motions'
@@ -37,6 +39,8 @@ export interface MeasuredStrides {
   source: StrideSource
   /** Per cut, the standing feet found in the picture. */
   feet: Record<string, Sole>[]
+  /** Per cut, whether the poses have both feet off the ground. */
+  air: boolean[]
   /** Per cut, the distance read from its own feet; null: taken from the other cuts. */
   steps: (number | null)[]
   /** 0: seen from the front or the back. */
@@ -63,8 +67,9 @@ export async function measureStrides(asset: AssetHandle, stage: StageStore<Pixel
   if (!model || !cuts.length || cuts.some((cut) => !cut)) return null
 
   const forward = walkWay(pose.fit)
+  const air = cuts.map(({ support }) => !support.length)
   const even = (cycle: number, source: StrideSource): MeasuredStrides =>
-    ({ strides: evenStrides(cycle, cuts.length), source, feet: cuts.map(() => ({})), steps: cuts.map(() => null), forward, floor: pose.floor })
+    ({ strides: evenStrides(cycle, cuts.length), source, feet: cuts.map(() => ({})), air, steps: cuts.map(() => null), forward, floor: pose.floor })
   const modelCycle = model[0] * cuts.length
   if (!forward) {
     const side = await sideCycle(asset, settings)
@@ -79,7 +84,7 @@ export async function measureStrides(asset: AssetHandle, stage: StageStore<Pixel
   const strides = filledStrides(steps)
   if (!strides) return even(modelCycle, 'model')
   const share = strideCycle(strides) / modelCycle
-  return share < SHORTEST || share > LONGEST ? even(modelCycle, 'model') : { strides, source: 'picture', feet, steps, forward, floor: pose.floor }
+  return share < SHORTEST || share > LONGEST ? even(modelCycle, 'model') : { strides, source: 'picture', feet, air, steps, forward, floor: pose.floor }
 }
 
 /** One turn of the same motion seen from the side, so every direction steps as fast; null when none is confirmed. */
@@ -115,9 +120,17 @@ export async function strideView(asset: AssetHandle, stage: StageStore<PixelDocu
     documentHash: documentHash(document), frameIds: document.frames.map(({ id }) => id),
     strides: own ?? measured?.strides ?? null, own: !!own, source: measured?.source ?? null,
     ...(earlier?.every((value) => value !== undefined) && { earlier }),
-    feet: measured?.feet ?? Array.from({ length: count }, () => ({})), steps: measured?.steps ?? Array.from({ length: count }, () => null),
-    floor: measured?.floor ?? await lowestRow(asset, document), forward: measured?.forward ?? 1
+    feet: measured?.feet ?? Array.from({ length: count }, () => ({})), air: measured?.air ?? Array.from({ length: count }, () => false), steps: measured?.steps ?? Array.from({ length: count }, () => null),
+    floor: measured?.floor ?? await lowestRow(asset, document), forward: measured?.forward ?? await wayWithoutPose(asset, settings)
   }
+}
+
+/** Which way a walk goes whose poses are not known: its direction's, else the way the 모형 faces. */
+async function wayWithoutPose(asset: AssetHandle, { dir }: MotionSettings): Promise<1 | -1 | 0> {
+  if (dir) return walkWay({ view: { azimuth: DIRECTION_AZIMUTH[dir], elevation: 0 } })
+  const model = await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).latestVersion()
+  const fit = model && mannequinLayer(model.document)?.layer.mannequin
+  return fit ? walkWay(fit) : 1
 }
 
 /** Without a 모형, the feet are taken to stand on the lowest painted row. */

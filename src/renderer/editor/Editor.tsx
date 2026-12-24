@@ -1915,6 +1915,8 @@ export function Editor({
     else selectCut(frameId)
   }
   const zoomTo = (z: number): void => setManualZoom(Math.max(1, Math.min(48, z)))
+  const strideShow: WorkspaceCommand[] = stride ? [{ id: 'stride', label: '바닥 눈금', on: stride.on,
+    disabledWhy: comparing ? '비교 끄기 먼저' : null, run: () => { setManualZoom(null); stride.toggle() } }] : []
   const viewMenu: WorkspaceCommand[] = [
     ...(character?.legacyRig && (partStage || character.legacyJointsOnly) && onOpenStage ? [{
       id: 'stage', label: mapped ? '부위 검사와 확정' : '단계 화면',
@@ -1923,6 +1925,7 @@ export function Editor({
     ...([['plain', '그대로'], ['shape', '실루엣'], ['grey', '흑백']] as const).map(([id, label]) => ({ id: `look-${id}`, label, on: look === id, run: () => setLook(id) })),
     { id: 'flip', label: '좌우 뒤집어 보기', on: flip, run: () => setFlip(!flip) },
     { id: 'grid', label: '격자', on: grid, run: () => setGrid(!grid) },
+    ...(!mapped ? strideShow : []),
     ...(!mapped ? [{ id: 'preview-1x', label: '1배 미리 보기', on: wsPreview, run: () => setWsPreview(!wsPreview) }] : []),
     ...(partStage ? [{ id: 'part-turn', label: '±15° 돌려 보기', on: partPopup === 'turn',
       disabledWhy: !part ? '부위 고르기 먼저' : rig.turnWhy, run: () => togglePartPopup('turn') }] : []),
@@ -2083,8 +2086,7 @@ export function Editor({
       run: () => setRange(rangeMode === 'all' ? 'none' : 'all') }] : []),
     ...(rigLayers ? [{ id: 'hidden', label: POSE_VIEW_NAMES.hidden, on: hiddenView,
       disabledWhy: hiddenWhy ?? null, run: () => setShowHidden(!showHidden) }] : []),
-    ...(stride ? [{ id: 'stride', label: '바닥 눈금', on: stride.on,
-      disabledWhy: comparing ? '비교 끄기 먼저' : null, run: () => { setManualZoom(null); stride.toggle() } }] : [])
+    ...strideShow
   ]
   const viewVersion = (version: number | null): void => {
     selectComparison(null)

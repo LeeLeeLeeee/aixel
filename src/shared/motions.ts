@@ -102,6 +102,8 @@ export interface MotionStrides {
   source: 'picture' | 'model' | 'side' | null
   /** Per cut, the standing feet in the picture's cells (both ends included). */
   feet: Record<string, { left: number; right: number }>[]
+  /** Per cut, whether both feet are off the ground in the poses; without `feet` and not in the air, none was found. */
+  air: boolean[]
   /** Per cut, how far its feet go back until the next one; null: no foot stands in both. */
   steps: (number | null)[]
   /** The row the feet stand on. */
