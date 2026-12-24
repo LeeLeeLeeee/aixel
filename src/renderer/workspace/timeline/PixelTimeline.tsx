@@ -84,7 +84,9 @@ export function PixelTimeline({ view, activeId, checked, aiCuts, blockedCuts, ac
         if (!view.layers.some(({ id }) => id === action.rowId)) return onOtherRowVisible?.(action.rowId, action.visible)
         return act({ type: 'setLayerVisible', layerId: action.rowId, visible: action.visible })
       case 'checkCut': return onChecked(view.frames.map(({ id }) => id).filter((id) => id === action.cutId ? action.checked : checked.includes(id)))
-      case 'setCutDuration': return act({ type: 'setDuration', frameId: action.cutId, ms: action.durationMs, expectedHash: action.expectedHash })
+      case 'setCutDuration':
+        return act({ type: 'setDuration', frameId: action.cutId, ms: action.durationMs, expectedHash: action.expectedHash,
+          afterOwnEdit: action.typed })
       case 'setInterval': return
     }
   }

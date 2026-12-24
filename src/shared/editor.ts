@@ -262,7 +262,7 @@ export type EditorAction =
   | { type: 'deleteFrame'; frameId: string }
   | { type: 'moveFrame'; frameId: string; toIndex: number }
   | { type: 'translateFrame'; frameId: string; dx: number; dy: number; expectedHash: string }
-  | { type: 'setDuration'; frameId: string; ms: number; expectedHash?: string }
+  | { type: 'setDuration'; frameId: string; ms: number; expectedHash?: string; afterOwnEdit?: true }
   | { type: 'restoreFrame'; frameId: string }
   | { type: 'addTag'; name: string; from: string; to: string; repeat: number }
   | { type: 'editTag'; name: string; next: { name: string; from: string; to: string; repeat: number } }

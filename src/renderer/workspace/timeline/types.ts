@@ -69,7 +69,7 @@ export type TimelineCommand =
   | { type: 'selectCell'; rowId: string; cutId: string }
   | { type: 'checkCut'; cutId: string; checked: boolean }
   | { type: 'setRowVisible'; rowId: string; visible: boolean }
-  | { type: 'setCutDuration'; cutId: string; durationMs: number; expectedHash: string }
+  | { type: 'setCutDuration'; cutId: string; durationMs: number; expectedHash: string; typed?: true }
   | ({ type: 'setInterval'; rowId: string; intervalId: string; expectedHash: string } & TimelineIntervalTime)
 
 export type TimelineSpeed = 0.25 | 0.5 | 1 | 2
