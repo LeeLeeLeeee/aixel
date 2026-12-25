@@ -1,0 +1,73 @@
+.trail-stage, .trail-room { position: absolute; inset: 0; }
+.trail-room { display: grid; place-items: center; overflow: hidden; background: var(--ws-canvas-background); }
+.trail-picture { position: relative; flex: none; }
+.trail-picture img { display: block; image-rendering: pixelated; user-select: none; }
+.trail-picture > img { position: absolute; max-width: none; }
+.trail-way { position: absolute; left: 0; right: 0; bottom: 12px; margin: 0; color: #a3a3a3; text-align: center; pointer-events: none; }
+
+.trail-box { position: absolute; box-shadow: 0 0 0 2px var(--part); }
+.trail-box[data-part='head'] { --part: #4ade80; }
+.trail-box[data-part='body'] { --part: #fb923c; }
+.trail-box[data-part='tail'] { --part: #60a5fa; }
+.trail-box-move { position: absolute; inset: 0; padding: 0; border: 0; background: transparent; cursor: move; touch-action: none; }
+.trail-box-move:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+.trail-corner {
+  position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; padding: 0;
+  border: 2px solid #000; border-radius: 3px; background: var(--part); cursor: crosshair; touch-action: none;
+}
+.trail-corner:focus-visible { outline: 2px solid #fff; }
+.trail-tag {
+  position: absolute; bottom: 100%; left: 50%; margin-bottom: 8px; padding: 2px 6px; transform: translateX(-50%);
+  border-radius: 4px; background: #000c; color: #fff; font-size: 12px; font-weight: 600; white-space: nowrap; pointer-events: none;
+}
+
+/* W221: the parts of 06 or 08. The press is found by the painted pixel, so the buttons take only the keyboard. */
+.trail-rig { cursor: pointer; }
+.trail-rig-part { position: absolute; padding: 0; border: 0; background: transparent; pointer-events: none; }
+.trail-rig-part img { position: absolute; max-width: none; }
+/* The mark and the name stay over the parts in front of it. */
+.trail-rig-part::after { content: ''; position: absolute; inset: 0; z-index: 1; }
+.trail-rig-part .trail-tag { z-index: 2; }
+.trail-rig-part[data-over]::after { outline: 2px dashed #fff; }
+.trail-rig-part[data-part], .trail-role[data-part] { --part: #4ade80; }
+.trail-rig-part[data-part='body'], .trail-role[data-part='body'] { --part: #fb923c; }
+.trail-rig-part[data-part='tail'], .trail-role[data-part='tail'] { --part: #60a5fa; }
+.trail-rig-part[data-part]::after { outline: 2px solid var(--part); }
+.trail-rig-part:focus-visible { outline: none; }
+.trail-rig-part:focus-visible::after { outline: 2px solid #fff; outline-offset: 3px; }
+.trail-role { box-shadow: inset 0 -3px var(--part); }
+
+.trail-part { position: absolute; padding: 0; border: 0; background: transparent; touch-action: none; }
+button.trail-part { cursor: grab; }
+button.trail-part:active { cursor: grabbing; }
+button.trail-part:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+/* The picture's middle line: a snake seen from straight above is the same on both sides of it. */
+.trail-level { position: absolute; left: 0; right: 0; top: 50%; border-top: 1px dashed #fff6; pointer-events: none; }
+.trail-dot, .trail-ring { position: absolute; padding: 0; border-radius: 50%; transform: translate(-50%, -50%); cursor: move; touch-action: none; }
+.trail-ring { width: 32px; height: 32px; border: 4px solid #fb923c; background: transparent; box-shadow: 0 0 0 1px #000, inset 0 0 0 1px #000; }
+.trail-ring[data-full='true'] { border-color: #4ade80; }
+.trail-dot { width: 16px; height: 16px; border: 2px solid #000; background: #4ade80; }
+.trail-dot:focus-visible, .trail-ring:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+.trail-move { position: absolute; inset: 0; width: 100%; height: 100%; }
+.trail-tail-end { cursor: grab; }
+.trail-play { position: absolute; left: 12px; bottom: 12px; background: #000c; }
+
+/* W222: a body on legs. */
+.trail-walk img { position: absolute; max-width: none; }
+.trail-hip { width: 20px; height: 20px; border-width: 3px; }
+.trail-foot { background: #60a5fa; }
+.trail-foot[data-short] { background: #f87171; }
+.trail-knee { position: absolute; width: 14px; height: 14px; padding: 0; border: 2px solid #000; border-radius: 2px; background: #fff; transform: translate(-50%, -50%) rotate(45deg); cursor: pointer; }
+.trail-knee .trail-tag { transform: rotate(-45deg) translate(-50%, -100%); transform-origin: 0 0; bottom: auto; top: 0; }
+.trail-knee:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.trail-reach { position: absolute; transform: translate(-50%, -50%); border: 1px dashed #fff9; border-radius: 50%; pointer-events: none; }
+.trail-stride { --part: #facc15; position: absolute; border-top: 3px solid var(--part); pointer-events: none; }
+.trail-stride .trail-corner { left: 100%; top: -1px; cursor: ew-resize; pointer-events: auto; }
+.trail-leg-parts { position: absolute; left: 16px; top: 16px; display: grid; gap: 20px; }
+.trail-leg-parts figure { margin: 0; padding: 12px; border-radius: 6px; background: #0006; }
+.trail-leg-parts figcaption { margin-bottom: 10px; color: #d4d4d4; font-size: 12px; font-weight: 600; }
+.trail-leg-parts .trail-picture { margin: auto; }
+.trail-walk-bar { position: absolute; right: 16px; bottom: 12px; display: flex; gap: 6px; }
+.trail-walk-bar button[aria-pressed='true'] { color: #ffaf65; border-color: #ca8a55; }
+.trail-lead { cursor: crosshair; touch-action: none; }

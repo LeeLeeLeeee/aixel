@@ -282,6 +282,14 @@ const exportApi: AixelExportApi = {
 
 contextBridge.exposeInMainWorld('aixelExport', exportApi)
 
+import { TRAIL_IPC, type AixelTrailApi } from '../shared/trail'
+
+const trailApi: AixelTrailApi = {
+  open: (target) => ipcRenderer.invoke(TRAIL_IPC.open, target),
+  act: (target, action) => ipcRenderer.invoke(TRAIL_IPC.act, target, action)
+}
+contextBridge.exposeInMainWorld('aixelTrail', trailApi)
+
 import { MOTIONS_IPC, type AixelMotionsApi } from '../shared/motions'
 import type { StageTarget } from '../shared/stages'
 

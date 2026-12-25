@@ -28,6 +28,7 @@ interface Props {
   assetId: string
   initial: PoseSession
   initialDetails: boolean
+  hasTrail: boolean
   pickAI: ReturnType<typeof useRunChoice>
   runs: RunView[]
   onPolish: (stageId: string, error: string) => void
@@ -38,7 +39,7 @@ interface Props {
 /** 자세 잡기 runs whose end is not told yet, by pose copy: the screen can be left and opened again meanwhile (W133). */
 const asking = new Map<string, { runId: string; hash: string }>()
 
-export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack, onDirection, onPolish, pickAI, runs }: Props) {
+export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrail, onBack, onDirection, onPolish, pickAI, runs }: Props) {
   const worker = { type: 'cli' as const, choice: pickAI.choice }
   const workerWhy = pickAI.why
   const [session, update] = useState(initial)
@@ -276,6 +277,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
   })
   const sendModel = () => {
     if (!targetGame || modelWhy) return
+    if (hasTrail && !window.confirm('모형을 보내면 이전에 보낸 묶음을 교체합니다. 모형에는 이동 방식의 부위가 빠지지만 게임에 이미 설치한 부위는 남습니다. 새 부위도 보내려면 모형을 가져온 뒤 「게임에 보내기」를 다시 눌러 주세요.\n\n모형을 보낼까요?')) return
     void run(async () => {
       const result = await window.aixelMotions.pose({ root, assetId }, { type: 'sendModel', id: view.id, hash: view.hash, gameId: targetGame })
       if (result.modelSentVersion === undefined) throw new Error('모형 묶음 번호를 읽을 수 없습니다.')

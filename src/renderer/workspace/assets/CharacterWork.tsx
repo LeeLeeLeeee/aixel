@@ -6,11 +6,11 @@ import { rigChainInfo, RigChainQuestion, useRigChain, useRigChainBehind } from '
 import type { CharacterTodo } from '../../../shared/characterTodos'
 import { CharacterStageContext } from './CharacterStage'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { characterGoal, characterSteps, nextAfterBasis, nextAfterDirections, standingMotion, standsInGame, usesCharacterMap } from '../../../shared/characterSteps'
+import { type CharacterStep, characterGoal, characterSteps, nextAfterBasis, nextAfterDirections, standingMotion, standsInGame, usesCharacterMap } from '../../../shared/characterSteps'
 import { designSourceKey } from '../../stage/tasks/DesignImprove'
 import { useDesignRedrawView } from '../../stage/tasks/DesignRedraw'
 import { taskStopped } from '../../stage/stageModel'
-import { generationMessage, isEnded, mapWords, runFailureWords, stageRun, withGenerationNotice } from '../../stage/words'
+import { generationMessage, isEnded, mapWords, runFailureWords, stageRun, stepWords, withGenerationNotice } from '../../stage/words'
 import type { CharacterTasksView } from '../../../shared/characterTasks'
 import { MANNEQUIN_STAGE } from '../../../shared/mannequin'
 import type { MotionList, MotionSummary, MotionView, PickInfo, PickReplan } from '../../../shared/motions'
@@ -37,6 +37,7 @@ import { arrangeChecks, blockCheck } from '../checkList'
 import type { CharacterNavigation, WorkspaceCheck, WorkspaceCommand, WorkspaceTask } from '../contract'
 import type { TimelineRow } from '../timeline/types'
 import { SendStep } from './SendStep'
+import { TrailStep } from './trail/TrailStep'
 import { SendBox } from './SendBox'
 import { usePoseWork } from './usePoseWork'
 import { reconnectingWords, RUN_END_WORDS, runEndWords } from '../runEndWords'
@@ -59,7 +60,7 @@ const JOINTS = '05-joints'
 const FIRST = ['걷기', '대기', '뛰기', '공격']
 
 /** Where the character's work screen is: the pose, a motion's cuts, or making a new motion over the pose. */
-export type CharacterPlace = { kind: 'stage'; stageId: string } | { kind: 'blocks' } | { kind: 'pose' } | { kind: 'joints' } | { kind: 'motion'; stageId: string; frameId?: string }
+export type CharacterPlace = { kind: 'stage'; stageId: string } | { kind: 'blocks' } | { kind: 'pose' } | { kind: 'joints' } | { kind: 'trail' } | { kind: 'motion'; stageId: string; frameId?: string }
   /** `resume`: the stopped (or going) press of that name goes on here; without it a source of that name is picked. */
   | { kind: 'new'; name: string; resume?: boolean; stageId?: string; standing?: boolean }
 
@@ -983,6 +984,15 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
       disabledWhy: canPlan ? null : '자세 확정 먼저' },
     { id: importCommand.id, label: importCommand.label, status: '', open: importCommand.run, disabledWhy: importCommand.disabledWhy }
   ]
+  // W219: only a character seen from straight above has it, so no other kind's steps change.
+  const openTrail = (): void => { setSendOpen(false); setPlace({ kind: 'trail' }) }
+  const trailStep: CharacterStep | null = tasks.trail ? {
+    id: 'trail', kind: 'trail', group: 'body', status: tasks.trail.version ? '끝' : tasks.trail.draft ? '지금' : '선택',
+    ...(tasks.trail.version && { version: tasks.trail.version })
+  } : null
+  const trailRows: WorkspaceTask[] = trailStep ? [{ id: 'trail', label: stepWords.trail[0],
+    status: trailStep.version ? `끝 · ${trailStep.version}판` : trailStep.status === '지금' ? '작업본' : '', current: place.kind === 'trail' && !sendOpen,
+    open: openTrail, disabledWhy: tasks.trail?.ready ? null : mapWords.touchFirst }] : []
   // W82 리뷰: with the send box open only 「보내기」 is the current tab, so a press on the place's own tab closes the box.
   const sendRows: WorkspaceTask[] = [{ id: 'send', label: '게임에 보내기', status: sendOpen ? '지금' : '', current: sendOpen, open: () => !mapped && place.kind === 'stage' ? onSendDetails(false) : setSendOpen(true) }]
 
@@ -1073,7 +1083,7 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
     joints: { ...tab('joints')!, ...(blocks && { current: blocks === 'joints' && !sendOpen }) },
     motion: { status: motions.some((m) => m.version) ? '끝' : motions.length ? '작업본' : '남음', current: motionCurrent,
       open: motionCurrent ? undefined : motionOpen?.open, disabledWhy: motionCurrent ? null : motionOpen?.disabledWhy ?? null }
-  }, [{ title: '동작', tasks: motionRows }])
+  }, [{ title: '동작', tasks: motionRows }, ...(trailRows.length ? [{ title: stepWords.trail[0], tasks: trailRows }] : [])])
   const navigation = (blocks?: BlocksStage): CharacterNavigation => {
     if (!mapped) return {
       tasks: legacyTabs(blocks),
@@ -1103,9 +1113,11 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
     }
     const active = sendOpen ? 'send' : directStage ? (isMotionStage(directStage) ? directStage : stageSteps[directStage] ?? 'directions')
       : blocks ?? (place.kind === 'new' ? 'new' : motionStage ?? place.kind)
-    const current = map.some((s) => s.id === active) ? active : 'new'
+    const afterBody = map.findLastIndex(({ group }) => group === 'body') + 1
+    const steps = trailStep ? map.toSpliced(afterBody, 0, trailStep) : map
+    const current = steps.some((s) => s.id === active) ? active : 'new'
     const actions = new Map<string, Pick<CharacterTabState, 'open' | 'disabledWhy'>>([
-      ...[...taskRows, ...motionRows, ...sendRows].map((row) => [row.id, row] as const),
+      ...[...taskRows, ...motionRows, ...trailRows, ...sendRows].map((row) => [row.id, row] as const),
       ...Object.entries(designTabs(tab('design'), root, assetId)),
       ['blocks', { open: () => { setSendOpen(false); setPlace({ kind: 'blocks' }) } }],
       ['directions', { open: () => { setSendOpen(false); openStage(DIRECTIONS_STAGE) }, disabledWhy: !tasks.graph.directionSet ? mapWords.absent : !directionReady ? directionInput === PARTS ? mapWords.bodyFirst : mapWords.touchFirst : null }],
@@ -1173,11 +1185,11 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
     }, goal: { value: goal, set: async (value) => {
       await window.aixelMotions.setGoal({ root, assetId }, value)
       await load()
-    } }, todo: { current, name, keyboardTarget, run, history: runs, running: waiting }, map: map.flatMap(s => s.id === 'new'
+    } }, todo: { current, name, keyboardTarget, run, history: runs, running: waiting }, map: steps.flatMap(s => s.id === 'new'
       ? [s, { ...s, id: importCommand.id, name: importCommand.label, lockedWhy: null }]
       : [s]).map((s) => {
       const action = actions.get(s.id)
-      const lock = action?.disabledWhy ? s.kind === 'new' && s.id !== importCommand.id ? mapWords.bodyFirst : s.group === 'body' ? standingBody ? mapWords.jointsFirst : mapWords.modelFirst : action.disabledWhy : null
+      const lock = action?.disabledWhy ? s.kind === 'trail' ? action.disabledWhy : s.kind === 'new' && s.id !== importCommand.id ? mapWords.bodyFirst : s.group === 'body' ? standingBody ? mapWords.jointsFirst : mapWords.modelFirst : action.disabledWhy : null
       // 손질은 픽셀 원본을 준비하는 화면도 맡는다. 준비 전에도 그곳에서 시작할 수 있다.
       const held = s.kind === 'touch' ? tasks.stages.find(({ def }) => def.id === '04-touch')?.heldWhy : s.lockedWhy
       const lockedWhy = s.id === current ? null : s.add ? mapWords.absent : lock ?? held ?? (action?.open ? null : mapWords.touchFirst)
@@ -1209,7 +1221,7 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
       <p className="note" role="alert">{current?.name} {mapWords.draftError} · {motionFailed.reason}</p>
     </CharacterStageFrame>
   }
-  if (poses) return <MotionPoseWork root={root} assetId={assetId} initial={poses.session} initialDetails={poses.details}
+  if (poses) return <MotionPoseWork root={root} assetId={assetId} initial={poses.session} initialDetails={poses.details} hasTrail={!!tasks.trail?.version}
     pickAI={runChoice} runs={runs}
     onPolish={(stageId, error) => { setPoses(null); openMotion(stageId); if (error) setNote(error, stageId); void load() }}
     onDirection={base => { setPoses(null); openStage(base ? PARTS : DIRECTIONS_STAGE) }}
@@ -1252,6 +1264,10 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
       onCanvas={() => setOnCanvas(waitingRun!.runId)} onTake={() => void take()} onDiscard={() => void discard()} />
   }
   if (place.kind === 'stage') return <CharacterStageContext.Provider value={navigation()}>{children}</CharacterStageContext.Provider>
+  if (place.kind === 'trail') {
+    return <TrailStep key={assetId} root={root} assetId={assetId} navigation={navigation()} onLibrary={onLibrary}
+      send={sendBox ? { side: sendBox, next: sendNext } : null} onSaved={() => { void load(); game.reload() }} onSend={() => setSendOpen(true)} />
+  }
   if (place.kind === 'blocks') {
     if (mapped && !tasks.stages.find(({ def }) => def.id === '04-touch')?.versions.length) {
       const next = { id: 'touch', label: '픽셀 손질로 돌아가기', run: () => openStage('04-touch') }

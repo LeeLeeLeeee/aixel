@@ -40,6 +40,8 @@ import { exportStageOf, readKindRequest, readTileRequest } from './stages/kinds'
 import { sentMotions } from './stages/motions'
 import { drawnVersion } from './stages/drawnCuts'
 import { getMethod } from './method'
+import { bundleTrail, trailSend } from './trail'
+import { TRAIL_KIND_WORDS, TRAIL_STAGE, trailFile } from '../shared/trail'
 import { DIRECTION_SETS, DIRECTION_WORDS, RIG_STAGES, type Direction } from '../shared/rig'
 import { EXPORT_PLAN_CHANGED, type ExportHistoryEntry, type ExportPreview, type ExportPreviewComparison, type ExportPreviewRow } from '../shared/exportPreview'
 import { StageStore, type VersionFile } from './stage'
@@ -165,6 +167,11 @@ export async function bundleExportedAs(stage: StageStore, version: number, newes
   const directions = await bundleDirections(stage.asset, await stage.readVersion(version))
   if (directions && pending?.motions?.[directions.stageId]?.version !== directions.version &&
       await exportedAs(new StageStore(stage.asset, directions.stageId), directions.version) !== sent) return null
+  const trail = meta.kind === 'character' ? await bundleTrail(stage.asset) : null
+  // The last bundle had the snake, or the legs, and this one goes without.
+  if (!trail && meta.kind === 'character' && Object.hasOwn((await readPublishedBundle(stage.asset, selected))?.exportJson.files ?? {}, trailFile('head'))) return null
+  if (trail && pending?.motions?.[TRAIL_STAGE]?.version !== trail.version &&
+      await exportedAs(new StageStore(stage.asset, TRAIL_STAGE), trail.version, selected) !== sent) return null
   return sent
 }
 
@@ -386,7 +393,9 @@ export async function readExportPreview(lib: Library, assetId: string, selected?
     ])
     const olderSourceMotions = rows.filter(({ kind, olderSource }) => kind === 'motion' && olderSource).map(({ name }) => name)
     const set = selection.directions?.document.directions
-    return { ...overview, rows, sideView, blockers, ...notes, expectedVersions, olderSourceMotions, omittedPriorMotions,
+    const trail = await trailSend(asset)
+    if (trail && selection.trailNotes.length) trail.notes = selection.trailNotes
+    return { ...overview, rows, sideView, ...(trail && { trail }), blockers, ...notes, expectedVersions, olderSourceMotions, omittedPriorMotions,
       ...(selection.standNote && { standNote: selection.standNote }),
       ...(set && { baseDirection: set.base, gameDirections: DIRECTION_SETS[set.set].allowed }) }
   }))
@@ -471,6 +480,13 @@ export async function lastSentParts(asset: AssetHandle, exportVersion: number): 
     const version = await sentIn(stage)
     if (version !== null) parts.push({ label, version })
     if (latest && (version === null || latest.version > version)) newer.push(label)
+  }
+  const trail = await bundleTrail(asset)
+  if (trail) {
+    const version = await sentIn(new StageStore(asset, TRAIL_STAGE))
+    const label = TRAIL_KIND_WORDS[trail.document.kind]
+    if (version !== null) parts.push({ label, version })
+    if (version !== trail.version) newer.push(label)
   }
   return { parts, newer }
 }

@@ -41,6 +41,8 @@ import { StageStore, type InputRef, type VersionFile } from './stage'
 import { body, changedCells } from './stages/pictures'
 import { withStageLock } from './stageLock'
 import { refuseHeld } from './migrationHold'
+import { bundleTrail, trailBundleFiles, trailSendIssues } from './trail'
+import { TRAIL_BUNDLE_VERSION, TRAIL_PARTS, TRAIL_STAGE, trailFile, trailPartName } from '../shared/trail'
 import { modelSendNoBase } from '../shared/motionPose'
 import { MANNEQUIN_STAGE } from '../shared/mannequin'
 import { EXPORT_MARKS_RECOVERY_FAILED, EXPORT_PLAN_CHANGED, PALETTE_OUTSIDE, STAND_MISSING, type ExpectedExportVersions, type ExportHistoryEntry, type ExportPreviewExclusion, type ExportPreviewRow, type PaletteIssue } from '../shared/exportPreview'
@@ -103,10 +105,10 @@ export async function directionsLink(asset: AssetHandle, source: VersionFile<unk
   }
 }
 
-/** `exports/<assetId>/export.json` (export bundle spec v1–v3). */
+/** `exports/<assetId>/export.json` (export bundle spec v1–v4). */
 export interface ExportJson extends KindExportFields {
   rigConfiguration?: number
-  version: 1 | 2 | 3
+  version: 1 | 2 | 3 | 4
   libraryId: string
   assetId: string
   exportVersion: number
@@ -216,7 +218,7 @@ async function readPending(stageDir: string): Promise<PendingExport | null> {
     exportVersion: asInt(raw.exportVersion, 'pending.json exportVersion', 1),
     documentHash: asString(raw.documentHash, 'pending.json documentHash'),
     ...(raw.motions !== undefined && { motions: Object.fromEntries(Object.entries(asRecord(raw.motions, 'pending.json motions')).map(([id, value]) => {
-      if (id !== DIRECTIONS_STAGE && id !== MANNEQUIN_STAGE && !/^motion-[0-9a-f-]{36}$/.test(id)) throw new Error('pending.json 동작 ID가 맞지 않습니다')
+      if (id !== DIRECTIONS_STAGE && id !== MANNEQUIN_STAGE && id !== TRAIL_STAGE && !/^motion-[0-9a-f-]{36}$/.test(id)) throw new Error('pending.json 동작 ID가 맞지 않습니다')
       const motion = asRecord(value, 'pending.json motion')
       return [id, { version: asInt(motion.version, 'pending.json motion version', 1), documentHash: asString(motion.documentHash, 'pending.json motion documentHash') }]
     })) })
@@ -279,8 +281,8 @@ function motionLayoutSettings({ request: { loop }, dir, of }: MotionSettings) {
 
 /** The pixel writer and the send screen pick their stages through the same read-only path. */
 async function selectPixelBundle(asset: AssetHandle, version: VersionFile<unknown>, baseSource: VersionFile<unknown>, {
-  requireStand = true, target
-}: { requireStand?: boolean; target?: string | null } = {}) {
+  requireStand = true, withTrail = true, target
+}: { requireStand?: boolean; withTrail?: boolean; target?: string | null } = {}) {
   const doc = parsePixelDocument(baseSource.document)
   const tagged = motionFrames(doc)
   const rigDoc = version.stageId === PARTS ? parsePixelDocument(version.document) : null
@@ -291,6 +293,8 @@ async function selectPixelBundle(asset: AssetHandle, version: VersionFile<unknow
   const motions: BundleMotion[] = []
   const stages: ExpectedExportVersions['stages'] = {}
   if (directions) stages[directions.stageId] = directions.version
+  const trail = withTrail ? await bundleTrail(asset) : null
+  if (trail) stages[TRAIL_STAGE] = trail.version
   const latestByStage = new Map<string, VersionFile<unknown> | null>([[version.stageId, version]])
   const latestOf = async (stageId: string) => {
     if (!latestByStage.has(stageId)) latestByStage.set(stageId, await new StageStore(asset, stageId).latestVersion())
@@ -313,6 +317,13 @@ async function selectPixelBundle(asset: AssetHandle, version: VersionFile<unknow
   }
   const baseChange = await olderInput(version)
   const blockers = stale ? [stale] : []
+  const trailNotes: string[] = []
+  if (trail) {
+    for (const issue of await trailSendIssues(asset, trail)) {
+      if (issue.block) blockers.push(issue.text)
+      else trailNotes.push(issue.text)
+    }
+  }
   const found = (await sentMotions(asset)).sort((a, b) => Number(!!a.settings.dir) - Number(!!b.settings.dir))
   for (const item of found) {
     const { stage, latest, settings } = item
@@ -374,7 +385,7 @@ async function selectPixelBundle(asset: AssetHandle, version: VersionFile<unknow
       .map(([id, source]) => [id, source?.version ?? null])),
     settingsHash: hashJson({ ...(asset.meta.rigConfigurations && { rigConfiguration: rigConfigurationNumber(asset.meta), rigRevision: rigConfigurationRevision(asset.meta), omittedPriorMotions }), finish, held, motions: Object.fromEntries(motionSettings) })
   }
-  return { version, baseSource, doc, rigDoc, baseId, tagged, directions, motions, expectedVersions, blockers, baseChange, held, omittedPriorMotions, standNote }
+  return { version, baseSource, doc, rigDoc, baseId, tagged, directions, trail, trailNotes, motions, expectedVersions, blockers, baseChange, held, omittedPriorMotions, standNote }
 }
 
 export async function selectExportPreview(asset: AssetHandle, version: VersionFile<unknown>, target?: string | null) {
@@ -772,7 +783,7 @@ export async function renderPaletteCut(asset: AssetHandle, source: PalettePictur
 }
 
 export async function renderPixelExport(asset: AssetHandle, selection: Awaited<ReturnType<typeof selectPixelBundle>>, ctx: RenderContext): Promise<MethodExport> {
-  const { doc, baseId, rigDoc, directions, motions } = selection
+  const { doc, baseId, rigDoc, directions, trail, motions } = selection
   const out = await getMethod('pixel').exportFiles(doc, ctx, asset.meta)
   const rigPicture = rigDoc ? await useRigPicture(asset, out, rigDoc) : null
   if (directions?.document.directions) {
@@ -787,6 +798,11 @@ export async function renderPixelExport(asset: AssetHandle, selection: Awaited<R
   for (const { settings, latest, exclusion } of motions) {
     if (!latest || exclusion) continue
     out.files.push({ path: `${settings.request.name}.png`, bytes: encodePng(await motionSheet(asset, latest.document, ctx, settings.imported)) })
+  }
+  if (trail) {
+    const made = await trailBundleFiles(asset, trail)
+    out.assetJson.trail = made.trail
+    out.files.push(...made.files)
   }
   return out
 }
@@ -842,7 +858,8 @@ export async function checkGameTarget(asset: AssetHandle, selection: Awaited<Ret
     const name = file.path.slice(0, -4)
     const motion = selection.motions.find(({ settings }) => settings.request.name === name)?.settings
     const dir = name.startsWith(BASE_PICTURE + '-') ? name.slice(BASE_PICTURE.length + 1) as Direction : null
-    const label = name === BASE_PICTURE ? '기준 그림' : dir && DIRECTION_WORDS[dir] ? '방향 그림 · ' + DIRECTION_WORDS[dir]
+    const part = selection.trail && TRAIL_PARTS.find((id) => trailFile(id) === file.path)
+    const label = name === BASE_PICTURE ? '기준 그림' : part ? trailPartName(selection.trail!.document.kind, part) : dir && DIRECTION_WORDS[dir] ? '방향 그림 · ' + DIRECTION_WORDS[dir]
       : motion?.of && motion.dir ? motion.of + ' · ' + DIRECTION_WORDS[motion.dir] : name
     for (const [color, cuts] of counts) {
       issues.push({ path: file.path, label, color, canEdit: !!source, pixels: [...cuts.values()].reduce((a, b) => a + b, 0),
@@ -928,7 +945,9 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
   })
   const pixelBundle = !kindOut && method.id === 'pixel'
   const target = !options?.migration ? await exportTargetId(asset, options?.exportGameId) : null
-  const selection = pixelBundle ? await selectPixelBundle(asset, version, baseSource, { requireStand: !options?.migration && !options?.modelPose, target }) : null
+  const selection = pixelBundle ? await selectPixelBundle(asset, version, baseSource, {
+    requireStand: !options?.migration && !options?.modelPose, withTrail: !options?.migration && !options?.modelPose, target
+  }) : null
   // Only a character is drawn for a height and viewpoint the receiving game has to match.
   const matched = asset.meta.kind === 'character'
   const checked = matched && target && selection && !selection.blockers.length ? await renderPixelExport(asset, selection, ctx) : null
@@ -958,6 +977,8 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
   const motions: ExportJson['motions'] = {}
   const motionVersions: NonNullable<PendingExport['motions']> = {}
   if (directions) motionVersions[DIRECTIONS_STAGE] = { version: directions.version, documentHash: directions.documentHash }
+  const trail = selection?.trail
+  if (trail) motionVersions[TRAIL_STAGE] = { version: trail.version, documentHash: trail.documentHash }
   if (kindOut && 'itemAnimation' in kindOut && kindOut.itemAnimation) {
     const { stageId, version, documentHash } = kindOut.itemAnimation
     motionVersions[stageId] = { version, documentHash }
@@ -1065,7 +1086,7 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
       if (sha256(await readFile(join(tmpDir, path))) !== hash) throw new Error(`다시 읽은 파일의 해시가 다릅니다: ${path}`)
     }
     const exportJson: ExportJson = {
-      version: options?.modelPose ? 3 : ('bundleVersion' in out ? out.bundleVersion : undefined) ?? (asset.meta.method === 'pixel' ? EXPORT_BUNDLE_VERSION : 1),
+      version: options?.modelPose ? 3 : trail ? TRAIL_BUNDLE_VERSION : ('bundleVersion' in out ? out.bundleVersion : undefined) ?? (asset.meta.method === 'pixel' ? EXPORT_BUNDLE_VERSION : 1),
       libraryId: lib.info.libraryId,
       assetId: asset.meta.assetId.toLowerCase(),
       exportVersion,

@@ -24,6 +24,7 @@ import { designHandoff } from './designConfirm'
 import { graphLock, readCandidates } from './state'
 import { PIXEL_HANDOFF_FILE } from './pixelHandoff'
 import { hasPendingPixelHandoff } from './taskCleanup'
+import { TRAIL_STAGE } from '../../shared/trail'
 
 import type { RunView } from '../../shared/runs'
 
@@ -143,7 +144,7 @@ async function seedConfiguration(asset: AssetHandle, destination: string, reuse:
     if (candidates.length) await writeJsonAtomic(join(assetPaths.stage(destination, DESIGN), 'candidates.json'), candidates)
     return
   }
-  for (const id of [DESIGN, PIXEL, CLEAN, TOUCH]) {
+  for (const id of [DESIGN, PIXEL, CLEAN, TOUCH, TRAIL_STAGE]) {
     const dir = assetPaths.stage(source, id)
     if (await exists(dir)) {
       const copied = assetPaths.stage(destination, id)

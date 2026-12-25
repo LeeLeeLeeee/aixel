@@ -15,6 +15,7 @@ import { blockerLabel, compareFacts, sendActionKind, sentBlocker, sourceLabel, t
 import { TaskCompareBar, TaskPicture, taskCompareLine, useTaskCompare, useTaskDiff } from '../../stage/tasks/TaskCompare'
 import type { CharacterNavigation, WorkspaceCommand } from '../contract'
 import { SendPaletteIssues } from './CharacterPaletteFix'
+import { TrailSend } from './trail/TrailSend'
 import './sendStep.css'
 
 const messageOf = (reason: unknown): string => reason instanceof Error ? reason.message : String(reason)
@@ -268,6 +269,7 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
             {item.reflectedFrom ? ` · ${item.reflectedFrom} 뒤집기` : ''}
           </button>)}</div>
         </section>}
+        {preview?.trail && <TrailSend root={root} assetId={assetId} trail={preview.trail} disabled={pending || !!ask} onChanged={() => { void reload(); onSaved() }} />}
         {!!mirrored.length && <section aria-label="뒤집어 쓰는 것">
           <h3>뒤집어 쓰는 것</h3>
           <ul>{mirrored.map(item => <li key={item.id}>

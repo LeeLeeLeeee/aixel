@@ -4,6 +4,7 @@ import { applyVariantColors, isVariantColor, rgbaColor, type ColorVariantAction,
 import { isPortrait } from '../shared/initialPose'
 import { ITEM_FINISH_STAGE, KIND_BUNDLE_FILES, PROP_FINISH_STAGE, PROP_STATES_STAGE, WEAPON_POSES } from '../shared/kinds'
 import { asRecord } from '../shared/json'
+import { TRAIL_PARTS, TRAIL_STAGE, trailFile, trailPartName } from '../shared/trail'
 import { configurationRoot, createAsset, openAsset, rigConfigurationFields, rigConfigurationNumber, withRigConfiguration, type AssetHandle } from './asset'
 import { colorVariantPath, readColorVariant, type ColorVariantRecord } from './colorVariantFiles'
 import { palettePictureSources, renderPixelExport, selectExportPreview } from './exportBundle'
@@ -20,6 +21,7 @@ import { pngUrl } from './stages/pictures'
 import { withMetaLock, withStageLock, withStageLocks } from './stageLock'
 import { withTaskGraphLock } from './stages/taskCommit'
 import { recolorVariantDocument, type KeptFrames } from './colorVariantArt'
+import { copyTrail } from './colorVariantTrail'
 
 export const supportsColorVariant = ({ meta }: AssetHandle) => meta.method === 'pixel' && !meta.migration && !isPortrait(meta.composition)
   && (meta.kind === 'character' || meta.kind === 'item' || meta.kind === 'prop')
@@ -65,8 +67,10 @@ async function readVariantSource(asset: AssetHandle, prior: ColorVariantRecord |
       frameWidth: doc.width, frameCount: doc.frames.length, durations: doc.frames.map(frame => frame.durationMs), loop: staged.settings.request.loop
     } : Object.hasOwn(motions, name) ? motions[name] : undefined
     const poses = path === KIND_BUNDLE_FILES.item.poses ? WEAPON_POSES.length : 1
+    const trail = selection?.trail
+    const part = trail && TRAIL_PARTS.find(id => trailFile(id) === path)
     return {
-      path, name: ({ '기준그림': '기준 그림', prop: '소품 그림', item: '아이템 그림', 'item.poses': '드는 자세' } as Record<string, string>)[name] ?? name,
+      path, name: part ? trailPartName(trail!.document.kind, part) : ({ '기준그림': '기준 그림', prop: '소품 그림', item: '아이템 그림', 'item.poses': '드는 자세' } as Record<string, string>)[name] ?? name,
       png: pngUrl(bytes), width: motion?.frameWidth ?? picture.width / poses, height: picture.height,
       durations: motion?.durations ?? Array<number>(motion?.frameCount ?? poses).fill(100),
       loop: motion?.loop ?? true
@@ -97,7 +101,8 @@ async function keptFrames(source: AssetHandle, input: VariantSource, kept: Color
   const pictures = selection && palettePictureSources(selection)
   const result = new Map<string, KeptFrames>()
   for (const [path, cells] of Object.entries(kept)) {
-    if (!cells.length) continue
+    // The parts of a snake or a leg have no stage picture: copyTrail keeps their cells.
+    if (!cells.length || (selection?.trail && TRAIL_PARTS.some(id => trailFile(id) === path))) continue
     const sheet = view.sheets.find(item => item.path === path)!
     const picked = pictures?.get(path)
     let stage = picked?.stageId ?? version.stageId
@@ -158,6 +163,7 @@ async function copyConfirmed(source: AssetHandle, variant: AssetHandle, input: V
 
   const versions: VersionMap = new Map()
   for (const stageId of Object.keys(input.sourceVersions)) {
+    if (stageId === TRAIL_STAGE) continue
     const src = new StageStore<PixelDocument>(source, stageId)
     const offset = current ? (await new StageStore(current, stageId).listVersions()).at(-1) ?? 0 : 0
     const rows = new Map<number, Confirmed>()
@@ -187,6 +193,7 @@ async function copyConfirmed(source: AssetHandle, variant: AssetHandle, input: V
       variantSource: { configuration: rigConfigurationNumber(source.meta), version: number, recoloredAt }
     })
   }
+  await copyTrail(source, variant, record, { current, recoloredAt, versionOf: (stageId, version) => versions.get(stageId)?.get(version)?.version })
 
   // Compare the normal output with the preview before making the new documents visible.
   const rebuilt = (await readVariantSource(variant, null)).files
@@ -231,7 +238,8 @@ async function remakeVariant(source: AssetHandle, picked: AssetHandle, input: Va
         const discontinued = new Set<string>()
         const stages = join(liveRoot, 'stages')
         for (const { name, isDir } of (await readdir(stages, { withFileTypes: true })).map(entry => ({ name: entry.name, isDir: entry.isDirectory() }))) {
-          if (!isDir) continue
+          // copyTrail adds to the variant's snake and replaces only its work; without one in the source it stays.
+          if (!isDir || name === TRAIL_STAGE) continue
           const stage = new StageStore(latest, name)
           if (await stage.hasDraft()) {
             const draft = await stage.readDraft()

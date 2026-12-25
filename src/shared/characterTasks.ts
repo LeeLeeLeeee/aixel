@@ -3,6 +3,7 @@ import type { ConfirmNote } from './assetInputs'
 import type { InitialPose } from './initialPose'
 import type { GuideProblem, PartGuides } from './partGuides'
 import type { CleanupOverrides, CleanupReview, OverlapCell, OverlapPick, RunChoice } from './runs'
+import type { TrailStatus } from './trail'
 import type { CheckReport, InputVersionRef, StageGraph, StageId, StageTarget, StageVersionRow, StageView } from './stages'
 
 export type CharacterGoal = 'stand' | 'move'
@@ -48,6 +49,8 @@ export interface CharacterTasksView {
   pose: PoseTaskView | null
   blocks?: 'accepted' | 'draft' | null
   pixelUpstream: PixelUpstream | null
+  /** W219: 이동 방식; null for a character not seen from straight above. */
+  trail?: TrailStatus | null
 }
 
 export interface PixelUpstream {

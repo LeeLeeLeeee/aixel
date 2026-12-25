@@ -184,7 +184,7 @@ function observeAsset(sender: WebContents, target: AssetTarget, tileset = false)
     }
     const watcher = watchFolder(key, '', (path) => {
       const scopedPath = path.replace(/^rig-configurations\/[1-9]\d*\//, '')
-      const stageChanged = /^stages\/[^/]+\/(draft\.json|next-input\.json|candidates\.json|\.pixel-cleanup\.json|versions\/v\d+\.json|exported\/v\d+\.json)$/.test(scopedPath)
+      const stageChanged = /^stages\/[^/]+\/(draft\.json|work\.json|next-input\.json|candidates\.json|\.pixel-cleanup\.json|versions\/v\d+\.json|exported\/v\d+\.json)$/.test(scopedPath)
       // meta.json too: a push read before a setting was saved (보낼 때 외곽선 after a send) must not be the last one.
       // W79 리뷰 3: design-redraw.json too, so a 다시 그리기 that ends while its screen was left reaches the screen opened again.
       if ((stageChanged && scopedPath.startsWith('stages/01-design/')) || scopedPath === 'design-redraw.json') referenceChanged()

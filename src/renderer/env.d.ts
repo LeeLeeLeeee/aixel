@@ -42,6 +42,7 @@ declare global {
     aixelStageSetup: AixelStageSetupApi
     aixelExport: AixelExportApi
     aixelMotions: AixelMotionsApi
+    aixelTrail: import('../shared/trail').AixelTrailApi
     aixelSequence: AixelSequenceApi
     aixelScene: AixelSceneApi
     aixelMannequin: AixelMannequinApi

@@ -186,6 +186,9 @@ void app.whenReady().then(registerErrorsIpc)
 import { registerExportIpc } from './exports'
 void app.whenReady().then(registerExportIpc)
 
+import { registerTrailIpc } from './trail'
+void app.whenReady().then(registerTrailIpc)
+
 import { registerMotionsIpc } from './motions'
 void app.whenReady().then(registerMotionsIpc)
 import { registerSequenceIpc } from './sequence'

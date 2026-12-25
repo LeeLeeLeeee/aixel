@@ -14,6 +14,7 @@ import type { StageGraph, StageTarget } from '../../shared/stages'
 import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, isDirectionParts, stageAsset, stageContextOf } from './character'
 import { characterTaskIds, startedAtTouch } from './characterTaskKinds'
 import { stageGraph } from './kinds'
+import { trailStatus } from '../trail'
 import { motionStageId } from './motions'
 import { changedCells, preview } from './pictures'
 import { readBlockProgress } from './blocks'
@@ -134,7 +135,7 @@ async function readCharacterTasksInLock(target: Omit<StageTarget, 'stageId'>, as
   const ids = await characterTaskIds(asset)
   // PNG imports can already have joints and parts even though they have no model-based pose task.
   if (!ids.length && !(asset.meta.kind === 'character' && asset.meta.method === 'pixel' && asset.meta.partRig && !asset.meta.mannequin)) {
-    return { graph: base, stages: [], tasks: [], pixel: null, pixelUpstream: null, pose: null }
+    return { graph: base, stages: [], tasks: [], pixel: null, pixelUpstream: null, pose: null, trail: await trailStatus(asset) }
   }
   const { graph, stages } = await listStagesFromAsset(target, asset, base, true)
   const touch = stages.find(({ def }) => def.id === TOUCH)
@@ -221,6 +222,7 @@ async function readCharacterTasksInLock(target: Omit<StageTarget, 'stageId'>, as
     ...(asset.meta.goal && { goal: asset.meta.goal }),
     ...(baseMotions.length > 0 && { baseMotions }),
     ...(asset.meta.initialPose && { initialPose: asset.meta.initialPose }),
+    trail: await trailStatus(asset),
     graph, stages, tasks, staleConfirmedStages, basisChange, blocks: pose ? await readBlockProgress(asset, pose.selectedTouch) : null, pixel: pixel?.pixel ?? null, pixelUpstream: pixel?.upstream ?? null,
     pose: pose ? { ...pose.view, partsPreview, hiddenParts, guideCounts: counts, guideJoints, guideLoss: count ? `울타리 ${count}개` : null } : null
   }

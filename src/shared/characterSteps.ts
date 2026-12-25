@@ -8,7 +8,7 @@ import { PIXEL_CHARACTER_BASE, type DesignCandidateRedraw, type StageCheck } fro
 export type StepStatus = '끝' | '지금' | '필요' | '추천' | '선택' | '해당 없음'
 export type StepGroup = 'drawing' | 'body' | 'motions' | 'other' | 'game'
 export type StepKind = 'design' | 'features' | 'improve' | 'pixelize' | 'touch' | 'blocks' | 'joints' | 'pose'
-  | 'stand' | 'motion' | 'new' | 'directions' | 'send' | 'import'
+  | 'stand' | 'motion' | 'new' | 'directions' | 'send' | 'import' | 'trail'
 
 export interface CharacterStep {
   id: string

@@ -5,6 +5,7 @@ import { DIRECTION_WORDS } from '../../../shared/rig'
 import { rememberSentGame, useSendGame } from '../../stage/useSendGameName'
 
 import { SendPaletteIssues } from './CharacterPaletteFix'
+import { TrailSend } from './trail/TrailSend'
 
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error)
 const sentBlocker = /^\d+판은 이미 게임에 보냈습니다 \((\d+)번째 보냄\)\.$/
@@ -82,6 +83,7 @@ export function SendBox({ root, assetId, onClose, onSent, onDetails, onStage }: 
           </span>
         )) : <span className={base ? 'wa-chip' : 'wa-chip wa-chip-off'}>{base ? directionHint : loading ? '읽는 중' : '보낼 그림 없음'}</span>}</dd>
       </dl>
+      {preview?.trail && <TrailSend root={root} assetId={assetId} trail={preview.trail} disabled={sending} onChanged={() => void read()} />}
       {sent !== null ? <p className="wa-bar-text" role="status">{sent}번째 묶음 · aixel 보관함 · {gameName} 「aixel에서 가져오기」</p>
         : why && !loading && !(preview?.paletteIssues?.length && why.startsWith(PALETTE_OUTSIDE)) ? <p className="wa-side-why" role="status">{why}</p> : null}
       {preview && <SendPaletteIssues key={preview.expectedVersions.targetProfile?.gameId} root={root} assetId={assetId} preview={preview}

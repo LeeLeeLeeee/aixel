@@ -1,4 +1,5 @@
 import type { Direction } from './rig'
+import type { TrailSend } from './trail'
 
 export const EXPORT_PLAN_CHANGED = '보내려던 사이 '
 export const PALETTE_OUTSIDE = '받는 게임의 팔레트 밖 색'
@@ -82,6 +83,8 @@ export interface ExportPreview {
   scaleNote?: string
   /** W132: drawn directions a character that started with its arms out stands in with them out. */
   standNote?: string
+  /** W219: the snake's parts, for a character that has them. */
+  trail?: TrailSend
 }
 
 export type ExportPreviewResult = { ok: true; preview: ExportPreview } | { ok: false; error: string }
