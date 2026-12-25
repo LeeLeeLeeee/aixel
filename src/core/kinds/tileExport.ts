@@ -23,6 +23,7 @@ import { blankImage, decodePng, encodePng, paste, type Rgba } from '../png'
 import { findPython } from '../pythonSetup'
 import type { VersionFile } from '../stage'
 import { stageArtifactsOf } from '../stages/state'
+import { copyTilePackBorder, inspectTilePackBorders, tilePackHasFixedBorder } from './tilePack'
 import { buildTerrainDetail } from './terrainDetail'
 import { runTileMode, type TileRunOptions } from './tileRun'
 import { tileMotionDurations } from '../../shared/tileMotion'
@@ -159,7 +160,16 @@ export async function exportedQuarterSides(asset: AssetHandle, tileset: TilesetS
 /** Package the AI tiles as the existing 16-corner atlas, without changing the confirmed drawing. */
 async function packTilesetVersion(asset: AssetHandle, version: VersionFile<PixelDocument>, pack: NonNullable<Finish<'material'>['terrainPack']>) {
   const doc = structuredClone(version.document)
-  const base = await cut(asset, doc, doc.frames[0].id)
+  const borders = await inspectTilePackBorders(asset, doc)
+  const base = borders.base.image
+  const variantImages = new Map<string, Rgba>()
+  for (const entry of [borders.base, ...borders.variants]) {
+    if (entry.problem) throw new Error(`마무리 검사를 통과하지 못했습니다. ${entry.problem}`)
+  }
+  for (const { id, image, cells } of borders.variants) {
+    copyTilePackBorder(base, image, cells)
+    variantImages.set(id, image)
+  }
   const variants = doc.frames.slice(1).map(({ id }) => id)
   const layer = doc.layers.find((entry) => entry.kind === 'pixel' && entry.visible)
   if (layer?.kind !== 'pixel') throw new Error('타일 그림을 넣을 픽셀 레이어가 없습니다.')
@@ -181,10 +191,10 @@ async function packTilesetVersion(asset: AssetHandle, version: VersionFile<Pixel
     kind: 'tileset', tiles, lower: null, variants: { upper: variants, lower: [] },
     weights: { upper: pack.weights, lower: [1] }, harmonized: null, terrainDetail: { upper: pack }
   }
-  return { version: { ...version, document: { ...doc, finish } }, finish }
+  return { version: { ...version, document: { ...doc, finish } }, finish, variantImages }
 }
 
-async function exportTileset(asset: AssetHandle, version: VersionFile<PixelDocument>, settings: Extract<TileKindSettings, { kind: 'tileset' }>, finish: TileKindFinish | null, options: RunOptions): Promise<TileExport> {
+async function exportTileset(asset: AssetHandle, version: VersionFile<PixelDocument>, settings: Extract<TileKindSettings, { kind: 'tileset' }>, finish: TileKindFinish | null, options: RunOptions, variantImages?: ReadonlyMap<string, Rgba>): Promise<TileExport> {
   const doc = version.document
   if (finish?.kind !== 'tileset') throw new Error('마무리의 타일 묶음이 없습니다. 마무리를 다시 실행해 주세요.')
   const { layout } = settings.tileset
@@ -193,7 +203,8 @@ async function exportTileset(asset: AssetHandle, version: VersionFile<PixelDocum
   const tiles = await Promise.all(finish.tiles.map((id) => cut(asset, doc, id)))
   const lower = finish.lower ? await cut(asset, doc, finish.lower) : tiles[0]
   // Only the numbers are needed here: the mask check (confirmed at 05) is not repeated without the island and materials.
-  const output = await runTileMode(asset, { mode: 'tileset-check', settings, document: doc, finish, island: null, materials: {} }, options.workRoot, options)
+  const variantPngs = variantImages && new Map(Array.from(variantImages, ([id, image]) => [id, encodePng(image)]))
+  const output = await runTileMode(asset, { mode: 'tileset-check', settings, document: doc, finish, island: null, materials: {}, variantPngs }, options.workRoot, options)
   const failed = output.checks.find((check) => check.level === 'block' && !check.ok && !['neighbours', 'masks'].includes(check.id))
   if (failed || !output.result.tileset) throw new Error(`마무리 검사를 통과하지 못했습니다. ${failed?.text ?? ''}`.trim())
   const base = output.result.tileset as unknown as TilesetJson // checked by tileset-check
@@ -208,7 +219,7 @@ async function exportTileset(asset: AssetHandle, version: VersionFile<PixelDocum
   const files: Files = [{ path: names.tiles, bytes: encodePng(sheet) }, { path: names.lower, bytes: encodePng(lower) }]
   const extra = [...finish.variants.upper, ...finish.variants.lower]
   if (extra.length && value.variants) {
-    const images = await Promise.all(extra.map((id) => cut(asset, doc, id)))
+    const images = await Promise.all(extra.map((id) => variantImages?.get(id) ?? cut(asset, doc, id)))
     files.push({ path: names.variants, bytes: encodePng(row(images, w, h)) })
     value.variants = { ...value.variants, file: names.variants }
   } else {
@@ -353,10 +364,9 @@ export async function exportTileFiles(
   if (settings.kind === 'door') throw new Error('문틀 벌은 칸마다 소품 묶음으로 보냅니다.')
   const pythonPath = options.pythonPath ?? (await findPython(undefined, options.resourceRoot)).path
   if (settings.kind === 'material') return exportMaterial(asset, version, settings, finish, { ...options, pythonPath })
-  if (asset.meta.nativeTiles && settings.tileset.view !== 'quarter' && settings.tileset.layout === 16 &&
-      settings.tileset.lower.source === 'empty' && finish?.kind === 'material' && finish.terrainPack) {
+  if (asset.meta.nativeTiles && tilePackHasFixedBorder(settings.tileset) && finish?.kind === 'material' && finish.terrainPack) {
     const packed = await packTilesetVersion(asset, version, finish.terrainPack)
-    return exportTileset(asset, packed.version, settings, packed.finish, { ...options, pythonPath })
+    return exportTileset(asset, packed.version, settings, packed.finish, { ...options, pythonPath }, packed.variantImages)
   }
   return exportTileset(asset, version, settings, finish, { ...options, pythonPath })
 }

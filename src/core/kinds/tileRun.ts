@@ -186,6 +186,7 @@ export type TileRunInput =
        */
       island: Uint8Array | null
       materials: Partial<Record<TileSide, Uint8Array>>
+      variantPngs?: ReadonlyMap<string, Uint8Array>
       transforms?: NonNullable<TilePyRequest['args']['transforms']>
     }
   /** W96 door set: the wall set's pinned atlas, and the wall set's floor for the sample rooms. */
@@ -258,7 +259,9 @@ export async function prepareTileRun(asset: AssetHandle, input: TileRunInput): P
         pictures['sheet/lower.png'] = await cut(finish.lower)
       }
       for (const side of ['upper', 'lower'] as const) {
-        for (const [n, id] of finish.variants[side].entries()) pictures[`variants/${side}-${n + 1}.png`] = await cut(id)
+        for (const [n, id] of finish.variants[side].entries()) {
+          pictures[`variants/${side}-${n + 1}.png`] = (input.mode === 'tileset-check' ? input.variantPngs?.get(id) : undefined) ?? await cut(id)
+        }
       }
       if (input.island) pictures['island.png'] = input.island
       args.weights = finish.weights

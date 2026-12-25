@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { BOX_SEAMS_CHECK, MATERIAL_FINISH_STAGE, MATERIAL_VARIANT_LIMIT, TILESET_FINISH_STAGE, WALL_FINISH_STAGE, isBoxWall, tilesetCanvas, type TileKindSettings, type TileTransform } from '../../shared/tileKinds'
 import type { RunResult } from '../../shared/runs'
 import type { CellPoint, StageCheck, StageResult, StageTarget, StageView, TilePreviewResult } from '../../shared/stages'
+import { TILE_PACK_BORDER_CHECK } from '../../shared/tilePack'
 import type { TileWorkspaceEdit, TileWorkspaceView } from '../../shared/tileWorkspace'
 import { Band } from '../stage/TileMotionCard'
 import { MaterialPatternNotice, useWallMaterialPattern, WallMaterialNotice } from '../stage/MaterialPatternNotice'
@@ -827,7 +828,9 @@ export function TileWorkspace(p: Props): React.JSX.Element {
           }
         }
       }} /> : null}
+    report={!p.waiting && stage.checks?.checks.some(({ id }) => id === TILE_PACK_BORDER_CHECK) ? stage.checks : undefined}
     checks={[...blocked.map((item, index) => ({ id: String(index), label: item.label, level: item.level === 'block' ? 'block' as const : 'warn' as const, where: item.amount,
+      ...(item.id === TILE_PACK_BORDER_CHECK ? { text: item.text } : {}),
       ...(item.cells.length || item.areas?.length || item.pictureUrl || item.tilePairs?.length
         ? { spot: { frameId: item.frameId ?? undefined, cells: item.cells } } : {}) })),
       ...(wordsEdge ? [{ id: 'edge-words', label: '경계 모양은 글 재질에선 아직 안 씀', level: 'warn' as const, where: '16조각' }] : [])]}

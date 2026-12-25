@@ -13,6 +13,8 @@ import { candidateAlphaRule, inputKey, isAssetInputRef, type AssetInputRef } fro
 import { withTestMapRevision } from '../kinds/tileTestMap'
 import { composedIsland } from '../kinds/tileCompose'
 import { tilesetRepeatDiff } from '../kinds/tileReferences'
+import { inspectTilePackBorders, tilePackHasFixedBorder } from '../kinds/tilePack'
+import { TILE_PACK_BORDER_CHECK } from '../../shared/tilePack'
 import { wordJosa } from '../../shared/korean'
 import { assetInputOutputChange, assetInputViews, tilesetMaterialUpdates, choiceRef, latestAssetInput, materialVariantStrip, pinnedAssetInputs, readAssetInputs, readAssetOutput } from './assetInputs'
 import type { DesignCandidate, InputVersionRef, KindDesignTake, StageBody, StageCheck, StageGraph, StageTarget, StageView, UpstreamChange, UpstreamChoice } from '../../shared/stages'
@@ -767,6 +769,7 @@ async function allStageChecks(ctx: StageContext, doc: PixelDocument, inputs: Inp
   const checks = [
     ...await rule.before?.(ctx, doc, inputs, saved, own, pose) ?? [],
     ...await tilesetRepeatChecks(ctx, doc, inputs),
+    ...await tilePackBorderChecks(ctx, doc),
     ...cutChecks(doc, await checkPixelDocument(doc, { blobs: ctx.asset.blobs }, undefined, { stray: !strayOff }), saved.checks),
     ...await rule.after?.(ctx, doc, saved) ?? [],
     ...finishRunCheck(ctx.def, own, !own && await judgedOnce(ctx), doc.frames[0].id),
@@ -808,6 +811,29 @@ async function tilesetRepeatChecks(ctx: StageContext, doc: PixelDocument, inputs
     amount: `${cells.length}칸`, cells: cells.slice(0, 4096), cellCount: cells.length,
     frameId: doc.frames[0].id, candidateId: null, proposalId: null
   }]
+}
+
+async function tilePackBorderChecks(ctx: StageContext, doc: PixelDocument): Promise<StageCheck[]> {
+  if (ctx.id !== MATERIAL_FINISH_STAGE || !ctx.asset.meta.nativeTiles || doc.finish?.kind !== 'material' || !doc.finish.terrainPack) return []
+  const tile = await readTileRequest(ctx.asset)
+  if (tile?.settings.kind !== 'tileset' || !tilePackHasFixedBorder(tile.settings.tileset)) return []
+  const { base, variants } = await inspectTilePackBorders(ctx.asset, doc)
+  const checks: StageCheck[] = []
+  for (const { id, name, problem } of [base, ...variants]) {
+    if (problem) checks.push({
+      ...rigCheck(TILE_PACK_BORDER_CHECK, false, problem, 'block'), label: `${name} 테두리`, frameId: id
+    })
+  }
+  if (base.problem) return checks
+  for (const { id, name, problem, cells } of variants) {
+    if (problem) continue
+    checks.push({
+      id: TILE_PACK_BORDER_CHECK, label: `${name} 테두리`, frameId: id, level: 'notice', ok: !cells.length,
+      text: cells.length ? '게임에 보낼 그림에서 바깥 한 줄을 바탕 1과 맞춥니다.' : '바깥 한 줄이 바탕 1과 같습니다.',
+      amount: cells.length ? `${cells.length}칸 맞춤` : '같음', cells, cellCount: cells.length, candidateId: null, proposalId: null
+    })
+  }
+  return checks
 }
 
 /**

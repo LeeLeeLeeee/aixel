@@ -10,6 +10,7 @@ const piece = (id: string, name: string, place: 'top' | 'bottom' | 'inside', wid
   ({ id, name, rule: { place, cells: [width, 1], offset: [0, 0], chance } })
 
 export const TILE_PACK_BASES: readonly TilePackPart[] = [1, 2, 3, 4].map((n) => ({ id: `base-${n}`, name: `바탕 ${n}` }))
+export const TILE_PACK_BORDER_CHECK = 'tilePackBorder'
 export const TILE_PACK_DETAILS: readonly TilePackPart[] = [
   { id: 'near', name: '경계 가까운 속', rule: { place: 'near', weight: 1 } },
   { id: 'deep', name: '깊은 속', rule: { place: 'deep', weight: 1 } },

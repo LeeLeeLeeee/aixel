@@ -1,10 +1,19 @@
 import { lstat, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { TILE_PACK_PARTS, TILE_PACK_ROOM, TILE_PACK_ROOM_PARTS, fittedRoomParts, tilePackLimit, tilePackRoomBase } from '../../shared/tilePack'
+import type { CellPoint } from '../../shared/stages'
+import { TILE_PACK_BASES, TILE_PACK_PARTS, TILE_PACK_ROOM, TILE_PACK_ROOM_PARTS, fittedRoomParts, tilePackLimit, tilePackRoomBase } from '../../shared/tilePack'
+import type { TilesetSettings } from '../../shared/tileKinds'
+import type { AssetHandle } from '../asset'
+import type { PixelDocument } from '../methods/pixel/document'
+import { BODY_KINDS, renderFrame } from '../methods/pixel/render'
 import { blankImage, decodePng, paste, type Rgba } from '../png'
 import { terrainPaletteProblem, terrainPicture } from './terrainDetail'
 
 type Part = (typeof TILE_PACK_PARTS)[number]
+
+export function tilePackHasFixedBorder({ view, layout, lower }: TilesetSettings): boolean {
+  return view !== 'quarter' && layout === 16 && lower.source === 'empty'
+}
 
 export function checkTilePackPicture(image: Rgba, part: Part, size: number, colors: ReadonlySet<string>): string | null {
   if (part.rule && 'cells' in part.rule) {
@@ -18,6 +27,41 @@ export function checkTilePackPicture(image: Rgba, part: Part, size: number, colo
   if (palette) return `${part.name} · ${palette}`
   if (image.data.some((channel, i) => i % 4 === 3 && !channel)) return `${part.name} · 이어 붙이는 바탕과 속은 빈 칸 없이 그려 주세요.`
   return null
+}
+
+/** The outer ring of the square tile, as in the tileset export check. Both cuts must already be valid. */
+export function tilePackBorderDiff(base: Rgba, variant: Rgba): CellPoint[] {
+  const cells: CellPoint[] = []
+  const { width, height } = base
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (y > 0 && y < height - 1 && x > 0 && x < width - 1) continue
+      const start = (y * width + x) * 4
+      if (base.data.subarray(start, start + 4).some((channel, i) => channel !== variant.data[start + i])) cells.push({ x, y })
+    }
+  }
+  return cells
+}
+
+export function copyTilePackBorder(base: Rgba, variant: Rgba, cells: CellPoint[]): void {
+  for (const { x, y } of cells) {
+    const start = (y * base.width + x) * 4
+    variant.data.set(base.data.subarray(start, start + 4), start)
+  }
+}
+
+/** Read the same painted cuts for the pre-confirmation report and the derived export. */
+export async function inspectTilePackBorders(asset: AssetHandle, doc: PixelDocument) {
+  const colors = new Set(doc.palette)
+  const [base, ...variants] = await Promise.all(doc.frames.map(async ({ id }, i) => {
+    const part = TILE_PACK_BASES[i] ?? { id, name: id }
+    const image = await renderFrame(doc, { blobs: asset.blobs }, id, BODY_KINDS, true)
+    const problem = checkTilePackPicture(image, part, doc.width, colors)
+    return { id, name: part.name, image, problem }
+  }))
+  return { base, variants: variants.map((variant) => ({
+    ...variant, cells: base.problem || variant.problem ? [] : tilePackBorderDiff(base.image, variant.image)
+  })) }
 }
 
 export async function readTilePackPicture(folder: string, part: Part, size: number, colors: ReadonlySet<string>): Promise<{ image?: Rgba; problem?: string }> {

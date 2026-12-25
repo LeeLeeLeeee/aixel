@@ -4,13 +4,14 @@ import { join } from 'node:path'
 import { deepPair, fittedRoomParts, TILE_PACK_ALL_PARTS, TILE_PACK_BASES, TILE_PACK_ROOM, TILE_PACK_ROOM_PARTS, tilePackLimit, tilePackParts, tilePackRoomBase } from '../../shared/tilePack'
 import type { StageCheck } from '../../shared/stages'
 import { usedColors } from '../kinds/firstDraw'
-import { checkTilePackPicture, readTilePackPicture, reviewTilePair } from '../kinds/tilePack'
+import { checkTilePackPicture, copyTilePackBorder, readTilePackPicture, reviewTilePair, tilePackBorderDiff, tilePackHasFixedBorder } from '../kinds/tilePack'
 import { crop } from '../methods/paint/runPixels'
 import { framePng } from '../kinds/run'
 import { decodePng, encodePng, type Rgba } from '../png'
 import { readPinned } from './state'
 import { doorLeafReport } from './doorRoom'
 import { drawsWithCode, lookCommand } from './drawCode'
+import { readTileRequest } from './kinds'
 import { pixelDocument } from './pictures'
 import type { PreparedStageRun } from './runs'
 
@@ -310,6 +311,16 @@ async function tilePackOutputs(prepared: PreparedStageRun, folder: string, selec
     }
   }
   const bases = TILE_PACK_BASES.map(({ id }) => [id, images.get(id)] as const)
+  const main = bases[0][1]
+  if (!selectedOnly && main && asset.meta.kind === 'tileset' && !prepared.tilePackQuarter) {
+    const settings = (await readTileRequest(asset))?.settings
+    if (settings?.kind === 'tileset' && tilePackHasFixedBorder(settings.tileset) &&
+      !checkTilePackPicture(main, TILE_PACK_BASES[0], size, colors)) {
+      for (const [id, image] of bases.slice(1)) {
+        if (image && drawsPart(id, only, assembled)) copyTilePackBorder(main, image, tilePackBorderDiff(main, image))
+      }
+    }
+  }
   for (const [index, [id, image]] of bases.entries()) {
     if (!image) continue
     for (const [neighborIndex, [other, neighbor]] of bases.entries()) {
