@@ -6,7 +6,7 @@ import { opaqueBox } from '../shared/mannequinHandles'
 import { DIRECTIONS, directionPartsLabel, directionPartsStage, RIG_STAGE_LABELS, type Direction } from '../shared/rig'
 import {
   jointProblem, TRAIL_BOX_MIN, TRAIL_PARTS, TRAIL_PICTURE_MAX, trailJoints, trailWords, turnsToRight,
-  type SnakeDoc, type TrailAction, type TrailDoc, type TrailKind, type TrailPart, type TrailPartId, type TrailPoint, type TrailRigFrom, type TrailRigView, type TrailTurns
+  type SnakeDoc, type TrailAction, type TrailDoc, type TrailKind, type TrailPart, type TrailPartId, type TrailPoint, type TrailRigFrom, type TrailRigView, type TrailTilt, type TrailTurns
 } from '../shared/trail'
 import type { AssetHandle } from './asset'
 import type { PixelDocument, Point, RigPart, RigPartLayer, RigPlacement, RigShape } from './methods/pixel/document'
@@ -16,11 +16,11 @@ import { StageStore } from './stage'
 import { PARTS } from './stages/character'
 import { pngUrl } from './stages/pictures'
 import { movedLegs } from './trailLegs'
-import { firstJoints, turned, turnedPoint, type TrailJoints } from './trailPicture'
+import { firstJoints, tiltedSize, tiltedSpot, turnedPart, turnedPoint, type TrailJoints, type TurnedPart } from './trailPicture'
 
 type Parts = TrailDoc['parts']
 interface RigShapes { layer: RigPartLayer; placed: RigPlacement[] }
-export interface TrailRig extends RigShapes { stageId: string; version: number; label: string; turns: TrailTurns; width: number; height: number }
+export interface TrailRig extends RigShapes { stageId: string; version: number; label: string; turns: TrailTurns; facing: Direction; width: number; height: number }
 
 export const rigFrom = (part: TrailPart | undefined): TrailRigFrom | null => part?.from && 'shapeId' in part.from ? part.from : null
 
@@ -38,7 +38,8 @@ export async function trailRigs(asset: AssetHandle, facing: () => Promise<Direct
     const shapes = version && rigShapes(version.document)
     if (!shapes) return null
     const { width, height } = version.document
-    return { ...shapes, stageId: stage.stageId, version: version.version, label: stage.label, turns: turnsToRight(await stage.facing()), width, height }
+    const looks = await stage.facing()
+    return { ...shapes, stageId: stage.stageId, version: version.version, label: stage.label, turns: turnsToRight(looks), facing: looks, width, height }
   }))
   return found.filter((rig) => rig !== null)
 }
@@ -59,35 +60,42 @@ async function shapePicture(asset: AssetHandle, { placed }: RigShapes, shape: Ri
   return out
 }
 
-export async function rigView(asset: AssetHandle, rig: TrailRig): Promise<TrailRigView> {
+export async function rigView(asset: AssetHandle, rig: TrailRig, tilt?: TrailTilt): Promise<TrailRigView> {
   const { stageId, version, label, turns, width, height, layer, placed } = rig
   const parts = await Promise.all(rigDrawOrder(layer.parts.map(({ id }) => id), placed).map(async ({ shapeId, x, y }) => {
     const found = setupShape(rig, shapeId)
     const image = found && await shapePicture(asset, rig, found.shape)
     if (!image || !opaqueBox(image)) return null
+    if (tilt) {
+      const { image: picture, cut } = turnedPart(image, 0, tilt)
+      const [middle, whole] = [tiltedSpot([x + image.width / 2, y + image.height / 2], rig, tilt), tiltedSize(image, tilt)]
+      return { shapeId, partId: found.part.id, label: found.part.name, picture: pngUrl(encodePng(picture)), box: {
+        x: Math.round(middle[0] - whole.width / 2) + cut[0], y: Math.round(middle[1] - whole.height / 2) + cut[1], width: picture.width, height: picture.height
+      } }
+    }
     return { shapeId, partId: found.part.id, label: found.part.name, picture: pngUrl(encodePng(image)), box: { x, y, width: image.width, height: image.height } }
   }))
-  return { stageId, version, label, turns, width, height, parts: parts.filter((part) => part !== null) }
+  return { stageId, version, label, turns, ...(tilt && { tilt }), ...(tilt ? tiltedSize(rig, tilt) : { width, height }), parts: parts.filter((part) => part !== null) }
 }
 
 /** The part as the snake or the leg takes it. Its joints are set by `settleJoints`. */
-async function rigPart(asset: AssetHandle, kind: TrailKind, id: TrailPartId, rig: TrailRig, shapeId: string, turns: TrailTurns): Promise<TrailPart> {
+async function rigPart(asset: AssetHandle, kind: TrailKind, id: TrailPartId, rig: TrailRig, shapeId: string, { turns, tilt }: Pick<TrailRigFrom, 'turns' | 'tilt'>): Promise<TrailPart> {
   const word = trailWords(kind)[id]
   const found = setupShape(rig, shapeId)
   if (!found) throw new Error(`${word} 자리에 고른 부위가 최신 ${rig.label} 판에 없습니다. 다시 골라 주세요.`)
-  const image = turned(await shapePicture(asset, rig, found.shape), turns)
+  const { image } = turnedPart(await shapePicture(asset, rig, found.shape), turns, tilt)
   const { width, height } = image
   if (Math.max(width, height) > TRAIL_PICTURE_MAX || Math.min(width, height) < TRAIL_BOX_MIN) {
     throw new Error(`${word} 자리에 고른 부위가 ${width}×${height}px입니다. 한 변이 ${TRAIL_BOX_MIN}~${TRAIL_PICTURE_MAX}px인 부위를 골라 주세요.`)
   }
   if (!opaqueBox(image)) throw new Error(`${word} 자리에 고른 부위가 비어 있습니다.`)
-  return { image: await asset.blobs.put(encodePng(image), 'png'), width, height, from: { stageId: rig.stageId, version: rig.version, shapeId, turns }, ...firstJoints(id, image, kind) }
+  return { image: await asset.blobs.put(encodePng(image), 'png'), width, height, from: { stageId: rig.stageId, version: rig.version, shapeId, turns, ...(tilt && { tilt }) }, ...firstJoints(id, image, kind) }
 }
 
 // ── 연결점 ──
 
 /** `clean`: the joints of 06/08 could be used as they were. */
-interface StartJoints { points: TrailJoints; clean: Partial<Record<'front' | 'back', boolean>>; shape: RigShape }
+interface StartJoints { points: TrailJoints; clean: Partial<Record<'front' | 'back', boolean>>; shape: RigShape; turn: TurnedPart }
 
 /** The child of `part` that carries the part `to`, or is it. */
 function childToward({ layer }: RigShapes, part: RigPart, to: string | undefined): string | undefined {
@@ -150,20 +158,20 @@ export async function startJoints(asset: AssetHandle, { kind, parts }: Pick<Trai
   return Object.fromEntries(await Promise.all(picked.map(async (item) => {
     const { id, from, rig, shape } = item
     const partId = (other: TrailPartId): string | undefined => picked.find((p) => p.id === other && p.from.stageId === from.stageId)?.part.id
-    const image = await shapePicture(asset, rig, shape)
-    const at = (point: Point | undefined): TrailPoint | undefined => point && turnedPoint([point.x, point.y], image, from.turns)
+    const turn = turnedPart(await shapePicture(asset, rig, shape), from.turns, from.tilt)
+    const at = (point: Point | undefined): TrailPoint | undefined => point && turn.at([point.x, point.y])
     const toward = (other: TrailPartId): TrailPoint | undefined => at(jointToward(rig, item, partId(other)))
     const knee = childToward(rig, item.part, partId('tail'))
     const raw: TrailJoints = kind === 'walk' ? id === 'head' ? { front: toward('body'), back: knee === undefined ? undefined : at(shape.anchors?.[knee]) } : { front: toward('head') }
       : id === 'head' ? { back: toward('body') } : id === 'tail' ? { front: toward('body') }
       : partId('head') && partId('tail') ? { front: toward('head'), back: toward('tail') } : {}
-    return [id, { ...fitted(kind, id, raw, turned(image, from.turns)), shape }] as const
+    return [id, { ...fitted(kind, id, raw, turn.image), shape, turn }] as const
   })))
 }
 
 const sameJoints = (a: TrailJoints, b: TrailJoints): boolean => String([a.front, a.back]) === String([b.front, b.back])
 const sameShape = (a: TrailRigFrom | null, b: TrailRigFrom | null): boolean =>
-  !!a && !!b && a.stageId === b.stageId && a.shapeId === b.shapeId && a.turns === b.turns
+  !!a && !!b && a.stageId === b.stageId && a.shapeId === b.shapeId && a.turns === b.turns && a.tilt === b.tilt
 
 const ENDS = [['head', 'back', 'front'], ['tail', 'front', 'back']] as const
 type Ends = SnakeDoc['joined']
@@ -198,10 +206,9 @@ async function settleJoints(asset: AssetHandle, before: TrailDoc, parts: Parts):
     if (was && sameShape(rigFrom(was), from) && (kind === 'walk' && id === 'body' || !(old[id] && sameJoints(was, old[id].points)))) {
       const [grown, had] = [now.shape.grown, old[id]?.shape.grown]
       const [dx, dy] = old[id] ? [(grown?.x ?? 0) - (had?.x ?? 0), (grown?.y ?? 0) - (had?.y ?? 0)] : [0, 0]
-      const size = from.turns % 2 ? { width: part.height, height: part.width } : part
       const carry = (point: TrailPoint): TrailPoint => {
-        const [x, y] = turnedPoint(point, was, (4 - from.turns) % 4 as TrailTurns)
-        return turnedPoint([x + dx, y + dy], size, from.turns)
+        const [x, y] = old[id]?.turn.from(point) ?? (from.tilt ? now.turn.from(point) : turnedPoint(point, was, (4 - from.turns) % 4 as TrailTurns))
+        return now.turn.at([x + dx, y + dy])
       }
       if (before.kind === 'walk' && id === 'body') legs = movedLegs(before.legs, was, part, carry)
       const kept: TrailJoints = Object.fromEntries(trailJoints(kind)[id].map((joint) => [joint, carry(was[joint]!)]))
@@ -228,7 +235,7 @@ export async function reuseParts(asset: AssetHandle, doc: TrailDoc, rigs: TrailR
   const parts: Parts = { ...doc.parts }
   for (const id of TRAIL_PARTS) {
     const shapeId = picks[id]
-    if (shapeId !== undefined) parts[id] = await rigPart(asset, doc.kind, id, rig, shapeId, source.turns)
+    if (shapeId !== undefined) parts[id] = await rigPart(asset, doc.kind, id, rig, shapeId, { turns: source.turns, ...(source.tilt && { tilt: source.tilt }) })
   }
   return settleJoints(asset, doc, parts)
 }
@@ -241,8 +248,9 @@ export async function rigHip(asset: AssetHandle, { parts }: TrailDoc): Promise<T
   const [body, upper] = [rig && setupShape(rig, from.shapeId), rig && setupShape(rig, leg.shapeId)]
   const child = body && upper ? childToward(rig!, body.part, upper.part.id) : undefined
   const at = child !== undefined ? body!.shape.anchors?.[child] : undefined
+  if (!at) return null
   const { width, height } = parts.body!
-  const [x, y] = at ? turnedPoint([at.x, at.y], from.turns % 2 ? { width: height, height: width } : { width, height }, from.turns) : [-1, -1]
+  const [x, y] = turnedPart(await shapePicture(asset, rig!, body!.shape), from.turns, from.tilt).at([at.x, at.y])
   return x >= 0 && y >= 0 && x < width && y < height ? [x, y] : null
 }
 
@@ -269,7 +277,7 @@ export async function rigBehind(asset: AssetHandle, { kind, parts }: TrailDoc, i
   if (from.version >= rig.version) return null
   const found = setupShape(rig, from.shapeId)
   if (!found) return 'gone'
-  const [now, used] = [turned(await shapePicture(asset, rig, found.shape), from.turns), decodePng(await asset.blobs.get(parts[id]!.image))]
+  const [now, used] = [turnedPart(await shapePicture(asset, rig, found.shape), from.turns, from.tilt).image, decodePng(await asset.blobs.get(parts[id]!.image))]
   if (!samePicture(now, used)) return 'version'
   // The joints depend on the other parts too, so all of them are read from the newest version.
   const its = TRAIL_PARTS.flatMap((other) => {

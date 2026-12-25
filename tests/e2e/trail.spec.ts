@@ -149,28 +149,6 @@ test('W219: 뱀을 그림 위에서 나누고 붙여 움직여 본 뒤 v4로 보
   }
 })
 
-test('W219: 옆보기 캐릭터의 단계 지도는 그대로다', async () => {
-  registerBuiltinMethods()
-  const temp = await mkdtemp(join(tmpdir(), 'aixel-w219-side-'))
-  try {
-    const lib = await createLibrary(join(temp, 'lib'), '정원')
-    await snakeCharacter(lib, 'side')
-    const userData = join(temp, 'electron')
-    await writeTestSettings(userData, { agyDraw: false })
-    const app = await electron.launch({ args: ['.', '--user-data-dir=' + userData], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
-    try {
-      const page = await app.firstWindow()
-      await page.getByRole('button', { name: '초록뱀', exact: true }).first().click()
-      await expect(page.locator('.ws-map [data-tab="send"]')).toBeVisible()
-      await expect(page.locator('.ws-map [data-tab="trail"]')).toHaveCount(0)
-    } finally {
-      await app.close()
-    }
-  } finally {
-    await rm(temp, { recursive: true, force: true })
-  }
-})
-
 test('W219: 단계 지도가 없는 옛 캐릭터도 메뉴에서 뱀을 만들어 보내기 칸에서 보낸다', async () => {
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-w219-old-'))

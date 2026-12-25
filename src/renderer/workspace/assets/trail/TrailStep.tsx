@@ -129,8 +129,8 @@ export function TrailStep({ root, assetId, navigation, onLibrary, send, onSaved,
     </>}
     canvas={<div className="trail-stage">
       {view && now === 'cut' && (rig ? <TrailRig work={rig} /> : <TrailCut cut={cut} />)}
-      {view && now === 'join' && (view.doc.kind === 'walk' ? <WalkJoin doc={view.doc} images={view.images} act={act} /> : <TrailJoin doc={view.doc} images={view.images} act={act} />)}
-      {view && trail && now === 'move' && (trail.kind === 'walk' ? <WalkMove trail={trail} images={view.images} /> : <TrailMove trail={trail} images={view.images} act={act} />)}
+      {view && now === 'join' && (view.doc.kind === 'walk' ? <WalkJoin doc={view.doc} camera={view.camera} images={view.images} act={act} /> : <TrailJoin doc={view.doc} images={view.images} act={act} />)}
+      {view && trail && now === 'move' && (trail.kind === 'walk' ? <WalkMove trail={trail} camera={view.camera} images={view.images} /> : <TrailMove trail={trail} camera={view.camera} images={view.images} act={act} />)}
       {!view && error && <p className="note" role="alert">{error}</p>}
     </div>} />
 }

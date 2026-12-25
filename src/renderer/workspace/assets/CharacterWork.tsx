@@ -984,7 +984,7 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
       disabledWhy: canPlan ? null : '자세 확정 먼저' },
     { id: importCommand.id, label: importCommand.label, status: '', open: importCommand.run, disabledWhy: importCommand.disabledWhy }
   ]
-  // W219: only a character seen from straight above has it, so no other kind's steps change.
+  // W219: a choice beside the other steps. W223: for a character of any view.
   const openTrail = (): void => { setSendOpen(false); setPlace({ kind: 'trail' }) }
   const trailStep: CharacterStep | null = tasks.trail ? {
     id: 'trail', kind: 'trail', group: 'body', status: tasks.trail.version ? '끝' : tasks.trail.draft ? '지금' : '선택',

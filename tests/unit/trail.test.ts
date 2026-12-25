@@ -25,9 +25,9 @@ type Change = TrailAction extends infer A ? A extends { hash: string } ? Omit<A,
 
 type SnakeView = TrailView & { doc: SnakeDoc }
 
-async function snake(camera?: 'side') {
+async function snake() {
   const lib = await tempLibrary()
-  const asset = await snakeCharacter(lib, camera)
+  const asset = await snakeCharacter(lib)
   const { assetId } = asset.meta
   const target = { root: lib.root, assetId }
   const act = async (change: Change): Promise<SnakeView> =>
@@ -126,10 +126,11 @@ describe('W219 뱀 부위', () => {
     expect((await cut({ body: BOXES.body })).doc.parts.body).toMatchObject({ width: 24, box: BOXES.body })
   })
 
-  it('옆보기 캐릭터에는 없다', async () => {
-    const { target, asset } = await snake('side')
+  it('픽셀로 그리지 않은 캐릭터에는 없다', async () => {
+    const { asset } = await snake()
+    expect(await trailStatus(asset)).not.toBeNull()
+    asset.meta.method = 'svg'
     expect(await trailStatus(asset)).toBeNull()
-    await expect(openTrail(target)).rejects.toThrow('탑뷰')
   })
 })
 

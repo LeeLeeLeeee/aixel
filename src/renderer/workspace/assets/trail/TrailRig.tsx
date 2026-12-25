@@ -40,7 +40,7 @@ export function useTrailRig(view: TrailView | null, act: TrailAct, shown: { rig:
     const from = doc.parts[id]?.from
     if (!from || !('shapeId' in from) || from.stageId !== rig.stageId || !rig.parts.some(({ shapeId }) => shapeId === from.shapeId)) continue
     made[id] = from.shapeId
-    turned[id] = from.turns !== turns
+    turned[id] = from.turns !== turns || from.tilt !== rig.tilt
   }
   const picks = picked?.hash === hash && picked.stageId === rig.stageId ? picked.picks : made
   // Only what changed is sent, so a joint moved by hand on another part stays.
@@ -55,7 +55,7 @@ export function useTrailRig(view: TrailView | null, act: TrailAct, shown: { rig:
       setPicked({ hash, stageId: rig.stageId, picks: next })
       setAim(roles.find((id) => !next[id]) ?? role)
     },
-    apply: () => act((now) => ({ kind: 'reuse', hash: now.hash, source: { stageId: rig.stageId, turns }, parts })),
+    apply: () => act((now) => ({ kind: 'reuse', hash: now.hash, source: { stageId: rig.stageId, turns, ...(rig.tilt && { tilt: rig.tilt }) }, parts })),
     bar: <div className="wa-seg" role="group" aria-label="고를 부위">{roles.map((id) => <button key={id} type="button" className="trail-role" data-part={id}
       aria-pressed={role === id} onClick={() => setAim(id)}>{words[id]}</button>)}</div>
   }

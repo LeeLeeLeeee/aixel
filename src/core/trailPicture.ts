@@ -1,12 +1,13 @@
 /** W219: the pixel side of the snake's parts and, W222, of the legs: turned to face right, with joints to start from. */
 import { opaqueBox } from '../shared/mannequinHandles'
-import { TRAIL_BOX_MIN, TRAIL_JOINTS, TRAIL_LENGTH, type TrailKind, type TrailPart, type TrailPartId, type TrailPoint, type TrailTurns } from '../shared/trail'
+import { TRAIL_BOX_MIN, TRAIL_JOINTS, TRAIL_LENGTH, type TrailKind, type TrailPart, type TrailPartId, type TrailPoint, type TrailTilt, type TrailTurns } from '../shared/trail'
+import { crop } from './migrateShared'
 import { blankImage, type Rgba } from './png'
 
 export type TrailJoints = Pick<TrailPart, 'front' | 'back'>
 
-export function turned(image: Rgba, turns: TrailTurns): Rgba {
-  let from = image
+export function turned(image: Rgba, turns: TrailTurns, tilt?: TrailTilt): Rgba {
+  let from = tilt ? tilted(image, tilt) : image
   for (let turn = 0; turn < turns; turn++) {
     const to = blankImage(from.height, from.width)
     for (let y = 0; y < from.height; y++) for (let x = 0; x < from.width; x++) {
@@ -25,6 +26,57 @@ export function turnedPoint([x, y]: TrailPoint, { width, height }: { width: numb
     ;[width, height] = [height, width]
   }
   return [x, y]
+}
+
+/** Half the slope of a quarter view's floor lines on screen, which go 1 down for 2 along. */
+const HALF_SLOPE = Math.atan2(1, 2) / 2
+interface Size { width: number; height: number }
+
+export function tiltedSize({ width, height }: Size, tilt: TrailTilt): Size {
+  const [cos, sin] = [Math.cos(HALF_SLOPE * tilt), Math.abs(Math.sin(HALF_SLOPE * tilt))]
+  return { width: Math.ceil(width * cos + height * sin - 1e-9), height: Math.ceil(width * sin + height * cos - 1e-9) }
+}
+
+/** Where a spot of a picture is once the picture is tilted about its middle; `back`: the other way. */
+export function tiltedSpot([x, y]: readonly number[], size: Size, tilt: TrailTilt, back = false): [number, number] {
+  const [from, to] = back ? [tiltedSize(size, tilt), size] : [size, tiltedSize(size, tilt)]
+  const angle = HALF_SLOPE * (back ? -tilt : tilt)
+  const [dx, dy, cos, sin] = [x - from.width / 2, y - from.height / 2, Math.cos(angle), Math.sin(angle)]
+  return [dx * cos - dy * sin + to.width / 2, dx * sin + dy * cos + to.height / 2]
+}
+
+/** Every cell takes the colour of the cell under its middle, so no new colour comes in. */
+function tilted(image: Rgba, tilt: TrailTilt): Rgba {
+  const { width, height } = tiltedSize(image, tilt)
+  const to = blankImage(width, height)
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const [fx, fy] = tiltedSpot([x + 0.5, y + 0.5], image, tilt, true).map(Math.floor)
+    if (fx < 0 || fy < 0 || fx >= image.width || fy >= image.height) continue
+    const at = (fy * image.width + fx) * 4
+    to.data.set(image.data.subarray(at, at + 4), (y * width + x) * 4)
+  }
+  return to
+}
+
+/** A part of 06/08 turned to face right, and where its cells go. A tilted one is cut to its paint: its corners are empty. */
+export interface TurnedPart { image: Rgba; at: (point: TrailPoint) => TrailPoint; from: (point: TrailPoint) => TrailPoint; /** Of the tilted picture. */ cut: TrailPoint }
+
+export function turnedPart(image: Rgba, turns: TrailTurns, tilt?: TrailTilt): TurnedPart {
+  const back = (4 - turns) % 4 as TrailTurns
+  if (!tilt) {
+    const to = turned(image, turns)
+    return { image: to, at: (point) => turnedPoint(point, image, turns), from: (point) => turnedPoint(point, to, back), cut: [0, 0] }
+  }
+  const whole = tilted(image, tilt)
+  const { left, top, right, bottom } = opaqueBox(whole) ?? { left: 0, top: 0, right: whole.width - 1, bottom: whole.height - 1 }
+  const level = crop(whole, left, top, right - left + 1, bottom - top + 1)
+  const to = turned(level, turns)
+  const cell = ([x, y]: TrailPoint, back: boolean): TrailPoint => tiltedSpot([x + 0.5, y + 0.5], image, tilt, back).map(Math.floor) as TrailPoint
+  return {
+    image: to, cut: [left, top],
+    at: (point) => { const [x, y] = cell(point, false); return turnedPoint([x - left, y - top], level, turns) },
+    from: (point) => { const [x, y] = turnedPoint(point, to, back); return cell([x + left, y + top], true) }
+  }
 }
 
 /** Joints where the painted part ends, 1–2 px inside so the pieces overlap when the way bends. */

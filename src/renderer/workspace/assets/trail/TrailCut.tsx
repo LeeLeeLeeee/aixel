@@ -30,6 +30,8 @@ export function useTrailCut(view: TrailView | null, act: TrailAct): TrailCutWork
   const input = useRef<HTMLInputElement>(null)
   const putting = useRef<TrailPartId>('head')
   const [fileError, setFileError] = useState<string | null>(null)
+  /** W223: whether a picture drawn along a quarter view's floor is taken level; none: as the parts were made. */
+  const [leveled, setLeveled] = useState<boolean | null>(null)
 
   const doc = view?.doc
   const kind = doc?.kind ?? 'snake'
@@ -37,10 +39,16 @@ export function useTrailCut(view: TrailView | null, act: TrailAct): TrailCutWork
   const used = doc?.source ? `${doc.source.stageId}/${doc.source.frameId}` : null
   const reused = TRAIL_PARTS.flatMap((id) => { const from = doc?.parts[id]?.from; return from && 'shapeId' in from ? [from] : [] })
   const cutting = TRAIL_PARTS.some((id) => doc?.parts[id]?.box)
-  const rig = view?.rigs.find(({ stageId }) => stageId === (picked?.id ?? (cutting ? null : reused[0]?.stageId)))
+  const slanted = !!view && [...view.sources, ...view.rigs].some(({ tilt }) => tilt)
+  const level = leveled ?? (cutting ? !!doc?.source?.tilt : reused.length ? reused.some(({ tilt }) => tilt) : true)
+  /** One of the two a slanted picture comes as. */
+  const shown = <T extends { stageId: string; label: string; tilt?: number }>(all: T[]): T[] =>
+    all.filter((one) => !!one.tilt === level || !all.some((other) => other !== one && other.stageId === one.stageId && other.label === one.label))
+  const [sources, rigs] = [shown(view?.sources ?? []), shown(view?.rigs ?? [])]
+  const rig = rigs.find(({ stageId }) => stageId === (picked?.id ?? (cutting ? null : reused[0]?.stageId)))
   const rigTurns = rig && (picked?.turns ?? reused.find(({ stageId }) => stageId === rig.stageId)?.turns ?? rig.turns)
-  const source = view?.sources.find(({ id }) => id === (picked?.id ?? used)) ?? view?.sources[0]
-  const same = !!source && source.id === used
+  const source = sources.find(({ id }) => id === (picked?.id ?? used)) ?? sources[0]
+  const same = !!source && source.id === used && source.tilt === doc!.source!.tilt
   const turns = picked?.turns ?? (same ? doc!.source!.turns : source?.turns ?? 0)
   const from = same && turns === doc!.source!.turns
   const first = useMemo(() => source ? firstBoxes(source, turns, kind) : null, [source, turns, kind])
@@ -52,7 +60,7 @@ export function useTrailCut(view: TrailView | null, act: TrailAct): TrailCutWork
   }
   const applied = from && TRAIL_PARTS.every((id) => doc!.parts[id])
   const cut = (some: Boxes): Promise<boolean> => act(({ hash }) => source ? {
-    kind: 'cut', hash, source: { stageId: source.stageId, frameId: source.frameId, turns }, boxes: some
+    kind: 'cut', hash, source: { stageId: source.stageId, frameId: source.frameId, turns, ...(source.tilt && { tilt: source.tilt }) }, boxes: some
   } : null)
   const put = (file: File | undefined): void => {
     if (!file) return
@@ -68,12 +76,14 @@ export function useTrailCut(view: TrailView | null, act: TrailAct): TrailCutWork
     },
     apply: () => cut(boxes).then((ok) => { if (ok) pick(null); return ok }),
     bar: <>
-      {view && view.sources.length + view.rigs.length > 1 && <div className="wa-seg" role="group" aria-label="자를 그림">
-        {view.sources.map((item) => <button key={item.id} type="button" aria-pressed={!rig && item === source}
+      {sources.length + rigs.length > 1 && <div className="wa-seg" role="group" aria-label="자를 그림">
+        {sources.map((item) => <button key={item.id} type="button" aria-pressed={!rig && item === source}
           onClick={() => { setMoved(null); pick({ id: item.id, turns: item.turns }) }}>{item.label}</button>)}
-        {view.rigs.map((item) => <button key={item.stageId} type="button" aria-pressed={item === rig}
+        {rigs.map((item) => <button key={item.stageId} type="button" aria-pressed={item === rig}
           onClick={() => { setMoved(null); pick({ id: item.stageId, turns: reused.find(({ stageId }) => stageId === item.stageId)?.turns ?? item.turns }) }}>{item.label}</button>)}
       </div>}
+      {slanted && <button type="button" className="ws-btn" aria-pressed={level} title="바닥을 따라 비스듬히 그린 그림을 오른쪽을 보게 돌립니다. 게임에서 그 방향으로 가면 원래 그림대로 보입니다"
+        onClick={() => { setMoved(null); setLeveled(!level) }}>대각선 펴기</button>}
       {(rig || source) && <button type="button" className="ws-btn" title={`${kind === 'walk' ? '앞이' : '머리가'} 오른쪽을 보게 돌립니다`}
         onClick={() => { setMoved(null); pick(rig ? { id: rig.stageId, turns: (rigTurns! + 1) % 4 as TrailTurns } : { id: source!.id, turns: (turns + 1) % 4 as TrailTurns }) }}>돌리기</button>}
       {!rig && TRAIL_PARTS.toReversed().map((id) => doc?.parts[id] && !doc.parts[id].box

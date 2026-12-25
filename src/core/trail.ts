@@ -1,18 +1,18 @@
 /**
- * W219: the snake's parts and joints of a character seen from above, or W222 the legs of one that walks, kept beside its stages (`stages/trail/`): the work
+ * W219: the snake's parts and joints of a character, or W222 the legs of one that walks, kept beside its stages (`stages/trail/`): the work
  * with its undo steps in `work.json`, what a person confirmed in `versions/v<N>.json`. The newest version goes into the
  * bundle (v4) unless the person sends the basic motions only.
  */
 import { join } from 'node:path'
 import { finishOn, parseFinishSettings, sameFinish } from '../shared/finish'
 import { asArray, asInt, asRecord, asString } from '../shared/json'
-import { characterViewpoint } from '../shared/mannequin'
+import { characterViewpoint, type AssetViewpoint } from '../shared/mannequin'
 import { opaqueBox } from '../shared/mannequinHandles'
 import { DIRECTION_WORDS, DIRECTIONS_STAGE, type Direction } from '../shared/rig'
 import {
-  EMPTY_TRAIL, EMPTY_WALK, jointProblem, movementTrail, TRAIL_BOX_MIN, TRAIL_COUNT, TRAIL_PARTS, TRAIL_PICTURE_MAX,
+  EMPTY_TRAIL, EMPTY_WALK, jointProblem, movementTrail, tiltToLevel, TRAIL_BOX_MIN, TRAIL_COUNT, TRAIL_PARTS, TRAIL_PICTURE_MAX,
   TRAIL_STAGE, trailFile, trailJoints, trailPartName, trailWords, turnsToRight, type MovementTrail, type SnakeDoc, type TrailAction, type TrailBehind, type TrailBox, type TrailDoc, type TrailIssue, type TrailKind, type TrailPart,
-  type TrailPartId, type TrailPoint, type TrailSend, type TrailSource, type TrailSourceView, type TrailStatus, type TrailTurns, type TrailView,
+  type TrailPartId, type TrailPoint, type TrailSend, type TrailSource, type TrailSourceView, type TrailStatus, type TrailTilt, type TrailTurns, type TrailView,
   type WalkDoc
 } from '../shared/trail'
 import { assetPaths, configurationRoot, type AssetHandle } from './asset'
@@ -73,7 +73,13 @@ function readFrom(value: unknown, what: string): TrailPart['from'] {
   const raw = asRecord(value, what)
   const made = { stageId: asString(raw.stageId, what), version: asInt(raw.version, what, 1) }
   if (raw.shapeId === undefined) return { ...made, finish: raw.finish === null ? null : parseFinishSettings(raw.finish, what) }
-  return { ...made, shapeId: asString(raw.shapeId, what), turns: readTurns(raw.turns) }
+  return { ...made, shapeId: asString(raw.shapeId, what), turns: readTurns(raw.turns), ...readTilt(raw.tilt) }
+}
+
+function readTilt(value: unknown): { tilt?: TrailTilt } {
+  if (value === undefined) return {}
+  if (value !== 1 && value !== -1 && value !== 2 && value !== -2) throw new Error('그림을 기울인 쪽이 올바르지 않습니다')
+  return { tilt: value }
 }
 
 function readTurns(value: unknown): TrailTurns {
@@ -104,7 +110,7 @@ export function parseTrailDoc(value: unknown): TrailDoc {
   const rawSource = raw.source === null ? null : asRecord(raw.source, '원본 그림')
   const source = rawSource && {
     stageId: asString(rawSource.stageId, '원본 단계'), version: asInt(rawSource.version, '원본 판', 1),
-    frameId: asString(rawSource.frameId, '원본 컷'), turns: readTurns(rawSource.turns)
+    frameId: asString(rawSource.frameId, '원본 컷'), turns: readTurns(rawSource.turns), ...readTilt(rawSource.tilt)
   }
   const parts: TrailDoc['parts'] = Object.fromEntries(TRAIL_PARTS.flatMap((id) => rawParts[id] === undefined ? [] : [[id, readPart(kind, id, rawParts[id])]]))
   if (kind === 'walk') return { kind, source, parts, legs: readLegs(raw.legs, parts.body), stride: readStride(raw.stride) }
@@ -144,21 +150,21 @@ export async function latestTrail(asset: AssetHandle): Promise<TrailVersion | nu
   return version === undefined ? null : readTrailVersion(asset, version)
 }
 
-/** A character made to be seen from straight above; the parts turn with the way, so no other view can take them. */
-async function seenFromAbove(asset: AssetHandle): Promise<boolean> {
-  if (asset.meta.kind !== 'character' || asset.meta.method !== 'pixel') return false
-  return characterViewpoint(await directionDefaults(asset), asset.meta).camera === 'top-down'
+/** The view the character is drawn for, or null: only one of pixels has parts to move by. */
+async function trailCamera(asset: AssetHandle): Promise<AssetViewpoint | null> {
+  if (asset.meta.kind !== 'character' || asset.meta.method !== 'pixel') return null
+  return characterViewpoint(await directionDefaults(asset), asset.meta).camera
 }
 
 export async function trailStatus(asset: AssetHandle): Promise<TrailStatus | null> {
-  if (!await seenFromAbove(asset)) return null
+  if (!await trailCamera(asset)) return null
   const [work, latest, touch] = await Promise.all([readWork(asset), latestTrail(asset), new StageStore(asset, TOUCH).listVersions()])
   const hash = hashJson(work.document)
   return { ready: touch.length > 0, version: latest?.version ?? null, draft: hash !== (latest?.documentHash ?? hashJson(EMPTY_TRAIL)) }
 }
 
 export async function trailSend(asset: AssetHandle): Promise<TrailSend | null> {
-  if (!await seenFromAbove(asset)) return null
+  if (!await trailCamera(asset)) return null
   const [{ basicOnly, document }, latest] = await Promise.all([readWork(asset), latestTrail(asset)])
   if (!latest && !Object.keys(document.parts).length) return null
   const sent = latest?.document ?? document
@@ -210,9 +216,10 @@ async function cutParts(asset: AssetHandle, doc: TrailDoc, { source, boxes }: Pi
   const from = (await sources(asset)).find(({ stageId, frameId }) => stageId === source.stageId && frameId === source.frameId)
   if (!from) throw new Error('자를 원본 그림이 없습니다. 손질을 확정한 뒤 다시 열어 주세요.')
   if (![0, 1, 2, 3].includes(source.turns)) throw new Error('돌린 횟수가 올바르지 않습니다')
-  const image = turned(from.image, source.turns)
-  const next: TrailSource = { stageId: from.stageId, version: from.version, frameId: from.frameId, turns: source.turns }
-  const same = !!doc.source && doc.source.stageId === next.stageId && doc.source.frameId === next.frameId && doc.source.turns === next.turns
+  const { tilt } = readTilt(source.tilt)
+  const image = turned(from.image, source.turns, tilt)
+  const next: TrailSource = { stageId: from.stageId, version: from.version, frameId: from.frameId, turns: source.turns, ...(tilt && { tilt }) }
+  const same = !!doc.source && doc.source.stageId === next.stageId && doc.source.frameId === next.frameId && doc.source.turns === next.turns && doc.source.tilt === next.tilt
   const { kind } = doc
   const words = trailWords(kind)
   let legs = doc.kind === 'walk' && same ? doc.legs : []
@@ -277,7 +284,7 @@ function reach(image: Rgba, [x, y]: TrailPoint): number {
   return best
 }
 
-function findIssues(doc: TrailDoc, images: Partial<Record<TrailPartId, Rgba>>): TrailIssue[] {
+function findIssues(doc: TrailDoc, camera: AssetViewpoint, images: Partial<Record<TrailPartId, Rgba>>): TrailIssue[] {
   const issues: TrailIssue[] = []
   const words = trailWords(doc.kind)
   for (const id of TRAIL_PARTS) {
@@ -296,7 +303,7 @@ function findIssues(doc: TrailDoc, images: Partial<Record<TrailPartId, Rgba>>): 
     const widest = Math.max(...hips)
     tell('head', '몸통과 윗다리', widest + joint('head', 'front'), hips.indexOf(widest))
     tell('tail', '윗다리와 아랫다리', joint('head', 'back') + joint('tail', 'front'))
-    return [...issues, ...legIssues(doc)]
+    return [...issues, ...legIssues(doc, camera)]
   }
   for (const id of ['head', 'tail'] as const) {
     if (!doc.joined[id]) issues.push({ id: `apart-${id}`, part: id, text: `${words[id]}가 몸통에 붙지 않았습니다.`, block: true })
@@ -320,7 +327,7 @@ async function partImages(asset: AssetHandle, doc: TrailDoc): Promise<Partial<Re
 /** Parts that no longer look like what they were made from. */
 async function findBehind(asset: AssetHandle, doc: TrailDoc, images: Partial<Record<TrailPartId, Rgba>>, found: Source[], rigs: TrailRig[]): Promise<TrailBehind[]> {
   const from = doc.source && found.find(({ stageId, frameId }) => stageId === doc.source!.stageId && frameId === doc.source!.frameId)
-  const picture = from && turned(from.image, doc.source!.turns)
+  const picture = from && turned(from.image, doc.source!.turns, doc.source!.tilt)
   const cutBehind = ({ box, from: made }: TrailPart, image: Rgba): TrailBehind['reason'] | null => {
     if (!box) return null
     if (!picture || box.x + box.width > picture.width || box.y + box.height > picture.height) return 'gone'
@@ -344,12 +351,13 @@ const BEHIND_WORDS: Record<TrailBehind['reason'], string> = {
   gone: '그림의 원본이 최신 판에 없습니다. 그림을 다시 골라 주세요.'
 }
 
-interface Checked { images: Partial<Record<TrailPartId, Rgba>>; behind: TrailBehind[]; issues: TrailIssue[]; found: Source[]; rigs: TrailRig[] }
+interface Checked { camera: AssetViewpoint; images: Partial<Record<TrailPartId, Rgba>>; behind: TrailBehind[]; issues: TrailIssue[]; found: Source[]; rigs: TrailRig[] }
 
 async function check(asset: AssetHandle, doc: TrailDoc): Promise<Checked> {
+  const camera = await trailCamera(asset) ?? 'top-down'
   const [images, found, rigs] = await Promise.all([partImages(asset, doc), sources(asset), trailRigs(asset, () => bodyBaseDirection(asset))])
   const [behind, moved] = await Promise.all([findBehind(asset, doc, images, found, rigs), movedEnds(asset, doc)])
-  const issues = findIssues(doc, images)
+  const issues = findIssues(doc, camera, images)
   const words = trailWords(doc.kind)
   for (const { part, reason } of behind) {
     const stageId = doc.parts[part]!.box ? doc.source?.stageId : doc.parts[part]!.from?.stageId
@@ -366,7 +374,7 @@ async function check(asset: AssetHandle, doc: TrailDoc): Promise<Checked> {
   if (reused && finishOn(asset.meta.finish)) {
     issues.push({ id: `finish-${reused}`, part: reused, text: '부위에서 가져온 그림에는 마무리가 들어가지 않습니다.', block: false })
   }
-  return { images, behind, issues, found, rigs }
+  return { camera, images, behind, issues, found, rigs }
 }
 
 /** What is wrong with the confirmed snake the next bundle would carry. One with `block` must not be sent. */
@@ -387,9 +395,9 @@ async function refreshed(asset: AssetHandle, doc: TrailDoc): Promise<TrailDoc> {
   for (const id of parts) {
     const from = rigFrom(doc.parts[id])
     if (!from) continue
-    const { stageId, turns, shapeId } = from
-    const key = `${stageId}/${turns}`
-    taken.set(key, { source: { stageId, turns }, parts: { ...taken.get(key)?.parts, [id]: shapeId } })
+    const { stageId, turns, tilt, shapeId } = from
+    const key = `${stageId}/${turns}/${tilt}`
+    taken.set(key, { source: { stageId, turns, ...(tilt && { tilt }) }, parts: { ...taken.get(key)?.parts, [id]: shapeId } })
   }
   for (const picks of taken.values()) next = await reuseParts(asset, next, rigs, picks)
   return parseTrailDoc(next)
@@ -397,20 +405,32 @@ async function refreshed(asset: AssetHandle, doc: TrailDoc): Promise<TrailDoc> {
 
 async function view(asset: AssetHandle): Promise<TrailView> {
   const [{ document: doc, done, undone, basicOnly }, latest] = await Promise.all([readWork(asset), latestTrail(asset)])
-  const { images, behind, issues, found, rigs } = await check(asset, doc)
+  const { camera, images, behind, issues, found, rigs } = await check(asset, doc)
   const hash = hashJson(doc)
+  // Turned round to the right, one that looks to the left stands on its head where the floor is not seen from above.
+  const upright = <T extends { facing: Direction }>(all: T[]): T[] => {
+    const right = camera === 'top-down' ? all : all.filter(({ facing }) => !facing.endsWith('w'))
+    return right.length ? right : all
+  }
   return {
-    hash, doc, basicOnly, issues, behind,
+    hash, camera, doc, basicOnly, issues, behind,
     images: Object.fromEntries(Object.entries(images).map(([id, image]) => [id, pngUrl(encodePng(image))])),
-    sources: found.map(({ stageId, version, frameId, label, facing, image }): TrailSourceView => {
+    // One drawn along the floor of a quarter view is offered level first, and as it is.
+    sources: upright(found).flatMap((from) => {
+      const tilt = tiltToLevel(from.facing, camera, doc.kind)
+      return tilt ? [{ ...from, image: turned(from.image, 0, tilt), tilt }, from] : [from]
+    }).map(({ stageId, version, frameId, label, facing, image, ...rest }): TrailSourceView => {
       const { width, height } = image
       const { left, top, right, bottom } = opaqueBox(image) ?? { left: 0, top: 0, right: width - 1, bottom: height - 1 }
       return {
-        id: `${stageId}/${frameId}`, stageId, version, frameId, label, turns: turnsToRight(facing),
+        id: `${stageId}/${frameId}`, ...('tilt' in rest && { tilt: rest.tilt }), stageId, version, frameId, label, turns: turnsToRight(facing),
         picture: pngUrl(encodePng(image)), width, height, paint: { x: left, y: top, width: right - left + 1, height: bottom - top + 1 }
       }
     }),
-    rigs: await Promise.all(rigs.map((rig) => rigView(asset, rig))),
+    rigs: await Promise.all(upright(rigs).flatMap((rig) => {
+      const tilt = tiltToLevel(rig.facing, camera, doc.kind)
+      return tilt ? [rigView(asset, rig, tilt), rigView(asset, rig)] : [rigView(asset, rig)]
+    })),
     undo: done.length > 0, redo: undone.length > 0,
     version: latest?.version ?? null, confirmed: latest?.documentHash === hash
   }
@@ -418,7 +438,7 @@ async function view(asset: AssetHandle): Promise<TrailView> {
 
 async function trailAsset(target: Target): Promise<AssetHandle> {
   const asset = await stageAsset(target)
-  if (!await seenFromAbove(asset)) throw new Error('탑뷰 캐릭터에서만 이동 방식을 만들 수 있습니다.')
+  if (!await trailCamera(asset)) throw new Error('픽셀로 그린 캐릭터에서만 이동 방식을 만들 수 있습니다.')
   return asset
 }
 
@@ -431,7 +451,7 @@ export async function changeTrail(target: Target, action: TrailAction): Promise<
   return withTaskGraphLock(first, async () => {
     const asset = await trailAsset(target)
     await refuseHeld(asset.dir, 'edit')
-    const work = await readWork(asset)
+    const [work, camera] = [await readWork(asset), (await trailCamera(asset))!]
     if (action.kind === 'basicOnly') {
       await writeWork(asset, { ...work, basicOnly: action.on })
       return view(asset)
@@ -455,7 +475,7 @@ export async function changeTrail(target: Target, action: TrailAction): Promise<
           : action.kind === 'refresh' ? await refreshed(asset, work.document)
             : action.kind === 'kind' ? await switched(asset, work, action.to)
               : edited(work.document, action.doc)
-    const document = legsMissing(changed) ? withFirstLegs(changed, decodePng(await asset.blobs.get(changed.parts.body!.image)), await rigHip(asset, changed)) : changed
+    const document = legsMissing(changed) ? withFirstLegs(changed, decodePng(await asset.blobs.get(changed.parts.body!.image)), await rigHip(asset, changed), camera) : changed
     if (hashJson(document) !== action.hash) {
       await writeWork(asset, { ...work, document, done: [...work.done, work.document].slice(-UNDO_STEPS), undone: [] })
     }
@@ -480,6 +500,8 @@ async function switched(asset: AssetHandle, { document: doc, done }: Work, to: T
     if (document.kind === to) return document
   }
   const start: SnakeDoc | WalkDoc = to === 'walk' ? EMPTY_WALK : EMPTY_TRAIL
+  // The two ways to move turn a picture back by different angles, so one turned for the other way is picked again.
+  if (doc.source?.tilt || rigFrom(doc.parts.body)?.tilt) return start
   if (!doc.parts.body) return { ...start, source: doc.source }
   const { front: _front, back: _back, ...body } = doc.parts.body
   return { ...start, source: doc.source, parts: { body: { ...body, ...firstJoints('body', decodePng(await asset.blobs.get(body.image)), to) } } }

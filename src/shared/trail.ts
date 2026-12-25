@@ -3,8 +3,10 @@
  * from the picture's top left. The bundle carries `SnakeTrail` in asset.json and three PNGs (export-bundle-spec v4).
  * W222: or a body carried by 2–8 legs that step by themselves (`WalkTrail`), in the same three PNGs: the head is the
  * upper leg, the tail the lower leg, and every leg is drawn with those two.
+ * W223: the same for quarter and side views. The bundle says nothing of the view: the game that takes it draws by its own.
  */
 import type { FinishSettings } from './finish'
+import type { AssetViewpoint } from './mannequin'
 import type { Direction } from './rig'
 
 /** Where its work and confirmed versions are kept (`stages/trail/`), and its name in the records of a send. */
@@ -50,7 +52,8 @@ export interface SnakeTrail {
 }
 
 /**
- * `hip`: inside the body. `foot`: where it stands at rest, from the body's top left too, so it may be outside.
+ * `hip`: inside the body. `foot`: where it stands at rest, from the body's top left too, so it may be outside. Seen at a
+ * slant or from the side the feet are below the body, by as much as it is off the floor.
  * `bend` 1: the knee goes to the side the way hip → foot points after a quarter turn clockwise on screen.
  */
 export interface WalkLeg { hip: TrailPoint; foot: TrailPoint; bend: 1 | -1 }
@@ -64,7 +67,7 @@ export interface WalkTrail {
   head: TrailPicture & { front: TrailPoint; back: TrailPoint }
   /** The lower leg; `back` is the foot. */
   tail: TrailPicture & { front: TrailPoint; back: TrailPoint }
-  /** From the front, in pairs: the left leg (up on screen, as the body looks right) and then the right one. */
+  /** From the front, in pairs: the left leg (up on screen, as the body looks right; the far one from the side) and then the right one. */
   legs: WalkLeg[]
 }
 export type MovementTrail = SnakeTrail | WalkTrail
@@ -72,6 +75,12 @@ export type MovementTrail = SnakeTrail | WalkTrail
 export interface TrailBox { x: number; y: number; width: number; height: number }
 /** Quarter turns clockwise that make the picture face right. */
 export type TrailTurns = 0 | 1 | 2 | 3
+/**
+ * W223: how far a picture drawn along the floor of a quarter view (1 down for 2 along) is turned back before the quarter
+ * turns, in halves of that slope, clockwise. Absent when it is not. The game turns a snake's pieces by the whole slope and
+ * a body on legs by half of it, so each looks as it was drawn when it goes the way it was drawn.
+ */
+export type TrailTilt = 1 | -1 | 2 | -2
 
 /** The confirmed picture the parts were cut from. */
 export interface TrailSource {
@@ -79,12 +88,13 @@ export interface TrailSource {
   version: number
   frameId: string
   turns: TrailTurns
+  tilt?: TrailTilt
 }
 
 /** W221: what a cut part was made from. The picture is `TrailDoc.source`; its newest cut may be of a newer version. */
 export interface TrailCutFrom { stageId: string; version: number; finish: FinishSettings | null }
 /** W221: a confirmed part of 06 or 08 (its setup shape), turned to face right. */
-export interface TrailRigFrom { stageId: string; version: number; shapeId: string; turns: TrailTurns }
+export interface TrailRigFrom { stageId: string; version: number; shapeId: string; turns: TrailTurns; tilt?: TrailTilt }
 
 export interface TrailPart extends TrailPicture {
   image: { hash: string; ext: string }
@@ -140,7 +150,7 @@ export interface TrailSourceView extends Omit<TrailSource, 'turns'> {
   id: string
   label: string
   turns: TrailTurns
-  /** Not turned: as confirmed. */
+  /** Not turned: as confirmed, or made level when it has a `tilt`. */
   picture: string
   width: number
   height: number
@@ -154,6 +164,8 @@ export interface TrailRigView {
   version: number
   label: string
   turns: TrailTurns
+  /** Its canvas and parts are made level. */
+  tilt?: TrailTilt
   /** The canvas, not turned. */
   width: number
   height: number
@@ -176,6 +188,7 @@ export interface TrailBehind { part: TrailPartId; reason: 'version' | 'finish' |
 
 export interface TrailView {
   hash: string
+  camera: AssetViewpoint
   doc: TrailDoc
   images: Partial<Record<TrailPartId, string>>
   sources: TrailSourceView[]
@@ -191,7 +204,7 @@ export interface TrailView {
   issues: TrailIssue[]
 }
 
-/** What the character screen reads to place the step; absent for a character not seen from above. */
+/** What the character screen reads to place the step; absent for a character without pixel pictures. */
 export interface TrailStatus {
   /** The 손질 its parts are cut from is confirmed. */
   ready: boolean
@@ -214,10 +227,10 @@ export type SnakeEdit = Pick<SnakeDoc, 'count' | 'joined'> & { kind?: 'snake'; p
 export type WalkEdit = Pick<WalkDoc, 'kind' | 'legs' | 'stride'> & { points: TrailPoints }
 
 export type TrailAction =
-  | { kind: 'cut'; hash: string; source: Pick<TrailSource, 'stageId' | 'frameId' | 'turns'>; boxes: Partial<Record<TrailPartId, TrailBox>> }
+  | { kind: 'cut'; hash: string; source: Pick<TrailSource, 'stageId' | 'frameId' | 'turns' | 'tilt'>; boxes: Partial<Record<TrailPartId, TrailBox>> }
   | { kind: 'picture'; hash: string; part: TrailPartId; png: Uint8Array }
   /** `parts`: shape ids of one 06/08. Their joints come along; a part not named stays. */
-  | { kind: 'reuse'; hash: string; source: Pick<TrailRigFrom, 'stageId' | 'turns'>; parts: Partial<Record<TrailPartId, string>> }
+  | { kind: 'reuse'; hash: string; source: Pick<TrailRigFrom, 'stageId' | 'turns' | 'tilt'>; parts: Partial<Record<TrailPartId, string>> }
   /** Makes every part in `behind` again from the newest version, with the joints a person moved kept. */
   | { kind: 'refresh'; hash: string }
   | { kind: 'edit'; hash: string; doc: SnakeEdit }
@@ -240,7 +253,14 @@ export const TRAIL_IPC = { open: 'trail:open', act: 'trail:act' } as const
 
 /** Turns clockwise from where a picture faces to the right. */
 export function turnsToRight(facing: Direction): TrailTurns {
-  return facing === 's' ? 3 : facing === 'w' ? 2 : facing === 'n' ? 1 : 0
+  return facing === 's' ? 3 : facing.endsWith('w') ? 2 : facing === 'n' ? 1 : 0
+}
+
+/** What makes a picture facing that way the right-facing one of that way to move. */
+export function tiltToLevel(facing: Direction, camera: AssetViewpoint, kind: TrailKind): TrailTilt | undefined {
+  if (camera !== 'quarter' || facing.length < 2) return undefined
+  const back = facing === 'se' || facing === 'nw'
+  return kind === 'walk' ? back ? -1 : 1 : back ? -2 : 2
 }
 
 const size = ({ width, height }: TrailPicture): TrailPicture => ({ width, height })
@@ -276,20 +296,26 @@ export function legLengths({ head, tail }: TrailDoc['parts']): [number, number] 
   return [length(head), length(tail)]
 }
 
+/** 「왼쪽 1번째 다리」, counted from the front. From the side the left leg is the one behind the body. */
+export const legName = (leg: number, camera: AssetViewpoint): string =>
+  `${(camera === 'side' ? ['먼 쪽', '가까운 쪽'] : ['왼쪽', '오른쪽'])[leg % 2]} ${Math.floor(leg / 2) + 1}번째 다리`
+
 /** The x of pair `pair` of `pairs`, from the front, over `left`…`right` of the body. */
 const pairX = (pair: number, pairs: number, left: number, right: number): number => Math.round(right - (pair + 0.5) / pairs * (right - left))
 
-/** The knee of a leg in the front half goes ahead, in the hind half back, so neighbours open out. `side` 0: the left leg. */
+/** The knee of a leg in the front half goes ahead, in the hind half back, so neighbours open out. `side` 0: the foot is up from the hip, 1: down. */
 export const kneeOut = (pair: number, pairs: number, side: number): 1 | -1 => (pair * 2 < pairs) === (side === 0) ? 1 : -1
 
 /**
  * Legs to start from: the hips spread over the body, 1–2 px inside its edge; the feet out at 3/4 of the leg's length, the
  * front ones ahead and the hind ones behind; the knees away from the middle. `edge(x)`: the painted top and bottom there.
+ * Seen at a slant or from the side the body stands above its feet: `standingLegs`.
  */
-export function firstLegs(parts: TrailDoc['parts'], count: WalkCount, paint: TrailBox, edge: (x: number) => readonly [number, number]): WalkLeg[] {
+export function firstLegs(parts: TrailDoc['parts'], count: WalkCount, paint: TrailBox, edge: (x: number) => readonly [number, number], camera: AssetViewpoint = 'top-down'): WalkLeg[] {
   const [upper, lower] = legLengths(parts)
   const reach = Math.max((upper + lower) * 0.75, Math.abs(upper - lower) + 1)
   const pairs = count / 2
+  if (camera !== 'top-down') return standingLegs(pairs, reach, paint, edge, camera)
   return Array.from({ length: pairs }, (_, pair) => {
     const x = pairX(pair, pairs, paint.x, paint.x + paint.width - 1)
     const [top, bottom] = edge(x)
@@ -301,6 +327,26 @@ export function firstLegs(parts: TrailDoc['parts'], count: WalkCount, paint: Tra
       return { hip, foot: footInRange([hip[0] + Math.sin(turn) * reach, hip[1] + side * Math.cos(turn) * reach]), bend: kneeOut(pair, pairs, side < 0 ? 0 : 1) }
     })
   }).flat()
+}
+
+/**
+ * Seen at a slant (quarter) the far leg hangs from the middle of the body and its foot is higher on screen than the near
+ * one's; from the side both hang from its underside, a little apart, and every foot is on one line.
+ */
+function standingLegs(pairs: number, reach: number, paint: TrailBox, edge: (x: number) => readonly [number, number], camera: 'quarter' | 'side'): WalkLeg[] {
+  const hips = Array.from({ length: pairs }, (_, pair) => {
+    const x = pairX(pair, pairs, paint.x, paint.x + paint.width - 1)
+    const [top, bottom] = edge(x)
+    const near = Math.max(top, bottom - 2)
+    return { ahead: pairs === 1 ? 0 : (0.5 - pair / (pairs - 1)) * 2, x, near, far: camera === 'side' ? near : Math.min(near, Math.floor((top + bottom) / 2)) }
+  })
+  const line = (of: 'near' | 'far', drop: number): number => Math.max(Math.min(...hips.map((hip) => hip[of])) + drop * reach, Math.max(...hips.map((hip) => hip[of])) + 1)
+  const near = line('near', camera === 'side' ? 1 : 0.85)
+  const far = camera === 'side' ? near : Math.min(near - 0.45 * reach, line('far', 1.05))
+  return hips.flatMap((at, pair) => ([0, 1] as const).map((side): WalkLeg => ({
+    hip: [at.x, side ? at.near : at.far], bend: kneeOut(pair, pairs, 1),
+    foot: footInRange([at.x + (camera === 'side' ? at.ahead / 4 + (side ? -1 : 1) / 8 : at.ahead * 0.35) * reach, side ? near : far])
+  })))
 }
 
 const footInRange = (point: readonly number[]): TrailPoint =>

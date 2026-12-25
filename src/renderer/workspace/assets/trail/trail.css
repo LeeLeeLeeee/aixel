@@ -54,6 +54,10 @@ button.trail-part:focus-visible { outline: 2px solid #fff; outline-offset: 2px; 
 .trail-play { position: absolute; left: 12px; bottom: 12px; background: #000c; }
 
 /* W222: a body on legs. */
+/* W223: under the hips and feet, over the pictures. */
+.trail-raise { position: absolute; padding: 0; border: 0; background: transparent; cursor: ns-resize; touch-action: none; }
+.trail-raise:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.trail-floor { position: absolute; left: -40px; right: -40px; border-top: 2px solid #5c5c5c; pointer-events: none; }
 .trail-walk img { position: absolute; max-width: none; }
 .trail-hip { width: 20px; height: 20px; border-width: 3px; }
 .trail-foot { background: #60a5fa; }
