@@ -51,7 +51,7 @@ function reached({ x, y }: Spot, [upper, lower]: readonly [number, number], came
 }
 
 /** Legs that go out to both sides of the body, as they are painted from above. */
-const paintedFromAbove = (legs: WalkTrail['legs']): boolean => legs.some(({ hip, foot }) => foot[1] < hip[1])
+export const paintedFromAbove = (legs: WalkTrail['legs']): boolean => legs.some(({ hip, foot }) => foot[1] < hip[1])
 
 const lengthOf = ({ front, back }: WalkTrail['head']): number => Math.hypot(front[0] - back[0], front[1] - back[1])
 
@@ -125,13 +125,24 @@ export function shortestLimits(stand: Stand): number[] {
   return stand.legs.map((_, leg) => Math.min(...ways.map((limit) => limit[leg])))
 }
 
+/** Rounding does not choose between two legs that are as deep. */
+function legDepth(home: Spot, look: Look): number {
+  return Math.round(turned(home, look).y * 1000) / 1000
+}
+
+export function legLight({ camera, legs }: Stand, leg: number, look: Look, unit: number): number {
+  if (camera === 'top-down') return 1
+  if (camera === 'side') return leg % 2 ? 1 : 0.72
+  const depth = legDepth(legs[leg].home, look)
+  return 0.82 + 0.18 * clamp(1 + (depth - NEARER) / (8 * unit), 0, 1)
+}
+
 /** The legs from back to front, split by whether they are behind the body. */
 export function legOrder({ camera, legs }: Stand, look: Look): { behind: number[]; before: number[] } {
   const all = legs.map((_, leg) => leg)
   if (camera === 'top-down') return { behind: all, before: [] }
   if (camera === 'side') return { behind: all.filter((leg) => leg % 2 === 0), before: all.filter((leg) => leg % 2) }
-  // Rounding does not choose between two that are as deep.
-  const deep = legs.map(({ home }) => Math.round(turned(home, look).y * 1000) / 1000)
+  const deep = legs.map(({ home }) => legDepth(home, look))
   const order = all.toSorted((a, b) => deep[a] - deep[b] || a - b)
   return { behind: order.filter((leg) => deep[leg] <= NEARER), before: order.filter((leg) => deep[leg] > NEARER) }
 }

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import type { WalkTrail } from '../../src/shared/trail'
-import { gaitOf, standing, stepWalker, turnRound, walkerLegs, type Gait } from '../../src/renderer/workspace/assets/trail/walkGait'
-import { bodyTurn, flat, legOrder, seen } from '../../src/shared/trailStand'
+import { gaitOf, groupOf, standing, stepWalker, turnRound, walkerLegs, walkerMiddle, type Gait } from '../../src/renderer/workspace/assets/trail/walkGait'
+import { bodyTurn, flat, hipAt, legOrder, seen } from '../../src/shared/trailStand'
 import type { AssetViewpoint } from '../../src/shared/mannequin'
 import poses from '../fixtures/walk-poses.json'
 import quarter from '../fixtures/walk-poses-quarter.json'
@@ -18,10 +18,10 @@ const slanted = quarter.filter(alone)
 /** The preview steps in source px; the game's px here, so its 0.01 px of slack in a stretched leg is the same. */
 function scaled(gait: Gait, by: number): Gait {
   const spot = ({ x, y }: { x: number; y: number }) => ({ x: x * by, y: y * by })
-  const { legs, lengths, stride, radius, rise, unit } = gait
+  const { legs, lengths, stride, radius, rise, sideLow, unit } = gait
   return {
     ...gait, legs: legs.map((leg) => ({ ...leg, hip: spot(leg.hip), home: spot(leg.home) })),
-    lengths: [lengths[0] * by, lengths[1] * by], stride: stride * by, radius: radius * by, rise: rise * by, unit: unit * by
+    lengths: [lengths[0] * by, lengths[1] * by], stride: stride * by, radius: radius * by, rise: rise * by, sideLow: sideLow * by, unit: unit * by
   }
 }
 
@@ -44,6 +44,7 @@ it.each(slanted.map((one) => [one.name, one] as const))('쿼터뷰에서 Godot�
     const pose = one.poses[ticks / one.every - 1]
     const at = `${ticks}틱`
     near(seen(walker.at, camera), pose.at, `${at} 몸`)
+    near(walkerMiddle(gait, walker), pose.body, `${at} 그린 몸`)
     expect(gait.rise).toBeCloseTo(pose.rise, 3)
     expect(Math.abs(Math.sin((bodyTurn(camera, walker) - pose.turn) / 2)), `${at} 기울기`).toBeLessThan(0.001)
     expect([walker.flip, walker.group, walker.up], at).toEqual([pose.mirror, pose.group, pose.stepping])
@@ -72,6 +73,7 @@ it.each(mine.map((one) => [one.name, one] as const))('Godot과 같은 발, 무�
     const pose = wanted[ticks / every - 1]
     const at = `${ticks}틱`
     near(walker.at, pose.at, `${at} 몸`)
+    near(walkerMiddle(gait, walker), pose.body, `${at} 그린 몸`)
     expect(Math.hypot(Math.cos(walker.angle) - Math.cos(pose.angle), Math.sin(walker.angle) - Math.sin(pose.angle)), `${at} 방향`).toBeLessThan(0.001)
     expect([walker.flip, walker.group, walker.up], at).toEqual([pose.mirror, pose.group, pose.stepping])
     walker.feet.forEach((foot, leg) => near(foot, pose.feet[leg], `${at} 발 ${leg}`))
@@ -90,6 +92,60 @@ it('옆뷰 비교에는 다리 2·4·6·8개를 옆에서 그린 것과 위에�
   expect(level.map(({ trail }) => trail.count)).toEqual([2, 4, 6, 8, 2, 4, 6, 8])
 })
 
+const sixLegs = [
+  ['top-down', mine.find(({ trail }) => trail.count === 6)!.trail],
+  ['quarter', slanted.find(({ trail }) => trail.count === 6)!.trail],
+  ['side', level.find(({ trail }) => trail.count === 6)!.trail],
+] as const
+
+it.each(sixLegs)('%s 6족은 보행 중 무게를 옮기고 멈추면 몸이 다시 고정된다', (camera, trail) => {
+  const gait = gaitOf(trail as WalkTrail, camera)
+  let walker = standing(gait, { x: 0, y: 0 })
+  const points = Array.from({ length: 210 }, (_, tick) => {
+    walker = stepWalker(gait, walker, { x: tick < 120 ? 0.7 : 0, y: 0 })
+    const at = seen(walker.at, camera)
+    const rest = hipAt(gait, 0, walker)
+    const { hip } = walkerLegs(gait, walker)[0]
+    const body = walkerMiddle(gait, walker)
+    const shift = { x: body.x - at.x, y: body.y - at.y + gait.rise }
+    expect(hip.x - at.x - rest.x).toBeCloseTo(shift.x, 5)
+    expect(hip.y - at.y - rest.y).toBeCloseTo(shift.y, 5)
+    return shift
+  })
+  const walking = points.slice(30, 120)
+  const across = walking.map(({ y }) => y)
+  expect(Math.max(...across) - Math.min(...across)).toBeGreaterThan(0.5)
+  for (let i = 31; i < 210; i++) {
+    expect(Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y)).toBeLessThan(1)
+  }
+  for (let i = 120; i < 210; i++) {
+    expect(Math.hypot(points[i].x, points[i].y)).toBeLessThanOrEqual(Math.hypot(points[i - 1].x, points[i - 1].y) + 1e-6)
+  }
+  for (const { x, y } of points.slice(180)) expect(Math.hypot(x, y)).toBeLessThan(0.01)
+})
+
+it.each(sixLegs)('%s 6족은 몸을 받치는 발을 고정하고 같은 그룹의 앞발과 뒷발도 차례로 뗀다', (camera, trail) => {
+  const gait = gaitOf(trail as WalkTrail, camera)
+  let walker = standing(gait, { x: 0, y: 0 })
+  const samples: number[] = []
+  for (let tick = 0; tick < 120; tick++) {
+    const before = walker
+    walker = stepWalker(gait, walker, { x: 0.7, y: 0 })
+    if (tick >= 30 && before.group === walker.group) {
+      walker.feet.forEach((foot, i) => {
+        if (groupOf(i) !== walker.group) expect(foot).toEqual(before.feet[i])
+      })
+    }
+    if (walker.done < 0.09 || walker.done > 0.18) continue
+    const lifts = walkerLegs(gait, walker).map(({ foot }, i) => seen(walker.feet[i], camera).y - foot.y)
+    const first = groupOf(0) === walker.group ? 0 : 1
+    const last = groupOf(4) === walker.group ? 4 : 5
+    samples.push(camera === 'side' ? lifts[first] - lifts[last] : lifts[last] - lifts[first])
+  }
+  expect(samples.length).toBeGreaterThan(5)
+  expect(Math.min(...samples)).toBeGreaterThan(0.02)
+})
+
 it.each(level.map((one) => [one.name, one] as const))('옆뷰에서 Godot과 같은 높이, 발, 무릎과 돌기: %s', (_name, one) => {
   const gait = scaled(gaitOf(one.trail as WalkTrail, 'side'), one.scale)
   let walker = standing(gait, { x: one.start[0], y: one.start[1] }, one.look === 1 ? 0 : Math.PI)
@@ -102,7 +158,7 @@ it.each(level.map((one) => [one.name, one] as const))('옆뷰에서 Godot과 같
     if (++ticks % one.every) continue
     const pose = one.poses[ticks / one.every - 1]
     const at = `${ticks}틱`
-    near({ x: walker.at.x, y: walker.at.y - gait.rise }, pose.middle, `${at} 몸`)
+    near(walkerMiddle(gait, walker), pose.middle, `${at} 몸`)
     expect([walker.flip, walker.group, walker.up], at).toEqual([pose.side, pose.group, pose.stepping])
     walker.feet.forEach((foot, leg) => near(foot, pose.feet[leg], `${at} 발 ${leg}`))
     walkerLegs(gait, walker).forEach(({ hip, knee, foot, side: bend }, leg) => {

@@ -2,11 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { fitZoom } from '../../../common/pictureZoom'
 import type { AssetViewpoint } from '../../../../shared/mannequin'
 import type { TrailPartId, TrailView, WalkTrail } from '../../../../shared/trail'
-import { bodyTurn, flat, legOrder, seen } from '../../../../shared/trailStand'
+import { bodyTurn, flat, legLight, legOrder, seen } from '../../../../shared/trailStand'
 import { useSize } from './trailDrag'
 import type { Spot } from './trailGeometry'
 import { usePictures } from './usePictures'
-import { gaitOf, standing, stepWalker, TICK, walkerLegs, type Walker } from './walkGait'
+import { gaitOf, standing, stepWalker, TICK, walkerLegs, walkerMiddle, type Walker } from './walkGait'
 import { middle } from './walkGeometry'
 
 /** Steps of one foot a second. */
@@ -60,18 +60,19 @@ export function WalkMove({ trail, camera, images }: { trail: WalkTrail; camera: 
       let now = walker.current ?? standing(gait, flat(corners[0], camera))
       for (; owed >= TICK; owed -= TICK) now = tick(now)
       walker.current = now
-      const put = (id: TrailPartId, at: Spot, angle: number, flip: number, own: number, pivot: Spot): void => {
+      const put = (id: TrailPartId, at: Spot, angle: number, flip: number, own: number, pivot: Spot, along = 1): void => {
         context.save()
         context.translate(origin.x + at.x * zoom, origin.y + at.y * zoom)
         context.rotate(angle)
-        context.scale(zoom, zoom * flip)
+        context.scale(zoom * along, zoom * flip)
         context.rotate(-own)
         context.drawImage(pictures[id], -pivot.x, -pivot.y)
         context.restore()
       }
       const limb = (id: 'head' | 'tail', from: Spot, to: Spot, side: number): void => {
         const [front, back] = [middle(trail[id].front), middle(trail[id].back)]
-        put(id, from, Math.atan2(to.y - from.y, to.x - from.x), side, Math.atan2(back.y - front.y, back.x - front.x), front)
+        const along = camera === 'side' ? Math.hypot(to.x - from.x, to.y - from.y) / Math.hypot(back.x - front.x, back.y - front.y) : 1
+        put(id, from, Math.atan2(to.y - from.y, to.x - from.x), side, Math.atan2(back.y - front.y, back.x - front.x), front, along)
       }
       context.setTransform(ratio, 0, 0, ratio, 0, 0)
       context.clearRect(0, 0, room.width, room.height)
@@ -92,13 +93,16 @@ export function WalkMove({ trail, camera, images }: { trail: WalkTrail; camera: 
       const legs = walkerLegs(gait, now)
       const leg = (i: number): void => {
         const { hip, knee, foot, side } = legs[i]
+        const light = legLight(gait, i, now, gait.unit)
+        context.save()
+        if (light < 1) context.filter = `brightness(${light})`
         limb('tail', knee, foot, side)
         limb('head', hip, knee, side)
+        context.restore()
       }
       const { behind, before: ahead } = legOrder(gait, now)
       behind.forEach(leg)
-      const at = seen(now.at, camera)
-      put('body', { x: at.x, y: at.y - gait.rise }, bodyTurn(camera, now), now.flip, 0, { x: trail.body.width / 2, y: trail.body.height / 2 })
+      put('body', walkerMiddle(gait, now), bodyTurn(camera, now), now.flip, 0, { x: trail.body.width / 2, y: trail.body.height / 2 })
       ahead.forEach(leg)
       if (playing) frame = requestAnimationFrame(draw)
     }
