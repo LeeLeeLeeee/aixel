@@ -89,8 +89,9 @@ import { coverPlanOf, makeCover } from '../library/coverFirst'
 import { TileCard } from './TileCard'
 import { defaultPaintRun, PaintScriptCard } from './PaintScriptCard'
 import { AssetInputsCard } from './AssetInputsCard'
-import { copiedPerGame, EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE, KIND_CARDS, KIND_JUDGED_STAGES, PROP_FINISH_STAGE, PROP_STATES_STAGE, type PropState } from '../../shared/kinds'
+import { copiedPerGame, EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE, itemAnimationStage, ITEM_FINISH_STAGE, KIND_CARDS, KIND_JUDGED_STAGES, PROP_ANIMATION_STAGE, PROP_FINISH_STAGE, PROP_STATES_STAGE, type PropState } from '../../shared/kinds'
 import { propFinishChanges } from '../../shared/propFinish'
+import { PropFromItemDialog } from './kinds/PropFromItemDialog'
 import { StateChip } from './StateChip'
 import { NextAction, WorkerLine } from './NextAction'
 import { RIG_CHAIN_SCREENS, RigChainCard, rigChainAsked, useRigChainBehind } from './RigChainCard'
@@ -1131,39 +1132,58 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   // layer editor this screen shows (직접 그리기 per layer), so it offers no pixel editor.
   const layeredEffect = stage.kindPanel?.layered?.kind === 'effect'
   const onEditor = stage.def.editable && !layeredEffect ? () => p.onEditor(stage.def.id, graph.method) : null
+  const itemAnimation = graph.kind === 'item' && graph.method === 'pixel' && stage.def.id === ITEM_FINISH_STAGE && latest
+    ? <button type="button" className="ws-btn" disabled={p.busy || !!stage.heldWhy}
+      title={`확정한 마무리 ${latest.version}판의 배치 애니메이션`}
+      onClick={() => p.onEditor(itemAnimationStage(latest.version, graph.finish?.settings), graph.method, undefined, undefined, true)}>배치 애니메이션</button> : null
+  const [copying, setCopying] = useState(false)
+  // A one-picture prop is the one that takes states (propStates): no layers, no door frame.
+  const propAnimation = graph.method === 'pixel' && stage.def.id === PROP_FINISH_STAGE && propStates && latest
+    ? <button type="button" className="ws-btn" disabled={p.busy || !!stage.heldWhy} title="방 목표를 이뤘을 때 한 번 재생할 컷"
+      onClick={() => p.onEditor(PROP_ANIMATION_STAGE, graph.method, undefined, undefined, true)}>성공 연출</button> : null
+  const copyItem = itemAnimation && p.onOpenAsset ? <>
+    <button type="button" className="ws-btn" disabled={p.busy || !!stage.heldWhy} onClick={() => setCopying(true)}>이 판으로 소품 만들기</button>
+    {copying && <PropFromItemDialog root={root} assetId={assetId} onClose={() => setCopying(false)} onMade={(made) => {
+      setCopying(false)
+      p.onOpenAsset?.(made)
+    }} />}
+  </> : null
   const editLabel = traits.mannequin ? '모형 맞추기' : scene && traits.sceneModel ? '3D 모델 편집' : '직접 고치기'
   // Another game has its own copy, so the picked game decides whether this version went out.
   const sendGame = useSendGame(root, assetId, graph.kind === 'door')
   const otherGame = copiedPerGame(graph.kind) && sendGame.others && sendGame.gameId !== sendGame.own ? sendGame.gameId : null
   const sentHere = (version: number | null | undefined): boolean => otherGame ? !!game?.sentTo?.includes(otherGame) : !!version
-  const gamePicker = copiedPerGame(graph.kind) && graph.kind !== 'effect' && sendable && !graph.pngOnly && sendGame.others ? <>
+  const tileFinish = kind === 'tileset' && (stage.def.id === TILESET_FINISH_STAGE || stage.def.id === MATERIAL_FINISH_STAGE)
+  const savedTileset = tileFinish && traits.exportStage &&
+    stage.draft && !isLatest && !graph.pngOnly && !legacyTileset && stage.state !== 'upstream-changed' ? latest : null
+  const gamePicker = copiedPerGame(graph.kind) && graph.kind !== 'effect' && (sendable || savedTileset) && !graph.pngOnly && sendGame.others ? <>
     {sendGame.picker(p.busy, () => setSendError(null))}
     {graph.kind === 'door' && otherGame && <p className="hint">받는 게임에 벽 세트가 없으면 함께 보냅니다.</p>}
   </> : null
   // 흠 14: a refused send is said as an error on the send card, not in the line under the title.
   const [sendError, setSendError] = useState<{ version: number; text: string } | null>(null)
-  const sendToGame = async (): Promise<void> => {
-    if (graph.pngOnly && sendable) {
+  const sendToGame = async (selected = sendable): Promise<void> => {
+    if (graph.pngOnly && selected) {
       await once(async () => {
-        const r = await window.aixelExport.savePng({ root, assetId }, sendable.version)
-        setSendError(r.ok ? null : { version: sendable.version, text: `PNG를 내보내지 못했습니다. ${r.error}` })
+        const r = await window.aixelExport.savePng({ root, assetId }, selected.version)
+        setSendError(r.ok ? null : { version: selected.version, text: `PNG를 내보내지 못했습니다. ${r.error}` })
         if (r.ok && r.saved) p.setMessage('PNG를 저장했습니다.')
       })
       return
     }
     if (navigation?.asset) return navigation.asset.onSend()
-    if (!sendable) return
+    if (!selected) return
     if (graph.kind === 'effect') {
-      setEffectSend(sendable.version)
+      setEffectSend(selected.version)
       return
     }
     if (stage.def.id === '05-prop' && stage.def.inputs.includes('04-layers')) {
-      setLayeredSend(sendable.version)
+      setLayeredSend(selected.version)
       return
     }
     await once(async () => {
-      const r = await window.aixelExport.sendToGame({ root, assetId }, sendable.version, copiedPerGame(graph.kind) ? sendGame.gameId : undefined)
-      setSendError(r.ok ? null : { version: sendable.version, text: `게임에 보내지 못했습니다. ${r.error}` })
+      const r = await window.aixelExport.sendToGame({ root, assetId }, selected.version, copiedPerGame(graph.kind) ? sendGame.gameId : undefined)
+      setSendError(r.ok ? null : { version: selected.version, text: `게임에 보내지 못했습니다. ${r.error}` })
       if (r.ok) {
         if (copiedPerGame(graph.kind)) {
           rememberSentGame(root, assetId, sendGame.gameId)
@@ -1174,6 +1194,10 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       }
     })
   }
+  const savedSendWhy = stage.heldWhy ?? stage.sendWhy ?? gameError ?? (game ? null : '내보내기 상태를 읽는 중입니다…')
+  const sendSaved = savedTileset && !sentHere(savedTileset.exportVersion) && <button type="button" className={p.classic ? 'btn' : 'ws-btn'}
+    disabled={p.busy || going || waiting || !!savedSendWhy} title={savedSendWhy ?? '지금 작업본은 그대로 두고 확정한 판만 보냅니다.'}
+    onClick={() => void sendToGame(savedTileset)}>확정한 {savedTileset.version}판 보내기</button>
   const choose = async (inputStageId: string, choice: 'keep' | 'restart', selection?: PictureSetPick): Promise<void> => {
     p.setBusy(true)
     try {
@@ -1580,6 +1604,9 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     if (comparedEdits && !count) return comparedEdits
     if (partDraftWords && !count && noDifference) return `작업본 부위 편집 · ${partDraftWords}`
     if (diff && compare && count !== undefined) {
+      if (tileFinish && compare.kind === 'version') {
+        return `${compare.version}판과 미리보기만 비교 · 다른 칸 ${count.toLocaleString()}개`
+      }
       if (noDifference) return `${compareLabel.replace(/^이전 판 · /, '')}${wordJosa(compareLabel, '과', '와')} 같음 · 비교할 차이 없음`
       const before = compareVersionRow?.propFinish
       const after = stage.kindPanel?.finish
@@ -2217,7 +2244,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     else if (sendable && !sentHere(sendable.exportVersion) && !following) command = { id: 'send', label: '게임에 보내기', run: () => void sendToGame(),
       disabledWhy: stage.sendWhy ?? gameError ?? (game ? null : '내보내기 상태를 읽는 중입니다…') }
     else if (stage.state === 'confirmed' && following) command = { id: 'next', label: '다음 단계로', run: () => p.onStage(following.def.id) }
-    const tileSendError = sendError?.version === sendable?.version ? sendError?.text : null
+    const tileSendError = sendError?.version === (sendable ?? savedTileset)?.version ? sendError?.text : null
     const coverWords = coverPlan && !p.message ? (coverPlan.journey === 'ai-tile' ? '재질 마무리를 확정하면 AI 타일을 만듭니다.' : coverPlan.journey === 'join-materials' ? '두 재질을 모두 확정하면 타일셋을 만듭니다.' : stage.def.id === MATERIAL_FINISH_STAGE && stage.state === 'confirmed'
       ? '빈 곳 덮개 대기 · 덮개 타일셋 만들기' : '빈 곳 덮개 대기 · 마무리 확정 뒤 덮개 타일셋') : null
     // W83 E2: 16조각 요청 (경계 모양으로 맡기는 경계 다듬기) runs here, in the 디자인 단계.
@@ -2258,7 +2285,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     } : undefined
     return <><TileWorkspace nativeTileset={nativeTileset} tilePack={tilePack} materialRedoReason={stage.def.id === MATERIAL_FINISH_STAGE ? p.materialRedoReason : undefined}
       edgeRun={edgeRun} onRemakeTileset={remakeTileset} opening={p.opening} key={stage.def.id} target={target} name={p.assetName} kind={kind} stage={stage} stages={stages}
-      bar={<>{gamePicker}{remakeTileset ? <button type="button" className="ws-btn" onClick={remakeTileset}>
+      bar={<>{gamePicker}{sendSaved}
+      {remakeTileset ? <button type="button" className="ws-btn" onClick={remakeTileset}>
         같은 설정으로 새 타일셋 만들기</button> : null}{(coverPlan?.journey === 'ai-tile' || coverPlan?.journey === 'join-materials') ? <button type="button" className="ws-btn" disabled={p.busy} onClick={() => void once(async () => {
         const reply = await window.aixelStageSetup.cancelTileJourney(root, assetId)
         if (reply.ok) p.onGraphChanged()
@@ -2437,7 +2465,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     const draftPoses = stage.draft && kindPanel?.poseCuts && finishValue?.kind === 'poses' && size ? { finish: finishValue, view: kindPanel, size } : null
     const posesSetAside = result && oldPoses === result.runId ? draftPoses : null
     const content = kindPanel && (finishValue?.kind === 'item' || finishValue?.kind === 'prop') && size && shownPreview && !waiting && !upstreamShown
-      ? <KindWorkspace key={stage.def.id} {...frame} bar={gamePicker}
+      ? <KindWorkspace key={stage.def.id} {...frame} bar={<>{itemAnimation}{copyItem}{propAnimation}{gamePicker}</>}
         target={target} finish={finishValue} view={kindPanel} size={size} src={shownPreview} edit={workspaceFinishEditing}
         legacyAnchor={itemAnchor.point} timeline={strip}
         propSize={propSize} onSize={propSize ? () => {
@@ -2781,6 +2809,9 @@ export function StageBody(p: BodyProps): React.JSX.Element {
               selected={activeTile?.id} startWhy={sendWhy} onSelect={selectTile} onEdge={selectEdge}
               onFound={(variants) => void send({ kind: 'stage', material: { variants } })} />
           ) : stage.kindPanel && stage.kindPanel.panel !== 'layers' ? <KindCard view={stage.kindPanel} edit={finishEditing} /> : null}
+          {itemAnimation}
+          {copyItem}
+          {propAnimation}
           {rig.cards}
           {!step?.edit && jointRequest}
           {cleanupChoices}
@@ -2811,6 +2842,9 @@ export function StageBody(p: BodyProps): React.JSX.Element {
             </section>
           ) : null}
           {!inlineQuality && reasonBox}
+          {savedTileset && (gamePicker || sendSaved) && <section className="card">{gamePicker}{sendSaved}
+            {sendError?.version === savedTileset.version && <p role="alert" className="hint hint-warn">{sendError.text}</p>}
+          </section>}
           {traits.mannequin && sameAsLatest ? (
             <section className="card">
               <ModelNextActions rigged={stages.some(({ def }) => def.id === RIG_STAGES[0])} parts={stages.find(({ def }) => def.id === RIG_STAGES[1])}

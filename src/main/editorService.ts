@@ -28,7 +28,9 @@ import { heldStill } from '../core/stages/motionRuns'
 import { refuseHeld } from '../core/migrationHold'
 import { hashJson } from '../core/hash'
 import type { JsonValue } from '../shared/json'
-import { pngUrl, preview } from '../core/stages/pictures'
+import { finishedKindPicture, pixelDocument, pngUrl, preview } from '../core/stages/pictures'
+import { ITEM_ANIMATION_CUTS_WHY, ITEM_ANIMATION_SOURCE_WHY, itemAnimationInput, matchesItemAnimationInput } from '../core/kinds/itemAnimation'
+import { onSamePicture, openPropAnimation, PROP_ANIMATION_CUTS_WHY, PROP_ANIMATION_MOVED, PROP_ANIMATION_STALE, propAnimationTooWide } from '../core/kinds/propAnimation'
 import { graphLock, readPinned, versionRef } from '../core/stages/state'
 import { bodyBaseDirection, JOINTS } from '../core/stages/character'
 import { readRecordedInput, traceInputs } from '../core/stages/characterTasks'
@@ -48,7 +50,7 @@ import { drawOrder, gridFromRgba, layerGrid } from '../core/methods/pixel/grid'
 import { PREVIEW_KINDS, renderFrame } from '../core/methods/pixel/render'
 import { decodePng, encodePng } from '../core/png'
 import { josa } from '../shared/korean'
-import { EFFECT_FRAMES_STAGE, ITEM_POSES_STAGE, KIND_STAGE_LABELS, PROP_STATES_STAGE } from '../shared/kinds'
+import { EFFECT_FRAMES_STAGE, isItemAnimationStage, itemAnimationStage, ITEM_FINISH_STAGE, ITEM_POSES_STAGE, KIND_STAGE_LABELS, PROP_ANIMATION_MAX_SHEET, PROP_ANIMATION_STAGE, PROP_FINISH_STAGE, PROP_STATES_STAGE } from '../shared/kinds'
 import { CellsChangedError, CommitRefusedError, StaleStageDraftError } from '../core/draftErrors'
 import { documentHash, StageStore, type DraftOrigin, type InputRef, type PoseDraftInputs, type VersionFile } from '../core/stage'
 import type { EditorAction, EditorDrawn, EditorFrame, EditorGuideAction, EditorHistoryRow, EditorInputRecord, EditorLayer, EditorRig, EditorRigPart, EditorTag, EditorTurnImage, EditorVersion, EditorView } from '../shared/editor'
@@ -62,6 +64,8 @@ const MOTION_STAGE = /^motion-/
 const canRestoreVersion = (stageId: string): boolean => ['motion', 'joints', 'parts'].includes(rigStageKind(stageId))
 
 function stageLabel(stageId: string): string {
+  if (isItemAnimationStage(stageId)) return '배치 애니메이션'
+  if (stageId === PROP_ANIMATION_STAGE) return '성공 연출'
   return STAGE_LABELS[stageId] ?? KIND_STAGE_LABELS[stageId] ?? (MOTION_STAGE.test(stageId) ? '동작' : stageId)
 }
 
@@ -257,7 +261,32 @@ export class EditorSession {
     const asset = await openAsset(lib, assetId)
     if (asset.meta.method !== 'pixel') throw new Error(`픽셀 편집기는 픽셀 에셋만 엽니다(이 에셋: ${asset.meta.method})`)
     const stage = new StageStore<PixelDocument>(asset, stageId)
-    if (!(await stage.hasDraft())) {
+    if (isItemAnimationStage(stageId)) {
+      if (asset.meta.kind !== 'item') throw new Error('픽셀 아이템의 마무리에서 배치 애니메이션을 엽니다.')
+      await graphLock(asset, async () => {
+        const current = await openAsset(lib, assetId)
+        const source = await new StageStore<PixelDocument>(asset, ITEM_FINISH_STAGE).latestVersion()
+        if (!source || itemAnimationStage(source.version, current.meta.finish) !== stageId) throw new Error(ITEM_ANIMATION_SOURCE_WHY)
+        if (await stage.hasDraft()) return
+        const pin = itemAnimationInput(asset, source)
+        const latest = await stage.latestVersion()
+        if (latest && !matchesItemAnimationInput(latest.inputs, pin)) throw new Error(ITEM_ANIMATION_SOURCE_WHY)
+        if (latest) {
+          await stage.createDraft(latest.document, 'human', { inputs: [pin], startedFrom: pin })
+          return
+        }
+        const image = await finishedKindPicture(current, source.document)
+        const blob = await asset.blobs.put(encodePng(image), 'png')
+        const doc = pixelDocument(image.width, image.height, source.document.palette, blob)
+        await stage.createDraft({ ...doc, itemAnimationLoop: true }, 'human', { inputs: [pin], startedFrom: pin })
+      })
+    } else if (stageId === PROP_ANIMATION_STAGE) {
+      await graphLock(asset, async () => {
+        const source = await new StageStore<PixelDocument>(asset, PROP_FINISH_STAGE).latestVersion()
+        if (!source) throw new Error('마무리를 먼저 확정해 주세요.')
+        await openPropAnimation(await openAsset(lib, assetId), stage, source)
+      })
+    } else if (!(await stage.hasDraft())) {
       const latest = await stage.latestVersion()
       if (!latest) throw new Error('작업본도 확정한 판도 없는 빈 에셋이라 열 그림이 없습니다')
       const origin = stageId === '06-parts' ? await confirmedPartsOrigin(stage, latest) : (rigStageKind(stageId) === 'joints' || partsStageDirection(stageId)) ? { inputs: latest.inputs, startedFrom: versionRef(asset, latest) } : undefined
@@ -376,7 +405,9 @@ export class EditorSession {
     this.lastHash = hash
     this.lastTop = historyTop(draft)
     const footRow = await this.footRow(doc, draft.origin?.inputs ?? [])
-    const timeline = doc.frames.length > 1 || MOTION_STAGE.test(this.stage.stageId) || parseLayerPaintStage(this.stage.stageId)?.part === 'cuts'
+    const itemAnimation = isItemAnimationStage(this.stage.stageId)
+    const propAnimation = this.stage.stageId === PROP_ANIMATION_STAGE ? await this.propAnimation(doc, latest) : null
+    const timeline = itemAnimation || !!propAnimation || doc.frames.length > 1 || MOTION_STAGE.test(this.stage.stageId) || parseLayerPaintStage(this.stage.stageId)?.part === 'cuts'
     const frames: EditorFrame[] = []
     const preserveAlpha = timeline && MOTION_STAGE.test(this.stage.stageId) && !!(await readMotion(this.stage).catch(() => null))?.imported?.smooth
     const planOrders = rig ? await this.planOrders() : []
@@ -411,12 +442,14 @@ export class EditorSession {
       frames,
       tags,
       timeline,
+      ...(itemAnimation && { itemAnimationLoop: doc.itemAnimationLoop ?? true }),
+      ...(propAnimation && { itemAnimationLoop: false, propAnimation: { takeOut: propAnimation.takeOut } }),
       ...(footRow !== undefined && { footRow }),
       restoreWhy: drawn ? whyOf(await this.drawnRestore(draft, frameId, latest))
         : this.restoreWhy(doc, frameId, latest?.document ?? null, latest?.version ?? 0, latest ? null : await this.builtDoc(draft, frameId)),
       cutsWhy: this.stage.stageId === ITEM_POSES_STAGE ? POSE_CUTS_WHY : this.stage.stageId === PROP_STATES_STAGE ? STATE_CUTS_WHY : rig?.structureWhy ?? (await this.planned() ? PLAN_STRUCTURE_WHY : null),
       firstCutWhy: this.stage.stageId === EFFECT_FRAMES_STAGE ? EFFECT_FIRST_CUT_WHY : null,
-      tagsWhy: this.stage.stageId === ITEM_POSES_STAGE ? POSE_TAGS_WHY : this.stage.stageId === PROP_STATES_STAGE ? STATE_TAGS_WHY : this.stage.stageId === EFFECT_FRAMES_STAGE ? EFFECT_TAGS_WHY : null,
+      tagsWhy: itemAnimation ? '배치 애니메이션은 전체 컷을 재생합니다.' : propAnimation ? '성공 연출은 전체 컷을 한 번 재생합니다.' : this.stage.stageId === ITEM_POSES_STAGE ? POSE_TAGS_WHY : this.stage.stageId === PROP_STATES_STAGE ? STATE_TAGS_WHY : this.stage.stageId === EFFECT_FRAMES_STAGE ? EFFECT_TAGS_WHY : null,
       directionsText: directionsText(doc),
       layers,
       drawOrder: order,
@@ -429,8 +462,8 @@ export class EditorSession {
       history,
       canUndo: draft.history.done.length > 0,
       canRedo: draft.history.undone.length > 0,
-      stateText: latest === null ? '작업본에 저장됨 · 확정 전' : same ? `${latest.version}판 확정 · 작업본과 같음` : `작업본에 저장됨 · ${latest.version}판 뒤로 고친 것 있음`,
-      commitWhy: same ? `작업본이 확정한 ${latest?.version}판과 같아 확정할 것이 없습니다` : null,
+      stateText: propAnimation?.stale ? PROP_ANIMATION_STALE : latest === null ? '작업본에 저장됨 · 확정 전' : same ? `${latest.version}판 확정 · 작업본과 같음` : `작업본에 저장됨 · ${latest.version}판 뒤로 고친 것 있음`,
+      commitWhy: itemAnimation && doc.frames.length < 2 ? ITEM_ANIMATION_CUTS_WHY : propAnimation?.why ? propAnimation.why : same && !propAnimation?.stale ? `작업본이 확정한 ${latest?.version}판과 같아 확정할 것이 없습니다` : null,
       compare: latest && versionHasCut
         ? { label: `확정한 ${latest.version}판`, cells: gridFromRgba(await renderFrame(latest.document, this.ctx, frameId, PREVIEW_KINDS, preserveAlpha)).cells }
         : null,
@@ -919,6 +952,12 @@ export class EditorSession {
         const how = action.ms > was ? '늘림' : '줄임'
         return { changes: setFrameDuration(doc, action.frameId, action.ms), reason: `${cut(action.frameId)} 시간을 ${was}ms에서 ${action.ms}ms로 ${how}` }
       }
+      case 'setItemAnimationLoop': {
+        if (!isItemAnimationStage(this.stage.stageId) || typeof action.loop !== 'boolean') throw new Error('배치 애니메이션의 반복 설정을 확인해 주세요.')
+        if (doc.itemAnimationLoop === action.loop) return { changes: [] }
+        return { changes: [{ type: 'value', path: ['itemAnimationLoop'], before: doc.itemAnimationLoop ?? null, after: action.loop }],
+          reason: action.loop ? '배치 애니메이션 반복 켬' : '배치 애니메이션 반복 끔' }
+      }
       case 'restoreFrame': {
         const latest = await this.stage.latestVersion()
         if (await this.drawnSettings()) {
@@ -1203,9 +1242,40 @@ export class EditorSession {
     return bundle ? `다시 함: ${whoLabel(bundle.author)} · ${bundle.reason}` : null
   }
 
+  /** 성공 연출: whether its confirmed cuts are from an older picture, and why it cannot be confirmed. One cut takes confirmed cuts out. */
+  private async propAnimation(doc: PixelDocument, latest: VersionFile<PixelDocument> | null) {
+    const source = await new StageStore<PixelDocument>(this.asset, PROP_FINISH_STAGE).latestVersion()
+    const made = !!latest && latest.document.frames.length > 1
+    const count = doc.frames.length
+    return {
+      stale: made && !!source && !await onSamePicture(this.asset, latest.inputs, source),
+      takeOut: made && count === 1,
+      why: count === 1 && !made ? PROP_ANIMATION_CUTS_WHY : doc.width * count > PROP_ANIMATION_MAX_SHEET ? propAnimationTooWide(doc.width) : null
+    }
+  }
+
   /** Only a person confirms; the caller asks first. `seenHash` is the draft shown when they were asked. */
   async commit(seenHash: string): Promise<number> {
     try {
+      if (isItemAnimationStage(this.stage.stageId)) return await graphLock(this.asset, async () => {
+        const current = await openAsset(this.asset.lib, this.asset.meta.assetId)
+        const source = await new StageStore<PixelDocument>(this.asset, ITEM_FINISH_STAGE).latestVersion()
+        if (!source || itemAnimationStage(source.version, current.meta.finish) !== this.stage.stageId) throw new ConflictError(ITEM_ANIMATION_SOURCE_WHY)
+        const pin = itemAnimationInput(this.asset, source)
+        const version = await this.stage.commitVersion('human', [pin], seenHash, (draft) => {
+          if (!matchesItemAnimationInput(draft.origin?.inputs ?? [], pin)) throw new ConflictError(ITEM_ANIMATION_SOURCE_WHY)
+          if (draft.document.frames.length < 2) throw new Error(ITEM_ANIMATION_CUTS_WHY)
+        })
+        return version.version
+      })
+      if (this.stage.stageId === PROP_ANIMATION_STAGE) return await graphLock(this.asset, async () => {
+        const source = await new StageStore<PixelDocument>(this.asset, PROP_FINISH_STAGE).latestVersion()
+        const draft = await this.stage.readDraft()
+        if (!source || !await onSamePicture(this.asset, draft.origin?.inputs, source)) throw new ConflictError(PROP_ANIMATION_MOVED)
+        const { why } = await this.propAnimation(draft.document, await this.stage.latestVersion())
+        if (why) throw new Error(why)
+        return (await this.stage.commitVersion('human', [versionRef(this.asset, source)], seenHash)).version
+      })
       return (await this.stage.commitVersion('human', [], seenHash)).version
     } catch (error) {
       if (error instanceof CommitRefusedError) throw new ConflictError(error.message)

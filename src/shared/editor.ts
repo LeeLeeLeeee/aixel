@@ -91,6 +91,9 @@ export interface EditorView {
   tags: EditorTag[]
   /** Whether the timeline shows: more than one cut, or a motion stage. */
   timeline: boolean
+  itemAnimationLoop?: boolean
+  /** W214 성공 연출 of a prop, always played once. `takeOut`: confirming the one cut left takes the confirmed cuts out. */
+  propAnimation?: { takeOut: boolean }
   /** Why 「이 컷 되돌리기」 is off for the cut shown, or null when it can put the cut back. */
   restoreWhy: string | null
   /** M5, 07: `기준 e · n(컷 2) · w는 e를 뒤집음`, from the document's directions; null when it has none. */
@@ -263,6 +266,7 @@ export type EditorAction =
   | { type: 'moveFrame'; frameId: string; toIndex: number }
   | { type: 'translateFrame'; frameId: string; dx: number; dy: number; expectedHash: string }
   | { type: 'setDuration'; frameId: string; ms: number; expectedHash?: string; afterOwnEdit?: true }
+  | { type: 'setItemAnimationLoop'; loop: boolean }
   | { type: 'restoreFrame'; frameId: string }
   | { type: 'addTag'; name: string; from: string; to: string; repeat: number }
   | { type: 'editTag'; name: string; next: { name: string; from: string; to: string; repeat: number } }

@@ -83,7 +83,7 @@ def run(folder, spec, args, review, *, skips=None):
     light_ok = light is None or valid_anchor(settings, light["at"])
     if light is not None and light_ok:
         placement["light"] = light
-    checks = picture_checks(img, spec, *canvas(settings), "floor", gaps_block=True, skips=skips)
+    checks = picture_checks(img, spec, *canvas(settings), spec.get("fit", "floor"), gaps_block=True, skips=skips)
     checks.extend([
         check("anchor", "기준점", anchor_ok, "기준점은 캔버스 가장자리까지 놓을 수 있습니다.",
               str(anchor), level="block"),

@@ -28,13 +28,15 @@ export function timelineTimeText(sceneMs: number, intervals?: readonly TimelineI
 }
 
 /** Range is in scene time. Selection supplies a starting point but never follows the clock. */
-export function useTimelinePlayback({ startMs, endMs, selectedMs = startMs, playing, setPlaying, repeat, setRepeat, speedControl }: TimelineSpan & {
+export function useTimelinePlayback({ startMs, endMs, selectedMs = startMs, playing, setPlaying, repeat, setRepeat, speedControl, playFromStart, onEnd }: TimelineSpan & {
   selectedMs?: number
   playing: boolean
   setPlaying(playing: boolean): void
   repeat: boolean
   setRepeat(repeat: boolean): void
   speedControl?: Pick<TimelinePlayback, 'speed' | 'setSpeed'>
+  playFromStart?: boolean
+  onEnd?: () => void
 }): TimelinePlayback {
   const [localSpeed, setLocalSpeed] = useState<TimelineSpeed>(1)
   const { speed, setSpeed } = speedControl ?? { speed: localSpeed, setSpeed: setLocalSpeed }
@@ -42,6 +44,7 @@ export function useTimelinePlayback({ startMs, endMs, selectedMs = startMs, play
   const at = useRef(selectedMs)
   const canPlay = endMs > startMs
   const stop = useEffectEvent(() => setPlaying(false))
+  const end = useEffectEvent(() => onEnd?.())
 
   useEffect(() => {
     if (!playing) return
@@ -54,6 +57,7 @@ export function useTimelinePlayback({ startMs, endMs, selectedMs = startMs, play
       previous = now
       if (!repeat && next >= endMs) {
         stop()
+        end()
         return
       }
       at.current = next >= endMs ? startMs + (next - startMs) % (endMs - startMs) : next
@@ -73,7 +77,7 @@ export function useTimelinePlayback({ startMs, endMs, selectedMs = startMs, play
     toggle: () => {
       if (playing) return setPlaying(false)
       if (!canPlay) return
-      at.current = selectedMs >= startMs && selectedMs < endMs ? selectedMs : startMs
+      at.current = !playFromStart && selectedMs >= startMs && selectedMs < endMs ? selectedMs : startMs
       setSceneMs(at.current)
       setPlaying(true)
     },

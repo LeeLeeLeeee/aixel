@@ -496,6 +496,7 @@ export async function kindPanelView(
     ...(def.kindPanel === 'effect-frames' && document && request?.settings.kind === 'effect' && {
       effectFrames: await effectFramesView(asset, document, request.settings.effect.loop)
     }),
+    ...(request?.copiedFrom && { copiedFrom: { name: request.copiedFrom.name, version: request.copiedFrom.source.version, anchor: request.copiedFrom.anchor } }),
     suggestedCollision: saved?.suggestedCollision ?? null,
     defaultCollision: request?.settings.kind === 'prop' ? defaultPropCollision(request.settings.prop) : null,
     tileSize: request?.settings.kind === 'prop' ? request.settings.prop.tileSize : null,

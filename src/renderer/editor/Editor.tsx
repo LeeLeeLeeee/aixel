@@ -1826,6 +1826,7 @@ export function Editor({
           />
   )
   const frame = view.frames[cutAt]
+  const itemAnimation = view.itemAnimationLoop !== undefined
   const reasonWords = reasonFor ?? (character?.next === undefined && !onStage && !view.commitWhy ? character?.confirmReasonFor ?? null : null)
   const nextStep: WorkspaceCommand | null = confirmingDraft
     ? { id: 'confirming', label: '확정 중', pending: true, disabledWhy: '확정 중', run: () => undefined }
@@ -1856,11 +1857,11 @@ export function Editor({
     : character?.next !== undefined ? character.next
       : onStage && rig?.guidesEditable && (guidesChanged || retryGuideCut)
         ? { id: 'recut-guides', label: '돌아가서 다시 자르기', run: () => returnFromGuides(true) }
-      : onStage ? { id: 'back', label: returnLabel, run: () => rig?.guidesEditable ? returnFromGuides() : onStage() }
+      : onStage && !itemAnimation ? { id: 'back', label: returnLabel, run: () => rig?.guidesEditable ? returnFromGuides() : onStage() }
         : view.commitWhy && character?.afterCommit ? character.afterCommit
-          : { id: 'commit', label: character?.commitLabel ?? '판 확정', run: () => commit(), pending: !view.commitWhy && !!character?.commitWait, disabledWhy: view.commitWhy ?? character?.commitWait ?? null }
+          : { id: 'commit', label: view.propAnimation ? view.propAnimation.takeOut ? '성공 연출 빼기' : '성공 연출 확정' : itemAnimation ? '애니메이션 확정' : character?.commitLabel ?? '판 확정', run: () => commit(), pending: !view.commitWhy && !!character?.commitWait, disabledWhy: view.commitWhy ?? character?.commitWait ?? null }
   const stateText = confirmingDraft ? (reasonWords ? '확정 중' : '확인 창에서 「판 확정」 또는 「그만두기」를 선택하세요')
-    : layerPaint ? `${tilePaint ? '움직임' : '레이어'}에 넣기 전` : fence.kind ? '울타리 ' + fence.shapes.length + (cutting ? ' · 자르는 중' : ' · 자르기 전') : reasonWords ? `그림 검토 · ${reasonWords}` : character?.state ?? (onStage ? view.stateText : view.commitWhy ?? view.stateText)
+    : layerPaint ? `${tilePaint ? '움직임' : '레이어'}에 넣기 전` : fence.kind ? '울타리 ' + fence.shapes.length + (cutting ? ' · 자르는 중' : ' · 자르기 전') : reasonWords ? `그림 검토 · ${reasonWords}` : character?.state ?? (onStage && !itemAnimation ? view.stateText : view.commitWhy ?? view.stateText)
   // W81 F 자세 확인: the part tools come first; a task can keep only its own tools.
   const partStage = rig?.stage === 'parts'
   const partList = (partStage && !character) || poseView === 'parts'
@@ -2296,6 +2297,7 @@ export function Editor({
           <IconButton icon="trash" label="마지막 울타리 지우기" tip="below" onClick={fence.remove} disabledWhy={!fence.shapes.length ? '울타리 없음' : null} />
           <IconButton icon="x" label="울타리 닫기" tip="below" onClick={() => { fence.clear(); setNote(null) }} />
         </> : character?.bar}
+        {itemAnimation && onStage ? <button type="button" className="ws-btn" onClick={() => onStage()}>마무리로 돌아가기</button> : null}
         {nextStep?.id === 'recut-guides' ? <button type="button" className="ws-btn"
           disabled={comparing} onClick={() => returnFromGuides()}>{returnLabel}</button> : null}
         {initialProblemCells?.length ? <span role="status">받을 부위 없는 픽셀 {initialProblemCells.length}</span> : null}
@@ -2388,7 +2390,7 @@ export function Editor({
         {!comparing && target.stageId?.startsWith('motion-') && character ? <MotionEditorRun target={{ ...target, stageId: target.stageId }} docHash={view.docHash} savedHash={savedHash} canvas={view}
           layer={active} selection={selection} checked={checked} fitWarnings={character.redoFitWarnings} readWhy={character.redoReadWhy ?? null} ask={null}
           onStarted={(text) => setNote({ text, refused: false })} /> : null}
-        {onStage && !layerPaint && !comparing ? (target.stageId?.startsWith('motion-') ? null : <EditorRun character={!!character?.map} target={target} stage={touch} run={touchRun} savedHash={savedHash} canvas={view} layer={active} selection={selection}
+        {onStage && !itemAnimation && !layerPaint && !comparing ? (target.stageId?.startsWith('motion-') ? null : <EditorRun character={!!character?.map} target={target} stage={touch} run={touchRun} savedHash={savedHash} canvas={view} layer={active} selection={selection}
           onStarted={(text) => setNote({ text, refused: false })} />) : null}
         {runText ? <span className="ws-bar-note">{runText}</span> : null}
       </>}

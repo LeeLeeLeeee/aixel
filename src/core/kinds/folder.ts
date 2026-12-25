@@ -34,6 +34,8 @@ export type KindPyMode = 'item' | 'prop' | 'poses-outline' | 'poses-check'
 export interface KindPySpec {
   kind: 'item' | 'prop'
   char: 'item' | 'prop'
+  /** Left out: a prop stands on the bottom row. `object`: one copied from an item, which floats. */
+  fit?: 'object'
   item?: { size: number; held: boolean }
   /** game-workbench `PropSettings` shape: `footprint` is `[cols, rows]`, `light` is the preset names. */
   prop?: {

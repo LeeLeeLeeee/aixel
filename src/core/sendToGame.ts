@@ -5,7 +5,9 @@ import { join } from 'node:path'
 import { sameFinish } from '../shared/finish'
 import { EFFECT_VALUES_METHOD } from '../shared/effects/editor'
 import type { AssetGameInfo } from '../shared/api'
-import { copiedPerGame } from '../shared/kinds'
+import { copiedPerGame, ITEM_FINISH_STAGE, KIND_BUNDLE_FILES, PROP_FINISH_STAGE } from '../shared/kinds'
+import { confirmedItemAnimation } from './kinds/itemAnimation'
+import { propAnimationOf } from './kinds/propAnimation'
 import { roomCompatibilityWarning } from '../shared/profileCompatibility'
 import { parseQuarterSides } from '../shared/quarterSides'
 import { NO_PROFILE_DEFAULTS } from '../shared/stages'
@@ -131,6 +133,29 @@ export async function bundleExportedAs(stage: StageStore, version: number, newes
   const finish = await sentFinish(stage.asset, selected)
   if (finish !== undefined && !sameFinish(finish, stage.asset.meta.finish)) return null
   const pending = await exportTargetId(stage.asset, selected) ? null : await pendingExport(stage.asset, stage.dir)
+  if (meta.kind === 'item') {
+    const published = await readPublishedBundle(stage.asset, selected)
+    if (!published || published.exportJson.exportVersion !== sent) return null
+    const sourceStage = new StageStore<PixelDocument>(stage.asset, ITEM_FINISH_STAGE)
+    const source = await sourceStage.latestVersion()
+    const animation = source ? await confirmedItemAnimation(stage.asset, source) : null
+    if (!animation) return Object.hasOwn(published.exportJson.files, KIND_BUNDLE_FILES.item.animation) ? null : sent
+    const marked = pending?.motions?.[animation.stageId]?.version === animation.version
+      ? pending.exportVersion : await exportedAs(new StageStore(stage.asset, animation.stageId), animation.version, selected)
+    return marked === sent ? sent : null
+  }
+  if (meta.kind === 'prop') {
+    const source = await new StageStore<PixelDocument>(stage.asset, PROP_FINISH_STAGE).latestVersion()
+    const animation = source && await propAnimationOf(stage.asset, source)
+    if (!animation) {
+      const published = await readPublishedBundle(stage.asset, selected)
+      return Object.hasOwn(published?.exportJson.files ?? {}, KIND_BUNDLE_FILES.prop.animation) ? null : sent
+    }
+    const { stageId, version: cuts } = animation.version
+    const marked = pending?.motions?.[stageId]?.version === cuts
+      ? pending.exportVersion : await exportedAs(new StageStore(stage.asset, stageId), cuts, selected)
+    return marked === sent ? sent : null
+  }
   for (const { stage: motion, latest } of await sentMotions(stage.asset)) {
     if (!latest) continue
     const marked = pending?.motions?.[motion.stageId]?.version === latest.version

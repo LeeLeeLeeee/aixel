@@ -144,7 +144,8 @@ export async function prepareKindPython(prepared: PreparedStageRun, document: Pi
   request: KindPyRequest; pictures: Record<string, Uint8Array>; poseIds: Map<string, string>
 }> {
   const { asset, ctx } = prepared
-  const settings = (await readKindRequest(asset))?.settings
+  const kindRequest = await readKindRequest(asset)
+  const settings = kindRequest?.settings
   if (!settings || settings.kind === 'effect') throw new Error('아이템이나 소품의 제작 설정을 읽을 수 없습니다.')
   const criteria: KindPySpec['criteria'] = { palette: { colors: document.palette }, outline: await drawnOutlineRule(asset) }
   const args: KindPyRequest['args'] = {}
@@ -155,7 +156,7 @@ export async function prepareKindPython(prepared: PreparedStageRun, document: Pi
   let spec: KindPySpec
   if (settings.kind === 'prop') {
     const { footprint, ...prop } = settings.prop
-    spec = { kind: 'prop', char: 'prop', prop: { ...prop, footprint: [footprint.cols, footprint.rows], exitFrame: prop.exitFrame || undefined, light: prop.light ?? undefined }, criteria }
+    spec = { kind: 'prop', char: 'prop', prop: { ...prop, footprint: [footprint.cols, footprint.rows], exitFrame: prop.exitFrame || undefined, light: prop.light ?? undefined }, criteria, ...(kindRequest?.copiedFrom && { fit: 'object' }) }
     if (finish?.kind === 'prop') Object.assign(args, {
       anchor: xy(finish.anchor), collision: finish.collision,
       light: finish.light ? { ...finish.light, at: xy(finish.light.at) } : null

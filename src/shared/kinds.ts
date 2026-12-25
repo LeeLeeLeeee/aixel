@@ -14,6 +14,7 @@ import type { LibraryDesignPick } from './stageSetup'
 import { DOOR_FINISH_STAGE, MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, TILESET_MOTION_STAGE, WALL_FINISH_STAGE, tileKindSettingsProblem, type CoverPlan, type TileKindFinish, type TileKindPanel, type TileKindSettings, type TileMotionView } from './tileKinds'
 import type { CellPoint, InputVersionRef } from './stages'
 import type { EffectFramesView } from './effectStage'
+import { finishOn, type FinishSettings } from './finish'
 import { UI_PARTS, type UiPart } from './ui'
 import type { EffectLayeredRequest, LayeredRequest, LayeredStageView } from './layered/types'
 
@@ -67,9 +68,21 @@ export const KIND_CARDS: readonly KindCard[] = [
  */
 export const ITEM_FINISH_STAGE = '05-item'
 export const ITEM_POSES_STAGE = '06-poses'
+export function itemAnimationStage(version: number, finish?: FinishSettings | null): string {
+  const stage = `item-animation-${version}`
+  if (!finishOn(finish)) return stage
+  const { outline, shade, antialias } = finish
+  const edge = outline ? `${outline.neighbors}${outline.color.replace('#', '')}` : '0'
+  return `${stage}-${edge}-${shade ? shade.light : 'off'}-${antialias ? antialias.minRun : 0}`
+}
+export const isItemAnimationStage = (stage: string): boolean => /^item-animation-[1-9]\d*(?:-[a-z0-9]+)*$/.test(stage)
 export const PROP_FINISH_STAGE = '05-prop'
 /** W160: 상태 그림 of a one-picture prop, after 05 마무리; only while the request names states (`KindRequestFile.states`). */
 export const PROP_STATES_STAGE = '06-states'
+/** W214: 「성공 연출」 of a one-picture prop: cuts played once when a room's goal is met (src/core/kinds/propAnimation.ts). */
+export const PROP_ANIMATION_STAGE = 'prop-animation'
+/** The widest sheet the game takes. */
+export const PROP_ANIMATION_MAX_SHEET = 16384
 export const PROP_STATES = ['open', 'broken', 'flipped'] as const
 export type PropState = (typeof PROP_STATES)[number]
 export const PROP_STATE_LABELS: Readonly<Record<PropState, string>> = { open: '열림', broken: '부서짐', flipped: '뒤집힘' }
@@ -327,6 +340,8 @@ export interface KindPanelView {
   effectFrames?: EffectFramesView
   /** M37/M38: 레이어 편집 of a layered prop or effect: the layer document with its pictures (m37 3-5, m38 3-3). */
   layered?: LayeredStageView
+  /** W214: the confirmed item this prop was copied from, and its 기준점 in that picture. */
+  copiedFrom?: { name: string; version: number; anchor: CellPoint }
   /** W160: absent on layered props and door frames, which have no states. */
   propStates?: PropStatesView
   /** M41: 06 움직임 of a moving tileset (m41-tile-motion.md 1). */
@@ -340,8 +355,8 @@ export interface KindPanelView {
  * game app renames them to its own folder name (`<asset>.png`) when it installs them.
  */
 export const KIND_BUNDLE_FILES = {
-  item: { picture: 'item.png', poses: 'item.poses.png', json: 'item.json' },
-  prop: { picture: 'prop.png', json: 'prop.json' },
+  item: { picture: 'item.png', poses: 'item.poses.png', animation: 'item.animation.png', json: 'item.json' },
+  prop: { picture: 'prop.png', animation: 'prop.animation.png', json: 'prop.json' },
   effect: { sheet: 'sheet.png', json: 'effect.json' }
 } as const
 
@@ -358,6 +373,7 @@ export interface ItemJson {
   grip: [number, number] | null
   hold?: ItemHold
   poseSet?: PoseSetJson
+  animation?: { sheet: string; frameCount: number; durations: number[]; loop: boolean }
 }
 
 export interface PoseSetJson {
@@ -378,6 +394,8 @@ export interface PropJson extends ExitFrameFields {
   layers?: 1
   /** W160: pictures of the prop's other states, the same canvas, anchor and palette as `prop.png`. Absent for none. */
   states?: Partial<Record<PropState, { file: string }>>
+  /** W214: cuts of `prop.png`'s size in one row, played once when the prop is a goal's. It shows `prop.png` otherwise. */
+  animation?: { sheet: string; frameCount: number; durations: number[]; loop: false }
 }
 
 /** `effect.json` in the bundle: the sheet only. The game keeps `id`, `name`, `description`, `style` and skill links. */

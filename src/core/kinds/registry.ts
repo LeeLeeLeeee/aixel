@@ -23,7 +23,7 @@ import {
   type ItemSettings, type KindExportFields, type KindId, type KindSettings, type M6aKind, type PropState
 } from '../../shared/kinds'
 import { paintSettingsProblem } from '../../shared/paint'
-import { PIXEL_CHARACTER_BASE, type StageDef, type StageDefaults, type StageGraph, type StageId } from '../../shared/stages'
+import { PIXEL_CHARACTER_BASE, type CellPoint, type StageDef, type StageDefaults, type StageGraph, type StageId } from '../../shared/stages'
 
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
 /** Fails to compile when `ASSET_KINDS` (core) and `KindId` (shared) drift apart. */
@@ -56,6 +56,8 @@ export interface KindRequestFile {
   canvasChanges?: PropCanvasChange[]
   /** W160: the state pictures a one-picture prop has, in `PROP_STATES` order; absent for none (no 06 상태). */
   states?: PropState[]
+  /** W214 「이 판으로 소품 만들기」: the confirmed item a prop was copied from, its 기준점 there, and how far the picture moved. */
+  copiedFrom?: { source: InputRef; name: string; anchor: CellPoint; shift: CellPoint }
 }
 
 /** What one kind gives the app base. The base looks the entry up by `meta.kind`; nothing else compares kinds. */
@@ -71,7 +73,10 @@ export interface KindEntry {
    */
   exportStage(request: KindRequestFile): StageId
   /** The bundle files of the export stage's confirmed version: asset.json, the kind's PNG and JSON. */
-  exportFiles(asset: AssetHandle, version: VersionFile<PixelDocument>): Promise<MethodExport & { exportFields: KindExportFields }>
+  /** `itemAnimation`: the version of an item's or a prop's extra cuts that went in, marked as sent with the bundle. */
+  exportFiles(asset: AssetHandle, version: VersionFile<PixelDocument>): Promise<MethodExport & {
+    exportFields: KindExportFields; itemAnimation?: Pick<VersionFile<PixelDocument>, 'stageId' | 'version' | 'documentHash'>
+  }>
 }
 
 /** The part of an entry M6a-core fills; `exportFiles` comes from M6a-tools. */

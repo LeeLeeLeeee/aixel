@@ -10,6 +10,7 @@ export function tagsAt(view: EditorView): EditorTag[] {
  * else every cut. A motion played once stops after its last cut, as the game plays it.
  */
 export function playRange(view: EditorView, chosen: string | null = null): { frames: EditorFrame[]; label: string; once: boolean; tag?: string } {
+  if (view.itemAnimationLoop !== undefined) return { frames: view.frames, label: `컷 ${view.frames.length}개`, once: !view.itemAnimationLoop }
   const holding = tagsAt(view)
   const tag = holding.find((t) => t.name === chosen) ?? holding[0]
   if (!tag) return { frames: view.frames, label: `컷 ${view.frames.length}개`, once: false }

@@ -298,6 +298,8 @@ export interface FrameTag {
 }
 
 export interface PixelDocument {
+  /** Playback of all cuts for an item placed in a room. */
+  itemAnimationLoop?: boolean
   effectCuts?: Record<string, EffectCutMarks>
   effectCutCount?: number
   schemaVersion: typeof PIXEL_SCHEMA_VERSION | typeof PIXEL_MANNEQUIN_SCHEMA_VERSION | typeof PIXEL_BODY_PLAN_SCHEMA_VERSION | typeof PIXEL_LAYER_ORDER_SCHEMA_VERSION | typeof PIXEL_REFERENCE_FRAME_SCHEMA_VERSION | typeof PIXEL_GUIDES_SCHEMA_VERSION | typeof PIXEL_DIRECTION_PLACEMENT_SCHEMA_VERSION
@@ -396,6 +398,10 @@ function readPixelDocument(value: unknown): PixelDocument {
     if (doc.directions.placements) doc.schemaVersion = PIXEL_DIRECTION_PLACEMENT_SCHEMA_VERSION
   }
   if (raw.finish !== undefined && raw.finish !== null) doc.finish = parseFinish(raw.finish, frameIds)
+  if (raw.itemAnimationLoop !== undefined) {
+    if (typeof raw.itemAnimationLoop !== 'boolean') throw new Error('배치 애니메이션의 반복 설정을 확인해 주세요.')
+    doc.itemAnimationLoop = raw.itemAnimationLoop
+  }
   if (raw.effectCutCount != null) {
     doc.effectCutCount = asInt(raw.effectCutCount, 'effectCutCount', 1)
     if (doc.effectCutCount > EFFECT_MAX_CUTS) throw new Error('그림 이펙트의 컷 수가 범위를 벗어났습니다.')

@@ -203,6 +203,10 @@ export function KindWorkspace({ target, finish: saved, view, size, src, edit, on
           <div><dt>빛 색</dt><dd>{light ? <><span className="f3-light-color" style={{ background: light.color }} /> {light.color}</> : '—'}</dd></div>
         </>}
         <div><dt>기준점</dt><dd>{pointText(displayAnchor)}{anchorNote}</dd></div>
+        {view.copiedFrom && <>
+          <div><dt>원본 아이템</dt><dd>{view.copiedFrom.name} {view.copiedFrom.version}판</dd></div>
+          <div><dt>원본 기준점</dt><dd>{pointText(view.copiedFrom.anchor)}</dd></div>
+        </>}
         {held && <>
           <div><dt>잡는 점</dt><dd>{grip ? pointText(grip) : '없음'}</dd></div>
           {holder && <div><dt>들 캐릭터</dt><dd>{holder.name}</dd></div>}

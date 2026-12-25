@@ -51,9 +51,16 @@ export function PixelTimeline({ view, activeId, checked, aiCuts, blockedCuts, ac
   const startMs = spans[first]?.startMs ?? 0
   const endMs = range.frames.length > 0 && view.frames.length > 1 ? spans[first + range.frames.length - 1]?.endMs ?? startMs : startMs
   const [repeat, setRepeat] = useState<boolean | null>(null)
+  const itemAnimation = view.itemAnimationLoop !== undefined
   const playback = useTimelinePlayback({
     startMs, endMs, selectedMs: spans[selected]?.startMs ?? startMs,
-    playing, setPlaying: onPlaying, repeat: repeat ?? !range.once, setRepeat
+    playing, setPlaying: onPlaying, repeat: (view.propAnimation ? null : view.itemAnimationLoop) ?? repeat ?? !range.once,
+    setRepeat: itemAnimation && !view.propAnimation ? (loop) => act({ type: 'setItemAnimationLoop', loop }) : setRepeat,
+    playFromStart: itemAnimation,
+    onEnd: itemAnimation ? () => {
+      const last = view.frames.at(-1)
+      if (last) onSelectCut(last.id)
+    } : undefined
   })
   const at = timelineFrameIndex(spans, playback.sceneMs)
   const playingId = playback.playing ? view.frames[at]?.id ?? null : null

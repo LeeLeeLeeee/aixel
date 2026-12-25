@@ -8,6 +8,7 @@ import { openAsset, type AssetHandle } from '../asset'
 import { bakeLayeredEffectAsset, bakeLayeredProp } from '../layeredBake'
 import type { MethodExport } from '../method'
 import type { PixelDocument } from '../methods/pixel/document'
+import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
 import { blankImage, encodePng, paste, type Rgba } from '../png'
 import { finishedKindPicture } from '../stages/pictures'
 import { StageStore, type VersionFile } from '../stage'
@@ -20,6 +21,8 @@ import { propStatesStale } from '../stages/propStates'
 import { checkEffect, insidePoint } from './effectChecks'
 import { propExitFields, propFinishBeforeCanvasChange } from './propCanvas'
 import type { KindEntry } from './registry'
+import { confirmedItemAnimation } from './itemAnimation'
+import { propAnimationOf, propAnimationSheet } from './propAnimation'
 
 type Files = MethodExport['files']
 
@@ -93,8 +96,26 @@ const exportItem: KindEntry['exportFiles'] = async (asset, version) => {
     item.poseSet = { version: 1, sheet: names.poses, poses }
     files.push({ path: names.poses, bytes: encodePng(sheet) })
   }
+  const itemAnimation = await confirmedItemAnimation(asset, iconVersion)
+  const animation = itemAnimation?.document
+  let palette = iconVersion.document.palette
+  if (animation) {
+    if (animation.width !== size || animation.height !== size || animation.frames.length < 2 || animation.itemAnimationLoop === undefined) {
+      throw new Error('배치 애니메이션의 크기, 컷 수와 반복 설정을 확인해 주세요.')
+    }
+    const sheet = blankImage(size * animation.frames.length, size)
+    for (const [i, frame] of animation.frames.entries()) {
+      paste(sheet, await renderFrame(animation, { blobs: asset.blobs }, frame.id, PREVIEW_KINDS, true), i * size, 0, undefined, true)
+    }
+    item.animation = { sheet: names.animation, frameCount: animation.frames.length,
+      durations: animation.frames.map(({ durationMs }) => durationMs), loop: animation.itemAnimationLoop }
+    files.push({ path: names.animation, bytes: encodePng(sheet) })
+    palette = [...new Set([...palette, ...animation.palette])]
+    if (palette.length > 256 && item.grip) throw new Error('잡는 아이템의 아이콘과 배치 애니메이션 팔레트는 256색까지 보낼 수 있습니다.')
+  }
   files.push(json(names.json, item))
-  return bundle(iconVersion.document, 'item', files, exportFields, item.grip === null && !item.poseSet)
+  return { ...bundle({ ...iconVersion.document, palette }, 'item', files, exportFields, item.grip === null && !item.poseSet),
+    ...(itemAnimation && { itemAnimation }) }
 }
 
 /** W160: the confirmed 05 the state pictures were made from, and each of them as `states/<state>.png`. */
@@ -120,7 +141,8 @@ async function exportPropStates(asset: AssetHandle, version: VersionFile<PixelDo
 
 async function exportProp(asset: AssetHandle, sent: VersionFile<PixelDocument>, gameId?: string | null) {
   const more = sent.stageId === PROP_STATES_STAGE ? await exportPropStates(asset, sent) : null
-  const { document: doc, inputs } = more?.finish ?? sent
+  const source = more?.finish ?? sent
+  const { document: doc, inputs } = source
   const request = await readKindRequest(asset)
   if (request?.settings.kind !== 'prop') throw new Error('소품 제작 설정을 읽을 수 없습니다.')
   if (propFinishBeforeCanvasChange(request, inputs)) throw new Error('그림판 크기를 바꾼 뒤 마무리를 아직 확정하지 않았습니다. 마무리를 확정한 뒤 보내 주세요.')
@@ -149,7 +171,16 @@ async function exportProp(asset: AssetHandle, sent: VersionFile<PixelDocument>, 
       json('layers/layers.json', baked.manifest), ...baked.files
     ])
   }
-  return bundle(doc, 'prop', [{ path: names.picture, bytes: encodePng(await finishedKindPicture(asset, doc)) }, json(names.json, value), ...more?.files ?? []], {}, true)
+  const files: Files = [{ path: names.picture, bytes: encodePng(await finishedKindPicture(asset, doc)) }]
+  const animation = prop.exitFrame ? null : await propAnimationOf(asset, source)
+  if (!animation) return bundle(doc, 'prop', [...files, json(names.json, value), ...more?.files ?? []], {}, true)
+  if (animation.stale) throw new Error('마무리 그림이 성공 연출을 만든 뒤에 바뀌었습니다. 성공 연출을 열어 다시 확정한 뒤 보내 주세요.')
+  const { document: cuts, stageId, version, documentHash } = animation.version
+  files.push({ path: names.animation, bytes: encodePng(await propAnimationSheet(asset, animation.version, doc)) })
+  value.animation = { sheet: names.animation, frameCount: cuts.frames.length, durations: cuts.frames.map(({ durationMs }) => durationMs), loop: false }
+  const palette = [...new Set([...doc.palette, ...cuts.palette])]
+  return { ...bundle({ ...doc, palette }, 'prop', [...files, json(names.json, value), ...more?.files ?? []], {}, true),
+    itemAnimation: { stageId, version, documentHash } }
 }
 
 /** M38 5-1: `asset.json` (palette required), `effect.json` v2 and one `layers/<id>.png` per sheet layer; no `sheet.png`. */

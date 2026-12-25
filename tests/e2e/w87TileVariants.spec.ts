@@ -101,6 +101,29 @@ async function shot(page: Page, name: string) {
 
 test.skip(!pythonPath, '타일셋 실행에 Python이 필요합니다')
 
+test('작업본을 유지한 채 타일셋의 확정한 판만 보낸다', async () => {
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('확정한 판 보내기')
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+  try {
+    const { target, store } = await buildTileset(fixture.library.root, dirname(fixture.userData), 16)
+    await changeTileVariant(target, 'upper', (await finishOf(store)).documentHash)
+    const before = await finishOf(store)
+    await writeTestSettings(fixture.userData, { agyDraw: false })
+    app = await electron.launch(fixture.launch)
+    const page = await app.firstWindow()
+    await showTileset(page)
+    await expect(page.locator('.ws-next')).toContainText('2판으로 확정')
+    await button(page, '확정한 1판 보내기').click()
+    await expect(page.getByRole('status').filter({ hasText: '보냈습니다' })).toBeVisible()
+    expect((await finishOf(store)).documentHash).toBe(before.documentHash)
+    expect((await openStage(target)).versions.map(v => [v.version, v.exportVersion])).toEqual([[1, 1]])
+  } finally {
+    await app?.close()
+    await fixture.dispose()
+  }
+})
+
 test('W87 TileVar · 16장과 변형 줄에서 0 비율 저장, 재열기, 비교와 뒤집기', async () => {
   registerBuiltinMethods()
   const fixture = await prepareTaskFixture('타일셋 변형 시험')

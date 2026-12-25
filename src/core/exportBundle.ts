@@ -958,6 +958,10 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
   const motions: ExportJson['motions'] = {}
   const motionVersions: NonNullable<PendingExport['motions']> = {}
   if (directions) motionVersions[DIRECTIONS_STAGE] = { version: directions.version, documentHash: directions.documentHash }
+  if (kindOut && 'itemAnimation' in kindOut && kindOut.itemAnimation) {
+    const { stageId, version, documentHash } = kindOut.itemAnimation
+    motionVersions[stageId] = { version, documentHash }
+  }
   const olderSourceMotions: string[] = []
   if (selection) {
     const { doc, tagged, baseId, held } = selection
