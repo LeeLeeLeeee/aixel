@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
 import { decodePng, pixelAt } from '../../src/core/png'
-import { drawPoses, measurePose } from '../../src/core/stages/poseSheet'
+import { drawPoses, measurePose, type HiddenFar } from '../../src/core/stages/poseSheet'
 import { poseCuts } from '../../src/core/stages/poseMotion'
 import { fitFacing, type MannequinFit } from '../../src/shared/mannequin'
 import { partLowest } from '../../src/shared/mannequinModel'
@@ -66,6 +66,22 @@ describe('W134 기본 「맞기」와 「쓰러지기」', () => {
     const fall = made('humanoid-fall', hero)
     const leap: MotionDoc = { ...fall, keys: Object.fromEntries(Object.entries(fall.keys).map(([id, key]) => [id, { ...key, pose: { ...key.pose, 'root.y': 0.6 } }])) }
     expect(words(hero, leap)).not.toMatch(/납작하게|넘어가며/)
+  })
+
+  it('몸이 크게 돌고 두 다리가 겹친 컷만 먼 쪽 다리가 가려졌다고 하고, 다리가 겹친 점프는 아니다 (W231)', async () => {
+    const side = fitFacing(hero, 's', 'e'), fit = { ...side, view: { ...side.view, elevation: 0 } }
+    const hiddenIn = async (doc: MotionDoc): Promise<boolean[]> => {
+      const hidden: HiddenFar[] = []
+      await drawPoses({ motionId: 'm', version: 1, fit, amount: 0, support: {}, floor: 60 }, projectMotion(fit, doc, 0), { width: 64, height: 64 }, 4, undefined, hidden)
+      return hidden.map(({ legs }) => legs)
+    }
+    const walk = made('humanoid-walk', hero)
+    expect(await hiddenIn(walk)).toEqual(walk.cuts.map(() => false))
+    const tucked = (pitch: number) => ({ pose: { 'root.pitch': pitch, 'root.y': 0.4, 'leg_l_up.raise': 90, 'leg_r_up.raise': 90, 'leg_l_lo.bend': 90, 'leg_r_lo.bend': 90 }, ease: 'linear' as const })
+    const cuts = walk.cuts.map((cut, i) => i === 1 ? { ...cut, support: [], air: true as const } : cut)
+    const leap = (pitch: number): MotionDoc => ({ ...walk, cuts, keys: { ...walk.keys, [walk.cuts[1].id]: tucked(pitch) } })
+    for (const pitch of [90, 180, -90]) expect(await hiddenIn(leap(pitch))).toEqual(walk.cuts.map((_, i) => i === 1))
+    for (const pitch of [0, 30, -20]) expect(await hiddenIn(leap(pitch))).toEqual(walk.cuts.map(() => false))
   })
 
   it('누운 몸은 모형 시트의 칸 안에 다 보이고 머리도 몸을 따라 눕는다', async () => {

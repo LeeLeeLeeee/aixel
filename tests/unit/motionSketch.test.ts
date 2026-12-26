@@ -154,6 +154,16 @@ describe('시안에서 자세 읽기', () => {
     expect(run.edits).toHaveLength(1)
   })
 
+  it('컷 이름은 읽은 모형에 맞춰 고칠 수 있고, 잠근 컷의 이름은 그대로다', () => {
+    const doc = base()
+    doc.cuts[4].held = 'person'
+    const run = runOn(doc)
+    const named = (id: string): MotionDoc => ({ ...doc, cuts: doc.cuts.map((cut) => cut.id === id ? { ...cut, label: '무릎을 굽혀 발을 내린다' } : cut) })
+    expect(() => stagePose(run, run.base.hash, named('c5'), '시험')).toThrow('사람이 고친 컷')
+    stagePose(run, run.base.hash, named('c6'), '시험')
+    expect(finishedPose(run)!.document.cuts[5].label).toBe('무릎을 굽혀 발을 내린다')
+  })
+
   it('잠근 사이 컷의 계산 결과를 바꾸는 읽기를 거절한다', () => {
     const doc = base()
     doc.cuts[3].held = 'person'

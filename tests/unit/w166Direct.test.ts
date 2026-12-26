@@ -11,7 +11,8 @@ import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel, type Rgba } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
-import { writeOutfits } from '../../src/core/stages/directDraw'
+import { directRequest, writeOutfits, type DirectJob } from '../../src/core/stages/directDraw'
+import { readWords } from '../../src/core/stages/drawCode'
 import { acceptMotion, completeMotionCli, prepareMotionCli, prepareMotionRun } from '../../src/core/stages/motionRuns'
 import { motionStageId, openMotion, readMotion } from '../../src/core/stages/motions'
 import { readPoseSheet } from '../../src/core/stages/plannedRuns'
@@ -108,6 +109,26 @@ describe('W166 게임 격자에 바로 그리는 동작', () => {
       const [, y, cells] = line.match(/^ *(\d+) (.+)$/)!
       for (const [i, cell] of [...cells].entries()) expect(colors.get(cell) ?? null).toBe(pixelAt(base, left + i, Number(y)))
     }
+  }, 60_000)
+
+  it('먼 쪽 다리가 가려진 컷만 요청문에 적고, 걷기의 규칙에는 아무것도 붙지 않는다', async () => {
+    // Both legs of a walk show, though its far arm goes behind the body.
+    const { cli, folder } = await run('걷기-e', { kind: 'stage' })
+    expect(cli.prompt).not.toContain('가려진 컷')
+    expect(cli.prompt).toContain('뺄 수 있습니다. 목록에 없는')
+    expect(cli.prompt).toContain('갈리게 합니다. 디딘 발의')
+
+    const edges = { left: 0, right: 63, top: 0, bottom: 63 }
+    const hidden = [{ arms: true, legs: false }, { arms: true, legs: true }, { arms: false, legs: true }, { arms: true, legs: true }]
+    const job: DirectJob = { base: decodePng(await readFile(join(folder, 'base.png'))), palette: null, head: null, poseZoom: 8,
+      cuts: hidden.map((of, i) => ({ cutId: `c${i + 1}`, number: i + 1, area: { aim: edges, limit: edges, headTop: null }, hidden: of })) }
+    const told = { given: [], name: '', view: '', face: '', carried: '', halves: '', motion: '', poseGiven: '', poseRule: '', floor: '62', cuts: '4 몸을 접는다' }
+    const { prompt } = await directRequest({ ...options, worker: worker('codex') }, folder, job, await readWords(options.resourceRoot, 'motion-direct.md'), told, [])
+    expect(prompt).not.toMatch(/\{\{|undefined|NaN/)
+    expect(prompt).toContain('4 몸을 접는다\n먼 쪽이 가려진 컷: 2, 4컷 팔과 다리 / 3컷 다리. ')
+    expect(prompt).toContain('몸에 가려진 것만 뺄 수 있습니다. 다만 [컷]의 「먼 쪽이 가려진 컷」에 적힌 컷에서는')
+    expect(prompt).toContain('앞뒤가 갈리게 합니다. 「먼 쪽이 가려진 컷」에 적힌 컷에서만')
+    expect(prompt).toContain('여기에 없는 컷은 두 다리와 두 발을 모두 보이게 그립니다.')
   }, 60_000)
 
   it('agy로는 동작을 그릴 수 없다고 까닭을 말한다', async () => {

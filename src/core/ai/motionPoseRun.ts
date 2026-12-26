@@ -46,8 +46,9 @@ function movedPart(before: MotionDoc, after: MotionDoc): string | null {
 }
 
 function sketchReadProblem(before: MotionDoc, after: MotionDoc): string | null {
-  const settled = (doc: MotionDoc) => hashJson([doc.cuts.map(({ id, label, ms, air }) => [id, label, ms, air]), Object.keys(doc.keys).sort(), doc.loop, doc.turn, doc.travel])
-  if (settled(before) !== settled(after)) return '시안의 컷 수, 순서, 시간, 사이 컷과 도는 방향은 사람이 정했습니다. 키 컷의 자세만 고쳐 주세요.'
+  // The words are not settled: they were written before the poses, and the drawing AI follows them (W231).
+  const settled = (doc: MotionDoc) => hashJson([doc.cuts.map(({ id, ms, air }) => [id, ms, air]), Object.keys(doc.keys).sort(), doc.loop, doc.turn, doc.travel])
+  if (settled(before) !== settled(after)) return '시안의 컷 수, 순서, 시간, 사이 컷과 도는 방향은 사람이 정했습니다. 키 컷의 자세와 컷 이름만 고쳐 주세요.'
   const moved = movedPart(before, after)
   if (moved) return `${moved}: 부위 위치는 옮기지 않습니다. 몸 비율은 캐릭터의 것이니 각도와 root 값만 고쳐 주세요.`
   const floating = after.cuts.find((cut) => cut.support?.length && ((after.keys[cut.id]?.pose['root.y'] ?? 0) > FLOOR_TOLERANCE || cut.air))

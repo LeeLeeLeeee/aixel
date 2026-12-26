@@ -381,8 +381,15 @@ export function sheetZoom(canvas: { width: number; height: number }, { columns, 
   return Math.max(2, Math.min(SHEET_ZOOM, fits))
 }
 
-/** One picture per cut, `zoom` dots a cell. Game export can also collect the lowest rasterized support row. */
-export async function drawPoses(pose: PlanPose, frames: PosedFrame[], canvas: { width: number; height: number }, zoom = SHEET_ZOOM, supportRows?: number[]): Promise<Rgba[]> {
+/** W231: a far limb showing less than this share of itself is behind the body or the near limb. A walk's least far leg shows 0.44. */
+const HIDDEN = 0.1
+
+/** The far limbs hidden in a cut whose body is turned over; a body that is up has both its legs drawn as in the 기준 그림. */
+export interface HiddenFar { arms: boolean; legs: boolean }
+
+/** One picture per cut, `zoom` dots a cell. Game export can also collect the lowest rasterized support row, a drawing request which far limbs are hidden. */
+export async function drawPoses(pose: PlanPose, frames: PosedFrame[], canvas: { width: number; height: number }, zoom = SHEET_ZOOM, supportRows?: number[],
+  hidden?: HiddenFar[]): Promise<Rgba[]> {
   const dot = zoom === 1 ? 1 : 2
   const cast = zoom / dot
   const place = posePlacer(pose, frames, canvas)
@@ -398,6 +405,7 @@ export async function drawPoses(pose: PlanPose, frames: PosedFrame[], canvas: { 
     ]
     const owner = new Uint8Array(width * height)
     const nearest = new Float64Array(width * height).fill(Infinity)
+    const whole = groups.map(() => 0)
     if (supportRows && support.length) {
       // Measure each contacting part on its own so another part cannot hide its sole.
       const sole = Math.max(...support.map((part) => {
@@ -415,6 +423,7 @@ export async function drawPoses(pose: PlanPose, frames: PosedFrame[], canvas: { 
       const depth = surfaceDepth(fit, alone, width)
       mask.cells.forEach((cell, i) => {
         if (!cell) return
+        whole[g]++
         const at = depth(mask.parts[cell - 1], i)
         if (at >= nearest[i]) return
         nearest[i] = at
@@ -422,6 +431,15 @@ export async function drawPoses(pose: PlanPose, frames: PosedFrame[], canvas: { 
       })
     })
     if (pose.size) drawHead(owner, width, height, cast, groups.length + 1, head(pose, model, place, cut))
+    if (hidden) {
+      const seen = whole.map((_, g) => owner.reduce((sum, id) => sum + (id === g + 1 ? 1 : 0), 0))
+      const all = (legs: boolean): boolean => {
+        const shown = [...limbs].flatMap(([id, { leg }], g) => far.has(id) && leg === legs ? [seen[g] / Math.max(1, whole[g])] : [])
+        return shown.length > 0 && shown.every((share) => share < HIDDEN)
+      }
+      const turned = model.world.has('head') && headTilt(pose, model) !== 0
+      hidden[cut] = { arms: turned && all(false), legs: turned && all(true) }
+    }
     const colors = [...groups.map(({ color }) => color), BODY]
     const image = blankImage(width * dot, height * dot)
     for (let y = 0; y < height; y++) {
