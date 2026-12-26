@@ -7,6 +7,7 @@ import { cutPose, FLOOR_TOLERANCE, type MotionDoc } from '../../shared/mannequin
 import { motionGround } from '../../shared/bodyMotion'
 import { cutRgba, sheetFrame } from '../../shared/mannequinSheet'
 import { projectMotion } from '../../shared/motionPoseChecks'
+import { smoothFlip } from '../../shared/flipPath'
 import { hashJson } from '../hash'
 import { decodePng } from '../png'
 import { stageAsset } from '../stages/character'
@@ -62,14 +63,21 @@ function sketchReadProblem(before: MotionDoc, after: MotionDoc): string | null {
   return floating ? `${floating.id}은 뜬 컷이라 디딤발을 넣지 않습니다.` : null
 }
 
+/** W232: the poses of a sketch with the turning cuts kept in line, unless that would change a cut the person fixed. */
+function inLine(run: PoseRun, document: MotionDoc, middlesOf?: (doc: MotionDoc) => number[]): MotionDoc {
+  if (!run.sketch || !run.body) return document
+  const smooth = smoothFlip(run.body, document, middlesOf)
+  return changedHeldCut(document, smooth) ? document : smooth
+}
+
 /** What the run leaves. The person's turn comes before the AI's: a motion that turns the other way is turned back when that is enough. */
-export function finishedPose(run: PoseRun): { document: MotionDoc; notice?: string } | null {
+export function finishedPose(run: PoseRun, middlesOf?: (doc: MotionDoc) => number[]): { document: MotionDoc; notice?: string } | null {
   const document = run.edits.at(-1)?.document
   if (document?.kind !== 'motion') return null
-  if (!turnMismatch(document)) return { document }
+  if (!turnMismatch(document)) return { document: inLine(run, document, middlesOf) }
   const reversed = reverseTurn(document)
   if (turnMismatch(reversed) || changedHeldCut(document, reversed)) return { document }
-  return { document: reversed, notice: 'AI가 반대쪽으로 돌려서 고른 방향으로 바꿨습니다.' }
+  return { document: inLine(run, reversed, middlesOf), notice: 'AI가 반대쪽으로 돌려서 고른 방향으로 바꿨습니다.' }
 }
 
 export function stagePose(run: PoseRun, hash: string, document?: MotionDoc, reason?: string) {

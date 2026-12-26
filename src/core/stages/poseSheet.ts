@@ -306,6 +306,33 @@ function wholeInCell(pose: PlanPose, frames: PosedFrame[], { width, height }: { 
   return (cut) => fits[cut]
 }
 
+/** W232: where the middle of each cut's drawn body is across the picture (cells from the model's ground point), before a cut that left the canvas is shifted back. */
+export function poseMiddles(pose: PlanPose, frames: PosedFrame[]): number[] {
+  // Wide enough for a body `root.z` puts anywhere, and all of it above the last row.
+  const [width, height] = [Math.ceil(pose.fit.scale * 8), Math.ceil(pose.fit.scale * 5)]
+  const { x, y } = pose.fit.ground
+  const own = placed(pose, frames)
+  const place: Place = (cut, part) => {
+    const fit = own(cut, part)
+    return { ...fit, ground: { x: fit.ground.x - x + width / 2, y: fit.ground.y - y + height * 0.8 } }
+  }
+  return frames.map(({ model }, cut) => {
+    const owner = new Uint8Array(width * height)
+    for (const { id } of model.template.parts) {
+      if (id === 'head' && pose.size) continue
+      partMask(place(cut, id), only(model, [id]), width, height).cells.forEach((cell, i) => { if (cell) owner[i] = 1 })
+    }
+    if (pose.size) drawHead(owner, width, height, 1, 1, head(pose, model, place, cut))
+    let [count, sum] = [0, 0]
+    owner.forEach((cell, i) => {
+      if (!cell) return
+      count++
+      sum += i % width + 0.5
+    })
+    return count ? sum / count - width / 2 : 0
+  })
+}
+
 /** `up`, `across`: cells past the canvas (0: inside). `part`: what reaches highest. `stands`: the cut keeps its feet on the floor row. */
 export interface Outside { up: number; across: number; part: string; stands: boolean }
 

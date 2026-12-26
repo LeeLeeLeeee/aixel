@@ -11,6 +11,7 @@ import { registerBuiltinMethods } from '../../src/core/methods'
 import { blankImage, decodePng, encodePng, pixelAt } from '../../src/core/png'
 import { lookOf, poseContext, poseSession } from '../../src/core/stages/motionPose'
 import { prepareSketchDraw, prepareSketchRead, saveDrawnSketch, sketchAction } from '../../src/core/stages/motionSketch'
+import { sentMiddles } from '../../src/core/stages/poseMotion'
 import { prepareStageRun } from '../../src/core/stages/runs'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { motionLength, type MotionDoc } from '../../src/shared/mannequinMotion'
@@ -94,6 +95,12 @@ describe('8컷 시안', () => {
     expect(doc).toMatchObject({ loop: false, travel: 0, hit: null, turn: 'forward' })
     expect(doc.cuts.map(({ air }) => !!air)).toEqual([false, false, true, true, true, true, false, false])
     expect((await sketches())[0].poseId).toBe(id)
+
+    // W232: a turning cut is lined up on the lengths this character is sent with.
+    const middlesOf = (await sentMiddles(asset, await poseContext(asset, id)))!
+    const shifted = (z: number): MotionDoc => ({ ...doc, keys: { ...doc.keys, c5: { pose: { 'root.pitch': 180, 'root.y': 0.4, 'root.z': z }, ease: 'linear' } } })
+    expect(middlesOf(doc)).toHaveLength(8)
+    expect(middlesOf(shifted(0.5))[4]).toBeGreaterThan(middlesOf(shifted(0))[4] + 1)
 
     const work = join(temp, 'read')
     await mkdir(work, { recursive: true })

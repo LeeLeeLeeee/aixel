@@ -9,7 +9,7 @@ import { hasHead, isFlip, sidesWords, turnedBy, wellOver } from '../../shared/bo
 import type { BodyTurn } from '../../shared/bodyTurn'
 import { opaqueBox } from '../../shared/mannequinHandles'
 import { cameraFor, partLowest, posedModel, screenBounds, type PosedModel } from '../../shared/mannequinModel'
-import type { MannequinFit } from '../../shared/mannequin'
+import { defaultView, type MannequinFit } from '../../shared/mannequin'
 import type { MotionDoc } from '../../shared/mannequinMotion'
 import type { AiMotionPlan, AiPlanCut, PlanPose } from '../../shared/motionPlan'
 import { poseDirectionFit, remadeDirections, type PoseCopy, type PoseSession } from '../../shared/motionPose'
@@ -31,7 +31,7 @@ import { reservedModelMotionId } from './modelMotionIds'
 import { movedPose, wideOf } from './planCanvas'
 import { planRows, POSE_EDIT, savePlan, sheetLayout } from './plannedMotion'
 import { armReach } from './poseHands'
-import { cutsOutside, drawPoses, measurePose, sheetZoom, soleRow, type Outside, type PosedFrame } from './poseSheet'
+import { cutsOutside, drawPoses, measurePose, poseMiddles, sheetZoom, soleRow, type Outside, type PosedFrame } from './poseSheet'
 import { graphLock, versionRef } from './state'
 
 /** A foot this far (키 단위) off the floor, or ahead of the other, is said so. */
@@ -93,6 +93,15 @@ export async function planPose(asset: AssetHandle, session: PoseSession, version
   }
   // A measured body already has the picture's own lengths.
   return { pose, frames, doc, share: sideWalk && !size ? levelShare(own, sideWalk.elevation) : 1 }
+}
+
+/** W232: how a turning body's middle is measured on the lengths it is sent with, seen from its side; undefined for a character whose picture gives none. */
+export async function sentMiddles(asset: AssetHandle, session: PoseSession): Promise<((doc: MotionDoc) => number[]) | undefined> {
+  const planned = await planPose(asset, session, 0)
+  if (!planned?.pose.size) return undefined
+  const { fit, amount } = planned.pose
+  const pose: PlanPose = { ...planned.pose, fit: { ...fit, view: defaultView('side', 'e') } }
+  return (doc) => poseMiddles(pose, projectMotion(pose.fit, doc, amount))
 }
 
 /** The model sheet's cuts as they would be sent now, for the pose screen. */
