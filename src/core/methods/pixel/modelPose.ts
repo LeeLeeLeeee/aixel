@@ -11,8 +11,9 @@ import type { PartNames } from '../../../shared/partNames'
 import { bodyPlanFor } from '../../../shared/bodyPlan'
 import { limbEnd, motionForBody, motionGround, motionMatch, motionPose, motionRestPose, wheelRadius, wheelSpin } from '../../../shared/bodyMotion'
 import type { MannequinFit, MannequinPose, MannequinTemplate } from '../../../shared/mannequin'
-import { cameraFor, partLowest, partMask, posedModel, toScreen, type Camera, type PosedModel } from '../../../shared/mannequinModel'
-import { cutInAir, type MotionDoc } from '../../../shared/mannequinMotion'
+import { cameraFor, partLowest, partMask, posedModel, straightPrim, toScreen, type Camera, type PosedModel } from '../../../shared/mannequinModel'
+import { curledIn, flatCurlWarning } from '../../../shared/partCurl'
+import { cutInAir, cutPose, type MotionDoc } from '../../../shared/mannequinMotion'
 import type { ShortGroup } from '../../../shared/motions'
 import type { RigMotionPlan, RigPlanCut, RigPose } from '../../../shared/rig'
 import type { MotionCut } from '../../../shared/mannequinMotion'
@@ -195,7 +196,7 @@ function seen(fit: MannequinFit, camera: Camera, model: PosedModel, id: string):
   const full = joint.distanceTo(tip) * fit.scale
   const forward = new Vector3(0, 0, 1).transformDirection(model.world.get(id)!)
   const facing = forward.dot(camera.d)
-  const flat = model.parts.find((part) => part.id === id)?.prims.find((prim) => prim.kind === 'flat')
+  const flat = model.parts.find((part) => part.id === id)?.prims.map(straightPrim).find((prim) => prim.kind === 'flat')
   return {
     angle: (Math.atan2(-dy, dx) * 180) / Math.PI,
     ratio: full > 0 ? cells / full : 1,
@@ -336,6 +337,8 @@ export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig, c
   if (!rootBone) throw new Error('뼈대에 부모 없는 뼈가 없습니다')
   const notes: string[] = []
   if (match.omitted.length) notes.push(`이 몸의 같은 각도로 옮길 수 없는 값은 쓰지 않습니다 (${match.omitted.join(', ')})`)
+  const curled = [...new Set(motion.cuts.flatMap((_, i) => curledIn(template, cutPose(motion, i))))]
+  if (curled.length) notes.push(flatCurlWarning(curled))
   const wheels = new Map((template.chainKinds ?? []).flatMap((chain) => chain.kind === 'wheel' ? [[chain.part, chain] as const] : []))
   const radii = wheels.size ? wheelRadius(fit, restModel) : new Map<string, number>()
   const sideView = Math.abs(camera.d.x) > 0.999

@@ -1,8 +1,8 @@
 import restRules from '../../resources/rules/motionRest.json'
 import { initialPoseBase, isArmPose, type InitialPose } from './initialPose'
-import { bodyPlanFor, isBuiltInBodyPlan, samePlan } from './bodyPlan'
-import { ROOT_MOVE, clampPoseValue, controlKey, type ChainSpec, type MannequinFit, type MannequinPose } from './mannequin'
-import { posedModel } from './mannequinModel'
+import { bodyPlanFor, holdsPoses, isBuiltInBodyPlan, sameBody, samePlan } from './bodyPlan'
+import { ROOT_MOVE, clampPoseValue, controlKey, poseKeys, type ChainSpec, type MannequinFit, type MannequinPose } from './mannequin'
+import { posedModel, straightPrim } from './mannequinModel'
 import { cutPose, cutStarts, motionLength, type MotionDoc } from './mannequinMotion'
 import { chainOf, motionMatch } from './motionMatch'
 import { sunkWalk } from './motionTemplates'
@@ -34,6 +34,23 @@ const NEW_WALK_REST: MannequinPose = { 'leg_l_up.spread': 0, 'leg_r_up.spread': 
 /** The pose a motion starts from on this body. */
 export const motionRestPose = (fit: MannequinFit): MannequinPose => ({ ...fit.rest, ...fit.motionRest, ...(fit.newWalk && NEW_WALK_REST) })
 
+/** A motion of this body on the fit's own plan version, its keys as made; one of another body is left as it is. */
+export function onPlanOf(motion: MotionDoc, fit: MannequinFit): MotionDoc {
+  if (samePlan(motion, fit) || !sameBody(motion, fit)) return motion
+  const { compatible } = motionMatch(motion, fit)
+  const keys = Object.fromEntries(Object.entries(motion.keys).map(([id, key]) =>
+    [id, Object.keys(key.pose).every(compatible) ? key : { ...key, pose: Object.fromEntries(Object.entries(key.pose).filter(([name]) => compatible(name))) }]))
+  return { ...motion, template: fit.template, templateVersion: fit.templateVersion, keys }
+}
+
+/** W232: a motion just given a 말기 its own plan version does not have moves to the character's version, which has it. */
+export function withCurls(motion: MotionDoc, fit: MannequinFit): MotionDoc {
+  if (samePlan(motion, fit) || !holdsPoses(motion, fit)) return motion
+  const known = new Set(poseKeys(bodyPlanFor(motion)).map(({ key }) => key))
+  const all = Object.values(motion.keys).every(({ pose }) => Object.keys(pose).every((key) => known.has(key)))
+  return all ? motion : { ...motion, template: fit.template, templateVersion: fit.templateVersion }
+}
+
 export function motionForBody(source: MotionDoc, fit: MannequinFit, match = motionMatch(source, fit)): MotionDoc {
   if (match.problem) throw new Error(match.problem)
   const motion = fit.newWalk ? sunkWalk(source) : source
@@ -45,13 +62,13 @@ export function motionForBody(source: MotionDoc, fit: MannequinFit, match = moti
   // M50 (m50-design 2판 6번): the app's own 사람형 and 네발 read the same way, so a walk keeps the 모형's arm 옆 벌림
   // (a raised torch) instead of setting it back to 0. Built motions change only when built again.
   if (match.same) {
-    const on = samePlan(motion, fit) ? motion : { ...motion, template: fit.template, templateVersion: fit.templateVersion }
-    const moved = new Set(Object.values(motion.keys).flatMap(({ pose }) => Object.keys(pose)))
+    const on = onPlanOf(motion, fit)
+    const moved = new Set(Object.values(on.keys).flatMap(({ pose }) => Object.keys(pose)))
     // The app's walks keep their root as made: a rest pose standing raised (root.y) must not lift every cut (리뷰 중간 2).
     const builtIn = isBuiltInBodyPlan(motion.template)
     const still = Object.fromEntries(Object.entries(rest).filter(([name]) => !moved.has(name) && !(builtIn && name.startsWith('root.'))))
     if (!Object.keys(still).length) return on
-    return { ...on, keys: Object.fromEntries(Object.entries(motion.keys).map(([id, key]) => [id, { ...key, pose: { ...still, ...key.pose } }])) }
+    return { ...on, keys: Object.fromEntries(Object.entries(on.keys).map(([id, key]) => [id, { ...key, pose: { ...still, ...key.pose } }])) }
   }
   const template = bodyPlanFor(fit)
   const keys = Object.fromEntries(Object.entries(motion.keys).map(([id, key]) => {
@@ -68,7 +85,7 @@ type Wheel = Extract<ChainSpec, { kind: 'wheel' }>
 
 export function wheelRadius(fit: MannequinFit, model = posedModel(fit)): Map<string, number> {
   return new Map(model.parts.flatMap(({ id, prims }) => {
-    const cylinder = prims.find((p) => p.kind === 'cylinder')
+    const cylinder = prims.map(straightPrim).find((p) => p.kind === 'cylinder')
     return cylinder ? [[id, cylinder.r] as const] : []
   }))
 }

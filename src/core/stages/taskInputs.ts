@@ -1,4 +1,5 @@
-import { MANNEQUIN_STAGE } from '../../shared/mannequin'
+import { bodyPlanFor, holdsPoses, plainBody, sameBody, samePlan } from '../../shared/bodyPlan'
+import { MANNEQUIN_STAGE, poseValueProblem, type MannequinFit } from '../../shared/mannequin'
 import type { AssetHandle } from '../asset'
 import { parsePixelDocument, type PixelDocument } from '../methods/pixel/document'
 import { findRigLayer, rigGuideHash } from '../methods/pixel/rigChanges'
@@ -16,6 +17,30 @@ export { POSE_TASK_CONFIRM_WHY } from '../../shared/characterTasks'
 
 export const PART_GUIDE_RULE = 1
 export const POSE_GUIDE_RECUT = '울타리로 다시 자르기'
+
+/** The 모형 a pose calculation used, by its shape: which parts can curl does not count (W232). */
+export function poseModelHash(document: PixelDocument): string {
+  const found = mannequinLayer(document)
+  if (!found) return documentHash(document)
+  const { template, templateVersion } = found.layer.mannequin
+  const plain = plainBody({ template, templateVersion })
+  if (samePlan(plain, { template, templateVersion })) return documentHash(document)
+  const layer = { ...found.layer, mannequin: { ...found.layer.mannequin, ...plain } }
+  return documentHash({ ...document, layers: document.layers.map((old, i) => i === found.index ? layer : old) })
+}
+
+/**
+ * W232: a confirmed 모형 with the parts its 작업본 lets curl now. 「말 수 있게」 leaves the shape alone, so a pose
+ * follows it at once and the confirmed 관절 and 부위 stay.
+ */
+export async function curlingNow(asset: AssetHandle, fit: MannequinFit): Promise<MannequinFit> {
+  const draft = await readPoseDraft(asset, MANNEQUIN_STAGE)
+  const now = draft ? mannequinLayer(draft.document)?.layer.mannequin : undefined
+  if (!now || !sameBody(now, fit) || (holdsPoses(now, fit) && holdsPoses(fit, now))) return fit
+  const { template, templateVersion } = now
+  const plan = bodyPlanFor(now)
+  return { ...fit, template, templateVersion, rest: Object.fromEntries(Object.entries(fit.rest).filter(([key]) => poseValueProblem(plan, key, 0) === null)) }
+}
 
 export function poseGuideHash(document: PixelDocument | undefined): string | null {
   const layer = document && findRigLayer(document)
@@ -60,7 +85,7 @@ export async function resolveStageSource(asset: AssetHandle, stageId: string, po
   const checkDraft = async (id: string, label: string) => {
     const expected = pose.drafts.find(({ stageId }) => stageId === id)
     const draft = await readPoseDraft(asset, id)
-    if (!expected || !draft || draft.origin?.pending || documentHash(draft.document) !== expected.hash) {
+    if (!expected || !draft || draft.origin?.pending || (id === MANNEQUIN_STAGE ? poseModelHash : documentHash)(draft.document) !== expected.hash) {
       throw new Error(`${label} 작업본이 바뀌었습니다. 자세 확인에서 다시 계산해 주세요.`)
     }
     return draft
@@ -73,7 +98,7 @@ export async function resolveStageSource(asset: AssetHandle, stageId: string, po
   if (joints) {
     const jointPose = joints.origin?.pose
     const modelRef = jointPose?.drafts.find(({ stageId }) => stageId === MANNEQUIN_STAGE)
-    if (!model || !samePoseInput(jointPose?.touch, ref) || modelRef?.hash !== documentHash(model.document)) {
+    if (!model || !samePoseInput(jointPose?.touch, ref) || modelRef?.hash !== poseModelHash(model.document)) {
       throw new Error('관절이 현재 모형과 손질 그림을 사용하지 않습니다. 관절부터 다시 계산해 주세요.')
     }
   }

@@ -13,7 +13,7 @@ import { documentHash, StageStore } from '../core/stage'
 import { body, pngUrl } from '../core/stages/pictures'
 import { directionDefaults } from '../core/stages/character'
 import { notifyStageChanged } from './stages'
-import { copyPlanForCharacter, planView, takeNewerPlan } from '../core/bodyPlanCharacter'
+import { copyPlanForCharacter, planView, setPartCurl, takeNewerPlan } from '../core/bodyPlanCharacter'
 
 
 async function store(target: EditorTarget): Promise<StageStore<PixelDocument>> {
@@ -59,6 +59,7 @@ async function view(stage: StageStore<PixelDocument>): Promise<MannequinEditorVi
 
 async function act(target: EditorTarget, action: MannequinEditorAction): Promise<MannequinEditorView> {
   const stage = await store(target)
+  let note: string | undefined
   switch (action.type) {
     case 'edit': {
       const { doc } = await draftModel(stage, action.hash)
@@ -73,6 +74,7 @@ async function act(target: EditorTarget, action: MannequinEditorAction): Promise
     case 'redo': await stage.redo({ id: action.id, baseHash: action.hash }); break
     case 'takePlan': await takeNewerPlan(stage, action.hash); break
     case 'copyPlan': await copyPlanForCharacter(stage, action.hash); break
+    case 'curl': note = await setPartCurl(stage, action.hash, action.part, action.on); break
     case 'drawPose': {
       const { doc, fit } = await draftModel(stage, action.hash)
       const edits = drawPoseEdits(fit, await body(stage.asset, doc))
@@ -81,7 +83,7 @@ async function act(target: EditorTarget, action: MannequinEditorAction): Promise
     }
   }
   notifyStageChanged(target)
-  return view(stage)
+  return { ...await view(stage), ...(note && { note }) }
 }
 
 async function savePng(target: EditorTarget, request: MannequinPngRequest): Promise<string | null> {

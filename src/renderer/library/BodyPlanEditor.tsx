@@ -6,7 +6,7 @@ import {
   type NewChain, type NewPart, type PartShape, type Reach
 } from '../../shared/bodyPlanEdit'
 import {
-  CHAIN_KINDS, CONTACT_WAYS, JOINT_KINDS, defaultView, rangeText, resolvePose,
+  CHAIN_KINDS, CONTACT_WAYS, JOINT_KINDS, defaultView, plainGeometry, rangeText, resolvePose,
   type ContactWay, type JointKind, type MannequinFit, type MannequinPose, type MannequinTemplate, type PartBuild, type Vec3Expr
 } from '../../shared/mannequin'
 import type { BodyPlanEdit, BodyPlanSketchSource, BodyPlanView } from '../../shared/mannequinLibrary'
@@ -18,6 +18,7 @@ import { SelectionInspector } from '../common/SelectionInspector'
 import { createMannequinView } from '../mannequin/mannequinView'
 import { LibraryEditorFrame } from './LibraryEditorFrame'
 import { BodyPlanHandles, partBindings, placeHidden, type DimensionEdit } from './BodyPlanHandles'
+import { OnOff } from '../scene/SceneFields'
 import { BodyValueGauges, GameSizeStage, PartOutlines } from './BodyPlanDirect'
 import './bodyPlanDirect.css'
 import type { SketchCharacterFields } from './Library'
@@ -688,7 +689,7 @@ export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, onUse
             onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} />
           <p className="hint">
             {view.from ? `시작한 틀 · ${from?.label ?? '이름 없음'} ${view.from.version}판` : ' '}
-            {document.geometry !== 'parts' ? ' 첫 부위·사슬·닿는 곳 편집 시 부위 목록으로 전환 · 모양 유지' : ''}
+            {plainGeometry(document.geometry) !== 'parts' ? ' 첫 부위·사슬·닿는 곳 편집 시 부위 목록으로 전환 · 모양 유지' : ''}
           </p>
           <details className="bp-structure" open={structureOpen} onToggle={(e) => setStructureOpen(e.currentTarget.open)}>
             <summary>더 보기 <span className="hint">몸 틀 구조 편집</span></summary>
@@ -923,6 +924,7 @@ export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, onUse
                   <span className="dim-text">길이·굵기·붙는 자리 유지 · 상자와 납작 모양에 폭</span>
                 </label>
               ) : null}
+              <OnOff label="말 수 있게" on={chosen.curl === true} disabledWhy={busy ? '저장 중' : null} set={(on) => edit({ type: 'curl', part: String(chosen.id), on })} />
               {dimensionField('길이 배율', chosenSize.size.length, ...SIZE_RANGE, (n) => setSize('length', n))}
               {dimensionField('굵기 배율', chosenSize.size.thick, ...SIZE_RANGE, (n) => setSize('thick', n))}
               {placement?.depth ? dimensionField('폭', 1, 0.3, 3, (depth) => edit({ type: 'place', part: chosenSize.id, depth })) : null}

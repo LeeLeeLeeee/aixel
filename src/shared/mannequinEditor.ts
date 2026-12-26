@@ -34,6 +34,8 @@ export interface MannequinEditorView {
   partRig: boolean
   /** M11f: the body plan the model reads, a newer confirmed version, and the character's own copy. */
   plan: MannequinPlanView
+  /** What the action just done has to say. */
+  note?: string
 }
 
 export interface MannequinPlanView {
@@ -54,6 +56,8 @@ export type MannequinEditorAction =
   | { type: 'undo' | 'redo'; hash: string; id: string }
   /** M11f: 「새 판 받기」, 「이 캐릭터용 몸 틀 만들기」. */
   | { type: 'takePlan' | 'copyPlan'; hash: string }
+  /** W232 「말 수 있게」: whether the part (and its pair) can curl. */
+  | { type: 'curl'; hash: string; part: string; on: boolean }
   /** M50: 「그리기 자세에서 다시」: the plan's 그리기 자세, placed on the picture again; 체형 and 관절 stay. */
   | { type: 'drawPose'; hash: string }
 

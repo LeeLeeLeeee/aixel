@@ -83,6 +83,8 @@ export interface PartDef {
   side: 'l' | 'r' | null
   /** In the order they are applied (three.js Euler order of their axes). */
   angles: AngleDef[]
+  /** W232 「말 수 있게」: how far the part bends into an arc along its length, 앞뒤 then 옆 (degrees over the whole arc). */
+  curl?: [AngleDef, AngleDef]
   /** ± range of the part's own move in a pose (키 단위). */
   move: number
   /** M11b: how the part turns (design 2-3); the angles were filled from it unless the plan wrote them out. */
@@ -164,6 +166,18 @@ export interface BodyValueDef {
 
 /** The `geometry` values this app can size (리뷰 3: a plan naming another is refused when read, not when drawn). */
 export const BODY_GEOMETRIES = ['humanoid-v1', 'quadruped-v1', 'parts'] as const
+/**
+ * W232: ends the written `geometry` of a plan with a curling part, so an app from before 말기 refuses the plan instead of
+ * drawing it straight. The template keeps the name without it.
+ */
+const CURL_GEOMETRY = '+curl'
+export const plainGeometry = (written: unknown): string => String(written).replace(CURL_GEOMETRY, '')
+export const writtenGeometry = (plain: string, curls: boolean): string => curls ? plain + CURL_GEOMETRY : plain
+
+/** The pose value names of 말기: `torso.curl`, `torso.curl_side`. */
+export const CURL_NAMES = ['curl', 'curl_side'] as const
+/** Every turn a pose may hold for a part: its joint's angles, then its 말기. */
+export const partTurns = (part: PartDef): readonly AngleDef[] => part.curl ? [...part.angles, ...part.curl] : part.angles
 
 export interface MannequinTemplate {
   id: MannequinTemplateId
@@ -251,7 +265,7 @@ export function poseKeys(template: MannequinTemplate): PoseKeyInfo[] {
     const other = otherSidePart(template.parts, part)
     const mirror = (name: string, across: boolean): PoseKeyInfo['mirror'] =>
       other ? { key: `${other}.${name}`, sign: 1 } : { key: `${part.id}.${name}`, sign: across ? -1 : 1 }
-    for (const angle of part.angles) {
+    for (const angle of partTurns(part)) {
       out.push({ key: `${part.id}.${angle.name}`, part: part.id, partLabel: part.label, label: angle.label, min: angle.min, max: angle.max, unit: '°', mirror: mirror(angle.name, angle.axis !== 'x') })
     }
     for (const axis of ['x', 'y', 'z'] as const) {
@@ -300,7 +314,7 @@ export function resolvePose(template: MannequinTemplate, pose: MannequinPose): M
   // The sums replace the controls, so resolving twice is the same pose.
   for (const key of Object.keys(out)) if (key.startsWith('@')) delete out[key]
   for (const part of template.parts) {
-    for (const angle of part.angles) {
+    for (const angle of partTurns(part)) {
       const key = `${part.id}.${angle.name}`
       if (out[key] !== undefined) out[key] = Math.min(angle.max, Math.max(angle.min, out[key]))
     }
@@ -321,7 +335,7 @@ export function controlStops(template: MannequinTemplate, pose: MannequinPose): 
   }
   if (!touched) return out
   for (const part of template.parts) {
-    for (const angle of part.angles) {
+    for (const angle of partTurns(part)) {
       const v = sums[`${part.id}.${angle.name}`]
       if (v !== undefined && (v > angle.max + 1e-9 || v < angle.min - 1e-9)) out.push(`${part.label} ${angle.label}`)
     }

@@ -5,7 +5,8 @@ import { SIZE_RANGE } from '../../shared/bodyPlan'
 import { acrossAxis, REACH_WORDS, WAY, type Reach } from '../../shared/bodyPlanEdit'
 import type { Expr, MannequinFit, MannequinPose, PartBuild } from '../../shared/mannequin'
 import type { BodyPlanEdit } from '../../shared/mannequinLibrary'
-import { cameraFor, toScreen, type PosedModel } from '../../shared/mannequinModel'
+import { cameraFor, straightPrim, toScreen, type PosedModel } from '../../shared/mannequinModel'
+import { bendPoint } from '../../shared/partCurl'
 import { useDragFrames } from '../mannequin/useDragFrames'
 import { createMannequinReach, reachParts } from '../../shared/mannequinReach'
 
@@ -200,7 +201,9 @@ export function BodyPlanHandles({ model, fit, cells, pose, size, handleSize = si
   const tip = screen(geo.tip)
   const along = tip.clone().sub(joint)
   const side = along.lengthSq() > 1 ? new Vector2(-along.y, along.x).normalize() : new Vector2(1, 0)
-  const prim = geo.prims.find((p) => !p.mark)
+  const first = geo.prims.find((p) => !p.mark)
+  const prim = first && straightPrim(first)
+  const bent = (p: Vector3): Vector2 => screen(geo.bend ? bendPoint(geo.bend, p) : p)
   const handles: Handle[] = []
   const makeEdit = (kind: Dimension, n: number): DimensionEdit => kind === 'depth'
     ? { type: 'place', part: writtenPart, depth: n }
@@ -244,13 +247,13 @@ export function BodyPlanHandles({ model, fit, cells, pose, size, handleSize = si
   if (prim) {
     const middle = prim.kind === 'flat' ? prim.points.reduce((sum, point) => sum.add(point), new Vector3()).divideScalar(prim.points.length)
       : 'center' in prim ? prim.center : prim.a.clone().lerp(prim.b, 0.5)
-    const center = screen(middle)
+    const center = bent(middle)
     const half = prim.kind === 'box' ? prim.half : null
     const radius = 'r' in prim ? prim.r * fit.scale : prim.kind === 'flat' ? prim.thick * fit.scale / 2
       : half ? (['x', 'y', 'z'] as const).reduce((distance, key) => {
         const vector = new Vector3()
         vector[key] = half[key]
-        return distance + Math.abs(screen(middle.clone().add(vector)).sub(center).dot(side))
+        return distance + Math.abs(bent(middle.clone().add(vector)).sub(center).dot(side))
       }, 0) : 0
     const edge = side.clone().multiplyScalar(radius)
     dimension('thick', center.clone().add(edge), edge, '굵기', '↔')
@@ -258,10 +261,10 @@ export function BodyPlanHandles({ model, fit, cells, pose, size, handleSize = si
       const axis = acrossAxis(geo.tip.toArray())
       const vector = new Vector3()
       vector[axis] = half[axis]
-      const face = screen(middle.clone().add(vector))
+      const face = bent(middle.clone().add(vector))
       if (face.clone().sub(center).dot(side) > 0) {
         vector.negate()
-        face.copy(screen(middle.clone().add(vector)))
+        face.copy(bent(middle.clone().add(vector)))
       }
       dimension('depth', face, face.clone().sub(center), '폭', '◇')
     }

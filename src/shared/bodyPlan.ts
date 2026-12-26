@@ -18,7 +18,7 @@ import whaleExample from './bodies/examples/whale.json'
 import { readGameSize } from './bodySize'
 import sealExample from './bodies/examples/seal.json'
 import {
-  BODY_GEOMETRIES, CHAIN_KINDS, CONTACT_WAYS, JOINT_KINDS,
+  BODY_GEOMETRIES, CHAIN_KINDS, CONTACT_WAYS, CURL_NAMES, JOINT_KINDS, partTurns, plainGeometry, writtenGeometry,
   type AngleDef, type Axis, type BodyValueDef, type ChainSpec, type ContactWay, type ControlSpec, type Expr, type JointKind,
   type MannequinTemplate, type PartBuild, type PartDef, type ShapeSpec, type Vec3Expr
 } from './mannequin'
@@ -54,7 +54,8 @@ export function readBodyPlan(raw: unknown, what: string): MannequinTemplate {
   const id = text(plan.id, 'id')
   const version = plan.version
   if (typeof version !== 'number' || !Number.isInteger(version) || version < 1) fail('판 번호가 올바르지 않습니다')
-  const geometry = text(plan.geometry, 'geometry')
+  const written = text(plan.geometry, 'geometry')
+  const geometry = plainGeometry(written)
   if (!(BODY_GEOMETRIES as readonly string[]).includes(geometry)) fail(`모양 계산 ${geometry}를 이 앱이 모릅니다`)
   const body: BodyValueDef[] = list(plan.body, 'body').map((item, i) => {
     const b = record(item, `body[${i}]`)
@@ -96,6 +97,13 @@ export function readBodyPlan(raw: unknown, what: string): MannequinTemplate {
     const p = record(item, `sidePairs[${i}]`)
     return { left: text(p.left, `sidePairs[${i}].left`), right: text(p.right, `sidePairs[${i}].right`), word: text(p.word, `sidePairs[${i}].word`) }
   })
+
+  const curl = (p: Raw, at: string, way: Way, angles: readonly AngleDef[], side: PartDef['side']): Pick<PartDef, 'curl'> => {
+    if (p.curl === undefined) return {}
+    if (p.curl !== true) fail(`${at}.curl: true만 적습니다`)
+    if (angles.some(({ name }) => (CURL_NAMES as readonly string[]).includes(name))) fail(`${at}: 각도 이름이 말기와 겹칩니다`)
+    return { curl: curlTurns(way, side !== null) }
+  }
 
   let parts: PartDef[]
   let slots: Record<string, string>
@@ -140,7 +148,7 @@ export function readBodyPlan(raw: unknown, what: string): MannequinTemplate {
         const partSize = side === 'r' ? rightSize : sz
         parts.push({
           id: name(pid), label: sideLabel, parent: parent && side === 'r' && parts.some((q) => q.id === name(parent)) ? name(parent) : parent,
-          side, angles, move, ...(kind ? { kind } : {}), build, ...(partSize ? { size: partSize } : {})
+          side, angles, ...curl(p, at, reach(build), angles, side), move, ...(kind ? { kind } : {}), build, ...(partSize ? { size: partSize } : {})
         })
         if (slot) slots[name(pid)] = side === 'r' ? name(slot) : slot
       }
@@ -168,9 +176,11 @@ export function readBodyPlan(raw: unknown, what: string): MannequinTemplate {
       const p = record(item, at)
       const side = p.side === null ? null : p.side === 'l' || p.side === 'r' ? p.side : fail(`${at}.side: l, r, null 중 하나입니다`)
       const sz = size(p.size, `${at}.size`)
+      const pid = text(p.id, `${at}.id`)
+      const angles = list(p.angles, `${at}.angles`).map((a, j) => angle(a, `${at}.angles[${j}]`))
       return {
-        id: text(p.id, `${at}.id`), label: text(p.label, `${at}.label`), parent: p.parent === null ? null : text(p.parent, `${at}.parent`), side,
-        angles: list(p.angles, `${at}.angles`).map((a, j) => angle(a, `${at}.angles[${j}]`)), move: num(p.move, `${at}.move`), ...(sz ? { size: sz } : {})
+        id: pid, label: text(p.label, `${at}.label`), parent: p.parent === null ? null : text(p.parent, `${at}.parent`), side,
+        angles, ...curl(p, at, builtInReach(pid), angles, side), move: num(p.move, `${at}.move`), ...(sz ? { size: sz } : {})
       }
     })
     chainKinds = Object.entries(record(plan.chains, 'chains')).map(([name, pair]) => {
@@ -194,6 +204,8 @@ export function readBodyPlan(raw: unknown, what: string): MannequinTemplate {
   }
   if (!parts.length || parts.filter((p) => p.parent === null).length !== 1) fail('맨 위 부위는 하나입니다')
   if (parts.length > 254) fail('부위는 254개까지입니다')
+  // An app from before 말기 reads such a plan only by a geometry it does not know, so the two always go together.
+  if (written !== writtenGeometry(geometry, parts.some((p) => p.curl))) fail('말기와 모양 계산 이름이 맞지 않습니다')
   const pairs = sidePairs ?? derivedSidePairs(parts)
   const chainParts = chainKinds.flatMap((c) => ('part' in c ? [c.part] : [...c.parts, ...(c.kind === 'wing' ? c.web : [])]))
   const named = [...chainParts, ...contacts, ...Object.keys(contactWays ?? {}), ...Object.keys(slots), ...Object.values(slots), ...pairs.flatMap((p) => [p.left, p.right])]
@@ -260,7 +272,8 @@ function readControls(
 ): ControlSpec[] {
   const angleOf = (key: string): AngleDef | undefined => {
     const dot = key.lastIndexOf('.')
-    return parts.find((p) => p.id === key.slice(0, dot))?.angles.find((a) => a.name === key.slice(dot + 1))
+    const part = parts.find((p) => p.id === key.slice(0, dot))
+    return part && partTurns(part).find((a) => a.name === key.slice(dot + 1))
   }
   const out: ControlSpec[] = []
   for (const [i, item] of items.entries()) {
@@ -308,7 +321,7 @@ export function mirrorAngleKey(parts: readonly PartDef[], key: string, deg: numb
   if (def?.side === 'l' && parts.some((p) => p.id === rightName(part))) return [`${rightName(part)}.${name}`, deg]
   if (def?.side === 'r') return [`${part.replace(/_r(?=_|$)/, '_l')}.${name}`, deg]
   // A middle part's turn about y or z changes sign in the mirror (x → −x); one about x keeps it (as `poseKeys`).
-  const axis = def?.angles.find((a) => a.name === name)?.axis
+  const axis = def && partTurns(def).find((a) => a.name === name)?.axis
   return [key, axis && axis !== 'x' && deg !== 0 ? -deg : deg]
 }
 
@@ -420,7 +433,8 @@ function mirrorChain(spec: ChainSpec): ChainSpec {
  * The way the part reaches from its joint (design 2-3: the axes follow it): 'down', 'up', 'forward', 'back' or
  * 'out' (to the side), from its tip with every body value 1. Only the biggest coordinate and its sign count.
  */
-function reach(build: PartBuild): 'down' | 'up' | 'forward' | 'back' | 'out' {
+type Way = 'down' | 'up' | 'forward' | 'back' | 'out'
+function reach(build: PartBuild): Way {
   const at = (e: Expr): number => (typeof e === 'number' ? e : Object.values(e).reduce((s, n) => s + n, 0))
   const x = at(build.tip.x), y = at(build.tip.y), z = at(build.tip.z)
   const ax = Math.abs(x), ay = Math.abs(y), az = Math.abs(z)
@@ -429,7 +443,27 @@ function reach(build: PartBuild): 'down' | 'up' | 'forward' | 'back' | 'out' {
   return y > 0 ? 'up' : 'down'
 }
 
+/** What `reach` says of the built-in v1 plans' parts, whose tips are in code (`rawGeometry`). */
+function builtInReach(id: string): Way {
+  if (/foot|muzzle|chest/.test(id)) return 'forward'
+  if (/^(spine|tail)/.test(id)) return 'back'
+  return /^(arm|hand|leg|fl|hl)_/.test(id) ? 'down' : 'up'
+}
+
 const A = (name: string, label: string, axis: Axis, sign: 1 | -1, min: number, max: number): AngleDef => ({ name, label, axis, sign, min, max })
+
+/** W232: the two 말기 of a part reaching this way (left side), 앞뒤 and 옆. 180° makes a half circle of the part. */
+function curlTurns(way: Way, sided: boolean): [AngleDef, AngleDef] {
+  const turn = (name: (typeof CURL_NAMES)[number], to: string, axis: Axis, sign: 1 | -1): AngleDef => A(name, `${to} 말기`, axis, sign, -180, 180)
+  const side = sided ? '바깥으로' : '왼쪽으로'
+  switch (way) {
+    case 'up': return [turn('curl', '앞으로', 'x', 1), turn('curl_side', side, 'z', -1)]
+    case 'down': return [turn('curl', '앞으로', 'x', -1), turn('curl_side', side, 'z', 1)]
+    case 'back': return [turn('curl', '위로', 'x', 1), turn('curl_side', side, 'y', -1)]
+    case 'forward': return [turn('curl', '아래로', 'x', 1), turn('curl_side', side, 'y', 1)]
+    case 'out': return [turn('curl', '위로', 'z', 1), turn('curl_side', '앞으로', 'y', -1)]
+  }
+}
 
 /** A joint kind's angles for a part reaching this way (left side; the right side mirrors y and z turns). */
 function kindAngles(kind: JointKind, build: PartBuild): AngleDef[] {
@@ -456,7 +490,12 @@ function kindAngles(kind: JointKind, build: PartBuild): AngleDef[] {
 
 // ── 등록 ────────────────────────────────────────────────────
 
-const BUILT_IN_SOURCES: readonly Raw[] = [humanoidV1, quadrupedV1, fishV1, vehicleV1] as Raw[]
+/** W232: v2 is v1 with a torso that curls. */
+const humanoidV2 = {
+  ...humanoidV1, version: 2, geometry: writtenGeometry(humanoidV1.geometry, true),
+  parts: humanoidV1.parts.map((part) => part.id === 'torso' ? { ...part, curl: true } : part)
+}
+const BUILT_IN_SOURCES: readonly Raw[] = [humanoidV1, humanoidV2, quadrupedV1, fishV1, vehicleV1] as Raw[]
 const BUILT_IN: readonly MannequinTemplate[] = BUILT_IN_SOURCES.map((raw) => readBodyPlan(raw, `${String(raw.id)}.v${String(raw.version)}.json`))
 
 /** The document of a plan the app has, for a user plan copied from it; null for any other. */
@@ -550,17 +589,45 @@ export function samePlan(a: BodyPlanRef, b: BodyPlanRef): boolean {
 /**
  * M13e 리뷰 중간 2: whether two plan versions are the same body, by what they hold and not by name: 「이 캐릭터용 몸 틀
  * 만들기」 copies a plan unchanged into the character's own v1, and a motion made on the original stays as it was there.
+ * W232: which parts curl does not make another body: its joints and sizes are the same, so an old motion plays as before.
  */
 export function sameBody(a: BodyPlanRef, b: BodyPlanRef): boolean {
   if (samePlan(a, b)) return true
   const body = (ref: BodyPlanRef): string | null => {
     const plan = bodyPlan(ref.template, ref.templateVersion)
-    if (!plan) return null
-    const { id: _id, label: _label, version: _version, from: _from, ...rest } = plan
-    return JSON.stringify(rest)
+    return plan && bodyText({ ...plan, parts: plan.parts.map(({ curl: _curl, ...part }) => part) })
   }
   const one = body(a)
   return one !== null && one === body(b)
+}
+
+/** What a plan holds without its name, version and origin: two with one text are one body that curls in the same parts. */
+export function bodyText(plan: MannequinTemplate): string {
+  const { id: _id, label: _label, version: _version, from: _from, ...rest } = plan
+  return JSON.stringify(rest)
+}
+
+/** W232: whether every value a pose on `from` can hold also shows on `to`: the same body, curling at least where it does. */
+export function holdsPoses(from: BodyPlanRef, to: BodyPlanRef): boolean {
+  if (samePlan(from, to)) return true
+  const curls = (ref: BodyPlanRef): string[] => bodyPlan(ref.template, ref.templateVersion)?.parts.filter((p) => p.curl).map((p) => p.id) ?? []
+  const on = new Set(curls(to))
+  return sameBody(from, to) && curls(from).every((id) => on.has(id))
+}
+
+/**
+ * W232: the plan that stands for a body whichever of its parts curl: itself when none do, else the same body with none
+ * (its own versions, the app's plans, then the library's), else its own first version. 관절 and 부위 are cut from the
+ * body's shape, so turning 「말 수 있게」 on or off must not have them cut again.
+ */
+export function plainBody(ref: BodyPlanRef): BodyPlanRef {
+  const straight = (plan: MannequinTemplate): boolean => plan.parts.every((part) => !part.curl)
+  const own = bodyPlan(ref.template, ref.templateVersion)
+  if (!own || straight(own)) return ref
+  const rank = (plan: MannequinTemplate): number => (straight(plan) ? 0 : 4) + (plan.id === ref.template ? 0 : isBuiltInBodyPlan(plan.id) ? 1 : 2)
+  const [first] = all().filter((plan) => !plan.id.startsWith('~') && (plan.id === ref.template || straight(plan)) && sameBody({ template: plan.id, templateVersion: plan.version }, ref))
+    .sort((a, b) => rank(a) - rank(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : a.version - b.version))
+  return { template: first.id, templateVersion: first.version }
 }
 
 /** The part-rig bodies that name their plan by `partRig` (M10a), not `meta.bodyPlan`. */

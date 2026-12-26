@@ -4,7 +4,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { basicMotions } from '../../shared/basicMotions'
-import { samePlan } from '../../shared/bodyPlan'
+import { holdsPoses } from '../../shared/bodyPlan'
 import type { CharacterCamera } from '../../shared/mannequin'
 import type { BodyPlanList, MannequinDocView, MannequinLibraryItem, PreviewModel } from '../../shared/mannequinLibrary'
 import type { MotionDoc } from '../../shared/mannequinMotion'
@@ -72,7 +72,7 @@ export function MotionBoard({ root, bodies, initial, onLibrary, onBack, onEdit }
   const plan = groups.get(planId)
   const ref = useMemo(() => plan && { template: plan.id, templateVersion: plan.version }, [plan?.id, plan?.version])
   const basics = useMemo(() => ref ? basicMotions(ref) : [], [ref, bodies])
-  const compatible = models.filter((model) => ref && samePlan(model.fit, ref))
+  const compatible = models.filter((model) => ref && holdsPoses(ref, model.fit))
   const character = compatible.find(({ assetId }) => assetId === settings.model)
   useEffect(() => {
     if (!character) return

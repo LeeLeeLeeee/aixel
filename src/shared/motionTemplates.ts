@@ -4,7 +4,7 @@
  * it came from (`MotionDoc.from`), so the same values make the same keys again and a hand-edited key is noticed.
  * 사람형 and 네발 have walking, running, 대기 and 공격 (W55b; the other bodies come after M11c). Pure.
  */
-import { bodyPlan, bodyPlanFor } from './bodyPlan'
+import { bodyPlan, bodyPlanFor, sameBody } from './bodyPlan'
 import { motionMatch } from './motionMatch'
 import { knownPartLabel } from './partNames'
 import { clampPoseValue, otherSidePart, poseKeys, type MannequinFit, type MannequinPose, type MannequinTemplateId } from './mannequin'
@@ -216,9 +216,9 @@ export function templateById(id: string, version?: number): MotionTemplate | nul
  */
 export function templatesFor(fit: Pick<MannequinFit, 'template' | 'templateVersion'>): MotionTemplate[] {
   const own = MOTION_TEMPLATES.filter((t) => t.plan === fit.template)
-  if (own.length) return fit.templateVersion === PLAN_VERSION ? own : []
+  if (own.length) return sameBody(fit, ref(own[0].plan)) ? own : []
   const from = bodyPlan(fit.template, fit.templateVersion)?.from
-  return from && from.version === PLAN_VERSION ? MOTION_TEMPLATES.filter((t) => t.plan === from.id) : []
+  return from ? MOTION_TEMPLATES.filter((t) => t.plan === from.id && sameBody({ template: from.id, templateVersion: from.version }, ref(t.plan))) : []
 }
 
 /** 「들어 올림 150 · …」: the values the motion was made with; one it was made without (the weapon's) is not shown. */
@@ -461,7 +461,8 @@ const shape = (doc: MotionDoc, weapon: boolean) =>
 export function remadeMotion(doc: MotionDoc): MotionDoc | null {
   const template = doc.from && templateById(doc.from.template, doc.from.version)
   if (!doc.from || !template) return null
-  return { ...templateMotion(template, doc.from.values, doc.from.basis), name: doc.name }
+  const made = { ...templateMotion(template, doc.from.values, doc.from.basis), name: doc.name }
+  return sameBody(made, doc) ? { ...made, template: doc.template, templateVersion: doc.templateVersion } : made
 }
 
 /**
@@ -476,7 +477,7 @@ export function followsValues(doc: MotionDoc, weapon = true): boolean {
 
 /** Parts the motion moves and how many of them this body has (「맞음 18/20 부위」). */
 export function matchedParts(doc: MotionDoc, fit: MannequinFit): { match: number; total: number; missing: string[] } {
-  const { compatible, matched, total } = motionMatch(doc, fit)
+  const { compatible, matched, total, uncurled } = motionMatch(doc, fit)
   const missing = new Set<string>(), moved = new Set<string>()
   for (const { pose } of Object.values(doc.keys)) for (const key of Object.keys(pose)) {
     if (key.startsWith('@') || key.startsWith('root.')) continue
@@ -487,6 +488,6 @@ export function matchedParts(doc: MotionDoc, fit: MannequinFit): { match: number
   const labels = new Map(bodyPlanFor(doc).parts.map(({ id, label }) => [id, label]))
   return {
     match: matched, total,
-    missing: [...missing].filter((id) => !moved.has(id)).map((id) => labels.get(id) ?? knownPartLabel(id) ?? '이름 없는 부위')
+    missing: [...[...missing].filter((id) => !moved.has(id)).map((id) => labels.get(id) ?? knownPartLabel(id) ?? '이름 없는 부위'), ...uncurled]
   }
 }

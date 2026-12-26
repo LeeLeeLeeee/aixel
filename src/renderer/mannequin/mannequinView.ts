@@ -83,6 +83,13 @@ function primMesh(prim: Prim, material: MeshLambertMaterial): Mesh {
       material.side = DoubleSide
       return new Mesh(geometry, material)
     }
+    case 'mesh': {
+      const geometry = new BufferGeometry().setFromPoints(prim.points)
+      geometry.setIndex(prim.bands.flatMap(({ faces }) => faces.flat()))
+      geometry.computeVertexNormals()
+      material.side = DoubleSide
+      return new Mesh(geometry, material)
+    }
   }
 }
 

@@ -1,11 +1,12 @@
 import limits from '../../resources/rules/motionPose.json'
 import { bodyPlanFor } from './bodyPlan'
-import { limbEnd, motionForBody, motionGround, motionPose, motionRestPose, rootCellsPerUnit } from './bodyMotion'
+import { limbEnd, motionForBody, motionGround, motionMatch, motionPose, motionRestPose, rootCellsPerUnit } from './bodyMotion'
 import { footContact, placeContact } from './footLock'
 import type { MannequinFit } from './mannequin'
 import { cameraFor, partMask, projectJoints, surfaceDepth, posedModel, toScreen, type PartMask, type PosedModel } from './mannequinModel'
-import { plantedParts, poseProblem, type MotionDoc } from './mannequinMotion'
+import { cutPose, plantedParts, poseProblem, type MotionDoc } from './mannequinMotion'
 import { exaggeratedPose } from './motionExaggerate'
+import { curledIn, partMiddle } from './partCurl'
 import { basisOf } from './motionTemplates'
 import { partLabel } from './partNames'
 
@@ -32,6 +33,8 @@ function frontStance(fit: MannequinFit) {
 }
 
 export function projectMotion(fit: MannequinFit, doc: MotionDoc, amount?: number) {
+  const made = doc
+  const { compatible } = motionMatch(made, fit)
   doc = motionForBody(doc, fit)
   const template = bodyPlanFor(fit)
   const camera = cameraFor(fit.view)
@@ -44,6 +47,9 @@ export function projectMotion(fit: MannequinFit, doc: MotionDoc, amount?: number
     const raw = Object.fromEntries(template.contacts.map(id => [id, footContact(model, id)]))
     const problem = poseProblem(fit, pose)
     const warnings = problem ? [problem] : []
+    // W232: a curl this 모형 does not have shows straight, so the cut says so.
+    const straight = curledIn(bodyPlanFor(made), Object.fromEntries(Object.entries(cutPose(made, i)).filter(([key]) => !compatible(key))))
+    if (straight.length) warnings.push(`${straight.join(', ')} 말기 빠짐 · 이 모형은 말 수 없는 부위라 펴짐`)
     if (Object.values(raw).some(p => p.y < -1e-9)) warnings.push('바닥 아래 발')
     return { model, pose, raw, support, warnings }
   })
@@ -179,7 +185,7 @@ export function expectedOcclusions(fit: MannequinFit, model: PosedModel, { width
   if (!behind.length) return new Set()
   const depth = surfaceDepth(fit, model, width)
   const { d } = cameraFor(fit.view)
-  const centers = new Map(model.parts.map(p => [p.id, p.tip.clone().multiplyScalar(0.5).applyMatrix4(model.world.get(p.id)!).dot(d)]))
+  const centers = new Map(model.parts.map(p => [p.id, partMiddle(p).applyMatrix4(model.world.get(p.id)!).dot(d)]))
   const occluded = new Set<string>()
   for (const { id } of behind) {
     const nearer = (j: number) => {

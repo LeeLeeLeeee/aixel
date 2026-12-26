@@ -9,7 +9,7 @@ import { plantChainShares, type PlantChainFit } from '../../../shared/drawPose'
 export { PLANT_CHAIN_SHOWN_MIN, type PlantChainFit } from '../../../shared/drawPose'
 import type { MannequinFit, MannequinPose, MannequinTemplate, PartDef } from '../../../shared/mannequin'
 import { opaqueBox } from '../../../shared/mannequinHandles'
-import { cameraFor, partMask, partSilhouettes, posedModel, toScreen, type PosedModel } from '../../../shared/mannequinModel'
+import { cameraFor, partMask, partSilhouettes, posedModel, straightPrim, toScreen, type PosedModel } from '../../../shared/mannequinModel'
 import type { Rgba } from '../../png'
 import { limbEnd } from '../../../shared/bodyMotion'
 import type { Point, RigBone, RigSkeleton, RigSlot } from './document'
@@ -56,7 +56,7 @@ function limbRoot(defs: readonly PartDef[], def: PartDef): PartDef {
 /** Half width in cells of the limb a part draws: a capsule's radius, a box's thinnest half side. */
 function radiusOf(model: PosedModel, id: string, scale: number): number {
   const part = model.parts.find((p) => p.id === id)
-  const r = Math.min(...(part?.prims ?? []).map((prim) => prim.kind === 'box' ? Math.min(prim.half.x, prim.half.y, prim.half.z) : prim.kind === 'flat' ? prim.thick / 2 : prim.r))
+  const r = Math.min(...(part?.prims ?? []).map(straightPrim).map((prim) => prim.kind === 'box' ? Math.min(prim.half.x, prim.half.y, prim.half.z) : prim.kind === 'flat' ? prim.thick / 2 : prim.r))
   return Number.isFinite(r) ? Math.max(1, Math.round(r * scale)) : 1
 }
 

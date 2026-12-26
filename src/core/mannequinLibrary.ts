@@ -7,14 +7,15 @@
  */
 import { mkdir, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { bodyPlanName, latestBodyPlan, type BodyPlanRef } from '../shared/bodyPlan'
+import { bodyPlan, bodyPlanName, holdsPoses, isBuiltInBodyPlan, latestBodyPlan, sameBody, type BodyPlanRef } from '../shared/bodyPlan'
 import { basicMotions } from '../shared/basicMotions'
 import { BODY_TURNS } from '../shared/bodyTurn'
 import { bodyMotionDefaults } from '../shared/bodyMotionDefaults'
 import { listBodyPlans } from './bodyPlanLibrary'
 import type { MannequinTemplateId } from '../shared/mannequin'
+import { onPlanOf } from '../shared/bodyMotion'
 import {
-  DEFAULT_POSE_PLANS, defaultPoseSet, libraryDocProblem, motionLength,
+  DEFAULT_POSE_PLANS, defaultPoseSet, libraryDocProblem, motionLength, previewFit,
   type MannequinLibraryDoc, type MotionCut, type MotionDoc, type MotionKey, type PoseEntry, type PoseSetDoc
 } from '../shared/mannequinMotion'
 import type { MannequinDocAction, MannequinDocKind, MannequinDocView, MannequinLibraryItem } from '../shared/mannequinLibrary'
@@ -301,6 +302,9 @@ export async function listMannequinLibrary(lib: Library, withRemoval = false): P
 
 /** 「기본 동작에서 시작」: a copy of one default motion as a new motion draft. */
 async function selectedPlan(lib: Library, ref: BodyPlanRef): Promise<string> {
+  // Every version the app itself has stays usable: older motions go on with theirs.
+  const own = isBuiltInBodyPlan(ref.template) ? bodyPlan(ref.template, ref.templateVersion) : null
+  if (own) return own.label
   const { items } = await listBodyPlans(lib)
   const chosen = items.find((item) => item.id === ref.template && item.version === ref.templateVersion)
   if (!chosen?.confirmed) throw new Error('확정한 몸 틀을 다시 골라 주세요.')
@@ -327,6 +331,8 @@ export function startMotion(lib: Library, start: string | BodyPlanRef): Promise<
           }
         }
     if (!source) throw new Error(`기본 동작이 없습니다: ${start}`)
+    const newest = latestBodyPlan(source.doc.template)
+    if (newest) source.doc = onPlanOf(source.doc, previewFit({ template: newest.id, templateVersion: newest.version }, { azimuth: 270, elevation: 0 }))
     const used = new Set(await ids(lib, 'motion'))
     let n = 1
     while (used.has(`${source.id}-${n}`)) n++
@@ -339,11 +345,11 @@ export function startMotion(lib: Library, start: string | BodyPlanRef): Promise<
 export function startPoseSet(lib: Library, start: MannequinTemplateId | BodyPlanRef): Promise<string> {
   return locked(lib, 'poses', '.new-poses', async () => {
     const label = typeof start === 'string' ? null : await selectedPlan(lib, start)
-    const copy = typeof start === 'string' || (start.templateVersion === 1 && DEFAULT_POSE_PLANS.includes(start.template))
+    const copy = typeof start === 'string' || (DEFAULT_POSE_PLANS.includes(start.template) && sameBody(start, { template: start.template, templateVersion: 1 }))
     const source: PoseSetDoc = typeof start === 'string'
       ? defaultPoseSet(start)
       : copy
-        ? defaultPoseSet(start.template)
+        ? { ...defaultPoseSet(start.template), templateVersion: start.templateVersion }
         : { kind: 'poses', name: `${label} 자세`, template: start.template, templateVersion: start.templateVersion, poses: [{ id: 'p1', name: '선 자세', note: '', pose: {} }] }
     const used = new Set(await ids(lib, 'poses'))
     let n = 1
@@ -423,7 +429,8 @@ async function act(lib: Library, kind: MannequinDocKind, id: string, action: Man
   switch (action.type) {
     case 'edit': {
       const next = parseLibraryDoc(action.document, '고친 값')
-      if (next.kind !== kind || next.template !== draft.document.template) throw new Error('종류와 틀은 바꾸지 않습니다.')
+      // W232: the same body under the character's own plan name is still this motion's body.
+      if (next.kind !== kind || (next.template !== draft.document.template && !holdsPoses(draft.document, next))) throw new Error('종류와 틀은 바꾸지 않습니다.')
       if (hashJson(next) === action.hash) return openLibraryDoc(lib, kind, id)
       draft.done.push({ reason: action.reason, before: draft.document, after: next, ...(by ? { by } : {}) })
       draft.undone = []

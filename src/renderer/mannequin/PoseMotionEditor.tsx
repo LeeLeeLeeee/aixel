@@ -7,9 +7,9 @@ import { useDragFrames } from './useDragFrames'
 import { shortcutKey } from '../common/shortcutKey'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Matrix4, Vector3, type Object3D } from 'three'
-import { keptPose, motionGround, motionPose, rootCellsPerUnit } from '../../shared/bodyMotion'
+import { keptPose, motionGround, motionPose, rootCellsPerUnit, withCurls } from '../../shared/bodyMotion'
 import { ro } from '../../shared/korean'
-import { bodyPlanFor, samePlan, type BodyPlanRef } from '../../shared/bodyPlan'
+import { bodyPlanFor, holdsPoses, type BodyPlanRef } from '../../shared/bodyPlan'
 import {
   CONTROL_PART, DIRECTION_AZIMUTH, ROOT_LABEL, ROOT_MOVE, controlStops, numberText, partDef, poseKeys, rootAngles,
   type MannequinFit, type MannequinPose, type PartDef
@@ -30,6 +30,8 @@ import { EditorHeader } from '../editor/Editor'
 import { NumberField, OnOff } from '../scene/SceneFields'
 import type { Orbit, RingTurn } from './mannequinView'
 import { playMotion } from './motionPlayback'
+import { CurlHandle } from './CurlHandle'
+import { partMiddle } from '../../shared/partCurl'
 import { DIRECTION_WORDS, MannequinViewport, ROOT, drawScaled, message, useMannequinViewport } from './MannequinViewport'
 import { StepChips, stepFor, type Step } from '../common/StepChips'
 import { ReadRow, heightText, rangeWords } from './ReadRow'
@@ -150,7 +152,12 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack, poseC
   const poseSet = doc?.kind === 'poses' ? doc : null
   const templateId = doc?.template ?? 'humanoid'
   const templateVersion = doc?.templateVersion ?? 1
-  const ref: BodyPlanRef = useMemo(() => ({ template: templateId, templateVersion }), [templateId, templateVersion])
+  // W232: a character's copy is edited on its 모형's body, which may curl where the version the copy was made on does not.
+  const copyFit = poseCopy ? previews.find((p) => p.assetId === previewAssetId)?.fit : undefined
+  const ref: BodyPlanRef = useMemo(() => {
+    const own = { template: templateId, templateVersion }
+    return copyFit && holdsPoses(own, copyFit) ? { template: copyFit.template, templateVersion: copyFit.templateVersion } : own
+  }, [templateId, templateVersion, copyFit])
   const template = bodyPlanFor(ref)
   const part: PartDef | null = selected === ROOT || selected === null ? null : partDef(template, selected) ?? null
   const partLabel = part?.label ?? ROOT_LABEL
@@ -222,11 +229,11 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack, poseC
         return cut
       }) }
     }
-    act({ type: 'edit', hash: view.hash, reason, document: next })
+    act({ type: 'edit', hash: view.hash, reason, document: next.kind === 'motion' && copyFit ? withCurls(next, copyFit) : next })
   }
 
   // The 자세 모음 the pose panel works on: this document, or (in a motion) one chosen set of the same template.
-  const sets = items.filter((i) => i.kind === 'poses' && i.template === templateId && i.templateVersion === templateVersion && !i.problem)
+  const sets = items.filter((i) => i.kind === 'poses' && i.template !== null && i.templateVersion !== null && !i.problem && holdsPoses({ template: i.template, templateVersion: i.templateVersion }, ref))
   useEffect(() => {
     if (kind === 'poses' || setId || !sets.length) return
     setSetId(sets[0].id)
@@ -291,7 +298,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack, poseC
 
   // ── 모형과 보기 ──
 
-  const previewModel = previews.find((p) => p.assetId === previewId && samePlan(p.fit, ref)) ?? null
+  const previewModel = previews.find((p) => p.assetId === previewId && holdsPoses(ref, p.fit)) ?? null
   const view3d = useMemo(() => ({ azimuth: DIRECTION_AZIMUTH[sheetView.direction] ?? 270, elevation: sheetView.elevation }), [sheetView])
   const baseFit: MannequinFit = useMemo(() => previewModel ? { ...previewModel.fit, view: view3d } : previewFit(ref, view3d), [previewModel, ref, view3d])
   const ground = motion ? motionGround(motion) : 'floor'
@@ -601,6 +608,18 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack, poseC
       }} />
   ) : null
 
+  const curlPart = part?.curl ? model.parts.find(({ id }) => id === part.id) : undefined
+  const curlWorld = part ? model.world.get(part.id) : undefined
+  const [curlAt, setCurlAt] = useState<{ x: number; y: number } | null>(null)
+  useEffect(() => {
+    setCurlAt(curlPart && curlWorld ? viewer.current?.project(partMiddle(curlPart).applyMatrix4(curlWorld)) ?? null : null)
+  }, [curlPart, curlWorld, orbit, viewSize, fitCount])
+  const curlHandle = part && curlPart && curlWorld && curlAt && !editLock ? (
+    <CurlHandle key={`${part.id}/${angleTarget}`} def={part} part={curlPart} world={curlWorld} pose={current} at={{ left: curlAt.x, top: curlAt.y }} locked={!!editWhy}
+      planeDelta={(dx, dy) => viewer.current?.planeDelta(dx, dy) ?? null}
+      onPreview={(pose) => setPreview(pose && withFixedFeet(pose, current))} onCommit={(pose) => commitPose(pose)} onDragging={setDragging} />
+  ) : null
+
   // ── 가이드 ──
 
   const { panel: guidePanel, size: guideSize } = usePixelPanel()
@@ -731,9 +750,12 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack, poseC
     if (same && !overwrite) return setConflict(trimmed)
     setConflict(null)
     const source = motion ? `컷 ${cutIndex + 1}` : entry?.name ?? ''
-    if (same) return actOnSet({ ...panelDoc, poses: panelDoc.poses.map((p) => (p.id === same.id ? { ...p, pose: shown } : p)) }, `자세 「${trimmed}」 덮어쓰기 · ${source}에서`, same.id)
+    // W232: a set of a body that curls less moves to this one's version, or the curled value could not be kept there.
+    const known = new Set(poseKeys(bodyPlanFor(panelDoc)).map(({ key }) => key))
+    const templateVersion = Object.keys(shown).every((key) => known.has(key)) ? panelDoc.templateVersion : ref.templateVersion
+    if (same) return actOnSet({ ...panelDoc, templateVersion, poses: panelDoc.poses.map((p) => (p.id === same.id ? { ...p, pose: shown } : p)) }, `자세 「${trimmed}」 덮어쓰기 · ${source}에서`, same.id)
     const added: PoseEntry = { id: newPoseId(panelDoc.poses), name: trimmed, note: source ? `${source}에서 저장` : '', pose: shown }
-    actOnSet({ ...panelDoc, poses: [...panelDoc.poses, added] }, `자세 「${trimmed}」 저장 · ${source}에서`, added.id)
+    actOnSet({ ...panelDoc, templateVersion, poses: [...panelDoc.poses, added] }, `자세 「${trimmed}」 저장 · ${source}에서`, added.id)
   }
   const loadPose = (): void => {
     if (!chosen || !motion || !cut) return
@@ -1051,7 +1073,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack, poseC
       <label className="pm-inline">모형
         <select value={previewModel?.assetId ?? ''} aria-label="미리보기 모형" onChange={(e) => setPreviewId(e.target.value || null)}>
           <option value="">{template.label} 기본 체형</option>
-          {previews.filter((p) => samePlan(p.fit, ref)).map((p) => <option key={p.assetId} value={p.assetId}>{p.name} · 모형 {p.version}판</option>)}
+          {previews.filter((p) => holdsPoses(ref, p.fit)).map((p) => <option key={p.assetId} value={p.assetId}>{p.name} · 모형 {p.version}판</option>)}
         </select>
       </label>
     </div>
@@ -1160,6 +1182,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack, poseC
             note={footPins?.size ? `고정한 발 ${footPins.size}개` : undefined}
             ring={handles.ring && ringAngle ? { at: handles.ring, text: `${numberText(shown[`${part?.id ?? ROOT}.${ringAngle.name}`] ?? 0)}°` } : null}>
             {tipHandle}
+            {curlHandle}
           </MannequinViewport>
         </section>
         <SelectionInspector className="pm-props" selection={selected} title={entry ? `${entry.name} · ${partLabel}` : partLabel}>

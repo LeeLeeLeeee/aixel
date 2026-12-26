@@ -4,8 +4,9 @@
  * plan into the library as the character's own and moves the 모형 onto it. Either way only the 모형 draft changes, in one
  * undo step; the character's `meta.bodyPlan` names the confirmed 모형's plan and moves when the 모형 is confirmed.
  */
-import { assetBodyPlan, bodyPlan, bodyPlanName, isBuiltInBodyPlan, latestBodyPlan } from '../shared/bodyPlan'
-import { bodyValueProblem, jointShiftProblem, MANNEQUIN_STAGE, poseValueProblem, type MannequinFit } from '../shared/mannequin'
+import { assetBodyPlan, bodyPlan, bodyPlanName, bodyText, builtInBodyPlanSource, isBuiltInBodyPlan, latestBodyPlan, readBodyPlan, sameBody } from '../shared/bodyPlan'
+import { editStructure } from '../shared/bodyPlanEdit'
+import { CURL_NAMES, bodyValueProblem, jointShiftProblem, MANNEQUIN_STAGE, poseValueProblem, type MannequinFit } from '../shared/mannequin'
 import type { MannequinPlanView } from '../shared/mannequinEditor'
 import type { AssetHandle } from './asset'
 import { rm } from 'node:fs/promises'
@@ -24,7 +25,9 @@ import { ensureTouch } from './stages/state'
 /** What the 모형 editor says about the plan, and the plan document the window reads the model with. */
 export async function planView(asset: AssetHandle, fit: MannequinFit): Promise<MannequinPlanView> {
   const latest = latestBodyPlan(fit.template)
-  const newer = latest && latest.version > fit.templateVersion ? latest.version : null
+  // W232: 사람형 2판 is 1판 with a trunk that curls; 「말 수 있게」 turns that on, so it is not offered as a new version.
+  const curlOnly = isBuiltInBodyPlan(fit.template) && !!latest && sameBody({ template: latest.id, templateVersion: latest.version }, fit)
+  const newer = latest && latest.version > fit.templateVersion && !curlOnly ? latest.version : null
   // M13e: a 두발 or 네발 makes its own plan from 06 while that button is on; when it is off (05 jointed from the 모형,
   // or no 06 yet) this button is the way, so the two never both point at the other.
   const builtInRig = asset.meta.partRig === 'biped' || asset.meta.partRig === 'quadruped'
@@ -98,6 +101,55 @@ export async function copyPlanForCharacter(stage: StageStore<PixelDocument>, has
     throw error
   }
   return id
+}
+
+/**
+ * W232 「말 수 있게」 of one part of the 모형 (and its pair): the 모형 draft moves, in one undo step, to a version of its
+ * plan with that part so. A version that is already there is used (사람형 1판 and 2판); a plan only this character
+ * reads gets a new version; any other plan is copied for the character first. Returns what to say about it.
+ */
+export async function setPartCurl(stage: StageStore<PixelDocument>, hash: string, part: string, on: boolean): Promise<string> {
+  const { asset } = stage
+  const draft = await stage.readDraft()
+  if (documentHash(draft.document) !== hash) throw new Error('그사이 작업본이 바뀌었습니다. 다시 읽고 고쳐 주세요.')
+  const found = mannequinLayer(draft.document)
+  if (!found) throw new Error('이 작업본에는 모형이 없습니다.')
+  const fit = found.layer.mannequin
+  const source = builtInBodyPlanSource(fit.template, fit.templateVersion) ?? await readVersion(asset.lib, fit.template, fit.templateVersion)
+  const { document, reason } = editStructure(source, { type: 'curl', part, on })
+  const wanted = bodyText(readBodyPlan(document, '고친 몸 틀'))
+  const lost = on ? [] : Object.keys(fit.rest).filter((key) => fit.rest[key] && CURL_NAMES.some((name) => key.endsWith(`.${name}`)))
+  const move = async (id: string, version: number): Promise<string> => {
+    await moveFit(stage, hash, id, version, reason)
+    const left = lost.filter((key) => poseValueProblem(bodyPlan(id, version)!, key, 0) !== null)
+    return [reason, ...(left.length ? ['모형에 있던 말기 값은 뺐습니다'] : []),
+      ...(on ? [] : ['말린 동작의 값은 그대로 남고 이 모형에서는 펴져 보입니다. 다시 켜면 돌아옵니다'])].join(' · ')
+  }
+  for (let version = latestBodyPlan(fit.template)?.version ?? 0; version > 0; version--) {
+    const plan = bodyPlan(fit.template, version)
+    if (plan && bodyText(plan) === wanted) return move(fit.template, version)
+  }
+  if (!isBuiltInBodyPlan(fit.template)) {
+    const view = await openBodyPlan(asset.lib, fit.template)
+    const own = view.users.every(({ assetId }) => assetId === asset.meta.assetId) && (view.users.length > 0 || view.forAsset?.assetId === asset.meta.assetId)
+    // A draft someone is still changing is not confirmed from here.
+    if (own && view.confirmWhy && view.version === fit.templateVersion) {
+      const edited = await actBodyPlan(asset.lib, fit.template, { type: 'edit', hash: view.hash, edit: { type: 'curl', part, on } })
+      const { version } = await actBodyPlan(asset.lib, fit.template, { type: 'confirm', hash: edited.hash })
+      return move(fit.template, version!)
+    }
+  }
+  const id = await startBodyPlan(asset.lib, { plan: { id: fit.template, version: fit.templateVersion } }, `${asset.meta.name} 몸`)
+  try {
+    const { hash: started } = await openBodyPlan(asset.lib, id)
+    const edited = await actBodyPlan(asset.lib, id, { type: 'edit', hash: started, edit: { type: 'curl', part, on } })
+    await actBodyPlan(asset.lib, id, { type: 'confirm', hash: edited.hash })
+    return `${await move(id, 1)} · 이 캐릭터용 몸 틀로 바꿨습니다`
+  } catch (error) {
+    await rm(planDir(asset.lib, id), { recursive: true, force: true })
+    await loadLibraryBodyPlans(asset.lib)
+    throw error
+  }
 }
 
 /**

@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { motionGround } from '../../../shared/bodyMotion'
+import { motionGround, onPlanOf, withCurls } from '../../../shared/bodyMotion'
 import { isGameMotionName } from '../../../shared/gameMotionNames'
 import { reverseTurn, turnMismatch } from '../../../shared/bodyTurn'
 import { lockFeet, screenDrag } from '../../../shared/footLock'
 import type { MotionSketchView } from '../../../shared/motionSketch'
 import { partDef, ROOT_MOVE, rootAngles, type MannequinPose } from '../../../shared/mannequin'
 import { ringValue, rootMove } from '../../../shared/mannequinHandles'
+import { partMiddle } from '../../../shared/partCurl'
 import type { MannequinDocAction } from '../../../shared/mannequinLibrary'
-import { posedModel, projectJoints } from '../../../shared/mannequinModel'
+import { cameraFor, posedModel, projectJoints, toScreen } from '../../../shared/mannequinModel'
 import { MS_LIMIT, copyToOtherSide, cutPose, flipPose, motionLength, type Ease, type MotionDoc } from '../../../shared/mannequinMotion'
 import { cutRgba, sheetFrame } from '../../../shared/mannequinSheet'
 import { changedCutOrder, changedCutsMessage, drawnWhole, poseDirectionFit, type PoseAction, type PoseDirection, type PoseSession } from '../../../shared/motionPose'
@@ -25,6 +26,7 @@ import { TurnSelect } from './MotionSketchWork'
 import { SketchCell } from './SketchCell'
 import { drawDirections, polishDirections } from './startPolish'
 import { NameField } from '../../mannequin/MotionBoard'
+import { CurlHandle } from '../../mannequin/CurlHandle'
 import { PoseMotionEditor } from '../../mannequin/PoseMotionEditor'
 import './motionPose.css'
 
@@ -104,6 +106,8 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
   const selected = partDef(model.template, part)
   const angle = selected?.angles.find(a => a.name === angleName)
   const label = (id: string) => partDef(model.template, id)?.label ?? id
+  const curlPart = selected?.curl && model.parts.find(p => p.id === part)
+  const curlAt = curlPart && toScreen(box.fit, cameraFor(box.fit.view), partMiddle(curlPart).applyMatrix4(model.world.get(part)!))
   const picture = pictures.find(p => p.dir === source.dir)
   const ready = directions.filter(d => d.ready && !d.registered && !d.kept).map(d => DIRECTION_WORDS[d.dir]).join(' · ')
   const kept = directions.filter(d => d.kept).map(d => DIRECTION_WORDS[d.dir]).join(', ')
@@ -133,7 +137,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
   }
   const request = (action: PoseAction, message?: string) => run(() => window.aixelMotions.pose({ root, assetId }, action), message)
   const history = (type: 'undo' | 'redo') => run(() => act({ type, hash: view.hash }))
-  const edit = (document: MotionDoc, reason: string) => run(() => act({ type: 'edit', hash: view.hash, reason, document }))
+  const edit = (document: MotionDoc, reason: string) => run(() => act({ type: 'edit', hash: view.hash, reason, document: withCurls(document, facing) }))
   const patch = (changes: Partial<typeof cut>, at = i) => doc.cuts.map((c, n) => n === at ? { ...c, ...changes } : c)
   const setPose = (pose: MannequinPose, reason: string, ease: Ease = key?.ease ?? 'linear') =>
     edit({ ...doc, cuts: patch({ held: 'person' }), keys: { ...doc.keys, [cut.id]: { pose, ease } } }, reason)
@@ -369,7 +373,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
           </select> : <><input type="number" min={v.min} max={v.max} step={v.step} value={values[v.id] ?? v.value}
             onChange={e => change({ ...values, [v.id]: +e.target.value })} />{v.unit}</>}</label>)}
         <button disabled={busy || doc.cuts.some(c => c.held)} title="고친 컷은 잠금을 풀고 다시 만드세요"
-          onClick={() => edit({ ...templateMotion(template, values, basisOf(fit, doc.from?.basis.hand), true), name: copy.name }, '틀 값')}>값으로 다시 만들기</button>
+          onClick={() => edit({ ...onPlanOf(templateMotion(template, values, basisOf(fit, doc.from?.basis.hand), true), fit), name: copy.name }, '틀 값')}>값으로 다시 만들기</button>
       </section></details>}
       {doc.turn && <TurnSelect value={doc.turn} disabled={busy} onChange={turn => void edit({ ...doc, turn }, '도는 방향')} />}
       <input aria-label="자세 요청" placeholder="어떤 자세인가요?" value={prompt} onChange={e => write(e.target.value)} />
@@ -424,6 +428,17 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
             drag.current = null
             show(null)
           }} />)}
+        {selected && curlPart && curlAt && !playing && <CurlHandle key={cut.id + part} def={selected} part={curlPart} world={model.world.get(part)!} pose={cutPose(doc, i)} locked={busy}
+          at={{ left: `${100 * (chip.flip ? 1 - curlAt.x / box.width : curlAt.x / box.width)}%`, top: `${100 * curlAt.y / box.height}%` }}
+          planeDelta={(dx, dy) => {
+            const scale = box.height / canvas.current!.clientHeight / box.fit.scale
+            return screenDrag(facing.view, dx * scale * (chip.flip ? -1 : 1), dy * scale)
+          }}
+          onPreview={next => show(next && locked ? lockFeet(fit, cutPose(doc, i), next, frames[i].support) : next)}
+          onCommit={next => {
+            void setPose(locked ? lockFeet(fit, cutPose(doc, i), next, frames[i].support) : next, `${selected.label} 말기`)
+            show(null)
+          }} />}
         {angle && <output>{selected?.label} {angle.label} {Math.round(pose[`${part}.${angle.name}`] ?? 0)}° · 한계 {angle.min}–{angle.max}°</output>}
       </div>
       <div className="mp-images">

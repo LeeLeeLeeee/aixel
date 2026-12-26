@@ -29,7 +29,7 @@ import { calculateRigStage, modelFit, rigLayer, withRigWorkFolder, type RigCalcu
 import { confirmNote, draftStart, graphLock, inputDraft, readPinned, saveStageArtifacts, stageArtifactsOf, versionRef, viewStage } from './state'
 import { stageVersionMatch } from './stageStatus'
 import { commitTaskVersions, type CommitHooks, type TaskStageDraft } from './taskCommit'
-import { activePoseInputs, PART_GUIDE_RULE, POSE_GUIDE_RECUT, POSE_TASK_CONFIRM_WHY, poseGuideHash, poseGuidesChanged,
+import { activePoseInputs, PART_GUIDE_RULE, POSE_GUIDE_RECUT, POSE_TASK_CONFIRM_WHY, poseGuideHash, poseGuidesChanged, poseModelHash,
   readPoseBaseline, readPoseDraft, resolveStageSource, samePoseInput } from './taskInputs'
 import { calculatePoseJoints, calculatePoseParts } from './taskPose'
 
@@ -101,7 +101,7 @@ function poseDraftHash({ model, joints, parts }: Snapshot): string | null {
 }
 
 function dependencies(touch: InputRef, model: PixelDocument, joints?: PixelDocument): PoseDraftInputs {
-  return { touch, drafts: [{ stageId: MANNEQUIN_STAGE, hash: documentHash(model) },
+  return { touch, drafts: [{ stageId: MANNEQUIN_STAGE, hash: poseModelHash(model) },
     ...(joints ? [{ stageId: JOINTS, hash: documentHash(joints) }] : [])], ...(joints && { cut: PART_CUT_RULE }) }
 }
 function poseOrigin(pose: PoseDraftInputs): DraftOrigin {
@@ -189,9 +189,11 @@ export async function inspectPose(asset: AssetHandle, stages: StageView[], curre
   const reviewed = !!(model && joints && parts && selectedTouch && samePoseInput(used, selectedTouch) &&
     usesSource(joints.origin, dependencies(selectedTouch, model.document)) &&
     usesSource(parts.origin, dependencies(selectedTouch, model.document, joints.document)))
+  // W232: turning 「말 수 있게」 on or off leaves the confirmed 모형 as it is.
+  const sameModel = !!model && !!modelVersion && poseModelHash(model.document) === poseModelHash(modelVersion.document)
   // A completed publication is visible even if the app stopped before aligning its drafts.
   const match = (id: PoseStage, version: Snapshot['modelVersion'], draft: Snapshot['model'], inputs: InputRef[]) =>
-    !!version && (!draft || stageVersionMatch(id, version, documentHash(draft.document), { ...draft.origin, inputs, startedFrom: null }).sameDocument)
+    !!version && (!draft || stageVersionMatch(id, version, sameModel && id === MANNEQUIN_STAGE ? version.documentHash : documentHash(draft.document), { ...draft.origin, inputs, startedFrom: null }).sameDocument)
   const modelRef = modelVersion && versionRef(asset, modelVersion)
   const jointRef = jointVersion && versionRef(asset, jointVersion)
   const chain = used && modelRef && jointRef && modelVersion && jointVersion && partVersion &&

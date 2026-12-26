@@ -24,7 +24,7 @@ import { actLibraryDocAs } from '../../core/mannequinLibrary'
 import { saveMotionDraft } from '../../core/stages/motionDraft'
 import { poseContext } from '../../core/stages/motionPose'
 import { prepareSketchDraw, prepareSketchRead, saveDrawnSketch } from '../../core/stages/motionSketch'
-import { finishedPose } from '../../core/ai/motionPoseRun'
+import { finishedPose, poseBody } from '../../core/ai/motionPoseRun'
 import { drawnAfterDocument, drawnFitWarnings } from '../../core/stages/drawnCuts'
 import { aiKeys, onAiToolError, startAiServer } from '../aiServer'
 import { stopStyleRuns } from '../styleRunJobs'
@@ -77,7 +77,7 @@ const pixelRuns = (notify: (target: RunTarget) => void): RunKind<PreparedStageRu
       const { poseRun } = prepared
       if (!poseRun) return { prompt: prepared.prompt, textOnly: true }
       const read = poseRun.sketch && poseRun.base.document.kind === 'motion'
-        ? await prepareSketchRead(prepared.asset, poseRun.sketch, poseRun.base.document, prepared.task.request, prepared.resourceRoot, runDir) : null
+        ? await prepareSketchRead(prepared.asset, poseRun.sketch, poseRun.base.document, prepared.task.request, prepared.resourceRoot, runDir, poseBody(poseRun, poseRun.base.document)) : null
       return { prompt: prepared.prompt, ...read, withMcp: true }
     }
     if (prepared.ctx.id === DESIGN && prepared.task.kind === 'check') {

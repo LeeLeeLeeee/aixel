@@ -23,6 +23,7 @@ import { heldArmOf, modelHeldArm } from './heldArm'
 import { characterModel } from './modelOffer'
 import { rigLayer } from './rigStages'
 import { graphLock, versionRef } from './state'
+import { curlingNow } from './taskInputs'
 
 export const MOTION_DRAFT_NO_MODEL = '모형을 먼저 확정하면 AI 초안을 쓸 수 있습니다'
 
@@ -46,7 +47,7 @@ export async function draftBody(asset: AssetHandle): Promise<{ fit: MannequinFit
   if (!fit || !ref) throw new Error(MOTION_DRAFT_NO_MODEL)
   const layer = parts ? rigLayer(parts.document) : undefined
   const weapon = !!layer?.skeleton && weaponBoneOf(layer.skeleton, layer.parts) !== null
-  return { fit: motionFit(fit, asset.meta.initialPose), model: ref, held: layer ? await heldArmOf(asset, layer) : await modelHeldArm(asset), weapon }
+  return { fit: motionFit(await curlingNow(asset, fit), asset.meta.initialPose), model: ref, held: layer ? await heldArmOf(asset, layer) : await modelHeldArm(asset), weapon }
 }
 
 /** The run's prompt; refused with the reason when the ask or the character is not ready. */

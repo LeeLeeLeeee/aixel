@@ -35,6 +35,7 @@ function outlinePoints(prim: Prim): { points: Vector3[]; r: number } {
       const across = prim.normal.clone().multiplyScalar(prim.thick / 2)
       return { points: prim.points.flatMap((p) => [p.clone().add(across), p.clone().sub(across)]), r: 0 }
     }
+    case 'mesh': return { points: prim.points, r: 0 }
   }
 }
 

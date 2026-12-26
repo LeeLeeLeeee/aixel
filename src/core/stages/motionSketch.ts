@@ -8,7 +8,9 @@
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { TURN_WORDS, BODY_TURNS, type BodyTurn } from '../../shared/bodyTurn'
-import { defaultView, type MannequinFit } from '../../shared/mannequin'
+import { bodyPlanFor, type BodyPlanRef } from '../../shared/bodyPlan'
+import { defaultView, poseKeys, type MannequinFit, type MannequinTemplate } from '../../shared/mannequin'
+import { curlGuide } from '../../shared/partCurl'
 import type { MotionDoc } from '../../shared/mannequinMotion'
 import { cutRgba } from '../../shared/mannequinSheet'
 import { projectMotion } from '../../shared/motionPoseChecks'
@@ -123,6 +125,29 @@ const SPIN: Record<BodyTurn, string> = {
   right: '인물이 선 채로 자기 오른쪽으로 돈다. 보이는 쪽은 오른쪽 옆모습 → 앞모습 → 왼쪽 옆모습 → 뒷모습 → 오른쪽 옆모습 순서다.'
 }
 
+/**
+ * W232: the character curled up and leaning back, side by side as the sketch sees it, or null when its body does not
+ * curl. The standing body alone made the drawing AI keep a flat back.
+ */
+function curledExample(fit: MannequinFit): Rgba | null {
+  const plan = bodyPlanFor(fit)
+  const curls = plan.parts.filter(({ curl }) => curl)
+  if (!curls.length) return null
+  const known = new Set(poseKeys(plan).map(({ key }) => key))
+  const both = (part: string, value: number) => ({ [part.replace('*', 'l')]: value, [part.replace('*', 'r')]: value })
+  const limbs = { ...both('leg_*_up.raise', 95), ...both('leg_*_lo.bend', 110), ...both('arm_*_up.raise', 65), ...both('arm_*_lo.bend', 60) }
+  const poses = [{ ...limbs, 'head.nod': 25 }, { ...both('arm_*_up.raise', 130), 'head.nod': -15 }].map((pose, i) => ({
+    ...Object.fromEntries(Object.entries(pose).filter(([key]) => known.has(key))),
+    ...Object.fromEntries(curls.map(({ id }) => [`${id}.curl`, i ? -55 : 120]))
+  }))
+  const cells = sideCells(fit, { ...sketchMotion({ name: '', turn: 'none', cuts: poses.map((_, i) => ({ id: `c${i + 1}`, label: '', ms: 100 })) }, fit),
+    keys: Object.fromEntries(poses.map((pose, i) => [`c${i + 1}`, { pose, ease: 'step' as const }])) }, 1)
+  const sheet = blankImage(CELL.width * cells.length, CELL.height)
+  fill(sheet, 0, 0, sheet.width, sheet.height, [255, 255, 255])
+  cells.forEach((cell, i) => paste(sheet, cell, i * CELL.width, 0))
+  return sheet
+}
+
 /** What a run that draws the sketch gets: the character's own proportions, the empty sheet, and where to leave its files. */
 export async function prepareSketchDraw(fit: MannequinFit, ask: MotionSketchAsk, resourceRoot: string, workDir: string) {
   const dir = resolve(workDir)
@@ -134,8 +159,18 @@ export async function prepareSketchDraw(fit: MannequinFit, ask: MotionSketchAsk,
   const images = [join(dir, 'body.png'), join(dir, 'grid.png')]
   await writeFile(images[0], encodePng(standing))
   await writeFile(images[1], encodePng(emptySheet()))
+  const curled = curledExample(fit)
+  if (curled) {
+    images.push(join(dir, 'curled.png'))
+    await writeFile(images[2], encodePng(curled))
+  }
   const prompt = [
     (await readFile(join(resourceRoot, 'resources/stages/motion-sketch.md'), 'utf8')).trim(),
+    ...(curled ? [
+      '- 첨부 3은 같은 인물의 몸통이 휘는 모습이다. 왼쪽은 등을 둥글게 말아 웅크렸고, 오른쪽은 뒤로 젖혔다. 첨부 3도 image_gen의 참조로 준다.',
+      '- 첨부 1의 곧은 몸통은 서 있을 때의 모습이다. 숙이거나 웅크리거나 도는 칸에서는 첨부 3처럼 등을 목부터 엉덩이까지 끊기지 않는 둥근 곡선으로 그린다. 어깨, 목, 머리, 팔은 휜 등을 따라간다. 몸통을 곧은 상자나 판으로 그리지 않는다.',
+      '- 첨부 3에서는 휘는 방식만 본다. 팔다리 자세를 그대로 베끼지 않는다.'
+    ] : []),
     '## 이번 요청',
     `- 동작: ${ask.name}`,
     `- 설명: ${ask.request}`,
@@ -144,7 +179,7 @@ export async function prepareSketchDraw(fit: MannequinFit, ask: MotionSketchAsk,
     `- ${drawingLimit(1)}`,
     '## 순서',
     `1. 여덟 순간을 정해 "${join(out, 'moments.json')}"에 쓴다. 형식은 [{"label":"무릎을 깊이 굽힌다","time":130,"air":false}, …] 여덟 개다. label은 20자 안팎의 한국어, time은 머문 시간의 비율, air는 두 발이 모두 떴으면 true다.`,
-    '2. 내장 이미지 생성 도구 image_gen으로 여덟 순간을 한 장에 그린다. 주문에는 위 「그림」 규칙과 도는 방향, 칸 번호마다 몸과 팔다리의 자세를 자세히 적는다. 돌고 있는 칸에는 머리가 화면 어느 쪽에 있고 얼굴이 어디를 보는지도 적는다.',
+    `2. 내장 이미지 생성 도구 image_gen으로 여덟 순간을 한 장에 그린다. 주문에는 위 「그림」 규칙과 도는 방향, 칸 번호마다 몸과 팔다리의 자세를 자세히 적는다. ${curled ? '등이 얼마나 둥글게 말렸는지도 칸마다 적는다. ' : ''}돌고 있는 칸에는 머리가 화면 어느 쪽에 있고 얼굴이 어디를 보는지도 적는다.`,
     `3. 생성한 PNG를 원본 크기 그대로 "${join(out, 'candidate-1.png')}"에 복사하고 끝낸다. 마음에 들지 않아도 다시 그리지 않는다.`
   ].join('\n')
   return { prompt, images, write: true, draws: 1, design: true as const }
@@ -183,8 +218,12 @@ export async function saveDrawnSketch(asset: AssetHandle, { name, request, ms, t
 
 // ── 자세 읽기 ───────────────────────────────────────────────
 
+/** W232: how the round backs of the sketch are read, for a body that curls. */
+const curlRead = (plan: MannequinTemplate): string[] => curlGuide(plan).flatMap((line) => [`- ${line}`,
+  '- 4번의 몸통을 맞출 때 등의 윤곽을 먼저 본다. 둥근 등은 말기로 곡선을 맞춘 뒤 남는 기울기만 굽히기로 맞춘다. 곧은 등은 말기를 0으로 둔다. 미리보기에서 등의 둥근 정도도 견준다.'])
+
 /** What a run that reads the poses gets: the picture with the cells of the filled cuts covered, and the person's choices. */
-export async function prepareSketchRead(asset: AssetHandle, id: string, doc: MotionDoc, request: string, resourceRoot: string, workDir: string): Promise<{ prompt: string; images: string[] } | null> {
+export async function prepareSketchRead(asset: AssetHandle, id: string, doc: MotionDoc, request: string, resourceRoot: string, workDir: string, body: BodyPlanRef = doc): Promise<{ prompt: string; images: string[] } | null> {
   const saved = await readSketch(asset, id)
   if (!saved) return null
   const image = decodePng(saved.sheet)
@@ -210,6 +249,7 @@ export async function prepareSketchRead(asset: AssetHandle, id: string, doc: Mot
     ...(request.trim() && request.trim() !== saved.sketch.request ? [`- 덧붙인 요청: ${request.trim()}`] : []),
     `- 사람이 고른 방향: ${TURN_WORDS[turn]}. ${SPIN[turn]}`,
     `- 별표 컷: ${numbers(starred)}`,
-    `- 앱이 채우는 사이 컷: ${numbers(filled)}`
+    `- 앱이 채우는 사이 컷: ${numbers(filled)}`,
+    ...curlRead(bodyPlanFor(body))
   ].join('\n') }
 }

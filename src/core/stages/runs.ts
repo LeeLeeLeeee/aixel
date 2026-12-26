@@ -768,7 +768,7 @@ async function prepareMotionDraftRun(request: RunStartRequest, ctx: StageContext
   const linked = session?.copies.find((copy) => copy.id === task.poseId)?.sketch
   // A sketch thrown away leaves an ordinary copy.
   const sketchId = linked && await readSketch(ctx.asset, linked) ? linked : undefined
-  const poseRun = base ? { assetId: request.target.assetId, resourceRoot, pythonPath: options.pythonPath, base, edits: [],
+  const poseRun = base ? { assetId: request.target.assetId, resourceRoot, pythonPath: options.pythonPath, base, edits: [], body: session!.fit,
     ...(sketchId && { sketch: sketchId }) } : undefined
   const prompt = poseRun ? await poseRunPrompt(resourceRoot, task.request)
     : await motionDraftRunPrompt(ctx.asset, task)

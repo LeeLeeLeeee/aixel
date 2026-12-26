@@ -7,10 +7,10 @@
  * also has (and adds the ones it alone has); 「빈 몸에서 시작」 makes one plan part per 06 part.
  */
 import { Matrix4, Quaternion, Vector3 } from 'three'
-import { builtInBodyPlanSource, readBodyPlan, rightName } from './bodyPlan'
+import { builtInBodyPlanSource, latestBodyPlan, readBodyPlan, rightName } from './bodyPlan'
 import { PART_SHAPES, editStructure, toParts, type PartShape, type Reach } from './bodyPlanEdit'
 import { CHAIN_KINDS, CONTACT_WAYS, JOINT_KINDS, type AngleDef, type ChainSpec, type ContactWay, type JointKind, type MannequinFit, type MannequinPose, type MannequinTemplate } from './mannequin'
-import { cameraFor, partLocal, posedModel, screenBounds, templateGeometry, toScreen, type Camera, type PartGeometry, type Prim } from './mannequinModel'
+import { cameraFor, partLocal, posedModel, screenBounds, templateGeometry, toScreen, type Camera, type SolidPrim, type StraightPart } from './mannequinModel'
 import { wordJosa } from './korean'
 
 type Raw = Record<string, unknown>
@@ -534,7 +534,7 @@ function chainDoc(c: ChainChoice, pair: boolean): Raw {
  */
 export function buildBodyPlan(input: PartsInput, choices: BodyChoices, start: BodyStart, id: string): Raw {
   const measured = measureParts(input)
-  const template = start ? readBodyPlan(builtInBodyPlanSource(start.template, 1), start.template) : null
+  const template = start ? readBodyPlan(builtInBodyPlanSource(start.template, latestBodyPlan(start.template)!.version), start.template) : null
   const problem = choicesProblem(measured, choices, template)
   if (problem) throw new Error(problem)
   return start ? fromTemplate(input, measured, choices, start) : fromParts(input, measured, choices, id)
@@ -557,7 +557,7 @@ function fromParts(input: PartsInput, measured: Measured, choices: BodyChoices, 
 }
 
 /** A part's 3D length and width in its plan's own sizes (the zero pose 1 high), for 「틀에서 시작」. */
-function geometrySize(g: PartGeometry): { length: number; thick: number } {
+function geometrySize(g: StraightPart): { length: number; thick: number } {
   const prim = g.prims.find((p) => !p.mark)
   const thick = !prim ? 0 : prim.kind === 'capsule' || prim.kind === 'cylinder' || prim.kind === 'sphere' ? prim.r * 2
     : prim.kind === 'box' ? Math.min(...[prim.half.x, prim.half.y, prim.half.z].map((h) => h * 2).filter((_, i) => Math.abs([g.tip.x, g.tip.y, g.tip.z][i]) < 1e-6).concat([Infinity]))
@@ -566,10 +566,10 @@ function geometrySize(g: PartGeometry): { length: number; thick: number } {
 }
 
 function fromTemplate(input: PartsInput, measured: Measured, choices: BodyChoices, start: NonNullable<BodyStart>): Raw {
-  let doc = toParts(structuredClone(builtInBodyPlanSource(start.template, 1)!))
+  let doc = toParts(structuredClone(builtInBodyPlanSource(start.template, latestBodyPlan(start.template)!.version)!))
   const plan = readBodyPlan(doc, start.template)
   const geometry = new Map(templateGeometry(plan, {}).map((g) => [g.id, g]))
-  doc = { ...doc, label: choices.label.trim(), from: { id: start.template, version: 1 } }
+  doc = { ...doc, label: choices.label.trim(), from: { id: start.template, version: latestBodyPlan(start.template)!.version } }
   // The parts both have: their size follows 06 (length and width over the plan's, 0.3–3).
   const clamp = (n: number) => Math.min(3, Math.max(0.3, Math.round(n * 100) / 100))
   const planIds = new Set(plan.parts.map((p) => p.id))
@@ -661,7 +661,7 @@ export function partTargets(measured: Measured, view: MannequinFit['view'], plan
 }
 
 interface Forward {
-  geometry: Map<string, PartGeometry>
+  geometry: Map<string, StraightPart>
   world: (pose: MannequinPose, id: string) => Matrix4
 }
 
@@ -794,7 +794,7 @@ function segmentDistance(p: Vector3, a: Vector3, b: Vector3): number {
 }
 
 /** How far a point (in the part's frame) is outside one shape; 0 inside. */
-function primDistance(p: Vector3, prim: Prim): number {
+function primDistance(p: Vector3, prim: SolidPrim): number {
   switch (prim.kind) {
     case 'capsule': case 'cylinder': return Math.max(0, segmentDistance(p, prim.a, prim.b) - prim.r)
     case 'sphere': return Math.max(0, p.distanceTo(prim.center) - prim.r)
