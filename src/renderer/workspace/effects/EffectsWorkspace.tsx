@@ -25,6 +25,7 @@ import { useFinishQueue } from '../assets/useFinishQueue'
 import { sizeJumps, useCutSizes } from './cutSizes'
 import { EffectPreviewCanvas, EffectWorkspaceCanvas, type PriorComparison } from './EffectWorkspaceCanvas'
 import { fitZoom, useArea } from '../../common/pictureZoom'
+import { RoleLayersDialog } from './RoleLayersDialog'
 import { useEffectWorkspaceRuns } from './useEffectWorkspaceRuns'
 import './d4.css'
 import './effectsWorkspace.css'
@@ -40,7 +41,7 @@ const cutDrawing = (cut: Cut) => cut.blank ? '빈 컷' : cut.visibleDrawing ? '�
 /** Stands in for the values while there are none to change (the queue is locked then). */
 const NO_FINISH: EffectFinishValue = { kind: 'effect', anchor: { x: 0, y: 0 }, loop: false }
 
-export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLibrary, onStage, onClassic,
+export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLibrary, onStage, onClassic, onOpenAsset,
   framesStage, finishStage, runs, applyStage }: {
   root: string
   assetId: string
@@ -50,6 +51,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   onLibrary(): void
   onStage(stageId: string): void
   onClassic?: (stageId: string) => void
+  onOpenAsset?: (target: { assetId: string; stageId: string; note?: string }) => void
   framesStage: StageView
   finishStage: StageView
   runs: RunView[]
@@ -91,6 +93,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   const [wholeRequest, setWholeRequest] = useState<{ hash: string | null } | null>(null)
   const [sending, setSending] = useState<{ gameId?: string } | null>(null)
   const [pickingPath, setPickingPath] = useState(false)
+  const [splitting, setSplitting] = useState<{ cuts: Cut[]; hash: string } | null>(null)
   const [editing, setEditing] = useState(false)
   const [checkStarting, setCheckStarting] = useState(false)
   const [finishRefused, setFinishRefused] = useState<string | null>(null)
@@ -490,6 +493,8 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
         onClick={() => void run.cancel(run.cutRun!)}>그만두기</button> : null}
       {!finishStep ? <button type="button" className="ws-btn" disabled={readOnly}
         onClick={() => setPickingPath(true)}>경로 고르기</button> : null}
+      {onOpenAsset && workCuts.some(({ visibleDrawing }) => visibleDrawing) ? <button type="button" className="ws-btn" disabled={readOnly} aria-haspopup="dialog"
+        onClick={() => { if (hash) setSplitting({ cuts: workCuts, hash }) }}>역할별로 나누기</button> : null}
       {!cutActive && !cutWaiting && workCuts[0]?.visibleDrawing && workCuts.slice(1).every(({ blank }) => blank)
         ? <button type="button" className="ws-btn" disabled={readOnly} onClick={openWhole}>전체 컷 요청</button> : null}
       {cutWaiting && run.cutRun ? <div className="fx-candidate-actions">
@@ -568,6 +573,8 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
       onPick={attachGuide}
       onEdit={(open) => openPathEditor({ open, target: guideTarget })}
       onNew={(use) => openPathEditor({ use, target: guideTarget })} /> : null}
+    {splitting && onOpenAsset ? <RoleLayersDialog root={root} assetId={assetId} assetName={assetName} cuts={splitting.cuts} draftHash={splitting.hash}
+      onClose={() => setSplitting(null)} onMade={onOpenAsset} /> : null}
     {wholeRequest ? <WholeCutsDialog busy={run.busy} message={message} onClose={() => setWholeRequest(null)}
       onRequest={async (reason, choice) => {
         if (await run.request({ kind: 'restart', reason: reason || null }, choice, wholeRequest.hash)) setWholeRequest(null)

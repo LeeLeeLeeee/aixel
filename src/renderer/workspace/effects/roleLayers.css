@@ -1,0 +1,19 @@
+/* W231 역할별로 나누기: 역할마다 한 줄, 컷마다 한 칸. */
+.fx-between.fx-roles { width: fit-content; max-width: calc(100vw - 32px); max-height: calc(100vh - 24px); padding: 14px 16px; }
+.fx-roles h2 { font-size: 16px; }
+.fx-roles-cuts { overflow: auto; }
+.fx-roles table { border-spacing: 4px; }
+.fx-roles th { position: sticky; left: 0; min-width: 88px; padding-right: 8px; text-align: left; font-size: 13px; background: #171717; }
+.fx-roles th label { display: flex; align-items: center; gap: 6px; min-height: 28px; }
+.fx-roles th > span { font-size: 12px; font-weight: 400; color: #b9b3b8; font-variant-numeric: tabular-nums; }
+.fx-roles td { padding: 0; }
+/* 어두운 연기와 밝은 번쩍임이 모두 보이는 중간 회색. */
+.fx-roles canvas { display: block; width: 96px; height: 96px; object-fit: contain; image-rendering: pixelated; background: #7d7a80; }
+.fx-roles [data-off] canvas { opacity: .3; }
+.fx-roles-rules { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+.fx-roles-rules label { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; align-items: center; }
+.fx-roles-rules label > :last-child { grid-column: 2; font-size: 12px; color: #b9b3b8; }
+.fx-roles-end { display: flex; align-items: center; gap: 14px; }
+.fx-roles-end > label { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.fx-roles-end > span { flex: 1; min-width: 0; font-size: 12px; color: #b9b3b8; }
+.fx-roles-end button { white-space: nowrap; }

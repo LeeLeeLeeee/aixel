@@ -88,6 +88,7 @@ import { isMotionStage } from '../../shared/motions'
 import type { RunView } from '../../shared/runs'
 import { EditorComparison, useEditorComparison, EditorOpacity, FloatingPreview, GamePreview, PictureAtGameSize, PreviewModes, usePictureSize } from './EditorPreview'
 import { JointTimeline, useJointModel } from './EditorJoints'
+import { EffectOverlayAction } from './EffectOverlay'
 import './editor.css'
 
 function InputRecords({ target, stageLabel, version, runs }: {
@@ -2574,6 +2575,7 @@ export function Editor({
         {!comparing && target.stageId?.startsWith('motion-') && character ? <MotionEditorRun target={{ ...target, stageId: target.stageId }} docHash={view.docHash} savedHash={savedHash} canvas={view}
           layer={active} selection={selection} checked={checked} fitWarnings={character.redoFitWarnings} readWhy={character.redoReadWhy ?? null} ask={null}
           onStarted={(text) => setNote({ text, refused: false })} /> : null}
+        {!comparing && isMotionStage(target.stageId ?? '') ? <EffectOverlayAction view={view} stageId={target.stageId!} tag={wsPlayTag} /> : null}
         {onStage && !itemAnimation && !layerPaint && !comparing ? (target.stageId?.startsWith('motion-') ? null : <EditorRun character={!!character?.map} target={target} stage={touch} run={touchRun} savedHash={savedHash} canvas={view} layer={active} selection={selection}
           onStarted={(text) => setNote({ text, refused: false })} />) : null}
         {runText ? <span className="ws-bar-note">{runText}</span> : null}

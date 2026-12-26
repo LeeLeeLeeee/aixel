@@ -25,6 +25,7 @@ import type { AssetInputView, AssetUpstream, CandidateAssetInput, ConfirmNote, P
 import type { KindFinish, KindPanel, KindPanelView, PropState } from './kinds'
 import type { LayeredDoc } from './layered/types'
 import type { ItemForProp } from './propFromItem'
+import type { EffectRole, RoleRules } from './effectRoles'
 import type { PropCanvasResult, PropCanvasSide, PropCanvasSize, PropCanvasView } from './propCanvas'
 import type { Direction, DirectionPicture, DirectionSetName } from './rig'
 import type { PixelLogicalSize, RunRigSnapshot, RunTool, TilePaletteChoice } from './runs'
@@ -698,6 +699,9 @@ export interface AixelStagesApi extends AixelCharacterTaskCommands {
   itemForProp(target: { root: string; assetId: string }): Promise<{ ok: true; item: ItemForProp } | { ok: false; error: string }>
   propFromItem(target: { root: string; assetId: string }, choice: { version: number; name: string; tileSize: number }):
     Promise<{ ok: true; assetId: string; stageId: string } | { ok: false; error: string }>
+  /** W231: 컷 그림 이펙트의 프레임 작업본을 역할별 레이어로 나눈 새 레이어 이펙트. 원래 이펙트는 그대로입니다. */
+  effectRoleLayers(target: { root: string; assetId: string }, choice: { name: string; rules: RoleRules; roles: EffectRole[]; draftHash: string }):
+    Promise<{ ok: true; assetId: string; stageId: string } | { ok: false; error: string }>
   /** M6a. Undoes the draft's newest edit when it changed only the finishing values (05 has no editor to undo in). */
   undoFinish(target: StageTarget, draftHash: string): Promise<StageResult>
   editLayerHistory(target: StageTarget, action: { type: 'undo' | 'redo'; id: string; hash: string }): Promise<StageResult>
@@ -775,6 +779,7 @@ export const STAGE_IPC = {
   setPropState: 'stages:set-prop-state',
   itemForProp: 'stages:item-for-prop',
   propFromItem: 'stages:prop-from-item',
+  effectRoleLayers: 'stages:effect-role-layers',
   readTilesetQuarterSides: 'stages:read-tileset-quarter-sides',
   setTilesetQuarterSides: 'stages:set-tileset-quarter-sides',
   addTileVariant: 'stages:add-tile-variant',
