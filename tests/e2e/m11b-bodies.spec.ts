@@ -22,6 +22,7 @@ import { openNewAsset } from './newAsset'
 import { openTaskMotion, registerPose, toStageScreen, toTaskScreen } from './stageScreen'
 import { openStage as openWorkspaceStage } from './w82Tabs'
 import { requirePrereqs } from './prereqs'
+import { typeOn } from './typeValue'
 
 requirePrereqs('python')
 
@@ -194,14 +195,11 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
       await expect(page.locator('.bp-preview canvas')).toHaveCount(2)
       // M11f: 치수 are the chosen part's.
       await page.locator('.bp-tree .mq-part', { hasText: '목 1' }).click()
-      // M15c: 치수 is picked from named steps; one pick is one edit.
-      const length = page.getByRole('group', { name: '목 1 길이' })
-      await expect(length).toHaveCount(0)
+      // W232: 치수 is typed on the handle's tag; one value is one edit.
       await expect(page.getByRole('slider', { name: '새 부위 붙는 자리' })).toHaveCount(0)
-      await page.locator('.bp-part-details > summary').click()
       const box = await page.locator('.bp-preview').first().boundingBox()
-      await length.getByRole('button', { name: '아주 길게 ×1.5' }).click()
-      await expect(length).toContainText('지금 1.5')
+      await typeOn(page, button('길이 끌기'), 1.5)
+      await expect(button('길이 배율 직접 적기')).toHaveText('1.5배')
       await expect(button('판 확정')).toBeEnabled()
       // The previews keep their place while the plan changes.
       expect(await page.locator('.bp-preview').first().boundingBox()).toEqual(box)

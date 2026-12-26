@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { Vector2, Vector3 } from 'three'
 import { SIZE_RANGE } from '../../shared/bodyPlan'
@@ -98,10 +98,17 @@ export function placeHidden(model: PosedModel, fit: MannequinFit, part: string, 
  * The round buttons a value is dragged by, placed in a `cells` × `rows` parent. Esc puts the drag back, releasing saves,
  * and the arrow keys pressed while the last edit is being written run after it.
  */
-export function HandleButtons({ handles, cells, rows = cells, disabled }: {
+export function HandleButtons({ handles, cells, rows = cells, disabled, onShown }: {
   handles: Handle[]; cells: number; rows?: number; disabled: boolean
+  /** The handles on the picture, so the values without one are typed elsewhere. */
+  onShown?(ids: string[]): void
 }): React.JSX.Element {
   const frames = useDragFrames()
+  const shown = handles.map(({ id }) => id).join()
+  useLayoutEffect(() => {
+    onShown?.(shown.split(','))
+    return () => onShown?.([])
+  }, [shown])
   const queuedKeys = useRef<{ id: string; key: string }[]>([])
   const active = useRef<{ id: string; drag: Drag; element: HTMLButtonElement; pointer: number; x: number; y: number; scale: number; released?: boolean } | null>(null)
   const finish = (cancel: boolean): void => {
@@ -131,7 +138,7 @@ export function HandleButtons({ handles, cells, rows = cells, disabled }: {
     return () => window.removeEventListener('keydown', escape, true)
   }, [frames])
 
-  return <>{handles.map((handle) => <button key={handle.id} type="button"
+  return <>{handles.map((handle) => <button key={handle.id} type="button" data-handle={handle.id}
     className={`bp-handle bp-handle-${handle.id}`} style={{ left: `${100 * handle.point.x / cells}%`, top: `${100 * handle.point.y / rows}%` }}
     aria-disabled={disabled} title={handle.label} aria-label={handle.label}
     ref={(element) => {
@@ -173,7 +180,7 @@ export function HandleButtons({ handles, cells, rows = cells, disabled }: {
 }
 
 export function BodyPlanHandles({ model, fit, cells, pose, size, handleSize = size, placement, part, writtenPart, pair, rootPart, restHeight, disabled,
-  onStart, onPreview, onLimit, onEnd, onPose, custom, onAdd }: {
+  onStart, onPreview, onLimit, onEnd, onPose, custom, onAdd, onShown }: {
   model: PosedModel; fit: MannequinFit; cells: number; pose: MannequinPose
   size: { length: number; thick: number }; handleSize?: { length: number; thick: number }; placement: Placement | null; part: string; writtenPart: string; pair: boolean; rootPart: boolean; restHeight: number
   disabled: boolean
@@ -184,6 +191,7 @@ export function BodyPlanHandles({ model, fit, cells, pose, size, handleSize = si
   onPose(pose: MannequinPose | null): void
   custom: MannequinPose | null
   onAdd(way: Reach, pair: boolean, attach: number, length: number): void
+  onShown(ids: string[]): void
 }): React.JSX.Element | null {
   const [extension, setExtension] = useState<{ from: Vector2; to: Vector2 } | null>(null)
   /** The way 벌림 is dragged and how far its handle stands aside, kept while it is held (at ×0 the joint shows no way). */
@@ -450,6 +458,6 @@ export function BodyPlanHandles({ model, fit, cells, pose, size, handleSize = si
       <line x1={extension.from.x} y1={extension.from.y} x2={extension.to.x} y2={extension.to.y} />
       <circle cx={extension.to.x} cy={extension.to.y} r={1.4} />
     </svg> : null}
-    <HandleButtons handles={handles} cells={cells} disabled={disabled} />
+    <HandleButtons handles={handles} cells={cells} disabled={disabled} onShown={onShown} />
   </div>
 }

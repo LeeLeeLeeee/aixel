@@ -16,6 +16,7 @@ import { openPathEditor } from './pathNav'
 import { buildSetSequence, frameImages, phaseStageEffect, sequenceCaption, travelOf } from './setSequence'
 import { clamp, DragHandle } from '../scene/DragHandle'
 import { HandleTags } from '../workspace/effects/HandleTags'
+import { untilSaved } from '../common/pendingEdits'
 import type { PathRef, PathUse, TimedPoint } from '../../shared/effects/paths'
 import './effectSet.css'
 
@@ -292,7 +293,7 @@ function SetPreviewPanel({ root, setId, view, comparing, onView, onError }: {
 
   const save = (next: SetPreview): void => {
     setPreview(next)
-    void window.aixelEffectSets.savePreview(root, setId, next).then((r) => r.ok ? onView(r.value) : onError(r.error))
+    void untilSaved(window.aixelEffectSets.savePreview(root, setId, next)).then((r) => r.ok ? onView(r.value) : onError(r.error))
   }
   const [held, setHeld] = useState<'hit' | 'flight' | null>(null)
   const drop = (): void => { setHeld(null); setPreview(file.preview) }

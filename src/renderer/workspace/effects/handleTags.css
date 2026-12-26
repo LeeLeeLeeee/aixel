@@ -38,3 +38,10 @@
 .handle-tags .handle-tag input { width: 64px; height: 22px; min-height: 0; padding: 0 4px; }
 .track-tags .handle-tag { top: 50%; transform: translateY(-50%); }
 .handle-reveal { position: absolute; left: 10px; bottom: 10px; pointer-events: auto; }
+button.tag-value.tag-value {
+  height: 20px; min-width: 0; min-height: 0; padding: 0 3px; border: 0; border-radius: 3px; background: none; color: inherit; font: inherit; font-size: 12px;
+  font-variant-numeric: tabular-nums; text-decoration: underline dotted; text-underline-offset: 3px; cursor: text;
+}
+button.tag-value.tag-value:hover { background: #404040; color: #fff; }
+button.tag-value.tag-value:focus-visible { outline: 2px solid #fff; }
+button.tag-value.tag-value[aria-disabled] { text-decoration: none; cursor: default; }

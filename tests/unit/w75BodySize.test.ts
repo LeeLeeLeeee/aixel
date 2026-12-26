@@ -2,8 +2,6 @@ import { execFile } from 'node:child_process'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { createElement } from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { actBodyPlan, openBodyPlan, startBodyPlan } from '../../src/core/bodyPlanLibrary'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
@@ -14,7 +12,6 @@ import { BODY_EXAMPLES, bodyPlan, readBodyPlan } from '../../src/shared/bodyPlan
 import { bodySizeLine, bodySizeSummary } from '../../src/shared/bodySize'
 import { NO_PROFILE_DEFAULTS, type StageDefaults } from '../../src/shared/stages'
 import { choiceGameSize, typedTimes } from '../../src/renderer/library/NewAssetScreen'
-import { bodyPlanConfirmWhy, bodyPlanLocks, GameSizeField, gameSizeTypedWhy } from '../../src/renderer/library/BodyPlanEditor'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
 import { openAsset } from '../../src/core/asset'
 import { writeExportBundle } from '../../src/core/exportBundle'
@@ -119,15 +116,6 @@ describe('디자인 요청 글과 고르기 줄', () => {
 })
 
 describe('몸 틀 편집기의 게임 크기', () => {
-  it.each(['height', 'length'] as const)('잴 곳이 %s이면 배수의 기준과 값을 표시한다', (measure) => {
-    const html = renderToStaticMarkup(createElement(GameSizeField, {
-      size: { measure, times: 1.5 }, busy: false, onChange: () => {}, onWhy: () => {}
-    }))
-    expect(html).toContain(`value="${measure}" selected=""`)
-    expect(html).toContain('value="1.5"')
-    expect(html).toContain('배 · 게임 설정의 사람 기준 키</span>')
-  })
-
   it('게임 크기를 정하고 지운다', async () => {
     const lib = await tempLibrary()
     const id = await startBodyPlan(lib, { example: 'gorilla' }, '고릴라')
@@ -173,29 +161,6 @@ describe('리뷰 고침', () => {
     expect(defaults.characterHeight).toBe(24)
     expect(defaults.bodySize).toEqual({ measure: 'length', times: 0.5, cells: 24, personHeight: 48 })
     expect(promptSize(defaults, false, null, true).size).toBe('몸길이 24px(사람 키 48px의 0.5배)')
-  })
-
-  it('두 번째 리뷰 5: 범위 밖 배수면 확정하는 단추 셋이 모두 잠긴다', () => {
-    const why = '사람 키의 배수는 0.1–8입니다.'
-    const locked = bodyPlanLocks(null, why, false)
-    expect(locked.confirm).toBe(bodyPlanConfirmWhy(null, why))
-    expect(locked.useOnCharacter).toBe(bodyPlanConfirmWhy(null, why))
-    expect(locked.newCharacter).toBe(bodyPlanConfirmWhy(null, why))
-    expect(bodyPlanLocks(null, null, false)).toEqual({ confirm: null, useOnCharacter: null, newCharacter: null })
-    // An already confirmed draft opens a new character; a draft that cannot be confirmed for another reason cannot.
-    expect(bodyPlanLocks('바뀐 것이 없습니다', null, true)).toEqual({ confirm: '바뀐 것이 없습니다', useOnCharacter: null, newCharacter: null })
-    expect(bodyPlanLocks('검사 문제', null, false).newCharacter).toBe('검사 문제')
-  })
-
-  it('리뷰 7: 범위 밖 배수를 적어 두면 「판 확정」을 잠그고 까닭을 말한다', () => {
-    const size = { measure: 'length' as const, times: 1 }
-    expect(gameSizeTypedWhy('9', size)).toContain('0.1–8')
-    expect(gameSizeTypedWhy('', size)).toContain('0.1–8')
-    expect(gameSizeTypedWhy('1.5', size)).toBeNull()
-    expect(gameSizeTypedWhy('9', null)).toBeNull()
-    expect(bodyPlanConfirmWhy(null, '사람 키의 배수는 0.1–8입니다.')).toContain('사람 키의 배수는 0.1–8입니다.')
-    expect(bodyPlanConfirmWhy('바뀐 것이 없습니다', null)).toBe('바뀐 것이 없습니다')
-    expect(bodyPlanConfirmWhy(null, null)).toBeNull()
   })
 
   it('리뷰 1: 게임으로 보내는 묶음에 잰 곳과 배수를 담는다(없는 캐릭터는 그대로)', async () => {

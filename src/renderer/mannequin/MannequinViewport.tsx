@@ -107,8 +107,8 @@ export function MannequinViewport({ viewport, setOrbit, onPick, onEmptyPick, rin
       {ring ? <span className="mq-ring-label" style={{ left: Math.max(4, Math.min(viewSize.width - 150, ring.at.x + 18)), top: Math.max(4, Math.min(viewSize.height - 28, ring.at.y - 26)) }}>
         {ring.text}
       </span> : null}
-      {label ? <span className="sc-view-label">{label}</span> : null}
-      {note ? <span className="sc-view-note">{note}</span> : null}
+      {label ? <span className="sc-view-label" data-avoid>{label}</span> : null}
+      {note ? <span className="sc-view-note" data-avoid>{note}</span> : null}
       {children}
     </div>
   )

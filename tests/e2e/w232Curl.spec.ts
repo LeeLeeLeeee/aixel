@@ -61,7 +61,8 @@ test('W232 고른 부위를 말 수 있게 하고, 끌어서 말고, 재생하�
       }
       const button = (name: string) => page.getByRole('button', { name, exact: true })
       const curl = page.locator('.mq-curl-handle')
-      const value = page.locator('.mq-curl-value')
+      const value = page.locator('[data-tag=curl]')
+      const straight = /앞으로\s*0°\s*왼쪽으로\s*0°/
       const part = (name: string) => page.locator('.mq-part').filter({ hasText: name }).first()
       const toggle = page.getByRole('button', { name: /^말 수 있게/ })
 
@@ -102,10 +103,11 @@ test('W232 고른 부위를 말 수 있게 하고, 끌어서 말고, 재생하�
       const id = (await motions())[0].id
       await button('옆모습').click()
       await part('몸통').click()
-      await expect(value).toHaveText('앞으로 0° · 왼쪽으로 0°')
+      await curl.focus()
+      await expect(value).toHaveText(straight)
       await shot('04-pose-straight')
       await pull(page, curl, 100, 0, async () => {
-        await expect(value).not.toHaveText('앞으로 0° · 왼쪽으로 0°')
+        await expect(value).not.toHaveText(straight)
         await shot('05-pose-dragging')
       })
       const bent = async (): Promise<number> => (await motion(id)).keys.c1.pose['torso.curl'] ?? 0
@@ -159,7 +161,7 @@ test('W232 고른 부위를 말 수 있게 하고, 끌어서 말고, 재생하�
       for (const name of ['꼬리 1', '꼬리 2', '꼬리 3']) {
         await part(name).click()
         await pull(page, curl, 0, -60)
-        await expect(value).not.toHaveText(/위로 0°/)
+        await expect(value).not.toHaveText(/위로\s*0°/)
       }
       await expect.poll(async () => Object.keys((await motion(tail)).keys.a.pose).filter((key) => key.endsWith('.curl'))).toHaveLength(3)
       await shot('10-tail-curled')
@@ -175,6 +177,22 @@ test('W232 고른 부위를 말 수 있게 하고, 끌어서 말고, 재생하�
       await expect(pose.locator('header')).toContainText('구르기 / 자세')
       const copies = async () => (await motions()).filter(({ name }) => name.startsWith('구르기'))
       await pose.getByRole('button', { name: '몸통', exact: true }).click()
+      // The rings and the 말기 handle never cover each other, whichever way the character faces.
+      const directions = pose.locator('nav > button').filter({ hasText: /^(오른쪽|왼쪽|아래쪽|위쪽)/ })
+      for (let n = 0; n < await directions.count(); n++) {
+        await directions.nth(n).click()
+        await expect(directions.nth(n)).toHaveAttribute('aria-pressed', 'true')
+        await expect(curl).toBeVisible()
+        const middles = await pose.locator('.mp-knob, .mq-curl-handle').evaluateAll((all) => all.map((one) => {
+          const { x, y, width, height } = one.getBoundingClientRect()
+          return { x: x + width / 2, y: y + height / 2, curl: one.matches('.mq-curl-handle') }
+        }))
+        const hook = middles.find((one) => one.curl)!
+        expect(middles.length).toBe(4)
+        for (const knob of middles) if (!knob.curl) expect(Math.hypot(knob.x - hook.x, knob.y - hook.y), `방향 ${n}`).toBeGreaterThanOrEqual(18)
+        await shot(`13-character-direction-${n}`)
+      }
+      await directions.first().click()
       await pull(page, curl, 70, 0, async () => {
         expect((await value.boundingBox())!.height).toBeLessThan(30)
         await shot('11-character-dragging')

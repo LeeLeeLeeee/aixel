@@ -6,6 +6,7 @@ import { openBodyPlan, startBodyPlan } from '../../src/core/bodyPlanLibrary'
 import { createLibrary, openLibrary } from '../../src/core/library'
 import type { BodyPlanSource, BodyPlanView } from '../../src/shared/mannequinLibrary'
 import { writeTestSettings } from './taskFixture'
+import { typeOn, typeValue } from './typeValue'
 
 const shots = process.env.AIXEL_W116_BODY_SHOTS
 const NAME = 'W116 몸 틀'
@@ -95,8 +96,8 @@ test('W116 몸 틀 부위: 붙는 자리와 벌림을 끌고 Esc, 되돌리기, 
     const first = await read()
     const joint = (view: BodyPlanView): unknown => partOf(view, 'arm_l_up').joint
     const attach = button('붙는 자리 끌기'), across = button('벌림 끌기')
-    const field = page.getByLabel('붙는 자리', { exact: true })
-    const was = Number(await field.inputValue())
+    const field = button('붙는 자리 직접 적기')
+    const was = Number(await field.innerText())
     await shot('part-front')
 
     // 끄는 동안 저장하지 않고, 미리보기 안의 요소만 바뀐다.
@@ -108,13 +109,13 @@ test('W116 몸 틀 부위: 붙는 자리와 벌림을 끌고 Esc, 되돌리기, 
     expect((await read()).hash).toBe(first.hash)
     await page.keyboard.press('Escape')
     await page.mouse.up()
-    await expect(field).toHaveValue(String(was))
+    await expect(field).toHaveText(String(was))
     expect((await read()).hash).toBe(first.hash)
 
     await hold(attach, 0, 90)
     await page.mouse.up()
     await expect.poll(async () => (await read()).hash).not.toBe(first.hash)
-    const moved = Number(await field.inputValue())
+    const moved = Number(await field.innerText())
     expect(moved).toBeLessThan(was)
     expect(Math.round(moved * 100) % 5).toBe(0)
     await button('되돌리기').click()
@@ -145,14 +146,13 @@ test('W116 몸 틀 부위: 붙는 자리와 벌림을 끌고 Esc, 되돌리기, 
     expect((await read()).hash).toBe(first.hash)
 
     // 방향키는 한 번에 0.05. 저장하는 사이 누른 것도 잃지 않는다.
-    await field.fill('0.5')
-    await field.press('Enter')
+    await typeOn(page, attach, 0.5)
     await expect.poll(async () => (await read()).undoReason).toContain('붙는 자리 0.5')
-    await expect(field).toHaveValue('0.5')
+    await expect(field).toHaveText('0.5')
     await attach.focus()
     for (let n = 0; n < 3; n++) await page.keyboard.press('ArrowRight')
     await expect(attach).toBeFocused()
-    await expect(field).toHaveValue('0.65')
+    await expect(field).toHaveText('0.65')
     const before = joint(await read())
     await across.focus()
     await page.keyboard.press('ArrowRight')
@@ -212,14 +212,16 @@ test('W116 몸 틀 체형 값: 눈금의 기본, 최소, 최대를 끌고 묶인
     await value.focus()
     for (let n = 0; n < 2; n++) await page.keyboard.press('ArrowRight')
     await expect.poll(async () => valueOf(await read(), 'neck').value).toBe(0.7)
-    const field = page.getByLabel('목 길이 기본', { exact: true })
-    await field.fill('0.612')
-    await field.press('Enter')
+    await typeValue(page, '목 길이 기본', 0.612)
     await expect.poll(async () => valueOf(await read(), 'neck').value).toBe(0.612)
-    // 다른 값을 고르면 오른쪽 칸은 그 값만 보인다.
+    // 최소는 기본값을 넘지 못한다.
+    await typeValue(page, '목 길이 최소', 5)
+    await expect.poll(async () => valueOf(await read(), 'neck').min).toBe(0.612)
+    // 다른 값을 고르면 오른쪽에는 그 값이 바꾸는 부위만 보인다.
     await page.locator('.bp-gauge-name', { hasText: '꼬리 길이' }).click()
-    await expect(page.getByLabel('꼬리 길이 기본', { exact: true })).toHaveValue(String(valueOf(first, 'tail').value))
-    await expect(field).toHaveCount(0)
+    await expect(button('꼬리 길이 기본 직접 적기')).toHaveText(String(valueOf(first, 'tail').value))
+    await expect(page.locator('.bp-inspector')).toContainText('함께 바뀌는 부위 · 꼬리 1')
+    await expect(page.locator('.bp-inspector input')).toHaveCount(0)
   })
 })
 
@@ -257,16 +259,12 @@ test('W116 몸 틀 게임 크기: 자를 눌러 잴 곳을 고르고 자 끝을 
     await page.keyboard.press('Escape')
     await page.mouse.up()
 
-    await page.getByLabel('사람 키의 배수').fill('1.25')
-    await page.getByLabel('사람 키의 배수').press('Enter')
+    await typeOn(page, height, 1.25)
     await expect.poll(size).toEqual({ measure: 'height', times: 1.25 })
-    // 틀린 배수는 확정을 막고, 이 칸을 떠나면 버린다.
-    await page.getByLabel('사람 키의 배수').fill('99')
-    await expect(button('판 확정')).toBeDisabled()
-    await mode('부위')
-    await expect(button('판 확정')).toBeEnabled()
-    await mode('게임 크기')
-    await page.getByLabel('잴 곳').selectOption('')
+    // 범위를 넘으면 끝값이 된다.
+    await typeOn(page, height, 99)
+    await expect.poll(size).toEqual({ measure: 'height', times: 8 })
+    await button('크기 정하지 않기').click()
     await expect.poll(size).toBeNull()
     await expect(height).toHaveCount(0)
     await shot('size-unset')

@@ -6,6 +6,7 @@ import { GAME_SIZE_TIMES, MEASURE_WORDS, timesText, type BodyGameSize, type Body
 import { defaultView, resolvePose, type MannequinFit, type MannequinTemplate } from '../../shared/mannequin'
 import type { BodyPlanView } from '../../shared/mannequinLibrary'
 import { cameraFor, fitWithin, guideRgba, partMask, posedModel, screenBounds, toScreen, type PosedModel, type Prim } from '../../shared/mannequinModel'
+import { HandleTags, TagValue } from '../workspace/effects/HandleTags'
 import { HandleButtons, type DimensionEdit, type Handle } from './BodyPlanHandles'
 
 type BodyValue = BodyPlanView['draft']['body'][number]
@@ -80,6 +81,8 @@ export function PartOutlines({ model, fit, cells, picked }: {
 
 // ── 체형 값 눈금 ────────────────────────────────────────────
 
+/** 체형 값 are above 0. */
+const ABOVE_ZERO = 0.001
 const shown = (n: number): number => Number(n.toPrecision(3))
 /** 0.05 for a value about 1 and up, else about a hundredth of its size (a small plan's values stay usable). */
 const stepOf = (max: number): number => (max >= 1 ? 0.05 : 10 ** (Math.floor(Math.log10(max)) - 1))
@@ -134,9 +137,14 @@ export function BodyValueGauges({ values, trial, picked, disabled, onPick, onSta
         }
       })
       return <div key={b.id} className="bp-gauge" data-picked={picked === b.id}>
-        <button type="button" className="bp-gauge-name" aria-pressed={picked === b.id} onClick={() => onPick(b.id)}>
-          <span>{b.label}</span><span className="bp-gauge-numbers">{shown(now.min)} · {shown(now.value)} · {shown(now.max)}</span>
-        </button>
+        <div className="bp-gauge-head">
+          <button type="button" className="bp-gauge-name" aria-pressed={picked === b.id} onClick={() => onPick(b.id)}>{b.label}</button>
+          <span className="bp-gauge-numbers">{([['min', '최소', ABOVE_ZERO, b.value], ['value', '기본', b.min, b.max], ['max', '최대', b.value, Infinity]] as const).map(([which, word, min, max]) =>
+            <TagValue key={which} label={`${b.label} ${word}`} disabled={disabled} number={{ value: shown(now[which]), min, max, step: 0.01, save: (n) => {
+              onPick(b.id)
+              onEnd({ type: 'body', id: b.id, min: b.min, value: b.value, max: b.max, [which]: n })
+            } }} />)}</span>
+        </div>
         <div className="bp-gauge-track">
           <span className="bp-gauge-range" style={{ left: `${at(now.min)}%`, width: `${at(now.max - now.min)}%` }} />
           <HandleButtons cells={100} disabled={disabled} handles={[handle('min', '최소'), handle('max', '최대'), handle('value', '기본')]} />
@@ -171,10 +179,12 @@ function Standing({ body, className, style }: { body: ReturnType<typeof standing
 }
 
 /** The body beside a person, both on one floor. Pressing a ruler picks what is measured; its end sets the multiple. */
-export function GameSizeStage({ plan, size, disabled, onStart, onEnd, onLimit }: {
+export function GameSizeStage({ plan, size, disabled, onStart, onEnd, onLimit, onClear }: {
   plan: MannequinTemplate; size: BodyGameSize | null; disabled: boolean
   onStart(): void
   onEnd(size: BodyGameSize | null): void
+  /** Back to no size of its own: the height is the person's. */
+  onClear(): void
   onLimit(note: string): void
 }): React.JSX.Element {
   const [trial, setTrial] = useState<number | null>(null)
@@ -248,7 +258,12 @@ export function GameSizeStage({ plan, size, disabled, onStart, onEnd, onLimit }:
       <Standing body={body} className="bp-size-picture" style={drawn(body, now.height, left)} />
       {rulerButton('height', { left: x(ruler), top: y(floor - now.height), height: y(now.height) })}
       {rulerButton('length', { left: x(left), top: y(under), width: x(now.width) })}
+      <span data-picture className="bp-size-picture" style={{ left: x(left), top: y(floor - now.height), width: x(now.width), height: y(now.height) }} />
       <HandleButtons handles={handles} cells={width} rows={height} disabled={disabled} />
     </div>
+    {size ? <button type="button" data-avoid className="ed-btn-sm bp-size-none" disabled={disabled} onClick={onClear}>크기 정하지 않기</button> : null}
+    <HandleTags of={measure} disabled={disabled} held={trial === null ? null : 'times'} first={['times']} tags={size ? [{
+      key: 'times', label: `${MEASURE_WORDS[measure]} · 사람 키의`, numbers: [{ unit: '배', value: trial ?? size.times, min: GAME_SIZE_TIMES[0], max: GAME_SIZE_TIMES[1], step: 0.01, save: (times) => onEnd({ measure, times }) }]
+    }] : []} />
   </div>
 }

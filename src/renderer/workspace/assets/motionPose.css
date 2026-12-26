@@ -16,15 +16,6 @@
 .mp-stage { position:relative; display:flex; flex:1; gap:10%; justify-content:center; align-items:center; min-height:245px; padding:26px; background:radial-gradient(#363c45 1px, transparent 1px) 0 0 / 16px 16px,#14171b }
 .mp-model { position:relative; height:100%; max-width:55% }
 .mp-model canvas { width:100%; height:100%; image-rendering:pixelated }
-.mp-turn { position:absolute; width:0; height:0; z-index:3 }
-.mp-rings { position:absolute; transform:translate(-50%,-50%); pointer-events:none; fill:none }
-.mp-rings circle { stroke:#fff3 }
-.mp-rings path { stroke:#fd9043; stroke-width:2 }
-.mp-model .mp-knob { position:absolute; width:14px; height:14px; min-width:0; min-height:0; padding:0; border:2px solid #161616; border-radius:50%; background:#fff; color:#161616; font-size:12px; line-height:1; transform:translate(-50%,-50%); touch-action:none; cursor:grab }
-.mp-rings [data-dial] circle { stroke-dasharray:2 5 }
-.mp-rings [data-dial] path { stroke:#aab2bf; stroke-dasharray:5 4 }
-.mp-model .mp-knob[data-dial] { border-radius:3px; background:#aab2bf }
-.mp-model .mp-knob.mp-height { width:22px; height:22px; cursor:ns-resize }
 .mp-model .mp-dot { position:absolute; width:13px; height:13px; border-radius:50%; padding:0; border:2px solid white; transform:translate(-50%,-50%); touch-action:none; cursor:grab }
 .mp-model .mp-dot[data-support=true] { background:#22b581 }
 .mp-model .mp-dot[aria-pressed=true] { background:#fd9043; border-color:white; z-index:2 }

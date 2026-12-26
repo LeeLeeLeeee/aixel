@@ -19,6 +19,7 @@ import { flipPose, previewFit, type MotionDoc, type PoseSetDoc } from '../../src
 import { Vector3 } from 'three'
 import { posedBounds, posedModel } from '../../src/shared/mannequinModel'
 import { cameraFrame } from '../../src/renderer/mannequin/mannequinView'
+import { typeOn, typeValue } from './typeValue'
 
 
 const MOUSE = join(__dirname, '..', '..', 'python', 'tests', 'fixtures', 'mouse_2', 'base.png')
@@ -150,11 +151,10 @@ test('M10b 자세 모음과 동작: 저장, 불러오기, 뒤집기, 위치, 재
       const partButton = page.locator('.mq-part', { hasText: '왼 위팔' })
       expect((await partButton.boundingBox())?.height).toBeGreaterThanOrEqual(36)
       await partButton.click()
-      await expect(page.locator('.pm-props input')).toHaveCount(3)
+      await expect(page.locator('.mp-turn .mp-knob')).toHaveCount(3)
       await expect(page.locator('.mq-read input')).toHaveCount(0)
       await button('자세 옮기기').click()
       await button('더 보기').click()
-      await expect(page.getByRole('heading', { name: '겨누기 왼손 · 왼 위팔', exact: true })).toBeVisible()
       const aimed = (await draftOf<PoseSetDoc>(lib, 'poses', 'humanoid-poses')).poses.find((p) => p.name === '겨누기 왼손')!.pose
       const arm = new Vector3().setFromMatrixPosition(posedModel({ ...previewFit({ template: 'humanoid', templateVersion: 1 }, { azimuth: 270, elevation: 0 }), rest: aimed }).world.get('arm_l_up')!)
       const from = await screenOf(page, arm, initial)
@@ -176,13 +176,16 @@ test('M10b 자세 모음과 동작: 저장, 불러오기, 뒤집기, 위치, 재
       await expect(page.locator('.pm-toolbar .ed-state + button')).toHaveText('판 확정')
       await expect(confirm).toBeEnabled()
       const confirmBox = await confirm.boundingBox()
-      const angle = page.getByRole('spinbutton', { name: '앞으로 들기' })
-      await angle.fill('-30')
+      const knob = (await button('왼 위팔 앞으로 들기 끌기').boundingBox())!
+      await page.mouse.move(knob.x + knob.width / 2, knob.y + knob.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(knob.x + knob.width / 2 + 14, knob.y + knob.height / 2 + 14, { steps: 5 })
       await expect(page.locator('.ed-state')).toHaveText('미리 보는 중 · Esc로 취소')
       await expect(confirm).toBeDisabled()
       await expect(confirm).toHaveAttribute('title', '저장 또는 Esc 먼저')
       expect(await confirm.boundingBox()).toEqual(confirmBox)
-      await angle.press('Escape')
+      await page.keyboard.press('Escape')
+      await page.mouse.up()
       await confirm.click()
       await expect(page.locator('.ed-state')).toHaveText('확정한 1판')
       await expect(confirm).toBeDisabled()
@@ -203,11 +206,9 @@ test('M10b 자세 모음과 동작: 저장, 불러오기, 뒤집기, 위치, 재
       await button('이 컷에 불러오기').click()
       await expect(page.locator('.pm-cut').first()).toContainText('자세: 걷기 한 발')
       await page.getByRole('listitem', { name: '컷 2' }).click()
-      // M15a: a cut's time from the common steps, from its grip (10 ms a stop, one edit) and, last, typed.
-      const times = page.getByRole('group', { name: '시간 ms' })
-      await times.getByRole('button', { name: '200', exact: true }).click()
+      // W232: a cut's time is typed on its card or pulled by the card's right edge (10 ms a stop, one edit).
+      await typeValue(page, '컷 2 시간', 200)
       await expect(page.locator('.pm-cut').nth(1)).toContainText('200ms')
-      await expect(times.getByRole('button', { name: '200', exact: true })).toHaveAttribute('aria-pressed', 'true')
       const grip = (await page.getByLabel('컷 2 시간 끌기').boundingBox())!
       await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2)
       await page.mouse.down()
@@ -215,12 +216,8 @@ test('M10b 자세 모음과 동작: 저장, 불러오기, 뒤집기, 위치, 재
       await page.mouse.up()
       await expect(page.locator('.pm-cut').nth(1)).toContainText('240ms')
       await expect(page.locator('.pm-history').first()).toContainText('컷 2 · 200ms → 240ms')
-      await button('직접 적기').click()
-      const typed = page.getByLabel('시간 ms 직접 적기')
-      await typed.fill('200')
-      await typed.press('Enter')
+      await typeOn(page, button('컷 2 시간 끌기'), 200)
       await expect(page.locator('.pm-cut').nth(1)).toContainText('200ms')
-      await expect(button('직접 적기')).toBeVisible()
       await button('◇ 사이로').click()
       await expect(page.getByLabel('사이 컷 채우기', { exact: true })).not.toHaveValue('')
       await expect(page.getByLabel('사이 컷 채우기', { exact: true })).toBeDisabled()
@@ -401,8 +398,8 @@ test('M10b 자세 모음과 동작: 저장, 불러오기, 뒤집기, 위치, 재
       await page.setViewportSize({ width: 900, height: 820 })
       const cutRow = page.getByRole('group', { name: '컷 값' })
       await cutRow.scrollIntoViewIfNeeded()
-      for (const name of ['뒤에 더하기', '지우기', '앞으로', '뒤로', '직접 적기']) await expect(cutRow.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 })
-      await expect(page.getByRole('button', { name: '200', exact: true })).toBeInViewport({ ratio: 1 })
+      for (const name of ['뒤에 더하기', '지우기', '앞으로', '뒤로']) await expect(cutRow.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 })
+      await expect(button('컷 4 시간 직접 적기')).toBeInViewport({ ratio: 1 })
       await shot(page, '11b-motion-900')
       await page.setViewportSize({ width: 1440, height: 900 })
     } finally {

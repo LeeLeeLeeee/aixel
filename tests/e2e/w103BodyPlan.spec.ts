@@ -55,8 +55,8 @@ test('몸 틀에서 좌우 부위를 끌어 더하고 길이를 바꾼다', asyn
       await page.getByRole('group', { name: '보는 쪽' }).getByRole('button', { name: '정면', exact: true }).click()
       const tree = page.getByRole('navigation', { name: '부위 나무' })
       await tree.getByRole('button', { name: /^몸통/ }).click()
-      await expect(page.getByLabel('길이 배율', { exact: true })).toHaveValue('1')
-      await expect(page.locator('.bp-inspector')).toContainText('함께 바뀌는 부위')
+      await expect(button('길이 배율 직접 적기')).toHaveText('1배')
+      await expect(page.getByRole('group', { name: '이 부위를 바꾸는 체형 값' }).getByRole('button').first()).toHaveAttribute('title', /^함께 바뀌는 부위 · .*몸통/)
       await expect(page.locator('.bp-structure')).not.toHaveAttribute('open', '')
       await shot('body-plan')
       const move = async (handle: Locator, dx: number, dy: number): Promise<void> => {

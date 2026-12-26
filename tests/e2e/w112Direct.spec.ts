@@ -8,6 +8,7 @@ import { SCENE_IPC } from '../../src/shared/sceneEditor'
 import { STAGE_SETUP_IPC } from '../../src/shared/stageSetup'
 import { inPanel, openNewAsset, openPart, pickIn, pickMethod } from './newAsset'
 import { button, lnFixture } from './w74LnFixture'
+import { typeOn, typeValue } from './typeValue'
 
 /** W112: 새 에셋 화면을 그림 위에서 끌어 정합니다. 만들기까지 가지 않으므로 AI 요청은 없습니다. */
 async function screen(run: (page: Page, app: ElectronApplication) => Promise<void>, width?: number, camera = 'quarter'): Promise<void> {
@@ -53,14 +54,20 @@ const shot = async (page: Page, name: string): Promise<void> => {
   await page.waitForTimeout(400)
   await page.screenshot({ path: join(process.env.W154_SHOTS, `${name}.png`) })
 }
-const angles = (page: Page) => page.locator('.new-beside input[type="number"]').evaluateAll((all) => all.map((one) => (one as HTMLInputElement).value))
+const angles = (page: Page) => page.locator('.new-beside .tag-value').allInnerTexts()
 
 test('캐릭터의 손을 끌면 팔 각도가 바뀌고, Esc는 끌기를 버리고, 되돌리기 한 번에 돌아온다', async () => {
   await screen(async (page) => {
     await openPart(page, 'pose')
+    const hand = page.getByRole('slider', { name: '왼팔 끝 끌기' }), other = page.getByRole('slider', { name: '오른팔 끝 끌기' })
+    // 고른 팔의 각도만 보인다.
+    await other.focus()
+    await expect(page.getByRole('group', { name: '오른팔 각도' })).toBeVisible()
+    await expect(page.getByRole('group', { name: '왼팔 각도' })).toHaveCount(0)
+    await hand.focus()
+    await expect(page.getByRole('group', { name: '왼팔 각도' })).toBeVisible()
     const before = await angles(page)
-    expect(before).toHaveLength(8)
-    const hand = page.getByRole('slider', { name: '왼팔 끝 끌기' })
+    expect(before).toHaveLength(4)
     await grab(page, hand, -30, 90)
     await page.keyboard.press('Escape')
     await page.mouse.up()
@@ -72,6 +79,12 @@ test('캐릭터의 손을 끌면 팔 각도가 바뀌고, Esc는 끌기를 버�
     await expect.poll(() => angles(page)).toEqual(before)
     await button(page, '다시 하기').click()
     await expect.poll(() => angles(page)).not.toEqual(before)
+    // 손잡이에서 Enter를 누르면 첫 각도부터 적고, 숫자를 눌러도 적는다.
+    await typeOn(page, hand, 30)
+    await expect(button(page, '왼팔 위팔 앞으로 들기 직접 적기')).toHaveText('30°')
+    await typeValue(page, '왼팔 아래팔 굽히기', 45)
+    await expect(button(page, '왼팔 아래팔 굽히기 직접 적기')).toHaveText('45°')
+    await expect(page.getByRole('group', { name: '왼팔 각도' })).toBeVisible()
   })
 })
 

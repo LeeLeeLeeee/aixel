@@ -217,7 +217,11 @@ export function DirectStage<V>({ name, label, scene, value, sel, busy, onChange,
       if (target.dataset.p !== undefined) return void target.dispatchEvent(new MouseEvent('click', { bubbles: true }))
       if (s) onSel(s)
       // 손잡이에서 누르면 그 곁의 숫자를 적습니다.
-      else if (d) box.current?.querySelector<HTMLInputElement>(`[data-beside="${CSS.escape(d)}"] :is(input, select)`)?.focus()
+      else if (d) {
+        const value = box.current?.querySelector<HTMLElement>(`[data-beside="${CSS.escape(d)}"] :is(input, select, .tag-value)`)
+        if (value?.matches('.tag-value')) value.click()
+        else value?.focus()
+      }
       return
     }
     const arrow = ARROWS[event.key]

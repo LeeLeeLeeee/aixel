@@ -10,11 +10,12 @@ import { registerBuiltinMethods } from '../../src/core/methods'
 import { motionGround, motionPose } from '../../src/shared/bodyMotion'
 import { bodyMotionDefaults } from '../../src/shared/bodyMotionDefaults'
 import { bodyPlanFor } from '../../src/shared/bodyPlan'
-import { DIRECTION_AZIMUTH, numberText, partDef } from '../../src/shared/mannequin'
-import { angleFrame, cameraFor, parentFrame, posedBounds, posedModel } from '../../src/shared/mannequinModel'
+import { DIRECTION_AZIMUTH, partDef } from '../../src/shared/mannequin'
+import { parentFrame, posedBounds, posedModel } from '../../src/shared/mannequinModel'
 import { cameraFrame } from '../../src/renderer/mannequin/mannequinView'
 import { reachPosition } from '../../src/shared/mannequinReach'
 import { previewFit, type MotionDoc } from '../../src/shared/mannequinMotion'
+import { typeOn } from './typeValue'
 
 // M23 fix review: a handle drag in the 모형 동작 editor saves only the values the person moved. An axis left alone keeps
 // the key's value (or stays absent), a rootYCells height stops at 0–2 cells with that range in its words, and the
@@ -152,33 +153,23 @@ test('동작 고리의 Esc는 끌기를 취소하고, 끌기를 마친 뒤에는
       await page.getByRole('tab', { name: '자세·동작', exact: true }).click()
       await page.locator('.mannequin-card').getByRole('button', { name: motion.name, exact: true }).click()
       await page.locator('.mq-part', { hasText: '왼 위팔' }).click()
-      const label = page.locator('.mq-ring-label')
-      const input = page.getByRole('spinbutton', { name: '앞으로 들기' })
+      const label = page.getByRole('button', { name: '왼 위팔 앞으로 들기 직접 적기', exact: true })
+      const knob = page.getByRole('button', { name: '왼 위팔 앞으로 들기 끌기', exact: true })
       const undo = page.getByRole('button', { name: '되돌리기', exact: true })
       await expect(label).toHaveText('-22.5°')
-
-      const fit = previewFit({ template: motion.template, templateVersion: motion.templateVersion }, { azimuth: 270, elevation: 0 })
-      const pose = motionPose(fit, motion, 0)
-      const joint = angleFrame({ ...fit, rest: pose }, posedModel(fit, pose, motionGround(motion)), pose, 'arm_l_up', 'raise')
-      const model = posedModel(fit, pose, motionGround(motion))
-      const box = (await page.locator('.sc-live').boundingBox())!
-      const radius = cameraFrame({ ...ORBIT, zoom: 1 }, box.width / box.height, posedBounds(model)).half * 0.2
-      const point = new Vector3(0, radius * Math.cos(0.7), radius * Math.sin(0.7)).applyMatrix4(joint)
-      const towardNegative = new Vector3(1, 0, 0).transformDirection(joint).cross(cameraFor(ORBIT).d).normalize()
-      const start = await screenOf(page, point, posedModel(fit, pose, motionGround(motion)))
-      const end = await screenOf(page, point.clone().addScaledVector(towardNegative, 0.18), posedModel(fit, pose, motionGround(motion)))
+      const at = (await knob.boundingBox())!
+      const start = { x: at.x + at.width / 2, y: at.y + at.height / 2 }
       const moveRing = async () => {
         await page.mouse.move(start.x, start.y)
         await page.mouse.down()
-        await page.mouse.move(end.x, end.y, { steps: 8 })
+        await page.mouse.move(start.x + 12, start.y + 12, { steps: 8 })
         await expect(label).not.toHaveText('-22.5°')
-        await expect.poll(async () => `${numberText(Number(await input.inputValue()))}°`).toBe(await label.textContent())
+        expect(await savedAngle()).toBe(-22.5)
       }
 
       await moveRing()
       await page.keyboard.press('Escape')
       await expect(label).toHaveText('-22.5°')
-      await expect(input).toHaveValue('-22.5')
       await page.mouse.move(start.x, start.y, { steps: 4 })
       await page.mouse.up()
       await expect(undo).toBeDisabled()
@@ -187,18 +178,17 @@ test('동작 고리의 Esc는 끌기를 취소하고, 끌기를 마친 뒤에는
 
       await moveRing()
       await page.mouse.up()
-      await expect.poll(savedAngle).toBeLessThan(-22.5)
+      await expect.poll(savedAngle).not.toBe(-22.5)
+      await expect(label).toHaveText(`${await savedAngle()}°`)
       await expect(undo).toBeEnabled()
-      const canvas = page.getByLabel('3D 모형 보기')
-      await expect(canvas).toBeFocused()
+      await expect(knob).toBeFocused()
       await page.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {
         key: 'ㅋ', code: 'KeyZ', metaKey: true, bubbles: true, cancelable: true
       }))`)
       await expect.poll(savedAngle).toBe(-22.5)
       await expect(undo).toBeDisabled()
 
-      await input.fill('-40')
-      await input.press('Enter')
+      await typeOn(page, knob, -40)
       await expect.poll(savedAngle).toBe(-40)
       const second = page.getByRole('listitem', { name: '컷 2' })
       await second.click()
@@ -213,7 +203,7 @@ test('동작 고리의 Esc는 끌기를 취소하고, 끌기를 마친 뒤에는
   }
 })
 
-test('동작 각도 입력은 해당 컷에서만 저장되고, 범위 밖 입력은 판 확정을 막는다', async () => {
+test('동작 각도 입력은 해당 컷에서만 저장되고, 범위 밖 입력은 끝값이 된다', async () => {
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-motion-angle-'))
   try {
@@ -234,11 +224,14 @@ test('동작 각도 입력은 해당 컷에서만 저장되고, 범위 밖 입�
       await page.getByRole('tab', { name: '자세·동작', exact: true }).click()
       await page.locator('.mannequin-card').getByRole('button', { name: motion.name, exact: true }).click()
       await page.locator('.mq-part', { hasText: '왼 위팔' }).click()
-      const angle = page.getByRole('spinbutton', { name: '앞으로 들기' })
+      const knob = page.getByRole('button', { name: '왼 위팔 앞으로 들기 끌기', exact: true })
+      const angle = page.getByRole('button', { name: '왼 위팔 앞으로 들기 직접 적기', exact: true })
+      const field = page.getByRole('spinbutton', { name: '왼 위팔 앞으로 들기 °', exact: true })
       const second = page.getByRole('listitem', { name: '컷 2' })
       const confirm = page.getByRole('button', { name: '판 확정', exact: true })
-      await expect(angle).toHaveValue('0')
-      await angle.fill('35')
+      await expect(angle).toHaveText('0°')
+      await angle.click()
+      await field.fill('35')
       // Deliver blur and cut selection in one browser task, before the first save can answer.
       await second.evaluate((cut) => {
         const button = cut as HTMLButtonElement
@@ -248,33 +241,25 @@ test('동작 각도 입력은 해당 컷에서만 저장되고, 범위 밖 입�
       await expect(second).toHaveAttribute('aria-pressed', 'true')
       await expect.poll(() => savedAngle('c1')).toBe(35)
       await expect(confirm).toBeEnabled()
-      await expect(angle).toHaveValue('0')
-      await angle.focus()
-      await angle.blur()
+      await knob.focus()
+      await expect(angle).toHaveText('0°')
       expect(await savedAngle('c2')).toBe(0)
 
-      await angle.fill('999')
-      await expect(page.locator('.ed-state')).toHaveText('각도 범위 밖 · Esc')
-      await expect(page.locator('.mq-problem')).toHaveText('앞으로 들기 · -60–180° 입력')
-      await expect(angle).toHaveAttribute('aria-invalid', 'true')
-      await expect(confirm).toBeDisabled()
-      await expect(confirm).toHaveAttribute('title', '각도 범위 밖 · Esc')
-      await angle.press('Enter')
-      await angle.blur()
-      await expect(angle).toHaveValue('999')
-      await expect(confirm).toBeDisabled()
+      // Esc leaves the value; past the range it stops at the end and says so.
+      await angle.click()
+      await field.fill('20')
+      await field.press('Escape')
+      await expect(angle).toHaveText('0°')
       expect(await savedAngle('c2')).toBe(0)
-      await angle.press('Escape')
-      await expect(angle).toHaveValue('0')
-      await expect(page.locator('.ed-state')).toHaveText('작업본에 저장됨')
+      await typeOn(page, knob, 999)
+      await expect.poll(() => savedAngle('c2')).toBe(180)
+      await expect(page.locator('.mq-problem')).toHaveText('왼 위팔 앞으로 들기 · -60–180° · 끝에서 멈춤')
       await expect(confirm).toBeEnabled()
-
-      await angle.fill('999')
+      await page.getByRole('button', { name: '되돌리기', exact: true }).click()
+      await expect.poll(() => savedAngle('c2')).toBe(0)
       await page.getByRole('listitem', { name: '컷 1' }).click()
-      await expect(angle).toHaveValue('35')
-      await expect(confirm).toBeEnabled()
-      await second.click()
-      await expect(angle).toHaveValue('0')
+      await knob.focus()
+      await expect(angle).toHaveText('35°')
     } finally {
       await app.close()
     }
@@ -359,9 +344,8 @@ test('끝 끌기를 한 번에 되돌리고 몸을 옮겨도 이 컷의 발 위�
       await expect.poll(saved).toEqual(initial)
 
       await page.locator('.mq-part').filter({ hasText: '몸 전체' }).click()
-      const twist = page.getByRole('spinbutton', { name: /^돌기/ })
-      await twist.fill('8')
-      await twist.press('Enter')
+      const twist = page.getByRole('button', { name: '몸 전체 돌기 끌기', exact: true })
+      await typeOn(page, twist, 8)
       await expect.poll(async () => (await saved())['root.yaw']).toBe(8)
 
       await page.locator('.mq-part').filter({ hasText: '왼발' }).click()
@@ -373,15 +357,12 @@ test('끝 끌기를 한 번에 되돌리고 몸을 옮겨도 이 컷의 발 위�
       await expect.poll(saved).toEqual(initial)
       await expect(pin).toHaveAttribute('aria-pressed', 'true')
       await page.locator('.mq-part').filter({ hasText: '오른발' }).click()
-      const pitch = page.getByRole('spinbutton', { name: /발끝 들기/ })
-      await pitch.fill('-30')
-      await pitch.press('Enter')
+      await typeOn(page, page.getByRole('button', { name: /발끝 들기.* 끌기$/ }), -30)
       await expect.poll(async () => (await saved())['foot_r.bend'] === -30 ||
         (await page.locator('.mq-problem').allTextContents()).join('').includes('발 위치 고정')).toBe(true)
       expect(foot(await read()).distanceTo(foot(motion))).toBeLessThan(0.005)
       await page.locator('.mq-part').filter({ hasText: '몸 전체' }).click()
-      await twist.fill('8')
-      await twist.press('Enter')
+      await typeOn(page, twist, 8)
       await expect.poll(async () => (await saved())['root.yaw']).toBe(8)
       expect(foot(await read()).distanceTo(foot(motion))).toBeLessThan(0.005)
       await page.getByRole('listitem', { name: '컷 2' }).click()
@@ -519,9 +500,7 @@ test('사람형·네발·물고기·사슬 없는 몸의 끝을 끌어 동작에
             const planted = foot(await read())
             await page.getByRole('button', { name: '발 위치 고정', exact: true }).click()
             await page.locator('.mq-part').getByText('가슴', { exact: true }).click()
-            const bend = page.getByRole('spinbutton', { name: /아래로 숙이기/ })
-            await bend.fill('20')
-            await bend.press('Enter')
+            await typeOn(page, page.getByRole('button', { name: /^가슴 아래로 숙이기.* 끌기$/ }), 20)
             await expect.poll(async () => (await read()).keys.c1.pose['chest.bend'] === 20 ||
               (await page.locator('.mq-problem').allTextContents()).join('').includes('발 위치 고정')).toBe(true)
             expect(foot(await read()).distanceTo(planted)).toBeLessThan(0.005)

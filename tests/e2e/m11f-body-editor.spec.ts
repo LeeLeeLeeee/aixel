@@ -17,6 +17,7 @@ import { makeFromParts, openTaskMotion, reviewBuiltMotion, sendBuiltMotion, toSt
 import { expectMotion } from './w82Tabs'
 import { requirePrereqs } from './prereqs'
 import { listMannequinLibrary } from '../../src/core/mannequinLibrary'
+import { typeValue } from './typeValue'
 
 requirePrereqs('python')
 
@@ -103,17 +104,14 @@ FAKE_PLAN='${JSON.stringify({ message: JSON.stringify(result) })}' exec node "${
       // M15c 리뷰 3: the number boxes take what saving takes (a 체형 값 just above 0). Six edits, then six undos put the value back.
       await mode('체형 값')
       await page.locator('.bp-gauge-name').first().click()
-      const body = page.getByRole('group', { name: /^체형 값 (?!눈금)/ })
-      const name = (await body.getAttribute('aria-label'))!.replace('체형 값 ', '')
-      const box3 = (which: string) => body.getByLabel(`${name} ${which}`, { exact: true })
-      const values = async (): Promise<string[]> => Promise.all(['최소', '기본', '최대'].map((which) => box3(which).inputValue()))
+      const name = (await page.locator('.bp-gauge-name').first().innerText()).trim()
+      const number = (which: string) => button(`${name} ${which} 직접 적기`)
+      const values = async (): Promise<string[]> => Promise.all(['최소', '기본', '최대'].map((which) => number(which).innerText()))
       const was = await values()
       const type = async (which: string, value: string): Promise<void> => {
-        await box3(which).fill(value)
-        await box3(which).press('Enter')
+        await typeValue(page, `${name} ${which}`, value)
         await expect(status).toContainText(`고침: 체형 값: ${name}`)
-        await expect(box3(which)).toHaveValue(value)
-        await expect(box3(which)).toBeEnabled()
+        await expect(number(which)).toHaveText(value)
       }
       await type('최소', '0.003')
       await type('기본', '0.004')
@@ -130,15 +128,11 @@ FAKE_PLAN='${JSON.stringify({ message: JSON.stringify(result) })}' exec node "${
       await expect.poll(values).toEqual(was)
       await mode('부위')
       await page.locator('.bp-structure > summary').click()
-      const lengthChips = page.getByRole('group', { name: '새 부위 길이', exact: true })
-      await lengthChips.getByRole('button', { name: '직접 적기' }).click()
-      await lengthChips.getByLabel('새 부위 길이 직접 적기').fill('4.5')
-      await lengthChips.getByLabel('새 부위 길이 직접 적기').press('Enter')
-      await expect(lengthChips).toContainText('몸 키의 4.5')
-      await lengthChips.getByRole('button', { name: '직접 적기' }).click()
-      await lengthChips.getByLabel('새 부위 길이 직접 적기').fill('5.5')
-      await lengthChips.getByLabel('새 부위 길이 직접 적기').press('Enter')
-      await expect(lengthChips).toContainText('0 초과, 5 이하')
+      await typeValue(page.getByRole('group', { name: '부위 더하기' }), '새 부위 길이', 4.5)
+      await expect(page.getByRole('group', { name: '부위 더하기' }).getByRole('button', { name: '새 부위 길이 직접 적기', exact: true })).toHaveText('4.5')
+      // Over 5 stops at 5.
+      await typeValue(page.getByRole('group', { name: '부위 더하기' }), '새 부위 길이', 5.5)
+      await expect(page.getByRole('group', { name: '부위 더하기' }).getByRole('button', { name: '새 부위 길이 직접 적기', exact: true })).toHaveText('5')
 
       const addPart = async (parent: string, p: { id: string; label: string; shape?: string; kind: string; length: string; thick: string; way: string; attach: string; pair?: boolean; bind?: string }): Promise<void> => {
         await mode('부위')
@@ -151,13 +145,13 @@ FAKE_PLAN='${JSON.stringify({ message: JSON.stringify(result) })}' exec node "${
         await form.getByLabel('새 부위 이름', { exact: true }).fill(p.label)
         await form.getByLabel('새 부위 모양', { exact: true }).selectOption({ label: p.shape ?? '캡슐' })
         await form.getByLabel('새 부위 관절 종류', { exact: true }).selectOption({ label: p.kind })
-        // M15c: exact sizes go in after 「직접 적기」; 붙는 자리 is the point on the parent (keys: Home, then 0.05 a press).
+        // W232: sizes are typed on the form's line; 붙는 자리 is the point on the parent (keys: Home, then 0.05 a press).
         for (const [label, value] of [['새 부위 길이', p.length], ['새 부위 굵기', p.thick]] as const) {
-          const chips = form.getByRole('group', { name: label, exact: true })
-          await chips.getByRole('button', { name: '직접 적기' }).click()
-          await chips.getByLabel(`${label} 직접 적기`).fill(value)
-          await chips.getByLabel(`${label} 직접 적기`).press('Enter')
-          await expect(chips).toContainText(`몸 키의 ${Number(value)}`)
+          const number = form.getByRole('button', { name: `${label} 직접 적기`, exact: true })
+          await number.click()
+          await form.locator('input[type="number"]:focus').fill(value)
+          await page.keyboard.press('Enter')
+          await expect(number).toHaveText(String(Number(value)))
         }
         await form.getByLabel('새 부위 뻗는 방향', { exact: true }).selectOption({ label: p.way })
         const attach = page.getByRole('slider', { name: '새 부위 붙는 자리' })

@@ -2,7 +2,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type React
 import { Vector3 } from 'three'
 import { bodyPlan, readBodyPlan, registerBodyPlans, SIZE_RANGE } from '../../shared/bodyPlan'
 import {
-  CHAIN_WORDS, CONTACT_WORDS, JOINT_WORDS, PART_SHAPES, REACH_WORDS, SHAPE_WORDS, editStructure, resizeBodyPart, partShape, testPoses, toParts, writtenChildren,
+  CHAIN_WORDS, CONTACT_WORDS, JOINT_WORDS, PART_SHAPES, REACH_WORDS, SHAPE_WORDS, WAY, editStructure, resizeBodyPart, partShape, testPoses, toParts, writtenChildren,
   type NewChain, type NewPart, type PartShape, type Reach
 } from '../../shared/bodyPlanEdit'
 import {
@@ -12,19 +12,20 @@ import {
 import type { BodyPlanEdit, BodyPlanSketchSource, BodyPlanView } from '../../shared/mannequinLibrary'
 import { bodyRestHeight, cameraFor, exprValue, fitWithin, guideRgba, partMask, posedModel, previewResizedModel, projectJoints, screenBounds, toScreen } from '../../shared/mannequinModel'
 import { chainLabel, distinguishChainLabels, knownPartLabel } from '../../shared/partNames'
-import { StepChips, type Step } from '../common/StepChips'
 import { EditorHeader } from '../editor/Editor'
 import { SelectionInspector } from '../common/SelectionInspector'
 import { createMannequinView } from '../mannequin/mannequinView'
 import { LibraryEditorFrame } from './LibraryEditorFrame'
-import { BodyPlanHandles, partBindings, placeHidden, type DimensionEdit } from './BodyPlanHandles'
+import { BodyPlanHandles, HandleButtons, partBindings, placeHidden, type DimensionEdit, type Handle } from './BodyPlanHandles'
 import { OnOff } from '../scene/SceneFields'
+import { HandleTags, TagValue, type HandleTag } from '../workspace/effects/HandleTags'
 import { BodyValueGauges, GameSizeStage, PartOutlines } from './BodyPlanDirect'
 import './bodyPlanDirect.css'
 import type { SketchCharacterFields } from './Library'
-import { GAME_SIZE_TIMES, MEASURE_WORDS, type BodyGameSize, type BodyMeasure } from '../../shared/bodySize'
+import type { BodyGameSize } from '../../shared/bodySize'
 
 type Raw = Record<string, unknown>
+interface Point { x: number; y: number }
 
 /** The sides hold still while a handle is dragged: only what is dragged is drawn again. `seen` lists what still shows on them. */
 const Still = memo(function Still({ children }: { held: boolean; seen: readonly unknown[]; children: ReactNode }) {
@@ -49,76 +50,6 @@ function draftPlan(view: BodyPlanView): MannequinTemplate {
 }
 
 /** The guide's fit: the plan at its default body, posed and fitted inside the 96-cell canvas. */
-/** W75 size 리뷰 7: why the typed multiple cannot be kept (null when it can, or when the plan has no game size). */
-export function gameSizeTypedWhy(text: string, size: BodyGameSize | null): string | null {
-  if (!size) return null
-  const typed = Number(text)
-  const ok = text.trim() !== '' && Number.isFinite(typed) && typed >= GAME_SIZE_TIMES[0] && typed <= GAME_SIZE_TIMES[1]
-  return ok ? null : `사람 키 배수 · ${GAME_SIZE_TIMES[0]}–${GAME_SIZE_TIMES[1]}`
-}
-
-/** W75 size 리뷰 7: 「판 확정」 waits for a wrong multiple to be fixed, else it would confirm the old one. */
-export function bodyPlanConfirmWhy(viewWhy: string | null, gameSizeWhy: string | null): string | null {
-  return gameSizeWhy ? `배수 먼저 · ${gameSizeWhy}` : viewWhy
-}
-
-/**
- * W75 size 두 번째 리뷰 5: why each button that confirms the draft is locked. A wrong multiple locks all three, else
- * each would confirm the old one. 「확정하고 캐릭터에 쓰기」 otherwise stays on as before (it uses a confirmed plan as is).
- */
-export function bodyPlanLocks(viewWhy: string | null, gameSizeWhy: string | null, alreadyConfirmed: boolean): {
-  confirm: string | null; useOnCharacter: string | null; newCharacter: string | null
-} {
-  const sized = gameSizeWhy ? bodyPlanConfirmWhy(null, gameSizeWhy) : null
-  return {
-    confirm: bodyPlanConfirmWhy(viewWhy, gameSizeWhy),
-    useOnCharacter: sized,
-    newCharacter: sized ?? (alreadyConfirmed ? null : viewWhy)
-  }
-}
-
-/**
- * W75 size: the plan's game size — which side measure is how many times the game's person height. Not set: 키 ×1,
- * as 사람형 and 네발. A character takes it when it is made, so changing it here never resizes one already made.
- */
-export function GameSizeField({ size, busy, onChange, onWhy }: {
-  size: BodyGameSize | null; busy: boolean; onChange: (size: BodyGameSize | null) => void; onWhy: (why: string | null) => void
-}): React.JSX.Element {
-  const [times, setTimes] = useState(size ? String(size.times) : '1')
-  const typed = Number(times)
-  const why = gameSizeTypedWhy(times, size)
-  const ok = why === null
-  // A wrong multiple goes with the field, so it never keeps the confirm buttons locked out of sight.
-  useEffect(() => {
-    onWhy(why)
-    return () => onWhy(null)
-  }, [why, onWhy])
-  const send = (measure: BodyMeasure | '', value: number): void => {
-    const next = measure ? { measure, times: value } : null
-    if (JSON.stringify(next) !== JSON.stringify(size)) onChange(next)
-  }
-  return (
-    <div className="bp-game-size" role="group" aria-label="게임 크기">
-      <label className="bp-line">게임 크기
-        <select aria-label="잴 곳" value={size?.measure ?? ''} disabled={busy} onChange={(e) => send(e.target.value as BodyMeasure | '', ok ? typed : 1)}>
-          <option value="">정하지 않음 · 키를 사람 키에 맞춤</option>
-          <option value="height">{MEASURE_WORDS.height}</option>
-          <option value="length">{MEASURE_WORDS.length}</option>
-        </select>
-        <input className="input input-sm" inputMode="decimal" aria-label="사람 키의 배수" value={times} disabled={busy || !size}
-          onChange={(e) => setTimes(e.target.value.replace(/[^0-9.]/g, ''))}
-          onBlur={() => { if (size && ok) send(size.measure, typed) }}
-          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} />
-        <span>배 · 게임 설정의 사람 기준 키</span>
-      </label>
-      <p className={size && !ok ? 'hint hint-warn' : 'hint'}>
-        {size && why ? why
-          : '옆모습 기준 · 새 캐릭터부터 적용 · 이미 만든 캐릭터 크기 유지'}
-      </p>
-    </div>
-  )
-}
-
 export function guideFit(plan: MannequinTemplate, pose: MannequinPose, view: MannequinFit['view']): MannequinFit {
   // Registered again before each use: reading the library's plans again replaces the window's list.
   registerBodyPlans([plan])
@@ -130,8 +61,8 @@ export function guideFit(plan: MannequinTemplate, pose: MannequinPose, view: Man
   return { ...placed, ground: { ...placed.ground, y: placed.ground.y + SIZE / 2 - centerY } }
 }
 
-/** M15c: where a part starts (붙는 자리 0) and where its tip is (1) on the guide, in guide cells. */
-function partLine(plan: MannequinTemplate, pose: MannequinPose, placed: MannequinFit, id: string): { a: { x: number; y: number }; b: { x: number; y: number } } | null {
+/** M15c: where a part starts (붙는 자리 0) and where its tip is (1) on the guide, in guide cells, and where `reach` from there ends. */
+function partLine(plan: MannequinTemplate, pose: MannequinPose, placed: MannequinFit, id: string, attach: number, reach: Vector3): { a: Point; b: Point; from: Point; to: Point } | null {
   registerBodyPlans([plan])
   const model = posedModel(placed, pose)
   const part = model.parts.find((p) => p.id === id)
@@ -140,13 +71,10 @@ function partLine(plan: MannequinTemplate, pose: MannequinPose, placed: Mannequi
   const camera = cameraFor(placed.view)
   const a = toScreen(placed, camera, new Vector3(0, 0, 0).applyMatrix4(m))
   const b = toScreen(placed, camera, part.tip.clone().applyMatrix4(m))
-  return { a: { x: a.x, y: a.y }, b: { x: b.x, y: b.y } }
+  const from = part.tip.clone().multiplyScalar(attach)
+  const at = (p: Vector3): Point => { const { x, y } = toScreen(placed, camera, p.applyMatrix4(m)); return { x, y } }
+  return { a: { x: a.x, y: a.y }, b: { x: b.x, y: b.y }, from: at(from.clone()), to: at(from.clone().add(reach)) }
 }
-
-/** Steps for a 치수 배율 (1 is the part's first size), inside the range the plan takes. */
-const sizeSteps = (short: string, long: string): Step<number>[] =>
-  [[0.5, `아주 ${short}`], [0.75, short], [1, '처음'], [1.25, long], [1.5, `아주 ${long}`]]
-    .map(([value, word]) => ({ value: value as number, text: `${String(word)} ×${String(value)}` }))
 
 function drawGuide(canvases: (HTMLCanvasElement | null)[], plan: MannequinTemplate, pose: MannequinPose, placed: MannequinFit): void {
   registerBodyPlans([plan])
@@ -218,7 +146,7 @@ export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, onUse
   const [custom, setCustom] = useState<MannequinPose | null>(null)
   const [side, setSide] = useState<keyof typeof VIEWS>('quarter')
   const [picture, setPicture] = useState<'guide' | 'picture' | 'overlay'>('guide')
-  const [gameSizeWhy, setGameSizeWhy] = useState<string | null>(null)
+  const [handled, setHandled] = useState<string[]>([])
   const [opacity, setOpacity] = useState(50)
   /** M31: which of the candidate's pictures 「그림 보기」 and 「그림과 겹쳐 보기」 show. */
   const [sheet, setSheet] = useState<'flat' | 'volume'>('flat')
@@ -419,8 +347,8 @@ export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, onUse
     onNewCharacter({ bodyPlan: { id, version: confirmed.version }, name: confirmed.draft.label, request: source?.request || confirmed.draft.label })
   }
   const alreadyConfirmed = view.version !== null && view.confirmWhy !== null
-  const locks = bodyPlanLocks(view.confirmWhy, gameSizeWhy, alreadyConfirmed)
-  const confirmWhy = locks.confirm
+  const confirmWhy = view.confirmWhy
+  const newCharacterWhy = alreadyConfirmed ? null : confirmWhy
   const toggleOverlay = (): void => {
     if (mode === 'size') setMode('part')
     if (picture === 'overlay') return setPicture('guide')
@@ -454,13 +382,6 @@ export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, onUse
   const users = view.users.length === 0
     ? '쓰는 캐릭터 없음'
     : `쓰던 판 유지 · 캐릭터 ${view.users.length}개 · ${view.users.map((u) => `${u.name} ${u.version}판`).join(', ')}`
-  // M15c: values are picked from named steps (each pick is one edit); 「직접 적기」 stays for an exact value.
-  // The typed range is what saving takes: 치수 SIZE_RANGE, 체형 값 above 0 (with 최소 ≤ 기본 ≤ 최대 checked on save).
-  const chips = (label: string, value: number, steps: Step<number>[], put: (n: number) => void, range: { min: number; max: number; open?: boolean }, now = `지금 ${value}`): React.JSX.Element => (
-    <StepChips key={`${view.hash}-${label}`} label={label} value={value} steps={steps} disabled={busy}
-      onPick={(n) => { if (n !== value) put(n) }} now={now}
-      typed={{ ...range, step: 0.01, onTyped: (n) => { if (n !== value) put(n) } }} />
-  )
   const setPoseValue = (key: string, value: number | null): void => {
     if (value === null) return
     if (picture === 'picture') setPicture('guide')
@@ -508,7 +429,7 @@ export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, onUse
   // M15c (원칙 1): the new part's 붙는 자리 is a point dragged along its parent on the 4× guide, 0.05 at a time.
   const attachLine = mode === 'part' && structureOpen && plan && placed && chosen && picture === 'guide' ? (() => {
     try {
-      return partLine(plan, pose, placed, String(chosen.id))
+      return partLine(plan, pose, placed, String(chosen.id), newPart.attach, new Vector3(...WAY[newPart.way]).multiplyScalar(newPart.length / restHeight))
     } catch {
       return null
     }
@@ -527,6 +448,40 @@ export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, onUse
     const len = (b.x - a.x) ** 2 + (b.y - a.y) ** 2
     if (len > 0) setAttach(((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / len)
   }
+  // W232: the part to be added is drawn on its parent; its end sets 길이 and its side 굵기.
+  const NEW_SIZE = { min: 0.001, max: 5, step: 0.01 }
+  const setNewSize = (key: 'length' | 'thick', n: number): void =>
+    setNewPart((old) => ({ ...old, [key]: Math.max(NEW_SIZE.min, Math.min(NEW_SIZE.max, Math.round(n * 1000) / 1000)) }))
+  const newHandles = attachLine && placed ? ((): Handle[] => {
+    const { from, to } = attachLine
+    const cells = Math.hypot(to.x - from.x, to.y - from.y)
+    // Reaching toward the viewer it shows as a point: its numbers are typed in the form.
+    if (cells / newPart.length < placed.scale / restHeight / 3) return []
+    const way = { x: (to.x - from.x) / cells, y: (to.y - from.y) / cells }
+    const perCell = newPart.length / cells
+    const thickCells = newPart.thick * placed.scale / restHeight
+    const handle = (id: string, key: 'length' | 'thick', label: string, symbol: string, point: Point, along: Point, gain: number): Handle => ({
+      id, label, symbol, point, start: () => {
+        const before = newPart[key]
+        return {
+          move: (dx, dy) => setNewSize(key, Math.round((before + (dx * along.x + dy * along.y) * gain) * 100) / 100 || NEW_SIZE.min),
+          finish: (cancel) => { if (cancel) setNewSize(key, before) }
+        }
+      },
+      key: (pressed) => {
+        const by = ['ArrowLeft', 'ArrowDown'].includes(pressed) ? -0.01 : ['ArrowUp', 'ArrowRight'].includes(pressed) ? 0.01 : 0
+        if (by) setNewSize(key, newPart[key] + by)
+        return by !== 0
+      }
+    })
+    const side = { x: -way.y, y: way.x }
+    // Past the end and clear of the body's side, so the two never cover each other.
+    const out = Math.max(thickCells / 2, 2) + 1.5
+    return [
+      handle('newLength', 'length', '새 부위 길이 끌기', '↕', { x: to.x + way.x * 2, y: to.y + way.y * 2 }, way, perCell),
+      handle('newThick', 'thick', '새 부위 굵기 끌기', '↔', { x: (from.x + to.x) / 2 + side.x * out, y: (from.y + to.y) / 2 + side.y * out }, side, 2 * restHeight / placed.scale)
+    ]
+  })() : []
   const writtenIds = rows.map((r) => r.id)
   /** Picked parts stay in tree order (parents first), the order chains list them. */
   const toggle = (list: string[], pid: string): string[] => (list.includes(pid) ? list.filter((x) => x !== pid) : writtenIds.filter((x) => x === pid || list.includes(x)))
@@ -610,16 +565,40 @@ export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, onUse
   const caption = {
     part: angle ? `${angle.label} · 관절 중심으로 끌기 · 화살표 1° · Shift 15°` : selected ? '' : '부위를 고르면 손잡이가 나옵니다.',
     value: '동그라미는 기본, 양 끝 네모는 최소와 최대',
-    size: gameSize ? '자 끝을 끌면 배수, 다른 자를 누르면 잴 곳' : '키나 몸길이 자를 누르면 크기를 정합니다.',
+    size: `${gameSize ? '자 끝을 끌면 배수, 다른 자를 누르면 잴 곳' : '키나 몸길이 자를 누르면 크기를 정합니다. 지금은 키를 사람 키에 맞춤'} · 새 캐릭터부터 적용`,
     chain: '부위를 누르면 사슬에 넣거나 뺍니다.'
   }[mode]
   const onSides = [custom, bodyValue, busy]
-  const inspected = mode === 'part' ? selected : mode === 'value' ? pickedValue && `value:${pickedValue.id}` : mode
+  const inspected = mode === 'part' ? selected : mode === 'value' ? pickedValue && `value:${pickedValue.id}` : mode === 'size' ? null : mode
   const setSize = (axis: 'length' | 'thick', value: number): void => {
     if (!chosenSize) return
     edit({ type: 'size', part: chosenSize.id, ...chosenSize.size, [axis]: value, axis })
   }
   const rightSize = chosen?.rightSize as { length: number; thick: number } | undefined
+  // W232: the picked part's values, typed on their handles' tags; one whose handle this side does not show is typed in the inspector.
+  const sizeNow = displayedPart !== chosenSize?.id && rightSize ? rightSize : chosenSize?.size
+  const place = (key: 'depth' | 'attach' | 'across') => (n: number): void => { if (chosenSize) edit({ type: 'place', part: chosenSize.id, [key]: n }) }
+  const [least, most] = SIZE_RANGE
+  const partValues = sizeNow ? [
+    { key: 'length', label: '길이 배율', value: sizeNow.length, min: least, max: most, save: (n: number) => setSize('length', n) },
+    { key: 'thick', label: '굵기 배율', value: sizeNow.thick, min: least, max: most, save: (n: number) => setSize('thick', n) },
+    ...(placement?.attach != null ? [{ key: 'attach', label: '붙는 자리', value: placement.attach, min: 0, max: 1, save: place('attach') }] : []),
+    ...(placement?.across ? [{ key: 'across', label: '벌림 · 지금의', value: 1, min: 0, max: 2, save: place('across') }] : []),
+    ...(placement?.depth ? [{ key: 'depth', label: '폭 · 지금의', value: 1, min: 0.3, max: 3, save: place('depth') }] : [])
+  ] : []
+  const draggedValue = dimension?.type === 'size' ? dimension.axis ?? null
+    : dimension?.type === 'place' ? (['attach', 'across', 'depth'] as const).find((key) => dimension[key] !== undefined) ?? null : null
+  const draggedNumber = dimension?.type === 'size' && dimension.axis ? dimension[dimension.axis]
+    : dimension?.type === 'place' ? dimension.attach ?? dimension.across ?? dimension.depth : undefined
+  const tags: HandleTag[] = attachLine ? [
+    ...newHandles.map(({ id }) => id === 'newLength'
+      ? { key: id, label: '새 부위 길이', numbers: [{ ...NEW_SIZE, value: newPart.length, save: (n: number) => setNewSize('length', n) }] }
+      : { key: id, label: '새 부위 굵기', numbers: [{ ...NEW_SIZE, value: newPart.thick, save: (n: number) => setNewSize('thick', n) }] }),
+    { key: 'newAttach', label: '새 부위 붙는 자리', numbers: [{ value: newPart.attach, min: 0, max: 1, step: 0.05, save: setAttach }] }
+  ] : partValues.filter(({ key }) => handled.includes(key)).map(({ key, label, value, min, max, save }) => ({
+    key, label, numbers: [{ value: key === draggedValue && draggedNumber !== undefined ? draggedNumber : value, unit: key === 'attach' ? '' : '배', min, max, step: 0.01, save }]
+  }))
+  const modelBox = model && placed ? screenBounds(placed, model) : null
   const shapeNow = chosen ? partShape(document, String(chosen.id)) : null
   const volumeShown = sheet === 'volume' && !!source?.volume
   const shown = volumeShown ? source!.volume : source?.png ?? null
@@ -637,8 +616,8 @@ export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, onUse
         <button type="button" className="ed-btn-sm" disabled={busy || !view.redoReason} title={view.redoReason ? `다시 하기: ${view.redoReason}` : undefined} onClick={() => send({ type: 'redo' })}>다시 하기</button>
         <span className="ed-state">{state}</span>
         <button type="button" className={view.forAsset || sketchId ? 'ed-btn-sm' : 'ed-commit'} disabled={busy || confirmWhy !== null} title={confirmWhy ?? undefined} onClick={() => send({ type: 'confirm' })}>판 확정</button>
-        {view.forAsset ? <button type="button" className="ed-commit" disabled={busy || locks.useOnCharacter !== null} title={locks.useOnCharacter ?? undefined} onClick={() => use(view.forAsset!.assetId)}>확정하고 캐릭터에 쓰기</button> : null}
-        {sketchId ? <button type="button" className="ed-commit" disabled={busy || source === undefined || locks.newCharacter !== null} title={locks.newCharacter ?? undefined}
+        {view.forAsset ? <button type="button" className="ed-commit" disabled={busy} onClick={() => use(view.forAsset!.assetId)}>확정하고 캐릭터에 쓰기</button> : null}
+        {sketchId ? <button type="button" className="ed-commit" disabled={busy || source === undefined || newCharacterWhy !== null} title={newCharacterWhy ?? undefined}
           onClick={() => alreadyConfirmed ? openCharacter(view) : send({ type: 'confirm' }, openCharacter)}>
           {alreadyConfirmed ? '새 캐릭터 만들기' : '확정하고 새 캐릭터 만들기'}
         </button> : null}
@@ -711,13 +690,12 @@ export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, onUse
                   </select></label>
                   <label className="bp-check"><input type="checkbox" aria-label="새 부위 좌우 짝" checked={newPart.pair} onChange={(e) => setNewPart({ ...newPart, pair: e.target.checked })} />좌우 짝</label>
                 </div>
-                <StepChips label="새 부위 길이" value={newPart.length} steps={[[0.15, '짧게'], [0.3, '보통'], [0.45, '길게']].map(([v, w]) => ({ value: v as number, text: `${String(w)} ${String(v)}` }))}
-                  onPick={(length) => setNewPart({ ...newPart, length })} now={`몸 키의 ${newPart.length}`}
-                  typed={{ min: 0, open: true, max: 5, step: 0.01, onTyped: (length) => setNewPart((old) => ({ ...old, length })) }} />
-                <StepChips label="새 부위 굵기" value={newPart.thick} steps={[[0.05, '가늘게'], [0.08, '보통'], [0.12, '굵게']].map(([v, w]) => ({ value: v as number, text: `${String(w)} ${String(v)}` }))}
-                  onPick={(thick) => setNewPart({ ...newPart, thick })} now={`몸 키의 ${newPart.thick}`}
-                  typed={{ min: 0, open: true, max: 5, step: 0.01, onTyped: (thick) => setNewPart((old) => ({ ...old, thick })) }} />
-                <p className="hint">붙는 자리 · 부모 길이의 {newPart.attach} · {chosen ? '모형의 점 끌기' : '부모 먼저'}</p>
+                <p className="bp-line">
+                  <span>길이 <TagValue label="새 부위 길이" number={{ ...NEW_SIZE, value: newPart.length, save: (n) => setNewSize('length', n) }} /></span>
+                  <span>굵기 <TagValue label="새 부위 굵기" number={{ ...NEW_SIZE, value: newPart.thick, save: (n) => setNewSize('thick', n) }} /></span>
+                  <span className="hint">몸 키의 배수</span>
+                </p>
+                <p className="hint">{chosen ? `모형에서 끌기 · 붙는 자리는 부모 길이의 ${newPart.attach}` : '부모 먼저'}</p>
                 <button type="button" className="ed-btn-sm" disabled={busy || !!partWhy} title={partWhy ?? undefined}
                   onClick={() => chosen && edit({ type: 'addPart', part: { ...newPart, id: newPart.id || nextId('part', writtenIds), parent: String(chosen.id) } }, () => setNewPart({ ...newPart, id: '', label: '' }))}>부위 더하기</button>
               </div>
@@ -829,7 +807,8 @@ export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, onUse
                 {attachLine ? (
                   <svg className="bp-attach" viewBox={`0 0 ${SIZE} ${SIZE}`} aria-hidden="false">
                     <line x1={attachLine.a.x} y1={attachLine.a.y} x2={attachLine.b.x} y2={attachLine.b.y} />
-                    <circle role="slider" tabIndex={0} aria-label="새 부위 붙는 자리" aria-valuemin={0} aria-valuemax={1} aria-valuenow={newPart.attach}
+                    <line className="bp-new-part" x1={attachLine.from.x} y1={attachLine.from.y} x2={attachLine.to.x} y2={attachLine.to.y} style={{ strokeWidth: newPart.thick * (placed?.scale ?? 0) / restHeight }} />
+                    <circle data-handle="newAttach" role="slider" tabIndex={0} aria-label="새 부위 붙는 자리" aria-valuemin={0} aria-valuemax={1} aria-valuenow={newPart.attach}
                       aria-valuetext={`부모 길이의 ${newPart.attach}`}
                       cx={attachLine.a.x + (attachLine.b.x - attachLine.a.x) * newPart.attach} cy={attachLine.a.y + (attachLine.b.y - attachLine.a.y) * newPart.attach} r={2.2}
                       onPointerDown={(e) => { e.stopPropagation(); e.currentTarget.setPointerCapture(e.pointerId) }} onPointerMove={dragAttach}
@@ -841,6 +820,7 @@ export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, onUse
                       }} />
                   </svg>
                 ) : null}
+                {newHandles.length ? <div className="bp-handles"><HandleButtons handles={newHandles} cells={SIZE} disabled={busy} /></div> : null}
                 {(mode === 'value' || mode === 'chain') && picture !== 'picture' && model && placed
                   ? <PartOutlines model={model} fit={placed} cells={SIZE} picked={outlined} /> : null}
                 {mode === 'part' && picture !== 'picture' && !attachLine && model && placed && plan && chosen && chosenSize ? <BodyPlanHandles
@@ -857,13 +837,18 @@ export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, onUse
                       setRightPick(pair && rightPick === selected ? `${partId}_l` : null)
                       setSelected(pair ? `${partId}_l` : partId)
                     })
-                  }} /> : null}
+                  }} onShown={setHandled} /> : null}
+                {modelBox ? <div data-picture className="bp-model-box" style={{ left: `${100 * modelBox.left / SIZE}%`, top: `${100 * modelBox.top / SIZE}%`,
+                  width: `${100 * (modelBox.right - modelBox.left) / SIZE}%`, height: `${100 * (modelBox.bottom - modelBox.top) / SIZE}%` }} /> : null}
               </div>
+              <div data-avoid className="bp-caption-room" />
+              {mode === 'part' && picture !== 'picture' ? <HandleTags of={attachLine ? 'new' : displayedPart ?? ''} tags={tags} first={tags.slice(0, 3).map(({ key }) => key)}
+                held={draggedValue} disabled={busy} /> : null}
               </div>
               {mode === 'value' ? <BodyValueGauges values={draft.body} trial={dimension} picked={bodyValue} disabled={busy}
                 onPick={setBodyValue} onStart={hold} onPreview={setDimension} onLimit={setLimitNote} onEnd={release} /> : null}
               {mode === 'size' && plan ? <GameSizeStage plan={plan} size={gameSize} disabled={busy}
-                onStart={hold} onEnd={(size) => release(size && { type: 'gameSize', size })} onLimit={setLimitNote} /> : null}
+                onStart={hold} onEnd={(size) => release(size && { type: 'gameSize', size })} onLimit={setLimitNote} onClear={() => edit({ type: 'gameSize', size: null })} /> : null}
             </div>
             <details className="bp-pixel-guide"><summary>가이드 1배</summary>
               <canvas ref={one} className="bp-one" width={SIZE} height={SIZE} aria-label="가이드 1배" />
@@ -873,14 +858,8 @@ export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, onUse
           <p className="hint">{users}</p>
         </section>
         <Still held={fixedFit !== null} seen={onSides}><SelectionInspector selection={inspected} title={mode === 'part' ? chosenSize?.label ?? '' : mode === 'value' ? pickedValue?.label ?? '' : MODES[mode]} className="bp-inspector">
-          {mode === 'size' ? (
-            <GameSizeField key={`${view.hash}-game-size`} size={gameSize} busy={busy}
-              onChange={(size) => edit({ type: 'gameSize', size })} onWhy={setGameSizeWhy} />
-          ) : mode === 'value' ? pickedValue ? (
+          {mode === 'value' ? pickedValue ? (
             <div className="bp-group" role="group" aria-label={`체형 값 ${pickedValue.label}`}>
-              {dimensionField(`${pickedValue.label} 최소`, pickedValue.min, 0, pickedValue.value, (min) => edit({ type: 'body', id: pickedValue.id, min, max: pickedValue.max, value: pickedValue.value }), true)}
-              {dimensionField(`${pickedValue.label} 기본`, pickedValue.value, pickedValue.min, pickedValue.max, (value) => edit({ type: 'body', id: pickedValue.id, min: pickedValue.min, max: pickedValue.max, value }))}
-              {dimensionField(`${pickedValue.label} 최대`, pickedValue.max, pickedValue.value, Infinity, (max) => edit({ type: 'body', id: pickedValue.id, min: pickedValue.min, max, value: pickedValue.value }))}
               <p className="hint">함께 바뀌는 부위 · {boundText(pickedValue.id) || '없음'}</p>
             </div>
           ) : null : mode === 'chain' ? (
@@ -925,22 +904,17 @@ export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, onUse
                 </label>
               ) : null}
               <OnOff label="말 수 있게" on={chosen.curl === true} disabledWhy={busy ? '저장 중' : null} set={(on) => edit({ type: 'curl', part: String(chosen.id), on })} />
-              {dimensionField('길이 배율', chosenSize.size.length, ...SIZE_RANGE, (n) => setSize('length', n))}
-              {dimensionField('굵기 배율', chosenSize.size.thick, ...SIZE_RANGE, (n) => setSize('thick', n))}
-              {placement?.depth ? dimensionField('폭', 1, 0.3, 3, (depth) => edit({ type: 'place', part: chosenSize.id, depth })) : null}
-              {placement?.attach != null ? dimensionField('붙는 자리', placement.attach, 0, 1, (attach) => edit({ type: 'place', part: chosenSize.id, attach })) : null}
-              {placement?.across ? dimensionField('벌림', 1, 0, 2, (across) => edit({ type: 'place', part: chosenSize.id, across })) : null}
+              {attachLine ? <p className="hint">「더 보기」를 닫으면 길이, 굵기, 붙는 자리를 모형에서 고칩니다.</p> : partValues.filter(({ key }) => !handled.includes(key)).map(({ label, value, min, max, save }) => dimensionField(label, value, min, max, save))}
               {unseen.length ? <p className="hint">{unseen.join(', ')} · 보는 쪽을 바꾸면 끌 수 있습니다.</p> : null}
               {rightSize ? <p className="hint">오른쪽에 저장된 배율 · 길이 ×{rightSize.length} · 굵기 ×{rightSize.thick}</p> : null}
               {rightSize || chosenSize.size.length !== 1 || chosenSize.size.thick !== 1 ? <button type="button" className="ed-btn-sm"
                 disabled={busy} onClick={() => edit({ type: 'size', part: chosenSize.id, length: 1, thick: 1 })}>×1로 되돌리기</button> : null}
-              {boundValues.map((b) => <div key={b.id}>
-                {dimensionField(`체형 값 · ${b.label}`, b.value, b.min, b.max,
-                  (value) => edit({ type: 'body', id: b.id, min: b.min, max: b.max, value }), true)}
-                <p className="hint">함께 바뀌는 부위 · {boundText(b.id)}</p>
-              </div>)}
+              {boundValues.length ? <div className="bp-line" role="group" aria-label="이 부위를 바꾸는 체형 값">
+                <span className="hint">체형 값</span>
+                {boundValues.map((b) => <button key={b.id} type="button" className="ed-btn-sm" title={`함께 바뀌는 부위 · ${boundText(b.id)}`} onClick={() => { setBodyValue(b.id); changeMode('value') }}>{b.label} {b.value}</button>)}
+              </div> : null}
               <details key={chosenSize.id} className="bp-part-details">
-                <summary>치수 고르기 · 관절 · 닿는 곳 · 부위 빼기</summary>
+                <summary>관절 · 닿는 곳 · 부위 빼기</summary>
                 <div className="bp-group">
                   <label className="bp-line">관절
                     <select aria-label="고른 부위 관절" value={String(chosen.kind ?? '')} disabled={busy}
@@ -952,16 +926,6 @@ export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, onUse
                   <p className="hint">
                     {String(chosen.label)}{chosen.pair === true ? ' (좌우)' : ''} · {chosen.kind ? JOINT_WORDS[chosen.kind as keyof typeof JOINT_WORDS] : '앱이 적은 각도'} · 부모 {String(written.find((p) => p.id === chosen.parent)?.label ?? '없음(맨 위)')}
                   </p>
-                  <p className="hint">치수 배율 · ×1 처음</p>
-                  {chips(`${chosenSize.label} 길이`, chosenSize.size.length, sizeSteps('짧게', '길게'), (n) => setSize('length', n), { min: SIZE_RANGE[0], max: SIZE_RANGE[1] })}
-                  {chips(`${chosenSize.label} 굵기`, chosenSize.size.thick, sizeSteps('가늘게', '굵게'), (n) => setSize('thick', n), { min: SIZE_RANGE[0], max: SIZE_RANGE[1] })}
-                  {placement?.depth ? chips(`${chosenSize.label} 폭`, 1, [{ value: 0.75, text: '좁게 ×0.75' }, { value: 1.25, text: '넓게 ×1.25' }],
-                    (depth) => edit({ type: 'place', part: chosenSize.id, depth }), { min: 0.3, max: 3 }, '지금 폭 기준') : null}
-                  {placement?.across ? chips(`${chosenSize.label} 벌림`, 1, [{ value: 0.75, text: '모으기 ×0.75' }, { value: 1.25, text: '벌리기 ×1.25' }],
-                    (across) => edit({ type: 'place', part: chosenSize.id, across }), { min: 0, max: 2 }, '지금 벌림 기준') : null}
-                  {placement?.attach != null ? chips(`${chosenSize.label} 붙는 자리`, placement.attach,
-                    [{ value: 0, text: '부모 뿌리' }, { value: 0.5, text: '가운데' }, { value: 1, text: '끝' }],
-                    (attach) => edit({ type: 'place', part: chosenSize.id, attach }), { min: 0, max: 1 }) : null}
                   <label className="bp-line">닿는 곳
                     <select aria-label="닿는 곳" value={contactOf(String(chosen.id))} disabled={busy}
                       onChange={(e) => edit({ type: 'contact', part: String(chosen.id), way: (e.target.value || null) as ContactWay | null })}>

@@ -11,7 +11,7 @@ const ARROWS: Record<string, { x: number; y: number }> = { ArrowLeft: { x: -1, y
  * W232: the handle on the middle of a part that can curl. Pulling it curls the part that way on screen; the values stay
  * beside it. One drag, or one run of arrow keys, is one edit; Esc drops it.
  */
-export function CurlHandle({ def, part, world, pose, at, locked, planeDelta, onPreview, onCommit, onDragging }: {
+export function CurlHandle({ def, part, world, pose, at, locked, planeDelta, onPreview, onCommit, onDragging, tagged }: {
   def: PartDef
   /** The part as it stands now and its frame. */
   part: PartGeometry
@@ -25,6 +25,8 @@ export function CurlHandle({ def, part, world, pose, at, locked, planeDelta, onP
   onPreview: (pose: MannequinPose | null) => void
   onCommit: (pose: MannequinPose) => void
   onDragging?: (on: boolean) => void
+  /** The screen shows the values itself (`HandleTags`, key `curl`). */
+  tagged?: boolean
 }): React.JSX.Element {
   const edit = useRef<{ x: number; y: number; start: MannequinPose; part: PartGeometry; world: Matrix4; last: MannequinPose; keys: boolean } | null>(null)
   const [held, setHeld] = useState<MannequinPose | null>(null)
@@ -61,7 +63,7 @@ export function CurlHandle({ def, part, world, pose, at, locked, planeDelta, onP
   const words = curlWords(def, held ?? pose)
   return (
     <>
-      <button type="button" className="mq-curl-handle" style={at} aria-label={`${def.label} 말기 · ${words}`} title="끌어서 말기 · 방향키 5°, Shift 15°" aria-disabled={locked}
+      <button type="button" className="mq-curl-handle" data-handle="curl" style={at} aria-label={`${def.label} 말기 · ${words}`} title="끌어서 말기 · 방향키 5°, Shift 15°" aria-disabled={locked}
         onPointerDown={(event) => {
           if (event.button !== 0 || locked || edit.current) return
           event.currentTarget.setPointerCapture(event.pointerId)
@@ -87,7 +89,7 @@ export function CurlHandle({ def, part, world, pose, at, locked, planeDelta, onP
         }}
         onKeyUp={(event) => { if (ARROWS[event.key] && edit.current?.keys) end(true) }}
         onBlur={() => { if (edit.current?.keys) end(true) }} />
-      <output className="mq-curl-value" style={at}>{words}</output>
+      {tagged ? null : <output className="mq-curl-value" style={at}>{words}</output>}
     </>
   )
 }

@@ -6,7 +6,7 @@
 .bp-app :is(.bp-choices .ed-btn-sm, .bp-pick-to)[aria-pressed='true'] { color: #111; background: #eaeaea; }
 
 .bp-app .bp-viewport { display: flex; flex-direction: column; container-type: normal; position: relative; overflow: hidden; }
-.bp-model-area { flex: 1; min-height: 0; width: 100%; display: grid; place-items: center; container-type: size; }
+.bp-model-area { flex: 1; min-height: 0; width: 100%; display: grid; place-items: center; container-type: size; position: relative; }
 
 .bp-app :is(.bp-handle-attach, .bp-handle-across, .bp-handle-min, .bp-handle-value, .bp-handle-max, .bp-handle-times) { width: 20px; height: 20px; border: 2px solid #171717; background: #fb925c; }
 .bp-app :is(.bp-handle-across, .bp-handle-min, .bp-handle-max, .bp-handle-times) { border-radius: 5px; }
@@ -23,8 +23,10 @@
 
 .bp-gauges { flex: none; width: 100%; max-height: 45%; overflow-y: auto; box-sizing: border-box; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 4px 18px; padding: 8px 14px 10px; border-top: 1px solid #303238; background: #1b1d21; }
 .bp-gauge { min-width: 0; }
-.bp-gauge-name { display: flex; justify-content: space-between; gap: 8px; width: 100%; padding: 2px 0; border: 0; background: none; color: #d4d4d4; font-size: 12px; text-align: left; cursor: pointer; }
-.bp-gauge-numbers { color: #a3a3a3; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bp-gauge-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; height: 24px; }
+.bp-gauge-head input { width: 58px; min-height: 0; height: 22px; }
+.bp-gauge-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 0; border: 0; background: none; color: #d4d4d4; font-size: 12px; text-align: left; cursor: pointer; }
+.bp-gauge-numbers { display: flex; align-items: center; gap: 4px; color: #a3a3a3; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .bp-gauge-track { position: relative; height: 24px; margin: 0 10px; }
 .bp-gauge-track::before, .bp-gauge-range { content: ''; position: absolute; top: 10px; height: 4px; border-radius: 2px; background: #3a3a3a; }
 .bp-gauge-track::before { left: 0; right: 0; }
@@ -39,6 +41,14 @@
 .bp-size-floor, .bp-size-person { position: absolute; left: 0; right: 0; pointer-events: none; border-top: 1px solid #555b66; }
 .bp-size-person { border-top: 1px dashed #6a6a6a; }
 .bp-size-person span { position: absolute; left: 4px; bottom: 2px; font-size: 12px; color: #a3a3a3; }
+.bp-size-none { position: absolute; right: 10px; bottom: 10px; z-index: 4; }
+/* W232: the caption is at the left of the picture, so 「끌 수 있는 곳」 is at its top right. */
+.bp-app .handle-reveal { left: auto; right: 10px; top: 10px; bottom: auto; }
+/* The caption and the 1× guide stand over the bottom of the picture. */
+.bp-caption-room { position: absolute; left: 0; right: 0; bottom: 0; height: 52px; pointer-events: none; }
+.bp-model-box { position: absolute; pointer-events: none; }
+.bp-attach .bp-new-part { stroke: #8fe0c4; stroke-dasharray: none; stroke-linecap: round; opacity: 0.55; }
+.bp-app :is(.bp-handle-newLength, .bp-handle-newThick) { width: 20px; height: 20px; border: 2px solid #171717; background: #8fe0c4; }
 .bp-ruler { position: absolute; padding: 0; border: 0; background: none; cursor: pointer; color: #7a7a7a; }
 .bp-ruler::before { content: ''; position: absolute; box-sizing: border-box; }
 .bp-ruler-height { width: 24px; transform: translateX(-50%); }

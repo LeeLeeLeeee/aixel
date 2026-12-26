@@ -12,6 +12,7 @@ import type { EditChange } from '../../src/core/edits'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { EFFECT_VALUES_STAGE } from '../../src/shared/effects/editor'
+import type { SetPreview } from '../../src/shared/effectSets'
 import type { EffectFile } from '../../src/shared/effects/types'
 
 /** The value editor's change record (`MethodChange` names only its type). */
@@ -27,7 +28,7 @@ const box = async (locator: Locator) => {
   return b
 }
 
-async function withVersionedSet(work: (page: Page, app: Awaited<ReturnType<typeof electron.launch>>) => Promise<void>): Promise<void> {
+async function withVersionedSet(work: (page: Page, app: Awaited<ReturnType<typeof electron.launch>>, saved: () => Promise<SetPreview>) => Promise<void>): Promise<void> {
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-m33c-'))
   try {
@@ -47,7 +48,7 @@ async function withVersionedSet(work: (page: Page, app: Awaited<ReturnType<typeo
     await writeTestSettings(join(temp, 'user-data'))
     const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
-      await work(await app.firstWindow(), app)
+      await work(await app.firstWindow(), app, async () => (await effectSetView(lib, setId)).file.preview)
     } finally {
       await app.close()
     }
@@ -136,6 +137,46 @@ for (const action of ['비우기', '바꾸기']) {
     })
   })
 }
+
+test('W232 이름표에 적던 값은 화면을 떠나거나 앱을 닫아도 남고, 이름표는 손잡이에서 천천히 옮겨도 남는다', async () => {
+  await withVersionedSet(async (page, app, saved) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await openSet(page)
+    const preview = page.getByRole('region', { name: '이어 보기' })
+    const handle = preview.getByRole('button', { name: '맞는 자리 끌기' })
+    const value = preview.getByRole('button', { name: '비행 거리 직접 적기' })
+    const field = preview.getByRole('spinbutton', { name: '비행 거리 px' })
+    await handle.hover()
+    const [from, to] = [await box(handle), await box(value)]
+    const [x, y] = [from.x + from.width / 2, from.y + from.height / 2]
+    const [dx, dy] = [to.x + to.width / 2 - x, to.y + to.height / 2 - y]
+    for (let i = 1; i <= 6; i++) {
+      await page.mouse.move(x + dx * i / 6, y + dy * i / 6)
+      await page.waitForTimeout(650)
+      await expect(value).toBeVisible()
+    }
+    await page.mouse.click(x + dx, y + dy)
+    await field.fill('72')
+    // 눌러 떠나면 칸의 초점이 먼저 빠지므로, 초점을 둔 채 화면만 바꾼다.
+    await page.getByRole('button', { name: '라이브러리', exact: true }).evaluate((button) => (button as HTMLButtonElement).click())
+    await expect(handle).toHaveCount(0)
+    await expect.poll(async () => (await saved()).distance).toBe(72)
+    await openSet(page)
+    await handle.focus()
+    await page.keyboard.press('Enter')
+    await field.fill('91')
+    // Esc로 버린 값은 떠나도 저장하지 않는다.
+    await page.keyboard.press('Escape')
+    await handle.focus()
+    await page.keyboard.press('Enter')
+    await expect(field).toHaveValue('72')
+    await field.fill('88')
+    const closed = app.waitForEvent('close')
+    await app.evaluate(({ app }) => app.quit())
+    await closed
+    expect((await saved()).distance).toBe(88)
+  })
+})
 
 test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 맞음 순서이고, 새 판 올리기·판 저장·색 변형·시작 모양이 된다', async () => {
   await withVersionedSet(async (page) => {

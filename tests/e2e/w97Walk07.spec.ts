@@ -25,6 +25,7 @@ import { tallCopy } from './w81AssetFixture'
 import { currentStage, expectMotion, openStage } from './w82Tabs'
 import { poseAndDraw } from './stageScreen'
 import { requirePrereqs } from './prereqs'
+import { typeOn } from './typeValue'
 
 requirePrereqs('onboarding', 'python')
 
@@ -792,20 +793,20 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
         await button('더 보기').click()
         await expect(page.getByLabel('미리보기 모형')).toHaveValue(assetId)
         const options = page.getByRole('complementary', { name: '편집 옵션' })
-        const values = options.getByRole('group', { name: '컷 값' })
-        await expect(values).toContainText('무기 각도 °')
-        const originalAngle = await values.getByRole('button', { name: '+45', exact: true }).getAttribute('aria-pressed')
-        expect(originalAngle).toBe('false')
-        const positiveAngle = values.getByRole('button', { name: '+45', exact: true })
-        const negativeAngle = values.getByRole('button', { name: '-45', exact: true })
-        await positiveAngle.click()
-        await expect(positiveAngle).toHaveAttribute('aria-pressed', 'true')
+        const weaponTurn = button('무기 각도 끌기'), turned = button('무기 각도 직접 적기')
+        await weaponTurn.focus()
+        await expect(turned).not.toHaveText('45°')
+        await typeOn(page, weaponTurn, 45)
+        await expect(turned).toHaveText('45°')
         await options.getByRole('button', { name: '좌우 뒤집기', exact: true }).click()
-        await expect(negativeAngle).toHaveAttribute('aria-pressed', 'true')
+        await weaponTurn.focus()
+        await expect(turned).toHaveText('-45°')
         await page.getByRole('listitem', { name: '컷 1' }).click()
-        await expect(negativeAngle).toHaveAttribute('aria-pressed', 'false')
+        await weaponTurn.focus()
+        await expect(turned).not.toHaveText('-45°')
         await page.getByRole('listitem', { name: '컷 2' }).click()
-        await expect(negativeAngle).toHaveAttribute('aria-pressed', 'true')
+        await weaponTurn.focus()
+        await expect(turned).toHaveText('-45°')
         const libraries = await listMannequinLibrary(fixture.library)
         const editedMotion = libraries.find(item => item.kind === 'motion' && item.name === name)
         expect(editedMotion).toBeDefined()
@@ -813,7 +814,6 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
           const motion = (await openLibraryDoc(fixture.library, 'motion', editedMotion!.id)).document as MotionDoc
           return motion.cuts.map(cut => cut.weaponAngle ?? 0).slice(0, 2)
         }).toEqual([0, -45])
-        await negativeAngle.scrollIntoViewIfNeeded()
         await capture('05-weapon-angle')
       })
     })

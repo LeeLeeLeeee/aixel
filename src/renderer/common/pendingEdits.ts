@@ -2,6 +2,7 @@
 type Pending = { name: string; stored: boolean }
 const readers = new Set<() => Pending | null>()
 const busy = new Set<Promise<unknown>>()
+const typing = new Set<() => void>()
 let asking = false
 let closing = false
 
@@ -23,6 +24,7 @@ async function requestClose(): Promise<void> {
 }
 
 function beforeClose(event: BeforeUnloadEvent): void {
+  for (const save of typing) save()
   if (closing && !busy.size) return
   if (!asking && !busy.size && !pending().length) return
   event.preventDefault()
@@ -33,6 +35,13 @@ function beforeClose(event: BeforeUnloadEvent): void {
 export function watchPendingEdits(read: () => Pending | null): void {
   readers.add(read)
   window.addEventListener('beforeunload', beforeClose)
+}
+
+/** Saves what is still being typed when the window closes, before asking what is unsaved. */
+export function saveBeforeClose(save: () => void): () => void {
+  typing.add(save)
+  window.addEventListener('beforeunload', beforeClose)
+  return () => { typing.delete(save) }
 }
 
 export function untilSaved<T>(work: Promise<T>): Promise<T> {

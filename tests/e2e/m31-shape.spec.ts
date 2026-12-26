@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { actBodyPlan, openBodyPlan, startBodyPlan } from '../../src/core/bodyPlanLibrary'
 import { createLibrary, openLibrary } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
+import { typeOn } from './typeValue'
 
 // M31: 몸통이 캡슐인 고래 몸 틀에서, 사람이 몸 틀 편집기의 「모양」으로 몸통을 상자로 바꾸면 「폭」 조절이 나오고,
 // 폭을 넓히면 위에서 본 그림이 넓어진다. 캡슐로 돌리면 폭이 사라지고, 되돌리기는 한 걸음씩 간다. 미리보기 자리는 그대로다.
@@ -62,7 +63,7 @@ test('M31 부위 모양 바꾸기: 캡슐 몸통을 상자로, 폭을 넓히면 
       await page.getByRole('navigation', { name: '부위 나무' }).getByRole('button', { name: /^몸 앞/ }).click()
 
       const shape = page.getByLabel('몸 앞 모양', { exact: true })
-      const depth = page.getByLabel('폭', { exact: true })
+      const depth = button('폭 끌기')
       await expect(shape).toHaveValue('capsule')
       await expect(depth).toHaveCount(0)
       const preview = await page.locator('.bp-preview').boundingBox()
@@ -77,7 +78,7 @@ test('M31 부위 모양 바꾸기: 캡슐 몸통을 상자로, 폭을 넓히면 
       await shot('1-box')
 
       // 폭 넓게 twice: seen from above the body gets wider across (down the canvas) and no longer.
-      const widen = async (): Promise<void> => { await depth.fill('1.25'); await depth.press('Enter') }
+      const widen = async (): Promise<void> => { await typeOn(page, depth, 1.25) }
       await widen()
       await expect.poll(async () => (await extent(page)).tall).toBeGreaterThan(square.tall)
       const once = await extent(page)

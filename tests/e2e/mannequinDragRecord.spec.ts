@@ -22,6 +22,7 @@ import { previewFit, type MotionDoc } from '../../src/shared/mannequinMotion'
 import { cameraFrame } from '../../src/renderer/mannequin/mannequinView'
 import { DRAG_ORBIT, orbitForHandles } from './mannequinOrbit'
 import { toStageScreen } from './stageScreen'
+import { typeOn } from './typeValue'
 
 // M23 A pin: what dragging the 3D handles saves in the 모형 editor and the 모형 동작 editor, the selection and warnings,
 // and the 1x and zoomed pixel previews beside it, recorded before the refactor (mannequinDragRecord.json).
@@ -254,15 +255,12 @@ test('3D 손잡이 끌기가 저장하는 값, 안내 글, 픽셀 미리 보기'
       const guide = options.locator('.pm-guide')
       const guideInset = guide.locator('.mq-pixel-inset canvas')
       const guideMain = guide.locator(':scope > canvas')
-      const properties = page.locator('.pm-props')
       const motionReadOf = (id: string) => async (): Promise<Step> => {
         const doc = (await openLibraryDoc(lib, 'motion', id)).document as MotionDoc
         const selectedCut = await page.getByRole('listitem').and(page.locator('[aria-pressed="true"]')).getAttribute('aria-label')
         const mode = await page.locator('.sc-view-label').innerText()
-        const selectedRing = await properties.getByRole('button', { name: / 고리$/, pressed: true }).all()
-        const angle = (await selectedRing[0]?.getAttribute('aria-label'))?.replace(/ 고리$/, '')
-        const label = [selectedCut, mode, angle].filter(Boolean).join(' · ')
-        const ring = (await page.locator('.mq-ring-label').allInnerTexts()).map((degrees) => `${angle} ${degrees}`)
+        const label = [selectedCut, mode].filter(Boolean).join(' · ')
+        const ring = (await page.locator('.handle-tag').allInnerTexts()).map((words) => words.replace(/\s+/g, ' '))
         const problem = (await page.locator('.mq-problem').allInnerTexts()).join('')
         await expect(guideInset).toHaveAttribute('aria-label', '가이드 1배')
         await expect(guideMain).toHaveAttribute('aria-label', /^가이드 (?:[2-9]|[1-9][0-9]+)배$/)
@@ -271,6 +269,7 @@ test('3D 손잡이 끌기가 저장하는 값, 안내 글, 픽셀 미리 보기'
         return { keys: doc.keys, problem, label, ring, one, zoomed }
       }
       await button('몸 전체').click()
+      await button('끌 수 있는 곳').click()
       await more.click()
       const motionRead = motionReadOf(motionId)
       await step('motion-open', motionRead)
@@ -283,11 +282,32 @@ test('3D 손잡이 끌기가 저장하는 값, 안내 글, 픽셀 미리 보기'
       }
       const shownModel = () => shownModelOf(motionId)
       await part('왼 정강이')
-      ;({ fit, posed } = await shownModel())
-      await ringDrag(page, posed, angleFrame(fit, posed, fit.rest, 'leg_l_lo', 'bend'), 60, 10)
+      // W232: the ring is on the picture. Pulled near, then keyed to the angle the 3D ring's drag had saved, so the
+      // saved keys and the previews stay the ones recorded before.
+      const knee = button('왼 정강이 굽히기 끌기'), bend = button('왼 정강이 굽히기 직접 적기')
+      const angleNow = async (): Promise<number> => Number.parseInt(await bend.innerText(), 10)
+      const pull = async (dx: number, dy: number): Promise<void> => {
+        const box = (await knee.boundingBox())!
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+        await page.mouse.down()
+        await page.mouse.move(box.x + box.width / 2 + dx, box.y + box.height / 2 + dy, { steps: 8 })
+        await page.mouse.up()
+      }
+      const turnKnee = async (to: number): Promise<void> => {
+        const before = await angleNow()
+        await pull(6, 6)
+        await expect.poll(angleNow).not.toBe(before)
+        await expect(knee).not.toHaveAttribute('aria-disabled', 'true')
+        const from = await angleNow()
+        await knee.focus()
+        for (let n = 0; n < Math.abs(to - from); n++) {
+          await page.keyboard.press(to > from ? 'ArrowRight' : 'ArrowLeft')
+          await expect.poll(angleNow).toBe(from + Math.sign(to - from) * (n + 1))
+        }
+      }
+      await turnKnee(16)
       await step('motion-ring', motionRead)
-      ;({ fit, posed } = await shownModel())
-      await ringDrag(page, posed, angleFrame(fit, posed, fit.rest, 'leg_l_lo', 'bend'), 400, 12)
+      await typeOn(page, knee, -20)
       await step('motion-ring-end', motionRead)
       await part('왼 위팔')
       await button('자세 옮기기').click()
@@ -313,8 +333,7 @@ test('3D 손잡이 끌기가 저장하는 값, 안내 글, 픽셀 미리 보기'
         await more.click()
         await step(`${prefix}-open`, motionReadOf(id))
         await part('왼 정강이')
-        ;({ fit, posed } = await shownModelOf(id))
-        await ringDrag(page, posed, angleFrame(fit, posed, fit.rest, 'leg_l_lo', 'bend'), 60, 10)
+        await turnKnee(44)
         await step(`${prefix}-ring`, motionReadOf(id))
         await part('몸 전체')
         await button('몸 전체 옮기기').click()

@@ -7,6 +7,7 @@ import { actLibraryDoc, openLibraryDoc, startMotion } from '../../src/core/manne
 import { decodePng } from '../../src/core/png'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
 import { writeTestSettings } from './taskFixture'
+import { typeValue } from './typeValue'
 
 test('동작 관리에서 세 시점의 전체 시트를 보고, 반전 방향을 저장하고 편집에서 돌아온다', async ({}, info) => {
   const temp = await mkdtemp(join(tmpdir(), 'aixel-motionboard-'))
@@ -103,7 +104,7 @@ test('동작 관리에서 세 시점의 전체 시트를 보고, 반전 방향�
       await expect(page.locator('.ed-title')).toHaveText('내 동작 · 편집기')
       await button('더 보기').click()
       await page.getByRole('listitem', { name: '컷 1' }).click()
-      await page.getByRole('group', { name: '시간 ms' }).getByRole('button', { name: '200', exact: true }).click()
+      await typeValue(page, '컷 1 시간', 200)
       await expect.poll(async () => ((await openLibraryDoc(lib, 'motion', id)).document as MotionDoc).cuts[0].ms).toBe(200)
       await button('동작 관리').click()
       await expect(direction).toHaveValue('side')

@@ -5,6 +5,7 @@ import { reverseTurn, turnMismatch } from '../../../shared/bodyTurn'
 import { lockFeet, screenDrag } from '../../../shared/footLock'
 import { clamp } from '../../scene/DragHandle'
 import { HandleTags, type HandleTag } from '../effects/HandleTags'
+import { curlTag } from '../../mannequin/curlTag'
 import { PoseRings, type PoseRing } from './PoseRings'
 import type { MotionSketchView } from '../../../shared/motionSketch'
 import { partDef, ROOT_MOVE, rootAngles, type MannequinPose } from '../../../shared/mannequin'
@@ -299,8 +300,10 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
     void setPose(next, reason)
   }
   const heightNow = +(shown['root.y'] ?? 0).toFixed(3)
+  const curlClear = joint && curlAt && canvas.current ? Math.hypot(curlAt.x - joint.x - .5, curlAt.y - joint.y - .5) * canvas.current.clientHeight / box.height : null
   const tags: HandleTag[] = playing ? [] : [
     ...rings.map(({ key, label, min, max, value }) => ({ key, label: `${who} ${label}`, numbers: [{ unit: '°', value, min, max, save: (next: number) => setAngle(key, next, min, max, `${label} 값`) }] })),
+    ...(selected && curlPart ? [curlTag(selected, preview ?? standing, (key, next, { min, max, label }) => setAngle(key, next, min, max, `${label} 값`))] : []),
     ...(selected && !selected.parent ? [{ key: 'height', label: '바닥에서 높이', numbers: [{ unit: '키', value: heightNow, min: ROOT_MOVE.y[0], max: ROOT_MOVE.y[1], step: 0.01,
       save: (next: number) => setAngle('root.y', next, ...ROOT_MOVE.y, '높이 값') }] }] : [])
   ]
@@ -463,7 +466,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
             drop()
           }} />)}
         {joint && !playing && <div className="mp-turn" style={place(joint)}>
-          <PoseRings rings={rings} name={who} disabled={busy} onCancel={drop}
+          <PoseRings key={part} rings={rings} clear={curlClear === null ? [] : [curlClear]} name={who} disabled={busy} onCancel={drop}
             onTurn={(key, value, commit) => turn(key, value, commit, `${rings.find(r => r.key === key)!.label} 끌기`)}
             height={selected?.parent ? undefined : { start: () => {
               const scale = box.height / canvas.current!.clientHeight / box.fit.scale
@@ -471,7 +474,8 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
               return (dy, commit, keyboard) => turn('root.y', +clamp((standing['root.y'] ?? 0) - (keyboard ? dy * .01 : dy * scale / rise), ...ROOT_MOVE.y).toFixed(3), commit, '높이 끌기')
             } }} />
         </div>}
-        {selected && curlPart && curlAt && !playing && <CurlHandle key={cut.id + part} def={selected} part={curlPart} world={model.world.get(part)!} pose={standing} locked={busy}
+        {selected && curlPart && curlAt && !playing && <CurlHandle key={cut.id + part} def={selected} part={curlPart} world={model.world.get(part)!} pose={standing} locked={busy} tagged
+          onDragging={on => hold(on ? 'curl' : null)}
           at={{ left: `${100 * (chip.flip ? 1 - curlAt.x / box.width : curlAt.x / box.width)}%`, top: `${100 * curlAt.y / box.height}%` }}
           planeDelta={(dx, dy) => {
             const scale = box.height / canvas.current!.clientHeight / box.fit.scale
