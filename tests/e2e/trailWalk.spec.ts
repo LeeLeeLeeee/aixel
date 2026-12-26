@@ -105,6 +105,8 @@ test('W222: 06 부위를 눌러 다리로 걷는 몸을 만들고, 그림 위에
     await expect(page.locator('.trail-foot[data-short]')).toHaveCount(0)
     await shot(page, '4-walk-far')
     await name('되돌리기').click()
+    await expect.poll(() => numbers(joint('foot-0'))).toEqual([movedLeft[0] + 1, movedLeft[1]])
+    await expect(name('되돌리기')).toBeEnabled()
 
     // A hip stays on the body, behind the one before it.
     const [hip, front] = [await numbers(joint('hip-2')), await numbers(joint('hip-0'))]
