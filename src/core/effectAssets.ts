@@ -114,7 +114,7 @@ export async function listEffectAssets(lib: Library): Promise<{ asset: AssetHand
   return out
 }
 
-async function effectSourceViewpoint(source: AssetHandle) {
+export async function effectSourceViewpoint(source: AssetHandle) {
   if (source.meta.viewpoint) return source.meta.viewpoint
   const request = await readKindRequest(source)
   if (request) return assetViewpoint({ view: request.defaults.view, camera: request.defaults.camera ?? request.profile?.camera })

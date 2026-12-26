@@ -15,13 +15,15 @@ export type LayersEffectData = Extract<SetEffectData, { kind: 'layers' }>
 const CAST_MS = 1000
 
 /** Pictures by data: URL, decoded once. Null until loaded: the layer draws nothing for those frames. */
-const decoded = new Map<string, Rgba | null>()
+const decoded = new Map<string, Rgba>()
+const loading = new Map<string, Promise<void>>()
 
-function pictureOf(url: string): Rgba | null {
-  if (decoded.has(url)) return decoded.get(url) ?? null
-  decoded.set(url, null)
+function loadPicture(url: string): Promise<void> {
+  const started = loading.get(url)
+  if (started) return started
   const image = new Image()
-  image.onload = () => {
+  image.src = url
+  const loaded = image.decode().then(() => {
     const canvas = document.createElement('canvas')
     canvas.width = image.naturalWidth
     canvas.height = image.naturalHeight
@@ -30,9 +32,19 @@ function pictureOf(url: string): Rgba | null {
     ctx.drawImage(image, 0, 0)
     const { width, height, data } = ctx.getImageData(0, 0, canvas.width, canvas.height)
     decoded.set(url, { width, height, data })
-  }
-  image.src = url
-  return null
+  }).catch(() => {})
+  loading.set(url, loaded)
+  return loaded
+}
+
+function pictureOf(url: string): Rgba | null {
+  void loadPicture(url)
+  return decoded.get(url) ?? null
+}
+
+/** W231: a stage that stands still draws once, so its pictures have to be there before. */
+export async function loadLayerPictures(data: SetEffectData): Promise<void> {
+  if (data.kind === 'layers') await Promise.all(Object.values(data.images).map(loadPicture))
 }
 
 /** Everything the layers can paint, on the canvas plane: the canvas, every box, every value layer's firing. */

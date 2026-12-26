@@ -189,7 +189,13 @@ interface WorkspaceStage {
   overlay?: (place: { x: number; y: number; scale: number; facing: 'left' | 'right' }) => React.ReactNode
 }
 
-export function EffectStage(props: EffectStageProps & { workspace?: WorkspaceStage; fixedAttachment?: boolean }): React.JSX.Element {
+/** W231 이펙트 얹어 보기: 무대와 재생만. 캐릭터, 시작 컷, 붙는 자리는 부르는 쪽이 정합니다. */
+interface OverlayStage {
+  /** 이펙트가 동작보다 길면 동작도 되풀이합니다. */
+  motionLoop: boolean
+}
+
+export function EffectStage(props: EffectStageProps & { workspace?: WorkspaceStage; fixedAttachment?: boolean; overlay?: OverlayStage }): React.JSX.Element {
   const background = useCanvasBackground()
   const { effect, preview, onPreview, characters, loadMotion, tilesets, tileSize, compare, caption, workspace } = props
   const distance = props.targetDistance ?? DISTANCE
@@ -285,7 +291,7 @@ export function EffectStage(props: EffectStageProps & { workspace?: WorkspaceSta
 
   const attackerHeight = onCharacters && motion ? motion.heightCells : MANNEQUIN.height
   const placed = placeScene(preview, attackerHeight, onCharacters && preview.target ? targetMotion?.heightCells ?? MANNEQUIN.height : null, distance)
-  const motionCut = motionDurations.length ? cutAt(motionDurations, shownMs, 'hold') : null
+  const motionCut = motionDurations.length ? cutAt(motionDurations, shownMs, props.overlay?.motionLoop ? 'loop' : 'hold') : null
   const effectT = props.workspace?.effectTime ?? effectTimeAt(timing, shownMs)
   const effectCut = effect?.kind === 'frames' && effectT !== null ? cutAt(effect.frames.map((f) => f.durationMs), effectT, effect.loop ? 'loop' : 'once') : null
 
@@ -510,6 +516,20 @@ export function EffectStage(props: EffectStageProps & { workspace?: WorkspaceSta
           min={0} max={100} step={1} onValue={(value) => set({ characterOpacity: (100 - Math.round(value)) / 100 })} />
         <div className="fxs-scene">{sceneFields}</div>
       </div> : null}
+    </div>
+  </section>
+
+  if (props.overlay) return <section className="effect-stage fxs-narrow" aria-label="미리 보기 무대">
+    <div className="fxs-middle">
+      {canvasBox}
+      {playControls}
+      <div className="fxs-row">
+        {viewRow}
+        <Pills label="바닥" values={['light', 'dark'] as const} value={floor.kind === 'light' ? 'light' : 'dark'} words={(v) => (v === 'light' ? '밝게' : '어둡게')}
+          onPick={(v) => set({ floor: { kind: v } })} />
+        <Pills label="보는 쪽" values={['right', 'left'] as const} value={preview.facing} words={(v) => (v === 'right' ? '오른쪽' : '왼쪽')}
+          onPick={(v) => set({ facing: v })} />
+      </div>
     </div>
   </section>
 

@@ -70,6 +70,7 @@ import { EFFECT_FRAMES_STAGE, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, type KindAss
 import type { LayeredDoc } from '../shared/layered/types'
 import { putTileMotionPattern, setTileMotion, setTilesetMotion, takeMaterialPattern, tileMotionPictureJob } from '../core/stages/tileMotion'
 import { setPropState } from '../core/stages/propStates'
+import { effectRoleLayers } from '../core/kinds/effectRoles'
 import { itemForProp, propFromItem } from '../core/kinds/propFromItem'
 import { readTilesetQuarterSides, setTilesetQuarterSides } from '../core/stages/tilesetQuarterSides'
 import type { TileMotion } from '../shared/tileKinds'
@@ -737,6 +738,8 @@ export function registerStageIpc(): void {
   ipcMain.handle(STAGE_IPC.itemForProp, (_event, target: AssetTarget) => reply(async () => ({ item: await itemForProp(target) })))
   handleErrorIpc(STAGE_IPC.propFromItem, '작업 저장', 'ipc-rejected', (_event, ...[target, choice]: Parameters<AixelStagesApi['propFromItem']>) =>
     reply(() => propFromItem(target, choice)))
+  handleErrorIpc(STAGE_IPC.effectRoleLayers, '작업 저장', 'ipc-rejected', (_event, ...[target, choice]: Parameters<AixelStagesApi['effectRoleLayers']>) =>
+    reply(() => effectRoleLayers(target, choice)))
   handleErrorIpc(STAGE_IPC.setPropState, '작업 저장', 'ipc-rejected', (_event, ...[target, state, picture, seenHash]: Parameters<AixelStagesApi['setPropState']>) =>
     reply(async () => {
       await setPropState(target, state, picture, seenHash)
