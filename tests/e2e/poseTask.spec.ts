@@ -19,7 +19,7 @@ import { rigLayer } from '../../src/core/stages/rigStages'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { openTaskMotion, toStageScreen, toTaskScreen } from './stageScreen'
-import { backToLibrary, button, expectHitHeight, lnFixture, onboarding } from './w74LnFixture'
+import { backToLibrary, button, expectHitHeight, lnFixture, onboarding, tolId } from './w74LnFixture'
 import { currentStage, expectNewMotion } from './w82Tabs'
 import { colorsOf } from '../fixtures/rigCharacter'
 import { requirePrereqs } from './prereqs'
@@ -577,7 +577,7 @@ test('R04 · 톨에서 옮기지 못한 가려진 칸을 보고 취소하거나 
   try {
     const options = { pythonPath }
     await f.settings({ ...options })
-    const assetId = '00723f12-9a8b-412b-bc1b-18983ca3c78c'
+    const assetId = await tolId(f.library)
     const target = { root: f.library.root, assetId, taskId: 'pose' } as const
     const asset = await openAsset(f.library, assetId)
     const parts = new StageStore<PixelDocument>(asset, PARTS)

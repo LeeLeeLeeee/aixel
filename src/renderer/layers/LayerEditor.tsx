@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { STYLE_LABEL } from '../../shared/effects/params'
 import { bakeCuts, drawLayerAt } from '../../shared/layered/sample'
 import type { LayeredDoc, LayeredStageView } from '../../shared/layered/types'
@@ -58,6 +58,8 @@ export interface LayerEditorProps {
   pickKey?: string
   /** W232, props: places, sizes, flow and times are dragged on the stage and the repeat bar. */
   direct?: boolean
+  /** `direct`: there is no draft to drag on. A save of the handles does not lock them: what is moved meanwhile is saved after it. */
+  locked?: boolean
   /** Buttons for the top row (템플릿으로 저장). */
   actions?: React.ReactNode
 }
@@ -67,7 +69,7 @@ export interface LayerEditorProps {
  * picked layer's values on the right, the repeat bar under them. 「이음새·판 비교」 swaps the middle and right for the
  * seam view and version compare. Sizes never depend on playing, picking or solo.
  */
-export function LayerEditor({ view, host, busy, why = null, onChange, renderRequest, onEditBase, onPaint, onResize, pickKey, direct = false, actions }: LayerEditorProps): React.JSX.Element {
+export function LayerEditor({ view, host, busy, why = null, onChange, renderRequest, onEditBase, onPaint, onResize, pickKey, direct = false, locked = false, actions }: LayerEditorProps): React.JSX.Element {
   const { doc } = view
   const sources = useLayerPictures(view.images, view.kind === 'prop' ? view.base : '', view.palette)
   const effect = view.kind === 'effect'
@@ -117,6 +119,9 @@ export function LayerEditor({ view, host, busy, why = null, onChange, renderRequ
   // M49: while a drag or held arrow key moves the picked layer, the stage and the side draw the moved place.
   const move = useLayerMove({ doc, layer: saved, solo, busy, edit })
   const draft = useDraft<LayeredDoc>(busy, onChange)
+  // While a change of the handles is saved they go on from it; during any other save (되돌리기, a picture) they wait.
+  const going = useSyncExternalStore(draft.subscribe, () => draft.read() !== null)
+  const still = locked || busy && !going
   const sizes = useDraft<LayerSize>(busy, ({ id, width, height }) => onResize?.(id, { mode: 'scale', width, height }))
   const size = useShown<LayerSize | null>(sizes as Draft<LayerSize | null>, null)
   const { inner, innerId, setInnerId } = useInnerValue(draft, doc, direct ? saved : undefined)
@@ -178,7 +183,7 @@ export function LayerEditor({ view, host, busy, why = null, onChange, renderRequ
               <span className="hint" data-testid="layer-solo-state">{previewSolo ? `혼자 보기: ${doc.layers.find((item) => item.id === solo)?.name ?? ''}` : `보이는 레이어 ${shown - Number(hidePreviewBase)}개`}</span>
             </div>
             <LayerStage side={preview} view={view} t={t} solo={previewSolo} floor={floor} maxHeight={direct ? 380 : 300} label="합친 미리 보기 무대" move={direct ? null : move}
-              handles={direct ? (place) => <PropHandles {...place} draft={draft} sizes={sizes} doc={move.shown} layerId={pickedId || null} disabled={busy} solo={previewSolo} inner={inner} onPick={pickOnStage} /> : undefined} />
+              handles={direct ? (place) => <PropHandles {...place} draft={draft} sizes={sizes} doc={move.shown} layerId={pickedId || null} disabled={still} solo={previewSolo} inner={inner} onPick={pickOnStage} /> : undefined} />
             {direct ? null : <p className="hint layer-move" data-testid="layer-move-state" title="화살표 1픽셀 · Shift와 화살표 8픽셀">{move.state}</p>}
             <div className={direct ? 'layer-controls' : undefined}>
             <div className="side-row">
@@ -215,7 +220,7 @@ export function LayerEditor({ view, host, busy, why = null, onChange, renderRequ
           onPickLayer={setPicked} onRestore={(version, next) => edit({ doc: next, reason: `${version}판으로 되돌리기` })} />}
       </div>
       <RepeatBar doc={doc} t={t} picked={pickedId} onPick={setPicked} onSeek={(at) => { setPlaying(false); setT(at) }} effect={effect ? { castMs } : null}
-        lane={direct ? (pxPerMs) => <PropLoop key={pickedId} draft={draft} doc={doc} layerId={pickedId} cut={-1} pxPerMs={pxPerMs} disabled={busy} onCut={seekCut} /> : undefined} />
+        lane={direct ? (pxPerMs) => <PropLoop key={pickedId} draft={draft} doc={doc} layerId={pickedId} cut={-1} pxPerMs={pxPerMs} disabled={still} onCut={seekCut} /> : undefined} />
       {requesting && renderRequest ? renderRequest(requesting, () => setRequesting(null)) : null}
     </div>
   )

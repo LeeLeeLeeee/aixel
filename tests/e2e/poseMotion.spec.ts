@@ -149,7 +149,7 @@ test('M10b 자세 모음과 동작: 저장, 불러오기, 뒤집기, 위치, 재
       // 자세에서 부위 위치 옮기기 (M15a: the 「옮기기」 handle, no number field): the left upper arm dragged far in this
       // pose only stops at its ±0.03 키 and says so; the row reads the saved value.
       const partButton = page.locator('.mq-part', { hasText: '왼 위팔' })
-      expect((await partButton.boundingBox())?.height).toBeGreaterThanOrEqual(36)
+      expect((await partButton.boundingBox())?.height).toBeGreaterThanOrEqual(32)
       await partButton.click()
       await expect(page.locator('.mp-turn .mp-knob')).toHaveCount(3)
       await expect(page.locator('.mq-read input')).toHaveCount(0)
@@ -232,7 +232,7 @@ test('M10b 자세 모음과 동작: 저장, 불러오기, 뒤집기, 위치, 재
       await expect(page.locator('.pm-cut').nth(1)).toContainText('키 컷')
       const motionId = (await readdir(join(lib.root, 'mannequin', 'motions')))[0]
       const motion = await draftOf<MotionDoc>(lib, 'motion', motionId)
-      expect(motion.cuts.map((c) => c.ms)).toEqual([120, 200, 120, 120, 90, 120])
+      expect(motion.cuts.map((c) => c.ms)).toEqual([100, 200, 80, 100, 150, 80])
 
       // 재생: two bodies (머리 0.20, 0.125); the playback steps through the cuts by their ms.
       for (const [label, name] of [['머리 큰 사람 · 모형 1판', 'big'], ['머리 작은 사람 · 모형 1판', 'small']] as const) {
@@ -248,8 +248,8 @@ test('M10b 자세 모음과 동작: 저장, 불러오기, 뒤집기, 위치, 재
           const m = /컷 (\d)\/6 · (\d+)ms/.exec(text)
           if (m) seen.add(`${m[1]}:${m[2]}`)
           return [...seen].sort()
-        }, { intervals: [10], timeout: 8000 }).toEqual(['1:120', '2:200', '3:120', '4:120', '5:90', '6:120'])
-        // Two loops timed from the screen: each cut's text change, from one 「컷 1/6」 to the next (770ms a loop).
+        }, { intervals: [10], timeout: 8000 }).toEqual(['1:100', '2:200', '3:80', '4:100', '5:150', '6:80'])
+        // Two loops timed from the screen: each cut's text change, from one 「컷 1/6」 to the next (710ms a loop).
         // Run in the page (this file has no DOM types): every change of the play state text, with its time.
         const marks = await page.evaluate(`(async () => {
           const state = document.querySelector('.pm-play-state')
@@ -268,7 +268,7 @@ test('M10b 자세 모음과 동작: 저장, 불러오기, 뒤집기, 위치, 재
         const cutsShown = marks.slice(1).map((m, i) => ({ cut: /컷 (\d)\/6/.exec(marks[i].text)?.[1], ms: Math.round(m.t - marks[i].t) }))
         if (shots) await writeFile(join(shots, `play-timing-${name}.json`), `${JSON.stringify({ loops, cutsShown }, null, 2)}\n`)
         expect(loops.length).toBeGreaterThanOrEqual(2)
-        for (const loop of loops) expect(Math.abs(loop - 770)).toBeLessThan(50)
+        for (const loop of loops) expect(Math.abs(loop - 710)).toBeLessThan(50)
         await button('멈춤').click()
         await expect(page.locator('.pm-play-state')).toContainText('멈춤')
       }
@@ -294,7 +294,7 @@ test('M10b 자세 모음과 동작: 저장, 불러오기, 뒤집기, 위치, 재
         await expect(page.locator('.pm-saved')).toContainText('저장함 · ')
         const json = JSON.parse(await readFile(join(out, 'sheets-1', `걷기-${dir}.json`), 'utf8')) as SheetJson
         const png = decodePng(await readFile(join(out, 'sheets-1', `걷기-${dir}.png`)))
-        expect(json.cuts.map((c) => c.ms)).toEqual([120, 200, 120, 120, 90, 120])
+        expect(json.cuts.map((c) => c.ms)).toEqual([100, 200, 80, 100, 150, 80])
         expect(json.cuts.map((c) => c.id)).toEqual(motion.cuts.map((c) => c.id))
         expect([png.width, png.height]).toEqual([json.frameWidth * 6, json.frameHeight])
         const one = decodePng(await readFile(join(out, 'sheets-1', `걷기-${dir}`, '6.png')))

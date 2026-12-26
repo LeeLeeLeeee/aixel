@@ -54,7 +54,7 @@ async function directionsOf(prepared: PreparedStageRun, model: MannequinFit | nu
 }
 
 /** The 시안 the pinned picture was made from. */
-async function usedDesign(asset: AssetHandle, input: InputRef): Promise<Buffer | null> {
+export async function usedDesign(asset: AssetHandle, input: InputRef): Promise<Buffer | null> {
   for (let at: InputRef | undefined = input; at; ) {
     const version: Awaited<ReturnType<typeof readPinned>> = await readPinned(asset, at)
     if (at.stageId === DESIGN) {

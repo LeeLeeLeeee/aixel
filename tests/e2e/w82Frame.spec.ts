@@ -56,7 +56,8 @@ async function frameFaults(page: Page): Promise<string[]> {
           && getComputedStyle(el).overflowX !== 'visible' && !el.matches('.ws-rows-head, .ws-rows-name')) faults.push(`잘림 ${name(el)} ${el.scrollWidth}>${el.clientWidth}`)
         if (el.matches('button, select') && !el.closest('.ws-rows-cells')) {
           if (box.right > 1280.5 || box.bottom > 720.5 || box.left < -0.5 || box.top < -0.5) faults.push(`창 밖 ${name(el)}`)
-          if (box.height < 35.5) faults.push(`36 미만 ${name(el)} ${box.height}`)
+          // The timeline's own controls are 32, so that the usual rows fit without scrolling.
+          if (box.height < (el.closest('.ws-timeline') ? 31.5 : 35.5)) faults.push(`36 미만 ${name(el)} ${box.height}`)
         }
       }
     }
@@ -254,7 +255,7 @@ test('W82 I1: 공통 틀 · 단계 탭 · 아이콘 도구 · 시간표 · 1280�
       expect((await box('.ws-timeline')).height).toBe(180)
       expect((await box('.ws-canvas')).height).toBe(412)
       expect((await box('.ws-rows-head')).height).toBe(40)
-      expect((await box('.ws-row')).height).toBe(46)
+      expect((await box('.ws-row')).height).toBe(34)
       expect((await box('.ws-rows-name')).width).toBe(264)
       const head = page.locator('.ws-rows-head')
       for (const name of ['재생', '이전 컷', '다음 컷', '반복']) await expect(head.getByRole('button', { name, exact: true }).locator('svg')).toHaveCount(1)

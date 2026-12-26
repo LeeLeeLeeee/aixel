@@ -115,8 +115,6 @@
 .bk-field .ws-input { width: 140px; min-width: 0; flex: none; }
 .bk-pop-foot { display: flex; gap: 6px; justify-content: flex-end; }
 
-.bk-list-below { height: auto; min-width: 0; }
-.bk-list-below .bk-rows { flex-flow: row wrap; gap: 4px; }
 .bk-methods { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .bk-model-preview { top: auto; bottom: 8px; max-height: calc(100% - 16px); }
 .bk-model-preview > button { flex: none; }

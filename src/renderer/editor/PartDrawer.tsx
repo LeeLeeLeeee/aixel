@@ -16,13 +16,15 @@ interface Placing {
 }
 
 /** 「부품 서랍」: the kept parts, and where a copy of the picked one goes. Nothing is saved until 「넣기」. */
-export function usePartDrawer({ target, view, ground, checked, act, setNote }: {
+export function usePartDrawer({ target, view, ground, checked, act, setNote, replaces }: {
   target: EditorTarget
   view: EditorView | null
   ground: number | null
   checked: readonly string[]
   act: (action: EditorAction) => void
   setNote: (note: { text: string; refused: boolean }) => void
+  /** The layer the part takes the place of; null adds it on top. */
+  replaces?: { id: string; name: string } | null
 }) {
   const [parts, setParts] = useState<Part[] | null>(null)
   const [placing, setPlacing] = useState<Placing | null>(null)
@@ -69,8 +71,8 @@ export function usePartDrawer({ target, view, ground, checked, act, setNote }: {
 
   const insert = (): void => {
     if (!placing || why) return
-    act({ type: 'insertPart', partId: placing.part.id, x: placing.x, y: placing.y, cuts, colors: placing.colors ?? 'match' })
-    setNote({ text: `「${placing.part.name}」 ${cuts.length}컷에 넣음`, refused: false })
+    act({ type: 'insertPart', partId: placing.part.id, x: placing.x, y: placing.y, cuts, colors: placing.colors ?? 'match', ...(replaces && { replaces: replaces.id }) })
+    setNote({ text: replaces ? `「${replaces.name}」 자리에 「${placing.part.name}」 끼움` : `「${placing.part.name}」 ${cuts.length}컷에 넣음`, refused: false })
     close()
   }
   const change = (next: Partial<Placing>): void => setPlacing((now) => now && { ...now, ...next })
@@ -93,7 +95,7 @@ export function usePartDrawer({ target, view, ground, checked, act, setNote }: {
       if (kind === 'up') grab.current = null
     },
     panel: parts === null || !view ? null : <section className="ed-parts" role="region" aria-label="부품 서랍">
-      <header><strong>{placing ? `「${placing.part.name}」 넣기` : '부품 서랍'}</strong>
+      <header><strong>{placing ? `「${placing.part.name}」 ${replaces ? '끼우기' : '넣기'}` : replaces ? `「${replaces.name}」 대신 끼울 부품` : '부품 서랍'}</strong>
         <button type="button" className="ws-btn ws-btn-quiet" onClick={close}>닫기</button></header>
       {!placing ? parts.length ? <ul>{parts.map((part) => <li key={part.id}>
         <button type="button" onClick={() => pick(part)}>
@@ -123,7 +125,7 @@ export function usePartDrawer({ target, view, ground, checked, act, setNote }: {
         </div> : null}
         {out ? <p role="alert">부품이 캔버스 밖으로 나가 있음</p> : null}
         <div className="ed-parts-row">
-          <button type="button" className="ws-btn ws-btn-primary" disabled={!!why} title={why ?? undefined} onClick={insert}>{cuts.length > 1 ? `${cuts.length}컷에 넣기` : '넣기'}</button>
+          <button type="button" className="ws-btn ws-btn-primary" disabled={!!why} title={why ?? undefined} onClick={insert}>{replaces ? '바꿔 끼우기' : cuts.length > 1 ? `${cuts.length}컷에 넣기` : '넣기'}</button>
           <button type="button" className="ws-btn ws-btn-quiet" onClick={() => setPlacing(null)}>목록으로</button>
         </div>
       </>}

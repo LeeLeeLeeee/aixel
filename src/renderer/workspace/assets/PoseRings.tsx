@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useRef, type KeyboardEvent } from 'react'
 import { turnedBy, type ScreenTurn } from '../../../shared/mannequinHandles'
 import { clamp, DragHandle } from '../../scene/DragHandle'
 import './poseRings.css'
@@ -7,6 +7,7 @@ export interface PoseRing { key: string; label: string; min: number; max: number
   /** 이 방향에서 화면에서 도는 것으로 보이지 않으면 null. */
   turn: ScreenTurn | null }
 
+const STEPS: Partial<Record<string, number>> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: 1, ArrowDown: -1 }
 const GAP = 16
 /** 같은 부위의 다른 손잡이와 고리의 손잡이가 겹치지 않는 거리. */
 const APART = 22
@@ -30,12 +31,14 @@ const angleAt = ({ turn, value }: PoseRing, of: number): number => turn ? turn.a
  * 고른 관절을 둘러싼 각도 고리. 고리마다 각도 하나이고, 진한 호가 움직일 수 있는 범위입니다. 화면에서 도는 것으로 보이는 각도는
  * 손잡이가 팔다리 쪽에 있고 팔다리와 같은 쪽으로 돕니다. 나머지는 점선 고리와 네모 손잡이로 구별합니다.
  */
-export function PoseRings({ rings, name, disabled, onTurn, onCancel, clear = [], height }: {
+export function PoseRings({ rings, name, disabled, onTurn, onLater, onCancel, clear = [], height }: {
   rings: readonly PoseRing[]
   /** 고른 부위 이름. */
   name: string
   disabled: boolean
   onTurn: (key: string, value: number, commit: boolean) => void
+  /** 잠긴 동안 누른 화살표. 바닥에서 높이의 `key`는 `height`입니다. */
+  onLater: (key: string, steps: number) => void
   onCancel: () => void
   /** 같은 부위의 벤드와 끝 손잡이가 관절에서 떨어진 픽셀. */
   clear?: readonly number[]
@@ -47,6 +50,10 @@ export function PoseRings({ rings, name, disabled, onTurn, onCancel, clear = [],
   const snap = useRef(false)
   const radii = useRef<number[]>([])
   if (!grabbed.current || radii.current.length !== rings.length) radii.current = radiiOf(rings.length, clear)
+  const later = (key: string) => (event: KeyboardEvent): void => {
+    const steps = STEPS[event.key]
+    if (disabled && steps) onLater(key, steps)
+  }
   const edge = (radii.current.at(-1) ?? 28 - GAP) + GAP
   const letGo = (): void => { grabbed.current = false; onCancel() }
   return <>
@@ -66,6 +73,7 @@ export function PoseRings({ rings, name, disabled, onTurn, onCancel, clear = [],
       const at = pointAt(angleAt(ring, value), radii.current[index])
       return <DragHandle key={key} data-handle={key} className="mp-knob" data-dial={!turn || undefined} aria-label={`${name} ${label} 끌기`} title={`${name} ${label} ${min}–${max}°${turn ? '' : ' · 이 방향에서는 도는 모습이 안 보여 눈금으로 돌림'}`}
         aria-disabled={disabled || undefined} style={{ left: at.x, top: at.y }} cancel={letGo}
+        onKeyDownCapture={later(key)}
         onPointerMoveCapture={(event) => { snap.current = event.shiftKey }}
         start={() => {
           if (disabled) return null
@@ -89,6 +97,7 @@ export function PoseRings({ rings, name, disabled, onTurn, onCancel, clear = [],
     })}
     {height ? <DragHandle data-handle="height" className="mp-knob mp-height" aria-label="바닥에서 높이 끌기" title="바닥에서 높이"
       aria-disabled={disabled || undefined} style={{ left: 0, top: edge }} cancel={onCancel}
+      onKeyDownCapture={later('height')}
       start={() => {
         if (disabled) return null
         const update = height.start()

@@ -3,6 +3,7 @@ import { _electron as electron, type ElectronApplication, type Page } from '@pla
 import { chmod, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import type { AssetHandle } from '../../src/core/asset'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { prepareTaskFixture, writeTestSettings } from './taskFixture'
 import { onboarding } from './w74LnFixture'
@@ -13,6 +14,20 @@ const drawCuts = `if [ -f "$PWD/job.json" ]; then
   echo '{"type":"turn.completed"}'
   exit 0
 fi`
+
+/** 톨 as saved before a body kept its cut: 모형, 관절 and 부위 without the pose, cut and starting cut they came from. */
+export async function forgetCut(asset: AssetHandle): Promise<void> {
+  for (const id of ['mannequin', '05-joints', '06-parts']) {
+    const dir = join(asset.dir, 'stages', id)
+    const files = [join(dir, 'draft.json'), ...(await readdir(join(dir, 'versions'))).map((file) => join(dir, 'versions', file))]
+    for (const file of files) {
+      const saved = JSON.parse(await readFile(file, 'utf8'))
+      if (saved.origin) delete saved.origin.pose
+      for (const key of ['partCut', 'baseline', 'guideRule', 'appliedGuideHash', 'confirmNote']) delete saved[key]
+      await writeFile(file, JSON.stringify(saved))
+    }
+  }
+}
 
 export async function tallCopy(name: string, { keepMotions = false } = {}) {
   registerBuiltinMethods()

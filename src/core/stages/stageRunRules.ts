@@ -1,3 +1,4 @@
+import { LAYERS_STAGE } from '../../shared/characterLayers'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { DIRECTIONS_STAGE, partsStageDirection, RIG_STAGES } from '../../shared/rig'
 import { PIXEL_CHARACTER_BASE } from '../../shared/stages'
@@ -24,6 +25,8 @@ export type StageRunFamily =
   | 'rig'
   /** 07 방향: with no draft the run starts from the newest input. */
   | 'directions'
+  /** 05 레이어: always the newest 손질 taken apart anew. */
+  | 'layers'
   /** 05 아이템: only the grip point changes. */
   | 'grip'
   /** 06 자세: draws the poses, then marks their points. */
@@ -36,7 +39,7 @@ export type StageRunFamily =
 
 const FAMILIES: Record<string, StageRunFamily> = {
   [DESIGN]: 'design', [PIXEL]: 'convert', [CLEAN]: 'convert', [TOUCH]: 'touch', [MANNEQUIN_STAGE]: 'mannequin',
-  [JOINTS]: 'rig', [PARTS]: 'rig', [DIRECTIONS_STAGE]: 'directions', '05-item': 'grip', '06-poses': 'poses', '04-frames': 'frames', '06-states': 'states'
+  [JOINTS]: 'rig', [PARTS]: 'rig', [DIRECTIONS_STAGE]: 'directions', [LAYERS_STAGE]: 'layers', '05-item': 'grip', '06-poses': 'poses', '04-frames': 'frames', '06-states': 'states'
 }
 
 export function stageRunFamily(stageId: string): StageRunFamily {

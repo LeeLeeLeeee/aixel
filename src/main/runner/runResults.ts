@@ -37,6 +37,7 @@ import { runRecordPath, type RunRecord } from '../../core/stages/planRecord'
 import { readPoseSheet } from '../../core/stages/plannedRuns'
 import { exists, readJson, writeJsonAtomic } from '../../core/fsx'
 import { hashJson, sha256 } from '../../core/hash'
+import { redrawnLayerChanges } from '../../core/stages/layerSplit'
 import { compareRigRedraw, takeRigRedraw } from '../../core/stages/rigRedraw'
 import { takeUnderlay } from '../../core/underlay'
 import { oneLine } from './activity'
@@ -687,6 +688,18 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
         stage, part, base, aiDraft.document, request, view.runId, reason, guard
       ), guard)
       return decide(l, 'accepted', saved ? '다시 그린 부위를 작업본에 넣었습니다' : '그대로 둘 칸만 있어 작업본을 유지했습니다')
+    }
+    if (view.task.kind === 'stage' && view.task.layerRedraw) {
+      if (request.destination === 'underlay') return refuse('다시 그린 레이어는 레이어 작업본에 받습니다', view)
+      const { asset, prepared, guard } = acceptance
+      const { layerId } = view.task.layerRedraw
+      const base = await readAiBase(asset, view.target.stageId, view.runId)
+      const stage = new StageStore<PixelDocument>(asset, view.target.stageId)
+      await bridge.withStageAcceptance(prepared, view.runId, () => stage.saveEdit({
+        baseHash: request.draftHash, author: `run:${view.runId}`, reason: `실행 ${view.number}의 다시 그린 레이어 받기`, guard,
+        async prepare({ document }) { return redrawnLayerChanges(document, base, aiDraft.document, layerId) }
+      }), guard)
+      return decide(l, 'accepted', '다시 그린 레이어를 작업본에 넣었습니다')
     }
     if (!l.record.fresh && isEffectFrameRun(view) && acceptance.asset.meta.kind === 'effect') {
       const draft = requestedEffectDraft(acceptance.prepared, request.draftHash)

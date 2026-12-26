@@ -113,8 +113,8 @@ describe('픽셀 캐릭터 단계', () => {
     // W112: the view it is made in (side without a game) is written down, so a game picked later does not change it.
     expect(defaults).toEqual({ ...NO_PROFILE_DEFAULTS, camera: 'side' })
     const { graph, stages } = await listStages(target(DESIGN))
-    expect(graph.stages.map(({ id }) => id)).toEqual([...PIXEL_CHARACTER_BASE])
-    expect(stages.map(({ state }) => state)).toEqual(['empty', 'empty', 'empty', 'empty'])
+    expect(graph.stages.map(({ id }) => id)).toEqual([...PIXEL_CHARACTER_BASE, '05-layers'])
+    expect(stages.map(({ state }) => state)).toEqual(['empty', 'empty', 'empty', 'empty', 'empty'])
     // No profile is a side view: no direction set now or later.
     expect([graph.directionSet, graph.directionSetsToAdd]).toEqual([null, []])
     expect(stages[0].confirmWhy).toBe('시안을 골라야 확정할 수 있습니다.')

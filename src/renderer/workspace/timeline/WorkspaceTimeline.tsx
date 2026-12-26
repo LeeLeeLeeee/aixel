@@ -20,7 +20,7 @@ interface Props {
   headAction?: React.ReactNode
   columnsEnd?: React.ReactNode
   /** 마지막 컷 바로 뒤, 컷과 함께 옆으로 밀립니다. */
-  edge?: React.ReactNode
+  edge?: React.ReactNode | ((columnWidth: number) => React.ReactNode)
   onSeek?: (ms: number) => void
   onCommand(command: TimelineCommand): void
   onNote?(text: string, refused: boolean): void
@@ -30,12 +30,19 @@ interface Props {
   naming?: { rowId: string; done(name: string | null): void; undo(): void } | null
 }
 
+/** The narrowest a cut gets: its name, box and time side by side. */
+const CUT_MIN = 104
+
 export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, head, headAction, columnsEnd, edge, onSeek, onCommand, onNote, rowMenu, naming }: Props): React.JSX.Element {
   const selected = useRef<HTMLDivElement>(null)
   const gesture = useTimelineGesture(onCommand)
   const { preview } = gesture
   const columns = axis.kind === 'columns' ? axis.columns : null
-  const columnWidth = axis.kind === 'columns' ? axis.columnWidth ?? 150 : 0
+  const track = useRef<HTMLDivElement>(null)
+  const [room, setRoom] = useState(Infinity)
+  const hasEdge = !!edge
+  // The cuts share the width there is; past CUT_MIN each they scroll.
+  const columnWidth = columns ? Math.max(CUT_MIN, Math.min(axis.kind === 'columns' && axis.columnWidth || 150, Math.floor(room / columns.length))) : 0
   const pxPerMs = axis.kind === 'time' ? axis.pxPerMs ?? 0.5 : 0
   const tickMs = axis.kind === 'time' ? axis.tickMs ?? 500 : 500
   const timeEnd = axis.kind === 'time' ? Math.max(axis.durationMs,
@@ -51,6 +58,16 @@ export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, 
   const canCheck = axis.kind === 'columns' && !!axis.canCheck
   const selectedIndex = columns?.findIndex(({ id }) => id === selection.cutId)
 
+  useLayoutEffect(() => {
+    const scroll = track.current?.closest<HTMLElement>('.ws-rows')
+    const name = scroll?.querySelector<HTMLElement>('.ws-rows-name')
+    if (!scroll || !name) return
+    const read = (): void => setRoom(scroll.clientWidth - name.offsetWidth - (hasEdge ? 36 : 12))
+    read()
+    const watch = new ResizeObserver(read)
+    watch.observe(scroll)
+    return () => watch.disconnect()
+  }, [hasEdge])
   useLayoutEffect(() => {
     const cut = selected.current
     const scroll = cut?.closest<HTMLElement>('.ws-rows')
@@ -118,7 +135,7 @@ export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, 
   return (
     <WorkspaceRows label="시간표" selectedId={selection.rowId}
       head={playback ? <PlaybackControls playback={playback} step={canStep ? step : null} stepNote={columns ? null : '40ms씩'} /> : head}
-      columns={<div className="wt-track wt-ruler" style={{ width: trackWidth }}>{ruler}{line}{edge}
+      columns={<div ref={track} className="wt-track wt-ruler" style={{ width: trackWidth }}>{ruler}{line}{typeof edge === 'function' ? edge(columnWidth) : edge}
         {!columns && onSeek ? <input className="wt-seek" type="range" aria-label="장면 시각" style={{ width: timeEnd * pxPerMs }} min={0} max={Math.max(0, timeEnd - 1)}
           value={Math.floor(Math.min(sceneMs, Math.max(0, timeEnd - 1)))} onChange={(event) => onSeek(event.currentTarget.valueAsNumber)} /> : null}
       </div>}

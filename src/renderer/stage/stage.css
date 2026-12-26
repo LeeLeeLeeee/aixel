@@ -129,6 +129,9 @@
 .stage-inspect .stage-main { border: 0; }
 .stage-inspect .pic-bar { height: auto; flex-wrap: wrap; }
 .stage-inspect-actions { display: grid; gap: 8px; width: min(100%, 760px); align-self: center; }
+/* Opened to ask again: the request stands beside the picture, so its button shows without scrolling. */
+.stage-asked .stage-main:has(> .stage-inspect-actions .redo-fold) { position: relative; padding-right: 432px; }
+.stage-asked .stage-main > .stage-inspect-actions:has(.redo-fold) { position: absolute; top: 14px; right: 24px; width: 384px; }
 .stage-main {
   flex: 1;
   min-width: 0;
@@ -1215,3 +1218,7 @@ h3.checks-fold-line > .hint { flex: 1; }
 }
 
 .stage-direction-quality { max-height: 45%; overflow: auto; flex-shrink: 0; }
+
+.redo-fold[open] { display: grid; gap: 6px; }
+.redo-fold > summary { cursor: pointer; }
+.redo-fold > summary > h3 { display: inline; }

@@ -9,7 +9,7 @@ import {
   type MannequinFit, type MannequinPose, type MannequinTemplate, type MannequinTemplateId
 } from './mannequin'
 import { BODY_TURNS, turnBetween, wrapTurn, type BodyTurn } from './bodyTurn'
-import { walkPoses } from './gaits'
+import { relaxedStance, walkPoses } from './gaits'
 import { partLowest, posedModel } from './mannequinModel'
 import type { TemplateSource } from './motionTemplates'
 
@@ -395,11 +395,11 @@ const key = (pose: MannequinPose, note?: string): MotionKey => ({ pose, ease: 's
  * M12b: the default walks are the 동작 틀's walks at their default values on the plan's default body (`gaits.ts`):
  * each standing foot stays on the floor and goes back by the travel, so the 보폭 is the 이동 값.
  */
-function defaultWalk(template: 'humanoid' | 'quadruped'): MannequinPose[] {
+function defaultWalk(template: 'humanoid' | 'quadruped', old = false): MannequinPose[] {
   const leg = bodyPlanFor({ template, templateVersion: DEFAULTS_VERSION }).body.find((b) => b.id === 'leg')!.value
   return template === 'humanoid'
-    ? walkPoses('humanoid', { leg, stride: 0.75, cuts: 6, bob: 0, swing: 22.5 }).poses
-    : walkPoses('quadruped', { leg, stride: 0.73, cuts: 4, bob: 0, swing: 0 }).poses
+    ? walkPoses('humanoid', { leg, stride: 0.75, cuts: 6, bob: 1 / 48, swing: 30, timed: true }).poses
+    : walkPoses('quadruped', { leg, stride: 0.73, cuts: 4, bob: 0, swing: 0, old }).poses
 }
 
 export interface DefaultMotion {
@@ -409,24 +409,25 @@ export interface DefaultMotion {
 }
 
 /** The default motions of a plan, ids unique across plans; none for a plan without (M11a 리뷰 2). */
-export function defaultMotions(template: MannequinTemplateId): DefaultMotion[] {
+export function defaultMotions(template: MannequinTemplateId, oldQuadrupedWalk = false, previousTiming = oldQuadrupedWalk): DefaultMotion[] {
   if (!DEFAULT_POSE_PLANS.includes(template)) return []
   const base = { kind: 'motion' as const, template, templateVersion: DEFAULTS_VERSION, travel: 0, hit: null }
   const label = bodyPlanFor(base).label
   if (template === 'humanoid') {
     const walk = defaultWalk('humanoid')
+    const rest = relaxedStance(bodyPlanFor(base).body.find((b) => b.id === 'leg')!.value)
     return [
       {
         id: 'humanoid-stand', name: `${label} 서 있기`, doc: {
           ...base, name: '서 있기', loop: true,
-          cuts: [cut('c1', '숨 들이쉼', 500), cut('c2', '숨 내쉼', 500)],
-          keys: { c1: key(HUMAN_POSES['서 있기'].pose, '자세: 서 있기'), c2: key({ ...HUMAN_POSES['서 있기'].pose, 'torso.bend': 3, 'head.nod': 3, 'arm_l_lo.bend': 5, 'arm_r_lo.bend': 5 }) }
+          cuts: [cut('c1', '숨 들이쉼', 420), cut('c2', '숨 내쉼', 580)],
+          keys: { c1: key(rest), c2: key({ ...rest, 'torso.bend': 6, 'head.nod': 3, 'arm_r_lo.bend': 25 }) }
         }
       },
       {
         id: 'humanoid-walk', name: `${label} 걷기 6컷`, doc: {
           ...base, name: '걷기', loop: true, travel: 0.12,
-          cuts: [cut('c1', '왼발 닿음', 120), cut('c2', '내려앉음', 90), cut('c3', '오른발 지나감', 120), cut('c4', '오른발 닿음', 120), cut('c5', '내려앉음', 90), cut('c6', '왼발 지나감', 120)],
+          cuts: [cut('c1', '왼발 닿음', 100), cut('c2', '내려앉음', 150), cut('c3', '오른발 지나감', 80), cut('c4', '오른발 닿음', 100), cut('c5', '내려앉음', 150), cut('c6', '왼발 지나감', 80)],
           keys: Object.fromEntries(walk.map((pose, i) => [`c${i + 1}`, key(pose)]))
         }
       },
@@ -435,32 +436,32 @@ export function defaultMotions(template: MannequinTemplateId): DefaultMotion[] {
         // and waves from the elbow twice; the upper arm stays forward so the hand is clear of the head. Standing still.
         id: 'humanoid-wave', name: `${label} 손 흔들어 인사`, doc: {
           ...base, name: '손 흔들어 인사', loop: false,
-          cuts: [cut('c1', '손 듦', 160), cut('c2', '바깥으로', 140), cut('c3', '안으로', 140), cut('c4', '바깥으로', 140), cut('c5', '안으로', 140), cut('c6', '손 내림', 180)],
+          cuts: [cut('c1', '손 듦', 130), cut('c2', '바깥으로', 170), cut('c3', '안으로', 110), cut('c4', '바깥으로', 170), cut('c5', '안으로', 110), cut('c6', '손 내림', 210)],
           keys: {
-            c1: key({ 'arm_r_up.raise': 50, 'arm_r_up.spread': 10, 'arm_r_lo.bend': 70 }),
-            c2: key({ ...WAVE, 'arm_r_lo.bend': 55, 'hand_r.bend': -20 }),
-            c3: key({ ...WAVE, 'arm_r_lo.bend': 110, 'hand_r.bend': 20 }),
-            c4: key({ ...WAVE, 'arm_r_lo.bend': 55, 'hand_r.bend': -20 }),
-            c5: key({ ...WAVE, 'arm_r_lo.bend': 110, 'hand_r.bend': 20 }),
-            c6: key({ 'arm_r_up.raise': 25, 'arm_r_up.spread': 10, 'arm_r_lo.bend': 30 })
+            c1: key({ ...rest, 'arm_r_up.raise': 50, 'arm_r_up.spread': 10, 'arm_r_lo.bend': 70 }),
+            c2: key({ ...rest, ...WAVE, 'arm_r_lo.bend': 55, 'hand_r.bend': -20 }),
+            c3: key({ ...rest, ...WAVE, 'arm_r_lo.bend': 110, 'hand_r.bend': 20 }),
+            c4: key({ ...rest, ...WAVE, 'arm_r_lo.bend': 55, 'hand_r.bend': -20 }),
+            c5: key({ ...rest, ...WAVE, 'arm_r_lo.bend': 110, 'hand_r.bend': 20 }),
+            c6: key({ ...rest, 'arm_r_up.raise': 25, 'arm_r_up.spread': 10, 'arm_r_lo.bend': 30 })
           }
         }
       }
     ]
   }
-  const walk = defaultWalk('quadruped')
+  const walk = defaultWalk('quadruped', oldQuadrupedWalk)
   return [
     {
       id: 'quadruped-stand', name: `${label} 서 있기`, doc: {
         ...base, name: '서 있기', loop: true,
-        cuts: [cut('c1', '숨 들이쉼', 500), cut('c2', '숨 내쉼', 500)],
+        cuts: [cut('c1', '숨 들이쉼', 420), cut('c2', '숨 내쉼', 580)],
         keys: { c1: key(QUAD_POSES['서 있기'].pose, '자세: 서 있기'), c2: key({ 'tail_1.raise': 20, 'tail_2.raise': 10, 'neck.nod': 3 }) }
       }
     },
     {
       id: 'quadruped-walk', name: `${label} 걷기 4컷`, doc: {
         ...base, name: '걷기', loop: true, travel: 0.1,
-        cuts: [cut('c1', '왼 뒷발 닿음', 150), cut('c2', '왼 앞발 닿음', 150), cut('c3', '오른 뒷발 닿음', 150), cut('c4', '오른 앞발 닿음', 150)],
+        cuts: [cut('c1', '왼 뒷발 닿음', previousTiming ? 150 : 180), cut('c2', '왼 앞발 닿음', previousTiming ? 150 : 120), cut('c3', '오른 뒷발 닿음', previousTiming ? 150 : 180), cut('c4', '오른 앞발 닿음', previousTiming ? 150 : 120)],
         keys: Object.fromEntries(walk.map((pose, i) => [`c${i + 1}`, key(pose)]))
       }
     }

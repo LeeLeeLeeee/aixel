@@ -54,6 +54,8 @@ export interface MannequinFit {
   rest: MannequinPose
   /** Drawing-only axes to reset for motion, supplied by the character's initial pose. */
   motionRest?: MannequinPose
+  /** Last row included in the head of the reference picture. */
+  chinRow?: number
   /** W107: this direction shows a new walk (legs in, sinking, shortened limbs). The library motion itself stays as made. */
   newWalk?: boolean
   sideWalk?: SideWalk
@@ -220,7 +222,7 @@ export const ROOT_MOVE = { x: [-2, 2], y: [0, 2], z: [-2, 2] } as const
 /** ± range of 관절 위치 보정 (키 단위). */
 export const JOINT_SHIFT = 0.15
 /** A value of the fit the editor may change, under `layers[i].mannequin`. */
-export type MannequinPath = ['rest', string] | ['body', string] | ['joints', string] | ['view'] | ['scale'] | ['ground']
+export type MannequinPath = ['rest', string] | ['body', string] | ['joints', string] | ['view'] | ['scale'] | ['ground'] | ['chinRow']
 
 export interface MannequinEdit {
   path: MannequinPath

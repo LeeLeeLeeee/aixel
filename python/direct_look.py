@@ -1,11 +1,12 @@
 """`look.sh <python> <run folder> direct_look`: runs the AI's draw.py and shows its cuts enlarged beside their poses (W166)."""
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from PIL import Image, ImageDraw  # noqa: E402
+from PIL import Image, ImageChops, ImageDraw  # noqa: E402
 
 import draw_code  # noqa: E402
 from head_size import Head  # noqa: E402
@@ -59,6 +60,31 @@ def moved(image, same):
     return f'  바뀐 칸 {len(cells)}개(몸의 {share * 100:.0f}%) · {cells[0][1]}~{cells[-1][1]}줄' + (f' · 고칠 것: {", ".join(wrong)}' if wrong else '')
 
 
+def layers_check(number, image):
+    layers = []
+    for path in Path('out/layers').glob(f'{number}-*.png'):
+        name = re.fullmatch(r'\d+-([0-9]+)-(.+)\.png', path.name)
+        if not name:
+            return f'레이어 파일 이름 확인: {path.name}'
+        layers.append((int(name[1]), path))
+    if not layers:
+        return '레이어 없음'
+    if len({order for order, _ in layers}) != len(layers):
+        return '레이어 순서 번호가 겹침'
+    combined = Image.new('RGBA', image.size)
+    for _, path in sorted(layers):
+        try:
+            with Image.open(path) as layer:
+                if layer.size != image.size:
+                    return f'레이어 크기 다름: {path.name} ({layer.width}×{layer.height})'
+                combined.alpha_composite(layer.convert('RGBA'))
+        except (OSError, ValueError) as error:
+            return f'레이어 읽기 실패: {path.name} ({error})'
+    diff = ImageChops.difference(combined, image)
+    count = sum(any(pixel) for pixel in diff.getdata())
+    return f'레이어 합성 다름: {count}칸' if count else f'레이어 합성 일치: {len(layers)}장'
+
+
 os.makedirs('view', exist_ok=True)
 same = Image.open('still.png').convert('RGBA') if job.get('still') and job['still']['picture'] else None
 row = [] if design else [base]
@@ -84,10 +110,12 @@ for cut in job['cuts']:
     over = [f'{side} {by}칸' for side, by in (('왼쪽', l - box[0]), ('위', t - box[1]), ('오른쪽', box[2] - 1 - r), ('아래', box[3] - 1 - b)) if by > 0]
     print(f'cut {n}: x {box[0]}~{box[2] - 1}, y {box[1]}~{box[3] - 1} · 영역 ' + (f'넘침({", ".join(over)})' if over else '안')
           + f' · 쓴 색 {len(used)}개' + (f' · 팔레트 밖 색 {len(off)}개' if off else ''))
-    found = head and head.find(image)
+    found = head and head.find(image, cut.get('turnedHead'))
     if found:
         print(f'  머리 크기 {found["scale"] * 100:.0f}% · 기울기 {found["tilt"]}도 · 머리끝 {found["top"]}줄' + (f'(목표 {cut["headTop"]}줄)' if cut['headTop'] is not None else '')
               + ('' if found['match'] >= .6 else ' · 가려져 정확하지 않음'))
+    if not design and not job.get('repeat'):
+        print(f'  {layers_check(n, image)}')
     if job.get('still'):
         print(moved(image, same))
     if job.get('repeat'):

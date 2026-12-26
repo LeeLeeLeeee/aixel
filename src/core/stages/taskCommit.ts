@@ -2,6 +2,7 @@ import { rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { assertCurrentRigConfiguration, configurationRoot, openAsset, type AssetHandle } from '../asset'
 import type { PixelDocument } from '../methods/pixel/document'
+import { layerListChanges } from '../methods/pixel/groupChanges'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { hashJson } from '../hash'
@@ -21,12 +22,16 @@ export interface TaskStageDraft {
   checksOff?: readonly string[]
   /** The parts version's cut rule (VersionFile.partCut). */
   partCut?: number
+  /** The stage's draft as it is now: it is edited to the version just saved, as one step a person can undo. */
+  step?: { draft: DraftFile<PixelDocument>; reason: string }
   align?: { draft: DraftFile<unknown>; origin: (refs: readonly InputRef[]) => DraftOrigin }
 }
 
 interface CommitFile { path: string; hash: string }
 interface DraftAlignment { stageId: string; createdAt: string; before: string; origin: DraftOrigin }
-interface Journal { schemaVersion: 1; files: CommitFile[]; end: string; alignments: DraftAlignment[] }
+/** A draft that becomes the version just confirmed for its stage, as one step a person can undo. `before`: the document it still has to be. */
+interface DraftStep { stageId: string; createdAt: string; before: string; version: number; reason: string }
+interface Journal { schemaVersion: 1; files: CommitFile[]; end: string; alignments: DraftAlignment[]; steps?: DraftStep[] }
 export interface CommitHooks {
   checkpoint?: (point: 'prepared' | 'verified' | 'journal' | 'published', file?: string) => Promise<void>
 }
@@ -55,7 +60,14 @@ async function readJournal(dir: string): Promise<Journal> {
         typeof before !== 'string' || !/^[a-f0-9]{64}$/.test(before)) throw new Error('확정 복구 입력 연결을 읽을 수 없습니다.')
     return { stageId, createdAt, before, origin: asRecord(origin, '확정 복구 입력 출처') as unknown as DraftOrigin }
   })
-  return { schemaVersion: 1, files, end: raw.end, alignments }
+  if (raw.steps !== undefined && !Array.isArray(raw.steps)) throw new Error('확정 복구 기록의 작업본을 읽을 수 없습니다.')
+  const steps = (raw.steps ?? []).map((value: unknown): DraftStep => {
+    const { stageId, createdAt, before, version, reason } = asRecord(value, '확정 복구 작업본')
+    if (typeof stageId !== 'string' || !stageIdPattern.test(stageId) || typeof createdAt !== 'string' || typeof before !== 'string' ||
+        typeof version !== 'number' || typeof reason !== 'string') throw new Error('확정 복구 작업본을 읽을 수 없습니다.')
+    return { stageId, createdAt, before, version, reason }
+  })
+  return { schemaVersion: 1, files, end: raw.end, alignments, ...(steps.length && { steps }) }
 }
 
 async function fileMatches(path: string, hash: string): Promise<boolean> {
@@ -72,6 +84,18 @@ async function finishCommit(asset: AssetHandle, journal: Journal): Promise<void>
     if (!await stage.hasDraft()) continue
     const draft = await stage.readDraft()
     if (draft.createdAt === createdAt && hashJson(draft.origin ?? null) === before) await stage.alignOriginInLock(draft, origin)
+  }
+  for (const { stageId, createdAt, before, version, reason } of journal.steps ?? []) {
+    const stage = new StageStore<PixelDocument>(asset, stageId)
+    if (!await stage.hasDraft()) continue
+    const draft = await stage.readDraft()
+    // Already moved by a finish that stopped after this, or changed since: left as it is.
+    if (draft.createdAt !== createdAt || documentHash(draft.document) !== before) continue
+    const { document } = await stage.readVersion(version)
+    await stage.saveEdit({ author: 'human', reason, baseHash: before, changes: [
+      ...layerListChanges(draft.document, document.layers, document.groups),
+      { type: 'value', path: ['palette'], before: [...draft.document.palette], after: [...document.palette] }
+    ] }, (work) => work())
   }
   const modelFile = journal.files.find(({ path }) => path.startsWith(`stages/${MANNEQUIN_STAGE}/`))
   if (modelFile) {
@@ -161,7 +185,10 @@ export function commitTaskVersions(asset: AssetHandle, build: () => Promise<read
     const alignments = entries.flatMap(({ stageId, align }) => align ? [{
       stageId, createdAt: align.draft.createdAt, before: hashJson(align.draft.origin ?? null), origin: align.origin(refs)
     }] : [])
-    const journal: Journal = { schemaVersion: 1, files: files.map(({ path, hash }) => ({ path, hash })), end: end.path, alignments }
+    const steps = entries.flatMap(({ stageId, step }): DraftStep[] => step ? [{
+      stageId, createdAt: step.draft.createdAt, before: documentHash(step.draft.document), version: refs.find((ref) => ref.stageId === stageId)!.version, reason: step.reason
+    }] : [])
+    const journal: Journal = { schemaVersion: 1, files: files.map(({ path, hash }) => ({ path, hash })), end: end.path, alignments, ...(steps.length && { steps }) }
     const attempted: CommitFile[] = []
     const published = new Set<string>()
     let journalWritten = false

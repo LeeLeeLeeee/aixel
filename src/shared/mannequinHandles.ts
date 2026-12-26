@@ -219,6 +219,7 @@ export function fitEdits(from: MannequinFit, to: MannequinFit): MannequinEdit[] 
   if (!same(from.view, to.view)) edits.push({ path: ['view'], before: from.view, after: to.view })
   if (from.scale !== to.scale) edits.push({ path: ['scale'], before: from.scale, after: to.scale })
   if (!same(from.ground, to.ground)) edits.push({ path: ['ground'], before: from.ground, after: to.ground })
+  if (!same(from.chinRow, to.chinRow)) edits.push({ path: ['chinRow'], before: from.chinRow ?? null, after: to.chinRow ?? null })
   return edits
 }
 
@@ -261,6 +262,7 @@ export function editWords(fit: MannequinFit, edits: MannequinEdit[]): string {
     if (group === 'joints') return `${key ? partDef(template, key)?.label ?? key : ROOT_LABEL} 관절 위치`
     if (group === 'view') return '보는 방향'
     if (group === 'scale') return `배율 ${typeof edit.after === 'number' ? numberText(edit.after) : ''}`
+    if (group === 'chinRow') return `턱 선 ${edit.after}줄`
     return '바닥 기준점'
   }
   if (!edits.length) return ''

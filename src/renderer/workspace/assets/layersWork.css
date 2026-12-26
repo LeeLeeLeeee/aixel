@@ -1,0 +1,15 @@
+.lw { display: grid; grid-template-columns: minmax(0, 1fr) auto; flex: 1; min-height: 0; }
+.lw-picture { display: grid; place-items: center; min-width: 0; min-height: 0; overflow: hidden; }
+.lw-art { position: relative; line-height: 0; }
+.lw-art img { image-rendering: pixelated; }
+.lw-art svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.lw-art path { fill: #ff2d55; stroke: #fff; stroke-width: .15; }
+.lw-side { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; width: 280px; padding: 16px; overflow: auto; border-left: 1px solid #262626; line-height: 1.6; word-break: keep-all; }
+.lw-side p { margin: 0; }
+.lw-side textarea { width: 100%; height: auto; padding: 8px; resize: vertical; }
+.lw-side .run-choice { display: grid; grid-template-columns: 1fr; gap: 8px; width: 100%; }
+.lw-side .run-pick { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: center; }
+.lw-failure { display: grid; gap: 4px; width: 100%; padding: 10px; border: 1px solid #ff2d55; border-radius: 8px; }
+.lw-redraw { display: grid; gap: 6px; }
+.lw-redraw .ws-input { width: 218px; }
+.pp-actions > .ws-btn[aria-pressed='true'] { background: #404040; }

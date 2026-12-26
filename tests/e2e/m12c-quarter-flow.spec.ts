@@ -16,7 +16,7 @@ import { pixelDocument } from '../../src/core/stages/pictures'
 import { versionRef } from '../../src/core/stages/state'
 import { MANNEQUIN_STAGE, numberText, type MannequinFit } from '../../src/shared/mannequin'
 import { toStageScreen, toTaskScreen, waitForTaskScreen } from './stageScreen'
-import { prepareTaskFixture, writeTestSettings } from './taskFixture'
+import { prepareTaskFixture, writeTestSettings, tolId } from './taskFixture'
 
 /** A figure standing on x 26..37 holding a book out to its right: the feet are under x 32, the painted box's middle is 39. */
 async function bookHolder(lib: Library, name = '책 든 사람'): Promise<string> {
@@ -348,7 +348,7 @@ test('W74 E04a · 옛 모형을 편집기와 단계 화면에서 각각 단독 �
 
 async function poseModelForTol(lib: Library, onboarding: boolean) {
   const asset = onboarding
-    ? await openAsset(lib, '00723f12-9a8b-412b-bc1b-18983ca3c78c')
+    ? await openAsset(lib, await tolId(lib))
     : (await createCharacter(lib.root, {
       name: '톨', request: '사람', gameId: null, partRig: 'biped', mannequin: true
     })).asset

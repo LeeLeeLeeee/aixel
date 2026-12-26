@@ -305,7 +305,7 @@ export type EditorAction =
   | { type: 'setGroupLocked'; groupId: string; locked: boolean }
   | { type: 'moveGroup'; groupId: string; delta: 1 | -1 }
   /** Copies a part of the drawer in front, its top-left cell at `x`, `y`; `picture` counts from 0. */
-  | { type: 'insertPart'; partId: string; x: number; y: number; cuts: { frameId: string; picture: number }[]; colors: 'add' | 'match' }
+  | { type: 'insertPart'; partId: string; x: number; y: number; cuts: { frameId: string; picture: number }[]; colors: 'add' | 'match'; /** 바꿔 끼우기: the part takes this layer's place. */ replaces?: string }
   /** One edit on these layers in these cuts: all of it or none, undone in one step. */
   | { type: 'editCuts'; layerIds: string[]; frameIds: string[]; edit: CutEdit; area?: Area }
   /** W70b 붙는 점 하나로: `both` moves a joined point (anchor and pivot on one cell); `join` puts the pivot back on the

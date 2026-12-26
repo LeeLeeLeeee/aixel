@@ -1,6 +1,6 @@
 import { bodyPlanFor, type BodyPlanRef } from './bodyPlan'
 import { motionForBody, motionMatch } from './bodyMotion'
-import type { ChainSpec, MannequinPose } from './mannequin'
+import { poseKeys, type ChainSpec, type MannequinPose } from './mannequin'
 import { defaultMotions, DEFAULT_POSE_PLANS, flipPose, previewFit, type DefaultMotion, type MotionDoc } from './mannequinMotion'
 import type { BodyPlanItem } from './mannequinLibrary'
 import { gaitCuts } from './gaits'
@@ -13,12 +13,13 @@ const beats = (durations: number[]) => durations.map((ms, index) => ({ id: `c${i
 
 export function bodyMotionDefaults(items: readonly BodyPlanItem[]): DefaultMotion[] {
   return [
-    ...DEFAULT_POSE_PLANS.flatMap(defaultMotions),
+    ...DEFAULT_POSE_PLANS.flatMap(id => defaultMotions(id)),
     ...items.flatMap((item) => item.version === null ? [] : bodyDefaultsFor({ template: item.id, templateVersion: item.version }))
   ]
 }
 
-export function bodyDefaultsFor({ template, templateVersion }: BodyPlanRef, { legacyCrawl = false } = {}): DefaultMotion[] {
+export function bodyDefaultsFor({ template, templateVersion }: BodyPlanRef, { legacyCrawl = false, previous = false, previousTiming = false } = {}): DefaultMotion[] {
+  const oldTiming = previous || previousTiming
   const ref = { template, templateVersion }
   const body = bodyPlanFor(ref)
   const chains = body.chainKinds ?? []
@@ -30,17 +31,44 @@ export function bodyDefaultsFor({ template, templateVersion }: BodyPlanRef, { le
     }
   })
   const mirror = (poses: MannequinPose[]) => [...poses, ...poses.map((pose) => flipPose(ref, pose))]
+  const available = new Set(poseKeys(body).map(({ key }) => key))
+  const supported = (pose: MannequinPose) => Object.fromEntries(Object.entries(pose).filter(([key]) => available.has(key)))
   const wings = chains.filter((chain): chain is Extract<ChainSpec, { kind: 'wing' }> => chain.kind === 'wing' && chain.parts.length >= 2)
   if (wings.length) {
     const flap = (amount: number, fold: number): MannequinPose => Object.fromEntries(wings.flatMap(({ parts }) => [
       [`${parts[0]}.flap`, amount], [`${parts[0]}.sweep`, -10 - fold * 30], [`${parts[1]}.bend`, 10 + fold * 30]
     ]))
-    const options = [add('flap', '날갯짓', [130, 85, 95, 115], [flap(65, 0), flap(0, 0), flap(-25, 0.2), flap(20, 0)], {
+    const legs = ['fl_l', 'fl_r', 'hl_l', 'hl_r']
+    const fourLegs = legs.every((name) => body.chains[name])
+    const beat = fourLegs && !previous
+      ? [flap(75, 0), flap(15, 0), flap(-78, 0), flap(-15, 1)]
+      : [flap(65, 0), flap(0, 0), flap(-25, 0.2), flap(20, 0)]
+    if (!previous) {
+      beat[2]['root.y'] = 0.06
+      beat[3]['root.y'] = 0.09
+    }
+    // The legs trail throughout the stroke. The neck and tail follow the shoulders a beat later.
+    if (fourLegs && !previous) beat.forEach((wing, i) => {
+      const lag = [0, -1, 0, 1][i]
+      const curl = [1, 0, -1, 0][i]
+      const pose: MannequinPose = {
+        'neck_1.bend': 20 + 18 * lag, 'neck_2.bend': 8 * curl, 'head.nod': -15 - 12 * lag,
+        'tail_1.bend': -12 - 18 * lag, 'tail_2.bend': -8 * curl, 'tail_4.bend': 16 * lag
+      }
+      for (const side of ['l', 'r']) {
+        const offset = side === 'l' ? 0 : 15
+        Object.assign(pose, {
+          [`fl_${side}_up.raise`]: -55 + offset + 5 * lag, [`fl_${side}_lo.bend`]: 15, [`fl_${side}_foot.bend`]: 55,
+          [`hl_${side}_thigh.raise`]: -32 + offset + 10 * lag, [`hl_${side}_shin.bend`]: 58, [`hl_${side}_foot.bend`]: 14
+        })
+      }
+      Object.assign(wing, supported(pose))
+    })
+    const options = [add('flap', '날갯짓', [130, 85, 95, 115], beat, {
       ground: 'none', requires: wings.map(({ name }) => name)
     })]
-    const walk = defaultMotions('quadruped').find(({ id }) => id === 'quadruped-walk')!
-    const legs = ['fl_l', 'fl_r', 'hl_l', 'hl_r']
-    if (legs.every((name) => body.chains[name])) {
+    const walk = defaultMotions('quadruped', previous, oldTiming).find(({ id }) => id === 'quadruped-walk')!
+    if (fourLegs) {
       const fit = { ...previewFit(ref, { azimuth: 270, elevation: 0 }), rest: flap(65, 1) }
       const match = motionMatch(walk.doc, fit)
       if (!match.problem) {
@@ -75,7 +103,7 @@ export function bodyDefaultsFor({ template, templateVersion }: BodyPlanRef, { le
     const lean = (deg: number) => gaitCuts(fit, gait, Array.from({ length: 4 }, () => ({ 'torso.bend': deg, 'arm_l_up.raise': deg, 'arm_r_up.raise': deg })))
     const gap = (cuts: ReturnType<typeof lean>) => Math.max(...cuts.map((c) => c.gap))
     const steps = LEANS.map(lean).reduce((best, cuts) => (gap(cuts) < gap(best) - 0.005 ? cuts : best))
-    return [add('knuckle', '주먹 짚고 걷기', [155, 125, 155, 125], steps.map((c) => c.pose), {
+    return [add('knuckle', '주먹 짚고 걷기', oldTiming ? [155, 125, 155, 125] : [110, 170, 110, 170], steps.map((c) => c.pose), {
       ground: 'floor', travel, requires: ['arm_l', 'arm_r', 'leg_l', 'leg_r']
     })]
   }
@@ -85,8 +113,21 @@ export function bodyDefaultsFor({ template, templateVersion }: BodyPlanRef, { le
     const flat = tail?.build?.shapes.find((shape) => shape.kind === 'flat')
     const verticalTail = flat?.points.every((point) => point.x === 0)
     const axis = verticalTail ? 'side' : 'bend'
-    const options = [add('swim', '헤엄', [105, 85, 100, 110, 95, 105], [{ 'root.y': 0.05 }], {
-      ground: 'none', waves: [{ chain: swimming.name, axis, amplitude: 15, cycles: 1, grow: 0.45 }]
+    // In profile the crest passes from snout to tail, one joint per cut. Each bend is relative to its parent.
+    const swim = previous ? [{ 'root.y': 0.05 }] : [0, 1, 1, 0, -1, -1].map((rise, i) => {
+      const pose: MannequinPose = { 'root.y': 0.05 + 0.08 * rise }
+      const bend = verticalTail ? 1 : 0.65
+      Object.assign(pose, supported({
+        'body_1.bend': bend * [-9, -8, 1, 9, 8, -1][i], 'body_2.bend': bend * [2, -9, -12, -2, 9, 12][i],
+        'body_3.bend': bend * [29, 5, -25, -29, -5, 25][i], 'tail_fin.bend': [10, 25, 15, -10, -25, -15][i]
+      }))
+      if (body.chains.flip_l && body.chains.flip_r) Object.assign(pose, supported({
+        'flip_l_up.raise': 35 * rise, 'flip_r_up.raise': -35 * rise
+      }))
+      return pose
+    })
+    const options = [add('swim', '헤엄', oldTiming ? [105, 85, 100, 110, 95, 105] : [80, 95, 125, 80, 95, 125], swim, {
+      ground: 'none', waves: [{ chain: swimming.name, axis, amplitude: previous ? 15 : verticalTail ? 30 : 3, cycles: 1, grow: 0.45 }]
     })]
     if (body.chains.flip_l && body.chains.flip_r) {
       const bellySlides = ['body_1', 'body_2', 'body_3'].some((id) => body.contactWays?.[id] === 'slide')
@@ -128,12 +169,15 @@ export function bodyDefaultsFor({ template, templateVersion }: BodyPlanRef, { le
       duty: 0.6, cycle: travel * 4, reach: 0.375, lift: 0.08, toe: 0, crouch: 0
     }
     const cuts = gaitCuts(fit, gait, Array.from({ length: 4 }, () => ({})))
-    return [add('walk', '걷기', [140, 140, 140, 140], cuts.map((c) => c.pose), { ground: 'floor', travel, requires: legs.map(({ name }) => name) })]
+    return [add('walk', '걷기', oldTiming ? [140, 140, 140, 140] : [170, 110, 170, 110], cuts.map((c) => c.pose), { ground: 'floor', travel, requires: legs.map(({ name }) => name) })]
   }
   const wheels = chains.filter((chain) => chain.kind === 'wheel')
   if (wheels.length) {
     return [add('roll', '굴러가기', [100, 100, 100, 100, 100, 100], [], {
-      keys: { c1: { pose: {}, ease: 'smooth' }, c6: { pose: { 'root.y': 1 }, ease: 'smooth' } },
+      keys: previous
+        ? { c1: { pose: {}, ease: 'smooth' }, c6: { pose: { 'root.y': 1 }, ease: 'smooth' } }
+        // The last cut stays a cell up in the picture: drawn like the first, the loop would stop for a cut.
+        : { c1: { pose: {}, ease: 'smooth' }, c4: { pose: { 'root.y': 1 }, ease: 'smooth' }, c6: { pose: { 'root.y': 0.6 }, ease: 'smooth' } },
       ground: 'floor', rootYCells: true, travel: 0.021, requires: wheels.map(({ name }) => name)
     })]
   }

@@ -3,7 +3,7 @@
  "id": "dragon",
  "label": "용",
  "version": 1,
- "geometry": "parts",
+ "geometry": "parts+curl",
  "from": {
   "id": "quadruped",
   "version": 1
@@ -74,6 +74,7 @@
  "parts": [
   {
    "id": "spine",
+   "curl": true,
    "label": "허리",
    "parent": null,
    "kind": "fixed",
@@ -118,6 +119,7 @@
   },
   {
    "id": "chest",
+   "curl": true,
    "label": "가슴",
    "parent": "spine",
    "kind": "spine",

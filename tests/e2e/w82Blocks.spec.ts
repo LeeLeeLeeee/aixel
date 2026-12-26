@@ -14,7 +14,7 @@ import { snapshot } from '../../src/core/stages/poseTaskWork'
 import type { BlockView } from '../../src/shared/blocks'
 import { quarterBiped } from '../fixtures/quarterBiped'
 import { onboarding } from './w74LnFixture'
-import { tallCopy } from './w81AssetFixture'
+import { forgetCut, tallCopy } from './w81AssetFixture'
 import { currentStage, openStage } from './w82Tabs'
 import { requirePrereqs } from './prereqs'
 
@@ -158,6 +158,7 @@ test('W82 I5: 덩어리 칠하기 → 확인 → 요청(그만두기 · 실패 �
   test.setTimeout(300_000)
   const copy = await tallCopy('W82 덩어리')
   try {
+    await forgetCut(await openAsset(copy.fixture.library, copy.assetId))
     const { root } = copy.fixture.library
     const target = { root, assetId: copy.assetId }
     const ai = await blocksAi(root)
@@ -179,7 +180,7 @@ test('W82 I5: 덩어리 칠하기 → 확인 → 요청(그만두기 · 실패 �
       await expect(status).toHaveText('검사 전')
       await expect(row(page, '머리')).toContainText('도형 없음')
       expect(await frameFaults(page)).toEqual([])
-      await expect(page.locator('.bk-list-below')).toBeVisible()
+      await expect(page.locator('.ws-palette').getByRole('region', { name: '덩어리' })).toBeVisible()
 
       // 도형: 사각형 여섯, 하나씩 되돌리기 한 번.
       let view = await open(page, target)
@@ -299,9 +300,8 @@ test('W82 I5: 덩어리 칠하기 → 확인 → 요청(그만두기 · 실패 �
       await expect(page.locator('.top-runs')).toContainText('받을 결과 1')
       await expect(currentStage(page)).toHaveText('관절')
       const list = page.getByRole('region', { name: '덩어리' })
-      await expect(page.locator('.ws-timeline').getByRole('region', { name: '덩어리' })).toBeVisible()
-      expect((await list.boundingBox())!.y).toBeGreaterThan((await page.getByRole('region', { name: '그림', exact: true }).boundingBox())!.y)
-      await expect(page.locator('.ws-palette')).toHaveCount(0)
+      await expect(page.locator('.ws-palette').getByRole('region', { name: '덩어리' })).toBeVisible()
+      expect((await list.boundingBox())!.x).toBeGreaterThan((await page.getByRole('region', { name: '그림', exact: true }).boundingBox())!.x)
       await expect(row(page, '머리')).toContainText(/관절 \d+ · 부위 \d+/)
       await expect(page.getByRole('region', { name: '덩어리' })).toContainText('덩어리 밖 관절0')
       await shot(page, '5-candidate')
@@ -345,7 +345,7 @@ test('W82 I5: 덩어리 칠하기 → 확인 → 요청(그만두기 · 실패 �
       await expect(state).toContainText('처음 자른 부위를 찾지 못함', { timeout: 120_000 })
       await page.getByRole('button', { name: '새로 자르기', exact: true }).click()
       const discardRemaining = page.getByRole('button', { name: /^새로 자르기 · .+ 버림$/ })
-      const editJoints = page.getByRole('rowheader', { name: '목 밑', exact: true })
+      const editJoints = page.locator('.ed-joint-list summary')
       // 받는 중에 기본 단추가 바뀌어도, 다음 질문 또는 관절·부위 화면을 기다린다.
       await expect(discardRemaining.or(editJoints)).toBeVisible({ timeout: 60_000 })
       if (await discardRemaining.isVisible()) await discardRemaining.click()

@@ -232,7 +232,7 @@ export function CharacterTodos({ todos, runs, onOpen, onOpenMotion, onLook, look
   }
 
   return (
-    <section className="character-todos" aria-label="할 일">
+    <section className="character-todos" aria-label="할 일" data-empty={!groups.length && !next && !error || undefined}>
       <h2>할 일</h2>
       <div className="character-todos-scroll">
         {about ? <p className="hint todo-about">{about}</p> : null}

@@ -11,7 +11,7 @@ const ARROWS: Record<string, { x: number; y: number }> = { ArrowLeft: { x: -1, y
  * W232: the handle on the middle of a part that can curl. Pulling it curls the part that way on screen; the values stay
  * beside it. One drag, or one run of arrow keys, is one edit; Esc drops it.
  */
-export function CurlHandle({ def, part, world, pose, at, locked, planeDelta, onPreview, onCommit, onDragging, tagged }: {
+export function CurlHandle({ def, part, world, pose, at, locked, planeDelta, onPreview, onCommit, onLater, onDragging, tagged }: {
   def: PartDef
   /** The part as it stands now and its frame. */
   part: PartGeometry
@@ -24,6 +24,8 @@ export function CurlHandle({ def, part, world, pose, at, locked, planeDelta, onP
   planeDelta: (dx: number, dy: number) => Vector3 | null
   onPreview: (pose: MannequinPose | null) => void
   onCommit: (pose: MannequinPose) => void
+  /** An arrow key pressed while locked, as what it does to a pose. */
+  onLater: (change: (pose: MannequinPose) => MannequinPose) => void
   onDragging?: (on: boolean) => void
   /** The screen shows the values itself (`HandleTags`, key `curl`). */
   tagged?: boolean
@@ -80,12 +82,14 @@ export function CurlHandle({ def, part, world, pose, at, locked, planeDelta, onP
         onKeyDown={(event) => {
           const arrow = ARROWS[event.key]
           const right = planeDelta(1, 0), up = planeDelta(0, -1)
-          if (!arrow || !right || !up || locked || (edit.current && !edit.current.keys)) return
+          if (!arrow || !right || !up || (edit.current && !edit.current.keys)) return
           event.preventDefault()
           event.stopPropagation()
+          const degrees = event.shiftKey ? 15 : 5
+          if (locked) return onLater((from) => curlStep(def, part, world, from, arrow, degrees, right.normalize(), up.normalize()))
           if (!edit.current) begin(0, 0, true)
           const now = edit.current!
-          show(curlStep(def, now.part, now.world, now.last, arrow, event.shiftKey ? 15 : 5, right.normalize(), up.normalize()))
+          show(curlStep(def, now.part, now.world, now.last, arrow, degrees, right.normalize(), up.normalize()))
         }}
         onKeyUp={(event) => { if (ARROWS[event.key] && edit.current?.keys) end(true) }}
         onBlur={() => { if (edit.current?.keys) end(true) }} />

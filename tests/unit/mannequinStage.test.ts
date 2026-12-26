@@ -48,7 +48,7 @@ describe('모형 단계 (M10a)', () => {
       const { target } = await character(partRig, mannequin)
       return (await listStages(target(TOUCH))).graph.stages.map(({ id }) => id)
     }
-    expect(await ids('biped', true)).toEqual(['01-design', '02-pixel', '03-clean', '04-touch', 'mannequin', '05-joints', '06-parts'])
+    expect(await ids('biped', true)).toEqual(['01-design', '02-pixel', '03-clean', '04-touch', '05-layers', 'mannequin', '05-joints', '06-parts'])
     expect(await ids('quadruped', true)).toContain('mannequin')
     expect(await ids('custom', true)).not.toContain('mannequin')
     expect(await ids(undefined, true)).not.toContain('mannequin')

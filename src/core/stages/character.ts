@@ -24,6 +24,7 @@ import type { AssetInputChoice } from '../../shared/assetInputs'
 import { TILE_KIND_STAGE_IDS, type TileKindStageId } from '../../shared/tileKinds'
 import { writeAssetInputs } from './assetInputs'
 import { KIND_STAGE_IDS, type KindStageId } from '../../shared/kinds'
+import { LAYERS_STAGE } from '../../shared/characterLayers'
 import { assetViewpoint, characterViewpoint, MANNEQUIN_STAGE, MANNEQUIN_STAGE_LABEL } from '../../shared/mannequin'
 import { assetBodyPlan, bodyPlan, bodyPlanFor, characterPlanProblem, modelPlanProblem, rigForPlan } from '../../shared/bodyPlan'
 import { bodySizeCells, gameSizeProblem } from '../../shared/bodySize'
@@ -50,6 +51,8 @@ export function characterGraph(asset: AssetHandle): StageGraph {
   if (kind !== 'character' || method !== 'pixel') return { kind, method, stages: [] }
   const graph = structuredClone(stages)
   if (isPortrait(asset.meta.composition)) return { kind, method, stages: graph, directionSet: null, pngOnly: true }
+  // W233: a choice beside the other stages, made from 04 alone; no stage is made from it.
+  graph.push({ id: LAYERS_STAGE, label: '레이어', branch: 'base', runner: 'ai', inputs: [TOUCH], candidates: false, editable: true, autoNext: null })
   // M10a: the 모형 stage sits between 04 and 05 for a part character with a body plan that chose it (M11b: any plan,
   // `custom` with `meta.bodyPlan` too). M10c: 05 takes [04, 모형] and fills its joints from the model; 04 stays first,
   // so 06 and the export find it as before (design 6-1).
@@ -214,7 +217,7 @@ const DIRECTION_SET_NAMES = Object.keys(DIRECTION_SETS).filter((name): name is D
 export interface StageContext {
   asset: AssetHandle
   def: StageDef
-  id: PixelCharacterBaseStage | RigStageId | typeof DIRECTIONS_STAGE | typeof MANNEQUIN_STAGE | KindStageId | TileKindStageId | DirectionPartsStageId
+  id: PixelCharacterBaseStage | RigStageId | typeof DIRECTIONS_STAGE | typeof MANNEQUIN_STAGE | typeof LAYERS_STAGE | KindStageId | TileKindStageId | DirectionPartsStageId
 }
 
 export type DirectionPartsStageId = `08-parts-${string}`
@@ -240,7 +243,7 @@ export async function stageContext(target: StageTarget): Promise<StageContext> {
 
 /** The context of one stage of a pixel asset's graph, or null for a stage this file does not run. */
 export function stageContextOf(asset: AssetHandle, def: StageDef): StageContext | null {
-  const id = ([...PIXEL_CHARACTER_BASE, ...RIG_STAGES, DIRECTIONS_STAGE, MANNEQUIN_STAGE, ...KIND_STAGE_IDS, ...TILE_KIND_STAGE_IDS] as const).find((stage) => stage === def.id)
+  const id = ([...PIXEL_CHARACTER_BASE, ...RIG_STAGES, DIRECTIONS_STAGE, MANNEQUIN_STAGE, LAYERS_STAGE, ...KIND_STAGE_IDS, ...TILE_KIND_STAGE_IDS] as const).find((stage) => stage === def.id)
     ?? (isDirectionParts(def.id) ? def.id : undefined)
   return id ? { asset, def, id } : null
 }

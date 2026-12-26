@@ -17,6 +17,7 @@ import {
   acceptMethodScript, methodScriptPreviews, prepareMethodScript, restoreMethodScript, runMethodScript,
   serializeMethodScript, type MethodScriptResult, type PreparedMethodScript
 } from '../../core/stages/methodScript'
+import { completeLayerSplit, prepareLayerSplit } from '../../core/stages/layerSplit'
 import { completeRigStageCli, prepareRigStageCli } from '../../core/stages/rigStageCli'
 import { writeRegionReferences } from '../../core/stages/regionReference'
 import { DESIGN } from '../../core/stages/character'
@@ -25,7 +26,7 @@ import { saveMotionDraft } from '../../core/stages/motionDraft'
 import { poseContext } from '../../core/stages/motionPose'
 import { sentMiddles } from '../../core/stages/poseMotion'
 import { prepareSketchDraw, prepareSketchRead, saveDrawnSketch } from '../../core/stages/motionSketch'
-import { finishedPose, poseBody } from '../../core/ai/motionPoseRun'
+import { finishedPose, movingRight, poseBody } from '../../core/ai/motionPoseRun'
 import { drawnAfterDocument, drawnFitWarnings } from '../../core/stages/drawnCuts'
 import { aiKeys, onAiToolError, startAiServer } from '../aiServer'
 import { stopStyleRuns } from '../styleRunJobs'
@@ -92,7 +93,7 @@ const pixelRuns = (notify: (target: RunTarget) => void): RunKind<PreparedStageRu
         images: [image]
       }
     }
-    return await prepareRigStageCli(prepared, runDir) ?? await prepareKindStageCli(prepared, runDir)
+    return await prepareLayerSplit(prepared, runDir) ?? await prepareRigStageCli(prepared, runDir) ?? await prepareKindStageCli(prepared, runDir)
   },
   async completeStageCli(prepared, runDir, message, guard, first, runId, note) {
     if (prepared.task.kind === 'stage' && prepared.task.tilePack) {
@@ -114,8 +115,10 @@ const pixelRuns = (notify: (target: RunTarget) => void): RunKind<PreparedStageRu
         const middlesOf = sketch ? await sentMiddles(prepared.asset, await poseContext(prepared.asset, base.id)) : undefined
         const result = finishedPose(prepared.poseRun, middlesOf)
         if (result?.notice) note?.(result.notice)
-        if (result) await actLibraryDocAs(prepared.asset.lib, 'motion', base.id, runId ?? 'motion-pose',
-          { type: 'edit', hash: base.hash, reason: 'AI 편집', document: result.document }, guard)
+        const right = result && movingRight(prepared.poseRun, result.document)
+        for (const line of right?.notices ?? []) note?.(line)
+        if (right) await actLibraryDocAs(prepared.asset.lib, 'motion', base.id, runId ?? 'motion-pose',
+          { type: 'edit', hash: base.hash, reason: 'AI 편집', document: right.document }, guard)
         return null
       }
       const { record, notices } = await saveMotionDraft(prepared.asset, prepared.task, message ?? '', runId ?? '')
@@ -123,7 +126,8 @@ const pixelRuns = (notify: (target: RunTarget) => void): RunKind<PreparedStageRu
       for (const line of notices) note?.(line)
       return null
     }
-    return await completeRigStageCli(prepared, runDir, message, guard, first, note) ??
+    return await completeLayerSplit(prepared, runDir, guard, runId, note) ??
+      await completeRigStageCli(prepared, runDir, message, guard, first, note) ??
       await completeKindStageCli(prepared, runDir, guard, runId, note)
   },
   async prepareDesignRun(prepared, runDir) {

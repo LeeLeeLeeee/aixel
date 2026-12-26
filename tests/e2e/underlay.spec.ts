@@ -15,6 +15,7 @@ import { blankImage, decodePng, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import type { AixelRunsApi, RunStartRequest } from '../../src/shared/runs'
 import { toStageScreen } from './stageScreen'
+import { openRedo } from './w82Tabs'
 
 const DARK = '#14121a'
 const RED = '#c0602e'
@@ -385,6 +386,7 @@ test('AI 결과를 밑바탕으로 받고 U 또는 단추로 따라 칠하기를
     await writeFile(plan, JSON.stringify({ edits: [[{ x: 5, y: 8, before: DARK, after: RED }]] }))
 
     // Reopen a fresh run record: the server refuses it as an underlay, so the button must stay hidden.
+    await openRedo(page)
     await page.getByRole('tab', { name: '이유만 적고 다시' }).click()
     await page.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('다시 열 결과')
     await page.getByRole('button', { name: 'Codex에 다시 요청', exact: true }).click()

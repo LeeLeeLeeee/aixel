@@ -80,7 +80,7 @@ class Head:
             return 0
         return float((self.same[self.cells, got] * weight).sum() / weight.sum())
 
-    def find(self, image):
+    def find(self, image, turned=None):
         grid = self.read(image)
         ys, xs = np.nonzero(grid)
         if not len(ys):
@@ -88,10 +88,21 @@ class Head:
         left, top, right, bottom = self.box
         width, height = right - left, bottom - top
         step = max(1, round(height / 16))
+        if turned:
+            # During a roll the head can be low in the sprite and facing far from upright.
+            cx, cy = round(turned['x'] - self.center[0]), round(turned['y'] - self.center[1])
+            reach = max(4, min(width, height) // 2)
+            dxs, dys = (range(c - reach, c + reach + 1, step) for c in (cx, cy))
+            tilt = turned['tilt']
+        else:
+            dxs = range(int(xs.min()) - left - width // 4, int(xs.max()) + 1 - right + width // 4 + 1, step)
+            dys = range(int(ys.min()) - top - height // 4, int(ys.min()) - top + height // 3 + 1, step)
+            tilt = 0
+        if not len(dxs):
+            return None  # The figure is far narrower than the head's box (it took in arms held out).
         best = max((self.score(grid, *place), place) for place in (
-            (tilt, scale, dx, dy) for tilt in range(-32, 33, 8) for scale in (.85, 1, 1.15)
-            for dy in range(int(ys.min()) - top - height // 4, int(ys.min()) - top + height // 3 + 1, step)
-            for dx in range(int(xs.min()) - left - width // 4, int(xs.max()) + 1 - right + width // 4 + 1, step)))
+            (angle, scale, dx, dy) for angle in range(tilt - 32, tilt + 33, 8) for scale in (.85, 1, 1.15)
+            for dy in dys for dx in dxs))
         for turn, grow in ((4, .05), (2, .02), (1, .01)):
             moved = True
             while moved:
@@ -111,4 +122,6 @@ if __name__ == '__main__':
     job = json.load(sys.stdin)
     picture = lambda png: Image.open(io.BytesIO(base64.b64decode(png)))
     head = Head(picture(job['base']), job['head'])
-    json.dump([head.find(picture(png)) for png in job['cuts']], sys.stdout)
+    cuts = job['cuts']
+    hints = job.get('turnedHeads', [None] * len(cuts))
+    json.dump([head.find(picture(png), hint) for png, hint in zip(cuts, hints)], sys.stdout)

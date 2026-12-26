@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { MotionDoc } from '../../../shared/mannequinMotion'
 import type { PoseSession } from '../../../shared/motionPose'
 import type { Direction } from '../../../shared/rig'
-import { MotionCard, type SheetModel } from '../../mannequin/MotionSheet'
+import { MotionCard, MotionSheets, type SheetModel } from '../../mannequin/MotionSheet'
 
 export interface PickCard {
   key: string
@@ -43,15 +43,23 @@ export function MotionPick({ root, session, cards, open, note, action, onPick }:
   // What the pictures are drawn with: another held arm alone does not draw them all again.
   const model = useMemo((): SheetModel => ({ session }), [session.fit, session.directions, session.copies])
   const list = useRef<HTMLDivElement>(null)
-  useEffect(() => { list.current?.querySelector('[data-open="true"]')?.scrollIntoView({ block: 'start' }) }, [open])
+  useEffect(() => { list.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' }) }, [open])
+  const chosen = cards.find(({ key }) => key === open)
   const groups = [...new Set(cards.map(({ group }) => group))]
   return <div ref={list} className="mb-main mb-picker" aria-label="동작 고르기">
+    <div className="mb-choices">
     <p className="mb-note" role="status">{error || note}</p>
     {groups.map((group) => <section key={group} aria-label={group}>
       <h2>{group}</h2>
       {cards.filter((card) => card.group === group).map((card) => <MotionCard key={card.key} id={card.key} name={card.name} words={card.problem ?? card.words}
-        motion={card.problem ? null : card.motion} open={card.key === open} disabled={!!card.problem} onPick={() => onPick(card.key)} tools={card.tools}
-        root={root} model={plans && model} plans={plans ?? []} look={LOOK} zoom={1} direction={direction} onDirection={setDirection} actions={action} />)}
+        motion={card.problem ? null : card.motion} open={false} picked={card.key === open} disabled={!!card.problem} onPick={() => onPick(card.key)} tools={card.tools}
+        root={root} model={plans && model} plans={plans ?? []} look={LOOK} zoom={1} direction={direction} onDirection={setDirection} actions={null} />)}
     </section>)}
+    </div>
+    {chosen ? <section className="mb-chosen" aria-label={chosen.name}>
+      <div className="mb-tools"><strong>{chosen.name}</strong><span role="group" aria-label={`${chosen.name} 바꾸기`}>{action}</span></div>
+      {chosen.motion && !chosen.problem && plans ? <MotionSheets key={chosen.key} root={root} model={model} plans={plans} motion={chosen.motion} look={LOOK} zoom={1}
+        direction={direction} onDirection={setDirection} /> : null}
+    </section> : null}
   </div>
 }

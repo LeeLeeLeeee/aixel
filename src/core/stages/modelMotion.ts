@@ -79,7 +79,8 @@ export async function templateMade(asset: AssetHandle, model: Pick<ModelSource, 
   const matches = ({ id, doc: original }: ReturnType<typeof bodyDefaultsFor>[number]): boolean =>
     model.motionId.startsWith(`${id}-`) && hashJson(parseLibraryDoc({ ...original, name: doc.name }, doc.name)) === hashJson(doc)
   return bodyDefaultsFor(doc).some(matches) ||
-    (model.motionId.startsWith(`${prefix}crawl-`) && bodyDefaultsFor(doc, { legacyCrawl: true }).some(matches))
+    bodyDefaultsFor(doc, { previousTiming: true }).some(matches) ||
+    bodyDefaultsFor(doc, { previous: true, legacyCrawl: true }).some(matches)
 }
 
 /**

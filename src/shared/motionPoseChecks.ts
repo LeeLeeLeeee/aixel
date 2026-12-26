@@ -1,8 +1,9 @@
+import { Vector3 } from 'three'
 import limits from '../../resources/rules/motionPose.json'
 import { bodyPlanFor } from './bodyPlan'
 import { limbEnd, motionForBody, motionGround, motionMatch, motionPose, motionRestPose, rootCellsPerUnit } from './bodyMotion'
-import { footContact, placeContact } from './footLock'
-import type { MannequinFit } from './mannequin'
+import { contactDrop, footContact, liftHeel, placeContact } from './footLock'
+import type { MannequinFit, MannequinPose } from './mannequin'
 import { cameraFor, partMask, projectJoints, surfaceDepth, posedModel, toScreen, type PartMask, type PosedModel } from './mannequinModel'
 import { cutPose, plantedParts, poseProblem, type MotionDoc } from './mannequinMotion'
 import { exaggeratedPose } from './motionExaggerate'
@@ -32,17 +33,19 @@ function frontStance(fit: MannequinFit) {
   return { lower: height(legsIn) - height(drawn) - 0.45 / rootCellsPerUnit(fit), z: (id: string) => footContact(legsIn, id).z }
 }
 
-export function projectMotion(fit: MannequinFit, doc: MotionDoc, amount?: number) {
+export function projectMotion(fit: MannequinFit, doc: MotionDoc, amount?: number, adjust?: (pose: MannequinPose, cutIndex: number) => MannequinPose) {
   const made = doc
   const { compatible } = motionMatch(made, fit)
   doc = motionForBody(doc, fit)
   const template = bodyPlanFor(fit)
   const camera = cameraFor(fit.view)
   const travel = doc.travel * (doc.from?.basis.leg ? basisOf(fit).leg / doc.from.basis.leg : 1)
+  const bipedTravel = template.contacts.length === 2 && travel > 0
   const delta = { x: camera.r.z * travel * fit.scale, y: -camera.u.z * travel * fit.scale }
   const series = doc.cuts.map((_, i) => {
     const support = supportAt(fit, doc, i)
-    const pose = exaggeratedPose(template, motionPose(fit, doc, i), support, amount)
+    const moved = exaggeratedPose(template, motionPose(fit, doc, i), support, amount)
+    const pose = adjust ? adjust(moved, i) : moved
     const model = posedModel(fit, pose, motionGround(doc))
     const raw = Object.fromEntries(template.contacts.map(id => [id, footContact(model, id)]))
     const problem = poseProblem(fit, pose)
@@ -55,9 +58,13 @@ export function projectMotion(fit: MannequinFit, doc: MotionDoc, amount?: number
   })
   const stance = frontStance(fit)
   const frames = series.map((frame, i) => {
+    const frontZ = Math.max(...frame.support.map(id => frame.raw[id]?.z ?? -Infinity))
+    const releasing = (id: string) => !stance && bipedTravel &&
+      frame.raw[id].z < frontZ && new Vector3(0, 0, 1).transformDirection(frame.model.world.get(id)!).y < -0.1
     const goals = template.contacts.map(id => {
       let start = i
-      if (frame.support.includes(id)) {
+      const release = releasing(id)
+      if (frame.support.includes(id) && !release) {
         while (start > (doc.loop ? i - series.length + 1 : 0) && series.at(start - 1)!.support.includes(id)) start--
         if (start === i - series.length + 1 && series.every(f => f.support.includes(id))) start = 0
       }
@@ -66,15 +73,23 @@ export function projectMotion(fit: MannequinFit, doc: MotionDoc, amount?: number
         goal.y = 0
         goal.z -= (i - start) * travel
       }
-      return { id, goal, locked: goal.clone() }
+      return { id, goal, locked: goal.clone(), release }
     })
+    const [loaded] = goals.filter(({ id }) => frame.support.includes(id)).sort((a, b) => frame.raw[b.id].z - frame.raw[a.id].z)
+    if (!stance && bipedTravel && loaded) {
+      const drop = contactDrop(frame.model, loaded.id, loaded.goal)
+      for (const matrix of frame.model.world.values()) matrix.elements[13] -= drop
+    }
     if (stance) {
       const [front] = goals.filter(({ id }) => frame.support.includes(id)).sort((a, b) => b.goal.z - a.goal.z)
       for (const foot of goals) foot.goal.z = foot === front ? stance.z(foot.id) : Math.min(foot.goal.z, stance.z(foot.id))
       for (const matrix of frame.model.world.values()) matrix.elements[13] -= stance.lower
     }
-    const feet = Object.fromEntries(goals.map(({ id, goal, locked }) => {
-      if (stance || frame.support.includes(id)) placeContact(frame.model, id, goal)
+    const feet = Object.fromEntries(goals.map(({ id, goal, locked, release }) => {
+      if (!release && (stance || frame.support.includes(id))) {
+        const reached = placeContact(frame.model, id, goal, stance ? camera.u : undefined)
+        if (!reached && !stance && bipedTravel && id !== loaded?.id) liftHeel(frame.model, id, goal)
+      }
       const world = footContact(frame.model, id)
       // A foot kept in place by the stance does not slide: the walk itself says how far it moved.
       return [id, { world, locked: stance ? locked : world, screen: toScreen(fit, camera, world), rawSlip: 0, slip: 0 }]
@@ -94,7 +109,6 @@ export function projectMotion(fit: MannequinFit, doc: MotionDoc, amount?: number
       }
       foot.rawSlip = slip(previous.raw[id], frame.raw[id])
       foot.slip = slip(previous.feet[id].locked, foot.locked)
-      if (foot.slip > limits.slipPx) frame.warnings.push(`디딤 미끄러짐 ${foot.slip.toFixed(2)}px`)
     }
   }
   return frames

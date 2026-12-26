@@ -44,7 +44,7 @@ describe('캐릭터 일 읽기와 복원', () => {
     const { asset, target } = await fixture()
     const before = await files(asset.dir)
     expect((await readCharacterTasks(target)).tasks.map(({ id }) => id)).toEqual(['design', 'pixel'])
-    expect((await listStagesReadOnly(target)).stages).toHaveLength(4)
+    expect((await listStagesReadOnly(target)).stages).toHaveLength(5)
     expect(await files(asset.dir)).toEqual(before)
   })
 

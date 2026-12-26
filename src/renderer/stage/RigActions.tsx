@@ -15,7 +15,7 @@ import { RigQualityCard } from './Cards'
 import type { useCheckSettings } from './CheckSettings'
 import type { StageTraits } from './stageModel'
 import { checkFailure, type StageChecks } from './useStageChecks'
-import { isEnded, runLockWhy, workerLabel, workerScope } from './words'
+import { isEnded, limbSwapWords, runLockWhy, workerLabel, workerScope } from './words'
 
 /**
  * The rig stages' own actions beside the checks: the other model's review (06 부위, 07 방향, 06 자세) or, with it off,
@@ -231,6 +231,18 @@ export function useRigActions({
       {!inlineQuality && !partDisplay && (traits.parts || traits.directionParts || traits.joints) && stage.draft ? (
         <RigQualityCard stage={stage} model={stages.some((s) => s.def.id === MANNEQUIN_STAGE)} onModel={() => onStage(MANNEQUIN_STAGE)} />
       ) : null}
+      {!partDisplay && stage.limbDepthWarnings?.map((warning) => {
+        const documentHash = stage.draft?.documentHash ?? stage.versions.at(-1)?.documentHash
+        if (!documentHash) return null
+        const { text, action } = limbSwapWords(warning, !!stage.draft && !stage.draft.matchesLatest)
+        return <section key={warning.chain} className="card rig-actions">
+          <p className="hint">{text}</p>
+          <button type="button" className="btn btn-sm" disabled={rigBusyWhy !== null || !!stage.heldWhy}
+            onClick={() => void once(async () => applyStage(await window.aixelStages.swapReferenceLimbs(target, { documentHash, chain: warning.chain }), stage.def.id))}>
+            {action}
+          </button>
+        </section>
+      })}
       {partDisplay !== 'review' && weaponRow ? (
         <section className="card rig-actions" aria-label="무기">
           <h3>무기</h3>

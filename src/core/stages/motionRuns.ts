@@ -1,3 +1,4 @@
+import { acceptCutLayers, checkCutLayers, completeCutLayers, cutLayersCli, cutLayersJob } from './cutLayers'
 import { preserveCharacterComposition } from '../../shared/initialPose'
 import { POSE_FIRST, type SkippedCuts } from '../../shared/motionPlan'
 import { assetBodyTemplate, motionBodyNames } from '../../shared/bodyWords'
@@ -162,9 +163,11 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
     if (!latest) throw new Error(`${motionSourceLabel(motionSourceKind(settings), settings.dir)}에서 기준 그림을 먼저 확정해 주세요.`)
     const latestAtStart = versionRef(asset, latest)
     const used = draft?.origin?.inputs[0] ?? settings.source
+    const cutLayers = task.kind === 'stage' ? task.cutLayers : undefined
     // A model motion also pins the character's 모형 판 it was projected with (design 5-4: inputs[1]).
     const inputs = [task.kind === 'stage' ? settings.source : used, ...(settings.model ? [settings.model.mannequin] : [])]
-    if (!sameSource(inputs[0], latestAtStart) && !sameSource(settings.keptThrough, latestAtStart)) {
+    // A layer is changed on the cuts as they are: a newer 기준 그림 (often the same new hat) does not stop it.
+    if (!cutLayers && !sameSource(inputs[0], latestAtStart) && !sameSource(settings.keptThrough, latestAtStart)) {
       throw new Error('앞이 바뀌었습니다. 옛 기준을 계속 쓰거나 새 기준을 골라 주세요.')
     }
     if (task.kind !== 'stage' && !sameSource(used, settings.source)) {
@@ -183,6 +186,10 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
     const snapshot: PreparedMotionRun = {
       motion: true, asset, stage, settings, target, task, worker, draft, inputs, latestAtStart, generationKind,
       aiDraft: null, prompt: [guide, preserveCharacterComposition(composition)].filter(Boolean).join('\n\n'), resourceRoot, pythonPath: options.pythonPath ?? 'python3'
+    }
+    if (cutLayers) {
+      await checkCutLayers(snapshot, cutLayers)
+      return cutLayers.job === 'split' ? snapshot : { ...snapshot, aiDraft: { from: 'document', document: draft!.document, inputs } }
     }
     if (task.kind === 'stage' && task.polish) {
       if (!tool || !settings.model) throw new Error('키를 확정한 동작에서 Claude 또는 Codex를 골라 주세요.')
@@ -512,6 +519,8 @@ type MotionCli = PlannedCli & {
 }
 
 export async function prepareMotionCli(prepared: PreparedMotionRun, folder: string): Promise<MotionCli | null> {
+  const cutLayers = cutLayersJob(prepared)
+  if (cutLayers) return cutLayersCli(prepared, folder, cutLayers)
   if (prepared.aiDraft?.from === 'draft') return null
   if (prepared.planned) return preparePlannedCli(prepared, folder)
   if (prepared.selectedRows) return prepareCutRedraw(prepared, folder, prepared.task.kind === 'redo' && prepared.task.redo.kind === 'cuts' ? prepared.task.redo.reason.trim() : '')
@@ -579,6 +588,8 @@ export async function completeMotionCli(
   prepared: PreparedMotionRun, folder: string, message: string | null, guard: () => void, first?: string | null, runId?: string,
   live?: PlannedLive
 ) {
+  const cutLayers = cutLayersJob(prepared)
+  if (cutLayers) return completeCutLayers(prepared, folder, cutLayers, guard, runId)
   // The drawing run painted its shapes through the tools: the AI draft is the result.
   if (prepared.aiDraft?.from === 'draft' || shortParts(prepared.task)) return null
   if (prepared.planned) return completePlannedCli(prepared, folder, guard, runId, live)
@@ -777,6 +788,7 @@ export async function withMotionAcceptance<T>(prepared: PreparedMotionRun, accep
 export async function acceptMotion(
   prepared: PreparedMotionRun, document: PixelDocument, runId: string, guard?: () => void
 ): Promise<void | SkippedCuts> {
+  if (cutLayersJob(prepared)) return acceptCutLayers(prepared, document, runId, guard)
   if (prepared.planned) return acceptPlannedRun(prepared, document, runId, guard)
   let drew = false
   await graphLock(prepared.asset, async () => {

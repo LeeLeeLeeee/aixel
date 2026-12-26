@@ -1,0 +1,38 @@
+.cut-timing { flex: none; min-width: 0; color: #bbc6d3; font-size: 12px; font-variant-numeric: tabular-nums; }
+.ct-caption { display: flex; align-items: center; gap: 12px; line-height: 18px; }
+.ct-caption strong { color: #eff3f7; }
+.ct-caption > span { margin-left: auto; color: #89e3cf; }
+/* Keep the track under the pointer when a drag first makes it scroll. */
+.ct-scroll { height: 63px; overflow-x: auto; overflow-y: hidden; }
+.ct-scroll::-webkit-scrollbar, .pm-bottom .pm-strip::-webkit-scrollbar { height: 8px; }
+.ct-scroll::-webkit-scrollbar-thumb, .pm-bottom .pm-strip::-webkit-scrollbar-thumb { background: #596675; border-radius: 4px; }
+.ct-track { display: flex; position: relative; padding: 6px 0 18px; }
+.ct-slice { container-type: inline-size; flex: none; position: relative; height: 31px; background: #384554; border-radius: 4px; color: #fff; }
+.ct-slice[data-tone=before] { background: #3a5b7e; }
+.ct-slice[data-tone=after] { background: #345d55; }
+.ct-slice[data-tone=fast] { background: #ffb765; color: #231c15; }
+.cut-timing .ct-slice button.ct-pick[aria-pressed] { width: 100%; height: 100%; background: transparent; border: 0; padding: 0 12px 0 6px; font: inherit; color: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; border-radius: 4px; }
+.ct-pick:hover { box-shadow: inset 0 0 0 1px white; }
+.ct-pick[aria-pressed=true], .mp-cuts article[aria-current=true], .pm-bottom .pm-cut[data-picked=true] { box-shadow: inset 0 0 0 2px #ffb765; }
+.ct-slice[data-tone=fast] .ct-pick[aria-pressed=true] { box-shadow: inset 0 0 0 2px white; }
+.cut-timing .ct-slice button:focus-visible { outline: 2px solid white; outline-offset: -3px; }
+.cut-timing .ct-slice button.ct-grip { position: absolute; right: -7px; z-index: 2; top: 0; width: 16px; min-width: 0; height: 100%; border: 0; padding: 0; background: transparent; color: inherit; cursor: ew-resize; touch-action: none; }
+.ct-slice:last-of-type button.ct-grip { right: 0; }
+.ct-grip::after { content: ''; display: block; margin: auto; width: 3px; height: 13px; border-inline: 1px solid currentColor; opacity: .6; }
+.cut-timing .ct-slice button.ct-grip:hover:enabled { background: #ffffff40; }
+.cut-timing .ct-slice button.ct-grip:disabled { cursor: default; }
+.ct-tick, .ct-end { position: absolute; bottom: 0; line-height: 14px; font-size: 11px; }
+.ct-tick { left: 0; bottom: -17px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; color: #bbc6d3; border-left: 1px solid #687585; padding-left: 3px; }
+.ct-end { right: 0; }
+.ct-head { position: absolute; z-index: 1; pointer-events: none; left: 0; top: -4px; bottom: -3px; width: 2px; background: white; }
+.ct-head::before { content: ''; position: absolute; left: -4px; border: 5px solid transparent; border-top-color: white; }
+
+@container (width < 92px) {
+  .cut-timing .ct-slice button.ct-pick[aria-pressed] { padding: 0; }
+  .ct-pick span { display: none; }
+  .ct-slice:last-of-type .ct-tick { display: none; }
+}
+@container (width < 40px) {
+  .ct-slice:last-of-type button.ct-grip { width: 12px; }
+  .ct-tick { padding-left: 1px; font-size: 9px; }
+}

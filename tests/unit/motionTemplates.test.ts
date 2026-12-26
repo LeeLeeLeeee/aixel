@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import quadruped from '../../src/shared/bodies/quadruped.v1.json'
-import { readBodyPlan, registerBodyPlans } from '../../src/shared/bodyPlan'
+import { basicMotions } from '../../src/shared/basicMotions'
+import { BODY_EXAMPLES, readBodyPlan, registerBodyPlans } from '../../src/shared/bodyPlan'
 import { motionForBody } from '../../src/shared/bodyMotion'
 import { parseLibraryDoc } from '../../src/core/mannequinLibrary'
 import { initialFit } from '../../src/core/methods/pixel/mannequin'
@@ -8,7 +9,7 @@ import { Vector3 } from 'three'
 import { holdsArmIn } from '../../src/shared/heldArm'
 import { posedModel } from '../../src/shared/mannequinModel'
 import { blankImage, setPixel } from '../../src/core/png'
-import { cutPose, defaultMotions, libraryDocProblem, motionLength, previewFit } from '../../src/shared/mannequinMotion'
+import { cutInAir, cutPose, defaultMotions, libraryDocProblem, motionLength, previewFit } from '../../src/shared/mannequinMotion'
 import {
   basisOf, clampValue, defaultValues, followsValues, matchedParts, MOTION_TEMPLATES, remadeMotion, TEMPLATE_VERSION, templateById, templateMotion,
   templatesFor
@@ -17,6 +18,43 @@ import {
 const DEFAULT_BASIS = { humanoid: { leg: 0.48, scale: 48 }, quadruped: { leg: 0.55, scale: 48 } }
 
 describe('동작 틀 (M11d-2)', () => {
+  it.each([['humanoid-walk', 2], ['humanoid-run', 2], ['humanoid-attack', 3], ['quadruped-walk', 2], ['quadruped-walk', 3], ['quadruped-run', 3]] as const)('%s의 이전 판을 그대로 다시 만들 수 있다', (id, version) => {
+    const old = templateById(id, version)!
+    const current = templateById(id)!
+    expect(old.version).toBe(version)
+    expect(current.version).toBe(id === 'quadruped-run' ? 6 : id === 'quadruped-walk' ? 5 : 4)
+    const basis = id.startsWith('humanoid') ? DEFAULT_BASIS.humanoid : DEFAULT_BASIS.quadruped
+    const doc = templateMotion(old, defaultValues(old), basis)
+    expect(followsValues(doc)).toBe(true)
+    expect(doc.keys).not.toEqual(templateMotion(current, defaultValues(current), basis).keys)
+  })
+
+  it.each([
+    ['humanoid-walk', 3, [120, 90, 120, 120, 90, 120], [100, 150, 80, 100, 150, 80]],
+    ['humanoid-run', 3, [100, 80, 100, 100, 80, 100], [100, 50, 130, 100, 50, 130]],
+    ['quadruped-walk', 4, [150, 150, 150, 150], [180, 120, 180, 120]],
+    ['quadruped-run', 4, [100, 100, 100, 100], [70, 130, 70, 130]],
+    ['humanoid-idle', 3, [400, 400, 400, 400], [500, 340, 540, 220]],
+    ['quadruped-idle', 2, [400, 400, 400, 400], [500, 340, 540, 220]]
+  ] as const)('%s의 새 박자와 저장한 판의 박자를 따로 재현한다', (id, version, before, after) => {
+    const basis = id.startsWith('humanoid') ? DEFAULT_BASIS.humanoid : DEFAULT_BASIS.quadruped
+    const old = templateById(id, version)!
+    const current = templateById(id)!
+    const saved = templateMotion(old, defaultValues(old), basis)
+    const doc = templateMotion(current, defaultValues(current), basis)
+    expect(remadeMotion(saved)).toEqual(saved)
+    expect(saved.cuts.map(c => c.ms)).toEqual(before)
+    expect(doc.cuts.map(c => c.ms)).toEqual(after)
+    expect(doc.travel).toBe(saved.travel)
+    if (id.endsWith('-idle')) return
+    for (const cuts of [4, 6, 8]) {
+      const cycle = templateMotion(current, { ...defaultValues(current), cuts, speed: 620 }, basis).cuts
+      expect(motionLength(cycle)).toBe(620)
+      const times = cycle.map(c => c.ms)
+      expect(times.slice(0, times.length / 2)).toEqual(times.slice(times.length / 2))
+    }
+  })
+
   it('사람형과 네발에 걷기, 뛰기, 대기, 공격이 있고 사람형에는 맞기와 쓰러지기도 있으며, 다른 몸에는 없다 (W55b)', () => {
     expect(templatesFor({ template: 'humanoid', templateVersion: 1 }).map((t) => t.id)).toEqual(['humanoid-walk', 'humanoid-run', 'humanoid-idle', 'humanoid-attack', 'humanoid-hurt', 'humanoid-fall'])
     expect(templatesFor({ template: 'quadruped', templateVersion: 1 }).map((t) => t.id)).toEqual(['quadruped-walk', 'quadruped-run', 'quadruped-idle', 'quadruped-bite'])
@@ -49,7 +87,7 @@ describe('동작 틀 (M11d-2)', () => {
     for (const template of MOTION_TEMPLATES) {
       const doc = templateMotion(template, defaultValues(template), DEFAULT_BASIS[template.plan as 'humanoid'])
       expect(libraryDocProblem(doc)).toBeNull()
-      expect(doc.from).toEqual({ template: template.id, version: template.id === 'humanoid-attack' ? 3 : TEMPLATE_VERSION, values: defaultValues(template), basis: DEFAULT_BASIS[template.plan as 'humanoid'] })
+      expect(doc.from).toEqual({ template: template.id, version: template.version, values: defaultValues(template), basis: DEFAULT_BASIS[template.plan as 'humanoid'] })
       // A library document keeps `from` as written.
       expect(parseLibraryDoc(JSON.parse(JSON.stringify(doc)), '시험')).toEqual(doc)
     }
@@ -82,7 +120,7 @@ describe('동작 틀 (M11d-2)', () => {
   it('몸 오르내림은 내려앉는 컷의 무릎을 더 굽힌다', () => {
     const walk = templateById('humanoid-walk')!
     const base = templateMotion(walk, defaultValues(walk), DEFAULT_BASIS.humanoid)
-    const bob = templateMotion(walk, { ...defaultValues(walk), bob: 2 }, DEFAULT_BASIS.humanoid)
+    const bob = templateMotion(walk, { ...defaultValues(walk), bob: 3 }, DEFAULT_BASIS.humanoid)
     expect(cutPose(bob, 1)['leg_l_lo.bend']).toBeGreaterThan(cutPose(base, 1)['leg_l_lo.bend'] ?? 0)
     expect(cutPose(bob, 0)).toEqual(cutPose(base, 0))
   })
@@ -103,6 +141,54 @@ describe('동작 틀 (M11d-2)', () => {
     expect(remadeMotion(defaultMotions('quadruped')[1].doc)).toBeNull()
   })
 
+  it('네발과 용의 모아 뜸에서 등만 둥글게 하고 네 발의 자리와 박자, 이전 판은 보존한다', () => {
+    const old = templateById('quadruped-run', 5)!
+    const saved = templateMotion(old, defaultValues(old), DEFAULT_BASIS.quadruped)
+    expect(templatesFor(saved).find(t => t.id === old.id)).toEqual(old)
+    expect(saved.keys.c2.pose['chest.bend']).toBe(30)
+    expect(remadeMotion(saved)).toEqual(saved)
+    const dragon = BODY_EXAMPLES.find(e => e.id === 'dragon')!
+    registerBodyPlans([readBodyPlan({ ...dragon.plan, id: 'run-dragon', version: 1 }, '용')])
+    for (const ref of [{ template: 'quadruped', templateVersion: 2 }, { template: 'run-dragon', templateVersion: 1 }]) {
+      const fit = previewFit(ref, { azimuth: 270, elevation: 0 })
+      const before = motionForBody(saved, fit)
+      const doc = basicMotions(fit).find(m => m.name === '뛰기')!.doc
+      expect(doc.cuts).toEqual(saved.cuts)
+      expect(doc.travel).toBe(saved.travel)
+      expect(parseLibraryDoc(JSON.parse(JSON.stringify(doc)), '뛰기')).toEqual(doc)
+      expect(doc.keys.c2.pose).toMatchObject({ 'spine.curl': -30, 'chest.curl': 30 })
+      for (const id of ['c1', 'c3', 'c4']) expect(doc.keys[id]).toEqual(before.keys[id])
+      const a = posedModel(fit, before.keys.c2.pose).world
+      const b = posedModel(fit, doc.keys.c2.pose).world
+      for (const foot of ['fl_l_foot', 'fl_r_foot', 'hl_l_foot', 'hl_r_foot']) {
+        a.get(foot)!.elements.forEach((n, i) => expect(b.get(foot)!.elements[i]).toBeCloseTo(n, 12))
+      }
+    }
+  })
+
+  it('네발 뛰기는 두 번 뜨고 튀는 높이를 따른다. 전 판으로 만든 뛰기는 그대로 다시 만든다', () => {
+    const run = (version: number, bounce: number) => {
+      const template = templateById('quadruped-run', version)!
+      return templateMotion(template, { ...defaultValues(template), bounce }, DEFAULT_BASIS.quadruped)
+    }
+    const flying = (doc: ReturnType<typeof run>) => doc.cuts.map((_, i) => cutInAir(doc.cuts[i], cutPose(doc, i)))
+    const gallop = run(4, 0.06)
+    const fit = previewFit({ template: 'quadruped', templateVersion: 1 }, { azimuth: 270, elevation: 0 })
+    const span = (i: number) => {
+      const { world } = posedModel(fit, cutPose(gallop, i))
+      const feet = ['fl_l', 'fl_r', 'hl_l', 'hl_r'].map(id => world.get(id + '_foot')!.elements[14])
+      return Math.max(...feet) - Math.min(...feet)
+    }
+    expect(flying(gallop)).toEqual([false, true, false, true])
+    expect(span(1)).toBeLessThan(0.25)
+    expect(span(3)).toBeGreaterThan(1.6)
+    expect(flying(run(3, 0.06))).toEqual([false, true, false, true])
+    expect(cutPose(run(3, 0.2), 1)['root.y']).toBe(0.2)
+    expect(flying(run(2, 0.06))).toEqual([false, false, false, false])
+    expect(followsValues(run(2, 0.06))).toBe(true)
+    expect(remadeMotion(run(2, 0.06))!.keys).toEqual(run(2, 0.06).keys)
+  })
+
   it('캐릭터 모형의 다리 길이와 배율로 재고, 맞는 부위 수를 센다', () => {
     const image = blankImage(64, 64)
     for (let y = 8; y < 60; y++) for (let x = 26; x < 38; x++) setPixel(image, x, y, '#c0602e')
@@ -110,11 +196,11 @@ describe('동작 틀 (M11d-2)', () => {
     expect(basisOf(fit)).toEqual({ leg: 0.4, scale: fit.scale })
     const template = templateById('humanoid-walk')!
     const doc = templateMotion(template, defaultValues(template), basisOf(fit))
-    expect(matchedParts(doc, fit)).toEqual({ match: 11, total: 11, missing: [] })
+    expect(matchedParts(doc, fit)).toEqual({ match: 12, total: 12, missing: [] })
     const quad = previewFit({ template: 'quadruped', templateVersion: 1 }, fit.view)
     const cross = matchedParts(doc, quad)
-    expect(cross).toMatchObject({ match: 0, total: 11 })
-    expect(cross.missing).toHaveLength(cross.total)
+    expect(cross).toMatchObject({ match: 1, total: 12 })
+    expect(cross.missing).toHaveLength(cross.total - cross.match)
     expect(cross.missing).toContain('왼 위팔')
   })
 })
@@ -193,7 +279,7 @@ describe('W55b 기본 대기와 공격', () => {
   it('2판 공격으로 만든 동작은 그대로 값을 따르고 다시 만들어도 같다 (W134)', () => {
     const template = templateById('humanoid-attack', 2)!
     expect(templatesFor({ template: 'humanoid', templateVersion: 1 })).not.toContain(template)
-    expect(templateById('humanoid-attack')!.version).toBe(3)
+    expect(templateById('humanoid-attack')!.version).toBe(4)
     // As W131's library saved it.
     const doc = templateMotion(template, { speed: 520, raise: 150, depth: 70, lean: 12 }, { leg: 0.48, scale: 52.5 })
     expect(doc.cuts).toEqual([

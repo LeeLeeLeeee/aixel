@@ -131,7 +131,9 @@ export function PictureAtGameSize({ src, width, height, playing, onPlay }: {
         tip="above" onClick={() => setFolded(!folded)} />
     </header>
     {!folded && <div className="ed-ws-game-scales">
-      {[{ zoom: whole, box: WHOLE_BOX, label: whole === 1 ? '1배' : '전체 맞춤' }, { zoom: game.zoom, box: GAME_BOX, label: `게임 ${game.times}배` }].map(({ zoom, box, label }) => <figure key={box}>
+      {[{ zoom: whole, box: WHOLE_BOX, label: whole === 1 ? '1배' : '전체 맞춤' }, { zoom: game.zoom, box: GAME_BOX, label: `게임 ${game.times}배` }]
+        // A 시안 is no game picture: its corner at the game's zoom says nothing.
+        .filter(({ box }) => box === WHOLE_BOX || whole >= .25).map(({ zoom, box, label }) => <figure key={box}>
         <div style={{ width: Math.max(75, Math.min(box, width * zoom)), height: Math.max(72, Math.min(box, height * zoom)) }}><img className={zoom >= 1 ? 'px' : undefined} src={src} width={width * zoom} height={height * zoom} alt="" /></div>
         <figcaption>{label}</figcaption>
       </figure>)}

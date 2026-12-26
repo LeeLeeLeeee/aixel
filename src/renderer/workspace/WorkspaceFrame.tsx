@@ -50,6 +50,8 @@ export function WorkspaceFrame(props: CharacterNavigation & {
   task?: string
   /** Tool values and view toggles of the second line, between 「하는 일」 and the state. */
   bar?: React.ReactNode
+  /** The reason of a picked check shows on the picture: the list closes. */
+  closeChecksOnPick?: boolean
   canvasBar?: CanvasBarProps
   /** Width of the widest tool arrangement in this stage, including gaps. */
   toolWidth?: number
@@ -163,6 +165,7 @@ export function WorkspaceFrame(props: CharacterNavigation & {
   const unverified = p.checks?.filter((c) => c.level === 'unverified') ?? []
   const pickCheck = (check: WorkspaceCheck): void => {
     p.onCheck?.(check)
+    if (p.closeChecksOnPick) setOpen(null)
     if (!check.redraw) return
     setOpen(null)
     check.redraw()

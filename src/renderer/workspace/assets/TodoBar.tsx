@@ -34,6 +34,7 @@ export function TodoBar(p: NonNullable<CharacterNavigation['todo']> & {
     ? [stepWords[step.kind][0], 'AI 호출 없이 캐릭터의 자세를 직접 편집합니다.', next.label]
     : step.whole ? [stepWords.motion[0], stepWords.motion[1], wholeMotionDone] : stepWords[step.kind]
   const [why, done] = [p.why ?? stepWhy, p.done ?? stepDone]
+  const finish = done + (step.kind === 'blocks' && p.base ? ' · ' + mapWords.base(p.base) : '')
   const waiting = (p.running ?? step.running) || next?.id === 'stop'
   const live = run && aiRun(run) && (run.state === 'running' || run.state === 'queued')
   const generation = runGenerationWarning(run)
@@ -62,14 +63,12 @@ export function TodoBar(p: NonNullable<CharacterNavigation['todo']> & {
   }
   return <section className="ws-todo" aria-label={mapWords.todo}>
     <div className="ws-todo-text">
-      <div><strong>{p.name ?? step.name ?? name}</strong>
-        <span className={warning ? 'ws-todo-warn' : undefined} aria-live="polite">
-          {violation && <span aria-hidden="true">● </span>}{warning ?? (waiting ? mapWords.wait : p.recommendation
-            ? <><b>{mapWords.recommend(p.recommendation.label)}</b> — {p.recommendation.reason}</> : step.status === '끝' && next && !blocked
-            ? <><b>{mapWords.recommend(next.label)}</b> — {why}</> : why)}
-        </span>
-      </div>
-      <div className="ws-todo-done"><b>{mapWords.done}</b> {done}{step.kind === 'blocks' && p.base && ' · ' + mapWords.base(p.base)}</div>
+      <strong>{p.name ?? step.name ?? name}</strong>
+      <span title={`${why} · ${mapWords.done} ${finish}`} className={warning ? 'ws-todo-warn' : undefined} aria-live="polite">
+        {violation && <span aria-hidden="true">● </span>}{warning ?? (waiting ? mapWords.wait : p.recommendation
+          ? <><b>{mapWords.recommend(p.recommendation.label)}</b> — {p.recommendation.reason}</> : step.status === '끝' && next && !blocked
+          ? <b>{mapWords.recommend(next.label)}</b> : next?.id === 'open-pose' ? why : `${mapWords.done} ${finish}`)}
+      </span>
     </div>
     <span className="ws-state" data-tone={warning ? 'warn' : blocked && !waiting ? 'block' : undefined} role="status" title={p.detail ?? p.state}>
       {live ? <RunClock key={run.runId} run={run} history={history} /> : p.state}

@@ -1,4 +1,4 @@
-import { Matrix4, Vector3 } from 'three'
+import { Quaternion, Vector3, type Matrix4 } from 'three'
 import { legShape, solveLeg } from './gaits'
 import type { MannequinFit, MannequinPose } from './mannequin'
 import { cameraFor, partLowest, posedModel, straightPrim, type PosedModel } from './mannequinModel'
@@ -19,25 +19,83 @@ export function footContact(model: PosedModel, id: string): Vector3 {
   return point
 }
 
-/** Keep the knee fixed and carry the shin endpoint along with the ankle. */
-export function placeContact(model: PosedModel, id: string, goal: Vector3) {
+function contactLeg(model: PosedModel, id: string) {
   const lower = model.template.parts.find(p => p.id === id)?.parent
-  if (!lower || !Object.values(model.template.chains).some(([, shin]) => shin === lower)) return
+  const chain = Object.values(model.template.chains).find(([, shin]) => shin === lower)
+  if (!chain) return
+  const upper = model.world.get(chain[0])!
+  const shin = model.world.get(chain[1])!
   const foot = model.world.get(id)!
-  const shin = model.world.get(lower)!
-  const ankle = new Vector3().setFromMatrixPosition(foot)
+  const hip = new Vector3().setFromMatrixPosition(upper)
   const knee = new Vector3().setFromMatrixPosition(shin)
-  const axis = ankle.clone().sub(knee)
-  if (!axis.lengthSq()) return
+  const ankle = new Vector3().setFromMatrixPosition(foot)
+  return { upper, shin, foot, hip, knee, ankle, thigh: knee.distanceTo(hip), calf: ankle.distanceTo(knee) }
+}
+
+/** Lower the hips just enough for the weight-bearing foot to reach its mark. */
+export function contactDrop(model: PosedModel, id: string, goal: Vector3): number {
+  const leg = contactLeg(model, id)
+  if (!leg) return 0
+  const reach = leg.ankle.add(goal).sub(footContact(model, id)).sub(leg.hip)
+  const vertical = (leg.thigh + leg.calf) ** 2 - reach.x ** 2 - reach.z ** 2
+  return vertical > 0 ? Math.max(0, -reach.y - Math.sqrt(vertical)) : 0
+}
+
+/** Reach the contact by rotating both bones. */
+export function placeContact(model: PosedModel, id: string, goal: Vector3, screenUp?: Vector3): boolean {
+  const leg = contactLeg(model, id)
+  if (!leg) return false
+  const { upper, shin, foot, hip, knee, ankle, thigh, calf } = leg
   const delta = goal.clone().sub(footContact(model, id))
-  // Linear displacement from 0 at the knee to delta at the ankle.
-  axis.divideScalar(axis.lengthSq())
-  const transform = new Matrix4()
-  for (let col = 0; col < 3; col++) for (let row = 0; row < 3; row++) {
-    transform.elements[col * 4 + row] += delta.getComponent(row) * axis.getComponent(col)
+  if (delta.lengthSq() < 1e-12) return true
+  const target = ankle.clone().add(delta)
+  const reach = target.clone().sub(hip)
+  const far = thigh + calf
+  // An elevated front view lines up with the standing picture. If needed,
+  // give up horizontal alignment before changing the projected floor height.
+  if (screenUp && reach.length() > far) {
+    const up = reach.dot(screenUp)
+    const height = Math.max(-far, Math.min(far, up))
+    const across = Math.sqrt(Math.max(0, far ** 2 - height ** 2))
+    reach.addScaledVector(screenUp, -up).setLength(across).addScaledVector(screenUp, height)
+    target.copy(hip).add(reach)
   }
-  shin.premultiply(transform).setPosition(knee)
-  foot.setPosition(ankle.add(delta))
+  const distance = reach.length()
+  if (distance < 1e-6 || distance > far + 1e-9 || distance < Math.abs(thigh - calf)) return false
+  const axis = reach.divideScalar(distance)
+  const bend = knee.clone().sub(hip)
+  bend.addScaledVector(axis, -bend.dot(axis))
+  if (bend.lengthSq() < 1e-12) {
+    bend.set(0, 0, 1).transformDirection(upper)
+    bend.addScaledVector(axis, -bend.dot(axis))
+    if (bend.lengthSq() < 1e-12) return false
+  }
+  const along = (thigh ** 2 - calf ** 2 + distance ** 2) / (2 * distance)
+  const height = Math.sqrt(Math.max(0, thigh ** 2 - along ** 2))
+  const nextKnee = hip.clone().addScaledVector(axis, along).addScaledVector(bend.normalize(), height)
+  const turn = (matrix: Matrix4, at: Vector3, from: Vector3, to: Vector3) => {
+    const rotation = new Quaternion().setFromUnitVectors(from.normalize(), to.normalize())
+    rotation.multiply(new Quaternion().setFromRotationMatrix(matrix))
+    matrix.makeRotationFromQuaternion(rotation).setPosition(at)
+  }
+  turn(upper, hip, knee.clone().sub(hip), nextKnee.clone().sub(hip))
+  turn(shin, nextKnee, ankle.sub(knee), target.clone().sub(nextKnee))
+  foot.setPosition(target)
+  return true
+}
+
+/** Try the rear foot on its toe. If the old mark is beyond reach, use the toe at its authored position. */
+export function liftHeel(model: PosedModel, id: string, goal: Vector3) {
+  const foot = model.world.get(id)!
+  const at = new Vector3().setFromMatrixPosition(foot)
+  const side = new Vector3(1, 0, 0).transformDirection(foot)
+  const rotate = new Quaternion().setFromAxisAngle(side, Math.PI / 12)
+  rotate.multiply(new Quaternion().setFromRotationMatrix(foot))
+  foot.makeRotationFromQuaternion(rotate).setPosition(at)
+  if (placeContact(model, id, goal)) return
+  const underToe = footContact(model, id)
+  underToe.y = Math.max(0, underToe.y)
+  placeContact(model, id, underToe)
 }
 
 /** Solve in the common rest frame so lifting the model onto the floor cannot hide a change in hip height. */

@@ -189,6 +189,9 @@ export async function calculatePoseParts(
     }
     options.signal?.throwIfAborted()
     options.progress?.('부위 계산을 마쳤습니다', 1, 1)
+    // Which limb is the near one is about the 기준 그림, not the cut: a new cut keeps the person's answer.
+    const motionLimbSwaps = prior?.document.motionLimbSwaps
+    if (motionLimbSwaps) result = { ...result, document: { ...result.document, motionLimbSwaps } }
     return { kind: 'ready', sourceHash, result, baseline }
   } catch (error) {
     options.signal?.throwIfAborted()

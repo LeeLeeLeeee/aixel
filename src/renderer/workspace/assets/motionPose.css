@@ -23,7 +23,8 @@
 .mp-images { display:grid; gap:12px; background:#20252c; padding:14px; max-height:100%; overflow:auto }
 .mp-cuts { display:flex; overflow:auto; max-height:26vh; min-height:135px }
 .mp-cuts article { flex:1; min-width:110px; padding:5px; display:flex; flex-direction:column; gap:3px }
-.mp-cuts article[aria-current=true] { background:#304544 }
+.mp-cuts article[aria-current=true] { background:#372f29; border-radius:5px }
+.mp-cuts article[aria-current=true] button:is([aria-pressed],.mp-time) { border-color:#ffb765; color:#ffb765 }
 .mp-cuts .mp-alert { color:#fbb776 }
 .mp-cuts img { display:block; margin:auto }
 .mp-time { touch-action:none; cursor:ew-resize }
@@ -42,3 +43,26 @@
 .mc-cuts .mc-note { color:#ffd08a }
 .motion-pose .mp-turned { color:#fbb776; margin:4px 0 0 }
 .motion-pose .mp-turned button { margin-left:8px }
+.mp-sheet-at { position:relative; width:240px; margin:0 28px }
+.mp-path { position:absolute; inset:0; pointer-events:none; overflow:clip; overflow-clip-margin:28px }
+.mp-reasons { display:grid; gap:3px; max-width:296px; margin:0; color:#ff9a8c }
+.mp-path svg { position:absolute; inset:0; width:100%; height:100%; overflow:visible }
+.mp-path polyline { fill:none; vector-effect:non-scaling-stroke; stroke-width:4; stroke-linecap:round; stroke-linejoin:round }
+.mp-path .mp-path-edge { stroke:#14161b; stroke-width:8 }
+.mp-path .mp-path-now { stroke:#ffb020 }
+.mp-path .mp-path-right { stroke:#2fe6ff; stroke-dasharray:1 9 }
+.motion-pose .mp-path button { position:absolute; pointer-events:auto; padding:0; transform:translate(-50%,-50%) }
+.motion-pose .mp-path .mp-path-cut { width:12px; height:12px; border-radius:50%; background:#ffb020; border:2px solid #14161b }
+.motion-pose .mp-path .mp-path-cut[aria-pressed=true] { width:16px; height:16px; border-color:#fff }
+.motion-pose .mp-path .mp-path-cut[data-wrong=true] { z-index:1; width:16px; height:16px; background:#ff4d3d; border-color:#fff }
+.motion-pose .mp-path .mp-path-top { width:20px; height:20px; border-radius:50%; color:#102721; background:#79ddc5; border:0; font-size:12px; touch-action:none; cursor:ns-resize }
+.motion-pose .mp-checks section p { margin:5px 0 0; white-space:nowrap }
+.motion-pose .mp-left,.mp-cuts .mp-why { color:#fbb776 }
+.motion-pose .mp-path .mp-path-top:hover:enabled { color:#102721 }
+
+@media (max-height: 850px) {
+  .motion-pose { gap:5px; padding-block:8px }
+  .motion-pose .mp-stage { padding-block:14px }
+  .motion-pose .mp-images { padding:8px; gap:6px }
+  .motion-pose .mp-sheet-at, .motion-pose .mp-images .mp-sheet { width:min(240px, 25vh) }
+}

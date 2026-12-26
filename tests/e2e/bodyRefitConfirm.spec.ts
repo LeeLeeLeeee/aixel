@@ -3,9 +3,7 @@ import { openAsset } from '../../src/core/asset'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { versionRef } from '../../src/core/stages/state'
-import type { CharacterTaskTarget } from '../../src/shared/characterTasks'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
-import { prepareRefitCopy } from './refitFixture'
 import { tallCopy } from './w81AssetFixture'
 import { currentStage, openStage } from './w82Tabs'
 import { requirePrereqs } from './prereqs'
@@ -17,8 +15,6 @@ test('몸을 처음부터 다시 맞추고 새 손질 판에 연결해 확정한
   const { fixture, assetId, open } = await tallCopy('몸 다시 맞추기 확정')
   try {
     const asset = await openAsset(fixture.library, assetId)
-    const target: CharacterTaskTarget = { root: asset.lib.root, assetId, taskId: 'pose' }
-    await prepareRefitCopy(target)
     const touch = new StageStore<PixelDocument>(asset, '04-touch')
     const stages = [MANNEQUIN_STAGE, '05-joints', '06-parts'].map((id) => new StageStore<PixelDocument>(asset, id))
     const versions = () => Promise.all(stages.map((stage) => stage.latestVersion()))

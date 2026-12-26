@@ -22,7 +22,7 @@ function taskCard(page: Page, name: TaskCardName) {
 export async function waitForTaskScreen(page: Page, name: TaskName): Promise<void> {
   if (name === '디자인 고르기') return expect(page.locator('[data-workspace-design]')).toBeVisible()
   if (name === '픽셀 손질') return expect(page.locator('[data-workspace-touch]')).toBeVisible()
-  const pose = page.getByRole('button', { name: '숨긴 부위 모두 보이기', exact: true })
+  const pose = page.getByRole('button', { name: '부위 색', exact: true })
   const heading = page.getByRole('heading', { level: 1, name, exact: true })
   await expect(pose.or(heading).first()).toBeVisible()
   if (await pose.isVisible()) return

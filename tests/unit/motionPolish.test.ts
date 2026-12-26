@@ -76,6 +76,23 @@ describe('다듬은 부위 층과 합성 결과', () => {
     expect(motionResultChecks(parts, target, base, [DARK])).toMatchObject({ checks: { 빈칸: 0, 중심: 1, 바닥: 1, 디딤: 1, '골반 투영': 0 }, foreign: 2 })
   })
 
+  it('부위에서 떼어 낸 레이어는 어디에 놓아도 원래 부위와 함께 잰다', () => {
+    const draw = (cells: [number, number][]) => {
+      const image = blankImage(6, 6)
+      for (const [x, y] of cells) setPixel(image, x, y, DARK)
+      return image
+    }
+    const [hips, shoe] = [draw([[1, 1], [2, 1], [3, 1]]), draw([[2, 4], [2, 5], [3, 5], [4, 5]])]
+    const target = { feet: { shoe: { x: 3, y: 5 } }, support: ['shoe'] }
+    const whole = [{ id: 'p', bone: 'pelvis', image: hips }, { id: 's', bone: 'shoe', image: shoe }]
+    const split = [{ id: 'p', bone: 'pelvis', image: draw([[1, 1]]) }, { id: 's', bone: 'shoe', image: draw([[3, 5], [4, 5]]) },
+      { id: 'a', partOf: 'p', bone: 'pelvis', image: draw([[2, 1], [3, 1]]) }, { id: 'b', partOf: 's', bone: 'shoe', image: draw([[2, 4], [2, 5]]) }]
+    const checked = motionResultChecks(whole, target, hips, [DARK])
+    expect(checked.checks).toEqual({ 빈칸: 0, 중심: 0, 바닥: 0, 디딤: 0, '골반 투영': 0 })
+    expect(motionResultChecks(split, target, hips, [DARK])).toEqual(checked)
+    expect(motionResultChecks([...split].reverse(), target, hips, [DARK])).toEqual(checked)
+  })
+
   it('옛 자동 그림자 층은 저장된 채로 남고, 합성에서는 빠지며 부위 층의 바닥 행은 유지한다', async () => {
     const lib = await tempLibrary()
     const { assetId } = await importPicture(lib, await writeSamplePng(await tempDir()), { name: '시험', palette: [DARK, RED] })

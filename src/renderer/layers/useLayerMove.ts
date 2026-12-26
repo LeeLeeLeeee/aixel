@@ -47,11 +47,12 @@ export function useLayerMove({ doc, layer, solo, busy, edit }: {
   const live = useRef<Move | null>(null)
   live.current = move
   // The arrow keys save from a timer: it reads the newest document and edit, not the ones of the render that set it.
-  const latest = useRef({ doc, edit })
-  latest.current = { doc, edit }
+  const latest = useRef({ doc, edit, busy })
+  latest.current = { doc, edit, busy }
   const drag = useRef<{ pointer: number; x: number; y: number; per: number; flip: boolean } | null>(null)
   const held = useRef(new Set<string>())
   const timer = useRef<number | null>(null)
+  const waiting = useRef(false)
   const why = layer ? unmovableWhy(layer, solo) : '레이어 없음'
   const movable = !why && !busy
 
@@ -64,6 +65,9 @@ export function useLayerMove({ doc, layer, solo, busy, edit }: {
     timer.current = null
     const current = live.current
     if (!current || current.done) return
+    // Moved on while the last place is still being saved: this one is saved after it.
+    waiting.current = latest.current.busy
+    if (waiting.current) return
     const change = placeLayer(latest.current.doc, current.id, current.to)
     const next = change.reason ? { ...current, done: true } : null
     live.current = next
@@ -71,10 +75,17 @@ export function useLayerMove({ doc, layer, solo, busy, edit }: {
     setMove(next)
   }
 
+  useEffect(() => { if (!busy && waiting.current) commit() }, [busy])
+
   const start = (): Move | null => {
-    if (!layer || !movable) return null
-    const current = live.current
-    if (current && !current.done && current.id === layer.id) return current
+    if (!layer || why) return null
+    const current = live.current?.id === layer.id ? live.current : null
+    if (busy && !current) return null
+    if (timer.current !== null) window.clearTimeout(timer.current)
+    timer.current = null
+    waiting.current = false
+    if (current && !current.done) return current
+    if (current && busy) return { ...current, from: current.to, done: false }
     return { id: layer.id, from: { x: layer.x, y: layer.y }, to: { x: layer.x, y: layer.y }, done: false }
   }
 
@@ -95,7 +106,7 @@ export function useLayerMove({ doc, layer, solo, busy, edit }: {
       if (!next) return
       event.currentTarget.setPointerCapture(event.pointerId)
       drag.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, per, flip }
-      setMove(next)
+      setMove({ ...next, from: next.to })
     },
     pointerMove: (event) => {
       const d = drag.current
@@ -115,8 +126,6 @@ export function useLayerMove({ doc, layer, solo, busy, edit }: {
       event.preventDefault()
       const next = start()
       if (!next) return
-      if (timer.current !== null) window.clearTimeout(timer.current)
-      timer.current = null
       held.current.add(event.key)
       // Held keys repeat faster than React draws: keep the running place in the ref so no press is lost.
       live.current = { ...next, to: movedTo(next.to, step.dx, step.dy) }

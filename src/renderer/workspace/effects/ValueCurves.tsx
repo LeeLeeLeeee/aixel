@@ -55,7 +55,7 @@ function Curve({ draft, layer: saved, shown, property, disabled, onChange }: Pro
     <div className="d4-curve-head"><span>{name}</span>
       <button type="button" role="switch" className="ws-btn" aria-label={name} aria-checked={!!points} disabled={disabled}
         onClick={() => onChange({ ...shown, curves: { ...shown.curves, [property]: points ? undefined : FLAT } }, reason)}>{points ? '끄기' : '켜기'}</button></div>
-    <div className="d4-plot">
+    {points ? <div className="d4-plot">
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
         {property === 'size' ? <line x1="0" x2="100" y1={100 - 100 / top} y2={100 - 100 / top} /> : null}
         <polyline className={points ? undefined : 'd4-off'} points={(points ?? FLAT).map(({ t, value }) => `${t * 100},${100 - value / top * 100}`).join(' ')} />
@@ -80,7 +80,7 @@ function Curve({ draft, layer: saved, shown, property, disabled, onChange }: Pro
         }}
         settle={() => draft.drop(reason)}>
         <span>{Math.round(point.t * 100)}% · {point.value}</span></DragHandle>)}
-    </div>
+    </div> : null}
   </div>
 }
 

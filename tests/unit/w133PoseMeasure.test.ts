@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { decodePng, pixelAt, type Rgba } from '../../src/core/png'
-import { cutsOutside, drawPoses, measurePose, posePlacer, poseSheet, sheetZoom } from '../../src/core/stages/poseSheet'
+import { cutAreas, cutsOutside, drawingHead, drawPoses, measurePose, posePlacer, poseSheet, sheetZoom } from '../../src/core/stages/poseSheet'
 import { sheetLayout } from '../../src/core/stages/plannedMotion'
 import { registerBodyPlans } from '../../src/shared/bodyPlan'
 import type { MannequinFit, MannequinTemplate } from '../../src/shared/mannequin'
@@ -113,6 +113,23 @@ describe('W133 모형 시트의 비율 재기', () => {
   it('선 사람은 전과 같은 비율로 잰다', () => {
     for (const [name, dirs] of Object.entries({ sprout48: ['s', 'e', 'n'], raon: ['s', 'e'], dal: ['s', 'n'], dol: ['s'] })) {
       for (const dir of dirs) expect(measured(name, dir), `${name} ${dir}`).toEqual(characters[name].views[dir].size)
+    }
+  })
+
+  it('W233 · 같은 그림에서 자른 머리 부위가 없는 방향은 기존 그리기 값을 쓴다', async () => {
+    for (const dir of ['s', 'e', 'n']) {
+      const base = picture(`sprout48-${dir}`)
+      const { fit } = characters.sprout48.views[dir]
+      const pose: PlanPose = { motionId: 'm', version: 1, fit, size: measured('sprout48', dir), amount: 0, support: {}, floor: Math.round(fit.ground.y) - 1 }
+      const model = posedModel(fit)
+      const frame = { model, support: model.template.contacts } as Parameters<typeof drawPoses>[1][number]
+      const drawn = drawingHead(pose, frame, base, { chin: null })
+      const [before, after] = await Promise.all([
+        cutAreas(pose, [frame], base, 0.1, false),
+        cutAreas(drawn.pose, [frame], base, 0.1, false, drawn.reference?.box)
+      ])
+      expect(before.head).not.toBeNull()
+      expect(after).toEqual(before)
     }
   })
 

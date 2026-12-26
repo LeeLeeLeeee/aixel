@@ -189,7 +189,7 @@ export function registerEditorIpc(): void {
           defaultId: 0,
           cancelId: 1,
           message: '지금 작업본을 새 판으로 확정할까요?',
-          detail: '확정한 판은 잠겨서 다시 고치지 않습니다. 작업본은 그대로 남아 계속 고칠 수 있습니다.'
+          detail: await s.commitNote() + '확정한 판은 잠겨서 다시 고치지 않습니다. 작업본은 그대로 남아 계속 고칠 수 있습니다.'
         })
         if (answer.response !== 0) return null
         const stageId = s.stage.stageId

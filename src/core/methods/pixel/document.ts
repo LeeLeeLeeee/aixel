@@ -8,6 +8,7 @@ import { parseLayered } from '../../../shared/layered/validate'
 import type { LayeredDoc } from '../../../shared/layered/types'
 import { DIRECTIONS, DIRECTION_SETS, type DirectionPlacement, type DirectionSet, type RigCellMove, type RigPose } from '../../../shared/rig'
 import type { MannequinFit } from '../../../shared/mannequin'
+import { isLayerLimbPart, type LayerLimb } from '../../../shared/characterLayers'
 import { parsePartGuides, type PartGuides } from '../../../shared/partGuides'
 import { parseMannequinFit } from './mannequin'
 
@@ -35,6 +36,10 @@ const PIXEL_DIRECTION_PLACEMENT_SCHEMA_VERSION = 9
 export const PIXEL_LAYER_LOCK_SCHEMA_VERSION = 10
 /** An older app would drop the groups on save. */
 export const PIXEL_LAYER_GROUP_SCHEMA_VERSION = 11
+/** An older app would drop which layer a piece came from. */
+export const PIXEL_LAYER_PIECE_SCHEMA_VERSION = 12
+/** An older app would drop which limb a layer is. */
+export const PIXEL_LAYER_LIMB_SCHEMA_VERSION = 13
 const FORMAT4_PLANS: readonly string[] = ['humanoid', 'quadruped']
 
 export interface Point {
@@ -69,6 +74,10 @@ interface LayerBase {
   locked?: true
   /** The group a drawn layer is in. Layers of one group are next to each other in the list. */
   groupId?: string
+  /** A layer split or copied from another: the id of the layer it first came from. Checks measure them as one part. */
+  partOf?: string
+  /** W233: the limb a layer of 05 레이어 draws. */
+  limb?: LayerLimb
 }
 
 /** Drawn layers handled as one. Shown and locked are its layers' own, so every use of the picture reads them there. */
@@ -316,7 +325,7 @@ export interface PixelDocument {
   itemAnimationLoop?: boolean
   effectCuts?: Record<string, EffectCutMarks>
   effectCutCount?: number
-  schemaVersion: typeof PIXEL_SCHEMA_VERSION | typeof PIXEL_MANNEQUIN_SCHEMA_VERSION | typeof PIXEL_BODY_PLAN_SCHEMA_VERSION | typeof PIXEL_LAYER_ORDER_SCHEMA_VERSION | typeof PIXEL_REFERENCE_FRAME_SCHEMA_VERSION | typeof PIXEL_GUIDES_SCHEMA_VERSION | typeof PIXEL_DIRECTION_PLACEMENT_SCHEMA_VERSION | typeof PIXEL_LAYER_LOCK_SCHEMA_VERSION | typeof PIXEL_LAYER_GROUP_SCHEMA_VERSION
+  schemaVersion: typeof PIXEL_SCHEMA_VERSION | typeof PIXEL_MANNEQUIN_SCHEMA_VERSION | typeof PIXEL_BODY_PLAN_SCHEMA_VERSION | typeof PIXEL_LAYER_ORDER_SCHEMA_VERSION | typeof PIXEL_REFERENCE_FRAME_SCHEMA_VERSION | typeof PIXEL_GUIDES_SCHEMA_VERSION | typeof PIXEL_DIRECTION_PLACEMENT_SCHEMA_VERSION | typeof PIXEL_LAYER_LOCK_SCHEMA_VERSION | typeof PIXEL_LAYER_GROUP_SCHEMA_VERSION | typeof PIXEL_LAYER_PIECE_SCHEMA_VERSION | typeof PIXEL_LAYER_LIMB_SCHEMA_VERSION
   width: number
   height: number
   /** `#rrggbb`; pixels outside the palette are refused by edits. */
@@ -351,6 +360,8 @@ export interface PixelDocument {
   layered?: LayeredDoc | null
   /** M5 (schema 3). Colour ramps (램프: 한 재질의 밝기 단계), dark to light. Every colour is in `palette`. */
   ramps?: Ramp[]
+  /** Explicit part assignments for model-based drawing. The confirmed picture keeps its placements. */
+  motionLimbSwaps?: Record<string, string>
   /** M5. 07 only: which cut is which direction, and the mirrored ones. */
   directions?: DirectionSet
 }
@@ -376,7 +387,7 @@ function readPixelDocument(value: unknown): PixelDocument {
   const raw = asRecord(value, '픽셀 문서')
   const legacy = raw.schemaVersion === 1
   // Schema 2 is schema 3 without the optional rig fields (M5); it is read as it is and saved as 3.
-  if (!legacy && raw.schemaVersion !== 2 && raw.schemaVersion !== PIXEL_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_MANNEQUIN_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_BODY_PLAN_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_LAYER_ORDER_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_REFERENCE_FRAME_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_GUIDES_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_DIRECTION_PLACEMENT_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_LAYER_LOCK_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_LAYER_GROUP_SCHEMA_VERSION) throw new Error(`픽셀 문서: 모르는 형식 판 ${String(raw.schemaVersion)}`)
+  if (!legacy && raw.schemaVersion !== 2 && raw.schemaVersion !== PIXEL_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_MANNEQUIN_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_BODY_PLAN_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_LAYER_ORDER_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_REFERENCE_FRAME_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_GUIDES_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_DIRECTION_PLACEMENT_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_LAYER_LOCK_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_LAYER_GROUP_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_LAYER_PIECE_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_LAYER_LIMB_SCHEMA_VERSION) throw new Error(`픽셀 문서: 모르는 형식 판 ${String(raw.schemaVersion)}`)
   const frames = asArray(raw.frames, 'frames').map((f, i) => {
     const frame = asRecord(f, `frames[${i}]`)
     return { id: asString(frame.id, `frames[${i}].id`), durationMs: asInt(frame.durationMs, `frames[${i}].durationMs`, 1) }
@@ -407,6 +418,12 @@ function readPixelDocument(value: unknown): PixelDocument {
     if (layer.kind !== 'rig-part' || !layer.guides) continue
     if (layer.guides.width !== doc.width || layer.guides.height !== doc.height) throw new Error('울타리와 그림의 크기가 다릅니다')
   }
+  if (raw.motionLimbSwaps != null) {
+    const swaps = Object.fromEntries(Object.entries(asRecord(raw.motionLimbSwaps, 'motionLimbSwaps'))
+      .map(([id, other]) => [id, asString(other, 'motionLimbSwaps')]))
+    if (Object.entries(swaps).some(([id, other]) => id === other || swaps[other] !== id)) throw new PixelDocumentError('앞뒤 부위가 짝을 이루지 않습니다')
+    if (Object.keys(swaps).length) doc.motionLimbSwaps = swaps
+  }
   if (raw.ramps !== undefined && raw.ramps !== null) doc.ramps = parseRamps(raw.ramps, new Set(palette))
   if (raw.directions !== undefined && raw.directions !== null) {
     doc.directions = parseDirections(raw.directions, frameIds, doc.width, doc.height)
@@ -419,6 +436,8 @@ function readPixelDocument(value: unknown): PixelDocument {
     doc.groups = groups
     doc.schemaVersion = PIXEL_LAYER_GROUP_SCHEMA_VERSION
   }
+  if (layers.some((l) => l.partOf !== undefined)) doc.schemaVersion = PIXEL_LAYER_PIECE_SCHEMA_VERSION
+  if (layers.some((l) => l.limb)) doc.schemaVersion = PIXEL_LAYER_LIMB_SCHEMA_VERSION
   if (raw.finish !== undefined && raw.finish !== null) doc.finish = parseFinish(raw.finish, frameIds)
   if (raw.itemAnimationLoop !== undefined) {
     if (typeof raw.itemAnimationLoop !== 'boolean') throw new Error('배치 애니메이션의 반복 설정을 확인해 주세요.')
@@ -600,6 +619,12 @@ function parseLayer(value: unknown, what: string, frameIds: Set<string>): Layer 
   }
   if (raw.locked !== undefined && asBool(raw.locked, `${what}.locked`)) base.locked = true
   if (raw.groupId != null) base.groupId = asString(raw.groupId, `${what}.groupId`)
+  if (raw.partOf != null) base.partOf = asString(raw.partOf, `${what}.partOf`)
+  if (raw.limb != null) {
+    const { part, depth } = asRecord(raw.limb, `${what}.limb`)
+    if (!isLayerLimbPart(part) || (depth !== 'near' && depth !== 'far')) throw new Error(`${what}.limb: 모르는 팔다리입니다`)
+    base.limb = { part, depth }
+  }
   switch (raw.kind) {
     case 'pixel':
       return { ...base, kind: 'pixel', cels: parseCels(raw.cels, `${what}.cels`, frameIds) }

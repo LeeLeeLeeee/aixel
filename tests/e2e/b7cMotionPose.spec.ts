@@ -12,10 +12,105 @@ import { readCharacterSpec, writeCharacterSpec } from '../../src/core/stages/cha
 import { oldPlan, planCuts } from '../fixtures/oldPlan'
 import { registerPose } from './stageScreen'
 import { openStage } from './w82Tabs'
+import { typeValue } from './typeValue'
 import { tallCopy } from './w81AssetFixture'
 import { requirePrereqs } from './prereqs'
 
 requirePrereqs('onboarding')
+
+test('W233 · 박자 막대와 카드의 선택, 시간, 되돌리기, 재생이 맞는다', async () => {
+  const { fixture, open } = await tallCopy('W233')
+  try {
+    await open(async page => {
+      await page.setViewportSize({ width: 1280, height: 800 })
+      await page.getByRole('button', { name: '톨', exact: true }).first().click()
+      await page.locator('.ws-next').click()
+      const screen = page.locator('.motion-pose')
+      await expect(screen.locator('.mp-images img').first()).toBeVisible({ timeout: 30000 })
+      const picks = screen.locator('.ct-pick'), grips = screen.locator('.ct-grip')
+      const cards = screen.locator('.mp-cuts article'), times = cards.locator('.mp-time')
+      const undo = screen.getByRole('button', { name: '되돌리기', exact: true })
+      const caption = screen.locator('.ct-caption > span')
+      await picks.nth(1).click()
+      await expect(cards.nth(1)).toHaveAttribute('aria-current', 'true')
+      await expect(caption).toHaveText('100 / 660 ms')
+      await expect(screen.getByText('▶ 원래 속도')).toBeInViewport({ ratio: 1 })
+      await expect(screen.locator('.cut-timing')).toBeInViewport({ ratio: 1 })
+      await page.screenshot({ path: test.info().outputPath('walk.png') })
+      const width = (await screen.locator('.ct-track').boundingBox())!.width
+      expect((await picks.nth(1).boundingBox())!.width).toBeCloseTo(width * 150 / 660, 0)
+      const grip = (await grips.nth(1).boundingBox())!
+      const x = grip.x + grip.width / 2, y = grip.y + grip.height / 2
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await page.mouse.move(x + width / 11, y, { steps: 5 })
+      await expect(caption).toHaveText('100 / 720 ms')
+      await expect(times.nth(1)).toHaveText('210ms ↔')
+      expect((await grips.nth(1).boundingBox())!.y).toBe(grip.y)
+      await page.screenshot({ path: test.info().outputPath('drag.png') })
+      await page.mouse.up()
+      await expect(cards.nth(1)).toContainText('잠금 풀기')
+      await expect(times).toHaveText([100, 210, 80, 100, 150, 80].map(ms => `${ms}ms ↔`))
+      await expect(screen.locator('.ct-tick')).toHaveText(['0', '100', '310', '390', '490', '640'])
+      await undo.click()
+      await expect(caption).toHaveText('100 / 660 ms')
+      await expect(cards.nth(1)).not.toContainText('잠금 풀기')
+      await cards.nth(2).locator('button').first().click()
+      await expect(picks.nth(2)).toHaveAttribute('aria-pressed', 'true')
+      const time = (await times.nth(2).boundingBox())!
+      await page.mouse.move(time.x + 5, time.y + 5)
+      await page.mouse.down()
+      await page.mouse.move(time.x + 35, time.y + 5)
+      await expect(caption).toHaveText('250 / 690 ms')
+      await page.keyboard.press('Escape')
+      await page.mouse.up()
+      await expect(caption).toHaveText('250 / 660 ms')
+      await grips.nth(2).press('ArrowRight')
+      await expect(caption).toHaveText('250 / 670 ms')
+      await undo.click()
+      await expect(caption).toHaveText('250 / 660 ms')
+      await screen.getByText('▶ 원래 속도').click()
+      await expect(grips.first()).toBeDisabled()
+      await expect.poll(() => screen.locator('.ct-head').evaluate(el => el.getBoundingClientRect().left))
+        .toBeGreaterThan(grip.x)
+      await page.screenshot({ path: test.info().outputPath('play.png') })
+      await screen.getByText('■ 멈춤').click()
+      await expect(grips.first()).toBeEnabled()
+
+      await screen.getByRole('button', { name: '더 보기', exact: true }).click()
+      const editor = page.locator('.pm-bottom')
+      await page.locator('[aria-controls=pm-more]').click()
+      const add = page.getByRole('button', { name: '뒤에 더하기', exact: true })
+      for (let n = 7; n <= 12; n++) {
+        await add.click()
+        await expect(editor.locator('.ct-pick')).toHaveCount(n)
+      }
+      await typeValue(page, '컷 11 시간', 20)
+      const short = editor.locator('.ct-pick').nth(10)
+      await expect(short).toHaveAttribute('title', /^11 .+ · 20ms$/)
+      await expect(short.locator('span')).toBeHidden()
+      expect((await short.boundingBox())!.width).toBeCloseTo(28, 0)
+      expect(await editor.locator('.ct-scroll').evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
+      await short.click()
+      await expect(editor.locator('.pm-cut').nth(10)).toHaveAttribute('data-picked', 'true')
+      await expect(editor.locator('.pm-cut').nth(10)).toBeInViewport()
+      await page.screenshot({ path: test.info().outputPath('twelve.png') })
+      const edge = (await editor.locator('.ct-grip').nth(10).boundingBox())!
+      await expect(editor.locator('.ct-grip').nth(10)).toBeInViewport({ ratio: 1 })
+      expect(edge.width).toBeGreaterThanOrEqual(16)
+      await page.mouse.move(edge.x + 11, edge.y + 5)
+      await page.mouse.down()
+      await page.mouse.move(edge.x + 11 + (await short.boundingBox())!.width / 2, edge.y + 5)
+      await page.mouse.up()
+      await expect(short).toHaveAttribute('title', /30ms$/)
+      await expect(editor.locator('.ct-pick').last()).toBeInViewport({ ratio: 1 })
+      await page.getByRole('button', { name: '되돌리기', exact: true }).click()
+      await expect(short).toHaveAttribute('title', /20ms$/)
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
 
 for (const camera of ['side', 'top-down', 'quarter'] as const) {
   test(`B7c · ${camera} · 걷기 사본 열기`, async () => {
@@ -330,7 +425,7 @@ test('확정한 자세의 바뀐 컷을 다듬기를 다시 열 때 바로 표�
       await page.locator('.ws-next', { hasText: '자세 만들기' }).click()
       const pose = page.locator('.motion-pose')
       const confirm = pose.locator('header .primary')
-      const values = pose.locator('nav details')
+      const values = pose.locator('nav details').filter({ has: page.locator('summary', { hasText: '틀 ▾' }) })
       await expect(pose.locator('.mp-images img').first()).toBeVisible({ timeout: 30_000 })
       // 부위로 등록한 옛 동작만 자세를 고친 뒤 다듬기로 돌아간다.
       await registerPose(page, { root: fixture.library.root, assetId }, '걷기')

@@ -10,8 +10,6 @@ import { mannequinLayer } from '../../src/core/methods/pixel/mannequin'
 import { armHands, weaponBoneOf } from '../../src/core/methods/pixel/weaponBone'
 import { rigLayer } from '../../src/core/stages/rigStages'
 import { setRigWeapon } from '../../src/core/stages/rigWeapon'
-import { readCharacterTasks } from '../../src/core/stages/characterTasks'
-import { confirmPoseTask, preparePose } from '../../src/core/stages/poseTaskWork'
 import { BODY_KINDS, renderFrame } from '../../src/core/methods/pixel/render'
 import { decodePng } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
@@ -19,7 +17,7 @@ import { readMotion } from '../../src/core/stages/motions'
 import { versionRef } from '../../src/core/stages/state'
 import { EDITOR_IPC } from '../../src/shared/api'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
-import { CHARACTER_TASK_IPC, type CharacterTaskTarget } from '../../src/shared/characterTasks'
+import { CHARACTER_TASK_IPC } from '../../src/shared/characterTasks'
 import { appWithRules, pauseIpc, writeTestSettings } from './taskFixture'
 import { tallCopy } from './w81AssetFixture'
 import { currentStage, expectMotion, openStage } from './w82Tabs'
@@ -74,25 +72,6 @@ async function openBodyRefit(page: Page) {
   await expect(dialog).toBeVisible()
   await expect(dialog.getByText('미리보기 만드는 중', { exact: true })).toHaveCount(0, { timeout: 45_000 })
   return dialog
-}
-
-async function cutBodyWithBaseline(asset: AssetHandle) {
-  const target: CharacterTaskTarget = { root: asset.lib.root, assetId: asset.meta.assetId, taskId: 'pose' }
-  const options = { pythonPath: process.env.AIXEL_TEST_PYTHON }
-  // The copied onboarding body predates the stored starting cut that the refit preview needs.
-  await preparePose(target, { kind: 'calculate', newCut: true }, options)
-  const { pose } = await readCharacterTasks(target)
-  if (pose?.recut) {
-    await preparePose(target, { kind: 'calculate', decision: { kind: 'fresh', sourceHash: pose.recut.sourceHash } }, options)
-  }
-  const ready = await readCharacterTasks(target)
-  const { confirmHash, confirmWhy } = ready.tasks.find(task => task.id === 'pose')!
-  expect(confirmHash, confirmWhy ?? '몸을 확정할 수 있어야 합니다.').toBeTruthy()
-  const reason = ready.pose?.confirmReason
-  await confirmPoseTask(target, {
-    confirmHash: confirmHash!,
-    ...(reason && { note: { reason: '시험용 몸의 관절과 부위를 확인했습니다.', checks: reason.checks } })
-  })
 }
 
 async function confirmPose(page: Page, words: string) {
@@ -171,7 +150,6 @@ for (const leave of [false, true]) test(leave ? '7-1. 손질 확정을 기다리
   const { fixture, assetId, open } = await tallCopy('W97 픽셀 손질 확정')
   try {
     const asset = await openAsset(fixture.library, assetId)
-    if (!leave) await cutBodyWithBaseline(asset)
     const touch = new StageStore<PixelDocument>(asset, '04-touch')
     const previous = await touch.latestVersion()
     const python = join(fixture.userData, 'cleanup-python')
@@ -255,6 +233,12 @@ exec "$(cat "$dir/python-path")" "$@"
   }
 })
 
+/** 관절: the list beside the picture, for joints that lie on each other. */
+async function pickJoint(page: Page, name: string): Promise<void> {
+  await page.locator('.ed-joint-list summary').click()
+  await page.getByRole('group', { name: '관절', exact: true }).getByRole('button', { name, exact: true }).last().click()
+}
+
 test('7-3. 휘두르기 컷 수와 순서는 편집기에서 고정', async ({}, testInfo) => {
   test.setTimeout(150_000)
   const { fixture, assetId, open } = await tallCopy('W97 휘두르기 컷 복제')
@@ -297,8 +281,7 @@ test('7-5. 관절 편집기에서 무기 관절 만들기', async ({}, testInfo)
       await page.setViewportSize({ width: 1440, height: 900 })
       await button(page, '톨').first().click()
       await openStage(page, /^관절/)
-      await expect(page.locator('.wt-cut')).toHaveCount(1)
-      await page.locator('.ws-timeline .wt-row-name').getByText('오른 손목', { exact: true }).last().click()
+      await pickJoint(page, '오른 손목')
       await expect(page.locator('.ed-point-strong')).toHaveCount(1)
       expect(await weaponHand(joints)).toBeUndefined()
       const weapon = button(page, '무기 관절 만들기')
@@ -307,7 +290,8 @@ test('7-5. 관절 편집기에서 무기 관절 만들기', async ({}, testInfo)
       await weapon.click()
       await expect.poll(() => weaponHand(joints), { timeout: 2_000 }).toBe('right')
       await expect(weapon).toHaveCount(0)
-      await expect(page.locator('.ws-timeline .wt-row-name').getByText('무기 끝', { exact: true })).toBeVisible()
+      await page.locator('.ed-joint-list summary').click()
+      await expect(page.getByRole('group', { name: '관절', exact: true }).getByRole('button', { name: '무기 끝', exact: true })).toBeVisible()
       await shot(page, testInfo, '05-weapon-made')
     })
   } finally {
@@ -378,7 +362,6 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
         await hit.click({ position: { x: rect.width / 2, y: rect.height * 0.15 } })
       }
 
-      await cutBodyWithBaseline(await openAsset(fixture.library, assetId))
       await makeWalk(page)
       await confirmWalk(page)
       await makeSwing(page)
@@ -466,7 +449,7 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
               await openStage(posePage, /^관절$/)
               await expect(posePage.getByRole('button', { name: '몸 다시 맞추기', exact: true })).toHaveCount(0)
               const [savedModel, savedJoints, savedParts] = await Promise.all([modelStage, jointStage, partStage].map(store => store.latestVersion()))
-              const basis = posePage.locator('.ws-bar-tools').getByText(/픽셀 손질 \d+판 기준 · 최신 아님/)
+              const basis = posePage.getByRole('toolbar', { name: '그림 도구' }).getByText(/픽셀 손질 \d+판 기준 · 최신 아님/)
               if (fresh) {
                 expect(savedModel!.version).toBe(oldModel!.version + 1)
                 expect(savedJoints!.version).toBe(oldJoints!.version + 1)
@@ -755,14 +738,13 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
           await openTori()
         }
         await openStage(page, /^관절/)
-        await page.locator('.ws-timeline .wt-row-name').getByText('오른 손목', { exact: true }).last().click()
+        await pickJoint(page, '오른 손목')
         expect(await weaponHand(joints)).toBeUndefined()
         const weapon = button('무기 관절 만들기')
         await weapon.click()
         await expect.poll(() => weaponHand(joints)).toBe('right')
         const initialWeapon = weaponJoint((await joints.readDraft()).document)!
-        const weaponEnd = page.locator('.ws-timeline .wt-row-name').getByText('무기 끝', { exact: true })
-        await weaponEnd.click()
+        await pickJoint(page, '무기 끝')
         const point = page.locator('.ed-point-strong')
         await expect(point).toHaveCount(1)
         const bounds = (await point.boundingBox())!

@@ -127,7 +127,7 @@ describe('무기 각도 값과 문서', () => {
     const { weapon: _, ...older } = now.from!.values
     expect(valueLine(t, now.from!.values)).toContain('무기 휘두름 15')
     expect(valueLine(t, older)).not.toContain('무기 휘두름')
-    expect(valueLine(t, older)).toContain('들어 올림 150')
+    expect(valueLine(t, older)).toContain('들어 올림 165')
   })
 })
 

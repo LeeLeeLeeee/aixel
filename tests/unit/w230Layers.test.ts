@@ -23,6 +23,12 @@ describe('W230 떼기와 복사', () => {
     expect([layers[1].cells[8], layers[1].cells[9], layers[1].cells[7]]).toEqual([null, null, DARK])
     expect(layers[2].cells.flatMap((c, i) => c ? [i] : [])).toEqual([8, 9])
     expect((after.layers[2] as PixelLayer).cels).not.toHaveProperty('f2')
+    // A piece of a piece still belongs to the first layer, and joining them back leaves no mark.
+    const again = await cellsToLayer(after, fixture.asset, after.layers[2].id, [{ frameId: 'f1', cells: [{ x: 2, y: 1 }] }], false)
+    const twice = parsePixelDocument({ ...after, layers: (again.changes[0] as { after: unknown }).after })
+    expect(twice.layers.map(({ partOf }) => partOf)).toEqual([undefined, undefined, 'body', 'body', undefined])
+    const joined = await mergeLayers(twice, fixture.asset, twice.layers.slice(1, 4).map(({ id }) => id))
+    expect((joined.changes[0] as unknown as { after: PixelLayer[] }).after.some(({ partOf }) => partOf)).toBe(false)
     expect((after.layers[1] as PixelLayer).cels.f2).toEqual((fixture.doc.layers[1] as PixelLayer).cels.f2)
   })
 

@@ -32,6 +32,8 @@ async function position(page: Page): Promise<{ x: number; y: number }> {
 
 /** Drags from the middle of `target` by (dx, dy) screen px; checks the words while still holding. */
 async function drag(page: Page, target: Locator, dx: number, dy: number, whileHolding: () => Promise<void>): Promise<void> {
+  // A handle waits while 되돌리기 is being saved, and a press on it then does nothing.
+  await expect(target).not.toHaveAttribute('aria-disabled', 'true')
   const b = await box(target)
   const x = b.x + b.width / 2
   const y = b.y + b.height / 2
@@ -67,8 +69,11 @@ test('M49: 레이어를 무대에서 끌고 화살표 키로 옮기며, 오른�
     const button = (name: string) => page.getByRole('button', { name, exact: true })
     const undo = page.getByRole('button', { name: /^되돌리기 · / })
     const state = page.getByTestId('layer-move-state')
-    const spot = (axis: 'X' | 'Y') => page.getByRole('button', { name: `위치 ${axis} 직접 적기` })
-    const placed = async () => ({ x: Number((await spot('X').textContent())!.slice(1)), y: Number((await spot('Y').textContent())!.slice(1)) })
+    // The tag beside the picture hides when the pointer and focus leave: the handle's own words stay.
+    const placed = async () => {
+      const [, x, y] = (await button('물보라 옮기기').getAttribute('title'))!.match(/위치 (-?\d+), (-?\d+)$/)!
+      return { x: Number(x), y: Number(y) }
+    }
 
     await button('바위 폭포').click()
     await openStage(page, /^레이어 편집$/)
@@ -99,6 +104,37 @@ test('M49: 레이어를 무대에서 끌고 화살표 키로 옮기며, 오른�
     await expect(undo).toHaveAccessibleName('되돌리기 · 물보라 위치 바꾸기')
     await undo.click()
     await expect.poll(placed).toEqual(start)
+
+    // 저장하는 동안 누른 키와 끈 것도 앞 저장이 끝난 뒤 저장합니다.
+    await app.evaluate(({ ipcMain }) => {
+      const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => Promise<unknown>> })._invokeHandlers
+      const save = handlers.get('stages:set-layered')!
+      handlers.set('stages:set-layered', async (...args) => { await new Promise((done) => setTimeout(done, 700)); return save(...args) })
+    })
+    const saving = page.getByTestId('layer-editor').getByText('저장 중', { exact: true })
+    await picked.focus()
+    await page.keyboard.press('ArrowRight')
+    await expect(saving).toBeVisible()
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowDown')
+    await drag(page, picked, scale * 2, 0, async () => { expect(await placed()).toEqual({ x: start.x + 3, y: start.y + 2 }) })
+    await expect(saving).toHaveCount(0)
+    expect(await placed()).toEqual({ x: start.x + 3, y: start.y + 2 })
+    for (const back of [{ x: start.x + 1, y: start.y }, start]) {
+      await undo.click()
+      await expect.poll(placed).toEqual(back)
+    }
+    const list = page.getByTestId('layer-row-spray').locator('.layer-pick')
+    await list.focus()
+    await page.keyboard.press('ArrowRight')
+    await expect(saving).toBeVisible()
+    await page.keyboard.press('ArrowDown')
+    await expect.poll(placed).toEqual({ x: start.x + 1, y: start.y + 1 })
+    await expect(undo).toHaveAccessibleName(`되돌리기 · 물보라 위치 ${start.x + 1},${start.y} → ${start.x + 1},${start.y + 1}`)
+    for (const back of [{ x: start.x + 1, y: start.y }, start]) {
+      await undo.click()
+      await expect.poll(placed).toEqual(back)
+    }
     // Shift는 8칸, 레이어 목록에 초점이 있을 때도 옮깁니다.
     await page.getByTestId('layer-row-spray').locator('.layer-pick').focus()
     await page.keyboard.press('Shift+ArrowDown')

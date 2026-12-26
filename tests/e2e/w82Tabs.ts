@@ -48,3 +48,9 @@ export async function expectNewMotion(page: Page, timeout?: number): Promise<voi
   else await expect(currentStage(page)).toHaveText('동작', { timeout })
   await expect(making(page)).toBeVisible({ timeout })
 }
+
+/** 다시 요청 is folded to its heading on a confirmed stage. */
+export async function openRedo(page: Page): Promise<void> {
+  const card = page.locator('details.redo-fold').first()
+  if (await card.getAttribute('open') === null) await card.locator('summary').click()
+}

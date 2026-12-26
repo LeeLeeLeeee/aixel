@@ -99,11 +99,11 @@ function sideCells(fit: MannequinFit, doc: MotionDoc, share: number): Rgba[] {
 }
 
 /** The empty sheet: the cells' borders and the floor in each. */
-function emptySheet(share = 1): Rgba {
+function emptySheet(share = 1, rows: number = SKETCH.rows): Rgba {
   const [width, height, floor] = [CELL.width * share, CELL.height * share, CELL.floor * share]
-  const sheet = blankImage(width * SKETCH.columns, height * SKETCH.rows)
+  const sheet = blankImage(width * SKETCH.columns, height * rows)
   fill(sheet, 0, 0, sheet.width, sheet.height, BACK)
-  for (let row = 0; row < SKETCH.rows; row++) {
+  for (let row = 0; row < rows; row++) {
     fill(sheet, 0, row * height + floor, sheet.width, 2, FLOOR)
     if (row) fill(sheet, 0, row * height - 1, sheet.width, 2, LINE)
   }
@@ -114,7 +114,8 @@ function emptySheet(share = 1): Rgba {
 /** The motion's poses laid out as the sketch is, for the AI to compare the two. */
 export function sideSheet(fit: MannequinFit, doc: MotionDoc): Rgba {
   const share = 0.5
-  const sheet = emptySheet(share)
+  // W233: a cut added to the sketch's eight goes on a row below.
+  const sheet = emptySheet(share, Math.max(SKETCH.rows, Math.ceil(doc.cuts.length / SKETCH.columns)))
   for (const [i, cell] of sideCells(fit, doc, share).entries()) {
     paste(sheet, cell, (i % SKETCH.columns) * cell.width, Math.floor(i / SKETCH.columns) * cell.height)
   }
@@ -320,6 +321,7 @@ export async function prepareSketchRead(asset: AssetHandle, id: string, doc: Mot
   const turn = doc.turn ?? 'none'
   const numbers = (list: number[]): string => list.length ? list.map((i) => i + 1).join(', ') : '없음'
   const starred = saved.sketch.cuts.flatMap(({ star }, i) => star ? [i] : [])
+  const added = doc.cuts.some((_, i) => cells[i] !== i)
   const filled = doc.cuts.flatMap((cut, i) => doc.keys[cut.id] ? [] : [i])
   return { images: [file], prompt: [
     (await readFile(join(resourceRoot, 'resources/stages/motion-sketch-read.md'), 'utf8')).trim(),
@@ -329,7 +331,8 @@ export async function prepareSketchRead(asset: AssetHandle, id: string, doc: Mot
     ...(request.trim() && request.trim() !== saved.sketch.request ? [`- 덧붙인 요청: ${request.trim()}`] : []),
     `- 사람이 고른 방향: ${TURN_WORDS[turn]}. ${spinWords(bodyPlanFor(body), turn)}`,
     ...flipRead(bodyPlanFor(body), turn, doc.cuts.flatMap((cut, i) => i && doc.keys[cut.id] ? [{ number: i + 1, turned: saved.sketch.cuts[cells[i]]?.turned }] : [])),
-    `- 별표 컷: ${numbers(starred)}`,
+    ...(added ? [`- 시안을 받은 뒤 컷을 더하거나 뺐다. 컷과 시안 칸의 짝: ${doc.cuts.map((_, i) => `컷 ${i + 1}=${cells[i] < 0 ? '시안에 없음(앞뒤 컷 사이로 맞춘다)' : `${cells[i] + 1}번 칸`}`).join(', ')}`] : []),
+    `- 별표 ${added ? '칸' : '컷'}: ${numbers(starred)}`,
     `- 앱이 채우는 사이 컷: ${numbers(filled)}`,
     ...curlRead(bodyPlanFor(body))
   ].join('\n') }

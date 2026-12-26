@@ -502,6 +502,11 @@ if (plan.modelPose) {
     const baseHash = /baseHash\): (\w+)/.exec(await call('mannequin_read', {}))?.[1]
     match(await call('mannequin_pose', { baseHash, ...pose }), /고쳤습니다/)
   }
+  if (plan.movementCheck) {
+    const text = await call('mannequin_preview', { check: true })
+    match(await call('mannequin_preview', { check: true }), /이미 한 번/)
+    out({ type: 'item.completed', item: { type: 'agent_message', text } })
+  }
   out(codex ? { type: 'turn.completed' } : { type: 'result', subtype: 'success', result: '모형을 맞췄습니다' })
   process.exit(0)
 }

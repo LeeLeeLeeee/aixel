@@ -80,6 +80,7 @@ export function parseMannequinFit(value: unknown, what: string, projected = fals
   const fit: MannequinFit = {
     template: template.id,
     templateVersion,
+    ...(raw.chinRow != null && { chinRow: asInt(raw.chinRow, `${what}.chinRow`, 0) }),
     body, joints, extras, rest,
     view: { azimuth: finite(view.azimuth, `${what}.view.azimuth`), elevation: finite(view.elevation, `${what}.view.elevation`) },
     scale: finite(raw.scale, `${what}.scale`),
@@ -120,10 +121,11 @@ function current(fit: MannequinFit, path: MannequinPath): unknown {
     case 'view': return fit.view
     case 'scale': return fit.scale
     case 'ground': return fit.ground
+    case 'chinRow': return fit.chinRow ?? null
   }
 }
 
-function afterProblem(fit: MannequinFit, path: MannequinPath, after: unknown): string | null {
+function afterProblem(fit: MannequinFit, path: MannequinPath, after: unknown, height: number): string | null {
   const template = bodyPlanFor(fit)
   switch (path[0]) {
     case 'rest': return poseValueProblem(template, path[1], after)
@@ -135,6 +137,7 @@ function afterProblem(fit: MannequinFit, path: MannequinPath, after: unknown): s
       return viewProblem(view)
     }
     case 'scale': return typeof after === 'number' && Number.isFinite(after) ? scaleProblem(after) : '배율에는 숫자를 넣습니다'
+    case 'chinRow': return after === null || (typeof after === 'number' && Number.isInteger(after) && after >= 0 && after < height) ? null : '턱 선은 그림 안의 한 줄에 놓습니다'
     case 'ground': {
       const g = after as { x?: unknown; y?: unknown } | null
       return g && typeof g === 'object' && [g.x, g.y].every((n) => typeof n === 'number' && Number.isFinite(n)) ? null : '바닥 기준점에는 x, y 숫자를 넣습니다'
@@ -142,7 +145,7 @@ function afterProblem(fit: MannequinFit, path: MannequinPath, after: unknown): s
   }
 }
 
-const PATHS = new Set(['rest', 'body', 'joints', 'view', 'scale', 'ground'])
+const PATHS = new Set(['rest', 'body', 'joints', 'view', 'scale', 'ground', 'chinRow'])
 
 /**
  * Value changes for edits of the model, all or nothing: every `before` must be the value now (else someone changed it
@@ -161,7 +164,7 @@ export function mannequinChanges(doc: PixelDocument, edits: MannequinEdit[]): Va
     }
     const now = current(layer.mannequin, path)
     if (canonicalJson(now) !== canonicalJson(edit.before ?? null)) wrong.push(`${path.join('.')}: 지금 ${canonicalJson(now)}`)
-    const problem = afterProblem(layer.mannequin, path, edit.after)
+    const problem = afterProblem(layer.mannequin, path, edit.after, doc.height)
     if (problem) throw new Error(problem)
     changes.push({ type: 'value', path: ['layers', index, 'mannequin', ...path], before: (now ?? null) as ValueChange['before'], after: structuredClone(edit.after) as ValueChange['after'] })
   }

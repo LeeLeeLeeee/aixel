@@ -1,22 +1,28 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { projectDrawMotion } from '../../../shared/drawMotion'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { motionForBody, motionGround, onPlanOf, withCurls } from '../../../shared/bodyMotion'
 import { isGameMotionName } from '../../../shared/gameMotionNames'
 import { reverseTurn, turnMismatch } from '../../../shared/bodyTurn'
 import { lockFeet, screenDrag } from '../../../shared/footLock'
-import { clamp } from '../../scene/DragHandle'
+import { CutTiming, dragTime, timedCuts, type TimeDrag } from '../../mannequin/CutTiming'
+import { clamp, DragHandle } from '../../scene/DragHandle'
 import { HandleTags, type HandleTag } from '../effects/HandleTags'
 import { curlTag } from '../../mannequin/curlTag'
 import { PoseRings, type PoseRing } from './PoseRings'
+import { MotionPath } from './MotionPath'
 import type { MotionSketchView } from '../../../shared/motionSketch'
 import { partDef, ROOT_MOVE, rootAngles, type MannequinPose } from '../../../shared/mannequin'
 import { ringValue, rootMove, screenTurn } from '../../../shared/mannequinHandles'
 import { partMiddle } from '../../../shared/partCurl'
-import type { MannequinDocAction } from '../../../shared/mannequinLibrary'
+import type { MannequinDocAction, MannequinDocView } from '../../../shared/mannequinLibrary'
 import { cameraFor, projectJoints, toScreen } from '../../../shared/mannequinModel'
-import { MS_LIMIT, copyToOtherSide, cutPose, flipPose, motionLength, type Ease, type MotionDoc } from '../../../shared/mannequinMotion'
+import { copyToOtherSide, cutPose, flipPose, motionLength, type Ease, type MotionDoc } from '../../../shared/mannequinMotion'
 import { cutRgba, sheetFrame } from '../../../shared/mannequinSheet'
 import { changedCutOrder, changedCutsMessage, drawnWhole, poseDirectionFit, type PoseAction, type PoseDirection, type PoseSession } from '../../../shared/motionPose'
 import { projectMotion } from '../../../shared/motionPoseChecks'
+import { checkPhysics, type Feel, type PhysicsCheck } from '../../../shared/motionPhysics'
+import { CHECK_WORDS, cutBetween, fixPhysics, fixWords, groundBody, issueWords, liftLeap, physicsIssues } from '../../../shared/physicsFix'
+import physicsRules from '../../../../resources/rules/motionPhysics.json'
 import { basisOf, templateById, templateMotion, templateValues } from '../../../shared/motionTemplates'
 import { partNamesIn } from '../../../shared/partNames'
 import { DIRECTION_WORDS } from '../../../shared/rig'
@@ -31,6 +37,8 @@ import { SketchCell } from './SketchCell'
 import { drawDirections, polishDirections } from './startPolish'
 import { NameField } from '../../mannequin/MotionBoard'
 import { CurlHandle } from '../../mannequin/CurlHandle'
+import { addLater, saveLater, type LaterEdit } from '../../mannequin/laterEdits'
+import { untilSaved } from '../../common/pendingEdits'
 import { PoseMotionEditor } from '../../mannequin/PoseMotionEditor'
 import './motionPose.css'
 
@@ -75,7 +83,9 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
   const targetGame = games.gameId ?? games.own
   const modelWhy = session.modelSendWhy ?? (!targetGame ? '모형을 받을 게임을 골라 주세요.' : undefined)
   const [sent, setSent] = useState<{ gameId: string; version: number } | null>(null)
-  const timing = useRef<{ x: number; ms: number } | null>(null)
+  const cards = useRef<HTMLDivElement>(null)
+  const [msDrag, setMsDrag] = useState<TimeDrag | null>(null)
+  const timed = timedCuts(doc.cuts, msDrag)
   const [note, setNote] = useState('')
   const [readError, setReadError] = useState<string | null>(null)
   const [readAttempt, setReadAttempt] = useState(0)
@@ -97,13 +107,32 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
   const template = doc.from && (templateById(doc.from.template, doc.from.version) ?? templateById(doc.from.template))
   const canvas = useRef<HTMLCanvasElement>(null)
   const facing = useMemo(() => poseDirectionFit(session, source), [session, dir])
-  const frames = useMemo(() => projectMotion(facing, doc, source.amount), [facing, doc, source.amount])
+  const project = (draft: MotionDoc) => whole && source.carry
+    ? projectDrawMotion(facing, draft, source.amount, source.carry, doc)
+    : projectMotion(facing, draft, source.amount)
+  const frames = useMemo(() => project(doc), [facing, doc, source.amount, source.carry, whole])
   const ground = motionGround(doc)
-  const box = useMemo(() => sheetFrame(facing, frames.map(f => f.pose), null, ground), [frames])
+  const feel: Feel = copy.feel ?? 'game'
+  const moving = useMemo(() => ({ size: session.size, feel }), [session.size, feel])
+  const [lifted, lift] = useState<MotionDoc | null>(null)
+  const saved = useMemo(() => checkPhysics(facing, doc, moving, frames), [facing, doc, moving, frames])
+  const physics = useMemo(() => lifted ? checkPhysics(facing, lifted, moving, project(lifted)) : saved, [facing, lifted, moving, saved, source.amount, source.carry, whole])
+  // 관절 범위 is told with the pictures.
+  const issues = useMemo(() => physicsIssues(physics).filter(({ check }) => check !== 'limits'), [physics])
+  const off = useMemo(() => new Set(issues.filter(({ check }) => check === 'arc' || check === 'drift').map(({ cut }) => cut)), [issues])
+  const righted = useMemo(() => issues.length && !lifted ? fixPhysics(fit, doc, { ...moving, betweens: true }) : doc, [fit, doc, moving, issues, lifted])
+  const wrong = useMemo(() => {
+    const out = new Map<number, string[]>()
+    for (const issue of issues) out.set(issue.cut, [...out.get(issue.cut) ?? [], issueWords(issue, fit.scale)])
+    // A missing cut in between is told where it is missing too; only a person adds one.
+    for (const { kind, cut, to, text } of physics.advice) if (kind === 'gap') out.set(cut, [...out.get(cut) ?? [], `${cut + 1}→${to! + 1}컷 · ${text}`])
+    return out
+  }, [issues, physics, fit])
+  const box = useMemo(() => sheetFrame(facing, frames.map(f => f.pose), null, ground, frames.map(f => f.model)), [frames])
   const { pose, model } = useMemo(() => {
     if (!preview) return frames[i]
     // What the character's rest pose and a new walk add to the pose shows while dragging too, so nothing jumps.
-    return projectMotion(facing, { ...doc, keys: { ...doc.keys, [cut.id]: { pose: preview, ease: key?.ease ?? 'step' } } }, source.amount)[i]
+    return project({ ...doc, keys: { ...doc.keys, [cut.id]: { pose: preview, ease: key?.ease ?? 'step' } } })[i]
   }, [preview, frames, i])
   const joints = projectJoints(box.fit, model).filter(j => j.kind === 'joint')
   const selected = partDef(model.template, part)
@@ -118,10 +147,12 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
   const act = async (action: MannequinDocAction) => {
     const result = await window.aixelMannequinLibrary.act(root, 'motion', view.id, action)
     if (!result.ok) throw new Error(result.error)
-    return { ...session, view: result.value }
+    return result.value
   }
   const run = async (job: () => Promise<PoseSession>, message = '') => {
-    if (busy) return
+    if (!busy) await go(job, message)
+  }
+  const go = async (job: () => Promise<PoseSession>, message = '') => {
     play(false)
     wait(true)
     tell('')
@@ -138,21 +169,73 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
     }
   }
   const request = (action: PoseAction, message?: string) => run(() => window.aixelMotions.pose({ root, assetId }, action), message)
-  const history = (type: 'undo' | 'redo') => run(() => act({ type, hash: view.hash }))
-  const edit = (document: MotionDoc, reason: string) => run(() => act({ type: 'edit', hash: view.hash, reason, document: withCurls(document, facing) }))
+  // W233: arrow keys pressed during a save are saved after it. They are taken until the screen shows that it is over.
+  const waiting = useRef<LaterEdit[]>([])
+  const taking = useRef(false)
+  const looping = useRef(false)
+  const latest = useRef(view)
+  latest.current = view
+  useLayoutEffect(() => { if (!busy) taking.current = false })
+  const saveAll = (first: () => Promise<MannequinDocView>, message?: string) => {
+    taking.current = looping.current = true
+    return untilSaved(go(async () => {
+      try {
+        latest.current = await saveLater(waiting.current, await first(), (document, reason, { hash }) =>
+          act({ type: 'edit', hash, reason, document: withCurls(document as MotionDoc, facing) }))
+        return { ...session, view: latest.current }
+      } finally {
+        waiting.current = []
+        looping.current = false
+      }
+    }, message))
+  }
+  const save = async (action: MannequinDocAction, message?: string) => {
+    if (!busy) await saveAll(() => act(action), message)
+  }
+  const history = (type: 'undo' | 'redo') => save({ type, hash: view.hash })
+  const edit = (document: MotionDoc, reason: string) => save({ type: 'edit', hash: view.hash, reason, document: withCurls(document, facing) })
+  const right = () => save({ type: 'edit', hash: view.hash, reason: '움직임 고치기', document: righted }, `고침 · ${fixWords(doc, righted).join(' · ')}`)
+  const liftTo = (cuts: number[], top: number, commit: boolean) => {
+    const next = liftLeap(fit, doc, moving, cuts, top)
+    const words = `떠 있는 시간 ${(cuts.reduce((sum, n) => sum + next.cuts[n].ms, 0) / 1000).toFixed(2)}초 · 전체 ${(motionLength(next.cuts) / 1000).toFixed(2)}초`
+    if (!commit) { lift(next); return tell(words) }
+    lift(null)
+    void save({ type: 'edit', hash: view.hash, reason: '뛰는 높이', document: next }, words)
+  }
   const patch = (changes: Partial<typeof cut>, at = i) => doc.cuts.map((c, n) => n === at ? { ...c, ...changes } : c)
+  const saveTime = (id: string, ms: number) => {
+    void edit({ ...doc, cuts: patch({ ms, held: 'person' }, doc.cuts.findIndex(c => c.id === id)) }, '컷 시간')
+  }
   const setPose = (pose: MannequinPose, reason: string, ease: Ease = key?.ease ?? 'linear') =>
     edit({ ...doc, cuts: patch({ held: 'person' }), keys: { ...doc.keys, [cut.id]: { pose, ease } } }, reason)
   // 화면에 보이는 자세: 동작이 건드리지 않은 관절은 캐릭터의 기본 자세를 따릅니다.
-  const start = cutPose(doc, i)
-  const standing: MannequinPose = { ...cutPose(motionForBody(doc, facing), i), ...start }
-  /** 바뀐 값만 적습니다. 기본 자세까지 적으면 다른 컷의 그 관절이 0으로 바뀝니다. */
-  const changedFrom = (next: MannequinPose): MannequinPose =>
-    ({ ...start, ...Object.fromEntries(Object.entries(next).filter(([name, value]) => value !== standing[name])) })
-  const curled = (next: MannequinPose): MannequinPose => {
-    // 곧게 편 벤드는 값이 빠져 오므로 0으로 적습니다.
-    const straight = selected!.curl!.map(({ name }) => `${part}.${name}`).filter(name => next[name] === undefined && standing[name])
-    return { ...changedFrom(locked ? lockFeet(fit, standing, next, frames[i].support) : next), ...Object.fromEntries(straight.map(name => [name, 0])) }
+  const poseIn = (document: MotionDoc, n: number, support: string[]) => {
+    const start = cutPose(document, n)
+    const standing: MannequinPose = { ...cutPose(motionForBody(document, facing), n), ...start }
+    /** 바뀐 값만 적습니다. 기본 자세까지 적으면 다른 컷의 그 관절이 0으로 바뀝니다. */
+    const changedFrom = (next: MannequinPose): MannequinPose =>
+      ({ ...start, ...Object.fromEntries(Object.entries(next).filter(([name, value]) => value !== standing[name])) })
+    const moved = (next: MannequinPose): MannequinPose => changedFrom(locked ? lockFeet(fit, standing, next, support) : next)
+    const curled = (next: MannequinPose): MannequinPose => {
+      // 곧게 편 벤드는 값이 빠져 오므로 0으로 적습니다.
+      const straight = selected!.curl!.map(({ name }) => `${part}.${name}`).filter(name => next[name] === undefined && standing[name])
+      return { ...moved(next), ...Object.fromEntries(straight.map(name => [name, 0])) }
+    }
+    return { start, standing, moved, curled }
+  }
+  const { start, standing, moved, curled } = poseIn(doc, i, frames[i].support)
+  /** 저장 중에 누른 화살표는 누를 때의 컷과 부위에, 앞의 저장이 남긴 자세에 이어서 적습니다. */
+  const later = (handle: string, reason: string, change: (at: ReturnType<typeof poseIn>) => MannequinPose) => {
+    if (!taking.current) return
+    addLater(waiting.current, { of: `${cut.id}/${part}/${handle}`, reason: () => reason, apply: saved => {
+      const document = saved as MotionDoc
+      const n = document.cuts.findIndex(({ id }) => id === cut.id)
+      if (n < 0) return document
+      const pose = change(poseIn(document, n, projectMotion(facing, document, source.amount)[n].support))
+      return { ...document, cuts: document.cuts.map((c, k) => k === n ? { ...c, held: 'person' } : c),
+        keys: { ...document.keys, [cut.id]: { pose, ease: document.keys[cut.id]?.ease ?? 'linear' } } }
+    } })
+    if (!looping.current) void saveAll(async () => latest.current)
   }
   const setAngle = (name: string, value: number, min: number, max: number, reason: string) => {
     const next = Math.min(max, Math.max(min, value))
@@ -294,10 +377,15 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
   const turn = (key: string, value: number, commit: boolean, reason: string) => {
     if (value === (standing[key] ?? 0)) return commit ? drop() : show(null)
     const turned = { ...standing, [key]: value }
-    const next = changedFrom(locked ? lockFeet(fit, standing, turned, frames[i].support) : turned)
+    const next = moved(turned)
     if (!commit) { hold(key); return show(next) }
     drop()
     void setPose(next, reason)
+  }
+  const laterTurn = (key: string, steps: number) => {
+    if (key === 'height') return later(key, '높이 끌기', at => at.moved({ ...at.standing, 'root.y': +clamp((at.standing['root.y'] ?? 0) + steps * .01, ...ROOT_MOVE.y).toFixed(3) }))
+    const { label, min, max } = rings.find(r => r.key === key)!
+    later(key, `${label} 끌기`, at => at.moved({ ...at.standing, [key]: clamp(Math.round(at.standing[key] ?? 0) + steps, min, max) }))
   }
   const heightNow = +(shown['root.y'] ?? 0).toFixed(3)
   const curlClear = joint && curlAt && canvas.current ? Math.hypot(curlAt.x - joint.x - .5, curlAt.y - joint.y - .5) * canvas.current.clientHeight / box.height : null
@@ -360,7 +448,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
     <header>
       <button disabled={saving} onClick={onBack}>‹ 동작</button>
       <strong>{copy.name} / 자세</strong>
-      <span>한 주기 {motionLength(doc.cuts) / 1000}초 · {doc.loop ? '반복' : '한 번'} · {doc.cuts.length}컷
+      <span>한 주기 {motionLength(timed) / 1000}초 · {doc.loop ? '반복' : '한 번'} · {doc.cuts.length}컷
         {doc.hit && ` · 타격 컷 ${doc.cuts.findIndex(c => c.id === doc.hit!.cutId) + 1}`}</span>
       <button disabled={busy || !view.undoReason} onClick={() => history('undo')}>{view.undoReason === 'AI 편집' ? 'AI 편집 되돌리기' : '되돌리기'}</button>
       <button disabled={busy || !view.redoReason} onClick={() => history('redo')}>다시</button>
@@ -378,6 +466,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
       {sent && <button type="button" disabled={busy} onClick={() => void openGame()}>game-workbench에서 열기</button>}
       {modelWhy && <span id="mp-model-send-reason">{modelWhy}</span>}
       {whole ? <>
+        {wrong.size > 0 && !confirmed && <span className="mp-left">어긋난 컷 {wrong.size}</span>}
         {undrawn > 0 ? <RunButton pick={pickAI} className={waitingStage ? '' : 'primary'} label="자세 정하고 그리기" generations={undrawn}
           note="「자세 잡기」와 컷 그리기에 씁니다."
           disabled={busy || !!workerWhy || seen !== view.hash} title={seen !== view.hash ? '원래 속도로 한 주기를 재생하세요' : workerWhy ?? undefined} onClick={() => void draw()} />
@@ -413,8 +502,20 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
           </select> : <><input type="number" min={v.min} max={v.max} step={v.step} value={values[v.id] ?? v.value}
             onChange={e => change({ ...values, [v.id]: +e.target.value })} />{v.unit}</>}</label>)}
         <button disabled={busy || doc.cuts.some(c => c.held)} title="고친 컷은 잠금을 풀고 다시 만드세요"
-          onClick={() => edit({ ...onPlanOf(templateMotion(template, values, basisOf(fit, doc.from?.basis.hand), true), fit), name: copy.name }, '틀 값')}>값으로 다시 만들기</button>
+          onClick={() => {
+            const made = onPlanOf(templateMotion(template, values, basisOf(fit, doc.from?.basis.hand), true), fit)
+            const next = template.id === 'humanoid-fall' ? groundBody(fit, made, moving) : made
+            void edit({ ...next, name: copy.name }, '틀 값')
+          }}>값으로 다시 만들기</button>
       </section></details>}
+      <details className="mp-checks"><summary>움직임{physics.gravity && ` · 중력 ${physics.gravity.used.toFixed(1)}배`} · {wrong.size ? `어긋난 컷 ${wrong.size}` : '맞음'}{physics.advice.length > 0 && ` · 제안 ${physics.advice.length}개`} ▾</summary><section>
+        {physics.advice.map(({ kind, cut, to, text }) => <p key={`${kind}-${cut}`}>{cut + 1}{to !== undefined && `→${to + 1}`}컷 · {text}</p>)}
+        <label>느낌 <select value={feel} disabled={busy} onChange={e => void request({ type: 'feel', id: view.id, feel: e.target.value as Feel })}>
+          {(['real', 'game', 'big'] as const).map(id => <option key={id} value={id}>{physicsRules.feel[id].label} · 중력 {physicsRules.feel[id].min}~{physicsRules.feel[id].max}배</option>)}</select></label>
+        {(Object.keys(CHECK_WORDS) as PhysicsCheck[]).map(check => <p key={check}>{CHECK_WORDS[check]} · {physics.checks[check] === null ? `해당 없음 (${physics.notes[check] ?? '잴 것이 없음'})`
+          : physics.checks[check]!.length ? `어긋남 ${physics.checks[check]!.length}` : '맞음'}</p>)}
+      </section></details>
+      {issues.length > 0 && <button disabled={busy || righted === doc} title={righted === doc ? '자세를 바꿔야 풀리는 것만 남았습니다' : '높이, 시간, 위치와 밀린 다리를 앱이 계산해 맞춥니다. 잠근 컷은 그대로 둡니다'} onClick={() => void right()}>고치기</button>}
       {doc.turn && <TurnSelect value={doc.turn} disabled={busy} onChange={turn => void edit({ ...doc, turn }, '도는 방향')} />}
       <input aria-label="자세 요청" placeholder="어떤 자세인가요?" value={prompt} onChange={e => write(e.target.value)} />
       {runId ? <button onClick={() => window.aixelRuns.cancelRun(runId)}>멈추기</button>
@@ -457,7 +558,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
               : rootMove(standing, standing, screenDrag(facing.view, dx * scale, dy * scale))
             hold(angle ? `${j.part}.${angle.name}` : null)
             tell(result.stopped ?? '')
-            grab.next = changedFrom(locked ? lockFeet(fit, standing, result.rest, frames[i].support) : result.rest)
+            grab.next = moved(result.rest)
             show(grab.next)
           }}
           onPointerCancel={drop}
@@ -467,6 +568,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
           }} />)}
         {joint && !playing && <div className="mp-turn" style={place(joint)}>
           <PoseRings key={part} rings={rings} clear={curlClear === null ? [] : [curlClear]} name={who} disabled={busy} onCancel={drop}
+            onLater={laterTurn}
             onTurn={(key, value, commit) => turn(key, value, commit, `${rings.find(r => r.key === key)!.label} 끌기`)}
             height={selected?.parent ? undefined : { start: () => {
               const scale = box.height / canvas.current!.clientHeight / box.fit.scale
@@ -475,6 +577,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
             } }} />
         </div>}
         {selected && curlPart && curlAt && !playing && <CurlHandle key={cut.id + part} def={selected} part={curlPart} world={model.world.get(part)!} pose={standing} locked={busy} tagged
+          onLater={change => later('curl', `${selected.label} 벤드`, at => at.curled(change(at.standing)))}
           onDragging={on => hold(on ? 'curl' : null)}
           at={{ left: `${100 * (chip.flip ? 1 - curlAt.x / box.width : curlAt.x / box.width)}%`, top: `${100 * curlAt.y / box.height}%` }}
           planeDelta={(dx, dy) => {
@@ -491,12 +594,15 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
         held={held === 'root.y' ? 'height' : held} disabled={busy} />
       <div data-avoid className="mp-images">
         <strong>{whole ? '모형 시트' : '픽셀 초안'} · {i + 1}번 컷</strong>
+        {!playing && wrong.has(i) && <p className="mp-reasons">{wrong.get(i)!.map(text => <span key={text}>{text}</span>)}</p>}
         {(parallel ? directions : [chip]).map(d => {
           const p = pictures.find(p => p.dir === (d.flip ?? d.dir))!
           const src = p.pictures?.[i]
           if (p.kept) return <div key={d.dir}>{DIRECTION_WORDS[d.dir]} · 지금 그림 유지</div>
           if (p.sheet) return <div key={d.dir}>{DIRECTION_WORDS[d.dir]}
-            <img className="mp-sheet" src={p.sheet[i]} alt={`${DIRECTION_WORDS[d.dir]} 모형 시트`} style={{ transform: d.flip ? 'scaleX(-1)' : '' }} /></div>
+            <div className="mp-sheet-at"><img className="mp-sheet" src={p.sheet[i]} alt={`${DIRECTION_WORDS[d.dir]} 모형 시트`} style={{ transform: d.flip ? 'scaleX(-1)' : '' }} />
+              {!playing && d.dir === dir && p.sheetAt && <MotionPath result={physics} saved={saved.path} sheet={p.sheetAt} view={facing.view} off={off} index={i} flip={!!d.flip} disabled={busy}
+                wrong={wrong} onCut={move} onLift={liftTo} onCancel={() => { lift(null); tell('') }} />}</div></div>
           if (p.models) return <div key={d.dir}>{DIRECTION_WORDS[d.dir]} · 부위 판 없음
             <img src={p.models[i]} alt={`${DIRECTION_WORDS[d.dir]} 모형`} style={{ transform: d.flip ? 'scaleX(-1)' : '' }} /></div>
           return <div key={d.dir}>{DIRECTION_WORDS[d.dir]} {src ? [1, 2].map(scale => <span key={scale}>{scale}배 <img src={src} alt={`${DIRECTION_WORDS[d.dir]} ${scale}배 초안`}
@@ -517,33 +623,26 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
         onClick={() => edit({ ...doc, cuts: patch({ held: 'person', support: frames[i].support.includes(id) ? frames[i].support.filter(x => x !== id) : [...frames[i].support, id] }) }, '디딤발')}>{label(id)}</button>)}</details>
 
     </fieldset>
-    <div className="mp-cuts" aria-label="컷별 디딤과 물을 것">
-      {doc.cuts.map((c, n) => <article key={c.id} aria-current={n === i}>
+    <div ref={cards} className="mp-cuts" aria-label="컷별 디딤과 물을 것">
+      {timed.map((c, n) => <article key={c.id} aria-current={n === i}>
         <button aria-pressed={i === n} onClick={() => move(n)}>{doc.keys[c.id] ? '◆' : '◇'} {n + 1}{sketch?.cuts[sketchAt(c.id)]?.star ? ' ★' : ''}{c.held ? ' · 잠금' : ''}</button>
-        <button disabled={busy || playing} className="mp-time" aria-label={`${n + 1}번 시간 끌기`}
-          onPointerDown={e => {
-            e.currentTarget.setPointerCapture(e.pointerId)
-            timing.current = { x: e.clientX, ms: c.ms }
-          }}
-          onPointerMove={e => {
-            if (!timing.current) return
-            timing.current.ms = Math.max(MS_LIMIT.min, Math.min(MS_LIMIT.max, c.ms + Math.round(e.clientX - timing.current.x)))
-            tell(`${n + 1}번 · ${timing.current.ms}ms`)
-          }}
-          onPointerCancel={() => { timing.current = null }}
-          onPointerUp={() => {
-            const ms = timing.current?.ms
-            timing.current = null
-            if (ms && ms !== c.ms) void edit({ ...doc, cuts: patch({ ms, held: 'person' }, n) }, '컷 시간')
-          }}>{c.ms}ms ↔</button>
+        <DragHandle disabled={busy || playing} className="mp-time" aria-label={`${n + 1}번 시간 끌기`} title="방향키 10ms"
+          start={() => dragTime(c, { preview: setMsDrag, save: saveTime })} cancel={() => setMsDrag(null)}>{c.ms}ms ↔</DragHandle>
         {i === n && <div>
           <button disabled={!i || busy || playing} onClick={toggle}>{key ? '◇ 사이로' : '◆ 키로'}</button>
           {cut.held && <button disabled={busy} onClick={() => edit({ ...doc, cuts: patch({ held: undefined }) }, '잠금 풀기')}>잠금 풀기</button>}
         </div>}
         <button onClick={() => move(n)}>{picture?.pictures?.[n] && <img src={picture.pictures[n]} alt="" />}{picture?.sheet?.[n] && <img className="mp-sheet" src={picture.sheet[n]} alt="" />}디딤 · {frames[n].support.map(label).join(' ') || '없음'}</button>
+        {wrong.has(n) && <button className="mp-alert" aria-expanded={i === n} onClick={() => move(n)}>어긋남 {wrong.get(n)!.length}</button>}
+        {i === n && wrong.get(n)?.map(text => <span className="mp-why" key={text}>{text}</span>)}
+        {i === n && (issues.some(({ check, cut: at }) => check === 'jerk' && at === n) ||
+          physics.advice.some(({ kind, cut }) => kind === 'gap' && cut === n)) && cutBetween(doc, n) &&
+          <button disabled={busy} title="앞뒤 컷의 가운데 자세로 컷을 하나 더합니다" onClick={() => void edit(cutBetween(doc, n)!, '컷 더하기')}>다음 컷 사이에 컷 더하기</button>}
         {pictures.some(d => d.warnings?.[n]?.length) && <strong>물을 것</strong>}
         {pictures.flatMap(d => d.warnings?.[n]?.map((message, k) => <button className="mp-alert" key={d.dir + k} onClick={() => { choose(d.dir); move(n) }}>{DIRECTION_WORDS[d.dir]} · {partNamesIn(message)}</button>) ?? [])}
       </article>)}
     </div>
+    <CutTiming cuts={timed} scale={msDrag?.scale} index={i} cards={cards} playing={playing} disabled={busy || playing}
+      pick={move} preview={setMsDrag} save={saveTime} />
   </main>
 }

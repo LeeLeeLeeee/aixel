@@ -1,6 +1,6 @@
 import { openStage } from './w82Tabs'
 import { expect, test } from '@playwright/test'
-import { access, readFile, writeFile } from 'node:fs/promises'
+import { access, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import { openLibrary } from '../../src/core/library'
@@ -103,6 +103,8 @@ test('W100 B3 · 직접 연 부위 상세의 시간과 로그인 도움, 다시 
   const bin = join(dirname(root), 'bin')
   const gate = join(bin, 'continue')
   const started = join(bin, 'review-started')
+  // Without its saved checks the 부위 is checked once by the app on opening.
+  await rm(join(root, 'assets', assetId, 'stages', '06-parts', 'checks'), { recursive: true })
   try {
     const failures = {
       codex: '{"type":"turn.failed","error":{"message":"not logged in"}}',

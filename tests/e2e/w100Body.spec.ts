@@ -98,7 +98,7 @@ test('B11 · 쿼터뷰 se 모형부터 부위 검토 지적을 넘기고 몸 판
       await expect(step(page, 'blocks')).toContainText('끝')
       await button(page, '부위로').click({ timeout: 45_000 })
       await expect(currentStage(page)).toHaveText('부위')
-      await expect(page.getByRole('group', { name: '부위 품질 검사' }).getByRole('button')).toHaveCount(7)
+      await expect(page.getByRole('region', { name: '고른 부위' })).toBeVisible()
       await button(page, '부위 검토 · AI ▾').click()
       await button(page, /부위 검토 요청/).click()
       await expect(page.getByText(/시험 지적/).first()).toBeVisible({ timeout: 45_000 })
@@ -160,9 +160,10 @@ test('B11 · 탑뷰 07의 e를 모형과 울타리에 쓰고 부위를 다시 �
       const panel = page.locator('.ed-guide-panel')
       await panel.getByRole('button', { name: '사각형', exact: true }).click()
       const box = (await page.locator('.ed-hit').boundingBox())!
-      await page.mouse.move(box.x + 2, box.y + 2)
+      const half = box.width / 128
+      await page.mouse.move(box.x + half, box.y + half)
       await page.mouse.down()
-      await page.mouse.move(box.x + box.width - 2, box.y + box.height - 2, { steps: 5 })
+      await page.mouse.move(box.x + box.width - half, box.y + box.height - half, { steps: 5 })
       await page.mouse.up()
       await expect.poll(async () => rigLayer((await parts.readDraft()).document)?.guides?.direction).toBe('e')
       await expect(next(page)).toHaveText('울타리로 다시 자르기')
@@ -272,7 +273,9 @@ test('B11 · 부위 도구에서 관절 점으로 이동하고 무기 관절을 
         await page.getByRole('menuitem', { name: '무기 관절 · 가려진 픽셀 · 몸 틀' }).click()
         await expect(dialog).toBeVisible()
       }
-      await button(page, '머리').click()
+      const hit = (await page.locator('.ed-hit').boundingBox())!
+      await page.mouse.click(hit.x + hit.width / 2, hit.y + hit.height * .2)
+      await expect(page.getByRole('region', { name: '고른 부위' }).locator('header strong')).toHaveText('머리')
       await tools()
       await expect(dialog.getByText('관절 점 · (32, 24)')).toBeVisible()
       await dialog.getByRole('button', { name: '편집기로 · 점 옮기기' }).click()
@@ -320,8 +323,8 @@ test('B11 · 넘길 수 있는 검사만 실패하면 까닭을 써야 몸을 �
       await expect(input).toBeHidden()
       await confirm.click()
       await expect(input).toBeFocused()
-      const quality = page.getByRole('group', { name: '부위 품질 검사' })
-      await quality.getByTitle('시험: 빈 부위').click()
+      await page.locator('.ws-checks-btn').click()
+      await page.getByRole('dialog', { name: '검사 목록' }).getByRole('button', { name: '막힘 빈 몸통과 팔다리', exact: true }).click()
       await expect(page.locator('.ed-quality')).toContainText('시험: 빈 부위')
       await page.locator('.ed-quality').getByRole('button', { name: '확정 까닭 적기' }).click()
       await expect(input).toBeFocused()

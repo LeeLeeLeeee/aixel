@@ -26,7 +26,7 @@ import { stageAsset } from '../stages/character'
 import { poseContext } from '../stages/motionPose'
 import { strikingHand } from '../../shared/heldArm'
 import { basisOf, defaultValues, templateMotion, templatesFor, templateValues } from '../../shared/motionTemplates'
-import { characterPreview, currentPose, poseBody, stagePose } from './motionPoseRun'
+import { characterPreview, currentPose, movementNotes, poseBody, stagePose } from './motionPoseRun'
 import { sideBySide } from './view'
 
 const SIDE_VIEW = { azimuth: 270, elevation: 0 }
@@ -363,11 +363,12 @@ const previewTool = defineTool({
   title: '자세 보기',
   description: '자세 모음의 자세(pose)나 동작의 컷(cut, 계산 컷도 됨)에 values를 얹은 자세를 고른 방향에서 그려 줍니다. 문서는 바뀌지 않습니다.',
   readOnly: true,
-  input: { draft: z.boolean().optional(), amount: number.min(0).max(1).optional(), pose: poseArg, cut: cutArg, values: z.record(z.string(), number).optional().describe('얹을 값 이름 → 값'), view: viewArg },
+  input: { check: z.boolean().optional().describe('true면 그림 대신 움직임 검사를 글로 받습니다. 캐릭터의 동작 사본에서 자세를 다 맞춘 뒤 한 번만'), draft: z.boolean().optional(), amount: number.min(0).max(1).optional(), pose: poseArg, cut: cutArg, values: z.record(z.string(), number).optional().describe('얹을 값 이름 → 값'), view: viewArg },
   async run(ctx, args) {
     const { view } = await openDoc(ctx)
     const doc = view.document
     const run = ctx.key.mannequinDoc?.poseRun
+    if (run && doc.kind === 'motion' && args.check) return { text: movementNotes(run), images: [] }
     if (run && doc.kind === 'motion' && !args.cut && !args.values) return characterPreview(ctx.key.libraryRoot, run, doc, !!args.draft, args.amount)
     const target = pick(doc, args, false)
     const template = bodyPlanFor(doc)

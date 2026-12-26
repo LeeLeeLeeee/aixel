@@ -13,6 +13,7 @@ import { documentHash } from '../stage'
 import { motionContext, readMotion, settingsPath, type MotionSettings } from './motions'
 import { celKey, readPlanChecks, WIDEN_EDIT } from './plannedMotion'
 import { cutsOutside, poseFrames, type PosedFrame } from './poseSheet'
+import { drawnHeldArm } from './heldArm'
 import { graphLock, readPinned } from './state'
 
 type Size = { width: number; height: number }
@@ -35,7 +36,7 @@ export const movedPose = (pose: PlanPose, by: number): PlanPose =>
 /** Cells the canvas lacks on each side for the bodies of `pose`; 0 when they fit, or when only their height does not. */
 function poseLack(pose: PlanPose, frames: PosedFrame[], canvas: Size): number {
   const outside = (by: number): number =>
-    cutsOutside(movedPose(pose, by), frames, { width: canvas.width + 2 * by, height: canvas.height }).filter(Boolean).length
+    cutsOutside(movedPose(pose, by), frames, { width: canvas.width + 2 * by, height: canvas.height }, true).filter(Boolean).length
   const now = outside(0)
   const least = now && outside(canvas.width)
   if (now === least) return 0
@@ -46,10 +47,12 @@ function poseLack(pose: PlanPose, frames: PosedFrame[], canvas: Size): number {
 
 /** Before anything is drawn: the `wide` the confirmed poses ask for, or null when they fit. A weapon is not in them. */
 export async function poseWide(asset: AssetHandle, settings: MotionSettings): Promise<number | null> {
-  const pose = settings.aiPlan?.pose
-  if (!pose) return null
+  const saved = settings.aiPlan?.pose
+  if (!saved) return null
+  const { size: _size, ...pose } = saved
   const { width, height } = (await readPinned(asset, settings.source)).document
-  const by = poseLack(pose, (await poseFrames(asset, pose)).frames, { width: width + 2 * wideOf(settings), height })
+  const { frames } = await poseFrames(asset, pose, await drawnHeldArm(asset, settings.dir))
+  const by = poseLack(pose, frames, { width: width + 2 * wideOf(settings), height })
   return by ? wideOf(settings) + by : null
 }
 

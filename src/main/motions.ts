@@ -9,6 +9,7 @@ import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import { rebaseAnyMotion } from '../core/stages/modelMotion'
 import { chooseHandConflicts, confirmMotion, discardMotionDraft, fixPolishPalette, keepMotionSource, keepPolishCut, listMotions, motionContext, openMotion, readMotion } from '../core/stages/motions'
 import { setGoal, setHeldArm } from '../core/stages/motionPick'
+import { cutLayersAction } from '../core/stages/cutLayers'
 import { widenPlan } from '../core/stages/planCanvas'
 import { readPlanRules, savePlannedCuts } from '../core/stages/plannedMotion'
 import { saveStrides } from '../core/stages/strides'
@@ -86,6 +87,8 @@ export function registerMotionsIpc(): void {
     saveRedoDraft(target, key, draft, base, by))
   ipcMain.handle(MOTIONS_IPC.stopPick, (_event, target: Omit<StageTarget, 'stageId'>, name: string) =>
     stopPickMotion(target, name))
+  ipcMain.handle(MOTIONS_IPC.cutLayers, async (_event, ...[target, action]: Parameters<AixelMotionsApi['cutLayers']>) =>
+    cutLayersAction(target, action, (await python()).resourceRoot))
   ipcMain.handle(MOTIONS_IPC.editPlan, async (_event, target: StageTarget, cuts: AiPlanCut[]) => {
     await savePlannedCuts(target, cuts, readPlanRules((await python()).resourceRoot), 'draft')
     return openMotion(target)

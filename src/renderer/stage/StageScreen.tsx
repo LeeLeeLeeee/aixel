@@ -607,7 +607,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     review.result?.draftHash === draftHash && review.result.aiHash === draftHash ? review.result : null
   const cleanupResult = upstreamShown ? null : result ?? draftCleanup
   const cleanup = useMemo(() => cleanRules(cleanupResult?.cleaned, cleanupResult?.cleanedCells, !!cleanupResult?.cleanupReview || cleanupStage && !cleanupResult?.cleaned?.closed), [cleanupResult, cleanupStage])
-  const reserveCleanCards = stage.def.id === '03-clean' && !upstreamShown && (waiting || !!stage.draft)
+  const reserveCleanCards = stage.state !== 'confirmed' && stage.def.id === '03-clean' && !upstreamShown && (waiting || !!stage.draft)
   const checks = useStageChecks({ stage, traits, firstRun, sameAsLatest, runs, target, busy: p.busy, once, setMessage: p.setMessage, overlaps: result?.overlaps ?? [], cleanup })
   const { chosen, chosenCleanup, marks: checkMarks, recheck } = checks
   const recheckReady = recheck?.why === null
@@ -1426,6 +1426,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   }
   const openDirectionRequest = (direction?: Direction): void => {
     if (direction) setChosenDirections([direction])
+    directionRequest.current?.querySelector('details')?.setAttribute('open', '')
     directionRequest.current?.scrollIntoView({ block: 'nearest' })
     directionRequest.current?.focus({ preventScroll: true })
   }
@@ -2117,7 +2118,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       <StartCard stage={stage} form={form} setForm={setForm} input={runInput} pickInput={pickInput} scope={scope} before={directionPick ?? poseHint} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} sendAbove={step?.kind === 'first-run' && !(mapped && directionStage)} />
     ) : (
       <RedoCard stage={stage} worker={worker} withAgy={!!(pickedWorker.offerBoth && pickedWorker.both && stage.def.candidates)} form={form} setForm={setForm} input={runInput} scope={scope} before={directionPick ?? poseHint} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()}
-        cardRef={p.classic && stage.def.id === MATERIAL_FINISH_STAGE ? materialRedoCard : undefined} />
+        folded={stage.state === 'confirmed' && !inspect && (!tileWorkspaceOn || p.classic)} cardRef={p.classic && stage.def.id === MATERIAL_FINISH_STAGE ? materialRedoCard : undefined} />
     )
     // M54: a tileset joined from two materials offers 경계 다듬기 above the redo card; the AI picked there runs it.
     const band = bandTask ? <section className="card">
@@ -2634,7 +2635,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       </div>
       <StageStrip stages={stages} runs={runs} current={stage.def.id} onStage={p.onStage} />
       </>}>
-      <div className={inPlace ? "stage-body stage-inspect" : "stage-body"}>
+      <div className={inspect ? "stage-body stage-inspect stage-asked" : inPlace ? "stage-body stage-inspect" : "stage-body"}>
         <main className="stage-main">
           {stage.kindPanel?.layered ? <>
           <div className="stage-title">

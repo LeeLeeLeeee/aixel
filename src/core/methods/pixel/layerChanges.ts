@@ -111,7 +111,7 @@ function newName(source: DrawnLayer, word: string, doc: PixelDocument): string {
 export function duplicateLayer(doc: PixelDocument, layerId: string): { changes: EditChange[]; layerId: string } {
   const source = drawnLayerAt(doc, layerId)
   const { locked: _locked, ...open } = structuredClone(source)
-  const added = { ...open, id: randomUUID(), name: newName(source, '복사', doc) }
+  const added = { ...open, id: randomUUID(), partOf: source.partOf ?? source.id, name: newName(source, '복사', doc) }
   return { changes: putInFront(doc, source, added), layerId: added.id }
 }
 
@@ -133,7 +133,7 @@ export async function cellsToLayer(
   const missing = taken.find(({ count }) => count === 0)
   if (!missing && taken.length > 0) {
     const { locked: _locked, ...open } = source
-    const added = { ...open, id: randomUUID(), name: newName(source, keep ? '복사' : '조각', doc),
+    const added = { ...open, id: randomUUID(), partOf: source.partOf ?? source.id, name: newName(source, keep ? '복사' : '조각', doc),
       cels: Object.fromEntries(taken.map(({ frameId, moved }) => [frameId, moved!])) }
     // A layer emptied by this keeps its (blank) picture: a cut without one counts as not drawn yet.
     const replaced = keep ? source : { ...source, cels: { ...source.cels, ...Object.fromEntries(taken.map(({ frameId, left }) => [frameId, left!])) } }
@@ -252,7 +252,10 @@ export async function mergeLayers(doc: PixelDocument, ctx: MethodContext, ids: r
   const { groupId, ...loose } = bottom
   const groupEnds = groupId !== undefined && !doc.layers.some((layer) => layer.groupId === groupId && !ids.includes(layer.id))
   const base = doc.layers.flatMap((layer): Layer[] => {
-    if (layer.id === bottom.id) return [{ ...(groupEnds ? loose : bottom), id: kept.id, name: kept.name, cels: {} }]
+    if (layer.id === bottom.id) {
+      const { partOf: _partOf, ...joined } = groupEnds ? loose : bottom
+      return [{ ...joined, id: kept.id, name: kept.name, ...(kept.partOf !== undefined && { partOf: kept.partOf }), cels: {} }]
+    }
     if (ids.includes(layer.id)) return []
     if (!isDrawnLayer(layer)) return [layer]
     return [{ ...layer, cels: Object.fromEntries(Object.entries(layer.cels).map(([id, cel]) => [id, cel.overdraw ? {

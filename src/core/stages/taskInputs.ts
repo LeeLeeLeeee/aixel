@@ -22,10 +22,10 @@ export const POSE_GUIDE_RECUT = '울타리로 다시 자르기'
 export function poseModelHash(document: PixelDocument): string {
   const found = mannequinLayer(document)
   if (!found) return documentHash(document)
-  const { template, templateVersion } = found.layer.mannequin
+  const { template, templateVersion, chinRow, ...fit } = found.layer.mannequin
   const plain = plainBody({ template, templateVersion })
-  if (samePlan(plain, { template, templateVersion })) return documentHash(document)
-  const layer = { ...found.layer, mannequin: { ...found.layer.mannequin, ...plain } }
+  if (chinRow === undefined && samePlan(plain, { template, templateVersion })) return documentHash(document)
+  const layer = { ...found.layer, mannequin: { ...fit, ...plain } }
   return documentHash({ ...document, layers: document.layers.map((old, i) => i === found.index ? layer : old) })
 }
 

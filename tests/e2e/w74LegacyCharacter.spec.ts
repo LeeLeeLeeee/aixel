@@ -20,13 +20,12 @@ import { saveStageArtifacts, versionRef } from '../../src/core/stages/state'
 import { runTestRigStage, seedTouch } from '../fixtures/rigCharacter'
 import { pauseIpc } from './taskFixture'
 import { backToTaskScreen, openTaskMotion, toStageScreen, toTaskScreen } from './stageScreen'
-import { backToLibrary, button, expectHitHeight, lnFixture, onboarding } from './w74LnFixture'
+import { backToLibrary, button, expectHitHeight, lnFixture, onboarding, tolId } from './w74LnFixture'
 import { requirePrereqs } from './prereqs'
 
 requirePrereqs('python', 'onboarding')
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
-const tolId = '00723f12-9a8b-412b-bc1b-18983ca3c78c'
 const blue = '#0044cc'
 
 async function seedQuarter(f: Awaited<ReturnType<typeof lnFixture>>) {
@@ -118,7 +117,7 @@ test('W100 B3 · 지도에서 부위 리그 메뉴를 열고 모형과 방향을
 test('편집기를 복원하는 동안 고른 모형 몸 틀이 유지된다', async () => {
   const f = await lnFixture('복원 중 몸 틀', onboarding)
   try {
-    const asset = await openAsset(f.library, tolId)
+    const asset = await openAsset(f.library, await tolId(f.library))
     delete asset.meta.mannequin
     delete asset.meta.partRig
     delete asset.meta.bodyPlan
@@ -207,9 +206,10 @@ test('W100 B3 · 이름과 검사 설정, 손질, 방향, 보내기를 한 틀�
       await expect(review).toHaveAccessibleName('다른 모델의 검토 모두 켜기')
       await settings.getByRole('button', { name: '검사 목록', exact: true }).click()
       const row = page.getByRole('dialog', { name: '검사 목록' }).locator('.ws-check').first()
+      // The list closes and the check's own card takes its place on the picture.
       await row.click()
-      await expect(row).toHaveAttribute('aria-pressed', 'true')
-      await page.keyboard.press('Escape')
+      await expect(row).toBeHidden()
+      await expect(page.getByRole('region', { name: '고른 부위' })).toBeVisible()
       await button(page, '부위 검토 · AI ▾').click()
       await expect(page.getByRole('dialog', { name: '부위 검토' }).locator('.stage-review-status')).toContainText('꺼 둠')
       await page.keyboard.press('Escape')
@@ -244,7 +244,7 @@ test('W100 B3 · 이름과 검사 설정, 손질, 방향, 보내기를 한 틀�
 test('W100 B3 · 목표 메뉴에서 삭제 키를 막고 떠난 편집기의 저장 실패를 알린다', async () => {
   const f = await lnFixture('단계 이동 중 저장 실패', onboarding)
   try {
-    const asset = await openAsset(f.library, tolId)
+    const asset = await openAsset(f.library, await tolId(f.library))
     const touch = new StageStore<PixelDocument>(asset, TOUCH)
     await f.run(async (page, app) => {
       await button(page, '톨').click()
@@ -337,7 +337,7 @@ test('W100 B3 · 앞선 디자인 판 열기를 취소하면 지운 곳과 되�
 test('W100 B3 · 할 일에서 연 기본·방향별 걷기 편집기는 지도에서 해당 동작을 고른다', async () => {
   const f = await lnFixture('할 일에서 걷기 열기', onboarding)
   try {
-    const asset = await openAsset(f.library, tolId)
+    const asset = await openAsset(f.library, await tolId(f.library))
     const stageId = `motion-${asset.meta.motions['걷기']}`
     const walk = new StageStore<PixelDocument>(asset, stageId)
     const { document, origin } = await walk.readDraft()
@@ -382,7 +382,7 @@ test('W100 B3 · 없는 부위 판을 가리킨 걷기 작업본만 열기 실�
   const f = await lnFixture('앞 판이 없는 동작', onboarding)
   try {
     await f.settings()
-    const asset = await openAsset(f.library, tolId)
+    const asset = await openAsset(f.library, await tolId(f.library))
     const walk = new StageStore<PixelDocument>(asset, `motion-${asset.meta.motions['걷기']}`)
     const draft = await walk.readDraft()
     const source = draft.origin!.inputs[0]
@@ -453,7 +453,7 @@ test('K01b · 픽셀 원본 없는 쿼터 두발의 손질 2판과 출처', asyn
     const quarter = await seedQuarter(f)
     const touch = new StageStore<PixelDocument>(quarter, TOUCH)
     const first = await touch.readVersion(1)
-    const tol = new StageStore<PixelDocument>(await openAsset(f.library, tolId), TOUCH)
+    const tol = new StageStore<PixelDocument>(await openAsset(f.library, await tolId(f.library)), TOUCH)
     const tolBefore = await tol.latestVersion()
     await f.run(async (page) => {
       await button(page, '쿼터 두발').click()
@@ -504,7 +504,7 @@ test('K02 · 톨의 픽셀 결과를 받고 관절 결과를 버린 뒤 부위�
   const f = await lnFixture('지도 요청 상세 왕복', onboarding)
   try {
     await f.settings({ pythonPath })
-    const asset = await openAsset(f.library, tolId)
+    const asset = await openAsset(f.library, await tolId(f.library))
     const pixel = new StageStore<PixelDocument>(asset, PIXEL)
     const joints = new StageStore<PixelDocument>(asset, JOINTS)
     const pixelBefore = (await pixel.latestVersion())!
@@ -522,7 +522,7 @@ test('K02 · 톨의 픽셀 결과를 받고 관절 결과를 버린 뒤 부위�
     const handHash = documentHash((await pixel.readDraft()).document)
     expect(handHash).not.toBe(documentHash(doc))
     // W166: 게임 크기에 그린 디자인 2판에서만 다시 계산할 수 있다. 1판은 큰 시안이다.
-    const design = { root: f.library.root, assetId: tolId, stageId: DESIGN }
+    const design = { root: f.library.root, assetId: await tolId(f.library), stageId: DESIGN }
     const [drawn] = await appendDesignCandidates(design, [{ bytes: encodePng(await body(asset, doc)) }])
     await confirmStage(design, (await pickCandidate(design, drawn.id)).draft!.documentHash)
     const { upstream } = await openStage({ ...design, stageId: PIXEL })
@@ -596,7 +596,7 @@ test('K02 · 톨의 픽셀 결과를 받고 관절 결과를 버린 뒤 부위�
 test('W211 · 톨의 파일이 한 번 바뀌면 단계 수만큼이 아니라 한 번만 다시 읽는다', async () => {
   const f = await lnFixture('바뀜 한 번', onboarding)
   try {
-    const meta = join((await openAsset(f.library, tolId)).dir, 'meta.json')
+    const meta = join((await openAsset(f.library, await tolId(f.library))).dir, 'meta.json')
     await f.run(async (page, app) => {
       await button(page, '톨').click()
       await toTaskScreen(page, '픽셀 손질')
@@ -637,7 +637,7 @@ test('K03 · 톨에서 정리 없이 넘기면 기존 손질 판을 보존하고
   const f = await lnFixture('정리에서 손질로', onboarding)
   try {
     await f.settings({ pythonPath })
-    const asset = await openAsset(f.library, tolId)
+    const asset = await openAsset(f.library, await tolId(f.library))
     const touch = new StageStore<PixelDocument>(asset, TOUCH)
     const clean = new StageStore<PixelDocument>(asset, CLEAN)
     const pixel = new StageStore<PixelDocument>(asset, PIXEL)
@@ -657,9 +657,11 @@ test('K03 · 톨에서 정리 없이 넘기면 기존 손질 판을 보존하고
       await button(page, '정리 없이 넘기기').click()
       await expect(page.locator('[data-workspace-touch]')).toBeVisible()
       await expect(page.locator('.ws-map [data-tab="touch"]')).toHaveAttribute('aria-current', 'step')
-      const skipped = await clean.readVersion(cleanBefore.version + 1)
-      expect(skipped.inputs).toEqual([versionRef(asset, base)])
-      expect(skipped.documentHash).toBe(base.documentHash)
+      // 톨's 정리 판 is already the 픽셀 판 as it is, so it stays (a new one: w66bFlow.test.ts).
+      expect(cleanBefore.documentHash).toBe(base.documentHash)
+      expect(cleanBefore.inputs).toEqual([versionRef(asset, base)])
+      expect(await clean.latestVersion()).toEqual(cleanBefore)
+      expect((await clean.readDraft()).origin?.pending).toBeUndefined()
       expect(await readFile(versionFile)).toEqual(bytes)
       expect(await touch.latestVersion()).toEqual(before)
     })

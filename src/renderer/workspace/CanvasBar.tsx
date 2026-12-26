@@ -20,14 +20,16 @@ export type CanvasBarProps = {
   comparison?: CanvasComparison
   versions?: { label: string; items: WorkspaceCommand[]; records?: ReactNode; pastRuns?: ReactNode; allowAction?: () => boolean }
   displays?: WorkspaceCommand[]
+  /** Used less often: shown under 「더 보기」, with the preview choice. */
+  folded?: WorkspaceCommand[]
   preview?: ReactNode
   controls?: ReactNode
 }
 
 const modes = [[null, canvasWords.off], ['wipe', canvasWords.wipe], ['overlay', canvasWords.overlay]] as const
 
-export function CanvasBar({ comparison, versions, displays, preview, controls }: CanvasBarProps): React.JSX.Element {
-  const [open, setOpen] = useState<'target' | 'version' | null>(null)
+export function CanvasBar({ comparison, versions, displays, folded, preview, controls }: CanvasBarProps): React.JSX.Element {
+  const [open, setOpen] = useState<'target' | 'version' | 'more' | null>(null)
   const bar = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement | null>(null)
   useEffect(() => {
@@ -99,6 +101,14 @@ export function CanvasBar({ comparison, versions, displays, preview, controls }:
       {versions.pastRuns}
     </>)}
     {controls}
-    <div className="ws-canvas-displays">{commands(displays ?? [], false)}{preview}</div>
+    <div className="ws-canvas-displays">{commands(displays ?? [], false)}{folded ? <div className="ws-canvas-menu" data-ws-menu="more">
+      <button type="button" className="ws-btn" aria-expanded={open === 'more'} onClick={(event) => {
+        trigger.current = event.currentTarget
+        setOpen(open === 'more' ? null : 'more')
+      }}>더 보기<span aria-hidden="true"> ▾</span></button>
+      {open === 'more' && <div className="ws-canvas-pop" role="group" aria-label="더 보기">
+        {commands(folded.filter(({ on }) => on !== undefined), false)}{commands(folded.filter(({ on }) => on === undefined))}{preview}
+      </div>}
+    </div> : preview}</div>
   </div>
 }

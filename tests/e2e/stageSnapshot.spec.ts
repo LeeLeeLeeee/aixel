@@ -27,6 +27,7 @@ import { onboarding, prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { readCandidates } from '../../src/core/stages/state'
 import { requirePrereqs } from './prereqs'
+import { openRedo } from './w82Tabs'
 
 requirePrereqs('python', 'onboarding')
 
@@ -226,6 +227,7 @@ test('W74 O01 · 문의 시안 3장을 지키며 실패와 취소 뒤 새 시안
     const request = async () => {
       const redo = page.locator('section.card').filter({ has: page.getByRole('heading', { name: '다시 요청', exact: true }) })
       const previous = new Set((await openedRuns(page, asset)).map((run) => run.runId))
+      await openRedo(page)
       await redo.getByRole('tab', { name: '처음부터 다시' }).click()
       await redo.getByRole('button', { name: 'Codex에 다시 요청', exact: true }).click()
       return async () => (await openedRuns(page, asset)).find((run) => !previous.has(run.runId))
@@ -289,6 +291,7 @@ test('W74 O02 · 횃불 픽셀 재계산 취소와 빛 반지름 저장 및 입�
     await test.step('픽셀 다시 계산을 취소한 뒤 기존 확정 판과 작업본 확인', async () => {
       await named(page, '벽 횃불').click()
       await toStageScreen(page, '픽셀')
+      await openRedo(page)
       await named(page, '픽셀 다시 계산').click()
       await named(page, '실행 취소').click()
       await expect.poll(async () => (await openedRuns(page, asset)).some((run) => run.state === 'canceled')).toBe(true)

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { defaultView } from '../../src/shared/mannequin'
 import { posedModel, cameraFor, partMask, partSilhouettes, toScreen } from '../../src/shared/mannequinModel'
 import { previewFit } from '../../src/shared/mannequinMotion'
-import { templateMotion, templatesFor } from '../../src/shared/motionTemplates'
+import { templateMotion, templateById } from '../../src/shared/motionTemplates'
 import { expectedOcclusions, focalSilhouette, projectMotion, redrawWarning, visibleChecks } from '../../src/shared/motionPoseChecks'
 import { restoreCutOrder } from '../../src/shared/motionPose'
 import { footContact, lockFeet, screenDrag } from '../../src/shared/footLock'
@@ -15,7 +15,7 @@ import { applyDepthShade, depthShade, limbRoles, orderLimbEnds } from '../../src
 const fit = { ...previewFit({ template: 'humanoid', templateVersion: 1 }, defaultView('side', 'e')),
   rest: {'leg_l_up.spread': 2, 'leg_r_up.spread': 2, 'arm_l_up.spread': 2, 'arm_r_up.spread': 2, 'arm_l_up.raise': -19, 'arm_l_lo.bend': 77, 'arm_r_up.raise': -19, 'arm_r_lo.bend': 77, 'arm_l_up.twist': -36, 'arm_r_up.twist': -36},
   body: { head: 0.26, shoulder: 0.29, torso: 0.32, leg: 0.34, arm: 0.25, limb: 0.077 }, scale: 59, ground: { x: 31.5, y: 58.5 } }
-const walk = templateMotion(templatesFor(fit).find(t => t.name === '걷기')!, { cuts: 8, speed: 760, stride: 0.9, bob: 2, swing: 32 }, { leg: 0.26, scale: 50 }, true)
+const walk = templateMotion(templateById('humanoid-walk', 2)!, { cuts: 8, speed: 760, stride: 0.9, bob: 2, swing: 32 }, { leg: 0.26, scale: 50 }, true)
 const left = 'foot_l', right = 'foot_r'
 const both = [left, right]
 const side = projectMotion(fit, walk)
@@ -40,7 +40,13 @@ describe('캐릭터용 동작 사본', () => {
         for (const id of frame.support) {
           expect(frame.feet[id].world).toEqual(side[i].feet[id].world)
           expect(frame.feet[id].screen).toEqual(toScreen(facing, cameraFor(facing.view), side[i].feet[id].world))
-          expect(frame.feet[id].slip).toBeCloseTo(0, 9)
+          const trailing = (i === 0 && id === right) || (i === 4 && id === left)
+          if (trailing) {
+            const toe = new Vector3(0, 0, 1).transformDirection(frame.model.world.get(id)!)
+            expect(toe.y).toBeLessThan(-0.1)
+          } else {
+            expect(frame.feet[id].slip).toBeCloseTo(0, 9)
+          }
         }
       }
     }

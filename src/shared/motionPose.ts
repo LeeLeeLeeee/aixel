@@ -1,7 +1,10 @@
+import type { DrawnHeldArm } from './drawMotion'
 import { fitFacing, type MannequinFit } from './mannequin'
 import type { MannequinDocView } from './mannequinLibrary'
 import { cutPose, type MotionDoc, type MotionCut } from './mannequinMotion'
 import type { HeldArmChoice } from './heldArm'
+import type { PoseSize } from './motionPlan'
+import type { Feel } from './motionPhysics'
 import type { Direction } from './rig'
 
 export type PoseCamera = 'side' | 'quarter' | 'top-down'
@@ -21,19 +24,25 @@ export interface PoseCopy {
   legacyStage?: string
   /** W228: the 8-cut sketch its poses are read from. The motion opens without it. */
   sketch?: string
+  /** W233: how strictly its movement is checked; unset is 「게임답게」. */
+  feel?: Feel
   /** Directions of that motion the person asked to make again too. The others keep their pictures. */
   redraws?: Direction[]
   confirmed?: Pick<MotionCut, 'id' | 'support' | 'held'>[]
   amounts?: Partial<Record<Direction, number>>
 }
+export interface SheetPlace { width: number; height: number; scale: number; middles: { x: number; y: number }[] }
+
 /** `kept`: another copy's motion holds this direction, and confirming this one leaves it as it is (W117). */
-export interface PoseDirection { dir: Direction; fit?: MannequinFit; flip?: Direction; stageId?: string; polishedStage?: string; polishedIds?: string[]; ready: boolean; /** W126: its whole picture (04, or 07 for a direction) is there to draw from. */ drawable?: boolean; /** W126: `stageId` is a motion the AI draws whole. */ redrawn?: true; /** W126: that motion has its picture. */ drawn?: true; /** W126: each cut of the model sheet as it is sent. */ sheet?: string[]; registered?: boolean; kept?: true; amount: number; pictures?: string[]; models?: string[]; warnings?: string[][]; error?: string }
+export interface PoseDirection { dir: Direction; fit?: MannequinFit; carry?: DrawnHeldArm; flip?: Direction; stageId?: string; polishedStage?: string; polishedIds?: string[]; ready: boolean; /** W126: its whole picture (04, or 07 for a direction) is there to draw from. */ drawable?: boolean; /** W126: `stageId` is a motion the AI draws whole. */ redrawn?: true; /** W126: that motion has its picture. */ drawn?: true; /** W126: each cut of the model sheet as it is sent. */ sheet?: string[]; /** W233: the sheet's cells, how many one 키 takes, and where each cut's middle is on it. */ sheetAt?: SheetPlace; registered?: boolean; kept?: true; amount: number; pictures?: string[]; models?: string[]; warnings?: string[][]; error?: string }
 export interface PoseSession {
   fit: MannequinFit
   camera: PoseCamera
   copies: PoseCopy[]
   directions: PoseDirection[]
   view?: MannequinDocView
+  /** W233: the lengths the open motion is drawn and sent with, measured from the character's picture. Unset: the 모형's own. */
+  size?: PoseSize
   modelSendWhy?: string
   modelSentVersion?: number
   weapon: boolean
@@ -78,6 +87,7 @@ export type PoseAction =
   | { type: 'preview'; id: string }
   | { type: 'sendModel'; id: string; hash: string; gameId: string }
   | { type: 'resizeIdle'; id: string; hash: string; cuts: number }
+  | { type: 'feel'; id: string; feel: Feel }
   | { type: 'look'; id: string; dir: Direction; amount: number }
   /** `draw` (W126): confirms the pose and registers motions drawn whole from it. `confirm`: a motion already made from 부위. */
   | { type: 'confirm' | 'draw' | 'confirmCuts' | 'restoreCuts'; id: string; hash: string }

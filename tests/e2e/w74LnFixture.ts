@@ -4,7 +4,7 @@ import { dirname, join, resolve } from 'node:path'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { prepareFakeAi, prepareTaskFixture, writeTestSettings } from './taskFixture'
 
-export { onboarding } from './taskFixture'
+export { onboarding, tolId } from './taskFixture'
 export const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
 export const tab = (page: Page, name: string | RegExp) => page.getByRole('tab', { name, exact: typeof name === 'string' })
 export const rows = (page: Page) => page.locator('tr.asset-row')

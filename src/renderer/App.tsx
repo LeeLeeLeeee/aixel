@@ -17,6 +17,7 @@ import { MannequinEditor } from './mannequin/MannequinEditor'
 import { MotionBoard, type MotionBoardSettings } from './mannequin/MotionBoard'
 import { PoseMotionEditor } from './mannequin/PoseMotionEditor'
 import type { MannequinDocKind } from '../shared/mannequinLibrary'
+import { LAYERS_STAGE } from '../shared/characterLayers'
 import { MANNEQUIN_STAGE } from '../shared/mannequin'
 import type { MethodEditorRegistry } from './editor/methodEditors'
 import { Library, type LibTab, type OpenTarget, type TaskOrder, type SketchCharacterFields } from './library/Library'
@@ -720,5 +721,6 @@ function characterWant(screen: Screen, assets: readonly { assetId: string; kind?
   // 리뷰 8: 자세 확인 is the 부위 stage, 관절 (W81 F2b) its joints; 모형 opens on its own screen.
   if (screen.stageId === MANNEQUIN_STAGE) return { kind: 'blocks', fromModel: true }
   if (screen.stageId === JOINTS_STAGE) return { kind: 'joints' }
+  if (screen.stageId === LAYERS_STAGE) return { kind: 'layers' }
   return screen.stageId === PARTS_STAGE ? { kind: 'pose', resume: !!screen.fromLibrary } : stage
 }

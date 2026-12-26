@@ -3,7 +3,8 @@
  * no window bridges, so the unit tests read them directly.
  */
 import { calculatesItemPoses, RUN_TOOL_LABELS, type OverlapCell, type OverlapPick, type RunChoice, type RunTask, type RunView, type RunWorker } from '../../shared/runs'
-import type { CellPoint, FrameSheet, RedoRequest, StageDef, StageView, UpstreamChange } from '../../shared/stages'
+import type { CellPoint, FrameSheet, LimbDepthWarning, RedoRequest, StageDef, StageView, UpstreamChange } from '../../shared/stages'
+import { LAYERS_STAGE } from '../../shared/characterLayers'
 import { josa, wordJosa, wordRo } from '../../shared/korean'
 import { PROP_STATES, PROP_STATE_LABELS, WEAPON_POSES, WEAPON_POSE_LABELS } from '../../shared/kinds'
 import { DIRECTION_WORDS, partsStageDirection, RIG_STAGES } from '../../shared/rig'
@@ -260,7 +261,8 @@ export function assetStatus(stages: StageView[], runs: RunView[], oldMotions: re
   // The first stage not confirmed. An empty stage before one that already has work is skipped: a picture
   // brought in straight to 04 손질 has nothing in 01–03.
   const lastWorked = stages.map((stage) => stage.state !== 'empty').lastIndexOf(true)
-  const open = (stage: StageView) => !stageWasSkipped(stage, stages) && !(wholeMotions && stage.state === 'empty' && isPartsStage(stage.def.id)) && !sceneMotionLeft(stage, stages, runs)
+  // W233: 레이어 not begun is a choice, never the row's 할 일.
+  const open = (stage: StageView) => !stageWasSkipped(stage, stages) && !(stage.def.id === LAYERS_STAGE && stage.state === 'empty') && !(wholeMotions && stage.state === 'empty' && isPartsStage(stage.def.id)) && !sceneMotionLeft(stage, stages, runs)
   const liveRun = (stage: StageView): RunView | undefined => runs.find((run) => !isEnded(run) && run.target.stageId === stage.def.id)
   const current = stages.find((stage) => stage.state !== 'confirmed' && open(stage))
     ?? stages.find((stage) => liveRun(stage))
@@ -715,6 +717,7 @@ export const stepWords = {
   improve: ['이미지 개선', '픽셀화 전에 모양과 색을 다듬는다', '개선한 그림 받기'],
   pixelize: ['픽셀화', '시안을 보고 게임 크기의 도트로 새로 그린다', '픽셀화 결과 받기'],
   touch: ['손질', '게임의 서 있는 모습이자 동작 그림의 참고 그림이 된다', '기준 그림 확정'],
+  layers: ['레이어', '한 부위만 고치거나 바꿔 끼우고, 직접 그리기의 견본이 된다', '레이어를 보고 확정'],
   blocks: ['모형', '동작 그림이 몸 비율과 바닥선을 지키도록 그림에 맞춘다', '키·바닥·체형·방향 확인'],
   joints: ['관절', '동작 계획의 자세와 손 위치의 기준이 된다', '꺾이는 점을 그림에 맞추기'],
   pose: ['부위', '조각 동작, 가려진 곳 칠하기, 방향 회전에 쓴다', '몸 확인 · 합친 그림 = 기준 그림'],
@@ -766,3 +769,12 @@ export const canvasWords = {
   parts: '부위 색', hidden: '가려진 픽셀', preview: '미리 보기', game: '게임 크기',
   design: '시안', basePicture: '기준 그림', jointPreview: '모형과 손질 그림', flex: '꺾어 보기'
 } as const
+
+/** 06 부위: the near and far limbs of the 기준 그림 look swapped, or were swapped for the motions. */
+export function limbSwapWords({ leg, pair, applied }: LimbDepthWarning, unconfirmed: boolean): { text: string; action: string } {
+  const confirm = unconfirmed ? ' · 부위 다시 확정 필요' : ''
+  if (pair) return applied ? { text: `동작에 쓸 ${pair}의 가까운 쪽과 먼 쪽을 바꿈${confirm}`, action: `${pair} 되돌리기` }
+    : { text: `${pair}의 가까운 쪽과 먼 쪽이 바뀐 것 같음`, action: `${pair} 바꾸기` }
+  if (!applied) return { text: leg ? '앞다리와 뒷다리가 바뀐 것 같음' : '앞팔과 뒷팔이 바뀐 것 같음', action: `앞뒤 ${leg ? '다리' : '팔'} 바꾸기` }
+  return { text: `동작에 쓸 ${leg ? '앞다리와 뒷다리를' : '앞팔과 뒷팔을'} 바꿈${confirm}`, action: '되돌리기' }
+}

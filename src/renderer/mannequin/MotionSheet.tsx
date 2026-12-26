@@ -33,8 +33,10 @@ export function MotionStrip({ motion, id, model, plans }: {
 }
 
 /** One motion of a list: its strip, and once pressed its whole sheet with what can be done to it. */
-export function MotionCard({ id, name, words, open, disabled, onPick, tools, actions, motion, model, docId, ...sheet }: {
+export function MotionCard({ id, name, words, open, picked, disabled, onPick, tools, actions, motion, model, docId, ...sheet }: {
   id: string; name: string; words: string; open: boolean; disabled?: boolean
+  /** Its sheet shows beside the list instead of under the row. */
+  picked?: boolean
   onPick: () => void; actions: React.ReactNode
   /** What can be set on the card without opening it. */
   tools?: React.ReactNode
@@ -43,8 +45,8 @@ export function MotionCard({ id, name, words, open, disabled, onPick, tools, act
   /** The library motion whose own look the sheet keeps, with its hash for PNG. */
   docId?: string; hash?: string
 } & Omit<React.ComponentProps<typeof MotionSheets>, 'id' | 'hash' | 'motion' | 'model'>): React.JSX.Element {
-  return <article className="mb-item" data-open={open} data-motion={id} aria-label={name}>
-    <button type="button" className="mb-pick" aria-expanded={open} aria-label={name} disabled={disabled} onClick={onPick}>
+  return <article className="mb-item" data-open={open || !!picked} data-motion={id} aria-label={name}>
+    <button type="button" className="mb-pick" aria-expanded={picked === undefined ? open : undefined} aria-pressed={picked} aria-label={name} disabled={disabled} onClick={onPick}>
       <span className="mb-name">{name}</span>
       <small>{motion ? `${motion.cuts.length}컷 · ${motionLength(motion.cuts)}ms${words && ` · ${words}`}` : words}</small>
       {motion && model && !open ? <MotionStrip motion={motion} id={docId} model={model} plans={sheet.plans} /> : null}

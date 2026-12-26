@@ -14,6 +14,7 @@ import type { MannequinFit } from '../../src/shared/mannequin'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
 import { cutFit, poseDirectionFit, type PoseAction } from '../../src/shared/motionPose'
 import { templateById, templateMotion } from '../../src/shared/motionTemplates'
+import { checkPhysics } from '../../src/shared/motionPhysics'
 import { projectMotion } from '../../src/shared/motionPoseChecks'
 import { seedTouch, confirmTestFit } from '../fixtures/rigCharacter'
 import { tempLibrary } from './helpers'
@@ -21,15 +22,15 @@ import { tempLibrary } from './helpers'
 const spread = { 'leg_l_up.spread': 17, 'leg_r_up.spread': 17 }
 const fit = { ...sample.fit, rest: { ...sample.fit.rest, ...spread }, view: { azimuth: 0, elevation: 50 } } as MannequinFit
 
-async function topDown() {
+async function topDown(body = fit) {
   const lib = await tempLibrary()
   await writeJsonAtomic(join(lib.root, 'profiles', 'top.json'), {
     schemaVersion: 1, gameId: 'top', version: 1, view: 'top', camera: 'top-down', referenceHeight: 48, tileSize: null,
     palette: null, style: null, characters: [], items: []
   })
   const { asset } = await createCharacter(lib.root, { name: '돌쇠', request: '사람', gameId: 'top', partRig: 'biped', mannequin: true })
-  await seedTouch(asset, guideImage(fit, fit.rest, 64, 64, { joints: false }))
-  await confirmTestFit(asset, fit)
+  await seedTouch(asset, guideImage(body, body.rest, 64, 64, { joints: false }))
+  await confirmTestFit(asset, body)
   const target = { root: lib.root, assetId: asset.meta.assetId }
   const pose = (action: PoseAction) => poseSession(target, action, { resourceRoot: process.cwd() })
   return { lib, asset, pose }
@@ -37,9 +38,28 @@ async function topDown() {
 const poses = (session: Awaited<ReturnType<typeof poseContext>>, dir: 's' | 'e' | 'n') =>
   projectMotion(poseDirectionFit(session, { dir }), session.view!.document as MotionDoc, 0).map(f => f.pose)
 
-const walk = (values: Record<string, number> = {}) => templateMotion(templateById('humanoid-walk')!, values, { leg: 0.4, scale: 50 }, true)
+const walk = (values: Record<string, number> = {}) => templateMotion(templateById('humanoid-walk', 2)!, values, { leg: 0.4, scale: 50 }, true)
 const front: MannequinFit = { ...fit, newWalk: true }
 const shown = (doc: MotionDoc, body = front) => projectMotion(body, doc, 0).map(f => f.pose)
+
+describe('기본 동작을 캐릭터에 맞춰 시작하기', () => {
+  it.each([[0.30, 0], [fit.body.leg, 17], [0.54, 30]])('구르기와 쓰러지기는 그릴 비율로 바닥을 맞춘다 (다리 %f, 벌림 %i도)', async (leg, wide) => {
+    const { pose } = await topDown({ ...fit, body: { ...fit.body, leg }, rest: { ...fit.rest, 'leg_l_up.spread': wide, 'leg_r_up.spread': wide } })
+    const roll = await pose({ type: 'create', name: '구르기', request: '', preset: 'humanoid-roll' })
+    const fall = await pose({ type: 'create', name: '쓰러지기', request: '', template: 'humanoid-fall' })
+    const fallDoc = fall.view!.document as MotionDoc
+    expect(fallDoc.cuts.slice(0, 2).map(({ support }) => support)).toEqual([['foot_l', 'foot_r'], ['foot_l', 'foot_r']])
+    for (const session of [roll, fall]) {
+      const doc = session.view!.document as MotionDoc
+      expect(doc.cuts.some(c => c.air)).toBe(true)
+      const { checks } = checkPhysics(session.fit, doc, { size: session.size })
+      expect(checks.sink).toEqual([])
+      expect(checks.slip).toEqual([])
+      expect(checks.stretch).toEqual([])
+      expect(checks.air).toEqual([])
+    }
+  })
+})
 
 describe('새 걷기의 정면과 옆 (W107)', () => {
   it.each([[40, 0], [50, 17], [61, 9], [72, 30]])('정면은 서 있는 그림의 발 자리와 몸 높이에서 걷는다 (크기 %i, 다리 벌림 %i도)', (scale, wide) => {

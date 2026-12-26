@@ -1,3 +1,4 @@
+import { swapReferenceLimbs } from '../core/stages/referenceLimbDepth'
 import { listRigConfigurations, switchRigConfiguration } from '../core/stages/rigConfigurations'
 import { runService } from './runner/service'
 import { isBoxWall } from '../shared/tileKinds'
@@ -74,7 +75,7 @@ import { effectRoleLayers } from '../core/kinds/effectRoles'
 import { itemForProp, propFromItem } from '../core/kinds/propFromItem'
 import { readTilesetQuarterSides, setTilesetQuarterSides } from '../core/stages/tilesetQuarterSides'
 import type { TileMotion } from '../shared/tileKinds'
-import { ADD_DIRECTIONS_IPC, ADD_MANNEQUIN_IPC, ADD_PART_RIG_IPC, PASS_RIG_LOOK_IPC, RIG_WEAPON_IPC, STAGE_IPC, DESIGN_REDRAW_IPC, type DesignRedrawAction, type KindDesignTake, type PassRigLookRequest, type AixelStagesApi, type StageResult, type StageTarget, type StageView, type TilesetRebuildPaletteChoice, type UpstreamChoice } from '../shared/stages'
+import { ADD_DIRECTIONS_IPC, ADD_MANNEQUIN_IPC, ADD_PART_RIG_IPC, PASS_RIG_LOOK_IPC, RIG_WEAPON_IPC, SWAP_REFERENCE_LIMBS_IPC, STAGE_IPC, DESIGN_REDRAW_IPC, type DesignRedrawAction, type KindDesignTake, type PassRigLookRequest, type AixelStagesApi, type StageResult, type StageTarget, type StageView, type TilesetRebuildPaletteChoice, type UpstreamChoice } from '../shared/stages'
 import { prepareEffectWorkspace, setCutDurations, setEffectCutMark, shrinkEffectCuts, turnEffectCut } from '../core/effectFrames'
 import type { EffectCutMarks } from '../shared/effectStage'
 import { rigChainBehind, runRigChain } from '../core/stages/rigChain'
@@ -530,6 +531,9 @@ export function registerStageIpc(): void {
   )
   handleErrorIpc(PASS_RIG_LOOK_IPC, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, request: PassRigLookRequest) =>
     act(target, () => passRigLook(target, request), () => '부위 검토 지적과 넘어가는 까닭을 기록했습니다.')
+  )
+  handleErrorIpc(SWAP_REFERENCE_LIMBS_IPC, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, request: { documentHash: string; chain: string }) =>
+    act(target, () => swapReferenceLimbs(target, request), () => '동작에 쓸 앞뒤 부위를 바꿨습니다. 부위를 다시 확정해 주세요.')
   )
   handleErrorIpc(RIG_WEAPON_IPC, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, request: RigWeaponRequest) =>
     act(target, () => setRigWeapon(target, request), () => request.add ? '무기 뼈를 더했습니다. 두 점을 그림에 맞춘 뒤 다시 검사해 주세요.' : '무기 뼈를 뺐습니다. 다시 검사해 주세요.')

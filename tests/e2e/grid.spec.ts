@@ -31,7 +31,7 @@ test('pixel grid follows the painted cells in the workspace', async () => {
     await page.evaluate(({ root, assetId }) => {
       localStorage.setItem('aixel.editor.popKeysIntro', '1')
       localStorage.setItem('aixel.workspace.place:' + root + '|' + assetId + '|04-touch',
-        JSON.stringify({ assetId, stageId: '04-touch', view: { zoom: 38.375, scrollLeft: 35, scrollTop: 31 } }))
+        JSON.stringify({ assetId, stageId: '04-touch', view: { zoom: 38.375, zoomed: true, scrollLeft: 35, scrollTop: 31 } }))
     }, { root: fixture.library.root, assetId })
     await page.getByRole('button', { name: '격자 그림', exact: true }).click()
     await page.getByRole('button', { name: '직접 고치기' }).click()
@@ -182,7 +182,7 @@ test('a 512×512 picture at 16× keeps a two-pixel grid and a selection on the d
     await page.evaluate(({ root, assetId }) => {
       localStorage.setItem('aixel.editor.popKeysIntro', '1')
       localStorage.setItem('aixel.workspace.place:' + root + '|' + assetId + '|04-touch',
-        JSON.stringify({ assetId, stageId: '04-touch', view: { zoom: 16, scrollLeft: 15, scrollTop: 11 } }))
+        JSON.stringify({ assetId, stageId: '04-touch', view: { zoom: 16, zoomed: true, scrollLeft: 15, scrollTop: 11 } }))
     }, { root: fixture.library.root, assetId })
     await page.getByRole('button', { name: '큰 격자 그림', exact: true }).click()
     await page.getByRole('button', { name: '직접 고치기' }).click()

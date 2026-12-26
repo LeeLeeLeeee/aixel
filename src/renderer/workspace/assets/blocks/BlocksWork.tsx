@@ -534,7 +534,7 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send, 
   const firstOverlap = check.overlaps[0]
   const owner = firstOverlap ? sheet.items.find((i) => i.id === firstOverlap.ids[0])?.name : null
   const list = (
-    <section className={model ? "bk-side bk-list-below" : "bk-side"} aria-label="덩어리">
+    <section className="bk-side" aria-label="덩어리">
       <div className="bk-side-title">덩어리</div>
       <div className="bk-rows" role="group" aria-label="덩어리 목록">
         {sheet.items.map((item) => (
@@ -589,13 +589,14 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send, 
         ) : null}
         {checked ? (
           <div className="bk-sec">
-            <div className="bk-line">{empty.length ? <span><b className="bk-bad">막힘</b> 빈 곳 {empty.length}픽셀</span> : <span>빈 곳 <b className="bk-ok">0</b></span>}</div>
-            {empty.length ? <>
+            <div className="bk-line">{empty.length ? <>
+              <span><b className="bk-bad">막힘</b> 빈 곳 {emptyAt + 1} / {empty.length}픽셀</span>
               <div className="bk-order">
                 <IconButton icon="chev_l" label="앞 빈 곳" tip="below" onClick={() => showEmpty(emptyAt - 1)} />
                 <IconButton icon="chev_r" label="다음 빈 곳" tip="below" onClick={() => showEmpty(emptyAt + 1)} />
-                <span className="bk-small">{emptyAt + 1} / {empty.length}</span>
               </div>
+            </> : <span>빈 곳 <b className="bk-ok">0</b></span>}</div>
+            {empty.length ? <>
               <button type="button" className="ws-btn bk-wide" disabled={!!fillWhy} title={fillWhy ?? undefined} onClick={() => void fillNearest()}>가까운 덩어리로 채우기</button>
             </> : null}
             {overlapCount ? <>
@@ -619,7 +620,8 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send, 
   ] : []
 
   const runWords = run ? [`실행 ${run.number}`, run.worker.type === 'cli' ? RUN_TOOL_LABELS[run.worker.choice.tool] : null].filter(Boolean).join(' · ') : null
-  const lastZoom = assetViewOf(root, assetId, d.width, d.height)?.zoom ?? null
+  const lastView = assetViewOf(root, assetId, d.width, d.height)
+  const lastZoom = lastView?.zoomed ? lastView.zoom : null
 
   return (
     <WorkspaceFrame
@@ -698,9 +700,8 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send, 
           </div>
         ) : null}
       </>}
-      palette={model ? null : list}
-      timeline={model ? list : undefined}
-      right={model ? undefined : candidate ? 'wide' : 'list'}
+      palette={list}
+      right={model || candidate ? 'wide' : 'list'}
       checks={[...candidateChecks, ...checks]}
       checked={checked || !!candidate}
       onCheck={(c) => {

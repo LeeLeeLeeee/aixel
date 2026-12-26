@@ -21,11 +21,11 @@ export async function motionParts(ctx: MethodContext, doc: PixelDocument, frame:
   const ordered = doc.layers.flatMap((layer, i) => {
     if (layer.kind !== 'pixel' || !layer.visible) return []
     const order = celDrawOrder(i + (layer.orderOffset ?? 0), layer.cels[frame]?.z ?? 0)
-    return [{ id: layer.id, order }]
+    return [{ id: layer.id, partOf: layer.partOf, order }]
   }).sort((a, b) => compareDrawOrder(a.order, b.order))
   const overdraw = celOverdraw(doc, frame, ordered.map(({ id }) => id))
-  return Promise.all(ordered.map(async ({ id }) => ({
-    id, ...info[id], ...(overdraw.has(id) && { overdraw: overdraw.get(id) }), bone: info[id]?.bone ?? id, image: await layerFrameImage(doc, ctx, id, frame)
+  return Promise.all(ordered.map(async ({ id, partOf }) => ({
+    id, ...(partOf !== undefined && { partOf }), ...info[partOf ?? id], ...(overdraw.has(id) && { overdraw: overdraw.get(id) }), bone: info[partOf ?? id]?.bone ?? partOf ?? id, image: await layerFrameImage(doc, ctx, id, frame)
   })))
 }
 

@@ -8,6 +8,9 @@ import { motionGround } from '../../shared/bodyMotion'
 import { cutRgba, sheetFrame } from '../../shared/mannequinSheet'
 import { projectMotion } from '../../shared/motionPoseChecks'
 import { smoothFlip } from '../../shared/flipPath'
+import type { PoseSize } from '../../shared/motionPlan'
+import { checkPhysics, type Feel, type PhysicsCheck } from '../../shared/motionPhysics'
+import { fixPhysics, fixWords, issueWords, physicsIssues } from '../../shared/physicsFix'
 import { hashJson } from '../hash'
 import { decodePng } from '../png'
 import { stageAsset } from '../stages/character'
@@ -27,6 +30,11 @@ export interface PoseRun {
   sketch?: string
   /** W232: the character's 모형. It may curl where the version the motion was made on does not. */
   body?: MannequinFit
+  /** W233: the lengths the poses are drawn with, and how strictly the movement is checked. */
+  size?: PoseSize
+  feel?: Feel
+  /** W233: the movement was told to the AI. It is told once. */
+  told?: true
 }
 
 /** The body whose values the run may write: the motion's own, or the 모형's when it is the same body. */
@@ -78,6 +86,39 @@ export function finishedPose(run: PoseRun, middlesOf?: (doc: MotionDoc) => numbe
   const reversed = reverseTurn(document)
   if (turnMismatch(reversed) || changedHeldCut(document, reversed)) return { document }
   return { document: inLine(run, reversed, middlesOf), notice: 'AI가 반대쪽으로 돌려서 고른 방향으로 바꿨습니다.' }
+}
+
+/**
+ * W233: a finished pose with what the app can work out put right: heights, times, turns and places. The cuts the person
+ * fixed stay, and so does everything when a cut between two keys that they fixed would move along.
+ */
+export function movingRight(run: PoseRun, document: MotionDoc): { document: MotionDoc; notices: string[] } {
+  if (!run.body) return { document, notices: [] }
+  const fixed = fixPhysics(run.body, document, run)
+  if (fixed === document || changedHeldCut(document, fixed)) return { document, notices: [] }
+  return { document: fixed, notices: [`움직임에 맞춰 앱이 고침 · ${fixWords(document, fixed).join(' · ')}`] }
+}
+
+/** W233: what is wrong with how the poses move once the app has put right what it can. Told once, for the AI to change the poses. */
+export function movementNotes(run: PoseRun): string {
+  if (!run.body) return '움직임 검사를 할 모형이 없습니다.'
+  if (run.told) return '움직임 검사는 이미 한 번 알려 드렸습니다. 남은 것은 앱이 사람에게 알리니 그대로 끝내세요.'
+  run.told = true
+  const { document } = movingRight(run, currentPose(run).document as MotionDoc)
+  const result = checkPhysics(run.body, document, run)
+  const advice = result.advice.filter(({ cut }) => !document.cuts[cut].held)
+  const issues = physicsIssues(result).filter(({ cut }) => !document.cuts[cut].held)
+  if (!issues.length && !advice.length) return '움직임 검사 · 자세를 바꿀 컷이 없습니다.'
+  const named = (cut: number, to?: number): string => to === undefined ? document.cuts[cut].id : `${document.cuts[cut].id}→${document.cuts[to].id}`
+  return ['움직임 검사(한 번만 알려 드립니다). 높이, 시간, 앞뒤 위치는 앱이 맞추니 아래 컷의 관절 각도만 고치세요.',
+    ...advice.map(({ cut, to, text }) => `- ${named(cut, to)} ${text}${to === undefined ? '' : ' 컷 수가 고정되어 있으면 사이 컷이 필요한 곳을 인계하세요.'}`),
+    ...issues.map((issue) => `- ${named(issue.cut, issue.to)} ${issueWords(issue, run.body!.scale)}${HINTS[issue.check] ? `. ${HINTS[issue.check]}` : ''}`)].join('\n')
+}
+
+const HINTS: Partial<Record<PhysicsCheck, string>> = {
+  crouch: '뛰기 전에 무릎과 엉덩이를 더 굽혀 몸을 낮춥니다', landing: '내려올 때 무릎과 엉덩이를 더 굽혀 받습니다',
+  balance: '몸통을 기울이거나 발을 옮겨 몸 한가운데를 디딘 발 위에 둡니다', stretch: '디딘 두 발이 앞뒤 컷과 같은 자리에 오게 다리 각도를 맞춥니다',
+  slip: '디딘 발이 앞뒤 컷과 같은 자리에 오게 다리 각도를 맞춥니다', jerk: '앞뒤 컷과 너무 다른 관절을 줄입니다', seam: '마지막 컷이 첫 컷으로 이어지게 합니다'
 }
 
 export function stagePose(run: PoseRun, hash: string, document?: MotionDoc, reason?: string) {

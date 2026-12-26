@@ -818,11 +818,13 @@ export function redoButtonText(worker: RunWorker, withAgy = false, stageLabel = 
   return withAgy && worker.choice.tool !== 'agy' ? `${tool}와 agy에 다시 요청` : `${tool}에 다시 요청`
 }
 
-export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend, before = null, worker, withAgy = false, cleanup, cardRef }: {
+export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend, before = null, worker, withAgy = false, cleanup, cardRef, folded = false }: {
   stage: StageView
   worker: RunWorker
   /** 시안 asked of Codex and agy together (둘 다). */
   withAgy?: boolean
+  /** Nothing asks for a redo (the stage is confirmed): only its heading shows until it is opened. */
+  folded?: boolean
   form: RedoForm
   setForm: (f: RedoForm) => void
   input: InputChoice | null
@@ -859,7 +861,8 @@ export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend
   const poses = poseCuts(stage)
   return (
     <section className={cleanup ? 'card cleanup-redo' : 'card'} ref={cardRef} tabIndex={cardRef ? -1 : undefined}>
-      <h3>다시 요청</h3>
+      <details className="redo-fold" open={!folded || form.kind === 'painted'}>
+      <summary><h3>다시 요청</h3></summary>
       {cleanup ? (
         <div className="cleanup-run-status" role="status">
           {cleanup.status ? <strong>{cleanup.status}</strong> : null}
@@ -935,6 +938,7 @@ export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend
         </>
       ) : worker.type === 'app' ? <p className="hint">같은 규칙으로 다시 계산 · 결과를 받으면 작업본 변경</p> : null}
       <p className="hint hint-warn why-slot">{why ?? ''}</p>
+      </details>
     </section>
   )
 }

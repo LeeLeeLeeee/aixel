@@ -268,6 +268,8 @@ test('3D 손잡이 끌기가 저장하는 값, 안내 글, 픽셀 미리 보기'
         const zoomed = await canvasPrint(guideMain)
         return { keys: doc.keys, problem, label, ring, one, zoomed }
       }
+      // 재생 시간 막대(81px)만큼 창을 키워 모형 칸을 기록할 때와 같은 크기로 둔다.
+      await page.setViewportSize({ width: 1440, height: 981 })
       await button('몸 전체').click()
       await button('끌 수 있는 곳').click()
       await more.click()

@@ -33,15 +33,14 @@ test('W201 바닥 눈금: 한 바퀴를 끌어 맞추고, 한 번에 되돌리�
   const cycle = (page: Page) => page.getByRole('slider', { name: '한 바퀴에 나아가는 거리' })
   const own = (page: Page) => page.getByRole('button', { name: '앱이 잰 거리로', exact: true })
   const still = '컷이 바뀔 때 발이 제자리에 있습니다 · 밀림 0px'
-  const slips = '컷이 바뀔 때 발이 최대 3px 뒤로 밀립니다'
+  const slips = '컷이 바뀔 때 발이 최대 6px 뒤로 밀립니다'
 
   try {
     await open(async (page) => {
       await expect(says(page)).toContainText(still)
-      await expect(cycle(page)).toHaveAttribute('aria-valuenow', '24')
-      await expect(page.locator('.st-send')).toHaveText('함께 보낼 거리 한 바퀴 24px')
-      // The feet of cuts 1 and 4 stand but are too small to be found.
-      await expect(page.locator('.ws-rows').locator('.st-none, .st-good')).toHaveText(['못 잼', '디딤', '0px', '못 잼', '디딤', '0px'])
+      await expect(cycle(page)).toHaveAttribute('aria-valuenow', '38')
+      await expect(page.locator('.st-send')).toHaveText('함께 보낼 거리 한 바퀴 38px')
+      await expect(page.locator('.ws-rows').locator('.st-none, .st-good')).toHaveText(['0px', '0px', '0px', '0px', '0px', '0px'])
 
       // Far enough to the left that every cut is at its least, 1px. The words follow the hand before it lets go.
       const pull = async (): Promise<void> => {
@@ -62,7 +61,7 @@ test('W201 바닥 눈금: 한 바퀴를 끌어 맞추고, 한 번에 되돌리�
       await undo.click()
       await expect(says(page)).toContainText(still)
       await expect(own(page)).toHaveCount(0)
-      await expect(cycle(page)).toHaveAttribute('aria-valuenow', '24')
+      await expect(cycle(page)).toHaveAttribute('aria-valuenow', '38')
       await pull()
     })
 
@@ -73,7 +72,7 @@ test('W201 바닥 눈금: 한 바퀴를 끌어 맞추고, 한 번에 되돌리�
 
       await page.locator('.ed-art').click({ position: { x: 10, y: 10 } })
       await expect(says(page)).toContainText('그림이 바뀌었습니다 · 전에 맞춘 한 바퀴 6px')
-      await expect(cycle(page)).toHaveAttribute('aria-valuenow', '24')
+      await expect(cycle(page)).toHaveAttribute('aria-valuenow', '38')
       await page.getByRole('button', { name: '그대로 쓰기', exact: true }).click()
       await expect(says(page)).toContainText(slips)
       await expect(own(page)).toBeVisible()

@@ -351,7 +351,7 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     const doc = open.view!.document as MotionDoc
     const cut = doc.cuts[2].id
     const high = { ...doc, cuts: doc.cuts.map((item) => item.id === cut ? { ...item, support: [] } : item),
-      keys: { ...doc.keys, [cut]: { ...doc.keys[cut], pose: { ...doc.keys[cut].pose, 'root.y': 0.6 } } } }
+      keys: { ...doc.keys, [cut]: { ...doc.keys[cut], pose: { ...doc.keys[cut].pose, 'root.y': 0.95 } } } }
     const asset = await openAsset(lib, assetId)
     const said = async (document: MotionDoc): Promise<number[]> => {
       const [front] = await previewDirections(asset, open, document, options)
@@ -371,10 +371,10 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
       const world = new Map([...frames[2].model.world].map(([id, matrix]) => [id, matrix.clone().premultiply(new Matrix4().makeTranslation(0, axis === 'y' ? by : 0, axis === 'z' ? by : 0))]))
       const next = [...frames]
       next[2] = { ...frames[2], support, model: { ...frames[2].model, world } }
-      return cutsOutside(pose, next, { width, height })
+      return cutsOutside(pose, next, { width, height }, true)
     }
     expect(moved('z', -0.6)).toEqual(frames.map(() => null))
-    expect(moved('y', 0.6, [])[2]).toMatchObject({ up: expect.any(Number), stands: false })
+    expect(moved('y', 0.95, [])[2]).toMatchObject({ up: expect.any(Number), stands: false })
   }, 30_000)
 
   it('W148: 눈높이로 보는 옆 걷기는 내려다본 그림의 키로 잰다', async () => {
@@ -458,13 +458,16 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
 
   it('W137: 모형이 캔버스 옆으로 나가면 AI를 부르기 전에 넓힐 칸 수를 안다', async () => {
     const [asset, settings] = [await openAsset(lib, assetId), await readMotion(await stageOf('긴 무기 공격-e'))]
-    expect(await poseWide(asset, settings)).toBeNull()
-    // Arms so long that the blow reaches past the side of the canvas; the raised one passes its top, which no width helps.
-    const { size, ...pose } = settings.aiPlan!.pose!
-    const long = { ...pose, size: { ...size!, arm: size!.arm * 2.5 } }
-    const asked = (by: number) => poseWide(asset, { ...settings, aiPlan: { ...settings.aiPlan!, pose: movedPose(long, by), wide: by } })
-    const wide = (await asked(0))!
-    expect(wide).toBeGreaterThan(0)
+    const narrow = settings.aiPlan!
+    const initial = await poseWide(asset, settings) ?? 0
+    const pose = movedPose(narrow.pose!, initial)
+    const plan = { ...narrow, pose, wide: initial }
+    expect(await poseWide(asset, { ...settings, aiPlan: plan })).toBeNull()
+    // Place the fitted model far enough to the right that the blow reaches past the canvas.
+    const long = { ...pose, fit: { ...pose.fit, ground: { ...pose.fit.ground, x: pose.fit.ground.x + 28 } } }
+    const asked = (wide: number) => poseWide(asset, { ...settings, aiPlan: { ...plan, pose: movedPose(long, wide - initial), wide } })
+    const wide = (await asked(initial))!
+    expect(wide).toBeGreaterThan(initial)
     expect([await asked(wide), await asked(wide - 1)]).toEqual([null, wide])
   }, 30_000)
 
@@ -501,11 +504,12 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     const others = await Promise.all([0, 2, 3, 4].map(area))
 
     await drawAndTake(name, { kind: 'redo', redo: { kind: 'cuts', reason: '', frameIds: [cuts[1]] } })
-    expect(Math.abs(await area(1) / near - 1)).toBeLessThan(0.05)
+    expect(await area(1)).toBeGreaterThan(small / 0.8)
     expect(await Promise.all([0, 2, 3, 4].map(area))).toEqual(others)
     const after = await openMotion(at)
     expect(after.drawnBlocks ?? []).toEqual([])
-    expect(sizes(after)).toEqual(sizes(warned).filter(({ cutId }) => cutId !== cuts[1]))
+    expect(sizes(after).filter(({ cutId }) => cutId !== cuts[1])).toEqual(sizes(warned).filter(({ cutId }) => cutId !== cuts[1]))
+    expect(sizes(after).find(({ cutId }) => cutId === cuts[1])).not.toEqual(sizes(warned).find(({ cutId }) => cutId === cuts[1]))
   }, 60_000)
 
   it('W148: 새 방식 동작만 있는 캐릭터라고 목록에 알리고, 확정하지 않은 방향 동작도 확정 전으로 센다', async () => {

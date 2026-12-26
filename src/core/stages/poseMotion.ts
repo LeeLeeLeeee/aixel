@@ -12,7 +12,7 @@ import { cameraFor, partLowest, posedModel, screenBounds, type PosedModel } from
 import { defaultView, type MannequinFit } from '../../shared/mannequin'
 import type { MotionDoc } from '../../shared/mannequinMotion'
 import type { AiMotionPlan, AiPlanCut, PlanPose } from '../../shared/motionPlan'
-import { poseDirectionFit, remadeDirections, type PoseCopy, type PoseSession } from '../../shared/motionPose'
+import { poseDirectionFit, remadeDirections, type PoseCopy, type PoseDirection, type PoseSession } from '../../shared/motionPose'
 import { projectMotion } from '../../shared/motionPoseChecks'
 import { partLabel } from '../../shared/partNames'
 import { DIRECTION_WORDS, type Direction } from '../../shared/rig'
@@ -28,10 +28,14 @@ import { withStageLock } from '../stageLock'
 import { stageAsset } from './character'
 import { drawnReference, latestReference, motionReferenceImage, motionStageId, needsPose, readMotion, settingsPath, type MotionSettings } from './motions'
 import { reservedModelMotionId } from './modelMotionIds'
-import { movedPose, wideOf } from './planCanvas'
-import { planRows, POSE_EDIT, savePlan, sheetLayout } from './plannedMotion'
+import { drawnHeldArm } from './heldArm'
+import { projectDrawMotion } from '../../shared/drawMotion'
+import { referenceParts } from './directPartReferences'
+import { referenceWeapon, weaponGuides, weaponLines } from './directWeapon'
+import { widened, movedPose, wideOf } from './planCanvas'
+import { planRows, POSE_EDIT, savePlan } from './plannedMotion'
 import { armReach } from './poseHands'
-import { cutsOutside, drawPoses, measurePose, poseMiddles, sheetZoom, soleRow, type Outside, type PosedFrame } from './poseSheet'
+import { cutsOutside, directPoseZoom, drawPoses, measurePose, poseMiddles, sheetMiddles, soleRow, type Outside, type PosedFrame } from './poseSheet'
 import { graphLock, versionRef } from './state'
 
 /** A foot this far (키 단위) off the floor, or ahead of the other, is said so. */
@@ -65,59 +69,68 @@ export const isGait = (loop: boolean, support: readonly (readonly string[])[]): 
 /** Seen from the side, however high the camera is (W134: at 50° a side view was told as the front). */
 export const isSideView = ({ x, z }: { x: number; z: number }): boolean => Math.abs(x) > 0.75 * Math.hypot(x, z)
 
-/** The confirmed pose as `dir` shows it, on the lengths of the picture `source` holds. */
-export async function planPose(asset: AssetHandle, session: PoseSession, version: number, dir?: Direction): Promise<{ pose: PlanPose; frames: PosedFrame[]; doc: MotionDoc; share: number } | null> {
+/** The confirmed model pose as the requested direction shows it in the pose editor. */
+export async function planPose(asset: AssetHandle, session: PoseSession, version: number, dir?: Direction, use: 'draw' | 'game' = 'draw'): Promise<{ pose: PlanPose; frames: PosedFrame[]; doc: MotionDoc; share: number } | null> {
   const doc = session.view!.document as MotionDoc
   const base = session.directions[0]
   const direction = dir ? session.directions.find((item) => item.dir === dir)! : base
-  const [source, touch] = await Promise.all([drawnReference(asset, dir), drawnReference(asset)])
-  if (!source || !touch) return null
+  const source = await drawnReference(asset, dir)
+  if (!source) return null
   const picture = await motionReferenceImage(asset, source.document, dir)
   const box = opaqueBox(picture)
   if (!box) throw new Error('기준 그림에 칠한 칸이 없습니다.')
   const { sideWalk, ...own } = poseDirectionFit(session, direction)
-  const shown = projectMotion(own, doc, direction.amount)
-  const front = session.directions.find((item) => item.dir === 's')
+  const arm = use === 'draw' ? direction.carry ?? await drawnHeldArm(asset, dir) : null
+  const shown = arm ? projectDrawMotion(own, doc, direction.amount, arm) : projectMotion(own, doc, direction.amount)
+  const front = use === 'game' ? session.directions.find((item) => item.dir === 's') : undefined
   const mirror = direction.dir === 'n' && !!front && isGait(doc.loop, shown.map(({ support }) => support))
-  const fit: MannequinFit = mirror ? { ...poseDirectionFit(session, front), newWalk: true, ground: { ...own.ground } } : own
+  const fit = mirror ? { ...poseDirectionFit(session, front), newWalk: true, ground: { ...own.ground } } : own
+  const frames = mirror ? projectMotion(fit, doc, direction.amount) : shown
+  const touch = use === 'game' ? await drawnReference(asset) : null
+  const size = touch ? measurePose({ fit: session.fit, picture: dir ? await motionReferenceImage(asset, touch.document) : picture }, fit, picture) : undefined
   const placed = dir && source.document.directions?.placements?.[dir]
   const sole = dir ? null : soleRow(session.fit)
   // A cape or weapon can hang under the feet: only then is the 모형's sole believed over the picture's lowest row.
   const floor = placed ? placed.target.bottom - 1 : sole !== null && box.bottom - sole > 3 ? sole : box.bottom
-  const frames = mirror ? projectMotion(fit, doc, direction.amount) : shown
-  const size = measurePose({ fit: session.fit, picture: dir ? await motionReferenceImage(asset, touch.document) : picture }, fit, picture)
   const pose: PlanPose = {
-    motionId: session.view!.id, version, fit, amount: direction.amount, floor,
+    motionId: session.view?.id ?? '', version, fit, amount: direction.amount, floor,
     support: Object.fromEntries(doc.cuts.map(({ id }, i) => [id, frames[i].support])),
     ...(mirror && { mirror }), ...(size && { size })
   }
-  // A measured body already has the picture's own lengths.
   return { pose, frames, doc, share: sideWalk && !size ? levelShare(own, sideWalk.elevation) : 1 }
 }
 
-/** W232: how a turning body's middle is measured on the lengths it is sent with, seen from its side; undefined for a character whose picture gives none. */
+/** Measure the turning body's middle on its fitted model, seen from its side. */
 export async function sentMiddles(asset: AssetHandle, session: PoseSession): Promise<((doc: MotionDoc) => number[]) | undefined> {
   const planned = await planPose(asset, session, 0)
-  if (!planned?.pose.size) return undefined
+  if (!planned) return undefined
   const { fit, amount } = planned.pose
   const pose: PlanPose = { ...planned.pose, fit: { ...fit, view: defaultView('side', 'e') } }
   return (doc) => poseMiddles(pose, projectMotion(pose.fit, doc, amount))
 }
 
 /** The model sheet's cuts as they would be sent now, for the pose screen. */
-export async function poseSheetPictures(asset: AssetHandle, session: PoseSession, dir?: Direction): Promise<{ sheet: string[]; warnings: string[][] }> {
+export async function poseSheetPictures(asset: AssetHandle, session: PoseSession, dir?: Direction): Promise<Pick<PoseDirection, 'sheet' | 'sheetAt' | 'warnings'>> {
   const planned = await planPose(asset, session, 0, dir)
   if (!planned) throw new Error('방향 그림을 먼저 만들어 주세요.')
-  const { document } = (await drawnReference(asset, dir))!
+  const source = (await drawnReference(asset, dir))!
+  const { document } = source
   const made = asset.meta.motions[nameOf(session.copies.find(({ id }) => id === session.view!.id)!, dir)]
   const stage = made && new StageStore<PixelDocument>(asset, motionStageId(made))
   const wide = wideOf(stage && await exists(settingsPath(stage)) ? await readMotion(stage) : null)
   const canvas = { width: document.width + 2 * wide, height: document.height }
-  const { fit } = planned.pose
-  const outside = cutsOutside(movedPose({ ...planned.pose, fit: { ...fit, scale: fit.scale * planned.share } }, wide), planned.frames, canvas)
-  const zoom = sheetZoom(canvas, sheetLayout(planned.frames.length, true))
+  const base = widened(await motionReferenceImage(asset, document, dir), wide)
+  const input = versionRef(asset, source)
+  const pose = movedPose(planned.pose, wide)
+  const { fit } = pose
+  const outside = cutsOutside({ ...pose, fit: { ...fit, scale: fit.scale * planned.share } }, planned.frames, canvas, true)
+  const zoom = directPoseZoom(canvas)
+  const parts = await referenceParts(asset, input, base, fit, planned.frames[0].model, dir, wide)
+  const weapon = await referenceWeapon(asset, input, parts, dir, wide)
+  const guides = weaponGuides(pose, planned.frames, canvas, weapon, planned.doc)
   return {
-    sheet: (await drawPoses(movedPose(planned.pose, wide), planned.frames, canvas, zoom)).map((image) => `data:image/png;base64,${encodePng(image).toString('base64')}`),
+    sheetAt: { ...canvas, ...sheetMiddles(pose, planned.frames, canvas) },
+    sheet: weaponLines(await drawPoses(pose, planned.frames, canvas, zoom), guides, zoom).map((image) => `data:image/png;base64,${encodePng(image).toString('base64')}`),
     warnings: planned.frames.map(({ warnings }, i) => outside[i] ? [...warnings, outsideWords(outside[i])] : warnings)
   }
 }

@@ -107,7 +107,7 @@ const bodySketchApi: AixelBodySketchApi = {
 
 contextBridge.exposeInMainWorld('aixelBodySketch', bodySketchApi)
 
-import { ADD_DIRECTIONS_IPC, ADD_MANNEQUIN_IPC, ADD_PART_RIG_IPC, PASS_RIG_LOOK_IPC, RIG_WEAPON_IPC, STAGE_IPC, DESIGN_REDRAW_IPC, type AixelDesignRedrawApi, type AixelStagesApi, type StageView } from '../shared/stages'
+import { ADD_DIRECTIONS_IPC, ADD_MANNEQUIN_IPC, ADD_PART_RIG_IPC, PASS_RIG_LOOK_IPC, RIG_WEAPON_IPC, SWAP_REFERENCE_LIMBS_IPC, STAGE_IPC, DESIGN_REDRAW_IPC, type AixelDesignRedrawApi, type AixelStagesApi, type StageView } from '../shared/stages'
 import { CHARACTER_TASK_IPC } from '../shared/characterTasks'
 import { RIG_CONFIGURATIONS_IPC, STAGE_SETUP_IPC, type AixelStageSetupApi } from '../shared/stageSetup'
 import { RIG_CHAIN_IPC } from '../shared/rigChain'
@@ -116,6 +116,7 @@ const stagesApi: AixelStagesApi = {
   passRigLook: (target, request) => ipcRenderer.invoke(PASS_RIG_LOOK_IPC, target, request),
   rigChainBehind: (target) => ipcRenderer.invoke(RIG_CHAIN_IPC.behind, target),
   runRigChain: (request) => ipcRenderer.invoke(RIG_CHAIN_IPC.run, request),
+  swapReferenceLimbs: (target, request) => ipcRenderer.invoke(SWAP_REFERENCE_LIMBS_IPC, target, request),
   setRigWeapon: (target, request) => ipcRenderer.invoke(RIG_WEAPON_IPC, target, request),
   addDirections: (target, set) => ipcRenderer.invoke(ADD_DIRECTIONS_IPC, target, set),
   addMannequin: (target, body) => ipcRenderer.invoke(ADD_MANNEQUIN_IPC, target, body),
@@ -302,6 +303,7 @@ import type { StageTarget } from '../shared/stages'
 const motionsApi: AixelMotionsApi = {
   redoRules: readRuleFile(resolve(__dirname, '../..'), 'motionRedoReason.json', '다시 요청 분류 규칙'),
   planRules: readRuleFile(resolve(__dirname, '../..'), 'motionPlan.json', '동작 계획 규칙'),
+  cutLayers: (target, action) => ipcRenderer.invoke(MOTIONS_IPC.cutLayers, target, action),
   editPlan: (target, cuts) => ipcRenderer.invoke(MOTIONS_IPC.editPlan, target, cuts),
   saveStrides: (target, hash, cuts) => ipcRenderer.invoke(MOTIONS_IPC.saveStrides, target, hash, cuts),
   widenPlan: (target, wide) => ipcRenderer.invoke(MOTIONS_IPC.widenPlan, target, wide),

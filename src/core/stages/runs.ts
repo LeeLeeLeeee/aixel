@@ -21,6 +21,7 @@ import { promisify } from 'node:util'
 import { BOX_WALL_VARIANTS, DOOR_FINISH_STAGE, REPEAT_LABELS, isBoxWall, takenPastCheck, tilesetTileSize, wallSlots, tilesetJoinsMaterials, tilesetJoinsShape, type TilesetSettings } from '../../shared/tileKinds'
 import { tileMortarCells } from '../kinds/tileProtection'
 import { DIRECTIONS_STAGE, partsStageDirection } from '../../shared/rig'
+import { layerNames, LAYERS_STAGE, REDRAW_LIMIT } from '../../shared/characterLayers'
 import { characterViewpoint, MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { poseContext } from './motionPose'
 import { motionDraftRunPrompt } from './motionDraft'
@@ -378,6 +379,8 @@ function refuseLogicalSize(task: RunTask): void {
   throw new Error('에셋을 만들 때 정한 재질 칸 크기를 사용합니다.')
 }
 
+const redrawsLayer = (task: RunTask): boolean => task.kind === 'stage' && !!task.layerRedraw
+
 /** What refuseRequest found out about the request and the asset; the steps under the lock read it. */
 interface RunPlan {
   family: StageRunFamily
@@ -401,6 +404,12 @@ async function refuseRequest(ctx: StageContext, request: RunStartRequest, option
   // M10c: the 모형 stage takes an AI request on its draft only, as 「이유만 적고 다시」; the AI uses the mannequin tools.
   if (family === 'mannequin' && (request.worker.type !== 'cli' || task.kind !== 'redo' || task.redo.kind !== 'reason')) {
     throw new Error('모형 단계의 AI 요청은 작업본에 이유를 적어 보냅니다')
+  }
+  if (family === 'layers') {
+    if (task.kind !== 'stage') throw new Error('레이어는 손질 그림에서 새로 나눕니다')
+    if (!drawsWithCode(request.worker)) throw new Error('레이어 나누기는 Claude나 Codex로 요청해 주세요.')
+    layerNames(task.layers?.names)
+    if (task.layerRedraw && (!task.layerRedraw.request.trim() || task.layerRedraw.request.length > REDRAW_LIMIT)) throw new Error(`무엇으로 바꿀지 ${REDRAW_LIMIT}자까지 적어 주세요.`)
   }
   const rigJob = task.kind === 'stage' ? task.rig : undefined
   if (rigJob && (ctx.id !== PARTS || request.worker.type !== 'cli')) throw new Error('부위 그리기와 지적 고치기는 부위 단계에서 AI로 실행합니다')
@@ -481,7 +490,7 @@ async function pickInputs(ctx: StageContext, request: RunStartRequest, options: 
   const inputVersion = request.inputVersion ?? options.inputVersion
   const tileMotionRun = ctx.def.kindPanel === 'tile-motion' && (task.kind === 'stage' || redo?.kind === 'restart')
   const draftVersion = tileMotionRun ? old?.inputs.find(({ stageId }) => stageId === upstreamStage)?.version : undefined
-  const startsFromNewest = run.family === 'convert' || (run.family === 'poses' && run.worker.type === 'app') || (run.tileFinish && !old) || ((run.family === 'rig' || run.family === 'directions') && !draft)
+  const startsFromNewest = run.family === 'convert' || (run.family === 'layers' && !redrawsLayer(task)) || (run.family === 'poses' && run.worker.type === 'app') || (run.tileFinish && !old) || ((run.family === 'rig' || run.family === 'directions') && !draft)
   const freshInput = tileMotionRun
     ? draftVersion === undefined || (inputVersion !== undefined && inputVersion !== draftVersion)
     : (startsFromNewest && task.kind === 'stage') || redo?.kind === 'restart'
@@ -593,7 +602,7 @@ async function startDocument(ctx: StageContext, request: RunStartRequest, draft:
     if (!draft || draft.origin?.pending) throw new Error('확인할 작업본이나 시안을 골라 주세요')
     baseDocument = draft.document
   } else {
-    const continuesDraft = run.family === 'touch' || run.family === 'mannequin' || (!!draft &&
+    const continuesDraft = run.family === 'touch' || (run.family === 'layers' && redrawsLayer(task)) || run.family === 'mannequin' || (!!draft &&
       (run.family === 'grip' || (run.family === 'poses' && run.worker.type === 'cli') || ((run.family === 'rig' || run.family === 'directions') && !draft.origin?.pending)))
     const usesDraft = !(run.tileFinish && run.worker.type === 'app') && (redo?.kind === 'reason' || redo?.kind === 'painted' || redo?.kind === 'cuts' ||
       (redo?.kind !== 'restart' && continuesDraft))
@@ -768,7 +777,7 @@ async function prepareMotionDraftRun(request: RunStartRequest, ctx: StageContext
   const linked = session?.copies.find((copy) => copy.id === task.poseId)?.sketch
   // A sketch thrown away leaves an ordinary copy.
   const sketchId = linked && await readSketch(ctx.asset, linked) ? linked : undefined
-  const poseRun = base ? { assetId: request.target.assetId, resourceRoot, pythonPath: options.pythonPath, base, edits: [], body: session!.fit,
+  const poseRun = base ? { assetId: request.target.assetId, resourceRoot, pythonPath: options.pythonPath, base, edits: [], body: session!.fit, size: session!.size, feel: session!.copies.find((copy) => copy.id === task.poseId)?.feel,
     ...(sketchId && { sketch: sketchId }) } : undefined
   const prompt = poseRun ? await poseRunPrompt(resourceRoot, task.request)
     : await motionDraftRunPrompt(ctx.asset, task)
@@ -910,7 +919,7 @@ export async function saveTilePack(prepared: PreparedStageRun, result: Pick<Pixe
 }
 
 export async function acceptFreshDocument(prepared: PreparedStageRun, document: PixelDocument, runId: string, guard?: () => void): Promise<void> {
-  if (![TOUCH, DIRECTIONS_STAGE, '05-item', '06-poses', '04-frames'].includes(prepared.ctx.id) || prepared.aiDraft?.from !== 'document') throw new Error('이 실행은 새 작업본을 만들지 않습니다')
+  if (![TOUCH, DIRECTIONS_STAGE, LAYERS_STAGE, '05-item', '06-poses', '04-frames'].includes(prepared.ctx.id) || prepared.aiDraft?.from !== 'document') throw new Error('이 실행은 새 작업본을 만들지 않습니다')
   await graphLock(prepared.asset, async () => {
     guard?.()
     await assertStageInputs(prepared)

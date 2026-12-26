@@ -1,5 +1,7 @@
 import type { SkippedCuts } from './motionPlan'
 import type { ErrorCode } from './errors'
+import type { LayerRedraw } from './characterLayers'
+import type { CutLayersJob } from './cutLayers'
 import type { TileMotionView } from './tileKinds'
 import type { TileWorkspaceEdit, TileWorkspaceView } from './tileWorkspace'
 /**
@@ -112,7 +114,7 @@ export interface PolishJob {
 
 export type RunTask =
   | { kind: 'blocks'; job: string; transfer?: true }
-  | { kind: 'stage'; design?: Pick<DesignRedo, 'count' | 'mannequinReference'> & { request?: string }; rig?: RigRunJob; directions?: Direction[]; material?: { variants: number }; tilePack?: { part: string | string[] | null }; logicalSize?: PixelLogicalSize; tilePalette?: TilePaletteChoice; wallTone?: WallTone; skipCutCleanup?: boolean; drawCuts?: DrawCutsJob; polish?: PolishJob; effectWorkspaceFinish?: true; drawPoses?: true
+  | { kind: 'stage'; design?: Pick<DesignRedo, 'count' | 'mannequinReference'> & { request?: string }; rig?: RigRunJob; directions?: Direction[]; material?: { variants: number }; /** 05 레이어: the names the person typed, back to front. Left out: the AI decides. */ layers?: { names: string[] }; /** 05 레이어: one layer of the draft drawn anew, the others as they are. */ layerRedraw?: LayerRedraw; /** A drawn motion: a cut taken apart, or one layer of its cuts drawn anew. */ cutLayers?: CutLayersJob; tilePack?: { part: string | string[] | null }; logicalSize?: PixelLogicalSize; tilePalette?: TilePaletteChoice; wallTone?: WallTone; skipCutCleanup?: boolean; drawCuts?: DrawCutsJob; polish?: PolishJob; effectWorkspaceFinish?: true; drawPoses?: true
     /** W99 k4: an AI-planned motion drawn again on a new 기준 그림 paints over the cuts a person painted too. */
     overwriteHand?: true }
   /** `fillFrom`: only in runs from before W166 (cuts filled from a saved sheet). */

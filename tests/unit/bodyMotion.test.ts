@@ -147,7 +147,7 @@ describe('몸에 맞는 기본 동작', () => {
     registerBodyPlans([target])
     const fit = { ...modelFit(target.id, 270), rest: { 'body_2.bend': 12, 'body_3.side': -9 } }
     const source = builtInMotion('fish')
-    source.keys.c1.pose = { 'body_2.bend': 18, 'body_2.side': 5 }
+    source.keys = { c1: { ...source.keys.c1, pose: { 'body_2.bend': 18, 'body_2.side': 5 } } }
     expect(motionMatch(source, fit)).toMatchObject({ problem: null, matched: 1, total: 1 })
     expect(motionForBody(source, fit).keys.c1.pose).toEqual({ 'body_2.bend': 12, 'body_2.side': 5, 'body_3.side': -9 })
     expect(motionMatch(source, modelFit('vehicle', 270)).problem).toContain('사슬 몸이 없습니다')
@@ -173,6 +173,9 @@ describe('몸에 맞는 기본 동작', () => {
     const swim = builtInMotion('fish')
     const a = motionPose(fit, swim, 0)
     const b = motionPose(fit, swim, 1)
+    const height = (i: number, part: string) => posedModel(fit, motionPose(fit, swim, i), 'none').world.get(part)!.elements[13]
+    expect(height(1, 'head')).toBeGreaterThan(height(4, 'head'))
+    expect(height(1, 'tail_fin')).toBeLessThan(height(4, 'tail_fin') - 0.2)
     expect(a['body_1.side']).toBe(0)
     expect(a['body_2.side']).not.toBe(0)
     expect(b['body_1.side']).not.toBe(0)
@@ -195,7 +198,8 @@ describe('몸에 맞는 기본 동작', () => {
     const fit = { ...modelFit(id, 270), templateVersion: 2, rest: { '@curl': 1 } }
     const min = v2.parts.find(({ id }) => id === 'body_2')!.angles.find(({ name }) => name === 'side')!.min
     const swim = { ...builtInMotion('fish'), template: id }
-    swim.keys.c1.pose = { [key]: min, '@curl': 1 }
+    swim.keys = { c1: { ...swim.keys.c1, pose: { [key]: min, '@curl': 1 } } }
+    swim.waves = swim.waves?.map(wave => ({ ...wave, amplitude: 15 }))
     const match = motionMatch(swim, fit)
     expect(match).toMatchObject({ problem: null, matched: 1, total: 1, omitted: [] })
     expect(motionMatch(swim, { ...fit, templateVersion: 3 }).omitted).toEqual(['말기'])
@@ -256,9 +260,11 @@ describe('몸에 맞는 기본 동작', () => {
     }
     expect(project(modelFit(id, 90), roll).shapes.some(({ wheel }) => !!wheel)).toBe(phases > 0)
     expect(project(modelFit(id, 315), roll).shapes.some(({ wheel }) => !!wheel)).toBe(false)
+    expect(plan.cuts[3].pose.move.chassis?.y).toBe(-1)
+    // Not the first cut's height: drawn alike, the two would stop the loop for a cut.
     expect(plan.cuts.at(-1)?.pose.move.chassis?.y).toBe(-1)
     const bigger = { ...fit, scale: 70, view: { azimuth: 315, elevation: 30 } }
-    expect(project(bigger, roll).cuts.at(-1)?.pose.move.chassis?.y).toBe(-1)
+    expect(project(bigger, roll).cuts[3].pose.move.chassis?.y).toBe(-1)
     expect(motionPose(fit, roll, 1)[`${wheel}.spin`]).toBeGreaterThan(0)
     expect(motionPose(fit, roll, 1, undefined, false)[`${wheel}.spin`]).toBe(0)
     const selected = roll.cuts[1]

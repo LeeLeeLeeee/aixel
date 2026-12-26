@@ -1,4 +1,5 @@
 import type { CharacterGoal, CharacterTasksView } from './characterTasks'
+import { LAYERS_STAGE } from './characterLayers'
 import { MANNEQUIN_STAGE } from './mannequin'
 import type { MotionSummary } from './motions'
 import { DIRECTIONS_STAGE, directionPartsStage, mirroredMotionFrom, partsStageDirection, RIG_STAGES, type Direction } from './rig'
@@ -7,7 +8,7 @@ import { PIXEL_CHARACTER_BASE, type DesignCandidateRedraw, type StageCheck } fro
 
 export type StepStatus = '끝' | '지금' | '필요' | '추천' | '선택' | '해당 없음'
 export type StepGroup = 'drawing' | 'body' | 'motions' | 'other' | 'game'
-export type StepKind = 'design' | 'features' | 'improve' | 'pixelize' | 'touch' | 'blocks' | 'joints' | 'pose'
+export type StepKind = 'design' | 'features' | 'improve' | 'pixelize' | 'touch' | 'layers' | 'blocks' | 'joints' | 'pose'
   | 'stand' | 'motion' | 'new' | 'directions' | 'send' | 'import' | 'trail'
 
 export interface CharacterStep {
@@ -162,6 +163,8 @@ export function characterSteps(view: CharacterTasksView, motions: MotionSummary[
     hand.status = '지금'
     hand.version = undefined
   }
+  // W233: a choice after 손질; nothing waits for it.
+  if (stages.has(LAYERS_STAGE)) stage('drawing', 'layers', LAYERS_STAGE, '선택')
   const body = characterGoal(view, motions) === 'move' ? '추천' : '선택'
   stage('body', 'blocks', MANNEQUIN_STAGE, body)
   stage('body', 'joints', joints, '선택')

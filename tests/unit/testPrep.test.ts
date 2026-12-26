@@ -211,7 +211,7 @@ describe('시험 파일 점검 (새 시험이 같은 문제로 돌아가지 않�
     const missing = tests.flatMap(({ file, source }) => {
       const declared = new Set(declaredPrereqs(source, { W81_D0_RENDER_GODOT: '1' }))
       const needs: string[] = []
-      if (/AIXEL_TEST_PYTHON|\bpythonPath\b|\bprepareRefitCopy\b/.test(source)) needs.push('python')
+      if (/AIXEL_TEST_PYTHON|\bpythonPath\b/.test(source)) needs.push('python')
       if (file.endsWith('.spec.ts') && /import \{[^}]*\b(?:onboarding|tallCopy)\b/.test(source)) needs.push('onboarding')
       if (/\bdali\b/.test(source)) needs.push('dali')
       if (/game-workbench/.test(source) && /\bworkbench(?:Root|App)\b/.test(source)) needs.push('gw', 'gw-app')

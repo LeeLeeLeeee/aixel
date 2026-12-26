@@ -7,6 +7,7 @@ import type { TileEdgeView } from './tileEdgeView'
 import type { BaseMapFile, BaseMapView } from './tileBaseMap'
 import type { EffectBetween, EffectCutMarks } from './effectStage'
 import type { BodySize } from './bodySize'
+import type { LayerSplitFailure } from './characterLayers'
 import type { AixelCharacterTaskCommands, PixelBox, TaskResponse } from './characterTasks'
 import type { PixelizationDisplay, PixelizationDraftMethod, PixelizationRequest, PixelizationTargetSize, StyleFeature, StyleRedrawResult, StyleRef } from './styles'
 import type { RigChainRequest, RigChainRunResult, RigChainStage } from './rigChain'
@@ -482,8 +483,28 @@ export interface StageBody {
 /** W185: a wall or door design larger than its grid, with the button that draws it again on the grid. */
 export interface GridRedraw { text: string; label: string }
 
+export interface LimbDepthWarning {
+  chain: string
+  leg: boolean
+  /** Which pair, on a body with more than one pair of legs (「앞쪽 두 다리」). */
+  pair?: string
+  applied: boolean
+  pairs: { near: string; far: string }[]
+}
+
 /** One stage as the stage screen and the library row read it. */
+/** W233 레이어. */
+export interface LayersView {
+  /** The last split that was refused; the draft from before it is as it was. */
+  failure: LayerSplitFailure | null
+  /** The 손질 version confirming makes, when the joined picture differs from the 손질 it was split from. */
+  nextTouch: number | null
+  confirmWhy: string | null
+}
+
 export interface StageView {
+  layers?: LayersView
+  limbDepthWarnings?: LimbDepthWarning[]
   /** Counts up with each view the app answers or pushes: a push can arrive after a reply sent later than it. */
   order?: number
   /** 01 of a wall or door whose picked 시안 does not fit its grid. */
@@ -725,6 +746,7 @@ export interface AixelStagesApi extends AixelCharacterTaskCommands {
   /** W60l 「뒤 단계 이어서 다시 만들기」. */
   runRigChain(request: RigChainRequest): Promise<RigChainRunResult>
   /** W56b 05: 「무기 더하기」 (add) or 「무기 빼기」 on the draft the person saw. */
+  swapReferenceLimbs(target: StageTarget, request: { documentHash: string; chain: string }): Promise<StageResult>
   setRigWeapon(target: StageTarget, request: { documentHash: string; add: boolean }): Promise<StageResult>
   /** Gives the asset a direction set, which adds 07 to its stages. */
   addDirections(target: { root: string; assetId: string }, set: DirectionSetName): Promise<{ ok: true } | { ok: false; error: string }>
@@ -842,6 +864,7 @@ export interface PassRigLookRequest {
 }
 
 export const PASS_RIG_LOOK_IPC = 'stages:pass-rig-look'
+export const SWAP_REFERENCE_LIMBS_IPC = 'stages:swap-reference-limbs'
 export const RIG_WEAPON_IPC = 'stages:rig-weapon'
 export const ADD_DIRECTIONS_IPC = 'stages:add-directions'
 export const ADD_MANNEQUIN_IPC = 'stages:add-mannequin'

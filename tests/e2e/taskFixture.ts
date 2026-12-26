@@ -1,6 +1,6 @@
 import { expect, type ElectronApplication } from '@playwright/test'
-import { constants } from 'node:fs'
-import { cp, lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { constants, existsSync } from 'node:fs'
+import { cp, lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { magnify } from '../../src/core/kinds/tileReferences'
@@ -10,6 +10,15 @@ import { PREREQS } from '../testPrereqs'
 import { requirePrereqs } from './prereqs'
 
 export const onboarding = PREREQS.onboarding.value(process.env)
+/** 톨 of the onboarding sample, found by name. */
+export async function tolId(library: { root: string }): Promise<string> {
+  const assets = join(library.root, 'assets')
+  for (const id of await readdir(assets)) {
+    const meta = join(assets, id, 'meta.json')
+    if (existsSync(meta) && JSON.parse(await readFile(meta, 'utf8')).name === '톨') return id
+  }
+  throw new Error('온보딩 라이브러리에 톨이 없습니다')
+}
 
 /** Hold one IPC reply, or all overlapping replies, while the test checks the UI. */
 export async function pauseIpc(app: ElectronApplication, channel: string, { before = false, error, all = false }: {

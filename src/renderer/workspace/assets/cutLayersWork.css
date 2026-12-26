@@ -1,0 +1,15 @@
+.cl { display: grid; grid-template-rows: minmax(0, 1fr) auto; flex: 1; min-width: 0; min-height: 0; }
+.cl > .lw { min-height: 0; }
+.cl-area { position: relative; display: grid; place-items: center; min-width: 0; min-height: 0; overflow: hidden; }
+.lw-art .cl-rim { fill: none; stroke: #fff; stroke-width: .22; }
+.lw-art .cl-rim.cl-picked { stroke: #fb794d; }
+.cl-cuts { display: flex; align-items: center; gap: 6px; padding: 8px 12px; overflow-x: auto; border-top: 1px solid #262626; }
+.cl-cuts .cl-cut { display: grid; justify-items: center; gap: 2px; height: auto; padding: 4px 8px; }
+.cl-cut img { width: 64px; height: 64px; object-fit: contain; image-rendering: pixelated; }
+.cl-samples { display: flex; flex-wrap: wrap; gap: 6px; }
+.cl-samples .ws-btn { display: grid; justify-items: center; align-content: center; gap: 2px; height: auto; min-height: 32px; padding: 6px 10px; }
+.cl-samples img { width: 56px; height: 56px; object-fit: contain; image-rendering: pixelated; }
+.cl-samples .ws-btn[aria-pressed='true'], .cl-cuts .ws-btn[aria-pressed='true'] { background: #404040; }
+.cl-anchor { display: grid; gap: 4px; width: 100%; }
+.cl-hint { max-width: 220px; margin: 0; line-height: 1.5; word-break: keep-all; }
+.cl .pp-unseen > summary { display: flex; align-items: center; }

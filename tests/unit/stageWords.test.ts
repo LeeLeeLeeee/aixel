@@ -88,6 +88,14 @@ describe('stage words', () => {
     expect(assetStatus([view(DESIGN, done), touchAgain, view(JOINTS)], [])?.openStageId).toBe('04-touch')
   })
 
+  it('W233: 시작하지 않은 레이어는 할 일로 내지 않고, 나눠 둔 레이어는 낸다', () => {
+    const done = { state: 'confirmed' as const, versions: [version(1)] }
+    const LAYERS = def('05-layers', '레이어', { inputs: ['04-touch'] })
+    const drawn = [view(DESIGN, done), view(PIXEL, done), view(CLEAN, done), view(TOUCH, done)]
+    expect(assetStatus([...drawn, view(LAYERS)], [])).toMatchObject({ stageLabel: '모두 확정', openStageId: '04-touch' })
+    expect(assetStatus([...drawn, view(LAYERS, { state: 'review', draft })], [])?.openStageId).toBe('05-layers')
+  })
+
   it('W148: 새 방식 동작만 있으면 시작하지 않은 관절과 부위를 내 차례로 내지 않고, 옛 방식이거나 시작한 부위는 그대로 낸다', () => {
     const done = { state: 'confirmed' as const, versions: [version(1)] }
     const EAST = view(def('08-parts-e', '부위(오른쪽)', { inputs: ['07-directions'] }))

@@ -83,6 +83,23 @@ function centered(base: Rgba, now: Rgba) {
   return true
 }
 
+/** Each part with the layers split from it drawn as one picture. */
+function wholeParts(parts: MotionPart[]): MotionPart[] {
+  const whole = new Map<string, MotionPart>()
+  for (const part of parts) {
+    const id = part.partOf ?? part.id
+    const before = whole.get(id)
+    if (!before) {
+      whole.set(id, { ...part, id })
+      continue
+    }
+    const image = { ...before.image, data: before.image.data.slice() }
+    paste(image, part.image, 0, 0, undefined, true)
+    whole.set(id, { ...before, image })
+  }
+  return [...whole.values()]
+}
+
 /** Parts ordered back to front. A covered shoe still counts for floor and support. */
 export function motionResultChecks(parts: MotionPart[], target: MotionTargets, pelvis: Rgba, palette: string[]) {
   const { width, height } = pelvis
@@ -94,19 +111,22 @@ export function motionResultChecks(parts: MotionPart[], target: MotionTargets, p
   for (const part of parts) {
     const { bone, image } = part
     foreign += foreignCells(image, allowed).length
-    const bottom: number[] = []
     visible[bone] = 0
+    for (let i = 0; i < owners.length; i++) if (opaque(image, i)) owners[i] = bone
+    overdrawMotion(parts, part, (source, cell) => { owners[cell] = source.bone })
+  }
+  const whole = wholeParts(parts)
+  for (const { bone, image } of whole) {
+    if (!target.feet[bone]) continue
+    const bottom: number[] = []
     for (let i = 0; i < owners.length; i++) {
       if (!opaque(image, i)) continue
-      owners[i] = bone
       const x = i % width
       const y = Math.floor(i / width)
-      if (!target.feet[bone]) continue
       if (sole[bone]?.y !== y) bottom.length = 0
       bottom.push(x)
       sole[bone] = { x: bottom[Math.floor(bottom.length / 2)], y }
     }
-    overdrawMotion(parts, part, (source, cell) => { owners[cell] = source.bone })
   }
   const last: Record<string, number> = {}
   let legBottom: number | null = null
@@ -121,12 +141,12 @@ export function motionResultChecks(parts: MotionPart[], target: MotionTargets, p
     const p = target.feet[id]
     return p && owners[p.y * width + p.x] !== id
   })
-  const hiddenProps = parts.filter(p => p.prop && !visible[p.bone]).map(p => p.id)
+  const hiddenProps = whole.filter(p => p.prop && !visible[p.bone]).map(p => p.id)
   const visibleSoles = feet.filter(id => sole[id]?.y === target.feet[id].y && visible[id] && last[id] !== sole[id].y)
     .map(id => ({ id, difference: sole[id].y - last[id] }))
   const summary = { visible, feet, support, hands: Object.keys(visible).filter(id => id.startsWith('hand_')), legBottom,
     soleBottom: feet.length ? Math.max(...feet.map(id => target.feet[id].y)) : null }
-  const center = parts.find(p => p.center || p.bone === 'pelvis')
+  const center = whole.find(p => p.center || p.bone === 'pelvis')
   const aligned = !!center && centered(pelvis, center.image)
   const placed = target.anchors?.[0]
   const projected = target.projected

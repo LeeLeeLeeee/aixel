@@ -50,8 +50,7 @@ export function PalettePanel({ view, color, note, onPick, onNote, onAdd, onEdit,
   return (
     <section className="ed-side-sec">
       <div className="ed-side-head">
-        <h2>팔레트</h2>
-        <span className="dim-text">{view.palette.length}색 · 팔레트 밖 색은 못 칠함</span>
+        <h2 title="팔레트 밖 색은 못 칠함">팔레트 <span className="dim-text">{view.palette.length}색</span></h2>
       </div>
       <div className="ed-swatches">
         {view.palette.map((hex) => (

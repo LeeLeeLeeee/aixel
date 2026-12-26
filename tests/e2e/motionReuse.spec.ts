@@ -30,7 +30,9 @@ async function character(lib: Library, name: string, head: number): Promise<void
   await confirmTestStage(target)
 }
 
-const pixels = (page: Page, motion: string) => page.locator(`[data-motion="${motion}"] .mb-row canvas`).first()
+/** The sheet of the motion picked in 「동작 고르기」. */
+const sheet = (page: Page) => page.locator('.mb-chosen .mb-row canvas').first()
+const pixels = (page: Page) => sheet(page)
   .evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
 
 test('고친 자세를 내 동작으로 저장하고, 비율이 다른 캐릭터의 「+ 동작」에서 시트를 보고 골라 쓴다', async ({}, info) => {
@@ -56,7 +58,7 @@ test('고친 자세를 내 동작으로 저장하고, 비율이 다른 캐릭터
       }
 
       await openCharacter('큰머리')
-      await expect(picker.locator('[data-motion="template:humanoid-walk"] .mb-row canvas').first()).toBeVisible()
+      await expect(sheet(page)).toBeVisible()
       await expect(picker.locator('.mb-strip canvas').first()).toBeVisible()
       await picker.getByRole('button', { name: '이 동작으로 자세 만들기' }).click()
       await expect(pose.locator('header')).toContainText('걷기 / 자세')
@@ -73,14 +75,14 @@ test('고친 자세를 내 동작으로 저장하고, 비율이 다른 캐릭터
       const saved = mine.getByRole('button', { name: '절뚝 걷기', exact: true })
       await saved.click()
       const key = (await mine.getByRole('article', { name: '절뚝 걷기' }).getAttribute('data-motion'))!
-      await expect(picker.locator(`[data-motion="${key}"] .mb-row canvas`).first()).toBeVisible()
-      const big = await pixels(page, key)
+      await expect(sheet(page)).toBeVisible()
+      const big = await pixels(page)
       await button('라이브러리').first().click()
 
       await openCharacter('작은머리')
       await saved.click()
-      await expect(picker.locator(`[data-motion="${key}"] .mb-row canvas`).first()).toBeVisible()
-      expect(await pixels(page, key)).not.toBe(big)
+      await expect(sheet(page)).toBeVisible()
+      expect(await pixels(page)).not.toBe(big)
       for (const [width, height] of [[1440, 900], [1280, 760]]) {
         await page.setViewportSize({ width, height })
         await page.screenshot({ path: info.outputPath(`pick-${width}.png`) })

@@ -557,7 +557,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
             if (result.ok) select(result.view.frameId)
             return result
           })} />
-      </span>} edge={cuts.length ? <CutCountHandle cuts={cuts} columnWidth={150} hasReference={!!lastDrawn} disabledWhy={cutEditBlocked} onNote={setMessage}
+      </span>} edge={(columnWidth) => cuts.length ? <CutCountHandle cuts={cuts} columnWidth={columnWidth} hasReference={!!lastDrawn} disabledWhy={cutEditBlocked} onNote={setMessage}
         onCount={(count) => {
           setMessage('')
           if (!hash) return

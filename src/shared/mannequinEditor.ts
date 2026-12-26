@@ -16,6 +16,7 @@ export interface MannequinEditorView {
   canvas: { width: number; height: number }
   /** The 04 picture the model is fitted to, as a PNG data URL. */
   picture: string
+  chin?: { left: number; right: number; top: number; row: number }
   checks: MannequinCheckView[]
   hash: string
   /** The newest confirmed version, or null. */

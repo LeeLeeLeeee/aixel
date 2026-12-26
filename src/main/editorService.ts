@@ -16,6 +16,9 @@ import { directionPartsInputs } from '../core/stages/directionParts'
 import { mannequinLayer } from '../core/methods/pixel/mannequin'
 import { setRamp } from '../core/methods/pixel/docChanges'
 import { cellsToLayer, deleteLayer, deleteLayerWhy, duplicateLayer, isDrawnLayer, mergeLayers, mergeWhy, setLayerLocked } from '../core/methods/pixel/layerChanges'
+import { LAYERS_STAGE, nextTouchWords } from '../shared/characterLayers'
+import { stageContext } from '../core/stages/character'
+import { confirmLayers, layersView } from '../core/stages/layerConfirm'
 import { insertPart, readPart, savePart } from '../core/partDrawer'
 import { editCuts } from '../core/methods/pixel/cutEdits'
 import { groupDown, groupDownWhy, leaveGroup, leaveGroupWhy, moveGroup, moveLayerPastGroup, renameGroup, setGroup, ungroup } from '../core/methods/pixel/groupChanges'
@@ -1390,6 +1393,13 @@ export class EditorSession {
   }
 
   /** Only a person confirms; the caller asks first. `seenHash` is the draft shown when they were asked. */
+  /** What confirming changes besides this stage, for the question before it. */
+  async commitNote(): Promise<string> {
+    if (this.stage.stageId !== LAYERS_STAGE) return ''
+    const { nextTouch } = await layersView(await stageContext({ root: this.root, assetId: this.asset.meta.assetId, stageId: LAYERS_STAGE }), await this.stage.readDraft())
+    return nextTouch === null ? '' : `${nextTouchWords(nextTouch)}\n\n`
+  }
+
   async commit(seenHash: string): Promise<number> {
     try {
       if (isItemAnimationStage(this.stage.stageId)) return await graphLock(this.asset, async () => {
@@ -1411,6 +1421,12 @@ export class EditorSession {
         if (why) throw new Error(why)
         return (await this.stage.commitVersion('human', [versionRef(this.asset, source)], seenHash)).version
       })
+      if (this.stage.stageId === LAYERS_STAGE) {
+        await confirmLayers(await stageContext({ root: this.root, assetId: this.asset.meta.assetId, stageId: LAYERS_STAGE }), seenHash)
+        const version = await this.stage.latestVersion()
+        if (version === null) throw new Error('확정한 판을 읽지 못했습니다')
+        return version.version
+      }
       return (await this.stage.commitVersion('human', [], seenHash)).version
     } catch (error) {
       if (error instanceof CommitRefusedError) throw new ConflictError(error.message)

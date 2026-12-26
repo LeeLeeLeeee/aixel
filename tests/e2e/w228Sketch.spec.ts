@@ -192,7 +192,7 @@ test('AI 그림 8컷을 골라 자세로 읽고 고친 뒤, 내 동작으로 저
       await openCharacter('작은머리')
       const mine = picker.getByRole('region', { name: '내 동작' })
       await mine.getByRole('button', { name: '앞 공중제비', exact: true }).click()
-      await expect(mine.getByRole('article', { name: '앞 공중제비' }).locator('.mb-row canvas').first()).toBeVisible()
+      await expect(picker.getByRole('region', { name: '앞 공중제비', exact: true }).locator('.mb-row canvas').first()).toBeVisible()
       await page.screenshot({ path: shot('7-other') })
       await picker.getByRole('button', { name: '이 동작으로 자세 만들기' }).click()
       await expect(pose.locator('header')).toContainText('앞 공중제비 / 자세')

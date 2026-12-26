@@ -1,5 +1,6 @@
 import { RESTART_RUN_STAGES, type RigChainStage } from '../../shared/rigChain'
 export { missingRequestedWeapon } from '../../shared/rigChain'
+import { LAYERS_STAGE } from '../../shared/characterLayers'
 import { settingByKey } from '../../shared/checkSettings'
 import type { CharacterTaskId, CharacterTasksView, CharacterTaskVersion, CharacterTaskView } from '../../shared/characterTasks'
 import type { InputVersionRef, StageGraph, StageVersionRow, StageView, UpstreamChange } from '../../shared/stages'
@@ -173,7 +174,8 @@ export function stageSituation(stage: StageView, graph: StageGraph, stages: Stag
     confirmable: !!stage.draft && !isLatest && confirmWhy === null && !stage.confirmReason && !sendable && !stage.heldWhy &&
       (!going || sideRun) && !waiting && stage.state !== 'upstream-changed',
     // p2b 3: skip later stages already confirmed (손질 opened again after 모형 v1 no longer says 「다음 단계로 · 모형」).
-    following: laterToDo(stages.slice(at + 1)),
+    // W233: nothing starts from 레이어, so it is never the next one.
+    following: laterToDo(stages.slice(at + 1).filter(({ def }) => def.id !== LAYERS_STAGE)),
     laterConfirmed: stages.slice(at + 1).filter(({ versions }) => versions.length > 0).map(({ def }) => def.label)
   }
 }

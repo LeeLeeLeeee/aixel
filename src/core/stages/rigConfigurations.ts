@@ -25,6 +25,7 @@ import { graphLock, readCandidates } from './state'
 import { PIXEL_HANDOFF_FILE } from './pixelHandoff'
 import { hasPendingPixelHandoff } from './taskCleanup'
 import { TRAIL_STAGE } from '../../shared/trail'
+import { LAYERS_STAGE } from '../../shared/characterLayers'
 
 import type { RunView } from '../../shared/runs'
 
@@ -82,7 +83,8 @@ function pictureWithoutMotions(document: PixelDocument): PixelDocument {
   return picture
 }
 
-async function keepOnlyBasisPictures(asset: AssetHandle, dir: string) {
+/** True when a 손질 version was written anew, so what names it by hash no longer finds it. */
+async function keepOnlyBasisPictures(asset: AssetHandle, dir: string): Promise<boolean> {
   const touch = new StageStore<PixelDocument>(asset, TOUCH)
   const rewritten = new Map<number, string>()
   for (const number of await touch.listVersions()) {
@@ -94,11 +96,11 @@ async function keepOnlyBasisPictures(asset: AssetHandle, dir: string) {
     rewritten.set(number, hash)
     await writeJsonAtomic(path, { ...(await readJson(path) as object), document, documentHash: hash })
   }
-  if (!await touch.hasDraft()) return
+  if (!await touch.hasDraft()) return rewritten.size > 0
   const path = join(dir, 'draft.json')
   const draft = await touch.readDraft()
   const document = pictureWithoutMotions(draft.document)
-  if (document === draft.document && !rewritten.size) return
+  if (document === draft.document && !rewritten.size) return false
   const remap = <T extends { stageId: string; version: number; hash: string }>(ref: T): T => {
     const hash = ref.stageId === TOUCH && rewritten.get(ref.version)
     return hash ? { ...ref, hash } : ref
@@ -112,6 +114,7 @@ async function keepOnlyBasisPictures(asset: AssetHandle, dir: string) {
   await writeJsonAtomic(path, { ...(await readJson(path) as object), document, origin, history: { done: [], undone: [] } })
   await rm(join(dir, 'edits'), { recursive: true, force: true })
   await rm(join(dir, 'attempts'), { recursive: true, force: true })
+  return rewritten.size > 0
 }
 
 async function seedConfiguration(asset: AssetHandle, destination: string, reuse: boolean, plan: BodyPlanRef) {
@@ -144,12 +147,14 @@ async function seedConfiguration(asset: AssetHandle, destination: string, reuse:
     if (candidates.length) await writeJsonAtomic(join(assetPaths.stage(destination, DESIGN), 'candidates.json'), candidates)
     return
   }
-  for (const id of [DESIGN, PIXEL, CLEAN, TOUCH, TRAIL_STAGE]) {
+  let rewritten = false
+  for (const id of [DESIGN, PIXEL, CLEAN, TOUCH, LAYERS_STAGE, TRAIL_STAGE]) {
+    if (id === LAYERS_STAGE && rewritten) continue
     const dir = assetPaths.stage(source, id)
     if (await exists(dir)) {
       const copied = assetPaths.stage(destination, id)
       await cp(dir, copied, { recursive: true, filter: path => !['.lock', 'exported'].includes(basename(path)) })
-      if (id === TOUCH) await keepOnlyBasisPictures(asset, copied)
+      if (id === TOUCH) rewritten = await keepOnlyBasisPictures(asset, copied)
     }
   }
 }

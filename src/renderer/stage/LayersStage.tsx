@@ -88,7 +88,7 @@ export function LayersStage({ target, stage, view, seenHash, busy, onApply, onEd
   }
   const undoButton = <button className="btn btn-sm" type="button" disabled={why !== null || !last} onClick={undo}
     title={why ?? (!last ? '되돌릴 편집 없음' : undefined)}>{last ? `되돌리기 · ${last}` : '되돌리기'}</button>
-  return <LayerEditor direct={direct} view={view} host={target} busy={why !== null} why={why ?? paintError} onChange={save} onEditBase={onEditBase}
+  return <LayerEditor direct={direct} locked={!seenHash} view={view} host={target} busy={why !== null} why={why ?? paintError} onChange={save} onEditBase={onEditBase}
     onResize={resize} onPaint={onEditPaint ? paint : undefined} pickKey={target.assetId} actions={<>{undoButton}<SaveTemplate target={target} effect={view.kind === 'effect'} /></>}
     renderRequest={seenHash ? (layerId, close) => <LayerPictureRequests target={target} seenHash={seenHash} view={view} layerId={layerId} onClose={close}
       onApplied={(stage) => { onApply({ ok: true, stage, message: null }); close() }} /> : undefined} />

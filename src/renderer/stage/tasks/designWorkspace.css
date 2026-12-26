@@ -42,7 +42,7 @@
 .dw-canvas .redraw-features h3 { margin: 0; }
 .dw-canvas .redraw-feature-list {
   display: grid; grid-template-columns: repeat(auto-fill, minmax(278px, 1fr));
-  height: 86px; grid-auto-rows: 40px; column-gap: 16px; align-content: safe center;
+  height: 100px; grid-auto-rows: 40px; column-gap: 16px; align-content: safe center;
 }
 .dw-canvas .redraw-feature-row { grid-template-columns: 12px minmax(76px, 1fr) minmax(0, 1fr) auto auto; gap: 6px; }
 .dw-canvas .redraw-feature-row .redraw-fixed { width: auto; padding-inline: 8px; white-space: nowrap; }

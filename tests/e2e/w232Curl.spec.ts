@@ -106,7 +106,7 @@ test('W232 고른 부위의 벤드를 켜고, 끌어서 휘고, 재생하고, �
       await curl.focus()
       await expect(value).toHaveText(straight)
       await shot('04-pose-straight')
-      await pull(page, curl, 100, 0, async () => {
+      await pull(page, curl, 80, 0, async () => {
         await expect(value).not.toHaveText(straight)
         await shot('05-pose-dragging')
       })
@@ -126,9 +126,45 @@ test('W232 고른 부위의 벤드를 켜고, 끌어서 휘고, 재생하고, �
       await page.keyboard.press('ArrowUp')
       await expect.poll(async () => Math.abs((await motion(id)).keys.c1.pose['torso.curl_side'] ?? 0)).toBe(5)
       await expect(curl).toHaveAttribute('aria-disabled', 'false')
+      // W233: keys pressed while the one before is being saved are added too.
+      for (const [key, sum] of [['ArrowLeft', first - 5], ['ArrowRight', first + 15]] as const) {
+        for (let i = 0; i < 4; i++) await page.keyboard.press(key)
+        await expect.poll(bent).toBe(sum)
+        await expect(curl).toHaveAttribute('aria-disabled', 'false')
+      }
       // Esc drops a drag.
       await pull(page, curl, -60, 0, async () => { await page.keyboard.press('Escape') })
       expect(await bent()).toBe(first + 15)
+
+      // Hold the list refresh after both the immediate save and the deferred save.
+      // A key pressed during either refresh still belongs to this cut.
+      await app.evaluate(({ ipcMain }) => {
+        const channel = 'mannequin-library:list'
+        const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, Parameters<typeof ipcMain.handle>[1]> })._invokeHandlers
+        const list = handlers.get(channel)!
+        const control = { count: 0, release: () => {} }
+        Object.assign(globalThis, { curlList: control })
+        ipcMain.removeHandler(channel)
+        ipcMain.handle(channel, async (...args) => {
+          if (control.count < 2) await new Promise<void>((resolve) => {
+            control.count++
+            control.release = resolve
+          })
+          return list(...args)
+        })
+      })
+      await curl.focus()
+      await page.keyboard.press('ArrowLeft')
+      for (const count of [1, 2]) {
+        await expect.poll(() => app.evaluate(() => (globalThis as unknown as { curlList: { count: number } }).curlList.count)).toBe(count)
+        await expect(curl).toHaveAttribute('aria-disabled', 'true')
+        try {
+          await page.keyboard.press('ArrowLeft')
+        } finally {
+          await app.evaluate(() => (globalThis as unknown as { curlList: { release: () => void } }).curlList.release())
+        }
+      }
+      await expect.poll(bent).toBe(first)
       await button('쿼터뷰').click()
       await shot('07-pose-quarter')
       await page.getByRole('button', { name: /재생/ }).first().click()
@@ -140,7 +176,7 @@ test('W232 고른 부위의 벤드를 켜고, 끌어서 휘고, 재생하고, �
       await page.getByRole('button', { name: '라이브러리', exact: true }).first().click()
       await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
       const card = page.locator('.mannequin-card')
-      await card.getByLabel('새 몸 틀의 시작').selectOption({ label: '네발짐승 1판' })
+      await card.getByLabel('새 몸 틀의 시작').selectOption({ label: '네발짐승 2판' })
       await card.getByRole('button', { name: '복사해 새 몸 틀 만들기', exact: true }).click()
       await expect(page.locator('h1:visible')).toHaveText('몸 틀 · 편집기')
       for (const name of ['꼬리 1', '꼬리 2', '꼬리 3']) {

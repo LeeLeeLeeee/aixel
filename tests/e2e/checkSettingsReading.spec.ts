@@ -24,6 +24,7 @@ import { opaqueBox } from '../../src/shared/mannequinHandles'
 import { withFlips } from '../../src/shared/rig'
 import { button, compareOn, launchTaskApp, openPage, pictureTools } from './w74Tasks'
 import { requirePrereqs } from './prereqs'
+import { openRedo } from './w82Tabs'
 
 const { dali } = requirePrereqs('python', 'dali')
 
@@ -207,6 +208,7 @@ test('부위를 열 때의 자동 검사는 단추를 잠그지 않고, 시작�
       await expect.poll(() => app.evaluate(({ ipcMain }) => ipcMain.listenerCount('test:reject-start'))).toBe(1)
       const recheck = page.getByRole('button', { name: '다시 검사', exact: true })
       await expect(recheck).toBeDisabled()
+      await openRedo(page)
       await expect(button(page, '부위 다시 계산')).toBeEnabled()
       await app.evaluate(({ ipcMain }) => { ipcMain.emit('test:reject-start') })
       await expect(page.getByText('시험 거절 1', { exact: true })).toBeVisible()
@@ -296,6 +298,7 @@ test('탑다운 방향을 처음부터 다시 요청하면 고른 부위 판의 
       await button(page, '대상').click()
       await page.locator('.strip-box[title="방향"]').click()
       await button(page, /^방향 작업본 그대로 쓰기/).click()
+      await openRedo(page)
       await page.getByRole('tab', { name: '처음부터 다시' }).click()
       const input = page.getByRole('combobox', { name: '쓸 부위 판' })
       const directions = page.getByRole('group', { name: '그릴 방향' })

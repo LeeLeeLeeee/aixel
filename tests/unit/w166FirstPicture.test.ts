@@ -31,6 +31,10 @@ it('첫 그림은 시안만 주고, 정한 키와 바닥 줄과 색 수에서 �
   expect(run).toMatchObject({ direct: true, images: [join(folder, 'design.png')] })
   expect(run.prompt).toContain('맨 위 11줄, 바닥 줄 38, 가장 넓은 곳이 약 14칸 · 한계 x 10~30, y 6~38')
   expect(run.prompt).toContain('재질마다 대표색을 골라 2색까지만')
+  expect(run.prompt).toContain('키가 40칸 이상이면 최종 격자에서 폭이 3칸 이하인 부위만 1칸 굵게 그립니다.')
+  expect(run.prompt).toContain('키가 40칸 미만이면 줄인 폭을 가장 가까운 정수 칸으로 반올림합니다.')
+  expect(run.prompt).toContain('팔은 다리보다 굵지 않게 그립니다.')
+  expect(run.prompt).toContain('허벅지를 4칸, 무릎 아래를 3~4칸')
   expect(run.prompt).not.toMatch(/undefined|\{\{/)
   expect((await readdir(folder)).sort()).toEqual(['design.png', 'job.json', 'prompt.txt'])
 

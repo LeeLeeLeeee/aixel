@@ -7,7 +7,7 @@
  * angles. Pure.
  */
 import { Vector3 } from 'three'
-import { bodyPlanFor } from './bodyPlan'
+import { bodyPlanFor, type BodyPlanRef } from './bodyPlan'
 import type { MannequinFit, MannequinPose, MannequinTemplate, PartDef } from './mannequin'
 import { partLowest, posedModel, type PosedModel } from './mannequinModel'
 
@@ -240,12 +240,15 @@ const LEGS: Record<GaitPlan, { walk: GaitLeg[]; run: GaitLeg[] }> = {
   // 두발: the left foot at the front of its step in cut 1, the right half a cycle later.
   humanoid: { walk: [{ chain: 'leg_l', phase: 0 }, { chain: 'leg_r', phase: 0.5 }], run: [{ chain: 'leg_l', phase: 0 }, { chain: 'leg_r', phase: 0.5 }] },
   // 네발 걷기: one foot lands per quarter, hind before fore on each side (왼 뒤, 왼 앞, 오른 뒤, 오른 앞); each cut
-  // shows the foot that just landed at the front of its step. 뛰기: the fore pair lands, then the hind pair.
+  // shows the foot that just landed at the front of its step. 뛰기: the fore pair lands, then the hind pair, each pair
+  // off the floor again by the next cut (W233).
   quadruped: {
     walk: [{ chain: 'hl_l', phase: -0.125 }, { chain: 'fl_l', phase: 0.125 }, { chain: 'hl_r', phase: 0.375 }, { chain: 'fl_r', phase: 0.625 }],
-    run: [{ chain: 'fl_l', phase: 0 }, { chain: 'fl_r', phase: 0.06 }, { chain: 'hl_l', phase: 0.5 }, { chain: 'hl_r', phase: 0.56 }]
+    run: [{ chain: 'fl_l', phase: 0 }, { chain: 'fl_r', phase: -0.06 }, { chain: 'hl_l', phase: 0.5 }, { chain: 'hl_r', phase: 0.44 }]
   }
 }
+/** The 네발 뛰기 of template v2: its second foot of each pair lands so late that no cut is off the floor. */
+const OLD_RUN: GaitLeg[] = [{ chain: 'fl_l', phase: 0 }, { chain: 'fl_r', phase: 0.06 }, { chain: 'hl_l', phase: 0.5 }, { chain: 'hl_r', phase: 0.56 }]
 
 export interface GaitMotion {
   support: string[][]
@@ -259,51 +262,173 @@ export interface GaitMotion {
  * A walk of `cuts` cuts: `stride` (보폭, leg lengths per step), `bob` (몸 오르내림, 키 단위, the body lower just after
  * each landing), `swing` (팔 흔들기, degrees each way; 사람형 only).
  */
-export function walkPoses(plan: GaitPlan, o: { leg: number; stride: number; cuts: number; bob: number; swing: number }): GaitMotion {
+export function walkPoses(plan: GaitPlan, o: { leg: number; stride: number; cuts: number; bob: number; swing: number; timed?: boolean; old?: boolean; beastV3?: boolean }): GaitMotion {
   const human = plan === 'humanoid'
   const steps = human ? 2 : 1
   const cycle = steps * o.stride * o.leg
   const gait: Gait = human
-    ? { legs: LEGS.humanoid.walk, duty: 0.6, cycle, reach: 0.25, lift: 0.2 * o.leg, toe: 8, crouch: 0 }
+    ? { legs: LEGS.humanoid.walk, duty: o.old ? 0.6 : 0.55, cycle, reach: 0.25, lift: (o.old ? 0.2 : 0.16) * o.leg, toe: 8, crouch: 0 }
     : { legs: LEGS.quadruped.walk, duty: 0.75, cycle, reach: 0.375, lift: 0.1 * o.leg, toe: 10, crouch: 0 }
   const phases = Array.from({ length: o.cuts }, (_, i) => i / o.cuts)
   // Lowest just after each landing (두발: cuts 2 and 5 of 6; 네발: every other quarter).
-  const drops = phases.map((p) => o.bob * Math.max(0, Math.cos(2 * Math.PI * (human ? 2 * (p - 1 / 6) : 2 * p))))
-  const base = phases.map((p): MannequinPose => {
-    if (!human) return { 'tail_1.raise': 12 }
+  // The supporting leg straightens under the hip. Sink from the landing height, not from that higher stance.
+  const reach = (x: number) => o.leg * Math.sqrt(STRAIGHT ** 2 - x ** 2)
+  const dip = human && !o.old && o.bob ? o.bob + reach(o.stride / 6) - reach(o.stride / 2) : o.bob
+  const drops = phases.map((p) => dip * Math.max(0, Math.cos(2 * Math.PI * (human ? 2 * (p - 1 / 6) : 2 * p))))
+  // Soften the passing knee as the other foot comes through. Keep the rise within two cells at 48 px.
+  if (human && !o.old && o.cuts === 6) drops[2] = drops[5] = Math.min(o.bob, 0.8 / 48)
+  const base = phases.map((p, i): MannequinPose => {
+    if (!human && o.old) return { 'tail_1.raise': 12 }
+    if (!human) return {
+      'neck.nod': round1(5 * Math.cos(4 * Math.PI * p)), 'head.nod': round1(6 * Math.cos(4 * Math.PI * p)),
+      'tail_1.raise': round1(12 + 10 * Math.sin(2 * Math.PI * p)),
+      'tail_2.raise': round1(-6 * Math.cos(2 * Math.PI * p))
+    }
     // Arms swing against the legs: the left arm back while the left foot is in front.
     const arm = o.swing * Math.cos(2 * Math.PI * p)
+    // Less arm travel over the long compression, more through the quick passing pose. Feet stay planted.
+    const phase = o.timed && o.cuts === 6 ? p + [0, 1, -1][i % 3] / 30 : p
+    if (!o.old) return stridePose(phase, o.swing, 5, false)
     return {
       'torso.bend': 3, 'arm_l_up.raise': round1(-arm), 'arm_r_up.raise': round1(arm),
       'arm_l_lo.bend': round1(15 + Math.max(0, -arm) * 0.4), 'arm_r_lo.bend': round1(15 + Math.max(0, arm) * 0.4)
     }
   })
-  const cuts = gaitCuts(gaitFit(plan, o.leg), gait, base, drops)
+  // In four cuts each paw has just one swing pose. Show the forepaw reaching and the hind paw pushing off.
+  const feet = !human && !o.old && !o.beastV3 && o.cuts === 4 ? phases.map(p => {
+    const { chain } = gait.legs.find(({ phase }) => (p - phase + 1) % 1 >= gait.duty)!
+    return { [chain]: { z: (chain.startsWith('fl') ? 0.58 : -0.46) * cycle, lift: 0.24 * o.leg } }
+  }) : undefined
+  const cuts = gaitCuts(gaitFit(plan, o.leg), gait, base, drops, feet)
   return { support: cuts.map(c => c.support), poses: cuts.map((c) => c.pose), air: cuts.map((c) => c.air), travel: cycle / o.cuts }
 }
 
+/** W233: a 네발 run off the floor: the back rounded and the feet gathered under it (1), or the body stretched out (-1). */
+function reachedPose(pose: MannequinPose, way: 1 | -1): MannequinPose {
+  const more: MannequinPose = { 'chest.bend': way * 10 }
+  for (const side of ['l', 'r']) {
+    more[`fl_${side}_up.raise`] = way * -28
+    more[`hl_${side}_thigh.raise`] = way * 30
+    more[`fl_${side}_lo.bend`] = way * 20
+    more[`hl_${side}_shin.bend`] = way * 15
+  }
+  const { parts } = bodyPlanFor({ template: 'quadruped', templateVersion: 1 })
+  return Object.fromEntries([...new Set([...Object.keys(pose), ...Object.keys(more)])].map((key) => {
+    const [part, name] = key.split('.')
+    const angle = parts.find(({ id }) => id === part)?.angles.find((a) => a.name === name)
+    const n = round1((pose[key] ?? 0) + (more[key] ?? 0))
+    return [key, angle ? clamp(n, angle.min, angle.max) : n] as const
+  }).filter(([, n]) => n !== 0))
+}
+
+// Shoulders turn against the stepping leg. The elbows follow the backswing a little later.
+function stridePose(p: number, swing: number, lean: number, running: boolean): MannequinPose {
+  const arm = swing * Math.cos(2 * Math.PI * p)
+  const twist = round1(arm * (running ? 0.3 : 0.45))
+  const load = Math.sin(4 * Math.PI * p)
+  const elbow = (a: number) => round1(running ? 85 - a * 0.22 : 18 + Math.max(0, a) * 0.5)
+  const lag = Math.sin(2 * Math.PI * p) * swing * 0.2
+  return {
+    'torso.bend': round1(lean + load * (running ? 4 : 2)), 'torso.twist': twist,
+    'head.turn': -twist, 'head.nod': round1(-load * 2),
+    'arm_l_up.raise': round1(-arm), 'arm_r_up.raise': round1(arm),
+    'arm_l_lo.bend': elbow(arm + lag), 'arm_r_lo.bend': elbow(-arm - lag)
+  }
+}
+
 /** A run: 사람형 6 cuts (닿음, 밀어냄, 공중 for each foot), 네발 4 (앞발 닿음, 모아 뜸, 뒷발 닿음, 뻗어 뜸). */
-export function runPoses(plan: GaitPlan, o: { leg: number; stride: number; bounce: number; lean: number }): GaitMotion {
+export function runPoses(plan: GaitPlan, o: { leg: number; stride: number; bounce: number; lean: number; old?: boolean; beastV3?: boolean }): GaitMotion {
   const human = plan === 'humanoid'
   const count = human ? 6 : 4
   const steps = human ? 2 : 1
   const cycle = steps * o.stride * o.leg
   const gait: Gait = human
     ? { legs: LEGS.humanoid.run, duty: 0.3, cycle, reach: 0.15, lift: 0.3 * o.leg, toe: 25, crouch: 0.04 * o.leg }
-    : { legs: LEGS.quadruped.run, duty: 0.2, cycle, reach: 0.1, lift: 0.22 * o.leg, toe: 30, crouch: 0.03 * o.leg }
+    : { legs: o.old ? OLD_RUN : LEGS.quadruped.run, duty: 0.2, cycle, reach: 0.1, lift: 0.22 * o.leg, toe: 30, crouch: 0.03 * o.leg }
   const phases = Array.from({ length: count }, (_, i) => i / count)
   const base = phases.map((p): MannequinPose => {
     if (!human) return { 'chest.bend': o.lean, 'tail_1.raise': round1(20 + 5 * Math.sin(4 * Math.PI * p)), 'neck.nod': 5 }
     const arm = 40 * Math.cos(2 * Math.PI * p)
+    if (!o.old) return stridePose(p + 1 / 12, 50, o.lean, true)
     return { 'torso.bend': o.lean, 'arm_l_up.raise': round1(-arm), 'arm_r_up.raise': round1(arm), 'arm_l_lo.bend': 85, 'arm_r_lo.bend': 85 }
   })
-  const cuts = gaitCuts(gaitFit(plan, o.leg), gait, base)
+  const drops = human && !o.old ? phases.map((_, i) => i % 3 === 1 ? 0.09 * o.leg : 0) : []
+  const cuts = gaitCuts(gaitFit(plan, o.leg), gait, base, drops)
+  // Open the stride in flight. The trailing heel stays up until the other foot lands.
+  if (human && !o.old) for (const [i, front, back] of [[2, 'r', 'l'], [5, 'l', 'r']] as const) {
+    const reach = Math.min(o.stride, 1.3)
+    Object.assign(cuts[i].pose, {
+      [`leg_${front}_up.raise`]: round1(42 + 28 * reach), [`leg_${front}_lo.bend`]: 78,
+      [`leg_${back}_up.raise`]: round1(-18 * reach), [`leg_${back}_lo.bend`]: 54,
+      [`foot_${front}.bend`]: 10, [`foot_${back}.bend`]: 22
+    })
+    Object.assign(cuts[(i + 1) % count].pose, {
+      [`leg_${back}_up.raise`]: 4, [`leg_${back}_lo.bend`]: 80, [`foot_${back}.bend`]: 25
+    })
+  }
+  if (!human && !o.old && o.beastV3) for (const [i, way] of [[1, 1], [3, -1]] as const) cuts[i].pose = reachedPose(cuts[i].pose, way)
+  const poses = cuts.map((c) => (c.air && o.bounce ? { ...c.pose, 'root.y': o.bounce } : c.pose))
+  if (!human && !o.old && !o.beastV3) {
+    // Curl the spine around the gathered paws, then lead with the forelegs as the back opens.
+    const gather = poses[1]
+    const stretch = poses[3]
+    // Floor-relative poses sink as the feet fold up. Restore the lost height before adding the bounce.
+    if (o.bounce) {
+      gather['root.y'] = o.bounce + 0.10
+      stretch['root.y'] = o.bounce + 0.16
+    }
+    Object.assign(gather, { 'root.pitch': -15, 'chest.bend': 30, 'chest.z': -0.05, 'neck.nod': -10, 'head.nod': -4, 'tail_1.raise': 24, 'tail_2.raise': 16 })
+    Object.assign(stretch, { 'root.pitch': 9, 'chest.bend': -14, 'neck.nod': 14, 'head.nod': -7, 'tail_1.raise': -8, 'tail_2.raise': -5 })
+    for (const side of ['l', 'r']) {
+      const lag = side === 'l' ? 0 : 12
+      Object.assign(poses[0], {
+        [`hl_${side}_thigh.raise`]: 8 + lag, [`hl_${side}_shin.bend`]: 90, [`hl_${side}_foot.bend`]: 32
+      })
+      Object.assign(poses[2], {
+        [`fl_${side}_up.raise`]: -28 - lag, [`fl_${side}_lo.bend`]: 108, [`fl_${side}_foot.bend`]: 110
+      })
+      Object.assign(gather, {
+        [`fl_${side}_up.raise`]: -60 + lag, [`fl_${side}_lo.bend`]: 4, [`fl_${side}_foot.bend`]: 60,
+        [`hl_${side}_thigh.raise`]: 72 - lag, [`hl_${side}_shin.bend`]: 20 + lag, [`hl_${side}_foot.bend`]: 46
+      })
+      Object.assign(stretch, {
+        [`fl_${side}_up.raise`]: 65 - lag, [`fl_${side}_lo.bend`]: 14, [`fl_${side}_foot.bend`]: 62,
+        [`hl_${side}_thigh.raise`]: -48 + lag, [`hl_${side}_shin.bend`]: 27, [`hl_${side}_foot.bend`]: 12
+      })
+    }
+  }
   return {
-    poses: cuts.map((c) => (c.air && o.bounce ? { ...c.pose, 'root.y': o.bounce } : c.pose)),
+    poses,
     support: cuts.map(c => c.support),
     air: cuts.map((c) => c.air),
     travel: cycle / count
   }
+}
+
+/**
+ * 네발 뛰기 v6: replace the 30° hinge with two arcs tangent at the waist. At the leg mounts the arcs have
+ * turned 30° × .72 in front and −30° × .76 behind. Undo the extra turn beyond the old ±15° on each leg.
+ */
+export function roundBack(pose: MannequinPose, leg: number, target: BodyPlanRef = { template: 'quadruped', templateVersion: 2 }): void {
+  const fit = { ...gaitFit('quadruped', leg), template: target.template, templateVersion: target.templateVersion }
+  const before = posedModel(fit, pose).world
+  delete pose['root.pitch']
+  delete pose['chest.bend']
+  delete pose['chest.z']
+  Object.assign(pose, { 'spine.curl': -30, 'chest.curl': 30, 'neck.nod': -23.7, 'tail_1.raise': 39 })
+  for (const side of ['l', 'r']) {
+    pose[`fl_${side}_up.raise`] += 6.6
+    pose[`hl_${side}_thigh.raise`] -= 7.8
+  }
+  // Move the hips back to their previous depth, then the shoulders relative to the hips. Floor alignment
+  // already restores the common height. The dragon and the built-in beast have different body proportions.
+  const after = posedModel(fit, pose).world
+  const shift = (id: string) => new Vector3().setFromMatrixPosition(before.get(id)!).sub(new Vector3().setFromMatrixPosition(after.get(id)!))
+  const hip = shift('hl_l_thigh')
+  const shoulder = shift('fl_l_up').sub(hip)
+  pose['root.z'] = hip.z
+  pose['chest.z'] = shoulder.z
+  pose['chest.y'] = shoulder.y
 }
 
 // ── 제자리 동작: 대기와 공격 ───────────────────────────────
@@ -327,4 +452,12 @@ export function stepPoses(plan: GaitPlan, o: { leg: number; base: MannequinPose[
   const gait: Gait = { legs: STAND_LEGS[plan], duty: 1, cycle: 0, reach: 0, lift: 0, toe: 0, crouch: 0 }
   const cuts = gaitCuts(gaitFit(plan, o.leg), gait, o.base, o.drops, o.feet)
   return { poses: cuts.map((c) => c.pose), support: cuts.map((c) => c.support) }
+}
+
+// Offset the feet and settle on the back leg without locking either knee.
+export function relaxedStance(leg: number, drop = 0): MannequinPose {
+  return stepPoses('humanoid', {
+    leg, drops: [0.008 * leg + drop], feet: [{ leg_l: { z: -0.29 * leg }, leg_r: { z: 0.17 * leg } }],
+    base: [{ 'root.z': -0.045 * leg, 'torso.bend': 3, 'arm_l_up.raise': -18, 'arm_l_lo.bend': 18, 'arm_r_up.raise': 10, 'arm_r_lo.bend': 20 }]
+  }).poses[0]
 }

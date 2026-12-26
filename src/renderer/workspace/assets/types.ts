@@ -21,6 +21,12 @@ export interface CanvasAt {
  * edits; the character gives the path's choices (동작 ▾ · 방향 ▾), its tasks, the one next action and the send box.
  */
 export interface CharacterSlots extends CharacterNavigation {
+  /** 레이어: `card` replaces the picked layer's own buttons (a request being written); null keeps them. */
+  layerWork?: {
+    card: (layer: { id: string; name: string }) => ReactNode | null
+    onRedraw: (layer: { id: string; name: string }) => void
+    redrawWhy: string | null
+  }
   planOrder?: {
     queue: { current: Promise<void> }
     run: <T>(action: () => Promise<T>, history?: boolean) => Promise<T>
@@ -45,6 +51,8 @@ export interface CharacterSlots extends CharacterNavigation {
     recut: (source: CharacterTasksView) => void
     onReason?: () => void
     guideDetails: () => void
+    /** The picked part, so it stays picked when the editor opens again after a save. */
+    onPart: (id: string) => void
     stopCut?: WorkspaceCommand
     newCut: WorkspaceCommand
     aiJoints?: () => void

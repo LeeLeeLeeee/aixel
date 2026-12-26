@@ -1,3 +1,4 @@
+import { referenceLimbWarnings } from './referenceLimbDepth'
 import { isArmPose, isPortrait } from '../../shared/initialPose'
 import { configurationRoot } from '../asset'
 import { activePoseInputs, confirmsWithPose, POSE_GUIDE_RECUT, POSE_TASK_CONFIRM_WHY, poseGuidesChanged, readPoseBaseline, resolveStageSource } from './taskInputs'
@@ -60,6 +61,8 @@ import { partNamesIn } from '../methods/pixel/rigNames'
 import { renderPixelLayers } from '../methods/pixel/render'
 import { initialCharacterView } from '../partsToBody'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
+import { LAYERS_STAGE } from '../../shared/characterLayers'
+import { confirmLayers, layersView } from './layerConfirm'
 import { assetBodyPlan, isBuiltInBodyPlan } from '../../shared/bodyPlan'
 import { bodyPartNames, limbWords, stageBody } from '../../shared/bodyWords'
 import { MANNEQUIN_REASON_CHECKS, mannequinCheckLabel, drawPoseFit, guidePng, mannequinChecks, mannequinLayer, modelEditReason } from '../methods/pixel/mannequin'
@@ -1030,6 +1033,7 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
   const assetInputs = await assetInputViews(ctx.asset, pinned)
   const inputProblem = assetInputs.find(({ problem, used }) => problem && (ctx.id === DESIGN || used))?.problem
   const subject = ready?.document ?? latest?.document
+  const limbDepthWarnings = subject && await referenceLimbWarnings(ctx, subject, ready?.origin?.inputs ?? latest?.inputs ?? [])
   const guidePending = ctx.id === PARTS && poseGuidesChanged(subject, ready ? ready.origin?.pose : latest)
   const emptyArtifacts: StageArtifacts = { checks: [], proposals: [] }
   const activeTaskBase = ready && ctx.id === TOUCH ? await readInput(pixelTaskBase(ctx, ready), null) : null
@@ -1146,11 +1150,14 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
   } : undefined
   const bodyWords = ctx.asset.meta.kind === 'character' ? stageBody(ctx.asset.meta) : null
   const finishToUndo = ready ? await lastFinishEdit(ctx, ready) : null
+  const layers = ctx.id === LAYERS_STAGE ? await layersView(ctx, ready) : null
   const iconRef = (origin?.inputs ?? latest?.inputs)?.find(({ stageId }) => stageId === ITEM_FINISH_STAGE)
   return {
     assetId: ctx.asset.meta.assetId, def: ctx.def, state, blocked,
     ...(candidates ? { designRequest: await designRequestText(ctx.asset).catch(() => '') } : {}),
     ...(model ? { model } : {}),
+    ...(layers && { layers }),
+    ...(limbDepthWarnings?.length && { limbDepthWarnings }),
     versions: await Promise.all(versions.map(async (version) => {
       const exportVersion = await bundleExportedAs(stage, version.version, version.version === latest?.version)
       return {
@@ -1204,7 +1211,7 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
         || (ctx.id === DIRECTIONS_STAGE && id.endsWith('-ground')))?.text ?? confirmWhy({
       ...facts, design: ctx.id === DESIGN, duplicateScript, blocked, confirmReason: !!confirmReason,
       rigBodyWhy: artifacts.checks.find(({ id, ok }) => id === 'rigBody' && !ok)?.text ?? null
-    }) ?? (await confirmsWithPose(ctx.asset, ctx.id, ready?.origin) ? POSE_TASK_CONFIRM_WHY : null),
+    }) ?? (await confirmsWithPose(ctx.asset, ctx.id, ready?.origin) ? POSE_TASK_CONFIRM_WHY : null) ?? layers?.confirmWhy ?? null,
     redoWhy: lostInput ?? (guidePending ? POSE_GUIDE_RECUT : null) ?? poseWhy ?? inputProblem ?? await directionsModelWhy(ctx) ?? (upstream.length ? '바뀐 앞 판을 어떻게 쓸지 골라 주세요.' :
       missingInput && !ready ? '앞 단계를 먼저 확정해 주세요.' : null),
     ...ctx.id === PIXEL && ctx.asset.meta.kind === 'character' && ctx.asset.meta.method === 'pixel' ? { restartWhy: await designsOffGrid(ctx) } : {},
@@ -1376,6 +1383,10 @@ export async function confirmStage(target: StageTarget, seenHash: string, note?:
     })
   }
   const ctx = await stageContext(target)
+  if (ctx.id === LAYERS_STAGE) {
+    await confirmLayers(ctx, seenHash)
+    return viewStage(ctx)
+  }
   await graphLock(ctx.asset, async () => {
     const kindDesign = ctx.id === DESIGN && ctx.asset.meta.method === 'pixel' &&
       (ctx.asset.meta.kind !== 'character' || isPortrait(ctx.asset.meta.composition))

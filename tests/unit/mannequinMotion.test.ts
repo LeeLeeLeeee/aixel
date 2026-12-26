@@ -188,10 +188,10 @@ describe('PNG 시트와 라이브러리 문서 (M10b)', () => {
     const changed: MotionDoc = { ...doc, cuts: doc.cuts.map((c, i) => i === 1 ? { ...c, ms: 200 } : c) }
     await expect(actLibraryDoc(lib, 'motion', id, { type: 'edit', hash: 'old', reason: 'ms', document: changed })).rejects.toThrow('그사이 작업본이 바뀌었습니다')
     await expect(actLibraryDoc(lib, 'motion', id, { type: 'edit', hash: view.hash, reason: 'ms', document: { ...changed, cuts: [] } })).rejects.toThrow('컷은 1–24개입니다')
-    view = await actLibraryDoc(lib, 'motion', id, { type: 'edit', hash: view.hash, reason: '컷 2 · 90ms → 200ms', document: changed })
-    expect(view.undoReason).toBe('컷 2 · 90ms → 200ms')
+    view = await actLibraryDoc(lib, 'motion', id, { type: 'edit', hash: view.hash, reason: '컷 2 · 150ms → 200ms', document: changed })
+    expect(view.undoReason).toBe('컷 2 · 150ms → 200ms')
     view = await actLibraryDoc(lib, 'motion', id, { type: 'undo', hash: view.hash })
-    expect((view.document as MotionDoc).cuts[1].ms).toBe(90)
+    expect((view.document as MotionDoc).cuts[1].ms).toBe(150)
     view = await actLibraryDoc(lib, 'motion', id, { type: 'redo', hash: view.hash })
     view = await actLibraryDoc(lib, 'motion', id, { type: 'confirm', hash: view.hash })
     expect([view.version, view.confirmWhy]).toEqual([1, '이미 확정한 판입니다.'])

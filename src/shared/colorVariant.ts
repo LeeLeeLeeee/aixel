@@ -30,7 +30,7 @@ export type ColorVariantResult = { ok: false; error: string } | { ok: true; view
 const COLOR = /^#[0-9a-f]{6}$/
 export const isVariantColor = (color: string) => COLOR.test(color)
 const channels = (color: string) => [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16))
-const brightness = (color: string) => {
+export const brightness = (color: string) => {
   const [r, g, b] = channels(color)
   return 0.2126 * r + 0.7152 * g + 0.0722 * b
 }

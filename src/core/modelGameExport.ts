@@ -31,7 +31,7 @@ export async function modelGameMotions(asset: AssetHandle, send: ModelPoseSend, 
     if (confirmed.has(name)) throw new Error(modelSendRedraw)
     const problem = !registered && await nameProblem(asset, copy, dir)
     if (problem) throw new Error(problem)
-    const [planned, source] = await Promise.all([planPose(asset, session, 0, dir), drawnReference(asset, dir)])
+    const [planned, source] = await Promise.all([planPose(asset, session, 0, dir, 'game'), drawnReference(asset, dir)])
     if (!planned || !source) throw new Error('방향 그림을 먼저 확정해 주세요.')
     const { doc, frames, pose, share } = planned
     const { width, height } = source.document

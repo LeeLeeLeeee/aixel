@@ -10,12 +10,13 @@ import { copyMotion, openLibraryDoc } from '../../src/core/mannequinLibrary'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { blankImage, decodePng, encodePng, pixelAt } from '../../src/core/png'
 import { lookOf, poseContext, poseSession } from '../../src/core/stages/motionPose'
-import { prepareSketchDraw, prepareSketchRead, saveDrawnSketch, sketchAction } from '../../src/core/stages/motionSketch'
+import { prepareSketchDraw, prepareSketchRead, saveDrawnSketch, sideSheet, sketchAction } from '../../src/core/stages/motionSketch'
 import { sentMiddles } from '../../src/core/stages/poseMotion'
 import { prepareStageRun } from '../../src/core/stages/runs'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
-import { motionLength, type MotionDoc } from '../../src/shared/mannequinMotion'
+import { motionLength, previewFit, type MotionDoc } from '../../src/shared/mannequinMotion'
 import { shareTime, sketchMotion, type MotionSketchAsk } from '../../src/shared/motionSketch'
+import { cutBetween } from '../../src/shared/physicsFix'
 import { topDownPerson } from '../fixtures/topDownPerson'
 
 const resourceRoot = resolve(__dirname, '../..')
@@ -109,6 +110,13 @@ describe('8컷 시안', () => {
     expect(read.prompt).toContain('손목을 세운다')
     const image = decodePng(await readFile(read.images[0]))
     expect([pixelAt(image, 30, 8), pixelAt(image, 40, 8), pixelAt(image, 6, 24)]).toEqual(['#c8c8c8', '#808080', '#c8c8c8'])
+
+    // W233: a cut added on the pose screen is not in the sketch.
+    const nine = cutBetween(doc, 1)!
+    const again = (await prepareSketchRead(asset, RUN, nine, '', resourceRoot, work))!
+    expect(again.prompt).toMatch(/컷 2=2번 칸, 컷 3=시안에 없음[^,]*, 컷 4=3번 칸[\s\S]*컷 9=8번 칸[\s\S]*별표 칸: 5/)
+    const [eightRows, nineRows] = [doc, nine].map((motion) => sideSheet(previewFit(motion, { azimuth: 270, elevation: 0 }), motion))
+    expect([nineRows.width, nineRows.height / 3]).toEqual([eightRows.width, eightRows.height / 2])
 
     const request = { target: { ...target(), stageId: MANNEQUIN_STAGE }, worker: { type: 'cli' as const, choice: { tool: 'codex' as const, model: null, account: null, effort: null } }, seenDraftHash: null,
       task: { kind: 'motionDraft' as const, name: marked.name, request: '', cuts: 8, loop: false, poseId: id } }

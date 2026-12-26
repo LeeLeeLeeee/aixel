@@ -3,6 +3,9 @@
  * or the design request (「횃불을 든 …」), on the arm drawn nearer the camera.
  */
 import { hasArms, heldInRequest, heldSideInRequest, type HeldArm, type HeldArmChoice } from '../../shared/heldArm'
+import type { DrawnHeldArm } from '../../shared/drawMotion'
+import type { Direction } from '../../shared/rig'
+import { latestReference } from './motions'
 import { bodyPlanFor } from '../../shared/bodyPlan'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import type { PixelDocument, RigPartLayer } from '../methods/pixel/document'
@@ -11,6 +14,7 @@ import { saveAssetMeta, type AssetHandle } from '../asset'
 import { StageStore } from '../stage'
 import { readCharacterSpec } from './character'
 import { heldPart } from './directionParts'
+import { weaponBoneOf } from '../methods/pixel/modelPose'
 
 /** The arm the item hangs on: the equip part's arm, else the one the request says, else the near arm (오른팔 when the sides are not known). */
 function guessSide(layer: RigPartLayer, equip: RigPartLayer['parts'][number] | undefined, request: string): HeldArm {
@@ -50,4 +54,13 @@ export async function modelHeldArm(asset: AssetHandle): Promise<HeldArmChoice | 
 export async function saveHeldArm(asset: AssetHandle, arm: HeldArm): Promise<void> {
   asset.meta.heldArm = arm
   await saveAssetMeta(asset)
+}
+
+/** The part rig can identify the grip even when the character request does not name a hand. */
+export async function drawnHeldArm(asset: AssetHandle, dir?: Direction): Promise<DrawnHeldArm> {
+  const rig = await latestReference(asset, 'rig', dir)
+  const layer = rig?.document.layers.find((layer): layer is RigPartLayer => layer.kind === 'rig-part' && layer.visible)
+  const choice = await heldArmOf(asset, layer) ?? await modelHeldArm(asset)
+  const skeleton = layer?.skeleton
+  return { arm: choice?.arm ?? 'none', ...(skeleton && { skeleton, grip: weaponBoneOf(skeleton, layer.parts) }) }
 }

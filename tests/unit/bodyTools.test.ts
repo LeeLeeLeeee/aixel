@@ -63,7 +63,7 @@ describe('M12d 몸 틀 도구 (D2)', () => {
     const start = await openBodyPlan(lib, id)
     expect(start.forAsset).toEqual({ assetId })
     expect(start.draft.label).toBe('생쥐 몸')
-    expect(start.from).toEqual({ id: 'quadruped', version: 1 })
+    expect(start.from).toEqual({ id: 'quadruped', version: 2 })
 
     const ring = new KeyRing()
     const key = ring.issue({ runId: 'r1', libraryRoot: lib.root, assets: [assetId], stageId: PARTS, permission: 'edit', bodyPlan: { id, assetId } })

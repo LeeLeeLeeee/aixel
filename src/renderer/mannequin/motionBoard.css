@@ -33,5 +33,24 @@
 .mb-cut figcaption { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px 6px; padding: 2px 4px 4px; font-size: 11px; font-variant-numeric: tabular-nums; }
 .mb-pick:disabled { opacity: .55; cursor: default; }
 .mb-picker .mb-item { scroll-margin-top: 12px; }
-.mb-picker { position: absolute; inset: 0; background: #141414; color: #eee; font-size: 14px; }
+.mb-picker { position: absolute; inset: 0; background: #141414; color: #eee; font-size: 14px; padding: 8px 12px; display: grid; grid-template-columns: minmax(0, 13fr) minmax(0, 10fr); gap: 12px; }
+.mb-choices { min-height: 0; overflow: auto; }
+.mb-choices h2 { margin: 4px 0; font-size: 13px; }
+.mb-choices section { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.mb-choices h2 { grid-column: 1 / -1; }
+.mb-choices .mb-item { margin: 0; min-width: 0; }
+.mb-choices .mb-pick { grid-template: auto auto / minmax(0, 1fr) auto; gap: 0 8px; padding: 4px 8px; }
+.mb-choices .mb-pick:not(:has(.mb-strip)) { grid-template: auto auto / 1fr; }
+.mb-choices .mb-item > .mb-tools, .mb-choices .mb-item > :not(.mb-pick) { padding: 0 8px 4px; }
+.mb-choices .mb-tools { flex-wrap: nowrap; gap: 4px; white-space: nowrap; }
+.mb-choices .mb-item > :not(.mb-pick) button { min-height: 24px; height: 24px; padding-block: 0; }
+.mb-choices .mb-strip { grid-column: 1 / -1; grid-row: 2; min-height: 0; gap: 0; }
+/* A long motion keeps every cut: each gives up its empty sides. */
+.mb-choices .mb-strip canvas { flex: 0 1 auto; min-width: 0; object-fit: none; }
+.mb-chosen { min-height: 0; overflow: auto; }
+.mb-chosen > .mb-tools { margin-bottom: 8px; }
+.mb-chosen .mb-sheets { padding: 0; }
+.mb-chosen .mb-row { display: flex; align-items: center; margin-bottom: 6px; }
+.mb-chosen .mb-row-tools { flex: none; width: 84px; flex-direction: column; align-items: start; gap: 2px; padding: 4px; }
+.mb-chosen .mb-cuts { padding: 4px; }
 .input.mb-name-field { width: 200px; }

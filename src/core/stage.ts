@@ -366,8 +366,10 @@ export class StageStore<D = unknown> {
     origin?: DraftOrigin
     /** The newest edit's id: this one goes into it, so one undo takes both back. An edit made since then leaves them two. */
     joins?: string
-  } & ({ changes: EditChange[] } | { prepare(draft: DraftFile<D>): Promise<EditChange[]> })): Promise<SavedEdit<D> | null> {
-    return this.withLock(async () => {
+  } & ({ changes: EditChange[] } | { prepare(draft: DraftFile<D>): Promise<EditChange[]> }),
+  /** A caller that already holds this stage's lock runs the work as it is. */
+  lock = <T>(work: () => Promise<T>): Promise<T> => this.withLock(work)): Promise<SavedEdit<D> | null> {
+    return lock(async () => {
       if (input.guard) await input.guard()
       const reason = reasonFor(input.author, input.reason)
       const linked = input.linked ?? []

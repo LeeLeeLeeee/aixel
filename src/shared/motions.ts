@@ -671,7 +671,7 @@ export const MOTIONS_IPC = {
   resumePick: 'motions:resume-pick', discardDraft: 'motions:discard-draft', readRedoDrafts: 'motions:read-redo-drafts', saveRedoDraft: 'motions:save-redo-draft',
   setGoal: 'motions:set-goal', heldArm: 'motions:held-arm', chooseHand: 'motions:choose-hand',
   stopPick: 'motions:stop-pick',
-  editPlan: 'motions:edit-plan', widenPlan: 'motions:widen-plan', saveStrides: 'motions:save-strides'
+  editPlan: 'motions:edit-plan', widenPlan: 'motions:widen-plan', saveStrides: 'motions:save-strides', cutLayers: 'motions:cut-layers'
 } as const
 
 type AssetTarget = Omit<StageTarget, 'stageId'>
@@ -706,6 +706,8 @@ export interface AixelMotionsApi {
   widenPlan(target: StageTarget, wide: number): Promise<MotionView>
   /** W201 발 맞추기: each cut's distance (by cut id) on the draft `hash`, as one undoable step; null: back to what the app reads. */
   saveStrides(target: StageTarget, hash: string, cuts: Record<string, number> | null): Promise<MotionView>
+  /** W233: the layers kept for a drawn motion's cuts, and one of them moved to every cut. */
+  cutLayers(target: StageTarget, action: import('./cutLayers').CutLayersAction): Promise<import('./cutLayers').CutLayersAnswer>
   actions(root: string): Promise<MotionAction[]>
   onActionsChanged(listener: () => void): () => void
   importSources(target: AssetTarget): Promise<{ viewpoint: import('./motionImport').MotionImportViewpoint; sources: import('./motionImport').MotionImportSource[] }>

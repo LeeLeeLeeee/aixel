@@ -8,6 +8,8 @@ export interface MotionPart {
   id: string
   bone: string
   image: Rgba
+  /** The part this layer was split or copied from. */
+  partOf?: string
   overdraw?: DrawnOver[]
   prop?: boolean
   center?: boolean

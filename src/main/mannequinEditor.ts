@@ -11,7 +11,9 @@ import { mannequinCheckLabel, drawPoseEdits, guidePng, mannequinChanges, mannequ
 import { encodePng } from '../core/png'
 import { documentHash, StageStore } from '../core/stage'
 import { body, pngUrl } from '../core/stages/pictures'
-import { directionDefaults } from '../core/stages/character'
+import { referenceHead } from '../core/stages/referenceHead'
+import { modelChin } from '../core/stages/poseSheet'
+import { directionDefaults, TOUCH } from '../core/stages/character'
 import { notifyStageChanged } from './stages'
 import { copyPlanForCharacter, planView, setPartCurl, takeNewerPlan } from '../core/bodyPlanCharacter'
 
@@ -43,7 +45,11 @@ async function view(stage: StageStore<PixelDocument>): Promise<MannequinEditorVi
   // M12c: a quarter or top-down game picks the height angle on the 모형 before the character has its direction set.
   const point = characterViewpoint(await directionDefaults(stage.asset), stage.asset.meta)
   const directionSet = stage.asset.meta.directionSet ?? (point.singleOnly ? null : point.camera)
+  const source = draft.origin?.inputs.find(({ stageId }) => stageId === TOUCH)
+  const reference = source && await referenceHead(stage.asset, source, picture)
+  const chin = reference && reference.part ? { ...reference.part.box, row: reference.part.box.bottom - 1 } : modelChin(fit, picture)
   return {
+    ...(chin && { chin }),
     name: stage.asset.meta.name, fit, canvas: { width: picture.width, height: picture.height },
     picture: pngUrl(encodePng(picture)),
     checks: mannequinChecks(fit, picture).map(({ id, level, ok, text }) => ({ id, label: mannequinCheckLabel(id, fit), level: level === 'block' ? 'block' : 'notice', ok, text })),

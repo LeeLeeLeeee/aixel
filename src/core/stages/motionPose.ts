@@ -8,10 +8,12 @@ import { bodyPlanFor } from '../../shared/bodyPlan'
 import { projectMotion } from '../../shared/motionPoseChecks'
 import { changedCutOrder, changedCutsMessage, cutFit, drawnWhole, hasWorkedPoseCuts, idleCutsLocked, modelSendNoBase, modelSendRedraw, noIdleTemplate, restoreCutOrder, poseOrigin, poseDirections, poseDirectionFit, newWalkLook, NEW_WALK_DIRECTIONS, remadeDirections, replacesWalk, type PoseCopy, type PoseSession, type PoseAction } from '../../shared/motionPose'
 import { sketchMotion } from '../../shared/motionSketch'
+import { groundBody } from '../../shared/physicsFix'
 import { basisOf, defaultValues, templateById, templateMotion, templatesFor } from '../../shared/motionTemplates'
 import { characterViewpoint, defaultView, type MannequinFit } from '../../shared/mannequin'
 import { DIRECTIONS_STAGE, type Direction } from '../../shared/rig'
 import exaggeration from '../../../resources/rules/motionExaggerate.json'
+import physics from '../../../resources/rules/motionPhysics.json'
 import type { AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { hashJson } from '../hash'
@@ -31,6 +33,7 @@ import { levelShare, poseSheetPictures, savePoseMotions } from './poseMotion'
 import { draftPictures } from './motionDraftPicture'
 import { characterModel } from './modelOffer'
 import { readSketch } from './motionSketch'
+import { drawnHeldArm } from './heldArm'
 import { curlingNow } from './taskInputs'
 
 type Target = { root: string; assetId: string }
@@ -84,6 +87,7 @@ export async function poseContext(asset: AssetHandle, id?: string): Promise<Pose
     const own = flip ? undefined : await registration(i ? dir : undefined)
     return {
       dir, flip, ...own, ...(!flip && !own && keeps(dir) && { kept: true as const }),
+      ...(!flip && { carry: await drawnHeldArm(asset, i ? dir : undefined) }),
       ready: !!source, drawable: !flip && !!await drawnReference(asset, i ? dir : undefined), ...(placed && { fit: await curlingNow(asset, placed) }),
       amount: look.exaggeration[flip ?? dir] ?? exaggeration.default
     }
@@ -100,8 +104,9 @@ export async function poseContext(asset: AssetHandle, id?: string): Promise<Pose
   const view = defaultView(camera, dirs[0].dir)
   // W166: a side character's 모형 fitted as if seen from above stands too tall when seen level, so its cuts left the canvas.
   const scale = camera === 'side' && fit.view.elevation ? fit.scale * levelShare({ ...fit, view }, fit.view.elevation) : fit.scale
-  return { fit: { ...fit, scale, motionRest: copy ? copy.motionRest : fit.motionRest, view }, camera, weapon, ...(held && { held }), directions, copies: look.copies, modelSendWhy,
+  const session: PoseSession = { fit: { ...fit, scale, motionRest: copy ? copy.motionRest : fit.motionRest, view }, camera, weapon, ...(held && { held }), directions, copies: look.copies, modelSendWhy,
     view: id ? await openLibraryDoc(asset.lib, 'motion', id) : undefined }
+  return session
 }
 
 export async function previewDirections(asset: AssetHandle, session: PoseSession, doc: MotionDoc, options: Options) {
@@ -135,7 +140,8 @@ async function createCopy(asset: AssetHandle, action: Extract<PoseAction, { type
   if (action.type === 'migrate' && !legacy) throw new Error('기준 방향 동작이 없습니다.')
   const name = input.name.trim().normalize('NFC')
   if (motionFileNameBad(name)) throw new Error('PNG 파일 이름으로 쓸 수 있는 동작 이름을 입력해 주세요.')
-  const { fit, directions, weapon, held } = await poseContext(asset)
+  const session = await poseContext(asset)
+  const { fit, directions, weapon, held } = session
   const look = await lookOf(asset)
   const made = legacy && look.copies.find(c => isPoseCopy(legacy, c))
   const taken = [...Object.keys(asset.meta.motions), ...look.copies.map(c => c.name)].filter(n => !legacy || n !== name)
@@ -178,8 +184,11 @@ async function createCopy(asset: AssetHandle, action: Extract<PoseAction, { type
   }
   const sketch = input.sketch ? await readSketch(asset, input.sketch) : null
   if (input.sketch && !sketch) throw new Error('시안을 찾지 못했습니다')
-  const doc = sketch ? sketchMotion(sketch.sketch, fit) : old ?? (legacy && (planned || legacy.plan.rows.length) ? empty : source ? motionFor(source, fit) : [...defaultMotions(fit.template), ...bodyDefaultsFor(fit), ...actionMotions(fit)].find(p => p.id === input.preset)?.doc ?? (template ? templateMotion(template, input.values ?? defaultValues(template, weapon), basisOf(fit, strikingHand(input.arm ? { arm: input.arm } : held)), true) : empty))
-  const { id } = await addLibraryMotion(asset.lib, 'motion-pose', { ...onPlanOf(doc, fit), name }, false)
+  const chosen = sketch ? sketchMotion(sketch.sketch, fit) : old ?? (legacy && (planned || legacy.plan.rows.length) ? empty : source ? motionFor(source, fit) : [...defaultMotions(fit.template), ...bodyDefaultsFor(fit), ...actionMotions(fit)].find(p => p.id === input.preset)?.doc ?? (template ? templateMotion(template, input.values ?? defaultValues(template, weapon), basisOf(fit, strikingHand(input.arm ? { arm: input.arm } : held)), true) : empty))
+  const draft = onPlanOf(chosen, fit)
+  const onBody = !legacy && !sketch && !source && (input.preset === 'humanoid-roll' || draft.from?.template === 'humanoid-fall')
+  const doc = onBody ? groundBody(fit, draft, {}) : draft
+  const { id } = await addLibraryMotion(asset.lib, 'motion-pose', { ...doc, name }, false)
   look.copies.push({ name, id, motionRest: fit.motionRest, ...(legacy ? made?.frontWalk && { frontWalk: true, sideWalk: made.sideWalk } : newWalkLook(doc)),
     // The words of a motion from a library one only say which it was.
     request: legacy ? legacy.model ? made?.request ?? '' : legacy.request.description : input.request.trim(), origin: legacy ? `sheet:${legacyStage}` : poseOrigin(input), ...(input.sketch && { sketch: input.sketch }), ...(legacy && { legacyStage, redraws: [] }) })
@@ -278,6 +287,15 @@ export async function poseSession(target: Target, action: PoseAction, options: O
     await graphLock(asset, async () => {
       const look = await lookOf(asset)
       look.exaggeration[action.dir] = action.amount
+      await writeJsonAtomic(path(asset), look)
+    })
+    return poseContext(asset, action.id)
+  }
+  if (action.type === 'feel') {
+    if (!Object.hasOwn(physics.feel, action.feel)) throw new Error('움직임 느낌을 골라 주세요.')
+    await graphLock(asset, async () => {
+      const look = await lookOf(asset)
+      look.copies.find(c => c.id === action.id)!.feel = action.feel
       await writeJsonAtomic(path(asset), look)
     })
     return poseContext(asset, action.id)

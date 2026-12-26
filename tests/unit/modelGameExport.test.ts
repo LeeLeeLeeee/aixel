@@ -27,7 +27,7 @@ import { writeTestProfile } from './helpers'
 
 async function referenceCuts(asset: Awaited<ReturnType<typeof openAsset>>, id: string, canvas: { width: number; height: number }, wide: number, dir?: Direction) {
   const session = await poseContext(asset, id)
-  const { pose, frames, share } = (await planPose(asset, session, 0, dir))!
+  const { pose, frames, share } = (await planPose(asset, session, 0, dir, 'game'))!
   const fitted = { ...pose, fit: { ...pose.fit, scale: pose.fit.scale * share } }
   return { pose, pictures: await drawPoses(movedPose(fitted, wide), frames, canvas, 1) }
 }
@@ -52,14 +52,14 @@ it('확정 기준 그림과 새 공격 자세의 게임 크기 컷을 v3 묶음�
     const doc = document as MotionDoc
     const { cuts } = doc
     const guideSoles = {
-      s: [51, 42, 59, 59, 43],
+      s: [47, 39, 59, 59, 39],
       e: [59, 56, 59, 59, 56],
-      n: [59, 58, 59, 58, 59]
+      n: [59, 59, 58, 57, 59]
     }
     const guideBottoms = {
-      s: [51, 47, 59, 59, 53],
+      s: [47, 44, 59, 59, 51],
       e: [59, 56, 59, 59, 57],
-      n: [59, 58, 59, 58, 59]
+      n: [59, 59, 58, 57, 59]
     }
     for (const dir of ['s', 'e', 'n'] as const) {
       const name = dir === 's' ? '공격' : `공격-${dir}`
@@ -104,7 +104,8 @@ it('위에서 본 점프의 공중 컷을 옮기지 않고, 옆모습은 이전 
     const top = await createLibrary(join(dir, 'top'), '점프 시험')
     const { assetId } = await topDownPerson(top)
     const options = { resourceRoot: resolve('.') }
-    const jump = await poseSession({ root: top.root, assetId }, { type: 'create', name: '점프', request: '', template: 'humanoid-attack' }, options)
+    // A longer step moves every other cut up from above, and the airborne one would leave the picture.
+    const jump = await poseSession({ root: top.root, assetId }, { type: 'create', name: '점프', request: '', template: 'humanoid-attack', values: { step: 0.42 } }, options)
     const { id, hash, document } = jump.view!
     const jumpDoc = document as MotionDoc
     const air = 0

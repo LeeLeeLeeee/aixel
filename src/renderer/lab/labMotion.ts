@@ -44,8 +44,8 @@ export interface LabMotionEffect { key: string; cells: number | null; time: bool
 export interface LabMotionView extends LabPair<LabMotion> { width: number; height: number; changed: (Uint8Array | null)[]; cells: number | null; effects: LabMotionEffect[] }
 
 /** Both motions on one canvas, so their cells can be compared. */
-function drawn(template: MotionTemplate, docs: { doc: MotionDoc; amount: number }[]) {
-  const fit = fitOf(template)
+function drawn(docs: { doc: MotionDoc; amount: number }[]) {
+  const fit = previewFit(docs[0].doc, { azimuth: 270, elevation: 0 })
   const frames = docs.map(({ doc, amount }) => projectMotion(fit, doc, amount))
   const ground = motionGround(docs[0].doc)
   const { fit: placed, width, height } = sheetFrame(fit, frames.flat().map(({ pose }) => pose), null, ground)
@@ -66,7 +66,7 @@ function marksOf(a: Uint8Array, b: Uint8Array): { cells: number; marks: Uint8Arr
 
 function compared(template: MotionTemplate, { now, compare }: LabPair<LabMotionSettings>) {
   const docs = [now, compare].map((settings) => ({ doc: motionDoc(template, settings), amount: Number(settings.amount) }))
-  const { width, height, cuts: [a, b] } = drawn(template, docs)
+  const { width, height, cuts: [a, b] } = drawn(docs)
   const marks = a.length === b.length ? a.map((cut, i) => marksOf(cut, b[i])) : null
   return { docs: docs.map(({ doc }) => doc), width, height, cuts: [a, b], marks, cells: marks && marks.reduce((sum, mark) => sum + (mark?.cells ?? 0), 0) }
 }

@@ -22,7 +22,7 @@ export const WORKSPACE_SIZE = {
   /** W100 픽셀 캐릭터(한 장 시작 제외)는 bar 대신 지도와 지금 할 일 두 줄을 쓴다.
    * 1280×760 기준 그림 칸 400, 시간표가 없으면 580. 끝·지금·필요·추천·선택·해당 없음과 별도로 경고 점을 붙인다. */
   map: 48,
-  todo: 52,
+  todo: 44,
   characterStateMax: 270,
   /** 왼쪽 도구 칸: 아이콘 단추 36(W82). */
   tools: 48,
@@ -228,6 +228,8 @@ export interface WorkspacePlace {
 
 export interface WorkspaceView {
   zoom: number
+  /** Zoomed by hand; without it the picture is fitted to the room it has. */
+  zoomed?: true
   scrollLeft: number
   scrollTop: number
   /** Kept in the session only (not across a restart). */

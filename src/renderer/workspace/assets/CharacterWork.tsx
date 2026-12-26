@@ -12,6 +12,7 @@ import { useDesignRedrawView } from '../../stage/tasks/DesignRedraw'
 import { taskStopped } from '../../stage/stageModel'
 import { generationMessage, isEnded, mapWords, runFailureWords, stageRun, stepWords, withGenerationNotice } from '../../stage/words'
 import type { CharacterTasksView } from '../../../shared/characterTasks'
+import { LAYERS_STAGE } from '../../../shared/characterLayers'
 import { MANNEQUIN_STAGE } from '../../../shared/mannequin'
 import type { MotionList, MotionSummary, MotionView, PickInfo, PickReplan } from '../../../shared/motions'
 import { templatesFor, type MotionTemplate } from '../../../shared/motionTemplates'
@@ -37,6 +38,8 @@ import { arrangeChecks, blockCheck } from '../checkList'
 import type { CharacterNavigation, WorkspaceCheck, WorkspaceCommand, WorkspaceTask } from '../contract'
 import type { TimelineRow } from '../timeline/types'
 import { SendStep } from './SendStep'
+import { LayersWork } from './LayersWork'
+import { CutLayersWork, cutLayersOf } from './CutLayersWork'
 import { TrailStep } from './trail/TrailStep'
 import { SendBox } from './SendBox'
 import { usePoseWork } from './usePoseWork'
@@ -60,12 +63,12 @@ const JOINTS = '05-joints'
 const FIRST = ['걷기', '대기', '뛰기', '공격']
 
 /** Where the character's work screen is: the pose, a motion's cuts, or making a new motion over the pose. */
-export type CharacterPlace = { kind: 'stage'; stageId: string } | { kind: 'blocks' } | { kind: 'pose' } | { kind: 'joints' } | { kind: 'trail' } | { kind: 'motion'; stageId: string; frameId?: string }
+export type CharacterPlace = { kind: 'stage'; stageId: string } | { kind: 'layers' } | { kind: 'blocks' } | { kind: 'pose' } | { kind: 'joints' } | { kind: 'trail' } | { kind: 'motion'; stageId: string; frameId?: string }
   /** `resume`: the stopped (or going) press of that name goes on here; without it a source of that name is picked. */
   | { kind: 'new'; name: string; resume?: boolean; stageId?: string; standing?: boolean }
 
 /** What the screen was asked to open (App); a null motion stage opens the first motion with cuts. */
-export type CharacterWant = { kind: 'stage'; stageId: string } | { kind: 'blocks'; fromModel?: true } | { kind: 'pose'; resume: boolean } | { kind: 'joints' } | { kind: 'motion'; stageId: string | null; frameIds?: string[]; currentCut?: boolean; todoFocus?: TodoFocus; showResult?: boolean }
+export type CharacterWant = { kind: 'stage'; stageId: string } | { kind: 'layers' } | { kind: 'blocks'; fromModel?: true } | { kind: 'pose'; resume: boolean } | { kind: 'joints' } | { kind: 'motion'; stageId: string | null; frameIds?: string[]; currentCut?: boolean; todoFocus?: TodoFocus; showResult?: boolean }
 
 interface Read {
   tasks: CharacterTasksView
@@ -222,6 +225,7 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
   const [note, setNoteAt] = useState<{ text: string; at: string; runId?: string; taken?: boolean } | null>(null)
   /** Bumped after a confirm or a build so the editor opens the stage again. */
   const [opened, setOpened] = useState(0)
+  const pickedPart = useRef<string>(undefined)
   /** The motion a 「○○ 만들기」 started: opened when its build is done. */
   const [building, setBuilding] = useState<{ name: string; dir: Direction | null } | null>(null)
   /** The AI that draws the new motion's cuts, as on the old 「이 캐릭터에 만들기」. */
@@ -248,6 +252,8 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
   const [handStage, handEdit] = useState<string | null>(null)
   /** W201 이어 보기 is open from this motion. */
   const [sequenceStage, setSequence] = useState<string | null>(null)
+  /** W233 부위 바꾸기 is open from this motion. */
+  const [cutLayersStage, setCutLayers] = useState<string | null>(null)
   /** W126: the run whose result is looked at on the canvas instead of beside its model sheet. */
   const [onCanvas, setOnCanvas] = useState<string | null>(null)
   const selectedMotion = read?.list.motions.find(({ stageId }) => stageId === motionStage)
@@ -603,6 +609,7 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
     // 리뷰 8: only a plain opening (the library's row) goes back to where the character was left.
     const resume = want.kind === 'pose' && want.resume
     if (want.kind === 'blocks') return setPlace({ kind: 'blocks' })
+    if (want.kind === 'layers') return setPlace({ kind: 'layers' })
     if (goingOn && (resume || (want.kind === 'motion' && !want.stageId))) return setPlace({ kind: 'new', name: goingOn.name, resume: true })
     if (resume && left && read.list.motions.some(({ stageId }) => stageId === left)) return open(left)
     // W82 I5 (2차 리뷰 6): 덩어리 is the first work of the body; a character with no 관절 yet opens there (not on the
@@ -700,7 +707,7 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
   useEffect(() => { if (place?.kind !== 'joints') setPickParts(false) }, [place?.kind])
   // A new plan can open before the refreshed list arrives. Only open the motion editor for a known picture.
   const noCuts = place?.kind === 'motion' && (!selectedMotion || noCutsYet(selectedMotion))
-  const editorStage = place?.kind === 'motion' && !noCuts ? place.stageId : place?.kind === 'joints' && !pickParts ? JOINTS
+  const editorStage = place?.kind === 'layers' ? LAYERS_STAGE : place?.kind === 'motion' && !noCuts ? place.stageId : place?.kind === 'joints' && !pickParts ? JOINTS
     : !posePrepared && (noCuts || place?.kind === 'new') ? '04-touch' : PARTS
   const workStage = motionStage ?? (place?.kind === 'joints' || place?.kind === 'pose' ? editorStage : null)
     ?? (place?.kind === 'new' ? place.stageId : null)
@@ -1110,7 +1117,7 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
     const directionReady = tasks.stages.some((s) => s.def.id === directionInput && s.versions.length > 0)
     const stageSteps: Record<string, string> = {
       '01-design': 'design', '02-pixel': 'touch', '03-clean': 'touch', '04-touch': 'touch',
-      [MANNEQUIN_STAGE]: 'blocks', [JOINTS]: 'joints', [PARTS]: 'pose', send: 'send'
+      [LAYERS_STAGE]: 'layers', [MANNEQUIN_STAGE]: 'blocks', [JOINTS]: 'joints', [PARTS]: 'pose', send: 'send'
     }
     const active = sendOpen ? 'send' : directStage ? (isMotionStage(directStage) ? directStage : stageSteps[directStage] ?? 'directions')
       : blocks ?? (place.kind === 'new' ? 'new' : motionStage ?? place.kind)
@@ -1121,6 +1128,8 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
       ...[...taskRows, ...motionRows, ...trailRows, ...sendRows].map((row) => [row.id, row] as const),
       ...Object.entries(designTabs(tab('design'), root, assetId)),
       ['blocks', { open: () => { setSendOpen(false); setPlace({ kind: 'blocks' }) } }],
+      ['layers', { open: () => { setSendOpen(false); setPlace({ kind: 'layers' }) },
+        disabledWhy: tasks.stages.some(({ def, versions }) => def.id === '04-touch' && versions.length > 0) ? null : mapWords.touchFirst }],
       ['directions', { open: () => { setSendOpen(false); openStage(DIRECTIONS_STAGE) }, disabledWhy: !tasks.graph.directionSet ? mapWords.absent : !directionReady ? directionInput === PARTS ? mapWords.bodyFirst : mapWords.touchFirst : null }],
       ['stand', initialPoseBase(tasks.initialPose) === 't' ? { open: openStanding, disabledWhy: standWhy } : { disabledWhy: mapWords.stand }],
       ['import', { disabledWhy: mapWords.import }]
@@ -1146,7 +1155,7 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
       disabledWhy: nextAction?.disabledWhy,
       pending: !nextAction?.open
     })
-    const basis = onDirections || directStage === '04-touch' || directStage === '03-clean' || directStage === '02-pixel' ? {
+    const basis = onDirections || directStage === '04-touch' || directStage === '03-clean' || directStage === '02-pixel' || place.kind === 'layers' ? {
       next: nextCommand,
       reason: nextBasis === 'stand' ? mapWords.standFirst : nextParts ? mapWords.directionParts : undefined,
       plan: { ...basisCommands.new, label: '모형 없이 동작 추가', disabledWhy: busy, run: toBlocks },
@@ -1168,6 +1177,7 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
       if (place.kind === 'new') return r === selectedRun
       if (blocks) return (r.task.kind === 'blocks' && !!r.task.transfer === (blocks === 'blocks'))
         || (blocks === 'blocks' && r.target.stageId === MANNEQUIN_STAGE && r.task.kind !== 'blocks')
+      if (place.kind === 'layers') return r.target.stageId === LAYERS_STAGE
       return (current === 'joints' || current === 'pose') && (r.target.stageId === MANNEQUIN_STAGE && r.task.kind !== 'blocks'
         || mapped && r.target.stageId === editorStage)
     })
@@ -1244,6 +1254,17 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
         setPlace({ kind: 'motion', stageId, frameId })
       }} />
   }
+  if (motionTarget && !sendOpen && (cutLayersStage === motionStage || cutLayersOf(motionRun) || cutLayersOf(waitingRun))) {
+    return <CutLayersWork key={motionTarget.stageId} target={motionTarget} name={selectedMotion?.name ?? '동작'} runs={runs} navigation={navigation()}
+      startCut={place.kind === 'motion' ? place.frameId : undefined} onLibrary={onLibrary} onChanged={() => { void load() }}
+      onClose={(frameId) => {
+        setCutLayers(null)
+        setMotionReads((n) => n + 1)
+        setOpened((n) => n + 1)
+        setPlace({ kind: 'motion', stageId: motionTarget.stageId, frameId })
+        void load()
+      }} />
+  }
   if (polishStage?.poseId && motionTarget && handStage !== motionStage && !sendOpen) {
     return <MotionPolishWork key={polishStage.stageId} target={motionTarget} poseId={polishStage.poseId} name={polishStage.name}
       view={motion?.stageId === motionStage ? motion : null} runs={runs} busy={busy} pick={runChoice} act={motionAct} rewalk={rewalk}
@@ -1266,6 +1287,9 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
       onCanvas={() => setOnCanvas(waitingRun!.runId)} onTake={() => void take()} onDiscard={() => void discard()} />
   }
   if (place.kind === 'stage') return <CharacterStageContext.Provider value={navigation()}>{children}</CharacterStageContext.Provider>
+  if (place.kind === 'layers') {
+    return <LayersWork key={assetId} root={root} assetId={assetId} tasks={tasks} runs={runs} navigation={navigation()} onLibrary={onLibrary} reload={load} />
+  }
   if (place.kind === 'trail') {
     return <TrailStep key={assetId} root={root} assetId={assetId} navigation={navigation()} onLibrary={onLibrary}
       send={sendBox ? { side: sendBox, next: sendNext } : null} onSaved={() => { void load(); game.reload() }} onSend={() => setSendOpen(true)} />
@@ -1444,6 +1468,7 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
         recut: poseWork.recutGuides,
         onReason: !joints ? poseWork.onReason : undefined,
         guideDetails: poseWork.guideDetails,
+        onPart: (id) => { pickedPart.current = id },
         stopCut: poseWork.stopCut,
         newCut: { id: 'new-cut', label: '새 규칙으로 다시 자르기', run: poseWork.newCut,
           disabledWhy: busy ?? (!tasks.pose?.cutRule ? '이미 새 규칙으로 자름' : null) },
@@ -1666,6 +1691,8 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
       </> : <>
         {openDrawnPose && <button type="button" className="ws-btn" disabled={!!rescueWhy} title={rescueWhy ?? undefined} onClick={openDrawnPose}>자세</button>}
         {plan.bar}
+        {mapped && plan.planned && shownView?.draftHash && <button type="button" className="ws-btn" disabled={!!rescueWhy} title={rescueWhy ?? undefined}
+          onClick={() => setCutLayers(motionStage)}>부위 바꾸기</button>}
         {redrawCuts.length > 0 && <button type="button" className="ws-btn" disabled={!!(rescueWhy ?? runChoice.why)}
           title={rescueWhy ?? runChoice.why ?? undefined} onClick={() => setAsk({ frameIds: redrawCuts, overwrite: false })}>
           다시 그리기 · {redrawCuts.length}컷</button>}
@@ -1861,8 +1888,8 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
       onBack={onLibrary}
       onStage={null}
       workspace
-      start={startFrame || checkedCuts ? {
-        frameId: startFrame, checkedCuts, issueCell: todoFocus?.kind === 'check' ? todoFocus.cell : undefined
+      start={startFrame || checkedCuts || mapped && slots.poseView === 'pose' ? {
+        frameId: startFrame, checkedCuts, partId: mapped && slots.poseView === 'pose' ? pickedPart.current : undefined, issueCell: todoFocus?.kind === 'check' ? todoFocus.cell : undefined
       } : undefined}
       character={{ ...slots, onRecutGuides: mapped ? undefined : onRecut, onLost, planOrder: plan.planned ? plan.order : undefined }}
       onOpenStage={legacyRig ? onOld : openStage}

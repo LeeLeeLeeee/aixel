@@ -1,0 +1,25 @@
+.pp-name {
+  position: absolute; z-index: 6; padding: 2px 8px; border-radius: 4px;
+  background: #000d; color: #fff; font-size: 12px; font-weight: 700; white-space: nowrap; pointer-events: none;
+}
+.pp-card {
+  position: absolute; z-index: 7; display: grid; gap: 6px; width: max-content; max-width: 236px; padding: 8px;
+  border: 1px solid #404040; border-radius: 8px; background: #171717f2; font-size: 12px; line-height: 1.5;
+}
+.pp-card > header { display: flex; align-items: center; gap: 6px; }
+.pp-card > header strong { flex: 1; font-size: 13px; text-align: center; white-space: nowrap; }
+.pp-card > header span { color: #a3a3a3; white-space: nowrap; }
+.pp-card .ws-btn { height: 30px; padding: 0 10px; font-size: 12px; }
+.pp-card p { margin: 0; word-break: keep-all; }
+.pp-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.pp-actions:empty { display: none; }
+.pp-issue { display: grid; gap: 6px; padding-top: 6px; border-top: 1px solid #404040; }
+.pp-issue:first-child { padding-top: 0; border-top: 0; }
+.pp-unseen { position: absolute; z-index: 8; top: 8px; left: 8px; }
+.pp-unseen > summary { height: 30px; padding: 0 10px; font-size: 12px; cursor: pointer; }
+summary.ws-btn { display: inline-flex; align-items: center; }
+.pp-unseen > div {
+  position: absolute; top: calc(100% + 4px); left: 0; display: grid; gap: 4px; width: max-content; padding: 6px;
+  border: 1px solid #404040; border-radius: 8px; background: #171717;
+}
+.pp-unseen > div > .ws-btn { height: 30px; font-size: 12px; text-align: left; }

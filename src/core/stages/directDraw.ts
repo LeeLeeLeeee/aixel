@@ -4,7 +4,7 @@
  * folder). The app reads the pictures, never the code: it measures each cut, and sends what is off back once.
  */
 import { execFile } from 'node:child_process'
-import { lstat, readFile, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
@@ -19,9 +19,12 @@ import { resize } from '../methods/paint/runPixels'
 import { opaqueBox } from '../../shared/mannequinHandles'
 import { blankImage, decodePng, encodePng, paste, pixelAt, setPixel, type Rgba } from '../png'
 import { fill, lookCommand } from './drawCode'
+import type { LimbMaterialReference } from './limbMaterials'
 import { findMotions, sameSource, type MotionSettings } from './motions'
 import { celKey, PLAN_RESULT_TEXT, type PlanCheckFile } from './plannedMotion'
-import type { CutArea, Edges, HiddenFar } from './poseSheet'
+import type { PartReference } from './directPartReferences'
+import type { WeaponGuide } from './directWeapon'
+import type { CutArea, Edges, HiddenFar, LimbDepthPair } from './poseSheet'
 import { walkName } from './walkChecks'
 
 /** Room beside the model's box, as a share of the 기준 그림's size. */
@@ -41,6 +44,10 @@ export interface DirectJob {
   design?: Uint8Array
   /** null: the AI picks the colours itself. */
   palette: string[] | null
+  limbReferences?: LimbMaterialReference[]
+  parts?: PartReference[]
+  weaponReference?: Rgba
+  headReference?: Rgba
   /** The head's box in the 기준 그림, or null for a body with no measured head. */
   head: Edges | null
   /** How many times the game's size the pose pictures are. */
@@ -49,7 +56,25 @@ export interface DirectJob {
   /** A motion that hardly moves: every cut is `picture` (null: the first cut drawn) but for the cells that breathe. */
   still?: { picture: Rgba | null }
   /** `number`: the cut's place among the ones sent, which names its files. */
-  cuts: { cutId: string; number: number; area: CutArea; pose?: Rgba; hidden?: HiddenFar }[]
+  cuts: { cutId: string; number: number; area: CutArea; pose?: Rgba; hidden?: HiddenFar; headGuide?: HeadGuide; weapon?: WeaponGuide; depthPairs?: LimbDepthPair[] }[]
+}
+
+interface HeadGuide { image: Rgba; angle: number; residual: number }
+
+export function rotatedHead(base: Rgba, box: Edges, tilt: number, mask?: Rgba): HeadGuide {
+  const angle = Math.round(tilt / (Math.PI / 2)) * 90
+  const quarter = ((angle / 90) % 4 + 4) % 4
+  const { left, top, right, bottom } = box
+  const w = right - left, h = bottom - top
+  const image = quarter % 2 ? blankImage(h, w) : blankImage(w, h)
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const from = ((top + y) * base.width + left + x) * 4
+    if (mask && !mask.data[from + 3]) continue
+    const dx = [x, h - 1 - y, w - 1 - x, y][quarter]
+    const dy = [y, x, h - 1 - y, w - 1 - x][quarter]
+    image.data.set(base.data.subarray(from, from + 4), (dy * image.width + dx) * 4)
+  }
+  return { image, angle, residual: Math.round(tilt * 180 / Math.PI - angle) }
 }
 
 /** The first row of the feet, which no cut of a still motion moves. */
@@ -68,10 +93,32 @@ export async function writeDirectJob(folder: string, job: DirectJob): Promise<{ 
   await writeJsonAtomic(join(folder, 'job.json'), {
     width: base.width, height: base.height, palette: palette && palette.map(hex), head: job.head && edges(job.head), poseZoom: job.poseZoom, repeat: job.repeat,
     ...(job.still && { still: { picture: !!job.still.picture, feet: feetRow(base), most: STILL_CHANGED } }),
-    cuts: job.cuts.map(({ number, area }) => ({ number, limit: edges(area.limit), headTop: area.headTop }))
+    cuts: job.cuts.map(({ number, area, weapon }) => ({ number, ...(weapon && { weapon: { grip: weapon.grip, tip: weapon.tip, length: weapon.length, thickness: weapon.thickness } }), limit: edges(area.limit), headTop: area.headTop, ...(area.turnedHead && { turnedHead: area.turnedHead }) }))
   })
   if (palette) await writeJsonAtomic(join(folder, 'palette.json'), palette.map(hex))
   for (const { number, pose } of job.cuts) if (pose) await writeFile(join(folder, `pose-${number}.png`), encodePng(pose))
+  for (const { number, headGuide } of job.cuts) {
+    if (!headGuide) continue
+    const { image } = headGuide
+    await writeFile(join(folder, `head-${number}.png`), encodePng(onGrey(resize(image, image.width * 12, image.height * 12, true))))
+    await writeFile(join(folder, `head-${number}.txt`), asLetters(image, { left: 0, top: 0, right: image.width - 1, bottom: image.height - 1 }))
+  }
+  if (job.parts?.length) {
+    const dir = join(folder, 'part-reference')
+    await mkdir(dir, { recursive: true })
+    const samples = []
+    for (const { id, label, image, skin } of job.parts) {
+      const weapon = image === job.weaponReference
+      const file = weapon ? '../weapon-reference.png' : image.data.some((alpha, i) => i % 4 === 3 && alpha) ? `${id}.png` : null
+      if (file && !weapon) await writeFile(join(dir, file), encodePng(image))
+      samples.push({ id, label, file, ...(skin.length && { skin }) })
+    }
+    await writeJsonAtomic(join(dir, 'parts.json'), {
+      samples, cuts: job.cuts.map(({ number, depthPairs }) => ({ number, depthPairs }))
+    })
+  }
+  if (job.weaponReference) await writeFile(join(folder, 'weapon-reference.png'), encodePng(job.weaponReference))
+  if (job.headReference) await writeFile(join(folder, 'head-reference.png'), encodePng(job.headReference))
   if (job.still?.picture) await writeFile(join(folder, 'still.png'), encodePng(job.still.picture))
   if (!design) return writeBase(folder, base)
   await writeFile(join(folder, 'design.png'), design)
@@ -190,10 +237,14 @@ export async function directRequest(tools: { resourceRoot: string; pythonPath: s
   const command = lookCommand(tools, folder, 'direct_look', tools.worker)
   const range = ({ left, right, top, bottom }: Edges): string => `x ${left}~${right}, y ${top}~${bottom}`
   const { base, head } = job
+  const guided = job.cuts.flatMap(({ number, headGuide }) => headGuide
+    ? [fill(words['도는 머리 컷'], { cut: String(number), angle: String(headGuide.angle), residual: String(headGuide.residual) })] : [])
   const values = {
+    headCuts: guided.length ? `${guided.join('\n')}\n` : '',
     ...told, ...hiddenWords(job.cuts, words), count: String(job.cuts.length), width: String(base.width), height: String(base.height), zoom: String(zoom), poseZoom: String(job.poseZoom),
     left: String(box.left), right: String(box.right), top: String(box.top), bottom: String(box.bottom),
-    given: given.filter(Boolean).map((line) => `${line}\n`).join(''),
+    headRule: job.headReference ? ` ${words['서 있는 머리']}` : '',
+    given: [...given, job.parts?.length ? words['부위 견본'] : '', job.weaponReference ? words['무기 견본'] : ''].filter(Boolean).map((line) => `${line}\n`).join(''),
     look: command.map((word) => `"${word}"`).join(' '), files: job.cuts.map(({ number }) => `out/cut-${number}.png`).join(', '),
     head: head ? `${fill(words['머리'], { headWidth: String(head.right - head.left), headHeight: String(head.bottom - head.top) })} ` : '',
     areas: job.cuts.map(({ number, area: { aim, limit } }) => `${number}컷: 목표 ${range(aim)} · 한계 ${range(limit)}`).join('\n')
@@ -212,7 +263,7 @@ export async function directRequest(tools: { resourceRoot: string; pythonPath: s
 
 const headSizes = z.array(z.object({ scale: z.number(), tilt: z.number(), match: z.number(), top: z.number() }).nullable())
 
-export interface DirectCut { cutId: string; number: number; png: Buffer | null; box: Edges | null; used: number; wrong: string[]; notes: string[] }
+export interface DirectCut { cutId: string; number: number; png: Buffer | null; box: Edges | null; used: number; wrong: string[]; notes: string[]; failures?: string[] }
 
 /** Reads and measures the cuts the AI left. `wrong`: what it is asked to mend, `notes`: what only a person can judge. */
 export async function measureDirect(folder: string, job: DirectJob, python: { path: string; root: string }): Promise<DirectCut[]> {
@@ -249,11 +300,15 @@ export async function measureDirect(folder: string, job: DirectJob, python: { pa
   if (!job.head || !drawn.length) return cuts
   const child = promisify(execFile)(python.path, ['-B', join(python.root, 'python/head_size.py')], { maxBuffer: 1 << 24 })
   const { left, top, right, bottom } = job.head
-  const input = JSON.stringify({ base: encodePng(job.base).toString('base64'), head: [left, top, right, bottom], cuts: drawn.map(({ png }) => png!.toString('base64')) })
+  const areas = drawn.map(({ cutId }) => job.cuts.find((cut) => cut.cutId === cutId)!.area)
+  const input = JSON.stringify({
+    base: encodePng(job.base).toString('base64'), head: [left, top, right, bottom],
+    cuts: drawn.map(({ png }) => png!.toString('base64')), turnedHeads: areas.map(({ turnedHead }) => turnedHead)
+  })
   const [{ stdout }] = await Promise.all([child, pipeline([input], child.child.stdin!)])
   headSizes.parse(JSON.parse(stdout)).forEach((head, i) => {
     const cut = drawn[i]
-    const { headTop } = job.cuts.find(({ cutId }) => cutId === cut.cutId)!.area
+    const { headTop } = areas[i]
     if (!head || head.match < HEAD_MATCH) {
       cut.notes.push('머리가 가려져 크기를 재지 못함 · 기준 그림과 견주어 봐 주세요')
       return
@@ -314,9 +369,9 @@ export async function placeDirect(asset: AssetHandle, base: PixelDocument, cuts:
   if (!layer || layer.kind !== 'pixel') throw new Error('그림을 넣을 보이는 픽셀 레이어가 없습니다.')
   const checks: PlanCheckFile = {}
   const drawn: string[] = []
-  for (const { cutId, png, box, wrong, notes } of cuts) {
+  for (const { cutId, png, box, wrong, notes, failures = [] } of cuts) {
     const note = (text: string): PlanCheck => ({ cutId, level: 'note', text })
-    const items = [...wrong, ...notes].map(note)
+    const items = [...[...wrong, ...notes].map(note), ...failures.map((text): PlanCheck => ({ cutId, level: 'block', text }))]
     if (!png || !box) {
       const kept = celKey(document, cutId)
       checks[cutId] = { image: kept, items: [kept ? note(PLAN_RESULT_TEXT.kept) : { cutId, level: 'block', text: PLAN_RESULT_TEXT.missing }, ...items] }

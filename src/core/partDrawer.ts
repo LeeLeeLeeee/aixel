@@ -142,10 +142,12 @@ export interface PartPlace {
   cuts: readonly { frameId: string; picture: number }[]
   /** Colours the picture does not have: added to its palette, or changed to its nearest ones. */
   colors: 'add' | 'match'
+  /** The layer whose place it takes. */
+  replaces?: string
 }
 
 /** Copies the part in front of everything as plain layers, in one group when there are several. */
-export async function insertPart(doc: PixelDocument, ctx: MethodContext, part: Part, { x, y, cuts, colors }: PartPlace): Promise<{ changes: EditChange[]; layerId: string }> {
+export async function insertPart(doc: PixelDocument, ctx: MethodContext, part: Part, { x, y, cuts, colors, replaces }: PartPlace): Promise<{ changes: EditChange[]; layerId: string }> {
   if (!cuts.length) throw new EditRefusedError('넣을 컷을 먼저 고르세요')
   const taken = cuts.map(({ frameId, picture: at }) => {
     const cut = doc.frames.findIndex(({ id }) => id === frameId)
@@ -175,9 +177,14 @@ export async function insertPart(doc: PixelDocument, ctx: MethodContext, part: P
     }))).flat()),
     ...(offset && { orderOffset: offset }), ...(group && { groupId: group.id })
   })))
+  const old = doc.layers.find(({ id }) => id === replaces)
+  if (replaces && !old) throw new Error('바꿔 끼울 레이어가 없습니다')
+  if (old?.locked) throw new EditRefusedError(`「${old.name}」 레이어가 잠겨 있음`)
+  const layers = !old ? [...doc.layers, ...added] : doc.layers.flatMap((layer): Layer[] => layer !== old ? [layer]
+    : added.map(({ orderOffset: _top, ...item }) => ({ ...item, ...(old.orderOffset && { orderOffset: old.orderOffset }), ...(old.limb && { limb: old.limb }) }) as Layer))
   return {
     changes: [
-      ...layerListChanges(doc, [...doc.layers, ...added], [...doc.groups ?? [], ...(group ? [group] : [])]),
+      ...layerListChanges(doc, layers, [...doc.groups ?? [], ...(group ? [group] : [])]),
       ...(palette.length > doc.palette.length ? [{ type: 'value' as const, path: ['palette'], before: [...doc.palette], after: palette }] : [])
     ],
     layerId: added[added.length - 1].id

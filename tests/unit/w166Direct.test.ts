@@ -79,6 +79,13 @@ describe('W166 게임 격자에 바로 그리는 동작', () => {
     expect(cli.prompt).not.toMatch(/\{\{|undefined|NaN/)
     expect(cli.prompt).toContain(cli.command!.map((word) => `"${word}"`).join(' '))
     expect(cli.prompt).toContain('옷차림 목록')
+    expect(cli.prompt).toContain('생김새와 색은 견본을 따르고, 자세는 모형을 따라 격자에 새로 그리세요')
+    expect(cli.prompt).toContain('키가 40칸 이상이면 최종 격자에서 폭이 3칸 이하인 부위만 1칸 굵게 그립니다.')
+    expect(cli.prompt).toContain('키가 40칸 미만이면 줄인 폭을 가장 가까운 정수 칸으로 반올림합니다.')
+    expect(cli.prompt).toContain('팔은 다리보다 굵지 않게 그립니다.')
+    expect(cli.prompt).toContain('허벅지 4칸, 무릎 아래 3~4칸')
+    expect(cli.prompt).not.toContain('옮기거나 돌려 쓰세요')
+    expect(cli.prompt).toContain('out/layers/N-순서-부위.png')
     expect(cli.prompt).not.toContain('still.png')
     expect(cli.prompt).toContain('1, 2, 3컷은 모두 화면 오른쪽 발이 바닥을 딛고')
     expect(job).toMatchObject({ width: 64, height: 64 })
@@ -116,7 +123,7 @@ describe('W166 게임 격자에 바로 그리는 동작', () => {
     const { cli, folder } = await run('걷기-e', { kind: 'stage' })
     expect(cli.prompt).not.toContain('가려진 컷')
     expect(cli.prompt).toContain('뺄 수 있습니다. 목록에 없는')
-    expect(cli.prompt).toContain('갈리게 합니다. 디딘 발의')
+    expect(cli.prompt).toContain('안쪽 선과 그림자는 남기세요. 디딘 발의')
 
     const edges = { left: 0, right: 63, top: 0, bottom: 63 }
     const hidden = [{ arms: true, legs: false }, { arms: true, legs: true }, { arms: false, legs: true }, { arms: true, legs: true }]
@@ -127,7 +134,7 @@ describe('W166 게임 격자에 바로 그리는 동작', () => {
     expect(prompt).not.toMatch(/\{\{|undefined|NaN/)
     expect(prompt).toContain('4 몸을 접는다\n먼 쪽이 가려진 컷: 2, 4컷 팔과 다리 / 3컷 다리. ')
     expect(prompt).toContain('몸에 가려진 것만 뺄 수 있습니다. 다만 [컷]의 「먼 쪽이 가려진 컷」에 적힌 컷에서는')
-    expect(prompt).toContain('앞뒤가 갈리게 합니다. 「먼 쪽이 가려진 컷」에 적힌 컷에서만')
+    expect(prompt).toContain('안쪽 선과 그림자는 남기세요. 「먼 쪽이 가려진 컷」에 적힌 컷에서만')
     expect(prompt).toContain('여기에 없는 컷은 두 다리와 두 발을 모두 보이게 그립니다.')
   }, 60_000)
 
@@ -216,6 +223,33 @@ describe('W166 게임 격자에 바로 그리는 동작', () => {
     expect((await take()).skipped).toEqual({ changed: [], empty: [5] })
     const after = await cels()
     expect(ids.filter((id) => before[id].image.hash !== after[id].image.hash)).toEqual([ids[2]])
+  }, 60_000)
+
+  it('보기 명령은 레이어를 숫자 순서로 합쳐 비교하고, 레이어가 달라도 컷을 받는다', async () => {
+    const at = { root: lib.root, assetId }
+    const name = '레이어 걷기'
+    const made = await poseSession(at, { type: 'create', name, request: '', template: 'humanoid-walk' }, options)
+    await poseSession(at, { type: 'draw', id: made.view!.id, hash: made.view!.hash }, options)
+    const { cli, folder, job, take } = await run(name, { kind: 'stage' })
+    await paint(folder, job)
+    await writeFile(join(folder, 'draw.py'), 'pass\n')
+    const layers = join(folder, 'out', 'layers')
+    await mkdir(layers)
+    const base = await readFile(join(folder, 'base.png'))
+    const image = decodePng(base)
+    const pixel = image.data.findIndex((value, index) => index % 4 === 3 && value === 255) >> 2
+    const x = pixel % image.width
+    const y = Math.floor(pixel / image.width)
+    setPixel(image, x, y, job.palette.find((color) => color !== pixelAt(image, x, y))!)
+    await writeFile(join(layers, '1-2-body.png'), encodePng(image))
+    await writeFile(join(layers, '1-10-fixed.png'), base)
+    await writeFile(join(layers, '2-1-body.png'), encodePng(image))
+    const [command, ...args] = cli.command!
+    const { stdout } = await promisify(execFile)(command, args)
+    expect(stdout).toContain('레이어 합성 일치: 2장')
+    expect(stdout).toContain('레이어 합성 다름: 1칸')
+    expect(stdout).toContain('레이어 없음')
+    expect((await take()).skipped).toEqual({ changed: [], empty: [] })
   }, 60_000)
 
   it('대기는 기준 그림에서 시작해 숨 쉬는 곳만 고치라고 하고, 바뀐 칸이 어디인지 잰다', async () => {

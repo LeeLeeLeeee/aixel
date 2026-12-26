@@ -1640,18 +1640,10 @@
 
 .ed-point-joint { background: #7dd3fc; }
 .ed-point-problem { background: #facc15; }
-.ed-body-rail { display: flex; flex-direction: column; gap: 6px; padding: 6px 10px; }
-.ed-body-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .ed-body-checks { display: flex; flex-wrap: wrap; gap: 6px; }
 .ed-body-checks summary { cursor: pointer; }
 .ed-body-actions { max-height: 68vh; width: min(560px, 75vw); overflow: auto; text-align: start; }
 
-.ed-body-rail { height: 100%; overflow: auto; }
-.ed-body-row {
-  min-height: 36px; display: flex; align-items: center; gap: 6px; padding: 3px 8px;
-  overflow-x: auto; white-space: nowrap;
-}
-.ed-body-row > * { flex: none; }
 .ed-body-guide { position: relative; }
 .ed-body-guide .ws-pop {
   top: calc(100% + 4px); bottom: auto; max-height: 50vh; overflow: auto; padding: 8px;
@@ -1724,3 +1716,11 @@
 .ed-parts-row .ws-btn { flex: 1; }
 .ed-parts-colors { display: flex; flex-direction: column; gap: 5px; }
 .ed-parts-colors i { display: inline-block; width: 12px; height: 12px; margin-left: 2px; vertical-align: -2px; border: 1px solid #555; }
+
+.ed-joint-list { position: relative; }
+.ed-joint-list > summary { cursor: pointer; }
+.ed-joint-list > div {
+  position: absolute; z-index: 8; top: calc(100% + 4px); left: 0; display: grid; grid-template-columns: repeat(3, max-content); gap: 4px; padding: 6px;
+  border: 1px solid #404040; border-radius: 8px; background: #171717;
+}
+.ed-joint-check { grid-column: 1 / -1; }

@@ -95,7 +95,7 @@ test('W81A: 작업 화면 틀 · 칸 크기 · 검사 · 복귀', async () => {
       expect((await box('.ws-tools')).width).toBe(48)
       expect((await box('.ws-palette')).width).toBe(112)
       expect((await box('.ws-rows-name')).width).toBe(264)
-      expect((await box('.ws-row')).height).toBe(46)
+      expect((await box('.ws-row')).height).toBe(34)
       // 주황은 다음 행동 하나.
       await expect(page.locator('.ws-next')).toHaveCount(1)
       await expect(page.locator('.ws-state')).not.toBeEmpty()

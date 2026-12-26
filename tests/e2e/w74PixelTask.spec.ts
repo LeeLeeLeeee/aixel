@@ -24,6 +24,7 @@ import { toTaskScreen } from './stageScreen'
 import { pauseIpc, prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { BLUE, button, cellOf, compareOn, DESIGN_PICTURES, launchTaskApp, openPage, pictureTools, pixelReady, pythonPath, RED, shot, spirit, spiritImage, touchSplit, touchWorkspace, workDir } from './w74Tasks'
 import { requirePrereqs } from './prereqs'
+import { openRedo } from './w82Tabs'
 
 requirePrereqs('python')
 
@@ -316,6 +317,7 @@ test('P02b 몸을 옮긴 작업본: 디자인은 스크립트 자리에, 다시 
       await shot(page, 'p02b-moved')
 
       // 처음부터 다시: the result is compared with the edited draft until the design is picked.
+      await openRedo(page)
       await page.getByRole('tab', { name: '처음부터 다시' }).click()
       await page.getByRole('button', { name: /^(\S+(와 agy)?에 다시 요청|\S+ 다시 계산)$/ }).click()
       await expect(button(page, '받기')).toBeEnabled({ timeout: 60_000 })
@@ -1471,6 +1473,7 @@ test('fix9 손질 작업본 없이 픽셀 실행 결과가 기다리면 직접 �
       await toTaskScreen(page, '픽셀 손질')
       expect(await new StageStore<PixelDocument>(asset, TOUCH).hasDraft()).toBe(false)
       await button(page, '픽셀 다시 계산').click()
+      await openRedo(page)
       await page.getByRole('tab', { name: '처음부터 다시' }).click()
       await page.getByRole('button', { name: /^(\S+(와 agy)?에 다시 요청|\S+ 다시 계산)$/ }).click()
       await expect(button(page, '받기')).toBeEnabled({ timeout: 60_000 })

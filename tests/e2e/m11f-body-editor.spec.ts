@@ -42,7 +42,7 @@ test('L13 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
     await createLibrary(root, 'M11f 시험')
     const lib = await openLibrary(root)
     const original = (await listBodyPlans(lib)).items.find(({ label, builtIn }) => builtIn && label === '네발짐승')
-    expect(original).toMatchObject({ version: 1 })
+    expect(original).toMatchObject({ version: 2 })
     await import('../../src/core/fsx').then(({ writeJsonAtomic }) => writeJsonAtomic(join(root, 'profiles', 'q.json'), {
       schemaVersion: 1, gameId: 'q', version: 1, view: 'top', camera: 'quarter', referenceHeight: 48, tileSize: null,
       palette: null, style: null, characters: [], items: []
@@ -92,7 +92,7 @@ FAKE_PLAN='${JSON.stringify({ message: JSON.stringify(result) })}' exec node "${
       // 새 몸 틀 from the app's 네발.
       await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
       const card = page.locator('.mannequin-card')
-      await card.getByLabel('새 몸 틀의 시작').selectOption({ label: '네발짐승 1판' })
+      await card.getByLabel('새 몸 틀의 시작').selectOption({ label: '네발짐승 2판' })
       await card.getByRole('button', { name: '복사해 새 몸 틀 만들기', exact: true }).click()
       await expect(page.locator('h1:visible')).toHaveText('몸 틀 · 편집기')
       await page.locator('#bp-label').fill('용')
@@ -302,7 +302,7 @@ FAKE_PLAN='${JSON.stringify({ message: JSON.stringify(result) })}' exec node "${
       const found = mannequinLayer(draft.document)!
       await model.saveEdit({ author: 'human', reason: '자세', baseHash: documentHash(draft.document), changes: [{ type: 'value', path: ['layers', found.index, 'mannequin'], before: found.layer.mannequin as never, after: fit as never }] })
       const dragon = await openBodyPlan(lib, planId)
-      expect(dragon.from).toEqual({ id: original!.id, version: 1 })
+      expect(dragon.from).toEqual({ id: original!.id, version: 2 })
       expect(dragon.draft.parts).toContainEqual(expect.objectContaining({ id: 'wing_l_web', label: '날개 막', pair: true }))
 
       await page.reload()

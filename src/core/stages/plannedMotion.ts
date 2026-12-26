@@ -28,7 +28,8 @@ import { drawnSupport, type FootRecord, turnedWalk, walkMask, walkName, walkNote
 import { heldArmOf } from './heldArm'
 import { REWALK_REASON } from './motionPolishState'
 import { latestReference, motionContext, motionReferenceImage, producerPath, readMotion, settingsPath, type MotionSettings } from './motions'
-import { poseFrames, poseHeights } from './poseSheet'
+import physics from '../../../resources/rules/motionPhysics.json'
+import { drawPoses, poseFrames, poseHeights } from './poseSheet'
 import { rigLayer } from './rigStages'
 import { graphLock, readPinned } from './state'
 
@@ -331,6 +332,42 @@ export function poseHeightNote(image: Rgba, cutId: string, expected: number): Pl
   return { cutId, level: 'note', text: `몸 높이 ${height}칸(모형 자세 ${expected}칸)` }
 }
 
+/**
+ * W233: a drawn cut whose body is not where its pose has it, so it jumps when played. A cape or a weapon moves the middle
+ * of every cut alike, so what most cuts share is taken off first. `sheet`: the poses as they were sent, a cell a dot.
+ */
+export function drawnPlaceNotes(cuts: { cutId: string; image: Rgba | null; air: boolean }[], sheet: Rgba[], cells: number): PlanCheck[] {
+  const spot = ({ width, data }: Rgba): { x: number; y: number; bottom: number } | null => {
+    let [count, x, y, bottom] = [0, 0, 0, 0]
+    for (let i = 0; i < data.length / 4; i++) if (data[i * 4 + 3]) {
+      count++
+      x += i % width
+      bottom = Math.floor(i / width)
+      y += bottom
+    }
+    return count ? { x: x / count, y: y / count, bottom } : null
+  }
+  const gaps = cuts.flatMap(({ cutId, image, air }, i) => {
+    const [drawn, posed] = [image && spot(image), sheet[i] && spot(sheet[i])]
+    return drawn && posed ? [{ cutId, air, x: drawn.x - posed.x, y: drawn.y - posed.y, feet: drawn.bottom - posed.bottom }] : []
+  })
+  if (gaps.length < 3) return []
+  const usual = (of: (gap: typeof gaps[number]) => number): number => {
+    const all = gaps.map(of).sort((a, b) => a - b)
+    return (all[(all.length - 1) >> 1] + all[all.length >> 1]) / 2
+  }
+  const [x0, y0] = [usual(({ x }) => x), usual(({ y }) => y)]
+  return gaps.flatMap(({ cutId, air, x, y, feet }) => {
+    const [dx, dy] = [x - x0, y - y0]
+    const ways = [Math.abs(dx) > physics.drawnMiddle.value * cells && `${dx > 0 ? '오른쪽' : '왼쪽'}으로 ${Math.round(Math.abs(dx))}칸`,
+      Math.abs(dy) > physics.drawnMiddle.value * cells && `${dy > 0 ? '아래' : '위'}로 ${Math.round(Math.abs(dy))}칸`].filter(Boolean)
+    return [
+      ...(ways.length ? [`몸이 자세보다 ${ways.join(', ')} 벗어남`] : []),
+      ...(air && Math.abs(feet) > physics.drawnFeet.value * cells ? [`발이 자세보다 ${Math.abs(feet)}칸 ${feet > 0 ? '낮음' : '높음'}`] : [])
+    ].map((text): PlanCheck => ({ cutId, level: 'note', text }))
+  })
+}
+
 export const cutPictureChecks = (image: Rgba, cut: AiPlanCut, palette: readonly string[], base: Rgba, ground: PlanGround | null, rules: Pick<PlanRules, 'heightTolerance' | 'footTolerance'>, footY?: number, compareBaseHeight = true): PlanCheck[] =>
   [...cutPictureBlocks(image, cut, palette), ...cutPictureNotes(image, cut, base, ground, rules, footY, compareBaseHeight)]
 
@@ -389,9 +426,11 @@ export async function planChecks(asset: AssetHandle, stage: StageStore<PixelDocu
   const basis = walking && plan.cuts.some(cut => cut.supportFoot && saved[cut.cutId]?.footY !== undefined)
     ? await walkBasis(asset, draft.origin?.inputs[0] ?? settings.source, settings.dir, plan.pose).catch(() => null) : null
   const pose = plan.pose
-  const heights = pose && await poseFrames(asset, pose).then(({ doc, frames }) =>
-    new Map(poseHeights(pose, frames, draft.document).map((height, i) => [doc.cuts[i].id, height]))
-  ).catch(() => null)
+  const posed = pose && await poseFrames(asset, pose).then(async ({ doc, frames }) => ({
+    heights: new Map(poseHeights(pose, frames, draft.document).map((height, i) => [doc.cuts[i].id, height])),
+    sheet: new Map((await drawPoses(pose, frames, draft.document, 1)).map((image, i) => [doc.cuts[i].id, image]))
+  })).catch(() => null)
+  const heights = posed?.heights
   const frames = []
   const out: PlanCheck[] = []
   const drawn = await Promise.all(plan.cuts.map(async (cut) => {
@@ -426,6 +465,11 @@ export async function planChecks(asset: AssetHandle, stage: StageStore<PixelDocu
       if (item.level === 'note' && item.text === replaced) continue
       if (!out.some(other => other.cutId === item.cutId && other.text === item.text)) out.push(item)
     }
+  }
+  if (posed) {
+    const seen = drawn.filter(({ cut }) => posed.sheet.has(cut.cutId))
+    out.push(...drawnPlaceNotes(seen.map(({ cut, image }) => ({ cutId: cut.cutId, image: stale.includes(cut.cutId) ? null : image, air: !cut.grounded })),
+      seen.map(({ cut }) => posed.sheet.get(cut.cutId)!), pose!.fit.scale))
   }
   out.push(...walkNotes(frames, settings.request.loop))
   return out

@@ -4,11 +4,11 @@
  * it came from (`MotionDoc.from`), so the same values make the same keys again and a hand-edited key is noticed.
  * 사람형 and 네발 have walking, running, 대기 and 공격 (W55b; the other bodies come after M11c). Pure.
  */
-import { bodyPlan, bodyPlanFor, sameBody } from './bodyPlan'
+import { bodyPlan, bodyPlanFor, sameBody, type BodyPlanRef } from './bodyPlan'
 import { motionMatch } from './motionMatch'
 import { knownPartLabel } from './partNames'
 import { clampPoseValue, otherSidePart, poseKeys, type MannequinFit, type MannequinPose, type MannequinTemplateId } from './mannequin'
-import { onFloor, runPoses, standPoses, stepPoses, walkPoses, type GaitPlan } from './gaits'
+import { onFloor, relaxedStance, roundBack, runPoses, standPoses, stepPoses, walkPoses, type GaitPlan } from './gaits'
 import { flipPose, motionLength, type MotionCut, type MotionDoc, type MotionKey } from './mannequinMotion'
 
 /** One value a person slides. `choices` (컷 수) takes only those numbers. */
@@ -41,6 +41,8 @@ export interface MotionTemplate {
   loop: boolean
   /** W55b: the arm holding something stays as drawn (걷기, 뛰기, 대기); an attack swings it. */
   holdArm: boolean
+  /** Shoulder raise, elbow bend and wrist bend per cut when carrying an item, in degrees. */
+  carryArm?: readonly (readonly [raise: number, elbow: number, wrist: number])[]
   values: readonly TemplateValue[]
 }
 
@@ -70,22 +72,34 @@ const PLAN_VERSION = 1
 export const TEMPLATE_VERSION = 2
 /** W134: 사람형 공격 steps into the blow. A v2 attack keeps its own template (`OLD_TEMPLATES`), so it still follows its values. */
 const ATTACK_VERSION = 3
+/** W233: 네발 뛰기 leaves the floor twice a cycle. A v2 run keeps its own template too. */
+const BEAST_RUN_VERSION = 3
+const STEP_VERSION = 3
 
 const ref = (plan: MannequinTemplateId) => ({ template: plan, templateVersion: PLAN_VERSION })
 const cut = (id: string, label: string, ms: number): MotionCut => ({ id, label, ms })
 
 const OLD_ATTACK_CUTS = [cut('c1', '준비', 120), cut('c2', '들어 올림', 140), cut('c3', '내려 벰', 80), cut('c4', '돌아옴', 180)]
-/** Each template's own cuts (labels and times at its default 빠르기); another 컷 수 gets even cuts. */
+// Keep both timing and pose spacing when remaking a saved template.
+const PREVIOUS_TIMING: Record<string, { version: number; ms: number[] }> = {
+  'humanoid-walk': { version: 3, ms: [120, 90, 120, 120, 90, 120] },
+  'humanoid-run': { version: 3, ms: [100, 80, 100, 100, 80, 100] },
+  'humanoid-idle': { version: 3, ms: [400, 400, 400, 400] },
+  'quadruped-walk': { version: 4, ms: [150, 150, 150, 150] },
+  'quadruped-run': { version: 4, ms: [100, 100, 100, 100] },
+  'quadruped-idle': { version: 2, ms: [400, 400, 400, 400] }
+}
+/** Each template's own cuts (labels and times at its default 빠르기). */
 const OWN_CUTS: Record<string, MotionCut[]> = {
-  'humanoid-walk': [cut('c1', '왼발 닿음', 120), cut('c2', '내려앉음', 90), cut('c3', '오른발 지나감', 120), cut('c4', '오른발 닿음', 120), cut('c5', '내려앉음', 90), cut('c6', '왼발 지나감', 120)],
-  'quadruped-walk': [cut('c1', '왼 뒷발 닿음', 150), cut('c2', '왼 앞발 닿음', 150), cut('c3', '오른 뒷발 닿음', 150), cut('c4', '오른 앞발 닿음', 150)],
-  'humanoid-run': [cut('c1', '왼발 닿음', 100), cut('c2', '밀어냄', 80), cut('c3', '공중', 100), cut('c4', '오른발 닿음', 100), cut('c5', '밀어냄', 80), cut('c6', '공중', 100)],
-  'quadruped-run': [cut('c1', '앞발 닿음', 100), cut('c2', '모아 뜸', 100), cut('c3', '뒷발 닿음', 100), cut('c4', '뻗어 뜸', 100)],
-  'humanoid-idle': [cut('c1', '숨 들이쉼', 400), cut('c2', '숨 내쉼', 400), cut('c3', '가장 낮음', 400), cut('c4', '다시 들이쉼', 400)],
+  'humanoid-walk': [cut('c1', '왼발 닿음', 100), cut('c2', '내려앉음', 150), cut('c3', '오른발 지나감', 80), cut('c4', '오른발 닿음', 100), cut('c5', '내려앉음', 150), cut('c6', '왼발 지나감', 80)],
+  'quadruped-walk': [cut('c1', '왼 뒷발 닿음', 180), cut('c2', '왼 앞발 닿음', 120), cut('c3', '오른 뒷발 닿음', 180), cut('c4', '오른 앞발 닿음', 120)],
+  'humanoid-run': [cut('c1', '왼발 닿음', 100), cut('c2', '밀어냄', 50), cut('c3', '공중', 130), cut('c4', '오른발 닿음', 100), cut('c5', '밀어냄', 50), cut('c6', '공중', 130)],
+  'quadruped-run': [cut('c1', '앞발 닿음', 70), cut('c2', '모아 뜸', 130), cut('c3', '뒷발 닿음', 70), cut('c4', '뻗어 뜸', 130)],
+  'humanoid-idle': [cut('c1', '숨 들이쉼', 500), cut('c2', '숨 내쉼', 340), cut('c3', '가장 낮음', 540), cut('c4', '다시 들이쉼', 220)],
   'humanoid-attack': [cut('c1', '준비', 100), cut('c2', '힘 모음', 170), cut('c3', '내디뎌 침', 70), cut('c4', '여운', 150), cut('c5', '돌아옴', 110)],
   'humanoid-hurt': [cut('c1', '맞음', 70), cut('c2', '젖혀짐', 130), cut('c3', '버팀', 140), cut('c4', '돌아옴', 120)],
   'humanoid-fall': [cut('c1', '휘청임', 100), cut('c2', '무릎 꺾임', 140), cut('c3', '넘어감', 110), cut('c4', '바닥에 떨어짐', 110), cut('c5', '눈 감고 누움', 540)],
-  'quadruped-idle': [cut('c1', '숨 들이쉼', 400), cut('c2', '숨 내쉼', 400), cut('c3', '가장 낮음', 400), cut('c4', '다시 들이쉼', 400)],
+  'quadruped-idle': [cut('c1', '숨 들이쉼', 500), cut('c2', '숨 내쉼', 340), cut('c3', '가장 낮음', 540), cut('c4', '다시 들이쉼', 220)],
   'quadruped-bite': [cut('c1', '웅크림', 140), cut('c2', '뻗음', 90), cut('c3', '묾', 90), cut('c4', '돌아옴', 160)]
 }
 
@@ -99,28 +113,31 @@ const STRIDE_HINT = '다리 길이에 대한 한 걸음의 길이입니다. 이�
  */
 const IDLE_CUTS = value('cuts', '컷 수', '컷', 1, 4, 1, 4, { choices: [1, 2, 4] })
 
+const PLANTED_FALL_VERSION = 3
+
 export const MOTION_TEMPLATES: readonly MotionTemplate[] = [
   {
-    id: 'humanoid-walk', version: TEMPLATE_VERSION, plan: 'humanoid', name: '걷기', label: '사람형 걷기', loop: true, holdArm: true,
+    id: 'humanoid-walk', version: 4, plan: 'humanoid', name: '걷기', label: '사람형 걷기', loop: true, holdArm: true,
     values: [
       value('stride', '보폭', '다리 길이', 0.3, 1.3, 0.01, 0.75, { hint: STRIDE_HINT }),
       value('speed', '빠르기', 'ms 한 바퀴', 300, 2000, 20, 660),
-      value('bob', '몸 오르내림', '칸', 0, 4, 1, 0, { hint: '0이면 새로 만든 탑뷰 걷기의 정면과 옆만 4칸 내려앉습니다' }),
-      value('swing', '팔 흔들기', '°', 0, 60, 0.5, 22.5),
+      value('bob', '몸 오르내림', '칸', 0, 4, 1, 1),
+      value('swing', '팔 흔들기', '°', 0, 60, 0.5, 30),
       value('cuts', '컷 수', '컷', 4, 8, 2, 6, { choices: [4, 6, 8] })
     ]
   },
   {
-    id: 'humanoid-run', version: TEMPLATE_VERSION, plan: 'humanoid', name: '뛰기', label: '사람형 뛰기', loop: true, holdArm: true,
+    id: 'humanoid-run', version: 4, plan: 'humanoid', name: '뛰기', label: '사람형 뛰기', loop: true, holdArm: true,
+    carryArm: [[-16, 66, -36], [-13, 72, -46], [-10, 80, -55], [-16, 66, -36], [-13, 72, -46], [-10, 80, -55]],
     values: [
       value('stride', '보폭', '다리 길이', 0.5, 1.8, 0.01, 1, { hint: STRIDE_HINT }),
       value('speed', '빠르기', 'ms 한 바퀴', 300, 1600, 20, 560),
       value('bounce', '튀는 높이', '몸 높이', 0, 0.3, 0.01, 0.08),
-      value('lean', '앞으로 숙임', '°', 0, 40, 1, 10)
+      value('lean', '앞으로 숙임', '°', 0, 40, 1, 23)
     ]
   },
   {
-    id: 'quadruped-walk', version: TEMPLATE_VERSION, plan: 'quadruped', name: '걷기', label: '네발 걷기', loop: true, holdArm: true,
+    id: 'quadruped-walk', version: 5, plan: 'quadruped', name: '걷기', label: '네발 걷기', loop: true, holdArm: true,
     values: [
       value('stride', '보폭', '다리 길이', 0.3, 1.3, 0.01, 0.73, { hint: STRIDE_HINT }),
       value('speed', '빠르기', 'ms 한 바퀴', 300, 2000, 20, 600),
@@ -129,7 +146,7 @@ export const MOTION_TEMPLATES: readonly MotionTemplate[] = [
     ]
   },
   {
-    id: 'quadruped-run', version: TEMPLATE_VERSION, plan: 'quadruped', name: '뛰기', label: '네발 뛰기', loop: true, holdArm: true,
+    id: 'quadruped-run', version: 6, plan: 'quadruped', name: '뛰기', label: '네발 뛰기', loop: true, holdArm: true,
     values: [
       value('stride', '보폭', '다리 길이', 0.5, 2, 0.01, 1.2, { hint: STRIDE_HINT }),
       value('speed', '빠르기', 'ms 한 바퀴', 240, 1600, 20, 400),
@@ -139,7 +156,7 @@ export const MOTION_TEMPLATES: readonly MotionTemplate[] = [
   },
   // W55b: the game plays a motion by its name (「대기」, 「공격」), so these keep the names it knows.
   {
-    id: 'humanoid-idle', version: TEMPLATE_VERSION, plan: 'humanoid', name: '대기', label: '사람형 대기', loop: true, holdArm: true,
+    id: 'humanoid-idle', version: 4, plan: 'humanoid', name: '대기', label: '사람형 대기', loop: true, holdArm: true,
     values: [
       value('speed', '빠르기', 'ms 한 바퀴', 800, 3000, 20, 1600),
       value('breath', '숨 크기', '°', 0, 10, 0.5, 4, { hint: '숨 쉴 때 몸통이 숙여지는 각도입니다' }),
@@ -148,19 +165,19 @@ export const MOTION_TEMPLATES: readonly MotionTemplate[] = [
     ]
   },
   {
-    id: 'humanoid-attack', version: ATTACK_VERSION, plan: 'humanoid', name: '공격', label: '사람형 공격', loop: false, holdArm: false,
+    id: 'humanoid-attack', version: 4, plan: 'humanoid', name: '공격', label: '사람형 공격', loop: false, holdArm: false,
     values: [
       value('speed', '빠르기', 'ms 한 번', 300, 1200, 20, 600),
-      value('raise', '들어 올림', '°', 90, 180, 1, 150, { hint: '힘을 모을 때 치는 팔의 위팔을 드는 각도입니다. 180°면 머리 위로 똑바로 듭니다' }),
-      value('step', '내디딤', '다리 길이', 0, 0.8, 0.01, 0.42, { hint: '칠 때 치는 팔 쪽 발을 앞으로 내딛는 거리입니다. 다리 길이에 대한 값입니다' }),
-      value('lean', '몸 숙임', '°', 0, 40, 1, 24, { hint: '칠 때 몸을 앞으로 숙이는 각도입니다. 힘을 모을 때는 그 절반만큼 뒤로 젖힙니다' }),
+      value('raise', '들어 올림', '°', 90, 180, 1, 165, { hint: '힘을 모을 때 치는 팔의 위팔을 드는 각도입니다. 180°면 머리 위로 똑바로 듭니다' }),
+      value('step', '내디딤', '다리 길이', 0, 0.8, 0.01, 0.62, { hint: '칠 때 치는 팔 쪽 발을 앞으로 내딛는 거리입니다. 다리 길이에 대한 값입니다' }),
+      value('lean', '몸 숙임', '°', 0, 40, 1, 30, { hint: '칠 때 몸을 앞으로 숙이는 각도입니다. 힘을 모을 때는 그 절반만큼 뒤로 젖힙니다' }),
       value('weapon', '무기 휘두름', '°', 0, 90, 1, 15, {
         hint: '힘을 모을 때 무기를 뒤로 젖히고 칠 때 앞으로 꺾는 각도입니다. 무기 부위가 없으면 쓰지 않습니다', missing: 0
       })
     ]
   },
   {
-    id: 'quadruped-idle', version: TEMPLATE_VERSION, plan: 'quadruped', name: '대기', label: '네발 대기', loop: true, holdArm: true,
+    id: 'quadruped-idle', version: 3, plan: 'quadruped', name: '대기', label: '네발 대기', loop: true, holdArm: true,
     values: [
       value('speed', '빠르기', 'ms 한 바퀴', 800, 3000, 20, 1600),
       value('breath', '숨 크기', '°', 0, 15, 0.5, 6, { hint: '숨 쉴 때 목이 숙여지는 각도입니다' }),
@@ -170,18 +187,18 @@ export const MOTION_TEMPLATES: readonly MotionTemplate[] = [
     ]
   },
   {
-    id: 'humanoid-hurt', version: TEMPLATE_VERSION, plan: 'humanoid', name: '맞기', label: '사람형 맞기', loop: false, holdArm: false,
+    id: 'humanoid-hurt', version: STEP_VERSION, plan: 'humanoid', name: '맞기', label: '사람형 맞기', loop: false, holdArm: false,
     values: [
       value('speed', '빠르기', 'ms 한 번', 200, 1000, 20, 460),
-      value('lean', '젖혀짐', '°', 0, 30, 1, 24, { hint: '맞고 몸이 뒤로 젖혀지는 각도입니다' })
+      value('lean', '젖혀짐', '°', 0, 30, 1, 30, { hint: '맞고 몸이 뒤로 젖혀지는 각도입니다' })
     ]
   },
   {
-    id: 'humanoid-fall', version: TEMPLATE_VERSION, plan: 'humanoid', name: '쓰러지기', label: '사람형 쓰러지기', loop: false, holdArm: false,
+    id: 'humanoid-fall', version: PLANTED_FALL_VERSION, plan: 'humanoid', name: '쓰러지기', label: '사람형 쓰러지기', loop: false, holdArm: false,
     values: [value('speed', '빠르기', 'ms 한 번', 500, 2400, 20, 1000)]
   },
   {
-    id: 'quadruped-bite', version: TEMPLATE_VERSION, plan: 'quadruped', name: '공격', label: '네발 공격 (물기)', loop: false, holdArm: false,
+    id: 'quadruped-bite', version: STEP_VERSION, plan: 'quadruped', name: '공격', label: '네발 공격 (물기)', loop: false, holdArm: false,
     values: [
       value('speed', '빠르기', 'ms 한 번', 300, 1200, 20, 480),
       value('crouch', '웅크림', '칸', 0, 4, 1, 2, { hint: '물기 전에 몸을 낮추는 높이입니다' }),
@@ -192,6 +209,21 @@ export const MOTION_TEMPLATES: readonly MotionTemplate[] = [
 
 /** Templates a new motion no longer starts from; the motions made with them still read, follow and remake their values. */
 const OLD_TEMPLATES: readonly MotionTemplate[] = [
+  ...MOTION_TEMPLATES.filter(t => t.id === 'humanoid-fall').map(t => ({ ...t, version: TEMPLATE_VERSION })),
+  ...MOTION_TEMPLATES.filter(t => t.id === 'quadruped-run').map(t => ({ ...t, version: 5 })),
+  ...MOTION_TEMPLATES.filter(t => PREVIOUS_TIMING[t.id]).map(t => ({ ...t, version: PREVIOUS_TIMING[t.id].version })),
+  ...MOTION_TEMPLATES.filter(t => t.id === 'quadruped-walk' || t.id === 'quadruped-run').map(t => ({ ...t, version: 3 })),
+  ...MOTION_TEMPLATES.filter(t => ['quadruped-walk', 'quadruped-bite', 'humanoid-walk', 'humanoid-run', 'humanoid-idle', 'humanoid-hurt', 'humanoid-attack'].includes(t.id)).map(t => ({
+    ...t, version: t.id === 'humanoid-attack' ? 3 : 2,
+    values: t.values.map(v => {
+      if (t.id === 'humanoid-walk' && v.id === 'bob') return { ...v, value: 0, hint: '0이면 새로 만든 탑뷰 걷기의 정면과 옆만 4칸 내려앉습니다' }
+      if (v.id === 'swing') return { ...v, value: 22.5 }
+      if (v.id === 'lean') return { ...v, value: t.id === 'humanoid-run' ? 10 : 24 }
+      if (v.id === 'step') return { ...v, value: 0.42 }
+      if (v.id === 'raise') return { ...v, value: 150 }
+      return v
+    })
+  })),
   {
     id: 'humanoid-attack', version: 2, plan: 'humanoid', name: '공격', label: '사람형 공격', loop: false, holdArm: false,
     values: [
@@ -202,6 +234,15 @@ const OLD_TEMPLATES: readonly MotionTemplate[] = [
       value('weapon', '무기 휘두름', '°', 0, 90, 1, 15, {
         hint: '들어 올릴 때 무기를 뒤로 젖히고 내려 벨 때 앞으로 꺾는 각도입니다. 무기 부위가 없으면 쓰지 않습니다', missing: 0
       })
+    ]
+  },
+  {
+    id: 'quadruped-run', version: 2, plan: 'quadruped', name: '뛰기', label: '네발 뛰기', loop: true, holdArm: true,
+    values: [
+      value('stride', '보폭', '다리 길이', 0.5, 2, 0.01, 1.2, { hint: STRIDE_HINT }),
+      value('speed', '빠르기', 'ms 한 바퀴', 240, 1600, 20, 400),
+      value('bounce', '튀는 높이', '몸 높이', 0, 0.3, 0.01, 0.06),
+      value('lean', '앞으로 숙임', '°', 0, 30, 1, 0)
     ]
   }
 ]
@@ -215,10 +256,14 @@ export function templateById(id: string, version?: number): MotionTemplate | nul
  * from 사람형 or 네발 keeps that plan's templates; the picker moves their motion onto it (motionForBody).
  */
 export function templatesFor(fit: Pick<MannequinFit, 'template' | 'templateVersion'>): MotionTemplate[] {
-  const own = MOTION_TEMPLATES.filter((t) => t.plan === fit.template)
-  if (own.length) return sameBody(fit, ref(own[0].plan)) ? own : []
-  const from = bodyPlan(fit.template, fit.templateVersion)?.from
-  return from ? MOTION_TEMPLATES.filter((t) => t.plan === from.id && sameBody({ template: from.id, templateVersion: from.version }, ref(t.plan))) : []
+  const plan = bodyPlan(fit.template, fit.templateVersion)
+  const source = plan?.from
+  const base = source ? { template: source.id, templateVersion: source.version } : fit
+  if (!sameBody(base, ref(base.template))) return []
+  const available = MOTION_TEMPLATES.filter(t => t.plan === base.template)
+  // A straight body cannot keep the leg positions of a run made with a curved back.
+  const bends = canRoundBack(fit)
+  return available.map(t => !bends && t.id === 'quadruped-run' ? templateById(t.id, 5)! : t)
 }
 
 /** 「들어 올림 150 · …」: the values the motion was made with; one it was made without (the weapon's) is not shown. */
@@ -244,10 +289,20 @@ export function clampValue(def: TemplateValue, n: number): number {
   return Math.round(stepped * 1000) / 1000
 }
 
-export function basisOf(fit: MannequinFit, hand?: TemplateBasis['hand']): TemplateBasis {
+// The target's plan supplies the leg mounts for a curved back. The motion already stores its plan.
+type MakeBasis = TemplateBasis & { target?: BodyPlanRef }
+
+function canRoundBack(ref: BodyPlanRef): boolean {
+  const plan = bodyPlan(ref.template, ref.templateVersion)
+  return ['spine', 'chest'].every(id => plan?.parts.some(p => p.id === id && p.curl))
+    && ['hl_l_thigh', 'fl_l_up'].every(id => plan?.parts.some(p => p.id === id))
+}
+
+export function basisOf(fit: MannequinFit, hand?: TemplateBasis['hand']): MakeBasis {
   const plan = bodyPlanFor(fit)
   const leg = fit.body.leg ?? plan.body.find((b) => b.id === 'leg')?.value ?? 0.5
-  return { leg, scale: fit.scale, ...(hand && { hand }) }
+  const target = plan.from?.id === 'quadruped' ? { template: fit.template, templateVersion: fit.templateVersion } : undefined
+  return { leg, scale: fit.scale, ...(hand && { hand }), ...(target && { target }) }
 }
 
 /** The poses, travel and 타격 of a template's motion before the cut times. */
@@ -270,9 +325,17 @@ interface Made {
  */
 function inPlace({ id, version }: MotionTemplate, plan: GaitPlan, values: Record<string, number>, basis: TemplateBasis, count: number): Made {
   const cells = (n: number) => n / Math.max(1, basis.scale)
-  const breaths = Array.from({ length: count }, (_, i) => (1 - Math.cos((2 * Math.PI * i) / count)) / 2)
+  const breaths = count === 4 && PREVIOUS_TIMING[id] && version > PREVIOUS_TIMING[id].version ? [0, 0.37, 1, 0.66] : Array.from({ length: count }, (_, i) => (1 - Math.cos((2 * Math.PI * i) / count)) / 2)
   const r = (n: number) => Math.round(n * 10) / 10
   if (id === 'humanoid-idle') {
+    if (version >= STEP_VERSION) {
+      const poses = breaths.map((b) => ({
+        ...relaxedStance(basis.leg, cells(values.bob) * b),
+        'torso.bend': r(values.breath * b), 'head.nod': r(-values.breath * b * 0.5),
+        'arm_l_lo.bend': r(18 + 6 * b), 'arm_r_lo.bend': r(20 + 10 * b)
+      }))
+      return { poses, travel: 0, hit: null }
+    }
     const base = breaths.map((b): MannequinPose => ({
       'torso.bend': r(values.breath * b), 'head.nod': r(-values.breath * b * 0.5),
       'arm_l_up.spread': 5, 'arm_r_up.spread': 5, 'arm_l_lo.bend': r(5 + 5 * b), 'arm_r_lo.bend': r(5 + 5 * b)
@@ -304,11 +367,11 @@ function inPlace({ id, version }: MotionTemplate, plan: GaitPlan, values: Record
     return { poses: standPoses(plan, { leg: basis.leg, base, drops }), travel: 0, hit: { cutId: 'c3', chain: 'arm_r' }, weapon: [0, swing, -swing, 0] }
   }
   if (id === 'humanoid-attack') {
-    const right = steppedAttack(plan, values, basis)
+    const right = steppedAttack(plan, values, basis, version)
     return basis.hand === 'left' ? leftHanded(plan, right) : right
   }
   if (id === 'humanoid-hurt') return struck(plan, values, basis)
-  if (id === 'humanoid-fall') return fall(plan, basis)
+  if (id === 'humanoid-fall') return fall(plan, basis, version >= PLANTED_FALL_VERSION)
   const { crouch, reach } = values
   const base: MannequinPose[] = [
     { 'neck.nod': -15, 'tail_1.raise': 20 },
@@ -316,6 +379,11 @@ function inPlace({ id, version }: MotionTemplate, plan: GaitPlan, values: Record
     { 'neck.nod': reach, 'head.nod': -10, 'tail_1.raise': 5 },
     { 'neck.nod': 5, 'tail_1.raise': 12 }
   ]
+  if (version >= STEP_VERSION) {
+    // Lead with the muzzle, even on a long neck without a single neck.nod joint.
+    const pitch = [-0.65, -0.25, 0.65, 0.25]
+    base.forEach((pose, i) => { pose['head.nod'] = r(pitch[i] * reach) })
+  }
   const drops = [cells(crouch), cells(crouch / 2), cells(crouch / 2), 0]
   return { poses: standPoses(plan, { leg: basis.leg, base, drops }), travel: 0, hit: null }
 }
@@ -325,7 +393,7 @@ function inPlace({ id, version }: MotionTemplate, plan: GaitPlan, values: Record
  * out and the arm goes straight ahead with the shoulder behind it (cut 3, the 타격). The body goes on past the blow
  * before it comes back. The left foot never moves, so nothing slides. Angles are the ones that read in all of 정면, 옆, 뒤.
  */
-function steppedAttack(plan: GaitPlan, values: Record<string, number>, { leg }: TemplateBasis): Made {
+function steppedAttack(plan: GaitPlan, values: Record<string, number>, { leg }: TemplateBasis, version: number): Made {
   const { raise, step, lean } = values
   const base: MannequinPose[] = [
     { 'root.z': -0.1 * leg, 'torso.bend': 4, 'torso.twist': -15, 'head.turn': 10, 'arm_r_up.raise': 30, 'arm_r_up.spread': 25, 'arm_r_lo.bend': 95, 'arm_l_up.raise': 35, 'arm_l_up.spread': 10, 'arm_l_lo.bend': 75 },
@@ -336,7 +404,7 @@ function steppedAttack(plan: GaitPlan, values: Record<string, number>, { leg }: 
   ]
   const back = { z: -0.4 * leg }
   const front = [{ z: 0.05 * leg }, { z: 0, lift: 0.14 * leg }, { z: (0.05 + step) * leg }, { z: (0.05 + step) * leg }, { z: (0.05 + 0.4 * step) * leg, lift: 0.08 * leg }]
-  const made = stepPoses(plan, { leg, base, drops: [0.08, 0.24, 0.05, 0.12, 0.07].map((drop) => drop * leg), feet: front.map((foot) => ({ leg_l: back, leg_r: foot })) })
+  const made = stepPoses(plan, { leg, base, drops: [0.08, version >= 4 ? 0.1 : 0.24, 0.05, 0.12, 0.07].map((drop) => drop * leg), feet: front.map((foot) => ({ leg_l: back, leg_r: foot })) })
   // W56b: the weapon tips back as the arm comes up and snaps forward on the blow (+ counter-clockwise on screen).
   const swing = values.weapon ?? 0
   return { ...made, travel: 0, hit: { cutId: 'c3', chain: 'arm_r' }, swings: 'arm_r', weapon: [0, swing, -swing, -swing, 0] }
@@ -372,13 +440,14 @@ function struck(plan: GaitPlan, { lean }: Record<string, number>, { leg }: Templ
  * W134 쓰러지기: the knees give way, then the body goes over backward and to its own left and stays there. It lies at a slant
  * because straight back is upright on the screen in 정면 and 뒤, and straight to the side is upright in 옆.
  */
-function fall(plan: GaitPlan, { leg }: TemplateBasis): Made {
+function fall(plan: GaitPlan, { leg }: TemplateBasis, planted: boolean): Made {
   const base: MannequinPose[] = [
     { 'root.z': -0.1 * leg, 'torso.bend': -10, 'torso.side': 8, 'torso.twist': 10, 'head.nod': -12, 'arm_r_up.raise': 25, 'arm_r_up.spread': 30, 'arm_r_lo.bend': 50, 'arm_l_up.raise': 10, 'arm_l_up.spread': 35, 'arm_l_lo.bend': 40 },
     { 'root.z': -0.15 * leg, 'torso.bend': 18, 'torso.side': 10, 'torso.twist': 5, 'head.nod': 25, 'arm_r_up.raise': 5, 'arm_r_up.spread': 15, 'arm_r_lo.bend': 25, 'arm_l_up.raise': 0, 'arm_l_up.spread': 20, 'arm_l_lo.bend': 20 }
   ]
   const feet = { leg_l: { z: -0.25 * leg }, leg_r: { z: 0.12 * leg } }
-  const stood = stepPoses(plan, { leg, base, drops: [0.08 * leg, 0.5 * leg], feet: [feet, feet] })
+  // The second crouch must stay shallow enough for both soles to remain flat.
+  const stood = stepPoses(plan, { leg, base, drops: [0.08 * leg, (planted ? 0.32 : 0.5) * leg], feet: [feet, feet] })
   const down: MannequinPose[] = [
     { 'root.yaw': 20, 'root.pitch': -32, 'root.roll': 42, 'root.z': -0.1 * leg, 'head.nod': 8, 'arm_r_up.raise': 60, 'arm_r_up.spread': 35, 'arm_r_lo.bend': 35, 'arm_l_up.raise': 20, 'arm_l_up.spread': 60, 'arm_l_lo.bend': 30, 'leg_l_up.raise': 75, 'leg_l_lo.bend': 115, 'leg_r_up.raise': 65, 'leg_r_lo.bend': 70 },
     { 'root.yaw': 45, 'root.pitch': -65, 'root.roll': 82, 'torso.bend': 8, 'head.nod': 10, 'arm_r_up.raise': 60, 'arm_r_up.spread': 45, 'arm_r_lo.bend': 40, 'arm_l_up.raise': 15, 'arm_l_up.spread': 80, 'arm_l_lo.bend': 30, 'leg_l_up.raise': 35, 'leg_l_lo.bend': 60, 'leg_r_up.raise': 60, 'leg_r_lo.bend': 65 },
@@ -387,11 +456,32 @@ function fall(plan: GaitPlan, { leg }: TemplateBasis): Made {
   return { support: [...stood.support, [], [], []], down: [2, 3, 4], poses: [...stood.poses, ...down.map((pose) => onFloor(plan, leg, pose))], travel: 0, hit: null }
 }
 
+function timingWeights(id: string, own: MotionCut[], count: number): number[] {
+  if (count === own.length) return own.map(c => c.ms)
+  if (id.endsWith('-idle')) return count === 1 ? [1] : [42, 58]
+  // Other walk cut counts still have two equal steps.
+  if (count === 4) return [6, 4, 6, 4]
+  if (count === 6) return [4, 3, 3, 4, 3, 3]
+  const step = id === 'humanoid-walk' ? [5, 7, 5, 3] : [7, 4, 5, 4]
+  return [...step, ...step]
+}
+
+// Rounding the cut boundaries keeps the two steps equal and preserves the cycle length.
+function timedCuts(weights: number[], speed: number): number[] {
+  const sum = weights.reduce((a, b) => a + b, 0)
+  let elapsed = 0
+  return weights.map(weight => {
+    const start = Math.round(elapsed * speed / sum)
+    elapsed += weight
+    return Math.round(elapsed * speed / sum) - start
+  })
+}
+
 /**
  * The motion the template makes from these values on this body. Every cut is a key. The default values on the plan's
  * default body give the default motion's keys (walks: the app's default walk with its own times).
  */
-export function templateMotion(template: MotionTemplate, given: Record<string, number>, basis: TemplateBasis, poseCopy = false): MotionDoc {
+export function templateMotion(template: MotionTemplate, given: Record<string, number>, basis: MakeBasis, poseCopy = false): MotionDoc {
   const values = Object.fromEntries(template.values.flatMap((v) =>
     given[v.id] === undefined && v.missing !== undefined ? [] : [[v.id, clampValue(v, given[v.id] ?? v.value)]]))
   const plan = template.plan as GaitPlan
@@ -399,17 +489,22 @@ export function templateMotion(template: MotionTemplate, given: Record<string, n
   const run = template.id.endsWith('-run')
   const own = template.id === 'humanoid-attack' && template.version < ATTACK_VERSION ? OLD_ATTACK_CUTS : OWN_CUTS[template.id]
   const count = values.cuts ?? own.length
+  const previous = PREVIOUS_TIMING[template.id]
+  const timed = !!previous && template.version > previous.version
   const made: Made = walk
-    ? { ...walkPoses(plan, { leg: basis.leg, stride: values.stride, cuts: count, bob: (values.bob ?? 0) / Math.max(1, basis.scale), swing: values.swing ?? 0 }), hit: null }
-    : run ? { ...runPoses(plan, { leg: basis.leg, stride: values.stride, bounce: values.bounce ?? 0, lean: values.lean ?? 0 }), hit: null }
+    ? { ...walkPoses(plan, { leg: basis.leg, stride: values.stride, cuts: count, bob: (values.bob ?? 0) / Math.max(1, basis.scale), swing: values.swing ?? 0, timed, beastV3: plan === 'quadruped' && template.version === 3, old: template.version < STEP_VERSION }), hit: null }
+    : run ? { ...runPoses(plan, { leg: basis.leg, stride: values.stride, bounce: values.bounce ?? 0, lean: values.lean ?? 0, beastV3: plan === 'quadruped' && template.version === 3, old: template.version < (plan === 'humanoid' ? STEP_VERSION : BEAST_RUN_VERSION) }), hit: null }
       : inPlace(template, plan, values, basis, count)
   const total = motionLength(own)
   const same = count === own.length
-  const limits = new Map(poseKeys(bodyPlanFor(ref(plan))).map((k) => [k.key, k]))
+  const durations = timed ? timedCuts(timingWeights(template.id, own, count), values.speed) : null
+  const curved = template.id === 'quadruped-run' && template.version >= 6
+  const templateVersion = curved ? 2 : PLAN_VERSION
+  const limits = new Map(poseKeys(bodyPlanFor({ template: plan, templateVersion })).map((k) => [k.key, k]))
   const keys: Record<string, MotionKey> = {}
   const cuts: MotionCut[] = made.poses.map((raw, i) => {
     const id = `c${i + 1}`
-    const ms = same ? own[i].ms * values.speed / total : values.speed / count
+    const ms = durations?.[i] ?? (same ? (previous?.ms[i] ?? own[i].ms) * values.speed / total : values.speed / count)
     const pose: MannequinPose = {}
     for (const [key, n] of Object.entries(raw)) {
       const limit = limits.get(key)
@@ -418,12 +513,24 @@ export function templateMotion(template: MotionTemplate, given: Record<string, n
       const rounded = limit.unit === '°' ? Math.round(kept * 10) / 10 : Math.round(kept * 1000) / 1000
       if (rounded !== 0) pose[key] = rounded
     }
+    if (template.id === 'humanoid-fall' && template.version >= PLANTED_FALL_VERSION && i < 2) {
+      // Keep the hip angles used by the side-plane solver when applying these poses to a standing model.
+      pose['leg_l_up.spread'] = 0
+      pose['leg_r_up.spread'] = 0
+    }
+    if (curved && i === 1) {
+      roundBack(pose, basis.leg, basis.target && canRoundBack(basis.target) ? basis.target : undefined)
+      for (const key of ['chest.y', 'chest.z', 'root.z']) {
+        const { min, max } = limits.get(key)!
+        pose[key] = Math.min(max, Math.max(min, pose[key]))
+      }
+    }
     keys[id] = { pose, ease: 'step' }
     const weapon = made.weapon?.[i] ?? 0
     return { id, ...(poseCopy && made.support ? { support: made.support[i] } : {}), label: same ? own[i].label : `${template.name} ${i + 1}/${count}`, ...(made.down?.includes(i) && { air: true }), ms: Math.max(20, Math.round(ms)), ...(weapon ? { weaponAngle: weapon } : {}) }
   })
   return {
-    kind: 'motion', name: template.name, template: plan, templateVersion: PLAN_VERSION, cuts, keys, loop: template.loop,
+    kind: 'motion', name: template.name, template: plan, templateVersion, cuts, keys, loop: template.loop,
     travel: Math.round(made.travel * 1000) / 1000, hit: made.hit, ...(made.swings && { swings: made.swings }),
     from: { template: template.id, version: template.version, values, basis: { leg: basis.leg, scale: basis.scale, ...(basis.hand && made.swings && { hand: basis.hand }) } }
   }
@@ -439,7 +546,7 @@ const NEW_WALK_BOB = 4
 export function sunkWalk(doc: MotionDoc): MotionDoc {
   const { from } = doc
   const template = from?.template === 'humanoid-walk' && templateById(from.template, from.version)
-  if (!from || !template || from.values.bob) return doc
+  if (!from || !template || template.version >= STEP_VERSION || from.values.bob) return doc
   const values = { ...from.values, bob: NEW_WALK_BOB }
   const level = templateMotion(template, from.values, from.basis).keys
   const sunk = templateMotion(template, values, from.basis).keys
@@ -461,7 +568,7 @@ const shape = (doc: MotionDoc, weapon: boolean) =>
 export function remadeMotion(doc: MotionDoc): MotionDoc | null {
   const template = doc.from && templateById(doc.from.template, doc.from.version)
   if (!doc.from || !template) return null
-  const made = { ...templateMotion(template, doc.from.values, doc.from.basis), name: doc.name }
+  const made = { ...templateMotion(template, doc.from.values, { ...doc.from.basis, target: doc }), name: doc.name }
   return sameBody(made, doc) ? { ...made, template: doc.template, templateVersion: doc.templateVersion } : made
 }
 

@@ -495,7 +495,11 @@ const humanoidV2 = {
   ...humanoidV1, version: 2, geometry: writtenGeometry(humanoidV1.geometry, true),
   parts: humanoidV1.parts.map((part) => part.id === 'torso' ? { ...part, curl: true } : part)
 }
-const BUILT_IN_SOURCES: readonly Raw[] = [humanoidV1, humanoidV2, quadrupedV1, fishV1, vehicleV1] as Raw[]
+const quadrupedV2 = {
+  ...quadrupedV1, version: 2, geometry: writtenGeometry(quadrupedV1.geometry, true),
+  parts: quadrupedV1.parts.map((part) => part.id === 'spine' || part.id === 'chest' ? { ...part, curl: true } : part)
+}
+const BUILT_IN_SOURCES: readonly Raw[] = [humanoidV1, humanoidV2, quadrupedV1, quadrupedV2, fishV1, vehicleV1] as Raw[]
 const BUILT_IN: readonly MannequinTemplate[] = BUILT_IN_SOURCES.map((raw) => readBodyPlan(raw, `${String(raw.id)}.v${String(raw.version)}.json`))
 
 /** The document of a plan the app has, for a user plan copied from it; null for any other. */

@@ -48,7 +48,7 @@ export const PREREQS = {
   onboarding: {
     env: 'AIXEL_W74_ONBOARDING',
     what: 'W69 온보딩 라이브러리 견본',
-    value: (env) => path(env.AIXEL_W74_ONBOARDING, join(homedir(), 'agent-lab/_lead/w69/kit/온보딩')),
+    value: (env) => path(env.AIXEL_W74_ONBOARDING, join(homedir(), 'agent-lab/_lead/w233/tol-kit/온보딩')),
     ready: (root) => existsSync(join(root, 'library.json')),
     fix: 'AIXEL_W74_ONBOARDING에 견본 라이브러리 폴더를 지정하세요.'
   },

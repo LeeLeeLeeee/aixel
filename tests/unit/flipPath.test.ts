@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { finishedPose, stagePose, type PoseRun } from '../../src/core/ai/motionPoseRun'
 import { hashJson } from '../../src/core/hash'
-import { poseMiddles } from '../../src/core/stages/poseSheet'
+import { poseMiddles, posePlacer, sheetMiddles } from '../../src/core/stages/poseSheet'
 import { projectMotion } from '../../src/shared/motionPoseChecks'
 import type { PlanPose } from '../../src/shared/motionPlan'
 import { bodyMiddles, smoothFlip } from '../../src/shared/flipPath'
@@ -53,6 +53,20 @@ describe('W232 도는 컷의 몸 위치', () => {
     const smooth = smoothFlip(fit, doc, sent)
     expect(step(smooth)).toBeLessThan(4)
     expect(moved(smooth, smoothFlip(fit, smooth, sent))).toEqual([])
+  })
+
+  it('W233 몸 중심의 자리는 시트가 컷을 안으로 민 만큼 함께 옮겨진다', () => {
+    const doc = flip()
+    const frames = projectMotion(fit, doc, 0)
+    const size = { body: 1.755, arm: 0.714, leg: 0.714, shoulder: 1.458, hip: 15.4, head: { width: 16, height: 8.058, x: 0.58, bottom: 1.557 } }
+    for (const pose of [{ size }, {}].map((more): PlanPose => ({ motionId: 'motion-pose-1', version: 0, fit, amount: 0, floor: 83, support: {}, ...more }))) {
+      const [tight, wide] = [{ width: 72, height: 88 }, { width: 960, height: 88 }].map((canvas) => ({ ...sheetMiddles(pose, frames, canvas), place: posePlacer(pose, frames, canvas) }))
+      const pushed = frames.map((_, i) => tight.place(i, 'torso').ground.x - wide.place(i, 'torso').ground.x)
+      expect(pushed.some((by) => Math.abs(by) > 1)).toBe(true)
+      tight.middles.forEach(({ x }, i) => expect(x - wide.middles[i].x).toBeCloseTo(pushed[i], 3))
+      // And it is on the drawn body: its weight is a little off the middle of its area.
+      if (pose.size) poseMiddles(pose, frames).forEach((x, i) => expect(Math.abs(wide.middles[i].x - fit.ground.x - x)).toBeLessThan(6))
+    }
   })
 
   it('사람이 고친 컷은 그대로 두고, 나머지가 그 자리로 이어진다', () => {

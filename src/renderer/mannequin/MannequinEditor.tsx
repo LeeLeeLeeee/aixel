@@ -458,7 +458,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
 
   // ── M15a: 배율과 바닥 기준점은 큰 그림 위에서 끕니다 ──
 
-  const pull = useRef<{ kind: 'ground' | 'scale'; start: MannequinFit; x: number; y: number; zoom: number; height: number; last?: MannequinFit } | null>(null)
+  const pull = useRef<{ kind: 'ground' | 'scale' | 'chin'; start: MannequinFit; x: number; y: number; zoom: number; height: number; last?: MannequinFit } | null>(null)
   const jointFrames = useDragFrames()
   const jointSave = useRef<Promise<string | null> | null>(null)
   const reachDrag = useRef<{ pointer: number; x: number; y: number; zoom: number; fit: MannequinFit;
@@ -521,7 +521,9 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
     setProblem(raw < SCALE_RANGE[0] || raw > SCALE_RANGE[1] ? `크기 · 몸 높이 1 = ${SCALE_RANGE[0]}–${SCALE_RANGE[1]}픽셀 · 끝에서 멈춤` : null)
     return { ...start, scale }
   }
-  const startPull = (kind: 'ground' | 'scale', event: React.PointerEvent<HTMLElement>): void => {
+  const chin = view?.chin
+  const chinTo = (row: number): number => Math.max(chin?.top ?? 0, Math.min((picture?.height ?? frame.height) - 1, Math.round(row)))
+  const startPull = (kind: 'ground' | 'scale' | 'chin', event: React.PointerEvent<HTMLElement>): void => {
     if (editWhy || !base || !model || top === null || !event.isPrimary || event.button !== 0) return
     event.preventDefault()
     // A dragged handle keeps the focus, so the arrow keys go on from it.
@@ -529,7 +531,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
     event.currentTarget.setPointerCapture(event.pointerId)
     // The drag starts from the wheel's unsaved scale and saves it with the drag, as one edit.
     window.clearTimeout(wheelTimer.current)
-    pull.current = { kind, start: base, x: event.clientX, y: event.clientY, zoom, height: base.ground.y - top }
+    pull.current = { kind, start: base, x: event.clientX, y: event.clientY, zoom, height: kind === 'chin' ? base.chinRow ?? chin?.row ?? 0 : base.ground.y - top }
     setPullView({ frame, zoom })
   }
   const movePull = (event: React.PointerEvent<HTMLElement>): void => {
@@ -541,6 +543,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
     const dx = half((event.clientX - p.x) / p.zoom)
     const dy = half((event.clientY - p.y) / p.zoom)
     p.last = p.kind === 'scale' ? scaleTo(p.start, p.height, p.height - dy)
+      : p.kind === 'chin' ? { ...p.start, chinRow: chinTo(p.height + dy) }
       : { ...p.start, ground: groundTo({ x: p.start.ground.x + dx, y: p.start.ground.y + dy }) }
     setPreview(p.last)
   }
@@ -585,13 +588,14 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
     nudge(scaleTo(base, 1, event.deltaY < 0 ? 1.05 : 1 / 1.05), true)
   }
   /** U6: a focused handle moves with the arrow keys: ↕ by the wheel's step, the ground point by half a cell (Shift 5 cells). */
-  const keyHandle = (kind: 'ground' | 'scale', event: React.KeyboardEvent): void => {
+  const keyHandle = (kind: 'ground' | 'scale' | 'chin', event: React.KeyboardEvent): void => {
     const dx = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0
     const dy = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0
-    if (kind === 'scale' ? !dy : !dx && !dy) return
+    if (kind !== 'ground' ? !dy : !dx && !dy) return
     event.preventDefault()
     if (editWhy || !base || !model || top === null || pull.current) return
     if (kind === 'scale') return nudge(scaleTo(base, 1, dy < 0 ? 1.05 : 1 / 1.05), false)
+    if (kind === 'chin' && chin) return nudge({ ...base, chinRow: chinTo((base.chinRow ?? chin.row) + dy) }, false)
     const step = event.shiftKey ? 5 : 0.5
     nudge({ ...base, ground: groundTo({ x: base.ground.x + dx * step, y: base.ground.y + dy * step }) }, false)
   }
@@ -883,6 +887,11 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
                       style={handleAt(fit.ground.x, top)}
                       onPointerDown={(e) => startPull('scale', e)} onPointerMove={movePull} onPointerUp={endPull} onPointerCancel={cancelPull} onLostPointerCapture={cancelPull} onKeyDown={(e) => keyHandle('scale', e)} onKeyUp={keyRest}>↕</button>
                   </> : null}
+                  {picture && fit && chin && <button type="button" className="mq-handle-chin" aria-label="턱 선"
+                    title={`턱 선 ${fit.chinRow ?? chin.row}줄 · 끌거나 ↑↓`}
+                    style={{ left: (chin.left - frame.x) * zoom, width: (chin.right - chin.left) * zoom, top: ((fit.chinRow ?? chin.row) + 1 - frame.y) * zoom }}
+                    onPointerDown={(e) => startPull('chin', e)} onPointerMove={movePull} onPointerUp={endPull}
+                    onPointerCancel={cancelPull} onLostPointerCapture={cancelPull} onKeyDown={(e) => keyHandle('chin', e)} onKeyUp={keyRest}><span>턱</span></button>}
                   {jointScreen && part ? <button type="button" className="mq-reach-handle"
                     aria-label={`${part.label} 관절 끌기`} disabled={!!editWhy} style={handleAt(jointScreen.x, jointScreen.y)}
                     onPointerDown={startJoint} onPointerMove={moveJoint} onPointerUp={endJoint}
